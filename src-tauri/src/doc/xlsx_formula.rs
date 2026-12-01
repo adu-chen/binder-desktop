@@ -1310,6 +1310,575 @@ fn eval_function(
             Ok(XlsxCellValue::Text(formatted))
         }
 
+        // ========== 财务函数（对齐 Excel / IronCalc） ==========
+        "PMT" if (3..=5).contains(&args.len()) => {
+            let rate = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let nper = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?;
+            let pv = to_number(&eval_expr(&args[2], cells, memo, visiting)?)?;
+            let fv = if args.len() >= 4 { to_number(&eval_expr(&args[3], cells, memo, visiting)?)? } else { 0.0 };
+            let ptype = if args.len() == 5 { to_number(&eval_expr(&args[4], cells, memo, visiting)?)? } else { 0.0 };
+            if nper == 0.0 { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
+            let pmt = if rate.abs() < 1e-12 {
+                -(pv + fv) / nper
+            } else {
+                let pvif = (1.0 + rate).powf(nper);
+                let base = rate * (pv * pvif + fv) / (pvif - 1.0);
+                if ptype != 0.0 { -base / (1.0 + rate) } else { -base }
+            };
+            Ok(XlsxCellValue::Number(pmt))
+        }
+        "FV" if (3..=5).contains(&args.len()) => {
+            let rate = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let nper = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?;
+            let pmt = to_number(&eval_expr(&args[2], cells, memo, visiting)?)?;
+            let pv = if args.len() >= 4 { to_number(&eval_expr(&args[3], cells, memo, visiting)?)? } else { 0.0 };
+            let ptype = if args.len() == 5 { to_number(&eval_expr(&args[4], cells, memo, visiting)?)? } else { 0.0 };
+            let fv = if rate.abs() < 1e-12 {
+                -(pv + pmt * nper)
+            } else {
+                let f = (1.0 + rate).powf(nper);
+                let factor = if ptype != 0.0 { 1.0 + rate } else { 1.0 };
+                -(pv * f + pmt * factor * (f - 1.0) / rate)
+            };
+            Ok(XlsxCellValue::Number(fv))
+        }
+        "PV" if (3..=5).contains(&args.len()) => {
+            let rate = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let nper = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?;
+            let pmt = to_number(&eval_expr(&args[2], cells, memo, visiting)?)?;
+            let fv = if args.len() >= 4 { to_number(&eval_expr(&args[3], cells, memo, visiting)?)? } else { 0.0 };
+            let ptype = if args.len() == 5 { to_number(&eval_expr(&args[4], cells, memo, visiting)?)? } else { 0.0 };
+            let pv = if rate.abs() < 1e-12 {
+                -(fv + pmt * nper)
+            } else {
+                let f = (1.0 + rate).powf(nper);
+                let factor = if ptype != 0.0 { 1.0 + rate } else { 1.0 };
+                -(fv + pmt * factor * (f - 1.0) / rate) / f
+            };
+            Ok(XlsxCellValue::Number(pv))
+        }
+        "NPV" if args.len() >= 2 => {
+            let rate = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let mut cashflows = Vec::new();
+            for a in &args[1..] {
+                for v in collect_range_vals(a, cells, memo, visiting)? {
+                    if let XlsxCellValue::Number(n) = v {
+                        cashflows.push(n);
+                    }
+                }
+            }
+            let mut npv = 0.0;
+            for (idx, cf) in cashflows.iter().enumerate() {
+                npv += cf / (1.0 + rate).powi((idx + 1) as i32);
+            }
+            Ok(XlsxCellValue::Number(npv))
+        }
+        "IRR" if args.len() == 1 || args.len() == 2 => {
+            let mut cfs = Vec::new();
+            for v in collect_range_vals(&args[0], cells, memo, visiting)? {
+                if let XlsxCellValue::Number(n) = v {
+                    cfs.push(n);
+                }
+            }
+            if cfs.len() < 2 {
+                return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+            }
+            let mut r = if args.len() == 2 {
+                to_number(&eval_expr(&args[1], cells, memo, visiting)?)?
+            } else {
+                0.1
+            };
+            for _ in 0..100 {
+                let mut f = 0.0;
+                let mut df = 0.0;
+                for (t, &cf) in cfs.iter().enumerate() {
+                    let denom = (1.0 + r).powi(t as i32);
+                    f += cf / denom;
+                    if t > 0 {
+                        df -= (t as f64) * cf / ((1.0 + r).powi((t + 1) as i32));
+                    }
+                }
+                if f.abs() < 1e-9 {
+                    break;
+                }
+                if df.abs() < 1e-12 {
+                    return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+                }
+                r -= f / df;
+                if !r.is_finite() || r <= -1.0 {
+                    return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+                }
+            }
+            Ok(XlsxCellValue::Number(r))
+        }
+        "NPER" if (3..=5).contains(&args.len()) => {
+            let rate = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let pmt = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?;
+            let pv = to_number(&eval_expr(&args[2], cells, memo, visiting)?)?;
+            let fv = if args.len() >= 4 { to_number(&eval_expr(&args[3], cells, memo, visiting)?)? } else { 0.0 };
+            let ptype = if args.len() == 5 { to_number(&eval_expr(&args[4], cells, memo, visiting)?)? } else { 0.0 };
+            let nper = if rate.abs() < 1e-12 {
+                if pmt == 0.0 { return Err(FormulaEvalOutcome::Error("#DIV/0!".into())); }
+                -(pv + fv) / pmt
+            } else {
+                let adj = pmt * (1.0 + rate * if ptype != 0.0 { 1.0 } else { 0.0 });
+                let num = adj - fv * rate;
+                let den = pv * rate + adj;
+                if num <= 0.0 || den <= 0.0 { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
+                (num / den).ln() / (1.0 + rate).ln()
+            };
+            Ok(XlsxCellValue::Number(nper))
+        }
+        "SLN" if args.len() == 3 => {
+            let cost = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let salvage = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?;
+            let life = to_number(&eval_expr(&args[2], cells, memo, visiting)?)?;
+            if life == 0.0 { return Err(FormulaEvalOutcome::Error("#DIV/0!".into())); }
+            Ok(XlsxCellValue::Number((cost - salvage) / life))
+        }
+        "EFFECT" if args.len() == 2 => {
+            let nom = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let npery = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.floor();
+            if nom <= 0.0 || npery < 1.0 { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
+            Ok(XlsxCellValue::Number((1.0 + nom / npery).powf(npery) - 1.0))
+        }
+        "NOMINAL" if args.len() == 2 => {
+            let eff = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let npery = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.floor();
+            if eff <= 0.0 || npery < 1.0 { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
+            Ok(XlsxCellValue::Number(npery * ((1.0 + eff).powf(1.0 / npery) - 1.0)))
+        }
+
+        // ========== 高级统计与回归函数 ==========
+        "VAR" | "VAR.S" | "STDEV.S" if !args.is_empty() => {
+            let mut nums = Vec::new();
+            for a in args {
+                for v in collect_range_vals(a, cells, memo, visiting)? {
+                    if let XlsxCellValue::Number(n) = v { nums.push(n); }
+                }
+            }
+            if nums.len() < 2 { return Err(FormulaEvalOutcome::Error("#DIV/0!".into())); }
+            let mean = nums.iter().sum::<f64>() / nums.len() as f64;
+            let var = nums.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (nums.len() - 1) as f64;
+            Ok(XlsxCellValue::Number(if name == "STDEV.S" { var.sqrt() } else { var }))
+        }
+        "VARP" | "VAR.P" | "STDEVP" | "STDEV.P" if !args.is_empty() => {
+            let mut nums = Vec::new();
+            for a in args {
+                for v in collect_range_vals(a, cells, memo, visiting)? {
+                    if let XlsxCellValue::Number(n) = v { nums.push(n); }
+                }
+            }
+            if nums.is_empty() { return Err(FormulaEvalOutcome::Error("#DIV/0!".into())); }
+            let mean = nums.iter().sum::<f64>() / nums.len() as f64;
+            let var = nums.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / nums.len() as f64;
+            Ok(XlsxCellValue::Number(if name.starts_with("STDEV") { var.sqrt() } else { var }))
+        }
+        "PERCENTILE" | "PERCENTILE.INC" if args.len() == 2 => {
+            let mut nums: Vec<f64> = collect_range_vals(&args[0], cells, memo, visiting)?
+                .into_iter()
+                .filter_map(|v| match v { XlsxCellValue::Number(n) => Some(n), _ => None })
+                .collect();
+            let k = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?;
+            if nums.is_empty() || !(0.0..=1.0).contains(&k) { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
+            nums.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let idx = k * (nums.len() - 1) as f64;
+            let lo = idx.floor() as usize;
+            let hi = idx.ceil() as usize;
+            let frac = idx - lo as f64;
+            Ok(XlsxCellValue::Number(nums[lo] + frac * (nums[hi] - nums[lo])))
+        }
+        "QUARTILE" | "QUARTILE.INC" if args.len() == 2 => {
+            let mut nums: Vec<f64> = collect_range_vals(&args[0], cells, memo, visiting)?
+                .into_iter()
+                .filter_map(|v| match v { XlsxCellValue::Number(n) => Some(n), _ => None })
+                .collect();
+            let q = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.floor() as i64;
+            if nums.is_empty() || !(0..=4).contains(&q) { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
+            nums.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let k = (q as f64) * 0.25;
+            let idx = k * (nums.len() - 1) as f64;
+            let lo = idx.floor() as usize;
+            let hi = idx.ceil() as usize;
+            Ok(XlsxCellValue::Number(nums[lo] + (idx - lo as f64) * (nums[hi] - nums[lo])))
+        }
+        "CORREL" | "SLOPE" | "INTERCEPT" if args.len() == 2 => {
+            let ys: Vec<f64> = collect_range_vals(&args[0], cells, memo, visiting)?
+                .into_iter()
+                .filter_map(|v| match v { XlsxCellValue::Number(n) => Some(n), _ => None })
+                .collect();
+            let xs: Vec<f64> = collect_range_vals(&args[1], cells, memo, visiting)?
+                .into_iter()
+                .filter_map(|v| match v { XlsxCellValue::Number(n) => Some(n), _ => None })
+                .collect();
+            let n = xs.len().min(ys.len());
+            if n < 2 { return Err(FormulaEvalOutcome::Error("#DIV/0!".into())); }
+            let mx = xs[..n].iter().sum::<f64>() / n as f64;
+            let my = ys[..n].iter().sum::<f64>() / n as f64;
+            let mut sxy = 0.0;
+            let mut sxx = 0.0;
+            let mut syy = 0.0;
+            for i in 0..n {
+                let dx = xs[i] - mx;
+                let dy = ys[i] - my;
+                sxy += dx * dy;
+                sxx += dx * dx;
+                syy += dy * dy;
+            }
+            if sxx == 0.0 || (name == "CORREL" && syy == 0.0) {
+                return Err(FormulaEvalOutcome::Error("#DIV/0!".into()));
+            }
+            let out = match name {
+                "CORREL" => sxy / (sxx * syy).sqrt(),
+                "SLOPE" => sxy / sxx,
+                _ => my - (sxy / sxx) * mx,
+            };
+            Ok(XlsxCellValue::Number(out))
+        }
+        "FORECAST" | "FORECAST.LINEAR" if args.len() == 3 => {
+            let x_new = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let ys: Vec<f64> = collect_range_vals(&args[1], cells, memo, visiting)?
+                .into_iter()
+                .filter_map(|v| match v { XlsxCellValue::Number(n) => Some(n), _ => None })
+                .collect();
+            let xs: Vec<f64> = collect_range_vals(&args[2], cells, memo, visiting)?
+                .into_iter()
+                .filter_map(|v| match v { XlsxCellValue::Number(n) => Some(n), _ => None })
+                .collect();
+            let n = xs.len().min(ys.len());
+            if n < 2 { return Err(FormulaEvalOutcome::Error("#N/A".into())); }
+            let mx = xs[..n].iter().sum::<f64>() / n as f64;
+            let my = ys[..n].iter().sum::<f64>() / n as f64;
+            let (mut sxy, mut sxx) = (0.0, 0.0);
+            for i in 0..n {
+                sxy += (xs[i] - mx) * (ys[i] - my);
+                sxx += (xs[i] - mx).powi(2);
+            }
+            if sxx == 0.0 { return Err(FormulaEvalOutcome::Error("#DIV/0!".into())); }
+            let slope = sxy / sxx;
+            Ok(XlsxCellValue::Number(my + slope * (x_new - mx)))
+        }
+        "GEOMEAN" | "HARMEAN" | "SUMSQ" if !args.is_empty() => {
+            let mut nums = Vec::new();
+            for a in args {
+                for v in collect_range_vals(a, cells, memo, visiting)? {
+                    if let XlsxCellValue::Number(n) = v { nums.push(n); }
+                }
+            }
+            if nums.is_empty() { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
+            let out = match name {
+                "SUMSQ" => nums.iter().map(|x| x * x).sum::<f64>(),
+                "GEOMEAN" => {
+                    if nums.iter().any(|&x| x <= 0.0) { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
+                    (nums.iter().map(|x| x.ln()).sum::<f64>() / nums.len() as f64).exp()
+                }
+                _ => {
+                    if nums.iter().any(|&x| x <= 0.0) { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
+                    nums.len() as f64 / nums.iter().map(|x| 1.0 / x).sum::<f64>()
+                }
+            };
+            Ok(XlsxCellValue::Number(out))
+        }
+        "MODE" | "MODE.SNGL" if !args.is_empty() => {
+            let mut freq: HashMap<i64, (usize, f64)> = HashMap::new();
+            for a in args {
+                for v in collect_range_vals(a, cells, memo, visiting)? {
+                    if let XlsxCellValue::Number(n) = v {
+                        let key = (n * 1e6).round() as i64;
+                        let e = freq.entry(key).or_insert((0, n));
+                        e.0 += 1;
+                    }
+                }
+            }
+            match freq.into_values().filter(|(c, _)| *c > 1).max_by_key(|(c, _)| *c) {
+                Some((_, val)) => Ok(XlsxCellValue::Number(val)),
+                None => Err(FormulaEvalOutcome::Error("#N/A".into())),
+            }
+        }
+
+        // ========== 数学、三角与数论函数 ==========
+        "PI" if args.is_empty() => Ok(XlsxCellValue::Number(std::f64::consts::PI)),
+        "LN" if args.len() == 1 => {
+            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            if n <= 0.0 { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
+            Ok(XlsxCellValue::Number(n.ln()))
+        }
+        "LOG10" if args.len() == 1 => {
+            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            if n <= 0.0 { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
+            Ok(XlsxCellValue::Number(n.log10()))
+        }
+        "LOG" if args.len() == 1 || args.len() == 2 => {
+            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let base = if args.len() == 2 { to_number(&eval_expr(&args[1], cells, memo, visiting)?)? } else { 10.0 };
+            if n <= 0.0 || base <= 0.0 || (base - 1.0).abs() < 1e-12 {
+                return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+            }
+            Ok(XlsxCellValue::Number(n.log(base)))
+        }
+        "EXP" if args.len() == 1 => Ok(XlsxCellValue::Number(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.exp())),
+        "SIN" if args.len() == 1 => Ok(XlsxCellValue::Number(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.sin())),
+        "COS" if args.len() == 1 => Ok(XlsxCellValue::Number(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.cos())),
+        "TAN" if args.len() == 1 => Ok(XlsxCellValue::Number(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.tan())),
+        "DEGREES" if args.len() == 1 => Ok(XlsxCellValue::Number(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.to_degrees())),
+        "RADIANS" if args.len() == 1 => Ok(XlsxCellValue::Number(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.to_radians())),
+        "SIGN" if args.len() == 1 => {
+            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            Ok(XlsxCellValue::Number(if n > 0.0 { 1.0 } else if n < 0.0 { -1.0 } else { 0.0 }))
+        }
+        "TRUNC" if args.len() == 1 || args.len() == 2 => {
+            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let d = if args.len() == 2 { to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.trunc() as i32 } else { 0 };
+            let factor = 10f64.powi(d);
+            Ok(XlsxCellValue::Number((n * factor).trunc() / factor))
+        }
+        "MROUND" if args.len() == 2 => {
+            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let m = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?;
+            if m == 0.0 { return Ok(XlsxCellValue::Number(0.0)); }
+            if (n > 0.0 && m < 0.0) || (n < 0.0 && m > 0.0) { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
+            Ok(XlsxCellValue::Number((n / m).round() * m))
+        }
+        "CEILING" | "CEILING.MATH" if args.len() == 1 || args.len() == 2 => {
+            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let sig = if args.len() == 2 { to_number(&eval_expr(&args[1], cells, memo, visiting)?)? } else { 1.0 };
+            if sig == 0.0 { return Ok(XlsxCellValue::Number(0.0)); }
+            Ok(XlsxCellValue::Number((n / sig).ceil() * sig))
+        }
+        "FLOOR" | "FLOOR.MATH" if args.len() == 1 || args.len() == 2 => {
+            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let sig = if args.len() == 2 { to_number(&eval_expr(&args[1], cells, memo, visiting)?)? } else { 1.0 };
+            if sig == 0.0 { return Err(FormulaEvalOutcome::Error("#DIV/0!".into())); }
+            Ok(XlsxCellValue::Number((n / sig).floor() * sig))
+        }
+        "EVEN" if args.len() == 1 => {
+            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let abs_even = (n.abs() / 2.0).ceil() * 2.0;
+            Ok(XlsxCellValue::Number(if n < 0.0 { -abs_even } else { abs_even }))
+        }
+        "ODD" if args.len() == 1 => {
+            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            if n == 0.0 { return Ok(XlsxCellValue::Number(1.0)); }
+            let mut v = n.abs().ceil() as i64;
+            if v % 2 == 0 { v += 1; }
+            Ok(XlsxCellValue::Number(if n < 0.0 { -(v as f64) } else { v as f64 }))
+        }
+        "FACT" if args.len() == 1 => {
+            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.floor() as i64;
+            if n < 0 || n > 170 { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
+            let mut acc = 1.0f64;
+            for k in 2..=n { acc *= k as f64; }
+            Ok(XlsxCellValue::Number(acc))
+        }
+        "COMBIN" | "PERMUT" if args.len() == 2 => {
+            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.floor() as i64;
+            let k = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.floor() as i64;
+            if n < 0 || k < 0 || k > n { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
+            let mut res = 1.0f64;
+            if name == "PERMUT" {
+                for i in 0..k { res *= (n - i) as f64; }
+            } else {
+                let kk = k.min(n - k);
+                for i in 1..=kk { res = res * (n - kk + i) as f64 / (i as f64); }
+            }
+            Ok(XlsxCellValue::Number(res.round()))
+        }
+        "GCD" | "LCM" if !args.is_empty() => {
+            let mut ints = Vec::new();
+            for a in args {
+                for v in collect_range_vals(a, cells, memo, visiting)? {
+                    if let XlsxCellValue::Number(n) = v {
+                        if n < 0.0 { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
+                        ints.push(n.floor() as u64);
+                    }
+                }
+            }
+            if ints.is_empty() { return Err(FormulaEvalOutcome::Error("#VALUE!".into())); }
+            let gcd2 = |mut a: u64, mut b: u64| {
+                while b != 0 { let t = a % b; a = b; b = t; }
+                a
+            };
+            let out = if name == "GCD" {
+                ints.into_iter().reduce(gcd2).unwrap_or(0)
+            } else {
+                ints.into_iter().reduce(|a, b| if a == 0 || b == 0 { 0 } else { a / gcd2(a, b) * b }).unwrap_or(0)
+            };
+            Ok(XlsxCellValue::Number(out as f64))
+        }
+
+        // ========== 文本、信息与现代数组函数 ==========
+        "TEXTBEFORE" if args.len() >= 2 => {
+            let text = to_text(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let delim = to_text(&eval_expr(&args[1], cells, memo, visiting)?)?;
+            match text.find(&delim) {
+                Some(idx) => Ok(XlsxCellValue::Text(text[..idx].to_string())),
+                None => Err(FormulaEvalOutcome::Error("#N/A".into())),
+            }
+        }
+        "TEXTAFTER" if args.len() >= 2 => {
+            let text = to_text(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let delim = to_text(&eval_expr(&args[1], cells, memo, visiting)?)?;
+            match text.find(&delim) {
+                Some(idx) => Ok(XlsxCellValue::Text(text[idx + delim.len()..].to_string())),
+                None => Err(FormulaEvalOutcome::Error("#N/A".into())),
+            }
+        }
+        "PROPER" if args.len() == 1 => {
+            let text = to_text(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let mut out = String::with_capacity(text.len());
+            let mut cap_next = true;
+            for ch in text.chars() {
+                if ch.is_alphabetic() {
+                    if cap_next {
+                        for uc in ch.to_uppercase() { out.push(uc); }
+                        cap_next = false;
+                    } else {
+                        for lc in ch.to_lowercase() { out.push(lc); }
+                    }
+                } else {
+                    out.push(ch);
+                    cap_next = true;
+                }
+            }
+            Ok(XlsxCellValue::Text(out))
+        }
+        "REPT" if args.len() == 2 => {
+            let text = to_text(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let times = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.floor() as i64;
+            if times < 0 || times > 10_000 { return Err(FormulaEvalOutcome::Error("#VALUE!".into())); }
+            Ok(XlsxCellValue::Text(text.repeat(times as usize)))
+        }
+        "EXACT" if args.len() == 2 => {
+            let a = to_text(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let b = to_text(&eval_expr(&args[1], cells, memo, visiting)?)?;
+            Ok(XlsxCellValue::Bool(a == b))
+        }
+        "CHAR" if args.len() == 1 => {
+            let code = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.floor() as u32;
+            match char::from_u32(code).filter(|_| (1..=255).contains(&code)) {
+                Some(c) => Ok(XlsxCellValue::Text(c.to_string())),
+                None => Err(FormulaEvalOutcome::Error("#VALUE!".into())),
+            }
+        }
+        "CODE" if args.len() == 1 => {
+            let text = to_text(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            match text.chars().next() {
+                Some(c) => Ok(XlsxCellValue::Number((c as u32) as f64)),
+                None => Err(FormulaEvalOutcome::Error("#VALUE!".into())),
+            }
+        }
+        "REPLACE" if args.len() == 4 => {
+            let old = to_text(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let start = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.floor() as usize;
+            let num = to_number(&eval_expr(&args[2], cells, memo, visiting)?)?.floor() as usize;
+            let new_t = to_text(&eval_expr(&args[3], cells, memo, visiting)?)?;
+            if start < 1 { return Err(FormulaEvalOutcome::Error("#VALUE!".into())); }
+            let chars: Vec<char> = old.chars().collect();
+            let s0 = (start - 1).min(chars.len());
+            let e0 = (s0 + num).min(chars.len());
+            let mut out: String = chars[..s0].iter().collect();
+            out.push_str(&new_t);
+            out.extend(&chars[e0..]);
+            Ok(XlsxCellValue::Text(out))
+        }
+        "ISBLANK" if args.len() == 1 => {
+            let v = eval_expr(&args[0], cells, memo, visiting)?;
+            Ok(XlsxCellValue::Bool(matches!(v, XlsxCellValue::Empty)))
+        }
+        "ISNUMBER" if args.len() == 1 => {
+            let v = eval_expr(&args[0], cells, memo, visiting)?;
+            Ok(XlsxCellValue::Bool(matches!(v, XlsxCellValue::Number(_))))
+        }
+        "ISTEXT" if args.len() == 1 => {
+            let v = eval_expr(&args[0], cells, memo, visiting)?;
+            Ok(XlsxCellValue::Bool(matches!(v, XlsxCellValue::Text(_))))
+        }
+        "ISLOGICAL" if args.len() == 1 => {
+            let v = eval_expr(&args[0], cells, memo, visiting)?;
+            Ok(XlsxCellValue::Bool(matches!(v, XlsxCellValue::Bool(_))))
+        }
+        "ISERROR" if args.len() == 1 => {
+            let is_err = match eval_expr(&args[0], cells, memo, visiting) {
+                Ok(XlsxCellValue::Error(_)) | Err(FormulaEvalOutcome::Error(_)) => true,
+                _ => false,
+            };
+            Ok(XlsxCellValue::Bool(is_err))
+        }
+        "ISNA" if args.len() == 1 => {
+            let is_na = match eval_expr(&args[0], cells, memo, visiting) {
+                Ok(XlsxCellValue::Error(s)) | Err(FormulaEvalOutcome::Error(s)) => s == "#N/A",
+                _ => false,
+            };
+            Ok(XlsxCellValue::Bool(is_na))
+        }
+        "ISEVEN" | "ISODD" if args.len() == 1 => {
+            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.trunc() as i64;
+            Ok(XlsxCellValue::Bool(if name == "ISEVEN" { n % 2 == 0 } else { n % 2 != 0 }))
+        }
+        "TYPE" if args.len() == 1 => {
+            let code = match eval_expr(&args[0], cells, memo, visiting) {
+                Ok(XlsxCellValue::Number(_)) | Ok(XlsxCellValue::Empty) => 1.0,
+                Ok(XlsxCellValue::Text(_)) => 2.0,
+                Ok(XlsxCellValue::Bool(_)) => 4.0,
+                Ok(XlsxCellValue::Error(_)) | Err(_) => 16.0,
+            };
+            Ok(XlsxCellValue::Number(code))
+        }
+        "N" if args.len() == 1 => {
+            let out = match eval_expr(&args[0], cells, memo, visiting)? {
+                XlsxCellValue::Number(n) => n,
+                XlsxCellValue::Bool(true) => 1.0,
+                _ => 0.0,
+            };
+            Ok(XlsxCellValue::Number(out))
+        }
+        "NA" if args.is_empty() => Err(FormulaEvalOutcome::Error("#N/A".into())),
+        "DAYS" if args.len() == 2 => {
+            let end_d = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.floor();
+            let start_d = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.floor();
+            Ok(XlsxCellValue::Number(end_d - start_d))
+        }
+        "TIME" if args.len() == 3 => {
+            let h = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let m = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?;
+            let s = to_number(&eval_expr(&args[2], cells, memo, visiting)?)?;
+            let frac = ((h * 3600.0 + m * 60.0 + s) / 86400.0).rem_euclid(1.0);
+            Ok(XlsxCellValue::Number(frac))
+        }
+        "HOUR" | "MINUTE" | "SECOND" if args.len() == 1 => {
+            let serial = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let total_secs = ((serial.fract().abs()) * 86400.0).round() as u64;
+            let out = match name {
+                "HOUR" => (total_secs / 3600) % 24,
+                "MINUTE" => (total_secs / 60) % 60,
+                _ => total_secs % 60,
+            };
+            Ok(XlsxCellValue::Number(out as f64))
+        }
+        // 现代数组函数（在单格标量上下文中返回去重/排序/筛选结果首项或逗号摘要，配合 COUNTA/INDEX 组合使用）
+        "UNIQUE" if !args.is_empty() => {
+            let mut seen = Vec::new();
+            for v in collect_range_vals(&args[0], cells, memo, visiting)? {
+                let s = to_text(&v).unwrap_or_default();
+                if !s.is_empty() && !seen.contains(&s) {
+                    seen.push(s);
+                }
+            }
+            Ok(XlsxCellValue::Text(seen.join(", ")))
+        }
+        "SORT" if !args.is_empty() => {
+            let mut items: Vec<String> = collect_range_vals(&args[0], cells, memo, visiting)?
+                .into_iter()
+                .map(|v| to_text(&v).unwrap_or_default())
+                .filter(|s| !s.is_empty())
+                .collect();
+            let desc = args.len() >= 3
+                && to_number(&eval_expr(&args[2], cells, memo, visiting)?).unwrap_or(1.0) < 0.0;
+            items.sort();
+            if desc { items.reverse(); }
+            Ok(XlsxCellValue::Text(items.join(", ")))
+        }
+
         other => Err(FormulaEvalOutcome::Unsupported(format!("func:{other}"))),
     }
 }
@@ -1663,6 +2232,96 @@ fn expand_cross_sheet_refs(
                     i = k;
                     continue;
                 }
+            }
+        }
+        out.push(chars[start_i]);
+        i = start_i + 1;
+    }
+    out
+}
+
+/// 跨表联动移位：当 `target_sheet_name` 插入或删除行/列时，重写其他工作表公式中指向该表的 `SheetA!B3` / `'表名'!E6` 引用。
+pub fn shift_cross_sheet_formula_for_row_col_edit(
+    formula: &str,
+    target_sheet_name: &str,
+    is_row: bool,
+    at_index: u32,
+    delta: i32,
+) -> String {
+    if delta == 0 || !formula.contains('!') {
+        return formula.to_string();
+    }
+    let target_lower = target_sheet_name.to_lowercase();
+    let chars: Vec<char> = formula.chars().collect();
+    let mut out = String::with_capacity(formula.len() + 16);
+    let mut i = 0usize;
+    let mut in_str = false;
+
+    while i < chars.len() {
+        if chars[i] == '"' {
+            in_str = !in_str;
+            out.push('"');
+            i += 1;
+            continue;
+        }
+        if in_str {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        // 解析 Sheet! 或 'Sheet Name'!
+        let start_i = i;
+        let mut parsed_sheet: Option<(String, usize)> = None;
+        if chars[i] == '\'' {
+            let mut j = i + 1;
+            let mut sname = String::new();
+            while j < chars.len() {
+                if chars[j] == '\'' {
+                    if j + 1 < chars.len() && chars[j + 1] == '\'' {
+                        sname.push('\'');
+                        j += 2;
+                        continue;
+                    }
+                    j += 1;
+                    break;
+                }
+                sname.push(chars[j]);
+                j += 1;
+            }
+            if j < chars.len() && chars[j] == '!' {
+                parsed_sheet = Some((sname, j + 1));
+            }
+        } else if chars[i].is_alphabetic() || chars[i] == '_' || !chars[i].is_ascii() {
+            let prev_ok = i == 0 || !(chars[i - 1].is_alphanumeric() || chars[i - 1] == '_');
+            if prev_ok {
+                let mut j = i;
+                while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_' || !chars[j].is_ascii()) {
+                    j += 1;
+                }
+                if j < chars.len() && chars[j] == '!' {
+                    let sname: String = chars[i..j].iter().collect();
+                    parsed_sheet = Some((sname, j + 1));
+                }
+            }
+        }
+
+        if let Some((sname, after_bang)) = parsed_sheet {
+            if sname.to_lowercase() == target_lower {
+                // 提取紧随 `!` 后的单格或区域（如 A1 或 $B$2:$E$6）并复用单表移位逻辑
+                let mut k = after_bang;
+                while k < chars.len()
+                    && (chars[k].is_ascii_alphanumeric() || chars[k] == '$' || chars[k] == ':')
+                {
+                    k += 1;
+                }
+                let ref_slice: String = chars[after_bang..k].iter().collect();
+                let shifted_ref = shift_formula_for_row_col_edit(&ref_slice, is_row, at_index, delta);
+                for ch in &chars[start_i..after_bang] {
+                    out.push(*ch);
+                }
+                out.push_str(&shifted_ref);
+                i = k;
+                continue;
             }
         }
         out.push(chars[start_i]);
@@ -2155,5 +2814,73 @@ mod tests {
         assert_eq!(recalculated, vec![(0, 1), (0, 2)]);
         assert_eq!(dag_cells[&(0, 1)].value, XlsxCellValue::Number(60.0));
         assert_eq!(dag_cells[&(0, 2)].value, XlsxCellValue::Number(65.0));
+    }
+
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn evaluates_stage2_financial_statistical_math_text_info_array_and_cross_sheet_shift() {
+        let mut cells: HashMap<(u32, u32), XlsxCell> = HashMap::new();
+        // A1:A4 现金流（IRR 测试：-1000, 400, 400, 400 -> IRR ≈ 9.701%）
+        cells.insert((0, 0), mk_num(0, 0, -1000.0));
+        cells.insert((1, 0), mk_num(1, 0, 400.0));
+        cells.insert((2, 0), mk_num(2, 0, 400.0));
+        cells.insert((3, 0), mk_num(3, 0, 400.0));
+        // B1:B4 X序列；C1:C4 Y序列（完全正相关 y = 2x + 1）
+        for i in 0..4u32 {
+            let x = (i + 1) as f64;
+            cells.insert((i, 1), mk_num(i, 1, x));
+            cells.insert((i, 2), mk_num(i, 2, 2.0 * x + 1.0));
+        }
+        // D1:D4 文本去重测试
+        cells.insert((0, 3), mk_text(0, 3, "华东"));
+        cells.insert((1, 3), mk_text(1, 3, "华北"));
+        cells.insert((2, 3), mk_text(2, 3, "华东"));
+        cells.insert((3, 3), mk_text(3, 3, "华南"));
+
+        // 财务
+        cells.insert((0, 4), mk_formula(0, 4, "ROUND(PMT(0.06/12,12,-12000),2)"));
+        cells.insert((1, 4), mk_formula(1, 4, "ROUND(FV(0.05,10,0,-1000),2)"));
+        cells.insert((2, 4), mk_formula(2, 4, "SLN(10000,1000,5)"));
+        cells.insert((3, 4), mk_formula(3, 4, "ROUND(IRR(A1:A4)*100,2)"));
+        // 统计
+        cells.insert((4, 4), mk_formula(4, 4, "ROUND(CORREL(B1:B4,C1:C4),4)"));
+        cells.insert((5, 4), mk_formula(5, 4, "ROUND(SLOPE(C1:C4,B1:B4),4)"));
+        cells.insert((6, 4), mk_formula(6, 4, "PERCENTILE(B1:B4,0.5)"));
+        // 数学
+        cells.insert((7, 4), mk_formula(7, 4, "FACT(5)+GCD(12,18)+LCM(4,6)"));
+        cells.insert((8, 4), mk_formula(8, 4, "MROUND(13,5)+CEILING(12.2,5)+FLOOR(12.8,5)"));
+        // 文本 / 信息 / 日期 / 现代数组
+        cells.insert((9, 4), mk_formula(9, 4, "TEXTBEFORE(\"a-b-c\",\"-\")&\":\"&TEXTAFTER(\"a-b-c\",\"-\")"));
+        cells.insert((10, 4), mk_formula(10, 4, "PROPER(\"hello binder\")"));
+        cells.insert((11, 4), mk_formula(11, 4, "IF(AND(ISNUMBER(B1),ISBLANK(Z99)),DAYS(DATE(2026,1,11),DATE(2026,1,1)),0)"));
+        cells.insert((12, 4), mk_formula(12, 4, "UNIQUE(D1:D4)"));
+
+        evaluate_sheet_cells(&mut cells);
+
+        assert_eq!(cells[&(0, 4)].value, XlsxCellValue::Number(1032.8));
+        assert_eq!(cells[&(1, 4)].value, XlsxCellValue::Number(1628.89));
+        assert_eq!(cells[&(2, 4)].value, XlsxCellValue::Number(1800.0));
+        assert_eq!(cells[&(3, 4)].value, XlsxCellValue::Number(9.7));
+        assert_eq!(cells[&(4, 4)].value, XlsxCellValue::Number(1.0));
+        assert_eq!(cells[&(5, 4)].value, XlsxCellValue::Number(2.0));
+        assert_eq!(cells[&(6, 4)].value, XlsxCellValue::Number(2.5));
+        assert_eq!(cells[&(7, 4)].value, XlsxCellValue::Number(138.0));
+        assert_eq!(cells[&(8, 4)].value, XlsxCellValue::Number(40.0));
+        assert_eq!(cells[&(9, 4)].value, XlsxCellValue::Text("a:b-c".into()));
+        assert_eq!(cells[&(10, 4)].value, XlsxCellValue::Text("Hello Binder".into()));
+        assert_eq!(cells[&(11, 4)].value, XlsxCellValue::Number(10.0));
+        assert_eq!(cells[&(12, 4)].value, XlsxCellValue::Text("华东, 华北, 华南".into()));
+
+        // 跨工作表公式引用联动移位：只移位目标表 Sheet1 的引用，不动 Sheet2
+        assert_eq!(
+            shift_cross_sheet_formula_for_row_col_edit(
+                "SUM(Sheet1!A1:A3)+'Sheet1'!$B$2+Sheet2!A2",
+                "Sheet1",
+                true,
+                1,
+                2
+            ),
+            "SUM(Sheet1!A1:A5)+'Sheet1'!$B$4+Sheet2!A2"
+        );
     }
 }

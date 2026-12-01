@@ -455,6 +455,44 @@ function createComponents(streaming: boolean, mathEnabled: boolean): Components 
       return <pre className="msg-pre">{children}</pre>;
     },
     code({ className, children, ...props }) {
+      const rawText = !className && typeof children === "string" ? children.trim() : "";
+      const xlsxRefMatch = rawText
+        ? /^(?:'([^']+)'|([A-Za-z0-9_\u4e00-\u9fa5]+))!([A-Z]{1,3}\d{1,7}(?::[A-Z]{1,3}\d{1,7})?)$/.exec(rawText)
+        : null;
+      if (xlsxRefMatch) {
+        const sheetName = xlsxRefMatch[1] ?? xlsxRefMatch[2];
+        const rangeA1 = xlsxRefMatch[3];
+        const triggerJump = () => {
+          window.dispatchEvent(
+            new CustomEvent("binder:xlsx-jump-ref", { detail: { sheetName, rangeA1 } }),
+          );
+        };
+        return (
+          <code
+            className="msg-xlsx-ref"
+            role="button"
+            tabIndex={0}
+            title={`定位至工作表 ${sheetName}!${rangeA1}`}
+            onClick={triggerJump}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                triggerJump();
+              }
+            }}
+            style={{
+              cursor: "pointer",
+              color: "var(--rust, #C24A2A)",
+              textDecoration: "underline",
+              textDecorationStyle: "dotted",
+              textUnderlineOffset: "2px",
+            }}
+            {...props}
+          >
+            {children}
+          </code>
+        );
+      }
       return (
         <code className={className} {...props}>
           {children}

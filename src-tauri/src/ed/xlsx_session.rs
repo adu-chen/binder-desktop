@@ -1592,6 +1592,8 @@ pub fn commit_layout_update(
     tab_color: Option<Option<String>>,
     auto_filter_ref: Option<Option<String>>,
     data_validations: Option<Vec<crate::doc::xlsx_styles::XlsxDataValidationDef>>,
+    conditional_formats: Option<Vec<crate::doc::xlsx_styles::XlsxConditionalFormatDef>>,
+    charts: Option<Vec<crate::doc::xlsx_styles::XlsxChartDef>>,
 ) -> Result<XlsxSessionSnapshot, IpcError> {
     let rel = normalize_rel(rel_path);
     let key = (workspace_id.to_string(), rel);
@@ -1664,6 +1666,16 @@ pub fn commit_layout_update(
     if let Some(dvs) = data_validations {
         sheet.data_validations = dvs.clone();
         entry.data_validations = Some(dvs);
+        changed = true;
+    }
+    if let Some(cfs) = conditional_formats {
+        sheet.conditional_formats = cfs.clone();
+        entry.conditional_formats = Some(cfs);
+        changed = true;
+    }
+    if let Some(chs) = charts {
+        sheet.charts = chs.clone();
+        entry.charts = Some(chs);
         changed = true;
     }
 
@@ -2381,6 +2393,8 @@ mod tests {
             None,
             None,
             None,
+            None,
+            None,
         )
         .unwrap();
         assert!(s_layout.dirty);
@@ -2535,6 +2549,32 @@ mod tests {
                 sqref: "C2:C10".into(),
                 options: vec!["进行中".into(), "已完成".into()],
             }]),
+            Some(vec![crate::doc::xlsx_styles::XlsxConditionalFormatDef {
+                sqref: "D2:D10".into(),
+                kind: "data_bar".into(),
+                color: Some("#C24A2A".into()),
+                low_color: None,
+                mid_color: None,
+                high_color: None,
+                threshold: None,
+                bg_color: None,
+                text_color: None,
+            }]),
+            Some(vec![crate::doc::xlsx_styles::XlsxChartDef {
+                id: "chart-rt-1".into(),
+                kind: "bar".into(),
+                title: "季度营收对比".into(),
+                range_ref: "A1:D5".into(),
+                x: 120.0,
+                y: 64.0,
+                width: 380.0,
+                height: 240.0,
+                show_legend: true,
+                show_data_labels: true,
+                show_gridlines: true,
+                transpose: false,
+                palette_idx: 2,
+            }]),
         )
         .unwrap();
         save_session(&root, ws_id, "s4.xlsx", false).unwrap();
@@ -2547,6 +2587,14 @@ mod tests {
         assert_eq!(sh.auto_filter_ref.as_deref(), Some("A1:D10"));
         assert_eq!(sh.data_validations.len(), 1);
         assert_eq!(sh.data_validations[0].options, vec!["进行中", "已完成"]);
+        assert_eq!(sh.conditional_formats.len(), 1);
+        assert_eq!(sh.conditional_formats[0].kind, "data_bar");
+        assert_eq!(sh.conditional_formats[0].color.as_deref(), Some("#C24A2A"));
+        assert_eq!(sh.charts.len(), 1);
+        assert_eq!(sh.charts[0].title, "季度营收对比");
+        assert_eq!(sh.charts[0].kind, "bar");
+        assert_eq!(sh.charts[0].palette_idx, 2);
+        assert!(sh.charts[0].show_data_labels);
 
         // 复制工作表保留布局与元数据
         let dup = duplicate_sheet_in_session(&root, ws_id, "s4.xlsx", "1", "主表 (2)").unwrap();

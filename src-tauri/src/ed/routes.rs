@@ -677,6 +677,15 @@ pub(crate) fn route_xlsx_set_layout(
         .params
         .get("dataValidations")
         .and_then(|v| serde_json::from_value(v.clone()).ok());
+    let conditional_formats: Option<Vec<crate::doc::xlsx_styles::XlsxConditionalFormatDef>> =
+        request
+            .params
+            .get("conditionalFormats")
+            .and_then(|v| serde_json::from_value(v.clone()).ok());
+    let charts: Option<Vec<crate::doc::xlsx_styles::XlsxChartDef>> = request
+        .params
+        .get("charts")
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
     let ws = active_ws(state)?;
     let snap = crate::ed::xlsx_session::commit_layout_update(
         &ws.workspace_id,
@@ -691,6 +700,8 @@ pub(crate) fn route_xlsx_set_layout(
         tab_color,
         auto_filter_ref,
         data_validations,
+        conditional_formats,
+        charts,
     )?;
     serde_json::to_value(snap).map_err(|e| {
         IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化布局结果失败: {e}"), false, false)

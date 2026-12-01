@@ -77,6 +77,34 @@ export interface XlsxMergeRange {
   refA1: string;
 }
 
+export interface XlsxConditionalFormatDef {
+  sqref: string;
+  kind: "data_bar" | "color_scale" | "highlight_gt" | "highlight_lt";
+  color?: string;
+  lowColor?: string;
+  midColor?: string;
+  highColor?: string;
+  threshold?: number;
+  bgColor?: string;
+  textColor?: string;
+}
+
+export interface XlsxChartDef {
+  id: string;
+  kind: "bar" | "hbar" | "line" | "area" | "pie" | "doughnut" | "scatter";
+  title: string;
+  rangeRef: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  showLegend?: boolean;
+  showDataLabels?: boolean;
+  showGridlines?: boolean;
+  transpose?: boolean;
+  paletteIdx?: number;
+}
+
 export interface XlsxSheetMeta {
   sheetId: string;
   name: string;
@@ -94,6 +122,8 @@ export interface XlsxSheetMeta {
   tabColor?: string;
   autoFilterRef?: string;
   dataValidations?: Array<{ sqref: string; options: string[] }>;
+  conditionalFormats?: XlsxConditionalFormatDef[];
+  charts?: XlsxChartDef[];
 }
 
 export interface XlsxWorkbookOverview {
@@ -417,6 +447,8 @@ export async function setXlsxLayout(params: {
   tabColor?: string | null;
   autoFilterRef?: string | null;
   dataValidations?: Array<{ sqref: string; options: string[] }>;
+  conditionalFormats?: XlsxConditionalFormatDef[];
+  charts?: XlsxChartDef[];
 }): Promise<XlsxSessionSnapshot> {
   return callCommand<XlsxSessionSnapshot>("ed.xlsx_set_layout", params);
 }

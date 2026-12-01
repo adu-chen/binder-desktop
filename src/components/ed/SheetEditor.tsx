@@ -40,6 +40,8 @@ import {
   setXlsxMerge,
   undoXlsxSession,
   type XlsxCellPatch,
+  type XlsxChartDef,
+  type XlsxConditionalFormatDef,
   type XlsxProposal,
   type XlsxSessionSnapshot,
   type XlsxSheetMeta,
@@ -390,9 +392,11 @@ export function SheetEditor({ path }: { path: string }) {
         setConflictActive(false);
         dataModelsRef.current.clear();
         layoutsRef.current.clear();
-        // S4 · 从工作簿元数据恢复已持久化的自动筛选与数据验证规则
+        // S4+P0 · 从工作簿元数据恢复已持久化的自动筛选、数据验证、条件格式与原生 OOXML 图表
         const restoredAf: Record<string, { row: number; startCol: number; endCol: number } | null> = {};
         const restoredDv: DataValidationRule[] = [];
+        const restoredCf: ConditionalFormatRule[] = [];
+        const restoredCharts: FloatingChartSpec[] = [];
         for (const sh of snap.overview.sheets) {
           if (sh.autoFilterRef) {
             const parts = sh.autoFilterRef.split(":");
@@ -424,9 +428,87 @@ export function SheetEditor({ path }: { path: string }) {
               }
             });
           }
+          if (sh.conditionalFormats?.length) {
+            sh.conditionalFormats.forEach((cf, idx) => {
+              const parts = cf.sqref.split(":");
+              const p0 = parseA1Address(parts[0] ?? "");
+              const p1 = parseA1Address(parts[1] ?? parts[0] ?? "");
+              if (!p0 || !p1) return;
+              const range: GridRange = {
+                startRow: Math.min(p0.row, p1.row),
+                endRow: Math.max(p0.row, p1.row),
+                startCol: Math.min(p0.col, p1.col),
+                endCol: Math.max(p0.col, p1.col),
+              };
+              const id = `cf-persisted-${sh.sheetId}-${idx}`;
+              if (cf.kind === "data_bar") {
+                restoredCf.push({ id, sheetId: sh.sheetId, range, kind: "data_bar", color: cf.color ?? "#C24A2A" });
+              } else if (cf.kind === "color_scale") {
+                restoredCf.push({
+                  id,
+                  sheetId: sh.sheetId,
+                  range,
+                  kind: "color_scale",
+                  lowColor: cf.lowColor ?? "#FEE2E2",
+                  midColor: cf.midColor ?? "#FEF3C7",
+                  highColor: cf.highColor ?? "#DCFCE7",
+                });
+              } else if (cf.kind === "highlight_gt") {
+                restoredCf.push({
+                  id,
+                  sheetId: sh.sheetId,
+                  range,
+                  kind: "highlight_gt",
+                  threshold: cf.threshold ?? 0,
+                  bgColor: cf.bgColor ?? "#DCFCE7",
+                  textColor: cf.textColor ?? "#166534",
+                });
+              } else {
+                restoredCf.push({
+                  id,
+                  sheetId: sh.sheetId,
+                  range,
+                  kind: "highlight_lt",
+                  threshold: cf.threshold ?? 0,
+                  bgColor: cf.bgColor ?? "#FEE2E2",
+                  textColor: cf.textColor ?? "#991B1B",
+                });
+              }
+            });
+          }
+          if (sh.charts?.length) {
+            sh.charts.forEach((ch) => {
+              const parts = ch.rangeRef.split(":");
+              const p0 = parseA1Address(parts[0] ?? "A1") ?? { row: 0, col: 0 };
+              const p1 = parseA1Address(parts[1] ?? parts[0] ?? "B5") ?? { row: 5, col: 1 };
+              restoredCharts.push({
+                id: ch.id,
+                sheetId: sh.sheetId,
+                kind: ch.kind,
+                title: ch.title,
+                range: {
+                  startRow: Math.min(p0.row, p1.row),
+                  endRow: Math.max(p0.row, p1.row),
+                  startCol: Math.min(p0.col, p1.col),
+                  endCol: Math.max(p0.col, p1.col),
+                },
+                x: ch.x,
+                y: ch.y,
+                width: ch.width,
+                height: ch.height,
+                showLegend: ch.showLegend,
+                showDataLabels: ch.showDataLabels,
+                showGridlines: ch.showGridlines,
+                transpose: ch.transpose,
+                paletteIdx: ch.paletteIdx,
+              });
+            });
+          }
         }
         setAutoFilterSpecsBySheet(restoredAf);
         setDvRules(restoredDv);
+        setCfRules(restoredCf);
+        setCharts(restoredCharts);
         const first = snap.overview.sheets[0];
         if (first) {
           let resolvedSheet = first;
@@ -742,12 +824,40 @@ export function SheetEditor({ path }: { path: string }) {
       if (val !== prevText) {
         const patch = normalizeRawInputToPatch(activeSheet.sheetId, activeRow, activeCol, val);
         void commitPatches([patch], prevText);
+        // 自动换行或显式多行文本时自动撑开行高，防止内容被裁切
+        const cellStyleIdx = activeData.getCell(activeRow, activeCol)?.styleIndex;
+        const cellStyle = cellStyleIdx !== undefined && cellStyleIdx >= 0 ? styles[cellStyleIdx] : undefined;
+        if (activeLayout && (val.includes("\n") || cellStyle?.wrapText)) {
+          const colPx = Math.max(48, activeLayout.getColWidth(activeCol));
+          const explicitLines = val.split("\n");
+          const charsPerLine = Math.max(6, Math.floor((colPx - 12) / 9));
+          const wrappedLines = explicitLines.reduce(
+            (sum, line) => sum + Math.max(1, Math.ceil(line.length / charsPerLine)),
+            0,
+          );
+          const neededPx = Math.min(320, Math.max(24, wrappedLines * 20 + 8));
+          if (neededPx > activeLayout.getRowHeight(activeRow) + 2) {
+            activeLayout.setRowHeight(activeRow, neededPx);
+            bumpRender();
+            const ptHeight = Number(((neededPx * 3) / 4).toFixed(1));
+            void setXlsxLayout({
+              relPath: path,
+              sheetId: activeSheet.sheetId,
+              rowHeights: { [String(activeRow)]: ptHeight },
+            })
+              .then((snap) => {
+                syncXlsxRustSession(path, snap);
+                setSnapshot(snap);
+              })
+              .catch(() => {});
+          }
+        }
       }
       if (move === "down") selectSingleCell(activeRow + 1, activeCol);
       else if (move === "right") selectSingleCell(activeRow, activeCol + 1);
       else if (move === "left") selectSingleCell(activeRow, activeCol - 1);
     },
-    [activeSheet, activeData, activeRow, activeCol, draftText, commitPatches, selectSingleCell],
+    [path, activeSheet, activeData, activeLayout, activeRow, activeCol, draftText, styles, commitPatches, selectSingleCell, bumpRender],
   );
 
   const cancelInlineEdit = useCallback(() => {
@@ -904,6 +1014,8 @@ export function SheetEditor({ path }: { path: string }) {
       tabColor?: string | null;
       autoFilterRef?: string | null;
       dataValidations?: Array<{ sqref: string; options: string[] }>;
+      conditionalFormats?: XlsxConditionalFormatDef[];
+      charts?: XlsxChartDef[];
     }) => {
       if (!activeSheet) return;
       try {
@@ -1453,7 +1565,45 @@ export function SheetEditor({ path }: { path: string }) {
   const handleDoubleClick = (e: ReactMouseEvent<HTMLDivElement>) => {
     if (!activeLayout || !activeData) return;
     const { sx, sy } = getLocalCoords(e);
-    // 双击列头边线：自适应列宽
+    // 1. 双击填充柄（+）：自动向下填充至相邻非空列末尾（Excel / GenOffice 高频手势）
+    if (selections[0] && activeSheet && isHitFillHandle(sx, sy)) {
+      e.preventDefault();
+      const src = selections[0];
+      const maxScanRow = Math.max(activeSheet.rowCount + 50, src.endRow + 200);
+      const hasData = (r: number, c: number) => {
+        if (c < 0) return false;
+        const cell = activeData.getCell(r, c);
+        return Boolean(cell && (cell.formula || cell.value.kind !== "empty"));
+      };
+      const guideCol =
+        src.startCol > 0 && hasData(src.endRow + 1, src.startCol - 1)
+          ? src.startCol - 1
+          : hasData(src.endRow + 1, src.endCol + 1)
+            ? src.endCol + 1
+            : -1;
+      if (guideCol >= 0) {
+        let lastRow = src.endRow;
+        while (lastRow + 1 < maxScanRow && hasData(lastRow + 1, guideCol)) {
+          lastRow += 1;
+        }
+        if (lastRow > src.endRow) {
+          const target: GridRange = {
+            startRow: src.startRow,
+            endRow: lastRow,
+            startCol: src.startCol,
+            endCol: src.endCol,
+          };
+          const patches = buildFillHandlePatches(activeSheet.sheetId, activeData, src, target);
+          if (patches.length > 0) {
+            setSelections([target]);
+            void commitPatches(patches);
+            setNoticeMsg(`已自动向下填充至第 ${lastRow + 1} 行（共 ${patches.length} 格）`);
+          }
+          return;
+        }
+      }
+    }
+    // 2. 双击列头边线：自适应列宽
     if (showHeaders) {
       const colHandle = activeLayout.hitColResizeHandle(sx, sy, scrollPosRef.current.left);
       if (colHandle !== null) {
@@ -1480,6 +1630,52 @@ export function SheetEditor({ path }: { path: string }) {
       ? styles[cell.styleIndex]
       : undefined;
   }, [activeData, activeRow, activeCol, styles, renderTick]);
+
+  // Agent 点击单元格引用（如 `Sheet1!B2:D10`）时跨表跳转定位并高亮选区
+  useEffect(() => {
+    const onJumpRef = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ path?: string; sheetName?: string; rangeA1?: string }>).detail;
+      if (!detail?.rangeA1 || !snapshot) return;
+      if (detail.path && detail.path !== path) return;
+      let targetSheetId = activeSheetId;
+      if (detail.sheetName) {
+        const matched = snapshot.overview.sheets.find(
+          (s) => s.name === detail.sheetName || s.name.toLowerCase() === detail.sheetName!.toLowerCase(),
+        );
+        if (matched) {
+          targetSheetId = matched.sheetId;
+          if (matched.sheetId !== activeSheetId) {
+            setActiveSheetId(matched.sheetId);
+          }
+        }
+      }
+      const parts = detail.rangeA1.toUpperCase().split(":");
+      const p0 = parseA1Address(parts[0] ?? "");
+      if (!p0) return;
+      const p1 = parseA1Address(parts[1] ?? parts[0] ?? "") ?? p0;
+      const range: GridRange = {
+        startRow: Math.min(p0.row, p1.row),
+        endRow: Math.max(p0.row, p1.row),
+        startCol: Math.min(p0.col, p1.col),
+        endCol: Math.max(p0.col, p1.col),
+      };
+      setActiveRow(range.startRow);
+      setActiveCol(range.startCol);
+      setSelections([range]);
+      const layout = layoutsRef.current.get(targetSheetId) ?? activeLayout;
+      const sc = scrollContainerRef.current;
+      if (layout && sc) {
+        const top = Math.max(0, layout.rowTop(range.startRow) - 48);
+        const left = Math.max(0, layout.colLeft(range.startCol) - 48);
+        sc.scrollTo({ top, left, behavior: "smooth" });
+        scrollPosRef.current = { left, top };
+      }
+      bumpRender();
+      setNoticeMsg(`已定位至 ${detail.sheetName ? `${detail.sheetName}!` : ""}${detail.rangeA1}`);
+    };
+    window.addEventListener("binder:xlsx-jump-ref", onJumpRef);
+    return () => window.removeEventListener("binder:xlsx-jump-ref", onJumpRef);
+  }, [snapshot, path, activeSheetId, activeLayout, bumpRender]);
 
   // 全局快捷键
   useEffect(() => {
@@ -2299,30 +2495,90 @@ export function SheetEditor({ path }: { path: string }) {
           const range = selections[0] ?? { startRow: 0, endRow: 5, startCol: 0, endCol: 1 };
           const label = formatSelectionLabel(activeRow, activeCol, range);
           const id = `chart-${Date.now()}`;
-          setCharts((prev) => [
-            ...prev,
-            {
-              id,
-              sheetId: activeSheet.sheetId,
-              kind,
-              title: `${activeSheet.name}!${label}`,
-              range,
-              x: 120 + (prev.length % 4) * 28,
-              y: 64 + (prev.length % 4) * 28,
-              width: 380,
-              height: 240,
-            },
-          ]);
+          const created: FloatingChartSpec = {
+            id,
+            sheetId: activeSheet.sheetId,
+            kind,
+            title: `${activeSheet.name}!${label}`,
+            range,
+            x: 120 + (charts.length % 4) * 28,
+            y: 64 + (charts.length % 4) * 28,
+            width: 380,
+            height: 240,
+            showLegend: true,
+            showDataLabels: false,
+            showGridlines: true,
+            transpose: false,
+            paletteIdx: 0,
+          };
+          const nextAll = [...charts, created];
+          setCharts(nextAll);
           setSelectedChartId(id);
+          const sheetCharts: XlsxChartDef[] = nextAll
+            .filter((c) => c.sheetId === activeSheet.sheetId)
+            .map((c) => ({
+              id: c.id,
+              kind: c.kind,
+              title: c.title,
+              rangeRef: `${formatA1Address(c.range.startRow, c.range.startCol)}:${formatA1Address(c.range.endRow, c.range.endCol)}`,
+              x: c.x,
+              y: c.y,
+              width: c.width,
+              height: c.height,
+              showLegend: c.showLegend !== false,
+              showDataLabels: Boolean(c.showDataLabels),
+              showGridlines: c.showGridlines !== false,
+              transpose: Boolean(c.transpose),
+              paletteIdx: c.paletteIdx ?? 0,
+            }));
+          void persistSheetLayout({ charts: sheetCharts });
         }}
         onUpdateSelectedChart={(patch) => {
-          if (!selectedChartId) return;
-          setCharts((prev) => prev.map((c) => (c.id === selectedChartId ? { ...c, ...patch } : c)));
+          if (!selectedChartId || !activeSheet) return;
+          const nextAll = charts.map((c) => (c.id === selectedChartId ? { ...c, ...patch } : c));
+          setCharts(nextAll);
+          const sheetCharts: XlsxChartDef[] = nextAll
+            .filter((c) => c.sheetId === activeSheet.sheetId)
+            .map((c) => ({
+              id: c.id,
+              kind: c.kind,
+              title: c.title,
+              rangeRef: `${formatA1Address(c.range.startRow, c.range.startCol)}:${formatA1Address(c.range.endRow, c.range.endCol)}`,
+              x: c.x,
+              y: c.y,
+              width: c.width,
+              height: c.height,
+              showLegend: c.showLegend !== false,
+              showDataLabels: Boolean(c.showDataLabels),
+              showGridlines: c.showGridlines !== false,
+              transpose: Boolean(c.transpose),
+              paletteIdx: c.paletteIdx ?? 0,
+            }));
+          void persistSheetLayout({ charts: sheetCharts });
         }}
         onDeleteSelectedChart={() => {
-          if (!selectedChartId) return;
-          setCharts((prev) => prev.filter((c) => c.id !== selectedChartId));
+          if (!selectedChartId || !activeSheet) return;
+          const nextAll = charts.filter((c) => c.id !== selectedChartId);
+          setCharts(nextAll);
           setSelectedChartId(null);
+          const sheetCharts: XlsxChartDef[] = nextAll
+            .filter((c) => c.sheetId === activeSheet.sheetId)
+            .map((c) => ({
+              id: c.id,
+              kind: c.kind,
+              title: c.title,
+              rangeRef: `${formatA1Address(c.range.startRow, c.range.startCol)}:${formatA1Address(c.range.endRow, c.range.endCol)}`,
+              x: c.x,
+              y: c.y,
+              width: c.width,
+              height: c.height,
+              showLegend: c.showLegend !== false,
+              showDataLabels: Boolean(c.showDataLabels),
+              showGridlines: c.showGridlines !== false,
+              transpose: Boolean(c.transpose),
+              paletteIdx: c.paletteIdx ?? 0,
+            }));
+          void persistSheetLayout({ charts: sheetCharts });
         }}
         onTogglePageBreaks={() => setShowPageBreaks((v) => !v)}
         onTogglePageOrientation={() =>
@@ -2426,12 +2682,28 @@ export function SheetEditor({ path }: { path: string }) {
                       bgColor: "#FEE2E2",
                       textColor: "#991B1B",
                     };
-          setCfRules((prev) => [...prev, rule]);
-          setNoticeMsg(`已对 ${formatSelectionLabel(activeRow, activeCol, range)} 应用条件格式`);
+          const nextCfs = [...cfRules, rule];
+          setCfRules(nextCfs);
+          const sheetCfs: XlsxConditionalFormatDef[] = nextCfs
+            .filter((r) => r.sheetId === activeSheet.sheetId)
+            .map((r) => ({
+              sqref: `${formatA1Address(r.range.startRow, r.range.startCol)}:${formatA1Address(r.range.endRow, r.range.endCol)}`,
+              kind: r.kind,
+              color: r.kind === "data_bar" ? r.color : undefined,
+              lowColor: r.kind === "color_scale" ? r.lowColor : undefined,
+              midColor: r.kind === "color_scale" ? r.midColor : undefined,
+              highColor: r.kind === "color_scale" ? r.highColor : undefined,
+              threshold: r.kind === "highlight_gt" || r.kind === "highlight_lt" ? r.threshold : undefined,
+              bgColor: r.kind === "highlight_gt" || r.kind === "highlight_lt" ? r.bgColor : undefined,
+              textColor: r.kind === "highlight_gt" || r.kind === "highlight_lt" ? r.textColor : undefined,
+            }));
+          void persistSheetLayout({ conditionalFormats: sheetCfs });
+          setNoticeMsg(`已对 ${formatSelectionLabel(activeRow, activeCol, range)} 应用条件格式（⌘S 持久化到 OOXML）`);
         }}
         onClearConditionalFormats={() => {
           if (!activeSheet) return;
           setCfRules((prev) => prev.filter((r) => r.sheetId !== activeSheet.sheetId));
+          void persistSheetLayout({ conditionalFormats: [] });
           setNoticeMsg("已清除当前工作表全部条件格式");
         }}
         onSetDataValidation={() => {
@@ -2789,12 +3061,50 @@ export function SheetEditor({ path }: { path: string }) {
                 data={activeData}
                 selectedChartId={selectedChartId}
                 onSelectChart={(id) => setSelectedChartId(id)}
-                onUpdateChart={(id, patch) =>
-                  setCharts((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)))
-                }
+                onUpdateChart={(id, patch) => {
+                  const nextCharts = charts.map((c) => (c.id === id ? { ...c, ...patch } : c));
+                  setCharts(nextCharts);
+                  const sheetCharts: XlsxChartDef[] = nextCharts
+                    .filter((c) => c.sheetId === activeSheet.sheetId)
+                    .map((c) => ({
+                      id: c.id,
+                      kind: c.kind,
+                      title: c.title,
+                      rangeRef: `${formatA1Address(c.range.startRow, c.range.startCol)}:${formatA1Address(c.range.endRow, c.range.endCol)}`,
+                      x: c.x,
+                      y: c.y,
+                      width: c.width,
+                      height: c.height,
+                      paletteIdx: c.paletteIdx,
+                      showDataLabels: c.showDataLabels,
+                      showLegend: c.showLegend,
+                      showGridlines: c.showGridlines,
+                      transpose: c.transpose,
+                    }));
+                  void persistSheetLayout({ charts: sheetCharts });
+                }}
                 onRemoveChart={(id) => {
-                  setCharts((prev) => prev.filter((c) => c.id !== id));
+                  const nextCharts = charts.filter((c) => c.id !== id);
+                  setCharts(nextCharts);
                   if (selectedChartId === id) setSelectedChartId(null);
+                  const sheetCharts: XlsxChartDef[] = nextCharts
+                    .filter((c) => c.sheetId === activeSheet.sheetId)
+                    .map((c) => ({
+                      id: c.id,
+                      kind: c.kind,
+                      title: c.title,
+                      rangeRef: `${formatA1Address(c.range.startRow, c.range.startCol)}:${formatA1Address(c.range.endRow, c.range.endCol)}`,
+                      x: c.x,
+                      y: c.y,
+                      width: c.width,
+                      height: c.height,
+                      paletteIdx: c.paletteIdx,
+                      showDataLabels: c.showDataLabels,
+                      showLegend: c.showLegend,
+                      showGridlines: c.showGridlines,
+                      transpose: c.transpose,
+                    }));
+                  void persistSheetLayout({ charts: sheetCharts });
                 }}
               />
             )}

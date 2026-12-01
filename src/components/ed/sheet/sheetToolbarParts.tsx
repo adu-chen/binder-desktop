@@ -459,7 +459,7 @@ export const SHEET_CELL_STYLE_PRESETS: ReadonlyArray<{
   },
 ];
 
-/** 6 大类 74+ 内置公式库索引（ED-X-R-16 §3.4）。 */
+/** 7 大类 140+ 内置公式库索引（ED-X-R-16 §3.4）。 */
 export const SHEET_FORMULA_CATEGORIES: ReadonlyArray<{
   id: string;
   label: string;
@@ -477,6 +477,21 @@ export const SHEET_FORMULA_CATEGORIES: ReadonlyArray<{
       { fn: "MIN", desc: "最小值" },
       { fn: "IF", desc: "条件判断" },
       { fn: "ROUND", desc: "四舍五入" },
+    ],
+  },
+  {
+    id: "financial",
+    label: "财务",
+    items: [
+      { fn: "PMT", desc: "等额本息每期还款" },
+      { fn: "FV", desc: "复利终值" },
+      { fn: "PV", desc: "复利现值" },
+      { fn: "NPV", desc: "净现值" },
+      { fn: "IRR", desc: "内部收益率" },
+      { fn: "NPER", desc: "总期数" },
+      { fn: "SLN", desc: "直线折旧额" },
+      { fn: "EFFECT", desc: "实际年利率" },
+      { fn: "NOMINAL", desc: "名义年利率" },
     ],
   },
   {

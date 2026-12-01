@@ -612,7 +612,60 @@ pub struct XlsxDataValidationDef {
     pub options: Vec<String>,
 }
 
-/// 从工作表 XML 解析的扩展元数据：隐藏行列、标签颜色、自动筛选范围、数据验证下拉。
+/// 工作表条件格式定义（对应 OOXML `<conditionalFormatting sqref="..."><cfRule ...>`）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XlsxConditionalFormatDef {
+    pub sqref: String,
+    /// `"data_bar"` | `"color_scale"` | `"highlight_gt"` | `"highlight_lt"`
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub low_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mid_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub high_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bg_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_color: Option<String>,
+}
+
+fn default_chart_true() -> bool {
+    true
+}
+
+/// 工作表原生图表定义（对应 OOXML `xl/charts/chartN.xml` + `xl/drawings/drawingM.xml`）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XlsxChartDef {
+    pub id: String,
+    /// `"bar"` | `"hbar"` | `"line"` | `"area"` | `"pie"` | `"doughnut"` | `"scatter"`
+    pub kind: String,
+    pub title: String,
+    /// A1 区域引用（如 `"B2:E5"`）
+    pub range_ref: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    #[serde(default = "default_chart_true")]
+    pub show_legend: bool,
+    #[serde(default)]
+    pub show_data_labels: bool,
+    #[serde(default = "default_chart_true")]
+    pub show_gridlines: bool,
+    #[serde(default)]
+    pub transpose: bool,
+    #[serde(default)]
+    pub palette_idx: u32,
+}
+
+/// 从工作表 XML 解析的扩展元数据：隐藏行列、标签颜色、自动筛选范围、数据验证下拉、条件格式。
 #[derive(Debug, Clone, Default)]
 pub struct XlsxSheetExtras {
     pub hidden_rows: Vec<u32>,
@@ -620,6 +673,7 @@ pub struct XlsxSheetExtras {
     pub tab_color: Option<String>,
     pub auto_filter_ref: Option<String>,
     pub data_validations: Vec<XlsxDataValidationDef>,
+    pub conditional_formats: Vec<XlsxConditionalFormatDef>,
 }
 
 pub fn parse_sheet_extras(xml: &[u8]) -> XlsxSheetExtras {
@@ -629,6 +683,11 @@ pub fn parse_sheet_extras(xml: &[u8]) -> XlsxSheetExtras {
     let mut in_dv_sqref: Option<String> = None;
     let mut in_formula1 = false;
     let mut formula1_buf = String::new();
+    let mut in_cf_sqref: Option<String> = None;
+    let mut cf_rule_kind: Option<String> = None;
+    let mut cf_colors: Vec<String> = Vec::new();
+    let mut cf_in_formula = false;
+    let mut cf_formula_buf = String::new();
 
     loop {
         match reader.read_event() {
@@ -702,6 +761,41 @@ pub fn parse_sheet_extras(xml: &[u8]) -> XlsxSheetExtras {
                         in_formula1 = true;
                         formula1_buf.clear();
                     }
+                    b"conditionalFormatting" => {
+                        in_cf_sqref = None;
+                        for attr in e.attributes().flatten() {
+                            if attr.key.as_ref() == b"sqref" {
+                                if let Ok(v) = attr.unescape_value() {
+                                    if !v.trim().is_empty() {
+                                        in_cf_sqref = Some(v.into_owned());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    b"cfRule" if in_cf_sqref.is_some() => {
+                        let (mut rtype, mut op) = (String::new(), String::new());
+                        for attr in e.attributes().flatten() {
+                            match attr.key.as_ref() {
+                                b"type" => rtype = attr.unescape_value().map(|v| v.into_owned()).unwrap_or_default(),
+                                b"operator" => op = attr.unescape_value().map(|v| v.into_owned()).unwrap_or_default(),
+                                _ => {}
+                            }
+                        }
+                        cf_colors.clear();
+                        cf_formula_buf.clear();
+                        cf_rule_kind = match rtype.as_str() {
+                            "dataBar" => Some("data_bar".to_string()),
+                            "colorScale" => Some("color_scale".to_string()),
+                            "cellIs" if op == "greaterThan" => Some("highlight_gt".to_string()),
+                            "cellIs" if op == "lessThan" => Some("highlight_lt".to_string()),
+                            _ => None,
+                        };
+                    }
+                    b"formula" if cf_rule_kind.is_some() => {
+                        cf_in_formula = true;
+                        cf_formula_buf.clear();
+                    }
                     _ => {}
                 }
             }
@@ -757,12 +851,22 @@ pub fn parse_sheet_extras(xml: &[u8]) -> XlsxSheetExtras {
                             }
                         }
                     }
+                    b"color" if cf_rule_kind.is_some() => {
+                        if let Some(hex) = extract_color_from_attrs(&e) {
+                            cf_colors.push(hex);
+                        }
+                    }
                     _ => {}
                 }
             }
             Ok(Event::Text(t)) if in_formula1 => {
                 if let Ok(s) = t.unescape() {
                     formula1_buf.push_str(&s);
+                }
+            }
+            Ok(Event::Text(t)) if cf_in_formula => {
+                if let Ok(s) = t.unescape() {
+                    cf_formula_buf.push_str(&s);
                 }
             }
             Ok(Event::End(e)) => {
@@ -784,6 +888,63 @@ pub fn parse_sheet_extras(xml: &[u8]) -> XlsxSheetExtras {
                 } else if ln == b"dataValidation" {
                     in_dv_sqref = None;
                     in_formula1 = false;
+                } else if ln == b"formula" && cf_in_formula {
+                    cf_in_formula = false;
+                } else if ln == b"cfRule" {
+                    if let (Some(sqref), Some(kind)) = (in_cf_sqref.clone(), cf_rule_kind.take()) {
+                        let def = match kind.as_str() {
+                            "data_bar" => XlsxConditionalFormatDef {
+                                sqref,
+                                kind,
+                                color: Some(cf_colors.first().cloned().unwrap_or_else(|| "#C24A2A".to_string())),
+                                low_color: None,
+                                mid_color: None,
+                                high_color: None,
+                                threshold: None,
+                                bg_color: None,
+                                text_color: None,
+                            },
+                            "color_scale" => XlsxConditionalFormatDef {
+                                sqref,
+                                kind,
+                                color: None,
+                                low_color: Some(cf_colors.first().cloned().unwrap_or_else(|| "#FEE2E2".to_string())),
+                                mid_color: Some(cf_colors.get(1).cloned().unwrap_or_else(|| "#FEF3C7".to_string())),
+                                high_color: Some(cf_colors.get(2).cloned().unwrap_or_else(|| "#DCFCE7".to_string())),
+                                threshold: None,
+                                bg_color: None,
+                                text_color: None,
+                            },
+                            "highlight_gt" => XlsxConditionalFormatDef {
+                                sqref,
+                                kind,
+                                color: None,
+                                low_color: None,
+                                mid_color: None,
+                                high_color: None,
+                                threshold: Some(cf_formula_buf.trim().parse::<f64>().unwrap_or(0.0)),
+                                bg_color: Some("#DCFCE7".to_string()),
+                                text_color: Some("#166534".to_string()),
+                            },
+                            _ => XlsxConditionalFormatDef {
+                                sqref,
+                                kind,
+                                color: None,
+                                low_color: None,
+                                mid_color: None,
+                                high_color: None,
+                                threshold: Some(cf_formula_buf.trim().parse::<f64>().unwrap_or(0.0)),
+                                bg_color: Some("#FEE2E2".to_string()),
+                                text_color: Some("#991B1B".to_string()),
+                            },
+                        };
+                        extras.conditional_formats.push(def);
+                    }
+                    cf_colors.clear();
+                    cf_in_formula = false;
+                } else if ln == b"conditionalFormatting" {
+                    in_cf_sqref = None;
+                    cf_rule_kind = None;
                 }
             }
             Ok(Event::Eof) | Err(_) => break,

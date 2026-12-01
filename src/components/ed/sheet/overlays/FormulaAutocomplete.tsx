@@ -54,7 +54,67 @@ export const FORMULA_CATALOG: readonly FormulaFuncCatalogItem[] = [
   { name: "NETWORKDAYS", signature: "NETWORKDAYS(开始日期, 结束日期)", desc: "计算两日期之间的工作日天数" },
   { name: "RANK", signature: "RANK(数值, 区域, [升序])", desc: "返回数值在区域中的排名" },
   { name: "TEXT", signature: "TEXT(数值, 格式串)", desc: "按指定数字/日期格式转换为文本" },
+  // 财务 / 高级统计 / 现代文本与信息函数（对齐 Excel / GenOffice）
+  { name: "PMT", signature: "PMT(利率, 期数, 现值, [终值], [期初])", desc: "计算固定利率贷款的每期等额还款额" },
+  { name: "FV", signature: "FV(利率, 期数, 每期付款, [现值], [期初])", desc: "计算投资的未来终值" },
+  { name: "PV", signature: "PV(利率, 期数, 每期付款, [终值], [期初])", desc: "计算投资的当前现值" },
+  { name: "NPV", signature: "NPV(贴现率, 现金流1, [现金流2], ...)", desc: "计算一系列现金流的净现值" },
+  { name: "IRR", signature: "IRR(现金流区域, [预估值])", desc: "计算一系列现金流的内部收益率" },
+  { name: "NPER", signature: "NPER(利率, 每期付款, 现值, [终值])", desc: "计算投资或贷款总期数" },
+  { name: "SLN", signature: "SLN(原值, 残值, 折旧期)", desc: "计算资产直线折旧额" },
+  { name: "STDEV.S", signature: "STDEV.S(区域1, ...)", desc: "计算样本标准差" },
+  { name: "STDEV.P", signature: "STDEV.P(区域1, ...)", desc: "计算总体标准差" },
+  { name: "VAR.S", signature: "VAR.S(区域1, ...)", desc: "计算样本方差" },
+  { name: "PERCENTILE", signature: "PERCENTILE(区域, K)", desc: "返回区域中第 K 百分位值 (0–1)" },
+  { name: "QUARTILE", signature: "QUARTILE(区域, 四分位)", desc: "返回区域四分位值 (0–4)" },
+  { name: "CORREL", signature: "CORREL(区域1, 区域2)", desc: "计算两组数据的相关系数" },
+  { name: "SLOPE", signature: "SLOPE(Y区域, X区域)", desc: "计算线性回归斜率" },
+  { name: "INTERCEPT", signature: "INTERCEPT(Y区域, X区域)", desc: "计算线性回归截距" },
+  { name: "FORECAST", signature: "FORECAST(X, 已知Y, 已知X)", desc: "按线性回归预测未来值" },
+  { name: "TEXTBEFORE", signature: "TEXTBEFORE(文本, 分隔符)", desc: "提取分隔符之前的文本" },
+  { name: "TEXTAFTER", signature: "TEXTAFTER(文本, 分隔符)", desc: "提取分隔符之后的文本" },
+  { name: "UNIQUE", signature: "UNIQUE(区域)", desc: "提取区域中的去重值列表" },
+  { name: "SORT", signature: "SORT(区域, [排序列], [升序1/降序-1])", desc: "对区域内容进行排序" },
+  { name: "ISBLANK", signature: "ISBLANK(值)", desc: "判断单元格是否为空" },
+  { name: "ISNUMBER", signature: "ISNUMBER(值)", desc: "判断值是否为数值" },
+  { name: "ISTEXT", signature: "ISTEXT(值)", desc: "判断值是否为文本" },
+  { name: "ISERROR", signature: "ISERROR(表达式)", desc: "判断表达式是否产生错误" },
+  { name: "DAYS", signature: "DAYS(结束日期, 开始日期)", desc: "计算两日期相差天数" },
+  { name: "GCD", signature: "GCD(数1, 数2, ...)", desc: "计算最大公约数" },
+  { name: "LCM", signature: "LCM(数1, 数2, ...)", desc: "计算最小公倍数" },
 ];
+
+/** 从正在输入的公式中解析当前光标所处的函数调用上下文与第 N 个参数（如 `=VLOOKUP(A1, B2:E6,` -> VLOOKUP, argIdx=2）。 */
+export function extractActiveFunctionCall(input: string): { fnName: string; argIndex: number } | null {
+  if (!input.startsWith("=")) return null;
+  let depth = 0;
+  let commasAtTop = 0;
+  let inStr = false;
+  for (let i = input.length - 1; i >= 1; i -= 1) {
+    const ch = input[i]!;
+    if (ch === '"') {
+      inStr = !inStr;
+      continue;
+    }
+    if (inStr) continue;
+    if (ch === ")") {
+      depth += 1;
+    } else if (ch === "(") {
+      if (depth === 0) {
+        const before = input.slice(0, i);
+        const m = before.match(/([A-Za-z][A-Za-z0-9.]*)$/);
+        if (m) {
+          return { fnName: m[1]!.toUpperCase(), argIndex: commasAtTop };
+        }
+        return null;
+      }
+      depth -= 1;
+    } else if (ch === "," && depth === 0) {
+      commasAtTop += 1;
+    }
+  }
+  return null;
+}
 
 /** 从正在输入的公式末尾提取当前函数前缀（如 `=SUM(A1)+VL` -> `VL`）。 */
 export function extractFormulaTokenPrefix(input: string): string | null {
@@ -114,7 +174,67 @@ export function FormulaAutocomplete({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [prefix, matches, selectedIdx, input, onSelect]);
 
-  if (!prefix || matches.length === 0) return null;
+  const activeCall = !prefix ? extractActiveFunctionCall(input) : null;
+  const activeCallDef = activeCall
+    ? FORMULA_CATALOG.find((f) => f.name === activeCall.fnName) ?? null
+    : null;
+
+  if (!prefix || matches.length === 0) {
+    if (!activeCall || !activeCallDef) return null;
+    const openIdx = activeCallDef.signature.indexOf("(");
+    const closeIdx = activeCallDef.signature.lastIndexOf(")");
+    const head = openIdx >= 0 ? activeCallDef.signature.slice(0, openIdx + 1) : `${activeCallDef.name}(`;
+    const params =
+      openIdx >= 0 && closeIdx > openIdx
+        ? activeCallDef.signature
+            .slice(openIdx + 1, closeIdx)
+            .split(",")
+            .map((p) => p.trim())
+        : [];
+    return (
+      <div
+        role="tooltip"
+        aria-label="函数参数签名提示"
+        style={{
+          position: "absolute",
+          left: `${Math.max(8, anchorLeft)}px`,
+          top: `${Math.max(8, anchorTop)}px`,
+          zIndex: 45,
+          maxWidth: "420px",
+          padding: "5px 10px",
+          background: "rgba(255, 254, 250, 0.96)",
+          backdropFilter: "blur(12px)",
+          border: "1px solid var(--rule-strong, rgba(14,12,10,0.22))",
+          borderRadius: "4px",
+          boxShadow: "0 6px 18px rgba(14, 12, 10, 0.12)",
+          fontSize: "11.5px",
+          pointerEvents: "none",
+        }}
+      >
+        <div style={{ fontFamily: "var(--font-mono)", color: "var(--ink-2)" }}>
+          <strong style={{ color: "var(--ink)" }}>{head}</strong>
+          {params.map((p, idx) => (
+            <span key={idx}>
+              {idx > 0 ? ", " : ""}
+              <span
+                style={
+                  idx === Math.min(activeCall.argIndex, Math.max(0, params.length - 1))
+                    ? { color: "var(--rust, #C24A2A)", fontWeight: 700, textDecoration: "underline" }
+                    : undefined
+                }
+              >
+                {p}
+              </span>
+            </span>
+          ))}
+          <strong style={{ color: "var(--ink)" }}>)</strong>
+        </div>
+        <div style={{ fontSize: "10.5px", color: "var(--ink-4)", marginTop: "2px" }}>
+          {activeCallDef.desc}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
