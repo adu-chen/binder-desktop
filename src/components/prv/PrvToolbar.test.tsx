@@ -932,9 +932,11 @@ describe("DocxPreview / PrvPanel · 状态横幅与文档事件联动", () => {
     expect(container.querySelector(".docx-preview-banner")!.textContent).toContain(
       "仅展示前 3 块",
     );
-    expect(container.querySelector(".docx-preview-substitutions")!.textContent).toContain(
-      "customserif → Songti SC",
-    );
+    const fontSubMenu = container.querySelector(".docx-preview-substitutions") as HTMLDetailsElement;
+    expect(fontSubMenu).toBeTruthy();
+    expect(fontSubMenu.querySelector(".docx-font-sub-trigger")!.textContent).toContain("Aa");
+    expect(fontSubMenu.querySelector(".docx-font-sub-trigger")!.textContent).toContain("1");
+    expect(fontSubMenu.textContent).toContain("customserif → Songti SC");
     await waitFor(() => expect(screen.getByTestId("docx-paper-sheet").textContent).toContain("预览段落 3"));
     const sheetText = screen.getByTestId("docx-paper-sheet").textContent ?? "";
     expect(sheetText).toContain("预览段落 1");

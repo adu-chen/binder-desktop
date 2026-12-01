@@ -1436,7 +1436,20 @@ export function DocxPreview({
   const measureFlowRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const paperRef = useRef<HTMLDivElement>(null);
+  const fontSubMenuRef = useRef<HTMLDetailsElement>(null);
   const [measureTick, setMeasureTick] = useState(0);
+
+  useEffect(() => {
+    const closeOutside = (event: Event) => {
+      const menu = fontSubMenuRef.current;
+      if (!menu?.open) return;
+      const target = event.target;
+      if (target instanceof Node && menu.contains(target)) return;
+      menu.open = false;
+    };
+    document.addEventListener("pointerdown", closeOutside, true);
+    return () => document.removeEventListener("pointerdown", closeOutside, true);
+  }, []);
   const layoutRun = useRef(new LayoutRun());
   const statusCallback = useRef(onStatusChange);
   statusCallback.current = onStatusChange;
@@ -1761,12 +1774,6 @@ export function DocxPreview({
           文档内容较多（共 {doc.visibleBlocks.length} 块），为保障只读预览性能仅展示前 {effectiveMaxBlocks} 块；完整浏览请点击「本地打开」。
         </div>
       )}
-      {substitutionEntries.length > 0 && (
-        <div className="docx-preview-substitutions" role="status">
-          字体替代：{substitutionEntries.slice(0, 6).map(([from, to]) => `${from} → ${to}`).join("；")}
-          {substitutionEntries.length > 6 ? "…" : ""}
-        </div>
-      )}
       {/* 隐藏的 100% 基准测量流：不受外层缩放与分页缝干扰，提供稳定精确的 DOM 行盒与表格行几何 */}
       <div
         ref={measureFlowRef}
@@ -1975,6 +1982,47 @@ export function DocxPreview({
           </button>
         </div>
         <div className="docx-bottom-actions">
+          {substitutionEntries.length > 0 && (
+            <details ref={fontSubMenuRef} className="docx-preview-substitutions docx-font-sub-menu">
+              <summary
+                className="pptx-nav-btn docx-font-sub-trigger"
+                title={`字体替代（${substitutionEntries.length} 项，点击查看详情）`}
+                aria-label={`字体替代 ${substitutionEntries.length} 项`}
+              >
+                <span className="docx-font-sub-aa" aria-hidden="true">Aa</span>
+                <span className="docx-font-sub-count">{substitutionEntries.length}</span>
+              </summary>
+              <div className="docx-font-sub-popover" role="status" aria-label="字体替代列表">
+                <div className="docx-font-sub-hd">
+                  <div className="docx-font-sub-hd-main">
+                    <span className="docx-font-sub-badge" aria-hidden="true">Aa</span>
+                    <div className="docx-font-sub-hd-text">
+                      <div className="docx-font-sub-title">字体替代</div>
+                      <div className="docx-font-sub-sub">原字体未安装，预览已映射为相近字体</div>
+                    </div>
+                  </div>
+                  <span className="docx-font-sub-pill">{substitutionEntries.length} 项</span>
+                </div>
+                <div className="docx-font-sub-cols" aria-hidden="true">
+                  <span>原文档字体</span>
+                  <span />
+                  <span>当前替代</span>
+                </div>
+                <div className="docx-font-sub-list">
+                  {substitutionEntries.map(([from, to]) => (
+                    <div key={from} className="docx-font-sub-row">
+                      <span className="docx-font-sub-from" title={from}>{from}</span>
+                      <span className="docx-font-sub-arrow" aria-hidden="true"> → </span>
+                      <span className="docx-font-sub-to" title={to} style={{ fontFamily: `'${to.replace(/'/g, "\\'")}', sans-serif` }}>
+                        {to}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="docx-font-sub-foot">仅影响只读预览显示，不修改原文档字体定义</div>
+              </div>
+            </details>
+          )}
           {allComments.length > 0 && (
             <button
               type="button"

@@ -1358,14 +1358,169 @@ button:disabled { opacity: 0.5; cursor: default; }
   background: #FEF9C3;
   border-bottom: 0.5px solid #EAB308;
 }
-.docx-preview-substitutions {
-  flex-shrink: 0;
-  padding: 4px var(--sp-4);
-  font-family: var(--font-mono);
+.docx-font-sub-menu {
+  position: relative;
+}
+.docx-font-sub-trigger {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  user-select: none;
+}
+.docx-font-sub-trigger::-webkit-details-marker {
+  display: none;
+}
+.docx-font-sub-menu[open] > .docx-font-sub-trigger {
+  border-color: var(--rust);
+  color: var(--rust);
+}
+.docx-font-sub-aa {
+  font-weight: 600;
   font-size: 11px;
-  color: var(--ink-3);
+  letter-spacing: -0.02em;
+}
+.docx-font-sub-count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  opacity: 0.85;
+}
+.docx-font-sub-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 120;
+  width: 340px;
+  max-width: min(380px, calc(100vw - 32px));
+  padding: 10px 12px 9px;
+  border: 0.5px solid var(--rule);
+  border-radius: 10px;
   background: var(--bg-elevated);
+  box-shadow: 0 12px 32px rgba(15, 13, 10, 0.16), 0 2px 6px rgba(15, 13, 10, 0.08);
+  animation: docx-popover-in 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes docx-popover-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.docx-font-sub-hd {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
   border-bottom: 0.5px solid var(--rule);
+}
+.docx-font-sub-hd-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.docx-font-sub-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--bg-overlay);
+  border: 0.5px solid var(--rule);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.03em;
+}
+.docx-font-sub-hd-text {
+  min-width: 0;
+}
+.docx-font-sub-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.3;
+}
+.docx-font-sub-sub {
+  font-size: 10.5px;
+  color: var(--ink-3);
+  line-height: 1.35;
+  margin-top: 1px;
+}
+.docx-font-sub-pill {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 0.5px solid var(--rule);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-2);
+  line-height: 1.4;
+}
+.docx-font-sub-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr);
+  align-items: center;
+  padding: 6px 6px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-4);
+  letter-spacing: 0.02em;
+}
+.docx-font-sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 1px 0;
+}
+.docx-font-sub-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr);
+  align-items: center;
+  padding: 5px 6px;
+  border-radius: 6px;
+  background: var(--bg-card);
+  border: 0.5px solid transparent;
+  font-size: 11.5px;
+  line-height: 1.35;
+  transition: background-color 100ms ease, border-color 100ms ease;
+}
+.docx-font-sub-row:hover {
+  background: var(--bg-overlay);
+  border-color: var(--rule);
+}
+.docx-font-sub-from {
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.docx-font-sub-arrow {
+  text-align: center;
+  color: var(--ink-4);
+  font-size: 11px;
+  user-select: none;
+}
+.docx-font-sub-to {
+  color: var(--ink);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.docx-font-sub-foot {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 0.5px solid var(--rule);
+  font-size: 10px;
+  color: var(--ink-4);
+  text-align: center;
 }
 .pptx-pager {
   display: flex;
@@ -8344,6 +8499,11 @@ div[data-type="callout"].ProseMirror-selectednode {
   position: relative;
   z-index: 15;
   user-select: none;
+}
+.ed-ruler-top-bar.is-ribbon-overlay {
+  /* 紧随覆盖式 Ribbon 底边浮在编辑区与垂直标尺上方，低于工具栏及下拉菜单（--z-toolbar: 80）。 */
+  z-index: 75;
+  box-shadow: 0 4px 12px rgba(36, 27, 18, 0.08);
 }
 .ed-ruler-corner-btn {
   width: 22px;
