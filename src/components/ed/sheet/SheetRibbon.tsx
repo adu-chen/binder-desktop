@@ -218,12 +218,17 @@ export interface SheetRibbonProps {
   onRejectAllProposals?: () => void;
   onAskAgentAboutProposal?: () => void;
   onNotice: (msg: string) => void;
+  onRibbonOverlayHeightChange?: (height: number) => void;
 }
 
 /**
  * ED-X-R-16 · Binder BXlsx 方案 C 卡片分组精工 Ribbon（6 常驻 + 3 动态上下文）。
  * 视觉体系与 BDocx ED-X-R-08 完全同源：32px 极简顶栏 + 80px 暖纸托盘 + 纯白分组卡片 + macOS 毛玻璃下拉 + 24×24 线性图标。
  */
+/** 视图级固定态记忆（跨标签卸载重挂保持 XLSX 工具栏固定及上次常驻标签，与其他格式独立）。 */
+let persistedSheetRibbonPinned = false;
+let persistedSheetRegularTab: SheetRegularTab = "home";
+
 export function SheetRibbon({
   fileName,
   relPath,
@@ -325,14 +330,37 @@ export function SheetRibbon({
   onRejectAllProposals,
   onAskAgentAboutProposal,
   onNotice,
+  onRibbonOverlayHeightChange,
 }: SheetRibbonProps) {
-  const [activeTab, setActiveTab] = useState<SheetRibbonTab>("home");
-  const [pinned, setPinned] = useState(true);
+  const [activeTab, setActiveTab] = useState<SheetRibbonTab>(() => persistedSheetRegularTab);
+  const [ribbonOpen, setRibbonOpen] = useState(() => persistedSheetRibbonPinned);
+  const [pinned, setPinned] = useState(() => persistedSheetRibbonPinned);
+  const ribbonRootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const root = ribbonRootRef.current;
+    if (!root || !onRibbonOverlayHeightChange) return;
+    const report = () => {
+      const tray = root.querySelector<HTMLElement>(".ed-rb-ribbon:not([hidden])");
+      onRibbonOverlayHeightChange(tray ? tray.getBoundingClientRect().height : 0);
+    };
+    report();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(report) : null;
+    const tray = root.querySelector<HTMLElement>(".ed-rb-ribbon");
+    if (tray && ro) ro.observe(tray);
+    window.addEventListener("resize", report);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", report);
+    };
+  }, [ribbonOpen, onRibbonOverlayHeightChange]);
   const [fontList, setFontList] = useState<string[]>([...FONT_FAMILIES]);
   const [borderStyle, setBorderStyle] = useState<string>("thin");
   const [borderColor, setBorderColor] = useState<string>("#374151");
-  const lastRegularTabRef = useRef<SheetRegularTab>("home");
+  const lastRegularTabRef = useRef<SheetRegularTab>(persistedSheetRegularTab);
   const prevChartIdRef = useRef<string | null>(null);
+  const prevInAutoFilterRef = useRef<boolean>(inAutoFilterRange);
+  const prevPendingProposalsRef = useRef<number>(pendingProposalsCount);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
@@ -360,27 +388,29 @@ export function SheetRibbon({
     };
   }, []);
 
-  // 动态上下文标签自动切入 / 退回规则（ED-X-R-16 §二）
+  // 动态上下文标签自动切入 / 退回规则（边沿触发，避免从「视图」手动调出动态工具栏时被误踢回）
   useEffect(() => {
     const nextId = selectedChart?.id ?? null;
     if (nextId && nextId !== prevChartIdRef.current) {
       setActiveTab("chartFormat");
-    } else if (!nextId && activeTab === "chartFormat") {
+    } else if (!nextId && prevChartIdRef.current && activeTab === "chartFormat") {
       setActiveTab(lastRegularTabRef.current);
     }
     prevChartIdRef.current = nextId;
   }, [selectedChart?.id, activeTab]);
 
   useEffect(() => {
-    if (!inAutoFilterRange && activeTab === "tableDesign") {
+    if (!inAutoFilterRange && prevInAutoFilterRef.current && activeTab === "tableDesign") {
       setActiveTab(lastRegularTabRef.current);
     }
+    prevInAutoFilterRef.current = inAutoFilterRange;
   }, [inAutoFilterRange, activeTab]);
 
   useEffect(() => {
-    if (pendingProposalsCount === 0 && activeTab === "aiDiff") {
+    if (pendingProposalsCount === 0 && prevPendingProposalsRef.current > 0 && activeTab === "aiDiff") {
       setActiveTab(lastRegularTabRef.current);
     }
+    prevPendingProposalsRef.current = pendingProposalsCount;
   }, [pendingProposalsCount, activeTab]);
 
   const updateScrollArrows = useCallback(() => {
@@ -397,7 +427,25 @@ export function SheetRibbon({
     const ro = new ResizeObserver(updateScrollArrows);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [activeTab, pinned, updateScrollArrows]);
+  }, [activeTab, ribbonOpen, updateScrollArrows]);
+
+  useEffect(() => {
+    if (!ribbonOpen || pinned) return;
+    const onOutsideMouseDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Node && ribbonRootRef.current?.contains(target)) return;
+      setRibbonOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setRibbonOpen(false);
+    };
+    document.addEventListener("mousedown", onOutsideMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onOutsideMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [ribbonOpen, pinned]);
 
   const selectTab = (tab: SheetRibbonTab) => {
     if (
@@ -409,9 +457,26 @@ export function SheetRibbon({
       tab === "view"
     ) {
       lastRegularTabRef.current = tab;
+      persistedSheetRegularTab = tab;
+    }
+    if (ribbonOpen && activeTab === tab && !pinned) {
+      setRibbonOpen(false);
+      return;
     }
     setActiveTab(tab);
-    if (!pinned) setPinned(true);
+    setRibbonOpen(true);
+  };
+
+  const toggleRibbonPin = () => {
+    if (pinned) {
+      persistedSheetRibbonPinned = false;
+      setPinned(false);
+      setRibbonOpen(false);
+    } else {
+      persistedSheetRibbonPinned = true;
+      setPinned(true);
+      setRibbonOpen(true);
+    }
   };
 
   const scrollRibbonBy = (dx: number) => {
@@ -435,7 +500,7 @@ export function SheetRibbon({
   };
 
   return (
-    <div className="sheet-ribbon" role="region" aria-label="电子表格功能区">
+    <div ref={ribbonRootRef} className="sheet-ribbon" role="region" aria-label="电子表格功能区">
       {/* 32px 极简顶部 Chrome（左侧保存/导出/打印、右侧 100% 与固定图钉，完全对齐 BDocx .ed-rb-top） */}
       <div className="ed-rb-top">
         <div className="ed-rb-quick" aria-label="编辑器工具">
@@ -479,8 +544,8 @@ export function SheetRibbon({
               key={t.id}
               type="button"
               role="tab"
-              aria-selected={activeTab === t.id}
-              className={"ed-rb-tab" + (activeTab === t.id ? " active" : "")}
+              aria-selected={ribbonOpen && activeTab === t.id}
+              className={"ed-rb-tab" + (ribbonOpen && activeTab === t.id ? " active" : "")}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => selectTab(t.id)}
             >
@@ -488,12 +553,12 @@ export function SheetRibbon({
             </button>
           ))}
 
-          {selectedChart && (
+          {(selectedChart || (ribbonOpen && activeTab === "chartFormat")) && (
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === "chartFormat"}
-              className={"ed-rb-tab contextual" + (activeTab === "chartFormat" ? " active" : "")}
+              aria-selected={ribbonOpen && activeTab === "chartFormat"}
+              className={"ed-rb-tab contextual" + (ribbonOpen && activeTab === "chartFormat" ? " active" : "")}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => selectTab("chartFormat")}
             >
@@ -501,12 +566,12 @@ export function SheetRibbon({
             </button>
           )}
 
-          {inAutoFilterRange && (
+          {(inAutoFilterRange || (ribbonOpen && activeTab === "tableDesign")) && (
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === "tableDesign"}
-              className={"ed-rb-tab contextual" + (activeTab === "tableDesign" ? " active" : "")}
+              aria-selected={ribbonOpen && activeTab === "tableDesign"}
+              className={"ed-rb-tab contextual" + (ribbonOpen && activeTab === "tableDesign" ? " active" : "")}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => selectTab("tableDesign")}
             >
@@ -514,16 +579,16 @@ export function SheetRibbon({
             </button>
           )}
 
-          {pendingProposalsCount > 0 && (
+          {(pendingProposalsCount > 0 || (ribbonOpen && activeTab === "aiDiff")) && (
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === "aiDiff"}
-              className={"ed-rb-tab contextual" + (activeTab === "aiDiff" ? " active" : "")}
+              aria-selected={ribbonOpen && activeTab === "aiDiff"}
+              className={"ed-rb-tab contextual" + (ribbonOpen && activeTab === "aiDiff" ? " active" : "")}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => selectTab("aiDiff")}
             >
-              AI 提案 ({pendingProposalsCount})
+              AI 提案{pendingProposalsCount > 0 ? ` (${pendingProposalsCount})` : ""}
             </button>
           )}
         </div>
@@ -561,11 +626,11 @@ export function SheetRibbon({
           <button
             type="button"
             className={"ed-rb-pin" + (pinned ? " active" : "")}
-            title={pinned ? "取消固定工具栏" : "固定工具栏"}
+            title={pinned ? "取消固定并收起工具栏" : "固定工具栏"}
             aria-label={pinned ? "取消固定工具栏" : "固定工具栏"}
             aria-pressed={pinned}
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => setPinned((v) => !v)}
+            onClick={toggleRibbonPin}
           >
             <SheetIcon name="pin" size={13} />
           </button>
@@ -573,7 +638,7 @@ export function SheetRibbon({
       </div>
 
       {/* 80px 方案 C 卡片分组精工 Ribbon 主托盘 */}
-      <div className="ed-rb-ribbon" hidden={!pinned} role="toolbar" aria-label="当前功能区命令">
+      <div className="ed-rb-ribbon" hidden={!ribbonOpen} role="toolbar" aria-label="当前功能区命令">
         <div className="sheet-ribbon-scroll-wrap">
           {canScrollLeft && (
             <button
@@ -2425,6 +2490,54 @@ export function SheetRibbon({
                             </button>
                           </>
                         )}
+                      </div>
+                    )}
+                  </SheetGlassMenu>
+                </SheetRibbonGroup>
+
+                <SheetRibbonGroup label="工具栏">
+                  <button
+                    type="button"
+                    className={"ed-rb-big" + (pinned ? " active" : "")}
+                    aria-pressed={pinned}
+                    title={pinned ? "取消固定并收起工具栏" : "固定展开工具栏"}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={toggleRibbonPin}
+                  >
+                    <SheetIcon name="pin" size={20} />
+                    <span>{pinned ? "取消固定" : "固定工具栏"}</span>
+                  </button>
+                  <SheetGlassMenu
+                    label="动态工具栏"
+                    title="调出对象与上下文动态工具栏"
+                    triggerClassName="ed-rb-big"
+                    trigger={
+                      <>
+                        <SheetIcon name="grid" size={20} />
+                        <span>动态工具栏 ▾</span>
+                      </>
+                    }
+                  >
+                    {(close) => (
+                      <div>
+                        {([
+                          { id: "chartFormat", label: "图表工具" },
+                          { id: "tableDesign", label: "筛选表" },
+                          { id: "aiDiff", label: "AI 提案" },
+                        ] as const).map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="sheet-menu-item"
+                            onClick={() => {
+                              setActiveTab(item.id);
+                              setRibbonOpen(true);
+                              close();
+                            }}
+                          >
+                            <span>{item.label}</span>
+                          </button>
+                        ))}
                       </div>
                     )}
                   </SheetGlassMenu>

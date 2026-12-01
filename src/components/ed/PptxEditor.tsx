@@ -96,6 +96,7 @@ export function PptxEditor({ path }: { path: string }) {
   const [findQuery, setFindQuery] = useState("");
   const [replaceQuery, setReplaceQuery] = useState("");
   const [findStatus, setFindStatus] = useState("");
+  const [ribbonOverlayHeight, setRibbonOverlayHeight] = useState(0);
 
   const rustSessionIdRef = useRef<string | null>(null);
   const isMountedRef = useRef(true);
@@ -623,14 +624,17 @@ export function PptxEditor({ path }: { path: string }) {
             window.print();
           }
         }}
-        onOpenExternal={async () => {
+        relPath={path}
+        onRibbonOverlayHeightChange={setRibbonOverlayHeight}
+        onOpenExternal={async (options) => {
           try {
-            if (isDirty) {
+            const isReveal = options?.target === "reveal";
+            if (!isReveal && isDirty) {
               await handleSave();
             }
-            const outcome = await openExternal(path);
+            const outcome = await openExternal(path, options);
             if (outcome.mode === "reveal") {
-              return { ok: true, message: "未检测到本地演示工具，已打开文件位置" };
+              return { ok: true, message: isReveal ? "已在访达中显示" : "未检测到本地演示工具，已打开文件位置" };
             }
             if (outcome.app) {
               return { ok: true, message: `已用 ${outcome.app} 打开` };
@@ -735,7 +739,7 @@ export function PptxEditor({ path }: { path: string }) {
                   data-testid="pptx-find-replace-bar"
                   style={{
                     position: "absolute",
-                    top: "10px",
+                    top: `${10 + ribbonOverlayHeight}px`,
                     right: "14px",
                     zIndex: 60,
                     display: "flex",
@@ -858,6 +862,7 @@ export function PptxEditor({ path }: { path: string }) {
                 selectedKey={selectedKey}
                 showRulers={showRulers}
                 showGrid={showGrid}
+                ribbonOverlayHeight={ribbonOverlayHeight}
                 pendingAiCard={
                   activePendingCard
                     ? {

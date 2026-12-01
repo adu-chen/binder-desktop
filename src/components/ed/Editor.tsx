@@ -3637,6 +3637,32 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         // 静默：读剪贴板失败不打断用户（保留 ⌘V 快捷键路径）。
       });
   };
+  const doPastePlain = () => {
+    if (!editor) return;
+    const { loadSeq } = edStore.getSnapshot();
+    void (async () => {
+      try {
+        let text = "";
+        if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+          text = await navigator.clipboard.readText();
+        } else {
+          const transfer = await readEditorClipboard();
+          text = transfer.getData("text/plain");
+        }
+        if (editor.isDestroyed || loadSeq !== edStore.getSnapshot().loadSeq || !text) return;
+        editor.view.focus();
+        if (typeof DataTransfer === "function") {
+          const plainTransfer = new DataTransfer();
+          plainTransfer.setData("text/plain", text);
+          editor.view.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: plainTransfer, bubbles: true, cancelable: true }));
+        } else {
+          editor.chain().focus().insertContent(text).run();
+        }
+      } catch {
+        // 静默：读剪贴板失败不打断用户。
+      }
+    })();
+  };
 
   // 编辑器右键菜单项：有选区→剪切/复制/局部修改（TERM-AG-003）；无选区→粘贴/辅助续写（TERM-AG-004）。
   // AI 项复用 openInlineAssist/openAutocompleteAssist（门禁前置 + 静默语义，BR-AG-STATE-003），
@@ -4021,6 +4047,10 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onExport={exportCurrent}
         docPath={openPath}
         onOpenExternal={openPath ? openCurrentExternal : undefined}
+        onCut={doCut}
+        onCopy={doCopy}
+        onPaste={doPaste}
+        onPastePlain={doPastePlain}
         onInsertNote={editFormat === "html" ? handleInsertNote : undefined}
         onNavigateNote={editFormat === "html" ? handleNavigateNote : undefined}
         onShowNotesArea={editFormat === "html" ? handleShowNotesArea : undefined}
@@ -4168,6 +4198,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           nextTabType={nextTabType}
           onCycleTabType={() => setNextTabType((prev) => cycleTabStopAlign(prev))}
           onMarginsChange={updateActivePageSetup}
+          overlayOffset={ribbonOverlayHeight}
         />
       )}
       <div className="ed-paper-workspace">

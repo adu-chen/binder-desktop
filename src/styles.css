@@ -7508,9 +7508,10 @@ html.ed-focus-mode .work {
   outline-offset: 1px;
 }
 
-/* ED-X-R-16：BXlsx 方案 C 卡片分组精工 Ribbon（流式驻留 + 溢出步进箭头 + 毛玻璃菜单项） */
+/* ED-X-R-16：BXlsx 方案 C 卡片分组精工 Ribbon（覆盖式浮层 + 溢出步进箭头 + 毛玻璃菜单项，与 DOCX/PPTX 统一） */
 .sheet-ribbon {
   position: relative;
+  z-index: var(--z-toolbar);
   flex-shrink: 0;
   background: var(--bg-elevated);
   user-select: none;
@@ -7519,14 +7520,14 @@ html.ed-focus-mode .work {
   background: var(--bg-elevated);
 }
 .sheet-ribbon .ed-rb-ribbon {
-  position: relative;
-  top: auto;
-  left: auto;
-  right: auto;
-  z-index: 12;
+  position: absolute;
+  top: var(--rb-top-h);
+  left: 0;
+  right: 0;
+  z-index: var(--z-ribbon);
   height: var(--rb-tray-h);
   min-height: var(--rb-tray-h);
-  box-shadow: none;
+  box-shadow: 0 8px 20px rgba(36, 27, 18, 0.10);
 }
 .sheet-ribbon-scroll-wrap {
   position: relative;

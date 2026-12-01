@@ -4,7 +4,9 @@ import type { Transaction } from "@tiptap/pm/state";
 import { useOutline, type OutlineItem } from "../../store/outlineStore";
 import { usePptxNav } from "../../store/pptxNavStore";
 import { useEdStore } from "../../store/edStore";
+import { useTabsStore } from "../../store/tabsStore";
 import { getActiveEditor } from "../../services/edLocate";
+import { resolveEditorHostKind } from "./editorHostRegistry";
 import { paginationKey } from "./extensions/Pagination";
 import { SlideThumbnailRail } from "./pptx/SlideThumbnailRail";
 import { PageThumbnailCard } from "./PageThumbnailCard";
@@ -210,6 +212,7 @@ export function OutlinePanel({
   const items = useOutline();
   const pptxNav = usePptxNav();
   const { openPath, editFormat } = useEdStore();
+  const { tabs, activeTabId } = useTabsStore();
   const [pages, setPages] = useState<PageThumbnailItem[]>([]);
   const [snapshotVersion, setSnapshotVersion] = useState<number>(0);
   const [thumbZoom, setThumbZoom] = useState(1);
@@ -222,13 +225,31 @@ export function OutlinePanel({
   const pagesRef = useRef<PageThumbnailItem[]>([]);
   pagesRef.current = pages;
 
-  const isPptxActive = Boolean(pptxNav);
-  const supportsPages = !isPptxActive && Boolean(openPath) && editFormat === "html";
+  // 各格式独立隔离：以当前激活标签宿主为唯一真值，杜绝后台保活的旧编辑器状态串显到新文档。
+  const hasTabContext = tabs.length > 0;
+  const activeTab = hasTabContext ? (tabs.find((t) => t.id === activeTabId) ?? null) : null;
+  const activeHostKind = activeTab ? resolveEditorHostKind(activeTab.kind, undefined, activeTab.path) : null;
+  const activePath = hasTabContext ? (activeTab?.path ?? null) : openPath;
 
-  // 页面视图：仅在 pagination$ 结算（立即）或 docChanged（180ms 防抖）时重算页面列表；
-  // 纯选区移动与滚动只轻量更新 activePageNumber，不触发全量 textBetween。
+  const isPptxActive = Boolean(pptxNav) && (!hasTabContext || activeHostKind === "pptx");
+  const isDocxPath = activePath !== null && activePath.toLowerCase().endsWith(".docx");
+  // 仅可编辑 DOCX 且路径与当前前台标签一致时，才消费 DOCX 缩览与大纲，不与其他格式共享。
+  const isDocxEditorActive =
+    !isPptxActive &&
+    (!hasTabContext || (activeHostKind === "rich_doc" && activeTab?.path === openPath)) &&
+    isDocxPath &&
+    editFormat === "html";
+  const supportsDocxPages = isDocxEditorActive;
+  const supportsDocxOutline = isDocxEditorActive;
+
+  // DOCX 缩览视图：仅在 pagination$ 结算（立即）或 docChanged（180ms 防抖）时重算页面列表；
+  // 切离当前 DOCX 或非缩览视图时立即清空旧页面缓存，防止残留上一份文档的缩览图。
   useEffect(() => {
-    if (!supportsPages || view !== "pages") return;
+    if (!supportsDocxPages || view !== "pages") {
+      setPages([]);
+      setActivePageNumber(1);
+      return;
+    }
     const ed = getActiveEditor();
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     let scrollRaf: number | null = null;
@@ -305,11 +326,11 @@ export function OutlinePanel({
       ed.off("selectionUpdate", onSelectionUpdate);
       paper?.removeEventListener("scroll", onScroll);
     };
-  }, [supportsPages, view, openPath]);
+  }, [supportsDocxPages, view, openPath, activePath]);
 
-  // 大纲视图：光标移动时轻量高亮所属章节标题
+  // DOCX 大纲视图：光标移动时轻量高亮所属章节标题
   useEffect(() => {
-    if (isPptxActive || view !== "outline" || !items.length) {
+    if (!supportsDocxOutline || view !== "outline" || !items.length) {
       setActiveHeadingId(null);
       return;
     }
@@ -324,7 +345,7 @@ export function OutlinePanel({
     return () => {
       ed.off("selectionUpdate", syncHeading);
     };
-  }, [isPptxActive, view, items, openPath]);
+  }, [supportsDocxOutline, view, items, openPath, activePath]);
 
   // 当前页卡片 / 当前标题切换时自动滚入侧栏可视区
   useEffect(() => {
@@ -339,16 +360,18 @@ export function OutlinePanel({
     }
   }, [view, activeHeadingId]);
 
-  const emptyOutlineText = !openPath
+  const emptyOutlineText = !activePath
     ? "打开文档后显示大纲"
-    : items.length === 0
-      ? "当前文档没有标题"
-      : null;
+    : !supportsDocxOutline
+      ? "当前文档不支持大纲"
+      : items.length === 0
+        ? "当前文档没有标题"
+        : null;
 
-  const emptyPagesText = !openPath
-    ? "打开文档后显示页面"
-    : !supportsPages
-      ? "当前文档不支持分页缩略图"
+  const emptyPagesText = !activePath
+    ? "打开文档后显示缩览"
+    : !supportsDocxPages
+      ? "当前文档不支持缩览"
       : pages.length === 0
         ? "正在分页…"
         : null;
@@ -362,7 +385,7 @@ export function OutlinePanel({
       {/* 与文件树共用侧栏头部结构：工作区/页面/大纲页签由 Workbench 注入，独立使用时回落为静态标题。 */}
       <div className="ftn-top outline-top">
         <div className="filetree-hd">
-          {headerTabs ?? <span className="label">{view === "pages" ? "页面" : "大纲"}</span>}
+          {headerTabs ?? <span className="label">{view === "pages" ? "缩览" : "大纲"}</span>}
           <span className="filetree-hd-actions">
             {isPptxActive && pptxNav && !headerTabs ? (
               <span className="outline-subtabs" role="tablist" aria-label="演示文稿导航视图">
@@ -452,7 +475,7 @@ export function OutlinePanel({
                   </button>
                 )}
               </>
-            ) : view === "pages" && supportsPages && pages.length > 0 ? (
+            ) : view === "pages" && supportsDocxPages && pages.length > 0 ? (
               <>
                 <button
                   type="button"
@@ -480,7 +503,7 @@ export function OutlinePanel({
                   {activePageNumber}/{pages.length}
                 </span>
               </>
-            ) : view === "outline" && !isPptxActive && items.length > 0 ? (
+            ) : view === "outline" && supportsDocxOutline && items.length > 0 ? (
               <span className="outline-subtabs" role="group" aria-label="大纲标题层级过滤">
                 {(
                   [

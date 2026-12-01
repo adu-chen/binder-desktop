@@ -91,6 +91,7 @@ export function HorizontalRulerBar({
   nextTabType,
   onCycleTabType,
   onMarginsChange,
+  overlayOffset = 0,
 }: {
   editor: Editor | null;
   paperRef: RefObject<HTMLDivElement | null>;
@@ -101,6 +102,8 @@ export function HorizontalRulerBar({
   nextTabType: TabStop["val"];
   onCycleTabType: () => void;
   onMarginsChange?: (patch: { marginLeftMm?: number; marginRightMm?: number }) => void;
+  /** 覆盖式 Ribbon 展开高度（px）；>0 时标尺紧随工具栏底边整体下移，与工具栏一同覆盖内容上方。 */
+  overlayOffset?: number;
 }) {
   const trackWrapRef = useRef<HTMLDivElement>(null);
   const [pageLeft, setPageLeft] = useState<number | null>(null);
@@ -130,7 +133,11 @@ export function HorizontalRulerBar({
   const glyph = TAB_STOP_GLYPHS[nextTabType] ?? "┗";
 
   return (
-    <div className="ed-ruler-top-bar" data-testid="ed-ruler-top-bar">
+    <div
+      className={`ed-ruler-top-bar${overlayOffset > 0 ? " is-ribbon-overlay" : ""}`}
+      data-testid="ed-ruler-top-bar"
+      style={overlayOffset > 0 ? { transform: `translateY(${overlayOffset}px)` } : undefined}
+    >
       <button
         type="button"
         className="ed-ruler-corner-btn"

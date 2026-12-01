@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -161,6 +162,8 @@ export function SheetEditor({ path }: { path: string }) {
   const [proposalCursor, setProposalCursor] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [freezeRows, setFreezeRows] = useState(0);
+  const [ribbonOverlayHeight, setRibbonOverlayHeight] = useState(0);
+  const prevRibbonOverlayHeightRef = useRef(0);
   const [freezeCols, setFreezeCols] = useState(0);
   const [fillPreview, setFillPreview] = useState<GridRange | null>(null);
   const [clipboardRange, setClipboardRange] = useState<GridRange | null>(null);
@@ -740,6 +743,25 @@ export function SheetEditor({ path }: { path: string }) {
     paintCanvasRef.current = paintCanvas;
     paintCanvas();
   }, [paintCanvas, renderTick]);
+
+  // 覆盖式 Ribbon 展开时，公式栏 + 列头 + 冻结行作为整体紧随工具栏下移，
+  // 同时等量补偿非冻结可滚动区的 scrollTop，确保下方可滚动行不跳动且向上滚动可完整露出首行。
+  useLayoutEffect(() => {
+    const prev = prevRibbonOverlayHeightRef.current;
+    const next = ribbonOverlayHeight;
+    if (Math.abs(prev - next) < 0.5) return;
+    const sc = scrollContainerRef.current;
+    if (sc) {
+      const targetTop = Math.max(0, sc.scrollTop + (next - prev));
+      sc.scrollTop = targetTop;
+      scrollPosRef.current = { left: sc.scrollLeft, top: sc.scrollTop };
+      if (sc.clientWidth > 0 && sc.clientHeight > 0) {
+        viewportSizeRef.current = { width: sc.clientWidth, height: sc.clientHeight };
+      }
+      paintCanvasRef.current?.();
+    }
+    prevRibbonOverlayHeightRef.current = next;
+  }, [ribbonOverlayHeight]);
 
   // 核心事务提交（后端拒绝立即回滚，绝不留幽灵值）
   const commitPatches = useCallback(
@@ -2810,7 +2832,13 @@ export function SheetEditor({ path }: { path: string }) {
           }
         }}
         onNotice={(msg) => setNoticeMsg(msg)}
+        onRibbonOverlayHeightChange={setRibbonOverlayHeight}
       />
+
+      {/* 覆盖式 Ribbon 固定模块联动占位：将公式栏、列头与冻结行整体紧贴工具栏底边下移，配合 scrollTop 补偿共同覆盖可滚动区 */}
+      {ribbonOverlayHeight > 0 && (
+        <div style={{ height: ribbonOverlayHeight, flexShrink: 0 }} aria-hidden="true" />
+      )}
 
       {/* M1 · 名称框 + fx 公式编辑栏 */}
       {showFormulaBar && (

@@ -120,7 +120,7 @@ UI 组件（界面分区，§3）
 |---|---|---|
 | 窗口标题栏 | SYS | Tauri macOS overlay 标题栏；保留系统 traffic lights，通过 `data-tauri-drag-region="deep"` 承载窗口拖拽区。工作台刻意留空：不显示当前标签名、workspace 名或路径；欢迎页仅显示 Binder。不承载 Logo、账号或订阅入口 |
 | 模块栏 | SYS（导航）+ WS/AST/KB/TPL | WS/ME/KN/TM 模块入口；时间轴与设置位于模块栏底部工具区；大纲不占模块栏，作为工作区侧栏内的视图页签；顶部 Binder Logo 承载 workspace 菜单（切换最近 / 打开其他文件夹 / 返回欢迎页），具体动作仍走 WS command 与脏态守卫 |
-| 侧边栏 | WS | 工作区视图：文件树 / 搜索（ws.list_docs/search）；大纲视图：当前文档标题树与 blockId 跳转；两视图共用「工作区 / 大纲」页签与 WS 模块激活态；只读预览文件保持正常可点击文件行，叠加轻量 `VIEW` 模式标记，不以灰禁用表达 |
+| 侧边栏 | WS | 项目视图：文件树 / 搜索（ws.list_docs/search）；缩览视图：当前激活宿主的页面/幻灯片缩略导航；大纲视图：当前激活文档的标题结构与定位跳转；三视图共用「项目 / 缩览 / 大纲」页签与 WS 模块激活态；缩览与大纲严格按当前激活标签宿主隔离（仅 BDocx 消费 DOCX 缩览/大纲，PPTX 独立走 `pptxNav`，其他格式不共享旧文档状态）；只读预览文件保持正常可点击文件行，叠加轻量 `VIEW` 模式标记，不以灰禁用表达 |
 | 编辑区 | ED | md / .txt / BDocx / .html 富文本编辑、分页、装饰层（diff/局部修改呈现挂载点）；无打开文档时默认隐藏编辑区（复用 editorVisible），打开/激活文档自动显示；手动显示空态时保留顶部标签条（可拖拽窗口）与底部状态栏，只显示真实“未打开文档” |
 | 对话区（代理编辑面板） | AG | `agent-edit-1.0` 单一 RuntimeProfile：回合输入与流式回显（ag.start_turn/turn_stream）；每轮 ProposalBatch 产出的一个或多个 DiffCard 按事件顺序插入对应 assistant 消息流；不展示 BuildMode 或 CBT 接管入口 |
 | diff 审阅 | DE（+ED 装饰层） | diff 高亮（编辑区内联）+ 裁决控件（接受/拒绝） |
@@ -134,6 +134,44 @@ UI 组件（界面分区，§3）
 > 工作台标题栏为空是刻意决策：文档身份由 center 标签条承担，常驻 workspace 路径会挤占窄窗口并与标签条重复。当前项目上下文由文件树与标签内容体现；workspace 打开/切换/关闭统一从模块栏 Logo 菜单进入，不设常驻路径位。
 
 > 编辑区与 Agent 同时隐藏时进入 side-only：侧栏占满剩余宽度，不保留无内容的 center/chat 轨道；标题栏扩展为整宽，窗口切换按钮保留在右上，保证可恢复。默认窗口宽 1440，启动时按屏幕可用宽度钳制，增量归编辑区。
+
+### 3.1 统一 UI 规范与 DesignToken 约束（UI-RIBBON-UNIFY-01）
+
+所有前端编辑宿主（DOCX / MD / HTML、PPTX、XLSX）与只读预览面板（PRV）共享同一套集中式 DesignToken（唯一真值源：[styles.css](../../../src/styles.css) `:root`），后续新增格式或控件**必须复用 Token 与标准类名，禁止在文件末尾散写硬编码像素或魔数 `z-index` 覆写**。
+
+#### 1. Ribbon 窄方案几何 Token（全偶数像素闭合）
+
+| Token | 标准值 | 适用范围与约束 |
+|---|---|---|
+| `--rb-top-h` | `32px` | 全部编辑宿主顶栏（`.ed-rb-top`）与只读预览工具栏（`.prv-toolbar`），切换标签零高度跳动 |
+| `--rb-tray-h` | `64px` | 全部展开态功能区托盘（`.ed-rb-ribbon` / `.ed-rb-scroll` / `.sheet-ribbon .ed-rb-ribbon`），固定高度不随 Tab 跳动 |
+| `--rb-tray-pad-y` / `--rb-tray-pad-x` | `4px` / `10px` | 托盘上下留白 `4px`、左右 `10px` |
+| `--rb-card-gap` / `--rb-card-r` | `6px` / `6px` | 工具坞白卡（`.ed-rb-group-body`）横向间距与圆角；白卡统一占满托盘净高 `56px`，**不展示底部分组名称行**（`.ed-rb-group-label { display: none; }`） |
+| `--rb-card-pad-y` / `--rb-card-pad-x` | `4px` / `8px` | 白卡内边距，确保按钮与白卡上下沿保持 `4px` 呼吸缝隙，绝不贴边重叠 |
+| `--rb-row-h` / `--rb-row-gap` | `22px` / `2px` | 全系单排控件（`.ed-rb-icon-btn` / `.ed-rb-med` / `.ed-rb-combo-trigger` / `.ed-rb-select` / `.ed-rb-input` / `.ed-rb-menu > summary` / `.ed-rb-color` / `.ed-rb-split` / `.ed-rb-seg` / `.ed-rb-field`）统一 `22px` + `box-sizing: border-box`；双排（`.ed-rb-stack`）左对齐，总高 `22 + 2 + 22 = 46px` |
+| `--rb-big-h` | `46px` | 大号按钮与样式卡（`.ed-rb-big` / `.ed-rb-menu.big > summary` / `.ed-rb-menu > summary.ed-rb-big` / `.ed-rb-style`）与双排总高 `46px` 像素级等高；`<details class="ed-rb-menu">` 必须为 `display: inline-flex; align-items: center` 消除原生幽灵基线 |
+| `--canvas-bg` | `#EDEAE4` | 全部编辑与预览画布底色（DOCX 分页编辑、DOCX 只读预览、PPTX 编辑、PPTX 只读预览统一采用，支持在「视图」Tab 切换预设或自定义色并经本地偏好全局共享，不写入文档文件） |
+
+#### 2. 顶栏三段防撞车与跨宿主交互契约
+
+- **顶栏三段隔离**：`.ed-rb-top` 采用 `grid-template-columns: minmax(64px, 1fr) minmax(80px, max-content) minmax(64px, 1fr)`；左（`.ed-rb-quick`）、中（`.ed-rb-tabs`）、右（`.ed-rb-top-right`）三区各自启用 `min-width: 0; overflow-x: auto; overflow-y: hidden`，分别采用 `flex-start` / `safe center` / `safe flex-end` 对齐，窄窗口下各自裁剪并独立横向滚动，禁止任何区域越界覆盖相邻区域。
+- **统一展开 / 固定生命周期**（DOCX / PPTX / XLSX 各自独立持态，遵循同一契约）：
+  1. 初始默认隐藏（`open = false, pinned = false`）；
+  2. 点击标签展开对应功能区（不自动锁死 `pinned`）；非固定态下再点同一标签、点击工具栏外部或按 `Esc` 自动收起；
+  3. 点击图钉按钮：未固定 → 固定并展开（若收起则展开上次/默认标签）；已固定 → 取消固定并**直接收起**；
+  4. **激活红线铁律**：所有标签的 `.active` 与 `aria-selected` 必须同时满足 `isRibbonVisible && activeTab === tab.id`；工具栏隐藏时不得有任何标签显示红色激活态。
+
+#### 3. 全局层叠阶梯 Token（`--z-*`）
+
+| Token | 阶梯值 | 承载层 | 禁止事项 |
+|---|---|---|---|
+| `--z-titlebar` | `6` | 窗口标题栏 | — |
+| `--z-toolbar` | `80` | 编辑器常驻顶栏（`.ed-toolbar.ed-rb`） | 侧栏局部容器（如 `.rail-logo`）不得设低位 `z-index` 锁死子浮层 |
+| `--z-ribbon` | `81` | 覆盖式展开功能区（`.ed-rb-ribbon`） | — |
+| `--z-menu-backdrop` / `--z-menu` | `119` / `120` | 工作区菜单（`.wsmenu-pop`）、文件树/全局右键菜单（`.ftn-menu` / `.ctx-menu`）、工具栏内弹出菜单 | 禁止使用低于 `--z-ribbon` 的魔数（如 `20`） |
+| `--z-modal` | `140` | 全屏模态遮罩（`.modelcfg-overlay` / `.close-dialog-overlay` / `.wsremove-overlay` / `.ed-fnplot-overlay`） | 禁止使用低于 `--z-toolbar` 的魔数（如 `60` / `80`） |
+| `--z-modal-top` | `180` | 二级高层模态弹窗（如 `.ed-chart-modal-overlay`） | — |
+| `--z-anchored-pop` | `220` | 锚定式 `fixed` 下拉浮层（`.ed-rb-anchored`） | — |
 
 ## §4 核心交互流程总图
 
@@ -590,3 +628,4 @@ status: mapped
 | 2026-11-24 | v1.39 | GREEN-REVIEW-LIFECYCLE-01：对话→diff 流程把 GreenReview 复位从保存节点移到接受/拒绝/失效节点；保存只清脏态并标记落盘。 |
 | 2026-11-27 | v1.40 | AGENT-VISUAL-WORKBENCH G2：注册术语 `TERM-SYS-003 (UiAgentBridge)` / `TERM-SYS-004 (UiCommandRegistry)`，新增 §5.1 命令总线/局部视觉捕获/交互锁规范、`BR-SYS-VERIFY-002`、跨模块硬约束 `X-FORBID-012` 与 `REQ-SYS-013`/`REQ-CORE-022` 映射。 |
 | 2026-11-28 | v1.41 | AGENT-ACTION-ENGINE-V2 G2：§5.1 明确 `UiCommandRegistry` 经 `sys_sync_ui_action_availability` 收敛入 `ActionRegistry`（`FrontendUi` 运行时），`X-FORBID-012` 收敛为 `ActionPolicyEngine` + `X-FORBID-013` 在前端的特化规则。 |
+| 2026-11-30 | v1.42 | UI-RIBBON-UNIFY-01：同步 §3 侧边栏三页签统一为「项目 / 缩览 / 大纲」且按当前激活宿主严格隔离；新增 §3.1 统一 UI 规范与 DesignToken 约束（`--rb-*` 窄方案几何、`--z-*` 全局层叠阶梯、顶栏三段裁剪滚动、全格式功能区默认隐藏/取消固定直接收起/隐藏态零红线契约）；无新增 TERM/RULE。 |
