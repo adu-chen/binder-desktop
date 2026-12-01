@@ -213,7 +213,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.ED.frontend_owned).toBe(25);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(478); // DOCX 锁定前审计基线同步（345→478，含竖排/OOXML sectPr/题注/脚注/加密/拼音/乐谱/PPTX/XLSX 回归）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(479); // DOCX 锁定前审计基线同步（345→479，含竖排超宽块守卫/OOXML sectPr/题注/脚注/加密/拼音/乐谱/PPTX/XLSX 回归）。
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')

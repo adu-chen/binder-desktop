@@ -333,15 +333,15 @@ const mediaBaseByRelPath = new Map<string, {
   baseline: string;
 }>();
 
-/** 结构化投影的进程内缓存（兼容清理入口）。 */
+/** @deprecated DOCX 1.0 S10 投影缓存兼容桩（DOCX 2.0 零 HTML 链路不再写入，仅保留兼容导出）。 */
 const docProjectionByRelPath = new Map<string, DocProjection>();
 
-/** 取当前进程最近一次打开得到的结构化投影；未请求或已切换文档时为空。 */
+/** @deprecated 兼容保留；DOCX 2.0 链路恒返回 null。 */
 export function getDocProjection(relPath: string): DocProjection | null {
   return docProjectionByRelPath.get(relPath) ?? null;
 }
 
-/** 失效结构化投影缓存：编辑/保存/工作区切换后，首次打开投影不再代表当前会话内容。 */
+/** @deprecated 兼容保留；清空遗留投影缓存。 */
 export function clearDocProjection(relPath?: string): void {
   if (relPath !== undefined) docProjectionByRelPath.delete(relPath);
   else docProjectionByRelPath.clear();

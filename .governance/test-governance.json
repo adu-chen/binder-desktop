@@ -195,6 +195,7 @@
         "src/services/visualCapture*",
         "src/services/uiCommandRegistry*",
         "src/services/uiInteractionLock*",
+        "src/services/binderEvents*",
         "src/store/closeStore*",
         "src/store/layoutStore*",
         "src/store/tabsStore*",

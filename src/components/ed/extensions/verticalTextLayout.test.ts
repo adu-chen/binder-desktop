@@ -75,4 +75,15 @@ describe("verticalTextLayout (GenOffice verticalTextSpecs port)", () => {
     );
     expect(autoBreaks).toEqual([10]);
   });
+
+  it("clamps oversized single block dx >= 0 in tbRl so it does not overflow past the left margin", () => {
+    const blocks = [{ from: 0, to: 40, height: 780 }];
+    const placements = computeVerticalBlockPlacements(blocks, [], {
+      mode: "tbRl",
+      lineLenPx: 931,
+      fillWidthPx: 602,
+    });
+    expect(placements).toHaveLength(1);
+    expect(placements[0]).toMatchObject({ dx: 0, dy: 0, marginBottomPx: 0, firstOnPage: true });
+  });
 });

@@ -115,7 +115,9 @@ import {
   type NoteSettings,
 } from "./noteSettings";
 import { jumpToCaptionRefKey } from "./captionHelper";
-import { computeAdaptivePageZoom, verifyDocPassword } from "./docEncryption";
+import { verifyDocPassword } from "./docEncryption";
+import { computeAdaptivePageZoom } from "./zoom";
+import { emitBinderEvent, onBinderEvent } from "../../services/binderEvents";
 import { normalizeTextDirection } from "./extensions/verticalTextLayout";
 import { CommentsPanel } from "./CommentsPanel";
 import {
@@ -1284,11 +1286,10 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       }
     };
     void refreshNotes();
-    const onUpdated = () => void refreshNotes();
-    window.addEventListener("binder:notes-updated", onUpdated);
+    const unlistenNotes = onBinderEvent("binder:notes-updated", () => void refreshNotes());
     return () => {
       cancelled = true;
-      window.removeEventListener("binder:notes-updated", onUpdated);
+      unlistenNotes();
     };
   }, [openPath, editFormat, loadSeq]);
 
@@ -1492,7 +1493,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         ...prev,
         [kind]: [...prev[kind].filter((n) => n.id !== nextId), { id: nextId, text: defaultText }],
       }));
-      window.dispatchEvent(new CustomEvent("binder:notes-updated"));
+      emitBinderEvent("binder:notes-updated");
       setInlineNoteEdit({ kind, id: nextId, draft: defaultText });
       window.requestAnimationFrame(() => {
         const target = zoomStageRef.current?.querySelector<HTMLElement>(`.ed-live-note-box.is-${kind}`);
@@ -1666,7 +1667,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         edStore.setTabState(openPath, "dirty");
       }
       setInlineNoteEdit(null);
-      window.dispatchEvent(new CustomEvent("binder:notes-updated"));
+      emitBinderEvent("binder:notes-updated");
     }
   }, [liveNotes, noteSettings, openPath]);
 

@@ -22,6 +22,7 @@ import { ModelConfig } from "../components/ag/ModelConfig";
 import { startSmListeners, stopSmListeners } from "../services/smListeners";
 import { startUiAgentBridge, stopUiAgentBridge } from "../services/uiAgentBridge";
 import { registerUiCommandHandler } from "../services/uiCommandRegistry";
+import { onBinderEvent } from "../services/binderEvents";
 import { startUserInteractionLock, stopUserInteractionLock } from "../services/uiInteractionLock";
 import { registerWorkbenchSnapshotProvider } from "../services/uiSnapshot";
 import { UiSpotlightOverlay } from "../components/shell/UiSpotlightOverlay";
@@ -127,13 +128,11 @@ export function Workbench() {
       setActivePanel(resolved);
       return { activePanel: resolved };
     });
-    const onSidePanelEvent = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ tab?: "files" | "pages" | "outline" }>).detail;
+    const unlistenSidePanel = onBinderEvent("binder:side-panel-tab", (detail) => {
       if (detail?.tab === "files" || detail?.tab === "pages" || detail?.tab === "outline") {
         setActivePanel(detail.tab);
       }
-    };
-    window.addEventListener("binder:side-panel-tab", onSidePanelEvent);
+    });
     registerUiCommandHandler("ui.layout.toggleEditor", (params) => {
       const next =
         typeof params.visible === "boolean"
@@ -207,7 +206,7 @@ export function Workbench() {
     void startSmListeners();
     void startUiAgentBridge();
     return () => {
-      window.removeEventListener("binder:side-panel-tab", onSidePanelEvent);
+      unlistenSidePanel();
       registerUiCommandHandler("ui.panel.switch", null);
       registerUiCommandHandler("ui.layout.toggleEditor", null);
       registerUiCommandHandler("ui.modal.open", null);

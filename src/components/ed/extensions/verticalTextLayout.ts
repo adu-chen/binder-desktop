@@ -92,7 +92,13 @@ export function verticalBlockShift(
   off: number,
   extentPx: number,
 ): { dx: number; dy: number } {
-  const rawDx = mode === "btLr" ? off : fillWidthPx - off - extentPx;
+  // 当单个超长块（如超宽表格或超长单段）独占整页且宽度超过 fillWidthPx 时，
+  // 将 tbRl/tbRlV 的 dx 下限钳制在 0，避免整块向左飞出左页边距外。
+  const rawDx = mode === "btLr"
+    ? off
+    : off === 0 && extentPx > fillWidthPx
+      ? 0
+      : fillWidthPx - off - extentPx;
   return {
     dx: (Math.round(rawDx * 100) / 100) || 0,
     dy: (Math.round(-off * 100) / 100) || 0,

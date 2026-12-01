@@ -23,3 +23,24 @@ export function stepZoom(z: number, delta: number): number {
 export function formatZoom(z: number): string {
   return `${Math.round(clampZoom(z) * 100)}%`;
 }
+
+/**
+ * 计算单页 / 多页（双页并排）模式下的自适应缩放比例：
+ * - 单页模式：按 1 页宽度适配容器（向下取整至 5% 步进，上限 1.15）；
+ * - 多页模式：按 2 页宽度 + 28px 间距适配容器（向下取整，确保双页完整并排不触发横向溢出）。
+ */
+export function computeAdaptivePageZoom(
+  containerWidthPx: number,
+  singlePageWidthPx: number,
+  mode: "single" | "multi",
+): number {
+  const safeContainer = Math.max(320, containerWidthPx - 72);
+  const safePage = Math.max(320, singlePageWidthPx);
+  if (mode === "multi") {
+    const twoPageSpan = safePage * 2 + 28;
+    const raw = safeContainer / twoPageSpan;
+    return Math.max(0.35, Math.min(1.0, Math.floor(raw * 20) / 20));
+  }
+  const raw = safeContainer / safePage;
+  return Math.max(0.5, Math.min(1.15, Math.floor(raw * 20) / 20));
+}
