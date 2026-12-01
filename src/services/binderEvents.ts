@@ -15,7 +15,7 @@ export interface BinderEventMap {
   "binder:side-panel-tab": { tab: "files" | "pages" | "outline" };
   "binder:doc-saved": { path: string };
   "binder:diff-settled": { diffId?: string };
-  "binder:timeline-changed": { path: string };
+  "binder:timeline-changed": { path?: string };
 }
 
 export type BinderEventName = keyof BinderEventMap;

@@ -39,6 +39,7 @@ export {
   applySectionSettings,
   applyPageNumType,
   applySectionStartType,
+  extractPageSetupFromParsedDoc,
   readPageColor,
   readSections,
   readSectionSettings,

@@ -115,7 +115,8 @@ import {
   type NoteSettings,
 } from "./noteSettings";
 import { jumpToCaptionRefKey } from "./captionHelper";
-import { verifyDocPassword } from "./docEncryption";
+import { DocLockOverlay } from "./DocLockOverlay";
+import { MultiPageSpreadView, type MultiPageSnapshot } from "./MultiPageSpreadView";
 import { computeAdaptivePageZoom } from "./zoom";
 import { emitBinderEvent, onBinderEvent } from "../../services/binderEvents";
 import { normalizeTextDirection } from "./extensions/verticalTextLayout";
@@ -1012,12 +1013,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
   const [focusedCommentId, setFocusedCommentId] = useState<string | null>(null);
   const [docLocked, setDocLocked] = useState(false);
-  const [unlockInput, setUnlockInput] = useState("");
-  const [unlockError, setUnlockError] = useState<string | null>(null);
-  const [multiPageData, setMultiPageData] = useState<{
-    html: string;
-    pages: Array<{ index: number; top: number; height: number; width: number }>;
-  } | null>(null);
+  const [multiPageData, setMultiPageData] = useState<MultiPageSnapshot | null>(null);
   useEffect(() => {
     if (!openPath) {
       setDocLocked(false);
@@ -1025,8 +1021,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     }
     const savedHash = edViewPrefsStore.getPrefs(openPath)?.docPasswordHash;
     setDocLocked(Boolean(savedHash));
-    setUnlockInput("");
-    setUnlockError(null);
   }, [openPath]);
   const renderedVisualsRef = useRef<Map<string, { dataUrl: string; height: number } | { error: string }>>(new Map());
   const pendingVisualRenderKeysRef = useRef<Set<string>>(new Set());
@@ -4027,8 +4021,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           });
         } : undefined}
         onLockEncryptedDoc={editFormat === "html" ? () => {
-          setUnlockInput("");
-          setUnlockError(null);
           setDocLocked(true);
         } : undefined}
         onSetPageLayoutMode={editFormat === "html" && openPath ? (mode) => {
@@ -4327,72 +4319,34 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         {editFormat === "html" ? (
           <>
             {paperPrefs?.pageLayoutMode === "multi" && multiPageData && (
-              <div className="ed-multi-page-wrap" aria-label="多页并排视图">
-                <div className="ed-multi-page-bar">
-                  <span>多页并排视图（共 {multiPageData.pages.length} 页）· 点击任意页面返回单页编辑</span>
-                  <button
-                    type="button"
-                    className="ed-styles-edit-btn"
-                    onClick={() => {
-                      if (!openPath) return;
-                      edViewPrefsStore.patchPrefs(openPath, { pageLayoutMode: "single" });
-                      const hostW = paperRef.current?.clientWidth || 1000;
-                      const geo = pageSetup
-                        ? pageSetupToGeometry(pageSetup)
-                        : getPageGeometry(paperPrefs?.paper ?? "A4", paperPrefs?.orientation ?? "portrait", paperPrefs?.marginPreset);
-                      setZoom(computeAdaptivePageZoom(hostW, geo.width, "single"));
-                    }}
-                  >
-                    返回单页
-                  </button>
-                </div>
-                <div className={`ed-multi-page-grid${multiPageData.pages.length === 1 ? " is-single-card" : ""}`}>
-                  {multiPageData.pages.map((pg) => {
-                    const scaledW = Math.round(pg.width * zoom);
-                    const scaledH = Math.round(pg.height * zoom);
-                    return (
-                      <div
-                        key={pg.index}
-                        className="ed-multi-page-card"
-                        role="button"
-                        tabIndex={0}
-                        title={`点击跳转到第 ${pg.index + 1} 页编辑`}
-                        onClick={() => {
-                          if (!openPath) return;
-                          edViewPrefsStore.patchPrefs(openPath, { pageLayoutMode: "single" });
-                          const hostW = paperRef.current?.clientWidth || 1000;
-                          const geo = pageSetup
-                            ? pageSetupToGeometry(pageSetup)
-                            : getPageGeometry(paperPrefs?.paper ?? "A4", paperPrefs?.orientation ?? "portrait", paperPrefs?.marginPreset);
-                          const nextZ = computeAdaptivePageZoom(hostW, geo.width, "single");
-                          setZoom(nextZ);
-                          window.requestAnimationFrame(() => {
-                            window.requestAnimationFrame(() => {
-                              paperRef.current?.scrollTo({ top: Math.max(0, pg.top * nextZ), behavior: "smooth" });
-                            });
-                          });
-                        }}
-                      >
-                        <div
-                          className="ed-multi-page-viewport"
-                          style={{ width: `${scaledW}px`, height: `${scaledH}px` }}
-                        >
-                          <div
-                            className="ed-multi-page-clone"
-                            style={{
-                              width: `${pg.width}px`,
-                              transform: `scale(${zoom}) translateY(${-pg.top}px)`,
-                              transformOrigin: "top left",
-                            }}
-                            dangerouslySetInnerHTML={{ __html: multiPageData.html }}
-                          />
-                        </div>
-                        <div className="ed-multi-page-num">第 {pg.index + 1} 页</div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              <MultiPageSpreadView
+                data={multiPageData}
+                zoom={zoom}
+                onReturnSingle={() => {
+                  if (!openPath) return;
+                  edViewPrefsStore.patchPrefs(openPath, { pageLayoutMode: "single" });
+                  const hostW = paperRef.current?.clientWidth || 1000;
+                  const geo = pageSetup
+                    ? pageSetupToGeometry(pageSetup)
+                    : getPageGeometry(paperPrefs?.paper ?? "A4", paperPrefs?.orientation ?? "portrait", paperPrefs?.marginPreset);
+                  setZoom(computeAdaptivePageZoom(hostW, geo.width, "single"));
+                }}
+                onSelectPage={(pageTop) => {
+                  if (!openPath) return;
+                  edViewPrefsStore.patchPrefs(openPath, { pageLayoutMode: "single" });
+                  const hostW = paperRef.current?.clientWidth || 1000;
+                  const geo = pageSetup
+                    ? pageSetupToGeometry(pageSetup)
+                    : getPageGeometry(paperPrefs?.paper ?? "A4", paperPrefs?.orientation ?? "portrait", paperPrefs?.marginPreset);
+                  const nextZ = computeAdaptivePageZoom(hostW, geo.width, "single");
+                  setZoom(nextZ);
+                  window.requestAnimationFrame(() => {
+                    window.requestAnimationFrame(() => {
+                      paperRef.current?.scrollTo({ top: Math.max(0, pageTop * nextZ), behavior: "smooth" });
+                    });
+                  });
+                }}
+              />
             )}
             <div
               className={`ed-docx-scaled-host${paperPrefs?.pageLayoutMode === "multi" && multiPageData ? " is-hidden-by-multi" : ""}`}
@@ -4794,53 +4748,10 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         isKeyboardScope={isAssistKeyboardScope}
       />
       {docLocked && paperPrefs?.docPasswordHash && (
-        <div className="ed-doc-lock-overlay" role="dialog" aria-modal="true" aria-label="文档已本地锁定">
-          <div className="ed-doc-lock-card">
-            <div className="ed-doc-lock-title">本地访问锁已启用</div>
-            <div className="ed-doc-lock-sub">请输入本地解锁密码以继续编辑（仅保护当前客户端视图，非 OOXML 标准文件加密）</div>
-            <input
-              type="password"
-              autoFocus
-              className="ed-note-filter-input"
-              aria-label="输入解锁密码"
-              placeholder="请输入文档密码"
-              value={unlockInput}
-              onChange={(e) => { setUnlockInput(e.target.value); setUnlockError(null); }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && paperPrefs.docPasswordHash) {
-                  void verifyDocPassword(unlockInput, paperPrefs.docPasswordHash).then((ok) => {
-                    if (ok) {
-                      setDocLocked(false);
-                      setUnlockInput("");
-                      setUnlockError(null);
-                    } else {
-                      setUnlockError("密码错误，请重试");
-                    }
-                  });
-                }
-              }}
-            />
-            {unlockError && <div className="ed-doc-lock-err">{unlockError}</div>}
-            <button
-              type="button"
-              className="ed-styles-edit-btn is-primary"
-              onClick={() => {
-                if (!paperPrefs.docPasswordHash) return;
-                void verifyDocPassword(unlockInput, paperPrefs.docPasswordHash).then((ok) => {
-                  if (ok) {
-                    setDocLocked(false);
-                    setUnlockInput("");
-                    setUnlockError(null);
-                  } else {
-                    setUnlockError("密码错误，请重试");
-                  }
-                });
-              }}
-            >
-              解锁文档
-            </button>
-          </div>
-        </div>
+        <DocLockOverlay
+          passwordHash={paperPrefs.docPasswordHash}
+          onUnlocked={() => setDocLocked(false)}
+        />
       )}
       {ctxMenu && ctxMenuItems && (
         <ContextMenu items={ctxMenuItems} x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)} />

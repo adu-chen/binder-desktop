@@ -1,3 +1,4 @@
+import { emitBinderEvent } from "./binderEvents";
 import { invoke } from "@tauri-apps/api/core";
 import { wsStore, type DocRefView } from "../store/wsStore";
 
@@ -62,9 +63,7 @@ export async function saveDoc(
 }
 
 function notifyTimelineChanged(path?: string): void {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("binder:timeline-changed", { detail: { path } }));
-  }
+  emitBinderEvent("binder:timeline-changed", { path });
 }
 
 /** 新建文档（ws.create_doc，守界，已存在拒绝 WS_EXISTS）。回新文件 rel_path。 */

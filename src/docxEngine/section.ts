@@ -373,3 +373,72 @@ export function readPageColor(parsed: ParsedDoc): string | null {
   const m = /<w:background[^>]*w:color="([0-9A-Fa-f]{6})"/.exec(parsed.internal.documentXml)
   return m ? m[1].toUpperCase() : null
 }
+
+const KNOWN_PAPER_SIZES: ReadonlyArray<{ name: string; w: number; h: number }> = [
+  { name: 'A4', w: 11906, h: 16838 },
+  { name: 'Letter', w: 12240, h: 15840 },
+  { name: 'B5', w: 9979, h: 14175 },
+  { name: 'A3', w: 16838, h: 23811 },
+  { name: 'Legal', w: 12240, h: 20160 },
+]
+
+function inferPaperSizeName(widthTwips: number, heightTwips: number): string {
+  const shortSide = Math.min(widthTwips, heightTwips)
+  const longSide = Math.max(widthTwips, heightTwips)
+  for (const p of KNOWN_PAPER_SIZES) {
+    if (Math.abs(shortSide - p.w) <= 120 && Math.abs(longSide - p.h) <= 120) {
+      return p.name
+    }
+  }
+  return 'A4'
+}
+
+function twipsToMmRounded(twips: number): number {
+  return Math.round(((twips / 1440) * 25.4) * 10) / 10
+}
+
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-085, BR-ED-DATA-003-DATA-DOC-DOC-CONVERT-085
+ * type:     DATA
+ * chain:    DOC-CONVERT, ED-EDIT
+ * rules:    BR-DOC-DATA-002, BR-ED-DATA-003
+ * boundary: in=ParsedDocOoxmlSectionsAndBackground | out=SingleSourcePageSetupMeta | does_not=call_rust_ipc_or_mutate_dom
+ */
+/**
+ * 单源从 TS `ParsedDoc` 派生标准 `PageSetupMeta`（P2-2 消除 Rust/TS 双解析分叉）：
+ * 直接读取 `<w:sectPr>` 纸张、方向、页边距、分栏、页码格式/起始号、首页不同与 `<w:background>` 页色。
+ */
+export function extractPageSetupFromParsedDoc(
+  parsed: ParsedDoc,
+): import('../services/docService').PageSetupMeta {
+  const sections = readSections(parsed)
+  const first = sections[0]
+  const s = first?.settings ?? DEFAULT_SECTION
+  const sectXml = first?.sectPrXml ?? ''
+  const pgNumFmt = /<w:pgNumType\b[^>]*\bw:fmt="([^"]+)"/.exec(sectXml)?.[1]
+  const pgNumStartRaw = /<w:pgNumType\b[^>]*\bw:start="(\d+)"/.exec(sectXml)?.[1]
+  const pgNumStart = pgNumStartRaw !== undefined ? Number.parseInt(pgNumStartRaw, 10) : undefined
+  const pageColorHex = readPageColor(parsed)
+  const headerDistMm = twipsToMmRounded(s.headerDist ?? 720)
+  const footerDistMm = twipsToMmRounded(s.footerDist ?? 720)
+  return {
+    paperSize: inferPaperSizeName(s.pageWidth, s.pageHeight),
+    orientation: s.orientation,
+    marginTopMm: twipsToMmRounded(s.marginTop),
+    marginRightMm: twipsToMmRounded(s.marginRight),
+    marginBottomMm: twipsToMmRounded(s.marginBottom),
+    marginLeftMm: twipsToMmRounded(s.marginLeft),
+    columns: Math.max(1, Math.min(4, s.columns || 1)),
+    pageColor: pageColorHex ? `#${pageColorHex}` : null,
+    headerText: null,
+    footerText: null,
+    showPageNumber: Boolean(pgNumFmt || pgNumStart !== undefined),
+    watermark: null,
+    titlePage: Boolean(first?.titlePg),
+    headerDistanceMm: headerDistMm,
+    footerDistanceMm: footerDistMm,
+    ...(pgNumFmt ? { pageNumberFormat: pgNumFmt } : {}),
+    ...(pgNumStart !== undefined && Number.isFinite(pgNumStart) ? { pageNumberStart: pgNumStart } : {}),
+  }
+}

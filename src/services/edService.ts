@@ -1,6 +1,7 @@
 import type { JSONContent } from "@tiptap/core";
 import { assertLayout, updateSectionSettings } from "../documentLayout/semantics";
 import { invoke } from "@tauri-apps/api/core";
+import { emitBinderEvent } from "./binderEvents";
 import { loadDocs, readDoc, saveDoc } from "./wsService";
 import {
   clearDocProjection,
@@ -20,6 +21,7 @@ import { wsStore } from "../store/wsStore";
 import {
   commitDocxV2SavedBytes,
   docxModelToPmJson,
+  extractPageSetupFromParsedDoc,
   getDocxV2Session,
   parseDocx,
   buildDocxStylesCss,
@@ -113,9 +115,7 @@ const latestOpenRequestByPath = new Map<string, number>();
 
 /** 保存成功广播（时间轴面板监听刷新；detail.path 供匹配当前文档）。 */
 function emitDocSaved(path: string): void {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("binder:doc-saved", { detail: { path } }));
-  }
+  emitBinderEvent("binder:doc-saved", { path });
 }
 
 async function callCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
@@ -555,6 +555,7 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
       clearDocProjection(relPath);
       markTiming("open:end");
       const pmContent = JSON.stringify(doc);
+      const resolvedPageSetup = pkg.pageSetup ?? extractPageSetupFromParsedDoc(parsed);
       if (
         !applyOpenResult(
           relPath,
@@ -565,7 +566,7 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
           "html",
           "html",
           [],
-          pkg.pageSetup,
+          resolvedPageSetup,
         )
       ) {
         return;
@@ -1096,9 +1097,7 @@ registerSessionAdapter({
       commitPptxV2SavedBytes(relPath, bytes, saved.newBaseSha256, nextDeck);
       const updated = getPptxV2Session(relPath);
       if (updated) updated.rustSessionId = current.rustSessionId;
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("binder:doc-saved", { detail: { path: relPath } }));
-      }
+      emitBinderEvent("binder:doc-saved", { path: relPath });
       return { ok: true };
     } catch (e) {
       const err = e as { code?: string; message?: string };

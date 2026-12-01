@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { emitBinderEvent, onBinderEvent } from "./binderEvents";
 import {
   currentWorkspaceEpoch,
   isWorkspaceScopeCurrent,
@@ -299,10 +300,8 @@ export async function continueSavedResourceGroup(requestId: string): Promise<str
     ? "初始内容尚未保存；后续操作未执行。请先接受并保存新文件。"
     : "已核对原操作组；后续状态以原回合及执行回执为准。";
 }
-if (typeof window !== "undefined") {
-  window.addEventListener("binder:diff-settled", event => { void refreshSettledResourceGroup((event as CustomEvent<{diffId?: string}>).detail?.diffId).catch(error => console.error("[ag-result] parked result query failed",error)); });
-  window.addEventListener("binder:doc-saved", event => { void resumeSavedResourceGroups((event as CustomEvent<{path?: string}>).detail?.path).catch(error => console.error("[ag-result] saved group continuation failed",error)); });
-}
+onBinderEvent("binder:diff-settled", detail => { void refreshSettledResourceGroup(detail?.diffId).catch(error => console.error("[ag-result] parked result query failed",error)); });
+onBinderEvent("binder:doc-saved", detail => { void resumeSavedResourceGroups(detail?.path).catch(error => console.error("[ag-result] saved group continuation failed",error)); });
 const decisionsInFlight = registerWorkspaceCollection(new Set<string>());
 const decisionEffectUnknown = registerWorkspaceCollection(new Set<string>());
 async function boundFailureDelivery<T>(work: Promise<T>): Promise<T> {
@@ -854,7 +853,7 @@ export async function compensateCreateDocumentPreviewFailure(diffId: string): Pr
       expiredReason: "apply_replace_failed",
       errorCode: "WS_CREATE_BUNDLE_PREVIEW_FAILED_COMPENSATED",
     });
-    window.dispatchEvent(new CustomEvent("binder:diff-settled", { detail: { diffId } }));
+    emitBinderEvent("binder:diff-settled", { diffId });
     return true;
   } catch (error) {
     console.error("[workspace-operation] create document preview compensation failed", error);

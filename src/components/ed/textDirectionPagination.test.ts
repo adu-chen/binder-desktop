@@ -7,7 +7,7 @@ import { buildEditorExtensions } from "./extensions";
 import { getPageGeometry } from "../../store/edViewPrefsStore";
 import { patchDocxFromPmJson } from "../../docxEngine/pmToDocxPatch";
 import { parseDocx } from "../../docxEngine/parse";
-import { readSections } from "../../docxEngine/section";
+import { extractPageSetupFromParsedDoc, readSections } from "../../docxEngine/section";
 
 async function makeMinimalDocxBytes(): Promise<Uint8Array> {
   const zip = new JSZip();
@@ -101,5 +101,12 @@ describe("Pagination <-> GenOffice verticalTextSpecs direction lifecycle", () =>
     expect(idxPgSz).toBeLessThan(idxBorders);
     expect(idxBorders).toBeLessThan(idxLn);
     expect(idxLn).toBeLessThan(idxDir);
+
+    // P2-2: single-source TS extractPageSetupFromParsedDoc
+    const derivedSetup = extractPageSetupFromParsedDoc(parsed);
+    expect(derivedSetup.paperSize).toBe("A4");
+    expect(derivedSetup.orientation).toBe("portrait");
+    expect(derivedSetup.marginTopMm).toBe(25.4);
+    expect(derivedSetup.columns).toBe(1);
   });
 });

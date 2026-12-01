@@ -4,6 +4,7 @@ import {
   isVerticalTextDirection,
   normalizeTextDirection,
   planVerticalPageBreaks,
+  planVerticalParagraphColumnBreaks,
   verticalBlockShift,
 } from "./verticalTextLayout";
 
@@ -85,5 +86,11 @@ describe("verticalTextLayout (GenOffice verticalTextSpecs port)", () => {
     });
     expect(placements).toHaveLength(1);
     expect(placements[0]).toMatchObject({ dx: 0, dy: 0, marginBottomPx: 0, firstOnPage: true });
+  });
+
+  it("splits oversized vertical paragraph columns across pages via planVerticalParagraphColumnBreaks", () => {
+    const cols = Array.from({ length: 12 }, (_, idx) => ({ pos: 10 + idx * 20, widthPx: 60 }));
+    // fillWidthPx = 300 fits 5 columns per page (5 * 60 = 300) → breaks at col 5 (pos 110) and col 10 (pos 210)
+    expect(planVerticalParagraphColumnBreaks(cols, 300)).toEqual([110, 210]);
   });
 });

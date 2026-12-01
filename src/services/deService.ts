@@ -1,3 +1,4 @@
+import { emitBinderEvent } from "./binderEvents";
 import { invoke } from "@tauri-apps/api/core";
 import { deStore, resolveProposalBatchCohort, type DiffView, type ExpiredReason } from "../store/deStore";
 import { agStore } from "../store/agStore";
@@ -672,7 +673,7 @@ export async function rejectDiff(diffId: string): Promise<void> {
     if (!scope.isCurrent()) return;
     // The original parked AgentTurn is ended by the backend for create-bundle
     // rejection/expiry. Notify its owner instead of leaving a save wait behind.
-    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("binder:diff-settled", { detail: { diffId } }));
+    emitBinderEvent("binder:diff-settled", { diffId });
     if (result.status === "expired") {
       deStore.expireLocal(diffId, {
         expiredReason: "document_revision_advanced",

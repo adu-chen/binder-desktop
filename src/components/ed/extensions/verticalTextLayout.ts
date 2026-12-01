@@ -31,6 +31,35 @@ export interface VerticalBlockInput {
   breakAfter?: boolean;
 }
 
+export interface VerticalColumnSlice {
+  pos: number;
+  widthPx: number;
+}
+
+/**
+ * 竖排超长单段跨页折列切分（P2-5）：
+ * 当单个段落的竖排总列宽超出 `fillWidthPx` 时，按各列实测宽度在列边界切出段内分页断点，
+ * 避免超长单段独占整页后溢出页边距。
+ */
+export function planVerticalParagraphColumnBreaks(
+  columns: readonly VerticalColumnSlice[],
+  fillWidthPx: number,
+): number[] {
+  if (columns.length <= 1 || fillWidthPx <= 0) return [];
+  const breaks: number[] = [];
+  let used = 0;
+  for (let i = 0; i < columns.length; i += 1) {
+    const col = columns[i];
+    const w = Math.max(0, col.widthPx);
+    if (i > 0 && used > 0 && used + w > fillWidthPx + 0.5) {
+      breaks.push(col.pos);
+      used = 0;
+    }
+    used += w;
+  }
+  return breaks;
+}
+
 /**
  * 按竖排单页列宽预算 `fillWidthPx` 切分分页断点（返回每个新页首块的 `from` 位置）。
  */
