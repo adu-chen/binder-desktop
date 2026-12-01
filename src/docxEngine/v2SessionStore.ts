@@ -6,6 +6,14 @@ import type { NoteKind } from "./notes";
 import type { NotePartOverrides } from "./notesPatch";
 import type { PatchDocxOptions } from "./pmToDocxPatch";
 
+export interface DocxV2CommentReply {
+  id: string;
+  author: string;
+  text: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface DocxV2CommentItem {
   id: string;
   author: string;
@@ -14,6 +22,8 @@ export interface DocxV2CommentItem {
   blockId: string | null;
   resolved: boolean;
   createdAt: string;
+  updatedAt?: string;
+  replies?: DocxV2CommentReply[];
 }
 
 export interface DocxV2SessionEntry {
@@ -76,6 +86,7 @@ export function setDocxV2BaseSession(
     commentsDirty: preserveDirtyComments,
     stylesCss: stylesCss !== undefined ? stylesCss : existing?.stylesCss,
   });
+  notifyCommentListeners(relPath);
 }
 
 /** 同步当前 BDocx 会话的实时 ProseMirror JSON（支持惰性 getter，长文档击键零全树序列化开销）。 */
@@ -117,12 +128,14 @@ export function getDocxV2StylesCss(relPath: string): string | undefined {
 
 export function clearDocxV2Session(relPath: string): void {
   sessions.delete(relPath);
+  notifyCommentListeners(relPath);
 }
 
 /** 切换/重置 workspace 时清空全部 BDocx 内存会话与独立批注缓存，防止跨工作区串档。 */
 export function clearAllDocxV2Sessions(): void {
   sessions.clear();
   standaloneComments.clear();
+  notifyCommentListeners(null);
 }
 
 export function recordDocxV2StyleOverride(
@@ -159,6 +172,15 @@ export function recordDocxV2RichHeaderFooterOverride(
   if (!entry) return;
   entry.headerFooterOverrides[partPath] = { kind, paragraphs: [], richParagraphs, borderRule };
   entry.docRevision += 1;
+}
+
+export function clearDocxV2HeaderFooterOverride(relPath: string, partPath: string): void {
+  const entry = sessions.get(relPath);
+  if (!entry) return;
+  if (partPath in entry.headerFooterOverrides) {
+    delete entry.headerFooterOverrides[partPath];
+    entry.docRevision += 1;
+  }
 }
 
 export function recordDocxV2NoteOverride(
@@ -212,6 +234,24 @@ export function commitDocxV2SavedBytes(relPath: string, nextBytes: Uint8Array): 
 }
 
 const standaloneComments = new Map<string, DocxV2CommentItem[]>();
+const commentListeners = new Set<(relPath: string | null) => void>();
+
+function notifyCommentListeners(relPath: string | null): void {
+  for (const listener of commentListeners) {
+    try {
+      listener(relPath);
+    } catch {
+      // 忽略单个监听方异常，确保其他订阅者收到通知
+    }
+  }
+}
+
+export function subscribeDocxV2Comments(listener: (relPath: string | null) => void): () => void {
+  commentListeners.add(listener);
+  return () => {
+    commentListeners.delete(listener);
+  };
+}
 
 export function getDocxV2Comments(relPath: string): DocxV2CommentItem[] {
   const entry = sessions.get(relPath);
@@ -231,6 +271,7 @@ export function upsertDocxV2Comment(relPath: string, comment: DocxV2CommentItem)
   } else {
     standaloneComments.set(relPath, next);
   }
+  notifyCommentListeners(relPath);
   return [...next];
 }
 
@@ -245,5 +286,6 @@ export function deleteDocxV2Comment(relPath: string, commentId: string): DocxV2C
   } else {
     standaloneComments.set(relPath, next);
   }
+  notifyCommentListeners(relPath);
   return [...next];
 }

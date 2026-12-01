@@ -571,11 +571,7 @@ const COMMON_FONT_FAMILIES = [
 ] as const;
 type ExportFormat = "pdf" | "docx" | "html" | "md" | "txt";
 type RegularRibbonTab = "start" | "insert" | "page" | "references" | "review" | "view";
-type PanelRibbonTab = "comments";
-type RibbonTab = RegularRibbonTab | ContextualRibbonTab | PanelRibbonTab;
-const AUTO_HIDE_PANEL_TABS: ReadonlySet<RibbonTab> = new Set<RibbonTab>([
-  "comments",
-]);
+type RibbonTab = RegularRibbonTab | ContextualRibbonTab;
 const CONTEXTUAL_RIBBON_TABS: ReadonlySet<RibbonTab> = new Set<RibbonTab>([
   "table",
   "pictureFormat",
@@ -590,13 +586,9 @@ const CONTEXTUAL_RIBBON_TABS: ReadonlySet<RibbonTab> = new Set<RibbonTab>([
   "chartFormat",
   "headerFooter",
   "pageNumberFormat",
-  "comments",
 ]);
 function isContextualRibbonTab(tab: RibbonTab | null): boolean {
   return tab !== null && CONTEXTUAL_RIBBON_TABS.has(tab);
-}
-function isAutoHidePanelTab(tab: RibbonTab | null): boolean {
-  return tab !== null && AUTO_HIDE_PANEL_TABS.has(tab);
 }
 type RibbonColorKind = "font" | "highlight";
 interface RibbonColorPop { kind: RibbonColorKind; left: number; top: number }
@@ -1121,9 +1113,13 @@ export function EditorToolbar({
   noteItems,
   onJumpToNoteAnchor,
   onOpenCommentsPanel,
+  onNewComment,
+  onNavigateComment,
+  onDeleteCurrentComment,
+  commentsPanelOpen = false,
+  unresolvedCommentsCount = 0,
   onLockEncryptedDoc,
   onSetPageLayoutMode,
-  activePanel = null,
   focusMode = false,
   onToggleFocusMode,
   headerFooterActive = false,
@@ -1198,14 +1194,13 @@ export function EditorToolbar({
   noteItems?: NoteDropdownItem[];
   onJumpToNoteAnchor?: (kind: "footnote" | "endnote", id: string) => void;
   onOpenCommentsPanel?: () => void;
+  onNewComment?: () => void;
+  onNavigateComment?: (dir: "prev" | "next") => void;
+  onDeleteCurrentComment?: () => void;
+  commentsPanelOpen?: boolean;
+  unresolvedCommentsCount?: number;
   onLockEncryptedDoc?: () => void;
   onSetPageLayoutMode?: (mode: "single" | "multi") => void;
-  activePanel?: {
-    id: PanelRibbonTab;
-    label: string;
-    content: ReactNode;
-    onClose: () => void;
-  } | null;
   focusMode?: boolean;
   onToggleFocusMode?: () => void;
   headerFooterActive?: boolean;
@@ -1464,18 +1459,6 @@ export function EditorToolbar({
   useEffect(() => () => {
   }, []);
 
-  const activePanelRef = useRef(activePanel);
-  activePanelRef.current = activePanel;
-  const activePanelId = activePanel?.id ?? null;
-
-  useEffect(() => {
-    if (activePanelId) {
-      setActiveRibbon(activePanelId);
-    } else {
-      setActiveRibbon((cur) => (isAutoHidePanelTab(cur) ? (ribbonPinned ? lastRegularTabRef.current : null) : cur));
-    }
-  }, [activePanelId, ribbonPinned]);
-
   // 功能区只展开一个；图钉固定后不因外部点击/Esc 收起。颜色盘不抢编辑选区。
   useEffect(() => {
     if (!activeRibbon) return;
@@ -1488,13 +1471,6 @@ export function EditorToolbar({
           : null;
       if (targetEl?.closest(".ed-rb")) return;
       setColorPop(null);
-      if (isAutoHidePanelTab(activeRibbon)) {
-        if (ribbonPinned) return;
-        if (targetEl?.closest("[data-ooxml-note-ref], [data-comment-ids]")) return;
-        activePanelRef.current?.onClose();
-        setActiveRibbon(null);
-        return;
-      }
       if (activeRibbon === "headerFooter") {
         if (targetEl?.closest(".ed-hf-rich-host, [data-hf-kind]")) return;
         setHeaderFooterMode(false);
@@ -1515,11 +1491,6 @@ export function EditorToolbar({
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       setColorPop(null);
-      if (isAutoHidePanelTab(activeRibbon)) {
-        activePanelRef.current?.onClose();
-        setActiveRibbon(null);
-        return;
-      }
       if (activeRibbon === "headerFooter") {
         setHeaderFooterMode(false);
         onToggleHeaderFooter?.(false);
@@ -3135,7 +3106,6 @@ export function EditorToolbar({
     ...(inChartCtx || activeRibbon === "chartFormat" ? [{ id: "chartFormat" as const, label: "图表工具", contextual: true }] : []),
     ...(headerFooterMode || activeRibbon === "headerFooter" ? [{ id: "headerFooter" as const, label: "页眉页脚", contextual: true }] : []),
     ...(pageNumberMode || activeRibbon === "pageNumberFormat" ? [{ id: "pageNumberFormat" as const, label: "页码格式", contextual: true }] : []),
-    ...(activePanel ? [{ id: activePanel.id, label: activePanel.label, contextual: true }] : []),
   ];
   const showTextRibbon = isPlainText || isSourceView;
   return (
@@ -3229,6 +3199,28 @@ export function EditorToolbar({
           )}
           {!showTextRibbon && (
             <div className="ed-rb-top-quick" role="group" aria-label="快捷视图控制">
+              {isDocx && onOpenCommentsPanel && (
+                <button
+                  type="button"
+                  className={"ed-rb-top-qbtn ed-rb-top-qbtn-comments" + (commentsPanelOpen ? " active" : "")}
+                  title={
+                    unresolvedCommentsCount > 0
+                      ? `${commentsPanelOpen ? "收起" : "展开"}批注侧边栏（${unresolvedCommentsCount} 条未解决）`
+                      : `${commentsPanelOpen ? "收起" : "展开"}批注侧边栏`
+                  }
+                  aria-label="批注侧边栏"
+                  aria-pressed={Boolean(commentsPanelOpen)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={onOpenCommentsPanel}
+                >
+                  <ToolIcon name="comment" size={14} />
+                  {unresolvedCommentsCount > 0 && (
+                    <span className="ed-rb-qbtn-badge" aria-label={`${unresolvedCommentsCount} 条未解决批注`}>
+                      {unresolvedCommentsCount > 99 ? "99+" : unresolvedCommentsCount}
+                    </span>
+                  )}
+                </button>
+              )}
               {onToggleFocusMode && (
                 <button
                   type="button"
@@ -5207,12 +5199,12 @@ export function EditorToolbar({
                       </RibbonGroup>
                     )}
                     {isDocx && onOpenCommentsPanel && (
-                      <RibbonGroup label="注释">
+                      <RibbonGroup label="批注">
                         <RibbonBigButton
                           icon="commentNew"
-                          label="插入注释"
-                          title="在当前选区或光标处插入批注/注释"
-                          onClick={onOpenCommentsPanel}
+                          label="插入批注"
+                          title="针对当前选区或段落插入批注 (⌥⌘M)"
+                          onClick={onNewComment ?? onOpenCommentsPanel}
                         />
                       </RibbonGroup>
                     )}
@@ -5992,7 +5984,14 @@ export function EditorToolbar({
                       </div>
                     </RibbonGroup>
                     {onOpenCommentsPanel && (
-                      <ReviewCommentsDock editor={editor} onOpenCommentsPanel={onOpenCommentsPanel} />
+                      <ReviewCommentsDock
+                        editor={editor}
+                        onOpenCommentsPanel={onOpenCommentsPanel}
+                        onNewComment={onNewComment}
+                        commentsPanelOpen={commentsPanelOpen}
+                        onNavigateComment={onNavigateComment}
+                        onDeleteCurrentComment={onDeleteCurrentComment}
+                      />
                     )}
                     <RibbonGroup label="查找与导航">
                       <div className="ed-rb-row">
@@ -6581,7 +6580,6 @@ export function EditorToolbar({
                     }}
                   />
                 )}
-                {activePanel && activeRibbon === activePanel.id && activePanel.content}
               </div>
             </>
           )}

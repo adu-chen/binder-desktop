@@ -278,7 +278,7 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
           snapshot.relPath,
           pkg.bytes,
           doc,
-          parsedCommentsToV2Items(parsed.comments),
+          parsedCommentsToV2Items(parsed.comments, doc),
           buildDocxStylesCss(parsed.styles, readSections(parsed)),
         );
         const pmContent = JSON.stringify(doc);
@@ -371,19 +371,99 @@ export async function restoreOpenTabs(): Promise<PersistedOpenDocTab[]> {
   return res.tabs;
 }
 
+function collectCommentAnchorsFromPmDoc(
+  pmDoc: import("@tiptap/core").JSONContent | null | undefined,
+): Map<string, { quote: string; blockId: string | null }> {
+  const map = new Map<string, { quote: string; blockId: string | null }>();
+  if (!pmDoc) return map;
+  const walk = (node: import("@tiptap/core").JSONContent, activeBlockId: string | null) => {
+    const ownBlockId = typeof node.attrs?.blockId === "string" && node.attrs.blockId.trim()
+      ? node.attrs.blockId
+      : activeBlockId;
+    if (node.type === "text" && typeof node.text === "string" && Array.isArray(node.marks)) {
+      for (const mark of node.marks) {
+        if (mark?.type !== "highlight") continue;
+        const rawIds = typeof mark.attrs?.commentIds === "string" ? mark.attrs.commentIds : "";
+        if (!rawIds) continue;
+        for (const id of rawIds.split(",").map((s) => s.trim()).filter(Boolean)) {
+          const prev = map.get(id);
+          if (prev) {
+            if (prev.quote.length < 120) {
+              prev.quote = (prev.quote + node.text).slice(0, 120);
+            }
+            if (!prev.blockId && ownBlockId) prev.blockId = ownBlockId;
+          } else {
+            map.set(id, { quote: node.text.slice(0, 120), blockId: ownBlockId });
+          }
+        }
+      }
+    }
+    if (Array.isArray(node.content)) {
+      for (const child of node.content) {
+        walk(child, ownBlockId);
+      }
+    }
+  };
+  walk(pmDoc, null);
+  return map;
+}
+
 function parsedCommentsToV2Items(
-  comments: ReadonlyArray<{ id: string; author?: string; text: string; date?: string; done?: boolean }> | undefined,
+  comments: ReadonlyArray<{ id: string; author?: string; text: string; date?: string; done?: boolean; parentId?: string }> | undefined,
+  pmDoc?: import("@tiptap/core").JSONContent | null,
 ): import("../docxEngine/v2SessionStore").DocxV2CommentItem[] | undefined {
   if (!comments?.length) return undefined;
-  return comments.map((c) => ({
-    id: c.id,
-    author: c.author?.trim() || "审阅者",
-    text: c.text,
-    quote: "",
-    blockId: null,
-    resolved: Boolean(c.done),
-    createdAt: c.date ? c.date.slice(0, 16).replace("T", " ") : "",
-  }));
+  const anchors = collectCommentAnchorsFromPmDoc(pmDoc);
+  const roots: import("../docxEngine/v2SessionStore").DocxV2CommentItem[] = [];
+  const byId = new Map<string, import("../docxEngine/v2SessionStore").DocxV2CommentItem>();
+  const pendingReplies: Array<{
+    parentId: string;
+    reply: import("../docxEngine/v2SessionStore").DocxV2CommentReply;
+  }> = [];
+
+  for (const c of comments) {
+    const createdAt = c.date ? c.date.slice(0, 16).replace("T", " ") : "";
+    const author = c.author?.trim() || "审阅者";
+    if (c.parentId) {
+      pendingReplies.push({
+        parentId: c.parentId,
+        reply: { id: c.id, author, text: c.text, createdAt },
+      });
+      continue;
+    }
+    const anchor = anchors.get(c.id);
+    const item: import("../docxEngine/v2SessionStore").DocxV2CommentItem = {
+      id: c.id,
+      author,
+      text: c.text,
+      quote: anchor?.quote.trim() ?? "",
+      blockId: anchor?.blockId ?? null,
+      resolved: Boolean(c.done),
+      createdAt,
+      replies: [],
+    };
+    roots.push(item);
+    byId.set(c.id, item);
+  }
+
+  for (const { parentId, reply } of pendingReplies) {
+    const parent = byId.get(parentId);
+    if (parent) {
+      parent.replies = [...(parent.replies ?? []), reply];
+    } else {
+      roots.push({
+        id: reply.id,
+        author: reply.author,
+        text: reply.text,
+        quote: "",
+        blockId: null,
+        resolved: false,
+        createdAt: reply.createdAt,
+        replies: [],
+      });
+    }
+  }
+  return roots;
 }
 
 export function makePersistedSnapshot(
@@ -549,7 +629,7 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
         relPath,
         pkg.bytes,
         doc,
-        parsedCommentsToV2Items(parsed.comments),
+        parsedCommentsToV2Items(parsed.comments, doc),
         buildDocxStylesCss(parsed.styles, sections),
       );
       clearDocProjection(relPath);
@@ -1218,7 +1298,7 @@ export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot 
         targetPath,
         pkg.bytes,
         doc,
-        parsedCommentsToV2Items(parsed.comments),
+        parsedCommentsToV2Items(parsed.comments, doc),
         buildDocxStylesCss(parsed.styles, readSections(parsed)),
       );
       clearDocProjection(targetPath);

@@ -119,8 +119,10 @@ export {
   recordDocxV2NoteOverride,
   recordDocxV2StyleOverride,
   setDocxV2BaseSession,
+  subscribeDocxV2Comments,
   upsertDocxV2Comment,
   type DocxV2CommentItem,
+  type DocxV2CommentReply,
   type DocxV2SessionEntry,
 } from './v2SessionStore'
 export {

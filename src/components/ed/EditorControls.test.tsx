@@ -1708,17 +1708,16 @@ describe("DOCX 2.0 Phase 6b: NotesEditorPanel 脚注与尾注交互面板", () =
     }
   });
 
-  it("EditorToolbar 将 activePanel 整合为页眉页脚同款上下文 Ribbon 标签，支持外部点击自动隐藏与图钉固定", async () => {
+  it("EditorToolbar 批注已迁出顶部 Ribbon，由顶栏常驻按钮控制独立侧边栏且不再生成临时批注标签", async () => {
     const { Editor } = await import("@tiptap/core");
     const { buildEditorExtensions } = await import("./extensions");
     const editor = new Editor({
       extensions: buildEditorExtensions(),
       content: "<p>测试正文</p>",
     });
-    const onClose = vi.fn();
-    const panelContent = <div data-testid="mock-ctx-panel">脚注上下文内容</div>;
+    const onOpenCommentsPanel = vi.fn();
     try {
-      const { rerender } = render(
+      render(
         <div>
           <EditorToolbar
             editor={editor}
@@ -1728,50 +1727,29 @@ describe("DOCX 2.0 Phase 6b: NotesEditorPanel 脚注与尾注交互面板", () =
             onZoomReset={vi.fn()}
             editFormat="html"
             paper="A4"
-            activePanel={{
-              id: "comments",
-              label: "批注",
-              content: panelContent,
-              onClose,
-            }}
+            onOpenCommentsPanel={onOpenCommentsPanel}
+            commentsPanelOpen={true}
+            unresolvedCommentsCount={2}
           />
           <div data-testid="outside-doc-area">正文区域</div>
         </div>,
       );
 
-      // 上下文标签出现且面板内容直接挂载在 Ribbon 内
-      expect(screen.getByRole("tab", { name: "批注" })).toBeTruthy();
-      expect(screen.getByTestId("mock-ctx-panel")).toBeTruthy();
+      // 不再在顶部 Ribbon 生成「批注」临时标签
+      expect(screen.queryByRole("tab", { name: "批注" })).toBeNull();
 
-      // 未固定时点击正文区域自动隐藏
-      fireEvent.pointerDown(screen.getByTestId("outside-doc-area"));
-      expect(onClose).toHaveBeenCalledTimes(1);
+      // 顶栏右侧常驻批注按钮反映展开态与未解决角标
+      const btn = screen.getByRole("button", { name: "批注侧边栏" });
+      expect(btn.getAttribute("aria-pressed")).toBe("true");
+      expect(btn.textContent).toContain("2");
 
-      // 重新打开并点击图钉固定后，外部点击不再自动隐藏
-      onClose.mockClear();
-      rerender(
-        <div>
-          <EditorToolbar
-            editor={editor}
-            zoom={1}
-            onZoomIn={vi.fn()}
-            onZoomOut={vi.fn()}
-            onZoomReset={vi.fn()}
-            editFormat="html"
-            paper="A4"
-            activePanel={{
-              id: "comments",
-              label: "批注",
-              content: panelContent,
-              onClose,
-            }}
-          />
-          <div data-testid="outside-doc-area">正文区域</div>
-        </div>,
-      );
-      fireEvent.click(screen.getByRole("button", { name: "固定工具栏" }));
+      // 点击正文区域不会自动触发关闭独立侧边栏
       fireEvent.pointerDown(screen.getByTestId("outside-doc-area"));
-      expect(onClose).not.toHaveBeenCalled();
+      expect(onOpenCommentsPanel).not.toHaveBeenCalled();
+
+      // 手动点击顶栏按钮触发切换
+      fireEvent.click(btn);
+      expect(onOpenCommentsPanel).toHaveBeenCalledTimes(1);
     } finally {
       editor.destroy();
     }
@@ -2026,6 +2004,7 @@ describe("DOCX2-TOOLBAR-P2-01: P2 表格预设/题注/编号/中西文混排/页
     });
     const onUpdatePageSetup = vi.fn();
     const onOpenCommentsPanel = vi.fn();
+    const onNewComment = vi.fn();
 
     try {
       render(
@@ -2040,8 +2019,16 @@ describe("DOCX2-TOOLBAR-P2-01: P2 表格预设/题注/编号/中西文混排/页
           editFormat="html"
           onUpdatePageSetup={onUpdatePageSetup}
           onOpenCommentsPanel={onOpenCommentsPanel}
+          onNewComment={onNewComment}
+          unresolvedCommentsCount={3}
         />,
       );
+
+      // 顶栏右侧常驻批注侧边栏快捷按钮 + 未解决数量角标
+      const topCommentsBtn = screen.getByRole("button", { name: "批注侧边栏" });
+      expect(topCommentsBtn.textContent).toContain("3");
+      fireEvent.click(topCommentsBtn);
+      expect(onOpenCommentsPanel).toHaveBeenCalledTimes(1);
 
       // 开始 Tab：文档主题大按钮（合并原混排入口）+ 有序列表分裂编号样式
       fireEvent.click(screen.getByRole("tab", { name: "开始" }));
@@ -2050,13 +2037,16 @@ describe("DOCX2-TOOLBAR-P2-01: P2 表格预设/题注/编号/中西文混排/页
       expect(editor.isActive("orderedList")).toBe(true);
       expect(editor.getAttributes("orderedList").type).toBe("I");
 
-      // 插入 Tab：图题注自动递增至 图 2
+      // 插入 Tab：图题注自动递增至 图 2 + 统一用词「插入批注」（非「插入注释」）
       fireEvent.click(screen.getByRole("tab", { name: "插入" }));
       const captionSummary = screen.getAllByLabelText("插入自动编号题注")[0];
       const capDetails = captionSummary.closest("details");
       if (capDetails) capDetails.open = true;
       fireEvent.click(screen.getByTitle(/插入图题注/));
       expect(editor.getText()).toContain("图 2：");
+      expect(screen.queryByText("插入注释")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: /插入批注/ }));
+      expect(onNewComment).toHaveBeenCalledTimes(1);
 
       // 页面 Tab：通过「页眉页脚」入口按钮进入动态工具栏并应用模板
       fireEvent.click(screen.getByRole("tab", { name: "页面" }));
@@ -2066,16 +2056,17 @@ describe("DOCX2-TOOLBAR-P2-01: P2 表格预设/题注/编号/中西文混排/页
         expect.objectContaining({ footerText: "- {PAGE} -", showPageNumber: true }),
       );
 
-      // 审阅 Tab：批注入口
+      // 审阅 Tab：批注分组（统一为「批注」，非「批注与注释」）与侧边栏开关
       fireEvent.click(screen.getByRole("tab", { name: "审阅" }));
-      fireEvent.click(screen.getByRole("button", { name: /打开文档批注侧边面板/ }));
-      expect(onOpenCommentsPanel).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("批注与注释")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: /打开文档批注侧边栏/ }));
+      expect(onOpenCommentsPanel).toHaveBeenCalledTimes(2);
     } finally {
       editor.destroy();
     }
   });
 
-  it("CommentsPanel 支持针对选区新增批注、筛选未解决、标记已解决、删除与 Esc 关闭", async () => {
+  it("CommentsPanel 侧边栏支持新建/编辑/回复/筛选/搜索/文档顺序排序/解决折叠/删除同步清高亮与 Esc 关闭", async () => {
     const { CommentsPanel } = await import("./CommentsPanel");
     const { clearDocxV2Session, setDocxV2BaseSession } = await import("../../docxEngine/index");
     const { Editor } = await import("@tiptap/core");
@@ -2085,9 +2076,10 @@ describe("DOCX2-TOOLBAR-P2-01: P2 表格预设/题注/编号/中西文混排/页
     setDocxV2BaseSession(relPath, new Uint8Array([0x50, 0x4b, 3, 4]), null);
     const editor = new Editor({
       extensions: buildEditorExtensions(),
-      content: "<p>这里有一处待审阅表述。</p>",
+      content: "<p>第一段待审阅内容。</p><p>第二段补充说明。</p>",
     });
-    editor.commands.setTextSelection({ from: 2, to: 8 });
+    // 先在第二段添加批注，再在第一段添加批注，验证侧边栏按文档顺序排序
+    editor.commands.setTextSelection({ from: 13, to: 18 });
     const onDirty = vi.fn();
     const onClose = vi.fn();
 
@@ -2101,21 +2093,71 @@ describe("DOCX2-TOOLBAR-P2-01: P2 表格预设/题注/编号/中西文混排/页
         />,
       );
 
-      const input = screen.getByLabelText("新增批注内容") as HTMLInputElement;
-      fireEvent.change(input, { target: { value: "建议补充数据来源" } });
+      const input = screen.getByLabelText("新增批注内容") as HTMLTextAreaElement;
+      fireEvent.change(input, { target: { value: "第二段核对口径" } });
       fireEvent.click(screen.getByRole("button", { name: "添加批注" }));
-      expect(screen.getByText("建议补充数据来源")).toBeTruthy();
+      expect(screen.getByText("第二段核对口径")).toBeTruthy();
 
-      fireEvent.click(screen.getByRole("button", { name: "已解决" }));
+      // 原地编辑
+      fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+      const editBox = screen.getByLabelText("编辑批注内容") as HTMLTextAreaElement;
+      fireEvent.change(editBox, { target: { value: "第二段核对数据来源" } });
+      fireEvent.click(screen.getByRole("button", { name: "保存" }));
+      expect(screen.getByText("第二段核对数据来源")).toBeTruthy();
+
+      // 线程回复
+      const replyInput = screen.getByLabelText("回复批注") as HTMLInputElement;
+      fireEvent.change(replyInput, { target: { value: "已补充原始报表" } });
+      fireEvent.click(screen.getByRole("button", { name: "回复" }));
+      expect(screen.getByText("已补充原始报表")).toBeTruthy();
+
+      // 在第一段新建第二条批注，验证按文档出现顺序排在前面
+      editor.commands.setTextSelection({ from: 2, to: 6 });
+      fireEvent.click(screen.getByRole("button", { name: "+ 新建" }));
+      const input2 = screen.getByLabelText("新增批注内容") as HTMLTextAreaElement;
+      fireEvent.change(input2, { target: { value: "第一段措辞优化" } });
+      fireEvent.click(screen.getByRole("button", { name: "添加批注" }));
+
+      const cards = screen.getAllByTestId(/^ed-comment-cmt_/);
+      expect(cards).toHaveLength(2);
+      expect(cards[0].textContent).toContain("第一段措辞优化");
+      expect(cards[1].textContent).toContain("第二段核对数据来源");
+
+      // 标记第一条已解决 → 自动折叠并出现重开按钮
+      fireEvent.click(screen.getAllByRole("button", { name: "解决" })[0]);
       expect(screen.getByRole("button", { name: "重开" })).toBeTruthy();
 
-      fireEvent.click(screen.getByRole("button", { name: "未解决 (0)" }));
-      expect(screen.getByText(/暂无批注/)).toBeTruthy();
+      // 分段筛选：未解决 / 已解决 / 全部
+      fireEvent.click(screen.getByRole("tab", { name: "未解决 (1)" }));
+      expect(screen.getByText("第二段核对数据来源")).toBeTruthy();
+      expect(screen.queryByText("第一段措辞优化")).toBeNull();
 
-      fireEvent.click(screen.getByRole("button", { name: "全部" }));
+      fireEvent.click(screen.getByRole("tab", { name: "已解决 (1)" }));
+      expect(screen.getByText("第一段措辞优化")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("tab", { name: "全部 (2)" }));
+
+      // 搜索过滤
+      fireEvent.click(screen.getByRole("button", { name: "搜索批注" }));
+      fireEvent.change(screen.getByLabelText("搜索批注内容"), { target: { value: "原始报表" } });
+      expect(screen.getAllByTestId(/^ed-comment-cmt_/)).toHaveLength(1);
+      expect(screen.getByText("第二段核对数据来源")).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("搜索批注内容"), { target: { value: "" } });
+
+      // 删除全部批注，验证正文中的 commentIds 锚点一并清理
+      fireEvent.click(screen.getByRole("button", { name: "重开" }));
+      fireEvent.click(screen.getAllByRole("button", { name: "删除" })[0]);
       fireEvent.click(screen.getByRole("button", { name: "删除" }));
       expect(screen.getByText(/暂无批注/)).toBeTruthy();
-      expect(onDirty).toHaveBeenCalledTimes(3);
+      let remainingCommentMarks = 0;
+      editor.state.doc.descendants((node) => {
+        if (node.isText && node.marks.some((m) => m.type.name === "highlight" && m.attrs?.commentIds)) {
+          remainingCommentMarks += 1;
+        }
+        return true;
+      });
+      expect(remainingCommentMarks).toBe(0);
+      expect(onDirty).toHaveBeenCalled();
 
       fireEvent.keyDown(screen.getByTestId("ed-comments-panel"), { key: "Escape" });
       expect(onClose).toHaveBeenCalledTimes(1);

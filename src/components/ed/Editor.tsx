@@ -122,7 +122,12 @@ import { MultiPageSpreadView, type MultiPageSnapshot } from "./MultiPageSpreadVi
 import { computeAdaptivePageZoom } from "./zoom";
 import { emitBinderEvent, onBinderEvent } from "../../services/binderEvents";
 import { normalizeTextDirection } from "./extensions/verticalTextLayout";
-import { CommentsPanel } from "./CommentsPanel";
+import {
+  CommentsPanel,
+  jumpToCommentInEditor,
+  removeCommentAnchorFromEditor,
+  sortCommentsByDocumentOrder,
+} from "./CommentsPanel";
 import {
   buildSvgFromFunctionPlotSpec,
   FunctionPlotDialog,
@@ -149,7 +154,14 @@ import {
   type NoteKind,
 } from "../../docxEngine/index";
 import { NOTE_PART_PATH } from "../../docxEngine/notes";
-import { getDocxV2StylesCss, updateDocxV2PmDoc } from "../../docxEngine/v2SessionStore";
+import {
+  deleteDocxV2Comment,
+  getDocxV2Comments,
+  getDocxV2StylesCss,
+  subscribeDocxV2Comments,
+  updateDocxV2PmDoc,
+  upsertDocxV2Comment,
+} from "../../docxEngine/v2SessionStore";
 import { preparePrintInternalLinks } from "./printLinks";
 import { PasteOptionsChip } from "./PasteOptionsChip";
 import {
@@ -1014,7 +1026,64 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   >([]);
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
   const [focusedCommentId, setFocusedCommentId] = useState<string | null>(null);
+  const [composeCommentTick, setComposeCommentTick] = useState(0);
+  const [unresolvedCommentsCount, setUnresolvedCommentsCount] = useState(0);
+  const [commentsOverlay, setCommentsOverlay] = useState(false);
+  const paperWorkspaceRef = useRef<HTMLDivElement | null>(null);
   const [docLocked, setDocLocked] = useState(false);
+
+  const openCommentComposer = useCallback(() => {
+    setCommentsPanelOpen(true);
+    setComposeCommentTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
+    setFocusedCommentId(null);
+    if (!openPath || editFormat !== "html") {
+      setUnresolvedCommentsCount(0);
+      return;
+    }
+    const syncCount = () => {
+      const list = getDocxV2Comments(openPath);
+      setUnresolvedCommentsCount(list.filter((c) => !c.resolved).length);
+    };
+    syncCount();
+    return subscribeDocxV2Comments((changedPath) => {
+      if (changedPath === null || changedPath === openPath) {
+        syncCount();
+      }
+    });
+  }, [openPath, editFormat]);
+
+  useEffect(() => {
+    const host = paperWorkspaceRef.current;
+    if (!host || typeof ResizeObserver === "undefined") return;
+    const updateOverlay = () => {
+      const w = host.clientWidth;
+      if (w > 0) setCommentsOverlay(w < 920);
+    };
+    updateOverlay();
+    const ro = new ResizeObserver(updateOverlay);
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, [openPath, editFormat]);
+
+  useEffect(() => {
+    if (editFormat !== "html") return;
+    const onCommentShortcut = (event: KeyboardEvent) => {
+      if (!event.altKey || !(event.metaKey || event.ctrlKey) || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "m") return;
+      const active = editorInstanceRef.current;
+      if (!active || htmlSourceMode || sourceView) return;
+      const target = event.target as HTMLElement | null;
+      if (!active.isFocused && !target?.closest?.(".ed-paper-workspace, .ed-comments-sidebar")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openCommentComposer();
+    };
+    window.addEventListener("keydown", onCommentShortcut, true);
+    return () => window.removeEventListener("keydown", onCommentShortcut, true);
+  }, [editFormat, htmlSourceMode, sourceView, openCommentComposer]);
   const [multiPageData, setMultiPageData] = useState<MultiPageSnapshot | null>(null);
   useEffect(() => {
     if (!openPath) {
@@ -1163,7 +1232,13 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const sourceViewTextRef = useRef<string>("");
   const [sourceError, setSourceError] = useState<string | null>(null);
   // 编辑器右键菜单（CTX-MENU-01）：选区态决定菜单项集（有选区→剪切/复制/局部修改；无选区→粘贴/辅助续写）。
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; hasSelection: boolean; objectPos?: number } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number;
+    y: number;
+    hasSelection: boolean;
+    objectPos?: number;
+    commentId?: string | null;
+  } | null>(null);
   const [propsPanel, setPropsPanel] = useState<number | null>(null);
   const editorInstanceRef = useRef<TiptapEditor | null>(null);
   const imageIngressRef = useRef<(
@@ -3625,7 +3700,11 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     // 右键落在对象内时，菜单里追加对象动作（#6c）。
     const at = editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
     const objectPos = at ? findEnclosingObject(editor.state.doc, at.pos)?.pos : undefined;
-    setCtxMenu({ x: event.clientX, y: event.clientY, hasSelection: !empty, objectPos });
+    const targetEl = event.target instanceof Element ? event.target : (event.target as Node | null)?.parentElement ?? null;
+    const commentAnchorEl = targetEl?.closest?.("[data-comment-ids]") as HTMLElement | null;
+    const rawCommentIds = commentAnchorEl?.getAttribute("data-comment-ids") ?? "";
+    const commentId = rawCommentIds.split(",").map((s) => s.trim()).filter(Boolean)[0] ?? null;
+    setCtxMenu({ x: event.clientX, y: event.clientY, hasSelection: !empty, objectPos, commentId });
   };
 
   // 剪切/复制经 ProseMirror 剪贴板处理路径（execCommand 触发 PM 的 copy/cut 事件，X-FORBID-005
@@ -3729,6 +3808,60 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       return [...objectItems, ...tableItems, { type: "separator", id: "sep-object" },
         { type: "item", id: "paste", label: "粘贴", onSelect: doPaste }];
     }
+    const commentMenuItems: ContextMenuDef[] = (() => {
+      if (editFormat !== "html" || !openPath) return [];
+      const items: ContextMenuDef[] = [];
+      if (ctxMenu.commentId) {
+        const hit = getDocxV2Comments(openPath).find((c) => c.id === ctxMenu.commentId);
+        if (hit) {
+          items.push(
+            { type: "separator", id: "sep-comment-hit" },
+            {
+              type: "item",
+              id: "comment-view",
+              label: "查看批注",
+              onSelect: () => {
+                setFocusedCommentId(hit.id);
+                setCommentsPanelOpen(true);
+              },
+            },
+            {
+              type: "item",
+              id: "comment-toggle-resolve",
+              label: hit.resolved ? "重新打开批注" : "标记批注已解决",
+              onSelect: () => {
+                upsertDocxV2Comment(openPath, { ...hit, resolved: !hit.resolved });
+                edStore.setTabState(openPath, "dirty");
+              },
+            },
+            {
+              type: "item",
+              id: "comment-delete",
+              label: "删除批注",
+              onSelect: () => {
+                removeCommentAnchorFromEditor(editor, hit.id);
+                deleteDocxV2Comment(openPath, hit.id);
+                if (focusedCommentId === hit.id) setFocusedCommentId(null);
+                edStore.setTabState(openPath, "dirty");
+              },
+            },
+          );
+        }
+      }
+      items.push(
+        { type: "separator", id: "sep-comment-new" },
+        {
+          type: "item",
+          id: "comment-add",
+          label: "添加批注",
+          onSelect: () => {
+            openCommentComposer();
+          },
+        },
+      );
+      return items;
+    })();
+
     if (ctxMenu.hasSelection) {
       return [
         { type: "item", id: "cut", label: "剪切", onSelect: doCut },
@@ -3747,12 +3880,14 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
               },
             ]
           : []),
+        ...commentMenuItems,
       ];
     }
     return [
       { type: "item", id: "paste", label: "粘贴", onSelect: doPaste },
       { type: "separator", id: "sep-ai" },
       { type: "item", id: "autocomplete", label: "辅助续写", onSelect: () => openAutocompleteAssist(editor.view) },
+      ...commentMenuItems,
     ];
   })();
 
@@ -4102,6 +4237,51 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
             return next;
           });
         } : undefined}
+        onNewComment={editFormat === "html" ? openCommentComposer : undefined}
+        onNavigateComment={editFormat === "html" && openPath ? (dir) => {
+          const all = getDocxV2Comments(openPath);
+          if (all.length === 0) {
+            setCommentsPanelOpen(true);
+            return;
+          }
+          const { anchored, unanchored } = sortCommentsByDocumentOrder(editor, all);
+          const ordered = [...anchored, ...unanchored];
+          const curIdx = focusedCommentId ? ordered.findIndex((c) => c.id === focusedCommentId) : -1;
+          const nextIdx = curIdx < 0
+            ? (dir === "next" ? 0 : ordered.length - 1)
+            : (curIdx + (dir === "next" ? 1 : -1) + ordered.length) % ordered.length;
+          const target = ordered[nextIdx];
+          if (!target) return;
+          setCommentsPanelOpen(true);
+          setFocusedCommentId(target.id);
+          jumpToCommentInEditor(editor, target, { focusEditor: false });
+        } : undefined}
+        onDeleteCurrentComment={editFormat === "html" && openPath ? () => {
+          let targetId = focusedCommentId;
+          if (!targetId && editor) {
+            const hlType = editor.state.schema.marks.highlight;
+            if (hlType) {
+              const { from, to } = editor.state.selection;
+              const scanFrom = Math.max(0, from);
+              const scanTo = Math.min(editor.state.doc.content.size, Math.max(to, from + 1));
+              editor.state.doc.nodesBetween(scanFrom, scanTo, (node) => {
+                if (targetId || !node.isText) return false;
+                const hl = hlType.isInSet(node.marks);
+                const raw = typeof hl?.attrs?.commentIds === "string" ? hl.attrs.commentIds : "";
+                const first = raw.split(",").map((s) => s.trim()).filter(Boolean)[0];
+                if (first) targetId = first;
+                return false;
+              });
+            }
+          }
+          if (!targetId) return;
+          removeCommentAnchorFromEditor(editor, targetId);
+          deleteDocxV2Comment(openPath, targetId);
+          if (focusedCommentId === targetId) setFocusedCommentId(null);
+          edStore.setTabState(openPath, "dirty");
+        } : undefined}
+        commentsPanelOpen={commentsPanelOpen}
+        unresolvedCommentsCount={unresolvedCommentsCount}
         onLockEncryptedDoc={editFormat === "html" ? () => {
           setDocLocked(true);
         } : undefined}
@@ -4119,32 +4299,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
             });
           }
         } : undefined}
-        activePanel={
-          openPath && editFormat === "html"
-            ? commentsPanelOpen
-              ? {
-                  id: "comments",
-                  label: "批注",
-                  onClose: () => {
-                    setCommentsPanelOpen(false);
-                    setFocusedCommentId(null);
-                  },
-                    content: (
-                      <CommentsPanel
-                        relPath={openPath}
-                        editor={editor}
-                        focusedCommentId={focusedCommentId}
-                        onDirty={() => edStore.setTabState(openPath, "dirty")}
-                        onClose={() => {
-                          setCommentsPanelOpen(false);
-                          setFocusedCommentId(null);
-                        }}
-                      />
-                    ),
-                  }
-                : null
-            : null
-        }
         focusMode={focusMode}
         onToggleFocusMode={() => setFocusMode((v) => !v)}
         headerFooterActive={Boolean(hfEdit)}
@@ -4218,7 +4372,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           overlayOffset={ribbonOverlayHeight}
         />
       )}
-      <div className="ed-paper-workspace">
+      <div className="ed-paper-workspace" ref={paperWorkspaceRef}>
         {editFormat === "html" && !htmlSourceMode && paperPrefs?.showRuler && activeGeometry && (
           <VerticalRuler
             editor={editor}
@@ -4645,6 +4799,21 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           </div>
         )}
         </div>
+        {openPath && editFormat === "html" && !htmlSourceMode && commentsPanelOpen && (
+          <CommentsPanel
+            relPath={openPath}
+            editor={editor}
+            focusedCommentId={focusedCommentId}
+            composeRequestTick={composeCommentTick}
+            overlay={commentsOverlay}
+            onFocusComment={setFocusedCommentId}
+            onDirty={() => edStore.setTabState(openPath, "dirty")}
+            onClose={() => {
+              setCommentsPanelOpen(false);
+              setFocusedCommentId(null);
+            }}
+          />
+        )}
       </div>
       {activeLinkPop && (
         <div

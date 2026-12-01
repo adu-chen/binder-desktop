@@ -16,6 +16,20 @@ function escapeXml(text: string): string {
     .replace(/'/g, "&apos;");
 }
 
+function formatOoxmlCommentDate(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return new Date().toISOString();
+  if (trimmed.includes("T")) return trimmed;
+  return `${trimmed.replace(" ", "T")}:00Z`;
+}
+
+function buildCommentParagraphsXml(text: string): string {
+  const lines = text.split(/\r?\n/);
+  return lines
+    .map((line) => `<w:p><w:r><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`)
+    .join("");
+}
+
 /**
  * @GOV
  * codes: BR-DOC-DATA-002-DATA-ED-ED-EDIT-115, BR-ED-DATA-003-DATA-ED-ED-EDIT-115
@@ -25,21 +39,28 @@ function escapeXml(text: string): string {
  * boundary: in=docxV2CommentItems | out=validOoxmlWordCommentsXml | does_not=write_disk_or_mutate_dom
  */
 export function buildCommentsXml(comments: readonly DocxV2CommentItem[]): string {
-  const items = comments.map((item, idx) => {
-    const id = escapeXml(String(idx + 1));
+  let seq = 0;
+  const nodes: string[] = [];
+  for (const item of comments) {
+    seq += 1;
+    const id = escapeXml(String(seq));
     const author = escapeXml(item.author || "审阅者");
-    const date = escapeXml(
-      item.createdAt.includes("T")
-        ? item.createdAt
-        : `${item.createdAt.replace(" ", "T")}:00Z`,
-    );
-    const body = item.quote
-      ? `[${item.quote}] ${item.text}`
-      : item.text;
+    const date = escapeXml(formatOoxmlCommentDate(item.createdAt));
     const statusPrefix = item.resolved ? "[已解决] " : "";
-    return `<w:comment w:id="${id}" w:author="${author}" w:date="${date}"><w:p><w:r><w:t xml:space="preserve">${escapeXml(statusPrefix + body)}</w:t></w:r></w:p></w:comment>`;
-  });
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${items.join("")}</w:comments>`;
+    nodes.push(
+      `<w:comment w:id="${id}" w:author="${author}" w:date="${date}">${buildCommentParagraphsXml(statusPrefix + item.text)}</w:comment>`,
+    );
+    for (const reply of item.replies ?? []) {
+      seq += 1;
+      const replyId = escapeXml(String(seq));
+      const replyAuthor = escapeXml(reply.author || "审阅者");
+      const replyDate = escapeXml(formatOoxmlCommentDate(reply.createdAt));
+      nodes.push(
+        `<w:comment w:id="${replyId}" w:author="${replyAuthor}" w:date="${replyDate}">${buildCommentParagraphsXml(reply.text)}</w:comment>`,
+      );
+    }
+  }
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${nodes.join("")}</w:comments>`;
 }
 
 export function ensureCommentsPackageEntries(

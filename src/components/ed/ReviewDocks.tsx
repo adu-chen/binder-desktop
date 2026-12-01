@@ -17,11 +17,15 @@ import { RibbonBigButton, RibbonGroup, RibbonMedButton, RibbonMenu } from "./Edi
 export function ReviewCommentsDock({
   editor,
   onOpenCommentsPanel,
+  onNewComment,
+  commentsPanelOpen = false,
   onNavigateComment,
   onDeleteCurrentComment,
 }: {
   editor: Editor;
   onOpenCommentsPanel: () => void;
+  onNewComment?: () => void;
+  commentsPanelOpen?: boolean;
   onNavigateComment?: (dir: "prev" | "next") => void;
   onDeleteCurrentComment?: () => void;
 }) {
@@ -43,20 +47,31 @@ export function ReviewCommentsDock({
       return;
     }
     const { from, to } = editor.state.selection;
-    const mark = editor.state.schema.marks.commentAnchor;
-    if (mark && to > from) {
-      editor.view.dispatch(editor.state.tr.removeMark(from, to, mark));
+    const hlType = editor.state.schema.marks.highlight;
+    if (hlType && to > from) {
+      const tr = editor.state.tr;
+      let changed = false;
+      editor.state.doc.nodesBetween(from, to, (node, pos) => {
+        if (!node.isText) return true;
+        const hl = hlType.isInSet(node.marks);
+        if (hl?.attrs?.commentIds) {
+          tr.removeMark(Math.max(from, pos), Math.min(to, pos + node.nodeSize), hlType);
+          changed = true;
+        }
+        return false;
+      });
+      if (changed) editor.view.dispatch(tr);
     }
   };
 
   return (
-    <RibbonGroup label="批注与注释">
+    <RibbonGroup label="批注">
       <div className="ed-rb-row">
         <RibbonBigButton
           icon="commentNew"
           label="新建批注"
-          title="针对当前选区或光标处新建批注"
-          onClick={onOpenCommentsPanel}
+          title="针对当前选区或段落新建批注 (⌥⌘M)"
+          onClick={onNewComment ?? onOpenCommentsPanel}
         />
         <div className="ed-rb-stack">
           <div className="ed-rb-row">
@@ -77,13 +92,14 @@ export function ReviewCommentsDock({
             <RibbonMedButton
               icon="clear"
               label="删除批注"
-              title="删除当前选区或聚焦的批注"
+              title="删除当前聚焦或选区所在的批注"
               onClick={deleteFallback}
             />
             <RibbonMedButton
               icon="comment"
-              label="批注面板"
-              title="打开文档批注侧边面板"
+              label="批注侧栏"
+              title={commentsPanelOpen ? "关闭文档批注侧边栏" : "打开文档批注侧边栏"}
+              active={commentsPanelOpen}
               onClick={onOpenCommentsPanel}
             />
           </div>
