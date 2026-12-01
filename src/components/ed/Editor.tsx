@@ -104,8 +104,7 @@ import { cycleTabStopAlign } from "./HorizontalRuler";
 import { HorizontalRulerBar, VerticalRuler } from "./RulerChrome";
 import type { TabStop } from "../../docxEngine/types";
 import { openExternalUrl } from "../../services/prvService";
-import { type HeaderFooterKind } from "./HeaderFooterInlineBar";
-import { HeaderFooterRichEditor } from "./HeaderFooterRichEditor";
+import { HeaderFooterRichEditor, type HeaderFooterKind } from "./HeaderFooterRichEditor";
 import type { Editor as TipTapEditor } from "@tiptap/core";
 import {
   DEFAULT_NOTE_SETTINGS,
@@ -4794,10 +4793,10 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         isKeyboardScope={isAssistKeyboardScope}
       />
       {docLocked && paperPrefs?.docPasswordHash && (
-        <div className="ed-doc-lock-overlay" role="dialog" aria-modal="true" aria-label="文档已加密锁定">
+        <div className="ed-doc-lock-overlay" role="dialog" aria-modal="true" aria-label="文档已本地锁定">
           <div className="ed-doc-lock-card">
-            <div className="ed-doc-lock-title">文档已加密保护</div>
-            <div className="ed-doc-lock-sub">请输入密码以解锁并继续编辑</div>
+            <div className="ed-doc-lock-title">本地访问锁已启用</div>
+            <div className="ed-doc-lock-sub">请输入本地解锁密码以继续编辑（仅保护当前客户端视图，非 OOXML 标准文件加密）</div>
             <input
               type="password"
               autoFocus

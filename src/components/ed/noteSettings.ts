@@ -1,5 +1,13 @@
 import { formatPageNumber } from "../../documentLayout/semantics";
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-DATA-ED-ED-EDIT-316
+ * type:     DATA
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=NoteNumberFormatPositionAndOrdinal | out=FormattedNoteLabelAndValidatedSettings | does_not=mutate_ooxml_bytes_directly
+ */
 export type NoteNumberFormat =
   | "decimal"
   | "circled"

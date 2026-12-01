@@ -1,5 +1,14 @@
 /**
- * 本地文档密码保护工具（Web Crypto SHA-256 哈希校验，带同步降级用于测试环境）。
+ * @GOV
+ * codes:    BR-ED-DATA-012-DATA-ED-ED-EDIT-314
+ * type:     DATA
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-012
+ * term_ref: TERM-ED-013, TERM-ED-014
+ * boundary: in=LocalAccessLockPasswordOrPageViewportGeometry | out=Sha256LockHashOrAdaptivePageZoom | does_not=encrypt_ooxml_package_on_disk
+ */
+/**
+ * 本地文档访问锁密码哈希工具（Web Crypto SHA-256 哈希校验，带同步降级用于测试环境；非标准 OOXML 文档加密）。
  */
 export async function hashDocPassword(password: string, salt = "binder-doc-v1"): Promise<string> {
   const input = `${salt}:${password}`;

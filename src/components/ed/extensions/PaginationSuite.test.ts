@@ -27,6 +27,7 @@ import {
   createPaginationFlowPlanner,
   type RenderedFlowBlock,
 } from "../../../documentLayout/editorAdapter";
+import type { DocumentLayoutMetadata } from "../../../documentLayout/semantics";
 import {
   computeClientViewportRect,
   computeClampedViewportScrollTop,
@@ -1264,8 +1265,8 @@ describe("ED-X-R-09 Phase 3 · 分页引擎浮动与浮层对象安全测量", (
       breaks: [],
       lastFill: 0,
       pages: [
-        { index: 0, width: 794, height: 1123, left: 96, right: 96, top: 96, bottom: 96, headerDistance: 48, footerDistance: 48, section: 0, displayNumber: "1", slice: { start: 0, end: 900, section: 0 } },
-        { index: 1, width: 794, height: 1123, left: 96, right: 96, top: 96, bottom: 96, headerDistance: 48, footerDistance: 48, section: 0, displayNumber: "2", slice: { start: 900, end: 1800, section: 0 } },
+        { index: 0, number: 1, isFirstInSection: true, header: null, footer: null, width: 794, height: 1123, left: 96, right: 96, top: 96, bottom: 96, headerDistance: 48, footerDistance: 48, section: 0, displayNumber: "1", slice: { start: 0, end: 900, section: 0 } },
+        { index: 1, number: 2, isFirstInSection: false, header: null, footer: null, width: 794, height: 1123, left: 96, right: 96, top: 96, bottom: 96, headerDistance: 48, footerDistance: 48, section: 0, displayNumber: "2", slice: { start: 900, end: 1800, section: 0 } },
       ],
     });
     expect(synced).toBe(true);
@@ -1293,8 +1294,8 @@ describe("ED-X-R-09 Phase 3 · 分页引擎浮动与浮层对象安全测量", (
       breaks: [],
       lastFill: 0,
       pages: [
-        { index: 0, width: 794, height: 1123, left: 96, right: 96, top: 96, bottom: 96, headerDistance: 48, footerDistance: 48, section: 0, displayNumber: "1", slice: { start: 0, end: 900, section: 0 } },
-        { index: 1, width: 794, height: 1123, left: 96, right: 96, top: 96, bottom: 96, headerDistance: 48, footerDistance: 48, section: 0, displayNumber: "2", slice: { start: 900, end: 1800, section: 0 } },
+        { index: 0, number: 1, isFirstInSection: true, header: null, footer: null, width: 794, height: 1123, left: 96, right: 96, top: 96, bottom: 96, headerDistance: 48, footerDistance: 48, section: 0, displayNumber: "1", slice: { start: 0, end: 900, section: 0 } },
+        { index: 1, number: 2, isFirstInSection: false, header: null, footer: null, width: 794, height: 1123, left: 96, right: 96, top: 96, bottom: 96, headerDistance: 48, footerDistance: 48, section: 0, displayNumber: "2", slice: { start: 900, end: 1800, section: 0 } },
       ],
     })).toBe(true);
     expect(p0.style.height).toBe(`${Math.round(1123 * 1.18).toFixed(2)}px`);

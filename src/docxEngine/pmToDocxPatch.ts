@@ -228,6 +228,22 @@ export interface PatchDocxOptions {
     evenAndOddHeaders?: boolean;
     watermark?: string | null;
     watermarkStyle?: WatermarkStyle | null;
+    textDirection?: "lrTb" | "tbRl" | "tbRlV" | "btLr";
+    pageBorder?: {
+      style: "none" | "solid" | "double" | "dashed" | "dotted" | "shadow";
+      color: string;
+      widthPx: number;
+      sides?: { top: boolean; bottom: boolean; left: boolean; right: boolean };
+    };
+    lineNumbers?: "none" | "continuous" | "perPage";
+    noteSettings?: {
+      footnoteFormat?: string;
+      endnoteFormat?: string;
+      footnoteStartAt?: number;
+      endnoteStartAt?: number;
+      footnotePosition?: string;
+      endnotePosition?: string;
+    };
   } | null;
   /** 可选自定义图片字节解析器（用于将非 data: URL 解析为二进制图像） */
   resolveMediaBytes?: (src: string) => Promise<{ bytes: Uint8Array; ext: string; contentType: string } | null>;
@@ -370,7 +386,14 @@ function patchSectPrPageSetup(
     (typeof pageSetup.pageNumberFormat === "string" && pageSetup.pageNumberFormat.length > 0)
     || pageSetup.pageNumberStart !== undefined;
   const hasTitlePage = typeof pageSetup.titlePage === "boolean";
-  if (!hasSize && !hasMargins && !hasHfDist && !hasPageNum && !hasTitlePage) return trailingSectPr;
+  const hasTextDirection = typeof pageSetup.textDirection === "string";
+  const hasPageBorder = Boolean(pageSetup.pageBorder);
+  const hasLineNumbers = typeof pageSetup.lineNumbers === "string";
+  const hasNoteSettings = Boolean(pageSetup.noteSettings);
+  if (
+    !hasSize && !hasMargins && !hasHfDist && !hasPageNum && !hasTitlePage
+    && !hasTextDirection && !hasPageBorder && !hasLineNumbers && !hasNoteSettings
+  ) return trailingSectPr;
 
   let sectPr = trailingSectPr && trailingSectPr.includes("<w:sectPr")
     ? trailingSectPr
@@ -447,6 +470,84 @@ function patchSectPrPageSetup(
     sectPr = sectPr.replace(/<w:titlePg\b[^>]*\/>/g, "");
     if (pageSetup.titlePage) {
       sectPr = sectPr.replace(/<\/w:sectPr>/, "<w:titlePg/></w:sectPr>");
+    }
+  }
+
+  if (hasTextDirection) {
+    sectPr = sectPr.replace(/<w:textDirection\b[^>]*\/?>/g, "");
+    const dir = pageSetup.textDirection;
+    if (dir === "tbRl" || dir === "tbRlV" || dir === "btLr") {
+      sectPr = sectPr.replace(/<\/w:sectPr>/, `<w:textDirection w:val="${dir}"/></w:sectPr>`);
+    }
+  }
+
+  if (hasPageBorder && pageSetup.pageBorder) {
+    sectPr = sectPr.replace(/<w:pgBorders\b[^>]*>[\s\S]*?<\/w:pgBorders>|<w:pgBorders\b[^>]*\/>/g, "");
+    const pb = pageSetup.pageBorder;
+    if (pb.style !== "none") {
+      const valMap: Record<string, string> = {
+        solid: "single",
+        double: "double",
+        dashed: "dashed",
+        dotted: "dotted",
+        shadow: "single",
+      };
+      const wVal = valMap[pb.style] ?? "single";
+      const sz = Math.max(4, Math.min(96, Math.round(pb.widthPx * 6)));
+      const hex = pb.color.replace(/^#/, "").toUpperCase();
+      const color = /^[0-9A-F]{6}$/.test(hex) ? hex : "334155";
+      const shadowAttr = pb.style === "shadow" ? ' w:shadow="1"' : "";
+      const sides = pb.sides ?? { top: true, bottom: true, left: true, right: true };
+      const sideXml = (["top", "left", "bottom", "right"] as const)
+        .filter((s) => sides[s])
+        .map((s) => `<w:${s} w:val="${wVal}" w:sz="${sz}" w:space="24" w:color="${color}"${shadowAttr}/>`)
+        .join("");
+      if (sideXml) {
+        sectPr = sectPr.replace(/<\/w:sectPr>/, `<w:pgBorders w:offsetFrom="page">${sideXml}</w:pgBorders></w:sectPr>`);
+      }
+    }
+  }
+
+  if (hasLineNumbers) {
+    sectPr = sectPr.replace(/<w:lnNumType\b[^>]*\/?>/g, "");
+    if (pageSetup.lineNumbers === "continuous") {
+      sectPr = sectPr.replace(/<\/w:sectPr>/, '<w:lnNumType w:countBy="1" w:restart="continuous"/></w:sectPr>');
+    } else if (pageSetup.lineNumbers === "perPage") {
+      sectPr = sectPr.replace(/<\/w:sectPr>/, '<w:lnNumType w:countBy="1" w:restart="newPage"/></w:sectPr>');
+    }
+  }
+
+  if (hasNoteSettings && pageSetup.noteSettings) {
+    const ns = pageSetup.noteSettings;
+    const mapFmt = (raw?: string): string | null => {
+      if (!raw) return null;
+      if (raw === "circled") return "decimalEnclosedCircle";
+      if (raw === "decimal" || raw === "lowerRoman" || raw === "upperRoman" || raw === "lowerLetter" || raw === "upperLetter") return raw;
+      return null;
+    };
+    const fnFmt = mapFmt(ns.footnoteFormat);
+    const fnPos = ns.footnotePosition === "beneathText" ? "beneathText" : ns.footnotePosition === "pageBottom" ? "pageBottom" : null;
+    const fnStart = typeof ns.footnoteStartAt === "number" && Number.isInteger(ns.footnoteStartAt) && ns.footnoteStartAt >= 1 ? ns.footnoteStartAt : null;
+    if (fnFmt || fnPos || fnStart !== null) {
+      sectPr = sectPr.replace(/<w:footnotePr\b[^>]*>[\s\S]*?<\/w:footnotePr>|<w:footnotePr\b[^>]*\/>/g, "");
+      const inner = [
+        fnPos ? `<w:pos w:val="${fnPos}"/>` : "",
+        fnFmt ? `<w:numFmt w:val="${fnFmt}"/>` : "",
+        fnStart !== null ? `<w:numStart w:val="${fnStart}"/>` : "",
+      ].join("");
+      sectPr = sectPr.replace(/<\/w:sectPr>/, `<w:footnotePr>${inner}</w:footnotePr></w:sectPr>`);
+    }
+    const enFmt = mapFmt(ns.endnoteFormat);
+    const enPos = ns.endnotePosition === "sectionEnd" ? "sectEnd" : ns.endnotePosition === "documentEnd" ? "docEnd" : null;
+    const enStart = typeof ns.endnoteStartAt === "number" && Number.isInteger(ns.endnoteStartAt) && ns.endnoteStartAt >= 1 ? ns.endnoteStartAt : null;
+    if (enFmt || enPos || enStart !== null) {
+      sectPr = sectPr.replace(/<w:endnotePr\b[^>]*>[\s\S]*?<\/w:endnotePr>|<w:endnotePr\b[^>]*\/>/g, "");
+      const inner = [
+        enPos ? `<w:pos w:val="${enPos}"/>` : "",
+        enFmt ? `<w:numFmt w:val="${enFmt}"/>` : "",
+        enStart !== null ? `<w:numStart w:val="${enStart}"/>` : "",
+      ].join("");
+      sectPr = sectPr.replace(/<\/w:sectPr>/, `<w:endnotePr>${inner}</w:endnotePr></w:sectPr>`);
     }
   }
 
@@ -1335,11 +1436,61 @@ function buildTocBlockXml(node: JSONContent): string {
   );
 }
 
+type TextBoxDirection = "lrTb" | "tbRl" | "tbRlV" | "btLr";
+
+function normalizeTextBoxDirection(raw: unknown): TextBoxDirection {
+  if (raw === "tbRl" || raw === "vertical-rl" || raw === "eaVert") return "tbRl";
+  if (raw === "tbRlV" || raw === "vert") return "tbRlV";
+  if (raw === "btLr" || raw === "vertical-lr" || raw === "vert270") return "btLr";
+  return "lrTb";
+}
+
+function extractTextBoxDirectionFromXml(xml: string): TextBoxDirection {
+  const wpsBodyPrOpen = /<wps:bodyPr\b([^>]*)>/i.exec(xml)?.[1] ?? "";
+  const wpsVert = /\bvert="([^"]+)"/i.exec(wpsBodyPrOpen)?.[1] ?? "";
+  if (wpsVert === "eaVert" || wpsVert === "wordArtVert") return "tbRl";
+  if (wpsVert === "vert") return "tbRlV";
+  if (wpsVert === "vert270" || wpsVert === "mongolianVert") return "btLr";
+  const vTextboxOpen = /<v:textbox\b([^>]*)>/i.exec(xml)?.[1] ?? "";
+  const vStyle = /\bstyle="([^"]+)"/i.exec(vTextboxOpen)?.[1] ?? "";
+  if (vStyle) {
+    if (/mso-layout-flow-alt\s*:\s*bottom-to-top/i.test(vStyle)) return "btLr";
+    if (/layout-flow\s*:\s*vertical-ideographic/i.test(vStyle)) return "tbRl";
+    if (/layout-flow\s*:\s*vertical\b/i.test(vStyle)) return "tbRlV";
+  }
+  return "lrTb";
+}
+
+function vmlTextboxOpenTag(dir: TextBoxDirection): string {
+  if (dir === "tbRl") {
+    return '<v:textbox style="layout-flow:vertical-ideographic;mso-layout-flow-alt:top-to-bottom">';
+  }
+  if (dir === "tbRlV") {
+    return '<v:textbox style="layout-flow:vertical;mso-layout-flow-alt:top-to-bottom">';
+  }
+  if (dir === "btLr") {
+    return '<v:textbox style="layout-flow:vertical;mso-layout-flow-alt:bottom-to-top">';
+  }
+  return "<v:textbox>";
+}
+
+function patchWpsBodyPrVert(xml: string, dir: TextBoxDirection): string {
+  const vertVal =
+    dir === "tbRl" ? "eaVert" : dir === "tbRlV" ? "vert" : dir === "btLr" ? "vert270" : null;
+  return xml.replace(/<wps:bodyPr\b([^>]*?)(\/?)>/i, (_match, rawAttrs: string, selfClose: string) => {
+    const cleaned = rawAttrs.replace(/\s+\bvert="[^"]*"/gi, "");
+    const vertAttr = vertVal ? ` vert="${vertVal}"` : "";
+    return `<wps:bodyPr${cleaned}${vertAttr}${selfClose}>`;
+  });
+}
+
 function buildProtectedObjectBlockXml(ctx: PackagePatchContext, node: JSONContent): string {
   const attrs = node.attrs ?? {};
   const paperStyle = typeof attrs.paperStyle === "string" ? attrs.paperStyle : "";
-  const widthStr = cssDimensionToVmlPt(/\bwidth:\s*([^;]+)/i.exec(paperStyle)?.[1], 240);
-  const heightStr = cssDimensionToVmlPt(/\b(?:min-)?height:\s*([^;]+)/i.exec(paperStyle)?.[1], 96);
+  const textDir = normalizeTextBoxDirection(attrs.textDirection);
+  const isVertical = textDir !== "lrTb";
+  const widthStr = cssDimensionToVmlPt(/\bwidth:\s*([^;]+)/i.exec(paperStyle)?.[1], isVertical ? 96 : 240);
+  const heightStr = cssDimensionToVmlPt(/\b(?:min-)?height:\s*([^;]+)/i.exec(paperStyle)?.[1], isVertical ? 240 : 96);
   const fill = /\bbackground(?:-color)?:\s*(#[0-9a-f]{6})/i.exec(paperStyle)?.[1]?.toUpperCase() ?? "#FFFFFF";
   const strokeOff = /\bborder\s*:\s*none\b/i.test(paperStyle);
   const stroke = /\bborder-color:\s*(#[0-9a-f]{6})/i.exec(paperStyle)?.[1]?.toUpperCase() ?? "#94A3B8";
@@ -1369,7 +1520,7 @@ function buildProtectedObjectBlockXml(ctx: PackagePatchContext, node: JSONConten
   return (
     `<w:p><w:r><w:pict>`
     + `<v:shape id="${shapeId}" style="width:${escapeXml(widthStr)};height:${escapeXml(heightStr)}${styleSuffix}" fillcolor="${fill}"${strokeAttrs}>`
-    + `${strokeEl}<v:textbox><w:txbxContent>${paras.join("")}</w:txbxContent></v:textbox>${wrapXml}`
+    + `${strokeEl}${vmlTextboxOpenTag(textDir)}<w:txbxContent>${paras.join("")}</w:txbxContent></v:textbox>${wrapXml}`
     + `</v:shape>`
     + `</w:pict></w:r></w:p>`
   );
@@ -2312,6 +2463,9 @@ export async function patchDocxFromPmJson(
       }
       const isEditableTextBox = attrs.docxProtectedKind === "textbox" || attrs.binderAuthored === "1";
       const hasExplicitWrap = Boolean(normalizeOoxmlWrap(attrs.ooxmlWrap));
+      const pmTextDir = normalizeTextBoxDirection(attrs.textDirection);
+      const origTextDir = origXml ? extractTextBoxDirectionFromXml(origXml) : "lrTb";
+      const textDirChanged = isEditableTextBox && pmTextDir !== origTextDir;
       const hasLegacyPxVmlSize =
         Boolean(origXml && origXml.includes("binder_textbox_") && /style="[^"]*\b(?:width|height):\s*\d+(?:\.\d+)?px\b/i.test(origXml));
       if (
@@ -2319,7 +2473,7 @@ export async function patchDocxFromPmJson(
         && !hasLegacyPxVmlSize
         && (
           !isEditableTextBox
-          || (!hasExplicitWrap && extractPlainTextFromOoxml(origXml) === extractPlainTextFromPmNode(node))
+          || (!hasExplicitWrap && !textDirChanged && extractPlainTextFromOoxml(origXml) === extractPlainTextFromPmNode(node))
         )
       ) {
         pushFragmentWithAnchor(node, origXml);
@@ -2342,10 +2496,13 @@ export async function patchDocxFromPmJson(
                 : "<w:p/>";
             })
           : [`<w:p><w:r><w:t xml:space="preserve">${escapeXml(extractPlainTextFromPmNode(node))}</w:t></w:r></w:p>`];
-        const patchedDml = origXml.replace(
+        let patchedDml = origXml.replace(
           /<w:txbxContent>[\s\S]*?<\/w:txbxContent>/,
           `<w:txbxContent>${nextParas.join("")}</w:txbxContent>`,
         );
+        if (textDirChanged) {
+          patchedDml = patchWpsBodyPrVert(patchedDml, pmTextDir);
+        }
         pushFragmentWithAnchor(node, patchedDml);
         patchedBlocks += 1;
         continue;

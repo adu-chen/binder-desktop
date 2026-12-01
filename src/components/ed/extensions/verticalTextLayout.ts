@@ -1,4 +1,13 @@
 /**
+ * @GOV
+ * codes:    BR-ED-DATA-003-DATA-ED-ED-EDIT-311
+ * type:     DATA
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * term_ref: TERM-ED-010, TERM-ED-011, TERM-ED-012
+ * boundary: in=VerticalBlockMeasuredWidthsAndPageContentBox | out=VerticalPageBreaksAndBlockPlacements | does_not=mutate_dom_or_pm_doc
+ */
+/**
  * 竖排文字方向分页几何计算（移植自 GenOffice `verticalTextSpecs` 横测竖摆方案）。
  *
  * 原理：

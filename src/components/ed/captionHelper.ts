@@ -1,6 +1,15 @@
 import type { Editor } from "@tiptap/core";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-315
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * term_ref: TERM-ED-015
+ * boundary: in=TipTapEditorSelectionAndCaptionPreset | out=InsertedCaptionRenumberedSequenceOrCrossRefLink | does_not=delete_selected_media_or_write_disk
+ */
 export type CaptionKind = "figure" | "table" | "equation" | "figureEn" | "tableEn";
 
 export interface CaptionPreset {

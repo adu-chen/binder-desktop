@@ -6,6 +6,14 @@ import { acceptDiff, rejectDiff } from "../../services/deService";
 import { hashDocPassword, verifyDocPassword } from "./docEncryption";
 import { RibbonBigButton, RibbonGroup, RibbonMedButton, RibbonMenu } from "./EditorToolbar";
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-313, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-313
+ * type:     EFFECT
+ * chain:    ED-EDIT, DE-DIFF
+ * rules:    BR-ED-DATA-003, BR-DE-STATE-001
+ * boundary: in=ActiveEditorCommentsPendingDiffsAndLocalLockInput | out=CommentNavDiffAdjudicationOrLocalLockState | does_not=bypass_de_adjudication_or_write_ooxml_encryption
+ */
 export function ReviewCommentsDock({
   editor,
   onOpenCommentsPanel,
@@ -227,7 +235,7 @@ export function ReviewEncryptMenu({
     onSetPasswordHash(h);
     setPwd("");
     setConfirmPwd("");
-    setMsg({ kind: "ok", text: "已启用文档密码保护" });
+    setMsg({ kind: "ok", text: "已启用本地访问锁" });
   };
 
   const removeEncryption = async () => {
@@ -239,19 +247,19 @@ export function ReviewEncryptMenu({
     }
     onSetPasswordHash(null);
     setOldPwd("");
-    setMsg({ kind: "ok", text: "已取消文档加密" });
+    setMsg({ kind: "ok", text: "已解除本地访问锁" });
   };
 
   return (
     <RibbonMenu
       icon={isEncrypted ? "lock" : "unlock"}
-      label={isEncrypted ? "已加密" : "加密文件"}
-      title={isEncrypted ? "文档已启用密码保护（点击管理或立即锁定）" : "为当前文档设置打开密码保护"}
+      label={isEncrypted ? "已锁定" : "访问锁"}
+      title={isEncrypted ? "已启用本地访问锁（仅保护当前客户端视图，点击管理或立即锁定）" : "为当前文档设置本地访问锁（仅保护本机视图，非 OOXML 标准加密）"}
       big
     >
       <div className="ed-note-dock-menu ed-note-settings-menu" onClick={(e) => e.stopPropagation()}>
         <div className="ed-note-dock-sec-title">
-          {isEncrypted ? "文档已加密保护" : "设置文档打开密码"}
+          {isEncrypted ? "本地访问锁已启用（仅本机视图）" : "设置本地访问锁（非标准文件加密）"}
         </div>
         {!isEncrypted ? (
           <>

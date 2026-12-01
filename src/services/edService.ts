@@ -29,6 +29,8 @@ import {
   setDocxV2BaseSession,
 } from "../docxEngine/index";
 import { clearDocxV2Session, updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
+import { edViewPrefsStore } from "../store/edViewPrefsStore";
+import { normalizeTextDirection } from "../components/ed/extensions/verticalTextLayout";
 import { clearExternalSession, clearExternalSessionsUnder } from "./edSessionAdapter";
 import {
   clearPptxV2Session,
@@ -511,12 +513,44 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
       if (pkg.baseline === null) throw new Error("DOC_BASELINE_REQUIRED");
       const parsed = await parseDocx(pkg.bytes);
       const { doc } = docxModelToPmJson(parsed);
+      const sections = readSections(parsed);
+      const firstSect = sections[0];
+      if (firstSect) {
+        const patch: Parameters<typeof edViewPrefsStore.patchPrefs>[1] = {};
+        if (firstSect.settings.textDirection) {
+          patch.textDirection = normalizeTextDirection(firstSect.settings.textDirection);
+        }
+        if (firstSect.settings.pageBorder && firstSect.settings.pageBorderProps) {
+          const bp = firstSect.settings.pageBorderProps;
+          const sides = bp.sides ?? {};
+          const firstSide = sides.top ?? sides.bottom ?? sides.left ?? sides.right;
+          const rawVal = firstSide?.val ?? "single";
+          const style = rawVal === "double" ? "double" : rawVal === "dashed" ? "dashed" : rawVal === "dotted" ? "dotted" : "solid";
+          patch.pageBorder = {
+            style,
+            color: bp.color ? `#${bp.color.replace(/^#/, "")}` : "#334155",
+            widthPx: Math.max(1, Math.min(6, Math.round((bp.widthPt || 1) * 1.33))),
+            sides: {
+              top: Boolean(sides.top),
+              bottom: Boolean(sides.bottom),
+              left: Boolean(sides.left),
+              right: Boolean(sides.right),
+            },
+          };
+        }
+        const lnRestart = /<w:lnNumType\b[^>]*\bw:restart="([^"]+)"/.exec(firstSect.sectPrXml)?.[1];
+        if (lnRestart === "continuous") patch.lineNumbers = "continuous";
+        else if (lnRestart === "newPage") patch.lineNumbers = "perPage";
+        if (Object.keys(patch).length > 0) {
+          edViewPrefsStore.patchPrefs(relPath, patch);
+        }
+      }
       setDocxV2BaseSession(
         relPath,
         pkg.bytes,
         doc,
         parsedCommentsToV2Items(parsed.comments),
-        buildDocxStylesCss(parsed.styles, readSections(parsed)),
+        buildDocxStylesCss(parsed.styles, sections),
       );
       clearDocProjection(relPath);
       markTiming("open:end");
@@ -756,8 +790,16 @@ async function saveDocxSession(
       return { ok: false, message: "BDocx 2.0 原生会话未就绪（缺少基础字节或文档模型），请重新打开文档后再保存" };
     }
     const basePatchOpts = peekDocxV2PatchOptions(path);
-    const patchOpts = pageSetup
-      ? { ...(basePatchOpts ?? {}), pageSetup }
+    const viewPrefs = edViewPrefsStore.getPrefs(path);
+    const mergedPageSetup = {
+      ...(pageSetup ?? {}),
+      ...(viewPrefs.textDirection ? { textDirection: normalizeTextDirection(viewPrefs.textDirection) } : {}),
+      ...(viewPrefs.pageBorder ? { pageBorder: viewPrefs.pageBorder } : {}),
+      ...(viewPrefs.lineNumbers ? { lineNumbers: viewPrefs.lineNumbers } : {}),
+    };
+    const hasMergedPageSetup = Object.keys(mergedPageSetup).length > 0;
+    const patchOpts = hasMergedPageSetup
+      ? { ...(basePatchOpts ?? {}), pageSetup: mergedPageSetup }
       : basePatchOpts;
     const patched = await patchDocxFromPmJson(v2Sess.baseBytes, effectivePmJson, patchOpts);
     const ooxmlSaved = await saveOoxmlPackage(path, patched.bytes, baseline, override);
@@ -1131,7 +1173,7 @@ export function isHeadlessEditablePath(relPath: string): boolean {
 
 /**
  * @GOV
- * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-121, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-121
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-310, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-310
  * type:     EFFECT
  * chain:    ED-EDIT, DE-DIFF
  * rules:    BR-CORE-STATE-001, BR-ED-DATA-003

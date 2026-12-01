@@ -9,8 +9,15 @@ import FontFamily from "@tiptap/extension-font-family";
 import TextAlign from "@tiptap/extension-text-align";
 import { FontSize } from "./extensions/FontSize";
 import type { HeaderFooterContent, PageObjectParagraph, PageObjectRun } from "../../documentLayout/semantics";
-import type { HeaderFooterKind } from "./HeaderFooterInlineBar";
-
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-317, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-317
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003, BR-DOC-DATA-002
+ * boundary: in=HeaderFooterPartAndRichParagraphEdits | out=UpdatedHeaderFooterParagraphsAndPageNumberField | does_not=write_disk_directly
+ */
+export type HeaderFooterKind = "header" | "footer";
 export type HfFieldKind = "page" | "totalPages" | "date";
 
 const FIELD_TOKEN_SPLIT_RE = /(\{(?:PAGE|NUMPAGES|DATE)\})/g;

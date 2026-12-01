@@ -12,6 +12,14 @@ import {
 import { edStore } from "../../store/edStore";
 import { RibbonMenu, RibbonMedButton } from "./EditorToolbar";
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-312, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-312
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003, BR-DOC-DATA-002
+ * boundary: in=TipTapEditorAndSelectedStyleOrThemePatch | out=AppliedEditorStyleAndV2StyleOverride | does_not=write_disk_directly
+ */
 export interface StylePreviewEntry {
   color?: string;
   bold?: boolean;

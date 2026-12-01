@@ -48,6 +48,7 @@ const sessions = new Map<string, DocxV2SessionEntry>();
  * type: DATA
  * chain: ED-EDIT
  * rules: BR-DOC-DATA-002, BR-ED-DATA-003
+ * term_ref: TERM-ED-016
  * boundary: in=relPathBaseDocxBytesAndPendingOoxmlOverrides | out=inMemoryV2SessionState | does_not=write_disk_or_mutate_ed_store
  */
 export function setDocxV2BaseSession(

@@ -210,10 +210,10 @@ describe('Test Governance', () => {
     expect(inventory.totals.rust_inline_files).toBeGreaterThan(0);
     expect(inventory.totals.rust_integration_files).toBe(2);
     expect(inventory.system_validation).toHaveLength(2);
-    expect(inventory.modules.ED.frontend_owned).toBe(13);
+    expect(inventory.modules.ED.frontend_owned).toBe(25);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(345); // HTML：初始提案回滚、SVG 混排、保存已应用/未应用提案 +4（341→345）。ED-SAVE-ALL-01：工作区保存全部与后台 Markdown/BDocx 修订序列化 +10（331→341）；BDocx 保存清投影+干净恢复重读盘 & 切文档重置撤销栈回归 +2（329→331）；分页垂直漂移与单栏跨页表头回归 +2（327→329）；独立 HTML 快照恢复 +1；Binder 柱状图改值与重开 +1；M7：edOperations.test.ts +1（319→320）；形状装载 +1（318→319）；形状模型 +3（315→318）；表格行移动 +1（314→315）；表格结构命令 +1（313→314）；属性更新 +1（312→313）；浮动条动作 +1（311→312）；函数图对话框 +1（310→311）；对象动作 +2（308→310）；对象选中命令 +1（307→308）；对象选中模型 +2（305→307）；对象注册表 +3（302→305）；函数图像 +3（299→302）；保存回退计数 +1（298→299）；线上变更集 +2（296→298）；块模型往返 +2（294→296）；块级变更集 +3（291→294）；结构化快照 +3（288→291）；合成节点回归 +1（287→288）；分节补全 +2（285→287）；导入封面纯文本 +1（284→285）；颜色格式归一 +1（283→284）；媒体地址投影 +1（282→283）；影子报告汇总 +1（281→282）；投影影子装载比较 +5（276→281）；投影装载适配器 +2（274→276）；编辑快照延迟序列化 +1（273→274）；页脚锚定回归 +1（272→273）；保存版本冲突回归 +1（271→272）；DOC-PAGE-LAYOUT-REPLACEMENT-01 公式富文本与 MathLive 剪贴板回归 +2（269→271）；后续：混合纸张共享换页 +1（268→269）；原替换：共享容量/显式分页/阶段取消/奇偶补页/页眉继承/紧行距字形边界 +6，迁移/恢复/来源映射 +3（259→268）；ED-TEXT-SAVE-REPAIR-01：旧草稿保存恢复 +2，错误展示重试 +1；AG-ASSIST 采纳 seam +4；DOCX-NATIVE-ENGINE-01：EditorExtensions.test.ts +2、EditorControls.test.tsx +1（247→250）；DOCX-NATIVE-ALIGNMENT-01：EditorExtensions.test.ts +5、EditorControls.test.tsx +3、edOperations.test.ts +1（250→259）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(478); // DOCX 锁定前审计基线同步（345→478，含竖排/OOXML sectPr/题注/脚注/加密/拼音/乐谱/PPTX/XLSX 回归）。
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')

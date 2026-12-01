@@ -268,8 +268,10 @@
         "src/components/ed/**",
         "src/services/ed*",
         "src/services/fontService*",
+        "src/services/pinyinHelper*",
         "src/store/ed*",
         "src/store/outlineStore*",
+        "src/store/pptxNavStore*",
         "src-tauri/src/fonts/**",
         "src-tauri/src/ed/**",
         "docs/01_modules/ED/**",
@@ -286,6 +288,8 @@
         "src/sheet/**/*.test.ts",
         "src/services/ed*.test.ts",
         "src/services/fontService.test.ts",
+        "src/services/musicScore.test.ts",
+        "src/services/pinyinEmphasis.test.ts",
         "src/store/ed*.test.ts",
         "src/store/outlineStore.test.ts"
       ],
@@ -298,8 +302,8 @@
         "SYS",
         "PRV"
       ],
-      "baseline_frontend_test_files": 13,
-      "target_frontend_test_files": 13,
+      "baseline_frontend_test_files": 25,
+      "target_frontend_test_files": 25,
       "requires_rust_on_related": true
     },
     {

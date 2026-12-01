@@ -88,6 +88,69 @@ forbidden: 图片指令, 图片补丁, image命令
 针对当前 BDocx 图片实例或稳定 Block 执行的受限图片修改单元。代理只可执行项目内图片的独立段落
 插入与文档图片节点删除，并须进入 DE Diff 裁决；项目源文件不属于删除目标。
 
+<!-- TERM
+term_id: TERM-ED-010
+chains: ED-EDIT, DOC-CONVERT
+zh: 文档文字方向
+en: DocTextDirection
+forbidden: 竖排开关, 文本方向模式
+-->
+文档节级文字排布方向，覆盖 OOXML 四种标准模式（`lrTb` / `tbRl` / `tbRlV` / `btLr`），竖排测量直接读取真实 `writing-mode` 物理列宽并写回 `<w:sectPr><w:textDirection>`。
+
+<!-- TERM
+term_id: TERM-ED-011
+chains: ED-EDIT, DOC-CONVERT
+zh: 页面边框
+en: PageBorder
+forbidden: 纸张框线, 页框装饰
+-->
+挂载于每页 `.rm-page-backdrop::after` 的独立四边页面边框配置（线型、线宽、颜色、阴影与四边独立开关），并同步落盘至 `<w:sectPr><w:pgBorders>`。
+
+<!-- TERM
+term_id: TERM-ED-012
+chains: ED-EDIT, DOC-CONVERT
+zh: 页面行号
+en: LineNumbers
+forbidden: 段落编号条, 行标
+-->
+页面左侧行号呈现（`none` / `continuous` / `perPage`），以纯 CSS counter 渲染不污染正文与剪贴板，并同步落盘至 `<w:sectPr><w:lnNumType>`。
+
+<!-- TERM
+term_id: TERM-ED-013
+chains: ED-EDIT
+zh: 多页并排视图
+en: MultiPageSpread
+forbidden: 双页模式, 并排预览
+-->
+视图选项卡下的双页并排只读总览模式，经 `computeAdaptivePageZoom` 向下取整适配容器宽度，禁用克隆节点二次 `zoom`，点击任意页卡片即时返回单页编辑并定位目标页。
+
+<!-- TERM
+term_id: TERM-ED-014
+chains: ED-EDIT
+zh: 本地访问锁
+en: LocalDocumentLock
+forbidden: 文档真加密, OOXML加密
+-->
+基于 Web Crypto SHA-256 哈希与本机 `edViewPrefsStore` 的客户端视图访问锁，用于防止本机误查看或误编辑，不替代标准 OOXML 磁盘加密。
+
+<!-- TERM
+term_id: TERM-ED-015
+chains: ED-EDIT
+zh: 智能题注与交叉引用
+en: CaptionAndCrossRef
+forbidden: 图片说明条, 编号链接
+-->
+面向图片、表格与公式的自动序号题注（含按文档序重排与章节前缀）及 `#caption:` 页内跳转交叉引用。
+
+<!-- TERM
+term_id: TERM-ED-016
+chains: ED-EDIT, DOC-CONVERT
+zh: DOCX 2.0 内存会话
+en: DocxV2Session
+forbidden: V2缓存, 字节草稿
+-->
+`v2SessionStore` 持有的单文档零 HTML 内存会话状态（原始 `.docx` 字节、实时 PM JSON、样式/页眉页脚/脚注尾注/批注增量覆写），供 `pmToDocxPatch` 外科写回。
+
 ## §1 文档定位
 
 本文是 **ED 模块**的 L2 技术设计，是 ED 规则的唯一来源（SSOT，APC §2/§3.2），承接 ED L1
