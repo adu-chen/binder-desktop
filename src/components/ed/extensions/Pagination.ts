@@ -1532,17 +1532,17 @@ function measureVerticalPaginationPlan(
   const { lineLenPx, fillWidthPx, left: leftMargin, right: rightMargin, top: topMargin, bottom: bottomMargin } = box;
 
   const blockInputs: VerticalBlockInput[] = [];
+  const VERTICAL_BLOCK_GAP_PX = 6;
   doc.forEach((node, pos) => {
     const dom = view.nodeDOM(pos);
     let height = 24;
     if (dom instanceof HTMLElement) {
       const rect = dom.getBoundingClientRect();
-      const cs = window.getComputedStyle(dom);
-      const mt = parseFloat(cs.marginTop) || 0;
-      const mb = parseFloat(cs.marginBottom) || 0;
-      const measured = rect.height / scale + Math.max(mt, mb);
+      // 直接读取竖排测量态下的真实物理列宽（含 ul/ol 列表缩进、blockquote 边框内边距、表格与拼音度规），
+      // 并附加固定列间距，从数学上保证相邻块绝不重叠。
+      const measured = rect.width / scale;
       if (Number.isFinite(measured) && measured > 1) {
-        height = measured;
+        height = measured + VERTICAL_BLOCK_GAP_PX;
       }
     }
     const breakBefore = Boolean(node.attrs?.pageBreakBefore);
@@ -2027,7 +2027,8 @@ export const PaginationExtension = Extension.create({
                   const { lineLenPx } = resolveVerticalContentBox(geo, normalizedMeta);
                   const dom = view.dom as HTMLElement;
                   let verticalResult: { plan: PageBreakPlan; verticalBlocks: VerticalBlockPlacement[] };
-                  dom.style.setProperty("--rm-vert-measure-w", `${lineLenPx}px`);
+                  dom.style.setProperty("--rm-vert-measure-h", `${lineLenPx}px`);
+                  dom.dataset.rmVertMode = textDir;
                   dom.classList.add("rm-measuring-vertical");
                   try {
                     verticalResult = measureVerticalPaginationPlan(
@@ -2038,7 +2039,8 @@ export const PaginationExtension = Extension.create({
                     );
                   } finally {
                     dom.classList.remove("rm-measuring-vertical");
-                    dom.style.removeProperty("--rm-vert-measure-w");
+                    delete dom.dataset.rmVertMode;
+                    dom.style.removeProperty("--rm-vert-measure-h");
                   }
                   run.advance(epoch, "Planning");
                   run.advance(epoch, "Stable");

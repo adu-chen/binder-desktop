@@ -10740,17 +10740,31 @@ div[data-type="callout"].ProseMirror-selectednode {
   border: 1px solid rgba(15, 23, 42, 0.14);
 }
 
-/* 页面文字方向（移植自 GenOffice .doc-vert-block 横测竖摆方案，完整保留每页分页、页眉页脚与页面边框） */
+/* 页面文字方向（竖排实测宽 + 精准列摆位，完整保留每页分页、页眉页脚与页面边框，杜绝列表/引用/表格重叠） */
 .ProseMirror.rm-measuring-vertical > :not(.rm-page-gap):not(.rm-page-backdrop):not(.rm-last-footer-anchor) {
-  width: var(--rm-vert-measure-w, 1003px) !important;
-  max-width: var(--rm-vert-measure-w, 1003px) !important;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
   box-sizing: border-box !important;
+  height: var(--rm-vert-measure-h, 931px) !important;
+  width: fit-content !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  margin: 0 !important;
+  transform: none !important;
+}
+.ProseMirror.rm-measuring-vertical[data-rm-vert-mode="tbRlV"] > :not(.rm-page-gap):not(.rm-page-backdrop):not(.rm-last-footer-anchor) {
+  writing-mode: vertical-rl;
+  text-orientation: sideways;
+}
+.ProseMirror.rm-measuring-vertical[data-rm-vert-mode="btLr"] > :not(.rm-page-gap):not(.rm-page-backdrop):not(.rm-last-footer-anchor) {
+  writing-mode: vertical-lr;
+  writing-mode: sideways-lr;
 }
 .ProseMirror.rm-paginated:not(.rm-measuring-vertical) .rm-vert-block {
   writing-mode: vertical-rl;
   text-orientation: mixed;
   box-sizing: border-box !important;
-  height: var(--rm-vert-h, 1003px) !important;
+  height: var(--rm-vert-h, 931px) !important;
   width: fit-content !important;
   min-width: 0 !important;
   max-width: none !important;
@@ -10767,6 +10781,16 @@ div[data-type="callout"].ProseMirror-selectednode {
 .ProseMirror.rm-paginated:not(.rm-measuring-vertical) .rm-vert-btLr {
   writing-mode: vertical-lr;
   writing-mode: sideways-lr;
+}
+/* 竖排模式下列表缩进改为逻辑行首（顶端），表格按内容自适应列宽，防止与相邻列重叠 */
+.ProseMirror.rm-measuring-vertical > :is(ul, ol),
+.ProseMirror.rm-paginated:not(.rm-measuring-vertical) :is(ul, ol).rm-vert-block {
+  padding-left: 0 !important;
+  padding-inline-start: var(--rm-list-indent, 1.6em) !important;
+}
+.ProseMirror.rm-measuring-vertical .tableWrapper table,
+.ProseMirror.rm-paginated:not(.rm-measuring-vertical) .rm-vert-block.tableWrapper table {
+  width: auto !important;
 }
 
 /* 页面边框（挂载到每页真实纸张 .rm-page-backdrop::after，支持任意四边独立组合与阴影） */
