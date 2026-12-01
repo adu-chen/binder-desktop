@@ -202,6 +202,8 @@ export interface EdViewPrefs {
   pageLayoutMode?: PageLayoutMode;
   /** 文档加密密码哈希（SHA-256 hex，非空表示启用密码保护）。 */
   docPasswordHash?: string | null;
+  /** 脚注/尾注编号格式与位置配置（随保存写入 OOXML <w:footnotePr>/<w:endnotePr>）。 */
+  noteSettings?: import("../components/ed/noteSettings").NoteSettings;
 }
 
 const DEFAULT_PREFS: EdViewPrefs = { paper: "A4", orientation: "portrait", zoom: 1, fitInitialized: false, contentWidth: DEFAULT_CONTENT_WIDTH };
@@ -292,6 +294,9 @@ function loadPrefs(path: string): EdViewPrefs {
     }
     if (typeof p.docPasswordHash === "string" || p.docPasswordHash === null) {
       base.docPasswordHash = p.docPasswordHash;
+    }
+    if (p.noteSettings && typeof p.noteSettings === "object") {
+      base.noteSettings = p.noteSettings as import("../components/ed/noteSettings").NoteSettings;
     }
     return base;
   } catch {

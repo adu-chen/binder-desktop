@@ -668,16 +668,159 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .ed-tb-inline-popover { width: 100%; margin-top: 2px; }
 
-/* PRV 只读预览面板（PI-FE-22 · PRV-TOOLBAR-ADAPTIVE-01）：工具栏复用 ed-toolbar 体系。 */
-.prv-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+/* PRV 只读预览面板（PI-FE-22 · PRV-TOOLBAR-ADAPTIVE-01）：三段式通用只读工具栏。 */
+.prv-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; container-type: inline-size; }
 .prv-panel .prv-toolbar {
   flex: 0 0 var(--rb-top-h);
   height: var(--rb-top-h);
   min-height: var(--rb-top-h);
   justify-content: center;
-  padding: 0 var(--sp-2);
+  padding: 0 var(--sp-3);
   border-bottom: 0.5px solid var(--rule);
+  background: var(--bg-elevated);
   box-sizing: border-box;
+}
+.prv-tb-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-width: 0;
+}
+.prv-tb-zone {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.prv-tb-left { justify-content: flex-start; overflow: hidden; }
+.prv-tb-center { justify-content: center; flex-shrink: 0; }
+.prv-tb-right { justify-content: flex-end; flex-shrink: 0; }
+.prv-tb-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.prv-format-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: var(--r-1);
+  background: var(--bg-overlay);
+  border: 0.5px solid var(--rule);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--ink-2);
+  line-height: 16px;
+}
+.prv-filename {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.prv-readonly-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 0.5px solid var(--rule);
+  color: var(--ink-3);
+  cursor: default;
+}
+.prv-readonly-badge:hover {
+  color: var(--ink-2);
+  border-color: var(--ink-4);
+}
+.prv-status-pill {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.prv-status-notice {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 0.5px solid var(--rule);
+  color: var(--ink-2);
+}
+.prv-page-chip {
+  min-width: 52px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-2);
+  padding: 0 4px;
+  user-select: none;
+}
+.prv-tb-btn-text {
+  font-size: 11px;
+  white-space: nowrap;
+}
+.prv-tb-external {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.prv-toolbar .ed-tb-menu > summary {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.prv-icon-menu > summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 6px;
+}
+.prv-menu-panel-right {
+  right: 0;
+  left: auto;
+}
+.prv-zoom-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-width: 116px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.prv-zoom-option:hover {
+  background: var(--bg-overlay);
+  color: var(--ink);
+}
+.prv-zoom-option.is-active {
+  color: var(--rust);
+  font-weight: 600;
+}
+.prv-zoom-divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--rule);
+}
+@container (max-width: 680px) {
+  .prv-filename,
+  .prv-tb-btn-text { display: none; }
 }
 /* 预览缩放（视图态，PRV-TOOLBAR-ADAPTIVE-01）：CSS zoom 施加于 body 容器，仅 image/table 生效；
    pdf 由 iframe 内 WKWebView 原生查看器控制，不施加（不承诺伪能力）。 */
@@ -687,20 +830,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .prv-frame { width: 100%; height: 100%; border: none; background: var(--bg-card); }
 .prv-media { max-width: 96%; max-height: 96%; background: #000; border-radius: var(--r-1); }
 .prv-audio { width: 80%; max-height: none; background: transparent; }
-.prv-image { object-fit: contain; background: var(--bg-card); }
-/* 只读徽标保留给读屏/提示语义，但预览工具栏不再显示可视文字；首个分隔线一并隐藏。 */
-.prv-readonly-badge {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-.prv-toolbar .prv-readonly-badge + .ed-tb-sep { display: none; }
+.prv-image { object-fit: contain; background: var(--bg-card); transition: transform 140ms ease; }
+.prv-image.is-actual { max-width: none; max-height: none; }
 /* 编辑器内置标签栏（.editor-tabs/.edtab*）已由 center TabStrip 取代并移除（PI-FE-26/28）；
    ed-spin 关键帧仍被保存指示等活跃元素复用，保留。 */
 @keyframes ed-spin { to { transform: rotate(360deg); } }
@@ -4207,13 +4338,37 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 
 @media print {
   @page binder-docx { margin: 0; }
-  .docx-measure-flow { display:none !important; }
+  .docx-measure-flow,
+  .ed-toolbar-overlay-spacer,
+  .ed-multi-page-wrap,
+  .ed-doc-lock-overlay,
+  .ed-hf-rich-host,
+  .ed-paste-chip,
+  .ed-object-floating-toolbar,
+  .ed-comments-panel { display:none !important; }
   .docx-paper-zoom-host { width:auto !important; height:auto !important; }
   .docx-paper-zoom-host > article { transform:none !important; }
-  .editor-paper > .ed-docx-scaled-host { width:auto !important; height:auto !important; overflow:visible; }
+  .editor-paper > .ed-docx-scaled-host,
+  .ed-docx-scaled-host.is-hidden-by-multi {
+    position: static !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
   .ed-docx-scaled-stage { position:static; transform:none !important; }
   .docx-paper-sheet-flow { page:binder-docx; break-after:page; break-inside:avoid; }
   .docx-paper-sheet-flow:last-child { break-after:auto; }
+  .editor-paper .ProseMirror.rm-paginated,
+  .rm-page-backdrop,
+  .rm-page-backdrop::after {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .rm-page-backdrop { box-shadow: none !important; }
+  .editor-paper.ed-dark-page .rm-page-backdrop { background: #ffffff !important; }
+  .editor-paper.ed-dark-page .ProseMirror.rm-paginated { color: #1f2328 !important; }
   .editor-paper .ProseMirror.rm-paginated { page:binder-docx; --rm-page-gap:0px !important; }
   .rm-page-gap-gutter { display:block !important; height:0 !important; background:transparent !important; border:0 !important; }
 }
@@ -4610,6 +4765,20 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   white-space: nowrap;
 }
 .ed-rb-zoom-readout:hover { background: var(--bg-overlay); color: var(--ink); }
+.ed-rb-seg-select {
+  height: 18px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  line-height: 18px;
+  cursor: pointer;
+  outline: none;
+}
+.ed-rb-seg-select:hover { background: var(--bg-overlay); color: var(--ink); }
 
 .ed-rb-big {
   min-width: 44px;

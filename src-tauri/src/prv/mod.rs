@@ -112,10 +112,73 @@ fn source_to_docx(abs_src: &Path, src: &str) -> Result<Vec<u8>, IpcError> {
     }
 }
 
+fn base64_encode_bytes(data: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(((data.len() + 2) / 3) * 4);
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((triple >> 6) & 0x3F) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(triple & 0x3F) as usize] as char } else { '=' });
+    }
+    out
+}
+
+fn mime_for_image_ext(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "bmp" => "image/bmp",
+        _ => "application/octet-stream",
+    }
+}
+
+/// 将 DOCX → HTML 导出过程中解压到临时目录的图片内联为 data URI，避免临时目录销毁后 HTML 图片裂图（BUG-EXPORT-1）。
+fn inline_exported_media_images(html: &str, media_dir: &Path) -> String {
+    let entries = match std::fs::read_dir(media_dir) {
+        Ok(rd) => rd,
+        Err(_) => return html.to_string(),
+    };
+    let mut out = html.to_string();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let mime = mime_for_image_ext(&path);
+        let data_uri = format!("data:{mime};base64,{}", base64_encode_bytes(&bytes));
+        let abs_str = path.to_string_lossy().to_string();
+        let file_uri = format!("file://{abs_str}");
+        let rel_media = format!("media/{fname}");
+        let rel_source_media = format!("source_media/{fname}");
+        for candidate in [&file_uri, &abs_str, &rel_media, &rel_source_media] {
+            if out.contains(candidate.as_str()) {
+                out = out.replace(candidate.as_str(), &data_uri);
+            }
+        }
+    }
+    out
+}
+
 fn docx_bytes_to_html(bytes: &[u8], work: &Path) -> Result<String, IpcError> {
     let docx_path = work.join("convert.docx");
     std::fs::write(&docx_path, bytes).map_err(|e| io_error("写临时 DOCX 失败", e))?;
-    docx_to_html(&docx_path, &work.join("media"))
+    let media_dir = work.join("media");
+    let raw = docx_to_html(&docx_path, &media_dir)?;
+    Ok(inline_exported_media_images(&raw, &media_dir))
 }
 
 fn export_inner(
@@ -154,7 +217,9 @@ fn export_inner(
                 std::fs::write(abs_dest, html).map_err(write_err)?;
             } else {
                 let html = if src == "docx" {
-                    docx_to_html(abs_src, &work.join("source_media"))?
+                    let media_dir = work.join("source_media");
+                    let raw = docx_to_html(abs_src, &media_dir)?;
+                    inline_exported_media_images(&raw, &media_dir)
                 } else {
                     let bytes = source_to_docx(abs_src, src)?;
                     docx_bytes_to_html(&bytes, work)?
@@ -222,11 +287,37 @@ pub fn export(
     result
 }
 
-/// 本地打开结果：`office`（Word/WPS 等办公工具）、`system`（系统默认应用）、`reveal`（降级打开文件路径）。
+/// 本地打开结果：`office`（Word/WPS 等办公工具）、`browser`（浏览器）、`app`（指定应用）、`system`（系统默认应用）、`reveal`（打开文件路径）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenExternalOutcome {
     pub mode: &'static str,
     pub app: Option<&'static str>,
+}
+
+/// 外部打开目标策略（向后兼容：未传时默认为 Auto）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenExternalTarget<'a> {
+    Auto,
+    Default,
+    Browser,
+    Reveal,
+    App(&'a str),
+}
+
+/// 本机已安装候选应用描述（供「审阅 → 打开方式」动态展示，只返回已安装项）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct OpenAppCandidate {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub kind: &'static str,
+}
+
+/// 判断扩展名是否支持浏览器直接预览打开（DOCX/PPTX/XLSX 等非网页二进制明确不支持）。
+pub fn is_browser_openable_ext(ext_lower: &str) -> bool {
+    matches!(
+        ext_lower,
+        "html" | "htm" | "xhtml" | "svg" | "pdf" | "png" | "jpg" | "jpeg" | "gif" | "webp"
+    )
 }
 
 fn office_app_candidates(ext_lower: &str) -> &'static [(&'static str, &'static str)] {
@@ -235,31 +326,85 @@ fn office_app_candidates(ext_lower: &str) -> &'static [(&'static str, &'static s
             ("Microsoft Word", "Microsoft Word"),
             ("WPS Office", "WPS Office"),
             ("wpsoffice", "WPS Office"),
+            ("Pages", "Pages"),
+            ("LibreOffice", "LibreOffice"),
         ],
         "xls" | "xlsx" => &[
             ("Microsoft Excel", "Microsoft Excel"),
             ("WPS Office", "WPS Office"),
             ("wpsoffice", "WPS Office"),
+            ("Numbers", "Numbers"),
+            ("LibreOffice", "LibreOffice"),
         ],
         "ppt" | "pptx" => &[
             ("Microsoft PowerPoint", "Microsoft PowerPoint"),
             ("WPS Office", "WPS Office"),
             ("wpsoffice", "WPS Office"),
+            ("Keynote", "Keynote"),
+            ("LibreOffice", "LibreOffice"),
         ],
         _ => &[],
     }
 }
 
+const BROWSER_APP_CANDIDATES: &[(&str, &str)] = &[
+    ("Google Chrome", "Google Chrome"),
+    ("Safari", "Safari"),
+    ("Microsoft Edge", "Microsoft Edge"),
+    ("Arc", "Arc"),
+    ("Firefox", "Firefox"),
+];
+
+const TEXT_EDITOR_APP_CANDIDATES: &[(&str, &str)] = &[
+    ("Visual Studio Code", "VS Code"),
+    ("Cursor", "Cursor"),
+    ("Typora", "Typora"),
+    ("TextEdit", "文本编辑"),
+];
+
+fn lookup_allowed_app(app_id: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    for &(id, label) in &[
+        ("Microsoft Word", "Microsoft Word"),
+        ("Microsoft PowerPoint", "Microsoft PowerPoint"),
+        ("Microsoft Excel", "Microsoft Excel"),
+        ("WPS Office", "WPS Office"),
+        ("wpsoffice", "WPS Office"),
+        ("Pages", "Pages"),
+        ("Keynote", "Keynote"),
+        ("Numbers", "Numbers"),
+        ("LibreOffice", "LibreOffice"),
+    ] {
+        if id == app_id {
+            return Some((id, label, "office"));
+        }
+    }
+    for &(id, label) in BROWSER_APP_CANDIDATES {
+        if id == app_id {
+            return Some((id, label, "browser"));
+        }
+    }
+    for &(id, label) in TEXT_EDITOR_APP_CANDIDATES {
+        if id == app_id {
+            return Some((id, label, "editor"));
+        }
+    }
+    None
+}
+
 #[cfg(target_os = "macos")]
-fn try_open_macos_app(abs_path: &Path, app_name: &str) -> bool {
-    let exists = std::process::Command::new("open")
+fn macos_app_installed(app_name: &str) -> bool {
+    std::process::Command::new("open")
         .args(["-Ra", app_name])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
         .map(|s| s.success())
-        .unwrap_or(false);
-    if !exists {
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "macos")]
+fn try_open_macos_app(abs_path: &Path, app_name: &str) -> bool {
+    if !macos_app_installed(app_name) {
         return false;
     }
     std::process::Command::new("open")
@@ -271,6 +416,58 @@ fn try_open_macos_app(abs_path: &Path, app_name: &str) -> bool {
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
+}
+
+/// 探测本机可用于打开该文件的已安装应用（只读探测，不修改磁盘）。
+pub fn list_open_apps(abs_path: &Path) -> Result<Vec<OpenAppCandidate>, IpcError> {
+    if !abs_path.is_file() {
+        return Err(IpcError::new("PRV_NOT_FOUND", "文件不存在", false, false));
+    }
+    let ext_lower = abs_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    let mut out: Vec<OpenAppCandidate> = Vec::new();
+    let mut seen_labels: Vec<&'static str> = Vec::new();
+
+    #[cfg(target_os = "macos")]
+    {
+        let mut push_if_installed = |id: &'static str, label: &'static str, kind: &'static str| {
+            if seen_labels.contains(&label) {
+                return;
+            }
+            if macos_app_installed(id) {
+                seen_labels.push(label);
+                out.push(OpenAppCandidate { id, label, kind });
+            }
+        };
+
+        for &(id, label) in office_app_candidates(&ext_lower) {
+            push_if_installed(id, label, "office");
+        }
+        if is_browser_openable_ext(&ext_lower) {
+            for &(id, label) in BROWSER_APP_CANDIDATES {
+                push_if_installed(id, label, "browser");
+            }
+        }
+        if matches!(
+            ext_lower.as_str(),
+            "md" | "markdown" | "txt" | "html" | "htm" | "css" | "js" | "ts" | "json" | "xml" | "csv" | "svg"
+        ) {
+            for &(id, label) in TEXT_EDITOR_APP_CANDIDATES {
+                push_if_installed(id, label, "editor");
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (&ext_lower, &mut seen_labels);
+    }
+
+    Ok(out)
 }
 
 #[cfg(target_os = "macos")]
@@ -318,6 +515,14 @@ fn reveal_in_file_manager(abs_path: &Path) -> Result<(), IpcError> {
 /// - 非 Office 文档（宽松模式）使用系统默认应用打开，打不开则降级打开文件路径；
 /// - 落点守界由调用方 resolve_in_workspace 保证（X-FORBID-004）。
 pub fn open_external(abs_path: &Path) -> Result<OpenExternalOutcome, IpcError> {
+    open_external_with_target(abs_path, OpenExternalTarget::Auto)
+}
+
+/// 按目标策略外部打开 workspace 内文件（只读边界，X-FORBID-004 守界由调用方保证）。
+pub fn open_external_with_target(
+    abs_path: &Path,
+    target: OpenExternalTarget<'_>,
+) -> Result<OpenExternalOutcome, IpcError> {
     if !abs_path.is_file() {
         return Err(IpcError::new("PRV_NOT_FOUND", "文件不存在", false, false));
     }
@@ -326,6 +531,121 @@ pub fn open_external(abs_path: &Path) -> Result<OpenExternalOutcome, IpcError> {
         .and_then(|e| e.to_str())
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
+
+    match target {
+        OpenExternalTarget::Reveal => {
+            reveal_in_file_manager(abs_path)?;
+            return Ok(OpenExternalOutcome { mode: "reveal", app: None });
+        }
+        OpenExternalTarget::Browser => {
+            if !is_browser_openable_ext(&ext_lower) {
+                return Err(IpcError::new(
+                    "PRV_BROWSER_UNSUPPORTED",
+                    "当前文档格式不支持在浏览器中直接打开",
+                    false,
+                    false,
+                ));
+            }
+            #[cfg(target_os = "macos")]
+            {
+                for &(app_name, label) in BROWSER_APP_CANDIDATES {
+                    if try_open_macos_app(abs_path, app_name) {
+                        return Ok(OpenExternalOutcome { mode: "browser", app: Some(label) });
+                    }
+                }
+                return Err(IpcError::new(
+                    "PRV_BROWSER_NOT_FOUND",
+                    "未检测到可用的本地浏览器",
+                    false,
+                    false,
+                ));
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                return open_external_with_target(abs_path, OpenExternalTarget::Default);
+            }
+        }
+        OpenExternalTarget::App(app_id) => {
+            let Some((allowed_id, label, kind)) = lookup_allowed_app(app_id) else {
+                return Err(IpcError::new(
+                    "PRV_UNSUPPORTED_APP",
+                    "不支持指定的外部应用程序",
+                    false,
+                    false,
+                ));
+            };
+            if kind == "browser" && !is_browser_openable_ext(&ext_lower) {
+                return Err(IpcError::new(
+                    "PRV_BROWSER_UNSUPPORTED",
+                    "当前文档格式不支持在浏览器中直接打开",
+                    false,
+                    false,
+                ));
+            }
+            #[cfg(target_os = "macos")]
+            {
+                if try_open_macos_app(abs_path, allowed_id) {
+                    return Ok(OpenExternalOutcome { mode: "app", app: Some(label) });
+                }
+                return Err(IpcError::new(
+                    "PRV_OPEN_FAILED",
+                    &format!("无法使用 {label} 打开当前文件"),
+                    true,
+                    false,
+                ));
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (allowed_id, label);
+                return open_external_with_target(abs_path, OpenExternalTarget::Default);
+            }
+        }
+        OpenExternalTarget::Default => {
+            #[cfg(target_os = "macos")]
+            {
+                let opened = std::process::Command::new("open")
+                    .arg(abs_path)
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                if opened {
+                    return Ok(OpenExternalOutcome { mode: "system", app: None });
+                }
+                reveal_in_file_manager(abs_path)?;
+                return Ok(OpenExternalOutcome { mode: "reveal", app: None });
+            }
+            #[cfg(target_os = "windows")]
+            {
+                let opened = std::process::Command::new("cmd")
+                    .args(["/C", "start", "", &abs_path.to_string_lossy()])
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                if opened {
+                    return Ok(OpenExternalOutcome { mode: "system", app: None });
+                }
+                reveal_in_file_manager(abs_path)?;
+                return Ok(OpenExternalOutcome { mode: "reveal", app: None });
+            }
+            #[cfg(all(unix, not(target_os = "macos")))]
+            {
+                let opened = std::process::Command::new("xdg-open")
+                    .arg(abs_path)
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                if opened {
+                    return Ok(OpenExternalOutcome { mode: "system", app: None });
+                }
+                reveal_in_file_manager(abs_path)?;
+                return Ok(OpenExternalOutcome { mode: "reveal", app: None });
+            }
+        }
+        OpenExternalTarget::Auto => {}
+    }
+
     let office_candidates = office_app_candidates(&ext_lower);
 
     #[cfg(target_os = "macos")]
@@ -546,5 +866,31 @@ mod tests {
         assert!(office_app_candidates("pptx").iter().any(|(_, label)| *label == "Microsoft PowerPoint"));
         assert!(office_app_candidates("md").is_empty());
         assert!(office_app_candidates("txt").is_empty());
+    }
+
+    // covers: BR-PRV-DATA-002
+    // 浏览器打开格式守卫：仅允许 HTML / PDF / 图片等浏览器可渲染格式，DOCX/PPTX 明确拒绝。
+    #[test]
+    fn open_external_browser_and_app_allowlist_guard() {
+        assert!(is_browser_openable_ext("html"));
+        assert!(is_browser_openable_ext("pdf"));
+        assert!(is_browser_openable_ext("png"));
+        assert!(!is_browser_openable_ext("docx"));
+        assert!(!is_browser_openable_ext("pptx"));
+        assert!(!is_browser_openable_ext("xlsx"));
+        assert!(!is_browser_openable_ext("md"));
+
+        let dir = std::env::temp_dir().join(format!("binder-prv-open-ext-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let docx = dir.join("sample.docx");
+        std::fs::write(&docx, b"fake-docx").unwrap();
+
+        let err_browser = open_external_with_target(&docx, OpenExternalTarget::Browser).unwrap_err();
+        assert_eq!(err_browser.code, "PRV_BROWSER_UNSUPPORTED");
+
+        let err_app = open_external_with_target(&docx, OpenExternalTarget::App("malicious-bin")).unwrap_err();
+        assert_eq!(err_app.code, "PRV_UNSUPPORTED_APP");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

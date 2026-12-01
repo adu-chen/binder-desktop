@@ -797,6 +797,7 @@ async function saveDocxSession(
       ...(viewPrefs.textDirection ? { textDirection: normalizeTextDirection(viewPrefs.textDirection) } : {}),
       ...(viewPrefs.pageBorder ? { pageBorder: viewPrefs.pageBorder } : {}),
       ...(viewPrefs.lineNumbers ? { lineNumbers: viewPrefs.lineNumbers } : {}),
+      ...(viewPrefs.noteSettings ? { noteSettings: viewPrefs.noteSettings } : {}),
     };
     const hasMergedPageSetup = Object.keys(mergedPageSetup).length > 0;
     const patchOpts = hasMergedPageSetup

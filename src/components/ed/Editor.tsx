@@ -70,6 +70,7 @@ import {
   type PageSetupMeta,
 } from "../../services/docService";
 import { useWsStore } from "../../store/wsStore";
+import { loadDocs } from "../../services/wsService";
 import { exportDoc, openExternal } from "../../services/prvService";
 import { renderVisualAssetToDataUrl } from "../../services/edVisualRender";
 import { serializeMarkdownDocument, parseMarkdownForEditing } from "./markdown/markdownCodec";
@@ -1576,6 +1577,10 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
 
   const handleApplyNoteSettings = useCallback((next: NoteSettings) => {
     setNoteSettings(next);
+    if (openPath) {
+      edViewPrefsStore.patchPrefs(openPath, { noteSettings: next });
+      edStore.setTabState(openPath, "dirty");
+    }
     const ed = editorInstanceRef.current;
     if (!ed) return;
     const updates: Array<{ pos: number; attrs: Record<string, unknown> }> = [];
@@ -2979,17 +2984,33 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     if (!openPath) return { ok: false, message: "没有可导出的文档" };
     if (format === "pdf") {
       const restorePrintLinks = preparePrintInternalLinks(paperRef.current);
+      let restored = false;
+      const cleanup = () => {
+        if (restored) return;
+        restored = true;
+        restorePrintLinks();
+      };
+      const fallbackTimer = window.setTimeout(cleanup, 3000);
+      window.addEventListener(
+        "afterprint",
+        () => {
+          window.clearTimeout(fallbackTimer);
+          cleanup();
+        },
+        { once: true },
+      );
       try {
         window.print();
         return { ok: true, message: "已打开系统打印，请选择「存储为 PDF」" };
       } catch (error) {
+        window.clearTimeout(fallbackTimer);
+        cleanup();
         return { ok: false, message: (error as { message?: string })?.message ?? "无法打开系统打印" };
-      } finally {
-        restorePrintLinks();
       }
     }
     try {
       const destination = await exportDoc(openPath, format);
+      void loadDocs().catch(() => {});
       return { ok: true, message: `已导出：${destination}` };
     } catch (error) {
       const message = error as { message?: string };
@@ -2997,10 +3018,13 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     }
   };
 
-  const openCurrentExternal = async (): Promise<{ ok: boolean; message?: string }> => {
+  const openCurrentExternal = async (
+    options?: import("../../services/prvService").OpenExternalOptions,
+  ): Promise<{ ok: boolean; message?: string }> => {
     if (!openPath) return { ok: false, message: "没有可打开的文档" };
+    const isReveal = options?.target === "reveal";
     const currentTabState = edStore.getSnapshot().tabState;
-    if (isDirtySessionState(currentTabState) || isDirtySessionState(tabState)) {
+    if (!isReveal && (isDirtySessionState(currentTabState) || isDirtySessionState(tabState))) {
       const confirmed = await new Promise<boolean>((resolve) => {
         localOpenResolveRef.current?.(false);
         const done = (value: boolean) => {
@@ -3021,9 +3045,9 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       }
     }
     try {
-      const outcome = await openExternal(openPath);
+      const outcome = await openExternal(openPath, options);
       if (outcome.mode === "reveal") {
-        return { ok: true, message: "未检测到本地办公工具，已打开文件位置" };
+        return { ok: true, message: isReveal ? "已在访达中显示" : "未检测到本地办公工具，已打开文件位置" };
       }
       if (outcome.app) {
         return { ok: true, message: `已用 ${outcome.app} 打开` };
@@ -3954,7 +3978,17 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onPageObjectScopeChange={setPageObjectScope}
         onUpdatePageSetup={editFormat === "html" ? updateActivePageSetup : undefined}
         viewPrefs={editFormat === "html" && paperPrefs ? paperPrefs : undefined}
-        onUpdateViewPrefs={editFormat === "html" ? (patch) => openPath && edViewPrefsStore.patchPrefs(openPath, patch) : undefined}
+        onUpdateViewPrefs={editFormat === "html" ? (patch) => {
+          if (!openPath) return;
+          edViewPrefsStore.patchPrefs(openPath, patch);
+          if (
+            patch.textDirection !== undefined
+            || patch.pageBorder !== undefined
+            || patch.lineNumbers !== undefined
+          ) {
+            edStore.setTabState(openPath, "dirty");
+          }
+        } : undefined}
         localImageDropOnly={editFormat === "html"}
         workspaceComponents={workspaceComponents}
         onInsertWorkspaceComponent={insertWorkspaceComponent}
@@ -3985,6 +4019,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         }}
         exportTargets={exportTargetsForPath(openPath)}
         onExport={exportCurrent}
+        docPath={openPath}
         onOpenExternal={openPath ? openCurrentExternal : undefined}
         onInsertNote={editFormat === "html" ? handleInsertNote : undefined}
         onNavigateNote={editFormat === "html" ? handleNavigateNote : undefined}
