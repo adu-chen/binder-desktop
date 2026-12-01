@@ -260,6 +260,7 @@ function parseSlideFromArchive(archive: PackageArchive, slidePath: string): Slid
       const relId = dataXml
         ? /<dsp:dataModelExt\b[^>]*\brelId="([^"]+)"/.exec(dataXml)?.[1]
         : undefined;
+      let resolvedDrawing = false;
       if (relId) {
         const drawRel = rels.get(relId) ?? archive.readRels(dataPath).get(relId);
         const basePath = rels.get(relId) ? slidePath : dataPath;
@@ -268,6 +269,27 @@ function parseSlideFromArchive(archive: PackageArchive, slidePath: string): Slid
         if (drawingXml && drawingPath) {
           diagramDrawings.set(rel.id, drawingXml);
           diagramMediaRels.set(rel.id, partMediaRels(archive, drawingPath));
+          resolvedDrawing = true;
+        }
+      }
+      // Fallback: when dataN.xml is absent or omits dsp:dataModelExt, match a direct
+      // slide-level diagramDrawing relationship (preferring matching index N, else first available).
+      if (!resolvedDrawing) {
+        const dataNum = /data(\d+)\.xml$/i.exec(rel.target)?.[1];
+        const drawingRels = [...rels.values()].filter((r) => r.type.endsWith("/diagramDrawing"));
+        const matchedRel =
+          (dataNum
+            ? drawingRels.find((r) =>
+                new RegExp(`drawing${dataNum}\\.xml$`, "i").test(r.target),
+              )
+            : undefined) ?? drawingRels[0];
+        if (matchedRel) {
+          const drawingPath = resolveTarget(slidePath, matchedRel.target);
+          const drawingXml = archive.readText(drawingPath);
+          if (drawingXml) {
+            diagramDrawings.set(rel.id, drawingXml);
+            diagramMediaRels.set(rel.id, partMediaRels(archive, drawingPath));
+          }
         }
       }
     } else if (rel.type.endsWith("/diagramLayout")) {

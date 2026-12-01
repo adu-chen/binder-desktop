@@ -18,6 +18,64 @@ use zip::ZipArchive;
 const MAX_ENTRIES: usize = 10_000;
 const MAX_PART_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_GROUP_DEPTH: usize = 64;
+const MAX_SLIDE_SHAPES: usize = 10_000;
+
+fn check_slide_structure_limits(name: &str, bytes: &[u8]) -> Result<(), String> {
+    let mut reader = Reader::from_reader(bytes);
+    reader.trim_text(false);
+    let mut grp_depth = 0usize;
+    let mut shape_count = 0usize;
+    let mut buf = Vec::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) => {
+                match e.local_name().as_ref() {
+                    b"grpSp" => {
+                        grp_depth += 1;
+                        if grp_depth > MAX_GROUP_DEPTH {
+                            return Err(format!(
+                                "{name}: 组合形状嵌套超过 {MAX_GROUP_DEPTH} 层安全上限"
+                            ));
+                        }
+                    }
+                    b"sp" | b"pic" | b"cxnSp" | b"graphicFrame" => {
+                        shape_count += 1;
+                        if shape_count > MAX_SLIDE_SHAPES {
+                            return Err(format!(
+                                "{name}: 单页对象数超过 {MAX_SLIDE_SHAPES} 个安全上限"
+                            ));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Empty(e)) => {
+                if matches!(
+                    e.local_name().as_ref(),
+                    b"sp" | b"pic" | b"cxnSp" | b"graphicFrame"
+                ) {
+                    shape_count += 1;
+                    if shape_count > MAX_SLIDE_SHAPES {
+                        return Err(format!(
+                            "{name}: 单页对象数超过 {MAX_SLIDE_SHAPES} 个安全上限"
+                        ));
+                    }
+                }
+            }
+            Ok(Event::End(e)) => {
+                if e.local_name().as_ref() == b"grpSp" && grp_depth > 0 {
+                    grp_depth -= 1;
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PptxValidationReport {
@@ -313,6 +371,9 @@ pub fn validate_pptx_bytes(bytes: &[u8]) -> PptxValidationReport {
                 continue;
             }
         };
+        if let Err(e) = check_slide_structure_limits(slide_part, &entries[slide_part]) {
+            errors.push(e);
+        }
         for rid in extract_r_ids(&entries[slide_part], None) {
             match rel_map.get(&rid) {
                 Some((_, true)) => {} // External hyperlink allowed
@@ -415,5 +476,31 @@ mod tests {
         let report = validate_pptx_bytes(&broken);
         assert!(!report.ok);
         assert!(report.errors.iter().any(|e| e.contains("rId99")));
+    }
+
+    #[test]
+    fn rejects_excessive_group_nesting_depth() {
+        let orig = create_blank_pptx_bytes().unwrap();
+        let mut archive = ZipArchive::new(Cursor::new(orig)).unwrap();
+        let mut out = ZipWriter::new(Cursor::new(Vec::new()));
+        let deep_open = "<p:grpSp>".repeat(MAX_GROUP_DEPTH + 1);
+        let deep_close = "</p:grpSp>".repeat(MAX_GROUP_DEPTH + 1);
+        let bomb = format!("{deep_open}{deep_close}</p:spTree>");
+        for i in 0..archive.len() {
+            let mut f = archive.by_index(i).unwrap();
+            let name = f.name().to_owned();
+            let mut data = Vec::new();
+            f.read_to_end(&mut data).unwrap();
+            if name == "ppt/slides/slide1.xml" {
+                let s = String::from_utf8(data).unwrap().replace("</p:spTree>", &bomb);
+                data = s.into_bytes();
+            }
+            out.start_file(name, FileOptions::default()).unwrap();
+            out.write_all(&data).unwrap();
+        }
+        let broken = out.finish().unwrap().into_inner();
+        let report = validate_pptx_bytes(&broken);
+        assert!(!report.ok);
+        assert!(report.errors.iter().any(|e| e.contains("组合形状嵌套超过")));
     }
 }

@@ -181,14 +181,18 @@ function resolveRunTypography(
     }
     orderedList.push("serif");
   } else {
+    // Latin metric-compatible sans-serif (Calibri/Carlito/Arial) before CJK sans-serif
+    // prevents English/numeric glyphs from inflating width under CJK fonts.
     for (const fallback of [
+      "Calibri",
+      "Carlito",
+      "Helvetica Neue",
+      "Arial",
       "PingFang SC",
       "Hiragino Sans GB",
       "Microsoft YaHei",
       "Noto Sans CJK SC",
       "Heiti SC",
-      "Calibri",
-      "Arial",
     ]) {
       pushFamily(fallback);
     }
@@ -225,11 +229,17 @@ function renderTextBody(
         ? "flex-end"
         : "flex-start";
 
-  const writingMode =
-    body.vert === "eaVert" || body.vert === "vert"
-      ? ("vertical-rl" as const)
+  const writingMode: React.CSSProperties["writingMode"] =
+    body.vert === "eaVert" || body.vert === "vert" || body.vert === "wordArtVert"
+      ? "vertical-rl"
       : body.vert === "vert270"
-        ? ("vertical-lr" as const)
+        ? "sideways-lr"
+        : undefined;
+  const textOrientation: React.CSSProperties["textOrientation"] =
+    body.vert === "vert"
+      ? "sideways"
+      : body.vert === "eaVert" || body.vert === "wordArtVert"
+        ? "mixed"
         : undefined;
 
   // Track auto-numbering counters per indent level
@@ -238,6 +248,7 @@ function renderTextBody(
   return (
     <div
       className="pptx-text-body"
+      data-text-direction={body.vert}
       style={{
         position: "absolute",
         inset: 0,
@@ -251,6 +262,7 @@ function renderTextBody(
         wordBreak: "break-word",
         overflow: "visible",
         writingMode,
+        textOrientation,
         ...(body.numCol && body.numCol > 1
           ? {
               columnCount: body.numCol,
