@@ -872,16 +872,59 @@ async function saveDocxSession(
     }
     const basePatchOpts = peekDocxV2PatchOptions(path);
     const viewPrefs = edViewPrefsStore.getPrefs(path);
+    const layoutSec0 = pageSetup?.layout?.sections?.[0];
+    const layoutHdr0 = layoutSec0?.headers?.default;
+    const effectiveWatermark = pageSetup?.watermark ?? layoutHdr0?.watermark ?? undefined;
+    const effectiveWatermarkStyle = pageSetup?.watermarkStyle ?? layoutHdr0?.watermarkStyle ?? undefined;
+    // F-22: 即使经历会话快照恢复/页面重载导致内存 v2SessionStore.headerFooterOverrides 清空，
+    // 仍从 pageSetup.layout.sections[0] 的富页眉/页脚段落补齐 headerFooterOverrides，避免落盘丢页眉/页脚。
+    const mergedHfOverrides: NonNullable<NonNullable<typeof basePatchOpts>["headerFooterOverrides"]> = {
+      ...(basePatchOpts?.headerFooterOverrides ?? {}),
+    };
+    if (layoutSec0) {
+      const slotPartMap: Array<["default" | "first" | "even", string, string]> = [
+        ["default", "word/header1.xml", "word/footer1.xml"],
+        ["first", "word/headerFirst.xml", "word/footerFirst.xml"],
+        ["even", "word/headerEven.xml", "word/footerEven.xml"],
+      ];
+      for (const [slot, hdrPart, ftrPart] of slotPartMap) {
+        const hdr = layoutSec0.headers?.[slot];
+        if (hdr?.paragraphs?.length && !(hdrPart in mergedHfOverrides)) {
+          mergedHfOverrides[hdrPart] = {
+            kind: "header",
+            paragraphs: [],
+            richParagraphs: hdr.paragraphs,
+            borderRule: hdr.borderRule ? "bottom" : undefined,
+          };
+        }
+        const ftr = layoutSec0.footers?.[slot];
+        if (ftr?.paragraphs?.length && !(ftrPart in mergedHfOverrides)) {
+          mergedHfOverrides[ftrPart] = {
+            kind: "footer",
+            paragraphs: [],
+            richParagraphs: ftr.paragraphs,
+            borderRule: ftr.borderRule ? "top" : undefined,
+          };
+        }
+      }
+    }
     const mergedPageSetup = {
       ...(pageSetup ?? {}),
+      ...(effectiveWatermark !== undefined ? { watermark: effectiveWatermark } : {}),
+      ...(effectiveWatermarkStyle !== undefined ? { watermarkStyle: effectiveWatermarkStyle } : {}),
       ...(viewPrefs.textDirection ? { textDirection: normalizeTextDirection(viewPrefs.textDirection) } : {}),
       ...(viewPrefs.pageBorder ? { pageBorder: viewPrefs.pageBorder } : {}),
       ...(viewPrefs.lineNumbers ? { lineNumbers: viewPrefs.lineNumbers } : {}),
       ...(viewPrefs.noteSettings ? { noteSettings: viewPrefs.noteSettings } : {}),
     };
     const hasMergedPageSetup = Object.keys(mergedPageSetup).length > 0;
-    const patchOpts = hasMergedPageSetup
-      ? { ...(basePatchOpts ?? {}), pageSetup: mergedPageSetup }
+    const hasMergedHf = Object.keys(mergedHfOverrides).length > 0;
+    const patchOpts = (hasMergedPageSetup || hasMergedHf)
+      ? {
+          ...(basePatchOpts ?? {}),
+          ...(hasMergedHf ? { headerFooterOverrides: mergedHfOverrides } : {}),
+          ...(hasMergedPageSetup ? { pageSetup: mergedPageSetup } : {}),
+        }
       : basePatchOpts;
     const patched = await patchDocxFromPmJson(v2Sess.baseBytes, effectivePmJson, patchOpts);
     const ooxmlSaved = await saveOoxmlPackage(path, patched.bytes, baseline, override);
@@ -908,6 +951,7 @@ async function saveDocxSession(
     return { ok: true };
   } catch (e) {
     const err = e as IpcLikeError;
+    console.error("[saveDocxSession] save failed:", path, err);
     if (edStore.getSnapshot().sessions[path]?.instance === submitted.instance) {
       edStore.setTabState(path, "dirty");
     }

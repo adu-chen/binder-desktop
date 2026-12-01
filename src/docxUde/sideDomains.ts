@@ -89,8 +89,25 @@ export function headerFooterUri(
   return `${kind}:${sectionIndex}:${slot}`;
 }
 
+function buildInlineMarksFromRunFormat(format: InlineRunSpec["format"] | Record<string, unknown> | undefined): Array<{ type: string; attrs?: Record<string, unknown> }> {
+  if (!format || typeof format !== "object") return [];
+  const f = format as Record<string, unknown>;
+  const marks: Array<{ type: string; attrs?: Record<string, unknown> }> = [];
+  if (f.bold === true) marks.push({ type: "bold" });
+  if (f.italic === true) marks.push({ type: "italic" });
+  if (f.underline === true) marks.push({ type: "underline" });
+  if (f.strike === true) marks.push({ type: "strike" });
+  const tsAttrs: Record<string, unknown> = {};
+  if (typeof f.color === "string" && f.color.trim()) tsAttrs.color = f.color.trim();
+  if (typeof f.fontSize === "string" && f.fontSize.trim()) tsAttrs.fontSize = f.fontSize.trim();
+  else if (typeof f.fontSizePt === "number" && Number.isFinite(f.fontSizePt)) tsAttrs.fontSize = `${f.fontSizePt}pt`;
+  if (typeof f.fontFamily === "string" && f.fontFamily.trim()) tsAttrs.fontFamily = f.fontFamily.trim();
+  if (Object.keys(tsAttrs).length > 0) marks.push({ type: "textStyle", attrs: tsAttrs });
+  return marks;
+}
+
 function buildMiniPmDocFromParagraphs(
-  paragraphs: Array<string | InlineRunSpec[]>,
+  paragraphs: Array<string | InlineRunSpec[] | Record<string, unknown>>,
   prefix: string,
 ): JSONContent {
   const used = new Set<string>();
@@ -106,13 +123,42 @@ function buildMiniPmDocFromParagraphs(
           ...(p ? { content: [{ type: "text", text: p }] } : {}),
         };
       }
-      const inline = p
-        .filter((r) => r.text.length > 0)
-        .map((r) => ({ type: "text", text: r.text }));
+      if (Array.isArray(p)) {
+        const inline = p
+          .filter((r) => typeof r?.text === "string" && r.text.length > 0)
+          .map((r) => {
+            const marks = buildInlineMarksFromRunFormat(r.format);
+            return { type: "text", text: r.text, ...(marks.length ? { marks } : {}) };
+          });
+        return {
+          type: "paragraph",
+          attrs: { blockId },
+          ...(inline.length ? { content: inline } : {}),
+        };
+      }
+      // 兼容模型传入富文本段落对象 { text, align?, bold?, italic?, color?, fontSize?, runs? }
+      const obj = p as Record<string, unknown>;
+      const align = typeof obj.align === "string"
+        ? obj.align
+        : typeof obj.textAlign === "string"
+          ? obj.textAlign
+          : undefined;
+      const attrs: Record<string, unknown> = { blockId, ...(align ? { textAlign: align } : {}) };
+      if (Array.isArray(obj.runs)) {
+        const inline = (obj.runs as InlineRunSpec[])
+          .filter((r) => typeof r?.text === "string" && r.text.length > 0)
+          .map((r) => {
+            const marks = buildInlineMarksFromRunFormat(r.format ?? (r as unknown as Record<string, unknown>));
+            return { type: "text", text: r.text, ...(marks.length ? { marks } : {}) };
+          });
+        return { type: "paragraph", attrs, ...(inline.length ? { content: inline } : {}) };
+      }
+      const text = typeof obj.text === "string" ? obj.text : "";
+      const marks = buildInlineMarksFromRunFormat((obj.format as Record<string, unknown> | undefined) ?? obj);
       return {
         type: "paragraph",
-        attrs: { blockId },
-        ...(inline.length ? { content: inline } : {}),
+        attrs,
+        ...(text ? { content: [{ type: "text", text, ...(marks.length ? { marks } : {}) }] } : {}),
       };
     }),
   };

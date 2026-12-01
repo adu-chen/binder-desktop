@@ -12,6 +12,7 @@
 
 export interface BinderEventMap {
   "binder:notes-updated": undefined;
+  "binder:comments-updated": { path?: string };
   "binder:side-panel-tab": { tab: "files" | "pages" | "outline" };
   "binder:doc-saved": { path: string };
   "binder:diff-settled": { diffId?: string };

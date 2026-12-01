@@ -494,8 +494,14 @@ function patchSectPrPageSetup(
         shadow: "single",
       };
       const wVal = valMap[pb.style] ?? "single";
-      const sz = Math.max(4, Math.min(96, Math.round(pb.widthPx * 6)));
-      const hex = pb.color.replace(/^#/, "").toUpperCase();
+      const widthPx = Number.isFinite(pb.widthPx) ? pb.widthPx : 1.5;
+      const sz = Math.max(4, Math.min(96, Math.round(widthPx * 6)));
+      const rawColor = typeof pb.color === "string"
+        ? pb.color
+        : typeof (pb as unknown as { colorHex?: unknown }).colorHex === "string"
+          ? String((pb as unknown as { colorHex?: string }).colorHex)
+          : "334155";
+      const hex = rawColor.replace(/^#/, "").toUpperCase();
       const color = /^[0-9A-F]{6}$/.test(hex) ? hex : "334155";
       const shadowAttr = pb.style === "shadow" ? ' w:shadow="1"' : "";
       const sides = pb.sides ?? { top: true, bottom: true, left: true, right: true };
@@ -2852,9 +2858,13 @@ export async function patchDocxFromPmJson(
     for (const [partPath, spec] of Object.entries(options.headerFooterOverrides)) {
       const existing = zip.file(partPath);
       const baseXml = existing ? await existing.async("string") : null;
-      const nextXml = spec.richParagraphs
+      let nextXml = spec.richParagraphs
         ? patchHeaderFooterXmlFromRichParagraphs(baseXml, spec.kind, spec.richParagraphs, spec.borderRule)
         : patchHeaderFooterXml(baseXml, spec.kind, spec.paragraphs);
+      // F-18: 若同批同时配置了页眉与水印，写回页眉文本后重新注入水印 VML，避免覆盖丢失水印
+      if (spec.kind === "header" && options?.pageSetup?.watermark?.trim()) {
+        nextXml = patchWatermarkInHeaderXml(nextXml, options.pageSetup.watermark, options.pageSetup.watermarkStyle);
+      }
       zip.file(partPath, nextXml);
 
       const relTarget = partPath.replace(/^word\//, "");

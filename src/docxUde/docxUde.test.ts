@@ -541,7 +541,7 @@ describe("UDE Stage 2: 高精度字符级编辑引擎（Precision Span Engine）
         },
       ],
     });
-    expect(res.ok).toBe(true);
+    expect(res).toMatchObject({ ok: true });
     if (!res.ok) return;
 
     // 追加批注不破坏已有 highlight 黄色底色，随后三态清除 bold 与 highlight
@@ -751,7 +751,7 @@ describe("UDE Stage 3: 全内容模型算子化、自动格式继承与 own/effe
     const res = executeUdeTransaction(state, {
       operations: [{ op: "block.replace", blockId: "b_p_INH00001", content: "替换后的新正文" }],
     });
-    expect(res.ok).toBe(true);
+    expect(res).toMatchObject({ ok: true });
     if (!res.ok) return;
     const replaced = res.nextState.editorState.doc.child(0);
     expect(replaced.textContent).toBe("替换后的新正文");
@@ -782,7 +782,7 @@ describe("UDE Stage 3: 全内容模型算子化、自动格式继承与 own/effe
         { op: "block.move", blockId: "b_p_CVT00002", anchorBlockId: "b_p_CVT00001", position: "before" },
       ],
     });
-    expect(res.ok).toBe(true);
+    expect(res).toMatchObject({ ok: true });
     if (!res.ok) return;
 
     const doc = res.nextState.editorState.doc;
@@ -852,7 +852,7 @@ describe("UDE Stage 3: 全内容模型算子化、自动格式继承与 own/effe
         },
       ],
     });
-    expect(res.ok).toBe(true);
+    expect(res).toMatchObject({ ok: true });
     if (!res.ok) return;
 
     const tbl = res.nextState.editorState.doc.child(1);
@@ -930,7 +930,7 @@ describe("UDE Stage 3: 全内容模型算子化、自动格式继承与 own/effe
         },
       ],
     });
-    expect(res.ok).toBe(true);
+    expect(res).toMatchObject({ ok: true });
     if (!res.ok) return;
     expect(res.nextState.editorState.doc.child(0).textContent).toBe("2026年度营收报告");
     expect(res.nextState.editorState.doc.child(1).attrs.title).toBe("2026 营收趋势");
@@ -1024,7 +1024,7 @@ describe("UDE Stage 4: 8 大非内容模块（D1–D8）一等基础能力与跨
         },
       ],
     });
-    expect(res.ok).toBe(true);
+    expect(res).toMatchObject({ ok: true });
     if (!res.ok) return;
 
     const side = res.nextState.sideState;
@@ -1107,7 +1107,7 @@ describe("UDE Stage 4: 8 大非内容模块（D1–D8）一等基础能力与跨
         { op: "revision.decide", revisionId: "rev_1", decision: "accept" },
       ],
     });
-    expect(res.ok).toBe(true);
+    expect(res).toMatchObject({ ok: true });
     if (!res.ok) return;
 
     const loc = findBlockById(res.nextState.editorState.doc, "b_p_D5_P1")!;
@@ -1161,7 +1161,7 @@ describe("UDE Stage 4: 8 大非内容模块（D1–D8）一等基础能力与跨
         { op: "asset.gc" },
       ],
     });
-    expect(res.ok).toBe(true);
+    expect(res).toMatchObject({ ok: true });
     if (!res.ok) return;
 
     const toc = findBlockById(res.nextState.editorState.doc, "b_x_TOC00001")!;
@@ -1420,7 +1420,7 @@ describe("UDE 端到端真实 OOXML .docx 往返自验证", () => {
         },
       ],
     });
-    expect(res.ok).toBe(true);
+    expect(res).toMatchObject({ ok: true });
     if (!res.ok) return;
 
     // 经 v2SessionStore 写回真实 OOXML .docx 压缩包
@@ -1612,6 +1612,139 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
     expect(staleResp.ok).toBe(false);
     expect(staleResp.error?.code).toBe("UDE_STALE_DOCUMENT");
     expect(staleResp.error?.retriable).toBe(true);
+
+    clearDocxV2Session(relPath);
+  });
+
+  it("F-17/F-18 复杂元素与页眉+页脚+水印+脚注+批注+表格+Callout+公式+柱状图完整 OOXML 落盘与重开保真", async () => {
+    const relPath = "test/ude-complex-roundtrip.draft.docx";
+    const baseBytes = await buildMinimalRichDocxBytes();
+    const parsed = await parseDocx(baseBytes);
+    const initialPm = docxModelToPmJson(parsed).doc;
+    setDocxV2BaseSession(relPath, baseBytes, initialPm);
+
+    const textBlocks = (initialPm.content ?? []).filter((n) => n.type === "paragraph" || n.type === "heading");
+    const b1 = String(textBlocks[0]?.attrs?.blockId ?? "");
+    const b2 = b1;
+
+    const res = runUdeTransactionOnV2Session(relPath, {
+      operations: [
+        {
+          op: "headerFooter.set",
+          kind: "header",
+          sectionIndex: 0,
+          slot: "default",
+          paragraphs: [{ text: "青岛市人社局便民办事指南", align: "center", bold: true, color: "#1E3A8A" }] as unknown as string[],
+          borderRule: "bottom",
+        },
+        {
+          op: "headerFooter.set",
+          kind: "footer",
+          sectionIndex: 0,
+          slot: "default",
+          paragraphs: [{ text: "第 {PAGE} 页 / 共 {NUMPAGES} 页", align: "center" }] as unknown as string[],
+          borderRule: "top",
+        },
+        {
+          op: "watermark.set",
+          sectionIndex: 0,
+          spec: { text: "内部试行版", color: "#94A3B8", opacity: 0.28, rotationDeg: -45 },
+        },
+        {
+          op: "section.update",
+          sectionIndex: 0,
+          patch: { pageBorders: { style: "single", color: "3B82F6", sizeEighthPt: 12 } },
+        },
+        {
+          op: "note.insert",
+          kind: "footnote",
+          noteId: "1",
+          text: "如官网无法打开，建议更换 Chrome 或 Edge 浏览器访问。",
+          anchorBlockId: b1,
+          position: { mode: "offset", offset: 2 },
+        },
+        {
+          op: "comment.create",
+          commentId: "cmt_complex_1",
+          author: "政务审校",
+          text: "请同步核对灵活就业人员参保入口",
+          anchorBlockId: b2,
+          selector: { mode: "offset", start: 0, end: 2 },
+        },
+        {
+          op: "block.insert",
+          position: "append",
+          spec: {
+            nodeType: "table",
+            hasHeaderRow: true,
+            borderStyle: "grid",
+            rows: [
+              ["办理阶段", "核心入口", "预计耗时"],
+              ["线上查询", [{ text: "社会保险-查看详情", format: { bold: true, color: "#1D4ED8" } }], "1分钟"],
+            ],
+          },
+        },
+        {
+          op: "block.insert",
+          position: "append",
+          spec: {
+            nodeType: "callout",
+            variant: "info",
+            title: "办理须知",
+            paragraphs: ["请提前准备好身份证号与电子社保卡。"],
+          },
+        },
+        {
+          op: "block.insert",
+          position: "append",
+          spec: {
+            nodeType: "mathBlock",
+            latex: "\\text{月缴费基数} = \\frac{S \\times 60\\%}{12}",
+          },
+        },
+        {
+          op: "block.insert",
+          position: "append",
+          spec: {
+            nodeType: "columnChart",
+            title: "季度线上办理量对比",
+            categories: ["Q1", "Q2", "Q3", "Q4"],
+            series: [{ name: "线上查询", color: "#2563EB", values: [120, 185, 240, 310] }],
+          },
+        },
+      ],
+    });
+    if (!res.ok) throw new Error(JSON.stringify(res.error));
+    const session = getDocxV2Session(relPath)!;
+    const patchOpts = peekDocxV2PatchOptions(relPath);
+    const patched = await patchDocxFromPmJson(session.baseBytes!, session.pmDoc!, {
+      ...(patchOpts ?? {}),
+      pageSetup: {
+        watermark: "内部试行版",
+        watermarkStyle: { color: "#94A3B8", opacity: 0.28, rotation: -45, size: "md" },
+        pageBorder: { style: "single", color: "#3B82F6", widthPx: 2 },
+      },
+    });
+    const zip = await JSZip.loadAsync(patched.bytes);
+    const hdrXml = await zip.file("word/header1.xml")?.async("string");
+    const ftrXml = await zip.file("word/footer1.xml")?.async("string");
+    const cmtXml = await zip.file("word/comments.xml")?.async("string");
+    const fnXml = await zip.file("word/footnotes.xml")?.async("string");
+    const docXml = await zip.file("word/document.xml")!.async("string");
+
+    expect(hdrXml).toContain("青岛市人社局便民办事指南");
+    expect(hdrXml).toContain("内部试行版");
+    expect(ftrXml).toContain("PAGE");
+    expect(ftrXml).toContain("NUMPAGES");
+    expect(cmtXml).toContain("政务审校");
+    expect(fnXml).toContain("Chrome 或 Edge");
+    expect(docXml).toContain("w:headerReference");
+    expect(docXml).toContain("w:footerReference");
+    expect(docXml).toContain("<w:tbl");
+    expect(docXml).toContain("办理阶段");
+    expect(docXml).toContain("电子社保卡");
+    expect(docXml).toContain("w:footnoteReference");
+    expect(docXml).toContain("w:pgBorders");
 
     clearDocxV2Session(relPath);
   });

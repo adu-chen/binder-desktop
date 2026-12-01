@@ -56,7 +56,7 @@ function resolveActiveEditorForPath(relPath: string) {
 export function getEditorUdeState(relPath: string): DocxUniversalState | null {
   const active = resolveActiveEditorForPath(relPath);
   if (active) {
-    return createUniversalStateFromEditor(active, getDocxV2Revision(relPath) || 1);
+    return createUniversalStateFromEditor(active, getDocxV2Revision(relPath) || 1, relPath);
   }
   return createUniversalStateFromV2Session(relPath);
 }
@@ -73,7 +73,7 @@ export function executeEditorUdeTransaction(
   const active = resolveActiveEditorForPath(relPath);
   if (active) {
     const rev = getDocxV2Revision(relPath) || 1;
-    const result = runUdeTransactionOnEditor(active, request, rev);
+    const result = runUdeTransactionOnEditor(active, request, rev, relPath);
     if (result.ok && result.commitMode === "apply" && request.operations.length > 0) {
       updateDocxV2PmDoc(relPath, result.nextState.editorState.doc.toJSON() as JSONContent);
       if (result.affectedDomains.length > 0) {

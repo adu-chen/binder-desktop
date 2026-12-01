@@ -150,9 +150,15 @@ fn catalog_domains_json() -> Value {
         },
         "block": {
             "summary": "全内容模型块操作与自动格式继承",
+            "specExamples": {
+                "table": { "nodeType": "table", "hasHeaderRow": true, "borderStyle": "grid", "rows": [["列1", "列2"], ["值1", [{"text": "加粗值", "format": {"bold": true, "color": "#0055CC"}}]]] },
+                "callout": { "nodeType": "callout", "variant": "info", "title": "重要提示", "paragraphs": ["提示正文内容"] },
+                "mathBlock": { "nodeType": "mathBlock", "latex": "E = mc^2" },
+                "columnChart": { "nodeType": "columnChart", "title": "年度对比", "categories": ["Q1", "Q2"], "series": [{"name": "指标A", "color": "#2563EB", "values": [12, 24]}] }
+            },
             "ops": [
                 { "op": "block.replace", "required": ["blockId", "content"], "optional": ["inheritFormatting", "allowAtomRemoval"] },
-                { "op": "block.insert", "required": ["position", "spec"], "optional": ["anchorBlockId", "inheritSiblingStyle"] },
+                { "op": "block.insert", "required": ["position", "spec"], "optional": ["anchorBlockId", "inheritSiblingStyle"], "note": "position 为 before|after|prepend|append（末尾追加多块请用 append，不需 anchorBlockId，按数组顺序依次追加）；spec.nodeType 支持 paragraph/heading/codeBlock/blockquote/callout/bulletList/orderedList/taskList/horizontalRule/table/tocBlock/columnChart/mathBlock/imageBlock" },
                 { "op": "block.delete", "required": ["blockId"], "optional": ["allowProtected"] },
                 { "op": "block.convert", "required": ["blockId", "target"] },
                 { "op": "block.format", "required": ["blockId", "style"] },
@@ -185,6 +191,7 @@ fn catalog_domains_json() -> Value {
         },
         "section": {
             "summary": "D1 分节与页面版式（纸张/边距/方向/多栏/4 模式竖排 lrTb|tbRl|tbRlV|btLr/页面边框/行号）",
+            "patchExample": { "orientation": "portrait", "columns": 2, "textDirection": "lrTb", "pageBorders": { "style": "single", "color": "3B82F6", "sizeEighthPt": 12 }, "lineNumbers": { "countBy": 1, "restart": "page" } },
             "ops": [
                 { "op": "section.update", "required": ["sectionIndex", "patch"] },
                 { "op": "section.insert", "required": ["atIndex"], "optional": ["spec", "afterBlockId"] },
@@ -192,9 +199,9 @@ fn catalog_domains_json() -> Value {
             ]
         },
         "headerFooter": {
-            "summary": "D2 页眉与页脚（完整 Mini-PM 文档，支持 headerFooter.mutate 直接跑 span.* 字符级编辑）",
+            "summary": "D2 页眉与页脚（完整 Mini-PM 文档，实时同步画布页眉/页脚并写回 OOXML，支持 {PAGE}/{NUMPAGES}/{DATE} 域与对齐/样式/分隔线）",
             "ops": [
-                { "op": "headerFooter.set", "required": ["kind", "sectionIndex", "slot"], "optional": ["paragraphs", "linkToPrevious", "borderRule"] },
+                { "op": "headerFooter.set", "required": ["kind", "sectionIndex", "slot"], "optional": ["paragraphs", "linkToPrevious", "borderRule"], "note": "kind=header|footer，slot=default|first|even，borderRule=bottom|top|null；paragraphs 支持字符串数组或富对象数组 [{\"text\":\"页眉文字 第{PAGE}页\",\"align\":\"center\",\"bold\":true,\"color\":\"#334155\"}]" },
                 { "op": "headerFooter.mutate", "required": ["kind", "sectionIndex", "slot", "operations"] }
             ]
         },
@@ -237,7 +244,7 @@ fn catalog_domains_json() -> Value {
         "chrome": {
             "summary": "D7 水印与目录实时刷新",
             "ops": [
-                { "op": "watermark.set", "required": ["sectionIndex", "spec"] },
+                { "op": "watermark.set", "required": ["sectionIndex", "spec"], "note": "spec 示例: {\"text\":\"内部资料\",\"color\":\"#94A3B8\",\"opacity\":0.25,\"rotationDeg\":-45,\"fontSizePt\":48}" },
                 { "op": "watermark.clear", "required": ["sectionIndex"] },
                 { "op": "toc.refresh", "required": ["blockId"], "optional": ["maxLevel"] }
             ]

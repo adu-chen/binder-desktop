@@ -1,22 +1,38 @@
 import type { Editor, JSONContent } from "@tiptap/core";
 import {
+  clearDocxV2HeaderFooterOverride,
   deleteDocxV2Comment,
   getDocxV2Comments,
   getDocxV2Revision,
   getDocxV2Session,
-  recordDocxV2HeaderFooterOverride,
   recordDocxV2NoteOverride,
+  recordDocxV2RichHeaderFooterOverride,
   recordDocxV2StyleOverride,
   updateDocxV2PmDoc,
   upsertDocxV2Comment,
 } from "../docxEngine/v2SessionStore";
+import {
+  updateSectionSettings,
+  type HeaderFooterVariants,
+  type PageObjectParagraph,
+  type PageObjectRun,
+} from "../documentLayout/semantics";
+import type { PageSetupMeta, WatermarkStyle } from "../services/docService";
+import { emitBinderEvent } from "../services/binderEvents";
+import { edStore } from "../store/edStore";
+import { defaultPageSetup, edViewPrefsStore } from "../store/edViewPrefsStore";
+import { createDefaultSection, headerFooterUri } from "./sideDomains";
 import { createUniversalState, executeUdeTransaction, wrapEditorStateAsUniversalState } from "./state";
 import type {
   DocxUniversalState,
+  HeaderFooterSlotKind,
   UdeCommitResult,
   UdeCommentThread,
+  UdeHeaderFooterPart,
+  UdeSectionSpec,
   UdeSideState,
   UdeTransactionRequest,
+  UdeWatermarkSpec,
 } from "./types";
 
 /**
@@ -27,6 +43,8 @@ import type {
  * rules:    BR-CORE-STATE-001, BR-ED-DATA-001
  * boundary: in=ActiveTiptapEditorOrV2SessionAndUdeTransactionRequest | out=SynchronizedUdeCommitResult | does_not=write_disk_directly
  */
+
+const HF_FIELD_RE = /(\{(?:PAGE|NUMPAGES|DATE)\})/g;
 
 function extractPlainParagraphTexts(doc: JSONContent): string[] {
   const out: string[] = [];
@@ -41,16 +59,294 @@ function extractPlainParagraphTexts(doc: JSONContent): string[] {
   return out;
 }
 
-/** 将 UDE 事务变更的非内容域（样式表/页眉页脚/脚注尾注/批注）同步写入 `v2SessionStore`，直通 DOCX 2.0 落盘写回。 */
+function parseFontSizePt(raw: unknown): number | null {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return raw;
+  if (typeof raw !== "string") return null;
+  const ptMatch = /([\d.]+)\s*pt/i.exec(raw);
+  if (ptMatch) return Number.parseFloat(ptMatch[1]);
+  const pxMatch = /([\d.]+)\s*px/i.exec(raw);
+  if (pxMatch) return Number(((Number.parseFloat(pxMatch[1]) * 72) / 96).toFixed(1));
+  return null;
+}
+
+function miniPmDocToRichParagraphs(doc: JSONContent): {
+  paragraphs: PageObjectParagraph[];
+  plainText: string;
+  hasPageNumber: boolean;
+} {
+  const paragraphs: PageObjectParagraph[] = [];
+  const plainLines: string[] = [];
+  let hasPageNumber = false;
+
+  for (const child of doc.content ?? []) {
+    const align = typeof child.attrs?.textAlign === "string" ? child.attrs.textAlign : null;
+    const runs: PageObjectRun[] = [];
+    const lineParts: string[] = [];
+
+    for (const inline of child.content ?? []) {
+      if (typeof inline.text !== "string") continue;
+      lineParts.push(inline.text);
+      const marks = Array.isArray(inline.marks) ? inline.marks : [];
+      let bold = false;
+      let italic = false;
+      let underline = false;
+      let fontFamily: string | null = null;
+      let fontSizePt: number | null = null;
+      let colorHex: string | null = null;
+
+      for (const m of marks) {
+        if (m.type === "bold") bold = true;
+        else if (m.type === "italic") italic = true;
+        else if (m.type === "underline") underline = true;
+        else if (m.type === "textStyle" && m.attrs) {
+          if (typeof m.attrs.fontFamily === "string") fontFamily = m.attrs.fontFamily;
+          if (m.attrs.fontSize !== undefined) fontSizePt = parseFontSizePt(m.attrs.fontSize);
+          if (typeof m.attrs.color === "string") colorHex = m.attrs.color.replace(/^#/, "");
+        }
+      }
+
+      const segs = inline.text.split(HF_FIELD_RE).filter((s) => s.length > 0);
+      for (const seg of segs) {
+        if (seg === "{PAGE}" || seg === "{NUMPAGES}" || seg === "{DATE}") {
+          const field = seg === "{PAGE}" ? "page" : seg === "{NUMPAGES}" ? "totalPages" : "date";
+          if (field === "page") hasPageNumber = true;
+          runs.push({
+            text: "",
+            field,
+            bold,
+            italic,
+            ...(underline ? { underline: true } : {}),
+            ...(fontFamily ? { fontFamily } : {}),
+            ...(fontSizePt ? { fontSizePt } : {}),
+            ...(colorHex ? { colorHex } : {}),
+          });
+        } else {
+          runs.push({
+            text: seg,
+            bold,
+            italic,
+            ...(underline ? { underline: true } : {}),
+            ...(fontFamily ? { fontFamily } : {}),
+            ...(fontSizePt ? { fontSizePt } : {}),
+            ...(colorHex ? { colorHex } : {}),
+          });
+        }
+      }
+    }
+
+    paragraphs.push({
+      ...(align ? { align } : {}),
+      runs: runs.length ? runs : [{ text: "", bold: false, italic: false }],
+    });
+    plainLines.push(lineParts.join(""));
+  }
+
+  return {
+    paragraphs: paragraphs.length ? paragraphs : [{ runs: [{ text: "", bold: false, italic: false }] }],
+    plainText: plainLines.join("\n"),
+    hasPageNumber,
+  };
+}
+
+function resolveHeaderFooterPartPath(kind: "header" | "footer", sectionIndex: number, slot: HeaderFooterSlotKind): string {
+  if (slot === "first") return kind === "header" ? "word/headerFirst.xml" : "word/footerFirst.xml";
+  if (slot === "even") return kind === "header" ? "word/headerEven.xml" : "word/footerEven.xml";
+  return kind === "header" ? `word/header${sectionIndex + 1}.xml` : `word/footer${sectionIndex + 1}.xml`;
+}
+
+function twipsToMm(twips: number): number {
+  return Number(((twips / 1440) * 25.4).toFixed(1));
+}
+
+function mmToTwips(mm: number): number {
+  return Math.round((mm / 25.4) * 1440);
+}
+
+function mapWatermarkSize(fontSizePt?: number): WatermarkStyle["size"] {
+  if (!fontSizePt || !Number.isFinite(fontSizePt)) return "md";
+  if (fontSizePt <= 38) return "sm";
+  if (fontSizePt >= 60) return "lg";
+  return "md";
+}
+
+function buildMiniPmFromPageText(text: string, prefix: string): JSONContent {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  return {
+    type: "doc",
+    content: lines.map((line, i) => ({
+      type: "paragraph",
+      attrs: { blockId: `${prefix}_p_${i}` },
+      ...(line ? { content: [{ type: "text", text: line }] } : {}),
+    })),
+  };
+}
+
+/** 从 `v2SessionStore` + `edStore.pageSetup` + `edViewPrefsStore` 水合真实非内容域（供 `docx_inspect` 观测与 Reject 无损回滚）。 */
+function buildHydratedSideState(relPath: string): Partial<UdeSideState> {
+  const commentsMap: Record<string, UdeCommentThread> = {};
+  for (const item of getDocxV2Comments(relPath)) {
+    commentsMap[item.id] = { ...item, replies: [] };
+  }
+
+  const edSess = edStore.getSnapshot().sessions[relPath];
+  const ps = edSess?.pageSetup ?? null;
+  const prefs = edViewPrefsStore.getPrefs(relPath);
+
+  const sec0: UdeSectionSpec = createDefaultSection(0);
+  if (ps) {
+    if (ps.paperSize === "A4" || ps.paperSize === "A3" || ps.paperSize === "A5" || ps.paperSize === "Letter" || ps.paperSize === "Legal") {
+      sec0.paperSize = ps.paperSize;
+    }
+    if (ps.orientation === "landscape" || ps.orientation === "portrait") {
+      sec0.orientation = ps.orientation;
+    }
+    if (Number.isFinite(ps.marginTopMm)) sec0.marginsTwips.top = mmToTwips(ps.marginTopMm);
+    if (Number.isFinite(ps.marginRightMm)) sec0.marginsTwips.right = mmToTwips(ps.marginRightMm);
+    if (Number.isFinite(ps.marginBottomMm)) sec0.marginsTwips.bottom = mmToTwips(ps.marginBottomMm);
+    if (Number.isFinite(ps.marginLeftMm)) sec0.marginsTwips.left = mmToTwips(ps.marginLeftMm);
+    if (Number.isFinite(ps.columns) && ps.columns >= 1) sec0.columns = Math.round(ps.columns);
+    if (typeof ps.titlePage === "boolean") sec0.differentFirstPage = ps.titlePage;
+    if (typeof ps.evenAndOddHeaders === "boolean") sec0.differentOddEven = ps.evenAndOddHeaders;
+    if (typeof ps.pageNumberStart === "number") sec0.pageNumberStart = ps.pageNumberStart;
+    if (ps.pageNumberFormat) sec0.pageNumberFormat = ps.pageNumberFormat as UdeSectionSpec["pageNumberFormat"];
+  }
+  if (prefs.textDirection) {
+    sec0.textDirection = prefs.textDirection as UdeSectionSpec["textDirection"];
+  }
+
+  const headersFooters: Record<string, UdeHeaderFooterPart> = {};
+  const layoutSec0 = ps?.layout?.sections?.[0];
+  const slots: HeaderFooterSlotKind[] = ["default", "first", "even"];
+  for (const slot of slots) {
+    const h = layoutSec0?.headers?.[slot];
+    const hText = h?.text ?? (slot === "default" ? (ps?.headerText ?? "") : "");
+    if (hText) {
+      const uri = headerFooterUri("header", 0, slot);
+      headersFooters[uri] = {
+        uri,
+        kind: "header",
+        sectionIndex: 0,
+        slot,
+        linkToPrevious: false,
+        borderRule: h?.borderRule ? "bottom" : null,
+        doc: buildMiniPmFromPageText(hText, uri.replace(/:/g, "_")),
+      };
+    }
+    const f = layoutSec0?.footers?.[slot];
+    const fText = f?.text ?? (slot === "default" ? (ps?.footerText ?? "") : "");
+    if (fText) {
+      const uri = headerFooterUri("footer", 0, slot);
+      headersFooters[uri] = {
+        uri,
+        kind: "footer",
+        sectionIndex: 0,
+        slot,
+        linkToPrevious: false,
+        borderRule: f?.borderRule ? "top" : null,
+        doc: buildMiniPmFromPageText(fText, uri.replace(/:/g, "_")),
+      };
+    }
+  }
+
+  const watermarks: Record<number, UdeWatermarkSpec> = {};
+  if (ps?.watermark?.trim()) {
+    watermarks[0] = {
+      sectionIndex: 0,
+      text: ps.watermark,
+      color: ps.watermarkStyle?.color ?? undefined,
+      opacity: ps.watermarkStyle?.opacity ?? undefined,
+      rotationDeg: ps.watermarkStyle?.rotation ?? undefined,
+    };
+  }
+
+  return {
+    sections: [sec0],
+    headersFooters,
+    watermarks,
+    review: { comments: commentsMap, revisions: {} },
+  };
+}
+
+function applyPageSetupPatch(
+  relPath: string,
+  sectionIndex: number,
+  patch: Partial<PageSetupMeta>,
+  variant: keyof HeaderFooterVariants = "default",
+): void {
+  const edSess = edStore.getSnapshot().sessions[relPath];
+  if (!edSess) return;
+  const cur = edSess.pageSetup ?? defaultPageSetup();
+  const sectionId = cur.layout?.sections?.[sectionIndex]?.id ?? cur.layout?.sections?.[0]?.id;
+  const next = updateSectionSettings(cur, sectionId, patch, { variant, scope: "section" });
+  if (JSON.stringify(next) !== JSON.stringify(cur)) {
+    edStore.setPageSetup(relPath, next, true);
+  }
+}
+
+/**
+ * 将 UDE 事务变更的非内容域（D1 分节版式 / D2 页眉页脚 / D3 样式表 / D5 脚注尾注 / D6 批注 / D7 水印）
+ * 双向同步写入 `v2SessionStore`（直通 DOCX 2.0 磁盘写回）与 `edStore` / `edViewPrefsStore` / 前端事件总线（实时刷新活跃画布与侧栏）。
+ */
 export function syncSideDomainsToV2Session(
   relPath: string,
   nextSide: UdeSideState,
   affectedDomains: readonly string[],
 ): void {
   const touched = new Set(affectedDomains);
+  let notesTouched = false;
+  let commentsTouched = false;
 
   for (const dom of touched) {
-    if (dom.startsWith("style:")) {
+    if (dom.startsWith("section:")) {
+      const idx = Number.parseInt(dom.slice("section:".length), 10) || 0;
+      const sec = nextSide.sections[idx];
+      if (!sec) continue;
+      const patch: Partial<PageSetupMeta> = {
+        paperSize: sec.paperSize,
+        orientation: sec.orientation,
+        marginTopMm: twipsToMm(sec.marginsTwips.top),
+        marginRightMm: twipsToMm(sec.marginsTwips.right),
+        marginBottomMm: twipsToMm(sec.marginsTwips.bottom),
+        marginLeftMm: twipsToMm(sec.marginsTwips.left),
+        columns: sec.columns,
+        titlePage: sec.differentFirstPage,
+        evenAndOddHeaders: sec.differentOddEven,
+        pageNumberFormat: sec.pageNumberFormat,
+        pageNumberStart: sec.pageNumberStart,
+      };
+      applyPageSetupPatch(relPath, idx, patch);
+      edViewPrefsStore.patchPrefs(relPath, {
+        textDirection: sec.textDirection,
+        ...(sec.pageBorders !== undefined
+          ? {
+              pageBorder: sec.pageBorders
+                ? {
+                    style: (
+                      sec.pageBorders.style === "double"
+                      || sec.pageBorders.style === "dashed"
+                      || sec.pageBorders.style === "dotted"
+                      || sec.pageBorders.style === "shadow"
+                      || sec.pageBorders.style === "none"
+                        ? sec.pageBorders.style
+                        : "solid"
+                    ),
+                    color: (sec.pageBorders.color ?? "#475569").startsWith("#")
+                      ? (sec.pageBorders.color ?? "#475569")
+                      : `#${sec.pageBorders.color}`,
+                    widthPx: Math.max(1, Math.min(6, Math.round((sec.pageBorders.sizeEighthPt ?? 12) / 6))),
+                  }
+                : { style: "none" as const, color: "#334155", widthPx: 1 },
+            }
+          : {}),
+        ...(sec.lineNumbers !== undefined
+          ? {
+              lineNumbers: sec.lineNumbers
+                ? (sec.lineNumbers.restart === "continuous" ? "continuous" as const : "perPage" as const)
+                : "none" as const,
+            }
+          : {}),
+      });
+    } else if (dom.startsWith("style:")) {
       const styleId = dom.slice("style:".length);
       const def = nextSide.styles[styleId];
       if (!def) continue;
@@ -65,18 +361,76 @@ export function syncSideDomainsToV2Session(
         ...(typeof def.paragraph?.spaceAfterPt === "number" ? { spaceAfterPt: def.paragraph.spaceAfterPt } : {}),
       });
     } else if (dom.startsWith("header:") || dom.startsWith("footer:")) {
+      const [rawKind, rawSecIdx, rawSlot] = dom.split(":");
+      const kind = rawKind === "footer" ? "footer" : "header";
+      const sectionIndex = Number.parseInt(rawSecIdx ?? "0", 10) || 0;
+      const slot: HeaderFooterSlotKind = rawSlot === "first" || rawSlot === "even" ? rawSlot : "default";
+      const partPath = resolveHeaderFooterPartPath(kind, sectionIndex, slot);
       const part = nextSide.headersFooters[dom];
-      if (!part) continue;
-      const partPath = part.kind === "header"
-        ? `word/header${part.sectionIndex + 1}.xml`
-        : `word/footer${part.sectionIndex + 1}.xml`;
-      const texts = extractPlainParagraphTexts(part.doc);
-      recordDocxV2HeaderFooterOverride(
+
+      if (!part) {
+        clearDocxV2HeaderFooterOverride(relPath, partPath);
+        if (kind === "header") {
+          applyPageSetupPatch(relPath, sectionIndex, {
+            headerText: "",
+            headerParagraphs: null,
+            headerBorderRule: false,
+            showHeaderPageNumber: false,
+          }, slot);
+        } else {
+          applyPageSetupPatch(relPath, sectionIndex, {
+            footerText: "",
+            footerParagraphs: null,
+            footerBorderRule: false,
+            showPageNumber: false,
+          }, slot);
+        }
+        continue;
+      }
+
+      const rich = miniPmDocToRichParagraphs(part.doc);
+      const borderRule = part.borderRule === "bottom" || part.borderRule === "top"
+        ? part.borderRule
+        : undefined;
+      recordDocxV2RichHeaderFooterOverride(
         relPath,
         partPath,
-        part.kind,
-        texts.map((text) => ({ text })),
+        kind,
+        rich.paragraphs,
+        borderRule,
       );
+      if (kind === "header") {
+        applyPageSetupPatch(relPath, sectionIndex, {
+          headerText: rich.plainText,
+          headerParagraphs: rich.paragraphs,
+          headerBorderRule: Boolean(borderRule),
+          showHeaderPageNumber: rich.hasPageNumber,
+        }, slot);
+      } else {
+        applyPageSetupPatch(relPath, sectionIndex, {
+          footerText: rich.plainText,
+          footerParagraphs: rich.paragraphs,
+          footerBorderRule: Boolean(borderRule),
+          showPageNumber: rich.hasPageNumber,
+        }, slot);
+      }
+    } else if (dom.startsWith("watermark:")) {
+      const sectionIndex = Number.parseInt(dom.slice("watermark:".length), 10) || 0;
+      const wm = nextSide.watermarks[sectionIndex];
+      if (!wm || !wm.text.trim()) {
+        applyPageSetupPatch(relPath, sectionIndex, { watermark: "", watermarkStyle: null });
+      } else {
+        applyPageSetupPatch(relPath, sectionIndex, {
+          watermark: wm.text,
+          watermarkStyle: {
+            color: wm.color ?? "#94A3B8",
+            opacity: wm.opacity ?? 0.22,
+            rotation: wm.rotationDeg ?? (wm.diagonal === false ? 0 : -45),
+            size: mapWatermarkSize(wm.fontSizePt),
+            fontFamily: wm.fontFamily ?? null,
+          },
+        });
+      }
     } else if (dom.startsWith("footnote:") || dom.startsWith("endnote:")) {
       const kind = dom.startsWith("footnote:") ? "footnote" : "endnote";
       const noteId = dom.slice(kind.length + 1);
@@ -88,6 +442,7 @@ export function syncSideDomainsToV2Session(
       } else {
         recordDocxV2NoteOverride(relPath, kind, { deleteIds: [noteId] });
       }
+      notesTouched = true;
     } else if (dom.startsWith("comment:")) {
       const commentId = dom.slice("comment:".length);
       const thread = nextSide.review.comments[commentId];
@@ -104,16 +459,26 @@ export function syncSideDomainsToV2Session(
       } else {
         deleteDocxV2Comment(relPath, commentId);
       }
+      commentsTouched = true;
     }
+  }
+
+  if (notesTouched) {
+    emitBinderEvent("binder:notes-updated");
+  }
+  if (commentsTouched) {
+    emitBinderEvent("binder:comments-updated", { path: relPath });
   }
 }
 
-/** Active GUI 适配器：将活跃 TipTap `Editor` 包装为 `DocxUniversalState`。 */
+/** Active GUI 适配器：将活跃 TipTap `Editor` 包装为 `DocxUniversalState`（含 D1/D2/D6/D7 非内容域水合）。 */
 export function createUniversalStateFromEditor(
   editor: Editor,
   docRevision = 1,
+  relPath?: string,
 ): DocxUniversalState {
-  return wrapEditorStateAsUniversalState(editor.state, docRevision);
+  const sideState = relPath ? buildHydratedSideState(relPath) : undefined;
+  return wrapEditorStateAsUniversalState(editor.state, docRevision, sideState);
 }
 
 /**
@@ -125,8 +490,9 @@ export function runUdeTransactionOnEditor(
   editor: Editor,
   request: UdeTransactionRequest,
   docRevision = 1,
+  relPath?: string,
 ): UdeCommitResult {
-  const universalState = createUniversalStateFromEditor(editor, docRevision);
+  const universalState = createUniversalStateFromEditor(editor, docRevision, relPath);
   const result = executeUdeTransaction(universalState, request);
   if (result.ok && result.commitMode === "apply" && request.operations.length > 0) {
     const tr = editor.state.tr.replaceWith(
@@ -139,25 +505,19 @@ export function runUdeTransactionOnEditor(
   return result;
 }
 
-/** Headless 运行时适配器：从 `v2SessionStore` 构建零 DOM 的 `DocxUniversalState`（含已有批注水合）。 */
+/** Headless 运行时适配器：从 `v2SessionStore` 构建零 DOM 的 `DocxUniversalState`（含非内容域水合）。 */
 export function createUniversalStateFromV2Session(relPath: string): DocxUniversalState | null {
   const session = getDocxV2Session(relPath);
   if (!session?.pmDoc) return null;
-  const commentsMap: Record<string, UdeCommentThread> = {};
-  for (const item of getDocxV2Comments(relPath)) {
-    commentsMap[item.id] = { ...item, replies: [] };
-  }
   return createUniversalState(session.pmDoc, {
     docRevision: getDocxV2Revision(relPath),
-    sideState: {
-      review: { comments: commentsMap, revisions: {} },
-    },
+    sideState: buildHydratedSideState(relPath),
   });
 }
 
 /**
  * Headless 运行时适配器：在未打开 UI 的 `v2SessionStore` 会话上执行与 GUI 100% 同构的 UDE 事务。
- * - `apply` 成功时自动同步写回 `updateDocxV2PmDoc` 以及样式表/页眉页脚/注脚/批注覆写，直通 DOCX 2.0 磁盘保存。
+ * - `apply` 成功时自动同步写回 `updateDocxV2PmDoc` 以及 D1–D7 非内容域覆写，直通 DOCX 2.0 磁盘保存与画布刷新。
  */
 export function runUdeTransactionOnV2Session(
   relPath: string,

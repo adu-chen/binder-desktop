@@ -197,18 +197,18 @@ pub(super) fn prepare_turn_prompt(
         match (active_doc_path, active_snapshot) {
             (Some(path), Some(snapshot))
                 if snapshot.editable_kind == "bdocx"
-                    && snapshot.content_format == "html"
+                    && (snapshot.content_format == "html" || snapshot.content_format == "pm_json")
                     && super::edit_support::is_active_editor_snapshot_source(&snapshot.source) =>
             {
                 let presence = bdocx_structure_presence_from_context(read_ctx, path, snapshot);
                 (true, presence.has_tables, true)
             }
-            (Some(path), None)
+            (Some(path), _)
                 if path.to_ascii_lowercase().ends_with(".docx")
                     || path.to_ascii_lowercase().ends_with(".bdocx") =>
             {
-                // F-08: 活动目标为 .docx/.bdocx 但尚未懒加载快照（openDocCount==0）时，
-                // 仍应向模型暴露 UDE 三原语（docx_inspect/docx_op_catalog/docx_edit），
+                // F-08 / F-23: 活动目标为 .docx/.bdocx 时（无论尚未懒加载快照还是其他 snapshot source），
+                // 均向模型暴露 UDE 三原语（docx_inspect/docx_op_catalog/docx_edit），
                 // 同时保持 table_ops_available/image_ops_available=false。
                 (true, false, false)
             }
