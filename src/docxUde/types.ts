@@ -4,7 +4,7 @@ import type { EditorState } from "@tiptap/pm/state";
 
 /**
  * @GOV
- * codes:    BR-ED-DATA-001-DATA-ED-ED-EDIT-132, BR-CORE-STATE-001-DATA-ED-ED-EDIT-132
+ * codes:    BR-ED-DATA-001-DATA-ED-ED-EDIT-145, BR-CORE-STATE-001-DATA-ED-ED-EDIT-145
  * type:     DATA
  * chain:    ED-EDIT
  * rules:    BR-ED-DATA-001, BR-CORE-STATE-001

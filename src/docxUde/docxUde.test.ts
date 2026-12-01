@@ -45,6 +45,8 @@ import {
   clearDocxV2Session,
   commitDocxV2SavedBytes,
   getDocxV2Revision,
+  getDocxV2Session,
+  peekDocxV2PatchOptions,
   recordDocxV2StyleOverride,
   setDocxV2BaseSession,
   updateDocxV2PmDoc,
@@ -1359,5 +1361,84 @@ describe("UDE Stage 5: 结构化 AST 查询、主样式差量观测、分页几�
     expect(cleanReport.counts.error).toBe(0);
     expect(cleanReport.counts.warning).toBe(0);
     expect(cleanReport.score).toBe(100);
+  });
+});
+
+describe("UDE 端到端真实 OOXML .docx 往返自验证", () => {
+  it("从真实 .docx 二进制解析 → UDE 复合事务（字符替换+表格富文本+批注+样式表）→ patchDocxFromPmJson 落盘 → 重开 100% 保真", async () => {
+    const relPath = "__ude_e2e_ooxml_roundtrip__.docx";
+    clearDocxV2Session(relPath);
+
+    const initialBytes = await buildMinimalRichDocxBytes();
+    const parsed1 = await parseDocx(initialBytes);
+    const { doc: pmDoc1 } = docxModelToPmJson(parsed1);
+    setDocxV2BaseSession(relPath, initialBytes, pmDoc1);
+
+    const p1 = pmDoc1.content?.find((n) => n.type === "paragraph" && n.content?.[0]?.type === "text");
+    const tbl1 = pmDoc1.content?.find((n) => n.type === "table");
+    const imgPara1 = pmDoc1.content?.find((n) => n.type === "paragraph" && n.content?.[0]?.type === "image");
+    const p1Id = String(p1?.attrs?.blockId);
+    const tbl1Id = String(tbl1?.attrs?.tableId);
+    const img1Id = String(imgPara1?.content?.[0]?.attrs?.binderImageId);
+
+    // 通过 Headless Adapter 执行复合事务：字符替换 + 表格富文本写单元格 + 批注创建 + 样式覆写
+    const res = runUdeTransactionOnV2Session(relPath, {
+      operations: [
+        {
+          op: "span.replace",
+          blockId: p1Id,
+          selector: { mode: "quote", exact: "正文" },
+          replacement: [{ text: "精修正文", format: { bold: true, color: "#1D4ED8" } }],
+        },
+        {
+          op: "table.set_cell",
+          tableId: tbl1Id,
+          row: 0,
+          col: 1,
+          content: [{ text: "更新表头B", format: { bold: true } }],
+          cellStyle: { backgroundColor: "#E0F2FE" },
+        },
+        {
+          op: "comment.create",
+          commentId: "cmt_e2e_1",
+          author: "审阅人",
+          text: "确认已精修",
+          anchorBlockId: p1Id,
+          selector: { mode: "quote", exact: "精修正文" },
+        },
+        {
+          op: "style.upsert",
+          styleId: "Normal",
+          definition: { name: "Normal", kind: "paragraph", run: { fontFamily: "微软雅黑", fontSizePt: 11 } },
+        },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    // 经 v2SessionStore 写回真实 OOXML .docx 压缩包
+    const sess = getDocxV2Session(relPath)!;
+    const patchOpts = peekDocxV2PatchOptions(relPath);
+    expect(patchOpts?.comments).toHaveLength(1);
+    expect(patchOpts?.styleOverrides?.Normal?.fontFamily).toBe("微软雅黑");
+
+    const saved = await patchDocxFromPmJson(sess.baseBytes, sess.pmDoc!, patchOpts);
+
+    // 重新解析落盘后的 .docx，验证内容、持久 ID（段落/表格/图片）与批注 100% 往返无损
+    const parsed2 = await parseDocx(saved.bytes);
+    const { doc: pmDoc2 } = docxModelToPmJson(parsed2);
+
+    const p2 = pmDoc2.content?.find((n) => n.attrs?.blockId === p1Id);
+    const tbl2 = pmDoc2.content?.find((n) => n.attrs?.tableId === tbl1Id);
+    const imgPara2 = pmDoc2.content?.find((n) => n.type === "paragraph" && n.content?.[0]?.type === "image");
+
+    expect(p2).toBeDefined();
+    expect(p2?.content?.map((c) => c.text).join("")).toBe("第一段精修正文");
+    expect(tbl2).toBeDefined();
+    expect(tbl2?.content?.[0]?.content?.[1]?.content?.[0]?.content?.[0]?.text).toBe("更新表头B");
+    expect(imgPara2?.content?.[0]?.attrs?.binderImageId).toBe(img1Id);
+    expect(parsed2.comments?.some((c) => c.text.includes("确认已精修"))).toBe(true);
+
+    clearDocxV2Session(relPath);
   });
 });

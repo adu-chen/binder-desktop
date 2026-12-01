@@ -5,7 +5,7 @@ import { buildEditorExtensions } from "../components/ed/extensions";
 
 /**
  * @GOV
- * codes:    BR-ED-DATA-001-DATA-ED-ED-EDIT-131, BR-ED-DATA-003-DATA-ED-ED-EDIT-131
+ * codes:    BR-ED-DATA-001-DATA-ED-ED-EDIT-144, BR-ED-DATA-003-DATA-ED-ED-EDIT-144
  * type:     DATA
  * chain:    ED-EDIT
  * rules:    BR-ED-DATA-001, BR-ED-DATA-003

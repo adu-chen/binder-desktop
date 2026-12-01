@@ -3,7 +3,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 
 /**
  * @GOV
- * codes:    BR-ED-DATA-001-DATA-ED-ED-EDIT-130, BR-CORE-STATE-001-DATA-ED-ED-EDIT-130
+ * codes:    BR-ED-DATA-001-DATA-ED-ED-EDIT-143, BR-CORE-STATE-001-DATA-ED-ED-EDIT-143
  * type:     DATA
  * chain:    ED-EDIT
  * rules:    BR-ED-DATA-001, BR-CORE-STATE-001
