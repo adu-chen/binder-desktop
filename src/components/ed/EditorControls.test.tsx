@@ -4811,4 +4811,198 @@ describe("EditorToolbar & watermark · 水印样式编辑与 VML 双向解析", 
       watermarkStyle: expect.objectContaining({ color: "#93C5FD" }),
     });
   });
+
+  // covers: BR-ED-DATA-003, BR-DOC-DATA-002
+  it("DOCX 插入下拉支持竖排/90°/270° 文本框，上下文「形状格式」栏支持多角度方向切换与宽高互换", async () => {
+    const { act } = await import("@testing-library/react");
+    const { Editor } = await import("@tiptap/core");
+    const { NodeSelection } = await import("@tiptap/pm/state");
+    const { buildEditorExtensions } = await import("./extensions");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "正文" }] }] },
+    });
+
+    const { rerender } = render(
+      <EditorToolbar
+        editor={editor}
+        zoom={1}
+        onZoomIn={() => undefined}
+        onZoomOut={() => undefined}
+        onZoomReset={() => undefined}
+        paper="A4"
+        orientation="portrait"
+      />,
+    );
+
+    openRibbonTab("插入");
+    fireEvent.click(screen.getByTitle("插入竖排文本框"));
+
+    let tbPos = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "protectedDocxObject" && node.attrs.docxProtectedKind === "textbox") {
+        tbPos = pos;
+        return false;
+      }
+    });
+    expect(tbPos).toBeGreaterThanOrEqual(0);
+    const inserted = editor.state.doc.nodeAt(tbPos)!;
+    expect(inserted.attrs.textDirection).toBe("tbRl");
+    expect(String(inserted.attrs.paperStyle)).toContain("width:96pt");
+    expect(String(inserted.attrs.paperStyle)).toContain("height:240pt");
+
+    // 选中文本框并进入「形状格式」上下文栏，切换为横排（lrTb），验证 textDirection 清除且宽高互换
+    await act(async () => {
+      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, tbPos)));
+    });
+    rerender(
+      <EditorToolbar
+        editor={editor}
+        zoom={1}
+        onZoomIn={() => undefined}
+        onZoomOut={() => undefined}
+        onZoomReset={() => undefined}
+        paper="A4"
+        orientation="portrait"
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "形状格式" }));
+    const dirSelect = screen.getByLabelText("文本框文字方向");
+    fireEvent.change(dirSelect, { target: { value: "lrTb" } });
+    const afterHorz = editor.state.doc.nodeAt(tbPos)!;
+    expect(afterHorz.attrs.textDirection).toBeNull();
+    expect(String(afterHorz.attrs.paperStyle)).toContain("width:320px");
+    expect(String(afterHorz.attrs.paperStyle)).toContain("min-height:128px");
+
+    // 切为旋转 270°（btLr）
+    fireEvent.change(screen.getByLabelText("文本框文字方向"), { target: { value: "btLr" } });
+    expect(editor.state.doc.nodeAt(tbPos)!.attrs.textDirection).toBe("btLr");
+    editor.destroy();
+  });
+
+  // covers: BR-ED-DATA-003, BR-DOC-DATA-002
+  it("PPTX 工具栏支持插入竖排/多角度文本框，并可在开始栏切换文字方向与自动互换宽高", async () => {
+    const { PptxRibbon } = await import("./pptx/PptxRibbon");
+    const onCommitOps = vi.fn();
+    const slideObj = {
+      refId: {
+        slidePart: "ppt/slides/slide1.xml",
+        shapeId: "4",
+        creationId: undefined,
+        groupPath: [],
+        kind: "textbox",
+      },
+      name: "TextBox 4",
+      x: 914400,
+      y: 914400,
+      cx: 3657600,
+      cy: 914400,
+      rot: 0,
+      text: "示例文本",
+      textDirection: null,
+      capabilities: ["move_resize", "delete", "z_order", "edit_text"],
+      objectHash: "abc",
+    };
+    const activeProjSlide = {
+      slideIndex: 0,
+      slidePart: "ppt/slides/slide1.xml",
+      title: "Slide 1",
+      notesText: "",
+      objects: [slideObj],
+    };
+
+    const { rerender } = render(
+      <PptxRibbon
+        fileName="demo.draft.pptx"
+        activeTab="home"
+        onSelectTab={() => undefined}
+        contextTab={null}
+        isDirty={false}
+        saving={false}
+        undoDepth={0}
+        redoDepth={0}
+        slideIndex={0}
+        slideCount={1}
+        activeProjSlide={activeProjSlide}
+        selectedObj={slideObj}
+        zoom={1}
+        leftRailMode="thumbnails"
+        rightDrawerMode="closed"
+        notesOpen={false}
+        pendingReviewCount={0}
+        onSave={() => undefined}
+        onUndo={() => undefined}
+        onRedo={() => undefined}
+        onCommitOps={onCommitOps}
+        onMoveSlide={() => undefined}
+        onClearSelection={() => undefined}
+        onStartSlideshow={() => undefined}
+        onZoomChange={() => undefined}
+        onLeftRailModeChange={() => undefined}
+        onRightDrawerModeChange={() => undefined}
+        onToggleNotes={() => undefined}
+      />,
+    );
+
+    // 展开 PPTX 工具栏托盘，在开始栏切换选中文本框为中文竖排（eaVert），同时互换 cx/cy
+    fireEvent.click(screen.getByTestId("pptx-ribbon-pin-btn"));
+    fireEvent.click(screen.getByTestId("pptx-text-direction-eaVert"));
+    expect(onCommitOps).toHaveBeenCalledWith([
+      { kind: "set_text_style", target: slideObj.refId, textDirection: "eaVert" },
+      {
+        kind: "set_geometry",
+        target: slideObj.refId,
+        x: 914400,
+        y: 914400,
+        cx: 914400,
+        cy: 3657600,
+        rot: 0,
+      },
+    ]);
+
+    // 切换到「插入」栏，插入竖排（旋转 270°）文本框
+    rerender(
+      <PptxRibbon
+        fileName="demo.draft.pptx"
+        activeTab="insert"
+        onSelectTab={() => undefined}
+        contextTab={null}
+        isDirty={false}
+        saving={false}
+        undoDepth={0}
+        redoDepth={0}
+        slideIndex={0}
+        slideCount={1}
+        activeProjSlide={activeProjSlide}
+        selectedObj={slideObj}
+        zoom={1}
+        leftRailMode="thumbnails"
+        rightDrawerMode="closed"
+        notesOpen={false}
+        pendingReviewCount={0}
+        onSave={() => undefined}
+        onUndo={() => undefined}
+        onRedo={() => undefined}
+        onCommitOps={onCommitOps}
+        onMoveSlide={() => undefined}
+        onClearSelection={() => undefined}
+        onStartSlideshow={() => undefined}
+        onZoomChange={() => undefined}
+        onLeftRailModeChange={() => undefined}
+        onRightDrawerModeChange={() => undefined}
+        onToggleNotes={() => undefined}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("pptx-insert-textbox-vert270"));
+    expect(onCommitOps).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        kind: "insert_textbox",
+        slidePart: "ppt/slides/slide1.xml",
+        cx: 914400,
+        cy: 4114800,
+        textDirection: "vert270",
+      }),
+    ]);
+  });
 });

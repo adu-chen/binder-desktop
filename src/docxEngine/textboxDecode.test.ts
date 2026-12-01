@@ -95,4 +95,84 @@ describe("DrawingML textbox vs shape decoding", () => {
     expect(outXml).toContain('prst="roundRect"');
     expect(outXml).toContain("已修改的第二行");
   });
+
+  // covers: BR-DOC-DATA-002, BR-ED-DATA-003
+  it("supports vertical and multi-angle textbox roundtrip across VML and DrawingML (tbRl / tbRlV / btLr / lrTb)", async () => {
+    const baseBytes = await buildDocxWithTextboxAndShape();
+    const parsed0 = await parseDocx(baseBytes);
+    const { doc: doc0 } = docxModelToPmJson(parsed0);
+
+    // 1) 仅切换既有 DrawingML 文本框的文字方向（不改文本内容），必须触发写回 <wps:bodyPr vert="eaVert"/>
+    const dirOnlyEdited = structuredClone(doc0);
+    dirOnlyEdited.content![0].attrs = { ...dirOnlyEdited.content![0].attrs, textDirection: "tbRl" };
+    const patchedDml = await patchDocxFromPmJson(baseBytes, dirOnlyEdited);
+    const dmlZip = await JSZip.loadAsync(patchedDml.bytes);
+    const dmlXml = await dmlZip.file("word/document.xml")!.async("string");
+    expect(dmlXml).toContain('<wps:bodyPr vert="eaVert"/>');
+    const reopenedDml = await parseDocx(patchedDml.bytes);
+    expect(reopenedDml.blocks[0]?.textboxes?.[0]?.textDirection).toBe("tbRl");
+    const pmReopenedDml = docxModelToPmJson(reopenedDml).doc;
+    expect(pmReopenedDml.content?.[0]?.attrs?.textDirection).toBe("tbRl");
+
+    // 2) 新建三种多角度 Binder 竖排 VML 文本框（tbRl / tbRlV / btLr），写回后重新解析与解码必须完整保留方向
+    const withNewVerticalBoxes = structuredClone(pmReopenedDml);
+    withNewVerticalBoxes.content = [
+      ...(withNewVerticalBoxes.content ?? []),
+      {
+        type: "protectedDocxObject",
+        attrs: {
+          docxProtected: "1",
+          docxProtectedKind: "textbox",
+          binderAuthored: "1",
+          editLayout: "1",
+          textDirection: "tbRl",
+          paperStyle: "width:96pt; height:240pt; min-height:240pt",
+        },
+        content: [{ type: "protectedDocxLine", content: [{ type: "protectedDocxRun", attrs: { slot: 0 }, content: [{ type: "text", text: "中文竖排文本框" }] }] }],
+      },
+      {
+        type: "protectedDocxObject",
+        attrs: {
+          docxProtected: "1",
+          docxProtectedKind: "textbox",
+          binderAuthored: "1",
+          editLayout: "1",
+          textDirection: "tbRlV",
+          paperStyle: "width:96pt; height:240pt; min-height:240pt",
+        },
+        content: [{ type: "protectedDocxLine", content: [{ type: "protectedDocxRun", attrs: { slot: 0 }, content: [{ type: "text", text: "旋转九十度文本框" }] }] }],
+      },
+      {
+        type: "protectedDocxObject",
+        attrs: {
+          docxProtected: "1",
+          docxProtectedKind: "textbox",
+          binderAuthored: "1",
+          editLayout: "1",
+          textDirection: "btLr",
+          paperStyle: "width:96pt; height:240pt; min-height:240pt",
+        },
+        content: [{ type: "protectedDocxLine", content: [{ type: "protectedDocxRun", attrs: { slot: 0 }, content: [{ type: "text", text: "旋转二百七十度文本框" }] }] }],
+      },
+    ];
+    const patchedVml = await patchDocxFromPmJson(patchedDml.bytes, withNewVerticalBoxes);
+    const vmlZip = await JSZip.loadAsync(patchedVml.bytes);
+    const vmlXml = await vmlZip.file("word/document.xml")!.async("string");
+    expect(vmlXml).toContain('layout-flow:vertical-ideographic;mso-layout-flow-alt:top-to-bottom');
+    expect(vmlXml).toContain('layout-flow:vertical;mso-layout-flow-alt:top-to-bottom');
+    expect(vmlXml).toContain('layout-flow:vertical;mso-layout-flow-alt:bottom-to-top');
+
+    const reopenedVml = await parseDocx(patchedVml.bytes);
+    const pmVml = docxModelToPmJson(reopenedVml).doc;
+    const textboxes = (pmVml.content ?? []).filter(
+      (n) => n.type === "protectedDocxObject" && n.attrs?.docxProtectedKind === "textbox",
+    );
+    expect(textboxes.map((t) => t.attrs?.textDirection)).toEqual(["tbRl", "tbRl", "tbRlV", "btLr"]);
+    // PRV TextboxDisplay 也正确携带 VML 解析得到的 textDirection
+    const vmlDisplayDirs = reopenedVml.blocks
+      .flatMap((b) => b.textboxes ?? [])
+      .map((tb) => tb.textDirection)
+      .filter(Boolean);
+    expect(vmlDisplayDirs).toEqual(["tbRl", "tbRl", "tbRlV", "btLr"]);
+  });
 });

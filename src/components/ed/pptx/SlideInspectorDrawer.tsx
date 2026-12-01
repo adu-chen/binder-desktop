@@ -412,7 +412,7 @@ export function SlideInspectorDrawer({
                 const key = objectKey(obj);
                 const label = obj.name || `文本框 ${idx + 1}`;
                 return (
-                  <label
+                  <div
                     key={key}
                     style={{
                       display: "flex",
@@ -428,7 +428,60 @@ export function SlideInspectorDrawer({
                           : "0.5px solid var(--rule, #e5e7eb)",
                     }}
                   >
-                    <span style={{ fontWeight: 600 }}>{label}</span>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                      <span style={{ fontWeight: 600 }}>{label}</span>
+                      <select
+                        aria-label={`${label} 文字方向`}
+                        value={
+                          obj.textDirection === "eaVert" ||
+                          obj.textDirection === "vert" ||
+                          obj.textDirection === "vert270"
+                            ? obj.textDirection
+                            : "horz"
+                        }
+                        onFocus={() => onSelectKey(key)}
+                        onChange={(e) => {
+                          const nextDir = e.target.value;
+                          if (
+                            nextDir !== "horz" &&
+                            nextDir !== "eaVert" &&
+                            nextDir !== "vert" &&
+                            nextDir !== "vert270"
+                          ) {
+                            return;
+                          }
+                          const wasVertical = Boolean(obj.textDirection && obj.textDirection !== "horz");
+                          const willBeVertical = nextDir !== "horz";
+                          const ops: PptxOp[] = [
+                            { kind: "set_text_style", target: obj.refId, textDirection: nextDir },
+                          ];
+                          if (wasVertical !== willBeVertical && obj.capabilities.includes("move_resize")) {
+                            ops.push({
+                              kind: "set_geometry",
+                              target: obj.refId,
+                              x: obj.x,
+                              y: obj.y,
+                              cx: Math.max(365_760, obj.cy),
+                              cy: Math.max(365_760, obj.cx),
+                              rot: obj.rot,
+                            });
+                          }
+                          onCommitOps(ops);
+                        }}
+                        style={{
+                          fontSize: "11px",
+                          padding: "1px 4px",
+                          borderRadius: "4px",
+                          border: "0.5px solid var(--rule, #d1d5db)",
+                          background: "var(--bg-card, #ffffff)",
+                        }}
+                      >
+                        <option value="horz">横排</option>
+                        <option value="eaVert">竖排（中文）</option>
+                        <option value="vert">旋转 90°</option>
+                        <option value="vert270">旋转 270°</option>
+                      </select>
+                    </div>
                     <textarea
                       aria-label={`编辑 ${label}`}
                       rows={Math.max(2, Math.min(8, (obj.text ?? "").split("\n").length + 1))}
@@ -457,7 +510,7 @@ export function SlideInspectorDrawer({
                         border: "0.5px solid var(--rule, #d1d5db)",
                       }}
                     />
-                  </label>
+                  </div>
                 );
               })}
 

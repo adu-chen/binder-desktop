@@ -73,6 +73,7 @@ struct SlideObjectProjectionDto {
     cy: i64,
     rot: i64,
     text: Option<String>,
+    text_direction: Option<String>,
     capabilities: Vec<String>,
     object_hash: String,
 }
@@ -88,6 +89,7 @@ impl From<SlideObjectProjection> for SlideObjectProjectionDto {
             cy: o.cy,
             rot: o.rot,
             text: o.text,
+            text_direction: o.text_direction,
             capabilities: o.capabilities,
             object_hash: o.object_hash,
         }
@@ -181,6 +183,8 @@ pub(crate) enum PptxOpDto {
         line_spacing: Option<f32>,
         #[serde(default)]
         vertical_align: Option<String>,
+        #[serde(default)]
+        text_direction: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     InsertPicture {
@@ -213,6 +217,8 @@ pub(crate) enum PptxOpDto {
         cx: i64,
         cy: i64,
         text: String,
+        #[serde(default)]
+        text_direction: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     InsertShape {
@@ -460,6 +466,7 @@ pub(crate) fn resolve_dto_ops(
                 bullet,
                 line_spacing,
                 vertical_align,
+                text_direction,
             } => PptxOp::SetTextStyle {
                 target: target.into(),
                 font_size_pt,
@@ -473,6 +480,7 @@ pub(crate) fn resolve_dto_ops(
                 bullet,
                 line_spacing,
                 vertical_align,
+                text_direction,
             },
             PptxOpDto::InsertPicture {
                 slide_part,
@@ -576,6 +584,7 @@ pub(crate) fn resolve_dto_ops(
                 cx,
                 cy,
                 text,
+                text_direction,
             } => PptxOp::InsertTextbox {
                 slide_part,
                 x,
@@ -583,6 +592,7 @@ pub(crate) fn resolve_dto_ops(
                 cx,
                 cy,
                 text,
+                text_direction,
             },
             PptxOpDto::InsertShape {
                 slide_part,

@@ -203,6 +203,7 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
   const [tbHeightPt, setTbHeightPt] = useState("96");
   const [tbBorderColor, setTbBorderColor] = useState("#111827");
   const [tbBgColor, setTbBgColor] = useState("#FFFFFF");
+  const [tbTextDirection, setTbTextDirection] = useState<"lrTb" | "tbRl" | "tbRlV" | "btLr">("lrTb");
 
   const node = editor && pos !== null ? editor.state.doc.nodeAt(pos) : null;
   useEffect(() => {
@@ -228,11 +229,15 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
     } else if (node.type.name === "protectedDocxObject" && node.attrs.docxProtectedKind === "textbox") {
       const style = String(node.attrs.paperStyle ?? "");
       const wMatch = style.match(/width:\s*(\d+)/i);
-      const hMatch = style.match(/min-height:\s*(\d+)/i);
+      const hMatch = style.match(/(?:min-)?height:\s*(\d+)/i);
       const bcMatch = style.match(/border-color:\s*(#[0-9a-f]{6})/i);
       const bgMatch = style.match(/background:\s*(#[0-9a-f]{6})/i);
-      setTbWidthPt(wMatch?.[1] ?? "240");
-      setTbHeightPt(hMatch?.[1] ?? "96");
+      const dirRaw = node.attrs.textDirection;
+      const dir: "lrTb" | "tbRl" | "tbRlV" | "btLr" =
+        dirRaw === "tbRl" || dirRaw === "tbRlV" || dirRaw === "btLr" ? dirRaw : "lrTb";
+      setTbTextDirection(dir);
+      setTbWidthPt(wMatch?.[1] ?? (dir === "lrTb" ? "240" : "96"));
+      setTbHeightPt(hMatch?.[1] ?? (dir === "lrTb" ? "96" : "240"));
       setTbBorderColor(bcMatch?.[1] ?? "#111827");
       setTbBgColor(bgMatch?.[1] ?? "#FFFFFF");
     } else if (node.type.name === "table") {
@@ -342,18 +347,53 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
       )}
       {node.type.name === "protectedDocxObject" && node.attrs.docxProtectedKind === "textbox" && (
         <div className="ed-object-props-form">
-          <label>宽度(pt)<input aria-label="文本框宽度" type="number" min="80" max="500" value={tbWidthPt} onChange={e => setTbWidthPt(e.target.value)} /></label>
+          <label>
+            文字方向
+            <select
+              aria-label="文本框文字方向"
+              value={tbTextDirection}
+              onChange={(e) => {
+                const nextDir = e.target.value;
+                if (nextDir !== "lrTb" && nextDir !== "tbRl" && nextDir !== "tbRlV" && nextDir !== "btLr") return;
+                const wasVertical = tbTextDirection !== "lrTb";
+                const willBeVertical = nextDir !== "lrTb";
+                if (wasVertical !== willBeVertical) {
+                  setTbWidthPt(tbHeightPt);
+                  setTbHeightPt(tbWidthPt);
+                }
+                setTbTextDirection(nextDir);
+              }}
+            >
+              <option value="lrTb">横排</option>
+              <option value="tbRl">竖排（中文）</option>
+              <option value="tbRlV">旋转 90°</option>
+              <option value="btLr">旋转 270°</option>
+            </select>
+          </label>
+          <label>宽度(pt)<input aria-label="文本框宽度" type="number" min="48" max="500" value={tbWidthPt} onChange={e => setTbWidthPt(e.target.value)} /></label>
           <label>最小高度(pt)<input aria-label="文本框高度" type="number" min="40" max="600" value={tbHeightPt} onChange={e => setTbHeightPt(e.target.value)} /></label>
           <label>边框颜色<input aria-label="文本框边框颜色" type="color" value={tbBorderColor} onChange={e => setTbBorderColor(e.target.value)} /></label>
           <label>背景底色<input aria-label="文本框背景底色" type="color" value={tbBgColor} onChange={e => setTbBgColor(e.target.value)} /></label>
           <button
             type="button"
             onClick={() => {
-              const paperStyle = `width:${Math.max(80, Number(tbWidthPt) || 240)}pt; min-height:${Math.max(40, Number(tbHeightPt) || 96)}pt; border-color:${tbBorderColor}; background:${tbBgColor}`;
-              const tr = editor.state.tr;
-              if (updateObjectAttrs(tr, pos, { paperStyle })) {
-                editor.view.dispatch(tr);
-              }
+              const isVertical = tbTextDirection !== "lrTb";
+              const wPt = Math.max(48, Number(tbWidthPt) || (isVertical ? 96 : 240));
+              const hPt = Math.max(40, Number(tbHeightPt) || (isVertical ? 240 : 96));
+              const paperStyle = isVertical
+                ? `width:${wPt}pt; height:${hPt}pt; min-height:${hPt}pt; border-color:${tbBorderColor}; background:${tbBgColor}`
+                : `width:${wPt}pt; min-height:${hPt}pt; border-color:${tbBorderColor}; background:${tbBgColor}`;
+              const fresh = editor.state.doc.nodeAt(pos);
+              if (!fresh || fresh.type.name !== "protectedDocxObject") return;
+              editor.view.dispatch(
+                editor.state.tr
+                  .setMeta("allowProtectedMutation", true)
+                  .setNodeMarkup(pos, undefined, {
+                    ...fresh.attrs,
+                    paperStyle,
+                    textDirection: tbTextDirection === "lrTb" ? null : tbTextDirection,
+                  }),
+              );
             }}
           >
             应用文本框样式

@@ -1419,6 +1419,8 @@ export interface TextboxDisplay {
   nowrap?: boolean
   /** vertical anchoring of the text body (wps:bodyPr anchor="ctr|b"), display-only */
   vAlign?: 'center' | 'bottom'
+  /** text flow direction inside textbox (wps:bodyPr/@vert or VML v:textbox layout-flow) */
+  textDirection?: 'lrTb' | 'tbRl' | 'tbRlV' | 'btLr'
   /** default text color from the shape style's a:fontRef (hex without '#'); a run's own color wins */
   textColor?: string
   /**

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Slide, SlideElement, SlideSize } from "../../../pptxEngine";
 import type {
   PptxOp,
@@ -56,6 +56,20 @@ function resolveInlineEditorStyle(
           ? "justify"
           : "left";
 
+  const vert = textBody?.vert ?? obj.textDirection ?? undefined;
+  const writingMode: React.CSSProperties["writingMode"] =
+    vert === "eaVert" || vert === "vert" || vert === "wordArtVert"
+      ? "vertical-rl"
+      : vert === "vert270"
+        ? "sideways-lr"
+        : undefined;
+  const textOrientation: React.CSSProperties["textOrientation"] =
+    vert === "vert"
+      ? "sideways"
+      : vert === "eaVert" || vert === "wordArtVert"
+        ? "mixed"
+        : undefined;
+
   return {
     fontFamily,
     fontSize: `${fontSizePx}px`,
@@ -63,6 +77,8 @@ function resolveInlineEditorStyle(
     fontStyle: firstRun?.italic ? "italic" : "normal",
     color,
     textAlign,
+    writingMode,
+    textOrientation,
     background: isLightColor(color) ? "#0f172a" : "#ffffff",
   };
 }
@@ -120,6 +136,7 @@ export function SlideCanvasStage({
   selectedKey,
   showRulers = false,
   showGrid = false,
+  ribbonOverlayHeight = 0,
   pendingAiCard,
   onSelectKey,
   onCommitOps,
@@ -135,6 +152,7 @@ export function SlideCanvasStage({
   selectedKey: string | null;
   showRulers?: boolean;
   showGrid?: boolean;
+  ribbonOverlayHeight?: number;
   pendingAiCard?: {
     diffId: string;
     opCount: number;
@@ -146,7 +164,21 @@ export function SlideCanvasStage({
   onAcceptAiCard?: (diffId: string) => void;
   onRejectAiCard?: (diffId: string) => void;
 }) {
+  const scrollSectionRef = useRef<HTMLElement | null>(null);
+  const prevOverlayHeightRef = useRef(0);
   const stageRef = useRef<HTMLDivElement | null>(null);
+
+  // 覆盖式 Ribbon 开合时同步补偿滚动位置：画布内容视觉位置不跳动，且向上滚动可露出被盖住的页首与标尺。
+  useLayoutEffect(() => {
+    const prev = prevOverlayHeightRef.current;
+    const next = ribbonOverlayHeight;
+    if (Math.abs(prev - next) < 0.5) return;
+    const sc = scrollSectionRef.current;
+    if (sc) {
+      sc.scrollTop = Math.max(0, sc.scrollTop + (next - prev));
+    }
+    prevOverlayHeightRef.current = next;
+  }, [ribbonOverlayHeight]);
   const [interaction, setInteraction] = useState<InteractionState | null>(null);
   const [multiSelectedKeys, setMultiSelectedKeys] = useState<string[]>([]);
   const [editingKey, setEditingKey] = useState<string | null>(null);
@@ -331,6 +363,7 @@ export function SlideCanvasStage({
 
   return (
     <section
+      ref={scrollSectionRef}
       aria-label="幻灯片画布"
       onClick={() => {
         onSelectKey(null);
@@ -341,12 +374,25 @@ export function SlideCanvasStage({
         flex: 1,
         overflow: "auto",
         display: "flex",
-        justifyContent: "center",
-        alignItems: "flex-start",
+        flexDirection: "column",
+        alignItems: "center",
         padding: "28px 24px",
+        boxSizing: "border-box",
         background: "var(--canvas-bg, #edeae4)",
       }}
     >
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          flexShrink: 0,
+          minHeight: ribbonOverlayHeight > 0 ? `calc(100% + ${ribbonOverlayHeight}px)` : undefined,
+        }}
+      >
+        {ribbonOverlayHeight > 0 && (
+          <div style={{ height: ribbonOverlayHeight, flexShrink: 0 }} aria-hidden="true" />
+        )}
       <div
         ref={stageRef}
         data-testid="pptx-canvas-stage"
@@ -864,6 +910,7 @@ export function SlideCanvasStage({
             />
           )}
         </div>
+      </div>
       </div>
     </section>
   );

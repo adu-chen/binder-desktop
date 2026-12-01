@@ -2131,6 +2131,10 @@ function extractTextboxes(
       box.insetBottomPx = inset('bIns')
       if (attrs['anchor'] === 'b') box.vAlign = 'bottom'
       else if (attrs['anchor'] === 'ctr') box.vAlign = 'center'
+      const vert = attrs['vert']
+      if (vert === 'eaVert' || vert === 'wordArtVert') box.textDirection = 'tbRl'
+      else if (vert === 'vert') box.textDirection = 'tbRlV'
+      else if (vert === 'vert270' || vert === 'mongolianVert') box.textDirection = 'btLr'
     }
     for (const content of contents)
       box.paras.push(...txbxContentParas(content, ctx, opts?.docOffset))
@@ -2673,6 +2677,17 @@ function extractTextboxes(
       if (stroke && shapeAttrs['stroked'] !== 'f') box.borderColor = stroke
       // canvas textboxes: VML strokes default to on/black, and Word draws them
       else if (!stroke && shapeAttrs['stroked'] !== 'f' && scale) box.borderColor = '000000'
+      const vmlTxbx = findChild(shape, 'v:textbox')
+      const vmlTxbxStyle = attrsOf(vmlTxbx ?? {})['style'] ?? ''
+      if (vmlTxbxStyle) {
+        if (/mso-layout-flow-alt\s*:\s*bottom-to-top/i.test(vmlTxbxStyle)) {
+          box.textDirection = 'btLr'
+        } else if (/layout-flow\s*:\s*vertical-ideographic/i.test(vmlTxbxStyle)) {
+          box.textDirection = 'tbRl'
+        } else if (/layout-flow\s*:\s*vertical\b/i.test(vmlTxbxStyle)) {
+          box.textDirection = 'tbRlV'
+        }
+      }
       // absolutely positioned VML shape: leaves the flow like a wp:anchor box
       // (page banners stack at full height otherwise, tdf 1194 family).
       // Canvas (v:group) children float at their scaled group coordinates.

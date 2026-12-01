@@ -1108,6 +1108,10 @@ export function EditorToolbar({
   onExport,
   docPath = null,
   onOpenExternal,
+  onCut,
+  onCopy,
+  onPaste,
+  onPastePlain,
   onInsertNote,
   onNavigateNote,
   onShowNotesArea,
@@ -1181,6 +1185,10 @@ export function EditorToolbar({
   onExport?: (format: ExportFormat) => Promise<{ ok: boolean; message?: string }>;
   docPath?: string | null;
   onOpenExternal?: (options?: OpenExternalOptions) => Promise<{ ok: boolean; message?: string }>;
+  onCut?: () => void;
+  onCopy?: () => void;
+  onPaste?: () => void;
+  onPastePlain?: () => void;
   onInsertNote?: (kind: "footnote" | "endnote") => void;
   onNavigateNote?: (kind: "footnote" | "endnote", dir: "next" | "prev") => void;
   onShowNotesArea?: () => void;
@@ -3291,6 +3299,112 @@ export function EditorToolbar({
               <div ref={ribbonScrollRef} className="ed-rb-scroll">
                 {activeRibbon === "start" && (
                   <>
+                    <RibbonGroup label="文档与历史">
+                      <div className="ed-rb-row">
+                        <RibbonBigButton
+                          icon="save"
+                          label="保存"
+                          title="保存当前文档 (⌘S)"
+                          disabled={saveState === "saving"}
+                          onClick={() => { void saveCurrent(); }}
+                        />
+                        <div className="ed-rb-stack">
+                          {onExport && exportTargets.some((f) => f !== "pdf") ? (
+                            <RibbonMenu icon="export" label="转换" title="转换并导出为其他格式">
+                              <div className="ed-rb-menu-list" role="menu" aria-label="转换格式">
+                                {exportTargets.filter((f) => f !== "pdf").map((format) => (
+                                  <button
+                                    key={format}
+                                    type="button"
+                                    className="ed-rb-menu-item"
+                                    disabled={exportState === "exporting"}
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={(e) => {
+                                      e.currentTarget.closest("details")?.removeAttribute("open");
+                                      void exportCurrent(format);
+                                    }}
+                                  >
+                                    <span className="ed-rb-menu-glyph"><ToolIcon name="export" size={14} /></span>
+                                    <span>转换为 {format.toUpperCase()}</span>
+                                  </button>
+                                ))}
+                                {exportMessage && (
+                                  <span className={`ed-rb-menu-state ${exportState}`} role="status">{exportMessage}</span>
+                                )}
+                              </div>
+                            </RibbonMenu>
+                          ) : null}
+                          {onExport && exportTargets.includes("pdf") && (
+                            <RibbonMedButton
+                              icon="print"
+                              label="打印"
+                              title="打印 / 输出 PDF (⌘P)"
+                              onClick={() => { void onExport("pdf"); }}
+                            />
+                          )}
+                        </div>
+                        {!isPlainText && !isSourceView && (
+                          <div className="ed-rb-stack">
+                            <RibbonMedButton
+                              icon="undo"
+                              label="撤销"
+                              title="撤销 (⌘Z)"
+                              disabled={!editor || !canRunEdCommand(editor, "undo")}
+                              onClick={() => runEdCommand(editor, "undo")}
+                            />
+                            <RibbonMedButton
+                              icon="redo"
+                              label="重做"
+                              title="重做 (⇧⌘Z)"
+                              disabled={!editor || !canRunEdCommand(editor, "redo")}
+                              onClick={() => runEdCommand(editor, "redo")}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </RibbonGroup>
+
+                    {onPaste && !isSourceView && !isPlainText && (
+                      <RibbonGroup label="剪贴板">
+                        <div className="ed-rb-row">
+                          <RibbonMenu icon="paste" label="粘贴" title="粘贴 (⌘V)，下拉选择粘贴方式" big>
+                            <div className="ed-rb-menu-list" role="menu" aria-label="粘贴方式">
+                              <button
+                                type="button"
+                                className="ed-rb-menu-item"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={(e) => {
+                                  e.currentTarget.closest("details")?.removeAttribute("open");
+                                  onPaste();
+                                }}
+                              >
+                                <span className="ed-rb-menu-glyph"><ToolIcon name="paste" size={14} /></span>
+                                <span>粘贴（保留格式）</span>
+                              </button>
+                              {onPastePlain && (
+                                <button
+                                  type="button"
+                                  className="ed-rb-menu-item"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                    onPastePlain();
+                                  }}
+                                >
+                                  <span className="ed-rb-menu-glyph"><ToolIcon name="clear" size={14} /></span>
+                                  <span>粘贴为纯文本</span>
+                                </button>
+                              )}
+                            </div>
+                          </RibbonMenu>
+                          <div className="ed-rb-stack">
+                            <RibbonMedButton icon="copy" label="复制" title="复制 (⌘C)" onClick={() => onCopy?.()} />
+                            <RibbonMedButton icon="cut" label="剪切" title="剪切 (⌘X)" onClick={() => onCut?.()} />
+                          </div>
+                        </div>
+                      </RibbonGroup>
+                    )}
+
                     <RibbonGroup label="快捷格式">
                       <div className="ed-rb-stack-compact">
                         {isDocx && (

@@ -539,6 +539,10 @@ function tryDecodeTextBoxBlock(block: Block, allocBlockId: () => string): JSONCo
   const rawLines = extractParagraphTextsFromXml(txbxInner);
   const nonEmptyOrOne = rawLines.length ? rawLines : [""];
   const vShapeOpen = /<v:shape\b([^>]*)>/.exec(xml)?.[1] ?? "";
+  const vTextboxOpen = /<v:textbox\b([^>]*)>/i.exec(xml)?.[1] ?? "";
+  const vTextboxStyle = /\bstyle="([^"]+)"/i.exec(vTextboxOpen)?.[1] ?? "";
+  const wpsBodyPrOpen = /<wps:bodyPr\b([^>]*)>/i.exec(xml)?.[1] ?? "";
+  const wpsVert = /\bvert="([^"]+)"/i.exec(wpsBodyPrOpen)?.[1] ?? "";
   const vStrokeTag = /<v:stroke\b([^>]*)\/?>/i.exec(xml)?.[1] ?? "";
   const styleRaw = /\bstyle="([^"]+)"/.exec(vShapeOpen)?.[1] ?? "";
   const dmlExt = /<a:ext\b[^>]*\bcx="(\d+)"[^>]*\bcy="(\d+)"/.exec(xml)
@@ -610,6 +614,23 @@ function tryDecodeTextBoxBlock(block: Block, allocBlockId: () => string): JSONCo
     };
   });
 
+  const decodedTextDirection: "lrTb" | "tbRl" | "tbRlV" | "btLr" | undefined =
+    tbDisplay?.textDirection && tbDisplay.textDirection !== "lrTb"
+      ? tbDisplay.textDirection
+      : wpsVert === "eaVert" || wpsVert === "wordArtVert"
+        ? "tbRl"
+        : wpsVert === "vert"
+          ? "tbRlV"
+          : wpsVert === "vert270" || wpsVert === "mongolianVert"
+            ? "btLr"
+            : /mso-layout-flow-alt\s*:\s*bottom-to-top/i.test(vTextboxStyle)
+              ? "btLr"
+              : /layout-flow\s*:\s*vertical-ideographic/i.test(vTextboxStyle)
+                ? "tbRl"
+                : /layout-flow\s*:\s*vertical\b/i.test(vTextboxStyle)
+                  ? "tbRlV"
+                  : undefined;
+
   const layout = extractOoxmlLayoutFromXml(xml);
   return {
     type: "protectedDocxObject",
@@ -622,6 +643,7 @@ function tryDecodeTextBoxBlock(block: Block, allocBlockId: () => string): JSONCo
       editLayout: "1",
       fallback: "",
       paperStyle: styleParts.join("; "),
+      ...(decodedTextDirection ? { textDirection: decodedTextDirection } : {}),
       ...(layout.ooxmlWrap ? { ooxmlWrap: layout.ooxmlWrap } : {}),
       ...(layout.layoutOffsetX !== undefined ? { layoutOffsetX: layout.layoutOffsetX } : {}),
       ...(layout.layoutOffsetY !== undefined ? { layoutOffsetY: layout.layoutOffsetY } : {}),

@@ -163,7 +163,15 @@ export const ProtectedDocxObject = Node.create({
         ...dataAttribute("data-docx-revision-model"),
         renderHTML: (attrs) => attrs.revisionModel ? { "data-docx-revision-model": attrs.revisionModel } : {},
       },
-      paperStyle: presentationStyle(["width", "min-height", "background-color", "border-color", "border-width", "border-style", "border-radius"]),
+      textDirection: {
+        default: null,
+        parseHTML: (el) => el.getAttribute("data-text-direction"),
+        renderHTML: (attrs) =>
+          attrs.textDirection && attrs.textDirection !== "lrTb"
+            ? { "data-text-direction": attrs.textDirection }
+            : {},
+      },
+      paperStyle: presentationStyle(["width", "height", "min-height", "background-color", "border-color", "border-width", "border-style", "border-radius"]),
     };
   },
 
@@ -350,15 +358,25 @@ export const ProtectedDocxObject = Node.create({
             let nextH = startH;
             const applyPreview = (ev: PointerEvent) => {
               if (ev.pointerId !== down.pointerId) return;
+              const vertical = current.attrs.textDirection === "tbRl"
+                || current.attrs.textDirection === "tbRlV"
+                || current.attrs.textDirection === "btLr";
               if (/[ew]/.test(gripEdge)) {
                 const dx = (ev.clientX - startX) * (gripEdge.includes("w") ? -1 : 1);
-                nextW = Math.max(80, Math.min(800, Math.round(startW + dx)));
-                body.style.width = `${nextW}px`;
+                nextW = Math.max(48, Math.min(800, Math.round(startW + dx)));
+                if (vertical) {
+                  body.style.minWidth = `${nextW}px`;
+                } else {
+                  body.style.width = `${nextW}px`;
+                }
               }
               if (/[ns]/.test(gripEdge)) {
                 const dy = (ev.clientY - startY) * (gripEdge.includes("n") ? -1 : 1);
                 nextH = Math.max(40, Math.min(800, Math.round(startH + dy)));
                 body.style.minHeight = `${nextH}px`;
+                if (vertical) {
+                  body.style.height = `${nextH}px`;
+                }
               }
             };
             const cleanup = () => {
@@ -376,7 +394,7 @@ export const ProtectedDocxObject = Node.create({
             };
             grip.onlostpointercapture = () => {
               cleanup();
-              body.style.cssText = current.attrs.paperStyle;
+              view.update(storage.presentations);
             };
             grip.onpointerup = (up) => {
               if (up.pointerId !== down.pointerId) return;
@@ -386,15 +404,19 @@ export const ProtectedDocxObject = Node.create({
               if (typeof pos !== "number") return;
               const fresh = editor.state.doc.nodeAt(pos);
               if (!fresh || fresh.type.name !== "protectedDocxObject") return;
+              const vertical = fresh.attrs.textDirection === "tbRl"
+                || fresh.attrs.textDirection === "tbRlV"
+                || fresh.attrs.textDirection === "btLr";
               const decls = String(fresh.attrs.paperStyle ?? "")
                 .split(";")
                 .map((s) => s.trim())
                 .filter(Boolean)
                 .filter((d) => {
                   const k = d.split(":")[0]?.trim().toLowerCase();
-                  return k !== "width" && k !== "min-height";
+                  return k !== "width" && k !== "height" && k !== "min-height";
                 });
               decls.push(`width:${nextW}px`, `min-height:${nextH}px`);
+              if (vertical) decls.push(`height:${nextH}px`);
               editor.view.dispatch(
                 editor.state.tr
                   .setMeta("allowProtectedMutation", true)
@@ -429,6 +451,10 @@ export const ProtectedDocxObject = Node.create({
       const view = {
         update(presentations: ReadonlyMap<string, string>) {
           dom.dataset.docxProtectedKind = current.attrs.docxProtectedKind ?? "";
+          const textDir = typeof current.attrs.textDirection === "string" ? current.attrs.textDirection.trim() : "";
+          const isVertical = textDir === "tbRl" || textDir === "tbRlV" || textDir === "btLr";
+          if (isVertical) dom.dataset.textDirection = textDir;
+          else delete dom.dataset.textDirection;
           const wrapMode = typeof current.attrs.ooxmlWrap === "string" ? current.attrs.ooxmlWrap.trim() : "";
           if (wrapMode) dom.dataset.ooxmlWrap = wrapMode;
           else delete dom.dataset.ooxmlWrap;
@@ -443,6 +469,14 @@ export const ProtectedDocxObject = Node.create({
           }
           if (editable) {
             body.style.cssText = current.attrs.paperStyle;
+            if (textbox && isVertical) {
+              // 竖排文本框：显式 height 决定每列折行长度，min-width 保留最小宽度并允许列增多时平滑扩展
+              const resolvedHeight = body.style.height || body.style.minHeight || "240pt";
+              const resolvedWidth = body.style.width || "96pt";
+              body.style.height = resolvedHeight;
+              body.style.minWidth = resolvedWidth;
+              body.style.width = "auto";
+            }
             return;
           }
           dom.setAttribute("aria-label", "原生对象，可整块选中");

@@ -6,6 +6,13 @@ import type {
   SlideProjection,
 } from "../../../services/docServicePptx";
 import { ToolIcon, type ToolIconName } from "../editorToolbarIcons";
+import { CANVAS_BG_PRESETS, setCanvasBg, useCanvasBg } from "../../../store/edViewPrefsStore";
+import {
+  isBrowserOpenablePath,
+  listOpenApps,
+  type OpenAppCandidate,
+  type OpenExternalOptions,
+} from "../../../services/prvService";
 import { ZOOM, formatZoom } from "../zoom";
 import type {
   PptxContextTab,
@@ -473,6 +480,9 @@ function PptxFontSizeCombo({
  * - 32px 极简顶栏 Chrome（对齐 DOCX .ed-rb-top：保存/导出/打印/本地打开 + 7 常驻 & 4 暖锈红动态上下文标签 + 右侧放映/备注/图层/属性/折叠图钉）
  * - 84px 暖纸托盘（--bg-page）+ 独立纯白分组卡片（.ed-rb-group）+ 毛玻璃下拉与色板
  */
+/** 视图级固定态记忆（跨标签卸载重挂保持 PPTX 工具栏固定，与其他格式独立）。 */
+let persistedPptxRibbonPinned = false;
+
 export function PptxRibbon({
   fileName,
   activeTab,
@@ -513,9 +523,12 @@ export function PptxRibbon({
   onOpenFindReplace,
   onOpenChartDataModal,
   onPrint,
+  relPath,
   onOpenExternal,
+  onRibbonOverlayHeightChange,
 }: {
   fileName: string;
+  relPath?: string;
   activeTab: PptxRibbonTab | PptxContextTab;
   onSelectTab: (tab: PptxRibbonTab | PptxContextTab) => void;
   contextTab: PptxContextTab | null;
@@ -555,11 +568,34 @@ export function PptxRibbon({
   onOpenFindReplace?: () => void;
   onOpenChartDataModal?: () => void;
   onPrint?: () => void;
-  onOpenExternal?: () => Promise<{ ok: boolean; message?: string }>;
+  onOpenExternal?: (options?: OpenExternalOptions) => Promise<{ ok: boolean; message?: string }>;
+  onRibbonOverlayHeightChange?: (height: number) => void;
 }) {
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const [hoverGrid, setHoverGrid] = useState<{ r: number; c: number }>({ r: 3, c: 4 });
-  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
+  const [ribbonOpen, setRibbonOpen] = useState(() => persistedPptxRibbonPinned);
+  const [ribbonPinned, setRibbonPinned] = useState(() => persistedPptxRibbonPinned);
+  const canvasBg = useCanvasBg();
+  const canvasBgLabel = CANVAS_BG_PRESETS.find((p) => p.hex.toUpperCase() === canvasBg.toUpperCase())?.label ?? canvasBg;
+  const ribbonRootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const root = ribbonRootRef.current;
+    if (!root || !onRibbonOverlayHeightChange) return;
+    const report = () => {
+      const tray = root.querySelector<HTMLElement>(".ed-rb-ribbon:not([hidden])");
+      onRibbonOverlayHeightChange(tray ? tray.getBoundingClientRect().height : 0);
+    };
+    report();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(report) : null;
+    const tray = root.querySelector<HTMLElement>(".ed-rb-ribbon");
+    if (tray && ro) ro.observe(tray);
+    window.addEventListener("resize", report);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", report);
+    };
+  }, [ribbonOpen, onRibbonOverlayHeightChange]);
   const [localOpenState, setLocalOpenState] = useState<"idle" | "opening" | "done" | "error">("idle");
   const [localOpenMessage, setLocalOpenMessage] = useState("");
   const [currentFontFamily, setCurrentFontFamily] = useState("微软雅黑");
@@ -578,6 +614,9 @@ export function PptxRibbon({
   const fontFamilyMenuRef = useRef<HTMLDetailsElement | null>(null);
   const lineSpacingMenuRef = useRef<HTMLDetailsElement | null>(null);
   const vAlignMenuRef = useRef<HTMLDetailsElement | null>(null);
+  const textDirMenuRef = useRef<HTMLDetailsElement | null>(null);
+  const insertTextboxMenuRef = useRef<HTMLDetailsElement | null>(null);
+  const shapeTextDirMenuRef = useRef<HTMLDetailsElement | null>(null);
   const shapeGalleryMenuRef = useRef<HTMLDetailsElement | null>(null);
   const slideSizeMenuRef = useRef<HTMLDetailsElement | null>(null);
   const variantMenuRef = useRef<HTMLDetailsElement | null>(null);
@@ -589,17 +628,103 @@ export function PptxRibbon({
   const [tableFirstRow, setTableFirstRow] = useState(true);
   const [tableBandRow, setTableBandRow] = useState(true);
 
-  // 保留 undo/redo 签名兼容（快捷键 ⌘Z / ⇧⌘Z 由 PptxEditor 处理）
-  void undoDepth;
-  void redoDepth;
-  void onUndo;
-  void onRedo;
+  // 保留 undo/redo 签名兼容（快捷键 ⌘Z / ⇧⌘Z 由 PptxEditor 处理）；工具坞按钮复用同一回调与深度。
+  const canCopyObj = Boolean(selectedObj && selectedObj.text);
+  const canCutObj = Boolean(selectedObj && selectedObj.text && selectedObj.capabilities.includes("delete"));
+  const copySelectedText = async (): Promise<boolean> => {
+    if (!selectedObj?.text) return false;
+    try {
+      await navigator.clipboard?.writeText(selectedObj.text);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const handleCopyObj = async () => {
+    const ok = await copySelectedText();
+    setLocalOpenState(ok ? "done" : "error");
+    setLocalOpenMessage(ok ? "已复制对象文本" : "复制失败");
+    window.setTimeout(() => { setLocalOpenState("idle"); setLocalOpenMessage(""); }, 2400);
+  };
+  const handleCutObj = async () => {
+    if (!selectedObj || !canCutObj) return;
+    if (await copySelectedText()) {
+      onClearSelection();
+      onCommitOps([{ kind: "delete_object", target: selectedObj.refId }]);
+    }
+  };
+  const handlePasteText = async () => {
+    if (!activeProjSlide) return;
+    try {
+      const text = (await navigator.clipboard?.readText())?.trim();
+      if (!text) return;
+      const size = slideSize ?? { cx: 12192000, cy: 6858000 };
+      const cx = Math.round(size.cx * 0.5);
+      const cy = Math.round(size.cy * 0.2);
+      onCommitOps([
+        {
+          kind: "insert_textbox",
+          slidePart: activeProjSlide.slidePart,
+          x: Math.round((size.cx - cx) / 2),
+          y: Math.round((size.cy - cy) / 2),
+          cx,
+          cy,
+          text,
+        },
+      ]);
+    } catch {
+      setLocalOpenState("error");
+      setLocalOpenMessage("读取剪贴板失败");
+      window.setTimeout(() => { setLocalOpenState("idle"); setLocalOpenMessage(""); }, 2400);
+    }
+  };
 
-  const handleOpenExternal = async () => {
+  const [openApps, setOpenApps] = useState<OpenAppCandidate[]>([]);
+  const [browserOpenSupported, setBrowserOpenSupported] = useState(() => isBrowserOpenablePath(relPath ?? fileName));
+  const [openAppsLoaded, setOpenAppsLoaded] = useState(false);
+
+  useEffect(() => {
+    setOpenApps([]);
+    setOpenAppsLoaded(false);
+    setBrowserOpenSupported(isBrowserOpenablePath(relPath ?? fileName));
+  }, [relPath, fileName]);
+
+  const loadOpenApps = async () => {
+    const targetPath = relPath ?? fileName;
+    if (!targetPath || openAppsLoaded) return;
+    setOpenAppsLoaded(true);
+    try {
+      const res = await listOpenApps(targetPath);
+      setOpenApps(res.apps ?? []);
+      setBrowserOpenSupported(Boolean(res.browserSupported));
+    } catch {
+      setOpenApps([]);
+      setBrowserOpenSupported(isBrowserOpenablePath(targetPath));
+    }
+  };
+
+  const copyFilePath = async () => {
+    const targetPath = relPath ?? fileName;
+    if (!targetPath) return;
+    try {
+      await navigator.clipboard?.writeText(targetPath);
+      setLocalOpenState("done");
+      setLocalOpenMessage("已复制文件路径");
+      window.setTimeout(() => {
+        setLocalOpenState("idle");
+        setLocalOpenMessage("");
+      }, 2400);
+    } catch {
+      setLocalOpenState("error");
+      setLocalOpenMessage("复制路径失败");
+    }
+  };
+
+  const handleOpenExternal = async (options?: OpenExternalOptions) => {
     if (!onOpenExternal || localOpenState === "opening") return;
     setLocalOpenState("opening");
     setLocalOpenMessage("");
-    const res = await onOpenExternal();
+    const res = await onOpenExternal(options);
     setLocalOpenState(res.ok ? "done" : "error");
     setLocalOpenMessage(res.message ?? (res.ok ? "已在本地打开" : "本地打开失败"));
     window.setTimeout(() => {
@@ -638,6 +763,50 @@ export function PptxRibbon({
     const next = Math.max(8, Math.min(144, currentFontSizePt + delta));
     setCurrentFontSizePt(next);
     onCommitOps([{ kind: "set_text_style", target: selectedObj.refId, fontSizePt: next }]);
+  };
+
+  const commitTextDirection = (nextDir: "horz" | "eaVert" | "vert" | "vert270") => {
+    if (!selectedObj?.capabilities.includes("edit_text")) return;
+    const prevVert = selectedObj.textDirection;
+    const wasVertical = Boolean(prevVert && prevVert !== "horz");
+    const willBeVertical = nextDir !== "horz";
+    const ops: PptxOp[] = [
+      { kind: "set_text_style", target: selectedObj.refId, textDirection: nextDir },
+    ];
+    if (wasVertical !== willBeVertical && selectedObj.capabilities.includes("move_resize")) {
+      const nextCx = Math.max(365_760, Math.min(slideSize.cx - selectedObj.x, selectedObj.cy));
+      const nextCy = Math.max(365_760, Math.min(slideSize.cy - selectedObj.y, selectedObj.cx));
+      ops.push({
+        kind: "set_geometry",
+        target: selectedObj.refId,
+        x: selectedObj.x,
+        y: selectedObj.y,
+        cx: nextCx,
+        cy: nextCy,
+        rot: selectedObj.rot,
+      });
+    }
+    onCommitOps(ops);
+  };
+
+  const insertPptxTextBox = (
+    textDirection: "horz" | "eaVert" | "vert" | "vert270" = "horz",
+    text?: string,
+  ) => {
+    if (!activeProjSlide) return;
+    const isVertical = textDirection !== "horz";
+    onCommitOps([
+      {
+        kind: "insert_textbox",
+        slidePart: activeProjSlide.slidePart,
+        x: 914400,
+        y: 914400,
+        cx: isVertical ? 914400 : 4572000,
+        cy: isVertical ? 4114800 : 914400,
+        text: text ?? (isVertical ? "竖排文本框" : "点击输入文本"),
+        ...(isVertical ? { textDirection } : {}),
+      },
+    ]);
   };
 
   const centerObject = (axis: "h" | "v") => {
@@ -720,8 +889,51 @@ export function PptxRibbon({
   const objHeightCm = selectedObj ? (selectedObj.cy / EMU_PER_CM).toFixed(1) : "0.0";
   const objRotDeg = selectedObj ? Math.round((selectedObj.rot ?? 0) / 60_000) : 0;
 
+  useEffect(() => {
+    if (!ribbonOpen || ribbonPinned) return;
+    const onOutsideMouseDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Node && ribbonRootRef.current?.contains(target)) return;
+      setRibbonOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setRibbonOpen(false);
+    };
+    document.addEventListener("mousedown", onOutsideMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onOutsideMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [ribbonOpen, ribbonPinned]);
+
+  const handleSelectRibbonTab = (tab: PptxRibbonTab | PptxContextTab) => {
+    if (ribbonOpen && activeTab === tab && !ribbonPinned) {
+      setRibbonOpen(false);
+      return;
+    }
+    onSelectTab(tab);
+    setRibbonOpen(true);
+  };
+
+  const toggleRibbonPin = () => {
+    if (ribbonPinned) {
+      persistedPptxRibbonPinned = false;
+      setRibbonPinned(false);
+      setRibbonOpen(false);
+    } else {
+      persistedPptxRibbonPinned = true;
+      setRibbonPinned(true);
+      setRibbonOpen(true);
+    }
+  };
+
+  const visibleContextTab: PptxContextTab | null =
+    contextTab ?? (activeTab in CONTEXT_LABELS ? (activeTab as PptxContextTab) : null);
+
   return (
     <div
+      ref={ribbonRootRef}
       className="ed-toolbar ed-rb pptx-ribbon"
       role="toolbar"
       aria-label="演示文稿专业功能区"
@@ -729,7 +941,7 @@ export function PptxRibbon({
     >
       {/* Row 1: 32px Minimal Top Chrome (exact visual parity with DOCX EditorToolbar .ed-rb-top) */}
       <div className="ed-rb-top">
-        <div className="ed-rb-quick" aria-label="演示文稿工具" style={{ overflow: "visible" }}>
+        <div className="ed-rb-quick" aria-label="演示文稿工具">
           <button
             type="button"
             className="ed-rb-icon-btn"
@@ -831,37 +1043,31 @@ export function PptxRibbon({
               key={t.id}
               type="button"
               role="tab"
-              aria-selected={activeTab === t.id}
+              aria-selected={ribbonOpen && activeTab === t.id}
               data-testid={`pptx-ribbon-tab-${t.id}`}
-              className={`ed-rb-tab${activeTab === t.id ? " active" : ""}`}
-              onClick={() => {
-                onSelectTab(t.id);
-                if (ribbonCollapsed) setRibbonCollapsed(false);
-              }}
+              className={`ed-rb-tab${ribbonOpen && activeTab === t.id ? " active" : ""}`}
+              onClick={() => handleSelectRibbonTab(t.id)}
             >
               {t.label}
               {t.id === "review" && pendingReviewCount > 0 ? ` (${pendingReviewCount})` : ""}
             </button>
           ))}
-          {contextTab && (
+          {visibleContextTab && (
             <button
-              key={contextTab}
+              key={visibleContextTab}
               type="button"
               role="tab"
-              aria-selected={activeTab === contextTab}
-              data-testid={`pptx-ribbon-tab-${contextTab}`}
-              className={`ed-rb-tab contextual${activeTab === contextTab ? " active" : ""}`}
-              onClick={() => {
-                onSelectTab(contextTab);
-                if (ribbonCollapsed) setRibbonCollapsed(false);
-              }}
+              aria-selected={ribbonOpen && activeTab === visibleContextTab}
+              data-testid={`pptx-ribbon-tab-${visibleContextTab}`}
+              className={`ed-rb-tab contextual${ribbonOpen && activeTab === visibleContextTab ? " active" : ""}`}
+              onClick={() => handleSelectRibbonTab(visibleContextTab)}
             >
-              ✦ {CONTEXT_LABELS[contextTab]}
+              ✦ {CONTEXT_LABELS[visibleContextTab]}
             </button>
           )}
         </div>
 
-        <div className="ed-rb-top-right" style={{ gap: "3px", flexShrink: 0 }}>
+        <div className="ed-rb-top-right" style={{ gap: "3px" }}>
           <button
             type="button"
             className="ed-rb-med"
@@ -913,23 +1119,120 @@ export function PptxRibbon({
           </button>
           <button
             type="button"
-            className="ed-rb-icon-btn"
+            className={`ed-rb-pin${ribbonPinned ? " active" : ""}`}
             data-testid="pptx-ribbon-pin-btn"
-            aria-pressed={!ribbonCollapsed}
-            aria-label={ribbonCollapsed ? "展开功能区" : "折叠功能区"}
-            title={ribbonCollapsed ? "展开功能区" : "折叠功能区"}
-            onClick={() => setRibbonCollapsed((v) => !v)}
+            aria-pressed={ribbonPinned}
+            aria-label={ribbonPinned ? "取消固定工具栏" : "固定工具栏"}
+            title={ribbonPinned ? "取消固定并收起工具栏" : "固定工具栏"}
+            onClick={toggleRibbonPin}
           >
             <ToolIcon name="pin" size={14} />
           </button>
         </div>
       </div>
 
-      {/* Row 2: 84px Warm-Paper Tray + White Card Groups (Scheme C, exact DOCX parity) */}
-      {!ribbonCollapsed && (
-        <div className="ed-rb-scroll" style={{ background: "var(--bg-page)" }}>
+      {/* Row 2: 64px Warm-Paper Overlay Tray + White Card Groups (Scheme C, exact DOCX parity) */}
+      <div className="ed-rb-ribbon" hidden={!ribbonOpen}>
+        {ribbonOpen && (
+          <div className="ed-rb-scroll" style={{ background: "var(--bg-page)" }}>
           {activeTab === "home" && (
             <>
+              <RibbonGroup label="文档与历史">
+                <button
+                  type="button"
+                  className="ed-rb-big"
+                  data-testid="pptx-home-save-btn"
+                  disabled={saving}
+                  title="保存当前演示文稿 (⌘S)"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={onSave}
+                >
+                  <ToolIcon name="save" size={20} />
+                  <span>保存</span>
+                </button>
+                <div className="ed-rb-stack">
+                  <button
+                    type="button"
+                    className="ed-rb-med"
+                    data-testid="pptx-home-print-btn"
+                    disabled={!onPrint}
+                    title="打印 / 输出 PDF (⌘P)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onPrint?.()}
+                  >
+                    <ToolIcon name="print" size={14} />
+                    <span>打印</span>
+                  </button>
+                </div>
+                <div className="ed-rb-stack">
+                  <button
+                    type="button"
+                    className="ed-rb-med"
+                    data-testid="pptx-home-undo-btn"
+                    disabled={undoDepth <= 0}
+                    title="撤销 (⌘Z)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={onUndo}
+                  >
+                    <ToolIcon name="undo" size={14} />
+                    <span>撤销</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-rb-med"
+                    data-testid="pptx-home-redo-btn"
+                    disabled={redoDepth <= 0}
+                    title="重做 (⇧⌘Z)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={onRedo}
+                  >
+                    <ToolIcon name="redo" size={14} />
+                    <span>重做</span>
+                  </button>
+                </div>
+              </RibbonGroup>
+
+              <RibbonGroup label="剪贴板">
+                <button
+                  type="button"
+                  className="ed-rb-big"
+                  data-testid="pptx-home-paste-btn"
+                  disabled={!activeProjSlide}
+                  title="粘贴剪贴板文本为新文本框"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void handlePasteText()}
+                >
+                  <ToolIcon name="paste" size={20} />
+                  <span>粘贴</span>
+                </button>
+                <div className="ed-rb-stack">
+                  <button
+                    type="button"
+                    className="ed-rb-med"
+                    data-testid="pptx-home-copy-btn"
+                    disabled={!canCopyObj}
+                    title="复制所选对象的文本"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => void handleCopyObj()}
+                  >
+                    <ToolIcon name="copy" size={14} />
+                    <span>复制</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-rb-med"
+                    data-testid="pptx-home-cut-btn"
+                    disabled={!canCutObj}
+                    title="剪切所选对象（复制文本并删除对象）"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => void handleCutObj()}
+                  >
+                    <ToolIcon name="cut" size={14} />
+                    <span>剪切</span>
+                  </button>
+                </div>
+              </RibbonGroup>
+
               <RibbonGroup label="幻灯片">
                 <button
                   type="button"
@@ -1310,6 +1613,52 @@ export function PptxRibbon({
                             }}
                           >
                             {va.label}
+                          </button>
+                        ))}
+                      </div>
+                    </details>
+                    <details
+                      ref={textDirMenuRef}
+                      className="ed-rb-menu"
+                      style={
+                        !selectedObj?.capabilities.includes("edit_text")
+                          ? { opacity: 0.4, pointerEvents: "none" }
+                          : undefined
+                      }
+                    >
+                      <summary
+                        title="文字方向"
+                        aria-label="文字方向"
+                        data-testid="pptx-text-direction-trigger"
+                        onMouseDown={(e) => e.preventDefault()}
+                        style={{ display: "inline-flex", alignItems: "center", gap: "2px", height: "24px", padding: "0 4px" }}
+                      >
+                        <ToolIcon name="textBox" size={14} />
+                        <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
+                      </summary>
+                      <div
+                        className="ed-rb-menu-panel"
+                        style={{ flexDirection: "column", alignItems: "stretch", width: "120px" }}
+                      >
+                        {(
+                          [
+                            { id: "horz", label: "横排" },
+                            { id: "eaVert", label: "竖排（中文）" },
+                            { id: "vert", label: "旋转 90°" },
+                            { id: "vert270", label: "旋转 270°" },
+                          ] as const
+                        ).map((dir) => (
+                          <button
+                            key={dir.id}
+                            type="button"
+                            className="ed-tb-btn"
+                            data-testid={`pptx-text-direction-${dir.id}`}
+                            onClick={() => {
+                              commitTextDirection(dir.id);
+                              if (textDirMenuRef.current) textDirMenuRef.current.open = false;
+                            }}
+                          >
+                            {dir.label}
                           </button>
                         ))}
                       </div>
@@ -1802,28 +2151,48 @@ export function PptxRibbon({
               </RibbonGroup>
 
               <RibbonGroup label="文本">
-                <button
-                  type="button"
-                  className="ed-rb-big"
-                  disabled={!activeProjSlide}
-                  onClick={() =>
-                    activeProjSlide &&
-                    onCommitOps([
-                      {
-                        kind: "insert_textbox",
-                        slidePart: activeProjSlide.slidePart,
-                        x: 914400,
-                        y: 914400,
-                        cx: 4572000,
-                        cy: 914400,
-                        text: "点击输入文本",
-                      },
-                    ])
-                  }
+                <details
+                  ref={insertTextboxMenuRef}
+                  className="ed-rb-menu"
+                  style={!activeProjSlide ? { opacity: 0.4, pointerEvents: "none" } : undefined}
                 >
-                  <ToolIcon name="textBox" size={20} />
-                  <span>文本框</span>
-                </button>
+                  <summary
+                    className="ed-rb-big"
+                    title="插入文本框（横排 / 竖排）"
+                    aria-label="插入文本框（横排 / 竖排）"
+                    data-testid="pptx-insert-textbox-menu"
+                    onMouseDown={(e) => e.preventDefault()}
+                  >
+                    <ToolIcon name="textBox" size={20} />
+                    <span>文本框 ▾</span>
+                  </summary>
+                  <div
+                    className="ed-rb-menu-panel"
+                    style={{ flexDirection: "column", alignItems: "stretch", width: "148px" }}
+                  >
+                    {(
+                      [
+                        { id: "horz", label: "横向文本框", testId: "pptx-insert-textbox-horz" },
+                        { id: "eaVert", label: "竖排文本框（中文）", testId: "pptx-insert-textbox-eaVert" },
+                        { id: "vert", label: "竖排文本框（旋转 90°）", testId: "pptx-insert-textbox-vert" },
+                        { id: "vert270", label: "竖排文本框（旋转 270°）", testId: "pptx-insert-textbox-vert270" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className="ed-tb-btn"
+                        data-testid={opt.testId}
+                        onClick={() => {
+                          insertPptxTextBox(opt.id);
+                          if (insertTextboxMenuRef.current) insertTextboxMenuRef.current.open = false;
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </details>
               </RibbonGroup>
             </>
           )}
@@ -2275,6 +2644,128 @@ export function PptxRibbon({
                   <span>{notesOpen ? "隐藏备注" : "显示备注"}</span>
                 </button>
               </RibbonGroup>
+              {onOpenExternal && (
+                <RibbonGroup label="外部打开">
+                  <button
+                    type="button"
+                    className="ed-rb-big"
+                    data-testid="pptx-review-open-external-btn"
+                    disabled={localOpenState === "opening"}
+                    title="使用本机推荐应用打开当前演示文稿"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => void handleOpenExternal({ target: "auto" })}
+                  >
+                    <ToolIcon name="openExternal" size={20} />
+                    <span>本地打开</span>
+                  </button>
+                  <details
+                    className="ed-rb-menu big"
+                    onToggle={(e) => {
+                      if (e.currentTarget.open) void loadOpenApps();
+                    }}
+                  >
+                    <summary
+                      title="选择外部打开方式（默认应用 / 浏览器 / 其他本机工具 / 访达定位）"
+                      aria-label="打开方式"
+                      onMouseDown={(e) => e.preventDefault()}
+                    >
+                      <ToolIcon name="layers" size={20} />
+                      <span>打开方式<span className="ed-rb-menu-caret" aria-hidden="true">▾</span></span>
+                    </summary>
+                    <div className="ed-rb-menu-panel" role="menu" aria-label="外部打开方式">
+                      <div className="ed-rb-menu-list">
+                        <button
+                          type="button"
+                          className="ed-rb-menu-item"
+                          disabled={localOpenState === "opening"}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={(e) => {
+                            e.currentTarget.closest("details")?.removeAttribute("open");
+                            void handleOpenExternal({ target: "default" });
+                          }}
+                        >
+                          <span className="ed-rb-menu-glyph"><ToolIcon name="openExternal" size={14} /></span>
+                          <span>默认应用打开</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ed-rb-menu-item"
+                          disabled={!browserOpenSupported || localOpenState === "opening"}
+                          title={browserOpenSupported ? "使用系统默认浏览器打开" : "PPTX 等非网页格式不支持浏览器直接打开"}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={(e) => {
+                            e.currentTarget.closest("details")?.removeAttribute("open");
+                            void handleOpenExternal({ target: "browser" });
+                          }}
+                        >
+                          <span className="ed-rb-menu-glyph"><ToolIcon name="link" size={14} /></span>
+                          <span>在浏览器中打开{!browserOpenSupported ? "（不支持）" : ""}</span>
+                        </button>
+                        <div className="ed-rb-menu-sep" role="separator" />
+                        <div className="ed-rb-menu-section-label">本机已安装应用</div>
+                        {openApps.length > 0 ? (
+                          openApps.map((app) => (
+                            <button
+                              key={app.id}
+                              type="button"
+                              className="ed-rb-menu-item"
+                              disabled={localOpenState === "opening"}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={(e) => {
+                                e.currentTarget.closest("details")?.removeAttribute("open");
+                                void handleOpenExternal({ target: "app", appName: app.id });
+                              }}
+                            >
+                              <span className="ed-rb-menu-glyph"><ToolIcon name="layers" size={14} /></span>
+                              <span>用 {app.label} 打开</span>
+                            </button>
+                          ))
+                        ) : (
+                          <span className="ed-rb-menu-state">
+                            {openAppsLoaded ? "未检测到其他匹配应用" : "正在探测本机应用…"}
+                          </span>
+                        )}
+                        <div className="ed-rb-menu-sep" role="separator" />
+                        <button
+                          type="button"
+                          className="ed-rb-menu-item"
+                          disabled={localOpenState === "opening"}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={(e) => {
+                            e.currentTarget.closest("details")?.removeAttribute("open");
+                            void handleOpenExternal({ target: "reveal" });
+                          }}
+                        >
+                          <span className="ed-rb-menu-glyph"><ToolIcon name="folder" size={14} /></span>
+                          <span>在访达中显示</span>
+                        </button>
+                        {(relPath || fileName) && (
+                          <button
+                            type="button"
+                            className="ed-rb-menu-item"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={(e) => {
+                              e.currentTarget.closest("details")?.removeAttribute("open");
+                              void copyFilePath();
+                            }}
+                          >
+                            <span className="ed-rb-menu-glyph"><ToolIcon name="copy" size={14} /></span>
+                            <span>复制文件路径</span>
+                          </button>
+                        )}
+                        {localOpenMessage && (
+                          <span
+                            className={`ed-rb-menu-state${localOpenState === "error" ? " error" : localOpenState === "done" ? " success" : ""}`}
+                            role="status"
+                          >
+                            {localOpenMessage}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </details>
+                </RibbonGroup>
+              )}
             </>
           )}
 
@@ -2349,6 +2840,94 @@ export function PptxRibbon({
                     </button>
                   </div>
                 </div>
+              </RibbonGroup>
+              <RibbonGroup label="画布背景">
+                <details className="ed-rb-menu big">
+                  <summary
+                    title={`修改编辑器与预览画布背景色（当前：${canvasBgLabel}，全局共享）`}
+                    aria-label="画布背景色"
+                    onMouseDown={(e) => e.preventDefault()}
+                  >
+                    <ToolIcon name="fillColor" size={20} />
+                    <span>画布背景<span className="ed-rb-menu-caret" aria-hidden="true">▾</span></span>
+                  </summary>
+                  <div className="ed-rb-menu-panel" role="group" aria-label="画布背景预设" style={{ flexDirection: "column", alignItems: "stretch", gap: 6, minWidth: 196 }}>
+                    <div className="ed-rb-menu-list" role="menu">
+                      {CANVAS_BG_PRESETS.map((p) => {
+                        const active = p.hex.toUpperCase() === canvasBg.toUpperCase();
+                        return (
+                          <button
+                            key={p.hex}
+                            type="button"
+                            className={"ed-rb-menu-item" + (active ? " active" : "")}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={(e) => {
+                              setCanvasBg(p.hex);
+                              e.currentTarget.closest("details")?.removeAttribute("open");
+                            }}
+                          >
+                            <span className="ed-rb-dd-swatch" style={{ background: p.hex }} />
+                            <span className="ed-rb-dd-label">{p.label}</span>
+                            <span className="ed-rb-dd-sub">{p.hex}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <label className="ed-rb-row" style={{ gap: 6, padding: "2px 4px", fontSize: 11, color: "var(--ink-3)" }}>
+                      <span>自定义</span>
+                      <input
+                        type="color"
+                        className="ed-rb-color-input"
+                        aria-label="自定义画布背景色"
+                        value={canvasBg}
+                        onChange={(e) => setCanvasBg(e.target.value)}
+                      />
+                      <span style={{ fontFamily: "var(--font-mono)", fontSize: 10 }}>{canvasBg}</span>
+                    </label>
+                  </div>
+                </details>
+              </RibbonGroup>
+              <RibbonGroup label="工具栏">
+                <button
+                  type="button"
+                  className={`ed-rb-big${ribbonPinned ? " active" : ""}`}
+                  aria-pressed={ribbonPinned}
+                  title={ribbonPinned ? "取消固定并收起工具栏" : "固定展开工具栏"}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={toggleRibbonPin}
+                >
+                  <ToolIcon name="pin" size={20} />
+                  <span>{ribbonPinned ? "取消固定" : "固定工具栏"}</span>
+                </button>
+                <details className="ed-rb-menu big">
+                  <summary
+                    title="调出对象与上下文动态工具栏"
+                    aria-label="动态工具栏"
+                    onMouseDown={(e) => e.preventDefault()}
+                  >
+                    <ToolIcon name="layers" size={20} />
+                    <span>动态工具栏<span className="ed-rb-menu-caret" aria-hidden="true">▾</span></span>
+                  </summary>
+                  <div className="ed-rb-menu-panel" role="menu" aria-label="动态工具栏列表">
+                    <div className="ed-rb-menu-list">
+                      {(Object.keys(CONTEXT_LABELS) as PptxContextTab[]).map((tabId) => (
+                        <button
+                          key={tabId}
+                          type="button"
+                          className="ed-rb-menu-item"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={(e) => {
+                            onSelectTab(tabId);
+                            setRibbonOpen(true);
+                            e.currentTarget.closest("details")?.removeAttribute("open");
+                          }}
+                        >
+                          <span>{CONTEXT_LABELS[tabId]}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </details>
               </RibbonGroup>
               <RibbonGroup label="缩放">
                 <div className="ed-rb-seg">
@@ -2563,6 +3142,43 @@ export function PptxRibbon({
                         ]);
                       }}
                     />
+                    <details ref={shapeTextDirMenuRef} className="ed-rb-menu">
+                      <summary
+                        title="文字方向"
+                        aria-label="形状文字方向"
+                        data-testid="pptx-shape-text-direction-trigger"
+                        onMouseDown={(e) => e.preventDefault()}
+                        style={{ display: "inline-flex", alignItems: "center", gap: "2px", height: "24px", padding: "0 4px" }}
+                      >
+                        <ToolIcon name="textBox" size={14} />
+                        <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
+                      </summary>
+                      <div
+                        className="ed-rb-menu-panel"
+                        style={{ flexDirection: "column", alignItems: "stretch", width: "120px" }}
+                      >
+                        {(
+                          [
+                            { id: "horz", label: "横排" },
+                            { id: "eaVert", label: "竖排（中文）" },
+                            { id: "vert", label: "旋转 90°" },
+                            { id: "vert270", label: "旋转 270°" },
+                          ] as const
+                        ).map((dir) => (
+                          <button
+                            key={dir.id}
+                            type="button"
+                            className="ed-tb-btn"
+                            onClick={() => {
+                              commitTextDirection(dir.id);
+                              if (shapeTextDirMenuRef.current) shapeTextDirMenuRef.current.open = false;
+                            }}
+                          >
+                            {dir.label}
+                          </button>
+                        ))}
+                      </div>
+                    </details>
                   </div>
                   <div className="ed-rb-row">
                     {(
@@ -3073,8 +3689,9 @@ export function PptxRibbon({
               </RibbonGroup>
             </>
           )}
-        </div>
-      )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -3402,4 +3402,69 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(tbl.content![1]!.attrs?.repeatHeader).toBe(true);
     expect(tbl.content![2]!.attrs?.repeatHeader).toBeUndefined();
   });
+
+  // covers: BR-ED-DATA-003, BR-DOC-DATA-002
+  it("ProtectedDocxObject 竖排文本框正确渲染 data-text-direction 并维持显式 height 与 min-width 布局语义", async () => {
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./index");
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "protectedDocxObject",
+            attrs: {
+              docxProtected: "1",
+              docxProtectedKind: "textbox",
+              binderAuthored: "1",
+              editLayout: "1",
+              textDirection: "tbRl",
+              paperStyle: "width:96pt; height:240pt; min-height:240pt",
+            },
+            content: [
+              {
+                type: "protectedDocxLine",
+                content: [
+                  {
+                    type: "protectedDocxRun",
+                    attrs: { slot: 0 },
+                    content: [{ type: "text", text: "竖排测试文字" }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const host = editor.view.dom.querySelector<HTMLElement>('[data-docx-protected-kind="textbox"]');
+    expect(host).toBeTruthy();
+    expect(host?.dataset.textDirection).toBe("tbRl");
+    const body = host?.querySelector<HTMLElement>(".ed-protected-object-body");
+    expect(body?.style.height).toBe("240pt");
+    expect(body?.style.minWidth).toBe("96pt");
+    expect(body?.style.width).toBe("auto");
+
+    // 切换为旋转 270°（btLr）再切回横排（null），data-text-direction 同步更新与清除
+    editor.view.dispatch(
+      editor.state.tr
+        .setMeta("allowProtectedMutation", true)
+        .setNodeMarkup(0, undefined, { ...editor.state.doc.nodeAt(0)!.attrs, textDirection: "btLr" }),
+    );
+    expect(host?.dataset.textDirection).toBe("btLr");
+
+    editor.view.dispatch(
+      editor.state.tr
+        .setMeta("allowProtectedMutation", true)
+        .setNodeMarkup(0, undefined, {
+          ...editor.state.doc.nodeAt(0)!.attrs,
+          textDirection: null,
+          paperStyle: "width:240pt; min-height:96pt",
+        }),
+    );
+    expect(host?.dataset.textDirection).toBeUndefined();
+    expect(body?.style.width).toBe("240pt");
+    editor.destroy();
+  });
 });

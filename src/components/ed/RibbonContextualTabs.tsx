@@ -4553,8 +4553,48 @@ export function RibbonContextualPanels({
       const curBorderStyle = curBorderStyleMatch ? curBorderStyleMatch[1].toLowerCase() : "solid";
       const curRadius = curRadiusMatch ? curRadiusMatch[1] : "0";
       const curWrap = String(tbNode.attrs.ooxmlWrap ?? "");
+      const curTextDir: "lrTb" | "tbRl" | "tbRlV" | "btLr" =
+        tbNode.attrs.textDirection === "tbRl" ||
+        tbNode.attrs.textDirection === "tbRlV" ||
+        tbNode.attrs.textDirection === "btLr"
+          ? tbNode.attrs.textDirection
+          : "lrTb";
       const updateTextBoxWrap = (wrapVal: string) => {
         applyRibbonObjectWrap(editor, pos, wrapVal, false);
+      };
+      const updateTextBoxDirection = (nextDir: string) => {
+        const fresh = editor.state.doc.nodeAt(pos);
+        if (!fresh) return;
+        const normalized: "lrTb" | "tbRl" | "tbRlV" | "btLr" =
+          nextDir === "tbRl" || nextDir === "tbRlV" || nextDir === "btLr" ? nextDir : "lrTb";
+        const prevVertical =
+          fresh.attrs.textDirection === "tbRl" ||
+          fresh.attrs.textDirection === "tbRlV" ||
+          fresh.attrs.textDirection === "btLr";
+        const nextVertical = normalized !== "lrTb";
+        let nextStyle = String(fresh.attrs.paperStyle ?? "");
+        const prevW = parseStylePx(nextStyle, "width");
+        const prevH = parseStylePx(nextStyle, "min-height");
+        if (prevVertical !== nextVertical) {
+          // 横排 ↔ 竖排切换时自动互换宽高，确保折行视觉自然
+          const swappedW = prevH !== "" ? `${prevH}px` : nextVertical ? "96pt" : "240pt";
+          const swappedH = prevW !== "" ? `${prevW}px` : nextVertical ? "240pt" : "96pt";
+          nextStyle = patchPaperStyleProp(nextStyle, "width", swappedW);
+          nextStyle = patchPaperStyleProp(nextStyle, "min-height", swappedH);
+          nextStyle = patchPaperStyleProp(nextStyle, "height", nextVertical ? swappedH : null);
+        } else if (nextVertical) {
+          const hVal = prevH !== "" ? `${prevH}px` : "240pt";
+          nextStyle = patchPaperStyleProp(nextStyle, "height", hVal);
+        }
+        editor.view.dispatch(
+          editor.state.tr
+            .setMeta("allowProtectedMutation", true)
+            .setNodeMarkup(pos, undefined, {
+              ...fresh.attrs,
+              paperStyle: nextStyle,
+              textDirection: nextVertical ? normalized : null,
+            }),
+        );
       };
       return (
         <>
@@ -4660,6 +4700,20 @@ export function RibbonContextualPanels({
             <div className="ed-rb-stack">
               <div className="ed-rb-row">
                 <RibbonDropdown
+                  icon="textBox"
+                  title="文本框文字方向"
+                  ariaLabel="文本框文字方向"
+                  value={curTextDir}
+                  width={98}
+                  options={[
+                    { value: "lrTb", label: "横排" },
+                    { value: "tbRl", label: "竖排（中文）" },
+                    { value: "tbRlV", label: "旋转 90°" },
+                    { value: "btLr", label: "旋转 270°" },
+                  ]}
+                  onChange={updateTextBoxDirection}
+                />
+                <RibbonDropdown
                   icon="wrapText"
                   title="文本框文字环绕方式"
                   ariaLabel="文本框文字环绕方式"
@@ -4675,14 +4729,14 @@ export function RibbonContextualPanels({
                   <input
                     type="number"
                     aria-label="文本框宽度"
-                  min={80}
+                  min={48}
                   max={800}
                   style={{ width: 64 }}
                   value={curW}
                   placeholder="自动"
                   onChange={(e) => {
                     const n = Number(e.target.value);
-                    updateTextBoxStyle("width", Number.isFinite(n) && n >= 80 ? `${Math.round(n)}px` : null);
+                    updateTextBoxStyle("width", Number.isFinite(n) && n >= 48 ? `${Math.round(n)}px` : null);
                   }}
                 />
                 <span>px</span>
@@ -4699,7 +4753,15 @@ export function RibbonContextualPanels({
                   placeholder="自动"
                   onChange={(e) => {
                     const n = Number(e.target.value);
-                    updateTextBoxStyle("min-height", Number.isFinite(n) && n >= 40 ? `${Math.round(n)}px` : null);
+                    const nextVal = Number.isFinite(n) && n >= 40 ? `${Math.round(n)}px` : null;
+                    if (curTextDir !== "lrTb") {
+                      updateTextBoxProps([
+                        ["min-height", nextVal],
+                        ["height", nextVal],
+                      ]);
+                    } else {
+                      updateTextBoxStyle("min-height", nextVal);
+                    }
                   }}
                 />
                 <span>px</span>

@@ -30,6 +30,8 @@ export interface SlideObjectRef {
   kind: string;
 }
 
+export type PptxTextDirection = "horz" | "eaVert" | "vert" | "vert270";
+
 export interface SlideObjectProjection {
   refId: SlideObjectRef;
   name: string;
@@ -39,6 +41,7 @@ export interface SlideObjectProjection {
   cy: number;
   rot: number;
   text: string | null;
+  textDirection?: PptxTextDirection | "wordArtVert" | null;
   capabilities: string[];
   objectHash: string;
 }
@@ -95,6 +98,7 @@ export type PptxOp =
       bullet?: "none" | "bullet" | "number";
       lineSpacing?: number;
       verticalAlign?: "t" | "ctr" | "b";
+      textDirection?: PptxTextDirection;
     }
   | {
       kind: "insert_picture";
@@ -108,7 +112,16 @@ export type PptxOp =
       cy: number;
     }
   | { kind: "set_geometry"; target: SlideObjectRef; x: number; y: number; cx: number; cy: number; rot?: number }
-  | { kind: "insert_textbox"; slidePart: string; x: number; y: number; cx: number; cy: number; text: string }
+  | {
+      kind: "insert_textbox";
+      slidePart: string;
+      x: number;
+      y: number;
+      cx: number;
+      cy: number;
+      text: string;
+      textDirection?: PptxTextDirection;
+    }
   | {
       kind: "insert_shape";
       slidePart: string;

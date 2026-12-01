@@ -308,6 +308,7 @@ pub struct SlideObjectProjection {
     pub cy: i64,
     pub rot: i64,
     pub text: Option<String>,
+    pub text_direction: Option<String>,
     pub capabilities: Vec<String>,
     pub object_hash: String,
 }
@@ -391,6 +392,7 @@ pub enum PptxOp {
         bullet: Option<String>,
         line_spacing: Option<f32>,
         vertical_align: Option<String>,
+        text_direction: Option<String>,
     },
     InsertPicture {
         slide_part: String,
@@ -416,6 +418,7 @@ pub enum PptxOp {
         cx: i64,
         cy: i64,
         text: String,
+        text_direction: Option<String>,
     },
     InsertShape {
         slide_part: String,
@@ -1284,6 +1287,13 @@ fn collect_objects(
                 } else {
                     None
                 };
+                let text_direction = child
+                    .path(&["p:txBody", "a:bodyPr"])
+                    .into_iter()
+                    .next()
+                    .and_then(|bp| bp.attr("vert").ok())
+                    .filter(|v| matches!(*v, "eaVert" | "vert" | "vert270" | "wordArtVert"))
+                    .map(|v| v.to_owned());
                 let mut capabilities = vec![
                     "move_resize".to_owned(),
                     "delete".to_owned(),
@@ -1308,6 +1318,7 @@ fn collect_objects(
                     cy,
                     rot,
                     text,
+                    text_direction,
                     capabilities,
                     object_hash,
                 });
@@ -1337,6 +1348,7 @@ fn collect_objects(
                     cy,
                     rot,
                     text: None,
+                    text_direction: None,
                     capabilities: vec![
                         "move_resize".to_owned(),
                         "delete".to_owned(),
@@ -1402,6 +1414,7 @@ fn collect_objects(
                     cy,
                     rot,
                     text: None,
+                    text_direction: None,
                     capabilities,
                     object_hash,
                 });
@@ -1547,6 +1560,7 @@ fn apply_single_op(
             bullet,
             line_spacing,
             vertical_align,
+            text_direction,
         } => {
             op_set_text_style(
                 package,
@@ -1562,6 +1576,7 @@ fn apply_single_op(
                 bullet.as_deref(),
                 *line_spacing,
                 vertical_align.as_deref(),
+                text_direction.as_deref(),
             )?;
             affected.insert(target.slide_part.clone());
         }
@@ -1595,8 +1610,18 @@ fn apply_single_op(
             cx,
             cy,
             text,
+            text_direction,
         } => {
-            op_insert_textbox(package, slide_part, *x, *y, *cx, *cy, text)?;
+            op_insert_textbox(
+                package,
+                slide_part,
+                *x,
+                *y,
+                *cx,
+                *cy,
+                text,
+                text_direction.as_deref(),
+            )?;
             affected.insert(slide_part.clone());
         }
         PptxOp::InsertShape {
@@ -1979,6 +2004,7 @@ fn op_set_slide_size(package: &mut Package, width_emu: i64, height_emu: i64) -> 
     package.set("ppt/presentation.xml".to_owned(), out)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn op_set_text_style(
     package: &mut Package,
     target_ref: &SlideObjectRef,
@@ -1993,6 +2019,7 @@ fn op_set_text_style(
     bullet: Option<&str>,
     line_spacing: Option<f32>,
     vertical_align: Option<&str>,
+    text_direction: Option<&str>,
 ) -> Result<()> {
     if let Some(a) = align {
         if !matches!(a, "l" | "ctr" | "r" | "just") {
@@ -2007,6 +2034,11 @@ fn op_set_text_style(
     if let Some(va) = vertical_align {
         if !matches!(va, "t" | "ctr" | "b") {
             return Err("invalid vertical align (expected t|ctr|b)".into());
+        }
+    }
+    if let Some(td) = text_direction {
+        if !matches!(td, "horz" | "eaVert" | "vert" | "vert270") {
+            return Err("invalid text direction (expected horz|eaVert|vert|vert270)".into());
         }
     }
     if let Some(ls) = line_spacing {
@@ -2035,10 +2067,19 @@ fn op_set_text_style(
 
     let mut edits: Vec<(Range<usize>, Vec<u8>)> = Vec::new();
 
-    if let Some(va) = vertical_align {
+    if vertical_align.is_some() || text_direction.is_some() {
         if let Some(body_pr) = tx_body.path(&["a:bodyPr"]).into_iter().next() {
             let mut attrs = body_pr.attrs.clone();
-            attrs.insert("anchor".to_owned(), va.to_owned());
+            if let Some(va) = vertical_align {
+                attrs.insert("anchor".to_owned(), va.to_owned());
+            }
+            if let Some(td) = text_direction {
+                if td == "horz" {
+                    attrs.remove("vert");
+                } else {
+                    attrs.insert("vert".to_owned(), td.to_owned());
+                }
+            }
             let attr_str: String = attrs
                 .iter()
                 .map(|(k, v)| format!(" {k}=\"{}\"", quick_xml::escape::escape(v)))
@@ -2404,6 +2445,7 @@ fn op_set_geometry(
     package.set(target_ref.slide_part.clone(), out)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn op_insert_textbox(
     package: &mut Package,
     slide_part: &str,
@@ -2412,18 +2454,28 @@ fn op_insert_textbox(
     cx: i64,
     cy: i64,
     text: &str,
+    text_direction: Option<&str>,
 ) -> Result<()> {
     validate_xml_text(text)?;
     if cx <= 0 || cy <= 0 {
         return Err("textbox extent must be positive".into());
     }
+    if let Some(td) = text_direction {
+        if !matches!(td, "horz" | "eaVert" | "vert" | "vert270") {
+            return Err("invalid text direction (expected horz|eaVert|vert|vert270)".into());
+        }
+    }
+    let vert_attr = match text_direction {
+        Some(td) if td != "horz" => format!(" vert=\"{td}\""),
+        _ => String::new(),
+    };
     let xml = package.read(slide_part)?;
     let root = parse(&xml)?;
     let sp_tree = one(root.path(&["p:cSld", "p:spTree"]))?;
     let next_id = max_shape_id(&root) + 1;
     let escaped = quick_xml::escape::escape(text);
     let fragment = format!(
-        "<p:sp><p:nvSpPr><p:cNvPr id=\"{next_id}\" name=\"TextBox {next_id}\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"{x}\" y=\"{y}\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap=\"square\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"zh-CN\" sz=\"1800\"/><a:t>{escaped}</a:t></a:r></a:p></p:txBody></p:sp>"
+        "<p:sp><p:nvSpPr><p:cNvPr id=\"{next_id}\" name=\"TextBox {next_id}\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"{x}\" y=\"{y}\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap=\"square\"{vert_attr}/><a:lstStyle/><a:p><a:r><a:rPr lang=\"zh-CN\" sz=\"1800\"/><a:t>{escaped}</a:t></a:r></a:p></p:txBody></p:sp>"
     );
     let mut out = xml.to_vec();
     let insert_at = sp_tree.inner_span.end;
@@ -4061,6 +4113,7 @@ fn op_apply_deck_uniform_style(
                         None,
                         None,
                         None,
+                        None,
                     )?;
                     changed_this = true;
                 }
@@ -4227,6 +4280,7 @@ mod tests {
                         cx: 4_000_000,
                         cy: 600_000,
                         text: "新增说明文字".into(),
+                        text_direction: None,
                     },
                     PptxOp::InsertShape {
                         slide_part: "ppt/slides/slide1.xml".into(),
@@ -4332,6 +4386,7 @@ mod tests {
                         bullet: Some("bullet".into()),
                         line_spacing: Some(1.5),
                         vertical_align: Some("ctr".into()),
+                        text_direction: None,
                     },
                     PptxOp::InsertPicture {
                         slide_part: "ppt/slides/slide1.xml".into(),
@@ -4946,6 +5001,7 @@ mod tests {
                         bullet: Some("number".into()),
                         line_spacing: Some(1.5),
                         vertical_align: Some("ctr".into()),
+                        text_direction: None,
                     },
                     PptxOp::InsertShape {
                         slide_part: "ppt/slides/slide1.xml".into(),
@@ -5087,5 +5143,101 @@ mod tests {
         let (_, saved) = session.save_snapshot().unwrap();
         let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
         assert!(val.ok, "Phase 3 validator errors: {:?}", val.errors);
+    }
+
+    // covers: BR-DOC-DATA-002, BR-ED-DATA-003, BR-DE-DATA-001
+    #[test]
+    fn vertical_and_multi_angle_textbox_insert_and_direction_switch_roundtrip() {
+        let mut session = Session::create_blank().expect("blank");
+        session
+            .apply_ops(
+                0,
+                &[PptxOp::InsertTextbox {
+                    slide_part: "ppt/slides/slide1.xml".into(),
+                    x: 914_400,
+                    y: 914_400,
+                    cx: 914_400,
+                    cy: 4_114_800,
+                    text: "竖排文本框".into(),
+                    text_direction: Some("eaVert".into()),
+                }],
+            )
+            .expect("insert vertical textbox");
+
+        let proj1 = session.project().expect("proj1");
+        let tb = proj1.slides[0]
+            .objects
+            .iter()
+            .find(|o| o.text.as_deref() == Some("竖排文本框"))
+            .expect("inserted vertical textbox projected");
+        assert_eq!(tb.text_direction.as_deref(), Some("eaVert"));
+
+        let s1 = String::from_utf8(
+            session.live.read("ppt/slides/slide1.xml").unwrap().to_vec(),
+        )
+        .unwrap();
+        assert!(s1.contains(r#"vert="eaVert""#));
+
+        // 切换为旋转 270°（vert270），再切回横排（horz 移除 vert 属性）
+        let tb_ref = tb.ref_id.clone();
+        session
+            .apply_ops(
+                1,
+                &[PptxOp::SetTextStyle {
+                    target: tb_ref.clone(),
+                    font_size_pt: None,
+                    font_family: None,
+                    color_hex: None,
+                    bold: None,
+                    italic: None,
+                    underline: None,
+                    strikethrough: None,
+                    align: None,
+                    bullet: None,
+                    line_spacing: None,
+                    vertical_align: None,
+                    text_direction: Some("vert270".into()),
+                }],
+            )
+            .expect("switch to vert270");
+        let proj2 = session.project().expect("proj2");
+        let tb2 = proj2.slides[0]
+            .objects
+            .iter()
+            .find(|o| o.ref_id.shape_id == tb_ref.shape_id)
+            .unwrap();
+        assert_eq!(tb2.text_direction.as_deref(), Some("vert270"));
+
+        session
+            .apply_ops(
+                2,
+                &[PptxOp::SetTextStyle {
+                    target: tb_ref.clone(),
+                    font_size_pt: None,
+                    font_family: None,
+                    color_hex: None,
+                    bold: None,
+                    italic: None,
+                    underline: None,
+                    strikethrough: None,
+                    align: None,
+                    bullet: None,
+                    line_spacing: None,
+                    vertical_align: None,
+                    text_direction: Some("horz".into()),
+                }],
+            )
+            .expect("switch back to horz");
+        let proj3 = session.project().expect("proj3");
+        let tb3 = proj3.slides[0]
+            .objects
+            .iter()
+            .find(|o| o.ref_id.shape_id == tb_ref.shape_id)
+            .unwrap();
+        assert_eq!(tb3.text_direction, None);
+
+        let (_, saved) = session.save_snapshot().unwrap();
+        let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+        assert!(val.ok, "vertical textbox validator errors: {:?}", val.errors);
     }
 }
