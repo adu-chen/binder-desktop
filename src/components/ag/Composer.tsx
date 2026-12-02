@@ -42,7 +42,27 @@ import {
   type ReferenceTokenAttrs,
 } from "../../services/referencePayload";
 import { DRAG_SESSION_MIME, resolveReferenceDrag } from "../../services/referenceDrag";
-import { ModelConfig } from "./ModelConfig";
+import type { ModelOption } from "../../store/modelStore";
+import { SettingsModal } from "../settings/SettingsModal";
+
+function providerShortTag(provider: string): string {
+  const p = provider.trim().toLowerCase();
+  if (p === "deepseek") return "DS";
+  if (p === "openai") return "OA";
+  if (p === "anthropic") return "AN";
+  if (p === "gemini") return "GM";
+  return (provider.trim().slice(0, 2) || "AI").toUpperCase();
+}
+
+function modelCapabilityBadges(model: ModelOption): string[] {
+  const badges: string[] = [];
+  const ctx = typeof model.limits?.contextWindow === "number" ? model.limits.contextWindow : 0;
+  if (ctx >= 1000) badges.push(`${Math.round(ctx / 1000)}K`);
+  const reasoning = typeof model.capabilities?.reasoning === "string" ? model.capabilities.reasoning : "none";
+  if (reasoning !== "none") badges.push("推理");
+  if (model.capabilities?.vision === true) badges.push("视觉");
+  return badges;
+}
 
 /**
  * @GOV
@@ -345,13 +365,20 @@ export function Composer() {
       if (target instanceof globalThis.Node && modelPopRef.current?.contains(target)) return;
       setModelPop(false);
     };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setModelPop(false);
+    };
     document.addEventListener("mousedown", onDocMouseDown);
-    return () => document.removeEventListener("mousedown", onDocMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [modelPop]);
 
   const refreshPresetCatalog = () => {
     const requestId = ++modelCatalogRequestRef.current;
-    setModelCatalogStatus("正在同步预设模型…");
+    setModelCatalogStatus("正在同步可用模型…");
     void listPresetModels()
       .then((list) => {
         if (modelCatalogRequestRef.current !== requestId) return;
@@ -360,7 +387,15 @@ export function Composer() {
           return;
         }
         modelStore.mergePresetModels(
-          list.map((model) => ({ provider: model.provider, model: model.model, label: model.label, source: "preset" as const })),
+          list.map((model) => ({
+            provider: model.provider,
+            model: model.model,
+            label: model.label,
+            source: "preset" as const,
+            ...(model.driver ? { driver: model.driver } : {}),
+            ...(model.limits ? { limits: model.limits } : {}),
+            ...(model.capabilities ? { capabilities: model.capabilities } : {}),
+          })),
         );
         setModelCatalogStatus("");
       })
@@ -753,50 +788,99 @@ export function Composer() {
 
             <div className="cbar-wrap" ref={modelPopRef}>
               <button
-                className="cbar-btn"
+                type="button"
+                className={`cbar-btn cbar-btn-model${modelPop ? " active" : ""}${!currentModel ? " is-unavailable" : ""}`}
                 title="模型选择"
                 aria-haspopup="menu"
+                aria-expanded={modelPop}
                 onClick={() => {
                   if (!modelPop) refreshPresetCatalog();
                   setModelPop((v) => !v);
                 }}
               >
-                {currentModel?.label ?? `模型不可用：${agentModelKey}`}{" "}
-                {currentModel?.source === "byok" && <span className="label cbar-pop-src">BYOK</span>}{" "}
-                <span className="cbar-caret">▾</span>
+                <svg className="cbar-model-ico" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path
+                    d="M8 2.2l1.25 3.25L12.5 6.7l-3.25 1.25L8 11.2 6.75 7.95 3.5 6.7l3.25-1.25L8 2.2z"
+                    stroke="currentColor"
+                    strokeWidth="1.35"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="cbar-model-name">{currentModel?.label ?? `模型不可用：${agentModelKey}`}</span>
+                {currentModel?.source === "byok" && <span className="cbar-pop-src">BYOK</span>}
+                <svg className="cbar-caret-svg" width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M4.5 6.5L8 10l3.5-3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
               </button>
               {resumingClarification && <span className="label" title="补充说明会沿用原回合模型">续行沿用原模型</span>}
               {modelPop && (
                 <div className="cbar-pop" role="menu">
-                  {modelCatalogStatus && <div className="cbar-pop-item muted" role="status">{modelCatalogStatus}</div>}
-                  {models.map((m) => {
-                    const key = modelKey(m);
-                    return (
-                      <button
-                        key={key}
-                        className={`cbar-pop-item${agentModelKey === key ? " selected" : ""}`}
-                        onClick={() => {
-                          modelStore.setCapabilityPref("agentEdit", { mode: "explicit", modelKey: key });
-                          setModelError("");
-                          setModelPop(false);
-                        }}
-                      >
-                        {agentModelKey === key ? "✓ " : ""}
-                        {m.label}
-                        {m.source === "byok" && <span className="label cbar-pop-src">BYOK</span>}
-                        <span className="label cbar-pop-hint">{key}</span>
-                      </button>
-                    );
-                  })}
-                  <button
-                    className="cbar-pop-item cbar-pop-add"
-                    onClick={() => {
-                      setModelPop(false);
-                      setConfigOpen(true);
-                    }}
-                  >
-                    ＋ 添加模型
-                  </button>
+                  <div className="cbar-pop-hd">
+                    <span className="cbar-pop-hd-title">切换模型</span>
+                    <span className="cbar-pop-hd-count">{models.length} 个可用</span>
+                  </div>
+                  {modelCatalogStatus && (
+                    <div className="cbar-pop-status" role="status">
+                      {modelCatalogStatus}
+                    </div>
+                  )}
+                  <div className="cbar-pop-list">
+                    {models.map((m) => {
+                      const key = modelKey(m);
+                      const isSelected = agentModelKey === key;
+                      const badges = modelCapabilityBadges(m);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isSelected}
+                          className={`cbar-pop-item${isSelected ? " selected" : ""}`}
+                          onClick={() => {
+                            modelStore.setCapabilityPref("agentEdit", { mode: "explicit", modelKey: key });
+                            setModelError("");
+                            setModelPop(false);
+                          }}
+                        >
+                          <span className="cbar-pop-provider" aria-hidden="true">
+                            {providerShortTag(m.provider)}
+                          </span>
+                          <span className="cbar-pop-main">
+                            <span className="cbar-pop-top">
+                              <span className="cbar-pop-label">{m.label}</span>
+                              {m.source === "byok" && <span className="cbar-pop-src">BYOK</span>}
+                              {badges.map((badge) => (
+                                <span key={badge} className="cbar-pop-badge">{badge}</span>
+                              ))}
+                            </span>
+                            <span className="cbar-pop-hint">{key}</span>
+                          </span>
+                          <span className="cbar-pop-check" aria-hidden="true">
+                            {isSelected ? (
+                              <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                                <path d="M3.5 8.3l3 3 6-6.3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                              </svg>
+                            ) : null}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="cbar-pop-foot">
+                    <button
+                      type="button"
+                      className="cbar-pop-add"
+                      onClick={() => {
+                        setModelPop(false);
+                        setConfigOpen(true);
+                      }}
+                    >
+                      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                      </svg>
+                      <span>管理与添加模型</span>
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -843,7 +927,7 @@ export function Composer() {
         </div>
       </div>
 
-      {configOpen && <ModelConfig onClose={() => setConfigOpen(false)} />}
+      {configOpen && <SettingsModal onClose={() => setConfigOpen(false)} initialTab="models" />}
       {modelError && <p role="alert" className="muted">{modelError}</p>}
     </div>
   );

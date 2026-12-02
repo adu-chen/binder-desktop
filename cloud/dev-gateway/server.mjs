@@ -258,9 +258,17 @@ const server = createServer(async (req, res) => {
     return json(res, 200, { ok: true, provider });
   }
 
-  // 预设模型清单（TERM-AG-010，桌面端仅消费；订阅档位映射归正式云 GW/LIC）。
+  // 预设模型清单（TERM-AG-010，桌面端仅消费；仅下发网关已配置密钥或当前会话已配 BYOK 的可用预设模型）。
   if (req.method === 'GET' && req.url === '/models') {
-    return json(res, 200, { models: PRESET_MODELS });
+    const token = extractBearerToken(req, null);
+    const session = token ? verifyToken(token) : null;
+    const activePresets = PRESET_MODELS.filter((entry) => {
+      const envKey = process.env[`GW_${String(entry.provider || '').toUpperCase()}_KEY`];
+      if (typeof envKey === 'string' && envKey.trim().length > 0) return true;
+      if (session?.userId && getByokKey(session.userId, entry.provider)) return true;
+      return false;
+    });
+    return json(res, 200, { models: activePresets });
   }
 
   if (req.method === 'POST' && req.url === '/invoke/stream') {

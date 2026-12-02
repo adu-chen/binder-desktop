@@ -316,4 +316,13 @@ describe("modelStore 能力偏好与来源分层", () => {
     expect(added?.source).toBe("byok");
     expect(modelStore.getSnapshot().selectedKey).toBe(selectedBeforeAdd);
   });
+
+  it("excludes unconfigured non-active preset providers from default catalog", () => {
+    const presets = modelStore.getSnapshot().models.filter((m) => m.source === "preset");
+    expect(presets.map((m) => modelKey(m))).toEqual([
+      "deepseek/deepseek-chat",
+      "deepseek/deepseek-flash",
+      "deepseek/deepseek-reasoner",
+    ]);
+  });
 });

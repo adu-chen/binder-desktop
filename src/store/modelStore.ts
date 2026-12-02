@@ -39,18 +39,44 @@ const DEFAULT_CAPABILITY_PREF: CapabilityPref = {
   build: { mode: "followGlobal" },
 };
 
-/** 本地兜底预设清单（BR-AG-DATA-006：source=preset）；正式清单由云端 GET /models 下发。
- *  保留既有 Chat 默认与已保存选择；Flash 仅在用户显式选择后生效（BR-AG-DATA-007）。 */
+/** 本地兜底预设清单（BR-AG-DATA-006：source=preset）；仅保留默认已生效的 DeepSeek 预设模型，
+ *  其余云端模型由网关 GET /models 按实际可用密钥动态下发，避免展示无法调用的失效预设项。 */
 const DEFAULT_MODELS: ModelOption[] = [
-  { provider: "deepseek", model: "deepseek-chat", label: "DeepSeek Chat", source: "preset" },
-  { provider: "deepseek", model: "deepseek-flash", label: "DeepSeek Flash", source: "preset" },
-  { provider: "deepseek", model: "deepseek-reasoner", label: "DeepSeek Reasoner", source: "preset" },
-  { provider: "openai", model: "gpt-4o-mini", label: "GPT-4o mini", source: "preset" },
-  { provider: "anthropic", model: "claude-sonnet-4-6", label: "Claude Sonnet", source: "preset" },
-  { provider: "gemini", model: "gemini-2.5-pro", label: "Gemini 2.5 Pro", source: "preset" },
+  {
+    provider: "deepseek",
+    model: "deepseek-chat",
+    label: "DeepSeek Chat",
+    source: "preset",
+    limits: { contextWindow: 64_000 },
+    capabilities: { reasoning: "none" },
+  },
+  {
+    provider: "deepseek",
+    model: "deepseek-flash",
+    label: "DeepSeek Flash",
+    source: "preset",
+    limits: { contextWindow: 147_000 },
+    capabilities: { reasoning: "none" },
+  },
+  {
+    provider: "deepseek",
+    model: "deepseek-reasoner",
+    label: "DeepSeek Reasoner",
+    source: "preset",
+    limits: { contextWindow: 96_000 },
+    capabilities: { reasoning: "deepseek_cot" },
+  },
 ];
 
+const UNCONFIGURED_LEGACY_PRESET_KEYS = new Set([
+  "openai/gpt-4o-mini",
+  "anthropic/claude-sonnet-4-6",
+  "gemini/gemini-2.5-pro",
+]);
+
 const LS_MODELS = "binder.ag.models";
+const LS_MODELS_REV = "binder.ag.models.rev";
+const MODELS_CATALOG_REV = "2";
 const LS_SELECTED = "binder.ag.model.selected";
 const LS_CAPABILITY_PREF = "binder.ag.model.capability";
 
@@ -58,34 +84,58 @@ export const modelKey = (m: ModelOption) => `${m.provider}/${m.model}`;
 
 const canPersist = typeof localStorage !== "undefined";
 
-function loadModels(): ModelOption[] {
-  if (!canPersist) return DEFAULT_MODELS;
+function loadModels(): { models: ModelOption[]; migratedLegacy: boolean } {
+  if (!canPersist) return { models: DEFAULT_MODELS, migratedLegacy: false };
   try {
     const raw = localStorage.getItem(LS_MODELS);
-    if (!raw) return DEFAULT_MODELS;
+    if (!raw) return { models: DEFAULT_MODELS, migratedLegacy: false };
     const arr = JSON.parse(raw) as ModelOption[];
-    if (!Array.isArray(arr) || arr.length === 0) return DEFAULT_MODELS;
+    if (!Array.isArray(arr) || arr.length === 0) return { models: DEFAULT_MODELS, migratedLegacy: false };
+    const rev = localStorage.getItem(LS_MODELS_REV);
+    const shouldPruneLegacy = rev !== MODELS_CATALOG_REV;
     // 旧数据无 source 字段 → 归一为 preset（BR-AG-DATA-006 向后兼容读取）。
     const normalized = arr
       .filter((m) => m && typeof m.provider === "string" && typeof m.model === "string")
-      .map((m) => ({ ...m, source: (m.source === "byok" ? "byok" : "preset") as ModelOption["source"] }));
-    return normalized.length ? normalized : DEFAULT_MODELS;
+      .map((m) => ({ ...m, source: (m.source === "byok" ? "byok" : "preset") as ModelOption["source"] }))
+      .filter((m) => {
+        if (!shouldPruneLegacy) return true;
+        if (m.source === "preset" && !m.driver && UNCONFIGURED_LEGACY_PRESET_KEYS.has(modelKey(m))) {
+          return false;
+        }
+        return true;
+      });
+    return {
+      models: normalized.length ? normalized : DEFAULT_MODELS,
+      migratedLegacy: shouldPruneLegacy,
+    };
   } catch {
-    return DEFAULT_MODELS;
+    return { models: DEFAULT_MODELS, migratedLegacy: false };
   }
 }
 
-function loadCapabilityPref(): CapabilityPref {
+function loadCapabilityPref(validKeys: Set<string>, migratedLegacy: boolean): CapabilityPref {
   if (!canPersist) return DEFAULT_CAPABILITY_PREF;
   try {
     const raw = localStorage.getItem(LS_CAPABILITY_PREF);
     if (!raw) return DEFAULT_CAPABILITY_PREF;
     const parsed = JSON.parse(raw) as Partial<CapabilityPref>;
+    const sanitize = (pref?: ModelPrefValue): ModelPrefValue => {
+      if (!pref) return { mode: "followGlobal" };
+      if (
+        migratedLegacy
+        && pref.mode === "explicit"
+        && UNCONFIGURED_LEGACY_PRESET_KEYS.has(pref.modelKey)
+        && !validKeys.has(pref.modelKey)
+      ) {
+        return { mode: "followGlobal" };
+      }
+      return pref;
+    };
     return {
-      autocomplete: parsed.autocomplete ?? { mode: "followGlobal" },
-      inlineAssist: parsed.inlineAssist ?? { mode: "followGlobal" },
-      agentEdit: parsed.agentEdit ?? { mode: "followGlobal" },
-      build: parsed.build ?? { mode: "followGlobal" },
+      autocomplete: sanitize(parsed.autocomplete),
+      inlineAssist: sanitize(parsed.inlineAssist),
+      agentEdit: sanitize(parsed.agentEdit),
+      build: sanitize(parsed.build),
     };
   } catch {
     return DEFAULT_CAPABILITY_PREF;
@@ -99,12 +149,27 @@ interface ModelState {
 }
 
 function init(): ModelState {
-  const models = loadModels();
+  const { models, migratedLegacy } = loadModels();
+  const validKeys = new Set(models.map((m) => modelKey(m)));
   // Only a never-configured installation receives the initial default. A saved but now
   // unavailable choice remains visible and must not silently switch to another model.
   const savedKey = canPersist ? localStorage.getItem(LS_SELECTED) : null;
-  const selectedKey = savedKey === null ? modelKey(models[0]) : savedKey;
-  return { models, selectedKey, capabilityPref: loadCapabilityPref() };
+  const resetLegacySelection =
+    migratedLegacy
+    && savedKey !== null
+    && UNCONFIGURED_LEGACY_PRESET_KEYS.has(savedKey)
+    && !validKeys.has(savedKey);
+  const selectedKey = savedKey === null || resetLegacySelection ? modelKey(models[0]) : savedKey;
+  if (canPersist && migratedLegacy) {
+    try {
+      localStorage.setItem(LS_MODELS, JSON.stringify(models));
+      localStorage.setItem(LS_MODELS_REV, MODELS_CATALOG_REV);
+      if (resetLegacySelection) localStorage.setItem(LS_SELECTED, selectedKey);
+    } catch {
+      /* 忽略只读存储 */
+    }
+  }
+  return { models, selectedKey, capabilityPref: loadCapabilityPref(validKeys, migratedLegacy) };
 }
 
 let state: ModelState = init();
