@@ -49,7 +49,31 @@ export const TABLE_STYLE_PRESETS: ReadonlyArray<{
   { id: "navy_accent", label: "深蓝强调表", shortLabel: "深蓝", borderStyle: "grid", headerBg: "#156082", oddRowBg: "#EFF6FF", repeatHeader: true },
 ];
 
-/** 一键套用表格预设样式（边框、表头底纹、隔行斑马纹与表头跨页重复，DOCX2-TOOLBAR-P2-01）。 */
+function hexColorLuminance(raw: unknown): number | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim().toLowerCase();
+  let hex = "";
+  if (trimmed === "white") hex = "ffffff";
+  else if (trimmed === "black") hex = "000000";
+  else if (/^#?[0-9a-f]{6}$/.test(trimmed)) hex = trimmed.replace(/^#/, "");
+  else if (/^#?[0-9a-f]{3}$/.test(trimmed)) {
+    const s = trimmed.replace(/^#/, "");
+    hex = `${s[0]}${s[0]}${s[1]}${s[1]}${s[2]}${s[2]}`;
+  } else {
+    const rgb = /^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/.exec(trimmed);
+    if (!rgb) return null;
+    const r = Math.min(255, Number(rgb[1])) / 255;
+    const g = Math.min(255, Number(rgb[2])) / 255;
+    const b = Math.min(255, Number(rgb[3])) / 255;
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  const r = Number.parseInt(hex.slice(0, 2), 16) / 255;
+  const g = Number.parseInt(hex.slice(2, 4), 16) / 255;
+  const b = Number.parseInt(hex.slice(4, 6), 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** 一键套用表格预设样式（边框、表头底纹、表头文字对比度自适应、隔行斑马纹与表头跨页重复，DOCX2-TOOLBAR-P2-01）。 */
 export function applyTableStylePresetToEditor(
   editor: Editor,
   tablePos: number,
@@ -59,6 +83,9 @@ export function applyTableStylePresetToEditor(
   const tableNode = editor.state.doc.nodeAt(tablePos);
   if (!preset || !tableNode || tableNode.type.name !== "table") return false;
   const tr = editor.state.tr;
+  const textStyleMark = editor.state.schema.marks.textStyle;
+  const headerBgLum = hexColorLuminance(preset.headerBg);
+  const headerIsDark = headerBgLum !== null && headerBgLum < 0.45;
   tr.setNodeMarkup(tablePos, undefined, {
     ...tableNode.attrs,
     borderStyle: preset.borderStyle || null,
@@ -78,11 +105,36 @@ export function applyTableStylePresetToEditor(
       let cellOffset = 0;
       row.forEach((cell) => {
         if (cell.type.name === "tableCell" || cell.type.name === "tableHeader") {
+          const cellPos = rowPos + 1 + cellOffset;
           const bg = rowIdx === 0 ? preset.headerBg : rowIdx % 2 === 1 ? preset.oddRowBg : null;
-          tr.setNodeMarkup(rowPos + 1 + cellOffset, undefined, {
+          tr.setNodeMarkup(cellPos, undefined, {
             ...cell.attrs,
             backgroundColor: bg,
           });
+          // 表头文字对比度自适应（T-P1-01）：深色表头设为白色，浅色/无底纹表头清除既有白字/极浅字色避免不可读
+          if (rowIdx === 0 && textStyleMark) {
+            cell.descendants((child, childRelPos) => {
+              if (!child.isText) return;
+              const from = cellPos + 1 + childRelPos;
+              const to = from + child.nodeSize;
+              const existingTs = child.marks.find((m) => m.type === textStyleMark);
+              if (headerIsDark) {
+                const nextAttrs = { ...(existingTs?.attrs ?? {}), color: "#FFFFFF" };
+                if (existingTs) tr.removeMark(from, to, textStyleMark);
+                tr.addMark(from, to, textStyleMark.create(nextAttrs));
+              } else if (existingTs && existingTs.attrs?.color) {
+                const fgLum = hexColorLuminance(existingTs.attrs.color);
+                if (fgLum !== null && fgLum > 0.72) {
+                  tr.removeMark(from, to, textStyleMark);
+                  const restAttrs: Record<string, unknown> = { ...existingTs.attrs, color: null };
+                  const hasOtherAttr = Object.entries(restAttrs).some(([k, v]) => k !== "color" && v !== null && v !== undefined && v !== "");
+                  if (hasOtherAttr) {
+                    tr.addMark(from, to, textStyleMark.create(restAttrs));
+                  }
+                }
+              }
+            });
+          }
         }
         cellOffset += cell.nodeSize;
       });

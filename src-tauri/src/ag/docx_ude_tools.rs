@@ -168,7 +168,7 @@ fn catalog_domains_json() -> Value {
         "table": {
             "summary": "零 DOM 表格网格与富文本单元格操作",
             "ops": [
-                { "op": "table.set_cell", "required": ["tableId", "row", "col"], "optional": ["content", "cellStyle", "paragraphStyle"] },
+                { "op": "table.set_cell", "required": ["tableId", "row", "col"], "optional": ["content", "cellStyle", "paragraphStyle"], "note": "cellStyle 支持 backgroundColor、ooxmlVAlign(top|center|bottom，兼容别名 vAlign/verticalAlign)、ooxmlBorders、ooxmlTextDirection(tbRl|btLr)、colwidth" },
                 { "op": "table.insert_row", "required": ["tableId", "at"], "optional": ["cells", "isHeader"] },
                 { "op": "table.delete_row", "required": ["tableId", "row"] },
                 { "op": "table.insert_column", "required": ["tableId", "at"], "optional": ["cells"] },

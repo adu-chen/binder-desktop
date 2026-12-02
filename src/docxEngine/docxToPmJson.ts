@@ -140,35 +140,57 @@ export function computeColumnChartFingerprint(attrs: Record<string, unknown>): s
  * 用于外科写回时的脏检查：未编辑时字节级保留原 OOXML，编辑后原生重写。
  */
 export function computeBlockNodeFingerprint(node: JSONContent): string {
-  const cleanVal = (v: unknown): unknown => {
+  const cleanVal = (v: unknown, nodeType?: string): unknown => {
     if (v === undefined || v === null || v === "" || v === false) return null;
-    if (Array.isArray(v)) return v.map(cleanVal);
+    if (Array.isArray(v)) return v.map((item) => cleanVal(item));
     if (typeof v === "object") {
       const out: Record<string, unknown> = {};
       for (const k of Object.keys(v as Record<string, unknown>).sort()) {
         if (
           k === "blockId"
+          || k === "tableId"
+          || k === "binderImageId"
           || k === "docxIndex"
           || k === "ooxmlOriginalXml"
           || k === "ooxmlNativeSnapshot"
           || k === "ooxmlRawPPr"
+          || k === "ooxmlRawTcPr"
+          || k === "layoutSection"
+          || k === "layoutSectionEnd"
         ) {
           continue;
         }
-        const cv = cleanVal((v as Record<string, unknown>)[k]);
+        const rawVal = (v as Record<string, unknown>)[k];
+        // Normalize TipTap schema default values that may be omitted before ProseMirror round-trip
+        if (k === "colspan" && rawVal === 1) continue;
+        if (k === "rowspan" && rawVal === 1) continue;
+        if (nodeType === "orderedList" && k === "start" && rawVal === 1) continue;
+        if (nodeType === "math" && k === "display" && rawVal === "inline") continue;
+        const cv = cleanVal(rawVal);
         if (cv !== null) out[k] = cv;
       }
       return out;
     }
     return v;
   };
-  const walk = (n: JSONContent): unknown => ({
-    t: n.type ?? "",
-    ...(typeof n.text === "string" ? { x: n.text } : {}),
-    ...(n.attrs ? { a: cleanVal(n.attrs) } : {}),
-    ...(Array.isArray(n.marks) && n.marks.length ? { m: n.marks.map((m) => ({ t: m.type, a: cleanVal(m.attrs ?? {}) })) } : {}),
-    ...(Array.isArray(n.content) && n.content.length ? { c: n.content.map(walk) } : {}),
-  });
+  const walk = (n: JSONContent): unknown => {
+    const t = n.type ?? "";
+    const cleanedAttrs = n.attrs ? cleanVal(n.attrs, t) : null;
+    const hasAttrs = cleanedAttrs !== null && typeof cleanedAttrs === "object" && Object.keys(cleanedAttrs as Record<string, unknown>).length > 0;
+    return {
+      t,
+      ...(typeof n.text === "string" ? { x: n.text } : {}),
+      ...(hasAttrs ? { a: cleanedAttrs } : {}),
+      ...(Array.isArray(n.marks) && n.marks.length
+        ? {
+            m: n.marks
+              .map((m) => ({ t: m.type, a: cleanVal(m.attrs ?? {}) }))
+              .sort((a, b) => a.t.localeCompare(b.t)),
+          }
+        : {}),
+      ...(Array.isArray(n.content) && n.content.length ? { c: n.content.map(walk) } : {}),
+    };
+  };
   return JSON.stringify(walk(node));
 }
 
@@ -1205,11 +1227,12 @@ function computeCellRowspan(rows: TableCell[][], rowIdx: number, targetLogicalCo
   return span;
 }
 
-function tableBlockToPmNode(
-  block: Block,
+function tableModelToPmNode(
   table: TableModel,
   allocBlockId: () => string,
   allocTableId: () => string,
+  styles?: ReadonlyMap<string, { name?: string; display?: StyleInfo["display"] }>,
+  block?: Block,
 ): JSONContent {
   const colPx = (table.colWidthsTwips ?? []).map((tw) => twipsToPxInt(tw));
   const repeatRows = table.repeatHeaderRows;
@@ -1248,33 +1271,113 @@ function tableBlockToPmNode(
       if (bg) cellAttrs.backgroundColor = bg;
       if (cell.borders) cellAttrs.ooxmlBorders = cell.borders;
       if (cell.vAlign) cellAttrs.ooxmlVAlign = cell.vAlign;
+      if (cell.textDirection) cellAttrs.ooxmlTextDirection = cell.textDirection;
+      if (cell.cellMarTwips) cellAttrs.ooxmlCellMar = cell.cellMarTwips;
       if (cell.rawTcPr) cellAttrs.ooxmlRawTcPr = cell.rawTcPr;
 
-      const paras: JSONContent[] = [];
-      if (cell.richParas?.length) {
-        for (const rp of cell.richParas) {
-          const content = runsToPmInline(rp.runs);
-          const pAttrs = buildParaAttrs(rp, { blockId: allocBlockId() });
-          paras.push(content.length ? { type: "paragraph", attrs: pAttrs, content } : { type: "paragraph", attrs: pAttrs });
+      const cellBlocks: JSONContent[] = [];
+      const cellListStack: ListStackFrame[] = [];
+      const flushCellLists = () => {
+        cellListStack.length = 0;
+      };
+      const pushCellListItem = (kind: "bullet" | "ordered", ilvl: number, pNode: JSONContent) => {
+        const level = Math.max(0, Math.min(8, ilvl));
+        while (cellListStack.length > 0 && cellListStack[cellListStack.length - 1].level > level) {
+          cellListStack.pop();
         }
+        if (
+          cellListStack.length > 0
+          && cellListStack[cellListStack.length - 1].level === level
+          && cellListStack[cellListStack.length - 1].kind !== kind
+        ) {
+          cellListStack.pop();
+        }
+        const listType = kind === "ordered" ? "orderedList" : "bulletList";
+        if (cellListStack.length === 0 || cellListStack[cellListStack.length - 1].level < level) {
+          const newList: JSONContent = {
+            type: listType,
+            attrs: { blockId: allocBlockId() },
+            content: [],
+          };
+          if (cellListStack.length > 0 && cellListStack[cellListStack.length - 1].lastItem) {
+            const parentItem = cellListStack[cellListStack.length - 1].lastItem!;
+            parentItem.content = [...(parentItem.content ?? []), newList];
+          } else {
+            cellBlocks.push(newList);
+          }
+          cellListStack.push({ kind, level, listNode: newList, lastItem: null });
+        }
+        const frame = cellListStack[cellListStack.length - 1];
+        const li: JSONContent = {
+          type: "listItem",
+          attrs: { blockId: allocBlockId() },
+          content: [pNode],
+        };
+        frame.listNode.content = [...(frame.listNode.content ?? []), li];
+        frame.lastItem = li;
+      };
+
+      const nestedTables = cell.nestedTables ?? [];
+      const nestedAnchors = cell.nestedTableAnchors ?? [];
+      const emittedNested = new Set<number>();
+      const emitNestedAt = (paraIndex: number) => {
+        for (let ni = 0; ni < nestedTables.length; ni += 1) {
+          if (emittedNested.has(ni)) continue;
+          const anchor = nestedAnchors[ni] ?? Number.MAX_SAFE_INTEGER;
+          if (anchor <= paraIndex) {
+            flushCellLists();
+            cellBlocks.push(tableModelToPmNode(nestedTables[ni], allocBlockId, allocTableId, styles));
+            emittedNested.add(ni);
+          }
+        }
+      };
+
+      if (cell.richParas?.length) {
+        cell.richParas.forEach((rp, rpIdx) => {
+          emitNestedAt(rpIdx);
+          const nonDelRuns = (rp.runs ?? []).filter((r) => !r.del);
+          const isPureMathPara =
+            nonDelRuns.some((r) => Boolean(r.math?.omml))
+            && nonDelRuns.every((r) => Boolean(r.math?.omml) || !(r.text ?? "").trim());
+          const content = runsToPmInline(rp.runs, isPureMathPara, styles);
+          const pAttrs = buildParaAttrs(rp, {
+            blockId: allocBlockId(),
+            styleId: rp.styleId,
+            numId: rp.list?.numId,
+            ilvl: rp.list?.ilvl,
+          });
+          const pNode: JSONContent = content.length
+            ? { type: "paragraph", attrs: pAttrs, content }
+            : { type: "paragraph", attrs: pAttrs };
+          if (rp.list) {
+            pushCellListItem(rp.list.kind === "ordered" ? "ordered" : "bullet", rp.list.ilvl ?? 0, pNode);
+          } else {
+            flushCellLists();
+            cellBlocks.push(pNode);
+          }
+        });
       } else if (cell.paras?.length) {
-        for (const text of cell.paras) {
+        cell.paras.forEach((text, pIdx) => {
+          emitNestedAt(pIdx);
           const pAttrs = buildParaAttrs(cell.align ? { align: cell.align } : undefined, { blockId: allocBlockId() });
-          paras.push(
+          cellBlocks.push(
             text
               ? { type: "paragraph", attrs: pAttrs, content: [{ type: "text", text }] }
               : { type: "paragraph", attrs: pAttrs },
           );
-        }
+        });
       }
-      if (!paras.length) {
-        paras.push({ type: "paragraph", attrs: { blockId: allocBlockId() } });
+      emitNestedAt(Number.MAX_SAFE_INTEGER);
+      flushCellLists();
+
+      if (!cellBlocks.length) {
+        cellBlocks.push({ type: "paragraph", attrs: { blockId: allocBlockId() } });
       }
 
       pmCells.push({
         type: isHeaderRow ? "tableHeader" : "tableCell",
         attrs: cellAttrs,
-        content: paras,
+        content: cellBlocks,
       });
     });
 
@@ -1313,13 +1416,18 @@ function tableBlockToPmNode(
     blockId: allocBlockId(),
     tableId: allocTableId(),
   };
-  if (block.docxIndex !== null) tableAttrs.docxIndex = String(block.docxIndex);
+  if (block && block.docxIndex !== null) tableAttrs.docxIndex = String(block.docxIndex);
   const borderPreset = detectTableBorderPreset(table.borders);
   if (borderPreset) tableAttrs.borderStyle = borderPreset;
   if (table.tblStyleId) tableAttrs.ooxmlTblStyleId = table.tblStyleId;
   if (table.borders) tableAttrs.ooxmlBorders = table.borders;
   if (table.colWidthsTwips?.length) tableAttrs.ooxmlColWidthsTwips = table.colWidthsTwips;
-  if (block.originalXml) tableAttrs.ooxmlOriginalXml = block.originalXml;
+  if (table.bidiVisual) tableAttrs.ooxmlBidiVisual = true;
+  if (table.cellSpacingTwips && table.cellSpacingTwips > 0) tableAttrs.ooxmlCellSpacing = table.cellSpacingTwips;
+  if (table.widthPct && table.widthPct > 0) tableAttrs.ooxmlWidthPct = table.widthPct;
+  if (table.cellMarTwips) tableAttrs.ooxmlCellMar = table.cellMarTwips;
+  if (table.align) tableAttrs.ooxmlAlign = table.align;
+  if (block?.originalXml) tableAttrs.ooxmlOriginalXml = block.originalXml;
 
   return {
     type: "table",
@@ -1335,6 +1443,16 @@ function tableBlockToPmNode(
           }],
         }],
   };
+}
+
+function tableBlockToPmNode(
+  block: Block,
+  table: TableModel,
+  allocBlockId: () => string,
+  allocTableId: () => string,
+  styles?: ReadonlyMap<string, { name?: string; display?: StyleInfo["display"] }>,
+): JSONContent {
+  return tableModelToPmNode(table, allocBlockId, allocTableId, styles, block);
 }
 
 interface ListStackFrame {
@@ -1706,7 +1824,7 @@ export function docxModelToPmJson(
 
     if (block.type === "table" && block.table) {
       tableCount += 1;
-      topContent.push(tableBlockToPmNode(block, block.table, allocBlockId, allocTableId));
+      topContent.push(tableBlockToPmNode(block, block.table, allocBlockId, allocTableId, parsed.styles));
       continue;
     }
 
@@ -1911,25 +2029,63 @@ export function docxModelToPmJson(
       const id = allocateUniqueNonParaBlockId(matchedEntry?.blockId ?? null, usedBlockIds);
       node.attrs = { ...(node.attrs ?? {}), blockId: id };
       if (type === "table") {
+        const assignTableIdsRecursive = (
+          tblNode: JSONContent,
+          tblBlockId: string,
+          preferredTblId: string | null,
+        ) => {
+          const tableId = allocateUniqueTableId(preferredTblId, usedTableIds);
+          tblNode.attrs = { ...(tblNode.attrs ?? {}), blockId: tblBlockId, tableId };
+          const rows = Array.isArray(tblNode.content) ? tblNode.content : [];
+          rows.forEach((row, rIdx) => {
+            const cells = Array.isArray(row.content) ? row.content : [];
+            cells.forEach((cell, cIdx) => {
+              const cellId = allocateUniqueNonParaBlockId(`${tblBlockId}_c_${rIdx}_${cIdx}`, usedBlockIds);
+              cell.attrs = { ...(cell.attrs ?? {}), blockId: cellId };
+              const children = Array.isArray(cell.content) ? cell.content : [];
+              children.forEach((child, pIdx) => {
+                if (child.type === "table") {
+                  const nestedId = allocateUniqueNonParaBlockId(`${tblBlockId}_nt_${rIdx}_${cIdx}_${pIdx}`, usedBlockIds);
+                  assignTableIdsRecursive(child, nestedId, `b_tbl_${nestedId}`);
+                } else if (child.type === "bulletList" || child.type === "orderedList" || child.type === "taskList") {
+                  const assignCellListIds = (lst: JSONContent, prefix: string) => {
+                    const lstId = allocateUniqueNonParaBlockId(prefix, usedBlockIds);
+                    lst.attrs = { ...(lst.attrs ?? {}), blockId: lstId };
+                    (lst.content ?? []).forEach((li, liIdx) => {
+                      const liId = allocateUniqueNonParaBlockId(`${prefix}_li_${liIdx}`, usedBlockIds);
+                      li.attrs = { ...(li.attrs ?? {}), blockId: liId };
+                      (li.content ?? []).forEach((inner, inIdx) => {
+                        if (inner.type === "bulletList" || inner.type === "orderedList" || inner.type === "taskList") {
+                          assignCellListIds(inner, `${prefix}_li_${liIdx}_sub_${inIdx}`);
+                        } else {
+                          const pId = allocateUniqueParaBlockId(`${prefix}_p_${liIdx}_${inIdx}`, usedBlockIds);
+                          inner.attrs = { ...(inner.attrs ?? {}), blockId: pId };
+                          assignImageIdsRecursive(inner, docxIdx);
+                        }
+                      });
+                    });
+                  };
+                  assignCellListIds(child, `${tblBlockId}_l_${rIdx}_${cIdx}_${pIdx}`);
+                } else {
+                  const pId = allocateUniqueParaBlockId(`${tblBlockId}_p_${rIdx}_${cIdx}_${pIdx}`, usedBlockIds);
+                  child.attrs = { ...(child.attrs ?? {}), blockId: pId };
+                  assignImageIdsRecursive(child, docxIdx);
+                }
+              });
+            });
+          });
+        };
         const preferredTableId =
           matchedEntry?.tableId
           ?? (id.startsWith("b_x_") ? `b_tbl_${id.slice(4)}` : null);
-        const tableId = allocateUniqueTableId(preferredTableId, usedTableIds);
-        node.attrs = { ...(node.attrs ?? {}), tableId };
-        const rows = Array.isArray(node.content) ? node.content : [];
-        rows.forEach((row, rIdx) => {
-          const cells = Array.isArray(row.content) ? row.content : [];
-          cells.forEach((cell, cIdx) => {
-            const cellId = allocateUniqueNonParaBlockId(`${id}_c_${rIdx}_${cIdx}`, usedBlockIds);
-            cell.attrs = { ...(cell.attrs ?? {}), blockId: cellId };
-            const paras = Array.isArray(cell.content) ? cell.content : [];
-            paras.forEach((p, pIdx) => {
-              const pId = allocateUniqueParaBlockId(`${id}_p_${rIdx}_${cIdx}_${pIdx}`, usedBlockIds);
-              p.attrs = { ...(p.attrs ?? {}), blockId: pId };
-              assignImageIdsRecursive(p, docxIdx);
-            });
-          });
-        });
+        assignTableIdsRecursive(node, id, preferredTableId);
+        // 表格全树稳定快照：未触碰的原表格写回时 100% 字节级透传（保护 SDT / gridBefore / bidiVisual / hMerge / 嵌套表 / OMML 等）
+        if (typeof node.attrs?.ooxmlOriginalXml === "string" && node.attrs.ooxmlOriginalXml) {
+          node.attrs = {
+            ...(node.attrs ?? {}),
+            ooxmlNativeSnapshot: computeBlockNodeFingerprint(node),
+          };
+        }
       } else if (type === "callout" || type === "blockquote") {
         const inner = Array.isArray(node.content) ? node.content : [];
         inner.forEach((child, cIdx) => {

@@ -1,18 +1,14 @@
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import type { CellBorders } from "../../../docxEngine/types";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import type { CellBorders, CellMargins } from "../../../docxEngine/types";
 
 type BorderSideSpec = CellBorders["top"];
 
 function borderSpecToCss(spec: BorderSideSpec): string | null {
   if (!spec || !spec.style) return null;
   if (spec.style === "none" || spec.style === "nil") return "none";
-  const widthPx = Math.max(0.75, ((spec.szEighths ?? 4) / 8) * (96 / 72));
-  const color =
-    spec.color && spec.color !== "auto"
-      ? (spec.color.startsWith("#") ? spec.color : `#${spec.color}`)
-      : "#334155";
+  const rawWidthPx = ((spec.szEighths ?? 4) / 8) * (96 / 72);
   const style =
     spec.style === "dashed"
       ? "dashed"
@@ -21,6 +17,14 @@ function borderSpecToCss(spec: BorderSideSpec): string | null {
         : spec.style === "double"
           ? "double"
           : "solid";
+  // CSS border-collapse conflict resolution: solid beats dashed/dotted of equal width.
+  // Bump dashed/dotted/double cells slightly so explicit per-cell accent borders stay visible.
+  const minWidthPx = style === "double" ? 2.5 : (style === "dashed" || style === "dotted") && (spec.szEighths ?? 4) >= 6 ? 1.75 : 0.75;
+  const widthPx = Math.max(minWidthPx, rawWidthPx);
+  const color =
+    spec.color && spec.color !== "auto"
+      ? (spec.color.startsWith("#") ? spec.color : `#${spec.color}`)
+      : "#334155";
   return `${widthPx.toFixed(2)}px ${style} ${color}`;
 }
 
@@ -37,6 +41,69 @@ function cellBordersToStyle(raw: unknown): string {
   if (bottom) parts.push(`border-bottom:${bottom}`);
   if (left) parts.push(`border-left:${left}`);
   return parts.join(";");
+}
+
+function cellMarginsToCss(raw: unknown): string {
+  if (!raw || typeof raw !== "object") return "";
+  const mar = raw as CellMargins;
+  const parts: string[] = [];
+  const toPx = (twips: unknown): string | null => {
+    if (typeof twips !== "number" || !Number.isFinite(twips) || twips < 0) return null;
+    return `${Math.round((twips / 15) * 10) / 10}px`;
+  };
+  const t = toPx(mar.top);
+  const r = toPx(mar.right);
+  const b = toPx(mar.bottom);
+  const l = toPx(mar.left);
+  if (t) parts.push(`padding-top:${t}`);
+  if (r) parts.push(`padding-right:${r}`);
+  if (b) parts.push(`padding-bottom:${b}`);
+  if (l) parts.push(`padding-left:${l}`);
+  return parts.join(";");
+}
+
+function syncTableWrapperStyles(view: EditorView): void {
+  const wrappers = view.dom.querySelectorAll<HTMLElement>(".tableWrapper");
+  for (const wrapper of wrappers) {
+    const tbl = wrapper.querySelector<HTMLTableElement>(":scope > table");
+    if (!tbl) continue;
+
+    const isBidi = wrapper.getAttribute("data-ooxml-bidi") === "1";
+    tbl.style.direction = isBidi ? "rtl" : "";
+
+    const rawSpacing = wrapper.getAttribute("data-ooxml-cell-spacing");
+    const spacingTwips = rawSpacing ? Number(rawSpacing) : 0;
+    if (Number.isFinite(spacingTwips) && spacingTwips > 0) {
+      const spacingPx = Math.max(1, Math.round((spacingTwips / 15) * 10) / 10);
+      tbl.style.borderCollapse = "separate";
+      tbl.style.borderSpacing = `${spacingPx}px`;
+    } else {
+      tbl.style.borderCollapse = "";
+      tbl.style.borderSpacing = "";
+    }
+
+    const rawPct = wrapper.getAttribute("data-ooxml-width-pct");
+    const widthPct = rawPct ? Number(rawPct) : 0;
+    if (Number.isFinite(widthPct) && widthPct > 0 && widthPct < 99.5) {
+      tbl.style.width = `${widthPct}%`;
+      tbl.style.minWidth = "0";
+    } else {
+      tbl.style.width = "";
+      tbl.style.minWidth = "";
+    }
+
+    const align = wrapper.getAttribute("data-ooxml-tbl-align");
+    if (align === "center") {
+      tbl.style.marginLeft = "auto";
+      tbl.style.marginRight = "auto";
+    } else if (align === "right") {
+      tbl.style.marginLeft = "auto";
+      tbl.style.marginRight = "0";
+    } else {
+      tbl.style.marginLeft = "";
+      tbl.style.marginRight = "";
+    }
+  }
 }
 
 function parseJsonAttr<T>(raw: string | null): T | null {
@@ -76,6 +143,18 @@ export const OoxmlNativeAttrsExtension = Extension.create({
                 if (typeof node.attrs.borderStyle === "string" && node.attrs.borderStyle && node.attrs.borderStyle !== "full") {
                   decoAttrs["data-binder-table-border"] = node.attrs.borderStyle;
                 }
+                if (node.attrs.ooxmlBidiVisual === true) {
+                  decoAttrs["data-ooxml-bidi"] = "1";
+                }
+                if (typeof node.attrs.ooxmlCellSpacing === "number" && node.attrs.ooxmlCellSpacing > 0) {
+                  decoAttrs["data-ooxml-cell-spacing"] = String(node.attrs.ooxmlCellSpacing);
+                }
+                if (typeof node.attrs.ooxmlWidthPct === "number" && node.attrs.ooxmlWidthPct > 0) {
+                  decoAttrs["data-ooxml-width-pct"] = String(node.attrs.ooxmlWidthPct);
+                }
+                if (typeof node.attrs.ooxmlAlign === "string" && node.attrs.ooxmlAlign) {
+                  decoAttrs["data-ooxml-tbl-align"] = node.attrs.ooxmlAlign;
+                }
                 if (Object.keys(decoAttrs).length > 0) {
                   decos.push(Decoration.node(pos, pos + node.nodeSize, decoAttrs));
                 }
@@ -83,6 +162,14 @@ export const OoxmlNativeAttrsExtension = Extension.create({
             });
             return decos.length ? DecorationSet.create(state.doc, decos) : DecorationSet.empty;
           },
+        },
+        view(editorView) {
+          syncTableWrapperStyles(editorView);
+          return {
+            update(view) {
+              syncTableWrapperStyles(view);
+            },
+          };
         },
       }),
     ];
@@ -149,6 +236,11 @@ export const OoxmlNativeAttrsExtension = Extension.create({
             parseHTML: () => null,
             renderHTML: () => ({}),
           },
+          ooxmlNativeSnapshot: {
+            default: null,
+            parseHTML: () => null,
+            renderHTML: () => ({}),
+          },
           ooxmlBorders: {
             default: null,
             parseHTML: (el) => parseJsonAttr(el.getAttribute("data-ooxml-tbl-borders")),
@@ -158,6 +250,48 @@ export const OoxmlNativeAttrsExtension = Extension.create({
             default: null,
             parseHTML: (el) => parseJsonAttr(el.getAttribute("data-ooxml-col-twips")),
             renderHTML: () => ({}),
+          },
+          ooxmlBidiVisual: {
+            default: null,
+            parseHTML: (el) => (el.getAttribute("data-ooxml-bidi") === "1" ? true : null),
+            renderHTML: (attrs) => (attrs.ooxmlBidiVisual ? { "data-ooxml-bidi": "1", dir: "rtl" } : {}),
+          },
+          ooxmlCellSpacing: {
+            default: null,
+            parseHTML: (el) => {
+              const raw = el.getAttribute("data-ooxml-cell-spacing");
+              const n = raw ? Number(raw) : Number.NaN;
+              return Number.isFinite(n) && n > 0 ? n : null;
+            },
+            renderHTML: (attrs) =>
+              typeof attrs.ooxmlCellSpacing === "number" && attrs.ooxmlCellSpacing > 0
+                ? { "data-ooxml-cell-spacing": String(attrs.ooxmlCellSpacing) }
+                : {},
+          },
+          ooxmlWidthPct: {
+            default: null,
+            parseHTML: (el) => {
+              const raw = el.getAttribute("data-ooxml-width-pct");
+              const n = raw ? Number(raw) : Number.NaN;
+              return Number.isFinite(n) && n > 0 ? n : null;
+            },
+            renderHTML: (attrs) =>
+              typeof attrs.ooxmlWidthPct === "number" && attrs.ooxmlWidthPct > 0
+                ? { "data-ooxml-width-pct": String(attrs.ooxmlWidthPct) }
+                : {},
+          },
+          ooxmlCellMar: {
+            default: null,
+            parseHTML: (el) => parseJsonAttr<CellMargins>(el.getAttribute("data-ooxml-tbl-cell-mar")),
+            renderHTML: () => ({}),
+          },
+          ooxmlAlign: {
+            default: null,
+            parseHTML: (el) => el.getAttribute("data-ooxml-tbl-align"),
+            renderHTML: (attrs) =>
+              typeof attrs.ooxmlAlign === "string" && attrs.ooxmlAlign
+                ? { "data-ooxml-tbl-align": attrs.ooxmlAlign }
+                : {},
           },
         },
       },
@@ -190,6 +324,36 @@ export const OoxmlNativeAttrsExtension = Extension.create({
                 "data-ooxml-valign": String(attrs.ooxmlVAlign),
                 style: `vertical-align:${cssVal}`,
               };
+            },
+          },
+          ooxmlTextDirection: {
+            default: null,
+            parseHTML: (el) => {
+              const v = el.getAttribute("data-ooxml-text-dir");
+              return v === "tbRl" || v === "btLr" ? v : null;
+            },
+            renderHTML: (attrs) => {
+              if (attrs.ooxmlTextDirection === "tbRl") {
+                return {
+                  "data-ooxml-text-dir": "tbRl",
+                  style: "writing-mode:vertical-rl;text-orientation:mixed",
+                };
+              }
+              if (attrs.ooxmlTextDirection === "btLr") {
+                return {
+                  "data-ooxml-text-dir": "btLr",
+                  style: "writing-mode:vertical-rl;transform:rotate(180deg)",
+                };
+              }
+              return {};
+            },
+          },
+          ooxmlCellMar: {
+            default: null,
+            parseHTML: (el) => parseJsonAttr<CellMargins>(el.getAttribute("data-ooxml-cell-mar")),
+            renderHTML: (attrs) => {
+              const style = cellMarginsToCss(attrs.ooxmlCellMar);
+              return style ? { style } : {};
             },
           },
         },

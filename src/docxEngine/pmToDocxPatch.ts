@@ -2093,12 +2093,50 @@ async function serializeCellContentAsync(ctx: PackagePatchContext, cell: JSONCon
   return parts.join("");
 }
 
+function buildCellMarginsXml(tag: "w:tblCellMar" | "w:tcMar", raw: unknown): string {
+  if (!raw || typeof raw !== "object") return "";
+  const m = raw as { top?: unknown; left?: unknown; bottom?: unknown; right?: unknown };
+  const parts: string[] = [];
+  if (typeof m.top === "number" && Number.isFinite(m.top) && m.top >= 0) {
+    parts.push(`<w:top w:w="${Math.round(m.top)}" w:type="dxa"/>`);
+  }
+  if (typeof m.left === "number" && Number.isFinite(m.left) && m.left >= 0) {
+    parts.push(`<w:left w:w="${Math.round(m.left)}" w:type="dxa"/>`);
+  }
+  if (typeof m.bottom === "number" && Number.isFinite(m.bottom) && m.bottom >= 0) {
+    parts.push(`<w:bottom w:w="${Math.round(m.bottom)}" w:type="dxa"/>`);
+  }
+  if (typeof m.right === "number" && Number.isFinite(m.right) && m.right >= 0) {
+    parts.push(`<w:right w:w="${Math.round(m.right)}" w:type="dxa"/>`);
+  }
+  return parts.length ? `<${tag}>${parts.join("")}</${tag}>` : "";
+}
+
 async function buildTableXmlAsync(ctx: PackagePatchContext, node: JSONContent): Promise<string> {
   const rows = Array.isArray(node.content) ? node.content : [];
-  const tblStyle = typeof node.attrs?.ooxmlTblStyleId === "string"
-    ? `<w:tblStyle w:val="${escapeXml(node.attrs.ooxmlTblStyleId)}"/>`
-    : "";
-  const tblPr = `<w:tblPr>${tblStyle}<w:tblW w:w="0" w:type="auto"/>${buildTableBordersXml(node)}</w:tblPr>`;
+  const tblAttrs = node.attrs ?? {};
+  const tblPrParts: string[] = [];
+  if (typeof tblAttrs.ooxmlTblStyleId === "string" && tblAttrs.ooxmlTblStyleId) {
+    tblPrParts.push(`<w:tblStyle w:val="${escapeXml(tblAttrs.ooxmlTblStyleId)}"/>`);
+  }
+  if (tblAttrs.ooxmlBidiVisual === true) {
+    tblPrParts.push("<w:bidiVisual/>");
+  }
+  if (typeof tblAttrs.ooxmlWidthPct === "number" && Number.isFinite(tblAttrs.ooxmlWidthPct) && tblAttrs.ooxmlWidthPct > 0) {
+    tblPrParts.push(`<w:tblW w:w="${Math.round(tblAttrs.ooxmlWidthPct * 50)}" w:type="pct"/>`);
+  } else {
+    tblPrParts.push('<w:tblW w:w="0" w:type="auto"/>');
+  }
+  if (tblAttrs.ooxmlAlign === "center" || tblAttrs.ooxmlAlign === "right" || tblAttrs.ooxmlAlign === "left") {
+    tblPrParts.push(`<w:jc w:val="${tblAttrs.ooxmlAlign}"/>`);
+  }
+  if (typeof tblAttrs.ooxmlCellSpacing === "number" && Number.isFinite(tblAttrs.ooxmlCellSpacing) && tblAttrs.ooxmlCellSpacing > 0) {
+    tblPrParts.push(`<w:tblCellSpacing w:w="${Math.round(tblAttrs.ooxmlCellSpacing)}" w:type="dxa"/>`);
+  }
+  tblPrParts.push(buildTableBordersXml(node));
+  const tblMarXml = buildCellMarginsXml("w:tblCellMar", tblAttrs.ooxmlCellMar);
+  if (tblMarXml) tblPrParts.push(tblMarXml);
+  const tblPr = `<w:tblPr>${tblPrParts.join("")}</w:tblPr>`;
 
   const origColTwips: number[] = Array.isArray(node.attrs?.ooxmlColWidthsTwips)
     ? (node.attrs.ooxmlColWidthsTwips as number[])
@@ -2254,6 +2292,11 @@ async function buildTableXmlAsync(ctx: PackagePatchContext, node: JSONContent): 
       }
       const bg = parseHex6(ca.backgroundColor);
       if (bg) tcPrParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>`);
+      const tcMarXml = buildCellMarginsXml("w:tcMar", ca.ooxmlCellMar);
+      if (tcMarXml) tcPrParts.push(tcMarXml);
+      if (ca.ooxmlTextDirection === "tbRl" || ca.ooxmlTextDirection === "btLr") {
+        tcPrParts.push(`<w:textDirection w:val="${ca.ooxmlTextDirection}"/>`);
+      }
       if (ca.ooxmlVAlign === "top" || ca.ooxmlVAlign === "center" || ca.ooxmlVAlign === "bottom") {
         tcPrParts.push(`<w:vAlign w:val="${ca.ooxmlVAlign}"/>`);
       }
@@ -3180,9 +3223,16 @@ export async function patchDocxFromPmJson(
       continue;
     }
 
-    // 6. 表格：检测纯文本、边框/底纹/垂直对齐/列宽/跨页表头与单元格内富格式变更，绝不静默丢弃样式修改
+    // 6. 表格：优先比对 ooxmlNativeSnapshot（未编辑表格 100% 字节级透传，保护 SDT/gridBefore/bidiVisual/hMerge/嵌套表/OMML），
+    //    再检测纯文本、边框/底纹/垂直对齐/列宽/跨页表头与单元格内富格式变更，绝不静默丢弃样式修改
     if (node.type === "table") {
       const forceRebuildFromNullOrig = attrs.ooxmlOriginalXml === null && Number.isFinite(docxIdx);
+      const snap = typeof attrs.ooxmlNativeSnapshot === "string" ? attrs.ooxmlNativeSnapshot : null;
+      if (origXml && !forceRebuildFromNullOrig && snap && computeBlockNodeFingerprint(node) === snap) {
+        pushFragmentWithAnchor(node, origXml);
+        preservedByteIdentical += 1;
+        continue;
+      }
       const pmTableText = extractPlainTextFromPmNode(node);
       if (
         origXml

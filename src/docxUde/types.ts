@@ -327,7 +327,11 @@ export type BlockConvertTarget =
 export interface TableCellStylePatch {
   backgroundColor?: string | null;
   ooxmlVAlign?: "top" | "center" | "bottom" | null;
+  /** Agent 兼容别名（自动归一化 middle -> center 并写入 ooxmlVAlign）。 */
+  vAlign?: "top" | "center" | "middle" | "bottom" | null;
+  verticalAlign?: "top" | "center" | "middle" | "bottom" | null;
   ooxmlBorders?: Record<string, unknown> | null;
+  ooxmlTextDirection?: "tbRl" | "btLr" | null;
   colwidth?: number[] | null;
 }
 

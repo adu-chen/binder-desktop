@@ -3275,6 +3275,8 @@ function extractRuns(
         walk(childrenOf(node), link, next)
       } else if (name === 'w:r') {
         handleRun(node, link, rev)
+      } else if (name === 'm:oMathPara') {
+        walk(childrenOf(node), link, rev)
       } else if (name === 'm:oMath') {
         // atomic inline formula; the raw fragment saves verbatim on regeneration
         const omml = mathFragments[mathIndex++]
@@ -4143,6 +4145,7 @@ function applyTableStyleDisplay(
 }
 
 const ANCHOR_HOSTS = new Set(['w:drawing', 'w:pict'])
+const CELL_MATH_OR_RUBY = new Set(['m:oMath', 'm:oMathPara', 'w:ruby'])
 const TXBX_CONTENT = new Set(['w:txbxContent'])
 const WP_INLINE = new Set(['wp:inline'])
 
@@ -4279,7 +4282,19 @@ function extractCell(tc: XNode, ctx: BuildContext, depth: number, docOffset?: nu
           ilvl: cellRef.ilvl,
         }
       : undefined
-    const runs = extractRuns(p, ctx, [], [], true)
+    let cellMathFrags: string[] = []
+    let cellRubyFrags: string[] = []
+    if (hasDeepChild(p, CELL_MATH_OR_RUBY)) {
+      const rawCellPXml = serializeXNode(p)
+      const pMathXml = stripTextboxes(
+        rawCellPXml.includes('<mc:Fallback')
+          ? rawCellPXml.replace(/<mc:Fallback[^>]*>[\s\S]*?<\/mc:Fallback>/g, '')
+          : rawCellPXml,
+      )
+      cellMathFrags = ommlFragmentsOf(pMathXml)
+      cellRubyFrags = rubyFragmentsOf(pMathXml)
+    }
+    const runs = extractRuns(p, ctx, cellMathFrags, cellRubyFrags, true)
     const format = inheritStyleBreakFlags(
       withCharIndents(extractParaFormat(pPr ?? {}), ctx, p, pPr, cellStyleId, runs, {
         list: !!list,

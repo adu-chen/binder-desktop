@@ -614,8 +614,17 @@ export function applySingleBlockOrObjectOperation(
       const nextCellAttrs: Record<string, unknown> = { ...(cellNode.attrs ?? {}) };
       if (op.cellStyle) {
         if (op.cellStyle.backgroundColor !== undefined) nextCellAttrs.backgroundColor = op.cellStyle.backgroundColor;
-        if (op.cellStyle.ooxmlVAlign !== undefined) nextCellAttrs.ooxmlVAlign = op.cellStyle.ooxmlVAlign;
+        const rawVAlign =
+          op.cellStyle.ooxmlVAlign !== undefined
+            ? op.cellStyle.ooxmlVAlign
+            : op.cellStyle.vAlign !== undefined
+              ? op.cellStyle.vAlign
+              : op.cellStyle.verticalAlign;
+        if (rawVAlign !== undefined) {
+          nextCellAttrs.ooxmlVAlign = rawVAlign === "middle" ? "center" : rawVAlign;
+        }
         if (op.cellStyle.ooxmlBorders !== undefined) nextCellAttrs.ooxmlBorders = op.cellStyle.ooxmlBorders;
+        if (op.cellStyle.ooxmlTextDirection !== undefined) nextCellAttrs.ooxmlTextDirection = op.cellStyle.ooxmlTextDirection;
         if (op.cellStyle.colwidth !== undefined) nextCellAttrs.colwidth = op.cellStyle.colwidth;
       }
 
