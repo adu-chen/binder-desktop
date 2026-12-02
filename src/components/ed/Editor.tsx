@@ -186,6 +186,7 @@ import {
 } from "../../services/edImageOps";
 import { applyStructuredBlockOperations } from "../../services/edBlockOps";
 import {
+  expireDiff,
   expireOverlappingPendingDiffs,
   extractDiffTargetBlockIds,
   persistImageDiffSnapshots,
@@ -3352,7 +3353,12 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           commitMode: "apply",
         });
         if (!udeApplied.ok) {
-          failDraftPreview(`UDE_${udeApplied.error.code}`);
+          const errCode = `UDE_${udeApplied.error.code}`;
+          failDraftPreview(errCode);
+          // G-6: UDE 乐观锁检测到基线漂移时立即将卡置为 expired，避免卡在可重试错误态
+          if (udeApplied.error.code === "STALE_DOCUMENT") {
+            void expireDiff(d.diffId, "document_revision_advanced", errCode);
+          }
           continue;
         }
         deStore.attachMeta(d.diffId, { udeInverseSnapshot: udeApplied.inverseSnapshot });
@@ -3498,6 +3504,13 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     for (const d of deStore.getSnapshot().diffs) {
       const gr = toGreenReview(d.state);
       if (!gr || d.relPath !== open) continue;
+      if (d.draftApplied && d.patchKind === "ude_batch" && d.udeBatchPayload) {
+        // G-8: UDE 复合批按 affectedBlockIds 精准标绿；纯非内容域（页眉/页脚/水印/分节，affectedBlockIds 为空）不整篇标绿
+        for (const blockId of d.udeBatchPayload.affectedBlockIds ?? []) {
+          if (blockId) map.set(blockId, gr);
+        }
+        continue;
+      }
       if (d.draftApplied && d.imageAffectedBlockIds?.length) {
         for (const blockId of d.imageAffectedBlockIds) map.set(blockId, gr);
         continue;

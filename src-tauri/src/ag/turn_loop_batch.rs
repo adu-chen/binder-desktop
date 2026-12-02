@@ -243,29 +243,29 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 };
                 Some(res)
                 }
-            } else if c.name == "docx_op_catalog" || c.name == "docx_inspect" || c.name == "docx_edit" {
-                let res = if c.name == "docx_op_catalog" {
-                    ag::docx_ude_tools::exec_docx_op_catalog(params)
-                } else if c.name == "docx_inspect" {
-                    ag::docx_ude_tools::exec_docx_inspect(
-                        &self.ctx.app,
-                        &self.ctx.turn_id,
-                        &c.id,
-                        params,
-                        Some(self.ctx.cancelled.as_ref()),
-                    )
-                    .await
+            } else if c.name == "docx_op_catalog" || c.name == "docx_inspect" {
+                if let Err(err) = ag::tool_platform::run_production_guards(
+                    &self.ctx.turn_id,
+                    &c.id,
+                    &c.name,
+                    params,
+                ) {
+                    Some(Err(err))
                 } else {
-                    ag::docx_ude_tools::exec_docx_edit(
-                        &self.ctx.app,
-                        &self.ctx.turn_id,
-                        &c.id,
-                        params,
-                        Some(self.ctx.cancelled.as_ref()),
-                    )
-                    .await
-                };
-                Some(res)
+                    let res = if c.name == "docx_op_catalog" {
+                        ag::docx_ude_tools::exec_docx_op_catalog(params)
+                    } else {
+                        ag::docx_ude_tools::exec_docx_inspect(
+                            &self.ctx.app,
+                            &self.ctx.turn_id,
+                            &c.id,
+                            params,
+                            Some(self.ctx.cancelled.as_ref()),
+                        )
+                        .await
+                    };
+                    Some(res)
+                }
             } else if c.name == "ui_get_snapshot" || c.name == "ui_audit_layout" {
                 if let Err(err) = ag::tool_platform::run_production_guards(
                     &self.ctx.turn_id,

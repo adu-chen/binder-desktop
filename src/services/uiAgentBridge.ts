@@ -19,6 +19,9 @@ import {
 } from "./uiCommandRegistry";
 import { isUserInteracting } from "./uiInteractionLock";
 import { ensureHeadlessSession } from "./edService";
+import { isNativeDocxPreview } from "./docService";
+import { nativeDocxDraftPath } from "./edDraft";
+import { edStore } from "../store/edStore";
 import {
   executeEditorUdeTransaction,
   getEditorUdeState,
@@ -308,35 +311,42 @@ export async function executeUiBridgeRequest(
           deferredByUserLock: false,
         };
       }
-      if (!getEditorUdeState(relPath)) {
-        await ensureHeadlessSession(relPath);
+      // G-2: 原生 .docx 经 ensureHeadlessSession 派生到同目录 *.draft.docx，须使用解析后的 targetPath
+      let targetPath = relPath;
+      if (!getEditorUdeState(targetPath)) {
+        const snap = await ensureHeadlessSession(relPath);
+        if (snap?.relPath) {
+          targetPath = snap.relPath;
+        } else if (isNativeDocxPreview(relPath)) {
+          targetPath = nativeDocxDraftPath(relPath);
+        }
       }
       const mode = typeof req.args?.mode === "string" ? req.args.mode : "overview";
       let payload: unknown;
       if (mode === "overview") {
-        payload = projectEditorDocxOverview(relPath);
+        payload = projectEditorDocxOverview(targetPath);
       } else if (mode === "blocks") {
         const opts = (req.args?.options && typeof req.args.options === "object"
           ? req.args.options
           : {}) as ProjectBlocksOptions;
-        payload = { blocks: projectEditorDocxBlocks(relPath, opts) };
+        payload = { blocks: projectEditorDocxBlocks(targetPath, opts) };
       } else if (mode === "query_blocks") {
         const filter = (req.args?.filter && typeof req.args.filter === "object"
           ? req.args.filter
           : {}) as BlockQueryFilter;
-        payload = { hits: queryEditorDocxBlocks(relPath, filter) };
+        payload = { hits: queryEditorDocxBlocks(targetPath, filter) };
       } else if (mode === "query_spans") {
         const filter = (req.args?.filter && typeof req.args.filter === "object"
           ? req.args.filter
           : {}) as SpanQueryFilter;
-        payload = { hits: queryEditorDocxSpans(relPath, filter) };
+        payload = { hits: queryEditorDocxSpans(targetPath, filter) };
       } else if (mode === "query_table_cells") {
         const filter = (req.args?.filter && typeof req.args.filter === "object"
           ? req.args.filter
           : {}) as TableCellQueryFilter;
-        payload = { hits: queryEditorDocxTableCells(relPath, filter) };
+        payload = { hits: queryEditorDocxTableCells(targetPath, filter) };
       } else if (mode === "lint") {
-        payload = lintEditorDocx(relPath);
+        payload = lintEditorDocx(targetPath);
       } else {
         return {
           callId: req.callId,
@@ -356,7 +366,7 @@ export async function executeUiBridgeRequest(
           callId: req.callId,
           turnId: req.turnId,
           ok: false,
-          error: { code: "UDE_SESSION_UNAVAILABLE", message: `无法加载 DOCX 2.0 会话: ${relPath}`, retriable: false, reauth_required: false },
+          error: { code: "UDE_SESSION_UNAVAILABLE", message: `无法加载 DOCX 2.0 会话: ${targetPath}`, retriable: false, reauth_required: false },
           deferredByUserLock: false,
         };
       }
@@ -381,13 +391,21 @@ export async function executeUiBridgeRequest(
           deferredByUserLock: false,
         };
       }
-      if (!getEditorUdeState(relPath)) {
-        await ensureHeadlessSession(relPath);
+      // G-2: 解析原生 .docx → *.draft.docx 映射后的实际会话路径
+      let targetPath = relPath;
+      if (!getEditorUdeState(targetPath)) {
+        const snap = await ensureHeadlessSession(relPath);
+        if (snap?.relPath) {
+          targetPath = snap.relPath;
+        } else if (isNativeDocxPreview(relPath)) {
+          targetPath = nativeDocxDraftPath(relPath);
+        }
       }
+      const preUdeState = getEditorUdeState(targetPath);
       const dryRun = Boolean(req.args?.dryRun);
       const expectedRevision = typeof req.args?.expectedRevision === "number" ? req.args.expectedRevision : undefined;
       const expectedContentHash = typeof req.args?.expectedContentHash === "string" ? req.args.expectedContentHash : undefined;
-      const staged = executeEditorUdeTransaction(relPath, {
+      const staged = executeEditorUdeTransaction(targetPath, {
         operations,
         expectedRevision,
         expectedContentHash,
@@ -409,11 +427,30 @@ export async function executeUiBridgeRequest(
         };
       }
       const postLint = lintDocxUniversalState(staged.nextState);
+      // G-1 / G-6: 回传真实的 draftMode / snapshotSource / baseSessionVersion / baseContentHash / prevContentHash
+      const edSnap = edStore.getSnapshot();
+      const edSess = edSnap.sessions[targetPath];
+      const draftMode = edSnap.openPath === targetPath
+        ? "current_editor"
+        : edSess?.isHeadless
+          ? "headless_session"
+          : "open_session";
+      const snapshotSource = draftMode === "current_editor"
+        ? "active_editor"
+        : draftMode === "headless_session"
+          ? "headless_editor_session"
+          : "open_editor_session";
       return {
         callId: req.callId,
         turnId: req.turnId,
         ok: true,
         payload: {
+          targetPath,
+          draftMode,
+          snapshotSource,
+          baseSessionVersion: edSess?.sessionVersion ?? null,
+          baseContentHash: edSess?.contentHash ?? null,
+          prevContentHash: preUdeState?.contentHash ?? null,
           commitMode: staged.commitMode,
           prevRevision: staged.prevRevision,
           nextRevision: staged.nextRevision,

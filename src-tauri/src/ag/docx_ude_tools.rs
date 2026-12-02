@@ -447,8 +447,16 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
         .map_err(|e| IpcError::new("AG_UDE_SERIALIZE_FAILED", &format!("{e}"), false, false));
     }
     let staged = resp.payload.unwrap_or(Value::Null);
+    // G-2: 原生 .docx 经前端 ensureHeadlessSession 映射到同目录 *.draft.docx 时，统一以 targetPath 落库与回传
+    let effective_rel_path = staged
+        .get("targetPath")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&rel_path)
+        .to_string();
 
-    // F-01 闭环：非 dryRun 且存在活跃工作区时，将试算通过的复合批次持久化为真正的 PendingDiff（kind="ude_batch"）
+    // F-01 / G-1 / G-2 / G-6 闭环：非 dryRun 且存在活跃工作区时，将试算通过的复合批次持久化为真正的 PendingDiff（kind="ude_batch"）
     let mut created_diff_id: Option<String> = None;
     let mut created_batch_id: Option<String> = None;
     if !dry_run {
@@ -488,9 +496,28 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
                     .filter(|s| !s.is_empty())
                     .collect::<Vec<_>>()
                     .join("\n");
+                let draft_mode = staged
+                    .get("draftMode")
+                    .and_then(Value::as_str)
+                    .filter(|s| matches!(*s, "current_editor" | "open_session" | "headless_session"))
+                    .unwrap_or("current_editor");
+                let snapshot_source = staged
+                    .get("snapshotSource")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("active_editor");
+                let base_session_version = staged.get("baseSessionVersion").cloned().unwrap_or(Value::Null);
+                let base_content_hash = staged.get("baseContentHash").cloned().unwrap_or(Value::Null);
+                let expected_content_hash = staged
+                    .get("prevContentHash")
+                    .filter(|v| v.is_string())
+                    .cloned()
+                    .or_else(|| args.get("expectedContentHash").filter(|v| v.is_string()).cloned())
+                    .unwrap_or(Value::Null);
                 let ude_batch_payload = json!({
                     "operations": args.get("operations").cloned().unwrap_or_else(|| json!([])),
                     "expectedRevision": staged.get("prevRevision").cloned().unwrap_or(Value::Null),
+                    "expectedContentHash": expected_content_hash,
                     "affectedBlockIds": affected_block_ids,
                     "affectedDomains": affected_domains,
                 });
@@ -504,8 +531,10 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
                         "beforeText": before_text,
                         "afterText": after_text,
                         "locationLabel": format!("UDE 复合修改（{} 项操作）", highlights.len().max(1)),
-                        "draftMode": "current_editor",
-                        "snapshotSource": "active_editor",
+                        "draftMode": draft_mode,
+                        "snapshotSource": snapshot_source,
+                        "baseSessionVersion": base_session_version,
+                        "baseContentHash": base_content_hash,
                     }
                 });
                 let proposal = ChangeProposal {
@@ -513,7 +542,7 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
                     target: DocRef {
                         workspace_id: ws.workspace_id.clone(),
                         doc_type: "docx".to_string(),
-                        rel_path: rel_path.clone(),
+                        rel_path: effective_rel_path.clone(),
                     },
                     after_content: after_text.into_bytes(),
                     before_snapshot: Some(before_text),
@@ -559,7 +588,7 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
         "ok": true,
         "diff_id": created_diff_id,
         "proposal_batch_id": created_batch_id,
-        "rel_path": rel_path,
+        "rel_path": effective_rel_path,
         "status": if created_diff_id.is_some() { "pending" } else if dry_run { "dry_run" } else { "staged" },
         "staged": staged,
     }))

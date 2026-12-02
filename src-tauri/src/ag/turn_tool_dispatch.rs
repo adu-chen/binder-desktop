@@ -471,23 +471,52 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                 {
                     Ok(json_str) => {
                         if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&json_str) {
-                            if let (Some(batch_id), Some(diff_id), Some(rel_path)) = (
-                                parsed.get("proposal_batch_id").and_then(|v| v.as_str()),
-                                parsed.get("diff_id").and_then(|v| v.as_str()),
-                                parsed.get("rel_path").and_then(|v| v.as_str()),
-                            ) {
-                                proposed_diff = true;
-                                end_after_diff = true;
-                                diff_events.push((
-                                    batch_id.to_string(),
-                                    1,
-                                    1,
-                                    diff_id.to_string(),
-                                    rel_path.to_string(),
+                            if parsed.get("ok") == Some(&serde_json::Value::Bool(false)) {
+                                let err_msg = parsed
+                                    .get("error")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("docx_edit 试算未通过");
+                                let err_code = parsed
+                                    .pointer("/diagnostic/diagnostic/code")
+                                    .or_else(|| parsed.pointer("/diagnostic/code"))
+                                    .and_then(|v| v.as_str())
+                                    .map(|c| {
+                                        if c.starts_with("UDE_") {
+                                            c.to_string()
+                                        } else {
+                                            format!("UDE_{c}")
+                                        }
+                                    })
+                                    .unwrap_or_else(|| "UDE_STAGE_FAILED".to_string());
+                                let retriable = err_code == "UDE_STALE_DOCUMENT";
+                                execution_failure = Some(IpcError::new(
+                                    &err_code,
+                                    err_msg,
+                                    retriable,
+                                    false,
                                 ));
+                                (json_str, false)
+                            } else {
+                                if let (Some(batch_id), Some(diff_id), Some(rel_path)) = (
+                                    parsed.get("proposal_batch_id").and_then(|v| v.as_str()),
+                                    parsed.get("diff_id").and_then(|v| v.as_str()),
+                                    parsed.get("rel_path").and_then(|v| v.as_str()),
+                                ) {
+                                    proposed_diff = true;
+                                    end_after_diff = true;
+                                    diff_events.push((
+                                        batch_id.to_string(),
+                                        1,
+                                        1,
+                                        diff_id.to_string(),
+                                        rel_path.to_string(),
+                                    ));
+                                }
+                                (json_str, true)
                             }
+                        } else {
+                            (json_str, true)
                         }
-                        (json_str, true)
                     }
                     Err(e) => {
                         execution_failure = Some(e.clone());

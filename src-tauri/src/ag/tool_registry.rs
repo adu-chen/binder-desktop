@@ -189,7 +189,12 @@ pub(super) fn resolve_capability_grant_v2(
                 "list_images",
                 "import_image_asset",
             ]);
-            if factors.active_bdocx {
+            // G-3: 除当前打开 BDocx 外，若本轮显式目标列表包含 .docx 文件，同样将 UDE 3 原语纳入 PromptManifest（不影响空工作区 L1 15 工具预算）
+            let has_docx_target = factors.active_bdocx
+                || explicit_edit_targets
+                    .iter()
+                    .any(|p| p.to_ascii_lowercase().ends_with(".docx"));
+            if has_docx_target {
                 allowed_tools.extend(["docx_op_catalog", "docx_inspect", "docx_edit"]);
             }
         }
@@ -1007,6 +1012,17 @@ pub fn validate_requested_tool_for_grant(
             .and_then(|value| value.as_str())
             .unwrap_or("");
         if let Err(reason) = normalize_workspace_path(source_path) {
+            return ToolDecision::Reject(reason);
+        }
+    }
+    if matches!(name, "docx_inspect" | "docx_edit") {
+        // G-9: 统一经过 normalize_workspace_path 拦截路径穿越（../）、绝对路径、空字符与非法路径
+        let rel_path = params
+            .get("relPath")
+            .or_else(|| params.get("path"))
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        if let Err(reason) = normalize_workspace_path(rel_path) {
             return ToolDecision::Reject(reason);
         }
     }
@@ -4325,5 +4341,80 @@ mod tests {
         assert!(!is_parallel_read_prefetch_safe("read_doc_history"));
         assert!(!is_parallel_read_prefetch_safe("read_image"));
         assert!(!is_parallel_read_prefetch_safe("unknown_tool"));
+    }
+
+    #[test]
+    fn wave3_docx_ude_prompt_manifest_target_grant_and_path_traversal_guard() {
+        let with_docx_target = prompt_grant(
+            "turn-wave3-docx",
+            &["contracts/service.docx".into()],
+            CapabilityFactorsV2::default(),
+        );
+        assert!(with_docx_target.allows("docx_op_catalog"));
+        assert!(with_docx_target.allows("docx_inspect"));
+        assert!(with_docx_target.allows("docx_edit"));
+
+        let without_docx = prompt_grant(
+            "turn-wave3-md",
+            &["notes/readme.md".into()],
+            CapabilityFactorsV2::default(),
+        );
+        assert!(!without_docx.allows("docx_edit"));
+
+        let ws_root = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join("binder_wave3_ude_path_guard");
+        let _ = std::fs::create_dir_all(ws_root.join("contracts"));
+        let _ = std::fs::write(ws_root.join("contracts/service.docx"), b"");
+        let mk_grant = |call_id: &str| {
+            execution_grant(
+                "turn-wave3",
+                call_id,
+                1,
+                &[],
+                CapabilityFactorsV2::default(),
+            )
+        };
+        let mut tracker = CapabilityGrantUseTrackerV2::default();
+        assert!(matches!(
+            validate_requested_tool_for_grant(
+                "docx_inspect",
+                &serde_json::json!({ "relPath": "../secret.docx" }),
+                &mk_grant("c1"),
+                "turn-wave3",
+                "c1",
+                1,
+                Some(&ws_root),
+                &mut tracker,
+            ),
+            ToolDecision::Reject(_)
+        ));
+        assert!(matches!(
+            validate_requested_tool_for_grant(
+                "docx_edit",
+                &serde_json::json!({ "relPath": "/etc/passwd.docx", "operations": [{ "op": "span.replace" }] }),
+                &mk_grant("c2"),
+                "turn-wave3",
+                "c2",
+                1,
+                Some(&ws_root),
+                &mut tracker,
+            ),
+            ToolDecision::Reject(_)
+        ));
+        assert!(matches!(
+            validate_requested_tool_for_grant(
+                "docx_inspect",
+                &serde_json::json!({ "relPath": "contracts/service.docx" }),
+                &mk_grant("c3"),
+                "turn-wave3",
+                "c3",
+                1,
+                Some(&ws_root),
+                &mut tracker,
+            ),
+            ToolDecision::Allow
+        ));
+        let _ = std::fs::remove_dir_all(&ws_root);
     }
 }

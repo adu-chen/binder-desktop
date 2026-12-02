@@ -213,7 +213,7 @@ pub(super) async fn request_agent_context(
 
 pub(super) fn extract_tool_context_paths(params: &serde_json::Value) -> Vec<&str> {
     let mut out = Vec::new();
-    for key in ["path", "path_a", "path_b", "source_path"] {
+    for key in ["path", "relPath", "path_a", "path_b", "source_path"] {
         if let Some(raw) = params
             .get(key)
             .and_then(|v| v.as_str())

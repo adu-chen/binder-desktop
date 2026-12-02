@@ -70,6 +70,8 @@ pub(super) fn is_pre_write_failure_code(code: &str) -> bool {
             | "WS_OPERATION_DIRTY_TARGET"
             | "WS_OPERATION_BASELINE_DRIFT"
     ) || code.starts_with("AG_BLOCK_OP_")
+        || code.starts_with("UDE_")
+        || code.starts_with("AG_UDE_")
 }
 
 pub(super) fn tool_call_receipt(
@@ -146,11 +148,12 @@ pub(super) fn tool_call_receipt(
             ToolCallEffectStatus::NotStarted,
             ToolCallNextAction::AwaitUser,
         )
-    } else if matches!(identity.tool_name.as_str(), "propose_edit" | "write_content")
-        && references.iter().any(|reference| {
-            reference.kind == ToolCallReceiptReferenceKind::PendingDiff && !reference.id.is_empty()
-        })
-    {
+    } else if matches!(
+        identity.tool_name.as_str(),
+        "propose_edit" | "write_content" | "docx_edit" | "propose_workbook_ops"
+    ) && references.iter().any(|reference| {
+        reference.kind == ToolCallReceiptReferenceKind::PendingDiff && !reference.id.is_empty()
+    }) {
         (
             ToolCallCompletionStatus::Waiting,
             ToolCallEffectStatus::ProposalCreated,
@@ -1901,6 +1904,22 @@ mod tests {
         );
         assert_eq!(stale.effect_status, ToolCallEffectStatus::NotStarted);
         assert_eq!(stale.next_action, ToolCallNextAction::RetryExplicitly);
+        let ude_stale = IpcError::new(
+            "UDE_STALE_DOCUMENT",
+            "docRevision advanced before apply",
+            true,
+            false,
+        );
+        let ude_stale_receipt = tool_call_receipt(
+            identity("docx_edit"),
+            true,
+            false,
+            Some(&ude_stale),
+            vec![],
+            vec![],
+        );
+        assert_eq!(ude_stale_receipt.effect_status, ToolCallEffectStatus::NotStarted);
+        assert_eq!(ude_stale_receipt.next_action, ToolCallNextAction::RetryExplicitly);
         for (name, kind, expected_effect) in [
             (
                 "propose_edit",
@@ -1909,6 +1928,11 @@ mod tests {
             ),
             (
                 "write_content",
+                ToolCallReceiptReferenceKind::PendingDiff,
+                ToolCallEffectStatus::ProposalCreated,
+            ),
+            (
+                "docx_edit",
                 ToolCallReceiptReferenceKind::PendingDiff,
                 ToolCallEffectStatus::ProposalCreated,
             ),

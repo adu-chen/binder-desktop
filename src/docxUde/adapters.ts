@@ -565,12 +565,15 @@ export function runUdeTransactionOnEditor(
   const universalState = createUniversalStateFromEditor(editor, docRevision, relPath);
   const result = executeUdeTransaction(universalState, request);
   if (result.ok && result.commitMode === "apply" && request.operations.length > 0) {
-    const tr = editor.state.tr.replaceWith(
-      0,
-      editor.state.doc.content.size,
-      result.nextState.editorState.doc.content,
-    );
-    editor.view.dispatch(tr);
+    // G-6: 仅当正文 ProseMirror 文档发生实际变更时派发整文档替换；纯非内容域（页眉/页脚/水印/分节）操作避免无谓重置选区与双增 docRevision
+    if (!result.nextState.editorState.doc.eq(editor.state.doc)) {
+      const tr = editor.state.tr.replaceWith(
+        0,
+        editor.state.doc.content.size,
+        result.nextState.editorState.doc.content,
+      );
+      editor.view.dispatch(tr);
+    }
   }
   return result;
 }

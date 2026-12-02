@@ -12,6 +12,7 @@ import {
   loadPersistedDiffs,
   persistImageDiffSnapshots,
   promotePendingDiffOnOpen,
+  rejectAllDiffs,
   rejectDiff,
 } from "./deService";
 import type { DocumentImageSnapshot } from "./edImageOps";
@@ -1679,6 +1680,153 @@ describe("未打开文档无头 LogicalState（Headless LogicalSession）多 Dif
       Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
       Object.defineProperty(globalThis, "document", { value: prevDocument, configurable: true });
     }
+  });
+
+  it("Wave 3 回归（G-1 / G-4 / G-5）：rejectAllDiffs 按 LIFO 倒序回滚防复活、活跃多卡乱序 Reject 拦截、无头 ude_batch 完整回滚含非内容域", async () => {
+    const {
+      clearDocxV2Session,
+      peekDocxV2PatchOptions,
+      getDocxV2Session,
+      setDocxV2BaseSession,
+    } = await import("../docxEngine/v2SessionStore");
+    edStore.reset();
+    deStore.reset();
+
+    // 1. G-4: rejectAllDiffs 按 LIFO 倒序执行（卡2先拒→卡1后拒），避免卡2恢复 D1 覆盖卡1恢复的 D0
+    const order: string[] = [];
+    vi.mocked(invoke).mockImplementation(async (_cmd, args) => {
+      const req = (args as { request?: { command?: string; params?: { diffId?: string } } })?.request;
+      if (req?.command === "de.reject_diff") {
+        const diffId = req.params?.diffId ?? "";
+        order.push(diffId);
+        deStore.applyBackendState(diffId, "Rejected", true);
+        return { correlation_id: "c", result: { status: "rejected" } };
+      }
+      return { correlation_id: "c", result: {} };
+    });
+    edStore.loadDoc("notes/lifo.txt", "D2", 1, null, "text", "text");
+    deStore.addDiff({
+      diffId: "d-lifo-1",
+      blockId: "",
+      title: "卡1",
+      relPath: "notes/lifo.txt",
+      before: "D0",
+      after: "D1",
+      state: "pending",
+      patchKind: "replace_document",
+      draftApplied: true,
+      draftBaseContent: "D0",
+      draftAfterContent: "D1",
+    });
+    deStore.addDiff({
+      diffId: "d-lifo-2",
+      blockId: "",
+      title: "卡2",
+      relPath: "notes/lifo.txt",
+      before: "D1",
+      after: "D2",
+      state: "pending",
+      patchKind: "replace_document",
+      draftApplied: true,
+      draftBaseContent: "D1",
+      draftAfterContent: "D2",
+    });
+    await rejectAllDiffs();
+    expect(order).toEqual(["d-lifo-2", "d-lifo-1"]);
+
+    // 2. G-5: 活跃文档双 ude_batch 卡乱序单独拒绝卡1时，返回 ED_DRAFT_ROLLBACK_OUT_OF_ORDER 冲突且不抹掉卡2
+    edStore.reset();
+    deStore.reset();
+    edStore.loadDoc("docs/multi.draft.docx", "{\"type\":\"doc\",\"content\":[]}", 1, null, "html", "html");
+    deStore.addDiff({
+      diffId: "d-ude-1",
+      blockId: "b1",
+      title: "UDE卡1",
+      relPath: "docs/multi.draft.docx",
+      before: "A",
+      after: "B",
+      state: "pending",
+      patchKind: "ude_batch",
+      draftApplied: true,
+      draftBaseContent: "BASE0",
+      draftAfterContent: "AFTER1",
+    });
+    deStore.addDiff({
+      diffId: "d-ude-2",
+      blockId: "b2",
+      title: "UDE卡2",
+      relPath: "docs/multi.draft.docx",
+      before: "C",
+      after: "D",
+      state: "pending",
+      patchKind: "ude_batch",
+      draftApplied: true,
+      draftBaseContent: "AFTER1",
+      draftAfterContent: "AFTER2",
+    });
+    await rejectDiff("d-ude-1");
+    expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "d-ude-1")?.state).toBe("conflict");
+    expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "d-ude-1")?.errorCode).toBe("ED_DRAFT_ROLLBACK_OUT_OF_ORDER");
+
+    // 3. G-1: 无头/非激活 ude_batch 应用后拒绝，同步回滚 v2SessionStore.pmDoc 与页眉非内容域，并清理 udeInverseSnapshot
+    edStore.reset();
+    deStore.reset();
+    const relPath = "docs/headless_ude.draft.docx";
+    const basePm = {
+      type: "doc",
+      content: [{ type: "paragraph", attrs: { blockId: "p_hl_1" }, content: [{ type: "text", text: "无头原文" }] }],
+    };
+    const baseJson = JSON.stringify(basePm);
+    setDocxV2BaseSession(relPath, new Uint8Array([1, 2, 3]), basePm, []);
+    edStore.loadHeadlessDoc(relPath, baseJson, 1, "html", "html");
+    edStore.loadDoc("notes/other.txt", "其他激活文档", 2, null, "text", "text");
+    const hlSess = edStore.getSnapshot().sessions[relPath]!;
+    deStore.addDiff({
+      diffId: "d-hl-ude",
+      blockId: "p_hl_1",
+      title: "无头 UDE 复合修改",
+      relPath,
+      before: "无头原文",
+      after: "无头新文",
+      state: "pending",
+      patchKind: "ude_batch",
+      draftMode: "headless_session",
+      snapshotSource: "headless_editor_session",
+      baseSessionVersion: hlSess.sessionVersion,
+      baseContentHash: hlSess.contentHash,
+      udeBatchPayload: {
+        operations: [
+          {
+            op: "span.replace",
+            blockId: "p_hl_1",
+            selector: { mode: "quote", exact: "无头原文" },
+            replacement: "无头新文",
+          },
+          {
+            op: "headerFooter.set",
+            kind: "header",
+            sectionIndex: 0,
+            slot: "default",
+            paragraphs: ["无头新增页眉"],
+          },
+        ],
+        affectedBlockIds: ["p_hl_1"],
+        affectedDomains: ["header:0:default"],
+      },
+    });
+    await applyOpenSessionDiff("d-hl-ude");
+    const appliedDiff = deStore.getSnapshot().diffs.find((d) => d.diffId === "d-hl-ude")!;
+    expect(appliedDiff.draftApplied).toBe(true);
+    expect(appliedDiff.udeInverseSnapshot).toBeDefined();
+    expect(JSON.stringify(getDocxV2Session(relPath)?.pmDoc)).toContain("无头新文");
+    expect(peekDocxV2PatchOptions(relPath)?.headerFooterOverrides?.["word/header1.xml"]).toBeDefined();
+
+    await rejectDiff("d-hl-ude");
+    expect(JSON.stringify(getDocxV2Session(relPath)?.pmDoc)).toContain("无头原文");
+    expect(JSON.stringify(getDocxV2Session(relPath)?.pmDoc)).not.toContain("无头新文");
+    expect(peekDocxV2PatchOptions(relPath)?.headerFooterOverrides?.["word/header1.xml"]).toBeUndefined();
+    expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "d-hl-ude")?.udeInverseSnapshot).toBeUndefined();
+    clearDocxV2Session(relPath);
   });
 });
 }

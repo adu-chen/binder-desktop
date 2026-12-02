@@ -373,7 +373,7 @@ export const deStore = {
         ...d,
         state: nextState,
         ...(nextState === "accepted" || nextState === "rejected" || nextState === "expired"
-          ? { draftBasePmDoc: undefined }
+          ? { draftBasePmDoc: undefined, udeInverseSnapshot: undefined }
           : {}),
       };
     });
@@ -394,7 +394,7 @@ export const deStore = {
   expireLocal(id: string, patch: Partial<DiffView> = {}) {
     mapDiff(id, (d) => {
       if (["accepted", "rejected", "expired"].includes(d.state)) return d;
-      return { ...d, state: "expired", readonly: true, draftBasePmDoc: undefined, ...patch };
+      return { ...d, state: "expired", readonly: true, draftBasePmDoc: undefined, udeInverseSnapshot: undefined, ...patch };
     });
   },
 
