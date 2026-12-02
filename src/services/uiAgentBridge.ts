@@ -321,6 +321,10 @@ export async function executeUiBridgeRequest(
           targetPath = nativeDocxDraftPath(relPath);
         }
       }
+      const liveState = getEditorUdeState(targetPath);
+      const liveMeta = liveState
+        ? { docRevision: liveState.docRevision, contentHash: liveState.contentHash }
+        : {};
       const mode = typeof req.args?.mode === "string" ? req.args.mode : "overview";
       let payload: unknown;
       if (mode === "overview") {
@@ -329,24 +333,25 @@ export async function executeUiBridgeRequest(
         const opts = (req.args?.options && typeof req.args.options === "object"
           ? req.args.options
           : {}) as ProjectBlocksOptions;
-        payload = { blocks: projectEditorDocxBlocks(targetPath, opts) };
+        payload = { ...liveMeta, blocks: projectEditorDocxBlocks(targetPath, opts) };
       } else if (mode === "query_blocks") {
         const filter = (req.args?.filter && typeof req.args.filter === "object"
           ? req.args.filter
           : {}) as BlockQueryFilter;
-        payload = { hits: queryEditorDocxBlocks(targetPath, filter) };
+        payload = { ...liveMeta, hits: queryEditorDocxBlocks(targetPath, filter) };
       } else if (mode === "query_spans") {
         const filter = (req.args?.filter && typeof req.args.filter === "object"
           ? req.args.filter
           : {}) as SpanQueryFilter;
-        payload = { hits: queryEditorDocxSpans(targetPath, filter) };
+        payload = { ...liveMeta, hits: queryEditorDocxSpans(targetPath, filter) };
       } else if (mode === "query_table_cells") {
         const filter = (req.args?.filter && typeof req.args.filter === "object"
           ? req.args.filter
           : {}) as TableCellQueryFilter;
-        payload = { hits: queryEditorDocxTableCells(targetPath, filter) };
+        payload = { ...liveMeta, hits: queryEditorDocxTableCells(targetPath, filter) };
       } else if (mode === "lint") {
-        payload = lintEditorDocx(targetPath);
+        const lintReport = lintEditorDocx(targetPath);
+        payload = lintReport ? { ...liveMeta, ...lintReport } : null;
       } else {
         return {
           callId: req.callId,
@@ -402,9 +407,22 @@ export async function executeUiBridgeRequest(
         }
       }
       const preUdeState = getEditorUdeState(targetPath);
+      const edSnapBefore = edStore.getSnapshot();
+      const edSessBefore = edSnapBefore.sessions[targetPath];
       const dryRun = Boolean(req.args?.dryRun);
       const expectedRevision = typeof req.args?.expectedRevision === "number" ? req.args.expectedRevision : undefined;
-      const expectedContentHash = typeof req.args?.expectedContentHash === "string" ? req.args.expectedContentHash : undefined;
+      const rawExpectedContentHash = typeof req.args?.expectedContentHash === "string"
+        ? req.args.expectedContentHash.trim()
+        : undefined;
+      // AG-TBL-04: 若模型传入了系统提示词 openDocs 里的 edStore.contentHash（非 doc-v1-* 格式），
+      // 且其与当前活跃会话的实时 contentHash 严格相等，说明文档未过期，归一化为 UDE 实时哈希避免误报 STALE_DOCUMENT。
+      const expectedContentHash = rawExpectedContentHash
+        && !rawExpectedContentHash.startsWith("doc-v1-")
+        && edSessBefore?.contentHash
+        && rawExpectedContentHash === edSessBefore.contentHash
+        && preUdeState?.contentHash
+        ? preUdeState.contentHash
+        : rawExpectedContentHash || undefined;
       const staged = executeEditorUdeTransaction(targetPath, {
         operations,
         expectedRevision,
@@ -440,6 +458,8 @@ export async function executeUiBridgeRequest(
         : draftMode === "headless_session"
           ? "headless_editor_session"
           : "open_editor_session";
+      const liveRevision = preUdeState?.docRevision ?? staged.prevRevision;
+      const liveContentHash = preUdeState?.contentHash ?? null;
       return {
         callId: req.callId,
         turnId: req.turnId,
@@ -450,11 +470,18 @@ export async function executeUiBridgeRequest(
           snapshotSource,
           baseSessionVersion: edSess?.sessionVersion ?? null,
           baseContentHash: edSess?.contentHash ?? null,
-          prevContentHash: preUdeState?.contentHash ?? null,
+          prevContentHash: liveContentHash,
+          currentRevision: liveRevision,
+          currentContentHash: liveContentHash,
+          postEditContentHash: staged.contentHash,
           commitMode: staged.commitMode,
           prevRevision: staged.prevRevision,
           nextRevision: staged.nextRevision,
-          contentHash: staged.contentHash,
+          // AG-TBL-04: dryRun 未改变文档状态，contentHash 保持实时文档哈希，避免后续正式提交误传试算后哈希触发 STALE_DOCUMENT
+          contentHash: dryRun ? (liveContentHash ?? staged.contentHash) : staged.contentHash,
+          ...(dryRun
+            ? { lockHint: "dryRun 未修改文档；正式提交请沿用 currentRevision/currentContentHash（或省略乐观锁字段），勿传 postEditContentHash。" }
+            : {}),
           affectedBlockIds: staged.affectedBlockIds,
           affectedDomains: staged.affectedDomains,
           highlights: staged.highlights,

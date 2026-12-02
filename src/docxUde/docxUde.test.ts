@@ -2054,4 +2054,205 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
     expect(pageSetupRoundtrip.columns).toBe(2);
     expect(pageSetupRoundtrip.pageColor).toBe("#FEFCE8");
   });
+
+  it("AG-TBL-01/02: table.insert_column 与 delete_column 等比缩放列宽并继承表头/邻格样式，不污染单格高亮", () => {
+    const state = createUniversalState({
+      type: "doc",
+      content: [
+        {
+          type: "table",
+          attrs: {
+            blockId: "b_tbl_AG01",
+            tableId: "b_tbl_AG01",
+            ooxmlColWidthsTwips: [1800, 1800, 1800, 3600],
+          },
+          content: [
+            {
+              type: "tableRow",
+              attrs: { repeatHeader: true },
+              content: [
+                { type: "tableHeader", attrs: { blockId: "b_c_h0", colwidth: [120], backgroundColor: "#1F4E79", ooxmlVAlign: "center" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_h0", textAlign: "center" }, content: [{ type: "text", text: "阶段", marks: [{ type: "bold" }] }] }] },
+                { type: "tableHeader", attrs: { blockId: "b_c_h1", colwidth: [120], backgroundColor: "#1F4E79", ooxmlVAlign: "center" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_h1", textAlign: "center" }, content: [{ type: "text", text: "负责人", marks: [{ type: "bold" }] }] }] },
+                { type: "tableHeader", attrs: { blockId: "b_c_h2", colwidth: [120], backgroundColor: "#1F4E79", ooxmlVAlign: "center" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_h2", textAlign: "center" }, content: [{ type: "text", text: "状态", marks: [{ type: "bold" }] }] }] },
+                { type: "tableHeader", attrs: { blockId: "b_c_h3", colwidth: [240], backgroundColor: "#1F4E79", ooxmlVAlign: "center" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_h3", textAlign: "center" }, content: [{ type: "text", text: "风险备注", marks: [{ type: "bold" }] }] }] },
+              ],
+            },
+            {
+              type: "tableRow",
+              content: [
+                { type: "tableCell", attrs: { blockId: "b_c_r1_0", colwidth: [120], ooxmlVAlign: "center" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_r1_0", textAlign: "left" }, content: [{ type: "text", text: "验证" }] }] },
+                { type: "tableCell", attrs: { blockId: "b_c_r1_1", colwidth: [120], ooxmlVAlign: "center" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_r1_1", textAlign: "left" }, content: [{ type: "text", text: "QA" }] }] },
+                { type: "tableCell", attrs: { blockId: "b_c_r1_2", colwidth: [120], backgroundColor: "#D9F7BE", ooxmlVAlign: "center" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_r1_2", textAlign: "center" }, content: [{ type: "text", text: "已通过" }] }] },
+                { type: "tableCell", attrs: { blockId: "b_c_r1_3", colwidth: [240], ooxmlVAlign: "center" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_r1_3", textAlign: "left" }, content: [{ type: "text", text: "合并与表头" }] }] },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const ins = executeUdeTransaction(state, {
+      commitMode: "apply",
+      operations: [{ op: "table.insert_column", tableId: "b_tbl_AG01", at: 4, cells: ["优先级", "P0"] }],
+    });
+    expect(ins.ok).toBe(true);
+    if (!ins.ok) return;
+    const tbl = ins.nextState.editorState.doc.child(0);
+    const twips = tbl.attrs.ooxmlColWidthsTwips as number[];
+    expect(twips).toHaveLength(5);
+    expect(twips.reduce((a, b) => a + b, 0)).toBe(9000);
+    expect(twips[4]).toBeGreaterThanOrEqual(720);
+
+    // 验证所有单元格像素总宽守恒（原 600px），新列不被挤出右边界
+    const hdrRow = tbl.child(0);
+    const pxSum = Array.from({ length: 5 }, (_, i) => (hdrRow.child(i).attrs.colwidth as number[])[0]).reduce((a, b) => a + b, 0);
+    expect(pxSum).toBe(600);
+    const newHdr = hdrRow.child(4);
+    expect(newHdr.type.name).toBe("tableHeader");
+    expect(newHdr.attrs.backgroundColor).toBe("#1F4E79");
+    expect(newHdr.attrs.ooxmlVAlign).toBe("center");
+    expect(newHdr.firstChild?.attrs.textAlign).toBe("center");
+    expect(newHdr.firstChild?.firstChild?.marks.some((m) => m.type.name === "bold")).toBe(true);
+
+    // 验证正文行新列继承垂直对齐，但不误继承第 3 列单格绿色高亮 #D9F7BE
+    const bodyNewCell = tbl.child(1).child(4);
+    expect(bodyNewCell.attrs.ooxmlVAlign).toBe("center");
+    expect(bodyNewCell.attrs.backgroundColor).toBeNull();
+
+    // 插入新数据行：继承列宽、垂直对齐，不误继承表头深色底纹
+    const insRow = executeUdeTransaction(ins.nextState, {
+      commitMode: "apply",
+      operations: [{ op: "table.insert_row", tableId: "b_tbl_AG01", at: 2, cells: ["发布", "Rel", "待发", "无", "P1"] }],
+    });
+    expect(insRow.ok).toBe(true);
+    if (!insRow.ok) return;
+    const addedRow = insRow.nextState.editorState.doc.child(0).child(2);
+    expect((addedRow.child(4).attrs.colwidth as number[])[0]).toBeGreaterThanOrEqual(48);
+    expect(addedRow.child(0).attrs.ooxmlVAlign).toBe("center");
+    expect(addedRow.child(0).attrs.backgroundColor).toBeNull();
+
+    // 删除列：同步移除 ooxmlColWidthsTwips 并等比回扩至原总宽 9000
+    const delCol = executeUdeTransaction(insRow.nextState, {
+      commitMode: "apply",
+      operations: [{ op: "table.delete_column", tableId: "b_tbl_AG01", col: 4 }],
+    });
+    expect(delCol.ok).toBe(true);
+    if (!delCol.ok) return;
+    const afterDelTwips = delCol.nextState.editorState.doc.child(0).attrs.ooxmlColWidthsTwips as number[];
+    expect(afterDelTwips).toHaveLength(4);
+    expect(afterDelTwips.reduce((a, b) => a + b, 0)).toBe(9000);
+  });
+
+  it("AG-TBL-03: queryTableCells 与 projectBlocksWithDeltaStyle 暴露竖排 ooxmlTextDirection 与逐边 ooxmlBorders", () => {
+    const state = createUniversalState({
+      type: "doc",
+      content: [
+        {
+          type: "table",
+          attrs: { blockId: "b_tbl_AG03", tableId: "b_tbl_AG03" },
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                {
+                  type: "tableCell",
+                  attrs: {
+                    blockId: "b_c_v0",
+                    backgroundColor: "#FFF2CC",
+                    ooxmlVAlign: "center",
+                    ooxmlTextDirection: "tbRl",
+                    ooxmlBorders: { top: { style: "single", color: "C00000", sizeEighthPt: 12 } },
+                  },
+                  content: [{ type: "paragraph", attrs: { blockId: "b_p_v0" }, content: [{ type: "text", text: "竖排校验" }] }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const cells = queryTableCells(state, { tableId: "b_tbl_AG03" });
+    expect(cells).toHaveLength(1);
+    expect(cells[0].ooxmlTextDirection).toBe("tbRl");
+    expect(cells[0].ooxmlVAlign).toBe("center");
+    expect(cells[0].ooxmlBorders).toEqual({ top: { style: "single", color: "C00000", sizeEighthPt: 12 } });
+
+    const blocks = projectBlocksWithDeltaStyle(state, { blockIds: ["b_c_v0"] });
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].ownStyle.ooxmlTextDirection).toBe("tbRl");
+    expect(blocks[0].ownStyle.ooxmlVAlign).toBe("center");
+    expect(blocks[0].ownStyle.backgroundColor).toBe("#FFF2CC");
+    expect(blocks[0].ownStyle.ooxmlBorders).toEqual({ top: { style: "single", color: "C00000", sizeEighthPt: 12 } });
+  });
+
+  it("AG-TBL-04: ude_inspect 全模式回传 docRevision/contentHash，且 dryRun 后正式提交沿用 contentHash 零首轮哈希冲突", async () => {
+    const relPath = "__ag_tbl_04_hash_test__.docx";
+    clearDocxV2Session(relPath);
+    setDocxV2BaseSession(relPath, new Uint8Array([1, 2]), {
+      type: "doc",
+      content: [
+        { type: "paragraph", attrs: { blockId: "b_p_H04" }, content: [{ type: "text", text: "原文 A" }] },
+      ],
+    });
+
+    // 非 overview 模式（blocks / lint）同样返回实时 docRevision 与 contentHash
+    const blocksResp = await executeUiBridgeRequest({
+      callId: "c_blk",
+      turnId: "t_04",
+      op: "ude_inspect",
+      args: { relPath, mode: "blocks" },
+      timeoutMs: 5000,
+      issuedAt: Date.now(),
+    });
+    expect(blocksResp.ok).toBe(true);
+    const blocksPayload = blocksResp.payload as { docRevision: number; contentHash: string; blocks: unknown[] };
+    expect(blocksPayload.docRevision).toBe(1);
+    expect(blocksPayload.contentHash).toMatch(/^doc-v1-/);
+
+    // dryRun=true 返回实时 contentHash（与未修改前一致）及独立 postEditContentHash
+    const dryResp = await executeUiBridgeRequest({
+      callId: "c_dry",
+      turnId: "t_04",
+      op: "ude_stage",
+      args: {
+        relPath,
+        dryRun: true,
+        expectedRevision: blocksPayload.docRevision,
+        expectedContentHash: blocksPayload.contentHash,
+        operations: [{ op: "span.replace", blockId: "b_p_H04", selector: { mode: "quote", exact: "原文 A" }, replacement: "改文 B" }],
+      },
+      timeoutMs: 5000,
+      issuedAt: Date.now(),
+    });
+    expect(dryResp.ok).toBe(true);
+    const dryPayload = dryResp.payload as {
+      contentHash: string;
+      currentContentHash: string;
+      postEditContentHash: string;
+      currentRevision: number;
+      lockHint?: string;
+    };
+    expect(dryPayload.contentHash).toBe(blocksPayload.contentHash);
+    expect(dryPayload.currentContentHash).toBe(blocksPayload.contentHash);
+    expect(dryPayload.postEditContentHash).not.toBe(blocksPayload.contentHash);
+    expect(dryPayload.lockHint).toBeTruthy();
+
+    // 紧接正式提交（dryRun=false）直接复用 dryResp.contentHash：零 UDE_STALE_DOCUMENT
+    const stageResp = await executeUiBridgeRequest({
+      callId: "c_stg",
+      turnId: "t_04",
+      op: "ude_stage",
+      args: {
+        relPath,
+        dryRun: false,
+        expectedRevision: dryPayload.currentRevision,
+        expectedContentHash: dryPayload.contentHash,
+        operations: [{ op: "span.replace", blockId: "b_p_H04", selector: { mode: "quote", exact: "原文 A" }, replacement: "改文 B" }],
+      },
+      timeoutMs: 5000,
+      issuedAt: Date.now(),
+    });
+    expect(stageResp.ok).toBe(true);
+    clearDocxV2Session(relPath);
+  });
 });

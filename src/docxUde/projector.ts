@@ -209,6 +209,31 @@ export function projectBlocksWithDeltaStyle(
     if (filterIds && !filterIds.has(bid)) return true;
 
     const styleView = resolveEffectiveBlockStyle(node, styleRegistry);
+    // AG-TBL-03: 单元格节点额外投影底纹、垂直对齐、竖排文字方向（tbRl/btLr）与逐边边框
+    const ownStyle: Record<string, unknown> = { ...styleView.own };
+    const effectiveStyle: Record<string, unknown> = { ...styleView.effective };
+    if (node.type.name === "tableCell" || node.type.name === "tableHeader") {
+      if (typeof node.attrs?.backgroundColor === "string" && node.attrs.backgroundColor) {
+        ownStyle.backgroundColor = node.attrs.backgroundColor;
+        effectiveStyle.backgroundColor = node.attrs.backgroundColor;
+      }
+      if (typeof node.attrs?.ooxmlVAlign === "string" && node.attrs.ooxmlVAlign) {
+        ownStyle.ooxmlVAlign = node.attrs.ooxmlVAlign;
+        effectiveStyle.ooxmlVAlign = node.attrs.ooxmlVAlign;
+      }
+      if (typeof node.attrs?.ooxmlTextDirection === "string" && node.attrs.ooxmlTextDirection) {
+        ownStyle.ooxmlTextDirection = node.attrs.ooxmlTextDirection;
+        effectiveStyle.ooxmlTextDirection = node.attrs.ooxmlTextDirection;
+      }
+      if (
+        node.attrs?.ooxmlBorders
+        && typeof node.attrs.ooxmlBorders === "object"
+        && Object.keys(node.attrs.ooxmlBorders as Record<string, unknown>).length > 0
+      ) {
+        ownStyle.ooxmlBorders = node.attrs.ooxmlBorders;
+        effectiveStyle.ooxmlBorders = node.attrs.ooxmlBorders;
+      }
+    }
     const isProtected = node.attrs?.docxProtected === "1";
 
     let logicalText = node.textContent;
@@ -262,8 +287,8 @@ export function projectBlocksWithDeltaStyle(
       nodeType: node.type.name,
       ...(node.type.name === "heading" ? { headingLevel: Number(node.attrs?.level ?? 1) } : {}),
       styleId: styleView.styleId,
-      ownStyle: styleView.own,
-      effectiveStyle: styleView.effective,
+      ownStyle,
+      effectiveStyle,
       logicalText,
       atoms,
       dominantMarks,

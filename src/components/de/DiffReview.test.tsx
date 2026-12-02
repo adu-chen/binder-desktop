@@ -513,6 +513,31 @@ describe("DiffCard 8 状态渲染（互斥）", () => {
     rerender(<DiffCard diff={card({ blockId: "b2" })} />);
     expect(screen.queryByText(/目标块已不可定位/)).toBeNull();
   });
+
+  it("AG-TBL-05: 跨文档/无头会话 DiffCard 点击定位自动切换并打开目标文档后再定位", async () => {
+    const { invoke } = await import("@tauri-apps/api/core");
+    vi.mocked(invoke).mockResolvedValue({ correlation_id: "c-ag05", result: { ok: true } });
+    const { edStore } = await import("../../store/edStore");
+    const { tabsStore } = await import("../../store/tabsStore");
+    edStore.reset();
+    tabsStore.reset();
+    // 模拟当前打开文档 A，而 DiffCard 指向未打开但已有无头会话的文档 B
+    edStore.loadDoc("doc-a.draft.docx", '{"type":"doc","content":[]}', 1, null, "html", "html");
+    edStore.loadHeadlessDoc("doc-b.draft.docx", '{"type":"doc","content":[]}', null, "html", "html");
+    mocks.revealBlock.mockReturnValue("located");
+
+    renderCard({ relPath: "doc-b.draft.docx", blockId: "b_tbl_B1", locationLabel: "表 A" });
+    fireEvent.click(screen.getByRole("button", { name: "定位" }));
+
+    await vi.waitFor(() => {
+      expect(edStore.getSnapshot().openPath).toBe("doc-b.draft.docx");
+      expect(tabsStore.getSnapshot().tabs.some((t) => t.kind === "doc" && t.path === "doc-b.draft.docx")).toBe(true);
+      expect(mocks.revealBlock).toHaveBeenCalledWith("b_tbl_B1");
+    });
+    expect(screen.queryByText(/目标块已不可定位/)).toBeNull();
+    edStore.reset();
+    tabsStore.reset();
+  });
 });
 
 describe("DiffCard 右键（CTX-MENU-01）", () => {

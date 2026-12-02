@@ -84,6 +84,8 @@ export interface TableCellQueryHit {
   rowspan: number;
   backgroundColor: string | null;
   ooxmlVAlign: string | null;
+  ooxmlTextDirection: string | null;
+  ooxmlBorders?: Record<string, unknown>;
 }
 
 /** 提取文档大纲标题树（h1..h6）。 */
@@ -343,6 +345,9 @@ export function queryTableCells(state: DocxUniversalState, filter: TableCellQuer
       const bg = typeof cell.attrs?.backgroundColor === "string" ? cell.attrs.backgroundColor : null;
       if (filter.containsText !== undefined && !text.includes(filter.containsText)) continue;
       if (filter.hasBackgroundColor !== undefined && Boolean(bg) !== filter.hasBackgroundColor) continue;
+      const ooxmlBorders = cell.attrs?.ooxmlBorders && typeof cell.attrs.ooxmlBorders === "object"
+        ? (cell.attrs.ooxmlBorders as Record<string, unknown>)
+        : null;
       hits.push({
         tableId: filter.tableId,
         row: r,
@@ -353,6 +358,8 @@ export function queryTableCells(state: DocxUniversalState, filter: TableCellQuer
         rowspan: Number(cell.attrs?.rowspan ?? 1),
         backgroundColor: bg,
         ooxmlVAlign: typeof cell.attrs?.ooxmlVAlign === "string" ? cell.attrs.ooxmlVAlign : null,
+        ooxmlTextDirection: typeof cell.attrs?.ooxmlTextDirection === "string" ? cell.attrs.ooxmlTextDirection : null,
+        ...(ooxmlBorders && Object.keys(ooxmlBorders).length > 0 ? { ooxmlBorders } : {}),
       });
     }
   }

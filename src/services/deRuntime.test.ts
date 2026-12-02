@@ -1828,5 +1828,45 @@ describe("未打开文档无头 LogicalState（Headless LogicalSession）多 Dif
     expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "d-hl-ude")?.udeInverseSnapshot).toBeUndefined();
     clearDocxV2Session(relPath);
   });
+
+  it("AG-TBL-06: 已有未落盘无头草稿会话时 openNativeDocxDraft 就地升级为编辑标签，严禁调用 createDocxDraft 写盘引发 WS_EXISTS", async () => {
+    edStore.reset();
+    const { tabsStore } = await import("../store/tabsStore");
+    tabsStore.reset();
+    const { invoke } = await import("@tauri-apps/api/core");
+    vi.mocked(invoke).mockImplementation(async () => ({ correlation_id: "c-ag06", result: { ok: true } }));
+    const docService = await import("./docService");
+    const createDraftSpy = vi.spyOn(docService, "createDocxDraft");
+    createDraftSpy.mockClear();
+
+    const nativePath = "cases/04_nested.docx";
+    const draftPath = "cases/04_nested.draft.docx";
+    const headlessPm = JSON.stringify({
+      type: "doc",
+      content: [{ type: "paragraph", attrs: { blockId: "p_ag06" }, content: [{ type: "text", text: "无头行1" }] }],
+    });
+    // 模拟方案 B：Agent 无头编辑原生 .docx 后在内存建立 baseline=null 的未落盘无头草稿会话，且已产生脏内容
+    edStore.loadHeadlessDoc(draftPath, headlessPm, null, "html", "html");
+    edStore.setTabState(draftPath, "dirty");
+
+    const { openNativeDocxDraft } = await import("./edDraft");
+    const res = await openNativeDocxDraft(nativePath);
+
+    expect(res.draftPath).toBe(draftPath);
+    expect(res.alreadyExisted).toBe(false);
+    // 核心断言：绝不提前调 createDocxDraft 把原件落盘成 *.draft.docx（否则保存时 baseline=null 撞 WS_EXISTS）
+    expect(createDraftSpy).not.toHaveBeenCalled();
+    const promoted = edStore.getSnapshot().sessions[draftPath]!;
+    expect(promoted.isHeadless).toBe(false);
+    expect(promoted.baseline).toBeNull();
+    expect(promoted.tabState).toBe("dirty");
+    expect(promoted.content).toContain("无头行1");
+    expect(edStore.getSnapshot().openPath).toBe(draftPath);
+    expect(tabsStore.getSnapshot().tabs.some((t) => t.kind === "doc" && t.path === draftPath)).toBe(true);
+
+    createDraftSpy.mockRestore();
+    edStore.reset();
+    tabsStore.reset();
+  });
 });
 }

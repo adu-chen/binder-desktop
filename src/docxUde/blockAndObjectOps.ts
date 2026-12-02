@@ -84,6 +84,77 @@ function buildParagraphNode(
   return schema.nodes.paragraph.create(attrs, inline);
 }
 
+/** 提取表格每列原生 OOXML twips 列宽（仅在 tblNode.attrs.ooxmlColWidthsTwips 有效时返回）。 */
+function extractTableColWidthsTwips(tblNode: PMNode, map: TableMap): number[] | null {
+  const raw = tblNode.attrs?.ooxmlColWidthsTwips;
+  if (!Array.isArray(raw) || raw.length < map.width) return null;
+  const out = raw.slice(0, map.width).map((v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : 0));
+  if (out.some((v) => v <= 0)) return null;
+  return out;
+}
+
+/** 提取表格每列像素宽度（优先取单元格 colwidth，缺省时按 ooxmlColWidthsTwips 折算）。 */
+function extractTableColWidthsPx(tblNode: PMNode, map: TableMap): number[] | null {
+  const widths = new Array<number>(map.width).fill(0);
+  let hasAnyCellWidth = false;
+  tblNode.forEach((rowNode) => {
+    let col = 0;
+    rowNode.forEach((cellNode) => {
+      const span = Math.max(1, Number(cellNode.attrs?.colspan ?? 1));
+      const cw = cellNode.attrs?.colwidth;
+      if (Array.isArray(cw)) {
+        for (let k = 0; k < span && col + k < map.width; k += 1) {
+          const val = Number(cw[k]);
+          if (Number.isFinite(val) && val > 0 && widths[col + k] <= 0) {
+            widths[col + k] = Math.round(val);
+            hasAnyCellWidth = true;
+          }
+        }
+      }
+      col += span;
+    });
+  });
+  const twips = extractTableColWidthsTwips(tblNode, map);
+  if (!hasAnyCellWidth && !twips) return null;
+  for (let c = 0; c < map.width; c += 1) {
+    if (widths[c] <= 0) {
+      widths[c] = twips ? Math.max(48, Math.round((twips[c] * 96) / 1440)) : 120;
+    }
+  }
+  return widths;
+}
+
+/** 插入新列时保持原表总宽不变：既有列按 n/(n+1) 等比缩放，新列承接剩余宽度。 */
+function scaleWidthsForInsert(
+  widths: number[],
+  insertAt: number,
+  minVal: number,
+): { nextWidths: number[]; insertedWidth: number } {
+  const total = widths.reduce((sum, w) => sum + w, 0);
+  const scale = widths.length / (widths.length + 1);
+  const scaled = widths.map((w) => Math.max(minVal, Math.round(w * scale)));
+  const scaledSum = scaled.reduce((sum, w) => sum + w, 0);
+  const insertedWidth = Math.max(minVal, total - scaledSum);
+  const nextWidths = [...scaled];
+  nextWidths.splice(Math.max(0, Math.min(insertAt, nextWidths.length)), 0, insertedWidth);
+  return { nextWidths, insertedWidth };
+}
+
+/** 删除列时移除对应列宽并按原总宽等比回扩剩余列。 */
+function scaleWidthsForDelete(widths: number[], deleteAt: number, minVal: number): number[] {
+  const total = widths.reduce((sum, w) => sum + w, 0);
+  const remaining = widths.filter((_, idx) => idx !== deleteAt);
+  if (remaining.length === 0) return [];
+  const remSum = remaining.reduce((sum, w) => sum + w, 0);
+  if (remSum <= 0) return remaining.map(() => Math.max(minVal, Math.round(total / remaining.length)));
+  const expanded = remaining.map((w) => Math.max(minVal, Math.round((w * total) / remSum)));
+  const diff = total - expanded.reduce((sum, w) => sum + w, 0);
+  if (diff !== 0 && expanded.length > 0) {
+    expanded[expanded.length - 1] = Math.max(minVal, expanded[expanded.length - 1] + diff);
+  }
+  return expanded;
+}
+
 /** 根据 `BlockInsertSpec` 构建符合统一 Schema 且携带持久化 ID 的 ProseMirror 块节点。 */
 export function buildBlockNodeFromSpec(
   schema: Schema,
@@ -677,11 +748,40 @@ export function applySingleBlockOrObjectOperation(
         return { ok: false, error: { code: "TABLE_CELL_OUT_OF_RANGE", targetId: op.tableId, message: `行索引 ${op.at} 越界`, reason: "row_out_of_range", validRange: `0..${tblNode.childCount}` } };
       }
       const cellType = op.isHeader ? schema.nodes.tableHeader : schema.nodes.tableCell;
+      const colWidthsPx = extractTableColWidthsPx(tblNode, map);
+      // AG-TBL-02: 选择邻近模板行继承列宽、垂直对齐与段落对齐（插入数据行时避开表头深色底纹）
+      let refRowIdx = op.at > 0 ? op.at - 1 : 0;
+      if (!op.isHeader && tblNode.childCount > 1 && refRowIdx === 0) {
+        const firstRow = tblNode.child(0);
+        if (firstRow.childCount > 0 && firstRow.child(0).type.name === "tableHeader") {
+          refRowIdx = 1;
+        }
+      }
       const newCells: PMNode[] = [];
       for (let c = 0; c < map.width; c += 1) {
         const cId = allocateUniqueNonParaBlockId(null, pool.blockIds);
         const pId = allocateUniqueParaBlockId(null, pool.blockIds);
-        newCells.push(cellType.create({ blockId: cId }, [buildParagraphNode(schema, op.cells?.[c] ?? "", { blockId: pId })]));
+        const refRel = tblNode.childCount > 0 ? map.positionAt(refRowIdx, c, tblNode) : -1;
+        const refCell = refRel >= 0 ? doc.nodeAt(tblPos + 1 + refRel) : null;
+        const cellAttrs: Record<string, unknown> = { blockId: cId };
+        if (colWidthsPx && colWidthsPx[c] !== undefined) {
+          cellAttrs.colwidth = [colWidthsPx[c]];
+        }
+        if (typeof refCell?.attrs?.ooxmlVAlign === "string" && refCell.attrs.ooxmlVAlign) {
+          cellAttrs.ooxmlVAlign = refCell.attrs.ooxmlVAlign;
+        }
+        if (op.isHeader && typeof refCell?.attrs?.backgroundColor === "string" && refCell.attrs.backgroundColor) {
+          cellAttrs.backgroundColor = refCell.attrs.backgroundColor;
+        }
+        const refPara = refCell?.firstChild?.type.name === "paragraph" ? refCell.firstChild : null;
+        const pAttrs: Record<string, unknown> = { blockId: pId };
+        if (typeof refPara?.attrs?.textAlign === "string" && refPara.attrs.textAlign) {
+          pAttrs.textAlign = refPara.attrs.textAlign;
+        }
+        const baseMarks = op.isHeader && refPara && typeof op.cells?.[c] === "string"
+          ? extractDominantRunMarks(refPara)
+          : [];
+        newCells.push(cellType.create(cellAttrs, [buildParagraphNode(schema, op.cells?.[c] ?? "", pAttrs, baseMarks)]));
       }
       const newRow = schema.nodes.tableRow.create(op.isHeader ? { repeatHeader: true } : {}, newCells);
       const rows: PMNode[] = [];
@@ -706,18 +806,89 @@ export function applySingleBlockOrObjectOperation(
       if (op.at < 0 || op.at > map.width) {
         return { ok: false, error: { code: "TABLE_CELL_OUT_OF_RANGE", targetId: op.tableId, message: `列索引 ${op.at} 越界`, reason: "col_out_of_range", validRange: `0..${map.width}` } };
       }
+      // AG-TBL-01: 按原表总宽等比缩放既有列宽与 ooxmlColWidthsTwips，防止新列被挤出右边界
+      const prevColPx = extractTableColWidthsPx(tblNode, map);
+      const scaledPx = prevColPx ? scaleWidthsForInsert(prevColPx, op.at, 48) : null;
+      const prevTwips = extractTableColWidthsTwips(tblNode, map);
+      const scaledTwips = prevTwips ? scaleWidthsForInsert(prevTwips, op.at, 720) : null;
+
       const nextRows: PMNode[] = [];
       tblNode.forEach((rowNode, _off, rIdx) => {
         const isHeaderRow = rowNode.childCount > 0 && rowNode.child(0).type.name === "tableHeader";
         const cellType = isHeaderRow ? schema.nodes.tableHeader : schema.nodes.tableCell;
+        const rawCells: PMNode[] = [];
+        rowNode.forEach((c) => rawCells.push(c));
+
+        // 统计行级统一样式（避免把单格高亮如绿色「已通过」扩散到新列）
+        const rowBgs = rawCells
+          .map((c) => (typeof c.attrs?.backgroundColor === "string" && c.attrs.backgroundColor ? c.attrs.backgroundColor : null));
+        const uniformRowBg = rowBgs.length > 0 && rowBgs[0] !== null && rowBgs.every((b) => b === rowBgs[0])
+          ? rowBgs[0]
+          : null;
+
+        // 将已有单元格按逻辑列跨度回填缩放后的 colwidth
         const cells: PMNode[] = [];
-        rowNode.forEach((c) => cells.push(c));
+        let logicalCol = 0;
+        let insertSlot = rawCells.length;
+        let insertSlotSet = false;
+        for (let idx = 0; idx < rawCells.length; idx += 1) {
+          const cell = rawCells[idx];
+          const span = Math.max(1, Number(cell.attrs?.colspan ?? 1));
+          if (!insertSlotSet && logicalCol >= op.at) {
+            insertSlot = idx;
+            insertSlotSet = true;
+          }
+          if (scaledPx) {
+            const nextCellColwidth: number[] = [];
+            for (let k = 0; k < span; k += 1) {
+              const oldCol = logicalCol + k;
+              const mappedCol = oldCol >= op.at ? oldCol + 1 : oldCol;
+              nextCellColwidth.push(scaledPx.nextWidths[mappedCol] ?? scaledPx.insertedWidth);
+            }
+            cells.push(cell.type.create({ ...(cell.attrs ?? {}), colwidth: nextCellColwidth }, cell.content));
+          } else {
+            cells.push(cell);
+          }
+          logicalCol += span;
+        }
+
+        const refCell = rawCells[Math.min(Math.max(insertSlot - 1, 0), Math.max(rawCells.length - 1, 0))] ?? null;
         const cId = allocateUniqueNonParaBlockId(null, pool.blockIds);
         const pId = allocateUniqueParaBlockId(null, pool.blockIds);
-        cells.splice(Math.min(op.at, cells.length), 0, cellType.create({ blockId: cId }, [buildParagraphNode(schema, op.cells?.[rIdx] ?? "", { blockId: pId })]));
+        const newCellAttrs: Record<string, unknown> = { blockId: cId };
+        if (scaledPx) {
+          newCellAttrs.colwidth = [scaledPx.insertedWidth];
+        }
+        // AG-TBL-02: 继承同行邻格垂直对齐、表头/行级统一样式底纹与表头段落样式
+        if (typeof refCell?.attrs?.ooxmlVAlign === "string" && refCell.attrs.ooxmlVAlign) {
+          newCellAttrs.ooxmlVAlign = refCell.attrs.ooxmlVAlign;
+        }
+        if (isHeaderRow && typeof refCell?.attrs?.backgroundColor === "string" && refCell.attrs.backgroundColor) {
+          newCellAttrs.backgroundColor = refCell.attrs.backgroundColor;
+        } else if (uniformRowBg) {
+          newCellAttrs.backgroundColor = uniformRowBg;
+        }
+        const refPara = refCell?.firstChild?.type.name === "paragraph" ? refCell.firstChild : null;
+        const newParaAttrs: Record<string, unknown> = { blockId: pId };
+        if (typeof refPara?.attrs?.textAlign === "string" && refPara.attrs.textAlign) {
+          newParaAttrs.textAlign = refPara.attrs.textAlign;
+        }
+        const baseMarks = isHeaderRow && refPara && typeof op.cells?.[rIdx] === "string"
+          ? extractDominantRunMarks(refPara)
+          : [];
+        cells.splice(
+          insertSlot,
+          0,
+          cellType.create(newCellAttrs, [buildParagraphNode(schema, op.cells?.[rIdx] ?? "", newParaAttrs, baseMarks)]),
+        );
         nextRows.push(rowNode.type.create(rowNode.attrs, cells));
       });
-      tr.replaceWith(tblPos, tblPos + tblNode.nodeSize, schema.nodes.table.create({ ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null }, nextRows));
+      const nextTableAttrs: Record<string, unknown> = {
+        ...(tblNode.attrs ?? {}),
+        ooxmlOriginalXml: null,
+        ...(scaledTwips ? { ooxmlColWidthsTwips: scaledTwips.nextWidths } : {}),
+      };
+      tr.replaceWith(tblPos, tblPos + tblNode.nodeSize, schema.nodes.table.create(nextTableAttrs, nextRows));
       return { ok: true, tr, affectedBlockIds: [tblBlockId], highlight: { blockId: tblBlockId, op: "table.insert_column", beforeText: "", afterText: "" } };
     }
 
@@ -725,14 +896,61 @@ export function applySingleBlockOrObjectOperation(
       if (map.width <= 1 || op.col < 0 || op.col >= map.width) {
         return { ok: false, error: { code: "TABLE_CELL_OUT_OF_RANGE", targetId: op.tableId, message: `无法删除列 ${op.col}`, reason: "delete_col_invalid", validRange: map.width > 1 ? `0..${map.width - 1}` : "min_1_col" } };
       }
+      // AG-TBL-01: 删除列时同步从 ooxmlColWidthsTwips 移除并等比回扩剩余列宽
+      const prevColPx = extractTableColWidthsPx(tblNode, map);
+      const rebalancedPx = prevColPx ? scaleWidthsForDelete(prevColPx, op.col, 48) : null;
+      const prevTwips = extractTableColWidthsTwips(tblNode, map);
+      const rebalancedTwips = prevTwips ? scaleWidthsForDelete(prevTwips, op.col, 720) : null;
+
       const nextRows: PMNode[] = [];
       tblNode.forEach((rowNode) => {
+        const rawCells: PMNode[] = [];
+        rowNode.forEach((c) => rawCells.push(c));
         const cells: PMNode[] = [];
-        rowNode.forEach((c) => cells.push(c));
-        if (op.col < cells.length && cells.length > 1) cells.splice(op.col, 1);
+        let logicalCol = 0;
+        let removedOne = false;
+        for (let idx = 0; idx < rawCells.length; idx += 1) {
+          const cell = rawCells[idx];
+          const span = Math.max(1, Number(cell.attrs?.colspan ?? 1));
+          const colStart = logicalCol;
+          const colEnd = logicalCol + span;
+          logicalCol = colEnd;
+          if (!removedOne && op.col >= colStart && op.col < colEnd && rawCells.length > 1) {
+            removedOne = true;
+            if (span > 1) {
+              const nextSpan = span - 1;
+              const nextCellAttrs: Record<string, unknown> = { ...(cell.attrs ?? {}), colspan: nextSpan };
+              if (rebalancedPx) {
+                const cw: number[] = [];
+                for (let k = 0; k < nextSpan; k += 1) {
+                  cw.push(rebalancedPx[colStart + k] ?? 120);
+                }
+                nextCellAttrs.colwidth = cw;
+              }
+              cells.push(cell.type.create(nextCellAttrs, cell.content));
+            }
+            continue;
+          }
+          if (rebalancedPx) {
+            const cw: number[] = [];
+            for (let k = 0; k < span; k += 1) {
+              const oldIdx = colStart + k;
+              const mappedIdx = oldIdx > op.col ? oldIdx - 1 : oldIdx;
+              cw.push(rebalancedPx[mappedIdx] ?? 120);
+            }
+            cells.push(cell.type.create({ ...(cell.attrs ?? {}), colwidth: cw }, cell.content));
+          } else {
+            cells.push(cell);
+          }
+        }
         nextRows.push(rowNode.type.create(rowNode.attrs, cells));
       });
-      tr.replaceWith(tblPos, tblPos + tblNode.nodeSize, schema.nodes.table.create({ ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null }, nextRows));
+      const nextTableAttrs: Record<string, unknown> = {
+        ...(tblNode.attrs ?? {}),
+        ooxmlOriginalXml: null,
+        ...(rebalancedTwips ? { ooxmlColWidthsTwips: rebalancedTwips } : {}),
+      };
+      tr.replaceWith(tblPos, tblPos + tblNode.nodeSize, schema.nodes.table.create(nextTableAttrs, nextRows));
       return { ok: true, tr, affectedBlockIds: [tblBlockId], highlight: { blockId: tblBlockId, op: "table.delete_column", beforeText: "", afterText: "" } };
     }
 

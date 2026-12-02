@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { deStore, EXPIRED_REASON_TEXT, resolveProposalBatchCohort, useDeStore, type DiffView } from "../../store/deStore";
 import { agStore, selectSessionTurnState, useAgStoreSelector } from "../../store/agStore";
+import { edStore } from "../../store/edStore";
+import { tabsStore } from "../../store/tabsStore";
 import { acceptDiff, rejectDiff } from "../../services/deService";
 import { startTurn } from "../../services/agService";
+import { openDocument } from "../../services/edService";
 import { revealBlock } from "../../services/edLocate";
 import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
 
@@ -401,7 +404,48 @@ export function DiffCard({ diff }: { diff: DiffView }) {
   }, [expanded]);
 
   const onLocate = () => {
-    setLocateFailed(revealBlock(diff.blockId) === "anchor_lost");
+    const targetPath = diff.relPath?.trim();
+    const edSnap = edStore.getSnapshot();
+    const tabSnap = tabsStore.getSnapshot();
+    const activeTab = tabSnap.tabs.find((t) => t.id === tabSnap.activeTabId) ?? null;
+    const tabMismatch = Boolean(targetPath && activeTab && (activeTab.kind !== "doc" || activeTab.path !== targetPath));
+    const needsSwitch = Boolean(
+      targetPath
+      && (
+        tabMismatch
+        || (edSnap.openPath !== targetPath && (edSnap.openPath !== null || Boolean(edSnap.sessions[targetPath])))
+      ),
+    );
+    if (!needsSwitch) {
+      setLocateFailed(revealBlock(diff.blockId) === "anchor_lost");
+      return;
+    }
+    setLocateFailed(false);
+    void (async () => {
+      try {
+        tabsStore.openDoc(targetPath!);
+        const sess = edStore.getSnapshot().sessions[targetPath!];
+        if (!sess || sess.isHeadless || sess.content === null) {
+          await openDocument(targetPath!);
+        }
+      } catch (error) {
+        console.error("[de-diff] open target doc for locate failed", targetPath, error);
+      }
+      // 等待目标文档编辑器挂载完成（最多约 600ms，定位成功即刻停止）
+      const deadline = Date.now() + 600;
+      const attempt = () => {
+        if (edStore.getSnapshot().openPath === targetPath && revealBlock(diff.blockId) === "located") {
+          setLocateFailed(false);
+          return;
+        }
+        if (Date.now() < deadline) {
+          window.setTimeout(attempt, 40);
+          return;
+        }
+        setLocateFailed(revealBlock(diff.blockId) === "anchor_lost");
+      };
+      attempt();
+    })();
   };
 
   // DiffCard 右键菜单（仅 pending 且非 readonly：接受/拒绝；动作复用 de.accept/reject_diff）。

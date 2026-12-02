@@ -965,7 +965,11 @@ async function saveDocxSession(
     if (edStore.getSnapshot().sessions[path]?.instance === submitted.instance) {
       edStore.setTabState(path, "dirty");
     }
-    return { ok: false, message: err.message ?? String(e), conflict: isSaveConflict(err) };
+    return {
+      ok: false,
+      message: err.message ?? String(e),
+      conflict: isSaveConflict(err) || err.code === "WS_EXISTS",
+    };
   } finally {
     activeDocxSaves.delete(path);
   }

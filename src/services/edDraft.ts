@@ -18,16 +18,28 @@ import { wsStore } from "../store/wsStore";
  * 预览工具栏、文件树、标签页共用同一路径，避免三套逻辑漂移。
  */
 export async function openNativeDocxDraft(relPath: string): Promise<{ draftPath: string; alreadyExisted: boolean }> {
-  const { relPath: draftPath, alreadyExisted } = await createDocxDraft(relPath);
-  if (!alreadyExisted || !wsStore.getSnapshot().docs.some((doc) => doc.relPath === draftPath)) {
+  const draftPath = nativeDocxDraftPath(relPath);
+  const existingSession = edStore.getSnapshot().sessions[draftPath];
+  // AG-TBL-06: 若内存已存在该草稿的无头或未落盘会话（尤其是 Agent 方案 B 派生的 baseline=null 无头会话），
+  // 严禁先调用 createDocxDraft 把未编辑原件落盘成 *.draft.docx，否则会导致“磁盘已存在但 baseline=null”
+  // 触发 WS_EXISTS 保存阻断；直接打开标签并调用 openDocument 就地升级无头会话，保留全部修改并由用户保存时原子落盘。
+  if (existingSession && existingSession.content !== null && (existingSession.isHeadless || existingSession.baseline === null)) {
+    tabsStore.openDoc(draftPath);
+    if (existingSession.isHeadless) {
+      await openDocument(draftPath);
+    }
+    return { draftPath, alreadyExisted: existingSession.baseline !== null };
+  }
+  const { relPath: createdPath, alreadyExisted } = await createDocxDraft(relPath);
+  if (!alreadyExisted || !wsStore.getSnapshot().docs.some((doc) => doc.relPath === createdPath)) {
     await loadDocs();
   }
-  const hasSession = Boolean(edStore.getSnapshot().sessions[draftPath]);
-  tabsStore.openDoc(draftPath);
+  const hasSession = Boolean(edStore.getSnapshot().sessions[createdPath]);
+  tabsStore.openDoc(createdPath);
   if (!hasSession) {
-    await openDocument(draftPath);
+    await openDocument(createdPath);
   }
-  return { draftPath, alreadyExisted };
+  return { draftPath: createdPath, alreadyExisted };
 }
 
 /** 原生 DOCX 同目录草稿路径（用于入口文案；不发起 IO）。 */

@@ -106,11 +106,11 @@ pub fn docx_edit_definition_json() -> Value {
                     },
                     "expectedRevision": {
                         "type": "integer",
-                        "description": "可选乐观锁版本号（来自 docx_inspect 的 docRevision）"
+                        "description": "可选乐观锁版本号（来自最近一次 docx_inspect 返回的 docRevision；不确定时可省略）"
                     },
                     "expectedContentHash": {
                         "type": "string",
-                        "description": "可选内容哈希乐观锁（来自 docx_inspect 的 contentHash）"
+                        "description": "可选内容哈希乐观锁（来自最近一次 docx_inspect 返回的 contentHash；严禁传入 dryRun 的 postEditContentHash，不确定时可省略）"
                     },
                     "dryRun": {
                         "type": "boolean",
