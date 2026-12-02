@@ -661,6 +661,20 @@ pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
                 IpcError::new("WS_IO_ERROR", &format!("创建父目录失败: {e}"), true, false)
             })?;
         }
+    } else if !abs.exists() {
+        if !override_confirmed {
+            return Err(IpcError::new(
+                "WS_SAVE_CONFLICT",
+                "目标文件已在打开后被外部删除，请确认重新写回或关闭草稿",
+                false,
+                false,
+            ));
+        }
+        if let Some(parent) = abs.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| {
+                IpcError::new("WS_IO_ERROR", &format!("创建父目录失败: {e}"), true, false)
+            })?;
+        }
     } else {
         let existing_docx = std::fs::read(&abs).map_err(|e| {
             IpcError::new(
