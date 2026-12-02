@@ -18,7 +18,7 @@ import { SheetEditor } from "../components/ed/SheetEditor";
 import { resolveEditorHostKind } from "../components/ed/editorHostRegistry";
 import { OutlinePanel, resolveSidebarCapabilities } from "../components/ed/OutlinePanel";
 import { AgentPanel } from "../components/ag/AgentPanel";
-import { ModelConfig } from "../components/ag/ModelConfig";
+import { SettingsModal } from "../components/settings/SettingsModal";
 import { startSmListeners, stopSmListeners } from "../services/smListeners";
 import { startUiAgentBridge, stopUiAgentBridge } from "../services/uiAgentBridge";
 import { registerUiCommandHandler } from "../services/uiCommandRegistry";
@@ -462,7 +462,7 @@ export function Workbench() {
           </div>
         </div>
       )}
-      {settingsOpen && <ModelConfig onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
       <UiSpotlightOverlay />
     </div>
   );

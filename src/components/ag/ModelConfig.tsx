@@ -21,7 +21,7 @@ const FOLLOW_GLOBAL = "__follow_global__";
  * 密钥零残留：仅一次性经后端 byok_upload 送网关代持，客户端不保存不回显（X-FORBID-001）。
  * 债务（A 类）：完整设置体系与模型能力探测延后续批。
  */
-export function ModelConfig({ onClose }: { onClose: () => void }) {
+export function ModelConfig({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const { models, selectedKey, capabilityPref } = useModelStore();
   const [provider, setProvider] = useState(PROVIDERS[0]);
   const [modelName, setModelName] = useState("");
@@ -196,18 +196,11 @@ export function ModelConfig({ onClose }: { onClose: () => void }) {
     );
   };
 
-  return (
-    <div className="modelcfg-overlay" onClick={onClose}>
-      <div className="modelcfg" role="dialog" aria-label="模型配置" onClick={(e) => e.stopPropagation()}>
-        <div className="modelcfg-head">
-          <span className="modelcfg-title">模型配置</span>
-          <button className="ghost modelcfg-close" onClick={onClose} aria-label="关闭">
-            ×
-          </button>
-        </div>
-        {!models.some((model) => modelKey(model) === selectedKey) && (
-          <p role="alert">全局所选模型 {selectedKey} 不可用；依赖全局的能力不会自动切换模型。</p>
-        )}
+  const body = (
+    <>
+      {!models.some((model) => modelKey(model) === selectedKey) && (
+        <p role="alert">全局所选模型 {selectedKey} 不可用；依赖全局的能力不会自动切换模型。</p>
+      )}
 
         <div className="modelcfg-sec">
           <span className="label">已配置模型 · 预设</span>
@@ -300,6 +293,23 @@ export function ModelConfig({ onClose }: { onClose: () => void }) {
           {CAPABILITY_ITEMS.map(renderCapabilityRow)}
           <p className="muted modelcfg-note">各项默认跟随全局默认模型；可单独指定后独立生效（辅助续写/局部修改/代理编辑/代理构建）。</p>
         </div>
+    </>
+  );
+
+  if (embedded) {
+    return <div className="modelcfg-embedded">{body}</div>;
+  }
+
+  return (
+    <div className="modelcfg-overlay" onClick={onClose}>
+      <div className="modelcfg" role="dialog" aria-label="模型配置" onClick={(e) => e.stopPropagation()}>
+        <div className="modelcfg-head">
+          <span className="modelcfg-title">模型配置</span>
+          <button className="ghost modelcfg-close" onClick={onClose} aria-label="关闭">
+            ×
+          </button>
+        </div>
+        {body}
       </div>
     </div>
   );

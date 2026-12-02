@@ -161,25 +161,36 @@ export function LeftRail({ active, onChange, paneVisibility, onTogglePane, onOpe
           </button>
         </div>
       )}
-      {/* 时间轴与设置同属底部工具区；外显样式对齐设置按钮，点击仍切换到时间轴面板。 */}
+      {/* 底部图标工具区：时间轴与设置，与上方窗口布局图标统一为线性 SVG。 */}
       <button
+        type="button"
         className={"rail-btn rail-settings rail-timeline" + (active === "timeline" ? " active" : "")}
         data-ui-target="nav-timeline-btn"
         title="时间轴"
+        aria-label="时间轴"
         aria-pressed={active === "timeline"}
         onClick={() => onChange("timeline")}
       >
-        <span className="rail-btn-glyph">·</span>
-        <span className="rail-btn-num">TL</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M7 5v14" />
+          <circle cx="7" cy="6.5" r="1.6" fill="currentColor" stroke="none" />
+          <circle cx="7" cy="12" r="1.6" fill="currentColor" stroke="none" />
+          <circle cx="7" cy="17.5" r="1.6" fill="currentColor" stroke="none" />
+          <path d="M11.5 6.5h7M11.5 12h5.5M11.5 17.5h7" />
+        </svg>
       </button>
       <button
+        type="button"
         className="rail-btn rail-settings"
         data-ui-target="nav-settings-btn"
         title="设置"
+        aria-label="设置"
         onClick={onOpenSettings}
       >
-        <span className="rail-btn-glyph">·</span>
-        <span className="rail-btn-num">SET</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
       </button>
     </nav>
   );
