@@ -3226,6 +3226,26 @@ fn f24_compound_header_with_shapetype_extracts_both_header_text_and_watermark() 
 }
 
 // covers: BR-DOC-DATA-002
+// Wave 1 (F-D01 / F-D02): 页眉/页脚富样式（colorHex/fontSizePt/underline/fontFamily/tab/DATE）与分隔线 borderRule 冷重开不丢损。
+#[test]
+fn wave1_header_footer_rich_runs_and_border_rule_roundtrip() {
+    let hdr_xml = r##"<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="1D4ED8"/></w:pBdr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:eastAsia="黑体"/><w:b w:val="1"/><w:u w:val="single"/><w:color w:val="1D4ED8"/><w:sz w:val="22"/></w:rPr><w:t>青岛市人社局便民办事指南</w:t><w:tab/></w:r><w:fldSimple w:instr=" DATE "><w:r><w:t>2026-12-01</w:t></w:r></w:fldSimple></w:p></w:hdr>"##;
+    assert!(super::sections::extract_header_footer_border_rule(hdr_xml, true));
+    let paras = super::sections::page_object_paragraphs(hdr_xml).expect("rich header paragraphs");
+    assert_eq!(paras.len(), 1);
+    assert_eq!(paras[0].align.as_deref(), Some("center"));
+    assert_eq!(paras[0].runs.len(), 3);
+    assert_eq!(paras[0].runs[0].text, "青岛市人社局便民办事指南");
+    assert!(paras[0].runs[0].bold);
+    assert_eq!(paras[0].runs[0].underline, Some(true));
+    assert_eq!(paras[0].runs[0].color_hex.as_deref(), Some("#1D4ED8"));
+    assert_eq!(paras[0].runs[0].font_family.as_deref(), Some("黑体"));
+    assert_eq!(paras[0].runs[0].font_size_pt, Some(11.0));
+    assert_eq!(paras[0].runs[1].tab, Some(true));
+    assert_eq!(paras[0].runs[2].field.as_deref(), Some("date"));
+}
+
+// covers: BR-DOC-DATA-002
 // Markdown 分隔线 `---` 与裸 HTML `<hr>` 不得吞掉后续章节与表格内容。
 #[test]
 fn markdown_and_html_hr_preserve_following_sections_and_tables() {

@@ -440,7 +440,7 @@ export type OoxmlTextDirection = "lrTb" | "tbRl" | "tbRlV" | "btLr";
 export interface UdeSectionSpec {
   sectionIndex: number;
   breakType: "nextPage" | "continuous" | "evenPage" | "oddPage";
-  paperSize: "A4" | "A3" | "Letter" | "Legal" | "Custom";
+  paperSize: "A4" | "A3" | "A5" | "B5" | "Letter" | "Legal" | "Custom";
   widthTwips: number;
   heightTwips: number;
   orientation: "portrait" | "landscape";
@@ -514,7 +514,7 @@ export interface UdeNoteEntry {
 
 export interface UdeNoteConfig {
   numberFormat: "decimal" | "lowerRoman" | "upperRoman" | "lowerLetter" | "chineseCounting" | "chicago";
-  position: "pageBottom" | "beneathText" | "sectEnd" | "docEnd";
+  position: "pageBottom" | "beneathText" | "sectEnd" | "docEnd" | "sectionEnd" | "documentEnd";
   restartRule: "continuous" | "eachSect" | "eachPage";
   startNumber: number;
 }
@@ -560,6 +560,7 @@ export interface UdeWatermarkSpec {
   sectionIndex: number;
   text: string;
   fontFamily?: string;
+  fontSizePt?: number;
   color?: string;
   opacity?: number;
   rotationDeg?: number;

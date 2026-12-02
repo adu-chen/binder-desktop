@@ -29,6 +29,8 @@ pub struct HeaderFooterContent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watermark_style: Option<WatermarkStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_rule: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paragraphs: Option<Vec<PageObjectParagraph>>,
 }
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -45,6 +47,16 @@ pub struct PageObjectRun {
     pub field: Option<String>,
     pub bold: bool,
     pub italic: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underline: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_hex: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_size_pt: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -217,6 +229,15 @@ fn variant_refs(
                 let watermark_style = parts
                     .get(&part)
                     .and_then(|xml| super::sections::extract_watermark_style(xml));
+                let border_rule = parts
+                    .get(&part)
+                    .map(|xml| {
+                        super::sections::extract_header_footer_border_rule(
+                            xml,
+                            kind == "w:headerReference",
+                        )
+                    })
+                    .filter(|&b| b);
                 let paragraphs = parts
                     .get(&part)
                     .and_then(|xml| super::sections::page_object_paragraphs(xml));
@@ -230,6 +251,7 @@ fn variant_refs(
                     }),
                     watermark,
                     watermark_style,
+                    border_rule,
                     paragraphs,
                 }
             });
@@ -562,6 +584,7 @@ pub(super) fn normalize_requested_layout(
                     page_number: false,
                     watermark: None,
                     watermark_style: None,
+                    border_rule: None,
                     paragraphs: None,
                 };
                 if clean(&flat.header_text) != clean(&original.header_text)

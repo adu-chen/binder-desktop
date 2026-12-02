@@ -1722,7 +1722,7 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
       pageSetup: {
         watermark: "内部试行版",
         watermarkStyle: { color: "#94A3B8", opacity: 0.28, rotation: -45, size: "md" },
-        pageBorder: { style: "single", color: "#3B82F6", widthPx: 2 },
+        pageBorder: { style: "solid", color: "#3B82F6", widthPx: 2 },
       },
     });
     const zip = await JSZip.loadAsync(patched.bytes);
@@ -1758,6 +1758,40 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
     const { doc: reopenedPm } = docxModelToPmJson(reopened);
     const hasAnchoredCommentRun = JSON.stringify(reopenedPm).includes('"commentIds":"1"');
     expect(hasAnchoredCommentRun).toBe(true);
+
+    // Wave 1 (M-1 / M-2 / N-1 / H-1 / S-1): 二次保存不抹除页眉富样式/分隔线与正文批注锚点，脚注默认数字 ID 且水合后 Linter 零悬空报错，settings.xml 合规序位
+    commitDocxV2SavedBytes(relPath, patched.bytes);
+    const save2Opts = peekDocxV2PatchOptions(relPath);
+    const save2 = await patchDocxFromPmJson(getDocxV2Session(relPath)!.baseBytes!, getDocxV2Session(relPath)!.pmDoc!, {
+      ...(save2Opts ?? {}),
+      headerFooterOverrides: {
+        ...(save2Opts?.headerFooterOverrides ?? {}),
+        "word/header1.xml": {
+          kind: "header",
+          paragraphs: [],
+          richParagraphs: [{ align: "center", runs: [{ text: "被降损覆盖文本", field: null, bold: false, italic: false }] }],
+          fallbackOnlyIfPartMissing: true,
+        },
+      },
+      pageSetup: { evenAndOddHeaders: true },
+    });
+    const zip2 = await JSZip.loadAsync(save2.bytes);
+    const hdr2 = await zip2.file("word/header1.xml")!.async("string");
+    const doc2 = await zip2.file("word/document.xml")!.async("string");
+    const settings2 = await zip2.file("word/settings.xml")!.async("string");
+    expect(hdr2).toContain("1E3A8A");
+    expect(hdr2).toContain("w:pBdr");
+    expect(hdr2).not.toContain("被降损覆盖文本");
+    expect(doc2).toContain('<w:commentRangeStart w:id="1"/>');
+    expect(doc2).toContain('<w:commentRangeEnd w:id="1"/>');
+    expect(settings2).toContain("<w:evenAndOddHeaders/>");
+    const evenIdx = settings2.indexOf("<w:evenAndOddHeaders/>");
+    const compatIdx = settings2.indexOf("<w:compat");
+    if (compatIdx >= 0) expect(evenIdx).toBeLessThan(compatIdx);
+
+    // H-1: 脚注水合后跨事务 Linter 零 DANGLING_NOTE_REF 误报
+    const lintAfter = lintEditorDocx(relPath);
+    expect(lintAfter?.issues.some((i) => i.code === "DANGLING_NOTE_REF")).toBe(false);
 
     clearDocxV2Session(relPath);
   });

@@ -208,12 +208,16 @@ export interface PatchDocxOptions {
       paragraphs: readonly HeaderFooterParagraphSpec[];
       richParagraphs?: readonly PageObjectParagraph[];
       borderRule?: "bottom" | "top";
+      /** M-1: 仅当基准 ZIP 尚未包含该页眉/页脚部件时才写入（用于快照恢复兜底，绝不在二次保存时覆写已落盘的富样式 XML） */
+      fallbackOnlyIfPartMissing?: boolean;
     }
   >;
   /** 需要同步回写的脚注/尾注变更（自动维护 Content_Types 与 document.xml.rels） */
   noteOverrides?: Partial<Record<NoteKind, NotePartOverrides>>;
   /** 需要同步回写的文档批注列表（写入 word/comments.xml 与包关系） */
   comments?: readonly DocxV2CommentItem[];
+  /** M-2: 仅用于正文 commentRangeStart/End 的前端批注 ID→OOXML 数字 w:id 查找表（commentsDirty=false 时不重写 comments.xml） */
+  commentIdLookup?: readonly DocxV2CommentItem[];
   /** 需要同步回写的页面设置（纸张尺寸、方向、页边距，写入末尾 <w:sectPr>） */
   pageSetup?: {
     paperSize?: string;
@@ -546,7 +550,12 @@ function patchSectPrPageSetup(
       sectPr = sectPr.replace(/<\/w:sectPr>/, `<w:footnotePr>${inner}</w:footnotePr></w:sectPr>`);
     }
     const enFmt = mapFmt(ns.endnoteFormat);
-    const enPos = ns.endnotePosition === "sectionEnd" ? "sectEnd" : ns.endnotePosition === "documentEnd" ? "docEnd" : null;
+    const enPos =
+      ns.endnotePosition === "sectionEnd" || ns.endnotePosition === "sectEnd"
+        ? "sectEnd"
+        : ns.endnotePosition === "documentEnd" || ns.endnotePosition === "docEnd"
+          ? "docEnd"
+          : null;
     const enStart = typeof ns.endnoteStartAt === "number" && Number.isInteger(ns.endnoteStartAt) && ns.endnoteStartAt >= 1 ? ns.endnoteStartAt : null;
     if (enFmt || enPos || enStart !== null) {
       sectPr = sectPr.replace(/<w:endnotePr\b[^>]*>[\s\S]*?<\/w:endnotePr>|<w:endnotePr\b[^>]*\/>/g, "");
@@ -2436,8 +2445,13 @@ export async function patchDocxFromPmJson(
     ? await ctEntry.async("string")
     : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"></Types>';
 
-  const commentIdMap = options?.comments?.length
-    ? assignOoxmlCommentIds(options.comments)
+  const commentIdSource = options?.comments?.length
+    ? options.comments
+    : options?.commentIdLookup?.length
+      ? options.commentIdLookup
+      : undefined;
+  const commentIdMap = commentIdSource
+    ? assignOoxmlCommentIds(commentIdSource)
     : undefined;
 
   const ctx: PackagePatchContext = {
@@ -2919,7 +2933,7 @@ export async function patchDocxFromPmJson(
     }
   }
 
-  // 若调用方开启/关闭奇偶页不同（如奇偶页外侧/内侧自动页码），同步写入 word/settings.xml 的 <w:evenAndOddHeaders/>
+  // 若调用方开启/关闭奇偶页不同（如奇偶页外侧/内侧自动页码），按 ECMA-376 CT_Settings 法定顺序写入 word/settings.xml（S-1）
   if (options?.pageSetup?.evenAndOddHeaders !== undefined) {
     const settingsFile = zip.file("word/settings.xml");
     let settingsXml = settingsFile
@@ -2927,9 +2941,31 @@ export async function patchDocxFromPmJson(
       : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"></w:settings>`;
     settingsXml = settingsXml.replace(/<w:evenAndOddHeaders(?:\s[^>]*)?\/>|<w:evenAndOddHeaders(?:\s[^>]*)?>[\s\S]*?<\/w:evenAndOddHeaders>/g, "");
     if (options.pageSetup.evenAndOddHeaders) {
-      settingsXml = settingsXml.replace(/<\/w:settings>/, "<w:evenAndOddHeaders/></w:settings>");
+      // ECMA-376 CT_Settings: evenAndOddHeaders 必须位于 bookFoldRevPrinting / compat / rsids / clrSchemeMapping 等后续元素之前
+      const afterEvenOddRe =
+        /<w:(?:bookFoldRevPrinting|bookFoldPrinting|bookFoldPrintingSheets|drawingGridHorizontalSpacing|drawingGridVerticalSpacing|displayHorizontalDrawingGridEvery|displayVerticalDrawingGridEvery|doNotUseMarginsForDrawingGridOrigin|drawingGridHorizontalOrigin|drawingGridVerticalOrigin|doNotShadeFormData|noPunctuationKerning|characterSpacingControl|printTwoOnOne|strictFirstAndLastChars|noLineBreaksAfter|noLineBreaksBefore|savePreviewPicture|doNotValidateAgainstSchema|saveInvalidXml|ignoreMixedContent|alwaysShowPlaceholderText|doNotDemarcateInvalidXml|saveXmlDataOnly|useXSLTWhenSaving|saveThroughXslt|showXMLTags|alwaysMergeEmptyNamespace|updateFields|hdrShapeDefaults|footnotePr|endnotePr|compat|docVars|rsids|mathPr|attachedSchema|themeFontLang|clrSchemeMapping|doNotIncludeSubdocsInStats|doNotAutoCompressPictures|forceUpgrade|captions|readModeInkLockDown|smartTagType|schemaLibrary|shapeDefaults|doNotEmbedSmartTags|decimalSymbol|listSeparator)\b/;
+      const m = afterEvenOddRe.exec(settingsXml);
+      if (m && m.index !== undefined) {
+        settingsXml = `${settingsXml.slice(0, m.index)}<w:evenAndOddHeaders/>${settingsXml.slice(m.index)}`;
+      } else {
+        settingsXml = settingsXml.replace(/<\/w:settings>/, "<w:evenAndOddHeaders/></w:settings>");
+      }
     }
     zip.file("word/settings.xml", settingsXml);
+    if (!settingsFile) {
+      ctx.relsXml = ensureRelationship(
+        ctx.relsXml,
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings",
+        "settings.xml",
+      );
+      ctx.relsDirty = true;
+      ctx.contentTypesXml = ensureContentTypeOverride(
+        ctx.contentTypesXml,
+        "/word/settings.xml",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml",
+      );
+      ctx.ctDirty = true;
+    }
   }
 
   // 若调用方传入页眉/页脚富内容变更，写回 word/header*.xml / word/footer*.xml，并自动补齐包关系、Content_Types 与 <w:sectPr> 引用
@@ -2943,6 +2979,10 @@ export async function patchDocxFromPmJson(
     }
     for (const [partPath, spec] of Object.entries(options.headerFooterOverrides)) {
       const existing = zip.file(partPath);
+      // M-1: 快照兜底条目绝不覆盖基准包里已落盘的富样式页眉/页脚 XML
+      if (spec.fallbackOnlyIfPartMissing && existing) {
+        continue;
+      }
       const baseXml = existing ? await existing.async("string") : null;
       let nextXml = spec.richParagraphs
         ? patchHeaderFooterXmlFromRichParagraphs(baseXml, spec.kind, spec.richParagraphs, spec.borderRule)
@@ -3071,8 +3111,8 @@ export async function patchDocxFromPmJson(
     }
   }
 
-  // 若调用方传入批注列表，同步写入 word/comments.xml 与包关系（VULN-P1-04 / F-25）
-  if (options?.comments && options.comments.length > 0) {
+  // 若调用方传入批注列表，同步写入 word/comments.xml 与包关系（VULN-P1-04 / F-25 / H-2：空数组同样落盘以清空被删光的最后一条批注）
+  if (options?.comments !== undefined && (options.comments.length > 0 || Boolean(zip.file(COMMENTS_PART_PATH)))) {
     zip.file(COMMENTS_PART_PATH, buildCommentsXml(options.comments, commentIdMap));
     const ctEntry = zip.file("[Content_Types].xml");
     const relsPath = "word/_rels/document.xml.rels";

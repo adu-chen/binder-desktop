@@ -625,12 +625,17 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
           edViewPrefsStore.patchPrefs(relPath, patch);
         }
       }
+      const parsedNotes = {
+        footnotes: Object.fromEntries((parsed.footnotes ?? []).map((n) => [n.id, n.text])),
+        endnotes: Object.fromEntries((parsed.endnotes ?? []).map((n) => [n.id, n.text])),
+      };
       setDocxV2BaseSession(
         relPath,
         pkg.bytes,
         doc,
         parsedCommentsToV2Items(parsed.comments, doc),
         buildDocxStylesCss(parsed.styles, sections),
+        parsedNotes,
       );
       clearDocProjection(relPath);
       markTiming("open:end");
@@ -887,23 +892,28 @@ async function saveDocxSession(
         ["first", "word/headerFirst.xml", "word/footerFirst.xml"],
         ["even", "word/headerEven.xml", "word/footerEven.xml"],
       ];
-      for (const [slot, hdrPart, ftrPart] of slotPartMap) {
+      for (const [slot, defaultHdrPart, defaultFtrPart] of slotPartMap) {
         const hdr = layoutSec0.headers?.[slot];
+        const hdrPart = hdr?.part?.trim() ? hdr.part.trim() : defaultHdrPart;
         if (hdr?.paragraphs?.length && !(hdrPart in mergedHfOverrides)) {
           mergedHfOverrides[hdrPart] = {
             kind: "header",
             paragraphs: [],
             richParagraphs: hdr.paragraphs,
             borderRule: hdr.borderRule ? "bottom" : undefined,
+            // M-1 / F-D03: 仅在基准包尚无该部件时做快照兜底，绝不在二次保存时覆盖已落盘的富样式页眉
+            fallbackOnlyIfPartMissing: true,
           };
         }
         const ftr = layoutSec0.footers?.[slot];
+        const ftrPart = ftr?.part?.trim() ? ftr.part.trim() : defaultFtrPart;
         if (ftr?.paragraphs?.length && !(ftrPart in mergedHfOverrides)) {
           mergedHfOverrides[ftrPart] = {
             kind: "footer",
             paragraphs: [],
             richParagraphs: ftr.paragraphs,
             borderRule: ftr.borderRule ? "top" : undefined,
+            fallbackOnlyIfPartMissing: true,
           };
         }
       }
@@ -1338,12 +1348,17 @@ export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot 
       const parsed = await parseDocx(pkg.bytes);
       if (!scope.isCurrent()) return null;
       const { doc } = docxModelToPmJson(parsed);
+      const headlessNotes = {
+        footnotes: Object.fromEntries((parsed.footnotes ?? []).map((n) => [n.id, n.text])),
+        endnotes: Object.fromEntries((parsed.endnotes ?? []).map((n) => [n.id, n.text])),
+      };
       setDocxV2BaseSession(
         targetPath,
         pkg.bytes,
         doc,
         parsedCommentsToV2Items(parsed.comments, doc),
         buildDocxStylesCss(parsed.styles, readSections(parsed)),
+        headlessNotes,
       );
       clearDocProjection(targetPath);
       const pmContent = JSON.stringify(doc);

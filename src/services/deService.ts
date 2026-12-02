@@ -75,6 +75,7 @@ interface PendingDiffDto {
     snapshot_source?: DiffView["snapshotSource"];
     base_session_version?: number | null;
     base_content_hash?: string | null;
+    ude_batch?: unknown;
   };
 }
 

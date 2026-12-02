@@ -525,7 +525,16 @@ export function applySingleSideDomainOperation(
   // --- D5: Footnotes, Endnotes & Bookmarks ---
   if (op.op === "note.insert") {
     const bucket = op.kind === "footnote" ? nextSide.notes.footnotes : nextSide.notes.endnotes;
-    const noteId = op.noteId?.trim() || `${op.kind === "footnote" ? "fn" : "en"}_${Object.keys(bucket).length + 1}`;
+    // N-1: 默认分配合规 ECMA-376 ST_DecimalNumber 正整数 w:id（取已有数字 ID 最大值 + 1），杜绝非数字 fn_1/en_1
+    let noteId = op.noteId?.trim() || "";
+    if (!noteId) {
+      let maxNum = 0;
+      for (const existingId of Object.keys(bucket)) {
+        const n = Number.parseInt(existingId, 10);
+        if (Number.isFinite(n) && n > maxNum) maxNum = n;
+      }
+      noteId = String(maxNum + 1);
+    }
     const noteDoc = buildMiniPmDocFromParagraphs([op.text], `${op.kind}_${noteId}`);
     bucket[noteId] = { id: noteId, kind: op.kind, doc: noteDoc };
 
@@ -536,7 +545,7 @@ export function applySingleSideDomainOperation(
           op: "span.insert",
           blockId: op.anchorBlockId,
           position: op.position,
-          content: { kind: "noteRef", noteKind: op.kind, id: noteId, label: String(Object.keys(bucket).length) },
+          content: { kind: "noteRef", noteKind: op.kind, id: noteId, label: noteId },
         },
       ]);
       if (!linked.ok) return linked;

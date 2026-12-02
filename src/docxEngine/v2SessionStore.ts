@@ -46,6 +46,8 @@ export interface DocxV2SessionEntry {
     }
   >;
   noteOverrides: Partial<Record<NoteKind, NotePartOverrides>>;
+  /** 已持久化到基准包中的脚注/尾注文本索引（供 UDE 水合、Linter 校验与多轮保存防假阳性）。 */
+  initialNotes?: { footnotes: Record<string, string>; endnotes: Record<string, string> };
   comments: DocxV2CommentItem[];
   commentsDirty: boolean;
   /** 由 word/styles.xml 派生的编辑器作用域 CSS（还原 Quote/标题颜色/斜体等样式表继承外观）。 */
@@ -69,6 +71,7 @@ export function setDocxV2BaseSession(
   initialPmDoc: JSONContent | null = null,
   initialComments?: DocxV2CommentItem[],
   stylesCss?: string,
+  initialNotes?: { footnotes: Record<string, string>; endnotes: Record<string, string> },
 ): void {
   const existing = sessions.get(relPath);
   const preserveDirtyComments = Boolean(existing?.commentsDirty);
@@ -80,6 +83,9 @@ export function setDocxV2BaseSession(
     styleOverrides: existing?.styleOverrides ?? {},
     headerFooterOverrides: existing?.headerFooterOverrides ?? {},
     noteOverrides: existing?.noteOverrides ?? {},
+    initialNotes: initialNotes
+      ? { footnotes: { ...initialNotes.footnotes }, endnotes: { ...initialNotes.endnotes } }
+      : (existing?.initialNotes ?? { footnotes: {}, endnotes: {} }),
     comments: preserveDirtyComments
       ? (existing?.comments ?? [])
       : (initialComments ? [...initialComments] : (existing?.comments ?? [])),
@@ -191,11 +197,57 @@ export function recordDocxV2NoteOverride(
   const entry = sessions.get(relPath);
   if (!entry) return;
   const prev = entry.noteOverrides[kind] ?? {};
+  // N-2: 按时序去重并相互抵消 upsert / deleteIds，杜绝同会话“插后删”在保存时被复活
+  const deleteSet = new Set(prev.deleteIds ?? []);
+  const upsertList = [...(prev.upsert ?? [])];
+
+  for (const delId of override.deleteIds ?? []) {
+    deleteSet.add(delId);
+    for (let i = upsertList.length - 1; i >= 0; i -= 1) {
+      if (upsertList[i].id === delId) upsertList.splice(i, 1);
+    }
+  }
+  for (const up of override.upsert ?? []) {
+    if (up.id) {
+      deleteSet.delete(up.id);
+      const idx = upsertList.findIndex((item) => item.id === up.id);
+      if (idx >= 0) upsertList[idx] = up;
+      else upsertList.push(up);
+    } else {
+      upsertList.push(up);
+    }
+  }
   entry.noteOverrides[kind] = {
-    upsert: [...(prev.upsert ?? []), ...(override.upsert ?? [])],
-    deleteIds: [...(prev.deleteIds ?? []), ...(override.deleteIds ?? [])],
+    upsert: upsertList,
+    deleteIds: Array.from(deleteSet),
   };
   entry.docRevision += 1;
+}
+
+/** 获取当前会话的实时脚注/尾注映射（合并 initialNotes 与增量 noteOverrides，供 UDE 水合与 Linter 使用）。 */
+export function getDocxV2Notes(relPath: string): {
+  footnotes: Record<string, string>;
+  endnotes: Record<string, string>;
+} {
+  const entry = sessions.get(relPath);
+  const footnotes: Record<string, string> = { ...(entry?.initialNotes?.footnotes ?? {}) };
+  const endnotes: Record<string, string> = { ...(entry?.initialNotes?.endnotes ?? {}) };
+  if (entry) {
+    for (const [kind, target] of [
+      ["footnote", footnotes],
+      ["endnote", endnotes],
+    ] as const) {
+      const ov = entry.noteOverrides[kind];
+      if (!ov) continue;
+      for (const delId of ov.deleteIds ?? []) {
+        delete target[delId];
+      }
+      for (const up of ov.upsert ?? []) {
+        if (up.id) target[up.id] = up.text;
+      }
+    }
+  }
+  return { footnotes, endnotes };
 }
 
 export function peekDocxV2PatchOptions(relPath: string): PatchDocxOptions | undefined {
@@ -207,18 +259,23 @@ export function peekDocxV2PatchOptions(relPath: string): PatchDocxOptions | unde
   const hasHf = Boolean(entry && Object.keys(entry.headerFooterOverrides).length > 0);
   const hasNotes = Boolean(entry && Object.keys(entry.noteOverrides).length > 0);
   const hasComments = entry ? entry.commentsDirty : comments.length > 0;
-  if (!hasStyles && !hasHf && !hasNotes && !hasComments) return undefined;
+  // M-2: 即使 commentsDirty=false（如 Save #2），只要会话持有批注，仍传入 commentIdLookup
+  // 供正文 <w:commentRangeStart> 稳定映射前端 cmt_* ID → OOXML 数字 w:id，避免二次保存剥离锚点。
+  const hasCommentLookup = !hasComments && comments.length > 0;
+  if (!hasStyles && !hasHf && !hasNotes && !hasComments && !hasCommentLookup) return undefined;
   return {
     ...(hasStyles && entry ? { styleOverrides: { ...entry.styleOverrides } } : {}),
     ...(hasHf && entry ? { headerFooterOverrides: { ...entry.headerFooterOverrides } } : {}),
     ...(hasNotes && entry ? { noteOverrides: { ...entry.noteOverrides } } : {}),
     ...(hasComments ? { comments: [...comments] } : {}),
+    ...(hasCommentLookup ? { commentIdLookup: [...comments] } : {}),
   };
 }
 
 /** 保存成功后原子更新基准字节并清空已提交的增量部件覆写。 */
 export function commitDocxV2SavedBytes(relPath: string, nextBytes: Uint8Array): void {
   const existing = sessions.get(relPath);
+  const mergedNotes = getDocxV2Notes(relPath);
   sessions.set(relPath, {
     baseBytes: nextBytes,
     initialPmDoc: null,
@@ -227,6 +284,7 @@ export function commitDocxV2SavedBytes(relPath: string, nextBytes: Uint8Array): 
     styleOverrides: {},
     headerFooterOverrides: {},
     noteOverrides: {},
+    initialNotes: mergedNotes,
     comments: existing?.comments ?? [],
     commentsDirty: false,
     stylesCss: existing?.stylesCss,

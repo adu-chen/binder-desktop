@@ -338,8 +338,119 @@ fn page_field_ranges(paragraph: &str) -> Result<Vec<std::ops::Range<usize>>, ()>
     Ok(fields)
 }
 
-/// Retain real field positions for page display. Unsupported structures remain
-/// available to the native preview and are kept as source XML on save.
+/// 检测页眉（底部分隔线）或页脚（顶部分隔线）是否含有效 `<w:pBdr>` 规则线（F-D02）。
+pub(super) fn extract_header_footer_border_rule(xml: &str, is_header: bool) -> bool {
+    let side = if is_header { "w:bottom" } else { "w:top" };
+    let mut search = 0usize;
+    while let Some(rel) = xml[search..].find("<w:pBdr") {
+        let start = search + rel;
+        let Some(end_rel) = xml[start..].find("</w:pBdr>") else {
+            break;
+        };
+        let bdr = &xml[start..start + end_rel];
+        if let Some(side_rel) = bdr.find(&format!("<{side}")) {
+            let side_slice = &bdr[side_rel..];
+            if let Some(tag_end) = find_xml_tag_end(side_slice, 0) {
+                let tag = &side_slice[..tag_end];
+                let val = xml_attr(tag, "w:val").unwrap_or_default();
+                if !val.is_empty()
+                    && !val.eq_ignore_ascii_case("none")
+                    && !val.eq_ignore_ascii_case("nil")
+                {
+                    return true;
+                }
+            }
+        }
+        search = start + end_rel + "</w:pBdr>".len();
+    }
+    false
+}
+
+fn parse_hf_rpr(props: &str) -> (bool, bool, Option<bool>, Option<String>, Option<String>, Option<f64>) {
+    let bold = props.contains("<w:b/>")
+        || props.contains("<w:b />")
+        || xml_tag_flag_on(props, "w:b");
+    let italic = props.contains("<w:i/>")
+        || props.contains("<w:i />")
+        || xml_tag_flag_on(props, "w:i");
+    let underline = if let Some(u_pos) = props.find("<w:u") {
+        find_xml_tag_end(props, u_pos).and_then(|u_end| {
+            let tag = &props[u_pos..u_end];
+            let next_ch = tag.as_bytes().get(4).copied();
+            if !matches!(next_ch, Some(b' ' | b'/' | b'>')) {
+                return None;
+            }
+            let val = xml_attr(tag, "w:val").unwrap_or_else(|| "single".to_string());
+            if val.eq_ignore_ascii_case("none") {
+                None
+            } else {
+                Some(true)
+            }
+        })
+    } else {
+        None
+    };
+    let color_hex = props.find("<w:color").and_then(|c_pos| {
+        let c_end = find_xml_tag_end(props, c_pos)?;
+        let raw = xml_attr(&props[c_pos..c_end], "w:val")?;
+        let trimmed = raw.trim().trim_start_matches('#');
+        if trimmed.len() == 6 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+            Some(format!("#{}", trimmed.to_ascii_uppercase()))
+        } else {
+            None
+        }
+    });
+    let font_family = props.find("<w:rFonts").and_then(|f_pos| {
+        let f_end = find_xml_tag_end(props, f_pos)?;
+        let tag = &props[f_pos..f_end];
+        xml_attr(tag, "w:eastAsia")
+            .or_else(|| xml_attr(tag, "w:ascii"))
+            .or_else(|| xml_attr(tag, "w:hAnsi"))
+            .filter(|s| !s.trim().is_empty())
+    });
+    let font_size_pt = props.find("<w:sz").and_then(|s_pos| {
+        let s_end = find_xml_tag_end(props, s_pos)?;
+        let tag = &props[s_pos..s_end];
+        if !matches!(tag.as_bytes().get(5).copied(), Some(b' ' | b'/' | b'>')) {
+            return None;
+        }
+        let half_pt = xml_attr(tag, "w:val")?.parse::<f64>().ok()?;
+        if half_pt > 0.0 {
+            Some((half_pt / 2.0 * 10.0).round() / 10.0)
+        } else {
+            None
+        }
+    });
+    (bold, italic, underline, color_hex, font_family, font_size_pt)
+}
+
+fn xml_tag_flag_on(xml: &str, tag_name: &str) -> bool {
+    let needle = format!("<{tag_name}");
+    let mut search = 0usize;
+    while let Some(rel) = xml[search..].find(&needle) {
+        let pos = search + rel;
+        let Some(end) = find_xml_tag_end(xml, pos) else {
+            break;
+        };
+        let tag = &xml[pos..end];
+        let next_ch = tag.as_bytes().get(needle.len()).copied();
+        if matches!(next_ch, Some(b' ' | b'/' | b'>')) {
+            match xml_attr(tag, "w:val") {
+                None => return true,
+                Some(v) => {
+                    let v = v.trim();
+                    if v != "0" && !v.eq_ignore_ascii_case("false") && !v.eq_ignore_ascii_case("off") {
+                        return true;
+                    }
+                }
+            }
+        }
+        search = end;
+    }
+    false
+}
+
+/// Retain real field positions & rich formatting for page display (F-D01/F-D02).
 pub(super) fn page_object_paragraphs(xml: &str) -> Option<Vec<super::layout::PageObjectParagraph>> {
     use super::layout::{PageObjectParagraph, PageObjectRun};
     let root = direct_child_elements(xml).into_iter().next()?;
@@ -365,12 +476,21 @@ pub(super) fn page_object_paragraphs(xml: &str) -> Option<Vec<super::layout::Pag
         for node in direct_child_elements(paragraph) {
             if let Some(field) = page_fields.iter().find(|f| f.contains(&node.open_start)) {
                 if node.open_start == field.start {
-                    let props = node.inner_xml(paragraph);
+                    let node_inner = node.inner_xml(paragraph);
+                    let rpr = find_first_child(node_inner, "w:rPr")
+                        .map_or(node_inner, |el| el.inner_xml(node_inner));
+                    let (bold, italic, underline, color_hex, font_family, font_size_pt) =
+                        parse_hf_rpr(rpr);
                     runs.push(PageObjectRun {
                         text: String::new(),
                         field: Some("page".into()),
-                        bold: props.contains("<w:b/>"),
-                        italic: props.contains("<w:i/>"),
+                        bold,
+                        italic,
+                        underline,
+                        color_hex,
+                        font_family,
+                        font_size_pt,
+                        tab: None,
                     });
                 }
                 continue;
@@ -384,16 +504,35 @@ pub(super) fn page_object_paragraphs(xml: &str) -> Option<Vec<super::layout::Pag
             let contents = node.inner_xml(paragraph);
             if node.name == "w:fldSimple" {
                 let instr = xml_attr(node.open_tag(paragraph), "w:instr")?;
-                if instr
-                    .split_whitespace()
-                    .next()?
-                    .eq_ignore_ascii_case("NUMPAGES")
-                {
+                let kw = instr.split_whitespace().next()?;
+                let mapped_field = if kw.eq_ignore_ascii_case("NUMPAGES") {
+                    Some("totalPages")
+                } else if kw.eq_ignore_ascii_case("PAGE") {
+                    Some("page")
+                } else if kw.eq_ignore_ascii_case("DATE") {
+                    Some("date")
+                } else {
+                    None
+                };
+                if let Some(field_name) = mapped_field {
+                    let rpr = find_first_child(contents, "w:r")
+                        .and_then(|r| {
+                            let ri = r.inner_xml(contents);
+                            find_first_child(ri, "w:rPr").map(|p| p.inner_xml(ri))
+                        })
+                        .unwrap_or(contents);
+                    let (bold, italic, underline, color_hex, font_family, font_size_pt) =
+                        parse_hf_rpr(rpr);
                     runs.push(PageObjectRun {
                         text: String::new(),
-                        field: Some("totalPages".into()),
-                        bold: contents.contains("<w:b/>"),
-                        italic: contents.contains("<w:i/>"),
+                        field: Some(field_name.into()),
+                        bold,
+                        italic,
+                        underline,
+                        color_hex,
+                        font_family,
+                        font_size_pt,
+                        tab: None,
                     });
                     continue;
                 }
@@ -402,14 +541,40 @@ pub(super) fn page_object_paragraphs(xml: &str) -> Option<Vec<super::layout::Pag
             if node.name != "w:r" {
                 return None;
             }
-            let props =
+            let rpr =
                 find_first_child(contents, "w:rPr").map_or("", |props| props.inner_xml(contents));
+            let (bold, italic, underline, color_hex, font_family, font_size_pt) = parse_hf_rpr(rpr);
             let mut text = String::new();
             for child in direct_child_elements(contents) {
                 match child.name.as_str() {
                     "w:rPr" => {}
                     "w:t" => text.push_str(&unescape_entities(child.inner_xml(contents))),
-                    "w:tab" => text.push('\t'),
+                    "w:tab" => {
+                        if !text.is_empty() {
+                            runs.push(PageObjectRun {
+                                text: std::mem::take(&mut text),
+                                field: None,
+                                bold,
+                                italic,
+                                underline,
+                                color_hex: color_hex.clone(),
+                                font_family: font_family.clone(),
+                                font_size_pt,
+                                tab: None,
+                            });
+                        }
+                        runs.push(PageObjectRun {
+                            text: String::new(),
+                            field: None,
+                            bold: false,
+                            italic: false,
+                            underline: None,
+                            color_hex: None,
+                            font_family: None,
+                            font_size_pt: None,
+                            tab: Some(true),
+                        });
+                    }
                     "w:br" => text.push('\n'),
                     _ => return None,
                 }
@@ -418,8 +583,13 @@ pub(super) fn page_object_paragraphs(xml: &str) -> Option<Vec<super::layout::Pag
                 runs.push(PageObjectRun {
                     text,
                     field: None,
-                    bold: props.contains("<w:b/>"),
-                    italic: props.contains("<w:i/>"),
+                    bold,
+                    italic,
+                    underline,
+                    color_hex,
+                    font_family,
+                    font_size_pt,
+                    tab: None,
                 });
             }
         }

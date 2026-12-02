@@ -3,6 +3,7 @@ import {
   clearDocxV2HeaderFooterOverride,
   deleteDocxV2Comment,
   getDocxV2Comments,
+  getDocxV2Notes,
   getDocxV2Revision,
   getDocxV2Session,
   recordDocxV2NoteOverride,
@@ -29,6 +30,7 @@ import type {
   UdeCommitResult,
   UdeCommentThread,
   UdeHeaderFooterPart,
+  UdeNoteEntry,
   UdeSectionSpec,
   UdeSideState,
   UdeTransactionRequest,
@@ -181,11 +183,42 @@ function buildMiniPmFromPageText(text: string, prefix: string): JSONContent {
   };
 }
 
+const UDE_PAPER_TWIPS: Record<string, [number, number]> = {
+  A4: [11906, 16838],
+  A3: [16838, 23811],
+  A5: [8391, 11906],
+  B5: [10318, 14570],
+  Letter: [12240, 15840],
+  Legal: [12240, 20160],
+};
+
 /** 从 `v2SessionStore` + `edStore.pageSetup` + `edViewPrefsStore` 水合真实非内容域（供 `docx_inspect` 观测与 Reject 无损回滚）。 */
 function buildHydratedSideState(relPath: string): Partial<UdeSideState> {
   const commentsMap: Record<string, UdeCommentThread> = {};
   for (const item of getDocxV2Comments(relPath)) {
-    commentsMap[item.id] = { ...item, replies: [] };
+    commentsMap[item.id] = {
+      ...item,
+      replies: Array.isArray(item.replies) ? item.replies.map((r) => ({ ...r })) : [],
+    };
+  }
+
+  // H-1: 从 v2SessionStore 完整水合脚注与尾注，避免 Linter 误报 DANGLING_NOTE_REF 及拒绝误删原有脚注
+  const v2Notes = getDocxV2Notes(relPath);
+  const footnotesMap: Record<string, UdeNoteEntry> = {};
+  for (const [id, text] of Object.entries(v2Notes.footnotes)) {
+    footnotesMap[id] = {
+      id,
+      kind: "footnote",
+      doc: buildMiniPmFromPageText(text, `footnote_${id}`),
+    };
+  }
+  const endnotesMap: Record<string, UdeNoteEntry> = {};
+  for (const [id, text] of Object.entries(v2Notes.endnotes)) {
+    endnotesMap[id] = {
+      id,
+      kind: "endnote",
+      doc: buildMiniPmFromPageText(text, `endnote_${id}`),
+    };
   }
 
   const edSess = edStore.getSnapshot().sessions[relPath];
@@ -194,12 +227,22 @@ function buildHydratedSideState(relPath: string): Partial<UdeSideState> {
 
   const sec0: UdeSectionSpec = createDefaultSection(0);
   if (ps) {
-    if (ps.paperSize === "A4" || ps.paperSize === "A3" || ps.paperSize === "A5" || ps.paperSize === "Letter" || ps.paperSize === "Legal") {
+    if (
+      ps.paperSize === "A4"
+      || ps.paperSize === "A3"
+      || ps.paperSize === "A5"
+      || ps.paperSize === "B5"
+      || ps.paperSize === "Letter"
+      || ps.paperSize === "Legal"
+    ) {
       sec0.paperSize = ps.paperSize;
     }
     if (ps.orientation === "landscape" || ps.orientation === "portrait") {
       sec0.orientation = ps.orientation;
     }
+    const baseDims = UDE_PAPER_TWIPS[sec0.paperSize] ?? UDE_PAPER_TWIPS.A4;
+    sec0.widthTwips = sec0.orientation === "landscape" ? baseDims[1] : baseDims[0];
+    sec0.heightTwips = sec0.orientation === "landscape" ? baseDims[0] : baseDims[1];
     if (Number.isFinite(ps.marginTopMm)) sec0.marginsTwips.top = mmToTwips(ps.marginTopMm);
     if (Number.isFinite(ps.marginRightMm)) sec0.marginsTwips.right = mmToTwips(ps.marginRightMm);
     if (Number.isFinite(ps.marginBottomMm)) sec0.marginsTwips.bottom = mmToTwips(ps.marginBottomMm);
@@ -212,6 +255,21 @@ function buildHydratedSideState(relPath: string): Partial<UdeSideState> {
   }
   if (prefs.textDirection) {
     sec0.textDirection = prefs.textDirection as UdeSectionSpec["textDirection"];
+  }
+  if (prefs.pageBorder && prefs.pageBorder.style !== "none") {
+    sec0.pageBorders = {
+      style: prefs.pageBorder.style,
+      color: prefs.pageBorder.color,
+      sizeEighthPt: Math.max(4, Math.round((prefs.pageBorder.widthPx || 1) * 6)),
+      ...(prefs.pageBorder.sides ? { sides: prefs.pageBorder.sides } : {}),
+    };
+  }
+  if (prefs.lineNumbers && prefs.lineNumbers !== "none") {
+    sec0.lineNumbers = {
+      countBy: 1,
+      start: 1,
+      restart: prefs.lineNumbers === "continuous" ? "continuous" : "newPage",
+    };
   }
 
   const headersFooters: Record<string, UdeHeaderFooterPart> = {};
@@ -264,6 +322,13 @@ function buildHydratedSideState(relPath: string): Partial<UdeSideState> {
   return {
     sections: [sec0],
     headersFooters,
+    notes: {
+      footnotes: footnotesMap,
+      endnotes: endnotesMap,
+      footnoteConfig: { numberFormat: "decimal", position: "pageBottom", restartRule: "continuous", startNumber: 1 },
+      endnoteConfig: { numberFormat: "lowerRoman", position: "docEnd", restartRule: "continuous", startNumber: 1 },
+      bookmarks: {},
+    },
     watermarks,
     review: { comments: commentsMap, revisions: {} },
   };
@@ -313,29 +378,31 @@ export function syncSideDomainsToV2Session(
         columns: sec.columns,
         titlePage: sec.differentFirstPage,
         evenAndOddHeaders: sec.differentOddEven,
-        pageNumberFormat: sec.pageNumberFormat,
+        pageNumberFormat: sec.pageNumberFormat ?? undefined,
         pageNumberStart: sec.pageNumberStart,
       };
       applyPageSetupPatch(relPath, idx, patch);
+      const rawPb = sec.pageBorders;
+      const pbStyleRaw = typeof rawPb?.style === "string" ? rawPb.style : "solid";
+      const pbColorRaw = typeof rawPb?.color === "string" && rawPb.color.trim() ? rawPb.color.trim() : "#475569";
+      const pbSizeRaw = typeof rawPb?.sizeEighthPt === "number" && Number.isFinite(rawPb.sizeEighthPt) ? rawPb.sizeEighthPt : 12;
       edViewPrefsStore.patchPrefs(relPath, {
         textDirection: sec.textDirection,
-        ...(sec.pageBorders !== undefined
+        ...(rawPb !== undefined
           ? {
-              pageBorder: sec.pageBorders
+              pageBorder: rawPb
                 ? {
                     style: (
-                      sec.pageBorders.style === "double"
-                      || sec.pageBorders.style === "dashed"
-                      || sec.pageBorders.style === "dotted"
-                      || sec.pageBorders.style === "shadow"
-                      || sec.pageBorders.style === "none"
-                        ? sec.pageBorders.style
+                      pbStyleRaw === "double"
+                      || pbStyleRaw === "dashed"
+                      || pbStyleRaw === "dotted"
+                      || pbStyleRaw === "shadow"
+                      || pbStyleRaw === "none"
+                        ? pbStyleRaw
                         : "solid"
                     ),
-                    color: (sec.pageBorders.color ?? "#475569").startsWith("#")
-                      ? (sec.pageBorders.color ?? "#475569")
-                      : `#${sec.pageBorders.color}`,
-                    widthPx: Math.max(1, Math.min(6, Math.round((sec.pageBorders.sizeEighthPt ?? 12) / 6))),
+                    color: pbColorRaw.startsWith("#") ? pbColorRaw : `#${pbColorRaw}`,
+                    widthPx: Math.max(1, Math.min(6, Math.round(pbSizeRaw / 6))),
                   }
                 : { style: "none" as const, color: "#334155", widthPx: 1 },
             }
@@ -457,6 +524,7 @@ export function syncSideDomainsToV2Session(
           blockId: thread.blockId,
           resolved: thread.resolved,
           createdAt: thread.createdAt,
+          replies: thread.replies.map((r) => ({ ...r })),
         });
       } else {
         deleteDocxV2Comment(relPath, commentId);
