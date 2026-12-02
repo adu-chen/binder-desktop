@@ -1023,6 +1023,7 @@ function buildParaAttrs(
     blockId?: string;
     docxIndex?: number | null;
     styleId?: string;
+    styleDisplay?: StyleInfo["display"];
     rawPPr?: string;
     originalXml?: string | null;
     numId?: string;
@@ -1059,15 +1060,30 @@ function buildParaAttrs(
     if (ti) attrs.textIndent = ti;
     const bg = normalizeHex(format.shadingDisplay ?? format.shadingFill);
     if (bg) attrs.backgroundColor = bg;
-    if (format.borders?.includes("b")) {
-      const bColor = normalizeHex(format.borderLines?.b?.color ?? format.borderStyle?.color) ?? "#94A3B8";
-      attrs.borderBottom = `1px solid ${bColor}`;
-    }
     if (format.keepNext !== undefined) attrs.keepNext = format.keepNext;
     if (format.keepLines !== undefined) attrs.keepLines = format.keepLines;
     if (format.widowControl !== undefined) attrs.widowControl = format.widowControl;
     if (format.pageBreakBefore) attrs.pageBreakBefore = "before";
     if (format.tabStops?.length) attrs.ooxmlTabs = format.tabStops;
+  }
+  // 段落底边框：先取直接 pBdr（受 format.borders 门控，避免 Callout 内段剥离 borders 后重复透传），再按与 DocxPreview 一致的级联继承 styles.xml（如 Title 样式底线）
+  if (!format?.borderReset?.includes("b")) {
+    const hasDirectBottom = Boolean(format?.borders?.includes("b"));
+    const directB = hasDirectBottom ? format?.borderLines?.b : undefined;
+    const inheritedB = extra?.styleDisplay?.borderSides?.b;
+    if (directB) {
+      const szPt = directB.szPt ?? 0.75;
+      const bColor = normalizeHex(directB.color) ?? "#94A3B8";
+      attrs.borderBottom = `${szPt}pt solid ${bColor}`;
+    } else if (hasDirectBottom) {
+      const szPt = format?.borderStyle?.szEighths ? format.borderStyle.szEighths / 8 : 0.75;
+      const bColor = normalizeHex(format?.borderStyle?.color) ?? "#94A3B8";
+      attrs.borderBottom = `${szPt}pt solid ${bColor}`;
+    } else if (inheritedB) {
+      const szPt = inheritedB.szPt ?? 0.75;
+      const bColor = normalizeHex(inheritedB.color) ?? "#595959";
+      attrs.borderBottom = `${szPt}pt solid ${bColor}`;
+    }
   }
   return attrs;
 }
@@ -1660,6 +1676,7 @@ export function docxModelToPmJson(
         blockId: allocBlockId(),
         docxIndex: block.docxIndex,
         styleId: block.styleId,
+        styleDisplay: block.styleId ? parsed.styles?.get(block.styleId)?.display : undefined,
         rawPPr: block.rawPPr,
         originalXml: block.originalXml,
       });
@@ -1688,11 +1705,26 @@ export function docxModelToPmJson(
           continue;
         }
         if (/<w:pBdr>[\s\S]*?<w:bottom\b/.test(block.originalXml) && !/<w:shd\b/.test(block.originalXml)) {
+          const bLine = block.format?.borderLines?.b;
+          const bottomTag = /<w:bottom\b[^>]*>/i.exec(block.originalXml)?.[0] ?? "";
+          const rawVal = /w:val="([^"]+)"/i.exec(bottomTag)?.[1]?.toLowerCase() ?? "single";
+          const rawSz = Number(/w:sz="(\d+)"/i.exec(bottomTag)?.[1] ?? "");
+          const rawColor = /w:color="([0-9a-fA-F]{6})"/i.exec(bottomTag)?.[1];
+          const szPt = bLine?.szPt ?? (Number.isFinite(rawSz) && rawSz > 0 ? rawSz / 8 : 0.75);
+          const colorHex = normalizeHex(bLine?.color ?? rawColor) ?? "#595959";
+          const cssStyle = rawVal === "double"
+            ? "double"
+            : rawVal.includes("dash")
+              ? "dashed"
+              : rawVal.includes("dot")
+                ? "dotted"
+                : "solid";
           topContent.push({
             type: "horizontalRule",
             attrs: {
               blockId: allocBlockId(),
               docxIndex: block.docxIndex !== null ? String(block.docxIndex) : null,
+              borderBottom: `${szPt}pt ${cssStyle} ${colorHex}`,
             },
           });
           continue;
@@ -1815,6 +1847,7 @@ export function docxModelToPmJson(
         blockId: allocBlockId(),
         docxIndex: block.docxIndex,
         styleId: block.styleId,
+        styleDisplay: block.styleId ? parsed.styles?.get(block.styleId)?.display : undefined,
         rawPPr: block.rawPPr,
         originalXml: block.originalXml,
       });

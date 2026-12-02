@@ -751,6 +751,10 @@ function DocxTableView({
   const tableMarginRight =
     table.align === "center" ? "auto" : table.align === "right" ? 0 : undefined;
 
+  const fixedTotalPx = !table.widthPct && table.fixedLayout && table.colWidthsTwips?.length
+    ? twipsToPx(table.colWidthsTwips.reduce((sum, w) => sum + w, 0))
+    : 0;
+
   return (
     <table
       data-idx={dataIdx}
@@ -759,7 +763,7 @@ function DocxTableView({
         borderCollapse: hasCellSpacing ? "separate" : "collapse",
         borderSpacing: hasCellSpacing ? `${twipsToPx((table.cellSpacingTwips ?? 0) * 2)}px` : undefined,
         direction: table.bidiVisual ? "rtl" : undefined,
-        width: table.widthPct ? `${table.widthPct}%` : "100%",
+        width: table.widthPct ? `${table.widthPct}%` : fixedTotalPx > 0 ? `${fixedTotalPx}px` : "100%",
         tableLayout: table.colWidthsPct?.length || table.colWidthsTwips?.length ? "fixed" : "auto",
         margin: startRow > 0 ? "0 0 8px" : "6px 0 10px",
         marginLeft: tableMarginLeft,

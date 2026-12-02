@@ -215,6 +215,15 @@ export const BlockIdExtension = Extension.create({
                 ? { "data-page-break": String(attrs.dataPageBreak), class: "ed-page-break" }
                 : {},
           },
+          borderBottom: {
+            default: null,
+            parseHTML: (el) =>
+              extractRawStyleProp(el, "border-top") ?? extractRawStyleProp(el, "border-bottom"),
+            renderHTML: (attrs) =>
+              attrs.borderBottom
+                ? { style: `border: none; border-top: ${String(attrs.borderBottom)}` }
+                : {},
+          },
         },
       },
       {
