@@ -46,6 +46,14 @@ export interface DocxV2SessionEntry {
     }
   >;
   noteOverrides: Partial<Record<NoteKind, NotePartOverrides>>;
+  /** FULL-STRESS-07: D8 文档核心属性（docProps/core.xml）增量覆写。 */
+  metaOverrides?: {
+    title?: string;
+    author?: string;
+    subject?: string;
+    description?: string;
+    keywords?: string[];
+  };
   /** 已持久化到基准包中的脚注/尾注文本索引（供 UDE 水合、Linter 校验与多轮保存防假阳性）。 */
   initialNotes?: { footnotes: Record<string, string>; endnotes: Record<string, string> };
   comments: DocxV2CommentItem[];
@@ -83,6 +91,7 @@ export function setDocxV2BaseSession(
     styleOverrides: existing?.styleOverrides ?? {},
     headerFooterOverrides: existing?.headerFooterOverrides ?? {},
     noteOverrides: existing?.noteOverrides ?? {},
+    metaOverrides: existing?.metaOverrides ? { ...existing.metaOverrides } : undefined,
     initialNotes: initialNotes
       ? { footnotes: { ...initialNotes.footnotes }, endnotes: { ...initialNotes.endnotes } }
       : (existing?.initialNotes ?? { footnotes: {}, endnotes: {} }),
@@ -152,6 +161,16 @@ export function recordDocxV2StyleOverride(
   const entry = sessions.get(relPath);
   if (!entry) return;
   entry.styleOverrides[styleId] = { ...(entry.styleOverrides[styleId] ?? {}), ...patch };
+  entry.docRevision += 1;
+}
+
+export function recordDocxV2MetaOverride(
+  relPath: string,
+  meta: NonNullable<DocxV2SessionEntry["metaOverrides"]>,
+): void {
+  const entry = sessions.get(relPath);
+  if (!entry) return;
+  entry.metaOverrides = { ...(entry.metaOverrides ?? {}), ...meta };
   entry.docRevision += 1;
 }
 
@@ -258,15 +277,17 @@ export function peekDocxV2PatchOptions(relPath: string): PatchDocxOptions | unde
   const hasStyles = Boolean(entry && Object.keys(entry.styleOverrides).length > 0);
   const hasHf = Boolean(entry && Object.keys(entry.headerFooterOverrides).length > 0);
   const hasNotes = Boolean(entry && Object.keys(entry.noteOverrides).length > 0);
+  const hasMeta = Boolean(entry?.metaOverrides && Object.keys(entry.metaOverrides).length > 0);
   const hasComments = entry ? entry.commentsDirty : comments.length > 0;
   // M-2: 即使 commentsDirty=false（如 Save #2），只要会话持有批注，仍传入 commentIdLookup
   // 供正文 <w:commentRangeStart> 稳定映射前端 cmt_* ID → OOXML 数字 w:id，避免二次保存剥离锚点。
   const hasCommentLookup = !hasComments && comments.length > 0;
-  if (!hasStyles && !hasHf && !hasNotes && !hasComments && !hasCommentLookup) return undefined;
+  if (!hasStyles && !hasHf && !hasNotes && !hasMeta && !hasComments && !hasCommentLookup) return undefined;
   return {
     ...(hasStyles && entry ? { styleOverrides: { ...entry.styleOverrides } } : {}),
     ...(hasHf && entry ? { headerFooterOverrides: { ...entry.headerFooterOverrides } } : {}),
     ...(hasNotes && entry ? { noteOverrides: { ...entry.noteOverrides } } : {}),
+    ...(hasMeta && entry?.metaOverrides ? { metaOverrides: { ...entry.metaOverrides } } : {}),
     ...(hasComments ? { comments: [...comments] } : {}),
     ...(hasCommentLookup ? { commentIdLookup: [...comments] } : {}),
   };
@@ -284,6 +305,7 @@ export function commitDocxV2SavedBytes(relPath: string, nextBytes: Uint8Array): 
     styleOverrides: {},
     headerFooterOverrides: {},
     noteOverrides: {},
+    metaOverrides: undefined,
     initialNotes: mergedNotes,
     comments: existing?.comments ?? [],
     commentsDirty: false,

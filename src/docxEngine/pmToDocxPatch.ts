@@ -214,6 +214,14 @@ export interface PatchDocxOptions {
   >;
   /** 需要同步回写的脚注/尾注变更（自动维护 Content_Types 与 document.xml.rels） */
   noteOverrides?: Partial<Record<NoteKind, NotePartOverrides>>;
+  /** FULL-STRESS-07: 需要同步回写至 docProps/core.xml 的文档核心元数据 */
+  metaOverrides?: {
+    title?: string;
+    author?: string;
+    subject?: string;
+    description?: string;
+    keywords?: string[];
+  };
   /** 需要同步回写的文档批注列表（写入 word/comments.xml 与包关系） */
   comments?: readonly DocxV2CommentItem[];
   /** M-2: 仅用于正文 commentRangeStart/End 的前端批注 ID→OOXML 数字 w:id 查找表（commentsDirty=false 时不重写 comments.xml） */
@@ -3585,17 +3593,102 @@ export async function patchDocxFromPmJson(
 
   zip.file(mainPath, nextDocXml);
 
-  // 若调用方传入样式表变更，将各样式补丁同步回写至 word/styles.xml
+  // 若调用方传入样式表变更，将各样式补丁同步回写至 word/styles.xml（缺失时自动创建并补全包关系）
   if (options?.styleOverrides) {
     const entries = Object.entries(options.styleOverrides);
     if (entries.length > 0) {
       const stylesEntry = zip.file("word/styles.xml");
-      if (stylesEntry) {
-        let stylesXml = await stylesEntry.async("string");
-        for (const [styleId, patch] of entries) {
-          stylesXml = patchStylesXml(stylesXml, styleId, patch);
+      let stylesXml = stylesEntry
+        ? await stylesEntry.async("string")
+        : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"></w:styles>';
+      for (const [styleId, patch] of entries) {
+        stylesXml = patchStylesXml(stylesXml, styleId, patch);
+      }
+      zip.file("word/styles.xml", stylesXml);
+      if (!stylesEntry) {
+        const ctEntry = zip.file("[Content_Types].xml");
+        if (ctEntry) {
+          zip.file(
+            "[Content_Types].xml",
+            ensureContentTypeOverride(
+              await ctEntry.async("string"),
+              "/word/styles.xml",
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml",
+            ),
+          );
         }
-        zip.file("word/styles.xml", stylesXml);
+        const relsPath = "word/_rels/document.xml.rels";
+        const relsEntry = zip.file(relsPath);
+        const baseRels = relsEntry
+          ? await relsEntry.async("string")
+          : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+        zip.file(
+          relsPath,
+          ensureRelationship(
+            baseRels,
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles",
+            "styles.xml",
+          ),
+        );
+      }
+    }
+  }
+
+  // FULL-STRESS-07: 若调用方传入文档核心元数据（D8 meta.update），同步回写至 docProps/core.xml
+  if (options?.metaOverrides) {
+    const meta = options.metaOverrides;
+    const rawFields: Array<[string, string | undefined]> = [
+      ["dc:title", meta.title],
+      ["dc:creator", meta.author],
+      ["dc:subject", meta.subject],
+      ["dc:description", meta.description],
+      ["cp:keywords", Array.isArray(meta.keywords) ? meta.keywords.join(", ") : undefined],
+    ];
+    const fields: Array<[string, string]> = rawFields.filter(
+      (pair): pair is [string, string] => typeof pair[1] === "string",
+    );
+    if (fields.length > 0) {
+      const corePath = "docProps/core.xml";
+      const coreEntry = zip.file(corePath);
+      let coreXml = coreEntry
+        ? await coreEntry.async("string")
+        : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"></cp:coreProperties>';
+      for (const [tag, value] of fields) {
+        const escapedVal = escapeXml(value);
+        const tagRe = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>|<${tag}\\b[^>]*\\/>`);
+        if (tagRe.test(coreXml)) {
+          coreXml = coreXml.replace(tagRe, `<${tag}>${escapedVal}</${tag}>`);
+        } else {
+          const closeIdx = coreXml.lastIndexOf("</cp:coreProperties>");
+          if (closeIdx >= 0) {
+            coreXml = `${coreXml.slice(0, closeIdx)}<${tag}>${escapedVal}</${tag}>${coreXml.slice(closeIdx)}`;
+          }
+        }
+      }
+      zip.file(corePath, coreXml);
+      if (!coreEntry) {
+        const ctEntry = zip.file("[Content_Types].xml");
+        if (ctEntry) {
+          zip.file(
+            "[Content_Types].xml",
+            ensureContentTypeOverride(
+              await ctEntry.async("string"),
+              "/docProps/core.xml",
+              "application/vnd.openxmlformats-package.core-properties+xml",
+            ),
+          );
+        }
+        const rootRelsEntry = zip.file("_rels/.rels");
+        if (rootRelsEntry) {
+          zip.file(
+            "_rels/.rels",
+            ensureRelationship(
+              await rootRelsEntry.async("string"),
+              "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
+              "docProps/core.xml",
+            ),
+          );
+        }
       }
     }
   }

@@ -154,13 +154,14 @@ fn catalog_domains_json() -> Value {
                 "table": { "nodeType": "table", "hasHeaderRow": true, "borderStyle": "grid", "rows": [["列1", "列2"], ["值1", [{"text": "加粗值", "format": {"bold": true, "color": "#0055CC"}}]]] },
                 "callout": { "nodeType": "callout", "variant": "info", "title": "重要提示", "paragraphs": ["提示正文内容"] },
                 "mathBlock": { "nodeType": "mathBlock", "latex": "E = mc^2" },
-                "columnChart": { "nodeType": "columnChart", "title": "年度对比", "categories": ["Q1", "Q2"], "series": [{"name": "指标A", "color": "#2563EB", "values": [12, 24]}] }
+                "columnChart": { "nodeType": "columnChart", "title": "年度对比", "categories": ["Q1", "Q2"], "series": [{"name": "指标A", "color": "#2563EB", "values": [12, 24]}] },
+                "taskList": { "nodeType": "taskList", "items": [{"content": "已完成事项", "checked": true}, {"content": "待办事项", "checked": false}] }
             },
             "ops": [
                 { "op": "block.replace", "required": ["blockId", "content"], "optional": ["inheritFormatting", "allowAtomRemoval"] },
                 { "op": "block.insert", "required": ["position", "spec"], "optional": ["anchorBlockId", "inheritSiblingStyle"], "note": "position 为 before|after|prepend|append（末尾追加多块请用 append，不需 anchorBlockId，按数组顺序依次追加）；spec.nodeType 支持 paragraph/heading/codeBlock/blockquote/callout/bulletList/orderedList/taskList/horizontalRule/table/tocBlock/columnChart/mathBlock/imageBlock" },
                 { "op": "block.delete", "required": ["blockId"], "optional": ["allowProtected"] },
-                { "op": "block.convert", "required": ["blockId", "target"] },
+                { "op": "block.convert", "required": ["blockId", "target"], "note": "target 为对象，如 {\"nodeType\":\"heading\",\"level\":2}、{\"nodeType\":\"blockquote\"}、{\"nodeType\":\"paragraph\"}、{\"nodeType\":\"callout\",\"variant\":\"info\"}、{\"nodeType\":\"codeBlock\"}、{\"nodeType\":\"bulletList\"|\"orderedList\"|\"taskList\"}" },
                 { "op": "block.format", "required": ["blockId", "style"] },
                 { "op": "block.move", "required": ["blockId", "anchorBlockId", "position"] }
             ]
@@ -223,7 +224,7 @@ fn catalog_domains_json() -> Value {
         "note": {
             "summary": "D5 脚注/尾注（Mini-PM + 正文 noteRef 双向联动）与书签",
             "ops": [
-                { "op": "note.insert", "required": ["kind", "text"], "optional": ["noteId", "anchorBlockId", "position"] },
+                { "op": "note.insert", "required": ["kind", "text"], "optional": ["noteId", "anchorBlockId", "position"], "note": "position 为对象：{\"mode\":\"offset\",\"offset\":N} 或 {\"mode\":\"quote\",\"exact\":\"锚点词\",\"edge\":\"after\"}" },
                 { "op": "note.mutate", "required": ["kind", "noteId", "operations"] },
                 { "op": "note.delete", "required": ["kind", "noteId"] },
                 { "op": "note.update_config", "required": ["kind", "patch"] },

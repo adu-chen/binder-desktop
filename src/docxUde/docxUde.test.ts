@@ -2255,4 +2255,87 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
     expect(stageResp.ok).toBe(true);
     clearDocxV2Session(relPath);
   });
+
+  it("FULL-STRESS-01..08: block.convert别名、underline字符串、style.upsert扁平写盘、taskList text别名、comment自动锚点、meta.update写core.xml与书签水合", async () => {
+    const relPath = "test/full-stress-01-08.draft.docx";
+    const baseBytes = await buildMinimalRichDocxBytes();
+    const parsed = await parseDocx(baseBytes);
+    const initialPm = docxModelToPmJson(parsed).doc;
+    // 在首段注入书签元数据用于验证 FULL-STRESS-08 书签水合
+    const firstPara = (initialPm.content ?? []).find((n) => n.type === "paragraph" || n.type === "heading");
+    expect(firstPara).toBeTruthy();
+    firstPara!.attrs = {
+      ...(firstPara!.attrs ?? {}),
+      tocBookmarks: ["bm_heading_1"],
+      ooxmlOriginalXml: '<w:p><w:bookmarkStart w:id="1" w:name="bm_inline_2"/><w:r><w:t>原文</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>',
+    };
+    const p1Id = String(firstPara!.attrs!.blockId);
+    setDocxV2BaseSession(relPath, baseBytes, initialPm);
+
+    // FULL-STRESS-08: overview 正确水合 2 个书签
+    const overview = projectDocumentOverview(getEditorUdeState(relPath)!);
+    expect(overview.sideDomains.bookmarkCount).toBe(2);
+
+    // 单事务验证 FULL-STRESS-01/02/03/04/06/07
+    const res = runUdeTransactionOnV2Session(relPath, {
+      commitMode: "apply",
+      operations: [
+        // FULL-STRESS-02: underline 直接传 "wave" 字符串
+        { op: "span.format", blockId: p1Id, selector: { mode: "offset", start: 0, end: 2 }, format: { underline: "wave" as unknown as boolean } },
+        // FULL-STRESS-04: taskList 项传 text 别名与 content 混排
+        {
+          op: "block.insert",
+          position: "append",
+          spec: {
+            nodeType: "taskList",
+            items: [
+              { text: "公式与图表回写校验", checked: true } as unknown as { content: string; checked: boolean },
+              { content: "冷重载复核", checked: false },
+            ],
+          },
+        },
+        // FULL-STRESS-01: block.insert 一段再以字符串 target="blockquote" 转换
+        { op: "block.insert", position: "append", spec: { nodeType: "paragraph", blockId: "b_p_conv_bq", content: "待转引用段" } },
+        { op: "block.convert", blockId: "b_p_conv_bq", target: "blockquote" as unknown as { nodeType: "blockquote" } },
+        // FULL-STRESS-03: style.upsert 扁平传参更新 Heading2
+        {
+          op: "style.upsert",
+          styleId: "Heading2",
+          definition: { fontFamily: "SimHei", colorHex: "#0F4761", bold: true } as unknown as { name: string },
+        },
+        // FULL-STRESS-06: comment.create 仅传 anchorBlockId + quote 自动标注正文，零 DANGLING_COMMENT_ANCHOR
+        { op: "comment.create", commentId: "cmt_auto_1", author: "QA", text: "自动锚点核验", anchorBlockId: p1Id, quote: firstPara!.content?.[0]?.text?.slice(0, 2) || "首" },
+        // FULL-STRESS-07: meta.update 写入 docProps/core.xml
+        { op: "meta.update", core: { title: "S4全要素压测文档", author: "BinderQA" } },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    // Linter 验证无 DANGLING_COMMENT_ANCHOR
+    const lint = lintDocxUniversalState(res.nextState);
+    expect(lint.issues.some((i) => i.code === "DANGLING_COMMENT_ANCHOR")).toBe(false);
+
+    // 验证转换后的 blockquote 节点存在
+    const hasBq = res.nextState.editorState.doc.toJSON().content?.some((n: { type?: string; attrs?: { blockId?: string } }) => n.type === "blockquote" && n.attrs?.blockId === "b_p_conv_bq");
+    expect(hasBq).toBe(true);
+
+    // 真实写回 DOCX ZIP 并做 OOXML 二进制核验
+    const patchOpts = peekDocxV2PatchOptions(relPath);
+    const patched = await patchDocxFromPmJson(baseBytes, getDocxV2Session(relPath)!.pmDoc!, patchOpts);
+    const zip = await JSZip.loadAsync(patched.bytes);
+    const docXml = await zip.file("word/document.xml")!.async("string");
+    const stylesXml = await zip.file("word/styles.xml")!.async("string");
+    const coreXml = await zip.file("docProps/core.xml")!.async("string");
+
+    expect(docXml).toContain('<w:u w:val="wave"/>');
+    expect(docXml).toContain("☑ 公式与图表回写校验");
+    expect(docXml).toContain("☐ 冷重载复核");
+    expect(stylesXml).toContain('w:styleId="Heading2"');
+    expect(stylesXml).toContain("SimHei");
+    expect(stylesXml).toContain("0F4761");
+    expect(coreXml).toContain("<dc:title>S4全要素压测文档</dc:title>");
+    expect(coreXml).toContain("<dc:creator>BinderQA</dc:creator>");
+    clearDocxV2Session(relPath);
+  });
 });

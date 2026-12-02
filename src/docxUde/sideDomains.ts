@@ -426,14 +426,29 @@ export function applySingleSideDomainOperation(
   // --- D3: Styles & Theme ---
   if (op.op === "style.upsert") {
     const prev = nextSide.styles[op.styleId];
+    // FULL-STRESS-03: 兼容 definition 扁平传参（如 { fontFamily, colorHex, bold }）与嵌套 { run, paragraph } 两种形态
+    const rawDef = (op.definition ?? {}) as unknown as Record<string, unknown>;
+    const flatRun: Record<string, unknown> = {};
+    if (typeof rawDef.fontFamily === "string") flatRun.fontFamily = rawDef.fontFamily;
+    if (typeof rawDef.fontSizePt === "number") flatRun.fontSizePt = rawDef.fontSizePt;
+    if (typeof rawDef.colorHex === "string") flatRun.colorHex = rawDef.colorHex;
+    else if (typeof rawDef.color === "string") flatRun.colorHex = rawDef.color;
+    if (typeof rawDef.bold === "boolean") flatRun.bold = rawDef.bold;
+    if (typeof rawDef.italic === "boolean") flatRun.italic = rawDef.italic;
+    const flatPara: Record<string, unknown> = {};
+    if (typeof rawDef.lineHeight === "number") flatPara.lineHeight = rawDef.lineHeight;
+    if (typeof rawDef.spaceBeforePt === "number") flatPara.spaceBeforePt = rawDef.spaceBeforePt;
+    if (typeof rawDef.spaceAfterPt === "number") flatPara.spaceAfterPt = rawDef.spaceAfterPt;
+    if (typeof rawDef.align === "string") flatPara.textAlign = rawDef.align;
+
     nextSide.styles[op.styleId] = {
       styleId: op.styleId,
       name: op.definition.name ?? prev?.name ?? op.styleId,
       kind: op.definition.kind ?? prev?.kind ?? "paragraph",
       basedOn: op.definition.basedOn !== undefined ? op.definition.basedOn : (prev?.basedOn ?? null),
       nextStyleId: op.definition.nextStyleId !== undefined ? op.definition.nextStyleId : (prev?.nextStyleId ?? null),
-      paragraph: { ...(prev?.paragraph ?? {}), ...(op.definition.paragraph ?? {}) },
-      run: { ...(prev?.run ?? {}), ...(op.definition.run ?? {}) },
+      paragraph: { ...(prev?.paragraph ?? {}), ...flatPara, ...(op.definition.paragraph ?? {}) },
+      run: { ...(prev?.run ?? {}), ...flatRun, ...(op.definition.run ?? {}) },
     };
     return {
       ok: true,
@@ -704,6 +719,21 @@ export function applySingleSideDomainOperation(
       affectedBlocks.push(...linked.affectedBlockIds);
       if (!quote && linked.highlights[0]?.beforeText) {
         quote = linked.highlights[0].beforeText;
+      }
+    } else if (op.anchorBlockId && quote.trim()) {
+      // FULL-STRESS-06: 仅传 anchorBlockId + quote（未显式传 selector）时自动按 quote 标注正文批注锚点，避免 DANGLING_COMMENT_ANCHOR
+      const linked = bodyRunner(nextEditor, [
+        {
+          op: "span.annotate",
+          blockId: op.anchorBlockId,
+          selector: { mode: "quote", exact: quote.trim() },
+          action: "add_comment",
+          commentId,
+        },
+      ]);
+      if (linked.ok) {
+        nextEditor = linked.nextEditorState;
+        affectedBlocks.push(...linked.affectedBlockIds);
       }
     }
     nextSide.review.comments[commentId] = {

@@ -81,17 +81,24 @@ export function applyFormatPatchToMarks(
   next = setOrRemoveMark(next, "emphasisMark", schema, patch.emphasisMark);
 
   // underline + underlineStyle (decorationStyle)
+  // FULL-STRESS-02: 兼容 underline 直接传字符串（如 "wave" / "wavy" / "double" / "dotted" / "dashed" / "single" / "none"）
   if (patch.underline !== undefined || patch.underlineStyle !== undefined) {
     const ulType = schema.marks.underline;
     if (ulType) {
       const existing = ulType.isInSet(next);
-      if (patch.underline === false || patch.underline === null) {
+      const rawUl = patch.underline as boolean | string | null | undefined;
+      if (rawUl === false || rawUl === null || (typeof rawUl === "string" && rawUl.trim().toLowerCase() === "none")) {
         next = ulType.removeFromSet(next);
-      } else if (patch.underline === true || patch.underlineStyle !== undefined) {
-        const nextStyle = patch.underlineStyle === undefined
-          ? (existing?.attrs?.decorationStyle ?? null)
-          : patch.underlineStyle;
-        next = ulType.create(nextStyle ? { decorationStyle: nextStyle } : {}).addToSet(next);
+      } else if (rawUl === true || typeof rawUl === "string" || patch.underlineStyle !== undefined) {
+        const rawStyle = patch.underlineStyle !== undefined
+          ? patch.underlineStyle
+          : (typeof rawUl === "string" ? rawUl.trim().toLowerCase() : (existing?.attrs?.decorationStyle ?? null));
+        const normalizedStyle = rawStyle === "wave"
+          ? "wavy"
+          : rawStyle === "single" || rawStyle === "solid"
+            ? null
+            : rawStyle;
+        next = ulType.create(normalizedStyle ? { decorationStyle: normalizedStyle } : {}).addToSet(next);
       }
     }
   }

@@ -6,6 +6,7 @@ import {
   getDocxV2Notes,
   getDocxV2Revision,
   getDocxV2Session,
+  recordDocxV2MetaOverride,
   recordDocxV2NoteOverride,
   recordDocxV2RichHeaderFooterOverride,
   recordDocxV2StyleOverride,
@@ -192,8 +193,44 @@ const UDE_PAPER_TWIPS: Record<string, [number, number]> = {
   Legal: [12240, 20160],
 };
 
+/** 从 PM JSON 或 ProseMirror 文档节点中水合已有书签（tocBookmarks 与 ooxmlOriginalXml 中的 w:bookmarkStart），修复 FULL-STRESS-08。 */
+function hydrateBookmarksFromDoc(docLike: unknown): Record<string, { name: string; blockId: string; startOffset: number; endOffset: number }> {
+  const out: Record<string, { name: string; blockId: string; startOffset: number; endOffset: number }> = {};
+  if (!docLike || typeof docLike !== "object") return out;
+  const json = "toJSON" in docLike && typeof (docLike as { toJSON?: unknown }).toJSON === "function"
+    ? (docLike as { toJSON: () => JSONContent }).toJSON()
+    : (docLike as JSONContent);
+  const walk = (node: JSONContent | undefined) => {
+    if (!node || typeof node !== "object") return;
+    const attrs = (node.attrs ?? {}) as Record<string, unknown>;
+    const blockId = typeof attrs.blockId === "string" ? attrs.blockId : "";
+    if (Array.isArray(attrs.tocBookmarks)) {
+      for (const bm of attrs.tocBookmarks) {
+        if (typeof bm === "string" && bm && bm !== "_GoBack" && !(bm in out)) {
+          out[bm] = { name: bm, blockId, startOffset: 0, endOffset: 0 };
+        }
+      }
+    }
+    if (typeof attrs.ooxmlOriginalXml === "string" && attrs.ooxmlOriginalXml.includes("bookmarkStart")) {
+      const re = /<w:bookmarkStart\b[^>]*\bw:name="([^"]+)"/g;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(attrs.ooxmlOriginalXml)) !== null) {
+        const name = m[1];
+        if (name && name !== "_GoBack" && !(name in out)) {
+          out[name] = { name, blockId, startOffset: 0, endOffset: 0 };
+        }
+      }
+    }
+    if (Array.isArray(node.content)) {
+      for (const child of node.content) walk(child);
+    }
+  };
+  walk(json);
+  return out;
+}
+
 /** 从 `v2SessionStore` + `edStore.pageSetup` + `edViewPrefsStore` 水合真实非内容域（供 `docx_inspect` 观测与 Reject 无损回滚）。 */
-function buildHydratedSideState(relPath: string): Partial<UdeSideState> {
+function buildHydratedSideState(relPath: string, docLike?: unknown): Partial<UdeSideState> {
   const commentsMap: Record<string, UdeCommentThread> = {};
   for (const item of getDocxV2Comments(relPath)) {
     commentsMap[item.id] = {
@@ -327,7 +364,7 @@ function buildHydratedSideState(relPath: string): Partial<UdeSideState> {
       endnotes: endnotesMap,
       footnoteConfig: { numberFormat: "decimal", position: "pageBottom", restartRule: "continuous", startNumber: 1 },
       endnoteConfig: { numberFormat: "lowerRoman", position: "docEnd", restartRule: "continuous", startNumber: 1 },
-      bookmarks: {},
+      bookmarks: hydrateBookmarksFromDoc(docLike ?? getDocxV2Session(relPath)?.pmDoc),
     },
     watermarks,
     review: { comments: commentsMap, revisions: {} },
@@ -419,15 +456,22 @@ export function syncSideDomainsToV2Session(
       const styleId = dom.slice("style:".length);
       const def = nextSide.styles[styleId];
       if (!def) continue;
+      // FULL-STRESS-03: 兼容 definition 扁平传参（如 { fontFamily, colorHex, bold }）与嵌套 { run, paragraph } 两种形态
+      const rawDef = def as unknown as Record<string, unknown>;
+      const runSrc = (def.run && typeof def.run === "object" ? def.run : rawDef) as Record<string, unknown>;
+      const paraSrc = (def.paragraph && typeof def.paragraph === "object" ? def.paragraph : rawDef) as Record<string, unknown>;
+      const colorHex = typeof runSrc.colorHex === "string"
+        ? runSrc.colorHex
+        : (typeof runSrc.color === "string" ? runSrc.color : undefined);
       recordDocxV2StyleOverride(relPath, styleId, {
-        ...(typeof def.run?.fontFamily === "string" ? { fontFamily: def.run.fontFamily } : {}),
-        ...(typeof def.run?.fontSizePt === "number" ? { fontSizePt: def.run.fontSizePt } : {}),
-        ...(typeof def.run?.colorHex === "string" ? { colorHex: def.run.colorHex } : {}),
-        ...(typeof def.run?.bold === "boolean" ? { bold: def.run.bold } : {}),
-        ...(typeof def.run?.italic === "boolean" ? { italic: def.run.italic } : {}),
-        ...(typeof def.paragraph?.lineHeight === "number" ? { lineHeight: def.paragraph.lineHeight } : {}),
-        ...(typeof def.paragraph?.spaceBeforePt === "number" ? { spaceBeforePt: def.paragraph.spaceBeforePt } : {}),
-        ...(typeof def.paragraph?.spaceAfterPt === "number" ? { spaceAfterPt: def.paragraph.spaceAfterPt } : {}),
+        ...(typeof runSrc.fontFamily === "string" ? { fontFamily: runSrc.fontFamily } : {}),
+        ...(typeof runSrc.fontSizePt === "number" ? { fontSizePt: runSrc.fontSizePt } : {}),
+        ...(colorHex ? { colorHex } : {}),
+        ...(typeof runSrc.bold === "boolean" ? { bold: runSrc.bold } : {}),
+        ...(typeof runSrc.italic === "boolean" ? { italic: runSrc.italic } : {}),
+        ...(typeof paraSrc.lineHeight === "number" ? { lineHeight: paraSrc.lineHeight } : {}),
+        ...(typeof paraSrc.spaceBeforePt === "number" ? { spaceBeforePt: paraSrc.spaceBeforePt } : {}),
+        ...(typeof paraSrc.spaceAfterPt === "number" ? { spaceAfterPt: paraSrc.spaceAfterPt } : {}),
       });
     } else if (dom.startsWith("header:") || dom.startsWith("footer:")) {
       const [rawKind, rawSecIdx, rawSlot] = dom.split(":");
@@ -530,6 +574,16 @@ export function syncSideDomainsToV2Session(
         deleteDocxV2Comment(relPath, commentId);
       }
       commentsTouched = true;
+    } else if (dom === "meta:core") {
+      // FULL-STRESS-07: 同步 D8 文档核心属性（dc:title / dc:creator / dc:subject / dc:description / cp:keywords）至 v2SessionStore
+      const m = nextSide.meta;
+      recordDocxV2MetaOverride(relPath, {
+        ...(m.title !== undefined ? { title: m.title } : {}),
+        ...(m.author !== undefined ? { author: m.author } : {}),
+        ...(m.subject !== undefined ? { subject: m.subject } : {}),
+        ...(m.description !== undefined ? { description: m.description } : {}),
+        ...(Array.isArray(m.keywords) ? { keywords: [...m.keywords] } : {}),
+      });
     }
   }
 
@@ -547,7 +601,7 @@ export function createUniversalStateFromEditor(
   docRevision = 1,
   relPath?: string,
 ): DocxUniversalState {
-  const sideState = relPath ? buildHydratedSideState(relPath) : undefined;
+  const sideState = relPath ? buildHydratedSideState(relPath, editor.state.doc) : undefined;
   return wrapEditorStateAsUniversalState(editor.state, docRevision, sideState);
 }
 
@@ -584,7 +638,7 @@ export function createUniversalStateFromV2Session(relPath: string): DocxUniversa
   if (!session?.pmDoc) return null;
   return createUniversalState(session.pmDoc, {
     docRevision: getDocxV2Revision(relPath),
-    sideState: buildHydratedSideState(relPath),
+    sideState: buildHydratedSideState(relPath, session.pmDoc),
   });
 }
 

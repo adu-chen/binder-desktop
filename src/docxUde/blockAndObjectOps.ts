@@ -239,10 +239,15 @@ export function buildBlockNodeFromSpec(
     const items = (spec.items.length ? spec.items : [{ content: "" }]).map((item) => {
       const pId = allocateUniqueParaBlockId(null, pool.blockIds);
       const liId = allocateUniqueNonParaBlockId(`${pId}_li`, pool.blockIds);
-      const para = buildParagraphNode(schema, item.content, { blockId: pId });
+      // FULL-STRESS-04: 兼容列表项传字符串或 { text, checked } / { content, checked }，杜绝静默生成空任务项
+      const rawItem = typeof item === "string"
+        ? { content: item }
+        : (item as { content?: string | InlineRunSpec[]; text?: string | InlineRunSpec[]; checked?: boolean });
+      const itemContent = rawItem.content !== undefined ? rawItem.content : (rawItem.text ?? "");
+      const para = buildParagraphNode(schema, itemContent, { blockId: pId });
       const itemAttrs: Record<string, unknown> = {
         blockId: liId,
-        ...(spec.nodeType === "taskList" ? { checked: Boolean(item.checked) } : {}),
+        ...(spec.nodeType === "taskList" ? { checked: Boolean(rawItem.checked) } : {}),
       };
       return itemType.create(itemAttrs, [para]);
     });
@@ -535,38 +540,50 @@ export function applySingleBlockOrObjectOperation(
     };
     const innerFrag = extractInnerContent(loc.node);
     const inherited = loc.node.isTextblock ? extractInheritedParagraphAttrs(loc.node, "replace") : {};
+    // FULL-STRESS-01: 兼容 target 为字符串（如 "blockquote"）或 { type: "blockquote" } / { nodeType: "blockquote" }
+    const rawTarget = (typeof op.target === "string"
+      ? { nodeType: op.target }
+      : (op.target ?? {})) as {
+      nodeType?: string;
+      type?: string;
+      level?: number;
+      language?: string;
+      variant?: string;
+      checked?: boolean;
+    };
+    const targetNodeType = rawTarget.nodeType ?? rawTarget.type;
     let converted: PMNode | null = null;
 
-    if (op.target.nodeType === "paragraph") {
+    if (targetNodeType === "paragraph") {
       converted = schema.nodes.paragraph.create({ ...inherited, blockId: op.blockId, ooxmlOriginalXml: null }, innerFrag);
-    } else if (op.target.nodeType === "heading") {
+    } else if (targetNodeType === "heading") {
       converted = schema.nodes.heading.create(
-        { ...inherited, blockId: op.blockId, level: op.target.level, ooxmlOriginalXml: null },
+        { ...inherited, blockId: op.blockId, level: Math.max(1, Math.min(6, Number(rawTarget.level ?? 2))), ooxmlOriginalXml: null },
         innerFrag,
       );
-    } else if (op.target.nodeType === "codeBlock") {
+    } else if (targetNodeType === "codeBlock") {
       const plain = loc.node.textContent;
       converted = schema.nodes.codeBlock.create(
-        { blockId: op.blockId, ...(op.target.language ? { language: op.target.language } : {}) },
+        { blockId: op.blockId, ...(rawTarget.language ? { language: rawTarget.language } : {}) },
         plain ? [schema.text(plain)] : [],
       );
-    } else if (op.target.nodeType === "blockquote" || op.target.nodeType === "callout") {
+    } else if (targetNodeType === "blockquote" || targetNodeType === "callout") {
       const innerPId = allocateUniqueParaBlockId(null, pool.blockIds);
       const innerP = schema.nodes.paragraph.create({ ...inherited, blockId: innerPId, ooxmlOriginalXml: null }, innerFrag);
-      converted = schema.nodes[op.target.nodeType].create(
-        { blockId: op.blockId, ...(op.target.nodeType === "callout" && op.target.variant ? { variant: op.target.variant } : {}) },
+      converted = schema.nodes[targetNodeType].create(
+        { blockId: op.blockId, ...(targetNodeType === "callout" && rawTarget.variant ? { variant: rawTarget.variant } : {}) },
         [innerP],
       );
-    } else if (op.target.nodeType === "bulletList" || op.target.nodeType === "orderedList" || op.target.nodeType === "taskList") {
+    } else if (targetNodeType === "bulletList" || targetNodeType === "orderedList" || targetNodeType === "taskList") {
       const innerPId = allocateUniqueParaBlockId(null, pool.blockIds);
       const liId = allocateUniqueNonParaBlockId(`${innerPId}_li`, pool.blockIds);
       const innerP = schema.nodes.paragraph.create({ blockId: innerPId }, innerFrag);
-      const itemType = op.target.nodeType === "taskList" ? schema.nodes.taskItem : schema.nodes.listItem;
+      const itemType = targetNodeType === "taskList" ? schema.nodes.taskItem : schema.nodes.listItem;
       const item = itemType.create(
-        { blockId: liId, ...(op.target.nodeType === "taskList" ? { checked: Boolean(op.target.checked) } : {}) },
+        { blockId: liId, ...(targetNodeType === "taskList" ? { checked: Boolean(rawTarget.checked) } : {}) },
         [innerP],
       );
-      converted = schema.nodes[op.target.nodeType].create({ blockId: op.blockId }, [item]);
+      converted = schema.nodes[targetNodeType].create({ blockId: op.blockId }, [item]);
     }
 
     if (!converted) {
