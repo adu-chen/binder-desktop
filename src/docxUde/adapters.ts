@@ -249,13 +249,15 @@ function buildHydratedSideState(relPath: string): Partial<UdeSideState> {
   }
 
   const watermarks: Record<number, UdeWatermarkSpec> = {};
-  if (ps?.watermark?.trim()) {
+  const hydratedWmText = ps?.watermark?.trim() || layoutSec0?.headers?.default?.watermark?.trim() || "";
+  const hydratedWmStyle = ps?.watermarkStyle ?? layoutSec0?.headers?.default?.watermarkStyle ?? null;
+  if (hydratedWmText) {
     watermarks[0] = {
       sectionIndex: 0,
-      text: ps.watermark,
-      color: ps.watermarkStyle?.color ?? undefined,
-      opacity: ps.watermarkStyle?.opacity ?? undefined,
-      rotationDeg: ps.watermarkStyle?.rotation ?? undefined,
+      text: hydratedWmText,
+      color: hydratedWmStyle?.color ?? undefined,
+      opacity: hydratedWmStyle?.opacity ?? undefined,
+      rotationDeg: hydratedWmStyle?.rotation ?? undefined,
     };
   }
 

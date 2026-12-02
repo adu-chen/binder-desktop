@@ -170,14 +170,19 @@ pub(super) fn extract_watermark_style(xml: &str) -> Option<WatermarkStyle> {
 pub(super) fn extract_header_footer_non_field_text(xml: &str) -> (String, bool, Option<String>) {
     let mut has_page_number = false;
     let mut watermark = None;
-    if let Some(pos) = xml.find("<v:textpath") {
-        if let Some(end) = find_xml_tag_end(xml, pos) {
-            if let Some(s) = xml_attr(&xml[pos..end], "string") {
-                if !s.trim().is_empty() {
-                    watermark = Some(s.trim().to_string());
-                }
+    let mut wm_search = 0usize;
+    while let Some(rel) = xml[wm_search..].find("<v:textpath") {
+        let pos = wm_search + rel;
+        let Some(end) = find_xml_tag_end(xml, pos) else {
+            break;
+        };
+        if let Some(s) = xml_attr(&xml[pos..end], "string") {
+            if !s.trim().is_empty() {
+                watermark = Some(s.trim().to_string());
+                break;
             }
         }
+        wm_search = end;
     }
     // Strip fldSimple, instrText, fldChar field results & w:pict before extracting text
     let mut clean = String::new();

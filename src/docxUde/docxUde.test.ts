@@ -1745,6 +1745,19 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
     expect(docXml).toContain("电子社保卡");
     expect(docXml).toContain("w:footnoteReference");
     expect(docXml).toContain("w:pgBorders");
+    // F-25: 正文必须序列化与 word/comments.xml 对齐的 commentRangeStart/End/Reference
+    expect(docXml).toContain('<w:commentRangeStart w:id="1"/>');
+    expect(docXml).toContain('<w:commentRangeEnd w:id="1"/>');
+    expect(docXml).toContain('<w:commentReference w:id="1"/>');
+
+    // F-24 / F-25: 落盘后纯盘重开必须无损还原复合页眉+水印与正文批注锚点
+    const reopened = await parseDocx(patched.bytes);
+    expect(reopened.headerText).toContain("青岛市人社局便民办事指南");
+    expect(reopened.watermarkText).toBe("内部试行版");
+    expect(reopened.comments?.some((c) => c.id === "1" && c.author === "政务审校")).toBe(true);
+    const { doc: reopenedPm } = docxModelToPmJson(reopened);
+    const hasAnchoredCommentRun = JSON.stringify(reopenedPm).includes('"commentIds":"1"');
+    expect(hasAnchoredCommentRun).toBe(true);
 
     clearDocxV2Session(relPath);
   });

@@ -27,6 +27,7 @@ import {
   type NotePartOverrides,
 } from "./notesPatch";
 import {
+  assignOoxmlCommentIds,
   buildCommentsXml,
   COMMENTS_PART_PATH,
   ensureCommentsPackageEntries,
@@ -574,6 +575,8 @@ interface PackagePatchContext {
   needNumbering: boolean;
   neededNamespaces: Set<string>;
   resolveMediaBytes?: PatchDocxOptions["resolveMediaBytes"];
+  /** F-25: 前端批注 ID（如 cmt_1）→ OOXML 数字 w:id（如 "1"）映射，供正文 commentRangeStart/End 与 word/comments.xml 共享对齐 */
+  commentIdMap?: ReadonlyMap<string, string>;
 }
 
 function maxNumericId(xml: string, regex: RegExp, floor: number): number {
@@ -858,6 +861,65 @@ async function buildInlineNodeXml(ctx: PackagePatchContext, node: JSONContent): 
   return buildRunXml(node);
 }
 
+function extractRunCommentIds(
+  node: JSONContent,
+  commentIdMap?: ReadonlyMap<string, string>,
+): string[] {
+  const marks = Array.isArray(node.marks) ? node.marks : [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const mark of marks) {
+    if (mark.type !== "highlight" || !mark.attrs || typeof mark.attrs.commentIds !== "string") continue;
+    for (const raw of mark.attrs.commentIds.split(",")) {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      let resolved: string | null = null;
+      if (commentIdMap) {
+        resolved = commentIdMap.get(trimmed) ?? null;
+      } else if (/^\d+$/.test(trimmed)) {
+        resolved = trimmed;
+      }
+      if (resolved && !seen.has(resolved)) {
+        seen.add(resolved);
+        out.push(resolved);
+      }
+    }
+  }
+  return out;
+}
+
+async function buildInlineChildrenWithCommentsXml(
+  ctx: PackagePatchContext,
+  children: readonly JSONContent[],
+): Promise<string> {
+  const parts: string[] = [];
+  const active: string[] = [];
+  for (const child of children) {
+    const nextIds = extractRunCommentIds(child, ctx.commentIdMap);
+    const nextSet = new Set(nextIds);
+    for (let i = active.length - 1; i >= 0; i -= 1) {
+      const cid = active[i];
+      if (!nextSet.has(cid)) {
+        const esc = escapeXml(cid);
+        parts.push(`<w:commentRangeEnd w:id="${esc}"/><w:r><w:commentReference w:id="${esc}"/></w:r>`);
+        active.splice(i, 1);
+      }
+    }
+    for (const cid of nextIds) {
+      if (!active.includes(cid)) {
+        parts.push(`<w:commentRangeStart w:id="${escapeXml(cid)}"/>`);
+        active.push(cid);
+      }
+    }
+    parts.push(await buildInlineNodeXml(ctx, child));
+  }
+  for (let i = active.length - 1; i >= 0; i -= 1) {
+    const esc = escapeXml(active[i]);
+    parts.push(`<w:commentRangeEnd w:id="${esc}"/><w:r><w:commentReference w:id="${esc}"/></w:r>`);
+  }
+  return parts.join("");
+}
+
 async function buildParagraphXmlAsync(ctx: PackagePatchContext, node: JSONContent): Promise<string> {
   const attrs = node.attrs ?? {};
   let effectiveNode = node;
@@ -875,11 +937,8 @@ async function buildParagraphXmlAsync(ctx: PackagePatchContext, node: JSONConten
   }
   const ppr = buildParagraphPPr(effectiveNode);
   const children = Array.isArray(effectiveNode.content) ? effectiveNode.content : [];
-  const runs: string[] = [];
-  for (const child of children) {
-    runs.push(await buildInlineNodeXml(ctx, child));
-  }
-  return `<w:p>${ppr}${runs.join("")}</w:p>`;
+  const inner = await buildInlineChildrenWithCommentsXml(ctx, children);
+  return `<w:p>${ppr}${inner}</w:p>`;
 }
 
 const CHART_OOXML_PALETTES: Record<string, readonly string[]> = {
@@ -1731,7 +1790,10 @@ function buildRunXml(node: JSONContent): string {
       if (sz) rprParts.push(`<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>`);
     } else if (mark.type === "highlight" && mark.attrs) {
       const hex = parseHex6(mark.attrs.color);
-      if (hex) rprParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${hex}"/>`);
+      const isSyntheticCommentHighlight = hex === "FEF3C7" && Boolean(mark.attrs.commentIds);
+      if (hex && !isSyntheticCommentHighlight) {
+        rprParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${hex}"/>`);
+      }
     } else if (mark.type === "emphasisMark") {
       const emVal = mark.attrs?.style === "circle" ? "circle" : "dot";
       rprParts.push(`<w:em w:val="${emVal}"/>`);
@@ -2216,9 +2278,28 @@ function paragraphHasDynamicInlineOrNewList(node: JSONContent, origXml: string |
 const SYNTHETIC_REV_TEXT_COLORS = new Set(["15803D", "B91C1C"]);
 const SYNTHETIC_REV_HIGHLIGHTS = new Set(["DCFCE7", "FEE2E2", "FEF3C7"]);
 
-function paragraphFormattingDiffers(origXml: string, node: JSONContent): boolean {
+function paragraphFormattingDiffers(
+  origXml: string,
+  node: JSONContent,
+  commentIdMap?: ReadonlyMap<string, string>,
+): boolean {
   const attrs = node.attrs ?? {};
   const origHasRevOrComment = /<w:(?:ins|del|commentRangeStart)\b/.test(origXml);
+  // F-25: 若正文挂接了新建/变更的批注锚点（highlight.commentIds），强制重建段落以输出 <w:commentRangeStart>/<w:commentRangeEnd>/<w:commentReference>
+  const pmCommentIds = new Set<string>();
+  for (const child of node.content ?? []) {
+    for (const cid of extractRunCommentIds(child, commentIdMap)) {
+      pmCommentIds.add(cid);
+    }
+  }
+  const origCommentIds = new Set<string>();
+  for (const m of origXml.matchAll(/<w:commentRangeStart\b[^>]*\bw:id="([^"]+)"/g)) {
+    if (m[1]) origCommentIds.add(m[1]);
+  }
+  if (pmCommentIds.size !== origCommentIds.size) return true;
+  for (const cid of pmCommentIds) {
+    if (!origCommentIds.has(cid)) return true;
+  }
   if (attrs.keepNext === true && !origXml.includes("<w:keepNext")) return true;
   if (attrs.keepLines === true && !origXml.includes("<w:keepLines")) return true;
   if (attrs.pageBreakBefore === "before" && !origXml.includes("<w:pageBreakBefore")) return true;
@@ -2355,6 +2436,10 @@ export async function patchDocxFromPmJson(
     ? await ctEntry.async("string")
     : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"></Types>';
 
+  const commentIdMap = options?.comments?.length
+    ? assignOoxmlCommentIds(options.comments)
+    : undefined;
+
   const ctx: PackagePatchContext = {
     zip,
     relsXml: initialRelsXml,
@@ -2368,6 +2453,7 @@ export async function patchDocxFromPmJson(
     needNumbering: false,
     neededNamespaces: new Set<string>(),
     resolveMediaBytes: options?.resolveMediaBytes,
+    commentIdMap,
   };
 
   // 按原 document.xml 顶层元素索引建立原始 XML 切片查找表，末尾 <w:sectPr> 原位保留；
@@ -2652,7 +2738,7 @@ export async function patchDocxFromPmJson(
         && !hasDynamic
         && !tabsChanged
         && extractPlainTextFromOoxml(origXml) === pmText
-        && !paragraphFormattingDiffers(origXml, node)
+        && !paragraphFormattingDiffers(origXml, node, ctx.commentIdMap)
       ) {
         pushFragmentWithAnchor(node, origXml);
         preservedByteIdentical += 1;
@@ -2985,9 +3071,9 @@ export async function patchDocxFromPmJson(
     }
   }
 
-  // 若调用方传入批注列表，同步写入 word/comments.xml 与包关系（VULN-P1-04）
+  // 若调用方传入批注列表，同步写入 word/comments.xml 与包关系（VULN-P1-04 / F-25）
   if (options?.comments && options.comments.length > 0) {
-    zip.file(COMMENTS_PART_PATH, buildCommentsXml(options.comments));
+    zip.file(COMMENTS_PART_PATH, buildCommentsXml(options.comments, commentIdMap));
     const ctEntry = zip.file("[Content_Types].xml");
     const relsPath = "word/_rels/document.xml.rels";
     const relsEntry = zip.file(relsPath);

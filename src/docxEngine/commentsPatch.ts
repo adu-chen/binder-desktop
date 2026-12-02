@@ -30,6 +30,23 @@ function buildCommentParagraphsXml(text: string): string {
     .join("");
 }
 
+/** 为批注及其回复分配稳定的 OOXML 数字 w:id，供 word/comments.xml 与正文 commentRangeStart/End 共享对齐。 */
+export function assignOoxmlCommentIds(
+  comments: readonly DocxV2CommentItem[],
+): Map<string, string> {
+  const idMap = new Map<string, string>();
+  let seq = 0;
+  for (const item of comments) {
+    seq += 1;
+    idMap.set(item.id, String(seq));
+    for (const reply of item.replies ?? []) {
+      seq += 1;
+      idMap.set(reply.id, String(seq));
+    }
+  }
+  return idMap;
+}
+
 /**
  * @GOV
  * codes: BR-DOC-DATA-002-DATA-ED-ED-EDIT-115, BR-ED-DATA-003-DATA-ED-ED-EDIT-115
@@ -38,12 +55,16 @@ function buildCommentParagraphsXml(text: string): string {
  * rules: BR-DOC-DATA-002, BR-ED-DATA-003
  * boundary: in=docxV2CommentItems | out=validOoxmlWordCommentsXml | does_not=write_disk_or_mutate_dom
  */
-export function buildCommentsXml(comments: readonly DocxV2CommentItem[]): string {
-  let seq = 0;
+export function buildCommentsXml(
+  comments: readonly DocxV2CommentItem[],
+  idMap?: ReadonlyMap<string, string>,
+): string {
+  const resolvedMap = idMap ?? assignOoxmlCommentIds(comments);
+  let fallbackSeq = 0;
   const nodes: string[] = [];
   for (const item of comments) {
-    seq += 1;
-    const id = escapeXml(String(seq));
+    fallbackSeq += 1;
+    const id = escapeXml(resolvedMap.get(item.id) ?? String(fallbackSeq));
     const author = escapeXml(item.author || "审阅者");
     const date = escapeXml(formatOoxmlCommentDate(item.createdAt));
     const statusPrefix = item.resolved ? "[已解决] " : "";
@@ -51,8 +72,8 @@ export function buildCommentsXml(comments: readonly DocxV2CommentItem[]): string
       `<w:comment w:id="${id}" w:author="${author}" w:date="${date}">${buildCommentParagraphsXml(statusPrefix + item.text)}</w:comment>`,
     );
     for (const reply of item.replies ?? []) {
-      seq += 1;
-      const replyId = escapeXml(String(seq));
+      fallbackSeq += 1;
+      const replyId = escapeXml(resolvedMap.get(reply.id) ?? String(fallbackSeq));
       const replyAuthor = escapeXml(reply.author || "审阅者");
       const replyDate = escapeXml(formatOoxmlCommentDate(reply.createdAt));
       nodes.push(

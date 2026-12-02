@@ -3210,6 +3210,22 @@ fn extracts_vml_watermark_style_attributes() {
 }
 
 // covers: BR-DOC-DATA-002
+// F-24: 复合 header1.xml 同时包含 <v:shapetype>（首标签为无 string 的 <v:textpath on="t" fitshape="t"/>）、
+// <v:shape> 水印文本与正文页眉段落时，必须同时无损提取页眉文本与水印文本。
+#[test]
+fn f24_compound_header_with_shapetype_extracts_both_header_text_and_watermark() {
+    let xml = r##"<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:pict><v:shapetype id="_x0000_t136" o:spt="136"><v:textpath on="t" fitshape="t"/></v:shapetype><v:shape id="PowerPlusWaterMarkObject1" style="position:absolute;width:468pt;height:117pt;rotation:315" fillcolor="#94A3B8" stroked="f"><v:fill opacity="0.28"/><v:textpath style="font-family:&quot;PingFang SC&quot;;font-size:1pt" string="内部试行版"/></v:shape></w:pict></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>青岛市人社局便民办事指南</w:t></w:r></w:p></w:hdr>"##;
+    let (header_text, has_page_number, watermark) =
+        super::sections::extract_header_footer_non_field_text(xml);
+    assert_eq!(header_text, "青岛市人社局便民办事指南");
+    assert!(!has_page_number);
+    assert_eq!(watermark.as_deref(), Some("内部试行版"));
+    let style = super::sections::extract_watermark_style(xml).expect("watermark style");
+    assert_eq!(style.rotation, Some(-45));
+    assert_eq!(style.color.as_deref(), Some("#94A3B8"));
+}
+
+// covers: BR-DOC-DATA-002
 // Markdown 分隔线 `---` 与裸 HTML `<hr>` 不得吞掉后续章节与表格内容。
 #[test]
 fn markdown_and_html_hr_preserve_following_sections_and_tables() {
