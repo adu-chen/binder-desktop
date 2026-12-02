@@ -282,7 +282,7 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
     {
         return Err(IpcError::new(
             "AG_BDOCX_EDIT_REQUIRES_OPEN_EDITOR",
-            "BDocx 修改必须先建立活动、已打开或无头 LogicalState 会话后生成，避免后台裁决把 HTML 当 docx 字节写入。",
+            "旧工具 propose_edit 无法在未建立逻辑态会话的 DOCX 上直接编辑。请立即改用 docx_inspect + docx_op_catalog + docx_edit（原生支持无界面后台编辑、波浪下划线、待办清单、表格与全部版式对象，无需打开标签页）。",
             false,
             false,
         ));
@@ -294,7 +294,7 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
     {
         return Err(IpcError::new(
             "AG_TABLE_EDIT_REQUIRES_ACTIVE_EDITOR",
-            "表格结构修改仅支持当前活动 BDocx 编辑器会话；请先打开目标 BDocx。",
+            "旧工具 propose_edit(table_ops) 仅支持活动 BDocx 编辑器；请改用 docx_inspect + docx_op_catalog + docx_edit 执行表格操作（支持无界面后台编辑）。",
             false,
             false,
         ));
@@ -312,19 +312,26 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
         ));
     }
     if edit_operation == AgentEditOperation::BlockOps
-        && ((!target_is_current_editor && !target_is_headless_session)
+        && ((!target_is_current_editor && !target_is_open_session && !target_is_headless_session)
             || !matches!(
                 snapshot.as_ref().map(|current| current.source.as_str()),
-                Some("active_editor" | "headless_editor_session")
+                Some("active_editor" | "open_editor_session" | "headless_editor_session")
             )
-            || snapshot
-                .as_ref()
-                .map(|current| current.content_format.as_str())
-                != Some("html"))
+            || !matches!(
+                snapshot
+                    .as_ref()
+                    .map(|current| current.content_format.as_str()),
+                Some("html" | "pm_json")
+            ))
     {
+        let hint = if is_docx_rel_path(&rel_path) {
+            "富文档结构化块修改在旧工具 propose_edit 中受限；目标为 DOCX，请改用 docx_inspect + docx_op_catalog + docx_edit（支持无界面后台块插入/待办清单/样式编辑）。"
+        } else {
+            "富文档结构化块修改仅支持当前活动编辑器或无头 LogicalState；请先建立目标文档逻辑态。"
+        };
         return Err(IpcError::new(
             "AG_BLOCK_OPERATION_REQUIRES_ACTIVE_EDITOR",
-            "富文档结构化块修改仅支持当前活动编辑器或无头 LogicalState；请先建立目标文档逻辑态。",
+            hint,
             false,
             false,
         ));

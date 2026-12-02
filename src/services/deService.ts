@@ -965,13 +965,25 @@ export async function acceptAllDiffs(sessionId?: string): Promise<void> {
   });
   const expired = diffs.filter((d) => ["expired", "conflict", "error"].includes(d.state) && inScope(d));
   if (appliable.length === 0) return;
+  const openBefore = edStore.getSnapshot().openPath;
+  const backgroundPaths = new Set<string>();
   deStore.setBatch("applying", expired.length);
   for (const d of [...appliable].reverse()) {
     if (!scope.isCurrent()) return;
+    if (d.relPath && d.relPath !== openBefore) {
+      backgroundPaths.add(d.relPath);
+    }
     await acceptDiff(d.diffId);
   }
   if (!scope.isCurrent()) return;
+  const dirtyBackgroundPaths = Array.from(backgroundPaths).filter((p) => {
+    const sess = edStore.getSnapshot().sessions[p];
+    return sess ? sess.tabState === "dirty" : false;
+  });
   deStore.setBatch("done", expired.length);
+  if (dirtyBackgroundPaths.length > 0) {
+    deStore.setAcceptedBackgroundPaths(dirtyBackgroundPaths);
+  }
 }
 
 export async function rejectAllDiffs(sessionId?: string): Promise<void> {

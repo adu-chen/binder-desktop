@@ -193,6 +193,21 @@ pub(super) fn prepare_turn_prompt(
 
     // P0 当前文档块视图（PI-AG-08E/08F/08G）。短文档注入完整块内容；超长文档注入块目录并要求工具读取。
     // 2026-08-09：DOC_CTX_CAP 9000→16000（AG-LIMIT-01 扩大内联注入上限，长文档测试可直接编辑；G5 标定）。
+    let prompt_or_candidate_mentions_docx = {
+        let lower_prompt = prompt.to_ascii_lowercase();
+        let lower_mention = mention_block.unwrap_or("").to_ascii_lowercase();
+        lower_prompt.contains(".docx")
+            || lower_prompt.contains(".bdocx")
+            || lower_prompt.contains("word")
+            || lower_mention.contains(".docx")
+            || lower_mention.contains(".bdocx")
+            || intent_result.target_candidates.iter().any(|c| {
+                c.rel_path.as_deref().is_some_and(|raw| {
+                    let p = raw.to_ascii_lowercase();
+                    p.ends_with(".docx") || p.ends_with(".bdocx")
+                })
+            })
+    };
     let (active_bdocx, has_bdocx_tables, has_bdocx_snapshot) =
         match (active_doc_path, active_snapshot) {
             (Some(path), Some(snapshot))
@@ -210,6 +225,11 @@ pub(super) fn prepare_turn_prompt(
                 // F-08 / F-23: 活动目标为 .docx/.bdocx 时（无论尚未懒加载快照还是其他 snapshot source），
                 // 均向模型暴露 UDE 三原语（docx_inspect/docx_op_catalog/docx_edit），
                 // 同时保持 table_ops_available/image_ops_available=false。
+                (true, false, false)
+            }
+            _ if prompt_or_candidate_mentions_docx => {
+                // P0-1: 即使当前活动标签为非 DOCX 文件（如 .ts/.md/.txt），只要用户提示词、@引用或
+                // 意图候选目标提及 .docx/.bdocx/Word，首轮即暴露 UDE 三原语，杜绝退回旧 propose_edit 链路。
                 (true, false, false)
             }
             _ => (false, false, false),

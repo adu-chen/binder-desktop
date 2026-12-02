@@ -510,10 +510,15 @@ pub fn validate_and_build(
     params: &Value,
     snapshot: &AgentEditableSnapshot,
 ) -> Result<StructuredBlockEditPayload, IpcError> {
-    if snapshot.content_format != "html" || snapshot.source != "active_editor" {
+    if !matches!(snapshot.content_format.as_str(), "html" | "pm_json")
+        || !matches!(
+            snapshot.source.as_str(),
+            "active_editor" | "open_editor_session" | "headless_editor_session"
+        )
+    {
         return Err(IpcError::new(
             "AG_BLOCK_OPERATION_REQUIRES_ACTIVE_EDITOR",
-            "富文档结构化块操作只支持当前活动编辑器 LogicalState",
+            "富文档结构化块操作需要活动或无头 LogicalState；若目标为 .docx/.draft.docx，请改用 docx_inspect + docx_edit",
             false,
             false,
         ));

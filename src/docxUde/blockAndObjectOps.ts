@@ -835,6 +835,16 @@ export function applySingleBlockOrObjectOperation(
         const cellType = isHeaderRow ? schema.nodes.tableHeader : schema.nodes.tableCell;
         const rawCells: PMNode[] = [];
         rowNode.forEach((c) => rawCells.push(c));
+        // P2-1: OOXML 导入的表格首行可能未标记 w:tblHeader（解析为 tableCell），但全行表头均带加粗；
+        // 识别为表头样式行以使新插入列的首行单元格继承表头字重与字色。
+        const isHeaderLikeRow = isHeaderRow || (
+          rIdx === 0
+          && rawCells.length > 0
+          && rawCells.every((c) => {
+            const p = c.firstChild?.type.name === "paragraph" ? c.firstChild : null;
+            return p ? extractDominantRunMarks(p).some((m) => m.type.name === "bold") : false;
+          })
+        );
 
         // 统计行级统一样式（避免把单格高亮如绿色「已通过」扩散到新列）
         const rowBgs = rawCells
@@ -880,7 +890,7 @@ export function applySingleBlockOrObjectOperation(
         if (typeof refCell?.attrs?.ooxmlVAlign === "string" && refCell.attrs.ooxmlVAlign) {
           newCellAttrs.ooxmlVAlign = refCell.attrs.ooxmlVAlign;
         }
-        if (isHeaderRow && typeof refCell?.attrs?.backgroundColor === "string" && refCell.attrs.backgroundColor) {
+        if (isHeaderLikeRow && typeof refCell?.attrs?.backgroundColor === "string" && refCell.attrs.backgroundColor) {
           newCellAttrs.backgroundColor = refCell.attrs.backgroundColor;
         } else if (uniformRowBg) {
           newCellAttrs.backgroundColor = uniformRowBg;
@@ -890,7 +900,7 @@ export function applySingleBlockOrObjectOperation(
         if (typeof refPara?.attrs?.textAlign === "string" && refPara.attrs.textAlign) {
           newParaAttrs.textAlign = refPara.attrs.textAlign;
         }
-        const baseMarks = isHeaderRow && refPara && typeof op.cells?.[rIdx] === "string"
+        const baseMarks = isHeaderLikeRow && refPara && typeof op.cells?.[rIdx] === "string"
           ? extractDominantRunMarks(refPara)
           : [];
         cells.splice(

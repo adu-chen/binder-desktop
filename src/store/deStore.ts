@@ -286,10 +286,12 @@ interface DeState {
   diffs: DiffView[];
   batchState: "idle" | "applying" | "done";
   batchExpiredCount: number;
+  /** P2-3: 跨文档全部接受后尚未保存落盘的后台文档路径（供批量条提供一键保存并打开引导）。 */
+  acceptedBackgroundPaths: string[];
 }
 
 // PI-FE-11：diff 来自真实 de.generate_diff/list_diffs（不再有 demo 占位）。
-let state: DeState = { diffs: [], batchState: "idle", batchExpiredCount: 0 };
+let state: DeState = { diffs: [], batchState: "idle", batchExpiredCount: 0, acceptedBackgroundPaths: [] };
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -473,6 +475,7 @@ export const deStore = {
 
   /** 标记草稿已随普通保存链落盘；只更新落盘效果与卡片文字，不参与 GreenReview 复位。 */
   markDraftSaved(relPath: string) {
+    const remainingBg = state.acceptedBackgroundPaths.filter((p) => p !== relPath);
     setDiffs(
       state.diffs.map((d) => {
         if (d.relPath !== relPath || !d.draftApplied) return d;
@@ -480,7 +483,19 @@ export const deStore = {
         // pending 必须先经保存前的 `de.accept_draft_diff` 持久化接受；前端不能自行伪造 accepted。
         return d;
       }),
+      { acceptedBackgroundPaths: remainingBg },
     );
+  },
+
+  setAcceptedBackgroundPaths(paths: string[]) {
+    const deduped = Array.from(new Set(paths.filter(Boolean)));
+    setDiffs(state.diffs, { acceptedBackgroundPaths: deduped });
+  },
+
+  dismissBackgroundSaveNotice() {
+    if (state.acceptedBackgroundPaths.length > 0) {
+      setDiffs(state.diffs, { acceptedBackgroundPaths: [] });
+    }
   },
 
   /** 审计修复（2026-07-26 · D3）：background→open_session 锚点迁移。
@@ -501,7 +516,7 @@ export const deStore = {
 
   /** 切换/关闭 workspace 时清空 diff（避免残留旧项目的待裁决修改）。 */
   reset() {
-    setDiffs([], { batchState: "idle", batchExpiredCount: 0 });
+    setDiffs([], { batchState: "idle", batchExpiredCount: 0, acceptedBackgroundPaths: [] });
   },
 };
 

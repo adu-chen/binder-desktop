@@ -1,15 +1,18 @@
-import { resolveProposalBatchCohort, useDeStore } from "../../store/deStore";
+import { useState } from "react";
+import { deStore, resolveProposalBatchCohort, useDeStore } from "../../store/deStore";
 import { shallowEqual, useAgStoreSelector } from "../../store/agStore";
 import { acceptAllDiffs, rejectAllDiffs } from "../../services/deService";
+import { openDocument, saveHeadlessSession } from "../../services/edService";
 
 /**
  * DiffAllActionsBar 批量条（参考稿 §6.5 · PI-FE-07 / PI-AG-UI-01）。
  * 呈现位置：代理编辑面板输入框上方（AgentPanel 内）；**无待裁决且非应用中时自隐藏**（需求3）。
  * 展示态：有待裁决（红计数 + 全部接受/拒绝）→ 倒序应用中（金进度，文档靠后先应用避免行号偏移）。
- * 批量完成后直接隐藏，不保留完成态占位。
+ * 若刚通过全部接受修改了后台未打开文档，提供一次性「保存并打开」提示条，避免用户误以为已落盘。
  */
 export function DiffAllActionsBar() {
-  const { diffs, batchState } = useDeStore();
+  const { diffs, batchState, acceptedBackgroundPaths } = useDeStore();
+  const [savingBg, setSavingBg] = useState(false);
   const { activeSessionId, defaultSessionId } = useAgStoreSelector((s) => ({
     activeSessionId: s.activeSessionId,
     defaultSessionId: s.sessions[0]?.id ?? "",
@@ -29,6 +32,23 @@ export function DiffAllActionsBar() {
     pending.map((diff) => diff.taskRunId).filter((taskRunId): taskRunId is string => Boolean(taskRunId)),
   ).size;
 
+  const handleSaveAndOpenBackground = async () => {
+    if (savingBg || acceptedBackgroundPaths.length === 0) return;
+    setSavingBg(true);
+    try {
+      const targets = [...acceptedBackgroundPaths];
+      for (const relPath of targets) {
+        await saveHeadlessSession(relPath);
+      }
+      deStore.dismissBackgroundSaveNotice();
+      if (targets[0]) {
+        await openDocument(targets[0]);
+      }
+    } finally {
+      setSavingBg(false);
+    }
+  };
+
   if (batchState === "applying") {
     return (
       <div className="diffbar diffbar-applying">
@@ -36,7 +56,31 @@ export function DiffAllActionsBar() {
       </div>
     );
   }
-  // 自隐藏：无待裁决、无进行中批次 → 不占位；batch done 也不渲染终态栏。
+  if (pendingCount === 0 && acceptedBackgroundPaths.length > 0) {
+    const firstLabel = acceptedBackgroundPaths[0].split("/").pop() ?? acceptedBackgroundPaths[0];
+    const summary = acceptedBackgroundPaths.length === 1
+      ? `后台文档「${firstLabel}」已接受修改，尚未保存`
+      : `${acceptedBackgroundPaths.length} 个后台文档已接受修改，尚未保存`;
+    return (
+      <div className="diffbar diffbar-idle">
+        <span className="diffbar-count" title={acceptedBackgroundPaths.join("、")}>{summary}</span>
+        <div className="diffbar-actions" style={{ flexShrink: 0 }}>
+          <button
+            className="diffcard-accept"
+            style={{ whiteSpace: "nowrap" }}
+            disabled={savingBg}
+            onClick={() => void handleSaveAndOpenBackground()}
+          >
+            {savingBg ? "保存中…" : "保存并打开"}
+          </button>
+          <button className="ghost" style={{ whiteSpace: "nowrap" }} disabled={savingBg} onClick={() => deStore.dismissBackgroundSaveNotice()}>
+            忽略
+          </button>
+        </div>
+      </div>
+    );
+  }
+  // 自隐藏：无待裁决、无进行中批次且无后台待保存提示 → 不占位。
   if (pendingCount === 0) return null;
 
   return (

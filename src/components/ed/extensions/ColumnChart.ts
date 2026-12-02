@@ -369,30 +369,59 @@ export function renderChartSvg(attrs: Partial<ChartAttrs>): string {
     );
   }
 
+  // P2-2: 按 CJK/ASCII 实际视觉宽度估算图例文本宽度，避免中文图例被硬截断在 10 字符
+  const estimateLegendTextPx = (text: string): number => {
+    let px = 0;
+    for (const ch of text) {
+      px += /[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(ch) ? 10.6 : 6.2;
+    }
+    return px;
+  };
+  const truncateLegendText = (text: string, maxPx: number): string => {
+    if (estimateLegendTextPx(text) <= maxPx) return text;
+    let acc = 0;
+    let out = "";
+    const budget = Math.max(16, maxPx - 9);
+    for (const ch of text) {
+      const w = /[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(ch) ? 10.6 : 6.2;
+      if (acc + w > budget) return `${out}…`;
+      acc += w;
+      out += ch;
+    }
+    return out;
+  };
+
   // Helper to render horizontal legend (top / bottom) or vertical legend (right)
   const renderLegend = () => {
     if (!showLegend) return;
     if (legendPos === "right") {
       const startX = W - legendRightW + 8;
       const startY = titleH + 22;
+      const maxLabelPx = Math.max(48, legendRightW - 24);
       legendItems.slice(0, 10).forEach((item, idx) => {
         const y = startY + idx * 18;
         parts.push(
           `<rect x="${startX}" y="${y - 8}" width="9" height="9" rx="2" fill="${item.color}" />` +
-            `<text x="${startX + 13}" y="${y}" font-size="10.5" fill="${styleDef.mutedColor}">${escapeSvgText(item.label.slice(0, 10))}</text>`,
+            `<text x="${startX + 13}" y="${y}" font-size="10.5" fill="${styleDef.mutedColor}">${escapeSvgText(truncateLegendText(item.label, maxLabelPx))}</text>`,
         );
       });
     } else {
       const y = legendPos === "top" ? titleH + 14 : H - 9;
-      const itemW = Math.min(108, Math.max(62, (W - 32) / Math.max(1, legendItems.length)));
-      const totalW = itemW * legendItems.length;
-      const startX = Math.max(16, (W - totalW) / 2);
-      legendItems.forEach((item, idx) => {
-        const x = startX + idx * itemW;
+      const availRowW = Math.max(120, W - 32);
+      const maxPerItemW = Math.max(72, availRowW / Math.max(1, legendItems.length));
+      const measuredItems = legendItems.map((item) => {
+        const display = truncateLegendText(item.label, Math.max(48, maxPerItemW - 24));
+        const width = Math.min(maxPerItemW, Math.max(56, 18 + estimateLegendTextPx(display) + 12));
+        return { item, display, width };
+      });
+      const totalW = measuredItems.reduce((sum, entry) => sum + entry.width, 0);
+      let cursorX = Math.max(16, (W - totalW) / 2);
+      measuredItems.forEach(({ item, display, width }) => {
         parts.push(
-          `<rect x="${x.toFixed(1)}" y="${(y - 8).toFixed(1)}" width="9" height="9" rx="2" fill="${item.color}" />` +
-            `<text x="${(x + 13).toFixed(1)}" y="${y.toFixed(1)}" font-size="10.5" fill="${styleDef.mutedColor}">${escapeSvgText(item.label.slice(0, 10))}</text>`,
+          `<rect x="${cursorX.toFixed(1)}" y="${(y - 8).toFixed(1)}" width="9" height="9" rx="2" fill="${item.color}" />` +
+            `<text x="${(cursorX + 13).toFixed(1)}" y="${y.toFixed(1)}" font-size="10.5" fill="${styleDef.mutedColor}">${escapeSvgText(display)}</text>`,
         );
+        cursorX += width;
       });
     }
   };

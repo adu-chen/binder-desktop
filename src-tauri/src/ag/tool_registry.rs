@@ -1756,7 +1756,7 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "plan_workspace_operation",
-                "description": "为工作区资源操作生成不可变计划和独立确认卡；工具成功仅表示等待确认。普通新建文档须提供非空 initialContent，确认后创建文件并投影内容 Diff。仅用户明确要求新建零字节 TXT 时，可单独提交一个 create_document/file、createEmpty=true 且不传 initialContent；确认后直接创建空文件，不产生内容 Diff。",
+                "description": "为工作区资源操作生成不可变计划和独立确认卡；工具成功仅表示等待确认。普通短文档新建提供完整 initialContent，确认后创建文件并投影内容 Diff；新建复杂/长篇 .docx 报告（含图表/公式/摘要框/条件配色表/水印/页眉页脚）时，initialContent 只需传 200–500 字精简语义骨架（标题+H2/H3 提纲+简短占位句）以在数秒内完成建档确认，待确认后立刻用 docx_inspect + docx_edit 补全正文与富元素。仅用户明确要求新建零字节 TXT 时，可单独提交一个 create_document/file、createEmpty=true 且不传 initialContent；确认后直接创建空文件，不产生内容 Diff。",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -1776,7 +1776,7 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
                                 "additionalProperties": false
                             }
                         },
-                        "initialContent": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "普通create_document必填：确认前冻结的完整非空初始内容。空HTML指空正文，提交<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body></body></html>；不要传空串/空白。" },
+                        "initialContent": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "普通create_document必填：确认前冻结的非空初始内容。短文档可传完整正文；复杂/多章 .docx 报告传精简语义 HTML 骨架（h1/h2/简短占位 p，约 200–500 字），确认后再用 docx_edit 填充富元素与正文，避免长时间阻塞。空HTML指空正文，提交<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body></body></html>；不要传空串/空白。" },
                         "createEmpty": { "type": "boolean", "description": "仅明确要求零字节 TXT 时设为 true；operations 只能有一个 create_document/file，targetPath 以 .txt 结尾，且必须省略 initialContent。其他创建不要传此字段。" }
                     },
                     "required": ["operations"],
@@ -2415,7 +2415,7 @@ fn propose_edit_definition_json(
         "type": "function",
         "function": {
             "name": "propose_edit",
-            "description": "对文档生成修改建议（不直接写盘；成功只表示建议卡已生成，pending 不阻塞后续批次）。纯文本局部改用 replace_block；富文档局部改内容用 block_ops（或轻量 blocks+action，支持 paragraph/heading/list/blockquote/code_block/table 从零新建表格，同一锚点可连续插入多段，replace_node 不能把既有段落转换为标题），改样式用 style_ops；仅确认无表格、无图片且无受保护高级块时可用 replace_document，否则 replace_document 会被后端拒绝。修改既有表格先 list_tables 再用 table_ops；图片与视觉图示用 image_ops（insert_image 需先 list_images；复杂流程图/架构图/甘特图等直接用 insert_visual 提交 Mermaid 或安全 SVG 离线渲染为高清图；支持删除、缩放、上下移动、独立段落对齐及 resize/layout/move）。长文按章节拆成 6–8 块/批。",
+            "description": "对非 DOCX 文档（.md/.txt/.html）生成修改建议，或对 DOCX 执行 image_ops 插图（不直接写盘；成功只表示建议卡已生成）。【重要路由】目标为 .docx / .draft.docx 的正文、字符格式（含波浪下划线/高亮）、段落对齐行距、待办清单、表格、图表、公式、水印、页眉页脚、批注与脚注修改，一律优先调用 docx_inspect + docx_op_catalog + docx_edit（支持无界面后台编辑，无需打开标签页），不要退回 propose_edit。纯文本局部改用 replace_block；富文档局部改内容用 block_ops（或轻量 blocks+action），改样式用 style_ops；图片与视觉图示用 image_ops（insert_image 需先 list_images；复杂流程图/架构图/甘特图用 insert_visual 提交 Mermaid 或安全 SVG）。长文按章节拆成 6–8 块/批。",
             "parameters": propose_edit_parameters
         }
     });
