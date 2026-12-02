@@ -59,6 +59,10 @@ export interface GridRenderState {
   conditionalVisuals?: ReadonlyMap<string, CellConditionalVisual>;
   /** 单元格原位编辑中（隐藏底层重复红框与填充柄，交由 CellInlineEditor 单一呈现） */
   isEditingCell?: boolean;
+  /** 未保存改动高亮单元格集合（键为 cellKey(row, col)） */
+  unsavedCellKeys?: ReadonlySet<string>;
+  /** 当前聚焦的未保存改动单元格键 */
+  focusedUnsavedCellKey?: string | null;
 }
 
 const THEME = {
@@ -75,6 +79,9 @@ const THEME = {
   rustFill: "rgba(194, 74, 42, 0.09)",
   gold: "#B58A2E",
   goldFill: "rgba(181, 138, 46, 0.12)",
+  forest: "#15803d",
+  forestFill: "rgba(21, 128, 61, 0.12)",
+  forestFocusedFill: "rgba(21, 128, 61, 0.22)",
   freezeLine: "rgba(14, 12, 10, 0.28)",
   formulaTag: "#2E6F4A",
   fontSans: '"IBM Plex Sans", -apple-system, "PingFang SC", "Noto Sans SC", sans-serif',
@@ -341,8 +348,11 @@ function paintQuadrant(
     const cell = data.getCell(row, col);
     const style =
       cell?.styleIndex !== undefined && cell.styleIndex >= 0 ? styles[cell.styleIndex] : undefined;
-    const badge = state.proposalBadges.get(cellKey(row, col));
-    const cf = state.conditionalVisuals?.get(cellKey(row, col));
+    const ck = cellKey(row, col);
+    const badge = state.proposalBadges.get(ck);
+    const cf = state.conditionalVisuals?.get(ck);
+    const isUnsaved = Boolean(state.unsavedCellKeys?.has(ck));
+    const isFocusedUnsaved = state.focusedUnsavedCellKey === ck;
 
     // 背景填充（条件格式色阶/高亮 > 单元格静态背景；合并单元格无色时用纸白遮罩内部网格线）
     const fillBg = cf?.bgColor ?? style?.bgColor;
@@ -371,6 +381,10 @@ function paintQuadrant(
     // AI Diff 淡琥珀底色
     if (badge) {
       ctx.fillStyle = THEME.goldFill;
+      ctx.fillRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
+    } else if (isUnsaved) {
+      // 未保存改动绿增底色（聚焦项加深）
+      ctx.fillStyle = isFocusedUnsaved ? THEME.forestFocusedFill : THEME.forestFill;
       ctx.fillRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
     }
 
@@ -574,6 +588,21 @@ function paintQuadrant(
       ctx.moveTo(x + w - 7, y + 1);
       ctx.lineTo(x + w - 1, y + 1);
       ctx.lineTo(x + w - 1, y + 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    } else if (isUnsaved) {
+      ctx.save();
+      if (isFocusedUnsaved) {
+        ctx.strokeStyle = THEME.forest;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
+      }
+      ctx.fillStyle = THEME.forest;
+      ctx.beginPath();
+      ctx.moveTo(x + w - 6, y + 1);
+      ctx.lineTo(x + w - 1, y + 1);
+      ctx.lineTo(x + w - 1, y + 6);
       ctx.closePath();
       ctx.fill();
       ctx.restore();

@@ -10,8 +10,10 @@ import {
   SheetIcon,
   SheetRibbonGroup,
 } from "./sheetToolbarParts";
+import { UnsavedChangesDock } from "../UnsavedChangesDock";
+import type { UnsavedChangesController } from "../unsavedChangesModel";
 
-export type SheetRegularTab = "home" | "insert" | "layout" | "formulas" | "data" | "view";
+export type SheetRegularTab = "home" | "insert" | "layout" | "formulas" | "data" | "review" | "view";
 export type SheetContextTab = "chartFormat" | "tableDesign" | "aiDiff";
 export type SheetRibbonTab = SheetRegularTab | SheetContextTab;
 
@@ -21,6 +23,7 @@ const REGULAR_TABS: ReadonlyArray<{ id: SheetRegularTab; label: string }> = [
   { id: "layout", label: "页面布局" },
   { id: "formulas", label: "公式" },
   { id: "data", label: "数据" },
+  { id: "review", label: "审阅" },
   { id: "view", label: "视图" },
 ];
 
@@ -219,6 +222,7 @@ export interface SheetRibbonProps {
   onAskAgentAboutProposal?: () => void;
   onNotice: (msg: string) => void;
   onRibbonOverlayHeightChange?: (height: number) => void;
+  unsavedChanges?: UnsavedChangesController;
 }
 
 /**
@@ -331,6 +335,7 @@ export function SheetRibbon({
   onAskAgentAboutProposal,
   onNotice,
   onRibbonOverlayHeightChange,
+  unsavedChanges,
 }: SheetRibbonProps) {
   const [activeTab, setActiveTab] = useState<SheetRibbonTab>(() => persistedSheetRegularTab);
   const [ribbonOpen, setRibbonOpen] = useState(() => persistedSheetRibbonPinned);
@@ -2596,6 +2601,33 @@ export function SheetRibbon({
                       <span>缩放到选区</span>
                     </button>
                   )}
+                </SheetRibbonGroup>
+              </>
+            )}
+
+            {/* ==================== 6. 审阅 (未保存改动高亮 + 协同) ==================== */}
+            {activeTab === "review" && (
+              <>
+                {unsavedChanges && <UnsavedChangesDock controller={unsavedChanges} />}
+                <SheetRibbonGroup label="校对与协同">
+                  <button
+                    type="button"
+                    className="ed-rb-big"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={onOpenFind}
+                  >
+                    <SheetIcon name="find" size={19} />
+                    <span>查找替换</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-rb-big"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={onCiteToAgent}
+                  >
+                    <SheetIcon name="citeAi" size={19} />
+                    <span>引用到 Agent</span>
+                  </button>
                 </SheetRibbonGroup>
               </>
             )}

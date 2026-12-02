@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { workspaceShell, useWorkspaceShell } from "../store/workspaceShell";
-import { LeftRail, type RailPanelId } from "../components/shell/LeftRail";
+import { LeftRail, type RailPanelId, type WorkbenchPaneId } from "../components/shell/LeftRail";
 import { Splitter } from "../components/shell/Splitter";
 import { layoutStore, useLayoutStore } from "../store/layoutStore";
 import { AppTitleBar } from "../components/shell/AppTitleBar";
@@ -50,8 +50,10 @@ export function Workbench() {
   const { activeWorkspace, notice } = useWorkspaceShell();
   const [activePanel, setActivePanel] = useState<RailPanelId>("files");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sideVisible, setSideVisible] = useState(true);
   const [editorVisible, setEditorVisible] = useState(true);
   const [agentVisible, setAgentVisible] = useState(true);
+  const [selectedTreeItem, setSelectedTreeItem] = useState<{ relPath: string; isDir: boolean } | null>(null);
   // 三栏宽度（可拖动自适应，视图态）：side/chat 像素宽由 CSS 变量驱动，center 取剩余 1fr。
   const { sideW, chatW } = useLayoutStore();
   const { tabs, activeTabId } = useTabsStore();
@@ -67,6 +69,10 @@ export function Workbench() {
     const prev = prevTabsRef.current;
     if (tabs.length === 0) {
       setEditorVisible(false);
+      // 防止关闭最后一个标签后三栏全部隐藏：至少恢复显示文件树侧栏
+      if (!sideVisible && !agentVisible) {
+        setSideVisible(true);
+      }
     } else if (prev.count === 0 || activeTabId !== prev.activeId) {
       setEditorVisible(true);
       const nextActiveTab = tabs.find((t) => t.id === activeTabId);
@@ -227,9 +233,28 @@ export function Workbench() {
     pointerEvents: "none",
     height: "100%",
   };
-  const sideTrack = editorVisible && agentVisible
-    ? "minmax(150px, var(--side-w))"
-    : "var(--side-w)";
+  const togglePane = (pane: WorkbenchPaneId) => {
+    const visibleCount = Number(sideVisible) + Number(editorVisible) + Number(agentVisible);
+    if (pane === "side") {
+      if (sideVisible && visibleCount <= 1) return;
+      setSideVisible((v) => !v);
+    } else if (pane === "editor") {
+      if (editorVisible && visibleCount <= 1) return;
+      setEditorVisible((v) => !v);
+    } else {
+      if (agentVisible && visibleCount <= 1) return;
+      setAgentVisible((v) => !v);
+    }
+  };
+
+  const handleRailPanelChange = (id: RailPanelId) => {
+    setActivePanel(id);
+    if (!sideVisible) setSideVisible(true);
+  };
+
+  const sideTrack = sideVisible
+    ? (editorVisible && agentVisible ? "minmax(150px, var(--side-w))" : "var(--side-w)")
+    : "0px";
   const editorTrack = editorVisible
     ? (agentVisible ? "minmax(min(320px, 50%), 1fr)" : "minmax(0, 1fr)")
     : "0px";
@@ -237,9 +262,34 @@ export function Workbench() {
     ? (editorVisible ? "minmax(200px, var(--chat-w))" : "minmax(0, 1fr)")
     : "0px";
   // 编辑器与 Agent 同时隐藏时，侧栏独占剩余宽度；不再留下无内容轨道。
-  const sideOnly = !editorVisible && !agentVisible;
+  const sideOnly = sideVisible && !editorVisible && !agentVisible;
+  const agentOnly = !sideVisible && !editorVisible && agentVisible;
   const activeTabPath = tabs.find((t) => t.id === activeTabId)?.path ?? null;
   const { showPages: showSidePagesTab, showOutline: showSideOutlineTab } = resolveSidebarCapabilities(activeTabPath);
+
+  useEffect(() => {
+    if (activeTabPath) {
+      setSelectedTreeItem({ relPath: activeTabPath, isDir: false });
+    } else {
+      setSelectedTreeItem((prev) => (prev?.isDir ? prev : null));
+    }
+  }, [activeTabPath]);
+
+  const workspaceRootPath = (activeWorkspace?.rootPath ?? "").replace(/[\\/]+$/, "");
+  const titlebarPathInfo = (() => {
+    if (!sideVisible) return { label: undefined, fullPath: undefined };
+    const rel = selectedTreeItem?.relPath?.replace(/^[\\/]+/, "") ?? "";
+    if (rel) {
+      const baseName = rel.split(/[\\/]/).filter(Boolean).pop() ?? rel;
+      const fullPath = workspaceRootPath ? `${workspaceRootPath}/${rel}` : rel;
+      return { label: `···/${baseName}`, fullPath };
+    }
+    if (workspaceRootPath) {
+      const rootName = workspaceRootPath.split(/[\\/]/).filter(Boolean).pop() ?? workspaceRootPath;
+      return { label: `···/${rootName}`, fullPath: workspaceRootPath };
+    }
+    return { label: undefined, fullPath: undefined };
+  })();
 
   useEffect(() => {
     if (activePanel === "pages" && !showSidePagesTab) {
@@ -289,57 +339,42 @@ export function Workbench() {
 
   return (
     <div
-      className={"workbench" + (sideOnly ? " is-side-only" : "")}
+      className={
+        "workbench" +
+        (sideOnly ? " is-side-only" : "") +
+        (!sideVisible ? " is-side-hidden" : "") +
+        (agentOnly ? " is-agent-only" : "")
+      }
       style={{ "--side-w": `${sideW}px`, "--chat-w": `${chatW}px` } as CSSProperties}
     >
-      <AppTitleBar brand />
-
-      <div className="workbench-pane-toggles">
-        <button
-          type="button"
-          className="app-pane-toggle"
-          aria-label="编辑器窗口"
-          aria-controls="workbench-editor"
-          aria-pressed={editorVisible}
-          title={editorVisible ? "隐藏编辑器窗口" : "显示编辑器窗口"}
-          onClick={() => setEditorVisible((visible) => !visible)}
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="3.5" y="5" width="17" height="14" rx="2" />
-            <path d="M9 5v14" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          className="app-pane-toggle"
-          aria-label="Agent 窗口"
-          aria-controls="workbench-agent"
-          aria-pressed={agentVisible}
-          title={agentVisible ? "隐藏 Agent 窗口" : "显示 Agent 窗口"}
-          onClick={() => setAgentVisible((visible) => !visible)}
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="3.5" y="5" width="17" height="14" rx="2" />
-            <path d="M15 5v14" />
-          </svg>
-        </button>
-      </div>
+      <AppTitleBar
+        brand={sideVisible && !titlebarPathInfo.label}
+        pathLabel={titlebarPathInfo.label}
+        copyPath={titlebarPathInfo.fullPath}
+      />
 
       <div className="work" style={{
         position: "relative",
         gridTemplateColumns: sideOnly
           ? "var(--rail-w) minmax(0, 1fr) 0px 0px 0px 0px"
-          : `var(--rail-w) ${sideTrack} ${editorVisible || agentVisible ? "var(--gutter-w)" : "0px"} ${editorTrack} ${editorVisible && agentVisible ? "var(--gutter-w)" : "0px"} ${agentTrack}`,
+          : `var(--rail-w) ${sideTrack} ${sideVisible && (editorVisible || agentVisible) ? "var(--gutter-w)" : "0px"} ${editorTrack} ${editorVisible && agentVisible ? "var(--gutter-w)" : "0px"} ${agentTrack}`,
       }}>
         <LeftRail
           active={activePanel === "outline" || activePanel === "pages" ? "files" : activePanel}
-          onChange={setActivePanel}
+          onChange={handleRailPanelChange}
+          paneVisibility={{ side: sideVisible, editor: editorVisible, agent: agentVisible }}
+          onTogglePane={togglePane}
           onOpenSettings={() => setSettingsOpen(true)}
         />
-        <aside className={"side" + (activePanel === "files" ? " side-files" : activePanel === "timeline" ? " side-timeline" : "")}>
+        <aside
+          id="workbench-side"
+          aria-hidden={!sideVisible}
+          className={"side" + (activePanel === "files" ? " side-files" : activePanel === "timeline" ? " side-timeline" : "")}
+          style={sideVisible ? undefined : { ...hidePane, width: "var(--side-w)" }}
+        >
           {activePanel === "files" ? (
             // 按 workspaceId 重挂：切换项目即刷新文件树为新项目内容（PI-FE-10）。
-            <FileTree key={wsKey} headerTabs={sidePanelTabs} />
+            <FileTree key={wsKey} headerTabs={sidePanelTabs} onSelectPath={setSelectedTreeItem} />
           ) : activePanel === "pages" ? (
             <OutlinePanel headerTabs={sidePanelTabs} view="pages" />
           ) : activePanel === "outline" ? (
@@ -362,7 +397,7 @@ export function Workbench() {
             </div>
           ) : null}
         </aside>
-        {(editorVisible || agentVisible) && <Splitter
+        {sideVisible && (editorVisible || agentVisible) && <Splitter
           className="gut-left"
           ariaLabel="调整侧栏宽度"
           onResize={(dx) => layoutStore.setSideW(layoutStore.getSnapshot().sideW + dx)}

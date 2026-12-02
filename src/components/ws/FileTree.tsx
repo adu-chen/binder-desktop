@@ -145,7 +145,14 @@ function isDirectlyEditableDoc(doc: DocRefView): boolean {
   return DIRECT_EDITABLE_DOC_TYPES.has(doc.docType);
 }
 
-export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
+export function FileTree({
+  headerTabs,
+  onSelectPath,
+}: {
+  headerTabs?: ReactNode;
+  /** 文件树中选中文件或文件夹时回调（relPath 相对工作区根目录；无选中时传 null）。 */
+  onSelectPath?: (selected: { relPath: string; isDir: boolean } | null) => void;
+} = {}) {
   const { docs, status, error } = useWsStore();
   const { sessions } = useEdStore();
   const { tabs, activeTabId } = useTabsStore();
@@ -378,6 +385,7 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
 
   const handleOpenFile = (path: string) => {
     markTreeOpened(path);
+    onSelectPath?.({ relPath: path, isDir: false });
     if (findExternalAdapterForPath(path)) {
       tabsStore.openDoc(path);
       return;
@@ -896,7 +904,10 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
             stateOverride={stateOverride}
             pendingCount={pendingCount}
             activeDir={activeDir}
-            onActivateDir={setActiveDir}
+            onActivateDir={(dir) => {
+              setActiveDir(dir);
+              onSelectPath?.(dir ? { relPath: dir, isDir: true } : null);
+            }}
             collapsedFolders={collapsedFolders}
             onToggleFolder={handleToggleFolder}
             onRevealHandled={handleRevealHandled}

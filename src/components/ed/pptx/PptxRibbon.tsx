@@ -6,6 +6,8 @@ import type {
   SlideProjection,
 } from "../../../services/docServicePptx";
 import { ToolIcon, type ToolIconName } from "../editorToolbarIcons";
+import { UnsavedChangesDock } from "../UnsavedChangesDock";
+import type { UnsavedChangesController } from "../unsavedChangesModel";
 import { CANVAS_BG_PRESETS, setCanvasBg, useCanvasBg } from "../../../store/edViewPrefsStore";
 import {
   isBrowserOpenablePath,
@@ -526,6 +528,7 @@ export function PptxRibbon({
   relPath,
   onOpenExternal,
   onRibbonOverlayHeightChange,
+  unsavedChanges,
 }: {
   fileName: string;
   relPath?: string;
@@ -570,6 +573,7 @@ export function PptxRibbon({
   onPrint?: () => void;
   onOpenExternal?: (options?: OpenExternalOptions) => Promise<{ ok: boolean; message?: string }>;
   onRibbonOverlayHeightChange?: (height: number) => void;
+  unsavedChanges?: UnsavedChangesController;
 }) {
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const [hoverGrid, setHoverGrid] = useState<{ r: number; c: number }>({ r: 3, c: 4 });
@@ -2634,6 +2638,7 @@ export function PptxRibbon({
                   </button>
                 </div>
               </RibbonGroup>
+              {unsavedChanges && <UnsavedChangesDock controller={unsavedChanges} />}
               <RibbonGroup label="演讲者备注">
                 <button
                   type="button"

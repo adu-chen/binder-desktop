@@ -25,6 +25,7 @@ import { BlockIdExtension } from "./BlockIdExtension";
 import { OoxmlNativeAttrsExtension } from "./OoxmlNativeAttrsExtension";
 import { TableIdExtension } from "./TableIdExtension";
 import { DiffDecorationExtension } from "./DiffDecorationExtension";
+import { UnsavedChangesDecorationExtension } from "./UnsavedChangesDecorationExtension";
 import { SelectionPersistExtension } from "./SelectionPersistExtension";
 import { AiQueueAnchorsExtension } from "./AiQueueAnchorsExtension";
 import { PaginationExtension } from "./Pagination";
@@ -356,6 +357,7 @@ export function buildEditorExtensions(profile: EditorExtensionProfile = "full"):
       }),
       BlockIdExtension,
       DiffDecorationExtension,
+      UnsavedChangesDecorationExtension,
       SelectionPersistExtension,
       CharacterCount,
     ];
@@ -421,6 +423,7 @@ export function buildEditorExtensions(profile: EditorExtensionProfile = "full"):
       BinderTableCell,
       BlockIdExtension,
       DiffDecorationExtension,
+      UnsavedChangesDecorationExtension,
       SelectionPersistExtension,
       CharacterCount,
     ];
@@ -446,6 +449,7 @@ export function buildEditorExtensions(profile: EditorExtensionProfile = "full"):
       BinderTableCell,
       BlockIdExtension,
       DiffDecorationExtension,
+      UnsavedChangesDecorationExtension,
       SelectionPersistExtension,
       CharacterCount,
     ];

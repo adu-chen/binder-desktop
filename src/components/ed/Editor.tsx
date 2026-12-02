@@ -39,6 +39,14 @@ import {
 import { isContainerBlock } from "./extensions/BlockIdExtension";
 import { encodeFnPlotAlt, encodeVisualAssetAlt } from "./extensions/ResizableImage";
 import { useViewportCenterZoom } from "./useViewportCenterZoom";
+import {
+  applyUnsavedHighlights,
+  collectSavedBlockBaseline,
+  computeDocUnsavedChanges,
+  type DocUnsavedChangeEntry,
+} from "./extensions/UnsavedChangesDecorationExtension";
+import type { UnsavedChangesController } from "./unsavedChangesModel";
+import { triggerActiveSave } from "../../services/edLocate";
 import { MATH_CLIPBOARD_MIME, mathClipboardText } from "./extensions/MathNode";
 import { applyGreenReview, type GreenReviewValue } from "./extensions/DiffDecorationExtension";
 import {
@@ -2440,6 +2448,158 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   });
   if (editor) guardSetOptionsDuringComposition(editor);
   editorInstanceRef.current = editor;
+
+  // ── 未保存改动：块级基线比对 + 仅行内新增部分绿增高亮 + 聚焦跳转与可撤销单条还原 ──
+  const savedBaselinesRef = useRef<Map<string, Map<string, string>>>(new Map());
+  const [unsavedHighlightOn, setUnsavedHighlightOn] = useState(false);
+  const [focusedUnsavedId, setFocusedUnsavedId] = useState<string | null>(null);
+  const [unsavedSnapshot, setUnsavedSnapshot] = useState<{
+    entries: DocUnsavedChangeEntry[];
+    totalAddedChars: number;
+  }>({ entries: [], totalAddedChars: 0 });
+  const unsavedEntriesRef = useRef<DocUnsavedChangeEntry[]>([]);
+  unsavedEntriesRef.current = unsavedSnapshot.entries;
+
+  // 文档首次加载稳态或保存完成后刷新基线快照，并自动清零高亮
+  useEffect(() => {
+    if (!openPath || !editor || editor.isDestroyed) return;
+    if (loadSeq <= 0 || settledLoadSeq !== loadSeq) return;
+    if (tabState === "saved" || tabState === "normal") {
+      savedBaselinesRef.current.set(openPath, collectSavedBlockBaseline(editor.state.doc));
+      setUnsavedSnapshot({ entries: [], totalAddedChars: 0 });
+      setUnsavedHighlightOn(false);
+      setFocusedUnsavedId(null);
+    } else if (!savedBaselinesRef.current.has(openPath)) {
+      savedBaselinesRef.current.set(openPath, collectSavedBlockBaseline(editor.state.doc));
+    }
+  }, [openPath, editor, loadSeq, settledLoadSeq, tabState]);
+
+  useEffect(() => {
+    if (!openPath || !editor || editor.isDestroyed) return;
+    const onDocSaved = (event: Event) => {
+      const detail = (event as CustomEvent<{ path?: string }>).detail;
+      if (detail?.path && detail.path !== openPath) return;
+      if (editor.isDestroyed) return;
+      savedBaselinesRef.current.set(openPath, collectSavedBlockBaseline(editor.state.doc));
+      setUnsavedSnapshot({ entries: [], totalAddedChars: 0 });
+      setUnsavedHighlightOn(false);
+      setFocusedUnsavedId(null);
+    };
+    window.addEventListener("binder:doc-saved", onDocSaved);
+    return () => window.removeEventListener("binder:doc-saved", onDocSaved);
+  }, [openPath, editor]);
+
+  // 文档编辑时防抖重算未保存改动，并在选区移动时自动跟踪光标所在改动项
+  useEffect(() => {
+    if (!openPath || !editor || editor.isDestroyed) {
+      setUnsavedSnapshot({ entries: [], totalAddedChars: 0 });
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const recompute = () => {
+      if (editor.isDestroyed) return;
+      const baseline = savedBaselinesRef.current.get(openPath);
+      if (!baseline) {
+        setUnsavedSnapshot({ entries: [], totalAddedChars: 0 });
+        return;
+      }
+      const next = computeDocUnsavedChanges(editor.state.doc, baseline);
+      setUnsavedSnapshot(next);
+      setFocusedUnsavedId((prev) =>
+        prev && next.entries.some((e) => e.item.id === prev) ? prev : null,
+      );
+    };
+    const schedule = () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        recompute();
+      }, 120);
+    };
+    const onSel = () => {
+      if (editor.isDestroyed) return;
+      const pos = editor.state.selection.from;
+      const hit = unsavedEntriesRef.current.find((e) => pos >= e.blockPos && pos <= e.blockEndPos);
+      if (hit) setFocusedUnsavedId(hit.item.id);
+    };
+    recompute();
+    editor.on("update", schedule);
+    editor.on("selectionUpdate", onSel);
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      editor.off("update", schedule);
+      editor.off("selectionUpdate", onSel);
+    };
+  }, [openPath, editor, loadSeq, settledLoadSeq, tabState]);
+
+  // 将仅新增部分的行内绿增区间推送到 ProseMirror 独立装饰插件
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const enabled = unsavedHighlightOn && unsavedSnapshot.entries.length > 0 && !htmlSourceMode && !sourceView;
+    const ranges = enabled
+      ? unsavedSnapshot.entries.flatMap((entry) =>
+          entry.inlineRanges.map((r) => ({
+            id: entry.item.id,
+            from: r.from,
+            to: r.to,
+            focused: entry.item.id === focusedUnsavedId,
+          })),
+        )
+      : [];
+    applyUnsavedHighlights(editor.view, { enabled, ranges });
+  }, [editor, unsavedHighlightOn, unsavedSnapshot, focusedUnsavedId, htmlSourceMode, sourceView]);
+
+  const focusDocUnsavedEntry = (id: string) => {
+    const entry = unsavedSnapshot.entries.find((e) => e.item.id === id);
+    if (!entry || !editor || editor.isDestroyed) return;
+    setFocusedUnsavedId(id);
+    if (!unsavedHighlightOn) setUnsavedHighlightOn(true);
+    const targetPos = entry.inlineRanges[0]?.from ?? Math.min(entry.blockPos + 1, Math.max(1, editor.state.doc.content.size));
+    try {
+      editor.chain().focus().setTextSelection(targetPos).scrollIntoView().run();
+    } catch {
+      // 忽略原子块选区异常
+    }
+  };
+
+  const revertDocUnsavedEntry = (id?: string) => {
+    const targetId = id ?? focusedUnsavedId;
+    if (!targetId || !editor || editor.isDestroyed) return;
+    const entry = unsavedSnapshot.entries.find((e) => e.item.id === targetId);
+    if (!entry) return;
+    const { doc, tr } = editor.state;
+    const maxPos = doc.content.size;
+    if (entry.blockPos < 0 || entry.blockEndPos > maxPos) return;
+    if (entry.isNewBlock && doc.childCount > 1) {
+      tr.delete(entry.blockPos, entry.blockEndPos);
+    } else {
+      const contentFrom = Math.min(entry.blockPos + 1, maxPos);
+      const contentTo = Math.max(contentFrom, Math.min(entry.blockEndPos - 1, maxPos));
+      tr.insertText(entry.beforeText, contentFrom, contentTo);
+    }
+    editor.view.dispatch(tr.scrollIntoView());
+  };
+
+  const docUnsavedController: UnsavedChangesController = {
+    hasChanges: tabState === "dirty" || unsavedSnapshot.entries.length > 0,
+    highlightEnabled: unsavedHighlightOn,
+    onToggleHighlight: () => setUnsavedHighlightOn((v) => !v),
+    items: unsavedSnapshot.entries.map((e) => e.item),
+    focusedId: focusedUnsavedId,
+    summaryText: `${unsavedSnapshot.entries.length} 处改动 · 新增 +${unsavedSnapshot.totalAddedChars} 字`,
+    onFocusItem: focusDocUnsavedEntry,
+    onStep: (delta) => {
+      const list = unsavedSnapshot.entries;
+      if (list.length === 0) return;
+      const curIdx = focusedUnsavedId ? list.findIndex((e) => e.item.id === focusedUnsavedId) : -1;
+      const nextIdx = curIdx < 0
+        ? (delta > 0 ? 0 : list.length - 1)
+        : ((curIdx + delta) % list.length + list.length) % list.length;
+      focusDocUnsavedEntry(list[nextIdx].item.id);
+    },
+    onRevertItem: revertDocUnsavedEntry,
+    onSave: () => { void triggerActiveSave(); },
+  };
   imageIngressRef.current = async (sources, anchor) => {
     const expected = edStore.getSnapshot();
     const expectedPath = expected.openPath;
@@ -4214,6 +4374,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onCopy={doCopy}
         onPaste={doPaste}
         onPastePlain={doPastePlain}
+        unsavedChanges={!htmlSourceMode && !sourceView ? docUnsavedController : undefined}
         onInsertNote={editFormat === "html" ? handleInsertNote : undefined}
         onNavigateNote={editFormat === "html" ? handleNavigateNote : undefined}
         onShowNotesArea={editFormat === "html" ? handleShowNotesArea : undefined}

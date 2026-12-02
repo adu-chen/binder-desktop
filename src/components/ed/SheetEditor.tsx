@@ -100,6 +100,11 @@ import {
 import { FormulaAutocomplete } from "./sheet/overlays/FormulaAutocomplete";
 import { GridContextMenu, type GridContextMenuKind } from "./sheet/overlays/GridContextMenu";
 import { SheetDiffOverlay } from "./sheet/overlays/SheetDiffOverlay";
+import {
+  computeAddedRanges,
+  type UnsavedChangeItem,
+  type UnsavedChangesController,
+} from "./unsavedChangesModel";
 
 const TILE_ROWS = 200;
 const TILE_COLS = 40;
@@ -224,6 +229,11 @@ export function SheetEditor({ path }: { path: string }) {
   const paintCanvasRef = useRef<(() => void) | null>(null);
   const sheetThumbPreviewRef = useRef<Map<string, string[][]>>(new Map());
   const [thumbPrefetchTick, setThumbPrefetchTick] = useState(0);
+  const savedCellOriginalsRef = useRef<
+    Map<string, { sheetId: string; sheetName: string; row: number; col: number; beforeText: string }>
+  >(new Map());
+  const [unsavedHighlightOn, setUnsavedHighlightOn] = useState(false);
+  const [focusedUnsavedId, setFocusedUnsavedId] = useState<string | null>(null);
 
   const saving = isExternalSessionSaving(path);
   const sheets: XlsxSheetMeta[] = snapshot?.overview.sheets ?? [];
@@ -674,6 +684,108 @@ export function SheetEditor({ path }: { path: string }) {
     return () => window.cancelAnimationFrame(raf);
   }, [clipboardRange]);
 
+  // 未保存改动单元格计算（基于首次编辑前的单元格基线 vs 当前工作簿单元格值）
+  const sheetUnsaved = useMemo(() => {
+    void renderTick;
+    if (!snapshot?.dirty && savedCellOriginalsRef.current.size === 0) {
+      return {
+        entries: [] as Array<{
+          id: string;
+          sheetId: string;
+          sheetName: string;
+          row: number;
+          col: number;
+          beforeText: string;
+          afterText: string;
+        }>,
+        items: [] as UnsavedChangeItem[],
+        sheetCount: 0,
+        totalAddedChars: 0,
+      };
+    }
+    const sheetOrder = new Map(sheets.map((s, idx) => [s.sheetId, idx]));
+    const entries: Array<{
+      id: string;
+      sheetId: string;
+      sheetName: string;
+      row: number;
+      col: number;
+      beforeText: string;
+      afterText: string;
+    }> = [];
+    for (const [id, rec] of savedCellOriginalsRef.current.entries()) {
+      const model = dataModelsRef.current.get(rec.sheetId);
+      const cell = model?.getCell(rec.row, rec.col);
+      const afterText = cell ? cellToEditText(cell) : "";
+      if (afterText === rec.beforeText) continue;
+      const latestName = sheets.find((s) => s.sheetId === rec.sheetId)?.name ?? rec.sheetName;
+      entries.push({
+        id,
+        sheetId: rec.sheetId,
+        sheetName: latestName,
+        row: rec.row,
+        col: rec.col,
+        beforeText: rec.beforeText,
+        afterText,
+      });
+    }
+    entries.sort((a, b) => {
+      const sa = sheetOrder.get(a.sheetId) ?? 999;
+      const sb = sheetOrder.get(b.sheetId) ?? 999;
+      if (sa !== sb) return sa - sb;
+      if (a.row !== b.row) return a.row - b.row;
+      return a.col - b.col;
+    });
+
+    const touchedSheets = new Set<string>();
+    let totalAddedChars = 0;
+    const items: UnsavedChangeItem[] = entries.map((e) => {
+      touchedSheets.add(e.sheetId);
+      const ranges = computeAddedRanges(e.beforeText, e.afterText);
+      const addedText =
+        ranges.length > 0
+          ? ranges.map((r) => e.afterText.slice(r.start, r.end)).join(" / ")
+          : e.afterText || "（已清空）";
+      const addedCharCount = ranges.reduce((acc, r) => acc + (r.end - r.start), 0);
+      totalAddedChars += addedCharCount;
+      return {
+        id: e.id,
+        locationLabel: `${e.sheetName}!${formatA1Address(e.row, e.col)}`,
+        addedText,
+        addedCharCount,
+        revertable: true,
+      };
+    });
+    return { entries, items, sheetCount: touchedSheets.size, totalAddedChars };
+  }, [renderTick, sheets, snapshot?.dirty]);
+
+  const activeUnsavedCellKeys = useMemo(() => {
+    if (!unsavedHighlightOn || !activeSheet) return undefined;
+    const set = new Set<string>();
+    for (const e of sheetUnsaved.entries) {
+      if (e.sheetId === activeSheet.sheetId) {
+        set.add(cellKey(e.row, e.col));
+      }
+    }
+    return set;
+  }, [unsavedHighlightOn, activeSheet, sheetUnsaved.entries]);
+
+  const activeFocusedUnsavedCellKey = useMemo(() => {
+    if (!unsavedHighlightOn || !activeSheet || !focusedUnsavedId) return null;
+    const hit = sheetUnsaved.entries.find((e) => e.id === focusedUnsavedId);
+    if (!hit || hit.sheetId !== activeSheet.sheetId) return null;
+    return cellKey(hit.row, hit.col);
+  }, [unsavedHighlightOn, activeSheet, focusedUnsavedId, sheetUnsaved.entries]);
+
+  // 选中已改动单元格时自动同步聚焦项（便于直接点击「还原此项」）
+  useEffect(() => {
+    if (!activeSheet) return;
+    const key = `${activeSheet.sheetId}::${activeRow}:${activeCol}`;
+    if (sheetUnsaved.entries.some((e) => e.id === key)) {
+      setFocusedUnsavedId(key);
+    }
+  }, [activeSheet, activeRow, activeCol, sheetUnsaved.entries]);
+
   // Canvas 2D 主绘制循环（每次绘制前校准真实 clientWidth/clientHeight，确保 1:1 像素无拉伸）
   const paintCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -713,6 +825,8 @@ export function SheetEditor({ path }: { path: string }) {
         editing && draftText.startsWith("=") ? extractFormulaRefHighlights(draftText) : undefined,
       conditionalVisuals,
       isEditingCell: editing && editSource === "cell",
+      unsavedCellKeys: activeUnsavedCellKeys,
+      focusedUnsavedCellKey: activeFocusedUnsavedCellKey,
     });
   }, [
     activeLayout,
@@ -740,6 +854,8 @@ export function SheetEditor({ path }: { path: string }) {
     editSource,
     draftText,
     conditionalVisuals,
+    activeUnsavedCellKeys,
+    activeFocusedUnsavedCellKey,
   ]);
 
   useEffect(() => {
@@ -747,9 +863,12 @@ export function SheetEditor({ path }: { path: string }) {
     paintCanvas();
   }, [paintCanvas, renderTick]);
 
-  // 工作簿路径或重载变化时清空缩略图预取缓存
+  // 工作簿路径或重载变化时清空缩略图预取缓存与未保存改动基线
   useEffect(() => {
     sheetThumbPreviewRef.current.clear();
+    savedCellOriginalsRef.current.clear();
+    setUnsavedHighlightOn(false);
+    setFocusedUnsavedId(null);
   }, [path, reloadToken]);
 
   // 后台轻量预取未打开 Sheet 的前 7×5 单元格用于侧栏缩略图（不拉全量 Tile，不阻塞主表渲染）
@@ -891,6 +1010,24 @@ export function SheetEditor({ path }: { path: string }) {
     async (patches: XlsxCellPatch[], rollbackText?: string) => {
       if (!snapshot || !activeData || patches.length === 0) return;
       setErrorMsg(null);
+      // 记录首次编辑前的已保存单元格基线，用于审阅「未保存改动」高亮与单格还原
+      for (const patch of patches) {
+        const key = `${patch.sheetId}::${patch.row}:${patch.col}`;
+        if (!savedCellOriginalsRef.current.has(key)) {
+          const model = dataModelsRef.current.get(patch.sheetId);
+          const prevCell = model?.getCell(patch.row, patch.col);
+          const beforeText = prevCell ? cellToEditText(prevCell) : "";
+          const sheetName =
+            snapshot.overview.sheets.find((s) => s.sheetId === patch.sheetId)?.name ?? patch.sheetId;
+          savedCellOriginalsRef.current.set(key, {
+            sheetId: patch.sheetId,
+            sheetName,
+            row: patch.row,
+            col: patch.col,
+            beforeText,
+          });
+        }
+      }
       try {
         const requestId = `tx-${Date.now()}-${(txSeqRef.current += 1)}`;
         const res = await commitXlsxTransaction({
@@ -1188,8 +1325,12 @@ export function SheetEditor({ path }: { path: string }) {
     const outcome = await saveExternalSession(path);
     if (outcome.ok) {
       setSavedOnce(true);
+      savedCellOriginalsRef.current.clear();
+      setUnsavedHighlightOn(false);
+      setFocusedUnsavedId(null);
       const updated = getXlsxV2Session(path)?.rustSnapshot;
       if (updated) setSnapshot(updated);
+      bumpRender();
     } else {
       if (outcome.conflict) setConflictActive(true);
       setErrorMsg(outcome.message);
@@ -2452,6 +2593,91 @@ export function SheetEditor({ path }: { path: string }) {
     }
   };
 
+  const focusSheetUnsavedItem = useCallback(
+    (id: string) => {
+      const entry = sheetUnsaved.entries.find((e) => e.id === id);
+      if (!entry) return;
+      setUnsavedHighlightOn(true);
+      setFocusedUnsavedId(id);
+      if (entry.sheetId !== activeSheet?.sheetId) {
+        setActiveSheetId(entry.sheetId);
+        setActiveRow(entry.row);
+        setActiveCol(entry.col);
+        setSelections([
+          { startRow: entry.row, startCol: entry.col, endRow: entry.row, endCol: entry.col },
+        ]);
+      } else {
+        selectSingleCell(entry.row, entry.col);
+      }
+    },
+    [sheetUnsaved.entries, activeSheet?.sheetId, selectSingleCell],
+  );
+
+  const revertSheetUnsavedItem = useCallback(
+    (id?: string) => {
+      const targetId = id ?? focusedUnsavedId;
+      if (!targetId) return;
+      const entry = sheetUnsaved.entries.find((e) => e.id === targetId);
+      if (!entry) return;
+      const patch = normalizeRawInputToPatch(entry.sheetId, entry.row, entry.col, entry.beforeText);
+      void commitPatches([patch]);
+      if (focusedUnsavedId === targetId) setFocusedUnsavedId(null);
+      setNoticeMsg(`已还原 ${entry.sheetName}!${formatA1Address(entry.row, entry.col)}（可 ⌘Z 撤销）`);
+    },
+    [focusedUnsavedId, sheetUnsaved.entries, commitPatches],
+  );
+
+  const sheetUnsavedController = useMemo<UnsavedChangesController>(() => {
+    const count = sheetUnsaved.items.length;
+    const summaryText =
+      count === 0
+        ? "暂无未保存改动"
+        : `${count} 处单元格改动 · 涉及 ${sheetUnsaved.sheetCount} 个工作表${
+            sheetUnsaved.totalAddedChars > 0 ? ` · 新增 +${sheetUnsaved.totalAddedChars} 字` : ""
+          }`;
+    return {
+      hasChanges: Boolean(snapshot?.dirty) && count > 0,
+      highlightEnabled: unsavedHighlightOn,
+      onToggleHighlight: () => {
+        if (count === 0) return;
+        setUnsavedHighlightOn((prev) => {
+          const next = !prev;
+          if (!next) setFocusedUnsavedId(null);
+          return next;
+        });
+      },
+      items: sheetUnsaved.items,
+      focusedId:
+        focusedUnsavedId && sheetUnsaved.items.some((it) => it.id === focusedUnsavedId)
+          ? focusedUnsavedId
+          : null,
+      summaryText,
+      onFocusItem: focusSheetUnsavedItem,
+      onStep: (delta) => {
+        if (sheetUnsaved.items.length === 0) return;
+        const idx = sheetUnsaved.items.findIndex((it) => it.id === focusedUnsavedId);
+        const nextIdx =
+          idx < 0
+            ? delta > 0
+              ? 0
+              : sheetUnsaved.items.length - 1
+            : (idx + delta + sheetUnsaved.items.length) % sheetUnsaved.items.length;
+        const target = sheetUnsaved.items[nextIdx];
+        if (target) focusSheetUnsavedItem(target.id);
+      },
+      onRevertItem: revertSheetUnsavedItem,
+      onSave: () => void handleSave(),
+    };
+  }, [
+    sheetUnsaved,
+    snapshot?.dirty,
+    unsavedHighlightOn,
+    focusedUnsavedId,
+    focusSheetUnsavedItem,
+    revertSheetUnsavedItem,
+    handleSave,
+  ]);
+
   return (
     <div
       className="ed-host sheet-editor"
@@ -2466,7 +2692,7 @@ export function SheetEditor({ path }: { path: string }) {
         background: "var(--bg-page, #F4F1EA)",
       }}
     >
-      {/* ED-X-R-16 · Binder 方案 C 卡片分组精工 Ribbon（6 常驻 + 3 动态上下文） */}
+      {/* ED-X-R-16 · Binder 方案 C 卡片分组精工 Ribbon（7 常驻 + 3 动态上下文） */}
       <SheetRibbon
         fileName={fileName}
         relPath={path}
@@ -2482,6 +2708,7 @@ export function SheetEditor({ path }: { path: string }) {
         showGridlines={showGridlines}
         showHeaders={showHeaders}
         showFormulas={showFormulas}
+        unsavedChanges={sheetUnsavedController}
         showFormulaBar={showFormulaBar}
         autoFilterActive={autoFilterRow !== null}
         hasActiveFilters={activeFilters.size > 0}

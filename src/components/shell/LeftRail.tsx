@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { BinderMark } from "../brand/BinderMark";
 import { WorkspaceMenu } from "./WorkspaceMenu";
 
@@ -29,14 +30,40 @@ const RAIL_ITEMS: RailItem[] = [
   { id: "templates", glyph: "TM", num: "I·D", label: "模板库" },
 ];
 
+export type WorkbenchPaneId = "side" | "editor" | "agent";
+
 interface LeftRailProps {
   active: RailPanelId;
   onChange: (id: RailPanelId) => void;
+  /** 三栏窗口显隐态与切换回调（至少保留一个可见窗口）。 */
+  paneVisibility?: { side: boolean; editor: boolean; agent: boolean };
+  onTogglePane?: (pane: WorkbenchPaneId) => void;
   /** 底部设置按钮：打开全局设置（当前承载模型配置，MODEL-CONFIG-01）。 */
   onOpenSettings?: () => void;
 }
 
-export function LeftRail({ active, onChange, onOpenSettings }: LeftRailProps) {
+export function LeftRail({ active, onChange, paneVisibility, onTogglePane, onOpenSettings }: LeftRailProps) {
+  const [paneTogglesOpen, setPaneTogglesOpen] = useState(false);
+  const paneGroupRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!paneTogglesOpen) return;
+    const onOutside = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && paneGroupRef.current?.contains(target)) return;
+      setPaneTogglesOpen(false);
+    };
+    document.addEventListener("pointerdown", onOutside, true);
+    return () => document.removeEventListener("pointerdown", onOutside, true);
+  }, [paneTogglesOpen]);
+
+  const visibleCount = paneVisibility
+    ? Number(paneVisibility.side) + Number(paneVisibility.editor) + Number(paneVisibility.agent)
+    : 3;
+  const sideLocked = Boolean(paneVisibility?.side && visibleCount <= 1);
+  const editorLocked = Boolean(paneVisibility?.editor && visibleCount <= 1);
+  const agentLocked = Boolean(paneVisibility?.agent && visibleCount <= 1);
+
   return (
     <nav className="rail" aria-label="模块导航" data-ui-target="nav-rail" data-tauri-drag-region>
       <div className="rail-logo">
@@ -61,6 +88,79 @@ export function LeftRail({ active, onChange, onOpenSettings }: LeftRailProps) {
         </button>
       ))}
       <div className="rail-spacer" />
+      {paneVisibility && onTogglePane && (
+        <div
+          ref={paneGroupRef}
+          className={`rail-pane-toggles${paneTogglesOpen ? " is-open" : ""}`}
+          role="group"
+          aria-label="窗口显隐控制"
+        >
+          {paneTogglesOpen && (
+            <div className="rail-pane-items">
+              <button
+                type="button"
+                className="app-pane-toggle rail-pane-btn"
+                aria-label="文件树侧栏"
+                aria-controls="workbench-side"
+                aria-pressed={paneVisibility.side}
+                disabled={sideLocked}
+                title={sideLocked ? "至少保留一个可见窗口" : paneVisibility.side ? "隐藏文件树侧栏" : "显示文件树侧栏"}
+                onClick={() => onTogglePane("side")}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3.5" y="5" width="17" height="14" rx="2" />
+                  <path d="M9 5v14" />
+                  <path d="M5.5 9h1.5M5.5 12h1.5M5.5 15h1.5" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className="app-pane-toggle rail-pane-btn"
+                aria-label="编辑器窗口"
+                aria-controls="workbench-editor"
+                aria-pressed={paneVisibility.editor}
+                disabled={editorLocked}
+                title={editorLocked ? "至少保留一个可见窗口" : paneVisibility.editor ? "隐藏编辑器窗口" : "显示编辑器窗口"}
+                onClick={() => onTogglePane("editor")}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3.5" y="5" width="17" height="14" rx="2" />
+                  <path d="M8.5 5v14M15.5 5v14" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className="app-pane-toggle rail-pane-btn"
+                aria-label="Agent 窗口"
+                aria-controls="workbench-agent"
+                aria-pressed={paneVisibility.agent}
+                disabled={agentLocked}
+                title={agentLocked ? "至少保留一个可见窗口" : paneVisibility.agent ? "隐藏 Agent 窗口" : "显示 Agent 窗口"}
+                onClick={() => onTogglePane("agent")}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3.5" y="5" width="17" height="14" rx="2" />
+                  <path d="M15 5v14" />
+                  <path d="M17.5 10h1M17.5 14h1" />
+                </svg>
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            className={`app-pane-toggle rail-pane-trigger${paneTogglesOpen ? " active" : ""}`}
+            aria-label="窗口布局控制"
+            aria-expanded={paneTogglesOpen}
+            title={paneTogglesOpen ? "收起窗口控制" : "展开窗口显示/隐藏控制"}
+            onClick={() => setPaneTogglesOpen((open) => !open)}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3.5" y="5" width="17" height="14" rx="2" />
+              <path d="M9 5v14M15 5v14" />
+            </svg>
+          </button>
+        </div>
+      )}
       {/* 时间轴与设置同属底部工具区；外显样式对齐设置按钮，点击仍切换到时间轴面板。 */}
       <button
         className={"rail-btn rail-settings rail-timeline" + (active === "timeline" ? " active" : "")}

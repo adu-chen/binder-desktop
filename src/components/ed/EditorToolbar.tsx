@@ -72,6 +72,8 @@ import type { NoteConvertAction, NoteDropdownItem, NoteSettings } from "./noteSe
 import { insertSmartCaption, type CaptionKind } from "./captionHelper";
 import { StylesGalleryDock } from "./StylesGalleryDock";
 import { ReviewCommentsDock, ReviewDiffDock, ReviewEncryptMenu } from "./ReviewDocks";
+import { UnsavedChangesDock } from "./UnsavedChangesDock";
+import type { UnsavedChangesController } from "./unsavedChangesModel";
 import {
   DOCUMENT_THEMES,
   applyDocumentThemeToEditor,
@@ -1104,6 +1106,7 @@ export function EditorToolbar({
   onCopy,
   onPaste,
   onPastePlain,
+  unsavedChanges,
   onInsertNote,
   onNavigateNote,
   onShowNotesArea,
@@ -1184,6 +1187,7 @@ export function EditorToolbar({
   onCopy?: () => void;
   onPaste?: () => void;
   onPastePlain?: () => void;
+  unsavedChanges?: UnsavedChangesController;
   onInsertNote?: (kind: "footnote" | "endnote") => void;
   onNavigateNote?: (kind: "footnote" | "endnote", dir: "next" | "prev") => void;
   onShowNotesArea?: () => void;
@@ -5977,6 +5981,7 @@ export function EditorToolbar({
                       </div>
                     </RibbonGroup>
                     <ReviewDiffDock />
+                    {unsavedChanges && <UnsavedChangesDock controller={unsavedChanges} />}
                     <RibbonGroup label="保护">
                       <div className="ed-rb-row">
                         <RibbonBigButton

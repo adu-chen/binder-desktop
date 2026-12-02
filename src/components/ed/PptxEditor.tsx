@@ -33,6 +33,7 @@ import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
 import { EditorStatusBar, type StatusMetrics } from "./EditorStatusBar";
 import { openExternal } from "../../services/prvService";
 import { ZOOM, clampZoom, stepZoom } from "./zoom";
+import { computeAddedRanges, type UnsavedChangeItem, type UnsavedChangesController } from "./unsavedChangesModel";
 import {
   objectKey,
   type PptxContextTab,
@@ -98,6 +99,12 @@ export function PptxEditor({ path }: { path: string }) {
   const [findStatus, setFindStatus] = useState("");
   const [ribbonOverlayHeight, setRibbonOverlayHeight] = useState(0);
   const [stageViewport, setStageViewport] = useState<{ w: number; h: number } | null>(null);
+  const [unsavedHighlightOn, setUnsavedHighlightOn] = useState(false);
+  const [focusedUnsavedId, setFocusedUnsavedId] = useState<string | null>(null);
+  const savedBaselineRef = useRef<
+    Map<string, { text: string; x: number; y: number; cx: number; cy: number; rot: number }>
+  >(new Map());
+  const baselineInitPathRef = useRef<string | null>(null);
 
   const rustSessionIdRef = useRef<string | null>(null);
   const isMountedRef = useRef(true);
@@ -364,7 +371,27 @@ export function PptxEditor({ path }: { path: string }) {
     if (!isMountedRef.current) return;
     if (outcome.ok) {
       setSavedOnce(true);
-      setRustSnap((prev) => (prev ? { ...prev, dirty: false, savedRevision: prev.revision } : prev));
+      setRustSnap((prev) => {
+        if (prev) {
+          const nextBase = new Map<string, { text: string; x: number; y: number; cx: number; cy: number; rot: number }>();
+          for (const sl of prev.projection.slides) {
+            for (const o of sl.objects) {
+              nextBase.set(`${o.refId.slidePart}::${o.refId.shapeId}`, {
+                text: o.text ?? "",
+                x: o.x,
+                y: o.y,
+                cx: o.cx,
+                cy: o.cy,
+                rot: o.rot,
+              });
+            }
+          }
+          savedBaselineRef.current = nextBase;
+        }
+        return prev ? { ...prev, dirty: false, savedRevision: prev.revision } : prev;
+      });
+      setUnsavedHighlightOn(false);
+      setFocusedUnsavedId(null);
     } else {
       setErrorMsg(outcome.message);
     }
@@ -474,6 +501,168 @@ export function PptxEditor({ path }: { path: string }) {
 
   const slideSize = v2Session?.previewDeck.deck.size ?? { cx: 12192000, cy: 6858000 };
   const logicalW = Math.max(320, emuToPx(slideSize.cx));
+
+  // 首次载入时捕获演示文稿已保存基线快照
+  useEffect(() => {
+    if (!rustSnap) return;
+    if (baselineInitPathRef.current === path && savedBaselineRef.current.size > 0) return;
+    baselineInitPathRef.current = path;
+    const nextBase = new Map<string, { text: string; x: number; y: number; cx: number; cy: number; rot: number }>();
+    for (const sl of rustSnap.projection.slides) {
+      for (const o of sl.objects) {
+        nextBase.set(`${o.refId.slidePart}::${o.refId.shapeId}`, {
+          text: o.text ?? "",
+          x: o.x,
+          y: o.y,
+          cx: o.cx,
+          cy: o.cy,
+          rot: o.rot,
+        });
+      }
+    }
+    savedBaselineRef.current = nextBase;
+    setUnsavedHighlightOn(false);
+    setFocusedUnsavedId(null);
+  }, [path, rustSnap]);
+
+  const pptxUnsaved = useMemo(() => {
+    const base = savedBaselineRef.current;
+    const entries: Array<{
+      item: UnsavedChangeItem;
+      slideIndex: number;
+      objKey: string;
+      obj: PptxSessionSnapshot["projection"]["slides"][number]["objects"][number];
+      isNew: boolean;
+      before: { text: string; x: number; y: number; cx: number; cy: number; rot: number } | null;
+    }> = [];
+    const slideSet = new Set<number>();
+    const highlightKeys = new Set<string>();
+    if (!rustSnap || base.size === 0) {
+      return { entries, slideCount: 0, highlightKeys };
+    }
+    rustSnap.projection.slides.forEach((sl, sIdx) => {
+      for (const o of sl.objects) {
+        const compositeKey = `${o.refId.slidePart}::${o.refId.shapeId}`;
+        const prev = base.get(compositeKey) ?? null;
+        const curText = o.text ?? "";
+        const isNew = !prev;
+        const textChanged = !prev || prev.text !== curText;
+        const geomChanged =
+          !prev ||
+          prev.x !== o.x ||
+          prev.y !== o.y ||
+          prev.cx !== o.cx ||
+          prev.cy !== o.cy ||
+          prev.rot !== o.rot;
+        if (!isNew && !textChanged && !geomChanged) continue;
+
+        slideSet.add(sIdx);
+        highlightKeys.add(compositeKey);
+        const ranges = computeAddedRanges(prev?.text ?? "", curText);
+        const addedSnippets = ranges
+          .map((r) => curText.slice(r.start, r.end).trim())
+          .filter(Boolean);
+        const addedCharCount = ranges.reduce(
+          (sum, r) => sum + curText.slice(r.start, r.end).replace(/\s+/g, "").length,
+          0,
+        );
+        const addedText =
+          addedSnippets.length > 0
+            ? addedSnippets.join(" … ").slice(0, 60)
+            : isNew
+              ? `新增对象（${o.name || "元素"}）`
+              : geomChanged && !textChanged
+                ? "位置 / 尺寸已调整"
+                : "文本已删改";
+        entries.push({
+          item: {
+            id: compositeKey,
+            locationLabel: `第 ${sIdx + 1} 页 · ${o.name || "对象"}`,
+            addedText,
+            addedCharCount,
+            revertable: isNew ? o.capabilities.includes("delete") : o.capabilities.includes("edit_text") || o.capabilities.includes("move_resize"),
+          },
+          slideIndex: sIdx,
+          objKey: objectKey(o),
+          obj: o,
+          isNew,
+          before: prev,
+        });
+      }
+    });
+    return { entries, slideCount: slideSet.size, highlightKeys };
+  }, [rustSnap]);
+
+  const focusPptxUnsaved = (id: string) => {
+    const hit = pptxUnsaved.entries.find((e) => e.item.id === id);
+    if (!hit) return;
+    setFocusedUnsavedId(id);
+    if (!unsavedHighlightOn) setUnsavedHighlightOn(true);
+    setActiveIndex(hit.slideIndex);
+    setSelectedKey(hit.objKey);
+  };
+
+  const revertPptxUnsaved = (id?: string) => {
+    const targetId = id ?? focusedUnsavedId;
+    if (!targetId) return;
+    const hit = pptxUnsaved.entries.find((e) => e.item.id === targetId);
+    if (!hit) return;
+    const ops: PptxOp[] = [];
+    if (hit.isNew) {
+      if (hit.obj.capabilities.includes("delete")) {
+        ops.push({ kind: "delete_object", target: hit.obj.refId });
+      }
+    } else if (hit.before) {
+      if (hit.before.text !== (hit.obj.text ?? "") && hit.obj.capabilities.includes("edit_text")) {
+        ops.push({
+          kind: "set_text",
+          target: hit.obj.refId,
+          expectedText: hit.obj.text ?? "",
+          newText: hit.before.text,
+        });
+      }
+      if (
+        (hit.before.x !== hit.obj.x ||
+          hit.before.y !== hit.obj.y ||
+          hit.before.cx !== hit.obj.cx ||
+          hit.before.cy !== hit.obj.cy ||
+          hit.before.rot !== hit.obj.rot) &&
+        hit.obj.capabilities.includes("move_resize")
+      ) {
+        ops.push({
+          kind: "set_geometry",
+          target: hit.obj.refId,
+          x: hit.before.x,
+          y: hit.before.y,
+          cx: hit.before.cx,
+          cy: hit.before.cy,
+          rot: hit.before.rot,
+        });
+      }
+    }
+    if (ops.length > 0) void commitOps(ops);
+  };
+
+  const pptxUnsavedController: UnsavedChangesController = {
+    hasChanges: Boolean(rustSnap?.dirty ?? v2Session?.dirty) || pptxUnsaved.entries.length > 0,
+    highlightEnabled: unsavedHighlightOn,
+    onToggleHighlight: () => setUnsavedHighlightOn((v) => !v),
+    items: pptxUnsaved.entries.map((e) => e.item),
+    focusedId: focusedUnsavedId,
+    summaryText: `${pptxUnsaved.entries.length} 处改动 · 涉及 ${pptxUnsaved.slideCount} 页`,
+    onFocusItem: focusPptxUnsaved,
+    onStep: (delta) => {
+      const list = pptxUnsaved.entries;
+      if (list.length === 0) return;
+      const curIdx = focusedUnsavedId ? list.findIndex((e) => e.item.id === focusedUnsavedId) : -1;
+      const nextIdx = curIdx < 0
+        ? (delta > 0 ? 0 : list.length - 1)
+        : ((curIdx + delta) % list.length + list.length) % list.length;
+      focusPptxUnsaved(list[nextIdx].item.id);
+    },
+    onRevertItem: revertPptxUnsaved,
+    onSave: () => void handleSave(),
+  };
   const logicalH = Math.max(180, emuToPx(slideSize.cy));
   const baseScale = stageViewport
     ? Math.min(1, Math.max(0.3, Math.min((stageViewport.w - 64) / logicalW, (stageViewport.h - 64) / logicalH)))
@@ -631,6 +820,7 @@ export function PptxEditor({ path }: { path: string }) {
         }}
         relPath={path}
         onRibbonOverlayHeightChange={setRibbonOverlayHeight}
+        unsavedChanges={pptxUnsavedController}
         onOpenExternal={async (options) => {
           try {
             const isReveal = options?.target === "reveal";
@@ -874,6 +1064,8 @@ export function PptxEditor({ path }: { path: string }) {
                 slideKey={activeProjSlide?.slidePart ?? safeIndex}
                 canGoPrevSlide={safeIndex > 0}
                 canGoNextSlide={safeIndex < slides.length - 1}
+                unsavedHighlightKeys={unsavedHighlightOn ? pptxUnsaved.highlightKeys : undefined}
+                focusedUnsavedKey={unsavedHighlightOn ? focusedUnsavedId : null}
                 onStepSlide={(delta) => {
                   setActiveIndex((i) => Math.max(0, Math.min(slides.length - 1, i + delta)));
                   setSelectedKey(null);

@@ -145,6 +145,8 @@ export function SlideCanvasStage({
   slideKey,
   canGoPrevSlide = false,
   canGoNextSlide = false,
+  unsavedHighlightKeys,
+  focusedUnsavedKey = null,
   onStepSlide,
   pendingAiCard,
   onSelectKey,
@@ -168,6 +170,8 @@ export function SlideCanvasStage({
   slideKey?: string | number;
   canGoPrevSlide?: boolean;
   canGoNextSlide?: boolean;
+  unsavedHighlightKeys?: ReadonlySet<string>;
+  focusedUnsavedKey?: string | null;
   onStepSlide?: (delta: -1 | 1) => void;
   pendingAiCard?: {
     diffId: string;
@@ -754,11 +758,12 @@ export function SlideCanvasStage({
             const width = Math.max(20, emuToPx(activeBox.cx) * mainScale);
             const height = Math.max(20, emuToPx(activeBox.cy) * mainScale);
             const deg = activeRot ? activeRot / 60000 : 0;
+            const compositeObjKey = `${obj.refId.slidePart}::${obj.refId.shapeId}`;
             const isAiModifiedObj = Boolean(
-              pendingAiCard?.affectedObjectKeys?.includes(
-                `${obj.refId.slidePart}::${obj.refId.shapeId}`,
-              ),
+              pendingAiCard?.affectedObjectKeys?.includes(compositeObjKey),
             );
+            const isUnsavedObj = Boolean(unsavedHighlightKeys?.has(compositeObjKey));
+            const isFocusedUnsavedObj = isUnsavedObj && focusedUnsavedKey === compositeObjKey;
 
             return (
               <div
@@ -808,13 +813,22 @@ export function SlideCanvasStage({
                       : "default",
                   border: isSelected
                     ? "1.5px solid var(--rust, #b45309)"
-                    : isAiModifiedObj
-                      ? "1.5px solid #2563eb"
-                      : "1px dashed transparent",
+                    : isFocusedUnsavedObj
+                      ? "2px solid var(--forest, #15803d)"
+                      : isUnsavedObj
+                        ? "1.5px solid var(--forest, #15803d)"
+                        : isAiModifiedObj
+                          ? "1.5px solid #2563eb"
+                          : "1px dashed transparent",
+                  background: isUnsavedObj && !isEditing
+                    ? (isFocusedUnsavedObj ? "rgba(21, 128, 61, 0.14)" : "rgba(21, 128, 61, 0.08)")
+                    : undefined,
                   boxShadow:
-                    isAiModifiedObj && !isSelected
-                      ? "0 0 0 2px rgba(37, 99, 235, 0.22)"
-                      : undefined,
+                    isFocusedUnsavedObj
+                      ? "0 0 0 2px rgba(21, 128, 61, 0.28)"
+                      : isAiModifiedObj && !isSelected
+                        ? "0 0 0 2px rgba(37, 99, 235, 0.22)"
+                        : undefined,
                   boxSizing: "border-box",
                 }}
               >
