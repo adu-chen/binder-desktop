@@ -575,14 +575,21 @@ describe("DOCX Table Fidelity Regressions (T-P0-01..03, T-P1-01..03)", () => {
     const parsed = await parseDocx(bytes);
     const { doc } = docxModelToPmJson(parsed);
     const nodes = doc.content ?? [];
-    expect(nodes[0]?.attrs?.borderBottom).toBe("1pt solid #4F81BD");
+    // 样式表级底边框由 buildDocxStylesCss 通过 [data-ooxml-style-id="Title"] 承接，不拍平污染 PM own 属性
+    expect(nodes[0]?.attrs?.ooxmlStyleId).toBe("Title");
+    expect(nodes[0]?.attrs?.borderBottom).toBeUndefined();
+    const { buildDocxStylesCss } = await import("./styleRegistry");
+    const stylesCss = buildDocxStylesCss(parsed.styles);
+    expect(stylesCss).toContain('[data-ooxml-style-id="Title"]');
+    expect(stylesCss).toContain("border-bottom:1pt solid #4F81BD");
+    // 直接空段落底边框转 horizontalRule 时完整保留颜色与粗细
     expect(nodes[2]?.type).toBe("horizontalRule");
     expect(nodes[2]?.attrs?.borderBottom).toBe("1.5pt solid #1F4E79");
 
     // 验证编辑器完整 Schema 保留 horizontalRule.borderBottom 属性不丢失
     const schema = getSchema(buildEditorExtensions("full"));
     const pmDoc = schema.nodeFromJSON(doc);
-    expect(pmDoc.child(0).attrs.borderBottom).toBe("1pt solid #4F81BD");
+    expect(pmDoc.child(0).attrs.ooxmlStyleId).toBe("Title");
     expect(pmDoc.child(2).attrs.borderBottom).toBe("1.5pt solid #1F4E79");
   });
 });

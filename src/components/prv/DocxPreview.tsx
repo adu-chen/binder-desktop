@@ -31,6 +31,12 @@ import {
   type TableStyleDisplay,
   type SectionInfo,
 } from "./docxEngineBridge";
+import {
+  formatParaBorderCss,
+  resolveEffectiveParaBorderSide,
+  resolveEffectiveParaShading,
+  resolveTableDisplayWidthCss,
+} from "../../docxEngine/styleCascadeResolver";
 import type {
   TableModel,
   TableCell,
@@ -751,9 +757,7 @@ function DocxTableView({
   const tableMarginRight =
     table.align === "center" ? "auto" : table.align === "right" ? 0 : undefined;
 
-  const fixedTotalPx = !table.widthPct && table.fixedLayout && table.colWidthsTwips?.length
-    ? twipsToPx(table.colWidthsTwips.reduce((sum, w) => sum + w, 0))
-    : 0;
+  const tableWidthCss = resolveTableDisplayWidthCss(table, twipsToPx);
 
   return (
     <table
@@ -763,7 +767,7 @@ function DocxTableView({
         borderCollapse: hasCellSpacing ? "separate" : "collapse",
         borderSpacing: hasCellSpacing ? `${twipsToPx((table.cellSpacingTwips ?? 0) * 2)}px` : undefined,
         direction: table.bidiVisual ? "rtl" : undefined,
-        width: table.widthPct ? `${table.widthPct}%` : fixedTotalPx > 0 ? `${fixedTotalPx}px` : "100%",
+        width: tableWidthCss,
         tableLayout: table.colWidthsPct?.length || table.colWidthsTwips?.length ? "fixed" : "auto",
         margin: startRow > 0 ? "0 0 8px" : "6px 0 10px",
         marginLeft: tableMarginLeft,
@@ -1202,25 +1206,12 @@ function DocxBlockView({
       styleDisp?.indentFirstLineTwips ??
       (markerInfo?.hanging ? -markerInfo.hanging : markerInfo?.firstLine ?? 0);
 
-  const shadingBg = normalizeHexColor(fmt?.shadingDisplay ?? fmt?.shadingFill ?? styleDisp?.shadingFill);
-  const resolveParaBorderSide = (side: "t" | "r" | "b" | "l") => {
-    if (fmt?.borderReset?.includes(side)) return undefined;
-    const direct = fmt?.borderLines?.[side];
-    if (direct) return direct;
-    if (fmt?.borders?.includes(side)) {
-      return {
-        szPt: fmt.borderStyle?.szEighths ? fmt.borderStyle.szEighths / 8 : 0.75,
-        color: fmt.borderStyle?.color,
-      };
-    }
-    return styleDisp?.borderSides?.[side];
-  };
-  const bdrTop = resolveParaBorderSide("t");
-  const bdrRight = resolveParaBorderSide("r");
-  const bdrBottom = resolveParaBorderSide("b");
-  const bdrLeft = resolveParaBorderSide("l");
-  const fmtBorderCss = (b: { szPt?: number; color?: string } | null | undefined) =>
-    b ? `${b.szPt ?? 0.75}pt solid ${normalizeHexColor(b.color) ?? "#595959"}` : undefined;
+  const shadingBg = resolveEffectiveParaShading(fmt, styleDisp) ?? undefined;
+  const bdrTop = resolveEffectiveParaBorderSide(fmt, styleDisp, "t");
+  const bdrRight = resolveEffectiveParaBorderSide(fmt, styleDisp, "r");
+  const bdrBottom = resolveEffectiveParaBorderSide(fmt, styleDisp, "b");
+  const bdrLeft = resolveEffectiveParaBorderSide(fmt, styleDisp, "l");
+  const fmtBorderCss = formatParaBorderCss;
   const isQuoteStyle = /^(quote|intensequote|blocktext|blockquote)$/i.test(block.styleId ?? "");
   const effectiveBorderLeft = fmtBorderCss(bdrLeft) ?? (isQuoteStyle ? "3px solid #94a3b8" : undefined);
   const hasBoxBorders = Boolean(bdrTop && bdrBottom && (bdrLeft || bdrRight));

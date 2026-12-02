@@ -3,6 +3,18 @@ export { deobfuscateOdttf, isSfnt, parseFontTable, readEmbeddedFonts } from './f
 export { decodeEntities } from './parse-xml-text'
 export { parseDocx, styleRunFormat, type ParseExtras } from './parse'
 export {
+  DOCX_STYLE_RENDER_POLICY,
+  formatParaBorderCss,
+  normalizeOoxmlHex,
+  resolveDirectParaBorderSide,
+  resolveEffectiveParaBorderSide,
+  resolveEffectiveParaShading,
+  resolveStyleDisplayCssDecls,
+  resolveTableDisplayWidthCss,
+  type ParaBorderSide,
+  type StyleDisplayCssProjection,
+} from './styleCascadeResolver'
+export {
   BINDER_ANCHORS_PART_PATH,
   W14_NAMESPACE,
   allocateUniqueNonParaBlockId,

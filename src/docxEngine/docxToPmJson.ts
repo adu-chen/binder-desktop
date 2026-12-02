@@ -11,6 +11,7 @@ import type {
 } from "./types";
 import { decodeFnPlotSpecFromAlt, decodeVisualAssetMetaFromAlt } from "../components/ed/extensions/ResizableImage";
 import { ommlToLatex } from "./math";
+import { formatParaBorderCss, resolveDirectParaBorderSide } from "./styleCascadeResolver";
 import {
   allocateUniqueImageId,
   allocateUniqueNonParaBlockId,
@@ -1066,24 +1067,12 @@ function buildParaAttrs(
     if (format.pageBreakBefore) attrs.pageBreakBefore = "before";
     if (format.tabStops?.length) attrs.ooxmlTabs = format.tabStops;
   }
-  // 段落底边框：先取直接 pBdr（受 format.borders 门控，避免 Callout 内段剥离 borders 后重复透传），再按与 DocxPreview 一致的级联继承 styles.xml（如 Title 样式底线）
-  if (!format?.borderReset?.includes("b")) {
-    const hasDirectBottom = Boolean(format?.borders?.includes("b"));
-    const directB = hasDirectBottom ? format?.borderLines?.b : undefined;
-    const inheritedB = extra?.styleDisplay?.borderSides?.b;
-    if (directB) {
-      const szPt = directB.szPt ?? 0.75;
-      const bColor = normalizeHex(directB.color) ?? "#94A3B8";
-      attrs.borderBottom = `${szPt}pt solid ${bColor}`;
-    } else if (hasDirectBottom) {
-      const szPt = format?.borderStyle?.szEighths ? format.borderStyle.szEighths / 8 : 0.75;
-      const bColor = normalizeHex(format?.borderStyle?.color) ?? "#94A3B8";
-      attrs.borderBottom = `${szPt}pt solid ${bColor}`;
-    } else if (inheritedB) {
-      const szPt = inheritedB.szPt ?? 0.75;
-      const bColor = normalizeHex(inheritedB.color) ?? "#595959";
-      attrs.borderBottom = `${szPt}pt solid ${bColor}`;
-    }
+  // 段落底边框：仅提取节点自有（direct）pBdr，避免把 styles.xml（如 Title 底线）拍平污染 PM own 属性；
+  // 命名样式表级底边框统一由 buildDocxStylesCss 通过 [data-ooxml-style-id] 承接展示。
+  const directBottom = resolveDirectParaBorderSide(format, "b");
+  const directBottomCss = formatParaBorderCss(directBottom, "#94A3B8");
+  if (directBottomCss) {
+    attrs.borderBottom = directBottomCss;
   }
   return attrs;
 }

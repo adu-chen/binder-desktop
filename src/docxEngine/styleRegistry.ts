@@ -1,5 +1,9 @@
 import type { Editor } from "@tiptap/core";
 import type { SectionInfo, StyleInfo } from "./types";
+import {
+  DOCX_STYLE_RENDER_POLICY,
+  resolveStyleDisplayCssDecls,
+} from "./styleCascadeResolver";
 
 export type BuiltinStyleId =
   | "Normal"
@@ -296,11 +300,6 @@ function escapeCssAttrVal(val: string): string {
   return val.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
-function isQuoteStyleName(name: string): boolean {
-  const norm = name.toLowerCase().replace(/[\s_-]+/g, "");
-  return norm === "quote" || norm === "intensequote" || norm === "blocktext" || norm === "blockquote";
-}
-
 function ooxmlBorderValToCss(val: string | undefined): string {
   const v = (val ?? "single").toLowerCase();
   if (v === "double" || v.includes("thinthick") || v.includes("thickthin")) return "double";
@@ -399,37 +398,53 @@ export function buildDocxStylesCss(
           rules.push(`${tblAny} tr:first-child > th,${tblAny} tr:first-child > td{${frShared.join(";")};}`);
         }
       }
+      if (td.lastRow) {
+        const lrLight: string[] = [];
+        const lrShared: string[] = [];
+        const lrFill = td.lastRow.fill ? normalizeHex6(td.lastRow.fill) : null;
+        const lrColor = td.lastRow.color ? normalizeHex6(td.lastRow.color) : null;
+        if (lrFill) lrLight.push(`background-color:#${lrFill}`);
+        if (lrColor) lrLight.push(`color:#${lrColor}`);
+        if (td.lastRow.bold === true) lrShared.push("font-weight:700");
+        if (lrLight.length) rules.push(`${tblLight} tr:last-child > td{${lrLight.join(";")};}`);
+        if (lrShared.length) rules.push(`${tblAny} tr:last-child > td{${lrShared.join(";")};}`);
+      }
+      if (td.firstCol) {
+        const fcLight: string[] = [];
+        const fcShared: string[] = [];
+        const fcFill = td.firstCol.fill ? normalizeHex6(td.firstCol.fill) : null;
+        const fcColor = td.firstCol.color ? normalizeHex6(td.firstCol.color) : null;
+        if (fcFill) fcLight.push(`background-color:#${fcFill}`);
+        if (fcColor) fcLight.push(`color:#${fcColor}`);
+        if (td.firstCol.bold === true) fcShared.push("font-weight:700");
+        if (fcLight.length) rules.push(`${tblLight} tr > td:first-child{${fcLight.join(";")};}`);
+        if (fcShared.length) rules.push(`${tblAny} tr > td:first-child{${fcShared.join(";")};}`);
+      }
+      if (td.lastCol) {
+        const lcLight: string[] = [];
+        const lcShared: string[] = [];
+        const lcFill = td.lastCol.fill ? normalizeHex6(td.lastCol.fill) : null;
+        const lcColor = td.lastCol.color ? normalizeHex6(td.lastCol.color) : null;
+        if (lcFill) lcLight.push(`background-color:#${lcFill}`);
+        if (lcColor) lcLight.push(`color:#${lcColor}`);
+        if (td.lastCol.bold === true) lcShared.push("font-weight:700");
+        if (lcLight.length) rules.push(`${tblLight} tr > td:last-child{${lcLight.join(";")};}`);
+        if (lcShared.length) rules.push(`${tblAny} tr > td:last-child{${lcShared.join(";")};}`);
+      }
+      if (td.paraJc && td.paraJc !== "left") {
+        const mappedJc = td.paraJc === "both" ? "justify" : td.paraJc;
+        rules.push(`${tblAny} td p,${tblAny} th p{text-align:${mappedJc};}`);
+      }
       continue;
     }
     if (style.type !== "paragraph" || !style.display) continue;
     const d = style.display;
     const esc = escapeCssAttrVal(style.styleId);
-    const lightDecls: string[] = [];
-    const sharedDecls: string[] = [];
-
-    const colorHex = d.color && d.color !== "auto" ? normalizeHex6(d.color) : null;
-    if (colorHex) lightDecls.push(`color:#${colorHex}`);
-    if (d.italic === true) sharedDecls.push("font-style:italic");
-    else if (d.italic === false) sharedDecls.push("font-style:normal");
-    if (d.bold === true) sharedDecls.push("font-weight:700");
-    else if (d.bold === false) sharedDecls.push("font-weight:400");
-    const isNonNormalStyle =
-      Boolean(style.headingLevel) ||
-      (!style.isDefault && style.styleId.toLowerCase() !== "normal");
-    if (isNonNormalStyle && typeof d.sizeHalfPoints === "number" && d.sizeHalfPoints > 0) {
-      sharedDecls.push(`font-size:${(d.sizeHalfPoints / 2).toFixed(1)}pt`);
-    }
-    if (d.align && d.align !== "left") {
-      sharedDecls.push(`text-align:${d.align}`);
-    }
-    if (d.underline && d.strike) sharedDecls.push("text-decoration:underline line-through");
-    else if (d.underline) sharedDecls.push("text-decoration:underline");
-    else if (d.strike) sharedDecls.push("text-decoration:line-through");
-    if (d.caps === "all") sharedDecls.push("text-transform:uppercase");
-    else if (d.caps === "small") sharedDecls.push("font-variant:small-caps");
+    // 统一经 styleCascadeResolver 投影段落样式表规则（含四边 pBdr、底纹、字号、字体、段距、缩进与深浅模式边界）
+    const { lightDecls, sharedDecls, isQuoteStyle } = resolveStyleDisplayCssDecls(style);
 
     if (lightDecls.length) {
-      rules.push(`.editor-paper:not(.ed-dark-page) .ProseMirror [data-ooxml-style-id="${esc}"]{${lightDecls.join(";")};}`);
+      rules.push(`${DOCX_STYLE_RENDER_POLICY.lightPageScopeSelector} .ProseMirror [data-ooxml-style-id="${esc}"]{${lightDecls.join(";")};}`);
     }
     if (sharedDecls.length) {
       rules.push(`.editor-paper .ProseMirror [data-ooxml-style-id="${esc}"]{${sharedDecls.join(";")};}`);
@@ -437,7 +452,7 @@ export function buildDocxStylesCss(
 
     const leftBdr = d.borderSides?.l;
     const shadingHex = d.shadingFill ? normalizeHex6(d.shadingFill) : null;
-    if (leftBdr || isQuoteStyleName(style.name)) {
+    if (isQuoteStyle) {
       const bqShared: string[] = [];
       const bqLight: string[] = [];
       if (leftBdr) {
