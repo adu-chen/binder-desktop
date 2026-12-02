@@ -4,6 +4,15 @@ import { uploadByok, listPresetModels, byokListProviders, byokDeleteKey, type By
 
 const PROVIDERS = ["deepseek", "openai", "anthropic", "gemini"];
 
+function providerBadgeCode(provider: string): string {
+  const p = provider.trim().toLowerCase();
+  if (p === "deepseek") return "DS";
+  if (p === "openai") return "OA";
+  if (p === "anthropic") return "AN";
+  if (p === "gemini") return "GM";
+  return (provider.trim().slice(0, 2) || "AI").toUpperCase();
+}
+
 /** 四类 agent 能力展示项（REQ-AG-006 / BR-AG-DATA-007）。 */
 const CAPABILITY_ITEMS: { cap: AgentCapability; label: string }[] = [
   { cap: "autocomplete", label: "辅助续写" },
@@ -16,28 +25,26 @@ const FOLLOW_GLOBAL = "__follow_global__";
 
 /**
  * 模型配置界面（MODEL-CONFIG-01 演进，PI-AG-UI-01 入口）。
- * 四块：已配置模型（预设/BYOK 分组，选择/删除）、添加模型（BYOK 来源）、
- * Provider 密钥（BYOK 上送）、能力模型偏好（四类能力各自跟随全局或显式指定，BR-AG-DATA-007）。
+ * 五块：预设模型（仅显示后台已实际配置 API 的模型）、我的自定义模型（BYOK，立即同步至输入框选择列表）、
+ * 添加模型（BYOK 来源）、Provider 密钥（BYOK 上送）、能力模型偏好（BR-AG-DATA-007）。
  * 密钥零残留：仅一次性经后端 byok_upload 送网关代持，客户端不保存不回显（X-FORBID-001）。
- * 债务（A 类）：完整设置体系与模型能力探测延后续批。
  */
 export function ModelConfig({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const { models, selectedKey, capabilityPref } = useModelStore();
   const [provider, setProvider] = useState(PROVIDERS[0]);
   const [modelName, setModelName] = useState("");
   const [label, setLabel] = useState("");
+  const [addStatus, setAddStatus] = useState("");
   const [byokProvider, setByokProvider] = useState(PROVIDERS[0]);
   const [byokKey, setByokKey] = useState("");
   const [byokStatus, setByokStatus] = useState("");
   const [presetStatus, setPresetStatus] = useState("");
   const [byokProviders, setByokProviders] = useState<ByokProviderStatus[]>([]);
 
-  // 挂载时拉取云端预设清单并入注册表（TERM-AG-010 / BR-AG-DATA-006）与已配置 BYOK 状态（脱敏）。
-  useEffect(() => {
-    let cancelled = false;
-    void listPresetModels()
+  const syncPresetFromGateway = (isCancelled?: () => boolean) =>
+    listPresetModels()
       .then((list) => {
-        if (cancelled) return;
+        if (isCancelled?.()) return;
         if (list.length) {
           modelStore.mergePresetModels(
             list.map((m) => ({
@@ -50,14 +57,19 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
               ...(m.capabilities ? { capabilities: m.capabilities } : {}),
             })),
           );
-          setPresetStatus(`已同步 ${list.length} 个预设模型`);
+          setPresetStatus(`已同步 ${list.length} 个后台可用预设模型`);
         } else {
-          setPresetStatus("预设清单为空（dev GW 未运行？）");
+          setPresetStatus("当前仅显示本地已启用的默认模型（dev GW 未配置额外预设）");
         }
       })
       .catch(() => {
-        if (!cancelled) setPresetStatus("预设清单拉取失败（dev GW 不可达）");
+        if (!isCancelled?.()) setPresetStatus("使用本地可用预设清单（dev GW 未连接）");
       });
+
+  // 挂载时拉取云端预设清单并入注册表（TERM-AG-010 / BR-AG-DATA-006）与已配置 BYOK 状态（脱敏）。
+  useEffect(() => {
+    let cancelled = false;
+    void syncPresetFromGateway(() => cancelled);
     void byokListProviders()
       .then((providers) => {
         if (!cancelled) setByokProviders(providers);
@@ -78,14 +90,18 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
 
   const presetModels = models.filter((m) => m.source === "preset");
   const byokModels = models.filter((m) => m.source === "byok");
+  const configuredByokSet = new Set(byokProviders.map((p) => p.provider.toLowerCase()));
+  const configuredPresetProviderSet = new Set(presetModels.map((m) => m.provider.toLowerCase()));
 
   const add = () => {
     const m = modelName.trim();
     if (!m) return;
+    const displayLabel = label.trim() || m;
     // 手动添加默认为 BYOK 来源（用户自带密钥模型；预设清单由云端下发，BR-AG-DATA-006）。
-    modelStore.addModel({ provider, model: m, label: label.trim() || m, source: "byok" });
+    modelStore.addModel({ provider, model: m, label: displayLabel, source: "byok" });
     setModelName("");
     setLabel("");
+    setAddStatus(`✓ 已添加「${displayLabel}」，并同步到输入框选择列表`);
   };
 
   const saveByok = async () => {
@@ -100,6 +116,7 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
       } catch {
         // 刷新列表失败时保留已有视图，不清空已配置状态。
       }
+      void syncPresetFromGateway();
     } catch (e) {
       const err = e as { code?: string; message?: string; reauth_required?: boolean };
       setByokStatus(
@@ -110,11 +127,12 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
     }
   };
 
-  const removeByok = async (provider: string) => {
+  const removeByok = async (targetProvider: string) => {
     try {
-      await byokDeleteKey(provider);
-      setByokProviders((prev) => prev.filter((p) => p.provider !== provider));
-      setByokStatus(`✓ ${provider} 密钥已删除`);
+      await byokDeleteKey(targetProvider);
+      setByokProviders((prev) => prev.filter((p) => p.provider !== targetProvider));
+      setByokStatus(`✓ ${targetProvider} 密钥已删除`);
+      void syncPresetFromGateway();
     } catch (e) {
       const err = e as { code?: string; message?: string; reauth_required?: boolean };
       setByokStatus(
@@ -127,6 +145,7 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
 
   const renderModelRow = (m: (typeof models)[number]) => {
     const key = modelKey(m);
+    const isSelected = selectedKey === key;
     const ctxWindow = typeof m.limits?.contextWindow === "number" ? m.limits.contextWindow : null;
     const hasVision = m.capabilities?.vision === true;
     const hasReasoning = typeof m.capabilities?.reasoning === "string" && m.capabilities.reasoning !== "none";
@@ -134,24 +153,46 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
       ctxWindow ? `${Math.round(ctxWindow / 1000)}K` : null,
       hasVision ? "视觉" : null,
       hasReasoning ? "推理" : null,
-    ].filter(Boolean);
+    ].filter(Boolean) as string[];
+    const needsByokKey =
+      m.source === "byok"
+      && !configuredByokSet.has(m.provider.toLowerCase())
+      && !configuredPresetProviderSet.has(m.provider.toLowerCase());
     return (
-      <div key={key} className="modelcfg-row">
+      <div key={key} className={`modelcfg-row${isSelected ? " is-selected" : ""}`}>
         <button
-          className={`modelcfg-pick${selectedKey === key ? " selected" : ""}`}
+          type="button"
+          className={`modelcfg-pick${isSelected ? " selected" : ""}`}
           onClick={() => modelStore.select(key)}
         >
-          {selectedKey === key ? "✓ " : ""}
-          {m.label}
-          {m.source === "byok" && <span className="label modelcfg-src">BYOK</span>}
-          {capBadges.length > 0 && <span className="label modelcfg-cap">{capBadges.join(" · ")}</span>}
-          <span className="label modelcfg-key">{key}</span>
+          <span className="modelcfg-provider-tag" aria-hidden="true">
+            {providerBadgeCode(m.provider)}
+          </span>
+          <span className="modelcfg-pick-main">
+            <span className="modelcfg-pick-top">
+              <span className="modelcfg-pick-label">{m.label}</span>
+              {m.source === "byok" && <span className="modelcfg-src">BYOK</span>}
+              {capBadges.map((b) => (
+                <span key={b} className="modelcfg-cap">{b}</span>
+              ))}
+              {needsByokKey && (
+                <span className="modelcfg-warn-pill" title={`请在下方配置 ${m.provider} 密钥后使用`}>
+                  待配密钥
+                </span>
+              )}
+            </span>
+            <span className="modelcfg-key">{key}</span>
+          </span>
+          {isSelected && (
+            <span className="modelcfg-default-tag">全局默认</span>
+          )}
         </button>
         <button
+          type="button"
           className="ghost modelcfg-del"
           onClick={() => modelStore.removeModel(key)}
           disabled={models.length <= 1}
-          title={models.length <= 1 ? "至少保留一个模型" : "删除"}
+          title={models.length <= 1 ? "至少保留一个模型" : "删除此模型"}
         >
           删除
         </button>
@@ -197,57 +238,101 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
   };
 
   const body = (
-    <>
+    <div className="modelcfg-stack">
       {!models.some((model) => modelKey(model) === selectedKey) && (
-        <p role="alert">全局所选模型 {selectedKey} 不可用；依赖全局的能力不会自动切换模型。</p>
+        <p className="modelcfg-alert" role="alert">
+          全局所选模型 {selectedKey} 不可用；依赖全局的能力不会自动切换模型。
+        </p>
       )}
 
-        <div className="modelcfg-sec">
-          <span className="label">已配置模型 · 预设</span>
-          {presetStatus && <p className="muted modelcfg-note">{presetStatus}</p>}
+      <section className="modelcfg-card">
+        <div className="modelcfg-card-hd">
+          <div>
+            <h3 className="modelcfg-card-title">可用预设模型</h3>
+            <p className="modelcfg-card-desc">
+              仅显示后台已实际配置 API 密钥的预设模型；后续后台接入其他厂商密钥后将自动下发并显示。
+            </p>
+          </div>
+          {presetStatus && <span className="modelcfg-status-pill">{presetStatus}</span>}
+        </div>
+        <div className="modelcfg-card-body">
           {presetModels.length ? (
             presetModels.map(renderModelRow)
           ) : (
-            <p className="muted modelcfg-note">无预设模型（清单由云端下发，待拉取）。</p>
+            <p className="muted modelcfg-note">暂无可用预设模型，请检查网关密钥配置或添加下方 BYOK 模型。</p>
           )}
-          <span className="label modelcfg-group-gap">已配置模型 · BYOK</span>
+        </div>
+      </section>
+
+      <section className="modelcfg-card">
+        <div className="modelcfg-card-hd">
+          <div>
+            <h3 className="modelcfg-card-title">我的自定义模型（BYOK）</h3>
+            <p className="modelcfg-card-desc">
+              此处添加的模型会直接同步至对话框底部的模型选择列表。
+            </p>
+          </div>
+          <span className="modelcfg-count-pill">{byokModels.length} 项</span>
+        </div>
+        <div className="modelcfg-card-body">
           {byokModels.length ? (
             byokModels.map(renderModelRow)
           ) : (
-            <p className="muted modelcfg-note">无 BYOK 模型，可在下方添加。</p>
+            <p className="muted modelcfg-note">尚未添加自定义模型，可在下方添加并配置 Provider 密钥。</p>
           )}
-        </div>
 
-        <div className="modelcfg-sec">
-          <span className="label">添加模型（BYOK）</span>
-          <div className="modelcfg-form">
-            <select className="byok-provider" value={provider} onChange={(e) => setProvider(e.target.value)}>
-              {PROVIDERS.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
-            <input
-              className="byok-input"
-              placeholder="模型 ID（如 deepseek-chat）"
-              value={modelName}
-              onChange={(e) => setModelName(e.target.value)}
-            />
-            <input
-              className="byok-input modelcfg-label-input"
-              placeholder="显示名（可选）"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-            />
-            <button onClick={add} disabled={!modelName.trim()}>
-              添加
-            </button>
+          <div className="modelcfg-subbox">
+            <span className="modelcfg-subbox-title">添加模型</span>
+            <div className="modelcfg-form">
+              <select
+                className="byok-provider"
+                aria-label="自定义模型提供商"
+                value={provider}
+                onChange={(e) => {
+                  setProvider(e.target.value);
+                  setAddStatus("");
+                }}
+              >
+                {PROVIDERS.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="byok-input"
+                placeholder="模型 ID（如 gpt-4o / claude-sonnet-4-6）"
+                value={modelName}
+                onChange={(e) => {
+                  setModelName(e.target.value);
+                  setAddStatus("");
+                }}
+              />
+              <input
+                className="byok-input modelcfg-label-input"
+                placeholder="显示名（可选）"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+              />
+              <button type="button" className="modelcfg-primary-btn" onClick={add} disabled={!modelName.trim()}>
+                添加
+              </button>
+            </div>
+            {addStatus && <p className="modelcfg-ok-note">{addStatus}</p>}
           </div>
         </div>
+      </section>
 
-        <div className="modelcfg-sec">
-          <span className="label">Provider 密钥（BYOK）</span>
+      <section className="modelcfg-card">
+        <div className="modelcfg-card-hd">
+          <div>
+            <h3 className="modelcfg-card-title">Provider API 密钥（BYOK）</h3>
+            <p className="modelcfg-card-desc">
+              密钥仅一次性送网关安全代持，不在本地保存、不回显（X-FORBID-001）。
+            </p>
+          </div>
+        </div>
+        <div className="modelcfg-card-body">
           <div className="modelcfg-form">
             <select className="byok-provider" value={byokProvider} onChange={(e) => setByokProvider(e.target.value)}>
               {PROVIDERS.map((p) => (
@@ -263,37 +348,45 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
               value={byokKey}
               onChange={(e) => setByokKey(e.target.value)}
             />
-            <button onClick={() => void saveByok()} disabled={!byokKey.trim()}>
-              保存
+            <button type="button" className="modelcfg-primary-btn" onClick={() => void saveByok()} disabled={!byokKey.trim()}>
+              保存密钥
             </button>
             {byokStatus && <span className="byok-status">{byokStatus}</span>}
           </div>
-          <p className="muted modelcfg-note">密钥仅一次性送网关代持，不在本地保存、不回显（X-FORBID-001）。</p>
-        </div>
 
-        {byokProviders.length > 0 && (
-          <div className="modelcfg-sec">
-            <span className="label">已配置 BYOK Provider</span>
-            {byokProviders.map((p) => (
-              <div key={p.provider} className="modelcfg-row">
-                <span className="modelcfg-pick-readonly">
-                  {p.provider}
-                  <span className="label modelcfg-key">{p.key_preview}</span>
-                </span>
-                <button className="ghost modelcfg-del" onClick={() => void removeByok(p.provider)}>
-                  删除
-                </button>
-              </div>
-            ))}
+          {byokProviders.length > 0 && (
+            <div className="modelcfg-byok-list">
+              <span className="label">已配置 BYOK Provider</span>
+              {byokProviders.map((p) => (
+                <div key={p.provider} className="modelcfg-row">
+                  <span className="modelcfg-pick-readonly">
+                    <span>{p.provider}</span>
+                    <span className="label modelcfg-key">{p.key_preview}</span>
+                  </span>
+                  <button type="button" className="ghost modelcfg-del" onClick={() => void removeByok(p.provider)}>
+                    删除
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="modelcfg-card">
+        <div className="modelcfg-card-hd">
+          <div>
+            <h3 className="modelcfg-card-title">能力模型偏好（BR-AG-DATA-007）</h3>
+            <p className="modelcfg-card-desc">
+              各项默认跟随全局默认模型；可单独指定后独立生效（辅助续写 / 局部修改 / 代理编辑 / 代理构建）。
+            </p>
           </div>
-        )}
-
-        <div className="modelcfg-sec">
-          <span className="label">能力模型偏好（BR-AG-DATA-007）</span>
-          {CAPABILITY_ITEMS.map(renderCapabilityRow)}
-          <p className="muted modelcfg-note">各项默认跟随全局默认模型；可单独指定后独立生效（辅助续写/局部修改/代理编辑/代理构建）。</p>
         </div>
-    </>
+        <div className="modelcfg-card-body">
+          {CAPABILITY_ITEMS.map(renderCapabilityRow)}
+        </div>
+      </section>
+    </div>
   );
 
   if (embedded) {

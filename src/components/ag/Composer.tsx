@@ -825,46 +825,59 @@ export function Composer() {
                     </div>
                   )}
                   <div className="cbar-pop-list">
-                    {models.map((m) => {
-                      const key = modelKey(m);
-                      const isSelected = agentModelKey === key;
-                      const badges = modelCapabilityBadges(m);
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={isSelected}
-                          className={`cbar-pop-item${isSelected ? " selected" : ""}`}
-                          onClick={() => {
-                            modelStore.setCapabilityPref("agentEdit", { mode: "explicit", modelKey: key });
-                            setModelError("");
-                            setModelPop(false);
-                          }}
-                        >
-                          <span className="cbar-pop-provider" aria-hidden="true">
-                            {providerShortTag(m.provider)}
-                          </span>
-                          <span className="cbar-pop-main">
-                            <span className="cbar-pop-top">
-                              <span className="cbar-pop-label">{m.label}</span>
-                              {m.source === "byok" && <span className="cbar-pop-src">BYOK</span>}
-                              {badges.map((badge) => (
-                                <span key={badge} className="cbar-pop-badge">{badge}</span>
-                              ))}
+                    {(() => {
+                      const availablePresets = models.filter((m) => m.source !== "byok");
+                      const customByok = models.filter((m) => m.source === "byok");
+                      const renderOption = (m: ModelOption) => {
+                        const key = modelKey(m);
+                        const isSelected = agentModelKey === key;
+                        const badges = modelCapabilityBadges(m);
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={isSelected}
+                            className={`cbar-pop-item${isSelected ? " selected" : ""}`}
+                            onClick={() => {
+                              modelStore.setCapabilityPref("agentEdit", { mode: "explicit", modelKey: key });
+                              setModelError("");
+                              setModelPop(false);
+                            }}
+                          >
+                            <span className="cbar-pop-provider" aria-hidden="true">
+                              {providerShortTag(m.provider)}
                             </span>
-                            <span className="cbar-pop-hint">{key}</span>
-                          </span>
-                          <span className="cbar-pop-check" aria-hidden="true">
-                            {isSelected ? (
-                              <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
-                                <path d="M3.5 8.3l3 3 6-6.3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-                              </svg>
-                            ) : null}
-                          </span>
-                        </button>
+                            <span className="cbar-pop-main">
+                              <span className="cbar-pop-top">
+                                <span className="cbar-pop-label">{m.label}</span>
+                                {m.source === "byok" && <span className="cbar-pop-src">BYOK</span>}
+                                {badges.map((badge) => (
+                                  <span key={badge} className="cbar-pop-badge">{badge}</span>
+                                ))}
+                              </span>
+                              <span className="cbar-pop-hint">{key}</span>
+                            </span>
+                            <span className="cbar-pop-check" aria-hidden="true">
+                              {isSelected ? (
+                                <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                                  <path d="M3.5 8.3l3 3 6-6.3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                                </svg>
+                              ) : null}
+                            </span>
+                          </button>
+                        );
+                      };
+                      return (
+                        <>
+                          {availablePresets.map(renderOption)}
+                          {customByok.length > 0 && (
+                            <div className="cbar-pop-group-label">我的自定义模型</div>
+                          )}
+                          {customByok.map(renderOption)}
+                        </>
                       );
-                    })}
+                    })()}
                   </div>
                   <div className="cbar-pop-foot">
                     <button
@@ -878,7 +891,7 @@ export function Composer() {
                       <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                         <path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
                       </svg>
-                      <span>管理与添加模型</span>
+                      <span>添加或管理模型</span>
                     </button>
                   </div>
                 </div>

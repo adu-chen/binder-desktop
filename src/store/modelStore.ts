@@ -76,7 +76,7 @@ const UNCONFIGURED_LEGACY_PRESET_KEYS = new Set([
 
 const LS_MODELS = "binder.ag.models";
 const LS_MODELS_REV = "binder.ag.models.rev";
-const MODELS_CATALOG_REV = "2";
+const MODELS_CATALOG_REV = "4";
 const LS_SELECTED = "binder.ag.model.selected";
 const LS_CAPABILITY_PREF = "binder.ag.model.capability";
 
@@ -99,7 +99,8 @@ function loadModels(): { models: ModelOption[]; migratedLegacy: boolean } {
       .map((m) => ({ ...m, source: (m.source === "byok" ? "byok" : "preset") as ModelOption["source"] }))
       .filter((m) => {
         if (!shouldPruneLegacy) return true;
-        if (m.source === "preset" && !m.driver && UNCONFIGURED_LEGACY_PRESET_KEYS.has(modelKey(m))) {
+        // 清理历代版本缓存下来的未配置 API 预设项（含曾经从旧版 /models 拉取并带 driver 落盘的缓存）。
+        if (m.source === "preset" && UNCONFIGURED_LEGACY_PRESET_KEYS.has(modelKey(m))) {
           return false;
         }
         return true;

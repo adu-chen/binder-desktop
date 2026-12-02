@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { modelStore } from "../../store/modelStore";
 import { SettingsModal } from "./SettingsModal";
 
 afterEach(cleanup);
@@ -49,5 +50,22 @@ describe("SettingsModal", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("预设模型默认仅含 DeepSeek；添加自定义 BYOK 模型后立即同步到模型列表", () => {
+    modelStore.resetForTest();
+    render(<SettingsModal onClose={vi.fn()} />);
+
+    expect(screen.queryByText("GPT-4o mini")).toBeNull();
+    expect(screen.getByText("deepseek/deepseek-chat")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("自定义模型提供商"), { target: { value: "openai" } });
+    fireEvent.change(screen.getByPlaceholderText(/模型 ID/), { target: { value: "gpt-4o" } });
+    fireEvent.change(screen.getByPlaceholderText(/显示名/), { target: { value: "GPT-4o（自带）" } });
+    fireEvent.click(screen.getByRole("button", { name: "添加" }));
+
+    expect(screen.getByText("GPT-4o（自带）")).toBeTruthy();
+    expect(modelStore.getSnapshot().models.some((m) => m.provider === "openai" && m.model === "gpt-4o" && m.source === "byok")).toBe(true);
+    modelStore.removeModel("openai/gpt-4o");
   });
 });
