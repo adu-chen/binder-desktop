@@ -1333,6 +1333,137 @@ describe("DOCX 2.0 Phase 6: saveDocxDocument 零 HTML 外科热路径与冲突�
       clearDocxV2Session(relPath);
     }
   });
+
+  it("脏态 BDocx 会话快照恢复时同步水合 word/comments.xml 与 footnotes（避免正文有批注高亮但面板显示 0）", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { clearDocxV2Session, getDocxV2Comments, getDocxV2Session } = await import("../docxEngine/v2SessionStore");
+    const { restoreSessionSnapshots } = await import("./edService");
+
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/><Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/document.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:commentRangeStart w:id="1"/><w:r><w:t>关键条款</w:t></w:r><w:commentRangeEnd w:id="1"/><w:r><w:commentReference w:id="1"/></w:r></w:p><w:sectPr/></w:body></w:document>',
+    );
+    zip.file(
+      "word/comments.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:comment w:id="1" w:author="法务部" w:date="2026-11-29T09:00:00Z"><w:p><w:r><w:t>请核对交付周期</w:t></w:r></w:p></w:comment></w:comments>',
+    );
+    zip.file(
+      "word/footnotes.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:r><w:t>数据口径截止至年末</w:t></w:r></w:p></w:footnote></w:footnotes>',
+    );
+    const bytesBase64 = await zip.generateAsync({ type: "base64" });
+
+    const relPath = "dirty-comments-restore.draft.docx";
+    const dirtyPmContent = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { blockId: "b_p_1" },
+          content: [
+            {
+              type: "text",
+              text: "关键条款（已编辑未保存）",
+              marks: [{ type: "highlight", attrs: { color: "#fef3c7", commentIds: "1" } }],
+            },
+          ],
+        },
+      ],
+    });
+
+    tabsStore.reset();
+    closeStore.reset();
+    workspaceShell._projectActive({ workspaceId: "w1", rootPath: "/workspace" });
+    edStore.reset();
+    clearDocxV2Session(relPath);
+
+    invokeMock.mockImplementation((_command, args) => {
+      const request = (args as { request: { command: string } }).request;
+      if (request.command === "ed.list_session_snapshots") {
+        return Promise.resolve(ok({
+          snapshots: [{
+            relPath,
+            content: dirtyPmContent,
+            baseline: 100,
+            editFormat: "html",
+            contentFormat: "html",
+            dirty: true,
+            sessionVersion: 2,
+          }],
+        }));
+      }
+      if (request.command === "doc.open_ooxml_package") {
+        return Promise.resolve(ok({
+          format: "ooxml",
+          docx_base64: bytesBase64,
+          baseline: "100",
+          page_setup: null,
+        }));
+      }
+      return Promise.resolve(ok({}));
+    });
+
+    try {
+      await restoreSessionSnapshots();
+      const comments = getDocxV2Comments(relPath);
+      expect(comments).toHaveLength(1);
+      expect(comments[0]?.author).toBe("法务部");
+      expect(comments[0]?.text).toBe("请核对交付周期");
+      expect(comments[0]?.quote).toBe("关键条款（已编辑未保存）");
+      expect(getDocxV2Session(relPath)?.initialNotes.footnotes["1"]).toBe("数据口径截止至年末");
+    } finally {
+      clearDocxV2Session(relPath);
+    }
+  });
+
+  it("磁盘已删除的干净 BDocx 快照恢复时被自动剔除（不复活幽灵标签页），并清理残留快照", async () => {
+    const { restoreSessionSnapshots } = await import("./edService");
+    const deleted: string[] = [];
+    invokeMock.mockImplementation((_command, args) => {
+      const request = (args as { request: { command: string; params?: Record<string, unknown> } }).request;
+      if (request.command === "ed.list_session_snapshots") {
+        return Promise.resolve(ok({
+          snapshots: [{
+            relPath: "nat_eval/ghost.draft.docx",
+            content: '{"type":"doc","content":[]}',
+            baseline: "100",
+            editFormat: "html",
+            contentFormat: "html",
+            dirty: false,
+            sessionVersion: 1,
+          }],
+        }));
+      }
+      if (request.command === "doc.open_ooxml_package") {
+        return Promise.resolve({
+          correlation_id: "c",
+          error: { code: "WS_NOT_FOUND", message: "文件不存在", retriable: false, reauth_required: false },
+        });
+      }
+      if (request.command === "ed.delete_session_snapshot") {
+        deleted.push(String(request.params?.relPath ?? ""));
+        return Promise.resolve(ok({ ok: true }));
+      }
+      return Promise.resolve(ok({}));
+    });
+
+    const restored = await restoreSessionSnapshots();
+    expect(restored).toEqual([]);
+    expect(deleted).toEqual(["nat_eval/ghost.draft.docx"]);
+  });
 });
 
 // covers: BR-DOC-DATA-002, BR-ED-DATA-001, BR-ED-DATA-004

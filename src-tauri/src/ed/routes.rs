@@ -147,6 +147,8 @@ pub(crate) fn route_list_session_snapshots(
     state: &AppState,
 ) -> Result<serde_json::Value, IpcError> {
     let ws = active_ws(state)?;
+    let ws_root = std::path::PathBuf::from(&ws.root_path);
+    let ws_root_exists = ws_root.exists();
     let conn = lock_db(state)?;
     let mut stmt = conn
         .prepare(
@@ -155,7 +157,8 @@ pub(crate) fn route_list_session_snapshots(
         )
         .map_err(|e| IpcError::new("ED_SESSION_DB_ERROR", &e.to_string(), true, false))?;
     let rows = stmt
-        .query_map([ws.workspace_id], |r| {
+        .query_map([ws.workspace_id.as_str()], |r| {
+            let rel_path: String = r.get(0)?;
             let stored_content: String = r.get(1)?;
             let (content, baseline) = doc::image_media::decode_snapshot_content(&stored_content);
             let dirty: i64 = r.get(4)?;
@@ -175,26 +178,52 @@ pub(crate) fn route_list_session_snapshots(
             } else {
                 "open_editor_session"
             };
-            Ok(serde_json::json!({
-                "relPath": r.get::<_, String>(0)?,
-                "content": content,
-                "baseline": baseline.map(|value| value.to_string()),
-                "editFormat": r.get::<_, String>(2)?,
-                "contentFormat": r.get::<_, String>(3)?,
-                "source": source,
-                "sessionMode": session_mode,
-                "dirty": dirty != 0,
-                "sessionVersion": session_version.max(0),
-                "contentHash": r.get::<_, String>(6)?,
-                "pageSetup": page_setup,
-                "layoutRecoveryError": layout_error,
-                "capturedAt": updated_at,
-            }))
+            Ok((
+                rel_path.clone(),
+                dirty != 0,
+                serde_json::json!({
+                    "relPath": rel_path,
+                    "content": content,
+                    "baseline": baseline.map(|value| value.to_string()),
+                    "editFormat": r.get::<_, String>(2)?,
+                    "contentFormat": r.get::<_, String>(3)?,
+                    "source": source,
+                    "sessionMode": session_mode,
+                    "dirty": dirty != 0,
+                    "sessionVersion": session_version.max(0),
+                    "contentHash": r.get::<_, String>(6)?,
+                    "pageSetup": page_setup,
+                    "layoutRecoveryError": layout_error,
+                    "capturedAt": updated_at,
+                }),
+            ))
         })
         .map_err(|e| IpcError::new("ED_SESSION_DB_ERROR", &e.to_string(), true, false))?;
-    let snapshots = rows
+    let collected = rows
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|e| IpcError::new("ED_SESSION_DB_ERROR", &e.to_string(), true, false))?;
+    drop(stmt);
+
+    let mut snapshots = Vec::with_capacity(collected.len());
+    let mut stale_clean_paths = Vec::new();
+    for (rel_path, is_dirty, item) in collected {
+        // 外部已删除且无未保存改动的干净快照不得复活为「已保存」幽灵标签页，直接从 DB 清理。
+        if !is_dirty && ws_root_exists && !ws_root.join(&rel_path).exists() {
+            stale_clean_paths.push(rel_path);
+            continue;
+        }
+        snapshots.push(item);
+    }
+    for rel_path in stale_clean_paths {
+        let _ = conn.execute(
+            "DELETE FROM ed_session_snapshots WHERE workspace_id = ?1 AND rel_path = ?2",
+            rusqlite::params![ws.workspace_id, rel_path],
+        );
+        let _ = conn.execute(
+            "DELETE FROM ed_open_tabs WHERE workspace_id = ?1 AND rel_path = ?2",
+            rusqlite::params![ws.workspace_id, rel_path],
+        );
+    }
     Ok(serde_json::json!({ "snapshots": snapshots }))
 }
 
@@ -813,6 +842,59 @@ mod tests {
 
         let after = crate::workspace::routes::route_inspect_close(&state).unwrap();
         assert_eq!(after["dirtyDocuments"].as_array().unwrap().len(), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn list_session_snapshots_drops_clean_orphan_rows_and_preserves_dirty_or_existing() {
+        let root = std::env::temp_dir().join(format!("binder-ed-orphan-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("alive.md"), "ok").unwrap();
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        db::migrate(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws-orphan', ?1, 1, 0)",
+            [root.to_string_lossy().as_ref()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ed_session_snapshots (workspace_id, rel_path, content, edit_format, content_format, dirty, session_version, content_hash, session_mode, updated_at) VALUES \
+             ('ws-orphan', 'alive.md', 'ok', 'markdown', 'text', 0, 1, 'h1', 'ui_tab', 1),\
+             ('ws-orphan', 'deleted_clean.draft.docx', '{}', 'html', 'html', 0, 1, 'h2', 'ui_tab', 2),\
+             ('ws-orphan', 'deleted_dirty.draft.docx', '{}', 'html', 'html', 1, 2, 'h3', 'ui_tab', 3)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ed_open_tabs (workspace_id, rel_path, kind, open_index, is_active, updated_at) VALUES \
+             ('ws-orphan', 'deleted_clean.draft.docx', 'doc', 0, 1, 2)",
+            [],
+        )
+        .unwrap();
+        let state = AppState {
+            db: std::sync::Arc::new(std::sync::Mutex::new(conn)),
+            registry: build_registry(),
+            assist_terminals: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            active_agent_turns: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        };
+        let listed = route_list_session_snapshots(&state).unwrap();
+        let rels: Vec<&str> = listed["snapshots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|s| s["relPath"].as_str())
+            .collect();
+        assert_eq!(rels, vec!["alive.md", "deleted_dirty.draft.docx"]);
+        // 已清理孤儿行与对应 open_tab
+        let db = state.db.lock().unwrap();
+        let tab_cnt: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM ed_open_tabs WHERE workspace_id='ws-orphan' AND rel_path='deleted_clean.draft.docx'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(tab_cnt, 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

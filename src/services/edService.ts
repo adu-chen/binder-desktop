@@ -258,12 +258,19 @@ function tryParsePmDocJson(raw: string | null | undefined): JSONContent | null {
 
 export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
   const res = await callCommand<{ snapshots: OpenDocSnapshot[] }>("ed.list_session_snapshots", {});
-  return Promise.all(res.snapshots.map(async (snapshot) => {
+  const restored = await Promise.all(res.snapshots.map(async (snapshot): Promise<OpenDocSnapshot | null> => {
     if (snapshot.editFormat === "html_file" && !snapshot.dirty) {
       try {
         const { content, baseline } = await readDoc(snapshot.relPath);
         return { ...snapshot, content, baseline, contentFormat: "text" as const, contentHash: hashLogicalContent(content) };
       } catch (error) {
+        const errCode = (error as { code?: string })?.code ?? "";
+        const errMsg = (error as { message?: string })?.message ?? String(error ?? "");
+        if (errCode === "WS_NOT_FOUND" || errCode === "DOC_NOT_FOUND" || /ENOENT|No such file|不存在/i.test(errMsg)) {
+          console.warn("HTML 干净快照对应磁盘文件已不存在，跳过幽灵标签页恢复", snapshot.relPath);
+          void deleteSessionSnapshot(snapshot.relPath).catch(() => {});
+          return null;
+        }
         console.warn("HTML 文件恢复时无法读取磁盘，保留已有快照", snapshot.relPath, error);
         return snapshot;
       }
@@ -274,12 +281,17 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
         const pkg = await openOoxmlPackage(snapshot.relPath);
         const parsed = await parseDocx(pkg.bytes);
         const { doc } = docxModelToPmJson(parsed);
+        const restoredNotes = {
+          footnotes: Object.fromEntries((parsed.footnotes ?? []).map((n) => [n.id, n.text])),
+          endnotes: Object.fromEntries((parsed.endnotes ?? []).map((n) => [n.id, n.text])),
+        };
         setDocxV2BaseSession(
           snapshot.relPath,
           pkg.bytes,
           doc,
           parsedCommentsToV2Items(parsed.comments, doc),
           buildDocxStylesCss(parsed.styles, readSections(parsed)),
+          restoredNotes,
         );
         const pmContent = JSON.stringify(doc);
         return {
@@ -292,6 +304,13 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
           contentHash: hashLogicalContent(pmContent),
         };
       } catch (error) {
+        const errCode = (error as { code?: string })?.code ?? "";
+        const errMsg = (error as { message?: string })?.message ?? String(error ?? "");
+        if (errCode === "WS_NOT_FOUND" || errCode === "DOC_NOT_FOUND" || /ENOENT|No such file|不存在/i.test(errMsg)) {
+          console.warn("BDocx v2 干净快照对应磁盘文件已不存在，跳过幽灵标签页恢复", snapshot.relPath);
+          void deleteSessionSnapshot(snapshot.relPath).catch(() => {});
+          return null;
+        }
         console.warn("BDocx v2 恢复时无法读取磁盘，保留已有快照", snapshot.relPath, error);
       }
     }
@@ -307,13 +326,27 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
       try {
         const pkg = await openOoxmlPackage(snapshot.relPath);
         let stylesCss: string | undefined;
+        let restoredComments: import("../docxEngine/v2SessionStore").DocxV2CommentItem[] | undefined;
+        let restoredNotes: { footnotes: Record<string, string>; endnotes: Record<string, string> } | undefined;
         try {
           const parsed = await parseDocx(pkg.bytes);
           stylesCss = buildDocxStylesCss(parsed.styles, readSections(parsed));
+          restoredComments = parsedCommentsToV2Items(parsed.comments, dirtyPmDoc);
+          restoredNotes = {
+            footnotes: Object.fromEntries((parsed.footnotes ?? []).map((n) => [n.id, n.text])),
+            endnotes: Object.fromEntries((parsed.endnotes ?? []).map((n) => [n.id, n.text])),
+          };
         } catch {
-          // 样式表解析失败不阻断脏草稿正文恢复
+          // 样式表/批注解析失败不阻断脏草稿正文恢复
         }
-        setDocxV2BaseSession(snapshot.relPath, pkg.bytes, dirtyPmDoc, undefined, stylesCss);
+        setDocxV2BaseSession(
+          snapshot.relPath,
+          pkg.bytes,
+          dirtyPmDoc,
+          restoredComments,
+          stylesCss,
+          restoredNotes,
+        );
       } catch {
         // 磁盘不可读时保留脏 PM JSON 快照，后续保存由冲突/错误守卫处理
       }
@@ -360,6 +393,7 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
       return { ...snapshot, baseline: persistedBaseline, layoutRecoveryError: String(error) };
     }
   }));
+  return restored.filter((item): item is OpenDocSnapshot => item !== null);
 }
 
 export async function persistOpenTabs(tabs: PersistedOpenDocTab[]): Promise<void> {
@@ -939,7 +973,7 @@ async function saveDocxSession(
     const patched = await patchDocxFromPmJson(v2Sess.baseBytes, effectivePmJson, patchOpts);
     const ooxmlSaved = await saveOoxmlPackage(path, patched.bytes, baseline, override);
     commitDocxV2SavedBytes(path, patched.bytes);
-    if (baseline === null) void loadDocs().catch(() => {});
+    if (baseline === null || override) void loadDocs().catch(() => {});
     const current = edStore.getSnapshot().sessions[path];
     if (current?.instance !== submitted.instance) return { ok: true };
     const unchanged = current.sessionVersion === submitted.sessionVersion;
