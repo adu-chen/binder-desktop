@@ -327,6 +327,7 @@ export function PrvPanel({ path }: { path: string }) {
         onExport={(fmt) => void handleExport(fmt)}
         onEnterEdit={() => void enterEdit()}
         onOpenExternal={() => void openLocal()}
+        onPlaySlideshow={mode === "pptx" ? pptxToolbar?.onPlaySlideshow : undefined}
       />
       <div
         ref={bodyRef}

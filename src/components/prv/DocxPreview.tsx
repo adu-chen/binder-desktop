@@ -4,6 +4,10 @@ import { docxLineHeight } from "../../documentLayout/fonts";
 import { bumpLineSampleFontEpoch } from "../../documentLayout/pagination-lines";
 import { Fragment } from "react";
 import { ZOOM, stepZoom, formatZoom } from "../ed/zoom";
+import { useViewportCenterZoom } from "../ed/useViewportCenterZoom";
+import { docxPreviewNavStore } from "../../store/docxPreviewNavStore";
+import type { OutlineItem } from "../../store/outlineStore";
+import type { PageThumbnailItem } from "../ed/OutlinePanel";
 import { renderChartDisplay } from "./chartDisplayRender";
 import { renderToStaticMarkup } from "react-dom/server";
 import { awaitLayoutResources } from "../../documentLayout/resources";
@@ -1437,7 +1441,38 @@ export function DocxPreview({
   const canvasRef = useRef<HTMLDivElement>(null);
   const paperRef = useRef<HTMLDivElement>(null);
   const fontSubMenuRef = useRef<HTMLDetailsElement>(null);
+  const fitInitPathRef = useRef<string | null>(null);
+  const onZoomChangeRef = useRef(onZoomChange);
+  onZoomChangeRef.current = onZoomChange;
   const [measureTick, setMeasureTick] = useState(0);
+
+  // 首次打开文档按视口宽度自适应初始缩放（上限 100%），保持左右居中与顶部对齐。
+  useEffect(() => {
+    if (status !== "ready" || layout.frames.length === 0) return;
+    if (fitInitPathRef.current === path) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const style = window.getComputedStyle(canvas);
+    const availW = canvas.clientWidth
+      - (Number.parseFloat(style.paddingLeft || "0") || 0)
+      - (Number.parseFloat(style.paddingRight || "0") || 0);
+    if (!(availW > 0)) return;
+    const maxW = layout.frames.reduce((max, f) => (f.width > max ? f.width : max), 794);
+    if (!(maxW > 0)) return;
+    fitInitPathRef.current = path;
+    const fitZoom = Math.max(ZOOM.min, Math.min(1, Math.round((availW / maxW) * 100) / 100));
+    if (Math.abs(fitZoom - zoom) >= 0.01) {
+      onZoomChangeRef.current?.(fitZoom);
+    }
+  }, [status, path, layout.frames, zoom]);
+
+  useViewportCenterZoom({
+    scrollRef: canvasRef,
+    scale: zoom,
+    policy: "horizontal-recenter",
+    enabled: status === "ready",
+    resetKey: path,
+  });
 
   useEffect(() => {
     const closeOutside = (event: Event) => {
@@ -1733,6 +1768,135 @@ export function DocxPreview({
       onToggleNotes: () => setNotesOpen((v) => !v),
     });
   }, [status, doc, currentPage, layout.totalPages, commentCount, noteCount, commentsOpen, notesOpen]);
+
+  const previewNavModel = useMemo(() => {
+    if (status !== "ready" || !doc || layout.frames.length === 0) {
+      return { pages: [] as PageThumbnailItem[], outline: [] as OutlineItem[], headingPageMap: new Map<string, number>() };
+    }
+
+    const extractBlockText = (block: Block): string =>
+      (block.runs ?? [])
+        .filter((run) => !run.vanish)
+        .map((run) => run.text ?? "")
+        .join("")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    const blocksByPage = new Map<number, Block[]>();
+    const outline: OutlineItem[] = [];
+    const headingPageMap = new Map<string, number>();
+
+    renderedBlocks.forEach((block, index) => {
+      const fullIdx = blockToFullIndex.get(block) ?? index;
+      const src = sourceBlockByIdx.get(fullIdx);
+      const frameIdx = src ? findFrameIndexForTop(src.top) : -1;
+      const pageNum = frameIdx >= 0 ? frameIdx + 1 : 1;
+      const bucket = blocksByPage.get(pageNum);
+      if (bucket) bucket.push(block);
+      else blocksByPage.set(pageNum, [block]);
+
+      if (block.type === "heading") {
+        const text = extractBlockText(block);
+        if (text) {
+          const blockId = `prv-b-${fullIdx}`;
+          outline.push({
+            blockId,
+            level: Math.max(1, Math.min(6, block.level ?? 1)),
+            text,
+          });
+          headingPageMap.set(blockId, pageNum);
+        }
+      }
+    });
+
+    const pages: PageThumbnailItem[] = layout.frames.map((frame, index) => {
+      const pageNumber = index + 1;
+      const pageBlocks = blocksByPage.get(pageNumber) ?? [];
+      let heading = "";
+      let hasTable = false;
+      let hasImage = false;
+      let hasChart = false;
+      const textParts: string[] = [];
+
+      for (const b of pageBlocks) {
+        if (b.type === "heading" && !heading) {
+          heading = extractBlockText(b).slice(0, 32);
+        } else if (b.type === "table") {
+          hasTable = true;
+        } else if (b.type === "image") {
+          hasImage = true;
+        }
+        if (textParts.length < 4 && (b.type === "paragraph" || b.type === "heading" || b.type === "listItem")) {
+          const t = extractBlockText(b);
+          if (t && t !== heading) textParts.push(t);
+        }
+      }
+
+      const snippet = textParts.join(" ").slice(0, 90);
+      const width = Math.round(frame.width);
+      const height = Math.round(frame.height);
+      return {
+        pageNumber,
+        displayNumber: frame.displayNumber?.trim() || String(pageNumber),
+        pos: pageNumber,
+        endPos: pageNumber,
+        width,
+        height,
+        isLandscape: width > height,
+        heading,
+        snippet,
+        hasTable,
+        hasImage,
+        hasChart,
+      };
+    });
+
+    return { pages, outline, headingPageMap };
+  }, [status, doc, layout.frames, renderedBlocks, blockToFullIndex, sourceBlockByIdx]);
+
+  const jumpToPreviewHeadingRef = useRef<(blockId: string) => void>(() => {});
+  jumpToPreviewHeadingRef.current = (blockId: string) => {
+    const idx = Number(blockId.replace(/^prv-b-/, ""));
+    if (!Number.isFinite(idx)) return;
+    const mountedEl = paperRef.current?.querySelector<HTMLElement>(`[data-idx="${idx}"]`);
+    if (mountedEl) {
+      mountedEl.scrollIntoView({ block: "start", behavior: "smooth" });
+      return;
+    }
+    const src = sourceBlockByIdx.get(idx);
+    if (src) {
+      const frameIdx = findFrameIndexForTop(src.top);
+      if (frameIdx >= 0) scrollToPageRef.current(frameIdx + 1);
+    }
+  };
+
+  useEffect(() => {
+    if (status !== "ready" || !doc || previewNavModel.pages.length === 0) {
+      docxPreviewNavStore.clear(path);
+      return;
+    }
+    let activeHeadingId: string | null = previewNavModel.outline[0]?.blockId ?? null;
+    for (const item of previewNavModel.outline) {
+      const pg = previewNavModel.headingPageMap.get(item.blockId) ?? 1;
+      if (pg <= currentPage) activeHeadingId = item.blockId;
+      else break;
+    }
+    docxPreviewNavStore.set({
+      path,
+      pages: previewNavModel.pages,
+      outline: previewNavModel.outline,
+      activePageNumber: currentPage,
+      activeHeadingId,
+      paperEl: paperRef.current,
+      snapshotVersion: currentPage * 1000 + measureTick,
+      onJumpPage: (pg) => scrollToPageRef.current(pg),
+      onJumpHeading: (id) => jumpToPreviewHeadingRef.current(id),
+    });
+  }, [status, doc, path, previewNavModel, currentPage, measureTick]);
+
+  useEffect(() => () => {
+    docxPreviewNavStore.clear(path);
+  }, [path]);
 
   useEffect(() => () => {
     toolbarSyncRef.current?.(null);

@@ -11,7 +11,6 @@ const STRIP_SELECTORS = [
   ".ed-textbox-outline",
   ".ed-image-move-controls",
   ".ed-table-move-controls",
-  ".ed-table-page-seam",
   ".rm-page-gap",
 ].join(",");
 
@@ -98,24 +97,18 @@ export function buildPageThumbnailMirror(
     mirror.appendChild(wmClone);
   }
 
-  // 2. 克隆落在本页 [rect.top, rect.top + rect.height] 纵向范围内的真实内容块
-  const rootComputed = getComputedStyle(root);
-  const padLeft = Number.parseFloat(rootComputed.paddingLeft) || 0;
-  const padRight = Number.parseFloat(rootComputed.paddingRight) || 0;
+  // 2. 按主画布真实坐标精确克隆落在本页 [rect.top, rect.top + rect.height] 范围内的块
+  // 保留 .ed-table-page-seam 以确保长表跨页拆分与重复表头高度与主画布 1:1 一致。
   const pageBottom = rect.top + rect.height;
 
   const flow = root.ownerDocument.createElement("div");
   flow.className = "outline-thumb-flow";
   flow.style.position = "relative";
-  flow.style.width = `${root.clientWidth || rect.width}px`;
-  flow.style.paddingLeft = `${padLeft}px`;
-  flow.style.paddingRight = `${padRight}px`;
+  flow.style.width = `${rect.width}px`;
+  flow.style.height = `${rect.height}px`;
+  flow.style.overflow = "hidden";
   flow.style.boxSizing = "border-box";
-  if (rect.left > 0) {
-    flow.style.marginLeft = `${-rect.left}px`;
-  }
 
-  let firstTop: number | null = null;
   let clonedCount = 0;
 
   for (let i = 0; i < root.children.length; i += 1) {
@@ -134,15 +127,20 @@ export function buildPageThumbnailMirror(
     if (bottom <= rect.top) continue;
     if (top >= pageBottom) break;
 
-    if (firstTop === null) firstTop = top;
     const clone = sanitizeThumbnailClone(child.cloneNode(true) as HTMLElement);
+    clone.style.position = "absolute";
+    clone.style.top = `${top - rect.top}px`;
+    clone.style.left = `${child.offsetLeft - rect.left}px`;
+    if (child.offsetWidth > 0) {
+      clone.style.width = `${child.offsetWidth}px`;
+    }
+    clone.style.margin = "0";
+    clone.style.boxSizing = "border-box";
     flow.appendChild(clone);
     clonedCount += 1;
   }
 
-  if (clonedCount > 0 && firstTop !== null) {
-    // 用 marginTop 把首块精确对齐到该页内的相对 Y 坐标（跨页块自然在页顶裁剪）
-    flow.style.marginTop = `${firstTop - rect.top}px`;
+  if (clonedCount > 0) {
     mirror.appendChild(flow);
   }
 
@@ -162,6 +160,7 @@ export interface PageThumbnailCardProps {
   page: PageThumbnailItem;
   isActive: boolean;
   snapshotVersion: number;
+  previewPaperEl?: HTMLElement | null;
   cardRef?: (el: HTMLButtonElement | null) => void;
   onSelect: () => void;
 }
@@ -175,6 +174,7 @@ export function PageThumbnailCard({
   page,
   isActive,
   snapshotVersion,
+  previewPaperEl,
   cardRef,
   onSelect,
 }: PageThumbnailCardProps) {
@@ -219,14 +219,25 @@ export function PageThumbnailCard({
     let cancelled = false;
     const raf = requestAnimationFrame(() => {
       if (cancelled) return;
-      const ed = getActiveEditor();
-      const root = ed?.view?.dom as HTMLElement | undefined;
-      if (!root) {
-        host.replaceChildren();
-        setHasMirror(false);
-        return;
+      let mirror: HTMLElement | null = null;
+      if (previewPaperEl) {
+        const sheet = previewPaperEl.querySelector<HTMLElement>(
+          `section[data-layout-page="${page.pageNumber}"]:not([data-virtual-placeholder="1"])`,
+        );
+        if (sheet) {
+          const clone = sanitizeThumbnailClone(sheet.cloneNode(true) as HTMLElement);
+          clone.style.margin = "0";
+          clone.style.boxShadow = "none";
+          clone.style.pointerEvents = "none";
+          mirror = clone;
+        }
+      } else {
+        const ed = getActiveEditor();
+        const root = ed?.view?.dom as HTMLElement | undefined;
+        if (root) {
+          mirror = buildPageThumbnailMirror(root, page);
+        }
       }
-      const mirror = buildPageThumbnailMirror(root, page);
       if (!mirror) {
         host.replaceChildren();
         setHasMirror(false);
@@ -244,7 +255,7 @@ export function PageThumbnailCard({
       cancelled = true;
       cancelAnimationFrame(raf);
     };
-  }, [inView, snapshotVersion, page.pageNumber, page.width, page.height, thumbW]);
+  }, [inView, snapshotVersion, previewPaperEl, page.pageNumber, page.width, page.height, thumbW]);
 
   const pageLabel =
     page.displayNumber !== String(page.pageNumber)

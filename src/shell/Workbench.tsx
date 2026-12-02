@@ -16,7 +16,7 @@ import { Editor } from "../components/ed/Editor";
 import { PptxEditor } from "../components/ed/PptxEditor";
 import { SheetEditor } from "../components/ed/SheetEditor";
 import { resolveEditorHostKind } from "../components/ed/editorHostRegistry";
-import { OutlinePanel } from "../components/ed/OutlinePanel";
+import { OutlinePanel, resolveSidebarCapabilities } from "../components/ed/OutlinePanel";
 import { AgentPanel } from "../components/ag/AgentPanel";
 import { ModelConfig } from "../components/ag/ModelConfig";
 import { startSmListeners, stopSmListeners } from "../services/smListeners";
@@ -238,7 +238,18 @@ export function Workbench() {
     : "0px";
   // 编辑器与 Agent 同时隐藏时，侧栏独占剩余宽度；不再留下无内容轨道。
   const sideOnly = !editorVisible && !agentVisible;
-  // 侧栏视图页签：项目（文件树）、缩览（缩略图/分页导航）、大纲（标题树）同属 WS 模块，共用一个头部切换。
+  const activeTabPath = tabs.find((t) => t.id === activeTabId)?.path ?? null;
+  const { showPages: showSidePagesTab, showOutline: showSideOutlineTab } = resolveSidebarCapabilities(activeTabPath);
+
+  useEffect(() => {
+    if (activePanel === "pages" && !showSidePagesTab) {
+      setActivePanel("files");
+    } else if (activePanel === "outline" && !showSideOutlineTab) {
+      setActivePanel("files");
+    }
+  }, [activePanel, showSidePagesTab, showSideOutlineTab]);
+
+  // 侧栏视图页签：项目（文件树）、缩览（缩略图/分页/Sheet/Minimap）、大纲（标题树）按当前文档能力动态显隐。
   // 页签只改视图投影，不改变大纲 store / 跳转逻辑，也不产生后端状态。
   const sidePanelTabs = (
     <div className="side-tabs" role="group" aria-label="工作区视图">
@@ -251,24 +262,28 @@ export function Workbench() {
       >
         项目
       </button>
-      <button
-        type="button"
-        data-ui-target="side-tab-pages"
-        className={"side-tab" + (activePanel === "pages" ? " active" : "")}
-        aria-pressed={activePanel === "pages"}
-        onClick={() => setActivePanel("pages")}
-      >
-        缩览
-      </button>
-      <button
-        type="button"
-        data-ui-target="side-tab-outline"
-        className={"side-tab" + (activePanel === "outline" ? " active" : "")}
-        aria-pressed={activePanel === "outline"}
-        onClick={() => setActivePanel("outline")}
-      >
-        大纲
-      </button>
+      {showSidePagesTab && (
+        <button
+          type="button"
+          data-ui-target="side-tab-pages"
+          className={"side-tab" + (activePanel === "pages" ? " active" : "")}
+          aria-pressed={activePanel === "pages"}
+          onClick={() => setActivePanel("pages")}
+        >
+          缩览
+        </button>
+      )}
+      {showSideOutlineTab && (
+        <button
+          type="button"
+          data-ui-target="side-tab-outline"
+          className={"side-tab" + (activePanel === "outline" ? " active" : "")}
+          aria-pressed={activePanel === "outline"}
+          onClick={() => setActivePanel("outline")}
+        >
+          大纲
+        </button>
+      )}
     </div>
   );
 

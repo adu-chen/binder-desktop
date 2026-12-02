@@ -3,6 +3,8 @@ import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { useOutline, type OutlineItem } from "../../store/outlineStore";
 import { usePptxNav } from "../../store/pptxNavStore";
+import { useDocxPreviewNav } from "../../store/docxPreviewNavStore";
+import { useSheetNav } from "../../store/sheetNavStore";
 import { useEdStore } from "../../store/edStore";
 import { useTabsStore } from "../../store/tabsStore";
 import { getActiveEditor } from "../../services/edLocate";
@@ -10,6 +12,32 @@ import { resolveEditorHostKind } from "./editorHostRegistry";
 import { paginationKey } from "./extensions/Pagination";
 import { SlideThumbnailRail } from "./pptx/SlideThumbnailRail";
 import { PageThumbnailCard } from "./PageThumbnailCard";
+import { FlowMinimap } from "./FlowMinimap";
+
+/**
+ * 统一计算当前活动文档在侧栏中应展示的页签能力（供 Workbench 动态显隐页签与 OutlinePanel 共用）：
+ * - DOCX / PPTX（编辑与预览）：缩览 + 大纲
+ * - XLSX / CSV / TSV（编辑与预览）：仅缩览（Sheet 缩略图），隐藏大纲
+ * - Markdown / HTML（流式文档）：缩览（连续微缩长卷 Minimap）+ 大纲
+ * - 纯文本 / 图片 / 音视频 / PDF / 无文档：隐藏缩览与大纲，只保留「项目」
+ */
+export function resolveSidebarCapabilities(activePath: string | null): {
+  showPages: boolean;
+  showOutline: boolean;
+} {
+  if (!activePath) return { showPages: false, showOutline: false };
+  const lower = activePath.toLowerCase();
+  if (lower.endsWith(".docx") || lower.endsWith(".pptx")) {
+    return { showPages: true, showOutline: true };
+  }
+  if (lower.endsWith(".xlsx") || lower.endsWith(".xls") || lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+    return { showPages: true, showOutline: false };
+  }
+  if (lower.endsWith(".md") || lower.endsWith(".markdown") || lower.endsWith(".html") || lower.endsWith(".htm")) {
+    return { showPages: true, showOutline: true };
+  }
+  return { showPages: false, showOutline: false };
+}
 
 export interface PageThumbnailItem {
   pageNumber: number;
@@ -211,6 +239,8 @@ export function OutlinePanel({
 } = {}) {
   const items = useOutline();
   const pptxNav = usePptxNav();
+  const docxPreviewNav = useDocxPreviewNav();
+  const sheetNav = useSheetNav();
   const { openPath, editFormat } = useEdStore();
   const { tabs, activeTabId } = useTabsStore();
   const [pages, setPages] = useState<PageThumbnailItem[]>([]);
@@ -231,21 +261,42 @@ export function OutlinePanel({
   const activeHostKind = activeTab ? resolveEditorHostKind(activeTab.kind, undefined, activeTab.path) : null;
   const activePath = hasTabContext ? (activeTab?.path ?? null) : openPath;
 
-  const isPptxActive = Boolean(pptxNav) && (!hasTabContext || activeHostKind === "pptx");
-  const isDocxPath = activePath !== null && activePath.toLowerCase().endsWith(".docx");
-  // 仅可编辑 DOCX 且路径与当前前台标签一致时，才消费 DOCX 缩览与大纲，不与其他格式共享。
+  const isPptxActive = Boolean(pptxNav) && (!hasTabContext || activeHostKind === "pptx" || pptxNav!.path === activePath);
+  const isSheetActive = !isPptxActive && Boolean(sheetNav) && (!hasTabContext || sheetNav!.path === activePath);
+  const lowerActivePath = activePath?.toLowerCase() ?? "";
+  const isDocxPath = lowerActivePath.endsWith(".docx");
+  const isFlowDocPath =
+    lowerActivePath.endsWith(".md") ||
+    lowerActivePath.endsWith(".markdown") ||
+    lowerActivePath.endsWith(".html") ||
+    lowerActivePath.endsWith(".htm");
+  // 仅可编辑 DOCX 或只读 DOCX 预览且路径与当前前台标签一致时，才消费对应的缩览与大纲，不与其他格式串显。
   const isDocxEditorActive =
     !isPptxActive &&
+    !isSheetActive &&
     (!hasTabContext || (activeHostKind === "rich_doc" && activeTab?.path === openPath)) &&
     isDocxPath &&
     editFormat === "html";
-  const supportsDocxPages = isDocxEditorActive;
-  const supportsDocxOutline = isDocxEditorActive;
+  const isDocxPreviewActive =
+    !isPptxActive &&
+    !isSheetActive &&
+    !isDocxEditorActive &&
+    Boolean(docxPreviewNav) &&
+    (!hasTabContext || docxPreviewNav!.path === activePath);
+  const isFlowDocActive =
+    !isPptxActive &&
+    !isSheetActive &&
+    !isDocxEditorActive &&
+    !isDocxPreviewActive &&
+    isFlowDocPath &&
+    (!hasTabContext || activeTab?.path === openPath);
+  const supportsDocxPages = isDocxEditorActive || isDocxPreviewActive;
+  const supportsDocxOutline = isDocxEditorActive || isDocxPreviewActive || isFlowDocActive;
 
-  // DOCX 缩览视图：仅在 pagination$ 结算（立即）或 docChanged（180ms 防抖）时重算页面列表；
+  // DOCX 编辑态缩览视图：仅在 pagination$ 结算（立即）或 docChanged（180ms 防抖）时重算页面列表；
   // 切离当前 DOCX 或非缩览视图时立即清空旧页面缓存，防止残留上一份文档的缩览图。
   useEffect(() => {
-    if (!supportsDocxPages || view !== "pages") {
+    if (!isDocxEditorActive || view !== "pages") {
       setPages([]);
       setActivePageNumber(1);
       return;
@@ -347,24 +398,30 @@ export function OutlinePanel({
     };
   }, [supportsDocxOutline, view, items, openPath, activePath]);
 
+  const displayPages = isDocxPreviewActive && docxPreviewNav ? docxPreviewNav.pages : pages;
+  const displayItems = isDocxPreviewActive && docxPreviewNav ? docxPreviewNav.outline : items;
+  const displayActivePageNumber = isDocxPreviewActive && docxPreviewNav ? docxPreviewNav.activePageNumber : activePageNumber;
+  const displayActiveHeadingId = isDocxPreviewActive && docxPreviewNav ? docxPreviewNav.activeHeadingId : activeHeadingId;
+  const displaySnapshotVersion = isDocxPreviewActive && docxPreviewNav ? docxPreviewNav.snapshotVersion : snapshotVersion;
+
   // 当前页卡片 / 当前标题切换时自动滚入侧栏可视区
   useEffect(() => {
     if (view === "pages") {
       activeCardRef.current?.scrollIntoView?.({ block: "nearest" });
     }
-  }, [view, activePageNumber]);
+  }, [view, displayActivePageNumber]);
 
   useEffect(() => {
     if (view === "outline") {
       activeHeadingRef.current?.scrollIntoView?.({ block: "nearest" });
     }
-  }, [view, activeHeadingId]);
+  }, [view, displayActiveHeadingId]);
 
   const emptyOutlineText = !activePath
     ? "打开文档后显示大纲"
     : !supportsDocxOutline
       ? "当前文档不支持大纲"
-      : items.length === 0
+      : displayItems.length === 0
         ? "当前文档没有标题"
         : null;
 
@@ -372,7 +429,7 @@ export function OutlinePanel({
     ? "打开文档后显示缩览"
     : !supportsDocxPages
       ? "当前文档不支持缩览"
-      : pages.length === 0
+      : displayPages.length === 0
         ? "正在分页…"
         : null;
 
@@ -475,7 +532,11 @@ export function OutlinePanel({
                   </button>
                 )}
               </>
-            ) : view === "pages" && supportsDocxPages && pages.length > 0 ? (
+            ) : isSheetActive && sheetNav && view === "pages" ? (
+              <span className="outline-page-count" aria-label={`共 ${sheetNav.sheets.length} 个工作表`}>
+                {sheetNav.sheets.length} 表
+              </span>
+            ) : view === "pages" && supportsDocxPages && displayPages.length > 0 ? (
               <>
                 <button
                   type="button"
@@ -499,11 +560,11 @@ export function OutlinePanel({
                 >
                   +
                 </button>
-                <span className="outline-page-count" aria-label={`共 ${pages.length} 页`}>
-                  {activePageNumber}/{pages.length}
+                <span className="outline-page-count" aria-label={`共 ${displayPages.length} 页`}>
+                  {displayActivePageNumber}/{displayPages.length}
                 </span>
               </>
-            ) : view === "outline" && supportsDocxOutline && items.length > 0 ? (
+            ) : view === "outline" && supportsDocxOutline && displayItems.length > 0 ? (
               <span className="outline-subtabs" role="group" aria-label="大纲标题层级过滤">
                 {(
                   [
@@ -547,6 +608,41 @@ export function OutlinePanel({
           onSelectSlide={pptxNav.onSelectSlide}
           onReorderSlides={pptxNav.onReorderSlides}
         />
+      ) : isSheetActive && sheetNav && view === "pages" ? (
+        <nav className="outline-sheets" aria-label="工作表缩略图">
+          {sheetNav.sheets.map((sheet) => {
+            const isActive = sheet.id === sheetNav.activeSheetId;
+            return (
+              <button
+                key={sheet.id}
+                type="button"
+                className={`outline-sheet-card${isActive ? " active" : ""}`}
+                aria-current={isActive ? "page" : undefined}
+                onClick={() => sheetNav.onSelectSheet(sheet.id)}
+              >
+                <div className="outline-sheet-grid" aria-hidden="true">
+                  {sheet.previewRows.length > 0 ? (
+                    sheet.previewRows.map((row, ri) => (
+                      <div key={ri} className={`outline-sheet-row${ri === 0 ? " is-head" : ""}`}>
+                        {row.map((cell, ci) => (
+                          <span key={ci} className="outline-sheet-cell">{cell}</span>
+                        ))}
+                      </div>
+                    ))
+                  ) : (
+                    <span className="outline-sheet-empty">空工作表</span>
+                  )}
+                </div>
+                <div className="outline-sheet-meta">
+                  <span className="outline-sheet-name" title={sheet.name}>{sheet.name}</span>
+                  <span className="outline-sheet-dim">{sheet.rowCount}×{sheet.colCount}</span>
+                </div>
+              </button>
+            );
+          })}
+        </nav>
+      ) : isFlowDocActive && view === "pages" ? (
+        <FlowMinimap docKey={activePath} />
       ) : view === "pages" ? (
         emptyPagesText ? (
           <p className="muted outline-empty">{emptyPagesText}</p>
@@ -556,18 +652,23 @@ export function OutlinePanel({
             aria-label="页面缩略图"
             style={thumbZoom !== 1 ? { zoom: thumbZoom } : undefined}
           >
-            {pages.map((page) => {
-              const isActive = page.pageNumber === activePageNumber;
+            {displayPages.map((page) => {
+              const isActive = page.pageNumber === displayActivePageNumber;
               return (
                 <PageThumbnailCard
                   key={page.pageNumber}
                   page={page}
                   isActive={isActive}
-                  snapshotVersion={snapshotVersion}
+                  snapshotVersion={displaySnapshotVersion}
+                  previewPaperEl={isDocxPreviewActive ? docxPreviewNav?.paperEl : undefined}
                   cardRef={isActive ? (el) => { activeCardRef.current = el; } : undefined}
                   onSelect={() => {
-                    setActivePageNumber(page.pageNumber);
-                    jumpToPagePos(page.pos, page.pageNumber);
+                    if (isDocxPreviewActive && docxPreviewNav) {
+                      docxPreviewNav.onJumpPage(page.pageNumber);
+                    } else {
+                      setActivePageNumber(page.pageNumber);
+                      jumpToPagePos(page.pos, page.pageNumber);
+                    }
                   }}
                 />
               );
@@ -578,10 +679,10 @@ export function OutlinePanel({
         <p className="muted outline-empty">{emptyOutlineText}</p>
       ) : (
         <nav className="outline" aria-label="文档大纲">
-          {items
+          {displayItems
             .filter((it) => it.level <= maxOutlineLevel)
             .map((it) => {
-            const isActive = it.blockId === activeHeadingId;
+            const isActive = it.blockId === displayActiveHeadingId;
             return (
               <button
                 key={it.blockId}
@@ -591,8 +692,12 @@ export function OutlinePanel({
                 className={`outline-item outline-l${Math.min(it.level, 4)}${isActive ? " active" : ""}`}
                 title={it.text}
                 onClick={() => {
-                  setActiveHeadingId(it.blockId);
-                  jumpToBlock(it.blockId);
+                  if (isDocxPreviewActive && docxPreviewNav) {
+                    docxPreviewNav.onJumpHeading(it.blockId);
+                  } else {
+                    setActiveHeadingId(it.blockId);
+                    jumpToBlock(it.blockId);
+                  }
                 }}
               >
                 {it.text || "（无标题文本）"}

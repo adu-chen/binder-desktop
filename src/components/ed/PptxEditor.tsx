@@ -97,6 +97,7 @@ export function PptxEditor({ path }: { path: string }) {
   const [replaceQuery, setReplaceQuery] = useState("");
   const [findStatus, setFindStatus] = useState("");
   const [ribbonOverlayHeight, setRibbonOverlayHeight] = useState(0);
+  const [stageViewport, setStageViewport] = useState<{ w: number; h: number } | null>(null);
 
   const rustSessionIdRef = useRef<string | null>(null);
   const isMountedRef = useRef(true);
@@ -473,7 +474,11 @@ export function PptxEditor({ path }: { path: string }) {
 
   const slideSize = v2Session?.previewDeck.deck.size ?? { cx: 12192000, cy: 6858000 };
   const logicalW = Math.max(320, emuToPx(slideSize.cx));
-  const mainScale = Math.max(0.25, Math.min(2, (720 / logicalW) * zoom));
+  const logicalH = Math.max(180, emuToPx(slideSize.cy));
+  const baseScale = stageViewport
+    ? Math.min(1, Math.max(0.3, Math.min((stageViewport.w - 64) / logicalW, (stageViewport.h - 64) / logicalH)))
+    : Math.min(1, 720 / logicalW);
+  const mainScale = Math.max(0.25, Math.min(3, baseScale * zoom));
   const thumbScale = Math.max(0.1, 132 / logicalW);
 
   const totalChars = useMemo(() => {
@@ -863,6 +868,16 @@ export function PptxEditor({ path }: { path: string }) {
                 showRulers={showRulers}
                 showGrid={showGrid}
                 ribbonOverlayHeight={ribbonOverlayHeight}
+                zoom={zoom}
+                onZoomChange={(z) => setZoom(clampZoom(z))}
+                onViewportSizeChange={setStageViewport}
+                slideKey={activeProjSlide?.slidePart ?? safeIndex}
+                canGoPrevSlide={safeIndex > 0}
+                canGoNextSlide={safeIndex < slides.length - 1}
+                onStepSlide={(delta) => {
+                  setActiveIndex((i) => Math.max(0, Math.min(slides.length - 1, i + delta)));
+                  setSelectedKey(null);
+                }}
                 pendingAiCard={
                   activePendingCard
                     ? {

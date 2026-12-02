@@ -1,11 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
 import { ZOOM, stepZoom, formatZoom } from "../ed/zoom";
+import { useViewportCenterZoom } from "../ed/useViewportCenterZoom";
+import { pptxNavStore } from "../../store/pptxNavStore";
+import type { Slide, SlideElement } from "./pptx-parser/types";
+import type { SlideProjection } from "../../services/docServicePptx";
 import {
   loadPptxPreviewDeck,
   type PptxPreviewDeck,
 } from "./pptxEngineBridge";
 import { emuToPx, PptxSlideView } from "./pptxSlideRenderer";
+import { SlideshowOverlay } from "../ed/pptx/SlideshowOverlay";
 
 export interface PptxPreviewToolbarState {
   currentPage: number;
@@ -15,6 +20,7 @@ export interface PptxPreviewToolbarState {
   hasNotes: boolean;
   showNotes: boolean;
   onToggleNotes: () => void;
+  onPlaySlideshow: () => void;
 }
 
 /**
@@ -25,6 +31,47 @@ export interface PptxPreviewToolbarState {
  * - 页面元信息（页号标记、当前可见页联动指示）
  * - 浮动/固定底部导航（上一页/下一页平滑滚动、演讲者备注就地展开）
  */
+function extractElementTexts(elements: SlideElement[], out: string[]): void {
+  for (const el of elements) {
+    if ((el.type === "text" || el.type === "shape") && el.text?.paragraphs?.length) {
+      const joined = el.text.paragraphs
+        .map((p) => (p.runs ?? []).map((r) => ("text" in r ? r.text : "")).join(""))
+        .map((line) => line.replace(/\s+/g, " ").trim())
+        .filter(Boolean)
+        .join(" ");
+      if (joined) out.push(joined);
+    } else if (el.type === "group" && el.children?.length) {
+      extractElementTexts(el.children, out);
+    }
+  }
+}
+
+function buildPreviewSlideProjections(slides: Slide[], notesBySlide: string[]): SlideProjection[] {
+  return slides.map((slide, idx) => {
+    const texts: string[] = [];
+    extractElementTexts(slide.elements ?? [], texts);
+    const title = texts[0]?.slice(0, 64) || `第 ${idx + 1} 页`;
+    return {
+      slideIndex: idx,
+      slidePart: slide.path,
+      title,
+      notesText: notesBySlide[idx] ?? "",
+      objects: texts.map((text, objIdx) => ({
+        refId: { slidePart: slide.path, shapeId: `prv-${idx}-${objIdx}`, groupPath: [], kind: "text" },
+        name: `text-${objIdx}`,
+        x: 0,
+        y: 0,
+        cx: 0,
+        cy: 0,
+        rot: 0,
+        text,
+        capabilities: [],
+        objectHash: "",
+      })),
+    };
+  });
+}
+
 export function PptxPreview({
   path,
   zoom = 1,
@@ -47,9 +94,23 @@ export function PptxPreview({
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [errMsg, setErrMsg] = useState("");
   const [showNotes, setShowNotes] = useState(false);
+  const [slideshowOpen, setSlideshowOpen] = useState(false);
   const slideRefs = useRef<Array<HTMLDivElement | null>>([]);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [viewportBounds, setViewportBounds] = useState<{ w: number; h: number }>({ w: 960, h: 600 });
+
+  const effectiveLogicalW = data ? Math.max(320, emuToPx(data.deck.size.cx)) : 960;
+  const effectiveAvailW = Math.max(280, viewportBounds.w - 64);
+  const effectiveBaseScale = Math.min(1.0, Math.max(0.3, effectiveAvailW / effectiveLogicalW));
+  const effectiveMainScale = Math.max(0.2, effectiveBaseScale * zoom);
+
+  useViewportCenterZoom({
+    scrollRef: viewportRef,
+    scale: effectiveMainScale,
+    policy: "horizontal-recenter",
+    enabled: status === "ready" && Boolean(data && data.deck.slides.length > 0),
+    resetKey: path,
+  });
 
   useEffect(() => {
     let alive = true;
@@ -234,8 +295,41 @@ export function PptxPreview({
       hasNotes: hasAnyNotesState,
       showNotes,
       onToggleNotes: () => setShowNotes((v) => !v),
+      onPlaySlideshow: () => setSlideshowOpen(true),
     });
   }, [status, data, active, totalSlides, hasAnyNotesState, showNotes]);
+
+  const previewProjSlides = useMemo(() => {
+    if (!data) return [];
+    return buildPreviewSlideProjections(data.deck.slides, data.notesBySlide);
+  }, [data]);
+
+  useEffect(() => {
+    if (status !== "ready" || !data || totalSlides === 0) {
+      pptxNavStore.clear(path);
+      return;
+    }
+    const clamped = Math.min(active, totalSlides - 1);
+    const thumbScale = Math.max(0.1, 132 / effectiveLogicalW);
+    pptxNavStore.set({
+      path,
+      mode: "thumbnails",
+      slides: data.deck.slides,
+      projSlides: previewProjSlides,
+      affectedSlideParts: [],
+      activeIndex: clamped,
+      slideSize: data.deck.size,
+      mediaUrls: data.mediaUrls,
+      thumbScale,
+      onSelectSlide: (i) => jumpToSlideRef.current(i),
+      onModeChange: () => {},
+      readOnly: true,
+    });
+  }, [status, data, path, active, totalSlides, effectiveLogicalW, previewProjSlides]);
+
+  useEffect(() => () => {
+    pptxNavStore.clear(path);
+  }, [path]);
 
   useEffect(() => () => {
     toolbarSyncRef.current?.(null);
@@ -373,6 +467,20 @@ export function PptxPreview({
           )}
         </div>
       </footer>
+      {slideshowOpen && (
+        <SlideshowOverlay
+          slides={slides}
+          projSlides={previewProjSlides}
+          slideSize={size}
+          mediaUrls={data.mediaUrls}
+          logicalWidth={logicalW}
+          slideIndex={clampedActive}
+          initialPresenterMode={false}
+          onPrev={() => jumpToSlide(Math.max(0, clampedActive - 1))}
+          onNext={() => jumpToSlide(Math.min(slides.length - 1, clampedActive + 1))}
+          onExit={() => setSlideshowOpen(false)}
+        />
+      )}
     </div>
   );
 }

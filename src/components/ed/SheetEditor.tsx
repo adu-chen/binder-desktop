@@ -18,6 +18,7 @@ import {
   subscribeExternalSessions,
 } from "../../services/edSessionAdapter";
 import { requestReferenceInsert } from "../../services/referencePayload";
+import { sheetNavStore, type SheetThumbItem } from "../../store/sheetNavStore";
 import {
   acceptXlsxProposal,
   addXlsxSheet,
@@ -221,6 +222,8 @@ export function SheetEditor({ path }: { path: string }) {
   const txSeqRef = useRef(0);
   const antsOffsetRef = useRef(0);
   const paintCanvasRef = useRef<(() => void) | null>(null);
+  const sheetThumbPreviewRef = useRef<Map<string, string[][]>>(new Map());
+  const [thumbPrefetchTick, setThumbPrefetchTick] = useState(0);
 
   const saving = isExternalSessionSaving(path);
   const sheets: XlsxSheetMeta[] = snapshot?.overview.sheets ?? [];
@@ -743,6 +746,126 @@ export function SheetEditor({ path }: { path: string }) {
     paintCanvasRef.current = paintCanvas;
     paintCanvas();
   }, [paintCanvas, renderTick]);
+
+  // 工作簿路径或重载变化时清空缩略图预取缓存
+  useEffect(() => {
+    sheetThumbPreviewRef.current.clear();
+  }, [path, reloadToken]);
+
+  // 后台轻量预取未打开 Sheet 的前 7×5 单元格用于侧栏缩略图（不拉全量 Tile，不阻塞主表渲染）
+  useEffect(() => {
+    if (loading || !snapshot || sheets.length <= 1) return;
+    let alive = true;
+    const targets = sheets.slice(0, 20).filter((s) => {
+      const model = dataModelsRef.current.get(s.sheetId);
+      if (model?.isTileLoaded(0, 0)) return false;
+      return !sheetThumbPreviewRef.current.has(s.sheetId);
+    });
+    if (targets.length === 0) return;
+
+    void (async () => {
+      let updated = false;
+      for (const s of targets) {
+        if (!alive) return;
+        try {
+          const maxR = Math.min(6, Math.max(0, (s.rowCount || 7) - 1));
+          const maxC = Math.min(4, Math.max(0, (s.colCount || 5) - 1));
+          const { range } = await readXlsxSessionRange({
+            relPath: path,
+            sheetId: s.sheetId,
+            startRow: 0,
+            endRow: maxR,
+            startCol: 0,
+            endCol: maxC,
+          });
+          if (!alive) return;
+          const cellMap = new Map<string, string>();
+          for (const c of range.cells) {
+            const txt = cellToEditText(c).trim().slice(0, 14);
+            if (txt) cellMap.set(`${c.row}:${c.col}`, txt);
+          }
+          const rows: string[][] = [];
+          const rowLimit = Math.min(7, Math.max(1, s.rowCount || 7));
+          const colLimit = Math.min(5, Math.max(1, s.colCount || 5));
+          for (let r = 0; r < rowLimit; r += 1) {
+            const rowCells: string[] = [];
+            let hasAny = false;
+            for (let c = 0; c < colLimit; c += 1) {
+              const txt = cellMap.get(`${r}:${c}`) ?? "";
+              if (txt) hasAny = true;
+              rowCells.push(txt);
+            }
+            if (hasAny || r < 4) rows.push(rowCells);
+          }
+          sheetThumbPreviewRef.current.set(s.sheetId, rows);
+          updated = true;
+        } catch {
+          // 单表预取失败不影响主界面，标记空数组避免重复请求
+          sheetThumbPreviewRef.current.set(s.sheetId, []);
+        }
+      }
+      if (alive && updated) setThumbPrefetchTick((n) => n + 1);
+    })();
+
+    return () => {
+      alive = false;
+    };
+  }, [loading, snapshot, path, sheets]);
+
+  // 发布各 Sheet 迷你表格缩略图数据到左侧栏「缩览」面板
+  useEffect(() => {
+    if (loading || !snapshot || sheets.length === 0) {
+      sheetNavStore.clear(path);
+      return;
+    }
+    const items: SheetThumbItem[] = sheets.map((s) => {
+      const model = dataModelsRef.current.get(s.sheetId);
+      let previewRows: string[][];
+      if (model?.isTileLoaded(0, 0)) {
+        previewRows = [];
+        const maxR = Math.min(7, Math.max(1, s.rowCount || 7));
+        const maxC = Math.min(5, Math.max(1, s.colCount || 5));
+        for (let r = 0; r < maxR; r += 1) {
+          const rowCells: string[] = [];
+          let hasAny = false;
+          for (let c = 0; c < maxC; c += 1) {
+            const cell = model.getCell(r, c);
+            const txt = cell ? cellToEditText(cell).trim().slice(0, 14) : "";
+            if (txt) hasAny = true;
+            rowCells.push(txt);
+          }
+          if (hasAny || r < 4) previewRows.push(rowCells);
+        }
+        sheetThumbPreviewRef.current.set(s.sheetId, previewRows);
+      } else {
+        previewRows = sheetThumbPreviewRef.current.get(s.sheetId) ?? [];
+      }
+      return {
+        id: s.sheetId,
+        name: s.name,
+        rowCount: s.rowCount,
+        colCount: s.colCount,
+        previewRows,
+      };
+    });
+    sheetNavStore.set({
+      path,
+      sheets: items,
+      activeSheetId: activeSheet?.sheetId ?? sheets[0]?.sheetId ?? "",
+      onSelectSheet: (sid) => {
+        setActiveSheetId(sid);
+        if (scrollContainerRef.current) {
+          scrollContainerRef.current.scrollTop = 0;
+          scrollContainerRef.current.scrollLeft = 0;
+          scrollPosRef.current = { left: 0, top: 0 };
+        }
+      },
+    });
+  }, [loading, snapshot, path, sheets, activeSheet?.sheetId, renderTick, thumbPrefetchTick]);
+
+  useEffect(() => () => {
+    sheetNavStore.clear(path);
+  }, [path]);
 
   // 覆盖式 Ribbon 展开时，公式栏 + 列头 + 冻结行作为整体紧随工具栏下移，
   // 同时等量补偿非冻结可滚动区的 scrollTop，确保下方可滚动行不跳动且向上滚动可完整露出首行。

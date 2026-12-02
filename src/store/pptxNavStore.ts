@@ -19,9 +19,11 @@ export interface PptxNavProjection {
   mediaUrls: Record<string, string>;
   thumbScale: number;
   onSelectSlide: (index: number) => void;
-  onReorderSlides: (fromIdx: number, toIdx: number) => void;
+  onReorderSlides?: (fromIdx: number, toIdx: number) => void;
   onModeChange: (mode: PptxLeftRailMode) => void;
   onAddSlide?: () => void;
+  /** 只读预览态：禁用拖拽重排与新建页，仅提供缩略图/大纲跳转。 */
+  readOnly?: boolean;
 }
 
 let currentNav: PptxNavProjection | null = null;

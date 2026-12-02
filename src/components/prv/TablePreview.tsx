@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { loadTableData, type TableData } from "../../services/tableData";
+import { sheetNavStore, type SheetThumbItem } from "../../store/sheetNavStore";
 
 /**
  * 表格式只读预览（2026-07-03 #1 · PRV-VIEW · BR-PRV-DATA-001 只读硬边界）。
@@ -31,6 +32,41 @@ export function TablePreview({ path }: { path: string }) {
     return () => {
       alive = false;
     };
+  }, [path]);
+
+  useEffect(() => {
+    if (status !== "ready" || !data || data.sheets.length === 0) {
+      sheetNavStore.clear(path);
+      return;
+    }
+    const items: SheetThumbItem[] = data.sheets.map((s, idx) => {
+      const maxCols = s.rows.reduce((m, r) => Math.max(m, r.length), 0);
+      const previewCols = Math.min(5, Math.max(1, maxCols));
+      const previewRows = s.rows.slice(0, 7).map((row) =>
+        Array.from({ length: previewCols }, (_, ci) => String(row[ci] ?? "").slice(0, 14)),
+      );
+      return {
+        id: String(idx),
+        name: s.name || `Sheet ${idx + 1}`,
+        rowCount: s.rows.length,
+        colCount: maxCols,
+        previewRows,
+      };
+    });
+    const clampedIdx = Math.min(active, data.sheets.length - 1);
+    sheetNavStore.set({
+      path,
+      sheets: items,
+      activeSheetId: String(clampedIdx),
+      onSelectSheet: (id) => {
+        const idx = Number(id);
+        if (Number.isFinite(idx) && idx >= 0 && idx < data.sheets.length) setActive(idx);
+      },
+    });
+  }, [status, data, path, active]);
+
+  useEffect(() => () => {
+    sheetNavStore.clear(path);
   }, [path]);
 
   if (status === "loading") return <p className="muted tablepreview-hint">解析表格中…</p>;

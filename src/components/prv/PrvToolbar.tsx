@@ -117,7 +117,7 @@ function PrvIconMenu({
         <span className="ed-tb-menu-caret" aria-hidden="true">⌄</span>
       </summary>
       <div
-        className="ed-tb-menu-panel prv-menu-panel-right"
+        className="ed-tb-menu-panel prv-menu-panel-left"
         role="group"
         aria-label={ariaLabel}
         onClick={(event) => {
@@ -159,6 +159,7 @@ export function PrvToolbar({
   onExport,
   onEnterEdit,
   onOpenExternal,
+  onPlaySlideshow,
 }: {
   mode: PreviewMode;
   path: string;
@@ -196,6 +197,8 @@ export function PrvToolbar({
   onEnterEdit: () => void;
   /** 本地打开（系统默认应用打开，只读查看；PRV-PREVIEW-OPT-01）。 */
   onOpenExternal?: () => void;
+  /** PPTX 只读预览全屏放映入口（置于工具栏右区）。 */
+  onPlaySlideshow?: () => void;
 }) {
   const { docs } = useWsStore();
   const expectedDraftPath = draftPathForNativePreview(path);
@@ -213,38 +216,8 @@ export function PrvToolbar({
   return (
     <div className="ed-toolbar prv-toolbar" role="toolbar" aria-label="预览工具栏">
       <div className="prv-tb-grid">
-        {/* 左区：格式徽标、文件名、只读眼睛图标 + 刷新与创建/打开编辑草稿 */}
+        {/* 左区：所有可交互操作按钮（编辑草稿 → 刷新 → 格式转换 → 打印 → 本地打开 → 扩展抽屉 → 状态） */}
         <div className="prv-tb-zone prv-tb-left">
-          <span className="prv-format-badge" data-testid="prv-format-badge">{formatBadge}</span>
-          <span className="prv-filename" title={path}>{fileName}</span>
-          <span
-            className="prv-readonly-badge"
-            title="只读预览，绝不改写源文件"
-            aria-label="只读预览"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-              <circle cx="12" cy="12" r="3" />
-            </svg>
-          </span>
-          {onReload && (
-            <TbBtn title="重新加载预览" onClick={onReload}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
-                <path d="M21 3v5h-5" />
-              </svg>
-            </TbBtn>
-          )}
           {caps.canCreateDraft && (
             <TbBtn title={draftButtonLabel} onClick={onEnterEdit}>
               <svg
@@ -261,6 +234,89 @@ export function PrvToolbar({
                 <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />
               </svg>
             </TbBtn>
+          )}
+          {onReload && (
+            <TbBtn title="重新加载预览" onClick={onReload}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
+                <path d="M21 3v5h-5" />
+              </svg>
+            </TbBtn>
+          )}
+          {hasOutputGroup && (
+            <div className="prv-tb-group" role="group" aria-label="格式转换与打印">
+              {showExport && onExport && (
+                <PrvIconMenu
+                  title={exporting ? "正在转换格式…" : "格式转换（输出到当前工作区）"}
+                  ariaLabel="格式转换"
+                  icon={
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M17 2l4 4-4 4" />
+                      <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+                      <path d="M7 22l-4-4 4-4" />
+                      <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+                    </svg>
+                  }
+                >
+                  <div className="prv-menu-heading">格式转换</div>
+                  {caps.exportFormats.map((fmt) => {
+                    const meta = EXPORT_FORMAT_META[fmt];
+                    return (
+                      <button
+                        key={fmt}
+                        type="button"
+                        className="prv-zoom-option"
+                        disabled={exporting}
+                        onClick={() => onExport(fmt)}
+                      >
+                        <span>{meta.label}</span>
+                        <span className="prv-menu-ext">{meta.ext}</span>
+                      </button>
+                    );
+                  })}
+                  {showPrint && onPrint && (
+                    <>
+                      <div className="prv-zoom-divider" aria-hidden="true" />
+                      <button
+                        type="button"
+                        className="prv-zoom-option"
+                        onClick={onPrint}
+                      >
+                        <span>存储为 PDF</span>
+                        <span className="prv-menu-ext">.pdf</span>
+                      </button>
+                    </>
+                  )}
+                </PrvIconMenu>
+              )}
+              {showPrint && onPrint && (
+                <TbBtn title="打印" onClick={onPrint}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <polyline points="6 9 6 2 18 2 18 9" />
+                    <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+                    <rect x="6" y="14" width="12" height="8" />
+                  </svg>
+                </TbBtn>
+              )}
+            </div>
+          )}
+          {onOpenExternal && (
+            <TbBtn title="在本地应用中打开" onClick={onOpenExternal}>
+              <span className="prv-tb-external">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                  <polyline points="15 3 21 3 21 9" />
+                  <line x1="10" y1="14" x2="21" y2="3" />
+                </svg>
+                <span className="prv-tb-btn-text">本地打开</span>
+              </span>
+            </TbBtn>
+          )}
+          {extraActions && (
+            <>
+              <Sep />
+              <div className="prv-tb-group">{extraActions}</div>
+            </>
           )}
           {status === "loading" && (
             <span className="prv-status-pill" aria-live="polite">加载中…</span>
@@ -359,85 +415,43 @@ export function PrvToolbar({
           )}
         </div>
 
-        {/* 右区：扩展抽屉开关、格式转换（纯图标）、打印与本地打开 */}
+        {/* 右区：PPT 播放按钮 + 不可交互的只读预览图标、文件名与格式显示徽标 */}
         <div className="prv-tb-zone prv-tb-right">
-          {extraActions && (
+          {onPlaySlideshow && (
             <>
-              <div className="prv-tb-group">{extraActions}</div>
+              <TbBtn title="放映幻灯片" onClick={onPlaySlideshow}>
+                <span className="prv-tb-external">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <polygon points="6 4 20 12 6 20 6 4" />
+                  </svg>
+                  <span className="prv-tb-btn-text">播放</span>
+                </span>
+              </TbBtn>
               <Sep />
             </>
           )}
-
-          {hasOutputGroup && (
-            <div className="prv-tb-group" role="group" aria-label="格式转换与打印">
-              {showExport && onExport && (
-                <PrvIconMenu
-                  title={exporting ? "正在转换格式…" : "格式转换（输出到当前工作区）"}
-                  ariaLabel="格式转换"
-                  icon={
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M17 2l4 4-4 4" />
-                      <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
-                      <path d="M7 22l-4-4 4-4" />
-                      <path d="M21 13v1a4 4 0 0 1-4 4H3" />
-                    </svg>
-                  }
-                >
-                  <div className="prv-menu-heading">格式转换</div>
-                  {caps.exportFormats.map((fmt) => {
-                    const meta = EXPORT_FORMAT_META[fmt];
-                    return (
-                      <button
-                        key={fmt}
-                        type="button"
-                        className="prv-zoom-option"
-                        disabled={exporting}
-                        onClick={() => onExport(fmt)}
-                      >
-                        <span>{meta.label}</span>
-                        <span className="prv-menu-ext">{meta.ext}</span>
-                      </button>
-                    );
-                  })}
-                  {showPrint && onPrint && (
-                    <>
-                      <div className="prv-zoom-divider" aria-hidden="true" />
-                      <button
-                        type="button"
-                        className="prv-zoom-option"
-                        onClick={onPrint}
-                      >
-                        <span>存储为 PDF</span>
-                        <span className="prv-menu-ext">.pdf</span>
-                      </button>
-                    </>
-                  )}
-                </PrvIconMenu>
-              )}
-              {showPrint && onPrint && (
-                <TbBtn title="打印" onClick={onPrint}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <polyline points="6 9 6 2 18 2 18 9" />
-                    <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
-                    <rect x="6" y="14" width="12" height="8" />
-                  </svg>
-                </TbBtn>
-              )}
-            </div>
-          )}
-
-          {onOpenExternal && (
-            <TbBtn title="在本地应用中打开" onClick={onOpenExternal}>
-              <span className="prv-tb-external">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                  <polyline points="15 3 21 3 21 9" />
-                  <line x1="10" y1="14" x2="21" y2="3" />
-                </svg>
-                <span className="prv-tb-btn-text">本地打开</span>
-              </span>
-            </TbBtn>
-          )}
+          <span className="prv-filename" title={path}>{fileName}</span>
+          <span
+            className="prv-readonly-badge"
+            title="只读预览，绝不改写源文件"
+            aria-label="只读预览"
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </span>
+          <span className="prv-format-badge" data-testid="prv-format-badge">{formatBadge}</span>
         </div>
       </div>
     </div>

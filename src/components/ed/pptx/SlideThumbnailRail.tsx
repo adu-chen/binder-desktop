@@ -13,6 +13,7 @@ const PptxThumbItem = memo(function PptxThumbItem({
   slideSize,
   mediaUrls,
   thumbScale,
+  canDrag = true,
   onSelect,
   onDragStart,
   onDragOver,
@@ -27,6 +28,7 @@ const PptxThumbItem = memo(function PptxThumbItem({
   slideSize: SlideSize;
   mediaUrls: Record<string, string>;
   thumbScale: number;
+  canDrag?: boolean;
   onSelect: (idx: number) => void;
   onDragStart: () => void;
   onDragOver: (e: React.DragEvent) => void;
@@ -34,16 +36,16 @@ const PptxThumbItem = memo(function PptxThumbItem({
   onDragEnd: () => void;
 }) {
   return (
-    <button
-      type="button"
-      draggable
-      aria-pressed={isActive}
-      data-testid={`pptx-thumb-${idx}`}
-      onClick={() => onSelect(idx)}
-      onDragStart={onDragStart}
-      onDragOver={onDragOver}
-      onDrop={onDrop}
-      onDragEnd={onDragEnd}
+      <button
+        type="button"
+        draggable={canDrag}
+        aria-pressed={isActive}
+        data-testid={`pptx-thumb-${idx}`}
+        onClick={() => onSelect(idx)}
+        onDragStart={canDrag ? onDragStart : undefined}
+        onDragOver={canDrag ? onDragOver : undefined}
+        onDrop={canDrag ? onDrop : undefined}
+        onDragEnd={canDrag ? onDragEnd : undefined}
       style={{
         position: "relative",
         display: "flex",
@@ -60,7 +62,7 @@ const PptxThumbItem = memo(function PptxThumbItem({
               : "1px solid var(--rule, #d1d5db)",
         borderRadius: "5px",
         background: isActive ? "var(--bg-card, #ffffff)" : "transparent",
-        cursor: "grab",
+        cursor: canDrag ? "grab" : "pointer",
         boxShadow: isActive ? "0 2px 6px rgba(14, 12, 10, 0.08)" : "none",
       }}
     >
@@ -211,6 +213,7 @@ export function SlideThumbnailRail({
                 slideSize={slideSize}
                 mediaUrls={mediaUrls}
                 thumbScale={thumbScale}
+                canDrag={Boolean(onReorderSlides)}
                 onSelect={onSelectSlide}
                 onDragStart={() => setDragFrom(idx)}
                 onDragOver={(e) => {

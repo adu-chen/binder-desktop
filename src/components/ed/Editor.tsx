@@ -38,6 +38,7 @@ import {
 } from "./extensions/paginationViewportAnchor";
 import { isContainerBlock } from "./extensions/BlockIdExtension";
 import { encodeFnPlotAlt, encodeVisualAssetAlt } from "./extensions/ResizableImage";
+import { useViewportCenterZoom } from "./useViewportCenterZoom";
 import { MATH_CLIPBOARD_MIME, mathClipboardText } from "./extensions/MathNode";
 import { applyGreenReview, type GreenReviewValue } from "./extensions/DiffDecorationExtension";
 import {
@@ -1886,6 +1887,19 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     observer.observe(stage);
     return () => observer.disconnect();
   }, [editFormat, openPath, zoom, paperPrefs?.textDirection, paperPrefs?.pageLayoutMode]);
+
+  // 必须声明在 zoomHostRef 尺寸同步 useLayoutEffect 之后，确保读取缩放后的真实 scrollWidth/scrollHeight。
+  useViewportCenterZoom({
+    scrollRef: paperRef,
+    scale: zoom,
+    policy: "horizontal-recenter",
+    topInset: ribbonOverlayHeight,
+    enabled: Boolean(openPath) && !layoutError && loadSeq > 0 && settledLoadSeq === loadSeq && !htmlSourceMode && !sourceView,
+    resetKey: openPath,
+    onScrollAdjusted: (_left, top) => {
+      paperScrollTopRef.current = top;
+    },
+  });
 
   useEffect(() => {
     const flush = () => {

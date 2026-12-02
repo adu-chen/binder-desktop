@@ -8,6 +8,8 @@ import type {
 import { PptxSlideView, emuToPx } from "../../prv/pptxSlideRenderer";
 import { objectKey, pxToEmu } from "./types";
 import { buildSurgicalTextOps } from "./textEditMath";
+import { useViewportCenterZoom } from "../useViewportCenterZoom";
+import { ZOOM, clampZoom, stepZoom } from "../zoom";
 import { findMatchingSlideElement } from "./elementMatch";
 import {
   computeResizedRect,
@@ -137,6 +139,13 @@ export function SlideCanvasStage({
   showRulers = false,
   showGrid = false,
   ribbonOverlayHeight = 0,
+  zoom = ZOOM.default,
+  onZoomChange,
+  onViewportSizeChange,
+  slideKey,
+  canGoPrevSlide = false,
+  canGoNextSlide = false,
+  onStepSlide,
   pendingAiCard,
   onSelectKey,
   onCommitOps,
@@ -153,6 +162,13 @@ export function SlideCanvasStage({
   showRulers?: boolean;
   showGrid?: boolean;
   ribbonOverlayHeight?: number;
+  zoom?: number;
+  onZoomChange?: (nextZoom: number) => void;
+  onViewportSizeChange?: (size: { w: number; h: number }) => void;
+  slideKey?: string | number;
+  canGoPrevSlide?: boolean;
+  canGoNextSlide?: boolean;
+  onStepSlide?: (delta: -1 | 1) => void;
   pendingAiCard?: {
     diffId: string;
     opCount: number;
@@ -167,6 +183,167 @@ export function SlideCanvasStage({
   const scrollSectionRef = useRef<HTMLElement | null>(null);
   const prevOverlayHeightRef = useRef(0);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const onViewportSizeChangeRef = useRef(onViewportSizeChange);
+  onViewportSizeChangeRef.current = onViewportSizeChange;
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const onZoomChangeRef = useRef(onZoomChange);
+  onZoomChangeRef.current = onZoomChange;
+  const navStateRef = useRef({
+    canGoPrev: canGoPrevSlide,
+    canGoNext: canGoNextSlide,
+    onStepSlide,
+    ribbonOverlayHeight,
+    editing: false,
+  });
+  navStateRef.current = {
+    canGoPrev: canGoPrevSlide,
+    canGoNext: canGoNextSlide,
+    onStepSlide,
+    ribbonOverlayHeight,
+    editing: navStateRef.current.editing,
+  };
+  const pendingSlideEntryRef = useRef<-1 | 1 | null>(null);
+
+  useEffect(() => {
+    const sc = scrollSectionRef.current;
+    if (!sc) return;
+    const report = () => {
+      const w = sc.clientWidth;
+      const h = sc.clientHeight;
+      if (w > 0 && h > 0) onViewportSizeChangeRef.current?.({ w, h });
+    };
+    report();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(report) : null;
+    ro?.observe(sc);
+    window.addEventListener("resize", report);
+
+    let lastScrollTop = sc.scrollTop;
+    let lastScrollMovedAt = 0;
+    let lastWheelAt = 0;
+    let lastTurnAt = 0;
+    let overscrollAccum = 0;
+
+    const onScroll = () => {
+      if (Math.abs(sc.scrollTop - lastScrollTop) > 0.5) {
+        lastScrollTop = sc.scrollTop;
+        lastScrollMovedAt = performance.now();
+        overscrollAccum = 0;
+      }
+    };
+
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) {
+        if (!onZoomChangeRef.current) return;
+        event.preventDefault();
+        onZoomChangeRef.current(stepZoom(zoomRef.current, event.deltaY < 0 ? ZOOM.step : -ZOOM.step));
+        return;
+      }
+
+      const { canGoPrev, canGoNext, onStepSlide: stepSlide, editing } = navStateRef.current;
+      if (!stepSlide || editing) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      if (Math.abs(event.deltaX) > Math.abs(event.deltaY) || Math.abs(event.deltaY) < 1) {
+        return;
+      }
+
+      const maxScrollTop = Math.max(0, sc.scrollHeight - sc.clientHeight);
+      const isScrollable = maxScrollTop > 2;
+      const atTop = sc.scrollTop <= 1;
+      const atBottom = sc.scrollTop >= maxScrollTop - 1;
+      const dir: -1 | 1 = event.deltaY > 0 ? 1 : -1;
+
+      // 页面内部尚可滚动时，优先滚动页面本身
+      if ((dir === 1 && !atBottom) || (dir === -1 && !atTop)) {
+        overscrollAccum = 0;
+        return;
+      }
+      // 已到首/尾页边界则不再拦截
+      if ((dir === 1 && !canGoNext) || (dir === -1 && !canGoPrev)) {
+        overscrollAccum = 0;
+        return;
+      }
+
+      const now = performance.now();
+      const gap = now - lastWheelAt;
+      lastWheelAt = now;
+
+      // 刚翻页后的冷却期内吞掉触控板惯性余波，避免一次滑动连跳多页
+      if (now - lastTurnAt < 340) {
+        event.preventDefault();
+        overscrollAccum = 0;
+        return;
+      }
+
+      // 可滚动页面刚撞到底/顶时，等滚轮停顿或过 140ms 惯性后再响应继续滚动翻页
+      if (isScrollable && now - lastScrollMovedAt < 140 && gap < 120) {
+        overscrollAccum = 0;
+        return;
+      }
+
+      event.preventDefault();
+      if (gap > 260 || (overscrollAccum !== 0 && Math.sign(overscrollAccum) !== dir)) {
+        overscrollAccum = 0;
+      }
+      // 兼容鼠标按行滚动（deltaMode === 1）与像素滚动
+      const normDelta = event.deltaMode === 1 ? event.deltaY * 32 : event.deltaY;
+      overscrollAccum += normDelta;
+
+      if (Math.abs(overscrollAccum) >= 48) {
+        overscrollAccum = 0;
+        lastTurnAt = now;
+        pendingSlideEntryRef.current = dir;
+        stepSlide(dir);
+      }
+    };
+    let gestureBase = zoomRef.current;
+    const onGestureStart = () => {
+      gestureBase = zoomRef.current;
+    };
+    const onGestureChange = (event: Event) => {
+      const s = (event as unknown as { scale?: number }).scale;
+      if (typeof s !== "number" || !Number.isFinite(s) || !onZoomChangeRef.current) return;
+      onZoomChangeRef.current(clampZoom(gestureBase * s));
+    };
+    sc.addEventListener("scroll", onScroll, { passive: true });
+    sc.addEventListener("wheel", onWheel, { passive: false });
+    sc.addEventListener("gesturestart", onGestureStart);
+    sc.addEventListener("gesturechange", onGestureChange);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", report);
+      sc.removeEventListener("scroll", onScroll);
+      sc.removeEventListener("wheel", onWheel);
+      sc.removeEventListener("gesturestart", onGestureStart);
+      sc.removeEventListener("gesturechange", onGestureChange);
+    };
+  }, []);
+
+  // 翻页后同步新页起始滚动位置：向下翻页落到新页顶部（兼容覆盖式工具栏），向上翻页落到上一页底部。
+  useLayoutEffect(() => {
+    const dir = pendingSlideEntryRef.current;
+    if (!dir) return;
+    pendingSlideEntryRef.current = null;
+    const sc = scrollSectionRef.current;
+    if (!sc) return;
+    const maxScrollTop = Math.max(0, sc.scrollHeight - sc.clientHeight);
+    if (dir === 1) {
+      sc.scrollTop = Math.min(maxScrollTop, navStateRef.current.ribbonOverlayHeight);
+    } else {
+      sc.scrollTop = maxScrollTop;
+    }
+  }, [slideKey]);
+
+  useViewportCenterZoom({
+    scrollRef: scrollSectionRef,
+    scale: mainScale,
+    policy: "both-recenter",
+    topInset: ribbonOverlayHeight,
+    resetKey: _relPath ?? null,
+  });
 
   // 覆盖式 Ribbon 开合时同步补偿滚动位置：画布内容视觉位置不跳动，且向上滚动可露出被盖住的页首与标尺。
   useLayoutEffect(() => {
@@ -182,6 +359,7 @@ export function SlideCanvasStage({
   const [interaction, setInteraction] = useState<InteractionState | null>(null);
   const [multiSelectedKeys, setMultiSelectedKeys] = useState<string[]>([]);
   const [editingKey, setEditingKey] = useState<string | null>(null);
+  navStateRef.current.editing = editingKey !== null;
   const [editingDraft, setEditingDraft] = useState("");
   const imeComposingRef = useRef(false);
 
@@ -375,24 +553,25 @@ export function SlideCanvasStage({
         overflow: "auto",
         display: "flex",
         flexDirection: "column",
-        alignItems: "center",
-        padding: "28px 24px",
+        padding: 0,
         boxSizing: "border-box",
         background: "var(--canvas-bg, #edeae4)",
       }}
     >
+      {ribbonOverlayHeight > 0 && (
+        <div style={{ height: ribbonOverlayHeight, flexShrink: 0 }} aria-hidden="true" />
+      )}
       <div
         style={{
+          flex: "1 0 auto",
           display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          flexShrink: 0,
-          minHeight: ribbonOverlayHeight > 0 ? `calc(100% + ${ribbonOverlayHeight}px)` : undefined,
+          minWidth: "fit-content",
+          width: "100%",
+          minHeight: "100%",
+          padding: "28px 24px",
+          boxSizing: "border-box",
         }}
       >
-        {ribbonOverlayHeight > 0 && (
-          <div style={{ height: ribbonOverlayHeight, flexShrink: 0 }} aria-hidden="true" />
-        )}
       <div
         ref={stageRef}
         data-testid="pptx-canvas-stage"
@@ -407,6 +586,7 @@ export function SlideCanvasStage({
         style={{
           position: "relative",
           flexShrink: 0,
+          margin: "auto",
           boxShadow: slideHasPendingAi
             ? "0 0 0 2.5px #2563eb, 0 12px 32px rgba(37, 99, 235, 0.22)"
             : "0 8px 28px rgba(15, 23, 42, 0.14)",
