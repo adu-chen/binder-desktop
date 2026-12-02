@@ -32,11 +32,13 @@ import { normalizeTableCellShading } from "./extensions/TableCellShading";
 import { activeTableSnapshot } from "../../services/edTableOps";
 import {
   applyTableBorderStyle,
+  applyTableCustomBorders,
   canSortActiveTable,
   distributeTableColumns,
   duplicateCurrentTableRow,
   findActiveTableLocation,
   hasTableBandedRows,
+  readActiveBorderSummary,
   readActiveColumnWidth,
   resetTableColumnWidths,
   selectTableColumn,
@@ -44,7 +46,13 @@ import {
   selectWholeTable,
   setActiveColumnWidth,
   sortTableByActiveColumn,
+  TABLE_BORDER_COLOR_PRESETS,
+  TABLE_BORDER_LINE_OPTIONS,
+  TABLE_BORDER_WIDTH_PT_OPTIONS,
   toggleTableBandedRows,
+  type TableBorderEdges,
+  type TableBorderLineStyle,
+  type TableBorderScope,
 } from "../../services/edTableActions";
 import {
   applyTableStylePresetToEditor,
@@ -418,6 +426,18 @@ function CtxBigBtn({
   );
 }
 
+const TABLE_BORDER_EDGE_ACTIONS: ReadonlyArray<{ edges: TableBorderEdges; label: string; danger?: boolean }> = [
+  { edges: "all", label: "全部框线" },
+  { edges: "outer", label: "外侧框线" },
+  { edges: "inner", label: "内部框线" },
+  { edges: "horizontal", label: "仅横线" },
+  { edges: "top", label: "上边框" },
+  { edges: "bottom", label: "下边框" },
+  { edges: "left", label: "左边框" },
+  { edges: "right", label: "右边框" },
+  { edges: "none", label: "清除框线", danger: true },
+];
+
 /** 升级后的表格动态上下文面板（6 分组：表格样式库 / 行与列 / 合并与列宽 / 对齐与底纹 / 边框与选项 / 数据与选择）。 */
 function TableContextualPanel({
   editor,
@@ -430,11 +450,22 @@ function TableContextualPanel({
 }) {
   const loc = findActiveTableLocation(editor);
   const activeColW = readActiveColumnWidth(editor);
+  const activeBorder = readActiveBorderSummary(editor);
   const [colWidthDraft, setColWidthDraft] = useState(activeColW !== null ? String(activeColW) : "");
+  const [borderScope, setBorderScope] = useState<TableBorderScope>("cell");
+  const [borderLineStyle, setBorderLineStyle] = useState<TableBorderLineStyle>(activeBorder.style);
+  const [borderWidthPt, setBorderWidthPt] = useState<number>(activeBorder.widthPt);
+  const [borderColor, setBorderColor] = useState<string>(activeBorder.color);
 
   useEffect(() => {
     setColWidthDraft(activeColW !== null ? String(activeColW) : "");
   }, [loc?.tablePos, loc?.col, activeColW]);
+
+  useEffect(() => {
+    setBorderLineStyle(activeBorder.style);
+    setBorderWidthPt(activeBorder.widthPt);
+    setBorderColor(activeBorder.color);
+  }, [loc?.tablePos, loc?.cellPos]);
 
   if (!loc) return null;
 
@@ -651,6 +682,201 @@ function TableContextualPanel({
               <CtxIconBtn icon="borderThreeLine" title="学术三线表" ariaLabel="三线表" size={14} active={activeBorderUi === "three-line"} onClick={() => applyBorder("three-line")} />
               <CtxIconBtn icon="borderNone" title="无边框" size={14} active={activeBorderUi === "none"} onClick={() => applyBorder("none")} />
             </div>
+            <RibbonMenu
+              icon="borderGrid"
+              label="边框样式"
+              title="自定义表格与单元格边框线型、粗细、颜色及作用边线"
+            >
+              <div
+                className="ed-rb-menu-list"
+                role="dialog"
+                aria-label="表格边框样式设置"
+                style={{ width: 276, padding: 10, display: "flex", flexDirection: "column", gap: 8 }}
+                onMouseDown={(e) => {
+                  if ((e.target as HTMLElement)?.tagName !== "INPUT") e.preventDefault();
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <span className="ed-rb-menu-section-title" style={{ margin: 0, padding: 0 }}>作用范围</span>
+                  <div className="ed-rb-seg" role="group" aria-label="边框作用范围">
+                    <button
+                      type="button"
+                      className={`ed-rb-med${borderScope === "cell" ? " is-active" : ""}`}
+                      aria-pressed={borderScope === "cell"}
+                      style={{ padding: "2px 8px", fontSize: 11 }}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => setBorderScope("cell")}
+                    >
+                      当前单元格
+                    </button>
+                    <button
+                      type="button"
+                      className={`ed-rb-med${borderScope === "table" ? " is-active" : ""}`}
+                      aria-pressed={borderScope === "table"}
+                      style={{ padding: "2px 8px", fontSize: 11 }}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => setBorderScope("table")}
+                    >
+                      整个表格
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="ed-rb-menu-section-title" style={{ padding: "0 0 4px" }}>边框线型</div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4 }}>
+                    {TABLE_BORDER_LINE_OPTIONS.map((opt) => {
+                      const active = borderLineStyle === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          aria-label={`边框线型 ${opt.label}`}
+                          aria-pressed={active}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => setBorderLineStyle(opt.value)}
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 3,
+                            padding: "5px 4px",
+                            borderRadius: 5,
+                            border: active ? "1.5px solid var(--accent, #2563eb)" : "1px solid var(--rule, #e2e8f0)",
+                            background: active ? "color-mix(in srgb, var(--accent, #2563eb) 10%, transparent)" : "transparent",
+                            color: "var(--ink, #1e293b)",
+                            fontSize: 11,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              width: 34,
+                              height: 0,
+                              borderTop:
+                                opt.cssStyle === "none"
+                                  ? "1px dashed #cbd5e1"
+                                  : `${opt.previewWidthPx}px ${opt.cssStyle} ${borderColor}`,
+                              opacity: opt.cssStyle === "none" ? 0.55 : 1,
+                            }}
+                          />
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="ed-rb-menu-section-title" style={{ padding: "0 0 4px" }}>边框粗细</div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                    {TABLE_BORDER_WIDTH_PT_OPTIONS.map((pt) => {
+                      const active = Math.abs(borderWidthPt - pt) < 0.01;
+                      return (
+                        <button
+                          key={pt}
+                          type="button"
+                          aria-label={`边框粗细 ${pt}pt`}
+                          aria-pressed={active}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => setBorderWidthPt(pt)}
+                          style={{
+                            padding: "2px 6px",
+                            borderRadius: 4,
+                            border: active ? "1.5px solid var(--accent, #2563eb)" : "1px solid var(--rule, #e2e8f0)",
+                            background: active ? "color-mix(in srgb, var(--accent, #2563eb) 10%, transparent)" : "transparent",
+                            color: "var(--ink, #1e293b)",
+                            fontSize: 11,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {pt}pt
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="ed-rb-menu-section-title" style={{ padding: "0 0 4px" }}>边框颜色</div>
+                  <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 5 }}>
+                    {TABLE_BORDER_COLOR_PRESETS.map((sw) => {
+                      const active = borderColor.toUpperCase() === sw.hex.toUpperCase();
+                      return (
+                        <button
+                          key={sw.hex}
+                          type="button"
+                          title={sw.label}
+                          aria-label={`边框颜色 ${sw.label}`}
+                          aria-pressed={active}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => setBorderColor(sw.hex)}
+                          style={{
+                            width: 18,
+                            height: 18,
+                            borderRadius: 4,
+                            backgroundColor: sw.hex,
+                            border: active ? "2px solid var(--accent, #2563eb)" : "1px solid rgba(15,23,42,0.22)",
+                            boxShadow: active ? "0 0 0 1px #fff inset" : "none",
+                            cursor: "pointer",
+                            padding: 0,
+                          }}
+                        />
+                      );
+                    })}
+                    <input
+                      type="color"
+                      aria-label="自定义边框颜色"
+                      title="自定义边框颜色"
+                      value={borderColor}
+                      onChange={(e) => setBorderColor(e.target.value.toUpperCase())}
+                      style={{ width: 22, height: 18, padding: 0, border: "1px solid var(--rule, #cbd5e1)", borderRadius: 4, cursor: "pointer" }}
+                    />
+                  </div>
+                </div>
+
+                <div className="ed-rb-menu-divider" style={{ margin: "2px 0" }} />
+
+                <div>
+                  <div className="ed-rb-menu-section-title" style={{ padding: "0 0 4px" }}>
+                    应用到{borderScope === "cell" ? "选中单元格" : "整张表格"}
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4 }}>
+                    {TABLE_BORDER_EDGE_ACTIONS.map((act) => (
+                      <button
+                        key={act.edges}
+                        type="button"
+                        aria-label={`应用边框 ${act.label}`}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() =>
+                          applyTableCustomBorders(editor, {
+                            scope: borderScope,
+                            edges: act.edges,
+                            style: borderLineStyle,
+                            widthPt: borderWidthPt,
+                            color: borderColor,
+                          })
+                        }
+                        style={{
+                          padding: "5px 4px",
+                          borderRadius: 5,
+                          border: "1px solid var(--rule, #e2e8f0)",
+                          background: act.danger ? "rgba(220,38,38,0.05)" : "var(--bg-subtle, rgba(15,23,42,0.03))",
+                          color: act.danger ? "#b91c1c" : "var(--ink, #1e293b)",
+                          fontSize: 11,
+                          fontWeight: 500,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {act.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </RibbonMenu>
             <CtxMedBtn
               icon="tableBandedRows"
               label="斑马纹"

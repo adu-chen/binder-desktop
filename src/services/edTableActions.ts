@@ -2,8 +2,48 @@ import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { CellSelection, TableMap } from "@tiptap/pm/tables";
+import type { CellBorder, CellBorders, TableBorders } from "../docxEngine/types";
 
 export type TableBorderStyleValue = "grid" | "horizontal" | "none";
+export type TableBorderLineStyle = "single" | "dashed" | "dotted" | "double" | "thick" | "none";
+export type TableBorderScope = "cell" | "table";
+export type TableBorderEdges = "all" | "outer" | "inner" | "horizontal" | "top" | "bottom" | "left" | "right" | "none";
+
+export interface TableCustomBorderSpec {
+  scope: TableBorderScope;
+  edges: TableBorderEdges;
+  style: TableBorderLineStyle;
+  widthPt: number;
+  color: string;
+}
+
+export const TABLE_BORDER_LINE_OPTIONS: ReadonlyArray<{
+  value: TableBorderLineStyle;
+  label: string;
+  cssStyle: "solid" | "dashed" | "dotted" | "double" | "none";
+  previewWidthPx: number;
+}> = [
+  { value: "single", label: "实线", cssStyle: "solid", previewWidthPx: 1.5 },
+  { value: "dashed", label: "虚线", cssStyle: "dashed", previewWidthPx: 1.5 },
+  { value: "dotted", label: "点线", cssStyle: "dotted", previewWidthPx: 2 },
+  { value: "double", label: "双线", cssStyle: "double", previewWidthPx: 4 },
+  { value: "thick", label: "粗线", cssStyle: "solid", previewWidthPx: 3 },
+  { value: "none", label: "无", cssStyle: "none", previewWidthPx: 0 },
+];
+
+export const TABLE_BORDER_WIDTH_PT_OPTIONS = [0.5, 0.75, 1, 1.5, 2.25, 3, 4.5] as const;
+
+export const TABLE_BORDER_COLOR_PRESETS: ReadonlyArray<{ label: string; hex: string }> = [
+  { label: "深海蓝", hex: "#1F4E79" },
+  { label: "深岩灰", hex: "#334155" },
+  { label: "纯黑", hex: "#000000" },
+  { label: "浅灰", hex: "#CBD5E1" },
+  { label: "朱砂红", hex: "#C00000" },
+  { label: "商务蓝", hex: "#2563EB" },
+  { label: "森林绿", hex: "#15803D" },
+  { label: "丁香紫", hex: "#7030A0" },
+  { label: "琥珀橙", hex: "#D97706" },
+];
 
 export interface ActiveTableLocation {
   tablePos: number;
@@ -235,6 +275,272 @@ export function distributeTableColumns(editor: Editor, totalWidth = 600): boolea
   return true;
 }
 
+function normalizeBorderHex6(raw: string): string {
+  const clean = raw.trim().replace(/^#/, "").toUpperCase();
+  if (/^[0-9A-F]{6}$/.test(clean)) return clean;
+  if (/^[0-9A-F]{3}$/.test(clean)) {
+    return `${clean[0]}${clean[0]}${clean[1]}${clean[1]}${clean[2]}${clean[2]}`;
+  }
+  return "334155";
+}
+
+function defaultTableBordersForPreset(borderStyle: unknown): TableBorders {
+  const noneSide: CellBorder = { style: "none", szEighths: 0 };
+  if (borderStyle === "none") {
+    return { top: noneSide, right: noneSide, bottom: noneSide, left: noneSide, insideH: noneSide, insideV: noneSide };
+  }
+  if (borderStyle === "horizontal") {
+    const outer: CellBorder = { style: "single", szEighths: 12, color: "334155" };
+    const innerH: CellBorder = { style: "single", szEighths: 4, color: "CBD5E1" };
+    return { top: outer, bottom: outer, left: noneSide, right: noneSide, insideH: innerH, insideV: noneSide };
+  }
+  const side: CellBorder = { style: "single", szEighths: 4, color: "D9D9D9" };
+  return { top: side, right: side, bottom: side, left: side, insideH: side, insideV: side };
+}
+
+function inferBorderPresetFromTableBorders(tb: TableBorders): TableBorderStyleValue {
+  const isNone = (s: CellBorder | undefined) => !s || !s.style || s.style === "none" || s.style === "nil";
+  if (isNone(tb.top) && isNone(tb.bottom) && isNone(tb.left) && isNone(tb.right) && isNone(tb.insideH) && isNone(tb.insideV)) {
+    return "none";
+  }
+  if (isNone(tb.left) && isNone(tb.right) && isNone(tb.insideV) && (!isNone(tb.top) || !isNone(tb.bottom))) {
+    return "horizontal";
+  }
+  return "grid";
+}
+
+/** 读取当前单元格或表格的主导边框样式，供工具栏「边框样式」面板初始化。 */
+export function readActiveBorderSummary(editor: Editor | null): {
+  style: TableBorderLineStyle;
+  widthPt: number;
+  color: string;
+} {
+  const fallback = { style: "single" as TableBorderLineStyle, widthPt: 1, color: "#1F4E79" };
+  const loc = findActiveTableLocation(editor);
+  if (!loc) return fallback;
+  const cellNode = loc.cellPos !== null ? editor?.state.doc.nodeAt(loc.cellPos) : null;
+  const cb = cellNode?.attrs?.ooxmlBorders as CellBorders | undefined;
+  const tb = loc.tableNode.attrs?.ooxmlBorders as TableBorders | undefined;
+  const sample: CellBorder | undefined =
+    cb?.top ?? cb?.bottom ?? cb?.left ?? cb?.right
+    ?? tb?.top ?? tb?.bottom ?? tb?.insideH ?? tb?.left ?? tb?.right ?? tb?.insideV;
+  if (!sample || !sample.style) return fallback;
+  const raw = sample.style.toLowerCase();
+  const style: TableBorderLineStyle =
+    raw === "none" || raw === "nil"
+      ? "none"
+      : raw === "double"
+        ? "double"
+        : raw.includes("dash")
+          ? "dashed"
+          : raw.includes("dot")
+            ? "dotted"
+            : raw === "thick"
+              ? "thick"
+              : "single";
+  const widthPt = sample.szEighths && sample.szEighths > 0
+    ? Math.max(0.5, Math.round((sample.szEighths / 8) * 100) / 100)
+    : 1;
+  const color = sample.color && sample.color !== "auto"
+    ? `#${normalizeBorderHex6(sample.color)}`
+    : "#334155";
+  return { style, widthPt, color };
+}
+
+/** 应用精细表格/单元格边框样式（线型、线宽、颜色、作用边线），实时渲染并原生写回 DOCX <w:tblBorders>/<w:tcBorders>。 */
+export function applyTableCustomBorders(editor: Editor, spec: TableCustomBorderSpec): boolean {
+  const loc = findActiveTableLocation(editor);
+  if (!loc) return false;
+  const { tablePos, tableNode, map } = loc;
+  const tr = editor.state.tr;
+  const noneSide: CellBorder = { style: "none", szEighths: 0 };
+  const sideSpec: CellBorder =
+    spec.edges === "none" || spec.style === "none"
+      ? noneSide
+      : {
+          style: spec.style,
+          szEighths: Math.max(2, Math.round(spec.widthPt * 8)),
+          color: normalizeBorderHex6(spec.color),
+        };
+
+  const existingTblBorders: TableBorders =
+    tableNode.attrs?.ooxmlBorders && typeof tableNode.attrs.ooxmlBorders === "object"
+      ? { ...(tableNode.attrs.ooxmlBorders as TableBorders) }
+      : defaultTableBordersForPreset(tableNode.attrs?.borderStyle);
+
+  if (spec.scope === "table") {
+    const nextTbl: TableBorders = { ...existingTblBorders };
+    switch (spec.edges) {
+      case "all":
+        nextTbl.top = sideSpec;
+        nextTbl.bottom = sideSpec;
+        nextTbl.left = sideSpec;
+        nextTbl.right = sideSpec;
+        nextTbl.insideH = sideSpec;
+        nextTbl.insideV = sideSpec;
+        break;
+      case "none":
+        nextTbl.top = noneSide;
+        nextTbl.bottom = noneSide;
+        nextTbl.left = noneSide;
+        nextTbl.right = noneSide;
+        nextTbl.insideH = noneSide;
+        nextTbl.insideV = noneSide;
+        break;
+      case "outer":
+        nextTbl.top = sideSpec;
+        nextTbl.bottom = sideSpec;
+        nextTbl.left = sideSpec;
+        nextTbl.right = sideSpec;
+        break;
+      case "inner":
+        nextTbl.insideH = sideSpec;
+        nextTbl.insideV = sideSpec;
+        break;
+      case "horizontal":
+        nextTbl.top = sideSpec;
+        nextTbl.bottom = sideSpec;
+        nextTbl.insideH = sideSpec;
+        nextTbl.left = noneSide;
+        nextTbl.right = noneSide;
+        nextTbl.insideV = noneSide;
+        break;
+      case "top":
+        nextTbl.top = sideSpec;
+        break;
+      case "bottom":
+        nextTbl.bottom = sideSpec;
+        break;
+      case "left":
+        nextTbl.left = sideSpec;
+        break;
+      case "right":
+        nextTbl.right = sideSpec;
+        break;
+    }
+
+    tr.setNodeMarkup(tablePos, undefined, {
+      ...tableNode.attrs,
+      borderStyle: inferBorderPresetFromTableBorders(nextTbl),
+      ooxmlBorders: nextTbl,
+      ooxmlOriginalXml: null,
+    });
+
+    // Clear conflicting per-cell borders when user resets whole table to uniform all/none/horizontal
+    if (spec.edges === "all" || spec.edges === "none" || spec.edges === "horizontal") {
+      const seen = new Set<number>();
+      for (const offset of map.map) {
+        if (seen.has(offset)) continue;
+        seen.add(offset);
+        const cell = tableNode.nodeAt(offset);
+        if (cell?.attrs?.ooxmlBorders) {
+          tr.setNodeMarkup(tablePos + 1 + offset, undefined, {
+            ...cell.attrs,
+            ooxmlBorders: null,
+          });
+        }
+      }
+    }
+
+    editor.view.dispatch(tr);
+    return true;
+  }
+
+  // scope === "cell": collect active CellSelection cells or single active cell
+  const targetOffsets = new Set<number>();
+  const sel = editor.state.selection;
+  if (sel instanceof CellSelection) {
+    sel.forEachCell((_node, pos) => {
+      const rel = pos - (tablePos + 1);
+      if (rel >= 0 && rel < tableNode.content.size) targetOffsets.add(rel);
+    });
+  } else if (loc.cellPos !== null) {
+    targetOffsets.add(loc.cellPos - (tablePos + 1));
+  }
+  if (targetOffsets.size === 0) return false;
+
+  // Materialize table-level ooxmlBorders so CSS presets never override custom per-cell borders
+  tr.setNodeMarkup(tablePos, undefined, {
+    ...tableNode.attrs,
+    ooxmlBorders: existingTblBorders,
+    ooxmlOriginalXml: null,
+  });
+
+  let minTop = Number.POSITIVE_INFINITY;
+  let maxBottom = -1;
+  let minLeft = Number.POSITIVE_INFINITY;
+  let maxRight = -1;
+  const rects = new Map<number, { top: number; bottom: number; left: number; right: number }>();
+  for (const offset of targetOffsets) {
+    const r = map.findCell(offset);
+    rects.set(offset, r);
+    minTop = Math.min(minTop, r.top);
+    maxBottom = Math.max(maxBottom, r.bottom);
+    minLeft = Math.min(minLeft, r.left);
+    maxRight = Math.max(maxRight, r.right);
+  }
+
+  for (const offset of targetOffsets) {
+    const cell = tableNode.nodeAt(offset);
+    const rect = rects.get(offset);
+    if (!cell || !rect) continue;
+    const prev: CellBorders =
+      cell.attrs?.ooxmlBorders && typeof cell.attrs.ooxmlBorders === "object"
+        ? { ...(cell.attrs.ooxmlBorders as CellBorders) }
+        : {};
+    switch (spec.edges) {
+      case "all":
+        prev.top = sideSpec;
+        prev.bottom = sideSpec;
+        prev.left = sideSpec;
+        prev.right = sideSpec;
+        break;
+      case "none":
+        prev.top = noneSide;
+        prev.bottom = noneSide;
+        prev.left = noneSide;
+        prev.right = noneSide;
+        break;
+      case "outer":
+        if (rect.top === minTop) prev.top = sideSpec;
+        if (rect.bottom === maxBottom) prev.bottom = sideSpec;
+        if (rect.left === minLeft) prev.left = sideSpec;
+        if (rect.right === maxRight) prev.right = sideSpec;
+        break;
+      case "inner":
+        if (rect.top > minTop) prev.top = sideSpec;
+        if (rect.bottom < maxBottom) prev.bottom = sideSpec;
+        if (rect.left > minLeft) prev.left = sideSpec;
+        if (rect.right < maxRight) prev.right = sideSpec;
+        break;
+      case "horizontal":
+        prev.top = sideSpec;
+        prev.bottom = sideSpec;
+        break;
+      case "top":
+        prev.top = sideSpec;
+        break;
+      case "bottom":
+        prev.bottom = sideSpec;
+        break;
+      case "left":
+        prev.left = sideSpec;
+        break;
+      case "right":
+        prev.right = sideSpec;
+        break;
+    }
+    tr.setNodeMarkup(tablePos + 1 + offset, undefined, {
+      ...cell.attrs,
+      ooxmlBorders: prev,
+    });
+  }
+
+  if (!tr.docChanged) return false;
+  editor.view.dispatch(tr);
+  return true;
+}
+
 /** 应用表格边框预设（写入真实 borderStyle 并清除冲突的 ooxmlBorders，保证所见即所得与 DOCX 往返）。 */
 export function applyTableBorderStyle(editor: Editor, borderStyle: TableBorderStyleValue): boolean {
   const loc = findActiveTableLocation(editor);
@@ -245,6 +551,7 @@ export function applyTableBorderStyle(editor: Editor, borderStyle: TableBorderSt
       ...tableNode.attrs,
       borderStyle,
       ooxmlBorders: null,
+      ooxmlOriginalXml: null,
     }),
   );
   return true;

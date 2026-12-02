@@ -1,14 +1,14 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import JSZip from "jszip";
 import { getSchema, type Editor } from "@tiptap/core";
-import { EditorState } from "@tiptap/pm/state";
+import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { parseDocx } from "./parse";
 import { computeBlockNodeFingerprint, docxModelToPmJson } from "./docxToPmJson";
 import { patchDocxFromPmJson } from "./pmToDocxPatch";
 import { buildEditorExtensions } from "../components/ed/extensions";
+import { borderSpecToCss, OoxmlNativeAttrsExtension } from "../components/ed/extensions/OoxmlNativeAttrsExtension";
 import { applyTableStylePresetToEditor } from "../components/ed/ObjectPropertiesPanel";
+import { applyTableCustomBorders, readActiveBorderSummary } from "../services/edTableActions";
 import { createUniversalState, executeUdeTransaction } from "../docxUde";
 
 const DOCX_NS =
@@ -365,15 +365,25 @@ describe("DOCX Table Fidelity Regressions (T-P0-01..03, T-P1-01..03)", () => {
   });
 
   it("Real fixture smoke check (Cases 04, 07, 08): untouched & edited table fidelity against real DOCX files", async () => {
-    const fixtureDir = path.resolve(process.cwd(), "docx-native-verify/docx表格用例");
-    if (!existsSync(fixtureDir)) return;
-    const files = readdirSync(fixtureDir).filter((f) => f.endsWith(".docx") && !f.endsWith(".draft.docx"));
-    const findCase = (prefix: string) => files.find((f) => f.startsWith(prefix));
+    const fsMod = (await import(/* @vite-ignore */ "node:" + "fs")) as {
+      existsSync: (p: string) => boolean;
+      readdirSync: (p: string) => string[];
+      readFileSync: (p: string) => Uint8Array;
+    };
+    const pathMod = (await import(/* @vite-ignore */ "node:" + "path")) as {
+      resolve: (...parts: string[]) => string;
+      join: (...parts: string[]) => string;
+    };
+    const cwd = (globalThis as unknown as { process?: { cwd?: () => string } }).process?.cwd?.() ?? ".";
+    const fixtureDir = pathMod.resolve(cwd, "docx-native-verify/docx表格用例");
+    if (!fsMod.existsSync(fixtureDir)) return;
+    const files = fsMod.readdirSync(fixtureDir).filter((f: string) => f.endsWith(".docx") && !f.endsWith(".draft.docx"));
+    const findCase = (prefix: string) => files.find((f: string) => f.startsWith(prefix));
 
     // Case 04: 6 tables (2 outer + 4 nested), tcMar, tblCellSpacing
     const f04 = findCase("04_");
     if (f04) {
-      const bytes = new Uint8Array(readFileSync(path.join(fixtureDir, f04)));
+      const bytes = new Uint8Array(fsMod.readFileSync(pathMod.join(fixtureDir, f04)));
       const parsed = await parseDocx(bytes);
       const { doc } = docxModelToPmJson(parsed);
       const rtDoc = roundTripThroughTipTapSchema(doc as Record<string, unknown>);
@@ -394,7 +404,7 @@ describe("DOCX Table Fidelity Regressions (T-P0-01..03, T-P1-01..03)", () => {
     // Case 07: SDT, gridBefore, bidiVisual, hMerge all preserved on untouched save
     const f07 = findCase("07_");
     if (f07) {
-      const bytes = new Uint8Array(readFileSync(path.join(fixtureDir, f07)));
+      const bytes = new Uint8Array(fsMod.readFileSync(pathMod.join(fixtureDir, f07)));
       const parsed = await parseDocx(bytes);
       const { doc } = docxModelToPmJson(parsed);
       const rtDoc = roundTripThroughTipTapSchema(doc as Record<string, unknown>);
@@ -417,7 +427,7 @@ describe("DOCX Table Fidelity Regressions (T-P0-01..03, T-P1-01..03)", () => {
     // Case 08: cell OMML fraction + lists + tbRl decoded AND preserved even after editing the table!
     const f08 = findCase("08_");
     if (f08) {
-      const bytes = new Uint8Array(readFileSync(path.join(fixtureDir, f08)));
+      const bytes = new Uint8Array(fsMod.readFileSync(pathMod.join(fixtureDir, f08)));
       const parsed = await parseDocx(bytes);
       const tblBlock = parsed.blocks.find((b) => b.type === "table");
       const hasOmmlInPreview = JSON.stringify(tblBlock?.table ?? {}).includes("<m:f>");
@@ -442,5 +452,96 @@ describe("DOCX Table Fidelity Regressions (T-P0-01..03, T-P1-01..03)", () => {
       expect(countMatches(outXml, /<w:textDirection w:val="tbRl"\/>/g)).toBeGreaterThanOrEqual(1);
       expect(countMatches(outXml, /<w:drawing[\s>]/g)).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  it("Border Fidelity & Ribbon Commands: resolved table/cell border CSS (double/dashed/dotted/thick/none) + applyTableCustomBorders OOXML round-trip", async () => {
+    expect(borderSpecToCss({ style: "double", szEighths: 8, color: "1F4E79" })).toBe("3.00pt double #1F4E79");
+    expect(borderSpecToCss({ style: "dashed", szEighths: 8, color: "C00000" })).toBe("1.00pt dashed #C00000");
+    expect(borderSpecToCss({ style: "dotted", szEighths: 12, color: "7030A0" })).toBe("1.50pt dotted #7030A0");
+    expect(borderSpecToCss({ style: "thick", szEighths: 36, color: "000000" })).toBe("4.50pt solid #000000");
+    expect(borderSpecToCss({ style: "nil", szEighths: 0 })).toBe("none");
+
+    // Table with nil table borders + distinct per-cell borders (like Case 01 Table C)
+    const tableCXml =
+      `<w:tbl><w:tblPr><w:tblBorders>`
+      + `<w:top w:val="nil" w:sz="0" w:space="0" w:color="auto"/>`
+      + `<w:left w:val="nil" w:sz="0" w:space="0" w:color="auto"/>`
+      + `<w:bottom w:val="nil" w:sz="0" w:space="0" w:color="auto"/>`
+      + `<w:right w:val="nil" w:sz="0" w:space="0" w:color="auto"/>`
+      + `<w:insideH w:val="nil" w:sz="0" w:space="0" w:color="auto"/>`
+      + `<w:insideV w:val="nil" w:sz="0" w:space="0" w:color="auto"/>`
+      + `</w:tblBorders></w:tblPr>`
+      + `<w:tblGrid><w:gridCol w:w="3200"/><w:gridCol w:w="3200"/></w:tblGrid>`
+      + `<w:tr>`
+      + `<w:tc><w:tcPr><w:tcBorders><w:top w:val="double" w:sz="8" w:color="1F4E79"/><w:left w:val="double" w:sz="8" w:color="1F4E79"/><w:bottom w:val="double" w:sz="8" w:color="1F4E79"/><w:right w:val="double" w:sz="8" w:color="1F4E79"/></w:tcBorders></w:tcPr><w:p><w:r><w:t>双线格</w:t></w:r></w:p></w:tc>`
+      + `<w:tc><w:p><w:r><w:t>空无框格</w:t></w:r></w:p></w:tc>`
+      + `</w:tr></w:tbl>`;
+    const bytes = await makeDocxZip(tableCXml);
+    const parsed = await parseDocx(bytes);
+    const { doc } = docxModelToPmJson(parsed);
+    const schema = getSchema(buildEditorExtensions("full"));
+    const pmDoc = schema.nodeFromJSON(doc);
+    const plugins = OoxmlNativeAttrsExtension.config.addProseMirrorPlugins!.call({
+      name: "ooxmlNativeAttrs",
+      options: {},
+      storage: {},
+      editor: {} as Editor,
+      parent: undefined,
+    } as never);
+    let state = EditorState.create({ doc: pmDoc, schema, plugins });
+
+    // Check ProseMirror decorations: table must NOT emit legacy data-binder-table-border="none"
+    const decoFn = plugins[0].props.decorations!;
+    const decoSet = decoFn.call(plugins[0], state);
+    const allDecos = decoSet ? (decoSet as unknown as { find: () => Array<{ type?: { attrs?: Record<string, string> } }> }).find() : [];
+    const attrsList = allDecos.map((d) => d.type?.attrs ?? {});
+    expect(attrsList.some((a) => a["data-binder-table-border"] === "none")).toBe(false);
+    expect(attrsList.some((a) => a["data-ooxml-resolved-borders"] === "1")).toBe(true);
+    expect(attrsList.some((a) => (a.style ?? "").includes("3.00pt double #1F4E79"))).toBe(true);
+    expect(attrsList.some((a) => (a.style ?? "").includes("border-top:none"))).toBe(true);
+
+    // Move cursor into cell (0,0) and apply custom table outer + cell thick red borders via Ribbon command
+    const firstTextPos = 4;
+    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, firstTextPos)));
+    const fakeEditor = {
+      isDestroyed: false,
+      get state() {
+        return state;
+      },
+      view: {
+        dispatch(tr: typeof state.tr) {
+          state = state.apply(tr);
+        },
+      },
+    } as unknown as Editor;
+
+    const summary = readActiveBorderSummary(fakeEditor);
+    expect(summary.style).toBe("double");
+    expect(summary.color).toBe("#1F4E79");
+
+    expect(
+      applyTableCustomBorders(fakeEditor, {
+        scope: "table",
+        edges: "outer",
+        style: "double",
+        widthPt: 1.5,
+        color: "#1F4E79",
+      }),
+    ).toBe(true);
+
+    expect(
+      applyTableCustomBorders(fakeEditor, {
+        scope: "cell",
+        edges: "all",
+        style: "thick",
+        widthPt: 3,
+        color: "#C00000",
+      }),
+    ).toBe(true);
+
+    const patched = await patchDocxFromPmJson(bytes, state.doc.toJSON());
+    const outXml = await readDocXml(patched.bytes);
+    expect(outXml).toContain('<w:top w:val="double" w:sz="12" w:space="0" w:color="1F4E79"/>');
+    expect(outXml).toContain('<w:top w:val="thick" w:sz="24" w:space="0" w:color="C00000"/>');
   });
 });

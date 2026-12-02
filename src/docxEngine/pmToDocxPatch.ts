@@ -1771,7 +1771,11 @@ function borderSideXml(tag: string, spec: BorderSideSpec): string {
   }
   const sz = Math.max(2, Math.round(spec.szEighths ?? 4));
   const color = parseHex6(spec.color) ?? "334155";
-  const val = spec.style === "double" || spec.style === "dashed" || spec.style === "dotted" ? spec.style : "single";
+  const raw = spec.style.trim();
+  const val =
+    raw === "double" || raw === "dashed" || raw === "dotted" || raw === "thick" || raw === "dashSmallGap"
+      ? raw
+      : "single";
   return `<w:${tag} w:val="${val}" w:sz="${sz}" w:space="0" w:color="${color}"/>`;
 }
 

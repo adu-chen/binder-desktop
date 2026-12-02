@@ -55,7 +55,7 @@ export const TableIdExtension = Extension.create({
             return v === "grid" || v === "horizontal" || v === "none" ? v : null;
           },
           renderHTML: (attrs) =>
-            attrs.borderStyle === "grid" || attrs.borderStyle === "horizontal" || attrs.borderStyle === "none"
+            !attrs.ooxmlBorders && (attrs.borderStyle === "grid" || attrs.borderStyle === "horizontal" || attrs.borderStyle === "none")
               ? { "data-binder-table-border": String(attrs.borderStyle) }
               : {},
         },

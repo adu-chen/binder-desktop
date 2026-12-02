@@ -1,31 +1,49 @@
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { TableMap } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
-import type { CellBorders, CellMargins } from "../../../docxEngine/types";
+import type { CellBorder, CellBorders, CellMargins, TableBorders } from "../../../docxEngine/types";
 
-type BorderSideSpec = CellBorders["top"];
+type BorderSideSpec = CellBorder | undefined;
 
-function borderSpecToCss(spec: BorderSideSpec): string | null {
+export function borderSpecToCss(spec: BorderSideSpec): string | null {
   if (!spec || !spec.style) return null;
-  if (spec.style === "none" || spec.style === "nil") return "none";
-  const rawWidthPx = ((spec.szEighths ?? 4) / 8) * (96 / 72);
-  const style =
-    spec.style === "dashed"
-      ? "dashed"
-      : spec.style === "dotted"
-        ? "dotted"
-        : spec.style === "double"
-          ? "double"
+  const rawStyle = spec.style.toLowerCase();
+  if (rawStyle === "none" || rawStyle === "nil") return "none";
+  const widthPt = spec.szEighths ? Math.max(0.5, spec.szEighths / 8) : 0.75;
+  const lineStyle =
+    rawStyle === "double" || rawStyle.includes("thinthick") || rawStyle.includes("thickthin")
+      ? "double"
+      : rawStyle.includes("dash")
+        ? "dashed"
+        : rawStyle.includes("dot")
+          ? "dotted"
           : "solid";
-  // CSS border-collapse conflict resolution: solid beats dashed/dotted of equal width.
-  // Bump dashed/dotted/double cells slightly so explicit per-cell accent borders stay visible.
-  const minWidthPx = style === "double" ? 2.5 : (style === "dashed" || style === "dotted") && (spec.szEighths ?? 4) >= 6 ? 1.75 : 0.75;
-  const widthPx = Math.max(minWidthPx, rawWidthPx);
+  // Match DocxPreview.tsx: CSS `double` requires >= 3pt (or 2x widthPt) to visibly split into twin lines.
+  const effPt = lineStyle === "double" ? Math.max(3, widthPt * 2) : widthPt;
   const color =
     spec.color && spec.color !== "auto"
       ? (spec.color.startsWith("#") ? spec.color : `#${spec.color}`)
       : "#334155";
-  return `${widthPx.toFixed(2)}px ${style} ${color}`;
+  return `${effPt.toFixed(2)}pt ${lineStyle} ${color}`;
+}
+
+function presetToFallbackTableBorders(borderStyle: unknown): TableBorders | undefined {
+  if (borderStyle === "none") {
+    const noneSide: CellBorder = { style: "none", szEighths: 0 };
+    return { top: noneSide, right: noneSide, bottom: noneSide, left: noneSide, insideH: noneSide, insideV: noneSide };
+  }
+  if (borderStyle === "horizontal") {
+    const noneSide: CellBorder = { style: "none", szEighths: 0 };
+    const outerSide: CellBorder = { style: "single", szEighths: 12, color: "334155" };
+    const innerH: CellBorder = { style: "single", szEighths: 4, color: "CBD5E1" };
+    return { top: outerSide, bottom: outerSide, left: noneSide, right: noneSide, insideH: innerH, insideV: noneSide };
+  }
+  if (borderStyle === "grid") {
+    const side: CellBorder = { style: "single", szEighths: 4, color: "D9D9D9" };
+    return { top: side, right: side, bottom: side, left: side, insideH: side, insideV: side };
+  }
+  return undefined;
 }
 
 function cellBordersToStyle(raw: unknown): string {
@@ -67,6 +85,10 @@ function syncTableWrapperStyles(view: EditorView): void {
   for (const wrapper of wrappers) {
     const tbl = wrapper.querySelector<HTMLTableElement>(":scope > table");
     if (!tbl) continue;
+
+    if (wrapper.getAttribute("data-ooxml-resolved-borders") === "1") {
+      tbl.removeAttribute("data-binder-table-border");
+    }
 
     const isBidi = wrapper.getAttribute("data-ooxml-bidi") === "1";
     tbl.style.direction = isBidi ? "rtl" : "";
@@ -137,10 +159,38 @@ export const OoxmlNativeAttrsExtension = Extension.create({
             state.doc.descendants((node, pos) => {
               if (node.type.name === "table") {
                 const decoAttrs: Record<string, string> = {};
+                const tblBorders =
+                  node.attrs.ooxmlBorders && typeof node.attrs.ooxmlBorders === "object"
+                    ? (node.attrs.ooxmlBorders as TableBorders)
+                    : null;
+                let anyCellHasBorders = false;
+                if (!tblBorders) {
+                  node.forEach((row) => {
+                    if (anyCellHasBorders) return;
+                    row.forEach((cell) => {
+                      if (cell.attrs?.ooxmlBorders && typeof cell.attrs.ooxmlBorders === "object") {
+                        anyCellHasBorders = true;
+                      }
+                    });
+                  });
+                }
+                const useResolvedOoxmlBorders = Boolean(tblBorders || anyCellHasBorders);
+
                 if (typeof node.attrs.ooxmlTblStyleId === "string" && node.attrs.ooxmlTblStyleId) {
                   decoAttrs["data-ooxml-tbl-style-id"] = node.attrs.ooxmlTblStyleId;
                 }
-                if (typeof node.attrs.borderStyle === "string" && node.attrs.borderStyle && node.attrs.borderStyle !== "full") {
+                // Only emit legacy coarse CSS preset attribute when table has NO resolved OOXML borders;
+                // otherwise styles.css `[data-binder-table-border="none"] td { border-color: transparent !important }`
+                // would wipe out per-cell <w:tcBorders> (double/dashed/dotted/thick/3pt red).
+                if (useResolvedOoxmlBorders) {
+                  decoAttrs["data-ooxml-resolved-borders"] = "1";
+                }
+                if (
+                  !useResolvedOoxmlBorders
+                  && typeof node.attrs.borderStyle === "string"
+                  && node.attrs.borderStyle
+                  && node.attrs.borderStyle !== "full"
+                ) {
                   decoAttrs["data-binder-table-border"] = node.attrs.borderStyle;
                 }
                 if (node.attrs.ooxmlBidiVisual === true) {
@@ -157,6 +207,44 @@ export const OoxmlNativeAttrsExtension = Extension.create({
                 }
                 if (Object.keys(decoAttrs).length > 0) {
                   decos.push(Decoration.node(pos, pos + node.nodeSize, decoAttrs));
+                }
+
+                if (useResolvedOoxmlBorders) {
+                  try {
+                    const map = TableMap.get(node);
+                    const effTbl = tblBorders ?? presetToFallbackTableBorders(node.attrs.borderStyle);
+                    const seenOffsets = new Set<number>();
+                    for (const cellOffset of map.map) {
+                      if (seenOffsets.has(cellOffset)) continue;
+                      seenOffsets.add(cellOffset);
+                      const cellNode = node.nodeAt(cellOffset);
+                      if (!cellNode) continue;
+                      const rect = map.findCell(cellOffset);
+                      const cb =
+                        cellNode.attrs?.ooxmlBorders && typeof cellNode.attrs.ooxmlBorders === "object"
+                          ? (cellNode.attrs.ooxmlBorders as CellBorders)
+                          : undefined;
+                      const bTop = borderSpecToCss(cb?.top ?? (rect.top === 0 ? effTbl?.top : effTbl?.insideH));
+                      const bBottom = borderSpecToCss(cb?.bottom ?? (rect.bottom === map.height ? effTbl?.bottom : effTbl?.insideH));
+                      const bLeft = borderSpecToCss(cb?.left ?? (rect.left === 0 ? effTbl?.left : effTbl?.insideV));
+                      const bRight = borderSpecToCss(cb?.right ?? (rect.right === map.width ? effTbl?.right : effTbl?.insideV));
+                      const styleParts: string[] = [];
+                      if (bTop) styleParts.push(`border-top:${bTop}`);
+                      if (bRight) styleParts.push(`border-right:${bRight}`);
+                      if (bBottom) styleParts.push(`border-bottom:${bBottom}`);
+                      if (bLeft) styleParts.push(`border-left:${bLeft}`);
+                      if (styleParts.length > 0) {
+                        const cellPos = pos + 1 + cellOffset;
+                        decos.push(
+                          Decoration.node(cellPos, cellPos + cellNode.nodeSize, {
+                            style: styleParts.join(";"),
+                          }),
+                        );
+                      }
+                    }
+                  } catch {
+                    // Malformed transitional table during edit; skip border decorations for this frame
+                  }
                 }
               }
             });
