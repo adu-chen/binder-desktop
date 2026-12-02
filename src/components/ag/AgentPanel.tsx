@@ -15,6 +15,32 @@ interface SessionTabMeta {
   archived: boolean;
   placeholder?: boolean;
   createdAt: number;
+  messageCount: number;
+}
+
+function formatSessionTime(ts: number): string {
+  if (!ts || !Number.isFinite(ts)) return "";
+  const now = new Date();
+  const diffMs = now.getTime() - ts;
+  if (diffMs < 60_000) return "刚刚";
+  if (diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)} 分钟前`;
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const sameDay =
+    d.getFullYear() === now.getFullYear()
+    && d.getMonth() === now.getMonth()
+    && d.getDate() === now.getDate();
+  if (sameDay) return `今天 ${hh}:${mm}`;
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const isYesterday =
+    d.getFullYear() === yesterday.getFullYear()
+    && d.getMonth() === yesterday.getMonth()
+    && d.getDate() === yesterday.getDate();
+  if (isYesterday) return `昨天 ${hh}:${mm}`;
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${mo}-${day} ${hh}:${mm}`;
 }
 
 interface AgentPanelSlice {
@@ -35,6 +61,7 @@ function samePanelSlice(a: AgentPanelSlice, b: AgentPanelSlice): boolean {
       || x.archived !== y.archived
       || x.placeholder !== y.placeholder
       || x.createdAt !== y.createdAt
+      || x.messageCount !== y.messageCount
     ) {
       return false;
     }
@@ -65,6 +92,7 @@ export function AgentPanel() {
         archived: s.archived,
         placeholder: s.placeholder,
         createdAt: s.createdAt,
+        messageCount: s.messages.length,
       })),
       activeSessionId: state.activeSessionId,
       sending: state.sending,
@@ -72,17 +100,23 @@ export function AgentPanel() {
     samePanelSlice,
   );
   const [histOpen, setHistOpen] = useState(false);
+  const [histQuery, setHistQuery] = useState("");
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; title: string } | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const historyMenuRef = useRef<HTMLDivElement>(null);
   const open = sessions.filter((s) => !s.archived && !s.placeholder);
   const history = sessions.filter((s) => !s.placeholder).sort((a, b) => b.createdAt - a.createdAt);
+  const trimmedHistQuery = histQuery.trim().toLowerCase();
+  const filteredHistory = trimmedHistQuery
+    ? history.filter((s) => s.title.toLowerCase().includes(trimmedHistQuery))
+    : history;
   const showEmpty = open.length === 0;
 
   useEffect(() => {
     if (!histOpen) {
       setConfirmDelete(null);
+      setHistQuery("");
       return;
     }
     function handleDocumentMouseDown(event: MouseEvent) {
@@ -156,82 +190,163 @@ export function AgentPanel() {
           ))}
         </div>
         <div className="agtabs-ops">
-          <button className="agtabs-op" title="新建对话" onClick={() => newAgentSession()}>
-            ＋
+          <button
+            type="button"
+            className="agtabs-op"
+            title="新建对话"
+            aria-label="新建对话"
+            onClick={() => newAgentSession()}
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M8 3v10M3 8h10"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+            </svg>
           </button>
           <div className="agtabs-hist-wrap" ref={historyMenuRef}>
             <button
+              type="button"
               className={`agtabs-op${histOpen ? " active" : ""}`}
               title="历史会话"
+              aria-label="历史会话"
+              aria-expanded={histOpen}
               onClick={() => setHistOpen((v) => !v)}
             >
-              🕘
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M2.6 8a5.4 5.4 0 1 0 1.4-3.65L2.5 5.8"
+                  stroke="currentColor"
+                  strokeWidth="1.45"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M2.5 3.1v2.7h2.7"
+                  stroke="currentColor"
+                  strokeWidth="1.45"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M8 5.1v3.1l2.2 1.3"
+                  stroke="currentColor"
+                  strokeWidth="1.45"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </button>
             {histOpen && (
-              <div className="agtabs-history">
-                {history.length === 0 && <p className="muted agtabs-history-note">暂无历史对话</p>}
-                {history.map((s) => (
-                  <Fragment key={s.id}>
-                    <div className="agtabs-history-item">
-                      <button
-                        type="button"
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: "var(--sp-2)",
-                          flex: 1,
-                          minWidth: 0,
-                          border: "none",
-                          background: "transparent",
-                          color: "inherit",
-                          textAlign: "left",
-                          padding: 0,
-                          cursor: "pointer",
-                        }}
-                        onClick={() => {
-                          switchAgentSession(s.id);
-                          setHistOpen(false);
-                        }}
-                      >
-                        <span className="agtabs-history-title">{s.title}</span>
-                        <span className="label">
-                          {s.id === activeSessionId ? "当前" : s.archived ? "已关闭" : "打开中"}
-                        </span>
-                      </button>
-                      <button
-                        className="agtab-x"
-                        aria-label={`删除会话 ${s.title}`}
-                        disabled={Boolean(deletingSessionId) || sending}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          requestDeleteSession(s.id, s.title);
-                        }}
-                      >
-                        {deletingSessionId === s.id ? "..." : "×"}
-                      </button>
-                    </div>
-                    {confirmDelete?.id === s.id && (
-                      <div className="agtabs-confirm agtabs-confirm-inline" role="alertdialog" aria-label="确认删除会话">
-                        <p className="agtabs-confirm-msg">
-                          确认删除会话“{confirmDelete.title}”？该操作会删除此会话已持久化的聊天记录，待裁决修改不会被删除。
-                        </p>
-                        <div className="agtabs-confirm-actions">
-                          <button
-                            type="button"
-                            className="agtabs-confirm-danger"
-                            onClick={() => void executeDeleteSession(confirmDelete.id)}
-                          >
-                            确认删除
-                          </button>
-                          <button type="button" onClick={() => setConfirmDelete(null)}>
-                            取消
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </Fragment>
-                ))}
+              <div className="agtabs-history" role="dialog" aria-label="历史会话">
+                <div className="agtabs-history-hd">
+                  <span className="agtabs-history-hd-title">历史会话</span>
+                  <span className="agtabs-history-hd-count">{history.length}</span>
+                </div>
+                {history.length >= 2 && (
+                  <div className="agtabs-history-search">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <circle cx="7.2" cy="7.2" r="4.6" stroke="currentColor" strokeWidth="1.5" />
+                      <path d="M10.8 10.8L13.8 13.8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                    </svg>
+                    <input
+                      type="text"
+                      value={histQuery}
+                      onChange={(e) => setHistQuery(e.target.value)}
+                      placeholder="检索会话标题…"
+                      aria-label="检索历史会话"
+                    />
+                  </div>
+                )}
+                <div className="agtabs-history-list">
+                  {history.length === 0 ? (
+                    <p className="agtabs-history-empty">暂无历史对话</p>
+                  ) : filteredHistory.length === 0 ? (
+                    <p className="agtabs-history-empty">未匹配到包含「{histQuery}」的会话</p>
+                  ) : (
+                    filteredHistory.map((s) => {
+                      const isCurrent = s.id === activeSessionId;
+                      const statusClass = isCurrent ? "is-current" : s.archived ? "is-archived" : "is-open";
+                      const statusLabel = isCurrent ? "当前" : s.archived ? "已关闭" : "打开中";
+                      const relTime = formatSessionTime(s.createdAt);
+                      return (
+                        <Fragment key={s.id}>
+                          <div className={`agtabs-history-item${isCurrent ? " is-current" : ""}`}>
+                            <button
+                              type="button"
+                              className="agtabs-history-main"
+                              onClick={() => {
+                                switchAgentSession(s.id);
+                                setHistOpen(false);
+                              }}
+                            >
+                              <div className="agtabs-history-top">
+                                <span className="agtabs-history-title" title={s.title}>
+                                  {s.title}
+                                </span>
+                                <span className={`agtabs-history-badge ${statusClass}`}>
+                                  {statusLabel}
+                                </span>
+                              </div>
+                              <div className="agtabs-history-meta">
+                                {relTime && <span>{relTime}</span>}
+                                {s.messageCount > 0 && (
+                                  <span>{relTime ? ` · ${s.messageCount} 条消息` : `${s.messageCount} 条消息`}</span>
+                                )}
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              className="agtabs-history-del"
+                              aria-label={`删除会话 ${s.title}`}
+                              title="删除会话"
+                              disabled={Boolean(deletingSessionId) || sending}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                requestDeleteSession(s.id, s.title);
+                              }}
+                            >
+                              {deletingSessionId === s.id ? (
+                                <span className="agtabs-history-del-busy">…</span>
+                              ) : (
+                                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                                  <path
+                                    d="M3 4.5h10M6.2 4.5V3.2c0-.4.3-.7.7-.7h2.2c.4 0 .7.3.7.7v1.3M4.5 4.5l.6 8.1c0 .5.4.9.9.9h4c.5 0 .9-.4.9-.9l.6-8.1"
+                                    stroke="currentColor"
+                                    strokeWidth="1.35"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  />
+                                </svg>
+                              )}
+                            </button>
+                          </div>
+                          {confirmDelete?.id === s.id && (
+                            <div className="agtabs-confirm agtabs-confirm-inline" role="alertdialog" aria-label="确认删除会话">
+                              <p className="agtabs-confirm-msg">
+                                确认删除会话“{confirmDelete.title}”？该操作会删除此会话已持久化的聊天记录，待裁决修改不会被删除。
+                              </p>
+                              <div className="agtabs-confirm-actions">
+                                <button
+                                  type="button"
+                                  className="agtabs-confirm-danger"
+                                  onClick={() => void executeDeleteSession(confirmDelete.id)}
+                                >
+                                  确认删除
+                                </button>
+                                <button type="button" onClick={() => setConfirmDelete(null)}>
+                                  取消
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </Fragment>
+                      );
+                    })
+                  )}
+                </div>
                 {deleteError && (
                   <div className="agtabs-confirm is-error" role="alert">
                     <span>{deleteError}</span>
