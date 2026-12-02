@@ -376,7 +376,9 @@ export function readPageColor(parsed: ParsedDoc): string | null {
 
 const KNOWN_PAPER_SIZES: ReadonlyArray<{ name: string; w: number; h: number }> = [
   { name: 'A4', w: 11906, h: 16838 },
+  { name: 'A5', w: 8391, h: 11906 },
   { name: 'Letter', w: 12240, h: 15840 },
+  { name: 'B5', w: 10318, h: 14570 },
   { name: 'B5', w: 9979, h: 14175 },
   { name: 'A3', w: 16838, h: 23811 },
   { name: 'Legal', w: 12240, h: 20160 },

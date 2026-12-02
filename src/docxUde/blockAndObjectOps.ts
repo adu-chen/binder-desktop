@@ -122,13 +122,35 @@ export function buildBlockNodeFromSpec(
       };
     }
     const blockId = allocateUniqueNonParaBlockId(spec.blockId ?? null, pool.blockIds);
-    const paras = (spec.paragraphs.length ? spec.paragraphs : [""]).map((p) =>
-      buildParagraphNode(schema, p, { blockId: allocateUniqueParaBlockId(null, pool.blockIds) }),
-    );
+    const rawParas = spec.paragraphs.length ? spec.paragraphs : [""];
+    const paras = [
+      ...(spec.nodeType === "callout" && spec.title?.trim()
+        ? [
+            buildParagraphNode(
+              schema,
+              [{ text: spec.title.trim(), format: { bold: true } }],
+              { blockId: allocateUniqueParaBlockId(null, pool.blockIds) },
+            ),
+          ]
+        : []),
+      ...rawParas.map((p) =>
+        buildParagraphNode(schema, p, { blockId: allocateUniqueParaBlockId(null, pool.blockIds) }),
+      ),
+    ];
+    // F-C04: 将语义 variant 映射为 Callout.ts / pmToDocxPatch 识别的 borderColor / bgColor
+    const CALLOUT_VARIANT_COLORS: Record<string, { borderColor: string; bgColor: string }> = {
+      info: { borderColor: "#2563EB", bgColor: "#EFF6FF" },
+      warning: { borderColor: "#D97706", bgColor: "#FFFBEB" },
+      success: { borderColor: "#16A34A", bgColor: "#F0FDF4" },
+      danger: { borderColor: "#DC2626", bgColor: "#FEF2F2" },
+      note: { borderColor: "#475569", bgColor: "#F8FAFC" },
+    };
+    const variantColors = spec.nodeType === "callout" && spec.variant
+      ? CALLOUT_VARIANT_COLORS[spec.variant]
+      : undefined;
     const attrs: Record<string, unknown> = {
       blockId,
-      ...(spec.nodeType === "callout" && spec.variant ? { variant: spec.variant } : {}),
-      ...(spec.nodeType === "callout" && spec.title !== undefined ? { title: spec.title } : {}),
+      ...(variantColors ?? {}),
     };
     return { ok: true, node: nodeType.create(attrs, paras), primaryBlockId: blockId };
   }
@@ -236,7 +258,8 @@ export function buildBlockNodeFromSpec(
   if (spec.nodeType === "mathBlock") {
     const blockId = allocateUniqueParaBlockId(spec.blockId ?? null, pool.blockIds);
     const mathId = allocateUniqueNonParaBlockId(null, pool.blockIds);
-    const mathNode = schema.nodes.math.create({ blockId: mathId, latex: spec.latex, display: true });
+    // F-C03: MathNode.ts 严格要求 display 为 "block" | "inline" 字符串而非布尔值
+    const mathNode = schema.nodes.math.create({ blockId: mathId, latex: spec.latex, display: "block" });
     const para = schema.nodes.paragraph.create({ blockId, textAlign: "center" }, [mathNode]);
     return { ok: true, node: para, primaryBlockId: blockId };
   }
@@ -753,10 +776,16 @@ export function applySingleBlockOrObjectOperation(
       return { ok: false, error: { code: "PROTECTED_BLOCK", targetId: op.blockId, message: `受保护对象 ${op.blockId}（${loc.node.attrs?.docxProtectedKind ?? "unknown"}）不支持安全槽位文本编辑`, reason: "protected_object_readonly" } };
     }
     const lineType = schema.nodes.protectedDocxLine;
+    const runType = schema.nodes.protectedDocxRun;
     const beforeText = loc.node.textContent;
-    const lineNodes = (op.lines.length ? op.lines : [""]).map((line, idx) =>
-      lineType.create({ slot: `line_${idx}` }, line ? [schema.text(line)] : []),
-    );
+    // F-C01: ProtectedDocxLine Schema 要求内容为 protectedDocxRun*，不得直接塞入裸 text
+    const lineNodes = (op.lines.length ? op.lines : [""]).map((line, idx) => {
+      if (runType) {
+        const runNode = runType.create({ slot: `line_${idx}` }, line ? [schema.text(line)] : []);
+        return lineType.create({}, [runNode]);
+      }
+      return lineType.create({}, line ? [schema.text(line)] : []);
+    });
     const nextNode = loc.node.type.create(loc.node.attrs, lineNodes);
     tr.replaceWith(loc.pos, loc.pos + loc.node.nodeSize, nextNode);
     return {

@@ -134,9 +134,10 @@ export function applyParagraphStylePatch(
     next[key] = patch[key];
     mutated = true;
   }
-  // 样式发生变化时清除字节透传快照，确保 pmToDocxPatch 写出新样式
-  if (mutated && "ooxmlOriginalXml" in next) {
-    next.ooxmlOriginalXml = null;
+  // F-B03: 样式发生变化时同时清除字节透传快照与旧 ooxmlRawPPr，确保 pmToDocxPatch 写出新样式而非回放旧 pPr
+  if (mutated) {
+    if ("ooxmlOriginalXml" in next) next.ooxmlOriginalXml = null;
+    if ("ooxmlRawPPr" in next) next.ooxmlRawPPr = null;
   }
   return next;
 }

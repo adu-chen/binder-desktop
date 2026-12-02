@@ -1066,7 +1066,7 @@ function runsToPmInline(
       if (latex) {
         out.push({
           type: "math",
-          attrs: { latex, display: isBlockMathPara },
+          attrs: { latex, display: isBlockMathPara ? "block" : "inline" },
         });
       }
       continue;
@@ -1773,7 +1773,7 @@ export function docxModelToPmJson(
         topContent.push({
           type: "paragraph",
           attrs: eqAttrs,
-          content: [{ type: "math", attrs: { latex, display: true } }],
+          content: [{ type: "math", attrs: { latex, display: "block" } }],
         });
         continue;
       }

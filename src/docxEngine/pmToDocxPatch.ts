@@ -222,6 +222,8 @@ export interface PatchDocxOptions {
   pageSetup?: {
     paperSize?: string;
     orientation?: string;
+    columns?: number;
+    pageColor?: string | null;
     marginTopMm?: number;
     marginRightMm?: number;
     marginBottomMm?: number;
@@ -257,8 +259,9 @@ export interface PatchDocxOptions {
 
 const PAPER_SIZE_TWIPS: Record<string, [number, number]> = {
   A4: [11906, 16838],
+  A5: [8391, 11906],
   Letter: [12240, 15840],
-  B5: [9979, 14175],
+  B5: [10318, 14570],
   A3: [16838, 23811],
   Legal: [12240, 20160],
 };
@@ -396,9 +399,14 @@ function patchSectPrPageSetup(
   const hasPageBorder = Boolean(pageSetup.pageBorder);
   const hasLineNumbers = typeof pageSetup.lineNumbers === "string";
   const hasNoteSettings = Boolean(pageSetup.noteSettings);
+  const hasColumns =
+    typeof pageSetup.columns === "number"
+    && Number.isFinite(pageSetup.columns)
+    && pageSetup.columns >= 1;
   if (
     !hasSize && !hasMargins && !hasHfDist && !hasPageNum && !hasTitlePage
     && !hasTextDirection && !hasPageBorder && !hasLineNumbers && !hasNoteSettings
+    && !hasColumns
   ) return trailingSectPr;
 
   let sectPr = trailingSectPr && trailingSectPr.includes("<w:sectPr")
@@ -565,6 +573,22 @@ function patchSectPrPageSetup(
         enStart !== null ? `<w:numStart w:val="${enStart}"/>` : "",
       ].join("");
       sectPr = sectPr.replace(/<\/w:sectPr>/, `<w:endnotePr>${inner}</w:endnotePr></w:sectPr>`);
+    }
+  }
+
+  if (hasColumns) {
+    const cols = Math.max(1, Math.min(4, Math.round(pageSetup.columns!)));
+    const existingCols = /<w:cols\b([^>]*)(?:\/>|>[\s\S]*?<\/w:cols>)/.exec(sectPr);
+    const existingNum = existingCols
+      ? Number.parseInt(/\bw:num="(\d+)"/.exec(existingCols[1])?.[1] ?? "1", 10)
+      : 1;
+    if (cols !== existingNum) {
+      sectPr = sectPr.replace(/<w:cols\b[^>]*\/>|<w:cols\b[^>]*>[\s\S]*?<\/w:cols>/g, "");
+      const space = (existingCols && /\bw:space="(\d+)"/.exec(existingCols[1])?.[1]) || "425";
+      const colsTag = cols > 1
+        ? `<w:cols w:num="${cols}" w:space="${space}"/>`
+        : `<w:cols w:space="${space}"/>`;
+      sectPr = sectPr.replace(/<\/w:sectPr>/, `${colsTag}</w:sectPr>`);
     }
   }
 
@@ -1352,17 +1376,26 @@ async function buildCalloutBlockXml(ctx: PackagePatchContext, node: JSONContent)
   const attrs = node.attrs ?? {};
   const borderHex = parseHex6(attrs.borderColor) ?? "2563EB";
   const bgHex = parseHex6(attrs.bgColor) ?? "EFF6FF";
-  const innerBlocks = Array.isArray(node.content) && node.content.length ? node.content : [{ type: "paragraph" }];
+  const rawInner = Array.isArray(node.content) && node.content.length ? node.content : [{ type: "paragraph" }];
+  const innerBlocks: JSONContent[] = [];
+  for (const child of rawInner) {
+    flattenListNodes(child, innerBlocks);
+  }
   const pBdr = `<w:pBdr><w:top w:val="single" w:sz="4" w:space="4" w:color="${borderHex}"/><w:left w:val="single" w:sz="18" w:space="8" w:color="${borderHex}"/><w:bottom w:val="single" w:sz="4" w:space="4" w:color="${borderHex}"/><w:right w:val="single" w:sz="4" w:space="4" w:color="${borderHex}"/></w:pBdr>`;
   const shd = `<w:shd w:val="clear" w:color="auto" w:fill="${bgHex}"/>`;
   const ind = `<w:ind w:left="240" w:right="240"/>`;
   const paras: string[] = [];
   for (const child of innerBlocks) {
-    const runs: string[] = [];
-    for (const inline of child.content ?? []) {
-      runs.push(await buildInlineNodeXml(ctx, inline));
+    const cAttrs = child.attrs ?? {};
+    let numPr = "";
+    if (cAttrs.__fromListWrapper && !cAttrs.ooxmlNumId) {
+      ctx.needNumbering = true;
+      const numId = cAttrs.__listKind === "ordered" ? "2" : "1";
+      const ilvl = Math.max(0, Math.min(8, Number(cAttrs.__listLevel ?? 0)));
+      numPr = `<w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="${numId}"/></w:numPr>`;
     }
-    paras.push(`<w:p><w:pPr>${pBdr}${shd}${ind}</w:pPr>${runs.join("")}</w:p>`);
+    const inner = await buildInlineChildrenWithCommentsXml(ctx, child.content ?? []);
+    paras.push(`<w:p><w:pPr>${numPr}${pBdr}${shd}${ind}</w:pPr>${inner}</w:p>`);
   }
   return paras.join("");
 }
@@ -1742,6 +1775,14 @@ function borderSideXml(tag: string, spec: BorderSideSpec): string {
   return `<w:${tag} w:val="${val}" w:sz="${sz}" w:space="0" w:color="${color}"/>`;
 }
 
+function mapUnderlineDecorationToOoxml(raw: unknown): string {
+  if (typeof raw !== "string") return "single";
+  const s = raw.trim().toLowerCase();
+  if (s === "wavy" || s === "wave") return "wave";
+  if (s === "double" || s === "dotted" || s === "dashed" || s === "thick") return s;
+  return "single";
+}
+
 function buildRunXml(node: JSONContent): string {
   if (node.type === "hardBreak") {
     return node.attrs?.docxPageBreak ? '<w:r><w:br w:type="page"/></w:r>' : "<w:r><w:br/></w:r>";
@@ -1754,7 +1795,7 @@ function buildRunXml(node: JSONContent): string {
     for (const mark of Array.isArray(node.marks) ? node.marks : []) {
       if (mark.type === "bold") rprParts.push("<w:b/>");
       else if (mark.type === "italic") rprParts.push("<w:i/>");
-      else if (mark.type === "underline") rprParts.push('<w:u w:val="single"/>');
+      else if (mark.type === "underline") rprParts.push(`<w:u w:val="${mapUnderlineDecorationToOoxml(mark.attrs?.decorationStyle)}"/>`);
       else if (mark.type === "emphasisMark") {
         const emVal = mark.attrs?.style === "circle" ? "circle" : "dot";
         rprParts.push(`<w:em w:val="${emVal}"/>`);
@@ -1781,8 +1822,9 @@ function buildRunXml(node: JSONContent): string {
   for (const mark of marks) {
     if (mark.type === "bold") rprParts.push("<w:b/>");
     else if (mark.type === "italic") rprParts.push("<w:i/>");
-    else if (mark.type === "underline") rprParts.push('<w:u w:val="single"/>');
-    else if (mark.type === "strike") rprParts.push("<w:strike/>");
+    else if (mark.type === "underline") {
+      rprParts.push(`<w:u w:val="${mapUnderlineDecorationToOoxml(mark.attrs?.decorationStyle)}"/>`);
+    } else if (mark.type === "strike") rprParts.push("<w:strike/>");
     else if (mark.type === "superscript") rprParts.push('<w:vertAlign w:val="superscript"/>');
     else if (mark.type === "subscript") rprParts.push('<w:vertAlign w:val="subscript"/>');
     else if (mark.type === "code") {
@@ -1795,6 +1837,10 @@ function buildRunXml(node: JSONContent): string {
       }
       const hex = parseHex6(mark.attrs.color);
       if (hex) rprParts.push(`<w:color w:val="${hex}"/>`);
+      const lsTwips = parsePtToTwips(mark.attrs.letterSpacing);
+      if (lsTwips !== null && lsTwips !== 0) {
+        rprParts.push(`<w:spacing w:val="${lsTwips}"/>`);
+      }
       const sz = parseFontSizeHalfPt(mark.attrs.fontSize);
       if (sz) rprParts.push(`<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>`);
     } else if (mark.type === "highlight" && mark.attrs) {
@@ -1865,13 +1911,50 @@ function buildIndXml(attrs: Record<string, unknown>): string {
   return `<w:ind${l}${r}${f}/>`;
 }
 
+function insertInPPr(pPrXml: string, tag: string): string {
+  // ECMA-376 CT_PPr: <w:rPr> 和 <w:sectPr> 必须位于 <w:pPr> 末尾，新增段落属性须插入其前
+  const tailMatch = /<w:(?:rPr|sectPr|pPrChange)\b/.exec(pPrXml);
+  if (tailMatch && tailMatch.index !== undefined) {
+    return `${pPrXml.slice(0, tailMatch.index)}${tag}${pPrXml.slice(tailMatch.index)}`;
+  }
+  return pPrXml.replace(/<\/w:pPr>$/, `${tag}</w:pPr>`);
+}
+
+function buildSpacingXml(attrs: Record<string, unknown>): string {
+  const spBefore = parsePtToTwips(attrs.marginTop);
+  const spAfter = parsePtToTwips(attrs.marginBottom);
+  let lineAttr = "";
+  if (typeof attrs.lineHeight === "string" && attrs.lineHeight.trim()) {
+    const lh = attrs.lineHeight.trim();
+    if (lh.endsWith("pt")) {
+      const tw = parsePtToTwips(lh);
+      if (tw && tw > 0) lineAttr = ` w:line="${tw}" w:lineRule="exact"`;
+    } else {
+      const mult = Number.parseFloat(lh);
+      if (Number.isFinite(mult) && mult > 0) lineAttr = ` w:line="${Math.round(mult * 240)}" w:lineRule="auto"`;
+    }
+  }
+  if (spBefore === null && spAfter === null && !lineAttr) return "";
+  const b = spBefore !== null ? ` w:before="${Math.max(0, spBefore)}"` : "";
+  const a = spAfter !== null ? ` w:after="${Math.max(0, spAfter)}"` : "";
+  return `<w:spacing${b}${a}${lineAttr}/>`;
+}
+
 function buildParagraphPPr(node: JSONContent): string {
   const attrs = node.attrs ?? {};
   const tabsXml = serializeTabsXml(attrs.ooxmlTabs);
   const nextIndXml = buildIndXml(attrs);
+  const nextSpacingXml = buildSpacingXml(attrs);
   if (typeof attrs.ooxmlRawPPr === "string" && attrs.ooxmlRawPPr.startsWith("<w:pPr") && !tabsXml) {
-    // 保留原 <w:pPr> 中未知 OOXML 子节点（如 w:sectPr/w:pBdr/w:rPr），但同步用户对对齐/底纹/缩进/分页控制的修改
+    // 保留原 <w:pPr> 中未知 OOXML 子节点（如 w:sectPr/w:pBdr/w:rPr），同时同步样式/间距/对齐/底纹/缩进/分页控制的增删改
     let patched = attrs.ooxmlRawPPr;
+    if (typeof attrs.ooxmlStyleId === "string" && attrs.ooxmlStyleId) {
+      const origStyle = /<w:pStyle\b[^>]*\bw:val="([^"]+)"/.exec(patched)?.[1] ?? "";
+      if (origStyle !== attrs.ooxmlStyleId) {
+        patched = patched.replace(/<w:pStyle\b[^>]*\/?>/g, "");
+        patched = patched.replace(/<w:pPr\b([^>]*)>/, `<w:pPr$1><w:pStyle w:val="${escapeXml(attrs.ooxmlStyleId)}"/>`);
+      }
+    }
     const pmAlign = typeof attrs.textAlign === "string" && attrs.textAlign ? attrs.textAlign : "left";
     const origJc = /<w:jc\b[^>]*\bw:val="([^"]+)"/.exec(patched)?.[1];
     const origAlign = origJc === "both" ? "justify" : (origJc === "center" || origJc === "right" ? origJc : "left");
@@ -1879,7 +1962,7 @@ function buildParagraphPPr(node: JSONContent): string {
       patched = patched.replace(/<w:jc\b[^>]*\/?>/g, "");
       if (pmAlign !== "left") {
         const jc = pmAlign === "justify" ? "both" : pmAlign;
-        patched = patched.replace(/<\/w:pPr>$/, `<w:jc w:val="${escapeXml(jc)}"/></w:pPr>`);
+        patched = insertInPPr(patched, `<w:jc w:val="${escapeXml(jc)}"/>`);
       }
     }
     const bg = parseHex6(attrs.backgroundColor);
@@ -1887,8 +1970,14 @@ function buildParagraphPPr(node: JSONContent): string {
     if ((bg && origShd !== bg) || (!bg && origShd && origShd !== "FFFFFF")) {
       patched = patched.replace(/<w:shd\b[^>]*\/?>/g, "");
       if (bg) {
-        patched = patched.replace(/<\/w:pPr>$/, `<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/></w:pPr>`);
+        patched = insertInPPr(patched, `<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>`);
       }
+    }
+    const origSpacingMatch = /<w:spacing\b[^>]*\/?>/.exec(patched)?.[0] ?? "";
+    if (nextSpacingXml && nextSpacingXml !== origSpacingMatch) {
+      patched = origSpacingMatch
+        ? patched.replace(/<w:spacing\b[^>]*\/?>/, nextSpacingXml)
+        : insertInPPr(patched, nextSpacingXml);
     }
     const origIndMatch = /<w:ind\b[^>]*\/?>/.exec(patched)?.[0] ?? "";
     if (nextIndXml !== origIndMatch) {
@@ -1897,19 +1986,25 @@ function buildParagraphPPr(node: JSONContent): string {
       if (nextIndXml) {
         patched = origIndMatch
           ? patched.replace(/<w:ind\b[^>]*\/?>/, nextIndXml)
-          : patched.replace(/<\/w:pPr>$/, `${nextIndXml}</w:pPr>`);
+          : insertInPPr(patched, nextIndXml);
       } else if (hasAnyIndentAttr && origIndMatch) {
         patched = patched.replace(/<w:ind\b[^>]*\/?>/g, "");
       }
     }
     if (attrs.keepNext === true && !patched.includes("<w:keepNext")) {
-      patched = patched.replace(/<\/w:pPr>$/, "<w:keepNext/></w:pPr>");
+      patched = insertInPPr(patched, "<w:keepNext/>");
+    } else if (attrs.keepNext === false && patched.includes("<w:keepNext")) {
+      patched = patched.replace(/<w:keepNext\b[^>]*\/?>/g, "");
     }
     if (attrs.keepLines === true && !patched.includes("<w:keepLines")) {
-      patched = patched.replace(/<\/w:pPr>$/, "<w:keepLines/></w:pPr>");
+      patched = insertInPPr(patched, "<w:keepLines/>");
+    } else if (attrs.keepLines === false && patched.includes("<w:keepLines")) {
+      patched = patched.replace(/<w:keepLines\b[^>]*\/?>/g, "");
     }
     if (attrs.pageBreakBefore === "before" && !patched.includes("<w:pageBreakBefore")) {
-      patched = patched.replace(/<\/w:pPr>$/, "<w:pageBreakBefore/></w:pPr>");
+      patched = insertInPPr(patched, "<w:pageBreakBefore/>");
+    } else if (attrs.pageBreakBefore !== "before" && attrs.pageBreakBefore !== undefined && patched.includes("<w:pageBreakBefore")) {
+      patched = patched.replace(/<w:pageBreakBefore\b[^>]*\/?>/g, "");
     }
     return patched === "<w:pPr></w:pPr>" ? "" : patched;
   }
@@ -1932,23 +2027,8 @@ function buildParagraphPPr(node: JSONContent): string {
   if (bg) parts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>`);
   if (tabsXml) parts.push(tabsXml);
 
-  const spBefore = parsePtToTwips(attrs.marginTop);
-  const spAfter = parsePtToTwips(attrs.marginBottom);
-  let lineAttr = "";
-  if (typeof attrs.lineHeight === "string" && attrs.lineHeight.trim()) {
-    const lh = attrs.lineHeight.trim();
-    if (lh.endsWith("pt")) {
-      const tw = parsePtToTwips(lh);
-      if (tw && tw > 0) lineAttr = ` w:line="${tw}" w:lineRule="exact"`;
-    } else {
-      const mult = Number.parseFloat(lh);
-      if (Number.isFinite(mult) && mult > 0) lineAttr = ` w:line="${Math.round(mult * 240)}" w:lineRule="auto"`;
-    }
-  }
-  if (spBefore !== null || spAfter !== null || lineAttr) {
-    const b = spBefore !== null ? ` w:before="${Math.max(0, spBefore)}"` : "";
-    const a = spAfter !== null ? ` w:after="${Math.max(0, spAfter)}"` : "";
-    parts.push(`<w:spacing${b}${a}${lineAttr}/>`);
+  if (nextSpacingXml) {
+    parts.push(nextSpacingXml);
   }
 
   if (nextIndXml) {
@@ -1984,7 +2064,36 @@ function buildTableBordersXml(node: JSONContent): string {
   return '<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/><w:left w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/><w:right w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/></w:tblBorders>';
 }
 
-function buildTableXml(node: JSONContent): string {
+async function serializeCellContentAsync(ctx: PackagePatchContext, cell: JSONContent): Promise<string> {
+  const rawChildren = Array.isArray(cell.content) ? cell.content : [];
+  if (!rawChildren.length) return "<w:p/>";
+  const flat: JSONContent[] = [];
+  for (const child of rawChildren) {
+    flattenListNodes(child, flat);
+  }
+  const parts: string[] = [];
+  for (const child of flat) {
+    if (child.type === "table") {
+      parts.push(await buildTableXmlAsync(ctx, child));
+    } else if (child.type === "callout") {
+      parts.push(await buildCalloutBlockXml(ctx, child));
+    } else if (child.type === "blockquote") {
+      for (const bqChild of child.content ?? []) {
+        const inner = await buildInlineChildrenWithCommentsXml(ctx, bqChild.content ?? []);
+        parts.push(`<w:p><w:pPr><w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="94A3B8"/></w:pBdr><w:ind w:left="360"/></w:pPr>${inner}</w:p>`);
+      }
+    } else {
+      parts.push(await buildParagraphXmlAsync(ctx, child));
+    }
+  }
+  // ECMA-376 CT_Tc 规定单元格末尾最后一个子元素必须是 <w:p>
+  if (!parts.length || !parts[parts.length - 1].trimEnd().endsWith("</w:p>") && !parts[parts.length - 1].trimEnd().endsWith("<w:p/>")) {
+    parts.push("<w:p/>");
+  }
+  return parts.join("");
+}
+
+async function buildTableXmlAsync(ctx: PackagePatchContext, node: JSONContent): Promise<string> {
   const rows = Array.isArray(node.content) ? node.content : [];
   const tblStyle = typeof node.attrs?.ooxmlTblStyleId === "string"
     ? `<w:tblStyle w:val="${escapeXml(node.attrs.ooxmlTblStyleId)}"/>`
@@ -2090,7 +2199,8 @@ function buildTableXml(node: JSONContent): string {
     };
   };
 
-  const rowsXml = rows.map((row) => {
+  const rowXmlParts: string[] = [];
+  for (const row of rows) {
     const cells = Array.isArray(row.content) ? row.content : [];
     const cellXmlParts: string[] = [];
     let col = 0;
@@ -2148,9 +2258,7 @@ function buildTableXml(node: JSONContent): string {
         tcPrParts.push(`<w:vAlign w:val="${ca.ooxmlVAlign}"/>`);
       }
       const tcPr = tcPrParts.length ? `<w:tcPr>${tcPrParts.join("")}</w:tcPr>` : "";
-      const paras = Array.isArray(cell.content) && cell.content.length
-        ? cell.content.map(buildParagraphXml).join("")
-        : "<w:p/>";
+      const paras = await serializeCellContentAsync(ctx, cell);
       cellXmlParts.push(`<w:tc>${tcPr}${paras}</w:tc>`);
 
       if (rowspan > 1) {
@@ -2164,29 +2272,64 @@ function buildTableXml(node: JSONContent): string {
     flushActiveMergesAtCol();
 
     const trPr = row.attrs?.repeatHeader === true ? "<w:trPr><w:tblHeader/></w:trPr>" : "";
-    return `<w:tr>${trPr}${cellXmlParts.join("")}</w:tr>`;
-  }).join("");
+    rowXmlParts.push(`<w:tr>${trPr}${cellXmlParts.join("")}</w:tr>`);
+  }
 
-  return `<w:tbl>${tblPr}${gridCols}${rowsXml}</w:tbl>`;
+  return `<w:tbl>${tblPr}${gridCols}${rowXmlParts.join("")}</w:tbl>`;
 }
 
 function flattenListNodes(
   node: JSONContent,
   out: JSONContent[],
-  listKind?: "bullet" | "ordered",
+  listKind?: "bullet" | "ordered" | "task",
   listLevel = 0,
 ): void {
-  if (node.type === "bulletList" || node.type === "orderedList") {
-    const kind = node.type === "orderedList" ? "ordered" : "bullet";
+  if (node.type === "bulletList" || node.type === "orderedList" || node.type === "taskList") {
+    const kind = node.type === "orderedList" ? "ordered" : node.type === "taskList" ? "task" : "bullet";
     const nextLevel = listKind ? listLevel + 1 : 0;
     for (const item of node.content ?? []) {
       flattenListNodes(item, out, kind, nextLevel);
     }
     return;
   }
+  if (node.type === "taskItem") {
+    const checked = Boolean(node.attrs?.checked);
+    const prefix = checked ? "☑ " : "☐ ";
+    let prefixed = false;
+    for (const child of node.content ?? []) {
+      if (child.type === "bulletList" || child.type === "orderedList" || child.type === "taskList") {
+        flattenListNodes(child, out, listKind ?? "task", listLevel);
+      } else {
+        const existingContent = Array.isArray(child.content) ? child.content : [];
+        const firstText = existingContent[0]?.type === "text" ? (existingContent[0].text ?? "") : "";
+        const alreadyPrefixed = firstText.startsWith("☑") || firstText.startsWith("☐");
+        const nextContent = !prefixed && !alreadyPrefixed
+          ? (
+              existingContent[0]?.type === "text" && (!existingContent[0].marks || existingContent[0].marks.length === 0)
+                ? [{ ...existingContent[0], text: `${prefix}${firstText}` }, ...existingContent.slice(1)]
+                : [{ type: "text", text: prefix }, ...existingContent]
+            )
+          : existingContent;
+        prefixed = true;
+        const cAttrs = child.attrs ?? {};
+        const indentPt = cAttrs.marginLeft ? cAttrs.marginLeft : `${(listLevel + 1) * 18}pt`;
+        out.push({
+          ...child,
+          attrs: {
+            ...cAttrs,
+            marginLeft: indentPt,
+            ooxmlOriginalXml: null,
+            ooxmlRawPPr: null,
+          },
+          content: nextContent,
+        });
+      }
+    }
+    return;
+  }
   if (node.type === "listItem") {
     for (const child of node.content ?? []) {
-      if (child.type === "bulletList" || child.type === "orderedList") {
+      if (child.type === "bulletList" || child.type === "orderedList" || child.type === "taskList") {
         flattenListNodes(child, out, listKind, listLevel);
       } else {
         out.push({
@@ -2194,7 +2337,7 @@ function flattenListNodes(
           attrs: {
             ...(child.attrs ?? {}),
             __fromListWrapper: true,
-            __listKind: listKind ?? "bullet",
+            __listKind: listKind === "ordered" ? "ordered" : "bullet",
             __listLevel: listLevel,
           },
         });
@@ -2226,41 +2369,84 @@ function extractNoteRefKeysFromOoxml(xml: string): string[] {
   return out;
 }
 
-function paragraphHasDynamicInlineOrNewList(node: JSONContent, origXml: string | null): boolean {
+function extractOoxmlHyperlinkTargets(xml: string, relsXml?: string): string[] {
+  const out: string[] = [];
+  const re = /<w:hyperlink\b([^>]*)>/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml)) !== null) {
+    const attrs = m[1] ?? "";
+    const anchor = /\bw:anchor="([^"]+)"/.exec(attrs)?.[1];
+    if (anchor) {
+      out.push(`#${anchor}`);
+      continue;
+    }
+    const rid = /\br:id="([^"]+)"/.exec(attrs)?.[1];
+    if (rid && relsXml) {
+      const escRid = rid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const target =
+        new RegExp(`<Relationship\\b[^>]*\\bId=["']${escRid}["'][^>]*\\bTarget=["']([^"']+)["']`).exec(relsXml)?.[1]
+        ?? new RegExp(`<Relationship\\b[^>]*\\bTarget=["']([^"']+)["'][^>]*\\bId=["']${escRid}["']`).exec(relsXml)?.[1];
+      if (target) {
+        out.push(target.replace(/&amp;/g, "&"));
+        continue;
+      }
+    }
+    out.push(rid ?? "");
+  }
+  return out;
+}
+
+function paragraphHasDynamicInlineOrNewList(
+  node: JSONContent,
+  origXml: string | null,
+  relsXml?: string,
+): boolean {
   const children = Array.isArray(node.content) ? node.content : [];
   let pmImageCount = 0;
-  let pmHasLink = false;
+  const pmLinkHrefs: string[] = [];
   const pmMathLatexes: string[] = [];
   const pmNoteRefs: string[] = [];
+  let lastLinkHref: string | null = null;
   for (const child of children) {
     if (child.type === "math") {
       pmMathLatexes.push(String(child.attrs?.latex ?? "").trim());
+      lastLinkHref = null;
       continue;
     }
     if (child.type === "noteRef") {
       const kind = child.attrs?.kind === "endnote" ? "endnote" : "footnote";
       pmNoteRefs.push(`${kind}:${String(child.attrs?.id ?? "")}`);
+      lastLinkHref = null;
       continue;
     }
     if (child.type === "image") {
       pmImageCount += 1;
+      lastLinkHref = null;
       const imgOrig = child.attrs?.ooxmlOriginalXml;
       if (typeof imgOrig !== "string" || imageNodeChangedFromOoxml(imgOrig, child)) return true;
+      continue;
     }
+    let childLinkHref: string | null = null;
     if (Array.isArray(child.marks)) {
       for (const m of child.marks) {
-        if (m.type === "link") {
-          pmHasLink = true;
-          const origHasLink = Boolean(
-            origXml && (origXml.includes("<w:hyperlink") || /\bHYPERLINK\b/i.test(origXml)),
-          );
-          if (!origHasLink) return true;
+        if (m.type === "link" && typeof m.attrs?.href === "string" && m.attrs.href.trim()) {
+          childLinkHref = m.attrs.href.trim();
+          break;
         }
       }
     }
+    if (childLinkHref) {
+      if (childLinkHref !== lastLinkHref) {
+        pmLinkHrefs.push(childLinkHref);
+        lastLinkHref = childLinkHref;
+      }
+    } else {
+      lastLinkHref = null;
+    }
   }
+  const pmHasLink = pmLinkHrefs.length > 0;
   if (origXml) {
-    // 反向（删除）校验：origXml 曾含行内图片/公式/脚注/超链接，但 PM 已删除或编辑时，严禁字节级复用旧 origXml
+    // 反向（删除）与数量/目标变更校验：origXml 曾含行内图片/公式/脚注/超链接，但 PM 已增删改时，严禁字节级复用旧 origXml
     const origImageCount = countOoxmlInlineImages(origXml);
     if (origImageCount !== pmImageCount) return true;
     const origMathLatexes = extractOmmlLatexList(origXml);
@@ -2273,9 +2459,19 @@ function paragraphHasDynamicInlineOrNewList(node: JSONContent, origXml: string |
     for (let i = 0; i < pmNoteRefs.length; i += 1) {
       if (pmNoteRefs[i] !== origNoteRefs[i]) return true;
     }
-    const origHasLink = origXml.includes("<w:hyperlink") || /\bHYPERLINK\b/i.test(origXml);
+    const origHasFieldLink = /\bHYPERLINK\b/i.test(origXml);
+    const origTargets = extractOoxmlHyperlinkTargets(origXml, relsXml);
+    const origHasLink = origTargets.length > 0 || origHasFieldLink;
+    if (pmHasLink && !origHasLink) return true;
     if (origHasLink && !pmHasLink) return true;
-  } else if (pmMathLatexes.length > 0 || pmNoteRefs.length > 0) {
+    if (pmHasLink && origTargets.length > 0 && !origHasFieldLink) {
+      const origUnique = new Set(origTargets);
+      for (const href of pmLinkHrefs) {
+        if (!origUnique.has(href)) return true;
+      }
+      if (new Set(pmLinkHrefs).size !== origUnique.size) return true;
+    }
+  } else if (pmMathLatexes.length > 0 || pmNoteRefs.length > 0 || pmHasLink) {
     return true;
   }
   if (node.attrs?.__fromListWrapper && !node.attrs?.ooxmlNumId && (!origXml || !origXml.includes("<w:numPr"))) {
@@ -2287,6 +2483,11 @@ function paragraphHasDynamicInlineOrNewList(node: JSONContent, origXml: string |
 const SYNTHETIC_REV_TEXT_COLORS = new Set(["15803D", "B91C1C"]);
 const SYNTHETIC_REV_HIGHLIGHTS = new Set(["DCFCE7", "FEE2E2", "FEF3C7"]);
 
+const RUN_BOLD_RE = /<w:b(?:\s*\/>|\s+w:val="(?:1|true)"\s*\/>)/;
+const RUN_ITALIC_RE = /<w:i(?:\s*\/>|\s+w:val="(?:1|true)"\s*\/>)/;
+const RUN_UNDERLINE_RE = /<w:u\b(?![^>]*w:val="none")/;
+const RUN_STRIKE_RE = /<w:strike(?:\s*\/>|\s+w:val="(?:1|true)"\s*\/>)/;
+
 function paragraphFormattingDiffers(
   origXml: string,
   node: JSONContent,
@@ -2294,6 +2495,11 @@ function paragraphFormattingDiffers(
 ): boolean {
   const attrs = node.attrs ?? {};
   const origHasRevOrComment = /<w:(?:ins|del|commentRangeStart)\b/.test(origXml);
+  const origPPrXml = /<w:pPr\b[\s\S]*?<\/w:pPr>/.exec(origXml)?.[0] ?? "";
+  // F-B01: 剥离 <w:pPr> 后仅在正文 run 区域检查 <w:b>/<w:i>/<w:u>，防止 <w:ind>/<w:pBdr> 误匹配
+  const runsXml = origXml.replace(/<w:pPr\b[\s\S]*?<\/w:pPr>/g, "");
+  const runsHasCharStyle = runsXml.includes("<w:rStyle");
+
   // F-25: 若正文挂接了新建/变更的批注锚点（highlight.commentIds），强制重建段落以输出 <w:commentRangeStart>/<w:commentRangeEnd>/<w:commentReference>
   const pmCommentIds = new Set<string>();
   for (const child of node.content ?? []) {
@@ -2309,106 +2515,315 @@ function paragraphFormattingDiffers(
   for (const cid of pmCommentIds) {
     if (!origCommentIds.has(cid)) return true;
   }
-  if (attrs.keepNext === true && !origXml.includes("<w:keepNext")) return true;
-  if (attrs.keepLines === true && !origXml.includes("<w:keepLines")) return true;
-  if (attrs.pageBreakBefore === "before" && !origXml.includes("<w:pageBreakBefore")) return true;
+
+  // 段落级属性正向与反向校验（keepNext / keepLines / pageBreakBefore / pStyle / align / shading / spacing / ind）
+  const origHasKeepNext = /<w:keepNext(?:\s*\/>|\s+w:val="(?:1|true)"\s*\/>)/.test(origPPrXml);
+  const origHasKeepLines = /<w:keepLines(?:\s*\/>|\s+w:val="(?:1|true)"\s*\/>)/.test(origPPrXml);
+  const origHasPageBreak = /<w:pageBreakBefore(?:\s*\/>|\s+w:val="(?:1|true)"\s*\/>)/.test(origPPrXml);
+  if (attrs.keepNext === true && !origHasKeepNext) return true;
+  if (attrs.keepNext === false && origHasKeepNext) return true;
+  if (attrs.keepLines === true && !origHasKeepLines) return true;
+  if (attrs.keepLines === false && origHasKeepLines) return true;
+  if (attrs.pageBreakBefore === "before" && !origHasPageBreak) return true;
+  if (attrs.pageBreakBefore !== "before" && attrs.pageBreakBefore !== undefined && origHasPageBreak) return true;
+
+  if (typeof attrs.ooxmlStyleId === "string" && attrs.ooxmlStyleId) {
+    const origStyle = /<w:pStyle\b[^>]*\bw:val="([^"]+)"/.exec(origPPrXml)?.[1] ?? "";
+    if (origStyle && origStyle !== attrs.ooxmlStyleId) return true;
+    if (!origStyle && attrs.ooxmlStyleId !== "Normal") return true;
+  }
+
   const pmAlign = typeof attrs.textAlign === "string" && attrs.textAlign ? attrs.textAlign : "left";
-  const origJc = /<w:jc\b[^>]*\bw:val="([^"]+)"/.exec(origXml)?.[1];
+  const origJc = /<w:jc\b[^>]*\bw:val="([^"]+)"/.exec(origPPrXml)?.[1];
   const origAlign = origJc === "both" ? "justify" : (origJc === "center" || origJc === "right" ? origJc : "left");
   if (pmAlign !== origAlign) return true;
 
   const bg = parseHex6(attrs.backgroundColor);
-  const origPPrXml = /<w:pPr\b[\s\S]*?<\/w:pPr>/.exec(origXml)?.[0] ?? "";
   const origParaShd = /<w:shd\b[^>]*\bw:fill="([0-9A-Fa-f]{6})"/.exec(origPPrXml)?.[1]?.toUpperCase() ?? null;
   if (bg && origParaShd !== bg) return true;
   if (!bg && origParaShd && origParaShd !== "FFFFFF") return true;
+
+  const origSpacingTag = /<w:spacing\b[^>]*\/?>/.exec(origPPrXml)?.[0] ?? "";
+  if (origSpacingTag) {
+    const origBefore = /\bw:before="(\d+)"/.exec(origSpacingTag)?.[1];
+    const pmBefore = parsePtToTwips(attrs.marginTop);
+    if (origBefore && pmBefore !== null && Math.abs(Number(origBefore) - pmBefore) > 25) return true;
+    const origAfter = /\bw:after="(\d+)"/.exec(origSpacingTag)?.[1];
+    const pmAfter = parsePtToTwips(attrs.marginBottom);
+    if (origAfter && pmAfter !== null && Math.abs(Number(origAfter) - pmAfter) > 25) return true;
+    const origLine = /\bw:line="(\d+)"/.exec(origSpacingTag)?.[1];
+    if (origLine && typeof attrs.lineHeight === "string" && attrs.lineHeight.trim()) {
+      const lh = attrs.lineHeight.trim();
+      const pmLine = lh.endsWith("pt")
+        ? parsePtToTwips(lh)
+        : (Number.isFinite(Number.parseFloat(lh)) ? Math.round(Number.parseFloat(lh) * 240) : null);
+      if (pmLine !== null && Math.abs(Number(origLine) - pmLine) > 25) return true;
+    }
+  }
+
+  const origIndTag = /<w:ind\b[^>]*\/?>/.exec(origPPrXml)?.[0] ?? "";
+  if (origIndTag) {
+    const origLeft = /\bw:left="(-?\d+)"/.exec(origIndTag)?.[1];
+    const pmLeft = parsePtToTwips(attrs.marginLeft);
+    if (origLeft && pmLeft !== null && Math.abs(Number(origLeft) - pmLeft) > 25) return true;
+    const origRight = /\bw:right="(-?\d+)"/.exec(origIndTag)?.[1];
+    const pmRight = parsePtToTwips(attrs.marginRight);
+    if (origRight && pmRight !== null && Math.abs(Number(origRight) - pmRight) > 25) return true;
+    const origFirst = /\bw:firstLine="(\d+)"/.exec(origIndTag)?.[1];
+    const pmIndent = parsePtToTwips(attrs.textIndent);
+    if (origFirst && pmIndent !== null && Math.abs(Number(origFirst) - pmIndent) > 25) return true;
+  }
 
   let pmHasBold = false;
   let pmHasItalic = false;
   let pmHasUnderline = false;
   let pmHasStrike = false;
+  let pmHasSuper = false;
+  let pmHasSub = false;
+  let pmHasEmphasis = false;
+  let pmHasColor = false;
+  let pmHasHighlight = false;
   for (const child of node.content ?? []) {
     for (const m of child.marks ?? []) {
       if (m.type === "bold") {
         pmHasBold = true;
-        if (!origXml.includes("<w:b")) return true;
+        if (!RUN_BOLD_RE.test(runsXml) && !runsHasCharStyle) return true;
       }
       if (m.type === "italic") {
         pmHasItalic = true;
-        if (!origXml.includes("<w:i")) return true;
+        if (!RUN_ITALIC_RE.test(runsXml) && !runsHasCharStyle) return true;
       }
       if (m.type === "underline") {
         pmHasUnderline = true;
-        if (!origXml.includes("<w:u") && !origHasRevOrComment) return true;
+        const uVal = mapUnderlineDecorationToOoxml(m.attrs?.decorationStyle);
+        if (!RUN_UNDERLINE_RE.test(runsXml) && !origHasRevOrComment && !runsHasCharStyle) return true;
+        if (uVal !== "single" && !runsXml.includes(`w:val="${uVal}"`)) return true;
       }
       if (m.type === "strike") {
         pmHasStrike = true;
-        if (!origXml.includes("<w:strike") && !origHasRevOrComment) return true;
+        if (!RUN_STRIKE_RE.test(runsXml) && !origHasRevOrComment && !runsHasCharStyle) return true;
+      }
+      if (m.type === "superscript") {
+        pmHasSuper = true;
+        if (!runsXml.includes('w:val="superscript"')) return true;
+      }
+      if (m.type === "subscript") {
+        pmHasSub = true;
+        if (!runsXml.includes('w:val="subscript"')) return true;
+      }
+      if (m.type === "emphasisMark") {
+        pmHasEmphasis = true;
+        if (!runsXml.includes("<w:em")) return true;
+      }
+      if (m.type === "code") {
+        if (!runsXml.includes("Consolas")) return true;
       }
       if (m.type === "textStyle" && m.attrs) {
         const hex = parseHex6(m.attrs.color);
-        if (
-          hex
-          && !origXml.toUpperCase().includes(`W:VAL="${hex}"`)
-          && !(origHasRevOrComment && SYNTHETIC_REV_TEXT_COLORS.has(hex))
-        ) {
+        if (hex) {
+          pmHasColor = true;
+          if (
+            !runsXml.toUpperCase().includes(`W:VAL="${hex}"`)
+            && !runsHasCharStyle
+            && !(origHasRevOrComment && SYNTHETIC_REV_TEXT_COLORS.has(hex))
+          ) {
+            return true;
+          }
+        }
+        const halfPt = parseFontSizeHalfPt(m.attrs.fontSize);
+        if (halfPt) {
+          if (
+            !runsXml.includes(`w:sz w:val="${halfPt}"`)
+            && !runsXml.includes(`w:szCs w:val="${halfPt}"`)
+            && !runsHasCharStyle
+          ) {
+            return true;
+          }
+        }
+        const ff = typeof m.attrs.fontFamily === "string"
+          ? m.attrs.fontFamily.replace(/^['"]|['"]$/g, "").trim()
+          : "";
+        if (ff && !runsHasCharStyle && !runsXml.includes(ff)) {
           return true;
         }
-        if (typeof m.attrs.fontSize === "string" && m.attrs.fontSize.trim()) {
-          const pt = Number.parseFloat(m.attrs.fontSize);
-          if (Number.isFinite(pt) && pt > 0) {
-            const halfPt = String(Math.round(pt * 2));
-            if (!origXml.includes(`w:sz w:val="${halfPt}"`) && !origXml.includes(`w:szCs w:val="${halfPt}"`)) {
-              return true;
-            }
-          }
+        const lsTwips = parsePtToTwips(m.attrs.letterSpacing);
+        if (lsTwips !== null && lsTwips !== 0) {
+          if (!runsXml.includes(`<w:spacing w:val="${lsTwips}"`)) return true;
         }
       }
       if (m.type === "highlight" && m.attrs) {
         const hex = parseHex6(m.attrs.color);
-        if (
-          hex
-          && !origXml.toUpperCase().includes(hex)
-          && !(origHasRevOrComment && SYNTHETIC_REV_HIGHLIGHTS.has(hex))
-        ) {
-          return true;
+        const isSyntheticComment = hex === "FEF3C7" && Boolean(m.attrs.commentIds);
+        if (hex && !isSyntheticComment) {
+          pmHasHighlight = true;
+          if (
+            !runsXml.toUpperCase().includes(hex)
+            && !runsHasCharStyle
+            && !(origHasRevOrComment && SYNTHETIC_REV_HIGHLIGHTS.has(hex))
+          ) {
+            return true;
+          }
         }
       }
     }
   }
-  // 反向（移除）校验：原 XML 含显式加粗/斜体/下划线/删除线，但 PM 已全部取消时必须重建
+  // 反向（移除）校验：原 XML 含显式加粗/斜体/下划线/删除线/上下标/着重号/字色/高亮，但 PM 已全部取消时必须重建
   if (!origHasRevOrComment) {
-    const runsXml = origXml.replace(/<w:pPr\b[\s\S]*?<\/w:pPr>/g, "");
-    if (!pmHasBold && /<w:b(?:\s*\/>|\s+w:val="(?:1|true)"\s*\/>)/.test(runsXml)) return true;
-    if (!pmHasItalic && /<w:i(?:\s*\/>|\s+w:val="(?:1|true)"\s*\/>)/.test(runsXml)) return true;
-    if (!pmHasUnderline && /<w:u\b(?![^>]*w:val="none")/.test(runsXml)) return true;
-    if (!pmHasStrike && /<w:strike(?:\s*\/>|\s+w:val="(?:1|true)"\s*\/>)/.test(runsXml)) return true;
+    if (!pmHasBold && RUN_BOLD_RE.test(runsXml)) return true;
+    if (!pmHasItalic && RUN_ITALIC_RE.test(runsXml)) return true;
+    if (!pmHasUnderline && RUN_UNDERLINE_RE.test(runsXml)) return true;
+    if (!pmHasStrike && RUN_STRIKE_RE.test(runsXml)) return true;
+    if (!pmHasSuper && runsXml.includes('w:val="superscript"')) return true;
+    if (!pmHasSub && runsXml.includes('w:val="subscript"')) return true;
+    if (!pmHasEmphasis && /<w:em\b(?![^>]*w:val="none")/.test(runsXml)) return true;
+    if (!pmHasColor && /<w:color\b[^>]*\bw:val="[0-9A-Fa-f]{6}"/.test(runsXml)) return true;
+    if (
+      !pmHasHighlight
+      && (
+        /<w:highlight\b(?![^>]*w:val="none")/.test(runsXml)
+        || (/<w:shd\b[^>]*\bw:fill="([0-9A-Fa-f]{6})"/.test(runsXml)
+          && !/<w:shd\b[^>]*\bw:fill="(?:FFFFFF|ffffff)"/.test(runsXml))
+      )
+    ) {
+      return true;
+    }
   }
   return false;
 }
 
-function tableFormattingDiffers(origXml: string, node: JSONContent): boolean {
+function extractTopLevelTableCellXmls(tblXml: string): string[] {
+  const cells: string[] = [];
+  let cursor = 0;
+  const len = tblXml.length;
+  while (cursor < len) {
+    const start = tblXml.indexOf("<w:tc", cursor);
+    if (start < 0) break;
+    const nextCh = tblXml[start + 5];
+    if (nextCh !== ">" && nextCh !== " " && nextCh !== "\t" && nextCh !== "\n" && nextCh !== "/") {
+      cursor = start + 5;
+      continue;
+    }
+    let depth = 1;
+    let pos = tblXml.indexOf(">", start) + 1;
+    if (pos <= 0) break;
+    if (tblXml[pos - 2] === "/") {
+      cells.push(tblXml.slice(start, pos));
+      cursor = pos;
+      continue;
+    }
+    while (pos < len && depth > 0) {
+      const nextOpen = tblXml.indexOf("<w:tc", pos);
+      const nextClose = tblXml.indexOf("</w:tc>", pos);
+      if (nextClose < 0) break;
+      if (nextOpen >= 0 && nextOpen < nextClose) {
+        const ch = tblXml[nextOpen + 5];
+        if (ch === ">" || ch === " " || ch === "\t" || ch === "\n") {
+          const openEnd = tblXml.indexOf(">", nextOpen);
+          if (openEnd >= 0 && tblXml[openEnd - 1] !== "/") {
+            depth += 1;
+          }
+          pos = openEnd >= 0 ? openEnd + 1 : nextOpen + 5;
+          continue;
+        }
+        pos = nextOpen + 5;
+        continue;
+      }
+      depth -= 1;
+      pos = nextClose + 7;
+    }
+    cells.push(tblXml.slice(start, pos));
+    cursor = pos;
+  }
+  return cells;
+}
+
+function isVMergeContinueCellXml(tcXml: string): boolean {
+  const tcPr = /<w:tcPr\b[\s\S]*?<\/w:tcPr>/.exec(tcXml)?.[0] ?? "";
+  if (!tcPr.includes("<w:vMerge")) return false;
+  return /<w:vMerge(?:\s*\/>|\s+w:val="continue"\s*\/>)/.test(tcPr);
+}
+
+function tableFormattingDiffers(
+  origXml: string,
+  node: JSONContent,
+  commentIdMap?: ReadonlyMap<string, string>,
+  relsXml?: string,
+): boolean {
   const attrs = node.attrs ?? {};
   if (attrs.borderStyle === "horizontal" || attrs.borderStyle === "none") return true;
-  const origCellCount = (origXml.match(/<w:tc\b/g) ?? []).length;
+
+  // F-A03: 排除纵向合并续格（<w:vMerge/> / continue），避免 rowspan > 1 表格被误判列数不匹配
+  const origNonContinueCells = extractTopLevelTableCellXmls(origXml).filter((tc) => !isVMergeContinueCellXml(tc));
+  const origCellCount = origNonContinueCells.length;
   let pmCellCount = 0;
   let pmShadedCells = 0;
+  let pmHasRepeatHeader = false;
+  const origColTwips: number[] = Array.isArray(attrs.ooxmlColWidthsTwips)
+    ? (attrs.ooxmlColWidthsTwips as number[])
+    : [];
+
   for (const row of node.content ?? []) {
-    if (row.attrs?.repeatHeader === true && !origXml.includes("<w:tblHeader")) return true;
+    if (row.attrs?.repeatHeader === true) {
+      pmHasRepeatHeader = true;
+      if (!origXml.includes("<w:tblHeader")) return true;
+    }
+    let colIdx = 0;
     for (const cell of row.content ?? []) {
+      const cellIdx = pmCellCount;
       pmCellCount += 1;
-      const bg = parseHex6(cell.attrs?.backgroundColor);
+      const ca = cell.attrs ?? {};
+      const colspan = Math.max(1, Number(ca.colspan ?? 1));
+      const bg = parseHex6(ca.backgroundColor);
       if (bg) {
         pmShadedCells += 1;
         if (!origXml.toUpperCase().includes(`W:FILL="${bg}"`)) return true;
       }
-      if (cell.attrs?.ooxmlVAlign && !origXml.includes(`w:val="${cell.attrs.ooxmlVAlign}"`)) return true;
+      if (ca.ooxmlVAlign && !origXml.includes(`<w:vAlign w:val="${ca.ooxmlVAlign}"`)) return true;
+
+      // 检测列宽拖拽修改
+      if (Array.isArray(ca.colwidth) && origColTwips.length > 0) {
+        for (let k = 0; k < colspan; k += 1) {
+          const wPx = ca.colwidth[k];
+          const origW = origColTwips[colIdx + k];
+          if (typeof wPx === "number" && wPx > 0 && origW && Math.abs(Math.round(wPx * 15) - origW) > 30) {
+            return true;
+          }
+        }
+      }
+      colIdx += colspan;
+
+      // F-B04: 校验单元格内部段落格式与行内动态对象（粗体/字色/批注/超链接/公式/列表等）
+      const origTcXml = origNonContinueCells[cellIdx];
+      if (origTcXml) {
+        const cellChildren = Array.isArray(cell.content) ? cell.content : [];
+        if (cellChildren.some((c) => c.type === "bulletList" || c.type === "orderedList" || c.type === "taskList" || c.type === "table" || c.type === "callout" || c.type === "blockquote")) {
+          if (!origTcXml.includes("<w:numPr") && !origTcXml.includes("<w:tbl")) return true;
+        }
+        const origParas = origTcXml.match(/<w:p(?:\s[^>]*)?(?:\/>|>[\s\S]*?<\/w:p>)/g) ?? [];
+        const pmParas = cellChildren.filter((c) => c.type === "paragraph" || c.type === "heading");
+        if (pmParas.length !== origParas.length) return true;
+        for (let pi = 0; pi < pmParas.length; pi += 1) {
+          const pmP = pmParas[pi];
+          const origP = origParas[pi];
+          if (
+            pmP.attrs?.ooxmlOriginalXml === null
+            || paragraphHasDynamicInlineOrNewList(pmP, origP, relsXml)
+            || paragraphFormattingDiffers(origP, pmP, commentIdMap)
+          ) {
+            return true;
+          }
+        }
+      }
     }
   }
+  if (!pmHasRepeatHeader && origXml.includes("<w:tblHeader")) return true;
   if (origCellCount > 0 && pmCellCount !== origCellCount) return true;
-  const origShadedCells = (origXml.match(/<w:tcPr\b[\s\S]*?<w:shd\b[^>]*\bw:fill="[0-9A-Fa-f]{6}"/g) ?? [])
-    .filter((s) => !/w:fill="(?:FFFFFF|ffffff)"/.test(s)).length;
-  if (origShadedCells > 0 && pmShadedCells === 0) return true;
+  const origShadedCells = origNonContinueCells.filter((tc) => {
+    const tcPr = /<w:tcPr\b[\s\S]*?<\/w:tcPr>/.exec(tc)?.[0] ?? "";
+    const fill = /<w:shd\b[^>]*\bw:fill="([0-9A-Fa-f]{6})"/.exec(tcPr)?.[1]?.toUpperCase();
+    return Boolean(fill && fill !== "FFFFFF");
+  }).length;
+  if (origShadedCells !== pmShadedCells) return true;
   return false;
 }
 
@@ -2678,12 +3093,13 @@ export async function patchDocxFromPmJson(
       continue;
     }
 
-    // 4. 引用块 / 代码块原生序列化（blockquote 未改动时字节级保留原 Quote 段落 XML，改动时保留 ooxmlStyleId 与行内链接/公式）
+    // 4. 引用块 / 代码块原生序列化（blockquote 未改动时字节级保留原 Quote 段落 XML，改动时保留 ooxmlStyleId、批注锚点与行内链接/公式）
     if (node.type === "blockquote") {
       const inner = Array.isArray(node.content) ? node.content : [];
       const bqStyleId = typeof attrs.ooxmlStyleId === "string" && attrs.ooxmlStyleId ? attrs.ooxmlStyleId : null;
       for (const child of inner) {
         const cAttrs = child.attrs ?? {};
+        const cForceRebuild = cAttrs.ooxmlOriginalXml === null;
         const cOrigAttr = typeof cAttrs.ooxmlOriginalXml === "string" && cAttrs.ooxmlOriginalXml.trim()
           ? cAttrs.ooxmlOriginalXml
           : null;
@@ -2694,23 +3110,21 @@ export async function patchDocxFromPmJson(
         const cOrigXml = cOrigAttr ?? (Number.isFinite(cIdx) ? (origElementsByIndex.get(cIdx) ?? null) : null);
         if (
           cOrigXml
-          && !paragraphHasDynamicInlineOrNewList(child, cOrigXml)
+          && !cForceRebuild
+          && !paragraphHasDynamicInlineOrNewList(child, cOrigXml, ctx.relsXml)
           && extractPlainTextFromOoxml(cOrigXml) === extractPlainTextFromPmNode(child)
-          && !paragraphFormattingDiffers(cOrigXml, child)
+          && !paragraphFormattingDiffers(cOrigXml, child, ctx.commentIdMap)
         ) {
           pushFragmentWithAnchor(child, cOrigXml);
           preservedByteIdentical += 1;
           continue;
         }
-        const inlineParts: string[] = [];
-        for (const inline of child.content ?? []) {
-          inlineParts.push(await buildInlineNodeXml(ctx, inline));
-        }
+        const innerXml = await buildInlineChildrenWithCommentsXml(ctx, child.content ?? []);
         const styleId = (typeof cAttrs.ooxmlStyleId === "string" && cAttrs.ooxmlStyleId) ? cAttrs.ooxmlStyleId : bqStyleId;
         const pPr = styleId
           ? `<w:pPr><w:pStyle w:val="${escapeXml(styleId)}"/></w:pPr>`
           : `<w:pPr><w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="94A3B8"/></w:pBdr><w:ind w:left="360"/></w:pPr>`;
-        pushFragmentWithAnchor(child, `<w:p>${pPr}${inlineParts.join("")}</w:p>`);
+        pushFragmentWithAnchor(child, `<w:p>${pPr}${innerXml}</w:p>`);
         if (cOrigXml) patchedBlocks += 1;
         else insertedBlocks += 1;
       }
@@ -2743,12 +3157,14 @@ export async function patchDocxFromPmJson(
 
     // 5. 段落/标题：未改块字节保留（缺失 w14:paraId 时仅在开标签补写持久化锚点）；含公式/新图/新超链接/新列表或内容/格式变更均原生 OOXML 写回（零回退）
     if (node.type === "paragraph" || node.type === "heading") {
-      const hasDynamic = paragraphHasDynamicInlineOrNewList(node, origXml);
+      const forceRebuildFromNullOrig = attrs.ooxmlOriginalXml === null && Number.isFinite(docxIdx);
+      const hasDynamic = paragraphHasDynamicInlineOrNewList(node, origXml, ctx.relsXml);
       const pmText = extractPlainTextFromPmNode(node);
       const tabsXml = serializeTabsXml(attrs.ooxmlTabs);
       const tabsChanged = Boolean(tabsXml && (!origXml || !origXml.includes(tabsXml)));
       if (
         origXml
+        && !forceRebuildFromNullOrig
         && !hasDynamic
         && !tabsChanged
         && extractPlainTextFromOoxml(origXml) === pmText
@@ -2764,19 +3180,21 @@ export async function patchDocxFromPmJson(
       continue;
     }
 
-    // 6. 表格：检测纯文本与边框/底纹/垂直对齐/跨页表头变更，绝不静默丢弃样式修改
+    // 6. 表格：检测纯文本、边框/底纹/垂直对齐/列宽/跨页表头与单元格内富格式变更，绝不静默丢弃样式修改
     if (node.type === "table") {
+      const forceRebuildFromNullOrig = attrs.ooxmlOriginalXml === null && Number.isFinite(docxIdx);
       const pmTableText = extractPlainTextFromPmNode(node);
       if (
         origXml
+        && !forceRebuildFromNullOrig
         && extractPlainTextFromOoxml(origXml) === pmTableText
-        && !tableFormattingDiffers(origXml, node)
+        && !tableFormattingDiffers(origXml, node, ctx.commentIdMap, ctx.relsXml)
       ) {
         pushFragmentWithAnchor(node, origXml);
         preservedByteIdentical += 1;
         continue;
       }
-      pushFragmentWithAnchor(node, buildTableXml(node));
+      pushFragmentWithAnchor(node, await buildTableXmlAsync(ctx, node));
       if (origXml) patchedBlocks += 1;
       else insertedBlocks += 1;
       continue;
@@ -3058,7 +3476,58 @@ export async function patchDocxFromPmJson(
     originalDocXml.slice(0, bodyScan.innerStart)
     + nextBodyInner
     + originalDocXml.slice(bodyScan.innerEnd);
-  const nextDocXml = ensureDocumentNamespaces(rawNextDocXml, ctx.neededNamespaces);
+  let nextDocXml = ensureDocumentNamespaces(rawNextDocXml, ctx.neededNamespaces);
+
+  // F-D05: 页面背景色持久化（<w:background w:color="HEX"/> + word/settings.xml <w:displayBackgroundShape/>）
+  if (options?.pageSetup?.pageColor !== undefined) {
+    const pageBgHex = options.pageSetup.pageColor ? parseHex6(options.pageSetup.pageColor) : null;
+    const hadBgTag = /<w:background\b/.test(nextDocXml);
+    nextDocXml = nextDocXml.replace(/<w:background\b[^>]*\/>|<w:background\b[^>]*>[\s\S]*?<\/w:background>/g, "");
+    if (pageBgHex && pageBgHex !== "FFFFFF") {
+      nextDocXml = nextDocXml.replace(/<w:body\b/, `<w:background w:color="${pageBgHex}"/><w:body`);
+      const settingsFile = zip.file("word/settings.xml");
+      let settingsXml = settingsFile
+        ? await settingsFile.async("string")
+        : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"></w:settings>`;
+      if (!/<w:displayBackgroundShape\b/.test(settingsXml)) {
+        // ECMA-376 CT_Settings: displayBackgroundShape 位于 printPostScriptOverText / mirrorMargins / evenAndOddHeaders / defaultTabStop / compat / rsids 之前
+        const afterDisplayBgRe =
+          /<w:(?:printPostScriptOverText|printFractionalCharacterWidth|printFormsData|embedTrueTypeFonts|embedSystemFonts|saveSubsetFonts|saveFormsData|mirrorMargins|alignBordersAndEdges|bordersDoNotSurroundHeader|bordersDoNotSurroundFooter|gutterAtTop|hideSpellingErrors|hideGrammaticalErrors|activeWritingStyle|proofState|formsDesign|attachedTemplate|linkStyles|stylePaneFormatFilter|stylePaneSortMethod|documentType|mailMerge|revisionView|trackRevisions|doNotTrackMoves|doNotTrackFormatting|documentProtection|autoFormatOverride|styleLockTheme|styleLockQFSet|defaultTabStop|autoHyphenation|consecutiveHyphenLimit|hyphenationZone|doNotHyphenateCaps|showEnvelope|summaryLength|clickAndTypeStyle|defaultTableStyle|evenAndOddHeaders|bookFoldRevPrinting|bookFoldPrinting|compat|rsids|mathPr|themeFontLang|clrSchemeMapping)\b/;
+        const m = afterDisplayBgRe.exec(settingsXml);
+        if (m && m.index !== undefined) {
+          settingsXml = `${settingsXml.slice(0, m.index)}<w:displayBackgroundShape/>${settingsXml.slice(m.index)}`;
+        } else {
+          settingsXml = settingsXml.replace(/<\/w:settings>/, "<w:displayBackgroundShape/></w:settings>");
+        }
+        zip.file("word/settings.xml", settingsXml);
+        if (!settingsFile) {
+          ctx.relsXml = ensureRelationship(
+            ctx.relsXml,
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings",
+            "settings.xml",
+          );
+          ctx.contentTypesXml = ensureContentTypeOverride(
+            ctx.contentTypesXml,
+            "/word/settings.xml",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml",
+          );
+          zip.file(relsPath, ctx.relsXml);
+          zip.file("[Content_Types].xml", ctx.contentTypesXml);
+        }
+      }
+    } else if (hadBgTag) {
+      const settingsFile = zip.file("word/settings.xml");
+      if (settingsFile) {
+        const settingsXml = await settingsFile.async("string");
+        if (/<w:displayBackgroundShape\b/.test(settingsXml)) {
+          zip.file(
+            "word/settings.xml",
+            settingsXml.replace(/<w:displayBackgroundShape(?:\s[^>]*)?\/>|<w:displayBackgroundShape(?:\s[^>]*)?>[\s\S]*?<\/w:displayBackgroundShape>/g, ""),
+          );
+        }
+      }
+    }
+  }
 
   zip.file(mainPath, nextDocXml);
 

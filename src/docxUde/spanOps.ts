@@ -208,15 +208,17 @@ function buildInlineAtomNode(schema: Schema, spec: InlineAtomInsertSpec): PMNode
     }) ?? null;
   }
   if (spec.kind === "ruby") {
+    // F-C02: RubyNode Schema 与 pmToDocxPatch 均使用 reading 属性而非 rt
     return schema.nodes.ruby?.create({
       base: spec.base,
-      rt: spec.rt,
+      reading: spec.rt,
     }) ?? null;
   }
   if (spec.kind === "math") {
+    // F-C03: MathNode 严格要求 display 为 "block" | "inline" 字符串
     return schema.nodes.math?.create({
       latex: spec.latex,
-      display: Boolean(spec.display),
+      display: spec.display ? "block" : "inline",
     }) ?? null;
   }
   if (spec.kind === "image") {

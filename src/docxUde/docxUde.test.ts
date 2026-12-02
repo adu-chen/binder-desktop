@@ -41,6 +41,7 @@ import {
 import { parseDocx } from "../docxEngine/parse";
 import { docxModelToPmJson } from "../docxEngine/docxToPmJson";
 import { patchDocxFromPmJson } from "../docxEngine/pmToDocxPatch";
+import { extractPageSetupFromParsedDoc } from "../docxEngine/section";
 import {
   clearDocxV2Session,
   commitDocxV2SavedBytes,
@@ -1791,8 +1792,266 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
 
     // H-1: 脚注水合后跨事务 Linter 零 DANGLING_NOTE_REF 误报
     const lintAfter = lintEditorDocx(relPath);
-    expect(lintAfter?.issues.some((i) => i.code === "DANGLING_NOTE_REF")).toBe(false);
+    expect(lintAfter?.issues.some((i) => i.ruleId === "DANGLING_NOTE_REF")).toBe(false);
 
     clearDocxV2Session(relPath);
+  });
+
+  it("Wave 2 回归：taskList、异步表格单元格/vMerge、pPr/ind 斜体盲区、扩展格式、Schema 对齐与分栏/底色/A5 往返", async () => {
+    // 1. 构造含首行缩进段落、rowspan>1 纵向合并表格与普通表格的基准 DOCX
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+</Types>`,
+    );
+    zip.file(
+      "_rels/.rels",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`,
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`,
+    );
+    zip.file(
+      "word/styles.xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
+</w:styles>`,
+    );
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <w:body>
+    <w:p>
+      <w:pPr><w:ind w:firstLine="420"/></w:pPr>
+      <w:r><w:t>中文首行缩进正文</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:r><w:rPr><w:color w:val="DC2626"/><w:shd w:val="clear" w:color="auto" w:fill="FEF08A"/></w:rPr><w:t>清除高亮与字色</w:t></w:r>
+    </w:p>
+    <w:tbl>
+      <w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="2400"/><w:gridCol w:w="2400"/></w:tblGrid>
+      <w:tr>
+        <w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>合并列</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>第一行</w:t></w:r></w:p></w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc>
+        <w:tc><w:p><w:r><w:t>第二行</w:t></w:r></w:p></w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:tbl>
+      <w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="2400"/><w:gridCol w:w="2400"/></w:tblGrid>
+      <w:tr>
+        <w:tc><w:p><w:r><w:t>单元格原文</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>右列</w:t></w:r></w:p></w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>
+  </w:body>
+</w:document>`,
+    );
+
+    const baseBytes = new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
+    const parsed0 = await parseDocx(baseBytes);
+    const { doc: pm0 } = docxModelToPmJson(parsed0);
+    const blocks = (pm0.content ?? []) as JSONContent[];
+    expect(blocks.length).toBeGreaterThanOrEqual(4);
+
+    // F-B01: 给带 <w:ind> 的中文段落加斜体 + 字体/字距/波浪下划线/上标/着重号（不改文字）
+    blocks[0].content = [
+      {
+        type: "text",
+        text: "中文首行缩进正文",
+        marks: [
+          { type: "italic" },
+          { type: "underline", attrs: { decorationStyle: "wavy" } },
+          { type: "superscript" },
+          { type: "emphasisMark", attrs: { style: "dot" } },
+          { type: "textStyle", attrs: { fontFamily: "FangSong", fontSize: "16px", letterSpacing: "1.5pt" } },
+        ],
+      },
+    ];
+    // F-B02: 反向清除段落2的字色与高亮（不改文字）
+    blocks[1].content = [{ type: "text", text: "清除高亮与字色" }];
+
+    // F-A03: blocks[2]（含 rowspan=2 的 vMerge 表格）保持原封不动，必须字节级保留！
+    // F-B04 + F-A02: blocks[3]（普通表格）在单元格内给文字加粗，并插入超链接、公式、脚注引用、批注与嵌套无序列表
+    const tbl2Rows = blocks[3].content as JSONContent[];
+    const cell00 = tbl2Rows[0].content![0];
+    cell00.content = [
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "单元格原文",
+            marks: [
+              { type: "bold" },
+              { type: "link", attrs: { href: "https://example.com/cell" } },
+              { type: "highlight", attrs: { color: "#FEF3C7", commentIds: "c_tbl" } },
+            ],
+          },
+          { type: "math", attrs: { latex: "E=mc^2", display: "inline" } },
+          { type: "noteRef", attrs: { kind: "footnote", id: "1", label: "1" } },
+        ],
+      },
+      {
+        type: "bulletList",
+        content: [
+          { type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "格内列表项" }] }] },
+        ],
+      },
+    ];
+
+    // F-A01: 末尾追加 taskList（勾选/未勾选）
+    blocks.push({
+      type: "taskList",
+      content: [
+        { type: "taskItem", attrs: { checked: true }, content: [{ type: "paragraph", content: [{ type: "text", text: "已完成事项" }] }] },
+        { type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph", content: [{ type: "text", text: "待办事项" }] }] },
+      ],
+    });
+
+    // F-C01..F-C04: 用 UDE 事务生成 ruby / mathBlock / callout(warning+title) / protected.edit_slot 并校验 Schema 合法性
+    const schema = createUniversalDocxSchema();
+    const udeBaseDoc: JSONContent = {
+      type: "doc",
+      content: [
+        { type: "paragraph", attrs: { blockId: "p_ude" }, content: [{ type: "text", text: "拼音测试" }] },
+        {
+          type: "protectedDocxObject",
+          attrs: { blockId: "prot_tb", docxProtected: "1", docxProtectedKind: "textbox", binderAuthored: "1" },
+          content: [
+            { type: "protectedDocxLine", content: [{ type: "protectedDocxRun", content: [{ type: "text", text: "旧文本框" }] }] },
+          ],
+        },
+      ],
+    };
+    const state0 = createUniversalState(udeBaseDoc, { schema });
+    const txRes = executeUdeTransaction(state0, {
+      operations: [
+        {
+          op: "span.insert",
+          blockId: "p_ude",
+          position: { mode: "offset", offset: 4 },
+          content: { kind: "ruby", base: "汉", rt: "hàn" },
+        },
+        {
+          op: "block.insert",
+          position: "after",
+          anchorBlockId: "p_ude",
+          spec: { nodeType: "mathBlock", latex: "a^2+b^2=c^2" },
+        },
+        {
+          op: "block.insert",
+          position: "after",
+          anchorBlockId: "p_ude",
+          spec: { nodeType: "callout", variant: "warning", title: "风险提示", paragraphs: ["请仔细核对条款。"] },
+        },
+        {
+          op: "protected.edit_slot",
+          blockId: "prot_tb",
+          lines: ["新文本框内容"],
+        },
+      ],
+    });
+    expect(txRes.ok).toBe(true);
+    if (!txRes.ok) throw new Error(txRes.error.message);
+    txRes.nextState.editorState.doc.check();
+    const udeJson = txRes.nextState.editorState.doc.toJSON() as JSONContent;
+    for (const uBlock of udeJson.content ?? []) {
+      blocks.push(uBlock);
+    }
+
+    // F-D05 / F-D06: 持久化分栏 columns=2、页面底色 #FEFCE8、A5 纸张尺寸与表格批注
+    const patched = await patchDocxFromPmJson(baseBytes, { type: "doc", content: blocks }, {
+      comments: [{
+        id: "c_tbl",
+        author: "审核员",
+        text: "核对表格链接",
+        quote: "单元格原文",
+        blockId: null,
+        resolved: false,
+        createdAt: "2026-12-01T00:00:00Z",
+      }],
+      pageSetup: {
+        paperSize: "A5",
+        orientation: "portrait",
+        columns: 2,
+        pageColor: "#FEFCE8",
+      },
+    });
+    // F-A03: 未改动的 vMerge 表格（blocks[2]）必须走 preservedByteIdentical
+    expect(patched.stats.preservedByteIdentical).toBe(1);
+
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const outDocXml = await outZip.file("word/document.xml")!.async("string");
+    const outRelsXml = await outZip.file("word/_rels/document.xml.rels")!.async("string");
+    const outSettingsXml = await outZip.file("word/settings.xml")!.async("string");
+
+    // 验证 F-B01 + F-B02
+    expect(outDocXml).toContain("<w:i/>");
+    expect(outDocXml).toContain('<w:u w:val="wave"/>');
+    expect(outDocXml).toContain('<w:vertAlign w:val="superscript"/>');
+    expect(outDocXml).toContain('<w:em w:val="dot"/>');
+    expect(outDocXml).toContain('w:eastAsia="FangSong"');
+    expect(outDocXml).toContain('<w:sz w:val="24"/>');
+    expect(outDocXml).toContain('<w:spacing w:val="30"/>');
+    // 段落2已清除红色与黄色高亮
+    const p2Match = /<w:p\b[^>]*>(?:(?!<\/w:p>)[\s\S])*清除高亮与字色[\s\S]*?<\/w:p>/.exec(outDocXml)?.[0] ?? "";
+    expect(p2Match).not.toContain("DC2626");
+    expect(p2Match).not.toContain("FEF08A");
+
+    // 验证 F-A02 + F-B04（表格内粗体/超链接/公式/脚注/批注/嵌套列表）
+    expect(outDocXml).toContain("<w:b/>");
+    expect(outDocXml).toContain("<w:hyperlink");
+    expect(outRelsXml).toContain("https://example.com/cell");
+    expect(outDocXml).toContain("<m:oMath>");
+    expect(outDocXml).toContain('<w:footnoteReference w:id="1"/>');
+    expect(outDocXml).toContain('<w:commentRangeStart w:id="1"/>');
+    expect(outDocXml).toContain("格内列表项");
+    expect(outDocXml).toContain("<w:numPr>");
+
+    // 验证 F-A01（taskList）
+    expect(outDocXml).toContain("☑ 已完成事项");
+    expect(outDocXml).toContain("☐ 待办事项");
+
+    // 验证 F-C01..F-C04（ruby/mathBlock/callout/protected）
+    expect(outDocXml).toContain("<w:rt>");
+    expect(outDocXml).toContain("hàn");
+    expect(outDocXml).toContain("<m:oMathPara>");
+    expect(outDocXml).toContain("D97706");
+    expect(outDocXml).toContain("FFFBEB");
+    expect(outDocXml).toContain("风险提示");
+    expect(outDocXml).toContain("新文本框内容");
+
+    // 验证 F-D05 + F-D06（A5 / columns=2 / pageColor=#FEFCE8 + displayBackgroundShape）并冷重载往返
+    expect(outDocXml).toContain('<w:pgSz w:w="8391" w:h="11906"/>');
+    expect(outDocXml).toContain('<w:cols w:num="2"');
+    expect(outDocXml).toContain('<w:background w:color="FEFCE8"/>');
+    expect(outSettingsXml).toContain("<w:displayBackgroundShape/>");
+
+    const reparsed = await parseDocx(patched.bytes);
+    const pageSetupRoundtrip = extractPageSetupFromParsedDoc(reparsed);
+    expect(pageSetupRoundtrip.paperSize).toBe("A5");
+    expect(pageSetupRoundtrip.columns).toBe(2);
+    expect(pageSetupRoundtrip.pageColor).toBe("#FEFCE8");
   });
 });
