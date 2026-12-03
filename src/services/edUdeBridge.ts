@@ -194,6 +194,7 @@ export function projectEditorDocxBlocks(
  */
 export async function prepareUdeVisualOperations(
   operations: readonly UdeOperation[],
+  relPath?: string,
 ): Promise<{ ok: true; operations: UdeOperation[]; hasVisuals: boolean } | { ok: false; error: UdeDiagnosticError }> {
   let hasVisuals = false;
   const nextOps: UdeOperation[] = [];
@@ -427,6 +428,89 @@ export async function prepareUdeVisualOperations(
               reason: "workspace_image_load_failed",
             },
           };
+        }
+      }
+    }
+    if (op.op === "object.update" && op.attrs && typeof op.attrs === "object") {
+      const rawAttrs = op.attrs as Record<string, unknown>;
+      const hasVisualMutation =
+        rawAttrs.visualSpec !== undefined
+        || rawAttrs.spec !== undefined
+        || rawAttrs.fnPlotSpecJson !== undefined
+        || rawAttrs.visualKind !== undefined
+        || rawAttrs.kind !== undefined
+        || rawAttrs.width !== undefined;
+      const explicitFreshSrc = typeof rawAttrs.src === "string" && rawAttrs.src.startsWith("data:image/");
+      if (hasVisualMutation && !explicitFreshSrc) {
+        const findExistingVisualAttrs = (): Record<string, unknown> | null => {
+          if (!relPath) return null;
+          const liveState = getEditorUdeState(relPath);
+          if (!liveState?.editorState?.doc) return null;
+          let matched: Record<string, unknown> | null = null;
+          liveState.editorState.doc.descendants((node) => {
+            if (matched) return false;
+            if (
+              node.attrs?.blockId === op.targetId
+              || node.attrs?.binderImageId === op.targetId
+              || node.attrs?.tableId === op.targetId
+            ) {
+              if (
+                node.type.name === "paragraph"
+                && node.childCount === 1
+                && node.firstChild?.type.name === "image"
+              ) {
+                matched = (node.firstChild.attrs ?? {}) as Record<string, unknown>;
+              } else {
+                matched = (node.attrs ?? {}) as Record<string, unknown>;
+              }
+              return false;
+            }
+            return true;
+          });
+          return matched;
+        };
+        const existingAttrs = findExistingVisualAttrs();
+        const effectiveKind =
+          rawAttrs.visualKind
+          ?? rawAttrs.kind
+          ?? existingAttrs?.visualKind
+          ?? ((rawAttrs.fnPlotSpecJson !== undefined || existingAttrs?.fnPlotSpecJson) ? "functionPlot" : undefined);
+        const isRenderableKind =
+          effectiveKind === "geoMap"
+          || effectiveKind === "abc"
+          || effectiveKind === "mermaid"
+          || effectiveKind === "svg"
+          || effectiveKind === "functionPlot";
+        if (isRenderableKind) {
+          const effectiveSpec =
+            effectiveKind === "functionPlot"
+              ? (rawAttrs.fnPlotSpecJson ?? rawAttrs.visualSpec ?? rawAttrs.spec ?? existingAttrs?.fnPlotSpecJson ?? existingAttrs?.visualSpec)
+              : (rawAttrs.visualSpec ?? rawAttrs.spec ?? existingAttrs?.visualSpec);
+          if (effectiveSpec !== undefined && effectiveSpec !== null) {
+            const effectiveWidth = rawAttrs.width ?? existingAttrs?.width;
+            const rendered = await renderSingleVisual(effectiveKind, effectiveSpec, effectiveWidth, undefined);
+            if (!rendered.ok) return rendered;
+            hasVisuals = true;
+            const nextAttrs: Record<string, unknown> = { ...rawAttrs };
+            delete nextAttrs.spec;
+            delete nextAttrs.kind;
+            nextAttrs.src = rendered.renderedSrc;
+            nextAttrs.width = rendered.renderedWidth;
+            if (rendered.renderedHeight) nextAttrs.height = rendered.renderedHeight;
+            nextAttrs.visualKind = effectiveKind;
+            if (effectiveKind === "functionPlot" && rendered.fnPlotSpecJson) {
+              nextAttrs.fnPlotSpecJson = rendered.fnPlotSpecJson;
+            } else {
+              nextAttrs.visualSpec = typeof effectiveSpec === "string"
+                ? effectiveSpec
+                : JSON.stringify(effectiveSpec);
+            }
+            nextOps.push({
+              ...op,
+              attrs: nextAttrs,
+            });
+            continue;
+          }
         }
       }
     }

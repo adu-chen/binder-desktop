@@ -446,7 +446,7 @@ export async function executeUiBridgeRequest(
         && preUdeState?.contentHash
         ? preUdeState.contentHash
         : rawExpectedContentHash || undefined;
-      const preparedVisuals = await prepareUdeVisualOperations(operations);
+      const preparedVisuals = await prepareUdeVisualOperations(operations, targetPath);
       if (!preparedVisuals.ok) {
         return {
           callId: req.callId,

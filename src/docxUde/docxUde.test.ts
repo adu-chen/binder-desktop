@@ -2550,6 +2550,26 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
       const op = prepared.operations[0] as Extract<UdeOperation, { op: "object.insert_visual" }>;
       expect(op._renderedSrc).toMatch(/^data:image\/(png|svg\+xml)/);
       expect(op._renderedWidth).toBe(580);
+
+      // 回归验证：object.update 修改 visualSpec 时必须重新离线渲染出新的 src，不得出现“元数据更新但图仍是旧图”
+      const updated = await prepareUdeVisualOperations([
+        {
+          op: "object.update",
+          targetId: "img_geo_1",
+          attrs: {
+            visualKind: "geoMap",
+            visualSpec: { scope: "world", showGraticule: false, showLabels: false, highlight: { EG: "#DC2626", NG: "#DC2626" } },
+            width: 560,
+          },
+        },
+      ]);
+      expect(updated.ok).toBe(true);
+      if (updated.ok) {
+        const uOp = updated.operations[0] as Extract<UdeOperation, { op: "object.update" }>;
+        expect(uOp.attrs.src).toMatch(/^data:image\/(png|svg\+xml)/);
+        expect(uOp.attrs.src).not.toBe(op._renderedSrc);
+        expect(uOp.attrs.width).toBe(560);
+      }
     }
   });
 });

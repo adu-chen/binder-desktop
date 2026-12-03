@@ -600,19 +600,25 @@ export function buildBlockNodeFromSpec(
         }
       }
     } else {
-      if (typeof spec.spec !== "string" || !spec.spec.trim()) {
+      const normalizedSpecStr =
+        typeof spec.spec === "string"
+          ? spec.spec.trim()
+          : (kind === "geoMap" && spec.spec && typeof spec.spec === "object"
+              ? JSON.stringify(spec.spec)
+              : "");
+      if (!normalizedSpecStr) {
         return {
           ok: false,
           error: {
             code: "INVALID_OPERATION",
-            message: `${kind} 视觉对象必须提供非空字符串 spec`,
+            message: `${kind} 视觉对象必须提供非空 spec`,
             reason: "empty_visual_spec",
           },
         };
       }
-      visualSpecStr = spec.spec.trim();
+      visualSpecStr = normalizedSpecStr;
       if (!cleanTitle) {
-        cleanTitle = kind === "abc" ? "五线谱" : kind === "mermaid" ? "流程图示" : "矢量图示";
+        cleanTitle = kind === "abc" ? "五线谱" : kind === "mermaid" ? "流程图示" : kind === "geoMap" ? "地理地图" : "矢量图示";
       }
       if (!renderedSrc) {
         if (kind === "svg" && /<svg[\s>]/i.test(visualSpecStr) && !/<script|foreignObject|on[a-z]+\s*=/i.test(visualSpecStr)) {
@@ -1457,11 +1463,19 @@ export function applySingleBlockOrObjectOperation(
       };
     }
 
-    const nextAttrs: Record<string, unknown> = { ...(found.node.attrs ?? {}), ...rawAttrs };
+    const IMAGE_UPDATE_KEYS = ["src", "alt", "width", "height", "visualKind", "visualSpec", "fnPlotSpecJson", "ooxmlWrap"];
+    const targetsInnerImage =
+      found.node.type.name === "paragraph"
+      && found.node.childCount === 1
+      && found.node.firstChild?.type.name === "image"
+      && IMAGE_UPDATE_KEYS.some((k) => k in rawAttrs);
+    const targetNode = targetsInnerImage ? found.node.firstChild! : found.node;
+    const targetPos = targetsInnerImage ? found.pos + 1 : found.pos;
+    const nextAttrs: Record<string, unknown> = { ...(targetNode.attrs ?? {}), ...rawAttrs };
     if ("ooxmlOriginalXml" in nextAttrs && !("ooxmlOriginalXml" in rawAttrs)) {
       nextAttrs.ooxmlOriginalXml = null;
     }
-    tr.setNodeMarkup(found.pos, undefined, nextAttrs);
+    tr.setNodeMarkup(targetPos, undefined, nextAttrs);
     return {
       ok: true,
       tr,
