@@ -301,7 +301,12 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                                         let conn = state.db.lock().map_err(|_| {
                                             IpcError::new("WS_DB_BUSY", "数据库连接繁忙", true, false)
                                         })?;
-                                        ag::task::resolve_decision(&conn, &decision.request_id, "confirm")
+                                        ag::task::resolve_decision_with_scope_targets(
+                                            &conn,
+                                            &decision.request_id,
+                                            "confirm",
+                                            None,
+                                        )
                                             .map_err(|error| {
                                                 IpcError::new("AG_TASK_DB_ERROR", &error.to_string(), true, false)
                                             })?;
