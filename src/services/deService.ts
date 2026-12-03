@@ -14,14 +14,27 @@ import {
   validateStructuredBlockOperations,
 } from "./edBlockOps";
 import {
-  applyHeadlessBlockOps,
-  applyHeadlessReplaceBlock,
-} from "./edHeadlessPm";
-import { getDocxV2Session, updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
-import { syncSideDomainsToV2Session } from "../docxUde/adapters";
+  commitRichDocOpenSessionPreview,
+  previewRichDocOpenSessionDiff,
+  restoreRichDocUdeSideDomains,
+  reverseRichDocInactiveBlockDiff,
+} from "./edRichDocDiffRuntime";
+import { updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
 import { parseMarkdownForEditing } from "../components/ed/markdown/markdownCodec";
 import type { JSONContent } from "@tiptap/core";
 import { captureWorkspaceScope } from "./agWorkspaceRuntime";
+import {
+  checkActiveWholeDocLifoGuard,
+  doDiffsOverlap,
+  extractDiffTargetBlockIds,
+  getDiffHostAdapter,
+  resolveDiffHostKindForDiff,
+  resolveReadyHostAdapterForDiff,
+  type DiffAnchor,
+  type DiffHostKind,
+} from "../diffCore";
+
+export { extractDiffTargetBlockIds };
 
 /**
  * DE 模块 Service（X-SEQ-002）：diff 生成/裁决经 dispatch 信封触达后端（PI-BE-02 的 de.*）。
@@ -66,6 +79,8 @@ interface PendingDiffDto {
     group_index?: number;
     group_count?: number;
     patch_kind?: DiffView["patchKind"];
+    host_kind?: DiffHostKind | null;
+    anchor?: DiffAnchor | null;
     block_id?: string | null;
     block_index?: number | null;
     before_text?: string;
@@ -84,7 +99,9 @@ export interface DiffDetailDto extends PendingDiffDto {
     proposal_batch_id?: string;
     group_index?: number;
     group_count?: number;
-    patch_kind?: "replace_block" | "block_ops" | "replace_document" | "style_ops" | "table_ops" | "image_ops" | "ude_batch";
+    patch_kind?: "replace_block" | "block_ops" | "replace_document" | "style_ops" | "table_ops" | "image_ops" | "ude_batch" | "pptx_operation";
+    host_kind?: DiffHostKind | null;
+    anchor?: DiffAnchor | null;
     block_id?: string | null;
     block_index?: number | null;
     before_text?: string;
@@ -149,43 +166,8 @@ export async function expireDiff(
   deStore.expireLocal(diffId, { expiredReason: reason, errorCode });
 }
 
-export function extractDiffTargetBlockIds(diff: DiffView): string[] {
-  const ids = new Set<string>();
-  if (diff.blockId?.trim()) ids.add(diff.blockId.trim());
-  if (diff.blockOpsPayload?.operations) {
-    for (const op of diff.blockOpsPayload.operations) {
-      if (op.blockId?.trim()) ids.add(op.blockId.trim());
-      const afterAttrs = op.afterNode && typeof op.afterNode === "object"
-        ? (op.afterNode as { attrs?: { blockId?: unknown } }).attrs
-        : undefined;
-      if (typeof afterAttrs?.blockId === "string" && afterAttrs.blockId.trim()) {
-        ids.add(afterAttrs.blockId.trim());
-      }
-    }
-  }
-  if (diff.styleOpsPayload) {
-    for (const op of diff.styleOpsPayload) {
-      if (op.blockId?.trim()) ids.add(op.blockId.trim());
-    }
-  }
-  if (diff.imageAffectedBlockIds) {
-    for (const id of diff.imageAffectedBlockIds) {
-      if (id?.trim()) ids.add(id.trim());
-    }
-  }
-  if (diff.tableOpsPayload?.tableId?.trim()) {
-    ids.add(diff.tableOpsPayload.tableId.trim());
-  }
-  if (diff.udeBatchPayload?.affectedBlockIds?.length) {
-    for (const id of diff.udeBatchPayload.affectedBlockIds) {
-      if (id?.trim()) ids.add(id.trim());
-    }
-  }
-  return [...ids];
-}
-
 /**
- * 块级重叠即时覆盖失效：当同文档上后序 DiffCard 命中与前序 pending DiffCard 重叠的 blockId
+ * 块级重叠即时覆盖失效：当同文档上后序 DiffCard 命中与前序 pending DiffCard 重叠的目标锚点
  * （或任一方为 replace_document）并写入 LogicalState 时，前序重叠 pending DiffCard 立即进入 expired，
  * 清理其旧绿底并锁定接受/拒绝按钮；互不重叠的独立块 pending DiffCard 保持并存。
  */
@@ -198,17 +180,12 @@ export async function expireOverlappingPendingDiffs(
 ): Promise<void> {
   if (!isFullDocumentReplace && targetBlockIds.length === 0) return;
   const exceptSet = new Set(exceptDiffIds);
-  const targetSet = new Set(targetBlockIds);
   const diffs = deStore.getSnapshot().diffs;
   for (const d of diffs) {
     if (isCurrent && !isCurrent()) return;
     if (exceptSet.has(d.diffId)) continue;
     if (d.relPath !== relPath || d.state !== "pending") continue;
-    const candidateIds = extractDiffTargetBlockIds(d);
-    const overlaps = isFullDocumentReplace
-      || d.patchKind === "replace_document"
-      || candidateIds.some((id) => targetSet.has(id));
-    if (overlaps) {
+    if (doDiffsOverlap(d, targetBlockIds, isFullDocumentReplace)) {
       await expireDiff(d.diffId, "document_revision_advanced", "DE_OVERLAPPING_BLOCK_SUPERSEDED", isCurrent);
     }
   }
@@ -296,6 +273,8 @@ export async function loadPersistedDiffs(isCurrent?: () => boolean): Promise<voi
       deStore.addDiff({
         diffId: d.diff_id,
         blockId: projection?.block_id ?? "",
+        hostKind: projection?.host_kind ?? undefined,
+        anchor: projection?.anchor ?? undefined,
         blockIndex: projection?.block_index ?? null,
         relPath: d.target.rel_path,
         locationLabel: projection?.location_label ?? undefined,
@@ -363,92 +342,17 @@ export async function applyOpenSessionDiff(diffId: string, isCurrent?: () => boo
   }
 
   let nextContent: string | null = null;
-  let nextPmDoc: JSONContent | null = null;
-  let udeBasePmDoc: JSONContent | undefined;
-  let udeInverseSnapshot: DiffView["udeInverseSnapshot"];
-  let udeNextSideState: NonNullable<DiffView["udeInverseSnapshot"]>["sideState"] | undefined;
-  let udeAffectedDomains: string[] = [];
+  let richPreviewResult: Extract<Awaited<ReturnType<typeof previewRichDocOpenSessionDiff>>, { ok: true }> | null = null;
 
-  // DOCX 2.0 无头/非激活 BDocx 路径：直接经 edHeadlessPm / UDE 在 ProseMirror JSON 上执行前向事务
+  // DOCX 2.0 无头/非激活 BDocx 路径：委托 edRichDocDiffRuntime 在 ProseMirror JSON 上执行前向事务
   if (session.editFormat === "html") {
-    let basePmDoc: JSONContent | null = getDocxV2Session(diff.relPath)?.pmDoc ?? null;
-    if (!basePmDoc) {
-      try {
-        const parsed = JSON.parse(session.content) as JSONContent;
-        if (parsed && typeof parsed === "object" && parsed.type === "doc") basePmDoc = parsed;
-      } catch {
-        basePmDoc = null;
-      }
+    const preview = await previewRichDocOpenSessionDiff(diff, diff.relPath, session.content);
+    if (!preview.ok) {
+      await expireDiff(diffId, "block_resolve_failed", preview.errorCode, isCurrent);
+      return;
     }
-    if (basePmDoc) {
-      if (diff.patchKind === "ude_batch" && diff.udeBatchPayload) {
-        const { executeEditorUdeTransaction } = await import("./edUdeBridge");
-        // G-1: 先以 stage 无副作用试算，待 edStore.applySessionContent 乐观锁通过后再提交 v2SessionStore 与非内容域，
-        // 避免 syncSideDomainsToV2Session -> setPageSetup 提前自增 sessionVersion 导致自身乐观锁误判过期
-        const udeRes = executeEditorUdeTransaction(diff.relPath, {
-          operations: diff.udeBatchPayload.operations,
-          expectedRevision: diff.udeBatchPayload.expectedRevision,
-          expectedContentHash: diff.udeBatchPayload.expectedContentHash,
-          commitMode: "stage",
-        });
-        if (!udeRes.ok) {
-          await expireDiff(diffId, "block_resolve_failed", `UDE_${udeRes.error.code}`, isCurrent);
-          return;
-        }
-        udeBasePmDoc = basePmDoc;
-        udeInverseSnapshot = udeRes.inverseSnapshot;
-        udeNextSideState = udeRes.nextState.sideState;
-        udeAffectedDomains = [...udeRes.affectedDomains];
-        nextPmDoc = udeRes.nextState.editorState.doc.toJSON() as JSONContent;
-        nextContent = JSON.stringify(nextPmDoc);
-      } else if (diff.patchKind === "block_ops" && diff.blockOpsPayload) {
-        const res = applyHeadlessBlockOps(basePmDoc, diff.blockOpsPayload, "forward");
-        if (!res.ok) {
-          await expireDiff(diffId, "block_resolve_failed", res.reason, isCurrent);
-          return;
-        }
-        nextPmDoc = res.nextDoc;
-        nextContent = JSON.stringify(res.nextDoc);
-      } else if (diff.patchKind === "replace_block") {
-        const res = applyHeadlessReplaceBlock(
-          basePmDoc,
-          { blockId: diff.blockId, blockIndex: diff.blockIndex },
-          diff.after,
-        );
-        if (!res.ok) {
-          await expireDiff(diffId, "block_resolve_failed", res.reason, isCurrent);
-          return;
-        }
-        nextPmDoc = res.nextDoc;
-        nextContent = JSON.stringify(res.nextDoc);
-      } else if (diff.patchKind === "replace_document") {
-        let parsedDoc: JSONContent | null = null;
-        try {
-          const parsedAfter = JSON.parse(diff.after) as JSONContent;
-          if (parsedAfter && typeof parsedAfter === "object" && parsedAfter.type === "doc") {
-            parsedDoc = parsedAfter;
-          }
-        } catch {
-          parsedDoc = null;
-        }
-        if (!parsedDoc && typeof DOMParser !== "undefined" && diff.after.trim().startsWith("<")) {
-          try {
-            const { DOMParser: PmDOMParser } = await import("@tiptap/pm/model");
-            const { createUniversalDocxSchema } = await import("../docxUde/schema");
-            const schema = createUniversalDocxSchema();
-            const htmlDoc = new DOMParser().parseFromString(diff.after, "text/html");
-            const pmNode = PmDOMParser.fromSchema(schema).parse(htmlDoc.body);
-            parsedDoc = pmNode.toJSON() as JSONContent;
-          } catch {
-            parsedDoc = null;
-          }
-        }
-        if (parsedDoc) {
-          nextPmDoc = parsedDoc;
-          nextContent = JSON.stringify(parsedDoc);
-        }
-      }
-    }
+    richPreviewResult = preview;
+    nextContent = preview.nextContent;
   } else {
     if (diff.patchKind === "block_ops") {
       await expireDiff(diffId, "apply_replace_failed", "ED_OPEN_SESSION_STRUCTURED_OPS_UNSUPPORTED", isCurrent);
@@ -471,11 +375,8 @@ export async function applyOpenSessionDiff(diffId: string, isCurrent?: () => boo
     await expireDiff(diffId, "document_revision_advanced", applied.code, isCurrent);
     return;
   }
-  if (nextPmDoc) {
-    updateDocxV2PmDoc(diff.relPath, nextPmDoc);
-  }
-  if (diff.patchKind === "ude_batch" && udeNextSideState && udeAffectedDomains.length > 0) {
-    syncSideDomainsToV2Session(diff.relPath, udeNextSideState, udeAffectedDomains);
+  if (richPreviewResult) {
+    commitRichDocOpenSessionPreview(diff.relPath, richPreviewResult, diff.patchKind);
   }
   // 审计修复（2026-07-26 · D1）：open_session / headless_session diff 不再 auto-accept。
   await persistSessionSnapshot({
@@ -484,15 +385,15 @@ export async function applyOpenSessionDiff(diffId: string, isCurrent?: () => boo
     sessionMode: session.isHeadless ? "headless" : "ui_tab",
   });
   if (isCurrent && !isCurrent()) return;
-  if (udeInverseSnapshot) {
-    deStore.attachMeta(diffId, { udeInverseSnapshot });
+  if (richPreviewResult?.udeInverseSnapshot) {
+    deStore.attachMeta(diffId, { udeInverseSnapshot: richPreviewResult.udeInverseSnapshot });
   }
   deStore.markDraftApplied(
     diffId,
     session.content,
     session.tabState,
     nextContent,
-    udeBasePmDoc as Record<string, unknown> | undefined,
+    richPreviewResult?.udeBasePmDoc as Record<string, unknown> | undefined,
   );
   await expireOverlappingPendingDiffs(
     diff.relPath,
@@ -615,12 +516,19 @@ export async function acceptDiff(diffId: string): Promise<void> {
       await applyOpenSessionDiff(diffId);
       if (!scope.isCurrent()) return;
       if (deStore.getSnapshot().diffs.find((d) => d.diffId === diffId)?.draftApplied) {
-        await callCommand<{ accepted: boolean }>("de.accept_draft_diff", {
+        const result = await callCommand<{ accepted: boolean; expired?: boolean; reason?: string }>("de.accept_draft_diff", {
           diffId,
           applyContext: diff.draftMode,
           baseSessionVersion: diff.baseSessionVersion,
           baseContentHash: diff.baseContentHash,
         });
+        if (!scope.isCurrent()) return;
+        if (result.expired) {
+          deStore.expireLocal(diffId, {
+            expiredReason: "document_revision_advanced",
+            errorCode: result.reason ?? "WS_CREATE_BUNDLE_BASELINE_ADVANCED",
+          });
+        }
       }
       return;
     }
@@ -703,24 +611,15 @@ export async function rejectDiff(diffId: string): Promise<void> {
       deStore.setLocalView(diffId, "conflict", { errorCode: "ED_OPEN_SESSION_AFTER_MISMATCH" });
       return;
     }
-    // G-5: 活跃文档整文档回滚（ude_batch / style_ops / table_ops / image_ops）若同文档后续已有已应用卡片，
-    // 禁止乱序回滚先序卡以免整篇 replace_document 静默抹掉后序卡（须按 LIFO 先拒后序卡，或使用全部拒绝）
-    const activeWholeDocRollback = Boolean(
-      diff?.draftApplied
-      && diff.relPath === edStore.getSnapshot().openPath
-      && !diff.blockOpsPayload
-      && (diff.patchKind === "ude_batch" || diff.styleOpsPayload?.length || diff.tableOpsPayload || diff.imageOpsPayload),
+    // G-5: 活跃文档整文档回滚（ude_batch / style_ops / table_ops / image_ops）经 DiffPreviewCoordinator 执行 LIFO 乱序守卫
+    const lifoCheck = checkActiveWholeDocLifoGuard(
+      deStore.getSnapshot().diffs,
+      diff,
+      edStore.getSnapshot().openPath,
     );
-    if (activeWholeDocRollback && diff?.relPath) {
-      const allDiffs = deStore.getSnapshot().diffs;
-      const myIdx = allDiffs.findIndex((x) => x.diffId === diffId);
-      const hasLaterAppliedCard = myIdx >= 0 && allDiffs.slice(myIdx + 1).some(
-        (other) => other.relPath === diff.relPath && other.draftApplied && (other.state === "pending" || other.state === "accepted"),
-      );
-      if (hasLaterAppliedCard) {
-        deStore.setLocalView(diffId, "conflict", { errorCode: "ED_DRAFT_ROLLBACK_OUT_OF_ORDER" });
-        return;
-      }
+    if (!lifoCheck.ok) {
+      deStore.setLocalView(diffId, "conflict", { errorCode: lifoCheck.errorCode });
+      return;
     }
     const activeEditor = diff?.draftApplied && diff.blockOpsPayload && diff.relPath === edStore.getSnapshot().openPath ? getActiveEditor() : null;
     if (diff?.draftApplied && diff.blockOpsPayload && diff.relPath === edStore.getSnapshot().openPath) {
@@ -776,31 +675,14 @@ export async function rejectDiff(diffId: string): Promise<void> {
       let restoredContent: string | null = null;
       let restoredPmDoc: JSONContent | null = null;
       if (canBlockLevelReverseInactive) {
-        if (inactiveSession.editFormat === "html") {
-          let curPm: JSONContent | null = getDocxV2Session(inactiveDraft.relPath)?.pmDoc ?? null;
-          if (!curPm) {
-            try {
-              const parsed = JSON.parse(inactiveSession.content) as JSONContent;
-              if (parsed && typeof parsed === "object" && parsed.type === "doc") curPm = parsed;
-            } catch {
-              curPm = null;
-            }
+        if (inactiveSession.editFormat === "html" && diff) {
+          const rev = reverseRichDocInactiveBlockDiff(diff, inactiveDraft.relPath, inactiveSession.content);
+          if (!rev.ok) {
+            deStore.setLocalView(diffId, "error", { errorCode: rev.errorCode });
+            return;
           }
-          if (curPm) {
-            const rev = diff?.blockOpsPayload
-              ? applyHeadlessBlockOps(curPm, diff.blockOpsPayload, "reverse")
-              : applyHeadlessReplaceBlock(
-                  curPm,
-                  { blockId: diff?.blockId, blockIndex: diff?.blockIndex },
-                  diff?.before ?? "",
-                );
-            if (!rev.ok) {
-              deStore.setLocalView(diffId, "error", { errorCode: rev.reason });
-              return;
-            }
-            restoredPmDoc = rev.nextDoc;
-            restoredContent = JSON.stringify(rev.nextDoc);
-          }
+          restoredPmDoc = rev.restoredPmDoc;
+          restoredContent = rev.restoredContent;
         } else if (diff?.patchKind === "replace_block" && typeof diff.blockIndex === "number") {
           restoredContent = replaceTextBlock(inactiveSession.content, diff.blockIndex, diff.before);
         }
@@ -808,22 +690,16 @@ export async function rejectDiff(diffId: string): Promise<void> {
         restoredContent = inactiveDraft.baseContent;
         // G-1: 非激活/无头 ude_batch 回滚时同步还原 v2SessionStore.pmDoc 与 D1–D7 非内容域
         if (diff?.patchKind === "ude_batch") {
-          const basePm = (diff.draftBasePmDoc as JSONContent | undefined)
-            ?? diff.udeInverseSnapshot?.doc
-            ?? null;
-          if (basePm) {
-            restoredPmDoc = basePm;
-          }
-          if (diff.udeInverseSnapshot?.sideState) {
-            syncSideDomainsToV2Session(
-              inactiveDraft.relPath,
-              diff.udeInverseSnapshot.sideState,
-              diff.udeBatchPayload?.affectedDomains ?? [],
-            );
-          }
+          restoredPmDoc = restoreRichDocUdeSideDomains(diff, inactiveDraft.relPath);
         }
       }
       if (restoredContent !== null) {
+        if (diff) {
+          const inactiveHostAdapter = resolveReadyHostAdapterForDiff(diff, inactiveDraft.relPath);
+          if (inactiveHostAdapter?.rollbackDocumentDraft) {
+            inactiveHostAdapter.rollbackDocumentDraft(inactiveDraft.relPath, restoredContent);
+          }
+        }
         edStore.updateContent(inactiveDraft.relPath, restoredContent);
         if (restoredPmDoc) {
           updateDocxV2PmDoc(inactiveDraft.relPath, restoredPmDoc);
@@ -898,23 +774,23 @@ export async function rejectDiff(diffId: string): Promise<void> {
       const hasPostDraftEdit = diff.draftAfterContent !== undefined
         && preRollbackContent !== null
         && preRollbackContent !== diff.draftAfterContent;
-      const restored = applyEditOps([{
-        op: "replace_document",
-        content: diff.draftBaseContent,
-        format: editFormat,
-        contentFormat,
-        ...(diff.draftBasePmDoc ? { pmDoc: diff.draftBasePmDoc } : {}),
-      }]);
+      const hostKind = resolveDiffHostKindForDiff(diff);
+      const hostAdapter = getDiffHostAdapter(hostKind);
+      const restored = hostAdapter?.rollbackDocumentDraft
+        ? hostAdapter.rollbackDocumentDraft(openPath, diff.draftBaseContent)
+        : applyEditOps([{
+            op: "replace_document",
+            content: diff.draftBaseContent,
+            format: editFormat,
+            contentFormat,
+            ...(diff.draftBasePmDoc ? { pmDoc: diff.draftBasePmDoc } : {}),
+          }]);
       if (!restored.ok) {
         deStore.setLocalView(diffId, "error", { errorCode: "ED_DRAFT_ROLLBACK_RESTORE_FAILED" });
         return;
       }
-      if (diff.patchKind === "ude_batch" && diff.udeInverseSnapshot?.sideState) {
-        syncSideDomainsToV2Session(
-          openPath,
-          diff.udeInverseSnapshot.sideState,
-          diff.udeBatchPayload?.affectedDomains ?? [],
-        );
+      if (diff.patchKind === "ude_batch") {
+        restoreRichDocUdeSideDomains(diff, openPath);
       }
       edStore.updateContent(openPath, diff.draftBaseContent);
       // draftBaseDirty（前置脏态）与 hasPostDraftEdit（后置编辑）二者取或。

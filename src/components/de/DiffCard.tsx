@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { deStore, EXPIRED_REASON_TEXT, resolveProposalBatchCohort, useDeStore, type DiffView } from "../../store/deStore";
 import { agStore, selectSessionTurnState, useAgStoreSelector } from "../../store/agStore";
-import { edStore } from "../../store/edStore";
-import { tabsStore } from "../../store/tabsStore";
 import { acceptDiff, rejectDiff } from "../../services/deService";
 import { startTurn } from "../../services/agService";
-import { openDocument } from "../../services/edService";
-import { revealBlock } from "../../services/edLocate";
+import { deriveDiffAnchor, hasLocatableAnchor, locateDiff, tryLocateDiffSync, type LocateOutcome } from "../../diffCore";
 import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
 
 /**
@@ -90,8 +87,11 @@ function previewText(text: string): string {
   return compact.length > PREVIEW_LIMIT ? `${compact.slice(0, PREVIEW_LIMIT)}…` : compact;
 }
 
-function statusText(diff: DiffView, locateFailed: boolean): { text: string; tone: "ok" | "warn" | "err" | "muted" } | null {
-  if (locateFailed) return { text: "目标块已不可定位，建议重新生成", tone: "warn" };
+function statusText(
+  diff: DiffView,
+  locateFeedback: { text: string; tone: "warn" | "muted" } | null,
+): { text: string; tone: "ok" | "warn" | "err" | "muted" } | null {
+  if (locateFeedback) return locateFeedback;
   if (diff.effectStatus === "discarded_on_abnormal_exit") {
     return { text: "已接受，但未保存内容已丢弃", tone: "warn" };
   }
@@ -317,7 +317,7 @@ export function DiffCard({ diff }: { diff: DiffView }) {
   const batchUnavailable = batchCohort.status === "waiting" || batchCohort.status === "invalid";
   const readonly = Boolean(diff.readonly || batchUnavailable);
   const [expanded, setExpanded] = useState(false);
-  const [locateFailed, setLocateFailed] = useState(false);
+  const [locateFeedback, setLocateFeedback] = useState<{ text: string; tone: "warn" | "muted" } | null>(null);
   const [acting, setActing] = useState(false);
   const actingRef = useRef(false);
   const turnBusy = useAgStoreSelector((s) => selectSessionTurnState(s, diff.sessionId).turnBusy);
@@ -362,8 +362,11 @@ export function DiffCard({ diff }: { diff: DiffView }) {
   const meaningfulLocation = rawLocation && rawLocation !== "历史修改建议" && rawLocation !== "未知位置"
     ? rawLocation
     : "";
-  const hasLocation = Boolean(diff.blockId || meaningfulLocation);
-  const location = meaningfulLocation || (diff.blockId ? "目标块" : "");
+  const derivedAnchor = deriveDiffAnchor(diff);
+  const canLocate = hasLocatableAnchor(diff);
+  const isDocScopeOnly = derivedAnchor.kind === "document_scope";
+  const hasLocation = Boolean(canLocate || meaningfulLocation);
+  const location = meaningfulLocation || (isDocScopeOnly ? "整篇文档" : "目标块");
   const titleHasRelPath = Boolean(diff.relPath && title.includes(diff.relPath));
   const locationText = diff.relPath && !titleHasRelPath
     ? `${diff.relPath} · ${location}`
@@ -374,7 +377,7 @@ export function DiffCard({ diff }: { diff: DiffView }) {
     ? { text: "正在等待同批修改卡收齐；当前不可裁决", tone: "muted" as const }
     : batchCohort.status === "invalid"
       ? { text: `提案批次校验失败（${batchCohort.reason}）；当前不可裁决`, tone: "err" as const }
-      : statusText(diff, locateFailed);
+      : statusText(diff, locateFeedback);
   const styleSummary = hasStyleOps ? `样式 ${diff.styleOps?.length ?? 0} 项` : "";
   const blockSummary = hasBlockOps
     ? `修改 ${diff.blockOpsPayload?.operations.length ?? 0} 处`
@@ -388,7 +391,7 @@ export function DiffCard({ diff }: { diff: DiffView }) {
   const previewQueued = state === "pending" && diff.draftPreviewState === "queued";
 
   useEffect(() => {
-    setLocateFailed(false);
+    setLocateFeedback(null);
   }, [diff.diffId, diff.blockId, state]);
 
   useEffect(() => {
@@ -403,49 +406,35 @@ export function DiffCard({ diff }: { diff: DiffView }) {
     return () => document.removeEventListener("mousedown", onDocMouseDown);
   }, [expanded]);
 
-  const onLocate = () => {
-    const targetPath = diff.relPath?.trim();
-    const edSnap = edStore.getSnapshot();
-    const tabSnap = tabsStore.getSnapshot();
-    const activeTab = tabSnap.tabs.find((t) => t.id === tabSnap.activeTabId) ?? null;
-    const tabMismatch = Boolean(targetPath && activeTab && (activeTab.kind !== "doc" || activeTab.path !== targetPath));
-    const needsSwitch = Boolean(
-      targetPath
-      && (
-        tabMismatch
-        || (edSnap.openPath !== targetPath && (edSnap.openPath !== null || Boolean(edSnap.sessions[targetPath])))
-      ),
-    );
-    if (!needsSwitch) {
-      setLocateFailed(revealBlock(diff.blockId) === "anchor_lost");
+  const applyLocateOutcome = (outcome: LocateOutcome) => {
+    if (outcome.status === "located" || outcome.status === "located_document") {
+      setLocateFeedback(null);
       return;
     }
-    setLocateFailed(false);
-    void (async () => {
-      try {
-        tabsStore.openDoc(targetPath!);
-        const sess = edStore.getSnapshot().sessions[targetPath!];
-        if (!sess || sess.isHeadless || sess.content === null) {
-          await openDocument(targetPath!);
-        }
-      } catch (error) {
-        console.error("[de-diff] open target doc for locate failed", targetPath, error);
-      }
-      // 等待目标文档编辑器挂载完成（最多约 600ms，定位成功即刻停止）
-      const deadline = Date.now() + 600;
-      const attempt = () => {
-        if (edStore.getSnapshot().openPath === targetPath && revealBlock(diff.blockId) === "located") {
-          setLocateFailed(false);
-          return;
-        }
-        if (Date.now() < deadline) {
-          window.setTimeout(attempt, 40);
-          return;
-        }
-        setLocateFailed(revealBlock(diff.blockId) === "anchor_lost");
-      };
-      attempt();
-    })();
+    if (outcome.status === "located_fallback") {
+      setLocateFeedback({ text: "原目标已变动，已定位到邻近区域", tone: "muted" });
+      return;
+    }
+    if (outcome.status === "host_unavailable") {
+      setLocateFeedback({ text: "文档加载中或编辑器未就绪，请稍后重试", tone: "warn" });
+      return;
+    }
+    setLocateFeedback({ text: "目标块已不可定位，建议重新生成", tone: "warn" });
+  };
+
+  const onLocate = () => {
+    const syncOutcome = tryLocateDiffSync(diff);
+    if (syncOutcome) {
+      applyLocateOutcome(syncOutcome);
+      return;
+    }
+    setLocateFeedback(null);
+    void locateDiff(diff)
+      .then(applyLocateOutcome)
+      .catch((error) => {
+        console.error("[de-diff] locateDiff failed", diff.diffId, error);
+        setLocateFeedback({ text: "目标块已不可定位，建议重新生成", tone: "warn" });
+      });
   };
 
   // DiffCard 右键菜单（仅 pending 且非 readonly：接受/拒绝；动作复用 de.accept/reject_diff）。
@@ -479,9 +468,9 @@ export function DiffCard({ diff }: { diff: DiffView }) {
       {hasLocation && (
         <div className="diffcard-row diffcard-row-location">
           <span className="diffcard-location" title={locationText}>{locationText}</span>
-          {diff.blockId && (
+          {canLocate && (
             <button type="button" className="ghost diffcard-locate" onClick={onLocate}>
-              定位
+              {isDocScopeOnly ? "打开文档" : "定位"}
             </button>
           )}
         </div>

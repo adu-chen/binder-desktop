@@ -1868,5 +1868,170 @@ describe("未打开文档无头 LogicalState（Headless LogicalSession）多 Dif
     edStore.reset();
     tabsStore.reset();
   });
+
+  it("DiffCore P1: DiffPreviewCoordinator 跨宿主重叠检测与 LIFO 乱序回滚守卫", async () => {
+    const {
+      checkActiveWholeDocLifoGuard,
+      computeDiffOverlapDescriptor,
+      doDiffsOverlap,
+    } = await import("../diffCore");
+
+    const htmlCard: DiffView = {
+      diffId: "html-1",
+      blockId: "",
+      relPath: "deck.html",
+      hostKind: "html_canvas",
+      anchor: { kind: "html_dom", primarySid: 7, fallbackSids: [3] },
+      title: "修改标题",
+      before: "旧",
+      after: "新",
+      state: "pending",
+    };
+    expect(computeDiffOverlapDescriptor(htmlCard)).toEqual({
+      targetKeys: ["html:sid:7", "html:sid:3"],
+      isFullDocument: false,
+    });
+    expect(doDiffsOverlap(htmlCard, ["html:sid:7"], false)).toBe(true);
+    expect(doDiffsOverlap(htmlCard, ["html:sid:99"], false)).toBe(false);
+
+    const card1: DiffView = {
+      diffId: "ude-1",
+      blockId: "b1",
+      relPath: "doc.draft.docx",
+      patchKind: "ude_batch",
+      draftApplied: true,
+      title: "卡1",
+      before: "",
+      after: "",
+      state: "pending",
+    };
+    const card2: DiffView = {
+      ...card1,
+      diffId: "ude-2",
+      blockId: "b2",
+      title: "卡2",
+    };
+    expect(checkActiveWholeDocLifoGuard([card1, card2], card1, "doc.draft.docx")).toEqual({
+      ok: false,
+      errorCode: "ED_DRAFT_ROLLBACK_OUT_OF_ORDER",
+    });
+    expect(checkActiveWholeDocLifoGuard([card1, card2], card2, "doc.draft.docx")).toEqual({ ok: true });
+  });
+
+  it("DiffCore P1: RichDocDiffAdapter GreenReview 映射与已插入块收集（含非内容域不整篇标绿）", async () => {
+    const {
+      buildRichDocGreenReviewMap,
+      collectDiffInsertedBlockIds,
+    } = await import("../components/ed/richDocDiffAdapter");
+
+    const udeInsert: DiffView = {
+      diffId: "ude-ins",
+      blockId: "b_new_1",
+      relPath: "a.draft.docx",
+      patchKind: "ude_batch",
+      draftApplied: true,
+      title: "插入段落",
+      before: "",
+      after: "新增",
+      state: "pending",
+      udeBatchPayload: {
+        operations: [
+          {
+            op: "block.insert",
+            position: "append",
+            spec: { nodeType: "paragraph", blockId: "b_new_1", content: "新增" },
+          },
+        ],
+        affectedBlockIds: ["b_new_1"],
+        affectedDomains: ["body"],
+      },
+    };
+    const udeHeaderOnly: DiffView = {
+      diffId: "ude-hdr",
+      blockId: "",
+      relPath: "a.draft.docx",
+      patchKind: "ude_batch",
+      draftApplied: true,
+      title: "仅改页眉",
+      before: "",
+      after: "",
+      state: "pending",
+      udeBatchPayload: {
+        operations: [],
+        affectedBlockIds: [],
+        affectedDomains: ["header:0:default"],
+      },
+    };
+
+    expect(collectDiffInsertedBlockIds(udeInsert)).toEqual(["b_new_1"]);
+    const map = buildRichDocGreenReviewMap([udeInsert, udeHeaderOnly], "a.draft.docx", () => ["b_old_1", "b_new_1"]);
+    expect(map.get("b_new_1")).toBe("pending");
+    expect(map.has("b_old_1")).toBe(false);
+  });
+
+  it("DiffCore Awareness: 统一投影 ude_batch 与 html_canvas 的变更目标、新建块与短摘要，并建立反向目标索引", async () => {
+    const {
+      buildPendingDiffTargetIndex,
+      projectAgentDiffAwareness,
+    } = await import("../diffCore");
+    deStore.reset();
+    deStore.addDiff({
+      diffId: "d-ude-aw",
+      sessionId: "sess-aw",
+      blockId: "b_p_NEW1",
+      relPath: "sample.draft.docx",
+      patchKind: "ude_batch",
+      locationLabel: "UDE 复合修改（1 项操作）",
+      draftApplied: true,
+      title: "追加段落",
+      before: "",
+      after: "DiffCore 真机定位验证段落",
+      state: "pending",
+      udeBatchPayload: {
+        operations: [
+          {
+            op: "block.insert",
+            position: "append",
+            spec: { nodeType: "paragraph", blockId: "b_p_NEW1", content: "DiffCore 真机定位验证段落" },
+          },
+        ],
+        affectedBlockIds: ["b_p_NEW1"],
+        affectedDomains: ["body"],
+      },
+    });
+    deStore.addDiff({
+      diffId: "d-html-aw",
+      sessionId: "sess-aw",
+      blockId: "",
+      relPath: "deck.html",
+      hostKind: "html_canvas",
+      anchor: { kind: "html_dom", primarySid: 5, fallbackSids: [1], line: 12 },
+      locationLabel: "HTML-UDE 原子修改（1 项操作）",
+      draftApplied: true,
+      title: "改标题",
+      before: "<h1>旧标题</h1>",
+      after: "<h1>新标题</h1>",
+      state: "pending",
+    });
+
+    const docxItems = projectAgentDiffAwareness({ relPath: "sample.draft.docx", onlyPending: true });
+    expect(docxItems).toHaveLength(1);
+    expect(docxItems[0].createdBlockIds).toEqual(["b_p_NEW1"]);
+    expect(docxItems[0].affectedTargets).toContain("b_p_NEW1");
+    expect(docxItems[0].afterSummary).toBe("DiffCore 真机定位验证段落");
+
+    const docxIdx = buildPendingDiffTargetIndex("sample.draft.docx");
+    expect(docxIdx.get("b_p_NEW1")).toEqual(["d-ude-aw"]);
+
+    const htmlItems = projectAgentDiffAwareness({ relPath: "deck.html", onlyPending: true });
+    expect(htmlItems).toHaveLength(1);
+    expect(htmlItems[0].affectedTargets).toEqual(["sid:5", "sid:1"]);
+    expect(htmlItems[0].beforeSummary).toBe("旧标题");
+    expect(htmlItems[0].afterSummary).toBe("新标题");
+
+    const htmlIdx = buildPendingDiffTargetIndex("deck.html");
+    expect(htmlIdx.get("sid:5")).toEqual(["d-html-aw"]);
+    deStore.reset();
+  });
 });
 }

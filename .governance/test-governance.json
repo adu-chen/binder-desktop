@@ -279,6 +279,7 @@
         "src/documentLayout/**",
         "src/docxEngine/**",
         "src/docxUde/**",
+        "src/htmlUde/**",
         "src/pptxEngine/**",
         "src/xlsxEngine/**",
         "src/sheet/**",
@@ -314,6 +315,7 @@
       "risk": "critical",
       "source_globs": [
         "src/components/de/**",
+        "src/diffCore/**",
         "src/services/deService*",
         "src/store/deStore*",
         "src-tauri/src/de/**",

@@ -23,8 +23,18 @@ import type {
   UdeDiagnosticError,
   UdeDiffHighlight,
   UdeFunctionPlotInputSpec,
+  UdeOperation,
   UdeVisualKind,
 } from "./types";
+
+// F-C04: 统一 Callout 语义 variant → Callout.ts / pmToDocxPatch 识别的 borderColor / bgColor 映射（供 block.insert 与 block.convert 共用）
+const CALLOUT_VARIANT_COLORS: Record<string, { borderColor: string; bgColor: string }> = {
+  info: { borderColor: "#2563EB", bgColor: "#EFF6FF" },
+  warning: { borderColor: "#D97706", bgColor: "#FFFBEB" },
+  success: { borderColor: "#16A34A", bgColor: "#F0FDF4" },
+  danger: { borderColor: "#DC2626", bgColor: "#FEF2F2" },
+  note: { borderColor: "#475569", bgColor: "#F8FAFC" },
+};
 
 /**
  * @GOV
@@ -51,6 +61,58 @@ export function collectUsedIds(doc: PMNode): UsedIdsPool {
     if (typeof node.attrs?.binderImageId === "string" && node.attrs.binderImageId) imageIds.add(node.attrs.binderImageId);
   });
   return { blockIds, tableIds, imageIds };
+}
+
+/**
+ * 为未显式指定 blockId / tableId / binderImageId / newBlockId 的 UDE 插入/拆分操作预分配稳定唯一 ID，
+ * 确保 `ude_stage` 阶段写入 PendingDiff `_projection.blockId` 的 ID 与后续 `accept` 真正落库时完全一致，
+ * 杜绝 `目标块已不可定位` 漂移。
+ */
+export function pinUdeOperationIds(doc: PMNode, operations: readonly UdeOperation[]): UdeOperation[] {
+  const pool = collectUsedIds(doc);
+  return operations.map((op) => {
+    if (op.op === "block.insert") {
+      const spec = op.spec as Record<string, unknown> | undefined;
+      if (!spec || typeof spec !== "object") return op;
+      const nodeType = spec.nodeType;
+      const isParaLike = nodeType === "paragraph" || nodeType === "heading" || nodeType === "codeBlock";
+      const nextSpec: Record<string, unknown> = { ...spec };
+      if (typeof nextSpec.blockId !== "string" || !nextSpec.blockId.trim()) {
+        nextSpec.blockId = isParaLike
+          ? allocateUniqueParaBlockId(null, pool.blockIds)
+          : allocateUniqueNonParaBlockId(null, pool.blockIds);
+      } else {
+        pool.blockIds.add(nextSpec.blockId);
+      }
+      if (nodeType === "table" && (typeof nextSpec.tableId !== "string" || !nextSpec.tableId.trim())) {
+        nextSpec.tableId = allocateUniqueTableId(null, pool.tableIds);
+      }
+      if (
+        (nodeType === "imageBlock" || nodeType === "visualBlock")
+        && (typeof nextSpec.binderImageId !== "string" || !nextSpec.binderImageId.trim())
+      ) {
+        nextSpec.binderImageId = allocateUniqueImageId(null, pool.imageIds);
+      }
+      return { ...op, spec: nextSpec as BlockInsertSpec };
+    }
+    if (op.op === "object.insert_visual") {
+      const nextBlockId = typeof op.blockId === "string" && op.blockId.trim()
+        ? (pool.blockIds.add(op.blockId), op.blockId)
+        : allocateUniqueNonParaBlockId(null, pool.blockIds);
+      const nextImageId = typeof op.binderImageId === "string" && op.binderImageId.trim()
+        ? (pool.imageIds.add(op.binderImageId), op.binderImageId)
+        : allocateUniqueImageId(null, pool.imageIds);
+      return { ...op, blockId: nextBlockId, binderImageId: nextImageId };
+    }
+    if (op.op === "span.split_block") {
+      if (typeof op.newBlockId === "string" && op.newBlockId.trim()) {
+        pool.blockIds.add(op.newBlockId);
+        return op;
+      }
+      return { ...op, newBlockId: allocateUniqueParaBlockId(null, pool.blockIds) };
+    }
+    return op;
+  });
 }
 
 function buildInlineNodes(
@@ -275,9 +337,24 @@ export function buildBlockNodeFromSpec(
     if (spec.nodeType === "heading") attrs.level = spec.level ?? 1;
     if (spec.nodeType === "codeBlock" && spec.language) attrs.language = spec.language;
     if (spec.style) attrs = applyParagraphStylePatch(attrs, spec.style);
+    // 兼容模型常见别名：spec.content / spec.runs / spec.text / spec.value / spec.children（含单对象 { text } 容错）
+    const rawSpec = spec as unknown as {
+      content?: string | InlineRunSpec[] | { text?: string };
+      runs?: InlineRunSpec[];
+      text?: string;
+      value?: string;
+      children?: string | InlineRunSpec[];
+    };
+    const rawCandidate = rawSpec.content ?? rawSpec.runs ?? rawSpec.text ?? rawSpec.value ?? rawSpec.children;
+    const effectiveContent: string | InlineRunSpec[] | undefined =
+      typeof rawCandidate === "string" || Array.isArray(rawCandidate)
+        ? rawCandidate
+        : (rawCandidate && typeof rawCandidate === "object" && typeof (rawCandidate as { text?: unknown }).text === "string"
+            ? (rawCandidate as { text: string }).text
+            : undefined);
     const inline = spec.nodeType === "codeBlock"
-      ? buildInlineNodes(schema, plainTextOfInlineSpec(spec.content))
-      : buildInlineNodes(schema, spec.content);
+      ? buildInlineNodes(schema, plainTextOfInlineSpec(effectiveContent))
+      : buildInlineNodes(schema, effectiveContent);
     return { ok: true, node: nodeType.create(attrs, inline), primaryBlockId: blockId };
   }
 
@@ -305,14 +382,6 @@ export function buildBlockNodeFromSpec(
         buildParagraphNode(schema, p, { blockId: allocateUniqueParaBlockId(null, pool.blockIds) }),
       ),
     ];
-    // F-C04: 将语义 variant 映射为 Callout.ts / pmToDocxPatch 识别的 borderColor / bgColor
-    const CALLOUT_VARIANT_COLORS: Record<string, { borderColor: string; bgColor: string }> = {
-      info: { borderColor: "#2563EB", bgColor: "#EFF6FF" },
-      warning: { borderColor: "#D97706", bgColor: "#FFFBEB" },
-      success: { borderColor: "#16A34A", bgColor: "#F0FDF4" },
-      danger: { borderColor: "#DC2626", bgColor: "#FEF2F2" },
-      note: { borderColor: "#475569", bgColor: "#F8FAFC" },
-    };
     const variantColors = spec.nodeType === "callout" && spec.variant
       ? CALLOUT_VARIANT_COLORS[spec.variant]
       : undefined;
@@ -783,8 +852,14 @@ export function applySingleBlockOrObjectOperation(
     } else if (targetNodeType === "blockquote" || targetNodeType === "callout") {
       const innerPId = allocateUniqueParaBlockId(null, pool.blockIds);
       const innerP = schema.nodes.paragraph.create({ ...inherited, blockId: innerPId, ooxmlOriginalXml: null }, innerFrag);
+      const convertVariantColors = targetNodeType === "callout" && rawTarget.variant
+        ? CALLOUT_VARIANT_COLORS[rawTarget.variant]
+        : undefined;
       converted = schema.nodes[targetNodeType].create(
-        { blockId: op.blockId, ...(targetNodeType === "callout" && rawTarget.variant ? { variant: rawTarget.variant } : {}) },
+        {
+          blockId: op.blockId,
+          ...(convertVariantColors ?? {}),
+        },
         [innerP],
       );
     } else if (targetNodeType === "bulletList" || targetNodeType === "orderedList" || targetNodeType === "taskList") {

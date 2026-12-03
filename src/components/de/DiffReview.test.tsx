@@ -624,5 +624,165 @@ describe("DiffCard 右键（CTX-MENU-01）", () => {
     expect(afterLine).not.toContain("new_block_");
     expect(afterLine).not.toContain("new_2:");
   });
+
+  it("DiffCore P0: 主锚失效时自动回退 udeBatchPayload.affectedBlockIds 中的存活块并展示轻提示", () => {
+    mocks.revealBlock.mockReturnValueOnce("anchor_lost").mockReturnValueOnce("located");
+    renderCard({
+      blockId: "b_deleted",
+      patchKind: "ude_batch",
+      udeBatchPayload: {
+        operations: [],
+        affectedBlockIds: ["b_deleted", "b_survivor"],
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "定位" }));
+    expect(mocks.revealBlock).toHaveBeenNthCalledWith(1, "b_deleted");
+    expect(mocks.revealBlock).toHaveBeenNthCalledWith(2, "b_survivor");
+    expect(screen.getByText(/原目标已变动，已定位到邻近区域/)).toBeTruthy();
+    expect(screen.queryByText(/目标块已不可定位/)).toBeNull();
+  });
+
+  it("DiffCore P0: html_canvas 宿主适配器按 html_dom 锚点精准路由定位，不触发 TipTap revealBlock", async () => {
+    const { edStore } = await import("../../store/edStore");
+    const { tabsStore } = await import("../../store/tabsStore");
+    const {
+      registerDiffHostAdapter,
+      resetDiffHostRegistryForTest,
+      subscribeDiffHostReady,
+    } = await import("../../diffCore");
+    edStore.reset();
+    tabsStore.reset();
+    edStore.loadDoc("deck.html", "<div>hi</div>", 1, null, "html_file", "text");
+    tabsStore.openDoc("deck.html");
+    const locateSpy = vi.fn(async () => ({ status: "located" as const, resolvedTarget: "sid:42" }));
+    registerDiffHostAdapter({
+      hostKind: "html_canvas",
+      previewMode: "in_place_draft",
+      isReady: (relPath) => relPath === "deck.html",
+      onReady: (listener) => subscribeDiffHostReady("html_canvas", listener),
+      locate: locateSpy,
+    });
+    try {
+      renderCard({
+        relPath: "deck.html",
+        blockId: "",
+        hostKind: "html_canvas",
+        anchor: { kind: "html_dom", primarySid: 42, fallbackSids: [41], line: 18 },
+        locationLabel: "HTML-UDE 原子修改（1 项操作）",
+      });
+      fireEvent.click(screen.getByRole("button", { name: "定位" }));
+      await vi.waitFor(() => {
+        expect(locateSpy).toHaveBeenCalledWith("deck.html", {
+          kind: "html_dom",
+          primarySid: 42,
+          fallbackSids: [41],
+          line: 18,
+        });
+      });
+      expect(mocks.revealBlock).not.toHaveBeenCalled();
+      expect(screen.queryByText(/目标块已不可定位/)).toBeNull();
+    } finally {
+      resetDiffHostRegistryForTest();
+      edStore.reset();
+      tabsStore.reset();
+    }
+  });
+
+  it("DiffCore P0: 纯 document_scope 锚点显示「打开文档」并按宿主就绪信号完成切换", async () => {
+    const { edStore } = await import("../../store/edStore");
+    const { tabsStore } = await import("../../store/tabsStore");
+    edStore.reset();
+    tabsStore.reset();
+    edStore.loadDoc("other.docx", "<p>other</p>", 1, null, "html", "html");
+    renderCard({
+      relPath: "header-only.docx",
+      blockId: "",
+      anchor: { kind: "document_scope", domain: "header_footer:default" },
+      locationLabel: "页眉修改",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "打开文档" }));
+    await vi.waitFor(() => {
+      expect(tabsStore.getSnapshot().tabs.some((t) => t.kind === "doc" && t.path === "header-only.docx")).toBe(true);
+    });
+    expect(screen.queryByText(/目标块已不可定位/)).toBeNull();
+    edStore.reset();
+    tabsStore.reset();
+  });
+
+  it("DiffCore P2: sheet 与 pptx 宿主适配器按 sheet_range / pptx_shape 锚点精准路由定位", async () => {
+    const { edStore } = await import("../../store/edStore");
+    const { tabsStore } = await import("../../store/tabsStore");
+    const {
+      registerDiffHostAdapter,
+      resetDiffHostRegistryForTest,
+      subscribeDiffHostReady,
+    } = await import("../../diffCore");
+    const sheetLocate = vi.fn(async () => ({ status: "located" as const, resolvedTarget: "Sheet1!B2:D5" }));
+    const pptxLocate = vi.fn(async () => ({ status: "located" as const, resolvedTarget: "slide:2#sp-9" }));
+
+    registerDiffHostAdapter({
+      hostKind: "sheet",
+      previewMode: "isolated_overlay",
+      isReady: (relPath) => relPath === "budget.draft.xlsx",
+      onReady: (listener) => subscribeDiffHostReady("sheet", listener),
+      locate: sheetLocate,
+    });
+    registerDiffHostAdapter({
+      hostKind: "pptx",
+      previewMode: "isolated_overlay",
+      isReady: (relPath) => relPath === "pitch.draft.pptx",
+      onReady: (listener) => subscribeDiffHostReady("pptx", listener),
+      locate: pptxLocate,
+    });
+
+    try {
+      edStore.reset();
+      tabsStore.reset();
+      edStore.loadDoc("budget.draft.xlsx", "", 1, null, "text", "text");
+      tabsStore.openDoc("budget.draft.xlsx");
+      const { unmount } = renderCard({
+        relPath: "budget.draft.xlsx",
+        blockId: "",
+        hostKind: "sheet",
+        anchor: { kind: "sheet_range", sheetId: "s1", sheetName: "Sheet1", rangeA1: "B2:D5" },
+        locationLabel: "Sheet1!B2:D5",
+      });
+      fireEvent.click(screen.getByRole("button", { name: "定位" }));
+      await vi.waitFor(() => {
+        expect(sheetLocate).toHaveBeenCalledWith("budget.draft.xlsx", {
+          kind: "sheet_range",
+          sheetId: "s1",
+          sheetName: "Sheet1",
+          rangeA1: "B2:D5",
+        });
+      });
+      unmount();
+
+      edStore.loadDoc("pitch.draft.pptx", "", 1, null, "text", "text");
+      tabsStore.openDoc("pitch.draft.pptx");
+      renderCard({
+        relPath: "pitch.draft.pptx",
+        blockId: "",
+        patchKind: "pptx_operation",
+        hostKind: "pptx",
+        anchor: { kind: "pptx_shape", slideIndex: 2, slideId: "ppt/slides/slide3.xml", shapeId: "sp-9" },
+        locationLabel: "第 3 页 · 标题框",
+      });
+      fireEvent.click(screen.getByRole("button", { name: "定位" }));
+      await vi.waitFor(() => {
+        expect(pptxLocate).toHaveBeenCalledWith("pitch.draft.pptx", {
+          kind: "pptx_shape",
+          slideIndex: 2,
+          slideId: "ppt/slides/slide3.xml",
+          shapeId: "sp-9",
+        });
+      });
+      expect(mocks.revealBlock).not.toHaveBeenCalled();
+    } finally {
+      resetDiffHostRegistryForTest();
+      edStore.reset();
+      tabsStore.reset();
+    }
+  });
 });
 }

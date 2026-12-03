@@ -2373,6 +2373,8 @@ async function startTurnWithOptions(
             anchorMessageId: assistantId,
             createdAt: Date.now(),
             blockId: mappedBlockId,
+            hostKind: projection?.host_kind ?? undefined,
+            anchor: projection?.anchor ?? undefined,
             blockIndex: projection?.block_index ?? null,
             relPath: ev.relPath,
             locationLabel: projection?.location_label ?? "未知位置",

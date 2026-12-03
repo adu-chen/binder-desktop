@@ -18,7 +18,15 @@ import type { EditorView } from "@tiptap/pm/view";
 import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { generateJSON, getHTMLFromFragment, type Editor as TiptapEditor } from "@tiptap/core";
-import { HtmlFilePreviewNode, HtmlPreviewSettings, LegacyHtmlDraft, loadHtmlProjection, clearHtmlProjection, resetEditorHistory, serializeHtmlProjection } from "./HtmlFileEditor";
+import {
+  HtmlFilePreviewNode,
+  HtmlPreviewSettings,
+  LegacyHtmlDraft,
+  loadHtmlProjection,
+  clearHtmlProjection,
+  resetEditorHistory,
+  serializeHtmlProjection,
+} from "./HtmlFileEditor";
 import { buildEditorExtensions } from "./extensions";
 import { enqueueSelectionEdit } from "../../services/edEditQueue";
 import { executeEditorUdeTransaction } from "../../services/edUdeBridge";
@@ -48,7 +56,7 @@ import {
 import type { UnsavedChangesController } from "./unsavedChangesModel";
 import { triggerActiveSave } from "../../services/edLocate";
 import { MATH_CLIPBOARD_MIME, mathClipboardText } from "./extensions/MathNode";
-import { applyGreenReview, type GreenReviewValue } from "./extensions/DiffDecorationExtension";
+import { applyGreenReview } from "./extensions/DiffDecorationExtension";
 import {
   clearPersistedSelection,
   handleSelectionDragDrop,
@@ -64,7 +72,7 @@ import {
   type EditSession,
   type TabState,
 } from "../../store/edStore";
-import { deStore, resolveProposalBatchCohort, toGreenReview, useDeStore, type DiffView } from "../../store/deStore";
+import { deStore, resolveProposalBatchCohort, useDeStore, type DiffView } from "../../store/deStore";
 import { assistStore, type AssistTarget } from "../../store/assistStore";
 import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
 import {
@@ -100,6 +108,15 @@ import {
   writeSelectionRefData,
   registerActiveSaveHandler,
 } from "../../services/edLocate";
+import {
+  notifyDiffHostReady,
+  registerDiffHostAdapter,
+} from "../../diffCore";
+import {
+  buildRichDocGreenReviewMap,
+  collectDiffInsertedBlockIds,
+  createRichDocDiffAdapter,
+} from "./richDocDiffAdapter";
 import { makeSelectionReference } from "../../services/referencePayload";
 import { startReferenceDrag } from "../../services/referenceDrag";
 
@@ -2668,6 +2685,17 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     return () => registerEditor(null);
   }, [editor]);
 
+  // DiffCore P1：通过独立的 RichDocDiffAdapter 注册 rich_doc 宿主，并广播文档就绪信号。
+  useEffect(() => {
+    if (!editor) return;
+    return registerDiffHostAdapter(createRichDocDiffAdapter(editor, () => visible));
+  }, [editor, visible]);
+
+  useEffect(() => {
+    if (!editor || !visible || !openPath || loadSeq === 0) return;
+    notifyDiffHostReady("rich_doc", openPath);
+  }, [editor, visible, openPath, loadSeq, diffs]);
+
   // REF-REFERENCE-REPAIR-01 F1.3：document 冒泡阶段 dragstart 后置回写引用 MIME。PM 内置 dragstart
   // handler 注册在编辑器 DOM（冒泡阶段），document 冒泡监听在其之后执行；此时 PM 已完成
   // clearData() + 重写 text/html·text/plain，回写覆盖自定义 MIME 与 text/plain marker，使拖出编辑器
@@ -3429,16 +3457,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       // 只读历史卡不自动预览：避免整页重启后把同一批操作重复应用到已含预览内容的草稿。
       if (d.relPath !== open || d.state !== "pending" || d.readonly || d.draftApplied || d.draftSaved) continue;
       // 重载恢复：若草稿里已存在这批待插入的新块，说明预览已经应用过；只补记状态，绝不重复插入。
-      const insertedIds = (d.blockOpsPayload?.operations ?? []).flatMap((operation) => {
-        const isInsert = operation.op === "insert_before"
-          || operation.op === "insert_after"
-          || operation.op === "append";
-        if (!isInsert) return [];
-        const attrs = operation.afterNode && typeof operation.afterNode === "object"
-          ? (operation.afterNode as { attrs?: { blockId?: unknown } }).attrs
-          : undefined;
-        return typeof attrs?.blockId === "string" ? [attrs.blockId] : [];
-      });
+      const insertedIds = collectDiffInsertedBlockIds(d);
       const alreadyApplied = insertedIds.length > 0 && insertedIds.every((blockId) => {
         let found = false;
         editor.state.doc.descendants((node) => {
@@ -3520,12 +3539,26 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         continue;
       }
       if (hasUdeBatch && d.udeBatchPayload) {
-        const udeApplied = executeEditorUdeTransaction(open, {
+        let udeApplied = executeEditorUdeTransaction(open, {
           operations: d.udeBatchPayload.operations,
           expectedRevision: d.udeBatchPayload.expectedRevision,
           expectedContentHash: d.udeBatchPayload.expectedContentHash,
           commitMode: "apply",
-        });
+        }, editor);
+        // 多卡串联：若当前文档已存在前序已应用预览的 ude_batch 卡，revision 推进来自同会话前序卡，
+        // 放宽乐观锁重放一次，交由块/字符级确定性定位器裁决是否存在真实冲突。
+        if (!udeApplied.ok && udeApplied.error.code === "STALE_DOCUMENT") {
+          const hasEarlierAppliedUde = deStore
+            .getSnapshot()
+            .diffs
+            .some((other) => other.diffId !== d.diffId && other.relPath === open && other.draftApplied && other.patchKind === "ude_batch");
+          if (hasEarlierAppliedUde) {
+            udeApplied = executeEditorUdeTransaction(open, {
+              operations: d.udeBatchPayload.operations,
+              commitMode: "apply",
+            }, editor);
+          }
+        }
         if (!udeApplied.ok) {
           const errCode = `UDE_${udeApplied.error.code}`;
           failDraftPreview(errCode);
@@ -3674,50 +3707,11 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       }
     }
 
-    const map = new Map<string, GreenReviewValue>();
-    for (const d of deStore.getSnapshot().diffs) {
-      const gr = toGreenReview(d.state);
-      if (!gr || d.relPath !== open) continue;
-      if (d.draftApplied && d.patchKind === "ude_batch" && d.udeBatchPayload) {
-        // G-8: UDE 复合批按 affectedBlockIds 精准标绿；纯非内容域（页眉/页脚/水印/分节，affectedBlockIds 为空）不整篇标绿
-        for (const blockId of d.udeBatchPayload.affectedBlockIds ?? []) {
-          if (blockId) map.set(blockId, gr);
-        }
-        continue;
-      }
-      if (d.draftApplied && d.imageAffectedBlockIds?.length) {
-        for (const blockId of d.imageAffectedBlockIds) map.set(blockId, gr);
-        continue;
-      }
-      if (d.draftApplied && d.blockOpsPayload) {
-        for (const operation of d.blockOpsPayload.operations) {
-          // 插入/追加改变的是新块，绿标必须落在 afterNode.attrs.blockId 上；
-          // 只有替换/删除才标操作目标块。否则多段插入只会标到锚点块。
-          const inserted = operation.op === "insert_before"
-            || operation.op === "insert_after"
-            || operation.op === "append";
-          const attrs = operation.afterNode && typeof operation.afterNode === "object"
-            ? (operation.afterNode as { attrs?: { blockId?: unknown } }).attrs
-            : undefined;
-          const insertedId = typeof attrs?.blockId === "string" ? attrs.blockId : "";
-          const target = inserted ? insertedId : operation.blockId;
-          if (target) map.set(target, gr);
-        }
-        continue;
-      }
-      if (d.blockId && d.draftApplied) {
-        if (d.styleOpsPayload?.length) {
-          for (const op of d.styleOpsPayload) {
-            if (op.blockId) map.set(op.blockId, gr);
-          }
-        }
-        map.set(d.blockId, gr);
-        continue;
-      }
-      if (d.draftApplied) {
-        for (const blockId of currentBlockIds(editor)) map.set(blockId, gr);
-      }
-    }
+    const map = buildRichDocGreenReviewMap(
+      deStore.getSnapshot().diffs,
+      open ?? "",
+      () => currentBlockIds(editor),
+    );
     applyGreenReview(editor.view, map);
   }, [editor, diffs, editFormat, contentFormat, tabState, openPath, loadSeq, visualRenderTick]);
 
@@ -4543,7 +4537,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           overlayOffset={ribbonOverlayHeight}
         />
       )}
-      <div className="ed-paper-workspace" ref={paperWorkspaceRef}>
+      <div className={`ed-paper-workspace${editFormat === "html_file" && !htmlSourceMode ? " ed-html-workspace" : ""}`} ref={paperWorkspaceRef}>
         {editFormat === "html" && !htmlSourceMode && paperPrefs?.showRuler && activeGeometry && (
           <VerticalRuler
             editor={editor}

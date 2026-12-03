@@ -31,6 +31,13 @@ import {
 import { emuToPx } from "../prv/pptxSlideRenderer";
 import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
 import { EditorStatusBar, type StatusMetrics } from "./EditorStatusBar";
+import {
+  notifyDiffHostReady,
+  registerDiffHostAdapter,
+  subscribeDiffHostReady,
+  type DiffAnchor,
+  type LocateOutcome,
+} from "../../diffCore";
 import { openExternal } from "../../services/prvService";
 import { ZOOM, clampZoom, stepZoom } from "./zoom";
 import { computeAddedRanges, type UnsavedChangeItem, type UnsavedChangesController } from "./unsavedChangesModel";
@@ -107,8 +114,63 @@ export function PptxEditor({ path }: { path: string }) {
   const baselineInitPathRef = useRef<string | null>(null);
 
   const rustSessionIdRef = useRef<string | null>(null);
+  const rustSnapRef = useRef<PptxSessionSnapshot | null>(null);
+  rustSnapRef.current = rustSnap;
   const isMountedRef = useRef(true);
   const saving = isExternalSessionSaving(path);
+
+  // DiffCore P2：注册 pptx 宿主适配器，按 slideIndex / slideId / shapeId 原生定位并广播就绪信号
+  useEffect(() => {
+    return registerDiffHostAdapter({
+      hostKind: "pptx",
+      previewMode: "isolated_overlay",
+      isReady: (relPath: string) => relPath === path && Boolean(rustSnapRef.current),
+      onReady: (listener) => subscribeDiffHostReady("pptx", listener),
+      locate: async (relPath: string, anchor: DiffAnchor): Promise<LocateOutcome> => {
+        if (relPath !== path) {
+          return { status: "host_unavailable", reason: "ready_timeout" };
+        }
+        const snap = rustSnapRef.current;
+        if (!snap) {
+          return { status: "host_unavailable", reason: "ready_timeout" };
+        }
+        if (anchor.kind === "document_scope") {
+          return { status: "located_document", domain: anchor.domain };
+        }
+        if (anchor.kind !== "pptx_shape") {
+          return { status: "located_document" };
+        }
+        const slides = snap.projection.slides ?? [];
+        if (slides.length === 0) {
+          return { status: "anchor_lost", triedTargets: [`slide:${anchor.slideIndex}`] };
+        }
+        let targetIdx = anchor.slideIndex;
+        if (anchor.slideId) {
+          const byId = slides.findIndex(
+            (s) => s.slidePart === anchor.slideId || String(s.slideIndex) === anchor.slideId,
+          );
+          if (byId >= 0) targetIdx = byId;
+        }
+        if (targetIdx < 0 || targetIdx >= slides.length) {
+          return {
+            status: "anchor_lost",
+            triedTargets: [anchor.slideId ?? `slide:${anchor.slideIndex}`],
+          };
+        }
+        setActiveIndex(targetIdx);
+        if (anchor.shapeId) {
+          setSelectedKey(anchor.shapeId);
+          return { status: "located", resolvedTarget: `slide:${targetIdx}#${anchor.shapeId}` };
+        }
+        return { status: "located", resolvedTarget: `slide:${targetIdx}` };
+      },
+    });
+  }, [path]);
+
+  useEffect(() => {
+    if (!rustSnap) return;
+    notifyDiffHostReady("pptx", path);
+  }, [path, rustSnap]);
 
   const syncRustRenderToV2Store = useCallback(
     async (snap: PptxSessionSnapshot) => {

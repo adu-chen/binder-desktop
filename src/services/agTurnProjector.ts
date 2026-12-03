@@ -48,7 +48,8 @@ export function projectionFromDetail(
       p.patch_kind !== "style_ops" &&
       p.patch_kind !== "table_ops" &&
       p.patch_kind !== "image_ops" &&
-      p.patch_kind !== "ude_batch")
+      p.patch_kind !== "ude_batch" &&
+      p.patch_kind !== "pptx_operation")
   ) {
     return null;
   }
@@ -462,6 +463,8 @@ export function hydratedDiffPatch(ref: TurnDiffRef, detail: DiffDetailDto): Part
     anchorMessageId: ref.anchorMessageId,
     createdAt: detail.created_at ?? ref.createdAt,
     blockId: projection?.block_id ?? "",
+    hostKind: projection?.host_kind ?? undefined,
+    anchor: projection?.anchor ?? undefined,
     blockIndex: projection?.block_index ?? null,
     relPath: detail.target?.rel_path ?? ref.relPath,
     locationLabel: projection?.location_label ?? undefined,

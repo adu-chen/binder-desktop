@@ -3,6 +3,7 @@ import type { XlsxProposal } from "../../../../services/xlsxService";
 export interface SheetDiffOverlayProps {
   proposals: readonly XlsxProposal[];
   adjudicatingPlanId: string | null;
+  onLocate?: (proposal: XlsxProposal) => void;
   onAccept: (planId: string) => void;
   onReject: (planId: string) => void;
 }
@@ -26,6 +27,7 @@ function formatSampleValue(v: unknown): string {
 export function SheetDiffOverlay({
   proposals,
   adjudicatingPlanId,
+  onLocate,
   onAccept,
   onReject,
 }: SheetDiffOverlayProps) {
@@ -73,6 +75,24 @@ export function SheetDiffOverlay({
               </span>
             </div>
             <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
+              {onLocate && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onLocate(p)}
+                  style={{
+                    fontSize: "12px",
+                    padding: "4px 10px",
+                    borderRadius: "2px",
+                    border: "1px solid var(--rule-strong, rgba(14,12,10,0.22))",
+                    background: "var(--bg-card, #FFFFFF)",
+                    color: "var(--ink, #0E0C0A)",
+                    cursor: busy ? "default" : "pointer",
+                  }}
+                >
+                  定位
+                </button>
+              )}
               <button
                 type="button"
                 disabled={busy}

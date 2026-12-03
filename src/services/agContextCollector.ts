@@ -1,6 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { edStore, type ContentFormat, type EditFormat, type OpenDocSnapshot } from "../store/edStore";
-import { deStore, type DiffCardState, type DiffEffectStatus, type DiffView } from "../store/deStore";
+import { deStore, type DiffCardState, type DiffEffectStatus } from "../store/deStore";
+import {
+  collectAffectedTargetsForAwareness,
+  collectCreatedBlockIdsForAwareness,
+  deriveDiffAnchor,
+  summarizeDiffTextForAgent,
+} from "../diffCore";
 import { tabsStore } from "../store/tabsStore";
 import { workspaceShell } from "../store/workspaceShell";
 import { listActiveTables } from "./edTableOps";
@@ -239,6 +245,10 @@ export interface AgentContextFactsV2 {
     createdBlockIds: string[];
     state: "previewed" | "accepted" | "saved";
     taskRunId?: string;
+    affectedTargets?: string[];
+    locationLabel?: string;
+    beforeSummary?: string;
+    afterSummary?: string;
   }[];
 }
 
@@ -252,20 +262,10 @@ export interface AgentContextRequest {
   allDocuments: boolean;
 }
 
-/** 从 block_ops 插入操作提取新块 id；仅用于事实投影，不推断内容。 */
-function previewCreatedBlockIds(diff: DiffView): string[] {
-  return (diff.blockOpsPayload?.operations ?? []).flatMap((operation) => {
-    if (operation.op !== "insert_before" && operation.op !== "insert_after" && operation.op !== "append") return [];
-    const attrs = operation.afterNode && typeof operation.afterNode === "object"
-      ? (operation.afterNode as { attrs?: { blockId?: unknown } }).attrs
-      : undefined;
-    return typeof attrs?.blockId === "string" && attrs.blockId ? [attrs.blockId] : [];
-  });
-}
-
 /**
  * 预览三态事实：previewed 只来自宿主已确认的草稿应用（draftApplied / draftPreviewState=applied），
  * 不从“卡片存在”推断；queued/failed 与只读历史卡不输出。
+ * 统一委托 DiffCore.awareness 提取全格式 createdBlockIds / affectedTargets / 短摘要。
  */
 function pendingPreviewFacts(
   sessionId: string,
@@ -279,7 +279,12 @@ function pendingPreviewFacts(
     const baseVersion = diff.baseSessionVersion;
     const baseContentHash = diff.baseContentHash;
     if (typeof baseVersion !== "number" || !baseContentHash) return [];
-    const createdBlockIds = previewCreatedBlockIds(diff).slice(0, 32);
+    const anchor = deriveDiffAnchor(diff);
+    const createdBlockIds = collectCreatedBlockIdsForAwareness(diff).slice(0, 32);
+    const affectedTargets = collectAffectedTargetsForAwareness(diff, anchor).slice(0, 32);
+    const locationLabel = diff.locationLabel?.trim() || "";
+    const beforeSummary = summarizeDiffTextForAgent(diff.before);
+    const afterSummary = summarizeDiffTextForAgent(diff.after);
     const applied = diff.draftApplied === true || diff.draftPreviewState === "applied";
     const state: "previewed" | "accepted" | "saved" | null = diff.draftSaved === true || diff.effectStatus === "saved"
       ? "saved"
@@ -295,6 +300,10 @@ function pendingPreviewFacts(
       createdBlockIds,
       state,
       ...(diff.taskRunId ? { taskRunId: diff.taskRunId } : {}),
+      ...(affectedTargets.length > 0 ? { affectedTargets } : {}),
+      ...(locationLabel ? { locationLabel } : {}),
+      ...(beforeSummary ? { beforeSummary } : {}),
+      ...(afterSummary ? { afterSummary } : {}),
     }];
   }).slice(0, 20);
 }

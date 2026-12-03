@@ -101,6 +101,13 @@ import { FormulaAutocomplete } from "./sheet/overlays/FormulaAutocomplete";
 import { GridContextMenu, type GridContextMenuKind } from "./sheet/overlays/GridContextMenu";
 import { SheetDiffOverlay } from "./sheet/overlays/SheetDiffOverlay";
 import {
+  notifyDiffHostReady,
+  registerDiffHostAdapter,
+  subscribeDiffHostReady,
+  type DiffAnchor,
+  type LocateOutcome,
+} from "../../diffCore";
+import {
   computeAddedRanges,
   type UnsavedChangeItem,
   type UnsavedChangesController,
@@ -1973,6 +1980,58 @@ export function SheetEditor({ path }: { path: string }) {
     return () => window.removeEventListener("binder:xlsx-jump-ref", onJumpRef);
   }, [snapshot, path, activeSheetId, activeLayout, bumpRender]);
 
+  // DiffCore P2：注册 sheet 宿主适配器，按 sheetId/sheetName + rangeA1 原生定位并广播就绪信号
+  useEffect(() => {
+    return registerDiffHostAdapter({
+      hostKind: "sheet",
+      previewMode: "isolated_overlay",
+      isReady: (relPath: string) => relPath === path && Boolean(snapshot),
+      onReady: (listener) => subscribeDiffHostReady("sheet", listener),
+      locate: async (relPath: string, anchor: DiffAnchor): Promise<LocateOutcome> => {
+        if (relPath !== path || !snapshot) {
+          return { status: "host_unavailable", reason: "ready_timeout" };
+        }
+        if (anchor.kind === "document_scope") {
+          return { status: "located_document", domain: anchor.domain };
+        }
+        if (anchor.kind !== "sheet_range") {
+          return { status: "located_document" };
+        }
+        const matchedSheet = snapshot.overview.sheets.find(
+          (s) =>
+            s.sheetId === anchor.sheetId
+            || s.name === anchor.sheetName
+            || s.name.toLowerCase() === anchor.sheetName.toLowerCase(),
+        );
+        if (!matchedSheet) {
+          return {
+            status: "anchor_lost",
+            triedTargets: [`${anchor.sheetName || anchor.sheetId}!${anchor.rangeA1}`],
+          };
+        }
+        const parts = anchor.rangeA1.toUpperCase().split(":");
+        const p0 = parseA1Address(parts[0] ?? "");
+        if (!p0) {
+          return {
+            status: "anchor_lost",
+            triedTargets: [`${matchedSheet.name}!${anchor.rangeA1}`],
+          };
+        }
+        window.dispatchEvent(
+          new CustomEvent("binder:xlsx-jump-ref", {
+            detail: { path, sheetName: matchedSheet.name, rangeA1: anchor.rangeA1 },
+          }),
+        );
+        return { status: "located", resolvedTarget: `${matchedSheet.name}!${anchor.rangeA1}` };
+      },
+    });
+  }, [path, snapshot]);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    notifyDiffHostReady("sheet", path);
+  }, [path, snapshot]);
+
   // 全局快捷键
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -3369,6 +3428,13 @@ export function SheetEditor({ path }: { path: string }) {
       <SheetDiffOverlay
         proposals={pendingProposals}
         adjudicatingPlanId={adjudicatingPlanId}
+        onLocate={(proposal) => {
+          window.dispatchEvent(
+            new CustomEvent("binder:xlsx-jump-ref", {
+              detail: { path, sheetName: proposal.sheetName, rangeA1: proposal.targetRangeA1 },
+            }),
+          );
+        }}
         onAccept={(id) => void handleAcceptProposal(id)}
         onReject={(id) => void handleRejectProposal(id)}
       />

@@ -8,6 +8,7 @@ import type {
 } from "../services/edImageOps";
 import type { StructuredBlockEditPayload } from "./edStore";
 import type { UdeInverseSnapshot, UdeOperation } from "../docxUde";
+import type { DiffAnchor, DiffHostKind } from "../diffCore/types";
 
 export interface UdeBatchDiffPayload {
   operations: UdeOperation[];
@@ -140,6 +141,10 @@ export interface DiffView {
   /** 前端生成顺序；同一消息下多张卡按此稳定排序。 */
   createdAt?: number;
   blockId: string; // GreenReview 装饰锚（与 ED BlockIdExtension 对齐）
+  /** 归属编辑器宿主类型（DiffCore 多宿主路由；缺省时按 relPath/editFormat 派生）。 */
+  hostKind?: DiffHostKind;
+  /** 结构化多宿主锚点（DiffCore 统一契约；缺省时由 blockId/affectedBlockIds 自动派生）。 */
+  anchor?: DiffAnchor;
   /** 目标块 0 起序号；text 文档/open session 无 blockId 时使用。 */
   blockIndex?: number | null;
   /** 目标文档相对路径（pending 按文件归属投影到文件树/标签）。 */
@@ -147,7 +152,7 @@ export interface DiffView {
   /** 人读位置摘要（如“Block 3”或“整篇”），与 blockId 一起用于 DiffCard 定位呈现。 */
   locationLabel?: string;
   /** AgentEdit 修改类型；Editor 只允许显式 replace_document 执行整篇草稿替换。 */
-  patchKind?: "replace_block" | "block_ops" | "replace_document" | "style_ops" | "table_ops" | "image_ops" | "ude_batch";
+  patchKind?: "replace_block" | "block_ops" | "replace_document" | "style_ops" | "table_ops" | "image_ops" | "ude_batch" | "pptx_operation";
   /** DiffProjection 分流路径：active 草稿 / open session 自动应用 / 未打开后台路径。 */
   draftMode?: DiffDraftMode;
   /** DiffProjection 生成基线来源。 */

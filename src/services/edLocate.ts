@@ -561,6 +561,26 @@ export function locateBlock(
   return document.querySelector(sel) ? "located" : "anchor_lost";
 }
 
+function pulseLocatedElement(el: Element | null): void {
+  if (!el || !(el instanceof HTMLElement)) return;
+  el.classList.remove("diff-locate-pulse");
+  // 强制重排以重启同块连续定位时的脉冲动画
+  void el.offsetWidth;
+  el.classList.add("diff-locate-pulse");
+  window.setTimeout(() => {
+    el.classList.remove("diff-locate-pulse");
+  }, 1300);
+}
+
+function queryBlockElement(blockId: string, root: ParentNode | null = typeof document !== "undefined" ? document : null): Element | null {
+  if (!root || !blockId) return null;
+  const sel =
+    typeof CSS !== "undefined" && CSS.escape
+      ? `[data-block-id="${CSS.escape(blockId)}"]`
+      : `[data-block-id="${blockId.replace(/"/g, '\\"')}"]`;
+  return root.querySelector(sel);
+}
+
 /** 定位并滚动到当前编辑器中的块；只移动视图/光标，不改文档内容。 */
 export function revealBlock(blockId: string | undefined | null): LocateResult {
   if (!blockId) return "anchor_lost";
@@ -568,18 +588,37 @@ export function revealBlock(blockId: string | undefined | null): LocateResult {
   if (ed) {
     const found = findBlockById(ed.state.doc, blockId);
     if (!found) return "anchor_lost";
-    const selectionPos = Math.min(found.pos + 1, ed.state.doc.content.size);
-    ed.chain().focus().setTextSelection(selectionPos).scrollIntoView().run();
+    try {
+      if (!found.node.isAtom) {
+        const selectionPos = Math.min(found.pos + 1, ed.state.doc.content.size);
+        ed.chain().focus().setTextSelection(selectionPos).scrollIntoView().run();
+      } else {
+        ed.chain().focus().run();
+      }
+    } catch {
+      // 某些容器/原子节点无法直接置 TextSelection 时，交由下方 DOM 居中滚动兜底
+    }
+    try {
+      const domFromView = ed.view?.nodeDOM?.(found.pos);
+      const domEl = domFromView instanceof Element
+        ? domFromView
+        : queryBlockElement(blockId, ed.view?.dom ?? undefined) ?? queryBlockElement(blockId);
+      if (domEl && typeof domEl.scrollIntoView === "function") {
+        domEl.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
+      pulseLocatedElement(domEl);
+    } catch {
+      // 兼容 jsdom / 虚拟环境无 scrollIntoView 或 nodeDOM 实现
+    }
     return "located";
   }
   if (typeof document === "undefined") return "anchor_lost";
-  const sel =
-    typeof CSS !== "undefined" && CSS.escape
-      ? `[data-block-id="${CSS.escape(blockId)}"]`
-      : `[data-block-id="${blockId.replace(/"/g, '\\"')}"]`;
-  const el = document.querySelector(sel);
+  const el = queryBlockElement(blockId);
   if (!el) return "anchor_lost";
-  el.scrollIntoView({ block: "center" });
+  if (typeof el.scrollIntoView === "function") {
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  pulseLocatedElement(el);
   return "located";
 }
 

@@ -1122,6 +1122,33 @@ pub(crate) fn route_list_diff_details(
                     .collect::<Vec<_>>()
                     .join("\n")
             });
+            let default_pptx_anchor = pptx_operation.as_ref().map(|op| {
+                let slide_index = op
+                    .get("slide_index")
+                    .or_else(|| op.get("slideIndex"))
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0);
+                let slide_id = op
+                    .get("slide_id")
+                    .or_else(|| op.get("slideId"))
+                    .and_then(serde_json::Value::as_str);
+                let shape_id = op
+                    .get("shape_id")
+                    .or_else(|| op.get("shapeId"))
+                    .or_else(|| op.get("target_shape_id"))
+                    .and_then(serde_json::Value::as_str);
+                serde_json::json!({
+                    "kind": "pptx_shape",
+                    "slideIndex": slide_index,
+                    "slideId": slide_id,
+                    "shapeId": shape_id,
+                })
+            });
+            let default_host_kind = if pptx_operation.is_some() {
+                serde_json::json!("pptx")
+            } else {
+                serde_json::Value::Null
+            };
             Ok(serde_json::json!({
                 "diff_id": diff_id,
                 "target": {
@@ -1157,6 +1184,8 @@ pub(crate) fn route_list_diff_details(
                         "replace_document"
                     })),
                     "block_id": projection_meta.as_ref().and_then(|meta| meta.get("blockId")).cloned().unwrap_or_else(|| serde_json::json!(block_id)),
+                    "host_kind": projection_meta.as_ref().and_then(|meta| meta.get("hostKind")).cloned().unwrap_or(default_host_kind),
+                    "anchor": projection_meta.as_ref().and_then(|meta| meta.get("anchor")).cloned().unwrap_or_else(|| default_pptx_anchor.unwrap_or(serde_json::Value::Null)),
                     "block_index": projection_meta.as_ref().and_then(|meta| meta.get("blockIndex")).cloned(),
                     "before_text": projection_meta.as_ref().and_then(|meta| meta.get("beforeText")).cloned().unwrap_or_else(|| serde_json::json!(summary("old").or(block_before_text).unwrap_or_else(|| before_snapshot.unwrap_or_default()))),
                     "after_text": projection_meta.as_ref().and_then(|meta| meta.get("afterText")).cloned().unwrap_or_else(|| serde_json::json!(summary("new").or(block_after_text).unwrap_or(after_text))),

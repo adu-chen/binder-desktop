@@ -11,7 +11,7 @@ import type { TabKind } from "../../store/tabsStore";
  * - `sheet`：BXlsx 电子表格网格宿主槽位（原件只读走 `preview`，编辑稿走本槽位）
  * - `preview`：只读预览宿主（原生 DOCX / 原生 PPTX / 原生 XLSX / PDF / 图片 / 音视频）
  */
-export type EditorHostKind = "rich_doc" | "plain_text" | "pptx" | "sheet" | "preview";
+export type EditorHostKind = "rich_doc" | "plain_text" | "pptx" | "sheet" | "html_canvas" | "preview";
 
 export interface EditorHostDescriptor {
   kind: EditorHostKind;
@@ -26,6 +26,7 @@ const HOST_DESCRIPTORS: Record<EditorHostKind, EditorHostDescriptor> = {
   plain_text: { kind: "plain_text", keepAliveOnPreview: true, implemented: false },
   pptx: { kind: "pptx", keepAliveOnPreview: true, implemented: true },
   sheet: { kind: "sheet", keepAliveOnPreview: true, implemented: true },
+  html_canvas: { kind: "html_canvas", keepAliveOnPreview: true, implemented: true },
   preview: { kind: "preview", keepAliveOnPreview: false, implemented: true },
 };
 
@@ -53,8 +54,10 @@ export function resolveEditorHostKind(
   if (tabKind === "preview") return "preview";
   if (editFormat === "bpptx") return "pptx";
   if (editFormat === "bxlsx") return "sheet";
+  if (editFormat === "html_file") return "html_canvas";
   const lower = relPath?.toLowerCase() ?? "";
   if (lower.endsWith(".draft.pptx")) return "pptx";
   if (lower.endsWith(".draft.xlsx") || lower.endsWith(".xlsx")) return "sheet";
+  if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html_canvas";
   return "rich_doc";
 }

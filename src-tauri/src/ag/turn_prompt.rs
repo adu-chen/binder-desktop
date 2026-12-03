@@ -40,14 +40,51 @@ fn edit_resume_message(
     if pending.is_empty() {
         return None;
     }
+    let preview_by_id: std::collections::HashMap<&str, &crate::types::AgentPendingPreviewV2> =
+        facts
+            .pending_previews
+            .iter()
+            .map(|p| (p.diff_id.as_str(), p))
+            .collect();
     let summary = pending
         .iter()
         .take(8)
-        .map(|fact| format!("{}#{}", fact.rel_path, fact.diff_id))
+        .map(|fact| {
+            let mut detail = format!("{}#{}", fact.rel_path, fact.diff_id);
+            if let Some(preview) = preview_by_id.get(fact.diff_id.as_str()) {
+                let mut parts: Vec<String> = Vec::new();
+                let targets = if !preview.affected_targets.is_empty() {
+                    preview.affected_targets.iter().take(4).cloned().collect::<Vec<_>>().join(",")
+                } else if !preview.created_block_ids.is_empty() {
+                    preview.created_block_ids.iter().take(4).cloned().collect::<Vec<_>>().join(",")
+                } else {
+                    String::new()
+                };
+                if !targets.is_empty() {
+                    parts.push(format!("目标={targets}"));
+                }
+                if let Some(label) = preview.location_label.as_deref().filter(|s| !s.is_empty()) {
+                    parts.push(label.to_string());
+                }
+                match (
+                    preview.before_summary.as_deref().filter(|s| !s.is_empty()),
+                    preview.after_summary.as_deref().filter(|s| !s.is_empty()),
+                ) {
+                    (Some(before), Some(after)) => parts.push(format!("「{before}」→「{after}」")),
+                    (None, Some(after)) => parts.push(format!("新增「{after}」")),
+                    (Some(before), None) => parts.push(format!("删除「{before}」")),
+                    (None, None) => {}
+                }
+                if !parts.is_empty() {
+                    detail.push_str(&format!("（{}）", parts.join("；")));
+                }
+            }
+            detail
+        })
         .collect::<Vec<_>>()
         .join("、");
     Some(format!(
-        "[EDIT RESUME] 本会话仍有 {} 张待裁决的修改卡：{}。继续编辑前先核对它们的裁决状态：仍未裁决时直接基于 currentDocument 的最新 LogicalState（预览态 base）继续，不要回退旧 base、不要重新读取全文或重复提交同一提案；已接受/拒绝则按最新正文重新确认锚点。",
+        "[EDIT RESUME] 本会话仍有 {} 张你生成的待裁决修改卡：{}。这些修改已进入 currentDocument 的最新 LogicalState（预览态 base），并非用户手工编辑；继续编辑前请据此确认自己改过的位置与内容，直接基于 currentDocument 的最新 LogicalState（预览态 base）继续，不要回退旧 base、不要重新读取全文或重复提交同一提案；若用户已接受/拒绝则按最新正文重新确认锚点。",
         pending.len(),
         summary
     ))

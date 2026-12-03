@@ -518,6 +518,9 @@ describe("AgentContextFacts", () => {
       baseVersion: 1,
       baseContentHash: "h1",
       createdBlockIds: ["new-1"],
+      affectedTargets: ["b1", "new-1"],
+      beforeSummary: "前",
+      afterSummary: "后",
       state: "previewed",
       taskRunId: "task-1",
     });

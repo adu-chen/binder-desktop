@@ -276,7 +276,7 @@ pub enum AgentPreviewStateV2 {
     Saved,
 }
 
-/// 单张待裁决预览的事实投影；不携正文，不授予编辑或保存权限。
+/// 单张待裁决预览的事实投影；仅携短摘要与目标定位，不携正文，不授予编辑或保存权限。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AgentPendingPreviewV2 {
@@ -288,6 +288,15 @@ pub struct AgentPendingPreviewV2 {
     pub state: AgentPreviewStateV2,
     #[serde(default)]
     pub task_run_id: Option<String>,
+    /// DiffCore 跨宿主变更感知：受影响目标（blockId / sid:<n> / sheet!A1 / slide:<n>#<shape>）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub affected_targets: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_summary: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

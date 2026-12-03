@@ -3,6 +3,7 @@ import type { Editor } from "@tiptap/core";
 import { useDeStore } from "../../store/deStore";
 import { edStore } from "../../store/edStore";
 import { acceptDiff, rejectDiff } from "../../services/deService";
+import { locateDiff } from "../../diffCore";
 import { hashDocPassword, verifyDocPassword } from "./docEncryption";
 import { RibbonBigButton, RibbonGroup, RibbonMedButton, RibbonMenu } from "./EditorToolbar";
 
@@ -126,10 +127,8 @@ export function ReviewDiffDock() {
     const nextIdx = ((idx % pendingDiffs.length) + pendingDiffs.length) % pendingDiffs.length;
     setCursorIdx(nextIdx);
     const d = pendingDiffs[nextIdx];
-    const blockId = d?.blockAffectedIds?.[0] ?? d?.blockId;
-    if (blockId) {
-      const el = document.querySelector<HTMLElement>(`[data-block-id="${CSS.escape ? CSS.escape(blockId) : blockId}"]`);
-      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (d) {
+      void locateDiff(d);
     }
   };
 

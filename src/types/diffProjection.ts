@@ -1,3 +1,5 @@
+import type { DiffAnchor, DiffHostKind } from "../diffCore/types";
+
 /**
  * Rust `types::DiffProjection` 的前端传输投影。
  * 字段语义以 A-SYS-I-P-01 的 DiffProjection 契约为准，业务模块不得各自复制定义。
@@ -9,7 +11,8 @@ export type AgentEditPatchKind =
   | "style_ops"
   | "table_ops"
   | "image_ops"
-  | "ude_batch";
+  | "ude_batch"
+  | "pptx_operation";
 
 export interface DiffProjectionDto {
   diff_id: string;
@@ -18,6 +21,8 @@ export interface DiffProjectionDto {
   group_count: number;
   rel_path: string;
   patch_kind: AgentEditPatchKind;
+  host_kind?: DiffHostKind | null;
+  anchor?: DiffAnchor | null;
   block_id?: string | null;
   block_index?: number | null;
   before_text: string;
