@@ -32,6 +32,7 @@ import {
   dataTransferHasAnyType,
   isImageFile,
   isImageFileName,
+  longTextMeta,
   makeDocReference,
   makeReferenceToken,
   makeSelectionReference,
@@ -47,6 +48,7 @@ import {
 } from "../../services/referencePayload";
 import {
   MAX_ATTACHMENTS_PER_TURN,
+  readAttachmentPreview,
   stageBrowserFileAttachment,
   stageWorkspaceFileAttachment,
   unstageAttachment,
@@ -322,6 +324,16 @@ export function Composer() {
   const [modelError, setModelError] = useState("");
   const [attachmentError, setAttachmentError] = useState("");
   const [lightboxAtt, setLightboxAtt] = useState<StagedAttachmentRef | null>(null);
+  const [lightboxHdUrl, setLightboxHdUrl] = useState<string | null>(null);
+  const [loadingLightboxHd, setLoadingLightboxHd] = useState(false);
+  const [draftThumbUrls, setDraftThumbUrls] = useState<Record<string, string>>({});
+  const [viewingLongText, setViewingLongText] = useState<{
+    label: string;
+    text: string;
+    charCount: number;
+    lineCount: number;
+  } | null>(null);
+  const [copiedLongText, setCopiedLongText] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { docs } = useWsStore();
 
@@ -664,6 +676,64 @@ export function Composer() {
   };
 
   const draftAttachments = draft.attachments ?? [];
+
+  useEffect(() => {
+    let cancelled = false;
+    const missing = draftAttachments.filter(
+      (att) => att.mediaKind === "image" && !att.previewUrl && !draftThumbUrls[att.attachmentId],
+    );
+    if (missing.length === 0) return;
+    for (const att of missing) {
+      void readAttachmentPreview(draftSessionIdRef.current, att).then((url) => {
+        if (!cancelled && url) {
+          setDraftThumbUrls((prev) => (prev[att.attachmentId] === url ? prev : { ...prev, [att.attachmentId]: url }));
+        }
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [draftAttachments, draftThumbUrls]);
+
+  useEffect(() => {
+    if (!lightboxAtt || lightboxAtt.mediaKind !== "image") {
+      setLightboxHdUrl(null);
+      setLoadingLightboxHd(false);
+      return;
+    }
+    const cached = draftThumbUrls[lightboxAtt.attachmentId];
+    if (cached) {
+      setLightboxHdUrl(cached);
+      setLoadingLightboxHd(false);
+      return;
+    }
+    let cancelled = false;
+    setLightboxHdUrl(null);
+    setLoadingLightboxHd(true);
+    void readAttachmentPreview(draftSessionIdRef.current, lightboxAtt).then((url) => {
+      if (cancelled) return;
+      if (url) {
+        setLightboxHdUrl(url);
+        setDraftThumbUrls((prev) => ({ ...prev, [lightboxAtt.attachmentId]: url }));
+      }
+      setLoadingLightboxHd(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [lightboxAtt, draftThumbUrls]);
+
+  const openLongTextModal = (token: ReferenceTokenAttrs) => {
+    if (token.payload.kind !== "long_text") return;
+    const meta = longTextMeta(token.payload.text, token.payload.charCount);
+    setCopiedLongText(false);
+    setViewingLongText({
+      label: token.label,
+      text: token.payload.text,
+      charCount: meta.charCount,
+      lineCount: meta.lineCount,
+    });
+  };
   const hasImageAttachment = draftAttachments.some((att) => att.mediaKind === "image");
   const currentVisionSupport = resolveVisionSupport(currentModel, visionResolutions);
   const blockedByVision = hasImageAttachment && currentVisionSupport === "unsupported" && !resumingClarification;
@@ -918,21 +988,22 @@ export function Composer() {
       )}
       {draftAttachments.length > 0 && (
         <div className="composer-attachments" aria-label="草稿附件">
-          {draftAttachments.map((att) =>
-            att.mediaKind === "image" ? (
+          {draftAttachments.map((att) => {
+            const thumbSrc = att.previewUrl ?? draftThumbUrls[att.attachmentId];
+            return att.mediaKind === "image" ? (
               <div
                 key={att.attachmentId}
                 className="att-thumb-card"
-                title={`${att.displayName}${att.dimensions ? ` (${att.dimensions.width}×${att.dimensions.height})` : ""}`}
+                title={`${att.displayName}${att.dimensions ? ` (${att.dimensions.width}×${att.dimensions.height})` : ""} · 点击查看大图`}
               >
                 <button
                   type="button"
                   className="att-thumb-preview"
-                  onClick={() => att.previewUrl && setLightboxAtt(att)}
+                  onClick={() => setLightboxAtt(att)}
                   aria-label={`预览附件 ${att.displayName}`}
                 >
-                  {att.previewUrl ? (
-                    <img src={att.previewUrl} alt={att.displayName} />
+                  {thumbSrc ? (
+                    <img src={thumbSrc} alt={att.displayName} />
                   ) : (
                     <span className="att-thumb-placeholder">🖼</span>
                   )}
@@ -959,24 +1030,49 @@ export function Composer() {
                   ×
                 </button>
               </span>
-            ),
-          )}
+            );
+          })}
         </div>
       )}
       {draft.tokens.length > 0 && (
         <div className="composer-mentions" aria-label="草稿引用">
-          {visibleTokens.map((token) => (
-            <span key={token.refId} className={`mention-chip mention-chip-${token.kind}`} title={token.label}>
-              {token.label}
-              <button
-                className="mention-chip-x"
-                onClick={() => removeReferenceToken(token.refId)}
-                aria-label="移除引用"
+          {visibleTokens.map((token) =>
+            token.kind === "long_text" ? (
+              <span
+                key={token.refId}
+                className="mention-chip mention-chip-long_text mention-chip-clickable"
+                title="点击查看长文本全文"
               >
-                ×
-              </button>
-            </span>
-          ))}
+                <button
+                  type="button"
+                  className="mention-chip-body"
+                  onClick={() => openLongTextModal(token)}
+                >
+                  📄 {token.label}
+                </button>
+                <button
+                  type="button"
+                  className="mention-chip-x"
+                  onClick={() => removeReferenceToken(token.refId)}
+                  aria-label="移除引用"
+                >
+                  ×
+                </button>
+              </span>
+            ) : (
+              <span key={token.refId} className={`mention-chip mention-chip-${token.kind}`} title={token.label}>
+                {token.label}
+                <button
+                  type="button"
+                  className="mention-chip-x"
+                  onClick={() => removeReferenceToken(token.refId)}
+                  aria-label="移除引用"
+                >
+                  ×
+                </button>
+              </span>
+            ),
+          )}
           {hiddenTokenCount > 0 && (
             <span className="mention-chip mention-chip-more" title={draft.tokens.slice(5).map((t) => t.label).join("\n")}>
               +{hiddenTokenCount} 引用
@@ -1017,7 +1113,17 @@ export function Composer() {
           lastCompositionEndRef.current = performance.now();
         }}
       >
-        <div className={`composer-editor${editor?.isEmpty ? " is-empty" : ""}`}>
+        <div
+          className={`composer-editor${editor?.isEmpty ? " is-empty" : ""}`}
+          onClick={(e) => {
+            const target = (e.target as HTMLElement | null)?.closest?.('[data-ref-kind="long_text"]');
+            if (!target) return;
+            const refId = target.getAttribute("data-ref-id");
+            if (!refId) return;
+            const token = draft.tokens.find((t) => t.refId === refId && t.kind === "long_text");
+            if (token) openLongTextModal(token);
+          }}
+        >
           <EditorContent editor={editor} />
         </div>
         <div className="composer-bar">
@@ -1311,7 +1417,7 @@ export function Composer() {
       </div>
 
       {configOpen && <SettingsModal onClose={() => setConfigOpen(false)} initialTab="models" />}
-      {lightboxAtt?.previewUrl && (
+      {lightboxAtt && (
         <div
           className="att-lightbox"
           role="dialog"
@@ -1320,10 +1426,61 @@ export function Composer() {
           onClick={() => setLightboxAtt(null)}
         >
           <div className="att-lightbox-inner" onClick={(e) => e.stopPropagation()}>
-            <img src={lightboxAtt.previewUrl} alt={lightboxAtt.displayName} className="att-lightbox-img" />
+            {lightboxHdUrl || lightboxAtt.previewUrl ? (
+              <img
+                src={lightboxHdUrl ?? lightboxAtt.previewUrl}
+                alt={lightboxAtt.displayName}
+                className="att-lightbox-img"
+              />
+            ) : (
+              <div className="att-lightbox-loading">{loadingLightboxHd ? "正在加载原图…" : "原图不可用"}</div>
+            )}
             <div className="att-lightbox-bar">
-              <span>{lightboxAtt.displayName}</span>
+              <span>
+                {lightboxAtt.displayName}
+                {lightboxAtt.dimensions ? ` · ${lightboxAtt.dimensions.width}×${lightboxAtt.dimensions.height}` : ""}
+                {loadingLightboxHd ? " · 加载原图中…" : ""}
+              </span>
               <button type="button" className="ghost" onClick={() => setLightboxAtt(null)}>
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {viewingLongText && (
+        <div
+          className="att-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label="查看长文本附件"
+          onClick={() => setViewingLongText(null)}
+        >
+          <div className="long-text-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="long-text-modal-hd">
+              <span className="long-text-modal-title">{viewingLongText.label}</span>
+              <span className="long-text-modal-meta">
+                {viewingLongText.charCount} 字 · {viewingLongText.lineCount} 行
+              </span>
+            </div>
+            <pre className="long-text-modal-body">{viewingLongText.text}</pre>
+            <div className="long-text-modal-ft">
+              <button
+                type="button"
+                className="ghost"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard?.writeText(viewingLongText.text);
+                    setCopiedLongText(true);
+                    window.setTimeout(() => setCopiedLongText(false), 1500);
+                  } catch {
+                    // 剪贴板不可用时静默忽略
+                  }
+                }}
+              >
+                {copiedLongText ? "已复制" : "复制全文"}
+              </button>
+              <button type="button" className="ghost" onClick={() => setViewingLongText(null)}>
                 关闭
               </button>
             </div>

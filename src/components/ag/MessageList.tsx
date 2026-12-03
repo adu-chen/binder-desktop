@@ -1,7 +1,13 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { activeSession, shallowEqual, useAgStoreSelector, type ChatMessage, type ToolCallView } from "../../store/agStore";
 import { useDeStoreSelector, type DiffView } from "../../store/deStore";
-import type { MessageContentPart, ReferencePayload, StagedAttachmentRef } from "../../services/referencePayload";
+import {
+  longTextMeta,
+  type MessageContentPart,
+  type ReferencePayload,
+  type StagedAttachmentRef,
+} from "../../services/referencePayload";
+import { readAttachmentPreview } from "../../services/referencePayloadAttachments";
 import { DiffList } from "../de/DiffList";
 import { ToolCallCard } from "./ToolCallCard";
 import { PlanCard } from "./PlanCard";
@@ -98,6 +104,7 @@ export function MessageList() {
       await startTurn(userMsg.content, {
         displayParts: userMsg.parts,
         references: referencesFromParts(userMsg.parts),
+        ...(userMsg.attachments?.length ? { attachments: userMsg.attachments } : {}),
       });
     } catch (error) {
       setRetryFeedback((previous) => ({
@@ -159,6 +166,7 @@ export function MessageList() {
       await startTurn(message.content, {
         displayParts: message.parts,
         references: referencesFromParts(message.parts),
+        ...(message.attachments?.length ? { attachments: message.attachments } : {}),
         retryOf: effectVerified
           ? { sessionId: session.id, turnId: message.turnId, effectVerified: true }
           : { sessionId: session.id, turnId: message.turnId },
@@ -469,7 +477,7 @@ export function MessageList() {
               return (
                 <div className={`msg-body${steer.isSteer ? " msg-body-steer" : ""}`}>
                   {m.attachments && m.attachments.length > 0 && (
-                    <MessageAttachments attachments={m.attachments} />
+                    <MessageAttachments attachments={m.attachments} sessionId={session.id} />
                   )}
                   {steer.isSteer && <span className="msg-steer-badge">补充要求</span>}
                   {m.parts?.length ? <MessageParts parts={m.parts} /> : steer.body}
@@ -819,22 +827,75 @@ function AssistantMessageFooter({
   );
 }
 
-function MessageAttachments({ attachments }: { attachments: StagedAttachmentRef[] }) {
+function MessageAttachments({
+  attachments,
+  sessionId,
+}: {
+  attachments: StagedAttachmentRef[];
+  sessionId: string;
+}) {
   const [lightbox, setLightbox] = useState<StagedAttachmentRef | null>(null);
+  const [hdUrls, setHdUrls] = useState<Record<string, string>>({});
+  const [loadingHd, setLoadingHd] = useState(false);
+
+  // 为缺少内联缩略图的图片附件（如工作区图片或历史记录）按需补全预览图。
+  useEffect(() => {
+    let cancelled = false;
+    const missing = attachments.filter((att) => att.mediaKind === "image" && !att.previewUrl && !hdUrls[att.attachmentId]);
+    if (missing.length === 0) return;
+    for (const att of missing) {
+      void readAttachmentPreview(sessionId, att).then((url) => {
+        if (!cancelled && url) {
+          setHdUrls((prev) => (prev[att.attachmentId] === url ? prev : { ...prev, [att.attachmentId]: url }));
+        }
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [attachments, sessionId, hdUrls]);
+
+  // 点击放大查看时按需从后端暂存仓/工作区加载原图或 2048px 高清图，避免复用 320px 缩略图。
+  useEffect(() => {
+    if (!lightbox || lightbox.mediaKind !== "image") {
+      setLoadingHd(false);
+      return;
+    }
+    if (hdUrls[lightbox.attachmentId]) {
+      setLoadingHd(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingHd(true);
+    void readAttachmentPreview(sessionId, lightbox).then((url) => {
+      if (cancelled) return;
+      if (url) {
+        setHdUrls((prev) => ({ ...prev, [lightbox.attachmentId]: url }));
+      }
+      setLoadingHd(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [lightbox, sessionId, hdUrls]);
+
+  const lightboxSrc = lightbox ? (hdUrls[lightbox.attachmentId] ?? lightbox.previewUrl) : undefined;
+
   return (
     <>
       <div className="msg-attachments" aria-label="消息附件">
-        {attachments.map((att) =>
-          att.mediaKind === "image" ? (
+        {attachments.map((att) => {
+          const thumbSrc = att.previewUrl ?? hdUrls[att.attachmentId];
+          return att.mediaKind === "image" ? (
             <button
               key={att.attachmentId}
               type="button"
               className="msg-att-img-btn"
-              title={`${att.displayName}${att.dimensions ? ` (${att.dimensions.width}×${att.dimensions.height})` : ""}`}
-              onClick={() => att.previewUrl && setLightbox(att)}
+              title={`${att.displayName}${att.dimensions ? ` (${att.dimensions.width}×${att.dimensions.height})` : ""} · 点击查看大图`}
+              onClick={() => setLightbox(att)}
             >
-              {att.previewUrl ? (
-                <img src={att.previewUrl} alt={att.displayName} className="msg-att-thumb" />
+              {thumbSrc ? (
+                <img src={thumbSrc} alt={att.displayName} className="msg-att-thumb" />
               ) : (
                 <span className="msg-att-thumb-fallback">🖼 {att.displayName}</span>
               )}
@@ -843,10 +904,10 @@ function MessageAttachments({ attachments }: { attachments: StagedAttachmentRef[
             <span key={att.attachmentId} className="msg-att-file-pill" title={att.displayName}>
               📎 {att.displayName}
             </span>
-          ),
-        )}
+          );
+        })}
       </div>
-      {lightbox?.previewUrl && (
+      {lightbox && (
         <div
           className="att-lightbox"
           role="dialog"
@@ -855,9 +916,17 @@ function MessageAttachments({ attachments }: { attachments: StagedAttachmentRef[
           onClick={() => setLightbox(null)}
         >
           <div className="att-lightbox-inner" onClick={(e) => e.stopPropagation()}>
-            <img src={lightbox.previewUrl} alt={lightbox.displayName} className="att-lightbox-img" />
+            {lightboxSrc ? (
+              <img src={lightboxSrc} alt={lightbox.displayName} className="att-lightbox-img" />
+            ) : (
+              <div className="att-lightbox-loading">{loadingHd ? "正在加载原图…" : "原图不可用（可能已被清理）"}</div>
+            )}
             <div className="att-lightbox-bar">
-              <span>{lightbox.displayName}</span>
+              <span>
+                {lightbox.displayName}
+                {lightbox.dimensions ? ` · ${lightbox.dimensions.width}×${lightbox.dimensions.height}` : ""}
+                {loadingHd ? " · 加载原图中…" : ""}
+              </span>
               <button type="button" className="ghost" onClick={() => setLightbox(null)}>
                 关闭
               </button>
@@ -870,12 +939,69 @@ function MessageAttachments({ attachments }: { attachments: StagedAttachmentRef[
 }
 
 function MessageParts({ parts }: { parts: MessageContentPart[] }) {
+  const [viewingLongText, setViewingLongText] = useState<{
+    label: string;
+    text: string;
+    charCount: number;
+    lineCount: number;
+  } | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!viewingLongText) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setViewingLongText(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [viewingLongText]);
+
+  const copyLongText = async () => {
+    if (!viewingLongText) return;
+    try {
+      await navigator.clipboard?.writeText(viewingLongText.text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // 剪贴板不可用时静默忽略
+    }
+  };
+
   return (
     <>
-      {parts.map((part, index) =>
-        part.type === "text" ? (
-          <span key={index}>{part.text}</span>
-        ) : (
+      {parts.map((part, index) => {
+        if (part.type === "text") {
+          return <span key={index}>{part.text}</span>;
+        }
+        if (part.kind === "long_text" && part.payload.kind === "long_text") {
+          const text = part.payload.text;
+          const meta = longTextMeta(text, part.payload.charCount);
+          const displayLabel = part.label || (meta.snippet
+            ? `长文本「${meta.snippet}」${meta.charCount}字·${meta.lineCount}行`
+            : `长文本 ${meta.charCount}字·${meta.lineCount}行`);
+          return (
+            <button
+              key={`${part.refId}-${index}`}
+              type="button"
+              className="ref-token ref-token-long_text ref-token-clickable"
+              data-reference-token="true"
+              title="点击查看长文本全文"
+              onClick={() => {
+                setCopied(false);
+                setViewingLongText({
+                  label: displayLabel,
+                  text,
+                  charCount: meta.charCount,
+                  lineCount: meta.lineCount,
+                });
+              }}
+            >
+              <span className="ref-token-ico" aria-hidden="true">📄</span>
+              <span className="ref-token-text">{displayLabel}</span>
+            </button>
+          );
+        }
+        return (
           <span
             key={`${part.refId}-${index}`}
             className={`ref-token ref-token-${part.kind}`}
@@ -884,7 +1010,34 @@ function MessageParts({ parts }: { parts: MessageContentPart[] }) {
           >
             {part.label}
           </span>
-        ),
+        );
+      })}
+      {viewingLongText && (
+        <div
+          className="att-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label="查看长文本附件"
+          onClick={() => setViewingLongText(null)}
+        >
+          <div className="long-text-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="long-text-modal-hd">
+              <span className="long-text-modal-title">{viewingLongText.label}</span>
+              <span className="long-text-modal-meta">
+                {viewingLongText.charCount} 字 · {viewingLongText.lineCount} 行
+              </span>
+            </div>
+            <pre className="long-text-modal-body">{viewingLongText.text}</pre>
+            <div className="long-text-modal-ft">
+              <button type="button" className="ghost" onClick={() => void copyLongText()}>
+                {copied ? "已复制" : "复制全文"}
+              </button>
+              <button type="button" className="ghost" onClick={() => setViewingLongText(null)}>
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </>
   );

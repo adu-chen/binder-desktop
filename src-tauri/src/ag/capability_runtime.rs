@@ -860,6 +860,7 @@ mod tests {
                     streaming: None,
                     error: None,
                     segments: None,
+                    attachments: None,
                 },
                 assistant_message: None,
                 tool_summaries: vec![],

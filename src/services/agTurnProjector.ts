@@ -17,7 +17,7 @@ import { parseStructuredBlockEditPayload } from "./edBlockOps";
 import { parseTableEditPayload, summarizeTableOperation, type TableEditPayload } from "./edTableOps";
 import { parseImageDiffSnapshotProjection, parseImageEditPayload, type ImageEditPayload, type ImageOperation } from "./edImageOps";
 import { projectDocumentMediaDisplaySrc } from "./docService";
-import type { MessageContentPart } from "./referencePayload";
+import type { MessageContentPart, StagedAttachmentRef } from "./referencePayload";
 import type { DiffProjectionDto } from "../types/diffProjection";
 
 // Accept only the safe versioned projection; never spread opaque error objects into history.
@@ -172,6 +172,8 @@ export interface PersistedChatMessage {
   role: "user" | "assistant";
   content: string;
   parts?: MessageContentPart[];
+  /** 多模态暂存附件轻量句柄列表（BR-REF-DATA-005 / TERM-REF-006）：重启恢复已发送消息附件。 */
+  attachments?: StagedAttachmentRef[];
   streaming?: boolean;
   error?: boolean;
   /** 回合内消息片段（TERM-AG-011 · BR-AG-UI-001）：additive，恢复时重建时序交错。 */
@@ -263,6 +265,7 @@ export function serializeMessage(message: ChatMessage | PersistedChatMessage): P
     role: message.role,
     content: message.content,
     parts: message.parts,
+    ...(message.attachments?.length ? { attachments: message.attachments } : {}),
     streaming: false,
     error: message.error,
     segments: message.segments,
@@ -278,6 +281,7 @@ export function messageFromPersisted(message: PersistedChatMessage, turn: AgentT
     role: message.role,
     content: message.content,
     parts: message.parts,
+    ...(message.attachments?.length ? { attachments: message.attachments } : {}),
     streaming: false,
     error: message.error,
     turnId: turn.turn_id,

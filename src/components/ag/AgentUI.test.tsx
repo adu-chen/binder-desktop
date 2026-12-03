@@ -2245,4 +2245,38 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
     modelStore.setCapabilityPref("agentEdit", { mode: "followGlobal" });
     modelStore.removeModel("openai/text-only-byok");
   });
+
+  // covers: BR-REF-DATA-003, BR-REF-DATA-004
+  // 发送后的长文本引用支持展示首行摘要与字数/行数，且点击可打开弹窗查看完整原文。
+  it("已发送消息中的 long_text 引用点击可展开弹窗查看全文", () => {
+    const active = agStore.getSnapshot().sessions[0];
+    const fullText = `第一行摘要标题\n第二行正文内容\n${"补充说明".repeat(150)}`;
+    agStore.pushMessage(active.id, {
+      id: "msg-long-1",
+      role: "user",
+      content: "请帮我总结",
+      parts: [
+        { type: "text", text: "请帮我总结 " },
+        {
+          type: "reference",
+          refId: "ref-long-1",
+          kind: "long_text",
+          label: `长文本「第一行摘要标题」${fullText.length}字·3行`,
+          payload: { kind: "long_text", text: fullText, charCount: fullText.length },
+        },
+      ],
+    });
+
+    render(<MessageList />);
+    const tokenBtn = screen.getByRole("button", { name: /长文本「第一行摘要标题」/ });
+    fireEvent.click(tokenBtn);
+
+    const dialog = screen.getByRole("dialog", { name: "查看长文本附件" });
+    expect(dialog.textContent).toContain("第一行摘要标题");
+    expect(dialog.textContent).toContain(`${fullText.length} 字 · 3 行`);
+    expect(dialog.textContent).toContain("第二行正文内容");
+
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    expect(screen.queryByRole("dialog", { name: "查看长文本附件" })).toBeNull();
+  });
 });

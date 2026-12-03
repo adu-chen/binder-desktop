@@ -393,6 +393,21 @@ export function makeReferenceToken(payload: ReferencePayload): ReferenceTokenAtt
   };
 }
 
+export function longTextMeta(text: string, charCount?: number): {
+  charCount: number;
+  lineCount: number;
+  snippet: string;
+} {
+  const chars = charCount || text.length;
+  const lines = text ? text.split(/\r\n|\r|\n/) : [];
+  const firstNonEmpty = lines.map((line) => line.trim()).find(Boolean) ?? "";
+  return {
+    charCount: chars,
+    lineCount: Math.max(1, lines.length),
+    snippet: firstNonEmpty ? truncate(firstNonEmpty, 18) : "",
+  };
+}
+
 export function referenceLabel(payload: ReferencePayload): string {
   if (payload.label) return payload.label;
   switch (payload.kind) {
@@ -418,8 +433,12 @@ export function referenceLabel(payload: ReferencePayload): string {
       return `模板 ${truncate(payload.name, 22)}`;
     case "url":
       return payload.title ? `${payload.title} ${payload.url}` : payload.url;
-    case "long_text":
-      return `长文本 ${payload.charCount || payload.text.length}字`;
+    case "long_text": {
+      const meta = longTextMeta(payload.text, payload.charCount);
+      return meta.snippet
+        ? `长文本「${meta.snippet}」${meta.charCount}字·${meta.lineCount}行`
+        : `长文本 ${meta.charCount}字·${meta.lineCount}行`;
+    }
     case "file":
       return payload.path ? `文件 ${payload.name}（${payload.path}）` : `文件 ${payload.name}`;
   }

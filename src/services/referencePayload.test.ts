@@ -118,6 +118,16 @@ describe("referencePayload", () => {
       text: long,
       charCount: long.length,
     });
+
+    const multiLineLong = `产品需求评审纪要\n${"详细内容说明段落。".repeat(80)}`;
+    const token = makeReferenceToken({
+      kind: "long_text",
+      text: multiLineLong,
+      charCount: multiLineLong.length,
+    });
+    expect(token.label).toContain("长文本「产品需求评审纪要」");
+    expect(token.label).toContain(`${multiLineLong.length}字`);
+    expect(token.label).toContain("2行");
   });
 
   // covers: BR-REF-DATA-004

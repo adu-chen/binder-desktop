@@ -17,7 +17,9 @@ import {
 export const MAX_ATTACHMENTS_PER_TURN = 5;
 export const MAX_IMAGE_INPUT_BYTES = 12 * 1024 * 1024; // 前端允许 12 MiB 输入并按需缩放至 ≤ 4 MiB
 const MAX_IMAGE_LONG_EDGE = 2048;
-const THUMBNAIL_LONG_EDGE = 240;
+const THUMBNAIL_LONG_EDGE = 320;
+const HD_PREVIEW_CACHE_MAX = 40;
+const hdPreviewCache = new Map<string, string>();
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -68,7 +70,7 @@ async function prepareImagePayloads(file: File): Promise<{
     const h = img.naturalHeight || img.height;
     if (!w || !h) return { bytesBase64: rawBase64 };
 
-    // 生成轻量缩略图（≤ 240px 长边，供托盘与历史气泡快速渲染，避免 localStorage 膨胀）。
+    // 生成轻量缩略图（≤ 320px 长边，供托盘与历史气泡快速渲染，避免 localStorage 膨胀）。
     let previewUrl: string | undefined;
     const thumbScale = Math.min(1, THUMBNAIL_LONG_EDGE / Math.max(w, h));
     const thumbCanvas = document.createElement("canvas");
@@ -77,7 +79,7 @@ async function prepareImagePayloads(file: File): Promise<{
     const thumbCtx = thumbCanvas.getContext("2d");
     if (thumbCtx) {
       thumbCtx.drawImage(img, 0, 0, thumbCanvas.width, thumbCanvas.height);
-      previewUrl = thumbCanvas.toDataURL("image/jpeg", 0.72);
+      previewUrl = thumbCanvas.toDataURL("image/jpeg", 0.8);
     }
 
     // 大图按需等比缩放至长边 ≤ 2048px，降低视觉 Token 与网关带宽开销。
@@ -152,6 +154,38 @@ export async function unstageAttachment(
     return await invoke<boolean>("ag_unstage_attachment", { sessionId, attachmentId });
   } catch {
     return false;
+  }
+}
+
+/**
+ * 按需从后端私有暂存仓或工作区读取高清图片预览 Data URI（供 Lightbox 放大查看，不写 localStorage）。
+ */
+export async function readAttachmentPreview(
+  sessionId: string,
+  att: Pick<StagedAttachmentRef, "attachmentId" | "source" | "relPath" | "mediaKind">,
+): Promise<string | null> {
+  if (att.mediaKind !== "image") return null;
+  const cacheKey = `${sessionId}:${att.source}:${att.attachmentId}:${att.relPath ?? ""}`;
+  const cached = hdPreviewCache.get(cacheKey);
+  if (cached) return cached;
+  try {
+    const dataUrl = await invoke<string>("ag_read_attachment_preview", {
+      sessionId,
+      attachmentId: att.attachmentId,
+      source: att.source,
+      relPath: att.relPath ?? null,
+    });
+    if (typeof dataUrl === "string" && dataUrl.startsWith("data:image/")) {
+      if (hdPreviewCache.size >= HD_PREVIEW_CACHE_MAX) {
+        const oldest = hdPreviewCache.keys().next().value;
+        if (oldest !== undefined) hdPreviewCache.delete(oldest);
+      }
+      hdPreviewCache.set(cacheKey, dataUrl);
+      return dataUrl;
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 

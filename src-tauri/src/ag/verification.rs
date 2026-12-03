@@ -880,6 +880,7 @@ async fn verify_effect_port<R: tauri::Runtime>(
                         streaming: None,
                         error: None,
                         segments: None,
+                        attachments: None,
                     },
                     assistant_message: None,
                     tool_summaries: vec![],

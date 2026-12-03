@@ -629,6 +629,82 @@ fn sys_sync_ude_op_catalog(
     }))
 }
 
+#[cfg(target_os = "macos")]
+const MENU_EDIT_SELECT_ALL_ID: &str = "edit.select_all";
+
+/// macOS 菜单栏（与 Tauri 默认菜单结构对齐），仅将 Edit -> Select All（⌘A）从
+/// `PredefinedMenuItem::select_all` 替换为受控菜单项：AppKit 原生 `selectAll:` 会在
+/// 派发前拦截 ⌘A、绕过前端 `keydown` 并在分页 ProseMirror / 表格编辑器 / 预览面失效。
+/// 改为广播 `sys:menu-select-all` 后，由前端统一按当前焦点上下文执行全选。
+#[cfg(target_os = "macos")]
+fn build_macos_app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+
+    let app_name = app.package_info().name.clone();
+    let app_submenu = Submenu::with_items(
+        app,
+        app_name,
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::services(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::show_all(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::quit(app, None)?,
+        ],
+    )?;
+
+    let file_submenu = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[&PredefinedMenuItem::close_window(app, None)?],
+    )?;
+
+    let select_all_item = MenuItem::with_id(
+        app,
+        MENU_EDIT_SELECT_ALL_ID,
+        "Select All",
+        true,
+        Some("CmdOrCtrl+A"),
+    )?;
+    let edit_submenu = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &select_all_item,
+        ],
+    )?;
+
+    let window_submenu = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
+    )?;
+
+    Menu::with_items(
+        app,
+        &[&app_submenu, &file_submenu, &edit_submenu, &window_submenu],
+    )
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(ComponentSessions::default())
@@ -649,13 +725,29 @@ pub fn run() {
                 }
             }).build())
         .plugin(tauri_plugin_dialog::init())
+        .on_menu_event(|app, event| {
+            #[cfg(target_os = "macos")]
+            if event.id() == MENU_EDIT_SELECT_ALL_ID {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.emit("sys:menu-select-all", ());
+                } else {
+                    let _ = app.emit("sys:menu-select-all", ());
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        })
         .setup(|app| {
             clamp_initial_window_width(&app.handle());
             #[cfg(debug_assertions)]
             ag::dev_log::attach_app_handle(&app.handle());
             #[cfg(target_os = "macos")]
-            macos_exit_guard::install(&app.handle())
-                .map_err(std::io::Error::other)?;
+            {
+                let menu = build_macos_app_menu(&app.handle())?;
+                app.set_menu(menu)?;
+                macos_exit_guard::install(&app.handle())
+                    .map_err(std::io::Error::other)?;
+            }
             // workspace.db 与 doc-runtime 落应用数据目录（控制态与运行期工作目录，非用户正文；承 BR-SYS-PERSIST-001）。
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
@@ -721,6 +813,7 @@ pub fn run() {
             ag_start_turn,
             ag::attachments::ag_stage_attachment,
             ag::attachments::ag_unstage_attachment,
+            ag::attachments::ag_read_attachment_preview,
             ag::attachments::ag_probe_model_capabilities,
             ag::turn_runtime::ag_supply_context,
             ag_cancel_turn,

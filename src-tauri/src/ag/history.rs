@@ -55,6 +55,9 @@ pub struct PersistedChatMessage {
     /// 回合内消息片段（TERM-AG-011 · BR-AG-UI-001）：additive，旧记录缺省 → None（前端降级沉底）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub segments: Option<Vec<TurnSegment>>,
+    /// 多模态暂存附件轻量句柄列表（BR-REF-DATA-005 / TERM-REF-006）：additive，重启恢复已发送消息附件展示。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<crate::types::StagedAttachmentRef>>,
 }
 
 /// 回合内消息片段（TERM-AG-011）：text=流式累积正文 / tool=引用 ToolCall 摘要 / diff=引用 DiffRef。
@@ -623,6 +626,7 @@ mod tests {
                 streaming: None,
                 error: None,
                 segments: None,
+                attachments: None,
             },
             assistant_message: Some(PersistedChatMessage {
                 id: "a1".into(),
@@ -632,6 +636,7 @@ mod tests {
                 streaming: Some(false),
                 error: None,
                 segments: None,
+                attachments: None,
             }),
             tool_summaries: vec![ToolSummary {
                 id: "tc1".into(),
@@ -1039,5 +1044,45 @@ mod tests {
             )
             .unwrap();
         assert_eq!(event_count, 1);
+    }
+
+    // covers: BR-AG-PERSIST-001, BR-REF-DATA-005
+    #[test]
+    fn persisted_turn_preserves_user_message_attachments_roundtrip() {
+        let conn = fresh();
+        ensure_session(&conn, "ws1", "s1", "带图会话", "edit", 0, true).unwrap();
+        let mut p = payload("分析这张图片");
+        p.user_message.attachments = Some(vec![crate::types::StagedAttachmentRef {
+            attachment_id: "att_img123456789".into(),
+            source: "staged".into(),
+            media_kind: "image".into(),
+            display_name: "screen.png".into(),
+            mime_type: "image/png".into(),
+            byte_size: 4096,
+            sha256: "a".repeat(64),
+            rel_path: None,
+            dimensions: Some(crate::types::AttachmentDimensions {
+                width: 1920,
+                height: 1080,
+            }),
+            preview_url: Some("data:image/jpeg;base64,thumb".into()),
+        }]);
+        save_turn(&conn, "ws1", "s1", "t-img-1", None, "completed", &p).unwrap();
+
+        let loaded = list_turns(&conn, "ws1", "s1").unwrap();
+        assert_eq!(loaded.len(), 1);
+        let atts = loaded[0]
+            .payload
+            .user_message
+            .attachments
+            .as_ref()
+            .expect("attachments should survive persistence roundtrip");
+        assert_eq!(atts.len(), 1);
+        assert_eq!(atts[0].attachment_id, "att_img123456789");
+        assert_eq!(atts[0].display_name, "screen.png");
+        assert_eq!(
+            atts[0].dimensions.as_ref().map(|d| (d.width, d.height)),
+            Some((1920, 1080))
+        );
     }
 }

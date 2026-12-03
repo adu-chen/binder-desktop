@@ -554,6 +554,80 @@ pub(crate) fn ag_unstage_attachment(
     unstage_attachment_core(&workspace_id, &session_id, &attachment_id)
 }
 
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-005-QUERY-REF-REF-INJECT-004
+ * type:     QUERY
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-005
+ * term_ref: TERM-REF-006
+ * boundary: in=WorkspaceAndSessionWithAttachmentHandle | out=ImageDataUriPreviewString | effect=fs_read_only | does_not=exposeHostCachePathOrWriteIntoWorkspace
+ */
+/// 只读加载暂存图片或工作区图片的高清预览 Data URI（供 Lightbox 放大查看与重启恢复，绝不暴露宿主机绝对路径）。
+pub(crate) fn read_attachment_preview_core(
+    workspace_root: &Path,
+    workspace_id: &str,
+    session_id: &str,
+    attachment_id: &str,
+    source: &str,
+    rel_path: Option<&str>,
+) -> Result<String, IpcError> {
+    let stub = StagedAttachmentRef {
+        attachment_id: attachment_id.to_string(),
+        source: if source == "workspace" {
+            "workspace".to_string()
+        } else {
+            "staged".to_string()
+        },
+        media_kind: "image".to_string(),
+        display_name: attachment_id.to_string(),
+        mime_type: "image/png".to_string(),
+        byte_size: 0,
+        sha256: String::new(),
+        rel_path: rel_path.map(|s| s.to_string()),
+        dimensions: None,
+        preview_url: None,
+    };
+    let bytes = load_attachment_bytes(workspace_root, workspace_id, session_id, &stub)?;
+    let (mime, _) = detect_mime_and_dimensions(&bytes).ok_or_else(|| {
+        IpcError::new(
+            "AG_IMAGE_UNSUPPORTED_FORMAT",
+            "附件不是受支持的图片格式（仅支持 PNG/JPEG/WebP）",
+            false,
+            false,
+        )
+    })?;
+    Ok(format!("data:{mime};base64,{}", base64_encode(&bytes)))
+}
+
+#[tauri::command]
+pub(crate) fn ag_read_attachment_preview(
+    session_id: String,
+    attachment_id: String,
+    source: String,
+    rel_path: Option<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<String, IpcError> {
+    let (workspace_id, workspace_root) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| IpcError::new("WS_DB_BUSY", "数据库连接繁忙", true, false))?;
+        let ws = crate::workspace::lifecycle::active_workspace(&conn)
+            .map_err(|e| IpcError::new("WS_ACTIVE_FAILED", &e.to_string(), true, false))?
+            .ok_or_else(|| IpcError::new("WS_NO_ACTIVE", "无活动 workspace", false, false))?;
+        (ws.workspace_id, PathBuf::from(ws.root_path))
+    };
+    read_attachment_preview_core(
+        &workspace_root,
+        &workspace_id,
+        &session_id,
+        &attachment_id,
+        &source,
+        rel_path.as_deref(),
+    )
+}
+
 #[tauri::command]
 pub async fn ag_probe_model_capabilities(
     provider: String,
@@ -776,6 +850,55 @@ mod tests {
             )
             .unwrap();
         assert_eq!(timeline_count, 1);
+
+        cleanup_session_attachments(&ws_id, session_id);
+        let _ = std::fs::remove_dir_all(&ws_dir);
+    }
+
+    // covers: BR-REF-DATA-005
+    #[test]
+    fn read_attachment_preview_returns_data_uri_for_staged_and_workspace_images() {
+        let ws_dir = std::env::temp_dir().join(format!("binder-att-prv-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&ws_dir).unwrap();
+        let ws_id = format!("ws_prv_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let session_id = "sess_prv";
+
+        let png = sample_png_bytes();
+        let b64 = base64_encode(&png);
+        let staged = stage_attachment_core(
+            &ws_dir,
+            &ws_id,
+            session_id,
+            "hd.png",
+            Some(&b64),
+            None,
+            Some("data:image/jpeg;base64,tiny".to_string()),
+        )
+        .unwrap();
+
+        let preview = read_attachment_preview_core(
+            &ws_dir,
+            &ws_id,
+            session_id,
+            &staged.attachment_id,
+            "staged",
+            None,
+        )
+        .unwrap();
+        assert!(preview.starts_with("data:image/png;base64,"));
+        assert_eq!(preview, format!("data:image/png;base64,{b64}"));
+
+        // 不存在的附件必须返回 AG_ATTACHMENT_NOT_FOUND
+        let missing = read_attachment_preview_core(
+            &ws_dir,
+            &ws_id,
+            session_id,
+            "att_missing000",
+            "staged",
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(missing.code, "AG_ATTACHMENT_NOT_FOUND");
 
         cleanup_session_attachments(&ws_id, session_id);
         let _ = std::fs::remove_dir_all(&ws_dir);

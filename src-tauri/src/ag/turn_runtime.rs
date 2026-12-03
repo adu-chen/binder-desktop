@@ -1414,6 +1414,7 @@ pub(crate) async fn run_agent_turn_with_attachments<R: tauri::Runtime>(
                 streaming: None,
                 error: None,
                 segments: None,
+                attachments: (!attachments.is_empty()).then(|| attachments.clone()),
             },
             assistant_message: None,
             tool_summaries: Vec::new(),
