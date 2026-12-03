@@ -551,6 +551,36 @@ fn safe_tool_receipt_summary(
     }
 }
 
+/// 仅对零敏感内容的结构化前端交互卡片载荷（`invoke_action` 的 `interactiveCard` 与 `present_deliverables` 清单）
+/// 透传安全 JSON 至前端 `ToolResult.result`，其余工具仍保持 `safe_tool_receipt_summary` 脱敏摘要。
+fn safe_ui_card_result_payload(tool_name: &str, success: bool, raw_result: &str) -> Option<String> {
+    if !success {
+        return None;
+    }
+    match tool_name {
+        "invoke_action" => {
+            let parsed: serde_json::Value = serde_json::from_str(raw_result).ok()?;
+            let card = parsed
+                .pointer("/payload/interactiveCard")
+                .or_else(|| parsed.get("interactiveCard"))
+                .filter(|v| v.is_object())?;
+            serde_json::to_string(&serde_json::json!({
+                "interactiveCard": card,
+            }))
+            .ok()
+        }
+        "present_deliverables" => {
+            let parsed: serde_json::Value = serde_json::from_str(raw_result).ok()?;
+            if parsed.get("deliverables").is_some() || parsed.get("items").is_some() {
+                Some(raw_result.to_string())
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn tool_is_visible_in_manifest(tools: &serde_json::Value, tool_name: &str) -> bool {
     tools.as_array().is_some_and(|definitions| {
         definitions.iter().any(|definition| {
@@ -1018,13 +1048,16 @@ fn record_tool_result(
         AgTurnEventPayload::ToolResult {
             tool_call_id: facts.tool_call_id.to_string(),
             tool_name: facts.tool_name.to_string(),
-            result: facts.context_failure_summary.unwrap_or_else(|| {
-                safe_tool_receipt_summary(
-                    facts.tool_name,
-                    facts.validation_allows_execution,
-                    facts.success,
-                )
-            }),
+            result: facts
+                .context_failure_summary
+                .or_else(|| safe_ui_card_result_payload(facts.tool_name, facts.success, facts.result))
+                .unwrap_or_else(|| {
+                    safe_tool_receipt_summary(
+                        facts.tool_name,
+                        facts.validation_allows_execution,
+                        facts.success,
+                    )
+                }),
             success: facts.success,
             evidence_ids: evidence_ids.clone(),
             execution_receipt: Some(execution_receipt.clone()),
@@ -3391,6 +3424,28 @@ mod tests {
             safe_tool_receipt_summary("read_doc", true, false),
             "read_doc 执行失败"
         );
+        // 交互式卡片仅透传安全 interactiveCard 对象，绝不透传普通工具或非卡片字段
+        let card_raw = serde_json::json!({
+            "ok": true,
+            "outcomeKind": "interactive_card",
+            "payload": {
+                "interactiveCard": {
+                    "kind": "byok_setup",
+                    "defaultProvider": "deepseek",
+                    "defaultModel": "deepseek-chat"
+                },
+                "extraInternal": "should-not-leak"
+            }
+        })
+        .to_string();
+        let card_out = safe_ui_card_result_payload("invoke_action", true, &card_raw)
+            .expect("invoke_action interactiveCard 应透传至前端");
+        let card_val: serde_json::Value = serde_json::from_str(&card_out).unwrap();
+        assert_eq!(card_val["interactiveCard"]["kind"], "byok_setup");
+        assert_eq!(card_val["interactiveCard"]["defaultProvider"], "deepseek");
+        assert!(!card_out.contains("should-not-leak"));
+        assert!(safe_ui_card_result_payload("invoke_action", false, &card_raw).is_none());
+        assert!(safe_ui_card_result_payload("read_doc", true, &card_raw).is_none());
     }
 
     // covers: BR-AG-DATA-004, BR-AG-OBS-001
