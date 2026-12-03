@@ -475,6 +475,25 @@ fn score_action(
     if domain_filtered && score > 0 {
         score += 10;
     }
+
+    // 结构性层级偏置：字面命中时，专用可闭环动作优先于通用弹窗/导览容器与 GuideOnly 占位，
+    // 避免旧占位或粗粒度容器凭关键词抢占专用轻量入口。
+    if score > 0 {
+        match spec.runtime {
+            ActionRuntime::GuideOnly => {
+                score = score.saturating_sub(10).max(1);
+            }
+            ActionRuntime::FrontendUi
+                if matches!(
+                    spec.action_id.as_str(),
+                    "ui.modal.open" | "ui.guide.spotlight"
+                ) => {}
+            ActionRuntime::BackendRust | ActionRuntime::FrontendUi => {
+                score += 15;
+            }
+        }
+    }
+
     score
 }
 

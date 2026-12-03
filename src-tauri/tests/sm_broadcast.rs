@@ -377,8 +377,8 @@ async fn action_engine_v2_end_to_end_red_team_and_nfr_benchmarks() {
     let read_ctx = AgentReadContext::new(&dir, vec![]).unwrap();
     let action_hub = app.handle().state::<ActionRegistryHub>();
 
-    // 验证前后端 18 项 FrontendUi 动作（17 命令 + spotlight）完整登记
-    assert_eq!(FRONTEND_UI_ACTION_IDS.len(), 18);
+    // 验证前后端 19 项 FrontendUi 动作（18 命令 + spotlight）完整登记
+    assert_eq!(FRONTEND_UI_ACTION_IDS.len(), 19);
 
     // 同步前端挂载状态：仅挂载 ui.view.setRuler，故意不挂载 ui.modal.open
     action_hub.sync_ui_availability(UiActionAvailabilitySyncV1 {
@@ -454,7 +454,7 @@ async fn action_engine_v2_end_to_end_red_team_and_nfr_benchmarks() {
         &exec_invoke_action(
             Some(app.handle()),
             &rt,
-            &json!({ "action_id": "system.model_config", "params": {} }),
+            &json!({ "action_id": "system.account_portal", "params": {} }),
         )
         .await
         .unwrap(),

@@ -132,6 +132,7 @@ export const MessageFlow = memo(function MessageFlow({
 const ToolCallGroup = memo(function ToolCallGroup({ tools }: { tools: ToolCallView[] }) {
   const summary = summarizeToolGroup(tools);
   const [expanded, setExpanded] = useState(false);
+  const interactiveTools = tools.filter((t) => Boolean(t.interactiveCard));
 
   return (
     <div className={`toolgroup${summary.hasFailure ? " toolgroup-has-failure" : ""}`}>
@@ -147,6 +148,11 @@ const ToolCallGroup = memo(function ToolCallGroup({ tools }: { tools: ToolCallVi
         </span>
         <span className="toolgroup-status">{summary.statusHint}</span>
       </button>
+      {!expanded && interactiveTools.length > 0 && (
+        <div className="toolgroup-interactive">
+          {interactiveTools.map((t) => <ToolCallCard key={t.id} tool={t} />)}
+        </div>
+      )}
       {expanded && (
         <div className="toolgroup-list">
           {tools.map((t) => <ToolCallCard key={t.id} tool={t} />)}

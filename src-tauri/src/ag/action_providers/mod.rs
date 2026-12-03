@@ -315,8 +315,8 @@ impl ActionProvider for FrontendUiViewProvider {
             ),
             (
                 "ui.modal.open",
-                "受控打开工作台设置/导出/打印/页面设置/时间轴弹窗（仅打开，绝不代点确认）",
-                &["modal", "dialog", "弹窗", "打开设置", "打开导出", "打开打印", "页面设置", "时间轴"],
+                "打开完整功能弹窗或设置页（model_config=完整模型与密钥管理页、export=导出弹窗、print=打印、page_setup=页面设置、timeline=时间轴；仅在用户需要完整管理界面或无专用轻量动作时使用，绝不代点确认）",
+                &["modal", "dialog", "弹窗", "打开设置", "完整设置页", "打开导出", "打开打印", "页面设置", "时间轴"],
                 json!({
                     "type": "object",
                     "properties": {
@@ -329,7 +329,7 @@ impl ActionProvider for FrontendUiViewProvider {
             ),
             (
                 "ui.guide.spotlight",
-                "在界面上用 Spotlight 高亮导览目标控件或打开受控弹窗",
+                "在界面上用 Spotlight 高亮导览目标控件位置，可选顺带打开完整受控弹窗（仅指路与呈现，存在专用轻量动作时不滥用弹窗）",
                 &["spotlight", "highlight", "guide", "高亮", "导览", "指路", "在哪里"],
                 json!({
                     "type": "object",
@@ -1595,13 +1595,18 @@ impl ActionProvider for WorkspaceHistoryAndGuidanceProvider {
             ActionDomain::System,
             ActionRuntime::BackendRust,
             SideEffectTier::S0PureRead,
-            "在聊天信息流中弹出极简 BYOK 安全配置卡片（仅需用户输入密钥，默认预填服务商与推荐模型，提交后自动测试连通性）。若用户在聊天消息里误发了明文 API Key，严禁读取或代填该密钥，须声明已无视并调用本动作递出安全卡片。",
+            "在聊天信息流中弹出极简 API Key 安全配置卡片（配置/接入/更新自定义模型密钥的默认轻量入口，提交后自动测试连通性）。若用户在聊天中误发了明文密钥，严禁读取或代填，须声明已无视并直接递出此卡。",
             &[
                 "byok",
+                "model",
                 "setup",
                 "configure",
                 "api key",
+                "密钥",
+                "模型",
+                "模型配置",
                 "配置模型",
+                "设置模型",
                 "接入模型",
                 "填写密钥",
                 "配置byok",
@@ -1720,20 +1725,7 @@ impl ActionProvider for WorkspaceHistoryAndGuidanceProvider {
             }),
         )?;
 
-        // 4c. 受保护系统域（GuideOnly：让 Agent 准确知道软件功能位置与锚点，绝不越权执行）
-        registry.register_guide_only(make_spec(
-            "system.model_config",
-            ActionDomain::System,
-            ActionRuntime::GuideOnly,
-            SideEffectTier::S0PureRead,
-            "配置 AI 模型、切换默认模型或管理 BYOK API 密钥（用户自主操作，可高亮引导打开模型设置）",
-            &["model", "byok", "api key", "密钥", "模型配置", "切换模型", "设置"],
-            json!({ "type": "object", "properties": {} }),
-            None,
-            Some("nav-settings-btn"),
-            5_000,
-        ))?;
-
+        // 4c. 受保护系统域（GuideOnly：仅保留无可执行动作的受保护域，避免与已落地的轻量动作竞争）
         registry.register_guide_only(make_spec(
             "system.account_portal",
             ActionDomain::System,
@@ -1816,13 +1808,30 @@ mod tests {
             timeline_hits
         );
 
-        let (guide_hits, _) = hub.discover("修改API密钥", None, true, 5);
+        let (guide_hits, _) = hub.discover("登录账号", None, true, 5);
         assert!(
             guide_hits
                 .iter()
-                .any(|e| e.action_id == "system.model_config" && e.policy_hint == "guide_only"),
-            "查询受保护设置应如实返回 GuideOnly 条目与锚点: {:?}",
+                .any(|e| e.action_id == "system.account_portal" && e.policy_hint == "guide_only"),
+            "查询受保护账号域应如实返回 GuideOnly 条目与锚点: {:?}",
             guide_hits
+        );
+
+        // 专用轻量动作优先于通用弹窗容器（保留 ui.modal.open 能力的同时消除路由误导）
+        for q in ["模型配置", "配置模型", "修改API密钥"] {
+            let (model_hits, _) = hub.discover(q, None, true, 5);
+            assert_eq!(
+                model_hits.first().map(|e| e.action_id.as_str()),
+                Some("system.byok_setup_card"),
+                "查询「{q}」应将 system.byok_setup_card 排在首位: {:?}",
+                model_hits
+            );
+        }
+        let (modal_hits, _) = hub.discover("打开完整设置页弹窗", None, true, 5);
+        assert!(
+            modal_hits.iter().any(|e| e.action_id == "ui.modal.open"),
+            "明确要求打开完整设置页弹窗时仍应保留 ui.modal.open 能力: {:?}",
+            modal_hits
         );
     }
 }

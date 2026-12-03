@@ -31,13 +31,13 @@ pub fn discover_actions_definition_json() -> Value {
         "type": "function",
         "function": {
             "name": "discover_actions",
-            "description": "按中英文关键词与领域检索 Binder 统一应用动作注册表（涵盖后端文档质检/草稿派生/导出/表格/计算/知识库/模板/时间轴与前端视图导览命令）。遇到常驻工具未直接覆盖的需求或用户询问软件功能时优先调用本工具查证实时可用动作、参数 Schema、副作用分级与挂载状态。",
+            "description": "按中英文关键词与领域检索 Binder 统一应用动作注册表（涵盖文档质检/草稿派生/导出/表格/计算/知识库/模板/时间轴、前端视图导览与模型配置/系统能力）。遇到常驻工具未直接覆盖的需求或用户询问软件功能时优先调用本工具查证实时可用动作、参数 Schema、副作用分级与挂载状态。",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "中英文检索关键词，如「导出pdf」「创建草稿」「标尺」「时间轴」「对比文档」「统计计算」「知识库」"
+                        "description": "中英文检索关键词，如「导出pdf」「创建草稿」「标尺」「时间轴」「模型配置」「统计计算」「知识库」"
                     },
                     "domain": {
                         "type": "string",
@@ -123,7 +123,7 @@ pub fn exec_discover_actions(hub: &ActionRegistryHub, args: &Value) -> Result<St
     let hint = if matches.is_empty() {
         "未在实时动作注册表中找到匹配项；可尝试更换更简短的中英文关键词或省略 domain 过滤，若确无对应能力请如实告知用户。".to_string()
     } else {
-        "请根据返回项的 paramsSchema 调用 invoke_action；若 policyHint 为 guide_only 请引导用户操作对应 uiAnchor；若 mounted 为 false 请先提示用户打开对应面板或文档。".to_string()
+        "请按用户需求粒度调用最匹配的 invoke_action：若同时命中专用轻量动作（如交互卡片/直接执行动作）与通用弹窗（ui.modal.open），默认优先专用动作，仅在用户需要完整管理界面时打开弹窗；若 policyHint 为 guide_only 请引导用户操作对应 uiAnchor；若 mounted 为 false 请先提示用户打开对应面板或文档。".to_string()
     };
 
     serde_json::to_string(&json!({

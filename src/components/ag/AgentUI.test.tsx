@@ -2181,6 +2181,41 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
     expect(uploaded[1]).toEqual({ provider: "deepseek", key: "sk-valid-test-key" });
   });
 
+  it("MessageFlow 多工具折叠组不隐藏 InteractiveCard：discover_actions + invoke_action(byok_setup) 默认折叠时极简配置卡直接可见", () => {
+    const msg: ChatMessage = {
+      id: "m-byok-group",
+      role: "assistant",
+      text: "请在下方安全卡片中粘贴 API Key。",
+      segments: [
+        { kind: "tool_call", toolId: "tc-discover" },
+        { kind: "tool_call", toolId: "tc-byok" },
+        { kind: "text", text: "请在下方安全卡片中粘贴 API Key。" },
+      ],
+      streaming: false,
+      createdAt: Date.now(),
+    };
+    const tools: ToolCallView[] = [
+      { id: "tc-discover", name: "discover_actions", state: "done", readonly: true },
+      {
+        id: "tc-byok",
+        name: "invoke_action",
+        state: "done",
+        readonly: true,
+        interactiveCard: {
+          kind: "byok_setup",
+          defaultProvider: "deepseek",
+          defaultModel: "deepseek-chat",
+          userPastedKeyInChat: false,
+          note: "密钥直通服务端，不进入聊天记录。",
+        },
+      },
+    ];
+    render(<MessageFlow message={msg} toolCalls={tools} diffs={[]} />);
+    // 默认折叠态下，极简配置卡直接可见且可交互
+    expect(screen.getByLabelText("API Key")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "确认并测试连通" })).toBeTruthy();
+  });
+
   // covers: BR-REF-DATA-005, BR-AG-DATA-019, BR-AG-DATA-020
   it("Composer 附件托盘支持图片缩略图、非视觉模型前置拦截与一键切换发送，MessageList 渲染附件缩略图", async () => {
     const active = agStore.getSnapshot().sessions[0];
