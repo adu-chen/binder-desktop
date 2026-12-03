@@ -73,6 +73,7 @@ pub const FRONTEND_UI_ACTION_IDS: &[&str] = &[
     "ui.view.setZoom",
     "ui.view.switchMode",
     "ui.modal.open",
+    "ui.model.select",
     "ui.guide.spotlight",
 ];
 
@@ -333,6 +334,20 @@ impl ActionProvider for FrontendUiViewProvider {
                 }),
                 Some(json!({ "targetId": "nav-timeline-btn", "label": "点击这里打开工作区时间轴" })),
                 Some("workbench-root"),
+            ),
+            (
+                "ui.model.select",
+                "切换当前对话使用的已配置 AI 模型（纯前端偏好切换，不涉及密钥；支持按 provider 或 model 名称匹配）",
+                &["model", "switch model", "select model", "切换模型", "换个模型", "用claude", "用deepseek", "用openai"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "provider": { "type": "string", "description": "可选服务商（如 deepseek/openai/anthropic/gemini）" },
+                        "model": { "type": "string", "description": "可选模型 ID 或名称关键词（如 deepseek-chat / gpt-4o）" }
+                    }
+                }),
+                Some(json!({ "provider": "deepseek", "model": "deepseek-chat" })),
+                Some("workbench-agent"),
             ),
         ];
 
@@ -1171,6 +1186,49 @@ impl ActionProvider for LocalAssetsReadProvider {
             }),
         )?;
 
+        // 7. kb.list (S0_PureRead — 列出当前工作区全部本地知识库条目元信息)
+        registry.register_s0(
+            make_spec(
+                "kb.list",
+                ActionDomain::Asset,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "列出当前工作区本地知识库中的所有已沉淀条目（返回条目 ID、来源与分类）",
+                &["kb list", "knowledge list", "知识库列表", "查看知识库", "已收录知识"],
+                json!({ "type": "object", "properties": {} }),
+                None,
+                None,
+                5_000,
+            ),
+            Arc::new(|handle, _params| {
+                let ws_id = handle.workspace_id().to_string();
+                let rows = handle.query_db(|conn| {
+                    crate::kb::store::list_for_management(conn, &ws_id).map_err(|e| {
+                        IpcError::new(
+                            "KB_LIST_FAILED",
+                            &format!("列出知识库条目失败: {e}"),
+                            true,
+                            false,
+                        )
+                    })
+                })?;
+                let items: Vec<Value> = rows
+                    .into_iter()
+                    .map(|(entry_id, source_ref, organization)| {
+                        json!({
+                            "entryId": entry_id,
+                            "sourceRef": source_ref,
+                            "organization": organization,
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "count": items.len(),
+                    "entries": items,
+                }))
+            }),
+        )?;
+
         Ok(())
     }
 }
@@ -1279,6 +1337,91 @@ impl ActionProvider for WorkspaceHistoryAndGuidanceProvider {
                     "relPath": rel_path,
                     "count": nodes.len(),
                     "nodes": nodes,
+                }))
+            }),
+        )?;
+
+        // 2b. ws.preview_timeline_node (S0_PureRead — 只读预览指定时间轴节点的历史快照内容)
+        registry.register_s0(
+            make_spec(
+                "ws.preview_timeline_node",
+                ActionDomain::History,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "只读预览文档时间轴上某一历史节点的快照内容（支持纯文本/Markdown 与 DOCX 文本提取，绝不修改当前文档）",
+                &["timeline preview", "snapshot preview", "预览历史版本", "查看快照", "时间轴内容"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "entryId": { "type": "string", "description": "从 ws.list_timeline 获取的节点 entry_id" },
+                        "maxChars": { "type": "integer", "description": "可选最大返回字符数，默认 4000" }
+                    },
+                    "required": ["entryId"]
+                }),
+                Some(json!({ "entryId": "tl-123" })),
+                Some("nav-timeline-btn"),
+                8_000,
+            ),
+            Arc::new(|handle, params| {
+                let entry_id = params
+                    .get("entryId")
+                    .or_else(|| params.get("entry_id"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| IpcError::new("WS_ENTRY_ID_REQUIRED", "缺少 entryId 参数", false, false))?;
+                let max_chars = params
+                    .get("maxChars")
+                    .and_then(Value::as_u64)
+                    .map(|n| (n as usize).clamp(200, 16_000))
+                    .unwrap_or(4_000);
+                let bytes = handle.query_db(|conn| crate::workspace::timeline::preview_node(conn, entry_id))?;
+                let raw_text = if bytes.starts_with(b"PK\x03\x04") {
+                    crate::doc::native_docx::extract_plain_text_from_bytes(&bytes)
+                        .unwrap_or_else(|_| format!("[二进制快照，共 {} 字节]", bytes.len()))
+                } else {
+                    String::from_utf8_lossy(&bytes).into_owned()
+                };
+                let total_chars = raw_text.chars().count();
+                let preview: String = raw_text.chars().take(max_chars).collect();
+                Ok(json!({
+                    "entryId": entry_id,
+                    "sizeBytes": bytes.len(),
+                    "totalChars": total_chars,
+                    "truncated": total_chars > max_chars,
+                    "preview": preview,
+                }))
+            }),
+        )?;
+
+        // 2c. ws.list_workspaces (S0_PureRead — 查询当前已登记的工作区列表)
+        registry.register_s0(
+            make_spec(
+                "ws.list_workspaces",
+                ActionDomain::Workspace,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "只读列出本机已登记的工作区清单（包含工作区名称与根目录路径）",
+                &["workspaces", "list workspaces", "工作区列表", "所有项目", "查看工作区"],
+                json!({ "type": "object", "properties": {} }),
+                None,
+                None,
+                5_000,
+            ),
+            Arc::new(|handle, _params| {
+                let workspaces = handle.query_db(|conn| {
+                    crate::workspace::lifecycle::list_workspaces(conn).map_err(|e| {
+                        IpcError::new(
+                            "WS_LIST_FAILED",
+                            &format!("列出工作区失败: {e}"),
+                            true,
+                            false,
+                        )
+                    })
+                })?;
+                Ok(json!({
+                    "count": workspaces.len(),
+                    "workspaces": workspaces,
                 }))
             }),
         )?;
@@ -1468,7 +1611,7 @@ impl ActionProvider for WorkspaceHistoryAndGuidanceProvider {
             &["account", "login", "logout", "账号", "登录", "退出登录", "账户"],
             json!({ "type": "object", "properties": {} }),
             None,
-            Some("nav-account-btn"),
+            Some("nav-settings-btn"),
             5_000,
         ))?;
 
@@ -1481,7 +1624,7 @@ impl ActionProvider for WorkspaceHistoryAndGuidanceProvider {
             &["subscription", "billing", "plan", "quota", "订阅", "计费", "额度", "升级会员"],
             json!({ "type": "object", "properties": {} }),
             None,
-            Some("nav-account-btn"),
+            Some("nav-settings-btn"),
             5_000,
         ))?;
 
@@ -1518,10 +1661,10 @@ mod tests {
             hub.total_registered()
         );
 
-        let (export_hits, _) = hub.discover("导出pdf", None, true, 5);
+        let (export_hits, _) = hub.discover("导出docx", None, true, 5);
         assert!(
             export_hits.iter().any(|e| e.action_id == "prv.export"),
-            "查询「导出pdf」应命中 prv.export: {:?}",
+            "查询「导出docx」应命中 prv.export: {:?}",
             export_hits
         );
 

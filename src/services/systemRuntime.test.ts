@@ -521,6 +521,11 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     expect(edViewPrefsStore.getPrefs("docs/guide.docx").zoom).toBe(1.2);
     expect(getUiFeedbackSnapshot().toast?.message).toContain("120%");
 
+    // ui.model.select 不存在模型诚实报错，存在模型正常切换
+    const missingModel = await executeUiCommand("ui.model.select", { provider: "nonexistent", model: "ghost-1" });
+    expect(missingModel.ok).toBe(false);
+    expect(missingModel.error?.code).toBe("UI_MODEL_NOT_FOUND");
+
     // 脏态标签禁止被 ui.tabs.closeClean 自动关闭
     edStore.setTabState("docs/guide.docx", "dirty");
     const dirtyClose = await executeUiCommand("ui.tabs.closeClean", { path: "docs/guide.docx" });
@@ -620,9 +625,10 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     registerUiCommandHandler("ui.panel.switch", () => ({ switched: true }));
     const payload = await syncUiActionAvailabilityNow();
 
-    expect(ALLOWED_UI_VIEW_COMMANDS).toHaveLength(17);
+    expect(ALLOWED_UI_VIEW_COMMANDS).toHaveLength(18);
     expect(payload.mountedActionIds).toContain("ui.panel.switch");
     expect(payload.mountedActionIds).toContain("ui.view.setRuler");
+    expect(payload.mountedActionIds).toContain("ui.model.select");
     expect(payload.mountedActionIds).toContain("ui.guide.spotlight");
     expect(payload.mountedAnchors).toContain("nav-timeline-btn");
     expect(vi.mocked(invoke)).toHaveBeenCalledWith("sys_sync_ui_action_availability", {

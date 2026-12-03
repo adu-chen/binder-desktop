@@ -10,6 +10,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { edStore, isDirtyTabState } from "../store/edStore";
 import { edViewPrefsStore } from "../store/edViewPrefsStore";
 import { layoutStore } from "../store/layoutStore";
+import { modelKey, modelStore } from "../store/modelStore";
 import { tabsStore } from "../store/tabsStore";
 
 export const ALLOWED_UI_VIEW_COMMANDS = [
@@ -30,6 +31,7 @@ export const ALLOWED_UI_VIEW_COMMANDS = [
   "ui.view.setZoom",
   "ui.view.switchMode",
   "ui.modal.open",
+  "ui.model.select",
 ] as const;
 
 export type UiViewCommandId = (typeof ALLOWED_UI_VIEW_COMMANDS)[number];
@@ -61,6 +63,7 @@ const feedbackListeners = new Set<() => void>();
 let feedbackSeq = 0;
 let feedbackState: UiFeedbackState = { toast: null, spotlight: null };
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let spotlightTimer: ReturnType<typeof setTimeout> | null = null;
 
 function emitFeedback(): void {
   for (const listener of feedbackListeners) listener();
@@ -102,22 +105,44 @@ export function dismissUiAgentToast(): void {
   emitFeedback();
 }
 
-export function triggerUiSpotlight(targetId: string, label?: string): void {
+export function triggerUiSpotlight(
+  targetId: string,
+  label?: string,
+  autoDismissMs?: number,
+): void {
   const cleanId = targetId.trim();
   if (!cleanId) return;
+  if (spotlightTimer) {
+    clearTimeout(spotlightTimer);
+    spotlightTimer = null;
+  }
   feedbackSeq += 1;
+  const currentId = feedbackSeq;
   feedbackState = {
     ...feedbackState,
     spotlight: {
-      id: feedbackSeq,
+      id: currentId,
       targetId: cleanId,
       label: label?.trim() || "Agent 导览位置",
     },
   };
   emitFeedback();
+  if (typeof autoDismissMs === "number" && autoDismissMs > 0) {
+    spotlightTimer = setTimeout(() => {
+      if (feedbackState.spotlight?.id === currentId) {
+        feedbackState = { ...feedbackState, spotlight: null };
+        emitFeedback();
+      }
+      spotlightTimer = null;
+    }, autoDismissMs);
+  }
 }
 
 export function dismissUiSpotlight(): void {
+  if (spotlightTimer) {
+    clearTimeout(spotlightTimer);
+    spotlightTimer = null;
+  }
   if (!feedbackState.spotlight) return;
   feedbackState = { ...feedbackState, spotlight: null };
   emitFeedback();
@@ -133,6 +158,7 @@ const BUILTIN_STORE_BACKED_COMMANDS: readonly UiViewCommandId[] = [
   "ui.view.setFormattingMarks",
   "ui.view.setDarkPage",
   "ui.view.setZoom",
+  "ui.model.select",
 ];
 
 let availabilitySyncRevision = 0;
@@ -384,6 +410,48 @@ export async function executeUiCommand(
       tabsStore.close(tab.id);
       showUiAgentToast(toastHint ?? `Agent 已关闭无未保存修改的标签：${tab.path}`);
       return { ok: true, result: { closedPath: tab.path } };
+    }
+    case "ui.model.select": {
+      const requestedModel = typeof params.model === "string" ? params.model.trim() : "";
+      const requestedProvider = typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
+      const snap = modelStore.getSnapshot();
+      const target = snap.models.find((m) => {
+        const key = modelKey(m);
+        if (requestedModel && (key === requestedModel || m.model === requestedModel)) return true;
+        if (requestedProvider && requestedModel) {
+          return m.provider.toLowerCase() === requestedProvider && m.model.toLowerCase().includes(requestedModel.toLowerCase());
+        }
+        if (requestedProvider && !requestedModel) {
+          return m.provider.toLowerCase() === requestedProvider;
+        }
+        if (requestedModel) {
+          return m.label.toLowerCase().includes(requestedModel.toLowerCase()) || m.model.toLowerCase().includes(requestedModel.toLowerCase());
+        }
+        return false;
+      });
+      if (!target) {
+        return {
+          ok: false,
+          error: {
+            code: "UI_MODEL_NOT_FOUND",
+            message: `未找到匹配的已配置模型（可用模型：${snap.models.map((m) => `${m.provider}:${m.model}`).join(", ")}）`,
+            retriable: false,
+            reauth_required: false,
+          },
+        };
+      }
+      const key = modelKey(target);
+      modelStore.select(key);
+      showUiAgentToast(toastHint ?? `已切换对话模型为：${target.label}`);
+      return {
+        ok: true,
+        result: {
+          selectedKey: key,
+          provider: target.provider,
+          model: target.model,
+          label: target.label,
+        },
+      };
     }
     case "ui.view.setRuler":
     case "ui.view.setGridlines":

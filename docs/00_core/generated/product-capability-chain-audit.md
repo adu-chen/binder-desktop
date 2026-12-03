@@ -24,18 +24,4 @@
 
 ## 重复候选与警告
 
-- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-EDIT-MARKDOWN-SAFE-SAVE）
-- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-EDIT-BDOCX-SUPPORTED-SUBSET）
-- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-OPEN-NATIVE-DOCX-PREVIEW）
-- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-WS-CREATE-RESOURCE）
-- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-WS-DELETE-FOLDER）
-- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-WS-SAVE-TIMELINE）
-- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-AG-MODEL-CONFIG）
-- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-PRV-CACHE-LOCAL-OPEN）
-- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-PRV-TOOLBAR-ADAPTIVE）
-- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-CTX-MENU-UNIFIED）
-- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-ED-SELECTION-PERSIST）
-- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-ED-SELECTION-DRAG）
-- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-EDIT-TOOLBAR-CONTEXTUAL）
-- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-EDIT-FONT-LOCAL-LIBRARY）
-- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-EDIT-HIGHLIGHT-BACKGROUND）
+- 无待确认候选。

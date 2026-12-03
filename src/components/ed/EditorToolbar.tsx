@@ -3111,7 +3111,7 @@ export function EditorToolbar({
   ];
   const showTextRibbon = isPlainText || isSourceView;
   return (
-    <div ref={toolbarRef} className="ed-toolbar ed-rb" role="toolbar" aria-label="编辑工具栏">
+    <div ref={toolbarRef} data-ui-target="editor-toolbar" className="ed-toolbar ed-rb" role="toolbar" aria-label="编辑工具栏">
       <div className="ed-rb-top">
         <div className="ed-rb-quick" aria-label="编辑器工具">
           <RibbonIconButton

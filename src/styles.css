@@ -13492,3 +13492,16 @@ div[data-type="callout"].ProseMirror-selectednode {
   border-radius: 4px;
   animation: edBlockLocatePulse 3.1s ease-out 1;
 }
+@keyframes uiSpotlightBreath {
+  0%, 100% {
+    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.28);
+    background-color: rgba(37, 99, 235, 0.1);
+  }
+  50% {
+    box-shadow: 0 0 0 9px rgba(37, 99, 235, 0.12);
+    background-color: rgba(37, 99, 235, 0.04);
+  }
+}
+.ui-spotlight-frame {
+  animation: uiSpotlightBreath 1.4s ease-in-out infinite;
+}

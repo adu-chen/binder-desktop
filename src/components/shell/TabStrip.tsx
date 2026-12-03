@@ -165,7 +165,7 @@ export function TabStrip() {
     : null;
 
   return (
-    <div className="tabstrip-wrap" data-tauri-drag-region>
+    <div className="tabstrip-wrap" data-ui-target="editor-tabs" data-tauri-drag-region>
       <div className="tabstrip" role="tablist" aria-label="文档标签" ref={stripRef} data-tauri-drag-region>
         {tabs.map((tab) => (
           <div

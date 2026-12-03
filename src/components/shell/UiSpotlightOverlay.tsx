@@ -27,15 +27,30 @@ export function UiSpotlightOverlay() {
       return;
     }
     const update = () => {
-      const el = document.querySelector(
-        `[data-ui-target="${CSS.escape ? CSS.escape(spotlight.targetId) : spotlight.targetId}"]`,
-      );
+      const escaped =
+        typeof CSS !== "undefined" && typeof CSS.escape === "function"
+          ? CSS.escape(spotlight.targetId)
+          : spotlight.targetId.replace(/"/g, '\\"');
+      const el =
+        document.querySelector(`[data-ui-target="${escaped}"]`) ??
+        document.querySelector(`[data-block-id="${escaped}"]`);
       setRect(el ? el.getBoundingClientRect() : null);
     };
     update();
+    // 平滑滚屏期间（约 700ms）通过 rAF 连续追踪目标块坐标，确保固定浮层框紧贴正文块不偏移
+    let rafId = 0;
+    const startedAt = performance.now();
+    const trackDuringScroll = () => {
+      update();
+      if (performance.now() - startedAt < 700) {
+        rafId = window.requestAnimationFrame(trackDuringScroll);
+      }
+    };
+    rafId = window.requestAnimationFrame(trackDuringScroll);
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
     return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
     };
@@ -91,6 +106,7 @@ export function UiSpotlightOverlay() {
       {spotlight && rect && (
         <div
           data-testid="ui-agent-spotlight"
+          className="ui-spotlight-frame"
           style={{
             position: "fixed",
             left: rect.left - 4,
@@ -98,8 +114,9 @@ export function UiSpotlightOverlay() {
             width: rect.width + 8,
             height: rect.height + 8,
             borderRadius: 8,
-            border: "2px solid var(--accent, #2563eb)",
-            boxShadow: "0 0 0 4px rgba(37,99,235,0.22)",
+            border: "2.5px solid var(--accent, #2563eb)",
+            background: "rgba(37, 99, 235, 0.08)",
+            boxShadow: "0 0 0 5px rgba(37, 99, 235, 0.24)",
             pointerEvents: "none",
             zIndex: 9400,
           }}
@@ -107,7 +124,9 @@ export function UiSpotlightOverlay() {
           <div
             style={{
               position: "absolute",
-              top: "calc(100% + 6px)",
+              ...(typeof window !== "undefined" && rect.bottom + 42 > window.innerHeight
+                ? { bottom: "calc(100% + 6px)" }
+                : { top: "calc(100% + 6px)" }),
               left: 0,
               pointerEvents: "auto",
               background: "var(--accent, #2563eb)",

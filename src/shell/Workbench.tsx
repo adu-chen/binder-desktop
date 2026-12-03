@@ -22,7 +22,7 @@ import { AgentPanel } from "../components/ag/AgentPanel";
 import { SettingsModal } from "../components/settings/SettingsModal";
 import { startSmListeners, stopSmListeners } from "../services/smListeners";
 import { startUiAgentBridge, stopUiAgentBridge } from "../services/uiAgentBridge";
-import { registerUiCommandHandler } from "../services/uiCommandRegistry";
+import { registerUiCommandHandler, triggerUiSpotlight } from "../services/uiCommandRegistry";
 import { onBinderEvent } from "../services/binderEvents";
 import { startUserInteractionLock, stopUserInteractionLock } from "../services/uiInteractionLock";
 import { registerWorkbenchSnapshotProvider } from "../services/uiSnapshot";
@@ -208,12 +208,19 @@ export function Workbench() {
         target.scrollIntoView({ block: "center", behavior: "smooth" });
       }
       if (highlight && target instanceof HTMLElement) {
-        target.classList.remove("ed-block-locate-pulse");
-        void target.offsetWidth;
-        target.classList.add("ed-block-locate-pulse");
-        window.setTimeout(() => {
-          target?.classList.remove("ed-block-locate-pulse");
-        }, 3200);
+        const spotlightId =
+          blockId || target.getAttribute("data-block-id")?.trim() || "";
+        if (spotlightId) {
+          // 改用独立 fixed 视口浮层（UiSpotlightOverlay）渲染高亮呼吸框，彻底避免 ProseMirror 重渲染剥离 class 或 overflow:hidden 裁剪
+          triggerUiSpotlight(spotlightId, "已定位到目标位置", 5000);
+        } else {
+          target.classList.remove("ed-block-locate-pulse");
+          void target.offsetWidth;
+          target.classList.add("ed-block-locate-pulse");
+          window.setTimeout(() => {
+            target?.classList.remove("ed-block-locate-pulse");
+          }, 3200);
+        }
       }
       return {
         scrolled: true,
@@ -375,6 +382,7 @@ export function Workbench() {
 
   return (
     <div
+      data-ui-target="workbench-root"
       className={
         "workbench" +
         (sideOnly ? " is-side-only" : "") +
@@ -439,7 +447,7 @@ export function Workbench() {
           onResize={(dx) => layoutStore.setSideW(layoutStore.getSnapshot().sideW + dx)}
           onReset={() => layoutStore.resetSide()}
         />}
-        <main id="workbench-editor" className="center" aria-hidden={!editorVisible}
+        <main id="workbench-editor" data-ui-target="editor-pane" className="center" aria-hidden={!editorVisible}
           style={editorVisible ? undefined : {
             ...hidePane, width: "max(1px, calc(100% - var(--rail-w) - var(--side-w) - var(--chat-w) - 2 * var(--gutter-w)))",
           }}>

@@ -890,7 +890,7 @@ export function FileTree({
     body = <p className="muted ftn-hint">workspace 为空（新增文件后点 ↻ 刷新）</p>;
   } else {
     body = (
-      <div className="filetree">
+      <div className="filetree" data-ui-target="file-tree">
         {tree.map((n) => (
           <FileTreeNode
             key={n.path}

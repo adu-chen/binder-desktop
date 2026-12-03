@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-28T19:13:24.468Z",
+  "generated_at": "2026-12-03T09:14:21.460Z",
   "summary": {
     "product_areas": 1,
     "journeys": 1,
@@ -72,6 +72,7 @@
         "system_validation": "pending",
         "release": "not_ready"
       },
+      "agent_exposure": "not_applicable",
       "capability_id": "CAP-DOCUMENT-RICH-EDIT",
       "capability_name": "编辑结构化文档内容",
       "capability_summary": "用户以适合格式的编辑模型修改文档内容，并在支持范围内安全保存。",
@@ -124,6 +125,7 @@
         "system_validation": "pending",
         "release": "not_ready"
       },
+      "agent_exposure": "not_applicable",
       "capability_id": "CAP-DOCUMENT-RICH-EDIT",
       "capability_name": "编辑结构化文档内容",
       "capability_summary": "用户以适合格式的编辑模型修改文档内容，并在支持范围内安全保存。",
@@ -176,6 +178,7 @@
         "system_validation": "pending",
         "release": "not_ready"
       },
+      "agent_exposure": "not_applicable",
       "capability_id": "CAP-DOCUMENT-RICH-EDIT",
       "capability_name": "编辑结构化文档内容",
       "capability_summary": "用户以适合格式的编辑模型修改文档内容，并在支持范围内安全保存。",
@@ -200,6 +203,11 @@
       "support": "supported",
       "side_effect": true,
       "canonical_chain": "DOC-CONVERT",
+      "agent_exposure": "action_registered",
+      "action_ids": [
+        "doc.open_ooxml_package",
+        "doc.save_ooxml_package"
+      ],
       "requirements": [
         "REQ-ED-001",
         "REQ-DOC-001",
@@ -270,6 +278,7 @@
       "operation": "preview_and_create_edit_draft",
       "support": "supported",
       "side_effect": false,
+      "agent_exposure": "guide_only",
       "requirements": [
         "REQ-DOC-001",
         "REQ-DOC-004"
@@ -377,6 +386,11 @@
         "system_validation": "blocked",
         "release": "not_ready"
       },
+      "agent_exposure": "action_registered",
+      "action_ids": [
+        "propose_edit",
+        "ui.editor.scrollTo"
+      ],
       "capability_id": "CAP-AGENT-DOCUMENT-EDIT",
       "capability_name": "代理提出受控文档修改",
       "capability_summary": "代理只生成可审阅修改建议，用户裁决后才允许进入保存链。",
@@ -450,6 +464,14 @@
         "system_validation": "blocked",
         "release": "not_ready"
       },
+      "agent_exposure": "action_registered",
+      "action_ids": [
+        "docx_inspect",
+        "docx_op_catalog",
+        "docx_edit",
+        "doc.check_quality",
+        "doc.create_draft"
+      ],
       "capability_id": "CAP-AGENT-DOCUMENT-EDIT",
       "capability_name": "代理提出受控文档修改",
       "capability_summary": "代理只生成可审阅修改建议，用户裁决后才允许进入保存链。",
@@ -509,6 +531,11 @@
         "system_validation": "pending",
         "release": "not_ready"
       },
+      "agent_exposure": "action_registered",
+      "action_ids": [
+        "plan_workspace_operation",
+        "ws.plan_operation"
+      ],
       "capability_id": "CAP-WORKSPACE-FILE-MANAGEMENT",
       "capability_name": "管理工作区文件与版本历史",
       "capability_summary": "用户在工作区内新建、删除文件与文件夹，并在保存时维护文档版本时间线；操作经 WS 文件系统边界。",
@@ -561,6 +588,11 @@
         "system_validation": "pending",
         "release": "not_ready"
       },
+      "agent_exposure": "action_registered",
+      "action_ids": [
+        "plan_workspace_operation",
+        "ws.plan_operation"
+      ],
       "capability_id": "CAP-WORKSPACE-FILE-MANAGEMENT",
       "capability_name": "管理工作区文件与版本历史",
       "capability_summary": "用户在工作区内新建、删除文件与文件夹，并在保存时维护文档版本时间线；操作经 WS 文件系统边界。",
@@ -613,6 +645,12 @@
         "system_validation": "pending",
         "release": "not_ready"
       },
+      "agent_exposure": "action_registered",
+      "action_ids": [
+        "ws.list_timeline",
+        "ws.preview_timeline_node",
+        "ws.list_operations"
+      ],
       "capability_id": "CAP-WORKSPACE-FILE-MANAGEMENT",
       "capability_name": "管理工作区文件与版本历史",
       "capability_summary": "用户在工作区内新建、删除文件与文件夹，并在保存时维护文档版本时间线；操作经 WS 文件系统边界。",
@@ -670,6 +708,13 @@
         "system_validation": "pending",
         "release": "not_ready"
       },
+      "agent_exposure": "action_registered",
+      "action_ids": [
+        "system.byok_setup_card",
+        "system.byok_test_connection",
+        "ui.model.select",
+        "system.model_config"
+      ],
       "capability_id": "CAP-AGENT-MODEL-CONFIG",
       "capability_name": "配置 Agent 模型与能力偏好",
       "capability_summary": "四类 agent 能力各自可独立配置模型；预设与 BYOK 模型来源分层呈现，调用按能力偏好解析，密钥不落客户端。",
@@ -729,6 +774,12 @@
         "system_validation": "pending",
         "release": "not_ready"
       },
+      "agent_exposure": "action_registered",
+      "action_ids": [
+        "prv.export",
+        "prv.list_open_apps",
+        "prv.open_external"
+      ],
       "capability_id": "CAP-PREVIEW-OUTPUT",
       "capability_name": "只读预览与输出",
       "capability_summary": "用户以只读表面预览工作区文档，预览可缓存本地打开、适配工具栏，并可打印导出。",
@@ -777,6 +828,7 @@
         "system_validation": "pending",
         "release": "not_ready"
       },
+      "agent_exposure": "not_applicable",
       "capability_id": "CAP-PREVIEW-OUTPUT",
       "capability_name": "只读预览与输出",
       "capability_summary": "用户以只读表面预览工作区文档，预览可缓存本地打开、适配工具栏，并可打印导出。",
@@ -824,6 +876,7 @@
         "system_validation": "pending",
         "release": "not_ready"
       },
+      "agent_exposure": "not_applicable",
       "capability_id": "CAP-SHELL-INTERACTION",
       "capability_name": "外壳交互与选区语义",
       "capability_summary": "统一的右键菜单入口与编辑器选区交互语义（失焦持久化、拖动不错位），提升编辑操作的确定性。",
@@ -849,6 +902,7 @@
       "operation": "persist_selection_on_blur",
       "support": "supported",
       "side_effect": false,
+      "agent_exposure": "not_applicable",
       "internal_source": "ED-SELECTION-PERSIST-01",
       "requirements": [
         "REQ-ED-006"
@@ -901,6 +955,7 @@
       "operation": "drag_selection_without_misplacement",
       "support": "supported",
       "side_effect": false,
+      "agent_exposure": "not_applicable",
       "internal_source": "ED-SELECTION-DRAG-01",
       "requirements": [
         "REQ-ED-006"
@@ -951,6 +1006,7 @@
       "operation": "contextual_toolbar_groups",
       "support": "supported",
       "side_effect": false,
+      "agent_exposure": "not_applicable",
       "internal_source": "ED-TOOLBAR-CONTEXTUAL-GROUPS-01",
       "requirements": [],
       "rules": [
@@ -1004,6 +1060,7 @@
       "operation": "local_font_library_sync",
       "support": "supported",
       "side_effect": false,
+      "agent_exposure": "not_applicable",
       "internal_source": "ED-FONT-LOCAL-LIBRARY-01",
       "requirements": [],
       "rules": [],
@@ -1053,6 +1110,7 @@
       "operation": "highlight_as_text_background",
       "support": "supported",
       "side_effect": false,
+      "agent_exposure": "not_applicable",
       "internal_source": "ED-HIGHLIGHT-BACKGROUND-01",
       "requirements": [],
       "rules": [],
@@ -1114,8 +1172,18 @@
         "doc.check_quality",
         "doc.create_draft",
         "prv.export",
+        "prv.open_external",
+        "kb.ingest",
+        "kb.list",
+        "tpl.create",
         "ws.list_operations",
         "ws.list_timeline",
+        "ws.preview_timeline_node",
+        "ws.list_workspaces",
+        "system.byok_setup_card",
+        "system.byok_test_connection",
+        "ui.model.select",
+        "ui.editor.scrollTo",
         "ui.view.setRuler",
         "ui.guide.spotlight"
       ],
