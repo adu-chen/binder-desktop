@@ -294,6 +294,7 @@ export function Composer() {
   const {
     sessionId,
     sessionMode,
+    sessionPermissionLevel,
     sending,
     sendingOtherSession,
     blockedByDecision,
@@ -305,6 +306,7 @@ export function Composer() {
     return {
       sessionId: turnState.sessionId,
       sessionMode: session.mode,
+      sessionPermissionLevel: session.permissionLevel ?? "standard",
       sending: turnState.sendingInThisSession,
       sendingOtherSession: turnState.sendingOtherSession,
       blockedByDecision: turnState.blockedByDecision,
@@ -1133,6 +1135,46 @@ export function Composer() {
                   </div>
                 </div>
               )}
+            </div>
+            <div
+              className="cbar-perm-group"
+              role="radiogroup"
+              aria-label="代理权限级别"
+            >
+              {(
+                [
+                  {
+                    value: "readonly",
+                    label: "只读",
+                    title: "只读模式：仅分析与给建议，不修改任何文档或工作区文件",
+                  },
+                  {
+                    value: "standard",
+                    label: "标准",
+                    title: "标准模式（默认）：文档修改走 DiffCard，资源操作与扩范围需人工确认",
+                  },
+                  {
+                    value: "autonomous",
+                    label: "自主",
+                    title: "自主模式：内容修改仍走 DiffCard，跨文档与新建/移动/重命名免确认，仅本轮显式指令删文件免确认",
+                  },
+                ] as const
+              ).map((opt) => {
+                const active = sessionPermissionLevel === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`cbar-perm-btn is-${opt.value}${active ? " active" : ""}`}
+                    title={opt.title}
+                    onClick={() => agStore.setSessionPermissionLevel(sessionId, opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

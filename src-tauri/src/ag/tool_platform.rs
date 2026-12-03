@@ -73,6 +73,8 @@ pub struct ToolHookContext {
     pub timeout_ms: u64,
     /// 可选只读工作区快照上下文（供通过 `ToolPlatformRegistry` 执行的只读工具读取）。
     pub read_ctx: Option<crate::ag::blocks::AgentReadContext>,
+    /// 本回合冻结的代理权限级别（TERM-AG-032）。
+    pub permission_level: crate::ag::tool_registry::AgentPermissionLevel,
 }
 
 /// 前置钩子裁决。
@@ -452,9 +454,35 @@ pub fn production_tool_platform() -> &'static (ToolPlatformRegistry, ToolPipelin
                 .expect("production hosted tool registration must not collide");
         }
         let mut pipeline = ToolPipeline::new();
+        pipeline.add_monotonic_guard(Arc::new(PermissionLevelGuard));
         pipeline.add_monotonic_guard(Arc::new(super::web_research::WebResearchUrlGuard));
         (registry, pipeline)
     })
+}
+
+/// 单调不可逆守卫（TERM-AG-032）：`readonly` 权限级别下硬拦截一切非只读写入/资源变更工具。
+pub struct PermissionLevelGuard;
+
+impl MonotonicGuard for PermissionLevelGuard {
+    fn check(
+        &self,
+        ctx: &ToolHookContext,
+        _args: &serde_json::Value,
+    ) -> Result<(), (String, String)> {
+        if ctx.permission_level == crate::ag::tool_registry::AgentPermissionLevel::Readonly
+            && ctx.permission != ToolPermission::ReadOnly
+            && ctx.tool_name != "ask_user_question"
+        {
+            return Err((
+                "AG_PERMISSION_READONLY_BLOCKED".to_string(),
+                format!(
+                    "当前会话处于只读（readonly）权限级别，禁止执行写入或资源变更工具 `{}`",
+                    ctx.tool_name
+                ),
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// 兼容别名：返回包含全部 28/28 工具的统一生产工具平台。
@@ -462,12 +490,13 @@ pub fn production_read_platform() -> &'static (ToolPlatformRegistry, ToolPipelin
     production_tool_platform()
 }
 
-/// 对任意工具调用执行生产级 `ToolPipeline` 前置钩子与单调守卫（携带真实 `turn_id` 与 `tool_call_id`）。
-pub fn run_production_guards(
+/// 对任意工具调用执行生产级 `ToolPipeline` 前置钩子与单调守卫（携带真实 `turn_id`、`tool_call_id` 与 `permission_level`）。
+pub fn run_production_guards_with_level(
     turn_id: &str,
     tool_call_id: &str,
     tool_name: &str,
     args: &serde_json::Value,
+    permission_level: crate::ag::tool_registry::AgentPermissionLevel,
 ) -> Result<(), IpcError> {
     let (registry, pipeline) = production_tool_platform();
     let Some(tool) = registry.get(tool_name) else {
@@ -487,8 +516,25 @@ pub fn run_production_guards(
         capability_id: desc.capability_id,
         timeout_ms: desc.timeout_ms,
         read_ctx: None,
+        permission_level,
     };
     pipeline.check_guards_only(&ctx, args)
+}
+
+/// 兼容入口（默认 `Standard` 权限级别）。
+pub fn run_production_guards(
+    turn_id: &str,
+    tool_call_id: &str,
+    tool_name: &str,
+    args: &serde_json::Value,
+) -> Result<(), IpcError> {
+    run_production_guards_with_level(
+        turn_id,
+        tool_call_id,
+        tool_name,
+        args,
+        crate::ag::tool_registry::AgentPermissionLevel::Standard,
+    )
 }
 
 #[cfg(test)]
@@ -582,6 +628,7 @@ mod tests {
             capability_id: desc.capability_id,
             timeout_ms: desc.timeout_ms,
             read_ctx: None,
+            permission_level: crate::ag::tool_registry::AgentPermissionLevel::Standard,
         };
         let mut pipeline = ToolPipeline::new();
         pipeline.add_pre_hook(Arc::new(AllowAllPre));
@@ -661,6 +708,7 @@ mod tests {
             capability_id: desc.capability_id,
             timeout_ms: desc.timeout_ms,
             read_ctx: Some(read_ctx),
+            permission_level: crate::ag::tool_registry::AgentPermissionLevel::Standard,
         };
         let out = pipeline
             .run(
@@ -679,6 +727,7 @@ mod tests {
             capability_id: "web_research",
             timeout_ms: 15_000,
             read_ctx: None,
+            permission_level: crate::ag::tool_registry::AgentPermissionLevel::Standard,
         };
         let blocked = pipeline
             .check_guards_only(&web_ctx, &serde_json::json!({"url": "http://127.0.0.1/secret"}))
@@ -752,5 +801,55 @@ mod tests {
         )
         .expect_err("run_production_guards 必须拦截内网元数据 URL");
         assert_eq!(guard_err.code, "AG_WEB_URL_BLOCKED");
+    }
+
+    // covers: BR-AG-VERIFY-003, BR-AG-STATE-002
+    #[test]
+    fn permission_level_guard_blocks_writes_only_in_readonly_mode() {
+        use crate::ag::tool_registry::AgentPermissionLevel;
+        let blocked = run_production_guards_with_level(
+            "t-ro",
+            "c-1",
+            "propose_edit",
+            &serde_json::json!({}),
+            AgentPermissionLevel::Readonly,
+        )
+        .expect_err("readonly 模式下 PermissionLevelGuard 必须拦截 propose_edit");
+        assert_eq!(blocked.code, "AG_PERMISSION_READONLY_BLOCKED");
+
+        let blocked_wop = run_production_guards_with_level(
+            "t-ro",
+            "c-2",
+            "plan_workspace_operation",
+            &serde_json::json!({}),
+            AgentPermissionLevel::Readonly,
+        )
+        .expect_err("readonly 模式下 PermissionLevelGuard 必须拦截 plan_workspace_operation");
+        assert_eq!(blocked_wop.code, "AG_PERMISSION_READONLY_BLOCKED");
+
+        assert!(run_production_guards_with_level(
+            "t-ro",
+            "c-3",
+            "read_doc",
+            &serde_json::json!({"path": "a.md"}),
+            AgentPermissionLevel::Readonly,
+        )
+        .is_ok());
+        assert!(run_production_guards_with_level(
+            "t-ro",
+            "c-4",
+            "ask_user_question",
+            &serde_json::json!({}),
+            AgentPermissionLevel::Readonly,
+        )
+        .is_ok());
+        assert!(run_production_guards_with_level(
+            "t-auto",
+            "c-5",
+            "propose_edit",
+            &serde_json::json!({}),
+            AgentPermissionLevel::Autonomous,
+        )
+        .is_ok());
     }
 }

@@ -12,6 +12,125 @@ use super::tool::{validate_tool, ToolDecision};
 use super::turn::AGENT_EDIT_1_0_PROFILE;
 use std::collections::BTreeSet;
 
+/// TERM-AG-032 · 代理会话级三档权限级别（单回合冻结，不突破工作区沙箱与 DiffCard 红线）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentPermissionLevel {
+    /// 只读：仅放行只读、检索、视觉观察、受控公开联网与澄清询问，禁止一切内容修改与资源变更。
+    Readonly,
+    /// 标准（默认）：既有受控协作基线（显式目标集 + DiffCard + 资源操作前置 DecisionRequest）。
+    #[default]
+    Standard,
+    /// 自主：内容修改仍严格走 DiffCard，放开工作区可编辑目标范围与非破坏性资源操作免确认；
+    /// 删除文件仅在本轮用户原指令显式授权（且非批量>3、非脏文档）时免确认。
+    Autonomous,
+}
+
+impl AgentPermissionLevel {
+    /// Fail-closed 解析：缺失或非法值统一回落到 `Standard`。
+    pub fn parse(raw: Option<&str>) -> Self {
+        match raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+            Some("readonly" | "read_only" | "low") => Self::Readonly,
+            Some("autonomous" | "high" | "full_auto") => Self::Autonomous,
+            _ => Self::Standard,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Readonly => "readonly",
+            Self::Standard => "standard",
+            Self::Autonomous => "autonomous",
+        }
+    }
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-VERIFY-003-GUARD-AG-AG-TOOL-110
+ * type:     GUARD
+ * chain:    AG-TOOL, AG-TURN
+ * rules:    BR-AG-VERIFY-003, BR-AG-STATE-002
+ * term_ref: TERM-AG-032
+ * boundary: in=CurrentTurnRawUserPromptOnly | out=ExplicitFileDeleteAuthorizationBool | effect=memory | does_not=readHistoryDocumentOrToolOutputOrAuthorizeDestructiveBatch | consumer=BR-AG-VERIFY-003,BR-AG-STATE-002
+ */
+/// §13.2 显式删除授权判定：仅检查本轮用户原始输入 `raw_prompt`，排除否定语境，
+/// 并区分“删除文件/文档/目录”与“删除文档内段落文字”。
+pub fn detect_explicit_delete_authorization(raw_prompt: &str) -> bool {
+    let trimmed = raw_prompt.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    // 1. 排除否定语境（严禁误判）
+    const NEGATIONS: &[&str] = &[
+        "不要删",
+        "别删",
+        "勿删",
+        "不要移除",
+        "别移除",
+        "勿移除",
+        "不要清除",
+        "别清除",
+        "保留不删",
+        "不可删除",
+        "不能删除",
+        "禁止删除",
+        "do not delete",
+        "don't delete",
+        "dont delete",
+        "never delete",
+        "do not remove",
+        "don't remove",
+    ];
+    if NEGATIONS.iter().any(|neg| lower.contains(neg)) {
+        return false;
+    }
+    // 2. 必须存在明确删除动词
+    const DELETE_VERBS: &[&str] = &[
+        "删除",
+        "删掉",
+        "移除",
+        "清除",
+        "删了",
+        "delete ",
+        "remove ",
+        "rm ",
+    ];
+    if !DELETE_VERBS.iter().any(|verb| lower.contains(verb)) {
+        return false;
+    }
+    // 3. 必须指向文件/文档/目录/草稿等资源实体（排除纯正文删段落/删字）
+    const RESOURCE_NOUNS: &[&str] = &[
+        "文件",
+        "文档",
+        "目录",
+        "文件夹",
+        "草稿",
+        "副本",
+        "旧版",
+        "旧稿",
+        ".md",
+        ".txt",
+        ".docx",
+        ".html",
+        ".htm",
+        ".xlsx",
+        ".pptx",
+        ".pdf",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webp",
+        "file",
+        "folder",
+        "directory",
+        "document",
+        "draft",
+    ];
+    RESOURCE_NOUNS.iter().any(|noun| lower.contains(noun))
+}
+
 /// Prompt 装配时已核验的当前格式/动态事实；只用于继续收窄，不作为独立授权来源。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct CapabilityFactorsV2 {
@@ -27,6 +146,8 @@ pub(super) struct CapabilityFactorsV2 {
     pub(super) gate_passed: bool,
     pub(super) cancelled: bool,
     pub(super) terminal: bool,
+    pub(super) permission_level: AgentPermissionLevel,
+    pub(super) explicit_delete_authorized: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,14 +255,20 @@ pub(super) fn resolve_capability_grant_v2(
         && !factors.terminal
         && execution_is_valid
         && !is_runtime_workspace_effect;
+    let is_readonly = factors.permission_level == AgentPermissionLevel::Readonly;
     let mut allowed_tools = if runtime_is_active {
-        // TaskControl 只创建确认点，不直接写文档或资源。
-        vec![
-            "plan_workspace_operation",
-            "propose_decision",
-            "propose_format_convert",
-            "ask_user_question",
-        ]
+        if is_readonly {
+            // TERM-AG-032 只读档：仅允许澄清询问，屏蔽一切资源操作与写决策工具。
+            vec!["ask_user_question"]
+        } else {
+            // TaskControl 只创建确认点，不直接写文档或资源。
+            vec![
+                "plan_workspace_operation",
+                "propose_decision",
+                "propose_format_convert",
+                "ask_user_question",
+            ]
+        }
     } else {
         Vec::new()
     };
@@ -173,42 +300,52 @@ pub(super) fn resolve_capability_grant_v2(
             "ui_exec_command",
             "ui_highlight_target",
             "discover_actions",
-            "invoke_action",
         ]);
+        if !is_readonly {
+            allowed_tools.push("invoke_action");
+        }
     }
     if matches!(purpose, CapabilityGrantPurposeV2::PromptManifest) {
         // Wave 1A: 保持 PromptManifest 工具表稳定以最大化 Provider KV-Cache 命中率；
         // 细粒度目标/格式/选区授权全部由 CapabilityGrantPurposeV2::ToolCall 执行期硬拦截。
         if runtime_is_active {
-            allowed_tools.extend([
-                "propose_edit",
-                "propose_workbook_ops",
-                "edit_blocked",
-            ]);
-            // DOCX 2.0 UDE 三原语常驻 L1（与 propose_edit 同级），保持跨 .md/.docx L1 KV-Cache 字节不变性。
-            allowed_tools.extend(["docx_op_catalog", "docx_inspect", "docx_edit"]);
-            // WP-HTML-3: 仅当本轮显式目标包含 .html/.htm 时将 HTML-UDE 3 原语纳入 PromptManifest（保护 L1 KV-Cache 预算）
+            allowed_tools.extend(["docx_op_catalog", "docx_inspect"]);
             let has_html_target = explicit_edit_targets
                 .iter()
                 .any(|p| super::html_ude_tools::is_html_target_path(p));
             if has_html_target {
-                allowed_tools.extend(["html_op_catalog", "html_inspect", "html_edit"]);
+                allowed_tools.extend(["html_op_catalog", "html_inspect"]);
+            }
+            if !is_readonly {
+                allowed_tools.extend([
+                    "propose_edit",
+                    "propose_workbook_ops",
+                    "edit_blocked",
+                    "docx_edit",
+                ]);
+                if has_html_target {
+                    allowed_tools.push("html_edit");
+                }
             }
         }
     } else {
         // V2 副本拆门禁 #7: 放宽工作区内既有文档编辑授权（仍严格经 DE DiffCard 审阅、不直写盘）。
         if runtime_is_active {
             allowed_tools.extend([
-                "propose_edit",
-                "propose_workbook_ops",
-                "edit_blocked",
                 "docx_op_catalog",
                 "docx_inspect",
-                "docx_edit",
                 "html_op_catalog",
                 "html_inspect",
-                "html_edit",
             ]);
+            if !is_readonly {
+                allowed_tools.extend([
+                    "propose_edit",
+                    "propose_workbook_ops",
+                    "edit_blocked",
+                    "docx_edit",
+                    "html_edit",
+                ]);
+            }
         }
     }
     allowed_tools.retain(|tool| is_registered(tool));
@@ -245,10 +382,12 @@ pub(super) fn resolve_capability_grant_v2(
         None => "unspecified",
     };
     let dynamic_capability_hash = super::context::sha256_text(&format!(
-        "has_task_run={};decision_receipts={};edit_granularity={granularity_label};has_verified_selection={}",
+        "has_task_run={};decision_receipts={};edit_granularity={granularity_label};has_verified_selection={};permission_level={};explicit_delete={}",
         factors.has_task_run,
         factors.decision_receipt_ids.join(","),
         factors.has_verified_selection,
+        factors.permission_level.as_str(),
+        factors.explicit_delete_authorized,
     ));
     let mut permitted_effect_paths = Vec::new();
     if allowed_tools.iter().any(|tool| {
@@ -4512,5 +4651,62 @@ mod tests {
             ToolDecision::Allow
         ));
         let _ = std::fs::remove_dir_all(&ws_root);
+    }
+
+    // covers: BR-AG-STATE-002, BR-AG-VERIFY-003
+    #[test]
+    fn permission_level_readonly_strips_all_write_and_resource_tools() {
+        let ro_factors = CapabilityFactorsV2 {
+            gate_passed: true,
+            permission_level: AgentPermissionLevel::Readonly,
+            ..CapabilityFactorsV2::default()
+        };
+        let manifest = resolve_capability_grant_v2(
+            AGENT_EDIT_1_0_PROFILE,
+            "turn-ro",
+            &["notes/a.md".into(), "demo/page.html".into()],
+            ro_factors.clone(),
+            CapabilityGrantPurposeV2::PromptManifest,
+        );
+        let exec = resolve_capability_grant_v2(
+            AGENT_EDIT_1_0_PROFILE,
+            "turn-ro",
+            &["notes/a.md".into(), "demo/page.html".into()],
+            ro_factors,
+            CapabilityGrantPurposeV2::ToolCall {
+                tool_call_id: "c-ro".into(),
+                computed_at_seq: 1,
+            },
+        );
+        for grant in [&manifest, &exec] {
+            for allowed in ["read_doc", "search_text", "docx_inspect", "html_inspect", "ask_user_question"] {
+                assert!(grant.allows(allowed), "readonly 应放行 {allowed}");
+            }
+            for blocked in [
+                "propose_edit",
+                "docx_edit",
+                "html_edit",
+                "propose_workbook_ops",
+                "plan_workspace_operation",
+                "propose_format_convert",
+                "propose_decision",
+                "invoke_action",
+            ] {
+                assert!(!grant.allows(blocked), "readonly 必须屏蔽 {blocked}");
+            }
+        }
+    }
+
+    // covers: BR-AG-VERIFY-003
+    #[test]
+    fn explicit_delete_authorization_enforces_guardrails() {
+        assert!(detect_explicit_delete_authorization("请帮我删除旧稿件 draft.md"));
+        assert!(detect_explicit_delete_authorization("移除草稿文件夹里的多余副本"));
+        assert!(detect_explicit_delete_authorization("delete old_notes.txt"));
+        assert!(!detect_explicit_delete_authorization("整理目录，但不要删除任何文件"));
+        assert!(!detect_explicit_delete_authorization("别删草稿.docx，只改标题"));
+        assert!(!detect_explicit_delete_authorization("删除第二段冗余文字并润色"));
+        assert!(!detect_explicit_delete_authorization("帮我整理一下当前工作区"));
+        assert!(!detect_explicit_delete_authorization(""));
     }
 }

@@ -2648,6 +2648,8 @@ async function startTurnWithOptions(
         sessionId,
         meta: { activeDocPath: turnActiveDocPath ?? null, hasContinuation: Boolean(opts?.continuation) },
       });
+      const sessionPermissionLevel =
+        agStore.getSnapshot().sessions.find((s) => s.id === sessionId)?.permissionLevel ?? "standard";
       const startTurnPayload = {
         turnId,
         sessionId,
@@ -2665,6 +2667,7 @@ async function startTurnWithOptions(
         blockRefs: references.length ? [] : blockRefs, // 兼容旧路径；新路径走 references 防重复注入
         references, // 用户显式 ReferencePayload（A-AG-I-P-01 v1.6）
         ...(submittedAttachments.length > 0 ? { attachments: submittedAttachments } : {}),
+        ...(sessionPermissionLevel !== "standard" ? { permissionLevel: sessionPermissionLevel } : {}),
         continuationTaskRunId: opts?.continuation?.taskRunId,
         continuationDecisionRequestId: opts?.continuation?.decisionRequestId,
         continuationPreviewDiffId: opts?.continuation?.previewDiffId,

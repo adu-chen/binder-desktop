@@ -1539,10 +1539,68 @@ target_id: BR-AG-DATA-020
 status: mapped
 -->
 
+## §13 代理权限级别配置（AgentPermissionLevel × ActionPolicyEngine）
+
+<!-- TERM
+term_id: TERM-AG-032
+chains: AG-TOOL, AG-TURN, AG-ACTION-ENGINE
+zh: 代理权限级别
+en: AgentPermissionLevel
+forbidden: 权限开关, 上帝模式, 免审模式
+-->
+绑定于单个 `AgentSession` 并在回合启动时冻结的三档运行授权配置（`readonly` 只读 / `standard` 标准 / `autonomous` 自主），叠加于 `SideEffectTier`（`TERM-AG-028`）与 `ActionPolicyEngine`（`TERM-AG-029`）之上统一收窄或放宽 `CapabilityGrant` 决策边界，绝不突破工作区沙箱（`X-FORBID-004`）、内容修改必经 `Diff Edit`（`X-FORBID-006`）与 `data-only` 隔离三条不可妥协硬门禁。
+
+### §13.1 三档权限裁决矩阵与不可突破红线
+
+| 能力 / 副作用域 | `readonly`（只读） | `standard`（标准·默认） | `autonomous`（自主） |
+|---|---|---|---|
+| `S0_PureRead`（只读 / 检索 / 视觉 / 公开联网 / `ask_user_question`） | 放行 | 放行 | 放行 |
+| `S1_ReversibleLocal`（视图导航 / Spotlight / 面板切换） | 放行 | 放行 | 放行 |
+| `S2_ContentProposal`（`propose_edit` / `docx_edit` / `html_edit` / `propose_workbook_ops` / `import_image_asset`） | **禁止**（Prompt 隐藏 Schema + `PermissionLevelGuard` 执行期硬拦截） | 放行，须命中 `ExplicitEditTargetSet`，经 `DiffCard` 审阅 | **全工作区可编辑文档放行**（免 `scope` 确认弹窗），**仍严格经 `DiffCard` 审阅，绝不绕过 `X-FORBID-006`** |
+| `S3_DestructiveOrExternal` · 非破坏性资源操作（新建文档 `CreateDocumentBundle` / 建目录 / 移动 / 重命名 / 保存附件） | **禁止** | 须 `WorkspaceOperationPlan` + `DecisionRequest` 人工确认 | **免前置确认直接经 WS 核验并执行**，结果写入 `WorkspaceTimeline` 支持撤回；新建文档初始内容仍经 `DiffCard` 预览 |
+| `S3_DestructiveOrExternal` · 删除文件 / 目录（`delete`） | **禁止** | 须 `DecisionRequest` 人工确认 | 满足 §13.2 显式删除授权护栏时**免确认执行**并登记 `WorkspaceTimeline`；否则回退 `DecisionRequest` 人工确认 |
+| 底层硬红线（`X-FORBID-004` 工作区边界 / `WebResearchUrlGuard` SSRF / 原生 `.docx` 原件保护 / `data-only` 防注入） | 强制生效 | 强制生效 | **强制生效（不可放开）** |
+
+### §13.2 `autonomous` 档的显式删除授权护栏（`explicit_delete_authorized`）
+
+为支持“用户原指令明确要求删除时免重复弹窗，而模型自发决定删除必须人工确认”，后端在 `ag_start_turn` 入口一次性计算不可变布尔事实 `explicit_delete_authorized: bool` 并冻结入 `CapabilityFactorsV2`，严格遵守三条硬护栏：
+
+1. **单一可信输入源（防提示词注入与跨轮泄漏）**：仅检查本轮用户原始输入 `raw_prompt`；严禁读取历史消息、文档正文、引用内容（`ReferencePayload`）、附件或工具结果来判定删除授权，模型亦无权通过参数或控制字段自报授权。
+2. **语义精确化（排除否定语境与正文删字）**：
+   - 命中否定表达（如 `不要删` / `别删` / `勿删` / `不要移除` / `保留不删`）立即判 `false`；
+   - 仅当 `raw_prompt` 存在明确的文件/文档/目录级删除或移除意图（如结合文件/文档/草稿/目录名词或显式路径/引用目标的删除/移除/清理指令）时才判 `true`；纯正文段落编辑指令（如“删除第二段”“去掉多余空行”）判 `false`。
+3. **高危兜底回退（防误清空）**：即便 `explicit_delete_authorized == true`，当单次删除计划涉及 **超过 3 个文件/目录**，或任一目标为**当前已打开且存在未保存修改的脏文档**，或命中受保护目录时，仍强制回退为 `DecisionRequest` 等待人工确认。
+
+### §13.3 生命周期、后端执行点与前端交互契约
+
+- **会话绑定与安全回落**：`AgentPermissionLevel` 归属 `AgentSession`（前端 `agStore` + `Composer` 底部栏模型选择器旁紧凑 3 档胶囊，`autonomous` 档使用琥珀色警示视觉并在首次切入时展示简短边界说明）；新建会话与进程重启统一默认回落至 `standard`，绝不静默延续 `autonomous`。
+- **单回合冻结**：`ag_start_turn` 启动时将 `permission_level` 与 `explicit_delete_authorized` 冻结入 `CapabilityFactorsV2` 并落审计日志；回合进行中切换档位仅对下一 `AgentTurn` 生效。
+- **双层强执行**：`tool_registry::resolve_capability_grant_v2` 同时裁剪模型可见工具 Schema 与执行期 `CapabilityGrant`，`tool_platform::ToolPipeline` 注册单调不可逆守卫 `PermissionLevelGuard` 作为最终执行防线；`prompts.rs` / `prompt_runtime.rs` 仅注入 1–2 句档位协作说明作为辅助引导，不替代后端裁决。
+
+<!-- REQ_MAP
+req_id: REQ-AG-024
+target_type: CHAIN
+target_id: AG-TOOL
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-024
+target_type: RULE
+target_id: BR-AG-STATE-002
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-024
+target_type: RULE
+target_id: BR-AG-VERIFY-003
+status: mapped
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-12-03 | v2.96 | 代理权限分级配置 G2：注册术语 `TERM-AG-032 (AgentPermissionLevel)`，新增 §13（`readonly`/`standard`/`autonomous` 三档矩阵叠加 `SideEffectTier` × `ActionPolicyEngine`、自主档保留 `DiffCard` 边界、`explicit_delete_authorized` 三条硬护栏与会话生命周期回落契约）及 `REQ-AG-024` 映射。 |
 | 2026-12-03 | v2.95 | 通用多模态附件 G2：注册术语 `TERM-AG-031 (ModalitySupport)`，新增 §12（四层模型模态能力解析与 1×1 视觉探针自学习 `BR-AG-DATA-019`、首轮多模态装配/跨回合卸载/受控插入与保存闭环 `BR-AG-DATA-020`）及 `REQ-AG-023` 映射。 |
 | 2026-11-28 | v2.94 | AGENT-ACTION-ENGINE-V2 G2：注册术语 `TERM-AG-028..030`（`SideEffectTier`/`ActionPolicyEngine`/`DeferredActionDiscovery`），新增主链 `AG-ACTION-ENGINE`（active，P0）、规则 `BR-AG-VERIFY-003`（3 条硬门禁 × 四级副作用矩阵）与 `REQ-CORE-016/022`、`REQ-AG-021` 映射。 |
 | 2026-11-27 | v2.93 | AGENT-VISUAL-WORKBENCH G2：注册术语 `TERM-AG-024..027`（`UiSnapshot`/`LayoutAudit`/`VisualCapture`/`VisualSelfCheck`），新增链路 `AG-VISUAL-WORKBENCH`（planned）、四档授权规则 `BR-AG-VERIFY-002` 与 `REQ-CORE-022`/`REQ-AG-019`/`REQ-AG-020` 映射。 |

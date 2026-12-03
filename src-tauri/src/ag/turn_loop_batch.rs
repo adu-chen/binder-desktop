@@ -682,6 +682,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 read_execution: auth.read_execution,
                 proposed_diff: self.st.proposed_diff,
                 edit_blocked_reported: self.st.edit_blocked_reported,
+                permission_level: self.st.capability_factors.permission_level,
+                explicit_delete_authorized: self.st.capability_factors.explicit_delete_authorized,
                 execution_failure: auth.execution_failure,
             },
         )

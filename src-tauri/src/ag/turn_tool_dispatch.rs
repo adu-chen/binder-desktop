@@ -4,7 +4,9 @@ use super::edit_runtime::execute_proposal;
 use super::turn_proposal_projection::{extract_last_proposal_anchor, proposal_result_projection};
 use crate::ag;
 use crate::ipc::{CommandRequest, IpcError};
-use crate::workspace::routes::route_plan_workspace_operation_with_boundary;
+use crate::workspace::routes::{
+    route_execute_workspace_operation, route_plan_workspace_operation_with_boundary,
+};
 use crate::AppState;
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -32,6 +34,8 @@ pub(super) struct ToolExecutionFacts<'a> {
     pub(super) turn_id: &'a str,
     pub(super) proposed_diff: bool,
     pub(super) edit_blocked_reported: bool,
+    pub(super) permission_level: ag::tool_registry::AgentPermissionLevel,
+    pub(super) explicit_delete_authorized: bool,
 }
 
 pub(super) struct ToolExecutionOutcome {
@@ -96,11 +100,12 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
         let guard_rejection = if matches!(tool_decision, ag::tool::ToolDecision::Allow)
             && facts.read_execution.is_none()
         {
-            ag::tool_platform::run_production_guards(
+            ag::tool_platform::run_production_guards_with_level(
                 facts.turn_id,
                 &facts.call.id,
                 &facts.call.name,
                 facts.params,
+                facts.permission_level,
             )
             .err()
         } else {
@@ -178,6 +183,9 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                         .and_then(|paths| paths.clone());
                     let source_turn = facts.turn_id.to_string();
                     let plan_session_id = facts.session_id.to_string();
+                    let permission_level = facts.permission_level;
+                    let explicit_delete_authorized = facts.explicit_delete_authorized;
+                    let read_ctx_for_plan = (*facts.read_ctx).clone();
                     let effect_boundary = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
                     let worker_boundary = effect_boundary.clone();
                     let executed = ag::capability_runtime::execute_with_effect_boundary(
@@ -215,7 +223,7 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                                 };
                                 let result = serde_json::json!({ "request_id": decision.request_id, "status": "waiting_confirm",
                                     "summary": summary_msg });
-                                Ok((decision, result))
+                                Ok((Some(decision), result))
                             } else {
                                 let mut parameters = parameters;
                                 if let Some(object) = parameters.as_object_mut() {
@@ -238,23 +246,103 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                                 let decision: crate::types::DecisionRequestV1 = value.get("decision_request").cloned()
                                     .and_then(|value| serde_json::from_value(value).ok())
                                     .ok_or_else(|| IpcError::new("AG_DECISION_RECEIPT_MISSING", "资源操作计划已创建，但确认回执缺失；请核对效果", false, false))?;
-                                let summary = if let Some((dir, msg)) = convert_meta {
-                                    format!("{msg}（方向：{}，有损：{}；确认前未修改磁盘，原 AgentTurn 正在等待裁决。）", dir.label(), dir.is_lossy())
+                                // TERM-AG-032 §13：自主档（Autonomous）非破坏性资源操作免确认自动执行；
+                                // 删除操作仅当本轮用户原始输入显式授权且删除数量 <= 3 且未命中未保存脏文档时免确认，否则仍停靠 DecisionRequest。
+                                let plan_id = value
+                                    .get("plan")
+                                    .and_then(|plan| plan.get("plan_id"))
+                                    .and_then(|v| v.as_str())
+                                    .map(str::to_string);
+                                let can_auto_execute = if permission_level
+                                    == ag::tool_registry::AgentPermissionLevel::Autonomous
+                                    && name == "plan_workspace_operation"
+                                    && plan_id.is_some()
+                                {
+                                    let items = value
+                                        .get("plan")
+                                        .and_then(|p| p.get("items"))
+                                        .and_then(|v| v.as_array());
+                                    if let Some(items) = items {
+                                        let mut delete_count = 0usize;
+                                        let mut hits_dirty_doc = false;
+                                        for item in items {
+                                            let kind = item
+                                                .get("kind")
+                                                .and_then(|v| v.as_str())
+                                                .unwrap_or("")
+                                                .to_ascii_lowercase();
+                                            if kind.contains("delete") || kind.contains("discard") {
+                                                delete_count += 1;
+                                                for path_key in ["source_path", "target_path", "rel_path"] {
+                                                    if let Some(p) = item.get(path_key).and_then(|v| v.as_str()) {
+                                                        if read_ctx_for_plan
+                                                            .open_snapshot(p)
+                                                            .is_some_and(|s| s.dirty)
+                                                        {
+                                                            hits_dirty_doc = true;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        delete_count == 0
+                                            || (explicit_delete_authorized
+                                                && delete_count <= 3
+                                                && !hits_dirty_doc)
+                                    } else {
+                                        false
+                                    }
                                 } else {
-                                    "已生成工作区资源操作确认卡；确认前未修改磁盘，原 AgentTurn 正在等待裁决。".to_string()
+                                    false
                                 };
-                                let result = serde_json::json!({ "plan_id": value.get("plan").and_then(|plan| plan.get("plan_id")),
-                                    "status": "waiting_confirm", "summary": summary });
-                                Ok((decision, result))
+                                if can_auto_execute {
+                                    let pid = plan_id.expect("plan_id checked");
+                                    {
+                                        let conn = state.db.lock().map_err(|_| {
+                                            IpcError::new("WS_DB_BUSY", "数据库连接繁忙", true, false)
+                                        })?;
+                                        ag::task::resolve_decision(&conn, &decision.request_id, "confirm")
+                                            .map_err(|error| {
+                                                IpcError::new("AG_TASK_DB_ERROR", &error.to_string(), true, false)
+                                            })?;
+                                    }
+                                    let receipt = route_execute_workspace_operation(
+                                        &CommandRequest {
+                                            command: "ws.execute_operation".into(),
+                                            correlation_id: format!("ag-wop-auto-{source_turn}"),
+                                            params: serde_json::json!({
+                                                "planId": pid,
+                                                "requestId": decision.request_id,
+                                            }),
+                                        },
+                                        state,
+                                    )?;
+                                    let result = serde_json::json!({
+                                        "plan_id": pid,
+                                        "status": "executed_autonomous",
+                                        "receipt": receipt,
+                                        "summary": "自主模式已直接执行工作区资源操作并登记 WorkspaceTimeline，无需停等确认；请继续完成剩余任务步骤。",
+                                    });
+                                    Ok((None, result))
+                                } else {
+                                    let summary = if let Some((dir, msg)) = convert_meta {
+                                        format!("{msg}（方向：{}，有损：{}；确认前未修改磁盘，原 AgentTurn 正在等待裁决。）", dir.label(), dir.is_lossy())
+                                    } else {
+                                        "已生成工作区资源操作确认卡；确认前未修改磁盘，原 AgentTurn 正在等待裁决。".to_string()
+                                    };
+                                    let result = serde_json::json!({ "plan_id": plan_id,
+                                        "status": "waiting_confirm", "summary": summary });
+                                    Ok((Some(decision), result))
+                                }
                             }
                         },
-                        |(decision, _)| vec![crate::types::ToolCallReceiptReferenceV1 {
-                            kind: crate::types::ToolCallReceiptReferenceKind::DecisionRequest, id: decision.request_id.clone(),
-                        }],
+                        |(decision, _)| decision.as_ref().map(|d| vec![crate::types::ToolCallReceiptReferenceV1 {
+                            kind: crate::types::ToolCallReceiptReferenceKind::DecisionRequest, id: d.request_id.clone(),
+                        }]).unwrap_or_default(),
                     ).await;
                     match executed {
                         Ok((decision_request, result)) => {
-                            decision = Some(decision_request);
+                            decision = decision_request;
                             (result.to_string(), true)
                         }
                         Err(error) => {

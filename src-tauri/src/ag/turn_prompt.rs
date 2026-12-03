@@ -203,6 +203,8 @@ pub(super) fn prepare_turn_prompt(
     decision_receipt_ids: &[String],
     gate_attempt: u32,
     capacity: ag::prompt_runtime::ModelCapacity,
+    permission_level: ag::tool_registry::AgentPermissionLevel,
+    explicit_delete_authorized: bool,
 ) -> Result<PreparedTurnPrompt, IpcError> {
     // 所有非微改回合都注入单次输出预算：模型看不到 max_tokens，只能靠这里知道
     // 工具参数 JSON、base 与控制封套同样占预算；微改不注入长文拆批提示以免误导。
@@ -211,7 +213,7 @@ pub(super) fn prepare_turn_prompt(
         Some(ag::context::EditGranularityV1::MicroEdit)
     );
     let suggested_chars = (capacity.output_tokens / 8).clamp(600, 1_800);
-    let chunk_budget_messages = if is_micro_edit {
+    let mut chunk_budget_messages = if is_micro_edit {
         Vec::new()
     } else {
         vec![serde_json::json!({
@@ -222,6 +224,21 @@ pub(super) fn prepare_turn_prompt(
             ),
         })]
     };
+    match permission_level {
+        ag::tool_registry::AgentPermissionLevel::Readonly => {
+            chunk_budget_messages.push(serde_json::json!({
+                "role": "user",
+                "content": "[RUNTIME DIRECTIVE] 当前会话处于【只读模式（readonly）】：仅可读取、检索、分析与给出文字建议，严禁尝试修改文档或变更工作区文件。",
+            }));
+        }
+        ag::tool_registry::AgentPermissionLevel::Autonomous => {
+            chunk_budget_messages.push(serde_json::json!({
+                "role": "user",
+                "content": "[RUNTIME DIRECTIVE] 当前会话处于【自主模式（autonomous）】：工作区内可编辑文档可直接跨文档生成 DiffCard（内容修改仍经 DiffCard 审阅，不直写盘）；新建/移动/重命名等非破坏性工作区操作将自动执行无需停等确认；删除文件仅在用户本轮明确要求时免确认，否则仍需用户确认。",
+            }));
+        }
+        ag::tool_registry::AgentPermissionLevel::Standard => {}
+    }
     let continuation_messages: Vec<serde_json::Value> = chunk_budget_messages
         .into_iter()
         .chain(continuation_messages.iter().cloned())
@@ -316,6 +333,8 @@ pub(super) fn prepare_turn_prompt(
         gate_passed: false,
         cancelled: false,
         terminal: false,
+        permission_level,
+        explicit_delete_authorized,
     };
     let capability_grant = ag::tool_registry::resolve_capability_grant_v2(
         runtime_profile,
@@ -718,6 +737,8 @@ mod tests {
             &[],
             1,
             ag::prompt_runtime::model_capacity("deepseek", "deepseek-chat"),
+            ag::tool_registry::AgentPermissionLevel::Standard,
+            false,
         )
         .unwrap()
     }

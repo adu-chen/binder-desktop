@@ -3693,6 +3693,27 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   padding: 5px 6px; border-top: 0.5px solid var(--rule);
   background: var(--bg-surface, rgba(14, 12, 10, 0.02));
 }
+.cbar-perm-group {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 2px; border-radius: 7px;
+  background: rgba(14, 12, 10, 0.045);
+  border: 0.5px solid var(--rule);
+}
+.cbar-perm-btn {
+  border: 0; background: transparent; color: var(--ink-3);
+  font-size: 11px; line-height: 1.2; padding: 3px 7px;
+  border-radius: 5px; cursor: pointer; white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.cbar-perm-btn:hover { color: var(--ink-1); }
+.cbar-perm-btn.active {
+  background: var(--bg-card, #fff); color: var(--ink-1); font-weight: 500;
+  box-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.08);
+}
+.cbar-perm-btn.is-readonly.active { color: #2b6cb0; }
+.cbar-perm-btn.is-autonomous.active {
+  background: rgba(217, 119, 6, 0.14); color: #b45309; font-weight: 600;
+}
 .cbar-pop-add {
   display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%;
   border: 0.5px solid transparent; background: transparent;

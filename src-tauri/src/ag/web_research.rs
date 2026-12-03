@@ -328,6 +328,7 @@ mod tests {
             capability_id: "web_research",
             timeout_ms: 20_000,
             read_ctx: None,
+            permission_level: crate::ag::tool_registry::AgentPermissionLevel::Standard,
         };
         assert!(guard
             .check(&ctx, &serde_json::json!({"url": "http://127.0.0.1/x"}))

@@ -1036,6 +1036,7 @@ pub(crate) async fn ag_start_turn<R: tauri::Runtime>(
     block_refs: Vec<BlockRef>,
     references: Vec<ReferencePayload>,
     attachments: Option<Vec<crate::types::StagedAttachmentRef>>,
+    permission_level: Option<String>,
     continuation_task_run_id: Option<String>,
     continuation_decision_request_id: Option<String>,
     continuation_preview_diff_id: Option<String>,
@@ -1063,6 +1064,7 @@ pub(crate) async fn ag_start_turn<R: tauri::Runtime>(
         block_refs,
         references,
         attachments.unwrap_or_default(),
+        permission_level,
         continuation_task_run_id,
         continuation_decision_request_id,
         continuation_preview_diff_id,
@@ -1120,6 +1122,7 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
         block_refs,
         references,
         Vec::new(),
+        None,
         continuation_task_run_id,
         continuation_decision_request_id,
         continuation_preview_diff_id,
@@ -1151,6 +1154,7 @@ pub(crate) async fn run_agent_turn_with_attachments<R: tauri::Runtime>(
     block_refs: Vec<BlockRef>,
     references: Vec<ReferencePayload>,
     attachments: Vec<crate::types::StagedAttachmentRef>,
+    permission_level: Option<String>,
     continuation_task_run_id: Option<String>,
     continuation_decision_request_id: Option<String>,
     continuation_preview_diff_id: Option<String>,
@@ -1981,6 +1985,18 @@ pub(crate) async fn run_agent_turn_with_attachments<R: tauri::Runtime>(
 
     // SM-AG-01 Assembling 必须在提交 Gate 前完成 PromptPackage、CapabilityGrant 与预算校验。
     // 这段装配不调用 provider、ToolCall 或 Proposal；任一失败都保持在 Assembling 的错误路径。
+    let frozen_permission_level =
+        ag::tool_registry::AgentPermissionLevel::parse(permission_level.as_deref());
+    let explicit_delete_authorized = frozen_permission_level
+        == ag::tool_registry::AgentPermissionLevel::Autonomous
+        && ag::tool_registry::detect_explicit_delete_authorization(&initial_prompt);
+    let _ = event_emitter.record_internal(
+        "permission_level_frozen",
+        serde_json::json!({
+            "permissionLevel": frozen_permission_level.as_str(),
+            "explicitDeleteAuthorized": explicit_delete_authorized,
+        }),
+    );
     let ws_root: Option<String> = Some(workspace_root_path.clone());
     let explicit_edit_targets = explicit_edit_target_set.paths();
     let PreparedTurnPrompt {
@@ -2014,6 +2030,8 @@ pub(crate) async fn run_agent_turn_with_attachments<R: tauri::Runtime>(
         &decision_receipt_ids,
         1,
         model_capacity,
+        frozen_permission_level,
+        explicit_delete_authorized,
     ));
     if !attachments.is_empty() {
         let vision_support = ag::vision_tools::resolve_vision_support(&bound_provider, &bound_model);
@@ -3963,6 +3981,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
                 channel,
                 AgentContextChannel(context_channel),
                 app.state(),
@@ -5700,6 +5719,7 @@ mod tests {
                 vec![],
                 vec![],
                 vec![],
+                None,
                 None,
                 None,
                 None,

@@ -387,12 +387,17 @@ function isProjectReportView(value: unknown): value is ProjectReportView {
     && isStringArray(report.uncertainties);
 }
 
+/** 代理会话级三档权限级别（TERM-AG-032）：新会话与重启默认回落 standard。 */
+export type AgentPermissionLevel = "readonly" | "standard" | "autonomous";
+
 /** 一个标签会话（呈现层组织；持久化形状预留）。 */
 export interface AgSession {
   id: string;
   /** 标签标题：新会话为「新对话」，首条用户消息后取其前缀。 */
   title: string;
   mode: AgMode;
+  /** 会话级权限级别（仅运行时持有，不跨重启自动继承 autonomous）。 */
+  permissionLevel?: AgentPermissionLevel;
   messages: ChatMessage[];
   toolCalls: ToolCallView[];
   createdAt: number;
@@ -693,6 +698,10 @@ export const agStore = {
   /** 设定活动会话模式（编辑/代理构建，TERM-AG-006/007）。 */
   setMode(mode: AgMode) {
     mapSession(state.activeSessionId, (s) => ({ ...s, mode }));
+  },
+  /** 设定指定会话的权限级别（TERM-AG-032；运行中切换仅作用于下一回合）。 */
+  setSessionPermissionLevel(sessionId: string, permissionLevel: AgentPermissionLevel) {
+    mapSession(sessionId, (s) => ({ ...s, permissionLevel }));
   },
   /** 保存指定会话的输入框草稿；仅运行时使用，不触发历史持久化。 */
   setComposerDraft(sessionId: string, draft: AgentComposerDraft) {

@@ -1522,6 +1522,7 @@ fn exec_read_only_unbounded(
         capability_id: desc.capability_id,
         timeout_ms: desc.timeout_ms,
         read_ctx: Some(ctx.clone()),
+        permission_level: super::tool_registry::AgentPermissionLevel::Standard,
     };
     platform_pipeline.run(tool.as_ref(), &hook_ctx, args)
 }

@@ -472,10 +472,28 @@ acceptance: 具备视觉能力的模型（含已开启视觉能力的 DeepSeek�
 | A8-4 | AG → ED/DE（直插文档） | `insert_image` / `import_image_asset(attachmentId)` | 将暂存图片受控物化至文档编辑媒体区，生成 `ImageOperation` 与 `DiffCard` 预览 | 待用户裁决的文档预览与 `DiffCard` | 终态 | 用户拒绝 `DiffCard` 时丢弃候选变更，工作区零残留 |
 | A8-5 | AG → WS（保存到文件夹） | `plan_workspace_operation(import_attachment, attachmentId, targetPath)` | 校验 `targetPath` 在 `Workspace` 内及重名冲突，生成 `WorkspaceOperationPlan` 与 `DecisionRequest`；确认后原子写入并登记 `WorkspaceTimeline` | 落盘的工作区文件与可回溯时间轴条目 | 终态 | 路径越界、用户取消或写入失败时零污染并如实回报 |
 
+<!-- REQ
+req_id: REQ-AG-024
+title: 代理会话级三档权限级别配置（只读 / 标准 / 自主）
+owner_module: AG
+status: active
+summary: 在保留 `SideEffectTier` 四级副作用分级与 3 条不可妥协硬门禁（工作区沙箱 `X-FORBID-004`、文档内容修改必经 `Diff Edit` `X-FORBID-006`、数据层仅限 `data-only`）的前提下，为每个 `AgentSession` 提供三档可切换的代理权限级别（`AgentPermissionLevel`：`readonly` 只读 / `standard` 标准·默认 / `autonomous` 自主）：1）**只读（`readonly`）**：仅开放工作区只读、检索、视觉观察、受控公开联网与澄清询问，完全屏蔽一切文档修改与工作区资源变更能力（Prompt 裁剪 + 运行时守卫硬拦截）；2）**标准（`standard`，默认）**：沿用既有受控协作基线——内容修改限 `ExplicitEditTargetSet` 并经 `DiffCard` 审阅，资源操作与扩范围均须 `DecisionRequest` 前置确认；3）**自主（`autonomous`）**：内容修改**仍严格走 `DiffCard`（绝不绕过）**，同时放开工作区内全部可编辑文档的目标范围锁（免 `scope` 弹窗）与新建/移动/重命名等非破坏性资源操作的前置确认；对于**删除文件/目录**操作，仅当本轮用户原始输入明确包含文件级删除/移除意图（排除否定语境、排除文档内删段落文本、且单次删除 ≤ 3 个文件且不命中未保存脏文档）时免确认直接执行，若为模型自行推演决定删除或触发批量/脏文档保护则仍须 `DecisionRequest` 人工确认。权限级别在回合启动时单回合冻结；新建会话与进程重启自动回落为 `standard`（不静默延续 `autonomous`）。
+source_doc: REQ-CORE-002/016、2026-12-03 人类确认代理三档权限级别基线
+acceptance: 用户可在对话输入区切换当前会话的权限级别（只读 / 标准 / 自主，自主档带醒目警示样式），新会话与重启默认回落标准档且运行中切换仅作用于下一回合；只读档下模型看不到任何写工具且后端守卫拒绝一切写入与资源变更；标准档行为与既有基线完全一致；自主档下所有文档内容修改仍生成 `DiffCard` 供审阅，跨文档改写与新建/移动/重命名无需反复弹窗确认，用户明确指令删除指定文件可免确认执行（并在 `WorkspaceTimeline` 可追溯），而模型自发决定删除、否定语境、删超 3 个文件或命中脏文档时必须停靠 `DecisionRequest` 等待确认；工作区沙箱与 SSRF 守卫在任意档位均不可绕过。
+-->
+
+| step_id | actor | input | action | output | next_step | exception |
+|---|---|---|---|---|---|---|
+| A9-1 | UI → AG | `ag_start_turn`（携带会话级 `permissionLevel` 与本轮 `raw_prompt`） | 单回合冻结 `AgentPermissionLevel`，并仅基于 `raw_prompt` 确定性判定本轮 `explicit_delete_authorized`（排除否定词与正文删字语境） | 冻结的 `CapabilityFactorsV2` | A9-2 | 缺失或非法值默认 fail-closed 回落 `standard` |
+| A9-2 | AG | `CapabilityFactorsV2` | `readonly` 裁剪所有写与资源工具并启用 `PermissionLevelGuard`；`standard` 按 `ExplicitEditTargetSet` 授最小集；`autonomous` 放开工作区可编辑目标范围，仍锁定内容修改走 `Diff Edit` | 本轮最小 `CapabilityGrant` 与 Prompt 工具清单 | A9-3 | 越权工具调用由执行期守卫硬拦截并回注原因 |
+| A9-3 | AG → DE/ED | 自主档下的文档内容修改 | 直接跨文档调用 `propose_edit` / `docx_edit` / `html_edit` 生成 `DiffCard` 预览并连续推进，无需 `scope` 确认 | `ProposalBatch` 与 `DiffCard`（用户异步审阅落盘） | 终态 | 任何档位严禁绕过 `Diff Edit` 直接覆写磁盘 |
+| A9-4 | AG → WS | 自主档下的工作区资源操作 | 新建/移动/重命名免确认经 WS 执行并记入 `WorkspaceTimeline`；删除操作校验 `explicit_delete_authorized` 且非批量（≤3）且非脏文档时直接执行，否则转 `DecisionRequest` 停靠确认 | 落盘结果或待确认 `DecisionRequest` | 终态 | 路径越界、脏文档冲突或补偿失败均阻断并如实回报 |
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-12-03 | v2.43 | 代理权限分级配置 G1：新增 REQ-AG-024（代理会话级三档权限级别配置：只读 / 标准 / 自主，自主档不绕过 DiffCard、显式删除指令免确认与模型自发删除须确认护栏）及流程表 A9-1~A9-4。 |
 | 2026-12-03 | v2.42 | 通用多模态附件 G1：新增 REQ-AG-023（通用多模态附件消费、能力驱动路由与受控资产操作闭环）、流程表 A8-1~A8-5 与暴露项 AG-17。 |
 | 2026-12-02 | v2.41 | HTML-UDE G1：新增 REQ-AG-022（独立 HTML 原生代理编辑三原语与运行态探针自检闭环）及 A7-1~A7-3 流程表。 |
 | 2026-11-28 | v2.40 | AGENT-ACTION-ENGINE-V2 G1：新增流程 A6 与 REQ-AG-021（统一应用动作按需发现、副作用分级策略与自我能力认知）。 |
