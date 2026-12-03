@@ -1,4 +1,5 @@
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ToolCallView } from "../../store/agStore";
 import { DeliverablesCard } from "./DeliverablesCard";
 import { ByokSetupCard } from "./ByokSetupCard";
@@ -36,6 +37,15 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
     name === "ui_capture_visual" && state === "done"
       ? getVisualCapturePreview(tool.id)
       : null;
+
+  useEffect(() => {
+    if (!visualExpanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setVisualExpanded(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [visualExpanded]);
   const rejected = executionReceipt?.executionStatus === "rejected";
   const stateLabel = rejected ? "受阻，未执行" : STATE_LABEL[state];
   const displayName = humanizeToolName(name);
@@ -103,18 +113,18 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
             <button
               type="button"
               className="toolcard-receipt-toggle"
-              onClick={() => setVisualExpanded((v) => !v)}
+              onClick={() => setVisualExpanded(true)}
             >
-              {visualExpanded ? "收起" : "放大"}
+              全屏查看
             </button>
           </div>
           <img
             src={visualPreview.dataUri}
             alt="Agent 捕获的编辑器画面"
-            onClick={() => setVisualExpanded((v) => !v)}
+            onClick={() => setVisualExpanded(true)}
             style={{
               width: "100%",
-              maxHeight: visualExpanded ? 520 : 180,
+              maxHeight: 180,
               objectFit: "contain",
               borderRadius: 4,
               border: "1px solid var(--border-subtle, #e2e8f0)",
@@ -122,6 +132,86 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
               background: "#ffffff",
             }}
           />
+          {visualExpanded &&
+            typeof document !== "undefined" &&
+            createPortal(
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="页面视觉截图全屏预览"
+                onClick={() => setVisualExpanded(false)}
+                style={{
+                  position: "fixed",
+                  inset: 0,
+                  zIndex: 9800,
+                  background: "rgba(15, 23, 42, 0.76)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: 24,
+                  backdropFilter: "blur(2px)",
+                }}
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    maxWidth: "92vw",
+                    maxHeight: "90vh",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 10,
+                    background: "var(--surface-elevated, #ffffff)",
+                    borderRadius: 10,
+                    padding: 12,
+                    boxShadow: "0 20px 60px rgba(0, 0, 0, 0.45)",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 16,
+                      fontSize: 12,
+                      color: "var(--text-secondary, #475569)",
+                    }}
+                  >
+                    <span>
+                      Agent 视觉捕获预览（{visualPreview.widthPx}×{visualPreview.heightPx} · 按 Esc 或点背景关闭）
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="关闭全屏预览"
+                      onClick={() => setVisualExpanded(false)}
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        cursor: "pointer",
+                        fontSize: 15,
+                        lineHeight: 1,
+                        padding: "2px 6px",
+                        color: "inherit",
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <img
+                    src={visualPreview.dataUri}
+                    alt="Agent 捕获的编辑器画面（全屏）"
+                    style={{
+                      maxWidth: "88vw",
+                      maxHeight: "80vh",
+                      objectFit: "contain",
+                      borderRadius: 6,
+                      border: "1px solid var(--border-subtle, #e2e8f0)",
+                      background: "#ffffff",
+                    }}
+                  />
+                </div>
+              </div>,
+              document.body,
+            )}
         </div>
       )}
       {hasRichPreview && detailOpen && detail && (
