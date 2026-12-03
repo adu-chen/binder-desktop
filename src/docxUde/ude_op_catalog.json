@@ -105,10 +105,26 @@
       ]
     },
     "object": {
-      "summary": "专业视觉对象离屏生成与属性更新（原生内置：五线谱 ABC 乐谱、函数图像坐标系曲线、Mermaid 流程图/架构图/时序图/甘特图、安全 SVG 矢量图，均生成高清可二次编辑图像）",
-      "keywords": ["五线谱", "乐谱", "音符", "曲谱", "简谱", "abc", "music", "score", "函数图像", "函数曲线", "抛物线", "二次函数", "三角函数", "坐标系", "functionPlot", "plot", "流程图", "架构图", "时序图", "甘特图", "状态图", "mermaid", "svg", "矢量图", "示意图", "插图", "图片", "封面", "封面配色", "封面标题", "coverPage", "accentColor", "coverStyle", "coverAlign", "object", "visual"],
-      "supportedVisualKinds": ["abc", "functionPlot", "mermaid", "svg"],
+      "summary": "专业视觉对象离屏生成与属性更新（原生内置：Natural Earth 离线地理地图 geoMap、五线谱 ABC 乐谱、函数图像坐标系曲线、Mermaid 流程图/架构图/时序图/甘特图、安全 SVG 矢量图，均生成高清可二次编辑图像）",
+      "keywords": ["地图", "世界地图", "中国地图", "地理", "洲", "国家", "分布图", "geoMap", "map", "五线谱", "乐谱", "音符", "曲谱", "简谱", "abc", "music", "score", "函数图像", "函数曲线", "抛物线", "二次函数", "三角函数", "坐标系", "functionPlot", "plot", "流程图", "架构图", "时序图", "甘特图", "状态图", "mermaid", "svg", "矢量图", "示意图", "插图", "图片", "封面", "封面配色", "封面标题", "coverPage", "accentColor", "coverStyle", "coverAlign", "object", "visual"],
+      "supportedVisualKinds": ["abc", "functionPlot", "mermaid", "svg", "geoMap"],
       "visualExamples": {
+        "geo_map": {
+          "op": "object.insert_visual",
+          "position": "append",
+          "kind": "geoMap",
+          "alt": "世界地图（Natural Earth 投影）",
+          "width": 580,
+          "textAlign": "center",
+          "spec": {
+            "scope": "world",
+            "title": "全球主要经济体分布图",
+            "highlight": ["CN", "US", "DE", "JP"],
+            "themeColor": "#0F4761",
+            "showGraticule": true,
+            "showLabels": true
+          }
+        },
         "abc_music_score": {
           "op": "object.insert_visual",
           "position": "after",
@@ -150,7 +166,7 @@
           "op": "object.insert_visual",
           "required": ["position", "kind", "spec"],
           "optional": ["anchorBlockId", "alt", "width", "textAlign"],
-          "note": "离线生成高清可二次编辑视觉块（无需外部图片文件、无需打开标签页）：kind 取 abc（五线谱乐谱，spec 为标准 ABC 记谱法文本，含 X:/M:/L:/K: 头与音符）、functionPlot（函数图像，spec 为表达式字符串或 {expressions,xMin,xMax,yMin,yMax,title,showGrid,showLegend}，乘法须显式写 * 如 2*x）、mermaid（流程图/时序图/甘特图源码）或 svg（安全内联 <svg> 源码）；position 为 before|after|prepend|append"
+          "note": "离线生成高清可二次编辑视觉块（无需外部图片文件、无需打开标签页）：kind 取 geoMap（出版级离线地理地图，基于 Natural Earth 110m 真实海岸线，spec 为 {scope:\"world|asia|europe|north_america|south_america|africa|oceania|china\", title?, subtitle?, highlight?:[\"CN\",\"US\"...]或{\"CN\":\"#0F4761\"}, markers?:[{name,lon,lat}], themeColor?, showGraticule?, showLabels?, legend?}）、abc（五线谱乐谱）、functionPlot（函数图像，乘法须显式写 * 如 2*x）、mermaid（流程图/时序图/甘特图源码）或 svg（简洁几何/结构示意图）；position 为 before|after|prepend|append"
         },
         {
           "op": "object.update",

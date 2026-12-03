@@ -36,6 +36,8 @@ import { syncSideDomainsToV2Session } from "../docxUde/adapters";
 import { buildFunctionPlotSvg } from "./edFunctionPlot";
 import { getActiveEditor, getActiveEditorBinding } from "./edLocate";
 import { renderVisualAssetToDataUrl } from "./edVisualRender";
+import { buildGeoMapSvg, normalizeGeoMapSpec } from "./edGeoMapRender";
+import { mediaSrc } from "./prvService";
 
 /**
  * @GOV
@@ -255,6 +257,40 @@ export async function prepareUdeVisualOperations(
       }
     }
 
+    if (kind === "geoMap") {
+      const normalized = normalizeGeoMapSpec(rawSpec);
+      if (!normalized.ok) {
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_OPERATION",
+            message: normalized.message,
+            reason: "invalid_geo_map_spec",
+          },
+        };
+      }
+      try {
+        const { svg, width: mapW, height: mapH } = buildGeoMapSvg(normalized.spec, targetWidth);
+        const png = await rasterizeSvgToPngDataUrl(svg, mapW, mapH);
+        const fallbackSvgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+        return {
+          ok: true,
+          renderedSrc: png || fallbackSvgUrl,
+          renderedWidth: mapW,
+          renderedHeight: mapH,
+        };
+      } catch (e) {
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_OPERATION",
+            message: `地理地图渲染失败: ${(e as Error)?.message ?? String(e)}`,
+            reason: "geo_map_render_failed",
+          },
+        };
+      }
+    }
+
     if (kind === "abc" || kind === "mermaid" || kind === "svg") {
       if (typeof rawSpec !== "string" || !rawSpec.trim()) {
         return {
@@ -300,9 +336,9 @@ export async function prepareUdeVisualOperations(
       ok: false,
       error: {
         code: "INVALID_OPERATION",
-        message: `未知视觉对象类型 "${String(kind)}"，可选: abc, functionPlot, mermaid, svg`,
+        message: `未知视觉对象类型 "${String(kind)}"，可选: abc, functionPlot, mermaid, svg, geoMap`,
         reason: "unsupported_visual_kind",
-        availableValues: ["abc", "functionPlot", "mermaid", "svg"],
+        availableValues: ["abc", "functionPlot", "mermaid", "svg", "geoMap"],
       },
     };
   };
@@ -336,6 +372,63 @@ export async function prepareUdeVisualOperations(
         },
       });
       continue;
+    }
+    if (op.op === "block.insert" && op.spec?.nodeType === "imageBlock") {
+      const rawSrc = typeof op.spec.src === "string" ? op.spec.src.trim() : "";
+      if (
+        rawSrc &&
+        !rawSrc.startsWith("data:") &&
+        !/^https?:\/\//i.test(rawSrc) &&
+        !rawSrc.startsWith("asset:") &&
+        !rawSrc.startsWith("blob:")
+      ) {
+        try {
+          const assetUrl = await mediaSrc(rawSrc);
+          const resp = await fetch(assetUrl);
+          if (!resp.ok) {
+            return {
+              ok: false,
+              error: {
+                code: "INVALID_OPERATION",
+                message: `读取工作区图片失败（${rawSrc}，HTTP ${resp.status}）`,
+                reason: "workspace_image_read_failed",
+              },
+            };
+          }
+          const blob = await resp.blob();
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result ?? ""));
+            reader.onerror = () => reject(new Error("FileReader failed"));
+            reader.readAsDataURL(blob);
+          });
+          if (!dataUrl.startsWith("data:image/")) {
+            return {
+              ok: false,
+              error: {
+                code: "INVALID_OPERATION",
+                message: `工作区文件 ${rawSrc} 不是受支持的图像格式`,
+                reason: "workspace_image_invalid_mime",
+              },
+            };
+          }
+          hasVisuals = true;
+          nextOps.push({
+            ...op,
+            spec: { ...op.spec, src: dataUrl },
+          });
+          continue;
+        } catch (e) {
+          return {
+            ok: false,
+            error: {
+              code: "INVALID_OPERATION",
+              message: `加载工作区图片 ${rawSrc} 失败: ${(e as Error)?.message ?? String(e)}`,
+              reason: "workspace_image_load_failed",
+            },
+          };
+        }
+      }
     }
     nextOps.push(op);
   }

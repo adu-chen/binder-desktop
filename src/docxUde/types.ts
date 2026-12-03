@@ -334,7 +334,7 @@ export type BlockInsertSpec =
     };
 
 /** 编辑器内置离屏视觉渲染引擎类型：五线谱（ABC）、函数图像（坐标系曲线）、Mermaid 图示、安全 SVG。 */
-export type UdeVisualKind = "abc" | "functionPlot" | "mermaid" | "svg";
+export type UdeVisualKind = "abc" | "functionPlot" | "mermaid" | "svg" | "geoMap";
 
 export interface UdeFunctionPlotInputSpec {
   /** 函数解析式（多条曲线用换行分隔，如 "x^2 - 2*x - 3\n2*x - 2"）。 */

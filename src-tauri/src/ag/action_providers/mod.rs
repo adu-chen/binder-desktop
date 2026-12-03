@@ -1165,6 +1165,202 @@ impl ActionProvider for LocalAssetsReadProvider {
             }),
         )?;
 
+        // 8. asset.generate_image (S1_LocalWrite — 经受控 AI 网关生成插图/概念图并安全落盘至工作区 .binder/assets/generated/)
+        let mut gen_image_spec = make_spec(
+            "asset.generate_image",
+            ActionDomain::Asset,
+            ActionRuntime::BackendRust,
+            SideEffectTier::S1ReversibleLocal,
+            "经受控 AI 网关按提示词生成高质量配图/插画/封面主视觉，自动落盘至工作区受控资源目录并返回 relPath（直接作为 block.insert(imageBlock) 的 src 传给 docx_edit 即可插入文档）",
+            &[
+                "generate_image",
+                "image generation",
+                "ai生图",
+                "生成图片",
+                "画图",
+                "插画",
+                "配图",
+                "封面图",
+                "概念图",
+            ],
+            json!({
+                "type": "object",
+                "properties": {
+                    "prompt": { "type": "string", "description": "清晰具体的英文或中文画面描述（建议含主体、构图、配色、风格，避免画面内大段文字）" },
+                    "aspectRatio": { "type": "string", "enum": ["16:9", "4:3", "1:1", "3:4"], "description": "画幅比例，默认 16:9" },
+                    "size": { "type": "string", "enum": ["1024x1024", "1536x1024", "1024x1536"], "description": "可选像素尺寸（OpenAI 兼容）" }
+                },
+                "required": ["prompt"]
+            }),
+            Some(json!({
+                "prompt": "Minimalist editorial illustration of a modern architectural bridge in deep navy and slate tones, clean white background",
+                "aspectRatio": "16:9"
+            })),
+            None,
+            60_000,
+        );
+        gen_image_spec.follow_up_action_ids = vec![];
+        registry.register_s1(
+            gen_image_spec,
+            Arc::new(|handle, params| {
+                use sha2::{Digest, Sha256};
+
+                fn decode_std_base64(input: &str) -> Result<Vec<u8>, String> {
+                    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+                    let mut buf: u32 = 0;
+                    let mut bits: u8 = 0;
+                    for &b in input.as_bytes() {
+                        if b.is_ascii_whitespace() || b == b'=' {
+                            continue;
+                        }
+                        let val = match b {
+                            b'A'..=b'Z' => b - b'A',
+                            b'a'..=b'z' => b - b'a' + 26,
+                            b'0'..=b'9' => b - b'0' + 52,
+                            b'+' => 62,
+                            b'/' => 63,
+                            _ => return Err(format!("非法 base64 字节: 0x{b:02x}")),
+                        };
+                        buf = (buf << 6) | (val as u32);
+                        bits += 6;
+                        if bits >= 8 {
+                            bits -= 8;
+                            out.push(((buf >> bits) & 0xFF) as u8);
+                        }
+                    }
+                    Ok(out)
+                }
+
+                let prompt = params
+                    .get("prompt")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        IpcError::new(
+                            "AG_IMAGE_PROMPT_REQUIRED",
+                            "asset.generate_image 必须提供非空 prompt 描述",
+                            false,
+                            false,
+                        )
+                    })?;
+                if prompt.chars().count() > 1200 {
+                    return Err(IpcError::new(
+                        "AG_IMAGE_PROMPT_TOO_LONG",
+                        "生图 prompt 长度不能超过 1200 字符",
+                        false,
+                        false,
+                    ));
+                }
+                let aspect_ratio = params
+                    .get("aspectRatio")
+                    .or_else(|| params.get("aspect_ratio"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("16:9");
+                let size = params.get("size").and_then(Value::as_str);
+                let mut payload = json!({
+                    "prompt": prompt,
+                    "aspect_ratio": aspect_ratio,
+                });
+                if let Some(sz) = size {
+                    payload["size"] = json!(sz);
+                }
+
+                let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let gw_resp = tokio::task::block_in_place(|| {
+                    tauri::async_runtime::block_on(crate::ent::gateway::invoke_image_generation(
+                        payload,
+                        std::time::Duration::from_secs(55),
+                        cancelled,
+                    ))
+                })?;
+
+                let b64 = gw_resp
+                    .get("image_base64")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        IpcError::new(
+                            "AG_IMAGE_EMPTY_RESPONSE",
+                            "生图网关未返回有效图像数据",
+                            true,
+                            false,
+                        )
+                    })?;
+                let raw_bytes = decode_std_base64(b64).map_err(|e| {
+                    IpcError::new(
+                        "AG_IMAGE_DECODE_FAILED",
+                        &format!("生图 Base64 解码失败: {e}"),
+                        false,
+                        false,
+                    )
+                })?;
+                if raw_bytes.is_empty() || raw_bytes.len() > 10 * 1024 * 1024 {
+                    return Err(IpcError::new(
+                        "AG_IMAGE_SIZE_INVALID",
+                        "生成图像字节大小超出安全范围（上限 10MB）",
+                        false,
+                        false,
+                    ));
+                }
+                let (ext, mime) = if raw_bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47]) {
+                    ("png", "image/png")
+                } else if raw_bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+                    ("jpg", "image/jpeg")
+                } else if raw_bytes.len() >= 12
+                    && &raw_bytes[0..4] == b"RIFF"
+                    && &raw_bytes[8..12] == b"WEBP"
+                {
+                    ("webp", "image/webp")
+                } else {
+                    return Err(IpcError::new(
+                        "AG_IMAGE_INVALID_FORMAT",
+                        "生图返回了不受支持的非图片二进制格式",
+                        false,
+                        false,
+                    ));
+                };
+
+                let digest = Sha256::digest(&raw_bytes);
+                let hash_hex = format!(
+                    "{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+                    digest[0], digest[1], digest[2], digest[3], digest[4], digest[5]
+                );
+                let rel_path = format!(".binder/assets/generated/gen_{hash_hex}.{ext}");
+                let ws_root = handle.read().ws_root();
+                let abs_path = crate::workspace::resolve_in_workspace(ws_root, &rel_path)?;
+                if let Some(parent) = abs_path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| {
+                        IpcError::new(
+                            "WS_WRITE_FAILED",
+                            &format!("创建生图资源目录失败: {e}"),
+                            true,
+                            false,
+                        )
+                    })?;
+                }
+                std::fs::write(&abs_path, &raw_bytes).map_err(|e| {
+                    IpcError::new(
+                        "WS_WRITE_FAILED",
+                        &format!("保存生成图像失败: {e}"),
+                        true,
+                        false,
+                    )
+                })?;
+
+                // 严禁把数 MB 的 Base64 dataUrl 回注给模型上下文；仅返回工作区 relPath，
+                // 由前端 edUdeBridge 在 docx_edit(block.insert(imageBlock, src: relPath)) 时本地解码为内嵌图像字节。
+                Ok(json!({
+                    "relPath": rel_path,
+                    "mimeType": mime,
+                    "bytes": raw_bytes.len(),
+                    "provider": gw_resp.get("provider").and_then(Value::as_str).unwrap_or("gateway"),
+                    "model": gw_resp.get("model").and_then(Value::as_str).unwrap_or("unknown"),
+                    "revisedPrompt": gw_resp.get("revised_prompt").and_then(Value::as_str),
+                }))
+            }),
+        )?;
+
         Ok(())
     }
 }

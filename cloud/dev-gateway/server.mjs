@@ -530,6 +530,141 @@ const server = createServer(async (req, res) => {
     }
   }
 
+  // 受控 AI 生图代理（asset.generate_image）：复走订阅门禁与 BYOK/平台密钥隔离，返回 Base64 图像字节。
+  if (req.method === 'POST' && req.url === '/v1/images/generate') {
+    const body = await readJsonOrReply(req, res, {
+      invalidCode: 'AG_IMAGE_INVALID_JSON',
+      tooLargeCode: 'AG_IMAGE_PAYLOAD_TOO_LARGE',
+    });
+    if (!body) return;
+    const token = extractBearerToken(req, body);
+    const verdict = checkGate(token);
+    if (verdict.verdict !== 'passed') {
+      const code = verdict.reauth_required ? 401 : 429;
+      return json(res, code, {
+        error: 'gate_denied',
+        reason: verdict.reason,
+        reauth_required: !!verdict.reauth_required,
+      });
+    }
+    const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+    if (!prompt || prompt.length > 1200) {
+      return json(res, 400, {
+        code: 'AG_IMAGE_PROMPT_INVALID',
+        error: 'prompt 必须为 1..1200 字符',
+        retriable: false,
+      });
+    }
+    const user = verifyToken(token);
+    const userId = user?.sub || verdict.user_id || '';
+    const openaiKey = getByokKey(userId, 'openai') || process.env.GW_OPENAI_KEY || '';
+    const geminiKey = getByokKey(userId, 'gemini') || process.env.GW_GEMINI_KEY || '';
+    const aspectRatio = typeof body.aspect_ratio === 'string' ? body.aspect_ratio : '16:9';
+    const size =
+      typeof body.size === 'string'
+        ? body.size
+        : aspectRatio === '1:1'
+          ? '1024x1024'
+          : aspectRatio === '3:4'
+            ? '1024x1536'
+            : '1536x1024';
+
+    const abortController = new AbortController();
+    const onDisconnect = () => {
+      if (!res.writableEnded) abortController.abort();
+    };
+    req.once('aborted', onDisconnect);
+    res.once('close', onDisconnect);
+
+    try {
+      if (openaiKey) {
+        const model = process.env.GW_OPENAI_IMAGE_MODEL || 'gpt-image-1';
+        const up = await fetch('https://api.openai.com/v1/images/generations', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${openaiKey}`,
+          },
+          body: JSON.stringify({ model, prompt, n: 1, size }),
+          signal: abortController.signal,
+        });
+        const data = await up.json().catch(() => ({}));
+        if (!up.ok) {
+          return json(res, up.status >= 500 ? 502 : up.status, {
+            code: 'AG_IMAGE_UPSTREAM_ERROR',
+            error: data?.error?.message || `OpenAI 生图失败 (${up.status})`,
+            retriable: up.status === 429 || up.status >= 500,
+          });
+        }
+        const first = data?.data?.[0];
+        if (!first?.b64_json) {
+          return json(res, 502, {
+            code: 'AG_IMAGE_EMPTY_RESPONSE',
+            error: 'OpenAI 未返回 b64_json 图像数据',
+            retriable: true,
+          });
+        }
+        return json(res, 200, {
+          ok: true,
+          provider: 'openai',
+          model,
+          mime_type: 'image/png',
+          image_base64: first.b64_json,
+          revised_prompt: first.revised_prompt || null,
+        });
+      }
+      if (geminiKey) {
+        const model = process.env.GW_GEMINI_IMAGE_MODEL || 'imagen-3.0-generate-002';
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:predict?key=${encodeURIComponent(geminiKey)}`;
+        const up = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            instances: [{ prompt }],
+            parameters: { sampleCount: 1, aspectRatio },
+          }),
+          signal: abortController.signal,
+        });
+        const data = await up.json().catch(() => ({}));
+        if (!up.ok) {
+          return json(res, up.status >= 500 ? 502 : up.status, {
+            code: 'AG_IMAGE_UPSTREAM_ERROR',
+            error: data?.error?.message || `Gemini 生图失败 (${up.status})`,
+            retriable: up.status === 429 || up.status >= 500,
+          });
+        }
+        const b64 = data?.predictions?.[0]?.bytesBase64Encoded;
+        if (!b64) {
+          return json(res, 502, {
+            code: 'AG_IMAGE_EMPTY_RESPONSE',
+            error: 'Gemini 未返回 bytesBase64Encoded 图像数据',
+            retriable: true,
+          });
+        }
+        return json(res, 200, {
+          ok: true,
+          provider: 'gemini',
+          model,
+          mime_type: 'image/png',
+          image_base64: b64,
+          revised_prompt: null,
+        });
+      }
+      return json(res, 422, {
+        code: 'AG_IMAGE_GEN_NOT_CONFIGURED',
+        error:
+          '当前网关或 BYOK 尚未配置支持生图的 OpenAI / Gemini 密钥；可在设置中配置后重试，或优先使用离线内置视觉渲染器（geoMap/mermaid/functionPlot/abc）',
+        retriable: false,
+      });
+    } catch (err) {
+      return json(res, 502, {
+        code: 'AG_IMAGE_GATEWAY_ERROR',
+        error: err?.message || 'image generation gateway error',
+        retriable: true,
+      });
+    }
+  }
+
   json(res, 404, { error: 'not found' });
 });
 

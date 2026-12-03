@@ -312,6 +312,7 @@ export const UDE_IMPLEMENTED_VISUAL_KINDS: readonly UdeVisualKind[] = [
   "functionPlot",
   "mermaid",
   "svg",
+  "geoMap",
 ] as const;
 
 /** 根据 `BlockInsertSpec` 构建符合统一 Schema 且携带持久化 ID 的 ProseMirror 块节点。 */
@@ -536,7 +537,7 @@ export function buildBlockNodeFromSpec(
 
   if (spec.nodeType === "visualBlock") {
     const kind = spec.kind;
-    if (kind !== "abc" && kind !== "functionPlot" && kind !== "mermaid" && kind !== "svg") {
+    if (kind !== "abc" && kind !== "functionPlot" && kind !== "mermaid" && kind !== "svg" && kind !== "geoMap") {
       return {
         ok: false,
         error: {
@@ -1350,7 +1351,7 @@ export function applySingleBlockOrObjectOperation(
     );
     if (!built.ok) return built;
     tr.insert(insertPos, built.node);
-    const label = op.alt?.trim() || (op.kind === "abc" ? "五线谱" : op.kind === "functionPlot" ? "函数图像" : op.kind);
+    const label = op.alt?.trim() || (op.kind === "abc" ? "五线谱" : op.kind === "functionPlot" ? "函数图像" : op.kind === "geoMap" ? "地理地图" : op.kind);
     return {
       ok: true,
       tr,

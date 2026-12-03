@@ -2487,6 +2487,23 @@ pub async fn invoke_web_research(
     Ok(body)
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-VERIFY-001-EFFECT-AG-AG-ACTION-ENGINE-002
+ * type:     EFFECT
+ * chain:    AG-ACTION-ENGINE
+ * rules:    BR-AG-VERIFY-001
+ * boundary: in=ImageGenPromptPayloadAndSessionToken | out=GatewayGeneratedImageBase64OrUnifiedError | effect=network | does_not=exposeProviderKeyToClientOrBypassGate
+ */
+/// 经 AI 网关代理受控 AI 生图请求（`/v1/images/generate`）：复走会话令牌与订阅门禁，客户端不持有上游密钥。
+pub async fn invoke_image_generation(
+    payload: serde_json::Value,
+    timeout: std::time::Duration,
+    cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<serde_json::Value, IpcError> {
+    invoke_web_research("/v1/images/generate", payload, timeout, cancelled).await
+}
+
 /// 解析 HTTP `Retry-After` 头（同时支持数字秒数与 RFC 7231 IMF-fixdate，如 `Wed, 21 Oct 2015 07:28:00 GMT`），
 /// 结果封顶于 30_000ms，与 `providers.mjs` 与 `ag::core::resilience` 保持一致。
 fn parse_retry_after_header_ms(raw: &str, now_unix_ms: u64) -> Option<u64> {

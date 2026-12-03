@@ -2512,4 +2512,44 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
 
     clearDocxV2Session(relPath);
   });
+
+  it("object.insert_visual(kind=geoMap) 离线生成 Natural Earth 110m 出版级世界地图（支持国家高亮与城市标记）", async () => {
+    const { buildGeoMapSvg } = await import("../services/edGeoMapRender");
+    const { prepareUdeVisualOperations } = await import("../services/edUdeBridge");
+    const { svg, width, height } = buildGeoMapSvg(
+      {
+        scope: "world",
+        title: "全球主要经济体分布",
+        highlight: ["CN", "US", "DE", "JP"],
+        markers: [{ name: "北京", lon: 116.4, lat: 39.9 }],
+        themeColor: "#0F4761",
+      },
+      580,
+    );
+    expect(width).toBe(580);
+    expect(height).toBeGreaterThan(220);
+    expect(svg).toContain("<svg ");
+    expect(svg).toContain("全球主要经济体分布");
+    expect(svg).toContain("北京");
+    expect(svg).not.toContain("NaN");
+
+    const prepared = await prepareUdeVisualOperations([
+      {
+        op: "object.insert_visual",
+        position: "append",
+        kind: "geoMap",
+        alt: "世界地图",
+        width: 580,
+        textAlign: "center",
+        spec: { scope: "world", highlight: ["CN", "US"] },
+      },
+    ]);
+    expect(prepared.ok).toBe(true);
+    if (prepared.ok) {
+      expect(prepared.hasVisuals).toBe(true);
+      const op = prepared.operations[0] as Extract<UdeOperation, { op: "object.insert_visual" }>;
+      expect(op._renderedSrc).toMatch(/^data:image\/(png|svg\+xml)/);
+      expect(op._renderedWidth).toBe(580);
+    }
+  });
 });
