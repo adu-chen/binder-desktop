@@ -17,7 +17,7 @@ import { startSmListeners, stopSmListeners } from "./smListeners";
 import { edViewPrefsStore } from "../store/edViewPrefsStore";
 import { collectUiSnapshot, registerWorkbenchSnapshotProvider } from "./uiSnapshot";
 import { runLayoutAudit } from "./layoutAuditProbe";
-import { captureVisualTarget } from "./visualCapture";
+import { captureVisualTarget, cacheVisualCapturePreview, getVisualCapturePreview } from "./visualCapture";
 import {
   ALLOWED_UI_VIEW_COMMANDS,
   collectUiActionAvailability,
@@ -647,6 +647,38 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     });
     expect(mismatchCap.ok).toBe(false);
     expect(mismatchCap.error?.code).toBe("UI_CAPTURE_TARGET_NOT_ACTIVE");
+
+    // 预览缓存支持直接 callId 与投影 turnId-callId 命中，供聊天流 ToolCallCard 展示
+    cacheVisualCapturePreview("call-vis-1", blockCap);
+    expect(getVisualCapturePreview("call-vis-1")?.dataUri).toContain("data:image/png;base64,");
+    expect(getVisualCapturePreview("turn-99-call-vis-1")?.widthPx).toBe(500);
+
+    // 跨源 asset:// 地图块在 canvas 不可用/污染时经 fetch 兜底直出真实 PNG 像素（不再退回白框）
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () => new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), {
+      status: 200,
+      headers: { "content-type": "image/png" },
+    })) as unknown as typeof fetch;
+    try {
+      const assetBlock = doc.createElement("p");
+      assetBlock.setAttribute("data-block-id", "b_x_asset_map");
+      assetBlock.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, right: 361, bottom: 174, width: 361, height: 174, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+      const assetImg = doc.createElement("img");
+      assetImg.setAttribute("src", "asset://localhost/cache/media/world_map.png");
+      Object.defineProperty(assetImg, "naturalWidth", { value: 361 });
+      Object.defineProperty(assetImg, "naturalHeight", { value: 174 });
+      assetBlock.appendChild(assetImg);
+      root.appendChild(assetBlock);
+
+      const assetCap = await captureVisualTarget({ targetKind: "block", blockId: "b_x_asset_map", root });
+      expect(assetCap.mime).toBe("image/png");
+      expect(assetCap.widthPx).toBe(361);
+      expect(assetCap.heightPx).toBe(174);
+      expect(assetCap.dataBase64).toBe("iVBORw0KGgo=");
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 
   // covers: BR-SYS-VERIFY-003

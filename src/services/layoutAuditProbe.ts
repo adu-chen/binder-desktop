@@ -141,7 +141,12 @@ export function runLayoutAudit(options?: {
   const root: ParentNode | null =
     options?.root ??
     (typeof document !== "undefined"
-      ? document.querySelector(".ed-canvas, .ProseMirror, .prv-panel, main") ?? document.body
+      ? document.querySelector(".editor-paper .ProseMirror") ??
+        document.querySelector(".ed-canvas") ??
+        document.querySelector(".ProseMirror") ??
+        document.querySelector(".prv-panel") ??
+        document.querySelector("main") ??
+        document.body
       : null);
 
   if (!root) {

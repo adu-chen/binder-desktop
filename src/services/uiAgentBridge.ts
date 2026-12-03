@@ -10,7 +10,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { collectUiSnapshot } from "./uiSnapshot";
 import { checkLayoutAuditTargetActive, runLayoutAudit } from "./layoutAuditProbe";
-import { captureVisualTarget, type VisualCaptureTargetKind } from "./visualCapture";
+import {
+  cacheVisualCapturePreview,
+  captureVisualTarget,
+  type VisualCaptureTargetKind,
+} from "./visualCapture";
 import {
   executeUiCommand,
   isAllowedUiModal,
@@ -216,6 +220,7 @@ export async function executeUiBridgeRequest(
           ? req.args.blockId.trim()
           : undefined;
       const captured = await captureVisualTarget({ targetKind, pageIndex, blockId });
+      cacheVisualCapturePreview(req.callId, captured);
       return {
         callId: req.callId,
         turnId: req.turnId,

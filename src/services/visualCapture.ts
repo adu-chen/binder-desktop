@@ -34,6 +34,64 @@ export interface VisualCaptureResultV1 {
 
 export const MAX_VISUAL_CAPTURE_BYTES = 4 * 1024 * 1024;
 
+export interface VisualCapturePreviewEntry {
+  dataUri: string;
+  widthPx: number;
+  heightPx: number;
+  targetKind: VisualCaptureTargetKind;
+}
+
+const MAX_PREVIEW_CACHE = 12;
+const recentVisualCaptures = new Map<string, VisualCapturePreviewEntry>();
+
+/** 将本次前端刚捕获的视觉截图缓存在内存中（最多 12 张，零写盘），供聊天流 ToolCallCard 直接呈现给用户。 */
+export function cacheVisualCapturePreview(callId: string, result: VisualCaptureResultV1): void {
+  const key = callId.trim();
+  if (!key || !result.dataBase64) return;
+  if (recentVisualCaptures.has(key)) recentVisualCaptures.delete(key);
+  recentVisualCaptures.set(key, {
+    dataUri: `data:${result.mime};base64,${result.dataBase64}`,
+    widthPx: result.widthPx,
+    heightPx: result.heightPx,
+    targetKind: result.targetKind,
+  });
+  while (recentVisualCaptures.size > MAX_PREVIEW_CACHE) {
+    const oldest = recentVisualCaptures.keys().next().value;
+    if (oldest) recentVisualCaptures.delete(oldest);
+    else break;
+  }
+}
+
+/** 按 toolCallId（兼容 `${turnId}-${callId}` 投影键）读取内存中的视觉截图预览。 */
+export function getVisualCapturePreview(toolCallId: string): VisualCapturePreviewEntry | null {
+  if (!toolCallId) return null;
+  const direct = recentVisualCaptures.get(toolCallId);
+  if (direct) return direct;
+  for (const [k, v] of recentVisualCaptures.entries()) {
+    if (toolCallId.endsWith(`-${k}`)) return v;
+  }
+  return null;
+}
+
+function isHiddenContainer(el: Element): boolean {
+  if (el.closest?.('[aria-hidden="true"]')) return true;
+  if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+    const cs = window.getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden") return true;
+  }
+  return false;
+}
+
+/** 严格按优先级列表顺序查找首个可见元素（绝不用逗号选择器，避免 DOM 祖先 .workbench/main 截胡）。 */
+function queryFirstVisible(scope: ParentNode, selectors: readonly string[]): Element | null {
+  for (const sel of selectors) {
+    const candidates = Array.from(scope.querySelectorAll(sel));
+    const visible = candidates.find((el) => !isHiddenContainer(el));
+    if (visible) return visible;
+  }
+  return null;
+}
+
 function resolveTargetElement(
   targetKind: VisualCaptureTargetKind,
   pageIndex?: number,
@@ -50,22 +108,41 @@ function resolveTargetElement(
       typeof CSS !== "undefined" && typeof CSS.escape === "function"
         ? CSS.escape(cleanBlockId)
         : cleanBlockId.replace(/"/g, '\\"');
-    const blockEl = scope.querySelector(`[data-block-id="${escaped}"]`);
+    const blockEl = queryFirstVisible(scope, [`[data-block-id="${escaped}"]`]);
     if (blockEl) return { el: blockEl, isDedicatedPageNode: true };
     if (targetKind === "block") return { el: null, isDedicatedPageNode: false };
+  }
+
+  if (targetKind === "workbench") {
+    const wb = queryFirstVisible(scope, [".workbench", "main"]);
+    return { el: wb ?? (scope instanceof Element ? scope : null), isDedicatedPageNode: false };
   }
 
   if (targetKind === "page" || targetKind === "slide") {
     const pages = Array.from(
       scope.querySelectorAll("[data-page-index], .doc-page, .docx-page, .pptx-slide-canvas"),
-    );
+    ).filter((el) => !isHiddenContainer(el));
     if (pages.length > 0) {
       const idx = Math.max(0, Math.min(pages.length - 1, (pageIndex ?? 1) - 1));
       return { el: pages[idx], isDedicatedPageNode: true };
     }
+    const editorSurface = queryFirstVisible(scope, [
+      ".editor-paper .ProseMirror",
+      ".editor-paper",
+      ".ed-canvas",
+      ".ProseMirror",
+      ".prv-panel",
+    ]);
+    if (editorSurface) return { el: editorSurface, isDedicatedPageNode: false };
   }
   if (targetKind === "diff_preview") {
-    const diffEl = scope.querySelector(".de-green-review, [data-diff-preview], .ed-canvas, .ProseMirror");
+    const diffEl = queryFirstVisible(scope, [
+      ".de-green-review",
+      "[data-diff-preview]",
+      ".editor-paper .ProseMirror",
+      ".ed-canvas",
+      ".ProseMirror",
+    ]);
     if (diffEl) return { el: diffEl, isDedicatedPageNode: false };
   }
   if (targetKind === "selection" && typeof window !== "undefined") {
@@ -77,59 +154,148 @@ function resolveTargetElement(
   }
   return {
     el:
-      scope.querySelector(".ed-canvas, .ProseMirror, .prv-panel, .workbench, main") ??
-      (scope instanceof Element ? scope : null),
+      queryFirstVisible(scope, [
+        ".editor-paper .ProseMirror",
+        ".editor-paper",
+        ".ed-canvas",
+        ".ProseMirror",
+        ".prv-panel",
+        "main",
+      ]) ?? (scope instanceof Element ? scope : null),
     isDedicatedPageNode: false,
   };
 }
 
-/** 将已加载的 HTMLImageElement 直接导出为 data:image/png;base64,...，避免 SVG foreignObject 屏蔽 asset:// / blob: URL 导致图片变白框。 */
-function rasterizeImageElementToDataUri(imgEl: HTMLImageElement): {
-  dataUri: string;
-  width: number;
-  height: number;
-} | null {
-  if (typeof document === "undefined") return null;
-  const src = imgEl.getAttribute("src") || "";
-  if (src.startsWith("data:image/png;base64,") || src.startsWith("data:image/jpeg;base64,")) {
-    const w = imgEl.naturalWidth || Math.round(imgEl.getBoundingClientRect().width) || 640;
-    const h = imgEl.naturalHeight || Math.round(imgEl.getBoundingClientRect().height) || 360;
-    return { dataUri: src, width: Math.min(1600, Math.max(1, w)), height: Math.min(2200, Math.max(1, h)) };
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   }
-  if (!imgEl.complete || !imgEl.naturalWidth || !imgEl.naturalHeight) return null;
-  const scale = Math.min(1, 1600 / imgEl.naturalWidth, 2200 / imgEl.naturalHeight);
-  const w = Math.max(1, Math.round(imgEl.naturalWidth * scale));
-  const h = Math.max(1, Math.round(imgEl.naturalHeight * scale));
+  return btoa(binary);
+}
+
+/** 将同源 data:image/svg+xml 光栅化为 PNG data URI（避免直接上传 svg+xml 给仅接受 PNG/JPEG 的视觉管道）。 */
+async function rasterizeDataUriToPng(
+  dataUri: string,
+  width: number,
+  height: number,
+): Promise<string | null> {
+  if (typeof document === "undefined" || typeof Image === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
   try {
-    const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
-    const ctx = c.getContext("2d");
-    if (!ctx) return null;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, w, h);
-    ctx.drawImage(imgEl, 0, 0, w, h);
-    return { dataUri: c.toDataURL("image/png"), width: w, height: h };
+    await new Promise<void>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve();
+      };
+      img.onerror = () => reject(new Error("data URI rasterize failed"));
+      img.src = dataUri;
+    });
+    return canvas.toDataURL("image/png");
   } catch {
     return null;
   }
 }
 
-/** 将克隆 DOM 子树内所有非 data: 的已加载 <img> 内联为 data:image/png，确保 SVG foreignObject 完整渲染地图/图表/插图。 */
-function inlineImagesForForeignObject(source: Element, cloned: Element): void {
+/**
+ * 将已加载的 HTMLImageElement 转为 data:image/png|jpeg;base64,...：
+ * 1) 优先直读 data:image/png|jpeg；
+ * 2) 其次同源 canvas.toDataURL；
+ * 3) 若因 Tauri asset:// / blob: 跨源触发 SecurityError，则经 fetch(src) 拉取原始字节转为同源 data URI（SVG 再光栅化为 PNG）。
+ */
+async function rasterizeImageElementToDataUri(imgEl: HTMLImageElement): Promise<{
+  dataUri: string;
+  width: number;
+  height: number;
+} | null> {
+  if (typeof document === "undefined") return null;
+  const src = imgEl.getAttribute("src") || "";
+  const fallbackW = imgEl.naturalWidth || Math.round(imgEl.getBoundingClientRect().width) || 640;
+  const fallbackH = imgEl.naturalHeight || Math.round(imgEl.getBoundingClientRect().height) || 360;
+  const scale = Math.min(1, 1600 / Math.max(1, fallbackW), 2200 / Math.max(1, fallbackH));
+  const w = Math.max(1, Math.round(fallbackW * scale));
+  const h = Math.max(1, Math.round(fallbackH * scale));
+
+  if (src.startsWith("data:image/png;base64,") || src.startsWith("data:image/jpeg;base64,")) {
+    return { dataUri: src, width: w, height: h };
+  }
+  if (src.startsWith("data:image/svg+xml")) {
+    const png = await rasterizeDataUriToPng(src, w, h);
+    if (png) return { dataUri: png, width: w, height: h };
+  }
+
+  // 2) 同源 <img> 直接经 canvas 导出
+  if (imgEl.complete && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
+    try {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(imgEl, 0, 0, w, h);
+        return { dataUri: c.toDataURL("image/png"), width: w, height: h };
+      }
+    } catch {
+      // Tauri asset:// / 跨源图片会污染 canvas 抛出 SecurityError，转入 fetch 兜底
+    }
+  }
+
+  // 3) 跨源 asset:// / http://asset.localhost / blob: 经 fetch 拉取字节并转为同源 data URI
+  if (src && typeof fetch === "function") {
+    try {
+      const resp = await fetch(src);
+      if (!resp.ok) return null;
+      const contentType = (resp.headers.get("content-type") || "").toLowerCase();
+      const buf = new Uint8Array(await resp.arrayBuffer());
+      if (buf.byteLength === 0 || buf.byteLength > MAX_VISUAL_CAPTURE_BYTES) return null;
+      const b64 = bytesToBase64(buf);
+      if (contentType.includes("jpeg") || contentType.includes("jpg")) {
+        return { dataUri: `data:image/jpeg;base64,${b64}`, width: w, height: h };
+      }
+      if (contentType.includes("svg")) {
+        const svgUri = `data:image/svg+xml;base64,${b64}`;
+        const png = await rasterizeDataUriToPng(svgUri, w, h);
+        if (png) return { dataUri: png, width: w, height: h };
+        return null;
+      }
+      // 默认 PNG（含 asset:// 无显式 content-type 的 PNG 字节）
+      return { dataUri: `data:image/png;base64,${b64}`, width: w, height: h };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** 将克隆 DOM 子树内所有非 data: 的 <img> 异步内联为 data:image/png|jpeg，确保 SVG foreignObject 完整渲染地图/图表/插图。 */
+async function inlineImagesForForeignObject(source: Element, cloned: Element): Promise<void> {
   const srcImgs = Array.from(source.querySelectorAll("img"));
   const dstImgs = Array.from(cloned.querySelectorAll("img"));
   const count = Math.min(srcImgs.length, dstImgs.length);
-  for (let i = 0; i < count; i += 1) {
-    const sImg = srcImgs[i];
-    const dImg = dstImgs[i];
-    const curSrc = dImg.getAttribute("src") || "";
-    if (curSrc.startsWith("data:image/")) continue;
-    const inlined = rasterizeImageElementToDataUri(sImg);
-    if (inlined) {
-      dImg.setAttribute("src", inlined.dataUri);
-    }
-  }
+  await Promise.all(
+    Array.from({ length: count }, async (_, i) => {
+      const sImg = srcImgs[i];
+      const dImg = dstImgs[i];
+      const curSrc = dImg.getAttribute("src") || "";
+      if (curSrc.startsWith("data:image/png;base64,") || curSrc.startsWith("data:image/jpeg;base64,")) {
+        return;
+      }
+      const inlined = await rasterizeImageElementToDataUri(sImg);
+      if (inlined) {
+        dImg.setAttribute("src", inlined.dataUri);
+      }
+    }),
+  );
 }
 
 function estimateBase64Bytes(b64: string): number {
@@ -230,7 +396,7 @@ export async function captureVisualTarget(options?: {
             return imgs.length === 1 && textLen < 40 ? (imgs[0] as HTMLImageElement) : null;
           })();
     if (directImg) {
-      const rasterized = rasterizeImageElementToDataUri(directImg);
+      const rasterized = await rasterizeImageElementToDataUri(directImg);
       const parsed = rasterized ? parseDataUri(rasterized.dataUri) : null;
       if (rasterized && parsed) {
         const byteLen = estimateBase64Bytes(parsed.base64);
@@ -253,23 +419,39 @@ const INLINE_STYLE_PROPS = [
   "fontFamily",
   "fontSize",
   "fontWeight",
+  "fontStyle",
   "lineHeight",
+  "textDecoration",
   "color",
   "backgroundColor",
   "padding",
   "margin",
   "border",
   "borderRadius",
+  "borderCollapse",
+  "borderSpacing",
   "display",
+  "position",
+  "flex",
+  "flexDirection",
+  "justifyContent",
+  "alignItems",
+  "gap",
+  "gridTemplateColumns",
   "boxSizing",
   "textAlign",
+  "textIndent",
+  "verticalAlign",
   "whiteSpace",
+  "listStyleType",
+  "overflow",
+  "opacity",
   "width",
   "height",
 ] as const;
 
 /** 将真实计算样式内联到克隆节点，避免 SVG foreignObject 脱离外链 styles.css 后样式丢失。 */
-function inlineComputedStyles(source: Element, target: Element, maxNodes = 400): void {
+function inlineComputedStyles(source: Element, target: Element, maxNodes = 3000): void {
   if (typeof window === "undefined" || typeof window.getComputedStyle !== "function") return;
   const srcQueue: Element[] = [source];
   const dstQueue: Element[] = [target];
@@ -300,8 +482,8 @@ function inlineComputedStyles(source: Element, target: Element, maxNodes = 400):
     throw new Error("当前运行环境不支持前端离屏视觉渲染");
   }
   const cloned = el.cloneNode(true) as HTMLElement;
-  inlineComputedStyles(el, cloned, 1200);
-  inlineImagesForForeignObject(el, cloned);
+  inlineComputedStyles(el, cloned, 3000);
+  await inlineImagesForForeignObject(el, cloned);
   const serialized = new XMLSerializer().serializeToString(cloned);
   const offsetStyle =
     continuousPageOffsetY > 0

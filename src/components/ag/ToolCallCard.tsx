@@ -2,6 +2,7 @@ import { memo, useState } from "react";
 import type { ToolCallView } from "../../store/agStore";
 import { DeliverablesCard } from "./DeliverablesCard";
 import { ByokSetupCard } from "./ByokSetupCard";
+import { getVisualCapturePreview } from "../../services/visualCapture";
 import { humanizeToolName, sanitizeToolDetail } from "./toolLabels";
 
 /**
@@ -30,6 +31,11 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
   const { name, state, detail, executionReceipt, deliverables, interactiveCard } = tool;
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [visualExpanded, setVisualExpanded] = useState(false);
+  const visualPreview =
+    name === "ui_capture_visual" && state === "done"
+      ? getVisualCapturePreview(tool.id)
+      : null;
   const rejected = executionReceipt?.executionStatus === "rejected";
   const stateLabel = rejected ? "受阻，未执行" : STATE_LABEL[state];
   const displayName = humanizeToolName(name);
@@ -78,6 +84,46 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
       )}
       {deliverables && <DeliverablesCard manifest={deliverables} />}
       {interactiveCard?.kind === "byok_setup" && <ByokSetupCard card={interactiveCard} />}
+      {visualPreview && (
+        <div
+          className="toolcard-visual-preview"
+          style={{
+            marginTop: 6,
+            padding: 6,
+            borderRadius: 6,
+            border: "1px solid var(--border-subtle, #e2e8f0)",
+            background: "var(--surface-elevated, #ffffff)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, opacity: 0.78 }}>
+            <span>已捕获页面视觉截图（{visualPreview.widthPx}×{visualPreview.heightPx}）</span>
+            <button
+              type="button"
+              className="toolcard-receipt-toggle"
+              onClick={() => setVisualExpanded((v) => !v)}
+            >
+              {visualExpanded ? "收起" : "放大"}
+            </button>
+          </div>
+          <img
+            src={visualPreview.dataUri}
+            alt="Agent 捕获的编辑器画面"
+            onClick={() => setVisualExpanded((v) => !v)}
+            style={{
+              width: "100%",
+              maxHeight: visualExpanded ? 520 : 180,
+              objectFit: "contain",
+              borderRadius: 4,
+              border: "1px solid var(--border-subtle, #e2e8f0)",
+              cursor: "zoom-in",
+              background: "#ffffff",
+            }}
+          />
+        </div>
+      )}
       {hasRichPreview && detailOpen && detail && (
         <div className="toolcard-preview" role="region" aria-label="工具结果摘要">
           {detail}
