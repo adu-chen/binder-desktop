@@ -9,10 +9,11 @@ import { TimelinePanel } from "../components/ws/TimelinePanel";
 import { MemoryPanel } from "../components/ws/MemoryPanel";
 import { PrvPanel } from "../components/prv/PrvPanel";
 import { TabStrip } from "../components/shell/TabStrip";
-import { useTabsStore } from "../store/tabsStore";
+import { tabsStore, useTabsStore } from "../store/tabsStore";
 import { edStore } from "../store/edStore";
 import { pptxNavStore } from "../store/pptxNavStore";
 import { Editor } from "../components/ed/Editor";
+import { HtmlCanvasEditor } from "../components/ed/HtmlCanvasEditor";
 import { PptxEditor } from "../components/ed/PptxEditor";
 import { SheetEditor } from "../components/ed/SheetEditor";
 import { resolveEditorHostKind } from "../components/ed/editorHostRegistry";
@@ -165,15 +166,35 @@ export function Workbench() {
       err.code = "UI_MODAL_UNAVAILABLE";
       throw err;
     });
-    registerUiCommandHandler("ui.editor.scrollTo", (params) => {
+    registerUiCommandHandler("ui.editor.scrollTo", async (params) => {
       if (typeof document === "undefined") {
         throw new Error("当前运行环境无可用 DOM 视口");
       }
+      const requestedPath = typeof params.path === "string" ? params.path.trim() : "";
+      if (requestedPath) {
+        const snap = tabsStore.getSnapshot();
+        const activeTab = snap.tabs.find((t) => t.id === snap.activeTabId);
+        if (!activeTab || activeTab.path !== requestedPath) {
+          const existing = snap.tabs.find((t) => t.path === requestedPath);
+          if (existing) tabsStore.activate(existing.id);
+          else tabsStore.openDoc(requestedPath);
+          await new Promise((resolve) => setTimeout(resolve, 90));
+        }
+      }
       const blockId = typeof params.blockId === "string" ? params.blockId.trim() : "";
+      const heading = typeof params.heading === "string" ? params.heading.trim() : "";
       const pageIndex = typeof params.pageIndex === "number" ? params.pageIndex : null;
+      const highlight = params.highlight !== false;
       let target: Element | null = null;
       if (blockId) {
-        target = document.querySelector(`[data-block-id="${CSS.escape ? CSS.escape(blockId) : blockId}"]`);
+        const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+          ? CSS.escape(blockId)
+          : blockId.replace(/"/g, '\\"');
+        target = document.querySelector(`[data-block-id="${escaped}"]`);
+      } else if (heading) {
+        const lowerHeading = heading.toLowerCase();
+        const headings = Array.from(document.querySelectorAll(".ed-canvas h1, .ed-canvas h2, .ed-canvas h3, .ed-canvas h4, .ed-canvas h5, .ed-canvas h6, .ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4, .ProseMirror h5, .ProseMirror h6"));
+        target = headings.find((el) => (el.textContent || "").trim().toLowerCase().includes(lowerHeading)) ?? null;
       } else if (pageIndex !== null && pageIndex >= 1) {
         const pages = document.querySelectorAll("[data-page-index], .doc-page, .docx-page, .pptx-slide-canvas");
         target = pages[pageIndex - 1] ?? null;
@@ -186,7 +207,22 @@ export function Workbench() {
       if (typeof target.scrollIntoView === "function") {
         target.scrollIntoView({ block: "center", behavior: "smooth" });
       }
-      return { scrolled: true, blockId: blockId || null, pageIndex };
+      if (highlight && target instanceof HTMLElement) {
+        target.classList.remove("ed-block-locate-pulse");
+        void target.offsetWidth;
+        target.classList.add("ed-block-locate-pulse");
+        window.setTimeout(() => {
+          target?.classList.remove("ed-block-locate-pulse");
+        }, 3200);
+      }
+      return {
+        scrolled: true,
+        highlighted: Boolean(highlight && target instanceof HTMLElement),
+        blockId: blockId || null,
+        heading: heading || null,
+        pageIndex,
+        path: requestedPath || edStore.getSnapshot().activePath || null,
+      };
     });
     registerUiCommandHandler("ui.view.switchMode", (params) => {
       const mode = typeof params.mode === "string" ? params.mode : "";
@@ -413,7 +449,8 @@ export function Workbench() {
             const isPreviewActive = hostKind === "preview" && Boolean(activeTab);
             const isPptxActive = hostKind === "pptx" && Boolean(activeTab);
             const isSheetActive = hostKind === "sheet" && Boolean(activeTab);
-            const hideRichEditor = isPreviewActive || isPptxActive || isSheetActive;
+            const isHtmlCanvasActive = hostKind === "html_canvas" && Boolean(activeTab);
+            const hideRichEditor = isPreviewActive || isPptxActive || isSheetActive || isHtmlCanvasActive;
             return (
               <>
                 {isPreviewActive && activeTab && (
@@ -424,6 +461,9 @@ export function Workbench() {
                 )}
                 {isSheetActive && activeTab && (
                   <SheetEditor key={activeTab.path} path={activeTab.path} />
+                )}
+                {isHtmlCanvasActive && activeTab && (
+                  <HtmlCanvasEditor key={activeTab.path} path={activeTab.path} />
                 )}
                 <div
                   style={hideRichEditor ? { display: "none" } : { display: "contents" }}

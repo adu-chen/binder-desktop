@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest';
 import { createHash } from 'node:crypto';
-import { DRIVER_REGISTRY, PROVIDERS, registerProviderDriver, streamProvider } from './providers.mjs';
+import { DRIVER_REGISTRY, PROVIDERS, probeByokConnection, registerProviderDriver, streamProvider } from './providers.mjs';
 
 function providerResponse(events, chunkSize = Number.MAX_SAFE_INTEGER) {
   const bytes = events instanceof Uint8Array ? events : new TextEncoder().encode(
@@ -941,4 +941,24 @@ test('mid-stream client abort immediately cancels upstream reader after TTFB', a
   expect(error).toBeTruthy();
   expect(error.name).toBe('AbortError');
   expect(cancelled).toBe(true);
+});
+
+test('probeByokConnection verifies real HTTP status and never leaks plaintext apiKey', async () => {
+  const secretKey = 'sk-super-secret-probe-9999';
+  const okRes = await probeByokConnection('deepseek', secretKey, 'deepseek-chat', async () =>
+    new Response(JSON.stringify({ id: 'ok' }), { status: 200 }));
+  expect(okRes.reachable).toBe(true);
+  expect(okRes.provider).toBe('deepseek');
+  expect(JSON.stringify(okRes)).not.toContain(secretKey);
+
+  const authFail = await probeByokConnection('openai', secretKey, 'gpt-4o-mini', async () =>
+    new Response(JSON.stringify({ error: { message: 'invalid key' } }), { status: 401 }));
+  expect(authFail.reachable).toBe(false);
+  expect(authFail.errorCode).toBe('INVALID_API_KEY');
+  expect(JSON.stringify(authFail)).not.toContain(secretKey);
+
+  const quotaFail = await probeByokConnection('anthropic', secretKey, undefined, async () =>
+    new Response('rate limited', { status: 429 }));
+  expect(quotaFail.reachable).toBe(false);
+  expect(quotaFail.errorCode).toBe('QUOTA_EXCEEDED');
 });

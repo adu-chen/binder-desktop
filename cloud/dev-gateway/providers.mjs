@@ -1226,3 +1226,134 @@ export async function streamProvider(provider, args, res, options = {}) {
   const driver = resolveProviderDriver(provider, args?.model);
   await driver.stream(provider, args, res, options);
 }
+
+const DEFAULT_BYOK_PROBE_MODELS = {
+  deepseek: 'deepseek-chat',
+  openai: 'gpt-4o-mini',
+  anthropic: 'claude-3-5-haiku-latest',
+  gemini: 'gemini-2.0-flash',
+};
+
+/**
+ * AE-FOLLOWUP-02 · 脱敏真实连通性探活：使用网关已代持的 BYOK 密钥向目标服务商发起极轻量 1-token 鉴权探测。
+ * 绝不回显密钥，绝不将原始密钥写入错误文本或日志；失败返回明确脱敏 errorCode。
+ */
+export async function probeByokConnection(providerName, apiKey, requestedModel, fetchImpl = fetch) {
+  const provider = PROVIDERS[providerName];
+  if (!provider) {
+    return {
+      reachable: false,
+      provider: providerName,
+      model: requestedModel || null,
+      latencyMs: 0,
+      errorCode: 'UNSUPPORTED_PROVIDER',
+      message: `不支持的服务商：${providerName}`,
+    };
+  }
+  const model = (typeof requestedModel === 'string' && requestedModel.trim())
+    ? requestedModel.trim()
+    : (DEFAULT_BYOK_PROBE_MODELS[provider.id] || 'deepseek-chat');
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+  const startedAt = Date.now();
+  try {
+    let url = provider.url;
+    let headers = { 'Content-Type': 'application/json' };
+    let body;
+    if (provider.kind === 'anthropic') {
+      headers['x-api-key'] = apiKey;
+      headers['anthropic-version'] = '2023-06-01';
+      body = JSON.stringify({
+        model,
+        max_tokens: 1,
+        messages: [{ role: 'user', content: 'hi' }],
+      });
+    } else if (provider.kind === 'gemini') {
+      url = `${provider.url}/${encodeURIComponent(model)}:generateContent`;
+      headers['x-goog-api-key'] = apiKey;
+      body = JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: 'hi' }] }],
+        generationConfig: { maxOutputTokens: 1 },
+      });
+    } else {
+      headers.Authorization = `Bearer ${apiKey}`;
+      body = JSON.stringify({
+        model,
+        max_tokens: 1,
+        stream: false,
+        messages: [{ role: 'user', content: 'hi' }],
+      });
+    }
+
+    const resp = await fetchImpl(url, {
+      method: 'POST',
+      headers,
+      body,
+      signal: controller.signal,
+    });
+    const latencyMs = Math.max(1, Date.now() - startedAt);
+    if (resp.ok) {
+      return {
+        reachable: true,
+        provider: provider.id,
+        model,
+        latencyMs,
+        errorCode: null,
+        message: '连通性验证通过',
+      };
+    }
+    const status = resp.status;
+    if (status === 401 || status === 403) {
+      return {
+        reachable: false,
+        provider: provider.id,
+        model,
+        latencyMs,
+        errorCode: 'INVALID_API_KEY',
+        message: '密钥无效、已过期，或与当前选择的服务商不匹配',
+      };
+    }
+    if (status === 402 || status === 429) {
+      return {
+        reachable: false,
+        provider: provider.id,
+        model,
+        latencyMs,
+        errorCode: 'QUOTA_EXCEEDED',
+        message: '账号额度不足或触发服务商限流',
+      };
+    }
+    if (status === 404 || status === 400) {
+      return {
+        reachable: false,
+        provider: provider.id,
+        model,
+        latencyMs,
+        errorCode: 'MODEL_OR_REQUEST_REJECTED',
+        message: `模型「${model}」不可用或请求被服务商拒绝（HTTP ${status}）`,
+      };
+    }
+    return {
+      reachable: false,
+      provider: provider.id,
+      model,
+      latencyMs,
+      errorCode: 'UPSTREAM_HTTP_ERROR',
+      message: `上游服务商返回异常状态（HTTP ${status}）`,
+    };
+  } catch (err) {
+    const latencyMs = Math.max(1, Date.now() - startedAt);
+    const isTimeout = err?.name === 'AbortError';
+    return {
+      reachable: false,
+      provider: provider.id,
+      model,
+      latencyMs,
+      errorCode: isTimeout ? 'NETWORK_TIMEOUT' : 'NETWORK_UNREACHABLE',
+      message: isTimeout ? '连接上游服务商超时，请检查网络或代理设置' : '无法连接到上游服务商，请检查网络环境',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}

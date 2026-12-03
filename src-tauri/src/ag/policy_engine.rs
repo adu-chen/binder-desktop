@@ -156,7 +156,7 @@ pub fn evaluate_action_policy(
         return PolicyDecision::GuideOnly {
             ui_anchor: spec.ui_anchor.clone(),
             message: format!(
-                "「{}」属于用户自主操作区（GuideOnly），请引导用户点击对应入口完成操作。",
+                "「{}」需要由你亲自在界面中操作，请点击高亮入口完成。",
                 spec.summary
             ),
         };
@@ -197,7 +197,7 @@ pub fn evaluate_action_policy(
             if ctx.target_exists_conflict && !ctx.s1_conflict_decision_confirmed {
                 PolicyDecision::ParkedForDecision {
                     reason: format!(
-                        "动作 `{}` 目标文件已存在，为防静默覆写已动态升格为 S3 前置裁决；请调用 `propose_decision(kind=\"manual_confirm\")` 向用户确认是否覆盖或改用新文件名。",
+                        "目标文件已存在，为避免直接覆盖需要用户确认；请调用 `propose_decision(kind=\"manual_confirm\")` 确认是否覆盖，或改用新文件名（动作：`{}`）。",
                         spec.action_id
                     ),
                     escalation_from_s1: true,
@@ -209,13 +209,13 @@ pub fn evaluate_action_policy(
         SideEffectTier::S2ContentProposal => PolicyDecision::RoutedToDiff {
             suggested_tool: "propose_edit".to_string(),
             reason: format!(
-                "动作 `{}` 涉及既有文档内容修改（S2），必须经 `propose_edit` 生成 DiffCard 供用户后置裁决（X-FORBID-006）。",
+                "该操作会修改已有文档内容，请改用 `propose_edit` 生成修改建议供用户确认（动作：`{}`）。",
                 spec.action_id
             ),
         },
         SideEffectTier::S3DestructiveOrExternal => PolicyDecision::ParkedForDecision {
             reason: format!(
-                "动作 `{}` 属于破坏性/磁盘资源变更或外部操作（S3），必须经 `plan_workspace_operation` 或 `propose_decision` 停泊于 DecisionRequest，待用户明确确认后执行。",
+                "该操作涉及文件变更或不可逆动作，请通过 `plan_workspace_operation` 或 `propose_decision` 向用户发起确认后再执行（动作：`{}`）。",
                 spec.action_id
             ),
             escalation_from_s1: false,
@@ -244,6 +244,7 @@ mod tests {
             params_schema: serde_json::json!({ "type": "object" }),
             example_args: None,
             ui_anchor: Some("anchor-demo".into()),
+            follow_up_action_ids: vec![],
             timeout_ms: 5_000,
         }
     }

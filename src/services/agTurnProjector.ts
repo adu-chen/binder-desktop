@@ -6,6 +6,7 @@ import {
   type AgSession,
   type ChatMessage,
   type DeliverablesManifestView,
+  type InteractiveCardView,
   type ToolCallView,
   type TurnSegment,
 } from "../store/agStore";
@@ -185,7 +186,7 @@ export interface AgentTurnPayloadV1 {
   lastEventSeq?: number;
   userMessage: PersistedChatMessage;
   assistantMessage?: PersistedChatMessage;
-  toolSummaries: { id: string; name: string; inputSummary?: string; resultSummary?: string; state: string; anchorMessageId?: string; deliverables?: DeliverablesManifestView }[];
+  toolSummaries: { id: string; name: string; inputSummary?: string; resultSummary?: string; state: string; anchorMessageId?: string; deliverables?: DeliverablesManifestView; interactiveCard?: InteractiveCardView }[];
   diffRefs: { diffId: string; relPath: string; anchorMessageId?: string }[];
   failure?: ChatMessage["turnFailure"];
   incompleteReason?: "stream_interrupted" | "app_closed";
@@ -196,7 +197,7 @@ export interface AgentTurnPayloadV2 {
   lastEventSeq: number;
   userMessage: PersistedChatMessage;
   assistantMessage?: PersistedChatMessage;
-  toolSummaries: { id: string; name: string; inputSummary?: string; resultSummary?: string; state: string; anchorMessageId?: string; deliverables?: DeliverablesManifestView }[];
+  toolSummaries: { id: string; name: string; inputSummary?: string; resultSummary?: string; state: string; anchorMessageId?: string; deliverables?: DeliverablesManifestView; interactiveCard?: InteractiveCardView }[];
   diffRefs: { diffId: string; relPath: string; anchorMessageId?: string }[];
   failure?: ChatMessage["turnFailure"];
   incompleteReason?: "stream_interrupted" | "app_closed";
@@ -381,6 +382,7 @@ export function projectTurns(turns: AgentTurnDto[]): { messages: ChatMessage[]; 
         turnId: turn.turn_id,
         anchorMessageId,
         deliverables: t.deliverables,
+        interactiveCard: t.interactiveCard,
       };
       toolIdMap.set(t.id, tool.id);
       if (!anchorMessageId || !appendToolToMessage(messages, anchorMessageId, tool)) {

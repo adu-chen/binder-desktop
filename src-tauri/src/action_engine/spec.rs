@@ -120,6 +120,9 @@ pub struct AppActionSpec {
     pub example_args: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ui_anchor: Option<String>,
+    /// 关联的后续修复/衔接动作 ID（供 Agent 发现问题后顺手闭环，如质检告警 → 修复动作）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub follow_up_action_ids: Vec<String>,
     pub timeout_ms: u64,
 }
 
@@ -140,6 +143,8 @@ pub struct ActionCatalogEntry {
     pub example_args: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ui_anchor: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub follow_up_action_ids: Vec<String>,
     pub score: u32,
 }
 
@@ -165,6 +170,7 @@ fn default_empty_object() -> Value {
 #[serde(rename_all = "snake_case")]
 pub enum ActionOutcomeKind {
     Executed,
+    InteractiveCard,
     DiffProposed,
     DecisionParked,
     GuideOnly,

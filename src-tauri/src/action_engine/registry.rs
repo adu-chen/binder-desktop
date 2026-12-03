@@ -213,6 +213,7 @@ impl ActionRegistry {
                     params_schema: spec.params_schema.clone(),
                     example_args: spec.example_args.clone(),
                     ui_anchor: spec.ui_anchor.clone(),
+                    follow_up_action_ids: spec.follow_up_action_ids.clone(),
                     score,
                 },
             ));
@@ -498,6 +499,7 @@ mod tests {
             params_schema: serde_json::json!({ "type": "object" }),
             example_args: None,
             ui_anchor: Some("toolbar-ruler-btn".into()),
+            follow_up_action_ids: vec![],
             timeout_ms: 5_000,
         };
         reg.register_frontend_ui(spec.clone(), "ui.view.setRuler")
@@ -543,6 +545,7 @@ mod tests {
                 params_schema: serde_json::json!({ "type": "object" }),
                 example_args: None,
                 ui_anchor: None,
+                follow_up_action_ids: vec![],
                 timeout_ms: 5_000,
             },
             Arc::new(|_h, _args| Ok(serde_json::json!({"ok": true}))),

@@ -413,21 +413,59 @@ pub async fn exec_invoke_action<R: tauri::Runtime>(
         },
         PolicyDecision::DirectExec => match registered.spec.runtime {
             ActionRuntime::BackendRust => {
-                let router_ctx = ActionRouterContext {
-                    read_ctx: rt.read_ctx,
-                    workspace_id: rt.workspace_id,
-                    ws_root: rt.ws_root,
-                    db: rt.db,
-                    turn_id: rt.turn_id,
-                    call_id: rt.call_id,
-                    cancelled: rt.cancelled,
-                    s1_overwrite_confirmed: s1_conflict_decision_confirmed,
-                };
-                let mut res = dispatch_backend_action(&registered, &router_ctx, &params);
-                if let Some(Value::Object(ref mut map)) = res.payload {
-                    map.insert("policyBranch".into(), json!("direct_exec"));
+                if action_id == "system.byok_test_connection" {
+                    let provider = params
+                        .get("provider")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .unwrap_or("");
+                    let model = params.get("model").and_then(Value::as_str);
+                    match crate::ent::byok::test_connection(provider, model).await {
+                        Ok(mut payload) => {
+                            if let Some(map) = payload.as_object_mut() {
+                                map.insert("policyBranch".into(), json!("direct_exec"));
+                            }
+                            ActionInvokeResult {
+                                action_id: action_id.to_string(),
+                                ok: true,
+                                outcome_kind: ActionOutcomeKind::Executed,
+                                payload: Some(payload),
+                                error: None,
+                            }
+                        }
+                        Err(err) => ActionInvokeResult {
+                            action_id: action_id.to_string(),
+                            ok: false,
+                            outcome_kind: ActionOutcomeKind::Unavailable,
+                            payload: Some(json!({ "policyBranch": "direct_exec" })),
+                            error: Some(err),
+                        },
+                    }
+                } else {
+                    let router_ctx = ActionRouterContext {
+                        read_ctx: rt.read_ctx,
+                        workspace_id: rt.workspace_id,
+                        ws_root: rt.ws_root,
+                        db: rt.db,
+                        turn_id: rt.turn_id,
+                        call_id: rt.call_id,
+                        cancelled: rt.cancelled,
+                        s1_overwrite_confirmed: s1_conflict_decision_confirmed,
+                    };
+                    let mut res = dispatch_backend_action(&registered, &router_ctx, &params);
+                    let has_interactive_card = res
+                        .payload
+                        .as_ref()
+                        .and_then(|v| v.get("interactiveCard"))
+                        .is_some_and(Value::is_object);
+                    if res.ok && has_interactive_card {
+                        res.outcome_kind = ActionOutcomeKind::InteractiveCard;
+                    }
+                    if let Some(Value::Object(ref mut map)) = res.payload {
+                        map.insert("policyBranch".into(), json!("direct_exec"));
+                    }
+                    res
                 }
-                res
             }
             ActionRuntime::FrontendUi => {
                 if let Some(app_handle) = app {
@@ -645,6 +683,53 @@ mod tests {
         let unmounted_val: Value = serde_json::from_str(&unmounted_res).unwrap();
         assert_eq!(unmounted_val["ok"], false);
         assert_eq!(unmounted_val["error"]["code"], "ACTION_UI_NOT_MOUNTED");
+
+        // 6. InteractiveCard（AE-FOLLOWUP-02）：system.byok_setup_card 零密钥入参返回 interactive_card
+        let card_res = exec_invoke_action::<tauri::Wry>(
+            None,
+            &rt,
+            &json!({
+                "action_id": "system.byok_setup_card",
+                "params": { "provider": "openai", "userPastedKeyInChat": true }
+            }),
+        )
+        .await
+        .unwrap();
+        let card_val: Value = serde_json::from_str(&card_res).unwrap();
+        assert_eq!(card_val["ok"], true);
+        assert_eq!(card_val["outcomeKind"], "interactive_card");
+        assert_eq!(card_val["payload"]["interactiveCard"]["kind"], "byok_setup");
+        assert_eq!(card_val["payload"]["interactiveCard"]["defaultProvider"], "openai");
+        assert_eq!(card_val["payload"]["interactiveCard"]["userPastedKeyInChat"], true);
+
+        // 7. S1 资产沉淀动作：kb.ingest 与 tpl.create 落库当前工作区且可立即检索回读
+        let kb_res = exec_invoke_action::<tauri::Wry>(
+            None,
+            &rt,
+            &json!({
+                "action_id": "kb.ingest",
+                "params": { "content": "Binder V2.1 具身验收结论", "sourceRef": "note.md" }
+            }),
+        )
+        .await
+        .unwrap();
+        let kb_val: Value = serde_json::from_str(&kb_res).unwrap();
+        assert_eq!(kb_val["ok"], true);
+        assert!(kb_val["payload"]["entryId"].as_str().is_some());
+
+        let tpl_res = exec_invoke_action::<tauri::Wry>(
+            None,
+            &rt,
+            &json!({
+                "action_id": "tpl.create",
+                "params": { "templateKind": "项目周报", "body": "# 本周进展\n" }
+            }),
+        )
+        .await
+        .unwrap();
+        let tpl_val: Value = serde_json::from_str(&tpl_res).unwrap();
+        assert_eq!(tpl_val["ok"], true);
+        assert!(tpl_val["payload"]["templateId"].as_str().is_some());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

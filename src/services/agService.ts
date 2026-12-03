@@ -82,6 +82,7 @@ import { workspaceShell } from "../store/workspaceShell";
 import { modelStore } from "../store/modelStore";
 import { humanizeToolParams } from "../components/ag/toolLabels";
 import { parseDeliverablesResult } from "../components/ag/DeliverablesCard";
+import { parseInteractiveCardResult } from "../components/ag/ByokSetupCard";
 
 /** 审计修复（2026-07-26 · D10 / Wave A 加固）：HTML sanitize — 保留内联安全标签，
  *  完整剥离 script/style/iframe 内容、所有 on*（含无引号）事件属性及危险协议 href/src。 */
@@ -1312,11 +1313,15 @@ export async function ensureAgentSessionTurns(sessionId: string): Promise<void> 
                 const deliverables = toolName === "present_deliverables"
                   ? (parseDeliverablesResult(rawResult) ?? undefined)
                   : undefined;
+                const interactiveCard = toolName === "invoke_action"
+                  ? (parseInteractiveCardResult(rawResult) ?? undefined)
+                  : undefined;
                 replayedTools[idx] = {
                   ...replayedTools[idx],
                   state: event.success ? "done" : "failed",
                   resultSummary: resultText || replayedTools[idx].inputSummary,
                   deliverables,
+                  interactiveCard,
                 };
               }
             }
@@ -1573,6 +1578,7 @@ function enqueueTurnSave(
           state: t.state,
           anchorMessageId: t.anchorMessageId ?? assistant?.id,
           ...(t.deliverables ? { deliverables: t.deliverables } : {}),
+          ...(t.interactiveCard ? { interactiveCard: t.interactiveCard } : {}),
         })),
         diffRefs,
         failure,
@@ -2470,14 +2476,19 @@ async function startTurnWithOptions(
             const deliverables = ev.success && ev.toolName === "present_deliverables"
               ? parseDeliverablesResult(r) ?? undefined
               : undefined;
+            const interactiveCard = ev.success && ev.toolName === "invoke_action"
+              ? parseInteractiveCardResult(r) ?? undefined
+              : undefined;
             const nextDetail = deliverables
               ? (deliverables.allVerified
                 ? `已核验 ${deliverables.verifiedCount}/${deliverables.totalDeclared} 项交付物`
                 : `缺失 ${deliverables.missingCount}/${deliverables.totalDeclared} 项交付物`)
+              : interactiveCard
+                ? `已展示安全配置卡（默认：${interactiveCard.defaultProvider} / ${interactiveCard.defaultModel}）`
               : ev.success && existingDetail
                 ? existingDetail
                 : (receipt ? `${summary} · ${receiptSummary(receipt)}` : summary || undefined);
-            agStore.resolveToolCallById(sessionId, ev.toolCallId, ev.success, nextDetail, receipt, deliverables);
+            agStore.resolveToolCallById(sessionId, ev.toolCallId, ev.success, nextDetail, receipt, deliverables, interactiveCard);
           } catch {
             agStore.resolveToolCallById(sessionId, ev.toolCallId, false,
               "[AG_TOOL_RECEIPT_INVALID] 执行回执无法确认；请核对实际操作，不会自动重试。");

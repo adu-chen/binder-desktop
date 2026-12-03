@@ -46,6 +46,7 @@ fn make_spec(
         params_schema,
         example_args,
         ui_anchor: ui_anchor.map(str::to_string),
+        follow_up_action_ids: vec![],
         timeout_ms,
     }
 }
@@ -199,17 +200,19 @@ impl ActionProvider for FrontendUiViewProvider {
             ),
             (
                 "ui.editor.scrollTo",
-                "滚动编辑器视口定位到指定页码、块 ID 或标题",
-                &["scroll", "jump", "navigate", "滚动", "跳转", "定位页码", "定位块"],
+                "滚动编辑器视口定位到指定页码、块 ID 或标题，并默认触发 3 秒呼吸边框高亮脉冲（支持传 path 自动切换标签页）",
+                &["scroll", "jump", "navigate", "highlight", "滚动", "跳转", "定位页码", "定位块", "定位修改", "高亮正文", "闪烁定位"],
                 json!({
                     "type": "object",
                     "properties": {
+                        "path": { "type": "string", "description": "可选目标文档相对路径，未激活时自动切换标签" },
                         "pageIndex": { "type": "integer" },
                         "blockId": { "type": "string" },
-                        "heading": { "type": "string" }
+                        "heading": { "type": "string" },
+                        "highlight": { "type": "boolean", "description": "是否对定位到的正文块触发呼吸高亮脉冲，默认 true" }
                     }
                 }),
-                Some(json!({ "pageIndex": 2 })),
+                Some(json!({ "blockId": "b_p_12345678", "highlight": true })),
                 Some("editor-pane"),
             ),
             (
@@ -362,25 +365,30 @@ impl ActionProvider for DocumentReadAndDiagnosticsProvider {
 
     fn register_actions(&self, registry: &mut ActionRegistry) -> Result<(), String> {
         // 1. doc.check_quality — 8 项写作级 DOCX 自动质检（此前仅 Tauri command，Agent 长期失明）
+        let mut check_quality_spec = make_spec(
+            "doc.check_quality",
+            ActionDomain::Document,
+            ActionRuntime::BackendRust,
+            SideEffectTier::S0PureRead,
+            "对工作区内 .docx 文档执行纯只读 8 项写作级排版与结构质检（兼容原生 DOCX 与 BDocx）",
+            &["quality", "check", "docx", "质检", "排版检查", "文档体检", "格式检查"],
+            json!({
+                "type": "object",
+                "properties": {
+                    "relPath": { "type": "string", "description": "工作区内 .docx 相对路径" }
+                },
+                "required": ["relPath"]
+            }),
+            Some(json!({ "relPath": "report.docx" })),
+            None,
+            15_000,
+        );
+        check_quality_spec.follow_up_action_ids = vec![
+            "doc.create_draft".to_string(),
+            "ui.tabs.open".to_string(),
+        ];
         registry.register_s0(
-            make_spec(
-                "doc.check_quality",
-                ActionDomain::Document,
-                ActionRuntime::BackendRust,
-                SideEffectTier::S0PureRead,
-                "对工作区内 .docx 文档执行纯只读 8 项写作级排版与结构质检（兼容原生 DOCX 与 BDocx）",
-                &["quality", "check", "docx", "质检", "排版检查", "文档体检", "格式检查"],
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "relPath": { "type": "string", "description": "工作区内 .docx 相对路径" }
-                    },
-                    "required": ["relPath"]
-                }),
-                Some(json!({ "relPath": "report.docx" })),
-                None,
-                15_000,
-            ),
+            check_quality_spec,
             Arc::new(|handle, params| {
                 let rel_path = params
                     .get("relPath")
@@ -536,13 +544,16 @@ impl ActionProvider for DocumentReadAndDiagnosticsProvider {
                     "type": "object",
                     "properties": {
                         "path": { "type": "string" },
-                        "sheet": { "type": "string" },
-                        "start_row": { "type": "integer" },
-                        "max_rows": { "type": "integer" }
+                        "sheet": { "type": "string", "description": "工作表名（先调 spreadsheet.overview 获取）" },
+                        "start_row": { "type": "integer", "minimum": 1 },
+                        "end_row": { "type": "integer", "minimum": 1 },
+                        "start_col": { "type": "integer", "minimum": 1 },
+                        "end_col": { "type": "integer", "minimum": 1 },
+                        "max_rows": { "type": "integer", "minimum": 1 }
                     },
-                    "required": ["path"]
+                    "required": ["path", "sheet"]
                 }),
-                Some(json!({ "path": "budget.xlsx", "sheet": "Sheet1", "start_row": 1, "max_rows": 50 })),
+                Some(json!({ "path": "budget.xlsx", "sheet": "Sheet1", "start_row": 1, "end_row": 50 })),
                 None,
                 20_000,
             ),
@@ -619,11 +630,29 @@ impl ActionProvider for DocumentReadAndDiagnosticsProvider {
                 json!({
                     "type": "object",
                     "properties": {
-                        "items": { "type": "array" }
+                        "title": { "type": "string", "description": "交付物卡片标题" },
+                        "summary": { "type": "string", "description": "本次成果简要总结" },
+                        "deliverables": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": { "type": "string" },
+                                    "label": { "type": "string" },
+                                    "note": { "type": "string" }
+                                },
+                                "required": ["path"]
+                            }
+                        }
                     },
-                    "required": ["items"]
+                    "required": ["title", "summary", "deliverables"]
                 }),
-                Some(json!({ "items": [{ "path": "report.docx", "label": "最终报告" }] })),
+                Some(json!({
+                    "title": "交付成果清单",
+                    "summary": "已完成文档修订并生成可审阅产物",
+                    "deliverables": [{ "path": "report.docx", "label": "最终报告" }]
+                })),
                 None,
                 5_000,
             ),
@@ -726,19 +755,69 @@ impl ActionProvider for NonDestructiveDerivationProvider {
                         false,
                     ));
                 }
+                let is_xlsx = draft_rel.to_ascii_lowercase().ends_with(".xlsx");
+                let overwrite = params
+                    .get("overwrite")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let (_, already_exists) = handle.resolve_non_overwriting_target(&draft_rel)?;
-                if already_exists {
+                if already_exists && !overwrite {
                     if is_docx {
                         handle.mark_new_bdocx_draft(&draft_rel)?;
+                    } else if is_xlsx
+                        && crate::workspace::listing::get_editable_xlsx(
+                            handle.read().ws_root(),
+                            &draft_rel,
+                        )
+                        .is_none()
+                    {
+                        let ws_root = handle.read().ws_root();
+                        if let Ok(abs_draft) = crate::workspace::resolve_in_workspace(ws_root, &draft_rel) {
+                            let bytes = std::fs::read(&abs_draft).unwrap_or_default();
+                            let sha = crate::doc::native_xlsx::sha256_hex(&bytes);
+                            let _ = crate::workspace::listing::register_editable_xlsx(
+                                ws_root,
+                                &draft_rel,
+                                "copy",
+                                Some(rel_path),
+                                &sha,
+                            );
+                        }
                     }
                     return Ok(json!({
                         "relPath": draft_rel,
                         "alreadyExisted": true,
                     }));
                 }
-                handle.copy_to_new_target(rel_path, &draft_rel)?;
+                if already_exists && overwrite {
+                    let ws_root = handle.read().ws_root();
+                    let abs_src = crate::workspace::resolve_in_workspace(ws_root, rel_path)?;
+                    let abs_dst = crate::workspace::resolve_in_workspace(ws_root, &draft_rel)?;
+                    std::fs::copy(&abs_src, &abs_dst).map_err(|e| {
+                        IpcError::new(
+                            "DOC_DRAFT_OVERWRITE_FAILED",
+                            &format!("覆写草稿文件失败: {e}"),
+                            false,
+                            false,
+                        )
+                    })?;
+                } else {
+                    handle.copy_to_new_target(rel_path, &draft_rel)?;
+                }
                 if is_docx {
                     handle.mark_new_bdocx_draft(&draft_rel)?;
+                } else if is_xlsx {
+                    let ws_root = handle.read().ws_root();
+                    let abs_draft = crate::workspace::resolve_in_workspace(ws_root, &draft_rel)?;
+                    let bytes = std::fs::read(&abs_draft).unwrap_or_default();
+                    let sha = crate::doc::native_xlsx::sha256_hex(&bytes);
+                    crate::workspace::listing::register_editable_xlsx(
+                        ws_root,
+                        &draft_rel,
+                        "copy",
+                        Some(rel_path),
+                        &sha,
+                    )?;
                 }
                 Ok(json!({
                     "relPath": draft_rel,
@@ -748,26 +827,31 @@ impl ActionProvider for NonDestructiveDerivationProvider {
         )?;
 
         // 2. prv.export
+        let mut export_spec = make_spec(
+            "prv.export",
+            ActionDomain::Export,
+            ActionRuntime::BackendRust,
+            SideEffectTier::S1ReversibleLocal,
+            "将工作区文档导出为目标格式（docx/md/txt/html；PDF 请走系统打印对话框）到新路径；目标文件若已存在需经用户确认后方可覆盖",
+            &["export", "docx", "html", "md", "txt", "导出", "转换导出", "输出文件"],
+            json!({
+                "type": "object",
+                "properties": {
+                    "relPath": { "type": "string", "description": "源文档相对路径" },
+                    "format": { "type": "string", "enum": ["docx", "md", "txt", "html"] }
+                },
+                "required": ["relPath", "format"]
+            }),
+            Some(json!({ "relPath": "notes/summary.md", "format": "docx" })),
+            None,
+            25_000,
+        );
+        export_spec.follow_up_action_ids = vec![
+            "ui.tabs.open".to_string(),
+            "prv.open_external".to_string(),
+        ];
         registry.register_s1(
-            make_spec(
-                "prv.export",
-                ActionDomain::Export,
-                ActionRuntime::BackendRust,
-                SideEffectTier::S1ReversibleLocal,
-                "将工作区文档导出为目标格式（docx/md/txt/html/pdf 等）到新路径；目标文件若已存在自动升格为 S3 前置裁决防覆写",
-                &["export", "pdf", "docx", "html", "导出", "转换导出", "输出文件"],
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "relPath": { "type": "string", "description": "源文档相对路径" },
-                        "format": { "type": "string", "enum": ["docx", "md", "txt", "html", "pdf"] }
-                    },
-                    "required": ["relPath", "format"]
-                }),
-                Some(json!({ "relPath": "notes/summary.md", "format": "docx" })),
-                None,
-                25_000,
-            ),
+            export_spec,
             Arc::new(|handle, params| {
                 let rel_path = params
                     .get("relPath")
@@ -798,6 +882,79 @@ impl ActionProvider for NonDestructiveDerivationProvider {
                     "sourcePath": rel_path,
                     "relPath": dest_rel,
                     "format": format,
+                }))
+            }),
+        )?;
+
+        // 3. prv.list_open_apps (S0_PureRead)
+        registry.register_s0(
+            make_spec(
+                "prv.list_open_apps",
+                ActionDomain::Export,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "查询本机可用于打开指定工作区文件的外部应用列表（如 Word / 预览 / 浏览器）",
+                &["open apps", "external app", "打开方式", "本地应用", "外部打开"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "工作区文件相对路径" }
+                    },
+                    "required": ["relPath"]
+                }),
+                Some(json!({ "relPath": "report.docx" })),
+                None,
+                5_000,
+            ),
+            Arc::new(|handle, params| {
+                let rel_path = params
+                    .get("relPath")
+                    .or_else(|| params.get("path"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| IpcError::new("WS_REL_PATH_REQUIRED", "缺少 relPath 参数", false, false))?;
+                let abs = handle.resolve_read_path(rel_path)?;
+                let apps = crate::prv::list_open_apps(&abs)?;
+                Ok(json!({
+                    "relPath": rel_path,
+                    "count": apps.len(),
+                    "apps": apps,
+                }))
+            }),
+        )?;
+
+        // 4. prv.open_external (S1_ReversibleLocal — 零写盘，调用系统默认应用打开文件)
+        registry.register_s1(
+            make_spec(
+                "prv.open_external",
+                ActionDomain::Export,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S1ReversibleLocal,
+                "使用系统默认本地应用打开指定工作区文件（如在 Word、预览或浏览器中查看已导出文档）",
+                &["open external", "open local", "本地打开", "外部打开", "系统打开", "word打开"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "工作区文件相对路径" }
+                    },
+                    "required": ["relPath"]
+                }),
+                Some(json!({ "relPath": "00_可视化验证清单.docx" })),
+                None,
+                10_000,
+            ),
+            Arc::new(|handle, params| {
+                let rel_path = params
+                    .get("relPath")
+                    .or_else(|| params.get("path"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| IpcError::new("WS_REL_PATH_REQUIRED", "缺少 relPath 参数", false, false))?;
+                let abs = handle.read().resolve_read_path(rel_path)?;
+                let outcome = crate::prv::open_external(&abs)?;
+                Ok(json!({
+                    "relPath": rel_path,
+                    "opened": true,
+                    "mode": outcome.mode,
+                    "app": outcome.app,
                 }))
             }),
         )?;
@@ -919,6 +1076,97 @@ impl ActionProvider for LocalAssetsReadProvider {
                 Ok(json!({
                     "count": entries.len(),
                     "entries": entries,
+                }))
+            }),
+        )?;
+
+        // 5. kb.ingest (S1_ReversibleLocal — 主动入库到当前工作区知识库，强校验可溯源 sourceRef)
+        registry.register_s1(
+            make_spec(
+                "kb.ingest",
+                ActionDomain::Asset,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S1ReversibleLocal,
+                "将用户指定的文本、摘要或资料主动沉淀入当前工作区本地知识库（需提供可溯源 sourceRef，仅落当前工作区库且随时可删）",
+                &["kb", "ingest", "save knowledge", "加入知识库", "沉淀知识", "收录资料", "入库"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "content": { "type": "string", "description": "要沉淀的知识正文或摘要" },
+                        "sourceRef": { "type": "string", "description": "可溯源来源标识（如工作区文档相对路径或明确来源说明）" },
+                        "organization": { "type": "string", "description": "可选分类标签或目录归属" }
+                    },
+                    "required": ["content", "sourceRef"]
+                }),
+                Some(json!({ "content": "核心验收结论摘要", "sourceRef": "00_可视化验证清单.md" })),
+                None,
+                5_000,
+            ),
+            Arc::new(|handle, params| {
+                let content = params
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let source_ref = params
+                    .get("sourceRef")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let organization = params.get("organization").and_then(Value::as_str);
+                let ws_id = handle.read().workspace_id().to_string();
+                let entry_id = handle.read().query_db(|conn| {
+                    crate::kb::store::ingest(conn, &ws_id, content, source_ref, organization)
+                })?;
+                Ok(json!({
+                    "entryId": entry_id,
+                    "sourceRef": source_ref,
+                    "organization": organization,
+                }))
+            }),
+        )?;
+
+        // 6. tpl.create (S1_ReversibleLocal — 将文档骨架或常用结构保存为工作区写作模板)
+        registry.register_s1(
+            make_spec(
+                "tpl.create",
+                ActionDomain::Asset,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S1ReversibleLocal,
+                "将文档结构或常用内容保存为当前工作区的新写作模板（可随时在模板库查看与复用）",
+                &["template", "create template", "保存模板", "新建模板", "沉淀模板"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "templateKind": { "type": "string", "description": "模板类型或名称（如 周报、方案书、会议纪要）" },
+                        "body": { "type": "string", "description": "模板正文内容" },
+                        "organization": { "type": "string", "description": "可选分组标签" }
+                    },
+                    "required": ["templateKind", "body"]
+                }),
+                Some(json!({ "templateKind": "项目周报", "body": "# 本周进展\n\n## 下周计划\n" })),
+                None,
+                5_000,
+            ),
+            Arc::new(|handle, params| {
+                let kind = params
+                    .get("templateKind")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| IpcError::new("TPL_KIND_REQUIRED", "缺少 templateKind 参数", false, false))?;
+                let body = params
+                    .get("body")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| IpcError::new("TPL_BODY_REQUIRED", "模板内容 body 不能为空", false, false))?;
+                let organization = params.get("organization").and_then(Value::as_str);
+                let ws_id = handle.read().workspace_id().to_string();
+                let template_id = handle.read().query_db(|conn| {
+                    crate::tpl::template::create_template(conn, &ws_id, kind, body, organization)
+                })?;
+                Ok(json!({
+                    "templateId": template_id,
+                    "templateKind": kind,
+                    "organization": organization,
                 }))
             }),
         )?;
@@ -1066,7 +1314,138 @@ impl ActionProvider for WorkspaceHistoryAndGuidanceProvider {
             }),
         )?;
 
-        // 4. 受保护系统域（GuideOnly：让 Agent 准确知道软件功能位置与锚点，绝不越权执行）
+        // 4a. 极简 BYOK 信息流安全配置卡（AE-FOLLOWUP-02：零密钥参数，仅预填默认服务商/模型，密钥由前端卡片直通网关）
+        let mut byok_setup_spec = make_spec(
+            "system.byok_setup_card",
+            ActionDomain::System,
+            ActionRuntime::BackendRust,
+            SideEffectTier::S0PureRead,
+            "在聊天信息流中弹出极简 BYOK 安全配置卡片（仅需用户输入密钥，默认预填服务商与推荐模型，提交后自动测试连通性）。若用户在聊天消息里误发了明文 API Key，严禁读取或代填该密钥，须声明已无视并调用本动作递出安全卡片。",
+            &[
+                "byok",
+                "setup",
+                "configure",
+                "api key",
+                "配置模型",
+                "接入模型",
+                "填写密钥",
+                "配置byok",
+                "自定义模型",
+            ],
+            json!({
+                "type": "object",
+                "properties": {
+                    "provider": {
+                        "type": "string",
+                        "enum": ["deepseek", "openai", "anthropic", "gemini"],
+                        "description": "可选默认服务商，未指定时默认 deepseek"
+                    },
+                    "model": {
+                        "type": "string",
+                        "description": "可选默认模型 ID，未指定时使用该服务商推荐版本"
+                    },
+                    "userPastedKeyInChat": {
+                        "type": "boolean",
+                        "description": "用户是否在聊天消息中粘贴了疑似明文密钥；为 true 时卡片显示安全提醒"
+                    }
+                }
+            }),
+            Some(json!({ "provider": "deepseek", "model": "deepseek-chat" })),
+            None,
+            5_000,
+        );
+        byok_setup_spec.follow_up_action_ids = vec!["system.byok_test_connection".to_string()];
+        registry.register_s0(
+            byok_setup_spec,
+            Arc::new(|_handle, params| {
+                let provider = params
+                    .get("provider")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| matches!(*s, "deepseek" | "openai" | "anthropic" | "gemini"))
+                    .unwrap_or("deepseek");
+                let default_model = match provider {
+                    "openai" => "gpt-4o-mini",
+                    "anthropic" => "claude-3-5-haiku-latest",
+                    "gemini" => "gemini-2.0-flash",
+                    _ => "deepseek-chat",
+                };
+                let model = params
+                    .get("model")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(default_model);
+                let pasted_warning = params
+                    .get("userPastedKeyInChat")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                Ok(json!({
+                    "interactiveCard": {
+                        "kind": "byok_setup",
+                        "defaultProvider": provider,
+                        "defaultModel": model,
+                        "userPastedKeyInChat": pasted_warning,
+                        "note": if pasted_warning {
+                            "出于安全保护，已忽略聊天记录中的密钥（建议你到服务商后台重置该密钥）；请直接在此安全卡片中粘贴提交，系统会自动验证连通性。"
+                        } else {
+                            "密钥将直接加密上送至服务端并立即测试连通性，不会进入聊天记录或发给任何对话模型。"
+                        }
+                    },
+                    "message": format!("已在对话中呈现安全配置卡片（默认：{provider} / {model}），等待用户输入密钥并完成连通性验证。")
+                }))
+            }),
+        )?;
+
+        // 4b. 只读 BYOK 真实连通性探活（AE-FOLLOWUP-02：零密钥入参，仅传 provider 与可选 model）
+        registry.register_s0(
+            make_spec(
+                "system.byok_test_connection",
+                ActionDomain::System,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "只读测试当前用户已托管的 BYOK 模型密钥是否真实连通（零密钥入参，由服务端发起 1-token 探活并返回脱敏延迟与失败原因）",
+                &[
+                    "byok",
+                    "test",
+                    "ping",
+                    "probe",
+                    "connectivity",
+                    "测试连通性",
+                    "检测密钥",
+                    "模型能不能用",
+                    "验证配置",
+                ],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "provider": {
+                            "type": "string",
+                            "enum": ["deepseek", "openai", "anthropic", "gemini"],
+                            "description": "要测试连通性的已配置服务商"
+                        },
+                        "model": {
+                            "type": "string",
+                            "description": "可选指定测试模型 ID"
+                        }
+                    },
+                    "required": ["provider"]
+                }),
+                Some(json!({ "provider": "deepseek" })),
+                None,
+                15_000,
+            ),
+            Arc::new(|_handle, _params| {
+                Err(IpcError::new(
+                    "ACTION_ASYNC_ROUTE_REQUIRED",
+                    "system.byok_test_connection 须经异步动作路由器执行",
+                    false,
+                    false,
+                ))
+            }),
+        )?;
+
+        // 4c. 受保护系统域（GuideOnly：让 Agent 准确知道软件功能位置与锚点，绝不越权执行）
         registry.register_guide_only(make_spec(
             "system.model_config",
             ActionDomain::System,

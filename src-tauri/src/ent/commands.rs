@@ -29,3 +29,12 @@ pub(crate) async fn byok_list_providers() -> Result<Vec<serde_json::Value>, IpcE
 pub(crate) async fn byok_delete_key(provider: String) -> Result<(), IpcError> {
     ent::byok::delete_key(&provider).await
 }
+
+/// AE-FOLLOWUP-02 · 脱敏测试已配置 BYOK provider 的真实上游连通性（零密钥参数，不回显明文）。
+#[tauri::command]
+pub(crate) async fn byok_test_connection(
+    provider: String,
+    model: Option<String>,
+) -> Result<serde_json::Value, IpcError> {
+    ent::byok::test_connection(&provider, model.as_deref()).await
+}

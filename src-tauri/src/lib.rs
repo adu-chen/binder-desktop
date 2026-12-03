@@ -729,6 +729,7 @@ pub fn run() {
             byok_upload,
             byok_list_providers,
             byok_delete_key,
+            byok_test_connection,
             list_models,
             ag_request_assist,
             ag_finish_assist

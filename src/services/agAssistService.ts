@@ -43,6 +43,27 @@ export async function byokDeleteKey(provider: string): Promise<void> {
   await invoke("byok_delete_key", { provider });
 }
 
+/** AE-FOLLOWUP-02 · 脱敏 BYOK 真实连通性探活结果（不含明文密钥）。 */
+export interface ByokConnectionTestResult {
+  reachable: boolean;
+  provider: string;
+  model?: string | null;
+  latencyMs?: number;
+  errorCode?: string | null;
+  message?: string;
+}
+
+/** AE-FOLLOWUP-02 · 测试当前用户已配置 BYOK provider 的真实上游连通性（零密钥参数）。 */
+export async function byokTestConnection(
+  provider: string,
+  model?: string,
+): Promise<ByokConnectionTestResult> {
+  return invoke<ByokConnectionTestResult>("byok_test_connection", {
+    provider,
+    model: model?.trim() || null,
+  });
+}
+
 /** 辅助请求（⌘K 内联改写 / ⌘J 续写补全）。 */
 export interface AssistReq {
   requestId: string;

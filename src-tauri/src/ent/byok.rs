@@ -168,6 +168,48 @@ pub async fn delete_key(provider: &str) -> Result<(), IpcError> {
     Ok(())
 }
 
+/// AE-FOLLOWUP-02 · 网关侧 BYOK 真实连通性探活（零密钥参数，仅传 provider 与可选 model，返回脱敏探活结果）。
+pub async fn test_connection(
+    provider: &str,
+    model: Option<&str>,
+) -> Result<serde_json::Value, IpcError> {
+    let url = format!("{}/byok/test", crate::ent::gateway::gw_base_url());
+    let token = crate::ent::gateway::ensure_session_token().await?;
+    let mut body = serde_json::json!({ "provider": provider });
+    if let Some(m) = model.map(str::trim).filter(|s| !s.is_empty()) {
+        body["model"] = serde_json::json!(m);
+    }
+    let resp = crate::ent::gateway::pooled_gateway_client()?
+        .post(&url)
+        .bearer_auth(&token)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| {
+            IpcError::new(
+                "ENT_BYOK_GW_UNREACHABLE",
+                &format!("BYOK 连通性测试失败：网关不可达（{e}）。请确认服务已启动。"),
+                true,
+                false,
+            )
+        })?;
+    if !resp.status().is_success() {
+        return Err(crate::ent::gateway::normalize_gateway_http_error(
+            resp.status().as_u16(),
+            "ENT_BYOK_GW_HTTP",
+            &format!("BYOK 连通性测试失败：网关 HTTP {}", resp.status()),
+        ));
+    }
+    resp.json::<serde_json::Value>().await.map_err(|e| {
+        IpcError::new(
+            "ENT_BYOK_GW_BAD_RESPONSE",
+            &format!("BYOK 连通性测试响应无法解析：{e}"),
+            true,
+            false,
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

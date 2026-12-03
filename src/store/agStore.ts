@@ -229,6 +229,14 @@ export interface DeliverablesManifestView {
   deliverables: DeliverableItemView[];
 }
 
+export interface InteractiveCardView {
+  kind: "byok_setup";
+  defaultProvider: string;
+  defaultModel: string;
+  userPastedKeyInChat?: boolean;
+  note: string;
+}
+
 export interface ToolCallView {
   id: string;
   name: string;
@@ -239,6 +247,7 @@ export interface ToolCallView {
   anchorMessageId?: string;
   executionReceipt?: ToolCallReceiptV1;
   deliverables?: DeliverablesManifestView;
+  interactiveCard?: InteractiveCardView;
 }
 
 /** 任务步骤态（TERM-AG-016 · SM-AG-04 steps）。 */
@@ -905,6 +914,7 @@ export const agStore = {
     detail?: string,
     executionReceipt?: ToolCallReceiptV1,
     deliverables?: DeliverablesManifestView,
+    interactiveCard?: InteractiveCardView,
   ) {
     mapSession(sessionId, (s) => ({
       ...s,
@@ -916,6 +926,7 @@ export const agStore = {
               detail: detail ?? t.detail,
               executionReceipt,
               deliverables: deliverables ?? t.deliverables,
+              interactiveCard: interactiveCard ?? t.interactiveCard,
             }
           : t,
       ),

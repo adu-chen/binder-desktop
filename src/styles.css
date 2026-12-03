@@ -13460,3 +13460,35 @@ div[data-type="callout"].ProseMirror-selectednode {
     box-shadow: none !important;
   }
 }
+
+/* Agent 定位正文块呼吸高亮脉冲（纯视觉反馈，3.2s 自动褪去，零文档副作用） */
+@keyframes edBlockLocatePulse {
+  0% {
+    outline: 2px solid rgba(37, 99, 235, 0.92);
+    outline-offset: 3px;
+    background-color: rgba(59, 130, 246, 0.18);
+    box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.2);
+  }
+  35% {
+    outline: 2px solid rgba(37, 99, 235, 0.45);
+    outline-offset: 4px;
+    background-color: rgba(59, 130, 246, 0.08);
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.08);
+  }
+  65% {
+    outline: 2px solid rgba(37, 99, 235, 0.9);
+    outline-offset: 3px;
+    background-color: rgba(59, 130, 246, 0.16);
+    box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.18);
+  }
+  100% {
+    outline: 2px solid rgba(37, 99, 235, 0);
+    outline-offset: 4px;
+    background-color: transparent;
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0);
+  }
+}
+.ed-block-locate-pulse {
+  border-radius: 4px;
+  animation: edBlockLocatePulse 3.1s ease-out 1;
+}

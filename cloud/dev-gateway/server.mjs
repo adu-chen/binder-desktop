@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { PROVIDERS, sse, streamProvider } from './providers.mjs';
+import { PROVIDERS, sse, streamProvider, probeByokConnection } from './providers.mjs';
 import { MODEL_CATALOG } from './model_catalog.mjs';
 import { login, verifyToken } from './auth.mjs';
 import { checkGate } from './gate.mjs';
@@ -242,6 +242,32 @@ const server = createServer(async (req, res) => {
     const session = requireAuthorizedSession(req, res);
     if (!session) return;
     return json(res, 200, { providers: listByokProviders(session.userId) });
+  }
+
+  // BYOK 真实连通性探活（使用已托管密文密钥发起 1-token 探测，绝不回显明文；AE-FOLLOWUP-02）。
+  if (req.method === 'POST' && req.url === '/byok/test') {
+    const body = await readJsonOrReply(req, res);
+    if (!body) return;
+    const session = requireAuthorizedSession(req, res, body);
+    if (!session) return;
+    const provider = typeof body.provider === 'string' ? body.provider.trim() : '';
+    const model = typeof body.model === 'string' ? body.model.trim() : '';
+    if (!provider || !PROVIDERS[provider]) {
+      return json(res, 400, { error: `require { provider(${Object.keys(PROVIDERS).join('|')}) }` });
+    }
+    const apiKey = getByokKey(session.userId, provider);
+    if (!apiKey) {
+      return json(res, 200, {
+        reachable: false,
+        provider,
+        model: model || null,
+        latencyMs: 0,
+        errorCode: 'KEY_NOT_CONFIGURED',
+        message: `尚未配置 ${provider} 的密钥`,
+      });
+    }
+    const result = await probeByokConnection(provider, apiKey, model || undefined);
+    return json(res, 200, result);
   }
 
   // BYOK 删除指定 provider 密钥，立即生效（强制会话令牌鉴权并按 user_id 隔离）。

@@ -19,6 +19,7 @@ import { MessageFlow } from "./MessageFlow";
 import { TaskRunDock } from "./TaskRunDock";
 import { ToolCallCard } from "./ToolCallCard";
 import { DeliverablesCard, parseDeliverablesResult } from "./DeliverablesCard";
+import { ByokSetupCard, parseInteractiveCardResult } from "./ByokSetupCard";
 import { MessageMarkdown } from "./MessageMarkdown";
 import { DecisionBar } from "./DecisionBar";
 import { QueueDock } from "./QueueDock";
@@ -2095,5 +2096,76 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
     // 中途失败必须清空残缺流式预览，防止用户误点「替换选中」应用半截文本
     expect(screen.queryByText("第一段流式增量结果")).toBeNull();
     expect(screen.queryByRole("button", { name: /替换选中/ })).toBeNull();
+  });
+
+  it("ByokSetupCard 极简输入 + 真实连通性探活：探活失败绝不打绿勾并回滚密钥，探活成功才打绿勾", async () => {
+    const parsed = parseInteractiveCardResult(
+      JSON.stringify({
+        ok: true,
+        outcomeKind: "interactive_card",
+        payload: {
+          interactiveCard: {
+            kind: "byok_setup",
+            defaultProvider: "deepseek",
+            defaultModel: "deepseek-chat",
+            userPastedKeyInChat: true,
+            note: "出于安全保护，已忽略聊天记录中的密钥。",
+          },
+        },
+      }),
+    );
+    expect(parsed).toBeTruthy();
+
+    const uploaded: Array<{ provider: string; key: string }> = [];
+    const deleted: string[] = [];
+    const onUpload = vi.fn(async (provider: string, key: string) => {
+      uploaded.push({ provider, key });
+    });
+    const onDelete = vi.fn(async (provider: string) => {
+      deleted.push(provider);
+    });
+    const onTestFail = vi.fn(async () => ({
+      reachable: false,
+      provider: "deepseek",
+      model: "deepseek-chat",
+      latencyMs: 120,
+      errorCode: "INVALID_API_KEY",
+      message: "密钥无效或与当前服务商不匹配",
+    }));
+
+    const { unmount } = render(
+      <ByokSetupCard card={parsed!} onUpload={onUpload} onTest={onTestFail} onDelete={onDelete} />,
+    );
+    const input = screen.getByLabelText("API Key") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "sk-invalid-test-key" } });
+    fireEvent.click(screen.getByRole("button", { name: "确认并测试连通" }));
+
+    await vi.waitFor(() => {
+      expect(screen.getByRole("status").textContent).toContain("密钥无效");
+    });
+    // 绝不打绿勾，且已清空输入框并回滚无效密钥
+    expect(screen.queryByText(/模型已连通就绪/)).toBeNull();
+    expect(input.value).toBe("");
+    expect(deleted).toEqual(["deepseek"]);
+    unmount();
+
+    // 探活通过路径：打绿勾并显示延迟
+    const onTestOk = vi.fn(async () => ({
+      reachable: true,
+      provider: "deepseek",
+      model: "deepseek-chat",
+      latencyMs: 215,
+      errorCode: null,
+      message: "连通性验证通过",
+    }));
+    render(<ByokSetupCard card={parsed!} onUpload={onUpload} onTest={onTestOk} onDelete={onDelete} />);
+    fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "sk-valid-test-key" } });
+    fireEvent.click(screen.getByRole("button", { name: "确认并测试连通" }));
+
+    await vi.waitFor(() => {
+      expect(screen.getByText(/模型已连通就绪/)).toBeTruthy();
+      expect(screen.getByRole("status").textContent).toContain("215ms");
+    });
+    expect(uploaded[1]).toEqual({ provider: "deepseek", key: "sk-valid-test-key" });
   });
 });
