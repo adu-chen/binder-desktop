@@ -496,7 +496,16 @@ describe("Composer · 引用令牌", () => {
   it("粘贴编辑器 SelectionRef 时在输入流和草稿区同时生成引用", async () => {
     const { input, editor } = renderComposer();
     expect(screen.queryByText("build")).toBeNull();
-    expect(screen.getByTitle("agent-edit-1.0 · 文档编辑模式").textContent).toBe("edit");
+    const permTrigger = screen.getByRole("button", { name: "代理权限级别：协作" });
+    expect(permTrigger.textContent).toContain("协作");
+    fireEvent.click(permTrigger);
+    expect(screen.getByRole("menuitemradio", { name: /顾问/ })).toBeTruthy();
+    expect(screen.getByRole("menuitemradio", { name: /协作/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /托管/ }));
+    const activeId = agStore.getSnapshot().activeSessionId;
+    expect(agStore.getSnapshot().sessions.find((s) => s.id === activeId)?.permissionLevel).toBe("autonomous");
+    expect(screen.getByRole("button", { name: "代理权限级别：托管" })).toBeTruthy();
+    act(() => agStore.setSessionPermissionLevel(activeId, "standard"));
     const ref = selectionRef();
 
     fireEvent.paste(input, {

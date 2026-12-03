@@ -74,19 +74,73 @@ export function LeftRail({ active, onChange, paneVisibility, onTogglePane, onOpe
           triggerTitle="workspace 菜单"
         />
       </div>
-      {RAIL_ITEMS.map((it) => (
-        <button
-          key={it.id}
-          className={`rail-btn${active === it.id ? " active" : ""}`}
-          data-ui-target={`nav-${it.id}-btn`}
-          onClick={() => onChange(it.id)}
-          title={it.label}
-          aria-pressed={active === it.id}
-        >
-          <span className="rail-btn-glyph">{it.glyph}</span>
-          <span className="rail-btn-num">{it.num}</span>
-        </button>
-      ))}
+      {RAIL_ITEMS.map((it) => {
+        const isWorkspace = it.id === "files";
+        const isActive = isWorkspace
+          ? active === "files" || active === "pages" || active === "outline"
+          : active === it.id;
+        if (isWorkspace) {
+          return (
+            <div
+              key={it.id}
+              className={`rail-ws-group${isActive ? " is-expanded" : ""}`}
+            >
+              <button
+                className={`rail-btn${isActive ? " active" : ""}`}
+                data-ui-target={`nav-${it.id}-btn`}
+                onClick={() => onChange(it.id)}
+                title={it.label}
+                aria-pressed={isActive}
+              >
+                <span className="rail-btn-glyph">{it.glyph}</span>
+                <span className="rail-btn-num">{it.num}</span>
+              </button>
+              {isActive && (
+                <div
+                  className="rail-ws-modes"
+                  role="group"
+                  aria-label="工作台模式"
+                >
+                  <button
+                    type="button"
+                    className="rail-ws-mode active"
+                    data-ui-target="nav-ws-mode-edit"
+                    aria-pressed={true}
+                    title="编辑模式（agent-edit-1.0 · 当前激活）"
+                    onClick={() => {}}
+                  >
+                    编辑
+                  </button>
+                  <button
+                    type="button"
+                    className="rail-ws-mode is-placeholder"
+                    data-ui-target="nav-ws-mode-build"
+                    aria-pressed={false}
+                    aria-disabled="true"
+                    title="构建模式（规划中，暂未开放）"
+                    onClick={(event) => event.preventDefault()}
+                  >
+                    构建
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        }
+        return (
+          <button
+            key={it.id}
+            className={`rail-btn${isActive ? " active" : ""}`}
+            data-ui-target={`nav-${it.id}-btn`}
+            onClick={() => onChange(it.id)}
+            title={it.label}
+            aria-pressed={isActive}
+          >
+            <span className="rail-btn-glyph">{it.glyph}</span>
+            <span className="rail-btn-num">{it.num}</span>
+          </button>
+        );
+      })}
       <div className="rail-spacer" />
       {paneVisibility && onTogglePane && (
         <div

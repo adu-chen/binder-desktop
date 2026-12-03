@@ -343,6 +343,8 @@ export function Composer() {
   const draftPersistTimerRef = useRef<number | null>(null);
   const [modelPop, setModelPop] = useState(false);
   const modelPopRef = useRef<HTMLDivElement>(null);
+  const [permPop, setPermPop] = useState(false);
+  const permPopRef = useRef<HTMLDivElement>(null);
   const [modelCatalogStatus, setModelCatalogStatus] = useState("");
   const modelCatalogRequestRef = useRef(0);
   const [configOpen, setConfigOpen] = useState(false);
@@ -369,6 +371,24 @@ export function Composer() {
   useEffect(() => {
     setAtSelectedIndex(0);
   }, [atQuery?.query]);
+
+  useEffect(() => {
+    if (!permPop) return;
+    const onOutside = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof globalThis.Node && permPopRef.current?.contains(target)) return;
+      setPermPop(false);
+    };
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setPermPop(false);
+    };
+    document.addEventListener("mousedown", onOutside);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onOutside);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [permPop]);
 
   useEffect(() => {
     if (!modelPop) return;
@@ -1023,7 +1043,117 @@ export function Composer() {
                 <path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
               </svg>
             </button>
-            <span className="cbar-btn" title="agent-edit-1.0 · 文档编辑模式">edit</span>
+            <div className="cbar-wrap" ref={permPopRef}>
+              {(() => {
+                const permOptions = [
+                  {
+                    value: "readonly" as const,
+                    label: "顾问",
+                    desc: "只读分析，不修改文档或工作区文件",
+                  },
+                  {
+                    value: "standard" as const,
+                    label: "协作",
+                    desc: "改文走建议卡，文件操作与扩范围需确认",
+                  },
+                  {
+                    value: "autonomous" as const,
+                    label: "托管",
+                    desc: "跨文档与常规整理免确认；改文仍留建议卡，删文件仅本轮明示免确认",
+                  },
+                ];
+                const renderPermIcon = (value: "readonly" | "standard" | "autonomous") => {
+                  if (value === "readonly") {
+                    return (
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M1.8 8s2.3-4.2 6.2-4.2S14.2 8 14.2 8s-2.3 4.2-6.2 4.2S1.8 8 1.8 8z" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
+                        <circle cx="8" cy="8" r="1.9" stroke="currentColor" strokeWidth="1.35" />
+                      </svg>
+                    );
+                  }
+                  if (value === "autonomous") {
+                    return (
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M9.1 1.9L3.8 8.8h3.9l-.8 5.3 5.3-6.9H8.3l.8-5.3z" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
+                      </svg>
+                    );
+                  }
+                  return (
+                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path d="M8 2.2l4.8 1.9v3.6c0 3-2 5.3-4.8 6.1-2.8-.8-4.8-3.1-4.8-6.1V4.1L8 2.2z" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
+                      <path d="M5.8 8.1l1.5 1.5 3-3.1" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  );
+                };
+                const currentPerm =
+                  permOptions.find((opt) => opt.value === sessionPermissionLevel) ?? permOptions[1];
+                return (
+                  <>
+                    <button
+                      type="button"
+                      className={`cbar-btn cbar-btn-perm is-${currentPerm.value}${permPop ? " active" : ""}`}
+                      title={`代理权限：${currentPerm.label} — ${currentPerm.desc}`}
+                      aria-label={`代理权限级别：${currentPerm.label}`}
+                      aria-haspopup="menu"
+                      aria-expanded={permPop}
+                      onClick={() => {
+                        setModelPop(false);
+                        setPermPop((v) => !v);
+                      }}
+                    >
+                      <span className={`cbar-perm-dot is-${currentPerm.value}`} aria-hidden="true" />
+                      <span>{currentPerm.label}</span>
+                      <svg className="cbar-caret-svg" width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M4.5 6.5L8 10l3.5-3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </button>
+                    {permPop && (
+                      <div className="cbar-pop cbar-pop-perm" role="menu" aria-label="代理权限级别">
+                        <div className="cbar-pop-hd">
+                          <span className="cbar-pop-hd-title">权限模式</span>
+                          <span className="cbar-pop-hd-count">当前会话</span>
+                        </div>
+                        <div className="cbar-pop-list">
+                          {permOptions.map((opt) => {
+                            const isSelected = sessionPermissionLevel === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={isSelected}
+                                className={`cbar-pop-item cbar-perm-item is-${opt.value}${isSelected ? " selected" : ""}`}
+                                onClick={() => {
+                                  agStore.setSessionPermissionLevel(sessionId, opt.value);
+                                  setPermPop(false);
+                                }}
+                              >
+                                <span className={`cbar-perm-ico is-${opt.value}`} aria-hidden="true">
+                                  {renderPermIcon(opt.value)}
+                                </span>
+                                <span className="cbar-pop-main">
+                                  <span className="cbar-pop-top">
+                                    <span className="cbar-pop-label">{opt.label}</span>
+                                  </span>
+                                  <span className="cbar-pop-hint">{opt.desc}</span>
+                                </span>
+                                <span className="cbar-pop-check" aria-hidden="true">
+                                  {isSelected ? (
+                                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                                      <path d="M3.5 8.3l3 3 6-6.3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                                    </svg>
+                                  ) : null}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
 
             <div className="cbar-wrap" ref={modelPopRef}>
               <button
@@ -1033,6 +1163,7 @@ export function Composer() {
                 aria-haspopup="menu"
                 aria-expanded={modelPop}
                 onClick={() => {
+                  setPermPop(false);
                   if (!modelPop) refreshPresetCatalog();
                   setModelPop((v) => !v);
                 }}
@@ -1135,46 +1266,6 @@ export function Composer() {
                   </div>
                 </div>
               )}
-            </div>
-            <div
-              className="cbar-perm-group"
-              role="radiogroup"
-              aria-label="代理权限级别"
-            >
-              {(
-                [
-                  {
-                    value: "readonly",
-                    label: "只读",
-                    title: "只读模式：仅分析与给建议，不修改任何文档或工作区文件",
-                  },
-                  {
-                    value: "standard",
-                    label: "标准",
-                    title: "标准模式（默认）：文档修改走 DiffCard，资源操作与扩范围需人工确认",
-                  },
-                  {
-                    value: "autonomous",
-                    label: "自主",
-                    title: "自主模式：内容修改仍走 DiffCard，跨文档与新建/移动/重命名免确认，仅本轮显式指令删文件免确认",
-                  },
-                ] as const
-              ).map((opt) => {
-                const active = sessionPermissionLevel === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    className={`cbar-perm-btn is-${opt.value}${active ? " active" : ""}`}
-                    title={opt.title}
-                    onClick={() => agStore.setSessionPermissionLevel(sessionId, opt.value)}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
             </div>
           </div>
 

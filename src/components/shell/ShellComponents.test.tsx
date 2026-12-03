@@ -12,6 +12,7 @@ import { deStore } from "../../store/deStore";
 import { edStore } from "../../store/edStore";
 import { tabsStore } from "../../store/tabsStore";
 import { WorkspaceSaveAll } from "./WorkspaceSaveAll";
+import { LeftRail } from "./LeftRail";
 
 const saveAllMock = vi.hoisted(() => ({ saveAllOpenDocuments: vi.fn() }));
 vi.mock("../../services/edService", () => saveAllMock);
@@ -525,6 +526,31 @@ describe("WorkspaceSaveAll（REQ-ED-019 工作区级保存全部）", () => {
     unmount();
     fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true });
     expect(saveAllMock.saveAllOpenDocuments).not.toHaveBeenCalled();
+  });
+});
+
+describe("LeftRail · 工作台父子模式（编辑 / 构建）", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("工作台激活时在 WS 下方展开编辑与构建子模式，构建点击无变化；切换其他页签时收起", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<LeftRail active="files" onChange={onChange} />);
+
+    const group = screen.getByRole("group", { name: "工作台模式" });
+    expect(group).toBeTruthy();
+    const editBtn = screen.getByRole("button", { name: "编辑" });
+    const buildBtn = screen.getByRole("button", { name: "构建" });
+    expect(editBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(buildBtn.getAttribute("aria-disabled")).toBe("true");
+
+    fireEvent.click(buildBtn);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(editBtn.getAttribute("aria-pressed")).toBe("true");
+
+    rerender(<LeftRail active="memory" onChange={onChange} />);
+    expect(screen.queryByRole("group", { name: "工作台模式" })).toBeNull();
   });
 });
 
