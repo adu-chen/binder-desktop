@@ -385,7 +385,7 @@ pub(super) fn proposal_result_projection(
         None => "若需继续下一批，请直接使用 currentDocument 最新 base。".to_string(),
     };
     let pacing_guidance = if pacing_hint == "wrap_up" {
-        "当前已连续提交多批，建议在完成收尾后直接总结交付。"
+        "当前已连续提交多批，完成收尾后直接自然告知结果即可。"
     } else {
         "DiffCard 裁决由用户异步处理，不阻断任务推进；若本轮任务仍有未完成步骤（如补充样式/标红/后续章节），请直接在下一轮继续调用工具完成，切勿停下来等待用户先确认或接受预览。"
     };

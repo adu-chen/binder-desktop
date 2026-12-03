@@ -144,6 +144,8 @@ pub struct PromptPackRequest<'a> {
     pub target_format: Option<TargetCraftFormat>,
     pub edit_granularity: Option<EditGranularityV1>,
     pub craft_eligible: bool,
+    /// 流式文档审美与排版心智开关：新建文档或结构重排/长文续写时注入，局部润色与小修跳过以降低轻任务上下文噪点。
+    pub editorial_design_eligible: bool,
     /// 跨全格式通用工作心智激活开关（非寒暄、非微改字的任务/工具回合自动生效，覆盖 DOCX/PPTX/XLSX/HTML/MD/TXT 与研究问答）。
     pub working_mindset_eligible: bool,
     pub can_edit_target: bool,
@@ -164,11 +166,21 @@ pub fn resolve_prompt_packs(req: &PromptPackRequest<'_>) -> Vec<&'static PromptP
     if req.craft_eligible {
         selected.push(&PACK_CRAFT_COMMON);
         if !is_micro {
-            // 流式文档审美与排版心智（单模块解耦：仅服务 DOCX / Markdown 建档与排版，不污染 HTML / 表格 / 幻灯片）
-            if matches!(
-                req.target_format,
-                Some(TargetCraftFormat::Docx | TargetCraftFormat::Markdown) | None
-            ) {
+            let needs_editorial_design = req.editorial_design_eligible
+                || matches!(
+                    req.edit_granularity,
+                    Some(
+                        EditGranularityV1::StructuralRefactor
+                            | EditGranularityV1::LongContinuation
+                    )
+                );
+            // 流式文档审美与排版心智（单模块解耦：仅服务 DOCX / Markdown 建档、结构重排与长文续写，不污染局部小修或 HTML / 表格 / 幻灯片）
+            if needs_editorial_design
+                && matches!(
+                    req.target_format,
+                    Some(TargetCraftFormat::Docx | TargetCraftFormat::Markdown) | None
+                )
+            {
                 selected.push(&PACK_CRAFT_EDITORIAL_DESIGN);
             }
             selected.push(&PACK_CRAFT_VISUAL_WORKBENCH);
@@ -259,6 +271,7 @@ mod tests {
             target_format: Some(TargetCraftFormat::Docx),
             edit_granularity: Some(EditGranularityV1::StructuralRefactor),
             craft_eligible: true,
+            editorial_design_eligible: true,
             working_mindset_eligible: true,
             can_edit_target: true,
             requested_domain_packs: &[],
@@ -270,7 +283,7 @@ mod tests {
         );
     }
 
-    /// 护栏 5：工作心智全格式共享、文档排版心智单模块隔离（HTML/微改字不误注入）。
+    /// 护栏 5：工作心智全格式共享、文档排版心智单模块隔离（HTML/微改字/局部润色不误注入）。
     #[test]
     fn guardrail_5_working_mindset_shared_and_editorial_design_scoped() {
         // 1. 纯研究/跨格式任务（非编辑态）：注入 working_mindset，不注入 editorial_design
@@ -278,6 +291,7 @@ mod tests {
             target_format: None,
             edit_granularity: None,
             craft_eligible: false,
+            editorial_design_eligible: false,
             working_mindset_eligible: true,
             can_edit_target: false,
             requested_domain_packs: &[],
@@ -290,6 +304,7 @@ mod tests {
             target_format: Some(TargetCraftFormat::Html),
             edit_granularity: Some(EditGranularityV1::StructuralRefactor),
             craft_eligible: true,
+            editorial_design_eligible: false,
             working_mindset_eligible: true,
             can_edit_target: true,
             requested_domain_packs: &[],
@@ -303,6 +318,7 @@ mod tests {
             target_format: Some(TargetCraftFormat::Docx),
             edit_granularity: Some(EditGranularityV1::StructuralRefactor),
             craft_eligible: true,
+            editorial_design_eligible: false,
             working_mindset_eligible: true,
             can_edit_target: true,
             requested_domain_packs: &[],
@@ -316,12 +332,26 @@ mod tests {
             target_format: Some(TargetCraftFormat::Docx),
             edit_granularity: Some(EditGranularityV1::MicroEdit),
             craft_eligible: true,
+            editorial_design_eligible: false,
             working_mindset_eligible: true,
             can_edit_target: true,
             requested_domain_packs: &[],
         });
         assert!(!micro.iter().any(|p| p.id == "craft/working_mindset"));
         assert!(!micro.iter().any(|p| p.id == "craft/editorial_design"));
+
+        // 5. LocalPolish 局部润色：跳过重型 editorial_design，避免轻任务背负长篇出版规范
+        let polish = resolve_prompt_packs(&PromptPackRequest {
+            target_format: Some(TargetCraftFormat::Docx),
+            edit_granularity: Some(EditGranularityV1::LocalPolish),
+            craft_eligible: true,
+            editorial_design_eligible: false,
+            working_mindset_eligible: true,
+            can_edit_target: true,
+            requested_domain_packs: &[],
+        });
+        assert!(polish.iter().any(|p| p.id == "format/docx"));
+        assert!(!polish.iter().any(|p| p.id == "craft/editorial_design"));
     }
 
     /// 护栏 2：KV-Cache 前缀不变性门禁 — 切换 .md / .docx 或表格/图片状态时，L0 与 L1 (tools[]) 哈希 100% 不变。

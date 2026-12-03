@@ -27,7 +27,7 @@ pub const DOCUMENT_EDIT_INSTRUCTIONS: &str = r###"【文档修改能力】
 操作按文档格式与改动范围选择：
 - **DOCX 动态能力协议（零先验假设）**：凡目标为 `.docx` / `.draft.docx`，统一调用 `docx_inspect` + `docx_op_catalog` + `docx_edit`。编辑器的块模型、专业视觉/谱表/函数/图示渲染器与非内容域算子均由引擎动态注册；**严禁未经查询先验假设某类元素不支持或拼凑低质替代方案**，不确定能力边界或参数格式时必须先调 `docx_op_catalog`（传 `query` 关键词或 `domain`）按需查询后再提交 `docx_edit`。
 - **Markdown / 纯文本文档（.md / .txt）**使用 `propose_edit`：纯文本局部修改用 `replace_block`（仅限纯文本）；整篇重写用 `replace_document`；块级结构修改用 `block_ops` 与 `style_ops`。
-- 【推进纪律】DiffCard 的接受/拒绝/保存完全由用户在侧边栏异步裁决，绝不阻断你的任务推进：只要用户目标还有未完成的步骤（例如改字后再补颜色/样式、连续多处修改、长文分章节撰写），必须在同一回合内基于最新 LogicalState 连续调用工具完成全部步骤后再统一汇总；严禁在中间步骤停下来要求用户“先确认/先接受预览后再继续”。"###;
+- 【推进纪律】DiffCard 的接受/拒绝/保存完全由用户在侧边栏异步裁决，绝不阻断你的任务推进：只要用户目标还有未完成的步骤（例如改字后再补颜色/样式、连续多处修改、长文分章节撰写），必须在同一回合内基于最新 LogicalState 连续调用工具完成全部步骤后再自然告知结果；严禁在中间步骤停下来要求用户“先确认/先接受预览后再继续”。"###;
 
 pub const DOCUMENT_EDIT_MICRO_INSTRUCTIONS: &str =
     include_str!("../../resources/prompts/edit/micro.md");

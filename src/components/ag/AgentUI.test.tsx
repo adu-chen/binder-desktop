@@ -1296,6 +1296,9 @@ describe("MessageFlow · 回合内时序交错", () => {
       node.textContent?.trim() ?? "",
     );
     expect(flow).toEqual(["先看文档", "查阅文稿", "然后修改", "修改"]);
+    const bodies = Array.from(container.querySelectorAll(".msg-body"));
+    expect(bodies[0]?.classList.contains("msg-body-narration")).toBe(true);
+    expect(bodies[1]?.classList.contains("msg-body-narration")).toBe(false);
   });
 
   it("无 segments 时降级：整段正文 + 沉底卡片", () => {

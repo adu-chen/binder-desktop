@@ -2939,6 +2939,15 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .msg-assistant .msg-body {
   max-width: 100%; background: transparent; border: none; padding: 2px 0;
 }
+.msg-assistant .msg-body.msg-body-narration {
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--ink-4);
+  padding: 1px 0;
+}
+.msg-assistant .msg-body.msg-body-narration p {
+  margin: 0 0 2px;
+}
 .msg-body {
   font-size: 13px; line-height: 1.52; color: var(--ink-2);
   white-space: pre-wrap;

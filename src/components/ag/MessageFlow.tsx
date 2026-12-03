@@ -103,15 +103,17 @@ export const MessageFlow = memo(function MessageFlow({
 
   return (
     <>
-      {flowItems.map((item) => {
+      {flowItems.map((item, idx) => {
         switch (item.kind) {
-          case "text":
+          case "text": {
+            const isPreToolNarration = !item.isLast && flowItems[idx + 1]?.kind === "tool_group";
             return (
-              <div className="msg-body" key={item.key}>
+              <div className={`msg-body${isPreToolNarration ? " msg-body-narration" : ""}`} key={item.key}>
                 <MessageMarkdown content={item.text} streaming={message.streaming && item.isLast} />
                 {message.streaming && item.isLast && <span className="msg-caret" aria-hidden />}
               </div>
             );
+          }
           case "tool_group":
             return item.tools.length === 1
               ? <ToolCallCard key={item.key} tool={item.tools[0]} />
