@@ -693,7 +693,9 @@ describe("DiffCard 右键（CTX-MENU-01）", () => {
     const { tabsStore } = await import("../../store/tabsStore");
     edStore.reset();
     tabsStore.reset();
+    edStore.loadDoc("header-only.docx", "<p>hdr</p>", 1, null, "html", "html");
     edStore.loadDoc("other.docx", "<p>other</p>", 1, null, "html", "html");
+    tabsStore.openDoc("other.docx");
     renderCard({
       relPath: "header-only.docx",
       blockId: "",
