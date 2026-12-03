@@ -2406,15 +2406,16 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "ui_capture_visual",
-                "description": "按需捕获 Binder 应用内局部真实渲染视觉截图（L3，仅限目标页/幻灯片/选区/Diff 预览，≤ 4 MiB，零系统录屏权限）：支持视觉的模型会收到像素附件用于评估排版观感与构图；纯文本模型自动降级返回 visual_attached=false 并建议使用 ui_audit_layout。",
+                "description": "按需捕获 Binder 应用内局部真实渲染视觉截图（L3，支持按 block_id 精截单个图片/地图/图表块，或截目标页/幻灯片/选区/Diff 预览，≤ 4 MiB，零系统录屏权限）：凡核对图片、地图、图表、颜色或用户要求“你再看/看看效果”时必须优先调用本工具实看像素画面，严禁仅凭文本标签脑补画面；纯文本模型自动降级返回 visual_attached=false。",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "target_kind": {
                             "type": "string",
-                            "enum": ["page", "slide", "selection", "diff_preview", "workbench"],
-                            "description": "目标区域类型，默认 page"
+                            "enum": ["page", "slide", "block", "selection", "diff_preview", "workbench"],
+                            "description": "目标区域类型；核对单个图片/地图/图表块时传 block 并附 block_id，默认 page"
                         },
+                        "block_id": { "type": "string", "description": "可选目标块 ID（如 b_x_0E3F3364），传入时精确截取该块真实渲染像素" },
                         "page_index": { "type": "integer", "description": "可选目标页码/幻灯片编号（1-based）" },
                         "rel_path": { "type": "string", "description": "可选目标文档相对路径" }
                     },

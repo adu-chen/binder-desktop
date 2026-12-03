@@ -184,15 +184,38 @@ export async function executeUiBridgeRequest(
     }
 
     if (req.op === "capture_visual") {
+      const relPath =
+        typeof req.args?.relPath === "string" ? req.args.relPath : null;
+      const targetCheck = checkLayoutAuditTargetActive(relPath);
+      if (!targetCheck.ok) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          error: {
+            code: "UI_CAPTURE_TARGET_NOT_ACTIVE",
+            message:
+              targetCheck.reason ??
+              "目标文档未处于激活渲染状态，拒绝跨文档视觉截图",
+            retriable: false,
+            reauth_required: false,
+          },
+          deferredByUserLock: false,
+        };
+      }
       const rawKind = typeof req.args?.targetKind === "string" ? req.args.targetKind : "page";
       const targetKind = (
-        ["page", "slide", "selection", "diff_preview", "workbench"].includes(rawKind)
+        ["page", "slide", "block", "selection", "diff_preview", "workbench"].includes(rawKind)
           ? rawKind
           : "page"
       ) as VisualCaptureTargetKind;
       const pageIndex =
         typeof req.args?.pageIndex === "number" ? req.args.pageIndex : undefined;
-      const captured = await captureVisualTarget({ targetKind, pageIndex });
+      const blockId =
+        typeof req.args?.blockId === "string" && req.args.blockId.trim()
+          ? req.args.blockId.trim()
+          : undefined;
+      const captured = await captureVisualTarget({ targetKind, pageIndex, blockId });
       return {
         callId: req.callId,
         turnId: req.turnId,

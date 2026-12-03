@@ -267,12 +267,18 @@ pub async fn exec_ui_capture_visual<R: tauri::Runtime>(
         return Ok((meta.to_string(), None));
     }
 
+    let block_id = params
+        .get("block_id")
+        .or_else(|| params.get("blockId"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let target_kind = params
         .get("target_kind")
         .and_then(|v| v.as_str())
         .map(str::trim)
-        .filter(|s| matches!(*s, "page" | "slide" | "selection" | "diff_preview" | "workbench"))
-        .unwrap_or("page");
+        .filter(|s| matches!(*s, "page" | "slide" | "block" | "selection" | "diff_preview" | "workbench"))
+        .unwrap_or(if block_id.is_some() { "block" } else { "page" });
     let page_index = params.get("page_index").and_then(|v| v.as_u64());
     let rel_path = params
         .get("rel_path")
@@ -287,6 +293,7 @@ pub async fn exec_ui_capture_visual<R: tauri::Runtime>(
         json!({
             "targetKind": target_kind,
             "pageIndex": page_index,
+            "blockId": block_id,
             "relPath": rel_path,
         }),
         VISUAL_CAPTURE_TIMEOUT_MS,

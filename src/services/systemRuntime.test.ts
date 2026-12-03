@@ -614,6 +614,39 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     expect(captured.heightPx).toBe(360);
     expect(captured.dataBase64).toBe("iVBORw0KGgo=");
     expect(captured.byteLen).toBeGreaterThan(0);
+
+    // 精确按 blockId 捕获单图/地图视觉块时直出 <img> 像素（绕过 SVG foreignObject 避免白框）
+    const mapBlock = doc.createElement("p");
+    mapBlock.setAttribute("data-block-id", "b_x_map_1");
+    mapBlock.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 500, bottom: 300, width: 500, height: 300, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const mapImg = doc.createElement("img");
+    mapImg.setAttribute("src", "data:image/png;base64,iVBORw0KGgo=");
+    Object.defineProperty(mapImg, "naturalWidth", { value: 500 });
+    Object.defineProperty(mapImg, "naturalHeight", { value: 300 });
+    mapBlock.appendChild(mapImg);
+    root.appendChild(mapBlock);
+
+    const blockCap = await captureVisualTarget({ targetKind: "block", blockId: "b_x_map_1", root });
+    expect(blockCap.targetKind).toBe("block");
+    expect(blockCap.mime).toBe("image/png");
+    expect(blockCap.widthPx).toBe(500);
+    expect(blockCap.heightPx).toBe(300);
+    expect(blockCap.dataBase64).toBe("iVBORw0KGgo=");
+
+    // capture_visual 跨文档防护：未激活文档拒绝截图
+    edStore.loadDoc("docs/active.docx", "正文", 1);
+    tabsStore.openDoc("docs/active.docx");
+    const mismatchCap = await executeUiBridgeRequest({
+      callId: "c-cap-mismatch",
+      turnId: "t-1",
+      op: "capture_visual",
+      args: { targetKind: "block", blockId: "b_x_map_1", relPath: "docs/other.docx" },
+      timeoutMs: 5000,
+      issuedAt: 1,
+    });
+    expect(mismatchCap.ok).toBe(false);
+    expect(mismatchCap.error?.code).toBe("UI_CAPTURE_TARGET_NOT_ACTIVE");
   });
 
   // covers: BR-SYS-VERIFY-003
