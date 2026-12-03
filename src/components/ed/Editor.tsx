@@ -2721,6 +2721,52 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     paperPrefs?.orientation,
   ]);
 
+  // 文档内全选快捷键统一入口：
+  // 1) 承接 macOS 原生菜单广播的 binder:select-all（避免 AppKit 原生 selectAll: 在分页/不可编辑节点处失步）；
+  // 2) 承接非 macOS / 纸张留白获焦时的 Cmd/Ctrl+A keydown，统一走 ProseMirror AllSelection。
+  useEffect(() => {
+    if (!editor) return;
+    const isOtherEditableActive = (el: Element | null): boolean => {
+      if (!(el instanceof HTMLElement)) return false;
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return true;
+      if (el.closest('[role="dialog"], [role="alertdialog"], .assist-pop')) return true;
+      const ceRoot = el.closest<HTMLElement>("[contenteditable='true']");
+      return Boolean(ceRoot && ceRoot !== editor.view.dom);
+    };
+    const runDocumentSelectAll = (): boolean => {
+      if (!visible || editor.isDestroyed || edStore.getSnapshot().sourceView) return false;
+      if (isOtherEditableActive(document.activeElement)) return false;
+      editor.chain().focus().selectAll().run();
+      return true;
+    };
+    const onMenuSelectAll = (event: Event) => {
+      if (runDocumentSelectAll()) {
+        event.preventDefault();
+      }
+    };
+    const onKeyDownSelectAll = (event: KeyboardEvent) => {
+      if (!visible || event.defaultPrevented || event.isComposing) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "a") return;
+      const host = hostRef.current;
+      if (!host) return;
+      const target = event.target instanceof Element ? event.target : null;
+      const active = document.activeElement;
+      if (isOtherEditableActive(target) || isOtherEditableActive(active)) return;
+      if (!(target && host.contains(target)) && !(active && host.contains(active))) return;
+      if (runDocumentSelectAll()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("binder:select-all", onMenuSelectAll);
+    window.addEventListener("keydown", onKeyDownSelectAll, true);
+    return () => {
+      window.removeEventListener("binder:select-all", onMenuSelectAll);
+      window.removeEventListener("keydown", onKeyDownSelectAll, true);
+    };
+  }, [editor, visible]);
+
   // WebView/系统快捷键可能先于 ProseMirror 消费 ⌘J；在窗口捕获阶段补一层，仅限当前编辑器区域生效。
   useEffect(() => {
     if (!editor) return;

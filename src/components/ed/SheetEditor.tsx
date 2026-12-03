@@ -2074,6 +2074,30 @@ export function SheetEditor({ path }: { path: string }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleSave, handleUndo, handleRedo, handleCopy, handleApplyStyle, activeCellStyle, editing]);
 
+  // 承接 macOS 原生菜单广播的 binder:select-all（⌘A），在非单元格编辑态全选当前工作表。
+  useEffect(() => {
+    const onMenuSelectAll = (event: Event) => {
+      if (editing || !activeLayout || !activeData) return;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement) {
+        if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
+        if (active.closest('[role="dialog"], [role="alertdialog"], [contenteditable="true"]')) return;
+      }
+      event.preventDefault();
+      setSelections([
+        {
+          startRow: 0,
+          startCol: 0,
+          endRow: Math.max(0, (activeSheet?.rowCount ?? 1) - 1),
+          endCol: Math.max(0, (activeSheet?.colCount ?? 1) - 1),
+        },
+      ]);
+      bumpRender();
+    };
+    window.addEventListener("binder:select-all", onMenuSelectAll);
+    return () => window.removeEventListener("binder:select-all", onMenuSelectAll);
+  }, [editing, activeLayout, activeData, activeSheet?.rowCount, activeSheet?.colCount, bumpRender]);
+
   // 网格键盘导航（支持 Shift+方向扩选、⌘/Ctrl+方向跳至数据边界、⌘A 全选；字符输入与中文 IME 由常驻 CellInlineEditor 原生承接）
   const handleGridKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
     if (editing || !activeLayout || !activeData) return;

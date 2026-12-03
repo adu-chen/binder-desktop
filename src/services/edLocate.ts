@@ -202,10 +202,31 @@ export function resolveSelectionAnchor(
   to: number,
 ): { blockId: string; start: number; end: number; blockIds?: string[]; endOffset?: number } | null {
   if (from >= to) return null;
-  const hit = resolveContentBlock(doc, from);
-  if (!hit) return null;
-  const blockId = (hit.node.attrs.blockId as string | null) ?? "";
-  if (!blockId) return null;
+  let hit = resolveContentBlock(doc, from);
+  let blockId = (hit?.node.attrs.blockId as string | null) ?? "";
+  if (!blockId) {
+    // 全选（AllSelection，from=0）或起点落在容器块（列表/表格/引用块）边界时，
+    // 回落到选区范围内首个带 blockId 的内容块，避免全选引用/复制链路返回 null。
+    let firstHit: { node: PMNode; blockPos: number } | null = null;
+    doc.nodesBetween(from, to, (node, pos) => {
+      if (firstHit) return false;
+      if (!isContentBlock(node as unknown as { type: { name: string } })) return true;
+      const id = (node.attrs.blockId as string | null) ?? "";
+      if (!id) return true;
+      const cStart = pos + 1;
+      const cEnd = pos + node.nodeSize - 1;
+      if (from < cEnd && to > cStart) {
+        firstHit = { node, blockPos: pos };
+        return false;
+      }
+      return true;
+    });
+    const resolvedFirst = firstHit as { node: PMNode; blockPos: number } | null;
+    if (!resolvedFirst) return null;
+    hit = resolvedFirst;
+    blockId = (resolvedFirst.node.attrs.blockId as string | null) ?? "";
+  }
+  if (!hit || !blockId) return null;
   const contentStart = hit.blockPos + 1;
   const blockEnd = hit.blockPos + hit.node.nodeSize - 1; // 块内容终点
   const start = charOffsetInBlock(hit.node, from - contentStart);

@@ -71,4 +71,25 @@ describe("SelectionPersistExtension · DOM 渲染与真实事件链路", () => {
     expect(editor.view.dom.querySelector(`.${SELECTION_PERSIST_CLASS}`)).toBeNull();
     editor.destroy();
   });
+
+  it("selectAll（AllSelection）实时渲染覆盖全部段落的 pm-selection-persist 高亮且失焦不丢失", () => {
+    const editor = makeEditor();
+    editor.commands.selectAll();
+    const spansBeforeBlur = Array.from(editor.view.dom.querySelectorAll(`.${SELECTION_PERSIST_CLASS}`));
+    const textBeforeBlur = spansBeforeBlur.map((el) => el.textContent).join("|");
+    expect(spansBeforeBlur.length).toBeGreaterThanOrEqual(2);
+    expect(textBeforeBlur).toContain("hello world");
+    expect(textBeforeBlur).toContain("second paragraph");
+
+    // 模拟失焦：lastNonEmpty 必须记录 AllSelection，blur 后仍保持全文高亮。
+    persistSelectionOnBlur(editor.view);
+    const spansAfterBlur = Array.from(editor.view.dom.querySelectorAll(`.${SELECTION_PERSIST_CLASS}`));
+    expect(spansAfterBlur.map((el) => el.textContent).join("|")).toBe(textBeforeBlur);
+
+    // 清除并折叠后高亮消失。
+    clearPersistedSelection(editor.view);
+    editor.commands.setTextSelection({ from: 1, to: 1 });
+    expect(editor.view.dom.querySelector(`.${SELECTION_PERSIST_CLASS}`)).toBeNull();
+    editor.destroy();
+  });
 });

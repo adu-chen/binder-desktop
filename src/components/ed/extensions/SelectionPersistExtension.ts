@@ -1,9 +1,8 @@
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
+import { AllSelection, Plugin, PluginKey, TextSelection, type Selection, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { dropPoint } from "prosemirror-transform";
 import type { Slice } from "@tiptap/pm/model";
-import type { Transaction } from "@tiptap/pm/state";
 
 /**
  * SelectionPersistExtension → ED-SELECTION-PERSIST-01 / ED-SELECTION-DRAG-01。
@@ -37,6 +36,15 @@ export interface PersistState {
   dragLock: { from: number; to: number } | null;
 }
 
+/** 识别应由统一装饰链路渲染与持久化的非空文档选区（TextSelection 或全选 AllSelection）。 */
+function selectableRange(sel: Selection): { from: number; to: number } | null {
+  if (sel.empty) return null;
+  if (sel instanceof TextSelection || sel instanceof AllSelection) {
+    return sel.from < sel.to ? { from: sel.from, to: sel.to } : null;
+  }
+  return null;
+}
+
 /** 选区高亮装饰纯逻辑：用指定范围产出 inline Decoration。 */
 export function buildPersistDecorations(
   doc: import("@tiptap/pm/model").Node,
@@ -60,12 +68,11 @@ export function clearPersistedSelection(view: EditorView): void {
 }
 
 /**
- * Editor.tsx dragstart 桥接（ED-SELECTION-DRAG-01）：锁定当前非空 TextSelection 为拖动原选区。
+ * Editor.tsx dragstart 桥接（ED-SELECTION-DRAG-01）：锁定当前非空文本/全选选区为拖动原选区。
  * 之后原生拖选篡改 selection 时，lastNonEmpty 与 decorations 均以锁定范围为准。
  */
 export function lockDragSelection(view: EditorView): void {
-  const sel = view.state.selection;
-  if (!(sel instanceof TextSelection) || sel.empty) return;
+  if (!selectableRange(view.state.selection)) return;
   view.dispatch(view.state.tr.setMeta(selectionPersistKey, "draglock"));
 }
 
@@ -128,9 +135,7 @@ function applySelectionPersist(tr: Transaction, old: PersistState): PersistState
     return { lastNonEmpty: null, dragLock: null };
   }
   if (incoming === "draglock") {
-    const sel = tr.selection;
-    const range =
-      sel instanceof TextSelection && !sel.empty ? { from: sel.from, to: sel.to } : null;
+    const range = selectableRange(tr.selection);
     return { lastNonEmpty: range ?? old.lastNonEmpty, dragLock: range };
   }
   if (incoming === "dragunlock") {
@@ -139,9 +144,9 @@ function applySelectionPersist(tr: Transaction, old: PersistState): PersistState
 
   let lastNonEmpty = old.lastNonEmpty;
   if (tr.selectionSet && incoming !== "persist" && !old.dragLock) {
-    const sel = tr.selection;
-    if (sel instanceof TextSelection && !sel.empty) {
-      lastNonEmpty = { from: sel.from, to: sel.to };
+    const range = selectableRange(tr.selection);
+    if (range) {
+      lastNonEmpty = range;
     }
     // collapsed：保留既有记录（失焦同步场景），不覆盖。
   }
@@ -174,10 +179,10 @@ export const SelectionPersistExtension = Extension.create({
             if (s?.dragLock) {
               return buildPersistDecorations(state.doc, s.dragLock);
             }
-            const sel = state.selection;
-            // 统一链路：聚焦时非空 TextSelection 也实时渲染 span（与失焦同样式）。
-            if (sel instanceof TextSelection && !sel.empty) {
-              return buildPersistDecorations(state.doc, { from: sel.from, to: sel.to });
+            const range = selectableRange(state.selection);
+            // 统一链路：聚焦时非空 TextSelection / AllSelection 实时渲染 span（与失焦同样式）。
+            if (range) {
+              return buildPersistDecorations(state.doc, range);
             }
             // 失焦（selection 已被同步清空）：用记录的 lastNonEmpty 保持高亮。
             if (s?.lastNonEmpty && viewRef && !viewRef.hasFocus()) {

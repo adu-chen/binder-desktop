@@ -127,7 +127,33 @@ export function PrvPanel({ path }: { path: string }) {
       } else if (event.key === "0") {
         event.preventDefault();
         setZoom(ZOOM.default);
+      } else if (!event.altKey && !event.shiftKey && event.key.toLowerCase() === "a") {
+        if (mode === "docx" || mode === "table" || mode === "pptx") {
+          const selection = window.getSelection();
+          if (selection) {
+            event.preventDefault();
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
+        }
       }
+    };
+    const onMenuSelectAll = (event: Event) => {
+      if (mode !== "docx" && mode !== "table" && mode !== "pptx") return;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement) {
+        if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
+        if (active.closest('[role="dialog"], [role="alertdialog"], [contenteditable="true"]')) return;
+      }
+      const selection = window.getSelection();
+      if (!selection) return;
+      event.preventDefault();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      selection.removeAllRanges();
+      selection.addRange(range);
     };
     let base = zoomRef.current;
     const onGestureStart = () => {
@@ -143,11 +169,13 @@ export function PrvPanel({ path }: { path: string }) {
     el.addEventListener("gesturestart", onGestureStart);
     el.addEventListener("gesturechange", onGestureChange);
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("binder:select-all", onMenuSelectAll);
     return () => {
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("gesturestart", onGestureStart);
       el.removeEventListener("gesturechange", onGestureChange);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("binder:select-all", onMenuSelectAll);
     };
   }, [mode]);
 

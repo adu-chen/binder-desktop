@@ -47,15 +47,20 @@ const tauriMock = vi.hoisted(() => ({ invoke: vi.fn() }));
 const eventMock = vi.hoisted(() => {
   const state: {
     handler: (() => void) | null;
+    handlers: Record<string, () => void>;
     unlisten: ReturnType<typeof vi.fn>;
     listen: ReturnType<typeof vi.fn>;
   } = {
     handler: null,
+    handlers: {},
     unlisten: vi.fn(),
     listen: vi.fn(),
   };
-  state.listen.mockImplementation(async (_eventName: string, handler: typeof state.handler) => {
-    state.handler = handler;
+  state.listen.mockImplementation(async (eventName: string, handler: () => void) => {
+    state.handlers[eventName] = handler;
+    if (eventName === "sys:exit-requested") {
+      state.handler = handler;
+    }
     return state.unlisten;
   });
   return state;
@@ -101,6 +106,7 @@ beforeEach(() => {
   windowMock.close.mockClear();
   windowMock.destroy.mockClear();
   eventMock.handler = null;
+  eventMock.handlers = {};
   eventMock.unlisten.mockClear();
   eventMock.listen.mockClear();
   tauriMock.invoke.mockReset();
@@ -180,6 +186,38 @@ describe("App 关闭编排入口（APP-CLOSE-DIFF-LIFECYCLE-01）", () => {
 
     expect(capability.permissions).toContain("core:window:allow-close");
     expect(capability.permissions).toContain("core:window:allow-destroy");
+  });
+
+  it("sys:menu-select-all 在输入框获焦时原生全选，否则派发可取消的 binder:select-all 事件", async () => {
+    const { unmount } = render(<App />);
+    await waitFor(() =>
+      expect(eventMock.listen).toHaveBeenCalledWith("sys:menu-select-all", expect.any(Function)),
+    );
+
+    const onSelectAll = vi.fn((e: Event) => e.preventDefault());
+    window.addEventListener("binder:select-all", onSelectAll);
+    try {
+      // 1. 普通文档焦点：派发 binder:select-all 交由当前活跃视图接管
+      eventMock.handlers["sys:menu-select-all"]?.();
+      expect(onSelectAll).toHaveBeenCalledTimes(1);
+
+      // 2. 输入控件获焦：直接原生 select()，不抢占输入控件
+      const input = document.createElement("input");
+      input.value = "hello binder";
+      document.body.appendChild(input);
+      input.focus();
+      const selectSpy = vi.spyOn(input, "select");
+      try {
+        eventMock.handlers["sys:menu-select-all"]?.();
+        expect(selectSpy).toHaveBeenCalledTimes(1);
+        expect(onSelectAll).toHaveBeenCalledTimes(1);
+      } finally {
+        input.remove();
+      }
+    } finally {
+      window.removeEventListener("binder:select-all", onSelectAll);
+      unmount();
+    }
   });
 });
 }

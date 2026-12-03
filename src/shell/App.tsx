@@ -22,6 +22,40 @@ import { Workbench } from "./Workbench";
  * rules:    BR-WS-PERSIST-002
  * boundary: in=PersistedActiveWorkspaceProjection | out=WelcomeOrWorkspaceWorkbenchShell | delegate=restoreActiveWorkspace,requestClose | does_not=hold_independent_workspace_authority
  */
+function isSelectableInput(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el instanceof HTMLInputElement) {
+    const type = (el.type || "text").toLowerCase();
+    return !["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"].includes(type);
+  }
+  return false;
+}
+
+function selectAllWithinElement(el: HTMLElement): void {
+  const selection = window.getSelection();
+  if (!selection) return;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+/** 统一全选路由（接收 macOS 原生菜单 sys:menu-select-all）：输入控件原生全选 → 活跃文档视图接管 → 其他 contenteditable 兜底。 */
+function dispatchUnifiedSelectAll(): void {
+  const active = document.activeElement;
+  if (isSelectableInput(active)) {
+    active.select();
+    return;
+  }
+  const event = new CustomEvent("binder:select-all", { cancelable: true });
+  window.dispatchEvent(event);
+  if (event.defaultPrevented) return;
+  const ceRoot = active instanceof HTMLElement ? active.closest<HTMLElement>("[contenteditable='true']") : null;
+  if (ceRoot) {
+    selectAllWithinElement(ceRoot);
+  }
+}
+
 export function App() {
   const { activeWorkspace } = useWorkspaceShell();
 
@@ -33,6 +67,7 @@ export function App() {
     const appWindow = getCurrentWindow();
     let unlisten: (() => void) | null = null;
     let unlistenExitRequested: (() => void) | null = null;
+    let unlistenSelectAll: (() => void) | null = null;
 
     /**
      * @GOV
@@ -73,9 +108,20 @@ export function App() {
         console.error(`application exit hook failed ${String(e)}`);
       });
 
+    void listen("sys:menu-select-all", () => {
+      dispatchUnifiedSelectAll();
+    })
+      .then((fn) => {
+        unlistenSelectAll = fn;
+      })
+      .catch((e) => {
+        console.error(`menu select-all hook failed ${String(e)}`);
+      });
+
     return () => {
       unlisten?.();
       unlistenExitRequested?.();
+      unlistenSelectAll?.();
     };
   }, []);
 

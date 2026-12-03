@@ -172,6 +172,43 @@ describe("edLocate · resolveSelectionAnchor", () => {
     // p2 内容 pos 从 7 开始；选 "二段"（p2 偏移 1..3）→ doc pos 8..10
     expect(resolveSelectionAnchor(doc, 8, 10)).toEqual({ blockId: "b2", start: 1, end: 3 });
   });
+
+  // covers: BR-ED-DATA-004
+  it("AllSelection（0..doc.content.size）在容器块起始文档上回落到首个内容块并收集全部 blockIds", () => {
+    const listSchema = new Schema({
+      nodes: {
+        doc: { content: "block+" },
+        bulletList: { group: "block", content: "listItem+" },
+        listItem: {
+          content: "paragraph+",
+          attrs: { blockId: { default: null } },
+        },
+        paragraph: {
+          group: "block",
+          content: "text*",
+          attrs: { blockId: { default: null } },
+        },
+        text: {},
+      },
+    });
+    const listDoc = listSchema.node("doc", null, [
+      listSchema.node("bulletList", null, [
+        listSchema.node("listItem", { blockId: "li-1" }, [
+          listSchema.node("paragraph", { blockId: null }, [listSchema.text("条目一")]),
+        ]),
+        listSchema.node("listItem", { blockId: "li-2" }, [
+          listSchema.node("paragraph", { blockId: null }, [listSchema.text("条目二")]),
+        ]),
+      ]),
+    ]);
+    expect(resolveSelectionAnchor(listDoc, 0, listDoc.content.size)).toEqual({
+      blockId: "li-1",
+      start: 0,
+      end: 3,
+      blockIds: ["li-1", "li-2"],
+      endOffset: 3,
+    });
+  });
 });
 
 describe("edLocate · block_index → blockId", () => {

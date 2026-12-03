@@ -45,4 +45,17 @@ describe("buildPersistDecorations · 选区持久化装饰判定", () => {
     expect(set.find(0).length).toBeGreaterThanOrEqual(0);
     editor.destroy();
   });
+
+  it("AllSelection 范围（0..doc.content.size）产出覆盖全文的 pm-selection-persist 装饰", () => {
+    const editor = makeEditor();
+    const set = buildPersistDecorations(editor.state.doc, {
+      from: 0,
+      to: editor.state.doc.content.size,
+    });
+    const found = set.find(0);
+    expect(found.length).toBeGreaterThan(0);
+    const deco = found[0] as unknown as { type: { attrs: { class?: string } } };
+    expect(deco.type.attrs.class).toBe(SELECTION_PERSIST_CLASS);
+    editor.destroy();
+  });
 });
