@@ -310,6 +310,7 @@ export const paginationKey = new PluginKey<PaginationState>("pagination");
  * type: QUERY
  * chain: ED-EDIT
  * rules: BR-ED-DATA-003
+ * term_ref: TERM-ED-018
  * boundary: in=ProseMirrorPositionAndCommittedPagePlan | out=PrintedSectionPageLabelOrUnsettled
  */
 /** Printed page label for a position in the current committed layout. */

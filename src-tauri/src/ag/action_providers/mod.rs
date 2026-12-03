@@ -17,6 +17,14 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
 
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-007-API-AG-AG-ACTION-ENGINE-001
+ * type:     API
+ * chain:    AG-ACTION-ENGINE
+ * rules:    BR-AG-STATE-007
+ * boundary: in=ActionRegistryAndBuiltinProviders | out=RegisteredHostActionSpecsAndHandlers | effect=memory | does_not=bypass_policy_engine_or_gate
+ */
 /// 辅助构造器：避免冗长重复样板。
 #[allow(clippy::too_many_arguments)]
 fn make_spec(

@@ -1005,7 +1005,11 @@ async function saveDocxSession(
       : basePatchOpts;
     const patched = await patchDocxFromPmJson(v2Sess.baseBytes, effectivePmJson, patchOpts);
     const ooxmlSaved = await saveOoxmlPackage(path, patched.bytes, baseline, override);
-    commitDocxV2SavedBytes(path, patched.bytes);
+    const preCommitCurrent = edStore.getSnapshot().sessions[path];
+    const hasConcurrentEdit =
+      preCommitCurrent?.instance === submitted.instance &&
+      preCommitCurrent.sessionVersion !== submitted.sessionVersion;
+    commitDocxV2SavedBytes(path, patched.bytes, { preserveOverrides: hasConcurrentEdit });
     if (baseline === null || override) void loadDocs().catch(() => {});
     const current = edStore.getSnapshot().sessions[path];
     if (current?.instance !== submitted.instance) return { ok: true };

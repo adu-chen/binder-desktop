@@ -443,6 +443,33 @@ length/max_tokens保持未完成：记录实际输出限额、供应商安全用
 
 ### 通用工作心智与文档审美排版心智分层架构（2026-12-03）
 
+<!-- TERM
+term_id: TERM-AG-033
+chains: AG-TURN
+zh: 声明式渐进提示词包
+en: PromptPack
+forbidden: 静态提示词片段, 全局拼装串
+-->
+`prompt_packs.rs` 管理的 L3 按需注入提示词单元（分 `Format` / `Granularity` / `CraftDomain` 三维），严格隔离在 L0/L1 KV-Cache 前缀之外并受单包与总预算红线守卫。
+
+<!-- TERM
+term_id: TERM-AG-034
+chains: AG-TURN
+zh: 通用工作心智包
+en: WorkingMindset
+forbidden: 死板SOP, 固定工作流
+-->
+`craft/working_mindset.md` 定义的跨全格式任务执行心智（比例感与查证、有序拆解、遇阻查目录组合破局、交付前自检并当场自修最多 2 轮）。
+
+<!-- TERM
+term_id: TERM-AG-035
+chains: AG-TURN
+zh: 文档审美与排版心智包
+en: EditorialDesign
+forbidden: 固定模板集, 硬编码样式表
+-->
+`craft/editorial_design.md` 定义的流式文档（DOCX / Markdown）审美与排版心智（9 大题材审美原型钩子、4 组 Design Tokens 与反模式红线），与 HTML/表格/幻灯片格式隔离。
+
 在 L0–L3 渐进 Prompt Pack 架构下，将 Agent 的任务执行纪律与文档美学能力解耦为两层正交 L3 心智包（不触碰 L0 静态 `system` 与 L1 不可变 `tools[]`，保持 KV-Cache 前缀字节级零波动）：
 
 1. **跨全格式通用工作心智（`craft/working_mindset.md`，预算 ≤ 340 tokens）**：

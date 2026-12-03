@@ -24,6 +24,7 @@ import { nativeDocxDraftPath } from "./edDraft";
 import { edStore } from "../store/edStore";
 import {
   executeEditorUdeTransaction,
+  extractActiveEditorLayoutMetrics,
   getEditorUdeState,
   lintEditorDocx,
   prepareUdeVisualOperations,
@@ -108,7 +109,7 @@ function markCancelled(callId: string): void {
 
 /**
  * @GOV
- * codes:    BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-007
+ * codes:    BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-007, BR-SYS-STATE-009-API-SYS-SYS-UI-BRIDGE-007
  * type:     API
  * chain:    SYS-UI-BRIDGE
  * rules:    BR-SYS-VERIFY-002, BR-SYS-STATE-009
@@ -512,7 +513,10 @@ export async function executeUiBridgeRequest(
           deferredByUserLock: false,
         };
       }
-      const postLint = lintDocxUniversalState(staged.nextState);
+      const postLint = lintDocxUniversalState(
+        staged.nextState,
+        extractActiveEditorLayoutMetrics(targetPath),
+      );
       // G-1 / G-6: 回传真实的 draftMode / snapshotSource / baseSessionVersion / baseContentHash / prevContentHash
       const edSnap = edStore.getSnapshot();
       const edSess = edSnap.sessions[targetPath];

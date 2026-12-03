@@ -2,6 +2,16 @@ import { Node, mergeAttributes } from "@tiptap/core";
 import { DOMSerializer, DOMParser as PMDOMParser, Fragment, type DOMOutputSpec, type Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-DATA-ED-ED-EDIT-154, BR-DOC-DATA-002-DATA-ED-ED-EDIT-154
+ * type:     DATA
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001, BR-DOC-DATA-002
+ * term_ref: TERM-ED-017
+ * boundary: in=CoverPageAttrsAndEditableCoverLines | out=TipTapCoverPageNodeSchemaAndCommands | does_not=bypass_pm_document_model
+ */
+
 const fields = ["title", "subtitle", "author", "date"] as const;
 type CoverField = typeof fields[number];
 

@@ -2,9 +2,9 @@ import type { ParaBorderLine, ParaFormat, StyleDisplay, StyleInfo, TableModel } 
 
 /**
  * @GOV
- * codes:    BR-DOC-DATA-002-DATA-ED-ED-EDIT-152, BR-ED-DATA-003-DATA-ED-ED-EDIT-152
+ * codes:    BR-DOC-DATA-002-DATA-ED-ED-EDIT-153, BR-ED-DATA-003-DATA-ED-ED-EDIT-153
  * type:     DATA
- * chain:    ED-EDIT, PRV-DOCX
+ * chain:    ED-EDIT
  * rules:    BR-DOC-DATA-002, BR-ED-DATA-003
  * boundary: in=ParsedParaFormatStyleDisplayAndTableModel | out=UnifiedEffectiveStyleAndScopedCssDecls | does_not=mutate_dom_or_pm_state
  */

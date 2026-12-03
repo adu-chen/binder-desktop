@@ -619,8 +619,14 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                                     parsed.get("diff_id").and_then(|v| v.as_str()),
                                     parsed.get("rel_path").and_then(|v| v.as_str()),
                                 ) {
+                                    let lint_errors = parsed
+                                        .get("lint")
+                                        .and_then(|l| l.get("counts"))
+                                        .and_then(|c| c.get("error"))
+                                        .and_then(|v| v.as_u64())
+                                        .unwrap_or(0);
                                     proposed_diff = true;
-                                    end_after_diff = true;
+                                    end_after_diff = lint_errors == 0;
                                     diff_events.push((
                                         batch_id.to_string(),
                                         1,

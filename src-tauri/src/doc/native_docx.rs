@@ -25,6 +25,7 @@ mod ooxml_validator;
 mod package;
 pub(crate) use ooxml_validator::validate_docx_bytes;
 mod patch;
+#[cfg(test)]
 mod projection;
 mod protected_text;
 pub mod quality_check;
@@ -57,6 +58,7 @@ pub use patch::{
     patch_docx_with_html_and_page_setup,
 };
 pub use read::docx_to_edit_html;
+#[cfg(test)]
 pub(crate) use projection::DocProjection;
 pub(crate) use read::docx_bytes_to_edit_html;
 

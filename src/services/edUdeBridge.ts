@@ -43,6 +43,7 @@ import { renderVisualAssetToDataUrl } from "./edVisualRender";
  * type:     EFFECT
  * chain:    ED-EDIT
  * rules:    BR-CORE-STATE-001, BR-ED-DATA-001
+ * term_ref: TERM-ED-019, TERM-ED-021, TERM-ED-022
  * boundary: in=DocRelPathAndUdeQueryOrTransactionRequest | out=ActiveOrHeadlessSynchronizedUdeResult | does_not=write_disk_directly
  */
 

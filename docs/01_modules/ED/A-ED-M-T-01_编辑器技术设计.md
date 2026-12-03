@@ -151,6 +151,60 @@ forbidden: V2缓存, 字节草稿
 -->
 `v2SessionStore` 持有的单文档零 HTML 内存会话状态（原始 `.docx` 字节、实时 PM JSON、样式/页眉页脚/脚注尾注/批注增量覆写），供 `pmToDocxPatch` 外科写回。
 
+<!-- TERM
+term_id: TERM-ED-017
+chains: ED-EDIT
+zh: 统一封面页
+en: CoverPage
+forbidden: 封套块, 封面占位
+-->
+由 `CoverPage` 扩展节点与 `coverStyle` / `accentColor` / 可编辑 `CoverLine` 子行构成的原生 DOCX 封面页模型，支持工具栏与代理编辑同源修改。
+
+<!-- TERM
+term_id: TERM-ED-018
+chains: ED-EDIT
+zh: 所见即所得分页符
+en: PageBreak
+forbidden: 强制换页线, 虚拟分页条
+-->
+支持 `pageBreakBefore`、`horizontalRule[dataPageBreak="1"]` 与段内 `hardBreak[docxPageBreak]` 的原生分页语义；分页视图下由物理页缝承担换页，常态隐藏非打印虚线，开启格式标记 `¶` 时零排版抖动显隐。
+
+<!-- TERM
+term_id: TERM-ED-019
+chains: ED-EDIT, AG-TOOL
+zh: DOCX 统一文档引擎
+en: DocxUde
+forbidden: 旧版BDocx引擎, HTML编辑引擎
+-->
+基于 ProseMirror JSON 与 8 个非内容域侧态的 DOCX 2.0 统一文档事务引擎（`src/docxUde/`），统一承接前台活跃编辑器与后台无头逻辑态的原子读写。
+
+<!-- TERM
+term_id: TERM-ED-020
+chains: ED-EDIT, AG-TOOL
+zh: UDE 动态操作目录
+en: UdeOpCatalog
+forbidden: 静态能力清单, 硬编码算子表
+-->
+由 `ude_op_catalog.json` 与运行时扩展自声明合成的单源能力目录，供 `docx_op_catalog` 按关键词/域按需检索。
+
+<!-- TERM
+term_id: TERM-ED-021
+chains: ED-EDIT, AG-TOOL
+zh: 统一文档逻辑态
+en: UniversalState
+forbidden: 临时态, 内存副本
+-->
+`DocxUde` 对单篇 DOCX 文档的正文 PM JSON 与侧域设置（节/页眉页脚/样式/脚注尾注/批注/水印/元数据）的原子快照抽象，活跃与无头会话同构。
+
+<!-- TERM
+term_id: TERM-ED-022
+chains: ED-EDIT, AG-TOOL
+zh: DOCX 零 DOM 体检器
+en: DocxLinter
+forbidden: HTML质检器, 8规则检查
+-->
+`src/docxUde/linter.ts` 实现的 15 规则 DOCX 2.0 结构与版式体检器（含 `PaginationExtension` 真实几何越界反馈），供 `docx_inspect(mode="lint")` 与 `docx_edit` 完稿自检闭环消费。
+
 ## §1 文档定位
 
 本文是 **ED 模块**的 L2 技术设计，是 ED 规则的唯一来源（SSOT，APC §2/§3.2），承接 ED L1

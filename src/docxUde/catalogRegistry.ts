@@ -9,6 +9,7 @@ import type { UdeOperation, UdeVisualKind } from "./types";
  * type:     DATA
  * chain:    ED-EDIT, AG-TOOL
  * rules:    BR-ED-DATA-001, BR-AG-DATA-018
+ * term_ref: TERM-ED-020
  * boundary: in=RegisteredUdeDomainsAndDynamicEditorExtensions | out=CanonicalUdeCatalogSnapshotAndQueryHits | does_not=mutate_document_or_bloat_system_prompt
  */
 

@@ -617,6 +617,7 @@ pub(crate) fn docx_bytes_to_edit_html(
  */
 /// 一次读取同时产出编辑 HTML 与结构化投影：投影由原生块直接生成，不再解析 HTML。
 /// 块解析使用独立的指标实例，打开侧的样式恢复统计不受影响。
+#[cfg(test)]
 pub(crate) fn docx_bytes_to_edit_html_with_projection(
     source_docx: &[u8],
     work_dir: &Path,

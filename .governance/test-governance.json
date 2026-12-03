@@ -288,6 +288,7 @@
       "test_globs": [
         "src/components/ed/**/*.test.ts",
         "src/components/ed/**/*.test.tsx",
+        "src/docxEngine/**/*.test.ts",
         "src/docxUde/**/*.test.ts",
         "src/sheet/**/*.test.ts",
         "src/services/ed*.test.ts",
@@ -406,6 +407,7 @@
         "src/components/prv/**",
         "src/services/prvService*",
         "src/services/tableData*",
+        "src/store/docxPreviewNavStore*",
         "src-tauri/src/prv/**",
         "docs/01_modules/PRV/**"
       ],

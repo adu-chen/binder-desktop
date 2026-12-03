@@ -22,7 +22,7 @@ pub const ASSEMBLED_PACKS_MAX_TOKENS: usize = 3_000;
  * type:     RB
  * chain:    AG-TURN
  * rules:    BR-AG-DATA-002
- * term_ref: TERM-AG-001
+ * term_ref: TERM-AG-001, TERM-AG-033, TERM-AG-034, TERM-AG-035
  * boundary: in=TargetCraftFormatEditGranularityAndDomainTriggers | out=BudgetBoundedL3PromptPackSelection | effect=none | does_not=mutateL0SystemOrL1ToolsPrefix | consumer=BR-AG-DATA-002
  */
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

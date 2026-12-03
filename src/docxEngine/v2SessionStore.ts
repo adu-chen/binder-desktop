@@ -367,22 +367,28 @@ export function peekDocxV2PatchOptions(relPath: string): PatchDocxOptions | unde
   };
 }
 
-/** 保存成功后原子更新基准字节并清空已提交的增量部件覆写。 */
-export function commitDocxV2SavedBytes(relPath: string, nextBytes: Uint8Array): void {
+/** 保存成功后原子更新基准字节；仅在无并发新编辑时清空已提交的增量部件覆写。 */
+export function commitDocxV2SavedBytes(
+  relPath: string,
+  nextBytes: Uint8Array,
+  options?: { preserveOverrides?: boolean },
+): void {
   const existing = sessions.get(relPath);
   const mergedNotes = getDocxV2Notes(relPath);
+  const keep = Boolean(options?.preserveOverrides);
   sessions.set(relPath, {
     baseBytes: nextBytes,
     initialPmDoc: null,
     pmDoc: existing?.pmDoc ?? null,
     docRevision: (existing?.docRevision ?? 0) + 1,
-    styleOverrides: {},
-    headerFooterOverrides: {},
-    noteOverrides: {},
-    metaOverrides: undefined,
+    styleOverrides: keep ? { ...(existing?.styleOverrides ?? {}) } : {},
+    headerFooterOverrides: keep ? { ...(existing?.headerFooterOverrides ?? {}) } : {},
+    noteOverrides: keep ? { ...(existing?.noteOverrides ?? {}) } : {},
+    metaOverrides: keep ? existing?.metaOverrides : undefined,
+    pageSetupOverride: keep ? existing?.pageSetupOverride : undefined,
     initialNotes: mergedNotes,
     comments: existing?.comments ?? [],
-    commentsDirty: false,
+    commentsDirty: keep ? Boolean(existing?.commentsDirty) : false,
     stylesCss: existing?.stylesCss,
   });
 }

@@ -1821,6 +1821,9 @@ export function DocxPreview({
         } else if (b.type === "image") {
           hasImage = true;
         }
+        if (b.chartDisplay) {
+          hasChart = true;
+        }
         if (textParts.length < 4 && (b.type === "paragraph" || b.type === "heading" || b.type === "listItem")) {
           const t = extractBlockText(b);
           if (t && t !== heading) textParts.push(t);

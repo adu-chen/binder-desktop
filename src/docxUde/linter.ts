@@ -304,9 +304,16 @@ export function lintDocxUniversalState(
       const bid = typeof node.attrs?.blockId === "string" ? node.attrs.blockId : "tocBlock";
       const maxLevel = Number(node.attrs?.maxLevel ?? 3);
       const expected = liveHeadings.filter((h) => h.level >= 1 && h.level <= maxLevel);
-      let actual: unknown[] = [];
+      let actual: Array<{ level: number; text: string; targetBlockId: string }> = [];
       try {
-        actual = JSON.parse(String(node.attrs?.entriesJson ?? "[]"));
+        const parsed = JSON.parse(String(node.attrs?.entriesJson ?? "[]"));
+        if (Array.isArray(parsed)) {
+          actual = parsed.map((e: Record<string, unknown>) => ({
+            level: Number(e?.level ?? 1),
+            text: String(e?.text ?? ""),
+            targetBlockId: String(e?.targetBlockId ?? ""),
+          }));
+        }
       } catch {
         actual = [];
       }

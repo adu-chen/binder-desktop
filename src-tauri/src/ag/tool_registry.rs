@@ -47,7 +47,7 @@ impl AgentPermissionLevel {
 
 /**
  * @GOV
- * codes:    BR-AG-VERIFY-003-GUARD-AG-AG-TOOL-110
+ * codes:    BR-AG-VERIFY-003-GUARD-AG-AG-TOOL-110, BR-AG-STATE-002-GUARD-AG-AG-TOOL-110
  * type:     GUARD
  * chain:    AG-TOOL, AG-TURN
  * rules:    BR-AG-VERIFY-003, BR-AG-STATE-002
