@@ -347,7 +347,7 @@ export function lintDocxUniversalState(
 
   // 15: 分页几何反馈诊断（Layout Geometry Bridge 联动）
   if (layoutFeedback) {
-    for (const oh of layoutFeedback.orphanHeadings) {
+    for (const oh of layoutFeedback.orphanHeadings ?? []) {
       issues.push({
         ruleId: "LAYOUT_GEOMETRY_WARNING",
         severity: "warning",
@@ -356,7 +356,7 @@ export function lintDocxUniversalState(
         suggestion: "建议对该标题执行 block.format 设置 keepNext: true",
       });
     }
-    for (const ov of layoutFeedback.overflowBlocks) {
+    for (const ov of layoutFeedback.overflowBlocks ?? []) {
       issues.push({
         ruleId: "LAYOUT_GEOMETRY_WARNING",
         severity: "error",
@@ -365,7 +365,7 @@ export function lintDocxUniversalState(
         suggestion: "检查表格/图片尺寸、竖排列宽或插入分页符",
       });
     }
-    for (const st of layoutFeedback.splitTables) {
+    for (const st of layoutFeedback.splitTables ?? []) {
       issues.push({
         ruleId: "LAYOUT_GEOMETRY_WARNING",
         severity: "info",

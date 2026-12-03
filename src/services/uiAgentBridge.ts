@@ -40,7 +40,7 @@ import {
   type HtmlInspectMode,
 } from "./edHtmlUdeBridge";
 import type { HtmlUdeOp } from "../htmlUde";
-import { lintDocxUniversalState, syncUdeOpCatalogNow } from "../docxUde";
+import { lintDocxUniversalState, projectLayoutGeometryFeedback, syncUdeOpCatalogNow } from "../docxUde";
 import { pinUdeOperationIds } from "../docxUde/blockAndObjectOps";
 import { buildPendingDiffTargetIndex, projectAgentDiffAwareness } from "../diffCore";
 import type {
@@ -513,10 +513,11 @@ export async function executeUiBridgeRequest(
           deferredByUserLock: false,
         };
       }
-      const postLint = lintDocxUniversalState(
-        staged.nextState,
-        extractActiveEditorLayoutMetrics(targetPath),
-      );
+      const liveLayoutMetrics = extractActiveEditorLayoutMetrics(targetPath);
+      const liveLayoutFeedback = liveLayoutMetrics
+        ? projectLayoutGeometryFeedback(staged.nextState, liveLayoutMetrics)
+        : undefined;
+      const postLint = lintDocxUniversalState(staged.nextState, liveLayoutFeedback);
       // G-1 / G-6: 回传真实的 draftMode / snapshotSource / baseSessionVersion / baseContentHash / prevContentHash
       const edSnap = edStore.getSnapshot();
       const edSess = edSnap.sessions[targetPath];
