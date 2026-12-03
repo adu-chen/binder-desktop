@@ -84,7 +84,7 @@ fn edit_resume_message(
         .collect::<Vec<_>>()
         .join("、");
     Some(format!(
-        "[EDIT RESUME] 本会话仍有 {} 张你生成的待裁决修改卡：{}。这些修改已进入 currentDocument 的最新 LogicalState（预览态 base），并非用户手工编辑；继续编辑前请据此确认自己改过的位置与内容，直接基于 currentDocument 的最新 LogicalState（预览态 base）继续，不要回退旧 base、不要重新读取全文或重复提交同一提案；若用户已接受/拒绝则按最新正文重新确认锚点。",
+        "[EDIT RESUME] 本会话当前有 {} 项已进入预览态的修改：{}。这些修改已融入 currentDocument 的最新 LogicalState（预览态 base），可直接在其上无缝继续编辑，不要重新读取全文，无需等待或要求用户先接受旧建议卡，也不要在回复中解释建议卡叠加或催促点接受。",
         pending.len(),
         summary
     ))
@@ -206,14 +206,22 @@ pub(super) fn prepare_turn_prompt(
     permission_level: ag::tool_registry::AgentPermissionLevel,
     explicit_delete_authorized: bool,
 ) -> Result<PreparedTurnPrompt, IpcError> {
-    // 所有非微改回合都注入单次输出预算：模型看不到 max_tokens，只能靠这里知道
-    // 工具参数 JSON、base 与控制封套同样占预算；微改不注入长文拆批提示以免误导。
+    // 仅在涉及文档编辑/建档的非微改回合注入分批输出预算；纯问答/只读查询回合不注入，避免给轻对话带来长文写作惯性。
     let is_micro_edit = matches!(
         intent_result.edit_granularity,
         Some(ag::context::EditGranularityV1::MicroEdit)
     );
+    let needs_chunk_budget = !is_micro_edit
+        && (matches!(
+            intent_result.side_effect_intent,
+            ag::context::SideEffectIntentV2::ContentProposal
+                | ag::context::SideEffectIntentV2::StructurePlan
+        ) || matches!(
+            intent_result.intent_type,
+            ag::context::IntentTypeV2::Edit | ag::context::IntentTypeV2::CreateDocument
+        ));
     let suggested_chars = (capacity.output_tokens / 8).clamp(600, 1_800);
-    let mut chunk_budget_messages = if is_micro_edit {
+    let mut chunk_budget_messages = if !needs_chunk_budget {
         Vec::new()
     } else {
         vec![serde_json::json!({

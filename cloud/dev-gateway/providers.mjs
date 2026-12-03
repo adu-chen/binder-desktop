@@ -407,9 +407,10 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
     stream: true,
     ...(supportsIncludeUsage ? { stream_options: { include_usage: true } } : {}),
   };
-  // DeepSeek Flash defaults to thinking. Explicitly disable thinking for non-reasoning flash mode.
+  // DeepSeek Flash defaults to thinking + temperature=1.0 (chatty). Disable thinking and tighten temperature for crisp tool-assisted editing.
   if (provider.id === 'deepseek' && model === 'deepseek-flash') {
     reqBody.thinking = { type: 'disabled' };
+    reqBody.temperature = 0.4;
   } else {
     // 仅对 OpenAI 官方或显式声明 promptCache === 'openai_key' 的模型下发 prompt_cache_key，
     // 避免向 Qwen/GLM/Ollama/vLLM 等严格 OpenAI-compat 端点发送未知字段导致 HTTP 400。

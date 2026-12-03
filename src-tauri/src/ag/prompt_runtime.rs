@@ -847,7 +847,14 @@ pub fn capability_instructions(
     if !skip_heavy_discovery && grant.allows("propose_decision") {
         fragments.push(prompts::TASK_DECISION_INSTRUCTIONS);
     }
-    let craft_eligible = can_edit_target
+    let is_read_only_inquiry = matches!(
+        intent_type,
+        context::IntentTypeV2::Answer
+            | context::IntentTypeV2::Inspect
+            | context::IntentTypeV2::Search
+            | context::IntentTypeV2::Analyze
+    ) && edit_granularity.is_none();
+    let craft_eligible = (!is_read_only_inquiry && can_edit_target)
         || (grant.allows("plan_workspace_operation")
             && matches!(intent_type, context::IntentTypeV2::CreateDocument));
     let editorial_design_eligible = matches!(intent_type, context::IntentTypeV2::CreateDocument);

@@ -77,6 +77,7 @@ test('reasoning produces content-free progress, never reasoning text or completi
 test('DeepSeek Flash explicitly disables thinking while legacy selection stays unchanged', async () => {
   const flash = await runProvider([], PROVIDERS.deepseek, { model: 'deepseek-flash', maxTokens: 16384 });
   expect(flash.requests[0].thinking).toEqual({ type: 'disabled' });
+  expect(flash.requests[0].temperature).toBe(0.4);
   expect(flash.requests[0].max_tokens).toBe(16384);
   const legacy = await runProvider([], PROVIDERS.deepseek, { model: 'deepseek-chat', maxTokens: 8192 });
   expect(legacy.requests[0]).not.toHaveProperty('thinking');
