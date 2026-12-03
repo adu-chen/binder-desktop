@@ -220,6 +220,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("prv.media_src");
     reg.register("prv.open_component");
     reg.register("prv.open_html_preview");
+    reg.register("prv.set_html_trust");
     reg.register("prv.close_component");
     reg.register("prv.table_data");
     reg.register("prv.open_external");
@@ -414,6 +415,7 @@ fn dispatch(
             "prv.media_src" => route_media_src(&request, &state, &app),
             "prv.open_component" => route_open_component(&request, &state, &app.state()),
             "prv.open_html_preview" => route_open_html_preview(&request, &state, &app.state()),
+            "prv.set_html_trust" => route_set_html_trust(&request, &state),
             "prv.close_component" => route_close_component(&request, &app.state()),
             "prv.table_data" => route_table_data(&request, &state),
             "prv.open_external" => route_open_external(&request, &state),
@@ -616,6 +618,17 @@ fn sys_sync_ui_action_availability(
     }))
 }
 
+#[tauri::command]
+fn sys_sync_ude_op_catalog(
+    catalog: serde_json::Value,
+) -> Result<serde_json::Value, IpcError> {
+    let (domains, version) = ag::docx_ude_tools::sync_live_ude_catalog(catalog)?;
+    Ok(serde_json::json!({
+        "syncedDomains": domains,
+        "version": version,
+    }))
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(ComponentSessions::default())
@@ -712,6 +725,7 @@ pub fn run() {
             ag_ack_preview,
             ag_ui_tool_response,
             sys_sync_ui_action_availability,
+            sys_sync_ude_op_catalog,
             byok_upload,
             byok_list_providers,
             byok_delete_key,

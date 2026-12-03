@@ -18,9 +18,35 @@ use crate::types::{DocRef, LocateResult, ProposalBatch};
 use crate::{active_ws, lock_db, AppState};
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
+use std::sync::{OnceLock, RwLock};
 use tauri::Manager;
 
-pub const UDE_OP_CATALOG_VERSION: &str = "ude-catalog-v1";
+pub const UDE_OP_CATALOG_VERSION: &str = "ude-catalog-v2";
+const EMBEDDED_UDE_OP_CATALOG_JSON: &str = include_str!("../../../src/docxUde/ude_op_catalog.json");
+
+static LIVE_UDE_CATALOG: OnceLock<RwLock<Option<Value>>> = OnceLock::new();
+
+fn live_catalog_slot() -> &'static RwLock<Option<Value>> {
+    LIVE_UDE_CATALOG.get_or_init(|| RwLock::new(None))
+}
+
+/// 接收前端 `catalogRegistry` 挂载或动态插件注册后推送的实时能力目录快照。
+pub fn sync_live_ude_catalog(catalog: Value) -> Result<(usize, String), IpcError> {
+    let version = catalog
+        .get("version")
+        .and_then(Value::as_str)
+        .unwrap_or(UDE_OP_CATALOG_VERSION)
+        .to_string();
+    let domain_count = catalog
+        .get("domains")
+        .and_then(Value::as_object)
+        .map(|m| m.len())
+        .ok_or_else(|| IpcError::new("AG_UDE_CATALOG_INVALID", "catalog.domains 必须是对象", false, false))?;
+    if let Ok(mut guard) = live_catalog_slot().write() {
+        *guard = Some(catalog);
+    }
+    Ok((domain_count, version))
+}
 const ALLOWED_INSPECT_MODES: &[&str] = &[
     "overview",
     "blocks",
@@ -30,20 +56,24 @@ const ALLOWED_INSPECT_MODES: &[&str] = &[
     "lint",
 ];
 
-/// OpenAI function-calling schema for `docx_op_catalog`（S0 本地按需拉取算子目录）。
+/// OpenAI function-calling schema for `docx_op_catalog`（S0 本地按需拉取编辑器动态能力目录）。
 pub fn docx_op_catalog_definition_json() -> Value {
     json!({
         "type": "function",
         "function": {
             "name": "docx_op_catalog",
-            "description": "按域按需查询 Binder DOCX 通用文档引擎（UDE）支持的操作原语与精确参数格式（涵盖高精度字符级编辑 span、块与转换 block、表格 table、富对象 object、受保护槽位 protected，以及 8 大非内容域 section/headerFooter/style/numbering/note/review/chrome/meta）。调用 docx_edit 前不确定算子字段时先查本工具。",
+            "description": "按需查询编辑器当前声明的 DOCX 引擎能力目录与算子参数规格（支持按 domain 查看域规格，或传 query 关键词检索任意专业对象、图形谱表、公式图表或版式能力）。严禁未经查询假设某类对象不支持。",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "domain": {
                         "type": "string",
                         "enum": ["all", "span", "block", "table", "object", "protected", "section", "headerFooter", "style", "numbering", "note", "review", "chrome", "meta"],
-                        "description": "查询指定域的算子规格，默认 all 返回全域摘要"
+                        "description": "查询指定域的算子规格；省略且无 query 时默认 all 返回全域摘要索引"
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "可选语义关键词检索（中文或英文，如具体对象名、图形/谱表类型或排版属性），精准返回匹配域与算子示例"
                     }
                 }
             }
@@ -91,7 +121,7 @@ pub fn docx_edit_definition_json() -> Value {
         "type": "function",
         "function": {
             "name": "docx_edit",
-            "description": "在 DOCX 2.0 通用文档引擎（UDE）上以单事务原子方式试算/暂存复合编辑批次（可混排高精度字符级 span.*、块转换/格式 block.*、富文本表格 table.*、图表/图片对象 object.* 以及分节竖排/页眉页脚/样式表/编号/脚注/批注/水印/目录刷新等 8 大非内容域操作）。内置双层乐观锁、自动格式继承、受保护原子防误删与编辑后 15 规则 Linter 自检；严禁直接写盘。",
+            "description": "在 DOCX 2.0 通用文档引擎（UDE）上以单事务原子方式试算/暂存复合编辑批次（支持混排编辑器在 docx_op_catalog 中声明的任意正文、表格、专业对象与非内容域算子，自动兼容前台与无界面后台会话）。内置双层乐观锁、自动格式继承与编辑后 Linter 自检；严禁直接写盘。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -123,142 +153,52 @@ pub fn docx_edit_definition_json() -> Value {
     })
 }
 
-fn catalog_domains_json() -> Value {
-    json!({
-        "span": {
-            "summary": "高精度字符级编辑（4 种定位器：offset+expectedText / quote+prefix/suffix/occurrence / regex+captureGroup / run）",
-            "selectorSchema": {
-                "offset": { "mode": "offset", "start": 0, "end": 4, "expectedText": "原词" },
-                "quote": { "mode": "quote", "exact": "原词", "prefix": "可选前文", "suffix": "可选后文", "occurrence": 1 },
-                "regex": { "mode": "regex", "pattern": "正则", "captureGroup": 0, "occurrence": 1 },
-                "run": { "mode": "run", "runIndex": 0 }
-            },
-            "ops": [
-                {
-                    "op": "span.replace",
-                    "required": ["blockId", "selector", "replacement"],
-                    "optional": ["markPolicy", "allowAtomRemoval"],
-                    "note": "replacement 支持纯字符串 \"新词\"，或带样式的富文本片段数组 [{\"text\":\"新词\",\"format\":{\"bold\":true,\"color\":\"#0055CC\"}}]（推荐：同一区间既改字又改样式时直接用带 format 的 replacement 单步完成，无需再叠加 span.format）"
-                },
-                { "op": "span.insert", "required": ["blockId", "position", "content"], "optional": ["markPolicy"], "note": "position 为 {\"mode\":\"offset\",\"offset\":N} 或 {\"mode\":\"quote\",\"exact\":\"锚点\",\"edge\":\"before\"|\"after\"}" },
-                { "op": "span.delete", "required": ["blockId", "selector"], "optional": ["allowAtomRemoval"] },
-                { "op": "span.format", "required": ["blockId", "selector", "format"], "note": "三态格式 Patch（如 {\"bold\":true,\"color\":\"#FF0000\"}）：非null设值 / null清除 / 缺省不动" },
-                { "op": "span.annotate", "required": ["blockId", "selector", "action", "commentId"] },
-                { "op": "span.split_block", "required": ["blockId", "position"], "optional": ["newBlockId"] },
-                { "op": "block.merge", "required": ["targetBlockId", "sourceBlockId"] }
-            ]
-        },
-        "block": {
-            "summary": "全内容模型块操作与自动格式继承",
-            "specExamples": {
-                "table": { "nodeType": "table", "hasHeaderRow": true, "borderStyle": "grid", "rows": [["列1", "列2"], ["值1", [{"text": "加粗值", "format": {"bold": true, "color": "#0055CC"}}]]] },
-                "callout": { "nodeType": "callout", "variant": "info", "title": "重要提示", "paragraphs": ["提示正文内容"] },
-                "mathBlock": { "nodeType": "mathBlock", "latex": "E = mc^2" },
-                "columnChart": { "nodeType": "columnChart", "title": "年度对比", "categories": ["Q1", "Q2"], "series": [{"name": "指标A", "color": "#2563EB", "values": [12, 24]}] },
-                "taskList": { "nodeType": "taskList", "items": [{"content": "已完成事项", "checked": true}, {"content": "待办事项", "checked": false}] }
-            },
-            "ops": [
-                { "op": "block.replace", "required": ["blockId", "content"], "optional": ["inheritFormatting", "allowAtomRemoval"] },
-                { "op": "block.insert", "required": ["position", "spec"], "optional": ["anchorBlockId", "inheritSiblingStyle"], "note": "position 为 before|after|prepend|append（末尾追加多块请用 append，不需 anchorBlockId，按数组顺序依次追加）；spec.nodeType 支持 paragraph/heading/codeBlock/blockquote/callout/bulletList/orderedList/taskList/horizontalRule/table/tocBlock/columnChart/mathBlock/imageBlock" },
-                { "op": "block.delete", "required": ["blockId"], "optional": ["allowProtected"] },
-                { "op": "block.convert", "required": ["blockId", "target"], "note": "target 为对象，如 {\"nodeType\":\"heading\",\"level\":2}、{\"nodeType\":\"blockquote\"}、{\"nodeType\":\"paragraph\"}、{\"nodeType\":\"callout\",\"variant\":\"info\"}、{\"nodeType\":\"codeBlock\"}、{\"nodeType\":\"bulletList\"|\"orderedList\"|\"taskList\"}" },
-                { "op": "block.format", "required": ["blockId", "style"] },
-                { "op": "block.move", "required": ["blockId", "anchorBlockId", "position"] }
-            ]
-        },
-        "table": {
-            "summary": "零 DOM 表格网格与富文本单元格操作",
-            "ops": [
-                { "op": "table.set_cell", "required": ["tableId", "row", "col"], "optional": ["content", "cellStyle", "paragraphStyle"], "note": "cellStyle 支持 backgroundColor、ooxmlVAlign(top|center|bottom，兼容别名 vAlign/verticalAlign)、ooxmlBorders、ooxmlTextDirection(tbRl|btLr)、colwidth" },
-                { "op": "table.insert_row", "required": ["tableId", "at"], "optional": ["cells", "isHeader"] },
-                { "op": "table.delete_row", "required": ["tableId", "row"] },
-                { "op": "table.insert_column", "required": ["tableId", "at"], "optional": ["cells"] },
-                { "op": "table.delete_column", "required": ["tableId", "col"] },
-                { "op": "table.set_header_row", "required": ["tableId", "row", "repeatHeader"] },
-                { "op": "table.format", "required": ["tableId", "format"] }
-            ]
-        },
-        "object": {
-            "summary": "富对象与图片布局（图表/Callout/形状/封面/目录/公式/图片环绕与浮动偏移）",
-            "ops": [
-                { "op": "object.update", "required": ["targetId", "attrs"] }
-            ]
-        },
-        "protected": {
-            "summary": "受保护 OOXML 对象的安全槽位文本编辑（仅限可编辑文本框等）",
-            "ops": [
-                { "op": "protected.edit_slot", "required": ["blockId", "lines"] }
-            ]
-        },
-        "section": {
-            "summary": "D1 分节与页面版式（纸张/边距/方向/多栏/4 模式竖排 lrTb|tbRl|tbRlV|btLr/页面边框/行号）",
-            "patchExample": { "orientation": "portrait", "columns": 2, "textDirection": "lrTb", "pageBorders": { "style": "single", "color": "3B82F6", "sizeEighthPt": 12 }, "lineNumbers": { "countBy": 1, "restart": "page" } },
-            "ops": [
-                { "op": "section.update", "required": ["sectionIndex", "patch"] },
-                { "op": "section.insert", "required": ["atIndex"], "optional": ["spec", "afterBlockId"] },
-                { "op": "section.delete", "required": ["sectionIndex"] }
-            ]
-        },
-        "headerFooter": {
-            "summary": "D2 页眉与页脚（完整 Mini-PM 文档，实时同步画布页眉/页脚并写回 OOXML，支持 {PAGE}/{NUMPAGES}/{DATE} 域与对齐/样式/分隔线）",
-            "ops": [
-                { "op": "headerFooter.set", "required": ["kind", "sectionIndex", "slot"], "optional": ["paragraphs", "linkToPrevious", "borderRule"], "note": "kind=header|footer，slot=default|first|even，borderRule=bottom|top|null；paragraphs 支持字符串数组或富对象数组 [{\"text\":\"页眉文字 第{PAGE}页\",\"align\":\"center\",\"bold\":true,\"color\":\"#334155\"}]" },
-                { "op": "headerFooter.mutate", "required": ["kind", "sectionIndex", "slot", "operations"] }
-            ]
-        },
-        "style": {
-            "summary": "D3 样式表（styles.xml）与主题槽位（theme1.xml）",
-            "ops": [
-                { "op": "style.upsert", "required": ["styleId", "definition"] },
-                { "op": "style.delete", "required": ["styleId"] },
-                { "op": "theme.update", "required": ["patch"] }
-            ]
-        },
-        "numbering": {
-            "summary": "D4 多级编号与大纲列表体系",
-            "ops": [
-                { "op": "numbering.upsert", "required": ["numId", "definition"] },
-                { "op": "numbering.delete", "required": ["numId"] }
-            ]
-        },
-        "note": {
-            "summary": "D5 脚注/尾注（Mini-PM + 正文 noteRef 双向联动）与书签",
-            "ops": [
-                { "op": "note.insert", "required": ["kind", "text"], "optional": ["noteId", "anchorBlockId", "position"], "note": "position 为对象：{\"mode\":\"offset\",\"offset\":N} 或 {\"mode\":\"quote\",\"exact\":\"锚点词\",\"edge\":\"after\"}" },
-                { "op": "note.mutate", "required": ["kind", "noteId", "operations"] },
-                { "op": "note.delete", "required": ["kind", "noteId"] },
-                { "op": "note.update_config", "required": ["kind", "patch"] },
-                { "op": "bookmark.upsert", "required": ["name", "blockId"], "optional": ["startOffset", "endOffset"] },
-                { "op": "bookmark.delete", "required": ["name"] }
-            ]
-        },
-        "review": {
-            "summary": "D6 批注（与正文 commentIds 双向联动）与修订 Accept/Reject",
-            "ops": [
-                { "op": "comment.create", "required": ["author", "text"], "optional": ["commentId", "anchorBlockId", "selector", "quote"] },
-                { "op": "comment.reply", "required": ["commentId", "author", "text"] },
-                { "op": "comment.resolve", "required": ["commentId", "resolved"] },
-                { "op": "comment.delete", "required": ["commentId"] },
-                { "op": "revision.decide", "required": ["revisionId", "decision"] }
-            ]
-        },
-        "chrome": {
-            "summary": "D7 水印与目录实时刷新",
-            "ops": [
-                { "op": "watermark.set", "required": ["sectionIndex", "spec"], "note": "spec 示例: {\"text\":\"内部资料\",\"color\":\"#94A3B8\",\"opacity\":0.25,\"rotationDeg\":-45,\"fontSizePt\":48}" },
-                { "op": "watermark.clear", "required": ["sectionIndex"] },
-                { "op": "toc.refresh", "required": ["blockId"], "optional": ["maxLevel"] }
-            ]
-        },
-        "meta": {
-            "summary": "D8 文档核心/自定义属性与媒体资产注册/垃圾回收",
-            "ops": [
-                { "op": "meta.update", "optional": ["core", "custom"] },
-                { "op": "asset.register", "required": ["asset"] },
-                { "op": "asset.gc" }
-            ]
+fn current_catalog_manifest() -> Value {
+    if let Ok(guard) = live_catalog_slot().read() {
+        if let Some(live) = guard.as_ref() {
+            return live.clone();
         }
+    }
+    serde_json::from_str(EMBEDDED_UDE_OP_CATALOG_JSON).unwrap_or_else(|_| {
+        json!({
+            "version": UDE_OP_CATALOG_VERSION,
+            "domains": {}
+        })
     })
+}
+
+fn domain_matches_query(domain_key: &str, entry: &Value, q_lower: &str) -> bool {
+    if domain_key.to_lowercase().contains(q_lower) {
+        return true;
+    }
+    if entry
+        .get("summary")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.to_lowercase().contains(q_lower))
+    {
+        return true;
+    }
+    for array_key in ["keywords", "supportedNodeTypes", "supportedVisualKinds"] {
+        if let Some(arr) = entry.get(array_key).and_then(Value::as_array) {
+            if arr
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|kw| kw.to_lowercase().contains(q_lower) || q_lower.contains(&kw.to_lowercase()))
+            {
+                return true;
+            }
+        }
+    }
+    if let Some(ops) = entry.get("ops").and_then(Value::as_array) {
+        for op_entry in ops {
+            let op_name = op_entry.get("op").and_then(Value::as_str).unwrap_or("");
+            let note = op_entry.get("note").and_then(Value::as_str).unwrap_or("");
+            if op_name.to_lowercase().contains(q_lower) || note.to_lowercase().contains(q_lower) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /**
@@ -269,46 +209,98 @@ fn catalog_domains_json() -> Value {
  * rules:    BR-AG-DATA-018
  * boundary: in=DocxOpCatalogDomainQuery | out=VersionedUdeOpCatalogJson | does_not=mutate_document_or_call_network
  */
-/// 执行 `docx_op_catalog`：毫秒级本地确定性查询 UDE 算子目录。
+/// 执行 `docx_op_catalog`：毫秒级查询编辑器同源注册的能力目录（支持按 domain 或 query 关键词按需检索）。
 pub fn exec_docx_op_catalog(args: &Value) -> Result<String, IpcError> {
-    let domain = args
+    let manifest = current_catalog_manifest();
+    let version = manifest
+        .get("version")
+        .and_then(Value::as_str)
+        .unwrap_or(UDE_OP_CATALOG_VERSION);
+    let empty_map = serde_json::Map::new();
+    let catalog = manifest
+        .get("domains")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty_map);
+
+    let query = args
+        .get("query")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let explicit_domain = args
         .get("domain")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("all");
-    let catalog = catalog_domains_json();
-    let payload = if domain == "all" {
-        let summaries: serde_json::Map<String, Value> = catalog
-            .as_object()
-            .into_iter()
-            .flatten()
+        .filter(|s| !s.is_empty());
+
+    let payload = if let Some(q) = query {
+        let q_lower = q.to_lowercase();
+        let mut matches = serde_json::Map::new();
+        for (k, v) in catalog {
+            if let Some(dom) = explicit_domain {
+                if dom != "all" && dom != k {
+                    continue;
+                }
+            }
+            if domain_matches_query(k, v, &q_lower) {
+                matches.insert(k.clone(), v.clone());
+            }
+        }
+        let all_summaries: serde_json::Map<String, Value> = catalog
+            .iter()
             .map(|(k, v)| (k.clone(), v.get("summary").cloned().unwrap_or(Value::Null)))
             .collect();
         json!({
-            "version": UDE_OP_CATALOG_VERSION,
-            "domains": summaries,
-            "hint": "传入具体 domain（如 span / block / table / section / headerFooter / note / review）可查看完整算子参数列表"
-        })
-    } else if let Some(entry) = catalog.get(domain) {
-        json!({
-            "version": UDE_OP_CATALOG_VERSION,
-            "domain": domain,
-            "catalog": entry
+            "version": version,
+            "query": q,
+            "matchedCount": matches.len(),
+            "matches": matches,
+            "allDomainsOverview": if matches.is_empty() { Value::Object(all_summaries) } else { Value::Null },
         })
     } else {
-        let available: Vec<&str> = catalog
-            .as_object()
-            .into_iter()
-            .flatten()
-            .map(|(k, _)| k.as_str())
-            .collect();
-        return Err(IpcError::new(
-            "AG_UDE_CATALOG_DOMAIN_UNKNOWN",
-            &format!("未知 UDE 算子域 \"{domain}\"，可选域: {}", available.join(", ")),
-            false,
-            false,
-        ));
+        let domain = explicit_domain.unwrap_or("all");
+        if domain == "all" {
+            let summaries: serde_json::Map<String, Value> = catalog
+                .iter()
+                .map(|(k, v)| {
+                    let summary = v.get("summary").cloned().unwrap_or(Value::Null);
+                    let node_types = v.get("supportedNodeTypes").cloned();
+                    let visual_kinds = v.get("supportedVisualKinds").cloned();
+                    if node_types.is_some() || visual_kinds.is_some() {
+                        let mut obj = serde_json::Map::new();
+                        obj.insert("summary".into(), summary);
+                        if let Some(nt) = node_types {
+                            obj.insert("supportedNodeTypes".into(), nt);
+                        }
+                        if let Some(vk) = visual_kinds {
+                            obj.insert("supportedVisualKinds".into(), vk);
+                        }
+                        (k.clone(), Value::Object(obj))
+                    } else {
+                        (k.clone(), summary)
+                    }
+                })
+                .collect();
+            json!({
+                "version": version,
+                "domains": summaries,
+                "hint": "传入具体 domain（如 object / block / span / table / section / headerFooter / note / review / chrome）或传 query 关键词可查看完整算子参数与示例"
+            })
+        } else if let Some(entry) = catalog.get(domain) {
+            json!({
+                "version": version,
+                "domain": domain,
+                "catalog": entry
+            })
+        } else {
+            let available: Vec<&str> = catalog.keys().map(String::as_str).collect();
+            return Err(IpcError::new(
+                "AG_UDE_CATALOG_DOMAIN_UNKNOWN",
+                &format!("未知 UDE 算子域 \"{domain}\"，可选域: {}", available.join(", ")),
+                false,
+                false,
+            ));
+        }
     };
     serde_json::to_string(&payload).map_err(|e| {
         IpcError::new("AG_UDE_SERIALIZE_FAILED", &format!("序列化算子目录失败: {e}"), false, false)
@@ -515,8 +507,13 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
                     .cloned()
                     .or_else(|| args.get("expectedContentHash").filter(|v| v.is_string()).cloned())
                     .unwrap_or(Value::Null);
+                let effective_ops = staged
+                    .get("preparedOperations")
+                    .cloned()
+                    .or_else(|| args.get("operations").cloned())
+                    .unwrap_or_else(|| json!([]));
                 let ude_batch_payload = json!({
-                    "operations": args.get("operations").cloned().unwrap_or_else(|| json!([])),
+                    "operations": effective_ops,
                     "expectedRevision": staged.get("prevRevision").cloned().unwrap_or(Value::Null),
                     "expectedContentHash": expected_content_hash,
                     "affectedBlockIds": affected_block_ids,
@@ -617,6 +614,27 @@ mod tests {
 
         let err = exec_docx_op_catalog(&json!({ "domain": "nonexistent" })).unwrap_err();
         assert_eq!(err.code, "AG_UDE_CATALOG_DOMAIN_UNKNOWN");
+    }
+
+    #[test]
+    fn docx_op_catalog_query_discovers_music_score_and_function_plot_from_single_source() {
+        let abc_raw = exec_docx_op_catalog(&json!({ "query": "五线谱" })).expect("query 五线谱");
+        let abc_val: Value = serde_json::from_str(&abc_raw).unwrap();
+        assert!(abc_val["matchedCount"].as_u64().unwrap() >= 1);
+        assert!(abc_val["matches"]["object"]["supportedVisualKinds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "abc"));
+
+        let plot_raw = exec_docx_op_catalog(&json!({ "query": "函数图像" })).expect("query 函数图像");
+        let plot_val: Value = serde_json::from_str(&plot_raw).unwrap();
+        assert!(plot_val["matchedCount"].as_u64().unwrap() >= 1);
+        assert!(plot_val["matches"]["object"]["supportedVisualKinds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "functionPlot"));
     }
 
     #[test]

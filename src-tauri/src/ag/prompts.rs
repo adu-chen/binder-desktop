@@ -25,8 +25,8 @@ pub const WORKSPACE_OPERATION_INSTRUCTIONS: &str = r###"- 工作区感知按层�
 pub const DOCUMENT_EDIT_INSTRUCTIONS: &str = r###"【文档修改能力】
 用户明确要求修改且目标唯一时，读取必要内容后生成修改建议卡（只生成建议，不直接写盘；未收到回执不得宣称已预览、已接受或已保存）。
 操作按文档格式与改动范围选择：
-- **DOCX 统一编辑通道（强制默认）**：凡目标文件为 `.docx` 或 `.draft.docx`（无论修改规模大小，涵盖局部改字、加粗/变色/高亮/波浪下划线等字符格式 `span.replace`/`span.format`、段落居中/行距/缩进、待办勾选清单 `taskList`、块插入与转换、富文本表格、受保护文本框槽位、以及分节竖排/页眉页脚/样式表/多级编号/脚注尾注/批注修订/水印/目录/图表/公式等），**一律优先且默认调用 `docx_inspect`（无界面实时只读/AST 查询/Linter）与 `docx_op_catalog`（按域查算子），再通过 `docx_edit` 在单次原子事务内提交全部操作生成审阅卡**（支持后台无界面直接编辑，无需先打开标签页）。不得对 `.docx`/`.draft.docx` 退回旧工具 `propose_edit`（仅 `image_ops` 插入本地图片或 Mermaid/SVG 视觉图时例外）。
-- **非 DOCX 文档（.md / .txt / .html）**使用 `propose_edit`：纯文本局部修改用 `replace_block`（仅限纯文本，不接受 HTML 标签）；整篇重写用 `replace_document`；富文档局部修改用 `block_ops` / `style_ops`；图片插入用 `list_images` + `image_ops`。
+- **DOCX 动态能力协议（零先验假设）**：凡目标为 `.docx` / `.draft.docx`，统一调用 `docx_inspect` + `docx_op_catalog` + `docx_edit`（无界面/前台通用，不退回 `propose_edit`）。编辑器的块模型、专业视觉/谱表/函数/图示渲染器与非内容域算子均由引擎动态注册；**严禁未经查询先验假设某类元素不支持或拼凑低质替代方案**，不确定能力边界或参数格式时必须先调 `docx_op_catalog`（传 `query` 关键词或 `domain`）按需查询后再提交 `docx_edit`。
+- **非 DOCX 文档（.md / .txt / .html）**使用 `propose_edit`：纯文本局部修改用 `replace_block`（仅限纯文本，不接受 HTML 标签）；整篇重写用 `replace_document`（仅在确认无表格、无图片且无受保护高级块时可用）；富文档局部修改用 `block_ops`（既有块类型转换为人工专属）与 `style_ops`；外部图片导入用 `list_images` + `image_ops`。
 - 【推进纪律】DiffCard 的接受/拒绝/保存完全由用户在侧边栏异步裁决，绝不阻断你的任务推进：只要用户目标还有未完成的步骤（例如改字后再补颜色/样式、连续多处修改、长文分章节撰写），必须在同一回合内基于最新 LogicalState 连续调用工具完成全部步骤后再统一汇总；严禁在中间步骤停下来要求用户“先确认/先接受预览后再继续”。"###;
 
 pub const DOCUMENT_EDIT_MICRO_INSTRUCTIONS: &str =

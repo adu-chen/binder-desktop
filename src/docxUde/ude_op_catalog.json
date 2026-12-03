@@ -1,0 +1,256 @@
+{
+  "version": "ude-catalog-v2",
+  "domains": {
+    "span": {
+      "summary": "高精度字符级编辑（改字、加粗/变色/底纹高亮/波浪或双线等多种下划线、上下标、内联公式与批注标记）",
+      "keywords": ["文字", "替换", "加粗", "颜色", "高亮", "底纹", "下划线", "波浪线", "删除线", "上标", "下标", "字体", "字号", "内联公式", "span", "format", "replace", "underline", "wave"],
+      "selectorSchema": {
+        "offset": { "mode": "offset", "start": 0, "end": 4, "expectedText": "原词" },
+        "quote": { "mode": "quote", "exact": "原词", "prefix": "可选前文", "suffix": "可选后文", "occurrence": 1 },
+        "regex": { "mode": "regex", "pattern": "正则", "captureGroup": 0, "occurrence": 1 },
+        "run": { "mode": "run", "runIndex": 0 }
+      },
+      "ops": [
+        {
+          "op": "span.replace",
+          "required": ["blockId", "selector", "replacement"],
+          "optional": ["markPolicy", "allowAtomRemoval"],
+          "note": "replacement 支持纯字符串 \"新词\"，或带样式的富文本片段数组 [{\"text\":\"新词\",\"format\":{\"bold\":true,\"color\":\"#0055CC\",\"highlight\":\"#FEF9C3\"}}]（同一区间既改字又改样式时直接单步完成）"
+        },
+        {
+          "op": "span.insert",
+          "required": ["blockId", "position", "content"],
+          "optional": ["markPolicy"],
+          "note": "position 为 {\"mode\":\"offset\",\"offset\":N} 或 {\"mode\":\"quote\",\"exact\":\"锚点\",\"edge\":\"before\"|\"after\"}"
+        },
+        { "op": "span.delete", "required": ["blockId", "selector"], "optional": ["allowAtomRemoval"] },
+        {
+          "op": "span.format",
+          "required": ["blockId", "selector", "format"],
+          "note": "三态格式 Patch（非null设值 / null清除原格式 / 缺省不动）：支持 bold, italic, strike, underline(true|false|\"single\"|\"double\"|\"wave\"|\"dotted\"|\"dash\"|\"thick\"|null), color(\"#RRGGBB\"|null), highlight(\"#RRGGBB\"|null), fontFamily, fontSizePt, script(\"sub\"|\"super\"|null)"
+        },
+        { "op": "span.annotate", "required": ["blockId", "selector", "action", "commentId"] },
+        { "op": "span.split_block", "required": ["blockId", "position"], "optional": ["newBlockId"] },
+        { "op": "block.merge", "required": ["targetBlockId", "sourceBlockId"] }
+      ]
+    },
+    "block": {
+      "summary": "全内容模型块操作与自动格式继承（段落/标题/列表/待办清单/引用/Callout/表格/代码块/目录/柱状图/LaTeX公式块/分页符/视觉块）",
+      "keywords": ["段落", "标题", "居中", "对齐", "行距", "缩进", "列表", "待办", "勾选框", "任务清单", "引用", "提示框", "callout", "代码块", "分页符", "分隔线", "公式", "数学公式", "latex", "柱状图", "折线图", "饼图", "图表", "block", "taskList", "mathBlock", "columnChart"],
+      "supportedNodeTypes": [
+        "paragraph",
+        "heading",
+        "codeBlock",
+        "blockquote",
+        "callout",
+        "bulletList",
+        "orderedList",
+        "taskList",
+        "horizontalRule",
+        "table",
+        "tocBlock",
+        "columnChart",
+        "shape",
+        "coverPage",
+        "mathBlock",
+        "imageBlock",
+        "visualBlock"
+      ],
+      "specExamples": {
+        "table": { "nodeType": "table", "hasHeaderRow": true, "borderStyle": "grid", "rows": [["列1", "列2"], ["值1", [{"text": "加粗值", "format": {"bold": true, "color": "#0055CC"}}]]] },
+        "callout": { "nodeType": "callout", "variant": "info", "title": "重要提示", "paragraphs": ["提示正文内容"] },
+        "mathBlock": { "nodeType": "mathBlock", "latex": "f(x) = ax^2 + bx + c \\quad (a \\neq 0)" },
+        "columnChart": { "nodeType": "columnChart", "title": "年度对比", "categories": ["Q1", "Q2"], "series": [{"name": "指标A", "color": "#2563EB", "values": [12, 24]}] },
+        "taskList": { "nodeType": "taskList", "items": [{"content": "已完成事项", "checked": true}, {"content": "待办事项", "checked": false}] },
+        "visualBlock": { "nodeType": "visualBlock", "kind": "functionPlot", "spec": { "expressions": "x^2 - 2*x - 3", "xMin": -4, "xMax": 6, "title": "f(x) = x² - 2x - 3" } }
+      },
+      "ops": [
+        { "op": "block.replace", "required": ["blockId", "content"], "optional": ["inheritFormatting", "allowAtomRemoval"] },
+        {
+          "op": "block.insert",
+          "required": ["position", "spec"],
+          "optional": ["anchorBlockId", "inheritSiblingStyle"],
+          "note": "position 为 before|after|prepend|append（末尾追加多块用 append，无需 anchorBlockId）；spec.nodeType 支持 supportedNodeTypes 中的全部 17 种块类型"
+        },
+        { "op": "block.delete", "required": ["blockId"], "optional": ["allowProtected"] },
+        {
+          "op": "block.convert",
+          "required": ["blockId", "target"],
+          "note": "target 支持 {\"nodeType\":\"heading\",\"level\":2}、{\"nodeType\":\"blockquote\"}、{\"nodeType\":\"paragraph\"}、{\"nodeType\":\"callout\",\"variant\":\"info\"}、{\"nodeType\":\"codeBlock\"}、{\"nodeType\":\"bulletList\"|\"orderedList\"|\"taskList\"}"
+        },
+        {
+          "op": "block.format",
+          "required": ["blockId", "style"],
+          "note": "style 支持 textAlign(left|center|right|justify)、lineHeight(如 1.5 或 \"24pt\")、textIndent、marginTop、marginBottom、backgroundColor、borderBottom、pageBreakBefore"
+        },
+        { "op": "block.move", "required": ["blockId", "anchorBlockId", "position"] }
+      ]
+    },
+    "table": {
+      "summary": "零 DOM 表格网格与富文本单元格操作（读写单元格、增删行列自动等比缩放列宽、表头重复、底纹边框与竖排）",
+      "keywords": ["表格", "单元格", "插入行", "插入列", "删除行", "删除列", "表头", "列宽", "底纹", "边框", "table", "cell"],
+      "ops": [
+        {
+          "op": "table.set_cell",
+          "required": ["tableId", "row", "col"],
+          "optional": ["content", "cellStyle", "paragraphStyle"],
+          "note": "cellStyle 支持 backgroundColor、ooxmlVAlign(top|center|bottom)、ooxmlBorders、ooxmlTextDirection(tbRl|btLr)、colwidth"
+        },
+        { "op": "table.insert_row", "required": ["tableId", "at"], "optional": ["cells", "isHeader"] },
+        { "op": "table.delete_row", "required": ["tableId", "row"] },
+        { "op": "table.insert_column", "required": ["tableId", "at"], "optional": ["cells"] },
+        { "op": "table.delete_column", "required": ["tableId", "col"] },
+        { "op": "table.set_header_row", "required": ["tableId", "row", "repeatHeader"] },
+        { "op": "table.format", "required": ["tableId", "format"] }
+      ]
+    },
+    "object": {
+      "summary": "专业视觉对象离屏生成与属性更新（原生内置：五线谱 ABC 乐谱、函数图像坐标系曲线、Mermaid 流程图/架构图/时序图/甘特图、安全 SVG 矢量图，均生成高清可二次编辑图像）",
+      "keywords": ["五线谱", "乐谱", "音符", "曲谱", "简谱", "abc", "music", "score", "函数图像", "函数曲线", "抛物线", "二次函数", "三角函数", "坐标系", "functionPlot", "plot", "流程图", "架构图", "时序图", "甘特图", "状态图", "mermaid", "svg", "矢量图", "示意图", "插图", "图片", "object", "visual"],
+      "supportedVisualKinds": ["abc", "functionPlot", "mermaid", "svg"],
+      "visualExamples": {
+        "abc_music_score": {
+          "op": "object.insert_visual",
+          "position": "after",
+          "anchorBlockId": "b_p_00000001",
+          "kind": "abc",
+          "alt": "C大调音阶与和弦谱例",
+          "width": 520,
+          "spec": "X:1\nT:C大调五线谱示例\nM:4/4\nL:1/4\nQ:1/4=108\nK:C\nC D E F | G A B c | c B A G | F E D C |]"
+        },
+        "function_plot": {
+          "op": "object.insert_visual",
+          "position": "append",
+          "kind": "functionPlot",
+          "alt": "一元二次函数 f(x) = x² - 2x - 3 图像",
+          "width": 480,
+          "spec": {
+            "expressions": "x^2 - 2*x - 3",
+            "xMin": -3,
+            "xMax": 5,
+            "yMin": -5,
+            "yMax": 6,
+            "strokeColor": "#1D4ED8",
+            "showGrid": true,
+            "showLegend": true,
+            "title": "f(x) = x² - 2x - 3"
+          }
+        },
+        "mermaid_diagram": {
+          "op": "object.insert_visual",
+          "position": "append",
+          "kind": "mermaid",
+          "alt": "审阅流转图",
+          "width": 500,
+          "spec": "flowchart LR\n  A[\"起草\"] --> B[\"审阅\"] --> C[\"定稿\"]"
+        }
+      },
+      "ops": [
+        {
+          "op": "object.insert_visual",
+          "required": ["position", "kind", "spec"],
+          "optional": ["anchorBlockId", "alt", "width", "textAlign"],
+          "note": "离线生成高清可二次编辑视觉块（无需外部图片文件、无需打开标签页）：kind 取 abc（五线谱乐谱，spec 为标准 ABC 记谱法文本，含 X:/M:/L:/K: 头与音符）、functionPlot（函数图像，spec 为表达式字符串或 {expressions,xMin,xMax,yMin,yMax,title,showGrid,showLegend}，乘法须显式写 * 如 2*x）、mermaid（流程图/时序图/甘特图源码）或 svg（安全内联 <svg> 源码）；position 为 before|after|prepend|append"
+        },
+        { "op": "object.update", "required": ["targetId", "attrs"] }
+      ]
+    },
+    "protected": {
+      "summary": "受保护 OOXML 对象的安全槽位文本编辑（如保留原边框底纹样式修改原生文本框内文字）",
+      "keywords": ["文本框", "形状文字", "受保护", "textbox", "protected", "slot"],
+      "ops": [
+        { "op": "protected.edit_slot", "required": ["blockId", "lines"] }
+      ]
+    },
+    "section": {
+      "summary": "D1 分节与页面版式（纸张大小/页边距/横纵向/多栏/4 模式文字竖排 lrTb|tbRl|tbRlV|btLr/页面边框/行号）",
+      "keywords": ["分节", "纸张", "A4", "横向", "纵向", "页边距", "分栏", "双栏", "竖排", "古籍竖排", "页面边框", "行号", "section", "landscape", "tbRl"],
+      "patchExample": { "orientation": "portrait", "columns": 2, "textDirection": "lrTb", "pageBorders": { "style": "single", "color": "3B82F6", "sizeEighthPt": 12 }, "lineNumbers": { "countBy": 1, "restart": "newPage" } },
+      "ops": [
+        { "op": "section.update", "required": ["sectionIndex", "patch"] },
+        { "op": "section.insert", "required": ["atIndex"], "optional": ["spec", "afterBlockId"] },
+        { "op": "section.delete", "required": ["sectionIndex"] }
+      ]
+    },
+    "headerFooter": {
+      "summary": "D2 页眉与页脚（支持首页不同/奇偶页不同、{PAGE}/{NUMPAGES}/{DATE} 动态页码域、富文本对齐与分隔线）",
+      "keywords": ["页眉", "页脚", "页码", "总页数", "首页不同", "奇偶页", "header", "footer", "PAGE", "NUMPAGES"],
+      "ops": [
+        {
+          "op": "headerFooter.set",
+          "required": ["kind", "sectionIndex", "slot"],
+          "optional": ["paragraphs", "linkToPrevious", "borderRule"],
+          "note": "kind=header|footer，slot=default|first|even，borderRule=bottom|top|null；paragraphs 支持字符串数组或富对象数组 [{\"text\":\"文档名 第{PAGE}页/共{NUMPAGES}页\",\"align\":\"center\",\"color\":\"#64748B\"}]"
+        },
+        { "op": "headerFooter.mutate", "required": ["kind", "sectionIndex", "slot", "operations"] }
+      ]
+    },
+    "style": {
+      "summary": "D3 样式表（styles.xml 自定义段落/字符样式）与主题色/字体槽位（theme1.xml）",
+      "keywords": ["样式表", "自定义样式", "主题", "主题色", "style", "theme"],
+      "ops": [
+        { "op": "style.upsert", "required": ["styleId", "definition"] },
+        { "op": "style.delete", "required": ["styleId"] },
+        { "op": "theme.update", "required": ["patch"] }
+      ]
+    },
+    "numbering": {
+      "summary": "D4 多级编号与大纲列表定义（numbering.xml）",
+      "keywords": ["多级编号", "大纲编号", "自动编号", "numbering"],
+      "ops": [
+        { "op": "numbering.upsert", "required": ["numId", "definition"] },
+        { "op": "numbering.delete", "required": ["numId"] }
+      ]
+    },
+    "note": {
+      "summary": "D5 脚注/尾注（自动在正文插入上标引用并写入 footnotes.xml/endnotes.xml）与书签",
+      "keywords": ["脚注", "尾注", "书签", "footnote", "endnote", "bookmark", "note"],
+      "ops": [
+        {
+          "op": "note.insert",
+          "required": ["kind", "text"],
+          "optional": ["noteId", "anchorBlockId", "position"],
+          "note": "kind=footnote|endnote；省略 position 时默认插在锚点段末（或文末最后一段末尾）；也可传 {\"mode\":\"quote\",\"exact\":\"锚点词\",\"edge\":\"after\"}"
+        },
+        { "op": "note.mutate", "required": ["kind", "noteId", "operations"] },
+        { "op": "note.delete", "required": ["kind", "noteId"] },
+        { "op": "note.update_config", "required": ["kind", "patch"] },
+        { "op": "bookmark.upsert", "required": ["name", "blockId"], "optional": ["startOffset", "endOffset"] },
+        { "op": "bookmark.delete", "required": ["name"] }
+      ]
+    },
+    "review": {
+      "summary": "D6 审阅批注（新增/回复/解决/删除批注，自动联动正文高亮区间与 comments.xml）与修订裁决",
+      "keywords": ["批注", "评论", "审阅", "修订", "接受修订", "拒绝修订", "comment", "revision", "track changes"],
+      "ops": [
+        { "op": "comment.create", "required": ["author", "text"], "optional": ["commentId", "anchorBlockId", "selector", "quote"] },
+        { "op": "comment.reply", "required": ["commentId", "author", "text"] },
+        { "op": "comment.resolve", "required": ["commentId", "resolved"] },
+        { "op": "comment.delete", "required": ["commentId"] },
+        { "op": "revision.decide", "required": ["revisionId", "decision"] }
+      ]
+    },
+    "chrome": {
+      "summary": "D7 斜向/水平文字水印（写入页眉 VML 水印形状）与目录实时刷新",
+      "keywords": ["水印", "机密", "内部资料", "目录刷新", "watermark", "toc"],
+      "ops": [
+        {
+          "op": "watermark.set",
+          "required": ["sectionIndex", "spec"],
+          "note": "spec 示例: {\"text\":\"内部审阅\",\"color\":\"#94A3B8\",\"opacity\":0.22,\"rotationDeg\":-45,\"fontSizePt\":48}"
+        },
+        { "op": "watermark.clear", "required": ["sectionIndex"] },
+        { "op": "toc.refresh", "required": ["blockId"], "optional": ["maxLevel"] }
+      ]
+    },
+    "meta": {
+      "summary": "D8 文档核心属性（标题/作者/主题/关键词 docProps/core.xml）与媒体资产管理",
+      "keywords": ["文档属性", "作者", "元数据", "关键词", "meta", "core.xml", "asset"],
+      "ops": [
+        { "op": "meta.update", "optional": ["core", "custom"] },
+        { "op": "asset.register", "required": ["asset"] },
+        { "op": "asset.gc" }
+      ]
+    }
+  }
+}

@@ -2338,4 +2338,66 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
     expect(coreXml).toContain("<dc:creator>BinderQA</dc:creator>");
     clearDocxV2Session(relPath);
   });
+
+  it("同源能力目录 1:1 治理校验：声明算子、块节点类型、视觉引擎类型与真实实现 100% 双向对齐", async () => {
+    const { verifyCatalogMatchesImplementation } = await import("./catalogRegistry");
+    expect(verifyCatalogMatchesImplementation()).toEqual({
+      missingInCatalog: [],
+      extraInCatalog: [],
+      missingNodeTypes: [],
+      missingVisualKinds: [],
+    });
+  });
+
+  it("object.insert_visual 支持函数图像（functionPlot）与五线谱（abc）离屏插入并完整保留 OOXML 二次编辑元数据", async () => {
+    const relPath = "visual-score-plot.draft.docx";
+    const initZip = new JSZip();
+    initZip.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    initZip.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    initZip.file("word/_rels/document.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>');
+    initZip.file("word/document.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>函数与乐谱测试文档</w:t></w:r></w:p><w:sectPr/></w:body></w:document>');
+    const baseBytes = await initZip.generateAsync({ type: "uint8array" });
+    const parsed = await parseDocx(baseBytes);
+    const initialPm = docxModelToPmJson(parsed).doc;
+    setDocxV2BaseSession(relPath, baseBytes, initialPm);
+
+    const png1x1 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const abcSpec = "X:1\nT:C大调音阶\nM:4/4\nL:1/4\nK:C\nC D E F | G A B c |]";
+    const res = runUdeTransactionOnV2Session(relPath, {
+      commitMode: "apply",
+      operations: [
+        {
+          op: "object.insert_visual",
+          position: "append",
+          kind: "functionPlot",
+          alt: "一元二次函数图像",
+          spec: { expressions: "x^2 - 2*x - 3", xMin: -3, xMax: 5, title: "f(x) = x² - 2x - 3" },
+        },
+        {
+          op: "object.insert_visual",
+          position: "append",
+          kind: "abc",
+          alt: "C大调五线谱",
+          spec: abcSpec,
+          _renderedSrc: png1x1,
+          _renderedWidth: 520,
+          _renderedHeight: 160,
+        },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const patchOpts = peekDocxV2PatchOptions(relPath);
+    const patched = await patchDocxFromPmJson(baseBytes, getDocxV2Session(relPath)!.pmDoc!, patchOpts);
+    const zip = await JSZip.loadAsync(patched.bytes);
+    const docXml = await zip.file("word/document.xml")!.async("string");
+    const mediaFiles = Object.keys(zip.files).filter((n) => n.startsWith("word/media/"));
+    expect(mediaFiles.length).toBeGreaterThanOrEqual(2);
+    expect(docXml).toContain("[fnplot:");
+    expect(docXml).toContain("x^2 - 2*x - 3");
+    expect(docXml).toContain("[visual:");
+    expect(docXml).toContain("&quot;kind&quot;:&quot;abc&quot;");
+    clearDocxV2Session(relPath);
+  });
 });

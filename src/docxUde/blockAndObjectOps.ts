@@ -7,6 +7,8 @@ import {
   allocateUniqueParaBlockId,
   allocateUniqueTableId,
 } from "../docxEngine/blockAnchors";
+import { encodeFnPlotAlt, encodeVisualAssetAlt } from "../components/ed/extensions/ResizableImage";
+import { buildFunctionPlotSvg } from "../services/edFunctionPlot";
 import { buildCharIndexMap } from "./charIndexMap";
 import { applyFormatPatchToMarks, findBlockById } from "./spanOps";
 import {
@@ -20,6 +22,8 @@ import type {
   UdeBlockAndObjectOperation,
   UdeDiagnosticError,
   UdeDiffHighlight,
+  UdeFunctionPlotInputSpec,
+  UdeVisualKind,
 } from "./types";
 
 /**
@@ -154,6 +158,99 @@ function scaleWidthsForDelete(widths: number[], deleteAt: number, minVal: number
   }
   return expanded;
 }
+
+export interface NormalizedFunctionPlotSpec {
+  expressions: string;
+  xMin: string;
+  xMax: string;
+  yMin: string;
+  yMax: string;
+  strokeColor: string;
+  strokeWidth: number;
+  showGrid: boolean;
+  showLegend: boolean;
+  equalAspect: boolean;
+  title: string;
+}
+
+export function normalizeFunctionPlotInput(
+  raw: string | UdeFunctionPlotInputSpec,
+): { ok: true; canonical: NormalizedFunctionPlotSpec; expressionsList: string[] } | { ok: false; error: UdeDiagnosticError } {
+  const input: UdeFunctionPlotInputSpec = typeof raw === "string"
+    ? { expressions: raw }
+    : (raw && typeof raw === "object" ? raw : { expressions: "" });
+  const rawExpr = typeof input.expressions === "string" ? input.expressions.trim() : "";
+  const expressionsList = rawExpr
+    .split(/\r?\n|;/)
+    .map((line) => line.replace(/^[fyg]\s*\(\s*x\s*\)\s*=\s*/i, "").replace(/^y\s*=\s*/i, "").trim())
+    .filter(Boolean);
+  if (expressionsList.length === 0) {
+    return {
+      ok: false,
+      error: {
+        code: "INVALID_OPERATION",
+        message: "functionPlot 必须提供至少一条关于 x 的函数表达式（如 \"x^2 - 2*x - 3\"）",
+        reason: "empty_function_expression",
+      },
+    };
+  }
+  const canonical: NormalizedFunctionPlotSpec = {
+    expressions: expressionsList.join("\n"),
+    xMin: input.xMin !== undefined && String(input.xMin).trim() !== "" ? String(input.xMin).trim() : "-6",
+    xMax: input.xMax !== undefined && String(input.xMax).trim() !== "" ? String(input.xMax).trim() : "6",
+    yMin: input.yMin !== undefined && String(input.yMin).trim() !== "" ? String(input.yMin).trim() : "",
+    yMax: input.yMax !== undefined && String(input.yMax).trim() !== "" ? String(input.yMax).trim() : "",
+    strokeColor: typeof input.strokeColor === "string" && input.strokeColor.trim() ? input.strokeColor.trim() : "#1D4ED8",
+    strokeWidth: Number.isFinite(Number(input.strokeWidth)) && Number(input.strokeWidth) > 0 ? Number(input.strokeWidth) : 2,
+    showGrid: input.showGrid !== false,
+    showLegend: Boolean(input.showLegend),
+    equalAspect: Boolean(input.equalAspect),
+    title: typeof input.title === "string" ? input.title.trim() : "",
+  };
+  return { ok: true, canonical, expressionsList };
+}
+
+function svgStringToDataUrl(svg: string): string {
+  try {
+    const utf8 = new TextEncoder().encode(svg);
+    let bin = "";
+    for (let i = 0; i < utf8.length; i += 1) bin += String.fromCharCode(utf8[i]);
+    if (typeof btoa === "function") {
+      return `data:image/svg+xml;base64,${btoa(bin)}`;
+    }
+  } catch {
+    // fallback to URI encoding
+  }
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+/** 供同源注册表 1:1 治理单测校验：当前块与对象执行器真实支持的全部节点类型与视觉引擎。 */
+export const UDE_IMPLEMENTED_BLOCK_NODE_TYPES = [
+  "paragraph",
+  "heading",
+  "codeBlock",
+  "blockquote",
+  "callout",
+  "bulletList",
+  "orderedList",
+  "taskList",
+  "horizontalRule",
+  "table",
+  "tocBlock",
+  "columnChart",
+  "shape",
+  "coverPage",
+  "mathBlock",
+  "imageBlock",
+  "visualBlock",
+] as const;
+
+export const UDE_IMPLEMENTED_VISUAL_KINDS: readonly UdeVisualKind[] = [
+  "abc",
+  "functionPlot",
+  "mermaid",
+  "svg",
+] as const;
 
 /** 根据 `BlockInsertSpec` 构建符合统一 Schema 且携带持久化 ID 的 ProseMirror 块节点。 */
 export function buildBlockNodeFromSpec(
@@ -353,6 +450,122 @@ export function buildBlockNodeFromSpec(
     });
     const para = schema.nodes.paragraph.create(
       { blockId, ...(spec.textAlign ? { textAlign: spec.textAlign } : {}) },
+      [imgNode],
+    );
+    return { ok: true, node: para, primaryBlockId: blockId };
+  }
+
+  if (spec.nodeType === "visualBlock") {
+    const kind = spec.kind;
+    if (kind !== "abc" && kind !== "functionPlot" && kind !== "mermaid" && kind !== "svg") {
+      return {
+        ok: false,
+        error: {
+          code: "INVALID_OPERATION",
+          message: `不支持的视觉对象类型 "${String(kind)}"，支持 abc / functionPlot / mermaid / svg`,
+          reason: "unsupported_visual_kind",
+          availableValues: ["abc", "functionPlot", "mermaid", "svg"],
+        },
+      };
+    }
+    const widthNum = typeof spec.width === "number"
+      ? spec.width
+      : (typeof spec.width === "string" && spec.width.trim() ? Number.parseFloat(spec.width) : NaN);
+    const targetWidthPx = Number.isFinite(widthNum) ? Math.max(120, Math.min(640, Math.round(widthNum))) : 480;
+
+    let renderedSrc = spec._renderedSrc ?? "";
+    let renderedWidth = spec._renderedWidth ?? targetWidthPx;
+    let renderedHeight = spec._renderedHeight;
+    let fnPlotSpecJson = spec._fnPlotSpecJson ?? null;
+    let visualSpecStr: string | null = null;
+    let cleanTitle = (spec.alt ?? "").trim();
+
+    if (kind === "functionPlot") {
+      const normalized = normalizeFunctionPlotInput(spec.spec);
+      if (!normalized.ok) {
+        return { ok: false, error: normalized.error };
+      }
+      fnPlotSpecJson = fnPlotSpecJson ?? JSON.stringify(normalized.canonical);
+      if (!cleanTitle) {
+        cleanTitle = normalized.canonical.title || `函数图像 ${normalized.canonical.expressions.replace(/\s*\n\s*/g, "; ")}`;
+      }
+      if (!renderedSrc) {
+        try {
+          const svg = buildFunctionPlotSvg({
+            expressions: normalized.expressionsList,
+            xMin: Number(normalized.canonical.xMin),
+            xMax: Number(normalized.canonical.xMax),
+            yMin: normalized.canonical.yMin.trim() === "" ? undefined : Number(normalized.canonical.yMin),
+            yMax: normalized.canonical.yMax.trim() === "" ? undefined : Number(normalized.canonical.yMax),
+            width: targetWidthPx,
+            height: Math.round(targetWidthPx * 0.72),
+            strokeColor: normalized.canonical.strokeColor,
+            strokeWidth: normalized.canonical.strokeWidth,
+            showGrid: normalized.canonical.showGrid,
+            showLegend: Boolean(normalized.canonical.showLegend),
+            equalAspect: Boolean(normalized.canonical.equalAspect),
+            title: normalized.canonical.title,
+          });
+          renderedSrc = svgStringToDataUrl(svg);
+          renderedHeight = renderedHeight ?? Math.round(targetWidthPx * 0.72);
+        } catch (e) {
+          return {
+            ok: false,
+            error: {
+              code: "INVALID_OPERATION",
+              message: `函数图像表达式无效: ${(e as Error)?.message ?? String(e)}`,
+              reason: "invalid_function_plot_spec",
+            },
+          };
+        }
+      }
+    } else {
+      if (typeof spec.spec !== "string" || !spec.spec.trim()) {
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_OPERATION",
+            message: `${kind} 视觉对象必须提供非空字符串 spec`,
+            reason: "empty_visual_spec",
+          },
+        };
+      }
+      visualSpecStr = spec.spec.trim();
+      if (!cleanTitle) {
+        cleanTitle = kind === "abc" ? "五线谱" : kind === "mermaid" ? "流程图示" : "矢量图示";
+      }
+      if (!renderedSrc) {
+        if (kind === "svg" && /<svg[\s>]/i.test(visualSpecStr) && !/<script|foreignObject|on[a-z]+\s*=/i.test(visualSpecStr)) {
+          renderedSrc = svgStringToDataUrl(visualSpecStr);
+        } else {
+          return {
+            ok: false,
+            error: {
+              code: "INVALID_OPERATION",
+              message: `${kind} 视觉对象需经前端离屏渲染器预渲染（未收到 _renderedSrc）`,
+              reason: "visual_prerender_required",
+            },
+          };
+        }
+      }
+    }
+
+    const blockId = allocateUniqueParaBlockId(spec.blockId ?? null, pool.blockIds);
+    const binderImageId = allocateUniqueImageId(spec.binderImageId ?? null, pool.imageIds);
+    const encodedAlt = fnPlotSpecJson
+      ? encodeFnPlotAlt(cleanTitle, fnPlotSpecJson)
+      : encodeVisualAssetAlt(cleanTitle, { kind: kind as "abc" | "mermaid" | "svg", spec: visualSpecStr ?? "" });
+    const imgNode = schema.nodes.image.create({
+      src: renderedSrc,
+      binderImageId,
+      alt: encodedAlt,
+      width: String(renderedWidth),
+      ...(renderedHeight ? { height: String(renderedHeight) } : {}),
+      ...(fnPlotSpecJson ? { fnPlotSpec: fnPlotSpecJson } : {}),
+      ...(!fnPlotSpecJson && visualSpecStr ? { visualKind: kind, visualSpec: visualSpecStr } : {}),
+    });
+    const para = schema.nodes.paragraph.create(
+      { blockId, textAlign: spec.textAlign ?? "center" },
       [imgNode],
     );
     return { ok: true, node: para, primaryBlockId: blockId };
@@ -999,6 +1212,71 @@ export function applySingleBlockOrObjectOperation(
       tr.replaceWith(tblPos, tblPos + tblNode.nodeSize, schema.nodes.table.create({ ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null }, nextRows));
       return { ok: true, tr, affectedBlockIds: [tblBlockId], highlight: { blockId: tblBlockId, op: "table.set_header_row", beforeText: "", afterText: "" } };
     }
+  }
+
+  if (op.op === "object.insert_visual") {
+    let insertPos = 0;
+    if (op.position === "prepend") {
+      insertPos = 0;
+    } else if (op.position === "append") {
+      insertPos = doc.content.size;
+    } else {
+      if (!op.anchorBlockId) {
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_OPERATION",
+            message: `${op.position} 插入视觉对象必须提供 anchorBlockId`,
+            reason: "missing_anchor_block_id",
+          },
+        };
+      }
+      const anchor = findBlockById(doc, op.anchorBlockId);
+      if (!anchor) {
+        return {
+          ok: false,
+          error: {
+            code: "BLOCK_NOT_FOUND",
+            targetId: op.anchorBlockId,
+            message: `未找到锚点块 ${op.anchorBlockId}`,
+            reason: "anchor_not_found",
+          },
+        };
+      }
+      insertPos = op.position === "before" ? anchor.pos : anchor.pos + anchor.node.nodeSize;
+    }
+    const built = buildBlockNodeFromSpec(
+      schema,
+      {
+        nodeType: "visualBlock",
+        kind: op.kind,
+        spec: op.spec,
+        alt: op.alt,
+        width: op.width,
+        textAlign: op.textAlign,
+        blockId: op.blockId,
+        binderImageId: op.binderImageId,
+        _renderedSrc: op._renderedSrc,
+        _renderedWidth: op._renderedWidth,
+        _renderedHeight: op._renderedHeight,
+        _fnPlotSpecJson: op._fnPlotSpecJson,
+      },
+      pool,
+    );
+    if (!built.ok) return built;
+    tr.insert(insertPos, built.node);
+    const label = op.alt?.trim() || (op.kind === "abc" ? "五线谱" : op.kind === "functionPlot" ? "函数图像" : op.kind);
+    return {
+      ok: true,
+      tr,
+      affectedBlockIds: [built.primaryBlockId],
+      highlight: {
+        blockId: built.primaryBlockId,
+        op: "object.insert_visual",
+        beforeText: "",
+        afterText: `[${op.kind}: ${label}]`,
+      },
+    };
   }
 
   if (op.op === "object.update") {

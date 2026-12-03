@@ -33,6 +33,8 @@ export {
   type InlineAtomInsertSpec,
   type ParagraphStylePatch,
   type BlockInsertSpec,
+  type UdeVisualKind,
+  type UdeFunctionPlotInputSpec,
   type BlockConvertTarget,
   type TableCellStylePatch,
   type TableFormatPatch,
@@ -112,9 +114,27 @@ export {
   collectUsedIds,
   buildBlockNodeFromSpec,
   applySingleBlockOrObjectOperation,
+  normalizeFunctionPlotInput,
+  UDE_IMPLEMENTED_BLOCK_NODE_TYPES,
+  UDE_IMPLEMENTED_VISUAL_KINDS,
+  type NormalizedFunctionPlotSpec,
   type UsedIdsPool,
   type SingleOpApplyResult,
 } from "./blockAndObjectOps";
+
+export {
+  UDE_IMPLEMENTED_ALL_OPS,
+  registerDynamicUdeDomainSpec,
+  collectUdeCatalogManifest,
+  listDeclaredCatalogOps,
+  getDeclaredBlockNodeTypes,
+  getDeclaredVisualKinds,
+  verifyCatalogMatchesImplementation,
+  syncUdeOpCatalogNow,
+  type UdeCatalogOpEntry,
+  type UdeCatalogDomainEntry,
+  type UdeCatalogManifest,
+} from "./catalogRegistry";
 
 export {
   cloneSideState,

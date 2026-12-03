@@ -3,6 +3,7 @@ import {
   createUniversalStateFromEditor,
   createUniversalStateFromV2Session,
   lintDocxUniversalState,
+  normalizeFunctionPlotInput,
   projectBlocksWithDeltaStyle,
   projectDocumentOverview,
   projectLayoutGeometryFeedback,
@@ -23,12 +24,17 @@ import {
   type TableCellQueryFilter,
   type TableCellQueryHit,
   type UdeCommitResult,
+  type UdeDiagnosticError,
   type UdeLintReport,
+  type UdeOperation,
   type UdeTransactionRequest,
 } from "../docxUde";
+import { rasterizeSvgToPngDataUrl } from "../components/ed/FunctionPlotDialog";
 import { getDocxV2Revision, updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
 import { syncSideDomainsToV2Session } from "../docxUde/adapters";
+import { buildFunctionPlotSvg } from "./edFunctionPlot";
 import { getActiveEditor, getActiveEditorBinding } from "./edLocate";
+import { renderVisualAssetToDataUrl } from "./edVisualRender";
 
 /**
  * @GOV
@@ -114,6 +120,165 @@ export function projectEditorDocxBlocks(
 ): DeltaBlockProjection[] {
   const state = getEditorUdeState(relPath);
   return state ? projectBlocksWithDeltaStyle(state, options) : [];
+}
+
+/**
+ * 异步离屏预渲染 UDE 操作序列中的视觉生成对象（`object.insert_visual` 与 `block.insert` 的 `visualBlock`）：
+ * - `abc`（五线谱）/ `mermaid` / `svg`：调用统一离屏渲染器生成 @2x 高清 PNG data URL；
+ * - `functionPlot`（函数图像）：编译解析式生成坐标系 SVG 并栅格化为 @2x 高清 PNG data URL（无 Canvas 环境回落 SVG data URL）。
+ * 若语法非法（如空谱面、非法函数式、违规 SVG），立即返回结构化 `UdeDiagnosticError` 供模型自纠偏。
+ */
+export async function prepareUdeVisualOperations(
+  operations: readonly UdeOperation[],
+): Promise<{ ok: true; operations: UdeOperation[]; hasVisuals: boolean } | { ok: false; error: UdeDiagnosticError }> {
+  let hasVisuals = false;
+  const nextOps: UdeOperation[] = [];
+
+  const renderSingleVisual = async (
+    kind: unknown,
+    rawSpec: unknown,
+    rawWidth: unknown,
+    existingSrc: unknown,
+  ): Promise<
+    | { ok: true; renderedSrc: string; renderedWidth: number; renderedHeight?: number; fnPlotSpecJson?: string }
+    | { ok: false; error: UdeDiagnosticError }
+  > => {
+    if (typeof existingSrc === "string" && existingSrc.startsWith("data:image/")) {
+      const w = typeof rawWidth === "number" ? rawWidth : Number.parseFloat(String(rawWidth ?? "480")) || 480;
+      return { ok: true, renderedSrc: existingSrc, renderedWidth: Math.round(w) };
+    }
+    const widthNum = typeof rawWidth === "number"
+      ? rawWidth
+      : (typeof rawWidth === "string" && rawWidth.trim() ? Number.parseFloat(rawWidth) : NaN);
+    const targetWidth = Number.isFinite(widthNum) ? Math.max(120, Math.min(640, Math.round(widthNum))) : 480;
+
+    if (kind === "functionPlot") {
+      const normalized = normalizeFunctionPlotInput(rawSpec as string);
+      if (!normalized.ok) return normalized;
+      try {
+        const targetHeight = Math.round(targetWidth * 0.72);
+        const svg = buildFunctionPlotSvg({
+          expressions: normalized.expressionsList,
+          xMin: Number(normalized.canonical.xMin),
+          xMax: Number(normalized.canonical.xMax),
+          yMin: normalized.canonical.yMin.trim() === "" ? undefined : Number(normalized.canonical.yMin),
+          yMax: normalized.canonical.yMax.trim() === "" ? undefined : Number(normalized.canonical.yMax),
+          width: targetWidth,
+          height: targetHeight,
+          strokeColor: normalized.canonical.strokeColor,
+          strokeWidth: normalized.canonical.strokeWidth,
+          showGrid: normalized.canonical.showGrid,
+          showLegend: Boolean(normalized.canonical.showLegend),
+          equalAspect: Boolean(normalized.canonical.equalAspect),
+          title: normalized.canonical.title,
+        });
+        const png = await rasterizeSvgToPngDataUrl(svg, targetWidth, targetHeight);
+        const fallbackSvgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+        return {
+          ok: true,
+          renderedSrc: png || fallbackSvgUrl,
+          renderedWidth: targetWidth,
+          renderedHeight: targetHeight,
+          fnPlotSpecJson: JSON.stringify(normalized.canonical),
+        };
+      } catch (e) {
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_OPERATION",
+            message: `函数图像渲染失败: ${(e as Error)?.message ?? String(e)}`,
+            reason: "function_plot_render_failed",
+          },
+        };
+      }
+    }
+
+    if (kind === "abc" || kind === "mermaid" || kind === "svg") {
+      if (typeof rawSpec !== "string" || !rawSpec.trim()) {
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_OPERATION",
+            message: `${kind} 视觉对象必须提供非空源码字符串 spec`,
+            reason: "empty_visual_spec",
+          },
+        };
+      }
+      try {
+        const res = await renderVisualAssetToDataUrl(kind, rawSpec.trim(), { width: targetWidth });
+        if (!res.ok) {
+          return {
+            ok: false,
+            error: {
+              code: "INVALID_OPERATION",
+              message: `${kind} 离屏渲染失败: ${res.message || "未知渲染错误"}`,
+              reason: "visual_render_failed",
+            },
+          };
+        }
+        return {
+          ok: true,
+          renderedSrc: res.dataUrl,
+          renderedWidth: res.width || targetWidth,
+          renderedHeight: res.height || undefined,
+        };
+      } catch (e) {
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_OPERATION",
+            message: `${kind} 离屏渲染失败: ${(e as Error)?.message ?? String(e)}`,
+            reason: "visual_render_failed",
+          },
+        };
+      }
+    }
+
+    return {
+      ok: false,
+      error: {
+        code: "INVALID_OPERATION",
+        message: `未知视觉对象类型 "${String(kind)}"，可选: abc, functionPlot, mermaid, svg`,
+        reason: "unsupported_visual_kind",
+        availableValues: ["abc", "functionPlot", "mermaid", "svg"],
+      },
+    };
+  };
+
+  for (const op of operations) {
+    if (op.op === "object.insert_visual") {
+      hasVisuals = true;
+      const rendered = await renderSingleVisual(op.kind, op.spec, op.width, op._renderedSrc);
+      if (!rendered.ok) return rendered;
+      nextOps.push({
+        ...op,
+        _renderedSrc: rendered.renderedSrc,
+        _renderedWidth: rendered.renderedWidth,
+        ...(rendered.renderedHeight ? { _renderedHeight: rendered.renderedHeight } : {}),
+        ...(rendered.fnPlotSpecJson ? { _fnPlotSpecJson: rendered.fnPlotSpecJson } : {}),
+      });
+      continue;
+    }
+    if (op.op === "block.insert" && op.spec?.nodeType === "visualBlock") {
+      hasVisuals = true;
+      const rendered = await renderSingleVisual(op.spec.kind, op.spec.spec, op.spec.width, op.spec._renderedSrc);
+      if (!rendered.ok) return rendered;
+      nextOps.push({
+        ...op,
+        spec: {
+          ...op.spec,
+          _renderedSrc: rendered.renderedSrc,
+          _renderedWidth: rendered.renderedWidth,
+          ...(rendered.renderedHeight ? { _renderedHeight: rendered.renderedHeight } : {}),
+          ...(rendered.fnPlotSpecJson ? { _fnPlotSpecJson: rendered.fnPlotSpecJson } : {}),
+        },
+      });
+      continue;
+    }
+    nextOps.push(op);
+  }
+
+  return { ok: true, operations: nextOps, hasVisuals };
 }
 
 /** 编辑器端统一 DOCX 2.0 15 规则 Linter 入口（支持可选的分页几何反馈联动）。 */

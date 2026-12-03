@@ -312,7 +312,40 @@ export type BlockInsertSpec =
       ooxmlWrap?: "square-left" | "square-right" | "topBottom" | "behind" | "front" | null;
       blockId?: string;
       binderImageId?: string;
+    }
+  | {
+      nodeType: "visualBlock";
+      kind: UdeVisualKind;
+      spec: string | UdeFunctionPlotInputSpec;
+      alt?: string;
+      width?: number | string;
+      textAlign?: "left" | "center" | "right";
+      blockId?: string;
+      binderImageId?: string;
+      /** 由前端离屏渲染桥自动注入，调用方无需手填。 */
+      _renderedSrc?: string;
+      _renderedWidth?: number;
+      _renderedHeight?: number;
+      _fnPlotSpecJson?: string;
     };
+
+/** 编辑器内置离屏视觉渲染引擎类型：五线谱（ABC）、函数图像（坐标系曲线）、Mermaid 图示、安全 SVG。 */
+export type UdeVisualKind = "abc" | "functionPlot" | "mermaid" | "svg";
+
+export interface UdeFunctionPlotInputSpec {
+  /** 函数解析式（多条曲线用换行分隔，如 "x^2 - 2*x - 3\n2*x - 2"）。 */
+  expressions: string;
+  xMin?: number | string;
+  xMax?: number | string;
+  yMin?: number | string;
+  yMax?: number | string;
+  strokeColor?: string;
+  strokeWidth?: number;
+  showGrid?: boolean;
+  showLegend?: boolean;
+  equalAspect?: boolean;
+  title?: string;
+}
 
 export type BlockConvertTarget =
   | { nodeType: "paragraph" }
@@ -423,6 +456,29 @@ export type UdeBlockAndObjectOperation =
       op: "table.format";
       tableId: string;
       format: TableFormatPatch;
+    }
+  | {
+      op: "object.insert_visual";
+      position: "before" | "after" | "append" | "prepend";
+      anchorBlockId?: string;
+      kind: UdeVisualKind;
+      /**
+       * - kind="abc"：标准 ABC 记谱法文本（含 X:/T:/M:/L:/K: 头与音符行）；
+       * - kind="functionPlot"：函数表达式字符串（如 "x^2 - 2*x - 3"）或完整 UdeFunctionPlotInputSpec 对象；
+       * - kind="mermaid"：Mermaid 图源码（flowchart / sequenceDiagram / gantt / stateDiagram 等）；
+       * - kind="svg"：不含 script/外部外链的安全 <svg ...>...</svg> 源码。
+       */
+      spec: string | UdeFunctionPlotInputSpec;
+      alt?: string;
+      width?: number | string;
+      textAlign?: "left" | "center" | "right";
+      blockId?: string;
+      binderImageId?: string;
+      /** 由前端离屏渲染桥自动注入，调用方无需手填。 */
+      _renderedSrc?: string;
+      _renderedWidth?: number;
+      _renderedHeight?: number;
+      _fnPlotSpecJson?: string;
     }
   | {
       op: "object.update";

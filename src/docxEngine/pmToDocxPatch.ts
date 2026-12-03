@@ -764,7 +764,7 @@ async function buildImageRunXml(ctx: PackagePatchContext, imgNode: JSONContent):
   const cy = Math.max(95250, Math.round(heightPx * 9525));
 
   const fnPlotSpec = typeof attrs.fnPlotSpec === "string" && attrs.fnPlotSpec.trim() ? attrs.fnPlotSpec.trim() : null;
-  const visualKind = attrs.visualKind === "mermaid" || attrs.visualKind === "svg" || attrs.visualKind === "chart"
+  const visualKind = attrs.visualKind === "mermaid" || attrs.visualKind === "svg" || attrs.visualKind === "abc" || attrs.visualKind === "chart"
     ? (attrs.visualKind as VisualAssetKind)
     : null;
   const visualSpec = typeof attrs.visualSpec === "string" && attrs.visualSpec.trim() ? attrs.visualSpec : null;
@@ -1646,7 +1646,7 @@ function imageNodeChangedFromOoxml(imgOrig: string, imgNode: JSONContent): boole
   const attrs = imgNode.attrs ?? {};
   if (attrs.ooxmlOriginalXml === null) return true;
   const fnPlotSpec = typeof attrs.fnPlotSpec === "string" && attrs.fnPlotSpec.trim() ? attrs.fnPlotSpec.trim() : null;
-  const visualKind = attrs.visualKind === "mermaid" || attrs.visualKind === "svg" || attrs.visualKind === "chart"
+  const visualKind = attrs.visualKind === "mermaid" || attrs.visualKind === "svg" || attrs.visualKind === "abc" || attrs.visualKind === "chart"
     ? (attrs.visualKind as VisualAssetKind)
     : null;
   const visualSpec = typeof attrs.visualSpec === "string" && attrs.visualSpec.trim() ? attrs.visualSpec : null;

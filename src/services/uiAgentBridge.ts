@@ -26,13 +26,14 @@ import {
   executeEditorUdeTransaction,
   getEditorUdeState,
   lintEditorDocx,
+  prepareUdeVisualOperations,
   projectEditorDocxBlocks,
   projectEditorDocxOverview,
   queryEditorDocxBlocks,
   queryEditorDocxSpans,
   queryEditorDocxTableCells,
 } from "./edUdeBridge";
-import { lintDocxUniversalState } from "../docxUde";
+import { lintDocxUniversalState, syncUdeOpCatalogNow } from "../docxUde";
 import type {
   BlockQueryFilter,
   ProjectBlocksOptions,
@@ -423,8 +424,25 @@ export async function executeUiBridgeRequest(
         && preUdeState?.contentHash
         ? preUdeState.contentHash
         : rawExpectedContentHash || undefined;
+      const preparedVisuals = await prepareUdeVisualOperations(operations);
+      if (!preparedVisuals.ok) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          payload: { diagnostic: preparedVisuals.error },
+          error: {
+            code: `UDE_${preparedVisuals.error.code}`,
+            message: preparedVisuals.error.message,
+            retriable: false,
+            reauth_required: false,
+          },
+          deferredByUserLock: false,
+        };
+      }
+      const effectiveOperations = preparedVisuals.operations;
       const staged = executeEditorUdeTransaction(targetPath, {
-        operations,
+        operations: effectiveOperations,
         expectedRevision,
         expectedContentHash,
         commitMode: dryRun ? "dry_run" : "stage",
@@ -482,6 +500,7 @@ export async function executeUiBridgeRequest(
           ...(dryRun
             ? { lockHint: "dryRun 未修改文档；正式提交请沿用 currentRevision/currentContentHash（或省略乐观锁字段），勿传 postEditContentHash。" }
             : {}),
+          ...(preparedVisuals.hasVisuals ? { preparedOperations: effectiveOperations } : {}),
           affectedBlockIds: staged.affectedBlockIds,
           affectedDomains: staged.affectedDomains,
           highlights: staged.highlights,
@@ -571,6 +590,7 @@ export async function startUiAgentBridge(): Promise<void> {
 
     unlisteners.push(...listeners);
     void syncUiActionAvailabilityNow();
+    void syncUdeOpCatalogNow();
   })();
 
   startPromise = task;
