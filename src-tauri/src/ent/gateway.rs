@@ -2149,6 +2149,13 @@ fn model_catalog_cache() -> &'static std::sync::RwLock<Vec<PresetModel>> {
     MODEL_CATALOG_CACHE.get_or_init(|| std::sync::RwLock::new(Vec::new()))
 }
 
+pub fn cached_model_catalog() -> Vec<PresetModel> {
+    model_catalog_cache()
+        .read()
+        .map(|guard| guard.clone())
+        .unwrap_or_default()
+}
+
 pub fn cached_model_descriptor(provider: &str, model: &str) -> Option<PresetModel> {
     let p = provider.trim().to_ascii_lowercase();
     let m = model.trim().to_ascii_lowercase();

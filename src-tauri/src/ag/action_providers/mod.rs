@@ -1595,7 +1595,7 @@ impl ActionProvider for WorkspaceHistoryAndGuidanceProvider {
             ActionDomain::System,
             ActionRuntime::BackendRust,
             SideEffectTier::S0PureRead,
-            "在聊天信息流中弹出极简 API Key 安全配置卡片（配置/接入/更新自定义模型密钥的默认轻量入口，提交后自动测试连通性）。若用户在聊天中误发了明文密钥，严禁读取或代填，须声明已无视并直接递出此卡。",
+            "在聊天信息流中弹出极简 API Key 安全配置卡片（配置/接入/更新自定义模型密钥的默认轻量入口，提交后自动测试连通性）。若不确定目标服务商的最新可用模型 ID，先调用 system.list_models 查询宿主实时模型目录或联网确认官方文档，勿凭记忆猜测。若用户在聊天中误发了明文密钥，严禁读取或代填，须声明已无视并直接递出此卡。",
             &[
                 "byok",
                 "model",
@@ -1622,7 +1622,7 @@ impl ActionProvider for WorkspaceHistoryAndGuidanceProvider {
                     },
                     "model": {
                         "type": "string",
-                        "description": "可选默认模型 ID，未指定时使用该服务商推荐版本"
+                        "description": "可选默认模型 ID；请以 system.list_models 返回的实时目录或官方最新文档为准，未指定时使用该服务商实时目录首选项"
                     },
                     "userPastedKeyInChat": {
                         "type": "boolean",
@@ -1630,11 +1630,14 @@ impl ActionProvider for WorkspaceHistoryAndGuidanceProvider {
                     }
                 }
             }),
-            Some(json!({ "provider": "deepseek", "model": "deepseek-chat" })),
+            Some(json!({ "provider": "deepseek", "model": "deepseek-flash" })),
             None,
             5_000,
         );
-        byok_setup_spec.follow_up_action_ids = vec!["system.byok_test_connection".to_string()];
+        byok_setup_spec.follow_up_action_ids = vec![
+            "system.list_models".to_string(),
+            "system.byok_test_connection".to_string(),
+        ];
         registry.register_s0(
             byok_setup_spec,
             Arc::new(|_handle, params| {
@@ -1644,12 +1647,22 @@ impl ActionProvider for WorkspaceHistoryAndGuidanceProvider {
                     .map(str::trim)
                     .filter(|s| matches!(*s, "deepseek" | "openai" | "anthropic" | "gemini"))
                     .unwrap_or("deepseek");
-                let default_model = match provider {
+                let live_catalog = crate::ent::gateway::cached_model_catalog();
+                let provider_models: Vec<String> = live_catalog
+                    .iter()
+                    .filter(|entry| entry.provider.eq_ignore_ascii_case(provider))
+                    .map(|entry| entry.model.clone())
+                    .collect();
+                let fallback_model = match provider {
                     "openai" => "gpt-4o-mini",
                     "anthropic" => "claude-3-5-haiku-latest",
                     "gemini" => "gemini-2.0-flash",
-                    _ => "deepseek-chat",
+                    _ => "deepseek-flash",
                 };
+                let default_model = provider_models
+                    .first()
+                    .map(String::as_str)
+                    .unwrap_or(fallback_model);
                 let model = params
                     .get("model")
                     .and_then(Value::as_str)
@@ -1660,6 +1673,10 @@ impl ActionProvider for WorkspaceHistoryAndGuidanceProvider {
                     .get("userPastedKeyInChat")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
+                let catalog_mismatch = !provider_models.is_empty()
+                    && !provider_models
+                        .iter()
+                        .any(|m| m.eq_ignore_ascii_case(model));
                 Ok(json!({
                     "interactiveCard": {
                         "kind": "byok_setup",
@@ -1672,8 +1689,57 @@ impl ActionProvider for WorkspaceHistoryAndGuidanceProvider {
                             "密钥将直接加密上送至服务端并立即测试连通性，不会进入聊天记录或发给任何对话模型。"
                         }
                     },
-                    "message": format!("已在对话中呈现安全配置卡片（默认：{provider} / {model}），等待用户输入密钥并完成连通性验证。")
+                    "availableModels": provider_models,
+                    "catalogMismatch": catalog_mismatch,
+                    "message": if catalog_mismatch {
+                        format!("已在对话中呈现安全配置卡片（默认：{provider} / {model}），但该模型 ID 不在当前宿主实时目录中（可用：{provider_models:?}），请核对后重新选择或确认自定义模型 ID。")
+                    } else {
+                        format!("已在对话中呈现安全配置卡片（默认：{provider} / {model}），等待用户输入密钥并完成连通性验证。")
+                    }
                 }))
+            }),
+        )?;
+
+        // 4a-2. 只读实时模型目录查询（供 Agent 在配置 BYOK 或回答模型能力前查询当前宿主实时支持的模型 ID）
+        registry.register_s0(
+            make_spec(
+                "system.list_models",
+                ActionDomain::System,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "只读查询 Binder 当前网关实时支持的模型目录（含 provider、model ID、label 与能力元数据），在配置模型或确认模型版本号前优先调用。",
+                &[
+                    "list_models",
+                    "models",
+                    "catalog",
+                    "模型列表",
+                    "模型目录",
+                    "可用模型",
+                    "可选模型",
+                    "模型版本",
+                    "model id",
+                ],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "provider": {
+                            "type": "string",
+                            "enum": ["deepseek", "openai", "anthropic", "gemini"],
+                            "description": "可选，仅筛选指定服务商的模型列表"
+                        }
+                    }
+                }),
+                Some(json!({ "provider": "deepseek" })),
+                None,
+                8_000,
+            ),
+            Arc::new(|_handle, _params| {
+                Err(IpcError::new(
+                    "ACTION_ASYNC_ROUTE_REQUIRED",
+                    "system.list_models 须经异步动作路由器执行",
+                    false,
+                    false,
+                ))
             }),
         )?;
 

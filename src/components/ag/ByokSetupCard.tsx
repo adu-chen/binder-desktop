@@ -9,11 +9,28 @@ import {
 } from "../../services/agAssistService";
 
 const PROVIDER_DEFAULTS: Record<string, { label: string; model: string }> = {
-  deepseek: { label: "DeepSeek", model: "deepseek-chat" },
+  deepseek: { label: "DeepSeek", model: "deepseek-flash" },
   openai: { label: "OpenAI", model: "gpt-4o-mini" },
   anthropic: { label: "Anthropic", model: "claude-3-5-haiku-latest" },
   gemini: { label: "Gemini", model: "gemini-2.0-flash" },
 };
+
+function liveModelsForProvider(provider: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of modelStore.getSnapshot().models) {
+    if (entry.provider === provider && entry.model && !seen.has(entry.model)) {
+      seen.add(entry.model);
+      out.push(entry.model);
+    }
+  }
+  return out;
+}
+
+function defaultModelForProvider(provider: string): string {
+  const live = liveModelsForProvider(provider);
+  return live[0] ?? PROVIDER_DEFAULTS[provider]?.model ?? "deepseek-flash";
+}
 
 const PROVIDER_OPTIONS = Object.keys(PROVIDER_DEFAULTS);
 
@@ -83,7 +100,7 @@ export const ByokSetupCard = memo(function ByokSetupCard({
 }) {
   const [provider, setProvider] = useState(card.defaultProvider || "deepseek");
   const [model, setModel] = useState(
-    card.defaultModel || PROVIDER_DEFAULTS[card.defaultProvider]?.model || "deepseek-chat",
+    card.defaultModel || defaultModelForProvider(card.defaultProvider || "deepseek"),
   );
   const [apiKey, setApiKey] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -92,6 +109,7 @@ export const ByokSetupCard = memo(function ByokSetupCard({
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
 
   const providerMeta = PROVIDER_DEFAULTS[provider] ?? PROVIDER_DEFAULTS.deepseek;
+  const liveProviderModels = liveModelsForProvider(provider);
 
   const handleKeyChange = (val: string) => {
     setApiKey(val);
@@ -99,14 +117,14 @@ export const ByokSetupCard = memo(function ByokSetupCard({
       const inferred = inferUniqueProviderFromKey(val);
       if (inferred && inferred !== provider) {
         setProvider(inferred);
-        setModel(PROVIDER_DEFAULTS[inferred].model);
+        setModel(defaultModelForProvider(inferred));
       }
     }
   };
 
   const handleProviderChange = (nextProvider: string) => {
     setProvider(nextProvider);
-    setModel(PROVIDER_DEFAULTS[nextProvider]?.model ?? "");
+    setModel(defaultModelForProvider(nextProvider));
   };
 
   const handleSubmit = async () => {
@@ -283,10 +301,11 @@ export const ByokSetupCard = memo(function ByokSetupCard({
               <input
                 type="text"
                 aria-label="模型名称"
+                list={`byok-models-${provider}`}
                 value={model}
                 disabled={phase === "testing"}
                 onChange={(e) => setModel(e.target.value)}
-                placeholder="模型 ID（如 deepseek-chat）"
+                placeholder={`模型 ID（如 ${defaultModelForProvider(provider)}）`}
                 style={{
                   flex: 1,
                   minWidth: 140,
@@ -296,6 +315,13 @@ export const ByokSetupCard = memo(function ByokSetupCard({
                   fontSize: 12,
                 }}
               />
+              {liveProviderModels.length > 0 && (
+                <datalist id={`byok-models-${provider}`}>
+                  {liveProviderModels.map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+              )}
             </div>
           )}
         </>

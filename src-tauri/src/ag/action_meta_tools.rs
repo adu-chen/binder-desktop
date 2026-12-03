@@ -413,7 +413,45 @@ pub async fn exec_invoke_action<R: tauri::Runtime>(
         },
         PolicyDecision::DirectExec => match registered.spec.runtime {
             ActionRuntime::BackendRust => {
-                if action_id == "system.byok_test_connection" {
+                if action_id == "system.list_models" {
+                    let provider_filter = params
+                        .get("provider")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty());
+                    let (models, source) = match crate::ent::gateway::fetch_models().await {
+                        Ok(list) => (list, "gateway_live"),
+                        Err(_) => (crate::ent::gateway::cached_model_catalog(), "cached"),
+                    };
+                    let filtered: Vec<Value> = models
+                        .into_iter()
+                        .filter(|m| {
+                            provider_filter
+                                .map(|p| m.provider.eq_ignore_ascii_case(p))
+                                .unwrap_or(true)
+                        })
+                        .map(|m| {
+                            json!({
+                                "provider": m.provider,
+                                "model": m.model,
+                                "label": m.label,
+                            })
+                        })
+                        .collect();
+                    let count = filtered.len();
+                    ActionInvokeResult {
+                        action_id: action_id.to_string(),
+                        ok: true,
+                        outcome_kind: ActionOutcomeKind::Executed,
+                        payload: Some(json!({
+                            "policyBranch": "direct_exec",
+                            "source": source,
+                            "count": count,
+                            "models": filtered,
+                        })),
+                        error: None,
+                    }
+                } else if action_id == "system.byok_test_connection" {
                     let provider = params
                         .get("provider")
                         .and_then(Value::as_str)
