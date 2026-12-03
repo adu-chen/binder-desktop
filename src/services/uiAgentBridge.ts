@@ -18,14 +18,16 @@ import {
 import {
   executeUiCommand,
   isAllowedUiModal,
+  showUiAgentToast,
   syncUiActionAvailabilityNow,
   triggerUiSpotlight,
 } from "./uiCommandRegistry";
 import { isUserInteracting } from "./uiInteractionLock";
-import { ensureHeadlessSession } from "./edService";
+import { ensureHeadlessSession, openDocument } from "./edService";
 import { isNativeDocxPreview } from "./docService";
 import { nativeDocxDraftPath } from "./edDraft";
 import { edStore } from "../store/edStore";
+import { tabsStore } from "../store/tabsStore";
 import {
   executeEditorUdeTransaction,
   extractActiveEditorLayoutMetrics,
@@ -189,24 +191,11 @@ export async function executeUiBridgeRequest(
 
     if (req.op === "capture_visual") {
       const relPath =
-        typeof req.args?.relPath === "string" ? req.args.relPath : null;
-      const targetCheck = checkLayoutAuditTargetActive(relPath);
-      if (!targetCheck.ok) {
-        return {
-          callId: req.callId,
-          turnId: req.turnId,
-          ok: false,
-          error: {
-            code: "UI_CAPTURE_TARGET_NOT_ACTIVE",
-            message:
-              targetCheck.reason ??
-              "目标文档未处于激活渲染状态，拒绝跨文档视觉截图",
-            retriable: false,
-            reauth_required: false,
-          },
-          deferredByUserLock: false,
-        };
-      }
+        typeof req.args?.relPath === "string" && req.args.relPath.trim()
+          ? req.args.relPath.trim()
+          : null;
+      const autoOpen = req.args?.autoOpen === true;
+      const restoreTab = req.args?.restoreTab === true;
       const rawKind = typeof req.args?.targetKind === "string" ? req.args.targetKind : "page";
       const targetKind = (
         ["page", "slide", "block", "selection", "diff_preview", "workbench"].includes(rawKind)
@@ -219,15 +208,104 @@ export async function executeUiBridgeRequest(
         typeof req.args?.blockId === "string" && req.args.blockId.trim()
           ? req.args.blockId.trim()
           : undefined;
-      const captured = await captureVisualTarget({ targetKind, pageIndex, blockId });
-      cacheVisualCapturePreview(req.callId, captured);
-      return {
-        callId: req.callId,
-        turnId: req.turnId,
-        ok: true,
-        payload: captured,
-        deferredByUserLock: false,
-      };
+
+      const targetCheck = checkLayoutAuditTargetActive(relPath);
+      let prevActiveTabId: string | null = null;
+      let autoSwitched = false;
+
+      if (!targetCheck.ok) {
+        if (!autoOpen || !relPath) {
+          return {
+            callId: req.callId,
+            turnId: req.turnId,
+            ok: false,
+            error: {
+              code: "UI_CAPTURE_TARGET_NOT_ACTIVE",
+              message:
+                targetCheck.reason ??
+                "目标文档未处于激活渲染状态，拒绝跨文档视觉截图",
+              retriable: false,
+              reauth_required: false,
+            },
+            deferredByUserLock: false,
+          };
+        }
+
+        // 方案 A：自动切换/打开目标文档并等待首帧渲染就绪，再执行视觉截图（支持截完可选切回原标签）
+        const tabsSnap = tabsStore.getSnapshot();
+        prevActiveTabId = tabsSnap.activeTabId;
+        const norm = (p: string) => p.trim().replace(/\\/g, "/").replace(/^(?:\.\/|\/)+/, "");
+        const targetNorm = norm(relPath);
+        const existingTab = tabsSnap.tabs.find((t) => norm(t.path) === targetNorm);
+        if (existingTab) {
+          tabsStore.activate(existingTab.id);
+          showUiAgentToast(`Agent 已切换到「${relPath}」以查看渲染画面`);
+        } else {
+          const lower = relPath.toLowerCase();
+          const isPreviewOnly =
+            lower.endsWith(".pdf") ||
+            lower.endsWith(".png") ||
+            lower.endsWith(".jpg") ||
+            lower.endsWith(".jpeg") ||
+            lower.endsWith(".webp") ||
+            lower.endsWith(".gif");
+          if (isPreviewOnly) {
+            tabsStore.openPreview(relPath);
+          } else {
+            tabsStore.openDoc(relPath);
+            const sess = edStore.getSnapshot().sessions[relPath];
+            if (!sess || sess.isHeadless) {
+              await openDocument(relPath).catch(() => {});
+            }
+          }
+          showUiAgentToast(`Agent 已打开「${relPath}」以查看渲染画面`);
+        }
+        autoSwitched = true;
+
+        // 等待目标标签对应的文档画布首帧挂载与渲染就绪（上限 2400ms，避免截到空白加载帧）
+        const deadline = Date.now() + 2400;
+        while (Date.now() < deadline) {
+          const readyCheck = checkLayoutAuditTargetActive(relPath);
+          const hasDomSurface =
+            typeof document !== "undefined" &&
+            (blockId
+              ? Boolean(
+                  document.querySelector(
+                    `[data-block-id="${typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(blockId) : blockId.replace(/"/g, '\\"')}"]`,
+                  ),
+                )
+              : Boolean(
+                  document.querySelector(".editor-paper .ProseMirror, .ed-canvas, .ProseMirror, .prv-panel, .pptx-slide-canvas"),
+                ));
+          if (readyCheck.ok && hasDomSurface) break;
+          await new Promise((resolve) => setTimeout(resolve, 60));
+        }
+        if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+          await new Promise<void>((resolve) =>
+            window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())),
+          );
+        }
+      }
+
+      try {
+        const captured = await captureVisualTarget({ targetKind, pageIndex, blockId });
+        cacheVisualCapturePreview(req.callId, captured);
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: true,
+          payload: {
+            ...captured,
+            autoOpened: autoSwitched,
+            restoredPreviousTab: Boolean(autoSwitched && restoreTab && prevActiveTabId),
+          },
+          deferredByUserLock: false,
+        };
+      } finally {
+        if (autoSwitched && restoreTab && prevActiveTabId) {
+          tabsStore.activate(prevActiveTabId);
+        }
+      }
     }
 
     if (req.op === "exec_command") {

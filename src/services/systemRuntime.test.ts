@@ -679,6 +679,36 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+
+    // 方案 A：autoOpen=true 自动切到非当前已打开标签并截图，restoreTab=true 截完自动切回原标签
+    edStore.loadDoc("docs/bg.docx", "后台文档", 1);
+    tabsStore.openDoc("docs/bg.docx");
+    tabsStore.openDoc("docs/active.docx");
+    const activeTabBefore = tabsStore.getSnapshot().activeTabId;
+    const bgCanvasHost = doc.createElement("div");
+    bgCanvasHost.className = "ed-canvas";
+    const bgCanvas = doc.createElement("canvas");
+    bgCanvas.width = 400;
+    bgCanvas.height = 240;
+    bgCanvas.toDataURL = () => "data:image/png;base64,iVBORw0KGgo=";
+    bgCanvasHost.appendChild(bgCanvas);
+    doc.body.appendChild(bgCanvasHost);
+    try {
+      const autoCap = await executeUiBridgeRequest({
+        callId: "c-cap-auto-open",
+        turnId: "t-1",
+        op: "capture_visual",
+        args: { targetKind: "page", relPath: "docs/bg.docx", autoOpen: true, restoreTab: true },
+        timeoutMs: 5000,
+        issuedAt: 1,
+      });
+      expect(autoCap.ok).toBe(true);
+      expect((autoCap.payload as { autoOpened?: boolean }).autoOpened).toBe(true);
+      expect((autoCap.payload as { restoredPreviousTab?: boolean }).restoredPreviousTab).toBe(true);
+      expect(tabsStore.getSnapshot().activeTabId).toBe(activeTabBefore);
+    } finally {
+      bgCanvasHost.remove();
+    }
   });
 
   // covers: BR-SYS-VERIFY-003

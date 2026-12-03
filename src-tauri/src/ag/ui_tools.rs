@@ -285,6 +285,14 @@ pub async fn exec_ui_capture_visual<R: tauri::Runtime>(
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty());
+    let auto_open = params
+        .get("auto_open")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let restore_tab = params
+        .get("restore_tab")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
 
     let req = UiBridgeRequestV1::new(
         call_id,
@@ -295,6 +303,8 @@ pub async fn exec_ui_capture_visual<R: tauri::Runtime>(
             "pageIndex": page_index,
             "blockId": block_id,
             "relPath": rel_path,
+            "autoOpen": auto_open,
+            "restoreTab": restore_tab,
         }),
         VISUAL_CAPTURE_TIMEOUT_MS,
     );

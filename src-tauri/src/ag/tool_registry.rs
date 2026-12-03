@@ -2406,7 +2406,7 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "ui_capture_visual",
-                "description": "按需捕获 Binder 应用内局部真实渲染视觉截图（L3，支持按 block_id 精截单个图片/地图/图表块，或截目标页/幻灯片/选区/Diff 预览，≤ 4 MiB，零系统录屏权限）：凡核对图片、地图、图表、颜色或用户要求“你再看/看看效果”时必须优先调用本工具实看像素画面，严禁仅凭文本标签脑补画面；纯文本模型自动降级返回 visual_attached=false。",
+                "description": "按需捕获 Binder 应用内局部真实渲染视觉截图（L3，支持按 block_id 精截单个图片/地图/图表块，或截目标页/幻灯片/选区/Diff 预览，≤ 4 MiB，零系统录屏权限）：支持传 rel_path 对非当前标签或未打开文档自动切换/打开并等待渲染就绪后截图（auto_open 默认 true，如需截完切回原标签可传 restore_tab=true）。凡核对图片、地图、图表、颜色或用户要求“你再看/看看效果”时必须优先调用本工具实看像素画面，严禁仅凭文本标签脑补画面；纯文本模型自动降级返回 visual_attached=false。",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -2417,7 +2417,9 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
                         },
                         "block_id": { "type": "string", "description": "可选目标块 ID（如 b_x_0E3F3364），传入时精确截取该块真实渲染像素" },
                         "page_index": { "type": "integer", "description": "可选目标页码/幻灯片编号（1-based）" },
-                        "rel_path": { "type": "string", "description": "可选目标文档相对路径" }
+                        "rel_path": { "type": "string", "description": "可选目标文档相对路径；非当前标签或未打开时将自动打开/切换后截图" },
+                        "auto_open": { "type": "boolean", "description": "目标文档未激活时是否自动打开/切换并等待渲染就绪，默认 true" },
+                        "restore_tab": { "type": "boolean", "description": "自动切换后截完是否切回原激活标签，默认 false" }
                     },
                     "required": [],
                     "additionalProperties": false
