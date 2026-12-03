@@ -719,6 +719,9 @@ pub fn run() {
             let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
             dispatch,
             ag_start_turn,
+            ag::attachments::ag_stage_attachment,
+            ag::attachments::ag_unstage_attachment,
+            ag::attachments::ag_probe_model_capabilities,
             ag::turn_runtime::ag_supply_context,
             ag_cancel_turn,
             ag::turn_control::ag_steer_turn,

@@ -167,7 +167,6 @@ pub(super) fn resolve_capability_grant_v2(
             "compute_math",
             "compute_stats",
             "present_deliverables",
-            "check_document",
             "ui_get_snapshot",
             "ui_audit_layout",
             "ui_capture_visual",
@@ -185,17 +184,15 @@ pub(super) fn resolve_capability_grant_v2(
                 "propose_edit",
                 "propose_workbook_ops",
                 "edit_blocked",
-                "list_tables",
-                "list_images",
-                "import_image_asset",
             ]);
-            // G-3: 除当前打开 BDocx 外，若本轮显式目标列表包含 .docx 文件，同样将 UDE 3 原语纳入 PromptManifest（不影响空工作区 L1 15 工具预算）
-            let has_docx_target = factors.active_bdocx
-                || explicit_edit_targets
-                    .iter()
-                    .any(|p| p.to_ascii_lowercase().ends_with(".docx"));
-            if has_docx_target {
-                allowed_tools.extend(["docx_op_catalog", "docx_inspect", "docx_edit"]);
+            // DOCX 2.0 UDE 三原语常驻 L1（与 propose_edit 同级），保持跨 .md/.docx L1 KV-Cache 字节不变性。
+            allowed_tools.extend(["docx_op_catalog", "docx_inspect", "docx_edit"]);
+            // WP-HTML-3: 仅当本轮显式目标包含 .html/.htm 时将 HTML-UDE 3 原语纳入 PromptManifest（保护 L1 KV-Cache 预算）
+            let has_html_target = explicit_edit_targets
+                .iter()
+                .any(|p| super::html_ude_tools::is_html_target_path(p));
+            if has_html_target {
+                allowed_tools.extend(["html_op_catalog", "html_inspect", "html_edit"]);
             }
         }
     } else {
@@ -208,16 +205,10 @@ pub(super) fn resolve_capability_grant_v2(
                 "docx_op_catalog",
                 "docx_inspect",
                 "docx_edit",
+                "html_op_catalog",
+                "html_inspect",
+                "html_edit",
             ]);
-        }
-        if runtime_is_active && factors.active_bdocx && factors.table_ops_available {
-            allowed_tools.push("list_tables");
-        }
-        if runtime_is_active && factors.active_bdocx && factors.image_ops_available {
-            allowed_tools.push("list_images");
-        }
-        if runtime_is_active && factors.active_bdocx && factors.image_ops_available {
-            allowed_tools.push("import_image_asset");
         }
     }
     allowed_tools.retain(|tool| is_registered(tool));
@@ -902,23 +893,32 @@ pub fn validate_requested_tool_for_grant(
         if name == "propose_workbook_ops"
             && params
                 .get("patches")
+                .or_else(|| params.get("operations"))
                 .and_then(|value| value.as_array())
                 .map(|a| a.is_empty())
                 .unwrap_or(true)
         {
-            return ToolDecision::Reject("propose_workbook_ops 缺少非空 patches 数组".to_string());
+            return ToolDecision::Reject("propose_workbook_ops 缺少非空 patches/operations 数组".to_string());
         }
     }
     if name == "read_image" {
-        let raw = params
-            .get("path")
+        let attachment_id = params
+            .get("attachmentId")
+            .or_else(|| params.get("attachment_id"))
             .and_then(|value| value.as_str())
-            .unwrap_or("");
-        if raw.trim().is_empty() {
-            return ToolDecision::Reject("read_image 缺少 path 参数".to_string());
-        }
-        if let Err(reason) = normalize_workspace_path(raw) {
-            return ToolDecision::Reject(reason);
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if attachment_id.is_none() {
+            let raw = params
+                .get("path")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
+            if raw.trim().is_empty() {
+                return ToolDecision::Reject("read_image 缺少 path 或 attachmentId 参数".to_string());
+            }
+            if let Err(reason) = normalize_workspace_path(raw) {
+                return ToolDecision::Reject(reason);
+            }
         }
     }
     if name == "propose_format_convert" {
@@ -1007,15 +1007,23 @@ pub fn validate_requested_tool_for_grant(
         }
     }
     if name == "import_image_asset" {
-        let source_path = params
-            .get("source_path")
+        let attachment_id = params
+            .get("attachmentId")
+            .or_else(|| params.get("attachment_id"))
             .and_then(|value| value.as_str())
-            .unwrap_or("");
-        if let Err(reason) = normalize_workspace_path(source_path) {
-            return ToolDecision::Reject(reason);
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if attachment_id.is_none() {
+            let source_path = params
+                .get("source_path")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
+            if let Err(reason) = normalize_workspace_path(source_path) {
+                return ToolDecision::Reject(reason);
+            }
         }
     }
-    if matches!(name, "docx_inspect" | "docx_edit") {
+    if matches!(name, "docx_inspect" | "docx_edit" | "html_inspect" | "html_edit") {
         // G-9: 统一经过 normalize_workspace_path 拦截路径穿越（../）、绝对路径、空字符与非法路径
         let rel_path = params
             .get("relPath")
@@ -1060,6 +1068,7 @@ pub fn validate_requested_tool_for_grant(
                         | "rename_resource"
                         | "move_resource"
                         | "delete_resource"
+                        | "import_attachment"
                 )
             ) || !matches!(resource_kind, Some("file" | "folder"))
             {
@@ -1067,13 +1076,37 @@ pub fn validate_requested_tool_for_grant(
                     "WorkspaceOperation 的 kind 或 resourceKind 无效".to_string(),
                 );
             }
+            if kind == Some("import_attachment") {
+                if resource_kind != Some("file") {
+                    return ToolDecision::Reject(
+                        "import_attachment 的 resourceKind 必须为 file".to_string(),
+                    );
+                }
+                let att_id = operation
+                    .get("attachmentId")
+                    .or_else(|| operation.get("attachment_id"))
+                    .and_then(|value| value.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                if att_id.is_none() {
+                    return ToolDecision::Reject(
+                        "import_attachment 缺少必需的 attachmentId".to_string(),
+                    );
+                }
+            }
             let requires_source = matches!(
                 kind,
                 Some("rename_resource" | "move_resource" | "delete_resource")
             );
             let requires_target = matches!(
                 kind,
-                Some("create_document" | "create_folder" | "rename_resource" | "move_resource")
+                Some(
+                    "create_document"
+                        | "create_folder"
+                        | "rename_resource"
+                        | "move_resource"
+                        | "import_attachment"
+                )
             );
             if requires_source
                 && !operation
@@ -1527,7 +1560,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 5_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
-        defer_loading: true,
+        defer_loading: false,
     },
     ToolDef {
         name: "docx_inspect",
@@ -1536,10 +1569,37 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
-        defer_loading: true,
+        defer_loading: false,
     },
     ToolDef {
         name: "docx_edit",
+        permission: ToolPermission::WriteIntent,
+        capability_id: "document_edit",
+        requires_fresh_host_context: false,
+        timeout_ms: 15_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::EditDiff,
+        defer_loading: false,
+    },
+    ToolDef {
+        name: "html_op_catalog",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "document_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 5_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: true,
+    },
+    ToolDef {
+        name: "html_inspect",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "document_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 15_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: true,
+    },
+    ToolDef {
+        name: "html_edit",
         permission: ToolPermission::WriteIntent,
         capability_id: "document_edit",
         requires_fresh_host_context: false,
@@ -1595,6 +1655,9 @@ pub fn is_parallel_read_prefetch_safe(name: &str) -> bool {
                 | "docx_op_catalog"
                 | "docx_inspect"
                 | "docx_edit"
+                | "html_op_catalog"
+                | "html_inspect"
+                | "html_edit"
         )
 }
 
@@ -1766,9 +1829,10 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
                             "items": {
                                 "type": "object",
                                 "properties": {
-                                    "kind": { "type": "string", "enum": ["create_document", "create_folder", "rename_resource", "move_resource", "delete_resource"] },
+                                    "kind": { "type": "string", "enum": ["create_document", "create_folder", "rename_resource", "move_resource", "delete_resource", "import_attachment"] },
                                     "sourcePath": { "type": "string", "description": "删除/重命名/移动的源资源相对路径" },
-                                    "targetPath": { "type": "string", "description": "创建/重命名/移动的目标资源相对路径" },
+                                    "targetPath": { "type": "string", "description": "创建/重命名/移动/保存附件的目标资源相对路径" },
+                                    "attachmentId": { "type": "string", "description": "import_attachment 必填：用户本会话暂存附件句柄（att_...）" },
                                     "resourceKind": { "type": "string", "enum": ["file", "folder"] },
                                     "recursive": { "type": "boolean", "description": "删除目录时是否递归" }
                                 },
@@ -1789,13 +1853,14 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "import_image_asset",
-                "description": "把 workspace 内尚未位于受控 imageRoots 的 PNG/JPEG 复制到项目图片导入目录，返回 assetId/sourcePath/sourceHash。源文件保持不变。需要插入普通项目图片但 list_images 未暴露该文件时调用，随后重新调用 list_images 并用 image_ops 提案。",
+                "description": "把 workspace 内图片（source_path）或用户本会话暂存图片附件（attachmentId）复制到受控项目图片导入目录，返回 assetId/sourcePath/sourceHash。源文件/暂存附件保持不变。随后可用返回的 assetId/sourcePath/sourceHash 提出 image_ops(insert_image) 提案。",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "source_path": { "type": "string", "description": "待复制图片的 workspace 相对路径；不得传绝对或越界路径" }
+                        "source_path": { "type": "string", "description": "待复制图片的 workspace 相对路径；与 attachmentId 二选一" },
+                        "attachmentId": { "type": "string", "description": "用户本会话暂存图片附件句柄（att_...）；与 source_path 二选一" }
                     },
-                    "required": ["source_path"]
+                    "required": []
                 }
             }
         },
@@ -2151,13 +2216,14 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "read_image",
-                "description": "只读查看当前工作区内的 PNG / JPEG / WebP 图片（≤ 4 MiB）：支持视觉的模型会同时获得图片像素用于识别图表、截图与插图内容；纯文本模型返回真实尺寸与元信息并明示未附带像素（data-only，不修改图片）。",
+                "description": "只读查看当前工作区图片（path）或本会话暂存图片附件（attachmentId，≤ 4 MiB）：支持视觉的模型会同时获得图片像素用于识别或跨轮重查；纯文本模型返回真实尺寸与元信息（data-only，不修改图片）。",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "path": { "type": "string", "description": "工作区内图片相对路径（PNG/JPEG/WebP）" }
+                        "path": { "type": "string", "description": "工作区内图片相对路径（PNG/JPEG/WebP）；与 attachmentId 二选一" },
+                        "attachmentId": { "type": "string", "description": "本会话暂存图片附件句柄（att_...）；与 path 二选一" }
                     },
-                    "required": ["path"],
+                    "required": [],
                     "additionalProperties": false
                 }
             }
@@ -2400,6 +2466,9 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
         arr.push(super::docx_ude_tools::docx_op_catalog_definition_json());
         arr.push(super::docx_ude_tools::docx_inspect_definition_json());
         arr.push(super::docx_ude_tools::docx_edit_definition_json());
+        arr.push(super::html_ude_tools::html_op_catalog_definition_json());
+        arr.push(super::html_ude_tools::html_inspect_definition_json());
+        arr.push(super::html_ude_tools::html_edit_definition_json());
     }
     defs
 }
@@ -2415,7 +2484,7 @@ fn propose_edit_definition_json(
         "type": "function",
         "function": {
             "name": "propose_edit",
-            "description": "对非 DOCX 文档（.md/.txt/.html）生成修改建议，或对 DOCX 导入已有本地图片资产（不直接写盘；成功只表示建议卡已生成）。【路由规则】目标为 .docx / .draft.docx 的内容、对象与版式修改，统一优先调用 docx_inspect + docx_op_catalog + docx_edit（按需查目录，支持无界面后台编辑），不要退回 propose_edit。非 DOCX 纯文本局部改用 replace_block；富文档改内容用 block_ops，改样式用 style_ops；导入外部图片用 list_images + image_ops。长文按章节拆成 6–8 块/批。",
+            "description": "对 .md / .txt 文档与演示文稿生成修改建议（不直接写盘；成功只表示建议卡已生成）。纯文本局部修改用 replace_block；整篇重写用 replace_document；块级结构修改用 block_ops；样式修改用 style_ops；演示文稿局部修改用 slide_ops。长文按章节拆成 6–8 块/批。",
             "parameters": propose_edit_parameters
         }
     });
@@ -2821,10 +2890,18 @@ pub fn tool_definitions_json_for_grant(
                     }
                     // WP-AE-11（BR-AG-DATA-018）：PromptManifest L1 只暴露核心常驻原语（defer_loading == false），
                     // 长尾工具移出 L1 由 discover_actions / invoke_action 按需发现；执行期仍保留完整兼容授权。
-                    // UDE 三原语仅在 active_bdocx==true 时进入 PromptManifest，不影响空工作区 L1 预算。
-                    let is_active_docx_ude = matches!(name, "docx_op_catalog" | "docx_inspect" | "docx_edit");
+                    // DOCX/HTML UDE 三原语仅在目标匹配时进入 PromptManifest，不影响空工作区 L1 预算。
+                    let is_active_ude = matches!(
+                        name,
+                        "docx_op_catalog"
+                            | "docx_inspect"
+                            | "docx_edit"
+                            | "html_op_catalog"
+                            | "html_inspect"
+                            | "html_edit"
+                    );
                     if grant.is_prompt_manifest()
-                        && !is_active_docx_ude
+                        && !is_active_ude
                         && lookup(name).is_some_and(|tool| tool.defer_loading)
                     {
                         return false;
@@ -3029,7 +3106,17 @@ mod tests {
         let expected_l1_names = plain
             .allowed_tools
             .iter()
-            .filter(|name| !lookup(name).is_some_and(|tool| tool.defer_loading))
+            .filter(|name| {
+                matches!(
+                    name.as_str(),
+                    "docx_op_catalog"
+                        | "docx_inspect"
+                        | "docx_edit"
+                        | "html_op_catalog"
+                        | "html_inspect"
+                        | "html_edit"
+                ) || !lookup(name).is_some_and(|tool| tool.defer_loading)
+            })
             .cloned()
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(names, expected_l1_names);
@@ -4004,8 +4091,13 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!(table.allows("list_tables"));
+        assert!(!table.allows("list_tables"));
         assert!(!table.allows("list_images"));
+        assert!(!table.allows("import_image_asset"));
+        assert!(!table.allows("check_document"));
+        assert!(table.allows("docx_inspect"));
+        assert!(table.allows("docx_op_catalog"));
+        assert!(table.allows("docx_edit"));
 
         let image = execution_grant(
             "turn-format",
@@ -4018,8 +4110,9 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!(image.allows("list_images"));
-        assert!(image.allows("import_image_asset"));
+        assert!(!image.allows("list_images"));
+        assert!(!image.allows("import_image_asset"));
+        assert!(image.allows("docx_edit"));
         assert!(matches!(
             validate_requested_tool_for_grant(
                 "propose_edit",
@@ -4359,7 +4452,10 @@ mod tests {
             &["notes/readme.md".into()],
             CapabilityFactorsV2::default(),
         );
-        assert!(!without_docx.allows("docx_edit"));
+        // DOCX 2.0 UDE 三原语已常驻 L1（恢复跨格式 KV-Cache 字节不变性并消除未打开 .docx 发现盲区）
+        assert!(without_docx.allows("docx_op_catalog"));
+        assert!(without_docx.allows("docx_inspect"));
+        assert!(without_docx.allows("docx_edit"));
 
         let ws_root = std::fs::canonicalize(std::env::temp_dir())
             .unwrap()

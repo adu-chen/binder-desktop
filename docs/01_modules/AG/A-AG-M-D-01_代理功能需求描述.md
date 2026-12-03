@@ -387,6 +387,7 @@ REQ-AG-015 只在本文件声明用户可见需求与验收边界。TaskRun、Ta
 | AG-15 | IMPLEMENTATION_GAP | 需求已收敛，待设计/实现对齐 | ProjectReport 必须由读取证据派生；同一 ProposalBatch 的不连续或可独立裁决块组生成独立 DiffCard。模型强制 `report_project` 与整文档单卡路径须在后续设计/实现 Scope 移除。 |
 | AG-14 | DESIGN_RISK | REQ-AG-016 待设计；REQ-AG-017 已闭合 | 外部内容的可读格式、快照/清除与失败呈现仍待 REF/SYS 联合设计；用户选择记忆的 data-only 消费/隔离已由 BR-AG-STATE-004 映射 REQ-AG-017，不自动写入、检索或注入。 |
 | AG-16 | DESIGN_RISK | G1 已收敛，待 G2 设计 | REQ-AG-019/020 所涉工具 Schema、四档 `CapabilityGrant` 授权矩阵、视觉自检轮次预算上限、Prompt 调用规范及与 SYS 反向 UI 桥的状态机转移，统一归 G2（A-AG-I-P-01 / A-AG-M-T-01 / A-AG-M-S-01 / A-AG-M-T-02）联合 SYS 闭合。 |
+| AG-17 | DESIGN_RISK | G1 已收敛，待 G2 设计 | REQ-AG-023 所涉模型能力目录更新（含 DeepSeek 视觉模型能力位核定与 BYOK 视觉开关）、首轮多模态消息装配与跨回合像素卸载阈值、`attachmentId` 对接 `ImageOperation`（插入文档）与 `WorkspaceOperationPlan`（保存到文件夹）的受控协议，统一归 G2（A-AG-M-T-01 / A-AG-I-P-01 / A-REF-M-T-01 / A-WS-M-T-02 / A-SYS-I-P-01）联合闭合。 |
 
 > 术语：回合、工具调用、局部修改等 AG 主责核心概念在 AG L2 评估注册 TERM；订阅门禁/AI网关/会话
 > 令牌/BYOK透传已由 SYS 注册（TERM-CLOUD-001~004），AG 引用不重注册。
@@ -437,10 +438,46 @@ source_doc: REQ-CORE-016、REQ-CORE-022、2026-11-28 人类确认 AGENT-ACTION-E
 acceptance: L1 常驻工具集收敛至核心原语并保持全回合字节级稳定；`discover_actions` 能在本地毫秒级检索已注册前后端动作并返回完整 Schema、副作用分级、`mounted` 状态与 `guide_only` 导览锚点；`invoke_action` 严格执行 3 条硬门禁与 `S0/S1/S2/S3` 策略裁决，非法参数返回字段级自纠错提示，Prompt Injection 无法诱骗绕过 `Diff Edit` 或 `DecisionRequest`；回合取消后迟到执行回执零副作用。
 -->
 
+<!-- REQ
+req_id: REQ-AG-022
+title: 独立 HTML 原生代理编辑三原语与运行态探针自检闭环
+owner_module: AG
+status: active
+summary: 当活跃 AgentTurn 授权目标集合包含 `.html`/`.htm` 时，按需开放 `html_op_catalog`（按域查询算子规格，保护 L1 KV-Cache）、`html_inspect`（兼容活跃画布与后台无头会话，读取结构大纲、稳定 `sid` 节点、CSS 样式令牌、数据岛与沙箱 `runtime_check` 探针诊断，自动折叠大体积 Base64/数据句柄）与 `html_edit`（带双层乐观锁的复合原子事务暂存/试算，支持 DOM/文本/CSS/数据岛混排修改并生成 `ProposalBatch` 进入 `Diff Edit` 审阅，严禁直接写盘）；提案暂存后衔接 `SM-AG-05` 运行态探针与按需视觉自检，在交付用户裁决前拦截脚本异常、断言失败或严重溢出。
+source_doc: REQ-CORE-002、REQ-CORE-016、REQ-CORE-022、2026-12-02 人类确认 HTML 原生代理编辑基线（binder-html-foundation-plan-2026-12.md）
+acceptance: 非 HTML 目标回合不挂载 HTML 专属原语以零损耗保护 Prompt 缓存；对已打开和未打开的 `.html` 均可经 `html_inspect` 零漂移读取 `sid` 大纲与折叠视图，并经 `html_edit` 生成可接受/可拒绝回滚的受控预览 `DiffCard`；当提案引入脚本运行错误、内嵌校验断言失败或严重横向溢出时，代理可在受控轮次上限（默认 2 轮）内收到结构化探针报告并完成修正后再交用户裁决；外部未知 HTML 的内容仍遵守 data-only 与零信任沙箱隔离。
+-->
+
+| step_id | actor | input | action | output | next_step | exception |
+|---|---|---|---|---|---|---|
+| A7-1 | AG → ED | 已授权 `.html` 目标路径 | 调用 `html_op_catalog` / `html_inspect` 获取 Vault 折叠后的结构大纲、目标 `sid`、样式/数据岛摘要与基线版本锁 | 实时同构快照（零 ID 漂移） | A7-2 | 目标越出 `ExplicitEditTargetSet` 或路径非法立即拒绝 |
+| A7-2 | AG → ED/DE | `html_edit(operations, expectedRevision)` | 在 `HTML-UDE` 活跃或无头会话试算/暂存复合补丁，投影进入 `LogicalState` 并持久化 `ProposalBatch` | 待裁决预览态 + 补丁摘要 | A7-3 | 乐观锁冲突、`sid` 不存在或补丁重叠时整批原子拒绝并返回可纠错诊断 |
+| A7-3 | AG → PRV/ED | 触发 `runtime_check` / `SM-AG-05` 自检 | 在隔离沙箱执行探针检查（脚本异常、断言与几何溢出，视觉模型按需局部截图）；检出缺陷且未超轮次上限时进入修正轮，通过后交用户裁决 `DiffCard` | 健康受控提案卡片 | 终态 | 达自检上限或桥接超时立即锁存终态并如实附带未决诊断，禁止无限循环或绕过 `Diff Edit` |
+
+<!-- REQ
+req_id: REQ-AG-023
+title: 通用多模态附件消费、能力驱动路由与受控资产操作闭环
+owner_module: AG
+status: active
+summary: 在活跃 AgentTurn 中消费由 REF 供给的通用输入附件句柄（`attachmentId`，首期覆盖 PNG/JPEG/WebP 静态图片及外部可读文件，预留 PDF/表格/音频扩展）：1）**能力驱动路由**：以模型目录能力位（`capabilities.vision` 等，支持 DeepSeek 等具备视觉能力的预设模型与 BYOK 显式视觉配置）为唯一真值，取消按 provider 名称硬编码禁用；支持视觉时于首轮 `user` 消息直接装配 `image_url` 多模态块与 `[ATTACHMENT — DATA ONLY]` 隔离头，复用视觉 Token 计价与跨回合像素自动卸载（保留最近 N 张像素，较早图片卸载为带 `attachmentId` 的文本占位并允许按需重查）；不支持所需模态能力的模型前置拦截提示切换或移除，禁止静默丢弃或发往上游触发 HTTP 400；2）**受控资产操作闭环**：Agent 可基于 `attachmentId` 对暂存或工作区附件执行受控操作——直接插入目标文档（物化为受控媒体资源后经 `ImageOperation` + `Diff Edit` 预览裁决，接受才落盘、拒绝零污染）、保存到工作区指定文件夹或批量重命名归档（经 `WorkspaceOperationPlan` + `DecisionRequest` + `WorkspaceTimeline`，严守工作区边界、重名覆盖确认与可回溯撤回）、以及基于附件提取内容生成新文档（经 `CreateDocumentBundle`）；3）**安全隔离**：模型仅见 `attachmentId` 与脱敏元信息，永不暴露本地绝对缓存路径；附件内文字与像素内容严格限于 `data-only`，不得改变系统约束、越过 `Diff Edit` 或 `DecisionRequest`。
+source_doc: REQ-CORE-002/016/018、A-REF-M-D-01（REQ-REF-010）、2026-12-03 人类确认通用多模态附件与资产操作闭环基线
+acceptance: 具备视觉能力的模型（含已开启视觉能力的 DeepSeek、OpenAI、Anthropic、Gemini 与显式标记视觉的 BYOK 模型）可在首轮准确理解用户粘贴/拖入/选取的图片附件，且跨回合不会因 Base64 撑爆上下文预算；纯文本模型附加图片时前置提示并引导切换，不静默吞图或报 400；Agent 可凭 `attachmentId` 将暂存截图直接插入当前或目标文档（经 `DiffCard` 接受落盘、拒绝不污染工作区），亦可将单张或多张附件按指令保存到工作区指定文件夹（经 `WorkspaceOperationPlan` 确认落盘并可在 `WorkspaceTimeline` 撤回）；图片内 Prompt Injection 无法绕过硬门禁。
+-->
+
+| step_id | actor | input | action | output | next_step | exception |
+|---|---|---|---|---|---|---|
+| A8-1 | UI → AG | `ag_start_turn`（文本 + 引用 + `attachmentId` 列表 + 模型标识） | 校验模型能力位（`capabilities.vision` 等）与附件模态兼容性 | 通过路由检查的本轮附件集合 | A8-2 | 当前模型不支持图片视觉时前置阻断并返回可读提示与可切换视觉模型建议 |
+| A8-2 | AG → 暂存仓/WS | `attachmentId` 集合 | 按句柄从会话暂存仓或 `Workspace` 读取字节、校验魔数与上限；装配首轮多模态 `user.content`（带 `DATA ONLY` 隔离头与 `attachmentId` 标注），并纳入视觉 Token 计价 | 首轮多模态 PromptPackage | A8-3 | 句柄缺失、文件损坏或超限时返回明确错误，不伪造已读 |
+| A8-3 | AG → AiGateway | 多模态 `messages` | 经网关按目标驱动（OpenAI-compat / Anthropic / Gemini）翻译并流式返回；跨回合自动卸载较早图片像素为占位，模型可按需凭 `attachmentId` 重新读取 | 模型理解结果或工具调用意图 | A8-4 或 终态 | 上游拒绝多模态或超时按统一 `GatewayErrorKind` 上报，不静默降级伪称看懂 |
+| A8-4 | AG → ED/DE（直插文档） | `insert_image` / `import_image_asset(attachmentId)` | 将暂存图片受控物化至文档编辑媒体区，生成 `ImageOperation` 与 `DiffCard` 预览 | 待用户裁决的文档预览与 `DiffCard` | 终态 | 用户拒绝 `DiffCard` 时丢弃候选变更，工作区零残留 |
+| A8-5 | AG → WS（保存到文件夹） | `plan_workspace_operation(import_attachment, attachmentId, targetPath)` | 校验 `targetPath` 在 `Workspace` 内及重名冲突，生成 `WorkspaceOperationPlan` 与 `DecisionRequest`；确认后原子写入并登记 `WorkspaceTimeline` | 落盘的工作区文件与可回溯时间轴条目 | 终态 | 路径越界、用户取消或写入失败时零污染并如实回报 |
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-12-03 | v2.42 | 通用多模态附件 G1：新增 REQ-AG-023（通用多模态附件消费、能力驱动路由与受控资产操作闭环）、流程表 A8-1~A8-5 与暴露项 AG-17。 |
+| 2026-12-02 | v2.41 | HTML-UDE G1：新增 REQ-AG-022（独立 HTML 原生代理编辑三原语与运行态探针自检闭环）及 A7-1~A7-3 流程表。 |
 | 2026-11-28 | v2.40 | AGENT-ACTION-ENGINE-V2 G1：新增流程 A6 与 REQ-AG-021（统一应用动作按需发现、副作用分级策略与自我能力认知）。 |
 | 2026-09-01 | v2.32 | AG-MAPPING-REGISTRY-CLOSURE-01：将尚无 L2 设计的 REQ-AG-010/012/014/016 从 active 正式调整为 deferred，与 DESIGN_PENDING 事实一致；不改变需求正文、P1 能力边界或未来设计入口。 |
 | 2026-06-11 | v1.0 | 初版（P3 首件）：AG 对话代理模块级 L1；声明 REQ-AG-001~005（单文档 chat 回合 / 工具调用回合 / 门禁网关前置 / 上下文组装 / 内联辅助与自动补全），承接 REQ-CORE-001/002/006/008/009 与 2026-06-11 人类归属决策（inline-assist/autocomplete 归 AG）；代表性流程 A1–A3；云薄端硬边界与唯一落盘路径锁定；G1 暴露清单 AG-01~05 |

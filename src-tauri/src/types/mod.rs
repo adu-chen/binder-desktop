@@ -566,6 +566,8 @@ pub enum WorkspaceOperationKind {
     DeleteResource,
     RestoreResource,
     DiscardCreatedResource,
+    /// BR-AG-DATA-020：将用户本会话暂存附件（StagedAttachment）受控保存到工作区指定路径。
+    ImportAttachment,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -586,6 +588,10 @@ pub struct WorkspaceOperationItem {
     pub resource_kind: WorkspaceResourceKind,
     pub recursive: bool,
     pub restore_payload_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachment_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
 }
 
 /// 计划生成时冻结、确认时重新采集并逐字段比对的资源基线。
@@ -811,6 +817,68 @@ pub enum ReferencePayload {
         #[serde(default, rename = "readContent")]
         read_content: Option<String>,
     },
+}
+
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-011-DATA-SYS-REF-INJECT-001
+ * type:     DATA
+ * chain:    REF-INJECT
+ * rules:    BR-SYS-DATA-011
+ * term_ref: TERM-REF-006, TERM-AG-031
+ * boundary: in=StagedAttachmentAndModalitySchemas | out=StagedAttachmentRefModalitySupportStateAndModelCapabilityResolution
+ */
+/// 三态模态能力（A-SYS-I-P-01 §3.11 / TERM-AG-031）：替代二值 boolean，消除静态白名单误杀。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModalitySupportState {
+    Supported,
+    Unsupported,
+    Unknown,
+}
+
+/// 四层模型模态能力解析结果（A-SYS-I-P-01 §3.11 / BR-AG-DATA-019）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelCapabilityResolution {
+    pub vision: ModalitySupportState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdf: Option<ModalitySupportState>,
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttl_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// 图片附件像素尺寸元数据。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentDimensions {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// 通用多模态暂存附件轻量句柄（A-SYS-I-P-01 §3.11 / TERM-REF-006 / BR-SYS-DATA-011）：
+/// 前端草稿、IPC 与模型侧仅持轻量句柄，严禁承载原始大体积 Base64 或宿主机绝对缓存路径。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedAttachmentRef {
+    pub attachment_id: String,
+    pub source: String,     // "staged" | "workspace"
+    pub media_kind: String, // "image" | "text_file" | "document" | "binary"
+    pub display_name: String,
+    pub mime_type: String,
+    pub byte_size: u64,
+    pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rel_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dimensions: Option<AttachmentDimensions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_url: Option<String>,
 }
 
 /// 代理会话引用中的消息快照。

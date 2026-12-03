@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { PROVIDERS, sse, streamProvider, probeByokConnection } from './providers.mjs';
+import { PROVIDERS, sse, streamProvider, probeByokConnection, probeModelCapabilities } from './providers.mjs';
 import { MODEL_CATALOG } from './model_catalog.mjs';
 import { login, verifyToken } from './auth.mjs';
 import { checkGate } from './gate.mjs';
@@ -267,6 +267,36 @@ const server = createServer(async (req, res) => {
       });
     }
     const result = await probeByokConnection(provider, apiKey, model || undefined);
+    return json(res, 200, result);
+  }
+
+  // BR-AG-DATA-019 · L2 1x1 PNG 视觉能力探针（使用已托管 BYOK 或网关预设密钥，绝不回显明文密钥）。
+  if (req.method === 'POST' && req.url === '/models/probe') {
+    const body = await readJsonOrReply(req, res);
+    if (!body) return;
+    const session = requireAuthorizedSession(req, res, body);
+    if (!session) return;
+    const provider = typeof body.provider === 'string' ? body.provider.trim() : '';
+    const model = typeof body.model === 'string' ? body.model.trim() : '';
+    if (!provider || !PROVIDERS[provider]) {
+      return json(res, 400, { error: `require { provider(${Object.keys(PROVIDERS).join('|')}) }` });
+    }
+    const envKey = process.env[`GW_${provider.toUpperCase()}_KEY`];
+    const apiKey = getByokKey(session.userId, provider)
+      || (typeof envKey === 'string' && envKey.trim().length > 0 ? envKey.trim() : null);
+    if (!apiKey) {
+      return json(res, 200, {
+        provider,
+        model: model || null,
+        vision: 'unknown',
+        source: 'active_probe',
+        verifiedAt: new Date().toISOString(),
+        ttlSecs: 300,
+        latencyMs: 0,
+        message: `尚未配置 ${provider} 的可用密钥，无法探测视觉能力`,
+      });
+    }
+    const result = await probeModelCapabilities(provider, apiKey, model || undefined);
     return json(res, 200, result);
   }
 

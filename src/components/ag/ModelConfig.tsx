@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
-import { modelKey, modelStore, useModelStore, type AgentCapability } from "../../store/modelStore";
+import {
+  modelKey,
+  modelStore,
+  resolveVisionSupport,
+  useModelStore,
+  type AgentCapability,
+  type VisionOverridePref,
+} from "../../store/modelStore";
 import { uploadByok, listPresetModels, byokListProviders, byokDeleteKey, type ByokProviderStatus } from "../../services/agService";
+import { probeModelCapabilities } from "../../services/referencePayloadAttachments";
 
 const PROVIDERS = ["deepseek", "openai", "anthropic", "gemini"];
 
@@ -30,7 +38,9 @@ const FOLLOW_GLOBAL = "__follow_global__";
  * 密钥零残留：仅一次性经后端 byok_upload 送网关代持，客户端不保存不回显（X-FORBID-001）。
  */
 export function ModelConfig({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
-  const { models, selectedKey, capabilityPref } = useModelStore();
+  const { models, selectedKey, capabilityPref, visionResolutions } = useModelStore();
+  const [probingKey, setProbingKey] = useState<string | null>(null);
+  const [probeMessage, setProbeMessage] = useState<string>("");
   const [provider, setProvider] = useState(PROVIDERS[0]);
   const [modelName, setModelName] = useState("");
   const [label, setLabel] = useState("");
@@ -187,6 +197,41 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
             <span className="modelcfg-default-tag">全局默认</span>
           )}
         </button>
+        <div className="modelcfg-vision-ctrl">
+          <select
+            className="modelcfg-vision-select"
+            aria-label={`${m.label} 视觉能力`}
+            value={m.visionOverride ?? "auto"}
+            onChange={(e) => modelStore.setVisionOverride(key, e.target.value as VisionOverridePref)}
+            title={`当前解析结果：${resolveVisionSupport(m, visionResolutions)}`}
+          >
+            <option value="auto">
+              视觉: 自动（{resolveVisionSupport(m, visionResolutions) === "supported" ? "支持" : resolveVisionSupport(m, visionResolutions) === "unsupported" ? "仅文本" : "未知"}）
+            </option>
+            <option value="supported">视觉: 支持</option>
+            <option value="unsupported">视觉: 仅文本</option>
+          </select>
+          <button
+            type="button"
+            className="ghost modelcfg-probe-btn"
+            disabled={probingKey === key}
+            onClick={() => {
+              setProbingKey(key);
+              setProbeMessage("");
+              void probeModelCapabilities(m.provider, m.model)
+                .then((res) => {
+                  modelStore.recordVisionResolution(key, res);
+                  setProbeMessage(`${m.label}：${res.message || res.vision}`);
+                })
+                .catch((err: unknown) => {
+                  setProbeMessage(`${m.label} 探测失败：${err instanceof Error ? err.message : "网络错误"}`);
+                })
+                .finally(() => setProbingKey((prev) => (prev === key ? null : prev)));
+            }}
+          >
+            {probingKey === key ? "检测中…" : "检测视觉"}
+          </button>
+        </div>
         <button
           type="button"
           className="ghost modelcfg-del"
@@ -254,6 +299,7 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
             </p>
           </div>
           {presetStatus && <span className="modelcfg-status-pill">{presetStatus}</span>}
+          {probeMessage && <span className="modelcfg-status-pill" role="status">{probeMessage}</span>}
         </div>
         <div className="modelcfg-card-body">
           {presetModels.length ? (

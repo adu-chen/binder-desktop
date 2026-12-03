@@ -562,6 +562,7 @@ pub fn delete_session(
         params![workspace_id, session_id],
     )?;
     tx.commit()?;
+    super::attachments::cleanup_session_attachments(workspace_id, session_id);
     Ok(AgentSessionDeleteResult {
         deleted_sessions,
         deleted_turns,

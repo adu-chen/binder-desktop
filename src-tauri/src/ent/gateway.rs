@@ -15,7 +15,7 @@ pub(crate) fn default_model(provider: &str) -> String {
         "openai" => "gpt-4o-mini",
         "anthropic" => "claude-sonnet-4-6",
         "gemini" => "gemini-2.5-pro",
-        _ => "deepseek-chat",
+        _ => "deepseek-flash",
     }
     .to_string()
 }
@@ -59,6 +59,7 @@ pub enum GatewayErrorKind {
     RateLimited { retry_after_ms: Option<u64> },
     Overloaded { retry_after_ms: Option<u64> },
     ContextOverflow,
+    UnsupportedModality,
     QuotaExceeded,
     AuthExpired,
     ContentFilter,
@@ -86,6 +87,9 @@ pub fn classify_gateway_error(error: &IpcError, retry_after_ms: Option<u64>) -> 
     }
     if error.code == "AG_CONTENT_FILTERED" {
         return GatewayErrorKind::ContentFilter;
+    }
+    if error.code == "AG_GW_UNSUPPORTED_MODALITY" || error.code == "AG_MODALITY_UNSUPPORTED" {
+        return GatewayErrorKind::UnsupportedModality;
     }
     if crate::ag::core::resilience::is_context_window_exceeded_code_msg(&error.code, &error.message) {
         return GatewayErrorKind::ContextOverflow;
@@ -2155,6 +2159,155 @@ pub fn cached_model_descriptor(provider: &str, model: &str) -> Option<PresetMode
             entry.provider.eq_ignore_ascii_case(&p) && entry.model.eq_ignore_ascii_case(&m)
         })
         .cloned()
+}
+
+/// 运行时模态能力实测/自学习缓存（BR-AG-DATA-019 / TERM-AG-031）。
+static CAPABILITY_RESOLUTION_CACHE: std::sync::OnceLock<
+    std::sync::RwLock<std::collections::HashMap<(String, String), crate::types::ModelCapabilityResolution>>,
+> = std::sync::OnceLock::new();
+
+fn capability_resolution_cache() -> &'static std::sync::RwLock<
+    std::collections::HashMap<(String, String), crate::types::ModelCapabilityResolution>,
+> {
+    CAPABILITY_RESOLUTION_CACHE.get_or_init(|| std::sync::RwLock::new(std::collections::HashMap::new()))
+}
+
+pub fn cached_capability_resolution(
+    provider: &str,
+    model: &str,
+) -> Option<crate::types::ModelCapabilityResolution> {
+    let key = (
+        provider.trim().to_ascii_lowercase(),
+        model.trim().to_ascii_lowercase(),
+    );
+    capability_resolution_cache()
+        .read()
+        .ok()
+        .and_then(|guard| guard.get(&key).cloned())
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-001
+ * type:     EFFECT
+ * chain:    AG-MODEL-CATALOG
+ * rules:    BR-AG-DATA-019
+ * term_ref: TERM-AG-031
+ * boundary: in=ProviderModelAndModalitySupportState | out=CachedModelCapabilityResolution | effect=memory | does_not=persistSecretOrOverrideUserExplicitSetting
+ */
+pub fn record_runtime_vision_support(
+    provider: &str,
+    model: &str,
+    vision: crate::types::ModalitySupportState,
+    source: &str,
+) {
+    let key = (
+        provider.trim().to_ascii_lowercase(),
+        model.trim().to_ascii_lowercase(),
+    );
+    if key.0.is_empty() || key.1.is_empty() {
+        return;
+    }
+    if let Ok(mut guard) = capability_resolution_cache().write() {
+        guard.insert(
+            key,
+            crate::types::ModelCapabilityResolution {
+                vision,
+                pdf: None,
+                source: source.to_string(),
+                verified_at: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()
+                    .map(|d| d.as_secs().to_string()),
+                ttl_secs: Some(7 * 24 * 3600),
+                message: None,
+            },
+        );
+    }
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-002
+ * type:     QUERY
+ * chain:    AG-MODEL-CATALOG
+ * rules:    BR-AG-DATA-019
+ * term_ref: TERM-AG-031
+ * boundary: in=ProviderModelAndSessionToken | out=ProbedModelCapabilityResolution | effect=network | does_not=leakPlaintextApiKeyOrFalseMarkTransientErrorUnsupported
+ */
+/// L2 1x1 PNG 主动视觉能力探针（POST /models/probe，BR-AG-DATA-019）。
+pub async fn probe_model_capabilities(
+    provider: &str,
+    model: &str,
+    token: Option<&str>,
+) -> Result<crate::types::ModelCapabilityResolution, IpcError> {
+    let url = format!("{}/models/probe", gw_base_url());
+    let mut req = pooled_gateway_client()?
+        .post(&url)
+        .timeout(gateway_deadline(GATE_REQUEST_DEADLINE))
+        .json(&serde_json::json!({
+            "provider": provider.trim(),
+            "model": model.trim(),
+        }));
+    if let Some(t) = token.map(str::trim).filter(|s| !s.is_empty()) {
+        req = req.bearer_auth(t);
+    }
+    let resp = req.send().await.map_err(|e| {
+        IpcError::new(
+            "AG_GW_UNREACHABLE",
+            &format!("无法连接网关执行视觉能力探测（{url}）：{e}"),
+            true,
+            false,
+        )
+    })?;
+    if !resp.status().is_success() {
+        return Ok(crate::types::ModelCapabilityResolution {
+            vision: crate::types::ModalitySupportState::Unknown,
+            pdf: None,
+            source: "active_probe".to_string(),
+            verified_at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .map(|d| d.as_secs().to_string()),
+            ttl_secs: Some(300),
+            message: Some(format!("探测接口返回 HTTP {}，保持 unknown", resp.status())),
+        });
+    }
+    let body: serde_json::Value = resp.json().await.map_err(|e| {
+        IpcError::new(
+            "AG_GW_BAD_RESPONSE",
+            &format!("视觉能力探测响应无法解析：{e}"),
+            true,
+            false,
+        )
+    })?;
+    let vision = match body.get("vision").and_then(|v| v.as_str()) {
+        Some("supported") => crate::types::ModalitySupportState::Supported,
+        Some("unsupported") => crate::types::ModalitySupportState::Unsupported,
+        _ => crate::types::ModalitySupportState::Unknown,
+    };
+    let resolution = crate::types::ModelCapabilityResolution {
+        vision,
+        pdf: None,
+        source: body
+            .get("source")
+            .and_then(|v| v.as_str())
+            .unwrap_or("active_probe")
+            .to_string(),
+        verified_at: body
+            .get("verifiedAt")
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string),
+        ttl_secs: body.get("ttlSecs").and_then(|v| v.as_u64()),
+        message: body
+            .get("message")
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string),
+    };
+    if vision != crate::types::ModalitySupportState::Unknown {
+        record_runtime_vision_support(provider, model, vision, &resolution.source);
+    }
+    Ok(resolution)
 }
 
 /// 拉取预设模型清单（GET /models，TERM-AG-010）：只读清单，不鉴权（dev）；订阅档位映射归正式

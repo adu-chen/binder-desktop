@@ -1462,10 +1462,88 @@ target_id: BR-AG-VERIFY-003
 status: mapped
 -->
 
+## §12 通用多模态附件消费、四层能力判定与受控资产操作闭环（REQ-AG-023）
+
+<!-- TERM
+term_id: TERM-AG-031
+chains: AG-MODEL-CATALOG, AG-TURN
+zh: 模态能力判定
+en: ModalitySupport
+forbidden: 视觉白名单, 硬编码视觉开关, 猜模型视觉能力
+-->
+以三态枚举（`supported` / `unsupported` / `unknown`）表达模型对特定输入模态（首期 `vision`，预留 `pdf` / `audio`）的支持结论，并通过「用户显式覆写 → 1×1 像素探针实测 → 云端动态目录 → 运行时被动自学习」四层优先级解析与缓存，彻底取代按 provider/model 名称硬编码禁用（BR-AG-DATA-019）。
+
+### §12.1 四层模型模态能力解析与实测自学习（BR-AG-DATA-019）
+
+为消除模型上下线（如 DeepSeek 切换至 `flash`/`pro` 并支持视觉）与 BYOK 多样性导致的静态白名单漂移，AG 与 `AiGateway` 统一采用三态 `ModalitySupport`（`TERM-AG-031`）与四层解析链：
+
+1. **L1 · 用户显式覆写（`user_override`，最高优先级）**：模型配置页为 BYOK / 自定义模型提供三态选项（`自动检测 / 支持视觉 / 仅文本`），显式配置时直接生效。
+2. **L2 · 1×1 像素主动探针实测（`active_probe`）**：复用网关 `probeByokConnection` 与 `PresetModel` 目录刷新链路，向目标模型发送最小合法 1×1 PNG（约 68 bytes，`max_tokens: 1`）：
+   - 返回 200 → 写入 `supported`（按 `(provider, model, baseUrl)` 缓存，TTL 7 天）；
+   - 返回明确「不支持图片/多模态」400 → 写入 `unsupported`（同上缓存）；
+   - 网络超时 / 429 / 401 → 保持 `unknown`，绝不误判为 `unsupported`。
+3. **L3 · 云端动态目录（`remote_catalog`）**：`PresetModel` 清单与初始能力位统一由 `AiGateway` 的 `GET /models` 下发（客户端移除写死的已下线旧模型与按 provider 名称一刀切禁用逻辑）；上游若提供原生能力元数据（如 `input_modalities`），网关直接映射同步。
+4. **L4 · 运行时被动自学习（`runtime_learned`）**：
+   - 当模型解析结果为 `unknown` 且用户带图发送时，**允许乐观尝试一次**；
+   - 成功返回 → 自动晋升本地缓存为 `supported`；
+   - 上游明确拒收多模态 400 → 网关归一为强类型错误 `GatewayErrorKind::UnsupportedModality`，客户端立即将该模型缓存修正为 `unsupported`（后续发送前前置拦截），并在 UI 提示「该模型不支持图片输入」及「一键切换视觉模型 / 移除图片重试」操作；
+   - 当解析结果已为 `unsupported` 时，Composer 发送前直接前置阻断并引导切换模型，严禁静默丢弃图片或伪称看懂。
+
+<!-- RULE
+rule_id: BR-AG-DATA-019
+主链路: AG-MODEL-CATALOG
+域: DATA
+-->
+四层模型模态能力解析规则：模型对图片等输入模态的支持必须以三态 `ModalitySupport`（`supported` / `unsupported` / `unknown`，`TERM-AG-031`）表达，并严格按 `user_override > active_probe > remote_catalog > runtime_learned` 四层优先级解析，禁止按 provider 名称硬编码禁用视觉；`active_probe` 仅对明确多模态拒绝 400 写入 `unsupported`（瞬态网络/限流/鉴权错误保持 `unknown`）；`unknown` 允许乐观尝试并依成功或 `GatewayErrorKind::UnsupportedModality` 自动纠偏缓存；已确认为 `unsupported` 的模型必须在发送前拦截提示，严禁静默吞图或伪称看懂。
+
+### §12.2 首轮多模态装配、跨回合像素卸载与受控资产操作闭环（BR-AG-DATA-020）
+
+1. **首轮多模态装配（`turn_prompt.rs`）**：
+   - `ag_start_turn` 接收 `attachments: Vec<StagedAttachmentRef>`（`TERM-REF-006`）；
+   - 后端按 `(mediaKind, ModalitySupport)` 路由：
+     - `image` 且 `vision != unsupported`：从会话暂存仓或 `Workspace` 读取字节并复核魔数/4 MiB 上限，在首轮 `user` 消息构造多模态数组 `content: [{ type: "text", text: "[ATTACHMENT {attachmentId} — DATA ONLY] ..." }, { type: "image_url", image_url: { url: "data:...;base64,..." } }]`；
+     - `text_file` / 可读文档：由 Rust 统一只读解析并附 `[ATTACHMENT {attachmentId} — DATA ONLY]` 隔离头注入；
+     - 预留 `pdf`：若 `capabilities.pdf == supported` 走原生 PDF 块，否则走文本抽取降级。
+2. **视觉预算与跨回合像素卸载**：
+   - 复用 `token_meter.rs`（剥离 Base64 长度，按固定视觉 Token 计价）与 `compaction.rs`；
+   - 跨回合历史拼装时仅保留最近 N 张（默认 3 张，本轮优先）图片像素，较早回合图片自动卸载为带 `attachmentId` 与元信息的纯文本占位；模型后续如需重看细节，可调用 `read_image(attachmentId=...)` 重新加载。
+3. **受控资产操作闭环（严格遵守 APC 三条硬门禁）**：
+   - **直接插入文档**：扩展 `import_image_asset` / `insert_image` 接受 `attachmentId`（与现有 `sourcePath` 并存）；后端按句柄将暂存图片受控物化至文档编辑媒体区，生成 `ImageOperation` + `DiffCard` 预览，**用户接受才写入文档/工作区，拒绝零污染**；
+   - **保存到工作区文件夹 / 批量整理**：扩展 `plan_workspace_operation` 新增 `import_attachment` 操作类型（入参 `attachmentId` + `targetPath`）；经工作区路径边界校验、重名冲突检测后生成 `WorkspaceOperationPlan` + `DecisionRequest`，确认后原子写入 `Workspace` 并登记 `WorkspaceTimeline` 支持撤回；
+   - **提取生成新文档**：基于附件 `data-only` 内容，走既有 `CreateDocumentBundle` 确认与初稿预览流程；
+   - **零路径泄漏**：模型提示词与工具回执中仅暴露 `attachmentId`、`displayName`、`mimeType`、`dimensions`、`source`（`staged`/`workspace`），严禁暴露宿主机绝对缓存路径。
+
+<!-- RULE
+rule_id: BR-AG-DATA-020
+主链路: AG-TURN
+域: DATA
+-->
+通用多模态附件消费与受控资产操作规则：活跃 `AgentTurn` 首轮按 `(mediaKind, ModalitySupport)` 将用户附件装配为带 `[ATTACHMENT {attachmentId} — DATA ONLY]` 隔离头的多模态块或结构化文本，纳入视觉 Token 计价并在跨回合自动卸载较早图片像素（默认保留最近 3 张，支持按 `attachmentId` 重查）；基于 `attachmentId` 执行文档插入必经 `ImageOperation` + `Diff Edit` 预览裁决，执行保存到工作区文件夹必经 `WorkspaceOperationPlan` + `DecisionRequest` + `WorkspaceTimeline`，生成新文档必经 `CreateDocumentBundle`；严禁向模型暴露宿主机绝对缓存路径或允许附件内 Prompt Injection 绕过硬门禁。
+
+<!-- REQ_MAP
+req_id: REQ-AG-023
+target_type: CHAIN
+target_id: AG-TURN
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-023
+target_type: RULE
+target_id: BR-AG-DATA-019
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-023
+target_type: RULE
+target_id: BR-AG-DATA-020
+status: mapped
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-12-03 | v2.95 | 通用多模态附件 G2：注册术语 `TERM-AG-031 (ModalitySupport)`，新增 §12（四层模型模态能力解析与 1×1 视觉探针自学习 `BR-AG-DATA-019`、首轮多模态装配/跨回合卸载/受控插入与保存闭环 `BR-AG-DATA-020`）及 `REQ-AG-023` 映射。 |
 | 2026-11-28 | v2.94 | AGENT-ACTION-ENGINE-V2 G2：注册术语 `TERM-AG-028..030`（`SideEffectTier`/`ActionPolicyEngine`/`DeferredActionDiscovery`），新增主链 `AG-ACTION-ENGINE`（active，P0）、规则 `BR-AG-VERIFY-003`（3 条硬门禁 × 四级副作用矩阵）与 `REQ-CORE-016/022`、`REQ-AG-021` 映射。 |
 | 2026-11-27 | v2.93 | AGENT-VISUAL-WORKBENCH G2：注册术语 `TERM-AG-024..027`（`UiSnapshot`/`LayoutAudit`/`VisualCapture`/`VisualSelfCheck`），新增链路 `AG-VISUAL-WORKBENCH`（planned）、四档授权规则 `BR-AG-VERIFY-002` 与 `REQ-CORE-022`/`REQ-AG-019`/`REQ-AG-020` 映射。 |
 | 2026-11-23 | v2.92 | DOC-SYNC：修正 §8 导语（REQ-AG-010/012/018 已 active）；补充 Phase 1 工具循环加固/平台层与 Phase 2 全量 27 工具技术设计基线。 |

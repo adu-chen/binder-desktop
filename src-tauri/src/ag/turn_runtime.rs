@@ -1035,6 +1035,7 @@ pub(crate) async fn ag_start_turn<R: tauri::Runtime>(
     mentions: Vec<String>,
     block_refs: Vec<BlockRef>,
     references: Vec<ReferencePayload>,
+    attachments: Option<Vec<crate::types::StagedAttachmentRef>>,
     continuation_task_run_id: Option<String>,
     continuation_decision_request_id: Option<String>,
     continuation_preview_diff_id: Option<String>,
@@ -1045,7 +1046,7 @@ pub(crate) async fn ag_start_turn<R: tauri::Runtime>(
     state: tauri::State<'_, AppState>,
     app: tauri::AppHandle<R>,
 ) -> Result<(), IpcError> {
-    run_agent_turn(
+    run_agent_turn_with_attachments(
         turn_id,
         session_id,
         runtime_profile,
@@ -1061,6 +1062,7 @@ pub(crate) async fn ag_start_turn<R: tauri::Runtime>(
         mentions,
         block_refs,
         references,
+        attachments.unwrap_or_default(),
         continuation_task_run_id,
         continuation_decision_request_id,
         continuation_preview_diff_id,
@@ -1101,6 +1103,64 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
     state: &AppState,
     app: tauri::AppHandle<R>,
 ) -> Result<(), IpcError> {
+    run_agent_turn_with_attachments(
+        turn_id,
+        session_id,
+        runtime_profile,
+        prompt,
+        provider,
+        model,
+        active_doc_path,
+        active_doc_content,
+        active_doc_format,
+        open_doc_snapshots,
+        agent_context_facts,
+        history,
+        mentions,
+        block_refs,
+        references,
+        Vec::new(),
+        continuation_task_run_id,
+        continuation_decision_request_id,
+        continuation_preview_diff_id,
+        clarification_resume,
+        decision_resume,
+        on_event,
+        on_context_request,
+        state,
+        app,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_agent_turn_with_attachments<R: tauri::Runtime>(
+    turn_id: String,
+    session_id: String,
+    runtime_profile: Option<String>,
+    prompt: String,
+    provider: Option<String>,
+    model: Option<String>,
+    active_doc_path: Option<String>,
+    active_doc_content: Option<String>,
+    active_doc_format: Option<String>,
+    open_doc_snapshots: Vec<ag::blocks::OpenDocSnapshot>,
+    agent_context_facts: Option<serde_json::Value>,
+    history: Vec<ag::context::HistTurn>,
+    mentions: Vec<String>,
+    block_refs: Vec<BlockRef>,
+    references: Vec<ReferencePayload>,
+    attachments: Vec<crate::types::StagedAttachmentRef>,
+    continuation_task_run_id: Option<String>,
+    continuation_decision_request_id: Option<String>,
+    continuation_preview_diff_id: Option<String>,
+    clarification_resume: Option<bool>,
+    decision_resume: Option<bool>,
+    on_event: tauri::ipc::Channel<AgTurnEvent>,
+    on_context_request: AgentContextChannel,
+    state: &AppState,
+    app: tauri::AppHandle<R>,
+) -> Result<(), IpcError> {
     use ag::turn::{ensure_gate_passed, transition, GateState, TurnEvent, TurnState};
 
     let runtime_profile = require_runtime_profile(runtime_profile)?;
@@ -1122,7 +1182,7 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
         AgentTurnResumeKind::New
     };
 
-    if prompt.trim().is_empty() && references.is_empty() {
+    if prompt.trim().is_empty() && references.is_empty() && attachments.is_empty() {
         return Err(IpcError::new(
             "AG_PROMPT_REQUIRED",
             "缺少 prompt",
@@ -1926,7 +1986,7 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
     let PreparedTurnPrompt {
         current_doc_requires_tool_read,
         current_doc_prompt_coverage,
-        messages,
+        mut messages,
         tools,
         capability_grant,
         capability_factors,
@@ -1955,6 +2015,26 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
         1,
         model_capacity,
     ));
+    if !attachments.is_empty() {
+        let vision_support = ag::vision_tools::resolve_vision_support(&bound_provider, &bound_model);
+        let multimodal_content = started_turn_or_finish!(
+            ag::attachments::build_user_attachment_content(
+                std::path::Path::new(&workspace_root_path),
+                &workspace_id_for_turn,
+                &session_id,
+                &initial_prompt,
+                &attachments,
+                vision_support,
+            )
+        );
+        if let Some(user_msg) = messages
+            .iter_mut()
+            .rev()
+            .find(|m| m.get("layer").and_then(|v| v.as_str()) == Some("user"))
+        {
+            user_msg["content"] = multimodal_content;
+        }
+    }
     let context_evidence = ag::tool_exec::context_evidence(
         &agent_context_facts,
         active_doc_path.as_deref(),
@@ -3882,6 +3962,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
                 channel,
                 AgentContextChannel(context_channel),
                 app.state(),
@@ -5619,6 +5700,7 @@ mod tests {
                 vec![],
                 vec![],
                 vec![],
+                None,
                 None,
                 None,
                 None,

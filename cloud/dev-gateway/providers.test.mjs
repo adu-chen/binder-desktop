@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest';
 import { createHash } from 'node:crypto';
-import { DRIVER_REGISTRY, PROVIDERS, probeByokConnection, registerProviderDriver, streamProvider } from './providers.mjs';
+import { DRIVER_REGISTRY, PROVIDERS, isUnsupportedModalityError, probeByokConnection, probeModelCapabilities, registerProviderDriver, streamProvider } from './providers.mjs';
 
 function providerResponse(events, chunkSize = Number.MAX_SAFE_INTEGER) {
   const bytes = events instanceof Uint8Array ? events : new TextEncoder().encode(
@@ -961,4 +961,28 @@ test('probeByokConnection verifies real HTTP status and never leaks plaintext ap
     new Response('rate limited', { status: 429 }));
   expect(quotaFail.reachable).toBe(false);
   expect(quotaFail.errorCode).toBe('QUOTA_EXCEEDED');
+});
+
+// covers: BR-AG-DATA-019
+test('probeModelCapabilities classifies 200 as supported, modality 400 as unsupported, and transient errors as unknown', async () => {
+  const secretKey = 'sk-probe-vision-secret-never-echo';
+
+  const supported = await probeModelCapabilities('deepseek', secretKey, 'deepseek-flash', async (_url, init) => {
+    const body = JSON.parse(init.body);
+    expect(body.messages[0].content[1].type).toBe('image_url');
+    return new Response(JSON.stringify({ id: 'ok', choices: [] }), { status: 200 });
+  });
+  expect(supported.vision).toBe('supported');
+  expect(supported.source).toBe('active_probe');
+  expect(JSON.stringify(supported)).not.toContain(secretKey);
+
+  const unsupported = await probeModelCapabilities('openai', secretKey, 'text-only-model', async () =>
+    new Response(JSON.stringify({ error: { message: 'This model does not support image_url inputs' } }), { status: 400 }));
+  expect(unsupported.vision).toBe('unsupported');
+  expect(isUnsupportedModalityError(400, 'unknown variant `image_url`, expected `text`')).toBe(true);
+
+  const transient = await probeModelCapabilities('anthropic', secretKey, 'claude-sonnet-4-6', async () =>
+    new Response('rate limited', { status: 429 }));
+  expect(transient.vision).toBe('unknown');
+  expect(isUnsupportedModalityError(429, 'rate limited')).toBe(false);
 });

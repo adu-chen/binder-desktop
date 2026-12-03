@@ -177,6 +177,7 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                         .ok()
                         .and_then(|paths| paths.clone());
                     let source_turn = facts.turn_id.to_string();
+                    let plan_session_id = facts.session_id.to_string();
                     let effect_boundary = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
                     let worker_boundary = effect_boundary.clone();
                     let executed = ag::capability_runtime::execute_with_effect_boundary(
@@ -220,6 +221,16 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                                 if let Some(object) = parameters.as_object_mut() {
                                     object.insert("taskRunId".into(), serde_json::Value::String(task));
                                     object.insert("sourceTurnId".into(), serde_json::Value::String(source_turn.clone()));
+                                    object.insert("sessionId".into(), serde_json::Value::String(plan_session_id.clone()));
+                                    if let Some(ops) = object.get_mut("operations").and_then(|v| v.as_array_mut()) {
+                                        for op in ops {
+                                            if let Some(op_obj) = op.as_object_mut() {
+                                                if op_obj.get("kind").and_then(|v| v.as_str()) == Some("import_attachment") {
+                                                    op_obj.insert("sessionId".into(), serde_json::Value::String(plan_session_id.clone()));
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                                 let value = route_plan_workspace_operation_with_boundary(&CommandRequest {
                                     command: "ws.plan_operation".into(), correlation_id: format!("ag-wop-{source_turn}"), params: parameters,
@@ -403,13 +414,25 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
             }
             // 写工具 propose_workbook_ops：经 DE 生成独立工作簿 pending proposal（不直写磁盘）。
             ag::tool::ToolDecision::Allow if facts.call.name == "propose_workbook_ops" => {
+                let canonicalize_rel = |raw: &str| -> String {
+                    if let Some(root_str) = facts.ws_root {
+                        let root = std::path::Path::new(root_str);
+                        if let Ok(abs) = crate::workspace::resolve_in_workspace(root, raw.trim()) {
+                            if let Ok(rel) = abs.strip_prefix(root) {
+                                return rel.to_string_lossy().replace('\\', "/");
+                            }
+                        }
+                    }
+                    raw.trim().trim_start_matches("./").replace('\\', "/")
+                };
                 let mut authorized: std::collections::HashSet<String> = facts
                     .explicit_edit_target_set
                     .paths()
                     .into_iter()
+                    .map(|p| canonicalize_rel(&p))
                     .collect();
                 if let Some(active) = facts.active_doc_path {
-                    authorized.insert(active.to_string());
+                    authorized.insert(canonicalize_rel(active));
                 }
                 if let Some(p) = facts
                     .params
@@ -419,14 +442,15 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                 {
+                    let canon = canonicalize_rel(p);
                     if let Some(root_str) = facts.ws_root {
                         if crate::workspace::listing::get_editable_xlsx(
                             std::path::Path::new(root_str),
-                            p,
+                            &canon,
                         )
                         .is_some()
                         {
-                            authorized.insert(p.replace('\\', "/"));
+                            authorized.insert(canon);
                         }
                     }
                 }
@@ -527,6 +551,81 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                     }
                 }
             }
+            // HTML-UDE-AGENT-BRIDGE: WriteIntent 写工具 html_edit（经 SYS-UI-BRIDGE 原子试算并落库 DE PendingDiff，若 runtimeCheck 异常则不提前结束回合以驱动 SM-AG-05 自愈）。
+            ag::tool::ToolDecision::Allow if facts.call.name == "html_edit" => {
+                match ag::html_ude_tools::exec_html_edit(
+                    app,
+                    facts.turn_id,
+                    &facts.call.id,
+                    facts.params,
+                    Some(facts.cancelled.as_ref()),
+                )
+                .await
+                {
+                    Ok(json_str) => {
+                        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&json_str) {
+                            if parsed.get("ok") == Some(&serde_json::Value::Bool(false)) {
+                                let err_msg = parsed
+                                    .get("error")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("html_edit 试算未通过");
+                                let err_code = parsed
+                                    .pointer("/diagnostic/code")
+                                    .and_then(|v| v.as_str())
+                                    .map(|c| {
+                                        if c.starts_with("HTML_UDE_") {
+                                            c.to_string()
+                                        } else {
+                                            format!("HTML_UDE_{c}")
+                                        }
+                                    })
+                                    .unwrap_or_else(|| "HTML_UDE_STAGE_FAILED".to_string());
+                                let retriable = matches!(
+                                    err_code.as_str(),
+                                    "HTML_UDE_STALE_REVISION" | "HTML_UDE_HASH_MISMATCH"
+                                );
+                                execution_failure = Some(IpcError::new(
+                                    &err_code,
+                                    err_msg,
+                                    retriable,
+                                    false,
+                                ));
+                                (json_str, false)
+                            } else {
+                                let needs_self_heal = parsed
+                                    .get("needsSelfHeal")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false);
+                                if let (Some(batch_id), Some(diff_id), Some(rel_path)) = (
+                                    parsed.get("proposal_batch_id").and_then(|v| v.as_str()),
+                                    parsed.get("diff_id").and_then(|v| v.as_str()),
+                                    parsed.get("rel_path").and_then(|v| v.as_str()),
+                                ) {
+                                    proposed_diff = true;
+                                    end_after_diff = !needs_self_heal;
+                                    diff_events.push((
+                                        batch_id.to_string(),
+                                        1,
+                                        1,
+                                        diff_id.to_string(),
+                                        rel_path.to_string(),
+                                    ));
+                                }
+                                (json_str, true)
+                            }
+                        } else {
+                            (json_str, true)
+                        }
+                    }
+                    Err(e) => {
+                        execution_failure = Some(e.clone());
+                        (
+                            format!("生成 HTML-UDE 修改提案失败：[{}] {}", e.code, e.message),
+                            false,
+                        )
+                    }
+                }
+            }
             // 只读工具：经 WS/KB 执行（限 active workspace）。
             ag::tool::ToolDecision::Allow => match facts.ws_root {
                 None => ("无活动 workspace，无法执行工具".to_string(), false),
@@ -538,12 +637,22 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                             std::path::PathBuf::from(facts.ws_root.expect("workspace exists"));
                         let name = facts.call.name.clone();
                         let parameters = (*facts.params).clone();
+                        let ws_id = facts.workspace_id.to_string();
+                        let sess_id = facts.session_id.to_string();
                         ag::capability_runtime::execute(
                             (*facts.state).clone(),
                             (*facts.capability_identity).clone(),
                             Arc::clone(facts.cancelled),
                             std::time::Duration::from_secs(30),
-                            move |_| ag::tool_exec::exec_structure_tool(&root, &name, &parameters),
+                            move |_| {
+                                ag::tool_exec::exec_structure_tool_with_session(
+                                    &root,
+                                    Some(&ws_id),
+                                    Some(&sess_id),
+                                    &name,
+                                    &parameters,
+                                )
+                            },
                             |_| vec![],
                         )
                         .await

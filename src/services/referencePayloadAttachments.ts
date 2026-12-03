@@ -1,0 +1,166 @@
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-005-EFFECT-REF-REF-INJECT-003, BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-004
+ * type:     EFFECT
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-005, BR-AG-DATA-019
+ * term_ref: TERM-REF-006, TERM-AG-031
+ * boundary: in=BrowserFileOrWorkspaceImagePath | out=StagedAttachmentRefHandleOrProbedCapability | effect=IPC-ag_stage_attachment,IPC-ag_unstage_attachment,IPC-ag_probe_model_capabilities | does_not=storeRawBase64InLocalStorageOrWriteIntoWorkspace
+ */
+import { invoke } from "@tauri-apps/api/core";
+import {
+  isImageFile,
+  type ModelCapabilityResolution,
+  type StagedAttachmentRef,
+} from "./referencePayload";
+
+export const MAX_ATTACHMENTS_PER_TURN = 5;
+export const MAX_IMAGE_INPUT_BYTES = 12 * 1024 * 1024; // 前端允许 12 MiB 输入并按需缩放至 ≤ 4 MiB
+const MAX_IMAGE_LONG_EDGE = 2048;
+const THUMBNAIL_LONG_EDGE = 240;
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function readFileAsDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(reader.error ?? new Error("读取文件失败"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("图片解码失败"));
+    img.src = src;
+  });
+}
+
+async function prepareImagePayloads(file: File): Promise<{
+  bytesBase64: string;
+  previewUrl?: string;
+}> {
+  if (file.size > MAX_IMAGE_INPUT_BYTES) {
+    throw new Error(`图片「${file.name}」超过 12 MiB 上限，请压缩后再附加。`);
+  }
+  const rawBuffer = await file.arrayBuffer();
+  const rawBase64 = arrayBufferToBase64(rawBuffer);
+
+  // 非浏览器/jsdom 环境（无完整 canvas 2D）直接回退原始字节。
+  if (typeof document === "undefined" || typeof HTMLCanvasElement === "undefined") {
+    return { bytesBase64: rawBase64 };
+  }
+  try {
+    const dataUrl = await readFileAsDataUrl(file);
+    const img = await loadImageElement(dataUrl);
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (!w || !h) return { bytesBase64: rawBase64 };
+
+    // 生成轻量缩略图（≤ 240px 长边，供托盘与历史气泡快速渲染，避免 localStorage 膨胀）。
+    let previewUrl: string | undefined;
+    const thumbScale = Math.min(1, THUMBNAIL_LONG_EDGE / Math.max(w, h));
+    const thumbCanvas = document.createElement("canvas");
+    thumbCanvas.width = Math.max(1, Math.round(w * thumbScale));
+    thumbCanvas.height = Math.max(1, Math.round(h * thumbScale));
+    const thumbCtx = thumbCanvas.getContext("2d");
+    if (thumbCtx) {
+      thumbCtx.drawImage(img, 0, 0, thumbCanvas.width, thumbCanvas.height);
+      previewUrl = thumbCanvas.toDataURL("image/jpeg", 0.72);
+    }
+
+    // 大图按需等比缩放至长边 ≤ 2048px，降低视觉 Token 与网关带宽开销。
+    const longEdge = Math.max(w, h);
+    if (longEdge > MAX_IMAGE_LONG_EDGE || file.size > 4 * 1024 * 1024) {
+      const scale = Math.min(1, MAX_IMAGE_LONG_EDGE / longEdge);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(w * scale));
+      canvas.height = Math.max(1, Math.round(h * scale));
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const targetMime = file.type === "image/png" && file.size <= 3 * 1024 * 1024 ? "image/png" : "image/jpeg";
+        const scaledDataUrl = canvas.toDataURL(targetMime, 0.86);
+        const comma = scaledDataUrl.indexOf(",");
+        if (comma > 0) {
+          return { bytesBase64: scaledDataUrl.slice(comma + 1), previewUrl };
+        }
+      }
+    }
+    return { bytesBase64: rawBase64, previewUrl };
+  } catch {
+    return { bytesBase64: rawBase64 };
+  }
+}
+
+export async function stageBrowserFileAttachment(
+  sessionId: string,
+  file: File,
+): Promise<StagedAttachmentRef> {
+  const displayName = file.name || `screenshot-${Date.now()}.png`;
+  if (isImageFile(file)) {
+    const { bytesBase64, previewUrl } = await prepareImagePayloads(file);
+    return invoke<StagedAttachmentRef>("ag_stage_attachment", {
+      sessionId,
+      displayName,
+      bytesBase64,
+      workspaceRelPath: null,
+      previewUrl: previewUrl ?? null,
+    });
+  }
+  const buffer = await file.arrayBuffer();
+  const bytesBase64 = arrayBufferToBase64(buffer);
+  return invoke<StagedAttachmentRef>("ag_stage_attachment", {
+    sessionId,
+    displayName,
+    bytesBase64,
+    workspaceRelPath: null,
+    previewUrl: null,
+  });
+}
+
+export async function stageWorkspaceFileAttachment(
+  sessionId: string,
+  relPath: string,
+): Promise<StagedAttachmentRef> {
+  const displayName = relPath.split("/").filter(Boolean).pop() ?? relPath;
+  return invoke<StagedAttachmentRef>("ag_stage_attachment", {
+    sessionId,
+    displayName,
+    bytesBase64: null,
+    workspaceRelPath: relPath,
+    previewUrl: null,
+  });
+}
+
+export async function unstageAttachment(
+  sessionId: string,
+  attachmentId: string,
+): Promise<boolean> {
+  try {
+    return await invoke<boolean>("ag_unstage_attachment", { sessionId, attachmentId });
+  } catch {
+    return false;
+  }
+}
+
+export async function probeModelCapabilities(
+  provider: string,
+  model: string,
+): Promise<ModelCapabilityResolution> {
+  return invoke<ModelCapabilityResolution>("ag_probe_model_capabilities", {
+    provider,
+    model,
+  });
+}

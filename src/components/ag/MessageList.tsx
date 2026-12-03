@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { activeSession, shallowEqual, useAgStoreSelector, type ChatMessage, type ToolCallView } from "../../store/agStore";
 import { useDeStoreSelector, type DiffView } from "../../store/deStore";
-import type { MessageContentPart, ReferencePayload } from "../../services/referencePayload";
+import type { MessageContentPart, ReferencePayload, StagedAttachmentRef } from "../../services/referencePayload";
 import { DiffList } from "../de/DiffList";
 import { ToolCallCard } from "./ToolCallCard";
 import { PlanCard } from "./PlanCard";
@@ -468,6 +468,9 @@ export function MessageList() {
               const steer = !m.parts?.length ? parseSteerUserContent(m.content) : { isSteer: false, body: m.content };
               return (
                 <div className={`msg-body${steer.isSteer ? " msg-body-steer" : ""}`}>
+                  {m.attachments && m.attachments.length > 0 && (
+                    <MessageAttachments attachments={m.attachments} />
+                  )}
                   {steer.isSteer && <span className="msg-steer-badge">补充要求</span>}
                   {m.parts?.length ? <MessageParts parts={m.parts} /> : steer.body}
                   {m.streaming && <span className="msg-caret" aria-hidden />}
@@ -813,6 +816,56 @@ function AssistantMessageFooter({
         </span>
       )}
     </div>
+  );
+}
+
+function MessageAttachments({ attachments }: { attachments: StagedAttachmentRef[] }) {
+  const [lightbox, setLightbox] = useState<StagedAttachmentRef | null>(null);
+  return (
+    <>
+      <div className="msg-attachments" aria-label="消息附件">
+        {attachments.map((att) =>
+          att.mediaKind === "image" ? (
+            <button
+              key={att.attachmentId}
+              type="button"
+              className="msg-att-img-btn"
+              title={`${att.displayName}${att.dimensions ? ` (${att.dimensions.width}×${att.dimensions.height})` : ""}`}
+              onClick={() => att.previewUrl && setLightbox(att)}
+            >
+              {att.previewUrl ? (
+                <img src={att.previewUrl} alt={att.displayName} className="msg-att-thumb" />
+              ) : (
+                <span className="msg-att-thumb-fallback">🖼 {att.displayName}</span>
+              )}
+            </button>
+          ) : (
+            <span key={att.attachmentId} className="msg-att-file-pill" title={att.displayName}>
+              📎 {att.displayName}
+            </span>
+          ),
+        )}
+      </div>
+      {lightbox?.previewUrl && (
+        <div
+          className="att-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`预览图片 ${lightbox.displayName}`}
+          onClick={() => setLightbox(null)}
+        >
+          <div className="att-lightbox-inner" onClick={(e) => e.stopPropagation()}>
+            <img src={lightbox.previewUrl} alt={lightbox.displayName} className="att-lightbox-img" />
+            <div className="att-lightbox-bar">
+              <span>{lightbox.displayName}</span>
+              <button type="button" className="ghost" onClick={() => setLightbox(null)}>
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

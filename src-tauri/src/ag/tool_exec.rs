@@ -812,10 +812,45 @@ pub fn exec_structure_tool(
     name: &str,
     args: &serde_json::Value,
 ) -> Result<String, IpcError> {
+    exec_structure_tool_with_session(root, None, None, name, args)
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-020-EFFECT-AG-AG-TOOL-003
+ * type:     EFFECT
+ * chain:    AG-TOOL
+ * rules:    BR-AG-DATA-020
+ * term_ref: TERM-REF-006
+ * boundary: in=WorkspaceRootOptionalSessionAndSourcePathOrAttachmentId | out=ImportedProjectImageAssetMetadata | effect=fs_project_image_root | does_not=bypassDiffEditOrExposeHostCachePath
+ */
+pub fn exec_structure_tool_with_session(
+    root: &Path,
+    workspace_id: Option<&str>,
+    session_id: Option<&str>,
+    name: &str,
+    args: &serde_json::Value,
+) -> Result<String, IpcError> {
     match name {
         "import_image_asset" => {
-            let source_path = string_arg(args, "source_path", "import_image_asset")?;
-            let source = crate::workspace::resolve_in_workspace(root, &source_path)?;
+            let attachment_id = args
+                .get("attachmentId")
+                .or_else(|| args.get("attachment_id"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let source = if let Some(att_id) = attachment_id {
+                let ws = workspace_id.ok_or_else(|| {
+                    IpcError::new("AG_TOOL_ARG", "缺少会话工作区上下文，无法导入暂存图片", false, false)
+                })?;
+                let sid = session_id.ok_or_else(|| {
+                    IpcError::new("AG_TOOL_ARG", "缺少会话上下文，无法导入暂存图片", false, false)
+                })?;
+                crate::ag::attachments::resolve_staged_attachment_file(ws, sid, att_id)?
+            } else {
+                let source_path = string_arg(args, "source_path", "import_image_asset")?;
+                crate::workspace::resolve_in_workspace(root, &source_path)?
+            };
             let asset = crate::doc::image_media::import_project_image(root, &source)?;
             Ok(serde_json::to_string(&serde_json::json!({
                 "operation": "import_image_asset",
@@ -826,7 +861,7 @@ pub fn exec_structure_tool(
                 "sourceHash": asset.content_hash,
                 "mediaType": asset.media_type,
                 "byteSize": asset.byte_size,
-                "summary": "图片已复制或复用到受控项目图片目录；源文件保持不变。请重新调用 list_images 后提出 image_ops 修改建议。"
+                "summary": "图片已复制或复用到受控项目图片目录；源文件保持不变。请重新调用 list_images 或直接用返回的 assetId/sourcePath/sourceHash 提出 image_ops(insert_image) 修改建议。"
             }))
             .unwrap_or_else(|_| "图片已准备".into()))
         }

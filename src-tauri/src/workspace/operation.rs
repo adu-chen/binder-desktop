@@ -689,7 +689,9 @@ pub fn execute_manual_restore(
                 virtual_created.remove(source);
                 virtual_removed.insert(source.to_string());
             }
-            WorkspaceOperationKind::CreateDocument | WorkspaceOperationKind::CreateFolder => {
+            WorkspaceOperationKind::CreateDocument
+            | WorkspaceOperationKind::CreateFolder
+            | WorkspaceOperationKind::ImportAttachment => {
                 let target = intent.target_path.as_deref().ok_or_else(|| {
                     operation_error("WS_RESTORE_INVALID_TARGET", "恢复创建缺少目标路径", false)
                 })?;
@@ -737,6 +739,8 @@ pub fn execute_manual_restore(
             resource_kind: intent.resource_kind.unwrap_or(WorkspaceResourceKind::File),
             recursive: intent.recursive,
             restore_payload_ref: intent.restore_payload_ref.clone(),
+            attachment_id: None,
+            session_id: None,
         };
         if let Some(src) = item.source_rel_path.as_deref() {
             if let Ok(b) = capture_baseline(root, src) {
@@ -848,6 +852,28 @@ pub fn execute_manual_restore(
                 if target.to_ascii_lowercase().ends_with(".docx") {
                     super::listing::mark_bdocx(root, target)?;
                 }
+                if let Ok(a) = capture_baseline(root, target) {
+                    after_manifest.push(a);
+                }
+                Ok(None)
+            })(),
+            WorkspaceOperationKind::ImportAttachment => (|| {
+                let target = item.target_rel_path.as_deref().expect("validated target");
+                let att_id = item.attachment_id.as_deref().ok_or_else(|| {
+                    operation_error("WS_OPERATION_ATTACHMENT_REQUIRED", "保存附件缺少 attachmentId", false)
+                })?;
+                let sess_id = item.session_id.as_deref().ok_or_else(|| {
+                    operation_error("WS_OPERATION_SESSION_REQUIRED", "保存附件缺少 sessionId", false)
+                })?;
+                let staged = crate::ag::attachments::resolve_staged_attachment_file(
+                    workspace_id,
+                    sess_id,
+                    att_id,
+                )?;
+                let bytes = std::fs::read(&staged).map_err(|e| {
+                    operation_error("WS_OPERATION_ATTACHMENT_READ_FAILED", format!("读取暂存附件失败: {e}"), true)
+                })?;
+                super::fileops::create_doc(&super::resolve_in_workspace(root, target)?, &bytes)?;
                 if let Ok(a) = capture_baseline(root, target) {
                     after_manifest.push(a);
                 }
@@ -1096,6 +1122,7 @@ pub fn restore_intents_from_entry(
                 let effect_applied = match item.kind {
                     WorkspaceOperationKind::CreateDocument
                     | WorkspaceOperationKind::CreateFolder
+                    | WorkspaceOperationKind::ImportAttachment
                     | WorkspaceOperationKind::RestoreResource => item
                         .target_rel_path
                         .as_deref()
@@ -1168,7 +1195,9 @@ pub fn restore_intents_from_entry(
             continue;
         }
         let intent = match item.kind {
-            WorkspaceOperationKind::CreateDocument | WorkspaceOperationKind::CreateFolder => {
+            WorkspaceOperationKind::CreateDocument
+            | WorkspaceOperationKind::CreateFolder
+            | WorkspaceOperationKind::ImportAttachment => {
                 WorkspaceOperationIntent {
                     kind: WorkspaceOperationKind::DeleteResource,
                     source_path: item.target_rel_path.clone(),
@@ -1176,6 +1205,8 @@ pub fn restore_intents_from_entry(
                     resource_kind: Some(item.resource_kind),
                     recursive: item.resource_kind == WorkspaceResourceKind::Folder,
                     restore_payload_ref: None,
+                    attachment_id: None,
+                    session_id: None,
                 }
             }
             WorkspaceOperationKind::RenameResource | WorkspaceOperationKind::MoveResource => {
@@ -1186,6 +1217,8 @@ pub fn restore_intents_from_entry(
                     resource_kind: Some(item.resource_kind),
                     recursive: false,
                     restore_payload_ref: None,
+                    attachment_id: None,
+                    session_id: None,
                 }
             }
             WorkspaceOperationKind::DeleteResource => WorkspaceOperationIntent {
@@ -1195,6 +1228,8 @@ pub fn restore_intents_from_entry(
                 resource_kind: Some(item.resource_kind),
                 recursive: item.recursive,
                 restore_payload_ref: snapshot_by_item.get(item.item_id.as_str()).cloned(),
+                attachment_id: None,
+                session_id: None,
             },
             WorkspaceOperationKind::RestoreResource => WorkspaceOperationIntent {
                 kind: WorkspaceOperationKind::DeleteResource,
@@ -1203,6 +1238,8 @@ pub fn restore_intents_from_entry(
                 resource_kind: Some(item.resource_kind),
                 recursive: item.resource_kind == WorkspaceResourceKind::Folder,
                 restore_payload_ref: None,
+                attachment_id: None,
+                session_id: None,
             },
             WorkspaceOperationKind::DiscardCreatedResource => continue,
         };
@@ -1241,6 +1278,8 @@ fn manual_restore_intents(
                     resource_kind: baseline.resource_kind,
                     recursive: baseline.resource_kind == Some(WorkspaceResourceKind::Folder),
                     restore_payload_ref: Some(snapshot_ref.clone()),
+                    attachment_id: None,
+                    session_id: None,
                 });
             }
         }
@@ -1257,6 +1296,8 @@ fn manual_restore_intents(
                     resource_kind: after.resource_kind,
                     recursive: false,
                     restore_payload_ref: None,
+                    attachment_id: None,
+                    session_id: None,
                 });
             }
         }
@@ -2354,6 +2395,10 @@ pub struct WorkspaceOperationIntent {
     pub recursive: bool,
     #[serde(default)]
     pub restore_payload_ref: Option<String>,
+    #[serde(default)]
+    pub attachment_id: Option<String>,
+    #[serde(default)]
+    pub session_id: Option<String>,
 }
 
 fn operation_error(code: &str, message: impl AsRef<str>, retriable: bool) -> IpcError {
@@ -2595,6 +2640,7 @@ fn validate_intent(
         .transpose()?;
     let (requires_source, requires_target, expected_kind) = match intent.kind {
         WorkspaceOperationKind::CreateDocument => (false, true, WorkspaceResourceKind::File),
+        WorkspaceOperationKind::ImportAttachment => (false, true, WorkspaceResourceKind::File),
         WorkspaceOperationKind::CreateFolder => (false, true, WorkspaceResourceKind::Folder),
         WorkspaceOperationKind::RenameResource | WorkspaceOperationKind::MoveResource => (
             true,
@@ -2683,6 +2729,25 @@ fn validate_intent(
             false,
         ));
     }
+    if intent.kind == WorkspaceOperationKind::ImportAttachment {
+        let att_id = intent
+            .attachment_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let sess_id = intent
+            .session_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if att_id.is_none() || sess_id.is_none() {
+            return Err(operation_error(
+                "WS_OPERATION_ATTACHMENT_REQUIRED",
+                "import_attachment 缺少 attachmentId 或 sessionId",
+                false,
+            ));
+        }
+    }
     for path in source_rel_path.iter().chain(target_rel_path.iter()) {
         super::resolve_in_workspace(root, path)?;
     }
@@ -2695,6 +2760,8 @@ fn validate_intent(
         resource_kind: expected_kind,
         recursive: intent.recursive,
         restore_payload_ref: intent.restore_payload_ref.clone(),
+        attachment_id: intent.attachment_id.clone(),
+        session_id: intent.session_id.clone(),
     })
 }
 
@@ -2809,6 +2876,7 @@ pub(crate) fn prepare_operation(
             item.kind,
             WorkspaceOperationKind::CreateDocument
                 | WorkspaceOperationKind::CreateFolder
+                | WorkspaceOperationKind::ImportAttachment
                 | WorkspaceOperationKind::RenameResource
                 | WorkspaceOperationKind::MoveResource
                 | WorkspaceOperationKind::RestoreResource
@@ -3137,6 +3205,7 @@ fn empty_document_bytes(rel_path: &str) -> Result<Vec<u8>, IpcError> {
 
 fn execute_item(
     db: &OperationDb<'_>,
+    workspace_id: &str,
     root: &Path,
     operation_id: &str,
     item: &WorkspaceOperationItem,
@@ -3150,6 +3219,26 @@ fn execute_item(
             if target.to_ascii_lowercase().ends_with(".docx") {
                 super::listing::mark_bdocx(root, target)?;
             }
+            Ok(None)
+        }
+        WorkspaceOperationKind::ImportAttachment => {
+            let target = item.target_rel_path.as_deref().expect("validated target");
+            let att_id = item.attachment_id.as_deref().ok_or_else(|| {
+                operation_error("WS_OPERATION_ATTACHMENT_REQUIRED", "保存附件缺少 attachmentId", false)
+            })?;
+            let sess_id = item.session_id.as_deref().ok_or_else(|| {
+                operation_error("WS_OPERATION_SESSION_REQUIRED", "保存附件缺少 sessionId", false)
+            })?;
+            let staged = crate::ag::attachments::resolve_staged_attachment_file(
+                workspace_id,
+                sess_id,
+                att_id,
+            )?;
+            let bytes = std::fs::read(&staged).map_err(|e| {
+                operation_error("WS_OPERATION_ATTACHMENT_READ_FAILED", format!("读取暂存附件失败: {e}"), true)
+            })?;
+            let abs = super::resolve_in_workspace(root, target)?;
+            super::fileops::create_doc(&abs, &bytes)?;
             Ok(None)
         }
         WorkspaceOperationKind::CreateFolder => {
@@ -3199,7 +3288,7 @@ fn compensate_item_with_db(
     snapshot_ref: Option<&str>,
 ) -> Result<(), IpcError> {
     match item.kind {
-        WorkspaceOperationKind::CreateDocument => {
+        WorkspaceOperationKind::CreateDocument | WorkspaceOperationKind::ImportAttachment => {
             let target = item.target_rel_path.as_deref().expect("validated target");
             super::fileops::delete_doc(&super::resolve_in_workspace(root, target)?)?;
             super::listing::cleanup_bdocx_under(root, target)
@@ -3765,7 +3854,7 @@ fn execute_operation_plan_with_db(
         upsert_progress_receipt(&mut item_receipts, attempted);
         progress.item_receipts = item_receipts.clone();
         db.with(|conn| persist_progress(conn, plan_id, &progress))?;
-        match execute_item(db, root, &operation_id, item) {
+        match execute_item(db, &plan.workspace_id, root, &operation_id, item) {
             Ok(snapshot_ref) => {
                 upsert_progress_receipt(
                     &mut item_receipts,
@@ -4026,6 +4115,8 @@ mod tests {
                 resource_kind: WorkspaceResourceKind::File,
                 recursive: false,
                 restore_payload_ref: None,
+                attachment_id: None,
+                session_id: None,
             }],
             frozen_manifest: vec![],
             baseline_set: vec![],
@@ -4132,6 +4223,8 @@ mod tests {
             resource_kind: WorkspaceResourceKind::File,
             recursive: false,
             restore_payload_ref: None,
+            attachment_id: None,
+            session_id: None,
         };
         insert_plan(&conn, &p).unwrap();
         advance_plan(&conn, &p.plan_id, WorkspaceOperationEvent::PlanReady, None).unwrap();
@@ -4206,6 +4299,8 @@ mod tests {
                 resource_kind: Some(WorkspaceResourceKind::File),
                 recursive: false,
                 restore_payload_ref: None,
+                attachment_id: None,
+                session_id: None,
             }],
             Some(&task_run_id),
             Some("turn-1"),
@@ -4277,6 +4372,8 @@ mod tests {
                 resource_kind: Some(WorkspaceResourceKind::File),
                 recursive: false,
                 restore_payload_ref: None,
+                attachment_id: None,
+                session_id: None,
             }],
             Some(&task),
             Some("turn"),
@@ -4377,6 +4474,8 @@ mod tests {
                 resource_kind: Some(WorkspaceResourceKind::File),
                 recursive: false,
                 restore_payload_ref: None,
+                attachment_id: None,
+                session_id: None,
             }],
             Some(&task_run_id),
             None,
@@ -4423,6 +4522,8 @@ mod tests {
             resource_kind: Some(WorkspaceResourceKind::File),
             recursive: false,
             restore_payload_ref: None,
+            attachment_id: None,
+            session_id: None,
         };
         let plan = plan_operation(
             &conn,
@@ -4470,6 +4571,8 @@ mod tests {
             resource_kind: WorkspaceResourceKind::Folder,
             recursive: false,
             restore_payload_ref: None,
+            attachment_id: None,
+            session_id: None,
         };
         assert!(
             compensate_item_with_db(&OperationDb::Borrowed(&conn), &root, &folder, None).is_err()
@@ -4501,6 +4604,8 @@ mod tests {
                 resource_kind: Some(WorkspaceResourceKind::Folder),
                 recursive: true,
                 restore_payload_ref: None,
+                attachment_id: None,
+                session_id: None,
             }],
             None,
             None,
@@ -4766,6 +4871,8 @@ mod tests {
                     resource_kind: Some(WorkspaceResourceKind::Folder),
                     recursive: false,
                     restore_payload_ref: None,
+                    attachment_id: None,
+                    session_id: None,
                 });
             }
             intents.push(WorkspaceOperationIntent {
@@ -4775,6 +4882,8 @@ mod tests {
                 resource_kind: Some(WorkspaceResourceKind::File),
                 recursive: false,
                 restore_payload_ref: None,
+                attachment_id: None,
+                session_id: None,
             });
             intents.push(WorkspaceOperationIntent {
                 kind: WorkspaceOperationKind::DeleteResource,
@@ -4783,6 +4892,8 @@ mod tests {
                 resource_kind: Some(WorkspaceResourceKind::File),
                 recursive: false,
                 restore_payload_ref: None,
+                attachment_id: None,
+                session_id: None,
             });
             // A real resource execution without the new content dependency reproduces
             // the old persisted resource-first group; compensation is production code.
@@ -4903,6 +5014,8 @@ mod tests {
                 resource_kind: Some(WorkspaceResourceKind::File),
                 recursive: false,
                 restore_payload_ref: None,
+                attachment_id: None,
+                session_id: None,
             }],
             Some(&task_run_id),
             Some("turn-delete"),
@@ -5135,6 +5248,8 @@ mod tests {
                     resource_kind: WorkspaceResourceKind::File,
                     recursive: false,
                     restore_payload_ref: None,
+                    attachment_id: None,
+                    session_id: None,
                 },
                 WorkspaceOperationItem {
                     item_id: "i2".into(),
@@ -5145,6 +5260,8 @@ mod tests {
                     resource_kind: WorkspaceResourceKind::File,
                     recursive: false,
                     restore_payload_ref: None,
+                    attachment_id: None,
+                    session_id: None,
                 },
             ],
             frozen_manifest: Vec::new(),

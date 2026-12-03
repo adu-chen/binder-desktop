@@ -99,6 +99,23 @@ async function readBoundedErrorBody(resp, maxBytes = MAX_UPSTREAM_ERROR_BYTES) {
   return truncated ? `${text}...[truncated]` : text;
 }
 
+export function isUnsupportedModalityError(status, rawBody) {
+  if (status !== 400 && status !== 422) return false;
+  const lower = String(rawBody || '').toLowerCase();
+  return lower.includes('image_url')
+    || lower.includes('does not support image')
+    || lower.includes('not support image')
+    || lower.includes('images are not supported')
+    || lower.includes('vision is not supported')
+    || lower.includes('does not support vision')
+    || lower.includes('not support multimodal')
+    || lower.includes('does not support multimodal')
+    || lower.includes('unsupported media type')
+    || lower.includes('cannot process image')
+    || (lower.includes('unknown variant') && lower.includes('image'))
+    || (lower.includes('invalid content type') && lower.includes('image'));
+}
+
 function classifyUpstreamHttpError(status, rawBody, retryAfterMs) {
   const lower = String(rawBody || '').toLowerCase();
   const looksOverflow = status === 413
@@ -114,10 +131,16 @@ function classifyUpstreamHttpError(status, rawBody, retryAfterMs) {
     || lower.includes('credit balance is too low')
     || lower.includes('billing');
   const looksOverloaded = status === 529 || lower.includes('overloaded');
+  const looksUnsupportedModality = isUnsupportedModalityError(status, rawBody);
   let errorKind = 'upstream_error';
+  let code = `HTTP_${status}`;
   let retriable = status >= 500 || status === 429 || status === 529;
   if (looksOverflow) {
     errorKind = 'context_overflow';
+    retriable = false;
+  } else if (looksUnsupportedModality) {
+    errorKind = 'unsupported_modality';
+    code = 'AG_GW_UNSUPPORTED_MODALITY';
     retriable = false;
   } else if (status === 429) {
     errorKind = looksQuota ? 'quota_exceeded' : 'rate_limited';
@@ -139,7 +162,7 @@ function classifyUpstreamHttpError(status, rawBody, retryAfterMs) {
     retriable = false;
   }
   return {
-    code: `HTTP_${status}`,
+    code,
     error_kind: errorKind,
     message: rawBody,
     retriable,
@@ -1228,11 +1251,150 @@ export async function streamProvider(provider, args, res, options = {}) {
 }
 
 const DEFAULT_BYOK_PROBE_MODELS = {
-  deepseek: 'deepseek-chat',
+  deepseek: 'deepseek-flash',
   openai: 'gpt-4o-mini',
   anthropic: 'claude-3-5-haiku-latest',
   gemini: 'gemini-2.0-flash',
 };
+
+// 最小合法 1x1 透明 PNG（68 字节），用于 L2 主动视觉能力探针（BR-AG-DATA-019）。
+const PROBE_TINY_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const PROBE_CAPABILITY_TTL_SECS = 7 * 24 * 3600;
+
+/**
+ * BR-AG-DATA-019 · L2 主动 1x1 PNG 视觉能力探针：
+ * - 返回 200 → vision = 'supported'
+ * - 返回明确拒绝图片/多模态的 400/422 → vision = 'unsupported'
+ * - 鉴权/限流/超时/网络/5xx → vision = 'unknown'（绝不误判为不支持）
+ */
+export async function probeModelCapabilities(providerName, apiKey, requestedModel, fetchImpl = fetch) {
+  const provider = PROVIDERS[providerName];
+  const model = (typeof requestedModel === 'string' && requestedModel.trim())
+    ? requestedModel.trim()
+    : (DEFAULT_BYOK_PROBE_MODELS[providerName] || 'deepseek-flash');
+  const verifiedAt = new Date().toISOString();
+  if (!provider) {
+    return {
+      provider: providerName,
+      model,
+      vision: 'unknown',
+      source: 'active_probe',
+      verifiedAt,
+      ttlSecs: PROBE_CAPABILITY_TTL_SECS,
+      latencyMs: 0,
+      message: `不支持的服务商：${providerName}`,
+    };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+  const startedAt = Date.now();
+  try {
+    let url = provider.url;
+    const headers = { 'Content-Type': 'application/json' };
+    let body;
+    if (provider.kind === 'anthropic') {
+      headers['x-api-key'] = apiKey;
+      headers['anthropic-version'] = '2023-06-01';
+      body = JSON.stringify({
+        model,
+        max_tokens: 1,
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'text', text: 'ok' },
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PROBE_TINY_PNG_BASE64 } },
+          ],
+        }],
+      });
+    } else if (provider.kind === 'gemini') {
+      url = `${provider.url}/${encodeURIComponent(model)}:generateContent`;
+      headers['x-goog-api-key'] = apiKey;
+      body = JSON.stringify({
+        contents: [{
+          role: 'user',
+          parts: [
+            { text: 'ok' },
+            { inlineData: { mimeType: 'image/png', data: PROBE_TINY_PNG_BASE64 } },
+          ],
+        }],
+        generationConfig: { maxOutputTokens: 1 },
+      });
+    } else {
+      headers.Authorization = `Bearer ${apiKey}`;
+      body = JSON.stringify({
+        model,
+        max_tokens: 1,
+        stream: false,
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'text', text: 'ok' },
+            { type: 'image_url', image_url: { url: `data:image/png;base64,${PROBE_TINY_PNG_BASE64}` } },
+          ],
+        }],
+      });
+    }
+
+    const resp = await fetchImpl(url, {
+      method: 'POST',
+      headers,
+      body,
+      signal: controller.signal,
+    });
+    const latencyMs = Math.max(1, Date.now() - startedAt);
+    if (resp.ok) {
+      return {
+        provider: provider.id,
+        model,
+        vision: 'supported',
+        source: 'active_probe',
+        verifiedAt,
+        ttlSecs: PROBE_CAPABILITY_TTL_SECS,
+        latencyMs,
+        message: '视觉能力实测通过',
+      };
+    }
+    const rawBody = await readBoundedErrorBody(resp);
+    if (isUnsupportedModalityError(resp.status, rawBody)) {
+      return {
+        provider: provider.id,
+        model,
+        vision: 'unsupported',
+        source: 'active_probe',
+        verifiedAt,
+        ttlSecs: PROBE_CAPABILITY_TTL_SECS,
+        latencyMs,
+        message: `模型「${model}」不支持图片输入（HTTP ${resp.status}）`,
+      };
+    }
+    return {
+      provider: provider.id,
+      model,
+      vision: 'unknown',
+      source: 'active_probe',
+      verifiedAt,
+      ttlSecs: 300,
+      latencyMs,
+      message: `无法确认视觉能力（HTTP ${resp.status}），保持 unknown`,
+    };
+  } catch (err) {
+    const latencyMs = Math.max(1, Date.now() - startedAt);
+    const isTimeout = err?.name === 'AbortError';
+    return {
+      provider: provider.id,
+      model,
+      vision: 'unknown',
+      source: 'active_probe',
+      verifiedAt,
+      ttlSecs: 300,
+      latencyMs,
+      message: isTimeout ? '视觉能力探测超时，保持 unknown' : '网络异常，无法探测视觉能力',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * AE-FOLLOWUP-02 · 脱敏真实连通性探活：使用网关已代持的 BYOK 密钥向目标服务商发起极轻量 1-token 鉴权探测。

@@ -205,10 +205,14 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 let params_owned = params.clone();
                 let provider_owned = self.ctx.provider.clone();
                 let model_owned = self.ctx.model.clone();
+                let ws_id_owned = self.ctx.workspace_id_for_turn.clone();
+                let session_id_owned = self.ctx.session_id.clone();
                 let timeout_ms = ag::tool_registry::timeout_ms_for(&c.name);
                 let task = tokio::task::spawn_blocking(move || {
-                    ag::vision_tools::exec_read_image_metadata_json(
+                    ag::vision_tools::exec_read_image_with_session(
                         &read_ctx,
+                        Some(&ws_id_owned),
+                        Some(&session_id_owned),
                         &params_owned,
                         vision_enabled,
                         &provider_owned,
@@ -256,6 +260,29 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                         ag::docx_ude_tools::exec_docx_op_catalog(params)
                     } else {
                         ag::docx_ude_tools::exec_docx_inspect(
+                            &self.ctx.app,
+                            &self.ctx.turn_id,
+                            &c.id,
+                            params,
+                            Some(self.ctx.cancelled.as_ref()),
+                        )
+                        .await
+                    };
+                    Some(res)
+                }
+            } else if c.name == "html_op_catalog" || c.name == "html_inspect" {
+                if let Err(err) = ag::tool_platform::run_production_guards(
+                    &self.ctx.turn_id,
+                    &c.id,
+                    &c.name,
+                    params,
+                ) {
+                    Some(Err(err))
+                } else {
+                    let res = if c.name == "html_op_catalog" {
+                        ag::html_ude_tools::exec_html_op_catalog(params)
+                    } else {
+                        ag::html_ude_tools::exec_html_inspect(
                             &self.ctx.app,
                             &self.ctx.turn_id,
                             &c.id,
@@ -963,7 +990,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         if auth.validation_allows_execution
             && matches!(
                 c.name.as_str(),
-                "propose_edit" | "docx_edit" | "propose_workbook_ops"
+                "propose_edit" | "docx_edit" | "html_edit" | "propose_workbook_ops"
             )
             && matches!(
                 auth.tool_decision.as_ref(),
@@ -1001,7 +1028,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         if exec.success
             && matches!(
                 c.name.as_str(),
-                "propose_edit" | "docx_edit" | "propose_workbook_ops"
+                "propose_edit" | "docx_edit" | "html_edit" | "propose_workbook_ops"
             )
             && self.ctx.on_context_request.is_some()
         {

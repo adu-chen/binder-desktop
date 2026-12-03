@@ -67,6 +67,15 @@ data-only 内容引用；不支持/不可读只保留元数据不伪称已读；
 持久化；任务结束、重启、跨会话/跨 workspace 不自动恢复或转存为项目记忆（A-SYS-I-P-01 §3.1，
 BR-SYS-DATA-007）。
 
+<!-- TERM
+term_id: TERM-REF-006
+chains: REF-INJECT, AG-TURN, AG-TOOL
+zh: 暂存附件
+en: StagedAttachment
+forbidden: 临时图缓存, 聊天上传图, 裸Base64附件, 外部粘贴文件流
+-->
+用户经粘贴、拖拽、附件选择器或工作区引用显式附加至代理输入区的二进制或外部文件资产句柄（`StagedAttachmentRef`，A-SYS-I-P-01 §3.11）。外部来源字节存于工作区外受控会话暂存仓，工作区来源绑定相对路径；前端草稿与模型仅持稳定 `attachmentId` 与脱敏元信息，默认 `data-only` 且不污染工作区，仅在经 `Diff Edit` 或 `WorkspaceOperationPlan` 受控确认后才物化入工作区（BR-REF-DATA-005 / BR-SYS-DATA-011）。
+
 ## §1 文档定位
 
 ```
@@ -205,7 +214,38 @@ status: mapped
 > 会话生命周期缓存）；本契约将 R5-C 边界固定为一次性 data-only、当前任务范围、任务结束即清除，
 > 实现时须按本契约落地，不得把外部内容持久化为会话资产或项目记忆（BR-SYS-DATA-007）。
 
+### 6.2 通用多模态输入附件暂存、预览与生命周期契约（REQ-REF-010 / BR-REF-DATA-005）
+
+承接 `REQ-REF-010` 与 [A-SYS-I-P-01 §3.11](../SYS/A-SYS-I-P-01_数据结构定义.md)（`BR-SYS-DATA-011`），将输入框所有外部/工作区二进制附件收口为 `StagedAttachment`（`TERM-REF-006`），与既有语义引用轨道（`ReferencePayload`）并轨供给 `AG`：
+
+| 设计维度 | 规格与约束 |
+|---|---|
+| **四路统一入口** | ① `Cmd+V` 剪贴板粘贴（识别 `image/*` 截图与文件列表）；② 拖拽（外部文件或工作区文件树图片/文档）；③ Composer 工具栏「+」统一附件选择按钮（支持多选图片/可读文件）；④ `@` 提及候选放开工作区图片扩展名（`.png/.jpg/.jpeg/.webp`，与可读文档通过图标区分） |
+| **本地受控暂存仓** | 外部附件经 Rust IPC `ag_stage_attachment` 写入应用私有缓存目录 `app_cache/ag-attachments/{workspaceId}/{sessionId}/{attachmentId}.{ext}`（**绝不写入用户 `Workspace`**）；校验文件魔数（PNG/JPEG/WebP 等，防伪造扩展名）、单图输入上限 12 MiB 经等比缩放（长边 ≤ 2048px）后落盘 ≤ 4 MiB（对齐 `MAX_IMAGE_BYTES`），单条消息附件上限 5 个；工作区图片/文件直接绑定 `source="workspace"` 与 `relPath`，不重复复制 |
+| **句柄与预览分离** | 前端仅保存 `StagedAttachmentRef` 轻量元数据（含低分辨率缩略图 DataURL ≤ 24 KiB 或安全 `asset://` 预览 URL），彻底禁止将原始图片 Base64 写入 TipTap 文档树或 `localStorage` 草稿；Composer 顶部统一托盘以缩略图卡片展示图片（支持灯箱预览与 `×` 删除）、以胶囊展示语义引用与文件；`MessageList` 历史气泡复用同一组件渲染并支持快捷另存到工作区 |
+| **生命周期与 GC** | ① 草稿阶段用户移除某暂存附件或清空草稿 → 调用 `ag_unstage_attachment` 即时删除未发送暂存文件；② 已发送消息引用的暂存附件随 `AgentSession` 保留（支撑历史回放、跨轮重查及后续「插入文档/保存到文件夹」指令）；③ 删除 `AgentSession`（`ag.delete_session`）或应用启动定期 GC（清理孤儿/超期未引用文件）统一回收，严禁触碰用户 `Workspace` 任意文件 |
+
+<!-- RULE
+rule_id: BR-REF-DATA-005
+主链路: REF-INJECT
+域: DATA
+-->
+通用多模态输入附件暂存与供给规则：四路入口（粘贴、拖拽、附件选择器、`@` 提及工作区图片）生成的二进制与外部文件附件统一归一为 `StagedAttachmentRef`（`TERM-REF-006`）；外部附件必须经后端魔数校验、尺寸/大小限幅后写入工作区外会话级私有暂存仓，前端草稿与 IPC 仅传递轻量句柄与缩略图、严禁写入原始 Base64；工作区附件直接引用相对路径不重复拷贝；未发送附件移除即时清理，已发送附件随 `AgentSession` 保留并在会话删除或孤儿 GC 时回收；非法格式或超限项必须明确提示拒绝且不得伪造已读。
+
 ## §7 需求到规则映射（REQ_MAP）
+
+<!-- REQ_MAP
+req_id: REQ-REF-010
+target_type: CHAIN
+target_id: REF-INJECT
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-REF-010
+target_type: RULE
+target_id: BR-REF-DATA-005
+status: mapped
+-->
 
 <!-- REQ_MAP
 req_id: REQ-REF-001
@@ -369,3 +409,4 @@ status: mapped
 | 2026-08-07 | v1.7 | 登记审计延伸债务（§9）：REF-07 外部文件内容受控快照（会话生命周期缓存路径）、REF-08 样式上下文投影（AgentEdit 前置，块快照 marks 注入 prompt）、REF-09 URL 内容抓取（AG 工具层 fetch_url，待安全模型决策）；REF-06 状态同步为「已修复·待观测确认」 |
 | 2026-08-14 | v1.8 | AG-1.0-D3-AG-REF-AST-RUNTIME-CONTRACT-01：注册 TERM-REF-005 ExternalContentRef；新增 §6.1 外部内容引用契约（R5-C / BR-SYS-DATA-007）——显式附加、只读解析、一次性 data-only、暂存与清除、不自动转存；REQ-REF-009 REQ_MAP；REF-07 债务按 R5-C 边界固定。 |
 | 2026-08-14 | v1.9 | AG-1.0-IMP-EXTERNAL-CONTENT-01：§6.1 契约落地——file 引用可读扩展名（md/markdown/txt/html/htm/rtf）经 Web File API 只读解析内容进当前回合（readContent，前端截断 20000 字符），不可读保持元数据不伪称已读；后端 ReferencePayload::File 扩展 read_content + context.rs File 分支分叉（有内容 data-only 注入/无内容保留"未读取内容"）；内容仅当前回合 payload 消逝，不落库/不转存；BR-SYS-DATA-007 进入代码 @GOV 引用与测试 covers，audit 全绿。 |
+| 2026-12-03 | v1.10 | 通用多模态附件 G2：注册术语 `TERM-REF-006 (StagedAttachment)`，新增 §6.2 通用多模态输入附件暂存、预览与生命周期契约、规则 `BR-REF-DATA-005` 及 `REQ-REF-010` 映射（承接 `BR-SYS-DATA-011`）。 |

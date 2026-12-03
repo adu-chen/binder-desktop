@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resolveVisionSupport, type ModelOption } from "../store/modelStore";
 import {
   DRAG_SESSION_MIME,
   TEXT_MARKER,
@@ -13,6 +14,8 @@ import {
   dataTransferHasAnyType,
   dataTransferHasType,
   fileNameFromFileUrl,
+  isImageFile,
+  isImageFileName,
   makeMemoryReference,
   makeReferenceToken,
   promptTextFromParts,
@@ -183,6 +186,42 @@ describe("referencePayload", () => {
     requestReferenceInsert(mem);
     expect(received).toEqual([mem]);
     registerReferenceInsertHandler(() => {});
+  });
+
+  // covers: BR-SYS-DATA-011, BR-AG-DATA-019
+  it("recognizes image file names and resolves 4-layer model vision support priority", () => {
+    expect(isImageFileName("arch.png")).toBe(true);
+    expect(isImageFileName("photo.JPEG")).toBe(true);
+    expect(isImageFileName("cover.webp")).toBe(true);
+    expect(isImageFileName("notes.md")).toBe(false);
+    expect(isImageFile({ name: "clip", type: "image/png" })).toBe(true);
+
+    const baseModel: ModelOption = {
+      provider: "custom",
+      model: "my-model",
+      label: "My Model",
+      source: "byok",
+    };
+    // 无目录与缓存 → unknown（不武断拦死）
+    expect(resolveVisionSupport(baseModel, {})).toBe("unknown");
+    // L3 目录声明
+    expect(
+      resolveVisionSupport({ ...baseModel, capabilities: { visionSupport: "supported" } }, {}),
+    ).toBe("supported");
+    // L2/L4 探针/运行时自学习优先于 L3 目录
+    expect(
+      resolveVisionSupport(
+        { ...baseModel, capabilities: { visionSupport: "supported" } },
+        { "custom/my-model": { vision: "unsupported", source: "runtime_learned" } },
+      ),
+    ).toBe("unsupported");
+    // L1 用户显式覆写最高优先级
+    expect(
+      resolveVisionSupport(
+        { ...baseModel, visionOverride: "supported" },
+        { "custom/my-model": { vision: "unsupported", source: "active_probe" } },
+      ),
+    ).toBe("supported");
   });
 });
 

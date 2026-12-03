@@ -462,27 +462,27 @@ describe("Composer · 引用令牌", () => {
   // covers: BR-AG-DATA-007
   it("聊天菜单同步 Flash 预设，但保留旧选择直到用户手动切换", async () => {
     const models = modelStore.getSnapshot().models;
-    const chatKey = "deepseek/deepseek-chat";
+    const proKey = "deepseek/deepseek-pro";
     const flashKey = "deepseek/deepseek-flash";
-    modelStore.select(chatKey);
-    modelStore.setCapabilityPref("agentEdit", { mode: "explicit", modelKey: chatKey });
+    modelStore.select(proKey);
+    modelStore.setCapabilityPref("agentEdit", { mode: "explicit", modelKey: proKey });
     agServiceMock.listPresetModels.mockResolvedValueOnce([
       { provider: "deepseek", model: "deepseek-flash", label: "DeepSeek Flash（网关）", source: "preset" },
       ...models.filter((model) => modelKey(model) !== flashKey),
     ]);
     renderComposer();
     const selector = screen.getByTitle("模型选择");
-    expect(selector.textContent).toContain("DeepSeek Chat");
+    expect(selector.textContent).toContain("DeepSeek Pro");
     expect(selector.textContent).not.toContain("预设");
     fireEvent.click(selector);
     await waitFor(() => expect(screen.getByText("DeepSeek Flash（网关）")).toBeTruthy());
     expect(screen.getByRole("menu").textContent).not.toContain("预设");
     expect(agServiceMock.listPresetModels).toHaveBeenCalledTimes(1);
-    expect(modelStore.getSnapshot().selectedKey).toBe(chatKey);
-    expect(modelKey(modelStore.resolveFor("agentEdit"))).toBe(chatKey);
+    expect(modelStore.getSnapshot().selectedKey).toBe(proKey);
+    expect(modelKey(modelStore.resolveFor("agentEdit"))).toBe(proKey);
     fireEvent.click(screen.getByText("DeepSeek Flash（网关）"));
     expect(screen.getByTitle("模型选择").textContent).toContain("DeepSeek Flash（网关）");
-    expect(modelStore.getSnapshot().selectedKey).toBe(chatKey);
+    expect(modelStore.getSnapshot().selectedKey).toBe(proKey);
     expect(modelKey(modelStore.resolveFor("agentEdit"))).toBe(flashKey);
     agServiceMock.listPresetModels.mockRejectedValueOnce(new Error("gateway unavailable"));
     fireEvent.click(screen.getByTitle("模型选择"));
@@ -2167,5 +2167,70 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
       expect(screen.getByRole("status").textContent).toContain("215ms");
     });
     expect(uploaded[1]).toEqual({ provider: "deepseek", key: "sk-valid-test-key" });
+  });
+
+  // covers: BR-REF-DATA-005, BR-AG-DATA-019, BR-AG-DATA-020
+  it("Composer 附件托盘支持图片缩略图、非视觉模型前置拦截与一键切换发送，MessageList 渲染附件缩略图", async () => {
+    const active = agStore.getSnapshot().sessions[0];
+    const stagedImg = {
+      attachmentId: "att_abc123def456",
+      source: "staged" as const,
+      mediaKind: "image" as const,
+      displayName: "diagram.png",
+      mimeType: "image/png",
+      byteSize: 2048,
+      sha256: "a".repeat(64),
+      dimensions: { width: 800, height: 600 },
+      previewUrl: "data:image/jpeg;base64,thumb",
+    };
+    agStore.setComposerDraft(active.id, {
+      doc: { type: "doc", content: [{ type: "paragraph" }] },
+      tokens: [],
+      prompt: "",
+      attachments: [stagedImg],
+    });
+    // 添加一个显式标记为仅文本的 BYOK 模型并选中
+    modelStore.addModel({
+      provider: "openai",
+      model: "text-only-byok",
+      label: "Text Only BYOK",
+      source: "byok",
+      visionOverride: "unsupported",
+    });
+    modelStore.setCapabilityPref("agentEdit", { mode: "explicit", modelKey: "openai/text-only-byok" });
+
+    renderComposer();
+    expect(screen.getByLabelText("添加附件")).toBeTruthy();
+    expect(screen.getByLabelText("草稿附件").textContent).toContain("diagram.png");
+    expect(screen.getByRole("alert").textContent).toContain("不支持图片视觉输入");
+
+    // 仅文本模型带图时禁止发送
+    const sendBtn = screen.getByLabelText("发送") as HTMLButtonElement;
+    expect(sendBtn.disabled).toBe(true);
+
+    // 一键切换至支持视觉的模型后允许纯附件发送
+    fireEvent.click(screen.getByRole("button", { name: /切换至/ }));
+    await waitFor(() => expect(screen.queryByText(/不支持图片视觉输入/)).toBeNull());
+    fireEvent.click(screen.getByLabelText("发送"));
+    expect(agServiceMock.startTurn).toHaveBeenCalledWith(
+      "",
+      expect.objectContaining({
+        attachments: [expect.objectContaining({ attachmentId: "att_abc123def456" })],
+      }),
+    );
+
+    // MessageList 正确渲染历史用户消息中的图片缩略图
+    agStore.pushMessage(active.id, {
+      id: "msg-img-1",
+      role: "user",
+      content: "帮我总结这张架构图",
+      attachments: [stagedImg],
+    });
+    render(<MessageList />);
+    const thumb = screen.getByAltText("diagram.png") as HTMLImageElement;
+    expect(thumb.src).toContain("data:image/jpeg;base64,thumb");
+
+    modelStore.setCapabilityPref("agentEdit", { mode: "followGlobal" });
+    modelStore.removeModel("openai/text-only-byok");
   });
 });

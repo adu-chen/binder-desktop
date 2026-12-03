@@ -1,12 +1,16 @@
 import { useSyncExternalStore } from "react";
+import type { ModalitySupportState, ModelCapabilityResolution } from "../services/referencePayload";
 
 /**
  * 模型配置偏好 store（PI-AG-UI-01 演进 · MODEL-CONFIG-01）。
- * 模型注册表（来源分层：preset/byok，BR-AG-DATA-006）+ 能力模型偏好（BR-AG-DATA-007）。
+ * 模型注册表（来源分层：preset/byok，BR-AG-DATA-006）+ 能力模型偏好（BR-AG-DATA-007）
+ * + 四层模态能力解析缓存（BR-AG-DATA-019 / TERM-AG-031）。
  * 客户端用户偏好（localStorage 持久化），非后端权威业务态（不属 X-FORBID-007 投影范围）；
  * 仅保存 provider/model 标识符与偏好，**不含任何密钥**（X-FORBID-001，密钥经 BYOK 送网关代持）。
  * 债务（A 类）：偏好存储并入统一设置体系延后续批。
  */
+
+export type VisionOverridePref = "auto" | "supported" | "unsupported";
 
 export interface ModelOption {
   provider: string;
@@ -17,6 +21,8 @@ export interface ModelOption {
   driver?: string;
   limits?: Record<string, unknown>;
   capabilities?: Record<string, unknown>;
+  /** L1 用户显式视觉能力覆写（BR-AG-DATA-019）：auto=自动按 L2/L3/L4 解析；supported/unsupported=强制覆写。 */
+  visionOverride?: VisionOverridePref;
 }
 
 /** 四类 agent 能力（REQ-AG-006）：辅助续写 / 局部修改 / 代理编辑 / 代理构建。 */
@@ -44,27 +50,19 @@ const DEFAULT_CAPABILITY_PREF: CapabilityPref = {
 const DEFAULT_MODELS: ModelOption[] = [
   {
     provider: "deepseek",
-    model: "deepseek-chat",
-    label: "DeepSeek Chat",
-    source: "preset",
-    limits: { contextWindow: 64_000 },
-    capabilities: { reasoning: "none" },
-  },
-  {
-    provider: "deepseek",
     model: "deepseek-flash",
     label: "DeepSeek Flash",
     source: "preset",
     limits: { contextWindow: 147_000 },
-    capabilities: { reasoning: "none" },
+    capabilities: { reasoning: "none", vision: true, visionSupport: "supported" },
   },
   {
     provider: "deepseek",
-    model: "deepseek-reasoner",
-    label: "DeepSeek Reasoner",
+    model: "deepseek-pro",
+    label: "DeepSeek Pro",
     source: "preset",
-    limits: { contextWindow: 96_000 },
-    capabilities: { reasoning: "deepseek_cot" },
+    limits: { contextWindow: 147_000 },
+    capabilities: { reasoning: "deepseek_cot", vision: true, visionSupport: "supported" },
   },
 ];
 
@@ -72,13 +70,16 @@ const UNCONFIGURED_LEGACY_PRESET_KEYS = new Set([
   "openai/gpt-4o-mini",
   "anthropic/claude-sonnet-4-6",
   "gemini/gemini-2.5-pro",
+  "deepseek/deepseek-chat",
+  "deepseek/deepseek-reasoner",
 ]);
 
 const LS_MODELS = "binder.ag.models";
 const LS_MODELS_REV = "binder.ag.models.rev";
-const MODELS_CATALOG_REV = "4";
+const MODELS_CATALOG_REV = "5";
 const LS_SELECTED = "binder.ag.model.selected";
 const LS_CAPABILITY_PREF = "binder.ag.model.capability";
+const LS_VISION_RESOLUTIONS = "binder.ag.model.visionResolutions";
 
 export const modelKey = (m: ModelOption) => `${m.provider}/${m.model}`;
 
@@ -147,6 +148,59 @@ interface ModelState {
   models: ModelOption[];
   selectedKey: string;
   capabilityPref: CapabilityPref;
+  visionResolutions: Record<string, ModelCapabilityResolution>;
+}
+
+function loadVisionResolutions(): Record<string, ModelCapabilityResolution> {
+  if (!canPersist) return {};
+  try {
+    const raw = localStorage.getItem(LS_VISION_RESOLUTIONS);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, ModelCapabilityResolution>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-005
+ * type:     QUERY
+ * chain:    AG-MODEL-CATALOG
+ * rules:    BR-AG-DATA-019
+ * term_ref: TERM-AG-031
+ * boundary: in=ModelOptionAndVisionResolutionCache | out=ModalitySupportState(fourLayerPriority)
+ */
+/** 四层模型视觉能力三态解析（L1 用户覆写 > L2 探针/L4 自学习 > L3 云端目录 > unknown）。 */
+export function resolveVisionSupport(
+  model: ModelOption | null | undefined,
+  resolutions?: Record<string, ModelCapabilityResolution>,
+): ModalitySupportState {
+  if (!model) return "unknown";
+  // L1 用户显式覆写
+  if (model.visionOverride === "supported" || model.visionOverride === "unsupported") {
+    return model.visionOverride;
+  }
+  // L2 主动探针 / L4 运行时自学习缓存
+  const key = modelKey(model);
+  const cached = (resolutions ?? state.visionResolutions)[key];
+  if (cached && cached.vision !== "unknown") {
+    return cached.vision;
+  }
+  // L3 云端动态目录
+  const caps = model.capabilities;
+  if (caps) {
+    if (caps.visionSupport === "supported" || caps.visionSupport === "unsupported" || caps.visionSupport === "unknown") {
+      return caps.visionSupport;
+    }
+    if (typeof caps.vision === "boolean") {
+      return caps.vision ? "supported" : "unsupported";
+    }
+  }
+  return "unknown";
 }
 
 function init(): ModelState {
@@ -170,7 +224,12 @@ function init(): ModelState {
       /* 忽略只读存储 */
     }
   }
-  return { models, selectedKey, capabilityPref: loadCapabilityPref(validKeys, migratedLegacy) };
+  return {
+    models,
+    selectedKey,
+    capabilityPref: loadCapabilityPref(validKeys, migratedLegacy),
+    visionResolutions: loadVisionResolutions(),
+  };
 }
 
 let state: ModelState = init();
@@ -182,6 +241,7 @@ function persist() {
     localStorage.setItem(LS_MODELS, JSON.stringify(state.models));
     localStorage.setItem(LS_SELECTED, state.selectedKey);
     localStorage.setItem(LS_CAPABILITY_PREF, JSON.stringify(state.capabilityPref));
+    localStorage.setItem(LS_VISION_RESOLUTIONS, JSON.stringify(state.visionResolutions));
   } catch {
     /* 存储不可用时静默（偏好非关键路径） */
   }
@@ -227,6 +287,23 @@ export const modelStore = {
   /** 设置单项能力模型偏好（BR-AG-DATA-007）。 */
   setCapabilityPref(cap: AgentCapability, pref: ModelPrefValue) {
     setState({ ...state, capabilityPref: { ...state.capabilityPref, [cap]: pref } });
+  },
+  /** L1 设置指定模型的显式视觉覆写（BR-AG-DATA-019）。 */
+  setVisionOverride(key: string, visionOverride: VisionOverridePref) {
+    const models = state.models.map((m) =>
+      modelKey(m) === key ? { ...m, visionOverride } : m,
+    );
+    setState({ ...state, models });
+  },
+  /** L2/L4 写入模型视觉能力实测或运行时自学习结论（BR-AG-DATA-019）。 */
+  recordVisionResolution(key: string, resolution: ModelCapabilityResolution) {
+    setState({
+      ...state,
+      visionResolutions: {
+        ...state.visionResolutions,
+        [key]: resolution,
+      },
+    });
   },
   /**
    * @GOV

@@ -75,6 +75,52 @@ export type MessageContentPart =
   | { type: "text"; text: string }
   | { type: "reference"; refId: string; kind: ReferenceKind; label: string; payload: ReferencePayload };
 
+/** 三态模态能力（A-SYS-I-P-01 §3.11 / TERM-AG-031）。 */
+export type ModalitySupportState = "supported" | "unsupported" | "unknown";
+
+/** 四层模型模态能力解析结果（BR-AG-DATA-019）。 */
+export interface ModelCapabilityResolution {
+  vision: ModalitySupportState;
+  pdf?: ModalitySupportState;
+  source: "user_override" | "active_probe" | "remote_catalog" | "runtime_learned" | "unknown" | string;
+  verifiedAt?: string;
+  ttlSecs?: number;
+  message?: string;
+}
+
+export interface AttachmentDimensions {
+  width: number;
+  height: number;
+}
+
+/** 通用多模态暂存附件轻量句柄（A-SYS-I-P-01 §3.11 / TERM-REF-006 / BR-SYS-DATA-011）。 */
+export interface StagedAttachmentRef {
+  attachmentId: string;
+  source: "staged" | "workspace";
+  mediaKind: "image" | "text_file" | "document" | "binary";
+  displayName: string;
+  mimeType: string;
+  byteSize: number;
+  sha256: string;
+  relPath?: string;
+  dimensions?: AttachmentDimensions;
+  previewUrl?: string;
+}
+
+const IMAGE_ATTACHMENT_EXT = new Set(["png", "jpg", "jpeg", "webp"]);
+
+export function isImageFileName(name: string): boolean {
+  const dot = name.lastIndexOf(".");
+  if (dot < 0) return false;
+  return IMAGE_ATTACHMENT_EXT.has(name.slice(dot + 1).toLowerCase());
+}
+
+export function isImageFile(file: Pick<File, "name" | "type">): boolean {
+  const t = (file.type || "").toLowerCase();
+  if (t === "image/png" || t === "image/jpeg" || t === "image/webp") return true;
+  return isImageFileName(file.name);
+}
+
 interface TransferLike {
   getData(type: string): string;
 }

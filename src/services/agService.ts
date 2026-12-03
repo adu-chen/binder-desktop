@@ -1637,6 +1637,7 @@ async function startTurnWithOptions(
     mentions?: string[];
     blockRefs?: { relPath: string; blockId: string; text: string; start?: number; end?: number }[];
     references?: ReferencePayload[];
+    attachments?: import("./referencePayload").StagedAttachmentRef[];
     displayParts?: MessageContentPart[];
     /** 显式重试必须先核实原回合；不复用其执行身份或裁决。effectVerified 仅在用户查看核对摘要后二次确认。 */
     retryOf?: { sessionId: string; turnId: string; effectVerified?: boolean };
@@ -1655,7 +1656,8 @@ async function startTurnWithOptions(
 ): Promise<void> {
   const trimmed = prompt.trim();
   const submittedReferences = opts?.references ?? [];
-  if (!trimmed && submittedReferences.length === 0) return;
+  const submittedAttachments = opts?.attachments ?? [];
+  if (!trimmed && submittedReferences.length === 0 && submittedAttachments.length === 0) return;
   // 无会话空态直接发送：在执行回合前创建真实会话，避免把占位会话发给后端。
   if (!opts?.retryOf && !opts?.continuation && !opts?.autoContinue) {
     const current = agStore.getSnapshot();
@@ -1902,6 +1904,7 @@ async function startTurnWithOptions(
       role: "user",
       content: trimmed,
       parts: opts?.displayParts,
+      ...(submittedAttachments.length > 0 ? { attachments: submittedAttachments } : {}),
       turnId,
       relPath: turnActiveDocPath ?? null,
       turnStatus: "draft",
@@ -2140,6 +2143,7 @@ async function startTurnWithOptions(
                 targetWorkspaceId: originWorkspaceId,
                 references: nextQueued.references,
                 displayParts: nextQueued.displayParts,
+                ...(nextQueued.attachments?.length ? { attachments: nextQueued.attachments } : {}),
               }).catch((error) => {
                 if (isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) {
                   agStore.prependQueuedPrompt(sessionId, nextQueued);
@@ -2183,6 +2187,19 @@ async function startTurnWithOptions(
             turnActiveDocPath,
             { code: ev.code, message: ev.message, retriable: ev.retriable, diagnostic: failureDiagnostic(ev.diagnostic) },
           );
+          // BR-AG-DATA-019 · L4 运行时被动自学习：收到上游明确多模态拒绝错误时，自动将当前模型缓存修正为 unsupported。
+          if (
+            (ev.code === "AG_GW_UNSUPPORTED_MODALITY" || ev.code === "AG_MODALITY_UNSUPPORTED")
+            && selectedModel
+          ) {
+            modelStore.recordVisionResolution(`${selectedModel.provider}/${selectedModel.model}`, {
+              vision: "unsupported",
+              source: "runtime_learned",
+              verifiedAt: new Date().toISOString(),
+              ttlSecs: 7 * 24 * 3600,
+              message: ev.message,
+            });
+          }
           // AG-1.0-IMP-TASKRUN-UI-01：回合失败后刷新 TaskRun 摘要（Failed 终态已落库）。
           void refreshSessionTaskRuns(sessionId);
           // 首字节前流超时：若仍有 active TaskRun 且未自动续跑过，带 taskRunId 续跑一次。
@@ -2647,6 +2664,7 @@ async function startTurnWithOptions(
         mentions: references.length ? [] : mentions, // 兼容旧路径；新路径走 references 防重复注入
         blockRefs: references.length ? [] : blockRefs, // 兼容旧路径；新路径走 references 防重复注入
         references, // 用户显式 ReferencePayload（A-AG-I-P-01 v1.6）
+        ...(submittedAttachments.length > 0 ? { attachments: submittedAttachments } : {}),
         continuationTaskRunId: opts?.continuation?.taskRunId,
         continuationDecisionRequestId: opts?.continuation?.decisionRequestId,
         continuationPreviewDiffId: opts?.continuation?.previewDiffId,

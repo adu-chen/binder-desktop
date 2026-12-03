@@ -6458,9 +6458,6 @@ body.ed-obj-dragging .ed-image-move-controls {
   background: var(--bg-card);
   color: var(--ink);
 }
-.ed-html-preview { border: 1px solid var(--rule); border-radius: var(--r-2); overflow: hidden; margin-block: 12px; }
-.ed-html-preview iframe { display: block; width: 100%; height: clamp(450px, 66vh, 690px); border: 0; }
-.ed-html-preview p { margin: 12px; }
 
 .ed-shape-node { display: inline-block; position: relative; width: fit-content; line-height: 0; border-radius: 3px; }
 .ed-shape-node:hover { outline: 1px solid rgba(37, 99, 235, 0.28); outline-offset: 3px; }
@@ -13122,16 +13119,6 @@ div[data-type="callout"].ProseMirror-selectednode {
   font-weight: 600;
 }
 
-.ed-paper-workspace.ed-html-workspace {
-  display: flex;
-  min-height: 0;
-}
-
-.ed-paper-workspace.ed-html-workspace > .editor-paper {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 .ed-html-split-pane {
   width: min(44%, 560px);
   min-width: 320px;
@@ -13241,17 +13228,6 @@ div[data-type="callout"].ProseMirror-selectednode {
   background: var(--bg-panel, #ffffff);
   color: var(--ink, #1e293b);
   font-size: 12px;
-}
-
-.ed-html-inspector-mini {
-  width: 96px;
-  height: 24px;
-  padding: 0 6px;
-  border: 1px solid var(--border-subtle, #d5cfc0);
-  border-radius: 4px;
-  background: var(--bg-panel, #ffffff);
-  color: var(--ink, #1e293b);
-  font-size: 11px;
 }
 
 .ed-html-present-overlay {
@@ -13615,4 +13591,209 @@ div[data-type="callout"].ProseMirror-selectednode {
 }
 .ui-spotlight-frame {
   animation: uiSpotlightBreath 1.4s ease-in-out infinite;
+}
+
+/* ── 通用多模态输入附件托盘、缩略图、灯箱与视觉门控（BR-REF-DATA-005 / BR-AG-DATA-019） ── */
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 2px 6px;
+}
+
+.att-thumb-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 68px;
+  border: 1px solid var(--border, #e2e4e8);
+  border-radius: 8px;
+  background: var(--bg-subtle, #f7f8fa);
+  overflow: hidden;
+  padding: 2px;
+}
+
+.att-thumb-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 62px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.att-thumb-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.att-thumb-placeholder {
+  font-size: 18px;
+  opacity: 0.7;
+}
+
+.att-thumb-name {
+  width: 100%;
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--text-muted, #666);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 3px 1px;
+}
+
+.att-thumb-x {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.58);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.composer-vision-gate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: rgba(217, 119, 6, 0.1);
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  color: var(--text-primary, #1f2328);
+  font-size: 12px;
+}
+
+.composer-vision-gate-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cbar-btn-attach {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+.msg-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.msg-att-img-btn {
+  padding: 0;
+  border: 1px solid var(--border, #e2e4e8);
+  border-radius: 8px;
+  overflow: hidden;
+  background: transparent;
+  cursor: pointer;
+  max-width: 120px;
+  max-height: 90px;
+}
+
+.msg-att-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 120px;
+  max-height: 90px;
+  object-fit: cover;
+}
+
+.msg-att-thumb-fallback,
+.msg-att-file-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  font-size: 12px;
+  border-radius: 6px;
+  background: var(--bg-subtle, #f3f4f6);
+  border: 1px solid var(--border, #e2e4e8);
+}
+
+.att-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.att-lightbox-inner {
+  background: var(--bg-surface, #fff);
+  border-radius: 10px;
+  padding: 12px;
+  max-width: 90vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.att-lightbox-img {
+  max-width: 82vw;
+  max-height: 76vh;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.att-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.modelcfg-vision-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 6px;
+}
+
+.modelcfg-vision-select {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #d8dce2);
+  background: var(--bg-surface, #fff);
+  color: inherit;
+}
+
+.modelcfg-probe-btn {
+  font-size: 11px;
+  padding: 2px 6px;
 }

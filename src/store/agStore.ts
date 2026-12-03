@@ -1,6 +1,11 @@
 import { useRef, useSyncExternalStore } from "react";
 import type { JSONContent } from "@tiptap/core";
-import type { MessageContentPart, ReferencePayload, ReferenceTokenAttrs } from "../services/referencePayload";
+import type {
+  MessageContentPart,
+  ReferencePayload,
+  ReferenceTokenAttrs,
+  StagedAttachmentRef,
+} from "../services/referencePayload";
 
 /**
  * AG 会话状态投影层（AG-TURN · SM-AG-01 · X-FORBID-007）。
@@ -28,6 +33,8 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   parts?: MessageContentPart[];
+  /** 通用多模态暂存附件轻量句柄列表（BR-REF-DATA-005 / TERM-REF-006）。 */
+  attachments?: StagedAttachmentRef[];
   toolCalls?: ToolCallView[];
   streaming?: boolean;
   error?: boolean;
@@ -69,6 +76,7 @@ export interface AgentComposerDraft {
   doc: JSONContent;
   tokens: ReferenceTokenAttrs[];
   prompt: string;
+  attachments?: StagedAttachmentRef[];
 }
 
 /** 运行期待发队列项（仅前端视图层待发队列，不代表已创建的后端 AgentTurn）。 */
@@ -77,6 +85,7 @@ export interface QueuedPromptItem {
   prompt: string;
   references: ReferencePayload[];
   displayParts: MessageContentPart[];
+  attachments?: StagedAttachmentRef[];
   createdAt: number;
 }
 
@@ -101,6 +110,7 @@ export function loadPersistedComposerDraft(workspaceId: string | undefined, sess
       doc: parsed.doc,
       tokens: parsed.tokens,
       prompt: parsed.prompt,
+      ...(Array.isArray(parsed.attachments) ? { attachments: parsed.attachments } : {}),
     };
   } catch {
     return null;
@@ -111,7 +121,7 @@ export function savePersistedComposerDraft(workspaceId: string | undefined, sess
   if (!workspaceId || typeof window === "undefined" || !window.localStorage) return;
   try {
     const key = draftStorageKey(workspaceId, sessionId);
-    if (!draft.prompt.trim() && draft.tokens.length === 0) {
+    if (!draft.prompt.trim() && draft.tokens.length === 0 && !(draft.attachments?.length)) {
       window.localStorage.removeItem(key);
       return;
     }

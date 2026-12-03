@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent } from "react";
 import { Node, mergeAttributes, type JSONContent } from "@tiptap/core";
 import { EditorContent, useEditor, type Editor as TipTapEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -16,7 +16,7 @@ import {
   type AgentComposerDraft,
 } from "../../store/agStore";
 import { workspaceShell } from "../../store/workspaceShell";
-import { modelKey, modelStore, useModelStore } from "../../store/modelStore";
+import { modelKey, modelStore, resolveVisionSupport, useModelStore } from "../../store/modelStore";
 import { cancelActiveTurn, listPresetModels, startTurn } from "../../services/agService";
 import { EditQueueBar } from "./EditQueueBar";
 import { useWsStore } from "../../store/wsStore";
@@ -30,6 +30,8 @@ import {
   REFERENCE_MIME,
   coerceReferencePayload,
   dataTransferHasAnyType,
+  isImageFile,
+  isImageFileName,
   makeDocReference,
   makeReferenceToken,
   makeSelectionReference,
@@ -38,9 +40,17 @@ import {
   referenceKey,
   registerReferenceInsertHandler,
   type MessageContentPart,
+  type ModelCapabilityResolution,
   type ReferencePayload,
   type ReferenceTokenAttrs,
+  type StagedAttachmentRef,
 } from "../../services/referencePayload";
+import {
+  MAX_ATTACHMENTS_PER_TURN,
+  stageBrowserFileAttachment,
+  stageWorkspaceFileAttachment,
+  unstageAttachment,
+} from "../../services/referencePayloadAttachments";
 import { DRAG_SESSION_MIME, resolveReferenceDrag } from "../../services/referenceDrag";
 import type { ModelOption } from "../../store/modelStore";
 import { SettingsModal } from "../settings/SettingsModal";
@@ -54,13 +64,16 @@ function providerShortTag(provider: string): string {
   return (provider.trim().slice(0, 2) || "AI").toUpperCase();
 }
 
-function modelCapabilityBadges(model: ModelOption): string[] {
+function modelCapabilityBadges(
+  model: ModelOption,
+  visionResolutions?: Record<string, ModelCapabilityResolution>,
+): string[] {
   const badges: string[] = [];
   const ctx = typeof model.limits?.contextWindow === "number" ? model.limits.contextWindow : 0;
   if (ctx >= 1000) badges.push(`${Math.round(ctx / 1000)}K`);
   const reasoning = typeof model.capabilities?.reasoning === "string" ? model.capabilities.reasoning : "none";
   if (reasoning !== "none") badges.push("推理");
-  if (model.capabilities?.vision === true) badges.push("视觉");
+  if (resolveVisionSupport(model, visionResolutions) === "supported") badges.push("视觉");
   return badges;
 }
 
@@ -242,8 +255,6 @@ function isReadableExternalFileName(name: string): boolean {
   return EXTERNAL_READABLE_EXT.has(name.slice(dot + 1).toLowerCase());
 }
 
-const MAX_DROP_FILES = 5;
-
 function readExternalFileReference(file: File): Promise<ReferencePayload> {
   const base: ReferencePayload = { kind: "file", name: file.name, size: file.size };
   // ExternalContentRef（BR-SYS-DATA-007 / TERM-REF-005）：可读纯文本扩展名经 Web File API 只读解析内容
@@ -257,12 +268,6 @@ function readExternalFileReference(file: File): Promise<ReferencePayload> {
         : { ...base, readContent: text },
     )
     .catch(() => base); // 读取失败：保留元数据，不伪称已读
-}
-
-function fileReferencesFromTransfer(dataTransfer: DataTransfer): Promise<ReferencePayload[]> {
-  const files = Array.from(dataTransfer.files ?? []).slice(0, MAX_DROP_FILES);
-  if (files.length === 0) return Promise.resolve([]);
-  return Promise.all(files.map(readExternalFileReference));
 }
 
 function payloadFromTransfer(dataTransfer: DataTransfer): ReferencePayload | null {
@@ -307,22 +312,27 @@ export function Composer() {
       queuedCount: session.queuedPrompts?.length ?? 0,
     };
   }, shallowEqual);
-  const { models, capabilityPref } = useModelStore();
+  const { models, capabilityPref, visionResolutions } = useModelStore();
   const currentModel = modelStore.availableFor("agentEdit");
   const agentModelKey = capabilityPref.agentEdit.mode === "explicit"
     ? capabilityPref.agentEdit.modelKey
     : modelStore.getSnapshot().selectedKey;
   const [modelError, setModelError] = useState("");
+  const [attachmentError, setAttachmentError] = useState("");
+  const [lightboxAtt, setLightboxAtt] = useState<StagedAttachmentRef | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const { docs } = useWsStore();
 
   const [draft, setDraft] = useState<AgentComposerDraft>(() => {
     const snap = agStore.getSnapshot();
     const current = snap.sessions.find((s) => s.id === sessionId);
     const inMemory = current?.composerDraft;
-    if (inMemory && (inMemory.prompt.trim() || inMemory.tokens.length > 0)) return inMemory;
+    if (inMemory && (inMemory.prompt.trim() || inMemory.tokens.length > 0 || (inMemory.attachments?.length ?? 0) > 0)) return inMemory;
     const wsId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
     return loadPersistedComposerDraft(wsId, sessionId) ?? inMemory ?? emptyComposerDraft();
   });
+  const attachmentsRef = useRef<StagedAttachmentRef[]>(draft.attachments ?? []);
+  attachmentsRef.current = draft.attachments ?? [];
   const [atQuery, setAtQuery] = useState<MentionQuery | null>(null);
   const [atSelectedIndex, setAtSelectedIndex] = useState(0);
   const [escStopArmed, setEscStopArmed] = useState(false);
@@ -406,10 +416,88 @@ export function Composer() {
       });
   };
 
+  const syncDraftAttachments = (nextAttachments: StagedAttachmentRef[]) => {
+    attachmentsRef.current = nextAttachments;
+    const sid = draftSessionIdRef.current;
+    setDraft((prev) => {
+      const nextDraft: AgentComposerDraft = {
+        ...prev,
+        ...(nextAttachments.length > 0 ? { attachments: nextAttachments } : { attachments: undefined }),
+      };
+      agStore.setComposerDraft(sid, nextDraft);
+      const wsId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
+      savePersistedComposerDraft(wsId, sid, nextDraft);
+      return nextDraft;
+    });
+  };
+
+  const appendStagedAttachments = (items: StagedAttachmentRef[]) => {
+    if (items.length === 0) return;
+    const current = attachmentsRef.current;
+    const next = [...current];
+    for (const item of items) {
+      if (next.length >= MAX_ATTACHMENTS_PER_TURN) {
+        setAttachmentError(`单条消息最多附加 ${MAX_ATTACHMENTS_PER_TURN} 个附件。`);
+        break;
+      }
+      if (next.some((existing) => existing.attachmentId === item.attachmentId)) continue;
+      next.push(item);
+    }
+    syncDraftAttachments(next);
+  };
+
+  const stageAndAttachBrowserFiles = async (files: File[], dropPos?: number) => {
+    setAttachmentError("");
+    const imageFiles: File[] = [];
+    const otherFiles: File[] = [];
+    for (const file of files.slice(0, MAX_ATTACHMENTS_PER_TURN)) {
+      if (isImageFile(file)) imageFiles.push(file);
+      else otherFiles.push(file);
+    }
+    if (otherFiles.length > 0) {
+      const payloads = await Promise.all(otherFiles.map(readExternalFileReference));
+      payloads.forEach((payload, index) => {
+        insertReferencePayload(payload, undefined, index === 0 ? dropPos : undefined);
+      });
+    }
+    if (imageFiles.length > 0) {
+      const sid = draftSessionIdRef.current;
+      const staged: StagedAttachmentRef[] = [];
+      for (const img of imageFiles) {
+        if (attachmentsRef.current.length + staged.length >= MAX_ATTACHMENTS_PER_TURN) {
+          setAttachmentError(`单条消息最多附加 ${MAX_ATTACHMENTS_PER_TURN} 个附件。`);
+          break;
+        }
+        try {
+          const ref = await stageBrowserFileAttachment(sid, img);
+          staged.push(ref);
+        } catch (err: unknown) {
+          setAttachmentError(err instanceof Error ? err.message : `暂存图片「${img.name}」失败。`);
+        }
+      }
+      appendStagedAttachments(staged);
+    }
+  };
+
+  const removeAttachment = (att: StagedAttachmentRef) => {
+    const next = attachmentsRef.current.filter((item) => item.attachmentId !== att.attachmentId);
+    syncDraftAttachments(next);
+    setAttachmentError("");
+    if (att.source === "staged") {
+      void unstageAttachment(draftSessionIdRef.current, att.attachmentId);
+    }
+  };
+
   const refreshDraft = (editor: TipTapEditor) => {
     if (applyingSessionDraftRef.current) return;
     const next = serializeEditor(editor);
-    const nextDraft: AgentComposerDraft = { doc: next.doc, tokens: next.tokens, prompt: next.prompt };
+    const currentAttachments = attachmentsRef.current;
+    const nextDraft: AgentComposerDraft = {
+      doc: next.doc,
+      tokens: next.tokens,
+      prompt: next.prompt,
+      ...(currentAttachments.length > 0 ? { attachments: currentAttachments } : {}),
+    };
     const sid = draftSessionIdRef.current;
     setDraft(nextDraft);
     agStore.setComposerDraft(sid, nextDraft);
@@ -475,11 +563,12 @@ export function Composer() {
     if (sessionMode === "build") agStore.setMode("edit");
   }, [sessionId, sessionMode]);
 
-  // F7：@ 候选仅可读文档（见模块级 READABLE_DOC_EXT），资源文件不进入引用候选。
+  // REQ-REF-010：@ 候选覆盖可读文档与工作区图片资产（PNG/JPEG/WebP）。
   const isReadableReferenceDoc = (relPath: string): boolean => {
     const dot = relPath.lastIndexOf(".");
     if (dot < 0) return false;
-    return READABLE_DOC_EXT.has(relPath.slice(dot + 1).toLowerCase());
+    const ext = relPath.slice(dot + 1).toLowerCase();
+    return READABLE_DOC_EXT.has(ext) || isImageFileName(relPath);
   };
   const fileDocs = docs.filter((d) => !d.isDir && isReadableReferenceDoc(d.relPath));
   const atMatches = atQuery
@@ -506,6 +595,21 @@ export function Composer() {
 
   const selectAtMention = (relPath: string) => {
     if (!atQuery) return;
+    if (isImageFileName(relPath)) {
+      const range = { from: atQuery.from, to: atQuery.to };
+      if (editor) {
+        safeFocusEditor(editor);
+        editor.chain().deleteRange(range).run();
+      }
+      setAtQuery(null);
+      setAttachmentError("");
+      void stageWorkspaceFileAttachment(draftSessionIdRef.current, relPath)
+        .then((ref) => appendStagedAttachments([ref]))
+        .catch((err: unknown) => {
+          setAttachmentError(err instanceof Error ? err.message : `引用工作区图片「${relPath}」失败。`);
+        });
+      return;
+    }
     insertReferencePayload(makeDocReference(relPath), { from: atQuery.from, to: atQuery.to });
   };
 
@@ -528,12 +632,22 @@ export function Composer() {
   const clearComposerDraft = () => {
     if (!editor) return;
     editor.commands.clearContent(true);
+    attachmentsRef.current = [];
     const emptyDraft = emptyComposerDraft();
     setDraft(emptyDraft);
     agStore.setComposerDraft(draftSessionIdRef.current, emptyDraft);
     clearPersistedComposerDraft(workspaceShell.getSnapshot().activeWorkspace?.workspaceId, draftSessionIdRef.current);
     setAtQuery(null);
+    setAttachmentError("");
   };
+
+  const draftAttachments = draft.attachments ?? [];
+  const hasImageAttachment = draftAttachments.some((att) => att.mediaKind === "image");
+  const currentVisionSupport = resolveVisionSupport(currentModel, visionResolutions);
+  const blockedByVision = hasImageAttachment && currentVisionSupport === "unsupported" && !resumingClarification;
+  const fallbackVisionModel = blockedByVision
+    ? models.find((m) => resolveVisionSupport(m, visionResolutions) !== "unsupported")
+    : undefined;
 
   const send = () => {
     if (!editor) return;
@@ -543,7 +657,13 @@ export function Composer() {
       return;
     }
     const snapshot = serializeEditor(editor);
-    if (!snapshot.prompt.trim() && snapshot.references.length === 0) return;
+    const submittedAttachments = attachmentsRef.current;
+    if (!snapshot.prompt.trim() && snapshot.references.length === 0 && submittedAttachments.length === 0) return;
+
+    if (blockedByVision) {
+      setModelError(`当前模型「${currentModel?.label ?? agentModelKey}」不支持图片视觉输入，请切换支持视觉的模型或移除图片附件。`);
+      return;
+    }
 
     // 运行中 Enter 不再打断：本会话运行中进入待发队列；其他会话运行中禁止入队以免滞留。
     const liveAg = agStore.getSnapshot();
@@ -555,9 +675,10 @@ export function Composer() {
       }
       if (queuedCount >= MAX_QUEUED_PROMPTS) return;
       const added = agStore.enqueuePrompt(draftSessionIdRef.current, {
-        prompt: snapshot.prompt.trim() || "请参考以上引用内容",
+        prompt: snapshot.prompt.trim() || (submittedAttachments.length > 0 ? "请参考以上附件内容" : "请参考以上引用内容"),
         references: snapshot.references,
         displayParts: snapshot.parts,
+        ...(submittedAttachments.length > 0 ? { attachments: submittedAttachments } : {}),
       });
       if (added) clearComposerDraft();
       return;
@@ -571,6 +692,7 @@ export function Composer() {
     void Promise.resolve(startTurn(snapshot.prompt, {
       references: snapshot.references,
       displayParts: snapshot.parts,
+      ...(submittedAttachments.length > 0 ? { attachments: submittedAttachments } : {}),
     })).catch((error: unknown) => {
       setModelError(error instanceof Error ? error.message : "模型选择不可用，未发送请求。");
     });
@@ -640,13 +762,12 @@ export function Composer() {
   const onPaste = (e: ClipboardEvent<HTMLDivElement>) => {
     const data = e.clipboardData;
     if (!data) return;
-    // 含外部文件：先阻止默认粘贴，再异步只读解析（支持多文件，上限 5 个）。
-    if ((data.files?.length ?? 0) > 0) {
+    // 含外部文件或剪贴板截图：图片走通用暂存仓（BR-REF-DATA-005），非图片文件走既有只读引用路径。
+    const pastedFiles = Array.from(data.files ?? []);
+    if (pastedFiles.length > 0) {
       e.preventDefault();
       e.stopPropagation();
-      void fileReferencesFromTransfer(data).then((payloads) => {
-        for (const payload of payloads) insertReferencePayload(payload);
-      });
+      void stageAndAttachBrowserFiles(pastedFiles);
       return;
     }
     const payload = payloadFromTransfer(data);
@@ -656,8 +777,16 @@ export function Composer() {
     insertReferencePayload(payload);
   };
 
+  const onFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (picked.length > 0) {
+      void stageAndAttachBrowserFiles(picked);
+    }
+  };
+
   const onDragOver = (e: React.DragEvent) => {
-    if (dataTransferHasAnyType(e.dataTransfer, REFERENCE_DRAG_TYPES)) {
+    if (dataTransferHasAnyType(e.dataTransfer, REFERENCE_DRAG_TYPES) || (e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes("Files"))) {
       e.preventDefault();
       e.stopPropagation();
       e.dataTransfer.dropEffect = "copy";
@@ -675,28 +804,36 @@ export function Composer() {
       }
     }
     const data = e.dataTransfer;
-    // 含外部文件：先阻止默认拖放，再异步只读解析（支持多文件，上限 5 个）。
-    if ((data?.files?.length ?? 0) > 0) {
+    const droppedFiles = Array.from(data?.files ?? []);
+    if (droppedFiles.length > 0) {
       e.preventDefault();
       e.stopPropagation();
-      void fileReferencesFromTransfer(data).then((payloads) => {
-        payloads.forEach((payload, index) => {
-          insertReferencePayload(payload, undefined, index === 0 ? pos : undefined);
-        });
-      });
+      void stageAndAttachBrowserFiles(droppedFiles, pos);
       return;
     }
     const payload = payloadFromTransfer(data);
     if (!payload) return;
     e.preventDefault();
     e.stopPropagation();
+    if (payload.kind === "doc" && isImageFileName(payload.relPath)) {
+      setAttachmentError("");
+      void stageWorkspaceFileAttachment(draftSessionIdRef.current, payload.relPath)
+        .then((ref) => appendStagedAttachments([ref]))
+        .catch((err: unknown) => {
+          setAttachmentError(err instanceof Error ? err.message : `引用工作区图片「${payload.relPath}」失败。`);
+        });
+      return;
+    }
     insertReferencePayload(payload, undefined, pos);
   };
 
   const visibleTokens = draft.tokens.slice(0, 5);
   const hiddenTokenCount = Math.max(0, draft.tokens.length - visibleTokens.length);
-  // REF-REFERENCE-REPAIR-01 F2：纯引用（无正文文字）可发送（REQ-REF-006），canSend 与 send() guard 对齐。
-  const canSend = (Boolean(draft.prompt.trim()) || draft.tokens.length > 0) && !sending && !blockedByDecision;
+  // REF-REFERENCE-REPAIR-01 F2 / REQ-REF-010：纯引用或纯附件均可发送；非视觉模型含图时前置门控。
+  const canSend = (Boolean(draft.prompt.trim()) || draft.tokens.length > 0 || draftAttachments.length > 0)
+    && !sending
+    && !blockedByDecision
+    && !blockedByVision;
   const sendCls = sending ? "is-busy" : canSend ? "is-ready" : "is-disabled";
 
   return (
@@ -725,6 +862,85 @@ export function Composer() {
           return true;
         }}
       />
+      {blockedByVision && (
+        <div className="composer-vision-gate" role="alert">
+          <span>当前模型「{currentModel?.label ?? agentModelKey}」不支持图片视觉输入。</span>
+          <div className="composer-vision-gate-actions">
+            {fallbackVisionModel && (
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => {
+                  modelStore.setCapabilityPref("agentEdit", { mode: "explicit", modelKey: modelKey(fallbackVisionModel) });
+                  setModelError("");
+                }}
+              >
+                切换至 {fallbackVisionModel.label}
+              </button>
+            )}
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => {
+                const imgs = draftAttachments.filter((a) => a.mediaKind === "image");
+                syncDraftAttachments(draftAttachments.filter((a) => a.mediaKind !== "image"));
+                for (const img of imgs) {
+                  if (img.source === "staged") void unstageAttachment(draftSessionIdRef.current, img.attachmentId);
+                }
+              }}
+            >
+              移除图片
+            </button>
+          </div>
+        </div>
+      )}
+      {draftAttachments.length > 0 && (
+        <div className="composer-attachments" aria-label="草稿附件">
+          {draftAttachments.map((att) =>
+            att.mediaKind === "image" ? (
+              <div
+                key={att.attachmentId}
+                className="att-thumb-card"
+                title={`${att.displayName}${att.dimensions ? ` (${att.dimensions.width}×${att.dimensions.height})` : ""}`}
+              >
+                <button
+                  type="button"
+                  className="att-thumb-preview"
+                  onClick={() => att.previewUrl && setLightboxAtt(att)}
+                  aria-label={`预览附件 ${att.displayName}`}
+                >
+                  {att.previewUrl ? (
+                    <img src={att.previewUrl} alt={att.displayName} />
+                  ) : (
+                    <span className="att-thumb-placeholder">🖼</span>
+                  )}
+                </button>
+                <span className="att-thumb-name">{att.displayName}</span>
+                <button
+                  type="button"
+                  className="att-thumb-x"
+                  onClick={() => removeAttachment(att)}
+                  aria-label={`移除附件 ${att.displayName}`}
+                >
+                  ×
+                </button>
+              </div>
+            ) : (
+              <span key={att.attachmentId} className="mention-chip mention-chip-file" title={att.displayName}>
+                📎 {att.displayName}
+                <button
+                  type="button"
+                  className="mention-chip-x"
+                  onClick={() => removeAttachment(att)}
+                  aria-label={`移除附件 ${att.displayName}`}
+                >
+                  ×
+                </button>
+              </span>
+            ),
+          )}
+        </div>
+      )}
       {draft.tokens.length > 0 && (
         <div className="composer-mentions" aria-label="草稿引用">
           {visibleTokens.map((token) => (
@@ -784,6 +1000,27 @@ export function Composer() {
         </div>
         <div className="composer-bar">
           <div className="composer-bar-left">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,.md,.markdown,.txt,.html,.htm,.rtf,.json,.csv"
+              multiple
+              hidden
+              aria-label="选择附件文件"
+              onChange={onFileInputChange}
+            />
+            <button
+              type="button"
+              className="cbar-btn cbar-btn-attach"
+              title="添加图片或文件附件（支持 PNG/JPEG/WebP 与文本文件）"
+              aria-label="添加附件"
+              disabled={sending || blockedByDecision}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+            </button>
             <span className="cbar-btn" title="agent-edit-1.0 · 文档编辑模式">edit</span>
 
             <div className="cbar-wrap" ref={modelPopRef}>
@@ -831,7 +1068,7 @@ export function Composer() {
                       const renderOption = (m: ModelOption) => {
                         const key = modelKey(m);
                         const isSelected = agentModelKey === key;
-                        const badges = modelCapabilityBadges(m);
+                        const badges = modelCapabilityBadges(m, visionResolutions);
                         return (
                           <button
                             key={key}
@@ -941,6 +1178,26 @@ export function Composer() {
       </div>
 
       {configOpen && <SettingsModal onClose={() => setConfigOpen(false)} initialTab="models" />}
+      {lightboxAtt?.previewUrl && (
+        <div
+          className="att-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`预览附件 ${lightboxAtt.displayName}`}
+          onClick={() => setLightboxAtt(null)}
+        >
+          <div className="att-lightbox-inner" onClick={(e) => e.stopPropagation()}>
+            <img src={lightboxAtt.previewUrl} alt={lightboxAtt.displayName} className="att-lightbox-img" />
+            <div className="att-lightbox-bar">
+              <span>{lightboxAtt.displayName}</span>
+              <button type="button" className="ghost" onClick={() => setLightboxAtt(null)}>
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {attachmentError && <p role="alert" className="muted">{attachmentError}</p>}
       {modelError && <p role="alert" className="muted">{modelError}</p>}
     </div>
   );

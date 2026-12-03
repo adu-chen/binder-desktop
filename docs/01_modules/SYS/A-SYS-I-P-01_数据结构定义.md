@@ -777,6 +777,38 @@ target_id: X-SHARED-002
 status: mapped
 -->
 
+### §3.11 通用多模态输入附件与三态模型能力共享结构（BR-SYS-DATA-011）
+
+承接 `REQ-REF-010` / `REQ-AG-023`：统一定义跨前端 Composer、REF、AG、WS 与 `AiGateway` 传递的通用附件句柄与三态模态能力结构（不新增 `workspace.db` 业务表；暂存二进制资产落于应用私有缓存目录，由 Rust 统一管控生命周期）：
+
+| 结构名 | 主责 | 核心语义字段 | 边界与不变量 |
+|---|---|---|---|
+| `StagedAttachmentRef` | REF/SYS | `attachmentId`（全局唯一短句柄，如 `att_<uuid12>`）、`source`（`staged` \| `workspace`）、`mediaKind`（`image` \| `text_file` \| `document` \| `binary`，预留 `pdf` \| `audio`）、`displayName`、`mimeType`、`byteSize`、`sha256`、`relPath?`（仅 `workspace`）、`dimensions?: { width, height }`、`previewUrl?`（缩略图或 WebView 安全投影，非本地原始路径） | 前端草稿、TipTap、IPC 与历史消息仅持轻量句柄，严禁承载 MB 级原始 Base64；模型侧仅见 `attachmentId` 与脱敏元信息，永不暴露本地绝对缓存路径 |
+| `InputAttachmentBundle` | REF/AG | `references: ReferencePayload[]`（语义引用轨）+ `attachments: StagedAttachmentRef[]`（受控暂存资产轨） | Composer → `ag_start_turn` 统一输入封套；纯引用或纯附件均可发送；全部内容默认 `data-only` |
+| `ModalitySupportState` | AG/ENT | 枚举：`supported` \| `unsupported` \| `unknown` | 三态模态能力（替代二值 `boolean`），用于 `vision` 与预留 `pdf`/`audio` 能力；`unknown` 不武断拦截，允许乐观尝试与运行时自学习纠偏 |
+| `ModelCapabilityResolution` | AG/ENT | `vision: ModalitySupportState`、`pdf?: ModalitySupportState`、`source`（`user_override` \| `active_probe` \| `remote_catalog` \| `runtime_learned` \| `unknown`）、`verifiedAt?`、`ttlSecs?` | 严格按四层优先级解析：`user_override > active_probe > remote_catalog > runtime_learned`；不再按 provider 名称硬编码禁用 |
+| `AttachmentMaterializeIntent` | AG/WS/ED | `attachmentId`、`mode`（`insert_document` \| `save_workspace`）、`targetPath?`、`anchor?` | `insert_document` 必经 `Diff Edit` + `ImageOperation` 预览裁决；`save_workspace` 必经 `WorkspaceOperationPlan` + `DecisionRequest` + `WorkspaceTimeline` |
+
+<!-- RULE
+rule_id: BR-SYS-DATA-011
+主链路: REF-INJECT, AG-TURN
+域: DATA
+-->
+通用多模态输入附件与三态模型能力共享契约：跨模块传递的 `StagedAttachmentRef`、`InputAttachmentBundle`、`ModalitySupportState`、`ModelCapabilityResolution` 与 `AttachmentMaterializeIntent` 以本文 §3.11 为唯一结构定义；外部输入附件必须句柄与字节分离，前端状态与 `localStorage` 草稿严禁存放原始 Base64 像素载荷，模型侧严禁暴露本地绝对缓存路径；所有外部附件在未经 `Diff Edit` 或 `WorkspaceOperationPlan` 受控物化前默认不写入 `Workspace`，且内容始终为 `data-only`。
+
+<!-- REQ_MAP
+req_id: REQ-REF-010
+target_type: RULE
+target_id: BR-SYS-DATA-011
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-023
+target_type: RULE
+target_id: BR-SYS-DATA-011
+status: mapped
+-->
+
 ## §8 测试与验收
 
 - **共享结构单一来源**（BR-SYS-DATA-002 / X-SHARED-001）：跨模块共享实体与枚举集合仅本文定义一处；
@@ -826,6 +858,7 @@ status: mapped
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-12-03 | v1.28 | 通用多模态附件 G2：新增 §3.11 共享数据结构（`StagedAttachmentRef` / `InputAttachmentBundle` / `ModalitySupportState` / `ModelCapabilityResolution` / `AttachmentMaterializeIntent`）、规则 `BR-SYS-DATA-011` 与 `REQ-REF-010` / `REQ-AG-023` 映射。 |
 | 2026-11-28 | v1.27 | AGENT-ACTION-ENGINE-V2 G2：正式修订 `X-SHARED-002`（守 3 条硬门禁、开放 S0/S1 经统一动作引擎放行）；新增 `X-FORBID-013`（Untrusted Metadata 编译期句柄隔离）、`TERM-SYS-005 (AppActionSpec)` / `TERM-SYS-006 (ActionRegistry)`、§3.10 共享结构、`BR-SYS-DATA-010` 与 `REQ-SYS-014` 映射。 |
 | 2026-11-27 | v1.26 | AGENT-VISUAL-WORKBENCH G2：新增 §3.9 共享数据结构（`UiBridgeRequestV1`/`UiBridgeResponseV1`/`UiSnapshotV1`/`LayoutAuditReportV1`/`VisualCaptureResultV1`/`UiCommandRequestV1`）、规则 `BR-SYS-DATA-009` 与 `REQ-SYS-013` 映射。 |
 | 2026-10-31 | v1.25 | PI-AG-CONTINUATION-13：连续 Proposal 改为多卡并存，后预览不自动失效前卡；实际基线冲突在裁决/保存时失败并保留卡片。 |

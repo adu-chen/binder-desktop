@@ -60,6 +60,8 @@ pub mod xlsx_edit_tools;
 
 /// Phase 2 · 多模态视觉读取工具（read_image）。
 pub mod vision_tools;
+/// 通用多模态暂存附件仓库与首轮消息装配（BR-REF-DATA-005 / BR-AG-DATA-020）。
+pub mod attachments;
 
 /// AGENT-VISUAL-WORKBENCH Slice 1/2 · 视觉感知与工作台具身协同工具（ui_get_snapshot / ui_audit_layout / ui_capture_visual）。
 pub mod ui_tools;
@@ -78,6 +80,8 @@ pub mod action_providers;
 
 /// UDE-AGENT-BRIDGE · DOCX 2.0 通用文档引擎极简 3 原语工具（docx_inspect / docx_edit / docx_op_catalog）。
 pub mod docx_ude_tools;
+/// HTML-UDE-AGENT-BRIDGE · 独立单文件 HTML 原生代理 3 原语工具（html_op_catalog / html_inspect / html_edit）。
+pub mod html_ude_tools;
 
 /// Phase 2 · 受控格式转换提案工具（propose_format_convert，BR-AG-DATA-016）。
 pub mod format_convert_tools;
