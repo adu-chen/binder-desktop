@@ -76,17 +76,19 @@ const UNCONFIGURED_LEGACY_PRESET_KEYS = new Set([
 
 const LS_MODELS = "binder.ag.models";
 const LS_MODELS_REV = "binder.ag.models.rev";
-const MODELS_CATALOG_REV = "5";
+const MODELS_CATALOG_REV = "6";
 const LS_SELECTED = "binder.ag.model.selected";
 const LS_CAPABILITY_PREF = "binder.ag.model.capability";
 const LS_VISION_RESOLUTIONS = "binder.ag.model.visionResolutions";
 
 export const modelKey = (m: ModelOption) => `${m.provider}/${m.model}`;
 
-const canPersist = typeof localStorage !== "undefined";
+const DEFAULT_MODELS_BY_KEY = new Map(DEFAULT_MODELS.map((m) => [modelKey(m), m]));
+
+const canPersist = () => typeof localStorage !== "undefined";
 
 function loadModels(): { models: ModelOption[]; migratedLegacy: boolean } {
-  if (!canPersist) return { models: DEFAULT_MODELS, migratedLegacy: false };
+  if (!canPersist()) return { models: DEFAULT_MODELS, migratedLegacy: false };
   try {
     const raw = localStorage.getItem(LS_MODELS);
     if (!raw) return { models: DEFAULT_MODELS, migratedLegacy: false };
@@ -105,6 +107,18 @@ function loadModels(): { models: ModelOption[]; migratedLegacy: boolean } {
           return false;
         }
         return true;
+      })
+      .map((m) => {
+        if (!shouldPruneLegacy || m.source !== "preset") return m;
+        // 目录升级迁移时，用最新内置预设元数据刷新同名缓存项的 limits/capabilities，避免残留旧 vision: false。
+        const defaults = DEFAULT_MODELS_BY_KEY.get(modelKey(m));
+        if (!defaults) return m;
+        return {
+          ...m,
+          label: defaults.label,
+          limits: { ...(m.limits ?? {}), ...(defaults.limits ?? {}) },
+          capabilities: { ...(m.capabilities ?? {}), ...(defaults.capabilities ?? {}) },
+        };
       });
     return {
       models: normalized.length ? normalized : DEFAULT_MODELS,
@@ -116,7 +130,7 @@ function loadModels(): { models: ModelOption[]; migratedLegacy: boolean } {
 }
 
 function loadCapabilityPref(validKeys: Set<string>, migratedLegacy: boolean): CapabilityPref {
-  if (!canPersist) return DEFAULT_CAPABILITY_PREF;
+  if (!canPersist()) return DEFAULT_CAPABILITY_PREF;
   try {
     const raw = localStorage.getItem(LS_CAPABILITY_PREF);
     if (!raw) return DEFAULT_CAPABILITY_PREF;
@@ -152,7 +166,7 @@ interface ModelState {
 }
 
 function loadVisionResolutions(): Record<string, ModelCapabilityResolution> {
-  if (!canPersist) return {};
+  if (!canPersist()) return {};
   try {
     const raw = localStorage.getItem(LS_VISION_RESOLUTIONS);
     if (!raw) return {};
@@ -163,6 +177,16 @@ function loadVisionResolutions(): Record<string, ModelCapabilityResolution> {
   } catch {
     return {};
   }
+}
+
+function isVisionResolutionExpired(cached: ModelCapabilityResolution, nowMs = Date.now()): boolean {
+  if (!cached.verifiedAt || typeof cached.ttlSecs !== "number" || !Number.isFinite(cached.ttlSecs) || cached.ttlSecs <= 0) {
+    return false;
+  }
+  const raw = cached.verifiedAt.trim();
+  const verifiedMs = /^\d+$/.test(raw) ? Number(raw) * 1000 : Date.parse(raw);
+  if (!Number.isFinite(verifiedMs)) return false;
+  return nowMs > verifiedMs + cached.ttlSecs * 1000;
 }
 
 /**
@@ -184,10 +208,10 @@ export function resolveVisionSupport(
   if (model.visionOverride === "supported" || model.visionOverride === "unsupported") {
     return model.visionOverride;
   }
-  // L2 主动探针 / L4 运行时自学习缓存
+  // L2 主动探针 / L4 运行时自学习缓存（校验 TTL 过期）
   const key = modelKey(model);
   const cached = (resolutions ?? state.visionResolutions)[key];
-  if (cached && cached.vision !== "unknown") {
+  if (cached && cached.vision !== "unknown" && !isVisionResolutionExpired(cached)) {
     return cached.vision;
   }
   // L3 云端动态目录
@@ -208,14 +232,14 @@ function init(): ModelState {
   const validKeys = new Set(models.map((m) => modelKey(m)));
   // Only a never-configured installation receives the initial default. A saved but now
   // unavailable choice remains visible and must not silently switch to another model.
-  const savedKey = canPersist ? localStorage.getItem(LS_SELECTED) : null;
+  const savedKey = canPersist() ? localStorage.getItem(LS_SELECTED) : null;
   const resetLegacySelection =
     migratedLegacy
     && savedKey !== null
     && UNCONFIGURED_LEGACY_PRESET_KEYS.has(savedKey)
     && !validKeys.has(savedKey);
   const selectedKey = savedKey === null || resetLegacySelection ? modelKey(models[0]) : savedKey;
-  if (canPersist && migratedLegacy) {
+  if (canPersist() && migratedLegacy) {
     try {
       localStorage.setItem(LS_MODELS, JSON.stringify(models));
       localStorage.setItem(LS_MODELS_REV, MODELS_CATALOG_REV);
@@ -236,7 +260,7 @@ let state: ModelState = init();
 const listeners = new Set<() => void>();
 
 function persist() {
-  if (!canPersist) return;
+  if (!canPersist()) return;
   try {
     localStorage.setItem(LS_MODELS, JSON.stringify(state.models));
     localStorage.setItem(LS_SELECTED, state.selectedKey);
@@ -343,9 +367,15 @@ export const modelStore = {
    *           | does_not=persist_api_key
    *           | does_not=touch_byok_entries
    */
-  /** 合并云端预设清单；选中项消失时保留其键，发送显式失败。 */
+  /** 合并云端预设清单；选中项消失时保留其键，发送显式失败；保留已有 L1 visionOverride。 */
   mergePresetModels(presetModels: ModelOption[]) {
     if (!presetModels.length) return;
+    const existingOverrides = new Map<string, VisionOverridePref>();
+    for (const m of state.models) {
+      if (m.source === "preset" && m.visionOverride) {
+        existingOverrides.set(modelKey(m), m.visionOverride);
+      }
+    }
     const merged: ModelOption[] = state.models.filter((m) => m.source === "byok");
     // 先将已有 BYOK key 放入 seen，避免用户自定义同名 BYOK 模型与云端预设重叠导致 React 重复 key。
     const seen = new Set<string>(merged.map((m) => modelKey(m)));
@@ -353,6 +383,7 @@ export const modelStore = {
       const key = modelKey(m);
       if (seen.has(key)) continue;
       seen.add(key);
+      const savedOverride = m.visionOverride ?? existingOverrides.get(key);
       merged.push({
         provider: m.provider,
         model: m.model,
@@ -361,6 +392,7 @@ export const modelStore = {
         ...(m.driver ? { driver: m.driver } : {}),
         ...(m.limits ? { limits: m.limits } : {}),
         ...(m.capabilities ? { capabilities: m.capabilities } : {}),
+        ...(savedOverride ? { visionOverride: savedOverride } : {}),
       });
     }
     if (!merged.length) return;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resolveVisionSupport, type ModelOption } from "../store/modelStore";
+import { modelStore, resolveVisionSupport, type ModelOption } from "../store/modelStore";
 import {
   DRAG_SESSION_MIME,
   TEXT_MARKER,
@@ -222,6 +222,107 @@ describe("referencePayload", () => {
         { "custom/my-model": { vision: "unsupported", source: "active_probe" } },
       ),
     ).toBe("supported");
+    // L2/L4 缓存过期后自动回退到 L3 目录声明（兼容 ISO 与 Unix 秒时间戳）
+    const expiredIso = new Date(Date.now() - 8 * 24 * 3600 * 1000).toISOString();
+    expect(
+      resolveVisionSupport(
+        { ...baseModel, capabilities: { visionSupport: "supported" } },
+        {
+          "custom/my-model": {
+            vision: "unsupported",
+            source: "runtime_learned",
+            verifiedAt: expiredIso,
+            ttlSecs: 7 * 24 * 3600,
+          },
+        },
+      ),
+    ).toBe("supported");
+    const expiredUnixSec = String(Math.floor(Date.now() / 1000) - 600);
+    expect(
+      resolveVisionSupport(
+        { ...baseModel, capabilities: { visionSupport: "supported" } },
+        {
+          "custom/my-model": {
+            vision: "unsupported",
+            source: "active_probe",
+            verifiedAt: expiredUnixSec,
+            ttlSecs: 300,
+          },
+        },
+      ),
+    ).toBe("supported");
+    // 未过期的 L2/L4 缓存继续生效
+    expect(
+      resolveVisionSupport(
+        { ...baseModel, capabilities: { visionSupport: "supported" } },
+        {
+          "custom/my-model": {
+            vision: "unsupported",
+            source: "runtime_learned",
+            verifiedAt: new Date().toISOString(),
+            ttlSecs: 7 * 24 * 3600,
+          },
+        },
+      ),
+    ).toBe("unsupported");
+  });
+
+  // covers: BR-AG-DATA-006, BR-AG-DATA-019
+  it("refreshes stale preset vision capabilities on catalog migration and preserves visionOverride on merge", () => {
+    const storage = new Map<string, string>();
+    const prevStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => { storage.set(k, v); },
+        removeItem: (k: string) => { storage.delete(k); },
+        clear: () => { storage.clear(); },
+      },
+    });
+    try {
+      // 模拟旧版 rev=5 残留 vision: false 的 deepseek-flash 缓存
+      storage.set("binder.ag.models.rev", "5");
+      storage.set(
+        "binder.ag.models",
+        JSON.stringify([
+          {
+            provider: "deepseek",
+            model: "deepseek-flash",
+            label: "DeepSeek Flash",
+            source: "preset",
+            capabilities: { reasoning: "none", vision: false },
+          },
+        ]),
+      );
+      modelStore.resetForTest();
+      expect(storage.get("binder.ag.models.rev")).toBe("6");
+      const migrated = modelStore.getSnapshot().models.find((m) => m.model === "deepseek-flash");
+      expect(migrated?.capabilities?.vision).toBe(true);
+      expect(migrated?.capabilities?.visionSupport).toBe("supported");
+      expect(resolveVisionSupport(migrated, {})).toBe("supported");
+
+      // L1 用户覆写在后续 mergePresetModels 同步时不得丢失
+      modelStore.setVisionOverride("deepseek/deepseek-flash", "unsupported");
+      modelStore.mergePresetModels([
+        {
+          provider: "deepseek",
+          model: "deepseek-flash",
+          label: "DeepSeek Flash",
+          source: "preset",
+          capabilities: { reasoning: "none", vision: true, visionSupport: "supported" },
+        },
+      ]);
+      const afterMerge = modelStore.getSnapshot().models.find((m) => m.model === "deepseek-flash");
+      expect(afterMerge?.visionOverride).toBe("unsupported");
+      expect(resolveVisionSupport(afterMerge, {})).toBe("unsupported");
+    } finally {
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: prevStorage,
+      });
+      modelStore.resetForTest();
+    }
   });
 });
 
