@@ -1,4 +1,4 @@
-import { awaitTocPagination, serializeTocPages } from "./extensions/TocBlock";
+import { awaitTocPagination } from "./extensions/TocBlock";
 import { guardSetOptionsDuringComposition } from "./editorComposeGuard";
 import { setProtectedDocxPresentations } from "./extensions/ProtectedDocxObject";
 import { loadDocxForPreview } from "../prv/docxEngineBridge";
@@ -204,7 +204,6 @@ import { contextActionsFor, objectKindOf } from "../../services/edObjectActions"
 import { deleteObject, duplicateObject, moveObject } from "../../services/edObjectCommands";
 import { moveTableRow } from "../../services/edTableCommands";
 import "../../services/edBench";
-import { clearDocProjection } from "../../services/docService";
 import { applyTableOperations } from "../../services/edTableOps";
 import {
   applyImageOperations,
@@ -2269,7 +2268,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           !isActiveEditorBoundTo(ed.openPath, ed.loadSeq, ed.editFormat, ed.contentFormat))) return;
       if (ed.openPath && ed.editFormat === "html") {
         const { doc, schema } = activeEditor.state;
-        clearDocProjection(ed.openPath);
         updateDocxV2PmDoc(ed.openPath, () => activeEditor.getJSON());
         edStore.updateEditorRevision(ed.openPath, () => getHTMLFromFragment(doc.content, schema));
       } else {
@@ -2893,7 +2891,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     if (prev && prev !== openPath) {
       const prevSess = edStore.getSnapshot().sessions[prev];
       if (prevSess && prevSess.editFormat !== "html_file") {
-        if (prevSess.editFormat === "html") updateDocxV2PmDoc(prev, editor.getJSON());
+        if (prevSess.editFormat === "html") updateDocxV2PmDoc(prev, editor.getJSON(), { silent: true });
         edStore.updateContent(prev, serialize(editor, prevSess.editFormat, prevSess.contentFormat, prev));
       }
       persistEditorSessionSnapshot(prev);
@@ -3189,8 +3187,8 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         }
         revisionBlocks.forEach((id) => saving.add(id));
         try {
-          const html = serialize(editor, "html", "html", openPath);
-          const outcome = await saveDocxDocument(html, override, undefined, serializeTocPages(editor, html), editor.getJSON());
+          const pmJson = editor.getJSON();
+          const outcome = await saveDocxDocument(JSON.stringify(pmJson), override, undefined, undefined, pmJson);
           return outcome;
         } finally {
           revisionBlocks.forEach((id) => saving.delete(id));
@@ -3688,6 +3686,13 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       // sessionVersion/contentHash 必定来自已完成的 LogicalState，而非 DiffProjection 的旧基线。
       const appliedContent = serialize(editor, editFormat, contentFormat, open);
       edStore.updateContent(open, appliedContent);
+      // 纯非内容域（页眉/页脚/水印/样式/元数据/脚注配置）未改正文 HTML 时，主动标脏确保 saveAll 与关闭前提醒不遗漏
+      if (hasUdeBatch && appliedContent === baseContent && (d.udeBatchPayload?.affectedDomains?.length ?? 0) > 0) {
+        const curTabState = edStore.getSnapshot().sessions[open]?.tabState;
+        if (curTabState !== "pending_diff") {
+          edStore.setTabState(open, "dirty");
+        }
+      }
       const appliedSession = edStore.getSnapshot().sessions[open];
       const appliedDiff = deStore.getSnapshot().diffs.find((candidate) => candidate.diffId === d.diffId);
       if (appliedDiff?.draftApplied) {

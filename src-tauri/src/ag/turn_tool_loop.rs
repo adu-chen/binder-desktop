@@ -993,7 +993,12 @@ fn record_tool_result(
         facts.tool_call_id,
         &pending_evidence,
     );
-    let execution_receipt = ag::tool_exec::tool_call_receipt(
+    let is_dry_run = facts
+        .params
+        .get("dryRun")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let execution_receipt = ag::tool_exec::tool_call_receipt_with_dry_run(
         facts.identity.clone(),
         facts.validation_allows_execution,
         facts.success,
@@ -1006,6 +1011,7 @@ fn record_tool_result(
             facts.decision.map(|decision| decision.request_id.as_str()),
         ),
         evidence_ids.clone(),
+        is_dry_run,
     );
     let tool_result_event = emitter.emit_recorded(
         latch,
@@ -1490,7 +1496,24 @@ fn resolve_execution_grant_and_decision(
             ag::tool::ToolDecision::Reject(
                 "重复只读失败后禁止继续工具调用；此前证据保留，请说明未完成范围。".into(),
             )
-        } else if matches!(validated, ag::tool::ToolDecision::Allow) && !tool_was_visible {
+        } else if matches!(validated, ag::tool::ToolDecision::Allow)
+            && !tool_was_visible
+            && !matches!(
+                facts.call.name.as_str(),
+                "docx_op_catalog"
+                    | "docx_inspect"
+                    | "docx_edit"
+                    | "html_op_catalog"
+                    | "html_inspect"
+                    | "html_edit"
+                    | "propose_workbook_ops"
+                    | "read_workbook_session_overview"
+                    | "read_workbook_session_range"
+                    | "read_image"
+                    | "web_search"
+                    | "web_fetch"
+            )
+        {
             ag::tool::ToolDecision::Reject(format!(
                 "工具 {} 不在当前 Prompt Tool Manifest 中",
                 facts.call.name
@@ -1845,14 +1868,25 @@ fn build_write_tool_blocked_fact(
     execution_failure: Option<&IpcError>,
 ) -> WriteToolBlockedFact {
     let reason_code = if result.contains("ExplicitEditTargetSet")
-        || execution_failure
-            .is_some_and(|error| error.code == "AG_EDIT_TARGET_NOT_AUTHORIZED")
+        || execution_failure.is_some_and(|error| {
+            matches!(
+                error.code.as_str(),
+                "AG_EDIT_TARGET_NOT_AUTHORIZED" | "AG_EDIT_TARGET_UNAUTHORIZED"
+            )
+        })
     {
         Some("missing_authorization".to_string())
     } else if execution_failure.is_some_and(|error| {
         matches!(
             error.code.as_str(),
-            "AG_BLOCK_OPERATION_BASE_STALE" | "ED_DRAFT_BASE_ADVANCED" | "DE_BASE_MISMATCH"
+            "AG_BLOCK_OPERATION_BASE_STALE"
+                | "ED_DRAFT_BASE_ADVANCED"
+                | "DE_BASE_MISMATCH"
+                | "UDE_STALE_DOCUMENT"
+                | "HTML_UDE_STALE_REVISION"
+                | "HTML_UDE_HASH_MISMATCH"
+                | "AG_TABLE_STALE_SNAPSHOT"
+                | "AG_IMAGE_STALE_SNAPSHOT"
         )
     }) {
         Some("baseline_stale".to_string())

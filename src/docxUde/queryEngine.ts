@@ -115,7 +115,14 @@ export function queryBlocks(state: DocxUniversalState, filter: BlockQueryFilter 
   const topDoc = state.editorState.doc;
   const nodeTypeSet = filter.nodeTypes?.length ? new Set(filter.nodeTypes) : null;
   const styleIdSet = filter.styleIds?.length ? new Set(filter.styleIds) : null;
-  const regex = filter.textRegex ? new RegExp(filter.textRegex) : null;
+  let regex: RegExp | null = null;
+  if (filter.textRegex) {
+    try {
+      regex = new RegExp(filter.textRegex);
+    } catch {
+      return [];
+    }
+  }
 
   // 若指定 underHeadingBlockId，先计算顶层标题子树范围
   let allowedTopIndices: Set<number> | null = null;
@@ -209,9 +216,21 @@ function searchSpansInDoc(
 ): void {
   const blockIdSet = filter.blockIds?.length ? new Set(filter.blockIds) : null;
   const maxHits = filter.limit ?? Number.MAX_SAFE_INTEGER;
-  const re = filter.regex
-    ? new RegExp(filter.regex, filter.flags?.includes("g") ? filter.flags : `${filter.flags ?? ""}g`)
-    : null;
+  let re: RegExp | null = null;
+  if (filter.regex) {
+    const baseFlags = filter.flags ?? "";
+    const withG = baseFlags.includes("g") ? baseFlags : `${baseFlags}g`;
+    const withGD = withG.includes("d") ? withG : `${withG}d`;
+    try {
+      re = new RegExp(filter.regex, withGD);
+    } catch {
+      try {
+        re = new RegExp(filter.regex, withG);
+      } catch {
+        return;
+      }
+    }
+  }
   const groupIdx = filter.captureGroup ?? 0;
 
   doc.descendants((node, pos) => {
@@ -253,9 +272,10 @@ function searchSpansInDoc(
         const matchedText = groupIdx > 0 ? (m[groupIdx] ?? "") : m[0];
         if (!matchedText) continue;
         occ += 1;
-        const offsetInFull = groupIdx > 0 ? Math.max(0, m[0].indexOf(matchedText)) : 0;
-        const start = m.index + offsetInFull;
-        const end = start + matchedText.length;
+        const indices = (m as RegExpExecArray & { indices?: Array<[number, number] | undefined> }).indices;
+        const groupSpan = groupIdx > 0 ? indices?.[groupIdx] : undefined;
+        const start = groupSpan ? groupSpan[0] : m.index + (groupIdx > 0 ? Math.max(0, m[0].indexOf(matchedText)) : 0);
+        const end = groupSpan ? groupSpan[1] : start + matchedText.length;
         out.push({
           domainUri,
           blockId: bid,

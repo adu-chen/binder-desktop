@@ -158,7 +158,13 @@ pub(super) fn guard_editable_format_route(rel_path: &str) -> Result<EditableForm
             false,
             false,
         )),
-        EditableFormatRoute::BDocx | EditableFormatRoute::PlainText => Ok(route),
+        EditableFormatRoute::BDocx => Err(IpcError::new(
+            "AG_DOCX_UDE_REQUIRED",
+            "DOCX 文档请使用 docx_inspect / docx_op_catalog / docx_edit 进行读取与修改",
+            false,
+            false,
+        )),
+        EditableFormatRoute::PlainText => Ok(route),
     }
 }
 
@@ -290,7 +296,10 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
     if edit_operation == AgentEditOperation::TableOps
         && (!target_is_current_editor
             || !is_docx_rel_path(&rel_path)
-            || snapshot.as_ref().map(|s| s.source.as_str()) != Some("active_editor"))
+            || !matches!(
+                snapshot.as_ref().map(|s| s.source.as_str()),
+                Some("active_editor" | "active_editor_session")
+            ))
     {
         return Err(IpcError::new(
             "AG_TABLE_EDIT_REQUIRES_ACTIVE_EDITOR",
@@ -302,7 +311,10 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
     if edit_operation == AgentEditOperation::ImageOps
         && (!target_is_current_editor
             || !is_docx_rel_path(&rel_path)
-            || snapshot.as_ref().map(|current| current.source.as_str()) != Some("active_editor"))
+            || !matches!(
+                snapshot.as_ref().map(|current| current.source.as_str()),
+                Some("active_editor" | "active_editor_session")
+            ))
     {
         return Err(IpcError::new(
             "AG_IMAGE_OPERATION_REQUIRES_ACTIVE_EDITOR",

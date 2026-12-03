@@ -1,4 +1,5 @@
 import type { JSONContent } from "@tiptap/core";
+import { paginationKey } from "../components/ed/extensions/Pagination";
 import {
   createUniversalStateFromEditor,
   createUniversalStateFromV2Session,
@@ -30,7 +31,7 @@ import {
   type UdeTransactionRequest,
 } from "../docxUde";
 import { rasterizeSvgToPngDataUrl } from "../components/ed/FunctionPlotDialog";
-import { getDocxV2Revision, updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
+import { getDocxV2Revision, updateDocxV2PmDoc, withDocxV2AtomicRevision } from "../docxEngine/v2SessionStore";
 import { syncSideDomainsToV2Session } from "../docxUde/adapters";
 import { buildFunctionPlotSvg } from "./edFunctionPlot";
 import { getActiveEditor, getActiveEditorBinding } from "./edLocate";
@@ -75,18 +76,22 @@ export function getEditorUdeState(relPath: string): DocxUniversalState | null {
 export function executeEditorUdeTransaction(
   relPath: string,
   request: UdeTransactionRequest,
+  explicitEditor?: import("@tiptap/core").Editor | null,
 ): UdeCommitResult {
-  const active = resolveActiveEditorForPath(relPath);
+  const active = (explicitEditor && !explicitEditor.isDestroyed ? explicitEditor : null)
+    ?? resolveActiveEditorForPath(relPath);
   if (active) {
     const rev = getDocxV2Revision(relPath) || 1;
-    const result = runUdeTransactionOnEditor(active, request, rev, relPath);
-    if (result.ok && result.commitMode === "apply" && request.operations.length > 0) {
-      updateDocxV2PmDoc(relPath, result.nextState.editorState.doc.toJSON() as JSONContent);
-      if (result.affectedDomains.length > 0) {
-        syncSideDomainsToV2Session(relPath, result.nextState.sideState, result.affectedDomains);
+    return withDocxV2AtomicRevision(relPath, () => {
+      const result = runUdeTransactionOnEditor(active, request, rev, relPath);
+      if (result.ok && result.commitMode === "apply" && request.operations.length > 0) {
+        updateDocxV2PmDoc(relPath, result.nextState.editorState.doc.toJSON() as JSONContent);
+        if (result.affectedDomains.length > 0) {
+          syncSideDomainsToV2Session(relPath, result.nextState.sideState, result.affectedDomains);
+        }
       }
-    }
-    return result;
+      return result;
+    });
   }
   return runUdeTransactionOnV2Session(relPath, request);
 }
@@ -106,12 +111,64 @@ export function queryEditorDocxTableCells(relPath: string, filter: TableCellQuer
   return state ? queryTableCells(state, filter) : [];
 }
 
+/** 从活跃 TipTap 编辑器的 `PaginationExtension` 实时提取分页几何指标，打通 LayoutGeometryFeedback 与 Linter Rule 15 闭环。 */
+export function extractActiveEditorLayoutMetrics(relPath: string): LayoutGeometryMetrics | undefined {
+  const active = resolveActiveEditorForPath(relPath);
+  if (!active || !active.view?.dom) return undefined;
+  const pag = paginationKey.getState(active.state);
+  if (!pag?.enabled || pag.error) return undefined;
+  const breaks = pag.plan?.breaks ?? [];
+  const totalPages = Math.max(1, pag.plan?.pages?.length ?? (breaks.length + 1));
+  const firstPage = pag.plan?.pages?.[0];
+  const printableHeight = Math.max(
+    120,
+    firstPage ? firstPage.height - firstPage.top - firstPage.bottom : 1123 - 192,
+  );
+  const blockMetrics: LayoutGeometryMetrics["blockMetrics"] = {};
+  const pageForPos = (pmPos: number): number => {
+    let page = 1;
+    for (const br of breaks) {
+      if (pmPos >= br.pos) page += 1;
+      else break;
+    }
+    return page;
+  };
+  let offset = 0;
+  for (let i = 0; i < active.state.doc.childCount; i += 1) {
+    const child = active.state.doc.child(i);
+    const pos = offset;
+    offset += child.nodeSize;
+    const bid = typeof child.attrs?.blockId === "string" ? child.attrs.blockId : "";
+    if (!bid) continue;
+    const startPage = pageForPos(pos);
+    const endPage = pageForPos(Math.max(pos, offset - 1));
+    let heightPx = 0;
+    try {
+      const dom = active.view.nodeDOM(pos);
+      if (dom instanceof HTMLElement) {
+        heightPx = Math.round(dom.getBoundingClientRect().height);
+      }
+    } catch {
+      // 忽略离屏/未挂载节点测高异常
+    }
+    blockMetrics[bid] = {
+      page: startPage,
+      heightPx,
+      overflowsPage: heightPx > printableHeight,
+      splitAcrossPages: endPage > startPage,
+    };
+  }
+  return { totalPages, blockMetrics };
+}
+
 export function projectEditorDocxOverview(
   relPath: string,
   layoutMetrics?: LayoutGeometryMetrics,
 ): DocumentOverviewProjection | null {
   const state = getEditorUdeState(relPath);
-  return state ? projectDocumentOverview(state, layoutMetrics) : null;
+  if (!state) return null;
+  const effectiveMetrics = layoutMetrics ?? extractActiveEditorLayoutMetrics(relPath);
+  return projectDocumentOverview(state, effectiveMetrics);
 }
 
 export function projectEditorDocxBlocks(
@@ -119,7 +176,11 @@ export function projectEditorDocxBlocks(
   options?: ProjectBlocksOptions,
 ): DeltaBlockProjection[] {
   const state = getEditorUdeState(relPath);
-  return state ? projectBlocksWithDeltaStyle(state, options) : [];
+  if (!state) return [];
+  const effectiveOptions = options?.layoutMetrics
+    ? options
+    : { ...(options ?? {}), layoutMetrics: extractActiveEditorLayoutMetrics(relPath) };
+  return projectBlocksWithDeltaStyle(state, effectiveOptions);
 }
 
 /**
@@ -211,7 +272,7 @@ export async function prepareUdeVisualOperations(
             ok: false,
             error: {
               code: "INVALID_OPERATION",
-              message: `${kind} 离屏渲染失败: ${res.message || "未知渲染错误"}`,
+              message: `${kind} 离屏渲染失败: ${res.reason || "未知渲染错误"}`,
               reason: "visual_render_failed",
             },
           };
@@ -288,6 +349,7 @@ export function lintEditorDocx(
 ): UdeLintReport | null {
   const state = getEditorUdeState(relPath);
   if (!state) return null;
-  const feedback = layoutMetrics ? projectLayoutGeometryFeedback(state, layoutMetrics) : undefined;
+  const effectiveMetrics = layoutMetrics ?? extractActiveEditorLayoutMetrics(relPath);
+  const feedback = effectiveMetrics ? projectLayoutGeometryFeedback(state, effectiveMetrics) : undefined;
   return lintDocxUniversalState(state, feedback);
 }

@@ -5,6 +5,7 @@ import type { PageObjectParagraph } from "../documentLayout/semantics";
 import type { NoteKind } from "./notes";
 import type { NotePartOverrides } from "./notesPatch";
 import type { PatchDocxOptions } from "./pmToDocxPatch";
+import type { PageSetupMeta } from "../services/docService";
 
 export interface DocxV2CommentReply {
   id: string;
@@ -54,6 +55,8 @@ export interface DocxV2SessionEntry {
     description?: string;
     keywords?: string[];
   };
+  /** D1/D7 分节版式与水印覆写（支持无头/非激活会话零丢数持久化）。 */
+  pageSetupOverride?: PageSetupMeta | null;
   /** 已持久化到基准包中的脚注/尾注文本索引（供 UDE 水合、Linter 校验与多轮保存防假阳性）。 */
   initialNotes?: { footnotes: Record<string, string>; endnotes: Record<string, string> };
   comments: DocxV2CommentItem[];
@@ -63,6 +66,36 @@ export interface DocxV2SessionEntry {
 }
 
 const sessions = new Map<string, DocxV2SessionEntry>();
+const atomicRevisionDepth = new Map<string, number>();
+const atomicRevisionDirty = new Set<string>();
+
+function bumpRevision(relPath: string, entry: DocxV2SessionEntry): void {
+  if ((atomicRevisionDepth.get(relPath) ?? 0) > 0) {
+    atomicRevisionDirty.add(relPath);
+    return;
+  }
+  entry.docRevision += 1;
+}
+
+/** 将同一 UDE 事务内的多次正文 + 非内容域写入合并为严格 +1 的原子 docRevision 递增。 */
+export function withDocxV2AtomicRevision<T>(relPath: string, fn: () => T): T {
+  const depth = atomicRevisionDepth.get(relPath) ?? 0;
+  atomicRevisionDepth.set(relPath, depth + 1);
+  try {
+    return fn();
+  } finally {
+    const nextDepth = (atomicRevisionDepth.get(relPath) ?? 1) - 1;
+    if (nextDepth <= 0) {
+      atomicRevisionDepth.delete(relPath);
+      if (atomicRevisionDirty.delete(relPath)) {
+        const entry = sessions.get(relPath);
+        if (entry) entry.docRevision += 1;
+      }
+    } else {
+      atomicRevisionDepth.set(relPath, nextDepth);
+    }
+  }
+}
 
 /**
  * @GOV
@@ -105,10 +138,16 @@ export function setDocxV2BaseSession(
 }
 
 /** 同步当前 BDocx 会话的实时 ProseMirror JSON（支持惰性 getter，长文档击键零全树序列化开销）。 */
-export function updateDocxV2PmDoc(relPath: string, pmDocOrGetter: JSONContent | (() => JSONContent)): void {
+export function updateDocxV2PmDoc(
+  relPath: string,
+  pmDocOrGetter: JSONContent | (() => JSONContent),
+  options?: { silent?: boolean },
+): void {
   const existing = sessions.get(relPath);
   if (!existing) return;
-  existing.docRevision += 1;
+  if (!options?.silent) {
+    bumpRevision(relPath, existing);
+  }
   if (typeof pmDocOrGetter === "function") {
     existing.pendingPmDocGetter = pmDocOrGetter;
   } else {
@@ -161,7 +200,30 @@ export function recordDocxV2StyleOverride(
   const entry = sessions.get(relPath);
   if (!entry) return;
   entry.styleOverrides[styleId] = { ...(entry.styleOverrides[styleId] ?? {}), ...patch };
-  entry.docRevision += 1;
+  bumpRevision(relPath, entry);
+}
+
+export function clearDocxV2StyleOverride(relPath: string, styleId: string): void {
+  const entry = sessions.get(relPath);
+  if (!entry) return;
+  if (styleId in entry.styleOverrides) {
+    delete entry.styleOverrides[styleId];
+    bumpRevision(relPath, entry);
+  }
+}
+
+export function recordDocxV2PageSetupOverride(
+  relPath: string,
+  pageSetup: PageSetupMeta | null,
+): void {
+  const entry = sessions.get(relPath);
+  if (!entry) return;
+  entry.pageSetupOverride = pageSetup ? { ...pageSetup } : null;
+  bumpRevision(relPath, entry);
+}
+
+export function getDocxV2PageSetupOverride(relPath: string): PageSetupMeta | null {
+  return sessions.get(relPath)?.pageSetupOverride ?? null;
 }
 
 export function recordDocxV2MetaOverride(
@@ -171,7 +233,19 @@ export function recordDocxV2MetaOverride(
   const entry = sessions.get(relPath);
   if (!entry) return;
   entry.metaOverrides = { ...(entry.metaOverrides ?? {}), ...meta };
-  entry.docRevision += 1;
+  bumpRevision(relPath, entry);
+}
+
+/** 原子整体替换（或清空）metaOverrides，供 UDE Reject 回滚时彻底撤销新增/修改的文档核心属性。 */
+export function replaceDocxV2MetaOverride(
+  relPath: string,
+  meta: DocxV2SessionEntry["metaOverrides"],
+): void {
+  const entry = sessions.get(relPath);
+  if (!entry) return;
+  const hasAny = Boolean(meta && Object.values(meta).some((v) => v !== undefined));
+  entry.metaOverrides = hasAny && meta ? { ...meta } : undefined;
+  bumpRevision(relPath, entry);
 }
 
 export function recordDocxV2HeaderFooterOverride(
@@ -183,7 +257,7 @@ export function recordDocxV2HeaderFooterOverride(
   const entry = sessions.get(relPath);
   if (!entry) return;
   entry.headerFooterOverrides[partPath] = { kind, paragraphs };
-  entry.docRevision += 1;
+  bumpRevision(relPath, entry);
 }
 
 export function recordDocxV2RichHeaderFooterOverride(
@@ -196,7 +270,7 @@ export function recordDocxV2RichHeaderFooterOverride(
   const entry = sessions.get(relPath);
   if (!entry) return;
   entry.headerFooterOverrides[partPath] = { kind, paragraphs: [], richParagraphs, borderRule };
-  entry.docRevision += 1;
+  bumpRevision(relPath, entry);
 }
 
 export function clearDocxV2HeaderFooterOverride(relPath: string, partPath: string): void {
@@ -204,7 +278,7 @@ export function clearDocxV2HeaderFooterOverride(relPath: string, partPath: strin
   if (!entry) return;
   if (partPath in entry.headerFooterOverrides) {
     delete entry.headerFooterOverrides[partPath];
-    entry.docRevision += 1;
+    bumpRevision(relPath, entry);
   }
 }
 
@@ -240,7 +314,7 @@ export function recordDocxV2NoteOverride(
     upsert: upsertList,
     deleteIds: Array.from(deleteSet),
   };
-  entry.docRevision += 1;
+  bumpRevision(relPath, entry);
 }
 
 /** 获取当前会话的实时脚注/尾注映射（合并 initialNotes 与增量 noteOverrides，供 UDE 水合与 Linter 使用）。 */
@@ -347,7 +421,7 @@ export function upsertDocxV2Comment(relPath: string, comment: DocxV2CommentItem)
   if (entry) {
     entry.comments = next;
     entry.commentsDirty = true;
-    entry.docRevision += 1;
+    bumpRevision(relPath, entry);
   } else {
     standaloneComments.set(relPath, next);
   }
@@ -362,7 +436,7 @@ export function deleteDocxV2Comment(relPath: string, commentId: string): DocxV2C
   if (entry) {
     entry.comments = next;
     entry.commentsDirty = true;
-    entry.docRevision += 1;
+    bumpRevision(relPath, entry);
   } else {
     standaloneComments.set(relPath, next);
   }

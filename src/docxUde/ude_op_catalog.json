@@ -106,7 +106,7 @@
     },
     "object": {
       "summary": "专业视觉对象离屏生成与属性更新（原生内置：五线谱 ABC 乐谱、函数图像坐标系曲线、Mermaid 流程图/架构图/时序图/甘特图、安全 SVG 矢量图，均生成高清可二次编辑图像）",
-      "keywords": ["五线谱", "乐谱", "音符", "曲谱", "简谱", "abc", "music", "score", "函数图像", "函数曲线", "抛物线", "二次函数", "三角函数", "坐标系", "functionPlot", "plot", "流程图", "架构图", "时序图", "甘特图", "状态图", "mermaid", "svg", "矢量图", "示意图", "插图", "图片", "object", "visual"],
+      "keywords": ["五线谱", "乐谱", "音符", "曲谱", "简谱", "abc", "music", "score", "函数图像", "函数曲线", "抛物线", "二次函数", "三角函数", "坐标系", "functionPlot", "plot", "流程图", "架构图", "时序图", "甘特图", "状态图", "mermaid", "svg", "矢量图", "示意图", "插图", "图片", "封面", "封面配色", "封面标题", "coverPage", "accentColor", "coverStyle", "coverAlign", "object", "visual"],
       "supportedVisualKinds": ["abc", "functionPlot", "mermaid", "svg"],
       "visualExamples": {
         "abc_music_score": {
@@ -152,7 +152,11 @@
           "optional": ["anchorBlockId", "alt", "width", "textAlign"],
           "note": "离线生成高清可二次编辑视觉块（无需外部图片文件、无需打开标签页）：kind 取 abc（五线谱乐谱，spec 为标准 ABC 记谱法文本，含 X:/M:/L:/K: 头与音符）、functionPlot（函数图像，spec 为表达式字符串或 {expressions,xMin,xMax,yMin,yMax,title,showGrid,showLegend}，乘法须显式写 * 如 2*x）、mermaid（流程图/时序图/甘特图源码）或 svg（安全内联 <svg> 源码）；position 为 before|after|prepend|append"
         },
-        { "op": "object.update", "required": ["targetId", "attrs"] }
+        {
+          "op": "object.update",
+          "required": ["targetId", "attrs"],
+          "note": "更新富对象属性。封面 coverPage 策略（无需拆块）：① 改封面整体配色/标题色优先传 attrs: { accentColor: \"#991B1B\" }（自动同步主标题与装饰线/侧条颜色，并清除冲突的旧行内色覆盖）；② 切版式/对齐传 coverStyle(\"classic|accent|academic|minimal|darkblock\") / coverAlign(\"auto|left|center|right\")；③ 仅当用户明确要求主标题与装饰线异色或局部标色时，才传 titleColor / titleFormat；④ 改封面文案直接传 title/subtitle/author/date。"
+        }
       ]
     },
     "protected": {
@@ -191,43 +195,43 @@
       "ops": [
         { "op": "style.upsert", "required": ["styleId", "definition"] },
         { "op": "style.delete", "required": ["styleId"] },
-        { "op": "theme.update", "required": ["patch"] }
+        { "op": "theme.update", "required": ["patch"], "note": "【暂未接入磁盘写回】当前仅限内存模型，docx_edit 暂存会被诚实拒绝，请改用 style.upsert 修改样式色/字体" }
       ]
     },
     "numbering": {
-      "summary": "D4 多级编号与大纲列表定义（numbering.xml）",
+      "summary": "D4 多级编号与大纲列表定义（暂未接入 numbering.xml 写回；常规列表请用 block.insert bulletList/orderedList）",
       "keywords": ["多级编号", "大纲编号", "自动编号", "numbering"],
       "ops": [
-        { "op": "numbering.upsert", "required": ["numId", "definition"] },
-        { "op": "numbering.delete", "required": ["numId"] }
+        { "op": "numbering.upsert", "required": ["numId", "definition"], "note": "【暂未接入磁盘写回】请改用 block.insert(orderedList/bulletList)" },
+        { "op": "numbering.delete", "required": ["numId"], "note": "【暂未接入磁盘写回】" }
       ]
     },
     "note": {
-      "summary": "D5 脚注/尾注（自动在正文插入上标引用并写入 footnotes.xml/endnotes.xml）与书签",
+      "summary": "D5 脚注/尾注（自动在正文插入上标引用并写入 footnotes.xml/endnotes.xml）与脚注编号配置",
       "keywords": ["脚注", "尾注", "书签", "footnote", "endnote", "bookmark", "note"],
       "ops": [
         {
           "op": "note.insert",
           "required": ["kind", "text"],
           "optional": ["noteId", "anchorBlockId", "position"],
-          "note": "kind=footnote|endnote；省略 position 时默认插在锚点段末（或文末最后一段末尾）；也可传 {\"mode\":\"quote\",\"exact\":\"锚点词\",\"edge\":\"after\"}"
+          "note": "kind=footnote|endnote；提供 anchorBlockId 且省略 position 时默认插在锚点段末；也可传 {\"mode\":\"quote\",\"exact\":\"锚点词\",\"edge\":\"after\"}"
         },
         { "op": "note.mutate", "required": ["kind", "noteId", "operations"] },
         { "op": "note.delete", "required": ["kind", "noteId"] },
         { "op": "note.update_config", "required": ["kind", "patch"] },
-        { "op": "bookmark.upsert", "required": ["name", "blockId"], "optional": ["startOffset", "endOffset"] },
-        { "op": "bookmark.delete", "required": ["name"] }
+        { "op": "bookmark.upsert", "required": ["name", "blockId"], "optional": ["startOffset", "endOffset"], "note": "【暂未接入磁盘写回】当前仅限内存模型" },
+        { "op": "bookmark.delete", "required": ["name"], "note": "【暂未接入磁盘写回】当前仅限内存模型" }
       ]
     },
     "review": {
-      "summary": "D6 审阅批注（新增/回复/解决/删除批注，自动联动正文高亮区间与 comments.xml）与修订裁决",
+      "summary": "D6 审阅批注（新增/回复/解决/删除批注，自动联动正文高亮区间与 comments.xml）",
       "keywords": ["批注", "评论", "审阅", "修订", "接受修订", "拒绝修订", "comment", "revision", "track changes"],
       "ops": [
         { "op": "comment.create", "required": ["author", "text"], "optional": ["commentId", "anchorBlockId", "selector", "quote"] },
-        { "op": "comment.reply", "required": ["commentId", "author", "text"] },
+        { "op": "comment.reply", "required": ["commentId", "author", "text"], "optional": ["replyId"] },
         { "op": "comment.resolve", "required": ["commentId", "resolved"] },
         { "op": "comment.delete", "required": ["commentId"] },
-        { "op": "revision.decide", "required": ["revisionId", "decision"] }
+        { "op": "revision.decide", "required": ["revisionId", "decision"], "note": "【暂未接入磁盘写回】原生修订接受/拒绝暂由人工在编辑器审阅面板操作" }
       ]
     },
     "chrome": {
@@ -244,12 +248,12 @@
       ]
     },
     "meta": {
-      "summary": "D8 文档核心属性（标题/作者/主题/关键词 docProps/core.xml）与媒体资产管理",
+      "summary": "D8 文档核心属性（标题/作者/主题/关键词 docProps/core.xml）",
       "keywords": ["文档属性", "作者", "元数据", "关键词", "meta", "core.xml", "asset"],
       "ops": [
         { "op": "meta.update", "optional": ["core", "custom"] },
-        { "op": "asset.register", "required": ["asset"] },
-        { "op": "asset.gc" }
+        { "op": "asset.register", "required": ["asset"], "note": "【暂未接入磁盘写回】插入图片请用 block.insert(imageBlock) 或 object.insert_visual" },
+        { "op": "asset.gc", "note": "【暂未接入磁盘写回】" }
       ]
     }
   }

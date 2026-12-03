@@ -1871,11 +1871,43 @@ function CoverContextualPanel({ editor, pos }: { editor: Editor; pos: number }) 
   const updateCover = (patch: Record<string, unknown>) => {
     const fresh = editor.state.doc.nodeAt(pos);
     if (!fresh || fresh.type.name !== "coverPage") return;
-    editor.view.dispatch(
-      editor.state.tr
-        .setNodeMarkup(pos, undefined, { ...fresh.attrs, ...patch })
-        .setMeta("allowProtectedMutation", true),
-    );
+    const tr = editor.state.tr;
+    const nextAttrs = { ...fresh.attrs, ...patch };
+    // 切换封面主题色或封面版式时，同步清理封面字段行上残余的整行行内 color 覆盖（保留字号/加粗等其他格式），
+    // 确保工具栏改主题色 100% 所见即所得，不被导入或历史内联色锁死。
+    if ("accentColor" in patch || "coverStyle" in patch) {
+      const tsType = editor.state.schema.marks.textStyle;
+      const nextLines: import("@tiptap/pm/model").Node[] = [];
+      let strippedAny = false;
+      fresh.forEach((line) => {
+        const nextInlines: import("@tiptap/pm/model").Node[] = [];
+        line.forEach((child) => {
+          if (child.isText && tsType) {
+            const existingTs = tsType.isInSet(child.marks);
+            if (existingTs && existingTs.attrs?.color) {
+              strippedAny = true;
+              const restAttrs = { ...existingTs.attrs, color: null };
+              const hasOther = Object.values(restAttrs).some((v) => v !== null && v !== undefined && v !== "");
+              const nextMarks = hasOther
+                ? tsType.create(restAttrs).addToSet(tsType.removeFromSet(child.marks))
+                : tsType.removeFromSet(child.marks);
+              nextInlines.push(editor.state.schema.text(child.text ?? "", nextMarks));
+              return;
+            }
+          }
+          nextInlines.push(child);
+        });
+        nextLines.push(line.type.create({ ...line.attrs }, nextInlines));
+      });
+      if (strippedAny) {
+        tr.replaceWith(pos, pos + fresh.nodeSize, fresh.type.create(nextAttrs, nextLines));
+      } else {
+        tr.setNodeMarkup(pos, undefined, nextAttrs);
+      }
+    } else {
+      tr.setNodeMarkup(pos, undefined, nextAttrs);
+    }
+    editor.view.dispatch(tr.setMeta("allowProtectedMutation", true));
   };
 
   const setTodayDate = () => {

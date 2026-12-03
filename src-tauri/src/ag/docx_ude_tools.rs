@@ -68,8 +68,7 @@ pub fn docx_op_catalog_definition_json() -> Value {
                 "properties": {
                     "domain": {
                         "type": "string",
-                        "enum": ["all", "span", "block", "table", "object", "protected", "section", "headerFooter", "style", "numbering", "note", "review", "chrome", "meta"],
-                        "description": "查询指定域的算子规格；省略且无 query 时默认 all 返回全域摘要索引"
+                        "description": "查询指定域的算子规格（如 all/span/block/table/object/protected/section/headerFooter/style/numbering/note/review/chrome/meta 或动态注册的扩展域）；省略且无 query 时默认 all 返回全域摘要索引"
                     },
                     "query": {
                         "type": "string",
@@ -426,18 +425,26 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
     );
     let resp = request_frontend(app, req, cancel).await?;
     if !resp.ok {
-        let diagnostic = resp.payload.unwrap_or(Value::Null);
+        let err_code = resp
+            .error
+            .as_ref()
+            .map(|e| e.code.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("UDE_VALIDATION_FAILED");
         let err_msg = resp
             .error
             .as_ref()
             .map(|e| e.message.as_str())
+            .filter(|s| !s.is_empty())
             .unwrap_or("docx_edit 校验未通过");
-        return serde_json::to_string(&json!({
-            "ok": false,
-            "error": err_msg,
-            "diagnostic": diagnostic,
-        }))
-        .map_err(|e| IpcError::new("AG_UDE_SERIALIZE_FAILED", &format!("{e}"), false, false));
+        let retriable = resp.error.as_ref().map(|e| e.retriable).unwrap_or(false);
+        let detail = resp
+            .payload
+            .as_ref()
+            .and_then(|p| serde_json::to_string(p).ok())
+            .map(|s| format!("{err_msg} (diagnostic: {s})"))
+            .unwrap_or_else(|| err_msg.to_string());
+        return Err(IpcError::new(err_code, &detail, retriable, false));
     }
     let staged = resp.payload.unwrap_or(Value::Null);
     // G-2: 原生 .docx 经前端 ensureHeadlessSession 映射到同目录 *.draft.docx 时，统一以 targetPath 落库与回传
@@ -467,11 +474,19 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
                     .get("affectedDomains")
                     .cloned()
                     .unwrap_or_else(|| json!([]));
-                let primary_block_id = affected_block_ids
-                    .as_array()
-                    .and_then(|a| a.first())
+                let primary_block_id = staged
+                    .get("locateBlockId")
                     .and_then(Value::as_str)
-                    .map(str::to_string);
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .or_else(|| {
+                        affected_block_ids
+                            .as_array()
+                            .and_then(|a| a.first())
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    });
                 let highlights = staged
                     .get("highlights")
                     .and_then(Value::as_array)
@@ -546,38 +561,56 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
                     before_snapshot: Some(before_text),
                     style_ops: Some(persisted_ops.to_string()),
                 };
-                if let Ok(mut pending) = generate_diff(
+                let mut pending = generate_diff(
                     &proposal,
                     &diff_id,
                     "AG",
                     &payload_ref,
                     created_at,
                     LocateResult::Located,
-                ) {
-                    pending.proposal_batch_id = batch_id.clone();
-                    pending.group_index = 1;
-                    pending.group_count = 1;
-                    let batch = ProposalBatch {
-                        proposal_batch_id: batch_id.clone(),
-                        workspace_id: ws.workspace_id,
-                        turn_id: Some(turn_id.to_string()),
-                        tool_call_id: Some(call_id.to_string()),
-                        grouping_version: 1,
-                        created_at,
-                    };
-                    if let Ok(conn) = lock_db(&app_state) {
-                        if persist_proposal_batch(
-                            &conn,
-                            &batch,
-                            &[(payload_ref, build_payload(&proposal), pending)],
-                        )
-                        .is_ok()
-                        {
-                            created_diff_id = Some(diff_id);
-                            created_batch_id = Some(batch_id);
-                        }
-                    }
-                }
+                )
+                .map_err(|e| {
+                    IpcError::new(
+                        "DE_PERSIST_FAILED",
+                        &format!("生成 UDE PendingDiff 失败: {}", e.message),
+                        false,
+                        false,
+                    )
+                })?;
+                pending.proposal_batch_id = batch_id.clone();
+                pending.group_index = 1;
+                pending.group_count = 1;
+                let batch = ProposalBatch {
+                    proposal_batch_id: batch_id.clone(),
+                    workspace_id: ws.workspace_id,
+                    turn_id: Some(turn_id.to_string()),
+                    tool_call_id: Some(call_id.to_string()),
+                    grouping_version: 1,
+                    created_at,
+                };
+                let conn = lock_db(&app_state).map_err(|e| {
+                    IpcError::new(
+                        "DE_PERSIST_FAILED",
+                        &format!("锁定工作区数据库失败，未能写入 PendingDiff: {}", e.message),
+                        true,
+                        false,
+                    )
+                })?;
+                persist_proposal_batch(
+                    &conn,
+                    &batch,
+                    &[(payload_ref, build_payload(&proposal), pending)],
+                )
+                .map_err(|e| {
+                    IpcError::new(
+                        "DE_PERSIST_FAILED",
+                        &format!("持久化 UDE PendingDiff 失败: {e}"),
+                        true,
+                        false,
+                    )
+                })?;
+                created_diff_id = Some(diff_id);
+                created_batch_id = Some(batch_id);
             }
         }
     }

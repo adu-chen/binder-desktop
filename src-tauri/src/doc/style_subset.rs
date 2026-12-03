@@ -5,7 +5,7 @@
 //! - 部分支持（Partial）：尽力保留，损失对用户**明示**（不静默丢失）；
 //! - 明确不处理（Unsupported）：不承诺，由预览链（PRV）全保真补偿。
 //! 三级清单是 A-DOC-M-T-01 §4 的 SSOT，**不得在转换代码中私自增减**；未知特性按 Unsupported 保守处理
-//! （不静默当作保真）。Lua 过滤器与往返实证率为实现期（DOC-02，A 类）。
+//! （不静默当作保真）。
 
 use crate::doc::docx_cell_shading::CellShadingRecovery;
 use crate::doc::docx_color::ColorRecovery;

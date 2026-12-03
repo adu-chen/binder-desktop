@@ -63,18 +63,6 @@ pub(crate) fn docx_bytes_to_html(bytes: &[u8], work_dir: &Path) -> Result<String
     Ok(checked_edit_html(native_docx::docx_bytes_to_edit_html(bytes, work_dir)?)?.html)
 }
 
-/// 打开 docx 并同时得到原生块投影（投影不解析编辑 HTML）。
-pub(crate) fn docx_to_edit_with_projection(
-    docx_path: &Path,
-    work_dir: &Path,
-) -> Result<(EditHtml, native_docx::DocProjection), IpcError> {
-    if !docx_path.exists() {
-        return Err(convert_fail(&format!("输入 docx 不存在: {docx_path:?}")));
-    }
-    let (edit_html, projection) = native_docx::docx_to_edit_html_with_projection(docx_path, work_dir)?;
-    Ok((checked_edit_html(edit_html)?, projection))
-}
-
 fn checked_edit_html(result: EditHtml) -> Result<EditHtml, IpcError> {
     if result.html.len() > MAX_EDIT_HTML_BYTES {
         return Err(IpcError::new(

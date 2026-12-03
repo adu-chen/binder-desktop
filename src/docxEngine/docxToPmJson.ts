@@ -713,13 +713,40 @@ function buildCoverPageFromBlocks(
   const coverStyle = tagMatch?.[1] && ["classic", "accent", "academic", "minimal", "darkblock"].includes(tagMatch[1])
     ? tagMatch[1]
     : "classic";
-  const accentColor = tagMatch?.[2] ? tagMatch[2].toUpperCase() : "#156082";
+  // 原生无标签封面导入时，若主标题整行带有统一颜色（如 #0F4761 / #C0504D），自动提升为 accentColor 并剥离冗余行内色，
+  // 避免封面工具栏显示默认 #156082 且切换主题色时被残余行内色锁死。
+  let inferredNativeAccent: string | null = null;
+  if (!tagMatch && contentBlocks.length > 0) {
+    const titleBlock = contentBlocks.find((b) => {
+      const sid = (b.styleId ?? "").toLowerCase();
+      const sname = (b.styleId ? styles?.get(b.styleId)?.name : undefined)?.toLowerCase().replace(/\s+/g, "") ?? "";
+      return sid === "title" || sname === "title";
+    }) ?? contentBlocks[0];
+    const coloredRuns = (titleBlock?.runs ?? []).filter((r) => (r.text ?? "").trim().length > 0);
+    const runHexes = new Set(
+      coloredRuns
+        .map((r) => (r.color && r.color !== "auto" ? `#${r.color.replace(/^#/, "").toUpperCase()}` : ""))
+        .filter((h) => /^#[0-9A-F]{6}$/.test(h)),
+    );
+    if (runHexes.size === 1 && coloredRuns.every((r) => Boolean(r.color && r.color !== "auto"))) {
+      inferredNativeAccent = Array.from(runHexes)[0];
+    } else if (runHexes.size === 0 && titleBlock?.styleId) {
+      const dispColor = styles?.get(titleBlock.styleId)?.display?.color;
+      if (dispColor && dispColor !== "auto") {
+        const hex = `#${dispColor.replace(/^#/, "").toUpperCase()}`;
+        if (/^#[0-9A-F]{6}$/.test(hex)) inferredNativeAccent = hex;
+      }
+    }
+  }
+  const accentColor = tagMatch?.[2]
+    ? tagMatch[2].toUpperCase()
+    : (inferredNativeAccent ?? "#156082");
   const coverAlign = tagMatch?.[3] && ["auto", "left", "center", "right"].includes(tagMatch[3])
     ? tagMatch[3]
     : "auto";
   const syntheticCoverColors = tagMatch
     ? new Set(["#FFFFFF", "#0F172A", "#475569", "#334155", accentColor])
-    : null;
+    : (inferredNativeAccent ? new Set([inferredNativeAccent]) : null);
 
   const lines: JSONContent[] = contentBlocks.map((b, idx) => {
     const styleIdLower = (b.styleId ?? "").toLowerCase();

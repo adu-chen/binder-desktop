@@ -21,6 +21,7 @@ import { TocBlock, extractTocEntries } from "./TocBlock";
 import { resolveTocHeading } from "../../../documentLayout/tocNavigation";
 import { MathNode } from "./MathNode";
 import { TableIdExtension } from "./TableIdExtension";
+import { runUdeTransactionOnEditor } from "../../../docxUde/adapters";
 import {
   selectDecorations,
   selectPreviewWidgets,
@@ -228,6 +229,25 @@ describe("BlockIdExtension · reconcileBlockIds (BR-ED-DATA-001)", () => {
     editor.view.dispatch(dupTr);
     const copyNode = editor.state.doc.child(3);
     expect(copyNode.textContent).toBe("复制受保护段");
+
+    // 5. UDE 整文档事务在含 docxProtected=1 的活跃 Editor 上放行写入并支持 runs 别名
+    const udeRes = runUdeTransactionOnEditor(editor, {
+      commitMode: "apply",
+      operations: [
+        {
+          op: "block.insert",
+          position: "append",
+          spec: {
+            nodeType: "paragraph",
+            blockId: "b_p_ude_live",
+            runs: [{ text: "UDE 追加受保护文档段落" }],
+          } as unknown as import("../../../docxUde/types").BlockInsertSpec,
+        },
+      ],
+    });
+    expect(udeRes.ok).toBe(true);
+    expect(editor.state.doc.lastChild?.attrs?.blockId).toBe("b_p_ude_live");
+    expect(editor.state.doc.lastChild?.textContent).toBe("UDE 追加受保护文档段落");
     expect(copyNode.attrs.blockId).not.toBe("b1");
     expect(copyNode.attrs.docxIndex).toBeNull();
     expect(copyNode.attrs.docxProtected).toBeNull();

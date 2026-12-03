@@ -46,6 +46,12 @@ pub(super) fn is_pre_write_failure_code(code: &str) -> bool {
             | "AG_IMAGE_OPERATION_REQUIRES_ACTIVE_EDITOR"
             | "AG_EDITOR_SNAPSHOT_REQUIRED"
             | "AG_EDIT_BASE_REQUIRED"
+            | "AG_EDIT_TARGET_UNAUTHORIZED"
+            | "AG_EDIT_TARGET_NOT_AUTHORIZED"
+            | "AG_NATIVE_DOCX_READONLY_ORIGINAL"
+            | "AG_TABLE_STALE_SNAPSHOT"
+            | "AG_IMAGE_STALE_SNAPSHOT"
+            | "AG_TARGET_NOT_EXISTS"
             | "AG_ANCHOR_LOST"
             | "AG_TASK_RUN_ID_REQUIRED"
             | "AG_TASK_NOT_ACTIVE"
@@ -72,6 +78,12 @@ pub(super) fn is_pre_write_failure_code(code: &str) -> bool {
     ) || code.starts_with("AG_BLOCK_OP_")
         || code.starts_with("UDE_")
         || code.starts_with("AG_UDE_")
+        || code.starts_with("UI_BRIDGE_")
+        || code.starts_with("HTML_UDE_")
+        || code.starts_with("AG_HTML_")
+        || code.starts_with("AG_XLSX_")
+        || code.starts_with("WS_XLSX_")
+        || code.starts_with("AG_PPTX_")
 }
 
 pub(super) fn tool_call_receipt(
@@ -81,6 +93,26 @@ pub(super) fn tool_call_receipt(
     failure: Option<&IpcError>,
     references: Vec<crate::types::ToolCallReceiptReferenceV1>,
     evidence_ids: Vec<String>,
+) -> crate::types::ToolCallReceiptV1 {
+    tool_call_receipt_with_dry_run(
+        identity,
+        validation_allowed,
+        success,
+        failure,
+        references,
+        evidence_ids,
+        false,
+    )
+}
+
+pub(super) fn tool_call_receipt_with_dry_run(
+    identity: crate::types::ToolCallReceiptIdentityV1,
+    validation_allowed: bool,
+    success: bool,
+    failure: Option<&IpcError>,
+    references: Vec<crate::types::ToolCallReceiptReferenceV1>,
+    evidence_ids: Vec<String>,
+    is_dry_run: bool,
 ) -> crate::types::ToolCallReceiptV1 {
     use crate::types::*;
     let registered = super::tool_registry::lookup(&identity.tool_name);
@@ -150,7 +182,7 @@ pub(super) fn tool_call_receipt(
         )
     } else if matches!(
         identity.tool_name.as_str(),
-        "propose_edit" | "write_content" | "docx_edit" | "propose_workbook_ops"
+        "propose_edit" | "write_content" | "docx_edit" | "html_edit" | "propose_workbook_ops"
     ) && references.iter().any(|reference| {
         reference.kind == ToolCallReceiptReferenceKind::PendingDiff && !reference.id.is_empty()
     }) {
@@ -158,6 +190,13 @@ pub(super) fn tool_call_receipt(
             ToolCallCompletionStatus::Waiting,
             ToolCallEffectStatus::ProposalCreated,
             ToolCallNextAction::AwaitUser,
+        )
+    } else if is_dry_run && matches!(identity.tool_name.as_str(), "docx_edit" | "html_edit") {
+        // dryRun 试算未产生磁盘/编辑器副作用，不得标记为 Blocked + Unknown 污染后续回执链
+        (
+            ToolCallCompletionStatus::Completed,
+            ToolCallEffectStatus::NotApplicable,
+            ToolCallNextAction::None,
         )
     } else if identity.tool_name == "import_image_asset" {
         (
@@ -332,6 +371,20 @@ pub fn successful_tool_evidence(
             .get("path")
             .and_then(|value| value.as_str())
             .and_then(|path| from_path(path, "structure_index"))
+            .into_iter()
+            .collect(),
+        "docx_inspect" | "html_inspect" => args
+            .get("relPath")
+            .or_else(|| args.get("path"))
+            .and_then(|value| value.as_str())
+            .and_then(|path| {
+                let mode = args.get("mode").and_then(|v| v.as_str()).unwrap_or("overview");
+                let coverage = match mode {
+                    "blocks" | "query_blocks" | "query_spans" | "query_table_cells" => "selected_blocks",
+                    _ => "structure_index",
+                };
+                from_path(path, coverage)
+            })
             .into_iter()
             .collect(),
         "list_docs" => vec![PendingEvidenceItem {
@@ -1671,7 +1724,7 @@ pub(super) fn exec_core_workspace_read_tool(
             if !matches!(
                 snapshot.source.as_str(),
                 "active_editor" | "active_editor_session"
-            ) || snapshot.content_format != "html"
+            ) || !matches!(snapshot.content_format.as_str(), "html" | "pm_json")
             {
                 return Err(IpcError::new(
                     "AG_TABLE_EDIT_REQUIRES_ACTIVE_EDITOR",
@@ -1920,6 +1973,30 @@ mod tests {
         );
         assert_eq!(ude_stale_receipt.effect_status, ToolCallEffectStatus::NotStarted);
         assert_eq!(ude_stale_receipt.next_action, ToolCallNextAction::RetryExplicitly);
+        // dryRun 试算不产生磁盘/编辑器副作用，不得标记为 Blocked + Unknown
+        let dry_run_receipt = tool_call_receipt_with_dry_run(
+            identity("docx_edit"),
+            true,
+            true,
+            None,
+            vec![],
+            vec![],
+            true,
+        );
+        assert_eq!(dry_run_receipt.completion_status, ToolCallCompletionStatus::Completed);
+        assert_eq!(dry_run_receipt.effect_status, ToolCallEffectStatus::NotApplicable);
+        assert_eq!(dry_run_receipt.next_action, ToolCallNextAction::None);
+        // 写入前失败码白名单覆盖 UI_BRIDGE_* / HTML_UDE_* / AG_XLSX_* / AG_EDIT_TARGET_UNAUTHORIZED
+        for pre_code in [
+            "UI_BRIDGE_TIMEOUT",
+            "HTML_UDE_STALE_REVISION",
+            "AG_XLSX_READONLY_ORIGINAL",
+            "AG_EDIT_TARGET_UNAUTHORIZED",
+        ] {
+            let err = IpcError::new(pre_code, "pre-write failure", false, false);
+            let r = tool_call_receipt(identity("docx_edit"), true, false, Some(&err), vec![], vec![]);
+            assert_eq!(r.effect_status, ToolCallEffectStatus::NotStarted, "code={pre_code}");
+        }
         for (name, kind, expected_effect) in [
             (
                 "propose_edit",

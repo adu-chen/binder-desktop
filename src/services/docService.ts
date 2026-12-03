@@ -333,20 +333,6 @@ const mediaBaseByRelPath = new Map<string, {
   baseline: string;
 }>();
 
-/** @deprecated DOCX 1.0 S10 投影缓存兼容桩（DOCX 2.0 零 HTML 链路不再写入，仅保留兼容导出）。 */
-const docProjectionByRelPath = new Map<string, DocProjection>();
-
-/** @deprecated 兼容保留；DOCX 2.0 链路恒返回 null。 */
-export function getDocProjection(relPath: string): DocProjection | null {
-  return docProjectionByRelPath.get(relPath) ?? null;
-}
-
-/** @deprecated 兼容保留；清空遗留投影缓存。 */
-export function clearDocProjection(relPath?: string): void {
-  if (relPath !== undefined) docProjectionByRelPath.delete(relPath);
-  else docProjectionByRelPath.clear();
-}
-
 function baselineKey(baseline: number | string | null): string {
   return baseline === null ? "" : String(baseline);
 }

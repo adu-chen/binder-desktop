@@ -1,17 +1,21 @@
 import type { Editor, JSONContent } from "@tiptap/core";
 import {
   clearDocxV2HeaderFooterOverride,
+  clearDocxV2StyleOverride,
   deleteDocxV2Comment,
   getDocxV2Comments,
   getDocxV2Notes,
+  getDocxV2PageSetupOverride,
   getDocxV2Revision,
   getDocxV2Session,
-  recordDocxV2MetaOverride,
   recordDocxV2NoteOverride,
+  recordDocxV2PageSetupOverride,
   recordDocxV2RichHeaderFooterOverride,
   recordDocxV2StyleOverride,
+  replaceDocxV2MetaOverride,
   updateDocxV2PmDoc,
   upsertDocxV2Comment,
+  withDocxV2AtomicRevision,
 } from "../docxEngine/v2SessionStore";
 import {
   updateSectionSettings,
@@ -259,7 +263,7 @@ function buildHydratedSideState(relPath: string, docLike?: unknown): Partial<Ude
   }
 
   const edSess = edStore.getSnapshot().sessions[relPath];
-  const ps = edSess?.pageSetup ?? null;
+  const ps = edSess?.pageSetup ?? getDocxV2PageSetupOverride(relPath) ?? null;
   const prefs = edViewPrefsStore.getPrefs(relPath);
 
   const sec0: UdeSectionSpec = createDefaultSection(0);
@@ -356,15 +360,51 @@ function buildHydratedSideState(relPath: string, docLike?: unknown): Partial<Ude
     };
   }
 
+  const v2Session = getDocxV2Session(relPath);
+  const hydratedStyles: UdeSideState["styles"] = {};
+  if (v2Session?.styleOverrides) {
+    for (const [styleId, patch] of Object.entries(v2Session.styleOverrides)) {
+      hydratedStyles[styleId] = {
+        styleId,
+        name: styleId,
+        kind: "paragraph",
+        run: {
+          ...(patch.fontFamily !== undefined ? { fontFamily: patch.fontFamily } : {}),
+          ...(patch.fontSizePt !== undefined ? { fontSize: `${patch.fontSizePt}pt` } : {}),
+          ...(patch.colorHex !== undefined ? { color: patch.colorHex } : {}),
+          ...(patch.bold !== undefined ? { bold: patch.bold } : {}),
+          ...(patch.italic !== undefined ? { italic: patch.italic } : {}),
+        },
+        paragraph: {
+          ...(patch.lineHeight !== undefined ? { lineHeight: patch.lineHeight } : {}),
+          ...(patch.spaceBeforePt !== undefined ? { spaceBefore: `${patch.spaceBeforePt}pt` } : {}),
+          ...(patch.spaceAfterPt !== undefined ? { spaceAfter: `${patch.spaceAfterPt}pt` } : {}),
+        },
+      };
+    }
+  }
+  const hydratedMeta: UdeSideState["meta"] = v2Session?.metaOverrides
+    ? {
+        ...(v2Session.metaOverrides.title !== undefined ? { title: v2Session.metaOverrides.title } : {}),
+        ...(v2Session.metaOverrides.author !== undefined ? { author: v2Session.metaOverrides.author } : {}),
+        ...(v2Session.metaOverrides.subject !== undefined ? { subject: v2Session.metaOverrides.subject } : {}),
+        ...(v2Session.metaOverrides.description !== undefined ? { description: v2Session.metaOverrides.description } : {}),
+        ...(Array.isArray(v2Session.metaOverrides.keywords) ? { keywords: [...v2Session.metaOverrides.keywords] } : {}),
+        custom: {},
+      }
+    : { custom: {} };
+
   return {
     sections: [sec0],
     headersFooters,
+    styles: hydratedStyles,
+    meta: hydratedMeta,
     notes: {
       footnotes: footnotesMap,
       endnotes: endnotesMap,
       footnoteConfig: { numberFormat: "decimal", position: "pageBottom", restartRule: "continuous", startNumber: 1 },
       endnoteConfig: { numberFormat: "lowerRoman", position: "docEnd", restartRule: "continuous", startNumber: 1 },
-      bookmarks: hydrateBookmarksFromDoc(docLike ?? getDocxV2Session(relPath)?.pmDoc),
+      bookmarks: hydrateBookmarksFromDoc(docLike ?? v2Session?.pmDoc),
     },
     watermarks,
     review: { comments: commentsMap, revisions: {} },
@@ -378,12 +418,14 @@ function applyPageSetupPatch(
   variant: keyof HeaderFooterVariants = "default",
 ): void {
   const edSess = edStore.getSnapshot().sessions[relPath];
-  if (!edSess) return;
-  const cur = edSess.pageSetup ?? defaultPageSetup();
+  const cur = edSess?.pageSetup ?? getDocxV2PageSetupOverride(relPath) ?? defaultPageSetup();
   const sectionId = cur.layout?.sections?.[sectionIndex]?.id ?? cur.layout?.sections?.[0]?.id;
   const next = updateSectionSettings(cur, sectionId, patch, { variant, scope: "section" });
   if (JSON.stringify(next) !== JSON.stringify(cur)) {
-    edStore.setPageSetup(relPath, next, true);
+    recordDocxV2PageSetupOverride(relPath, next);
+    if (edSess) {
+      edStore.setPageSetup(relPath, next, true);
+    }
   }
 }
 
@@ -455,7 +497,10 @@ export function syncSideDomainsToV2Session(
     } else if (dom.startsWith("style:")) {
       const styleId = dom.slice("style:".length);
       const def = nextSide.styles[styleId];
-      if (!def) continue;
+      if (!def) {
+        clearDocxV2StyleOverride(relPath, styleId);
+        continue;
+      }
       // FULL-STRESS-03: 兼容 definition 扁平传参（如 { fontFamily, colorHex, bold }）与嵌套 { run, paragraph } 两种形态
       const rawDef = def as unknown as Record<string, unknown>;
       const runSrc = (def.run && typeof def.run === "object" ? def.run : rawDef) as Record<string, unknown>;
@@ -463,15 +508,31 @@ export function syncSideDomainsToV2Session(
       const colorHex = typeof runSrc.colorHex === "string"
         ? runSrc.colorHex
         : (typeof runSrc.color === "string" ? runSrc.color : undefined);
+      const fontSizePt = typeof runSrc.fontSizePt === "number"
+        ? runSrc.fontSizePt
+        : (runSrc.fontSize !== undefined ? (parseFontSizePt(runSrc.fontSize) ?? undefined) : undefined);
+      const spaceBeforePt = typeof paraSrc.spaceBeforePt === "number"
+        ? paraSrc.spaceBeforePt
+        : (paraSrc.spaceBefore !== undefined ? (parseFontSizePt(paraSrc.spaceBefore) ?? undefined) : undefined);
+      const spaceAfterPt = typeof paraSrc.spaceAfterPt === "number"
+        ? paraSrc.spaceAfterPt
+        : (paraSrc.spaceAfter !== undefined ? (parseFontSizePt(paraSrc.spaceAfter) ?? undefined) : undefined);
+      const rawAlign = typeof paraSrc.align === "string"
+        ? paraSrc.align
+        : (typeof paraSrc.textAlign === "string" ? paraSrc.textAlign : undefined);
+      const validAlign = rawAlign === "left" || rawAlign === "center" || rawAlign === "right" || rawAlign === "justify"
+        ? rawAlign
+        : undefined;
       recordDocxV2StyleOverride(relPath, styleId, {
         ...(typeof runSrc.fontFamily === "string" ? { fontFamily: runSrc.fontFamily } : {}),
-        ...(typeof runSrc.fontSizePt === "number" ? { fontSizePt: runSrc.fontSizePt } : {}),
+        ...(fontSizePt !== undefined ? { fontSizePt } : {}),
         ...(colorHex ? { colorHex } : {}),
         ...(typeof runSrc.bold === "boolean" ? { bold: runSrc.bold } : {}),
         ...(typeof runSrc.italic === "boolean" ? { italic: runSrc.italic } : {}),
         ...(typeof paraSrc.lineHeight === "number" ? { lineHeight: paraSrc.lineHeight } : {}),
-        ...(typeof paraSrc.spaceBeforePt === "number" ? { spaceBeforePt: paraSrc.spaceBeforePt } : {}),
-        ...(typeof paraSrc.spaceAfterPt === "number" ? { spaceAfterPt: paraSrc.spaceAfterPt } : {}),
+        ...(spaceBeforePt !== undefined ? { spaceBeforePt } : {}),
+        ...(spaceAfterPt !== undefined ? { spaceAfterPt } : {}),
+        ...(validAlign ? { align: validAlign } : {}),
       });
     } else if (dom.startsWith("header:") || dom.startsWith("footer:")) {
       const [rawKind, rawSecIdx, rawSlot] = dom.split(":");
@@ -556,6 +617,40 @@ export function syncSideDomainsToV2Session(
         recordDocxV2NoteOverride(relPath, kind, { deleteIds: [noteId] });
       }
       notesTouched = true;
+    } else if (dom === "notes_config:footnote" || dom === "notes_config:endnote") {
+      const prevSettings = edViewPrefsStore.getPrefs(relPath).noteSettings;
+      const fnCfg = nextSide.notes.footnoteConfig;
+      const enCfg = nextSide.notes.endnoteConfig;
+      const normalizeNoteFmt = (
+        raw: string | undefined,
+        fallback: import("../components/ed/noteSettings").NoteNumberFormat,
+      ): import("../components/ed/noteSettings").NoteNumberFormat => {
+        if (
+          raw === "decimal"
+          || raw === "circled"
+          || raw === "lowerRoman"
+          || raw === "upperRoman"
+          || raw === "lowerLetter"
+          || raw === "upperLetter"
+        ) {
+          return raw;
+        }
+        return fallback;
+      };
+      edViewPrefsStore.patchPrefs(relPath, {
+        noteSettings: {
+          footnotePosition: fnCfg.position === "beneathText" ? "beneathText" : (prevSettings?.footnotePosition ?? "pageBottom"),
+          endnotePosition: enCfg.position === "sectEnd" ? "sectionEnd" : (prevSettings?.endnotePosition ?? "documentEnd"),
+          footnoteFormat: normalizeNoteFmt(fnCfg.numberFormat, prevSettings?.footnoteFormat ?? "decimal"),
+          endnoteFormat: normalizeNoteFmt(enCfg.numberFormat, prevSettings?.endnoteFormat ?? "lowerRoman"),
+          footnoteStartAt: fnCfg.startNumber ?? prevSettings?.footnoteStartAt ?? 1,
+          endnoteStartAt: enCfg.startNumber ?? prevSettings?.endnoteStartAt ?? 1,
+          showFootnoteSeparator: prevSettings?.showFootnoteSeparator ?? true,
+          showEndnoteSeparator: prevSettings?.showEndnoteSeparator ?? true,
+          spacingPreset: prevSettings?.spacingPreset ?? "normal",
+        },
+      });
+      notesTouched = true;
     } else if (dom.startsWith("comment:")) {
       const commentId = dom.slice("comment:".length);
       const thread = nextSide.review.comments[commentId];
@@ -575,9 +670,10 @@ export function syncSideDomainsToV2Session(
       }
       commentsTouched = true;
     } else if (dom === "meta:core") {
-      // FULL-STRESS-07: 同步 D8 文档核心属性（dc:title / dc:creator / dc:subject / dc:description / cp:keywords）至 v2SessionStore
+      // FULL-STRESS-07: 同步 D8 文档核心属性（dc:title / dc:creator / dc:subject / dc:description / cp:keywords）至 v2SessionStore；
+      // 使用整对象替换确保 Reject 回滚时可彻底撤销已写入的覆写属性。
       const m = nextSide.meta;
-      recordDocxV2MetaOverride(relPath, {
+      replaceDocxV2MetaOverride(relPath, {
         ...(m.title !== undefined ? { title: m.title } : {}),
         ...(m.author !== undefined ? { author: m.author } : {}),
         ...(m.subject !== undefined ? { subject: m.subject } : {}),
@@ -621,12 +717,25 @@ export function runUdeTransactionOnEditor(
   if (result.ok && result.commitMode === "apply" && request.operations.length > 0) {
     // G-6: 仅当正文 ProseMirror 文档发生实际变更时派发整文档替换；纯非内容域（页眉/页脚/水印/分节）操作避免无谓重置选区与双增 docRevision
     if (!result.nextState.editorState.doc.eq(editor.state.doc)) {
-      const tr = editor.state.tr.replaceWith(
-        0,
-        editor.state.doc.content.size,
-        result.nextState.editorState.doc.content,
-      );
+      const prevDoc = editor.state.doc;
+      const tr = editor.state.tr
+        .replaceWith(
+          0,
+          editor.state.doc.content.size,
+          result.nextState.editorState.doc.content,
+        )
+        .setMeta("allowProtectedMutation", true);
       editor.view.dispatch(tr);
+      if (editor.state.doc.eq(prevDoc)) {
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_OPERATION",
+            message: "编辑器事务被插件拦截，未能写入活跃画布",
+            reason: "editor_dispatch_rejected",
+          },
+        };
+      }
     }
   }
   return result;
@@ -664,10 +773,12 @@ export function runUdeTransactionOnV2Session(
   }
   const result = executeUdeTransaction(universalState, request);
   if (result.ok && result.commitMode === "apply" && request.operations.length > 0) {
-    updateDocxV2PmDoc(relPath, result.nextState.editorState.doc.toJSON() as JSONContent);
-    if (result.affectedDomains.length > 0) {
-      syncSideDomainsToV2Session(relPath, result.nextState.sideState, result.affectedDomains);
-    }
+    withDocxV2AtomicRevision(relPath, () => {
+      updateDocxV2PmDoc(relPath, result.nextState.editorState.doc.toJSON() as JSONContent);
+      if (result.affectedDomains.length > 0) {
+        syncSideDomainsToV2Session(relPath, result.nextState.sideState, result.affectedDomains);
+      }
+    });
   }
   return result;
 }

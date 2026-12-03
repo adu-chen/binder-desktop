@@ -75,8 +75,15 @@ export function applyFormatPatchToMarks(
   next = setOrRemoveMark(next, "bold", schema, patch.bold);
   next = setOrRemoveMark(next, "italic", schema, patch.italic);
   next = setOrRemoveMark(next, "strike", schema, patch.strike);
-  next = setOrRemoveMark(next, "subscript", schema, patch.subscript);
-  next = setOrRemoveMark(next, "superscript", schema, patch.superscript);
+  // 兼容 catalog 声明的 script ("sub" | "super" | null) 与原生 subscript / superscript 字段
+  const effectiveSub = patch.subscript !== undefined
+    ? patch.subscript
+    : (patch.script === "sub" ? true : (patch.script === "super" || patch.script === null ? null : undefined));
+  const effectiveSup = patch.superscript !== undefined
+    ? patch.superscript
+    : (patch.script === "super" ? true : (patch.script === "sub" || patch.script === null ? null : undefined));
+  next = setOrRemoveMark(next, "subscript", schema, effectiveSub);
+  next = setOrRemoveMark(next, "superscript", schema, effectiveSup);
   next = setOrRemoveMark(next, "code", schema, patch.code);
   next = setOrRemoveMark(next, "emphasisMark", schema, patch.emphasisMark);
 
@@ -136,10 +143,11 @@ export function applyFormatPatchToMarks(
     }
   }
 
-  // textStyle (color / fontSize / fontFamily / letterSpacing 合并更新)
+  // textStyle (color / fontSize / fontSizePt / fontFamily / letterSpacing 合并更新)
   if (
     patch.color !== undefined
     || patch.fontSize !== undefined
+    || patch.fontSizePt !== undefined
     || patch.fontFamily !== undefined
     || patch.letterSpacing !== undefined
   ) {
@@ -148,7 +156,18 @@ export function applyFormatPatchToMarks(
       const existing = tsType.isInSet(next);
       const attrs: Record<string, unknown> = { ...(existing?.attrs ?? {}) };
       if (patch.color !== undefined) attrs.color = patch.color;
-      if (patch.fontSize !== undefined) attrs.fontSize = patch.fontSize;
+      if (patch.fontSize !== undefined) {
+        attrs.fontSize = patch.fontSize;
+      } else if (patch.fontSizePt !== undefined) {
+        if (patch.fontSizePt === null || patch.fontSizePt === "") {
+          attrs.fontSize = null;
+        } else if (typeof patch.fontSizePt === "number" && Number.isFinite(patch.fontSizePt) && patch.fontSizePt > 0) {
+          attrs.fontSize = `${patch.fontSizePt}pt`;
+        } else if (typeof patch.fontSizePt === "string") {
+          const trimmed = patch.fontSizePt.trim();
+          attrs.fontSize = /^\d+(\.\d+)?$/.test(trimmed) ? `${trimmed}pt` : (trimmed || null);
+        }
+      }
       if (patch.fontFamily !== undefined) attrs.fontFamily = patch.fontFamily;
       if (patch.letterSpacing !== undefined) attrs.letterSpacing = patch.letterSpacing;
       const hasAnyValue = Object.values(attrs).some((v) => v !== null && v !== undefined && v !== "");

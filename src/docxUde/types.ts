@@ -148,11 +148,15 @@ export interface SpanFormatPatch {
   strike?: boolean | null;
   subscript?: boolean | null;
   superscript?: boolean | null;
+  /** 便捷别名：`"sub"` → subscript，`"super"` → superscript，`null` → 清除上下标。 */
+  script?: "sub" | "super" | null;
   code?: boolean | null;
   link?: string | null;
   highlight?: string | null;
   color?: string | null;
   fontSize?: string | null;
+  /** 便捷别名：字号（pt 数值或字符串，如 `14` → `"14pt"`，`null` → 清除字号）。 */
+  fontSizePt?: number | string | null;
   fontFamily?: string | null;
   letterSpacing?: string | null;
   emphasisMark?: boolean | null;

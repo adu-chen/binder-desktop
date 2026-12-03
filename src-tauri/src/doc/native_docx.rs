@@ -7,9 +7,10 @@ use std::path::Path;
 
 mod archive;
 mod blank;
-#[allow(dead_code)] // S10-3b：已实现并测试，IPC 接线在下一片
+#[cfg(test)]
 mod block_apply;
 
+#[cfg(test)]
 pub(crate) use block_apply::apply_block_changes;
 mod body;
 mod blocks;
@@ -163,7 +164,7 @@ pub fn read_page_setup(bytes: &[u8]) -> Result<PageSetupMeta, IpcError> {
  * rules: BR-DOC-DATA-002
  * boundary: in=editorHtml | out=versionedDocProjection | consumer=doc.open_for_edit
  */
-/// 打开链一次读取同时产出编辑 HTML 与原生块投影（投影不再解析 HTML）。
+#[cfg(test)]
 pub(crate) fn docx_to_edit_html_with_projection(
     docx_path: &Path,
     work_dir: &Path,
@@ -173,20 +174,19 @@ pub(crate) fn docx_to_edit_html_with_projection(
     read::docx_bytes_to_edit_html_with_projection(&bytes, work_dir)
 }
 
-/// 把打开侧产出的编辑 HTML 投影为版本化结构（HTML 派生路径，仅保留给旧快照与对照测试）。
+/// 把打开侧产出的编辑 HTML 投影为版本化结构（对照测试专用）。
 #[cfg(test)]
-///
-/// 纯函数且无副作用：不读盘、不物化媒体、不改写 HTML、不进入保存链。
-/// 与保存侧共用同一 HTML 解析（`html::parse_html_to_top_blocks`），不复制第二套解析逻辑。
 pub(crate) fn project_edit_document(html: &str) -> projection::DocProjection {
     projection::project_edit_html(html)
 }
 
+#[cfg(test)]
 pub(crate) struct SubmittedEdit<'a> {
     html: &'a str,
     blocks: Vec<blocks::NormalizedTopBlock>,
 }
 
+#[cfg(test)]
 impl<'a> SubmittedEdit<'a> {
     pub(crate) fn parse(html: &'a str) -> Self {
         Self { html, blocks: html::parse_html_to_top_blocks(html) }
@@ -250,6 +250,7 @@ pub fn saved_edit_state(
     saved_edit_state_from_targets(bytes, &SubmittedEdit::parse(submitted).revision_targets(), resolving_revisions)
 }
 
+#[cfg(test)]
 pub(crate) fn saved_edit_state_from_targets(
     bytes: &[u8],
     targets: &[(usize, Option<String>)],

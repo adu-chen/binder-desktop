@@ -166,9 +166,9 @@ pub fn build_current_doc_prompt_context(
     path: &str,
     snapshot: &blocks::AgentEditableSnapshot,
     inline_cap: usize,
-    has_bdocx_tables: bool,
-    has_bdocx_images: bool,
-    has_bdocx_protected_objects: bool,
+    _has_bdocx_tables: bool,
+    _has_bdocx_images: bool,
+    _has_bdocx_protected_objects: bool,
 ) -> Result<CurrentDocPromptContext, super::bdocx_capabilities::CapabilityValidationError> {
     let runtime_declaration = format!(
         "[当前文档运行时声明] editable_kind={} content_format={} source={}\n",
@@ -176,13 +176,11 @@ pub fn build_current_doc_prompt_context(
     );
     let mut edit_instructions = String::new();
     if snapshot.editable_kind == "bdocx" {
-        edit_instructions.push_str(&prompts::bdocx_capability_prompt()?);
-        edit_instructions.push('\n');
-        edit_instructions.push_str(&super::bdocx_capabilities::bdocx_rewrite_route_instruction(
-            has_bdocx_tables,
-            has_bdocx_images,
-            has_bdocx_protected_objects,
-        ));
+        // DOCX 2.0 UDE 单轨：所有 BDocx/DOCX 2.0 会话不再注入旧版 ~1,100 token BDocxCapabilityManifest，
+        // 全部读写与版式/对象能力以 docx_op_catalog 运行时自声明目录为唯一真源。
+        edit_instructions.push_str(
+            "当前打开 DOCX 2.0 文档（UDE 模式）：所有正文、表格、视觉对象、批注、脚注、页眉页脚与版式修改统一使用 docx_inspect + docx_op_catalog + docx_edit，不要走旧 propose_edit。",
+        );
         edit_instructions.push('\n');
     }
     if snapshot.content.trim().is_empty() {
@@ -194,9 +192,8 @@ pub fn build_current_doc_prompt_context(
             requires_read_before_edit: false,
         });
     }
-    let edit_instruction = if snapshot.editable_kind == "bdocx" && snapshot.content_format == "html"
-    {
-        "当前 BDocx 的整篇改写、表格/图片/受保护高级块保护和块操作规则以上方运行时声明为准；不得使用 replace_block。"
+    let edit_instruction = if snapshot.editable_kind == "bdocx" {
+        ""
     } else if snapshot.content_format == "html" {
         "富文档内容块只能使用 propose_edit operation=block_ops + base + operations。只能选择 capabilities 含 replace_node 的 role=content 块；role=container/atom 或 capabilities=readonly 仅作层级语境，不得直接替换。每个 operation 必须把块投影的 block_id、fingerprint、node_type 分别原样带回为 blockId、fingerprint、expectedNodeType，并从 node_json 复制节点，只修改受控 inline content 形成 afterNode；一批相关块必须在一次 block_ops 中提交。不得使用 replace_block/replace_document 或 HTML 字符串改变富文档结构。"
     } else {
@@ -380,6 +377,10 @@ pub fn is_current_doc_read_tool(
     params: &serde_json::Value,
     current_rel: Option<&str>,
 ) -> bool {
+    if matches!(tool_name, "docx_inspect" | "html_inspect") {
+        return tool_targets_current_doc(params, current_rel, "relPath")
+            || tool_targets_current_doc(params, current_rel, "path");
+    }
     matches!(
         tool_name,
         "read_doc" | "list_blocks" | "list_tables" | "list_images" | "check_document"
@@ -1533,30 +1534,13 @@ mod tests {
                 .unwrap();
         let text = context.text.unwrap();
         let instructions = context.edit_instructions;
-        assert!(instructions.contains("manifestId=binder.bdocx.agent-edit"));
-        assert!(!instructions.contains("sha256="));
+        // DOCX 2.0 UDE 单轨：所有 BDocx 会话不再注入旧版 ~1,100 token BDocxCapabilityManifest
+        assert!(!instructions.contains("manifestId=binder.bdocx.agent-edit"));
+        assert!(instructions.contains("docx_inspect + docx_op_catalog + docx_edit"));
         assert!(text.contains("editable_kind=bdocx"));
-        assert!(instructions.contains("subscript"));
-        assert!(instructions.contains("set_cell_background"));
         assert!(!text.contains("manifestId=binder.bdocx.agent-edit"));
-        assert!(!text.contains("整篇改写"));
         assert!(text.contains("role=content"));
         assert!(text.contains("type=p"));
-        assert!(instructions.contains("未检测到表格、图片或受保护高级块"));
-
-        let protected =
-            build_current_doc_prompt_context("notes/a.docx", &snapshot, 20_000, true, true, false)
-                .unwrap()
-                .edit_instructions;
-        assert!(protected.contains("检测到表格和图片"));
-        assert!(protected.contains("replace_document 已被禁止"));
-
-        let protected_advanced =
-            build_current_doc_prompt_context("notes/a.docx", &snapshot, 20_000, false, false, true)
-                .unwrap()
-                .edit_instructions;
-        assert!(protected_advanced.contains("检测到受保护高级块"));
-        assert!(protected_advanced.contains("replace_document 已被禁止"));
     }
 
     // covers: BR-AG-DATA-005

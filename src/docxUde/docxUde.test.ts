@@ -2400,4 +2400,116 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
     expect(docXml).toContain("&quot;kind&quot;:&quot;abc&quot;");
     clearDocxV2Session(relPath);
   });
+
+  it("Audit Remediation P0/P1: 预分配稳定 blockId、fontSizePt/script、note.insert 默认锚点、callout variant、style/meta 回滚与未落盘域守卫", async () => {
+    const relPath = "audit_remediation_p0.draft.docx";
+    const initZip = new JSZip();
+    initZip.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    initZip.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    initZip.file("word/_rels/document.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>');
+    initZip.file("word/document.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>第一段：化学式 H2O 与平方 x2</w:t></w:r></w:p><w:p><w:r><w:t>第二段：用于转换为警示框与删除定位测试</w:t></w:r></w:p><w:sectPr/></w:body></w:document>');
+    const baseBytes = await initZip.generateAsync({ type: "uint8array" });
+    const parsed = await parseDocx(baseBytes);
+    const initialPm = docxModelToPmJson(parsed).doc;
+    setDocxV2BaseSession(relPath, baseBytes, initialPm);
+
+    const firstBlockId = String(initialPm.content?.[0]?.attrs?.blockId ?? "");
+    const secondBlockId = String(initialPm.content?.[1]?.attrs?.blockId ?? "");
+    expect(firstBlockId).toBeTruthy();
+    expect(secondBlockId).toBeTruthy();
+
+    // 1. ude_stage 预分配稳定 blockId：preparedOperations 固化后的 ID 与二次正式应用完全一致
+    const stageInsert = await executeUiBridgeRequest({
+      callId: "c-pin-1",
+      turnId: "t-pin-1",
+      op: "ude_stage",
+      args: {
+        relPath,
+        operations: [
+          { op: "block.insert", position: "append", spec: { nodeType: "paragraph", content: "新增段落" } },
+        ],
+      },
+    });
+    expect(stageInsert.ok).toBe(true);
+    const stagePayload = stageInsert.payload as Record<string, unknown>;
+    const stagedBlockId = (stagePayload.affectedBlockIds as string[])[0];
+    const preparedOps = stagePayload.preparedOperations as Array<Record<string, unknown>>;
+    expect(preparedOps?.[0]?.spec && (preparedOps[0].spec as Record<string, unknown>).blockId).toBe(stagedBlockId);
+
+    // 2. span.format 支持 fontSizePt + script，note.insert 缺省 position 默认挂载块尾，block.convert callout 映射 variant 颜色
+    const tx = runUdeTransactionOnV2Session(relPath, {
+      commitMode: "apply",
+      operations: [
+        {
+          op: "span.format",
+          blockId: firstBlockId,
+          selector: { mode: "quote", exact: "H2O" },
+          format: { fontSizePt: 14, script: "sub" },
+        },
+        {
+          op: "note.insert",
+          kind: "footnote",
+          text: "自动挂到块尾的脚注",
+          anchorBlockId: firstBlockId,
+        },
+        {
+          op: "block.convert",
+          blockId: secondBlockId,
+          target: { nodeType: "callout", variant: "warning" },
+        },
+        {
+          op: "style.upsert",
+          styleId: "Heading1",
+          definition: { name: "Heading 1", type: "paragraph", run: { fontSize: "18pt", color: "#1D4ED8" } },
+        },
+        {
+          op: "meta.update",
+          core: { title: "审计修复验证标题", author: "Binder" },
+        },
+      ],
+    });
+    expect(tx.ok).toBe(true);
+    if (!tx.ok) return;
+    const pmAfter = JSON.stringify(getDocxV2Session(relPath)!.pmDoc);
+    expect(pmAfter).toContain('"fontSize":"14pt"');
+    expect(pmAfter).toContain('"type":"subscript"');
+    expect(pmAfter).toContain('"type":"noteRef"');
+    expect(pmAfter).toContain('"borderColor":"#D97706"');
+    expect(peekDocxV2PatchOptions(relPath)?.styleOverrides?.Heading1?.fontSizePt).toBe(18);
+    expect(peekDocxV2PatchOptions(relPath)?.metaOverrides?.title).toBe("审计修复验证标题");
+
+    // 3. Reject 回滚：syncSideDomainsToV2Session 使用 inverseSnapshot 彻底撤销 styleOverrides 与 metaOverrides
+    const { syncSideDomainsToV2Session } = await import("./adapters");
+    syncSideDomainsToV2Session(relPath, tx.inverseSnapshot.sideState, tx.affectedDomains);
+    expect(peekDocxV2PatchOptions(relPath)?.styleOverrides?.Heading1).toBeUndefined();
+    expect(peekDocxV2PatchOptions(relPath)?.metaOverrides).toBeUndefined();
+
+    // 4. 未落盘非内容域（theme.update）在 ude_stage 阶段诚实拒绝而非静默返回 ok:true
+    const unpersistedRes = await executeUiBridgeRequest({
+      callId: "c-theme-1",
+      turnId: "t-theme-1",
+      op: "ude_stage",
+      args: {
+        relPath,
+        operations: [{ op: "theme.update", patch: { majorFont: "PingFang SC" } }],
+      },
+    });
+    expect(unpersistedRes.ok).toBe(false);
+    expect(unpersistedRes.error?.code).toBe("UDE_DOMAIN_PERSISTENCE_UNSUPPORTED");
+
+    // 5. 纯 block.delete 的 ude_stage 返回存活兄弟块作为 locateBlockId，避免点击定位报「目标块已不可定位」
+    const deleteStage = await executeUiBridgeRequest({
+      callId: "c-del-1",
+      turnId: "t-del-1",
+      op: "ude_stage",
+      args: {
+        relPath,
+        operations: [{ op: "block.delete", blockId: secondBlockId }],
+      },
+    });
+    expect(deleteStage.ok).toBe(true);
+    expect((deleteStage.payload as Record<string, unknown>).locateBlockId).toBe(firstBlockId);
+
+    clearDocxV2Session(relPath);
+  });
 });

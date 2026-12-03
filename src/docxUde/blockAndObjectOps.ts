@@ -367,7 +367,16 @@ export function buildBlockNodeFromSpec(
       };
     }
     const blockId = allocateUniqueNonParaBlockId(spec.blockId ?? null, pool.blockIds);
-    const rawParas = spec.paragraphs.length ? spec.paragraphs : [""];
+    const rawCalloutSpec = spec as unknown as {
+      paragraphs?: Array<string | InlineRunSpec[]>;
+      content?: string | InlineRunSpec[];
+      text?: string;
+    };
+    const rawParas = Array.isArray(rawCalloutSpec.paragraphs) && rawCalloutSpec.paragraphs.length > 0
+      ? rawCalloutSpec.paragraphs
+      : (rawCalloutSpec.content !== undefined
+          ? [rawCalloutSpec.content]
+          : (typeof rawCalloutSpec.text === "string" ? [rawCalloutSpec.text] : [""]));
     const paras = [
       ...(spec.nodeType === "callout" && spec.title?.trim()
         ? [
@@ -402,7 +411,8 @@ export function buildBlockNodeFromSpec(
       };
     }
     const blockId = allocateUniqueNonParaBlockId(spec.blockId ?? null, pool.blockIds);
-    const items = (spec.items.length ? spec.items : [{ content: "" }]).map((item) => {
+    const rawListItems = Array.isArray(spec.items) && spec.items.length > 0 ? spec.items : [{ content: "" }];
+    const items = rawListItems.map((item) => {
       const pId = allocateUniqueParaBlockId(null, pool.blockIds);
       const liId = allocateUniqueNonParaBlockId(`${pId}_li`, pool.blockIds);
       // FULL-STRESS-04: 兼容列表项传字符串或 { text, checked } / { content, checked }，杜绝静默生成空任务项
@@ -430,10 +440,10 @@ export function buildBlockNodeFromSpec(
   }
 
   if (spec.nodeType === "table") {
-    if (!spec.rows.length || !spec.rows[0]?.length) {
+    if (!Array.isArray(spec.rows) || !spec.rows.length || !Array.isArray(spec.rows[0]) || !spec.rows[0].length) {
       return {
         ok: false,
-        error: { code: "INVALID_OPERATION", message: "新建表格至少需要 1 行 1 列", reason: "empty_table" },
+        error: { code: "INVALID_OPERATION", message: "新建表格至少需要 1 行 1 列（rows 必须为二维数组）", reason: "empty_table" },
       };
     }
     const blockId = allocateUniqueNonParaBlockId(spec.blockId ?? null, pool.blockIds);
@@ -1359,12 +1369,98 @@ export function applySingleBlockOrObjectOperation(
     if (!found) {
       return { ok: false, error: { code: "BLOCK_NOT_FOUND", targetId: op.targetId, message: `未找到对象 ${op.targetId}`, reason: "object_not_found" } };
     }
-    const nextAttrs: Record<string, unknown> = { ...(found.node.attrs ?? {}), ...op.attrs };
-    if ("ooxmlOriginalXml" in nextAttrs && !("ooxmlOriginalXml" in op.attrs)) {
+    const rawAttrs = (op.attrs && typeof op.attrs === "object" ? op.attrs : {}) as Record<string, unknown>;
+    const affectedId = typeof found.node.attrs?.blockId === "string" ? found.node.attrs.blockId : op.targetId;
+
+    // 封面（coverPage）专属增强：支持修改 accentColor/coverStyle/coverAlign/breakAfter，
+    // 以及直接更新 title/subtitle/author/date 文案或对 title 行单独施加 titleColor/titleFormat，无需拆块。
+    if (found.node.type.name === "coverPage") {
+      const nextCoverAttrs: Record<string, unknown> = { ...(found.node.attrs ?? {}) };
+      const accentCandidate = rawAttrs.accentColor ?? rawAttrs.themeColor ?? rawAttrs.color;
+      if (typeof accentCandidate === "string" && accentCandidate.trim()) {
+        nextCoverAttrs.accentColor = accentCandidate.trim();
+      }
+      if (typeof rawAttrs.coverStyle === "string" && rawAttrs.coverStyle.trim()) {
+        nextCoverAttrs.coverStyle = rawAttrs.coverStyle.trim();
+      }
+      if (typeof rawAttrs.coverAlign === "string" && rawAttrs.coverAlign.trim()) {
+        nextCoverAttrs.coverAlign = rawAttrs.coverAlign.trim();
+      }
+      if (typeof rawAttrs.breakAfter === "boolean") {
+        nextCoverAttrs.breakAfter = rawAttrs.breakAfter;
+      }
+      if ("ooxmlOriginalXml" in nextCoverAttrs && !("ooxmlOriginalXml" in rawAttrs)) {
+        nextCoverAttrs.ooxmlOriginalXml = null;
+      }
+
+      const fieldKeys = ["title", "subtitle", "author", "date"] as const;
+      const hasFieldTextUpdate = fieldKeys.some((k) => rawAttrs[k] !== undefined);
+      const titleColor = typeof rawAttrs.titleColor === "string" && rawAttrs.titleColor.trim()
+        ? rawAttrs.titleColor.trim()
+        : undefined;
+      const titleFormat = (rawAttrs.titleFormat && typeof rawAttrs.titleFormat === "object"
+        ? rawAttrs.titleFormat
+        : undefined) as import("./types").SpanFormatPatch | undefined;
+      const effectiveTitlePatch = titleFormat || titleColor
+        ? { ...(titleFormat ?? {}), ...(titleColor ? { color: titleColor } : {}) }
+        : undefined;
+
+      const hasAccentUpdate = typeof accentCandidate === "string" && accentCandidate.trim().length > 0;
+      const shouldClearInlineColorForAccent = hasAccentUpdate && !titleColor && !titleFormat?.color;
+
+      if (hasFieldTextUpdate || effectiveTitlePatch || shouldClearInlineColorForAccent) {
+        const nextLines: PMNode[] = [];
+        found.node.forEach((line) => {
+          const field = typeof line.attrs?.field === "string" ? line.attrs.field : "";
+          const fieldSpec = field && (field === "title" || field === "subtitle" || field === "author" || field === "date")
+            ? rawAttrs[field]
+            : undefined;
+          let inlineNodes: PMNode[];
+          if (fieldSpec !== undefined) {
+            inlineNodes = buildInlineNodes(schema, fieldSpec as string | InlineRunSpec[]);
+          } else {
+            inlineNodes = [];
+            line.forEach((child) => inlineNodes.push(child));
+          }
+          if (shouldClearInlineColorForAccent) {
+            inlineNodes = inlineNodes.map((child) =>
+              child.isText
+                ? schema.text(child.text ?? "", applyFormatPatchToMarks(schema, child.marks, { color: null }))
+                : child,
+            );
+          }
+          if (field === "title" && effectiveTitlePatch) {
+            inlineNodes = inlineNodes.map((child) =>
+              child.isText
+                ? schema.text(child.text ?? "", applyFormatPatchToMarks(schema, child.marks, effectiveTitlePatch))
+                : child,
+            );
+          }
+          nextLines.push(line.type.create({ ...(line.attrs ?? {}) }, inlineNodes));
+        });
+        const nextCover = found.node.type.create(nextCoverAttrs, nextLines);
+        tr.replaceWith(found.pos, found.pos + found.node.nodeSize, nextCover);
+      } else {
+        tr.setNodeMarkup(found.pos, undefined, nextCoverAttrs);
+      }
+      return {
+        ok: true,
+        tr,
+        affectedBlockIds: [affectedId],
+        highlight: {
+          blockId: affectedId,
+          op: "object.update",
+          beforeText: found.node.textContent,
+          afterText: `${found.node.textContent} (accent=${String(nextCoverAttrs.accentColor ?? "")})`,
+        },
+      };
+    }
+
+    const nextAttrs: Record<string, unknown> = { ...(found.node.attrs ?? {}), ...rawAttrs };
+    if ("ooxmlOriginalXml" in nextAttrs && !("ooxmlOriginalXml" in rawAttrs)) {
       nextAttrs.ooxmlOriginalXml = null;
     }
     tr.setNodeMarkup(found.pos, undefined, nextAttrs);
-    const affectedId = typeof found.node.attrs?.blockId === "string" ? found.node.attrs.blockId : op.targetId;
     return {
       ok: true,
       tr,

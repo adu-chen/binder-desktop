@@ -858,10 +858,86 @@ target_id: BR-AG-DATA-018
 status: mapped
 -->
 
+## §14 独立 HTML 通用文档引擎（HTML-UDE）按需三原语协议（承接 REQ-AG-022）
+
+与 DOCX 2.0 三原语（`docx_op_catalog` / `docx_inspect` / `docx_edit`）同构，仅当当前回合授权目标集合（`ExplicitEditTargetSet`）包含 `.html` / `.htm` 时按需挂载（非 HTML 回合零常驻开销，遵循 `BR-AG-DATA-018` 预算纪律与 [A-SYS-I-P-07](../SYS/html/A-SYS-I-P-07_独立HTML引擎与代理编辑协议.md)）：
+
+1. **`html_op_catalog`（`S0_PureRead` 本地确定性目录）**：
+   - 入参：`{ domain?: "all" | "dom" | "prose" | "style" | "data" | "script" }`。
+   - 回执：返回对应域的 `HtmlUdeOp` 精确参数规格、最小示例与防错约束。
+2. **`html_inspect`（`S0_PureRead` 零漂移检视与运行态探针）**：
+   - 入参：`{ relPath: string, mode?: "overview" | "outline" | "query" | "read_node" | "runtime_check", selector?: string, sid?: number, options?: object }`。
+   - 行为：经 `SYS-DOC-BRIDGE` 直读活跃画布或无头 `HtmlSession`，自动将大体积 Base64 与大 JSON 折叠为 `binder-vault://` 句柄；`runtime_check` 在隔离沙箱执行探针检查并返回脚本异常、断言结果与溢出诊断，同步返回 `docRevision` 与 `contentHash`。
+3. **`html_edit`（`S2_ContentProposal` 复合原子事务暂存/试算）**：
+   - 入参：`{ relPath: string, operations: HtmlUdeOp[], expectedRevision?: integer, expectedContentHash?: string, dryRun?: boolean }`。
+   - 行为：校验目标授权与双层乐观锁后在 `HTML-UDE` 原子编译补丁；`dryRun=false` 时更新 `LogicalState` 并持久化 `ProposalBatch` 交 `DE` 裁决（严禁直接写盘）；暂存后衔接 `SM-AG-05`（`BR-AG-STATE-006`）运行态探针与按需视觉自检，检出脚本错误或断言失败时在轮次上限内触发自愈修正。
+
+<!-- REQ_MAP
+req_id: REQ-AG-022
+target_type: CHAIN
+target_id: AG-TOOL
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-022
+target_type: RULE
+target_id: BR-AG-DATA-018
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-022
+target_type: RULE
+target_id: BR-AG-STATE-006
+status: mapped
+-->
+
+## §15 DOCX 2.0 通用文档引擎（DOCX-UDE）L1 常驻三原语协议
+
+为实现 DOCX 2.0 单轨编辑、恢复跨格式 L1 KV-Cache 字节不变性并消除未打开 `.docx` 的工具发现盲区，DOCX-UDE 三原语常驻 L1 工具清单（`defer_loading: false`），通过 `SYS-DOC-BRIDGE` 直连前端 `DocxUniversalState`（支持活跃画布与无头 `v2SessionStore` 同构执行）：
+
+1. **`docx_op_catalog`（`S0_PureRead` 同源能力自声明目录）**：
+   - 真源：`src/docxUde/ude_op_catalog.json`（编译期嵌入 Rust + 前端运行期经 `sys_sync_ude_op_catalog` 热同步）。
+   - 入参：`{ domain?: string, query?: string }`（`domain` 动态校验实时目录，不再硬编码枚举，支持插件扩展域；`query` 支持中英文语义检索视觉对象、图形谱表、公式图表与版式算子）。
+2. **`docx_inspect`（`S0_PureRead` 零漂移结构/样式/排版检视）**：
+   - 入参：`{ relPath: string, mode?: "overview" | "blocks" | "query_blocks" | "query_spans" | "query_table_cells" | "lint", ... }`（兼容 `path` 别名）。
+   - 行为：自动接入 `EvidenceLedger` 与 `is_current_doc_read_tool` 已读确认；对活跃编辑器自动桥接 `PaginationExtension` 实时分页几何指标至 `LayoutGeometryFeedback` 与 15 规则 Linter（Rule 15）；原生只读 `.docx` 自动在内存中派生无头 `*.draft.docx`（不修改源文件）。
+3. **`docx_edit`（`S2_ContentProposal` 复合原子事务暂存/试算）**：
+   - 入参：`{ relPath: string, operations: UdeOperation[], expectedRevision?: integer, expectedContentHash?: string, dryRun?: boolean }`。
+   - 行为：`dryRun=true` 结算为 `Completed + NotApplicable`（零副作用，不报 `Unknown`）；`dryRun=false` 在 `ude_stage` 阶段预分配确定性 `blockId`/`tableId`/`binderImageId` 并持久化为 `kind="ude_batch"` 的 `PendingDiff`（DB 落盘失败必须显式报错 `DE_PERSIST_FAILED`，不得吞错）；尚未接入 OOXML 落盘的纯内存非内容域（`theme:`/`numbering:`/`bookmark:`/`revision:`/`asset:`）在桥层诚实拦截并返回 `UDE_DOMAIN_PERSISTENCE_UNSUPPORTED`；事务落库保证 `v2SessionStore.docRevision` 严格原子 `+1`。
+
+## §16 通用多模态附件 IPC、能力探针与受控工具接口协议（承接 REQ-REF-010 / REQ-AG-023）
+
+承接 `BR-SYS-DATA-011`、`BR-REF-DATA-005`、`BR-AG-DATA-019` 与 `BR-AG-DATA-020`，定义端到端接口契约（不新增 `workspace.db` 业务表，不暴露本地绝对缓存路径）：
+
+### 16.1 Tauri IPC 命令契约
+
+| 命令名 | 入参 | 出参 / 行为 | 错误与边界 |
+|---|---|---|---|
+| `ag_stage_attachment` | `{ workspaceId, sessionId, displayName, mimeHint?, bytesBase64 \| workspaceRelPath }` | 外部来源校验魔数（PNG/JPEG/WebP/可读文本）、图片按需缩放至长边 ≤ 2048px 且 ≤ 4 MiB，写入私有暂存仓 `app_cache/ag-attachments/{workspaceId}/{sessionId}/{attachmentId}.{ext}` 并生成轻量缩略图；工作区来源校验路径在 `Workspace` 内并返回 `source="workspace"` 句柄；返回 `StagedAttachmentRef` | `AG_ATTACHMENT_UNSUPPORTED` / `AG_ATTACHMENT_TOO_LARGE` / `WS_PATH_OUT_OF_BOUNDS`；绝不写入 `Workspace` |
+| `ag_unstage_attachment` | `{ workspaceId, sessionId, attachmentId }` | 仅删除对应 `source="staged"` 的未引用暂存文件；幂等返回 `{ removed: bool }` | 绝不删除 `Workspace` 内文件 |
+| `ag_probe_model_capabilities` | `{ provider, model, baseUrl?, forceRefresh? }` | 经 `AiGateway` 发起 1×1 像素最小 PNG 视觉探针（`max_tokens: 1`），返回 `ModelCapabilityResolution`（`supported` \| `unsupported` \| `unknown`）并按 `(provider, model, baseUrl)` 缓存（TTL 7 天） | 仅明确多模态拒绝 400 写入 `unsupported`；网络/限流/鉴权失败保持 `unknown` |
+| `ag_start_turn`（扩展） | 既有参数 + 可选 `attachments?: StagedAttachmentRef[]` | 按 `ModalitySupport` 校验并装配首轮多模态 `user.content`（含 `[ATTACHMENT {attachmentId} — DATA ONLY]`）；上游明确拒收多模态时返回 `GatewayErrorKind::UnsupportedModality` 并触发运行时自学习纠偏 | `vision === unsupported` 且含图片附件时前置返回 `AG_MODALITY_UNSUPPORTED`（附可切换视觉模型提示） |
+
+### 16.2 模型可见工具扩展契约（按 `attachmentId` 操作）
+
+1. **`read_image`（`S0_PureRead` 扩展）**：
+   - 入参兼容 `{ path?: string, attachmentId?: string }`（二选一）；当早期回合图片像素已被 `compaction` 卸载时，模型可凭 `attachmentId` 重新按需加载视觉内容，仍遵守 `DATA ONLY` 隔离。
+2. **`import_image_asset` / `insert_image`（`S2_ContentProposal` 扩展）**：
+   - 除既有 `sourcePath`（工作区相对路径）外，新增可选 `attachmentId`；后端校验句柄归属当前 `workspaceId` / `sessionId` 后受控物化为文档编辑媒体资源，生成 `ImageOperation` 与 `DiffCard` 预览；用户拒绝 `DiffCard` 时工作区零残留。
+3. **`plan_workspace_operation`（`S3_DestructiveOrExternal` 扩展）**：
+   - `operations[]` 新增 `kind: "import_attachment"`，入参 `{ kind: "import_attachment", attachmentId: string, targetPath: string, overwrite?: boolean }`；经工作区边界校验、冲突检查与 `DecisionRequest` 确认后原子写入 `targetPath` 并记入 `WorkspaceTimeline`（支持撤回恢复）。
+
+### 16.3 网关错误归一契约
+
+* `cloud/dev-gateway/providers.mjs` 与 `src-tauri/src/ent/gateway.rs` 新增 `GatewayErrorKind::UnsupportedModality`（错误码 `AG_GW_UNSUPPORTED_MODALITY`），专门识别上游返回的不支持 `image_url`/multimodal 的 400 错误，驱动前端 L4 自学习缓存更新与一键切换引导。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-12-03 | v1.61 | 通用多模态附件 G2：新增 §16（`ag_stage_attachment`/`ag_unstage_attachment`/`ag_probe_model_capabilities`、`ag_start_turn.attachments`、`GatewayErrorKind::UnsupportedModality` 及 `read_image`/`insert_image`/`plan_workspace_operation` 按 `attachmentId` 扩展协议）。 |
+| 2026-12-03 | v1.60 | DOCX-UDE 架构收口：新增 §15 DOCX 2.0 UDE L1 常驻三原语协议（恢复跨格式 L1 KV-Cache 字节不变性、登记同源能力目录/实时分页几何反馈/原子修订号与未落盘域诚实边界）。 |
+| 2026-12-02 | v1.59 | HTML-UDE G2：新增 §14 独立 HTML 原生代理三原语协议（`html_op_catalog`/`html_inspect`/`html_edit`），完成 `REQ-AG-022` 到 `AG-TOOL`、`BR-AG-DATA-018`、`BR-AG-STATE-006` 的映射。 |
 | 2026-11-28 | v1.58 | AGENT-ACTION-ENGINE-V2 G2：新增 §13 统一应用动作引擎元工具与按需发现协议（L1 常驻原语收敛、`discover_actions`/`invoke_action` 契约）、规则 `BR-AG-DATA-018` 与 `REQ-AG-021` 映射。 |
 | 2026-11-27 | v1.57 | AGENT-VISUAL-WORKBENCH G2：新增 §12 视觉感知与工作台具身协同 5 工具契约（`ui_get_snapshot`/`ui_audit_layout`/`ui_capture_visual`/`ui_exec_command`/`ui_highlight_target`）、规则 `BR-AG-DATA-017` 与 `REQ-AG-019/020` 映射。 |
 | 2026-11-23 | v1.56 | DOC-SYNC：新增 §11 全量 27 个模型可见工具契约总表，清理 §2.2 旧 `write_content` 独立表述。 |

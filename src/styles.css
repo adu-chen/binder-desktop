@@ -2088,7 +2088,8 @@ button:disabled { opacity: 0.5; cursor: default; }
   break-before: page;
   position: relative;
 }
-.editor-paper .ProseMirror [data-page-break="before"]::before {
+/* 非分页流式视图：保留块级段前分页提示线；真实纸张分页模式（.rm-paginated）已由物理页缝承担翻页，常态不渲染多余横线也不占高度。 */
+.editor-paper .ProseMirror:not(.rm-paginated) [data-page-break="before"]::before {
   content: "——— 分页符 (Page Break) ———";
   display: block;
   width: 100%;
@@ -2103,8 +2104,22 @@ button:disabled { opacity: 0.5; cursor: default; }
   pointer-events: none;
   user-select: none;
 }
-.editor-paper .ProseMirror hr.ed-page-break,
-.editor-paper .ProseMirror hr[data-page-break="1"] {
+/* 真实分页模式下开启格式标记 ¶ 时，在段首左侧页边距显示与 Word 一致的零占位小黑点 ▪（与行号互斥，避免覆盖行号）。 */
+.editor-paper.ed-show-pilcrow:not(.ed-line-numbers-continuous):not(.ed-line-numbers-perpage) .ProseMirror.rm-paginated [data-page-break="before"]::before {
+  content: "▪";
+  position: absolute;
+  left: -12px;
+  top: 0.35em;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--ink-4);
+  pointer-events: none;
+  user-select: none;
+}
+/* 独立分页符 HR：非分页流式视图保持虚线胶囊；真实分页模式下常态零高度隐形（避免占 50px 空间或污染所见即所得），
+   仅在开启格式标记 ¶ 或选中节点时以零高度覆盖线显示，确保切换 ¶ 不引起任何分页跳动。 */
+.editor-paper .ProseMirror:not(.rm-paginated) hr.ed-page-break,
+.editor-paper .ProseMirror:not(.rm-paginated) hr[data-page-break="1"] {
   position: relative;
   border: 0;
   border-top: 1px dashed rgba(37, 99, 235, 0.55);
@@ -2113,8 +2128,8 @@ button:disabled { opacity: 0.5; cursor: default; }
   page-break-after: always;
   break-after: page;
 }
-.editor-paper .ProseMirror hr.ed-page-break::after,
-.editor-paper .ProseMirror hr[data-page-break="1"]::after {
+.editor-paper .ProseMirror:not(.rm-paginated) hr.ed-page-break::after,
+.editor-paper .ProseMirror:not(.rm-paginated) hr[data-page-break="1"]::after {
   content: "分页符 (Page Break)";
   position: absolute;
   top: -9px;
@@ -2126,6 +2141,47 @@ button:disabled { opacity: 0.5; cursor: default; }
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 16px;
+  user-select: none;
+}
+.editor-paper .ProseMirror.rm-paginated hr.ed-page-break,
+.editor-paper .ProseMirror.rm-paginated hr[data-page-break="1"] {
+  position: relative;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  height: 0;
+  overflow: visible;
+  page-break-after: always;
+  break-after: page;
+}
+.editor-paper .ProseMirror.rm-paginated hr.ed-page-break::after,
+.editor-paper .ProseMirror.rm-paginated hr[data-page-break="1"]::after {
+  display: none;
+}
+.editor-paper.ed-show-pilcrow .ProseMirror.rm-paginated hr.ed-page-break,
+.editor-paper.ed-show-pilcrow .ProseMirror.rm-paginated hr[data-page-break="1"],
+.editor-paper .ProseMirror.rm-paginated hr.ed-page-break.ProseMirror-selectednode,
+.editor-paper .ProseMirror.rm-paginated hr[data-page-break="1"].ProseMirror-selectednode {
+  border-top: 1px dashed rgba(37, 99, 235, 0.55);
+}
+.editor-paper.ed-show-pilcrow .ProseMirror.rm-paginated hr.ed-page-break::after,
+.editor-paper.ed-show-pilcrow .ProseMirror.rm-paginated hr[data-page-break="1"]::after,
+.editor-paper .ProseMirror.rm-paginated hr.ed-page-break.ProseMirror-selectednode::after,
+.editor-paper .ProseMirror.rm-paginated hr[data-page-break="1"].ProseMirror-selectednode::after {
+  content: "分页符 (Page Break)";
+  display: block;
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 8px;
+  background: var(--ed-page-bg, var(--bg-card));
+  color: #2563EB;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
   user-select: none;
 }
 
@@ -2438,6 +2494,15 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   pointer-events: none;
   user-select: none;
 }
+.editor-paper.ed-show-pilcrow .ProseMirror br[data-docx-page-break="1"]::before {
+  content: " ⋯分页符⋯ ";
+  color: #2563EB;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  margin: 0 2px;
+  pointer-events: none;
+  user-select: none;
+}
 .editor-paper.ed-dark-page {
   --ed-page-bg: #1e1e22;
 }
@@ -2496,7 +2561,11 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   background: #1e1e22;
   color: #93c5fd;
 }
-.editor-paper.ed-dark-page .ProseMirror [data-page-break="before"]::before {
+.editor-paper.ed-dark-page.ed-show-pilcrow .ProseMirror br[data-docx-page-break="1"]::before {
+  color: #93c5fd;
+}
+.editor-paper.ed-dark-page .ProseMirror:not(.rm-paginated) [data-page-break="before"]::before,
+.editor-paper.ed-dark-page.ed-show-pilcrow .ProseMirror.rm-paginated [data-page-break="before"]::before {
   color: #a1a1aa;
   border-top-color: rgba(230, 228, 223, 0.24);
 }
@@ -4932,6 +5001,28 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   .editor-paper.ed-dark-page .ProseMirror.rm-paginated { color: #1f2328 !important; }
   .editor-paper .ProseMirror.rm-paginated { page:binder-docx; --rm-page-gap:0px !important; }
   .rm-page-gap-gutter { display:block !important; height:0 !important; background:transparent !important; border:0 !important; }
+  /* 打印与导出 PDF 时彻底屏蔽所有非打印编辑标记、分页/分节提示线、网格线与悬浮控件 */
+  .editor-paper.ed-show-pilcrow .ProseMirror :is(p, h1, h2, h3, h4, h5, h6)::after,
+  .editor-paper.ed-show-pilcrow .ProseMirror br::before,
+  .editor-paper .ProseMirror [data-page-break="before"]::before,
+  .editor-paper .ProseMirror hr.ed-page-break::after,
+  .editor-paper .ProseMirror hr[data-page-break="1"]::after,
+  .editor-paper .ProseMirror .ed-protected-object[data-docx-protected-kind="Section break paragraph"]::after {
+    content: none !important;
+    display: none !important;
+  }
+  .editor-paper .ProseMirror hr.ed-page-break,
+  .editor-paper .ProseMirror hr[data-page-break="1"] {
+    border-top-color: transparent !important;
+    height: 0 !important;
+    margin: 0 !important;
+  }
+  .editor-paper.ed-show-gridlines .ProseMirror,
+  .editor-paper.ed-show-gridlines .rm-page-backdrop {
+    background-image: none !important;
+  }
+  .ed-toc-actions { display: none !important; }
+  .editor-paper .ProseMirror [data-docx-protected="1"] { outline: none !important; }
 }
 
 
@@ -8628,6 +8719,26 @@ html.ed-focus-mode .work {
 .editor-paper .ProseMirror .ed-protected-object[data-docx-protected-kind="Section break paragraph"]::before,
 .editor-paper .ProseMirror .ed-protected-object[data-docx-protected-kind="Section break paragraph"] .ed-protected-object-body {
   display: none !important;
+}
+/* 开启格式标记 ¶ 时，以零高度双虚线提示隐形分节符（不占布局高度，关闭 ¶ 立即隐藏） */
+.editor-paper.ed-show-pilcrow .ProseMirror .ed-protected-object[data-docx-protected-kind="Section break paragraph"] {
+  overflow: visible !important;
+  position: relative;
+}
+.editor-paper.ed-show-pilcrow .ProseMirror .ed-protected-object[data-docx-protected-kind="Section break paragraph"]::after {
+  content: "分节符 (Section Break)";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -7px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 14px;
+  color: #64748b;
+  border-top: 2px dotted rgba(100, 116, 139, 0.55);
+  pointer-events: none;
+  user-select: none;
 }
 /* 兜底受保护图表卡片与选中框对齐 */
 .ed-protected-chart .docx-chart-card {

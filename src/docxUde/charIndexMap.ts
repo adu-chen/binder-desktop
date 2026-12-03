@@ -42,7 +42,7 @@ function extractAtomIdentity(node: PMNode): { id: string | null; label: string; 
   }
   if (kind === "ruby") {
     const base = String(node.attrs?.base ?? "");
-    const rt = String(node.attrs?.rt ?? "");
+    const rt = String(node.attrs?.reading ?? node.attrs?.rt ?? "");
     return {
       id: typeof node.attrs?.blockId === "string" ? node.attrs.blockId : null,
       label: `ruby(${base}|${rt})`,

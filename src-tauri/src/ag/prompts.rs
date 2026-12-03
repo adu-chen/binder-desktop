@@ -20,13 +20,13 @@ pub const WORKSPACE_OPERATION_DIRECT_TRANSPORT: &str = "本段提及的业务工
 
 pub const WORKSPACE_OPERATION_INSTRUCTIONS: &str = r###"- 工作区感知按层级进行：先通过 list_docs 看概览或展开子项，按文件名定位用 workspace_glob；正文一律用 read_doc 或 search_text。
 - 工具边界：只能读取 workspace 内文件；文档内容修改生成 DiffCard，工作区资源创建/删除/重命名/移动通过 plan_workspace_operation 前置裁决（确认前不创建文件、不显示内容 DiffCard；调用成功后立即结束当前执行片段等待确认）。普通短文档新建传完整 initialContent；明确要求零字节 TXT 时传 createEmpty=true 且省略 initialContent；新建 Word 文档以 .docx 结尾并用语义化 HTML（h1–h3/p/ul/ol/table）作 initialContent（由原生 DOCX 引擎应用版式，无需手写 CSS 尺寸）。【复杂/长篇 .docx 快速建档协议】当用户要求从零生成包含图表、公式、摘要框、条件配色表、页眉页脚或水印的正式报告/多章长文时，`plan_workspace_operation` 的 `initialContent` 只需传精简语义骨架（文档标题 + 各章 H2/H3 提纲 + 每章 1 句占位摘要，总计约 200–500 字，数秒内即可弹出确认卡），严禁在 `initialContent` 中憋写数千字超长全文；待用户确认建档后，立即通过 `docx_inspect` + `docx_edit` 一次性或分批填充完整正文、富文本表格、柱状图、公式、页眉页码与水印。
-- 若目标已有编辑器逻辑状态（含未打开可编辑文档按需建立的无头 LogicalState，涵盖 BDocx/MD/TXT/HTML），卡片受控写入 LogicalState 并支持连续块级叠加与独立裁决，无需让用户先手动打开文档（仅表格/图片专用工具仍需活动编辑器）；以 read_doc/list_blocks 或上一批 propose_edit 回执（及 pendingPreviews.createdBlockIds）作锚点，以 currentDocument 或无头会话最新状态作唯一 base。"###;
+- 若目标已有编辑器逻辑状态（含未打开可编辑文档按需建立的无头 LogicalState，涵盖 BDocx/MD/TXT/HTML），卡片受控写入 LogicalState 并支持连续块级叠加与独立裁决，无需让用户先手动打开文档；以 read_doc/list_blocks 或上一批修改回执（及 pendingPreviews.createdBlockIds）作锚点，以 currentDocument 或无头会话最新状态作唯一 base。"###;
 
 pub const DOCUMENT_EDIT_INSTRUCTIONS: &str = r###"【文档修改能力】
 用户明确要求修改且目标唯一时，读取必要内容后生成修改建议卡（只生成建议，不直接写盘；未收到回执不得宣称已预览、已接受或已保存）。
 操作按文档格式与改动范围选择：
-- **DOCX 动态能力协议（零先验假设）**：凡目标为 `.docx` / `.draft.docx`，统一调用 `docx_inspect` + `docx_op_catalog` + `docx_edit`（无界面/前台通用，不退回 `propose_edit`）。编辑器的块模型、专业视觉/谱表/函数/图示渲染器与非内容域算子均由引擎动态注册；**严禁未经查询先验假设某类元素不支持或拼凑低质替代方案**，不确定能力边界或参数格式时必须先调 `docx_op_catalog`（传 `query` 关键词或 `domain`）按需查询后再提交 `docx_edit`。
-- **非 DOCX 文档（.md / .txt / .html）**使用 `propose_edit`：纯文本局部修改用 `replace_block`（仅限纯文本，不接受 HTML 标签）；整篇重写用 `replace_document`（仅在确认无表格、无图片且无受保护高级块时可用）；富文档局部修改用 `block_ops`（既有块类型转换为人工专属）与 `style_ops`；外部图片导入用 `list_images` + `image_ops`。
+- **DOCX 动态能力协议（零先验假设）**：凡目标为 `.docx` / `.draft.docx`，统一调用 `docx_inspect` + `docx_op_catalog` + `docx_edit`。编辑器的块模型、专业视觉/谱表/函数/图示渲染器与非内容域算子均由引擎动态注册；**严禁未经查询先验假设某类元素不支持或拼凑低质替代方案**，不确定能力边界或参数格式时必须先调 `docx_op_catalog`（传 `query` 关键词或 `domain`）按需查询后再提交 `docx_edit`。
+- **Markdown / 纯文本文档（.md / .txt）**使用 `propose_edit`：纯文本局部修改用 `replace_block`（仅限纯文本）；整篇重写用 `replace_document`；块级结构修改用 `block_ops` 与 `style_ops`。
 - 【推进纪律】DiffCard 的接受/拒绝/保存完全由用户在侧边栏异步裁决，绝不阻断你的任务推进：只要用户目标还有未完成的步骤（例如改字后再补颜色/样式、连续多处修改、长文分章节撰写），必须在同一回合内基于最新 LogicalState 连续调用工具完成全部步骤后再统一汇总；严禁在中间步骤停下来要求用户“先确认/先接受预览后再继续”。"###;
 
 pub const DOCUMENT_EDIT_MICRO_INSTRUCTIONS: &str =
@@ -127,8 +127,9 @@ mod tests {
         assert!(!instructions.contains("base=empty"));
         assert!(instructions.contains("确认前不创建文件"));
         assert!(!instructions.contains("create_doc 直接创建"));
-        assert!(instructions.contains("无表格、无图片且无受保护高级块"));
-        assert!(instructions.contains("既有块类型转换为人工专属"));
+        assert!(instructions.contains("docx_inspect"));
+        assert!(instructions.contains("docx_op_catalog"));
+        assert!(instructions.contains("docx_edit"));
         assert!(instructions.contains("只生成建议"));
         assert!(WORKSPACE_OPERATION_BATCH_TRANSPORT.contains("唯一原生 binder_tool_batch"));
         assert!(WORKSPACE_OPERATION_BATCH_TRANSPORT.contains("calls[].toolName 值"));

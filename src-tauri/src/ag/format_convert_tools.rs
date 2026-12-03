@@ -56,10 +56,7 @@ pub fn validate_convert_pair(
     match (ext(src).as_str(), ext(dst).as_str()) {
         ("txt", "md") => Ok(ConvertDirection::TxtToMarkdown),
         ("md", "txt") => Ok(ConvertDirection::MarkdownToTxt),
-        _ => Err(
-            "Agent 1.0 格式转换仅支持 .txt → .md 与 .md → .txt；HTML、DOCX/BDocx 与批量转换不受支持"
-                .to_string(),
-        ),
+        _ => Err("格式转换支持 .txt → .md 与 .md → .txt。".to_string()),
     }
 }
 

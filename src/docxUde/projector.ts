@@ -234,6 +234,36 @@ export function projectBlocksWithDeltaStyle(
         effectiveStyle.ooxmlBorders = node.attrs.ooxmlBorders;
       }
     }
+    if (node.type.name === "coverPage") {
+      const coverStyle = String(node.attrs?.coverStyle || "classic");
+      const accentColor = String(node.attrs?.accentColor || "#156082");
+      const coverAlign = String(node.attrs?.coverAlign || "auto");
+      const fields: Record<string, string> = {};
+      let titleInlineColor: string | null = null;
+      node.forEach((line) => {
+        const field = typeof line.attrs?.field === "string" ? line.attrs.field : "";
+        if (field) fields[field] = line.textContent;
+        if (field === "title") {
+          line.descendants((inlineNode) => {
+            if (titleInlineColor) return false;
+            const ts = inlineNode.marks?.find((m) => m.type.name === "textStyle");
+            if (typeof ts?.attrs?.color === "string" && ts.attrs.color.trim()) {
+              titleInlineColor = ts.attrs.color.trim();
+            }
+            return true;
+          });
+        }
+      });
+      ownStyle.coverStyle = coverStyle;
+      ownStyle.accentColor = accentColor;
+      ownStyle.coverAlign = coverAlign;
+      if (titleInlineColor) ownStyle.titleColor = titleInlineColor;
+      ownStyle.coverFields = fields;
+      effectiveStyle.coverStyle = coverStyle;
+      effectiveStyle.accentColor = accentColor;
+      effectiveStyle.coverAlign = coverAlign;
+      effectiveStyle.titleColor = titleInlineColor ?? accentColor;
+    }
     const isProtected = node.attrs?.docxProtected === "1";
 
     let logicalText = node.textContent;

@@ -126,30 +126,6 @@ export function awaitTocPagination(editor: Editor): Promise<void> | undefined {
   });
 }
 
-/**
- * @GOV
- * codes: BR-DOC-DATA-002-RB-ED-ED-EDIT-042, BR-ED-DATA-003-RB-ED-ED-EDIT-042
- * type: RB
- * chain: ED-EDIT
- * rules: BR-DOC-DATA-002, BR-ED-DATA-003
- * boundary: in=EditableHtmlAndCommittedHeadingPages | out=DocxSaveHtmlWithTocPageCaches | does_not=mutateProseMirrorDocument
- */
-export function serializeTocPages(editor: Editor, html: string): string {
-  if (!html.includes('data-toc-generated="1"')) return html;
-  const template = document.createElement("template");
-  template.innerHTML = html;
-  const headings = headingTargets(editor.state.doc);
-  for (const toc of template.content.querySelectorAll('[data-type="toc"][data-toc-generated="1"]')) {
-    const entries = parseTocEntriesJson(toc.getAttribute("data-entries-json")).map((entry) => {
-      const target = resolveTocHeading(entry, headings);
-      const page = target ? pageNumberAtPosition(editor.state, target.pos) : undefined;
-      return page ? { ...entry, page } : entry;
-    });
-    toc.setAttribute("data-entries-json", JSON.stringify(entries));
-  }
-  return template.innerHTML;
-}
-
 function parseEntriesFallback(el: HTMLElement, tocTitle: string): TocEntry[] {
   const list: TocEntry[] = [];
   for (const child of Array.from(el.children)) {

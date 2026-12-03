@@ -1,6 +1,7 @@
 import type { JSONContent } from "@tiptap/core";
 import type { EditorState } from "@tiptap/pm/state";
 import { allocateUniqueParaBlockId } from "../docxEngine/blockAnchors";
+import { buildCharIndexMap } from "./charIndexMap";
 import { createHeadlessEditorState } from "./schema";
 import { findBlockById } from "./spanOps";
 import type {
@@ -553,19 +554,33 @@ export function applySingleSideDomainOperation(
     const noteDoc = buildMiniPmDocFromParagraphs([op.text], `${op.kind}_${noteId}`);
     bucket[noteId] = { id: noteId, kind: op.kind, doc: noteDoc };
 
-    // 联动正文：若提供 anchorBlockId + position，则在同一次原子事务里插入 noteRef 原子
-    if (op.anchorBlockId && op.position) {
-      const linked = bodyRunner(nextEditor, [
-        {
-          op: "span.insert",
-          blockId: op.anchorBlockId,
-          position: op.position,
-          content: { kind: "noteRef", noteKind: op.kind, id: noteId, label: noteId },
-        },
-      ]);
-      if (!linked.ok) return linked;
-      nextEditor = linked.nextEditorState;
-      affectedBlocks.push(...linked.affectedBlockIds);
+    // 联动正文：提供 anchorBlockId（无论是否传 position）时在同一次原子事务里插入 noteRef 原子；
+    // 缺省 position 时默认追加到锚点块末尾，避免正文漏挂 noteRef 造成孤儿脚注/尾注。
+    let effectiveAnchorBlockId = op.anchorBlockId?.trim() || "";
+    if (!effectiveAnchorBlockId && op.position) {
+      // 无意义孤立 position 不强行挂载
+    } else if (effectiveAnchorBlockId) {
+      let effectivePosition = op.position;
+      if (!effectivePosition) {
+        const anchorLoc = findBlockById(nextEditor.doc, effectiveAnchorBlockId);
+        if (anchorLoc) {
+          const map = buildCharIndexMap(anchorLoc.node, anchorLoc.pos);
+          effectivePosition = { mode: "offset", offset: map.logicalLength };
+        }
+      }
+      if (effectivePosition) {
+        const linked = bodyRunner(nextEditor, [
+          {
+            op: "span.insert",
+            blockId: effectiveAnchorBlockId,
+            position: effectivePosition,
+            content: { kind: "noteRef", noteKind: op.kind, id: noteId, label: noteId },
+          },
+        ]);
+        if (!linked.ok) return linked;
+        nextEditor = linked.nextEditorState;
+        affectedBlocks.push(...linked.affectedBlockIds);
+      }
     }
     const uri = `${op.kind}:${noteId}`;
     return {

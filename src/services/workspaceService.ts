@@ -8,7 +8,6 @@ import { agStore } from "../store/agStore";
 import { assistStore } from "../store/assistStore";
 import { tabsStore } from "../store/tabsStore";
 import { fetchDocs } from "./wsService";
-import { clearDocProjection } from "./docService";
 import { clearAllDocxV2Sessions } from "../docxEngine/v2SessionStore";
 import { clearAllPptxV2Sessions } from "../pptxEngine/v2SessionStore";
 import { clearAllXlsxV2Sessions } from "../xlsxEngine/v2SessionStore";
@@ -21,7 +20,6 @@ import { findExternalAdapterForPath } from "./edSessionAdapter";
  * 杜绝切到新项目仍显示旧项目内容或按旧基线误存盘（PI-FE-10）。
  */
 function resetDownstreamStores() {
-  clearDocProjection();
   clearAllDocxV2Sessions();
   clearAllPptxV2Sessions();
   clearAllXlsxV2Sessions();

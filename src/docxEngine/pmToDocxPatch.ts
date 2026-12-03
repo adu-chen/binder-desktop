@@ -1791,7 +1791,8 @@ function mapUnderlineDecorationToOoxml(raw: unknown): string {
   if (typeof raw !== "string") return "single";
   const s = raw.trim().toLowerCase();
   if (s === "wavy" || s === "wave") return "wave";
-  if (s === "double" || s === "dotted" || s === "dashed" || s === "thick") return s;
+  if (s === "dash" || s === "dashed") return "dash";
+  if (s === "double" || s === "dotted" || s === "thick") return s;
   return "single";
 }
 
