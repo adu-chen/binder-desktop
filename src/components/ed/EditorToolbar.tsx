@@ -1092,7 +1092,6 @@ export function EditorToolbar({
   tabState: _tabState = "normal",
   sourceView,
   onToggleSourceView,
-  htmlPreview,
   sourceText,
   onSourceTextChange,
   onJumpToLine,
@@ -1173,7 +1172,6 @@ export function EditorToolbar({
   tabState?: TabState;
   sourceView?: boolean;
   onToggleSourceView?: () => void;
-  htmlPreview?: { running: boolean; toggleRunning: () => void; reload: () => void };
   sourceText?: string;
   onSourceTextChange?: (text: string) => void;
   onJumpToLine?: (line: number) => void;
@@ -1744,7 +1742,7 @@ export function EditorToolbar({
   const isDocx = editFormat === "html";
   const isMarkdown = editFormat === "markdown";
   const isPlainText = editFormat === "text";
-  const sourceFormat = isMarkdown ? "Markdown" : editFormat === "html_file" ? "HTML" : null;
+  const sourceFormat = isMarkdown ? "Markdown" : null;
   const isSourceView = Boolean(sourceFormat && sourceView);
 
   // 字体下拉列表（ED-FONT-LOCAL-LIBRARY-01）：常用子集置顶（仅可用展示）+ 本地可用字体追加。
@@ -6315,14 +6313,6 @@ export function EditorToolbar({
                       </div>
                     </RibbonGroup>
                     {contentWidthControls}
-                    {htmlPreview && <RibbonGroup label="HTML 预览">
-                      <div className="ed-rb-row">
-                        <TbBtn title={htmlPreview.running ? "停止预览" : "恢复预览"} onClick={htmlPreview.toggleRunning}>
-                          {htmlPreview.running ? "停止预览" : "恢复预览"}
-                        </TbBtn>
-                        <TbBtn title="重新加载 HTML 预览" onClick={htmlPreview.reload}>重新加载</TbBtn>
-                      </div>
-                    </RibbonGroup>}
                     {onUpdateViewPrefs && (
                       <RibbonGroup label="外观">
                         <RibbonBigButton

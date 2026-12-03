@@ -1,0 +1,898 @@
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  buildFrozenPrintHtml,
+  buildStaticProbeReport,
+  bumpHtmlPreviewEpoch,
+  dispatchHtmlHotPatch,
+  extractHtmlSlideSections,
+  getHtmlUdeSession,
+  HTML_MICRO_COMPONENTS,
+  HTML_THEME_PRESETS,
+  injectHtmlPreviewProbe,
+  parseProbeMessage,
+  patchHtmlUdeViewState,
+  registerHtmlPreviewFrame,
+  runHtmlUdeSessionTransaction,
+  serializeHtmlUdeForDisk,
+  subscribeHtmlUdeSessions,
+  upsertHtmlUdeSession,
+  type HtmlElementEntry,
+  type HtmlMicroComponentId,
+  type HtmlThemePresetId,
+} from "../../htmlUde";
+import { HtmlUdeSplitPane } from "../../htmlUde/codePane";
+import { registerActiveSaveHandler } from "../../services/edLocate";
+import {
+  notifyDiffHostReady,
+  registerDiffHostAdapter,
+  subscribeDiffHostReady,
+  type DiffAnchor,
+  type LocateOutcome,
+} from "../../diffCore";
+import { openDocument, saveDocument } from "../../services/edService";
+import {
+  closeEmbeddedComponent,
+  openHtmlPreview,
+  printCurrentWindow,
+  setHtmlTrust,
+  type HtmlPreviewSession,
+} from "../../services/prvService";
+import { deStore, useDeStore } from "../../store/deStore";
+import { edStore, isDirtyTabState, useEdStore } from "../../store/edStore";
+import { EditorStatusBar, type StatusMetrics } from "./EditorStatusBar";
+import { HtmlRibbon, type HtmlViewLayout } from "./html/HtmlRibbon";
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-EFFECT-ED-ED-EDIT-170, BR-PRV-DATA-004-EFFECT-ED-ED-EDIT-170
+ * type:     EFFECT
+ * chain:    ED-EDIT, PRV-VIEW
+ * rules:    BR-ED-DATA-010, BR-PRV-DATA-004
+ * boundary: in=WorkspaceHtmlRelPathAndSingleTruthHtmlUdeSession | out=StandaloneHtmlCanvasHostWithBinderNativeRibbonProbeIframeAndCodeMirror6 | does_not=mount_docx_ribbon_or_split_via_tiptap
+ */
+
+const MAX_UNDO_DEPTH = 60;
+
+function errorText(err: unknown): string {
+  if (err && typeof err === "object" && "message" in err) return String((err as { message: unknown }).message);
+  return String(err);
+}
+
+function useHtmlUdeSessionSnapshot(path: string | null | undefined) {
+  return useSyncExternalStore(
+    subscribeHtmlUdeSessions,
+    () => getHtmlUdeSession(path),
+    () => getHtmlUdeSession(path),
+  );
+}
+
+function LegacyHtmlDraft({ path, source, dirty }: { path: string; source: string; dirty: boolean }) {
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!dirty) void openDocument(path).catch((error) => setNotice(errorText(error)));
+  }, [path, dirty]);
+  return (
+    <div className="editor-host ed-html-host">
+      <p role="alert">旧版富文本草稿已保留。复制所需内容后，可从磁盘重新打开完整 HTML。</p>
+      <button
+        onClick={() => {
+          if (!dirty || window.confirm("重新打开会放弃此旧版草稿。继续吗？")) {
+            void openDocument(path).catch((error) => setNotice(errorText(error)));
+          }
+        }}
+      >
+        从磁盘重新打开
+      </button>
+      <textarea className="editor-source-view" aria-label="旧版 HTML 草稿" readOnly value={source} />
+      {notice && <p role="status">{notice}</p>}
+    </div>
+  );
+}
+
+export function HtmlCanvasEditor({ path }: { path: string }) {
+  const edSnap = useEdStore();
+  const deSnap = useDeStore();
+  const edSession = edSnap.sessions[path] ?? null;
+  const session = useHtmlUdeSessionSnapshot(path);
+
+  const [viewLayout, setViewLayout] = useState<HtmlViewLayout>("canvas");
+  const [previewBaseSource, setPreviewBaseSource] = useState<string>("");
+  const [previewRevision, setPreviewRevision] = useState(0);
+  const [preview, setPreview] = useState<HtmlPreviewSession | { error: string } | null>(null);
+  const [saveStatus, setSaveStatus] = useState<string | null>(null);
+  const [trustBusy, setTrustBusy] = useState(false);
+  const [trustError, setTrustError] = useState<string | null>(null);
+  const [inspectorError, setInspectorError] = useState<string | null>(null);
+  const [presentOpen, setPresentOpen] = useState(false);
+  const [presentIndex, setPresentIndex] = useState(0);
+  const [printStatus, setPrintStatus] = useState<string | null>(null);
+  const [iframeHeight, setIframeHeight] = useState<number>(680);
+  const [undoCount, setUndoCount] = useState(0);
+  const [redoCount, setRedoCount] = useState(0);
+
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const printGuardRef = useRef(false);
+  const undoStackRef = useRef<string[]>([]);
+  const redoStackRef = useRef<string[]>([]);
+  const lastHydratedPathRef = useRef<string | null>(null);
+
+  // 1. 若 edStore 尚未载入当前 HTML 会话，主动拉起 openDocument(path)
+  useEffect(() => {
+    if (!edSession && lastHydratedPathRef.current !== path) {
+      lastHydratedPathRef.current = path;
+      void openDocument(path).catch((err) => setSaveStatus(`打开失败：${errorText(err)}`));
+    }
+  }, [path, edSession]);
+
+  // 2. 将 edStore 载入的文本内容水合到唯一真值 HtmlUdeSession，并同步外部回滚/重载的预览基线
+  useEffect(() => {
+    if (!edSession || edSession.content === null || edSession.contentFormat !== "text") return;
+    const cur = getHtmlUdeSession(path);
+    const externalChanged = Boolean(cur && cur.source !== edSession.content);
+    if (!cur || externalChanged) {
+      upsertHtmlUdeSession(path, edSession.content);
+      if (externalChanged) {
+        bumpHtmlPreviewEpoch(path);
+        setPreviewBaseSource(edSession.content);
+        return;
+      }
+    }
+    setPreviewBaseSource((prev) => (prev === "" ? edSession.content! : prev));
+  }, [path, edSession]);
+
+  // 切换文档路径时重置撤销栈与预览基线
+  useEffect(() => {
+    undoStackRef.current = [];
+    redoStackRef.current = [];
+    setUndoCount(0);
+    setRedoCount(0);
+    setSaveStatus(null);
+    setTrustError(null);
+    setPrintStatus(null);
+    const initial = edStore.getSnapshot().sessions[path]?.content ?? getHtmlUdeSession(path)?.source ?? "";
+    setPreviewBaseSource(initial);
+  }, [path]);
+
+  // 3. 统一源码提交入口：单真值更新（HtmlUdeSession + edStore），热补丁不重载 iframe
+  const commitSource = useCallback(
+    (
+      nextSource: string,
+      options?: { hotPatched?: boolean; recordUndo?: boolean; markDirty?: boolean },
+    ) => {
+      const prevSource = edStore.getSnapshot().sessions[path]?.content ?? "";
+      if (nextSource === prevSource) return;
+      if (options?.recordUndo !== false && prevSource) {
+        undoStackRef.current.push(prevSource);
+        if (undoStackRef.current.length > MAX_UNDO_DEPTH) undoStackRef.current.shift();
+        redoStackRef.current = [];
+        setUndoCount(undoStackRef.current.length);
+        setRedoCount(0);
+      }
+      upsertHtmlUdeSession(path, nextSource);
+      edStore.updateContent(path, nextSource);
+      if (options?.markDirty !== false) {
+        edStore.setTabState(path, "dirty");
+      }
+      setSaveStatus(null);
+      if (!options?.hotPatched) {
+        bumpHtmlPreviewEpoch(path);
+        setPreviewBaseSource(nextSource);
+      }
+    },
+    [path],
+  );
+
+  // 4. 撤销 / 重做
+  const handleUndo = useCallback(() => {
+    const prev = undoStackRef.current.pop();
+    if (prev === undefined) return;
+    const cur = getHtmlUdeSession(path)?.source ?? "";
+    if (cur) redoStackRef.current.push(cur);
+    setUndoCount(undoStackRef.current.length);
+    setRedoCount(redoStackRef.current.length);
+    commitSource(prev, { hotPatched: false, recordUndo: false });
+  }, [path, commitSource]);
+
+  const handleRedo = useCallback(() => {
+    const next = redoStackRef.current.pop();
+    if (next === undefined) return;
+    const cur = getHtmlUdeSession(path)?.source ?? "";
+    if (cur) undoStackRef.current.push(cur);
+    setUndoCount(undoStackRef.current.length);
+    setRedoCount(redoStackRef.current.length);
+    commitSource(next, { hotPatched: false, recordUndo: false });
+  }, [path, commitSource]);
+
+  // 5. 单真值保存（直读 HtmlUdeSession.source → 出站守卫 → saveDocument，彻底消除 TipTap 覆盖 bug）
+  const handleSave = useCallback(
+    async (override = false) => {
+      const curSource =
+        getHtmlUdeSession(path)?.source ?? edStore.getSnapshot().sessions[path]?.content ?? "";
+      try {
+        const sanitized = serializeHtmlUdeForDisk(curSource);
+        const outcome = await saveDocument(sanitized, override);
+        if (outcome.ok) {
+          setSaveStatus("已保存");
+        } else {
+          setSaveStatus(outcome.message || "保存失败");
+        }
+        return outcome;
+      } catch (err) {
+        const msg = errorText(err);
+        setSaveStatus(msg);
+        return { ok: false as const, message: msg };
+      }
+    },
+    [path],
+  );
+
+  // 注册全局活动保存处理器（支持 TitleBar 保存按钮与 WorkspaceSaveAll）
+  const saveRef = useRef(handleSave);
+  saveRef.current = handleSave;
+  const commitSourceRef = useRef(commitSource);
+  commitSourceRef.current = commitSource;
+  useEffect(() => {
+    registerActiveSaveHandler(() => saveRef.current(false));
+    return () => registerActiveSaveHandler(null);
+  }, [path]);
+
+  // DiffCore P0：注册 html_canvas 宿主适配器，承接 iframe sid 精准定位与无损整文档回滚（根治 ED_DRAFT_ROLLBACK_RESTORE_FAILED）
+  useEffect(() => {
+    const unregister = registerDiffHostAdapter({
+      hostKind: "html_canvas",
+      previewMode: "in_place_draft",
+      isReady: (relPath: string) => {
+        if (relPath !== path) return false;
+        const cur = getHtmlUdeSession(path);
+        return Boolean(cur && cur.source !== null);
+      },
+      onReady: (listener) => subscribeDiffHostReady("html_canvas", listener),
+      locate: async (relPath: string, anchor: DiffAnchor): Promise<LocateOutcome> => {
+        if (relPath !== path) {
+          return { status: "host_unavailable", reason: "ready_timeout" };
+        }
+        if (anchor.kind === "document_scope") {
+          return { status: "located_document", domain: anchor.domain };
+        }
+        if (anchor.kind !== "html_dom") {
+          return { status: "located_document" };
+        }
+        const cur = getHtmlUdeSession(path);
+        if (!cur) {
+          return { status: "host_unavailable", reason: "ready_timeout" };
+        }
+        const candidates = [anchor.primarySid, ...(anchor.fallbackSids ?? [])].filter(
+          (sid): sid is number => typeof sid === "number" && Number.isFinite(sid) && sid > 0,
+        );
+        for (let i = 0; i < candidates.length; i += 1) {
+          const sid = candidates[i];
+          if (!cur.parseMap.bySid.has(sid)) continue;
+          patchHtmlUdeViewState(path, { selectedSid: sid });
+          dispatchHtmlHotPatch(path, { kind: "select_sid", sid });
+          return i === 0
+            ? { status: "located", resolvedTarget: `sid:${sid}` }
+            : { status: "located_fallback", resolvedTarget: `sid:${sid}`, reason: "primary_deleted_or_changed" };
+        }
+        if (typeof anchor.line === "number" && anchor.line > 0) {
+          return { status: "located_document", domain: `line:${anchor.line}` };
+        }
+        return {
+          status: "anchor_lost",
+          triedTargets: candidates.map((sid) => `sid:${sid}`),
+        };
+      },
+      rollbackDocumentDraft: (relPath: string, baseContent: string) => {
+        if (relPath !== path) {
+          return { ok: false, reason: "html_canvas_path_mismatch" };
+        }
+        commitSourceRef.current(baseContent, {
+          hotPatched: false,
+          recordUndo: false,
+          markDirty: false,
+        });
+        return { ok: true };
+      },
+    });
+    return unregister;
+  }, [path]);
+
+  useEffect(() => {
+    if (!session) return;
+    notifyDiffHostReady("html_canvas", path);
+  }, [path, session, previewBaseSource]);
+
+  // 6. 自动消费 DE pending replace_document 提案（承接 WP-HTML-3 html_edit）
+  useEffect(() => {
+    const queued = deSnap.diffs.find(
+      (d) =>
+        d.relPath === path &&
+        d.state === "pending" &&
+        d.patchKind === "replace_document" &&
+        d.draftPreviewState === "queued",
+    );
+    if (!queued) return;
+    const before = getHtmlUdeSession(path)?.source ?? edStore.getSnapshot().sessions[path]?.content ?? "";
+    const prevTabState = edStore.getSnapshot().sessions[path]?.tabState ?? "saved";
+    commitSource(queued.after, { hotPatched: false, recordUndo: true, markDirty: true });
+    deStore.markDraftApplied(queued.diffId, before, prevTabState, queued.after);
+  }, [deSnap.diffs, path, commitSource]);
+
+  // 7. 构造经探针注入的预览拷贝（使用 previewEpoch 围栏，热补丁不漂移；未授信静态态严禁注入脚本）
+  const instrumentedPreviewHtml = useMemo(() => {
+    if (!previewBaseSource || !session) return "";
+    const integrityWarn = session.integrity.truncated || session.integrity.digestMismatch;
+    return injectHtmlPreviewProbe(previewBaseSource, session.parseMap, {
+      mode: session.interactionMode,
+      canvasWidth: session.canvasWidth,
+      includeScript: session.trustState === "trusted" && !integrityWarn,
+      probeVersion: session.previewEpoch,
+    });
+  }, [
+    previewBaseSource,
+    session?.previewEpoch,
+    session?.trustState,
+    session?.integrity.truncated,
+    session?.integrity.digestMismatch,
+  ]);
+
+  // 8. 维护 binder-preview:// 隔离会话（仅在路径/基线/显式重载/信任态变化时重建）
+  useEffect(() => {
+    if (!instrumentedPreviewHtml || viewLayout === "source") return;
+    let disposed = false;
+    let sessionId: string | undefined;
+    const release = (id: string) => {
+      void closeEmbeddedComponent(id).catch((err) => console.warn("HTML 预览会话关闭失败", err));
+    };
+    void openHtmlPreview(path, instrumentedPreviewHtml)
+      .then((res) => {
+        if (disposed) {
+          release(res.id);
+          return;
+        }
+        sessionId = res.id;
+        if (res.trustState || res.integrity) {
+          patchHtmlUdeViewState(path, {
+            ...(res.trustState ? { trustState: res.trustState } : {}),
+            ...(res.integrity ? { integrity: res.integrity } : {}),
+          });
+        }
+        setPreview(res);
+      })
+      .catch((err) => {
+        if (!disposed) setPreview({ error: errorText(err) });
+      });
+    return () => {
+      disposed = true;
+      if (sessionId) release(sessionId);
+    };
+  }, [path, instrumentedPreviewHtml, previewRevision, viewLayout]);
+
+  // 注册活跃 iframe 供热补丁信道使用
+  useEffect(() => {
+    registerHtmlPreviewFrame(path, iframeRef.current);
+    return () => registerHtmlPreviewFrame(path, null);
+  }, [path, preview, viewLayout]);
+
+  // 9. 监听来自沙箱探针的版本围栏 postMessage（绑定 previewEpoch，连续多次热补丁不漂移）
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const cur = getHtmlUdeSession(path);
+      if (!cur) return;
+      const msg = parseProbeMessage(event.data, cur.previewEpoch);
+      if (!msg) return;
+      if (msg.type === "binder-html:select") {
+        patchHtmlUdeViewState(path, { selectedSid: msg.sid });
+      } else if (msg.type === "binder-html:commit_text") {
+        const res = runHtmlUdeSessionTransaction(path, {
+          operations: [{ op: "set_text", sid: msg.sid, text: msg.text }],
+        });
+        if (res.ok) {
+          commitSource(res.nextSource, { hotPatched: true });
+        }
+      } else if (msg.type === "binder-html:resize") {
+        setIframeHeight(Math.max(680, msg.height + 32));
+      } else if (msg.type === "binder-html:probe_report") {
+        patchHtmlUdeViewState(path, { lastProbeReport: msg.report });
+      } else if (msg.type === "binder-html:frozen_snapshot") {
+        const frozen = buildFrozenPrintHtml(msg.html, {
+          canvasWidth: cur.canvasWidth,
+          title: path,
+        });
+        patchHtmlUdeViewState(path, { lastFrozenPrintHtml: frozen });
+        setPrintStatus("已生成定格打印快照");
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [path, commitSource]);
+
+  // 10. 宿主快捷键（⌘S / ⌘Z / ⌘⇧Z）
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      if (key === "s") {
+        e.preventDefault();
+        void saveRef.current(false);
+      } else if (key === "z" && viewLayout === "canvas") {
+        const target = e.target as HTMLElement | null;
+        if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [viewLayout, handleUndo, handleRedo]);
+
+  if (edSession && edSession.contentFormat !== "text") {
+    return (
+      <LegacyHtmlDraft
+        path={path}
+        source={edSession.content ?? ""}
+        dirty={isDirtyTabState(edSession.tabState)}
+      />
+    );
+  }
+
+  if (!session) {
+    return (
+      <div className="ed-html-canvas-host" role="status">
+        <p className="ed-html-canvas-loading">正在加载独立 HTML 画布…</p>
+      </div>
+    );
+  }
+
+  const dirty = Boolean(edSession && isDirtyTabState(edSession.tabState));
+  const hasScriptTag = session.parseMap.elements.some((e) => e.tag === "script");
+  const integrityWarn = session.integrity.truncated || session.integrity.digestMismatch;
+  const probe = session.lastProbeReport;
+  const stageMaxWidth = session.canvasWidth === "full" ? "100%" : `${session.canvasWidth}px`;
+
+  const handleToggleTrust = async () => {
+    if (trustBusy) return;
+    setTrustBusy(true);
+    setTrustError(null);
+    try {
+      const nextTrusted = session.trustState !== "trusted";
+      const res = await setHtmlTrust(path, nextTrusted);
+      patchHtmlUdeViewState(path, {
+        trustState: res.trustState,
+        integrity: res.integrity,
+      });
+      bumpHtmlPreviewEpoch(path);
+      setPreviewRevision((r) => r + 1);
+    } catch (err) {
+      setTrustError(errorText(err));
+    } finally {
+      setTrustBusy(false);
+    }
+  };
+
+  const handleRunProbe = () => {
+    const sent =
+      session.trustState === "trusted" &&
+      !integrityWarn &&
+      dispatchHtmlHotPatch(path, { kind: "run_probe" });
+    if (!sent) {
+      const report = buildStaticProbeReport(session.source, session.parseMap, session.canvasWidth);
+      patchHtmlUdeViewState(path, { lastProbeReport: report });
+    }
+  };
+
+  const handleFrozenPrint = () => {
+    if (printGuardRef.current) return;
+    printGuardRef.current = true;
+    const frozen = buildFrozenPrintHtml(session.source, {
+      canvasWidth: session.canvasWidth,
+      title: path,
+    });
+    patchHtmlUdeViewState(path, { lastFrozenPrintHtml: frozen });
+    if (session.trustState === "trusted" && !integrityWarn) {
+      dispatchHtmlHotPatch(path, { kind: "capture_frozen_snapshot" });
+    }
+    setPrintStatus("已生成定格打印快照");
+    const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+    if (isTauri) {
+      void printCurrentWindow()
+        .catch(() => {})
+        .finally(() => {
+          printGuardRef.current = false;
+        });
+      return;
+    }
+    try {
+      if (typeof window.print === "function" && typeof document !== "undefined") {
+        const printFrame = document.createElement("iframe");
+        printFrame.style.position = "fixed";
+        printFrame.style.width = "0";
+        printFrame.style.height = "0";
+        printFrame.style.border = "0";
+        printFrame.setAttribute("aria-hidden", "true");
+        printFrame.srcdoc = frozen;
+        document.body.appendChild(printFrame);
+        setTimeout(() => {
+          try {
+            printFrame.contentWindow?.focus();
+            printFrame.contentWindow?.print();
+          } catch {
+            // JSDOM / restricted print host fallback
+          } finally {
+            printFrame.remove();
+            printGuardRef.current = false;
+          }
+        }, 60);
+        return;
+      }
+    } catch {
+      // Snapshot already saved in session.lastFrozenPrintHtml
+    }
+    printGuardRef.current = false;
+  };
+
+  const handleInsertComponent = (componentId: HtmlMicroComponentId) => {
+    const preset = HTML_MICRO_COMPONENTS.find((c) => c.id === componentId);
+    if (!preset) return;
+    const anchorSid =
+      session.selectedSid ??
+      session.parseMap.elements.find((e) => e.tag === "body")?.sid ??
+      session.parseMap.elements[session.parseMap.elements.length - 1]?.sid;
+    if (!anchorSid) return;
+    const position = session.selectedSid ? "after" : "append";
+    const res = runHtmlUdeSessionTransaction(path, {
+      operations: [{ op: "insert_html", sid: anchorSid, position, html: `\n${preset.html}\n` }],
+    });
+    if (res.ok) {
+      commitSource(res.nextSource, { hotPatched: false });
+    }
+  };
+
+  const handleApplyTheme = (themeId: HtmlThemePresetId) => {
+    const theme = HTML_THEME_PRESETS.find((t) => t.id === themeId);
+    if (!theme) return;
+    const ops = Object.entries(theme.tokens)
+      .filter(([token]) => session.source.includes(token))
+      .map(([name, value]) => ({ op: "set_css_token" as const, name, value }));
+    if (ops.length > 0) {
+      const res = runHtmlUdeSessionTransaction(path, { operations: ops });
+      if (res.ok) {
+        for (const op of ops) {
+          dispatchHtmlHotPatch(path, { kind: "set_css_token", name: op.name, value: op.value });
+        }
+        commitSource(res.nextSource, { hotPatched: true });
+      }
+    } else {
+      for (const [name, value] of Object.entries(theme.tokens)) {
+        dispatchHtmlHotPatch(path, { kind: "set_css_token", name, value });
+      }
+    }
+  };
+
+  const selectedElement =
+    session.selectedSid !== null ? (session.parseMap.bySid.get(session.selectedSid) ?? null) : null;
+  const selectedRawInner = selectedElement
+    ? session.source.slice(selectedElement.inner[0], selectedElement.inner[1])
+    : "";
+  const siblings = selectedElement
+    ? session.parseMap.elements.filter((e) => e.parentSid === selectedElement.parentSid)
+    : [];
+  const idxInParent = selectedElement ? siblings.findIndex((e) => e.sid === selectedElement.sid) : -1;
+  const prevSibling = idxInParent > 0 ? siblings[idxInParent - 1]! : null;
+  const nextSibling =
+    idxInParent >= 0 && idxInParent < siblings.length - 1 ? siblings[idxInParent + 1]! : null;
+
+  const handleCommitElementText = (text: string) => {
+    if (!selectedElement) return;
+    setInspectorError(null);
+    const res = runHtmlUdeSessionTransaction(path, {
+      operations: [{ op: "set_text", sid: selectedElement.sid, text }],
+    });
+    if (!res.ok) {
+      setInspectorError(res.errors[0]?.message ?? "文本直编失败");
+      return;
+    }
+    dispatchHtmlHotPatch(path, { kind: "set_text", sid: selectedElement.sid, text });
+    commitSource(res.nextSource, { hotPatched: true });
+  };
+
+  const handleCommitElementStyle = (styles: Record<string, string | null>) => {
+    if (!selectedElement) return;
+    setInspectorError(null);
+    const res = runHtmlUdeSessionTransaction(path, {
+      operations: [{ op: "set_style", sid: selectedElement.sid, styles }],
+    });
+    if (!res.ok) {
+      setInspectorError(res.errors[0]?.message ?? "样式热补丁失败");
+      return;
+    }
+    dispatchHtmlHotPatch(path, { kind: "set_style", sid: selectedElement.sid, styles });
+    commitSource(res.nextSource, { hotPatched: true });
+  };
+
+  const handleMoveElement = (position: "before" | "after", refSid: number) => {
+    if (!selectedElement) return;
+    setInspectorError(null);
+    const res = runHtmlUdeSessionTransaction(path, {
+      operations: [{ op: "move", sid: selectedElement.sid, position, refSid }],
+    });
+    if (!res.ok) {
+      setInspectorError(res.errors[0]?.message ?? "节点移动失败");
+      return;
+    }
+    commitSource(res.nextSource, { hotPatched: false });
+  };
+
+  const handleRemoveElement = () => {
+    if (!selectedElement) return;
+    setInspectorError(null);
+    const res = runHtmlUdeSessionTransaction(path, {
+      operations: [{ op: "remove", sid: selectedElement.sid }],
+    });
+    if (!res.ok) {
+      setInspectorError(res.errors[0]?.message ?? "节点删除失败");
+      return;
+    }
+    patchHtmlUdeViewState(path, { selectedSid: null });
+    commitSource(res.nextSource, { hotPatched: false });
+  };
+
+  const statusMetrics: StatusMetrics = {
+    primaryLabel: `幅面 ${session.canvasWidth === "full" ? "自适应" : `${session.canvasWidth}px`}`,
+    charCount: session.parseMap.elements.length,
+    countLabel: "节点",
+    hideZoom: true,
+    formatLabel: session.trustState === "trusted" ? "HTML · 沙箱" : "HTML · 静态",
+  };
+
+  const slides = presentOpen
+    ? extractHtmlSlideSections(session.source, session.parseMap, session.canvasWidth)
+    : [];
+  const safeSlideIdx = slides.length > 0 ? Math.min(presentIndex, slides.length - 1) : 0;
+  const activeSlide = slides[safeSlideIdx] ?? null;
+
+  return (
+    <div className="ed-html-canvas-host" data-host="html_canvas">
+      {/* Binder 原生 Crafted Card-Group Ribbon（与 DOCX/PPTX/Sheet 100% 视觉统一） */}
+      <HtmlRibbon
+        dirty={dirty}
+        saveStatus={saveStatus}
+        printStatus={printStatus}
+        canUndo={undoCount > 0}
+        canRedo={redoCount > 0}
+        interactionMode={session.interactionMode}
+        canvasWidth={session.canvasWidth}
+        viewLayout={viewLayout}
+        vaultFoldEnabled={session.vaultFoldEnabled}
+        vaultCount={session.vault.list.length}
+        hasScriptTag={hasScriptTag}
+        trustState={session.trustState}
+        trustBusy={trustBusy}
+        trustError={trustError}
+        integrityTruncated={session.integrity.truncated}
+        integrityDigestMismatch={session.integrity.digestMismatch}
+        probeReport={probe}
+        selectedElement={selectedElement}
+        selectedRawInner={selectedRawInner}
+        canMovePrev={Boolean(prevSibling)}
+        canMoveNext={Boolean(nextSibling)}
+        inspectorError={inspectorError}
+        onSave={() => void handleSave(false)}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onSetInteractionMode={(mode) => {
+          patchHtmlUdeViewState(path, { interactionMode: mode });
+          dispatchHtmlHotPatch(path, { kind: "set_mode", mode });
+        }}
+        onSetCanvasWidth={(width) => {
+          patchHtmlUdeViewState(path, { canvasWidth: width });
+          dispatchHtmlHotPatch(path, { kind: "set_canvas_width", width });
+        }}
+        onSetViewLayout={setViewLayout}
+        onToggleVaultFold={(enabled) => patchHtmlUdeViewState(path, { vaultFoldEnabled: enabled })}
+        onInsertComponent={handleInsertComponent}
+        onApplyTheme={handleApplyTheme}
+        onReloadPreview={() => {
+          bumpHtmlPreviewEpoch(path);
+          setPreviewBaseSource(session.source);
+          setPreviewRevision((r) => r + 1);
+        }}
+        onToggleTrust={() => void handleToggleTrust()}
+        onRunProbe={handleRunProbe}
+        onOpenPresent={() => {
+          setPresentIndex(0);
+          setPresentOpen(true);
+        }}
+        onFrozenPrint={handleFrozenPrint}
+        onCommitElementText={handleCommitElementText}
+        onCommitElementStyle={handleCommitElementStyle}
+        onMoveElementPrev={() => prevSibling && handleMoveElement("before", prevSibling.sid)}
+        onMoveElementNext={() => nextSibling && handleMoveElement("after", nextSibling.sid)}
+        onRemoveElement={handleRemoveElement}
+        onClearSelection={() => {
+          patchHtmlUdeViewState(path, { selectedSid: null });
+          dispatchHtmlHotPatch(path, { kind: "select_sid", sid: null });
+        }}
+      />
+
+      {/* 结构面包屑与静态安全态快速点选条（零脚本模式下也能一键选中节点直编） */}
+      {viewLayout !== "source" && (() => {
+        const crumbs: HtmlElementEntry[] = [];
+        let cursor: HtmlElementEntry | null = selectedElement;
+        while (cursor) {
+          crumbs.unshift(cursor);
+          cursor = cursor.parentSid ? (session.parseMap.bySid.get(cursor.parentSid) ?? null) : null;
+        }
+        const staticQuickPicks =
+          !selectedElement && session.trustState !== "trusted" && session.interactionMode === "inspect"
+            ? session.parseMap.elements
+                .filter((e) => /^(h[1-6]|section|article|header|p|table)$/.test(e.tag))
+                .slice(0, 8)
+            : [];
+        if (crumbs.length === 0 && staticQuickPicks.length === 0) return null;
+        return (
+          <nav className="ed-html-breadcrumb" aria-label="HTML 元素层级导航">
+            {crumbs.length > 0 ? (
+              crumbs.map((el, idx) => (
+                <span key={el.sid} className="ed-html-crumb-item">
+                  {idx > 0 && <span className="ed-html-crumb-sep">›</span>}
+                  <button
+                    type="button"
+                    className={"ed-html-crumb-btn" + (el.sid === selectedElement?.sid ? " active" : "")}
+                    onClick={() => {
+                      patchHtmlUdeViewState(path, { selectedSid: el.sid });
+                      dispatchHtmlHotPatch(path, { kind: "select_sid", sid: el.sid });
+                    }}
+                  >
+                    {el.tag}
+                    {el.idAttr ? `#${el.idAttr}` : ""}
+                  </button>
+                </span>
+              ))
+            ) : (
+              <>
+                <span className="ed-html-crumb-hint">静态安全态快速点选：</span>
+                {staticQuickPicks.map((el) => (
+                  <button
+                    key={el.sid}
+                    type="button"
+                    className="ed-html-crumb-btn"
+                    onClick={() => patchHtmlUdeViewState(path, { selectedSid: el.sid })}
+                  >
+                    {el.tag}
+                    {el.idAttr ? `#${el.idAttr}` : ` #${el.sid}`}
+                  </button>
+                ))}
+              </>
+            )}
+          </nav>
+        );
+      })()}
+
+      {/* 主工作区：画布舞台 + CodeMirror 6 源码面板（三态统一） */}
+      <div className={`ed-html-canvas-body is-${viewLayout}`}>
+        {viewLayout !== "source" && (
+          <div className="ed-html-stage-scroll">
+            <div className="ed-html-stage-frame" style={{ maxWidth: stageMaxWidth }}>
+              {!preview ? (
+                <p className="ed-html-canvas-loading" role="status">
+                  正在加载 HTML 预览…
+                </p>
+              ) : "error" in preview ? (
+                <p className="ed-html-integrity-alert" role="alert">
+                  {preview.error}
+                </p>
+              ) : (
+                <>
+                  {preview.scriptStatus === "unsupported" && (
+                    <p role="status">当前平台仅支持静态 HTML 预览。</p>
+                  )}
+                  <iframe
+                    key={preview.id}
+                    ref={iframeRef}
+                    className="ed-html-stage-iframe"
+                    style={{ height: `${iframeHeight}px` }}
+                    title="HTML 交互预览"
+                    src={preview.url}
+                    sandbox={preview.scriptStatus === "enabled" ? "allow-scripts" : ""}
+                    allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'"
+                    referrerPolicy="no-referrer"
+                  />
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {viewLayout !== "canvas" && (
+          <div className={`ed-html-source-slot is-${viewLayout}`}>
+            <HtmlUdeSplitPane
+              source={session.source}
+              parseMap={session.parseMap}
+              vault={session.vault}
+              selectedSid={session.selectedSid}
+              vaultFoldEnabled={session.vaultFoldEnabled}
+              onSelectSid={(sid) => {
+                patchHtmlUdeViewState(path, { selectedSid: sid });
+                dispatchHtmlHotPatch(path, { kind: "select_sid", sid });
+              }}
+              onToggleVaultFold={(enabled) =>
+                patchHtmlUdeViewState(path, { vaultFoldEnabled: enabled })
+              }
+              onSourceChange={(nextSource) => commitSource(nextSource, { hotPatched: false })}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* 演播模式安全隔离浮层 */}
+      {presentOpen && activeSlide && (
+        <div
+          className="ed-html-present-overlay"
+          role="dialog"
+          aria-label="HTML 章节演播模式"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setPresentOpen(false);
+            else if (e.key === "ArrowRight" || e.key === " ") {
+              e.preventDefault();
+              setPresentIndex((i) => Math.min(slides.length - 1, i + 1));
+            } else if (e.key === "ArrowLeft") {
+              e.preventDefault();
+              setPresentIndex((i) => Math.max(0, i - 1));
+            }
+          }}
+        >
+          <div className="ed-html-present-header">
+            <span className="ed-html-present-title">
+              {activeSlide.title}（{safeSlideIdx + 1} / {slides.length}）
+            </span>
+            <div className="ed-html-present-actions">
+              <button
+                type="button"
+                className="ed-html-present-btn"
+                disabled={safeSlideIdx <= 0}
+                onClick={() => setPresentIndex((i) => Math.max(0, i - 1))}
+              >
+                上一页
+              </button>
+              <button
+                type="button"
+                className="ed-html-present-btn"
+                disabled={safeSlideIdx >= slides.length - 1}
+                onClick={() => setPresentIndex((i) => Math.min(slides.length - 1, i + 1))}
+              >
+                下一页
+              </button>
+              <button
+                type="button"
+                className="ed-html-present-btn is-primary"
+                onClick={() => setPresentOpen(false)}
+              >
+                退出演播
+              </button>
+            </div>
+          </div>
+          <iframe
+            className="ed-html-present-frame"
+            title={`演播页 ${safeSlideIdx + 1}`}
+            sandbox=""
+            srcDoc={activeSlide.safeHtml}
+          />
+        </div>
+      )}
+
+      <EditorStatusBar
+        editor={null}
+        metrics={statusMetrics}
+        tabState={edSession?.tabState ?? "normal"}
+        converting={false}
+        editFormat="html_file"
+        sourceView={viewLayout === "source"}
+        sourceText={session.source}
+        onSave={() => void handleSave(false)}
+      />
+    </div>
+  );
+}

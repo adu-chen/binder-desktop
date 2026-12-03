@@ -4,7 +4,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitBinderEvent } from "./binderEvents";
 import { loadDocs, readDoc, saveDoc } from "./wsService";
 import {
-  clearDocProjection,
   isDocxEditable,
   isNativeDocxPreview,
   isPptxEditable,
@@ -31,6 +30,7 @@ import {
   setDocxV2BaseSession,
 } from "../docxEngine/index";
 import { clearDocxV2Session, updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
+import { clearHtmlUdeSession, serializeHtmlUdeForDisk, upsertHtmlUdeSession } from "../htmlUde";
 import { edViewPrefsStore } from "../store/edViewPrefsStore";
 import { normalizeTextDirection } from "../components/ed/extensions/verticalTextLayout";
 import { clearExternalSession, clearExternalSessionsUnder } from "./edSessionAdapter";
@@ -175,10 +175,26 @@ async function acceptAppliedPendingDiffsForSave(relPath: string, currentLogicalC
     .getSnapshot()
     .diffs
     .filter((diff) => diff.relPath === relPath && diff.draftApplied && diff.state === "pending");
+  if (pendingDrafts.length === 0) return;
+  const v2PmDoc = getDocxV2Session(relPath)?.pmDoc;
+  const currentPmJsonStr = v2PmDoc ? JSON.stringify(v2PmDoc) : null;
+  const matchesCurrentLogical = (afterContent: string | undefined): boolean => {
+    if (afterContent === undefined) return true;
+    if (afterContent === currentLogicalContent) return true;
+    // DOCX 2.0 无头升格为活跃标签后，draftAfterContent 为 PM JSON 而保存入口传入 HTML：用当前实时 PM JSON 对齐判定
+    if (currentPmJsonStr !== null && afterContent === currentPmJsonStr) return true;
+    return false;
+  };
+  // 同文档多张 ude_batch 叠加且均未裁决时，若最后一张已应用卡仍与当前 LogicalState 一致，
+  // 说明整条串联预览链未被外部手动篡改，前序卡不应被误标为 ED_DRAFT_BASE_ADVANCED。
+  const udeDrafts = pendingDrafts.filter((d) => d.patchKind === "ude_batch");
+  const latestUde = udeDrafts[udeDrafts.length - 1];
+  const udeChainIntact = Boolean(latestUde && matchesCurrentLogical(latestUde.draftAfterContent));
   for (const diff of pendingDrafts) {
-    // 已有后续手动/代理编辑时，当前待保存内容不再是该 diff 预览刚落入 LogicalState 的 after 基准。
-    // 保存仍可继续写入当前内容，但旧卡必须先失效，不能被保存误裁决为 Accepted。
-    if (diff.draftAfterContent !== undefined && diff.draftAfterContent !== currentLogicalContent) {
+    const intact = diff.patchKind === "ude_batch" && udeChainIntact
+      ? true
+      : matchesCurrentLogical(diff.draftAfterContent);
+    if (!intact) {
       await callCommand("de.expire_diff", {
         diffId: diff.diffId,
         reason: "ED_DRAFT_BASE_ADVANCED",
@@ -207,14 +223,17 @@ export function isMarkdownFile(relPath: string): boolean {
 
 export async function persistSessionSnapshot(snapshot: OpenDocSnapshot): Promise<void> {
   const session = edStore.getSnapshot().sessions[snapshot.relPath];
+  const isPmJson = snapshot.editFormat === "html" && tryParsePmDocJson(snapshot.content) !== null;
   const normalized = snapshot.editFormat === "html"
     ? {
         ...snapshot,
         baseline: snapshot.baseline ?? session?.baseline ?? null,
-        content: prepareDocxSnapshotHtml(
-          snapshot.content,
-          snapshot.baseline ?? session?.baseline ?? null,
-        ),
+        content: isPmJson
+          ? snapshot.content
+          : prepareDocxSnapshotHtml(
+              snapshot.content,
+              snapshot.baseline ?? session?.baseline ?? null,
+            ),
       }
     : snapshot;
   await callCommand("ed.persist_session_snapshot", { snapshot: normalized });
@@ -671,7 +690,6 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
         buildDocxStylesCss(parsed.styles, sections),
         parsedNotes,
       );
-      clearDocProjection(relPath);
       markTiming("open:end");
       const pmContent = JSON.stringify(doc);
       const resolvedPageSetup = pkg.pageSetup ?? extractPageSetupFromParsedDoc(parsed);
@@ -709,6 +727,9 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
       markdownSourceProtected = !parsed.ok;
     }
     if (!applyOpenResult(relPath, requestId, logicalContent, baseline, jumpLine, editFormat, contentFormat)) return;
+    if (editFormat === "html_file") {
+      upsertHtmlUdeSession(relPath, logicalContent, { revision: 1 });
+    }
     if (editFormat === "markdown") {
       edStore.setMarkdownSource(relPath, content);
       // 含当前富文本模型无法承载的结构：直接进入源码视图，避免把 Markdown 语法
@@ -767,21 +788,32 @@ async function saveTextSession(path: string, content: string, override = false):
   if (session.editFormat === "html_file" && session.tabState === "pending_diff" && !hasAppliedPendingDiff) {
     return { ok: false, message: "此 HTML 文档有待处理的旧修改建议，请先处理建议。" };
   }
+  const submittedSessionContent = session.content;
   try {
-    await acceptAppliedPendingDiffsForSave(path, content);
-    const newBaseline = await saveTextWithBaseline(path, content, session.baseline, override);
+    const normalizedContent =
+      session.editFormat === "html_file" ? serializeHtmlUdeForDisk(content) : content;
+    await acceptAppliedPendingDiffsForSave(path, normalizedContent);
+    const newBaseline = await saveTextWithBaseline(path, normalizedContent, session.baseline, override);
     edStore.setBaseline(path, newBaseline);
     const latest = edStore.getSnapshot().sessions[path];
-    if (session.editFormat === "html_file" && latest?.content != null && latest.content !== content) {
+    const changedDuringSave =
+      latest?.content != null &&
+      latest.content !== submittedSessionContent &&
+      latest.content !== content &&
+      latest.content !== normalizedContent;
+    if (session.editFormat === "html_file" && latest?.content != null && changedDuringSave) {
       edStore.setTabState(path, "dirty");
       await persistSessionSnapshot(makePersistedSnapshot(path, latest.content, session.editFormat, true, latest.sessionVersion, "text"));
       emitDocSaved(path);
       return { ok: false, message: "已保存上一版本，编辑期间新增的修改仍待保存。" };
     }
-    edStore.updateContent(path, content);
+    edStore.updateContent(path, normalizedContent);
+    if (session.editFormat === "html_file") {
+      upsertHtmlUdeSession(path, normalizedContent);
+    }
     const sess = edStore.getSnapshot().sessions[path];
     if (sess) {
-      await persistSessionSnapshot(makePersistedSnapshot(path, content, sess.editFormat, false, sess.sessionVersion));
+      await persistSessionSnapshot(makePersistedSnapshot(path, normalizedContent, sess.editFormat, false, sess.sessionVersion));
     }
     deStore.markDraftSaved(path);
     emitDocSaved(path);
@@ -911,10 +943,11 @@ async function saveDocxSession(
     }
     const basePatchOpts = peekDocxV2PatchOptions(path);
     const viewPrefs = edViewPrefsStore.getPrefs(path);
-    const layoutSec0 = pageSetup?.layout?.sections?.[0];
+    const effectivePageSetup = pageSetup ?? v2Sess.pageSetupOverride ?? null;
+    const layoutSec0 = effectivePageSetup?.layout?.sections?.[0];
     const layoutHdr0 = layoutSec0?.headers?.default;
-    const effectiveWatermark = pageSetup?.watermark ?? layoutHdr0?.watermark ?? undefined;
-    const effectiveWatermarkStyle = pageSetup?.watermarkStyle ?? layoutHdr0?.watermarkStyle ?? undefined;
+    const effectiveWatermark = effectivePageSetup?.watermark ?? layoutHdr0?.watermark ?? undefined;
+    const effectiveWatermarkStyle = effectivePageSetup?.watermarkStyle ?? layoutHdr0?.watermarkStyle ?? undefined;
     // F-22: 即使经历会话快照恢复/页面重载导致内存 v2SessionStore.headerFooterOverrides 清空，
     // 仍从 pageSetup.layout.sections[0] 的富页眉/页脚段落补齐 headerFooterOverrides，避免落盘丢页眉/页脚。
     const mergedHfOverrides: NonNullable<NonNullable<typeof basePatchOpts>["headerFooterOverrides"]> = {
@@ -953,7 +986,7 @@ async function saveDocxSession(
       }
     }
     const mergedPageSetup = {
-      ...(pageSetup ?? {}),
+      ...(effectivePageSetup ?? {}),
       ...(effectiveWatermark !== undefined ? { watermark: effectiveWatermark } : {}),
       ...(effectiveWatermarkStyle !== undefined ? { watermarkStyle: effectiveWatermarkStyle } : {}),
       ...(viewPrefs.textDirection ? { textDirection: normalizeTextDirection(viewPrefs.textDirection) } : {}),
@@ -977,18 +1010,18 @@ async function saveDocxSession(
     const current = edStore.getSnapshot().sessions[path];
     if (current?.instance !== submitted.instance) return { ok: true };
     const unchanged = current.sessionVersion === submitted.sessionVersion;
+    const savedContent = JSON.stringify(effectivePmJson);
     if (unchanged) {
-      updateDocxV2PmDoc(path, effectivePmJson);
-      edStore.updateContent(path, html);
+      updateDocxV2PmDoc(path, effectivePmJson, { silent: true });
+      edStore.updateContent(path, savedContent);
     }
     edStore.setBaseline(path, ooxmlSaved.baseline);
-    clearDocProjection(path);
     if (current.tabState !== "pending_diff") {
       edStore.setTabState(path, unchanged ? "saved" : "dirty");
     }
     const sess = edStore.getSnapshot().sessions[path];
     if (sess) {
-      await persistSessionSnapshot(makePersistedSnapshot(path, sess.content ?? html, sess.editFormat, !unchanged, sess.sessionVersion));
+      await persistSessionSnapshot(makePersistedSnapshot(path, sess.content ?? savedContent, sess.editFormat, !unchanged, sess.sessionVersion));
     }
     deStore.markDraftSaved(path);
     emitDocSaved(path);
@@ -1398,7 +1431,6 @@ export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot 
         buildDocxStylesCss(parsed.styles, readSections(parsed)),
         headlessNotes,
       );
-      clearDocProjection(targetPath);
       const pmContent = JSON.stringify(doc);
       edStore.loadHeadlessDoc(targetPath, pmContent, pkg.baseline, "html", "html", {
         pageSetup: pkg.pageSetup,
@@ -1428,6 +1460,9 @@ export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot 
     edStore.loadHeadlessDoc(targetPath, content, baseline, editFormat, "text", {
       ...(editFormat === "markdown" ? { markdownSource: content } : {}),
     });
+    if (editFormat === "html_file") {
+      upsertHtmlUdeSession(targetPath, content, { revision: 1 });
+    }
     const sess = edStore.getSnapshot().sessions[targetPath];
     if (!sess) return null;
     const snapshot: OpenDocSnapshot = {
@@ -1456,6 +1491,7 @@ export function reclaimHeadlessSessionIfClean(relPath: string): boolean {
   if (hasPending) return false;
   edStore.discardSession(relPath);
   clearDocxV2Session(relPath);
+  clearHtmlUdeSession(relPath);
   return true;
 }
 
@@ -1484,6 +1520,7 @@ export async function discardDocumentSession(relPath: string): Promise<void> {
   clearDocxV2Session(relPath);
   clearPptxV2Session(relPath);
   clearXlsxV2Session(relPath);
+  clearHtmlUdeSession(relPath);
   clearExternalSession(relPath);
   try {
     await deleteSessionSnapshot(relPath);

@@ -1,0 +1,495 @@
+//! HTML-UDE-AGENT-BRIDGE · 独立单文件 HTML 原生代理 3 原语工具执行器（WP-HTML-3）
+//!
+//! 承接 `A-SYS-I-P-07_独立HTML引擎与代理编辑协议.md` 与 `A-AG-I-P-01_代理接口协议.md` §14：
+//! - `html_op_catalog`（S0 本地确定性）：按域或关键词按需查询 `HtmlUdeOp` 算子规格；
+//! - `html_inspect`（S0 只读）：经 `SYS-UI-BRIDGE`（`UiBridgeOp::HtmlUdeInspect`）直调前端 `edHtmlUdeBridge`，
+//!   获取 Vault 折叠后的大纲、元素查询、单节点源码切片或 `runtime_check` 运行态体检报告；
+//! - `html_edit`（S2 暂存试算）：经 `SYS-UI-BRIDGE`（`UiBridgeOp::HtmlUdeStage`）原子试算 `HtmlUdeOp[]`，
+//!   持久化标准 `DE` `ProposalBatch` / `PendingDiff`（零写盘、拒绝可字节级回滚），并附带编辑后 `runtimeCheck` 供 `SM-AG-05` 自愈。
+
+use super::edit_support::{gen_id, now_millis};
+use crate::de::generate::{build_payload, generate_diff, ChangeProposal};
+use crate::de::store::persist_proposal_batch;
+use crate::ipc::ui_bridge::{
+    request_frontend, UiBridgeOp, UiBridgeRequestV1, DEFAULT_UI_BRIDGE_TIMEOUT_MS,
+};
+use crate::ipc::IpcError;
+use crate::types::{DocRef, LocateResult, ProposalBatch};
+use crate::{active_ws, lock_db, AppState};
+use serde_json::{json, Value};
+use std::sync::atomic::AtomicBool;
+use tauri::Manager;
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-018-API-AG-AG-TURN-090, BR-AG-STATE-006-API-AG-AG-TURN-090
+ * type:     API
+ * chain:    AG-TURN, SYS-UI-BRIDGE
+ * rules:    BR-AG-DATA-018, BR-AG-STATE-006
+ * boundary: in=HtmlAgentPrimitiveArgs(relPath,mode,operations) | out=HtmlOpCatalogOrInspectSnapshotOrStagedDiffProposal | does_not=write_disk_directly_or_bypass_zero_trust_sandbox
+ */
+
+const ALLOWED_HTML_INSPECT_MODES: &[&str] = &[
+    "overview",
+    "outline",
+    "query",
+    "read_node",
+    "runtime_check",
+];
+
+pub fn is_html_target_path(path: &str) -> bool {
+    let lower = path.trim().to_ascii_lowercase();
+    lower.ends_with(".html") || lower.ends_with(".htm")
+}
+
+/// OpenAI function-calling schema for `html_op_catalog`（S0 本地按需查询）。
+pub fn html_op_catalog_definition_json() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "html_op_catalog",
+            "description": "按需查询独立单文件 HTML（HTML-UDE）原子算子目录与参数示例（支持 text/structure/style/data/replace 五个域与关键词检索）。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "domain": {
+                        "type": "string",
+                        "enum": ["all", "text", "structure", "style", "data", "replace"],
+                        "description": "查询指定域的算子规格；默认 all"
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "可选关键词过滤（如 json、css、style、wrap、move）"
+                    }
+                }
+            }
+        }
+    })
+}
+
+/// OpenAI function-calling schema for `html_inspect`（S0 只读观测）。
+pub fn html_inspect_definition_json() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "html_inspect",
+            "description": "实时只读检视工作区独立 .html/.htm 文档（自动兼容已打开画布与未打开无头会话，大体积 Base64 自动 Vault 折叠）：支持 overview（摘要+数据岛+地标）、outline（结构大纲与 sid）、query（按 tag/id/class/text 过滤）、read_node（读取单个 sid 折叠源码）与 runtime_check（脚本错误/横向溢出/完整性体检）。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "relPath": {
+                        "type": "string",
+                        "description": "目标 .html/.htm 文档相对工作区路径"
+                    },
+                    "mode": {
+                        "type": "string",
+                        "enum": ["overview", "outline", "query", "read_node", "runtime_check"],
+                        "description": "检视模式，默认 overview"
+                    },
+                    "options": {
+                        "type": "object",
+                        "description": "可选参数：read_node 传 { sid }；query 传 { tag, id, className, textContains, bindTarget, limit }；outline 传 { limit }"
+                    }
+                },
+                "required": ["relPath"]
+            }
+        }
+    })
+}
+
+/// OpenAI function-calling schema for `html_edit`（S2 原子暂存与 DiffCard 生成）。
+pub fn html_edit_definition_json() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "html_edit",
+            "description": "在独立单文件 .html/.htm 上原子执行 HtmlUdeOp[] 批次（未改区间与脚本逐字节不变，绝不损坏内联 Base64 资产）：dryRun=true 仅试算，dryRun=false 生成待审阅 DiffCard 并返回编辑后 runtimeCheck 自检报告。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "relPath": {
+                        "type": "string",
+                        "description": "目标 .html/.htm 文档相对工作区路径"
+                    },
+                    "operations": {
+                        "type": "array",
+                        "items": { "type": "object" },
+                        "description": "HtmlUdeOp 原子操作数组（先经 html_op_catalog 确认格式）"
+                    },
+                    "expectedRevision": {
+                        "type": "integer",
+                        "description": "可选乐观锁版本号（来自 html_inspect.docRevision）"
+                    },
+                    "expectedContentHash": {
+                        "type": "string",
+                        "description": "可选乐观锁内容哈希（来自 html_inspect.contentHash）"
+                    },
+                    "dryRun": {
+                        "type": "boolean",
+                        "description": "为 true 时仅试算校验不生成 DiffCard；默认 false"
+                    }
+                },
+                "required": ["relPath", "operations"]
+            }
+        }
+    })
+}
+
+fn static_html_catalog_entries() -> Vec<Value> {
+    vec![
+        json!({ "op": "set_text", "domain": "text", "params": "{ op, sid, text }", "summary": "替换目标 sid 元素纯文本（自动转义）" }),
+        json!({ "op": "set_text_node", "domain": "text", "params": "{ op, sid, index, text }", "summary": "替换目标 sid 第 index 个直接子文本节点" }),
+        json!({ "op": "wrap_text", "domain": "text", "params": "{ op, sid, index, start, end, tag, attrs? }", "summary": "在子文本区间外包裹行内标签" }),
+        json!({ "op": "str_replace", "domain": "replace", "params": "{ op, oldText, newText, sid?, replaceAll? }", "summary": "精确源码切片替换" }),
+        json!({ "op": "replace_element", "domain": "structure", "params": "{ op, sid, html }", "summary": "替换目标 sid 元素 outerHTML" }),
+        json!({ "op": "set_inner_html", "domain": "structure", "params": "{ op, sid, html }", "summary": "替换目标 sid 元素 innerHTML" }),
+        json!({ "op": "insert_html", "domain": "structure", "params": "{ op, sid, position, html }", "summary": "在 before/after/prepend/append 插入 HTML" }),
+        json!({ "op": "remove", "domain": "structure", "params": "{ op, sid }", "summary": "删除目标 sid 元素" }),
+        json!({ "op": "move", "domain": "structure", "params": "{ op, sid, position, refSid }", "summary": "移动目标 sid 至 refSid 之前或之后" }),
+        json!({ "op": "set_attr", "domain": "style", "params": "{ op, sid, name, value }", "summary": "设置或删除（null）HTML 属性" }),
+        json!({ "op": "set_style", "domain": "style", "params": "{ op, sid, styles }", "summary": "合并或移除内联 style 属性" }),
+        json!({ "op": "set_css_token", "domain": "style", "params": "{ op, name, value }", "summary": "更新 <style> 中 CSS 变量 --token" }),
+        json!({ "op": "patch_json_island", "domain": "data", "params": "{ op, islandId, patch }", "summary": "浅合并更新 application/json 数据岛" }),
+    ]
+}
+
+/// 本地确定性执行 `html_op_catalog`。
+pub fn exec_html_op_catalog(args: &Value) -> Result<String, IpcError> {
+    let domain = args
+        .get("domain")
+        .and_then(Value::as_str)
+        .unwrap_or("all")
+        .trim()
+        .to_ascii_lowercase();
+    let valid_domains = ["all", "text", "structure", "style", "data", "replace"];
+    if !valid_domains.contains(&domain.as_str()) {
+        return Err(IpcError::new(
+            "AG_TOOL_ARG",
+            &format!("不支持的 html_op_catalog domain: {domain}"),
+            false,
+            false,
+        ));
+    }
+    let query = args
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+
+    let entries: Vec<Value> = static_html_catalog_entries()
+        .into_iter()
+        .filter(|e| {
+            let d = e.get("domain").and_then(Value::as_str).unwrap_or("");
+            if domain != "all" && d != domain {
+                return false;
+            }
+            if query.is_empty() {
+                return true;
+            }
+            e.to_string().to_ascii_lowercase().contains(&query)
+        })
+        .collect();
+
+    serde_json::to_string(&json!({
+        "version": "html-ude-catalog-v1",
+        "domain": domain,
+        "total": entries.len(),
+        "operations": entries,
+    }))
+    .map_err(|e| IpcError::new("AG_HTML_UDE_SERIALIZE_FAILED", &format!("{e}"), false, false))
+}
+
+pub fn validate_html_inspect_args(args: &Value) -> Result<(String, String), IpcError> {
+    let rel_path = args
+        .get("relPath")
+        .or_else(|| args.get("path"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| IpcError::new("AG_TOOL_ARG", "html_inspect 缺少 relPath 参数", false, false))?;
+    if !is_html_target_path(rel_path) {
+        return Err(IpcError::new(
+            "AG_TOOL_ARG",
+            &format!("html_inspect 仅支持 .html/.htm 目标，收到: {rel_path}"),
+            false,
+            false,
+        ));
+    }
+    let mode = args
+        .get("mode")
+        .and_then(Value::as_str)
+        .unwrap_or("overview")
+        .trim();
+    if !ALLOWED_HTML_INSPECT_MODES.contains(&mode) {
+        return Err(IpcError::new(
+            "AG_TOOL_ARG",
+            &format!("不支持的 html_inspect mode: {mode}"),
+            false,
+            false,
+        ));
+    }
+    Ok((rel_path.to_string(), mode.to_string()))
+}
+
+pub fn validate_html_edit_args(args: &Value) -> Result<(String, usize), IpcError> {
+    let rel_path = args
+        .get("relPath")
+        .or_else(|| args.get("path"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| IpcError::new("AG_TOOL_ARG", "html_edit 缺少 relPath 参数", false, false))?;
+    if !is_html_target_path(rel_path) {
+        return Err(IpcError::new(
+            "AG_TOOL_ARG",
+            &format!("html_edit 仅支持 .html/.htm 目标，收到: {rel_path}"),
+            false,
+            false,
+        ));
+    }
+    let ops = args
+        .get("operations")
+        .and_then(Value::as_array)
+        .filter(|a| !a.is_empty())
+        .ok_or_else(|| {
+            IpcError::new("AG_TOOL_ARG", "html_edit 必须提供非空 operations 数组", false, false)
+        })?;
+    Ok((rel_path.to_string(), ops.len()))
+}
+
+/// 执行 `html_inspect`：经 `SYS-UI-BRIDGE` 实时观测活跃/无头 `HtmlUdeSession`。
+pub async fn exec_html_inspect<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    turn_id: &str,
+    call_id: &str,
+    args: &Value,
+    cancel: Option<&AtomicBool>,
+) -> Result<String, IpcError> {
+    let (rel_path, mode) = validate_html_inspect_args(args)?;
+    let bridge_args = json!({
+        "relPath": rel_path,
+        "mode": mode,
+        "options": args.get("options").cloned().unwrap_or_else(|| json!({})),
+    });
+    let req = UiBridgeRequestV1::new(
+        call_id,
+        turn_id,
+        UiBridgeOp::HtmlUdeInspect,
+        bridge_args,
+        DEFAULT_UI_BRIDGE_TIMEOUT_MS,
+    );
+    let resp = request_frontend(app, req, cancel).await?;
+    if !resp.ok {
+        return Err(resp.error.unwrap_or_else(|| {
+            IpcError::new("AG_HTML_INSPECT_FAILED", "html_inspect 执行失败", false, false)
+        }));
+    }
+    serde_json::to_string(&resp.payload.unwrap_or(Value::Null)).map_err(|e| {
+        IpcError::new(
+            "AG_HTML_UDE_SERIALIZE_FAILED",
+            &format!("序列化 html_inspect 结果失败: {e}"),
+            false,
+            false,
+        )
+    })
+}
+
+/// 执行 `html_edit`：经 `SYS-UI-BRIDGE` 原子试算并持久化标准 `DE` `ProposalBatch` / `PendingDiff`。
+pub async fn exec_html_edit<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    turn_id: &str,
+    call_id: &str,
+    args: &Value,
+    cancel: Option<&AtomicBool>,
+) -> Result<String, IpcError> {
+    let (rel_path, op_count) = validate_html_edit_args(args)?;
+    let dry_run = args.get("dryRun").and_then(Value::as_bool).unwrap_or(false);
+    let bridge_args = json!({
+        "relPath": rel_path,
+        "operations": args.get("operations").cloned().unwrap_or_else(|| json!([])),
+        "expectedRevision": args.get("expectedRevision").cloned().unwrap_or(Value::Null),
+        "expectedContentHash": args.get("expectedContentHash").cloned().unwrap_or(Value::Null),
+        "dryRun": dry_run,
+    });
+    let req = UiBridgeRequestV1::new(
+        call_id,
+        turn_id,
+        UiBridgeOp::HtmlUdeStage,
+        bridge_args,
+        DEFAULT_UI_BRIDGE_TIMEOUT_MS,
+    );
+    let resp = request_frontend(app, req, cancel).await?;
+    if !resp.ok {
+        let diagnostic = resp.payload.unwrap_or(Value::Null);
+        let err_msg = resp
+            .error
+            .as_ref()
+            .map(|e| e.message.as_str())
+            .unwrap_or("html_edit 试算未通过");
+        return serde_json::to_string(&json!({
+            "ok": false,
+            "error": err_msg,
+            "diagnostic": diagnostic,
+        }))
+        .map_err(|e| IpcError::new("AG_HTML_UDE_SERIALIZE_FAILED", &format!("{e}"), false, false));
+    }
+
+    let staged = resp.payload.unwrap_or(Value::Null);
+    let next_source = staged
+        .get("nextSource")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let before_snippet = staged
+        .get("beforeSnippet")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let after_snippet = staged
+        .get("afterSnippet")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let needs_self_heal = staged
+        .get("needsSelfHeal")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let draft_mode = staged
+        .get("draftMode")
+        .and_then(Value::as_str)
+        .unwrap_or("current_editor");
+    let snapshot_source = staged
+        .get("snapshotSource")
+        .and_then(Value::as_str)
+        .unwrap_or("active_editor");
+
+    let mut created_diff_id: Option<String> = None;
+    let mut created_batch_id: Option<String> = None;
+    if !dry_run && !next_source.is_empty() {
+        if let Some(app_state) = app.try_state::<AppState>() {
+            if let Ok(ws) = active_ws(&app_state) {
+                let diff_id = gen_id("diff");
+                let batch_id = gen_id("batch");
+                let payload_ref = format!("pl_{diff_id}");
+                let created_at = now_millis();
+                let persisted_ops = json!({
+                    "kind": "replace_document",
+                    "payloadVersion": 2,
+                    "_projection": {
+                        "patchKind": "replace_document",
+                        "hostKind": "html_canvas",
+                        "anchor": staged.get("anchor").cloned().unwrap_or(Value::Null),
+                        "beforeText": before_snippet,
+                        "afterText": after_snippet,
+                        "locationLabel": format!("HTML-UDE 原子修改（{} 项操作）", op_count),
+                        "draftMode": draft_mode,
+                        "snapshotSource": snapshot_source,
+                        "baseSessionVersion": staged.get("baseSessionVersion").cloned().unwrap_or(Value::Null),
+                        "baseContentHash": staged.get("baseContentHash").cloned().unwrap_or(Value::Null),
+                    }
+                });
+                let proposal = ChangeProposal {
+                    origin_task: "ag_turn".to_string(),
+                    target: DocRef {
+                        workspace_id: ws.workspace_id.clone(),
+                        doc_type: "html".to_string(),
+                        rel_path: rel_path.clone(),
+                    },
+                    after_content: next_source.into_bytes(),
+                    before_snapshot: Some(before_snippet.clone()),
+                    style_ops: Some(persisted_ops.to_string()),
+                };
+                if let Ok(mut pending) = generate_diff(
+                    &proposal,
+                    &diff_id,
+                    "AG",
+                    &payload_ref,
+                    created_at,
+                    LocateResult::Located,
+                ) {
+                    pending.proposal_batch_id = batch_id.clone();
+                    pending.group_index = 1;
+                    pending.group_count = 1;
+                    let batch = ProposalBatch {
+                        proposal_batch_id: batch_id.clone(),
+                        workspace_id: ws.workspace_id,
+                        turn_id: Some(turn_id.to_string()),
+                        tool_call_id: Some(call_id.to_string()),
+                        grouping_version: 1,
+                        created_at,
+                    };
+                    if let Ok(conn) = lock_db(&app_state) {
+                        if persist_proposal_batch(
+                            &conn,
+                            &batch,
+                            &[(payload_ref, build_payload(&proposal), pending)],
+                        )
+                        .is_ok()
+                        {
+                            created_diff_id = Some(diff_id);
+                            created_batch_id = Some(batch_id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut summary = json!({
+        "ok": true,
+        "diff_id": created_diff_id,
+        "proposal_batch_id": created_batch_id,
+        "rel_path": rel_path,
+        "status": if created_diff_id.is_some() { "pending" } else if dry_run { "dry_run" } else { "staged" },
+        "prevRevision": staged.get("prevRevision").cloned().unwrap_or(Value::Null),
+        "nextRevision": staged.get("nextRevision").cloned().unwrap_or(Value::Null),
+        "nextContentHash": staged.get("nextContentHash").cloned().unwrap_or(Value::Null),
+        "appliedPatchesCount": staged.get("appliedPatchesCount").cloned().unwrap_or(Value::Null),
+        "runtimeCheck": staged.get("runtimeCheck").cloned().unwrap_or(Value::Null),
+        "needsSelfHeal": needs_self_heal,
+    });
+    if needs_self_heal {
+        summary["smAg05Hint"] = json!("编辑后 runtimeCheck 检出异常或截断，请按 SM-AG-05 立即调用 html_inspect(runtime_check) 并修正后重新提交 html_edit。");
+    }
+
+    serde_json::to_string(&summary)
+        .map_err(|e| IpcError::new("AG_HTML_UDE_SERIALIZE_FAILED", &format!("{e}"), false, false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // covers: BR-AG-DATA-018, BR-AG-STATE-006
+    #[test]
+    fn html_op_catalog_and_validators_enforce_contracts() {
+        let all_raw = exec_html_op_catalog(&json!({})).expect("all catalog");
+        let all: Value = serde_json::from_str(&all_raw).unwrap();
+        assert_eq!(all["total"].as_u64(), Some(13));
+
+        let data_raw = exec_html_op_catalog(&json!({ "domain": "data" })).expect("data catalog");
+        let data: Value = serde_json::from_str(&data_raw).unwrap();
+        assert_eq!(data["total"].as_u64(), Some(1));
+        assert_eq!(data["operations"][0]["op"], "patch_json_island");
+
+        assert!(exec_html_op_catalog(&json!({ "domain": "invalid" })).is_err());
+
+        assert_eq!(
+            validate_html_inspect_args(&json!({ "relPath": "deck/report.html" })).unwrap(),
+            ("deck/report.html".to_string(), "overview".to_string())
+        );
+        assert!(validate_html_inspect_args(&json!({ "relPath": "a.docx" })).is_err());
+        assert!(validate_html_inspect_args(&json!({ "relPath": "a.html", "mode": "bad" })).is_err());
+
+        assert!(validate_html_edit_args(&json!({ "relPath": "a.html", "operations": [] })).is_err());
+        assert_eq!(
+            validate_html_edit_args(&json!({
+                "relPath": "a.htm",
+                "operations": [{ "op": "set_text", "sid": 2, "text": "Hi" }]
+            }))
+            .unwrap(),
+            ("a.htm".to_string(), 1)
+        );
+    }
+}

@@ -47,6 +47,20 @@ pub const PACK_CRAFT_COMMON: PromptPack = PromptPack {
     content: prompts::CRAFT_MINDSET_COMMON,
 };
 
+pub const PACK_CRAFT_WORKING_MINDSET: PromptPack = PromptPack {
+    id: "craft/working_mindset",
+    dimension: PromptPackDimension::CraftDomain,
+    max_tokens: 340,
+    content: prompts::CRAFT_WORKING_MINDSET,
+};
+
+pub const PACK_CRAFT_EDITORIAL_DESIGN: PromptPack = PromptPack {
+    id: "craft/editorial_design",
+    dimension: PromptPackDimension::CraftDomain,
+    max_tokens: 720,
+    content: prompts::CRAFT_EDITORIAL_DESIGN,
+};
+
 pub const PACK_CRAFT_VISUAL_WORKBENCH: PromptPack = PromptPack {
     id: "craft/visual_workbench",
     dimension: PromptPackDimension::CraftDomain,
@@ -57,7 +71,7 @@ pub const PACK_CRAFT_VISUAL_WORKBENCH: PromptPack = PromptPack {
 pub const PACK_CRAFT_ACTION_DIRECTORY: PromptPack = PromptPack {
     id: "craft/action_directory",
     dimension: PromptPackDimension::CraftDomain,
-    max_tokens: 220,
+    max_tokens: 260,
     content: prompts::CRAFT_ACTION_DIRECTORY,
 };
 
@@ -112,6 +126,8 @@ pub const PACK_EDIT_CONTINUATION: PromptPack = PromptPack {
 
 pub const ALL_REGISTERED_PACKS: &[PromptPack] = &[
     PACK_CRAFT_COMMON,
+    PACK_CRAFT_WORKING_MINDSET,
+    PACK_CRAFT_EDITORIAL_DESIGN,
     PACK_CRAFT_VISUAL_WORKBENCH,
     PACK_CRAFT_ACTION_DIRECTORY,
     PACK_FORMAT_DOCX,
@@ -128,19 +144,33 @@ pub struct PromptPackRequest<'a> {
     pub target_format: Option<TargetCraftFormat>,
     pub edit_granularity: Option<EditGranularityV1>,
     pub craft_eligible: bool,
+    /// 跨全格式通用工作心智激活开关（非寒暄、非微改字的任务/工具回合自动生效，覆盖 DOCX/PPTX/XLSX/HTML/MD/TXT 与研究问答）。
+    pub working_mindset_eligible: bool,
     pub can_edit_target: bool,
     /// 未来扩展：按需激活的领域心智包 ID（如 `"craft/official-doc"`、`"craft/typography"`），上限 2 个。
     pub requested_domain_packs: &'a [&'a str],
 }
 
-/// 声明式解析当前回合命中的 Prompt Pack 列表（按 Craft → Format → Granularity 确定性排序）。
+/// 声明式解析当前回合命中的 Prompt Pack 列表（按 WorkingMindset → Craft → Format → Granularity 确定性排序）。
 pub fn resolve_prompt_packs(req: &PromptPackRequest<'_>) -> Vec<&'static PromptPack> {
     let mut selected: Vec<&'static PromptPack> = Vec::new();
     let is_micro = matches!(req.edit_granularity, Some(EditGranularityV1::MicroEdit));
 
+    // 跨格式通用工作心智：不绑定单一格式，非微改字的任务回合统一生效
+    if req.working_mindset_eligible && !is_micro {
+        selected.push(&PACK_CRAFT_WORKING_MINDSET);
+    }
+
     if req.craft_eligible {
         selected.push(&PACK_CRAFT_COMMON);
         if !is_micro {
+            // 流式文档审美与排版心智（单模块解耦：仅服务 DOCX / Markdown 建档与排版，不污染 HTML / 表格 / 幻灯片）
+            if matches!(
+                req.target_format,
+                Some(TargetCraftFormat::Docx | TargetCraftFormat::Markdown) | None
+            ) {
+                selected.push(&PACK_CRAFT_EDITORIAL_DESIGN);
+            }
             selected.push(&PACK_CRAFT_VISUAL_WORKBENCH);
             selected.push(&PACK_CRAFT_ACTION_DIRECTORY);
             // 维度 A：格式操作包（互斥单选）
@@ -224,11 +254,12 @@ mod tests {
                 SINGLE_PACK_MAX_TOKENS
             );
         }
-        // 最重组合：DOCX + StructuralRefactor + Craft
+        // 最重组合：DOCX + StructuralRefactor + WorkingMindset + EditorialDesign + Craft
         let heavy = resolve_prompt_packs(&PromptPackRequest {
             target_format: Some(TargetCraftFormat::Docx),
             edit_granularity: Some(EditGranularityV1::StructuralRefactor),
             craft_eligible: true,
+            working_mindset_eligible: true,
             can_edit_target: true,
             requested_domain_packs: &[],
         });
@@ -237,6 +268,60 @@ mod tests {
             total_tokens <= ASSEMBLED_PACKS_MAX_TOKENS,
             "最重 Pack 组合 ({total_tokens} tok) 超出上限 {ASSEMBLED_PACKS_MAX_TOKENS} tok"
         );
+    }
+
+    /// 护栏 5：工作心智全格式共享、文档排版心智单模块隔离（HTML/微改字不误注入）。
+    #[test]
+    fn guardrail_5_working_mindset_shared_and_editorial_design_scoped() {
+        // 1. 纯研究/跨格式任务（非编辑态）：注入 working_mindset，不注入 editorial_design
+        let research = resolve_prompt_packs(&PromptPackRequest {
+            target_format: None,
+            edit_granularity: None,
+            craft_eligible: false,
+            working_mindset_eligible: true,
+            can_edit_target: false,
+            requested_domain_packs: &[],
+        });
+        assert!(research.iter().any(|p| p.id == "craft/working_mindset"));
+        assert!(!research.iter().any(|p| p.id == "craft/editorial_design"));
+
+        // 2. HTML 独立页：注入 working_mindset + format/html，不注入文档流式 editorial_design
+        let html = resolve_prompt_packs(&PromptPackRequest {
+            target_format: Some(TargetCraftFormat::Html),
+            edit_granularity: Some(EditGranularityV1::StructuralRefactor),
+            craft_eligible: true,
+            working_mindset_eligible: true,
+            can_edit_target: true,
+            requested_domain_packs: &[],
+        });
+        assert!(html.iter().any(|p| p.id == "craft/working_mindset"));
+        assert!(html.iter().any(|p| p.id == "format/html"));
+        assert!(!html.iter().any(|p| p.id == "craft/editorial_design"));
+
+        // 3. DOCX 结构排版：同时注入 working_mindset + editorial_design + format/docx
+        let docx = resolve_prompt_packs(&PromptPackRequest {
+            target_format: Some(TargetCraftFormat::Docx),
+            edit_granularity: Some(EditGranularityV1::StructuralRefactor),
+            craft_eligible: true,
+            working_mindset_eligible: true,
+            can_edit_target: true,
+            requested_domain_packs: &[],
+        });
+        assert!(docx.iter().any(|p| p.id == "craft/working_mindset"));
+        assert!(docx.iter().any(|p| p.id == "craft/editorial_design"));
+        assert!(docx.iter().any(|p| p.id == "format/docx"));
+
+        // 4. MicroEdit 微改字：跳过 working_mindset 与 editorial_design，保持极速低噪
+        let micro = resolve_prompt_packs(&PromptPackRequest {
+            target_format: Some(TargetCraftFormat::Docx),
+            edit_granularity: Some(EditGranularityV1::MicroEdit),
+            craft_eligible: true,
+            working_mindset_eligible: true,
+            can_edit_target: true,
+            requested_domain_packs: &[],
+        });
+        assert!(!micro.iter().any(|p| p.id == "craft/working_mindset"));
+        assert!(!micro.iter().any(|p| p.id == "craft/editorial_design"));
     }
 
     /// 护栏 2：KV-Cache 前缀不变性门禁 — 切换 .md / .docx 或表格/图片状态时，L0 与 L1 (tools[]) 哈希 100% 不变。

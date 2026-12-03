@@ -43,6 +43,10 @@ pub const DOCUMENT_EDIT_CONTINUATION_INSTRUCTIONS: &str =
     include_str!("../../resources/prompts/edit/continuation.md");
 
 pub const CRAFT_MINDSET_COMMON: &str = include_str!("../../resources/prompts/craft/common.md");
+pub const CRAFT_WORKING_MINDSET: &str =
+    include_str!("../../resources/prompts/craft/working_mindset.md");
+pub const CRAFT_EDITORIAL_DESIGN: &str =
+    include_str!("../../resources/prompts/craft/editorial_design.md");
 pub const CRAFT_MINDSET_DOCX: &str = include_str!("../../resources/prompts/format/docx.md");
 pub const CRAFT_MINDSET_HTML: &str = include_str!("../../resources/prompts/format/html.md");
 pub const CRAFT_MINDSET_MARKDOWN: &str = include_str!("../../resources/prompts/format/markdown.md");

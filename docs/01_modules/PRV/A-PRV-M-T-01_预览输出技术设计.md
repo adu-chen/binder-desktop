@@ -188,10 +188,22 @@ rule_id: BR-PRV-DATA-004
 主链路: PRV-VIEW
 域: DATA
 -->
-prv.open_html_preview 基于活动工作区内已存在的 HTML 文件建立隔离会话，保持相对资源基准。经 ED 投影的 HTML 字节只在内存中作为入口响应，限制体积，子资源沿用 BR-PRV-DATA-003。独立 HTML 在 macOS 根据解析所得的脚本元素自动运行，内联脚本按 SHA-256 摘要授权，本地脚本限本次预览目录。纯 CSS 文档使用空 sandbox。禁止同源权限、联网连接、表单、子框架、Worker 与设备授权。其余平台返回静态预览。停止、重载及关闭会话释放旧资源。
+`prv.open_html_preview` 基于活动工作区内已存在的 HTML 文件建立隔离会话，保持相对资源基准并执行来源信任分级：未在工作区信任清单命中当前 `sha256` 摘要的外部或已篡改 HTML（`Untrusted`）默认强制下发空 `sandbox=""` 与零外联静态安全 CSP（完全禁止脚本执行、同源访问、外网请求、表单提交、弹窗与顶层导航），同时保留静态画布检视与编辑能力；受控工作区产物或经用户显式授权的会话（`Trusted` / `trustMode="sandboxed"`）仅开放 `sandbox="allow-scripts"`（严禁 `allow-same-origin`），内联脚本按 SHA-256 摘要授权，本地相对子资源沿用 `BR-PRV-DATA-003` 且体积受 16MB 硬上限约束，远程外链脚本与一切 `connect-src` 外联一律硬阻断。打开时核验 `</html>` 闭合与可选完整性摘要，异常显式告警。内存预览拷贝注入的探针通过绑定 `parseMapVersion` 的白名单 `postMessage` 上报节点几何、运行态异常、横向溢出与校验断言；停止、超时熔断、重载及关闭会话立即释放旧资源；打印与静态导出冻结当前帧与数据状态按定宽画布输出。
 
 <!-- REQ_MAP
 req_id: REQ-PRV-007
+target_type: RULE
+target_id: BR-PRV-DATA-004
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-PRV-008
+target_type: CHAIN
+target_id: PRV-VIEW
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-PRV-008
 target_type: RULE
 target_id: BR-PRV-DATA-004
 status: mapped
@@ -212,6 +224,7 @@ status: mapped
 | 2026-11-09 | v1.8 | DOCX-NATIVE-ALIGNMENT-01：更正 v1.6 偏离（原生 `.docx` 严格保持只读预览，`DocxPreview` 工具栏通过 `[创建编辑草稿 / 打开编辑草稿]` 调用 `doc.create_draft(overwrite=false)` 转入 EditDraft 后进 ED）；将 `genoffice` 依赖路径锚定入库 `packages/genoffice/`；补充 `(relPath, fileSize, mtimeMs)` 解析缓存、大 DOCX 上限保护与 `fontSubstitutions` 提示；清理 `§5`/`§9` 遗留外部转换后备表述。 |
 | 2026-11-12 | v1.9 | ED-X-D-01：预览工具栏改为只读查看，移除导出/打印；原生 DOCX 草稿入口过渡保留，文件树/标签页覆盖后移除；输出/打印改走独立流程。 |
 | 2026-11-13 | v2.0 | 编辑输出扩展：DOCX/HTML/Markdown/TXT 互转（DOCX 为保真中介），HTML 先取 body；PDF 走系统打印“存储为 PDF”。预览边界不变。 |
+| 2026-12-02 | v2.1 | HTML-UDE G2：演进 `BR-PRV-DATA-004` 并映射 `REQ-PRV-008`，确立外部 HTML 默认空 `sandbox=""` 零信任静态安全态、截断/摘要核验、版本化探针通信边界与定宽静态定格打印。 |
 
 | 2026-11-10 | layout-v1 | 人类确认统一页面语义/布局替换合同、运行状态及新旧交接验收 |
 

@@ -2,9 +2,8 @@
 
 use crate::*;
 
-/// 路由 `prv.preview`：docx/Excel/PPT 经 DOC 预览链出只读 PDF（缓存落盘，X-SEQ-004 产物复用），
-/// 返回缓存文件绝对路径并逐文件授权 asset 协议（最小暴露，同 prv.media_src 纪律；守界 X-FORBID-004）。
-/// 前端以 convertFileSrc 生成 asset URL 交由 iframe 加载，不再回传 PDF 字节（PRV-PREVIEW-OPT-01）。
+/// 路由 `prv.preview`：为工作区内原生 `.pdf` 文件逐文件授权 asset 协议并返回绝对路径（守界 X-FORBID-004）。
+/// 前端以 convertFileSrc 生成 asset URL 交由预览器加载；DOCX/XLSX/PPTX 由前端原生引擎直接渲染。
 pub(crate) fn route_preview(
     request: &CommandRequest,
     state: &AppState,
@@ -319,6 +318,201 @@ pub(crate) fn route_open_component(
     )
 }
 
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct HtmlTrustManifest {
+    #[serde(default)]
+    trusted_sha256: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct HtmlIntegrityReport {
+    pub(crate) ok: bool,
+    pub(crate) truncated: bool,
+    pub(crate) digest_mismatch: bool,
+    pub(crate) disk_sha256: String,
+}
+
+fn normalize_html_rel_path(rel_path: &str) -> String {
+    rel_path.replace('\\', "/").trim_start_matches('/').to_string()
+}
+
+fn sha256_hex_bytes(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    let mut hex = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    hex
+}
+
+fn html_trust_manifest_path(workspace_root: &Path) -> PathBuf {
+    workspace_root.join(".binder").join("html_trust.json")
+}
+
+fn load_html_trust_manifest(workspace_root: &Path) -> HtmlTrustManifest {
+    let path = html_trust_manifest_path(workspace_root);
+    let Ok(bytes) = std::fs::read(path) else {
+        return HtmlTrustManifest::default();
+    };
+    serde_json::from_slice(&bytes).unwrap_or_default()
+}
+
+fn save_html_trust_manifest(
+    workspace_root: &Path,
+    manifest: &HtmlTrustManifest,
+) -> Result<(), IpcError> {
+    let dir = workspace_root.join(".binder");
+    std::fs::create_dir_all(&dir).map_err(|e| component_error(&format!("创建 HTML 信任目录失败: {e}")))?;
+    let bytes = serde_json::to_vec_pretty(manifest)
+        .map_err(|e| component_error(&format!("序列化 HTML 信任清单失败: {e}")))?;
+    std::fs::write(html_trust_manifest_path(workspace_root), bytes)
+        .map_err(|e| component_error(&format!("写入 HTML 信任清单失败: {e}")))
+}
+
+fn read_bounded_html_file(entry: &Path) -> Result<Vec<u8>, IpcError> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(entry)
+        .map_err(|_| component_error("读取 HTML 原文件失败"))?
+        .take(MAX_COMPONENT_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| component_error("读取 HTML 原文件失败"))?;
+    if bytes.len() as u64 > MAX_COMPONENT_FILE_BYTES {
+        return Err(component_error("HTML 文件超出 16MB 安全预览上限"));
+    }
+    Ok(bytes)
+}
+
+/// 核验独立 HTML 是否缺少末尾 `</html>` 闭合，或携带不匹配的 `<meta name="binder-integrity" content="sha256:...">`。
+pub(crate) fn inspect_html_integrity(bytes: &[u8]) -> HtmlIntegrityReport {
+    let disk_sha256 = sha256_hex_bytes(bytes);
+    let text = String::from_utf8_lossy(bytes);
+    let lower = text.to_ascii_lowercase();
+    let has_html_open = lower.contains("<html");
+    let truncated = has_html_open && !lower.contains("</html>");
+
+    let mut digest_mismatch = false;
+    if let Some(meta_pos) = lower.find("name=\"binder-integrity\"").or_else(|| lower.find("name='binder-integrity'")) {
+        let tag_start = lower[..meta_pos].rfind('<').unwrap_or(meta_pos);
+        let tag_end = lower[meta_pos..].find('>').map(|i| meta_pos + i + 1).unwrap_or(text.len());
+        let tag_slice = &text[tag_start..tag_end];
+        let tag_lower = tag_slice.to_ascii_lowercase();
+        if let Some(prefix_idx) = tag_lower.find("sha256:") {
+            let hash_start = prefix_idx + "sha256:".len();
+            let declared: String = tag_slice[hash_start..]
+                .chars()
+                .take_while(|c| c.is_ascii_hexdigit())
+                .collect();
+            if declared.len() == 64 {
+                let abs_hash_start = tag_start + hash_start;
+                let abs_hash_end = abs_hash_start + 64;
+                let mut normalized = Vec::with_capacity(bytes.len());
+                normalized.extend_from_slice(&text.as_bytes()[..abs_hash_start]);
+                normalized.extend_from_slice(&[b'0'; 64]);
+                normalized.extend_from_slice(&text.as_bytes()[abs_hash_end..]);
+                let expected = sha256_hex_bytes(&normalized);
+                digest_mismatch = !declared.eq_ignore_ascii_case(&expected);
+            } else {
+                digest_mismatch = true;
+            }
+        }
+    }
+
+    HtmlIntegrityReport {
+        ok: !truncated && !digest_mismatch,
+        truncated,
+        digest_mismatch,
+        disk_sha256,
+    }
+}
+
+pub(crate) fn is_html_trusted_in_workspace(
+    workspace_root: &Path,
+    rel_path: &str,
+    disk_bytes: &[u8],
+) -> (bool, HtmlIntegrityReport) {
+    let integrity = inspect_html_integrity(disk_bytes);
+    if !integrity.ok {
+        return (false, integrity);
+    }
+    if disk_bytes.is_empty() {
+        return (true, integrity);
+    }
+    let norm = normalize_html_rel_path(rel_path);
+    let manifest = load_html_trust_manifest(workspace_root);
+    let trusted = manifest
+        .trusted_sha256
+        .get(&norm)
+        .is_some_and(|recorded| recorded.eq_ignore_ascii_case(&integrity.disk_sha256));
+    (trusted, integrity)
+}
+
+pub(crate) fn set_html_trust_in_workspace(
+    workspace_root: &Path,
+    rel_path: &str,
+    abs_path: &Path,
+    trusted: bool,
+) -> Result<(bool, HtmlIntegrityReport), IpcError> {
+    let bytes = read_bounded_html_file(abs_path)?;
+    let integrity = inspect_html_integrity(&bytes);
+    let norm = normalize_html_rel_path(rel_path);
+    let mut manifest = load_html_trust_manifest(workspace_root);
+    if trusted {
+        if integrity.truncated || integrity.digest_mismatch {
+            return Err(component_error("HTML 文件疑似被截断或完整性摘要不匹配，拒绝授予脚本执行信任"));
+        }
+        manifest.trusted_sha256.insert(norm, integrity.disk_sha256.clone());
+        save_html_trust_manifest(workspace_root, &manifest)?;
+        Ok((true, integrity))
+    } else {
+        manifest.trusted_sha256.remove(&norm);
+        save_html_trust_manifest(workspace_root, &manifest)?;
+        Ok((false, integrity))
+    }
+}
+
+/**
+ * @GOV
+ * codes: BR-PRV-DATA-004-IO-PRV-PRV-VIEW-018
+ * type: IO
+ * chain: PRV-VIEW
+ * rules: BR-PRV-DATA-004
+ * boundary: in=WorkspaceHtmlRelPathAndTrustDecision | out=UpdatedWorkspaceHtmlTrustStateOrIntegrityError
+ */
+pub(crate) fn route_set_html_trust(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let (workspace, path) = resolve_active(state, &rel_path)?;
+    let workspace_root = Path::new(&workspace.root_path)
+        .canonicalize()
+        .map_err(|_| component_error("无法读取工作区"))?;
+    let entry = path
+        .canonicalize()
+        .ok()
+        .filter(|p| p.starts_with(&workspace_root) && p.is_file())
+        .ok_or_else(|| component_error("找不到 HTML 文件"))?;
+    let ext = entry.extension().and_then(|e| e.to_str()).unwrap_or_default();
+    if !ext.eq_ignore_ascii_case("html") && !ext.eq_ignore_ascii_case("htm") {
+        return Err(component_error("仅支持对 .html/.htm 文件设置沙箱信任状态"));
+    }
+    let trusted = request
+        .params
+        .get("trusted")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let (now_trusted, integrity) =
+        set_html_trust_in_workspace(&workspace_root, &rel_path, &entry, trusted)?;
+    Ok(serde_json::json!({
+        "relPath": normalize_html_rel_path(&rel_path),
+        "trustState": if now_trusted { "trusted" } else { "untrusted" },
+        "integrity": integrity,
+    }))
+}
+
 /**
  * @GOV
  * codes: BR-PRV-DATA-003-IO-PRV-PRV-VIEW-017, BR-PRV-DATA-004-IO-PRV-PRV-VIEW-017
@@ -345,7 +539,15 @@ pub(crate) fn route_open_html_preview(
         _ => return Err(component_error("HTML 预览内容无效或超出大小限制")),
     };
     let hashes = html_script_hashes(&request.params)?;
-    create_component_session(
+    let entry = path
+        .canonicalize()
+        .ok()
+        .filter(|p| p.starts_with(&workspace_root) && p.is_file())
+        .ok_or_else(|| component_error("找不到组件 HTML 文件"))?;
+    let disk_bytes = read_bounded_html_file(&entry)?;
+    let (trusted, integrity) = is_html_trusted_in_workspace(&workspace_root, &rel_path, &disk_bytes);
+
+    let mut response = create_component_session_with_trust(
         sessions,
         workspace.workspace_id,
         &workspace_root,
@@ -353,7 +555,11 @@ pub(crate) fn route_open_html_preview(
         request,
         Some(hashes),
         source,
-    )
+        trusted,
+    )?;
+    response["trustState"] = serde_json::json!(if trusted { "trusted" } else { "untrusted" });
+    response["integrity"] = serde_json::json!(integrity);
+    Ok(response)
 }
 
 // Accept only SHA-256 base64 digests as CSP tokens from the editor's parsed script list.
@@ -377,6 +583,29 @@ fn create_component_session(
     request: &CommandRequest,
     inline_hashes: Option<Vec<String>>,
     preview_html: Option<Arc<[u8]>>,
+) -> Result<serde_json::Value, IpcError> {
+    create_component_session_with_trust(
+        sessions,
+        workspace_id,
+        workspace_root,
+        path,
+        request,
+        inline_hashes,
+        preview_html,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn create_component_session_with_trust(
+    sessions: &ComponentSessions,
+    workspace_id: String,
+    workspace_root: &Path,
+    path: &Path,
+    request: &CommandRequest,
+    inline_hashes: Option<Vec<String>>,
+    preview_html: Option<Arc<[u8]>>,
+    trusted_origin: bool,
 ) -> Result<serde_json::Value, IpcError> {
     let root = path
         .parent()
@@ -418,8 +647,16 @@ fn create_component_session(
     let standalone = inline_hashes.is_some();
     let requested = request.params.get(if standalone { "hasScript" } else { "scripts" })
         .and_then(|flag| flag.as_bool()).unwrap_or(false);
-    let scripts = requested && (!standalone || cfg!(target_os = "macos"));
-    let script_status = if scripts { "enabled" } else if requested { "unsupported" } else { "static" };
+    // 零信任门禁：独立 HTML 未命中工作区信任清单（外部未知来源或被篡改）时，强制降级为静态零脚本态。
+    let allowed_by_trust = !standalone || trusted_origin;
+    let scripts = requested && allowed_by_trust && (!standalone || cfg!(target_os = "macos"));
+    let script_status = if scripts {
+        "enabled"
+    } else if requested && allowed_by_trust {
+        "unsupported"
+    } else {
+        "static"
+    };
     active.insert(
         id,
         ComponentSession {
@@ -549,7 +786,7 @@ pub(crate) fn serve_component(
         (true, None) => format!("{origin} 'unsafe-inline'"),
     };
     let csp = format!(
-        "default-src 'none'; script-src {script_sources}; style-src {origin} 'unsafe-inline'; img-src {origin} data:; font-src {origin}; form-action 'none'; base-uri 'none'; frame-src 'none'; connect-src 'none'; worker-src 'none'; object-src 'none'"
+        "default-src 'none'; script-src {script_sources}; style-src {origin} 'unsafe-inline'; img-src {origin} data: blob:; font-src {origin} data:; media-src {origin} data: blob:; form-action 'none'; base-uri 'none'; frame-src 'none'; connect-src 'none'; worker-src 'none'; object-src 'none'"
     );
     Response::builder()
         .header("Content-Type", mime)
@@ -651,5 +888,63 @@ mod embedded_component_tests {
         sessions.0.lock().unwrap().insert(id, session);
         sessions.clear();
         assert!(sessions.0.lock().unwrap().is_empty());
+    }
+
+    // covers: BR-PRV-DATA-004
+    #[test]
+    fn html_zero_trust_defaults_external_to_static_and_invalidates_on_tamper() {
+        let dir = std::env::temp_dir().join(format!("binder-html-trust-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let html_path = dir.join("external.html");
+        let raw_html = b"<!DOCTYPE html><html><head></head><body><h1>Ext</h1><script>alert(1)</script></body></html>";
+        std::fs::write(&html_path, raw_html).unwrap();
+
+        let (trusted0, integrity0) =
+            is_html_trusted_in_workspace(&dir, "external.html", raw_html);
+        assert!(!trusted0, "external HTML must default to untrusted");
+        assert!(integrity0.ok && !integrity0.truncated && !integrity0.digest_mismatch);
+
+        let sessions = ComponentSessions::default();
+        let req = CommandRequest {
+            command: "prv.open_html_preview".to_string(),
+            correlation_id: "c1".to_string(),
+            params: serde_json::json!({ "hasScript": true }),
+        };
+        let ws_root = dir.canonicalize().unwrap();
+        let untrusted_resp = create_component_session_with_trust(
+            &sessions,
+            "ws1".to_string(),
+            &ws_root,
+            &html_path,
+            &req,
+            Some(vec![]),
+            None,
+            trusted0,
+        )
+        .unwrap();
+        assert_eq!(untrusted_resp["scriptStatus"], "static");
+
+        // Explicitly grant trust to current SHA-256
+        let (granted, _) =
+            set_html_trust_in_workspace(&ws_root, "external.html", &html_path, true).unwrap();
+        assert!(granted);
+        let (trusted1, _) = is_html_trusted_in_workspace(&ws_root, "external.html", raw_html);
+        assert!(trusted1);
+
+        // External tamper changes bytes -> trust automatically revoked!
+        let tampered = b"<!DOCTYPE html><html><body><h1>Tampered</h1><script>evil()</script></body></html>";
+        std::fs::write(&html_path, tampered).unwrap();
+        let (trusted_after_tamper, _) =
+            is_html_trusted_in_workspace(&ws_root, "external.html", tampered);
+        assert!(!trusted_after_tamper);
+
+        // Truncated HTML (missing </html>) is flagged and refused trust grant
+        let truncated = b"<!DOCTYPE html><html><body><h1>Cut off";
+        std::fs::write(&html_path, truncated).unwrap();
+        let (_, trunc_rep) = is_html_trusted_in_workspace(&ws_root, "external.html", truncated);
+        assert!(trunc_rep.truncated && !trunc_rep.ok);
+        assert!(set_html_trust_in_workspace(&ws_root, "external.html", &html_path, true).is_err());
+
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

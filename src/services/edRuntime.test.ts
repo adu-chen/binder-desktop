@@ -67,7 +67,6 @@ import {
   saveDocument,
   saveMarkdownDocument,
 } from "./edService";
-import { getDocProjection } from "./docService";
 import { edStore } from "../store/edStore";
 import { deStore } from "../store/deStore";
 import { wsStore } from "../store/wsStore";
@@ -933,7 +932,6 @@ describe("versioned page metadata recovery and saved provenance",()=>{
     await openDocument(path);
     expect(getDocxV2Session(path)?.baseBytes.byteLength).toBeGreaterThan(0);
     expect(await saveDocxDocument("<p>段落A</p>")).toEqual({ ok: true });
-    expect(getDocProjection(path)).toBeNull();
 
     // Clean (dirty: false) BDocx snapshot re-reads disk via doc.open_ooxml_package on restart and populates v2SessionStore.
     clearDocxV2Session(path);
@@ -1747,6 +1745,335 @@ describe("DOCX 2.0 Block ID 跨会话继承（w14:paraId + customXml/binder-anch
       clearAllPptxV2Sessions();
       clearAllXlsxV2Sessions();
     }
+  });
+});
+
+describe("HTML-UDE 独立 HTML 引擎底座（WP-HTML-UDE-FOUNDATION-01）", () => {
+  // covers: BR-ED-DATA-010
+  it("Vault 大资产折叠/展开 100% 字节级往返无损，并拦截悬空 binder-vault://blob/ 句柄", async () => {
+    const { foldHtmlVault, unfoldHtmlVault } = await import("../htmlUde");
+    const bigPayload = "A".repeat(2600);
+    const dataUrl = `data:image/png;base64,${bigPayload}`;
+    const rawHtml = `<!doctype html><html><body><h1>报告</h1><img id="hero" src="${dataUrl}" alt="cover" /></body></html>`;
+
+    const folded = foldHtmlVault(rawHtml);
+    expect(folded.entries.size).toBe(1);
+    expect(folded.foldedSource).toContain("binder-vault://blob/asset_001");
+    expect(folded.foldedSource).not.toContain(bigPayload);
+
+    const unfolded = unfoldHtmlVault(folded.foldedSource, folded);
+    expect(unfolded).toBe(rawHtml);
+
+    expect(() => unfoldHtmlVault('<img src="binder-vault://blob/asset_999" />', folded)).toThrow(
+      /UNRESOLVED_VAULT_TOKEN/,
+    );
+  });
+
+  // covers: BR-ED-DATA-010
+  it("ParseMap 源码切片定位与原子 HtmlUdeOp 不重写未改动区注释与脚本", async () => {
+    const { buildHtmlParseMap, executeHtmlUdeOperations } = await import("../htmlUde");
+    const source = [
+      "<!doctype html>",
+      "<html>",
+      "<head>",
+      "  <!-- 保留头部注释 -->",
+      "  <style>:root { --accent: #2563eb; }</style>",
+      "</head>",
+      "<body>",
+      '  <h1 id="doc-title" data-theme="light">季度经营简报</h1>',
+      '  <script id="metrics" type="application/json">{"revenue":120,"growth":"15%"}</script>',
+      "  <script>window.__keep = () => 42;</script>",
+      "</body>",
+      "</html>",
+    ].join("\n");
+
+    const map = buildHtmlParseMap(source, 1);
+    const titleNode = map.elements.find((n) => n.idAttr === "doc-title");
+    const dataNode = map.elements.find((n) => n.idAttr === "metrics");
+    expect(titleNode).toBeDefined();
+    expect(dataNode).toBeDefined();
+
+    const applied = executeHtmlUdeOperations(source, map, 1, {
+      operations: [
+        { op: "set_text", sid: titleNode!.sid, text: "年度经营总览" },
+        { op: "set_attr", sid: titleNode!.sid, name: "data-theme", value: "dark" },
+        { op: "set_css_token", name: "--accent", value: "#0f766e" },
+        { op: "patch_json_island", islandId: "metrics", patch: { revenue: 185 } },
+      ],
+    });
+    expect(applied.ok).toBe(true);
+    expect(applied.nextSource).toContain("<!-- 保留头部注释 -->");
+    expect(applied.nextSource).toContain("window.__keep = () => 42;");
+    expect(applied.nextSource).toContain("--accent: #0f766e");
+    expect(applied.nextSource).toContain('data-theme="dark">年度经营总览</h1>');
+    expect(applied.nextSource).toContain('"revenue": 185');
+  });
+
+  // covers: BR-ED-DATA-010, BR-CORE-STATE-001
+  it("openDocument/saveDocument 出站守卫自动剥离检视属性、阻断悬空 Vault 占位符，并在放弃会话时释放内存", async () => {
+    const { openDocument, saveDocument, discardDocumentSession } = await import("./edService");
+    const { getHtmlUdeSession, unfoldHtmlVault, clearAllHtmlUdeSessions } = await import("../htmlUde");
+
+    try {
+      const bigBase64 = "B".repeat(2500);
+      const diskHtml = `<!doctype html><html><body><p>正文</p><img src="data:image/webp;base64,${bigBase64}"></body></html>`;
+      invokeMock.mockImplementation((_cmd, args) => {
+        const req = (args as { request: { command: string; params?: { content?: string } } }).request;
+        if (req.command === "ws.read_doc") {
+          return Promise.resolve(ok({ content: diskHtml, baseline: "b1" }));
+        }
+        if (req.command === "ws.save_doc") {
+          return Promise.resolve(ok({ baseline: "b2" }));
+        }
+        return Promise.resolve(ok({}));
+      });
+
+      await openDocument("deck/report.html");
+      const ude = getHtmlUdeSession("deck/report.html");
+      expect(ude).not.toBeNull();
+      expect(ude!.vault.entries.size).toBe(1);
+      expect(ude!.vault.foldedSource).toContain("binder-vault://blob/asset_001");
+
+      // 在折叠源码上编辑标题后经 unfoldHtmlVault + saveDocument 保存，写盘必须还原完整单文件 HTML 且剥离临时 data-binder-sid
+      const editedFolded = ude!.vault.foldedSource.replace("<p>正文</p>", '<p data-binder-sid="4">已更新正文</p>');
+      const restoredForSave = unfoldHtmlVault(editedFolded, ude!.vault);
+      const saveOk = await saveDocument(restoredForSave);
+      expect(saveOk.ok).toBe(true);
+      const saveCall = invokeMock.mock.calls.find(
+        ([, a]) => (a as { request: { command: string } }).request.command === "ws.save_doc",
+      );
+      const writtenContent = (saveCall?.[1] as { request: { params: { content: string } } }).request.params.content;
+      expect(writtenContent).not.toContain("binder-vault://");
+      expect(writtenContent).not.toContain("data-binder-sid=");
+      expect(writtenContent).toContain("<p>已更新正文</p>");
+      expect(writtenContent).toContain(`data:image/webp;base64,${bigBase64}`);
+
+      // 若混入未展开的 binder-vault://blob/ 句柄，saveDocument 出站守卫必须拒绝写盘
+      const saveBad = await saveDocument(`${editedFolded}`);
+      expect(saveBad.ok).toBe(false);
+      if (!saveBad.ok) {
+        expect(saveBad.message).toContain("UNRESOLVED_VAULT_TOKEN");
+      }
+
+      await discardDocumentSession("deck/report.html");
+      expect(getHtmlUdeSession("deck/report.html")).toBeNull();
+    } finally {
+      clearAllHtmlUdeSessions();
+    }
+  });
+
+  // covers: BR-ED-DATA-010, BR-PRV-DATA-004
+  it("WP-HTML-UDE-CANVAS-02：预览探针注入仅作用于内存拷贝、postMessage 严格围栏校验、定格打印剥离脚本并冻结动画", async () => {
+    const {
+      buildHtmlParseMap,
+      injectHtmlPreviewProbe,
+      parseProbeMessage,
+      buildStaticProbeReport,
+      buildFrozenPrintHtml,
+    } = await import("../htmlUde");
+    const source =
+      '<!doctype html><html><head><style>@keyframes spin{to{transform:rotate(360deg)}}</style></head><body><h1 id="t">演示标题</h1><script>window.run=1</script></body></html>';
+    const map = buildHtmlParseMap(source, 3);
+
+    // 1. 静态未授信模式仅注入样式与 data-binder-sid，严禁注入探针脚本
+    const staticCopy = injectHtmlPreviewProbe(source, map, {
+      mode: "inspect",
+      canvasWidth: 1120,
+      includeScript: false,
+    });
+    expect(staticCopy).toContain('data-binder-sid="');
+    expect(staticCopy).not.toContain('data-binder-probe="1"');
+    expect(source).not.toContain("data-binder-sid=");
+
+    // 2. 授信沙箱模式注入版本化探针脚本，且 parseProbeMessage 严格拦截错版本/非法类型
+    const sandboxCopy = injectHtmlPreviewProbe(source, map, {
+      mode: "inspect",
+      canvasWidth: 1120,
+      includeScript: true,
+    });
+    expect(sandboxCopy).toContain('data-binder-probe="1"');
+    expect(sandboxCopy).toContain("var V=3;");
+    expect(parseProbeMessage({ type: "binder-html:select", v: 3, sid: 4, tag: "h1", text: "演示标题" }, 3)).toEqual({
+      type: "binder-html:select",
+      v: 3,
+      sid: 4,
+      tag: "h1",
+      text: "演示标题",
+    });
+    expect(parseProbeMessage({ type: "binder-html:select", v: 2, sid: 4, tag: "h1" }, 3)).toBeNull();
+    expect(parseProbeMessage({ type: "binder-html:evil", v: 3, sid: 4 }, 3)).toBeNull();
+
+    // 3. 静态体检识别截断 HTML，完整 HTML 通过
+    expect(buildStaticProbeReport(source, map, 1120).ok).toBe(true);
+    const truncated = "<!doctype html><html><body><p>未闭合";
+    expect(buildStaticProbeReport(truncated, buildHtmlParseMap(truncated, 1), 840).ok).toBe(false);
+
+    // 4. 定格打印快照强制剥离所有 <script> 与临时 data-binder-sid，并注入定宽版心与动画暂停样式
+    const frozen = buildFrozenPrintHtml(sandboxCopy, { canvasWidth: 1120, title: "季度简报" });
+    expect(frozen).not.toContain("<script");
+    expect(frozen).not.toContain("data-binder-sid=");
+    expect(frozen).toContain("animation-play-state: paused !important");
+    expect(frozen).toContain("max-width: 1120px !important");
+  });
+
+  // covers: BR-ED-DATA-010, BR-AG-DATA-018, BR-AG-STATE-006
+  it("WP-HTML-UDE-AGENT-03：UiAgentBridge 支持未打开 HTML 无头 html_ude_inspect（Vault 折叠）与 html_ude_stage 原子试算", async () => {
+    const { getHtmlOpCatalog } = await import("./edHtmlUdeBridge");
+    const { executeUiBridgeRequest } = await import("./uiAgentBridge");
+    const { clearAllHtmlUdeSessions } = await import("../htmlUde");
+    const { discardDocumentSession } = await import("./edService");
+
+    // 1. 算子目录按域与关键词查询
+    expect(getHtmlOpCatalog("all").total).toBe(13);
+    expect(getHtmlOpCatalog("data").operations[0]?.op).toBe("patch_json_island");
+    expect(getHtmlOpCatalog("all", "css").operations.some((o) => o.op === "set_css_token")).toBe(true);
+
+    const bigImg = "C".repeat(2600);
+    const rawHtml = [
+      "<!doctype html>",
+      "<html>",
+      "<head><style>:root { --brand: #1d4ed8; }</style></head>",
+      "<body>",
+      "  <!-- 保持原注释 -->",
+      '  <h1 id="title">原季度报告</h1>',
+      `  <img id="cover" src="data:image/png;base64,${bigImg}" />`,
+      '  <script id="kpi" type="application/json">{"sales":100}</script>',
+      "  <script>window.__untouched = true;</script>",
+      "</body>",
+      "</html>",
+    ].join("\n");
+
+    invokeMock.mockImplementation((_cmd, args) => {
+      const req = (args as { request: { command: string } }).request;
+      if (req.command === "ws.read_doc") {
+        return Promise.resolve(ok({ content: rawHtml, baseline: "h-b1" }));
+      }
+      return Promise.resolve(ok({}));
+    });
+
+    try {
+      // 2. 对未打开的 HTML 发起 html_ude_inspect(overview)，自动建立无头会话
+      const overviewResp = await executeUiBridgeRequest({
+        callId: "c-html-ov",
+        turnId: "t-html-1",
+        op: "html_ude_inspect",
+        args: { relPath: "agent/brief.html", mode: "overview" },
+        timeoutMs: 5000,
+        issuedAt: Date.now(),
+      });
+      expect(overviewResp.ok).toBe(true);
+      const ov = overviewResp.payload as {
+        docRevision: number;
+        contentHash: string;
+        vaultCount: number;
+        jsonIslands: Array<{ islandId: string }>;
+        outline: Array<{ sid: number; id?: string }>;
+      };
+      expect(ov.docRevision).toBe(1);
+      expect(ov.vaultCount).toBe(1);
+      expect(ov.jsonIslands[0]?.islandId).toBe("kpi");
+      const titleSid = ov.outline.find((n) => n.id === "title")!.sid;
+
+      // 3. query / read_node 强制 Vault 折叠，绝不把大体积 Base64 灌入代理上下文
+      const queryResp = await executeUiBridgeRequest({
+        callId: "c-html-q",
+        turnId: "t-html-1",
+        op: "html_ude_inspect",
+        args: { relPath: "agent/brief.html", mode: "query", options: { tag: "img" } },
+        timeoutMs: 5000,
+        issuedAt: Date.now(),
+      });
+      expect(queryResp.ok).toBe(true);
+      const imgHit = (queryResp.payload as { hits: Array<{ outerHtml: string }> }).hits[0]!;
+      expect(imgHit.outerHtml).toContain("binder-vault://blob/");
+      expect(imgHit.outerHtml).not.toContain(bigImg);
+
+      // 4. html_ude_stage 原子复合修改（文本 + CSS 变量 + JSON 数据岛），保留原注释、脚本与大体积 Base64 字节
+      const stageResp = await executeUiBridgeRequest({
+        callId: "c-html-st",
+        turnId: "t-html-1",
+        op: "html_ude_stage",
+        args: {
+          relPath: "agent/brief.html",
+          expectedRevision: ov.docRevision,
+          expectedContentHash: ov.contentHash,
+          operations: [
+            { op: "set_text", sid: titleSid, text: "Q4 经营复盘" },
+            { op: "set_css_token", name: "--brand", value: "#0f766e" },
+            { op: "patch_json_island", islandId: "kpi", patch: { sales: 240 } },
+          ],
+        },
+        timeoutMs: 5000,
+        issuedAt: Date.now(),
+      });
+      expect(stageResp.ok).toBe(true);
+      const staged = stageResp.payload as {
+        nextSource: string;
+        needsSelfHeal: boolean;
+        runtimeCheck: { ok: boolean };
+      };
+      expect(staged.needsSelfHeal).toBe(false);
+      expect(staged.runtimeCheck.ok).toBe(true);
+      expect(staged.nextSource).toContain("<!-- 保持原注释 -->");
+      expect(staged.nextSource).toContain("window.__untouched = true;");
+      expect(staged.nextSource).toContain(`data:image/png;base64,${bigImg}`);
+      expect(staged.nextSource).toContain('<h1 id="title">Q4 经营复盘</h1>');
+      expect(staged.nextSource).toContain("--brand: #0f766e");
+      expect(staged.nextSource).toContain('"sales": 240');
+
+      // 5. 乐观锁版本陈旧时拒绝试算并返回 retriable=true
+      const staleResp = await executeUiBridgeRequest({
+        callId: "c-html-stale",
+        turnId: "t-html-1",
+        op: "html_ude_stage",
+        args: {
+          relPath: "agent/brief.html",
+          expectedRevision: 99,
+          operations: [{ op: "set_text", sid: titleSid, text: "过期写入" }],
+        },
+        timeoutMs: 5000,
+        issuedAt: Date.now(),
+      });
+      expect(staleResp.ok).toBe(false);
+      expect(staleResp.error?.code).toBe("HTML_UDE_STALE_REVISION");
+      expect(staleResp.error?.retriable).toBe(true);
+    } finally {
+      await discardDocumentSession("agent/brief.html");
+      clearAllHtmlUdeSessions();
+    }
+  });
+
+  // covers: BR-ED-DATA-010
+  it("WP-HTML-UDE-OFFICE-04：离线单文件骨架、微组件零外部 CDN，演播切片支持显式标记与自由降级并剥离脚本", async () => {
+    const {
+      HTML_THEME_PRESETS,
+      HTML_MICRO_COMPONENTS,
+      buildHtmlDocumentSkeleton,
+      buildHtmlParseMap,
+      extractHtmlSlideSections,
+    } = await import("../htmlUde");
+
+    expect(HTML_THEME_PRESETS.length).toBe(3);
+    expect(HTML_MICRO_COMPONENTS.length).toBe(4);
+    for (const comp of HTML_MICRO_COMPONENTS) {
+      expect(comp.html).not.toMatch(/https?:\/\//i);
+    }
+
+    const deckHtml = buildHtmlDocumentSkeleton("deck", "年度战略汇报", "studio");
+    expect(deckHtml).toContain("<!doctype html>");
+    expect(deckHtml).not.toMatch(/https?:\/\//i);
+    const deckSlides = extractHtmlSlideSections(deckHtml, buildHtmlParseMap(deckHtml, 1), 1280);
+    expect(deckSlides.length).toBe(3);
+    expect(deckSlides[0]?.title).toBe("年度战略汇报");
+    expect(deckSlides[0]?.safeHtml).not.toContain("<script");
+
+    // 自由编写的 HTML 无 data-binder-slide 标记时，自动按顶层 <section> 降级分页并剥离脚本
+    const freeHtml =
+      "<!doctype html><html><body><section><h2>第一章</h2><p>内容一</p></section><section><h2>第二章</h2><script>alert(1)</script></section></body></html>";
+    const freeSlides = extractHtmlSlideSections(freeHtml, buildHtmlParseMap(freeHtml, 1), 840);
+    expect(freeSlides.length).toBe(2);
+    expect(freeSlides[1]?.title).toBe("第二章");
+    expect(freeSlides[1]?.safeHtml).not.toContain("<script");
   });
 });
 

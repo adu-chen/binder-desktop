@@ -441,10 +441,25 @@ length/max_tokens保持未完成：记录实际输出限额、供应商安全用
 2. **L1 不可变 `tools[]`**：锁定 ~14–16 个高频核心原语 + `discover_actions` / `invoke_action`，全回合与跨格式字节级稳定，显著降低 L1 Token 预算（较 33 工具基线下降 ≥ 40%）。
 3. **L3 域目录索引提示（≤ 150 tokens）**：仅按需声明 Binder 宿主动作域清单（`document`/`workspace`/`history`/`export`/`view`/`visual`/`asset`/`system`）与一句话职责，绝不在提示词中硬编码具体长尾工具 Schema，保持与 `ActionRegistry` 单一真源一致。
 
+### 通用工作心智与文档审美排版心智分层架构（2026-12-03）
+
+在 L0–L3 渐进 Prompt Pack 架构下，将 Agent 的任务执行纪律与文档美学能力解耦为两层正交 L3 心智包（不触碰 L0 静态 `system` 与 L1 不可变 `tools[]`，保持 KV-Cache 前缀字节级零波动）：
+
+1. **跨全格式通用工作心智（`craft/working_mindset.md`，预算 ≤ 340 tokens）**：
+   - **适用范围与触发条件**：跨 DOCX / PPTX / XLSX / HTML / Markdown / TXT 及研究分析任务共享；在所有非寒暄、非微改字（`!MicroEdit`）且具工具授权的任务回合自动注入 L3。
+   - **核心内容**：比例感与先理解后动手（含按需联网查证）、按依赖有序拆解、遇阻先查实时能力目录与宿主动作并组合破局、以及**交付前主动自检与当场自修闭环**（自修最多收敛 2 轮，防死循环）。
+2. **单模块文档审美与排版心智（`craft/editorial_design.md`，预算 ≤ 720 tokens）**：
+   - **适用范围与模块隔离**：仅在流式文档（`Docx` / `Markdown`）的非微改字编辑或建档回合注入；HTML 独立页继续由 `format/html.md` 承担，未来 PPTX / XLSX 各自独立挂载格式排版包，互不污染。
+   - **设计机制**：以 **9 大题材审美原型钩子**（商业汇报、公文/制度/合同、学术/白皮书、PRD/方案、剧本/分镜、文学叙事、教案/试卷、展示策划、及其他专业体例自主推演）替代死板硬模板；配合 **4 组全篇 Design Tokens**（60-30-10 色彩纪律、字阶反差、亲近律留白、对齐克制）与排版自检红线。
+3. **格式执行与自检映射（`format/docx.md`，预算 ≤ 400 tokens）**：
+   - 将抽象排版心智映射到 DOCX 2.0 UDE 原生组件（`coverPage` / `tocBlock` / `callout` / `table(repeatHeader, cantSplit)` / `columnChart` / `mathBlock` / `keepNext` / `pageBreakBefore`），并明确完稿后主动调用 `docx_inspect(mode="lint")` 自检并同回合修复。
+4. **自动化护栏**：`prompt_packs::tests` 新增 `guardrail_5_working_mindset_shared_and_editorial_design_scoped`，与既有预算红线（护栏 1）、KV-Cache 前缀不变性（护栏 2）、禁词扫描（护栏 3）和数据围栏（护栏 4）组成 5 项强制 CI 守卫。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-12-03 | v1.58 | 新增 L3 分层心智包：`craft/working_mindset.md`（全格式通用工作心智与交付前自检自修闭环）、`craft/editorial_design.md`（9 大题材审美钩子与 Design Tokens，流式文档单模块隔离），同步精炼 `format/docx.md` 与 `guardrail_5` 隔离护栏。 |
 | 2026-11-28 | v1.57 | AGENT-ACTION-ENGINE-V2 G2：新增统一应用动作引擎 L0/L1/L3 提示词策略（L0 2 条发现元原则、L1 稳定常驻原语收敛与 L3 精简域目录提示）。 |
 | 2026-11-27 | v1.56 | AGENT-VISUAL-WORKBENCH G2：新增视觉感知与工作台具身协同 L3 按需提示词策略（L1→L2→L3 渐进拉取、纯文本模型诚实降级、自检克制收敛与 `X-FORBID-012` 操控边界）。 |
 | 2026-11-23 | v1.55 | DOC-SYNC：清理 §5.1 旧 `write_content` 独立表述，统一指向已并入 `propose_edit(blocks)` 的载荷边界。 |

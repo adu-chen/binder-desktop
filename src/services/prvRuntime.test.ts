@@ -5,7 +5,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: vi.fn((p: string) => `asset://localhost/${encodeURIComponent(p)}`),
 }));
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
-import { previewDoc, exportDoc, mediaSrc, openEmbeddedComponent, closeEmbeddedComponent, openHtmlPreview } from "./prvService";
+import { previewDoc, exportDoc, mediaSrc, openEmbeddedComponent, closeEmbeddedComponent, openHtmlPreview, setHtmlTrust } from "./prvService";
 import { parseCsv, isTableFile } from "./tableData";
 
 const invokeMock = vi.mocked(invoke);
@@ -108,5 +108,23 @@ it("独立 HTML 通过受限预览命令发送原文件路径与可选显示投�
   expect(await openHtmlPreview("site/index.html", previewHtml)).toEqual(session);
   expect(invokeMock.mock.calls[0][1]).toMatchObject({
     request: { command: "prv.open_html_preview", params: { relPath: "site/index.html", previewHtml, inlineHashes: [], hasScript: false } },
+  });
+});
+
+
+// covers: BR-PRV-DATA-004
+it("setHtmlTrust 通过受控命令登记或撤销工作区 HTML 沙箱脚本信任状态", async () => {
+  const trustResp = {
+    relPath: "reports/dashboard.html",
+    trustState: "trusted" as const,
+    integrity: { ok: true, truncated: false, digestMismatch: false, diskSha256: "a".repeat(64) },
+  };
+  invokeMock.mockResolvedValueOnce(ok(trustResp));
+  expect(await setHtmlTrust("reports/dashboard.html", true)).toEqual(trustResp);
+  expect(invokeMock.mock.calls.at(-1)?.[1]).toMatchObject({
+    request: {
+      command: "prv.set_html_trust",
+      params: { relPath: "reports/dashboard.html", trusted: true },
+    },
   });
 });

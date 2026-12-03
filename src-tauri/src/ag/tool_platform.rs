@@ -442,6 +442,9 @@ pub fn production_tool_platform() -> &'static (ToolPlatformRegistry, ToolPipelin
             ("docx_op_catalog", "查询 DOCX 2.0 UDE 全域算子目录（按域按需展开）"),
             ("docx_inspect", "经 SYS-DOC-BRIDGE 只读观测 DOCX 2.0 实时文档结构、字符区间与 15 规则 Linter"),
             ("docx_edit", "经 SYS-DOC-BRIDGE 执行 DOCX 2.0 UDE 复合原子编辑并生成 GreenReview PendingDiff"),
+            ("html_op_catalog", "查询独立单文件 HTML（HTML-UDE）原子算子目录（按域/关键词按需展开）"),
+            ("html_inspect", "经 SYS-UI-BRIDGE 只读观测独立 HTML 大纲、Vault 折叠节点片段与运行态体检"),
+            ("html_edit", "经 SYS-UI-BRIDGE 执行独立 HTML 原子编辑批次并生成 DE PendingDiff 与自检报告"),
         ];
         for &(name, description) in hosted_tools {
             registry

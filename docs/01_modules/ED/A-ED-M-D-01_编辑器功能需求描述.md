@@ -374,6 +374,8 @@ open_issues: 预览 iframe 内部焦点不在本会话快捷键盘捕获范围�
 
 [REQ-ED-029 · 工作簿编辑需求](xlsx/A-ED-M-D-04_工作簿编辑需求.md)
 
+[REQ-ED-031 · 独立 HTML 核心引擎底座需求](html/A-ED-M-D-05_独立HTML编辑需求.md)
+
 <!-- REQ
 req_id: REQ-ED-030
 title: 文档视图比例与阅读位置恢复
@@ -417,3 +419,4 @@ open_issues: 跨平台真实桌面 WebView 的关闭时最后一次滚动写入�
 | 2026-11-24 | 格式文档归位 | DOCX、XLSX、HTML、Markdown 专属需求迁至 ED-M-D-03～06，保留原编号与格式入口。 |
 | 2026-11-24 | GREEN-REVIEW-LIFECYCLE-01 | REQ-ED-005 补裁决即复位装饰的验收：接受/拒绝/失效成立即复位，保存不再承担装饰复位，已裁决卡不补挂。 |
 | 2026-11-25 | ED-INITIAL-FIT-VIEW-RESTORE-01 | 新增 REQ-ED-030：首次适宽一次并固定；按文档恢复缩放与阅读位置，明确不恢复应用窗口几何。 |
+| 2026-12-02 | HTML-UDE G1 | 索引 ED-M-D-05 新增的 REQ-ED-031（独立 HTML 定宽画布、单文件 Vault 折叠与 HTML-UDE 真值编辑底座）。 |

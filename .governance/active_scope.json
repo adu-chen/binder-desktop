@@ -1,4 +1,344 @@
 {
+  "html_ude_legacy_cleanup_work_package": {
+    "id": "WP-HTML-UDE-LEGACY-CLEANUP-07",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-12-03 人类回复「清理」批准彻底移除旧 TipTap HTML 寄生兼容层与死 CSS。",
+    "issue_trace": ".governance/issues/WP-HTML-UDE-LEGACY-CLEANUP-07.md",
+    "scope_reason": "彻底清理 HtmlFileEditor.tsx、htmlSourceCodec.ts、Editor/EditorToolbar 历史 html_file 分支及无引用 .ed-html-* CSS，并将旧测试迁移至 HtmlCanvasEditor / HTML-UDE。",
+    "allowed_files": [
+      ".governance/active_scope.json",
+      ".governance/issues/WP-HTML-UDE-LEGACY-CLEANUP-07.md",
+      "src/components/ed/HtmlFileEditor.tsx",
+      "src/components/ed/htmlSourceCodec.ts",
+      "src/components/ed/HtmlCanvasEditor.tsx",
+      "src/components/ed/Editor.tsx",
+      "src/components/ed/EditorToolbar.tsx",
+      "src/styles.css",
+      "src/components/ed/EditorCore.test.tsx",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "docs/00_core/A-CORE-C-P-01_APC.md",
+      "src/docxEngine/**",
+      "src/docxUde/**"
+    ],
+    "validation": {
+      "legacy_grep_scan": "0 matches across src/ for HtmlFileEditor/htmlSourceCodec/HtmlFilePreviewNode/HtmlPreviewSettings/htmlSourceMode/htmlPreview/dead .ed-html-* CSS",
+      "tsc_no_emit": "passed (0 errors repo-wide)",
+      "editor_core_html_tests": "passed (12/12 after migrating 5 legacy tests to HTML-UDE/HtmlCanvasEditor)",
+      "prv_and_ed_runtime_tests": "passed (77/77)",
+      "test_plan": "passed (0 unmapped executable sources)",
+      "governance_generate": "passed (676 @GOV blocks, 176 test assets, 1788 tests indexed)",
+      "real_window": "not verified (no WKWebView live observation in this session)"
+    },
+    "stop_conditions": [
+      "SC-04: pre-existing repo-wide governance:audit debt outside WP-HTML-UDE-LEGACY-CLEANUP-07 scope"
+    ],
+    "unresolved_items": [
+      "3 out-of-scope non-HTML tests in EditorCore.test.tsx (math paste, scroll restore dirty state, markdown source dirty state) failed during full-file run; left untouched per scope discipline.",
+      "Real Tauri WKWebView desktop observation not performed in this session."
+    ]
+  },
+  "html_ude_audit_fix_work_package": {
+    "id": "WP-HTML-UDE-AUDIT-FIX-06",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-12-03 人类回复「按建议修复」批准执行审计 P0/P1 修复切片。",
+    "issue_trace": ".governance/issues/WP-HTML-UDE-AUDIT-FIX-06.md",
+    "scope_reason": "修复架构审计发现的 P0 实机缺陷（previewEpoch 围栏漂移、静态态点选、WKWebView 打印守卫、双滚动条）与 P1 元素格式色板/字号/面包屑精修。",
+    "allowed_files": [
+      ".governance/active_scope.json",
+      ".governance/issues/WP-HTML-UDE-AUDIT-FIX-06.md",
+      "src/htmlUde/types.ts",
+      "src/htmlUde/inspectorRuntime.ts",
+      "src/htmlUde/sessionStore.ts",
+      "src/components/ed/HtmlCanvasEditor.tsx",
+      "src/components/ed/html/HtmlRibbon.tsx",
+      "src/styles.css",
+      "src/services/edRuntime.test.ts",
+      "src/components/ed/EditorCore.test.tsx",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "docs/00_core/A-CORE-C-P-01_APC.md",
+      "src/docxEngine/**",
+      "src/docxUde/**"
+    ],
+    "validation": {
+      "tsc_no_emit": "passed (0 errors repo-wide)",
+      "editor_core_html_tests": "passed (12/12: includes previewEpoch multi-hot-patch fence, binder-html:resize, color swatch, font-size select, breadcrumb quick-pick)",
+      "prv_and_ed_runtime_tests": "passed (77/77: prvRuntime 10/10 + edRuntime 67/67)",
+      "test_plan": "passed (CORE/ED/PRV, 0 unmapped executable sources in scope)",
+      "governance_generate": "passed (664 @GOV blocks, 175 test assets, 1779 tests indexed)",
+      "real_window": "not verified (no WKWebView live observation in this session)"
+    },
+    "stop_conditions": [
+      "SC-04: pre-existing repo-wide governance:audit debt outside WP-HTML-UDE-AUDIT-FIX-06 scope"
+    ],
+    "unresolved_items": [
+      "Real Tauri WKWebView desktop observation for prv.print dialog, ResizeObserver auto-height, and untrusted/trusted switching not performed in this session."
+    ]
+  },
+  "html_ude_host_refactor_work_package": {
+    "id": "WP-HTML-UDE-HOST-REFACTOR-05",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-12-02 人类回复「同意」批准独立 HTML 一等宿主（html_canvas）前端重构。",
+    "issue_trace": ".governance/issues/WP-HTML-UDE-HOST-REFACTOR-05.md",
+    "scope_reason": "将独立 HTML 升格为 html_canvas 一等宿主，消除双工具栏重复冲突与旧 TipTap 寄生矛盾，打通真实 iframe 探针直连与单一真值保存。",
+    "allowed_files": [
+      ".governance/active_scope.json",
+      ".governance/issues/WP-HTML-UDE-HOST-REFACTOR-05.md",
+      "src/components/ed/editorHostRegistry.ts",
+      "src/components/ed/HtmlCanvasEditor.tsx",
+      "src/components/ed/html/HtmlRibbon.tsx",
+      "src/components/ed/Editor.tsx",
+      "src/shell/Workbench.tsx",
+      "src/styles.css",
+      "src/components/ed/EditorCore.test.tsx",
+      "src/components/ed/EditorControls.test.tsx",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "docs/00_core/A-CORE-C-P-01_APC.md",
+      "src/docxEngine/**",
+      "src/docxUde/**"
+    ],
+    "validation": {
+      "tsc_no_emit": "0 errors in all WP-HTML-1..5 scope files (2 out-of-scope errors in src/docxUde/adapters.ts:367,383)",
+      "editor_core_html_tests": "passed (12/12: standalone HtmlCanvasEditor + existing HTML tests)",
+      "prv_and_ed_runtime_tests": "passed (77/77: prvRuntime 10/10 + edRuntime 67/67)",
+      "test_plan": "passed (HtmlCanvasEditor.tsx -> ED, 0 unmapped executable sources in scope)",
+      "governance_generate": "passed (663 @GOV blocks, 175 test assets, 1778 tests indexed)",
+      "real_window": "not verified (no WKWebView live observation in this session)"
+    },
+    "stop_conditions": [
+      "SC-04: out-of-scope parallel DOCX session edits in src/docxUde/adapters.ts:367,383 and pre-existing repo-wide governance:audit debt"
+    ],
+    "unresolved_items": [
+      "WKWebView real-window observation for HtmlCanvasEditor live click-to-edit and trust toggle not performed in this session."
+    ]
+  },
+  "html_ude_office_work_package": {
+    "id": "WP-HTML-UDE-OFFICE-04",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-12-02 人类回复「继续推进下一步」授权启动 WP-HTML-4。",
+    "issue_trace": ".governance/issues/WP-HTML-UDE-OFFICE-04.md",
+    "scope_reason": "落地 WP-HTML-4（可选单文件主题包、离线微组件预设库、自由骨架生成器与安全隔离演播模式 Present Mode）。",
+    "allowed_files": [
+      ".governance/active_scope.json",
+      ".governance/issues/WP-HTML-UDE-OFFICE-04.md",
+      "src/htmlUde/**",
+      "src/components/ed/HtmlFileEditor.tsx",
+      "src/styles.css",
+      "src/services/edRuntime.test.ts",
+      "src/components/ed/EditorCore.test.tsx",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "docs/00_core/A-CORE-C-P-01_APC.md",
+      "src/docxEngine/**",
+      "src/docxUde/**"
+    ],
+    "validation": {
+      "tsc_no_emit": "passed (0 errors repo-wide)",
+      "prv_and_ed_runtime_tests": "passed (77/77: prvRuntime 10/10 + edRuntime 67/67)",
+      "editor_core_html_tests": "passed (12/12: all existing HTML tests + WP-HTML-1 + WP-HTML-2 + WP-HTML-4)",
+      "rust_html_ude_and_prv_tests": "passed (html_ude_tools 1/1 + prv:: 8/8, sm_broadcast.rs exhaustive match updated)",
+      "test_plan": "passed (officePresets.ts -> ED, 0 unmapped executable sources in scope)",
+      "governance_generate": "passed (662 @GOV blocks, 175 test assets, 1778 tests indexed)",
+      "governance_audit_scope": "0 @GOV/TERM/BOUNDARY_ABSTRACT findings on WP-HTML-1/2/3/4 files",
+      "real_window": "not verified (no WKWebView live observation in this session)"
+    },
+    "stop_conditions": [
+      "SC-04: out-of-scope parallel DOCX session edits (src/services/edUdeBridge.ts:214, src-tauri/src/lib.rs:621-639) and pre-existing repo-wide governance:audit debt"
+    ],
+    "unresolved_items": [
+      "WKWebView real-window observation for Present Mode overlay, theme hot-switch, and micro-component insertion not performed in this session."
+    ]
+  },
+  "html_ude_agent_work_package": {
+    "id": "WP-HTML-UDE-AGENT-03",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-12-02 人类回复「进入下一阶段」授权启动 WP-HTML-3。",
+    "issue_trace": ".governance/issues/WP-HTML-UDE-AGENT-03.md",
+    "scope_reason": "落地 WP-HTML-3（原生代理 3 原语 html_op_catalog / html_inspect / html_edit、SYS-UI-BRIDGE 双向桥接、DE DiffCard 暂存闭环与 SM-AG-05 运行态自检衔接）。",
+    "allowed_files": [
+      ".governance/active_scope.json",
+      ".governance/issues/WP-HTML-UDE-AGENT-03.md",
+      "src/services/edHtmlUdeBridge.ts",
+      "src/services/uiAgentBridge.ts",
+      "src/services/edRuntime.test.ts",
+      "src-tauri/src/ipc/ui_bridge.rs",
+      "src-tauri/src/ag/mod.rs",
+      "src-tauri/src/ag/html_ude_tools.rs",
+      "src-tauri/src/ag/tool_registry.rs",
+      "src-tauri/src/ag/tool_platform.rs",
+      "src-tauri/src/ag/turn_loop_batch.rs",
+      "src-tauri/src/ag/turn_tool_dispatch.rs",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "docs/00_core/A-CORE-C-P-01_APC.md",
+      "src/docxEngine/**",
+      "src/docxUde/**"
+    ],
+    "validation": {
+      "tsc_no_emit": "0 errors in all WP-HTML-1/2/3 scope files (1 out-of-scope error in src/services/edUdeBridge.ts:214)",
+      "prv_and_ed_runtime_tests": "passed (76/76: prvRuntime 10/10 + edRuntime 66/66)",
+      "test_plan": "passed (edHtmlUdeBridge.ts -> ED, html_ude_tools.rs -> AG, 0 unmapped executable sources in scope)",
+      "governance_generate": "passed (661 @GOV blocks, 175 test assets, 1776 tests indexed)",
+      "governance_audit_scope": "0 @GOV/TERM/BOUNDARY_ABSTRACT findings on WP-HTML-3 files",
+      "rust_html_ude_tools_tests": "blocked by out-of-scope duplicate sys_sync_ude_op_catalog in src-tauri/src/lib.rs:621-639",
+      "real_window": "not verified (no live LLM turn observation in this session)"
+    },
+    "stop_conditions": [
+      "SC-04: out-of-scope parallel DOCX session edits block Rust compilation (src-tauri/src/lib.rs:621-639) and full tsc (src/services/edUdeBridge.ts:214)"
+    ],
+    "unresolved_items": [
+      "Run cargo test --manifest-path src-tauri/Cargo.toml html_ude_tools once out-of-scope duplicate sys_sync_ude_op_catalog in src-tauri/src/lib.rs:621-628 is cleaned up.",
+      "End-to-end live Agent turn + DE DiffCard + SM-AG-05 self-heal observation not performed in this session."
+    ]
+  },
+  "html_ude_canvas_work_package": {
+    "id": "WP-HTML-UDE-CANVAS-02",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-12-02 人类回复「继续进入下一阶段」授权启动 WP-HTML-2。",
+    "issue_trace": ".governance/issues/WP-HTML-UDE-CANVAS-02.md",
+    "scope_reason": "落地 WP-HTML-2（画布点选直编、DOM/CSS/JSON 零重载热补丁信道、Runtime Probe 运行态体检与定宽定格打印快照）。",
+    "allowed_files": [
+      ".governance/active_scope.json",
+      ".governance/issues/WP-HTML-UDE-CANVAS-02.md",
+      "src/htmlUde/**",
+      "src/components/ed/HtmlFileEditor.tsx",
+      "src/components/ed/Editor.tsx",
+      "src/services/edService.ts",
+      "src/styles.css",
+      "src/components/ed/EditorCore.test.tsx",
+      "src/services/edRuntime.test.ts",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "docs/00_core/A-CORE-C-P-01_APC.md",
+      "src/docxEngine/**",
+      "src/docxUde/**"
+    ],
+    "validation": {
+      "tsc_no_emit": "0 errors in all WP-HTML-1 & WP-HTML-2 scope files (1 out-of-scope error in src/services/edUdeBridge.ts:214)",
+      "prv_and_ed_runtime_tests": "passed (75/75: prvRuntime 10/10 + edRuntime 65/65)",
+      "editor_core_html_tests": "passed (11/11: all existing HTML tests + WP-HTML-1 + WP-HTML-2)",
+      "test_plan": "passed (all src/htmlUde/** mapped to ED, 0 unmapped executable sources in scope)",
+      "governance_generate": "passed (659 @GOV blocks, 174 test assets, 1774 tests indexed)",
+      "governance_audit_scope": "0 @GOV/TERM/BOUNDARY_ABSTRACT findings on WP-HTML-2 files",
+      "real_window": "not verified (no WKWebView live observation in this session)"
+    },
+    "stop_conditions": [
+      "SC-04: out-of-scope parallel DOCX session edits (src/services/edUdeBridge.ts:214, src-tauri/src/lib.rs:621-639) and pre-existing repo-wide governance:audit debt"
+    ],
+    "unresolved_items": [
+      "WKWebView real-window observation for live canvas double-click edit and native print dialog not performed in this session."
+    ]
+  },
+  "html_ude_foundation_work_package": {
+    "id": "WP-HTML-UDE-FOUNDATION-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-12-02 人类回复「确认」解锁 WP-HTML-UDE-FOUNDATION-01 Scope Lock。",
+    "issue_trace": ".governance/issues/WP-HTML-UDE-FOUNDATION-01.md",
+    "scope_reason": "落地 WP-HTML-1（独立 HTML 零信任安全分级沙箱、HTML-UDE ParseMap/Vault/Op 真值内核、定宽纵向画布舞台与 CodeMirror 6 分屏双向定位底座）。",
+    "allowed_files": [
+      "package.json",
+      "package-lock.json",
+      ".governance/test-governance.json",
+      ".governance/active_scope.json",
+      ".governance/issues/WP-HTML-UDE-FOUNDATION-01.md",
+      "src/htmlUde/**",
+      "src/components/ed/HtmlFileEditor.tsx",
+      "src/components/ed/htmlSourceCodec.ts",
+      "src/components/ed/Editor.tsx",
+      "src/components/ed/EditorToolbar.tsx",
+      "src/styles.css",
+      "src/services/edService.ts",
+      "src/services/edSessionAdapter.ts",
+      "src/services/prvService.ts",
+      "src-tauri/src/prv/mod.rs",
+      "src-tauri/src/prv/routes.rs",
+      "src-tauri/src/lib.rs",
+      "src-tauri/src/workspace/listing.rs",
+      "src/components/ed/EditorCore.test.tsx",
+      "src/services/edRuntime.test.ts",
+      "src/services/prvRuntime.test.ts",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "docs/00_core/A-CORE-C-P-01_APC.md",
+      "src/docxEngine/**",
+      "src/docxUde/**"
+    ],
+    "validation": {
+      "tsc_no_emit": "0 errors in all WP-HTML-1 scope files (3 out-of-scope errors in src/services/edUdeBridge.ts:211-213 from parallel DOCX session)",
+      "prv_and_ed_runtime_tests": "passed (74/74: prvRuntime 10/10 + edRuntime 64/64)",
+      "editor_core_html_tests": "passed (10/10: 7 existing HTML tests + 2 new WP-HTML-UDE-FOUNDATION-01 tests + 1 HTML clipboard test)",
+      "rust_prv_tests": "passed (8/8 before parallel session duplicated sys_sync_ude_op_catalog in src-tauri/src/lib.rs:621-639; full cargo test currently blocked by that out-of-scope duplicate)",
+      "test_plan": "passed (all src/htmlUde/** mapped to ED, 0 unmapped executable sources in scope)",
+      "governance_generate": "passed (658 @GOV blocks, 174 test assets, 1769 tests indexed; unindexed_block_ids = 0, orphan_rules = 0)",
+      "governance_audit_scope": "0 @GOV/TERM/BOUNDARY_ABSTRACT findings on WP-HTML-1 files (repo-wide audit failed due to pre-existing and parallel-session findings)",
+      "real_window": "not verified (no WKWebView live observation in this session)"
+    },
+    "stop_conditions": [
+      "SC-04: out-of-scope parallel DOCX session edits block full compilation/audit (src-tauri/src/lib.rs:621-639 duplicate sys_sync_ude_op_catalog, src/services/edUdeBridge.ts:211-213 TS error, and pre-existing repo-wide governance:audit debt)"
+    ],
+    "unresolved_items": [
+      "Out-of-scope parallel edits in src-tauri/src/lib.rs:621-628 (duplicate sys_sync_ude_op_catalog) and src/services/edUdeBridge.ts:211-213 need cleanup before full cargo test / tsc --noEmit can turn green.",
+      "WKWebView real-window verification for HtmlFileEditor split CodeMirror 6 pane & trust toggle not performed in this session."
+    ]
+  },
   "ed_foundation_hardening_work_package": {
     "id": "ED-FOUNDATION-HARDENING-01",
     "task_type": "CODE_CHANGE",

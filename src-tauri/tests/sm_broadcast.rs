@@ -160,6 +160,20 @@ async fn ui_bridge_tauri_event_roundtrip_end_to_end() {
                 "highlights": [],
                 "lint": { "ok": true, "score": 100, "counts": { "error": 0, "warning": 0, "info": 0 }, "issues": [] }
             }),
+            binder_lib::ipc::ui_bridge::UiBridgeOp::HtmlUdeInspect => json!({
+                "docRevision": 1,
+                "contentHash": "hude-00000001",
+                "elementCount": 1,
+                "outline": []
+            }),
+            binder_lib::ipc::ui_bridge::UiBridgeOp::HtmlUdeStage => json!({
+                "ok": true,
+                "prevRevision": 1,
+                "nextRevision": 2,
+                "nextSource": "<!doctype html><html><body><h1>OK</h1></body></html>",
+                "runtimeCheck": { "ok": true, "errors": [], "overflowSids": [] },
+                "needsSelfHeal": false
+            }),
         };
         hub.deliver_response(UiBridgeResponseV1 {
             call_id: req.call_id,

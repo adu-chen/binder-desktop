@@ -850,11 +850,13 @@ pub fn capability_instructions(
     let craft_eligible = can_edit_target
         || (grant.allows("plan_workspace_operation")
             && matches!(intent_type, context::IntentTypeV2::CreateDocument));
+    let working_mindset_eligible = !skip_heavy_discovery && !grant.allowed_tools.is_empty();
     // 通过声明式 PromptPackRegistry 按三维（格式 / 粒度 / 领域心智）按需装配 L3 能力包。
     let selected_packs = super::prompt_packs::resolve_prompt_packs(&super::prompt_packs::PromptPackRequest {
         target_format,
         edit_granularity,
         craft_eligible,
+        working_mindset_eligible,
         can_edit_target,
         requested_domain_packs: &[],
     });
@@ -2012,7 +2014,9 @@ mod tests {
             context::IntentTypeV2::Edit,
         );
         assert!(docx_craft.contains("写作工艺与防 AI 腔基线"));
-        assert!(docx_craft.contains("Word（.docx）排版工艺心智"));
+        assert!(docx_craft.contains("通用工作心智"));
+        assert!(docx_craft.contains("文档审美与排版心智"));
+        assert!(docx_craft.contains("Word（.docx）版式映射与自检协议"));
         assert!(!docx_craft.contains("HTML 语义建档工艺心智"));
         assert!(!docx_craft.contains("Markdown（.md）排版工艺心智"));
 
@@ -2025,8 +2029,10 @@ mod tests {
             Some(TargetCraftFormat::Html),
             context::IntentTypeV2::Edit,
         );
+        assert!(html_craft.contains("通用工作心智"));
         assert!(html_craft.contains("HTML 语义建档工艺心智"));
-        assert!(!html_craft.contains("Word（.docx）排版工艺心智"));
+        assert!(!html_craft.contains("文档审美与排版心智"));
+        assert!(!html_craft.contains("Word（.docx）版式映射与自检协议"));
 
         let micro_craft = capability_instructions(
             &edit_grant,

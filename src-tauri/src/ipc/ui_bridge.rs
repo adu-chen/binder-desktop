@@ -41,6 +41,10 @@ pub enum UiBridgeOp {
     UdeInspect,
     /// SYS-DOC-BRIDGE（S2 暂存试算）：经前端 `edUdeBridge` 在 `stage`/`dry_run` 模式试算复合 UDE 事务（零写盘、不改活跃视图）。
     UdeStage,
+    /// HTML-UDE（S0 只读）：经前端 `edHtmlUdeBridge` 实时观测独立单文件 HTML 大纲、节点与运行态体检。
+    HtmlUdeInspect,
+    /// HTML-UDE（S2 暂存试算）：经前端 `edHtmlUdeBridge` 原子试算 `HtmlUdeOp[]` 并产出 DE DiffCard 载荷（零写盘）。
+    HtmlUdeStage,
 }
 
 /**

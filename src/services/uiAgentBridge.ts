@@ -33,7 +33,15 @@ import {
   queryEditorDocxSpans,
   queryEditorDocxTableCells,
 } from "./edUdeBridge";
+import {
+  inspectHtmlDocument,
+  stageHtmlEditTransaction,
+  type HtmlInspectMode,
+} from "./edHtmlUdeBridge";
+import type { HtmlUdeOp } from "../htmlUde";
 import { lintDocxUniversalState, syncUdeOpCatalogNow } from "../docxUde";
+import { pinUdeOperationIds } from "../docxUde/blockAndObjectOps";
+import { buildPendingDiffTargetIndex, projectAgentDiffAwareness } from "../diffCore";
 import type {
   BlockQueryFilter,
   ProjectBlocksOptions,
@@ -49,7 +57,9 @@ export type UiBridgeOp =
   | "exec_command"
   | "highlight_target"
   | "ude_inspect"
-  | "ude_stage";
+  | "ude_stage"
+  | "html_ude_inspect"
+  | "html_ude_stage";
 
 export interface UiBridgeRequestV1 {
   callId: string;
@@ -326,15 +336,26 @@ export async function executeUiBridgeRequest(
       const liveMeta = liveState
         ? { docRevision: liveState.docRevision, contentHash: liveState.contentHash }
         : {};
+      const pendingDiffs = projectAgentDiffAwareness({ relPath: targetPath, onlyPending: true });
+      const pendingDiffMeta = pendingDiffs.length > 0 ? { pendingDiffs } : {};
       const mode = typeof req.args?.mode === "string" ? req.args.mode : "overview";
       let payload: unknown;
       if (mode === "overview") {
-        payload = projectEditorDocxOverview(targetPath);
+        const overview = projectEditorDocxOverview(targetPath);
+        payload = overview ? { ...overview, ...pendingDiffMeta } : null;
       } else if (mode === "blocks") {
         const opts = (req.args?.options && typeof req.args.options === "object"
           ? req.args.options
           : {}) as ProjectBlocksOptions;
-        payload = { ...liveMeta, blocks: projectEditorDocxBlocks(targetPath, opts) };
+        const targetIdx = pendingDiffs.length > 0 ? buildPendingDiffTargetIndex(targetPath) : null;
+        const rawBlocks = projectEditorDocxBlocks(targetPath, opts);
+        const blocks = targetIdx
+          ? rawBlocks.map((b) => {
+              const hit = targetIdx.get(b.blockId);
+              return hit?.length ? { ...b, pendingDiffIds: hit } : b;
+            })
+          : rawBlocks;
+        payload = { ...liveMeta, ...pendingDiffMeta, blocks };
       } else if (mode === "query_blocks") {
         const filter = (req.args?.filter && typeof req.args.filter === "object"
           ? req.args.filter
@@ -440,7 +461,9 @@ export async function executeUiBridgeRequest(
           deferredByUserLock: false,
         };
       }
-      const effectiveOperations = preparedVisuals.operations;
+      const effectiveOperations = preUdeState
+        ? pinUdeOperationIds(preUdeState.editorState.doc, preparedVisuals.operations)
+        : preparedVisuals.operations;
       const staged = executeEditorUdeTransaction(targetPath, {
         operations: effectiveOperations,
         expectedRevision,
@@ -462,6 +485,33 @@ export async function executeUiBridgeRequest(
           deferredByUserLock: false,
         };
       }
+      // 诚实边界守卫：拦截尚未接入 OOXML 落盘持久化的纯内存非内容域，禁止静默返回 ok:true 后保存丢数
+      const UNPERSISTED_DOMAIN_PREFIXES = ["theme:", "numbering:", "bookmark:", "revision:", "asset:"];
+      const unpersistedDomains = staged.affectedDomains.filter((d) =>
+        UNPERSISTED_DOMAIN_PREFIXES.some((prefix) => d.startsWith(prefix)),
+      );
+      if (unpersistedDomains.length > 0) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          payload: {
+            diagnostic: {
+              code: "DOMAIN_PERSISTENCE_UNSUPPORTED",
+              message: `以下非内容域当前尚未接入 DOCX 2.0 磁盘持久化（${unpersistedDomains.join(", ")}），为避免保存后静默丢数，已拒绝暂存。`,
+              reason: "unpersisted_side_domain",
+              unpersistedDomains,
+            },
+          },
+          error: {
+            code: "UDE_DOMAIN_PERSISTENCE_UNSUPPORTED",
+            message: `非内容域 ${unpersistedDomains.join(", ")} 尚未接入 DOCX 2.0 磁盘写回，拒绝静默吞掉修改。`,
+            retriable: false,
+            reauth_required: false,
+          },
+          deferredByUserLock: false,
+        };
+      }
       const postLint = lintDocxUniversalState(staged.nextState);
       // G-1 / G-6: 回传真实的 draftMode / snapshotSource / baseSessionVersion / baseContentHash / prevContentHash
       const edSnap = edStore.getSnapshot();
@@ -478,6 +528,40 @@ export async function executeUiBridgeRequest(
           : "open_editor_session";
       const liveRevision = preUdeState?.docRevision ?? staged.prevRevision;
       const liveContentHash = preUdeState?.contentHash ?? null;
+      // 计算点击「定位」时在变更后文档中依然存活的锚点 blockId（纯 block.delete 时回退到相邻存活兄弟块）
+      const survivingIds = new Set<string>();
+      staged.nextState.editorState.doc.descendants((node) => {
+        if (typeof node.attrs?.blockId === "string" && node.attrs.blockId) {
+          survivingIds.add(node.attrs.blockId);
+        }
+      });
+      let locateBlockId: string | null = staged.affectedBlockIds.find((id) => survivingIds.has(id)) ?? null;
+      if (!locateBlockId && preUdeState && staged.affectedBlockIds.length > 0) {
+        const deletedSet = new Set(staged.affectedBlockIds);
+        const topLevelIds: string[] = [];
+        preUdeState.editorState.doc.forEach((child) => {
+          if (typeof child.attrs?.blockId === "string" && child.attrs.blockId) {
+            topLevelIds.push(child.attrs.blockId);
+          }
+        });
+        const firstDelIdx = topLevelIds.findIndex((id) => deletedSet.has(id));
+        if (firstDelIdx >= 0) {
+          for (let i = firstDelIdx - 1; i >= 0; i -= 1) {
+            if (survivingIds.has(topLevelIds[i])) {
+              locateBlockId = topLevelIds[i];
+              break;
+            }
+          }
+          if (!locateBlockId) {
+            for (let i = firstDelIdx + 1; i < topLevelIds.length; i += 1) {
+              if (survivingIds.has(topLevelIds[i])) {
+                locateBlockId = topLevelIds[i];
+                break;
+              }
+            }
+          }
+        }
+      }
       return {
         callId: req.callId,
         turnId: req.turnId,
@@ -500,7 +584,8 @@ export async function executeUiBridgeRequest(
           ...(dryRun
             ? { lockHint: "dryRun 未修改文档；正式提交请沿用 currentRevision/currentContentHash（或省略乐观锁字段），勿传 postEditContentHash。" }
             : {}),
-          ...(preparedVisuals.hasVisuals ? { preparedOperations: effectiveOperations } : {}),
+          preparedOperations: effectiveOperations,
+          ...(locateBlockId ? { locateBlockId } : {}),
           affectedBlockIds: staged.affectedBlockIds,
           affectedDomains: staged.affectedDomains,
           highlights: staged.highlights,
@@ -511,6 +596,126 @@ export async function executeUiBridgeRequest(
             issues: postLint.issues.slice(0, 12),
           },
         },
+        deferredByUserLock: false,
+      };
+    }
+
+    if (req.op === "html_ude_inspect") {
+      const relPath = typeof req.args?.relPath === "string" ? req.args.relPath.trim() : "";
+      if (!relPath) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          error: {
+            code: "HTML_UDE_REL_PATH_REQUIRED",
+            message: "html_ude_inspect 缺少 relPath 参数",
+            retriable: false,
+            reauth_required: false,
+          },
+          deferredByUserLock: false,
+        };
+      }
+      const rawMode = typeof req.args?.mode === "string" ? req.args.mode : "overview";
+      const validModes = new Set<HtmlInspectMode>([
+        "overview",
+        "outline",
+        "query",
+        "read_node",
+        "runtime_check",
+      ]);
+      if (!validModes.has(rawMode as HtmlInspectMode)) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          error: {
+            code: "HTML_UDE_INSPECT_MODE_INVALID",
+            message: `不支持的 html_ude_inspect mode: ${rawMode}`,
+            retriable: false,
+            reauth_required: false,
+          },
+          deferredByUserLock: false,
+        };
+      }
+      const options =
+        req.args?.options && typeof req.args.options === "object" && !Array.isArray(req.args.options)
+          ? (req.args.options as Record<string, unknown>)
+          : {};
+      const payload = await inspectHtmlDocument(relPath, rawMode as HtmlInspectMode, options);
+      if (!payload) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          error: {
+            code: "HTML_UDE_SESSION_UNAVAILABLE",
+            message: `无法加载 HTML-UDE 会话: ${relPath}`,
+            retriable: false,
+            reauth_required: false,
+          },
+          deferredByUserLock: false,
+        };
+      }
+      return {
+        callId: req.callId,
+        turnId: req.turnId,
+        ok: true,
+        payload,
+        deferredByUserLock: false,
+      };
+    }
+
+    if (req.op === "html_ude_stage") {
+      const relPath = typeof req.args?.relPath === "string" ? req.args.relPath.trim() : "";
+      const operations = Array.isArray(req.args?.operations)
+        ? (req.args.operations as HtmlUdeOp[])
+        : null;
+      if (!relPath || !operations || operations.length === 0) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          error: {
+            code: "HTML_UDE_STAGE_ARGS_INVALID",
+            message: "html_ude_stage 必须提供 relPath 与非空 operations 数组",
+            retriable: false,
+            reauth_required: false,
+          },
+          deferredByUserLock: false,
+        };
+      }
+      const staged = await stageHtmlEditTransaction(relPath, {
+        operations,
+        expectedRevision:
+          typeof req.args?.expectedRevision === "number" ? req.args.expectedRevision : undefined,
+        expectedContentHash:
+          typeof req.args?.expectedContentHash === "string"
+            ? req.args.expectedContentHash.trim() || undefined
+            : undefined,
+        dryRun: Boolean(req.args?.dryRun),
+      });
+      if (!staged.ok) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          payload: { diagnostic: staged.error },
+          error: {
+            code: `HTML_UDE_${staged.error.code}`,
+            message: staged.error.message,
+            retriable:
+              staged.error.code === "STALE_REVISION" || staged.error.code === "HASH_MISMATCH",
+            reauth_required: false,
+          },
+          deferredByUserLock: false,
+        };
+      }
+      return {
+        callId: req.callId,
+        turnId: req.turnId,
+        ok: true,
+        payload: staged,
         deferredByUserLock: false,
       };
     }

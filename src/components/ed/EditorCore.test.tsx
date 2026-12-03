@@ -25,7 +25,7 @@ import {
 } from "./assistAdoption";
 import { DOC_REF_MIME, SELECTION_REF_MIME, registerEditor } from "../../services/edLocate";
 import { buildEditorExtensions } from "./extensions";
-import { resetEditorHistory } from "./HtmlFileEditor";
+import { resetEditorHistory } from "./Editor";
 import { MATH_CLIPBOARD_MIME } from "./extensions/MathNode";
 import { projectDocumentImages } from "../../services/edImageOps";
 import { deStore, type DiffView } from "../../store/deStore";
@@ -696,113 +696,85 @@ it("组件路径按文档位置编码，普通链接或非工作区引用不升�
 });
 
 // covers: BR-ED-DATA-010
-it("独立 HTML 分出 Canvas 外的正文，并只写回原始文本区间", async () => {
-  const { inspectHtmlSource, patchHtmlSource } = await import("./htmlSourceCodec");
+it("独立 HTML 经 HTML-UDE ParseMap 定位正文并只写回目标区间，保留 Canvas 与脚本原样", async () => {
+  const { buildHtmlParseMap, executeHtmlUdeOperations } = await import("../../htmlUde");
   const source = '<!doctype html>\r\n<html><head><title>原始页面</title><style>canvas{color:red}</style></head><body><h1>原题 &amp; ☀</h1><canvas id="game"></canvas><button>重来</button><small>请用 <strong>方向键</strong>。</small><script>const s="<h1>脚本</h1>";</script></body></html>';
-  const model = inspectHtmlSource(source);
-  expect(model.before.map(block => block.tag)).toEqual(["h1"]);
-  expect(model.after.map(block => block.tag)).toEqual(["small"]);
-  expect(model.after[0].fields.map(field => [field.value, field.styles])).toEqual([
-    ["请用 ", []], ["方向键", ["strong"]], ["。", []],
-  ]);
-  expect(model.preview).toContain("<template data-binder-preview-prose></template>");
-  expect(model.preview).not.toContain("原题");
-  expect(model.preview).not.toContain("请用");
-  expect(model.preview).toContain('<canvas id="game"></canvas><button>重来</button>');
-  const title = model.before[0].fields[0];
-  const instructions = model.after[0].fields[0];
-  const saved = patchHtmlSource(source, [title, instructions], {
-    [title.start]: "夜间 <迷宫>",
-    [instructions.start]: "操作 ",
+  const parseMap = buildHtmlParseMap(source, 1);
+  const h1 = parseMap.elements.find((el) => el.tag === "h1")!;
+  const small = parseMap.elements.find((el) => el.tag === "small")!;
+  expect(h1).toBeTruthy();
+  expect(small).toBeTruthy();
+  expect(parseMap.elements.filter((el) => el.tag === "h1")).toHaveLength(1);
+  const res = executeHtmlUdeOperations(source, parseMap, 1, {
+    operations: [{ op: "set_text", sid: h1.sid, text: "夜间 <迷宫>" }],
   });
-  expect(saved).toBe(source.replace("原题 &amp; ☀", "夜间 &lt;迷宫&gt;").replace("请用 ", "操作 "));
-  const reopened = inspectHtmlSource(saved);
-  expect(reopened.before[0].fields[0].value).toBe("夜间 <迷宫>");
-  expect(reopened.after[0].fields[1].styles).toEqual(["strong"]);
+  expect(res.ok).toBe(true);
+  expect(res.nextSource).toContain("<h1>夜间 &lt;迷宫&gt;</h1>");
+  expect(res.nextSource).toContain('<canvas id="game"></canvas><button>重来</button>');
+  expect(res.nextSource).toContain("<small>请用 <strong>方向键</strong>。</small>");
+  expect(res.nextSource).toContain('<script>const s="<h1>脚本</h1>";</script>');
 });
 
 // covers: BR-ED-DATA-010
-it("复杂的交互页面保持全页运行，简单静态 HTML 仍提供可编辑正文", async () => {
-  const { inspectHtmlSource } = await import("./htmlSourceCodec");
+it("复杂的交互页面与简单静态 HTML 均经 ParseMap 无损索引", async () => {
+  const { buildHtmlParseMap } = await import("../../htmlUde");
   const complex = '<header><h1>应用</h1></header><section><canvas></canvas></section><script>init()</script>';
-  expect(inspectHtmlSource(complex)).toEqual({ before: [], after: [], preview: complex });
-  const simple = inspectHtmlSource("<p>第一段</p><p>第二段</p>");
-  expect(simple.before.map(block => block.fields[0].value)).toEqual(["第一段", "第二段"]);
-  expect(simple.preview).toBeNull();
+  const complexMap = buildHtmlParseMap(complex, 1);
+  expect(complexMap.elements.some((el) => el.tag === "h1")).toBe(true);
+  expect(complexMap.elements.some((el) => el.tag === "canvas")).toBe(true);
+  const simple = "<p>第一段</p><p>第二段</p>";
+  const simpleMap = buildHtmlParseMap(simple, 1);
+  expect(simpleMap.elements.filter((el) => el.tag === "p").map((el) => simple.slice(el.inner[0], el.inner[1]))).toEqual(["第一段", "第二段"]);
 });
 
 // covers: BR-ED-DATA-010, BR-PRV-DATA-004
-it("HTML 正文输入和保存沿用正在运行的 iframe，写回完整 HTML", async () => {
-  const { Editor: DocumentEditor } = await import("./Editor");
-  const { getActiveEditor, getActiveDocumentContent } = await import("../../services/edLocate");
+it("HTML 画布直编和保存沿用正在运行的 iframe，写回完整 HTML", async () => {
+  const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
+  const { clearHtmlUdeSession, getHtmlUdeSession } = await import("../../htmlUde");
   const prv = await import("../../services/prvService");
   const ed = await import("../../services/edService");
-  const open = vi.spyOn(prv, "openHtmlPreview").mockResolvedValue({ id: "preview-id", scriptStatus: "enabled", url: "binder-preview://localhost/preview-id/index.html" });
+  const open = vi.spyOn(prv, "openHtmlPreview").mockResolvedValue({
+    id: "preview-id",
+    scriptStatus: "enabled",
+    trustState: "trusted",
+    url: "binder-preview://localhost/preview-id/index.html",
+  });
   const close = vi.spyOn(prv, "closeEmbeddedComponent").mockResolvedValue();
   const save = vi.spyOn(ed, "saveDocument").mockResolvedValue({ ok: true });
   const source = '<!doctype html><html><head><title>验收</title></head><body><h1>原题</h1><canvas></canvas><small>玩法说明</small><script>animate()</script></body></html>';
+  clearHtmlUdeSession("index.html");
+  edStore.reset();
   edStore.loadDoc("index.html", source, 1, null, "html_file", "text");
-  // WebKit exposes caret range geometry. JSDOM omits both layout APIs.
-  const rangeRects = Range.prototype.getClientRects;
-  const rangeBounds = Range.prototype.getBoundingClientRect;
-  Range.prototype.getClientRects = () => document.body.getClientRects();
-  Range.prototype.getBoundingClientRect = () => document.body.getBoundingClientRect();
-  const view = render(<DocumentEditor />);
+  const view = render(<HtmlCanvasEditor path="index.html" />);
   try {
     await waitFor(() => expect(view.getByTitle("HTML 交互预览")).toBeTruthy());
-    const block = view.getByTitle("HTML 交互预览").closest(".ed-html-preview")!;
-    expect(block.querySelector("header, button")).toBeNull();
-    fireEvent.click(view.getByText("视图", { selector: '[role="tab"]' }));
-    expect(view.getByTitle("停止预览")).toBeTruthy();
-    await waitFor(() => expect(view.getByTitle("HTML 交互预览").getAttribute("sandbox")).toBe("allow-scripts"));
-    const frame = view.getByTitle("HTML 交互预览");
-    const editor = getActiveEditor()!;
-    const atomPos = editor.state.doc.firstChild!.nodeSize;
-    act(() => { editor.commands.deleteRange({ from: atomPos, to: atomPos + 1 }); });
-    expect(editor.state.doc.nodeAt(atomPos)?.type.name).toBe("htmlFilePreview");
-    act(() => { editor.chain().setTextSelection({ from: 1, to: 3 }).insertContent("夜间 <迷宫>").run(); });
-    expect(edStore.getSnapshot().loadedContent).toBe(source.replace("原题", "夜间 &lt;迷宫&gt;"));
-    act(() => { editor.commands.setTextSelection({ from: 1, to: 3 }); });
-    fireEvent.click(view.getByText("开始", { exact: true }));
-    fireEvent.click(view.getByTitle("加粗 ⌘B"));
-    act(() => { editor.chain().setTextSelection(editor.state.doc.content.size - 1).splitBlock().insertContent("新增一段").run(); });
-    fireEvent.click(view.getByTitle("保存当前文档"));
-    const saved = edStore.getSnapshot().loadedContent!;
-    await waitFor(() => expect(save).toHaveBeenCalledWith(saved, false));
-    expect(saved).toContain("<strong>夜间</strong>");
-    expect(saved).toContain("<small>玩法说明</small><p>新增一段</p>");
-    expect(saved).toContain("<script>animate()</script>");
+    await waitFor(() => expect(getHtmlUdeSession("index.html")?.trustState).toBe("trusted"));
+    const frame = view.getByTitle("HTML 交互预览") as HTMLIFrameElement;
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+    const openCallsBeforeHotPatch = open.mock.calls.length;
+    const sess = getHtmlUdeSession("index.html")!;
+    const h1 = sess.parseMap.elements.find((el) => el.tag === "h1")!;
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", {
+        data: { type: "binder-html:select", v: sess.previewEpoch, sid: h1.sid, tag: "h1", text: "原题" },
+      }));
+    });
+    const textInput = await view.findByLabelText("节点直编文本");
+    fireEvent.change(textInput, { target: { value: "夜间 <迷宫>" } });
+    fireEvent.click(view.getByRole("button", { name: "应用文本" }));
+    await waitFor(() => {
+      expect(edStore.getSnapshot().sessions["index.html"]?.content).toContain("<h1>夜间 &lt;迷宫&gt;</h1>");
+    });
     expect(view.getByTitle("HTML 交互预览")).toBe(frame);
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(getActiveDocumentContent("html_file", "text")).toBe(saved);
-    act(() => { edStore.loadDoc("index.html", saved, 2, null, "html_file", "text"); });
-    await waitFor(() => expect(editor.getHTML()).toContain("<strong>夜间</strong>"));
-    expect(editor.state.doc.lastChild?.textContent).toBe("新增一段");
-    await waitFor(() => expect(view.getByTitle("HTML 交互预览").getAttribute("sandbox")).toBe("allow-scripts"));
-    fireEvent.click(view.getByText("视图", { selector: '[role="tab"]' }));
-    fireEvent.click(view.getByTitle("停止预览"));
-    await waitFor(() => expect(view.queryByTitle("HTML 交互预览")).toBeNull());
-    expect(close).toHaveBeenCalledWith("preview-id");
-    fireEvent.click(view.getByTitle("恢复预览"));
-    const resumed = await view.findByTitle("HTML 交互预览");
-    fireEvent.click(view.getByTitle("重新加载 HTML 预览"));
-    await waitFor(() => expect(view.getByTitle("HTML 交互预览")).not.toBe(resumed));
-    fireEvent.click(view.getByTitle("切换到 HTML 源码视图"));
-    const textarea = view.getByRole("textbox", { name: "HTML 源码" });
-    expect((textarea as HTMLTextAreaElement).value).toBe(saved);
-    const edited = saved.replace("新增一段", "源码修改");
-    fireEvent.change(textarea, { target: { value: edited } });
-    fireEvent.click(view.getByTitle("保存当前文档"));
-    await waitFor(() => expect(save).toHaveBeenCalledWith(edited));
-    fireEvent.click(view.getByTitle("切换到富文本视图"));
-    await waitFor(() => expect(view.getByTitle("HTML 交互预览")).toBeTruthy());
-    expect(editor.state.doc.lastChild?.textContent).toBe("源码修改");
-    expect(editor.getHTML()).toContain("<strong>夜间</strong>");
-    expect(view.getByTitle("HTML 交互预览").getAttribute("sandbox")).toBe("allow-scripts");
+    expect(open).toHaveBeenCalledTimes(openCallsBeforeHotPatch);
+    fireEvent.click(view.getByLabelText("保存当前 HTML 文档 (⌘S)"));
+    const saved = edStore.getSnapshot().sessions["index.html"]?.content ?? "";
+    await waitFor(() => expect(save).toHaveBeenCalledWith(saved, false));
+    expect(saved).toContain("<script>animate()</script>");
+    expect(saved).toContain("<small>玩法说明</small>");
   } finally {
     view.unmount();
-    Range.prototype.getClientRects = rangeRects;
-    Range.prototype.getBoundingClientRect = rangeBounds;
+    clearHtmlUdeSession("index.html");
     save.mockRestore();
     open.mockRestore();
     close.mockRestore();
@@ -811,24 +783,24 @@ it("HTML 正文输入和保存沿用正在运行的 iframe，写回完整 HTML",
 
 // covers: BR-ED-DATA-010, BR-CORE-STATE-001, BR-DE-STATE-001
 it("新建 HTML 文档的 replace_document 初始内容自动完成草稿预览并支持回滚，不卡在 queued", async () => {
-  const { Editor: DocumentEditor } = await import("./Editor");
-  const { applyEditOps, getActiveDocumentContent } = await import("../../services/edLocate");
+  const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
+  const { clearHtmlUdeSession } = await import("../../htmlUde");
+  const { getDiffHostAdapter } = await import("../../diffCore");
   const { deStore } = await import("../../store/deStore");
   const prv = await import("../../services/prvService");
   const open = vi.spyOn(prv, "openHtmlPreview").mockResolvedValue({
     id: "preview-create-id",
     scriptStatus: "enabled",
+    trustState: "trusted",
     url: "binder-preview://localhost/preview-create-id/new.html",
   });
   const close = vi.spyOn(prv, "closeEmbeddedComponent").mockResolvedValue();
   const initialHtml = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>body{color:#111}</style></head><body><h1>黎曼猜想</h1><canvas></canvas><script>draw()</script></body></html>';
   deStore.reset();
+  clearHtmlUdeSession("new.html");
+  edStore.reset();
   edStore.loadDoc("new.html", "", 1, null, "html_file", "text");
-  const rangeRects = Range.prototype.getClientRects;
-  const rangeBounds = Range.prototype.getBoundingClientRect;
-  Range.prototype.getClientRects = () => document.body.getClientRects();
-  Range.prototype.getBoundingClientRect = () => document.body.getBoundingClientRect();
-  const view = render(<DocumentEditor />);
+  const view = render(<HtmlCanvasEditor path="new.html" />);
   try {
     act(() => {
       deStore.addDiff({
@@ -859,40 +831,29 @@ it("新建 HTML 文档的 replace_document 初始内容自动完成草稿预览�
       expect(card?.draftPreviewState).toBe("applied");
       expect(card?.draftApplied).toBe(true);
     });
-    expect(edStore.getSnapshot().loadedContent).toBe(initialHtml);
-    expect(getActiveDocumentContent("html_file", "text")).toBe(initialHtml);
+    expect(edStore.getSnapshot().sessions["new.html"]?.content).toBe(initialHtml);
     await waitFor(() => expect(view.getByTitle("HTML 交互预览")).toBeTruthy());
 
-    // 拒绝回滚同样经 replace_document 恢复空源码投影，不破坏 html_file 绑定
+    // 拒绝回滚经 html_canvas DiffHostAdapter 恢复空源码
+    const adapter = getDiffHostAdapter("html_canvas");
+    expect(adapter?.rollbackDocumentDraft).toBeTruthy();
     act(() => {
-      const rolled = applyEditOps([{ op: "replace_document", content: "", format: "html_file", contentFormat: "text" }]);
+      const rolled = adapter!.rollbackDocumentDraft!("new.html", "");
       expect(rolled).toEqual({ ok: true });
     });
-    expect(edStore.getSnapshot().loadedContent).toBe("");
-    expect(getActiveDocumentContent("html_file", "text")).toBe("");
+    expect(edStore.getSnapshot().sessions["new.html"]?.content).toBe("");
   } finally {
     view.unmount();
+    clearHtmlUdeSession("new.html");
     deStore.reset();
-    Range.prototype.getClientRects = rangeRects;
-    Range.prototype.getBoundingClientRect = rangeBounds;
     open.mockRestore();
     close.mockRestore();
   }
 });
 
 // covers: BR-ED-DATA-010, BR-PRV-DATA-004
-it("含外层 div 包装与多张穿插 SVG 图块的独立 HTML 可分段混排编辑并无损写回", async () => {
-  const { Editor: DocumentEditor } = await import("./Editor");
-  const { getActiveEditor, getActiveDocumentContent } = await import("../../services/edLocate");
-  const { inspectHtmlSource } = await import("./htmlSourceCodec");
-  const prv = await import("../../services/prvService");
-  let seq = 0;
-  const open = vi.spyOn(prv, "openHtmlPreview").mockImplementation(async () => ({
-    id: `preview-multi-${++seq}`,
-    scriptStatus: "enabled",
-    url: `binder-preview://localhost/preview-multi-${seq}/article.html`,
-  }));
-  const close = vi.spyOn(prv, "closeEmbeddedComponent").mockResolvedValue();
+it("含外层 div 包装与多张穿插 SVG 图块的独立 HTML 可经 HTML-UDE 无损写回", async () => {
+  const { buildHtmlParseMap, executeHtmlUdeOperations } = await import("../../htmlUde");
   const source = [
     '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><style>.wrap{max-width:860px}</style></head><body><div class="wrap">',
     '<h1>黎曼猜想</h1>',
@@ -905,49 +866,19 @@ it("含外层 div 包装与多张穿插 SVG 图块的独立 HTML 可分段混排
     '</div></body></html>',
   ].join("\n");
 
-  const inspected = inspectHtmlSource(source);
-  expect("islands" in inspected && inspected.islands?.length).toBe(2);
-  expect("proseGroups" in inspected && inspected.proseGroups?.map((g) => g.map((b) => b.tag))).toEqual([
-    ["h1", "p"],
-    ["h2", "p"],
-    ["blockquote"],
-  ]);
-
-  edStore.loadDoc("article.html", source, 1, null, "html_file", "text");
-  const rangeRects = Range.prototype.getClientRects;
-  const rangeBounds = Range.prototype.getBoundingClientRect;
-  Range.prototype.getClientRects = () => document.body.getClientRects();
-  Range.prototype.getBoundingClientRect = () => document.body.getBoundingClientRect();
-  const view = render(<DocumentEditor />);
-  try {
-    await waitFor(() => expect(view.getAllByTitle("HTML 交互预览")).toHaveLength(2));
-    expect(view.queryByText(/此页面整体运行/)).toBeNull();
-    const editor = getActiveEditor()!;
-    // 修改两张图之间夹着的正文段落
-    let midPos = -1;
-    let midSize = 0;
-    editor.state.doc.descendants((node, pos) => {
-      if (node.type.name === "paragraph" && node.textContent === "中间正文") {
-        midPos = pos;
-        midSize = node.nodeSize;
-      }
-    });
-    expect(midPos).toBeGreaterThan(0);
-    act(() => {
-      editor.chain().setTextSelection({ from: midPos + 1, to: midPos + midSize - 1 }).insertContent("修改后的中间正文").run();
-    });
-    const updated = getActiveDocumentContent("html_file", "text")!;
-    expect(updated).toContain("<p>修改后的中间正文</p>");
-    expect(updated).toContain('<div class="wrap">');
-    expect(updated).toContain("<figcaption>图一</figcaption>");
-    expect(updated).toContain("<figcaption>图二</figcaption>");
-  } finally {
-    view.unmount();
-    Range.prototype.getClientRects = rangeRects;
-    Range.prototype.getBoundingClientRect = rangeBounds;
-    open.mockRestore();
-    close.mockRestore();
-  }
+  const parseMap = buildHtmlParseMap(source, 1);
+  const midP = parseMap.elements.find((el) => el.tag === "p" && source.slice(el.inner[0], el.inner[1]) === "中间正文")!;
+  expect(midP).toBeTruthy();
+  const res = executeHtmlUdeOperations(source, parseMap, 1, {
+    operations: [{ op: "set_text", sid: midP.sid, text: "修改后的中间正文" }],
+  });
+  expect(res.ok).toBe(true);
+  expect(res.nextSource).toContain("<p>修改后的中间正文</p>");
+  expect(res.nextSource).toContain('<div class="wrap">');
+  expect(res.nextSource).toContain("<figcaption>图一</figcaption>");
+  expect(res.nextSource).toContain("<figcaption>图二</figcaption>");
+  expect(res.nextSource).toContain('<rect width="100" height="50"/>');
+  expect(res.nextSource).toContain('<circle cx="25" cy="25" r="20"/>');
 });
 
 // covers: BR-ED-DATA-012
@@ -1134,5 +1065,331 @@ it("ED-FORMAT-TEXT-MD-HTML-01：Markdown 粘贴自动净化不支持样式后可
     expect(firstPara?.attrs.ooxmlStyleId).toBeNull();
   } finally {
     editor.destroy();
+  }
+});
+
+
+// covers: BR-ED-DATA-010, BR-CORE-STATE-001
+it("WP-HTML-UDE-FOUNDATION-01：ParseMap 跨重建稳定保留 sid，HtmlUdeOp 原子事务支持 CSS 令牌与 JSON 数据岛且阻断重叠/陈旧锁", async () => {
+  const {
+    buildHtmlParseMap,
+    executeHtmlUdeOperations,
+    foldHtmlVault,
+    unfoldHtmlVault,
+    serializeHtmlUdeForDisk,
+    inspectHtmlSourceIntegrity,
+  } = await import("../../htmlUde");
+
+  const bigBase64 = `data:image/png;base64,${"QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=".repeat(12)}`;
+  const bigJson = JSON.stringify({
+    unit: "万元",
+    rows: Array.from({ length: 18 }, (_, i) => ({ region: `区域${i + 1}`, q4: 1000 + i * 50 })),
+  });
+  const raw = [
+    "<!DOCTYPE html>",
+    '<html lang="zh-CN">',
+    "<head>",
+    "<style>:root { --brand: #2f4b66; }</style>",
+    `<script type="application/json" id="rev-sheet" data-binder-data="rev-sheet">${bigJson}</script>`,
+    "</head>",
+    "<body>",
+    '<main><h1 data-block-id="blk-title">Q4 报告 &amp; 总结</h1>',
+    `<img src="${bigBase64}" alt="封面" />`,
+    '<section class="card">初始卡片</section></main>',
+    "</body>",
+    "</html>",
+  ].join("\n");
+
+  // 1. Vault 折叠与无损还原 + 出站守卫
+  const vault = foldHtmlVault(raw);
+  expect(vault.list.length).toBe(2);
+  expect(vault.foldedSource).toContain("binder-vault://blob/asset_001");
+  expect(vault.foldedSource).toContain("binder-vault://blob/json_002");
+  expect(unfoldHtmlVault(vault.foldedSource, vault)).toBe(raw);
+  expect(() => serializeHtmlUdeForDisk(vault.foldedSource)).toThrow(/UNRESOLVED_VAULT_TOKEN/);
+
+  // 2. 截断核验
+  expect(inspectHtmlSourceIntegrity(raw).ok).toBe(true);
+  expect(inspectHtmlSourceIntegrity("<html><body><h1>截断未闭合").truncated).toBe(true);
+
+  // 3. ParseMap 稳定 sid 与复合原子算子
+  const map1 = buildHtmlParseMap(raw, 1);
+  const h1 = map1.elements.find((e) => e.tag === "h1")!;
+  const section = map1.elements.find((e) => e.tag === "section")!;
+  expect(h1.blockId).toBe("blk-title");
+
+  // 乐观锁失配立即拒绝
+  const stale = executeHtmlUdeOperations(raw, map1, 1, {
+    expectedRevision: 99,
+    operations: [{ op: "set_text", sid: h1.sid, text: "不应写入" }],
+  });
+  expect(stale.ok).toBe(false);
+  expect(stale.errors[0]?.code).toBe("STALE_REVISION");
+
+  // 区间重叠立即拒绝
+  const overlap = executeHtmlUdeOperations(raw, map1, 1, {
+    operations: [
+      { op: "set_text", sid: h1.sid, text: "A" },
+      { op: "replace_element", sid: h1.sid, html: "<h1>B</h1>" },
+    ],
+  });
+  expect(overlap.ok).toBe(false);
+  expect(overlap.errors[0]?.code).toBe("OVERLAPPING_PATCHES");
+
+  // 单批次混排：改标题文本 + 改卡片内联样式 + 改全局 CSS 变量 + 补丁 JSON 数据岛
+  const committed = executeHtmlUdeOperations(raw, map1, 1, {
+    expectedRevision: 1,
+    operations: [
+      { op: "set_text", sid: h1.sid, text: "2027 战略 <定稿>" },
+      { op: "set_style", sid: section.sid, styles: { padding: "20px", borderRadius: "12px" } },
+      { op: "set_css_token", name: "--brand", value: "#1d5c63" },
+      { op: "patch_json_island", islandId: "rev-sheet", patch: { approved: true } },
+    ],
+  });
+  expect(committed.ok).toBe(true);
+  expect(committed.nextRevision).toBe(2);
+  expect(committed.nextSource).toContain("2027 战略 &lt;定稿&gt;");
+  expect(committed.nextSource).toContain("padding: 20px; border-radius: 12px");
+  expect(committed.nextSource).toContain("--brand: #1d5c63;");
+  expect(committed.nextSource).toContain('"approved": true');
+  // Base64 资产丝毫无损
+  expect(committed.nextSource).toContain(bigBase64);
+
+  // 重建 ParseMap 后，未删节点的 sid 严格保持不变
+  const map2 = buildHtmlParseMap(committed.nextSource, 2, map1);
+  expect(map2.elements.find((e) => e.tag === "h1")?.sid).toBe(h1.sid);
+  expect(map2.elements.find((e) => e.tag === "section")?.sid).toBe(section.sid);
+});
+
+// covers: BR-ED-DATA-010, BR-PRV-DATA-004
+it("WP-HTML-UDE-FOUNDATION-01：定宽纵向画布支持幅面切换、外部零信任静态态提示、显式授信及 CodeMirror 6 分屏折叠", async () => {
+  const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
+  const { resolveEditorHostKind } = await import("./editorHostRegistry");
+  const prv = await import("../../services/prvService");
+
+  expect(resolveEditorHostKind("doc", undefined, "external.html")).toBe("html_canvas");
+  expect(resolveEditorHostKind("doc", "html_file", "page.htm")).toBe("html_canvas");
+
+  let trustedFlag = false;
+  const open = vi.spyOn(prv, "openHtmlPreview").mockImplementation(async () => ({
+    id: trustedFlag ? "preview-trusted" : "preview-static",
+    scriptStatus: trustedFlag ? "enabled" : "static",
+    trustState: trustedFlag ? "trusted" : "untrusted",
+    integrity: { ok: true, truncated: false, digestMismatch: false, diskSha256: "b".repeat(64) },
+    url: "binder-preview://localhost/preview/external.html",
+  }));
+  const trustSpy = vi.spyOn(prv, "setHtmlTrust").mockImplementation(async (_relPath, trusted) => {
+    trustedFlag = trusted;
+    return {
+      relPath: "external.html",
+      trustState: trusted ? "trusted" : "untrusted",
+      integrity: { ok: true, truncated: false, digestMismatch: false, diskSha256: "b".repeat(64) },
+    };
+  });
+  const close = vi.spyOn(prv, "closeEmbeddedComponent").mockResolvedValue();
+
+  const inlineAsset = `data:image/svg+xml;base64,${"PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg==".repeat(6)}`;
+  const externalHtml = `<!DOCTYPE html><html><head><title>外部看板</title></head><body><header><h1>外部看板</h1></header><img src="${inlineAsset}" /><script>boot()</script></body></html>`;
+  edStore.loadDoc("external.html", externalHtml, 1, null, "html_file", "text");
+
+  const view = render(<HtmlCanvasEditor path="external.html" />);
+  try {
+    // 1. 独立宿主复用 Binder 原生 .ed-toolbar.ed-rb 风格（快速访问栏不含撤销/重做），外部含脚本 HTML 默认零脚本静态态且预览拷贝不含探针脚本
+    const toolbar = view.getByRole("toolbar", { name: "HTML 功能区工具栏" });
+    expect(toolbar.classList.contains("ed-rb")).toBe(true);
+    const quickBar = view.getByRole("group", { name: "快速访问" });
+    expect(quickBar.querySelector('[aria-label="撤销"]')).toBeNull();
+    expect(quickBar.querySelector('[aria-label="重做"]')).toBeNull();
+    const frame = await view.findByTitle("HTML 交互预览");
+    await waitFor(() => expect(frame.getAttribute("sandbox")).toBe(""));
+    expect(view.getByText("静态零脚本安全态")).toBeTruthy();
+    const firstPreviewArg = String(open.mock.calls[0]?.[1] ?? "");
+    expect(firstPreviewArg).toContain('data-binder-sid="');
+    expect(firstPreviewArg).not.toContain('data-binder-probe="1"');
+
+    // 2. 定宽纵向画布档位切换（宽幅 1120 -> 更新 .ed-html-stage-frame maxWidth）
+    fireEvent.click(view.getByRole("button", { name: "宽幅 1120" }));
+    const stageFrame = view.container.querySelector(".ed-html-stage-frame") as HTMLElement;
+    expect(stageFrame.style.maxWidth).toBe("1120px");
+
+    // 3. 三态视图切换：分屏源码 & 纯源码均使用 CodeMirror 6 + Vault 折叠（无裸 textarea）
+    fireEvent.click(view.getByRole("button", { name: "分屏源码" }));
+    expect(view.getByLabelText("HTML 分屏源码与结构定位")).toBeTruthy();
+    expect(view.getByText(/Vault: 1 项/)).toBeTruthy();
+    expect(view.getByLabelText("HTML 结构锚点导航")).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "纯源码" }));
+    expect(view.queryByTitle("HTML 交互预览")).toBeNull();
+    expect(view.getByLabelText("HTML 分屏源码与结构定位")).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "画布" }));
+    await view.findByTitle("HTML 交互预览");
+
+    // 4. 点击「信任并运行沙箱脚本」登记信任并重载为受控沙箱（sandbox="allow-scripts" 且预览拷贝真正注入探针脚本）
+    fireEvent.click(view.getByRole("button", { name: "信任并运行沙箱脚本" }));
+    await waitFor(() => expect(trustSpy).toHaveBeenCalledWith("external.html", true));
+    await waitFor(() =>
+      expect(view.getByTitle("HTML 交互预览").getAttribute("sandbox")).toBe("allow-scripts"),
+    );
+    expect(view.getByText("隔离沙箱运行中")).toBeTruthy();
+    const lastPreviewArg = String(open.mock.calls[open.mock.calls.length - 1]?.[1] ?? "");
+    expect(lastPreviewArg).toContain('data-binder-probe="1"');
+  } finally {
+    view.unmount();
+    open.mockRestore();
+    trustSpy.mockRestore();
+    close.mockRestore();
+  }
+});
+
+// covers: BR-ED-DATA-010, BR-PRV-DATA-004
+it("WP-HTML-UDE-CANVAS-02：独立宿主画布点选自动激活元素格式上下文页签、零重载热补丁、单真值保存与撤销重做及定格打印", async () => {
+  const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
+  const { getHtmlUdeSession } = await import("../../htmlUde");
+  const prv = await import("../../services/prvService");
+  const ed = await import("../../services/edService");
+  const open = vi.spyOn(prv, "openHtmlPreview").mockResolvedValue({
+    id: "preview-canvas-02",
+    scriptStatus: "enabled",
+    trustState: "trusted",
+    integrity: { ok: true, truncated: false, digestMismatch: false },
+    url: "binder-preview://localhost/preview-canvas-02/canvas.html",
+  });
+  const close = vi.spyOn(prv, "closeEmbeddedComponent").mockResolvedValue();
+  const saveSpy = vi.spyOn(ed, "saveDocument").mockResolvedValue({ ok: true });
+
+  const html =
+    '<!DOCTYPE html><html><head><title>经营简报</title></head><body><h1 id="headline">Q3 经营简报</h1><p>核心指标稳步增长</p><script>window.__demo=1;</script></body></html>';
+  edStore.loadDoc("canvas.html", html, 1, null, "html_file", "text");
+
+  const view = render(<HtmlCanvasEditor path="canvas.html" />);
+  try {
+    const frame = await view.findByTitle("HTML 交互预览");
+    await waitFor(() => expect(getHtmlUdeSession("canvas.html")?.trustState).toBe("trusted"));
+    const openCallsBeforeHotPatch = open.mock.calls.length;
+
+    // 1. 模拟沙箱画布点选消息（基于 previewEpoch 围栏），自动激活「元素格式」上下文页签并显示层级面包屑
+    const session0 = getHtmlUdeSession("canvas.html")!;
+    const h1 = session0.parseMap.elements.find((e) => e.idAttr === "headline")!;
+    const pNode = session0.parseMap.elements.find((e) => e.tag === "p")!;
+    const initialEpoch = session0.previewEpoch;
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: "binder-html:select",
+            v: initialEpoch,
+            sid: h1.sid,
+            tag: "h1",
+            text: "Q3 经营简报",
+          },
+        }),
+      );
+    });
+    expect(view.getByRole("tab", { name: "元素格式" }).getAttribute("aria-selected")).toBe("true");
+    expect(view.getByRole("navigation", { name: "HTML 元素层级导航" })).toBeTruthy();
+
+    // 2. 在「元素格式」页签改字 + 点选色板/字号预设，真值源码更新且不重载 iframe
+    const textInput = view.getByLabelText("节点直编文本") as HTMLInputElement;
+    fireEvent.change(textInput, { target: { value: "Q4 年度总览" } });
+    fireEvent.click(view.getByRole("button", { name: "应用文本" }));
+    fireEvent.click(view.getByRole("button", { name: "字色 翡翠绿" }));
+    fireEvent.change(view.getByLabelText("字号预设"), { target: { value: "24px" } });
+    expect(edStore.getSnapshot().loadedContent).toContain("Q4 年度总览");
+    expect(edStore.getSnapshot().loadedContent).toContain("color: #0f766e");
+    expect(edStore.getSnapshot().loadedContent).toContain("font-size: 24px");
+    expect(edStore.getSnapshot().loadedContent).toContain("window.__demo=1;");
+    expect(view.getByTitle("HTML 交互预览")).toBe(frame);
+    expect(open).toHaveBeenCalledTimes(openCallsBeforeHotPatch);
+
+    // 2.1 P0-1 回归验证：热补丁已使 docRevision 递增，但 previewEpoch 不变；二次点选与 ResizeObserver 高度上报仍必须生效
+    expect(getHtmlUdeSession("canvas.html")!.docRevision).toBeGreaterThan(session0.docRevision);
+    expect(getHtmlUdeSession("canvas.html")!.previewEpoch).toBe(initialEpoch);
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "binder-html:select", v: initialEpoch, sid: pNode.sid, tag: "p", text: "核心指标稳步增长" },
+        }),
+      );
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "binder-html:resize", v: initialEpoch, height: 1420 },
+        }),
+      );
+    });
+    expect(getHtmlUdeSession("canvas.html")?.selectedSid).toBe(pNode.sid);
+    expect((view.getByTitle("HTML 交互预览") as HTMLIFrameElement).style.height).toBe("1452px");
+
+    // 3. 点击快速访问栏「保存」，确认直接写入更新后的唯一真值（不再被旧 TipTap 覆盖）
+    fireEvent.click(view.getByTitle("保存当前 HTML 文档 (⌘S)"));
+    await waitFor(() => expect(saveSpy).toHaveBeenCalledTimes(1));
+    expect(saveSpy.mock.calls[0]?.[0]).toContain("Q4 年度总览");
+
+    // 4. 切回「开始」页签验证撤销/重做（撤销最后一次字号变更）、交互浏览与定格打印
+    fireEvent.click(view.getByRole("tab", { name: "开始" }));
+    fireEvent.click(view.getByRole("button", { name: "撤销" }));
+    expect(edStore.getSnapshot().loadedContent).not.toContain("font-size: 24px");
+    fireEvent.click(view.getByRole("button", { name: "重做" }));
+    expect(edStore.getSnapshot().loadedContent).toContain("font-size: 24px");
+
+    fireEvent.click(view.getByRole("button", { name: "交互浏览" }));
+    expect(getHtmlUdeSession("canvas.html")?.interactionMode).toBe("browse");
+
+    fireEvent.click(view.getByTitle("生成定宽动画定格打印快照"));
+    const frozen = getHtmlUdeSession("canvas.html")?.lastFrozenPrintHtml ?? "";
+    expect(frozen).toContain("animation-play-state: paused !important");
+    expect(frozen).not.toContain("<script");
+    expect(frozen).toContain("Q4 年度总览");
+  } finally {
+    view.unmount();
+    open.mockRestore();
+    close.mockRestore();
+    saveSpy.mockRestore();
+  }
+});
+
+// covers: BR-ED-DATA-010
+it("WP-HTML-UDE-OFFICE-04：独立宿主原生 Ribbon 支持设计切主题、插入微组件与安全隔离演播模式翻页", async () => {
+  const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
+  const { buildHtmlDocumentSkeleton } = await import("../../htmlUde");
+  const prv = await import("../../services/prvService");
+  const open = vi.spyOn(prv, "openHtmlPreview").mockResolvedValue({
+    id: "preview-office-04",
+    scriptStatus: "static",
+    trustState: "untrusted",
+    integrity: { ok: true, truncated: false, digestMismatch: false },
+    url: "binder-preview://localhost/preview-office-04/deck.html",
+  });
+  const close = vi.spyOn(prv, "closeEmbeddedComponent").mockResolvedValue();
+
+  const deckHtml = buildHtmlDocumentSkeleton("deck", "季度述职", "executive");
+  edStore.loadDoc("deck.html", deckHtml, 1, null, "html_file", "text");
+
+  const view = render(<HtmlCanvasEditor path="deck.html" />);
+  try {
+    await view.findByRole("toolbar", { name: "HTML 功能区工具栏" });
+
+    // 1. 切至「设计」页签，热切主题风格（商务汇报 -> 暖纸人文）
+    fireEvent.click(view.getByRole("tab", { name: "设计" }));
+    fireEvent.click(view.getByTitle("应用主题：暖纸人文"));
+    expect(edStore.getSnapshot().loadedContent).toContain("--accent: #b45309");
+
+    // 2. 切至「插入」页签，插入离线微组件（测算对比表）
+    fireEvent.click(view.getByRole("tab", { name: "插入" }));
+    fireEvent.click(view.getByTitle(/插入 测算对比表/));
+    expect(edStore.getSnapshot().loadedContent).toContain('data-binder-component="calc-table"');
+
+    // 3. 切回「开始」页签打开演播模式，验证隔离 sandbox="" 切片渲染与翻页/退出
+    fireEvent.click(view.getByRole("tab", { name: "开始" }));
+    fireEvent.click(view.getByTitle("进入章节演播模式"));
+    expect(view.getByRole("dialog", { name: "HTML 章节演播模式" })).toBeTruthy();
+    expect(view.getByText(/季度述职（1 \/ 3）/)).toBeTruthy();
+    expect(view.getByTitle("演播页 1").getAttribute("sandbox")).toBe("");
+    fireEvent.click(view.getByRole("button", { name: "下一页" }));
+    expect(view.getByText(/核心经营指标（2 \/ 3）/)).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "退出演播" }));
+    expect(view.queryByRole("dialog", { name: "HTML 章节演播模式" })).toBeNull();
+  } finally {
+    view.unmount();
+    open.mockRestore();
+    close.mockRestore();
   }
 });

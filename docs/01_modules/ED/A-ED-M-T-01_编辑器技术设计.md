@@ -1002,10 +1002,23 @@ rule_id: BR-ED-DATA-010
 主链路: ED-EDIT
 域: DATA
 -->
-独立 HTML 以原始 HTML 字符串为保存真值，contentFormat=text 标记原文快照。旧富文本脏快照保留供恢复，须显式重新读取磁盘才允许写回。解析器记录正文元素及其源码位置。正文加载到当前 TipTap 实例，格式命令、段落和选区沿用原工具栏。隔离预览对应一个不可编辑的顶层原子节点。保存按正文位置合并，保留头部、脚本、组件及未改动的正文源码。组件留在沙箱中，正文编辑或保存不更换 iframe。独立 HTML 的源码切换和 Markdown 共用「视图 → 源码」和源码工具栏的「富文本」入口。活动预览自动加载，「停止预览」「恢复预览」与「重新加载」由视图工具栏提供。编辑区正文在隔离预览中替换为空模板；活动快照使用完整源码序列化，干净标签恢复时读取磁盘原文。正文内呈现文件自身的控件。
+独立 HTML（`.html/.htm`，`editFormat = "html_file"`）以原始单文件 HTML 字符串为唯一保存真值，`contentFormat=text` 标记原文快照；旧富文本脏快照保留供恢复，须显式重新读取磁盘才允许写回。`HTML-UDE` 内核基于 `parse5`（`sourceCodeLocationInfo: true`）构建带跨改版稳定锚点（`sid` / `data-block-id`）的 `ParseMap`，并对单文件内联大体积 Base64 资源与大型 JSON 数据集执行内存句柄折叠（Vault Projection），保存写盘时无损展开且剥离一切临时检视属性，确保未改动源码区间逐字节保留。编辑器提供宽度明确可控、高度纵向生长的有界画布（支持标准文档/宽幅/宽屏/自适应档位与缩放）及 CodeMirror 6 分屏源码双向定位，手工画布操作（点选、内联文本/格式、样式/CSS 变量、调序、数据岛修改）与代理事务共用同一套 `HtmlUdeOp` 原子补丁编译器及双层乐观锁，活跃标签与未打开无头会话保持同构；DOM/CSS/数据岛变更优先经热补丁同步至隔离预览以保留页面运行状态，「停止预览」「恢复预览」「重新加载」与信任态切换由视图工具栏提供。详见[独立 HTML 引擎与代理编辑跨模块协议](../SYS/html/A-SYS-I-P-07_独立HTML引擎与代理编辑协议.md)。
 
 <!-- REQ_MAP
 req_id: REQ-ED-018
+target_type: RULE
+target_id: BR-ED-DATA-010
+status: mapped
+-->
+
+<!-- REQ_MAP
+req_id: REQ-ED-031
+target_type: CHAIN
+target_id: ED-EDIT
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-ED-031
 target_type: RULE
 target_id: BR-ED-DATA-010
 status: mapped
@@ -1182,3 +1195,4 @@ BR-ED-DATA-003 / BR-DOC-DATA-002：编辑器与预览统一共享 `src/docxEngin
 | 2026-11-25 | v1.69 | DOCX 2.0（Phase 1–6b）：落地统一 `src/docxEngine/`、OOXML-Native 属性与零 HTML 外科写回热路径（`edService.ts` + `v2SessionStore`）、样式表全文联动、标尺制表位、页眉页脚域、脚注/尾注交互面板 `NotesEditorPanel` 与度量兼容字体栈（`ED-ED-EDIT-102` ~ `111`）。 |
 | 2026-11-26 | v1.70 | DOCX 2.0 彻底切轨（人类裁决）：BDocx 打开/恢复/保存/后台 `saveAll` 全面收口为 DOCX 2.0 零 HTML 唯一主链，退役 S10 投影/块写回双轨与 `NATIVE_FALLBACK` HTML 回退，并明确声明工作区独立 `.html`/`.htm` 文件（`html_file`）业务分支不受影响。 |
 | 2026-11-27 | v1.71 | 文档对齐同步：更新 §5 与 `BR-ED-DATA-002` 与 DOCX 2.0 统一 OOXML 引擎（`src/docxEngine/` + `doc.open_ooxml_package`/`doc.save_ooxml_package`）保持一致，并闭合孤立 `ed_session_snapshots` 清理债务。 |
+| 2026-12-02 | v1.72 | HTML-UDE G2：演进 `BR-ED-DATA-010` 承接 `REQ-ED-031`（定宽纵向画布、`ParseMap` 稳定 `sid`、单文件 Vault 大数据折叠、`HtmlUdeOp` 原子补丁、CodeMirror 6 分屏同步与活跃/无头同构会话），对接 `A-SYS-I-P-07`。 |

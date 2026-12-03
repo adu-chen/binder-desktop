@@ -135,7 +135,35 @@ export async function closeEmbeddedComponent(id: string): Promise<void> {
   await callCommand("prv.close_component", { id });
 }
 
-type HtmlPreviewSession = { id: string; url: string; scriptStatus: "enabled" | "static" | "unsupported" };
+export interface HtmlPreviewIntegrity {
+  ok: boolean;
+  truncated: boolean;
+  digestMismatch: boolean;
+  diskSha256?: string;
+}
+
+export type HtmlPreviewSession = {
+  id: string;
+  url: string;
+  scriptStatus: "enabled" | "static" | "unsupported";
+  trustState?: "trusted" | "untrusted";
+  integrity?: HtmlPreviewIntegrity;
+};
+
+/**
+ * @GOV
+ * codes: BR-PRV-DATA-004-IO-PRV-PRV-VIEW-019
+ * type: IO
+ * chain: PRV-VIEW
+ * rules: BR-PRV-DATA-004
+ * boundary: in=WorkspaceHtmlRelPathAndTrustFlag | out=PersistedWorkspaceHtmlTrustState
+ */
+export async function setHtmlTrust(
+  relPath: string,
+  trusted: boolean,
+): Promise<{ relPath: string; trustState: "trusted" | "untrusted"; integrity: HtmlPreviewIntegrity }> {
+  return callCommand("prv.set_html_trust", { relPath, trusted });
+}
 
 export async function openHtmlPreview(relPath: string, previewHtml: string): Promise<HtmlPreviewSession> {
   const digests: Promise<string>[] = [];
