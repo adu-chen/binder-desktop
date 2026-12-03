@@ -184,11 +184,70 @@ function sanitizeColor(color: unknown, fallback: string): string {
   return fallback;
 }
 
+const CONTINENT_ISO_NUMS: Record<string, readonly string[]> = {
+  africa: [
+    "012", "024", "072", "108", "120", "140", "148", "178", "180", "204", "226", "231", "232",
+    "262", "266", "270", "288", "324", "384", "404", "426", "430", "434", "450", "454", "466",
+    "478", "504", "508", "516", "562", "566", "624", "646", "686", "694", "706", "710", "716",
+    "728", "729", "732", "748", "768", "788", "800", "818", "834", "854", "894",
+  ],
+  europe: [
+    "008", "040", "056", "070", "100", "112", "191", "203", "208", "233", "246", "250", "276",
+    "300", "348", "352", "372", "380", "428", "440", "442", "498", "499", "528", "578", "616",
+    "620", "642", "643", "688", "703", "705", "724", "752", "756", "804", "807", "826",
+  ],
+  asia: [
+    "004", "031", "050", "051", "096", "104", "116", "144", "156", "158", "196", "268", "356",
+    "360", "364", "368", "376", "392", "398", "400", "408", "410", "414", "417", "418", "422",
+    "458", "496", "512", "524", "586", "608", "626", "634", "682", "704", "760", "762", "764",
+    "784", "792", "795", "860", "887",
+  ],
+  north_america: [
+    "044", "084", "124", "188", "192", "214", "222", "304", "320", "332", "340", "388", "484",
+    "558", "591", "630", "780", "840",
+  ],
+  south_america: [
+    "032", "068", "076", "152", "170", "218", "238", "328", "600", "604", "740", "858", "862",
+  ],
+  oceania: ["036", "090", "242", "540", "548", "554", "598"],
+};
+
+const CONTINENT_ALIAS_TO_KEY: Record<string, string> = {
+  africa: "africa", "非洲": "africa",
+  europe: "europe", "欧洲": "europe",
+  asia: "asia", "亚洲": "asia",
+  north_america: "north_america", "north america": "north_america", "北美洲": "north_america", "北美": "north_america",
+  south_america: "south_america", "south america": "south_america", "南美洲": "south_america", "南美": "south_america",
+  oceania: "oceania", "大洋洲": "oceania",
+};
+
+let validAtlasKeysCache: Set<string> | null = null;
+function getValidAtlasKeys(): Set<string> {
+  if (validAtlasKeysCache) return validAtlasKeysCache;
+  const set = new Set<string>();
+  for (const geom of WORLD_ATLAS.objects.countries.geometries) {
+    if (geom.id !== undefined) set.add(String(geom.id).padStart(3, "0"));
+    if (geom.properties?.name) set.add(geom.properties.name.toLowerCase());
+  }
+  validAtlasKeysCache = set;
+  return set;
+}
+
 function normalizeCountryKey(raw: string): string {
   const k = raw.trim().toLowerCase();
   if (COUNTRY_ALIAS_TO_ISO_NUM[k]) return COUNTRY_ALIAS_TO_ISO_NUM[k];
   if (/^\d{1,3}$/.test(k)) return k.padStart(3, "0");
   return k;
+}
+
+function resolveHighlightKeys(raw: string): string[] {
+  const k = raw.trim().toLowerCase();
+  const continentKey = CONTINENT_ALIAS_TO_KEY[k];
+  if (continentKey && CONTINENT_ISO_NUMS[continentKey]) {
+    return [...CONTINENT_ISO_NUMS[continentKey]];
+  }
+  const normalized = normalizeCountryKey(raw);
+  return getValidAtlasKeys().has(normalized) ? [normalized] : [];
 }
 
 export function normalizeGeoMapSpec(rawSpec: unknown): { ok: true; spec: GeoMapSpec } | { ok: false; message: string } {
@@ -224,17 +283,28 @@ export function normalizeGeoMapSpec(rawSpec: unknown): { ok: true; spec: GeoMapS
 
   const rawScope = typeof obj.scope === "string" ? obj.scope.trim().toLowerCase() : "world";
   const scope: GeoMapScope = rawScope in SCOPE_BOUNDS ? (rawScope as GeoMapScope) : "world";
+  const highlight = Array.isArray(obj.highlight)
+    ? obj.highlight.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    : obj.highlight && typeof obj.highlight === "object"
+      ? (obj.highlight as Record<string, string>)
+      : undefined;
+  if (highlight) {
+    const keys = Array.isArray(highlight) ? highlight : Object.keys(highlight);
+    const unknown = keys.filter((k) => resolveHighlightKeys(k).length === 0);
+    if (unknown.length > 0) {
+      return {
+        ok: false,
+        message: `geoMap highlight 包含无法识别的区域或国家：${unknown.slice(0, 6).join("、")}（支持大洲名如 africa/非洲、ISO 国家代码或中英文国名）`,
+      };
+    }
+  }
   return {
     ok: true,
     spec: {
       scope,
       title: typeof obj.title === "string" ? obj.title.trim() : undefined,
       subtitle: typeof obj.subtitle === "string" ? obj.subtitle.trim() : undefined,
-      highlight: Array.isArray(obj.highlight)
-        ? obj.highlight.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
-        : obj.highlight && typeof obj.highlight === "object"
-          ? (obj.highlight as Record<string, string>)
-          : undefined,
+      highlight,
       markers: Array.isArray(obj.markers)
         ? obj.markers
             .filter(
@@ -296,11 +366,16 @@ export function buildGeoMapSvg(
   const highlightMap = new Map<string, string>();
   if (Array.isArray(spec.highlight)) {
     for (const item of spec.highlight) {
-      highlightMap.set(normalizeCountryKey(item), highlightDefault);
+      for (const key of resolveHighlightKeys(item)) {
+        highlightMap.set(key, highlightDefault);
+      }
     }
   } else if (spec.highlight && typeof spec.highlight === "object") {
     for (const [k, v] of Object.entries(spec.highlight)) {
-      highlightMap.set(normalizeCountryKey(k), sanitizeColor(v, highlightDefault));
+      const color = sanitizeColor(v, highlightDefault);
+      for (const key of resolveHighlightKeys(k)) {
+        highlightMap.set(key, color);
+      }
     }
   }
 

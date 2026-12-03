@@ -32,6 +32,7 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
   const { name, state, detail, executionReceipt, deliverables, interactiveCard } = tool;
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [visualOpen, setVisualOpen] = useState(false);
   const [visualExpanded, setVisualExpanded] = useState(false);
   const visualPreview =
     name === "ui_capture_visual" && state === "done"
@@ -76,6 +77,16 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
             {detailOpen ? "收起摘要" : "摘要"}
           </button>
         )}
+        {visualPreview && (
+          <button
+            type="button"
+            className="toolcard-receipt-toggle"
+            aria-expanded={visualOpen}
+            onClick={() => setVisualOpen((prev) => !prev)}
+          >
+            {visualOpen ? "收起截图" : "查看截图"}
+          </button>
+        )}
         {executionReceipt && (
           <button
             type="button"
@@ -94,7 +105,7 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
       )}
       {deliverables && <DeliverablesCard manifest={deliverables} />}
       {interactiveCard?.kind === "byok_setup" && <ByokSetupCard card={interactiveCard} />}
-      {visualPreview && (
+      {visualPreview && visualOpen && (
         <div
           className="toolcard-visual-preview"
           style={{

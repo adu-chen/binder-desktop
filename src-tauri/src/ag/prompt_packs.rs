@@ -12,7 +12,7 @@ use super::context::EditGranularityV1;
 use super::prompt_runtime::TargetCraftFormat;
 use super::prompts;
 
-pub const L0_MAX_TOKENS: usize = 800;
+pub const L0_MAX_TOKENS: usize = 500;
 pub const SINGLE_PACK_MAX_TOKENS: usize = 1_000;
 pub const ASSEMBLED_PACKS_MAX_TOKENS: usize = 3_000;
 
@@ -183,8 +183,7 @@ pub fn resolve_prompt_packs(req: &PromptPackRequest<'_>) -> Vec<&'static PromptP
             {
                 selected.push(&PACK_CRAFT_EDITORIAL_DESIGN);
             }
-            selected.push(&PACK_CRAFT_VISUAL_WORKBENCH);
-            selected.push(&PACK_CRAFT_ACTION_DIRECTORY);
+            // 视觉工具与宿主动作目录均已由 Tool Schema / discover_actions 声明，不再在 L3 重复注入说明包。
             // 维度 A：格式操作包（互斥单选）
             match req.target_format {
                 Some(TargetCraftFormat::Docx) => selected.push(&PACK_FORMAT_DOCX),

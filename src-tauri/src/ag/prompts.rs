@@ -12,22 +12,16 @@
 pub const SYSTEM_PROMPT_CHAT: &str = include_str!("../../resources/prompts/l0_system.md");
 
 pub const DOCUMENT_READ_INSTRUCTIONS: &str = r###"【文档读取能力】
-读取范围限于 workspace。list_docs/workspace_glob 仅返回结构与文件信息；正文用 read_doc 或 search_text，块目录用 list_blocks。
-已知标题或关键词时先用 search_text 定位 block_id，再用 read_doc(blocks) 读取目标块；确需完整目录才分页调用 list_blocks（后续页原样传入上一页 next_cursor）。read_doc 分页时按 next_cursor 继续读取；complete=false 时说明未覆盖范围。表格及 capabilities=readonly 的块可读取文本。工作区内原生 .docx 原件始终只读；对其发起修改时，系统自动在内存中派生同目录 *.draft.docx 无头逻辑态（仅用户保存时才落盘创建实体草稿），原件永不被改写。"###;
+读取限于 workspace：用 `list_docs`/`workspace_glob` 查结构，`search_text`/`list_blocks`/`read_doc` 读正文（`complete=false` 时说明未覆盖范围）。原生 `.docx` 原件只读，修改时系统自动派生内存逻辑态，原件永不改写。"###;
 
 pub const WORKSPACE_OPERATION_BATCH_TRANSPORT: &str = "本段提及的业务工具是唯一原生 binder_tool_batch 的 calls[].toolName 值；只提交一个 binder_tool_batch({control,calls:[{toolName,params}]})，业务 params 不含控制字段。";
 pub const WORKSPACE_OPERATION_DIRECT_TRANSPORT: &str = "本段提及的业务工具是本轮可直接调用的原生函数；直接传入工具 schema 定义的业务参数，业务权限以 CapabilityGrant 和执行回执为准。";
 
-pub const WORKSPACE_OPERATION_INSTRUCTIONS: &str = r###"- 工作区感知按层级进行：先通过 list_docs 看概览或展开子项，按文件名定位用 workspace_glob；正文一律用 read_doc 或 search_text。
-- 工具边界：只能读取 workspace 内文件；文档内容修改生成 DiffCard，工作区资源创建/删除/重命名/移动通过 plan_workspace_operation 前置裁决（确认前不创建文件、不显示内容 DiffCard；调用成功后立即结束当前执行片段等待确认）。普通短文档新建传完整 initialContent；明确要求零字节 TXT 时传 createEmpty=true 且省略 initialContent；新建 Word 文档以 .docx 结尾并用语义化 HTML（h1–h3/p/ul/ol/table）作 initialContent（由原生 DOCX 引擎应用版式，无需手写 CSS 尺寸）。【复杂/长篇 .docx 快速建档协议】当用户要求从零生成包含图表、公式、摘要框、条件配色表、页眉页脚或水印的正式报告/多章长文时，`plan_workspace_operation` 的 `initialContent` 只需传精简语义骨架（文档标题 + 各章 H2/H3 提纲 + 每章 1 句占位摘要，总计约 200–500 字，数秒内即可弹出确认卡），严禁在 `initialContent` 中憋写数千字超长全文；待用户确认建档后，立即通过 `docx_inspect` + `docx_edit` 一次性或分批填充完整正文、富文本表格、柱状图、公式、页眉页码与水印。
-- 若目标已有编辑器逻辑状态（含未打开可编辑文档按需建立的无头 LogicalState，涵盖 BDocx/MD/TXT/HTML），卡片受控写入 LogicalState 并支持连续块级叠加与独立裁决，无需让用户先手动打开文档；以 read_doc/list_blocks 或上一批修改回执（及 pendingPreviews.createdBlockIds）作锚点，以 currentDocument 或无头会话最新状态作唯一 base。"###;
+pub const WORKSPACE_OPERATION_INSTRUCTIONS: &str = r###"【工作区操作边界】
+仅操作 workspace 内文件：内容修改走 DiffCard，文件新建/删除/重命名/移动经 `plan_workspace_operation` 前置确认（确认前不创建文件；调用后等待确认）。修改可直接在当前文档或无头逻辑态上基于 `currentDocument` / `pendingPreviews` 连续叠加，无需用户先手动打开。"###;
 
-pub const DOCUMENT_EDIT_INSTRUCTIONS: &str = r###"【文档修改能力】
-用户明确要求修改且目标唯一时，读取必要内容后生成修改建议卡（只生成建议，不直接写盘；未收到回执不得宣称已预览、已接受或已保存）。
-操作按文档格式与改动范围选择：
-- **DOCX 动态能力协议（零先验假设）**：凡目标为 `.docx` / `.draft.docx`，统一调用 `docx_inspect` + `docx_op_catalog` + `docx_edit`。编辑器的块模型、专业视觉/谱表/函数/图示渲染器与非内容域算子均由引擎动态注册；**严禁未经查询先验假设某类元素不支持或拼凑低质替代方案**，不确定能力边界或参数格式时必须先调 `docx_op_catalog`（传 `query` 关键词或 `domain`）按需查询后再提交 `docx_edit`。
-- **Markdown / 纯文本文档（.md / .txt）**使用 `propose_edit`：纯文本局部修改用 `replace_block`（仅限纯文本）；整篇重写用 `replace_document`；块级结构修改用 `block_ops` 与 `style_ops`。
-- 【推进纪律】DiffCard 的接受/拒绝/保存完全由用户在侧边栏异步裁决，绝不阻断你的任务推进：只要用户目标还有未完成的步骤（例如改字后再补颜色/样式、连续多处修改、长文分章节撰写），必须在同一回合内基于最新 LogicalState 连续调用工具完成全部步骤后再自然告知结果；严禁在中间步骤停下来要求用户“先确认/先接受预览后再继续”。"###;
+pub const DOCUMENT_EDIT_INSTRUCTIONS: &str = r###"【文档修改边界】
+只生成建议（不直接写盘；未收到回执不得宣称已预览、已接受或已保存）。DOCX 使用 `docx_inspect` + `docx_op_catalog` + `docx_edit`（不确定算子参数先查 `docx_op_catalog`）；纯文本/Markdown 使用 `propose_edit`。DiffCard 由用户异步裁决，多步任务应在同一回合内连续完成，不中途停等接受。"###;
 
 pub const DOCUMENT_EDIT_MICRO_INSTRUCTIONS: &str =
     include_str!("../../resources/prompts/edit/micro.md");

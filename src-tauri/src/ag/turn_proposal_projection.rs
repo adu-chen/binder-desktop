@@ -379,25 +379,23 @@ pub(super) fn proposal_result_projection(
         .or_else(|| fallback_anchor.map(str::to_string));
     let pacing_hint = batch_pacing_hint(batch_index);
     let anchor_guidance = match next_anchor_block_id.as_deref() {
-        Some(anchor) => format!(
-            "断点锚点 next_anchor_block_id={anchor}：若需继续下一批，请以 {anchor} 作为 insert_after 锚点并直接使用 currentDocument 最新 base。"
-        ),
-        None => "若需继续下一批，请直接使用 currentDocument 最新 base。".to_string(),
+        Some(anchor) => format!(" next_anchor_block_id={anchor}。"),
+        None => String::new(),
     };
     let pacing_guidance = if pacing_hint == "wrap_up" {
-        "当前已连续提交多批，完成收尾后直接自然告知结果即可。"
+        "已连续多批，完成后可收尾。"
     } else {
-        "DiffCard 裁决由用户异步处理，不阻断任务推进；若本轮任务仍有未完成步骤（如补充样式/标红/后续章节），请直接在下一轮继续调用工具完成，切勿停下来等待用户先确认或接受预览。"
+        ""
     };
     let host_diagnostics = inspect_proposal_diagnostics(rel_path, projections);
     let health_warnings: Vec<String> = host_diagnostics.iter().map(|d| d.message.clone()).collect();
     let health_guidance = if health_warnings.is_empty() {
         String::new()
     } else {
-        format!(" 健康度自检提醒：{}。", health_warnings.join("；"))
+        format!(" 自检提醒：{}。", health_warnings.join("；"))
     };
     let mut payload = serde_json::json!({
-        "summary": format!("第 {batch_index} 批已生成 {group_count} 张建议卡（proposal_batch_id={proposal_batch_id}）。{anchor_guidance}{pacing_guidance}{health_guidance}"),
+        "summary": format!("第 {batch_index} 批已生成 {group_count} 张建议卡（{proposal_batch_id}）。{anchor_guidance}{pacing_guidance}{health_guidance}"),
         "proposal_batch_id": proposal_batch_id,
         "batch_index": batch_index,
         "diff_ids": diff_ids,

@@ -2570,6 +2570,30 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
         expect(uOp.attrs.src).not.toBe(op._renderedSrc);
         expect(uOp.attrs.width).toBe(560);
       }
+      // 回归验证：geoMap highlight 支持大洲名（如“非洲”/africa），遇到无法识别的区域名必须诚实报错而非静默成功
+      const africaOk = await prepareUdeVisualOperations([
+        {
+          op: "object.update",
+          targetId: "img_geo_1",
+          attrs: {
+            visualKind: "geoMap",
+            visualSpec: { scope: "world", highlight: { 非洲: "#DC2626" } },
+          },
+        },
+      ]);
+      expect(africaOk.ok).toBe(true);
+
+      const unknownRegion = await prepareUdeVisualOperations([
+        {
+          op: "object.update",
+          targetId: "img_geo_1",
+          attrs: {
+            visualKind: "geoMap",
+            visualSpec: { scope: "world", highlight: { Mars: "#DC2626" } },
+          },
+        },
+      ]);
+      expect(unknownRegion.ok).toBe(false);
     }
   });
 });
