@@ -375,7 +375,7 @@ length/max_tokens保持未完成：记录实际输出限额、供应商安全用
 
 保留用户已保存的 `deepseek-chat` 选择与上述 48k/8192 旧策略，不把容量元数据写入 BR-AG-DATA-006 限定的模型注册表。新预设 `deepseek-flash` 仅在用户显式选择后生效；服务侧采用同一 147456 总估算/16384 输出配置，输入上限为 131072，供历史余量、Gate 前预算、预算证据和实际出站 `max_tokens` 共用。这个保守开发阈值低于 DeepSeek 官方的 1M 上下文/384K 最大输出，并非 tokenizer 精确计数或模型保证；供应商错误仍如实失败关闭，不能把超额自动裁剪 P0、换模型或重放副作用。来源：[官方模型规格](https://api-docs.deepseek.com/quick_start/pricing/)。
 
-当前 Agent 工具续行不回传私有 `reasoning_content`，故新预设的出站请求明确设置 `thinking.type=disabled`；旧预设请求体不改变。同一服务侧配置给予新预设整轮 1200 秒、流静默 90 秒的有界期限，旧模型仍为 300/45 秒；活跃推理或工具参数增量只刷新静默判断，不证明正文完整，整轮绝对期限仍生效。完成必须依原 `finish_reason`、内容与参数证据。来源：[官方思考模式与工具回放要求](https://api-docs.deepseek.com/guides/thinking_mode/)。
+新预设按模型能力开启思考模式：出站请求显式下发 `thinking.type=enabled`，Agent 工具续行把本轮 `reasoning_content` 以不透明 `reasoning_state` 回传下一轮（缺失时保留空字段），思考正文不进入事件流、前端仅显示「模型思考中…」进度提示；旧预设请求体不改变。同一服务侧配置给予新预设整轮 1200 秒、流静默 90 秒的有界期限，旧模型仍为 300/45 秒；活跃推理或工具参数增量只刷新静默判断，不证明正文完整，整轮绝对期限仍生效。完成必须依原 `finish_reason`、内容与参数证据。来源：[官方思考模式与工具回放要求](https://api-docs.deepseek.com/guides/thinking_mode/)。
 
 ### 直接工具只读控制与定点块定位（2026-10-28）
 
@@ -486,6 +486,7 @@ forbidden: 固定模板集, 硬编码样式表
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-12-04 | v1.59 | 思考模式按模型能力开启：DeepSeek 预设出站 `thinking.type=enabled`（不再主动关闭），工具续轮回传本轮 `reasoning_content`；前端不展示思考正文，仅显示「模型思考中…」提示。 |
 | 2026-12-03 | v1.58 | 新增 L3 分层心智包：`craft/working_mindset.md`（全格式通用工作心智与交付前自检自修闭环）、`craft/editorial_design.md`（9 大题材审美钩子与 Design Tokens，流式文档单模块隔离），同步精炼 `format/docx.md` 与 `guardrail_5` 隔离护栏。 |
 | 2026-11-28 | v1.57 | AGENT-ACTION-ENGINE-V2 G2：新增统一应用动作引擎 L0/L1/L3 提示词策略（L0 2 条发现元原则、L1 稳定常驻原语收敛与 L3 精简域目录提示）。 |
 | 2026-11-27 | v1.56 | AGENT-VISUAL-WORKBENCH G2：新增视觉感知与工作台具身协同 L3 按需提示词策略（L1→L2→L3 渐进拉取、纯文本模型诚实降级、自检克制收敛与 `X-FORBID-012` 操控边界）。 |

@@ -74,14 +74,58 @@ test('reasoning produces content-free progress, never reasoning text or completi
   expect(stages.filter((stage) => stage.phase === 'upstream_reasoning_progress')).toHaveLength(1);
 });
 
-test('DeepSeek Flash explicitly disables thinking while legacy selection stays unchanged', async () => {
+test('DeepSeek Flash keeps thinking enabled and only tightens temperature', async () => {
   const flash = await runProvider([], PROVIDERS.deepseek, { model: 'deepseek-flash', maxTokens: 16384 });
-  expect(flash.requests[0].thinking).toEqual({ type: 'disabled' });
+  expect(flash.requests[0].thinking).toEqual({ type: 'enabled' });
   expect(flash.requests[0].temperature).toBe(0.4);
   expect(flash.requests[0].max_tokens).toBe(16384);
   const legacy = await runProvider([], PROVIDERS.deepseek, { model: 'deepseek-chat', maxTokens: 8192 });
   expect(legacy.requests[0]).not.toHaveProperty('thinking');
   expect(legacy.requests[0].model).toBe('deepseek-chat');
+});
+
+test('DeepSeek thinking captures reasoning_content for tool-call replay without exposing it', async () => {
+  const events = [
+    { choices: [{ delta: { reasoning_content: 'plan step' } }] },
+    { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call-1', function: { name: 'read_doc', arguments: '{}' } }] } }] },
+    { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+  ];
+  const captured = await runProvider(events, PROVIDERS.deepseek, { model: 'deepseek-v4-pro' });
+  expect(captured.output).toContain('"reasoning_state":{"driver":"deepseek","reasoning_content":"plan step"}');
+  // 思考正文不进入可见正文，也不进入任何 chunk 事件。
+  expect(captured.output).not.toMatch(/event: chunk\\ndata: [^\\n]*plan step/);
+
+  const toolCall = { id: 'call-1', type: 'function', function: { name: 'read_doc', arguments: '{}' } };
+  const replay = await runProvider(
+    [{ choices: [{ delta: { content: 'ok' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }],
+    PROVIDERS.deepseek,
+    {
+      model: 'deepseek-v4-pro',
+      messages: [
+        { role: 'user', content: 'hi' },
+        { role: 'assistant', content: '', tool_calls: [toolCall], _reasoning_state: { driver: 'deepseek', reasoning_content: 'plan step' } },
+        { role: 'tool', tool_call_id: 'call-1', content: 'done' },
+      ],
+    },
+  );
+  const assistant = replay.requests[0].messages.find((m) => m.role === 'assistant');
+  expect(assistant.reasoning_content).toBe('plan step');
+  expect(assistant).not.toHaveProperty('_reasoning_state');
+
+  // 缺失思考状态时仍保留字段，避免携 tools 的续轮缺少 reasoning_content。
+  const missing = await runProvider(
+    [{ choices: [{ delta: { content: 'ok' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }],
+    PROVIDERS.deepseek,
+    {
+      model: 'deepseek-flash',
+      messages: [
+        { role: 'user', content: 'hi' },
+        { role: 'assistant', content: '', tool_calls: [toolCall] },
+        { role: 'tool', tool_call_id: 'call-1', content: 'done' },
+      ],
+    },
+  );
+  expect(missing.requests[0].messages.find((m) => m.role === 'assistant').reasoning_content).toBe('');
 });
 
 test('streamed tool arguments refresh idle progress without revealing argument content', async () => {

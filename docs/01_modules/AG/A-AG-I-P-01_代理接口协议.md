@@ -750,7 +750,7 @@ list_tables 返回值为准，ImageOperation 仍以 list_images 的当前基线�
 
 - **运行中轻量纠偏（`ag_steer_turn`）**：新增 Tauri IPC 命令 `ag_steer_turn(sessionId, turnId, note) -> bool`，向运行中 `ActiveAgentTurn` 的 `SteerInbox` 入队补充要求，并在 `close_round` 尾部作为 `[USER STEER UPDATE]` 追加，不强杀当前回合、不破坏 Append-Only Prefix KV-Cache。
 - **网关 `usage` 与 `Retry-After` 归一化**：`/invoke/stream` 在 `event: tool_calls` 与 `event: done` 透传真实 `usage`（含 `promptTokens`/`cacheReadTokens`/`cacheWriteTokens`）；`ent/gateway.rs` 与 `providers.mjs` 均支持数字秒与 RFC 7231 `IMF-fixdate` 格式 `Retry-After` 解析（封顶 30s），经 `provider_retry_after_observed` 驱动可取消指数退避。
-- **进度相位与异常防泄露**：`AgTurnEvent::StepProgress` 统一承接 `正在执行中…`、`正在组织工具参数…`、`正在整理较早对话…` 与 `网络繁忙，N 秒后自动重试…`；`ModelOutputDecoder` 对畸形 `<binder-turn-control...` 开标签静默剥离，且 `finish_optional` 不再因残缺前缀误拒原生工具批次。
+- **进度相位与异常防泄露**：`AgTurnEvent::StepProgress` 统一承接 `模型思考中…`、`正在执行中…`、`正在组织工具参数…`、`正在整理较早对话…` 与 `网络繁忙，N 秒后自动重试…`；思考相位只发提示、思考正文不进入事件流，首个可见正文分片到达后回落为 `正在执行中…`；`ModelOutputDecoder` 对畸形 `<binder-turn-control...` 开标签静默剥离，且 `finish_optional` 不再因残缺前缀误拒原生工具批次。
 
 ## §9 受控网络研究工具与网关代理契约（BR-AG-DATA-015）
 
@@ -935,6 +935,7 @@ status: mapped
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-12-04 | v1.63 | 思考提示：reasoning 相位 `StepProgress` label 改为「模型思考中…」，首个可见正文分片到达后回落「正在执行中…」；思考正文仍不进入事件流与前端展示。 |
 | 2026-12-03 | v1.62 | 运行态进度文案调整：`StepProgress` 的「reasoning」相位 label 由「正在深度思考…」改为「正在执行中…」；其余相位文案与事件结构不变。 |
 | 2026-12-03 | v1.61 | 通用多模态附件 G2：新增 §16（`ag_stage_attachment`/`ag_unstage_attachment`/`ag_probe_model_capabilities`、`ag_start_turn.attachments`、`GatewayErrorKind::UnsupportedModality` 及 `read_image`/`insert_image`/`plan_workspace_operation` 按 `attachmentId` 扩展协议）。 |
 | 2026-12-03 | v1.60 | DOCX-UDE 架构收口：新增 §15 DOCX 2.0 UDE L1 常驻三原语协议（恢复跨格式 L1 KV-Cache 字节不变性、登记同源能力目录/实时分页几何反馈/原子修订号与未落盘域诚实边界）。 |

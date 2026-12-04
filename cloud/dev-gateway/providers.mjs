@@ -385,7 +385,7 @@ async function fetchUpstream(url, init, { signal, onStage, ttfbTimeoutMs = DEFAU
 
 // OpenAI 兼容（OpenAI + DeepSeek）：Bearer + chat/completions 流式 + tool_calls 累积。
 async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, maxTokens, promptCacheKey, sessionId }, res, { signal, onStage, ttfbTimeoutMs, idleTimeoutMs }) {
-  const isDeepSeekReasoner = provider.id === 'deepseek' && model === 'deepseek-reasoner';
+  const isDeepSeekProvider = provider.id === 'deepseek';
   const normalizedMessages = messages.map((m) => {
     if (!m || typeof m !== 'object') return m;
     const { _reasoning_state: rs, ...rest } = m;
@@ -393,7 +393,7 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
       if (rs?.driver === 'deepseek' && typeof rs.reasoning_content === 'string') {
         return { ...rest, reasoning_content: rs.reasoning_content };
       }
-      if (isDeepSeekReasoner && rest.reasoning_content === undefined) {
+      if (isDeepSeekProvider && rest.reasoning_content === undefined) {
         return { ...rest, reasoning_content: '' };
       }
     }
@@ -407,9 +407,13 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
     stream: true,
     ...(supportsIncludeUsage ? { stream_options: { include_usage: true } } : {}),
   };
-  // DeepSeek Flash defaults to thinking + temperature=1.0 (chatty). Disable thinking and tighten temperature for crisp tool-assisted editing.
+  // 思考模式按模型能力开启（DeepSeek 混合模型默认开启，这里显式下发，避免端点默认值漂移）。
+  // 思考正文不进入事件流与前端展示，只以 reasoning_state 供工具续轮回放。
+  if (provider.id === 'deepseek' && descriptor && descriptor.capabilities?.reasoning !== 'none') {
+    reqBody.thinking = { type: 'enabled' };
+  }
+  // Flash 保留略低 temperature 以稳定工具编辑；思考模式下供应商会忽略该参数（不报错）。
   if (provider.id === 'deepseek' && model === 'deepseek-flash') {
-    reqBody.thinking = { type: 'disabled' };
     reqBody.temperature = 0.4;
   } else {
     // 仅对 OpenAI 官方或显式声明 promptCache === 'openai_key' 的模型下发 prompt_cache_key，
@@ -562,7 +566,7 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
         arguments: call.arguments && call.arguments.trim() ? call.arguments : '{}',
       }));
       normalizedCalls.forEach((call, index) => onStage?.('upstream_tool_arguments_complete', toolArgumentsObservation(call, index)));
-      const reasoningState = isDeepSeekReasoner && reasoningContentBuf
+      const reasoningState = isDeepSeekProvider && reasoningContentBuf
         ? { driver: 'deepseek', reasoning_content: reasoningContentBuf }
         : null;
       sse(res, 'tool_calls', {

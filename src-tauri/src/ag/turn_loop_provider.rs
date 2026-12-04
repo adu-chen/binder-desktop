@@ -90,6 +90,15 @@ enum ProviderRoundResult {
     },
 }
 
+/// 进度相位 → (action, label)。思考相位只提示「模型思考中…」，思考正文不进入事件流。
+fn progress_label(phase: &str) -> (&'static str, &'static str) {
+    match phase {
+        "reasoning" => ("generating", "模型思考中…"),
+        "tool_arguments" => ("generating", "正在组织工具参数…"),
+        _ => ("generating", "正在等待模型响应…"),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 /**
  * @GOV
@@ -154,6 +163,9 @@ async fn run_provider_round(
         provider: provider.to_string(),
         model: model.to_string(),
     };
+    // 本轮首个可见正文分片到达时，把“模型思考中…”回落为通用执行文案；
+    // 思考正文本身始终不进入事件流，前端只看到这段提示。
+    let mut answer_phase_announced = false;
     let mut on_chunk = |text: String| -> Result<(), crate::ag::core::ports::CoreError> {
         for visible in decoder
             .push(&text)
@@ -169,6 +181,17 @@ async fn run_provider_round(
                     && !workspace_plan_completed
             }) {
                 continue;
+            }
+            if !answer_phase_announced {
+                answer_phase_announced = true;
+                let _ = emitter.emit(
+                    latch,
+                    AgTurnEventPayload::StepProgress {
+                        action: "generating".to_string(),
+                        label: "正在执行中…".to_string(),
+                        detail: None,
+                    },
+                );
             }
             visible_output_chars += visible.chars().count();
             visible_output.push_str(&visible);
@@ -194,11 +217,7 @@ async fn run_provider_round(
                 }
             } else if kind == "provider_progress_observed" {
                 let phase = details["phase"].as_str().unwrap_or("upstream");
-                let (action, label) = match phase {
-                    "reasoning" => ("generating", "正在执行中…"),
-                    "tool_arguments" => ("generating", "正在组织工具参数…"),
-                    _ => ("generating", "正在等待模型响应…"),
-                };
+                let (action, label) = progress_label(phase);
                 let _ = emitter.emit(
                     latch,
                     AgTurnEventPayload::StepProgress {
@@ -604,5 +623,18 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 Ok(ProviderRoundOutcome::Ended)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reasoning_progress_uses_thinking_label_without_exposing_details() {
+        assert_eq!(progress_label("reasoning"), ("generating", "模型思考中…"));
+        assert_eq!(progress_label("tool_arguments"), ("generating", "正在组织工具参数…"));
+        assert_eq!(progress_label("upstream"), ("generating", "正在等待模型响应…"));
+        assert_eq!(progress_label("unknown"), ("generating", "正在等待模型响应…"));
     }
 }
