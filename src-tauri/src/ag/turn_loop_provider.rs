@@ -195,7 +195,7 @@ async fn run_provider_round(
             } else if kind == "provider_progress_observed" {
                 let phase = details["phase"].as_str().unwrap_or("upstream");
                 let (action, label) = match phase {
-                    "reasoning" => ("generating", "正在深度思考…"),
+                    "reasoning" => ("generating", "正在执行中…"),
                     "tool_arguments" => ("generating", "正在组织工具参数…"),
                     _ => ("generating", "正在等待模型响应…"),
                 };
