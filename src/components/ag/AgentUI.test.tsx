@@ -773,6 +773,54 @@ describe("Composer · 引用令牌", () => {
   });
 });
 
+describe("Composer · 代理权限偏好（TERM-AG-032）", () => {
+  const permissionPrefKey = "binder.ag.permission.v1";
+
+  afterEach(() => {
+    window.localStorage.removeItem(permissionPrefKey);
+  });
+
+  // covers: BR-AG-STATE-002
+  it("按会话记住显式选择，重启恢复，新会话沿用最近选择，损坏偏好回落标准", () => {
+    window.localStorage.removeItem(permissionPrefKey);
+    agStore.reset();
+    const firstId = agStore.newSession();
+    renderComposer();
+    expect(screen.getByRole("button", { name: "代理权限级别：协作" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "代理权限级别：协作" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /托管/ }));
+    expect(agStore.getSnapshot().sessions.find((s) => s.id === firstId)?.permissionLevel).toBe("autonomous");
+    expect(JSON.parse(window.localStorage.getItem(permissionPrefKey) ?? "{}")).toMatchObject({
+      last: "autonomous",
+      bySession: { [firstId]: "autonomous" },
+    });
+
+    const restored: AgSession = {
+      id: firstId,
+      title: "新对话",
+      mode: "edit",
+      messages: [],
+      toolCalls: [],
+      createdAt: 1,
+      archived: false,
+      turnsLoaded: false,
+    };
+    act(() => agStore.hydrateSessions([restored], firstId));
+    expect(agStore.getSnapshot().sessions.find((s) => s.id === firstId)?.permissionLevel).toBe("autonomous");
+    expect(screen.getByRole("button", { name: "代理权限级别：托管" })).toBeTruthy();
+
+    let secondId = "";
+    act(() => { secondId = agStore.newSession(); });
+    expect(agStore.getSnapshot().sessions.find((s) => s.id === secondId)?.permissionLevel).toBe("autonomous");
+
+    window.localStorage.setItem(permissionPrefKey, "{not-json");
+    act(() => agStore.hydrateSessions([restored], firstId));
+    expect(agStore.getSnapshot().sessions.find((s) => s.id === firstId)?.permissionLevel).toBeUndefined();
+    expect(screen.getByRole("button", { name: "代理权限级别：协作" })).toBeTruthy();
+  });
+});
+
 // Migrated intact from AgentPanel.test.tsx.
 describe("AgentPanel migrated suite", () => {
   function dragData() {

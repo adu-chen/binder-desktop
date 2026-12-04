@@ -1573,9 +1573,21 @@ forbidden: 权限开关, 上帝模式, 免审模式
 
 ### §13.3 生命周期、后端执行点与前端交互契约
 
-- **会话绑定与安全回落**：`AgentPermissionLevel` 归属 `AgentSession`（前端 `agStore` + `Composer` 底部栏模型选择器旁紧凑 3 档胶囊，`autonomous` 档使用琥珀色警示视觉并在首次切入时展示简短边界说明）；新建会话与进程重启统一默认回落至 `standard`，绝不静默延续 `autonomous`。
+- **会话绑定与偏好恢复**：`AgentPermissionLevel` 归属 `AgentSession`（前端 `agStore` + `Composer` 底部栏模型选择器旁紧凑 3 档胶囊，`autonomous` 档使用琥珀色警示视觉并在首次切入时展示简短边界说明）；客户端按会话保存用户最近一次显式选择，应用重启恢复各会话已选档位，新建会话沿用最近一次显式选择；从未选择或本机偏好缺失/非法/解析失败时回落 `standard`。只有用户显式选择才能把偏好写成 `autonomous`，不得由模型、历史或默认值静默启用。
 - **单回合冻结**：`ag_start_turn` 启动时将 `permission_level` 与 `explicit_delete_authorized` 冻结入 `CapabilityFactorsV2` 并落审计日志；回合进行中切换档位仅对下一 `AgentTurn` 生效。
 - **双层强执行**：`tool_registry::resolve_capability_grant_v2` 同时裁剪模型可见工具 Schema 与执行期 `CapabilityGrant`，`tool_platform::ToolPipeline` 注册单调不可逆守卫 `PermissionLevelGuard` 作为最终执行防线；`prompts.rs` / `prompt_runtime.rs` 仅注入 1–2 句档位协作说明作为辅助引导，不替代后端裁决。
+
+### §13.4 本机权限偏好持久化（不改变授权权威）
+
+- **存储**：`localStorage["binder.ag.permission.v1"]`，形状为
+  `{ last: AgentPermissionLevel, bySession: { [sessionId]: AgentPermissionLevel } }`；只保存档位枚举与会话 id，
+  不保存用户内容、模型标识或密钥，不上云。
+- **写入**：仅当用户显式切换档位（`setSessionPermissionLevel`）或新建会话继承 `last` 时写入；
+  删除会话时移除对应 `bySession` 条目。存储不可写时静默降级为本次运行内存态，不阻断新建会话或回合。
+- **恢复**：`agStore.hydrateSessions` 按会话读取 `bySession` 恢复 `permissionLevel`；`last` 只用于新建会话。
+  偏好缺失、JSON 损坏、形状非法或出现未知档位值时一律回落 `standard`，不得接受未知字符串。
+- **边界**：偏好是 UI 选择记忆，不是授权事实；`ag_start_turn` 仍按本回合请求值解析并 fail-closed，
+  `CapabilityGrant`、`DiffCard`、工作区沙箱与删除护栏不因偏好恢复而放宽；单回合冻结语义不变。
 
 <!-- REQ_MAP
 req_id: REQ-AG-024
@@ -1600,6 +1612,7 @@ status: mapped
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-12-03 | v2.97 | 代理权限记忆（人类决策）：§13.3 的“重启回落 standard”改为按会话恢复用户显式选择、新会话沿用最近选择；新增 §13.4 本机偏好持久化契约（`binder.ag.permission.v1`、损坏/非法回落、仍受后端硬门禁约束）。 |
 | 2026-12-03 | v2.96 | 代理权限分级配置 G2：注册术语 `TERM-AG-032 (AgentPermissionLevel)`，新增 §13（`readonly`/`standard`/`autonomous` 三档矩阵叠加 `SideEffectTier` × `ActionPolicyEngine`、自主档保留 `DiffCard` 边界、`explicit_delete_authorized` 三条硬护栏与会话生命周期回落契约）及 `REQ-AG-024` 映射。 |
 | 2026-12-03 | v2.95 | 通用多模态附件 G2：注册术语 `TERM-AG-031 (ModalitySupport)`，新增 §12（四层模型模态能力解析与 1×1 视觉探针自学习 `BR-AG-DATA-019`、首轮多模态装配/跨回合卸载/受控插入与保存闭环 `BR-AG-DATA-020`）及 `REQ-AG-023` 映射。 |
 | 2026-11-28 | v2.94 | AGENT-ACTION-ENGINE-V2 G2：注册术语 `TERM-AG-028..030`（`SideEffectTier`/`ActionPolicyEngine`/`DeferredActionDiscovery`），新增主链 `AG-ACTION-ENGINE`（active，P0）、规则 `BR-AG-VERIFY-003`（3 条硬门禁 × 四级副作用矩阵）与 `REQ-CORE-016/022`、`REQ-AG-021` 映射。 |
