@@ -6,6 +6,7 @@ import type { Components } from "react-markdown";
 import { CodeBlock } from "./CodeBlock";
 import { handleCopyKatexAsTex, MathFormula, renderInlineMathText, splitDisplayMathSegments } from "./MessageMath";
 import { SecretMaskedText } from "./SecretMask";
+import { useResolvedTheme } from "../../store/themeStore";
 
 const REMARK_PLUGINS: [typeof remarkGfm, { singleTilde: boolean }][] = [[remarkGfm, { singleTilde: false }]];
 
@@ -254,7 +255,60 @@ function SafeLink({ href, children, ...props }: { href?: string; children?: Reac
   );
 }
 
-let mermaidInitialized = false;
+type MermaidTheme = "light" | "dark";
+
+/** 聊天内 Mermaid 图主题：与 App 亮/深色令牌同源；切换主题时重新初始化并重绘。 */
+function mermaidThemeVariables(theme: MermaidTheme): Record<string, string> {
+  const dark = theme === "dark";
+  const ink = dark ? "#E7EAE3" : "#2B302B";
+  const surface = dark ? "#232621" : "#FBFAF5";
+  const surface2 = dark ? "#2A2E29" : "#ECEDE6";
+  const surface3 = dark ? "#30342F" : "#E2E5DB";
+  const line = dark ? "#7A8175" : "#727A6F";
+  const border = dark ? "#4A5048" : "#C3C9BC";
+  const cluster = dark ? "#1E211D" : "#F7F5EF";
+  const scale = dark
+    ? ["#2E332D", "#3A2F28", "#2C3A31", "#37332A", "#33312E", "#2F332F", "#3A3630", "#34302B"]
+    : ["#E3E7DC", "#F0E3D9", "#DFE8DF", "#EFE8D3", "#E4E0D6", "#E8E4DC", "#E3DED2", "#ECE6DA"];
+  return {
+    background: surface,
+    fontFamily: '"IBM Plex Sans", "PingFang SC", "Noto Sans SC", sans-serif',
+    fontSize: "12px",
+    textColor: ink,
+    lineColor: line,
+    primaryColor: surface2,
+    primaryTextColor: ink,
+    primaryBorderColor: border,
+    secondaryColor: surface3,
+    secondaryTextColor: ink,
+    secondaryBorderColor: border,
+    tertiaryColor: cluster,
+    tertiaryTextColor: ink,
+    tertiaryBorderColor: border,
+    nodeBorder: border,
+    clusterBkg: cluster,
+    clusterBorder: border,
+    edgeLabelBackground: surface,
+    cScale0: scale[0],
+    cScale1: scale[1],
+    cScale2: scale[2],
+    cScale3: scale[3],
+    cScale4: scale[4],
+    cScale5: scale[5],
+    cScale6: scale[6],
+    cScale7: scale[7],
+    cScaleLabel0: ink,
+    cScaleLabel1: ink,
+    cScaleLabel2: ink,
+    cScaleLabel3: ink,
+    cScaleLabel4: ink,
+    cScaleLabel5: ink,
+    cScaleLabel6: ink,
+    cScaleLabel7: ink,
+  };
+}
+
+let mermaidInitializedTheme: MermaidTheme | null = null;
 
 const MERMAID_MIN_SCALE = 0.4;
 const MERMAID_MAX_SCALE = 3.0;
@@ -269,6 +323,7 @@ function MermaidBlock({ code, streaming }: { code: string; streaming: boolean })
   const renderId = `binder-mermaid-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [svg, setSvg] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const resolvedTheme = useResolvedTheme();
   const [showSource, setShowSource] = useState(false);
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -287,50 +342,14 @@ function MermaidBlock({ code, streaming }: { code: string; streaming: boolean })
     void import("mermaid")
       .then(async (mod) => {
         const mermaid = mod.default;
-        if (!mermaidInitialized) {
+        if (mermaidInitializedTheme !== resolvedTheme) {
           mermaid.initialize({
             startOnLoad: false,
             securityLevel: "strict",
             theme: "base",
-            themeVariables: {
-              background: "#FBFAF5",
-              fontFamily: '"IBM Plex Sans", "PingFang SC", "Noto Sans SC", sans-serif',
-              fontSize: "12px",
-              textColor: "#2B302B",
-              lineColor: "#727A6F",
-              primaryColor: "#ECEDE6",
-              primaryTextColor: "#2B302B",
-              primaryBorderColor: "#C3C9BC",
-              secondaryColor: "#E2E5DB",
-              secondaryTextColor: "#2B302B",
-              secondaryBorderColor: "#C9CFC2",
-              tertiaryColor: "#F7F5EF",
-              tertiaryTextColor: "#2B302B",
-              tertiaryBorderColor: "#C9CFC2",
-              nodeBorder: "#C3C9BC",
-              clusterBkg: "#F7F5EF",
-              clusterBorder: "#C9CFC2",
-              edgeLabelBackground: "#FBFAF5",
-              // 思维导图 / 多分支图表的柔和暖纸色阶，与 Binder VI 协调
-              cScale0: "#E3E7DC",
-              cScale1: "#F0E3D9",
-              cScale2: "#DFE8DF",
-              cScale3: "#EFE8D3",
-              cScale4: "#E4E0D6",
-              cScale5: "#E8E4DC",
-              cScale6: "#E3DED2",
-              cScale7: "#ECE6DA",
-              cScaleLabel0: "#2B302B",
-              cScaleLabel1: "#2B302B",
-              cScaleLabel2: "#2B302B",
-              cScaleLabel3: "#2B302B",
-              cScaleLabel4: "#2B302B",
-              cScaleLabel5: "#2B302B",
-              cScaleLabel6: "#2B302B",
-              cScaleLabel7: "#2B302B",
-            },
+            themeVariables: mermaidThemeVariables(resolvedTheme),
           });
-          mermaidInitialized = true;
+          mermaidInitializedTheme = resolvedTheme;
         }
         const out = await mermaid.render(renderId, code);
         if (!cancelled) setSvg(out.svg);
@@ -344,7 +363,7 @@ function MermaidBlock({ code, streaming }: { code: string; streaming: boolean })
     return () => {
       cancelled = true;
     };
-  }, [code, renderId, streaming]);
+  }, [code, renderId, streaming, resolvedTheme]);
 
   const resetView = () => {
     setScale(1);

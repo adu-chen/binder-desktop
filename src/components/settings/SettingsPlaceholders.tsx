@@ -1,4 +1,9 @@
 import { useMemo, useState, type ReactNode } from "react";
+import {
+  setThemePreference,
+  useThemePreference,
+  type ThemePreference,
+} from "../../store/themeStore";
 
 export function SettingCard({
   title,
@@ -234,21 +239,26 @@ export function AgentRulesSettingsView() {
 }
 
 export function GeneralAppearanceSettingsView() {
+  const themePreference = useThemePreference();
   return (
     <div className="settings-stack">
       <SettingCard
         title="外观与主题"
         description="自定义 Binder 工作台的纸感主题、字号与语言。"
-        badge="规划中"
       >
         <SettingRow
           label="界面主题"
-          hint="默认使用 Binder 出版暖纸浅色系"
+          hint="默认跟随系统；深色下文档纸张自动柔化，仍可在「视图 → 页面背景颜色」单独调整"
           control={
-            <select className="settings-select" disabled defaultValue="paper" aria-label="界面主题">
-              <option value="paper">暖纸浅色（默认）</option>
-              <option value="dark">墨夜深色</option>
-              <option value="system">跟随系统</option>
+            <select
+              className="settings-select"
+              value={themePreference}
+              onChange={(event) => setThemePreference(event.target.value as ThemePreference)}
+              aria-label="界面主题"
+            >
+              <option value="system">跟随系统（默认）</option>
+              <option value="light">浅色 · 暖纸</option>
+              <option value="dark">深色 · 墨夜</option>
             </select>
           }
         />

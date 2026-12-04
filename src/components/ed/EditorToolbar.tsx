@@ -175,7 +175,7 @@ const PARAGRAPH_SHADING_SWATCHES = [
   { label: "浅珊红", hex: "#FEF2F2" },
 ] as const;
 const PAGE_COLOR_PRESETS = [
-  { label: "默认纯白", hex: "" },
+  { label: "默认纸色", hex: "" },
   { label: "护眼米黄", hex: "#FAF8F5" },
   { label: "羊皮纸暖色", hex: "#FDF6E3" },
   { label: "豆沙护眼绿", hex: "#EBF5EE" },
@@ -5356,7 +5356,7 @@ export function EditorToolbar({
                             </select>
                             <RibbonMenu
                               icon="pageColor"
-                              title={`页面背景颜色（当前：${PAGE_COLOR_PRESETS.find((p) => p.hex.toLowerCase() === effectivePageColor.toLowerCase())?.label ?? (effectivePageColor || "默认纯白")}）`}
+                              title={`页面背景颜色（当前：${PAGE_COLOR_PRESETS.find((p) => p.hex.toLowerCase() === effectivePageColor.toLowerCase())?.label ?? (effectivePageColor || "默认纸色")}）`}
                               label="页面颜色"
                               big
                             >
