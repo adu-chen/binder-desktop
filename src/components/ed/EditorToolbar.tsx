@@ -18,6 +18,7 @@ import {
   type PaperKind,
   type PaperOrientation,
 } from "../../store/edViewPrefsStore";
+import { useResolvedTheme } from "../../store/themeStore";
 import type { PageSetupMeta, WatermarkStyle } from "../../services/docService";
 import { edStore, type EditFormat, type TabState } from "../../store/edStore";
 import {
@@ -1234,6 +1235,8 @@ export function EditorToolbar({
   const [activeRibbon, setActiveRibbon] = useState<RibbonTab | null>(null);
   const [ribbonPinned, setRibbonPinned] = useState(false);
   const canvasBg = useCanvasBg();
+  const resolvedTheme = useResolvedTheme();
+  const canvasFallback = resolvedTheme === "dark" ? "#141614" : "#EDEEE7";
   const canvasBgLabel = CANVAS_BG_PRESETS.find((p) => p.hex.toUpperCase() === canvasBg.toUpperCase())?.label ?? canvasBg;
   const [textToolsOpen, setTextToolsOpen] = useState(false);
   const [colorPop, setColorPop] = useState<RibbonColorPop | null>(null);
@@ -6208,9 +6211,9 @@ export function EditorToolbar({
                                     e.currentTarget.closest("details")?.removeAttribute("open");
                                   }}
                                 >
-                                  <span className="ed-rb-dd-swatch" style={{ background: p.hex }} />
+                                  <span className="ed-rb-dd-swatch" style={{ background: p.hex || "linear-gradient(135deg,#EDEEE7 0 50%,#141614 50% 100%)" }} />
                                   <span className="ed-rb-dd-label">{p.label}</span>
-                                  <span className="ed-rb-dd-sub">{p.hex}</span>
+                                  <span className="ed-rb-dd-sub">{p.hex || "浅/深自动"}</span>
                                 </button>
                               );
                             })}
@@ -6221,10 +6224,10 @@ export function EditorToolbar({
                               type="color"
                               className="ed-rb-color-input"
                               aria-label="自定义画布背景色"
-                              value={canvasBg}
+                              value={canvasBg || canvasFallback}
                               onChange={(e) => setCanvasBg(e.target.value)}
                             />
-                            <span style={{ fontFamily: "var(--font-mono)", fontSize: 10 }}>{canvasBg}</span>
+                            <span style={{ fontFamily: "var(--font-mono)", fontSize: 10 }}>{canvasBg || "跟随主题"}</span>
                           </label>
                         </div>
                       </RibbonMenu>

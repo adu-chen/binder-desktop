@@ -408,10 +408,17 @@ export function useEdViewPrefs(): Record<string, EdViewPrefs> {
   return useSyncExternalStore(edViewPrefsStore.subscribe, edViewPrefsStore.getSnapshot);
 }
 
-/** 全局共享画布底色偏好（纯视图态，驱动 :root --canvas-bg，不写入任何文档文件）。 */
-export const DEFAULT_CANVAS_BG = "#EDEEE7";
+/**
+ * 全局共享画布底色偏好（纯视图态，驱动 :root --canvas-bg，不写入任何文档文件）。
+ *
+ * 空字符串表示「跟随主题」：不写内联 `--canvas-bg`，由 `:root`（浅色）与
+ * `html[data-theme="dark"]`（深色）两套设计令牌决定；只有用户显式选色时才落
+ * 内联样式覆盖。文档纸张/幻灯片/HTML 内容区各自独立，不受画布影响。
+ */
+export const DEFAULT_CANVAS_BG = "";
 
 export const CANVAS_BG_PRESETS = [
+  { label: "跟随主题", hex: "" },
   { label: "亮灰", hex: "#EDEEE7" },
   { label: "浅纸", hex: "#F7F5EF" },
   { label: "极简浅灰", hex: "#EAECEF" },
@@ -423,14 +430,16 @@ const CANVAS_BG_STORAGE_KEY = "binder.ui.canvasBg";
 
 function normalizeCanvasBg(raw: string | null | undefined): string {
   const trimmed = (raw ?? "").trim();
+  if (!trimmed) return DEFAULT_CANVAS_BG;
   if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toUpperCase();
   return DEFAULT_CANVAS_BG;
 }
 
 function applyCanvasBgToRoot(color: string): void {
-  if (typeof document !== "undefined") {
-    document.documentElement.style.setProperty("--canvas-bg", color);
-  }
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  if (color) root.style.setProperty("--canvas-bg", color);
+  else root.style.removeProperty("--canvas-bg");
 }
 
 function loadPersistedCanvasBg(): string {
@@ -457,7 +466,8 @@ export function setCanvasBg(hex: string): void {
   applyCanvasBgToRoot(next);
   try {
     if (typeof localStorage !== "undefined") {
-      localStorage.setItem(CANVAS_BG_STORAGE_KEY, next);
+      if (next) localStorage.setItem(CANVAS_BG_STORAGE_KEY, next);
+      else localStorage.removeItem(CANVAS_BG_STORAGE_KEY);
     }
   } catch {
     // 无痕或受限环境忽略写入失败，保持内存态生效

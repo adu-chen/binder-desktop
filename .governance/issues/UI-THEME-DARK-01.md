@@ -92,6 +92,8 @@ src/components/ed/EditorToolbar.tsx
 src/styles.css
 src/shell/App.tsx
 src-tauri/src/lib.rs
+src/components/ed/EditorToolbar.tsx
+src/components/ed/pptx/PptxRibbon.tsx
 scripts/audit_ui_colors.mjs
 package.json
 .governance/issues/UI-THEME-DARK-01.md
@@ -167,6 +169,27 @@ macOS `View` 菜单新增 `Follow System / Light / Dark` 三项，菜单只广�
 - 深浅切换/重启/打印的本机像素级验收。
 - 菜单项 check 态同步（当前为三个普通菜单项，不显示当前选中态）。
 
+## 画布跟随主题修正（2026-12-04 · v1.3）
+
+人类澄清的模型：窗口内的**画布**跟随浅/深主题；**纸张、PPT 幻灯片、HTML 内容区**是独立内容面，各自取色。
+
+### 根因
+
+`edViewPrefsStore` 在模块加载时无条件把 `--canvas-bg` 写成浅色默认 `#EDEEE7`（内联样式优先级高于 `html[data-theme="dark"]`），导致深色下画布仍是浅色。
+
+### 修正
+
+- 画布偏好默认值改为空字符串 =「跟随主题」：不写内联 `--canvas-bg`，由 `:root`（浅 `#EDEEE7`）/ 深色令牌（`#141614`）决定；只有用户显式选色才写内联并持久化。
+- 预设新增「跟随主题」（渐变示意），自定义色输入在跟随态显示当前主题画布色；切回「跟随主题」时删除 `binder.ui.canvasBg`。
+- 统一画布宿主令牌：`.editor-paper`（DOCX/Markdown/TXT 编辑画布）、`.prv-body`（通用预览画布）、`.ed-html-canvas-host`（HTML 编辑画布）改走 `--canvas-bg`；`.docx-preview` / `.pptxpreview` 原已使用。
+- 内容面保持独立：纸张 `--page-paper`、PPT 幻灯片白底、HTML stage 白底、XLSX 网格内容均不随画布/主题变化。
+
+### 验证
+
+- 运行时探针：dark 跟随 → `#141614`；light 跟随 → `#EDEEE7`；显式 `#EAECEF` → 覆盖并持久化；切回跟随 → 恢复主题色且删除存储。
+- 视觉样张：深/浅两版“画布 + 纸张 + 幻灯片 + HTML stage”同屏核对，画布变色、内容面保持浅色。
+- `npm run build` / `npm run check:colors` 通过。
+
 ## 待办（批次 B / C）
 
 - 批次 B：编辑器 chrome（ribbon 浮层、评论、附件托盘、spotlight、图表弹窗）、XLSX canvas `THEME`、PPTX 画布、minimap、MathLive；编辑器内散落的 `#fff` 面板。
@@ -179,3 +202,4 @@ macOS `View` 菜单新增 `Follow System / Light / Dark` 三项，菜单只广�
 | 2026-12-04 | v1.0 | 批次 A 落地：主题基建、深色令牌、设置接线、纸张柔化、Mermaid 主题、打印浅色 |
 | 2026-12-04 | v1.1 | 批次 B 落地：编辑器 chrome、图表弹窗、编辑队列、评论、缩略图/小地图、工具卡截图底衬、Spotlight、预览警告条 |
 | 2026-12-04 | v1.2 | 批次 C 落地：色彩门禁、对比度配平、原生 View 菜单；真机宿主截图与打印像素验收待人工 |
+| 2026-12-04 | v1.3 | 画布跟随主题修正：默认跟随浅/深令牌，显式选色才覆盖；纸张/幻灯片/HTML 内容独立 |

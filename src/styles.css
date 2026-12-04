@@ -1111,7 +1111,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 /* 预览缩放（视图态，PRV-TOOLBAR-ADAPTIVE-01）：CSS zoom 施加于 body 容器，仅 image/table 生效；
    pdf 由 iframe 内 WKWebView 原生查看器控制，不施加（不承诺伪能力）。 */
-.prv-body { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; background: var(--bg-page); zoom: var(--prv-zoom, 1); }
+.prv-body { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; background: var(--canvas-bg); zoom: var(--prv-zoom, 1); }
 .prv-body .muted { padding: var(--sp-6); }
 .prv-error { color: var(--accent-text); font-size: 13px; padding: var(--sp-6); max-width: 80%; text-align: center; }
 .prv-frame { width: 100%; height: 100%; border: none; background: var(--bg-card); }
@@ -1959,6 +1959,8 @@ button:disabled { opacity: 0.5; cursor: default; }
   flex: 1; overflow: auto; overflow-anchor: none;
   display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
   padding: var(--sp-8) var(--sp-6);
+  /* 画布：跟随浅/深主题；纸张/幻灯片/HTML 内容区各自独立，不随画布变化。 */
+  background: var(--canvas-bg);
 }
 .editor-paper-image-drop-active {
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--rust) 75%, transparent);
@@ -13594,7 +13596,7 @@ div[data-type="callout"].ProseMirror-selectednode {
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
-  background: var(--bg-page, #f4f1ea);
+  background: var(--canvas-bg);
 }
 
 .ed-html-canvas-body {
