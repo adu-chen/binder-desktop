@@ -154,7 +154,7 @@ export function TaskRunDock() {
         )}
       </div>
       {action && !decision && (
-        <div className="taskdock-action">
+        <div className="taskdock-action" role="status" aria-live="polite" aria-atomic="true">
           <span className="taskdock-spinner" aria-hidden="true" />
           <span>{currentActionLabel(action)}</span>
         </div>

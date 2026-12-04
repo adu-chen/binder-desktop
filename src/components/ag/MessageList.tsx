@@ -22,6 +22,15 @@ const LONG_HISTORY_THRESHOLD = 80;
 const INITIAL_VISIBLE_MESSAGES = 60;
 const LOAD_MORE_STEP = 40;
 
+/** 单条消息的渲染标志缓存项：仅当消息对象或其工具数组引用变化时重算。 */
+type MessageRenderFlags = {
+  message: ChatMessage;
+  toolCalls: ToolCallView[] | undefined;
+  streamingOrSaving: boolean;
+  awaitingSave: boolean;
+  pendingTool: boolean;
+};
+
 /**
  * @GOV
  * codes:    BR-AG-UI-001-RB-AG-AG-TURN-014
@@ -311,26 +320,50 @@ export function MessageList() {
   const diffsForMessage = (messageId: string) => diffsByAnchor.get(messageId) ?? EMPTY_DIFFS;
   const toolCallsForMessage = (messageId: string) => toolCallsByAnchor.get(messageId) ?? EMPTY_TOOLS;
 
-  // 预聚合各 turnId 的渲染标志，避免 visibleMessages.map 内出现 O(N²) 的 messages.some / diffs.some 扫描。
-  const turnRenderFlags = useMemo(() => {
-    const streamingOrSaving = new Set<string>();
-    const awaitingSave = new Set<string>();
-    const pendingNonReadonlyTool = new Set<string>();
+  // diffs 相关标志只随 diffs 变化，单独聚合，避免流式每帧重扫。
+  const turnsWithDiffs = useMemo(() => {
     const hasDiffs = new Set<string>();
     for (const d of sessionDiffs) {
       if (d.turnId) hasDiffs.add(d.turnId);
     }
+    return hasDiffs;
+  }, [sessionDiffs]);
+
+  // 预聚合各 turnId 的渲染标志，避免 visibleMessages.map 内出现 O(N²) 的 messages.some / diffs.some 扫描。
+  // 标志只依赖消息对象、其工具数组与 diffs 引用：流式期间只有正在生长的消息会重算，其余命中缓存。
+  const messageFlagCacheRef = useRef<Map<string, MessageRenderFlags>>(new Map());
+  const turnRenderFlags = useMemo(() => {
+    const streamingOrSaving = new Set<string>();
+    const awaitingSave = new Set<string>();
+    const pendingNonReadonlyTool = new Set<string>();
+    const previous = messageFlagCacheRef.current;
+    const cache = new Map<string, MessageRenderFlags>();
     for (const msg of messages) {
       if (!msg.turnId) continue;
-      if (msg.streaming || msg.awaitingResourceSave) streamingOrSaving.add(msg.turnId);
-      if (msg.awaitingResourceSave) awaitingSave.add(msg.turnId);
-      const tcs = toolCallsByAnchor.get(msg.id);
-      if (tcs?.some((tc) => !tc.readonly && (tc.state === "pending" || tc.state === "executing" || tc.state === "awaiting_confirmation"))) {
-        pendingNonReadonlyTool.add(msg.turnId);
-      }
+      const toolCallsForMessage = toolCallsByAnchor.get(msg.id);
+      const cached = previous.get(msg.id);
+      const flags: MessageRenderFlags = cached
+        && cached.message === msg
+        && cached.toolCalls === toolCallsForMessage
+        ? cached
+        : {
+            message: msg,
+            toolCalls: toolCallsForMessage,
+            streamingOrSaving: Boolean(msg.streaming || msg.awaitingResourceSave),
+            awaitingSave: Boolean(msg.awaitingResourceSave),
+            pendingTool: Boolean(toolCallsForMessage?.some(
+              (tc) => !tc.readonly
+                && (tc.state === "pending" || tc.state === "executing" || tc.state === "awaiting_confirmation"),
+            )),
+          };
+      cache.set(msg.id, flags);
+      if (flags.streamingOrSaving) streamingOrSaving.add(msg.turnId);
+      if (flags.awaitingSave) awaitingSave.add(msg.turnId);
+      if (flags.pendingTool) pendingNonReadonlyTool.add(msg.turnId);
     }
-    return { streamingOrSaving, awaitingSave, pendingNonReadonlyTool, hasDiffs };
-  }, [messages, sessionDiffs, toolCallsByAnchor]);
+    messageFlagCacheRef.current = cache;
+    return { streamingOrSaving, awaitingSave, pendingNonReadonlyTool, hasDiffs: turnsWithDiffs };
+  }, [messages, toolCallsByAnchor, turnsWithDiffs]);
 
   const followSignal = useMemo(
     () => ({ messages, diffs, toolCalls, currentAction }),
@@ -604,6 +637,9 @@ export function MessageList() {
             className={`turn-statusbar-label${
               !isWaitingAction(currentAction) ? " ag-shimmer" : ""
             }`}
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
           >
             {currentActionLabel(currentAction)}
           </span>

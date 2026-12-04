@@ -131,7 +131,6 @@ export function sanitizeToolDetail(detail?: string): string | undefined {
 /** 将一组连续工具调用折叠为一句自然语言总览。 */
 export function summarizeToolGroup(tools: ToolCallView[]): {
   label: string;
-  statusHint: string;
   executing: boolean;
   hasFailure: boolean;
 } {
@@ -145,7 +144,6 @@ export function summarizeToolGroup(tools: ToolCallView[]): {
     const verb = humanizeToolName(executingTool.name);
     return {
       label: target ? `正在${verb} · ${target}` : `正在${verb}…`,
-      statusHint: `进行中 · 共 ${tools.length} 步`,
       executing: true,
       hasFailure: failedCount > 0,
     };
@@ -165,7 +163,6 @@ export function summarizeToolGroup(tools: ToolCallView[]): {
 
   return {
     label: `已${topVerbs.replace(/^已/, "")}`,
-    statusHint: failedCount > 0 ? `${tools.length} 步（含 ${failedCount} 项未完成）` : `${tools.length} 步`,
     executing: false,
     hasFailure: failedCount > 0,
   };

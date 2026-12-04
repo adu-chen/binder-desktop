@@ -1420,6 +1420,11 @@ describe("Agent 当前事实呈现", () => {
     expect(screen.getByText("等待编辑器应用修改建议")).toBeTruthy();
     expect(container.querySelector(".turn-statusbar-waiting")).toBeTruthy();
     expect(container.querySelector(".turn-statusbar-spinner")).toBeNull();
+    // OPT-04：状态条 label 是可被读屏播报的 live region（计时器不在其中，避免每秒播报）
+    const live = screen.getByRole("status");
+    expect(live.getAttribute("aria-live")).toBe("polite");
+    expect(live.getAttribute("aria-atomic")).toBe("true");
+    expect(live.textContent).toBe("等待编辑器应用修改建议");
   });
 
   it("活动读取只在所属会话显示工作动画", () => {
@@ -1539,6 +1544,19 @@ describe("TaskRun 编排坞（B 原型）", () => {
     expect(screen.getByText("生成第 3.2 节 Diff")).toBeTruthy();
     expect(container.querySelector(".taskdock-step-active .taskdock-step-icon")?.textContent).toBe("●");
     expect(container.querySelector(".taskdock-step-completed .taskdock-step-icon")?.textContent).toBe("✓");
+  });
+
+  it("当前动作行以 live region 播报动作变化（OPT-04）", () => {
+    seed(taskRun(), [{ id: "m1", role: "user", content: "重构", turnId: "turn-1" }]);
+    act(() => agStore.setActiveTurn("s-dock", "turn-2"));
+    act(() => agStore.setCurrentAction({ sessionId: "s-dock", turnId: "turn-2", action: "reading", label: "notes/a.md" }));
+    const { container } = render(<TaskRunDock />);
+    const live = container.querySelector("[role='status']");
+    expect(live?.getAttribute("aria-live")).toBe("polite");
+    expect(live?.getAttribute("aria-atomic")).toBe("true");
+    expect(live?.textContent).toContain("正在查阅 notes/a.md");
+    act(() => agStore.clearTurnAction("s-dock", "turn-2"));
+    act(() => agStore.clearActiveTurn("turn-2"));
   });
 
   it("自动继续轮次来自 TaskRun 的回合身份，不伪造轮次", () => {
@@ -1769,10 +1787,38 @@ describe("Plan B UI 降噪与状态同步", () => {
     // 折叠行只用整行点击表达可展开，不再显示「展开 / 收起」提示。
     expect(screen.queryByText("展开")).toBeNull();
     expect(screen.queryByText("收起")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /已查阅文稿.*2 步/ }));
-    expect(screen.getByRole("button", { name: /已查阅文稿.*2 步/ }).getAttribute("aria-expanded")).toBe("true");
+    // 折叠行不再展示步数与失败量（数量/失败量从工具组摘要中移除）
+    expect(screen.queryByText(/^\d+ 步(（含 .* 项未完成）)?$/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /已查阅文稿/ }));
+    expect(screen.getByRole("button", { name: /已查阅文稿/ }).getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("查阅文稿")).toBeTruthy();
     expect(screen.getByText("处理文稿步骤")).toBeTruthy();
+  });
+
+  it("工具组展开态按组首工具记忆，重挂载后保持展开（OPT-05）", () => {
+    const message: ChatMessage = {
+      id: "m-mem",
+      role: "assistant",
+      content: "",
+      turnId: "turn-1",
+      segments: [
+        { kind: "tool", toolCallId: "mem-1" },
+        { kind: "tool", toolCallId: "mem-2" },
+      ],
+    };
+    const tools: ToolCallView[] = [
+      { id: "mem-1", name: "read_doc", state: "done" },
+      { id: "mem-2", name: "search_ws", state: "done" },
+    ];
+    const first = render(<MessageFlow message={message} toolCalls={tools} diffs={[]} />);
+    const button = screen.getByRole("button", { name: /已查阅文稿/ });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    first.unmount();
+
+    render(<MessageFlow message={message} toolCalls={tools} diffs={[]} />);
+    expect(screen.getByRole("button", { name: /已查阅文稿/ }).getAttribute("aria-expanded")).toBe("true");
   });
 
   it("MessageList 对 internalContinuation 渲染分隔线，不渲染运行详情", () => {

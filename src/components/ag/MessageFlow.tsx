@@ -129,9 +129,39 @@ export const MessageFlow = memo(function MessageFlow({
   );
 });
 
+/**
+ * 工具组展开态记忆（OPT-05）：按组首工具 ID 记忆，组内追加工具不改变锚点，
+ * 切换会话或重新加载后展开态不丢失。上限 200 条，避免长会话无限增长。
+ */
+const TOOL_GROUP_EXPANSION_LIMIT = 200;
+const toolGroupExpansionMemory = new Map<string, boolean>();
+
+function recallToolGroupExpansion(groupKey: string): boolean {
+  return groupKey ? toolGroupExpansionMemory.get(groupKey) === true : false;
+}
+
+function rememberToolGroupExpansion(groupKey: string, expanded: boolean): void {
+  if (!groupKey) return;
+  toolGroupExpansionMemory.delete(groupKey);
+  toolGroupExpansionMemory.set(groupKey, expanded);
+  while (toolGroupExpansionMemory.size > TOOL_GROUP_EXPANSION_LIMIT) {
+    const oldest = toolGroupExpansionMemory.keys().next().value;
+    if (oldest === undefined) break;
+    toolGroupExpansionMemory.delete(oldest);
+  }
+}
+
 const ToolCallGroup = memo(function ToolCallGroup({ tools }: { tools: ToolCallView[] }) {
   const summary = summarizeToolGroup(tools);
-  const [expanded, setExpanded] = useState(false);
+  const groupKey = tools[0]?.id ?? "";
+  const [expanded, setExpanded] = useState(() => recallToolGroupExpansion(groupKey));
+  const toggleExpanded = () => {
+    setExpanded((previous) => {
+      const next = !previous;
+      rememberToolGroupExpansion(groupKey, next);
+      return next;
+    });
+  };
   const interactiveTools = tools.filter((t) => Boolean(t.interactiveCard));
 
   return (
@@ -140,13 +170,12 @@ const ToolCallGroup = memo(function ToolCallGroup({ tools }: { tools: ToolCallVi
         type="button"
         className="toolgroup-summary"
         aria-expanded={expanded}
-        onClick={() => setExpanded((prev) => !prev)}
+        onClick={toggleExpanded}
       >
         <span className="toolgroup-chevron" aria-hidden>{expanded ? "▾" : "▸"}</span>
         <span className={`toolgroup-label${summary.executing ? " ag-shimmer" : ""}`}>
           {summary.label}
         </span>
-        <span className="toolgroup-status">{summary.statusHint}</span>
       </button>
       {!expanded && interactiveTools.length > 0 && (
         <div className="toolgroup-interactive">
