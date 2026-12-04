@@ -30,10 +30,9 @@ const OPERATION_LABEL: Record<string, string> = {
 };
 
 export function DecisionBar() {
-  const decision = useAgStoreSelector((s) => s.pendingDecision);
-  const activeSessionId = useAgStoreSelector((s) => activeSession(s).id);
-  if (!decision || (decision.sessionId && decision.sessionId !== activeSessionId)) return null;
-  const sessionId = decision.sessionId ?? activeSessionId;
+  const decision = useAgStoreSelector((s) => s.pendingDecisions[activeSession(s).id] ?? null);
+  if (!decision) return null;
+  const sessionId = decision.sessionId ?? activeSession(agStore.getSnapshot()).id;
   return <DecisionRequestControls key={JSON.stringify([sessionId, decision.turnId, decision.requestId])} decision={decision} sessionId={sessionId} />;
 }
 
@@ -107,7 +106,7 @@ function DecisionRequestControls({ decision, sessionId }: { decision: PendingDec
   };
 
   const act = async (outcome: "confirm" | "cancel", answer?: DecisionResolutionAnswer) => {
-    if (submitting.current || agStore.getSnapshot().pendingDecision !== decision) return;
+    if (submitting.current || agStore.getSnapshot().pendingDecisions[sessionId] !== decision) return;
     submitting.current = true;
     setBusy(true);
     setError("");

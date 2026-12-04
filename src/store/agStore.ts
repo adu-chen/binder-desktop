@@ -420,17 +420,27 @@ export interface AgSession {
 interface AgState {
   sessions: AgSession[];
   activeSessionId: string;
-  /** 回合级全局门控（TurnEvent 单一投影；一次仅一个活动回合）。 */
-  sending: boolean;
-  activeTurn: { sessionId: string; turnId: string } | null;
+  /**
+   * 会话级活动回合（sessionId → turnId）。
+   * 不同会话可并行生成；同一会话仍最多一个活动回合（后端 AG_TURN_ACTIVE 是权威守卫）。
+   */
+  activeTurns: Record<string, string>;
   /** append-only TurnEvent 的前端归约游标；只接受更大 seq，首终态后永久冻结。 */
   turnEventProjection: Record<string, { lastSeq: number; terminal: boolean }>;
-  /** 回合实时当前动作（step_progress；null=无活动回合动作）。 */
-  currentAction: TurnCurrentAction | null;
-  /** 待用户裁决的任务级请求（DecisionRequest；null=无待裁决项）。 */
-  pendingDecision: PendingDecisionView | null;
+  /** 会话级实时当前动作（sessionId → step_progress 动作）。 */
+  currentActions: Record<string, TurnCurrentAction>;
+  /** 会话级待用户裁决请求（sessionId → DecisionRequest）。 */
+  pendingDecisions: Record<string, PendingDecisionView>;
   /** Finalizing 派生的只读证据报告；不参与工具授权或回合完成判定。 */
   projectReports: Record<string, ProjectReportView>;
+  /**
+   * 活动会话派生投影（只读，由 deriveState 统一重算）。
+   * UI 旧选择器与既有测试仍按「当前会话」读取；跨会话门控必须读 activeTurns/pendingDecisions/currentActions。
+   */
+  sending: boolean;
+  activeTurn: { sessionId: string; turnId: string } | null;
+  currentAction: TurnCurrentAction | null;
+  pendingDecision: PendingDecisionView | null;
 }
 
 const sid = () => `s-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -553,20 +563,48 @@ const initial = blankSession(true);
 let state: AgState = {
   sessions: [initial],
   activeSessionId: initial.id,
+  activeTurns: {},
+  turnEventProjection: {},
+  currentActions: {},
+  pendingDecisions: {},
+  projectReports: {},
   sending: false,
   activeTurn: null,
-  turnEventProjection: {},
   currentAction: null,
   pendingDecision: null,
-  projectReports: {},
 };
 const listeners = new Set<() => void>();
 
 function emit() {
   for (const l of listeners) l();
 }
+
+/**
+ * 重算活动会话派生投影。会话级映射是唯一事实源，避免 sending/activeTurn 多源漂移。
+ * 回落顺序：活动会话 → 任一已知会话（兼容旧的单槽读取与历史测试）。
+ */
+function deriveState(next: AgState): AgState {
+  const activeTurnId = next.activeTurns[next.activeSessionId];
+  const fallbackTurn = activeTurnId
+    ? null
+    : Object.entries(next.activeTurns)[0];
+  const activeDecision = next.pendingDecisions[next.activeSessionId];
+  const activeAction = next.currentActions[next.activeSessionId];
+  return {
+    ...next,
+    sending: Object.keys(next.activeTurns).length > 0,
+    activeTurn: activeTurnId
+      ? { sessionId: next.activeSessionId, turnId: activeTurnId }
+      : fallbackTurn
+        ? { sessionId: fallbackTurn[0], turnId: fallbackTurn[1] }
+        : null,
+    pendingDecision: activeDecision ?? Object.values(next.pendingDecisions)[0] ?? null,
+    currentAction: activeAction ?? Object.values(next.currentActions)[0] ?? null,
+  };
+}
+
 function setState(patch: Partial<AgState>) {
-  state = { ...state, ...patch };
+  state = deriveState({ ...state, ...patch });
   emit();
 }
 function mapSession(id: string, fn: (s: AgSession) => AgSession) {
@@ -593,11 +631,10 @@ export const agStore = {
     setState({
       sessions: [fresh],
       activeSessionId: fresh.id,
-      sending: false,
-      activeTurn: null,
+      activeTurns: {},
       turnEventProjection: {},
-      currentAction: null,
-      pendingDecision: null,
+      currentActions: {},
+      pendingDecisions: {},
       projectReports: {},
     });
   },
@@ -608,11 +645,10 @@ export const agStore = {
     setState({
       sessions: [fresh],
       activeSessionId: fresh.id,
-      sending: false,
-      activeTurn: null,
+      activeTurns: {},
       turnEventProjection: {},
-      currentAction: null,
-      pendingDecision: null,
+      currentActions: {},
+      pendingDecisions: {},
       projectReports: {},
     });
   },
@@ -633,11 +669,10 @@ export const agStore = {
     setState({
       sessions: next,
       activeSessionId: active,
-      sending: false,
-      activeTurn: null,
+      activeTurns: {},
       turnEventProjection: {},
-      currentAction: null,
-      pendingDecision: null,
+      currentActions: {},
+      pendingDecisions: {},
       projectReports: {},
     });
   },
@@ -710,13 +745,21 @@ export const agStore = {
         )
       : state.projectReports;
     const sessions = state.sessions.filter((s) => s.id !== id);
+    const nextActiveTurns = { ...state.activeTurns };
+    delete nextActiveTurns[id];
+    const nextPendingDecisions = { ...state.pendingDecisions };
+    delete nextPendingDecisions[id];
+    const nextCurrentActions = { ...state.currentActions };
+    delete nextCurrentActions[id];
     if (!sessions.length) {
       const fresh = blankSession(true);
       setState({
         sessions: [fresh],
         activeSessionId: fresh.id,
-        sending: false,
+        activeTurns: {},
         turnEventProjection: nextTurnEventProjection,
+        currentActions: {},
+        pendingDecisions: {},
         projectReports: nextProjectReports,
       });
       return;
@@ -728,7 +771,10 @@ export const agStore = {
     setState({
       sessions,
       activeSessionId,
+      activeTurns: nextActiveTurns,
       turnEventProjection: nextTurnEventProjection,
+      currentActions: nextCurrentActions,
+      pendingDecisions: nextPendingDecisions,
       projectReports: nextProjectReports,
     });
   },
@@ -740,15 +786,24 @@ export const agStore = {
   hydrateSessionPlans(sessionId: string, taskPlans: TaskPlanView[]) {
     mapSession(sessionId, (s) => ({ ...s, taskPlans }));
   },
-  /** AG-1.0-TASKRUN-REWORK-IMP-UI-01：回合实时当前动作（step_progress 驱动）。 */
+  /** AG-1.0-TASKRUN-REWORK-IMP-UI-01：回合实时当前动作（step_progress 驱动，按会话隔离）。 */
   setCurrentAction(action: TurnCurrentAction | null) {
-    setState({ currentAction: action });
+    if (!action) {
+      setState({ currentActions: {} });
+      return;
+    }
+    setState({ currentActions: { ...state.currentActions, [action.sessionId]: action } });
   },
-  /** AG-1.0-TASKRUN-REWORK-IMP-UI-01：待裁决任务级请求（DecisionRequest proposed）。 */
+  /** AG-1.0-TASKRUN-REWORK-IMP-UI-01：待裁决任务级请求（DecisionRequest proposed，按会话隔离）。 */
   setPendingDecision(decision: PendingDecisionView | null) {
     // Legacy workspace-timeline requests may omit sessionId; bind once at admission, never at render/receipt time.
-    setState({ pendingDecision: decision && !decision.sessionId
-      ? { ...decision, sessionId: state.activeSessionId } : decision });
+    if (!decision) {
+      setState({ pendingDecisions: {} });
+      return;
+    }
+    const boundSessionId = decision.sessionId ?? state.activeSessionId;
+    const bound: PendingDecisionView = { ...decision, sessionId: boundSessionId };
+    setState({ pendingDecisions: { ...state.pendingDecisions, [boundSessionId]: bound } });
   },
   /**
    * @GOV
@@ -760,26 +815,35 @@ export const agStore = {
    * boundary: in=ExpectedDecisionRequestIdentity | out=MatchingPendingDecisionAndOwnedWaitingActionCleared | does_not=clearNewerDecisionRequestOrOtherTurnAction | consumer=BR-SYS-STATE-007,BR-SYS-STATE-008
    */
   clearPendingDecision(expected: Pick<PendingDecisionView, "requestId" | "sessionId" | "turnId">): boolean {
-    const pending = state.pendingDecision;
+    const sessionId = expected.sessionId;
+    if (!sessionId) return false;
+    const pending = state.pendingDecisions[sessionId];
     if (!pending || pending.requestId !== expected.requestId
-      || pending.sessionId !== expected.sessionId || pending.turnId !== expected.turnId) return false;
-    const action = state.currentAction;
-    setState({
-      pendingDecision: null,
-      ...(action?.action === "deciding" && action.sessionId === expected.sessionId && action.turnId === expected.turnId
-        ? { currentAction: null } : {}),
-    });
+      || pending.sessionId !== sessionId || pending.turnId !== expected.turnId) return false;
+    const nextPendingDecisions = { ...state.pendingDecisions };
+    delete nextPendingDecisions[sessionId];
+    const action = state.currentActions[sessionId];
+    const clearsAction = action?.action === "deciding"
+      && action.sessionId === sessionId && action.turnId === expected.turnId;
+    const nextCurrentActions = clearsAction ? { ...state.currentActions } : state.currentActions;
+    if (clearsAction) delete nextCurrentActions[sessionId];
+    setState({ pendingDecisions: nextPendingDecisions, currentActions: nextCurrentActions });
     return true;
   },
   /** Clear only the exact action object installed by this asynchronous caller. */
   clearCurrentAction(expected: TurnCurrentAction) {
-    if (state.currentAction === expected) setState({ currentAction: null });
+    if (state.currentActions[expected.sessionId] !== expected) return;
+    const next = { ...state.currentActions };
+    delete next[expected.sessionId];
+    setState({ currentActions: next });
   },
   /** Terminal/interrupt events may only clear the action owned by their AgentTurn. */
   clearTurnAction(sessionId: string, turnId: string) {
-    if (state.currentAction?.sessionId === sessionId && state.currentAction.turnId === turnId) {
-      setState({ currentAction: null });
-    }
+    const current = state.currentActions[sessionId];
+    if (!current || current.turnId !== turnId) return;
+    const next = { ...state.currentActions };
+    delete next[sessionId];
+    setState({ currentActions: next });
   },
   /** 设定活动会话模式（编辑/代理构建，TERM-AG-006/007）。 */
   setMode(mode: AgMode) {
@@ -815,14 +879,22 @@ export const agStore = {
     });
   },
 
-  // ── 回合门控（TurnEvent 投影，全局） ──────────────────────────────
+  // ── 回合门控（TurnEvent 投影，按会话隔离） ────────────────────────
   setActiveTurn(sessionId: string, turnId: string) {
     if (state.turnEventProjection[turnId]?.terminal) return;
-    setState({ activeTurn: { sessionId, turnId }, sending: true });
+    setState({ activeTurns: { ...state.activeTurns, [sessionId]: turnId } });
   },
   clearActiveTurn(turnId?: string) {
-    if (turnId && state.activeTurn?.turnId !== turnId) return;
-    setState({ activeTurn: null, sending: false });
+    if (!turnId) {
+      if (!Object.keys(state.activeTurns).length) return;
+      setState({ activeTurns: {} });
+      return;
+    }
+    const next = Object.fromEntries(
+      Object.entries(state.activeTurns).filter(([, id]) => id !== turnId),
+    );
+    if (Object.keys(next).length === Object.keys(state.activeTurns).length) return;
+    setState({ activeTurns: next });
   },
   /**
    * @GOV
@@ -840,24 +912,21 @@ export const agStore = {
     }
     const terminal = eventType === "done" || eventType === "error";
     const waiting = eventType === "clarification_required" || eventType === "decision_request_proposed";
-    const isActiveTurn = state.activeTurn?.turnId === turnId;
-    const nextSending = isActiveTurn ? !terminal && !waiting : state.sending;
-    const nextActiveTurn = isActiveTurn && (terminal || waiting) ? null : state.activeTurn;
+    const owner = Object.entries(state.activeTurns).find(([, id]) => id === turnId);
     const nextProjection = {
       ...state.turnEventProjection,
       [turnId]: { lastSeq: eventSeq, terminal },
     };
-    // P2 性能优化：流式 chunk 等高频事件若未改变 sending/activeTurn，仅推进内部游标，
-    // 不触发无意义的全局 React 重渲（由随后的 appendToMessage 统一通知）。
-    if (nextSending === state.sending && nextActiveTurn === state.activeTurn) {
+    // 终态/等待只释放拥有该 turn 的会话，绝不跨会话清理。
+    if (!owner || !(terminal || waiting)) {
+      // P2 性能优化：流式 chunk 等高频事件若未改变会话活动态，仅推进内部游标，
+      // 不触发无意义的全局 React 重渲（由随后的 appendToMessage 统一通知）。
       state = { ...state, turnEventProjection: nextProjection };
       return true;
     }
-    setState({
-      turnEventProjection: nextProjection,
-      sending: nextSending,
-      activeTurn: nextActiveTurn,
-    });
+    const nextActiveTurns = { ...state.activeTurns };
+    delete nextActiveTurns[owner[0]];
+    setState({ turnEventProjection: nextProjection, activeTurns: nextActiveTurns });
     return true;
   },
   seedTurnEventProjection(turnId: string, lastSeq: number, terminal: boolean) {
@@ -1190,20 +1259,16 @@ export function selectSessionTurnState(state: AgState, targetSessionId?: string)
   const session = targetSessionId
     ? (state.sessions.find((s) => s.id === targetSessionId) ?? activeSession(state))
     : activeSession(state);
-  const activeTurnSessionId = state.activeTurn?.sessionId ?? null;
-  const isAnotherKnownSession =
-    activeTurnSessionId !== null
-    && activeTurnSessionId !== session.id
-    && state.sessions.some((s) => s.id === activeTurnSessionId);
-  const sendingInThisSession = state.sending && !isAnotherKnownSession;
-  const sendingOtherSession = state.sending && isAnotherKnownSession;
-  const blockedByDecision = state.pendingDecision?.sessionId === session.id;
+  const sendingInThisSession = Boolean(state.activeTurns[session.id]);
+  const sendingOtherSession = Object.entries(state.activeTurns)
+    .some(([sessionId]) => sessionId !== session.id && state.sessions.some((s) => s.id === sessionId));
+  const blockedByDecision = Boolean(state.pendingDecisions[session.id]);
   return {
     sessionId: session.id,
     sendingInThisSession,
     sendingOtherSession,
     blockedByDecision,
-    turnBusy: state.sending || Boolean(state.pendingDecision),
+    turnBusy: sendingInThisSession || blockedByDecision,
   };
 }
 

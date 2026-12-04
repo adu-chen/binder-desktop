@@ -34,17 +34,13 @@ export function TaskRunDock() {
   const { sessionId, run, plans, decision, turnActive, currentAction } = useAgStoreSelector((state) => {
     const session = activeSession(state);
     const sid = session.id;
-    const dec = state.pendingDecision
-      && (!state.pendingDecision.sessionId || state.pendingDecision.sessionId === sid)
-      ? state.pendingDecision
-      : null;
     return {
       sessionId: sid,
       run: selectTaskRunForSession(session),
       plans: session.taskPlans,
-      decision: dec,
-      turnActive: state.activeTurn?.sessionId === sid,
-      currentAction: state.currentAction?.sessionId === sid ? state.currentAction : null,
+      decision: state.pendingDecisions[sid] ?? null,
+      turnActive: Boolean(state.activeTurns[sid]),
+      currentAction: state.currentActions[sid] ?? null,
     };
   }, shallowEqual);
 

@@ -43,8 +43,7 @@ export function MessageList() {
     toolCalls,
     taskRuns,
     taskPlans,
-    sending,
-    activeTurn,
+    activeTurnId,
     pendingDecision,
     currentAction,
     projectReports,
@@ -56,13 +55,17 @@ export function MessageList() {
       toolCalls: current.toolCalls,
       taskRuns: current.taskRuns,
       taskPlans: current.taskPlans,
-      sending: s.sending,
-      activeTurn: s.activeTurn,
-      pendingDecision: s.pendingDecision,
-      currentAction: s.currentAction,
+      activeTurnId: s.activeTurns[current.id] ?? null,
+      pendingDecision: s.pendingDecisions[current.id] ?? null,
+      currentAction: s.currentActions[current.id] ?? null,
       projectReports: s.projectReports,
     };
   }, shallowEqual);
+  const sending = Boolean(activeTurnId);
+  const activeTurn = useMemo(
+    () => (activeTurnId ? { sessionId, turnId: activeTurnId } : null),
+    [activeTurnId, sessionId],
+  );
   const session = useMemo(
     () => ({ id: sessionId, messages, toolCalls, taskRuns, taskPlans }),
     [sessionId, messages, toolCalls, taskRuns, taskPlans],

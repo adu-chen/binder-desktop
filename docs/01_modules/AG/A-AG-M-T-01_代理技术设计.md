@@ -405,7 +405,7 @@ Binder 任务间可复用的运行机制，不是脱离写作场景的通用聊�
 | 任务/自主范围 | 对话、读取分析、授权内 ChangeProposal 与既有 WorkspaceOperation；模型选择步骤，遇规定确认点等待 | AG 保持有限循环，不新增 Shell、后台队列或自动重试 |
 | 状态所有权 | AG 拥有运行身份/事件；ED/DE/DOC/WS 拥有专业状态；UI 只投影 | 核心不直接维护 ProseMirror、Block、LogicalState 或 DiskState |
 | 生效语义 | Agent 结束、专业操作成功、接受、保存分别证明 | 保留 DE 三分支，不把 ToolResult 成功推导为已保存 |
-| 用户并发操作 | 用户可编辑/切换文档；单执行槽，同会话最多一个活动 AgentTurn | 冻结请求目标；等待归属会话；版本漂移不得静默换目标 |
+| 用户并发操作 | 用户可编辑/切换文档；同一会话最多一个活动 AgentTurn，不同会话可并行生成（2026-12-04 人类裁决） | 冻结请求目标；等待归属会话；版本漂移不得静默换目标；跨会话不共享运行门控 |
 | 权限 | RuntimeProfile、可信宿主事实、用户授权与逐调用 CapabilityGrant 共同收窄 | 不以模型、历史、读取结果或能力注册扩大范围 |
 | 上下文 | v2 通用准入不要求无关文档正文；按实际需求取得有效专业快照 | 已打开但未取得快照不等于未打开；禁止 DiskState 兜底 |
 | 记忆/恢复 | 有限会话历史、显式 MemorySelectionRef；恢复事实，不自动恢复执行 | AST 自动供给关闭；新请求重新核验；历史证据不复活授权 |
@@ -1718,3 +1718,4 @@ status: mapped
 | 2026-11-20 | v2.80 | MODEL-CONFIG-DOC-SYNC-01：按当前实现补充桌面模型配置 UI 口径——BYOK 上送/截断脱敏 preview/删除、模型 key 按宽度截断、dev GW 诊断文案、弹窗无 Esc/焦点陷阱（P1 债务）；不改变 BR-AG-DATA-006/007 的密钥零残留与来源分层。 |
 | 2026-11-23 | XLSX G2 | 新增标准 XLSX 工作簿技术规则与需求映射。 |
 | 2026-11-23 | v2.81 | AG-V2-WAVE2-UI-SYNC-01：对齐 Agent-V2 / Wave 2+ 与信息流 P0–P2 基线——登记六边形纯内核 `ag/core/`（4 大 Trait 端口、`CoreTurnEngine`、无头 `model-io.jsonl` 回放与 6 类混沌回归）、`token_meter.rs` 真实 `promptTokens` 锚定、`compaction.rs` 统一 L1 JSON-aware 旧工具裁剪与 L2 写作 6 段式 LLM 摘要压缩（82% 阈值 + 400 溢出救场 + `Abortable` 即时取消）、`ag_steer_turn`/`SteerInbox` 运行中纠偏、`Retry-After`（秒数与 HTTP-Date，30s 封顶）与前端静默化自然语言信息流（RAF 2 帧合批、`useAgStoreSelector`、块级增量 Markdown、`ScrollFollow` 回到底部、失败重试 `retriedByTurnId` 与僵尸工具卡收敛）；补齐 9 个新增纯内核文件 `@GOV` 标注。 |
+| 2026-12-04 | v3.02 | AG-SESSION-TURN-ISOLATION-01：§2.2 由“单执行槽”收敛为“同一会话单活、不同会话可并行”；前端回合态改为会话级 `activeTurns`/`pendingDecisions`/`currentActions`，解除旧会话对新建会话发送、排队、停止与裁决的阻断；后端 `active_agent_turns` 仍按 `session_id` 守卫同会话单活。 |

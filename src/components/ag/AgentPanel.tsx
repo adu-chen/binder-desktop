@@ -46,11 +46,15 @@ function formatSessionTime(ts: number): string {
 interface AgentPanelSlice {
   tabs: SessionTabMeta[];
   activeSessionId: string;
-  sending: boolean;
+  runningSessionIds: string[];
 }
 
 function samePanelSlice(a: AgentPanelSlice, b: AgentPanelSlice): boolean {
-  if (a.activeSessionId !== b.activeSessionId || a.sending !== b.sending) return false;
+  if (a.activeSessionId !== b.activeSessionId) return false;
+  if (a.runningSessionIds.length !== b.runningSessionIds.length) return false;
+  for (let i = 0; i < a.runningSessionIds.length; i += 1) {
+    if (a.runningSessionIds[i] !== b.runningSessionIds[i]) return false;
+  }
   if (a.tabs.length !== b.tabs.length) return false;
   for (let i = 0; i < a.tabs.length; i += 1) {
     const x = a.tabs[i];
@@ -84,7 +88,7 @@ const VerificationPanel = VERIFICATION_ENTRY_ENABLED
  * AI 调用前经订阅门禁硬门（X-SEQ-001，后端 ensure_gate_passed）；客户端不持密钥（X-FORBID-001）。
  */
 export function AgentPanel() {
-  const { tabs: sessions, activeSessionId, sending } = useAgStoreSelector<AgentPanelSlice>(
+  const { tabs: sessions, activeSessionId, runningSessionIds } = useAgStoreSelector<AgentPanelSlice>(
     (state) => ({
       tabs: state.sessions.map((s) => ({
         id: s.id,
@@ -95,7 +99,7 @@ export function AgentPanel() {
         messageCount: s.messages.length,
       })),
       activeSessionId: state.activeSessionId,
-      sending: state.sending,
+      runningSessionIds: Object.keys(state.activeTurns).sort(),
     }),
     samePanelSlice,
   );
@@ -129,7 +133,7 @@ export function AgentPanel() {
   }, [histOpen]);
 
   async function executeDeleteSession(sessionId: string) {
-    if (deletingSessionId || sending) return;
+    if (deletingSessionId || agStore.getSnapshot().activeTurns[sessionId]) return;
     setDeletingSessionId(sessionId);
     setDeleteError(null);
     setConfirmDelete(null);
@@ -144,7 +148,7 @@ export function AgentPanel() {
   }
 
   function requestDeleteSession(sessionId: string, title: string) {
-    if (deletingSessionId || sending) return;
+    if (deletingSessionId || agStore.getSnapshot().activeTurns[sessionId]) return;
     setDeleteError(null);
     setConfirmDelete({ id: sessionId, title });
   }
@@ -302,7 +306,7 @@ export function AgentPanel() {
                               className="agtabs-history-del"
                               aria-label={`删除会话 ${s.title}`}
                               title="删除会话"
-                              disabled={Boolean(deletingSessionId) || sending}
+                              disabled={Boolean(deletingSessionId) || runningSessionIds.includes(s.id)}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 requestDeleteSession(s.id, s.title);

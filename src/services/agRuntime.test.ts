@@ -97,7 +97,7 @@ vi.mock("./edLocate", () => edLocateMock);
 vi.mock("./docService", () => docServiceMock);
 
 import { invoke } from "@tauri-apps/api/core";
-import { agStore, activeSession, emptyComposerDraft } from "../store/agStore";
+import { agStore, activeSession, emptyComposerDraft, selectSessionTurnState } from "../store/agStore";
 import { deStore } from "../store/deStore";
 import { edStore } from "../store/edStore";
 import { tabsStore } from "../store/tabsStore";
@@ -986,16 +986,27 @@ describe("agService 历史恢复", () => {
     expect(snap.sessions[0].messages.map((m) => m.id)).toEqual(["u-new"]);
   });
 
-  it("rejects deleting a session while an agent turn is active", async () => {
-    agStore.setActiveTurn("session-active", "turn-active");
-    invokeMock.mockResolvedValue({ correlation_id: "delete", result: { ok: true } });
+  it("只拒绝删除运行中的会话，其他空闲会话可删除（会话级隔离）", async () => {
+    const running = agStore.getSnapshot().activeSessionId;
+    agStore.setActiveTurn(running, "turn-active");
+    const calls: { command: string; params: Record<string, unknown> }[] = [];
+    invokeMock.mockImplementation(async (command, arg) => {
+      if (command !== "dispatch") return undefined;
+      const request = (arg as { request: { command: string; params: Record<string, unknown> } }).request;
+      calls.push({ command: request.command, params: request.params });
+      return { correlation_id: "delete", result: { ok: true } };
+    });
 
-    await expect(deleteAgentSession(agStore.getSnapshot().activeSessionId)).rejects.toMatchObject({ code: "AG_TURN_ACTIVE" });
-    expect(invokeMock).not.toHaveBeenCalled();
-    invokeMock.mockResolvedValue(undefined);
-    await cancelActiveTurn();
+    await expect(deleteAgentSession(running)).rejects.toMatchObject({ code: "AG_TURN_ACTIVE" });
+    expect(calls).toHaveLength(0);
+
+    const idle = agStore.newSession();
+    await deleteAgentSession(idle);
+    expect(calls[0]).toMatchObject({ command: "ag.delete_session", params: { sessionId: idle } });
+
+    await cancelActiveTurn(running);
     expect(invokeMock).toHaveBeenCalledWith("ag_cancel_turn", {
-      sessionId: "session-active",
+      sessionId: running,
       turnId: "turn-active",
     });
   });
@@ -1933,6 +1944,95 @@ describe("agStore migrated suite", () => {
       agStore.setActiveTurn(sessionId, "t-clarify");
       expect(agStore.acceptTurnEvent("t-clarify", 7, "chunk")).toBe(true);
       expect(agStore.getSnapshot().sending).toBe(true);
+    });
+  });
+
+  describe("agStore 会话级回合隔离（AG-SESSION-TURN-ISOLATION-01）", () => {
+    it("不同会话可同时持有活动回合，终态只释放自身", () => {
+      const sessionA = agStore.getSnapshot().activeSessionId;
+      const sessionB = agStore.newSession();
+      agStore.setActiveTurn(sessionA, "turn-a");
+      agStore.setActiveTurn(sessionB, "turn-b");
+      expect(agStore.getSnapshot().activeTurns).toEqual({ [sessionA]: "turn-a", [sessionB]: "turn-b" });
+      expect(selectSessionTurnState(agStore.getSnapshot(), sessionA)).toMatchObject({
+        sendingInThisSession: true,
+        sendingOtherSession: true,
+      });
+      expect(selectSessionTurnState(agStore.getSnapshot(), sessionB).sendingInThisSession).toBe(true);
+
+      expect(agStore.acceptTurnEvent("turn-a", 1, "chunk")).toBe(true);
+      expect(agStore.acceptTurnEvent("turn-a", 2, "done")).toBe(true);
+      expect(agStore.getSnapshot().activeTurns[sessionA]).toBeUndefined();
+      expect(agStore.getSnapshot().activeTurns[sessionB]).toBe("turn-b");
+      expect(agStore.getSnapshot().sending).toBe(true);
+
+      expect(agStore.acceptTurnEvent("turn-b", 1, "error")).toBe(true);
+      expect(agStore.getSnapshot().activeTurns).toEqual({});
+      expect(agStore.getSnapshot().sending).toBe(false);
+    });
+
+    it("会话级待裁决与当前动作互不覆盖", () => {
+      const sessionA = agStore.getSnapshot().activeSessionId;
+      const sessionB = agStore.newSession();
+      agStore.setPendingDecision({ sessionId: sessionA, turnId: "ta", requestId: "ra", kind: "manual_confirm" });
+      agStore.setPendingDecision({ sessionId: sessionB, turnId: "tb", requestId: "rb", kind: "manual_confirm" });
+      agStore.setCurrentAction({ sessionId: sessionA, turnId: "ta", action: "reading", label: "A" });
+      agStore.setCurrentAction({ sessionId: sessionB, turnId: "tb", action: "tool", label: "B" });
+      let snap = agStore.getSnapshot();
+      expect(snap.pendingDecisions[sessionA]?.requestId).toBe("ra");
+      expect(snap.pendingDecisions[sessionB]?.requestId).toBe("rb");
+
+      expect(agStore.clearPendingDecision({ sessionId: sessionA, turnId: "ta", requestId: "ra" })).toBe(true);
+      snap = agStore.getSnapshot();
+      expect(snap.pendingDecisions[sessionA]).toBeUndefined();
+      expect(snap.pendingDecisions[sessionB]?.requestId).toBe("rb");
+
+      agStore.clearTurnAction(sessionA, "ta");
+      snap = agStore.getSnapshot();
+      expect(snap.currentActions[sessionA]).toBeUndefined();
+      expect(snap.currentActions[sessionB]?.label).toBe("B");
+    });
+
+    it("不同会话的两个回合可并行启动，A 结束不释放 B", async () => {
+      const starts: Record<string, unknown>[] = [];
+      const settle: Array<() => void> = [];
+      invokeMock.mockImplementation(async (command, arg) => {
+        if (command === "dispatch") return dispatchOk(arg);
+        if (command === "ag_supply_context") return undefined;
+        if (command === "ag_start_turn") {
+          const invocation = arg as Record<string, unknown>;
+          bindTurnChannel(invocation);
+          starts.push(invocation);
+          // 真实 Tauri invoke 在 Channel 终态后才 resolve；这里保持挂起以模拟并行流。
+          await new Promise<void>((resolve) => settle.push(resolve));
+        }
+        return undefined;
+      });
+
+      const sessionA = agStore.getSnapshot().activeSessionId;
+      const first = startTurn("A 的问题");
+      await vi.waitFor(() => expect(starts).toHaveLength(1));
+      const sessionB = agStore.newSession();
+      const second = startTurn("B 的问题");
+      await vi.waitFor(() => expect(starts).toHaveLength(2));
+      expect(starts.map((start) => start.sessionId)).toEqual([sessionA, sessionB]);
+      expect(agStore.getSnapshot().activeTurns).toEqual({
+        [sessionA]: starts[0].turnId,
+        [sessionB]: starts[1].turnId,
+      });
+
+      const complete = (index: number) => {
+        const start = starts[index];
+        const onEvent = start.onEvent as { onmessage: ((message: Record<string, unknown>) => void) | null };
+        onEvent.onmessage?.({ type: "done", stop_reason: "stop" });
+        settle[index]?.();
+      };
+      complete(0);
+      await vi.waitFor(() => expect(agStore.getSnapshot().activeTurns[sessionA]).toBeUndefined());
+      expect(agStore.getSnapshot().activeTurns[sessionB]).toBe(starts[1].turnId);
+      complete(1);
+      await Promise.all([first, second]);
+      expect(agStore.getSnapshot().activeTurns).toEqual({});
     });
   });
 

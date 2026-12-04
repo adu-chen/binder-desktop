@@ -298,7 +298,6 @@ export function Composer() {
     sessionMode,
     sessionPermissionLevel,
     sending,
-    sendingOtherSession,
     blockedByDecision,
     resumingClarification,
     queuedCount,
@@ -310,7 +309,6 @@ export function Composer() {
       sessionMode: session.mode,
       sessionPermissionLevel: session.permissionLevel ?? "standard",
       sending: turnState.sendingInThisSession,
-      sendingOtherSession: turnState.sendingOtherSession,
       blockedByDecision: turnState.blockedByDecision,
       resumingClarification: session.messages.some((message) => message.turnStatus === "clarifying"),
       queuedCount: session.queuedPrompts?.length ?? 0,
@@ -744,7 +742,7 @@ export function Composer() {
   const send = () => {
     if (!editor) return;
     // AG-1.0-DECISION-CARD-01：仅门控存在待裁决请求的当前会话，不静默锁死其他会话。
-    if (agStore.getSnapshot().pendingDecision?.sessionId === draftSessionIdRef.current) {
+    if (agStore.getSnapshot().pendingDecisions[sessionId]) {
       setGateNotice(true);
       return;
     }
@@ -757,16 +755,11 @@ export function Composer() {
       return;
     }
 
-    // 运行中 Enter 不再打断：本会话运行中进入待发队列；其他会话运行中禁止入队以免滞留。
+    // 会话级隔离：只有本会话运行中才进入待发队列；其他会话运行不阻断本会话新回合。
     const liveAg = agStore.getSnapshot();
-    if (liveAg.sending) {
-      const liveTurnSession = liveAg.activeTurn?.sessionId ?? null;
-      if (liveTurnSession !== null && liveTurnSession !== draftSessionIdRef.current) {
-        setModelError("其他会话正在生成，请待其完成或切回原会话后再发送。");
-        return;
-      }
+    if (liveAg.activeTurns[sessionId]) {
       if (queuedCount >= MAX_QUEUED_PROMPTS) return;
-      const added = agStore.enqueuePrompt(draftSessionIdRef.current, {
+      const added = agStore.enqueuePrompt(sessionId, {
         prompt: snapshot.prompt.trim() || (submittedAttachments.length > 0 ? "请参考以上附件内容" : "请参考以上引用内容"),
         references: snapshot.references,
         displayParts: snapshot.parts,
@@ -936,10 +929,10 @@ export function Composer() {
         </div>
       )}
       <EditQueueBar
-        disabled={sending || sendingOtherSession || blockedByDecision}
+        disabled={sending || blockedByDecision}
         onSubmitBatch={(prompt) => {
           const liveAg = agStore.getSnapshot();
-          if (liveAg.sending || liveAg.pendingDecision) {
+          if (liveAg.activeTurns[sessionId] || liveAg.pendingDecisions[sessionId]) {
             setModelError("当前有进行中的回合或待决策项，请稍后再提交编辑队列。");
             return false;
           }
@@ -1378,18 +1371,16 @@ export function Composer() {
           <button
             className={`composer-send composer-send-main ${sendCls}`}
             onClick={sending ? () => void cancelActiveTurn() : send}
-            disabled={!sending && (!canSend || sendingOtherSession)}
+            disabled={!sending && !canSend}
             aria-label={sending ? "停止当前 Agent 回合" : "发送"}
             title={
               sending
                 ? "停止当前 Agent 回合"
-                : sendingOtherSession
-                  ? "其他会话正在生成，请稍候或切回原会话"
-                  : blockedByDecision
-                    ? "存在待决策项，请先在上方裁决"
-                    : canSend
-                      ? "发送（Enter）"
-                      : "输入内容或引用后可发送"
+                : blockedByDecision
+                  ? "存在待决策项，请先在上方裁决"
+                  : canSend
+                    ? "发送（Enter）"
+                    : "输入内容或引用后可发送"
             }
           >
             {sending ? (

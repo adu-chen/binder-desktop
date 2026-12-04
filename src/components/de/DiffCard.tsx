@@ -533,14 +533,12 @@ export function DiffCard({ diff }: { diff: DiffView }) {
                   disabled={acting || turnBusy}
                   title={turnBusy ? "当前有进行中的回合或待决策项，请稍后再试" : undefined}
                   onClick={() => {
-                    const snap = agStore.getSnapshot();
-                    if (snap.sending || snap.pendingDecision) return;
+                    if (selectSessionTurnState(agStore.getSnapshot(), diff.sessionId).turnBusy) return;
                     runCardAction(async () => {
                       const target = diff.relPath ? `文档 ${diff.relPath}` : "当前文档";
                       const loc = diff.locationLabel ? `（${diff.locationLabel}）` : "";
                       await rejectDiff(diffId);
-                      const afterReject = agStore.getSnapshot();
-                      if (afterReject.sending || afterReject.pendingDecision) return;
+                      if (selectSessionTurnState(agStore.getSnapshot(), diff.sessionId).turnBusy) return;
                       await startTurn(`请基于最新文档状态，重新生成针对${target}${loc}「${title}」的修改建议。`, {
                         targetSessionId: diff.sessionId,
                       });

@@ -518,7 +518,7 @@ describe("Composer · 引用令牌", () => {
     expect(screen.queryByLabelText("草稿引用")).not.toBeNull();
     expect(screen.getAllByText("选区 a.md#abcdef[2-5]").length).toBeGreaterThanOrEqual(1);
 
-    act(() => agStore.setActiveTurn("session-1", "turn-1"));
+    act(() => agStore.setActiveTurn(activeId, "turn-1"));
     const stopButton = screen.getByTitle("停止当前 Agent 回合");
     expect(stopButton.querySelector("svg")).toBeTruthy();
     expect(stopButton.querySelector("svg rect")).toBeTruthy();
@@ -639,6 +639,32 @@ describe("Composer · 引用令牌", () => {
     expect(agServiceMock.startTurn).not.toHaveBeenCalled();
     expect(screen.queryByText("补充纠偏")).toBeNull();
     expect(screen.queryByText("加入队列")).toBeNull();
+  });
+
+  // covers: BR-AG-STATE-001
+  // AG-SESSION-TURN-ISOLATION-01：其他会话运行中不再禁用本会话发送。
+  it("其他会话运行中，新会话仍可发送且不释放原会话的活动回合", async () => {
+    const running = agStore.getSnapshot().activeSessionId;
+    act(() => agStore.setActiveTurn(running, "turn-running"));
+    const sessionB = agStore.newSession();
+    expect(agStore.getSnapshot().activeSessionId).toBe(sessionB);
+
+    const { dropTarget } = renderComposer();
+    fireEvent.drop(dropTarget, {
+      dataTransfer: dataTransfer({ [DOC_REF_MIME]: JSON.stringify({ relPath: "notes/a.md" }) }),
+    });
+    const sendButton = await waitFor(() => {
+      const button = screen.getByTitle("发送（Enter）") as HTMLButtonElement;
+      expect(button.disabled).toBe(false);
+      return button;
+    });
+    fireEvent.click(sendButton);
+
+    expect(agServiceMock.startTurn).toHaveBeenCalledWith(
+      "[引用:notes/a.md]",
+      expect.objectContaining({ references: [{ kind: "doc", relPath: "notes/a.md" }] }),
+    );
+    expect(agStore.getSnapshot().activeTurns[running]).toBe("turn-running");
   });
 
   // covers: BR-REF-DATA-004
@@ -2010,11 +2036,11 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
     expect(supplementButtons[0].textContent?.trim()).toBe("");
     // 任意行都能立即补充，不要求在队首。
     fireEvent.click(supplementButtons[1]);
-    await waitFor(() => expect(agServiceMock.steerActiveTurn).toHaveBeenCalledWith("最后统一术语", []));
+    await waitFor(() => expect(agServiceMock.steerActiveTurn).toHaveBeenCalledWith("最后统一术语", [], sessionId));
     expect(agStore.getSnapshot().sessions.find((s) => s.id === sessionId)?.queuedPrompts).toHaveLength(1);
 
     fireEvent.click(screen.getByRole("button", { name: "补充" }));
-    await waitFor(() => expect(agServiceMock.steerActiveTurn).toHaveBeenCalledWith("下一步润色第二章", [firstRef]));
+    await waitFor(() => expect(agServiceMock.steerActiveTurn).toHaveBeenCalledWith("下一步润色第二章", [firstRef], sessionId));
     expect(agStore.getSnapshot().sessions.find((s) => s.id === sessionId)?.queuedPrompts).toHaveLength(0);
 
     // 停止/空闲态：队列行改为正常发送，不再走补充。

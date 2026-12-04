@@ -11,14 +11,13 @@ const EMPTY_QUEUE: QueuedPromptItem[] = [];
  * 不展示自动发送/停止后手动发送等提示；禁止状态下按钮不可点击，仅通过 title 表达原因。
  */
 export const QueueDock = memo(function QueueDock() {
-  const { sessionId, items, sendingInThisSession, sendingOtherSession, blockedByDecision } = useAgStoreSelector((state) => {
+  const { sessionId, items, sendingInThisSession, blockedByDecision } = useAgStoreSelector((state) => {
     const session = activeSession(state);
     const turnState = selectSessionTurnState(state, session.id);
     return {
       sessionId: turnState.sessionId,
       items: session.queuedPrompts ?? EMPTY_QUEUE,
       sendingInThisSession: turnState.sendingInThisSession,
-      sendingOtherSession: turnState.sendingOtherSession,
       blockedByDecision: turnState.blockedByDecision,
     };
   }, shallowEqual);
@@ -45,13 +44,13 @@ export const QueueDock = memo(function QueueDock() {
 
   const deliver = async (item: QueuedPromptItem) => {
     const liveTurn = selectSessionTurnState(agStore.getSnapshot(), sessionId);
-    if (liveTurn.blockedByDecision || liveTurn.sendingOtherSession || deliveringRef.current.has(item.id)) return;
+    if (liveTurn.blockedByDecision || deliveringRef.current.has(item.id)) return;
     deliveringRef.current.add(item.id);
     setDeliveringIds((prev) => new Set(prev).add(item.id));
     try {
       if (liveTurn.sendingInThisSession) {
         // 运行中仅允许向当前会话的活跃回合补充；成功才移除，失败保留队列项。
-        const accepted = await steerActiveTurn(item.prompt, item.references);
+        const accepted = await steerActiveTurn(item.prompt, item.references, sessionId);
         if (accepted) {
           agStore.removeQueuedPrompt(sessionId, item.id);
         }
@@ -136,14 +135,12 @@ export const QueueDock = memo(function QueueDock() {
                 title={
                   blockedByDecision
                     ? "存在待决策项，暂不可操作"
-                    : sendingOtherSession
-                      ? "其他会话正在生成，待其完成后可发送"
-                      : sendingInThisSession
-                        ? "补充到当前回合"
-                        : "发送"
+                    : sendingInThisSession
+                      ? "补充到当前回合"
+                      : "发送"
                 }
                 aria-label={sendingInThisSession ? "补充" : "发送"}
-                disabled={blockedByDecision || sendingOtherSession || deliveringIds.has(item.id)}
+                disabled={blockedByDecision || deliveringIds.has(item.id)}
                 onClick={() => void deliver(item)}
               >
                 {sendingInThisSession ? (

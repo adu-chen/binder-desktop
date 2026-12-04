@@ -1174,6 +1174,44 @@ mod ag_execution_kernel_tests {
                 .unwrap();
     }
 
+    // covers: BR-AG-STATE-001
+    #[test]
+    fn different_sessions_may_hold_active_turns_concurrently() {
+        let state = state();
+        let (lease_a, cancelled_a, _, _, _) =
+            register_active_agent_turn(&state, "ws1", "s-a", "t-a", AgentTurnResumeKind::New)
+                .unwrap();
+        let (lease_b, cancelled_b, _, _, _) =
+            register_active_agent_turn(&state, "ws1", "s-b", "t-b", AgentTurnResumeKind::New)
+                .unwrap();
+        {
+            let turns = state.active_agent_turns.lock().unwrap();
+            assert_eq!(turns.len(), 2, "different sessions must coexist");
+            assert_eq!(
+                turns.get("s-a").map(|turn| turn.turn_id.as_str()),
+                Some("t-a")
+            );
+            assert_eq!(
+                turns.get("s-b").map(|turn| turn.turn_id.as_str()),
+                Some("t-b")
+            );
+        }
+        // 取消只作用于目标会话，另一会话的活动回合与取消位保持原样。
+        cancel_active_agent_turn(&state, "s-a", "t-a").unwrap();
+        assert!(cancelled_a.load(Ordering::Acquire));
+        assert!(!cancelled_b.load(Ordering::Acquire));
+        drop(lease_a);
+        {
+            let turns = state.active_agent_turns.lock().unwrap();
+            assert_eq!(turns.len(), 1, "only the cancelled session lease is released");
+            assert_eq!(
+                turns.get("s-b").map(|turn| turn.turn_id.as_str()),
+                Some("t-b")
+            );
+        }
+        drop(lease_b);
+    }
+
     // covers: BR-AG-STATE-001, BR-SYS-STATE-007
     #[test]
     fn pending_turn_operation_cancels_before_or_during_wait_without_replay() {

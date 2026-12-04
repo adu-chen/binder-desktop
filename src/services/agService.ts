@@ -497,8 +497,8 @@ async function maybeAutoContinueTask(
     !run
     || (autoContinueGeneration.get(sessionId) ?? 0) !== generation
     || clarifyingTurns.has(sessionId)
-    || agStore.getSnapshot().sending
-    || agStore.getSnapshot().pendingDecision
+    || Boolean(agStore.getSnapshot().activeTurns[sessionId])
+    || Boolean(agStore.getSnapshot().pendingDecisions[sessionId])
     || !isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)
   ) {
     return;
@@ -556,7 +556,10 @@ export async function resolveDecision(
     throw { code: "AG_DECISION_EFFECT_UNKNOWN", message: "原裁决效果待核对，禁止重复提交。请核对原回合执行效果。", retriable: false };
   }
   const deadlineAt = Date.now() + 30_000;
-  const ownerSessionId = decisionTurns.get(requestId)?.sessionId ?? activeSession(agStore.getSnapshot()).id;
+  const ownerSessionId = decisionTurns.get(requestId)?.sessionId
+    ?? Object.values(agStore.getSnapshot().pendingDecisions)
+      .find((decision) => decision.requestId === requestId)?.sessionId
+    ?? activeSession(agStore.getSnapshot()).id;
   const assertDecisionContext = () => {
     if (decisionEffectUnknown.has(key) || Date.now() >= deadlineAt) {
       decisionEffectUnknown.add(key);
@@ -578,7 +581,8 @@ export async function resolveDecision(
       })]);
     } finally { if (timer !== undefined) clearTimeout(timer); }
   };
-  const pendingDecision = agStore.getSnapshot().pendingDecision;
+  const pendingDecision = Object.values(agStore.getSnapshot().pendingDecisions)
+    .find((decision) => decision.requestId === requestId) ?? null;
   const pendingPayload = pendingDecision?.requestId === requestId
     && pendingDecision.payload
     && typeof pendingDecision.payload === "object"
@@ -1058,7 +1062,8 @@ export async function resolveDecisionAndContinue(
     throw { code: "AG_DECISION_IN_FLIGHT", message: "该决策正在提交，请等待结果。" };
   }
   const workspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
-  const pending = agStore.getSnapshot().pendingDecision;
+  const pending = Object.values(agStore.getSnapshot().pendingDecisions)
+    .find((decision) => decision.requestId === requestId) ?? null;
   const decisionTurn = decisionTurns.get(requestId);
   if (decisionTurn && decisionTurn.workspaceId !== workspaceId) {
     throw { code: "AG_DECISION_CONTEXT_CHANGED", message: "请返回该决策所属工作区后操作。" };
@@ -1508,12 +1513,8 @@ const turnSaveChain = registerWorkspaceCollection(new Map<string, Promise<void>>
 
 /** 切换/关闭工作区时取消在途回合并通过 resetWorkspaceRuntime() 统一推进 epoch、清空全部已注册工作区集合。 */
 export function resetAgServiceState(): void {
-  const active = agStore.getSnapshot().activeTurn;
-  if (active?.sessionId && active?.turnId) {
-    void invoke("ag_cancel_turn", {
-      sessionId: active.sessionId,
-      turnId: active.turnId,
-    }).catch(() => undefined);
+  for (const [sessionId, turnId] of Object.entries(agStore.getSnapshot().activeTurns)) {
+    void invoke("ag_cancel_turn", { sessionId, turnId }).catch(() => undefined);
   }
   resetWorkspaceRuntime();
   if (devLogFlushTimer !== null) {
@@ -1526,7 +1527,12 @@ export function resetAgServiceState(): void {
 export async function deleteAgentSession(sessionId: string): Promise<void> {
   const hasParkedDecision = [...decisionTurns.values()]
     .some((decision) => decision.sessionId === sessionId);
-  if (agStore.getSnapshot().sending || clarifyingTurns.has(sessionId) || hasParkedDecision) {
+  if (
+    agStore.getSnapshot().activeTurns[sessionId]
+    || agStore.getSnapshot().pendingDecisions[sessionId]
+    || clarifyingTurns.has(sessionId)
+    || hasParkedDecision
+  ) {
     throw { code: "AG_TURN_ACTIVE", message: "代理回合进行中，暂不能删除会话" };
   }
   await Promise.allSettled([...turnSaveChain.values()]);
@@ -1664,16 +1670,17 @@ async function startTurnWithOptions(
     const active = current.sessions.find((session) => session.id === current.activeSessionId);
     if (active?.placeholder) newAgentSession();
   }
+  // 回合归属在入口处一次性冻结：后续 await 期间用户切换标签也不改变本回合的目标会话。
+  const requestedSessionId = opts?.targetSessionId ?? agStore.getSnapshot().activeSessionId;
   if (!opts?.autoContinue && !opts?.internalContinuation) {
-    const activeSid = opts?.targetSessionId ?? agStore.getSnapshot().activeSessionId;
-    if (activeSid) bumpAutoContinueGeneration(activeSid);
+    if (requestedSessionId) bumpAutoContinueGeneration(requestedSessionId);
   }
-  // 用户在自动继续或运行中主动插话：先取消当前活动回合（后端已取消态允许新 turnId 接管，
+  // 用户在自动继续或运行中主动插话：先取消目标会话的活动回合（后端已取消态允许新 turnId 接管，
   // 若能力正在结算则由后端返回 AG_EFFECT_PENDING 阻止强行覆盖）。
   if (opts?.interruptActive && !opts?.autoContinue && !opts?.continuation && !opts?.retryOf) {
     const current = agStore.getSnapshot();
-    if (current.sending && current.activeTurn && !current.pendingDecision) {
-      await cancelActiveTurn();
+    if (current.activeTurns[requestedSessionId] && !current.pendingDecisions[requestedSessionId]) {
+      await cancelActiveTurn(requestedSessionId);
     }
   }
   // 用户以“继续/接着/往下/续写”发起的新消息，自动接回当前 active TaskRun；
@@ -1681,7 +1688,8 @@ async function startTurnWithOptions(
   // 严禁改写为新 turnId 的 continuation，否则后端会因原回合仍在等待澄清而拒绝（AG_TURN_ACTIVE）。
   if (!opts?.continuation && !opts?.retryOf) {
     const snap = agStore.getSnapshot();
-    const session = activeSession(snap);
+    const session = snap.sessions.find((candidate) => candidate.id === requestedSessionId)
+      ?? activeSession(snap);
     if (!clarifyingTurns.has(session.id)) {
       const continuationIntent = /^(继续|接着|往下|续写|continue|go on)/i.test(trimmed);
       const resumable = (candidate: { status: string; observedSteps: unknown[]; candidateSteps: unknown[] }) =>
@@ -1700,7 +1708,7 @@ async function startTurnWithOptions(
           // 核验失败不伪造任务；按普通新回合继续，由后端任务守卫给出明确错误。
         }
       }
-      if (run && continuationIntent && !snap.pendingDecision && !clarifyingTurns.has(session.id)) {
+      if (run && continuationIntent && !snap.pendingDecisions[session.id] && !clarifyingTurns.has(session.id)) {
         opts = { ...opts, autoContinue: true, continuation: { taskRunId: run.taskRunId } };
       }
     }
@@ -1714,8 +1722,9 @@ async function startTurnWithOptions(
       const current = agStore.getSnapshot();
       const source = findSource();
       if (!workspaceId || workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== workspaceId
-        || current.activeSessionId !== origin.sessionId || current.activeTurn || current.sending
-        || current.pendingDecision || clarifyingTurns.has(origin.sessionId)
+        || current.activeSessionId !== origin.sessionId
+        || current.activeTurns[origin.sessionId] || current.pendingDecisions[origin.sessionId]
+        || clarifyingTurns.has(origin.sessionId)
         || opts.autoContinue || opts.continuation || !source
         || source.turnStatus !== "draft"
         || (source.relPath ?? null) !== edStore.getSnapshot().openPath
@@ -1803,8 +1812,8 @@ async function startTurnWithOptions(
   const decision = opts?.autoContinue && opts.continuation?.decisionRequestId
     ? decisionTurns.get(opts.continuation.decisionRequestId)
     : undefined;
-  const targetSessionId = decision?.sessionId ?? opts?.targetSessionId ?? snap.activeSessionId;
-  if (!opts?.autoContinue && snap.pendingDecision?.sessionId === targetSessionId) {
+  const targetSessionId = decision?.sessionId ?? requestedSessionId;
+  if (!opts?.autoContinue && snap.pendingDecisions[targetSessionId]) {
     return;
   }
 
@@ -2134,7 +2143,7 @@ async function startTurnWithOptions(
             queueMicrotask(() => {
               if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
               const snap = agStore.getSnapshot();
-              if (snap.sending || snap.pendingDecision) return;
+              if (snap.activeTurns[sessionId] || snap.pendingDecisions[sessionId]) return;
               if (clarifyingTurns.has(sessionId)) return;
               const nextQueued = agStore.shiftQueuedPrompt(sessionId);
               if (!nextQueued) return;
@@ -2210,8 +2219,8 @@ async function startTurnWithOptions(
               await refreshSessionTaskRuns(sessionId);
               if (
                 !isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)
-                || agStore.getSnapshot().sending
-                || agStore.getSnapshot().pendingDecision
+                || agStore.getSnapshot().activeTurns[sessionId]
+                || agStore.getSnapshot().pendingDecisions[sessionId]
               ) {
                 return;
               }
@@ -2737,14 +2746,9 @@ export async function steerActiveTurn(
   const trimmed = text.trim();
   if (!trimmed) return false;
   const snapshot = agStore.getSnapshot();
-  const activeSessionId = snapshot.activeTurn?.sessionId;
-  const expectedSessionId = targetSessionId ?? snapshot.activeSessionId;
+  const sessionId = targetSessionId ?? snapshot.activeSessionId;
   // 严格跨会话隔离：仅允许向本会话自己的活跃回合补充，禁止把会话 B 的排队提示注入会话 A。
-  if (activeSessionId && expectedSessionId && activeSessionId !== expectedSessionId) {
-    return false;
-  }
-  const sessionId = activeSessionId ?? expectedSessionId;
-  if (!sessionId) return false;
+  if (!sessionId || !snapshot.activeTurns[sessionId]) return false;
   try {
     const accepted = await invoke<boolean>("ag_steer_turn", { sessionId, text: trimmed, references });
     if (accepted) {
@@ -2761,19 +2765,24 @@ export async function steerActiveTurn(
 }
 
 /** 取消后端真实活动回合；成功返回只表示取消信号已送达，最终状态以 Channel 终态为准。 */
-export async function cancelActiveTurn(): Promise<void> {
+export async function cancelActiveTurn(targetSessionId?: string): Promise<void> {
   const snapshot = agStore.getSnapshot();
-  bumpAutoContinueGeneration(snapshot.activeSessionId);
-  const clarification = clarifyingTurns.get(snapshot.activeSessionId);
+  const sessionId = targetSessionId ?? snapshot.activeSessionId;
+  const session = snapshot.sessions.find((candidate) => candidate.id === sessionId);
+  bumpAutoContinueGeneration(sessionId);
+  const clarification = clarifyingTurns.get(sessionId);
   const decision = [...decisionTurns.values()]
-    .find((candidate) => candidate.sessionId === snapshot.activeSessionId);
+    .find((candidate) => candidate.sessionId === sessionId);
   const parked = clarification ?? decision;
-  const staleClarifyingMsg = !snapshot.activeTurn && !parked
-    ? [...activeSession(snapshot).messages].reverse().find((m) => m.turnStatus === "clarifying" && m.turnId)
+  const turnId = snapshot.activeTurns[sessionId];
+  const staleClarifyingMsg = !turnId && !parked
+    ? [...(session?.messages ?? [])].reverse().find((m) => m.turnStatus === "clarifying" && m.turnId)
     : undefined;
-  const active = snapshot.activeTurn ?? parked ?? (staleClarifyingMsg?.turnId
-    ? { sessionId: snapshot.activeSessionId, turnId: staleClarifyingMsg.turnId }
-    : undefined);
+  const active = turnId
+    ? { sessionId, turnId }
+    : parked ?? (staleClarifyingMsg?.turnId
+      ? { sessionId, turnId: staleClarifyingMsg.turnId }
+      : undefined);
   if (!active) return;
   try {
     await invoke("ag_cancel_turn", {
