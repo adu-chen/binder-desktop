@@ -1589,9 +1589,9 @@ button:disabled { opacity: 0.5; cursor: default; }
   flex-shrink: 0;
   padding: 5px var(--sp-4);
   font-size: 12px;
-  color: #854D0E;
-  background: #FEF9C3;
-  border-bottom: 0.5px solid #EAB308;
+  color: var(--ink-2);
+  background: var(--gold-bg);
+  border-bottom: 0.5px solid var(--gold);
 }
 .docx-font-sub-menu {
   position: relative;
@@ -7369,12 +7369,12 @@ body.ed-obj-dragging .ed-image-move-controls {
   border-radius: 5px;
   cursor: pointer;
   border: 1px solid var(--border, #cbd5e1);
-  background: #fff;
+  background: var(--bg-card);
 }
 .edit-queue-btn-submit {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #fff;
+  background: var(--rust);
+  border-color: var(--rust);
+  color: var(--on-accent);
 }
 .edit-queue-btn-submit:disabled {
   opacity: 0.5;
@@ -7393,7 +7393,7 @@ body.ed-obj-dragging .ed-image-move-controls {
   gap: 3px;
   padding: 4px 6px;
   border-radius: 6px;
-  background: #fff;
+  background: var(--bg-card);
   border: 1px solid var(--border, #e2e8f0);
 }
 .edit-queue-item.is-stale {
@@ -7421,7 +7421,7 @@ body.ed-obj-dragging .ed-image-move-controls {
   background: none;
   border: none;
   cursor: pointer;
-  color: #64748b;
+  color: var(--ink-4);
   font-size: 13px;
   line-height: 1;
 }
@@ -8377,7 +8377,7 @@ html.ed-focus-mode .work {
   border-color: var(--rule-strong, rgba(43, 48, 43, 0.24));
 }
 .ed-comment-card.is-resolved {
-  background: rgba(255, 255, 255, 0.68);
+  background: var(--bg-card);
 }
 .ed-comment-card.is-compact {
   flex-direction: row;
@@ -9346,19 +9346,19 @@ div[data-type="callout"].ProseMirror-selectednode {
 }
 .ed-rb-select:hover,
 .ed-rb-field select:hover {
-  border-color: rgba(15, 23, 42, 0.34) !important;
-  background-color: rgba(255, 255, 255, 0.5) !important;
+  border-color: var(--rule-strong) !important;
+  background-color: var(--bg-elevated) !important;
 }
 /* 2. 全量二级弹出菜单克隆 macOS 原生毛玻璃风格（纯白微透 + 模糊 + 窄线框 + 柔和外阴影 + 紧锁原按钮） */
 .ed-rb-menu-panel,
 .ed-rb-menu-pop,
 .ed-rb-color-pop {
-  background: rgba(255, 255, 255, 0.88) !important;
+  background: var(--bg-card) !important;
   -webkit-backdrop-filter: blur(22px) saturate(180%);
   backdrop-filter: blur(22px) saturate(180%);
-  border: 0.5px solid rgba(15, 23, 42, 0.14) !important;
+  border: 0.5px solid var(--rule) !important;
   border-radius: 10px !important;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08) !important;
+  box-shadow: 0 12px 32px var(--rule), 0 2px 6px var(--rule) !important;
 }
 .ed-rb-menu-panel.ed-rb-anchored {
   position: fixed !important;
@@ -9424,8 +9424,8 @@ div[data-type="callout"].ProseMirror-selectednode {
   white-space: nowrap;
 }
 .ed-rb-combo-trigger:hover {
-  border-color: rgba(15, 23, 42, 0.34) !important;
-  background: rgba(255, 255, 255, 0.5) !important;
+  border-color: var(--rule-strong) !important;
+  background: var(--bg-elevated) !important;
 }
 .ed-rb-combo-text {
   overflow: hidden;
@@ -9479,18 +9479,18 @@ div[data-type="callout"].ProseMirror-selectednode {
   align-items: center;
   gap: 5px;
   padding: 5px 8px;
-  border: 0.5px solid rgba(15, 23, 42, 0.12);
+  border: 0.5px solid var(--rule);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.65);
-  color: var(--ink, #1e293b);
+  background: var(--bg-card);
+  color: var(--ink, var(--ink));
   font-size: 11.5px;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 110ms ease, border-color 110ms ease;
 }
 .ed-rb-shape-item:hover {
-  background: rgba(15, 23, 42, 0.06);
-  border-color: rgba(15, 23, 42, 0.28);
+  background: var(--rule);
+  border-color: var(--rule-strong);
 }
 .ed-rb-shape-glyph {
   display: inline-flex;
@@ -9514,16 +9514,16 @@ div[data-type="callout"].ProseMirror-selectednode {
   gap: 8px;
   padding: 8px 12px;
   border-radius: 10px;
-  border: 0.5px solid rgba(15, 23, 42, 0.16);
-  background: rgba(255, 255, 255, 0.90);
+  border: 0.5px solid var(--rule);
+  background: var(--bg-card);
   backdrop-filter: blur(22px) saturate(180%);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 12px 32px var(--rule), 0 2px 6px var(--rule);
 }
 .ed-rb-link-float-title {
   font-size: 12px;
   font-weight: 500;
-  color: var(--ink-2, #475569);
+  color: var(--ink-2, var(--ink-2));
   white-space: nowrap;
 }
 .ed-rb-link-float input {
@@ -9532,15 +9532,15 @@ div[data-type="callout"].ProseMirror-selectednode {
   height: 26px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 0.5px solid rgba(15, 23, 42, 0.22);
-  background: #ffffff;
+  border: 0.5px solid var(--rule-strong);
+  background: var(--bg-elevated);
   font-size: 12px;
 }
 .ed-rb-field input:not([type="color"]),
 .ed-rb-input {
-  border: 0.5px solid rgba(15, 23, 42, 0.18);
+  border: 0.5px solid var(--rule);
   border-radius: 5px;
-  background: rgba(255, 255, 255, 0.72);
+  background: var(--bg-elevated);
 }
 .ed-rb-med.active {
   border: 0.5px solid rgba(194, 65, 12, 0.35);
@@ -9560,10 +9560,10 @@ div[data-type="callout"].ProseMirror-selectednode {
 .ed-chart-meta-row input {
   height: 26px;
   padding: 0 6px;
-  border: 0.5px solid rgba(15, 23, 42, 0.22);
+  border: 0.5px solid var(--rule-strong);
   border-radius: 5px;
   font-size: 12px;
-  background: #fff;
+  background: var(--bg-elevated);
 }
 .ed-chart-meta-row input {
   flex: 1 1 auto;
@@ -10031,11 +10031,11 @@ div[data-type="callout"].ProseMirror-selectednode {
   max-width: 360px;
   padding: 5px 8px;
   border-radius: 8px;
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--rule);
+  background: var(--bg-card);
   backdrop-filter: blur(18px) saturate(160%);
   -webkit-backdrop-filter: blur(18px) saturate(160%);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 8px 24px var(--rule);
   font-size: 12px;
 }
 .ed-link-action-href {
@@ -10050,15 +10050,15 @@ div[data-type="callout"].ProseMirror-selectednode {
   height: 22px;
   padding: 0 8px;
   border-radius: 5px;
-  border: 1px solid rgba(15, 23, 42, 0.14);
-  background: #ffffff;
-  color: var(--ink, #0f172a);
+  border: 1px solid var(--rule);
+  background: var(--bg-card);
+  color: var(--ink, var(--ink));
   font-size: 11.5px;
   cursor: pointer;
   white-space: nowrap;
 }
 .ed-link-action-btn:hover {
-  background: rgba(15, 23, 42, 0.05);
+  background: var(--rule);
 }
 .ed-link-action-btn.primary {
   border-color: var(--accent-text, #c2410c);
@@ -10069,9 +10069,9 @@ div[data-type="callout"].ProseMirror-selectednode {
   width: 26px !important;
   height: 24px !important;
   padding: 1px !important;
-  border: 1px solid rgba(15, 23, 42, 0.16);
+  border: 1px solid var(--rule);
   border-radius: 4px;
-  background: #ffffff;
+  background: var(--bg-card);
   cursor: pointer;
   flex: none;
 }
@@ -10208,20 +10208,20 @@ div[data-type="callout"].ProseMirror-selectednode {
   width: 28px;
   height: 28px;
   border-radius: 6px;
-  border: 1px solid rgba(15, 23, 42, 0.14);
-  background: rgba(255, 255, 255, 0.96);
-  color: #1e293b;
+  border: 1px solid var(--rule);
+  background: var(--bg-card);
+  color: var(--ink);
   font-size: 13px;
   line-height: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.10);
+  box-shadow: 0 2px 6px var(--rule);
   transition: background 110ms ease, border-color 110ms ease, transform 110ms ease;
 }
 .ed-chart-quick-btn:hover {
-  background: #fff7ed;
+  background: var(--gold-bg);
   border-color: var(--accent-text, #c2410c);
   color: var(--accent-text, #c2410c);
   transform: scale(1.05);
@@ -10427,7 +10427,7 @@ div[data-type="callout"].ProseMirror-selectednode {
   text-align: left;
 }
 .ed-cover-page.ed-cover-style-accent [data-cover-field="title"] :is(h1, p) {
-  color: #0f172a;
+  color: var(--ink);
   letter-spacing: -0.01em;
 }
 .ed-cover-page.ed-cover-style-accent [data-cover-field="subtitle"] :is(p, h2) {
@@ -10446,7 +10446,7 @@ div[data-type="callout"].ProseMirror-selectednode {
   text-align: center;
 }
 .ed-cover-page.ed-cover-style-academic [data-cover-field="title"] :is(h1, p) {
-  color: #0f172a;
+  color: var(--ink);
   font-family: "Songti SC", "SimSun", Georgia, serif;
 }
 .ed-cover-page.ed-cover-style-academic [data-cover-field="author"] :is(p) {
@@ -10472,7 +10472,7 @@ div[data-type="callout"].ProseMirror-selectednode {
   text-align: left;
 }
 .ed-cover-page.ed-cover-style-minimal [data-cover-field="title"] :is(h1, p) {
-  color: #0f172a;
+  color: var(--ink);
   margin-top: 0;
   font-weight: 700;
 }
@@ -10654,12 +10654,12 @@ div[data-type="callout"].ProseMirror-selectednode {
   padding: 3px 6px;
   border: 1.5px solid var(--rust, #c2410c);
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.96);
-  color: #0f172a;
+  background: var(--bg-elevated);
+  color: var(--ink);
   font-size: 12px;
   text-align: center;
   outline: none;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 2px 8px var(--rule);
   z-index: 5;
 }
 .ed-chart-palette-dots {
@@ -10681,7 +10681,7 @@ div[data-type="callout"].ProseMirror-selectednode {
 }
 .ed-rb-menu-section-title {
   font-size: 10px;
-  color: #64748b;
+  color: var(--ink-4);
   padding: 2px 8px;
 }
 
@@ -10690,14 +10690,14 @@ div[data-type="callout"].ProseMirror-selectednode {
   position: fixed;
   z-index: 160;
   width: 248px;
-  background: rgba(255, 255, 255, 0.96);
+  background: var(--bg-card);
   backdrop-filter: blur(12px);
-  border: 1px solid rgba(15, 23, 42, 0.14);
+  border: 1px solid var(--rule);
   border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 12px 32px var(--rule);
   font-family: var(--font-sans);
   font-size: 12px;
-  color: #1e293b;
+  color: var(--ink);
   overflow: hidden;
 }
 .ed-chart-quick-pop-head {
@@ -10705,7 +10705,7 @@ div[data-type="callout"].ProseMirror-selectednode {
   align-items: center;
   justify-content: space-between;
   padding: 8px 10px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  border-bottom: 1px solid var(--rule);
 }
 .ed-chart-quick-pop-head strong { font-size: 12px; font-weight: 600; }
 .ed-chart-quick-pop-head button {
@@ -10714,7 +10714,7 @@ div[data-type="callout"].ProseMirror-selectednode {
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
-  color: #64748b;
+  color: var(--ink-4);
 }
 .ed-chart-quick-pop-body {
   padding: 8px 10px 10px;
@@ -10736,7 +10736,7 @@ div[data-type="callout"].ProseMirror-selectednode {
 }
 .ed-chart-quick-sub {
   font-size: 11px;
-  color: #64748b;
+  color: var(--ink-4);
   font-weight: 500;
 }
 .ed-chart-quick-seg {
@@ -10747,13 +10747,13 @@ div[data-type="callout"].ProseMirror-selectednode {
 .ed-chart-quick-seg button {
   padding: 4px 2px;
   font-size: 11px;
-  border: 1px solid rgba(15, 23, 42, 0.14);
+  border: 1px solid var(--rule);
   border-radius: 5px;
-  background: #ffffff;
+  background: var(--bg-card);
   cursor: pointer;
 }
 .ed-chart-quick-seg button.is-active {
-  background: #fff7ed;
+  background: var(--gold-bg);
   border-color: var(--accent-text, #c2410c);
   color: var(--accent-text, #c2410c);
   font-weight: 600;
@@ -10766,15 +10766,15 @@ div[data-type="callout"].ProseMirror-selectednode {
 .ed-chart-quick-style-btn {
   padding: 5px 4px;
   font-size: 11px;
-  border: 1px solid rgba(15, 23, 42, 0.14);
+  border: 1px solid var(--rule);
   border-radius: 5px;
-  background: #ffffff;
-  color: #1e293b;
+  background: var(--bg-card);
+  color: var(--ink);
   cursor: pointer;
 }
 .ed-chart-quick-style-btn.is-dark {
   background: #181c24;
-  color: #f1f5f9;
+  color: #F1F5F9;
 }
 .ed-chart-quick-style-btn.is-active {
   border-color: var(--accent-text, #c2410c);
@@ -10798,7 +10798,7 @@ div[data-type="callout"].ProseMirror-selectednode {
 }
 .ed-chart-palette-row:hover { background: rgba(15, 23, 42, 0.04); }
 .ed-chart-palette-row.is-active {
-  background: #fff7ed;
+  background: var(--gold-bg);
   border-color: rgba(194, 65, 12, 0.45);
 }
 
@@ -10811,7 +10811,7 @@ div[data-type="callout"].ProseMirror-selectednode {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(15, 23, 42, 0.36);
+  background: var(--rule-strong);
   backdrop-filter: blur(4px);
 }
 .ed-chart-modal {
@@ -10821,13 +10821,13 @@ div[data-type="callout"].ProseMirror-selectednode {
   flex-direction: column;
   gap: 10px;
   padding: 16px 18px;
-  background: rgba(255, 255, 255, 0.98);
-  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: var(--bg-elevated);
+  border: 1px solid var(--rule);
   border-radius: 12px;
-  box-shadow: 0 20px 52px rgba(15, 23, 42, 0.22);
+  box-shadow: 0 20px 52px var(--rule-strong);
   font-family: var(--font-sans);
   font-size: 12px;
-  color: #1e293b;
+  color: var(--ink);
   overflow: hidden;
 }
 .ed-chart-modal-head {
@@ -10845,9 +10845,9 @@ div[data-type="callout"].ProseMirror-selectednode {
   font-size: 11px;
   padding: 2px 7px;
   border-radius: 999px;
-  background: #fff7ed;
+  background: var(--gold-bg);
   color: var(--accent-text, #c2410c);
-  border: 1px solid rgba(194, 65, 12, 0.22);
+  border: 1px solid var(--gold);
 }
 .ed-chart-modal-close {
   width: 26px;
@@ -10857,10 +10857,10 @@ div[data-type="callout"].ProseMirror-selectednode {
   background: transparent;
   font-size: 19px;
   line-height: 1;
-  color: #64748b;
+  color: var(--ink-4);
   cursor: pointer;
 }
-.ed-chart-modal-close:hover { background: rgba(15, 23, 42, 0.06); color: #0f172a; }
+.ed-chart-modal-close:hover { background: var(--rule); color: var(--ink); }
 .ed-chart-modal-meta {
   display: grid;
   grid-template-columns: 1.4fr 1fr 1fr;
@@ -10871,15 +10871,15 @@ div[data-type="callout"].ProseMirror-selectednode {
   flex-direction: column;
   gap: 3px;
   font-size: 11px;
-  color: #64748b;
+  color: var(--ink-4);
 }
 .ed-chart-modal-meta input {
   padding: 5px 8px;
-  border: 1px solid rgba(15, 23, 42, 0.16);
+  border: 1px solid var(--rule);
   border-radius: 6px;
   font-size: 12px;
-  color: #0f172a;
-  background: #ffffff;
+  color: var(--ink);
+  background: var(--bg-elevated);
 }
 .ed-chart-modal-bar {
   display: flex;
@@ -10889,29 +10889,29 @@ div[data-type="callout"].ProseMirror-selectednode {
 }
 .ed-chart-modal-bar button {
   padding: 4px 10px;
-  border: 1px solid rgba(15, 23, 42, 0.16);
+  border: 1px solid var(--rule);
   border-radius: 6px;
-  background: #ffffff;
-  color: #1e293b;
+  background: var(--bg-card);
+  color: var(--ink);
   font-size: 11.5px;
   cursor: pointer;
 }
 .ed-chart-modal-bar button:hover {
-  background: #f8fafc;
+  background: var(--bg-elevated);
   border-color: var(--accent-text, #c2410c);
   color: var(--accent-text, #c2410c);
 }
 .ed-chart-modal-hint {
   margin-left: auto;
   font-size: 11px;
-  color: #64748b;
+  color: var(--ink-4);
 }
 .ed-chart-grid-wrap {
   max-height: 210px;
   overflow: auto;
-  border: 1px solid rgba(15, 23, 42, 0.12);
+  border: 1px solid var(--rule);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--bg-card);
 }
 .ed-chart-grid {
   width: 100%;
@@ -10920,14 +10920,14 @@ div[data-type="callout"].ProseMirror-selectednode {
 }
 .ed-chart-grid th,
 .ed-chart-grid td {
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  border: 1px solid var(--rule);
   padding: 3px 5px;
 }
 .ed-chart-grid thead th {
-  background: #f8fafc;
+  background: var(--bg-sunken);
   font-weight: 600;
   font-size: 11px;
-  color: #475569;
+  color: var(--ink-2);
   position: sticky;
   top: 0;
   z-index: 2;
@@ -10943,7 +10943,7 @@ div[data-type="callout"].ProseMirror-selectednode {
   width: 18px !important;
   height: 18px !important;
   padding: 0 !important;
-  border: 1px solid rgba(15, 23, 42, 0.18) !important;
+  border: 1px solid var(--rule-strong) !important;
   border-radius: 4px;
   cursor: pointer;
   flex: none;
@@ -10956,14 +10956,14 @@ div[data-type="callout"].ProseMirror-selectednode {
   padding: 3px 5px;
   font-size: 12px;
   background: transparent;
-  color: #0f172a;
+  color: var(--ink);
   box-sizing: border-box;
 }
 .ed-chart-grid input[type="text"]:focus,
 .ed-chart-grid input[type="number"]:focus {
   outline: none;
   border-color: var(--accent-text, #c2410c);
-  background: #fffbeb;
+  background: var(--bg-elevated);
 }
 .ed-chart-grid-del {
   width: 20px;
@@ -10971,12 +10971,12 @@ div[data-type="callout"].ProseMirror-selectednode {
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: #94a3b8;
+  color: var(--ink-4);
   cursor: pointer;
   font-size: 14px;
   line-height: 1;
 }
-.ed-chart-grid-del:hover { background: #fee2e2; color: #dc2626; }
+.ed-chart-grid-del:hover { background: var(--danger-bg); color: var(--danger); }
 .ed-chart-modal-preview {
   display: flex;
   flex-direction: column;
@@ -10984,11 +10984,11 @@ div[data-type="callout"].ProseMirror-selectednode {
 }
 .ed-chart-modal-preview-label {
   font-size: 11px;
-  color: #64748b;
+  color: var(--ink-4);
 }
 .ed-chart-modal-preview-box {
   height: 175px;
-  border: 1px solid rgba(15, 23, 42, 0.10);
+  border: 1px solid var(--rule);
   border-radius: 8px;
   background: #f8fafc;
   display: flex;
@@ -11009,17 +11009,17 @@ div[data-type="callout"].ProseMirror-selectednode {
 }
 .ed-chart-modal-foot button {
   padding: 6px 14px;
-  border: 1px solid rgba(15, 23, 42, 0.16);
+  border: 1px solid var(--rule);
   border-radius: 6px;
-  background: #ffffff;
-  color: #334155;
+  background: var(--bg-card);
+  color: var(--ink-2);
   font-size: 12px;
   cursor: pointer;
 }
 .ed-chart-modal-foot button.is-primary {
   background: var(--rust, #c2410c);
   border-color: var(--accent-text, #c2410c);
-  color: #ffffff;
+  color: var(--on-accent);
   font-weight: 500;
 }
 
@@ -11221,7 +11221,7 @@ div[data-type="callout"].ProseMirror-selectednode {
   gap: 2px;
   padding: 3px 6px;
   font-size: 11px;
-  color: #475569;
+  color: var(--ink-2);
 }
 .ed-img-slider-row input[type="range"] {
   width: 100%;
@@ -11239,12 +11239,12 @@ div[data-type="callout"].ProseMirror-selectednode {
   width: 20px;
   height: 20px;
   border-radius: 4px;
-  border: 1px solid rgba(15, 23, 42, 0.22);
+  border: 1px solid var(--rule-strong);
   cursor: pointer;
   padding: 0;
   font-size: 11px;
   line-height: 1;
-  color: #64748b;
+  color: var(--ink-4);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -11263,14 +11263,14 @@ div[data-type="callout"].ProseMirror-selectednode {
 .ed-img-chip-row button {
   padding: 3px 7px;
   font-size: 11px;
-  border: 1px solid rgba(15, 23, 42, 0.16);
+  border: 1px solid var(--rule);
   border-radius: 4px;
-  background: #ffffff;
-  color: #334155;
+  background: var(--bg-card);
+  color: var(--ink-2);
   cursor: pointer;
 }
 .ed-img-chip-row button.is-active {
-  background: #fff7ed;
+  background: var(--gold-bg);
   border-color: var(--accent-text, #c2410c);
   color: var(--accent-text, #c2410c);
   font-weight: 600;
@@ -11280,10 +11280,10 @@ div[data-type="callout"].ProseMirror-selectednode {
   margin: 4px 6px;
   padding: 5px 8px;
   font-size: 12px;
-  border: 1px solid rgba(15, 23, 42, 0.18);
+  border: 1px solid var(--rule);
   border-radius: 5px;
-  background: #ffffff;
-  color: #0f172a;
+  background: var(--bg-elevated);
+  color: var(--ink);
 }
 
 /* ==========================================================================
@@ -11732,8 +11732,8 @@ div[data-type="callout"].ProseMirror-selectednode {
   color: var(--accent-text, #c2410c);
 }
 .ed-hf-rich-chip.is-preset {
-  border-color: #cbd5e1;
-  background: #f8fafc;
+  border-color: var(--rule-strong);
+  background: var(--bg-sunken);
   font-weight: 500;
 }
 .ed-hf-rich-done {
@@ -11908,7 +11908,7 @@ div[data-type="callout"].ProseMirror-selectednode {
   font-size: 11px;
   text-align: center;
   color: var(--ink, #0f172a);
-  background: #ffffff;
+  background: var(--bg-card);
 }
 .ed-rb-pinyin-cell-char {
   font-size: 15px;
@@ -11927,7 +11927,7 @@ div[data-type="callout"].ProseMirror-selectednode {
   font-size: 10px;
   border: 1px solid var(--rule, #e2e8f0);
   border-radius: 3px;
-  background: #f8fafc;
+  background: var(--bg-elevated);
   color: var(--ink-3, #475569);
   cursor: pointer;
 }
@@ -12080,7 +12080,7 @@ div[data-type="callout"].ProseMirror-selectednode {
   padding: 4px 0 2px;
   font-size: 8.5pt;
   line-height: 1.4;
-  color: #334155;
+  color: var(--ink-2);
   pointer-events: auto;
 }
 .ed-live-note-rule {
@@ -12481,7 +12481,7 @@ div[data-type="callout"].ProseMirror-selectednode {
   text-align: right;
   font-size: 9.5px;
   font-family: var(--font-mono, ui-monospace, monospace);
-  color: #94a3b8;
+  color: var(--ink-4);
   user-select: none;
   pointer-events: none;
 }
@@ -12625,7 +12625,7 @@ div[data-type="callout"].ProseMirror-selectednode {
 .ed-live-note-title {
   font-size: 8pt;
   font-weight: 600;
-  color: #64748b;
+  color: var(--ink-4);
   margin-bottom: 2px;
 }
 .ed-live-note-item {
@@ -13474,7 +13474,7 @@ div[data-type="callout"].ProseMirror-selectednode {
 .ed-html-sid-chip {
   appearance: none;
   border: 1px solid var(--border-subtle, rgba(43, 48, 43, 0.12));
-  background: #ffffff;
+  background: var(--bg-card);
   color: var(--text-secondary, #3c362c);
   padding: 2px 7px;
   border-radius: 4px;
@@ -14248,4 +14248,37 @@ html[data-theme="dark"] .close-dialog,
 html[data-theme="dark"] .settings-modal,
 html[data-theme="dark"] .agtabs-history {
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(231, 234, 227, 0.05);
+}
+
+
+/* 缩略图 / 小地图：内容始终是文档纸面，沿用纸墨 token，不随深色界面转黑 */
+.paper-clone,
+.outline-thumb-mirror {
+  --ink:   #2B302B;
+  --ink-2: #41473F;
+  --ink-3: rgba(43, 48, 43, 0.76);
+  --ink-4: rgba(43, 48, 43, 0.55);
+  --ink-5: rgba(43, 48, 43, 0.34);
+  --ink-6: rgba(43, 48, 43, 0.17);
+  --rule:        rgba(43, 48, 43, 0.10);
+  --rule-strong: rgba(43, 48, 43, 0.20);
+  --rule-faint:  rgba(43, 48, 43, 0.06);
+  --bg-card:     var(--page-paper);
+  --bg-surface:  var(--page-paper);
+  color: var(--ink);
+}
+
+/* 深色主题 · 评论引用/锚点：琥珀色改为深底可读的暖色淡染 */
+html[data-theme="dark"] .ed-comment-quote,
+html[data-theme="dark"] .ed-comment-composer-anchor {
+  background: rgba(201, 127, 85, 0.16);
+  border-left-color: #D9946A;
+  color: var(--ink);
+}
+html[data-theme="dark"] .ed-comment-anchor-kind,
+html[data-theme="dark"] .ed-comment-anchor-empty {
+  color: #E3B879;
+}
+html[data-theme="dark"] .ed-comment-composer-anchor .ed-comment-anchor-kind {
+  color: #F0C98F;
 }

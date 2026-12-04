@@ -140,7 +140,7 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
               borderRadius: 4,
               border: "1px solid var(--border-subtle, #e2e8f0)",
               cursor: "zoom-in",
-              background: "#ffffff",
+              background: "var(--bg-sunken)",
             }}
           />
           {visualExpanded &&
@@ -216,7 +216,7 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
                       objectFit: "contain",
                       borderRadius: 6,
                       border: "1px solid var(--border-subtle, #e2e8f0)",
-                      background: "#ffffff",
+                      background: "var(--bg-sunken)",
                     }}
                   />
                 </div>

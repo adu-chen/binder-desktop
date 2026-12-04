@@ -1993,11 +1993,11 @@ export function PptxRibbon({
                         zIndex: 90,
                         marginTop: "6px",
                         padding: "10px",
-                        background: "rgba(255, 255, 255, 0.96)",
+                        background: "var(--bg-card)",
                         backdropFilter: "blur(14px)",
                         border: "0.5px solid var(--rule, #cbd5e1)",
                         borderRadius: "8px",
-                        boxShadow: "0 10px 28px rgba(15, 23, 42, 0.16)",
+                        boxShadow: "0 10px 28px rgba(0, 0, 0, 0.35)",
                       }}
                     >
                       <div className="ed-rb-table-grid-title" style={{ marginBottom: "6px" }}>

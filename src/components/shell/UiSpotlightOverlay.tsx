@@ -115,8 +115,8 @@ export function UiSpotlightOverlay() {
             height: rect.height + 8,
             borderRadius: 8,
             border: "2.5px solid var(--accent, #2563eb)",
-            background: "rgba(37, 99, 235, 0.08)",
-            boxShadow: "0 0 0 5px rgba(37, 99, 235, 0.24)",
+            background: "rgba(194, 74, 42, 0.10)",
+            boxShadow: "0 0 0 5px rgba(194, 74, 42, 0.24)",
             pointerEvents: "none",
             zIndex: 9400,
           }}

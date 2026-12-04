@@ -87,7 +87,7 @@ export function buildPageThumbnailMirror(
   mirror.style.margin = "0";
   mirror.style.position = "relative";
   mirror.style.overflow = "hidden";
-  mirror.style.background = "var(--bg-surface, #ffffff)";
+  mirror.style.background = "var(--page-paper, #FFFDF8)";
 
   // 1. 克隆该页水印（若有）
   const backdrop = root.querySelector<HTMLElement>(`.rm-page-backdrop[data-rm-page-index="${pageIndex}"]`);

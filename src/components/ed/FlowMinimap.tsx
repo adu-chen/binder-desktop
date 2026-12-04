@@ -65,7 +65,8 @@ export function FlowMinimap({ docKey }: { docKey: string | null }) {
       clone.style.pointerEvents = "none";
       clone.style.transform = `scale(${scale})`;
       clone.style.transformOrigin = "top left";
-      clone.style.background = "var(--bg-card, #ffffff)";
+      clone.style.background = "var(--page-paper, #FFFDF8)";
+      clone.classList.add("paper-clone");
 
       host.replaceChildren(clone);
       setHasContent(true);

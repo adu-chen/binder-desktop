@@ -97,6 +97,24 @@ src/styles.css
 
 范围说明：未写入 `.governance/active_scope.json` 顶层 Scope Lock。原因：该文件仍被并行的 AG-MAP/AG-STREAM 会话持续写入，读改写存在覆盖他人工作包的风险；本次以人类直接指令作为授权凭据。
 
+## 批次 B 落地（2026-12-04）
+
+范围：编辑器 chrome 与内容预览的深色适配。
+
+- Ribbon 浮层/输入/下拉/链接浮条（`.ed-rb-*`、`.ed-link-*`）：白底与石板灰边框改为 `--bg-card` / `--bg-elevated` / `--rule*` / `--ink*`，浅色下与原值等价。
+- 图表数据弹窗（`.ed-chart-modal*`、`.ed-chart-grid*`）：弹窗壳、输入、按钮、表头、危险删除按钮全部 token 化；图表预览框与图表画框保持浅色内容。
+- 编辑队列（`.edit-queue-*`）：白底条目与蓝色提交按钮改为卡片底 + 品牌红；危险删除按钮语义色。
+- 评论（`.ed-comment-*`）：已解决卡片、引用块、输入锚点在深色下改为暖色淡染 + 浅色文字；浅色下不变。
+- 图像工具浮条（`.ed-img-*`）、拼音候选（`.ed-rb-pinyin-*`）、页眉页脚预设 chip（`.ed-hf-rich-chip.is-preset`）、HTML SID chip 等白底输入/按钮 token 化。
+- 缩略图 / 小地图：克隆内容强制走 `--page-paper` 纸面与纸墨 token（`.paper-clone` / `.outline-thumb-mirror`），深色界面下缩略图仍是浅色文档。
+- 聊天工具卡截图底衬由 `#fff` 改为 `--bg-sunken`，避免深色下出现白框；PPTX 表格插入浮层改 `--bg-card`。
+- Spotlight 高亮光晕由遗留蓝色改为品牌红，与 `--accent` 一致。
+- DOCX 预览警告条由 `#FEF9C3/#EAB308` 改为 `--gold-bg/--gold`。
+
+保留浅色内容（不随主题反色）：文档纸面、图表画框/预览、样式卡缩略图、页眉页脚模板缩略图、音乐预览、表格样式卡、HTML stage 内容、XLSX 网格内容。
+
+验证：`npm run build` 通过；`npm test` 18 failed / 1119 passed，与批次 A 完全一致（无新增失败）；编辑器 chrome 样张（`.design-preview/out/dark-mode-batchB-chrome.png`）逐项核对。
+
 ## 待办（批次 B / C）
 
 - 批次 B：编辑器 chrome（ribbon 浮层、评论、附件托盘、spotlight、图表弹窗）、XLSX canvas `THEME`、PPTX 画布、minimap、MathLive；编辑器内散落的 `#fff` 面板。
@@ -107,3 +125,4 @@ src/styles.css
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
 | 2026-12-04 | v1.0 | 批次 A 落地：主题基建、深色令牌、设置接线、纸张柔化、Mermaid 主题、打印浅色 |
+| 2026-12-04 | v1.1 | 批次 B 落地：编辑器 chrome、图表弹窗、编辑队列、评论、缩略图/小地图、工具卡截图底衬、Spotlight、预览警告条 |
