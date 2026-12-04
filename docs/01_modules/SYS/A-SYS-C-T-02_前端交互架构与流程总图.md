@@ -150,7 +150,7 @@ UI 组件（界面分区，§3）
 | `--rb-card-pad-y` / `--rb-card-pad-x` | `4px` / `8px` | 白卡内边距，确保按钮与白卡上下沿保持 `4px` 呼吸缝隙，绝不贴边重叠 |
 | `--rb-row-h` / `--rb-row-gap` | `22px` / `2px` | 全系单排控件（`.ed-rb-icon-btn` / `.ed-rb-med` / `.ed-rb-combo-trigger` / `.ed-rb-select` / `.ed-rb-input` / `.ed-rb-menu > summary` / `.ed-rb-color` / `.ed-rb-split` / `.ed-rb-seg` / `.ed-rb-field`）统一 `22px` + `box-sizing: border-box`；双排（`.ed-rb-stack`）左对齐，总高 `22 + 2 + 22 = 46px` |
 | `--rb-big-h` | `46px` | 大号按钮与样式卡（`.ed-rb-big` / `.ed-rb-menu.big > summary` / `.ed-rb-menu > summary.ed-rb-big` / `.ed-rb-style`）与双排总高 `46px` 像素级等高；`<details class="ed-rb-menu">` 必须为 `display: inline-flex; align-items: center` 消除原生幽灵基线 |
-| `--canvas-bg` | `#EDEAE4` | 全部编辑与预览画布底色（DOCX 分页编辑、DOCX 只读预览、PPTX 编辑、PPTX 只读预览统一采用，支持在「视图」Tab 切换预设或自定义色并经本地偏好全局共享，不写入文档文件） |
+| `--canvas-bg` | `#EDEEE7` | 全部编辑与预览画布底色（DOCX 分页编辑、DOCX 只读预览、PPTX 编辑、PPTX 只读预览统一采用，支持在「视图」Tab 切换预设或自定义色并经本地偏好全局共享，不写入文档文件；2026-12-03 随亮灰中性底切换默认值） |
 
 #### 2. 顶栏三段防撞车与跨宿主交互契约
 

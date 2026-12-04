@@ -409,11 +409,11 @@ export function useEdViewPrefs(): Record<string, EdViewPrefs> {
 }
 
 /** 全局共享画布底色偏好（纯视图态，驱动 :root --canvas-bg，不写入任何文档文件）。 */
-export const DEFAULT_CANVAS_BG = "#EDEAE4";
+export const DEFAULT_CANVAS_BG = "#EDEEE7";
 
 export const CANVAS_BG_PRESETS = [
-  { label: "暖亮灰", hex: "#EDEAE4" },
-  { label: "浅暖纸", hex: "#F4F1EA" },
+  { label: "亮灰", hex: "#EDEEE7" },
+  { label: "浅纸", hex: "#F7F5EF" },
   { label: "极简浅灰", hex: "#EAECEF" },
   { label: "护眼柔绿", hex: "#E6EFE8" },
   { label: "暗色画布", hex: "#242529" },

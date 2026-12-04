@@ -208,11 +208,11 @@ export function FormulaAutocomplete({
           zIndex: 45,
           maxWidth: "420px",
           padding: "5px 10px",
-          background: "rgba(255, 254, 250, 0.96)",
+          background: "rgba(251, 250, 245, 0.96)",
           backdropFilter: "blur(12px)",
-          border: "1px solid var(--rule-strong, rgba(14,12,10,0.22))",
+          border: "1px solid var(--rule-strong, rgba(43, 48, 43, 0.22))",
           borderRadius: "4px",
-          boxShadow: "0 6px 18px rgba(14, 12, 10, 0.12)",
+          boxShadow: "0 6px 18px rgba(43, 48, 43, 0.12)",
           fontSize: "11.5px",
           pointerEvents: "none",
         }}
@@ -255,9 +255,9 @@ export function FormulaAutocomplete({
         maxHeight: "220px",
         overflowY: "auto",
         background: "var(--bg-card, #FFFFFF)",
-        border: "1px solid var(--rule-strong, rgba(14,12,10,0.22))",
+        border: "1px solid var(--rule-strong, rgba(43, 48, 43, 0.22))",
         borderRadius: "3px",
-        boxShadow: "0 8px 24px rgba(14, 12, 10, 0.14)",
+        boxShadow: "0 8px 24px rgba(43, 48, 43, 0.14)",
         padding: "4px 0",
       }}
     >

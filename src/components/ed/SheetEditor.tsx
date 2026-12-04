@@ -3094,7 +3094,7 @@ export function SheetEditor({ path }: { path: string }) {
           const maxR = Math.max(activeSheet.rowCount - 1, autoFilterSpec.row + 1);
           for (let r = autoFilterSpec.row + 1; r <= maxR; r += 2) {
             void handleApplyStyle(
-              { bgColor: "#F8F5EC" },
+              { bgColor: "#F1F2EC" },
               {
                 startRow: r,
                 endRow: r,

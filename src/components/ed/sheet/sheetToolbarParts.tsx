@@ -199,11 +199,11 @@ export function SheetGlassMenu({
             zIndex: 1200,
             padding: "6px",
             borderRadius: "8px",
-            background: "rgba(255, 254, 250, 0.94)",
+            background: "rgba(251, 250, 245, 0.94)",
             backdropFilter: "blur(16px)",
             WebkitBackdropFilter: "blur(16px)",
-            border: "0.5px solid var(--rule-strong, rgba(14,12,10,0.18))",
-            boxShadow: "0 12px 32px rgba(14, 12, 10, 0.16), 0 1px 2px rgba(14, 12, 10, 0.06)",
+            border: "0.5px solid var(--rule-strong, rgba(43, 48, 43, 0.18))",
+            boxShadow: "0 12px 32px rgba(43, 48, 43, 0.16), 0 1px 2px rgba(43, 48, 43, 0.06)",
           }}
         >
           {children(() => setOpen(false))}
@@ -439,7 +439,7 @@ export const SHEET_CELL_STYLE_PRESETS: ReadonlyArray<{
     label: "常规还原",
     previewBg: "#FFFFFF",
     previewColor: "#0E0C0A",
-    previewBorder: "1px solid rgba(14,12,10,0.16)",
+    previewBorder: "1px solid rgba(43, 48, 43, 0.16)",
     patch: {
       bold: false,
       italic: false,
