@@ -21,7 +21,8 @@
     "tauri": "tauri",
     "governance:generate": "node scripts/generate_adus.mjs",
     "governance:audit": "node scripts/audit_taskflow_governance.mjs",
-    "dev:log": "node scripts/dev_log.mjs"
+    "dev:log": "node scripts/dev_log.mjs",
+    "check:colors": "node scripts/audit_ui_colors.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

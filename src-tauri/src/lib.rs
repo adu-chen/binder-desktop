@@ -631,6 +631,10 @@ fn sys_sync_ude_op_catalog(
 
 #[cfg(target_os = "macos")]
 const MENU_EDIT_SELECT_ALL_ID: &str = "edit.select_all";
+/// 原生 View → 外观 菜单：只广播偏好，主题解析仍由前端 themeStore 统一负责。
+const MENU_THEME_SYSTEM_ID: &str = "view.theme.system";
+const MENU_THEME_LIGHT_ID: &str = "view.theme.light";
+const MENU_THEME_DARK_ID: &str = "view.theme.dark";
 
 /// macOS 菜单栏（与 Tauri 默认菜单结构对齐），仅将 Edit -> Select All（⌘A）从
 /// `PredefinedMenuItem::select_all` 替换为受控菜单项：AppKit 原生 `selectAll:` 会在
@@ -687,6 +691,19 @@ fn build_macos_app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Me
         ],
     )?;
 
+    let theme_system_item =
+        MenuItem::with_id(app, MENU_THEME_SYSTEM_ID, "Follow System", true, None::<&str>)?;
+    let theme_light_item =
+        MenuItem::with_id(app, MENU_THEME_LIGHT_ID, "Light", true, None::<&str>)?;
+    let theme_dark_item =
+        MenuItem::with_id(app, MENU_THEME_DARK_ID, "Dark", true, None::<&str>)?;
+    let view_submenu = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[&theme_system_item, &theme_light_item, &theme_dark_item],
+    )?;
+
     let window_submenu = Submenu::with_items(
         app,
         "Window",
@@ -701,7 +718,7 @@ fn build_macos_app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Me
 
     Menu::with_items(
         app,
-        &[&app_submenu, &file_submenu, &edit_submenu, &window_submenu],
+        &[&app_submenu, &file_submenu, &edit_submenu, &view_submenu, &window_submenu],
     )
 }
 
@@ -732,6 +749,22 @@ pub fn run() {
                     let _ = win.emit("sys:menu-select-all", ());
                 } else {
                     let _ = app.emit("sys:menu-select-all", ());
+                }
+            }
+            let theme_preference = if event.id() == MENU_THEME_SYSTEM_ID {
+                Some("system")
+            } else if event.id() == MENU_THEME_LIGHT_ID {
+                Some("light")
+            } else if event.id() == MENU_THEME_DARK_ID {
+                Some("dark")
+            } else {
+                None
+            };
+            if let Some(preference) = theme_preference {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.emit("sys:theme-preference", preference);
+                } else {
+                    let _ = app.emit("sys:theme-preference", preference);
                 }
             }
             #[cfg(not(target_os = "macos"))]

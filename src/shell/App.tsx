@@ -5,6 +5,7 @@ import { useWorkspaceShell } from "../store/workspaceShell";
 import { restoreActiveWorkspace } from "../services/workspaceService";
 import { requestClose } from "../services/closeService";
 import { closeStore } from "../store/closeStore";
+import { setThemePreference } from "../store/themeStore";
 import { CloseConfirmDialog } from "../components/shell/CloseConfirmDialog";
 import { Welcome } from "./Welcome";
 import { Workbench } from "./Workbench";
@@ -68,6 +69,7 @@ export function App() {
     let unlisten: (() => void) | null = null;
     let unlistenExitRequested: (() => void) | null = null;
     let unlistenSelectAll: (() => void) | null = null;
+    let unlistenThemePreference: (() => void) | null = null;
 
     /**
      * @GOV
@@ -118,10 +120,25 @@ export function App() {
         console.error(`menu select-all hook failed ${String(e)}`);
       });
 
+    // 原生 View → 外观 菜单：系统菜单只广播偏好，主题解析仍由 themeStore 统一负责。
+    void listen<string>("sys:theme-preference", (event) => {
+      const preference = event.payload;
+      if (preference === "system" || preference === "light" || preference === "dark") {
+        setThemePreference(preference);
+      }
+    })
+      .then((fn) => {
+        unlistenThemePreference = fn;
+      })
+      .catch((e) => {
+        console.error(`theme preference hook failed ${String(e)}`);
+      });
+
     return () => {
       unlisten?.();
       unlistenExitRequested?.();
       unlistenSelectAll?.();
+      unlistenThemePreference?.();
     };
   }, []);
 

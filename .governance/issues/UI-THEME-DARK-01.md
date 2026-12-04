@@ -90,6 +90,10 @@ src/components/settings/SettingsPlaceholders.tsx
 src/components/ag/MessageMarkdown.tsx
 src/components/ed/EditorToolbar.tsx
 src/styles.css
+src/shell/App.tsx
+src-tauri/src/lib.rs
+scripts/audit_ui_colors.mjs
+package.json
 .governance/issues/UI-THEME-DARK-01.md
 ```
 
@@ -115,6 +119,54 @@ src/styles.css
 
 验证：`npm run build` 通过；`npm test` 18 failed / 1119 passed，与批次 A 完全一致（无新增失败）；编辑器 chrome 样张（`.design-preview/out/dark-mode-batchB-chrome.png`）逐项核对。
 
+## 批次 C 落地（2026-12-04）
+
+范围：收口门禁、对比度配平、原生菜单入口与回归验证。
+
+### C1. 色彩门禁
+
+新增 `scripts/audit_ui_colors.mjs` + `npm run check:colors`：
+
+- 拦截 `src/styles.css` 与 `src/**/*.tsx` 中“不透明白底 / 半透明白面板（α ≥ 0.5）”；
+- 文档内容与样式缩略图通过 `ALLOW_SELECTOR` / `ALLOW_FILE` 白名单豁免（图表画框、样式卡、幻灯片缩略图、HTML stage 等）；
+- `@media print` 内的打印浅色兜底不拦截；
+- 当前全仓 106 个 tsx 文件扫描通过。
+
+### C2. 对比度矩阵（token 对）
+
+| 组合 | 浅色 | 深色 |
+|---|---|---|
+| 正文 ink / page | 12.34 | 14.55 |
+| 次正文 ink-2 / page | 8.76 | 10.79 |
+| 次要 ink-3 / page | 5.95 | 7.99 |
+| 弱文本 ink-4 / page | 3.24 | 4.54 |
+| 品牌红 / page | 4.47 | 3.63（仅填充/大图标） |
+| 小字红 accent-text / page | 4.47 | 5.38 |
+| 小字红 accent-text / card | 4.80 | 4.66 |
+| 接受绿 / card | 5.92 | 4.61 |
+| 进行中黄 / card | 3.11（既有） | 7.04 |
+| 反白 / 品牌红 | 4.80 | 4.80 |
+
+按此表把深色 `--accent-text` 由 `#D9694A` 配平为 `#DC6E50`（card 上 4.43 → 4.66）。浅色 `--gold` 3.11 为既有取值，未在本次改动。
+
+### C3. 原生菜单入口
+
+macOS `View` 菜单新增 `Follow System / Light / Dark` 三项，菜单只广播 `sys:theme-preference`，前端 `App` 监听后交给 `themeStore` 统一解析与持久化，不新增并行主题逻辑。
+
+### C4. 验证
+
+- `npm run build`：通过。
+- `npm run check:colors`：通过。
+- `cargo check --manifest-path src-tauri/Cargo.toml`：通过（既有 warning 不变）。
+- `npm test`：18 failed / 1120 passed，失败集合与批次 B 一致，无新增失败。
+- 打印：`@media print` 强制浅色纸面为静态规则验证；headless 打印默认不输出背景色，未做像素级打印验收（待真机）。
+
+### C5. 未完成的真机项（需人工）
+
+- 逐宿主真机截图（DOCX / PPTX / XLSX / HTML / PRV）：当前环境无可用文档会话，改为组件样张覆盖 chrome；文档纸面策略由 token 保证。
+- 深浅切换/重启/打印的本机像素级验收。
+- 菜单项 check 态同步（当前为三个普通菜单项，不显示当前选中态）。
+
 ## 待办（批次 B / C）
 
 - 批次 B：编辑器 chrome（ribbon 浮层、评论、附件托盘、spotlight、图表弹窗）、XLSX canvas `THEME`、PPTX 画布、minimap、MathLive；编辑器内散落的 `#fff` 面板。
@@ -126,3 +178,4 @@ src/styles.css
 |------|------|---------|
 | 2026-12-04 | v1.0 | 批次 A 落地：主题基建、深色令牌、设置接线、纸张柔化、Mermaid 主题、打印浅色 |
 | 2026-12-04 | v1.1 | 批次 B 落地：编辑器 chrome、图表弹窗、编辑队列、评论、缩略图/小地图、工具卡截图底衬、Spotlight、预览警告条 |
+| 2026-12-04 | v1.2 | 批次 C 落地：色彩门禁、对比度配平、原生 View 菜单；真机宿主截图与打印像素验收待人工 |
