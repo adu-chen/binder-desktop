@@ -69,11 +69,11 @@ const THEME = {
   paper: "#FFFFFF",
   headerBg: "#F8F5EC",
   headerActiveBg: "#EBE5D8",
-  headerText: "rgba(14, 12, 10, 0.68)",
+  headerText: "rgba(43, 48, 43, 0.68)",
   headerActiveText: "#0E0C0A",
-  gridline: "rgba(14, 12, 10, 0.09)",
-  headerBorder: "rgba(14, 12, 10, 0.16)",
-  cellBorder: "rgba(14, 12, 10, 0.42)",
+  gridline: "rgba(43, 48, 43, 0.09)",
+  headerBorder: "rgba(43, 48, 43, 0.16)",
+  cellBorder: "rgba(43, 48, 43, 0.42)",
   ink: "#0E0C0A",
   rust: "#C24A2A",
   rustFill: "rgba(194, 74, 42, 0.09)",
@@ -82,7 +82,7 @@ const THEME = {
   forest: "#15803d",
   forestFill: "rgba(21, 128, 61, 0.12)",
   forestFocusedFill: "rgba(21, 128, 61, 0.22)",
-  freezeLine: "rgba(14, 12, 10, 0.28)",
+  freezeLine: "rgba(43, 48, 43, 0.28)",
   formulaTag: "#2E6F4A",
   fontSans: '"IBM Plex Sans", -apple-system, "PingFang SC", "Noto Sans SC", sans-serif',
 };
@@ -902,7 +902,7 @@ function paintHeaders(
   ctx.strokeStyle = THEME.headerBorder;
   ctx.lineWidth = 1;
   ctx.strokeRect(0.5, 0.5, headerW - 1, headerH - 1);
-  ctx.fillStyle = "rgba(14, 12, 10, 0.24)";
+  ctx.fillStyle = "rgba(43, 48, 43, 0.24)";
   ctx.beginPath();
   ctx.moveTo(headerW - 4, headerH - 11);
   ctx.lineTo(headerW - 4, headerH - 4);
