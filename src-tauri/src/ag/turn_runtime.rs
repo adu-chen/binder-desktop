@@ -4308,7 +4308,7 @@ mod tests {
                 vec![fixed_text(control, "当前阶段报告，未进行修改。")],
             );
             assert_eq!(evidence.status, "completed");
-            assert!(evidence.safe_events.iter().any(|e| matches!(&e.event, AgTurnEventPayload::Done { stop_reason } if stop_reason == status)));
+            assert!(evidence.safe_events.iter().any(|e| matches!(&e.event, AgTurnEventPayload::Done { stop_reason, .. } if stop_reason == status)));
             assert!(!evidence.safe_events.iter().any(|e| matches!(
                 e.event,
                 AgTurnEventPayload::ToolRequest { .. }
@@ -4814,7 +4814,7 @@ mod tests {
                 ordinal - 1
             );
             assert!(evidence.safe_events.iter().any(|event| matches!(
-                &event.event, AgTurnEventPayload::Done { stop_reason } if stop_reason == "cancelled"
+                &event.event, AgTurnEventPayload::Done { stop_reason, .. } if stop_reason == "cancelled"
             )));
         }
     }

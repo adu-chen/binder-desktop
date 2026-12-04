@@ -748,6 +748,7 @@ fn settle_completed_turn<R: tauri::Runtime>(
     side_effect_intent: &ag::context::SideEffectIntentV2,
     structure_warning: Option<&str>,
     stop_reason: &str,
+    usage: Option<crate::ipc::TurnUsage>,
 ) -> Result<(), IpcError> {
     let final_stop_reason = completed_turn_stop_reason(completion, structure_warning, stop_reason);
     emitter.record_internal(
@@ -802,6 +803,7 @@ fn settle_completed_turn<R: tauri::Runtime>(
         app,
         turn_id,
         final_stop_reason,
+        usage,
         ag::turn::TurnState::Finalizing,
     );
     Ok(())
@@ -2075,6 +2077,7 @@ struct FinalAnswerFacts<'a> {
     side_effect_intent: &'a ag::context::SideEffectIntentV2,
     structure_warning: Option<&'a str>,
     stop_reason: &'a str,
+    usage: Option<crate::ipc::TurnUsage>,
 }
 
 /**
@@ -2128,6 +2131,7 @@ fn finish_final_answer<R: tauri::Runtime>(
         facts.side_effect_intent,
         facts.structure_warning,
         facts.stop_reason,
+        facts.usage,
     )
 }
 
@@ -2385,6 +2389,10 @@ struct TurnToolLoopRunner<'a, R: tauri::Runtime> {
     token_meter: ag::token_meter::TokenMeter,
     overflow_compaction_used: bool,
     compaction_count: u32,
+    /// 本回合所有模型调用的真实用量合计（仅展示，不参与授权或预算门禁）。
+    usage_input_tokens: u64,
+    usage_output_tokens: u64,
+    usage_observed: bool,
 }
 
 
@@ -2416,6 +2424,14 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             &self.ctx.turn_id,
             error,
         );
+    }
+
+    /// 本回合展示用用量合计；没有任何一轮观测到 usage 时不展示。
+    fn turn_usage(&self) -> Option<crate::ipc::TurnUsage> {
+        self.usage_observed.then_some(crate::ipc::TurnUsage {
+            input_tokens: self.usage_input_tokens,
+            output_tokens: self.usage_output_tokens,
+        })
     }
 
     fn finish_cancelled(&self) {
@@ -2619,6 +2635,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 side_effect_intent: &control.intent.side_effect_intent,
                 structure_warning,
                 stop_reason,
+                usage: self.turn_usage(),
             },
         )
     }
@@ -3041,6 +3058,9 @@ async fn run_round_loop<R: tauri::Runtime>(
         token_meter: ag::token_meter::TokenMeter::default(),
         overflow_compaction_used: false,
         compaction_count: 0,
+        usage_input_tokens: 0,
+        usage_output_tokens: 0,
+        usage_observed: false,
     };
     let mut policy = core_adapter::BinderTurnPolicyAdapter::new(&mut runner);
     let _ = ag::core::engine::run_hosted_turn(&mut policy, &cancelled)

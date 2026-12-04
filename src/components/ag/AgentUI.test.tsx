@@ -1442,6 +1442,34 @@ describe("Agent 当前事实呈现", () => {
     act(() => agStore.switchSession(other));
   });
 
+  it("页脚展示本回合输入/输出 token 合计（紧凑缩写）", () => {
+    const sessionId = agStore.getSnapshot().activeSessionId;
+    agStore.pushMessage(sessionId, {
+      id: "usage-user",
+      role: "user",
+      content: "生成本地地图",
+      turnId: "t-usage",
+      turnStatus: "completed",
+    });
+    agStore.pushMessage(sessionId, {
+      id: "usage-answer",
+      role: "assistant",
+      content: "已完成",
+      turnId: "t-usage",
+      turnStatus: "completed",
+      startedAt: Date.now() - 12_000,
+      completedAt: Date.now(),
+      usage: { inputTokens: 12_480, outputTokens: 1_032 },
+    });
+
+    render(<MessageList />);
+
+    const usage = screen.getByText("↑12.5k ↓1k");
+    expect(usage).toBeTruthy();
+    expect(usage.getAttribute("title")).toContain("↑12,480");
+    expect(usage.getAttribute("title")).toContain("↓1,032");
+  });
+
   it("在对应 assistant 回合展示 ProjectReport 的已读、未读与不确定性", () => {
     const sessionId = agStore.getSnapshot().activeSessionId;
     agStore.pushMessage(sessionId, {

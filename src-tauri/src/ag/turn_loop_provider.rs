@@ -77,6 +77,7 @@ struct ProviderRoundReady {
     visible_output: String,
     visible_output_chars: usize,
     observed_usage: Option<(usize, Option<usize>, Option<usize>)>,
+    completion_tokens: Option<usize>,
     sent_serialized_chars: usize,
 }
 
@@ -154,6 +155,8 @@ async fn run_provider_round(
     let mut visible_output = String::new();
     let sent_serialized_chars = ag::token_meter::serialized_chars_len(messages, tools);
     let mut observed_usage: Option<(usize, Option<usize>, Option<usize>)> = None;
+    // 展示用：本轮 completion tokens（与重试判定用的变量解耦，保证提交版本自洽）。
+    let mut round_completion_tokens: Option<usize> = None;
     let mut observed_retry_after_ms: Option<u64> = None;
 
     use crate::ag::core::ports::{CoreLlmOutcome, CoreLlmRequest, LlmPort};
@@ -210,6 +213,7 @@ async fn run_provider_round(
                         details["cacheReadTokens"].as_u64().map(|v| v as usize),
                         details["cacheWriteTokens"].as_u64().map(|v| v as usize),
                     ));
+                    round_completion_tokens = details["completionTokens"].as_u64().map(|v| v as usize);
                 }
             } else if kind == "provider_retry_after_observed" {
                 if let Some(ms) = details["retryAfterMs"].as_u64() {
@@ -326,6 +330,7 @@ async fn run_provider_round(
         visible_output,
         visible_output_chars,
         observed_usage,
+        completion_tokens: round_completion_tokens,
         sent_serialized_chars,
     }))
 }
@@ -603,6 +608,13 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     );
                     self.token_meter
                         .record_anchored_images(ag::token_meter::count_images(&self.st.messages));
+                    // 展示用合计：输入按各轮 prompt 计费求和（含工具续轮），输出按 completion 求和。
+                    self.usage_input_tokens += prompt_tokens as u64;
+                    self.usage_observed = true;
+                }
+                if let Some(completion_tokens) = ready.completion_tokens {
+                    self.usage_output_tokens += completion_tokens as u64;
+                    self.usage_observed = true;
                 }
                 Ok(ProviderRoundOutcome::Ready {
                     round: ready.round,

@@ -482,6 +482,7 @@ export function MessageList() {
                   <AssistantMessageFooter
                     startedAt={interaction.startedAt}
                     completedAt={interaction.completedAt}
+                    usage={interaction.usage}
                     copied={copiedId === m.id}
                     confirmingRegenerate={confirmRegenId === m.id}
                     errorFeedback={retryFeedback[`${session.id}:${m.id}`]}
@@ -734,6 +735,7 @@ function collectInteractionGroup(messages: ChatMessage[], tailIndex: number): {
   startedAt?: number;
   completedAt?: number;
   combinedText: string;
+  usage?: { inputTokens: number; outputTokens: number };
 } {
   let userMessage: ChatMessage | undefined;
   const assistantMessages: ChatMessage[] = [];
@@ -757,6 +759,15 @@ function collectInteractionGroup(messages: ChatMessage[], tailIndex: number): {
     ),
   );
   const combinedText = assistantMessages.map(messageTextContent).filter(Boolean).join("\n\n");
+  const usage = assistantMessages.reduce<{ inputTokens: number; outputTokens: number } | undefined>(
+    (acc, message) => (message.usage
+      ? {
+          inputTokens: (acc?.inputTokens ?? 0) + message.usage.inputTokens,
+          outputTokens: (acc?.outputTokens ?? 0) + message.usage.outputTokens,
+        }
+      : acc),
+    undefined,
+  );
   return {
     userMessage,
     assistantMessages,
@@ -764,6 +775,7 @@ function collectInteractionGroup(messages: ChatMessage[], tailIndex: number): {
     startedAt: first?.startedAt,
     completedAt: last?.completedAt,
     combinedText,
+    usage,
   };
 }
 
@@ -788,9 +800,27 @@ function formatMessageEndTime(completedAt?: number, startedAt?: number): string 
   return `${timeText} · ${durationText}`;
 }
 
+/** token 数的紧凑展示（≥1000 用 k/M，保留一位小数并去掉 .0）。 */
+function formatCompactTokenCount(value: number): string {
+  const safe = Number.isFinite(value) && value > 0 ? value : 0;
+  const compact = (scaled: number, suffix: string) => {
+    const rounded = Math.round(scaled * 10) / 10;
+    return `${Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1)}${suffix}`;
+  };
+  if (safe >= 1_000_000) return compact(safe / 1_000_000, "M");
+  if (safe >= 1_000) return compact(safe / 1_000, "k");
+  return String(Math.round(safe));
+}
+
+/** 精确值（千分位），用于页脚 title 提示。 */
+function formatExactTokenCount(value: number): string {
+  return Math.max(0, Math.round(value)).toLocaleString("en-US");
+}
+
 function AssistantMessageFooter({
   startedAt,
   completedAt,
+  usage,
   copied,
   confirmingRegenerate,
   errorFeedback,
@@ -802,6 +832,7 @@ function AssistantMessageFooter({
 }: {
   startedAt?: number;
   completedAt?: number;
+  usage?: { inputTokens: number; outputTokens: number };
   copied: boolean;
   confirmingRegenerate: boolean;
   errorFeedback?: string;
@@ -815,6 +846,14 @@ function AssistantMessageFooter({
   return (
     <div className="msg-footer">
       {timeLabel && <span className="msg-footer-time">{timeLabel}</span>}
+      {usage && (
+        <span
+          className="msg-footer-usage"
+          title={`本回合输入 ↑${formatExactTokenCount(usage.inputTokens)} / 输出 ↓${formatExactTokenCount(usage.outputTokens)} tokens`}
+        >
+          ↑{formatCompactTokenCount(usage.inputTokens)} ↓{formatCompactTokenCount(usage.outputTokens)}
+        </span>
+      )}
       <button
         type="button"
         className={`msg-footer-btn${copied ? " is-copied" : ""}`}

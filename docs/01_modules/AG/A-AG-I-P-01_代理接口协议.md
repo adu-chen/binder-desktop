@@ -82,11 +82,15 @@ pub enum AgTurnEventPayload {
     DecisionRequestProposed { request_id: String, kind: String, payload: serde_json::Value },
     DecisionRequestResolved { request_id: String, outcome: String },
     ClarificationRequired { text: String },
-    Done         { stop_reason: String },
+    Done         { stop_reason: String, usage: Option<TurnUsage> },
     Error        { code: String, message: String, retriable: bool },
 }
 ```
 
+> **回合用量（2026-12-04，DISPLAY-TOKEN-USAGE-01）**：`Done.usage` 为本回合全部模型调用的
+> `inputTokens`/`outputTokens` 合计，只用于前端展示与审计视图，不参与授权、预算门禁或完成判定；
+> 厂商未回报 usage 或旧事件缺省时该字段省略。前端页脚按「↑输入 ↓输出」紧凑显示。
+>
 后端持久化 TurnEvent 可包含不向 UI 公开的 Gate/Context/Provider 元数据事件；AgTurnEvent 只能是同一 seq
 空间的安全投影，不得另造顺序或覆盖已发送事件。`IntentUpdated/RouteUpdated` 只呈现可见语义与候选工作，
 不得携带隐藏推理、CapabilityGrant 或“执行下一步”命令。
@@ -935,6 +939,7 @@ status: mapped
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-12-04 | v1.64 | 回合用量展示：`Done` 新增可选 `usage { inputTokens, outputTokens }`（本回合所有模型调用合计，仅展示）；前端页脚紧凑显示 ↑输入 ↓输出。 |
 | 2026-12-04 | v1.63 | 思考提示：reasoning 相位 `StepProgress` label 改为「模型思考中…」，首个可见正文分片到达后回落「正在执行中…」；思考正文仍不进入事件流与前端展示。 |
 | 2026-12-03 | v1.62 | 运行态进度文案调整：`StepProgress` 的「reasoning」相位 label 由「正在深度思考…」改为「正在执行中…」；其余相位文案与事件结构不变。 |
 | 2026-12-03 | v1.61 | 通用多模态附件 G2：新增 §16（`ag_stage_attachment`/`ag_unstage_attachment`/`ag_probe_model_capabilities`、`ag_start_turn.attachments`、`GatewayErrorKind::UnsupportedModality` 及 `read_image`/`insert_image`/`plan_workspace_operation` 按 `attachmentId` 扩展协议）。 |

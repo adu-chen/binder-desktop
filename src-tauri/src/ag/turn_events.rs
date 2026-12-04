@@ -1185,6 +1185,7 @@ pub(super) fn emit_ag_turn_done<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     turn_id: &str,
     stop_reason: &str,
+    usage: Option<crate::ipc::TurnUsage>,
     source: ag::turn::TurnState,
 ) -> bool {
     use ag::turn::{transition, TurnEvent, TurnState};
@@ -1207,6 +1208,7 @@ pub(super) fn emit_ag_turn_done<R: tauri::Runtime>(
             ag::turn::TerminalKind::Completed,
             AgTurnEventPayload::Done {
                 stop_reason: stop_reason.to_string(),
+                usage,
             },
         )
         .unwrap_or_else(|error| {
@@ -1261,6 +1263,7 @@ pub(super) fn emit_cancelled_terminal<R: tauri::Runtime>(
         ag::turn::TerminalKind::Cancelled,
         AgTurnEventPayload::Done {
             stop_reason: "cancelled".to_string(),
+            usage: None,
         },
     )?;
     if emitted {
@@ -1391,6 +1394,7 @@ fn finish_parked_operation(
     let terminal = if rejected {
         AgTurnEventPayload::Done {
             stop_reason: "cancelled".into(),
+            usage: None,
         }
     } else {
         AgTurnEventPayload::Error {
@@ -1939,7 +1943,8 @@ mod tests {
                 &latch,
                 ag::turn::TerminalKind::Completed,
                 AgTurnEventPayload::Done {
-                    stop_reason: "stop".into()
+                    stop_reason: "stop".into(),
+                    usage: None,
                 }
             )
             .unwrap());
@@ -1972,6 +1977,7 @@ mod tests {
                 ag::turn::TerminalKind::Cancelled,
                 AgTurnEventPayload::Done {
                     stop_reason: "cancelled".into(),
+                    usage: None,
                 },
             )
             .unwrap());
@@ -2020,6 +2026,7 @@ mod tests {
 
         let done = AgTurnEventPayload::Done {
             stop_reason: "stop".into(),
+            usage: None,
         };
         let done_record = append_event_record(
             &mut conn,

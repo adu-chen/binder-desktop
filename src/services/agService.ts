@@ -184,7 +184,7 @@ export type AgTurnEvent = AgTurnEventEnvelope & (
   | { type: "decision_request_proposed"; requestId: string; kind: string; payload: unknown }
   | { type: "decision_request_resolved"; requestId: string; outcome: string }
   | { type: "clarification_required"; text: string }
-  | { type: "done"; stopReason: string }
+  | { type: "done"; stopReason: string; usage?: { inputTokens: number; outputTokens: number } }
   | { type: "error"; code: string; message: string; retriable: boolean; diagnostic?: AgentFailureDiagnostic }
 );
 
@@ -2119,6 +2119,7 @@ async function startTurnWithOptions(
           if (decision && decisionTurns.get(decision.requestId)?.turnId === turnId) {
             decisionTurns.delete(decision.requestId);
           }
+          if (ev.usage) agStore.setMessageUsage(sessionId, assistantId, ev.usage);
           agStore.finishMessage(sessionId, assistantId);
           agStore.settleStaleTurnTools(sessionId, turnId);
           agStore.setTurnStatus(sessionId, turnId, ev.stopReason === "cancelled" ? "cancelled" : "completed");

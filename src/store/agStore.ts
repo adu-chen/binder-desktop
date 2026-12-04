@@ -28,6 +28,12 @@ export interface AgentFailureDiagnostic {
   rootCauseStatus: "unknown";
 }
 
+/** 回合级真实用量合计（输入/输出 token）；仅展示，不参与授权或预算门禁。 */
+export interface MessageUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -62,6 +68,8 @@ export interface ChatMessage {
   startedAt?: number;
   /** 消息完成时间戳（ms，用于展示结束时间与用时时长）。 */
   completedAt?: number;
+  /** 回合终态的真实用量合计（本回合所有模型调用之和）。 */
+  usage?: MessageUsage;
 }
 
 /** 回合内消息片段（TERM-AG-011）：text=流式累积正文 / tool=引用 ToolCall 卡 / diff=引用 DiffCard。 */
@@ -1024,6 +1032,13 @@ export const agStore = {
     mapSession(sessionId, (s) => ({
       ...s,
       messages: s.messages.map((m) => (m.id === id ? { ...m, streaming: false, completedAt: m.completedAt ?? now } : m)),
+    }));
+  },
+  /** 回合终态的真实用量合计（仅展示；随 done 事件到达）。 */
+  setMessageUsage(sessionId: string, id: string, usage: MessageUsage | undefined) {
+    mapSession(sessionId, (s) => ({
+      ...s,
+      messages: s.messages.map((m) => (m.id === id ? { ...m, usage } : m)),
     }));
   },
   /** 标记某个代理回合在当前会话内的持久化状态投影。 */

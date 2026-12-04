@@ -125,6 +125,15 @@ pub struct AgTurnEvent {
     pub event: AgTurnEventPayload,
 }
 
+/// 回合级真实用量合计（本回合所有模型调用的输入/输出汇总）。
+/// 只用于展示与审计视图，不参与授权、预算门禁或完成判定。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnUsage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+}
+
 /**
  * @GOV
  * codes:    BR-AG-OBS-001-DATA-AG-AG-TURN-043, BR-AG-STATE-001-DATA-AG-AG-TURN-043, BR-AG-STATE-002-DATA-AG-AG-TURN-043, BR-AG-PERSIST-001-DATA-AG-AG-TURN-043, BR-SYS-STATE-007-DATA-AG-AG-TURN-043
@@ -222,6 +231,9 @@ pub enum AgTurnEventPayload {
     Done {
         #[serde(rename = "stopReason")]
         stop_reason: String,
+        /// 本回合模型调用合计用量；旧事件或未观测到 usage 时缺省。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<TurnUsage>,
     },
     /// 回合错误（含可重试标记）。
     Error {
@@ -319,7 +331,7 @@ impl AgTurnEventPayload {
 
     pub fn terminal_status(&self) -> Option<&'static str> {
         match self {
-            Self::Done { stop_reason } if stop_reason == "cancelled" => Some("cancelled"),
+            Self::Done { stop_reason, .. } if stop_reason == "cancelled" => Some("cancelled"),
             Self::Done { .. } => Some("completed"),
             Self::Error { code, .. }
                 if matches!(code.as_str(), "AG_GATE_DENIED" | "AG_GATE_OFFLINE") =>
@@ -549,9 +561,11 @@ mod tests {
         let terminals = [
             event(AgTurnEventPayload::Done {
                 stop_reason: "stop".into(),
+                usage: None,
             }),
             event(AgTurnEventPayload::Done {
                 stop_reason: "cancelled".into(),
+                usage: None,
             }),
             event(AgTurnEventPayload::Error {
                 code: "E".into(),
@@ -564,6 +578,26 @@ mod tests {
             let s = serde_json::to_string(&ev).unwrap();
             let _back: AgTurnEvent = serde_json::from_str(&s).unwrap();
         }
+
+        // 回合用量：可选字段、camelCase wire；旧事件缺省时仍可反序列化。
+        let with_usage = event(AgTurnEventPayload::Done {
+            stop_reason: "stop".into(),
+            usage: Some(TurnUsage {
+                input_tokens: 12_480,
+                output_tokens: 1_032,
+            }),
+        });
+        let usage_json = serde_json::to_string(&with_usage).unwrap();
+        assert!(
+            usage_json.contains("\"usage\":{\"inputTokens\":12480,\"outputTokens\":1032}"),
+            "usage wire: {usage_json}"
+        );
+        let legacy = r#"{"eventId":"evt:t1:1","turnId":"t1","seq":1,"occurredAt":42,"payloadVersion":1,"type":"done","stopReason":"stop"}"#;
+        let back: AgTurnEvent = serde_json::from_str(legacy).unwrap();
+        assert!(matches!(
+            back.event,
+            AgTurnEventPayload::Done { usage: None, .. }
+        ));
     }
 
     // covers: BR-SYS-DATA-003

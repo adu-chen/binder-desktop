@@ -3232,6 +3232,15 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   color: var(--ink-4);
   margin-right: 4px;
 }
+.msg-footer-usage {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1;
+  color: var(--ink-4);
+  margin-right: 4px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 .msg-footer-btn {
   display: inline-flex;
   align-items: center;

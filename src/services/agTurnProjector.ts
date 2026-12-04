@@ -181,6 +181,8 @@ export interface PersistedChatMessage {
   startedAt?: number;
   completedAt?: number;
   internalContinuation?: boolean;
+  /** 回合级输入/输出 token 合计（仅展示，恢复时保留）。 */
+  usage?: { inputTokens: number; outputTokens: number };
 }
 
 export interface AgentTurnPayloadV1 {
@@ -272,6 +274,7 @@ export function serializeMessage(message: ChatMessage | PersistedChatMessage): P
     startedAt: message.startedAt,
     completedAt: message.completedAt,
     ...(message.internalContinuation ? { internalContinuation: true } : {}),
+    ...(message.usage ? { usage: message.usage } : {}),
   };
 }
 
@@ -294,6 +297,7 @@ export function messageFromPersisted(message: PersistedChatMessage, turn: AgentT
     ...(turn.task_run_id ? { taskRunId: turn.task_run_id } : {}),
     ...(turn.restart_interrupted ? { restartInterrupted: true } : {}),
     ...(message.internalContinuation || turn.internal_continuation ? { internalContinuation: true } : {}),
+    ...(message.usage ? { usage: message.usage } : {}),
   };
 }
 
