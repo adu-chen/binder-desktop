@@ -76,46 +76,138 @@ const MemoMarkdownBlock = memo(function MemoMarkdownBlock({
   );
 });
 
+const FENCE_RE = /^\s{0,3}(`{3,}|~{3,})/;
+const HEADING_RE = /^\s{0,3}#{1,6}\s/;
+const DISPLAY_MATH_DOLLAR_RE = /^\s*\$\$\s*$/;
+const DISPLAY_MATH_BRACKET_OPEN_RE = /^\s*\\\[\s*$/;
+const DISPLAY_MATH_BRACKET_CLOSE_RE = /^\s*\\\]\s*$/;
+const MATH_CODE_FENCE_RE = /^```(?:math|latex|tex)\b/m;
+
+/** 单块超过该长度时，只在标题/围栏这类可中断段落的安全边界再切分，避免末块无限增长。 */
+const STREAM_BLOCK_SPLIT_CHARS = 2000;
+/** 超长末块的最大重解析间隔：常规长度仍逐片更新，只有长块降频以控制解析成本。 */
+const STREAM_LIVE_BLOCK_INTERVAL_MS = 120;
+/** 达到该长度才启用末块节流，避免常规回答出现可见延迟。 */
+const STREAM_LIVE_BLOCK_MIN_CHARS = 2000;
+
 /**
- * P2 轻量块级增量切分：流式输出时按空行切分顶层块，绝不在围栏代码块（``` / ~~~）内部切开；
- * 已完成的冻结块被 React.memo 缓存，每个新 token 仅重解析末尾正在生长的 1 个块，消除长文 O(N²) 卡顿。
+ * 轻量块级增量切分：流式输出时按空行切分顶层块，绝不在围栏代码块（``` / ~~~）
+ * 或跨行块级公式（$$ / \[）内部切开；已完成的冻结块被 React.memo 缓存，
+ * 每个新 token 仅重解析末尾正在生长的 1 个块，消除长文 O(N²) 卡顿。
  */
 function splitStreamingMarkdownBlocks(source: string): string[] {
   const lines = source.split("\n");
   const blocks: string[] = [];
   let current: string[] = [];
-  let fenceChar: "`" | "~" | null = null;
-  let fenceLen = 0;
+  let currentChars = 0;
+  let fence: { ch: "`" | "~"; len: number } | null = null;
+  let displayMath: "$$" | "\\[" | null = null;
+
+  const pushBlock = () => {
+    if (current.length === 0) return;
+    blocks.push(current.join("\n"));
+    current = [];
+    currentChars = 0;
+  };
 
   for (const line of lines) {
-    const fenceMatch = line.match(/^\s{0,3}(`{3,}|~{3,})/);
+    const fenceMatch = line.match(FENCE_RE);
+    // 超长块只在安全边界（标题/新围栏）处切开；两段分别解析与整段解析的渲染语义一致。
+    const atSafeBoundary = !fence && !displayMath && (HEADING_RE.test(line) || fenceMatch !== null);
+    if (currentChars >= STREAM_BLOCK_SPLIT_CHARS && atSafeBoundary) {
+      pushBlock();
+    }
+
     if (fenceMatch) {
       const marker = fenceMatch[1];
       const ch = marker[0] as "`" | "~";
-      if (!fenceChar) {
-        fenceChar = ch;
-        fenceLen = marker.length;
-      } else if (fenceChar === ch && marker.length >= fenceLen && line.trim().length === marker.length) {
-        fenceChar = null;
-        fenceLen = 0;
+      if (!fence) {
+        fence = { ch, len: marker.length };
+      } else if (fence.ch === ch && marker.length >= fence.len && line.trim().length === marker.length) {
+        fence = null;
       }
       current.push(line);
+      currentChars += line.length + 1;
       continue;
     }
-    if (!fenceChar && line.trim() === "") {
-      if (current.length > 0) {
-        blocks.push(current.join("\n"));
-        current = [];
+
+    if (!fence) {
+      const closesDisplayMath = displayMath === "$$"
+        ? DISPLAY_MATH_DOLLAR_RE.test(line)
+        : displayMath === "\\["
+          ? DISPLAY_MATH_BRACKET_CLOSE_RE.test(line)
+          : false;
+      if (displayMath && closesDisplayMath) {
+        displayMath = null;
+      } else if (!displayMath && (DISPLAY_MATH_DOLLAR_RE.test(line) || DISPLAY_MATH_BRACKET_OPEN_RE.test(line))) {
+        displayMath = DISPLAY_MATH_DOLLAR_RE.test(line) ? "$$" : "\\[";
+      } else if (!displayMath && line.trim() === "") {
+        pushBlock();
+        continue;
       }
-      continue;
     }
+
     current.push(line);
+    currentChars += line.length + 1;
   }
-  if (current.length > 0) {
-    blocks.push(current.join("\n"));
-  }
+  pushBlock();
   return blocks.length > 0 ? blocks : [source];
 }
+
+/** 仅当块内可能出现数学语法时启用 KaTeX，避免普通文本块的额外扫描成本。 */
+function blockHasMath(block: string): boolean {
+  return block.includes("$")
+    || block.includes("\\(")
+    || block.includes("\\[")
+    || MATH_CODE_FENCE_RE.test(block);
+}
+
+/**
+ * 末块节流：超长块按固定间隔提交新内容，其余情况直接透传。
+ * 只节流“正在生长且已很长”的块，常规回答的逐片顺滑不受影响。
+ */
+function useStreamingBlockThrottle(value: string, enabled: boolean): string {
+  const [settled, setSettled] = useState(value);
+  const lastFlushRef = useRef(0);
+  const latestRef = useRef(value);
+
+  useEffect(() => {
+    latestRef.current = value;
+    if (!enabled) {
+      lastFlushRef.current = 0;
+      return;
+    }
+    const wait = Math.max(0, lastFlushRef.current + STREAM_LIVE_BLOCK_INTERVAL_MS - performance.now());
+    const timer = window.setTimeout(() => {
+      lastFlushRef.current = performance.now();
+      setSettled(latestRef.current);
+    }, wait);
+    return () => window.clearTimeout(timer);
+  }, [value, enabled]);
+
+  return enabled ? settled : value;
+}
+
+/** 末块独立渲染：块索引变化时 key 变化，节流状态随组件重建自然复位。 */
+const LiveMarkdownBlock = memo(function LiveMarkdownBlock({
+  content,
+  streaming,
+}: {
+  content: string;
+  streaming: boolean;
+}) {
+  const throttled = useStreamingBlockThrottle(
+    content,
+    streaming && content.length >= STREAM_LIVE_BLOCK_MIN_CHARS,
+  );
+  return (
+    <MemoMarkdownBlock
+      content={throttled}
+      streaming={streaming}
+      mathEnabled={blockHasMath(throttled)}
+    />
+  );
+});
 
 export const MessageMarkdown = memo(function MessageMarkdown({
   content,
@@ -124,37 +216,24 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   content: string;
   streaming?: boolean;
 }) {
-  const hasMathSyntax =
-    !streaming
-    && (
-      content.includes("$")
-      || content.includes("\\(")
-      || content.includes("\\[")
-      || /^```(?:math|latex|tex)\b/m.test(content)
-    );
-  const blocks = useMemo(
-    () => (hasMathSyntax ? null : splitStreamingMarkdownBlocks(content)),
-    [content, hasMathSyntax],
-  );
-  // 无数学公式的多块文档在流式与完成态保持一致的分块树，避免流结束时整树卸载重建导致 CodeBlock/Mermaid 闪烁。
-  if (blocks && blocks.length > 1) {
-    const lastIdx = blocks.length - 1;
-    return (
-      <div className="msg-md" onCopy={handleCopyKatexAsTex}>
-        {blocks.map((block, index) => (
-          <MemoMarkdownBlock
-            key={index}
-            content={block}
-            streaming={streaming && index === lastIdx}
-            mathEnabled={false}
-          />
-        ))}
-      </div>
-    );
-  }
+  const blocks = useMemo(() => splitStreamingMarkdownBlocks(content), [content]);
+  const lastIndex = blocks.length - 1;
+  // 分块树在流式与完成态保持一致：公式在块内即时渲染、结束时不再整树切换，避免闪烁与重排。
   return (
     <div className="msg-md" onCopy={handleCopyKatexAsTex}>
-      <MemoMarkdownBlock content={content} streaming={streaming} mathEnabled={!streaming} />
+      {blocks.slice(0, lastIndex).map((block, index) => (
+        <MemoMarkdownBlock
+          key={index}
+          content={block}
+          streaming={false}
+          mathEnabled={blockHasMath(block)}
+        />
+      ))}
+      <LiveMarkdownBlock
+        key={`live-${lastIndex}`}
+        content={blocks[lastIndex] ?? ""}
+        streaming={streaming}
+      />
     </div>
   );
 });

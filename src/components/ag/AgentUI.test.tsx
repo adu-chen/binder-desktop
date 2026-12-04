@@ -1877,7 +1877,7 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
     cleanup();
   });
 
-  it("W1-B：双态 KaTeX（流式字面量、落定渲染）、10~20 不误伤删除线、代码块高亮与一键复制", async () => {
+  it("W1-B：KaTeX 流式即时渲染（闭合即渲染、半截保字面量、分块树稳定）、10~20 不误伤删除线、代码块高亮与一键复制", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -1895,15 +1895,22 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
     ].join("\n");
 
     const { container, rerender } = render(<MessageMarkdown content={source} streaming />);
-    // 流式期禁用 KaTeX，防半截公式闪红
-    expect(container.querySelector(".katex")).toBeNull();
-    expect(container.textContent).toContain("$E = mc^2$");
+    // OPT-01：闭合公式在流式期即时渲染，结束时不再整树切换；半截公式保持字面量，不闪红
+    expect(container.querySelectorAll(".katex").length).toBeGreaterThanOrEqual(2);
+    expect(container.textContent).not.toContain("$E = mc^2$");
+    const partial = render(<MessageMarkdown content={"推导中 $E = mc^"} streaming />);
+    expect(partial.container.querySelector(".katex")).toBeNull();
+    expect(partial.container.textContent).toContain("$E = mc^");
+    partial.unmount();
     // singleTilde: false，10~20 不变成 <del>
     expect(container.querySelector("del")).toBeNull();
+    // 分块树在流式与落定之间保持一致，不发生整树重建
+    const streamingBlockCount = container.querySelector(".msg-md")!.children.length;
 
-    // 落定后渲染行内与块级 KaTeX
+    // 落定后行内与块级 KaTeX 仍在原分块位置
     rerender(<MessageMarkdown content={source} streaming={false} />);
     expect(container.querySelectorAll(".katex").length).toBeGreaterThanOrEqual(2);
+    expect(container.querySelector(".msg-md")!.children.length).toBe(streamingBlockCount);
     expect(container.querySelector(".tok-kw")?.textContent).toBe("const");
 
     // 一键复制代码
@@ -1911,6 +1918,15 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
     fireEvent.click(copyBtn);
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("const count = 42;"));
     expect(copyBtn.textContent).toBe("已复制");
+  });
+
+  it("W1-C：超长末块按 120ms 节流重解析，流式结束后仍完整落定", async () => {
+    const longBody = "长".repeat(2400);
+    const { container, rerender } = render(<MessageMarkdown content={longBody} streaming />);
+    rerender(<MessageMarkdown content={`${longBody}尾部标记`} streaming />);
+    await waitFor(() => expect(container.textContent).toContain("尾部标记"));
+    rerender(<MessageMarkdown content={`${longBody}尾部标记`} streaming={false} />);
+    expect(container.textContent).toContain("尾部标记");
   });
 
   it("W3-B：敏感凭证在 Markdown 与错误详情中默认打码，支持单条显隐切换", () => {
