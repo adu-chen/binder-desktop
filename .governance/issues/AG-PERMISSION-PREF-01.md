@@ -6,7 +6,10 @@
 | 严重级别 | P2（体验缺陷；不涉及用户数据丢失，但涉及代理授权档位的持久化语义） |
 | 发现来源 | 2026-12-03 用户反馈：输入框权限模式选择「托管」后，下次启动回到默认「协作」 |
 | 影响模块 | AG（权限选择与恢复）/ SYS（客户端偏好存储边界） |
-| 人类确认 | YES（2026-12-03 人类选择「按会话记住 + 新会话沿用最近选择（推荐）」） |
+| 人类确认 | YES（2026-12-03 选择「按会话记住 + 新会话沿用最近选择」；2026-12-04 调整为「选择只跟随会话，新会话默认协作」） |
+
+> 2026-12-04 调整：新会话不再沿用最近一次选择，固定回落 `standard`；本机偏好形状去掉 `last`，
+> 只保留 `bySession` 按会话恢复。硬门禁、单回合冻结与后端 fail-closed 语义不变。
 
 ## 1. 用户可见症状
 
@@ -65,6 +68,7 @@
 - 客户端 `localStorage` 在 Tauri WebView 内跨应用重启可用（与既有模型选择、输入草稿一致）。
 - `ag.list_sessions` 恢复的会话 id 与用户选择时一致；会话 id 由客户端生成并持久化。
 - 存储不可写、JSON 损坏或出现未知档位值时静默回落 `standard`，不得阻断新建会话或回合启动。
+- 新会话不继承任何历史选择：`blankSession` 不注入 `permissionLevel`，由 UI/后端按 `standard` 回落。
 - 后端 `ag_start_turn` 对缺失/非法 `permissionLevel` 继续 fail-closed 回落 `standard`。
 
 ## 10. 疑似不变量破坏
@@ -78,8 +82,8 @@
 
 ## 11. 验证计划
 
-- `npx vitest run src/components/ag/AgentUI.test.tsx`：覆盖显式选择写入偏好、重启恢复、
-  新会话沿用最近选择、损坏偏好回落标准档。
+- `npx vitest run src/components/ag/AgentUI.test.tsx`：覆盖显式选择按会话写入偏好、重启恢复、
+  新会话保持默认协作、损坏偏好回落标准档。
 - `npx tsc --noEmit`：类型检查。
 - `npm run test:plan -- --files src/store/agStore.ts src/components/ag/AgentUI.test.tsx`：
   生成影响计划；随后按计划运行 `npm run test:related`。
@@ -90,7 +94,8 @@
 ## Expected Behavior
 
 - 用户在某会话显式选择「顾问 / 协作 / 托管」后，该选择按会话保存在本机。
-- 应用重启并恢复会话后，输入框显示该会话此前的显式档位；新建会话沿用最近一次显式选择。
+- 应用重启并恢复会话后，输入框显示该会话此前的显式档位；新建会话固定显示并发送 `standard`，
+  不沿用其他会话或历史选择。
 - 从未选择、偏好缺失、JSON 损坏或未知档位值时，显示并发送 `standard`。
 - 权限偏好不改变后端硬门禁；`ag_start_turn` 仍按本回合请求值 fail-closed 解析。
 
@@ -134,6 +139,19 @@ npm run governance:audit
 - 真实应用重启后的 UI 观察：未执行（本会话未启动 Binder 桌面构建）；已由
   `hydrateSessions` 重启模拟用例覆盖 store 层恢复逻辑，真实 WebView 持久化仍待人工确认。
 
+### 2026-12-04 调整后复核（新会话固定 standard）
+
+- `npx vitest run src/components/ag/AgentUI.test.tsx`：**86/86 passed**，用例已改为
+  「按会话记住显式选择，重启恢复，新会话保持默认协作，损坏偏好回落标准」。
+- `npx tsc --noEmit`：exit 0。
+- `npm run test:plan -- --files …`：passed；仍选择 frontend-full + rust-full + `governance:audit`。
+- `npm run test:related -- --files …`：AgentUI 86/86 通过；停止于 `npm test` 既有基线
+  （18 failed / 1121 passed，失败集中在 ED/EditorCore/agRuntime 等已知用例）。
+- `npm run governance:generate`：passed（689 @GOV blocks、177 REQ、185 test assets、1848 cases）。
+- `npm run governance:audit`：exit 1；12 条既有基线 findings，无任何 finding 指向本包文件。
+- `cargo test`：未重跑（本次仅前端改动）；前次 791/9 为既有 Rust 基线。
+- 真实应用重启 UI：仍未人工验证。
+
 ## Task Runtime Report
 
 task_type: CODE_CHANGE
@@ -142,13 +160,13 @@ final_state: BLOCKED
 issue_trace: `.governance/issues/AG-PERMISSION-PREF-01.md`
 
 changed_files:
-  - `src/store/agStore.ts` # 修改：按会话持久化权限偏好、启动恢复、新会话沿用最近选择、删除会话清理
-  - `src/components/ag/AgentUI.test.tsx` # 修改：新增权限偏好恢复/损坏回落用例
+  - `src/store/agStore.ts` # 修改：按会话持久化权限偏好、启动恢复、新会话固定 standard、删除会话清理
+  - `src/components/ag/AgentUI.test.tsx` # 修改：按会话恢复/新会话默认协作/损坏回落用例
   - `docs/01_modules/AG/A-AG-M-D-01_代理功能需求描述.md` # 修改：REQ-AG-024 验收与 A9-5 流程
   - `docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md` # 修改：§13.3 偏好恢复 + §13.4 持久化契约
   - `docs/00_core/A-CORE-C-R-01_ADUS.md` # 生成：REQ/设计变更后的 ADUS
   - `.governance/active_scope.json` # 修改：登记本工作包 Scope Lock
-  - `.governance/issues/AG-PERMISSION-PREF-01.md` # 新增：Issue Trace 与验证记录
+  - `.governance/issues/AG-PERMISSION-PREF-01.md` # 新增/修改：Issue Trace 与验证记录
 
 scope:
   mode: explicit
@@ -156,7 +174,7 @@ scope:
 
 phase_gate:
   status: passed
-  evidence: 人类 2026-12-03 在 G1/G2 语义变更选项中选择方案 A；REQ-AG-024 与 A-AG-M-T-01 §13.3/§13.4 同步修订，Issue Trace 已获确认。
+  evidence: 人类 2026-12-03 选择「按会话记住 + 新会话沿用最近选择」，2026-12-04 调整为「只跟随会话，新会话默认协作」；REQ-AG-024 与 A-AG-M-T-01 §13.3/§13.4 同步修订，Issue Trace confirmation=YES。
 
 mapping_chain:
   status: complete
@@ -169,11 +187,11 @@ test_impact:
   selection: frontend-full + rust-full（selector 判定）
 
 validation:
-  - `npx vitest run src/components/ag/AgentUI.test.tsx` # passed（81/81）
+  - `npx vitest run src/components/ag/AgentUI.test.tsx` # passed（2026-12-03 81/81；2026-12-04 调整后 86/86）
   - `npx tsc --noEmit` # passed
   - `npm run test:plan -- --files …` # passed
-  - `npm run test:related -- --files …` # failed（停止于仓库既有 `npm test` 基线；AgentUI 目标用例通过）
-  - `cargo test --manifest-path src-tauri/Cargo.toml` # failed（既有 Rust 基线 791/9；本包未改 Rust）
+  - `npm run test:related -- --files …` # failed（停止于仓库既有 `npm test` 基线；AgentUI 调整后 86/86 通过）
+  - `cargo test --manifest-path src-tauri/Cargo.toml` # failed（2026-12-03 既有 Rust 基线 791/9；2026-12-04 未重跑，本包未改 Rust）
   - `npm run governance:generate` # passed
   - `npm run governance:audit` # failed（既有测试治理/地图/规则基线；无 finding 指向本包文件）
   - 真实应用重启 UI # not_run（需人工观察；store 层重启模拟已覆盖）
@@ -194,7 +212,7 @@ unresolved_items:
 task_type: CODE_CHANGE
 scope_id: AG-PERMISSION-PREF-01
 confirmation: YES
-scope_reason: 修复代理权限档位在应用重启后被重置为默认：按会话持久化用户显式选择，新会话沿用最近选择；仅改前端投影与本地偏好，不改后端授权事实。
+scope_reason: 修复代理权限档位在应用重启后被重置为默认：按会话持久化用户显式选择并在重启后恢复，新会话固定回落 standard、不继承其他会话；仅改前端投影与本地偏好，不改后端授权事实。
 allowed_files:
   - .governance/active_scope.json
   - .governance/issues/AG-PERMISSION-PREF-01.md

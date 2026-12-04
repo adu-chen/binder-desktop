@@ -387,7 +387,7 @@ function isProjectReportView(value: unknown): value is ProjectReportView {
     && isStringArray(report.uncertainties);
 }
 
-/** 代理会话级三档权限级别（TERM-AG-032）：用户显式选择按会话记忆，缺失/非法时回落 standard。 */
+/** 代理会话级三档权限级别（TERM-AG-032）：用户显式选择按会话记忆，新会话固定 standard。 */
 export type AgentPermissionLevel = "readonly" | "standard" | "autonomous";
 
 /** 一个标签会话（呈现层组织；持久化形状预留）。 */
@@ -396,7 +396,7 @@ export interface AgSession {
   /** 标签标题：新会话为「新对话」，首条用户消息后取其前缀。 */
   title: string;
   mode: AgMode;
-  /** 会话级权限级别：用户显式选择按会话写入本机偏好，重启恢复；从未选择时缺省按 standard 呈现。 */
+  /** 会话级权限级别：用户显式选择按会话写入本机偏好并随重启恢复；新会话不继承，固定按 standard 呈现。 */
   permissionLevel?: AgentPermissionLevel;
   messages: ChatMessage[];
   toolCalls: ToolCallView[];
@@ -472,9 +472,7 @@ const PERMISSION_PREF_STORAGE_KEY = "binder.ag.permission.v1";
 const AGENT_PERMISSION_LEVELS: readonly AgentPermissionLevel[] = ["readonly", "standard", "autonomous"];
 
 interface AgentPermissionPreference {
-  /** 最近一次显式选择，用于新建会话沿用。 */
-  last?: AgentPermissionLevel;
-  /** 各会话的显式选择，用于重启恢复。 */
+  /** 各会话的显式选择，用于重启恢复；新会话不继承此项。 */
   bySession: Record<string, AgentPermissionLevel>;
 }
 
@@ -494,17 +492,15 @@ function loadAgentPermissionPreference(): AgentPermissionPreference {
     if (!raw) return { bySession: {} };
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { bySession: {} };
-    const record = parsed as { last?: unknown; bySession?: unknown };
+    const record = parsed as { bySession?: unknown };
     const bySession: Record<string, AgentPermissionLevel> = {};
     if (record.bySession && typeof record.bySession === "object" && !Array.isArray(record.bySession)) {
       for (const [sessionId, level] of Object.entries(record.bySession as Record<string, unknown>)) {
         if (sessionId && isAgentPermissionLevel(level)) bySession[sessionId] = level;
       }
     }
-    return {
-      ...(isAgentPermissionLevel(record.last) ? { last: record.last } : {}),
-      bySession,
-    };
+    // 旧版本写入的 last 只在历史偏好里出现；新会话语义已改为固定 standard，读取时忽略。
+    return { bySession };
   } catch {
     return { bySession: {} };
   }
@@ -519,36 +515,28 @@ function storeAgentPermissionPreference(preference: AgentPermissionPreference): 
   }
 }
 
-/** 记录用户显式选择：按会话保存，同时作为新会话的最近选择。 */
+/** 记录用户显式选择：只按会话保存；新会话不继承此偏好。 */
 function rememberAgentPermission(sessionId: string, level: AgentPermissionLevel): void {
   const preference = loadAgentPermissionPreference();
   storeAgentPermissionPreference({
-    last: level,
     bySession: { ...preference.bySession, [sessionId]: level },
   });
 }
 
-/** 删除会话时清理其偏好；last 继续保留最近一次显式选择。 */
+/** 删除会话时清理其偏好。 */
 function forgetAgentPermission(sessionId: string): void {
   const preference = loadAgentPermissionPreference();
   if (!(sessionId in preference.bySession)) return;
   const bySession = { ...preference.bySession };
   delete bySession[sessionId];
-  storeAgentPermissionPreference({ ...preference, bySession });
-}
-
-/** 新建会话沿用最近一次显式选择；从未选择时返回 undefined，由 UI/后端按 standard 回落。 */
-function lastAgentPermission(): AgentPermissionLevel | undefined {
-  return loadAgentPermissionPreference().last;
+  storeAgentPermissionPreference({ bySession });
 }
 
 function blankSession(placeholder = false): AgSession {
-  const permissionLevel = lastAgentPermission();
   return {
     id: sid(),
     title: "新对话",
     mode: "edit",
-    ...(permissionLevel ? { permissionLevel } : {}),
     messages: [],
     toolCalls: [],
     createdAt: Date.now(),
@@ -641,7 +629,6 @@ export const agStore = {
 
   reset() {
     const fresh = blankSession();
-    if (fresh.permissionLevel) rememberAgentPermission(fresh.id, fresh.permissionLevel);
     setState({
       sessions: [fresh],
       activeSessionId: fresh.id,
@@ -682,10 +669,9 @@ export const agStore = {
   },
 
   // ── 会话（标签）操作 ──────────────────────────────────────────────
-  /** 新建会话并激活；返回会话 id。 */
+  /** 新建会话并激活；新会话权限固定按 standard 呈现，不继承其他会话的显式选择。 */
   newSession(): string {
     const s = blankSession();
-    if (s.permissionLevel) rememberAgentPermission(s.id, s.permissionLevel);
     setState({
       sessions: [...state.sessions.filter((session) => !session.placeholder), s],
       activeSessionId: s.id,

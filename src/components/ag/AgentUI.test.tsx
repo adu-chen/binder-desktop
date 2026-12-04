@@ -807,7 +807,7 @@ describe("Composer · 代理权限偏好（TERM-AG-032）", () => {
   });
 
   // covers: BR-AG-STATE-002
-  it("按会话记住显式选择，重启恢复，新会话沿用最近选择，损坏偏好回落标准", () => {
+  it("按会话记住显式选择，重启恢复，新会话保持默认协作，损坏偏好回落标准", () => {
     window.localStorage.removeItem(permissionPrefKey);
     agStore.reset();
     const firstId = agStore.newSession();
@@ -817,10 +817,9 @@ describe("Composer · 代理权限偏好（TERM-AG-032）", () => {
     fireEvent.click(screen.getByRole("button", { name: "代理权限级别：协作" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /托管/ }));
     expect(agStore.getSnapshot().sessions.find((s) => s.id === firstId)?.permissionLevel).toBe("autonomous");
-    expect(JSON.parse(window.localStorage.getItem(permissionPrefKey) ?? "{}")).toMatchObject({
-      last: "autonomous",
-      bySession: { [firstId]: "autonomous" },
-    });
+    const storedPreference = JSON.parse(window.localStorage.getItem(permissionPrefKey) ?? "{}");
+    expect(storedPreference).toMatchObject({ bySession: { [firstId]: "autonomous" } });
+    expect(storedPreference.last).toBeUndefined();
 
     const restored: AgSession = {
       id: firstId,
@@ -838,7 +837,10 @@ describe("Composer · 代理权限偏好（TERM-AG-032）", () => {
 
     let secondId = "";
     act(() => { secondId = agStore.newSession(); });
-    expect(agStore.getSnapshot().sessions.find((s) => s.id === secondId)?.permissionLevel).toBe("autonomous");
+    expect(agStore.getSnapshot().sessions.find((s) => s.id === secondId)?.permissionLevel).toBeUndefined();
+    expect(screen.getByRole("button", { name: "代理权限级别：协作" })).toBeTruthy();
+    const storedAfterNewSession = JSON.parse(window.localStorage.getItem(permissionPrefKey) ?? "{}");
+    expect(storedAfterNewSession.bySession?.[secondId]).toBeUndefined();
 
     window.localStorage.setItem(permissionPrefKey, "{not-json");
     act(() => agStore.hydrateSessions([restored], firstId));
