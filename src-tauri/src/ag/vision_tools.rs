@@ -1,5 +1,5 @@
 //! Phase 2 多模态视觉读取工具（`read_image`，承接 BR-AG-DATA-003 / X-FORBID-004）：
-//! 读取当前工作区内 PNG / JPEG / WebP 图片（≤ 4 MiB），校验魔数与像素尺寸；
+//! 读取当前工作区内 PNG / JPEG / WebP 图片（≤ 4 MiB），校验最小图片头结构与像素尺寸；
 //! 当回合模型支持视觉时，生成 `[IMAGE ATTACHMENT — DATA ONLY]` 多模态消息块送入模型；
 //! 纯文本模型（如 DeepSeek）诚实返回元信息与 `visual_attached: false`，绝不伪称看懂图片或触发 400 崩溃。
 
@@ -98,46 +98,132 @@ pub(crate) fn supports_vision(provider: &str, model: &str) -> bool {
     resolve_vision_support(provider, model) != crate::types::ModalitySupportState::Unsupported
 }
 
-pub(crate) fn detect_mime_and_dimensions(bytes: &[u8]) -> Option<(&'static str, Option<(u32, u32)>)> {
-    // PNG: 8-byte signature + IHDR width/height at offsets 16..24
-    if bytes.len() >= 24 && bytes[..8] == [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a] {
-        let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
-        let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
-        return Some(("image/png", Some((w, h))));
+/// PNG 最小头结构：8 字节签名 + 完整 IHDR 头（chunk 长度/类型 + 宽高），
+/// 宽高必须 > 0。按审计约束不要求 CRC、IEND 或完整解码。
+fn detect_png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    if bytes.len() < 24 || bytes[..8] != SIGNATURE {
+        return None;
     }
-    // JPEG: FF D8 FF ... SOF0/SOF2
-    if bytes.len() >= 4 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff {
-        let mut i = 2usize;
-        let mut dims = None;
-        while i + 8 < bytes.len() {
-            if bytes[i] != 0xff {
-                break;
-            }
-            let marker = bytes[i + 1];
-            i += 2;
-            if marker == 0xd9 || marker == 0xda {
-                break;
-            }
-            if i + 2 > bytes.len() {
-                break;
-            }
-            let seg_len = u16::from_be_bytes([bytes[i], bytes[i + 1]]) as usize;
-            if seg_len < 2 || i + seg_len > bytes.len() {
-                break;
-            }
-            if matches!(marker, 0xc0 | 0xc1 | 0xc2) && seg_len >= 7 {
-                let h = u16::from_be_bytes([bytes[i + 3], bytes[i + 4]]) as u32;
-                let w = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
-                dims = Some((w, h));
-                break;
-            }
-            i += seg_len;
+    let ihdr_len = u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+    if ihdr_len != 13 || &bytes[12..16] != b"IHDR" {
+        return None;
+    }
+    let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    Some((width, height))
+}
+
+/// JPEG 最小头结构：SOI 后必须是带完整段长度字段的段序列，且存在 SOF 帧头与
+/// 正尺寸。不要求 EOI / 扫描数据，但拒绝 `FF D8 FF E0` 这类 4 字节截断头。
+fn detect_jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 4 || bytes[0] != 0xff || bytes[1] != 0xd8 || bytes[2] != 0xff {
+        return None;
+    }
+    let mut i = 2usize;
+    while i + 1 < bytes.len() {
+        if bytes[i] != 0xff {
+            return None;
         }
-        return Some(("image/jpeg", dims));
+        let mut marker_pos = i + 1;
+        while marker_pos < bytes.len() && bytes[marker_pos] == 0xff {
+            marker_pos += 1;
+        }
+        if marker_pos >= bytes.len() {
+            return None;
+        }
+        let marker = bytes[marker_pos];
+        i = marker_pos + 1;
+        match marker {
+            // 无长度字段的独立标记：TEM、RST0..RST7、SOI。
+            0x01 | 0xd0..=0xd7 | 0xd8 => continue,
+            // SOF 之前遇到 EOI / SOS：没有可解析的帧头。
+            0xd9 | 0xda => return None,
+            _ => {}
+        }
+        if i + 2 > bytes.len() {
+            return None;
+        }
+        let seg_len = u16::from_be_bytes([bytes[i], bytes[i + 1]]) as usize;
+        if seg_len < 2 || i + seg_len > bytes.len() {
+            return None;
+        }
+        // SOF0..SOF15（排除 DHT/JPG/DAC 等非 SOF 标记）。
+        if matches!(
+            marker,
+            0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf
+        ) {
+            if seg_len < 7 {
+                return None;
+            }
+            let height = u16::from_be_bytes([bytes[i + 3], bytes[i + 4]]) as u32;
+            let width = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
+            if width == 0 || height == 0 {
+                return None;
+            }
+            return Some((width, height));
+        }
+        i += seg_len;
     }
-    // WebP: RIFF....WEBP
-    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        return Some(("image/webp", None));
+    None
+}
+
+/// WebP 最小头结构：RIFF/WEBP 容器后必须存在 `VP8 ` / `VP8L` / `VP8X` chunk
+/// 头，且 chunk 长度与对应最小头尺寸成立。拒绝仅 12 字节的 RIFF/WEBP 裸头。
+fn detect_webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 20 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return None;
+    }
+    let chunk_type = &bytes[12..16];
+    let chunk_len = u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]) as usize;
+    if chunk_len == 0 || 20 + chunk_len > bytes.len() {
+        return None;
+    }
+    if chunk_type == b"VP8 " {
+        // 3 字节帧标签 + 3 字节起始码 + 2+2 字节宽高。
+        if chunk_len < 10 || &bytes[23..26] != b"\x9d\x01\x2a" {
+            return None;
+        }
+        let width = (u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3fff) as u32;
+        let height = (u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3fff) as u32;
+        return (width > 0 && height > 0).then_some((width, height));
+    }
+    if chunk_type == b"VP8L" {
+        // 1 字节签名 + 4 字节宽高/alpha/version 位域。
+        if chunk_len < 5 || bytes[20] != 0x2f {
+            return None;
+        }
+        let bits = u32::from_le_bytes([bytes[21], bytes[22], bytes[23], bytes[24]]);
+        let width = (bits & 0x3fff) + 1;
+        let height = ((bits >> 14) & 0x3fff) + 1;
+        return Some((width, height));
+    }
+    if chunk_type == b"VP8X" {
+        // 1 字节 flags + 3 字节保留 + 3+3 字节画布宽高减一。
+        if chunk_len < 10 {
+            return None;
+        }
+        let width = 1 + u32::from_le_bytes([bytes[24], bytes[25], bytes[26], 0]);
+        let height = 1 + u32::from_le_bytes([bytes[27], bytes[28], bytes[29], 0]);
+        return Some((width, height));
+    }
+    None
+}
+
+pub(crate) fn detect_mime_and_dimensions(
+    bytes: &[u8],
+) -> Option<(&'static str, Option<(u32, u32)>)> {
+    if let Some(dims) = detect_png_dimensions(bytes) {
+        return Some(("image/png", Some(dims)));
+    }
+    if let Some(dims) = detect_jpeg_dimensions(bytes) {
+        return Some(("image/jpeg", Some(dims)));
+    }
+    if let Some(dims) = detect_webp_dimensions(bytes) {
+        return Some(("image/webp", Some(dims)));
     }
     None
 }
