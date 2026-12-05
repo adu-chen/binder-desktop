@@ -292,7 +292,8 @@
         "src/pptxEngine/**",
         "src/xlsxEngine/**",
         "src/sheet/**",
-        "src/ooxmlShared/**"
+        "src/ooxmlShared/**",
+        "src/store/sheetNavStore*"
       ],
       "test_globs": [
         "src/components/ed/**/*.test.ts",
