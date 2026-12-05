@@ -164,6 +164,9 @@ pub mod edit_projection;
 #[cfg(test)]
 mod edit_runtime_tests;
 
+#[cfg(test)]
+mod attachments_adversarial_tests;
+
 /// TaskRun、DecisionRequest 与 TaskPlan 运行时编排。
 pub mod task_runtime;
 
