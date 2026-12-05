@@ -64,7 +64,7 @@ pub fn exec_read_workbook_session_overview(
         .and_then(|v| v.as_str())
         .unwrap_or("");
     let rel = resolve_workspace_rel(ctx, raw_path)?;
-    let snap = open_or_get_session(ctx.root(), workspace_id, &rel, false)?;
+    let snap = open_or_get_session(ctx.root(), workspace_id, &rel, false, false)?;
     serde_json::to_string(&snap).map_err(|e| {
         IpcError::new("AG_XLSX_SERIALIZE_FAILED", &format!("序列化概览失败: {e}"), false, false)
     })
@@ -113,7 +113,7 @@ pub fn exec_read_workbook_session_range(
         .and_then(|v| v.as_u64())
         .unwrap_or(DEFAULT_MAX_READ_CELLS as u64) as usize;
 
-    let _ = open_or_get_session(ctx.root(), workspace_id, &rel, false)?;
+    let _ = open_or_get_session(ctx.root(), workspace_id, &rel, false, false)?;
     let (range, revision) = read_range_with_session(
         ctx.root(),
         workspace_id,
@@ -160,7 +160,9 @@ pub fn exec_propose_workbook_ops(
     if !authorized_targets.contains(&rel) {
         return Err(IpcError::new(
             "AG_EDIT_TARGET_UNAUTHORIZED",
-            &format!("目标工作簿 `{rel}` 未在当前回合显式授权目标集内，拒绝生成提案"),
+            &format!(
+                "目标工作簿 `{rel}` 不是当前活跃文档，也未在本回合被用户显式提及或附带，拒绝生成修改提案；请先在对话中明确指定该文件"
+            ),
             false,
             false,
         ));
@@ -351,8 +353,28 @@ mod tests {
         .unwrap_err();
         assert_eq!(unauth_err.code, "AG_EDIT_TARGET_UNAUTHORIZED");
 
+        // A7b：即使目标已登记为可编辑草稿，只要不在显式授权集内也必须拒绝（授权不来自工具参数）。
+        let mut other_auth = HashSet::new();
+        other_auth.insert("another.draft.xlsx".to_string());
+        let registered_but_unauthorized = exec_propose_workbook_ops(
+            &ctx,
+            &ws_id,
+            &other_auth,
+            &serde_json::json!({
+                "path": "quote.draft.xlsx",
+                "operations": [
+                    { "sheetId": "1", "row": 6, "col": 3, "op": "set_formula", "formula": "=B7*C7" }
+                ]
+            }),
+        )
+        .unwrap_err();
+        assert_eq!(
+            registered_but_unauthorized.code,
+            "AG_EDIT_TARGET_UNAUTHORIZED"
+        );
+
         // A4：用户手改 B7=3（不保存），代理读取必须看到 3
-        let snap = open_or_get_session(&dir, &ws_id, "quote.draft.xlsx", false).unwrap();
+        let snap = open_or_get_session(&dir, &ws_id, "quote.draft.xlsx", false, false).unwrap();
         commit_transaction(
             &dir,
             &ws_id,

@@ -15,7 +15,7 @@ use quick_xml::events::Event;
 use quick_xml::Reader;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
 use zip::write::FileOptions;
@@ -86,7 +86,35 @@ impl XlsxMergeRange {
     }
 }
 
-/// 工作表元数据（以 `sheet_id` 作为稳定定位键）。
+/// 工作表页面设置（打印区域/纸张/方向/边距/缩放），随会话快照持久化。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XlsxPageSetup {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orientation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper_size: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit_to_page: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub print_area: Option<String>,
+    /// 精确页边距（英寸）；前端只提交标签时由后端补标准值。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margins: Option<crate::doc::xlsx_styles::XlsxPageMargins>,
+    /// 原始 OOXML paperSize 代码（未知纸张时保留，避免往返丢失）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper_size_code: Option<u32>,
+    /// 原始 scale（百分比）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit_to_width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit_to_height: Option<u32>,
+}
+
 /// 工作表元数据（以 `sheet_id` 作为稳定定位键）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -131,6 +159,12 @@ pub struct XlsxSheetMeta {
     /// 原生 OOXML 图表（解析自 `xl/drawings/*.xml` + `xl/charts/*.xml`）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub charts: Vec<crate::doc::xlsx_styles::XlsxChartDef>,
+    /// 页面设置（会话级持久化；不写入 OOXML 的打印区域/纸张等，避免跨实现破坏）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_setup: Option<XlsxPageSetup>,
+    /// 数据透视表只读元数据（输出区受保护）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pivot_tables: Vec<crate::doc::xlsx_styles::XlsxPivotTableMeta>,
 }
 
 /// 工作表布局与结构扩展增量覆写（列宽、行高、冻结窗格、隐藏行列、标签色、自动筛选、数据验证、条件格式、原生图表），在显式保存时写回对应 OOXML 部件。
@@ -150,6 +184,9 @@ pub struct XlsxSheetLayoutOverride {
     pub data_validations: Option<Vec<crate::doc::xlsx_styles::XlsxDataValidationDef>>,
     pub conditional_formats: Option<Vec<crate::doc::xlsx_styles::XlsxConditionalFormatDef>>,
     pub charts: Option<Vec<crate::doc::xlsx_styles::XlsxChartDef>>,
+    /// 页面设置（会话级，不参与 OOXML 字节补丁）。
+    #[serde(default)]
+    pub page_setup: Option<XlsxPageSetup>,
 }
 
 impl XlsxSheetLayoutOverride {
@@ -165,6 +202,7 @@ impl XlsxSheetLayoutOverride {
             && self.data_validations.is_none()
             && self.conditional_formats.is_none()
             && self.charts.is_none()
+            && self.page_setup.is_none()
     }
 }
 
@@ -323,6 +361,182 @@ fn local_name(raw: &[u8]) -> &[u8] {
 
 fn xml_escape(s: &str) -> String {
     quick_xml::escape::escape(s).into_owned()
+}
+
+/// 找到 `>` 的位置（跳过属性值内的引号包裹内容）。
+fn find_tag_end(text: &str, from: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut i = from;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) => {
+                if b == q {
+                    quote = None;
+                }
+            }
+            None => {
+                if b == b'"' || b == b'\'' {
+                    quote = Some(b);
+                } else if b == b'>' {
+                    return Some(i);
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// 定位 `<name ...>` / `<name .../>` / `<name ...>...</name>` 的完整字节跨度。
+/// 返回 `(start, end_exclusive, self_closing)`；仅匹配无命名空间前缀的本地名（与既有补丁函数一致）。
+fn find_element_span(text: &str, name: &str, from: usize) -> Option<(usize, usize, bool)> {
+    let bytes = text.as_bytes();
+    let needle = format!("<{name}");
+    let mut search = from.min(bytes.len());
+    while search < bytes.len() {
+        let rel = text[search..].find(&needle)?;
+        let start = search + rel;
+        let after = start + needle.len();
+        let next = text[after..].chars().next()?;
+        if !(next.is_whitespace() || next == '>' || next == '/') {
+            search = after;
+            continue;
+        }
+        let tag_end = find_tag_end(text, after)?;
+        let mut k = tag_end;
+        while k > start && bytes[k - 1].is_ascii_whitespace() {
+            k -= 1;
+        }
+        let self_closing = k > start && bytes[k - 1] == b'/';
+        if self_closing {
+            return Some((start, tag_end + 1, true));
+        }
+        let close = format!("</{name}>");
+        let close_rel = text[tag_end + 1..].find(&close)?;
+        let close_start = tag_end + 1 + close_rel;
+        return Some((start, close_start + close.len(), false));
+    }
+    None
+}
+
+/// 收集文档中全部同名元素的跨度（按出现顺序）。
+fn collect_element_spans(text: &str, name: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut cursor = 0usize;
+    while let Some((start, end, _)) = find_element_span(text, name, cursor) {
+        if start < end {
+            out.push((start, end));
+        }
+        cursor = end.max(cursor + 1);
+    }
+    out
+}
+
+/// 解析起始标签的属性，保留原始属性名与未反转义的原始值（避免双重转义；未知属性原样透传）。
+fn parse_raw_attributes(tag: &str) -> Vec<(String, String)> {
+    let bytes = tag.as_bytes();
+    let mut i = 1usize; // skip '<'
+    while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' && bytes[i] != b'/' {
+        i += 1;
+    }
+    let mut out: Vec<(String, String)> = Vec::new();
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] == b'>' || bytes[i] == b'/' {
+            break;
+        }
+        let name_start = i;
+        while i < bytes.len() && bytes[i] != b'=' && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' && bytes[i] != b'/' {
+            i += 1;
+        }
+        if name_start == i {
+            i += 1;
+            continue;
+        }
+        let name = tag[name_start..i].to_string();
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] != b'=' {
+            continue;
+        }
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let quote = bytes[i];
+        if quote != b'"' && quote != b'\'' {
+            let value_start = i;
+            while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
+                i += 1;
+            }
+            out.push((name, tag[value_start..i].to_string()));
+            continue;
+        }
+        i += 1;
+        let value_start = i;
+        while i < bytes.len() && bytes[i] != quote {
+            i += 1;
+        }
+        out.push((name, tag[value_start..i.min(bytes.len())].to_string()));
+        if i < bytes.len() {
+            i += 1;
+        }
+    }
+    out
+}
+
+fn attr_value<'a>(attrs: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    attrs
+        .iter()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value.as_str())
+}
+
+fn set_attr(attrs: &mut Vec<(String, String)>, key: &str, value: String) {
+    if let Some(slot) = attrs.iter_mut().find(|(name, _)| name == key) {
+        slot.1 = value;
+    } else {
+        attrs.push((key.to_string(), value));
+    }
+}
+
+fn remove_attr(attrs: &mut Vec<(String, String)>, key: &str) {
+    attrs.retain(|(name, _)| name != key);
+}
+
+/// 渲染属性串（跳过 `min` / `max` / `ref` 由调用方显式写出）。
+fn render_other_attributes(attrs: &[(String, String)], skip: &[&str]) -> String {
+    let mut out = String::new();
+    for (name, value) in attrs {
+        if skip.contains(&name.as_str()) {
+            continue;
+        }
+        out.push(' ');
+        out.push_str(name);
+        out.push_str("=\"");
+        out.push_str(value);
+        out.push('"');
+    }
+    out
+}
+
+/// 工作表内全部 `<drawing>` 引用：`(start, end, r:id)`。
+fn drawing_elements(text: &str) -> Vec<(usize, usize, Option<String>)> {
+    collect_element_spans(text, "drawing")
+        .into_iter()
+        .map(|(start, end)| {
+            let attrs = parse_raw_attributes(&text[start..end]);
+            (start, end, attr_value(&attrs, "r:id").map(str::to_string))
+        })
+        .collect()
 }
 
 fn sanitize_sheet_name(raw: &str) -> String {
@@ -856,6 +1070,15 @@ pub fn inspect_workbook_bytes(bytes: &[u8]) -> Result<XlsxWorkbookOverview, IpcE
         None => Vec::new(),
     };
 
+    let sheet_ids: Vec<String> = structure
+        .sheets
+        .iter()
+        .map(|(sheet_id, _, _)| sheet_id.clone())
+        .collect();
+    let print_areas = match read_zip_part_optional(&mut archive, "xl/workbook.xml")? {
+        Some(workbook_xml) => parse_workbook_print_areas(&workbook_xml, &sheet_ids),
+        None => HashMap::new(),
+    };
     for (sheet_id, name, part_path) in structure.sheets {
         let xml = read_zip_part(&mut archive, &part_path)?;
         let (row_count, col_count, protected, merges) = inspect_worksheet_xml(&xml)?;
@@ -864,6 +1087,13 @@ pub fn inspect_workbook_bytes(bytes: &[u8]) -> Result<XlsxWorkbookOverview, IpcE
         let (freeze_row, freeze_col) = crate::doc::xlsx_styles::parse_sheet_freeze_panes(&xml);
         let extras = crate::doc::xlsx_styles::parse_sheet_extras(&xml);
         let charts = parse_sheet_charts_from_archive(&mut archive, &part_path, &xml);
+        let pivot_tables = parse_sheet_pivot_tables(&mut archive, &part_path);
+        let mut page_setup = crate::doc::xlsx_styles::parse_sheet_page_setup(&xml);
+        if let Some(area) = print_areas.get(&sheet_id) {
+            page_setup
+                .get_or_insert_with(crate::doc::native_xlsx::XlsxPageSetup::default)
+                .print_area = Some(area.clone());
+        }
         sheets.push(XlsxSheetMeta {
             sheet_id,
             name,
@@ -883,6 +1113,8 @@ pub fn inspect_workbook_bytes(bytes: &[u8]) -> Result<XlsxWorkbookOverview, IpcE
             data_validations: extras.data_validations,
             conditional_formats: extras.conditional_formats,
             charts,
+            page_setup,
+            pivot_tables,
         });
     }
 
@@ -893,6 +1125,168 @@ pub fn inspect_workbook_bytes(bytes: &[u8]) -> Result<XlsxWorkbookOverview, IpcE
         styles,
         sha256: sha256_hex(bytes),
     })
+}
+
+/// 解析工作表 rels 关联的 `xl/pivotTables/pivotTableN.xml`（名称/输出区/字段摘要）。
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-QUERY-DOC-DOC-CONVERT-333
+ * type:     QUERY
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-004
+ * boundary: in=SheetRelationshipsAndPivotTableXml | out=PivotTableNameLocationAndFieldSummary | effect=none | does_not=mutatePivotPartsOrCache
+ */
+fn parse_sheet_pivot_tables(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    sheet_part_path: &str,
+) -> Vec<crate::doc::xlsx_styles::XlsxPivotTableMeta> {
+    let sheet_file = sheet_part_path.rsplit('/').next().unwrap_or("sheet1.xml");
+    let rels_path = format!("xl/worksheets/_rels/{sheet_file}.rels");
+    let Ok(rels_bytes) = read_zip_part(archive, &rels_path) else {
+        return Vec::new();
+    };
+    let rels = parse_relationships_map(&rels_bytes);
+    let mut targets: Vec<String> = rels
+        .values()
+        .filter(|target| target.contains("pivotTable"))
+        .cloned()
+        .collect();
+    targets.sort();
+    targets.dedup();
+    let mut out = Vec::new();
+    for target in targets {
+        let path = resolve_ooxml_relative_target("xl/worksheets", &target);
+        let Ok(bytes) = read_zip_part(archive, &path) else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let name = text
+            .find("<pivotTableDefinition")
+            .and_then(|start| {
+                let tag_end = find_tag_end(&text, start)?;
+                let attrs = parse_raw_attributes(&text[start..=tag_end]);
+                attr_value(&attrs, "name").map(str::to_string)
+            })
+            .unwrap_or_else(|| path.rsplit('/').next().unwrap_or("PivotTable").to_string());
+        let location_ref = text
+            .find("<location ")
+            .and_then(|start| {
+                let tag_end = find_tag_end(&text, start)?;
+                let attrs = parse_raw_attributes(&text[start..=tag_end]);
+                attr_value(&attrs, "ref").map(str::to_string)
+            })
+            .unwrap_or_default();
+        let mut row_field_count = 0u32;
+        let mut col_field_count = 0u32;
+        let mut cursor = 0usize;
+        while let Some(pos) = text[cursor..].find("<pivotField") {
+            let start = cursor + pos;
+            let Some(tag_end) = find_tag_end(&text, start) else {
+                break;
+            };
+            let attrs = parse_raw_attributes(&text[start..=tag_end]);
+            match attr_value(&attrs, "axis") {
+                Some("axisRow") => row_field_count += 1,
+                Some("axisCol") => col_field_count += 1,
+                _ => {}
+            }
+            cursor = tag_end + 1;
+        }
+        let mut value_fields = Vec::new();
+        let mut cursor = 0usize;
+        while let Some(pos) = text[cursor..].find("<dataField") {
+            let start = cursor + pos;
+            let Some(tag_end) = find_tag_end(&text, start) else {
+                break;
+            };
+            let attrs = parse_raw_attributes(&text[start..=tag_end]);
+            if let Some(name) = attr_value(&attrs, "name") {
+                if !name.is_empty() {
+                    value_fields.push(name.to_string());
+                }
+            }
+            cursor = tag_end + 1;
+        }
+        if !location_ref.is_empty() {
+            out.push(crate::doc::xlsx_styles::XlsxPivotTableMeta {
+                name,
+                location_ref,
+                row_field_count,
+                col_field_count,
+                value_fields,
+            });
+        }
+    }
+    out
+}
+
+/// 解析 `xl/workbook.xml` 的 `_xlnm.Print_Area` 定义（`localSheetId` → 稳定 sheet_id），
+/// 返回归一化打印区域（去掉表名与 `$`，如 `A1:C10`）。
+fn parse_workbook_print_areas(
+    workbook_xml: &[u8],
+    sheet_ids: &[String],
+) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let mut reader = Reader::from_reader(workbook_xml);
+    reader.trim_text(false);
+    let mut current_name: Option<String> = None;
+    let mut current_local_sheet: Option<usize> = None;
+    let mut text = String::new();
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                if local_name(e.name().as_ref()) == b"definedName" {
+                    current_name = None;
+                    current_local_sheet = None;
+                    text.clear();
+                    for attr in e.attributes().flatten() {
+                        match attr.key.as_ref() {
+                            b"name" => {
+                                current_name = attr.unescape_value().ok().map(|v| v.into_owned())
+                            }
+                            b"localSheetId" => {
+                                current_local_sheet = attr
+                                    .unescape_value()
+                                    .ok()
+                                    .and_then(|v| v.parse::<usize>().ok())
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            Ok(Event::Text(value)) => {
+                if current_name.is_some() {
+                    if let Ok(t) = value.unescape() {
+                        text.push_str(&t);
+                    }
+                }
+            }
+            Ok(Event::End(e)) => {
+                if local_name(e.name().as_ref()) == b"definedName" {
+                    if current_name.as_deref() == Some("_xlnm.Print_Area") {
+                        if let Some(index) = current_local_sheet {
+                            if let Some(sheet_id) = sheet_ids.get(index) {
+                                let raw = text.trim().trim_start_matches('=');
+                                let without_sheet = raw.rsplit('!').next().unwrap_or(raw);
+                                let normalized = without_sheet.replace('$', "");
+                                if !normalized.is_empty() {
+                                    out.insert(sheet_id.clone(), normalized);
+                                }
+                            }
+                        }
+                    }
+                    current_name = None;
+                    current_local_sheet = None;
+                    text.clear();
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(_) => break,
+            _ => {}
+        }
+    }
+    out
 }
 
 /// 从磁盘路径读取并检查工作簿概览。
@@ -916,10 +1310,163 @@ pub fn inspect_workbook_path(path: &Path) -> Result<XlsxWorkbookOverview, IpcErr
  * rules:    BR-DOC-DATA-004
  * boundary: in=XlsxBytesSheetIdAndBoundedRect | out=TypedXlsxRangeReadResultWithFormulaAndCacheState | effect=none | does_not=mutateWorkbookOrLoseLeadingZeros
  */
-/// 按稳定 `sheet_id` 与 0-based 矩形范围读取类型化单元格（含公式原文、缓存状态与样式引用）。
-pub fn read_range_from_bytes(
-    bytes: &[u8],
+/// 单工作表 XML 稀疏行锚点索引（`(0-based row, <row> 起始字节偏移)`）。
+#[derive(Debug, Clone, Default)]
+pub struct XlsxSheetRowIndex {
+    pub anchors: Vec<(u32, usize)>,
+    pub total_rows: u32,
+    pub total_cols: u32,
+}
+
+/// 稀疏行锚点步长：每 256 行记录一个锚点。
+pub const XLSX_ROW_ANCHOR_STRIDE: u32 = 256;
+
+/// 扫描单工作表 XML，构建 `<sheetData>` 内 `<row>` 的稀疏字节偏移索引。
+pub fn build_sheet_row_index(sheet_xml: &[u8]) -> Result<XlsxSheetRowIndex, IpcError> {
+    let (total_rows, total_cols, _, _) = inspect_worksheet_xml(sheet_xml)?;
+    let mut reader = Reader::from_reader(sheet_xml);
+    reader.trim_text(false);
+    let mut anchors: Vec<(u32, usize)> = Vec::new();
+    let mut next_row_0: u32 = 0;
+    let mut in_sheet_data = false;
+    let mut depth: usize = 0;
+
+    loop {
+        let pos = reader.buffer_position();
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                let qn = e.name();
+                let name = local_name(qn.as_ref());
+                if !in_sheet_data {
+                    if name == b"sheetData" {
+                        in_sheet_data = true;
+                        depth = 0;
+                    }
+                    continue;
+                }
+                let mut parsed_row_0: Option<u32> = None;
+                if name == b"row" {
+                    for attr in e.attributes().flatten() {
+                        if attr.key.as_ref() == b"r" {
+                            if let Ok(value) = attr.unescape_value() {
+                                if let Ok(row_1) = value.parse::<u32>() {
+                                    parsed_row_0 = Some(row_1.saturating_sub(1));
+                                }
+                            }
+                        }
+                    }
+                }
+                if depth == 0 && name == b"row" {
+                    let row_0 = parsed_row_0.unwrap_or(next_row_0);
+                    next_row_0 = row_0.saturating_add(1);
+                    if anchors.is_empty() || row_0 % XLSX_ROW_ANCHOR_STRIDE == 0 {
+                        anchors.push((row_0, pos));
+                    }
+                }
+                depth += 1;
+            }
+            Ok(Event::Empty(e)) => {
+                let qn = e.name();
+                let name = local_name(qn.as_ref());
+                if in_sheet_data && depth == 0 && name == b"row" {
+                    let mut parsed_row_0: Option<u32> = None;
+                    for attr in e.attributes().flatten() {
+                        if attr.key.as_ref() == b"r" {
+                            if let Ok(value) = attr.unescape_value() {
+                                if let Ok(row_1) = value.parse::<u32>() {
+                                    parsed_row_0 = Some(row_1.saturating_sub(1));
+                                }
+                            }
+                        }
+                    }
+                    let row_0 = parsed_row_0.unwrap_or(next_row_0);
+                    next_row_0 = row_0.saturating_add(1);
+                    if anchors.is_empty() || row_0 % XLSX_ROW_ANCHOR_STRIDE == 0 {
+                        anchors.push((row_0, pos));
+                    }
+                }
+            }
+            Ok(Event::End(e)) => {
+                if !in_sheet_data {
+                    continue;
+                }
+                let qn = e.name();
+                let name = local_name(qn.as_ref());
+                if depth == 0 && name == b"sheetData" {
+                    break;
+                }
+                depth = depth.saturating_sub(1);
+            }
+            Ok(Event::Eof) => break,
+            Err(e) => {
+                return Err(IpcError::new(
+                    "DOC_XLSX_XML_INVALID",
+                    &format!("构建工作表行索引失败: {e}"),
+                    false,
+                    false,
+                ));
+            }
+            _ => {}
+        }
+    }
+
+    Ok(XlsxSheetRowIndex {
+        anchors,
+        total_rows,
+        total_cols,
+    })
+}
+
+/// 归档静默快照：共享字符串表 + 各工作表原始 XML（供会话级缓存构建）。
+#[derive(Debug, Clone)]
+pub struct XlsxSheetXmlPart {
+    pub sheet_id: String,
+    pub name: String,
+    pub part_path: String,
+    pub xml: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct XlsxArchiveParts {
+    pub shared_strings: Vec<String>,
+    pub sheets: Vec<XlsxSheetXmlPart>,
+}
+
+/// 一次性读出共享字符串表与全部工作表 XML，用于会话级缓存（调用方负责大小上限）。
+pub fn read_archive_parts(bytes: &[u8]) -> Result<XlsxArchiveParts, IpcError> {
+    let mut archive = open_and_validate_zip(bytes)?;
+    let structure = parse_workbook_structure(&mut archive)?;
+    let shared_strings = match read_zip_part_optional(&mut archive, "xl/sharedStrings.xml")? {
+        Some(xml) => parse_shared_strings(&xml)?,
+        None => Vec::new(),
+    };
+    let mut sheets = Vec::with_capacity(structure.sheets.len());
+    for (sheet_id, name, part_path) in structure.sheets {
+        let xml = read_zip_part(&mut archive, &part_path)?;
+        sheets.push(XlsxSheetXmlPart {
+            sheet_id,
+            name,
+            part_path,
+            xml,
+        });
+    }
+    Ok(XlsxArchiveParts {
+        shared_strings,
+        sheets,
+    })
+}
+
+/// 基于「工作表 XML + 稀疏行锚点」定点读取矩形范围：
+/// 从 `<= start_row` 的最近锚点切入 XML 流，行号超过 `end_row` 立即提前终止。
+#[allow(clippy::too_many_arguments)]
+pub fn read_range_from_sheet_cache(
+    sheet_xml: &[u8],
+    anchors: &[(u32, usize)],
+    shared_strings: &[String],
     sheet_id: &str,
+    sheet_name: &str,
+    total_rows: u32,
+    total_cols: u32,
     start_row: u32,
     end_row: u32,
     start_col: u32,
@@ -934,39 +1481,68 @@ pub fn read_range_from_bytes(
             false,
         ));
     }
-    let mut archive = open_and_validate_zip(bytes)?;
-    let structure = parse_workbook_structure(&mut archive)?;
-    let (_, sheet_name, part_path) = structure
-        .sheets
-        .into_iter()
-        .find(|(sid, _, _)| sid == sheet_id)
-        .ok_or_else(|| {
-            IpcError::new(
-                "DOC_XLSX_SHEET_NOT_FOUND",
-                &format!("未找到 sheetId={sheet_id} 的工作表"),
-                false,
-                false,
-            )
-        })?;
-
-    let shared_strings = match read_zip_part_optional(&mut archive, "xl/sharedStrings.xml")? {
-        Some(sst_xml) => parse_shared_strings(&sst_xml)?,
-        None => Vec::new(),
-    };
-
-    let ws_xml = read_zip_part(&mut archive, &part_path)?;
-    let (total_rows, total_cols, _, _) = inspect_worksheet_xml(&ws_xml)?;
-
     let budget = if max_cells == 0 {
         DEFAULT_MAX_READ_CELLS
     } else {
         max_cells
     };
-    let mut cells = Vec::new();
+    let anchor_idx = anchors.partition_point(|(row, _)| *row <= start_row);
+    let (seed_row, offset) = if anchor_idx == 0 {
+        (anchors.first().map(|(row, _)| *row).unwrap_or(0), 0)
+    } else {
+        anchors[anchor_idx - 1]
+    };
+    let slice = sheet_xml.get(offset..).unwrap_or(sheet_xml);
+    let (cells, truncated) = parse_range_cells_from_slice(
+        slice,
+        shared_strings,
+        start_row,
+        end_row,
+        start_col,
+        end_col,
+        budget,
+        Some(seed_row),
+    )?;
+    Ok(XlsxRangeReadResult {
+        sheet_id: sheet_id.to_string(),
+        sheet_name: sheet_name.to_string(),
+        start_row,
+        end_row,
+        start_col,
+        end_col,
+        total_rows,
+        total_cols,
+        truncated,
+        cells,
+    })
+}
+
+/// 从工作表 XML 的任意字节切片解析 `[start_row..=end_row] × [start_col..=end_col]` 单元格。
+///
+/// - `xml_slice` 可以是完整 `<worksheet>`，也可以是从稀疏行锚点切入的片段；
+/// - `seed_row` 用于片段首行缺少 `r` 属性时推断行号；
+/// - 行号超过 `end_row` 立即 Early Exit，不再扫描后续 XML。
+#[allow(clippy::too_many_arguments)]
+fn parse_range_cells_from_slice(
+    xml_slice: &[u8],
+    shared_strings: &[String],
+    start_row: u32,
+    end_row: u32,
+    start_col: u32,
+    end_col: u32,
+    budget: usize,
+    seed_row: Option<u32>,
+) -> Result<(Vec<XlsxCell>, bool), IpcError> {
+    let mut cells: Vec<XlsxCell> = Vec::new();
     let mut truncated = false;
 
-    let mut reader = Reader::from_reader(ws_xml.as_slice());
+    let mut reader = Reader::from_reader(xml_slice);
     reader.trim_text(false);
+    // 从稀疏行锚点切入的片段缺少祖先开标签（worksheet/sheetData），
+    // 关闭 end-name 配对校验，避免把合法的 `</sheetData>` 误判为不匹配。
+    if seed_row.is_some() {
+        reader.check_end_names(false);
+    }
 
     struct ActiveCell {
         row: u32,
@@ -986,7 +1562,8 @@ pub fn read_range_from_bytes(
     let mut in_f = false;
     let mut in_is = false;
     let mut in_is_t = false;
-    let mut current_row_0: u32 = 0;
+    let mut current_row_0: u32 = seed_row.unwrap_or(0);
+    let mut next_row_0: u32 = current_row_0;
     let mut next_col_0: u32 = 0;
 
     let finalize_cell = |ac: ActiveCell,
@@ -1066,16 +1643,22 @@ pub fn read_range_from_bytes(
         match reader.read_event() {
             Ok(Event::Start(e)) => match local_name(e.name().as_ref()) {
                 b"row" => {
-                    next_col_0 = 0;
+                    let mut parsed_row_0: Option<u32> = None;
                     for attr in e.attributes().flatten() {
                         if attr.key.as_ref() == b"r" {
                             if let Ok(v) = attr.unescape_value() {
                                 if let Ok(r1) = v.parse::<u32>() {
-                                    current_row_0 = r1.saturating_sub(1);
+                                    parsed_row_0 = Some(r1.saturating_sub(1));
                                 }
                             }
                         }
                     }
+                    current_row_0 = parsed_row_0.unwrap_or(next_row_0);
+                    next_row_0 = current_row_0.saturating_add(1);
+                    if current_row_0 > end_row {
+                        break;
+                    }
+                    next_col_0 = 0;
                 }
                 b"c" => {
                     let mut addr_str = None;
@@ -1142,6 +1725,23 @@ pub fn read_range_from_bytes(
                 _ => {}
             },
             Ok(Event::Empty(e)) => match local_name(e.name().as_ref()) {
+                b"row" => {
+                    let mut parsed_row_0: Option<u32> = None;
+                    for attr in e.attributes().flatten() {
+                        if attr.key.as_ref() == b"r" {
+                            if let Ok(v) = attr.unescape_value() {
+                                if let Ok(r1) = v.parse::<u32>() {
+                                    parsed_row_0 = Some(r1.saturating_sub(1));
+                                }
+                            }
+                        }
+                    }
+                    current_row_0 = parsed_row_0.unwrap_or(next_row_0);
+                    next_row_0 = current_row_0.saturating_add(1);
+                    if current_row_0 > end_row {
+                        break;
+                    }
+                }
                 b"c" => {
                     let mut addr_str = None;
                     let mut style_index = None;
@@ -1262,6 +1862,66 @@ pub fn read_range_from_bytes(
         }
     }
 
+    Ok((cells, truncated))
+}
+
+/// 按稳定 `sheet_id` 与 0-based 矩形范围读取类型化单元格（含公式原文、缓存状态与样式引用）。
+pub fn read_range_from_bytes(
+    bytes: &[u8],
+    sheet_id: &str,
+    start_row: u32,
+    end_row: u32,
+    start_col: u32,
+    end_col: u32,
+    max_cells: usize,
+) -> Result<XlsxRangeReadResult, IpcError> {
+    if start_row > end_row || start_col > end_col {
+        return Err(IpcError::new(
+            "DOC_XLSX_INVALID_RANGE",
+            "读取范围起点不能大于终点",
+            false,
+            false,
+        ));
+    }
+    let mut archive = open_and_validate_zip(bytes)?;
+    let structure = parse_workbook_structure(&mut archive)?;
+    let (_, sheet_name, part_path) = structure
+        .sheets
+        .into_iter()
+        .find(|(sid, _, _)| sid == sheet_id)
+        .ok_or_else(|| {
+            IpcError::new(
+                "DOC_XLSX_SHEET_NOT_FOUND",
+                &format!("未找到 sheetId={sheet_id} 的工作表"),
+                false,
+                false,
+            )
+        })?;
+
+    let shared_strings = match read_zip_part_optional(&mut archive, "xl/sharedStrings.xml")? {
+        Some(sst_xml) => parse_shared_strings(&sst_xml)?,
+        None => Vec::new(),
+    };
+
+    let ws_xml = read_zip_part(&mut archive, &part_path)?;
+    let (total_rows, total_cols, _, _) = inspect_worksheet_xml(&ws_xml)?;
+
+    let budget = if max_cells == 0 {
+        DEFAULT_MAX_READ_CELLS
+    } else {
+        max_cells
+    };
+    let (cells, truncated) = parse_range_cells_from_slice(
+        &ws_xml,
+        &shared_strings,
+        start_row,
+        end_row,
+        start_col,
+        end_col,
+        budget,
+        None,
+    )?;
+
     Ok(XlsxRangeReadResult {
         sheet_id: sheet_id.to_string(),
         sheet_name,
@@ -1274,6 +1934,391 @@ pub fn read_range_from_bytes(
         truncated,
         cells,
     })
+}
+
+/// 保存含透视表的工作簿时，在 `pivotCacheDefinition` 根节点标记 `refreshOnLoad="1"`，
+/// 让外部 Excel 打开时自动刷新缓存；其余属性与子节点原样保留。
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-EFFECT-DOC-DOC-CONVERT-334
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-004
+ * boundary: in=PivotCacheDefinitionXml | out=PivotCacheDefinitionXmlWithRefreshOnLoadOne | effect=none | does_not=dropCacheFieldsOrWorksheetSource
+ */
+fn mark_pivot_cache_refresh_on_load(xml: &[u8]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(xml);
+    let Some(start) = text.find("<pivotCacheDefinition") else {
+        return xml.to_vec();
+    };
+    let Some(tag_end) = find_tag_end(&text, start) else {
+        return xml.to_vec();
+    };
+    let mut attrs = parse_raw_attributes(&text[start..=tag_end]);
+    if attr_value(&attrs, "refreshOnLoad") == Some("1") {
+        return xml.to_vec();
+    }
+    set_attr(&mut attrs, "refreshOnLoad", "1".into());
+    let rendered = render_other_attributes(&attrs, &[]);
+    format!(
+        "{}<pivotCacheDefinition{}>{}",
+        &text[..start],
+        rendered,
+        &text[tag_end + 1..]
+    )
+    .into_bytes()
+}
+
+/// 更新/插入一个自闭合或带子元素的顶层元素，保留未知属性与既有子元素。
+fn upsert_xml_element(
+    xml: &str,
+    name: &str,
+    updates: &[(&str, String)],
+    insert_before: &[&str],
+) -> String {
+    if let Some((start, end, self_closing)) = find_element_span(xml, name, 0) {
+        let tag_end = find_tag_end(xml, start).unwrap_or(start);
+        let mut attrs = parse_raw_attributes(&xml[start..=tag_end]);
+        for (key, value) in updates {
+            if value.is_empty() {
+                remove_attr(&mut attrs, key);
+            } else {
+                set_attr(&mut attrs, key, value.clone());
+            }
+        }
+        let rendered = render_other_attributes(&attrs, &[]);
+        if self_closing {
+            return format!("{}<{name}{rendered}/>{}", &xml[..start], &xml[end..]);
+        }
+        let inner_end = end.saturating_sub(name.len() + 3);
+        return format!(
+            "{}<{name}{rendered}>{}</{name}>{}",
+            &xml[..start],
+            &xml[tag_end + 1..inner_end],
+            &xml[end..]
+        );
+    }
+    let mut attrs: Vec<(String, String)> = Vec::new();
+    for (key, value) in updates {
+        if !value.is_empty() {
+            set_attr(&mut attrs, key, value.clone());
+        }
+    }
+    let element = format!("<{name}{}/>", render_other_attributes(&attrs, &[]));
+    if let Some(position) = insert_before
+        .iter()
+        .find_map(|anchor| find_element_span(xml, anchor, 0).map(|(start, _, _)| start))
+    {
+        return format!("{}{}{}", &xml[..position], element, &xml[position..]);
+    }
+    let position = xml.rfind("</worksheet>").unwrap_or(xml.len());
+    format!("{}{}{}", &xml[..position], element, &xml[position..])
+}
+
+/// 设置/移除 `<sheetPr><pageSetUpPr fitToPage="..."/></sheetPr>`，保留 `<tabColor>` 与未知属性。
+fn patch_workbook_page_setup_pr(xml: &str, enabled: bool) -> String {
+    let Some((sheet_pr_start, sheet_pr_end, sheet_pr_self)) = find_element_span(xml, "sheetPr", 0)
+    else {
+        if !enabled {
+            return xml.to_string();
+        }
+        if let Some((worksheet_start, _, _)) = find_element_span(xml, "worksheet", 0) {
+            if let Some(tag_end) = find_tag_end(xml, worksheet_start) {
+                return format!(
+                    "{}<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>{}",
+                    &xml[..tag_end + 1],
+                    &xml[tag_end + 1..]
+                );
+            }
+        }
+        return xml.to_string();
+    };
+    let tag_end = find_tag_end(xml, sheet_pr_start).unwrap_or(sheet_pr_start);
+    let sheet_pr_attrs = parse_raw_attributes(&xml[sheet_pr_start..=tag_end]);
+    if sheet_pr_self {
+        if !enabled {
+            return xml.to_string();
+        }
+        return format!(
+            "{}<sheetPr{}><pageSetUpPr fitToPage=\"1\"/></sheetPr>{}",
+            &xml[..sheet_pr_start],
+            render_other_attributes(&sheet_pr_attrs, &[]),
+            &xml[sheet_pr_end..]
+        );
+    }
+    let sheet_pr_close = sheet_pr_end.saturating_sub("</sheetPr>".len());
+    if let Some((inner_start, inner_end, inner_self)) =
+        find_element_span(&xml[..sheet_pr_close], "pageSetUpPr", 0)
+    {
+        let absolute_start = inner_start;
+        let inner_tag_end = find_tag_end(xml, absolute_start).unwrap_or(absolute_start);
+        let mut attrs = parse_raw_attributes(&xml[absolute_start..=inner_tag_end]);
+        if enabled {
+            set_attr(&mut attrs, "fitToPage", "1".into());
+        } else {
+            remove_attr(&mut attrs, "fitToPage");
+        }
+        let rendered = render_other_attributes(&attrs, &[]);
+        let replacement = if inner_self {
+            format!("<pageSetUpPr{rendered}/>")
+        } else {
+            let close_start = inner_end.saturating_sub("</pageSetUpPr>".len());
+            format!(
+                "<pageSetUpPr{rendered}>{}</pageSetUpPr>",
+                &xml[inner_tag_end + 1..close_start]
+            )
+        };
+        return format!(
+            "{}{}{}",
+            &xml[..absolute_start],
+            replacement,
+            &xml[inner_end..]
+        );
+    }
+    if enabled {
+        return format!(
+            "{}<pageSetUpPr fitToPage=\"1\"/>{}",
+            &xml[..sheet_pr_close],
+            &xml[sheet_pr_close..]
+        );
+    }
+    xml.to_string()
+}
+
+fn page_margin_text(value: f64) -> String {
+    if (value.fract()).abs() < f64::EPSILON {
+        format!("{value:.0}")
+    } else {
+        format!("{value}")
+    }
+}
+
+/// 页面设置 XML 增量补丁：更新/插入 `<pageMargins>`、`<pageSetup>` 与 `<sheetPr><pageSetUpPr>`。
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-EFFECT-DOC-DOC-CONVERT-323
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-004
+ * boundary: in=WorksheetXmlAndPageMarginsPageSetup | out=WorksheetXmlWithSchemaOrderedPageSetup | effect=none | does_not=dropHeaderFooterTabColorOrUnknownPageSetupAttributes
+ */
+fn patch_worksheet_page_setup(
+    xml: &[u8],
+    setup: &XlsxPageSetup,
+) -> Result<Vec<u8>, IpcError> {
+    let text = std::str::from_utf8(xml)
+        .map_err(|e| IpcError::new("DOC_XLSX_XML_INVALID", &format!("页面设置 XML 非 UTF-8: {e}"), false, false))?;
+    let margins = setup.margins.clone().unwrap_or_else(|| {
+        crate::doc::xlsx_styles::default_page_margins(setup.margin.as_deref())
+    });
+    let mut out = upsert_xml_element(
+        text,
+        "pageMargins",
+        &[
+            ("left", page_margin_text(margins.left)),
+            ("right", page_margin_text(margins.right)),
+            ("top", page_margin_text(margins.top)),
+            ("bottom", page_margin_text(margins.bottom)),
+            ("header", page_margin_text(margins.header)),
+            ("footer", page_margin_text(margins.footer)),
+        ],
+        &[
+            "pageSetup",
+            "headerFooter",
+            "drawing",
+            "legacyDrawing",
+            "rowBreaks",
+            "colBreaks",
+        ],
+    );
+
+    let fit_mode = setup.fit_to_page.as_deref().unwrap_or("auto");
+    let fit_dims = match fit_mode {
+        "fit_width" => Some((1, 0)),
+        "fit_height" => Some((0, 1)),
+        "fit_one" => Some((1, 1)),
+        _ => None,
+    };
+    let mut page_setup_updates: Vec<(&str, String)> = Vec::new();
+    if let Some(orientation) = setup.orientation.as_deref() {
+        page_setup_updates.push(("orientation", orientation.to_string()));
+    }
+    let paper_code = setup
+        .paper_size_code
+        .or_else(|| setup.paper_size.as_deref().map(crate::doc::xlsx_styles::page_setup_paper_code));
+    if let Some(code) = paper_code {
+        page_setup_updates.push(("paperSize", code.to_string()));
+    }
+    if let Some(scale) = setup.scale {
+        page_setup_updates.push(("scale", scale.to_string()));
+    }
+    match fit_dims {
+        Some((width, height)) => {
+            page_setup_updates.push(("fitToWidth", width.to_string()));
+            page_setup_updates.push(("fitToHeight", height.to_string()));
+        }
+        None => {
+            page_setup_updates.push(("fitToWidth", String::new()));
+            page_setup_updates.push(("fitToHeight", String::new()));
+        }
+    }
+    if !page_setup_updates.is_empty() {
+        out = upsert_xml_element(
+            &out,
+            "pageSetup",
+            &page_setup_updates,
+            &[
+                "headerFooter",
+                "drawing",
+                "legacyDrawing",
+                "rowBreaks",
+                "colBreaks",
+            ],
+        );
+    }
+    out = patch_workbook_page_setup_pr(&out, fit_dims.is_some());
+    Ok(out.into_bytes())
+}
+
+fn absolute_cell_ref(row: u32, col: u32) -> String {
+    let a1 = format_a1(row, col);
+    let split = a1
+        .find(|ch: char| ch.is_ascii_digit())
+        .unwrap_or(a1.len());
+    format!("${}${}", &a1[..split], &a1[split..])
+}
+
+fn quote_sheet_name_for_formula(name: &str) -> String {
+    if name
+        .chars()
+        .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
+        && !name.chars().next().map(|ch| ch.is_ascii_digit()).unwrap_or(false)
+    {
+        name.to_string()
+    } else {
+        format!("'{}'", name.replace('\'', "''"))
+    }
+}
+
+fn print_area_ref_text(sheet_name: &str, area: &str) -> Option<String> {
+    let raw = area.rsplit('!').next().unwrap_or(area).replace('$', "");
+    let (lhs, rhs) = match raw.split_once(':') {
+        Some((lhs, rhs)) => (lhs, Some(rhs)),
+        None => (raw.as_str(), None),
+    };
+    let (r0, c0) = parse_a1(lhs)?;
+    let first = absolute_cell_ref(r0, c0);
+    let sheet = quote_sheet_name_for_formula(sheet_name);
+    if let Some(rhs) = rhs {
+        let (r1, c1) = parse_a1(rhs)?;
+        Some(format!("{sheet}!{first}:{}", absolute_cell_ref(r1, c1)))
+    } else {
+        Some(format!("{sheet}!{first}"))
+    }
+}
+
+/// 在 `xl/workbook.xml` 中增量维护 `_xlnm.Print_Area`，保留用户自定义命名区域。
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-EFFECT-DOC-DOC-CONVERT-324
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-004
+ * boundary: in=WorkbookXmlAndPerSheetPrintAreas | out=WorkbookXmlWithIncrementalPrintAreaDefinedNames | effect=none | does_not=removeUserDefinedNamedRanges
+ */
+fn patch_workbook_print_areas(
+    xml: &[u8],
+    updates: &[(usize, String, Option<String>)],
+) -> Result<Vec<u8>, IpcError> {
+    let mut out = std::str::from_utf8(xml)
+        .map_err(|e| IpcError::new("DOC_XLSX_XML_INVALID", &format!("workbook.xml 非 UTF-8: {e}"), false, false))?
+        .to_string();
+    if updates.iter().all(|(_, _, area)| area.is_none())
+        && find_element_span(&out, "definedNames", 0).is_none()
+    {
+        return Ok(out.into_bytes());
+    }
+    if let Some((start, end, self_closing)) = find_element_span(&out, "definedNames", 0) {
+        if self_closing {
+            out = format!(
+                "{}<definedNames></definedNames>{}",
+                &out[..start],
+                &out[end..]
+            );
+        }
+    } else if updates.iter().any(|(_, _, area)| area.is_some()) {
+        let mut inner = String::new();
+        for (local_sheet_id, sheet_name, area) in updates {
+            let Some(area) = area else { continue };
+            let Some(reference) = print_area_ref_text(sheet_name, area) else {
+                continue;
+            };
+            inner.push_str(&format!(
+                "<definedName name=\"_xlnm.Print_Area\" localSheetId=\"{local_sheet_id}\">{}</definedName>",
+                xml_escape(&reference)
+            ));
+        }
+        let position = out
+            .find("</sheets>")
+            .map(|index| index + "</sheets>".len())
+            .or_else(|| out.find("</workbook>"))
+            .unwrap_or(out.len());
+        out.insert_str(position, &format!("<definedNames>{inner}</definedNames>"));
+    }
+
+    for (local_sheet_id, sheet_name, area) in updates {
+        let existing = {
+            let mut cursor = 0usize;
+            let mut found = None;
+            while let Some((start, end, _)) = find_element_span(&out, "definedName", cursor) {
+                let tag_end = find_tag_end(&out, start).unwrap_or(start);
+                let attrs = parse_raw_attributes(&out[start..=tag_end]);
+                let is_print_area = attr_value(&attrs, "name") == Some("_xlnm.Print_Area");
+                let matches_sheet = attr_value(&attrs, "localSheetId")
+                    .and_then(|value| value.parse::<usize>().ok())
+                    == Some(*local_sheet_id);
+                if is_print_area && matches_sheet {
+                    found = Some((start, end, tag_end, attrs));
+                    break;
+                }
+                cursor = end;
+            }
+            found
+        };
+        match (existing, area) {
+            (Some((start, end, tag_end, mut attrs)), Some(area)) => {
+                let Some(reference) = print_area_ref_text(sheet_name, area) else {
+                    continue;
+                };
+                set_attr(&mut attrs, "name", "_xlnm.Print_Area".into());
+                set_attr(&mut attrs, "localSheetId", local_sheet_id.to_string());
+                let replacement = format!(
+                    "<definedName{}>{}</definedName>",
+                    render_other_attributes(&attrs, &[]),
+                    xml_escape(&reference)
+                );
+                out = format!("{}{}{}", &out[..start], replacement, &out[end..]);
+                let _ = tag_end;
+            }
+            (Some((start, end, _, _)), None) => {
+                out = format!("{}{}", &out[..start], &out[end..]);
+            }
+            (None, Some(area)) => {
+                let Some(reference) = print_area_ref_text(sheet_name, area) else {
+                    continue;
+                };
+                let block = format!(
+                    "<definedName name=\"_xlnm.Print_Area\" localSheetId=\"{local_sheet_id}\">{}</definedName>",
+                    xml_escape(&reference)
+                );
+                if let Some(close) = out.rfind("</definedNames>") {
+                    out.insert_str(close, &block);
+                }
+            }
+            (None, None) => {}
+        }
+    }
+    Ok(out.into_bytes())
 }
 
 /// 构造单个 `<c>` 元素的 OOXML 字节串（带可选命名空间前缀与保留的 `s="..."` 样式属性）。
@@ -1586,51 +2631,127 @@ fn patch_worksheet_cols_with_hidden(
     col_widths: &HashMap<u32, f64>,
     hidden_cols: Option<&[u32]>,
 ) -> Vec<u8> {
-    let (mut merged_w, _) = crate::doc::xlsx_styles::parse_sheet_dimensions_layout(xml);
-    for (&c, &w) in col_widths {
-        if w > 0.0 && w.is_finite() {
-            merged_w.insert(c, w);
+    let Ok(text) = std::str::from_utf8(xml) else {
+        return xml.to_vec();
+    };
+    let cols_span = find_element_span(text, "cols", 0);
+
+    // 逐列展开原有 <col> 的完整属性（保留 style / bestFit / outlineLevel / collapsed 等未知属性）。
+    let mut columns: BTreeMap<u32, Vec<(String, String)>> = BTreeMap::new();
+    if let Some((start, end, _)) = cols_span {
+        let inner = &text[start..end];
+        for (cs, ce) in collect_element_spans(inner, "col") {
+            let tag = &inner[cs..ce];
+            let attrs = parse_raw_attributes(tag);
+            let min_1 = attr_value(&attrs, "min")
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(1)
+                .max(1);
+            let max_1 = attr_value(&attrs, "max")
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(min_1)
+                .max(min_1);
+            let min = min_1 - 1;
+            let max = (max_1 - 1).min(MAX_XLSX_COLS - 1);
+            if min > max {
+                continue;
+            }
+            let mut base: Vec<(String, String)> = attrs
+                .into_iter()
+                .filter(|(name, _)| name != "min" && name != "max")
+                .collect();
+            for col in min..=max {
+                columns.insert(col, base.clone());
+            }
+            let _ = &mut base;
         }
     }
-    let hidden_set: std::collections::BTreeSet<u32> = match hidden_cols {
-        Some(list) => list.iter().copied().collect(),
-        None => crate::doc::xlsx_styles::parse_sheet_extras(xml)
-            .hidden_cols
-            .into_iter()
-            .collect(),
-    };
-    let mut all_cols: std::collections::BTreeSet<u32> = merged_w.keys().copied().collect();
-    all_cols.extend(hidden_set.iter().copied());
-    if all_cols.is_empty() {
+
+    let mut modified = false;
+    for (&col, &width) in col_widths {
+        if col >= MAX_XLSX_COLS || !width.is_finite() || width <= 0.0 {
+            continue;
+        }
+        let attrs = columns.entry(col).or_default();
+        set_attr(attrs, "width", format!("{width:.2}"));
+        set_attr(attrs, "customWidth", "1".to_string());
+        modified = true;
+    }
+    if let Some(hidden) = hidden_cols {
+        let hidden_set: BTreeSet<u32> = hidden
+            .iter()
+            .copied()
+            .filter(|col| *col < MAX_XLSX_COLS)
+            .collect();
+        for &col in &hidden_set {
+            let attrs = columns.entry(col).or_default();
+            set_attr(attrs, "hidden", "1".to_string());
+        }
+        for (col, attrs) in columns.iter_mut() {
+            if !hidden_set.contains(col) {
+                remove_attr(attrs, "hidden");
+            }
+        }
+        modified = true;
+    }
+    if !modified {
         return xml.to_vec();
     }
-    let mut cols_xml = String::from("<cols>");
-    for c0 in all_cols {
-        let c1 = c0 + 1;
-        let w = merged_w.get(&c0).copied().unwrap_or(12.0);
-        let cw_attr = if merged_w.contains_key(&c0) { " customWidth=\"1\"" } else { "" };
-        let hid_attr = if hidden_set.contains(&c0) { " hidden=\"1\"" } else { "" };
-        cols_xml.push_str(&format!(
-            "<col min=\"{c1}\" max=\"{c1}\" width=\"{w:.2}\"{cw_attr}{hid_attr}/>"
-        ));
-    }
-    cols_xml.push_str("</cols>");
 
-    let mut text = String::from_utf8_lossy(xml).into_owned();
-    if let Some(start) = text.find("<cols") {
-        if let Some(end_rel) = text[start..].find("</cols>") {
-            text.replace_range(start..start + end_rel + "</cols>".len(), &cols_xml);
-            return text.into_bytes();
+    // 合并连续且属性完全一致的列，避免逐列膨胀。
+    let mut groups: Vec<(u32, u32, Vec<(String, String)>)> = Vec::new();
+    for (&col, attrs) in &columns {
+        if attrs.is_empty() {
+            continue;
         }
-        if let Some(empty_rel) = text[start..].find("/>") {
-            text.replace_range(start..start + empty_rel + 2, &cols_xml);
-            return text.into_bytes();
+        if let Some(last) = groups.last_mut() {
+            if last.1 + 1 == col && &last.2 == attrs {
+                last.1 = col;
+                continue;
+            }
+        }
+        groups.push((col, col, attrs.clone()));
+    }
+
+    let mut replacement = String::new();
+    if !groups.is_empty() {
+        replacement.push_str("<cols>");
+        for (min, max, attrs) in &groups {
+            replacement.push_str(&format!(
+                "<col min=\"{}\" max=\"{}\"",
+                min + 1,
+                max + 1
+            ));
+            for (name, value) in attrs {
+                replacement.push(' ');
+                replacement.push_str(name);
+                replacement.push_str("=\"");
+                replacement.push_str(value);
+                replacement.push('"');
+            }
+            replacement.push_str("/>");
+        }
+        replacement.push_str("</cols>");
+    }
+
+    let mut out = String::with_capacity(text.len() + 128);
+    match cols_span {
+        Some((start, end, _)) => {
+            out.push_str(&text[..start]);
+            out.push_str(&replacement);
+            out.push_str(&text[end..]);
+        }
+        None => {
+            if groups.is_empty() {
+                return xml.to_vec();
+            }
+            let insert_at = text.find("<sheetData").unwrap_or(text.len());
+            out.push_str(&text[..insert_at]);
+            out.push_str(&replacement);
+            out.push_str(&text[insert_at..]);
         }
     }
-    if let Some(pos) = text.find("<sheetData") {
-        text.insert_str(pos, &cols_xml);
-    }
-    text.into_bytes()
+    out.into_bytes()
 }
 
 /// 更新工作表 `<row>` 的 `hidden="1"` 属性（仅操作 `<sheetData>` 内部，绝不触碰 `<cols>` 的隐藏列标记）。
@@ -1681,48 +2802,183 @@ fn patch_worksheet_hidden_rows(xml: &[u8], hidden_rows: &[u32]) -> Vec<u8> {
 
 /// 更新工作表 `<sheetPr><tabColor rgb="..."/></sheetPr>` 标签颜色。
 fn patch_worksheet_tab_color(xml: &[u8], tab_color: Option<&str>) -> Vec<u8> {
-    let mut text = String::from_utf8_lossy(xml).into_owned();
-    // 移除既有 <sheetPr>...</sheetPr> 或 <sheetPr .../>
-    if let Some(sp_start) = text.find("<sheetPr") {
-        if let Some(end_rel) = text[sp_start..].find("</sheetPr>") {
-            text.replace_range(sp_start..sp_start + end_rel + "</sheetPr>".len(), "");
-        } else if let Some(empty_rel) = text[sp_start..].find("/>") {
-            text.replace_range(sp_start..sp_start + empty_rel + 2, "");
-        }
-    }
-    if let Some(hex) = tab_color {
+    let Ok(text) = std::str::from_utf8(xml) else {
+        return xml.to_vec();
+    };
+    let color_xml = tab_color.and_then(|hex| {
         let clean = hex.trim().trim_start_matches('#').to_ascii_uppercase();
         if clean.len() == 6 && clean.bytes().all(|b| b.is_ascii_hexdigit()) {
-            let block = format!("<sheetPr><tabColor rgb=\"FF{clean}\"/></sheetPr>");
-            if let Some(ws_pos) = text.find("<worksheet") {
-                if let Some(gt_rel) = text[ws_pos..].find('>') {
-                    text.insert_str(ws_pos + gt_rel + 1, &block);
-                }
-            }
+            Some(format!("<tabColor rgb=\"FF{clean}\"/>"))
+        } else {
+            None
         }
+    });
+
+    if let Some((start, end, self_closing)) = find_element_span(text, "sheetPr", 0) {
+        let tag_end = find_tag_end(text, start).map(|i| i + 1).unwrap_or(end);
+        if self_closing {
+            let Some(color) = color_xml else {
+                return xml.to_vec();
+            };
+            let tag = &text[start..tag_end];
+            let open = tag
+                .trim_end_matches('>')
+                .trim_end()
+                .trim_end_matches('/')
+                .trim_end();
+            let mut out = String::with_capacity(text.len() + color.len() + 16);
+            out.push_str(&text[..start]);
+            out.push_str(open);
+            out.push('>');
+            out.push_str(&color);
+            out.push_str("</sheetPr>");
+            out.push_str(&text[end..]);
+            return out.into_bytes();
+        }
+
+        let inner_start = tag_end;
+        let inner_end = end.saturating_sub("</sheetPr>".len());
+        let tab = if inner_start <= inner_end {
+            find_element_span(&text[..inner_end], "tabColor", inner_start)
+        } else {
+            None
+        };
+        let (replace_start, replace_end, replacement) = match (color_xml, tab) {
+            (Some(color), Some((ts, te, _))) => (ts, te, color),
+            (Some(color), None) => (inner_start, inner_start, color),
+            (None, Some((ts, te, _))) => (ts, te, String::new()),
+            (None, None) => return xml.to_vec(),
+        };
+        let mut out = String::with_capacity(text.len() + replacement.len());
+        out.push_str(&text[..replace_start]);
+        out.push_str(&replacement);
+        out.push_str(&text[replace_end..]);
+        return out.into_bytes();
     }
-    text.into_bytes()
+
+    // 原表没有 <sheetPr>：仅在需要设置标签色时新建，并放在 <worksheet> 之后（schema 首子节点）。
+    let Some(color) = color_xml else {
+        return xml.to_vec();
+    };
+    let Some(ws_start) = text.find("<worksheet") else {
+        return xml.to_vec();
+    };
+    let Some(ws_tag_end) = find_tag_end(text, ws_start) else {
+        return xml.to_vec();
+    };
+    let insert_at = ws_tag_end + 1;
+    let mut out = String::with_capacity(text.len() + color.len() + 24);
+    out.push_str(&text[..insert_at]);
+    out.push_str("<sheetPr>");
+    out.push_str(&color);
+    out.push_str("</sheetPr>");
+    out.push_str(&text[insert_at..]);
+    out.into_bytes()
 }
 
 /// 更新工作表 `<autoFilter ref="..."/>`。
 fn patch_worksheet_auto_filter(xml: &[u8], filter_ref: Option<&str>) -> Vec<u8> {
-    let mut text = String::from_utf8_lossy(xml).into_owned();
-    if let Some(af_start) = text.find("<autoFilter") {
-        if let Some(end_rel) = text[af_start..].find("</autoFilter>") {
-            text.replace_range(af_start..af_start + end_rel + "</autoFilter>".len(), "");
-        } else if let Some(empty_rel) = text[af_start..].find("/>") {
-            text.replace_range(af_start..af_start + empty_rel + 2, "");
+    let Ok(text) = std::str::from_utf8(xml) else {
+        return xml.to_vec();
+    };
+    let span = find_element_span(text, "autoFilter", 0);
+    let new_ref = filter_ref.map(str::trim).filter(|value| !value.is_empty());
+
+    match (span, new_ref) {
+        (None, None) => xml.to_vec(),
+        (None, Some(reference)) => {
+            let block = format!("<autoFilter ref=\"{}\"/>", xml_escape(reference));
+            let insert_at = if let Some(sd_end) = text.find("</sheetData>") {
+                sd_end + "</sheetData>".len()
+            } else if let Some(sd) = text.find("<sheetData/>") {
+                sd + "<sheetData/>".len()
+            } else {
+                return xml.to_vec();
+            };
+            let mut out = String::with_capacity(text.len() + block.len());
+            out.push_str(&text[..insert_at]);
+            out.push_str(&block);
+            out.push_str(&text[insert_at..]);
+            out.into_bytes()
+        }
+        (Some((start, end, _)), None) => {
+            let mut out = String::with_capacity(text.len());
+            out.push_str(&text[..start]);
+            out.push_str(&text[end..]);
+            out.into_bytes()
+        }
+        (Some((start, end, self_closing)), Some(reference)) => {
+            if self_closing {
+                let block = format!("<autoFilter ref=\"{}\"/>", xml_escape(reference));
+                let mut out = String::with_capacity(text.len() + block.len());
+                out.push_str(&text[..start]);
+                out.push_str(&block);
+                out.push_str(&text[end..]);
+                return out.into_bytes();
+            }
+            let tag_end_incl = find_tag_end(text, start).map(|i| i + 1).unwrap_or(end);
+            let tag = &text[start..tag_end_incl];
+            let attrs = parse_raw_attributes(tag);
+            let old_ref = attr_value(&attrs, "ref").map(str::to_string);
+            let inner_end = end.saturating_sub("</autoFilter>".len());
+            let inner = &text[tag_end_incl..inner_end];
+            let merged_inner = if let Some(old) = old_ref.as_deref() {
+                merge_filter_columns(inner, old, reference)
+            } else {
+                String::new()
+            };
+            let mut open = String::from("<autoFilter");
+            open.push_str(&format!(" ref=\"{}\"", xml_escape(reference)));
+            open.push_str(&render_other_attributes(&attrs, &["ref", "min", "max"]));
+            let block = if merged_inner.trim().is_empty() {
+                format!("{open}/>")
+            } else {
+                format!("{open}>{merged_inner}</autoFilter>")
+            };
+            let mut out = String::with_capacity(text.len() + block.len());
+            out.push_str(&text[..start]);
+            out.push_str(&block);
+            out.push_str(&text[end..]);
+            out.into_bytes()
         }
     }
-    if let Some(r) = filter_ref.map(str::trim).filter(|s| !s.is_empty()) {
-        let block = format!("<autoFilter ref=\"{}\"/>", xml_escape(r));
-        if let Some(pos) = text.find("</sheetData>") {
-            text.insert_str(pos + "</sheetData>".len(), &block);
-        } else if let Some(pos) = text.find("<sheetData/>") {
-            text.insert_str(pos + "<sheetData/>".len(), &block);
-        }
+}
+
+/// 自动筛选范围变化时保留仍在范围内的 `<filterColumn>`（按新起始列重写 colId），范围外规则移除。
+fn merge_filter_columns(inner: &str, old_ref: &str, new_ref: &str) -> String {
+    let old_range = parse_a1_range(old_ref);
+    let new_range = parse_a1_range(new_ref);
+    let (Some(old_range), Some(new_range)) = (old_range, new_range) else {
+        return inner.to_string();
+    };
+    if old_range.start_col == new_range.start_col && old_range.end_col == new_range.end_col {
+        return inner.to_string();
     }
-    text.into_bytes()
+    let mut out = String::with_capacity(inner.len());
+    let mut cursor = 0usize;
+    for (start, end) in collect_element_spans(inner, "filterColumn") {
+        out.push_str(&inner[cursor..start]);
+        cursor = end;
+        let tag_end = find_tag_end(inner, start).map(|i| i + 1).unwrap_or(end);
+        let tag = &inner[start..tag_end];
+        let attrs = parse_raw_attributes(tag);
+        let Some(col_id) = attr_value(&attrs, "colId").and_then(|v| v.parse::<u32>().ok()) else {
+            continue;
+        };
+        let absolute = old_range.start_col + col_id;
+        if absolute < new_range.start_col || absolute > new_range.end_col {
+            continue;
+        }
+        let new_col_id = absolute - new_range.start_col;
+        let mut new_tag = String::from("<filterColumn");
+        new_tag.push_str(&format!(" colId=\"{new_col_id}\""));
+        new_tag.push_str(&render_other_attributes(&attrs, &["colId", "min", "max"]));
+        new_tag.push('>');
+        out.push_str(&new_tag);
+        out.push_str(&inner[tag_end..end]);
+    }
+    out.push_str(&inner[cursor..]);
+    out
 }
 
 /// 更新工作表 `<dataValidations>` 下拉列表定义。
@@ -1730,101 +2986,189 @@ fn patch_worksheet_data_validations(
     xml: &[u8],
     dvs: &[crate::doc::xlsx_styles::XlsxDataValidationDef],
 ) -> Vec<u8> {
-    let mut text = String::from_utf8_lossy(xml).into_owned();
-    if let Some(dv_start) = text.find("<dataValidations") {
-        if let Some(end_rel) = text[dv_start..].find("</dataValidations>") {
-            text.replace_range(dv_start..dv_start + end_rel + "</dataValidations>".len(), "");
-        } else if let Some(empty_rel) = text[dv_start..].find("/>") {
-            text.replace_range(dv_start..dv_start + empty_rel + 2, "");
+    let Ok(text) = std::str::from_utf8(xml) else {
+        return xml.to_vec();
+    };
+    let span = find_element_span(text, "dataValidations", 0);
+    let mut container_attrs: Vec<(String, String)> = Vec::new();
+
+    // 1. 保留原表中未建模（非 list 类型）的验证规则原始 XML，逐字节透传。
+    let mut kept: Vec<String> = Vec::new();
+    if let Some((start, end, _)) = span {
+        if let Some(tag_end) = find_tag_end(text, start) {
+            container_attrs = parse_raw_attributes(&text[start..tag_end]);
+        }
+        let inner = &text[start..end];
+        for (cs, ce) in collect_element_spans(inner, "dataValidation") {
+            let raw = &inner[cs..ce];
+            let attrs = parse_raw_attributes(raw);
+            if attr_value(&attrs, "type").unwrap_or("") != "list" {
+                kept.push(raw.to_string());
+            }
         }
     }
-    if !dvs.is_empty() {
-        let mut block = format!("<dataValidations count=\"{}\">", dvs.len());
-        for dv in dvs {
-            let joined = dv.options.join(",");
-            block.push_str(&format!(
-                "<dataValidation type=\"list\" allowBlank=\"1\" sqref=\"{}\"><formula1>&quot;{}&quot;</formula1></dataValidation>",
-                xml_escape(&dv.sqref),
-                xml_escape(&joined)
-            ));
+
+    // 2. 生成 app 管理的 list 规则。
+    let mut generated: Vec<String> = Vec::with_capacity(dvs.len());
+    for dv in dvs {
+        let joined = dv.options.join(",");
+        generated.push(format!(
+            "<dataValidation type=\"list\" allowBlank=\"1\" sqref=\"{}\"><formula1>&quot;{}&quot;</formula1></dataValidation>",
+            xml_escape(&dv.sqref),
+            xml_escape(&joined)
+        ));
+    }
+
+    let merged = if kept.is_empty() && generated.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<dataValidations count=\"{}\"{}>{}{}</dataValidations>",
+            kept.len() + generated.len(),
+            render_other_attributes(&container_attrs, &["count"]),
+            kept.join(""),
+            generated.join("")
+        )
+    };
+
+    match span {
+        Some((start, end, _)) => {
+            let mut out = String::with_capacity(text.len() + merged.len());
+            out.push_str(&text[..start]);
+            out.push_str(&merged);
+            out.push_str(&text[end..]);
+            out.into_bytes()
         }
-        block.push_str("</dataValidations>");
-        if let Some(pos) = text.rfind("</worksheet>") {
-            text.insert_str(pos, &block);
+        None => {
+            if merged.is_empty() {
+                return xml.to_vec();
+            }
+            let insert_at = text.find("</worksheet>").unwrap_or(text.len());
+            let mut out = String::with_capacity(text.len() + merged.len());
+            out.push_str(&text[..insert_at]);
+            out.push_str(&merged);
+            out.push_str(&text[insert_at..]);
+            out.into_bytes()
         }
     }
-    text.into_bytes()
 }
 
-/// 更新工作表 `<conditionalFormatting>` 规则（支持 dataBar / colorScale / cellIs 大于·小于）。
+/// 判断一条 `<cfRule>` 是否属于 app 建模的 4 类规则（dataBar / colorScale / cellIs gt-lt）。
+fn cf_rule_is_modeled(raw: &str) -> bool {
+    let attrs = parse_raw_attributes(raw);
+    match attr_value(&attrs, "type").unwrap_or("") {
+        "dataBar" | "colorScale" => true,
+        "cellIs" => matches!(
+            attr_value(&attrs, "operator"),
+            Some("greaterThan") | Some("lessThan")
+        ),
+        _ => false,
+    }
+}
+
+/// 更新工作表 `<conditionalFormatting>` 规则（dataBar / colorScale / cellIs 大于·小于），
+/// 未建模规则（iconSet / expression / 其他 cellIs 运算符等）按原始 XML 保留并合并。
 fn patch_worksheet_conditional_formats(
     xml: &[u8],
     cfs: &[crate::doc::xlsx_styles::XlsxConditionalFormatDef],
 ) -> Vec<u8> {
-    let mut text = String::from_utf8_lossy(xml).into_owned();
-    while let Some(cf_start) = text.find("<conditionalFormatting") {
-        if let Some(end_rel) = text[cf_start..].find("</conditionalFormatting>") {
-            text.replace_range(
-                cf_start..cf_start + end_rel + "</conditionalFormatting>".len(),
-                "",
-            );
-        } else if let Some(empty_rel) = text[cf_start..].find("/>") {
-            text.replace_range(cf_start..cf_start + empty_rel + 2, "");
-        } else {
-            break;
-        }
-    }
-    if !cfs.is_empty() {
-        let mut block = String::new();
-        for (idx, cf) in cfs.iter().enumerate() {
-            let prio = idx + 1;
-            let to_argb = |hex: &str| {
-                let clean = hex.trim().trim_start_matches('#').to_uppercase();
-                if clean.len() == 6 {
-                    format!("FF{clean}")
-                } else {
-                    "FFC24A2A".to_string()
-                }
-            };
-            block.push_str(&format!(
-                "<conditionalFormatting sqref=\"{}\">",
-                xml_escape(&cf.sqref)
-            ));
-            match cf.kind.as_str() {
-                "data_bar" => {
-                    let argb = to_argb(cf.color.as_deref().unwrap_or("#C24A2A"));
-                    block.push_str(&format!(
-                        "<cfRule type=\"dataBar\" priority=\"{prio}\"><dataBar><cfvo type=\"min\"/><cfvo type=\"max\"/><color rgb=\"{argb}\"/></dataBar></cfRule>"
-                    ));
-                }
-                "color_scale" => {
-                    let c0 = to_argb(cf.low_color.as_deref().unwrap_or("#FEE2E2"));
-                    let c1 = to_argb(cf.mid_color.as_deref().unwrap_or("#FEF3C7"));
-                    let c2 = to_argb(cf.high_color.as_deref().unwrap_or("#DCFCE7"));
-                    block.push_str(&format!(
-                        "<cfRule type=\"colorScale\" priority=\"{prio}\"><colorScale><cfvo type=\"min\"/><cfvo type=\"percentile\" val=\"50\"/><cfvo type=\"max\"/><color rgb=\"{c0}\"/><color rgb=\"{c1}\"/><color rgb=\"{c2}\"/></colorScale></cfRule>"
-                    ));
-                }
-                "highlight_gt" => {
-                    let thr = cf.threshold.unwrap_or(0.0);
-                    block.push_str(&format!(
-                        "<cfRule type=\"cellIs\" operator=\"greaterThan\" priority=\"{prio}\"><formula>{thr}</formula></cfRule>"
-                    ));
-                }
-                _ => {
-                    let thr = cf.threshold.unwrap_or(0.0);
-                    block.push_str(&format!(
-                        "<cfRule type=\"cellIs\" operator=\"lessThan\" priority=\"{prio}\"><formula>{thr}</formula></cfRule>"
-                    ));
-                }
+    let Ok(text) = std::str::from_utf8(xml) else {
+        return xml.to_vec();
+    };
+    let blocks = collect_element_spans(text, "conditionalFormatting");
+
+    let mut kept_blocks: Vec<String> = Vec::new();
+    for (bs, be) in &blocks {
+        let block = &text[*bs..*be];
+        let open_end = find_tag_end(block, 0).map(|i| i + 1).unwrap_or(block.len());
+        let sqref = attr_value(&parse_raw_attributes(&block[..open_end]), "sqref")
+            .unwrap_or("")
+            .to_string();
+        let mut kept_rules: Vec<String> = Vec::new();
+        for (rs, re) in collect_element_spans(block, "cfRule") {
+            let raw = &block[rs..re];
+            if !cf_rule_is_modeled(raw) {
+                kept_rules.push(raw.to_string());
             }
-            block.push_str("</conditionalFormatting>");
         }
-        if let Some(pos) = text.rfind("</worksheet>") {
-            text.insert_str(pos, &block);
+        if !kept_rules.is_empty() {
+            kept_blocks.push(format!(
+                "<conditionalFormatting sqref=\"{}\">{}</conditionalFormatting>",
+                xml_escape(&sqref),
+                kept_rules.join("")
+            ));
         }
     }
-    text.into_bytes()
+
+    let mut generated = String::new();
+    for (idx, cf) in cfs.iter().enumerate() {
+        let prio = idx + 1;
+        let to_argb = |hex: &str| {
+            let clean = hex.trim().trim_start_matches('#').to_uppercase();
+            if clean.len() == 6 {
+                format!("FF{clean}")
+            } else {
+                "FFC24A2A".to_string()
+            }
+        };
+        generated.push_str(&format!(
+            "<conditionalFormatting sqref=\"{}\">",
+            xml_escape(&cf.sqref)
+        ));
+        match cf.kind.as_str() {
+            "data_bar" => {
+                let argb = to_argb(cf.color.as_deref().unwrap_or("#C24A2A"));
+                generated.push_str(&format!(
+                    "<cfRule type=\"dataBar\" priority=\"{prio}\"><dataBar><cfvo type=\"min\"/><cfvo type=\"max\"/><color rgb=\"{argb}\"/></dataBar></cfRule>"
+                ));
+            }
+            "color_scale" => {
+                let c0 = to_argb(cf.low_color.as_deref().unwrap_or("#FEE2E2"));
+                let c1 = to_argb(cf.mid_color.as_deref().unwrap_or("#FEF3C7"));
+                let c2 = to_argb(cf.high_color.as_deref().unwrap_or("#DCFCE7"));
+                generated.push_str(&format!(
+                    "<cfRule type=\"colorScale\" priority=\"{prio}\"><colorScale><cfvo type=\"min\"/><cfvo type=\"percentile\" val=\"50\"/><cfvo type=\"max\"/><color rgb=\"{c0}\"/><color rgb=\"{c1}\"/><color rgb=\"{c2}\"/></colorScale></cfRule>"
+                ));
+            }
+            "highlight_gt" => {
+                let thr = cf.threshold.unwrap_or(0.0);
+                generated.push_str(&format!(
+                    "<cfRule type=\"cellIs\" operator=\"greaterThan\" priority=\"{prio}\"><formula>{thr}</formula></cfRule>"
+                ));
+            }
+            _ => {
+                let thr = cf.threshold.unwrap_or(0.0);
+                generated.push_str(&format!(
+                    "<cfRule type=\"cellIs\" operator=\"lessThan\" priority=\"{prio}\"><formula>{thr}</formula></cfRule>"
+                ));
+            }
+        }
+        generated.push_str("</conditionalFormatting>");
+    }
+
+    let merged = format!("{}{}", kept_blocks.join(""), generated);
+    if merged.is_empty() {
+        if blocks.is_empty() {
+            return xml.to_vec();
+        }
+        let mut out = text.to_string();
+        for (start, end) in blocks.iter().rev() {
+            out.replace_range(*start..*end, "");
+        }
+        return out.into_bytes();
+    }
+
+    let insert_at = blocks.first().map(|(start, _)| *start).unwrap_or_else(|| {
+        text.find("<dataValidations")
+            .or_else(|| text.find("</worksheet>"))
+            .unwrap_or(text.len())
+    });
+    let mut out = text.to_string();
+    for (start, end) in blocks.iter().rev() {
+        out.replace_range(*start..*end, "");
+    }
+    out.insert_str(insert_at, &merged);
+    out.into_bytes()
 }
 
 /// 生成标准 ECMA-376 `xl/charts/chartN.xml`（兼容 Excel 打开，并在 `<c:extLst>` 保存 Binder 布局与配色元数据以实现无损往返）。
@@ -1889,6 +3233,25 @@ fn build_ooxml_chart_xml(
 }
 
 /// 生成工作表绘图部件 `xl/drawings/drawing_*.xml` 与对应 `.rels`。
+fn build_chart_anchor(
+    ch: &crate::doc::xlsx_styles::XlsxChartDef,
+    rid: &str,
+    shape_id: u32,
+) -> String {
+    let from_col = ((ch.x / 88.0).max(0.0) as u32).min(40);
+    let from_row = ((ch.y / 24.0).max(0.0) as u32).min(200);
+    let to_col = from_col + ((ch.width / 88.0).ceil().max(3.0) as u32);
+    let to_row = from_row + ((ch.height / 24.0).ceil().max(8.0) as u32);
+    format!(
+        "<xdr:twoCellAnchor><xdr:from><xdr:col>{from_col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{from_row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>\
+<xdr:to><xdr:col>{to_col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{to_row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>\
+<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{shape_id}\" name=\"{}\"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>\
+<xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm>\
+<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"{rid}\"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>",
+        xml_escape(&ch.title)
+    )
+}
+
 fn build_ooxml_drawing_and_rels(
     sheet_stem: &str,
     charts: &[crate::doc::xlsx_styles::XlsxChartDef],
@@ -1899,21 +3262,9 @@ fn build_ooxml_drawing_and_rels(
     );
     for (idx, ch) in charts.iter().enumerate() {
         let rid = format!("rId{}", idx + 1);
-        let from_col = ((ch.x / 88.0).max(0.0) as u32).min(40);
-        let from_row = ((ch.y / 24.0).max(0.0) as u32).min(200);
-        let to_col = from_col + ((ch.width / 88.0).ceil().max(3.0) as u32);
-        let to_row = from_row + ((ch.height / 24.0).ceil().max(8.0) as u32);
-        anchors.push_str(&format!(
-            "<xdr:twoCellAnchor><xdr:from><xdr:col>{from_col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{from_row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>\
-<xdr:to><xdr:col>{to_col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{to_row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>\
-<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{}\" name=\"{}\"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>\
-<xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm>\
-<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"{rid}\"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>",
-            idx + 2,
-            xml_escape(&ch.title)
-        ));
+        anchors.push_str(&build_chart_anchor(ch, &rid, idx as u32 + 2));
         rels.push_str(&format!(
-            "<Relationship Id=\"{rid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart\" Target=\"../charts/chart_{sheet_stem}_{}.xml\"/>",
+            "<Relationship Id=\"{rid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart\" Target=\"../charts/chart_binder_{sheet_stem}_{}.xml\"/>",
             idx + 1
         ));
     }
@@ -1924,6 +3275,447 @@ fn build_ooxml_drawing_and_rels(
     (drawing.into_bytes(), rels.into_bytes())
 }
 
+fn find_sheet_existing_drawing(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    sheet_meta: &XlsxSheetMeta,
+) -> Option<(String, String, String)> {
+    let sheet_bytes = read_zip_part(archive, &sheet_meta.part_path).ok()?;
+    let sheet_text = String::from_utf8_lossy(&sheet_bytes);
+    let drawing = drawing_elements(&sheet_text);
+    let rid = drawing
+        .iter()
+        .find(|(_, _, rid)| rid.as_deref() != Some("rIdBinderDrawing"))
+        .or_else(|| drawing.first())
+        .and_then(|(_, _, rid)| rid.clone())?;
+    let sheet_file = sheet_meta.part_path.rsplit('/').next().unwrap_or("sheet1.xml");
+    let sheet_rels_path = format!("xl/worksheets/_rels/{sheet_file}.rels");
+    let rels_bytes = read_zip_part(archive, &sheet_rels_path).ok()?;
+    let rels = parse_relationships_map(&rels_bytes);
+    let target = rels.get(&rid)?;
+    let drawing_path = resolve_ooxml_relative_target("xl/worksheets", target);
+    let drawing_file = drawing_path.rsplit('/').next().unwrap_or("drawing1.xml");
+    let drawing_rels_path = format!("xl/drawings/_rels/{drawing_file}.rels");
+    Some((rid, drawing_path, drawing_rels_path))
+}
+
+/// 把 Binder 托管图表增量合并到既有 `drawingN.xml`：保留 pic/sp/外图表锚点，仅替换 Binder 锚点。
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-EFFECT-DOC-DOC-CONVERT-332
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-004
+ * boundary: in=ExistingDrawingXmlAndBinderChartDefs | out=DrawingXmlWithReplacedBinderAnchorsAndPreservedPicSp | effect=none | does_not=dropExternalImagesShapesOrReadOnlyCharts
+ */
+fn merge_binder_charts_into_drawing(
+    drawing_xml: &[u8],
+    drawing_rels_xml: &[u8],
+    sheet_stem: &str,
+    sheet_name: &str,
+    charts: &[crate::doc::xlsx_styles::XlsxChartDef],
+) -> (Vec<u8>, Vec<u8>, Vec<(String, Vec<u8>)>) {
+    let drawing_text = String::from_utf8_lossy(drawing_xml).into_owned();
+    let rels_text = String::from_utf8_lossy(drawing_rels_xml).into_owned();
+    let binder_markers = [
+        format!("chart_{sheet_stem}_"),
+        format!("chart_binder_{sheet_stem}_"),
+    ];
+    let mut kept_rels = String::with_capacity(rels_text.len() + 256);
+    let mut removed_rids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut used_rids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let rels_head_end = rels_text.find('>').map(|pos| pos + 1).unwrap_or(0);
+    kept_rels.push_str(&rels_text[..rels_head_end]);
+    let mut rest = &rels_text[rels_head_end..];
+    while let Some(pos) = rest.find("<Relationship ") {
+        kept_rels.push_str(&rest[..pos]);
+        let after = &rest[pos..];
+        let Some(end) = after.find("/>") else {
+            kept_rels.push_str(after);
+            rest = "";
+            break;
+        };
+        let element = &after[..end + 2];
+        let attrs = parse_raw_attributes(element);
+        let id = attr_value(&attrs, "Id").unwrap_or("").to_string();
+        let target = attr_value(&attrs, "Target").unwrap_or("");
+        used_rids.insert(id.clone());
+        if binder_markers.iter().any(|marker| target.contains(marker)) {
+            removed_rids.insert(id);
+        } else {
+            kept_rels.push_str(element);
+        }
+        rest = &after[end + 2..];
+    }
+    kept_rels.push_str(rest);
+
+    let mut drawing_out = String::with_capacity(drawing_text.len() + 2048);
+    let mut cursor = 0usize;
+    let mut anchor_spans = collect_element_spans(&drawing_text, "xdr:twoCellAnchor");
+    anchor_spans.extend(collect_element_spans(&drawing_text, "xdr:oneCellAnchor"));
+    anchor_spans.sort_unstable();
+    for (start, end) in anchor_spans {
+        drawing_out.push_str(&drawing_text[cursor..start]);
+        let block = &drawing_text[start..end];
+        let chart_rid = block
+            .find("<c:chart")
+            .and_then(|pos| {
+                let tag = &block[pos..];
+                let tag_end = find_tag_end(tag, 0)?;
+                let tag = &tag[..=tag_end];
+                tag.find("r:id=\"")
+                    .map(|id_pos| &tag[id_pos + 6..])
+                    .and_then(|rest| rest.find('"').map(|q| rest[..q].to_string()))
+            });
+        if chart_rid
+            .as_deref()
+            .map(|rid| removed_rids.contains(rid))
+            .unwrap_or(false)
+        {
+            // Binder 托管旧锚点：丢弃，由本次 charts 重建。
+        } else {
+            drawing_out.push_str(block);
+        }
+        cursor = end;
+    }
+    drawing_out.push_str(&drawing_text[cursor..]);
+
+    let mut new_parts = Vec::new();
+    let mut shape_id = drawing_out
+        .match_indices("<xdr:cNvPr id=\"")
+        .filter_map(|(pos, _)| {
+            let rest = &drawing_out[pos + 14..];
+            rest.find('"')
+                .and_then(|end| rest[..end].parse::<u32>().ok())
+        })
+        .max()
+        .unwrap_or(1)
+        + 1;
+    let mut chart_index = 1usize;
+    let mut rels_to_add = String::new();
+    for ch in charts {
+        let mut rid = format!("rIdBinderChart{chart_index}");
+        while used_rids.contains(&rid) {
+            chart_index += 1;
+            rid = format!("rIdBinderChart{chart_index}");
+        }
+        used_rids.insert(rid.clone());
+        let chart_file = format!("chart_binder_{sheet_stem}_{chart_index}.xml");
+        let chart_path = format!("xl/charts/{chart_file}");
+        chart_index += 1;
+        rels_to_add.push_str(&format!(
+            "<Relationship Id=\"{rid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart\" Target=\"../charts/{chart_file}\"/>"
+        ));
+        drawing_out.push_str(&build_chart_anchor(ch, &rid, shape_id));
+        shape_id += 1;
+        new_parts.push((chart_path, build_ooxml_chart_xml(ch, sheet_name)));
+    }
+    if !rels_to_add.is_empty() {
+        if let Some(pos) = kept_rels.rfind("</Relationships>") {
+            kept_rels.insert_str(pos, &rels_to_add);
+        }
+    }
+    (drawing_out.into_bytes(), kept_rels.into_bytes(), new_parts)
+}
+
+struct ParsedChartAnchor {
+    rid: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+fn xml_text_between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
+    let start = text.find(open)? + open.len();
+    let end = text[start..].find(close)? + start;
+    Some(text[start..end].trim())
+}
+
+fn first_tag_text(text: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}");
+    let close = format!("</{tag}>");
+    let start = text.find(&open)?;
+    let tag_end = find_tag_end(text, start)?;
+    let end = text[tag_end + 1..].find(&close)? + tag_end + 1;
+    Some(text[tag_end + 1..end].trim().to_string())
+}
+
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-QUERY-DOC-DOC-CONVERT-330
+ * type:     QUERY
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-004
+ * boundary: in=DrawingXmlAnchorsAndChartRelationshipIds | out=ChartAnchorPixelRectangles | effect=none | does_not=readChartPartsOrMutateDrawing
+ */
+fn parse_drawing_chart_anchors(drawing_xml: &str) -> Vec<ParsedChartAnchor> {
+    let mut spans = collect_element_spans(drawing_xml, "xdr:twoCellAnchor");
+    spans.extend(collect_element_spans(drawing_xml, "xdr:oneCellAnchor"));
+    spans.sort_unstable();
+    let mut out = Vec::new();
+    for (start, end) in spans {
+        let block = &drawing_xml[start..end];
+        let Some(rid) = block
+            .find("<c:chart")
+            .and_then(|pos| {
+                let tag = &block[pos..];
+                let tag_end = find_tag_end(tag, 0)?;
+                let tag = &tag[..=tag_end];
+                tag.find("r:id=\"")
+                    .map(|id_pos| &tag[id_pos + 6..])
+                    .and_then(|rest| rest.find('"').map(|q| rest[..q].to_string()))
+            })
+        else {
+            continue;
+        };
+        let from_block = xml_text_between(block, "<xdr:from>", "</xdr:from>").unwrap_or("");
+        let from_col = first_tag_text(from_block, "xdr:col")
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0);
+        let from_row = first_tag_text(from_block, "xdr:row")
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0);
+        let (to_col, to_row) = if block.contains("<xdr:to>") {
+            let to_block = xml_text_between(block, "<xdr:to>", "</xdr:to>").unwrap_or("");
+            (
+                first_tag_text(to_block, "xdr:col")
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .unwrap_or(from_col + 6.0),
+                first_tag_text(to_block, "xdr:row")
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .unwrap_or(from_row + 10.0),
+            )
+        } else {
+            (from_col + 6.0, from_row + 10.0)
+        };
+        let (ext_cx, ext_cy) = block
+            .find("<xdr:ext ")
+            .map(|pos| {
+                let tag = &block[pos..];
+                let tag_end = find_tag_end(tag, 0).unwrap_or(0);
+                let tag = &tag[..=tag_end];
+                let attr_num = |name: &str| -> f64 {
+                    tag.find(&format!("{name}=\""))
+                        .map(|i| &tag[i + name.len() + 2..])
+                        .and_then(|rest| rest.find('"').map(|q| rest[..q].to_string()))
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .unwrap_or(0.0)
+                };
+                (attr_num("cx"), attr_num("cy"))
+            })
+            .unwrap_or((0.0, 0.0));
+        let width = if ext_cx > 0.0 {
+            ext_cx / 9525.0
+        } else {
+            ((to_col - from_col).max(2.0)) * 64.0
+        };
+        let height = if ext_cy > 0.0 {
+            ext_cy / 9525.0
+        } else {
+            ((to_row - from_row).max(5.0)) * 20.0
+        };
+        out.push(ParsedChartAnchor {
+            rid,
+            x: from_col * 64.0,
+            y: from_row * 20.0,
+            width: width.max(120.0),
+            height: height.max(80.0),
+        });
+    }
+    out
+}
+
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-QUERY-DOC-DOC-CONVERT-331
+ * type:     QUERY
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-004
+ * boundary: in=ChartXmlPlotAreaTypeTags | out=ModeledChartKindAndReadOnlyFlag | effect=none | does_not=rewriteUnsupportedChartXml
+ */
+fn chart_kind_and_read_only(chart_xml: &str) -> (String, bool) {
+    let has_bar = chart_xml.contains("<c:barChart");
+    let has_line = chart_xml.contains("<c:lineChart");
+    let has_pie = chart_xml.contains("<c:pieChart");
+    let has_doughnut = chart_xml.contains("<c:doughnutChart");
+    let has_area = chart_xml.contains("<c:areaChart");
+    let has_scatter = chart_xml.contains("<c:scatterChart");
+    let unsupported = chart_xml.contains("<c:radarChart")
+        || chart_xml.contains("<c:surfaceChart")
+        || chart_xml.contains("<c:stockChart")
+        || chart_xml.contains("<c:bubbleChart")
+        || chart_xml.contains("<c:ofPieChart");
+    let modeled_count = [has_bar, has_line, has_pie, has_doughnut, has_area, has_scatter]
+        .iter()
+        .filter(|value| **value)
+        .count();
+    let read_only = unsupported || modeled_count != 1;
+    let kind = if has_bar {
+        if chart_xml.contains("<c:barDir val=\"bar\"") {
+            "hbar"
+        } else {
+            "bar"
+        }
+    } else if has_line {
+        "line"
+    } else if has_area {
+        "area"
+    } else if has_doughnut {
+        "doughnut"
+    } else if has_pie {
+        "pie"
+    } else if has_scatter {
+        "scatter"
+    } else {
+        "bar"
+    };
+    (kind.to_string(), read_only)
+}
+
+fn chart_title_text(chart_xml: &str) -> String {
+    let Some(start) = chart_xml.find("<c:title") else {
+        return String::new();
+    };
+    let Some(end_rel) = chart_xml[start..].find("</c:title>") else {
+        return String::new();
+    };
+    let block = &chart_xml[start..start + end_rel];
+    xml_text_between(block, "<a:t>", "</a:t>")
+        .map(str::to_string)
+        .unwrap_or_default()
+}
+
+fn chart_series_names(chart_xml: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cursor = 0usize;
+    while let Some(start) = chart_xml[cursor..].find("<c:ser>") {
+        let start = cursor + start;
+        let Some(end_rel) = chart_xml[start..].find("</c:ser>") else {
+            break;
+        };
+        let end = start + end_rel;
+        let block = &chart_xml[start..end];
+        if let Some(tx_start) = block.find("<c:tx>") {
+            if let Some(tx_end) = block[tx_start..].find("</c:tx>") {
+                let tx = &block[tx_start..tx_start + tx_end];
+                let name = xml_text_between(tx, "<c:v>", "</c:v>")
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_string)
+                    .or_else(|| xl_f_refs(tx).into_iter().next());
+                if let Some(name) = name {
+                    out.push(name);
+                }
+            }
+        }
+        cursor = end + 1;
+    }
+    out
+}
+
+fn xl_f_refs(text: &str) -> Vec<String> {
+    let mut refs = Vec::new();
+    let mut cursor = 0usize;
+    while let Some(start) = text[cursor..].find("<c:f>") {
+        let start = cursor + start + 5;
+        let Some(end) = text[start..].find("</c:f>") else {
+            break;
+        };
+        let raw = text[start..start + end].trim();
+        if !raw.is_empty() {
+            refs.push(raw.to_string());
+        }
+        cursor = start + end + 6;
+    }
+    refs
+}
+
+fn normalize_chart_range_ref(raw: &str) -> Option<(Option<String>, String)> {
+    let raw = raw.trim().trim_start_matches('=');
+    let (sheet, range) = match raw.rsplit_once('!') {
+        Some((sheet, range)) => (Some(sheet.trim_matches('\'').to_string()), range),
+        None => (None, raw),
+    };
+    let cleaned = range.replace('$', "");
+    let parts: Vec<&str> = cleaned.split(':').collect();
+    let (r0, c0) = parse_a1(parts.first()?)?;
+    let (r1, c1) = parts
+        .get(1)
+        .and_then(|part| parse_a1(part))
+        .unwrap_or((r0, c0));
+    let (ra, rb) = (r0.min(r1), r0.max(r1));
+    let (ca, cb) = (c0.min(c1), c0.max(c1));
+    let normalized = if ra == rb && ca == cb {
+        format_a1(ra, ca)
+    } else {
+        format!("{}:{}", format_a1(ra, ca), format_a1(rb, cb))
+    };
+    Some((sheet, normalized))
+}
+
+fn chart_data_range(chart_xml: &str) -> String {
+    let mut refs: Vec<String> = Vec::new();
+    for tag in ["c:cat", "c:val", "c:xVal", "c:yVal"] {
+        let open = format!("<{tag}>");
+        let close = format!("</{tag}>");
+        let mut cursor = 0usize;
+        while let Some(start) = chart_xml[cursor..].find(&open) {
+            let start = cursor + start;
+            let Some(end_rel) = chart_xml[start..].find(&close) else {
+                break;
+            };
+            let block = &chart_xml[start..start + end_rel];
+            refs.extend(xl_f_refs(block));
+            cursor = start + end_rel + close.len();
+        }
+    }
+    if refs.is_empty() {
+        refs = xl_f_refs(chart_xml);
+    }
+    let mut best: Option<(String, String)> = None;
+    for raw in refs {
+        let Some((sheet, range)) = normalize_chart_range_ref(&raw) else {
+            continue;
+        };
+        let parts: Vec<&str> = range.split(':').collect();
+        let Some((r0, c0)) = parse_a1(parts[0]) else {
+            continue;
+        };
+        let (r1, c1) = parts
+            .get(1)
+            .and_then(|part| parse_a1(part))
+            .unwrap_or((r0, c0));
+        let sheet = sheet.unwrap_or_default();
+        if let Some((best_range, best_sheet)) = &mut best {
+            if !best_sheet.is_empty() && sheet != *best_sheet {
+                continue;
+            }
+            let best_parts: Vec<&str> = best_range.split(':').collect();
+            if let Some((br0, bc0)) = parse_a1(best_parts[0]) {
+                let (br1, bc1) = best_parts
+                    .get(1)
+                    .and_then(|part| parse_a1(part))
+                    .unwrap_or((br0, bc0));
+                let nr0 = br0.min(r0);
+                let nc0 = bc0.min(c0);
+                let nr1 = br1.max(r1);
+                let nc1 = bc1.max(c1);
+                *best_range = if nr0 == nr1 && nc0 == nc1 {
+                    format_a1(nr0, nc0)
+                } else {
+                    format!("{}:{}", format_a1(nr0, nc0), format_a1(nr1, nc1))
+                };
+                if best_sheet.is_empty() {
+                    *best_sheet = sheet;
+                }
+            }
+        } else {
+            best = Some((range, sheet));
+        }
+    }
+    best.map(|(range, _)| range)
+        .unwrap_or_else(|| "A1:B5".to_string())
+}
+
 /// 从工作簿 ZIP 解析单个工作表关联的原生 OOXML 图表（兼容 Binder 扩展元数据与外部 Excel 生成的图表）。
 fn parse_sheet_charts_from_archive(
     archive: &mut ZipArchive<Cursor<&[u8]>>,
@@ -1931,7 +3723,6 @@ fn parse_sheet_charts_from_archive(
     sheet_xml: &[u8],
 ) -> Vec<crate::doc::xlsx_styles::XlsxChartDef> {
     let sheet_text = String::from_utf8_lossy(sheet_xml);
-    // 查找 <drawing r:id="..."/>
     let mut drawing_rids: Vec<String> = Vec::new();
     let mut scan = sheet_text.as_ref();
     while let Some(pos) = scan.find("<drawing ") {
@@ -1961,21 +3752,28 @@ fn parse_sheet_charts_from_archive(
         let drawing_path = resolve_ooxml_relative_target("xl/worksheets", target);
         let drawing_file = drawing_path.rsplit('/').next().unwrap_or("drawing1.xml");
         let drawing_rels_path = format!("xl/drawings/_rels/{drawing_file}.rels");
+        let Ok(drawing_bytes) = read_zip_part(archive, &drawing_path) else {
+            continue;
+        };
+        let drawing_text = String::from_utf8_lossy(&drawing_bytes);
+        let anchors = parse_drawing_chart_anchors(&drawing_text);
         let Ok(drawing_rels_bytes) = read_zip_part(archive, &drawing_rels_path) else {
             continue;
         };
         let drawing_rels = parse_relationships_map(&drawing_rels_bytes);
-        let mut chart_targets: Vec<(&String, &String)> = drawing_rels.iter().collect();
-        chart_targets.sort_by(|a, b| a.0.cmp(b.0));
-        for (idx, (_cid, ctarget)) in chart_targets.into_iter().enumerate() {
-            if !ctarget.contains("chart") {
-                continue;
-            }
-            let chart_path = resolve_ooxml_relative_target("xl/drawings", ctarget);
+        let mut chart_targets: Vec<(String, String)> = drawing_rels
+            .iter()
+            .filter(|(_, target)| target.contains("chart"))
+            .map(|(rid, target)| (rid.clone(), target.clone()))
+            .collect();
+        chart_targets.sort_by(|a, b| a.0.cmp(&b.0));
+        for (idx, (chart_rid, chart_target)) in chart_targets.into_iter().enumerate() {
+            let chart_path = resolve_ooxml_relative_target("xl/drawings", &chart_target);
             let Ok(chart_bytes) = read_zip_part(archive, &chart_path) else {
                 continue;
             };
             let chart_text = String::from_utf8_lossy(&chart_bytes);
+            let anchor = anchors.iter().find(|anchor| anchor.rid == chart_rid);
             if let Some(start) = chart_text.find("<binderChartMeta>") {
                 if let Some(end_rel) = chart_text[start..].find("</binderChartMeta>") {
                     let raw = &chart_text[start + "<binderChartMeta>".len()..start + end_rel];
@@ -1987,59 +3785,48 @@ fn parse_sheet_charts_from_archive(
                     if let Ok(def) =
                         serde_json::from_str::<crate::doc::xlsx_styles::XlsxChartDef>(&unescaped)
                     {
-                        out.push(def);
+                        if let Some(anchor) = anchor {
+                            let mut def = def;
+                            def.x = anchor.x;
+                            def.y = anchor.y;
+                            def.width = anchor.width;
+                            def.height = anchor.height;
+                            out.push(def);
+                        } else {
+                            out.push(def);
+                        }
                         continue;
                     }
                 }
             }
-            // 回退解析外部 Excel 原生图表（提取 kind / title / range_ref）
-            let kind = if chart_text.contains("<c:barDir val=\"bar\"") {
-                "hbar"
-            } else if chart_text.contains("<c:lineChart") {
-                "line"
-            } else if chart_text.contains("<c:areaChart") {
-                "area"
-            } else if chart_text.contains("<c:doughnutChart") {
-                "doughnut"
-            } else if chart_text.contains("<c:pieChart") {
-                "pie"
-            } else if chart_text.contains("<c:scatterChart") {
-                "scatter"
-            } else {
-                "bar"
-            };
-            let range_ref = chart_text
-                .find("<c:f>")
-                .and_then(|s| {
-                    let after = &chart_text[s + 5..];
-                    after.find("</c:f>").map(|e| {
-                        let raw = after[..e].trim();
-                        raw.rsplit('!').next().unwrap_or(raw).replace('$', "")
-                    })
-                })
-                .unwrap_or_else(|| "A1:B5".to_string());
-            let title = chart_text
-                .find("<a:t>")
-                .and_then(|s| {
-                    let after = &chart_text[s + 5..];
-                    after.find("</a:t>").map(|e| after[..e].trim().to_string())
-                })
-                .filter(|t| !t.is_empty())
-                .unwrap_or_else(|| format!("图表 {}", idx + 1));
+            let (kind, read_only) = chart_kind_and_read_only(&chart_text);
+            let title = chart_title_text(&chart_text);
+            let series_names = chart_series_names(&chart_text);
+            let range_ref = chart_data_range(&chart_text);
+            let (x, y, width, height) = anchor
+                .map(|anchor| (anchor.x, anchor.y, anchor.width, anchor.height))
+                .unwrap_or((120.0 + idx as f64 * 32.0, 64.0 + idx as f64 * 32.0, 380.0, 240.0));
             out.push(crate::doc::xlsx_styles::XlsxChartDef {
-                id: format!("chart-ooxml-{}-{}", sheet_file, idx + 1),
-                kind: kind.to_string(),
-                title,
+                id: format!("chart-ooxml-{}-{}", sheet_file, chart_rid),
+                kind,
+                title: if title.is_empty() {
+                    format!("图表 {}", idx + 1)
+                } else {
+                    title
+                },
                 range_ref,
-                x: 120.0 + (idx as f64) * 32.0,
-                y: 64.0 + (idx as f64) * 32.0,
-                width: 380.0,
-                height: 240.0,
+                x,
+                y,
+                width,
+                height,
                 show_legend: chart_text.contains("<c:legend"),
                 show_data_labels: chart_text.contains("<c:showVal val=\"1\""),
                 show_gridlines: chart_text.contains("Gridlines"),
                 transpose: false,
                 palette_idx: 0,
+                read_only,
+                series_names,
+                external: true,
             });
         }
     }
@@ -2093,26 +3880,42 @@ fn resolve_ooxml_relative_target(base_dir: &str, target: &str) -> String {
 }
 
 fn patch_worksheet_drawing_ref(xml: &[u8], rid: Option<&str>) -> Vec<u8> {
-    let mut text = String::from_utf8_lossy(xml).into_owned();
-    // 移除先前由 Binder 写入的 rIdBinderDrawing 引用
-    if let Some(pos) = text.find("<drawing r:id=\"rIdBinderDrawing\"/>") {
-        text.replace_range(pos..pos + "<drawing r:id=\"rIdBinderDrawing\"/>".len(), "");
-    }
-    if let Some(r) = rid {
-        // 确保根 <worksheet> 声明了 xmlns:r
-        if !text.contains("xmlns:r=") {
-            if let Some(ws_pos) = text.find("<worksheet ") {
-                text.insert_str(
-                    ws_pos + "<worksheet ".len(),
-                    "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" ",
-                );
-            }
-        }
-        if let Some(pos) = text.rfind("</worksheet>") {
-            text.insert_str(pos, &format!("<drawing r:id=\"{r}\"/>"));
+    let Ok(text) = std::str::from_utf8(xml) else {
+        return xml.to_vec();
+    };
+    let drawings = drawing_elements(text);
+    let has_external = drawings
+        .iter()
+        .any(|(_, _, id)| id.as_deref() != Some("rIdBinderDrawing"));
+
+    let mut out = text.to_string();
+    // 移除 Binder 自己写入的 drawing 引用（兼容空白与自闭合写法），绝不触碰原生绘图。
+    for (start, end, id) in drawings.iter().rev() {
+        if id.as_deref() == Some("rIdBinderDrawing") {
+            out.replace_range(*start..*end, "");
         }
     }
-    text.into_bytes()
+
+    let Some(rid) = rid else {
+        return out.into_bytes();
+    };
+    if has_external {
+        // 保护性兜底：调用方应已在写入前返回明确错误，这里禁止追加第二个 <drawing>。
+        return out.into_bytes();
+    }
+
+    if !out.contains("xmlns:r=") {
+        if let Some(ws_pos) = out.find("<worksheet ") {
+            out.insert_str(
+                ws_pos + "<worksheet ".len(),
+                "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" ",
+            );
+        }
+    }
+    if let Some(pos) = out.rfind("</worksheet>") {
+        out.insert_str(pos, &format!("<drawing r:id=\"{rid}\"/>"));
+    }
+    out.into_bytes()
 }
 
 /// 提取 `<c ...>` 起始标签内的 `r`、`s` 属性及是否包含复杂公式（shared/array）。
@@ -2333,6 +4136,7 @@ fn parse_row_cells(row_bytes: &[u8], row_0: u32) -> Result<(Vec<u8>, Vec<u8>, Ve
 fn patch_worksheet_xml(
     xml: &[u8],
     row_patches: &BTreeMap<u32, BTreeMap<u32, XlsxCellPatchOp>>,
+    dirty_formula_cells: &BTreeMap<u32, BTreeSet<u32>>,
 ) -> Result<(Vec<u8>, usize), IpcError> {
     let mut reader = Reader::from_reader(xml);
     reader.trim_text(false);
@@ -2540,12 +4344,9 @@ fn patch_worksheet_xml(
             _ => None,
         };
 
-        // 检查未修改行是否含带缓存的公式格（需要失效 `<v>`）
-        let row_might_have_formula =
-            row_bytes.windows(2).any(|w| w == b"<f") || row_bytes.windows(3).any(|w| w == b":f>") || row_bytes.windows(3).any(|w| w == b":f ");
-
-        if col_patches_opt.is_none() && !row_might_have_formula {
-            // 未触及且无公式缓存的行：100% 字节级原样拷贝
+        // 仅当该行既无单元格补丁、也不含本次被污染公式格时，整行字节级原样拷贝。
+        let dirty_row = dirty_formula_cells.get(&rspan.row_0);
+        if col_patches_opt.is_none() && dirty_row.is_none() {
             out.extend_from_slice(row_bytes);
             cursor = rspan.end;
             continue;
@@ -2570,11 +4371,7 @@ fn patch_worksheet_xml(
             }
         }
 
-        // 若该行未被修改且不存在需要清理 `<v>` 的公式，仍可原样拷贝
-        let needs_cache_strip = existing_cells
-            .iter()
-            .any(|ec| ec.has_formula && ec.has_cached_value && !col_patches.contains_key(&ec.col));
-        if col_patches.is_empty() && !needs_cache_strip {
+        if col_patches.is_empty() && dirty_row.is_none() {
             out.extend_from_slice(row_bytes);
             cursor = rspan.end;
             continue;
@@ -2610,8 +4407,11 @@ fn patch_worksheet_xml(
                     continue;
                 }
             }
-            // 未改单元格：若有公式缓存则剥离 `<v>`，否则原样拷贝
-            if ec.has_formula && ec.has_cached_value {
+            // 未改单元格：仅当该坐标属于本次污染的公式格时才剥离 `<v>`，其余逐字节保留。
+            let is_dirty_formula = dirty_row
+                .map(|cols| cols.contains(&ec.col))
+                .unwrap_or(false);
+            if is_dirty_formula && ec.has_formula && ec.has_cached_value {
                 if let Some(stripped) = strip_cached_value_from_formula_cell(&ec.raw) {
                     out.extend_from_slice(&stripped);
                     invalidated_caches += 1;
@@ -2679,7 +4479,7 @@ fn remove_calc_chain_from_rels(xml: &[u8]) -> Vec<u8> {
     }
     let mut out = String::with_capacity(text.len());
     let mut rest = text.as_ref();
-    while let Some(idx) = rest.find("<Relationship") {
+    while let Some(idx) = rest.find("<Relationship ") {
         out.push_str(&rest[..idx]);
         let after = &rest[idx..];
         if let Some(end) = after.find("/>") {
@@ -2712,7 +4512,23 @@ pub fn apply_cell_patches_to_bytes(
     source_bytes: &[u8],
     patches: &[XlsxCellPatch],
 ) -> Result<(Vec<u8>, XlsxPatchReport), IpcError> {
-    apply_workbook_edits_to_bytes(source_bytes, patches, &[], &HashMap::new(), &HashMap::new())
+    // 批量播种/测试路径无法得知下游依赖，保守地把全部补丁坐标视为受污染公式格；
+    // 实际命中与否由 `patch_worksheet_xml` 按单元格是否含公式二次判定。
+    let mut dirty: HashMap<String, BTreeSet<(u32, u32)>> = HashMap::new();
+    for patch in patches {
+        dirty
+            .entry(patch.sheet_id.clone())
+            .or_default()
+            .insert((patch.row, patch.col));
+    }
+    apply_workbook_edits_to_bytes(
+        source_bytes,
+        patches,
+        &[],
+        &HashMap::new(),
+        &HashMap::new(),
+        &dirty,
+    )
 }
 
 /// 对标准 XLSX 原包应用单元格补丁、新增样式（`xl/styles.xml` 增量追加）、合并区变更与布局覆写（列宽/行高/冻结窗格）并执行 ECMA-376 + 读回硬校验。
@@ -2722,12 +4538,15 @@ pub fn apply_workbook_edits_to_bytes(
     appended_styles: &[crate::doc::xlsx_styles::XlsxStyleDef],
     merge_overrides: &HashMap<String, Vec<XlsxMergeRange>>,
     layout_overrides: &HashMap<String, XlsxSheetLayoutOverride>,
+    dirty_formula_coords: &HashMap<String, BTreeSet<(u32, u32)>>,
 ) -> Result<(Vec<u8>, XlsxPatchReport), IpcError> {
     let has_layout_override = layout_overrides.values().any(|l| !l.is_empty());
+    let has_dirty_formulas = dirty_formula_coords.values().any(|coords| !coords.is_empty());
     if patches.is_empty()
         && appended_styles.is_empty()
         && merge_overrides.is_empty()
         && !has_layout_override
+        && !has_dirty_formulas
     {
         return Err(IpcError::new(
             "DOC_XLSX_EMPTY_PATCH_BATCH",
@@ -2743,6 +4562,23 @@ pub fn apply_workbook_edits_to_bytes(
         .iter()
         .map(|s| (s.sheet_id.as_str(), s))
         .collect();
+
+    // 把会话的「受污染公式坐标」映射到工作表 part path，供 `patch_worksheet_xml` 精准剥离 `<v>`。
+    let mut dirty_by_part: HashMap<String, BTreeMap<u32, BTreeSet<u32>>> = HashMap::new();
+    for sheet_meta in &overview.sheets {
+        let Some(coords) = dirty_formula_coords.get(&sheet_meta.sheet_id) else {
+            continue;
+        };
+        if coords.is_empty() {
+            continue;
+        }
+        let rows = dirty_by_part
+            .entry(sheet_meta.part_path.clone())
+            .or_default();
+        for (row, col) in coords {
+            rows.entry(*row).or_default().insert(*col);
+        }
+    }
 
     // 按 part_path → row → col 分离内容补丁与纯样式补丁（避免同一次保存中 SetStyle 覆盖先前未落盘的 SetValue/SetFormula）
     let mut patches_by_part: HashMap<String, BTreeMap<u32, BTreeMap<u32, XlsxCellPatchOp>>> =
@@ -2867,24 +4703,62 @@ pub fn apply_workbook_edits_to_bytes(
     for sheet_meta in &overview.sheets {
         if let Some(lo) = layout_overrides.get(&sheet_meta.part_path) {
             if let Some(ref charts) = lo.charts {
+                // 只把「可编辑且非外部只读」图表交给 Binder 托管；外部图表原样保留在 drawing 中。
+                let managed: Vec<crate::doc::xlsx_styles::XlsxChartDef> = charts
+                    .iter()
+                    .filter(|chart| {
+                        !chart.read_only
+                            && !chart.external
+                            && !chart.id.starts_with("chart-ooxml-")
+                    })
+                    .cloned()
+                    .collect();
                 let sheet_file = sheet_meta
                     .part_path
                     .rsplit('/')
                     .next()
                     .unwrap_or("sheet1.xml");
                 let sheet_stem = sheet_file.strip_suffix(".xml").unwrap_or("sheet1");
-                let drawing_path = format!("xl/drawings/drawing_{sheet_stem}.xml");
-                let drawing_rels_path = format!("xl/drawings/_rels/drawing_{sheet_stem}.xml.rels");
                 let sheet_rels_path = format!("xl/worksheets/_rels/{sheet_file}.rels");
+                let chart_content_type =
+                    "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
 
-                skip_exact_parts.insert(drawing_path.clone());
-                skip_exact_parts.insert(drawing_rels_path.clone());
-                skip_exact_parts.insert(sheet_rels_path.clone());
-                skip_zip_prefixes.push(format!("xl/charts/chart_{sheet_stem}_"));
-
-                if charts.is_empty() {
+                if let Some((drawing_rid, drawing_path, drawing_rels_path)) =
+                    find_sheet_existing_drawing(&mut archive, sheet_meta)
+                {
+                    // 既有 drawing：保留 pic/sp/外部图表锚点，仅替换 Binder 托管锚点与关系。
+                    let drawing_xml = read_zip_part(&mut archive, &drawing_path).unwrap_or_default();
+                    let drawing_rels_xml =
+                        read_zip_part_optional(&mut archive, &drawing_rels_path)
+                            .ok()
+                            .flatten()
+                            .unwrap_or_else(|| {
+                                b"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>".to_vec()
+                            });
+                    let (next_drawing, next_rels, new_chart_parts) =
+                        merge_binder_charts_into_drawing(
+                            &drawing_xml,
+                            &drawing_rels_xml,
+                            sheet_stem,
+                            &sheet_meta.name,
+                            &managed,
+                        );
+                    skip_exact_parts.insert(drawing_path.clone());
+                    skip_exact_parts.insert(drawing_rels_path.clone());
+                    skip_zip_prefixes.push(format!("xl/charts/chart_{sheet_stem}_"));
+                    skip_zip_prefixes.push(format!("xl/charts/chart_binder_{sheet_stem}_"));
+                    extra_zip_parts.insert(drawing_path, next_drawing);
+                    extra_zip_parts.insert(drawing_rels_path, next_rels);
+                    for (chart_path, chart_bytes) in new_chart_parts {
+                        content_type_overrides
+                            .push((format!("/{chart_path}"), chart_content_type));
+                        extra_zip_parts.insert(chart_path, chart_bytes);
+                    }
+                    // 保持 worksheet 中原有且唯一的 <drawing r:id>，绝不追加第二个。
+                    sheet_drawing_rids
+                        .insert(sheet_meta.part_path.clone(), Some(drawing_rid));
+                } else if managed.is_empty() {
                     sheet_drawing_rids.insert(sheet_meta.part_path.clone(), None);
-                    // 仅剥离 rIdBinderDrawing，保留同一工作表中原有的超链接/批注等其他关系
                     if let Ok(existing_bytes) = read_zip_part(&mut archive, &sheet_rels_path) {
                         let mut old = String::from_utf8_lossy(&existing_bytes).into_owned();
                         if let Some(pos) = old.find("<Relationship Id=\"rIdBinderDrawing\"") {
@@ -2897,31 +4771,38 @@ pub fn apply_workbook_edits_to_bytes(
                         }
                     }
                 } else {
+                    let drawing_path = format!("xl/drawings/drawing_{sheet_stem}.xml");
+                    let drawing_rels_path =
+                        format!("xl/drawings/_rels/drawing_{sheet_stem}.xml.rels");
+                    skip_exact_parts.insert(drawing_path.clone());
+                    skip_exact_parts.insert(drawing_rels_path.clone());
+                    skip_exact_parts.insert(sheet_rels_path.clone());
+                    skip_zip_prefixes.push(format!("xl/charts/chart_binder_{sheet_stem}_"));
                     sheet_drawing_rids.insert(
                         sheet_meta.part_path.clone(),
                         Some("rIdBinderDrawing".to_string()),
                     );
                     let (drawing_xml, drawing_rels_xml) =
-                        build_ooxml_drawing_and_rels(sheet_stem, charts);
+                        build_ooxml_drawing_and_rels(sheet_stem, &managed);
                     extra_zip_parts.insert(drawing_path.clone(), drawing_xml);
                     extra_zip_parts.insert(drawing_rels_path.clone(), drawing_rels_xml);
                     content_type_overrides.push((
                         format!("/{drawing_path}"),
                         "application/vnd.openxmlformats-officedocument.drawing+xml",
                     ));
-                    for (idx, ch) in charts.iter().enumerate() {
-                        let chart_path = format!("xl/charts/chart_{sheet_stem}_{}.xml", idx + 1);
-                        extra_zip_parts
-                            .insert(chart_path.clone(), build_ooxml_chart_xml(ch, &sheet_meta.name));
-                        content_type_overrides.push((
-                            format!("/{chart_path}"),
-                            "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
-                        ));
+                    for (idx, chart) in managed.iter().enumerate() {
+                        let chart_path =
+                            format!("xl/charts/chart_binder_{sheet_stem}_{}.xml", idx + 1);
+                        extra_zip_parts.insert(
+                            chart_path.clone(),
+                            build_ooxml_chart_xml(chart, &sheet_meta.name),
+                        );
+                        content_type_overrides
+                            .push((format!("/{chart_path}"), chart_content_type));
                     }
-                    // 合并已有 sheetN.xml.rels 或新建，挂接 rIdBinderDrawing
                     let existing_rels = read_zip_part(&mut archive, &sheet_rels_path)
                         .ok()
-                        .map(|b| String::from_utf8_lossy(&b).into_owned());
+                        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
                     let rel_tag = format!(
                         "<Relationship Id=\"rIdBinderDrawing\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing\" Target=\"../drawings/drawing_{sheet_stem}.xml\"/>"
                     );
@@ -2950,6 +4831,27 @@ pub fn apply_workbook_edits_to_bytes(
         }
     }
 
+    let print_area_updates: Vec<(usize, String, Option<String>)> = overview
+        .sheets
+        .iter()
+        .enumerate()
+        .filter_map(|(index, meta)| {
+            let layout = layout_overrides.get(&meta.part_path)?;
+            let setup = layout.page_setup.as_ref()?;
+            Some((index, meta.name.clone(), setup.print_area.clone()))
+        })
+        .collect();
+    let workbook_xml_override = if print_area_updates.is_empty() {
+        None
+    } else {
+        match read_zip_part_optional(&mut archive, "xl/workbook.xml")? {
+            Some(workbook_xml) => {
+                Some(patch_workbook_print_areas(&workbook_xml, &print_area_updates)?)
+            }
+            None => None,
+        }
+    };
+
     {
         let mut writer = ZipWriter::new(&mut out_buf);
         for i in 0..archive.len() {
@@ -2973,12 +4875,39 @@ pub fn apply_workbook_edits_to_bytes(
                 touched_parts.push(name);
                 continue;
             }
+            if name == "xl/workbook.xml" {
+                if let Some(patched) = workbook_xml_override.as_ref() {
+                    let options = FileOptions::default()
+                        .compression_method(entry.compression())
+                        .last_modified_time(entry.last_modified());
+                    writer.start_file(&name, options).map_err(|e| {
+                        IpcError::new(
+                            "DOC_XLSX_WRITE_FAILED",
+                            &format!("写入 workbook.xml 失败: {e}"),
+                            true,
+                            false,
+                        )
+                    })?;
+                    writer.write_all(patched).map_err(|e| {
+                        IpcError::new(
+                            "DOC_XLSX_WRITE_FAILED",
+                            &format!("写入 workbook.xml 内容失败: {e}"),
+                            true,
+                            false,
+                        )
+                    })?;
+                    touched_parts.push(name);
+                    continue;
+                }
+            }
 
             let sheet_layout = layout_overrides.get(&name).filter(|l| !l.is_empty());
+            let dirty_for_part = dirty_by_part.get(&name);
             if patches_by_part.contains_key(&name)
                 || style_patches_by_part.contains_key(&name)
                 || merge_overrides.contains_key(&name)
                 || sheet_layout.is_some()
+                || dirty_for_part.is_some()
             {
                 let options = FileOptions::default()
                     .compression_method(entry.compression())
@@ -2992,15 +4921,25 @@ pub fn apply_workbook_edits_to_bytes(
                         false,
                     )
                 })?;
-                let mut patched_xml = if let Some(row_map) = patches_by_part.get(&name) {
-                    let (px, inv) = patch_worksheet_xml(&xml, row_map)?;
+                let empty_patch_map = BTreeMap::new();
+                let empty_dirty_map = BTreeMap::new();
+                let content_map = patches_by_part.get(&name).unwrap_or(&empty_patch_map);
+                let needs_content_pass =
+                    patches_by_part.contains_key(&name) || dirty_for_part.is_some();
+                let mut patched_xml = if needs_content_pass {
+                    let (px, inv) = patch_worksheet_xml(
+                        &xml,
+                        content_map,
+                        dirty_for_part.unwrap_or(&empty_dirty_map),
+                    )?;
                     total_invalidated_caches += inv;
                     px
                 } else {
                     xml
                 };
                 if let Some(style_row_map) = style_patches_by_part.get(&name) {
-                    let (px, inv) = patch_worksheet_xml(&patched_xml, style_row_map)?;
+                    let (px, inv) =
+                        patch_worksheet_xml(&patched_xml, style_row_map, &empty_dirty_map)?;
                     total_invalidated_caches += inv;
                     patched_xml = px;
                 }
@@ -3039,6 +4978,9 @@ pub fn apply_workbook_edits_to_bytes(
                     }
                     if let Some(ref cfs) = lo.conditional_formats {
                         patched_xml = patch_worksheet_conditional_formats(&patched_xml, cfs);
+                    }
+                    if let Some(ref setup) = lo.page_setup {
+                        patched_xml = patch_worksheet_page_setup(&patched_xml, setup)?;
                     }
                     if let Some(rid_opt) = sheet_drawing_rids.get(&name) {
                         patched_xml = patch_worksheet_drawing_ref(&patched_xml, rid_opt.as_deref());
@@ -3174,6 +5116,37 @@ pub fn apply_workbook_edits_to_bytes(
                     )
                 })?;
                 writer.write_all(&cleaned).map_err(|e| {
+                    IpcError::new(
+                        "DOC_XLSX_WRITE_FAILED",
+                        &format!("写入 {name} 内容失败: {e}"),
+                        true,
+                        false,
+                    )
+                })?;
+                touched_parts.push(name);
+            } else if name.starts_with("xl/pivotCache/pivotCacheDefinition") {
+                let options = FileOptions::default()
+                    .compression_method(entry.compression())
+                    .last_modified_time(entry.last_modified());
+                let mut xml = Vec::new();
+                entry.read_to_end(&mut xml).map_err(|e| {
+                    IpcError::new(
+                        "DOC_XLSX_INVALID_ARCHIVE",
+                        &format!("读取 {name} 失败: {e}"),
+                        false,
+                        false,
+                    )
+                })?;
+                let patched = mark_pivot_cache_refresh_on_load(&xml);
+                writer.start_file(&name, options).map_err(|e| {
+                    IpcError::new(
+                        "DOC_XLSX_WRITE_FAILED",
+                        &format!("写入 {name} 失败: {e}"),
+                        true,
+                        false,
+                    )
+                })?;
+                writer.write_all(&patched).map_err(|e| {
                     IpcError::new(
                         "DOC_XLSX_WRITE_FAILED",
                         &format!("写入 {name} 内容失败: {e}"),
@@ -3726,7 +5699,7 @@ pub fn delete_sheet_from_bytes(source_bytes: &[u8], sheet_id: &str) -> Result<Ve
                 })?;
                 let mut out = String::with_capacity(xml.len());
                 let mut rest = xml.as_str();
-                while let Some(idx) = rest.find("<Relationship") {
+                while let Some(idx) = rest.find("<Relationship ") {
                     out.push_str(&rest[..idx]);
                     let after = &rest[idx..];
                     if let Some(end) = after.find("/>") {
@@ -4325,17 +6298,27 @@ mod tests {
         }
         let src = buf.into_inner();
 
-        // 修改 A1 = 3 后，C1 的陈旧缓存 `<v>20</v>` 必须失效且 calcChain 移除
-        let (out, report) = apply_cell_patches_to_bytes(
+        // 修改 A1 = 3，并显式声明下游 C1 属于本次受污染公式格：
+        // 仅 C1 的陈旧缓存 `<v>20</v>` 失效，且 calcChain 移除。
+        let a1_patch = XlsxCellPatch {
+            sheet_id: "1".into(),
+            row: 0,
+            col: 0,
+            action: XlsxCellPatchOp::SetValue {
+                value: XlsxCellValue::Number(3.0),
+            },
+        };
+        let mut dirty: HashMap<String, BTreeSet<(u32, u32)>> = HashMap::new();
+        let mut c1_coords = BTreeSet::new();
+        c1_coords.insert((0u32, 2u32));
+        dirty.insert("1".to_string(), c1_coords);
+        let (out, report) = apply_workbook_edits_to_bytes(
             &src,
-            &[XlsxCellPatch {
-                sheet_id: "1".into(),
-                row: 0,
-                col: 0,
-                action: XlsxCellPatchOp::SetValue {
-                    value: XlsxCellValue::Number(3.0),
-                },
-            }],
+            &[a1_patch.clone()],
+            &[],
+            &HashMap::new(),
+            &HashMap::new(),
+            &dirty,
         )
         .unwrap();
         assert_eq!(report.invalidated_formula_caches, 1);
@@ -4345,6 +6328,22 @@ mod tests {
         assert_eq!(c1.formula.as_deref(), Some("A1*B1"));
         assert_eq!(c1.value, XlsxCellValue::Empty);
         assert_eq!(c1.cache_state, Some(FormulaCacheState::NeedsRecalc));
+
+        // 未声明下游污染时，同一 A1 修改不得无差别清空无关公式缓存（局部失效语义）。
+        let (untouched, untouched_report) =
+            apply_cell_patches_to_bytes(&src, &[a1_patch]).unwrap();
+        assert_eq!(untouched_report.invalidated_formula_caches, 0);
+        let rg_untouched = read_range_from_bytes(&untouched, "1", 0, 0, 0, 2, 10).unwrap();
+        let c1_untouched = rg_untouched
+            .cells
+            .iter()
+            .find(|c| c.address == "C1")
+            .unwrap();
+        assert_eq!(c1_untouched.value, XlsxCellValue::Number(20.0));
+        assert_eq!(
+            c1_untouched.cache_state,
+            Some(FormulaCacheState::OriginalCache)
+        );
 
         let mut out_zip = ZipArchive::new(Cursor::new(out.as_slice())).unwrap();
         assert!(out_zip.by_name("xl/calcChain.xml").is_err());
@@ -4550,4 +6549,433 @@ mod tests {
         assert!(open_ms < 2000, "10K 表打开耗时超标: {open_ms}ms");
         assert!(read_ms < 2000, "4K 视口读取耗时超标: {read_ms}ms");
     }
+    fn replace_zip_part(bytes: &[u8], target: &str, next: &str) -> Vec<u8> {
+        let mut archive = ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+        let mut out = Cursor::new(Vec::new());
+        {
+            let mut writer = ZipWriter::new(&mut out);
+            for index in 0..archive.len() {
+                let entry = archive.by_index(index).unwrap();
+                let name = entry.name().to_string();
+                if name == target {
+                    writer.start_file(name, FileOptions::default()).unwrap();
+                    writer.write_all(next.as_bytes()).unwrap();
+                } else {
+                    writer.raw_copy_file(entry).unwrap();
+                }
+            }
+            writer.finish().unwrap();
+        }
+        out.into_inner()
+    }
+
+    fn add_zip_part(bytes: &[u8], target: &str, content: &str) -> Vec<u8> {
+        let mut archive = ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+        let mut out = Cursor::new(Vec::new());
+        {
+            let mut writer = ZipWriter::new(&mut out);
+            for index in 0..archive.len() {
+                let entry = archive.by_index(index).unwrap();
+                writer.raw_copy_file(entry).unwrap();
+            }
+            writer
+                .start_file(target.to_string(), FileOptions::default())
+                .unwrap();
+            writer.write_all(content.as_bytes()).unwrap();
+            writer.finish().unwrap();
+        }
+        out.into_inner()
+    }
+
+    fn read_zip_part(bytes: &[u8], name: &str) -> String {
+        let mut archive = ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+        let mut file = archive.by_name(name).unwrap();
+        let mut out = String::new();
+        file.read_to_string(&mut out).unwrap();
+        out
+    }
+
+    /// 构造含「列级样式 / sheetPr 兄弟节点 / iconSet 条件格式 / 既有 drawing / filterColumn / 非 list 验证」的夹具。
+    fn build_xml_lossless_fixture() -> Vec<u8> {
+        let blank = create_blank_xlsx_bytes(Some("Sheet1")).unwrap();
+        let sheet_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/><tabColor rgb="FF112233"/><outlinePr summaryBelow="1"/></sheetPr><cols><col min="1" max="1" width="12.5" style="3" bestFit="1"/><col min="2" max="2" width="20" customWidth="1"/></cols><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c><c r="C1"><v>3</v></c></row></sheetData><autoFilter ref="A1:C10"><filterColumn colId="0"><filters><filter val="x"/></filters></filterColumn><filterColumn colId="1"><filters><filter val="y"/></filters></filterColumn><filterColumn colId="2"><filters><filter val="z"/></filters></filterColumn></autoFilter><conditionalFormatting sqref="A1:A5"><cfRule type="iconSet" priority="9"><iconSet iconSet="3TrafficLights1"><cfvo type="percent" val="0"/><cfvo type="percent" val="33"/><cfvo type="percent" val="67"/></iconSet></cfRule></conditionalFormatting><dataValidations count="2"><dataValidation type="whole" sqref="D1:D5"/><dataValidation type="list" sqref="E1:E5"><formula1>"甲,乙"</formula1></dataValidation></dataValidations><drawing r:id="rId1"/></worksheet>"#;
+        let with_sheet = replace_zip_part(&blank, "xl/worksheets/sheet1.xml", sheet_xml);
+        let rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>"#;
+        let drawing = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/>"#;
+        let with_rels = add_zip_part(&with_sheet, "xl/worksheets/_rels/sheet1.xml.rels", rels);
+        add_zip_part(&with_rels, "xl/drawings/drawing1.xml", drawing)
+    }
+
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn xml_sub_block_patches_preserve_unknown_attributes_and_unmodeled_rules() {
+        let fixture = build_xml_lossless_fixture();
+        let overview = inspect_workbook_bytes(&fixture).unwrap();
+        let sheet = &overview.sheets[0];
+
+        let mut layout = XlsxSheetLayoutOverride::default();
+        layout.col_widths.insert(1, 30.0); // 改 B 列宽
+        layout.hidden_cols = Some(vec![2]); // 隐藏 C 列
+        layout.tab_color = Some(Some("#C24A2A".into()));
+        layout.auto_filter_ref = Some(Some("A1:B10".into())); // 由 A1:C10 收窄
+        layout.data_validations = Some(vec![crate::doc::xlsx_styles::XlsxDataValidationDef {
+            sqref: "F1:F5".into(),
+            options: vec!["是".into(), "否".into()],
+        }]);
+        layout.conditional_formats = Some(vec![crate::doc::xlsx_styles::XlsxConditionalFormatDef {
+            sqref: "B1:B5".into(),
+            kind: "data_bar".into(),
+            color: Some("#C24A2A".into()),
+            low_color: None,
+            mid_color: None,
+            high_color: None,
+            threshold: None,
+            bg_color: None,
+            text_color: None,
+        }]);
+        let mut layouts = HashMap::new();
+        layouts.insert(sheet.part_path.clone(), layout);
+
+        let patches = vec![XlsxCellPatch {
+            sheet_id: sheet.sheet_id.clone(),
+            row: 0,
+            col: 0,
+            action: XlsxCellPatchOp::SetValue {
+                value: XlsxCellValue::Number(42.0),
+            },
+        }];
+        let (out, _report) = apply_workbook_edits_to_bytes(
+            &fixture,
+            &patches,
+            &[],
+            &HashMap::new(),
+            &layouts,
+            &HashMap::new(),
+        )
+        .unwrap();
+        let xml_preview = read_zip_part(&out, "xl/worksheets/sheet1.xml");
+        if let Err(error) = crate::doc::xlsx_validator::validate_xlsx_bytes(&out) {
+            panic!("校验失败: {error:?}\n输出工作表 XML: {xml_preview}");
+        }
+        let xml = xml_preview;
+
+        // 列级样式与未知属性保留；B 列宽度更新；C 列隐藏。
+        assert!(xml.contains("style=\"3\""), "列级 style 丢失: {xml}");
+        assert!(xml.contains("bestFit=\"1\""), "列级 bestFit 丢失: {xml}");
+        assert!(xml.contains("width=\"30.00\""), "B 列宽度未更新: {xml}");
+        assert!(xml.contains("hidden=\"1\""), "C 列隐藏未写入: {xml}");
+
+        // sheetPr 兄弟节点保留，tabColor 原地替换。
+        assert!(xml.contains("pageSetUpPr fitToPage=\"1\""), "pageSetUpPr 丢失: {xml}");
+        assert!(xml.contains("outlinePr summaryBelow=\"1\""), "outlinePr 丢失: {xml}");
+        assert!(xml.contains("FFC24A2A"), "tabColor 未更新: {xml}");
+        assert!(!xml.contains("FF112233"), "旧 tabColor 未移除: {xml}");
+
+        // 未建模条件格式保留：iconSet 原样 + 新增 dataBar。
+        assert!(xml.contains("type=\"iconSet\""), "iconSet 规则丢失: {xml}");
+        assert_eq!(xml.matches("type=\"iconSet\"").count(), 1);
+        assert!(xml.contains("type=\"dataBar\""), "新增 dataBar 未写入: {xml}");
+
+        // 非 list 验证保留；旧 list 规则移除；新 list 规则写入。
+        assert!(xml.contains("type=\"whole\""), "非 list 验证丢失: {xml}");
+        assert!(xml.contains("sqref=\"F1:F5\""), "新 list 验证未写入: {xml}");
+        assert!(!xml.contains("sqref=\"E1:E5\""), "旧 list 验证未移除: {xml}");
+
+        // 筛选范围收窄后保留范围内 filterColumn，移除范围外 colId=2。
+        assert!(xml.contains("filterColumn colId=\"0\""));
+        assert!(xml.contains("filterColumn colId=\"1\""));
+        assert!(!xml.contains("filterColumn colId=\"2\""), "越界 filterColumn 未移除: {xml}");
+
+        // ECMA-376 单 <drawing> 约束：原绘图保留且未被追加第二个。
+        assert!(xml.contains("<drawing r:id=\"rId1\"/>"), "原绘图引用丢失: {xml}");
+        assert_eq!(xml.matches("<drawing").count(), 1, "出现多个 drawing: {xml}");
+    }
+
+    fn build_external_chart_fixture() -> Vec<u8> {
+        use std::io::{Cursor, Read, Write};
+        let blank = create_blank_xlsx_bytes(Some("Sheet1")).unwrap();
+        let mut archive = zip::ZipArchive::new(Cursor::new(&blank)).unwrap();
+        let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).unwrap();
+            let name = entry.name().to_string();
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data).unwrap();
+            if name == "xl/worksheets/sheet1.xml" {
+                let mut xml = String::from_utf8(data).unwrap();
+                if !xml.contains("xmlns:r=") {
+                    if let Some(pos) = xml.find("<worksheet ") {
+                        if let Some(end) = xml[pos..].find('>') {
+                            xml.insert_str(
+                                pos + end,
+                                " xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"",
+                            );
+                        }
+                    }
+                }
+                let close = xml.rfind("</worksheet>").unwrap();
+                xml.insert_str(close, "<drawing r:id=\"rId1\"/>");
+                data = xml.into_bytes();
+            } else if name == "[Content_Types].xml" {
+                let mut xml = String::from_utf8(data).unwrap();
+                let extra = "<Override PartName=\"/xl/drawings/drawing1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawing+xml\"/>\
+<Override PartName=\"/xl/charts/chart1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawingml.chart+xml\"/>";
+                if let Some(pos) = xml.find("</Types>") {
+                    xml.insert_str(pos, extra);
+                }
+                data = xml.into_bytes();
+            }
+            entries.push((name, data));
+        }
+        let drawing = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>8</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Picture 1"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rIdPic"/></xdr:blipFill><xdr:spPr/></xdr:pic><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor><xdr:from><xdr:col>4</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>10</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>10</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="3" name="外部柱状图"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rIdChart"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#;
+        let drawing_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdPic" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/><Relationship Id="rIdChart" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/></Relationships>"#;
+        let chart = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>外部销售</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:layout/><c:barChart><c:barDir val="col"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:strRef><c:f>Sheet1!$B$1</c:f><c:strCache><c:pt idx="0"><c:v>销售额</c:v></c:pt></c:strCache></c:strRef></c:tx><c:cat><c:strRef><c:f>Sheet1!$A$2:$A$4</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>Sheet1!$B$2:$B$4</c:f></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#;
+        entries.push((
+            "xl/worksheets/_rels/sheet1.xml.rels".into(),
+            b"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing\" Target=\"../drawings/drawing1.xml\"/></Relationships>".to_vec(),
+        ));
+        entries.push(("xl/drawings/drawing1.xml".into(), drawing.as_bytes().to_vec()));
+        entries.push((
+            "xl/drawings/_rels/drawing1.xml.rels".into(),
+            drawing_rels.as_bytes().to_vec(),
+        ));
+        entries.push(("xl/charts/chart1.xml".into(), chart.as_bytes().to_vec()));
+        entries.push(("xl/media/image1.png".into(), b"PNG".to_vec()));
+        let mut out = Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut out);
+            for (name, data) in entries {
+                let options = zip::write::FileOptions::default()
+                    .compression_method(zip::CompressionMethod::Deflated);
+                writer.start_file(name, options).unwrap();
+                writer.write_all(&data).unwrap();
+            }
+            writer.finish().unwrap();
+        }
+        out.into_inner()
+    }
+
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn external_drawing_chart_is_parsed_and_binder_chart_merges_without_losing_pic() {
+        let fixture = build_external_chart_fixture();
+        let overview = inspect_workbook_bytes(&fixture).unwrap();
+        let external = overview.sheets[0]
+            .charts
+            .iter()
+            .find(|chart| chart.id.contains("chart-ooxml"))
+            .expect("external chart must be parsed");
+        assert_eq!(external.title, "外部销售");
+        assert_eq!(external.range_ref, "A2:B4");
+        assert_eq!(external.kind, "bar");
+        assert_eq!(external.series_names, vec!["销售额".to_string()]);
+        assert!(!external.read_only);
+        assert!(external.external);
+
+        let mut layout = XlsxSheetLayoutOverride::default();
+        layout.charts = Some(vec![crate::doc::xlsx_styles::XlsxChartDef {
+            id: "chart-new".into(),
+            kind: "line".into(),
+            title: "新增折线".into(),
+            range_ref: "A2:B4".into(),
+            x: 520.0,
+            y: 40.0,
+            width: 320.0,
+            height: 220.0,
+            show_legend: true,
+            show_data_labels: false,
+            show_gridlines: true,
+            transpose: false,
+            palette_idx: 1,
+            ..Default::default()
+        }]);
+        let mut layouts = HashMap::new();
+        layouts.insert(overview.sheets[0].part_path.clone(), layout);
+        let (out, _) = apply_workbook_edits_to_bytes(
+            &fixture,
+            &[],
+            &[],
+            &HashMap::new(),
+            &layouts,
+            &HashMap::new(),
+        )
+        .unwrap();
+        let mut zip = ZipArchive::new(Cursor::new(out.as_slice())).unwrap();
+        let mut sheet_xml = Vec::new();
+        zip.by_name("xl/worksheets/sheet1.xml")
+            .unwrap()
+            .read_to_end(&mut sheet_xml)
+            .unwrap();
+        let sheet_xml = String::from_utf8(sheet_xml).unwrap();
+        assert_eq!(
+            sheet_xml.matches("<drawing").count(),
+            1,
+            "worksheet 必须只有一个 drawing: {sheet_xml}"
+        );
+        let mut drawing_xml = Vec::new();
+        zip.by_name("xl/drawings/drawing1.xml")
+            .unwrap()
+            .read_to_end(&mut drawing_xml)
+            .unwrap();
+        let drawing_xml = String::from_utf8(drawing_xml).unwrap();
+        assert!(drawing_xml.contains("r:embed=\"rIdPic\""), "原图片锚点丢失");
+        assert!(drawing_xml.contains("r:id=\"rIdChart\""), "原图表锚点丢失");
+        assert!(
+            drawing_xml.contains("rIdBinderChart1"),
+            "新增 Binder 图表锚点缺失: {drawing_xml}"
+        );
+        let mut original_chart = Vec::new();
+        zip.by_name("xl/charts/chart1.xml")
+            .unwrap()
+            .read_to_end(&mut original_chart)
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&original_chart).contains("外部销售"),
+            "原图表 XML 必须原样保留"
+        );
+        drop(zip);
+
+        let reopened = inspect_workbook_bytes(&out).unwrap();
+        let charts = &reopened.sheets[0].charts;
+        assert_eq!(charts.len(), 2, "外部图表 + 新图表都应可见: {charts:?}");
+        assert!(charts.iter().any(|chart| chart.title == "外部销售"));
+        let binder = charts
+            .iter()
+            .find(|chart| chart.title == "新增折线")
+            .expect("new Binder chart");
+        assert!(!binder.external);
+        assert!(charts
+            .iter()
+            .find(|chart| chart.title == "外部销售")
+            .map(|chart| chart.external)
+            .unwrap_or(false));
+    }
+
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn unsupported_chart_types_are_marked_read_only() {
+        let (_, read_only) = chart_kind_and_read_only(
+            "<c:chartSpace><c:plotArea><c:radarChart/></c:plotArea></c:chartSpace>",
+        );
+        assert!(read_only);
+        let (kind, combo_read_only) = chart_kind_and_read_only(
+            "<c:barChart/><c:lineChart/>",
+        );
+        assert!(combo_read_only, "组合图必须只读: {kind}");
+        let (kind, editable) = chart_kind_and_read_only("<c:lineChart/>");
+        assert_eq!(kind, "line");
+        assert!(!editable);
+    }
+
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn adding_chart_to_sheet_without_drawing_writes_single_drawing_node() {
+        let blank = create_blank_xlsx_bytes(Some("图表")).unwrap();
+        let overview = inspect_workbook_bytes(&blank).unwrap();
+        let mut layout = XlsxSheetLayoutOverride::default();
+        layout.charts = Some(vec![crate::doc::xlsx_styles::XlsxChartDef {
+            id: "chart-1".into(),
+            kind: "bar".into(),
+            title: "销售".into(),
+            range_ref: "A1:B2".into(),
+            x: 10.0,
+            y: 10.0,
+            width: 240.0,
+            height: 160.0,
+            show_legend: true,
+            show_data_labels: false,
+            show_gridlines: true,
+            transpose: false,
+            palette_idx: 0,
+            ..Default::default()
+        }]);
+        let mut layouts = HashMap::new();
+        layouts.insert(overview.sheets[0].part_path.clone(), layout);
+        let (out, _) = apply_workbook_edits_to_bytes(
+            &blank,
+            &[],
+            &[],
+            &HashMap::new(),
+            &layouts,
+            &HashMap::new(),
+        )
+        .unwrap();
+        let xml = read_zip_part(&out, "xl/worksheets/sheet1.xml");
+        assert_eq!(xml.matches("<drawing").count(), 1, "图表应只写一个 drawing: {xml}");
+    }
+
+
+
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn sparse_row_index_read_matches_full_scan_for_2000_rows() {
+        let blank = create_blank_xlsx_bytes(Some("大表")).unwrap();
+        let patches: Vec<XlsxCellPatch> = (0..2000u32)
+            .flat_map(|row| {
+                (0..3u32).map(move |col| XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row,
+                    col,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Number((row * 10 + col) as f64),
+                    },
+                })
+            })
+            .collect();
+        let (bytes, _) = apply_cell_patches_to_bytes(&blank, &patches).unwrap();
+        let parts = read_archive_parts(&bytes).unwrap();
+        let sheet = &parts.sheets[0];
+        let index = build_sheet_row_index(&sheet.xml).unwrap();
+        assert_eq!(index.total_rows, 2000);
+        assert!(
+            index.anchors.len() >= 8,
+            "2000 行应产生多个稀疏锚点: {:?}",
+            index.anchors.len()
+        );
+
+        let indexed = read_range_from_sheet_cache(
+            &sheet.xml,
+            &index.anchors,
+            &parts.shared_strings,
+            &sheet.sheet_id,
+            &sheet.name,
+            index.total_rows,
+            index.total_cols,
+            1500,
+            1550,
+            0,
+            2,
+            10_000,
+        )
+        .unwrap();
+        let full = read_range_from_bytes(&bytes, "1", 1500, 1550, 0, 2, 10_000).unwrap();
+
+        assert_eq!(indexed.cells.len(), 51 * 3);
+        assert_eq!(indexed.total_rows, full.total_rows);
+        assert_eq!(indexed.total_cols, full.total_cols);
+        assert_eq!(indexed.cells, full.cells, "索引切片读取必须与全表扫描逐格一致");
+        assert_eq!(indexed.cells.first().map(|c| c.address.as_str()), Some("A1501"));
+        assert_eq!(indexed.cells.last().map(|c| c.address.as_str()), Some("C1551"));
+
+        // 越界/空范围也必须与全表扫描一致
+        let indexed_empty = read_range_from_sheet_cache(
+            &sheet.xml,
+            &index.anchors,
+            &parts.shared_strings,
+            &sheet.sheet_id,
+            &sheet.name,
+            index.total_rows,
+            index.total_cols,
+            1999,
+            2100,
+            0,
+            2,
+            10_000,
+        )
+        .unwrap();
+        let full_empty = read_range_from_bytes(&bytes, "1", 1999, 2100, 0, 2, 10_000).unwrap();
+        assert_eq!(indexed_empty.cells, full_empty.cells);
+    }
+
 }

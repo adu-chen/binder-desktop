@@ -116,6 +116,20 @@ pub fn create_xlsx_proposal(
     Ok(proposal)
 }
 
+/// 统计全部工作簿的待裁决提案数量（`rel_path -> count`），供侧边栏徽标投影。
+pub fn pending_xlsx_proposal_counts() -> HashMap<String, usize> {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    let Ok(guard) = proposal_registry().lock() else {
+        return counts;
+    };
+    for proposal in guard.values() {
+        if proposal.state == XlsxProposalState::Pending {
+            *counts.entry(proposal.rel_path.clone()).or_insert(0) += 1;
+        }
+    }
+    counts
+}
+
 /// 列出指定工作簿的提案卡片，并实时复验会话世代与 `revision` 过期态（BR-DE-DATA-004）。
 pub fn list_xlsx_proposals(
     workspace_id: &str,
@@ -352,7 +366,7 @@ mod tests {
             &sha256_hex(&blank),
         )
         .unwrap();
-        let _ = crate::ed::xlsx_session::open_or_get_session(&root, ws_id, "p.xlsx", true).unwrap();
+        let _ = crate::ed::xlsx_session::open_or_get_session(&root, ws_id, "p.xlsx", true, false).unwrap();
 
         let p1 = create_xlsx_proposal(
             &root,

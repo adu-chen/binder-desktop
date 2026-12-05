@@ -12,7 +12,6 @@ import {
   prepareDocxSnapshotHtml,
   restoreDocxEditMedia,
   saveOoxmlPackage,
-  saveXlsxPackage,
   type PageSetupMeta,
 } from "./docService";
 import { nativeDocxDraftPath } from "./edDraft";
@@ -45,12 +44,9 @@ import {
 import { getPptxRenderBytes, savePptxSession } from "./docServicePptx";
 import {
   clearXlsxV2Session,
-  commitXlsxV2SavedBytes,
   getXlsxV2Session,
   listDirtyXlsxV2Paths,
   listXlsxV2SessionPaths,
-  parseXlsxWorkbook,
-  patchXlsxPackageBytes,
   syncXlsxRustSession,
 } from "../xlsxEngine";
 import { closeXlsxSession, saveXlsxSession } from "./xlsxService";
@@ -1340,26 +1336,16 @@ registerSessionAdapter({
   saveExternalInBackground: async (relPath) => {
     const current = getXlsxV2Session(relPath);
     if (!current) return { ok: false, message: "BXlsx 会话未载入" };
+    // P2-2：旧前端字节补丁回退已删除；BXlsx 保存只允许走权威 Rust 会话。
+    if (!current.rustSnapshot) {
+      return { ok: false, message: "BXlsx 权威 Rust 会话未就绪，禁止绕过会话写回" };
+    }
     try {
-      if (current.rustSnapshot) {
-        const res = await saveXlsxSession(relPath, false);
-        syncXlsxRustSession(relPath, res.session);
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("binder:doc-saved", { detail: { path: relPath } }));
-          window.dispatchEvent(new CustomEvent("binder:timeline-changed", { detail: { path: relPath } }));
-        }
-        return { ok: true };
-      }
-      const patchedBytes = await patchXlsxPackageBytes(
-        current.baseBytes,
-        current.workbook,
-        current.cellOverrides,
-      );
-      const saved = await saveXlsxPackage(relPath, patchedBytes, current.baseline, false);
-      const nextWorkbook = await parseXlsxWorkbook(patchedBytes);
-      commitXlsxV2SavedBytes(relPath, patchedBytes, saved.baseline, nextWorkbook);
+      const res = await saveXlsxSession(relPath, false);
+      syncXlsxRustSession(relPath, res.session);
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("binder:doc-saved", { detail: { path: relPath } }));
+        window.dispatchEvent(new CustomEvent("binder:timeline-changed", { detail: { path: relPath } }));
       }
       return { ok: true };
     } catch (e) {

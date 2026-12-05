@@ -527,26 +527,8 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                 if let Some(active) = facts.active_doc_path {
                     authorized.insert(canonicalize_rel(active));
                 }
-                if let Some(p) = facts
-                    .params
-                    .get("relPath")
-                    .or_else(|| facts.params.get("path"))
-                    .and_then(|v| v.as_str())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                {
-                    let canon = canonicalize_rel(p);
-                    if let Some(root_str) = facts.ws_root {
-                        if crate::workspace::listing::get_editable_xlsx(
-                            std::path::Path::new(root_str),
-                            &canon,
-                        )
-                        .is_some()
-                        {
-                            authorized.insert(canon);
-                        }
-                    }
-                }
+                // 授权只来自 ExplicitEditTargetSet 与当前活跃文档；
+                // 工具参数中的 relPath/path 绝不能自授权（P1-7）。
                 match crate::ag::xlsx_edit_tools::exec_propose_workbook_ops(
                     facts.read_ctx,
                     facts.workspace_id,

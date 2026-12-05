@@ -118,6 +118,8 @@ export interface SelectedChartContext {
   showGridlines?: boolean;
   transpose?: boolean;
   paletteIdx?: number;
+  external?: boolean;
+  readOnly?: boolean;
 }
 
 export interface SheetRibbonProps {
@@ -2634,6 +2636,19 @@ export function SheetRibbon({
 
             {/* ==================== C1. 图表工具 (Dynamic Context · 全量真接线) ==================== */}
             {activeTab === "chartFormat" && selectedChart && (
+              selectedChart.external || selectedChart.readOnly ? (
+                <SheetRibbonGroup label="原生图表">
+                  <span
+                    style={{
+                      fontSize: "12px",
+                      color: "var(--gold, #B58A2E)",
+                      fontWeight: 600,
+                    }}
+                  >
+                    原生图表（只读保留，不修改原样式）
+                  </span>
+                </SheetRibbonGroup>
+              ) : (
               <>
                 <SheetRibbonGroup label="图表类型">
                   <div className="ed-rb-seg">
@@ -2808,6 +2823,7 @@ export function SheetRibbon({
                   </button>
                 </SheetRibbonGroup>
               </>
+              )
             )}
 
             {/* ==================== C2. 筛选表 (Dynamic Context) ==================== */}

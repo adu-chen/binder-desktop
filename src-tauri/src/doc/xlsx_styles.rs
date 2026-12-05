@@ -640,7 +640,7 @@ fn default_chart_true() -> bool {
 }
 
 /// 工作表原生图表定义（对应 OOXML `xl/charts/chartN.xml` + `xl/drawings/drawingM.xml`）。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct XlsxChartDef {
     pub id: String,
@@ -663,6 +663,29 @@ pub struct XlsxChartDef {
     pub transpose: bool,
     #[serde(default)]
     pub palette_idx: u32,
+    /// 外部复杂图表（雷达/组合/曲面等）只读展示，保存时原 XML 原样保留。
+    #[serde(default)]
+    pub read_only: bool,
+    /// 非 Binder 托管的外部原生图表：渲染但禁止编辑/落盘，保存时原样保留。
+    #[serde(default)]
+    pub external: bool,
+    /// 系列名称（外部图表解析；Binder 图表可为空）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub series_names: Vec<String>,
+}
+
+/// 数据透视表只读元数据（来自 `xl/pivotTables/pivotTableN.xml`）。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XlsxPivotTableMeta {
+    pub name: String,
+    pub location_ref: String,
+    #[serde(default)]
+    pub row_field_count: u32,
+    #[serde(default)]
+    pub col_field_count: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub value_fields: Vec<String>,
 }
 
 /// 从工作表 XML 解析的扩展元数据：隐藏行列、标签颜色、自动筛选范围、数据验证下拉、条件格式。
@@ -674,6 +697,68 @@ pub struct XlsxSheetExtras {
     pub auto_filter_ref: Option<String>,
     pub data_validations: Vec<XlsxDataValidationDef>,
     pub conditional_formats: Vec<XlsxConditionalFormatDef>,
+    /// 全部 `<dataValidation ...>` 原始 XML（读取阶段透传；写回侧据此保留未建模的非 list 规则）。
+    pub raw_data_validations: Vec<String>,
+    /// 全部 `<conditionalFormatting ...>` 原始 XML（读取阶段透传；写回侧据此保留 iconSet/expression 等未建模规则）。
+    pub raw_conditional_formats: Vec<String>,
+}
+
+/// 单次遍历收集未建模规则原始片段：`(dataValidation 列表, conditionalFormatting 列表)`。
+fn collect_raw_fragments(xml: &[u8]) -> (Vec<String>, Vec<String>) {
+    let mut dv_out = Vec::new();
+    let mut cf_out = Vec::new();
+    let mut reader = Reader::from_reader(xml);
+    reader.trim_text(false);
+    let mut dv_start: Option<usize> = None;
+    let mut cf_start: Option<usize> = None;
+    loop {
+        let pos = reader.buffer_position();
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                match local_name(e.name().as_ref()) {
+                    b"dataValidation" if dv_start.is_none() => dv_start = Some(pos),
+                    b"conditionalFormatting" if cf_start.is_none() => cf_start = Some(pos),
+                    _ => {}
+                }
+            }
+            Ok(Event::Empty(e)) => {
+                let end = reader.buffer_position();
+                match local_name(e.name().as_ref()) {
+                    b"dataValidation" if pos < end && end <= xml.len() => {
+                        dv_out.push(String::from_utf8_lossy(&xml[pos..end]).into_owned());
+                    }
+                    b"conditionalFormatting" if pos < end && end <= xml.len() => {
+                        cf_out.push(String::from_utf8_lossy(&xml[pos..end]).into_owned());
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::End(e)) => {
+                let end = reader.buffer_position();
+                match local_name(e.name().as_ref()) {
+                    b"dataValidation" => {
+                        if let Some(begin) = dv_start.take() {
+                            if begin < end && end <= xml.len() {
+                                dv_out.push(String::from_utf8_lossy(&xml[begin..end]).into_owned());
+                            }
+                        }
+                    }
+                    b"conditionalFormatting" => {
+                        if let Some(begin) = cf_start.take() {
+                            if begin < end && end <= xml.len() {
+                                cf_out.push(String::from_utf8_lossy(&xml[begin..end]).into_owned());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(_) => break,
+            _ => {}
+        }
+    }
+    (dv_out, cf_out)
 }
 
 pub fn parse_sheet_extras(xml: &[u8]) -> XlsxSheetExtras {
@@ -955,6 +1040,9 @@ pub fn parse_sheet_extras(xml: &[u8]) -> XlsxSheetExtras {
     extras.hidden_rows.dedup();
     extras.hidden_cols.sort_unstable();
     extras.hidden_cols.dedup();
+    let (raw_data_validations, raw_conditional_formats) = collect_raw_fragments(xml);
+    extras.raw_data_validations = raw_data_validations;
+    extras.raw_conditional_formats = raw_conditional_formats;
     extras
 }
 
@@ -1479,4 +1567,185 @@ mod tests {
         assert!(p.wrap_text);
         assert_eq!(p.num_fmt.as_deref(), Some("¥#,##0.00"));
     }
+}
+
+/// 页面设置页边距（英寸，与 OOXML `<pageMargins>` 属性一一对应）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XlsxPageMargins {
+    pub left: f64,
+    pub right: f64,
+    pub top: f64,
+    pub bottom: f64,
+    pub header: f64,
+    pub footer: f64,
+}
+
+/// OOXML `paperSize` 代码 → 前端纸张名称。
+pub fn page_setup_paper_name(code: u32) -> Option<&'static str> {
+    match code {
+        1 => Some("Letter"),
+        8 => Some("A3"),
+        9 => Some("A4"),
+        11 => Some("A5"),
+        13 => Some("B5"),
+        _ => None,
+    }
+}
+
+/// 前端纸张名称 → OOXML `paperSize` 代码（默认 A4）。
+pub fn page_setup_paper_code(name: &str) -> u32 {
+    match name {
+        "Letter" => 1,
+        "A3" => 8,
+        "A5" => 11,
+        "B5" => 13,
+        _ => 9,
+    }
+}
+
+/// 按 UI 边距标签给出标准英寸值；用于前端只提交标签时补齐精确边距。
+pub fn default_page_margins(label: Option<&str>) -> XlsxPageMargins {
+    match label {
+        Some("narrow") => XlsxPageMargins {
+            left: 0.25,
+            right: 0.25,
+            top: 0.75,
+            bottom: 0.75,
+            header: 0.3,
+            footer: 0.3,
+        },
+        Some("wide") => XlsxPageMargins {
+            left: 1.0,
+            right: 1.0,
+            top: 1.0,
+            bottom: 1.0,
+            header: 0.5,
+            footer: 0.5,
+        },
+        _ => XlsxPageMargins {
+            left: 0.7,
+            right: 0.7,
+            top: 0.75,
+            bottom: 0.75,
+            header: 0.3,
+            footer: 0.3,
+        },
+    }
+}
+
+/// 解析单工作表 XML 的原生页面设置（`<pageMargins>`、`<pageSetup>`、`<sheetPr><pageSetUpPr>`）。
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-QUERY-DOC-DOC-CONVERT-325
+ * type:     QUERY
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-004
+ * boundary: in=WorksheetXml | out=ParsedPageMarginsPageSetupAndFitToPage | effect=none | does_not=mutateWorksheetOrWorkbook
+ */
+pub fn parse_sheet_page_setup(xml: &[u8]) -> Option<crate::doc::native_xlsx::XlsxPageSetup> {
+    let mut reader = Reader::from_reader(xml);
+    reader.trim_text(false);
+    let mut margins: Option<XlsxPageMargins> = None;
+    let mut orientation: Option<String> = None;
+    let mut paper_code: Option<u32> = None;
+    let mut scale: Option<u32> = None;
+    let mut fit_width: Option<u32> = None;
+    let mut fit_height: Option<u32> = None;
+    let mut fit_to_page = false;
+    let mut saw_page_setup = false;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+                let attrs = |name: &[u8]| -> Option<String> {
+                    for attr in e.attributes().flatten() {
+                        if attr.key.as_ref() == name {
+                            return attr.unescape_value().ok().map(|v| v.into_owned());
+                        }
+                    }
+                    None
+                };
+                match local_name(e.name().as_ref()) {
+                    b"pageMargins" => {
+                        let num = |name: &[u8], fallback: f64| -> f64 {
+                            attrs(name)
+                                .and_then(|v| v.parse::<f64>().ok())
+                                .unwrap_or(fallback)
+                        };
+                        margins = Some(XlsxPageMargins {
+                            left: num(b"left", 0.7),
+                            right: num(b"right", 0.7),
+                            top: num(b"top", 0.75),
+                            bottom: num(b"bottom", 0.75),
+                            header: num(b"header", 0.3),
+                            footer: num(b"footer", 0.3),
+                        });
+                    }
+                    b"pageSetup" => {
+                        saw_page_setup = true;
+                        orientation = attrs(b"orientation");
+                        paper_code = attrs(b"paperSize").and_then(|v| v.parse::<u32>().ok());
+                        scale = attrs(b"scale").and_then(|v| v.parse::<u32>().ok());
+                        fit_width = attrs(b"fitToWidth").and_then(|v| v.parse::<u32>().ok());
+                        fit_height = attrs(b"fitToHeight").and_then(|v| v.parse::<u32>().ok());
+                    }
+                    b"pageSetUpPr" => {
+                        if attrs(b"fitToPage").as_deref() == Some("1") {
+                            fit_to_page = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(_) => break,
+            _ => {}
+        }
+    }
+    if margins.is_none()
+        && !saw_page_setup
+        && orientation.is_none()
+        && paper_code.is_none()
+        && !fit_to_page
+    {
+        return None;
+    }
+    let fit_mode = if fit_to_page || fit_width.is_some() || fit_height.is_some() {
+        match (fit_width.unwrap_or(1), fit_height.unwrap_or(1)) {
+            (1, 0) => Some("fit_width".to_string()),
+            (0, 1) => Some("fit_height".to_string()),
+            (1, 1) => Some("fit_one".to_string()),
+            _ => Some("auto".to_string()),
+        }
+    } else if saw_page_setup {
+        Some("auto".to_string())
+    } else {
+        None
+    };
+    let margin_label = margins
+        .as_ref()
+        .map(|m| {
+            let near = |value: f64, target: f64| (value - target).abs() < 0.06;
+            if near(m.left, 0.25) && near(m.right, 0.25) {
+                "narrow"
+            } else if near(m.left, 1.0) && near(m.right, 1.0) {
+                "wide"
+            } else {
+                "normal"
+            }
+        })
+        .unwrap_or("normal")
+        .to_string();
+    Some(crate::doc::native_xlsx::XlsxPageSetup {
+        orientation,
+        paper_size: paper_code.and_then(page_setup_paper_name).map(str::to_string),
+        margin: Some(margin_label),
+        fit_to_page: fit_mode,
+        print_area: None,
+        margins,
+        paper_size_code: paper_code,
+        scale,
+        fit_to_width: fit_width,
+        fit_to_height: fit_height,
+    })
 }

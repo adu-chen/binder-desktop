@@ -4,7 +4,7 @@ import { registerUiCommandHandler } from "../../services/uiCommandRegistry";
 import { registerExpandedFoldersProvider } from "../../services/uiSnapshot";
 import { loadDocs, createDoc, createFolder, renameDoc, deleteDoc, deleteFolder, searchDocs, type SearchHitDto } from "../../services/wsService";
 import { discardDocumentSession, discardDocumentSessionsUnder, openDocument } from "../../services/edService";
-import { createBlankXlsx } from "../../services/xlsxService";
+import { createBlankXlsx, listXlsxProposalCounts } from "../../services/xlsxService";
 import { clearDocxV2Session } from "../../docxEngine/v2SessionStore";
 import { isNativeDraftablePreview, nativeDraftPath, openNativeDraft } from "../../services/edDraft";
 import { createBlankPptx } from "../../services/docServicePptx";
@@ -273,10 +273,37 @@ export function FileTree({
     return { dirty, editable, files, folders: folders.size };
   }, [docs, sessions, externalSessionVersion]);
 
+  // `.xlsx` AI 提案独立于文档级 DE 队列：按路径轮询/事件刷新计数，切走标签也能发现。
+  const [xlsxProposalCounts, setXlsxProposalCounts] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => {
+      void listXlsxProposalCounts()
+        .then((counts) => {
+          if (alive) setXlsxProposalCounts(counts);
+        })
+        .catch(() => {
+          if (alive) setXlsxProposalCounts({});
+        });
+    };
+    refresh();
+    const onChanged = () => refresh();
+    window.addEventListener("binder:xlsx-proposals-changed", onChanged);
+    return () => {
+      alive = false;
+      window.removeEventListener("binder:xlsx-proposals-changed", onChanged);
+    };
+  }, []);
+
   // 投影每个文档会话（含无头逻辑态、外部宿主）与纯后台 pending diff 的真实态到对应节点（优先级 pending > dirty；X-FORBID-007）。
   const { stateOverride, pendingCount } = useMemo(() => {
     const override: Record<string, FileNodeState> = {};
     const counts: Record<string, number> = {};
+    for (const [relPath, count] of Object.entries(xlsxProposalCounts)) {
+      if (count <= 0) continue;
+      counts[relPath] = (counts[relPath] ?? 0) + count;
+      override[relPath] = "pending_diff";
+    }
     for (const d of diffs) {
       if (d.state !== "pending" || !d.relPath) continue;
       counts[d.relPath] = (counts[d.relPath] ?? 0) + 1;
@@ -291,7 +318,7 @@ export function FileTree({
       override[extPath] = "dirty_open";
     }
     return { stateOverride: override, pendingCount: counts };
-  }, [sessions, diffs, externalSessionVersion]);
+  }, [sessions, diffs, externalSessionVersion, xlsxProposalCounts]);
 
   // 全文搜索（ws.search，防抖）：搜索框默认隐藏，点击顶部搜索按钮展开。
   const [searchOpen, setSearchOpen] = useState(false);

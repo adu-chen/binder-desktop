@@ -248,9 +248,15 @@ fn build_registry() -> CommandRegistry {
     reg.register("ed.xlsx_duplicate_sheet");
     reg.register("ed.xlsx_rename_sheet");
     reg.register("ed.xlsx_delete_sheet");
+    reg.register("ed.xlsx_sort_range");
+    reg.register("ed.xlsx_recalculate_session");
+    reg.register("ed.xlsx_replace_all");
+    reg.register("ed.xlsx_export_csv");
+    reg.register("ed.xlsx_remove_duplicates");
     reg.register("de.xlsx_list_proposals");
     reg.register("de.xlsx_accept_proposal");
     reg.register("de.xlsx_reject_proposal");
+    reg.register("de.xlsx_pending_proposal_counts");
     reg.register("doc.open_ooxml_package");
     reg.register("doc.restore_edit_media");
     reg.register("doc.import_project_image");
@@ -443,9 +449,15 @@ fn dispatch(
             "ed.xlsx_duplicate_sheet" => route_xlsx_duplicate_sheet(&request, &state),
             "ed.xlsx_rename_sheet" => route_xlsx_rename_sheet(&request, &state),
             "ed.xlsx_delete_sheet" => route_xlsx_delete_sheet(&request, &state),
+            "ed.xlsx_sort_range" => route_xlsx_sort_range(&request, &state),
+            "ed.xlsx_recalculate_session" => route_xlsx_recalculate_session(&request, &state),
+            "ed.xlsx_replace_all" => route_xlsx_replace_all(&request, &state),
+            "ed.xlsx_export_csv" => route_xlsx_export_csv(&request, &state),
+            "ed.xlsx_remove_duplicates" => route_xlsx_remove_duplicates(&request, &state),
             "de.xlsx_list_proposals" => route_xlsx_list_proposals(&request, &state),
             "de.xlsx_accept_proposal" => route_xlsx_accept_proposal(&request, &state),
             "de.xlsx_reject_proposal" => route_xlsx_reject_proposal(&request, &state),
+            "de.xlsx_pending_proposal_counts" => route_xlsx_pending_proposal_counts(&request, &state),
             "doc.open_ooxml_package" => route_open_ooxml_package(&request, &state, &app),
             "doc.restore_edit_media" => route_restore_edit_media(&request, &state, &app),
             "doc.import_project_image" => route_import_project_image(&request, &state, &app),

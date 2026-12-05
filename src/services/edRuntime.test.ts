@@ -1623,9 +1623,7 @@ describe("DOCX 2.0 Block ID 跨会话继承（w14:paraId + customXml/binder-anch
     const {
       clearAllXlsxV2Sessions,
       getXlsxV2Session,
-      parseXlsxWorkbook,
-      setXlsxV2BaseSession,
-      updateXlsxCellOverride,
+      syncXlsxRustSession,
     } = await import("../xlsxEngine");
 
     const registered = listSessionAdapters();
@@ -1664,12 +1662,6 @@ describe("DOCX 2.0 Block ID 跨会话继承（w14:paraId + customXml/binder-anch
     pptxZip.file("ppt/slides/slide1.xml", `${xmlDecl}<p:sld xmlns:a="${nsA}" xmlns:r="${nsR}" xmlns:p="${nsP}"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr><p:sp><p:nvSpPr><p:cNvPr id="2" name="标题"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1000000" cy="500000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>旧标题</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`);
     const pptxBytes = await pptxZip.generateAsync({ type: "uint8array" });
 
-    const xlsxZip = new JSZip();
-    xlsxZip.file("xl/workbook.xml", `${xmlDecl}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${nsR}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`);
-    xlsxZip.file("xl/_rels/workbook.xml.rels", `${xmlDecl}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`);
-    xlsxZip.file("xl/worksheets/sheet1.xml", `${xmlDecl}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>10</v></c></row></sheetData></worksheet>`);
-    const xlsxBytes = await xlsxZip.generateAsync({ type: "uint8array" });
-
     clearAllPptxV2Sessions();
     clearAllXlsxV2Sessions();
     tabsStore.reset();
@@ -1680,12 +1672,40 @@ describe("DOCX 2.0 Block ID 跨会话继承（w14:paraId + customXml/binder-anch
     const pptxPath = "slides/deck.draft.pptx";
     const xlsxPath = "sheets/budget.draft.xlsx";
     const parsedDeck = await openPptxForPreview(pptxBytes);
-    const parsedWb = await parseXlsxWorkbook(xlsxBytes);
     const pptxEntry = setPptxV2BaseSession(pptxPath, pptxBytes, "p1", parsedDeck);
     pptxEntry.rustSessionId = "rust-pptx-1";
-    setXlsxV2BaseSession(xlsxPath, xlsxBytes, "x1", parsedWb);
+    // P2-2：BXlsx 已是权威 Rust 会话，测试不再构造前端解析工作簿。
+    const xlsxSnapshot = (dirty: boolean, revision: number) => ({
+      sessionId: "rust-xlsx-1",
+      generation: 1,
+      workspaceId: "w1",
+      artifactId: "artifact-xlsx",
+      relPath: xlsxPath,
+      revision,
+      persistedRevision: dirty ? revision - 1 : revision,
+      dirty,
+      canUndo: true,
+      canRedo: false,
+      diskBaselineSha256: "x1",
+      overview: {
+        date1904: false,
+        workbookProtected: false,
+        sha256: "x1",
+        sheets: [
+          {
+            sheetId: "1",
+            name: "Sheet1",
+            partPath: "xl/worksheets/sheet1.xml",
+            rowCount: 1,
+            colCount: 1,
+            protected: false,
+            merges: [],
+          },
+        ],
+      },
+    });
+    syncXlsxRustSession(xlsxPath, xlsxSnapshot(true, 1));
     updatePptxElementTextOverride(pptxPath, parsedDeck.deck.slides[0]!.path, parsedDeck.deck.slides[0]!.elements[0]!.id, "新标题");
-    updateXlsxCellOverride(xlsxPath, "xl/worksheets/sheet1.xml", "A1", "99");
 
     tabsStore.openDoc(pptxPath);
     tabsStore.openDoc(xlsxPath);
@@ -1706,9 +1726,11 @@ describe("DOCX 2.0 Block ID 跨会话继承（w14:paraId + customXml/binder-anch
     pptxB64 = btoa(pptxB64);
     invokeMock.mockImplementation((_command, args) => {
       const request = (args as { request: { command: string; params?: { relPath?: string; sessionId?: string } } }).request;
-      if (request.command === "doc.save_ooxml_package") {
+      if (request.command === "ed.xlsx_save_session") {
         savedPaths.push(String(request.params?.relPath ?? ""));
-        return Promise.resolve(ok({ baseline: "saved-next" }));
+        return Promise.resolve(
+          ok({ session: xlsxSnapshot(false, 1), saved: { sha256: "x2", bytesWritten: 1 } }),
+        );
       }
       if (request.command === "doc.pptx_save_session") {
         savedPaths.push(pptxPath);
@@ -1747,19 +1769,28 @@ describe("DOCX 2.0 Block ID 跨会话继承（w14:paraId + customXml/binder-anch
         notifications += 1;
       });
       const v0 = getExternalSessionVersion();
-      setXlsxV2BaseSession(xlsxPath, xlsxBytes, "x2", parsedWb);
-      updateXlsxCellOverride(xlsxPath, "xl/worksheets/sheet1.xml", "A1", "777");
+      syncXlsxRustSession(xlsxPath, xlsxSnapshot(true, 2));
       expect(getExternalSessionVersion()).toBeGreaterThan(v0);
-      expect(notifications).toBeGreaterThanOrEqual(2);
+      // 单次权威会话同步应触发订阅通知（原两个前端 mutator 已随 legacy 引擎删除）。
+      expect(notifications).toBeGreaterThanOrEqual(1);
       expect(hasUnsavedOrPendingWork()).toBe(true);
 
       let saveCalls = 0;
       invokeMock.mockImplementation((_command, args) => {
         const request = (args as { request: { command: string } }).request;
-        if (request.command === "doc.save_ooxml_package") {
+        if (request.command === "ed.xlsx_save_session") {
           saveCalls += 1;
           return new Promise((resolve) =>
-            setTimeout(() => resolve(ok({ baseline: "x3" })), 20),
+            setTimeout(
+              () =>
+                resolve(
+                  ok({
+                    session: xlsxSnapshot(false, 2),
+                    saved: { sha256: "x3", bytesWritten: 1 },
+                  }),
+                ),
+              20,
+            ),
           );
         }
         return Promise.resolve(ok({}));

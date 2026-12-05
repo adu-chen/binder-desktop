@@ -360,15 +360,179 @@ pub(crate) fn route_xlsx_open_session(
 ) -> Result<serde_json::Value, IpcError> {
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
     let force_reload = bool_param(request, "forceReload", false);
+    let discard_unsaved = bool_param(request, "discardUnsaved", false);
     let ws = active_ws(state)?;
     let snap = crate::ed::xlsx_session::open_or_get_session(
         std::path::Path::new(&ws.root_path),
         &ws.workspace_id,
         &rel_path,
         force_reload,
+        discard_unsaved,
     )?;
     serde_json::to_value(snap).map_err(|e| {
         IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化会话失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_sort_range`：在权威会话内按范围排序（BR-ED-DATA-011）。
+///
+/// 排序以「磁盘基线 + 未保存增量」为唯一真值，不依赖前端 tile 快照；
+/// 正/逆补丁同批构造，整次排序作为单条 journal 事务支持一步撤销。
+pub(crate) fn route_xlsx_sort_range(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let sheet_id = str_param(request, "sheetId", "ED_XLSX_SHEET_ID_REQUIRED")?;
+    let range_value = request.params.get("range").cloned().ok_or_else(|| {
+        IpcError::new(
+            "ED_XLSX_SORT_RANGE_REQUIRED",
+            "缺少排序范围 range",
+            false,
+            false,
+        )
+    })?;
+    let range: crate::ed::xlsx_session::XlsxSortRange =
+        serde_json::from_value(range_value).map_err(|e| {
+            IpcError::new(
+                "ED_XLSX_SORT_RANGE_INVALID",
+                &format!("排序范围 range 解析失败: {e}"),
+                false,
+                false,
+            )
+        })?;
+    let keys_value = request
+        .params
+        .get("keys")
+        .cloned()
+        .unwrap_or(serde_json::Value::Array(Vec::new()));
+    let keys: Vec<crate::ed::xlsx_session::XlsxSortKey> =
+        serde_json::from_value(keys_value).map_err(|e| {
+            IpcError::new(
+                "ED_XLSX_SORT_KEYS_INVALID",
+                &format!("排序键 keys 解析失败: {e}"),
+                false,
+                false,
+            )
+        })?;
+    let has_header = bool_param(request, "hasHeader", false);
+    let ws = active_ws(state)?;
+    let res = crate::ed::xlsx_session::sort_range_in_session(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        &sheet_id,
+        range,
+        &keys,
+        has_header,
+    )?;
+    serde_json::to_value(res).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化排序结果失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_replace_all`：以权威会话全表为范围执行大小写不敏感替换（单事务可撤销）。
+pub(crate) fn route_xlsx_replace_all(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let sheet_id = str_param(request, "sheetId", "ED_XLSX_SHEET_ID_REQUIRED")?;
+    let query = str_param(request, "query", "ED_XLSX_REPLACE_QUERY_REQUIRED")?;
+    let replacement = request
+        .params
+        .get("replacement")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let ws = active_ws(state)?;
+    let res = crate::ed::xlsx_session::replace_all_in_session(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        &sheet_id,
+        &query,
+        replacement,
+    )?;
+    serde_json::to_value(res).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化替换结果失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_remove_duplicates`：全表去重并按 Excel 语义上移后续行（单事务可撤销）。
+pub(crate) fn route_xlsx_remove_duplicates(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let sheet_id = str_param(request, "sheetId", "ED_XLSX_SHEET_ID_REQUIRED")?;
+    let range_value = request.params.get("range").cloned().ok_or_else(|| {
+        IpcError::new(
+            "ED_XLSX_DEDUPE_RANGE_REQUIRED",
+            "缺少去重范围 range",
+            false,
+            false,
+        )
+    })?;
+    let range: crate::ed::xlsx_session::XlsxSortRange =
+        serde_json::from_value(range_value).map_err(|e| {
+            IpcError::new(
+                "ED_XLSX_DEDUPE_RANGE_INVALID",
+                &format!("去重范围 range 解析失败: {e}"),
+                false,
+                false,
+            )
+        })?;
+    let has_header = bool_param(request, "hasHeader", false);
+    let ws = active_ws(state)?;
+    let res = crate::ed::xlsx_session::remove_duplicates_in_session(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        &sheet_id,
+        range.start_row,
+        range.end_row,
+        range.start_col,
+        range.end_col,
+        has_header,
+    )?;
+    serde_json::to_value(res).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化去重结果失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_export_csv`：导出整张工作表的权威数据为 CSV。
+pub(crate) fn route_xlsx_export_csv(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let sheet_id = str_param(request, "sheetId", "ED_XLSX_SHEET_ID_REQUIRED")?;
+    let ws = active_ws(state)?;
+    let res = crate::ed::xlsx_session::export_sheet_csv(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        &sheet_id,
+    )?;
+    serde_json::to_value(res).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化 CSV 结果失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_recalculate_session`：内存级重算，保留 overlay/journal/revision/dirty（BR-ED-DATA-011）。
+pub(crate) fn route_xlsx_recalculate_session(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let ws = active_ws(state)?;
+    let res = crate::ed::xlsx_session::recalculate_session(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+    )?;
+    serde_json::to_value(res).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化重算结果失败: {e}"), false, false)
     })
 }
 
@@ -715,6 +879,10 @@ pub(crate) fn route_xlsx_set_layout(
         .params
         .get("charts")
         .and_then(|v| serde_json::from_value(v.clone()).ok());
+    let page_setup: Option<crate::doc::native_xlsx::XlsxPageSetup> = request
+        .params
+        .get("pageSetup")
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
     let ws = active_ws(state)?;
     let snap = crate::ed::xlsx_session::commit_layout_update(
         &ws.workspace_id,
@@ -731,6 +899,7 @@ pub(crate) fn route_xlsx_set_layout(
         data_validations,
         conditional_formats,
         charts,
+        page_setup,
     )?;
     serde_json::to_value(snap).map_err(|e| {
         IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化布局结果失败: {e}"), false, false)

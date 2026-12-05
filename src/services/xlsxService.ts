@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { CSSProperties } from "react";
 
 /**
  * 标准 XLSX 工作簿前端 IPC 服务（ED-EDIT / DE-DIFF / WS-MANAGE · BR-ED-DATA-011 / BR-WS-DATA-004 / BR-DE-DATA-004）。
@@ -103,6 +102,17 @@ export interface XlsxChartDef {
   showGridlines?: boolean;
   transpose?: boolean;
   paletteIdx?: number;
+  readOnly?: boolean;
+  external?: boolean;
+  seriesNames?: string[];
+}
+
+export interface XlsxPageSetup {
+  orientation?: "portrait" | "landscape";
+  paperSize?: "A4" | "A3" | "A5" | "B5" | "Letter";
+  margin?: "normal" | "narrow" | "wide";
+  fitToPage?: "auto" | "fit_width" | "fit_height" | "fit_one";
+  printArea?: string;
 }
 
 export interface XlsxSheetMeta {
@@ -124,6 +134,16 @@ export interface XlsxSheetMeta {
   dataValidations?: Array<{ sqref: string; options: string[] }>;
   conditionalFormats?: XlsxConditionalFormatDef[];
   charts?: XlsxChartDef[];
+  pageSetup?: XlsxPageSetup;
+  pivotTables?: XlsxPivotTableMeta[];
+}
+
+export interface XlsxPivotTableMeta {
+  name: string;
+  locationRef: string;
+  rowFieldCount?: number;
+  colFieldCount?: number;
+  valueFields?: string[];
 }
 
 export interface XlsxWorkbookOverview {
@@ -292,13 +312,135 @@ export async function createXlsxCopy(
  * type:     API
  * chain:    ED-EDIT
  * rules:    BR-ED-DATA-011
- * boundary: in=EditableXlsxRelPathAndForceReloadFlag | out=AuthoritativeRustXlsxSessionSnapshot | effect=ipc | does_not=createLocalDuplicateSession
+ * boundary: in=EditableXlsxRelPathForceReloadAndDiscardUnsavedFlags | out=AuthoritativeRustXlsxSessionSnapshot | effect=ipc | does_not=createLocalDuplicateSessionOrDropDirtySessionWithoutExplicitDiscard
  */
 export async function openXlsxSession(
   relPath: string,
   forceReload = false,
+  discardUnsaved = false,
 ): Promise<XlsxSessionSnapshot> {
-  return callCommand<XlsxSessionSnapshot>("ed.xlsx_open_session", { relPath, forceReload });
+  return callCommand<XlsxSessionSnapshot>("ed.xlsx_open_session", {
+    relPath,
+    forceReload,
+    discardUnsaved,
+  });
+}
+
+export interface XlsxSortKey {
+  /** 相对排序范围起始列的 0-based 列偏移。 */
+  colOffset: number;
+  ascending: boolean;
+}
+
+export interface XlsxSortRangeClause {
+  startRow: number;
+  endRow: number;
+  startCol: number;
+  endCol: number;
+}
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-323
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=EditableXlsxRelPathSheetIdSortRangeKeysAndHeaderFlag | out=AuthoritativeXlsxMutationResultFromSessionSort | effect=ipc | does_not=sortFromFrontendTileSnapshotOrWriteDisk
+ */
+/** 在 Rust 权威会话内排序（数据源 = 磁盘基线 + 未保存增量，与前端 tile 加载无关）。 */
+export async function sortXlsxRange(params: {
+  relPath: string;
+  sheetId: string;
+  range: XlsxSortRangeClause;
+  keys: XlsxSortKey[];
+  hasHeader: boolean;
+}): Promise<XlsxMutationResult> {
+  return callCommand<XlsxMutationResult>("ed.xlsx_sort_range", params);
+}
+
+export interface XlsxDuplicateRemovalResult {
+  mutation: XlsxMutationResult;
+  removed: number;
+  kept: number;
+  hasHeader: boolean;
+}
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-335
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=EditableXlsxRelPathSheetIdRangeAndHeaderFlag | out=XlsxDuplicateRemovalResultWithShiftedRows | effect=ipc | does_not=limitToLoadedViewport
+ */
+/** 全表去重：删除重复行并上移后续行，单事务可撤销。 */
+export async function removeDuplicatesXlsxSession(params: {
+  relPath: string;
+  sheetId: string;
+  range: XlsxSortRangeClause;
+  hasHeader: boolean;
+}): Promise<XlsxDuplicateRemovalResult> {
+  return callCommand<XlsxDuplicateRemovalResult>("ed.xlsx_remove_duplicates", params);
+}
+
+export interface XlsxCsvExportResult {
+  csv: string;
+  rows: number;
+  cols: number;
+  truncated: boolean;
+}
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-333
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=EditableXlsxRelPathSheetIdQueryAndReplacement | out=AuthoritativeXlsxMutationResultFromFullSheetReplace | effect=ipc | does_not=limitToLoadedViewport
+ */
+/** 全表大小写不敏感替换（权威会话范围，单事务可撤销）。 */
+export async function replaceAllXlsxSession(params: {
+  relPath: string;
+  sheetId: string;
+  query: string;
+  replacement: string;
+}): Promise<XlsxMutationResult> {
+  return callCommand<XlsxMutationResult>("ed.xlsx_replace_all", params);
+}
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-334
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=EditableXlsxRelPathAndSheetId | out=FullSheetCsvExportResult | effect=ipc | does_not=limitToLoadedViewportOrMutateSession
+ */
+/** 导出整张工作表为 CSV（权威会话范围）。 */
+export async function exportXlsxCsv(relPath: string, sheetId: string): Promise<XlsxCsvExportResult> {
+  return callCommand<XlsxCsvExportResult>("ed.xlsx_export_csv", { relPath, sheetId });
+}
+
+export interface XlsxRecalculateResult {
+  session: XlsxSessionSnapshot;
+  scannedSheets: number;
+  verifiedFormulas: number;
+  unsupportedFormulas: number;
+  errorFormulas: number;
+  truncated: boolean;
+}
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-324
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=EditableXlsxRelPath | out=XlsxRecalculateResultWithPreservedJournalOverlayAndDirtyState | effect=ipc | does_not=dropUnsavedEditsOrReloadFromDisk
+ */
+/** 内存级重算：保留未保存增量、撤销栈与脏态，仅重新执行公式求值并报告规模。 */
+export async function recalculateXlsxSession(relPath: string): Promise<XlsxRecalculateResult> {
+  return callCommand<XlsxRecalculateResult>("ed.xlsx_recalculate_session", { relPath });
 }
 
 export async function readXlsxSessionRange(params: {
@@ -449,6 +591,7 @@ export async function setXlsxLayout(params: {
   dataValidations?: Array<{ sqref: string; options: string[] }>;
   conditionalFormats?: XlsxConditionalFormatDef[];
   charts?: XlsxChartDef[];
+  pageSetup?: XlsxPageSetup;
 }): Promise<XlsxSessionSnapshot> {
   return callCommand<XlsxSessionSnapshot>("ed.xlsx_set_layout", params);
 }
@@ -524,6 +667,23 @@ export async function rejectXlsxProposal(planId: string): Promise<XlsxAdjudicati
   return callCommand<XlsxAdjudicationResult>("de.xlsx_reject_proposal", { planId });
 }
 
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-004-API-DE-DE-DIFF-304
+ * type:     API
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-004
+ * boundary: in=WorkspaceScopeOnly | out=PendingXlsxProposalCountByRelPath | effect=ipc | does_not=mutateProposalOrSession
+ */
+/** 全工作区待裁决工作簿提案计数（`relPath -> count`），供侧边栏徽标。 */
+export async function listXlsxProposalCounts(): Promise<Record<string, number>> {
+  const res = await callCommand<{ counts: Record<string, number> }>(
+    "de.xlsx_pending_proposal_counts",
+    {},
+  );
+  return res.counts ?? {};
+}
+
 /** 0-based 列索引转 A1 列名（0 -> A, 25 -> Z, 26 -> AA）。 */
 export function colIndexToLetters0(col: number): string {
   let n = col + 1;
@@ -559,90 +719,6 @@ export function cellToEditText(cell: XlsxCell | undefined): string {
     case "error":
       return cell.value.value;
   }
-}
-
-/** 依据 `XlsxStyleDef.numFmt` / `numFmtId` 格式化数值展示。 */
-export function formatNumberWithStyle(num: number, style?: XlsxStyleDef): string {
-  if (!Number.isFinite(num)) return String(num);
-  const fmt = style?.numFmt ?? "";
-  const id = style?.numFmtId;
-  // 百分比：0% / 0.0% / 0.00% (builtin 9, 10)
-  if (id === 9 || /^0%$/.test(fmt)) {
-    return `${Math.round(num * 100)}%`;
-  }
-  if (id === 10 || /0\.0+%/.test(fmt)) {
-    const dec = (fmt.match(/0\.(0+)%/)?.[1]?.length) ?? 2;
-    return `${(num * 100).toFixed(dec)}%`;
-  }
-  // 货币符号检测（¥ / ￥ / $ / €）
-  const currencyPrefix = fmt.includes("¥") || fmt.includes("￥")
-    ? "¥"
-    : fmt.includes("$")
-      ? "$"
-      : fmt.includes("€")
-        ? "€"
-        : "";
-  // 千分位 / 小数位检测（builtin 2=0.00, 3=#,##0, 4=#,##0.00）
-  const hasComma = id === 3 || id === 4 || fmt.includes("#,##");
-  const decMatch = fmt.match(/\.([0#]+)/);
-  const decimals = decMatch ? decMatch[1].length : id === 2 || id === 4 ? 2 : id === 3 ? 0 : undefined;
-  if (hasComma || currencyPrefix || decimals !== undefined) {
-    const formatted = num.toLocaleString("zh-CN", {
-      useGrouping: hasComma,
-      minimumFractionDigits: decimals ?? 0,
-      maximumFractionDigits: decimals ?? 4,
-    });
-    return `${currencyPrefix}${formatted}`;
-  }
-  return String(num);
-}
-
-/** 计算单元格在网格中的最终展示文本（公式优先显示 W4 验证值或缓存值）。 */
-export function formatCellDisplay(cell: XlsxCell | undefined, style?: XlsxStyleDef): string {
-  if (!cell) return "";
-  if (cell.formula && cell.cacheState === "needs_recalc" && cell.value.kind === "empty") {
-    return `=${cell.formula}`;
-  }
-  switch (cell.value.kind) {
-    case "empty":
-      return cell.formula ? `=${cell.formula}` : "";
-    case "text":
-      return cell.value.value;
-    case "number":
-      return formatNumberWithStyle(cell.value.value, style);
-    case "bool":
-      return cell.value.value ? "TRUE" : "FALSE";
-    case "error":
-      return cell.value.value;
-  }
-}
-
-/** 将 `XlsxStyleDef` 映射为网格单元格 CSSProperties。 */
-export function styleDefToCss(style?: XlsxStyleDef): CSSProperties {
-  if (!style) return {};
-  const css: CSSProperties = {};
-  if (style.fontFamily) css.fontFamily = style.fontFamily;
-  if (style.fontSize) css.fontSize = `${Math.max(10, Math.min(28, Math.round(style.fontSize * 1.25)))}px`;
-  if (style.bold) css.fontWeight = 600;
-  if (style.italic) css.fontStyle = "italic";
-  if (style.textColor) css.color = style.textColor;
-  if (style.bgColor) css.backgroundColor = style.bgColor;
-  if (style.hAlign === "center" || style.hAlign === "right" || style.hAlign === "left") {
-    css.textAlign = style.hAlign;
-  }
-  if (style.vAlign === "top") css.verticalAlign = "top";
-  else if (style.vAlign === "bottom") css.verticalAlign = "bottom";
-  else if (style.vAlign === "center") css.verticalAlign = "middle";
-  if (style.wrapText) {
-    css.whiteSpace = "pre-wrap";
-    css.wordBreak = "break-word";
-  }
-  const b = "1px solid #9ca3af";
-  if (style.borderTop) css.borderTop = b;
-  if (style.borderRight) css.borderRight = b;
-  if (style.borderBottom) css.borderBottom = b;
-  if (style.borderLeft) css.borderLeft = b;
-  return css;
 }
 
 /**

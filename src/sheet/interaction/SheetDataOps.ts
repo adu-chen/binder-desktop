@@ -1,121 +1,100 @@
 import {
   cellToEditText,
   normalizeRawInputToPatch,
-  type XlsxCell,
   type XlsxCellPatch,
 } from "../../services/xlsxService";
 import type { GridRange, LayoutIndex } from "../model/LayoutIndex";
 import type { SheetDataModel } from "../model/TileCache";
 
 /**
- * M5 · 电子表格数据操作引擎（排序 / 自动筛选 / 查找替换 / CSV 导出）。
- * 所有写操作均生成单一原子 `XlsxCellPatch[]` 批次，经 Rust `ed.xlsx_commit_tx` 提交并支持一步 `⌘Z` 撤销。
+ * M5 · 电子表格数据操作引擎（排序目标解析 / 自动筛选 / 查找替换 / CSV 导出）。
+ *
+ * 排序已下沉到 Rust 权威会话（`ed.xlsx_sort_range`）：本模块只负责确定排序范围与表头，
+ * **不再读取前端 TileCache 生成任何补丁**，从根本上消除「未加载 tile 被当成空值清空」的风险。
+ * 其余批量操作仍使用前端缓存，执行前必须通过 `isRangeTilesLoaded` 守卫。
  */
 
-function compareCells(a: XlsxCell | undefined, b: XlsxCell | undefined, ascending: boolean): number {
-  const aEmpty = !a || a.value.kind === "empty";
-  const bEmpty = !b || b.value.kind === "empty";
-  // 空单元格在升序和降序时始终排在末尾（Excel 标准行为）
-  if (aEmpty && bEmpty) return 0;
-  if (aEmpty) return 1;
-  if (bEmpty) return -1;
-
-  let cmp = 0;
-  if (a.value.kind === "number" && b.value.kind === "number") {
-    cmp = a.value.value - b.value.value;
-  } else {
-    const ta = cellToEditText(a);
-    const tb = cellToEditText(b);
-    cmp = ta.localeCompare(tb, "zh-CN", { numeric: true, sensitivity: "base" });
-  }
-  return ascending ? cmp : -cmp;
+export interface SortTarget {
+  range: GridRange;
+  hasHeader: boolean;
 }
 
 /**
- * 对目标选区（或当前单元格所在的连续数据表）按 `keyCol` 执行升序/降序排序。
- * 若首行为表头（文本为主而次行含数值），自动保留首行表头不动。
+ * 解析排序目标：
+ * - 多格选区（含 ⌘A 全选）原样作为排序范围，由后端按「磁盘基线 + 未保存增量」排序；
+ * - 单格选区沿用「连续数据块 + 表头」自动探测，仅用于确定范围，不再读取/生成任何清除补丁。
  */
-export function buildSortRangePatches(
-  sheetId: string,
+export function resolveSortTarget(
   data: SheetDataModel,
   layout: LayoutIndex,
   selection: GridRange,
   keyCol: number,
-  ascending: boolean,
-): { patches: XlsxCellPatch[]; sortedRange: GridRange } {
+): SortTarget {
   let { startRow, endRow, startCol, endCol } = selection;
 
-  // 若仅选中单格，自动探测所在连续数据块
-  if (startRow === endRow && startCol === endCol) {
-    let r0 = startRow;
-    let r1 = startRow;
-    let c0 = startCol;
-    let c1 = startCol;
-    while (r0 > 0 && hasAnyDataInRow(data, r0 - 1, Math.max(0, c0 - 1), Math.min(layout.colCount - 1, c1 + 10))) {
-      r0 -= 1;
-    }
-    while (
-      r1 + 1 < layout.rowCount &&
-      hasAnyDataInRow(data, r1 + 1, Math.max(0, c0 - 1), Math.min(layout.colCount - 1, c1 + 10))
-    ) {
-      r1 += 1;
-    }
-    while (c0 > 0 && hasAnyDataInCol(data, c0 - 1, r0, r1)) c0 -= 1;
-    while (c1 + 1 < layout.colCount && hasAnyDataInCol(data, c1 + 1, r0, r1)) c1 += 1;
-    startRow = r0;
-    endRow = r1;
-    startCol = c0;
-    endCol = c1;
+  if (startRow !== endRow || startCol !== endCol) {
+    return { range: { startRow, endRow, startCol, endCol }, hasHeader: false };
+  }
 
-    // 探测首行是否为表头（首行关键格为文本，次行关键格为数字）
-    if (endRow > startRow) {
-      const topCell = data.getCell(startRow, keyCol);
-      const nextCell = data.getCell(startRow + 1, keyCol);
-      if (topCell?.value.kind === "text" && nextCell?.value.kind === "number") {
-        startRow += 1;
-      }
+  let r0 = startRow;
+  let r1 = startRow;
+  let c0 = startCol;
+  let c1 = startCol;
+  while (r0 > 0 && hasAnyDataInRow(data, r0 - 1, Math.max(0, c0 - 1), Math.min(layout.colCount - 1, c1 + 10))) {
+    r0 -= 1;
+  }
+  while (
+    r1 + 1 < layout.rowCount &&
+    hasAnyDataInRow(data, r1 + 1, Math.max(0, c0 - 1), Math.min(layout.colCount - 1, c1 + 10))
+  ) {
+    r1 += 1;
+  }
+  while (c0 > 0 && hasAnyDataInCol(data, c0 - 1, r0, r1)) c0 -= 1;
+  while (c1 + 1 < layout.colCount && hasAnyDataInCol(data, c1 + 1, r0, r1)) c1 += 1;
+  startRow = r0;
+  endRow = r1;
+  startCol = c0;
+  endCol = c1;
+
+  // 探测首行是否为表头（首行关键格为文本，次行关键格为数字），表头行不参与排序。
+  let hasHeader = false;
+  if (endRow > startRow) {
+    const topCell = data.getCell(startRow, keyCol);
+    const nextCell = data.getCell(startRow + 1, keyCol);
+    if (topCell?.value.kind === "text" && nextCell?.value.kind === "number") {
+      hasHeader = true;
     }
   }
 
-  if (endRow <= startRow) {
-    return { patches: [], sortedRange: { startRow, endRow, startCol, endCol } };
-  }
+  return { range: { startRow, endRow, startCol, endCol }, hasHeader };
+}
 
-  const rowIndices: number[] = [];
-  for (let r = startRow; r <= endRow; r += 1) rowIndices.push(r);
-
-  const sortedIndices = [...rowIndices].sort((ra, rb) =>
-    compareCells(data.getCell(ra, keyCol), data.getCell(rb, keyCol), ascending),
-  );
-
-  // 快照原行数据再写入目标行
-  const patches: XlsxCellPatch[] = [];
-  for (let i = 0; i < rowIndices.length; i += 1) {
-    const destRow = rowIndices[i]!;
-    const srcRow = sortedIndices[i]!;
-    if (destRow === srcRow) continue;
-    for (let c = startCol; c <= endCol; c += 1) {
-      if (data.isMergeCoveredNonAnchor(destRow, c)) continue;
-      const srcCell = data.getCell(srcRow, c);
-      if (!srcCell || (srcCell.value.kind === "empty" && !srcCell.formula)) {
-        patches.push({ sheetId, row: destRow, col: c, op: "clear" });
-      } else if (srcCell.formula) {
-        patches.push({
-          sheetId,
-          row: destRow,
-          col: c,
-          op: "set_formula",
-          formula: srcCell.formula.startsWith("=") ? srcCell.formula : `=${srcCell.formula}`,
-        });
-      } else {
-        patches.push({ sheetId, row: destRow, col: c, op: "set_value", value: srcCell.value });
-      }
-      if (srcCell?.styleIndex !== undefined) {
-        patches.push({ sheetId, row: destRow, col: c, op: "set_style", styleIndex: srcCell.styleIndex });
-      }
+/**
+ * 判断矩形范围是否完全落在已加载 tile 内。
+ * 供仍依赖前端缓存的批量操作（全部替换 / 删除重复行 / CSV 导出）在执行前阻断，
+ * 严禁把未加载区域当成空值处理。
+ */
+export function isRangeTilesLoaded(
+  data: SheetDataModel,
+  range: GridRange,
+  tileRows: number,
+  tileCols: number,
+): boolean {
+  if (tileRows <= 0 || tileCols <= 0) return false;
+  const startRow = Math.max(0, range.startRow);
+  const startCol = Math.max(0, range.startCol);
+  const endRow = Math.max(startRow, range.endRow);
+  const endCol = Math.max(startCol, range.endCol);
+  const tr0 = Math.floor(startRow / tileRows);
+  const tr1 = Math.floor(endRow / tileRows);
+  const tc0 = Math.floor(startCol / tileCols);
+  const tc1 = Math.floor(endCol / tileCols);
+  for (let tr = tr0; tr <= tr1; tr += 1) {
+    for (let tc = tc0; tc <= tc1; tc += 1) {
+      if (!data.isTileLoaded(tr, tc)) return false;
     }
   }
-  return { patches, sortedRange: { startRow, endRow, startCol, endCol } };
+  return true;
 }
 
 function hasAnyDataInRow(data: SheetDataModel, row: number, c0: number, c1: number): boolean {

@@ -63,6 +63,8 @@ export interface GridRenderState {
   unsavedCellKeys?: ReadonlySet<string>;
   /** 当前聚焦的未保存改动单元格键 */
   focusedUnsavedCellKey?: string | null;
+  /** 数据透视表只读输出区（绘制虚线边框与角标）。 */
+  pivotRanges?: readonly GridRange[];
 }
 
 const THEME = {
@@ -654,6 +656,41 @@ function paintQuadrant(
         const x = q.offsetX + layout.colLeft(c);
         drawSingleCell(r, c, x, y, cw, rh, false);
       }
+    }
+  }
+
+  // 2.9 数据透视表只读输出区：金色虚线边框 + 角标，提示用户该区域受保护。
+  if (state.pivotRanges && state.pivotRanges.length > 0) {
+    for (const range of state.pivotRanges) {
+      const rect = layout.rangeScreenRect(range, state.scrollLeft, state.scrollTop);
+      const pivotHeaderW = state.showHeaders ? layout.headerWidth : 0;
+      const pivotHeaderH = state.showHeaders ? layout.headerHeight : 0;
+      if (
+        rect.x + rect.width < pivotHeaderW ||
+        rect.y + rect.height < pivotHeaderH ||
+        rect.x > state.viewportWidth ||
+        rect.y > state.viewportHeight
+      ) {
+        continue;
+      }
+      ctx.save();
+      ctx.strokeStyle = "rgba(181, 138, 46, 0.88)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 3]);
+      ctx.strokeRect(rect.x + 0.5, rect.y + 0.5, Math.max(0, rect.width - 1), Math.max(0, rect.height - 1));
+      ctx.setLineDash([]);
+      const label = "透视表";
+      const fontPx = Math.max(9, Math.round(9 * layout.zoom));
+      ctx.font = `600 ${fontPx}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      const badgeW = ctx.measureText(label).width + 8;
+      const badgeH = fontPx + 5;
+      ctx.fillStyle = "rgba(181, 138, 46, 0.94)";
+      ctx.fillRect(rect.x, rect.y, badgeW, badgeH);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillText(label, rect.x + 4, rect.y + badgeH / 2);
+      ctx.restore();
     }
   }
 

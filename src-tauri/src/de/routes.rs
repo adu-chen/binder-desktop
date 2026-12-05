@@ -1225,6 +1225,15 @@ pub(crate) fn route_xlsx_list_proposals(
     })
 }
 
+/// 路由 `de.xlsx_pending_proposal_counts`：全工作区待裁决工作簿提案计数（侧边栏徽标）。
+pub(crate) fn route_xlsx_pending_proposal_counts(
+    _request: &CommandRequest,
+    _state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let counts = crate::de::xlsx_diff::pending_xlsx_proposal_counts();
+    Ok(serde_json::json!({ "counts": counts }))
+}
+
 /// 路由 `de.xlsx_accept_proposal`：显式接受工作簿提案进入会话（仍等待保存落盘，BR-DE-DATA-004）。
 pub(crate) fn route_xlsx_accept_proposal(
     request: &CommandRequest,

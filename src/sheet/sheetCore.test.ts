@@ -16,10 +16,11 @@ import {
 } from "./interaction/SheetInteractionUtils";
 import {
   buildReplaceAllPatches,
-  buildSortRangePatches,
   collectColumnFilterValues,
   computeHiddenRowsForFilters,
   findMatchingCells,
+  isRangeTilesLoaded,
+  resolveSortTarget,
   serializeSheetToCsv,
 } from "./interaction/SheetDataOps";
 import { extractChartSeries } from "../components/ed/sheet/overlays/FloatingChartLayer";
@@ -163,7 +164,7 @@ describe("BXlsx M0-M2 Canvas 表格内核（LayoutIndex / TileCache / NumFmt / F
     );
   });
 
-  it("M5 排序保留表头、自动筛选计算隐藏行、全部替换与 RFC-4180 CSV 导出正确", () => {
+  it("M5 排序目标解析、自动筛选计算隐藏行、全部替换与 RFC-4180 CSV 导出正确", () => {
     const layout = new LayoutIndex({ rowCount: 50, colCount: 10 });
     const model = new SheetDataModel("1");
     model.mergeRangeResult([
@@ -177,18 +178,23 @@ describe("BXlsx M0-M2 Canvas 表格内核（LayoutIndex / TileCache / NumFmt / F
       { row: 3, col: 1, address: "B4", value: { kind: "number", value: 180 } },
     ]);
 
-    // 1. 单格触发按 B 列升序：保留第 0 行表头，50 → 180 → 300
-    const { patches, sortedRange } = buildSortRangePatches(
-      "1",
+    // 1. 排序目标解析：单格按 B 列探测连续数据块并识别表头；实际排序由 Rust
+    //    `ed.xlsx_sort_range` 在「磁盘基线 + 未保存增量」上执行，前端不再生成清除补丁。
+    const target = resolveSortTarget(
       model,
       layout,
-      { startRow: 1, endRow: 1, startCol: 1, endCol: 1 },
+      { startRow: 2, endRow: 2, startCol: 1, endCol: 1 },
       1,
-      true,
     );
-    expect(sortedRange.startRow).toBe(1);
-    expect(sortedRange.endRow).toBe(3);
-    expect(patches.some((p) => p.row === 1 && p.col === 1 && p.op === "set_value" && p.value.kind === "number" && p.value.value === 50)).toBe(true);
+    expect(target.range).toEqual({ startRow: 0, startCol: 0, endRow: 3, endCol: 1 });
+    expect(target.hasHeader).toBe(true);
+    // 显式多格选区原样返回，不依赖本地缓存是否加载完整。
+    expect(
+      resolveSortTarget(model, layout, { startRow: 1, endRow: 3, startCol: 0, endCol: 1 }, 1),
+    ).toEqual({
+      range: { startRow: 1, endRow: 3, startCol: 0, endCol: 1 },
+      hasHeader: false,
+    });
 
     // 2. 自动筛选仅保留「网线」
     const opts = collectColumnFilterValues(model, 3, 0, 0);
@@ -212,7 +218,37 @@ describe("BXlsx M0-M2 Canvas 表格内核（LayoutIndex / TileCache / NumFmt / F
     const csv = serializeSheetToCsv(model, 5, 3);
     expect(csv.startsWith("\uFEFF品名,单价\r\n")).toBe(true);
 
-    // 5. M6 浮动图表数据抽取（自动识别首行表头与类别列）
+    // 5. 增量公式重算回传：applyAffected 直接写入下游公式格的最新值与缓存态，Canvas 立即显示结果。
+    model.applyAffected([
+      {
+        sheetId: "1",
+        row: 4,
+        col: 4,
+        address: "E5",
+        value: { kind: "number", value: 25 },
+        formula: "SUM(A1,5)",
+        cacheState: "verified",
+      },
+    ]);
+    const recalculated = model.getCell(4, 4);
+    expect(recalculated?.value).toEqual({ kind: "number", value: 25 });
+    expect(recalculated?.formula).toBe("SUM(A1,5)");
+    expect(formatCellForCanvas(recalculated, undefined).text).toBe("25");
+
+    // 6. 未加载范围守卫与 tile 失效：前端剩余批量操作必须在范围未加载时被阻断。
+    const tileModel = new SheetDataModel("2");
+    tileModel.mergeRangeResult([
+      { row: 0, col: 0, address: "A1", value: { kind: "text", value: "x" } },
+    ]);
+    const tileRange = { startRow: 0, startCol: 0, endRow: 0, endCol: 0 };
+    expect(isRangeTilesLoaded(tileModel, tileRange, 200, 40)).toBe(false);
+    tileModel.markTileLoaded(0, 0);
+    expect(isRangeTilesLoaded(tileModel, tileRange, 200, 40)).toBe(true);
+    tileModel.invalidateRange(tileRange, 200, 40);
+    expect(isRangeTilesLoaded(tileModel, tileRange, 200, 40)).toBe(false);
+    expect(tileModel.getCell(0, 0)).toBeUndefined();
+
+    // 7. M6 浮动图表数据抽取（自动识别首行表头与类别列）
     const chart = extractChartSeries(model, { startRow: 0, endRow: 3, startCol: 0, endCol: 1 });
     expect(chart.seriesNames).toEqual(["单价"]);
     expect(chart.labels).toEqual(["服务器", "网线", "交换机"]);

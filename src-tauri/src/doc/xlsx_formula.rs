@@ -6,7 +6,9 @@
 //! - 明确区分 `Verified(value)`、`Error(#DIV/0! / #VALUE! / #REF! / #N/A / #NUM! / #CYCLE!)` 与 `Unsupported(reason)`；
 //! - 跨表引用（`Sheet2!A1`）与未实现函数一律诚实返回 `Unsupported`，严禁伪造 `Verified`。
 
-use crate::doc::native_xlsx::{parse_a1, FormulaCacheState, XlsxCell, XlsxCellValue};
+use crate::doc::native_xlsx::{
+    parse_a1, FormulaCacheState, XlsxCell, XlsxCellValue, MAX_XLSX_ROWS,
+};
 use std::collections::{HashMap, HashSet};
 
 /// 单个公式的求值结果。
@@ -2038,6 +2040,19 @@ pub fn evaluate_sheet_cells(cells: &mut HashMap<(u32, u32), XlsxCell>) {
     let mut visiting: HashSet<(u32, u32)> = HashSet::new();
 
     for coord in formula_coords {
+        // 删除工作表后被改写的 `#REF!A1`：直接进入错误态，不交给 tokenizer 猜测。
+        if cells
+            .get(&coord)
+            .and_then(|cell| cell.formula.as_deref())
+            .map(|formula| formula.contains("#REF!"))
+            .unwrap_or(false)
+        {
+            if let Some(cell) = cells.get_mut(&coord) {
+                cell.value = XlsxCellValue::Error("#REF!".into());
+                cell.cache_state = Some(FormulaCacheState::Error);
+            }
+            continue;
+        }
         let _ = eval_cell_recursive(coord, &snapshot, &mut memo, &mut visiting);
         if let (Some(cell), Some(outcome)) = (cells.get_mut(&coord), memo.get(&coord)) {
             match outcome {
@@ -2113,7 +2128,7 @@ fn format_text_builtin(val: &XlsxCellValue, fmt: &str) -> String {
 }
 
 /// 将单格或区域跨表引用（如 `Sheet2!A1`、`'收入表'!B2:B4`）展开为等价字面量，供求值器在多表上下文中确定性求值。
-fn expand_cross_sheet_refs(
+pub(crate) fn expand_cross_sheet_refs(
     formula: &str,
     other_sheets: &HashMap<String, HashMap<(u32, u32), XlsxCell>>,
 ) -> String {
@@ -2182,7 +2197,13 @@ fn expand_cross_sheet_refs(
         };
 
         if let Some((sheet_name, after_bang)) = sheet_name_opt {
-            if let Some(target_map) = other_sheets.get(&sheet_name) {
+            let target_map = other_sheets.get(&sheet_name).or_else(|| {
+                other_sheets
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(&sheet_name))
+                    .map(|(_, map)| map)
+            });
+            if let Some(target_map) = target_map {
                 let mut k = after_bang;
                 let mut ref_buf = String::new();
                 while k < chars.len()
@@ -2238,6 +2259,123 @@ fn expand_cross_sheet_refs(
         i = start_i + 1;
     }
     out
+}
+
+fn quote_sheet_name_for_formula(name: &str) -> String {
+    let needs_quote = name.is_empty()
+        || name
+            .chars()
+            .next()
+            .map(|ch| ch.is_ascii_digit())
+            .unwrap_or(true)
+        || !name
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.');
+    if needs_quote {
+        format!("'{}'", name.replace('\'', "''"))
+    } else {
+        name.to_string()
+    }
+}
+
+/// 把公式中指向 `old_name` 的跨表引用前缀替换为 `replacement`（新工作表名或 `#REF!`）。
+/// 仅处理 `Sheet1!A1` / `'带 空格'!B2:D10` 这类限定引用，跳过字符串字面量。
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-EFFECT-DOC-DOC-CONVERT-322
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-004
+ * boundary: in=FormulaTextOldSheetNameAndReplacement | out=FormulaTextWithRewrittenSheetQualifier | effect=none | does_not=rewriteStringLiteralsOrUnrelatedSheets
+ */
+pub fn replace_cross_sheet_name_in_formula(
+    formula: &str,
+    old_name: &str,
+    replacement: &str,
+) -> Option<String> {
+    if !formula.contains('!') {
+        return None;
+    }
+    let target_lower = old_name.to_lowercase();
+    let replacement_prefix = if replacement == "#REF!" {
+        "#REF!".to_string()
+    } else {
+        format!("{}!", quote_sheet_name_for_formula(replacement))
+    };
+    let chars: Vec<char> = formula.chars().collect();
+    let mut out = String::with_capacity(formula.len() + 16);
+    let mut i = 0usize;
+    let mut in_str = false;
+    let mut changed = false;
+    while i < chars.len() {
+        if chars[i] == '"' {
+            in_str = !in_str;
+            out.push('"');
+            i += 1;
+            continue;
+        }
+        if in_str {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let mut parsed: Option<(String, usize)> = None;
+        if chars[i] == '\'' {
+            let mut j = i + 1;
+            let mut name = String::new();
+            let mut closed = false;
+            while j < chars.len() {
+                if chars[j] == '\'' {
+                    if j + 1 < chars.len() && chars[j + 1] == '\'' {
+                        name.push('\'');
+                        j += 2;
+                    } else {
+                        closed = true;
+                        j += 1;
+                        break;
+                    }
+                } else {
+                    name.push(chars[j]);
+                    j += 1;
+                }
+            }
+            if closed && j < chars.len() && chars[j] == '!' {
+                parsed = Some((name, j + 1));
+            }
+        } else if chars[i].is_alphabetic() || chars[i] == '_' || !chars[i].is_ascii() {
+            let prev_ok = i == 0
+                || !(chars[i - 1].is_alphanumeric()
+                    || chars[i - 1] == '_'
+                    || chars[i - 1] == '.');
+            if prev_ok {
+                let mut j = i;
+                while j < chars.len()
+                    && (chars[j].is_alphanumeric()
+                        || chars[j] == '_'
+                        || chars[j] == '.'
+                        || !chars[j].is_ascii())
+                {
+                    j += 1;
+                }
+                if j < chars.len() && chars[j] == '!' {
+                    let name: String = chars[i..j].iter().collect();
+                    parsed = Some((name, j + 1));
+                }
+            }
+        }
+        if let Some((name, after_bang)) = parsed {
+            if name.to_lowercase() == target_lower {
+                out.push_str(&replacement_prefix);
+                i = after_bang;
+                changed = true;
+                continue;
+            }
+        }
+        out.push(chars[start]);
+        i = start + 1;
+    }
+    changed.then_some(out)
 }
 
 /// 跨表联动移位：当 `target_sheet_name` 插入或删除行/列时，重写其他工作表公式中指向该表的 `SheetA!B3` / `'表名'!E6` 引用。
@@ -2444,6 +2582,99 @@ pub fn shift_formula_for_row_col_edit(
     out
 }
 
+/// 整行移动（排序、剪切/粘贴）时平移公式中的相对行引用（BR-ED-DATA-011）。
+///
+/// 与插入/删除行的 `shift_formula_for_row_col_edit` 语义不同：行移动是「整体搬运」，
+/// 因此所有**未被 `$` 锁定**的行号都按移动偏移整体平移，而不是只处理插入点之后的行。
+/// - 字符串字面量内的内容不改写；
+/// - 列号与列锁（`$A`）保持不变；
+/// - 跨表引用 `Sheet2!A1`、`'Sheet 2'!A1:B5` 的目标行号同样按相对引用平移；
+/// - 平移后行号越界（< 1 或超过 Excel 行上限）时写成 `#REF!`。
+pub fn shift_formula_rows_for_move(formula: &str, delta_row: i32) -> String {
+    if delta_row == 0 {
+        return formula.to_string();
+    }
+    let chars: Vec<char> = formula.chars().collect();
+    let mut out = String::with_capacity(formula.len() + 8);
+    let mut i = 0usize;
+    let mut in_str = false;
+
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '"' {
+            in_str = !in_str;
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        if in_str {
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        // 前驱不能是字母/数字/下划线；允许 `!`（跨表目标坐标）与 `:`（区域端点）。
+        let prev_ok = i == 0 || !(chars[i - 1].is_ascii_alphanumeric() || chars[i - 1] == '_');
+        if prev_ok && (ch == '$' || ch.is_ascii_alphabetic()) {
+            let mut j = i;
+            let col_abs = if j < chars.len() && chars[j] == '$' {
+                j += 1;
+                true
+            } else {
+                false
+            };
+            let col_start = j;
+            while j < chars.len() && chars[j].is_ascii_alphabetic() {
+                j += 1;
+            }
+            let col_end = j;
+            let row_abs = if j < chars.len() && chars[j] == '$' {
+                j += 1;
+                true
+            } else {
+                false
+            };
+            let row_start = j;
+            while j < chars.len() && chars[j].is_ascii_digit() {
+                j += 1;
+            }
+            let row_end = j;
+            let next_ok = j >= chars.len()
+                || !(chars[j].is_ascii_alphanumeric() || chars[j] == '_' || chars[j] == '(');
+            if col_end > col_start && row_end > row_start && next_ok {
+                let col_str: String = chars[col_start..col_end].iter().collect();
+                let row_str: String = chars[row_start..row_end].iter().collect();
+                if let Some((row0, _col0)) = parse_a1(&format!("{col_str}{row_str}")) {
+                    if row_abs {
+                        // 绝对行锁定：原样输出，仅补回 `$` 前缀。
+                        if col_abs {
+                            out.push('$');
+                        }
+                        out.push_str(&col_str);
+                        out.push('$');
+                        out.push_str(&row_str);
+                    } else {
+                        let next_row = row0 as i64 + delta_row as i64;
+                        if next_row < 0 || next_row >= MAX_XLSX_ROWS as i64 {
+                            out.push_str("#REF!");
+                        } else {
+                            if col_abs {
+                                out.push('$');
+                            }
+                            out.push_str(&col_str);
+                            out.push_str(&(next_row + 1).to_string());
+                        }
+                    }
+                    i = j;
+                    continue;
+                }
+            }
+        }
+        out.push(ch);
+        i += 1;
+    }
+    out
+}
+
 /// 在多工作表上下文中执行公式求值（支持 `Sheet2!A1` / `'Sheet 2'!A1:B5` 跨表引用）。
 pub fn evaluate_sheet_cells_with_workbook(
     cells: &mut HashMap<(u32, u32), XlsxCell>,
@@ -2600,6 +2831,358 @@ impl FormulaDepGraph {
     }
 }
 
+/// 工作簿级单元格坐标：`(sheet_id, row, col)` 是跨表公式依赖图的唯一节点标识。
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct WorkbookCellCoord {
+    pub sheet_id: String,
+    pub row: u32,
+    pub col: u32,
+}
+
+fn is_sheet_name_start(ch: char) -> bool {
+    ch.is_alphabetic() || ch == '_' || !ch.is_ascii()
+}
+
+fn is_sheet_name_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_' || ch == '.' || !ch.is_ascii()
+}
+
+/// 解析 A1 引用片段（允许 `$`），校验 Excel 行列上限。
+fn parse_ref_token(token: &str) -> Option<(u32, u32)> {
+    let cleaned = token.replace('$', "");
+    if cleaned.is_empty() {
+        return None;
+    }
+    let split = cleaned.find(|ch: char| ch.is_ascii_digit())?;
+    let (col_part, row_part) = cleaned.split_at(split);
+    if col_part.is_empty() || col_part.len() > 3 || !col_part.chars().all(|ch| ch.is_ascii_alphabetic()) {
+        return None;
+    }
+    if row_part.is_empty() || row_part.len() > 7 || !row_part.chars().all(|ch| ch.is_ascii_digit()) {
+        return None;
+    }
+    let col = col_part
+        .chars()
+        .fold(0u32, |acc, ch| acc * 26 + (ch.to_ascii_uppercase() as u32 - 64))
+        .saturating_sub(1);
+    let row = row_part.parse::<u32>().ok()?.saturating_sub(1);
+    if col >= 16_384 || row >= 1_048_576 {
+        return None;
+    }
+    Some((row, col))
+}
+
+/// 从公式文本提取工作簿引用（不执行公式语义，仅用于依赖图）：
+/// - 支持 `Sheet2!A1`、`'带空格表名'!B2:D10`、同表 `A1` / `A1:B2`；
+/// - 跳过字符串字面量与函数名（如 `LOG10(`）；
+/// - 区域展开上限 5000 格，避免超大 range 撑爆依赖图。
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-QUERY-DOC-DOC-CONVERT-320
+ * type:     QUERY
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-004
+ * boundary: in=FormulaTextAndWorkbookSheetNames | out=WorkbookQualifiedCellReferences | effect=none | does_not=evaluateFormulaOrMutateCells
+ */
+pub fn collect_workbook_refs(formula: &str) -> Vec<(Option<String>, u32, u32)> {
+    let chars: Vec<char> = formula.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    let mut in_str = false;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '"' {
+            in_str = !in_str;
+            i += 1;
+            continue;
+        }
+        if in_str {
+            i += 1;
+            continue;
+        }
+
+        let sheet_name: Option<String>;
+        let ref_start: usize;
+        if ch == '\'' {
+            let mut k = i + 1;
+            let mut name = String::new();
+            let mut closed = false;
+            while k < chars.len() {
+                if chars[k] == '\'' {
+                    if k + 1 < chars.len() && chars[k + 1] == '\'' {
+                        name.push('\'');
+                        k += 2;
+                    } else {
+                        closed = true;
+                        k += 1;
+                        break;
+                    }
+                } else {
+                    name.push(chars[k]);
+                    k += 1;
+                }
+            }
+            if closed && k < chars.len() && chars[k] == '!' {
+                sheet_name = Some(name);
+                ref_start = k + 1;
+            } else {
+                i += 1;
+                continue;
+            }
+        } else if is_sheet_name_start(ch) {
+            let mut k = i;
+            let mut token = String::new();
+            while k < chars.len() && is_sheet_name_char(chars[k]) {
+                token.push(chars[k]);
+                k += 1;
+            }
+            if k < chars.len() && chars[k] == '!' {
+                sheet_name = Some(token);
+                ref_start = k + 1;
+            } else if k < chars.len() && chars[k] == '(' {
+                // 函数名，不是单元格引用。
+                i = k;
+                continue;
+            } else {
+                // 裸引用或裸区域。
+                let mut end = k;
+                if end < chars.len() && chars[end] == ':' {
+                    let mut m = end + 1;
+                    while m < chars.len()
+                        && (chars[m].is_ascii_alphanumeric() || chars[m] == '$')
+                    {
+                        m += 1;
+                    }
+                    end = m;
+                }
+                let mut ref_text: String = chars[i..end].iter().collect();
+                if let Some((lhs, rhs)) = ref_text.split_once(':') {
+                    if let (Some((r0, c0)), Some((r1, c1))) =
+                        (parse_ref_token(lhs), parse_ref_token(rhs))
+                    {
+                        expand_ref_rect(r0, c0, r1, c1, &mut out, None);
+                    }
+                } else if let Some((row, col)) = parse_ref_token(&ref_text) {
+                    out.push((None, row, col));
+                }
+                ref_text.clear();
+                i = end.max(i + 1);
+                continue;
+            }
+        } else {
+            i += 1;
+            continue;
+        }
+
+        // 解析 `Sheet!` 后的引用（单元格或区域）。
+        let mut end = ref_start;
+        while end < chars.len()
+            && (chars[end].is_ascii_alphanumeric() || chars[end] == '$' || chars[end] == ':')
+        {
+            end += 1;
+        }
+        if end == ref_start {
+            i = ref_start.max(i + 1);
+            continue;
+        }
+        let ref_text: String = chars[ref_start..end].iter().collect();
+        if let Some((lhs, rhs)) = ref_text.split_once(':') {
+            if let (Some((r0, c0)), Some((r1, c1))) =
+                (parse_ref_token(lhs), parse_ref_token(rhs))
+            {
+                expand_ref_rect(
+                    r0,
+                    c0,
+                    r1,
+                    c1,
+                    &mut out,
+                    sheet_name.clone(),
+                );
+            }
+        } else if let Some((row, col)) = parse_ref_token(&ref_text) {
+            out.push((sheet_name.clone(), row, col));
+        }
+        i = end.max(i + 1);
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn expand_ref_rect(
+    r0: u32,
+    c0: u32,
+    r1: u32,
+    c1: u32,
+    out: &mut Vec<(Option<String>, u32, u32)>,
+    sheet: Option<String>,
+) {
+    let (ra, rb) = (r0.min(r1), r0.max(r1));
+    let (ca, cb) = (c0.min(c1), c0.max(c1));
+    if ((rb - ra + 1) as usize).saturating_mul((cb - ca + 1) as usize) > 5_000 {
+        return;
+    }
+    for row in ra..=rb {
+        for col in ca..=cb {
+            out.push((sheet.clone(), row, col));
+        }
+    }
+}
+
+/// 工作簿级公式依赖图（跨工作表）。
+#[derive(Debug, Default, Clone)]
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-RB-DOC-DOC-CONVERT-321
+ * type:     RB
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-004
+ * boundary: in=WorkbookSheetCellMaps | out=WorkbookDependencyGraphTopoOrderAndCycleSet | effect=none | does_not=mutateCellsOrWriteWorkbook
+ */
+pub struct WorkbookDepGraph {
+    pub deps: HashMap<WorkbookCellCoord, Vec<WorkbookCellCoord>>,
+    pub dependents: HashMap<WorkbookCellCoord, Vec<WorkbookCellCoord>>,
+    /// 引用了不存在工作表的公式单元格（删除工作表后应标记为 `#REF!`）。
+    pub broken: Vec<WorkbookCellCoord>,
+}
+
+impl WorkbookDepGraph {
+    pub fn build(sheets: &[(String, String, &HashMap<(u32, u32), XlsxCell>)]) -> Self {
+        let mut graph = Self::default();
+        let id_by_name: HashMap<String, String> = sheets
+            .iter()
+            .map(|(id, name, _)| (name.to_lowercase(), id.clone()))
+            .collect();
+        for (sheet_id, _name, cells) in sheets {
+            for (&(row, col), cell) in cells.iter() {
+                let Some(formula) = cell.formula.as_deref() else {
+                    continue;
+                };
+                let coord = WorkbookCellCoord {
+                    sheet_id: sheet_id.clone(),
+                    row,
+                    col,
+                };
+                graph.deps.entry(coord.clone()).or_default();
+                for (target_sheet_name, target_row, target_col) in
+                    collect_workbook_refs(formula)
+                {
+                    let target_sheet_id = match target_sheet_name {
+                        Some(name) => {
+                            let resolved = id_by_name.get(&name.to_lowercase()).cloned();
+                            if resolved.is_none() {
+                                graph.broken.push(coord.clone());
+                            }
+                            resolved
+                        }
+                        None => Some(sheet_id.clone()),
+                    };
+                    let Some(target_sheet_id) = target_sheet_id else {
+                        continue;
+                    };
+                    let target = WorkbookCellCoord {
+                        sheet_id: target_sheet_id,
+                        row: target_row,
+                        col: target_col,
+                    };
+                    graph
+                        .deps
+                        .entry(coord.clone())
+                        .or_default()
+                        .push(target.clone());
+                    graph
+                        .dependents
+                        .entry(target)
+                        .or_default()
+                        .push(coord.clone());
+                }
+            }
+        }
+        for deps in graph.deps.values_mut() {
+            deps.sort();
+            deps.dedup();
+        }
+        for dependents in graph.dependents.values_mut() {
+            dependents.sort();
+            dependents.dedup();
+        }
+        graph
+    }
+
+    /// 返回 `(可拓扑排序的受影响节点, 环/环下游节点)`；环节点不得进入求值顺序。
+    pub fn downstream_topo_order(
+        &self,
+        changed: &[WorkbookCellCoord],
+    ) -> (Vec<WorkbookCellCoord>, Vec<WorkbookCellCoord>) {
+        let mut reachable: HashSet<WorkbookCellCoord> = HashSet::new();
+        let mut queue: std::collections::VecDeque<WorkbookCellCoord> =
+            std::collections::VecDeque::new();
+        for coord in changed {
+            if let Some(dependents) = self.dependents.get(coord) {
+                for dependent in dependents {
+                    if reachable.insert(dependent.clone()) {
+                        queue.push_back(dependent.clone());
+                    }
+                }
+            }
+        }
+        while let Some(current) = queue.pop_front() {
+            if let Some(dependents) = self.dependents.get(&current) {
+                for dependent in dependents {
+                    if reachable.insert(dependent.clone()) {
+                        queue.push_back(dependent.clone());
+                    }
+                }
+            }
+        }
+        if reachable.is_empty() {
+            return (Vec::new(), Vec::new());
+        }
+        let mut indegree: HashMap<WorkbookCellCoord, usize> = HashMap::new();
+        for node in &reachable {
+            let degree = self
+                .deps
+                .get(node)
+                .map(|deps| deps.iter().filter(|dep| reachable.contains(*dep)).count())
+                .unwrap_or(0);
+            indegree.insert(node.clone(), degree);
+        }
+        let mut ready: Vec<WorkbookCellCoord> = indegree
+            .iter()
+            .filter(|(_, degree)| **degree == 0)
+            .map(|(node, _)| node.clone())
+            .collect();
+        ready.sort();
+        let mut order = Vec::with_capacity(reachable.len());
+        let mut cursor = 0usize;
+        while cursor < ready.len() {
+            let node = ready[cursor].clone();
+            cursor += 1;
+            order.push(node.clone());
+            if let Some(dependents) = self.dependents.get(&node) {
+                let mut newly_ready = Vec::new();
+                for dependent in dependents {
+                    if let Some(degree) = indegree.get_mut(dependent) {
+                        *degree = degree.saturating_sub(1);
+                        if *degree == 0 {
+                            newly_ready.push(dependent.clone());
+                        }
+                    }
+                }
+                newly_ready.sort();
+                ready.extend(newly_ready);
+            }
+        }
+        let ordered_set: HashSet<WorkbookCellCoord> = order.iter().cloned().collect();
+        let mut cyclic: Vec<WorkbookCellCoord> = reachable
+            .into_iter()
+            .filter(|node| !ordered_set.contains(node))
+            .collect();
+        cyclic.sort();
+        (order, cyclic)
+    }
+}
+
 /// S4 · 基于 DAG 依赖图的增量下游重算：仅重算 `changed` 的拓扑下游公式节点，不重算无关公式。
 pub fn recalculate_dependents(
     cells: &mut HashMap<(u32, u32), XlsxCell>,
@@ -2630,6 +3213,42 @@ pub fn recalculate_dependents(
         }
     }
     targets
+}
+
+/// 仅对指定坐标中的公式单元格求值（供「本次直接修改的公式格」纳入增量重算）。
+/// 下游依赖由 `recalculate_dependents` 负责；本函数只补齐直接修改格自身的显示值。
+pub(crate) fn evaluate_cells_at(
+    cells: &mut HashMap<(u32, u32), XlsxCell>,
+    coords: &[(u32, u32)],
+) -> Vec<(u32, u32)> {
+    if coords.is_empty() {
+        return Vec::new();
+    }
+    let snapshot = cells.clone();
+    let mut memo: HashMap<(u32, u32), FormulaEvalOutcome> = HashMap::new();
+    let mut visiting: HashSet<(u32, u32)> = HashSet::new();
+    let mut evaluated = Vec::new();
+    for &coord in coords {
+        if cells.get(&coord).and_then(|c| c.formula.as_deref()).is_none() {
+            continue;
+        }
+        let _ = eval_cell_recursive(coord, &snapshot, &mut memo, &mut visiting);
+        if let (Some(cell), Some(outcome)) = (cells.get_mut(&coord), memo.get(&coord)) {
+            match outcome {
+                FormulaEvalOutcome::Verified(val) => {
+                    cell.value = val.clone();
+                    cell.cache_state = Some(FormulaCacheState::Verified);
+                }
+                FormulaEvalOutcome::Error(err_code) => {
+                    cell.value = XlsxCellValue::Error(err_code.clone());
+                    cell.cache_state = Some(FormulaCacheState::Error);
+                }
+                FormulaEvalOutcome::Unsupported(_) => {}
+            }
+            evaluated.push(coord);
+        }
+    }
+    evaluated
 }
 
 #[cfg(test)]
@@ -2883,4 +3502,67 @@ mod tests {
             "SUM(Sheet1!A1:A5)+'Sheet1'!$B$4+Sheet2!A2"
         );
     }
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn workbook_graph_links_cross_sheet_chain_and_marks_cycles() {
+        let mut s1 = HashMap::new();
+        s1.insert((0, 0), mk_num(0, 0, 10.0));
+        let mut s2 = HashMap::new();
+        s2.insert((0, 1), mk_formula(0, 1, "Sheet1!A1*2"));
+        let mut s3 = HashMap::new();
+        s3.insert((0, 2), mk_formula(0, 2, "Sheet2!B1+5"));
+        let sheets = vec![
+            ("1".to_string(), "Sheet1".to_string(), &s1),
+            ("2".to_string(), "Sheet2".to_string(), &s2),
+            ("3".to_string(), "Sheet3".to_string(), &s3),
+        ];
+        let graph = WorkbookDepGraph::build(&sheets);
+        let changed = vec![WorkbookCellCoord {
+            sheet_id: "1".into(),
+            row: 0,
+            col: 0,
+        }];
+        let (order, cyclic) = graph.downstream_topo_order(&changed);
+        assert!(cyclic.is_empty());
+        assert_eq!(
+            order,
+            vec![
+                WorkbookCellCoord { sheet_id: "2".into(), row: 0, col: 1 },
+                WorkbookCellCoord { sheet_id: "3".into(), row: 0, col: 2 },
+            ]
+        );
+
+        let mut c1 = HashMap::new();
+        c1.insert((0, 0), mk_formula(0, 0, "Sheet2!A1"));
+        let mut c2 = HashMap::new();
+        c2.insert((0, 0), mk_formula(0, 0, "Sheet1!A1+1"));
+        let cyclic_sheets = vec![
+            ("1".to_string(), "Sheet1".to_string(), &c1),
+            ("2".to_string(), "Sheet2".to_string(), &c2),
+        ];
+        let cyclic_graph = WorkbookDepGraph::build(&cyclic_sheets);
+        let (_, cyclic_nodes) = cyclic_graph.downstream_topo_order(&[WorkbookCellCoord {
+            sheet_id: "1".into(),
+            row: 0,
+            col: 0,
+        }]);
+        assert_eq!(cyclic_nodes.len(), 2, "跨表环必须被识别: {cyclic_nodes:?}");
+    }
+
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn workbook_ref_scanner_handles_quoted_names_dollar_signs_and_ranges() {
+        let refs = collect_workbook_refs("SUM('带 空格'!$B$2:$C$3)+Sheet2!A1+A1+LOG10(100)");
+        assert!(refs.contains(&(Some("带 空格".into()), 1, 1)));
+        assert!(refs.contains(&(Some("带 空格".into()), 1, 2)));
+        assert!(refs.contains(&(Some("带 空格".into()), 2, 1)));
+        assert!(refs.contains(&(Some("带 空格".into()), 2, 2)));
+        assert!(refs.contains(&(Some("Sheet2".into()), 0, 0)));
+        assert!(refs.contains(&(None, 0, 0)));
+        assert!(
+            refs.iter().all(|(_, r, c)| !(*r == 9 && *c > 0)),
+            "LOG10 函数名不得被当成单元格引用"
+        );
+    }
+
 }

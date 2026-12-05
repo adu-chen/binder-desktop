@@ -34,6 +34,7 @@ export interface StatusMetrics {
   lineCount?: number;
   cursorLabel?: string;
   formatLabel?: string;
+  readonlyHint?: string;
 }
 
 /**
@@ -201,6 +202,15 @@ export function EditorStatusBar({
       </span>
       <span className="ed-rb-status-item ed-rb-status-cursor" title="光标位置">{cursorLabel}</span>
       <span className="ed-rb-status-item ed-rb-status-format" title="文档格式">{formatLabel}</span>
+      {metrics?.readonlyHint && (
+        <span
+          className="ed-rb-status-item ed-rb-status-readonly"
+          title="只读保护区"
+          style={{ color: "var(--gold, #B58A2E)", fontWeight: 600 }}
+        >
+          {metrics.readonlyHint}
+        </span>
+      )}
       <span className="ed-rb-status-spacer" aria-hidden="true" />
       {converting && <span className="ed-rb-status-item ed-rb-status-wait" title="正在解析文档">正在解析文档…</span>}
       {styleNotices.length > 0 && (

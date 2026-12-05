@@ -20,6 +20,9 @@ export interface FloatingChartSpec {
   showGridlines?: boolean;
   transpose?: boolean;
   paletteIdx?: number;
+  readOnly?: boolean;
+  external?: boolean;
+  seriesNames?: string[];
 }
 
 export interface ChartSeriesData {
@@ -473,10 +476,14 @@ export function FloatingChartLayer({
       {charts.map((chart) => {
         const parsed = extractChartSeries(data, chart.range, Boolean(chart.transpose));
         const isSelected = selectedChartId === chart.id;
+        const readOnly = Boolean(chart.readOnly);
+        const external = Boolean(chart.external);
+        const locked = readOnly || external;
         const palette = CHART_PALETTES[(chart.paletteIdx ?? 0) % CHART_PALETTES.length]!;
         return (
           <div
             key={chart.id}
+            data-testid={`sheet-chart-${chart.id}`}
             onMouseDown={() => onSelectChart?.(chart.id)}
             style={{
               position: "absolute",
@@ -501,6 +508,7 @@ export function FloatingChartLayer({
             <div
               onMouseDown={(e) => {
                 e.preventDefault();
+                if (locked) return;
                 startWindowDrag({
                   kind: "move",
                   id: chart.id,
@@ -524,7 +532,33 @@ export function FloatingChartLayer({
             >
               <strong style={{ color: "var(--ink)" }}>{chart.title}</strong>
               <div style={{ display: "flex", alignItems: "center", gap: "3px" }}>
-                {(
+                {locked && (
+                  <span
+                    data-testid={`sheet-chart-readonly-${chart.id}`}
+                    title={
+                      external
+                        ? "原生图表（只读保留，不修改原样式）"
+                        : "复杂图表仅只读展示，保存时原样保留"
+                    }
+                    style={{
+                      fontSize: "10px",
+                      padding: "1px 5px",
+                      borderRadius: "2px",
+                      background: "rgba(181, 138, 46, 0.16)",
+                      color: "var(--gold, #B58A2E)",
+                      fontWeight: 600,
+                      maxWidth: "230px",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {external
+                      ? "原生图表（只读保留，不修改原样式）"
+                      : "只读"}
+                  </span>
+                )}
+                {!locked && (
                   [
                     { k: "bar", t: "柱" },
                     { k: "line", t: "折" },
@@ -548,6 +582,7 @@ export function FloatingChartLayer({
                     {t}
                   </button>
                 ))}
+                {!locked && (
                 <button
                   type="button"
                   title="关闭图表"
@@ -563,44 +598,70 @@ export function FloatingChartLayer({
                 >
                   ✕
                 </button>
+                )}
               </div>
             </div>
             <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
-              <ChartSvg
-                kind={chart.kind}
-                parsed={parsed}
-                w={chart.width}
-                h={chart.height - 28}
-                showLegend={chart.showLegend !== false}
-                showDataLabels={Boolean(chart.showDataLabels)}
-                showGridlines={chart.showGridlines !== false}
-                palette={palette}
-              />
-              <div
-                title="拖拽缩放图表尺寸"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  startWindowDrag({
-                    kind: "resize",
-                    id: chart.id,
-                    startX: e.clientX,
-                    startY: e.clientY,
-                    origW: chart.width,
-                    origH: chart.height,
-                  });
-                }}
-                style={{
-                  position: "absolute",
-                  right: 0,
-                  bottom: 0,
-                  width: "14px",
-                  height: "14px",
-                  cursor: "nwse-resize",
-                  background:
-                    "linear-gradient(135deg, transparent 50%, var(--rule-strong, rgba(14,12,10,0.3)) 50%)",
-                }}
-              />
+              {readOnly ? (
+                <div
+                  style={{
+                    height: "100%",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "6px",
+                    color: "var(--ink-3)",
+                    fontSize: "12px",
+                    background:
+                      "repeating-linear-gradient(135deg, rgba(181,138,46,0.04) 0 8px, transparent 8px 16px)",
+                  }}
+                >
+                  <span style={{ fontSize: "18px" }}>🔒</span>
+                  <span>复杂图表（只读展示）</span>
+                  <span style={{ fontSize: "10px", color: "var(--ink-4)" }}>
+                    保存时原 XML 原样保留
+                  </span>
+                </div>
+              ) : (
+                <ChartSvg
+                  kind={chart.kind}
+                  parsed={parsed}
+                  w={chart.width}
+                  h={chart.height - 28}
+                  showLegend={chart.showLegend !== false}
+                  showDataLabels={Boolean(chart.showDataLabels)}
+                  showGridlines={chart.showGridlines !== false}
+                  palette={palette}
+                />
+              )}
+              {!locked && (
+                <div
+                  title="拖拽缩放图表尺寸"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    startWindowDrag({
+                      kind: "resize",
+                      id: chart.id,
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      origW: chart.width,
+                      origH: chart.height,
+                    });
+                  }}
+                  style={{
+                    position: "absolute",
+                    right: 0,
+                    bottom: 0,
+                    width: "14px",
+                    height: "14px",
+                    cursor: "nwse-resize",
+                    background:
+                      "linear-gradient(135deg, transparent 50%, var(--rule-strong, rgba(14,12,10,0.3)) 50%)",
+                  }}
+                />
+              )}
             </div>
           </div>
         );

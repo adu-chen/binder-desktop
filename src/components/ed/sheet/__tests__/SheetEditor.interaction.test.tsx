@@ -1,0 +1,587 @@
+/** @vitest-environment jsdom */
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  XlsxCell,
+  XlsxMutationResult,
+  XlsxProposal,
+  XlsxSessionSnapshot,
+} from "../../../../services/xlsxService";
+
+/**
+ * SheetEditor 交互回归安全网（ED-XLSX-REFACTOR-SPLIT-01 步骤一）。
+ *
+ * 只 mock IPC 边界（xlsxService / Tauri event / canvas 渲染器），
+ * 组件内部状态、键盘分发、选区与命令参数均由真实实现驱动；
+ * 后续 Hook 拆分必须保持这些断言不变。
+ */
+
+const PATH = "budget.draft.xlsx";
+const NAME_BOX = "名称框（输入单元格地址回车跳转）";
+
+const h = vi.hoisted(() => ({
+  state: {
+    session: null as XlsxSessionSnapshot | null,
+    proposals: [] as XlsxProposal[],
+    writes: [] as string[],
+  },
+  openXlsxSession: vi.fn(),
+  readXlsxSessionRange: vi.fn(),
+  commitXlsxTransaction: vi.fn(),
+  applyXlsxStyle: vi.fn(),
+  setXlsxLayout: vi.fn(),
+  listXlsxProposals: vi.fn(),
+  acceptXlsxProposal: vi.fn(),
+  rejectXlsxProposal: vi.fn(),
+  undoXlsxSession: vi.fn(),
+  redoXlsxSession: vi.fn(),
+}));
+
+vi.mock("../../../../services/xlsxService", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../services/xlsxService")>();
+  return {
+    ...actual,
+    openXlsxSession: h.openXlsxSession,
+    readXlsxSessionRange: h.readXlsxSessionRange,
+    commitXlsxTransaction: h.commitXlsxTransaction,
+    applyXlsxStyle: h.applyXlsxStyle,
+    setXlsxLayout: h.setXlsxLayout,
+    listXlsxProposals: h.listXlsxProposals,
+    acceptXlsxProposal: h.acceptXlsxProposal,
+    rejectXlsxProposal: h.rejectXlsxProposal,
+    undoXlsxSession: h.undoXlsxSession,
+    redoXlsxSession: h.redoXlsxSession,
+  };
+});
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async () => () => undefined),
+}));
+
+vi.mock("../../../../sheet/renderer/GridCanvasRenderer", () => ({
+  renderSpreadsheetCanvas: vi.fn(),
+}));
+
+import { SheetEditor } from "../../SheetEditor";
+
+function makeSnapshot(overrides: Partial<XlsxSessionSnapshot> = {}): XlsxSessionSnapshot {
+  return {
+    sessionId: "sess-1",
+    generation: 1,
+    workspaceId: "ws-1",
+    artifactId: "artifact-1",
+    relPath: PATH,
+    revision: 0,
+    persistedRevision: 0,
+    dirty: false,
+    canUndo: true,
+    canRedo: true,
+    diskBaselineSha256: "sha",
+    overview: {
+      date1904: false,
+      workbookProtected: false,
+      sha256: "sha",
+      sheets: [
+        {
+          sheetId: "1",
+          name: "预算",
+          partPath: "xl/worksheets/sheet1.xml",
+          rowCount: 500,
+          colCount: 30,
+          protected: false,
+          merges: [],
+        },
+        {
+          sheetId: "2",
+          name: "汇总",
+          partPath: "xl/worksheets/sheet2.xml",
+          rowCount: 10,
+          colCount: 5,
+          protected: false,
+          merges: [],
+        },
+      ],
+    },
+    ...overrides,
+  };
+}
+
+const SEED: Record<string, XlsxCell> = {
+  "0:0": {
+    row: 0,
+    col: 0,
+    address: "A1",
+    value: { kind: "text", value: "项目" },
+    styleIndex: 0,
+  },
+  "0:1": {
+    row: 0,
+    col: 1,
+    address: "B1",
+    value: { kind: "number", value: 100 },
+  },
+  "1:0": {
+    row: 1,
+    col: 0,
+    address: "A2",
+    value: { kind: "text", value: "收入" },
+  },
+  "1:1": {
+    row: 1,
+    col: 1,
+    address: "B2",
+    value: { kind: "number", value: 200 },
+  },
+};
+
+function rangeResult(args: {
+  relPath: string;
+  sheetId: string;
+  startRow: number;
+  endRow: number;
+  startCol: number;
+  endCol: number;
+}) {
+  const cells = Object.values(SEED).filter(
+    (cell) =>
+      cell.row >= args.startRow &&
+      cell.row <= args.endRow &&
+      cell.col >= args.startCol &&
+      cell.col <= args.endCol,
+  );
+  return {
+    range: {
+      sheetId: args.sheetId,
+      sheetName: args.sheetId === "1" ? "预算" : "汇总",
+      startRow: args.startRow,
+      endRow: args.endRow,
+      startCol: args.startCol,
+      endCol: args.endCol,
+      totalRows: 500,
+      totalCols: 30,
+      truncated: false,
+      cells,
+    },
+  };
+}
+
+function nextSession(patch: Partial<XlsxSessionSnapshot> = {}): XlsxSessionSnapshot {
+  const base = h.state.session ?? makeSnapshot();
+  return { ...base, ...patch };
+}
+
+function mutation(affectedCells: XlsxMutationResult["affectedCells"] = []): XlsxMutationResult {
+  const session = nextSession({
+    revision: (h.state.session?.revision ?? 0) + 1,
+    dirty: true,
+    canUndo: true,
+    canRedo: true,
+  });
+  h.state.session = session;
+  return { session, idempotentHit: false, affectedCells };
+}
+
+const PROPOSAL: XlsxProposal = {
+  planId: "plan-1",
+  workspaceId: "ws-1",
+  relPath: PATH,
+  sessionId: "sess-1",
+  generation: 1,
+  baseRevision: 0,
+  summary: "把 B2 改为 300",
+  sheetId: "1",
+  sheetName: "预算",
+  targetRangeA1: "B2",
+  affectedCount: 1,
+  patches: [{ sheetId: "1", row: 1, col: 1, op: "set_value", value: { kind: "number", value: 300 } }],
+  samples: [{ address: "B2", row: 1, col: 1, before: 200, after: 300 }],
+  state: "pending",
+  stage: "de",
+};
+
+beforeEach(() => {
+  cleanup();
+  h.state.session = makeSnapshot();
+  h.state.proposals = [];
+  h.state.writes = [];
+  h.openXlsxSession.mockReset().mockImplementation(async () => h.state.session);
+  h.readXlsxSessionRange.mockReset().mockImplementation(async (args) => rangeResult(args));
+  h.commitXlsxTransaction.mockReset().mockImplementation(async (args) => {
+    const session = nextSession({
+      revision: args.baseRevision + 1,
+      dirty: true,
+      canUndo: true,
+      canRedo: true,
+    });
+    h.state.session = session;
+    const actual = await import("../../../../services/xlsxService");
+    const affectedCells = (args.patches as Array<Record<string, unknown>>).map((patch) => ({
+      sheetId: patch.sheetId as string,
+      row: patch.row as number,
+      col: patch.col as number,
+      address: actual.formatA1Address(patch.row as number, patch.col as number),
+      value:
+        patch.op === "set_value"
+          ? (patch.value as XlsxCell["value"])
+          : { kind: "empty" as const, value: null },
+      formula: patch.op === "set_formula" ? (patch.formula as string) : undefined,
+    }));
+    return { session, idempotentHit: false, affectedCells };
+  });
+  h.applyXlsxStyle.mockReset().mockImplementation(async () => mutation([]));
+  h.setXlsxLayout.mockReset().mockImplementation(async (args) => {
+    if (args.pageSetup) {
+      const base = h.state.session ?? makeSnapshot();
+      const sheets = base.overview.sheets.map((sheet) =>
+        sheet.sheetId === args.sheetId ? { ...sheet, pageSetup: args.pageSetup } : sheet,
+      );
+      const session = { ...base, overview: { ...base.overview, sheets } };
+      h.state.session = session;
+      return session;
+    }
+    return h.state.session;
+  });
+  h.listXlsxProposals.mockReset().mockImplementation(async () => h.state.proposals);
+  h.acceptXlsxProposal.mockReset().mockImplementation(async (planId: string) => {
+    const proposal = h.state.proposals.find((item) => item.planId === planId) ?? PROPOSAL;
+    h.state.proposals = [];
+    return { proposal, idempotentHit: false, session: h.state.session };
+  });
+  h.rejectXlsxProposal.mockReset().mockImplementation(async (planId: string) => {
+    const proposal = h.state.proposals.find((item) => item.planId === planId) ?? PROPOSAL;
+    h.state.proposals = [];
+    return { proposal, idempotentHit: false, session: h.state.session };
+  });
+  h.undoXlsxSession.mockReset().mockImplementation(async () => mutation([]));
+  h.redoXlsxSession.mockReset().mockImplementation(async () => mutation([]));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+async function mountEditor() {
+  render(<SheetEditor path={PATH} />);
+  await screen.findByTestId("sheet-editor");
+  await waitFor(() => {
+    expect(h.openXlsxSession).toHaveBeenCalledWith(PATH, false, false);
+  });
+  await waitFor(() => {
+    expect(h.readXlsxSessionRange).toHaveBeenCalled();
+  });
+  return {
+    grid: await screen.findByRole("grid"),
+    nameBox: () =>
+      screen.getByLabelText(NAME_BOX) as HTMLInputElement,
+    formulaBar: () =>
+      screen.getByLabelText("公式与单元格编辑栏") as HTMLTextAreaElement,
+  };
+}
+
+describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
+  it("组 1：挂载触发会话打开与首屏读取，滚动后加载新 tile 区间", async () => {
+    const { grid } = await mountEditor();
+    expect(h.readXlsxSessionRange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        relPath: PATH,
+        sheetId: "1",
+        startRow: 0,
+        endRow: 199,
+        startCol: 0,
+        endCol: 39,
+      }),
+    );
+
+    Object.defineProperty(grid, "scrollTop", { value: 5000, configurable: true });
+    fireEvent.scroll(grid);
+
+    await waitFor(() => {
+      expect(h.readXlsxSessionRange).toHaveBeenCalledWith(
+        expect.objectContaining({ sheetId: "1", startRow: 200 }),
+      );
+    });
+  });
+
+  it("组 2：F2 进入内联编辑，回车提交 commitXlsxTx 并应用 affectedCells", async () => {
+    const { grid, nameBox, formulaBar } = await mountEditor();
+    fireEvent.keyDown(grid, { key: "F2" });
+
+    const editor = await screen.findByLabelText("编辑单元格 A1");
+    fireEvent.change(editor, { target: { value: "42" } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(h.commitXlsxTransaction).toHaveBeenCalledTimes(1);
+    });
+    const request = h.commitXlsxTransaction.mock.calls[0]![0] as {
+      relPath: string;
+      baseRevision: number;
+      patches: unknown[];
+    };
+    expect(request.relPath).toBe(PATH);
+    expect(request.baseRevision).toBe(0);
+    expect(request.patches).toEqual([
+      { sheetId: "1", row: 0, col: 0, op: "set_value", value: { kind: "number", value: 42 } },
+    ]);
+    // 回车后按 Excel 语义下移，且 affectedCells 已回填到数据模型。
+    await waitFor(() => expect(nameBox().value).toBe("A2"));
+    expect(formulaBar().value).toBe("收入");
+  });
+
+  it("组 3：方向键/Tab/Enter/Shift+方向扩选/⌘A 更新选区坐标", async () => {
+    const { grid, nameBox } = await mountEditor();
+
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    expect(nameBox().value).toBe("A2");
+
+    fireEvent.keyDown(grid, { key: "ArrowDown", shiftKey: true });
+    expect(nameBox().value).toBe("A2:A3");
+
+    fireEvent.keyDown(grid, { key: "Tab" });
+    expect(nameBox().value).toBe("B2");
+
+    fireEvent.keyDown(grid, { key: "Enter" });
+    const editor = await screen.findByLabelText("编辑单元格 B2");
+    fireEvent.keyDown(editor, { key: "Escape" });
+
+    fireEvent.keyDown(grid, { key: "a", metaKey: true });
+    expect(nameBox().value).toBe("A1:AD500");
+  });
+
+  it("组 3b：Home/End/PageUp/PageDown/Ctrl+Home 导航", async () => {
+    const { grid, nameBox } = await mountEditor();
+
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    fireEvent.keyDown(grid, { key: "ArrowRight" });
+    expect(nameBox().value).toBe("B2");
+
+    fireEvent.keyDown(grid, { key: "Home" });
+    expect(nameBox().value).toBe("A2");
+
+    fireEvent.keyDown(grid, { key: "End" });
+    expect(nameBox().value).toBe("B2");
+
+    fireEvent.keyDown(grid, { key: "PageDown" });
+    const pageDownRow = Number(nameBox().value.replace(/^[A-Z]+/, ""));
+    expect(pageDownRow).toBeGreaterThan(2);
+
+    fireEvent.keyDown(grid, { key: "PageUp" });
+    const pageUpRow = Number(nameBox().value.replace(/^[A-Z]+/, ""));
+    expect(pageUpRow).toBeLessThan(pageDownRow);
+
+    fireEvent.keyDown(grid, { key: "Home", metaKey: true });
+    expect(nameBox().value).toBe("A1");
+
+    fireEvent.keyDown(grid, { key: "End", metaKey: true });
+    expect(nameBox().value).toBe("AD500");
+  });
+
+  it("组 2b：跨表 affectedCells 按 sheetId 更新已加载的其他工作表缓存", async () => {
+    const { grid, formulaBar, nameBox } = await mountEditor();
+
+    // 先访问 Sheet2，使其 TileCache 模型已建立并加载首屏。
+    fireEvent.click(screen.getByRole("tab", { name: "汇总" }));
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "汇总" }).getAttribute("aria-selected")).toBe(
+        "true",
+      ),
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "预算" }));
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "预算" }).getAttribute("aria-selected")).toBe(
+        "true",
+      ),
+    );
+
+    h.commitXlsxTransaction.mockImplementationOnce(async (args) => {
+      const session = nextSession({ revision: args.baseRevision + 1, dirty: true });
+      h.state.session = session;
+      return {
+        session,
+        idempotentHit: false,
+        affectedCells: [
+          {
+            sheetId: "1",
+            row: 0,
+            col: 0,
+            address: "A1",
+            value: { kind: "number", value: 42 },
+          },
+          {
+            sheetId: "2",
+            row: 0,
+            col: 1,
+            address: "B1",
+            value: { kind: "number", value: 99 },
+          },
+        ],
+      };
+    });
+
+    fireEvent.keyDown(grid, { key: "F2" });
+    const editor = await screen.findByLabelText("编辑单元格 A1");
+    fireEvent.change(editor, { target: { value: "42" } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(h.commitXlsxTransaction).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("tab", { name: "汇总" }));
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "汇总" }).getAttribute("aria-selected")).toBe(
+        "true",
+      ),
+    );
+    fireEvent.keyDown(grid, { key: "Home", metaKey: true });
+    fireEvent.keyDown(grid, { key: "ArrowRight" });
+    expect(nameBox().value).toBe("B1");
+    expect(formulaBar().value).toBe("99");
+  });
+
+  it("组 5b：外部原生图表渲染但锁定编辑并显示只读保留徽标", async () => {
+    h.state.session = makeSnapshot({
+      overview: {
+        ...makeSnapshot().overview,
+        sheets: [
+          {
+            ...makeSnapshot().overview.sheets[0]!,
+            charts: [
+              {
+                id: "chart-ooxml-sheet1.xml-rIdChart",
+                kind: "bar",
+                title: "外部图表",
+                rangeRef: "A1:B3",
+                x: 32,
+                y: 24,
+                width: 360,
+                height: 220,
+                external: true,
+              },
+            ],
+          },
+          makeSnapshot().overview.sheets[1]!,
+        ],
+      },
+    });
+
+    await mountEditor();
+    const card = await screen.findByTestId(
+      "sheet-chart-chart-ooxml-sheet1.xml-rIdChart",
+    );
+    expect(card.textContent).toContain("原生图表（只读保留，不修改原样式）");
+    expect(screen.queryByTitle("关闭图表")).toBeNull();
+    expect(screen.queryByTitle("拖拽缩放图表尺寸")).toBeNull();
+  });
+
+  it("组 4：⌘C 复制 TSV、⌘V 粘贴矩阵提交事务、⌘Z/⌘⇧Z 触发 undo/redo", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const readText = vi.fn().mockResolvedValue("1\t2\n3\t4");
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText, readText },
+      configurable: true,
+    });
+    vi.stubGlobal("ClipboardItem", undefined);
+
+    const { grid } = await mountEditor();
+    fireEvent.keyDown(grid, { key: "ArrowRight", shiftKey: true });
+    fireEvent.keyDown(window, { key: "c", metaKey: true });
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith("项目\t100");
+    });
+
+    fireEvent.keyDown(window, { key: "z", metaKey: true });
+    await waitFor(() => expect(h.undoXlsxSession).toHaveBeenCalledWith(PATH));
+    fireEvent.keyDown(window, { key: "z", metaKey: true, shiftKey: true });
+    await waitFor(() => expect(h.redoXlsxSession).toHaveBeenCalledWith(PATH));
+
+    fireEvent.paste(grid, {
+      clipboardData: {
+        getData: (type: string) => (type === "text/plain" ? "1\t2\n3\t4" : ""),
+      },
+    });
+    await waitFor(() => expect(h.commitXlsxTransaction).toHaveBeenCalledTimes(1));
+    const request = h.commitXlsxTransaction.mock.calls[0]![0] as { patches: unknown[] };
+    expect(request.patches).toEqual([
+      { sheetId: "1", row: 0, col: 0, op: "set_value", value: { kind: "number", value: 1 } },
+      { sheetId: "1", row: 0, col: 1, op: "set_value", value: { kind: "number", value: 2 } },
+      { sheetId: "1", row: 1, col: 0, op: "set_value", value: { kind: "number", value: 3 } },
+      { sheetId: "1", row: 1, col: 1, op: "set_value", value: { kind: "number", value: 4 } },
+    ]);
+  });
+
+  it("组 5：工具栏加粗调用 applyXlsxStyle；页面设置切换 Sheet 后保持", async () => {
+    const { nameBox } = await mountEditor();
+
+    fireEvent.click(screen.getByRole("tab", { name: "开始" }));
+    const bold = await screen.findByLabelText("加粗");
+    fireEvent.click(bold);
+
+    await waitFor(() => {
+      expect(h.applyXlsxStyle).toHaveBeenCalledWith(
+        expect.objectContaining({
+          relPath: PATH,
+          sheetId: "1",
+          startRow: 0,
+          endRow: 0,
+          startCol: 0,
+          endCol: 0,
+          patch: { bold: true },
+        }),
+      );
+    });
+    expect(nameBox().value).toBe("A1");
+
+    fireEvent.click(screen.getByRole("tab", { name: "页面布局" }));
+    const orientation = await screen.findByTitle("切换打印纸张方向（纵向 / 横向）");
+    fireEvent.click(orientation);
+
+    await waitFor(() => {
+      expect(h.setXlsxLayout).toHaveBeenCalledWith(
+        expect.objectContaining({
+          relPath: PATH,
+          sheetId: "1",
+          pageSetup: expect.objectContaining({ orientation: "landscape" }),
+        }),
+      );
+    });
+    await waitFor(() => expect(orientation.textContent).toContain("横向"));
+
+    fireEvent.click(screen.getByRole("tab", { name: "汇总" }));
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "预算" }).getAttribute("aria-selected")).toBe(
+        "false",
+      ),
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "预算" }));
+    await waitFor(() => {
+      expect(
+        screen.getByTitle("切换打印纸张方向（纵向 / 横向）").textContent,
+      ).toContain("横向");
+    });
+  });
+
+  it("组 6：待审提案渲染裁决条，接受/拒绝调用 IPC 并派发提案变更事件", async () => {
+    h.state.proposals = [PROPOSAL];
+    const changed = vi.fn();
+    window.addEventListener("binder:xlsx-proposals-changed", changed);
+
+    await mountEditor();
+    await screen.findByTestId("xlsx-diff-cards");
+
+    fireEvent.click(screen.getByRole("button", { name: "接受变更" }));
+    await waitFor(() => expect(h.acceptXlsxProposal).toHaveBeenCalledWith("plan-1"));
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByTestId("xlsx-diff-cards")).toBeNull());
+
+    // 再次回到待审态，验证拒绝路径。
+    h.state.proposals = [PROPOSAL];
+    changed.mockClear();
+    fireEvent(window, new CustomEvent("binder:xlsx-proposals-changed", { detail: { path: PATH } }));
+    await screen.findByTestId("xlsx-diff-cards");
+    fireEvent.click(screen.getByRole("button", { name: "拒绝" }));
+    await waitFor(() => expect(h.rejectXlsxProposal).toHaveBeenCalledWith("plan-1"));
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+
+    window.removeEventListener("binder:xlsx-proposals-changed", changed);
+  });
+});

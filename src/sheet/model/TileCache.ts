@@ -18,6 +18,26 @@ export interface SelectionAggregateStats {
   max: number | null;
 }
 
+/**
+ * 跨表 affectedCells 分发：按 `sheetId` 分组应用到已加载的内存模型。
+ * 未建立模型的表不缓存任何值，切表时由权威会话重新读取，避免写入过期快照。
+ */
+export function applyAffectedAcrossModels(
+  models: ReadonlyMap<string, SheetDataModel>,
+  affected: readonly XlsxAffectedCell[],
+): void {
+  if (affected.length === 0) return;
+  const bySheet = new Map<string, XlsxAffectedCell[]>();
+  for (const cell of affected) {
+    const list = bySheet.get(cell.sheetId);
+    if (list) list.push(cell);
+    else bySheet.set(cell.sheetId, [cell]);
+  }
+  for (const [sheetId, cells] of bySheet) {
+    models.get(sheetId)?.applyAffected(cells);
+  }
+}
+
 export class SheetDataModel {
   readonly sheetId: string;
   private cells = new Map<string, XlsxCell>();
@@ -155,6 +175,33 @@ export class SheetDataModel {
 
   isTileLoaded(tileRow: number, tileCol: number): boolean {
     return this.loadedTiles.has(`${tileRow}:${tileCol}`);
+  }
+
+  /**
+   * 使指定矩形范围覆盖的 tile 失效（后端结构性变更 / 排序后重读）。
+   * 同时丢弃范围内的缓存单元格与 tile 标记，下一次 `ensureTilesLoaded` 会重新向会话取数。
+   */
+  invalidateRange(range: GridRange, tileRows: number, tileCols: number): void {
+    const startRow = Math.max(0, range.startRow);
+    const startCol = Math.max(0, range.startCol);
+    const endRow = Math.max(startRow, range.endRow);
+    const endCol = Math.max(startCol, range.endCol);
+    if (tileRows > 0 && tileCols > 0) {
+      const tr0 = Math.floor(startRow / tileRows);
+      const tr1 = Math.floor(endRow / tileRows);
+      const tc0 = Math.floor(startCol / tileCols);
+      const tc1 = Math.floor(endCol / tileCols);
+      for (let tr = tr0; tr <= tr1; tr += 1) {
+        for (let tc = tc0; tc <= tc1; tc += 1) {
+          this.loadedTiles.delete(`${tr}:${tc}`);
+        }
+      }
+    }
+    for (let r = startRow; r <= endRow; r += 1) {
+      for (let c = startCol; c <= endCol; c += 1) {
+        this.cells.delete(cellKey(r, c));
+      }
+    }
   }
 
   clear(): void {
