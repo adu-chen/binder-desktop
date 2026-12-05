@@ -3197,7 +3197,8 @@ fn restore_snapshot_with_db(
 
 fn empty_document_bytes(rel_path: &str) -> Result<Vec<u8>, IpcError> {
     if rel_path.to_ascii_lowercase().ends_with(".docx") {
-        crate::doc::edit_chain::html_to_docx("<p></p>", None)
+        // DOCX 2.0 原生构造：空白包直接由 OOXML 部件生成，不再经 HTML→DOCX 转换。
+        crate::doc::native_docx::create_blank_docx_bytes(None)
     } else {
         Ok(Vec::new())
     }

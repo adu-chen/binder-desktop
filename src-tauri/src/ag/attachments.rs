@@ -707,7 +707,9 @@ mod tests {
         png
     }
 
-    // covers: BR-REF-DATA-005, BR-SYS-DATA-011, BR-AG-DATA-020
+    // covers: BR-REF-DATA-005
+    // covers: BR-SYS-DATA-011
+    // covers: BR-AG-DATA-020
     #[test]
     fn stage_unstage_and_build_multimodal_user_content_enforces_isolation_and_modality_gate() {
         let ws_dir = std::env::temp_dir().join(format!("ag-att-ws-{}", uuid::Uuid::new_v4()));

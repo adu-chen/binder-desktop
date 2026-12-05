@@ -15,6 +15,7 @@
     "site:preview": "vite preview --config site/vite.config.ts",
     "test": "vitest run",
     "test:governance": "vitest run scripts/test_governance.test.mjs && node scripts/test_governance.mjs audit",
+  "test:gateway": "vitest run --config cloud/dev-gateway/vitest.config.mjs",
     "test:inventory": "node scripts/test_governance.mjs inventory",
     "test:plan": "node scripts/test_governance.mjs select",
     "test:related": "node scripts/test_governance.mjs run",

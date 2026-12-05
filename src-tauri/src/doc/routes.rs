@@ -952,179 +952,6 @@ fn base64_decode(encoded: &str) -> Result<Vec<u8>, IpcError> {
     Ok(out)
 }
 
-/**
- * @GOV
- * codes:    BR-DOC-DATA-004-API-DOC-DOC-CONVERT-305
- * type:     API
- * chain:    DOC-CONVERT
- * rules:    BR-DOC-DATA-004
- * boundary: in=XlsxOpenCommandRequest | out=XlsxWorkbookOverviewWithWorkspaceEditableIdentity | effect=fs | does_not=modifyWorkbookOrPromoteOriginal
- */
-/// 路由 `doc.xlsx_open`：解析工作簿概览并结合 WS 产物清单返回可编辑身份与磁盘基线 SHA-256。
-pub(crate) fn route_xlsx_open(
-    request: &CommandRequest,
-    state: &AppState,
-) -> Result<serde_json::Value, IpcError> {
-    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
-    let (ws, abs) = resolve_active(state, &rel_path)?;
-    let overview = crate::doc::native_xlsx::inspect_workbook_path(&abs)?;
-    let artifact =
-        crate::workspace::listing::get_editable_xlsx(std::path::Path::new(&ws.root_path), &rel_path);
-    Ok(serde_json::json!({
-        "relPath": rel_path,
-        "editable": artifact.is_some(),
-        "artifactId": artifact.as_ref().map(|a| a.artifact_id.as_str()),
-        "kind": artifact.as_ref().map(|a| a.kind.as_str()),
-        "sourceRelPath": artifact.as_ref().and_then(|a| a.source_rel_path.as_deref()),
-        "baselineSha256": overview.sha256,
-        "overview": overview,
-    }))
-}
-
-/**
- * @GOV
- * codes:    BR-DOC-DATA-004-API-DOC-DOC-CONVERT-306
- * type:     API
- * chain:    DOC-CONVERT
- * rules:    BR-DOC-DATA-004
- * boundary: in=XlsxReadRangeCommandRequest | out=TypedXlsxRangeReadResult | effect=fs | does_not=modifyWorkbookOrLoseTypedValues
- */
-/// 路由 `doc.xlsx_read_range`：按稳定 `sheetId` 与 0-based 矩形读取工作簿类型化单元格。
-pub(crate) fn route_xlsx_read_range(
-    request: &CommandRequest,
-    state: &AppState,
-) -> Result<serde_json::Value, IpcError> {
-    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
-    let sheet_id = str_param(request, "sheetId", "DOC_XLSX_SHEET_ID_REQUIRED")?;
-    let start_row = request
-        .params
-        .get("startRow")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0) as u32;
-    let end_row = request
-        .params
-        .get("endRow")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(start_row as u64 + 199) as u32;
-    let start_col = request
-        .params
-        .get("startCol")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0) as u32;
-    let end_col = request
-        .params
-        .get("endCol")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(start_col as u64 + 31) as u32;
-    let max_cells = request
-        .params
-        .get("maxCells")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(crate::doc::native_xlsx::DEFAULT_MAX_READ_CELLS as u64) as usize;
-
-    let (_ws, abs) = resolve_active(state, &rel_path)?;
-    let bytes = std::fs::read(&abs).map_err(|e| {
-        IpcError::new("DOC_XLSX_READ_FAILED", &format!("读取工作簿失败: {e}"), true, false)
-    })?;
-    let result = crate::doc::native_xlsx::read_range_from_bytes(
-        &bytes,
-        &sheet_id,
-        start_row,
-        end_row,
-        start_col,
-        end_col,
-        max_cells,
-    )?;
-    serde_json::to_value(result).map_err(|e| {
-        IpcError::new("DOC_XLSX_SERIALIZE_FAILED", &format!("序列化范围结果失败: {e}"), false, false)
-    })
-}
-
-/**
- * @GOV
- * codes:    BR-DOC-DATA-004-API-DOC-DOC-CONVERT-307
- * type:     API
- * chain:    DOC-CONVERT
- * rules:    BR-DOC-DATA-004
- * boundary: in=XlsxSavePatchesCommandRequest | out=AtomicSavedXlsxPatchReport | effect=fs | does_not=modifyReadOnlyOriginalOrOverwriteExternalConflict
- */
-/// 路由 `doc.xlsx_save_patches`：核验可编辑产物身份（拒绝原件）与磁盘基线，经 DOC 生成并回读校验
-/// 局部补丁包，再交 WS 原子落盘并更新清单基线（BR-DOC-DATA-004 / BR-WS-DATA-004）。
-pub(crate) fn route_xlsx_save_patches(
-    request: &CommandRequest,
-    state: &AppState,
-) -> Result<serde_json::Value, IpcError> {
-    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
-    let expected_sha = request
-        .params
-        .get("expectedSha256")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let allow_override = bool_param(request, "override", false);
-    let patches_val = request.params.get("patches").cloned().ok_or_else(|| {
-        IpcError::new("DOC_XLSX_PATCHES_REQUIRED", "缺少 patches 参数", false, false)
-    })?;
-    let patches: Vec<crate::doc::native_xlsx::XlsxCellPatch> = serde_json::from_value(patches_val)
-        .map_err(|e| {
-            IpcError::new(
-                "DOC_XLSX_PATCHES_INVALID",
-                &format!("无法解析单元格补丁载荷: {e}"),
-                false,
-                false,
-            )
-        })?;
-
-    let (ws, abs_target) = resolve_active(state, &rel_path)?;
-    let ws_root = std::path::Path::new(&ws.root_path);
-    let artifact = crate::workspace::listing::get_editable_xlsx(ws_root, &rel_path).ok_or_else(|| {
-        IpcError::new(
-            "WS_XLSX_READONLY_ORIGINAL",
-            "该工作簿未登记为可编辑产物（原件只读），请先创建可编辑副本",
-            false,
-            false,
-        )
-    })?;
-
-    let protected_src_abs = artifact
-        .source_rel_path
-        .as_deref()
-        .and_then(|s| resolve_active(state, s).ok().map(|(_, p)| p));
-
-    let current_bytes = std::fs::read(&abs_target).map_err(|e| {
-        IpcError::new("DOC_XLSX_READ_FAILED", &format!("读取目标工作簿失败: {e}"), true, false)
-    })?;
-    let current_sha = crate::doc::native_xlsx::sha256_hex(&current_bytes);
-    if let Some(exp) = expected_sha {
-        if !allow_override && current_sha != exp {
-            return Err(IpcError::new(
-                "WS_SAVE_CONFLICT",
-                "工作簿已被外部程序修改，已保留本地编辑；请选择另存副本或放弃本地修改并重载",
-                false,
-                false,
-            ));
-        }
-    }
-
-    let (patched_bytes, report) =
-        crate::doc::native_xlsx::apply_cell_patches_to_bytes(&current_bytes, &patches)?;
-    let saved = crate::workspace::save::save_atomic_checked(
-        &abs_target,
-        expected_sha,
-        &patched_bytes,
-        allow_override,
-        protected_src_abs.as_deref(),
-    )?;
-    crate::workspace::listing::update_xlsx_baseline(ws_root, &rel_path, &saved.sha256)?;
-
-    Ok(serde_json::json!({
-        "relPath": rel_path,
-        "artifactId": artifact.artifact_id,
-        "report": report,
-        "saved": saved,
-    }))
-}
-
 
 #[cfg(test)]
 mod tests {
@@ -1470,15 +1297,61 @@ mod tests {
     #[test]
     fn create_draft_and_ooxml_package_roundtrip_supports_bpptx() {
         use std::io::Write;
+        /// 构造一个能通过 `pptx_validator` 硬门禁的最小包（测试专用）。
+        /// 生产空白包仍由 `doc::pptx_template::create_blank_pptx_bytes` 生成；
+        /// 这里补齐 [Content_Types].xml / _rels/.rels / presentation.xml.rels /
+        /// slide1.xml.rels，使夹具不再因缺核心部件被门禁拒绝（禁止放宽校验器）。
         fn minimal_pptx(slide_text: &str) -> Vec<u8> {
+            const CONTENT_TYPES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
+  <Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>
+</Types>"#;
+            const ROOT_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>
+</Relationships>"#;
+            const PRESENTATION: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst>
+  <p:sldSz cx="12192000" cy="6858000"/>
+  <p:notesSz cx="6858000" cy="9144000"/>
+</p:presentation>"#;
+            const PRESENTATION_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>
+</Relationships>"#;
+            const SLIDE_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+</Relationships>"#;
+            const SLIDE: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld><p:spTree><p:sp><p:txBody><a:bodyPr/><a:p><a:r><a:t>{slide_text}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld>
+</p:sld>"#;
+
             let mut buf = std::io::Cursor::new(Vec::new());
             {
                 let mut zip = zip::ZipWriter::new(&mut buf);
-                let opts = zip::write::FileOptions::default();
-                zip.start_file("ppt/presentation.xml", opts).unwrap();
-                zip.write_all(b"<p:presentation xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"/>").unwrap();
-                zip.start_file("ppt/slides/slide1.xml", opts).unwrap();
-                zip.write_all(format!("<p:sld><a:t>{slide_text}</a:t></p:sld>").as_bytes()).unwrap();
+                for (name, body) in [
+                    ("[Content_Types].xml", CONTENT_TYPES),
+                    ("_rels/.rels", ROOT_RELS),
+                    ("ppt/presentation.xml", PRESENTATION),
+                    ("ppt/_rels/presentation.xml.rels", PRESENTATION_RELS),
+                    ("ppt/slides/_rels/slide1.xml.rels", SLIDE_RELS),
+                ] {
+                    zip.start_file(name, zip::write::FileOptions::default())
+                        .unwrap();
+                    zip.write_all(body.as_bytes()).unwrap();
+                }
+                zip.start_file(
+                    "ppt/slides/slide1.xml",
+                    zip::write::FileOptions::default(),
+                )
+                .unwrap();
+                zip.write_all(SLIDE.replace("{slide_text}", slide_text).as_bytes())
+                    .unwrap();
                 zip.finish().unwrap();
             }
             buf.into_inner()

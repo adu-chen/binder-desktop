@@ -16,3 +16,8 @@ deepseek-harness/
 genoffice/
 docx-native-verify/
 .agent-v2-copy/
+
+# cloud 运行期数据库（dev-gateway / admin-portal 本地状态，不进仓）
+cloud/**/*.db
+cloud/**/*.db-wal
+cloud/**/*.db-shm

@@ -3,6 +3,7 @@
 //! 保存仍由 DOC 返回字节，落盘与身份/基线守卫仍由现有路由和 WS 持有。
 
 use crate::ipc::IpcError;
+#[cfg(test)]
 use std::path::Path;
 
 mod archive;
@@ -49,7 +50,9 @@ mod xml;
 #[cfg(test)]
 mod tests;
 
-pub use blank::build_blank_docx_bytes;
+pub use blank::{
+    build_blank_docx_bytes, create_blank_docx_bytes, create_structured_docx_bytes,
+};
 pub use markdown::{
     docx_to_markdown, extract_plain_text, extract_plain_text_from_bytes, markdown_to_docx,
 };

@@ -567,6 +567,7 @@ fn apply_changes(raw: &str, mut changes: Vec<(Range<usize>, String)>) -> String 
  * boundary: in=rawProtectedXmlAndKindAndContext | out=protectedTextLayoutOrNone | consumer=read_paragraphs::render_paragraph_block
  */
 /// 由 OOXML 直接产出受保护对象的版面结构（与 `render` 消费同一份 `parse()` 结果）。
+#[cfg(test)]
 pub(super) fn render_layout(
     raw: &str,
     kind: &str,

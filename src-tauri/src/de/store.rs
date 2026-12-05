@@ -2,7 +2,8 @@
 //!
 //! 承接 A-DE-M-T-01 §1（DE 拥有 payload 形状、WS db 承载持久化）与 A-DE-I-P-01 §7（本 PI 解除存储
 //! 形态延期项）：DiffPayload（TERM-DE-004）落 workspace.db `diff_payloads`，经 PendingDiff.payload_ref
-//! 关联；accepted 落盘（de.accept_diff→ws.apply_diff）经此取回 after_content。
+//! 关联；accepted 落盘（de.accept_diff→apply_diff_sm→workspace::diff_apply::apply_diff）经此取回 after_content。
+//! 注意：不存在 `ws.apply_diff` IPC 入口——落盘统一由 DE 接受链驱动。
 
 use super::generate::DiffPayload;
 use crate::ipc::IpcError;

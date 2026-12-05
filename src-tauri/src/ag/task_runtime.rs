@@ -78,7 +78,7 @@ pub(super) fn settle_optional_task_run(
 
 /**
  * @GOV
- * codes:    BR-SYS-STATE-008-EFFECT-AG-AG-TURN-026, BR-AG-DATA-003-EFFECT-AG-AG-TURN-026
+ * codes:    BR-SYS-STATE-008-EFFECT-AG-AG-TURN-103, BR-AG-DATA-003-EFFECT-AG-AG-TURN-103
  * type:     EFFECT
  * chain:    AG-TURN
  * rules:    BR-SYS-STATE-008, BR-AG-DATA-003

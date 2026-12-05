@@ -345,6 +345,7 @@ fn read_run(
  * boundary: in=wordRunXmlAndDocxPackageContext | out=styledInlineHtml | consumer=render_paragraph_children_html
  */
 /// 把读取侧行内结构摊平为块 IR 的 runs：超链接下沉为 `Text.link_href`，公式转 `Math`。
+#[cfg(test)]
 pub(super) fn flatten_paragraph_children(children: Vec<ParagraphChild>) -> Vec<NormalizedRun> {
     let mut out = Vec::new();
     for child in children {

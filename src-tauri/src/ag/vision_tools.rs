@@ -365,6 +365,7 @@ pub(crate) fn load_staged_image(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn exec_read_image_metadata_json(
     ctx: &AgentReadContext,
     args: &serde_json::Value,
@@ -489,6 +490,7 @@ mod tests {
     use super::*;
 
     // covers: BR-AG-DATA-003
+    // covers: BR-AG-DATA-019
     #[test]
     fn read_image_parses_png_dimensions_encodes_base64_and_gates_vision_models() {
         let dir = std::env::temp_dir().join(format!("ag-vision-{}", uuid::Uuid::new_v4()));

@@ -126,17 +126,42 @@ mod edit_persistence_system_tests {
             .unwrap_or_else(|| panic!("{command} 缺少 result")))
     }
 
+    /// 用生产空白模板构造最小合法 PPTX，并把标题占位符文本替换为给定值。
+    /// 原用例依赖已删除的 `pptx-preview-samples/商务汇报.pptx`；此处改为确定性构造，
+    /// propose/repropose/权限/冲突/基线断言全部保留，仅把操作类型从 chart_value 换成 title。
+    fn fixture_pptx_with_title(title: &str) -> Vec<u8> {
+        use std::io::{Cursor, Read, Write};
+        let blank = crate::doc::pptx_template::create_blank_pptx_bytes().expect("blank pptx");
+        let mut archive = zip::ZipArchive::new(Cursor::new(blank)).expect("zip archive");
+        let mut out = Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut out);
+            for index in 0..archive.len() {
+                let mut entry = archive.by_index(index).expect("zip entry");
+                let name = entry.name().to_string();
+                let mut data = Vec::new();
+                entry.read_to_end(&mut data).expect("read entry");
+                if name == "ppt/slides/slide1.xml" {
+                    let xml = String::from_utf8(data).expect("utf8 slide");
+                    data = xml.replace("演示文稿标题", title).into_bytes();
+                }
+                writer
+                    .start_file(name, zip::write::FileOptions::default())
+                    .expect("start file");
+                writer.write_all(&data).expect("write entry");
+            }
+            writer.finish().expect("finish zip");
+        }
+        out.into_inner()
+    }
+
     // covers: BR-DE-DATA-001, BR-DE-STATE-001, BR-AG-DATA-003, BR-SYS-STATE-005
     #[test]
     fn pptx_reproposal_revalidates_source_target_and_disk_through_ipc() {
         use serde_json::json;
         use sha2::{Digest, Sha256};
         let (root, _) = temp_workspace("pptx_reproposal", "");
-        let source = std::fs::read(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../pptx-preview-samples/商务汇报.pptx"),
-        )
-        .unwrap();
+        let source = fixture_pptx_with_title("5");
         let path = root.join("slides.pptx");
         std::fs::write(&path, &source).unwrap();
         let app = app_for(&root);
@@ -159,7 +184,7 @@ mod edit_persistence_system_tests {
         };
         grant("first");
         let args = json!({"workspaceId":ws.workspace_id,"relPath":"slides.pptx","taskRunId":"first",
-            "baseSha256":format!("{:x}",Sha256::digest(&source)), "operation":{"kind":"chart_value","page":13,"id":"54","old":5,"new":12}});
+            "baseSha256":format!("{:x}",Sha256::digest(&source)), "operation":{"kind":"title","page":0,"id":"2","old":"5","new":"12"}});
         let mut wrong = args.clone();
         wrong["operation"]["id"] = json!("missing-object");
         assert_eq!(

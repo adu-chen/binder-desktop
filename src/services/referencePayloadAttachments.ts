@@ -1,11 +1,11 @@
 /**
  * @GOV
- * codes:    BR-REF-DATA-005-EFFECT-REF-REF-INJECT-003, BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-004
+ * codes:    BR-REF-DATA-005-EFFECT-REF-REF-INJECT-003
  * type:     EFFECT
  * chain:    REF-INJECT
- * rules:    BR-REF-DATA-005, BR-AG-DATA-019
- * term_ref: TERM-REF-006, TERM-AG-031
- * boundary: in=BrowserFileOrWorkspaceImagePath | out=StagedAttachmentRefHandleOrProbedCapability | effect=IPC-ag_stage_attachment,IPC-ag_unstage_attachment,IPC-ag_probe_model_capabilities | does_not=storeRawBase64InLocalStorageOrWriteIntoWorkspace
+ * rules:    BR-REF-DATA-005
+ * term_ref: TERM-REF-006
+ * boundary: in=BrowserFileOrWorkspaceImagePath | out=StagedAttachmentRefHandle | effect=IPC-ag_stage_attachment,IPC-ag_unstage_attachment | does_not=storeRawBase64InLocalStorageOrWriteIntoWorkspace
  */
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -189,6 +189,15 @@ export async function readAttachmentPreview(
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-004
+ * type:     QUERY
+ * chain:    AG-MODEL-CATALOG
+ * rules:    BR-AG-DATA-019
+ * term_ref: TERM-AG-031
+ * boundary: in=ProviderAndModelSlug | out=ModelCapabilityResolution | effect=IPC-ag_probe_model_capabilities | does_not=persistCapabilityOrProviderCredential
+ */
 export async function probeModelCapabilities(
   provider: string,
   model: string,

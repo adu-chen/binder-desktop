@@ -40,6 +40,9 @@ it("公式富文本粘贴保留显示模式，选区引用同时可用", () => {
   });
   registerEditor(editor);
   try {
+    // 首次 dispatch 触发 BlockId 补齐（appendTransaction）会改写段落 attrs 并映射选区，
+    // 把 NodeSelection 打回落点；先跑一次空事务让结构修复结算，再选中公式节点。
+    editor.view.dispatch(editor.state.tr);
     editor.commands.setNodeSelection(1);
     const formats = new Map<string, string>();
     const event = { clipboardData: { setData: formats.set.bind(formats) }, preventDefault: vi.fn() };

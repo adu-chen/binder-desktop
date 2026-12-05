@@ -255,6 +255,7 @@ pub(super) fn generate_cover_page_sdt_ooxml(
  * boundary: in=rawCoverSdtXml | out=normalizedCoverPageBlockOrNone | consumer=read::read_docx_blocks
  */
 /// 从封面 SDT 直接产出块 IR（不经 HTML）。字段取值与打开侧写出的 `data-*` 属性同源。
+#[cfg(test)]
 pub(super) fn render_cover_block(
     docx_index: usize,
     raw_xml: &str,

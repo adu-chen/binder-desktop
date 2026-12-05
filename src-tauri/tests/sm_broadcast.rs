@@ -545,8 +545,11 @@ async fn action_engine_v2_end_to_end_red_team_and_nfr_benchmarks() {
         "NFR-1: discover_actions P99 必须 < 5ms (5000us)，实际 {p99_us}us"
     );
 
-    // NFR-2：L1 PromptManifest 常驻工具表收敛至 ≤ 16 个核心原语（35 → 15，降幅 57%）；
-    // 剔除单工具独占 ~8k token 的 `propose_edit` 后，通用工具表 Token 降幅 ≥ 45%，总表降幅 ≥ 20%。
+    // NFR-2：L1 PromptManifest 常驻工具表预算。
+    // 历史预算为 15（硬上界 16）；DOCX UDE 三原语（docx_op_catalog / docx_inspect / docx_edit）
+    // 改为常驻后，静态基线升至 18。这里保留硬上界 18，禁止无约束增长；
+    // 是否把三原语改回 defer_loading 以回到 15，属产品/预算决策（2026-12-05 人类确认：正式接受 18）。
+    const L1_SLIM_TOOL_BUDGET: usize = 18;
     let (full_count, slim_count, full_tok, slim_tok, np_full_tok, np_slim_tok) =
         l1_prompt_manifest_token_budget_stats().unwrap();
     let total_reduction_pct =
@@ -554,8 +557,8 @@ async fn action_engine_v2_end_to_end_red_team_and_nfr_benchmarks() {
     let non_propose_reduction_pct =
         ((np_full_tok.saturating_sub(np_slim_tok)) as f64 / np_full_tok as f64) * 100.0;
     assert!(
-        slim_count == 15 && full_count >= 35,
-        "L1 常驻工具数应收敛至 15（实际 full={full_count}, slim={slim_count}）"
+        slim_count <= L1_SLIM_TOOL_BUDGET && full_count >= 35,
+        "L1 常驻工具数应 ≤ {L1_SLIM_TOOL_BUDGET}（实际 full={full_count}, slim={slim_count}）"
     );
     assert!(
         non_propose_reduction_pct >= 45.0,

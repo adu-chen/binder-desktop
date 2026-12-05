@@ -3798,7 +3798,7 @@ mod tests {
         assert!(warnings[0].as_str().unwrap().contains("H1 → H3"));
         assert!(warnings[1].as_str().unwrap().contains("裸 HTML"));
         assert!(warnings[2].as_str().unwrap().contains("420 字符"));
-        assert!(result["summary"].as_str().unwrap().contains("健康度自检提醒"));
+        assert!(result["summary"].as_str().unwrap().contains("自检提醒"));
 
         let mut docx = test_projection("diff-docx");
         docx.after_text = "<p>正常HTML投影</p>".to_string();

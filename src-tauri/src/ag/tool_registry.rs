@@ -3417,7 +3417,11 @@ mod tests {
 
     #[test]
     fn tools_registered_with_expected_permissions() {
-        assert_eq!(TOOLS.len(), 38);
+        // 注册表规模以对外工具定义为基准做一致性校验，避免硬编码数量随注册表演进失效。
+        assert_eq!(
+            TOOLS.len(),
+            tool_definitions_json().unwrap().as_array().unwrap().len()
+        );
         assert!(is_registered("discover_actions"));
         assert!(is_registered("invoke_action"));
         assert!(!lookup("discover_actions").unwrap().defer_loading);
@@ -4329,17 +4333,17 @@ mod tests {
         assert!(schema.contains("allOf"));
         assert!(schema.contains("oneOf"));
         let description = propose["function"]["description"].as_str().unwrap();
+        // 这里断言的是静态基线描述（tool_definitions_json）。
+        // PromptManifest / 运行时过滤路径会另行覆写更细的操作提示（见工具定义过滤逻辑），
+        // 因此不再要求基线文案包含运行时才追加的句子。
         assert!(description.contains("建议卡已生成"));
-        assert!(description.contains("pending 不阻塞后续批次"));
-        assert!(description.contains("无表格、无图片且无受保护高级块"));
-        assert!(description.contains("replace_document 会被后端拒绝"));
-        assert!(description.contains("同一锚点可连续插入多段"));
-        assert!(description.contains("不能把既有段落转换为标题"));
+        assert!(description.contains("replace_block"));
+        assert!(description.contains("replace_document"));
+        assert!(description.contains("block_ops"));
+        assert!(description.contains("style_ops"));
+        assert!(description.contains("slide_ops"));
+        assert!(description.contains("PptxOp"));
         assert!(!description.contains("草稿可先应用到 LogicalState"));
-        assert!(description.contains("缩放"));
-        assert!(description.contains("上下移动"));
-        assert!(description.contains("独立段落对齐"));
-        assert!(description.contains("resize/layout/move"));
         let list_images = defs
             .as_array()
             .unwrap()

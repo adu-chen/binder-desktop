@@ -1,15 +1,16 @@
 //! DOC-CONVERT · 表格合并、底纹与列宽 HTML 解码。
 //! 规则边界见 A-DOC-M-T-01；内部可见性限定于 native_docx。
 
+#[cfg(test)]
 use super::blocks::{
     NormalizedBlockContent, NormalizedParagraph, NormalizedTable, NormalizedTableCell,
     NormalizedTopBlock,
 };
 use super::body::OpenMetrics;
 use super::read_paragraphs::read_paragraph_properties;
-use super::read_runs::{
-    flatten_paragraph_children, read_paragraph_children, render_paragraph_children_html,
-};
+use super::read_runs::render_paragraph_children_html;
+#[cfg(test)]
+use super::read_runs::{flatten_paragraph_children, read_paragraph_children};
 use super::styles::{resolve_shading_color_from_open_tag, DocxPackageContext};
 use super::xml::{direct_child_elements, find_first_child, xml_attr};
 
@@ -399,6 +400,7 @@ pub(super) fn render_table_top_block(
  */
 /// 从 OOXML 表格直接产出块 IR（不经 HTML）：合并单元格解析为 colspan/rowspan，
 /// 列宽按 tblGrid + tcW 解析；单元格段落只保留打开侧 HTML 同样承载的对齐与底纹。
+#[cfg(test)]
 pub(super) fn render_table_block(
     docx_index: usize,
     raw_tbl_xml: &str,

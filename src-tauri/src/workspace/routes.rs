@@ -27,27 +27,6 @@ fn is_docx_rel_path(rel_path: &str) -> bool {
     doc_type_of(rel_path) == "docx"
 }
 
-fn escape_html_text(raw: &str) -> String {
-    raw.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
-
-fn initial_bdocx_html(content: &str) -> String {
-    let trimmed = content.trim();
-    if trimmed.starts_with('<') {
-        return content.to_string();
-    }
-    if content.is_empty() {
-        return "<p></p>".to_string();
-    }
-    content
-        .split('\n')
-        .map(|line| format!("<p>{}</p>", escape_html_text(line)))
-        .collect::<Vec<_>>()
-        .join("")
-}
-
 /// 路由 `ws.open_workspace` 到 WS 生命周期逻辑（PI-WS-05），回 WorkspaceRef 的 JSON 投影。
 pub(crate) fn route_open_workspace(
     request: &CommandRequest,
@@ -751,85 +730,6 @@ pub(crate) fn route_save_doc<R: tauri::Runtime>(
     Ok(serde_json::json!({ "baseline": saved.baseline.to_string() }))
 }
 
-/// 路由 `ws.persist_diff`：持久化 PendingDiff 为 status=pending（重启恢复，BR-WS-STATE-001）。
-pub(crate) fn route_persist_diff(
-    request: &CommandRequest,
-    state: &AppState,
-) -> Result<serde_json::Value, IpcError> {
-    let diff: crate::types::PendingDiff =
-        serde_json::from_value(request.params.clone()).map_err(|e| {
-            IpcError::new(
-                "WS_DIFF_MALFORMED",
-                &format!("PendingDiff 解析失败: {e}"),
-                false,
-                false,
-            )
-        })?;
-    let conn = lock_db(state)?;
-    workspace::diff_apply::persist_diff(&conn, &diff)
-        .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?;
-    Ok(serde_json::json!({ "diff_id": diff.diff_id }))
-}
-
-/// 路由 `ws.list_pending_diffs`：回活动 workspace 未裁决 diff 列表（重启恢复入口）。
-pub(crate) fn route_list_pending_diffs(
-    request: &CommandRequest,
-    state: &AppState,
-) -> Result<serde_json::Value, IpcError> {
-    let status = request.params.get("status").and_then(|v| v.as_str());
-    let ws = active_ws(state)?;
-    let conn = lock_db(state)?;
-    let list = workspace::diff_apply::list_pending_diffs(&conn, &ws.workspace_id, status)
-        .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?;
-    ws_json(&list)
-}
-
-/// 路由 `ws.apply_diff`：accepted 唯一落盘路径——原子写 + 记一个时间轴节点 + 置 accepted（BR-WS-STATE-001）。
-/// afterContent 由 DE 产出方提供（payload_ref→内容解析归 DE）；本路由执行 WS 侧落盘 effect。
-pub(crate) fn route_apply_diff(
-    request: &CommandRequest,
-    state: &AppState,
-    app: &tauri::AppHandle,
-) -> Result<serde_json::Value, IpcError> {
-    let diff_id = str_param(request, "diffId", "WS_DIFF_ID_REQUIRED")?;
-    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
-    let after_content = request
-        .params
-        .get("afterContent")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| {
-            IpcError::new(
-                "WS_CONTENT_REQUIRED",
-                "缺少 afterContent 参数",
-                false,
-                false,
-            )
-        })?;
-    let baseline = optional_u64_param(request, "baseline", "WS_BASELINE_INVALID")?;
-    let (ws, abs) = resolve_active(state, &rel_path)?;
-    let doc = crate::types::DocRef {
-        workspace_id: ws.workspace_id,
-        doc_type: std::path::Path::new(&rel_path)
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_ascii_lowercase())
-            .unwrap_or_else(|| "bin".to_string()),
-        rel_path,
-    };
-    let conn = lock_db(state)?;
-    // 经 SM-WS-02 落盘机驱动 + 广播（Applying→Applied/ApplyError）。
-    let entry = apply_diff_sm(
-        app,
-        &conn,
-        &diff_id,
-        &doc,
-        &abs,
-        after_content.as_bytes(),
-        baseline,
-    )?;
-    ws_json(&entry)
-}
-
 /// 路由 `ws.create_doc`：workspace 内新建文档（守界，已存在拒绝；BR-WS-DATA-001）。
 pub(crate) fn route_create_doc(
     request: &CommandRequest,
@@ -843,8 +743,14 @@ pub(crate) fn route_create_doc(
         .unwrap_or("");
     let (ws, abs) = resolve_active(state, &rel_path)?;
     let baseline = if is_docx_rel_path(&rel_path) {
-        let html = initial_bdocx_html(content);
-        let docx_bytes = doc::edit_chain::html_to_docx(&html, None)?;
+        // DOCX 2.0 原生创建：空内容走空白包，纯文本按行直写 OOXML 段落。
+        // 不再把 content 包成 HTML 再转回 DOCX（消除创建链路的 html_to_docx 依赖）。
+        let paragraphs: Vec<&str> = content.lines().collect();
+        let docx_bytes = if paragraphs.is_empty() {
+            doc::native_docx::create_blank_docx_bytes(None)?
+        } else {
+            doc::native_docx::create_structured_docx_bytes(&paragraphs, None)?
+        };
         let baseline = workspace::fileops::create_doc(&abs, &docx_bytes)?;
         workspace::listing::mark_bdocx(std::path::Path::new(&ws.root_path), &rel_path)?;
         baseline
@@ -1396,28 +1302,6 @@ pub(crate) fn route_restore_node(
             Err(e)
         }
     }
-}
-
-/// 路由 `ws.discard_diff`：rejected/expired 仅置终态，不写文件、不记节点（BR-WS-STATE-001）。
-pub(crate) fn route_discard_diff(
-    request: &CommandRequest,
-    state: &AppState,
-    app: &tauri::AppHandle,
-) -> Result<serde_json::Value, IpcError> {
-    let diff_id = str_param(request, "diffId", "WS_DIFF_ID_REQUIRED")?;
-    let terminal = str_param(request, "terminal", "WS_TERMINAL_REQUIRED")?;
-    if terminal != "rejected" && terminal != "expired" {
-        return Err(IpcError::new(
-            "WS_TERMINAL_INVALID",
-            "terminal 须为 rejected/expired",
-            false,
-            false,
-        ));
-    }
-    let conn = lock_db(state)?;
-    // 经 SM-WS-02 驱动 + 广播（AwaitingDecision→Discarded，不写文件）。
-    discard_diff_sm(app, &conn, &diff_id, &terminal, None)?;
-    Ok(serde_json::json!({ "diff_id": diff_id, "status": terminal }))
 }
 
 /**
@@ -2186,29 +2070,6 @@ pub(crate) fn plan_workspace_operation_with_prepare_and_boundary(
         })
     );
     Ok(serde_json::json!({ "plan": plan, "decision_request": decision }))
-}
-
-pub(crate) fn route_get_workspace_operation_plan(
-    request: &CommandRequest,
-    state: &AppState,
-) -> Result<serde_json::Value, IpcError> {
-    let ws = active_ws(state)?;
-    let plan_id = str_param(request, "planId", "WS_OPERATION_PLAN_ID_REQUIRED")?;
-    let conn = lock_db(state)?;
-    let plan = workspace::operation::load_plan(&conn, &plan_id)
-        .map_err(|error| IpcError::new("WS_OPERATION_DB_ERROR", &error.to_string(), true, false))?
-        .ok_or_else(|| {
-            IpcError::new("WS_OPERATION_NOT_FOUND", "资源操作计划不存在", false, false)
-        })?;
-    if plan.workspace_id != ws.workspace_id {
-        return Err(IpcError::new(
-            "WS_OPERATION_WORKSPACE_MISMATCH",
-            "资源操作计划不属于当前 workspace",
-            false,
-            false,
-        ));
-    }
-    ws_json(&plan)
 }
 
 pub(crate) fn route_execute_workspace_operation(

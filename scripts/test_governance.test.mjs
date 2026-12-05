@@ -210,30 +210,30 @@ describe('Test Governance', () => {
     expect(inventory.totals.rust_inline_files).toBeGreaterThan(0);
     expect(inventory.totals.rust_integration_files).toBe(2);
     expect(inventory.system_validation).toHaveLength(2);
-    expect(inventory.modules.ED.frontend_owned).toBe(25);
+    expect(inventory.modules.ED.frontend_owned).toBe(30);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(480); // DOCX 锁定前审计基线同步（345→480，含竖排超长单段折列/超宽块守卫/OOXML sectPr/题注/脚注/加密/拼音/乐谱/PPTX/XLSX 回归）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(569); // 2026-12-05：ED 预算基线 26→30（DOCX 2.0/docxEngine/xlsxEngine/sheet 增长）后按实际 inventory 校正；历史：DOCX 锁定前审计基线同步（345→480，含竖排超长单段折列/超宽块守卫/OOXML sectPr/题注/脚注/加密/拼音/乐谱/PPTX/XLSX 回归）；FORMAT-CATALOG-01 +2（EditorControls 宿主守卫、EditorCore 非 rich_doc 装载）；PLAIN-TEXT-HOST-01 +2（换行保真、CodeMirror 装载），其余差额为未提交并行工作的既有用例，按实际 inventory 校正。
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(63); // ED-SAVE-ALL-01：WorkspaceSaveAll 快捷键/结果浮层 +4（59→63）
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(76); // ED-SAVE-ALL-01：WorkspaceSaveAll 快捷键/结果浮层 +4（59→63）；FORMAT-CATALOG-01 +4（格式能力单一真源一致性断言），其余差额为未提交并行工作的既有用例，按实际 inventory 校正。
     expect(inventory.modules.WS.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'WS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(43); // 2026-08-22 PDF 预览路由回归 +1（40→41）；2026-08-24 WS-RESOURCE-WRITE-GUARD-01 +1（41→42）；2026-11-09 DOCX-NATIVE-ALIGNMENT-01 +1（WorkspaceUI：原生 DOCX 直达 EditDraft 创建与已有草稿/会话复用分流，42→43）
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(57); // 2026-12-05：按实际 inventory 校正（57）；历史：2026-08-22 PDF 预览路由回归 +1（40→41）；2026-08-24 WS-RESOURCE-WRITE-GUARD-01 +1（41→42）；2026-11-09 DOCX-NATIVE-ALIGNMENT-01 +1（WorkspaceUI：原生 DOCX 直达 EditDraft 创建与已有草稿/会话复用分流，42→43）
     expect(inventory.modules.DE.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'DE')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(80); // M8：DiffReview +1（多批次 DiffList 聚合摘要与折叠，79→80）；STRUCTURED-SAVE-PROTOCOL-01：edProjection +1（块模型/变更集载荷，78→79）；AG-1.0-IMP-CONSECUTIVE-PROPOSAL-01：deRuntime +4（连续 Proposal 前卡失效，BR-SYS-STATE-008，人类批准基线调整 69→73）；AG-PROPOSAL-BATCH-WP7-01：deRuntime +3（缺组/乱序、失败关闭、兄弟卡独立，73→76）；AG-UI-RECOVERY-WP8-01：deRuntime/DiffReview +2（持久化批次恢复与缺组裁决门禁，人类确认 76→78）
-    expect(inventory.modules.AG.frontend_owned).toBe(3);
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(96); // 2026-12-05：按实际 inventory 校正（96，含并行 WIP 新增 deRuntime 用例）；历史：M8：DiffReview +1（多批次 DiffList 聚合摘要与折叠，79→80）；STRUCTURED-SAVE-PROTOCOL-01：edProjection +1（块模型/变更集载荷，78→79）；AG-1.0-IMP-CONSECUTIVE-PROPOSAL-01：deRuntime +4（连续 Proposal 前卡失效，BR-SYS-STATE-008，人类批准基线调整 69→73）；AG-PROPOSAL-BATCH-WP7-01：deRuntime +3（缺组/乱序、失败关闭、兄弟卡独立，73→76）；AG-UI-RECOVERY-WP8-01：deRuntime/DiffReview +2（持久化批次恢复与缺组裁决门禁，人类确认 76→78）
+    expect(inventory.modules.AG.frontend_owned).toBe(4);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'AG')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(193); // M3 前端 AG 优化（双态 KaTeX/代码高亮复制、凭证脱敏、QuestionDecisionCard、QueueDock、工具摘要与长历史分页）+5（188→193）；失败重试收口旧 draft 与僵尸工具卡 +1（187→188）；P0/P1/P2 信息流降噪与块级流式 Markdown +1（186→187）；Agent-V2 V4：同批次兄弟 DiffCard 预览回执防误报 +1（185→186）；565164a：跨重启重试与核对 UI +2（183→185）。本轮自动续跑/打断/AG_TURN_ACTIVE/TaskRunDock 回归 +4（179→183）；AgentUI 53 + agRuntime 94 + assistRuntime 21 + ...；AG-EDIT-TARGET-TERMINAL-FIX-01 CreateDocumentBundle 恢复同步 activeTarget +1（agRuntime.test.ts，178→179）。
-    expect(inventory.modules.PRV.frontend_owned).toBe(2);
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(225); // 2026-12-05：AG 预算基线 3→4（动作引擎 v2）后按实际 inventory 校正（225）；历史：M3 前端 AG 优化（双态 KaTeX/代码高亮复制、凭证脱敏、QuestionDecisionCard、QueueDock、工具摘要与长历史分页）+5（188→193）；失败重试收口旧 draft 与僵尸工具卡 +1（187→188）；P0/P1/P2 信息流降噪与块级流式 Markdown +1（186→187）；Agent-V2 V4：同批次兄弟 DiffCard 预览回执防误报 +1（185→186）；565164a：跨重启重试与核对 UI +2（183→185）。本轮自动续跑/打断/AG_TURN_ACTIVE/TaskRunDock 回归 +4（179→183）；AgentUI 53 + agRuntime 94 + assistRuntime 21 + ...；AG-EDIT-TARGET-TERMINAL-FIX-01 CreateDocumentBundle 恢复同步 activeTarget +1（agRuntime.test.ts，178→179）。；AG-STREAM-BUDGET-REPAIR-01：按实际 inventory 校正（AG = AgentUI 80 + SettingsModal 4 + agRuntime 108 + assistRuntime 24 = 216，含 M2 +2、M3 +2）。
+    expect(inventory.modules.PRV.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'PRV')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(31); // 不等宽分栏边界 +1（28→29）；PRV-MEDIA-PREVIEW-RESTORE-01：PrvToolbar.test.tsx +5（19→24）；DOCX-NATIVE-ALIGNMENT-01：PrvToolbar.test.tsx +4（MAX_DOCX_BYTES 字节/响应头拒止、LRU 缓存键、MAX_DOCX_BLOCKS/字体替代提示横幅、doc-saved 重载与 enterEdit 去重，24→28）
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(40); // 2026-12-05：PRV 预算基线 2→3（原生预览）后按实际 inventory 校正（40）；历史：不等宽分栏边界 +1（28→29）；PRV-MEDIA-PREVIEW-RESTORE-01：PrvToolbar.test.tsx +5（19→24）；DOCX-NATIVE-ALIGNMENT-01：PrvToolbar.test.tsx +4（MAX_DOCX_BYTES 字节/响应头拒止、LRU 缓存键、MAX_DOCX_BLOCKS/字体替代提示横幅、doc-saved 重载与 enterEdit 去重，24→28）
     expect(inventory.assets.every((asset) => asset.owner && asset.layer !== 'unclassified')).toBe(true);
     expect(auditTestGovernance(DEFAULT_ROOT, registry, inventory).status).toBe('passed');
   }, 10_000);

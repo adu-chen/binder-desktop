@@ -265,6 +265,7 @@ pub(super) fn try_render_toc_sdt(docx_index: usize, raw_xml: &str) -> Option<Str
  * boundary: in=rawTocSdtXml | out=normalizedTocBlockOrNone | consumer=read::read_docx_blocks
  */
 /// 从目录 SDT 直接产出块 IR（不经 HTML）。标题、层级与条目与打开侧 `data-*` 属性同源。
+#[cfg(test)]
 pub(super) fn render_toc_block(
     docx_index: usize,
     raw_xml: &str,

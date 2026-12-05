@@ -638,6 +638,7 @@ pub(super) async fn await_oneshot_with_deadline<T>(
 }
 
 /// 可取消异步延迟等待（生产重试退避用，替代 `std::thread::spawn` + 25ms sleep 轮询线程）。
+#[cfg(test)]
 pub(super) async fn await_cancellable_delay(delay_ms: u64, cancelled: &Arc<AtomicBool>) -> bool {
     if cancelled.load(Ordering::Acquire) {
         return false;

@@ -67,6 +67,7 @@ pub(super) fn read_page_metadata(bytes: &[u8]) -> Result<PageSetupMeta, IpcError
  */
 /// 直接从 `word/document.xml` 产出顶层块（不经整篇 HTML）。
 /// 覆盖段落、表格、封面与目录；受保护对象仍走既有渲染链，本函数不伪造它们。
+#[cfg(test)]
 fn protected_marker(
     docx_index: usize,
     kind_xml: &str,
@@ -95,6 +96,7 @@ fn protected_marker(
     }
 }
 
+#[cfg(test)]
 fn block_for_element(
     element: &RawBodyElement,
     ctx: &DocxPackageContext,
@@ -195,6 +197,7 @@ pub(super) fn read_docx_blocks(
         .collect())
 }
 
+#[cfg(test)]
 pub(super) fn read_saved_revision_paragraphs(
     bytes: &[u8],
     indices: impl IntoIterator<Item = usize>,

@@ -123,7 +123,7 @@ describe("EditorToolbar · 格式工具集", () => {
     render(<EditorToolbar editor={editor} zoom={1} onZoomIn={vi.fn()} onZoomOut={vi.fn()} onZoomReset={vi.fn()} editFormat="html" />);
     openRibbonTab("开始");
     await waitFor(() => expect(listLocalFonts).toHaveBeenCalledOnce());
-    const select = screen.getByLabelText("字体") as HTMLSelectElement;
+    const select = screen.getByRole("combobox", { name: "字体" }) as HTMLSelectElement;
     const options = Array.from(select.options).map((o) => o.value);
     // 常用子集：Arial/Times New Roman 可用 → 展示；Helvetica/Georgia/Courier New 不可用 → 隐藏；
     // 本地：PingFang SC/Menlo 可用追加，Songti SC 不可用隐藏；常用置顶。
@@ -148,7 +148,7 @@ describe("EditorToolbar · 格式工具集", () => {
     } as unknown as Editor;
     render(<EditorToolbar editor={quotedEditor} zoom={1} onZoomIn={vi.fn()} onZoomOut={vi.fn()} onZoomReset={vi.fn()} editFormat="html" />);
     openRibbonTab("开始");
-    await waitFor(() => expect((screen.getByLabelText("字体") as HTMLSelectElement).value).toBe("Times New Roman"));
+    await waitFor(() => expect((screen.getByRole("combobox", { name: "字体" }) as HTMLSelectElement).value).toBe("Times New Roman"));
   });
   // covers: BR-ED-STATE-003
   it("保存失败展示具体原因，重试成功清除错误", async () => {
@@ -317,7 +317,7 @@ describe("EditorToolbar · 格式工具集", () => {
     openRibbonTab("开始");
     expect(screen.getByTitle("加粗 ⌘B")).toBeTruthy();
     expect(screen.getByTitle("删除线")).toBeTruthy();
-    expect(screen.queryByLabelText("字体")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "字体" })).toBeNull();
     expect(screen.queryByLabelText("字号")).toBeNull();
     expect(screen.queryByTitle("字体颜色")).toBeNull();
     expect(screen.queryByTitle("突出显示 / 背景色")).toBeNull();
@@ -604,7 +604,7 @@ describe("EditorToolbar · 格式工具集", () => {
     openRibbonTab("开始");
 
     // 常用字体清单移除“等线 Light”，保留“等线”
-    const fontSelect = screen.getByLabelText("字体") as HTMLSelectElement;
+    const fontSelect = screen.getByRole("combobox", { name: "字体" }) as HTMLSelectElement;
     const fontValues = Array.from(fontSelect.options).map((opt) => opt.value);
     expect(fontValues).toContain("等线");
     expect(fontValues).not.toContain("等线 Light");
@@ -675,7 +675,7 @@ describe("EditorToolbar · 格式工具集", () => {
     fireEvent.click(screen.getByTitle("显示水平标尺"));
     fireEvent.click(screen.getByTitle("显示文档网格线"));
     fireEvent.click(screen.getByTitle("显示段落标记 ¶"));
-    fireEvent.click(screen.getByTitle("深色纸张模式"));
+    fireEvent.click(screen.getByTitle("切换深色纸张护眼模式"));
     expect(onUpdateViewPrefs).toHaveBeenCalledTimes(4);
     expect(onUpdatePageSetup).not.toHaveBeenCalled();
 
@@ -720,7 +720,7 @@ describe("EditorToolbar · 格式工具集", () => {
     expect(screen.getByTitle("导出为 DOCX")).toBeTruthy();
     expect(screen.getByTitle("导出为 MD")).toBeTruthy();
     expect(screen.getByTitle("导出为 TXT")).toBeTruthy();
-    expect(screen.getByTitle("输出 PDF（系统打印）")).toBeTruthy();
+    expect(screen.getByTitle("输出 PDF（系统打印预览）")).toBeTruthy();
     openRibbonTab("插入");
     expect(screen.queryByTitle("插入分页符")).toBeNull();
     expect(screen.queryByTitle("插入封面")).toBeNull();
@@ -3703,6 +3703,9 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
         if (node.type.name === "math") mathPos = pos;
       });
       expect(mathPos).toBeGreaterThan(0);
+      // 首次 dispatch 触发 BlockId 补齐（appendTransaction 改写段落 attrs），其选区映射会把
+      // NodeSelection 打回落点；先跑一次空事务让结构修复结算，再设置 NodeSelection。
+      editor.view.dispatch(editor.state.tr);
       editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, mathPos)));
 
       render(
@@ -4763,8 +4766,9 @@ describe("EditorToolbar & watermark · 水印样式编辑与 VML 双向解析", 
     );
 
     openRibbonTab("页面");
-    const wmDetails = screen.getAllByLabelText("页面水印选项")[0]?.closest("details");
-    if (wmDetails) wmDetails.setAttribute("open", "");
+    const wmDetails = screen.getByTitle(/^页面水印（当前：/).closest("details");
+    expect(wmDetails).not.toBeNull();
+    wmDetails!.setAttribute("open", "");
     fireEvent.click(screen.getByRole("button", { name: "水平水印 (0°)" }));
     expect(onUpdatePageSetup).toHaveBeenCalledWith({
       watermarkStyle: expect.objectContaining({ rotation: 0 }),

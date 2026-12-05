@@ -583,7 +583,7 @@ fn render_docx_bytes_from_stored_diff(
     after_content: &[u8],
     style_ops_json: Option<&str>,
 ) -> Result<Vec<u8>, IpcError> {
-    let html = std::str::from_utf8(after_content).map_err(|e| {
+    let text = std::str::from_utf8(after_content).map_err(|e| {
         IpcError::new(
             "DOC_HTML_INVALID",
             &format!("docx 修改载荷必须是 UTF-8 HTML: {e}"),
@@ -592,7 +592,19 @@ fn render_docx_bytes_from_stored_diff(
         )
     })?;
     let page_setup = extract_page_setup_from_style_ops(style_ops_json)?;
-    doc::edit_chain::html_to_docx_with_page_setup(html, None, page_setup.as_ref())
+    // DOCX 2.0 原生快速路径（零 HTML 解析）：
+    // - 空载荷 → 原生空白包；
+    // - 不含任何标签的纯文本载荷 → 按行直写原生段落。
+    // 仍携带富文本 HTML 的载荷（编辑器产出的既有/新建文档后台 diff）继续走 HTML→DOCX 兼容路径，
+    // 该路径的迁移依赖 DE 载荷契约改造，已在审计报告中登记为阻断项。
+    if text.trim().is_empty() {
+        return doc::native_docx::create_blank_docx_bytes(page_setup.as_ref());
+    }
+    if !text.contains('<') {
+        let paragraphs: Vec<&str> = text.lines().collect();
+        return doc::native_docx::create_structured_docx_bytes(&paragraphs, page_setup.as_ref());
+    }
+    doc::edit_chain::html_to_docx_with_page_setup(text, None, page_setup.as_ref())
 }
 
 pub(crate) fn background_review_baseline(
@@ -634,7 +646,8 @@ pub(crate) fn background_review_baseline(
 }
 
 /// 路由 `de.accept_diff`：后台/整篇 diff 经 SM-DE-01 守护（仅 Pending 可接受，三终态不可逆）
-/// → ws.apply_diff 落盘 → 广播 SM-DE-01 转移；当前编辑器草稿路径使用 `de.accept_draft_diff`。
+/// → apply_diff_sm 落盘（内部调用 workspace::diff_apply::apply_diff）→ 广播 SM-DE-01 转移；
+/// 当前编辑器草稿路径使用 `de.accept_draft_diff`。此前的 `ws.apply_diff` IPC 入口已随孤儿路由清理删除。
 /// 既有 BDocx 不允许走后台接受，避免绕过当前编辑器 HTML 草稿与 DOC 保存链。
 /**
  * @GOV

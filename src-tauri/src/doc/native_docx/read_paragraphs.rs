@@ -542,6 +542,7 @@ pub(super) fn render_paragraph_top_block(
  */
 /// 从 OOXML 段落直接产出块 IR（不经 HTML）。受保护段落与无法定位的段落返回 `None`，
 /// 由调用方决定回退，不在此处静默伪造结构。
+#[cfg(test)]
 pub(super) fn render_paragraph_block(
     docx_index: usize,
     raw_p_xml: &str,

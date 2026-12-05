@@ -237,6 +237,10 @@ export default defineConfig({
       "**/.agent-v2-copy/**",
       "**/deepseek-harness/**",
       "**/genoffice/**",
+      // W-05 发布签名脚本的 node:test 套件：由 `node --test` 执行，
+      // 不能进根 vitest（否则报 "No test suite found"）。
+      // 注意：`scripts/test_governance.test.mjs` 是根 vitest 的一部分，禁止加入本列表。
+      "scripts/release_macos.test.mjs",
     ],
   },
 });

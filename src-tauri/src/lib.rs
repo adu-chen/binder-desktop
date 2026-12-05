@@ -194,10 +194,6 @@ fn build_registry() -> CommandRegistry {
     reg.register("ws.search");
     reg.register("ws.read_doc");
     reg.register("ws.save_doc");
-    reg.register("ws.persist_diff");
-    reg.register("ws.list_pending_diffs");
-    reg.register("ws.apply_diff");
-    reg.register("ws.discard_diff");
     reg.register("ws.discard_unsaved_sessions");
     reg.register("sys.inspect_close");
     reg.register("ws.create_doc");
@@ -206,7 +202,6 @@ fn build_registry() -> CommandRegistry {
     reg.register("ws.delete_doc");
     reg.register("ws.delete_folder");
     reg.register("ws.plan_operation");
-    reg.register("ws.get_operation_plan");
     reg.register("ws.execute_operation");
     reg.register("ws.cancel_operation");
     reg.register("ws.list_operations");
@@ -230,9 +225,6 @@ fn build_registry() -> CommandRegistry {
     reg.register("doc.create_draft");
     reg.register("ws.create_xlsx");
     reg.register("ws.create_xlsx_copy");
-    reg.register("doc.xlsx_open");
-    reg.register("doc.xlsx_read_range");
-    reg.register("doc.xlsx_save_patches");
     reg.register("ed.xlsx_open_session");
     reg.register("ed.xlsx_read_range");
     reg.register("ed.xlsx_commit_tx");
@@ -387,10 +379,6 @@ fn dispatch(
             "ws.active_workspace" => route_active_workspace(&state),
             "ws.list_docs" => route_list_docs(&state),
             "ws.search" => route_search(&request, &state),
-            "ws.persist_diff" => route_persist_diff(&request, &state),
-            "ws.list_pending_diffs" => route_list_pending_diffs(&request, &state),
-            "ws.apply_diff" => route_apply_diff(&request, &state, &app),
-            "ws.discard_diff" => route_discard_diff(&request, &state, &app),
             "ws.discard_unsaved_sessions" => route_discard_unsaved_sessions(&state),
             "sys.inspect_close" => route_inspect_close(&state),
             "ws.create_doc" => route_create_doc(&request, &state),
@@ -399,7 +387,6 @@ fn dispatch(
             "ws.delete_doc" => route_delete_doc(&request, &state),
             "ws.delete_folder" => route_delete_folder(&request, &state),
             "ws.plan_operation" => route_plan_workspace_operation(&request, &state),
-            "ws.get_operation_plan" => route_get_workspace_operation_plan(&request, &state),
             "ws.execute_operation" => route_execute_workspace_operation(&request, &state),
             "ws.cancel_operation" => route_cancel_workspace_operation(&request, &state),
             "ws.list_operations" => route_list_workspace_operations(&request, &state),
@@ -431,9 +418,6 @@ fn dispatch(
             "doc.create_draft" => route_create_draft(&request, &state),
             "ws.create_xlsx" => route_create_xlsx(&request, &state),
             "ws.create_xlsx_copy" => route_create_xlsx_copy(&request, &state),
-            "doc.xlsx_open" => route_xlsx_open(&request, &state),
-            "doc.xlsx_read_range" => route_xlsx_read_range(&request, &state),
-            "doc.xlsx_save_patches" => route_xlsx_save_patches(&request, &state),
             "ed.xlsx_open_session" => route_xlsx_open_session(&request, &state),
             "ed.xlsx_read_range" => route_xlsx_session_read_range(&request, &state),
             "ed.xlsx_commit_tx" => route_xlsx_commit_tx(&request, &state),

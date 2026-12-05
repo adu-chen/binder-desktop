@@ -1412,7 +1412,7 @@ chain_id: AG-ACTION-ENGINE
 主责模块: AG
 status: active
 risk_tier: P0
-integration_test: src-tauri/tests/sm_broadcast.rs
+integration_test: src-tauri/tests/sm_broadcast.rs::action_engine_v2_end_to_end_red_team_and_nfr_benchmarks
 -->
 统一应用动作按需发现、策略裁决与执行主链：模型经 `discover_actions` 本地检索 `ActionRegistry` 获取实时能力与 `mounted` 状态 → 调用 `invoke_action` → 参数 Schema 校验 → `ActionPolicyEngine` 核验 3 条硬门禁与 `SideEffectTier`（S0/S1 直接放行、S2 路由至 `Diff Edit`、S3 停泊 `DecisionRequest`、`GuideOnly` 返回导览提示）→ 交 `SYS-ACTION-BUS` `ActionRouter` 分发执行并记录 append-only `TurnEvent`。
 

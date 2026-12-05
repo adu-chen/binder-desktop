@@ -2,6 +2,7 @@
 //! 规则边界见 A-DOC-M-T-01；内部可见性限定于 native_docx。
 
 use super::convert_fail;
+use super::PageSetupMeta;
 use crate::ipc::IpcError;
 use std::io::Cursor;
 use zip::write::FileOptions;
@@ -231,6 +232,11 @@ const BLANK_DOCUMENT_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standal
  */
 /// 生成合规空白 `.docx` 二进制字节（零外部进程依赖）。
 pub fn build_blank_docx_bytes() -> Result<Vec<u8>, IpcError> {
+    build_docx_with_document(BLANK_DOCUMENT_XML)
+}
+
+/// 以给定 `word/document.xml` 组装完整 DOCX 包（其余部件复用空白模板）。
+fn build_docx_with_document(document_xml: &str) -> Result<Vec<u8>, IpcError> {
     let mut buf = Cursor::new(Vec::new());
     {
         let mut zip = ZipWriter::new(&mut buf);
@@ -243,7 +249,7 @@ pub fn build_blank_docx_bytes() -> Result<Vec<u8>, IpcError> {
             ("word/_rels/document.xml.rels", BLANK_DOC_RELS_XML),
             ("word/styles.xml", BLANK_STYLES_XML),
             ("word/numbering.xml", BLANK_NUMBERING_XML),
-            ("word/document.xml", BLANK_DOCUMENT_XML),
+            ("word/document.xml", document_xml),
         ] {
             zip.start_file(name, options)
                 .map_err(|e| convert_fail(format!("构建空白 docx {name} 失败: {e}")))?;
@@ -254,4 +260,163 @@ pub fn build_blank_docx_bytes() -> Result<Vec<u8>, IpcError> {
             .map_err(|e| convert_fail(format!("完成空白 docx 失败: {e}")))?;
     }
     Ok(buf.into_inner())
+}
+
+/// `word/document.xml` 头部（命名空间与空白模板一致）。
+const DOCUMENT_OPEN: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+  <w:body>
+"#;
+
+/// 页面设置 → `<w:sectPr>`（纯数值映射，零 HTML）。
+fn sect_pr_xml(page_setup: Option<&PageSetupMeta>) -> String {
+    use super::sections::{mm_to_twips, paper_size_portrait_twips};
+    let (mut width, mut height) = page_setup
+        .map(|setup| paper_size_portrait_twips(&setup.paper_size))
+        .unwrap_or((11906, 16838));
+    let landscape = page_setup
+        .map(|setup| setup.orientation.eq_ignore_ascii_case("landscape"))
+        .unwrap_or(false);
+    if (landscape && width < height) || (!landscape && width > height) {
+        std::mem::swap(&mut width, &mut height);
+    }
+    let orientation = if landscape {
+        " w:orient=\"landscape\""
+    } else {
+        ""
+    };
+    let (top, right, bottom, left) = page_setup
+        .map(|setup| {
+            (
+                mm_to_twips(setup.margin_top_mm),
+                mm_to_twips(setup.margin_right_mm),
+                mm_to_twips(setup.margin_bottom_mm),
+                mm_to_twips(setup.margin_left_mm),
+            )
+        })
+        .unwrap_or((1440, 1440, 1440, 1440));
+    format!(
+        "    <w:sectPr><w:pgSz w:w=\"{width}\" w:h=\"{height}\"{orientation}/><w:pgMar w:top=\"{top}\" w:right=\"{right}\" w:bottom=\"{bottom}\" w:left=\"{left}\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/></w:sectPr>\n"
+    )
+}
+
+/// 由段落纯文本直接生成 `word/document.xml`（不解析 HTML）。
+fn document_xml(paragraphs: &[&str], page_setup: Option<&PageSetupMeta>) -> String {
+    let mut body = String::new();
+    if paragraphs.is_empty() {
+        body.push_str("    <w:p></w:p>\n");
+    } else {
+        for text in paragraphs {
+            body.push_str(&format!(
+                "    <w:p><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p>\n",
+                super::xml::escape_xml_text(text)
+            ));
+        }
+    }
+    format!(
+        "{DOCUMENT_OPEN}{body}{}  </w:body>\n</w:document>",
+        sect_pr_xml(page_setup)
+    )
+}
+
+/// 所有原生构造的 DOCX 字节必须通过 OOXML 硬门禁。
+fn validate_created_docx(bytes: Vec<u8>) -> Result<Vec<u8>, IpcError> {
+    let report = super::ooxml_validator::validate_docx_bytes(&bytes);
+    if !report.ok {
+        return Err(IpcError::new(
+            "DOC_OOXML_VALIDATION_FAILED",
+            &format!("原生 DOCX 构造未通过硬门禁: {}", report.errors.join("; ")),
+            false,
+            false,
+        ));
+    }
+    Ok(bytes)
+}
+
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-326
+ * type:     RB
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-002
+ * boundary: in=optionalPageSetup | out=validatedBlankDocxBytes | does_not=parseHtml
+ */
+/// DOCX 2.0 原生空文档构造：零 HTML 中间态，可直接替换 `html_to_docx("<p></p>")`。
+pub fn create_blank_docx_bytes(page_setup: Option<&PageSetupMeta>) -> Result<Vec<u8>, IpcError> {
+    let bytes = build_docx_with_document(&document_xml(&[], page_setup))?;
+    validate_created_docx(bytes)
+}
+
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-327
+ * type:     RB
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-002
+ * boundary: in=plainTextParagraphsAndOptionalPageSetup | out=validatedStructuredDocxBytes | does_not=parseHtml
+ */
+/// DOCX 2.0 原生结构化构造：每个元素一个普通段落（纯文本，零 HTML 解析）。
+pub fn create_structured_docx_bytes(
+    paragraphs: &[&str],
+    page_setup: Option<&PageSetupMeta>,
+) -> Result<Vec<u8>, IpcError> {
+    let bytes = build_docx_with_document(&document_xml(paragraphs, page_setup))?;
+    validate_created_docx(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    fn read_part(bytes: &[u8], name: &str) -> String {
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+        let mut file = archive.by_name(name).unwrap();
+        let mut out = String::new();
+        file.read_to_string(&mut out).unwrap();
+        out
+    }
+
+    fn assert_valid(bytes: &[u8]) {
+        let report = crate::doc::native_docx::validate_docx_bytes(bytes);
+        assert!(report.ok, "{:?}", report.errors);
+    }
+
+    #[test]
+    fn create_blank_docx_bytes_passes_ooxml_gate() {
+        let bytes = create_blank_docx_bytes(None).unwrap();
+        assert_valid(&bytes);
+        let document = read_part(&bytes, "word/document.xml");
+        assert!(document.contains("<w:sectPr>"));
+        assert!(document.contains("w:w=\"11906\""));
+        assert!(document.contains("w:h=\"16838\""));
+    }
+
+    #[test]
+    fn create_structured_docx_bytes_writes_plain_paragraphs_and_escapes_text() {
+        let bytes = create_structured_docx_bytes(&["第一段", "a & b < c"], None).unwrap();
+        assert_valid(&bytes);
+        let document = read_part(&bytes, "word/document.xml");
+        assert!(document.contains("第一段"));
+        assert!(document.contains("a &amp; b &lt; c"));
+        assert!(!document.contains("<p>"));
+        assert_eq!(document.matches("<w:p>").count(), 2);
+    }
+
+    #[test]
+    fn create_blank_docx_bytes_applies_page_setup() {
+        let setup = PageSetupMeta {
+            paper_size: "Letter".to_string(),
+            orientation: "landscape".to_string(),
+            margin_top_mm: 12.7,
+            ..Default::default()
+        };
+        let bytes = create_blank_docx_bytes(Some(&setup)).unwrap();
+        assert_valid(&bytes);
+        let document = read_part(&bytes, "word/document.xml");
+        assert!(document.contains("w:w=\"15840\""), "{document}");
+        assert!(document.contains("w:h=\"12240\""), "{document}");
+        assert!(document.contains("w:orient=\"landscape\""), "{document}");
+        assert!(document.contains("w:top=\"720\""), "{document}");
+    }
 }

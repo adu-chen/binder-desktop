@@ -178,9 +178,10 @@
         "scripts/**/*.test.mjs"
       ],
       "downstream": [],
-      "baseline_frontend_test_files": 1,
-      "target_frontend_test_files": 1,
-      "requires_rust_on_related": false
+      "baseline_frontend_test_files": 2,
+      "target_frontend_test_files": 2,
+      "requires_rust_on_related": false,
+      "frontend_test_budget_note": "W-05 发布签名脚本新增 node:test 套件 scripts/release_macos.test.mjs（CORE 治理域），预算 1→2"
     },
     {
       "code": "SYS",
@@ -212,7 +213,10 @@
         "src-tauri/src/sm_events.rs",
         "src-tauri/src/main.rs",
         "src-tauri/src/lib.rs",
-        "docs/01_modules/SYS/**"
+        "docs/01_modules/SYS/**",
+        "src/store/themeStore*",
+        "src/components/settings/SettingsModal.tsx",
+        "src/components/settings/SettingsPlaceholders.tsx"
       ],
       "test_globs": [
         "src/components/shell/ShellComponents.test.tsx",
@@ -312,9 +316,10 @@
         "SYS",
         "PRV"
       ],
-      "baseline_frontend_test_files": 26,
-      "target_frontend_test_files": 26,
-      "requires_rust_on_related": true
+      "baseline_frontend_test_files": 30,
+      "target_frontend_test_files": 30,
+      "requires_rust_on_related": true,
+      "frontend_test_budget_note": "DOCX 2.0/xlsxEngine/docxEngine/sheet 画布等 ED 域能力新增测试资产，预算 26→30"
     },
     {
       "code": "DE",
@@ -364,9 +369,10 @@
       "downstream": [
         "SYS"
       ],
-      "baseline_frontend_test_files": 3,
-      "target_frontend_test_files": 3,
-      "requires_rust_on_related": true
+      "baseline_frontend_test_files": 4,
+      "target_frontend_test_files": 4,
+      "requires_rust_on_related": true,
+      "frontend_test_budget_note": "统一应用动作引擎 v2（AG-ACTION-ENGINE）集成与运行时测试资产，预算 3→4"
     },
     {
       "code": "CBT",
@@ -423,9 +429,10 @@
       "downstream": [
         "SYS"
       ],
-      "baseline_frontend_test_files": 2,
-      "target_frontend_test_files": 2,
-      "requires_rust_on_related": true
+      "baseline_frontend_test_files": 3,
+      "target_frontend_test_files": 3,
+      "requires_rust_on_related": true,
+      "frontend_test_budget_note": "原生 DOCX/PPTX 预览组件（docxP0/PrvToolbar/prvRuntime）测试资产，预算 2→3"
     },
     {
       "code": "REF",

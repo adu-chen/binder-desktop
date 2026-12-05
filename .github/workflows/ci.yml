@@ -59,6 +59,11 @@ jobs:
       - name: Unit tests
         run: npx vitest run
 
+      # cloud/dev-gateway 的 providers.test.mjs 是 vitest 风格，根 vitest 已排除 `**/cloud/**`，
+      # 由本步骤用目录专属配置执行；node:test 用例仍在 cloud-and-admin job 中运行。
+      - name: Cloud gateway providers (vitest)
+        run: npx vitest run --config cloud/dev-gateway/vitest.config.mjs
+
   rust:
     name: Rust · cargo check / test
     runs-on: macos-latest

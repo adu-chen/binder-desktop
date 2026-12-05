@@ -738,53 +738,19 @@ mod tests {
 
     // covers: BR-AG-DATA-003, BR-AG-STATE-002
     #[test]
-    fn production_tool_platform_covers_all_28_registered_tools() {
+    fn production_tool_platform_covers_all_registered_tools() {
         let (registry, _pipeline) = production_tool_platform();
         let names = registry.names();
-        let expected_all = [
-            "read_doc",
-            "list_docs",
-            "search_text",
-            "list_blocks",
-            "workspace_glob",
-            "list_tables",
-            "list_images",
-            "check_document",
-            "plan_workspace_operation",
-            "import_image_asset",
-            "edit_blocked",
-            "propose_edit",
-            "propose_decision",
-            "web_search",
-            "web_fetch",
-            "compare_docs",
-            "read_doc_history",
-            "kb_search",
-            "list_templates",
-            "load_template",
-            "read_spreadsheet_overview",
-            "read_spreadsheet_range",
-            "read_workbook_session_overview",
-            "read_workbook_session_range",
-            "propose_workbook_ops",
-            "read_image",
-            "ui_get_snapshot",
-            "ui_audit_layout",
-            "ui_capture_visual",
-            "ui_exec_command",
-            "ui_highlight_target",
-            "propose_format_convert",
-            "compute_math",
-            "compute_stats",
-            "ask_user_question",
-            "present_deliverables",
-            "discover_actions",
-            "invoke_action",
-        ];
+        // 期望集合直接派生自生产工具注册表（TOOLS），不再硬编码数量：
+        // 新增/下线工具时由注册表驱动，避免断言与实际注册表漂移。
+        let expected_all: Vec<&str> = crate::ag::tool_registry::TOOLS
+            .iter()
+            .map(|tool| tool.name)
+            .collect();
         assert_eq!(
             names.len(),
             expected_all.len(),
-            "ToolPlatformRegistry 必须完整覆盖 28/28 个生产工具，实际: {:?}",
+            "ToolPlatformRegistry 必须完整覆盖全部生产工具，实际: {:?}",
             names
         );
         for name in expected_all {

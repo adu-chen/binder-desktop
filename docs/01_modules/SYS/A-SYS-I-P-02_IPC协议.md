@@ -202,7 +202,7 @@ chain_id: SYS-ACTION-BUS
 主责模块: SYS
 status: active
 risk_tier: P1
-integration_test: src-tauri/tests/sm_broadcast.rs
+integration_test: src-tauri/tests/sm_broadcast.rs::action_engine_v2_end_to_end_red_team_and_nfr_benchmarks
 -->
 跨端统一应用动作注册、前端挂载同步、参数 Schema 校验与后端/前端双路路由链路：业务模块 `ActionProvider` 自注册 + 前端 `sys_sync_ui_action_availability` 同步 → `ActionRegistry` 本地检索/查表 → 参数校验 → `ActionRouter` 按编译期分级句柄直调后端或经 `SYS-UI-BRIDGE` 转发前端执行。
 

@@ -502,7 +502,9 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    // covers: BR-SYS-DATA-010, BR-SYS-VERIFY-003
+    // covers: BR-SYS-DATA-010
+    // covers: BR-SYS-VERIFY-003
+    // covers: BR-AG-DATA-018
     #[test]
     fn registry_rejects_duplicates_and_tracks_ui_mounted_availability() {
         let mut reg = ActionRegistry::new();
