@@ -52,7 +52,8 @@
   "discovery": {
     "frontend_roots": [
       "src",
-      "scripts"
+      "scripts",
+      "site"
     ],
     "rust_source_root": "src-tauri/src",
     "rust_integration_root": "src-tauri/tests",
@@ -70,6 +71,7 @@
       "buildbot/**",
       "dist/**",
       "src-tauri/target/**",
+      "site/dist/**",
       "node_modules/**",
       ".DS_Store"
     ]
@@ -109,7 +111,9 @@
       "src/**/*.tsx",
       "src-tauri/src/**/*.rs",
       "scripts/**/*.mjs",
-      "scripts/**/*.sh"
+      "scripts/**/*.sh",
+      "site/**/*.ts",
+      "site/**/*.mjs"
     ]
   },
   "layer_rules": [
@@ -151,6 +155,7 @@
       "globs": [
         "src/components/**/*.test.ts",
         "src/**/*.test.ts",
+        "site/tests/**/*.test.ts",
         "src-tauri/src/**/*.rs"
       ]
     }
@@ -519,6 +524,20 @@
       "baseline_frontend_test_files": 0,
       "target_frontend_test_files": 0,
       "requires_rust_on_related": true
+    },
+    {
+      "code": "WEB",
+      "risk": "low",
+      "source_globs": [
+        "site/**"
+      ],
+      "test_globs": [
+        "site/tests/**/*.test.ts"
+      ],
+      "downstream": [],
+      "baseline_frontend_test_files": 5,
+      "target_frontend_test_files": 5,
+      "requires_rust_on_related": false
     }
   ],
   "system_validation": [

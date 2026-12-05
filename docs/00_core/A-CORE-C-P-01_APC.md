@@ -92,6 +92,11 @@ ADUS 仅由 `npm run governance:generate` 生成，禁止人工编辑自动生�
 | TPL  | 模板/工作流 |
 | ACCT | 账号、认证、会话（云端认证客户端） |
 | ENT  | 订阅门控、用量、AI 网关客户端 |
+| WEB  | 门户与分发面：静态站点、发布清单、下载页（`site/`，不进入桌面运行时） |
+
+`WEB` 是分发面而非桌面运行时模块：代码位于 `site/`，不进入 `src/` / `src-tauri/src/` 的
+@GOV 扫描；其治理契约为 `.governance/test-governance.json` 的模块归属、`site/tests/` 契约测试、
+以及 `site/tools/check-tokens.mjs` / `site/tools/check-contrast.mjs` 的视觉同源与对比度校验。
 
 ### 4.2 云端模块（独立 APC 实现，本 APC 仅定义接口契约）
 
@@ -276,3 +281,4 @@ APC 被新版取代时旧版改为 X。治理成熟度只能由人类推进。
 | 2026-11-23 | v1.9 | 按产品负责人确认的 F1–F9 更新 PPTX 编辑范围与 ED/DOC 职责。 |
 | 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |
 | 2026-11-28 | v1.10 | `AGENT-ACTION-ENGINE-V2` 人类授权同步：§1 确立“3 条硬门禁 + 统一应用动作引擎（`S0/S1` 默认开放、`S2/S3` 强制门禁 + 编译期句柄隔离）”的代理具身与权限基线。 |
+| 2026-12-05 | v1.11 | `WEB-PORTAL-M0`：§4.1 登记 `WEB`（门户与分发面，`site/`），明确其不进入桌面运行时 @GOV 扫描，受测试治理注册表、站点契约测试与 token/对比度自检约束。 |

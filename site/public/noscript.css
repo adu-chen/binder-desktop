@@ -1,0 +1,3 @@
+/* 无 JS 时恢复六段全文，并隐藏只能由 JS 工作的“读全文”按钮。 */
+html[data-enhanced="true"] .essay p { display: block !important; }
+.essay-toggle { display: none !important; }

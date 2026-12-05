@@ -1,0 +1,54 @@
+/*
+ * WEB / M0 · 共享设计 token 快照（28 个）
+ *
+ * 唯一权威源：src/styles.css 的 :root 浅色主题块。
+ * 本文件只允许复制值，不允许在门户里“顺手调色”。
+ * 任何一处值变化，npm run site:check 会失败，直到两边同步。
+ *
+ * 不在此文件声明：布局几何（见 site.css 的 --site-*）、字体文件（见 site.css @font-face）。
+ */
+:root {
+  /* 纸面 / 表面 */
+  --bg-page: #F7F5EF;
+  --bg-sunken: #ECEDE6;
+  --bg-card: #FFFDF8;
+  --bg-overlay: rgba(43, 48, 43, 0.05);
+
+  /* 墨色阶 */
+  --ink: #2B302B;
+  --ink-2: #41473F;
+  --ink-3: rgba(43, 48, 43, 0.76);
+  --ink-4: rgba(43, 48, 43, 0.55);
+  --ink-5: rgba(43, 48, 43, 0.34);
+
+  /* 分割线 */
+  --rule: rgba(43, 48, 43, 0.10);
+  --rule-strong: rgba(43, 48, 43, 0.20);
+  --rule-faint: rgba(43, 48, 43, 0.06);
+
+  /* 强调：锈红只做状态与校样痕 */
+  --rust: #C24A2A;
+  --rust-2: #A33C20;
+  --rust-bg: rgba(194, 74, 42, 0.10);
+
+  /* 语义：接受 / 冲突 */
+  --forest: #2E6F4A;
+  --forest-2: #1F5235;
+  --forest-bg: rgba(46, 111, 74, 0.10);
+  --gold: #B58A2E;
+  --gold-bg: rgba(181, 138, 46, 0.14);
+
+  /* 字体：拉丁走 Plex，中文走系统回退 */
+  --font-sans: "IBM Plex Sans", "Inter", ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  /* 间距（门户只取这四档共享；其余布局尺寸见 --site-*） */
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+
+  /* 圆角：主结构直角，控件 2px */
+  --r-1: 2px;
+  --r-2: 4px;
+}

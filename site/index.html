@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="zh-CN" data-stage="m3" data-enhanced="true">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#F7F5EF" />
+    <meta name="robots" content="noindex" />
+    <title>Binder — 改动先成为一页</title>
+    <meta
+      name="description"
+      content="Binder 是本地优先的写作工作台。模型只提案，你决定合上。macOS 0.1.0 预览版。"
+    />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./src/styles/site.css">
+    <noscript>
+      <link rel="stylesheet" href="./noscript.css">
+    </noscript>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳到正文</a>
+
+    <header class="topbar">
+      <div class="wrap topbar-inner">
+        <a class="wordmark" href="#book" aria-label="Binder 首页">
+          <svg class="mark" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+            <rect x="14" y="14" width="92" height="8" />
+            <rect x="14" y="26" width="58.88" height="8" />
+            <rect x="14" y="38" width="75.44" height="8" />
+            <rect class="mark-accent" x="14" y="50" width="92" height="8" />
+            <rect x="14" y="62" width="66.24" height="8" />
+            <rect x="14" y="74" width="92" height="8" />
+            <rect x="14" y="86" width="51.52" height="8" />
+            <rect x="14" y="98" width="92" height="8" />
+          </svg>
+          <span class="wordmark-text">binder<span class="wordmark-dot">.</span></span>
+        </a>
+        <div class="topbar-meta">
+          <span class="label">0.1.0 / macOS</span>
+          <a class="topbar-link" href="#release">发布状态</a>
+        </div>
+      </div>
+    </header>
+
+    <nav class="section-index" data-section-index aria-label="幕次索引">
+      <a href="#book" data-section-link="book" aria-label="01 书口"></a>
+      <a href="#review" data-section-link="review" aria-label="02 裁决"></a>
+      <a href="#inline" data-section-link="inline" aria-label="03 局部"></a>
+      <a href="#bounds" data-section-link="bounds" aria-label="04 边界"></a>
+      <a href="#release" data-section-link="release" aria-label="05 交付"></a>
+    </nav>
+
+    <main id="main">
+      <!-- 01 · 书口 -->
+      <section class="hero" id="book" aria-labelledby="hero-title" data-island="hero">
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <p class="label hero-eyebrow">BINDER / 本地优先的写作工作台</p>
+            <h1 id="hero-title">先看见。<br />再合上。</h1>
+            <p class="hero-lede">
+              Binder 把模型对文档的每一次改动，摊成一页可裁决的校样。删了什么、加了什么、落在第几段，都在你按下接受之前。
+            </p>
+            <div class="hero-actions">
+              <a class="button button-solid" href="#release">查看发布状态</a>
+              <a class="text-link" href="#review">看它怎么裁决 <span aria-hidden="true">↓</span></a>
+            </div>
+            <p class="label hero-note">macOS 12+ · Apple silicon · 0.1.0 预览版</p>
+          </div>
+
+          <div class="hero-sheet">
+            <article class="sheet" aria-labelledby="essay-title">
+              <div class="sheet-main">
+                <header class="sheet-head">
+                  <p class="label">ESSAYS / 合页</p>
+                  <h2 id="essay-title">合页</h2>
+                  <p class="sheet-byline">essays/合页.md · 第 1 页</p>
+                </header>
+                <div class="essay" id="hero-essay" data-hero="essay" data-active-block="p2">
+                  <p data-block="p1">门被推开的时候，合页不发出声音。</p>
+                  <p class="is-pending" data-block="p2" data-active="true">
+                    它<del>只负责</del><ins>只</ins>让两页对齐，然后退回<del>到</del>结构里。开向哪边，<del>从来不是它决定的。</del><ins>是门的事。</ins>
+                  </p>
+                  <p data-block="p3">写作大概也是这样：重要的不是替你写，而是让每一次改动都能被看见。</p>
+                  <p data-block="p4">看见之后，还要能停下。能拒绝，才算真正看见。</p>
+                  <p data-block="p5">所以我把校样留在桌上，而不是把成稿塞进抽屉。</p>
+                  <p data-block="p6">合页不写字。它只保证门能开，也能合。</p>
+                </div>
+                <button
+                  class="essay-toggle"
+                  type="button"
+                  data-hero="essay-toggle"
+                  aria-expanded="false"
+                  aria-controls="hero-essay"
+                >
+                  读全文
+                </button>
+              </div>
+
+              <aside
+                class="review is-pending"
+                data-hero="card"
+                tabindex="0"
+                role="group"
+                aria-labelledby="review-card-title"
+                aria-describedby="review-card-status"
+              >
+                <div class="review-head">
+                  <span class="label" data-hero="count">提案 01 / 03</span>
+                  <span class="badge badge-pending" data-hero="badge">待确认</span>
+                </div>
+                <h3 class="review-title" id="review-card-title" data-hero="title">收紧第 2 段</h3>
+                <p class="review-loc" data-hero="location">段落 2 · <code>b_7f3a</code></p>
+                <div class="review-diff">
+                  <div class="review-row">
+                    <span class="review-mark">-</span>
+                    <span class="review-before" data-hero="before">它只负责让两页对齐，然后退回到结构里。开向哪边，从来不是它决定的。</span>
+                  </div>
+                  <div class="review-row">
+                    <span class="review-mark">+</span>
+                    <span class="review-after" data-hero="after">它只让两页对齐，然后退回结构里。开向哪边，是门的事。</span>
+                  </div>
+                </div>
+                <div class="review-actions" data-hero="actions">
+                  <span class="review-placeholder">启用 JavaScript 以裁决。</span>
+                </div>
+                <div class="review-queue" data-hero="queue" hidden>
+                  <span class="review-queue-badge" data-hero="queue-badge">待保存</span>
+                  <span class="review-queue-text" data-hero="queue-text">1 条未写入</span>
+                  <button class="review-queue-save" type="button" data-hero="queue-save">保存 ⌘S</button>
+                </div>
+                <p class="review-foot" id="review-card-status">文档已打开：接受只裁决，保存才落盘。</p>
+              </aside>
+
+              <div class="sheet-summary" data-hero="summary" hidden>
+                <p>
+                  三条都裁决完了。已保存 <span data-hero="sum-saved">0</span> 条 · 已拒绝
+                  <span data-hero="sum-rejected">0</span> 条。
+                </p>
+                <button class="sheet-reset" type="button" data-hero="reset">重看一遍</button>
+              </div>
+
+              <p class="sheet-note">演示使用预置提案，不调用模型。</p>
+              <div class="sr-only" data-hero="live" aria-live="polite" aria-atomic="true"></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 02 · 裁决 -->
+      <section class="section band" id="review" aria-labelledby="review-title" data-island="ledger">
+        <div class="wrap spread">
+          <div class="spread-margin">
+            <p class="label">02 / 裁决</p>
+            <p class="marginalia">Q — 我点了接受，文件就变了吗？</p>
+          </div>
+          <div class="spread-main">
+            <h2 id="review-title">接受，不等于保存。</h2>
+            <p class="lede">
+              文档打开时，接受只把提案并入当前编辑状态；保存才写磁盘。文档没打开时，接受会走一次原子写入。两条路径，都不产生“改了一半”的文件。
+            </p>
+
+            <div class="ledger-demo" data-ledger="demo">
+              <div class="ledger-controls" data-ledger="controls">
+                <p class="ledger-placeholder">启用 JavaScript 以运行状态轨演示。</p>
+              </div>
+
+              <div class="rail" data-ledger="rail" aria-label="裁决状态轨">
+                <div class="rail-step is-active" data-rail="pending">
+                  <span class="rail-code">PENDING</span>
+                  <span class="rail-name">待确认</span>
+                </div>
+                <div class="rail-step" data-rail="accepted">
+                  <span class="rail-code">ACCEPTED</span>
+                  <span class="rail-name">已接受 · 未写入</span>
+                </div>
+                <div class="rail-step" data-rail="saved">
+                  <span class="rail-code">SAVED</span>
+                  <span class="rail-name">已保存</span>
+                </div>
+                <div class="rail-step" data-rail="timeline">
+                  <span class="rail-code">#128</span>
+                  <span class="rail-name">时间轴 +1</span>
+                </div>
+              </div>
+
+              <div class="receipt" data-ledger="receipt" aria-label="裁决收据">
+                <div class="receipt-row receipt-pending">
+                  <span class="receipt-time">+000ms</span>
+                  <span class="receipt-state">PENDING</span>
+                  <span class="receipt-note">#128 · 段落 2 · 待确认</span>
+                </div>
+                <div class="receipt-row receipt-placeholder">
+                  <span class="receipt-time">—</span>
+                  <span class="receipt-state">WAIT</span>
+                  <span class="receipt-note">点击接受或制造冲突</span>
+                </div>
+              </div>
+
+              <div class="sr-only" data-ledger="live" aria-live="polite" aria-atomic="true"></div>
+            </div>
+
+            <p class="aside-note">
+              终态不可逆：已接受、已拒绝、已失效，三者互斥。冲突时接受禁用，只能拒绝或重新生成。
+            </p>
+          </div>
+
+          <aside class="spread-aside" aria-label="八种视觉态">
+            <p class="label">8 个视觉态 / 4 个业务态</p>
+            <ul class="state-list">
+              <li class="state-item" data-state="pending">
+                <span class="state-code">PENDING</span><span class="state-name">待确认</span>
+                <span class="state-note">接受 / 拒绝</span>
+              </li>
+              <li class="state-item" data-state="validating">
+                <span class="state-code">VALIDATING</span><span class="state-name">校验中</span>
+                <span class="state-note">锚点与基线</span>
+              </li>
+              <li class="state-item" data-state="applying">
+                <span class="state-code">APPLYING</span><span class="state-name">写入中</span>
+                <span class="state-note">240ms</span>
+              </li>
+              <li class="state-item" data-state="accepted">
+                <span class="state-code">ACCEPTED</span><span class="state-name">已接受</span>
+                <span class="state-note">未写入</span>
+              </li>
+              <li class="state-item" data-state="rejected">
+                <span class="state-code">REJECTED</span><span class="state-name">已拒绝</span>
+                <span class="state-note">终态</span>
+              </li>
+              <li class="state-item" data-state="expired">
+                <span class="state-code">EXPIRED</span><span class="state-name">已失效</span>
+                <span class="state-note">超时 · 外部改动</span>
+              </li>
+              <li class="state-item" data-state="conflict">
+                <span class="state-code">CONFLICT</span><span class="state-name">冲突</span>
+                <span class="state-note">接受禁用</span>
+              </li>
+              <li class="state-item" data-state="error">
+                <span class="state-code">ERROR</span><span class="state-name">错误</span>
+                <span class="state-note">可重试</span>
+              </li>
+            </ul>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 03 · 局部 -->
+      <section class="section" id="inline" aria-labelledby="inline-title" data-island="inline">
+        <div class="wrap spread">
+          <div class="spread-margin">
+            <p class="label">03 / 局部</p>
+            <p class="marginalia">Q — 改一个词也要走完整提案吗？</p>
+          </div>
+          <div class="spread-main">
+            <h2 id="inline-title">不是每一次修改，都值得一张卡。</h2>
+            <p class="lede">
+              选中一句，⌘K，说清楚要改什么。预览、Apply，选区被替换。它不产生 DiffCard，也不进入裁决链路——这是刻意保留的捷径，边界只在选区。
+            </p>
+
+            <div class="inline-stage" data-inline="stage">
+              <div class="inline-sheet">
+                <p>它只负责让两页对齐，<span class="is-target" data-inline="target" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" aria-label="选中示范句，打开局部修改">然后退回到结构里。</span></p>
+              </div>
+
+              <div class="inline-popover" data-inline="popover" data-placement="margin" role="dialog" aria-label="⌘K 局部修改" hidden>
+                <div class="popover-head">
+                  <span class="label">⌘K 局部修改</span>
+                  <span class="badge badge-pending">示例</span>
+                  <button class="popover-close" type="button" data-inline="close" aria-label="关闭局部修改">×</button>
+                </div>
+                <p class="popover-quote" data-inline="quote">“然后退回到结构里。”</p>
+                <div class="popover-chips" role="group" aria-label="局部修改指令">
+                  <button class="popover-chip" type="button" data-inline="chip" data-instruction="polish" aria-pressed="false">润色</button>
+                  <button class="popover-chip" type="button" data-inline="chip" data-instruction="tighten" aria-pressed="false">精简</button>
+                  <button class="popover-chip" type="button" data-inline="chip" data-instruction="expand" aria-pressed="false">扩写</button>
+                  <button class="popover-chip" type="button" data-inline="chip" data-instruction="correct" aria-pressed="false">纠错</button>
+                </div>
+                <div class="popover-body" data-inline="body" hidden>
+                  <div class="popover-generating" data-inline="generating" aria-live="polite" hidden>
+                    <span>生成中…</span>
+                    <span class="popover-progress" aria-hidden="true"><span></span></span>
+                  </div>
+                  <p class="popover-preview" data-inline="preview" hidden></p>
+                  <p class="popover-message" data-inline="message" aria-live="polite" hidden></p>
+                  <button class="popover-apply" type="button" data-inline="apply" hidden>Apply（替换选区 · ⌘↩）</button>
+                  <p class="popover-note" data-inline="note" hidden>不进 Diff 链路</p>
+                </div>
+              </div>
+
+              <div class="inline-status" data-inline="status" role="status" aria-live="polite" hidden>
+                <p data-inline="status-text">已替换选区 · 0 条待裁决 · 未产生 DiffCard</p>
+                <button class="inline-reset" type="button" data-inline="reset">重置示例</button>
+              </div>
+            </div>
+
+            <table class="compare">
+              <thead>
+                <tr>
+                  <th scope="col">通道</th>
+                  <th scope="col">⌘K 局部</th>
+                  <th scope="col">对话提案</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">入口</th>
+                  <td>选区上方</td>
+                  <td>代理面板</td>
+                </tr>
+                <tr>
+                  <th scope="row">产物</th>
+                  <td>直接替换选区</td>
+                  <td>DiffCard + 块锚点</td>
+                </tr>
+                <tr>
+                  <th scope="row">Diff 链路</th>
+                  <td>否</td>
+                  <td>是</td>
+                </tr>
+                <tr>
+                  <th scope="row">生效</th>
+                  <td>Apply 即替换</td>
+                  <td>接受后裁决，保存落盘</td>
+                </tr>
+                <tr>
+                  <th scope="row">适用</th>
+                  <td>一句、一个词、一段</td>
+                  <td>跨段、结构、样式、多文件</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <aside class="spread-aside" aria-label="局部修改的边界">
+            <p class="label">选区的边界</p>
+            <p class="aside-note">只作用于选区；不产生 DiffCard，不进入裁决链路。</p>
+            <p class="aside-note">桌面拖选示范句；手机点选示范句。</p>
+            <noscript><p class="aside-note">启用 JavaScript 以试用局部修改。</p></noscript>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 04 · 边界 -->
+      <section class="section" id="bounds" aria-labelledby="bounds-title">
+        <div class="wrap spread">
+          <div class="spread-margin">
+            <p class="label">04 / 边界</p>
+            <p class="marginalia">Q — 它会把我的稿子传到哪儿？</p>
+          </div>
+          <div class="spread-main">
+            <h2 id="bounds-title">不做什么，写在前面。</h2>
+            <p class="lede">
+              你的稿子留在你选的目录里。没有内容云同步，也没有后台索引上传。你发起请求时，这次请求所需的上下文才会经网关发给模型。
+            </p>
+
+            <div class="ledger">
+              <div class="ledger-col">
+                <p class="label is-do">做</p>
+                <ul class="ledger-list">
+                  <li>工作区就是你选的那个本地目录。</li>
+                  <li>修改先成为提案，接受或拒绝由你。</li>
+                  <li>DOCX / PPTX / XLSX / PDF 在本机渲染，不调用外部程序。</li>
+                  <li>格式转换明示有损或无损，且永远创建新副本。</li>
+                </ul>
+              </div>
+              <div class="ledger-col">
+                <p class="label is-not">不做</p>
+                <ul class="ledger-list">
+                  <li>不做多人实时协同。</li>
+                  <li>不做内容云同步。</li>
+                  <li>不做插件市场。</li>
+                  <li>不做脱离写作场景的通用聊天助手。</li>
+                  <li>不做 Excel 原件就地编辑。</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="conversion">
+              <div class="conversion-row">
+                <p class="conversion-dir">TXT → MD</p>
+                <p class="conversion-cost is-lossless">无损</p>
+                <p class="conversion-note">
+                  保留全部纯文本与换行；不执行自动语义结构化；来源不改写；目标必须是新副本。
+                </p>
+              </div>
+              <div class="conversion-row">
+                <p class="conversion-dir">MD → TXT</p>
+                <p class="conversion-cost is-lossy">有损</p>
+                <p class="conversion-note">
+                  标题层级、加粗/斜体、代码块、链接样式、列表格式降级为纯文本；不承诺可逆往返；来源不改写。
+                </p>
+              </div>
+            </div>
+
+            <pre class="specimen"><code>## 第三章        → 第三章
+**注意**         → 注意
+[链接](https://) → 链接 (https://)</code></pre>
+
+            <figure class="build-shot" data-build-shot hidden>
+              <!-- M4：真实 0.1.0 构建截图就位后，移除 figure/img 的 hidden，填入 src/alt 与 figcaption；没有截图时不渲染空框或假图。 -->
+              <img data-build-shot-image alt="" loading="lazy" decoding="async" hidden />
+              <figcaption data-build-shot-caption></figcaption>
+            </figure>
+          </div>
+
+          <aside class="spread-aside">
+            <p class="label">本机渲染</p>
+            <p class="aside-note">
+              DOCX 预览与导出在进程内完成；不调用 LibreOffice，不调用 Pandoc，也不随包分发外部二进制。
+            </p>
+          </aside>
+        </div>
+      </section>
+    </main>
+
+    <!-- 05 · 交付 -->
+    <footer class="colophon" id="release" aria-labelledby="release-title">
+      <div class="wrap">
+        <div class="colophon-mark">
+          <svg class="mark" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+            <rect x="14" y="14" width="92" height="8" />
+            <rect x="14" y="26" width="58.88" height="8" />
+            <rect x="14" y="38" width="75.44" height="8" />
+            <rect class="mark-accent" x="14" y="50" width="92" height="8" />
+            <rect x="14" y="62" width="66.24" height="8" />
+            <rect x="14" y="74" width="92" height="8" />
+            <rect x="14" y="86" width="51.52" height="8" />
+            <rect x="14" y="98" width="92" height="8" />
+          </svg>
+          <span class="wordmark"><span class="wordmark-text">binder<span class="wordmark-dot">.</span></span></span>
+        </div>
+
+        <p class="label">05 / 交付</p>
+        <h2 id="release-title">0.1.0，先到 macOS。</h2>
+        <p class="lede">
+          0.1.0 预览版先行提供 macOS 12+（Apple Silicon）；Windows 版本将在后续阶段发布。预览版可能未签名；发布清单会写清楚校验和与 Gatekeeper 的处理方式。
+        </p>
+
+        <div class="release-grid">
+          <dl class="manifest" data-release-manifest>
+            <!-- release-manifest:start -->
+            <dt>VERSION</dt>
+            <dd data-release-field="version">0.1.0 / preview</dd>
+            <dt>PLATFORM</dt>
+            <dd data-release-field="platform">macOS 12+ · Apple Silicon</dd>
+            <dt>BUILD</dt>
+            <dd data-release-field="build">—</dd>
+            <dt>SIZE</dt>
+            <dd data-release-field="size">—</dd>
+            <dt>SHA256</dt>
+            <dd data-release-field="sha256">—</dd>
+            <dt>NOTARIZED</dt>
+            <dd data-release-field="notarized">—</dd>
+            <dt>LICENSE</dt>
+            <dd data-release-field="license">Proprietary</dd>
+            <!-- release-manifest:end -->
+          </dl>
+
+          <div class="release-action" data-release-cta>
+            <!-- release-cta:start -->
+            <button class="button button-paper" type="button" disabled>预览版尚未发布</button>
+            <p class="release-micro">
+              发布清单与 DMG 将在构建出包后更新；没有真实数字之前，这里留空。
+            </p>
+            <!-- release-cta:end -->
+          </div>
+        </div>
+
+        <p class="closing">先看见。再合上。</p>
+
+        <div class="colophon-foot">
+          <span>字体 IBM Plex Sans / Mono（<a href="./fonts/LICENSE-IBM-Plex.txt">SIL OFL</a>）</span>
+          <span>本站不设 Cookie、不装第三方脚本</span>
+          <span>© 2026 Binder</span>
+        </div>
+      </div>
+    </footer>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
