@@ -146,6 +146,7 @@ pub mod workspace; // PI-WS-* 工作台 // PI-DOC-* 文档转换（编辑链/预
 pub mod ag; // PI-AG-* 代理（门禁前置/工具/辅助）
 pub mod de; // PI-DE-* Diff Edit（diff 终态；旧称对话编辑，2026-07-04 更名）
 pub mod ed; // PI-ED-* 编辑器后端会话路由
+pub mod map; // PI-AG-* 内置离线地图引擎（REQ-AG-025 / BR-AG-DATA-021）
 pub mod reference; // PI-REF-* 引用（@mention）
 
 // —— P4 上层能力 ——
@@ -194,6 +195,8 @@ fn build_registry() -> CommandRegistry {
     reg.register("ws.search");
     reg.register("ws.read_doc");
     reg.register("ws.save_doc");
+    reg.register("ws.book_read");
+    reg.register("ws.book_save");
     reg.register("ws.discard_unsaved_sessions");
     reg.register("sys.inspect_close");
     reg.register("ws.create_doc");
@@ -211,6 +214,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("ws.compensate_create_document_preview_failure");
     reg.register("prv.preview");
     reg.register("prv.export");
+    reg.register("prv.export_book");
     reg.register("prv.print");
     reg.register("prv.media_src");
     reg.register("prv.open_component");
@@ -333,6 +337,8 @@ fn route_edit_persistence_command<R: tauri::Runtime>(
     match request.command.as_str() {
         "ws.read_doc" => Some(route_read_doc(request, state)),
         "ws.save_doc" => Some(route_save_doc(request, state, app)),
+        "ws.book_read" => Some(route_book_read(state)),
+        "ws.book_save" => Some(route_book_save(request, state)),
         "de.propose_pptx" | "de.repropose_pptx" => Some(route_pptx_review(request, state)),
         "de.generate_diff" => Some(route_generate_diff(request, state)),
         "de.accept_draft_diff" => Some(route_accept_draft_diff(request, state, app)),
@@ -404,6 +410,7 @@ fn dispatch(
             }
             "prv.preview" => route_preview(&request, &state, &app),
             "prv.export" => route_export(&request, &state),
+            "prv.export_book" => route_export_book(&request, &state),
             "prv.print" => prv::routes::route_print(&app),
             "prv.media_src" => route_media_src(&request, &state, &app),
             "prv.open_component" => route_open_component(&request, &state, &app.state()),

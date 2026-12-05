@@ -34,6 +34,15 @@ import {
   startUiAgentBridge,
   stopUiAgentBridge,
 } from "./uiAgentBridge";
+import {
+  FORMAT_SPECS,
+  getFormatSpec,
+  isPreviewOnlyFormat,
+  opensInEditor,
+  resolveOpenMode,
+  resolvePreviewKind,
+} from "../types/fileFormats";
+import { isTableFile } from "./tableData";
 
 // Migrated intact from src/services/closeService.test.ts.
 {
@@ -736,6 +745,119 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     expect(afterUnregister.mountedActionIds).not.toContain("ui.panel.switch");
     expect(afterUnregister.revision).toBeGreaterThan(payload.revision);
     anchor.remove();
+  });
+});
+
+// covers: BR-SYS-DATA-012
+describe("文件格式能力单一真源（BR-SYS-DATA-012）", () => {
+  // covers: BR-SYS-DATA-012
+  it("格式表自身不变量：扩展名唯一、可编辑必有宿主、不支持必有提示、导出目标均已登记", () => {
+    const seen = new Set<string>();
+    for (const spec of FORMAT_SPECS) {
+      expect(seen.has(spec.ext), `重复扩展名 ${spec.ext}`).toBe(false);
+      seen.add(spec.ext);
+      expect(spec.ext).toBe(spec.ext.toLowerCase());
+      expect(spec.ext.startsWith(".")).toBe(false);
+      if (spec.open === "edit") expect(spec.host, `${spec.ext} 可编辑必须有宿主`).toBeTruthy();
+      if (spec.open === "unsupported") {
+        expect(spec.unsupportedHint, `${spec.ext} 不支持必须有提示`).toBeTruthy();
+      }
+      expect(spec.exportTargets).not.toContain(spec.ext);
+      for (const target of spec.exportTargets) {
+        expect(
+          FORMAT_SPECS.some((candidate) => candidate.ext === target),
+          `${spec.ext} 的导出目标 ${target} 未在格式表登记`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  // covers: BR-SYS-DATA-012
+  it("默认打开表面与既有行为逐项一致（防漂移）", () => {
+    for (const path of [
+      "notes/a.md",
+      "notes/a.markdown",
+      "notes/a.txt",
+      "page/index.html",
+      "page/index.htm",
+    ]) {
+      expect(resolveOpenMode(path), path).toBe("edit");
+    }
+    for (const path of [
+      "docs/a.docx",
+      "slides/a.pptx",
+      "book/a.xlsx",
+      "legacy/a.xls",
+      "table/a.csv",
+      "table/a.tsv",
+      "docs/a.pdf",
+      "img/a.png",
+      "img/a.svg",
+      "media/a.mp4",
+      "media/a.mp3",
+    ]) {
+      expect(resolveOpenMode(path), path).toBe("preview");
+    }
+    for (const path of ["legacy/a.doc", "legacy/a.ppt"]) {
+      expect(resolveOpenMode(path), path).toBe("unsupported");
+    }
+    // 未知扩展名沿用历史行为：进编辑器按纯文本打开（plain_text 宿主后续统一收口）。
+    expect(resolveOpenMode("notes/unknown.yaml")).toBe("edit");
+  });
+
+  // covers: BR-SYS-DATA-012
+  it("草稿后缀与清单登记覆盖只读默认", () => {
+    expect(resolveOpenMode("docs/a.draft.docx")).toBe("edit");
+    expect(resolveOpenMode("slides/a.draft.pptx")).toBe("edit");
+    expect(resolveOpenMode("book/a.draft.xlsx")).toBe("edit");
+    expect(resolveOpenMode("docs/a.docx", { registeredEditable: true })).toBe("edit");
+    expect(resolveOpenMode("book/a.xlsx", { registeredEditable: true })).toBe("edit");
+    // 未登记的原生 office 仍是只读预览；清单登记只对 editableByRegistration 的格式生效。
+    expect(resolveOpenMode("docs/a.docx", { registeredEditable: false })).toBe("preview");
+    expect(resolveOpenMode("slides/a.pptx", { registeredEditable: true })).toBe("preview");
+  });
+
+  // covers: BR-SYS-DATA-012
+  it("预览分流与可编辑计数共用同一张表", () => {
+    expect(resolvePreviewKind("table/a.csv")).toBe("table");
+    expect(resolvePreviewKind("docs/a.docx")).toBe("docx");
+    expect(resolvePreviewKind("slides/a.pptx")).toBe("pptx");
+    expect(resolvePreviewKind("docs/a.pdf")).toBe("pdf");
+    expect(resolvePreviewKind("img/a.webp")).toBe("image");
+    expect(resolvePreviewKind("media/a.m4v")).toBe("video");
+    expect(resolvePreviewKind("media/a.flac")).toBe("audio");
+    expect(resolvePreviewKind("legacy/a.doc")).toBeNull();
+    // 批次 2：ods 走 calamine 表格预览；tif/tiff 走 utif2 转码；heic 走 WKWebView 原生解码。
+    expect(resolvePreviewKind("book/a.ods")).toBe("table");
+    expect(resolvePreviewKind("scan/a.tif")).toBe("tiff");
+    expect(resolvePreviewKind("scan/A.TIFF")).toBe("tiff");
+    expect(resolvePreviewKind("photo/a.heic")).toBe("image");
+    expect(isTableFile("book/a.ods")).toBe(true);
+    expect(isTableFile("book/a.xlsx")).toBe(true);
+    expect(isTableFile("scan/a.tif")).toBe(false);
+    expect(isPreviewOnlyFormat("book/a.ods")).toBe(true);
+    expect(isPreviewOnlyFormat("scan/a.tif")).toBe(true);
+    expect(isPreviewOnlyFormat("photo/a.heic")).toBe(true);
+    expect(resolveOpenMode("book/a.ods")).toBe("preview");
+    // EPUB 是可导出目标，不作为内置阅读格式；导出目标都必须已在格式表登记。
+    expect(getFormatSpec("book/a.epub")?.open).toBe("unsupported");
+    for (const source of ["notes/a.md", "notes/a.txt", "docs/a.docx"]) {
+      expect(getFormatSpec(source)?.exportTargets).toContain("epub");
+    }
+
+    expect(isPreviewOnlyFormat("table/a.csv")).toBe(true);
+    expect(isPreviewOnlyFormat("docs/a.pdf")).toBe(true);
+    // 有可编辑宿主（或可派生草稿）的格式不属于「仅预览」，由 resolveOpenMode 决定是否登记可编辑。
+    expect(isPreviewOnlyFormat("docs/a.docx")).toBe(false);
+    expect(isPreviewOnlyFormat("slides/a.pptx")).toBe(false);
+    expect(isPreviewOnlyFormat("book/a.xlsx")).toBe(false);
+
+    expect(opensInEditor("notes/a.md")).toBe(true);
+    expect(opensInEditor("page/a.htm")).toBe(true);
+    expect(opensInEditor("table/a.csv")).toBe(false);
+    // 批次 1：代码/配置文本已登记 plain_text 宿主，属于可直接编辑；真正未知的扩展名仍不计入。
+    expect(opensInEditor("config/app.yaml")).toBe(true);
+    expect(opensInEditor("notes/unknown.xyz")).toBe(false);
   });
 });
 }

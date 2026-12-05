@@ -363,11 +363,21 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
       canZoom: true,
       canRotate: false,
       canPrint: true,
-      exportFormats: ["html", "md", "txt"],
+      exportFormats: ["html", "md", "txt", "epub"],
       canCreateDraft: true,
       fitLabel: "适应页宽",
     });
     expect(getPreviewToolbarCapabilities("video", "media/a.mp4").canPrint).toBe(false);
+    // 批次 2：TIFF 转码预览沿用图片视图态（缩放/旋转/打印/适配窗口），无导出与草稿。
+    expect(getPreviewToolbarCapabilities("tiff", "scan/a.tif")).toEqual({
+      canZoom: true,
+      canRotate: true,
+      canPrint: true,
+      exportFormats: [],
+      canCreateDraft: false,
+      fitLabel: "适应窗口",
+    });
+    expect(formatPreviewBadge("tiff", "scan/a.TIFF")).toBe("TIFF");
 
     const { container, unmount } = render(
       <PrvToolbar

@@ -146,6 +146,37 @@ WS 必须感知 workspace 内文档的外部变更：对处于打开会话中的
 > `override=true` 重试。文件监视、`ws.external_change` 事件推送、独立 `check_external_change`
 > command 尚未注册，仍属 SY-02 后续实现。
 
+### §4.1 书籍清单 `.binder/book.json`（WS-BOOK-MANIFEST-01）
+
+<!-- RULE
+rule_id: BR-WS-DATA-005
+主链路: WS-FS
+域: DATA
+-->
+工作区根 `.binder/book.json` 是「书籍清单」的唯一真源，由 WS 拥有、隐藏于文件树。schema：
+
+```json
+{
+  "schemaVersion": 1,
+  "title": "书名",
+  "author": "作者",
+  "language": "zh",
+  "cover": "assets/cover.jpg",
+  "chapters": ["chapters/01.md", "chapters/02.docx"]
+}
+```
+
+`cover` 可为 null（仅 PNG/JPEG）；`chapters` 为有序工作区相对路径（`.md/.markdown/.txt/.docx`，含 `*.draft.docx`）。读写经 `ws.book_read` / `ws.book_save`：保存前校验 schemaVersion、标题非空、语言标签、章节非空且去重、每条路径经 `resolve_in_workspace` 且文件存在、扩展名与封面类型合法；非法一律统一错误形状且不写半成品。写入采用原子替换并自动创建 `.binder`，不覆盖清单以外的文件。
+
+**边界**：清单不是文档——不进入 WorkspaceTimeline、不产生 pending diff、不建立编辑会话、不参与版本历史；CBT 后续可经同一命令生成或更新清单，但清单的存在与手工编排不依赖任何 AI 回合。
+
+<!-- REQ_MAP
+req_id: REQ-WS-013
+target_type: RULE
+target_id: BR-WS-DATA-005
+status: mapped
+-->
+
 ## §5 pending_diffs 持久化与裁决后落盘（WS-DIFF-APPLY）
 
 WS 持久化由 DE/AG/CBT 生成的 pending_diff（A-SYS-I-P-01 PendingDiff）到 workspace.db，使未裁决
@@ -484,3 +515,4 @@ status: mapped
 | 2026-08-21 | v1.11 | 工作区资源操作基线重构：明确本文只保留内容保存、文档内容时间轴分支和低层原子 I/O；Agent 资源操作与统一 WorkspaceTimeline 增量 SSOT 迁移至 A-WS-M-T-02，旧直接文件命令不得作为 Agent 授权路径。 |
 | 2026-08-22 | v1.12 | WS-RESOURCE-WRITE-GUARD-01：§1 增补人工文件树安全底线——删除/重命名经 record_manual_* 安全记录器（dirty 阻断、快照/时间轴可恢复、Diff 失效），规则 SSOT 见 A-WS-M-T-02 BR-WS-STATE-009。 |
 | 2026-11-23 | XLSX G2 | 新增标准 XLSX 工作簿技术规则与需求映射。 |
+| 2026-12-05 | v1.13 | 批次 3B2（WS-BOOK-MANIFEST-01）：新增 §4.1 书籍清单 `.binder/book.json` 与 `BR-WS-DATA-005`——WS 拥有 schema/校验/原子读写（`ws.book_read` / `ws.book_save`），清单不进入文档编辑/时间轴/diff，CBT 可复用同一命令但不构成依赖。 |

@@ -95,9 +95,37 @@ export async function openExternalUrl(url: string): Promise<void> {
 }
 
 /** 导出文档为目标格式（落 workspace 内，守界）；回导出文件 rel_path。 */
-export async function exportDoc(relPath: string, format: "docx" | "html" | "md" | "txt"): Promise<string> {
+export async function exportDoc(relPath: string, format: "docx" | "html" | "md" | "txt" | "epub"): Promise<string> {
   const res = await callCommand<{ rel_path: string }>("prv.export", { relPath, format });
   return res.rel_path;
+}
+
+/** 多章节 EPUB 导出参数（PRV-EPUB-BOOK-01）。 */
+export interface BookExportParams {
+  title: string;
+  author: string;
+  language: string;
+  cover: string | null;
+  chapters: string[];
+  overwrite?: boolean;
+}
+
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-005-API-PRV-PRV-VIEW-014
+ * type:     API
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-005
+ * boundary: in=BookExportParams | out=ExportedEpubRelPathAndSummary | effect=IPC-[prv.export_book]
+ */
+/** 多章节 EPUB 导出：PRV 原子写出工作区内 `.epub`（目标存在需显式 overwrite）。 */
+export async function exportBook(params: BookExportParams): Promise<{
+  rel_path: string;
+  chapters: number;
+  images: number;
+  bytes: number;
+}> {
+  return callCommand("prv.export_book", { ...params });
 }
 
 /**

@@ -5,7 +5,7 @@ import { useOutline, type OutlineItem } from "../../store/outlineStore";
 import { usePptxNav } from "../../store/pptxNavStore";
 import { useDocxPreviewNav } from "../../store/docxPreviewNavStore";
 import { useSheetNav } from "../../store/sheetNavStore";
-import { useEdStore } from "../../store/edStore";
+import { edStore, useEdStore } from "../../store/edStore";
 import { useTabsStore } from "../../store/tabsStore";
 import { getActiveEditor } from "../../services/edLocate";
 import { resolveEditorHostKind } from "./editorHostRegistry";
@@ -258,7 +258,13 @@ export function OutlinePanel({
   // 各格式独立隔离：以当前激活标签宿主为唯一真值，杜绝后台保活的旧编辑器状态串显到新文档。
   const hasTabContext = tabs.length > 0;
   const activeTab = hasTabContext ? (tabs.find((t) => t.id === activeTabId) ?? null) : null;
-  const activeHostKind = activeTab ? resolveEditorHostKind(activeTab.kind, undefined, activeTab.path) : null;
+  // 宿主判定以目标标签自身会话格式为准（不同标签可各自处于不同 editFormat）。
+  const activeTabEditFormat = activeTab
+    ? edStore.getSnapshot().sessions[activeTab.path]?.editFormat
+    : undefined;
+  const activeHostKind = activeTab
+    ? resolveEditorHostKind(activeTab.kind, activeTabEditFormat, activeTab.path)
+    : null;
   const activePath = hasTabContext ? (activeTab?.path ?? null) : openPath;
 
   const isPptxActive = Boolean(pptxNav) && (!hasTabContext || activeHostKind === "pptx" || pptxNav!.path === activePath);

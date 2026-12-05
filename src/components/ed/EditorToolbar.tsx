@@ -572,7 +572,7 @@ const COMMON_FONT_FAMILIES = [
   "楷体",
   "仿宋",
 ] as const;
-type ExportFormat = "pdf" | "docx" | "html" | "md" | "txt";
+type ExportFormat = "pdf" | "docx" | "html" | "md" | "txt" | "epub";
 type RegularRibbonTab = "start" | "insert" | "page" | "references" | "review" | "view";
 type RibbonTab = RegularRibbonTab | ContextualRibbonTab;
 const CONTEXTUAL_RIBBON_TABS: ReadonlySet<RibbonTab> = new Set<RibbonTab>([

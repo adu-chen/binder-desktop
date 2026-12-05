@@ -338,6 +338,32 @@ rule_id: BR-ED-STATE-003
 > workspace 切换/关闭和应用窗口关闭前必须先 flush 当前 `ed_open_tabs` 与 `ed_session_snapshots`；
 > 正常编辑过程可做短防抖持久化，但退出/切换边界不得只依赖防抖。
 
+### §3.3 多格式宿主路由与会话装载所有权（HOST-ROUTING-01，承 BR-SYS-DATA-012）
+
+`editorHostRegistry` 是 ED 的宿主路由唯一入口，扩展名与打开表面的判定统一查 `src/types/fileFormats.ts`（`BR-SYS-DATA-012`），ED 内不得再持有第二份扩展名集合：
+
+- `resolveEditorHostKind(tabKind, editFormat, relPath)`：`preview` 标签恒为 `preview`；`bpptx` / `bxlsx` / `html_file` 按会话格式直判；其余按格式表项回退，未知扩展名落 `rich_doc`（兼容历史会话）。
+- **会话装载所有权**：`Editor.tsx` 只装载解析后宿主为 `rich_doc` 的会话。切换标签时，上一会话的序列化回写、会话快照持久化与滚动位置落盘同样只对 `rich_doc` 会话执行；非 `rich_doc` 会话由各自宿主（`HtmlCanvasEditor` / `PptxEditor` / `SheetEditor` / 后续 `plain_text` 宿主）独占装载，`Editor` 仅清空编辑器绑定与分页计时器后直接返回。
+- 该约束用于消除「隐藏 TipTap 装载一份 + 真实宿主装载一份」的双重投影；`Editor` 不得成为所有会话的默认持有者。
+- 宿主流转的调用方（`Workbench` 宿主分派、`OutlinePanel` 大纲归属判定）必须传入会话 `editFormat`，不得只凭扩展名推断。
+- 后续 `plain_text` 宿主接入时，只需把格式表对应表项的 `host` 改为 `plain_text` 并在 `Workbench` 增加分支，`Editor` 的装载守卫无需再改。
+
+### §3.4 纯文本宿主（PLAIN-TEXT-HOST-01）
+
+<!-- RULE
+rule_id: BR-ED-DATA-013
+主链路: ED-EDIT
+域: DATA
+-->
+纯文本族（`.txt` 及 `.json/.yaml/.yml/.toml/.xml/.css/.js/.ts/.py/.sql`）由独立 `PlainTextEditor`（CodeMirror 6）承载，不再进入 TipTap。宿主必须满足：
+
+1. **逐字保真**：磁盘文本与编辑视图之间只允许做换行符表示转换——按原文件主换行符（`\r\n` / `\n` / `\r`）还原，Tab、行尾空行、BOM 与其余字节一律原样保留；禁止 `blockSeparator` 式重拼、禁止把 `\r\n` 静默归一为 `\n` 后写回。
+2. **单一 LogicalState**：`edStore.sessions[path].content` 仍是唯一真值；CodeMirror 文档是其视图，编辑经 `updateContent` 回写并置 dirty，外部链路（Diff open_session / 重载）改写会话时视图被动回灌。会话装载与切换回写归 `plain_text` 宿主所有，`Editor` 只装载 `rich_doc`（§3.3）。
+3. **表面能力对齐**（缺一不可）：无头会话（`SessionAdapter.text` 按表项 `host=plain_text` 匹配）、保存与冲突裁决（`saveDocument`；冲突须用户显式确认后才 override）、外部变更感知（会话内容变化回灌视图）、状态栏字数/行列、查找替换（CodeMirror search）、系统打印（整篇 `pre` 打印面，避免虚拟滚动截断）、`prv.export` 导出 docx/md/html/txt。
+4. **编码策略**：仅 UTF-8 可编辑；非 UTF-8 在 `openDocument` 阶段由 `WS_NOT_UTF8` 明确拒绝并提示另存为 UTF-8，**不做自动转码、不写回**。GB18030 只读解码为后续决策项，未实现前不得以空内容兜底。
+5. **Diff 接入**：注册 `plain_text` 宿主适配器，`DiffAnchor.text_line` 定位到行区间并选中滚动；`replace_document` 草稿预览仅在基线哈希一致时整篇应用，`rollbackDocumentDraft` 恢复 `draftBaseContent`。AI 上下文经 `edLocate.registerActivePlainTextSource` 读取同一 LogicalState。
+6. **高亮边界**：本轮不新增语言包依赖，宿主保留语言扩展挂载点；语法高亮缺失不影响编辑、保存与 Diff，不得为高亮引入排版/分页语义（X-SHARED-003）。
+
 ## §4 block 模型与稳定 blockId（ED-EDIT）
 
 编辑内容以**内容块（Block，TERM-ED-001）**结构化建模：
@@ -1250,3 +1276,5 @@ BR-ED-DATA-003 / BR-DOC-DATA-002：编辑器与预览统一共享 `src/docxEngin
 | 2026-11-26 | v1.70 | DOCX 2.0 彻底切轨（人类裁决）：BDocx 打开/恢复/保存/后台 `saveAll` 全面收口为 DOCX 2.0 零 HTML 唯一主链，退役 S10 投影/块写回双轨与 `NATIVE_FALLBACK` HTML 回退，并明确声明工作区独立 `.html`/`.htm` 文件（`html_file`）业务分支不受影响。 |
 | 2026-11-27 | v1.71 | 文档对齐同步：更新 §5 与 `BR-ED-DATA-002` 与 DOCX 2.0 统一 OOXML 引擎（`src/docxEngine/` + `doc.open_ooxml_package`/`doc.save_ooxml_package`）保持一致，并闭合孤立 `ed_session_snapshots` 清理债务。 |
 | 2026-12-02 | v1.72 | HTML-UDE G2：演进 `BR-ED-DATA-010` 承接 `REQ-ED-031`（定宽纵向画布、`ParseMap` 稳定 `sid`、单文件 Vault 大数据折叠、`HtmlUdeOp` 原子补丁、CodeMirror 6 分屏同步与活跃/无头同构会话），对接 `A-SYS-I-P-07`。 |
+| 2026-12-05 | v1.73 | FORMAT-CATALOG-01（批次 0）：新增 §3.3 多格式宿主路由与会话装载所有权——宿主判定统一查 `BR-SYS-DATA-012` 的格式表，`Editor` 只装载 `rich_doc` 会话并只对 `rich_doc` 会话做切换回写/快照；`Workbench`/`OutlinePanel` 必须传入会话 `editFormat`；为后续 `plain_text` 宿主预留零改动装载守卫。 |
+| 2026-12-05 | v1.74 | PLAIN-TEXT-HOST-01（批次 1）：新增 §3.4 与 `BR-ED-DATA-013`——`.txt` 与代码/配置文本改由 `PlainTextEditor`（CodeMirror 6）承载，逐字保真（主换行符还原、Tab/BOM/行尾保留）、保存冲突显式裁决、状态栏/查找替换/打印/导出对齐、`text_line` Diff 与整篇草稿预览回滚；非 UTF-8 明确拒绝不转码。 |

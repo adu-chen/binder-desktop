@@ -609,6 +609,46 @@ pub(crate) fn resolve_active(
     Ok((ws, abs))
 }
 
+/**
+ * @GOV
+ * codes:    BR-WS-DATA-005-IO-WS-WS-FS-023
+ * type:     IO
+ * chain:    WS-FS
+ * rules:    BR-WS-DATA-005
+ * boundary: in=ActiveWorkspace | out=BookManifestOrNull
+ */
+/// 路由 `ws.book_read`：读取 `.binder/book.json`（不存在回 null，损坏回统一错误）。
+pub(crate) fn route_book_read(state: &AppState) -> Result<serde_json::Value, IpcError> {
+    let ws = active_ws(state)?;
+    let manifest = workspace::book::read_manifest(std::path::Path::new(&ws.root_path))?;
+    Ok(serde_json::json!({ "manifest": manifest }))
+}
+
+/**
+ * @GOV
+ * codes:    BR-WS-DATA-005-IO-WS-WS-FS-024
+ * type:     IO
+ * chain:    WS-FS
+ * rules:    BR-WS-DATA-005
+ * boundary: in=BookManifestPayload | out=AtomicManifestWrite(schemaPathExtensionValidated)
+ */
+/// 路由 `ws.book_save`：校验并原子写入书籍清单。
+pub(crate) fn route_book_save(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let value = request
+        .params
+        .get("manifest")
+        .cloned()
+        .ok_or_else(|| IpcError::new("WS_BOOK_INVALID", "缺少 manifest 参数", false, false))?;
+    let manifest: workspace::book::BookManifest = serde_json::from_value(value)
+        .map_err(|e| IpcError::new("WS_BOOK_INVALID", &format!("书籍清单字段非法: {e}"), false, false))?;
+    let ws = active_ws(state)?;
+    workspace::book::save_manifest(std::path::Path::new(&ws.root_path), &manifest)?;
+    Ok(serde_json::json!({ "saved": true }))
+}
+
 /// 路由 `ws.read_doc`：读活动 workspace 内文档内容 + 加载基线（BR-WS-OBS-001 / X-FORBID-004）。
 pub(crate) fn route_read_doc(
     request: &CommandRequest,

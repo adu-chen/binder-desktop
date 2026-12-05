@@ -15,6 +15,7 @@ import {
   type PageSetupMeta,
 } from "./docService";
 import { nativeDocxDraftPath } from "./edDraft";
+import { getFormatSpec } from "../types/fileFormats";
 import { wsStore } from "../store/wsStore";
 import {
   commitDocxV2SavedBytes,
@@ -1223,7 +1224,8 @@ registerSessionAdapter({
   format: "text",
   diffStrategy: "logical_state_preview",
   supportsHeadless: true,
-  matchesHeadlessPath: (relPath) => relPath.toLowerCase().endsWith(".txt"),
+  // 纯文本族统一由 plain_text 宿主承载（BR-SYS-DATA-012 表项），无头会话不再只认 .txt。
+  matchesHeadlessPath: (relPath) => getFormatSpec(relPath)?.host === "plain_text",
   saveInBackground: (relPath, session) => saveTextSession(relPath, session.content!),
 });
 

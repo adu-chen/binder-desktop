@@ -20,7 +20,9 @@ import { edStore, isDirtyTabState, useEdStore } from "../../store/edStore";
 import { useDeStore } from "../../store/deStore";
 import { tabsStore, useTabsStore } from "../../store/tabsStore";
 import { exportDoc } from "../../services/prvService";
-import { FileTreeNode, PREVIEW_ONLY, type TreeNode, type FileNodeState } from "./FileTreeNode";
+import { FileTreeNode, type TreeNode, type FileNodeState } from "./FileTreeNode";
+import { isPreviewOnlyFormat, opensInEditor } from "../../types/fileFormats";
+import { BookExportDialog } from "./BookExportDialog";
 import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
 
 /**
@@ -122,6 +124,9 @@ const CREATE_FORMATS = [
   { key: "folder", label: "文件夹", ext: null },
   { key: "md", label: "Markdown (.md)", ext: "md" },
   { key: "txt", label: "纯文本 (.txt)", ext: "txt" },
+  { key: "json", label: "JSON (.json)", ext: "json" },
+  { key: "yaml", label: "YAML (.yaml)", ext: "yaml" },
+  { key: "py", label: "Python (.py)", ext: "py" },
   { key: "html", label: "HTML (.html)", ext: "html" },
   { key: "docx", label: "Word 文档 (.docx)", ext: "docx" },
   { key: "pptx", label: "演示文稿 (.draft.pptx)", ext: "draft.pptx" },
@@ -132,9 +137,7 @@ const CREATE_FORMATS = [
 
 type CreateFormatKey = (typeof CREATE_FORMATS)[number]["key"];
 
-/** 文件树底部计数用：可直接进入编辑器链的文件类型；原生 docx/doc 仅预览，不计入。 */
-const DIRECT_EDITABLE_DOC_TYPES = new Set(["md", "markdown", "txt", "text", "html"]);
-
+/** 文件树底部计数用：可直接进入编辑器链的文件类型；原生 docx/doc 仅预览，不计入（BR-SYS-DATA-012 表项判定）。 */
 function isDirectlyEditableDoc(doc: DocRefView): boolean {
   if (doc.isDir) return false;
   if (doc.isBDocx) return true;
@@ -142,7 +145,7 @@ function isDirectlyEditableDoc(doc: DocRefView): boolean {
   if (doc.docType === "docx") return lower.endsWith(".draft.docx");
   if (doc.docType === "pptx") return lower.endsWith(".draft.pptx");
   if (doc.docType === "xlsx") return Boolean(doc.isEditableXlsx) || lower.endsWith(".draft.xlsx");
-  return DIRECT_EDITABLE_DOC_TYPES.has(doc.docType);
+  return opensInEditor(doc.relPath);
 }
 
 export function FileTree({
@@ -322,6 +325,7 @@ export function FileTree({
 
   // 全文搜索（ws.search，防抖）：搜索框默认隐藏，点击顶部搜索按钮展开。
   const [searchOpen, setSearchOpen] = useState(false);
+  const [bookExportOpen, setBookExportOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchHitDto[]>([]);
   const [searching, setSearching] = useState(false);
@@ -423,6 +427,13 @@ export function FileTree({
     if (!already || already.isHeadless) {
       void openDocument(path).catch((error: unknown) => {
         reportDocumentOpenFailure("file_tree", path, error);
+        if ((error as { code?: string })?.code === "WS_NOT_UTF8") {
+          // 编码策略：只支持 UTF-8 编辑，绝不静默转码回写；明确告知用户转换路径。
+          setNotice({
+            kind: "error",
+            text: `「${path}」不是 UTF-8 文本，Binder 不会自动转码写入；请先用其他编辑器另存为 UTF-8 后再打开。`,
+          });
+        }
         // 打开失败且本次新建标签（already=false）→ 关闭僵尸标签，避免空标签被持久化，
         // 下次启动 hydrateEditorState 因无 session 快照跳过并告警（workspaceService.ts）。
         if (!already) {
@@ -505,8 +516,7 @@ export function FileTree({
       const created = await createDoc(rel);
       await loadDocs();
       // 打开分流：仅「＋」下拉新建按类型分流（预览类进预览）；目录右键（无 format）保持原编辑路径。
-      const ext = created.split(".").pop()?.toLowerCase() ?? "";
-      if (format && PREVIEW_ONLY.has(ext)) tabsStore.openPreview(created);
+      if (format && isPreviewOnlyFormat(created)) tabsStore.openPreview(created);
       else {
         tabsStore.openDoc(created);
         await openDocument(created);
@@ -775,6 +785,17 @@ export function FileTree({
       {headerTabs ?? <span className="label">工作区</span>}
       <span className="filetree-hd-actions">
         <button
+          className="ghost ftn-refresh"
+          aria-label="导出电子书（EPUB）"
+          title="导出电子书（EPUB）"
+          onClick={() => setBookExportOpen(true)}
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" />
+          </svg>
+        </button>
+        <button
           className={"ghost ftn-refresh ftn-search-toggle" + (searchOpen ? " active" : "")}
           aria-label={searchOpen ? "关闭搜索" : "搜索文件"}
           aria-expanded={searchOpen}
@@ -1025,6 +1046,16 @@ export function FileTree({
       {confirmBanner && pendingConfirm?.anchor ? confirmBanner : null}
       {contextMenu}
       {newMenuEl}
+      {bookExportOpen && (
+        <BookExportDialog
+          onClose={() => setBookExportOpen(false)}
+          onExported={(relPath, chapters) => {
+            setBookExportOpen(false);
+            setNotice({ kind: "info", text: `已导出 ${chapters} 章：${relPath}` });
+            void loadDocs().catch(() => {});
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { TbBtn, Sep, ToolbarMenu } from "../ed/edToolbarParts";
 import { isNativeDraftablePreview, nativeDraftPath } from "../../services/edDraft";
 import { useWsStore } from "../../store/wsStore";
 
-type PreviewMode = "pdf" | "video" | "audio" | "image" | "table" | "pptx" | "docx";
+type PreviewMode = "pdf" | "video" | "audio" | "image" | "tiff" | "table" | "pptx" | "docx";
 
 export interface PreviewToolbarPageNav {
   currentPage: number;
@@ -13,7 +13,7 @@ export interface PreviewToolbarPageNav {
   onNext: () => void;
 }
 
-export type PreviewExportFormat = "docx" | "html" | "md" | "txt";
+export type PreviewExportFormat = "docx" | "html" | "md" | "txt" | "epub";
 
 export interface PreviewToolbarCapabilities {
   canZoom: boolean;
@@ -31,6 +31,7 @@ const EXPORT_FORMAT_META: Record<PreviewExportFormat, { label: string; ext: stri
   html: { label: "HTML 网页", ext: ".html" },
   md: { label: "Markdown", ext: ".md" },
   txt: { label: "纯文本", ext: ".txt" },
+  epub: { label: "EPUB 电子书", ext: ".epub" },
 };
 
 /** 是否原生 docx / pptx / xlsx 预览（可「创建编辑草稿 / 打开编辑草稿」，原件只读不改写）。 */
@@ -55,16 +56,16 @@ export function getPreviewToolbarCapabilities(
 ): PreviewToolbarCapabilities {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
   const exportFormats: PreviewExportFormat[] =
-    mode === "docx" && ext === "docx" ? ["html", "md", "txt"] : [];
+    mode === "docx" && ext === "docx" ? ["html", "md", "txt", "epub"] : [];
   return {
     // 缩放只属于查看；PDF 由 iframe 内原生查看器控制，音视频不提供缩放。
-    canZoom: mode === "image" || mode === "table" || mode === "pptx" || mode === "docx",
-    canRotate: mode === "image",
+    canZoom: mode === "image" || mode === "tiff" || mode === "table" || mode === "pptx" || mode === "docx",
+    canRotate: mode === "image" || mode === "tiff",
     // 可打印格式：文档、演示、表格、图片、PDF（音视频不提供打印）。
-    canPrint: mode === "docx" || mode === "pptx" || mode === "table" || mode === "image" || mode === "pdf",
+    canPrint: mode === "docx" || mode === "pptx" || mode === "table" || mode === "image" || mode === "tiff" || mode === "pdf",
     exportFormats,
     canCreateDraft: (mode === "docx" || mode === "pptx" || mode === "table") && canCreateDraft(path),
-    fitLabel: mode === "docx" ? "适应页宽" : mode === "image" ? "适应窗口" : null,
+    fitLabel: mode === "docx" ? "适应页宽" : mode === "image" || mode === "tiff" ? "适应窗口" : null,
   };
 }
 
@@ -75,7 +76,7 @@ export function formatPreviewBadge(mode: PreviewMode, path: string): string {
   if (mode === "pptx") return "PPTX";
   if (mode === "pdf") return ext || "PDF";
   if (mode === "table") return ext || "TABLE";
-  if (mode === "image") return ext || "IMG";
+  if (mode === "image" || mode === "tiff") return ext || "IMG";
   if (mode === "video") return ext || "VIDEO";
   return ext || "AUDIO";
 }

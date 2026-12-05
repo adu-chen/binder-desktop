@@ -24,6 +24,9 @@ pub mod diff_apply;
 /// PI-FE-04 · workspace 内文件枚举（ws.list_docs，BR-WS-DATA-001 / X-FORBID-004）。
 pub mod listing;
 
+/// WS-BOOK-MANIFEST-01 · 书籍清单 `.binder/book.json` 读写与校验（BR-WS-DATA-005）。
+pub mod book;
+
 /// PI-BE-04 · workspace 内文件 CRUD（create/rename/delete，BR-WS-DATA-001 / X-FORBID-004）。
 pub mod fileops;
 

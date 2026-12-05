@@ -159,6 +159,160 @@ pub(crate) fn route_table_data(
     Ok(serde_json::json!({ "sheets": sheets, "truncated": truncated }))
 }
 
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-005-RB-PRV-PRV-VIEW-013
+ * type:     RB
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-005
+ * boundary: in=BookMetaOrderedChapterPathsAndCover | out=ExportedEpubRelPathAndSummary(workspaceBoundedAtomic) | delegate=prv::export_book
+ */
+/// 路由 `prv.export_book`：多章节 EPUB 导出（守界；目标已存在需显式 overwrite）。
+pub(crate) fn route_export_book(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let title = str_param(request, "title", "PRV_BOOK_TITLE_REQUIRED")?;
+    let author = request
+        .params
+        .get("author")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let language = request
+        .params
+        .get("language")
+        .and_then(|v| v.as_str())
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or("zh")
+        .trim()
+        .to_string();
+    let cover_rel = request
+        .params
+        .get("cover")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string);
+    let chapters_value = request
+        .params
+        .get("chapters")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| IpcError::new("PRV_BOOK_NO_CHAPTERS", "缺少 chapters 参数", false, false))?;
+    let chapters: Vec<String> = chapters_value
+        .iter()
+        .filter_map(|value| value.as_str().map(str::trim).filter(|v| !v.is_empty()).map(str::to_string))
+        .collect();
+    if chapters.is_empty() {
+        return Err(IpcError::new("PRV_BOOK_NO_CHAPTERS", "EPUB 至少需要一个章节", false, false));
+    }
+    let mut sources = Vec::with_capacity(chapters.len());
+    for rel in &chapters {
+        let ext = std::path::Path::new(rel)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !matches!(ext.as_str(), "md" | "markdown" | "txt" | "docx") {
+            return Err(IpcError::new(
+                "PRV_BOOK_CHAPTER_UNSUPPORTED",
+                &format!("不支持的章节格式: {rel}"),
+                false,
+                false,
+            ));
+        }
+        let (_, abs) = resolve_active(state, rel)?;
+        if !abs.is_file() {
+            return Err(IpcError::new(
+                "PRV_BOOK_CHAPTER_MISSING",
+                &format!("章节文件不存在: {rel}"),
+                false,
+                false,
+            ));
+        }
+        sources.push((abs, ext));
+    }
+    let cover = match cover_rel.as_deref() {
+        None => None,
+        Some(rel) => {
+            let (_, abs) = resolve_active(state, rel)?;
+            let bytes = std::fs::read(&abs).map_err(|e| {
+                IpcError::new("PRV_BOOK_COVER_FAILED", &format!("读取封面失败: {e}"), true, false)
+            })?;
+            let ext = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                "png"
+            } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+                "jpg"
+            } else {
+                return Err(IpcError::new(
+                    "PRV_BOOK_COVER_INVALID",
+                    "封面仅支持 PNG/JPEG",
+                    false,
+                    false,
+                ));
+            };
+            Some(super::epub::CoverImage { bytes, ext: ext.into() })
+        }
+    };
+    let dest_rel = request
+        .params
+        .get("output")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{}.epub", safe_book_stem(&title)));
+    let overwrite = bool_param(request, "overwrite", false);
+    let (_, abs_dest) = resolve_active(state, &dest_rel)?;
+    if abs_dest.exists() && !overwrite {
+        return Err(IpcError::new(
+            "PRV_BOOK_EXISTS",
+            &format!("目标已存在: {dest_rel}（确认覆盖后重试）"),
+            false,
+            false,
+        ));
+    }
+    if let Some(parent) = abs_dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| {
+            IpcError::new("PRV_BOOK_WRITE_FAILED", &format!("创建导出目录失败: {e}"), true, false)
+        })?;
+    }
+    let meta = super::epub::BookMeta {
+        title: title.trim().to_string(),
+        author: (!author.is_empty()).then_some(author),
+        language,
+    };
+    let summary = super::export_book(&abs_dest, meta, &sources, cover)?;
+    Ok(serde_json::json!({
+        "rel_path": dest_rel,
+        "chapters": summary.chapters,
+        "images": summary.images,
+        "bytes": summary.bytes,
+    }))
+}
+
+/// 书名 → 文件名 stem（保留中文与常规字符，替换路径/控制字符）。
+fn safe_book_stem(title: &str) -> String {
+    let mut out = String::new();
+    for ch in title.trim().chars() {
+        if ch.is_control() || matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+            out.push('_');
+        } else {
+            out.push(ch);
+        }
+        if out.chars().count() >= 80 {
+            break;
+        }
+    }
+    let trimmed = out.trim().trim_matches('.').to_string();
+    if trimmed.is_empty() {
+        "book".to_string()
+    } else {
+        trimmed
+    }
+}
+
 /// 路由 `prv.print`：调起 macOS/系统原生 WebView 打印预览对话框（支持「存储为 PDF」，无需实体打印机）。
 /// macOS WKWebView 中前端直接调 `window.print()` 默认无响应，必须经 Tauri 2 `WebviewWindow::print()` 触发。
 pub(crate) fn route_print(app: &tauri::AppHandle) -> Result<serde_json::Value, IpcError> {

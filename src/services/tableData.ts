@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { readDoc } from "./wsService";
+import { getFormatSpec } from "../types/fileFormats";
 
 /**
  * 表格预览数据服务（2026-07-03 #1 · PRV 表格式预览 · BR-PRV-DATA-001 只读）。
@@ -97,8 +98,7 @@ async function callCommand<T>(command: string, params: Record<string, unknown>):
 
 /** 是否表格式预览格式（csv/tsv 前端解析；xlsx/xls 经 DOC 管线）。 */
 export function isTableFile(relPath: string): boolean {
-  const ext = relPath.toLowerCase().split(".").pop() ?? "";
-  return ext === "csv" || ext === "tsv" || ext === "xlsx" || ext === "xls";
+  return getFormatSpec(relPath)?.preview === "table";
 }
 
 /** 统一取表格数据（按扩展名分流两条合规管线）。 */

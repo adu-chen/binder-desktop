@@ -229,6 +229,17 @@ acceptance: WS 只接收冻结目标清单中的逐目标保存请求；每个�
 open_issues: 冻结目标身份、逐目标队列/并发、控制态持久化、跨目标事件排序、时间轴/重启恢复、失败形状与 Trace 归 WS/DE/ED/AG/REF/SYS DESIGN Scope；本 L1 不定义批处理或事务接口
 -->
 
+<!-- REQ
+req_id: REQ-WS-013
+title: 工作区书籍清单与手工编排
+owner_module: WS
+status: active
+summary: 工作区根 `.binder/book.json` 持久化书籍元数据（title/author/language/cover）与有序章节路径；用户可在无 AI 参与下手工编排章节并交给 PRV 导出 EPUB，CBT 后续可生成或更新同一清单
+source_doc: REQ-CORE-003（多文件文档项目）、REQ-CORE-004（导出）、A-PRV-M-T-01（EPUB 打包）
+acceptance: 清单字段与 schemaVersion 校验通过才落盘；章节顺序稳定持久；非法路径、非法扩展名、缺失文件、重复章节、非法封面类型一律拒绝且不写半成品；清单不进入文档编辑会话、时间轴或 pending diff；无 AI 回合亦可完成手工编排
+open_issues: 章节拖拽的交互细节与多书籍支持不在本版；清单与 CBT 的自动生成策略归后续 CBT 设计
+-->
+
 ## §6 模块边界与约束（边界闭合）
 
 - **职责边界**：WS 只承载 workspace/文件/持久化/时间轴（§2 W-J1–W-J10），不做编辑运行时、diff 生成、
@@ -311,3 +322,4 @@ acceptance: 同名不覆盖，身份未知只读；磁盘基线变化保留编�
 | 2026-08-22 | v1.11 | WS-RESOURCE-WRITE-GUARD-01：REQ-WS-008/010 acceptance 补充人工文件树入口口径——保持直写但删除/重命名遵守 BR-WS-STATE-009（dirty 阻断、快照/时间轴可恢复、Diff 失效）。 |
 | 2026-11-09 | v1.12 | DOCX-NATIVE-ALIGNMENT-01：更新 `W-J6` 与 `REQ-WS-007` 对齐双轨入口（用户 UI `doc.create_draft(overwrite=false)` 即时创建/复用 `*.draft.docx`、Agent `CreateDocumentBundle` 与 `update_bdocx_for_rename` 守恒规则），清理禁用别名 `编辑副本`。 |
 | 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |
+| 2026-12-05 | X EBook | 新增 `REQ-WS-012`（书籍清单与手工编排），承接 `REQ-CORE-003/004`，与 `BR-WS-DATA-005` 映射。 |

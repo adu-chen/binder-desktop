@@ -2,11 +2,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { previewDoc, mediaSrc, openExternal, exportDoc } from "../../services/prvService";
 import { loadDocs } from "../../services/wsService";
 import { TablePreview } from "./TablePreview";
-import { isTableFile } from "../../services/tableData";
 import { PptxPreview, type PptxPreviewToolbarState } from "./PptxPreview";
-import { isPptxFile } from "./pptxEngineBridge";
 import { DocxPreview, type DocxPreviewToolbarState } from "./DocxPreview";
-import { isDocxPreviewFile, invalidateDocxPreviewCache } from "./docxEngineBridge";
+import { invalidateDocxPreviewCache } from "./docxEngineBridge";
+import { tiffToDataUrl } from "../../docxEngine/tiff";
+import {
+  extensionOf,
+  getFormatSpec,
+  resolvePreviewKind,
+  type FilePreviewKind,
+} from "../../types/fileFormats";
 import { PrvToolbar, type PreviewExportFormat } from "./PrvToolbar";
 import { TbBtn } from "../ed/edToolbarParts";
 import { openNativeDraft } from "../../services/edDraft";
@@ -23,20 +28,14 @@ import { ZOOM, stepZoom, clampZoom } from "../ed/zoom";
  * 加载/失败/不支持各有明确态（不静默空白，BR-PRV-DATA-002）；无任何编辑入口。
  */
 
-const VIDEO = new Set(["mp4", "webm", "mov", "m4v", "ogv"]);
-const AUDIO = new Set(["mp3", "wav", "ogg", "m4a", "flac", "aac"]);
-const IMAGE = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif", "ico"]);
+type Mode = FilePreviewKind | "unsupported";
 
-type Mode = "pdf" | "video" | "audio" | "image" | "table" | "pptx" | "docx";
+/** TIFF 单帧转码上限：超过后不冒险在渲染进程整图解码。 */
+const TIFF_MAX_BYTES = 64 * 1024 * 1024;
+
+/** 预览模式分流：唯一来源是格式能力表（BR-SYS-DATA-012）；无渲染器的格式显式「不支持」。 */
 function modeOf(path: string): Mode {
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  if (VIDEO.has(ext)) return "video";
-  if (AUDIO.has(ext)) return "audio";
-  if (IMAGE.has(ext)) return "image";
-  if (isTableFile(path)) return "table";
-  if (isPptxFile(path)) return "pptx";
-  if (isDocxPreviewFile(path)) return "docx";
-  return "pdf";
+  return resolvePreviewKind(path) ?? "unsupported";
 }
 
 /**
@@ -52,6 +51,7 @@ function modeOf(path: string): Mode {
 /// 不改预览源——复制为 *.draft.docx 后另起独立编辑会话（DOC 编辑链），预览与编辑链不黏连（承 BR-DOC-DATA-001）。
 export function PrvPanel({ path }: { path: string }) {
   const mode = modeOf(path);
+  const isImageLike = mode === "image" || mode === "tiff";
   const [url, setUrl] = useState<string | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [errMsg, setErrMsg] = useState("");
@@ -101,13 +101,13 @@ export function PrvPanel({ path }: { path: string }) {
   // 只作用于视图态，无文档模型变更、无脏态（BR-PRV-DATA-001）。
   // pdf 模式不在此列：iframe 内 WKWebView 原生查看器自持缩放（悬浮条 + 原生捏合）。
   useEffect(() => {
-    if (mode !== "image" && mode !== "table" && mode !== "pptx" && mode !== "docx") return;
+    if (!isImageLike && mode !== "table" && mode !== "pptx" && mode !== "docx") return;
     const el = bodyRef.current;
     if (!el) return;
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
-      if (mode === "image") setImageFit(false);
+      if (isImageLike) setImageFit(false);
       setZoom((z) => stepZoom(z, event.deltaY < 0 ? ZOOM.step : -ZOOM.step));
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -118,11 +118,11 @@ export function PrvPanel({ path }: { path: string }) {
       }
       if (event.key === "=" || event.key === "+") {
         event.preventDefault();
-        if (mode === "image") setImageFit(false);
+        if (isImageLike) setImageFit(false);
         setZoom((z) => stepZoom(z, ZOOM.step));
       } else if (event.key === "-") {
         event.preventDefault();
-        if (mode === "image") setImageFit(false);
+        if (isImageLike) setImageFit(false);
         setZoom((z) => stepZoom(z, -ZOOM.step));
       } else if (event.key === "0") {
         event.preventDefault();
@@ -162,7 +162,7 @@ export function PrvPanel({ path }: { path: string }) {
     const onGestureChange = (event: Event) => {
       const scale = (event as unknown as { scale?: number }).scale;
       if (typeof scale !== "number" || !Number.isFinite(scale)) return;
-      if (mode === "image") setImageFit(false);
+      if (isImageLike) setImageFit(false);
       setZoom(clampZoom(base * scale));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -225,7 +225,7 @@ export function PrvPanel({ path }: { path: string }) {
 
   const handleZoomChange = useCallback(
     (nextZoom: number) => {
-      if (mode === "image") setImageFit(false);
+      if (isImageLike) setImageFit(false);
       setZoom(nextZoom);
     },
     [mode],
@@ -262,14 +262,43 @@ export function PrvPanel({ path }: { path: string }) {
   useEffect(() => {
     let alive = true;
     if (mode === "table" || mode === "pptx" || mode === "docx") return; // 表格、PPTX 与 DOCX 预览由各自组件自管数据加载
-    const ext = path.split(".").pop()?.toLowerCase() ?? "";
-    if (ext === "doc" || ext === "ppt") {
+    if (mode === "unsupported") {
       setStatus("error");
-      setErrMsg(`不支持内置预览旧版二进制格式（.${ext}），请点击上方「本地打开」使用系统默认应用查看，或转换为 .docx / .pptx 格式。`);
+      setErrMsg(
+        getFormatSpec(path)?.unsupportedHint
+          ?? `不支持内置预览该格式（.${extensionOf(path) || "未知"}），请点击上方「本地打开」使用系统默认应用查看。`,
+      );
       return;
     }
     setStatus("loading");
     setUrl(null);
+    // TIFF：Chromium 系不解码 image/tiff，取受控字节后经 utif2 转 PNG（只在内存，不写盘）。
+    if (mode === "tiff") {
+      void (async () => {
+        try {
+          const asset = await mediaSrc(path);
+          const response = await fetch(asset);
+          if (!response.ok) throw new Error(`读取 TIFF 失败（HTTP ${response.status}）`);
+          const bytes = await response.arrayBuffer();
+          if (bytes.byteLength > TIFF_MAX_BYTES) {
+            throw new Error("TIFF 文件过大（> 64 MB），请使用「本地打开」查看");
+          }
+          const png = tiffToDataUrl(bytes);
+          if (!png) throw new Error("TIFF 解码失败，请使用「本地打开」查看");
+          if (!alive) return;
+          setUrl(png);
+          setStatus("ready");
+        } catch (e) {
+          if (!alive) return;
+          const err = e as { code?: string; message?: string };
+          setErrMsg(err?.message ? `[${err.code ?? "?"}] ${err.message}` : String(e));
+          setStatus("error");
+        }
+      })();
+      return () => {
+        alive = false;
+      };
+    }
     // 媒体格式（图片/音视频）走受控 asset 协议直出（mediaSrc）；PDF 走 prv.preview 预览入口
     const loader = (mode === "image" || mode === "video" || mode === "audio")
       ? mediaSrc(path)
@@ -292,7 +321,7 @@ export function PrvPanel({ path }: { path: string }) {
   }, [path, mode, docReloadKey]);
 
   const onFitView =
-    mode === "image"
+    isImageLike
       ? () => {
           setImageFit((prev) => {
             const next = !prev;
@@ -338,18 +367,19 @@ export function PrvPanel({ path }: { path: string }) {
   return (
     <div className="prv-panel">
       <PrvToolbar
-        mode={mode}
+        // 不支持态沿用旧版「pdf 工具栏」的只读控件组合（无缩放/无转换），仅为保持界面一致。
+        mode={mode === "unsupported" ? "pdf" : mode}
         path={path}
         zoom={zoom}
         status={status}
         statusNotice={statusNotice}
         hideZoom={mode === "docx" || mode === "pptx"}
-        fitActive={mode === "image" ? imageFit : false}
+        fitActive={isImageLike ? imageFit : false}
         exporting={exporting}
         extraActions={extraActions}
         onZoomChange={handleZoomChange}
         onFitView={onFitView}
-        onRotate={mode === "image" ? handleRotate : undefined}
+        onRotate={isImageLike ? handleRotate : undefined}
         onReload={handleReload}
         onPrint={handlePrint}
         onExport={(fmt) => void handleExport(fmt)}
@@ -416,7 +446,7 @@ export function PrvPanel({ path }: { path: string }) {
             }}
           />
         )}
-        {status === "ready" && url && mode === "image" && (
+        {status === "ready" && url && isImageLike && (
           <img
             className={`prv-media prv-image${imageFit ? " is-fit" : " is-actual"}`}
             src={url}

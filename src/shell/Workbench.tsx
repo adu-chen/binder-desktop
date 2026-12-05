@@ -13,6 +13,7 @@ import { tabsStore, useTabsStore } from "../store/tabsStore";
 import { edStore } from "../store/edStore";
 import { pptxNavStore } from "../store/pptxNavStore";
 import { Editor } from "../components/ed/Editor";
+import { PlainTextEditor } from "../components/ed/PlainTextEditor";
 import { HtmlCanvasEditor } from "../components/ed/HtmlCanvasEditor";
 import { PptxEditor } from "../components/ed/PptxEditor";
 import { SheetEditor } from "../components/ed/SheetEditor";
@@ -77,7 +78,10 @@ export function Workbench() {
     } else if (prev.count === 0 || activeTabId !== prev.activeId) {
       setEditorVisible(true);
       const nextActiveTab = tabs.find((t) => t.id === activeTabId);
-      if (nextActiveTab && resolveEditorHostKind(nextActiveTab.kind) === "pptx") {
+      const nextEditFormat = nextActiveTab
+        ? edStore.getSnapshot().sessions[nextActiveTab.path]?.editFormat
+        : undefined;
+      if (nextActiveTab && resolveEditorHostKind(nextActiveTab.kind, nextEditFormat, nextActiveTab.path) === "pptx") {
         // 打开/切入 PPTX 演示文稿时，左侧栏自动切换至「缩略图」页签，为主画布释放视口。
         setActivePanel("pages");
       }
@@ -453,12 +457,17 @@ export function Workbench() {
           }}>
           <TabStrip />
           {(() => {
-            const hostKind = resolveEditorHostKind(activeTab?.kind, undefined, activeTab?.path);
+            // 会话 editFormat 为优先真值，扩展名仅在无会话时回退（BR-SYS-DATA-012 / HOST-ROUTING-01）。
+            const activeEditFormat = activeTab
+              ? edStore.getSnapshot().sessions[activeTab.path]?.editFormat
+              : undefined;
+            const hostKind = resolveEditorHostKind(activeTab?.kind, activeEditFormat, activeTab?.path);
             const isPreviewActive = hostKind === "preview" && Boolean(activeTab);
             const isPptxActive = hostKind === "pptx" && Boolean(activeTab);
             const isSheetActive = hostKind === "sheet" && Boolean(activeTab);
             const isHtmlCanvasActive = hostKind === "html_canvas" && Boolean(activeTab);
-            const hideRichEditor = isPreviewActive || isPptxActive || isSheetActive || isHtmlCanvasActive;
+            const isPlainTextActive = hostKind === "plain_text" && Boolean(activeTab);
+            const hideRichEditor = isPreviewActive || isPptxActive || isSheetActive || isHtmlCanvasActive || isPlainTextActive;
             return (
               <>
                 {isPreviewActive && activeTab && (
@@ -472,6 +481,9 @@ export function Workbench() {
                 )}
                 {isHtmlCanvasActive && activeTab && (
                   <HtmlCanvasEditor key={activeTab.path} path={activeTab.path} />
+                )}
+                {isPlainTextActive && activeTab && (
+                  <PlainTextEditor key={activeTab.path} path={activeTab.path} />
                 )}
                 <div
                   style={hideRichEditor ? { display: "none" } : { display: "contents" }}

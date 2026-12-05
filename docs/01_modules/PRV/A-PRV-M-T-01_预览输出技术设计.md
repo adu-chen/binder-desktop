@@ -29,9 +29,14 @@ REQ-CORE-004/009 + v1 冻结 → REQ-PRV-001~005（PRV L1）→ 本文（SSOT）
 |---|---|---|
 | docx（原生 `.docx`） | **前端内化原生分页只读预览**（2026-11-06 `PRV-DOCX-NATIVE-PREVIEW-01` 落地；`GENOFFICE-REFACTOR-GOVERNANCE-01` 内化收口）：经 `prv.media_src` 读取 workspace 内字节流 → 内化 `src/components/prv/docx-parser`（`parseDocx` + OMML 公式转换）与 `src/documentLayout`（`measureBlocks` + `sliceWithLineSplit`）→ `DocxPreview` A4/分节纸张画布呈现；具备基于 `(relPath, fileSize, mtimeMs)` / 哈希的前端只读解析缓存、大 DOCX 字节/节点上限保护及 `fontSubstitutions` 提示 | **PRV 原生预览呈现（只读，BR-PRV-DATA-001）**（三段式只读工具栏提供只读眼睛图标+悬浮提示、页码导航、`[- 100% +]` 缩放预设/适应页宽、格式转换（经 `prv.export` 落盘工作区）、系统打印、`[重新加载]`、`[本地打开]`；原生 DOCX 的 `[创建编辑草稿 / 打开编辑草稿]` 为过渡入口；**严禁就地改写原生 `.docx` 或直接切入 ED**） |
 | PPT（`.pptx`） | **前端内化原生幻灯片只读预览**（2026-11-06 `PRV-PPTX-NATIVE-PREVIEW-01` 落地；2026-11-07 升级平铺流式阅读；`GENOFFICE-REFACTOR-GOVERNANCE-01` 内化收口）：经 `prv.media_src` 读取字节流 → 内化 `src/components/prv/pptx-parser`（`PackageArchive` + `parseSlide` + DrawingML 几何/渐变/表格/图表/行内样式/三维与旋转变换 + CJK 字体别名回退栈）→ `PptxPreview` 无侧边栏平铺滚动卡片布局 | **PRV 原生预览呈现**（只读硬边界 `BR-PRV-DATA-001`，无任何编辑入口） |
-| Excel / csv / tsv | **表格式预览**（2026-07-03 兑现）：xlsx/xls 经 DOC calamine 解析（X-SEQ-004 通道内）→ 结构化 sheet 数据 → 前端 HTML 表格（行列/多 sheet/可选中复制，只读无编辑面）；csv/tsv 为文本格式前端直接解析（不经 DOC） | 结构化表格值投影直出，无外部进程依赖 |
+| Excel / csv / tsv / ods | **表格式预览**（2026-07-03 兑现；2026-12-05 批次 2 增 `.ods`）：xlsx/xls/ods 经 DOC calamine 解析（`open_workbook_auto` 原生识别 ODS，X-SEQ-004 通道内，后端零改动）→ 结构化 sheet 数据 → 前端 HTML 表格（行列/多 sheet/可选中复制，只读无编辑面）；csv/tsv 为文本格式前端直接解析（不经 DOC） | 结构化表格值投影直出，无外部进程依赖 |
 | 旧版格式（`.doc` / `.ppt`） | **声明不支持**（2026-11-06 架构裁决）：不支持内置转换预览或 EditDraft 创建，PrvPanel 呈现明确提示，引导点击 `[本地打开]` 调用系统默认应用查看，或转换为 `.docx` / `.pptx` | **明确不支持态**，零重型外部依赖 |
 | 音视频 | 系统解码（macOS AVFoundation） | **PRV 自带呈现**——播放解码非"文档格式转换"职责，不经 DOC；系统解码优先、不自带解码器 |
+| 图片（PNG/JPG/GIF/WebP/SVG/BMP/AVIF/ICO） | 受控 asset 协议直出 → `<img>` 系统解码 | 只读呈现；缩放/旋转/适配窗口为视图态，不产脏态 |
+| TIFF（`.tif/.tiff`） | **渲染进程转码**（2026-12-05 批次 2）：`prv.media_src` 授权字节 → `fetch` → `src/docxEngine/tiff.ts` 的 `tiffToDataUrl`（utif2 解码 + canvas 重编码 PNG）→ `<img>`；单帧、上限 64 MB | 不依赖 WebView 是否支持 `image/tiff`（Chromium 明确不支持）；只在内存转码，不写盘、不改原件 |
+| HEIC（`.heic`） | **WKWebView 原生解码**（2026-12-05 批次 2 实机探针）：`asset` URL 直出 → `<img>`；探针在 macOS 27 WKWebView（Swift + WebKit，`loadFileURL` 与本地 HTTP 两种来源、`image/heic` 与 `application/octet-stream` 两种 Content-Type）均返回 `naturalWidth=250` 解码成功。最低支持 macOS 12.0 未实测，解码失败落明确失败态并引导「本地打开」 | 白名单按当前实机能力放开；失败不静默空白（BR-PRV-DATA-002） |
+
+> **批次 2 实机验证记录（HEIC/TIFF，2026-12-05）**：用 Swift + WKWebView 最小探针加载 `250×250` 的 HEIC/TIFF 样本，`img.decode()` 在 `file://`、`http://`（`image/heic`/`image/tiff`）与 `application/octet-stream`、未知扩展名两种 Content-Type 下均成功（`naturalWidth=250`）。结论：当前 macOS WKWebView 可原生解码 HEIC 与 TIFF；TIFF 仍按本设计走 utif2 转码，以保证 Chromium 系外壳与旧系统行为一致，并保留失败回退。该探针不进入仓库，结论仅作为本设计依据。
 
 **公开入口与失败边界**：外部调用使用 `prv.preview` / `prv.media_src` / `prv.table_data` / `prv.open_external` / `prv.export`。原生 `.docx`/`.pptx` 由前端内化 `src/components/prv/{docx-parser,pptx-parser}` + `src/documentLayout` 与 `.xlsx/.xls` 由 Rust calamine 解析呈现；`prv.preview` 仅处理纯 `.pdf`；`prv.export` 由纯 Rust DOC 导出引擎执行；已彻底剥离 LibreOffice 与 Pandoc 等外部转换器依赖。
 
@@ -67,9 +72,59 @@ rule_id: BR-PRV-DATA-001
 （承 BR-DOC-DATA-001 双链分离）；编辑文档的打印走 ED 打印友好分页呈现 + PRV 输出管线
 （BR-ED-DATA-003 分工）。
 
-## §4 跨模块约束（复用，不新增）
+## §4 跨模块约束（复用 + 格式准入新增）
 
-X-SEQ-004（转换唯一通道）、X-FORBID-004（文件限界）。不新增 CONSTRAINT。
+X-SEQ-004（转换唯一通道）、X-FORBID-004（文件限界）继续复用，不重复定义。
+
+2026-12-05 `FORMAT-CATALOG-01` 新增跨模块约束 `X-SHARED-003`（登记于 A-SYS-C-T-02 §6），PRV 承接其中两条硬边界：
+
+1. **格式能力单一真源**：`PrvPanel` 的预览模式分流、`tableData` 的表格判定与 Agent 自动打开目标统一查 `src/types/fileFormats.ts`（`BR-SYS-DATA-012`），PRV 内不得再声明扩展名集合；`prv.preview` / `prv.export` 的后端白名单在 `src-tauri/src/prv/mod.rs` 维持一张对等表，导出目标与错误码保持不变。
+2. **预览渲染器不得自建排版语义**：新增预览格式（EPUB / ODT / RTF / 字幕等）只允许 DOM 流式呈现，不得引入分页、浮动对象、字体度量或断行测量；原生 DOCX/PPTX 预览复用既有内化 `documentLayout` 属存量实现，不构成新增先例。**无法忠实呈现的格式一律明确「不支持 + 本地打开/转换」，不得给出会误导用户的近似渲染。**
+
+## §4bis EPUB 导出（PRV-EPUB-EXPORT-01）
+
+**链路归属**：归 **PRV**（`prv.export` 的只读导出目标），不归 CBT。CBT 是跨文件构建编排（产出文件与 diff），
+不是格式打包器；把 EPUB 放进 CBT 会把「构建」与「输出」耦合，并让导出依赖 AI 回合。EPUB 与 docx/md/html/txt
+同属 REQ-PRV-004 的导出管线。
+
+**范围（v1）**：单源导出，源为 `.md` / `.txt` / `.docx`，目标 `.epub`；不做 EPUB 阅读器、不做导入、不做多章节项目。
+多章节（章节顺序/合集）需要 manifest 与排序模型，留作 B2，不在本版硬塞。
+
+**管线**（纯 Rust、零子进程、零网络）：
+
+```
+源 (.md/.txt/.docx) → source_to_docx（既有纯 Rust DOC 引擎）→ docx_to_html（媒体落 work/media）
+→ XHTML 规整（void 自闭合、裸 & 转义、脚本剔除、图片改包内路径）→ EPUB 3 打包（zip，mimetype Stored 首条）
+```
+
+**包契约**：`mimetype`（首条、Stored）→ `META-INF/container.xml` → `OEBPS/content.opf`（EPUB 3；`dc:identifier`
+urn:uuid、`dc:title`、`dc:language=zh`、`dcterms:modified`）→ `OEBPS/nav.xhtml`（`epub:type="toc"`，h1/h2 标题）
+→ `OEBPS/chapter.xhtml`（单章 XHTML）→ `OEBPS/style.css` → `OEBPS/images/*`。失败返回
+`PRV_EPUB_BUILD_FAILED`；先写 `*.epub.tmp` 再原子改名，失败不留半成品。
+
+**保真与损失（必须对用户明示）**：保留标题层级、正文、列表、表格、图片（png/jpg/jpeg/gif/svg/webp）与基础行内样式；
+不保留分页/页面设置/页眉页脚/批注/修订、复杂浮动对象、EMF/WMF 等不支持的图片；单章（不拆章）；不生成封面图；
+作者等元数据暂不写入。EPUB 阅读器会覆盖部分字号/字体，排版以阅读器为准。
+
+## §4ter 多章节 EPUB 打包（PRV-EPUB-BOOK-01）
+
+<!-- RULE
+rule_id: BR-PRV-DATA-005
+主链路: PRV-VIEW
+域: DATA
+-->
+`prv.export_book` 是无状态纯 Rust 打包入口：入参是已解析的元数据（title/author/language/cover，封面 PNG/JPEG）与**按序的工作区章节路径**（`.md/.markdown/.txt/.docx`，含 `*.draft.docx`），PRV 不读清单、不持有全局态。逐章经既有 `source_to_docx → docx_to_html` 转 XHTML，写 `OEBPS/chapters/ch_NNN.xhtml`；`content.opf` 的 `<manifest>`/`<spine>` 与 `nav.xhtml` 严格按入参顺序，nav 每章一个顶层条目 + 章内 h1/h2 子条目。
+
+跨章资源按「章序号 + 内容哈希 + 文件名」归入 `OEBPS/images/`，同名图片不得互相覆盖；`href` 与图片 `src` 按 RFC 3986 逐段百分号编码（中文、空格安全），zip 内条目保留原始 UTF-8 文件名。封面声明 `properties="cover-image"` 并生成 `OEBPS/cover.xhtml`（spine 首位）；`dc:creator`/`dc:title`/`dc:language` 写入元数据。输出先写同目录临时文件再原子替换，失败返回 `PRV_EPUB_BUILD_FAILED` 且不留半成品。
+
+**明确不做**：EPUB 阅读器、`.epub` 导入解析、自定义字体与复杂排版配置；单章导出仍走 `prv.export` 的 `epub` 目标。
+
+<!-- REQ_MAP
+req_id: REQ-PRV-004
+target_type: RULE
+target_id: BR-PRV-DATA-005
+status: mapped
+-->
 
 ## §5 状态机豁免复核（解除 PRV-04）
 
@@ -241,3 +296,7 @@ PRV 与 ED 共用图表、文本框和修订的源对象呈现。ED 按加载基
 预览目录优先解析源书签。无书签的条目只在正文标题层级与文字唯一匹配时提供跳转。已定位条目的显示页码使用当前分页结果，无法定位时保留源缓存。
 | 2026-11-23 | XLSX G2 | 明确 PRV 只读规则与独立 ED 工作簿编辑入口的分工。 |
 | 2026-12-01 | v2.1 | 人类决策：预览工具栏重构为三段式通用只读工具栏，恢复打印（系统打印）与格式转换（`prv.export` 工作区落盘）入口，只读标识改为眼睛图标+悬浮提示；维持 `BR-PRV-DATA-001` 只读硬边界与零原地编辑。 |
+| 2026-12-05 | v2.2 | FORMAT-CATALOG-01（批次 0）：§4 由「复用，不新增」改为承接 `X-SHARED-003`——预览模式/表格判定收敛到 `BR-SYS-DATA-012` 的格式表；新增「预览渲染器不得自建分页/浮动/字体度量」硬边界，无法忠实呈现的格式明确不支持并引导本地打开/转换（无新增 RULE）。 |
+| 2026-12-05 | v2.3 | 批次 2（PRV-LOWCOST-PREVIEW-02）：`.ods` 经 calamine 进入表格只读预览；`.tif/.tiff` 新增 utif2 渲染进程转码预览；`.heic` 按 WKWebView 实机探针放开原生 `<img>` 解码并保留失败回落。仅扩展预览格式表，不新增依赖/编辑器，维持只读硬边界。 |
+| 2026-12-05 | v2.4 | PRV-EPUB-EXPORT-01：新增 §4bis——EPUB 3 导出归 PRV（非 CBT），单源 `.md/.txt/.docx` 纯 Rust 打包（mimetype Stored 首条、OPF/nav/chapter/CSS/图片、h1/h2 目录、原子落盘）；明确保真/损失与多章节 B2 边界；不新增依赖、不做阅读器。 |
+| 2026-12-05 | v2.5 | 批次 3B2（PRV-EPUB-BOOK-01）：新增 §4ter 与 `BR-PRV-DATA-005`——多章节目录由清单驱动、PRV 无状态打包；按序 spine/nav、章内 h1/h2、跨章图片哈希隔离、封面 `cover-image`、href 百分号编码、原子落盘；不做阅读器/导入/自定义排版。 |

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { REFERENCE_MIME } from "../../services/referencePayload";
 import { workspaceShell } from "../../store/workspaceShell";
 import { wsStore, type DocRefView } from "../../store/wsStore";
@@ -28,6 +28,14 @@ vi.mock("../../services/edService", () => ({
   discardDocumentSession: vi.fn().mockResolvedValue(undefined),
   discardDocumentSessionsUnder: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock("../../services/wsServiceBook", () => ({
+  readBookManifest: vi.fn(),
+  saveBookManifest: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("../../services/prvService", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../services/prvService")>();
+  return { ...actual, exportBook: vi.fn() };
+});
 vi.mock("../../services/agService", () => ({
   resolveDecision: vi.fn().mockResolvedValue({ taskRunId: "task", status: "cancelled" }),
   resolveDecisionAndContinue: vi.fn(),
@@ -58,6 +66,9 @@ import { DecisionBar } from "../ag/DecisionBar";
 import { FileTree } from "./FileTree";
 import { TimelinePanel } from "./TimelinePanel";
 import { executeUiCommand } from "../../services/uiCommandRegistry";
+import { readBookManifest, saveBookManifest } from "../../services/wsServiceBook";
+import { exportBook } from "../../services/prvService";
+import { BookExportDialog } from "./BookExportDialog";
 
 function assertUnsavedTabCloseGuard() {
   tabsStore.reset();
@@ -288,7 +299,10 @@ describe("FileTreeNode 状态与只读预览模式标记", () => {
   });
 
   it("preview_only（预览类型）：xlsx 保持可点击行，并叠加只读预览眼睛标记", () => {
-    const { container } = renderNode({ docType: "xlsx", openPath: "a.md" });
+    // docType 由后端按扩展名派生（workspace/listing.rs），文件名必须与之一致；
+    // 旧夹具用 a.md 路径 + xlsx docType，与生产不变量冲突（BR-SYS-DATA-012 以扩展名为键）。
+    const node: TreeNode = { name: "预算.xlsx", path: "预算.xlsx", kind: "file", docType: "xlsx" };
+    const { container } = renderNode({ node, openPath: "预算.xlsx" });
     const btn = container.querySelector(".ftn-file") as HTMLButtonElement;
     expect(btn.className).toContain("ftn-open");
     expect(btn.className).toContain("ftn-preview_only");
@@ -532,6 +546,9 @@ describe("FileTree「＋」新建下拉（WS-NEW-BUTTON-01）", () => {
       "文件夹",
       "Markdown (.md)",
       "纯文本 (.txt)",
+      "JSON (.json)",
+      "YAML (.yaml)",
+      "Python (.py)",
       "HTML (.html)",
       "Word 文档 (.docx)",
       "演示文稿 (.draft.pptx)",
@@ -1195,5 +1212,57 @@ describe("TimelinePanel 时间轴交互与安全闭环", () => {
     expect(paths).not.toContain("notes/moved.md");
     expect(paths).toContain("notes/orig.md");
     expect(openDocument).toHaveBeenCalledWith("notes/orig.md");
+  });
+});
+
+describe("书籍 EPUB 导出编排（WS-BOOK-MANIFEST-01 / PRV-EPUB-BOOK-01）", () => {
+  beforeEach(() => {
+    wsStore.reset();
+    vi.mocked(readBookManifest).mockReset();
+    vi.mocked(saveBookManifest).mockReset();
+    vi.mocked(saveBookManifest).mockResolvedValue(undefined);
+    vi.mocked(exportBook).mockReset();
+  });
+
+  it("载入既有清单，下移章节后按新顺序自动保存", async () => {
+    vi.mocked(readBookManifest).mockResolvedValue({
+      schemaVersion: 1, title: "书", author: "作者", language: "zh", cover: null, chapters: ["a.md", "b.md"],
+    });
+    wsStore._projectDocs([
+      { relPath: "a.md", docType: "md", isDir: false },
+      { relPath: "b.md", docType: "md", isDir: false },
+      { relPath: "c.md", docType: "md", isDir: false },
+    ]);
+    render(<BookExportDialog onClose={vi.fn()} onExported={vi.fn()} />);
+    await screen.findByText("章节顺序（2）");
+    fireEvent.click(screen.getByLabelText("下移 a.md"));
+    await waitFor(() => expect(vi.mocked(saveBookManifest)).toHaveBeenCalled(), { timeout: 2000 });
+    const last = vi.mocked(saveBookManifest).mock.calls.at(-1)?.[0];
+    expect(last?.chapters).toEqual(["b.md", "a.md"]);
+  });
+
+  it("导出把章节顺序与元数据交给 prv.export_book，并回调落盘路径", async () => {
+    vi.mocked(readBookManifest).mockResolvedValue(null);
+    vi.mocked(exportBook).mockResolvedValue({ rel_path: "我的书.epub", chapters: 2, images: 1, bytes: 1234 });
+    wsStore._projectDocs([
+      { relPath: "a.md", docType: "md", isDir: false },
+      { relPath: "b.md", docType: "md", isDir: false },
+    ]);
+    const onExported = vi.fn();
+    render(<BookExportDialog onClose={vi.fn()} onExported={onExported} />);
+    await screen.findByText("工作区文档");
+    const addButtons = screen.getAllByText("加入");
+    fireEvent.click(addButtons[0]);
+    fireEvent.click(addButtons[1]);
+    fireEvent.change(screen.getByPlaceholderText("可选"), { target: { value: "作者" } });
+    fireEvent.click(screen.getByText("导出 EPUB"));
+    await waitFor(() => expect(vi.mocked(exportBook)).toHaveBeenCalled(), { timeout: 2000 });
+    expect(vi.mocked(exportBook).mock.calls[0][0]).toMatchObject({
+      title: "我的书",
+      author: "作者",
+      chapters: ["a.md", "b.md"],
+      overwrite: false,
+    });
+    expect(onExported).toHaveBeenCalledWith("我的书.epub", 2);
   });
 });

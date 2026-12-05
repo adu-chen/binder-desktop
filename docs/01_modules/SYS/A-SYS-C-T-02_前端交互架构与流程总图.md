@@ -499,6 +499,30 @@ rule_id: BR-SYS-VERIFY-002
 -->
 前端 UI 代理桥接与命令总线白名单规则：`UiAgentBridge` 仅可执行 `UiCommandRegistry` 中登记的纯视图、导航、辅助态与只打开不提交的受控弹窗命令，以及只读 L1/L2 感知与限定应用内 WebView 区域的 L3 局部视觉捕获（不得触发系统录屏权限）；未注册或写盘越权命令一律按统一错误形状拒绝；可见 UI 动作必须遵守用户交互锁不抢焦点并附带可感知轻提示。
 
+### §5.2 文件格式能力单一真源与宿主路由（FORMAT-CATALOG-01）
+
+<!-- RULE
+rule_id: BR-SYS-DATA-012
+主链路: PRV-VIEW, ED-EDIT
+域: DATA
+-->
+文件格式能力只有一个声明式真源：`src/types/fileFormats.ts` 的 `FORMAT_SPECS`。任一扩展名的**默认打开表面（编辑 / 只读预览 / 明确不支持）、编辑器宿主、只读预览渲染器、派生草稿能力、导出目标、Diff 锚点类型与不支持提示**均从该表查询；`FileTreeNode`（预览 / 媒体 / 可直接编辑）、`PrvPanel`（预览模式）、`tableData`（表格判定）、`uiAgentBridge`（自动打开目标）、`editorHostRegistry`（宿主判定）与 `FileTree`（新建分流、直接可编辑计数）不得再各自声明扩展名集合。新增格式 = 新增一行表项 + 一致性单测，禁止新增分散白名单。
+
+宿主路由约束（承 BR-ED-STATE-001 / X-FORBID-007）：
+
+1. `resolveEditorHostKind(tabKind, editFormat, relPath)` 以会话 `editFormat` 为优先真值，缺省回退表项；`preview` 标签恒为 `preview`，不因扩展名改写。
+2. **会话装载归宿主所有**：`Editor.tsx` 只装载 `rich_doc` 会话；`html_canvas` / `pptx` / `sheet` / `plain_text` / `preview` 会话不得被 Editor 以纯文本 `textToDoc` 装入隐藏编辑实例（否则同一路径存在两份内容投影，脏态与 AI 上下文可能读错）。`plain_text` 已由 `PlainTextEditor`（CodeMirror 6）实现并接入 `Workbench`：`.txt` 与代码/配置文本默认进该宿主，`Workbench` 按 `resolveEditorHostKind` 分支挂载。
+3. **新格式准入四问**（任一项未回答不得进入可编辑态）：
+
+| 准入项 | 表字段 | 未回答时的处理 |
+|---|---|---|
+| 谁装载会话 | `host` | 只允许只读预览或明确不支持 |
+| AI 怎么改 | `diffAnchor` + 工具能力登记 | 不得宣称「可编辑」 |
+| Diff 锚在哪 | `diffAnchor`（`rich_block` / `html_dom` / `text_line` / `sheet_range` / `pptx_shape` / `none`） | 同上 |
+| 不支持时怎么拒绝 | `unsupportedHint` / 统一错误形状 | 不得静默空白 |
+
+4. Rust 侧 `prv.preview` / `prv.export` 的扩展名白名单与前端表同源维护（Rust 对等表 `src-tauri/src/prv/mod.rs`），只承担后端直出与转换判定，不反向决定前端宿主。
+
 ## §6 前端状态投影约束（CONSTRAINT）
 
 <!-- CONSTRAINT
@@ -514,6 +538,15 @@ constraint_id: X-FORBID-012
 涉及模块: SYS, AG, ED, WS, DE
 链路影响: SYS-UI-BRIDGE, AG-VISUAL-WORKBENCH, DE-DIFF, WS-FS
 -->
+
+<!-- CONSTRAINT
+constraint_id: X-SHARED-003
+摘要: 文件格式能力必须单一真源（扩展名→打开表面/宿主/预览/导出/锚点只查一张表）且新格式先过准入四问；预览渲染器不得自建排版语义（分页/浮动/字体度量/断行测量）
+涉及模块: SYS, WS, ED, PRV, DE, AG, DOC
+链路影响: PRV-VIEW, ED-EDIT, DE-DIFF, SYS-UI-BRIDGE
+-->
+
+> X-SHARED-003 的边界：**单一真源**约束的是「判定来源」，不限制各宿主内部的呈现实现；**禁止自建排版语义**约束的是预览类渲染器（EPUB / ODT / RTF / 字幕等新增预览），要求复用现有 DOM 流式呈现，不得为某个格式另造分页、浮动与字体度量。原生 DOCX/PPTX 预览已在 PRV 内化的 `documentLayout` 上实现，属既有例外而非新增先例。
 
 > X-FORBID-007 是本文的核心约束：防止前端状态与后端状态机漂移（如前端自存"已保存"标志而非投影
 > SM-WS-01 Saved、前端自判"已通过门禁"而非投影 SM-SYS-01——后者还撞 X-FORBID-002 硬边界）。
@@ -629,3 +662,5 @@ status: mapped
 | 2026-11-27 | v1.40 | AGENT-VISUAL-WORKBENCH G2：注册术语 `TERM-SYS-003 (UiAgentBridge)` / `TERM-SYS-004 (UiCommandRegistry)`，新增 §5.1 命令总线/局部视觉捕获/交互锁规范、`BR-SYS-VERIFY-002`、跨模块硬约束 `X-FORBID-012` 与 `REQ-SYS-013`/`REQ-CORE-022` 映射。 |
 | 2026-11-28 | v1.41 | AGENT-ACTION-ENGINE-V2 G2：§5.1 明确 `UiCommandRegistry` 经 `sys_sync_ui_action_availability` 收敛入 `ActionRegistry`（`FrontendUi` 运行时），`X-FORBID-012` 收敛为 `ActionPolicyEngine` + `X-FORBID-013` 在前端的特化规则。 |
 | 2026-11-30 | v1.42 | UI-RIBBON-UNIFY-01：同步 §3 侧边栏三页签统一为「项目 / 缩览 / 大纲」且按当前激活宿主严格隔离；新增 §3.1 统一 UI 规范与 DesignToken 约束（`--rb-*` 窄方案几何、`--z-*` 全局层叠阶梯、顶栏三段裁剪滚动、全格式功能区默认隐藏/取消固定直接收起/隐藏态零红线契约）；无新增 TERM/RULE。 |
+| 2026-12-05 | v1.43 | FORMAT-CATALOG-01（批次 0）：新增 §5.2 与 `BR-SYS-DATA-012`——文件格式能力收敛为 `src/types/fileFormats.ts` 唯一声明式真源，宿主路由以会话 `editFormat` 为优先、`Editor` 只装载 `rich_doc` 会话；登记新格式准入四问与 `X-SHARED-003`（单一真源 + 预览渲染器不得自建分页/浮动/字体度量）。 |
+| 2026-12-05 | v1.44 | PLAIN-TEXT-HOST-01（批次 1）：`plain_text` 宿主落地（CodeMirror 6，`PlainTextEditor`），Workbench 正式分支挂载；`.txt` 与代码/配置文本改由该宿主承载，Editor 装载守卫覆盖全部非 rich_doc 宿主。 |

@@ -22,6 +22,7 @@ export type LocateResult = "located" | "anchor_lost";
 let activeEditor: Editor | null = null;
 let readActiveHtmlSource: (() => string) | undefined;
 let writeActiveHtmlSource: ((source: string) => void) | undefined;
+let readActivePlainTextSource: (() => string) | undefined;
 let activeEditorBinding: ActiveEditorBinding | null = null;
 
 export interface ActiveEditorBinding {
@@ -61,6 +62,24 @@ export function registerActiveSaveHandler(fn: (() => Promise<ActiveSaveOutcome>)
   activeSaveHandler = fn;
 }
 
+/**
+ * 注册活动保存处理器并返回「仅在仍是当前处理器时清除」的卸载函数。
+ * 多宿主（rich_doc / plain_text）同时挂载时，避免后挂载宿主的卸载把另一宿主的处理器清空。
+ *
+ * @GOV
+ * codes:    BR-ED-STATE-003-EFFECT-ED-ED-EDIT-355
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-003
+ * boundary: in=ActiveHostSaveCallback | out=ScopedSaveHandlerRegistration | effect=memory | does_not=own_save_decision
+ */
+export function registerActiveSaveHandlerScoped(fn: () => Promise<ActiveSaveOutcome>): () => void {
+  activeSaveHandler = fn;
+  return () => {
+    if (activeSaveHandler === fn) activeSaveHandler = null;
+  };
+}
+
 /** 触发当前活动编辑器保存（无注册处理器时返回失败，不静默成功）。 */
 export async function triggerActiveSave(): Promise<ActiveSaveOutcome> {
   if (!activeSaveHandler) {
@@ -79,10 +98,24 @@ export function bindActiveEditorDocument(
   activeEditorBinding = binding;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-013-EFFECT-ED-ED-EDIT-356
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-013
+ * boundary: in=PlainTextReaderCallback | out=ActivePlainTextSourceRegistration | effect=memory | does_not=mutate_document
+ */
+/** plain_text 宿主的当前文本读取器（无 TipTap 编辑器时供 AI 上下文/裁决基线读取）。 */
+export function registerActivePlainTextSource(reader: (() => string) | null): void {
+  readActivePlainTextSource = reader ?? undefined;
+}
+
 export function clearActiveEditorBinding(): void {
   activeEditorBinding = null;
   readActiveHtmlSource = undefined;
   writeActiveHtmlSource = undefined;
+  readActivePlainTextSource = undefined;
 }
 
 export function getActiveEditorBinding(): ActiveEditorBinding | null {
@@ -362,7 +395,10 @@ export function getActiveBlockSnapshotById(blockId: string): BlockSnapshot | nul
 
 export function getActiveDocumentContent(format: EditFormat, contentFormat?: ContentFormat): string | null {
   const ed = activeEditor;
-  if (!ed) return null;
+  if (!ed) {
+    // plain_text 宿主没有 TipTap 实例，经其注册的读取器提供同一 LogicalState 文本。
+    return format === "text" ? readActivePlainTextSource?.() ?? null : null;
+  }
   if (format === "html_file") return readActiveHtmlSource?.() ?? null;
   if (contentFormat === "html" || format === "html" || (format === "markdown" && contentFormat !== "text")) {
     return ed.getHTML();

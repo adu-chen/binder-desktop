@@ -1,0 +1,462 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { EditorState } from "@codemirror/state";
+import {
+  EditorView,
+  drawSelection,
+  dropCursor,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  keymap,
+  lineNumbers,
+} from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { bracketMatching, indentOnInput } from "@codemirror/language";
+import { search, searchKeymap } from "@codemirror/search";
+import { edStore, hashLogicalContent, useEdStore } from "../../store/edStore";
+import { deStore } from "../../store/deStore";
+import { saveDocument } from "../../services/edService";
+import { exportDoc, printCurrentWindow } from "../../services/prvService";
+import {
+  bindActiveEditorDocument,
+  clearActiveEditorBinding,
+  getActiveEditorBinding,
+  registerActivePlainTextSource,
+  registerActiveSaveHandlerScoped,
+} from "../../services/edLocate";
+import {
+  notifyDiffHostReady,
+  registerDiffHostAdapter,
+  subscribeDiffHostReady,
+} from "../../diffCore/hostRegistry";
+import type { DiffAnchor, DiffHostAdapter, LocateOutcome } from "../../diffCore/types";
+import { acknowledgePreview } from "../../services/agService";
+import { getFormatSpec } from "../../types/fileFormats";
+import type { EditorExportFormat } from "./exportTargets";
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-013-DATA-ED-ED-EDIT-354
+ * type:     DATA
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-013
+ * boundary: in=PlainTextSourceString | out=CharacterWordLineMetrics(noLocaleDependence)
+ */
+/** 纯文本状态栏指标（字符按码点、汉字按字计数、拉丁按词计数）。 */
+export function countPlainTextMetrics(text: string): { chars: number; words: number; lines: number } {
+  const chars = Array.from(text).length;
+  const cjk = text.match(/[\u3400-\u9fff\uf900-\ufaff]/g)?.length ?? 0;
+  const latin = text.replace(/[\u3400-\u9fff\uf900-\ufaff]/g, " ").match(/[A-Za-z0-9_]+/g)?.length ?? 0;
+  return { chars, words: cjk + latin, lines: text.length === 0 ? 1 : text.split("\n").length };
+}
+
+export type PlainTextLineEnding = "\n" | "\r\n" | "\r";
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-013-QUERY-ED-ED-EDIT-351
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-013
+ * boundary: in=PlainTextDiskContent | out=DominantLineEnding(crlf|lf|cr, defaultLf)
+ */
+/** 探测磁盘文本的主换行符（混合换行按多数决；无换行默认 LF）。 */
+export function detectLineEnding(text: string): PlainTextLineEnding {
+  const crlf = (text.match(/\r\n/g) ?? []).length;
+  const cr = (text.match(/\r(?!\n)/g) ?? []).length;
+  const lf = (text.match(/(?<!\r)\n/g) ?? []).length;
+  if (crlf >= cr && crlf >= lf && crlf > 0) return "\r\n";
+  if (cr > lf) return "\r";
+  return "\n";
+}
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-013-QUERY-ED-ED-EDIT-352
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-013
+ * boundary: in=DiskTextAndLineEnding | out=EditorTextLfNormalized
+ */
+/** 磁盘文本 → 编辑器文本（CodeMirror 内部只认 LF）。 */
+export function toEditorText(text: string): string {
+  return text.replace(/\r\n?/g, "\n");
+}
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-013-QUERY-ED-ED-EDIT-353
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-013
+ * boundary: in=EditorTextAndLineEnding | out=DiskTextWithOriginalLineEnding
+ */
+/** 编辑器文本 → 磁盘文本（按原文件主换行符还原，保留 Tab/行尾/BOM）。 */
+export function toDiskText(editorText: string, eol: PlainTextLineEnding): string {
+  return eol === "\n" ? editorText : editorText.split("\n").join(eol);
+}
+
+/** 整篇替换（保留尽量合理的光标位置）；不触发会话写回（由调用方决定）。 */
+function replaceDocumentText(view: EditorView, text: string): void {
+  if (view.state.doc.toString() === text) return;
+  const anchor = Math.min(view.state.selection.main.anchor, text.length);
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: text },
+    selection: { anchor },
+  });
+}
+
+/** Diff 预览占位文案（与 Editor 的 synthetic after 保持同一判定）。 */
+function isSyntheticAfter(after: string): boolean {
+  return after === "（样式修改）" || after === "（AI 修改建议，接受后应用到文档）";
+}
+
+const PRINT_SURFACE_CLASS = "pte-print-surface";
+
+/**
+ * PlainText 编辑宿主（PLAIN-TEXT-HOST-01）：CodeMirror 6 源码编辑，替代 .txt 的 TipTap 纯文本模式。
+ *
+ * - 真值仍是 `edStore.sessions[path].content`（X-FORBID-007）；CodeMirror 文档只是同一 LogicalState 的视图，
+ *   逐字保存、不做换行/制表符/BOM 归一（数据保真）。
+ * - 保存沿用 `saveDocument`（BR-ED-STATE-003 冲突不静默覆盖）：冲突时内联确认后才 override。
+ * - Diff 走 `plain_text` 宿主适配器 + `DiffAnchor.text_line` 定位；`replace_document` 草稿预览在基线一致时整篇应用。
+ * - 非 UTF-8 文件在打开链被 WS 拒绝，宿主不以空内容兜底、不转码。
+ *
+ * @GOV
+ * codes:    BR-ED-DATA-013-RB-ED-ED-EDIT-348, BR-ED-STATE-003-RB-ED-ED-EDIT-348, BR-DE-DATA-001-RB-ED-ED-EDIT-348
+ * type:     RB
+ * chain:    ED-EDIT, DE-DIFF
+ * rules:    BR-ED-DATA-013, BR-ED-STATE-003, BR-DE-DATA-001
+ * boundary: in=PlainTextSessionAndCodeMirrorView | out=CodeMirrorHostWithSaveConflictAndTextLineDiffPreview | does_not=normalizeLineEndingsOrWriteDiskWithoutSave
+ */
+export function PlainTextEditor({ path }: { path: string }) {
+  const { loadSeq, jumpLine } = useEdStore();
+  const hostRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const printRef = useRef<HTMLPreElement>(null);
+  const applyingRef = useRef(false);
+  const eolRef = useRef<PlainTextLineEnding>("\n");
+  const pathRef = useRef(path);
+  pathRef.current = path;
+
+  const [status, setStatus] = useState({ line: 1, col: 1, chars: 0, words: 0 });
+  const [notice, setNotice] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<{ message: string; resolve: (confirmed: boolean) => void } | null>(null);
+
+  const updateStatus = useCallback(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const selection = view.state.selection.main;
+    const line = view.state.doc.lineAt(selection.head);
+    const metrics = countPlainTextMetrics(view.state.doc.toString());
+    setStatus({
+      line: line.number,
+      col: selection.head - line.from + 1,
+      chars: metrics.chars,
+      words: metrics.words,
+    });
+  }, []);
+
+  const applyPendingDrafts = useCallback(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const relPath = pathRef.current;
+    const session = edStore.getSnapshot().sessions[relPath];
+    if (!session || session.content === null) return;
+    for (const diff of deStore.getSnapshot().diffs) {
+      if (diff.relPath !== relPath || diff.state !== "pending" || diff.readonly) continue;
+      if (diff.draftApplied || diff.draftSaved || diff.patchKind !== "replace_document") continue;
+      if (!diff.after || isSyntheticAfter(diff.after)) continue;
+      const current = view.state.doc.toString();
+      const diskBefore = toDiskText(current, eolRef.current);
+      if (diff.baseContentHash && hashLogicalContent(diskBefore) !== diff.baseContentHash) {
+        deStore.markDraftPreviewFailed(diff.diffId, "ED_DRAFT_BASE_ADVANCED");
+        continue;
+      }
+      const afterEditorText = toEditorText(diff.after);
+      applyingRef.current = true;
+      replaceDocumentText(view, afterEditorText);
+      applyingRef.current = false;
+      edStore.updateContent(relPath, toDiskText(afterEditorText, eolRef.current));
+      edStore.setTabState(relPath, "dirty");
+      deStore.markDraftApplied(diff.diffId, diskBefore, session.tabState, toDiskText(afterEditorText, eolRef.current));
+      if (diff.previewContinuationRequired) void acknowledgePreview(diff.diffId);
+      break;
+    }
+  }, []);
+  const applyPendingDraftsRef = useRef(applyPendingDrafts);
+  applyPendingDraftsRef.current = applyPendingDrafts;
+
+  // 创建 CodeMirror 实例（仅一次；切换标签由 Workbench key 重挂）。
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const view = new EditorView({
+      parent: host,
+      state: EditorState.create({
+        doc: "",
+        extensions: [
+          lineNumbers(),
+          highlightActiveLineGutter(),
+          highlightActiveLine(),
+          history(),
+          drawSelection(),
+          dropCursor(),
+          bracketMatching(),
+          indentOnInput(),
+          EditorView.lineWrapping,
+          search({ top: true }),
+          keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged && !applyingRef.current) {
+              const text = update.state.doc.toString();
+              edStore.updateContent(pathRef.current, toDiskText(text, eolRef.current));
+              const session = edStore.getSnapshot().sessions[pathRef.current];
+              if (session && session.tabState !== "dirty" && session.tabState !== "pending_diff") {
+                edStore.setTabState(pathRef.current, "dirty");
+              }
+            }
+            if (update.docChanged || update.selectionSet) updateStatus();
+          }),
+        ],
+      }),
+    });
+    viewRef.current = view;
+    updateStatus();
+    return () => {
+      view.destroy();
+      viewRef.current = null;
+    };
+  }, [updateStatus]);
+
+  // 会话 → 视图装载（loadSeq 变化即重载）；同时绑定活动文档并广播宿主就绪。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const session = edStore.getSnapshot().sessions[path];
+    const diskText = session?.content ?? "";
+    eolRef.current = detectLineEnding(diskText);
+    applyingRef.current = true;
+    replaceDocumentText(view, toEditorText(diskText));
+    applyingRef.current = false;
+    updateStatus();
+    bindActiveEditorDocument({ relPath: path, loadSeq, editFormat: "text", contentFormat: "text" });
+    registerActivePlainTextSource(() => toDiskText(view.state.doc.toString(), eolRef.current));
+    notifyDiffHostReady("plain_text", path);
+    if (jumpLine && jumpLine > 0) {
+      const line = Math.min(Math.max(1, jumpLine), view.state.doc.lines);
+      const pos = view.state.doc.line(line).from;
+      view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+    }
+    applyPendingDraftsRef.current();
+    return () => {
+      // 读取器随宿主卸载立即失效（避免无 TipTap 实例时残留上一份纯文本上下文）。
+      registerActivePlainTextSource(null);
+      const binding = getActiveEditorBinding();
+      if (binding?.relPath === path) clearActiveEditorBinding();
+    };
+  }, [path, loadSeq, jumpLine, updateStatus]);
+
+  // 会话内容被其它链路改写（Diff open_session / 外部重载）时回灌视图；对自身写回幂等。
+  useEffect(() => {
+    const unsubscribe = edStore.subscribe(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      const session = edStore.getSnapshot().sessions[pathRef.current];
+      if (!session || session.content === null) return;
+      const editorText = toEditorText(session.content);
+      if (editorText === view.state.doc.toString()) return;
+      eolRef.current = detectLineEnding(session.content);
+      applyingRef.current = true;
+      replaceDocumentText(view, editorText);
+      applyingRef.current = false;
+      updateStatus();
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [updateStatus]);
+
+  // Diff 卡状态变化 → 应用待预览的整篇草稿。
+  useEffect(() => {
+    const unsubscribe = deStore.subscribe(() => {
+      queueMicrotask(() => applyPendingDraftsRef.current());
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  // 保存处理器按宿主作用域注册（Editor 的处理器只在 rich_doc 时注册）。
+  const saveRef = useRef<(override?: boolean) => Promise<{ ok: boolean; message?: string; conflict?: boolean }>>(
+    async () => ({ ok: false, message: "编辑器未就绪" }),
+  );
+  saveRef.current = async (override = false) => {
+    const view = viewRef.current;
+    if (!view) return { ok: false, message: "编辑器未就绪" };
+    const outcome = await saveDocument(toDiskText(view.state.doc.toString(), eolRef.current), override);
+    if (outcome.ok) {
+      setNotice("已保存");
+      return outcome;
+    }
+    if (outcome.conflict && !override) {
+      const confirmed = await new Promise<boolean>((resolve) => {
+        setConflict({
+          message: `${outcome.message ?? "磁盘内容已在打开后变化。"} 确定覆盖磁盘版本并保留当前编辑吗？`,
+          resolve: (value) => {
+            setConflict(null);
+            resolve(value);
+          },
+        });
+      });
+      if (confirmed) return saveRef.current(true);
+      setNotice("已取消覆盖，编辑仍保留");
+      return { ok: false, message: "已取消覆盖" };
+    }
+    setNotice(`保存失败：${outcome.message ?? "未知错误"}`);
+    return outcome;
+  };
+
+  useEffect(() => {
+    return registerActiveSaveHandlerScoped(() => saveRef.current());
+  }, []);
+
+  // plain_text Diff 宿主适配器：text_line 定位 + 整篇草稿回滚。
+  useEffect(() => {
+    const adapter: DiffHostAdapter = {
+      hostKind: "plain_text",
+      previewMode: "in_place_draft",
+      isReady: (relPath: string) => {
+        const snap = edStore.getSnapshot();
+        return Boolean(viewRef.current && snap.openPath === relPath && snap.loadSeq > 0);
+      },
+      onReady: (listener) => subscribeDiffHostReady("plain_text", listener),
+      locate: async (relPath: string, anchor: DiffAnchor): Promise<LocateOutcome> => {
+        const view = viewRef.current;
+        if (!view) return { status: "host_unavailable", reason: "ready_timeout" };
+        if (edStore.getSnapshot().openPath !== relPath) {
+          return { status: "host_unavailable", reason: "ready_timeout" };
+        }
+        if (anchor.kind === "document_scope") {
+          return { status: "located_document", domain: anchor.domain };
+        }
+        if (anchor.kind !== "text_line") {
+          return { status: "anchor_lost", triedTargets: [] };
+        }
+        const total = view.state.doc.lines;
+        const start = Math.min(Math.max(1, anchor.startLine), total);
+        const end = Math.min(Math.max(start, anchor.endLine), total);
+        const from = view.state.doc.line(start).from;
+        const to = view.state.doc.line(end).to;
+        view.dispatch({
+          selection: { anchor: from, head: to },
+          effects: EditorView.scrollIntoView(from, { y: "center" }),
+        });
+        view.focus();
+        return { status: "located", resolvedTarget: `L${start}-${end}` };
+      },
+      rollbackDocumentDraft: (relPath: string, baseContent: string) => {
+        const view = viewRef.current;
+        if (!view || relPath !== pathRef.current) {
+          return { ok: false, reason: "HOST_UNAVAILABLE" };
+        }
+        applyingRef.current = true;
+        replaceDocumentText(view, baseContent);
+        applyingRef.current = false;
+        updateStatus();
+        return { ok: true };
+      },
+    };
+    return registerDiffHostAdapter(adapter);
+  }, [updateStatus]);
+
+  type PlainExportFormat = Exclude<EditorExportFormat, "pdf">;
+  const exportTargets: PlainExportFormat[] = (getFormatSpec(path)?.exportTargets ?? []).filter(
+    (target): target is PlainExportFormat =>
+      target === "docx" || target === "html" || target === "md" || target === "txt" || target === "epub",
+  );
+
+  const handleExport = async (format: PlainExportFormat) => {
+    const saved = await saveRef.current();
+    if (!saved.ok) return;
+    try {
+      const destination = await exportDoc(path, format);
+      setNotice(`已导出：${destination}`);
+    } catch (error) {
+      setNotice(`导出失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  const handlePrint = async () => {
+    const saved = await saveRef.current();
+    if (!saved.ok) return;
+    const surface = printRef.current;
+    if (surface) surface.textContent = viewRef.current?.state.doc.toString() ?? "";
+    document.body.classList.add("pte-printing");
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      document.body.classList.remove("pte-printing");
+    };
+    // 打印面板取内容发生在用户确认之后；沿用编辑器的 afterprint + 3s 兜底清理。
+    window.addEventListener("afterprint", cleanup, { once: true });
+    window.setTimeout(cleanup, 3000);
+    try {
+      await printCurrentWindow();
+    } catch (error) {
+      setNotice(`打印失败：${error instanceof Error ? error.message : String(error)}`);
+      cleanup();
+    }
+  };
+
+  return (
+    <div className="pte-host" data-ui-target="plain-text-editor">
+      <div className="pte-toolbar">
+        <span className="pte-path" title={path}>{path}</span>
+        <div className="pte-actions">
+          <button type="button" className="pte-action" onClick={() => void saveRef.current()}>保存</button>
+          {exportTargets.length > 0 && (
+            <select
+              className="pte-action"
+              aria-label="导出格式"
+              defaultValue=""
+              onChange={(event) => {
+                const value = event.target.value as PlainExportFormat;
+                event.target.value = "";
+                if (value) void handleExport(value);
+              }}
+            >
+              <option value="" disabled>导出…</option>
+              {exportTargets.map((target) => (
+                <option key={target} value={target}>{target.toUpperCase()}</option>
+              ))}
+            </select>
+          )}
+          <button type="button" className="pte-action" onClick={() => void handlePrint()}>打印</button>
+        </div>
+        {notice && <span className="pte-notice" role="status">{notice}</span>}
+      </div>
+      <div className="pte-editor" ref={hostRef} aria-label="纯文本编辑区" />
+      <div className="pte-status">
+        <span>行 {status.line}，列 {status.col}</span>
+        <span>字数 {status.words}</span>
+        <span>字符 {status.chars}</span>
+        <span title="UTF-8 纯文本：逐字保存，保留原换行符与制表符；非 UTF-8 文件不会被自动转码。.json/.yaml 等代码/配置文件同样在此宿主编辑。">纯文本</span>
+      </div>
+      <pre ref={printRef} className={PRINT_SURFACE_CLASS} aria-hidden="true" />
+      {conflict && (
+        <div className="ed-inline-confirm" role="alertdialog" aria-label="保存冲突确认">
+          <span>{conflict.message}</span>
+          <div className="ed-inline-confirm-actions">
+            <button type="button" className="ed-inline-confirm-danger" onClick={() => conflict.resolve(true)}>
+              覆盖保存
+            </button>
+            <button type="button" onClick={() => conflict.resolve(false)}>
+              取消
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

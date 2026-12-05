@@ -196,10 +196,10 @@ describe("EditorToolbar · 格式工具集", () => {
         onExport={exportDocument}
       />,
     );
-    expect(exportTargetsForPath("note.docx")).toEqual(["html", "md", "txt", "pdf"]);
+    expect(exportTargetsForPath("note.docx")).toEqual(["html", "md", "txt", "epub", "pdf"]);
     expect(exportTargetsForPath("note.html")).toEqual(["docx", "md", "txt", "pdf"]);
-    expect(exportTargetsForPath("note.md")).toEqual(["docx", "html", "txt", "pdf"]);
-    expect(exportTargetsForPath("note.txt")).toEqual(["docx", "html", "md", "pdf"]);
+    expect(exportTargetsForPath("note.md")).toEqual(["docx", "html", "txt", "epub", "pdf"]);
+    expect(exportTargetsForPath("note.txt")).toEqual(["docx", "html", "md", "epub", "pdf"]);
     expect(screen.getByLabelText("编辑器工具")).toBeTruthy();
     // 源码/TXT 的稀疏审阅工具默认隐藏，显式展开后才出现第二条功能带
     expect(screen.queryByLabelText("文档工具")).toBeNull();
@@ -5683,4 +5683,31 @@ describe("ED-PPTX-BATCH4-01: 投影回显与高级 UI 入口", () => {
     ]);
     unmount();
   });
+});
+
+// covers: BR-SYS-DATA-012
+it("FORMAT-CATALOG-01：宿主判定以会话格式优先、扩展名回退，非 rich_doc 会话不归富文本宿主装载", async () => {
+  const { resolveEditorHostKind, isRichDocSession } = await import("./editorHostRegistry");
+
+  // 既有输入的返回值必须逐项不变（HOST-ROUTING-01 不变量）。
+  expect(resolveEditorHostKind("preview", undefined, "slides.pptx")).toBe("preview");
+  expect(resolveEditorHostKind("doc", "html", "a.draft.docx")).toBe("rich_doc");
+  expect(resolveEditorHostKind("doc", "bpptx", "deck.draft.pptx")).toBe("pptx");
+  expect(resolveEditorHostKind("doc", "bxlsx", "book.draft.xlsx")).toBe("sheet");
+  expect(resolveEditorHostKind("doc", undefined, "book.xlsx")).toBe("sheet");
+  expect(resolveEditorHostKind("doc", "html_file", "page.htm")).toBe("html_canvas");
+  expect(resolveEditorHostKind("doc", undefined, "page.html")).toBe("html_canvas");
+  // 批次 1：纯文本族改由 plain_text 宿主承载，不再进入 TipTap。
+  expect(resolveEditorHostKind("doc", "text", "notes.txt")).toBe("plain_text");
+  expect(resolveEditorHostKind("doc", "text", "config.json")).toBe("plain_text");
+  expect(resolveEditorHostKind("doc", undefined, "misc.unknown")).toBe("rich_doc");
+
+  // 会话所有权：html_canvas / pptx / sheet 会话不得进入 Editor 的 rich_doc 装载。
+  expect(isRichDocSession("html", "a.draft.docx")).toBe(true);
+  expect(isRichDocSession("markdown", "notes.md")).toBe(true);
+  expect(isRichDocSession("text", "notes.txt")).toBe(false);
+  expect(isRichDocSession("text", "config.json")).toBe(false);
+  expect(isRichDocSession("html_file", "page.html")).toBe(false);
+  expect(isRichDocSession("bpptx", "deck.draft.pptx")).toBe(false);
+  expect(isRichDocSession("bxlsx", "book.draft.xlsx")).toBe(false);
 });

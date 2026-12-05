@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { startReferenceDrag } from "../../services/referenceDrag";
 import { makeDocReference } from "../../services/referencePayload";
+import { getFormatSpec, resolveOpenMode } from "../../types/fileFormats";
 
 /**
  * 文件树单节点（A-SYS-C-T-02 §3 Side Panel WS · 参考稿 §6.4）。
@@ -23,19 +24,6 @@ export interface TreeNode {
   isEditableXlsx?: boolean;
   children?: TreeNode[];
 }
-
-/** 仅预览不可编辑的类型（APC §1：Excel/PPT 仅预览；旧版二进制 .doc/.ppt 声明不支持内置编辑并走预览提示；
- *  2026-07-03 #1 补 csv/tsv——表格式只读预览，修复 csv 误入编辑态；
- *  2026-08-22 补 pdf——原生 PDF 是二进制，点击走 PRV 只读预览，杜绝 WS_NOT_UTF8 误当文本打开）。
- *  点击 → PRV 预览（xlsx/csv/tsv 走 TablePreview，docx/pptx 走前端原生预览，doc/ppt 走不支持提示；pdf 原生直出 asset）。
- *  导出供 FileTree 新建后按类型分流（WS-NEW-BUTTON-01，单一来源）。 */
-export const PREVIEW_ONLY = new Set(["xlsx", "xls", "pptx", "ppt", "doc", "csv", "tsv", "pdf"]);
-
-/** 音视频/图片类型（asset 协议预览）；可点击预览。 */
-const MEDIA_TYPES = new Set([
-  "mp4", "webm", "mov", "m4v", "ogv", "mp3", "wav", "ogg", "m4a", "flac", "aac",
-  "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif", "ico",
-]);
 
 /** 文件类型 mono 字形（参考稿 §10：用 mono 字符，实现期可换图标库）。 */
 function typeGlyph(docType?: string): string {
@@ -60,6 +48,32 @@ function typeGlyph(docType?: string): string {
       return "PDF";
     case "html":
       return "<>";
+    case "json":
+      return "{}";
+    case "yaml":
+    case "yml":
+      return "YML";
+    case "toml":
+      return "TML";
+    case "xml":
+      return "</>";
+    case "css":
+      return "CSS";
+    case "js":
+      return "JS";
+    case "ts":
+      return "TS";
+    case "py":
+      return "PY";
+    case "sql":
+      return "SQL";
+    case "ods":
+      return "ODS";
+    case "tif":
+    case "tiff":
+      return "TIF";
+    case "heic":
+      return "HEI";
     default:
       return "·";
   }
@@ -171,17 +185,15 @@ export function FileTreeNode({
 
   // 文件节点：只读预览是打开模式，不是禁用态；视觉用轻量 VIEW 标记，不降低文件名层级。
   // docx 成熟流程：原生 docx 点击 → 只读预览；编辑草稿入口统一在右键菜单（创建/打开编辑草稿）。
-  //   BDocx（草稿/文件树新建/Agent 创建）点击 → 直接编辑（与 md 一致）。Excel/PPT/CSV/媒体/图片恒只读预览。
-  const dt = node.docType ?? "";
-  const lowerName = node.name.toLowerCase();
-  const isDocx = dt === "docx";
-  const isEditableDocx = isDocx && (node.isBDocx || lowerName.endsWith(".draft.docx"));
-  const isEditablePptx = dt === "pptx" && lowerName.endsWith(".draft.pptx");
-  const isEditableXlsx = dt === "xlsx" && (Boolean(node.isEditableXlsx) || lowerName.endsWith(".draft.xlsx"));
-  const nativeDocx = isDocx && !isEditableDocx;
-  const officePreview = (PREVIEW_ONLY.has(dt) && !isEditablePptx && !isEditableXlsx) || nativeDocx;
-  const mediaPreview = MEDIA_TYPES.has(dt);
-  const previewable = officePreview || mediaPreview;
+  //   BDocx（草稿/文件树新建/Agent 创建）与清单登记的可编辑 XLSX 点击 → 直接编辑；其余 office/csv/媒体/图片默认只读预览。
+  // 预览/可编辑判定统一查格式表（BR-SYS-DATA-012）：清单登记（BDocx / 可编辑 XLSX）
+  // 与草稿后缀只覆盖「默认只读」的办公格式，其余按表项默认表面分流。
+  const spec = getFormatSpec(node.name || node.path);
+  const openMode = resolveOpenMode(node.path, {
+    registeredEditable: Boolean(node.isBDocx || node.isEditableXlsx),
+  });
+  // unsupported（.doc/.ppt）仍进只读预览呈现明确提示，不得落回文本编辑读盘。
+  const previewable = openMode === "preview" ? Boolean(spec?.preview) : openMode === "unsupported";
   const overridden = stateOverride?.[node.path];
   const isOpen = openPath === node.path;
   const nodeState: FileNodeState = overridden ?? (isOpen ? "open" : "normal");

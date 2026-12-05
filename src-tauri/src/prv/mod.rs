@@ -11,11 +11,64 @@ use crate::ipc::IpcError;
 
 /// Tauri command 适配层。
 pub mod routes;
+mod epub;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn io_error(context: &str, e: std::io::Error) -> IpcError {
     IpcError::new("PRV_IO_ERROR", &format!("{context}: {e}"), true, false)
+}
+
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-012-DATA-PRV-PRV-VIEW-007
+ * type:     DATA
+ * chain:    PRV-VIEW
+ * rules:    BR-SYS-DATA-012
+ * boundary: in=StaticBackendFormatDeclaration | out=BackendFormatCapabilityTable | does_not=route_frontend_host_or_parse_document
+ */
+/// 格式能力单一真源的 Rust 对等表（BR-SYS-DATA-012）。
+///
+/// 前端 `src/types/fileFormats.ts` 决定 UI 打开表面与宿主；本表只承担**后端直出与转换判定**：
+/// `prv.preview` 的可直出格式、`prv.export` 的源/目标格式、以及「本地打开」时的浏览器可预览判定。
+/// 新增格式必须同时更新两侧表并各自补测试；未登记扩展名一律判定为 false/不支持（失败关闭）。
+pub(crate) struct BackendFormatCapability {
+    /// 小写扩展名，不含点。
+    pub ext: &'static str,
+    /// 可由系统浏览器直接打开预览（`prv.open_external` 路由）。
+    pub browser_openable: bool,
+    /// `prv.preview` 可直接直出（当前仅原生 PDF）。
+    pub native_preview: bool,
+    /// `prv.export` 可作为源格式。
+    pub export_source: bool,
+    /// `prv.export` 可作为目标格式。
+    pub export_target: bool,
+}
+
+pub(crate) const BACKEND_FORMAT_CAPABILITIES: &[BackendFormatCapability] = &[
+    // 文档/网页互转（prv.export 白名单）
+    BackendFormatCapability { ext: "docx", browser_openable: false, native_preview: false, export_source: true, export_target: true },
+    BackendFormatCapability { ext: "epub", browser_openable: false, native_preview: false, export_source: false, export_target: true },
+    BackendFormatCapability { ext: "html", browser_openable: true, native_preview: false, export_source: true, export_target: true },
+    BackendFormatCapability { ext: "htm", browser_openable: true, native_preview: false, export_source: true, export_target: false },
+    BackendFormatCapability { ext: "xhtml", browser_openable: true, native_preview: false, export_source: false, export_target: false },
+    BackendFormatCapability { ext: "md", browser_openable: false, native_preview: false, export_source: true, export_target: true },
+    BackendFormatCapability { ext: "markdown", browser_openable: false, native_preview: false, export_source: true, export_target: false },
+    BackendFormatCapability { ext: "txt", browser_openable: false, native_preview: false, export_source: true, export_target: true },
+    // 直出与媒体
+    BackendFormatCapability { ext: "pdf", browser_openable: true, native_preview: true, export_source: false, export_target: false },
+    BackendFormatCapability { ext: "svg", browser_openable: true, native_preview: false, export_source: false, export_target: false },
+    BackendFormatCapability { ext: "png", browser_openable: true, native_preview: false, export_source: false, export_target: false },
+    BackendFormatCapability { ext: "jpg", browser_openable: true, native_preview: false, export_source: false, export_target: false },
+    BackendFormatCapability { ext: "jpeg", browser_openable: true, native_preview: false, export_source: false, export_target: false },
+    BackendFormatCapability { ext: "gif", browser_openable: true, native_preview: false, export_source: false, export_target: false },
+    BackendFormatCapability { ext: "webp", browser_openable: true, native_preview: false, export_source: false, export_target: false },
+];
+
+fn backend_capability(ext: &str) -> Option<&'static BackendFormatCapability> {
+    BACKEND_FORMAT_CAPABILITIES
+        .iter()
+        .find(|capability| capability.ext.eq_ignore_ascii_case(ext))
 }
 
 /**
@@ -30,7 +83,7 @@ fn io_error(context: &str, e: std::io::Error) -> IpcError {
 /// 已剥离 LibreOffice，不再支持 office→PDF 中转；不支持格式 → 明确错误（PRV_UNSUPPORTED，不静默空白）。
 /// 只读硬边界——本模块不产生编辑入口（A-PRV-M-T-01）。调用方负责 asset 授权。
 pub fn render_preview(abs_path: &Path, ext: &str) -> Result<PathBuf, IpcError> {
-    if ext.eq_ignore_ascii_case("pdf") {
+    if backend_capability(ext).is_some_and(|capability| capability.native_preview) {
         if !abs_path.is_file() {
             return Err(IpcError::new(
                 "PRV_NOT_FOUND",
@@ -181,6 +234,82 @@ fn docx_bytes_to_html(bytes: &[u8], work: &Path) -> Result<String, IpcError> {
     Ok(inline_exported_media_images(&raw, &media_dir))
 }
 
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-005-RB-PRV-PRV-VIEW-011
+ * type:     RB
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-005
+ * boundary: in=SourceFileAndExtAndWorkDir | out=ChapterHtmlWithMediaDir | delegate=doc::edit_chain
+ */
+/// 单章源 → 编辑器 HTML + 媒体目录（多章节打包与单源 EPUB 共用）。
+fn build_chapter_source(
+    abs_src: &Path,
+    src: &str,
+    work: &Path,
+) -> Result<epub::ChapterSource, IpcError> {
+    std::fs::create_dir_all(work).map_err(|e| io_error("创建 EPUB 工作目录失败", e))?;
+    let bytes = if src == "docx" {
+        std::fs::read(abs_src).map_err(|e| io_error("读源 DOCX 失败", e))?
+    } else {
+        source_to_docx(abs_src, src)?
+    };
+    let docx_path = work.join("source.docx");
+    std::fs::write(&docx_path, bytes).map_err(|e| io_error("写临时 DOCX 失败", e))?;
+    let media_dir = work.join("media");
+    let html = docx_to_html(&docx_path, &media_dir)?;
+    let fallback = abs_src
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .unwrap_or("章节")
+        .to_string();
+    Ok(epub::ChapterSource {
+        fallback_title: fallback,
+        html,
+        media_dir,
+    })
+}
+
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-005-RB-PRV-PRV-VIEW-012
+ * type:     RB
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-005
+ * boundary: in=OrderedSourceFilesMetaAndCover | out=BookSummary(atomicEpubInWorkspace) | delegate=epub::write_book
+ */
+/// 多章节 EPUB 导出编排（无全局状态）：逐章转 HTML 后交给纯打包器。
+pub(crate) fn export_book(
+    abs_dest: &Path,
+    meta: epub::BookMeta,
+    chapters: &[(std::path::PathBuf, String)],
+    cover: Option<epub::CoverImage>,
+) -> Result<epub::BookSummary, IpcError> {
+    if chapters.is_empty() {
+        return Err(IpcError::new(
+            "PRV_EPUB_NO_CHAPTERS",
+            "EPUB 至少需要一个章节",
+            false,
+            false,
+        ));
+    }
+    let work = temp_work_dir()?;
+    let mut sources = Vec::with_capacity(chapters.len());
+    let result = (|| -> Result<epub::BookSummary, IpcError> {
+        for (index, (path, ext)) in chapters.iter().enumerate() {
+            let dir = work.join(format!("chapter_{index:03}"));
+            let mut source = build_chapter_source(path, ext, &dir)?;
+            if meta.title.trim().is_empty() && index == 0 {
+                source.fallback_title = source.fallback_title.clone();
+            }
+            sources.push(source);
+        }
+        epub::write_book(abs_dest, &meta, &sources, cover.as_ref())
+    })();
+    let _ = std::fs::remove_dir_all(&work);
+    result
+}
+
 fn export_inner(
     abs_src: &Path,
     src: &str,
@@ -239,6 +368,15 @@ fn export_inner(
                 std::fs::write(abs_dest, text).map_err(write_err)?;
             }
         }
+        "epub" => {
+            let chapter = build_chapter_source(abs_src, src, &work.join("epub-chapter"))?;
+            let meta = epub::BookMeta {
+                title: chapter.fallback_title.clone(),
+                author: None,
+                language: "zh".into(),
+            };
+            epub::write_book(abs_dest, &meta, &[chapter], None)?;
+        }
         _ => {
             return Err(IpcError::new(
                 "PRV_EXPORT_UNSUPPORTED",
@@ -260,7 +398,7 @@ pub fn export(
     abs_dest: &Path,
 ) -> Result<(), IpcError> {
     let src = src_ext.to_ascii_lowercase();
-    if !matches!(src.as_str(), "docx" | "html" | "htm" | "md" | "markdown" | "txt") {
+    if !backend_capability(&src).is_some_and(|capability| capability.export_source) {
         return Err(IpcError::new(
             "PRV_EXPORT_UNSUPPORTED",
             &format!("不支持的源格式: {src}"),
@@ -268,7 +406,7 @@ pub fn export(
             false,
         ));
     }
-    if !matches!(target_format, "docx" | "html" | "md" | "txt") {
+    if !backend_capability(target_format).is_some_and(|capability| capability.export_target) {
         return Err(IpcError::new(
             "PRV_EXPORT_UNSUPPORTED",
             &format!("不支持的导出组合: {src} → {target_format}（PDF 由系统打印输出）"),
@@ -314,10 +452,7 @@ pub struct OpenAppCandidate {
 
 /// 判断扩展名是否支持浏览器直接预览打开（DOCX/PPTX/XLSX 等非网页二进制明确不支持）。
 pub fn is_browser_openable_ext(ext_lower: &str) -> bool {
-    matches!(
-        ext_lower,
-        "html" | "htm" | "xhtml" | "svg" | "pdf" | "png" | "jpg" | "jpeg" | "gif" | "webp"
-    )
+    backend_capability(ext_lower).is_some_and(|capability| capability.browser_openable)
 }
 
 fn office_app_candidates(ext_lower: &str) -> &'static [(&'static str, &'static str)] {
@@ -768,6 +903,44 @@ mod tests {
         assert_eq!(path, valid_pdf);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-SYS-DATA-012
+    // 扩展名判定单一真源：浏览器可打开 / 原生直出 / 导出源与目标全部来自同一张能力表，未知扩展名失败关闭。
+    #[test]
+    fn backend_format_capabilities_are_single_source() {
+        for ext in ["html", "htm", "xhtml", "svg", "pdf", "png", "jpg", "jpeg", "gif", "webp"] {
+            assert!(is_browser_openable_ext(ext), "{ext} 应可浏览器打开");
+        }
+        for ext in ["docx", "pptx", "xlsx", "doc", "ppt", "md", "txt", "exe"] {
+            assert!(!is_browser_openable_ext(ext), "{ext} 不应可浏览器打开");
+        }
+        for ext in ["docx", "html", "htm", "md", "markdown", "txt"] {
+            assert!(
+                backend_capability(ext).is_some_and(|capability| capability.export_source),
+                "{ext} 应可作为导出源"
+            );
+        }
+        for ext in ["docx", "html", "md", "txt"] {
+            assert!(
+                backend_capability(ext).is_some_and(|capability| capability.export_target),
+                "{ext} 应可作为导出目标"
+            );
+        }
+        for ext in ["htm", "markdown", "pdf", "png"] {
+            assert!(
+                !backend_capability(ext).is_some_and(|capability| capability.export_target),
+                "{ext} 不应作为导出目标"
+            );
+        }
+        assert!(backend_capability("pdf").is_some_and(|capability| capability.native_preview));
+        assert!(!backend_capability("docx").is_some_and(|capability| capability.native_preview));
+        assert!(backend_capability("exe").is_none(), "未知扩展名不得登记能力");
+
+        let mut seen = std::collections::HashSet::new();
+        for capability in BACKEND_FORMAT_CAPABILITIES {
+            assert!(seen.insert(capability.ext), "重复扩展名登记: {}", capability.ext);
+        }
     }
 
     // covers: BR-PRV-DATA-002

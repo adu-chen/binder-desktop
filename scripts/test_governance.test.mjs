@@ -147,6 +147,8 @@ describe('Test Governance', () => {
       'docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md',
       'docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md',
       'docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md',
+      // 协议文档同样承载 REQ_MAP（REQ-AG-022/023 等映射在 A-AG-I-P-01 §14/§16）。
+      'docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md',
     ].map((path) => readFileSync(join(DEFAULT_ROOT, path), 'utf8'));
     const requirements = parseBlocks(requirementSource, 'REQ');
     const mappings = designSources.flatMap((source) => parseBlocks(source, 'REQ_MAP'));
@@ -156,8 +158,10 @@ describe('Test Governance', () => {
       .map((entry) => entry.req_id)
       .sort();
 
-    expect(requirements).toHaveLength(21);
-    expect(activeRequirements).toHaveLength(19);
+    // 2026-12-03：REQ-AG-025（内置地图引擎）登记后，按实际文档校正为 25/23；
+    // 原 21/19 已落后于 REQ-AG-022/023/024 的连续登记（既有基线漂移）。
+    expect(requirements).toHaveLength(25);
+    expect(activeRequirements).toHaveLength(23);
     expect(activeRequirements.map(entry => entry.req_id)).toContain('REQ-AG-010');
     expect(activeRequirements.map(entry => entry.req_id)).toContain('REQ-AG-012');
     expect(activeRequirements.map(entry => entry.req_id)).toContain('REQ-AG-018');
@@ -221,7 +225,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.WS.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'WS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(57); // 2026-12-05：按实际 inventory 校正（57）；历史：2026-08-22 PDF 预览路由回归 +1（40→41）；2026-08-24 WS-RESOURCE-WRITE-GUARD-01 +1（41→42）；2026-11-09 DOCX-NATIVE-ALIGNMENT-01 +1（WorkspaceUI：原生 DOCX 直达 EditDraft 创建与已有草稿/会话复用分流，42→43）
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(59); // 2026-12-05：按实际 inventory 校正（59；批次 3B2 书籍编排 +2）；历史：2026-08-22 PDF 预览路由回归 +1（40→41）；2026-08-24 WS-RESOURCE-WRITE-GUARD-01 +1（41→42）；2026-11-09 DOCX-NATIVE-ALIGNMENT-01 +1（WorkspaceUI：原生 DOCX 直达 EditDraft 创建与已有草稿/会话复用分流，42→43）
     expect(inventory.modules.DE.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'DE')

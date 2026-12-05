@@ -25,6 +25,8 @@ import {
 import { isUserInteracting } from "./uiInteractionLock";
 import { ensureHeadlessSession, openDocument } from "./edService";
 import { isNativeDocxPreview } from "./docService";
+import { mediaSrc } from "./prvService";
+import { resolveOpenMode } from "../types/fileFormats";
 import { nativeDocxDraftPath } from "./edDraft";
 import { edStore } from "../store/edStore";
 import { tabsStore } from "../store/tabsStore";
@@ -241,15 +243,9 @@ export async function executeUiBridgeRequest(
           tabsStore.activate(existingTab.id);
           showUiAgentToast(`Agent 已切换到「${relPath}」以查看渲染画面`);
         } else {
-          const lower = relPath.toLowerCase();
-          const isPreviewOnly =
-            lower.endsWith(".pdf") ||
-            lower.endsWith(".png") ||
-            lower.endsWith(".jpg") ||
-            lower.endsWith(".jpeg") ||
-            lower.endsWith(".webp") ||
-            lower.endsWith(".gif");
-          if (isPreviewOnly) {
+          // 打开表面统一查格式能力表（BR-SYS-DATA-012）：原生 office/PDF/媒体进只读预览，
+          // 可编辑格式（含草稿）进文档标签；避免对二进制走文本读盘失败。
+          if (resolveOpenMode(relPath) === "preview") {
             tabsStore.openPreview(relPath);
           } else {
             tabsStore.openDoc(relPath);
@@ -796,8 +792,26 @@ export async function executeUiBridgeRequest(
           deferredByUserLock: false,
         };
       }
+      let expandedOperations: HtmlUdeOp[];
+      try {
+        const withImages = await expandHtmlEmbedImageOps(operations);
+        expandedOperations = await expandHtmlEmbedHtmlAssetOps(withImages);
+      } catch (error) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          error: {
+            code: "HTML_UDE_EMBED_IMAGE_FAILED",
+            message: error instanceof Error ? error.message : String(error),
+            retriable: false,
+            reauth_required: false,
+          },
+          deferredByUserLock: false,
+        };
+      }
       const staged = await stageHtmlEditTransaction(relPath, {
-        operations,
+        operations: expandedOperations,
         expectedRevision:
           typeof req.args?.expectedRevision === "number" ? req.args.expectedRevision : undefined,
         expectedContentHash:
@@ -857,6 +871,103 @@ export async function executeUiBridgeRequest(
       deferredByUserLock: false,
     };
   }
+}
+
+const EMBED_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+
+function escapeHtmlAttribute(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+/**
+ * 把 `embed_image` 展开为 `insert_html`：读取工作区图片资产并内联为 data URL，
+ * 保证 HTML 自包含且不把 Base64 回注给模型上下文。
+ * 注入 `resolveAssetUrl`/`fetchImpl` 便于单测；生产默认走 `mediaSrc` + `fetch`。
+ */
+export async function expandHtmlEmbedImageOps(
+  operations: HtmlUdeOp[],
+  resolveAssetUrl: (relPath: string) => Promise<string> = mediaSrc,
+  fetchImpl: typeof fetch = fetch,
+  toBase64: (bytes: Uint8Array) => string = (bytes) => {
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary);
+  },
+): Promise<HtmlUdeOp[]> {
+  const expanded: HtmlUdeOp[] = [];
+  for (const op of operations) {
+    if (op.op !== "embed_image") {
+      expanded.push(op);
+      continue;
+    }
+    const source = typeof op.sourceRelPath === "string" ? op.sourceRelPath.trim() : "";
+    if (!source) throw new Error("embed_image 需要 sourceRelPath（工作区相对路径）");
+    if (/^(https?:|data:|blob:)/i.test(source)) {
+      throw new Error("embed_image 只接受工作区相对路径，不接受远程或 data URL");
+    }
+    const assetUrl = await resolveAssetUrl(source);
+    const response = await fetchImpl(assetUrl);
+    if (!response.ok) {
+      throw new Error(`读取地图资产失败（${source}，HTTP ${response.status}）`);
+    }
+    const blob = await response.blob();
+    if (blob.size > EMBED_IMAGE_MAX_BYTES) {
+      throw new Error(`embed_image 资产超过 ${EMBED_IMAGE_MAX_BYTES / (1024 * 1024)}MB 上限`);
+    }
+    const mime = blob.type && blob.type.startsWith("image/") ? blob.type : "image/png";
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const dataUrl = `data:${mime};base64,${toBase64(bytes)}`;
+    const attrs = [`src="${dataUrl}"`];
+    if (op.alt?.trim()) attrs.push(`alt="${escapeHtmlAttribute(op.alt.trim())}"`);
+    if (op.width !== undefined && op.width !== "") attrs.push(`width="${escapeHtmlAttribute(String(op.width))}"`);
+    if (op.height !== undefined && op.height !== "") attrs.push(`height="${escapeHtmlAttribute(String(op.height))}"`);
+    attrs.push('style="max-width:100%;height:auto"');
+    expanded.push({
+      op: "insert_html",
+      sid: op.sid,
+      position: op.position,
+      html: `<img ${attrs.join(" ")} />`,
+    });
+  }
+  return expanded;
+}
+
+const EMBED_HTML_MAX_CHARS = 2 * 1024 * 1024;
+
+/**
+ * 把 `embed_html_asset` 展开为 `insert_html`：内联 `.binder/assets/` 下的自包含 HTML 片段
+ * （M3 交互地图），避免把大段 HTML 放进模型上下文。
+ */
+export async function expandHtmlEmbedHtmlAssetOps(
+  operations: HtmlUdeOp[],
+  resolveAssetUrl: (relPath: string) => Promise<string> = mediaSrc,
+  fetchImpl: typeof fetch = fetch,
+): Promise<HtmlUdeOp[]> {
+  const expanded: HtmlUdeOp[] = [];
+  for (const op of operations) {
+    if (op.op !== "embed_html_asset") {
+      expanded.push(op);
+      continue;
+    }
+    const source = typeof op.sourceRelPath === "string"
+      ? op.sourceRelPath.trim().replace(/\\/g, "/")
+      : "";
+    if (!source.startsWith(".binder/assets/") || !source.toLowerCase().endsWith(".html")) {
+      throw new Error("embed_html_asset 仅接受 .binder/assets/ 下的 .html 片段");
+    }
+    const assetUrl = await resolveAssetUrl(source);
+    const response = await fetchImpl(assetUrl);
+    if (!response.ok) {
+      throw new Error(`读取 HTML 资产失败（${source}，HTTP ${response.status}）`);
+    }
+    const text = await response.text();
+    if (text.length > EMBED_HTML_MAX_CHARS) {
+      throw new Error(`embed_html_asset 片段超过 ${EMBED_HTML_MAX_CHARS / (1024 * 1024)}MB 上限`);
+    }
+    if (!text.trim()) throw new Error("embed_html_asset 片段为空");
+    expanded.push({ op: "insert_html", sid: op.sid, position: op.position, html: text });
+  }
+  return expanded;
 }
 
 /** 启动前端 `UiAgentBridge` 监听（幂等，在 Workbench 挂载时调用）。 */

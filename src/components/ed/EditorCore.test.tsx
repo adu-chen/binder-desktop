@@ -23,7 +23,13 @@ import {
   type AssistAdoptionDeps,
   type AssistAdoptionTarget,
 } from "./assistAdoption";
-import { DOC_REF_MIME, SELECTION_REF_MIME, registerEditor } from "../../services/edLocate";
+import {
+  DOC_REF_MIME,
+  SELECTION_REF_MIME,
+  clearActiveEditorBinding,
+  getActiveEditorBinding,
+  registerEditor,
+} from "../../services/edLocate";
 import { buildEditorExtensions } from "./extensions";
 import { resetEditorHistory } from "./Editor";
 import { MATH_CLIPBOARD_MIME } from "./extensions/MathNode";
@@ -889,7 +895,7 @@ it("新打开的流式文档首次取编辑区宽度并固定，编辑区 resize
   const { Editor: DocumentEditor } = await import("./Editor");
   localStorage.clear();
   edStore.reset();
-  edStore.loadDoc("auto-fit.txt", "第一行\n第二行", 1, null, "text", "text");
+  edStore.loadDoc("auto-fit.md", "第一行\n第二行", 1, null, "text", "text");
   let editorWidth = 960;
   const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
   Object.defineProperty(HTMLElement.prototype, "clientWidth", {
@@ -902,12 +908,12 @@ it("新打开的流式文档首次取编辑区宽度并固定，编辑区 resize
   const view = render(<DocumentEditor />);
   try {
     await waitFor(() => {
-      const prefs = JSON.parse(localStorage.getItem("binder.ed.viewprefs.auto-fit.txt") ?? "null");
+      const prefs = JSON.parse(localStorage.getItem("binder.ed.viewprefs.auto-fit.md") ?? "null");
       expect(prefs).toMatchObject({ contentWidth: 960, fitInitialized: true });
     });
     editorWidth = 1180;
     act(() => window.dispatchEvent(new Event("resize")));
-    expect(JSON.parse(localStorage.getItem("binder.ed.viewprefs.auto-fit.txt")!)).toMatchObject({
+    expect(JSON.parse(localStorage.getItem("binder.ed.viewprefs.auto-fit.md")!)).toMatchObject({
       contentWidth: 960,
       fitInitialized: true,
     });
@@ -922,7 +928,7 @@ it("新打开的流式文档首次取编辑区宽度并固定，编辑区 resize
 it("重新打开文档时恢复已保存的缩放与滚动位置，且不产生脏态", async () => {
   const { Editor: DocumentEditor } = await import("./Editor");
   const { edViewPrefsStore } = await import("../../store/edViewPrefsStore");
-  const path = `restore-${Math.random()}.txt`;
+  const path = `restore-${Math.random()}.md`;
   localStorage.clear();
   edViewPrefsStore.setZoom(path, 1.15);
   edViewPrefsStore.setScrollTop(path, 8400);
@@ -1394,5 +1400,81 @@ it("WP-HTML-UDE-OFFICE-04：独立宿主原生 Ribbon 支持设计切主题、�
     view.unmount();
     open.mockRestore();
     close.mockRestore();
+  }
+});
+
+// covers: BR-SYS-DATA-012
+it("FORMAT-CATALOG-01：html_file 会话不被隐藏的 TipTap 装载（无第二份投影），rich_doc 会话正常装载", async () => {
+  const { Editor: DocumentEditor } = await import("./Editor");
+  edStore.reset();
+  clearActiveEditorBinding();
+  edStore.loadDoc("page.html", "<p>HTML 源码标记</p>", 1, null, "html_file", "text");
+  const view = render(<DocumentEditor />);
+  try {
+    const surface = await waitFor(() => {
+      const el = view.container.querySelector(".ProseMirror");
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
+    });
+    // 非 rich_doc 会话不得被装载：既不加内容，也不建立编辑器绑定。
+    expect(surface.textContent ?? "").not.toContain("HTML 源码标记");
+    expect(getActiveEditorBinding()).toBeNull();
+
+    // 正向对照：rich_doc 会话仍由本编辑器装载（同一编辑器实例切换会话）。
+    act(() => {
+      edStore.loadDoc("notes.md", "<p>Markdown 正文标记</p>", 2, null, "markdown", "html");
+    });
+    await waitFor(() => {
+      expect(view.container.querySelector(".ProseMirror")?.textContent ?? "").toContain("Markdown 正文标记");
+    });
+  } finally {
+    view.unmount();
+    edStore.reset();
+    clearActiveEditorBinding();
+  }
+});
+
+// covers: BR-ED-DATA-013
+it("PLAIN-TEXT-HOST-01：纯文本换行/制表符/行尾在磁盘与编辑视图往返中逐字保持", async () => {
+  const { detectLineEnding, toDiskText, toEditorText } = await import("./PlainTextEditor");
+  const disk = "\uFEFF{\r\n\t\"a\": 1\r\n}\r\n";
+  expect(detectLineEnding(disk)).toBe("\r\n");
+  expect(toEditorText(disk)).toBe("\uFEFF{\n\t\"a\": 1\n}\n");
+  expect(toDiskText(toEditorText(disk), "\r\n")).toBe(disk);
+  expect(toDiskText("a\nb\n", "\n")).toBe("a\nb\n");
+  expect(detectLineEnding("a\nb\n")).toBe("\n");
+  expect(detectLineEnding("a\rb\r")).toBe("\r");
+  // 无换行文本默认 LF；空文本不产生额外换行
+  expect(detectLineEnding("single")).toBe("\n");
+  expect(toDiskText("", "\r\n")).toBe("");
+});
+
+// covers: BR-ED-DATA-013
+it("PLAIN-TEXT-HOST-01：.txt 由 CodeMirror 宿主装载，编辑写回保持 CRLF 并置脏", async () => {
+  const { PlainTextEditor } = await import("./PlainTextEditor");
+  const { EditorView } = await import("@codemirror/view");
+  edStore.reset();
+  const path = "notes/plain.txt";
+  edStore.loadDoc(path, "第一行\r\n\t第二行\r\n", 1, null, "text", "text");
+  const view = render(<PlainTextEditor path={path} />);
+  try {
+    const content = await waitFor(() => {
+      const el = view.container.querySelector(".cm-content") as HTMLElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(content.textContent).toContain("第一行");
+    const cm = EditorView.findFromDOM(view.container.querySelector(".cm-editor") as HTMLElement);
+    expect(cm).not.toBeNull();
+    act(() => {
+      cm!.dispatch({ changes: { from: 0, insert: "X" } });
+    });
+    await waitFor(() => {
+      expect(edStore.getSnapshot().sessions[path]?.tabState).toBe("dirty");
+    });
+    expect(edStore.getSnapshot().sessions[path]?.content).toBe("X第一行\r\n\t第二行\r\n");
+  } finally {
+    view.unmount();
+    edStore.reset();
   }
 });

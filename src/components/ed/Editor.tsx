@@ -64,6 +64,7 @@ import {
   type EditSession,
   type TabState,
 } from "../../store/edStore";
+import { isRichDocSession } from "./editorHostRegistry";
 import { deStore, resolveProposalBatchCohort, useDeStore, type DiffView } from "../../store/deStore";
 import { assistStore, type AssistTarget } from "../../store/assistStore";
 import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
@@ -98,7 +99,7 @@ import {
   DOC_REF_MIME,
   readDocRefData,
   writeSelectionRefData,
-  registerActiveSaveHandler,
+  registerActiveSaveHandlerScoped,
 } from "../../services/edLocate";
 import {
   notifyDiffHostReady,
@@ -2247,6 +2248,8 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     onUpdate: ({ editor: activeEditor, transaction }) => {
       if (transaction?.getMeta("edSystemAnnotation") === true) return;
       const ed = edStore.getSnapshot();
+      // 纵深防御：非 rich_doc 会话即使仍有残余事务，也不得把 TipTap 序列化结果写入其会话（HOST-ROUTING-01）。
+      if (!isRichDocSession(ed.editFormat, ed.openPath)) return;
       if (ed.openPath && ed.editFormat === "html") {
         const { doc, schema } = activeEditor.state;
         updateDocxV2PmDoc(ed.openPath, () => activeEditor.getJSON());
@@ -2917,19 +2920,32 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     const prev = lastPathRef.current;
     if (prev && prev !== openPath) {
       const prevSess = edStore.getSnapshot().sessions[prev];
-      if (prevSess) {
+      // 只回写由本编辑器装载的 rich_doc 会话；其它宿主（html_canvas/pptx/sheet/plain_text）
+      // 的会话从未装载进 TipTap，回写会把序列化文本覆盖到宿主真值上（HOST-ROUTING-01）。
+      if (prevSess && isRichDocSession(prevSess.editFormat, prev)) {
         if (prevSess.editFormat === "html") updateDocxV2PmDoc(prev, editor.getJSON(), { silent: true });
         edStore.updateContent(prev, serialize(editor, prevSess.editFormat, prevSess.contentFormat, prev));
       }
-      persistEditorSessionSnapshot(prev);
-      if (paperRef.current) {
-        flushScrollTop(prev, Math.max(0, paperRef.current.scrollTop - ribbonOverlayHeightRef.current));
+      if (prevSess && isRichDocSession(prevSess.editFormat, prev)) {
+        persistEditorSessionSnapshot(prev);
+        if (paperRef.current) {
+          flushScrollTop(prev, Math.max(0, paperRef.current.scrollTop - ribbonOverlayHeightRef.current));
+        }
       }
     }
     lastPathRef.current = openPath;
     // 选区持久化生命周期（ED-SELECTION-PERSIST-01）：持久化绑定文档——切走/加载其他文档即清除
     // 上文档的 lastNonEmpty 记录，避免残留位置错误渲染到新 doc（view 仍在旧 doc，清后 setContent）。
     clearPersistedSelection(editor.view);
+    // 会话装载归宿主所有（HOST-ROUTING-01 / BR-SYS-DATA-012）：非 rich_doc 会话由各自宿主装载，
+    // 本编辑器不清空文档、不改会话内容，仅清绑定与分页/恢复计时器后返回。
+    if (!isRichDocSession(editFormat, openPath)) {
+      pendingPaginationLoadSeqRef.current = 0;
+      pendingViewRestoreRef.current = null;
+      // 只清理本编辑器持有的绑定；plain_text 等宿主的绑定不得被富文本宿主越权清除。
+      if (isActiveEditorBoundTo(openPath, loadSeq, editFormat, contentFormat)) clearActiveEditorBinding();
+      return;
+    }
     const { loadedContent } = edStore.getSnapshot();
     if (!openPath || loadedContent === null) {
       pendingPaginationLoadSeqRef.current = 0;
@@ -3215,7 +3231,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     localOpenResolveRef.current?.(false);
   }, []);
 
-  const exportCurrent = async (format: "pdf" | "docx" | "html" | "md" | "txt") => {
+  const exportCurrent = async (format: "pdf" | "docx" | "html" | "md" | "txt" | "epub") => {
     const saved = await saveCurrent();
     if (!saved.ok) return { ok: false, message: saved.message ?? "请先完成保存后再导出" };
     if (!openPath) return { ok: false, message: "没有可导出的文档" };
@@ -3300,10 +3316,12 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   // 卸载时解除注册（避免已卸载编辑器的处理器被误触发）。经 ref 保证始终调用最新闭包。
   const saveCurrentRef = useRef(saveCurrent);
   saveCurrentRef.current = saveCurrent;
+  // 保存处理器按宿主作用域注册（HOST-ROUTING-01）：仅当富文本宿主持有当前会话时注册；
+  // plain_text / html_canvas / pptx / sheet 会话由各自宿主注册，避免多宿主互相覆盖。
   useEffect(() => {
-    registerActiveSaveHandler(() => saveCurrentRef.current());
-    return () => registerActiveSaveHandler(null);
-  }, []);
+    if (!isRichDocSession(editFormat, openPath)) return;
+    return registerActiveSaveHandlerScoped(() => saveCurrentRef.current());
+  }, [editFormat, openPath, loadSeq]);
 
 
   // 纸张偏好、文字方向及文档级 PageSetup 变化（工具栏切换）→ 实时同步分页引擎（横测竖摆，完整保留每页分页、页眉页脚与边框）。

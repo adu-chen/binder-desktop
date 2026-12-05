@@ -72,9 +72,9 @@ req_id: REQ-PRV-002
 title: Excel / PPT 预览（无编辑入口）
 owner_module: PRV
 status: active
-summary: workspace 内 Excel/PPT 文件可只读预览并打印/导出；普通 PPTX、标准 XLSX 新建与可编辑副本的编辑另走 ED
+summary: workspace 内 Excel/ODS/PPT 文件可只读预览并打印/导出；普通 PPTX、标准 XLSX 新建与可编辑副本的编辑另走 ED
 source_doc: REQ-CORE-004（PRV 预览职责）、路线图 §2 v1 冻结
-acceptance: Excel/PPT 可预览、可打印/导出；预览视图保持只读，PPTX 编辑从 ED 进入（验收可静态+交互核验）
+acceptance: Excel/ODS/PPT 可预览、可打印/导出；预览视图保持只读，PPTX 编辑从 ED 进入（验收可静态+交互核验）
 open_issues: 预览转换归属（DOC 扩展预览链 vs PRV 自带）联合 DOC 解除 DOC-03（§7 PRV-01）
 -->
 
@@ -94,9 +94,9 @@ req_id: REQ-PRV-004
 title: 打印与导出
 owner_module: PRV
 status: active
-summary: 预览内容可打印输出与导出（导出格式清单 G2 定）；导出文件落 workspace 内（越界拒绝）；编辑文档的打印友好分页呈现由 ED 提供、输出管线归 PRV
+summary: 预览内容可打印输出与导出（导出格式清单 G2 定，含 docx/md/html/txt/EPUB）；导出文件落 workspace 内（越界拒绝）；编辑文档的打印友好分页呈现由 ED 提供、输出管线归 PRV
 source_doc: REQ-CORE-004、A-ED-M-T-01（BR-ED-DATA-003 分工）
-acceptance: 可打印与导出；导出落 workspace 内；失败回统一错误形状
+acceptance: 可打印与导出（含 `.md/.txt/.docx` → `.epub` 单源导出，以及多章节 `.epub`：按清单顺序写 spine/nav、章内 h1/h2、封面入包、跨章图片隔离、中文/空格 href 编码；EPUB 3 包结构合规、失败不留半成品）；导出落 workspace 内；失败回统一错误形状
 open_issues: 导出格式清单与管线归 PRV G2（§7 PRV-03）
 -->
 
@@ -199,3 +199,6 @@ open_issues: 跨平台 WebView 打印分页细粒度表现随桌面真机验证�
 | 2026-11-23 | PPTX G1 | 区分 PRV 只读呈现与 ED 演示文稿编辑入口。 |
 | 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |
 | 2026-12-02 | HTML-UDE G1 | 新增 REQ-PRV-008（独立 HTML 零信任来源安全分级、运行态探针与静态定格输出）及 P-H1~P-H3 流程表。 |
+| 2026-12-05 | PRV-LOWCOST-PREVIEW-02 | REQ-PRV-002 验收范围补 `.ods`（calamine 原生解析，只读表格预览）；图片类预览（TIFF 转码、HEIC 实机验证）归技术设计 §2 登记，不新增 REQ。 |
+| 2026-12-05 | PRV-EPUB-EXPORT-01 | REQ-PRV-004 导出清单补 EPUB（单源 `.md/.txt/.docx` → `.epub`，PRV 管线）；多章节与阅读器明确不在本版。 |
+| 2026-12-05 | EPUB G2 | REQ-PRV-004 扩展多章节 EPUB：顺序 spine/nav、封面 cover-image、跨章图片隔离、href 编码与原子落盘。 |
