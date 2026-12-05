@@ -1,0 +1,320 @@
+# W-05：macOS 签名、公证与 Draft Release 发布流水线。
+#
+# 触发边界（刻意收窄，避免普通 PR 消耗 macOS runner 分钟数）：
+#   1. push.tags: ["v*"]：发布标签才运行。
+#   2. workflow_dispatch：人类手动补发；tag_name 留空时使用当前 ref。
+#   绝不监听 pull_request / push.branches。
+#
+# 运行顺序：
+#   Secrets 前置检查（快速失败）-> 导入 .p12 到临时 keychain ->
+#   scripts/release_macos.mjs 构建 / 签名 / 公证 -> 上传 Draft Release ->
+#   无论成功失败都清理临时 keychain。
+#
+# 所需 Secrets 与本地验证命令见：
+#   docs/01_modules/SYS/macos-release-signing-guide.md
+
+name: Release macOS
+
+# 引号仅为避免 YAML 1.1 把裸 on 解析成布尔 true；GitHub Actions 语义不变。
+"on":
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "要发布的 v* 标签（手动触发时必填；留空则使用当前 ref）"
+        required: false
+        type: string
+
+# Draft Release 创建与资产上传需要写权限；其余权限保持最小。
+permissions:
+  contents: write
+
+# 不取消进行中的发布：公证提交一旦开始，取消只会留下半成品。
+concurrency:
+  group: release-macos-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "22"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    name: macOS · Build / Sign / Notarize / Draft Release
+    runs-on: macos-latest
+    timeout-minutes: 180
+
+    steps:
+      # 前置检查放在 checkout 和 npm ci 之前：缺 Secrets 时几秒内失败，
+      # 不浪费 macOS runner 的安装与编译时间。
+      - name: Preflight · Secrets 前置检查
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+
+          missing=""
+          add_missing() {
+            missing="${missing}$1"$'\n'
+          }
+
+          [ -n "${APPLE_CERTIFICATE:-}" ] || add_missing "APPLE_CERTIFICATE（Developer ID Application .p12 的 base64）"
+          [ -n "${APPLE_CERTIFICATE_PASSWORD:-}" ] || add_missing "APPLE_CERTIFICATE_PASSWORD（导出 .p12 时设置的密码）"
+          [ -n "${APPLE_SIGNING_IDENTITY:-}" ] || add_missing "APPLE_SIGNING_IDENTITY（security find-identity 中的完整身份字符串）"
+          [ -n "${KEYCHAIN_PASSWORD:-}" ] || add_missing "KEYCHAIN_PASSWORD（临时 keychain 密码，任意强随机值）"
+          [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || add_missing "TAURI_SIGNING_PRIVATE_KEY（Tauri updater 私钥的 base64）"
+
+          if [ -n "$missing" ]; then
+            echo "::error title=缺少 Apple 发布 Secrets::未配置以下 Secrets，已快速失败以节省 runner 分钟数。配置方法见 docs/01_modules/SYS/macos-release-signing-guide.md"
+            printf '%s\n' "$missing"
+            exit 1
+          fi
+
+          # 公证凭据二选一：App Store Connect API Key 或 Apple ID + App 专用密码。
+          api_complete=1
+          [ -n "${APPLE_API_KEY:-}" ] || api_complete=0
+          [ -n "${APPLE_API_ISSUER:-}" ] || api_complete=0
+          [ -n "${APPLE_API_KEY_P8:-}" ] || api_complete=0
+
+          apple_id_complete=1
+          [ -n "${APPLE_ID:-}" ] || apple_id_complete=0
+          [ -n "${APPLE_PASSWORD:-}" ] || apple_id_complete=0
+          [ -n "${APPLE_TEAM_ID:-}" ] || apple_id_complete=0
+
+          if [ "$api_complete" -ne 1 ] && [ "$apple_id_complete" -ne 1 ]; then
+            echo "::error title=缺少公证凭据::必须完整提供 app_store_connect_api 或 apple_id 其中一组，配置方法见 docs/01_modules/SYS/macos-release-signing-guide.md"
+            echo "  app_store_connect_api: APPLE_API_KEY + APPLE_API_ISSUER + APPLE_API_KEY_P8"
+            echo "  apple_id:              APPLE_ID + APPLE_PASSWORD + APPLE_TEAM_ID"
+            exit 1
+          fi
+
+          if [ "$api_complete" -eq 1 ]; then
+            echo "公证凭据分支：App Store Connect API Key"
+          else
+            echo "公证凭据分支：Apple ID + App 专用密码"
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # 需要完整历史与标签，才能读取 annotated tag 的发布说明。
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Resolve release tag
+        id: release_tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag_name }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="${INPUT_TAG:-$REF_NAME}"
+          else
+            tag="$REF_NAME"
+          fi
+
+          case "$tag" in
+            v*) ;;
+            *)
+              echo "::error title=不是 v* 发布标签::当前 ref 为 $tag。请 push v* 标签，或手动触发时填写 tag_name。"
+              exit 1
+              ;;
+          esac
+
+          if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error title=标签不存在::$tag 在仓库中不存在。请先 push 该标签，或改填已存在的 v* 标签。"
+            exit 1
+          fi
+
+          version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          if [ "$tag" != "v$version" ]; then
+            echo "::error title=标签与版本不一致::tag=$tag，但 src-tauri/tauri.conf.json 的 version=$version。请先同步版本再发版，否则 latest.json 会发布错误的版本号。"
+            exit 1
+          fi
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "发布标签：$tag（版本 $version）"
+
+      - name: Setup Rust toolchain（含 universal 所需双架构）
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install dependencies
+        run: npm ci
+
+      # App Store Connect API Key 以 base64 Secret 传入，落盘为临时 .p8，
+      # 再把 APPLE_API_KEY_PATH（脚本契约）写入后续步骤的环境。
+      - name: Materialize notarization credentials
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "${APPLE_API_KEY_P8:-}" ] && [ -n "${APPLE_API_KEY:-}" ]; then
+            key_dir="$RUNNER_TEMP/private_keys"
+            mkdir -p "$key_dir"
+            printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$key_dir/AuthKey_${APPLE_API_KEY}.p8"
+            chmod 600 "$key_dir/AuthKey_${APPLE_API_KEY}.p8"
+            echo "APPLE_API_KEY_PATH=$key_dir/AuthKey_${APPLE_API_KEY}.p8" >> "$GITHUB_ENV"
+            echo "已写入 App Store Connect API Key（Key ID: $APPLE_API_KEY）"
+          fi
+
+      # Tauri updater 私钥同样以 base64 Secret 传入，避免多行内容注入问题。
+      - name: Materialize Tauri updater signing key
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+
+          key_path="$RUNNER_TEMP/binder-updater.key"
+          printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" | base64 --decode > "$key_path"
+          chmod 600 "$key_path"
+          echo "TAURI_SIGNING_PRIVATE_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+
+      - name: Import Apple Developer Certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          keychain_path="$RUNNER_TEMP/app-signing.keychain-db"
+          cert_path="$RUNNER_TEMP/certificate.p12"
+
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$cert_path"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
+          security import "$cert_path" -k "$keychain_path" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASSWORD" "$keychain_path" >/dev/null
+
+          existing_keychains="$(security list-keychains -d user | sed -e 's/^ *//' -e 's/"//g')"
+          # shellcheck disable=SC2086
+          security list-keychains -d user -s "$keychain_path" $existing_keychains
+
+          rm -f "$cert_path"
+          echo "已导入证书的签名身份："
+          security find-identity -v -p codesigning "$keychain_path"
+
+      - name: Verify signing identity
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+
+          keychain_path="$RUNNER_TEMP/app-signing.keychain-db"
+          if ! security find-identity -v -p codesigning "$keychain_path" \
+            | grep -F "$APPLE_SIGNING_IDENTITY" >/dev/null; then
+            echo "::error title=签名身份不匹配::keychain 中找不到 APPLE_SIGNING_IDENTITY，请核对 Secrets 中的完整身份字符串。"
+            security find-identity -v -p codesigning "$keychain_path"
+            exit 1
+          fi
+          echo "签名身份匹配：$APPLE_SIGNING_IDENTITY"
+
+      - name: Generate release notes
+        env:
+          TAG: ${{ steps.release_tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+
+          notes_file="$RUNNER_TEMP/release-notes.txt"
+          git tag -l --format='%(contents)' "$TAG" > "$notes_file" || true
+          if ! grep -q '[^[:space:]]' "$notes_file"; then
+            printf 'Binder %s macOS 发布（签名 / 公证 / 自动更新）\n' "$TAG" > "$notes_file"
+          fi
+          echo "生成发布说明："
+          cat "$notes_file"
+
+      - name: Build / sign / notarize
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          RELEASE_BASE_URL: https://github.com/${{ github.repository }}/releases/download/${{ steps.release_tag.outputs.tag }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.release_tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          node scripts/release_macos.mjs \
+            --execute \
+            --target universal-apple-darwin \
+            --out-dir "$RUNNER_TEMP/binder-release" \
+            --notes "$(cat "$RUNNER_TEMP/release-notes.txt")"
+
+      - name: Upload assets to Draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release_tag.outputs.tag }}
+          OUT_DIR: ${{ runner.temp }}/binder-release
+          NOTES_FILE: ${{ runner.temp }}/release-notes.txt
+        run: |
+          set -euo pipefail
+
+          files=(
+            "$OUT_DIR"/*.dmg
+            "$OUT_DIR"/*.app.tar.gz
+            "$OUT_DIR/latest.json"
+            "$OUT_DIR/SHA256SUMS.txt"
+          )
+          for file in "${files[@]}"; do
+            if [ ! -f "$file" ]; then
+              echo "::error title=缺少发布产物::$file"
+              exit 1
+            fi
+          done
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" \
+              --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "${files[@]}" \
+              --draft --verify-tag \
+              --title "Binder $TAG" \
+              --notes-file "$NOTES_FILE" \
+              --repo "$GITHUB_REPOSITORY"
+          fi
+          echo "已上传到 Draft Release：$TAG"
+
+      # 无论构建/公证成功与否都清理临时 keychain，避免 runner 残留私钥。
+      - name: Cleanup temporary keychain
+        if: always()
+        run: |
+          keychain_path="$RUNNER_TEMP/app-signing.keychain-db"
+          if [ -f "$keychain_path" ]; then
+            security delete-keychain "$keychain_path" || true
+          fi
+          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/binder-updater.key"
+          rm -rf "$RUNNER_TEMP/private_keys"

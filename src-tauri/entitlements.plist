@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Binder macOS Hardened Runtime 最小权限清单（W-05）
+
+  适用对象：Tauri 2 应用（Binder.app），使用 WKWebView 渲染前端，
+  通过 HTTP 连接本机 localhost AI 网关，并通过系统文件对话框读写用户文档。
+
+  维护约束：
+    1. 只登记有明确调用方、缺失时可复现故障的权限；"先加上试试"一律拒绝。
+    2. 任何新增键都要在本文件中写明中文原因与故障症状。
+    3. 签名身份不写在本文件，也不写进 tauri.conf.json；
+       由构建环境变量 APPLE_SIGNING_IDENTITY 注入。
+-->
+<plist version="1.0">
+<dict>
+  <!--
+    1. 出站网络（客户端）
+    调用方：AI 网关客户端（reqwest）与云端许可证/模型服务。
+    用途：连接 http://127.0.0.1:<port> 或 http://localhost:<port> 的本地 AI 网关，
+          以及后续的 HTTPS 云端接口。
+    缺失症状：模型调用、云端鉴权全部失败，前端只看到网络错误。
+    说明：该键在开启 App Sandbox 后由系统强制；当前 DMG 直分发未开启沙箱，
+          保留它作为能力契约，避免未来沙箱化时漏配。
+    不添加 network.server：本应用不监听入站端口，AI 网关是独立进程。
+  -->
+  <key>com.apple.security.network.client</key>
+  <true/>
+
+  <!--
+    2. 用户选择文件的读写
+    调用方：tauri-plugin-dialog（NSOpenPanel / NSSavePanel）与工作区文件服务。
+    用途：用户在对话框中主动选择 workspace 目录或 DOCX / XLSX / PPTX 文件后，
+          应用读取并在保存时写回同一路径。
+    缺失症状：文件对话框能选中文件，但打开或保存时报权限错误。
+    说明：该键在 App Sandbox 下才生效；当前非沙箱构建中不改变系统权限，
+          保留它固定"只访问用户主动选择的路径"这一最小面。
+    不添加 downloads / documents / desktop 等目录级读写键：
+          应用不做后台扫描，所有文件访问都必须经过用户选择。
+  -->
+  <key>com.apple.security.files.user-selected.read-write</key>
+  <true/>
+
+  <!--
+    3. JIT 可执行内存
+    调用方：WKWebView 内的 JavaScriptCore（前端脚本、预览运行时、WebAssembly 等）。
+    用途：Hardened Runtime 默认禁止即时编译；WKWebView 的脚本执行路径需要 JIT
+          申请可执行内存。
+    缺失症状：窗口白屏、JavaScript 异常退出、WebAssembly 初始化失败，
+          或在渲染阶段直接崩溃（常见为 WebContent 进程崩溃）。
+    范围：只放开 JIT，不放宽动态库签名校验，不引入 dyld 环境变量注入。
+  -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+
+  <!--
+    4. 未签名可执行内存
+    调用方：WebKit / JavaScriptCore 的 JIT 代码页。
+    用途：部分 JIT 分层与代码页不以已签名映射出现；Hardened Runtime 下
+          需要该豁免与 allow-jit 配套使用。
+    缺失症状：页面加载后渲染进程崩溃、复杂脚本或大文档预览时闪退。
+    范围：这是 WebKit 宿主的常规豁免，不等于允许加载任意外部代码；
+          应用本身仍要求所有随包二进制使用同一 Developer ID 签名。
+  -->
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+
+  <!--
+    明确不开启的权限（保持最小面）：
+
+    - com.apple.security.app-sandbox
+      当前采用 DMG 站外分发，不上 Mac App Store。开启沙箱会要求为所有
+      用户选择路径引入 security scoped bookmarks，属于独立改造，不在发布
+      脚手架范围内。
+
+    - com.apple.security.cs.disable-library-validation
+      没有加载第三方未签名插件或 dylib 的需求。随包动态库都由同一
+      Developer ID 签名，开启该键只会无谓放宽库校验。
+
+    - com.apple.security.cs.allow-dyld-environment-variables
+      不允许通过 DYLD_* 环境变量注入代码。
+
+    - com.apple.security.cs.debugger
+      发布构建不需要调试器附加。
+
+    - com.apple.security.automation.apple-events
+      应用不通过 AppleScript / Apple Events 驱动其他应用。
+
+    - com.apple.security.device.audio-input / camera / microphone
+      当前没有录音、拍照或麦克风功能。
+
+    - com.apple.security.files.downloads.read-write 等目录级权限
+      文件访问统一经用户选择，不申请固定目录常驻权限。
+
+    - com.apple.security.network.server
+      应用不监听入站端口。
+
+    复核要求：新增任何键之前，必须写清系统 API 调用方、缺失时的可复现
+    故障、以及为什么上面四个键不足以覆盖。
+  -->
+</dict>
+</plist>
