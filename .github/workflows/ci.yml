@@ -1,0 +1,146 @@
+# W-04：GitHub Actions CI 流水线。
+#
+# 目标：把仓库已有的门禁命令固化为四组相互独立的并行 Job，任一失败即整条流水线失败。
+# 约束：只调用 package.json / Cargo.toml / cloud 下已有的命令，不修改任何业务源码，
+#       不引入 secrets；npm 与 cargo 均使用官方缓存放量，避免每次从零拉取依赖。
+#
+# 平台选择说明（rust job）：
+#   本项目是无条件依赖 core-foundation / core-text 的 macOS Tauri 桌面应用，
+#   字体枚举（src-tauri/src/fonts/mod.rs）等模块仅在 target_os = "macos" 下编译；
+#   若改用 ubuntu-latest，还需额外安装 webkit2gtk-4.1 / libappindicator3 / librsvg2 /
+#   patchelf 等 Tauri Linux 系统依赖，且无法覆盖 macOS 专属代码路径。macOS runner
+#   自带 Xcode Command Line Tools，与本地开发/发布环境一致，因此 Rust 门禁固定用 macos-latest。
+
+name: CI
+
+# 引号仅为避免 YAML 1.1 把裸 on 解析成布尔 true；GitHub Actions 语义不变。
+"on":
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# 同一分支/PR 的新提交取消仍在排队的旧流水线，避免重复占用 runner。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  frontend:
+    name: Frontend · tsc / build / vitest
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Build
+        run: npm run build
+
+      - name: Unit tests
+        run: npx vitest run
+
+  rust:
+    name: Rust · cargo check / test
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: cargo check
+        run: cargo check --manifest-path src-tauri/Cargo.toml
+
+      - name: cargo test
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  governance:
+    name: Governance · audit / inventory / colors
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Governance audit
+        run: npm run governance:audit
+
+      - name: Test inventory
+        run: npm run test:inventory
+
+      - name: Color guard
+        run: npm run check:colors
+
+  cloud-and-admin:
+    name: Cloud · dev-gateway / admin portal
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: cloud/admin-portal/package-lock.json
+
+      - name: Syntax check dev gateway
+        run: node --check cloud/dev-gateway/server.mjs
+
+      - name: Dev gateway admin & web-research tests
+        run: node --test cloud/dev-gateway/admin_*.test.mjs cloud/dev-gateway/web_research.test.mjs
+
+      - name: Install admin portal dependencies
+        working-directory: cloud/admin-portal
+        run: npm ci
+
+      - name: Typecheck admin portal
+        working-directory: cloud/admin-portal
+        run: npx tsc --noEmit
+
+      - name: Build admin portal
+        working-directory: cloud/admin-portal
+        run: npm run build
+
+      - name: Test admin portal
+        working-directory: cloud/admin-portal
+        run: npm test
