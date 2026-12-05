@@ -32,6 +32,8 @@ node server.mjs          # 或 npm start
 | POST | `/invoke/stream` | 归一化 SSE V2：`chunk` / `progress` / `tool_calls`（含 `argument_proofs`、`usage` 与三家不透明 `reasoning_state`）/ `done` / `error`（含语义 `error_kind`） |
 | POST | `/v1/web/search` | 受控公开网络检索代理（强制门禁 + DNS 固定 SSRF 守卫） |
 | POST | `/v1/web/fetch` | 受控公开网页抓取代理（强制门禁 + DNS 固定防重绑定 SSRF 守卫 + 跨源重定向阻断） |
+| POST | `/telemetry/events` | 桌面端脱敏 telemetry 上报（公开或带用户会话；**拒收正文/密钥**，单次 ≤50 条、≤64 KiB） |
+| * | `/admin/v1/*` | 管理端全量 API（**独立管理员鉴权 + RBAC + 全量写审计**，fail-closed；见 [`../admin-portal/API_CONTRACT.md`](../admin-portal/API_CONTRACT.md)） |
 
 `/invoke/stream` 请求体：
 
@@ -44,6 +46,31 @@ node server.mjs          # 或 npm start
   "max_tokens": 8192
 }
 ```
+
+## 管理端（W-07 第一阶段）
+
+管理端 API 挂在同一 dev 网关进程的 `/admin/v1/*`，与普通用户 `sessions` **彻底隔离**：
+
+- **鉴权**：`Authorization: Bearer <admin token>`；`GW_ADMIN_TOKEN` 为 Bootstrap SuperAdmin，
+  其余管理员令牌经 `POST /admin/v1/admins` 创建（库内只存 SHA-256 哈希，响应不回显令牌）。
+- **Fail-closed**：未配置 `GW_ADMIN_TOKEN` 且 `admin_users` 无启用账号 → 所有 `/admin/v1/*` 返回 `503`
+  `GW_ADMIN_UNCONFIGURED`；令牌缺失/错误/禁用一律 `401`，能力不足 `403`。
+- **RBAC**：`super_admin` / `operator` / `support` / `auditor` 四种角色，按 capability 裁决（见契约文档矩阵）。
+- **全量审计**：所有管理端写操作（POST/PUT/PATCH/DELETE，成功或失败）写 `admin_audit_log`；
+  审计写入失败返回 `500 GW_ADMIN_AUDIT_FAILED`，不静默放行。
+- **隐私**：管理端接口绝不返回请求/响应正文（REQ-GW-006）、`byok_keys.envelope`、明文 API Key
+  或环境变量密钥值；BYOK 只暴露 `provider` 与 `updated_at`，env key 只暴露布尔就绪态。
+- **联动**：`PUT /admin/v1/users/:userId/override` 写入的 `user_overrides` 立即被 `lic.evaluate` 采用
+  （`suspended`/`banned` 拒绝；`daily_quota_override` 覆盖默认 `GW_DAILY_QUOTA`；`expires_at` 过期自动失效）。
+
+模块：运营驾驶舱、用户与会话、套餐与配额、模型目录与策略、调用日志 Trace、用量成本与告警、
+Telemetry 与反馈、RBAC 与审计。完整请求/响应结构与错误码见
+[`cloud/admin-portal/API_CONTRACT.md`](../admin-portal/API_CONTRACT.md)。
+
+数据库新增表（`db.mjs` 幂等建表）：`admin_users` / `admin_audit_log` / `user_overrides` /
+`plans`（默认 free/pro/team）/ `model_policies` / `alert_rules` / `telemetry_events` / `feedback_tickets`。
+
+> 测试隔离：`GW_DATA_DIR` 可把 SQLite 数据目录指向临时目录（默认仍是 `.data/`）；仅供测试/本地隔离，生产不要设置。
 
 ## 密钥与计费边界
 
@@ -60,7 +87,7 @@ node server.mjs          # 或 npm start
 - **信封加密（正式 GW-02）**：每条 BYOK 密文用一把**独立随机 DEK**（AES-256-GCM）加密；DEK 被主密钥 **KEK** 包裹后随密文存。
   - **KEK 与密文分离**：KEK 在库外——`env GW_MASTER_KEY`（优先，32B hex/base64）或本地 `.data/gw.master.key`（dev 懒生成，0600）；密文在 `gw.db`。泄露其一不足以解密。
   - **KMS 同形**：`kms.mjs` 的 `LocalKms` 与真实云 KMS 实现同一 `generateDataKey` / `unwrapDataKey` 接口，正式仓 `GW_KMS_PROVIDER=aws|gcp` 换 provider 即可，KEK 永不离开 KMS。
-- 配置：`GW_MASTER_KEY`（KEK）、`GW_KMS_PROVIDER`（默认 `local`）。
+- 配置：`GW_MASTER_KEY`（KEK）、`GW_KMS_PROVIDER`（默认 `local`）、`GW_ADMIN_TOKEN`（管理端 Bootstrap SuperAdmin，建议 ≥32 字节随机串）。
 
 ## 日志（dev 回查）
 

@@ -16,6 +16,7 @@ import { checkGate } from './gate.mjs';
 import { setByokKey, getByokKey, listByokProviders, deleteByokKey } from './byok.mjs';
 import { recordUsage } from './usage.mjs';
 import { fetchPublicWebPage, searchPublicWeb, WebResearchError } from './web_research.mjs';
+import { handleAdminRoute } from './admin_routes.mjs';
 
 const PORT = Number(process.env.GW_PORT) || 8787;
 const HOST = process.env.GW_HOST || '127.0.0.1';
@@ -198,7 +199,7 @@ const server = createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
   }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Binder-Turn-Id, X-Binder-Round-Index');
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
@@ -664,6 +665,9 @@ const server = createServer(async (req, res) => {
       });
     }
   }
+
+  // W-07 Admin Portal：独立管理员鉴权（fail-closed），/admin/v1/* 与 /telemetry/events 统一入口。
+  if (await handleAdminRoute(req, res, { gatewayBuild: GATEWAY_BUILD })) return;
 
   json(res, 404, { error: 'not found' });
 });
