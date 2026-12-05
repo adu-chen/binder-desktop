@@ -36,7 +36,7 @@ const MAIN_TABS: Array<{ id: PptxRibbonTab; label: string }> = [
   { id: "view", label: "视图" },
 ];
 
-const THEME_PRESETS = [
+export const THEME_PRESETS = [
   { id: "navy", name: "商务深蓝", accent: "#1E3A8A", bg: "#F8FAFC", title: "#0F172A" },
   { id: "emerald", name: "翡翠科技", accent: "#059669", bg: "#F0FDF4", title: "#064E3B" },
   { id: "terracotta", name: "暖陶赤褐", accent: "#B45309", bg: "#FFFBEB", title: "#451A03" },
@@ -262,6 +262,7 @@ function PptxColorPaletteMenu({
         title={title}
         aria-label={title}
         data-testid={testId}
+        data-color={color}
         onMouseDown={(e) => e.preventDefault()}
         style={{
           display: "inline-flex",
@@ -486,6 +487,12 @@ function PptxFontSizeCombo({
 /** 视图级固定态记忆（跨标签卸载重挂保持 PPTX 工具栏固定，与其他格式独立）。 */
 let persistedPptxRibbonPinned = false;
 
+/** 切换速度：来自 p:transition@spd；非法/缺省时回落 med。 */
+function resolveTransitionSpeed(value: string | null | undefined): "slow" | "med" | "fast" {
+  if (value === "slow" || value === "fast") return value;
+  return "med";
+}
+
 export function PptxRibbon({
   fileName,
   activeTab,
@@ -512,6 +519,14 @@ export function PptxRibbon({
   onUndo,
   onRedo,
   onCommitOps,
+  onOpenAiOutline,
+  multiSelectedCount = 0,
+  onGroupObjects,
+  onUngroupObjects,
+  canUngroup = false,
+  onCopyObject,
+  onCutObject,
+  onPasteObject,
   onMoveSlide,
   onClearSelection,
   onStartSlideshow,
@@ -558,6 +573,17 @@ export function PptxRibbon({
   onUndo: () => void;
   onRedo: () => void;
   onCommitOps: (ops: PptxOp[]) => void;
+  /** 打开 AI 大纲生成弹窗（AI 回合或 Markdown 直出）。 */
+  onOpenAiOutline?: () => void;
+  /** 画布多选数量（≥2 时提供「组合」）。 */
+  multiSelectedCount?: number;
+  onGroupObjects?: () => void;
+  onUngroupObjects?: () => void;
+  canUngroup?: boolean;
+  /** 对象级剪贴板（形状/图片/文本框）；缺省时退回纯文本剪贴板。 */
+  onCopyObject?: () => boolean;
+  onCutObject?: () => boolean;
+  onPasteObject?: () => boolean;
   onMoveSlide: (delta: -1 | 1) => void;
   onClearSelection: () => void;
   onStartSlideshow: (fromStart: boolean) => void;
@@ -605,17 +631,26 @@ export function PptxRibbon({
   }, [ribbonOpen, onRibbonOverlayHeightChange]);
   const [localOpenState, setLocalOpenState] = useState<"idle" | "opening" | "done" | "error">("idle");
   const [localOpenMessage, setLocalOpenMessage] = useState("");
-  const [currentFontFamily, setCurrentFontFamily] = useState("微软雅黑");
-  const [currentFontSizePt, setCurrentFontSizePt] = useState(18);
-  const [currentTextColor, setCurrentTextColor] = useState("#1E293B");
-  const [currentBgColor, setCurrentBgColor] = useState("#FFFFFF");
-  const [currentShapeFill, setCurrentShapeFill] = useState("#2563EB");
-  const [currentShapeStroke, setCurrentShapeStroke] = useState("#1E40AF");
-  const [currentStrokeWidthPt, setCurrentStrokeWidthPt] = useState(1.5);
-  const [selectedTransition, setSelectedTransition] = useState<
-    "none" | "fade" | "push" | "wipe" | "cut" | "cover"
-  >("fade");
-  const [transitionSpeed, setTransitionSpeed] = useState<"slow" | "med" | "fast">("med");
+  // 全部改为随投影派生：控件显示的是文档真实状态，而不是上一次点击留下的本地值。
+  // 投影缺省时退回中性默认值；无选中对象时下方控件会统一禁用。
+  const currentFontFamily = selectedObj?.fontFamily ?? "微软雅黑";
+  const currentFontSizePt = selectedObj?.fontSizePt ?? 18;
+  const currentTextColor = selectedObj?.colorHex ?? "#1E293B";
+  const currentBgColor = activeProjSlide?.backgroundHex ?? "#FFFFFF";
+  const currentShapeFill = selectedObj?.fillHex ?? "#2563EB";
+  const currentShapeStroke = selectedObj?.strokeHex ?? "#1E40AF";
+  const currentStrokeWidthPt = selectedObj?.strokeWidthPt ?? 1.5;
+  const selectedTransition: "none" | "fade" | "push" | "wipe" | "cut" | "cover" =
+    (activeProjSlide?.transition as
+      | "none"
+      | "fade"
+      | "push"
+      | "wipe"
+      | "cut"
+      | "cover"
+      | null
+      | undefined) ?? "none";
+  const transitionSpeed = resolveTransitionSpeed(activeProjSlide?.transitionSpeed);
 
   const exportMenuRef = useRef<HTMLDetailsElement | null>(null);
   const fontFamilyMenuRef = useRef<HTMLDetailsElement | null>(null);
@@ -631,13 +666,27 @@ export function PptxRibbon({
   const strokeWidthMenuRef = useRef<HTMLDetailsElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const replaceImageInputRef = useRef<HTMLInputElement | null>(null);
-  const [slideHiddenState, setSlideHiddenState] = useState(false);
-  const [tableFirstRow, setTableFirstRow] = useState(true);
-  const [tableBandRow, setTableBandRow] = useState(true);
+  const slideHiddenState = activeProjSlide?.hidden ?? false;
+  const tableFirstRow = selectedObj?.tableFlags?.firstRow ?? true;
+  const tableBandRow = selectedObj?.tableFlags?.bandRow ?? true;
+  // 表格单元格操作坐标/跨度：输入态，不参与文档投影回显。
+  const [tableRow, setTableRow] = useState(0);
+  const [tableCol, setTableCol] = useState(0);
+  const [mergeRows, setMergeRows] = useState(2);
+  const [mergeCols, setMergeCols] = useState(1);
 
   // 保留 undo/redo 签名兼容（快捷键 ⌘Z / ⇧⌘Z 由 PptxEditor 处理）；工具坞按钮复用同一回调与深度。
-  const canCopyObj = Boolean(selectedObj && selectedObj.text);
-  const canCutObj = Boolean(selectedObj && selectedObj.text && selectedObj.capabilities.includes("delete"));
+  const canCopyObj = Boolean(
+    selectedObj &&
+      (onCopyObject ||
+        selectedObj.capabilities.includes("move_resize") ||
+        selectedObj.capabilities.includes("edit_text")),
+  );
+  const canCutObj = Boolean(
+    selectedObj &&
+      selectedObj.capabilities.includes("delete") &&
+      (onCutObject || selectedObj.text || selectedObj.capabilities.includes("move_resize")),
+  );
   const copySelectedText = async (): Promise<boolean> => {
     if (!selectedObj?.text) return false;
     try {
@@ -648,13 +697,22 @@ export function PptxRibbon({
     }
   };
   const handleCopyObj = async () => {
-    const ok = await copySelectedText();
+    const ok = onCopyObject ? onCopyObject() : await copySelectedText();
     setLocalOpenState(ok ? "done" : "error");
-    setLocalOpenMessage(ok ? "已复制对象文本" : "复制失败");
+    setLocalOpenMessage(ok ? (onCopyObject ? "已复制对象" : "已复制对象文本") : "复制失败");
     window.setTimeout(() => { setLocalOpenState("idle"); setLocalOpenMessage(""); }, 2400);
   };
   const handleCutObj = async () => {
     if (!selectedObj || !canCutObj) return;
+    if (onCutObject) {
+      if (onCutObject()) {
+        onClearSelection();
+        setLocalOpenMessage("已剪切对象");
+        setLocalOpenState("done");
+        window.setTimeout(() => { setLocalOpenState("idle"); setLocalOpenMessage(""); }, 2400);
+      }
+      return;
+    }
     if (await copySelectedText()) {
       onClearSelection();
       onCommitOps([{ kind: "delete_object", target: selectedObj.refId }]);
@@ -662,6 +720,13 @@ export function PptxRibbon({
   };
   const handlePasteText = async () => {
     if (!activeProjSlide) return;
+    if (onPasteObject) {
+      const ok = onPasteObject();
+      setLocalOpenState(ok ? "done" : "error");
+      setLocalOpenMessage(ok ? "已粘贴对象" : "粘贴失败：剪贴板为空或对象不支持");
+      window.setTimeout(() => { setLocalOpenState("idle"); setLocalOpenMessage(""); }, 2400);
+      return;
+    }
     try {
       const text = (await navigator.clipboard?.readText())?.trim();
       if (!text) return;
@@ -765,10 +830,35 @@ export function PptxRibbon({
     reader.readAsDataURL(file);
   };
 
+  const insertDefaultChart = (kind: "bar" | "line" | "pie") => {
+    if (!activeProjSlide) return;
+    const size = slideSize ?? { cx: 12192000, cy: 6858000 };
+    const cx = Math.min(6_000_000, Math.max(2_400_000, Math.round(size.cx * 0.55)));
+    const cy = Math.min(3_800_000, Math.max(1_600_000, Math.round(size.cy * 0.55)));
+    const presets: Record<"bar" | "line" | "pie", { categories: string[]; name: string; values: number[] }> = {
+      bar: { categories: ["Q1", "Q2", "Q3", "Q4"], name: "营收", values: [120, 180, 150, 210] },
+      line: { categories: ["1月", "2月", "3月", "4月"], name: "活跃用户", values: [60, 95, 130, 168] },
+      pie: { categories: ["产品", "服务", "订阅"], name: "占比", values: [45, 30, 25] },
+    };
+    const preset = presets[kind];
+    onCommitOps([
+      {
+        kind: "insert_chart",
+        slidePart: activeProjSlide.slidePart,
+        chartKind: kind,
+        categories: preset.categories,
+        series: [{ name: preset.name, values: preset.values }],
+        x: Math.round((size.cx - cx) / 2),
+        y: Math.round((size.cy - cy) / 2),
+        cx,
+        cy,
+      },
+    ]);
+  };
+
   const stepFontSize = (delta: number) => {
     if (!selectedObj?.capabilities.includes("edit_text")) return;
     const next = Math.max(8, Math.min(144, currentFontSizePt + delta));
-    setCurrentFontSizePt(next);
     onCommitOps([{ kind: "set_text_style", target: selectedObj.refId, fontSizePt: next }]);
   };
 
@@ -1284,6 +1374,17 @@ export function PptxRibbon({
                     <ToolIcon name="trash" size={14} />
                     <span>删页</span>
                   </button>
+                  <button
+                    type="button"
+                    className="ed-rb-med"
+                    data-testid="pptx-ai-outline-btn"
+                    disabled={!onOpenAiOutline}
+                    title="用 AI 或 Markdown 生成一组幻灯片大纲"
+                    onClick={() => onOpenAiOutline?.()}
+                  >
+                    <span aria-hidden="true">✦</span>
+                    <span>AI 大纲</span>
+                  </button>
                 </div>
                 <div className="ed-rb-stack">
                   <button
@@ -1358,7 +1459,6 @@ export function PptxRibbon({
                             className={`ed-tb-btn${currentFontFamily === f.label ? " active" : ""}`}
                             style={{ justifyContent: "flex-start", fontFamily: f.value }}
                             onClick={() => {
-                              setCurrentFontFamily(f.label);
                               if (selectedObj) {
                                 onCommitOps([
                                   {
@@ -1380,7 +1480,6 @@ export function PptxRibbon({
                       valuePt={currentFontSizePt}
                       disabled={!selectedObj?.capabilities.includes("edit_text")}
                       onCommitPt={(pt) => {
-                        setCurrentFontSizePt(pt);
                         if (selectedObj) {
                           onCommitOps([
                             { kind: "set_text_style", target: selectedObj.refId, fontSizePt: pt },
@@ -1414,29 +1513,41 @@ export function PptxRibbon({
                   <div className="ed-rb-row" style={{ gap: "2px" }}>
                     <button
                       type="button"
-                      className="ed-rb-icon-btn"
+                      className={`ed-rb-icon-btn${selectedObj?.bold ? " active" : ""}`}
                       data-testid="pptx-style-bold-btn"
                       aria-label="加粗"
+                      aria-pressed={Boolean(selectedObj?.bold)}
                       title="加粗 (⌘B)"
                       disabled={!selectedObj?.capabilities.includes("edit_text")}
                       onClick={() =>
                         selectedObj &&
-                        onCommitOps([{ kind: "set_text_style", target: selectedObj.refId, bold: true }])
+                        onCommitOps([
+                          {
+                            kind: "set_text_style",
+                            target: selectedObj.refId,
+                            bold: !selectedObj.bold,
+                          },
+                        ])
                       }
                     >
                       <ToolIcon name="bold" size={15} />
                     </button>
                     <button
                       type="button"
-                      className="ed-rb-icon-btn"
+                      className={`ed-rb-icon-btn${selectedObj?.italic ? " active" : ""}`}
                       data-testid="pptx-style-italic-btn"
                       aria-label="斜体"
+                      aria-pressed={Boolean(selectedObj?.italic)}
                       title="斜体 (⌘I)"
                       disabled={!selectedObj?.capabilities.includes("edit_text")}
                       onClick={() =>
                         selectedObj &&
                         onCommitOps([
-                          { kind: "set_text_style", target: selectedObj.refId, italic: true },
+                          {
+                            kind: "set_text_style",
+                            target: selectedObj.refId,
+                            italic: !selectedObj.italic,
+                          },
                         ])
                       }
                     >
@@ -1444,15 +1555,20 @@ export function PptxRibbon({
                     </button>
                     <button
                       type="button"
-                      className="ed-rb-icon-btn"
+                      className={`ed-rb-icon-btn${selectedObj?.underline ? " active" : ""}`}
                       data-testid="pptx-style-underline-btn"
                       aria-label="下划线"
+                      aria-pressed={Boolean(selectedObj?.underline)}
                       title="下划线 (⌘U)"
                       disabled={!selectedObj?.capabilities.includes("edit_text")}
                       onClick={() =>
                         selectedObj &&
                         onCommitOps([
-                          { kind: "set_text_style", target: selectedObj.refId, underline: true },
+                          {
+                            kind: "set_text_style",
+                            target: selectedObj.refId,
+                            underline: !selectedObj.underline,
+                          },
                         ])
                       }
                     >
@@ -1460,15 +1576,20 @@ export function PptxRibbon({
                     </button>
                     <button
                       type="button"
-                      className="ed-rb-icon-btn"
+                      className={`ed-rb-icon-btn${selectedObj?.strikethrough ? " active" : ""}`}
                       data-testid="pptx-style-strike-btn"
                       aria-label="删除线"
+                      aria-pressed={Boolean(selectedObj?.strikethrough)}
                       title="删除线"
                       disabled={!selectedObj?.capabilities.includes("edit_text")}
                       onClick={() =>
                         selectedObj &&
                         onCommitOps([
-                          { kind: "set_text_style", target: selectedObj.refId, strikethrough: true },
+                          {
+                            kind: "set_text_style",
+                            target: selectedObj.refId,
+                            strikethrough: !selectedObj.strikethrough,
+                          },
                         ])
                       }
                     >
@@ -1481,7 +1602,6 @@ export function PptxRibbon({
                       disabled={!selectedObj?.capabilities.includes("edit_text")}
                       testId="pptx-style-color-input"
                       onSelectColor={(hex) => {
-                        setCurrentTextColor(hex);
                         if (selectedObj) {
                           onCommitOps([
                             { kind: "set_text_style", target: selectedObj.refId, colorHex: hex },
@@ -1674,7 +1794,8 @@ export function PptxRibbon({
                   <div className="ed-rb-row">
                     <button
                       type="button"
-                      className="ed-rb-icon-btn"
+                      className={`ed-rb-icon-btn${(selectedObj?.align ?? "l") === "l" ? " active" : ""}`}
+                      aria-pressed={(selectedObj?.align ?? "l") === "l"}
                       data-testid="pptx-style-align-left-btn"
                       aria-label="左对齐"
                       title="左对齐"
@@ -1688,7 +1809,8 @@ export function PptxRibbon({
                     </button>
                     <button
                       type="button"
-                      className="ed-rb-icon-btn"
+                      className={`ed-rb-icon-btn${(selectedObj?.align ?? "l") === "ctr" ? " active" : ""}`}
+                      aria-pressed={(selectedObj?.align ?? "l") === "ctr"}
                       data-testid="pptx-style-align-ctr-btn"
                       aria-label="居中对齐"
                       title="居中对齐"
@@ -1704,7 +1826,8 @@ export function PptxRibbon({
                     </button>
                     <button
                       type="button"
-                      className="ed-rb-icon-btn"
+                      className={`ed-rb-icon-btn${(selectedObj?.align ?? "l") === "r" ? " active" : ""}`}
+                      aria-pressed={(selectedObj?.align ?? "l") === "r"}
                       data-testid="pptx-style-align-right-btn"
                       aria-label="右对齐"
                       title="右对齐"
@@ -1743,6 +1866,30 @@ export function PptxRibbon({
                     gap: "2px",
                   }}
                 >
+                  {onGroupObjects && (
+                    <button
+                      type="button"
+                      className="ed-rb-med"
+                      data-testid="pptx-group-objects-btn"
+                      disabled={multiSelectedCount < 2}
+                      title="组合选中的多个对象"
+                      onClick={() => onGroupObjects()}
+                    >
+                      <span>组合</span>
+                    </button>
+                  )}
+                  {onUngroupObjects && (
+                    <button
+                      type="button"
+                      className="ed-rb-med"
+                      data-testid="pptx-ungroup-objects-btn"
+                      disabled={!canUngroup}
+                      title="取消当前对象所在的组合"
+                      onClick={() => onUngroupObjects()}
+                    >
+                      <span>取消组合</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="ed-rb-icon-btn"
@@ -1858,7 +2005,6 @@ export function PptxRibbon({
                     disabled={!selectedObj}
                     clearLabel="无填充"
                     onSelectColor={(hex) => {
-                      setCurrentShapeFill(hex);
                       if (selectedObj) {
                         onCommitOps([
                           { kind: "set_shape_style", target: selectedObj.refId, fillHex: hex },
@@ -1880,7 +2026,6 @@ export function PptxRibbon({
                     disabled={!selectedObj}
                     clearLabel="无轮廓"
                     onSelectColor={(hex) => {
-                      setCurrentShapeStroke(hex);
                       if (selectedObj) {
                         onCommitOps([
                           {
@@ -1973,9 +2118,52 @@ export function PptxRibbon({
                   <ToolIcon name="slideDuplicate" size={20} />
                   <span>复制当前页</span>
                 </button>
+                <button
+                  type="button"
+                  className="ed-rb-big"
+                  data-testid="pptx-ai-outline-insert-btn"
+                  disabled={!onOpenAiOutline}
+                  title="用 AI 或 Markdown 生成一组幻灯片大纲"
+                  onClick={() => onOpenAiOutline?.()}
+                >
+                  <span aria-hidden="true">✦</span>
+                  <span>AI 大纲</span>
+                </button>
               </RibbonGroup>
 
               <RibbonGroup label="表格与图片">
+                <details className="ed-rb-menu" data-testid="pptx-insert-chart-menu">
+                  <summary
+                    className="ed-rb-big"
+                    data-testid="pptx-insert-chart-trigger"
+                    aria-label="插入图表"
+                    title="插入图表"
+                    onMouseDown={(event) => event.preventDefault()}
+                  >
+                    <ToolIcon name="stats" size={20} />
+                    <span>图表 ▾</span>
+                  </summary>
+                  <div className="ed-rb-menu-panel" role="group" aria-label="插入图表">
+                    {(
+                      [
+                        { kind: "bar", label: "柱状图" },
+                        { kind: "line", label: "折线图" },
+                        { kind: "pie", label: "饼图" },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.kind}
+                        type="button"
+                        className="ed-tb-btn"
+                        data-testid={`pptx-insert-chart-${item.kind}`}
+                        disabled={!activeProjSlide}
+                        onClick={() => insertDefaultChart(item.kind)}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </details>
                 <div style={{ position: "relative" }}>
                   <button
                     type="button"
@@ -2063,7 +2251,7 @@ export function PptxRibbon({
                 <input
                   ref={imageInputRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/emf,image/wmf"
                   data-testid="pptx-insert-image-input"
                   onChange={handleLocalImageSelect}
                   style={{ display: "none" }}
@@ -2373,7 +2561,6 @@ export function PptxRibbon({
                     clearLabel="清除背景"
                     testId="pptx-bg-color-input"
                     onSelectColor={(hex) => {
-                      setCurrentBgColor(hex);
                       if (activeProjSlide) {
                         onCommitOps([
                           {
@@ -2429,7 +2616,6 @@ export function PptxRibbon({
                       data-testid={`pptx-transition-card-${eff.id}`}
                       disabled={!activeProjSlide}
                       onClick={() => {
-                        setSelectedTransition(eff.id);
                         if (activeProjSlide) {
                           onCommitOps([
                             {
@@ -2475,9 +2661,9 @@ export function PptxRibbon({
                         <button
                           key={sp.id}
                           type="button"
+                          data-testid={`pptx-transition-speed-${sp.id}`}
                           className={`ed-tb-btn${transitionSpeed === sp.id ? " active" : ""}`}
                           onClick={() => {
-                            setTransitionSpeed(sp.id);
                             if (activeProjSlide) {
                               onCommitOps([
                                 {
@@ -2594,7 +2780,6 @@ export function PptxRibbon({
                   onClick={() => {
                     if (!activeProjSlide) return;
                     const next = !slideHiddenState;
-                    setSlideHiddenState(next);
                     onCommitOps([
                       { kind: "set_slide_hidden", slidePart: activeProjSlide.slidePart, hidden: next },
                     ]);
@@ -3011,7 +3196,6 @@ export function PptxRibbon({
                       clearLabel="无填充"
                       testId="pptx-shape-fill-input"
                       onSelectColor={(hex) => {
-                        setCurrentShapeFill(hex);
                         onCommitOps([
                           { kind: "set_shape_style", target: selectedObj.refId, fillHex: hex },
                         ]);
@@ -3044,7 +3228,6 @@ export function PptxRibbon({
                       clearLabel="无轮廓"
                       testId="pptx-shape-stroke-input"
                       onSelectColor={(hex) => {
-                        setCurrentShapeStroke(hex);
                         onCommitOps([
                           {
                             kind: "set_shape_style",
@@ -3067,7 +3250,7 @@ export function PptxRibbon({
                         data-testid="pptx-shape-stroke-width-btn"
                         onMouseDown={(e) => e.preventDefault()}
                       >
-                        <span>{currentStrokeWidthPt}pt</span>
+                        <span data-testid="pptx-stroke-width-value">{currentStrokeWidthPt}pt</span>
                         <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
                       </summary>
                       <div
@@ -3080,7 +3263,6 @@ export function PptxRibbon({
                             type="button"
                             className={`ed-tb-btn${currentStrokeWidthPt === w ? " active" : ""}`}
                             onClick={() => {
-                              setCurrentStrokeWidthPt(w);
                               onCommitOps([
                                 {
                                   kind: "set_shape_style",
@@ -3117,23 +3299,35 @@ export function PptxRibbon({
                   <div className="ed-rb-row">
                     <button
                       type="button"
-                      className="ed-rb-icon-btn"
+                      className={`ed-rb-icon-btn${selectedObj.bold ? " active" : ""}`}
                       aria-label="加粗"
+                      aria-pressed={Boolean(selectedObj.bold)}
                       title="加粗"
                       onClick={() =>
-                        onCommitOps([{ kind: "set_text_style", target: selectedObj.refId, bold: true }])
+                        onCommitOps([
+                          {
+                            kind: "set_text_style",
+                            target: selectedObj.refId,
+                            bold: !selectedObj.bold,
+                          },
+                        ])
                       }
                     >
                       <ToolIcon name="bold" size={14} />
                     </button>
                     <button
                       type="button"
-                      className="ed-rb-icon-btn"
+                      className={`ed-rb-icon-btn${selectedObj.italic ? " active" : ""}`}
                       aria-label="斜体"
+                      aria-pressed={Boolean(selectedObj.italic)}
                       title="斜体"
                       onClick={() =>
                         onCommitOps([
-                          { kind: "set_text_style", target: selectedObj.refId, italic: true },
+                          {
+                            kind: "set_text_style",
+                            target: selectedObj.refId,
+                            italic: !selectedObj.italic,
+                          },
                         ])
                       }
                     >
@@ -3144,7 +3338,6 @@ export function PptxRibbon({
                       title="文字颜色"
                       color={currentTextColor}
                       onSelectColor={(hex) => {
-                        setCurrentTextColor(hex);
                         onCommitOps([
                           { kind: "set_text_style", target: selectedObj.refId, colorHex: hex },
                         ]);
@@ -3200,8 +3393,9 @@ export function PptxRibbon({
                       <button
                         key={a.align}
                         type="button"
-                        className="ed-rb-icon-btn"
+                        className={`ed-rb-icon-btn${(selectedObj.align ?? "l") === a.align ? " active" : ""}`}
                         aria-label={a.title}
+                        aria-pressed={(selectedObj.align ?? "l") === a.align}
                         title={a.title}
                         onClick={() =>
                           onCommitOps([
@@ -3217,6 +3411,26 @@ export function PptxRibbon({
               </RibbonGroup>
               <RibbonGroup label="排列与变换">
                 <div className="ed-rb-stack">
+                  <div className="ed-rb-row">
+                    <button
+                      type="button"
+                      className="ed-rb-med"
+                      data-testid="pptx-shape-group-btn"
+                      disabled={multiSelectedCount < 2}
+                      onClick={() => onGroupObjects?.()}
+                    >
+                      <span>组合</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ed-rb-med"
+                      data-testid="pptx-shape-ungroup-btn"
+                      disabled={!canUngroup}
+                      onClick={() => onUngroupObjects?.()}
+                    >
+                      <span>取消组合</span>
+                    </button>
+                  </div>
                   <div className="ed-rb-row">
                     <button
                       type="button"
@@ -3354,7 +3568,7 @@ export function PptxRibbon({
                 <input
                   ref={replaceImageInputRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/emf,image/wmf"
                   data-testid="pptx-replace-image-input"
                   style={{ display: "none" }}
                   onChange={(e) => {
@@ -3521,7 +3735,6 @@ export function PptxRibbon({
                     aria-pressed={tableFirstRow}
                     onClick={() => {
                       const next = !tableFirstRow;
-                      setTableFirstRow(next);
                       onCommitOps([
                         { kind: "set_table_style_flags", target: selectedObj.refId, firstRow: next },
                       ]);
@@ -3537,7 +3750,6 @@ export function PptxRibbon({
                     aria-pressed={tableBandRow}
                     onClick={() => {
                       const next = !tableBandRow;
-                      setTableBandRow(next);
                       onCommitOps([
                         { kind: "set_table_style_flags", target: selectedObj.refId, bandRow: next },
                       ]);
@@ -3617,6 +3829,156 @@ export function PptxRibbon({
                     <ToolIcon name="trash" size={13} />
                     <span>删除表格</span>
                   </button>
+                </div>
+              </RibbonGroup>
+              <RibbonGroup label="单元格">
+                <div className="ed-rb-stack">
+                  <div className="ed-rb-row" style={{ gap: "4px" }}>
+                    <label style={{ fontSize: "10px" }}>
+                      行
+                      <input
+                        aria-label="表格单元格行"
+                        data-testid="pptx-table-cell-row"
+                        type="number"
+                        min={0}
+                        value={tableRow}
+                        onChange={(e) => setTableRow(Math.max(0, Number(e.target.value) || 0))}
+                        style={{ width: "38px", height: "22px", marginLeft: "2px" }}
+                      />
+                    </label>
+                    <label style={{ fontSize: "10px" }}>
+                      列
+                      <input
+                        aria-label="表格单元格列"
+                        data-testid="pptx-table-cell-col"
+                        type="number"
+                        min={0}
+                        value={tableCol}
+                        onChange={(e) => setTableCol(Math.max(0, Number(e.target.value) || 0))}
+                        style={{ width: "38px", height: "22px", marginLeft: "2px" }}
+                      />
+                    </label>
+                  </div>
+                  <div className="ed-rb-row" style={{ gap: "4px", alignItems: "center" }}>
+                    <input
+                      type="color"
+                      aria-label="单元格底纹"
+                      data-testid="pptx-table-cell-fill"
+                      defaultValue="#FFFFFF"
+                      onChange={(e) =>
+                        onCommitOps([
+                          {
+                            kind: "set_table_cell_style",
+                            target: selectedObj.refId,
+                            row: tableRow,
+                            col: tableCol,
+                            fillHex: e.target.value,
+                          },
+                        ])
+                      }
+                      style={{ width: "24px", height: "22px", padding: 0, border: "none", background: "transparent" }}
+                    />
+                    <input
+                      type="color"
+                      aria-label="单元格边框色"
+                      data-testid="pptx-table-cell-border"
+                      defaultValue="#CBD5E1"
+                      onChange={(e) =>
+                        onCommitOps([
+                          {
+                            kind: "set_table_cell_style",
+                            target: selectedObj.refId,
+                            row: tableRow,
+                            col: tableCol,
+                            borderHex: e.target.value,
+                            borderWidthPt: 1,
+                          },
+                        ])
+                      }
+                      style={{ width: "24px", height: "22px", padding: 0, border: "none", background: "transparent" }}
+                    />
+                    <button
+                      type="button"
+                      className="ed-rb-med"
+                      data-testid="pptx-table-no-border-btn"
+                      title="用页面底色覆盖边框"
+                      onClick={() =>
+                        onCommitOps([
+                          {
+                            kind: "set_table_cell_style",
+                            target: selectedObj.refId,
+                            row: tableRow,
+                            col: tableCol,
+                            borderHex: "#FFFFFF",
+                            borderWidthPt: 1,
+                          },
+                        ])
+                      }
+                    >
+                      <span>无边框</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="ed-rb-stack">
+                  <div className="ed-rb-row" style={{ gap: "3px", alignItems: "center" }}>
+                    <input
+                      aria-label="合并行数"
+                      data-testid="pptx-table-merge-rows"
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={mergeRows}
+                      onChange={(e) => setMergeRows(Math.max(1, Number(e.target.value) || 1))}
+                      style={{ width: "34px", height: "22px" }}
+                    />
+                    <span style={{ fontSize: "10px" }}>×</span>
+                    <input
+                      aria-label="合并列数"
+                      data-testid="pptx-table-merge-cols"
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={mergeCols}
+                      onChange={(e) => setMergeCols(Math.max(1, Number(e.target.value) || 1))}
+                      style={{ width: "34px", height: "22px" }}
+                    />
+                    <button
+                      type="button"
+                      className="ed-rb-med"
+                      data-testid="pptx-table-merge-btn"
+                      onClick={() =>
+                        onCommitOps([
+                          {
+                            kind: "merge_table_cells",
+                            target: selectedObj.refId,
+                            row: tableRow,
+                            col: tableCol,
+                            rows: mergeRows,
+                            cols: mergeCols,
+                          },
+                        ])
+                      }
+                    >
+                      <span>合并</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ed-rb-med"
+                      data-testid="pptx-table-split-btn"
+                      onClick={() =>
+                        onCommitOps([
+                          {
+                            kind: "split_table_cells",
+                            target: selectedObj.refId,
+                            row: tableRow,
+                            col: tableCol,
+                          },
+                        ])
+                      }
+                    >
+                      <span>拆分</span>
+                    </button>
+                  </div>
                 </div>
               </RibbonGroup>
               <RibbonGroup label="编辑">

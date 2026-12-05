@@ -493,8 +493,10 @@ export async function refreshPptxPreviewIncremental(
 
   let mediaUrls = prevDeck.mediaUrls;
   let mediaCloned = false;
+  let mediaCount = 0;
   for (const [entryPath, entryBytes] of archive.entries) {
     if (!entryPath.startsWith("ppt/media/")) continue;
+    mediaCount += 1;
     if (entryPath in mediaUrls) continue;
     const mime = mimeForPath(entryPath);
     if (!mime) continue;
@@ -510,6 +512,11 @@ export async function refreshPptxPreviewIncremental(
     mediaUrls,
     notesBySlide,
     embeddedFonts: prevDeck.embeddedFonts,
+    // Keep the fast per-slide patch path (and the media-count guard that relies on it) usable
+    // after an incremental refresh; dropping these made every later op fall back to a full
+    // package IPC transfer (S1).
+    archive,
+    mediaCount,
   };
 }
 

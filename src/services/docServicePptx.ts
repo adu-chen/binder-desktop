@@ -32,6 +32,11 @@ export interface SlideObjectRef {
 
 export type PptxTextDirection = "horz" | "eaVert" | "vert" | "vert270";
 
+export interface TableStyleFlags {
+  firstRow: boolean;
+  bandRow: boolean;
+}
+
 export interface SlideObjectProjection {
   refId: SlideObjectRef;
   name: string;
@@ -42,6 +47,19 @@ export interface SlideObjectProjection {
   rot: number;
   text: string | null;
   textDirection?: PptxTextDirection | "wordArtVert" | null;
+  /** 只读回显：未显式设置或继承时为 undefined */
+  fontSizePt?: number | null;
+  fontFamily?: string | null;
+  colorHex?: string | null;
+  bold?: boolean | null;
+  italic?: boolean | null;
+  underline?: boolean | null;
+  strikethrough?: boolean | null;
+  align?: "l" | "ctr" | "r" | "just" | null;
+  fillHex?: string | null;
+  strokeHex?: string | null;
+  strokeWidthPt?: number | null;
+  tableFlags?: TableStyleFlags | null;
   capabilities: string[];
   objectHash: string;
 }
@@ -51,6 +69,10 @@ export interface SlideProjection {
   slidePart: string;
   title: string;
   notesText: string;
+  hidden?: boolean;
+  transition?: string | null;
+  transitionSpeed?: "slow" | "med" | "fast" | null;
+  backgroundHex?: string | null;
   objects: SlideObjectProjection[];
 }
 
@@ -283,6 +305,41 @@ export type PptxOp =
       kind: "set_object_animation";
       target: SlideObjectRef;
       effect: "none" | "appear" | "fade" | "fly" | "zoom";
+    }
+  | {
+      kind: "group_objects";
+      slidePart: string;
+      targets: SlideObjectRef[];
+    }
+  | { kind: "ungroup_objects"; target: SlideObjectRef }
+  | {
+      kind: "insert_chart";
+      slidePart: string;
+      chartKind: "bar" | "line" | "pie";
+      categories: string[];
+      series: Array<{ name: string; values: number[] }>;
+      x: number;
+      y: number;
+      cx: number;
+      cy: number;
+    }
+  | {
+      kind: "merge_table_cells";
+      target: SlideObjectRef;
+      row: number;
+      col: number;
+      rows: number;
+      cols: number;
+    }
+  | { kind: "split_table_cells"; target: SlideObjectRef; row: number; col: number }
+  | {
+      kind: "set_table_cell_style";
+      target: SlideObjectRef;
+      row: number;
+      col: number;
+      fillHex?: string;
+      borderHex?: string;
+      borderWidthPt?: number;
     };
 
 export interface PptxSaveResult {

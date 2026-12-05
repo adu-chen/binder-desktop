@@ -150,6 +150,10 @@ export function SlideCanvasStage({
   onStepSlide,
   pendingAiCard,
   onSelectKey,
+  onAiRewrite,
+  onMultiSelectedKeysChange,
+  onGroupObjects,
+  onUngroupObjects,
   onCommitOps,
   onAcceptAiCard,
   onRejectAiCard,
@@ -180,6 +184,12 @@ export function SlideCanvasStage({
     affectedObjectKeys?: string[];
   } | null;
   onSelectKey: (key: string | null) => void;
+  /** 打开 ⌘K 内联 AI 改写浮窗（仅对象作用域）。 */
+  onAiRewrite?: () => void;
+  /** 多选同步到编辑器（供 Ribbon 显示组合入口）。 */
+  onMultiSelectedKeysChange?: (keys: string[]) => void;
+  onGroupObjects?: () => void;
+  onUngroupObjects?: () => void;
   onCommitOps: (ops: PptxOp[]) => void;
   onAcceptAiCard?: (diffId: string) => void;
   onRejectAiCard?: (diffId: string) => void;
@@ -362,6 +372,9 @@ export function SlideCanvasStage({
   }, [ribbonOverlayHeight]);
   const [interaction, setInteraction] = useState<InteractionState | null>(null);
   const [multiSelectedKeys, setMultiSelectedKeys] = useState<string[]>([]);
+  useEffect(() => {
+    onMultiSelectedKeysChange?.(multiSelectedKeys);
+  }, [multiSelectedKeys, onMultiSelectedKeysChange]);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   navStateRef.current.editing = editingKey !== null;
   const [editingDraft, setEditingDraft] = useState("");
@@ -734,7 +747,20 @@ export function SlideCanvasStage({
         )}
 
         {/* Direct-Manipulation Interaction Overlay */}
-        <div style={{ position: "absolute", inset: 0 }}>
+        <div
+          style={{ position: "absolute", inset: 0 }}
+          onMouseDown={(ev) => {
+            // The overlay covers the whole stage, so an empty-area press targets this layer
+            // rather than the stage itself; without this handler marquee selection never
+            // started (B8).
+            if (ev.target !== ev.currentTarget) return;
+            const rect = stageRef.current?.getBoundingClientRect();
+            if (!rect) return;
+            const sx = ev.clientX - rect.left;
+            const sy = ev.clientY - rect.top;
+            setInteraction({ mode: "marquee", startX: sx, startY: sy, curX: sx, curY: sy });
+          }}
+        >
           {objects.map((obj) => {
             const key = objectKey(obj);
             const isSelected = key === selectedKey || multiSelectedKeys.includes(key);
@@ -1036,6 +1062,36 @@ export function SlideCanvasStage({
                   }
                 >
                   置顶
+                </button>
+              )}
+              {onAiRewrite && (
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  data-testid="pptx-float-ai-rewrite"
+                  onClick={() => onAiRewrite()}
+                >
+                  ✦ AI 改写
+                </button>
+              )}
+              {onGroupObjects && multiSelectedKeys.length >= 2 && (
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  data-testid="pptx-float-group"
+                  onClick={() => onGroupObjects()}
+                >
+                  组合
+                </button>
+              )}
+              {onUngroupObjects && selectedObj.refId.groupPath.length > 0 && (
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  data-testid="pptx-float-ungroup"
+                  onClick={() => onUngroupObjects()}
+                >
+                  取消组合
                 </button>
               )}
               {selectedObj.capabilities.includes("delete") && (

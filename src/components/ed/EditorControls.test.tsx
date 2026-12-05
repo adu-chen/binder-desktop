@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Editor as CoreEditor } from "@tiptap/core";
 import type { Editor } from "@tiptap/react";
 import { buildEditorExtensions } from "./extensions";
+import { PptxRibbon } from "./pptx/PptxRibbon";
 
 vi.mock("../../services/edTableOps", () => ({
   activeTableSnapshot: vi.fn(() => ({
@@ -4234,6 +4235,13 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
         );
       });
 
+      // 托盘默认折叠：先固定/展开 Ribbon，风格类控件才挂载（与竖排文本用例一致）。
+      // 固定态在模块级跨用例保留，因此仅在未固定时点击，避免把已展开的托盘收起。
+      const foundationRibbonPin = screen.getByTestId("pptx-ribbon-pin-btn");
+      if (foundationRibbonPin.getAttribute("aria-pressed") !== "true") {
+        fireEvent.click(foundationRibbonPin);
+      }
+
       const fontSizeSelect = await screen.findByTestId("pptx-style-fontsize-select");
       fireEvent.change(fontSizeSelect, { target: { value: "28" } });
       await waitFor(() => {
@@ -4379,6 +4387,21 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
       fireEvent.click(screen.getByTestId("pptx-slideshow-exit-btn"));
       expect(screen.queryByTestId("pptx-slideshow-overlay")).toBeNull();
 
+      // ⌘K 内联 AI 改写：窗口级快捷键打开浮窗（对象作用域），Esc 关闭且不触发任何写盘
+      fireEvent.mouseDown(screen.getByTestId("pptx-obj-2"), { clientX: 120, clientY: 120 });
+      fireEvent.mouseUp(window);
+      expect(screen.queryByTestId("pptx-floating-bar")).toBeTruthy();
+      fireEvent.keyDown(screen.getByTestId("pptx-canvas-stage"), {
+        key: "k",
+        metaKey: true,
+      });
+      const aiPopover = await screen.findByTestId("pptx-ai-inline");
+      expect(aiPopover.getAttribute("data-scope-kind")).toBe("object");
+      fireEvent.keyDown(screen.getByTestId("pptx-ai-inline-input"), { key: "Escape" });
+      await waitFor(() => {
+        expect(screen.queryByTestId("pptx-ai-inline")).toBeNull();
+      });
+
       // F9 AgentEdit 待裁决卡片接受
       const acceptBtn = await screen.findByTestId("pptx-card-accept-btn");
       fireEvent.click(acceptBtn);
@@ -4407,7 +4430,9 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
       clearAllPptxV2Sessions();
       cleanup();
     }
-  });
+    // 展开完整 Ribbon 托盘在 jsdom 下渲染成本较高（数百个按钮），给本重交互用例留出余量；
+    // 断言本身未做任何放宽。
+  }, 15000);
 
   it("ED-BPPTX-PRO-01: 增量预览复用、图表弹窗、6x6 建表网格、形状样式、内阴影/发光滤镜与对象级 AI 交互", async () => {
     const { mergeIncrementalPreviewDeck } = await import("./pptx/incrementalPreview");
@@ -4538,6 +4563,12 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
         onToggleNotes={() => {}}
       />,
     );
+    // 托盘默认折叠：固定/展开后「插入」栏的建表入口才挂载。
+    // 固定态在模块级跨用例保留，因此仅在未固定时点击。
+    const proRibbonPin = screen.getByTestId("pptx-ribbon-pin-btn");
+    if (proRibbonPin.getAttribute("aria-pressed") !== "true") {
+      fireEvent.click(proRibbonPin);
+    }
     fireEvent.click(screen.getByTestId("pptx-insert-table-trigger"));
     fireEvent.click(screen.getByTestId("pptx-table-grid-3x4"));
     expect(ribbonOps).toEqual(
@@ -4608,112 +4639,21 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
     cleanup();
   });
 
-  it("ED-BXLSX-FOUNDATION-01: xlsxEngine 单元格/公式外科 Patch（保留样式索引）与 SheetEditor 编辑保存闭环", async () => {
-    const JSZip = (await import("jszip")).default;
-    const docService = await import("../../services/docService");
-    const {
-      clearAllXlsxV2Sessions,
-      parseXlsxWorkbook,
-      patchXlsxPackageBytes,
-      xlsxCellOverrideKey,
-    } = await import("../../xlsxEngine");
+  it("ED-BXLSX-FOUNDATION-01: SheetEditor Canvas 宿主挂载与公式编辑栏", async () => {
+    const { clearAllXlsxV2Sessions } = await import("../../xlsxEngine");
     const { SheetEditor } = await import("./SheetEditor");
     const { getEditorHostDescriptor } = await import("./editorHostRegistry");
 
     expect(getEditorHostDescriptor("sheet").implemented).toBe(true);
 
-    const xmlDecl = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
-    const zip = new JSZip();
-    zip.file(
-      "xl/workbook.xml",
-      `${xmlDecl}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
-        '<sheets><sheet name="预算" sheetId="1" r:id="rId1"/><sheet name="汇总" sheetId="2" r:id="rId2"/></sheets></workbook>',
-    );
-    zip.file(
-      "xl/_rels/workbook.xml.rels",
-      `${xmlDecl}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
-        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>' +
-        "</Relationships>",
-    );
-    zip.file(
-      "xl/sharedStrings.xml",
-      `${xmlDecl}<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="1" uniqueCount="1"><si><t>项目</t></si></sst>`,
-    );
-    zip.file(
-      "xl/worksheets/sheet1.xml",
-      `${xmlDecl}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
-        '<row r="1"><c r="A1" t="s" s="3"><v>0</v></c><c r="B1" s="4"><v>100</v></c></row>' +
-        "</sheetData></worksheet>",
-    );
-    zip.file(
-      "xl/worksheets/sheet2.xml",
-      `${xmlDecl}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
-        '<row r="1"><c r="A1"><v>42</v></c></row>' +
-        "</sheetData></worksheet>",
-    );
-    zip.file("xl/styles.xml", "<styleSheet>keep-styles-verbatim</styleSheet>");
-    const baseBytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
-
-    // 1. 纯引擎层解析与外科 Patch：保留样式 s="4"、写回公式与新单元格、styles.xml 与 sheet2 原样透传
-    const wb = await parseXlsxWorkbook(baseBytes);
-    expect(wb.sheets).toHaveLength(2);
-    expect(wb.sheets[0]!.cells["A1"]?.value).toBe("项目");
-    expect(wb.sheets[0]!.cells["B1"]?.value).toBe("100");
-
-    const patchedBytes = await patchXlsxPackageBytes(baseBytes, wb, {
-      [xlsxCellOverrideKey("xl/worksheets/sheet1.xml", "B1")]: "250",
-      [xlsxCellOverrideKey("xl/worksheets/sheet1.xml", "C1")]: "=B1*2",
-    });
-    const outZip = await JSZip.loadAsync(patchedBytes);
-    const outSheet1 = await outZip.file("xl/worksheets/sheet1.xml")!.async("string");
-    expect(outSheet1).toContain('<c r="B1" s="4"><v>250</v></c>');
-    expect(outSheet1).toContain('<c r="C1"><f>B1*2</f></c>');
-    expect(await outZip.file("xl/styles.xml")!.async("string")).toBe("<styleSheet>keep-styles-verbatim</styleSheet>");
-
-    // 2. SheetEditor 组件：单活跃 <input> 底座 → 聚焦 B1 → 公式栏编辑 → 切工作表 → 点击保存经 edSessionAdapter 单飞调用 saveXlsxPackage
-    await import("../../services/edService");
+    // P2-2 后旧前端解析/补丁引擎已删除；此处只验证 Canvas 宿主契约。
+    render(<SheetEditor path="budget.draft.xlsx" />);
+    const host = await screen.findByTestId("sheet-editor");
+    expect(host.querySelector("canvas")).toBeTruthy();
+    expect(screen.getByLabelText("公式与单元格编辑栏")).toBeTruthy();
+    expect(screen.queryByLabelText("单元格 B1")).toBeNull();
     clearAllXlsxV2Sessions();
-    const openSpy = vi.spyOn(docService, "openXlsxPackage").mockResolvedValue({
-      bytes: baseBytes,
-      baseline: "2001",
-      draftRelPath: null,
-    });
-    const saveSpy = vi.spyOn(docService, "saveXlsxPackage").mockResolvedValue({
-      baseline: "2002",
-    });
-    try {
-      render(<SheetEditor path="budget.draft.xlsx" />);
-      const b1Cell = await screen.findByLabelText("单元格 B1");
-      expect(b1Cell.textContent).toBe("100");
-      // 仅当前活跃单元格挂载 <input>（非活跃单元格渲染轻量 div，防止大表 DOM 膨胀）
-      expect(b1Cell.tagName).toBe("DIV");
-      fireEvent.focus(b1Cell);
-      const b1Input = screen.getByLabelText("单元格 B1") as HTMLInputElement;
-      expect(b1Input.tagName).toBe("INPUT");
-      expect(b1Input.value).toBe("100");
-      fireEvent.change(screen.getByLabelText("公式栏"), { target: { value: "360" } });
-      expect((screen.getByLabelText("单元格 B1") as HTMLInputElement).value).toBe("360");
-      expect(screen.getAllByText("未保存").length).toBeGreaterThanOrEqual(1);
-
-      fireEvent.click(screen.getByRole("tab", { name: "汇总" }));
-      const s2a1 = (await screen.findByLabelText("单元格 A1")) as HTMLInputElement;
-      expect(s2a1.value).toBe("42");
-
-      fireEvent.click(screen.getByTitle("保存 BXlsx 草稿 (⌘S)"));
-      await waitFor(() => {
-        expect(saveSpy).toHaveBeenCalledTimes(1);
-      });
-      expect(saveSpy.mock.calls[0]![0]).toBe("budget.draft.xlsx");
-      expect(saveSpy.mock.calls[0]![2]).toBe("2001");
-      const savedZip = await JSZip.loadAsync(saveSpy.mock.calls[0]![1]);
-      expect(await savedZip.file("xl/worksheets/sheet1.xml")!.async("string")).toContain('<c r="B1" s="4"><v>360</v></c>');
-    } finally {
-      openSpy.mockRestore();
-      saveSpy.mockRestore();
-      clearAllXlsxV2Sessions();
-      cleanup();
-    }
+    cleanup();
   });
 });
 
@@ -4979,8 +4919,12 @@ describe("EditorToolbar & watermark · 水印样式编辑与 VML 双向解析", 
       />,
     );
 
-    // 展开 PPTX 工具栏托盘，在开始栏切换选中文本框为中文竖排（eaVert），同时互换 cx/cy
-    fireEvent.click(screen.getByTestId("pptx-ribbon-pin-btn"));
+    // 展开 PPTX 工具栏托盘，在开始栏切换选中文本框为中文竖排（eaVert），同时互换 cx/cy。
+    // 固定态在模块级跨用例保留，未固定时才点击，避免把已展开的托盘收起。
+    const textDirRibbonPin = screen.getByTestId("pptx-ribbon-pin-btn");
+    if (textDirRibbonPin.getAttribute("aria-pressed") !== "true") {
+      fireEvent.click(textDirRibbonPin);
+    }
     fireEvent.click(screen.getByTestId("pptx-text-direction-eaVert"));
     expect(onCommitOps).toHaveBeenCalledWith([
       { kind: "set_text_style", target: slideObj.refId, textDirection: "eaVert" },
@@ -5038,5 +4982,701 @@ describe("EditorToolbar & watermark · 水印样式编辑与 VML 双向解析", 
         textDirection: "vert270",
       }),
     ]);
+  });
+});
+
+describe("PPTX 画布框选交互（B8）", () => {
+  it("空白处按下即进入框选并命中相交对象", async () => {
+    const { SlideCanvasStage } = await import("./pptx/SlideCanvasStage");
+    const { objectKey } = await import("./pptx/types");
+    const slidePart = "ppt/slides/slide1.xml";
+    const slideSize = { cx: 12192000, cy: 6858000 };
+    const displaySlide = {
+      path: slidePart,
+      originalXml: "",
+      bodyPrefix: "",
+      bodySuffix: "",
+      elements: [],
+    };
+    const projSlide = {
+      slideIndex: 1,
+      slidePart,
+      title: "第 1 页",
+      notesText: "",
+      objects: [
+        {
+          refId: { slidePart, shapeId: "2", creationId: undefined, groupPath: [], kind: "title" },
+          name: "标题 1",
+          x: 100000,
+          y: 100000,
+          cx: 2000000,
+          cy: 1000000,
+          rot: 0,
+          text: "标题",
+          textDirection: null,
+          capabilities: ["move_resize", "delete", "edit_text"],
+          objectHash: "h1",
+        },
+        {
+          refId: { slidePart, shapeId: "3", creationId: undefined, groupPath: [], kind: "textbox" },
+          name: "TextBox 3",
+          x: 4000000,
+          y: 4000000,
+          cx: 1000000,
+          cy: 1000000,
+          rot: 0,
+          text: null,
+          textDirection: null,
+          capabilities: ["move_resize", "delete"],
+          objectHash: "h2",
+        },
+      ],
+    };
+    const onSelectKey = vi.fn();
+    const { container } = render(
+      <SlideCanvasStage
+        displaySlide={displaySlide as never}
+        activeProjSlide={projSlide as never}
+        slideSize={slideSize}
+        mediaUrls={{}}
+        mainScale={1}
+        selectedKey={null}
+        onSelectKey={onSelectKey}
+        onCommitOps={() => {}}
+      />,
+    );
+    const stage = container.querySelector<HTMLElement>('[data-testid="pptx-canvas-stage"]');
+    expect(stage).toBeTruthy();
+    // 交互遮罩层覆盖整个舞台：空白区按下的 target 是该层而非 stage 本身（B8 回归点）
+    const overlay = Array.from(stage!.children).find(
+      (el) =>
+        (el as HTMLElement).style.position === "absolute" &&
+        (el as HTMLElement).style.inset === "0",
+    ) as HTMLElement | undefined;
+    expect(overlay).toBeTruthy();
+
+    fireEvent.mouseDown(overlay!, { clientX: 10, clientY: 10 });
+    expect(container.querySelector('[data-testid="pptx-marquee-box"]')).toBeTruthy();
+    fireEvent.mouseMove(window, { clientX: 200, clientY: 200 });
+    fireEvent.mouseUp(window);
+    expect(onSelectKey).toHaveBeenCalledWith(objectKey(projSlide.objects[0] as never));
+    cleanup();
+  });
+});
+
+describe("ED-PPTX-BATCH2-01: 投影回显与同步栅栏", () => {
+  it("Ribbon 随选中对象切换同步字号、表格标志与隐藏页（不再保留本地假状态）", async () => {
+    const { PptxRibbon } = await import("./pptx/PptxRibbon");
+    const slidePart = "ppt/slides/slide1.xml";
+    const baseObj = {
+      refId: { slidePart, shapeId: "2", creationId: undefined, groupPath: [], kind: "textbox" },
+      name: "TextBox 2",
+      x: 914400,
+      y: 914400,
+      cx: 2000000,
+      cy: 1000000,
+      rot: 0,
+      text: "示例",
+      textDirection: null as null,
+      capabilities: ["move_resize", "delete", "edit_text"],
+      objectHash: "h-a",
+    };
+    const slide = {
+      slideIndex: 0,
+      slidePart,
+      title: "第 1 页",
+      notesText: "",
+      hidden: false,
+      transition: null as string | null,
+      objects: [baseObj],
+    };
+    const noop = () => undefined;
+    const renderRibbon = (props: {
+      activeTab: "home" | "table_design" | "slideshow";
+      selectedObj: typeof baseObj & {
+        fontSizePt?: number;
+        tableFlags?: { firstRow: boolean; bandRow: boolean };
+      };
+      activeProjSlide: typeof slide;
+    }) => (
+      <PptxRibbon
+        fileName="deck.draft.pptx"
+        activeTab={props.activeTab}
+        onSelectTab={noop}
+        contextTab={props.activeTab === "home" ? null : null}
+        isDirty={false}
+        saving={false}
+        undoDepth={0}
+        redoDepth={0}
+        slideIndex={0}
+        slideCount={1}
+        activeProjSlide={props.activeProjSlide}
+        selectedObj={props.selectedObj as never}
+        zoom={1}
+        leftRailMode="thumbnails"
+        rightDrawerMode="properties"
+        notesOpen={false}
+        pendingReviewCount={0}
+        onSave={noop}
+        onUndo={noop}
+        onRedo={noop}
+        onCommitOps={noop}
+        onMoveSlide={noop}
+        onClearSelection={noop}
+        onStartSlideshow={noop}
+        onZoomChange={noop}
+        onLeftRailModeChange={noop}
+        onRightDrawerModeChange={noop}
+        onToggleNotes={noop}
+      />
+    );
+
+    const { rerender, unmount } = render(
+      renderRibbon({
+        activeTab: "home",
+        selectedObj: { ...baseObj, fontSizePt: 24 },
+        activeProjSlide: slide,
+      }),
+    );
+    const pin = screen.getByTestId("pptx-ribbon-pin-btn");
+    if (pin.getAttribute("aria-pressed") !== "true") fireEvent.click(pin);
+
+    await waitFor(() => {
+      expect((screen.getByTestId("pptx-style-fontsize-select") as HTMLInputElement).value).toBe("24");
+    });
+    rerender(
+      renderRibbon({
+        activeTab: "home",
+        selectedObj: { ...baseObj, fontSizePt: 32 },
+        activeProjSlide: slide,
+      }),
+    );
+    await waitFor(() => {
+      expect((screen.getByTestId("pptx-style-fontsize-select") as HTMLInputElement).value).toBe("32");
+    });
+
+    const tableObj = {
+      ...baseObj,
+      tableFlags: { firstRow: false, bandRow: true },
+      capabilities: ["move_resize", "delete", "edit_table_cell"],
+    };
+    rerender(
+      renderRibbon({
+        activeTab: "table_design",
+        selectedObj: tableObj,
+        activeProjSlide: { ...slide, objects: [tableObj] },
+      }),
+    );
+    expect(screen.getByTestId("pptx-table-first-row-btn").getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+    expect(screen.getByTestId("pptx-table-band-row-btn").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    rerender(
+      renderRibbon({
+        activeTab: "table_design",
+        selectedObj: { ...tableObj, tableFlags: { firstRow: true, bandRow: false } },
+        activeProjSlide: slide,
+      }),
+    );
+    expect(screen.getByTestId("pptx-table-first-row-btn").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+
+    rerender(
+      renderRibbon({
+        activeTab: "slideshow",
+        selectedObj: baseObj,
+        activeProjSlide: { ...slide, hidden: true },
+      }),
+    );
+    expect(screen.getByTestId("pptx-hide-slide-btn").getAttribute("aria-pressed")).toBe("true");
+    rerender(
+      renderRibbon({
+        activeTab: "slideshow",
+        selectedObj: baseObj,
+        activeProjSlide: { ...slide, hidden: false },
+      }),
+    );
+    expect(screen.getByTestId("pptx-hide-slide-btn").getAttribute("aria-pressed")).toBe("false");
+    unmount();
+  });
+
+  it("页序变化时拒绝增量快路径，顺序一致时命中；失效选区可被识别", async () => {
+    const { shouldUseFastPatch, isSelectionStale } = await import("./pptx/syncGuards");
+    const { objectKey } = await import("./pptx/types");
+    const projection = (parts: string[]) => ({
+      slideWidthEmu: 12192000,
+      slideHeightEmu: 6858000,
+      slides: parts.map((slidePart, idx) => ({
+        slideIndex: idx + 1,
+        slidePart,
+        title: `第 ${idx + 1} 页`,
+        notesText: "",
+        objects: [],
+      })),
+    });
+    const s1 = "ppt/slides/slide1.xml";
+    const s2 = "ppt/slides/slide2.xml";
+
+    expect(
+      shouldUseFastPatch({
+        hasArchive: true,
+        affectedSlideParts: [s1, s2],
+        prevSlidePaths: [s1, s2],
+        nextProjection: projection([s2, s1]),
+      }),
+    ).toBe(false);
+    expect(
+      shouldUseFastPatch({
+        hasArchive: true,
+        affectedSlideParts: [s1],
+        prevSlidePaths: [s1, s2],
+        nextProjection: projection([s1, s2]),
+      }),
+    ).toBe(true);
+    expect(
+      shouldUseFastPatch({
+        hasArchive: true,
+        affectedSlideParts: ["ppt/presentation.xml"],
+        prevSlidePaths: [s1],
+        nextProjection: projection([s1]),
+      }),
+    ).toBe(false);
+    expect(
+      shouldUseFastPatch({
+        hasArchive: false,
+        affectedSlideParts: [s1],
+        prevSlidePaths: [s1],
+        nextProjection: projection([s1]),
+      }),
+    ).toBe(false);
+
+    const obj = {
+      refId: { slidePart: s1, shapeId: "2", creationId: undefined, groupPath: [], kind: "shape" },
+      name: "Shape",
+      x: 0,
+      y: 0,
+      cx: 1,
+      cy: 1,
+      rot: 0,
+      text: null,
+      textDirection: null,
+      capabilities: [],
+      objectHash: "h",
+    };
+    expect(isSelectionStale([obj as never], objectKey(obj as never))).toBe(false);
+    expect(isSelectionStale([], objectKey(obj as never))).toBe(true);
+    expect(isSelectionStale([obj as never], null)).toBe(false);
+  });
+});
+
+describe("ED-PPTX-BATCH3-01: Markdown 大纲解析", () => {
+  it("把 # 标题 + - 要点 转成 generate_outline_slides 并过滤空页", async () => {
+    const { parseOutlineMarkdown, buildOutlineSlidesOp } = await import("./pptx/outlineMarkdown");
+    const markdown = [
+      "# 封面",
+      "",
+      "# 项目背景",
+      "- 本地优先",
+      "- 改动先成为提案",
+      "",
+      "#", // 空标题页：过滤
+      "- 孤立的要点（无标题页）",
+      "",
+      "# 路线图",
+      "* 第一阶段",
+      "+ 第二阶段",
+      "补充说明段落",
+      "",
+    ].join("\n");
+    const pages = parseOutlineMarkdown(markdown);
+    expect(pages.map((p) => p.title)).toEqual(["封面", "项目背景", "路线图"]);
+    expect(pages[1]?.bullets).toEqual(["本地优先", "改动先成为提案"]);
+    expect(pages[2]?.bullets).toEqual(["第一阶段", "第二阶段", "补充说明段落"]);
+
+    const op = buildOutlineSlidesOp(pages, "ppt/slides/slide1.xml");
+    expect(op).toMatchObject({
+      kind: "generate_outline_slides",
+      insertAfterSlidePart: "ppt/slides/slide1.xml",
+    });
+    if (op?.kind === "generate_outline_slides") {
+      expect(op.slides).toHaveLength(3);
+      expect(op.slides[0]).toEqual({ title: "封面", bullets: [] });
+    }
+    expect(buildOutlineSlidesOp([])).toBeNull();
+    expect(parseOutlineMarkdown("")).toEqual([]);
+  });
+});
+
+describe("ED-PPTX-BATCH3-01: AI 入口与样式回显", () => {
+  it("Ribbon 加粗/斜体/下划线/对齐回显并支持 toggle", async () => {
+    const { PptxRibbon } = await import("./pptx/PptxRibbon");
+    const slidePart = "ppt/slides/slide1.xml";
+    const obj = {
+      refId: { slidePart, shapeId: "2", creationId: undefined, groupPath: [], kind: "textbox" },
+      name: "TextBox 2",
+      x: 0,
+      y: 0,
+      cx: 1000,
+      cy: 1000,
+      rot: 0,
+      text: "示例",
+      textDirection: null,
+      bold: true,
+      italic: false,
+      underline: true,
+      align: "ctr",
+      capabilities: ["move_resize", "delete", "edit_text"],
+      objectHash: "h",
+    };
+    const slide = {
+      slideIndex: 0,
+      slidePart,
+      title: "第 1 页",
+      notesText: "",
+      objects: [obj],
+    };
+    const onCommitOps = vi.fn();
+    const noop = () => undefined;
+    const { unmount } = render(
+      <PptxRibbon
+        fileName="deck.draft.pptx"
+        activeTab="home"
+        onSelectTab={noop}
+        contextTab={null}
+        isDirty={false}
+        saving={false}
+        undoDepth={0}
+        redoDepth={0}
+        slideIndex={0}
+        slideCount={1}
+        activeProjSlide={slide as never}
+        selectedObj={obj as never}
+        zoom={1}
+        leftRailMode="thumbnails"
+        rightDrawerMode="properties"
+        notesOpen={false}
+        pendingReviewCount={0}
+        onSave={noop}
+        onUndo={noop}
+        onRedo={noop}
+        onCommitOps={onCommitOps}
+        onMoveSlide={noop}
+        onClearSelection={noop}
+        onStartSlideshow={noop}
+        onZoomChange={noop}
+        onLeftRailModeChange={noop}
+        onRightDrawerModeChange={noop}
+        onToggleNotes={noop}
+      />,
+    );
+    const pin = screen.getByTestId("pptx-ribbon-pin-btn");
+    if (pin.getAttribute("aria-pressed") !== "true") fireEvent.click(pin);
+
+    const bold = screen.getByTestId("pptx-style-bold-btn");
+    const italic = screen.getByTestId("pptx-style-italic-btn");
+    const underline = screen.getByTestId("pptx-style-underline-btn");
+    const alignCtr = screen.getByTestId("pptx-style-align-ctr-btn");
+    expect(bold.getAttribute("aria-pressed")).toBe("true");
+    expect(bold.className).toContain("active");
+    expect(italic.getAttribute("aria-pressed")).toBe("false");
+    expect(underline.getAttribute("aria-pressed")).toBe("true");
+    expect(alignCtr.getAttribute("aria-pressed")).toBe("true");
+    expect(alignCtr.className).toContain("active");
+
+    fireEvent.click(bold);
+    expect(onCommitOps).toHaveBeenCalledWith([
+      { kind: "set_text_style", target: obj.refId, bold: false },
+    ]);
+    fireEvent.click(italic);
+    expect(onCommitOps).toHaveBeenCalledWith([
+      { kind: "set_text_style", target: obj.refId, italic: true },
+    ]);
+    fireEvent.click(underline);
+    expect(onCommitOps).toHaveBeenCalledWith([
+      { kind: "set_text_style", target: obj.refId, underline: false },
+    ]);
+    unmount();
+  });
+
+  it("⌘K 浮窗：对象/当前页作用域、Esc 关闭与预设填充", async () => {
+    const { PptxInlineAiPopover, resolvePptxAiScope, PPTX_AI_PRESETS } = await import(
+      "./pptx/PptxInlineAiPopover"
+    );
+    const slidePart = "ppt/slides/slide1.xml";
+    const obj = {
+      refId: { slidePart, shapeId: "2", creationId: undefined, groupPath: [], kind: "textbox" },
+      name: "TextBox 2",
+      x: 1,
+      y: 2,
+      cx: 3,
+      cy: 4,
+      rot: 0,
+      text: "示例",
+      textDirection: null,
+      capabilities: ["edit_text"],
+      objectHash: "h",
+    };
+    const slide = {
+      slideIndex: 2,
+      slidePart,
+      title: "第二页",
+      notesText: "",
+      objects: [obj],
+    };
+    const objectScope = resolvePptxAiScope(obj as never, slide as never);
+    expect(objectScope?.kind).toBe("object");
+    const slideScope = resolvePptxAiScope(null, slide as never);
+    expect(slideScope?.kind).toBe("slide");
+    expect(resolvePptxAiScope(null, null)).toBeNull();
+
+    const onClose = vi.fn();
+    const onSubmit = vi.fn();
+    const { unmount } = render(
+      <PptxInlineAiPopover
+        scope={slideScope!}
+        onSubmit={onSubmit}
+        onClose={onClose}
+      />,
+    );
+    expect(screen.getByTestId("pptx-ai-inline-scope").textContent).toContain("第 2 页");
+    const input = screen.getByTestId("pptx-ai-inline-input") as HTMLInputElement;
+    fireEvent.click(screen.getByTestId("pptx-ai-preset-concise"));
+    expect(input.value).toBe(PPTX_AI_PRESETS[0]!.instruction);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+
+    const { unmount: unmount2 } = render(
+      <PptxInlineAiPopover
+        scope={objectScope!}
+        onSubmit={onSubmit}
+        onClose={onClose}
+      />,
+    );
+    expect(screen.getByTestId("pptx-ai-inline-scope").textContent).toContain("TextBox 2");
+    const input2 = screen.getByTestId("pptx-ai-inline-input") as HTMLInputElement;
+    fireEvent.change(input2, { target: { value: "改成一句话" } });
+    fireEvent.keyDown(input2, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledWith("改成一句话");
+    unmount2();
+  });
+});
+
+describe("ED-PPTX-BATCH4-01: 投影回显与高级 UI 入口", () => {
+  const noop = () => undefined;
+  const slidePart = "ppt/slides/slide1.xml";
+  const makeObj = (patch: Record<string, unknown> = {}) => ({
+    refId: { slidePart, shapeId: "2", creationId: undefined, groupPath: [], kind: "shape" },
+    name: "矩形",
+    x: 0,
+    y: 0,
+    cx: 1000,
+    cy: 1000,
+    rot: 0,
+    text: "示例",
+    textDirection: null,
+    capabilities: ["move_resize", "delete", "edit_text"],
+    objectHash: "h",
+    ...patch,
+  });
+  const makeSlide = (patch: Record<string, unknown> = {}) => ({
+    slideIndex: 0,
+    slidePart,
+    title: "第 1 页",
+    notesText: "",
+    hidden: false,
+    transition: "fade",
+    transitionSpeed: "med",
+    backgroundHex: "#FFFFFF",
+    objects: [makeObj()],
+    ...patch,
+  });
+  const renderRibbon = (props: {
+    activeTab: "home" | "insert" | "design" | "transitions" | "table_design" | "shape_format";
+    selectedObj?: ReturnType<typeof makeObj> | null;
+    activeProjSlide?: ReturnType<typeof makeSlide>;
+    multiSelectedCount?: number;
+    canUngroup?: boolean;
+    onCommitOps?: (ops: unknown[]) => void;
+    onGroupObjects?: () => void;
+    onUngroupObjects?: () => void;
+    onOpenAiOutline?: () => void;
+  }) => {
+    return (
+      <PptxRibbon
+        fileName="deck.draft.pptx"
+        activeTab={props.activeTab}
+        onSelectTab={noop}
+        contextTab={null}
+        isDirty={false}
+        saving={false}
+        undoDepth={0}
+        redoDepth={0}
+        slideIndex={0}
+        slideCount={1}
+        activeProjSlide={(props.activeProjSlide ?? makeSlide()) as never}
+        selectedObj={(props.selectedObj ?? makeObj()) as never}
+        zoom={1}
+        leftRailMode="thumbnails"
+        rightDrawerMode="properties"
+        notesOpen={false}
+        pendingReviewCount={0}
+        onSave={noop}
+        onUndo={noop}
+        onRedo={noop}
+        onCommitOps={props.onCommitOps ?? noop}
+        onMoveSlide={noop}
+        onClearSelection={noop}
+        onStartSlideshow={noop}
+        onZoomChange={noop}
+        onLeftRailModeChange={noop}
+        onRightDrawerModeChange={noop}
+        onToggleNotes={noop}
+        multiSelectedCount={props.multiSelectedCount}
+        canUngroup={props.canUngroup}
+        onGroupObjects={props.onGroupObjects}
+        onUngroupObjects={props.onUngroupObjects}
+        onOpenAiOutline={props.onOpenAiOutline}
+      />
+    );
+  };
+
+  it("回显删除线、页面背景、描边宽度与切换速度", async () => {
+    const onCommitOps = vi.fn();
+    const obj = makeObj({ strikethrough: true, strokeWidthPt: 3.25 });
+    const slide = makeSlide({
+      backgroundHex: "#112233",
+      transitionSpeed: "fast",
+      objects: [obj],
+    });
+    const { rerender, unmount } = render(
+      renderRibbon({ activeTab: "home", selectedObj: obj, activeProjSlide: slide, onCommitOps }),
+    );
+    const pin = screen.getByTestId("pptx-ribbon-pin-btn");
+    if (pin.getAttribute("aria-pressed") !== "true") fireEvent.click(pin);
+    await waitFor(() => {
+      expect(screen.getByTestId("pptx-style-strike-btn").getAttribute("aria-pressed")).toBe("true");
+    });
+    fireEvent.click(screen.getByTestId("pptx-style-strike-btn"));
+    expect(onCommitOps).toHaveBeenCalledWith([
+      expect.objectContaining({ kind: "set_text_style", strikethrough: false }),
+    ]);
+
+    rerender(renderRibbon({ activeTab: "design", selectedObj: obj, activeProjSlide: slide }));
+    await waitFor(() => {
+      expect(screen.getByTestId("pptx-bg-color-input").getAttribute("data-color")).toBe("#112233");
+    });
+
+    rerender(renderRibbon({ activeTab: "shape_format", selectedObj: obj, activeProjSlide: slide }));
+    expect(screen.getByTestId("pptx-stroke-width-value").textContent).toContain("3.25pt");
+
+    rerender(renderRibbon({ activeTab: "transitions", selectedObj: obj, activeProjSlide: slide }));
+    await waitFor(() => {
+      expect(screen.getByTestId("pptx-transition-speed-fast").className).toContain("active");
+    });
+    unmount();
+  });
+
+  it("插入图表菜单触发 insert_chart，组合/解组按钮按多选与组状态显隐触发", async () => {
+    const onCommitOps = vi.fn();
+    const onGroupObjects = vi.fn();
+    const onUngroupObjects = vi.fn();
+    const { rerender, unmount } = render(
+      renderRibbon({
+        activeTab: "insert",
+        onCommitOps,
+        multiSelectedCount: 2,
+        canUngroup: false,
+        onGroupObjects,
+        onUngroupObjects,
+      }),
+    );
+    const pin = screen.getByTestId("pptx-ribbon-pin-btn");
+    if (pin.getAttribute("aria-pressed") !== "true") fireEvent.click(pin);
+    fireEvent.click(screen.getByTestId("pptx-insert-chart-bar"));
+    expect(onCommitOps).toHaveBeenCalledWith([
+      expect.objectContaining({
+        kind: "insert_chart",
+        chartKind: "bar",
+        categories: ["Q1", "Q2", "Q3", "Q4"],
+      }),
+    ]);
+
+    rerender(
+      renderRibbon({
+        activeTab: "home",
+        onCommitOps,
+        multiSelectedCount: 2,
+        canUngroup: false,
+        onGroupObjects,
+        onUngroupObjects,
+      }),
+    );
+    expect((screen.getByTestId("pptx-group-objects-btn") as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByTestId("pptx-group-objects-btn"));
+    expect(onGroupObjects).toHaveBeenCalledTimes(1);
+
+    rerender(
+      renderRibbon({
+        activeTab: "home",
+        onCommitOps,
+        multiSelectedCount: 1,
+        canUngroup: true,
+        onGroupObjects,
+        onUngroupObjects,
+      }),
+    );
+    expect((screen.getByTestId("pptx-group-objects-btn") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("pptx-ungroup-objects-btn") as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByTestId("pptx-ungroup-objects-btn"));
+    expect(onUngroupObjects).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it("表格上下文补齐合并/拆分/底纹/边框入口", async () => {
+    const onCommitOps = vi.fn();
+    const tableObj = makeObj({
+      refId: { slidePart, shapeId: "9", creationId: undefined, groupPath: [], kind: "table" },
+      capabilities: ["edit_table_cell", "move_resize", "delete"],
+      tableFlags: { firstRow: true, bandRow: true },
+    });
+    const tableSlide = makeSlide({ objects: [tableObj] });
+    const { unmount } = render(
+      renderRibbon({ activeTab: "table_design", selectedObj: tableObj, activeProjSlide: tableSlide, onCommitOps }),
+    );
+    const pin = screen.getByTestId("pptx-ribbon-pin-btn");
+    if (pin.getAttribute("aria-pressed") !== "true") fireEvent.click(pin);
+
+    fireEvent.change(screen.getByTestId("pptx-table-cell-fill"), { target: { value: "#AABBCC" } });
+    expect(onCommitOps).toHaveBeenCalledWith([
+      expect.objectContaining({
+        kind: "set_table_cell_style",
+        fillHex: "#aabbcc",
+        row: 0,
+        col: 0,
+      }),
+    ]);
+    fireEvent.change(screen.getByTestId("pptx-table-cell-border"), { target: { value: "#112233" } });
+    expect(onCommitOps).toHaveBeenCalledWith([
+      expect.objectContaining({
+        kind: "set_table_cell_style",
+        borderHex: "#112233",
+        borderWidthPt: 1,
+      }),
+    ]);
+    fireEvent.change(screen.getByTestId("pptx-table-merge-rows"), { target: { value: "2" } });
+    fireEvent.change(screen.getByTestId("pptx-table-merge-cols"), { target: { value: "3" } });
+    fireEvent.click(screen.getByTestId("pptx-table-merge-btn"));
+    expect(onCommitOps).toHaveBeenCalledWith([
+      expect.objectContaining({ kind: "merge_table_cells", rows: 2, cols: 3 }),
+    ]);
+    fireEvent.click(screen.getByTestId("pptx-table-split-btn"));
+    expect(onCommitOps).toHaveBeenCalledWith([
+      expect.objectContaining({ kind: "split_table_cells", row: 0, col: 0 }),
+    ]);
+    unmount();
   });
 });

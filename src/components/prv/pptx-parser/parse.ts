@@ -177,7 +177,14 @@ function uid(prefix: string): string {
  */
 export function parseSlide(input: SlideParseInput): Slide {
   const { slideXml, path, layoutPath, masterPath, ctx } = input
-  const scan = scanSlide(slideXml)
+  // A single malformed shape must never take down the whole deck preview: the scan and every
+  // per-shape parse are isolated, and failures degrade to a silent passthrough placeholder (B7).
+  let scan: ReturnType<typeof scanSlide>
+  try {
+    scan = scanSlide(slideXml)
+  } catch {
+    scan = { elements: [] } as unknown as ReturnType<typeof scanSlide>
+  }
 
   // Parse each shape's XML fragment with fast-xml-parser (independent parses, naturally aligned with scan order)
   const elements: SlideElement[] = []
@@ -189,8 +196,18 @@ export function parseSlide(input: SlideParseInput): Slide {
       range: [sp.start, sp.end],
       ...(sp.gapAfter ? { gapAfter: sp.gapAfter } : {}),
     }
-    const el = parseShapeFragment(sp, fragXml, anchor, ctx)
-    if (el) elements.push(el)
+    try {
+      const el = parseShapeFragment(sp, fragXml, anchor, ctx)
+      if (el) elements.push(el)
+    } catch {
+      try {
+        const silent = passthrough(anchor, 'unknown', {})
+        silent.noChip = true
+        elements.push(silent)
+      } catch {
+        // Even the placeholder failed (e.g. invalid offsets): skip the shape, keep the deck.
+      }
+    }
   })
 
   // Background: the slide's own <p:bg> wins, otherwise inherit layout→master (read-only).

@@ -45,6 +45,64 @@ static PPTX_TURNS: OnceLock<Mutex<HashMap<(String, String, String), TurnAggregat
 const BPPTX_CAPABILITY_MANIFEST_JSON: &str =
     include_str!("../../resources/bpptx-agent-capabilities.json");
 
+/// One projection object → JSON. Shared by `doc.pptx_agent_read` and the `read_doc`
+/// tool so the two agent surfaces can never drift again (textDirection + read-only style
+/// echoes are part of the contract now).
+fn projection_object_json(
+    o: &crate::doc::pptx_session::SlideObjectProjection,
+) -> serde_json::Value {
+    serde_json::json!({
+        "refId": {
+            "slidePart": o.ref_id.slide_part,
+            "shapeId": o.ref_id.shape_id,
+            "creationId": o.ref_id.creation_id,
+            "groupPath": o.ref_id.group_path,
+            "kind": o.ref_id.kind,
+        },
+        "name": o.name,
+        "x": o.x,
+        "y": o.y,
+        "cx": o.cx,
+        "cy": o.cy,
+        "rot": o.rot,
+        "text": o.text,
+        "textDirection": o.text_direction,
+        "fontSizePt": o.font_size_pt,
+        "fontFamily": o.font_family,
+        "colorHex": o.color_hex,
+        "bold": o.bold,
+        "italic": o.italic,
+        "underline": o.underline,
+        "strikethrough": o.strikethrough,
+        "align": o.align,
+        "fillHex": o.fill_hex,
+        "strokeHex": o.stroke_hex,
+        "strokeWidthPt": o.stroke_width_pt,
+        "tableFlags": o.table_flags.as_ref().map(|flags| serde_json::json!({
+            "firstRow": flags.first_row,
+            "bandRow": flags.band_row,
+        })),
+        "capabilities": o.capabilities,
+        "objectHash": o.object_hash,
+    })
+}
+
+fn projection_slide_json(
+    s: &crate::doc::pptx_session::SlideProjection,
+) -> serde_json::Value {
+    serde_json::json!({
+        "slideIndex": s.slide_index,
+        "slidePart": s.slide_part,
+        "title": s.title,
+        "notesText": s.notes_text,
+        "hidden": s.hidden,
+        "transition": s.transition,
+        "transitionSpeed": s.transition_speed,
+        "backgroundHex": s.background_hex,
+        "objects": s.objects.iter().map(projection_object_json).collect::<Vec<_>>(),
+    })
+}
+
 fn pptx_turns() -> &'static Mutex<HashMap<(String, String, String), TurnAggregate>> {
     PPTX_TURNS.get_or_init(|| Mutex::new(HashMap::new()))
 }
@@ -71,7 +129,11 @@ fn extract_op_targets(ops: &[PptxOpDto]) -> (BTreeSet<(String, String)>, BTreeSe
             | PptxOpDto::DeleteTableCol { target, .. }
             | PptxOpDto::SetTableStyleFlags { target, .. }
             | PptxOpDto::ReplacePicture { target, .. }
-            | PptxOpDto::SetObjectAnimation { target, .. } => {
+            | PptxOpDto::SetObjectAnimation { target, .. }
+            | PptxOpDto::UngroupObjects { target }
+            | PptxOpDto::MergeTableCells { target, .. }
+            | PptxOpDto::SplitTableCells { target, .. }
+            | PptxOpDto::SetTableCellStyle { target, .. } => {
                 obj_targets.insert((target.slide_part.clone(), target.shape_id.clone()));
                 slide_targets.insert(target.slide_part.clone());
             }
@@ -82,7 +144,9 @@ fn extract_op_targets(ops: &[PptxOpDto]) -> (BTreeSet<(String, String)>, BTreeSe
             | PptxOpDto::SetSlideNotes { slide_part, .. }
             | PptxOpDto::SetSlideBackground { slide_part, .. }
             | PptxOpDto::SetSlideTransition { slide_part, .. }
-            | PptxOpDto::SetSlideHidden { slide_part, .. } => {
+            | PptxOpDto::SetSlideHidden { slide_part, .. }
+            | PptxOpDto::GroupObjects { slide_part, .. }
+            | PptxOpDto::InsertChart { slide_part, .. } => {
                 slide_targets.insert(slide_part.clone());
             }
             PptxOpDto::AddSlide { .. }
@@ -245,46 +309,21 @@ pub(crate) fn route_pptx_agent_read(
                 .is_none_or(|p| s.slide_part == p)
                 && filter_slide_index.is_none_or(|idx| s.slide_index == idx)
         })
-        .map(|s| {
-            let objects: Vec<serde_json::Value> = s
-                .objects
-                .iter()
-                .map(|o| {
-                    serde_json::json!({
-                        "refId": {
-                            "slidePart": o.ref_id.slide_part,
-                            "shapeId": o.ref_id.shape_id,
-                            "creationId": o.ref_id.creation_id,
-                            "groupPath": o.ref_id.group_path,
-                            "kind": o.ref_id.kind,
-                        },
-                        "name": o.name,
-                        "x": o.x,
-                        "y": o.y,
-                        "cx": o.cx,
-                        "cy": o.cy,
-                        "rot": o.rot,
-                        "text": o.text,
-                        "capabilities": o.capabilities,
-                        "objectHash": o.object_hash,
-                    })
-                })
-                .collect();
-            serde_json::json!({
-                "slideIndex": s.slide_index,
-                "slidePart": s.slide_part,
-                "title": s.title,
-                "notesText": s.notes_text,
-                "objects": objects,
-            })
-        })
+        .map(projection_slide_json)
         .collect();
 
+    let manifest: serde_json::Value =
+        serde_json::from_str(BPPTX_CAPABILITY_MANIFEST_JSON).unwrap_or(serde_json::Value::Null);
     Ok(serde_json::json!({
         "relPath": rel_path,
+        "rel_path": rel_path,
+        "format": "pptx",
         "source": source,
         "revision": revision,
         "baseSha256": base_sha256,
+        "version_hash": base_sha256,
+        "complete": filter_slide_part.is_none() && filter_slide_index.is_none(),
+        "capabilitiesManifest": manifest,
         "slideWidthEmu": proj.slide_width_emu,
         "slideHeightEmu": proj.slide_height_emu,
         "slideCount": proj.slides.len(),
@@ -1246,54 +1285,24 @@ pub(crate) fn read_pptx_for_ag(
         .slides
         .iter()
         .filter(|s| filter_slide_index.is_none_or(|idx| s.slide_index == idx))
-        .map(|s| {
-            let objects: Vec<serde_json::Value> = s
-                .objects
-                .iter()
-                .map(|o| {
-                    serde_json::json!({
-                        "refId": {
-                            "slidePart": o.ref_id.slide_part,
-                            "shapeId": o.ref_id.shape_id,
-                            "creationId": o.ref_id.creation_id,
-                            "groupPath": o.ref_id.group_path,
-                            "kind": o.ref_id.kind,
-                        },
-                        "name": o.name,
-                        "x": o.x,
-                        "y": o.y,
-                        "cx": o.cx,
-                        "cy": o.cy,
-                        "rot": o.rot,
-                        "text": o.text,
-                        "capabilities": o.capabilities,
-                        "objectHash": o.object_hash,
-                    })
-                })
-                .collect();
-            serde_json::json!({
-                "slideIndex": s.slide_index,
-                "slidePart": s.slide_part,
-                "title": s.title,
-                "notesText": s.notes_text,
-                "objects": objects,
-            })
-        })
+        .map(projection_slide_json)
         .collect();
 
     let manifest: serde_json::Value =
         serde_json::from_str(BPPTX_CAPABILITY_MANIFEST_JSON).unwrap_or(serde_json::Value::Null);
     Ok(serde_json::json!({
+        "relPath": rel_path,
         "rel_path": rel_path,
         "format": "pptx",
         "source": source,
         "revision": revision,
+        "baseSha256": version_hash,
         "version_hash": version_hash,
+        "complete": filter_slide_index.is_none(),
+        "capabilitiesManifest": manifest,
         "slideWidthEmu": proj.slide_width_emu,
         "slideHeightEmu": proj.slide_height_emu,
         "slideCount": proj.slides.len(),
-        "complete": filter_slide_index.is_none(),
-        "capabilitiesManifest": manifest,
         "slides": slides,
     })
     .to_string())
@@ -1920,7 +1929,7 @@ mod tests {
         assert_eq!(live_read["slides"].as_array().unwrap().len(), 3);
         let ag_read_str = read_pptx_for_ag(&dir, "w8.draft.pptx", &serde_json::json!({})).unwrap();
         let ag_read: serde_json::Value = serde_json::from_str(&ag_read_str).unwrap();
-        assert_eq!(ag_read["capabilitiesManifest"]["version"].as_str(), Some("2.0.0"));
+        assert_eq!(ag_read["capabilitiesManifest"]["version"].as_str(), Some("2.1.0"));
 
         // Rejecting the single card cleanly rolls back to the original 1-slide deck
         route_pptx_agent_resolve_card(
@@ -1941,4 +1950,60 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn agent_projection_json_serializes_batch4_style_fields() {
+        let mut session = crate::doc::pptx_session::Session::create_blank().unwrap();
+        let title = session.project().unwrap().slides[0].objects[0]
+            .ref_id
+            .clone();
+        session
+            .apply_ops(
+                0,
+                &[
+                    crate::doc::pptx_session::PptxOp::SetTextStyle {
+                        target: title.clone(),
+                        font_size_pt: None,
+                        font_family: None,
+                        color_hex: None,
+                        bold: None,
+                        italic: None,
+                        underline: None,
+                        strikethrough: Some(true),
+                        align: None,
+                        bullet: None,
+                        line_spacing: None,
+                        vertical_align: None,
+                        text_direction: Some("eaVert".into()),
+                    },
+                    crate::doc::pptx_session::PptxOp::SetShapeStyle {
+                        target: title,
+                        fill_hex: None,
+                        no_fill: None,
+                        stroke_hex: Some("#112233".into()),
+                        stroke_width_pt: Some(2.5),
+                    },
+                    crate::doc::pptx_session::PptxOp::SetSlideBackground {
+                        slide_part: "ppt/slides/slide1.xml".into(),
+                        color_hex: Some("#112233".into()),
+                    },
+                    crate::doc::pptx_session::PptxOp::SetSlideTransition {
+                        slide_part: "ppt/slides/slide1.xml".into(),
+                        effect: "fade".into(),
+                        speed: Some("fast".into()),
+                    },
+                ],
+            )
+            .unwrap();
+        let proj = session.project().unwrap();
+        let obj = projection_object_json(&proj.slides[0].objects[0]);
+        let slide = projection_slide_json(&proj.slides[0]);
+        assert_eq!(obj["strikethrough"], serde_json::json!(true));
+        assert_eq!(obj["strokeWidthPt"], serde_json::json!(2.5));
+        assert_eq!(obj["textDirection"], serde_json::json!("eaVert"));
+        assert_eq!(slide["backgroundHex"], serde_json::json!("#112233"));
+        assert_eq!(slide["transitionSpeed"], serde_json::json!("fast"));
+        assert_eq!(slide["hidden"], serde_json::json!(false));
+        assert!(slide["objects"][0].get("fillHex").is_some());
+    }
+
 }

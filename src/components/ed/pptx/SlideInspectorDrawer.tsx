@@ -16,6 +16,8 @@ function TableCellQuickEditor({
   const [row, setRow] = useState(0);
   const [col, setCol] = useState(0);
   const [text, setText] = useState("");
+  const [mergeRows, setMergeRows] = useState(2);
+  const [mergeCols, setMergeCols] = useState(1);
   return (
     <div
       data-testid={`pptx-table-editor-${obj.refId.shapeId}`}
@@ -107,6 +109,119 @@ function TableCellQuickEditor({
           }
         >
           删行
+        </button>
+      </div>
+      <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
+        <label style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "11px" }}>
+          底纹
+          <input
+            type="color"
+            aria-label="单元格底纹"
+            data-testid={`pptx-inspector-cell-fill-${obj.refId.shapeId}`}
+            defaultValue="#FFFFFF"
+            onChange={(e) =>
+              onCommit({
+                kind: "set_table_cell_style",
+                target: obj.refId,
+                row,
+                col,
+                fillHex: e.target.value,
+              })
+            }
+            style={{ width: "26px", height: "22px", padding: 0, border: "none", background: "transparent" }}
+          />
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "11px" }}>
+          边框
+          <input
+            type="color"
+            aria-label="单元格边框色"
+            data-testid={`pptx-inspector-cell-border-${obj.refId.shapeId}`}
+            defaultValue="#CBD5E1"
+            onChange={(e) =>
+              onCommit({
+                kind: "set_table_cell_style",
+                target: obj.refId,
+                row,
+                col,
+                borderHex: e.target.value,
+                borderWidthPt: 1,
+              })
+            }
+            style={{ width: "26px", height: "22px", padding: 0, border: "none", background: "transparent" }}
+          />
+        </label>
+        <button
+          type="button"
+          className="ed-tb-btn"
+          data-testid={`pptx-inspector-no-border-${obj.refId.shapeId}`}
+          onClick={() =>
+            onCommit({
+              kind: "set_table_cell_style",
+              target: obj.refId,
+              row,
+              col,
+              borderHex: "#FFFFFF",
+              borderWidthPt: 1,
+            })
+          }
+        >
+          无边框
+        </button>
+      </div>
+      <div style={{ display: "flex", gap: "4px", alignItems: "center", flexWrap: "wrap", fontSize: "11px" }}>
+        <input
+          aria-label="合并行数"
+          data-testid={`pptx-inspector-merge-rows-${obj.refId.shapeId}`}
+          type="number"
+          min={1}
+          max={20}
+          value={mergeRows}
+          onChange={(e) => setMergeRows(Math.max(1, Number(e.target.value) || 1))}
+          style={{ width: "42px", padding: "2px 4px" }}
+        />
+        <span>×</span>
+        <input
+          aria-label="合并列数"
+          data-testid={`pptx-inspector-merge-cols-${obj.refId.shapeId}`}
+          type="number"
+          min={1}
+          max={20}
+          value={mergeCols}
+          onChange={(e) => setMergeCols(Math.max(1, Number(e.target.value) || 1))}
+          style={{ width: "42px", padding: "2px 4px" }}
+        />
+        <button
+          type="button"
+          className="ed-tb-btn"
+          data-testid={`pptx-inspector-merge-${obj.refId.shapeId}`}
+          onClick={() =>
+            onCommit({
+              kind: "merge_table_cells",
+              target: obj.refId,
+              row,
+              col,
+              rows: mergeRows,
+              cols: mergeCols,
+            })
+          }
+        >
+          合并
+        </button>
+        <button
+          type="button"
+          className="ed-tb-btn"
+          data-testid={`pptx-inspector-split-${obj.refId.shapeId}`}
+          onClick={() =>
+            onCommit({
+              kind: "split_table_cells",
+              target: obj.refId,
+              row,
+              col,
+            })
+          }
+        >
+          拆分
         </button>
       </div>
     </div>
@@ -236,7 +351,6 @@ export function SlideInspectorDrawer({
   mode,
   onModeChange,
   activeProjSlide,
-  revision,
   selectedKey,
   onSelectKey,
   onCommitOps,
@@ -244,7 +358,6 @@ export function SlideInspectorDrawer({
   mode: PptxRightDrawerMode;
   onModeChange: (mode: PptxRightDrawerMode) => void;
   activeProjSlide: SlideProjection | null;
-  revision: number;
   selectedKey: string | null;
   onSelectKey: (key: string | null) => void;
   onCommitOps: (ops: PptxOp[]) => void;
@@ -486,7 +599,8 @@ export function SlideInspectorDrawer({
                       aria-label={`编辑 ${label}`}
                       rows={Math.max(2, Math.min(8, (obj.text ?? "").split("\n").length + 1))}
                       defaultValue={obj.text ?? ""}
-                      key={`${key}-${revision}`}
+                      // 只在对象变化时重建输入框；外部 revision 变化不得打断正在输入的文字。
+                      key={key}
                       onFocus={() => onSelectKey(key)}
                       onBlur={(e) => {
                         if (e.target.value !== (obj.text ?? "")) {

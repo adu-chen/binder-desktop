@@ -64,6 +64,22 @@ impl From<SlideObjectRefDto> for SlideObjectRef {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+struct TableStyleFlagsDto {
+    first_row: bool,
+    band_row: bool,
+}
+
+impl From<crate::doc::pptx_session::TableStyleFlags> for TableStyleFlagsDto {
+    fn from(flags: crate::doc::pptx_session::TableStyleFlags) -> Self {
+        Self {
+            first_row: flags.first_row,
+            band_row: flags.band_row,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct SlideObjectProjectionDto {
     ref_id: SlideObjectRefDto,
     name: String,
@@ -74,6 +90,18 @@ struct SlideObjectProjectionDto {
     rot: i64,
     text: Option<String>,
     text_direction: Option<String>,
+    font_size_pt: Option<f32>,
+    font_family: Option<String>,
+    color_hex: Option<String>,
+    bold: Option<bool>,
+    italic: Option<bool>,
+    underline: Option<bool>,
+    strikethrough: Option<bool>,
+    align: Option<String>,
+    fill_hex: Option<String>,
+    stroke_hex: Option<String>,
+    stroke_width_pt: Option<f64>,
+    table_flags: Option<TableStyleFlagsDto>,
     capabilities: Vec<String>,
     object_hash: String,
 }
@@ -90,6 +118,18 @@ impl From<SlideObjectProjection> for SlideObjectProjectionDto {
             rot: o.rot,
             text: o.text,
             text_direction: o.text_direction,
+            font_size_pt: o.font_size_pt,
+            font_family: o.font_family,
+            color_hex: o.color_hex,
+            bold: o.bold,
+            italic: o.italic,
+            underline: o.underline,
+            strikethrough: o.strikethrough,
+            align: o.align,
+            fill_hex: o.fill_hex,
+            stroke_hex: o.stroke_hex,
+            stroke_width_pt: o.stroke_width_pt,
+            table_flags: o.table_flags.map(Into::into),
             capabilities: o.capabilities,
             object_hash: o.object_hash,
         }
@@ -103,6 +143,10 @@ struct SlideProjectionDto {
     slide_part: String,
     title: String,
     notes_text: String,
+    hidden: bool,
+    transition: Option<String>,
+    transition_speed: Option<String>,
+    background_hex: Option<String>,
     objects: Vec<SlideObjectProjectionDto>,
 }
 
@@ -113,6 +157,10 @@ impl From<SlideProjection> for SlideProjectionDto {
             slide_part: s.slide_part,
             title: s.title,
             notes_text: s.notes_text,
+            hidden: s.hidden,
+            transition: s.transition,
+            transition_speed: s.transition_speed,
+            background_hex: s.background_hex,
             objects: s.objects.into_iter().map(Into::into).collect(),
         }
     }
@@ -144,6 +192,13 @@ pub(crate) struct OutlineSlideSpecDto {
     pub bullets: Vec<String>,
     #[serde(default)]
     pub background_hex: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ChartSeriesSpecDto {
+    pub name: String,
+    pub values: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -380,6 +435,52 @@ pub(crate) enum PptxOpDto {
     SetObjectAnimation {
         target: SlideObjectRefDto,
         effect: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    GroupObjects {
+        slide_part: String,
+        targets: Vec<SlideObjectRefDto>,
+    },
+    #[serde(rename_all = "camelCase")]
+    UngroupObjects {
+        target: SlideObjectRefDto,
+    },
+    #[serde(rename_all = "camelCase")]
+    InsertChart {
+        slide_part: String,
+        chart_kind: String,
+        categories: Vec<String>,
+        series: Vec<ChartSeriesSpecDto>,
+        x: i64,
+        y: i64,
+        cx: i64,
+        cy: i64,
+    },
+    #[serde(rename_all = "camelCase")]
+    MergeTableCells {
+        target: SlideObjectRefDto,
+        row: usize,
+        col: usize,
+        rows: usize,
+        cols: usize,
+    },
+    #[serde(rename_all = "camelCase")]
+    SplitTableCells {
+        target: SlideObjectRefDto,
+        row: usize,
+        col: usize,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetTableCellStyle {
+        target: SlideObjectRefDto,
+        row: usize,
+        col: usize,
+        #[serde(default)]
+        fill_hex: Option<String>,
+        #[serde(default)]
+        border_hex: Option<String>,
+        #[serde(default)]
+        border_width_pt: Option<f32>,
     },
 }
 
@@ -826,6 +927,12 @@ pub(crate) fn resolve_dto_ops(
                         "webp"
                     } else if meta.contains("gif") {
                         "gif"
+                    } else if meta.contains("svg") {
+                        "svg"
+                    } else if meta.contains("x-emf") || meta.contains("emf") {
+                        "emf"
+                    } else if meta.contains("x-wmf") || meta.contains("wmf") {
+                        "wmf"
                     } else {
                         "png"
                     };
@@ -847,6 +954,76 @@ pub(crate) fn resolve_dto_ops(
             PptxOpDto::SetObjectAnimation { target, effect } => PptxOp::SetObjectAnimation {
                 target: target.into(),
                 effect,
+            },
+            PptxOpDto::GroupObjects {
+                slide_part,
+                targets,
+            } => PptxOp::GroupObjects {
+                slide_part,
+                targets: targets.into_iter().map(Into::into).collect(),
+            },
+            PptxOpDto::UngroupObjects { target } => PptxOp::UngroupObjects {
+                target: target.into(),
+            },
+            PptxOpDto::InsertChart {
+                slide_part,
+                chart_kind,
+                categories,
+                series,
+                x,
+                y,
+                cx,
+                cy,
+            } => PptxOp::InsertChart {
+                slide_part,
+                chart_kind,
+                categories,
+                series: series
+                    .into_iter()
+                    .map(|spec| crate::doc::pptx_session::ChartSeriesSpec {
+                        name: spec.name,
+                        values: spec.values,
+                    })
+                    .collect(),
+                x,
+                y,
+                cx,
+                cy,
+            },
+            PptxOpDto::MergeTableCells {
+                target,
+                row,
+                col,
+                rows,
+                cols,
+            } => PptxOp::MergeTableCells {
+                target: target.into(),
+                row,
+                col,
+                rows,
+                cols,
+            },
+            PptxOpDto::SplitTableCells { target, row, col } => {
+                PptxOp::SplitTableCells {
+                    target: target.into(),
+                    row,
+                    col,
+                }
+            }
+            PptxOpDto::SetTableCellStyle {
+                target,
+                row,
+                col,
+                fill_hex,
+                border_hex,
+                border_width_pt,
+            } => PptxOp::SetTableCellStyle {
+                target: target.into(),
+                row,
+                col,
+                fill_hex,
+                border_hex,
+                border_width_pt,
             },
         };
         out.push(op);

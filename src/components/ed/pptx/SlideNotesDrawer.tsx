@@ -3,13 +3,11 @@ import type { PptxOp, SlideProjection } from "../../../services/docServicePptx";
 export function SlideNotesDrawer({
   open,
   activeProjSlide,
-  revision,
   onToggle,
   onCommitOps,
 }: {
   open: boolean;
   activeProjSlide: SlideProjection | null;
-  revision: number;
   onToggle: () => void;
   onCommitOps: (ops: PptxOp[]) => void;
 }) {
@@ -60,7 +58,9 @@ export function SlideNotesDrawer({
             rows={3}
             placeholder="点击此处输入当前幻灯片的演讲者备注…"
             defaultValue={notesText}
-            key={`notes-${activeProjSlide.slidePart}-${revision}`}
+            // Reset only when the slide changes: a bumped revision (any committed op) must not
+            // discard notes the user is still typing (S7).
+            key={`notes-${activeProjSlide.slidePart}`}
             onBlur={(e) => {
               if (e.target.value !== notesText) {
                 onCommitOps([

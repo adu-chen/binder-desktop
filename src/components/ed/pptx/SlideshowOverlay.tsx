@@ -52,10 +52,48 @@ export function SlideshowOverlay({
   logicalWidth: number;
   slideIndex: number;
   initialPresenterMode?: boolean;
-  onPrev: () => void;
-  onNext: () => void;
+  onPrev?: () => void;
+  onNext?: () => void;
   onExit: () => void;
 }) {
+  // The overlay owns its own presentation cursor so exiting a show does not move the editor
+  // (S6). The initial value still follows the host's current slide, and controlled hosts may
+  // keep their own index in sync through the optional onPrev/onNext callbacks.
+  const [currentIndex, setCurrentIndex] = useState(() =>
+    Math.max(0, Math.min(slideIndex, Math.max(0, slides.length - 1))),
+  );
+  useEffect(() => {
+    setCurrentIndex(Math.max(0, Math.min(slideIndex, Math.max(0, slides.length - 1))));
+  }, [slideIndex, slides.length]);
+
+  const goPrev = () => {
+    setCurrentIndex((idx) => Math.max(0, idx - 1));
+    onPrev?.();
+  };
+  const goNext = () => {
+    setCurrentIndex((idx) => Math.min(Math.max(0, slides.length - 1), idx + 1));
+    onNext?.();
+  };
+
+  useEffect(() => {
+    const onSlideKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        onExit();
+      } else if (ev.key === "ArrowRight" || ev.key === " " || ev.key === "PageDown") {
+        ev.preventDefault();
+        setCurrentIndex((idx) => Math.min(Math.max(0, slides.length - 1), idx + 1));
+        onNext?.();
+      } else if (ev.key === "ArrowLeft" || ev.key === "PageUp") {
+        ev.preventDefault();
+        setCurrentIndex((idx) => Math.max(0, idx - 1));
+        onPrev?.();
+      }
+    };
+    window.addEventListener("keydown", onSlideKey);
+    return () => window.removeEventListener("keydown", onSlideKey);
+  }, [slides.length, onExit, onPrev, onNext]);
+
   const [presenterMode, setPresenterMode] = useState(initialPresenterMode);
   const [laserOn, setLaserOn] = useState(false);
   const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
@@ -63,9 +101,9 @@ export function SlideshowOverlay({
   const [timerPaused, setTimerPaused] = useState(false);
   const [notesFontSize, setNotesFontSize] = useState(14);
 
-  const slide = slides[slideIndex] ?? slides[0];
-  const nextSlide = slides[slideIndex + 1] ?? null;
-  const currentNotes = projSlides[slideIndex]?.notesText?.trim() || "本页无演讲者备注";
+  const slide = slides[currentIndex] ?? slides[0];
+  const nextSlide = slides[currentIndex + 1] ?? null;
+  const currentNotes = projSlides[currentIndex]?.notesText?.trim() || "本页无演讲者备注";
 
   useEffect(() => {
     if (timerPaused) return;
@@ -275,20 +313,20 @@ export function SlideshowOverlay({
       >
         <button
           type="button"
-          disabled={slideIndex <= 0}
-          style={slideIndex <= 0 ? DARK_BTN_DISABLED_STYLE : DARK_BTN_STYLE}
-          onClick={onPrev}
+          disabled={currentIndex <= 0}
+          style={currentIndex <= 0 ? DARK_BTN_DISABLED_STYLE : DARK_BTN_STYLE}
+          onClick={goPrev}
         >
           上一页
         </button>
         <span style={{ color: "#e2e8f0", fontWeight: 500 }}>
-          第 {slideIndex + 1} / {slides.length} 页
+          第 {currentIndex + 1} / {slides.length} 页
         </span>
         <button
           type="button"
-          disabled={slideIndex >= slides.length - 1}
-          style={slideIndex >= slides.length - 1 ? DARK_BTN_DISABLED_STYLE : DARK_BTN_STYLE}
-          onClick={onNext}
+          disabled={currentIndex >= slides.length - 1}
+          style={currentIndex >= slides.length - 1 ? DARK_BTN_DISABLED_STYLE : DARK_BTN_STYLE}
+          onClick={goNext}
         >
           下一页
         </button>

@@ -21,6 +21,7 @@ import {
   type PptxOp,
   type PptxReviewCard,
   type PptxSessionSnapshot,
+  type SlideObjectProjection,
 } from "../../services/docServicePptx";
 import {
   getPptxV2Session,
@@ -57,6 +58,13 @@ import { SlideshowOverlay } from "./pptx/SlideshowOverlay";
 import { ChartDataModal } from "./pptx/ChartDataModal";
 import { findMatchingSlideElement } from "./pptx/elementMatch";
 import { mergeIncrementalPreviewDeck } from "./pptx/incrementalPreview";
+import { startTurn } from "../../services/agService";
+import { PptxInlineAiPopover, resolvePptxAiScope, type PptxAiScope } from "./pptx/PptxInlineAiPopover";
+import { PptxAiOutlineDialog, type OutlineInsertPosition } from "./pptx/PptxAiOutlineDialog";
+import { buildInlineRewritePrompt, buildOutlineAiPrompt } from "./pptx/aiPrompts";
+import { buildOutlineSlidesOp, parseOutlineMarkdown } from "./pptx/outlineMarkdown";
+import { THEME_PRESETS } from "./pptx/PptxRibbon";
+import { isSelectionStale, shouldUseFastPatch } from "./pptx/syncGuards";
 
 /**
  * @GOV
@@ -94,6 +102,18 @@ export function PptxEditor({ path }: { path: string }) {
   const [slideshowOpen, setSlideshowOpen] = useState(false);
   const [defaultPresenterMode, setDefaultPresenterMode] = useState(false);
   const [chartModalOpen, setChartModalOpen] = useState(false);
+  // Presentation cursor is seeded at open time so a show never rewrites the editor's page (S6).
+  const [slideshowStartIndex, setSlideshowStartIndex] = useState(0);
+  // ⌘K 内联 AI 与 AI 大纲入口：只发起真实 AG 回合，结果仍走 PendingDiff 审阅卡。
+  const [aiScope, setAiScope] = useState<PptxAiScope | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiStatus, setAiStatus] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [outlineBusy, setOutlineBusy] = useState(false);
+  const [outlineStatus, setOutlineStatus] = useState<string | null>(null);
+  const [outlineError, setOutlineError] = useState<string | null>(null);
+  const [multiSelectedKeys, setMultiSelectedKeys] = useState<string[]>([]);
   const [activeRibbonTab, setActiveRibbonTab] = useState<PptxRibbonTab | PptxContextTab>("home");
   const [leftRailMode, setLeftRailMode] = useState<PptxLeftRailMode>("thumbnails");
   const [rightDrawerMode, setRightDrawerMode] = useState<PptxRightDrawerMode>("closed");
@@ -117,6 +137,10 @@ export function PptxEditor({ path }: { path: string }) {
   const rustSnapRef = useRef<PptxSessionSnapshot | null>(null);
   rustSnapRef.current = rustSnap;
   const isMountedRef = useRef(true);
+  const commitOpsRef = useRef<(ops: PptxOp[]) => void>(() => {});
+  const slideSizeRef = useRef<{ cx: number; cy: number }>({ cx: 12192000, cy: 6858000 });
+  const v2SessionRef = useRef(v2Session);
+  v2SessionRef.current = v2Session;
   const saving = isExternalSessionSaving(path);
 
   // DiffCore P2：注册 pptx 宿主适配器，按 slideIndex / slideId / shapeId 原生定位并广播就绪信号
@@ -159,7 +183,19 @@ export function PptxEditor({ path }: { path: string }) {
         }
         setActiveIndex(targetIdx);
         if (anchor.shapeId) {
-          setSelectedKey(anchor.shapeId);
+          const targetSlide = slides[targetIdx];
+          const match = targetSlide?.objects.find(
+            (o) => o.refId.shapeId === anchor.shapeId,
+          );
+          if (!match) {
+            return {
+              status: "anchor_lost",
+              triedTargets: [`slide:${targetIdx}#${anchor.shapeId}`],
+            };
+          }
+          // Selection keys are composite (`slidePart::groupPath/shapeId`); a bare shapeId can
+          // never match, so every writer — including DiffCore — must use objectKey().
+          setSelectedKey(objectKey(match));
           return { status: "located", resolvedTarget: `slide:${targetIdx}#${anchor.shapeId}` };
         }
         return { status: "located", resolvedTarget: `slide:${targetIdx}` };
@@ -176,17 +212,25 @@ export function PptxEditor({ path }: { path: string }) {
     async (snap: PptxSessionSnapshot) => {
       const prevEntry = getPptxV2Session(path);
       const prevPreviewDeck = prevEntry?.previewDeck;
+      const prevSlideOrder = prevPreviewDeck?.deck.slides.map((s) => s.path) ?? [];
+      // Fast patching assumes the cached preview already has the final slide order; a reorder
+      // keeps the slide count identical, so compare the actual order as well (S3).
       const canFastPatch =
         Boolean(prevEntry && prevPreviewDeck?.archive) &&
-        snap.affectedSlideParts.length > 0 &&
-        snap.affectedSlideParts.every((p) => p.startsWith("ppt/slides/slide")) &&
-        prevPreviewDeck!.deck.slides.length === snap.projection.slides.length;
+        shouldUseFastPatch({
+          hasArchive: Boolean(prevPreviewDeck?.archive),
+          affectedSlideParts: snap.affectedSlideParts,
+          prevSlidePaths: prevSlideOrder,
+          nextProjection: snap.projection,
+        });
 
       if (canFastPatch && prevEntry && prevPreviewDeck) {
         try {
           const delta = await getPptxSlideParts(snap.sessionId, snap.affectedSlideParts);
           if (!isMountedRef.current) return;
-          if (delta.mediaCount === prevPreviewDeck.mediaCount) {
+          // Only patch when the fetched parts belong to the revision we are about to publish;
+          // otherwise a concurrent commit/undo could be overwritten by stale slide XML (S4).
+          if (delta.revision === snap.revision && delta.mediaCount === prevPreviewDeck.mediaCount) {
             const patchedDeck = patchPptxPreviewSlideParts(
               prevPreviewDeck,
               delta.parts,
@@ -271,6 +315,12 @@ export function PptxEditor({ path }: { path: string }) {
       .catch(() => {});
     void listen<{ relPath?: string }>("pptx-review-updated", (ev) => {
       if (!alive || ev.payload?.relPath !== path) return;
+      setAiStatus((prev) =>
+        prev ? "提案已到达：请在画布审阅卡接受或拒绝" : prev,
+      );
+      setOutlineStatus((prev) =>
+        prev ? "大纲提案已到达：请在审阅卡接受或拒绝" : prev,
+      );
       void refreshReviewCards();
     })
       .then((fn) => {
@@ -383,6 +433,127 @@ export function PptxEditor({ path }: { path: string }) {
     return activeProjSlide.objects.find((o) => objectKey(o) === selectedKey) ?? null;
   }, [activeProjSlide, selectedKey]);
 
+  // Delete / undo / redo / slide removal can drop the selected object; clear the stale key so
+  // the ribbon and canvas do not advertise a selection that no longer exists.
+  useEffect(() => {
+    if (!selectedKey || !activeProjSlide) return;
+    if (isSelectionStale(activeProjSlide.objects, selectedKey)) {
+      setSelectedKey(null);
+    }
+  }, [selectedKey, activeProjSlide]);
+
+  const groupSelectedObjects = useCallback(() => {
+    if (!activeProjSlide || multiSelectedKeys.length < 2) return;
+    const targets = activeProjSlide.objects
+      .filter(
+        (obj) =>
+          multiSelectedKeys.includes(objectKey(obj)) &&
+          obj.rot === 0 &&
+          obj.refId.groupPath.length === 0,
+      )
+      .map((obj) => obj.refId);
+    if (targets.length < 2) return;
+    setMultiSelectedKeys([]);
+    void commitOpsRef.current([
+      { kind: "group_objects", slidePart: activeProjSlide.slidePart, targets },
+    ]);
+  }, [activeProjSlide, multiSelectedKeys]);
+
+  const ungroupSelectedObject = useCallback(() => {
+    if (!selectedObj || selectedObj.refId.groupPath.length === 0) return;
+    void commitOpsRef.current([
+      { kind: "ungroup_objects", target: selectedObj.refId },
+    ]);
+  }, [selectedObj]);
+
+
+  // 对象级剪贴板：复制形状/文本框/图片的快照，粘贴时用既有原语重建并偏移，不引入
+  // 额外的编辑状态（B2）。表格/图表暂不支持粘贴，会在 toast 中明确失败。
+  const objectClipboardRef = useRef<{
+    obj: SlideObjectProjection;
+    element: ReturnType<typeof findMatchingSlideElement>;
+  } | null>(null);
+
+  const copySelectedObject = useCallback((): boolean => {
+    if (!selectedObj || !displaySlide) return false;
+    const element = findMatchingSlideElement(displaySlide.elements, selectedObj);
+    objectClipboardRef.current = { obj: selectedObj, element };
+    return true;
+  }, [selectedObj, displaySlide]);
+
+  const cutSelectedObject = useCallback((): boolean => {
+    if (!selectedObj || !selectedObj.capabilities.includes("delete")) return false;
+    if (!copySelectedObject()) return false;
+    setSelectedKey(null);
+    void commitOpsRef.current([{ kind: "delete_object", target: selectedObj.refId }]);
+    return true;
+  }, [selectedObj, copySelectedObject]);
+
+  const pasteObject = useCallback((): boolean => {
+    const clip = objectClipboardRef.current;
+    if (!clip || !activeProjSlide) return false;
+    const size = slideSizeRef.current;
+    const offset = 254000; // 20pt
+    const x = Math.max(0, Math.min(clip.obj.x + offset, Math.max(0, size.cx - clip.obj.cx)));
+    const y = Math.max(0, Math.min(clip.obj.y + offset, Math.max(0, size.cy - clip.obj.cy)));
+    const ops: PptxOp[] = [];
+    const kind = clip.obj.refId.kind;
+    const element = clip.element;
+    if (kind === "picture") {
+      const mediaRef = element && element.type === "picture" ? element.mediaRef : null;
+      const dataUrl = mediaRef
+        ? v2SessionRef.current?.previewDeck.mediaUrls[mediaRef]
+        : undefined;
+      if (!mediaRef || !dataUrl) return false;
+      const ext = mediaRef.toLowerCase().split(".").pop() ?? "png";
+      ops.push({
+        kind: "insert_picture",
+        slidePart: activeProjSlide.slidePart,
+        imageBase64: dataUrl,
+        mediaExt: ext,
+        x,
+        y,
+        cx: clip.obj.cx,
+        cy: clip.obj.cy,
+      });
+    } else if (element?.type === "shape") {
+      type InsertShapeOp = Extract<PptxOp, { kind: "insert_shape" }>;
+      const preset = ((element.presetGeometry as string | undefined) ??
+        "rect") as InsertShapeOp["preset"];
+      ops.push({
+        kind: "insert_shape",
+        slidePart: activeProjSlide.slidePart,
+        preset,
+        x,
+        y,
+        cx: clip.obj.cx,
+        cy: clip.obj.cy,
+        text: clip.obj.text ?? undefined,
+        fillHex: clip.obj.fillHex ?? undefined,
+        strokeHex: clip.obj.strokeHex ?? undefined,
+      });
+    } else if (kind === "textbox" || kind === "title" || element?.type === "text") {
+      const direction =
+        clip.obj.textDirection && clip.obj.textDirection !== "wordArtVert"
+          ? clip.obj.textDirection
+          : undefined;
+      ops.push({
+        kind: "insert_textbox",
+        slidePart: activeProjSlide.slidePart,
+        x,
+        y,
+        cx: clip.obj.cx,
+        cy: clip.obj.cy,
+        text: clip.obj.text ?? "",
+        textDirection: direction,
+      });
+    } else {
+      return false;
+    }
+    void commitOpsRef.current(ops);
+    return true;
+  }, [activeProjSlide]);
+
   const commitOps = useCallback(
     async (ops: PptxOp[]) => {
       if (!rustSnap || ops.length === 0) return;
@@ -399,6 +570,136 @@ export function PptxEditor({ path }: { path: string }) {
     },
     [rustSnap, syncRustRenderToV2Store],
   );
+
+  commitOpsRef.current = (ops) => void commitOps(ops);
+
+  const openInlineAi = useCallback(() => {
+    const scope = resolvePptxAiScope(selectedObj, activeProjSlide);
+    if (!scope) return;
+    setAiScope(scope);
+    setAiStatus(null);
+    setAiError(null);
+    setAiBusy(false);
+  }, [selectedObj, activeProjSlide]);
+
+  const closeInlineAi = useCallback(() => {
+    setAiScope(null);
+    setAiBusy(false);
+    setAiStatus(null);
+    setAiError(null);
+  }, []);
+
+  const submitInlineAi = useCallback(
+    (instruction: string) => {
+      if (!aiScope) return;
+      setAiBusy(true);
+      setAiError(null);
+      setAiStatus("已提交 AG 回合，等待审阅卡…");
+      const prompt = buildInlineRewritePrompt({ relPath: path, scope: aiScope, instruction });
+      void startTurn(prompt)
+        .then(() => {
+          if (isMountedRef.current) setAiBusy(false);
+        })
+        .catch((error: unknown) => {
+          if (!isMountedRef.current) return;
+          setAiBusy(false);
+          setAiStatus(null);
+          setAiError(
+            (error as { message?: string })?.message ?? "AG 回合提交失败，请检查模型与权限设置",
+          );
+        });
+    },
+    [aiScope, path],
+  );
+
+  const submitOutlineAi = useCallback(
+    ({ topic, pages, position, themeId }: {
+      topic: string;
+      pages: number;
+      position: OutlineInsertPosition;
+      themeId: string | null;
+    }) => {
+      setOutlineBusy(true);
+      setOutlineError(null);
+      setOutlineStatus("已提交 AG 回合，等待审阅卡…");
+      const insertAfter = position === "after-current" ? activeProjSlide?.slidePart : undefined;
+      const themeName = themeId
+        ? THEME_PRESETS.find((theme) => theme.id === themeId)?.name ?? null
+        : null;
+      const prompt = buildOutlineAiPrompt({
+        relPath: path,
+        topic,
+        pages,
+        insertAfterSlidePart: insertAfter,
+        themeName,
+      });
+      void startTurn(prompt)
+        .then(() => {
+          if (isMountedRef.current) setOutlineBusy(false);
+        })
+        .catch((error: unknown) => {
+          if (!isMountedRef.current) return;
+          setOutlineBusy(false);
+          setOutlineStatus(null);
+          setOutlineError(
+            (error as { message?: string })?.message ?? "AG 回合提交失败，请检查模型与权限设置",
+          );
+        });
+    },
+    [path, activeProjSlide],
+  );
+
+  const submitOutlineMarkdown = useCallback(
+    (markdown: string, position: OutlineInsertPosition) => {
+      const pages = parseOutlineMarkdown(markdown);
+      const insertAfter =
+        position === "after-current" ? activeProjSlide?.slidePart : undefined;
+      const op = buildOutlineSlidesOp(pages, insertAfter);
+      if (!op) {
+        setOutlineError("没有解析到有效页面：请使用 # 标题 与 - 要点");
+        return;
+      }
+      setOutlineError(null);
+      setOutlineStatus(`已提交 ${pages.length} 页，可撤销`);
+      setOutlineOpen(false);
+      void commitOps([op]);
+    },
+    [activeProjSlide, commitOps],
+  );
+
+  // ⌘K：选中对象 → 对象作用域；无选中 → 当前页作用域。放映中与原生输入框内不拦截。
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return;
+      if (event.defaultPrevented || slideshowOpen) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest('input, textarea, select, [contenteditable="true"]')
+      ) {
+        return;
+      }
+      const scope = resolvePptxAiScope(selectedObj, activeProjSlide);
+      if (!scope) return;
+      event.preventDefault();
+      openInlineAi();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [slideshowOpen, selectedObj, activeProjSlide, openInlineAi]);
+
+  // 大纲栏通过自定义事件请求打开生成弹窗（避免跨组件 prop 穿透）。
+  useEffect(() => {
+    const onOpenOutline = (event: Event) => {
+      const detail = (event as CustomEvent<{ path?: string }>).detail;
+      if (detail?.path && detail.path !== path) return;
+      setOutlineOpen(true);
+      setOutlineStatus(null);
+      setOutlineError(null);
+    };
+    window.addEventListener("binder:pptx-open-ai-outline", onOpenOutline);
+    return () =>
+      window.removeEventListener("binder:pptx-open-ai-outline", onOpenOutline);
+  }, [path]);
 
   const handleUndo = useCallback(async () => {
     if (!rustSnap || rustSnap.undoDepth === 0) return;
@@ -488,25 +789,6 @@ export function PptxEditor({ path }: { path: string }) {
     [rustSnap, commitOps],
   );
 
-  // Slideshow keyboard navigation (Escape / ArrowLeft / ArrowRight / Space)
-  useEffect(() => {
-    if (!slideshowOpen) return;
-    const onSlideKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setSlideshowOpen(false);
-      } else if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") {
-        e.preventDefault();
-        setActiveIndex((i) => Math.min(Math.max(0, slides.length - 1), i + 1));
-      } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
-        e.preventDefault();
-        setActiveIndex((i) => Math.max(0, i - 1));
-      }
-    };
-    window.addEventListener("keydown", onSlideKey);
-    return () => window.removeEventListener("keydown", onSlideKey);
-  }, [slideshowOpen, slides.length]);
-
   // Keyboard shortcuts: Cmd/Ctrl+S, Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Arrow nudge, Delete
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -529,7 +811,8 @@ export function PptxEditor({ path }: { path: string }) {
         return;
       }
 
-      if (inInput || !selectedObj) return;
+      // While presenting, arrow keys page the slideshow and Delete must not mutate the deck.
+      if (slideshowOpen || inInput || !selectedObj) return;
       if ((e.key === "Delete" || e.key === "Backspace") && selectedObj.capabilities.includes("delete")) {
         e.preventDefault();
         setSelectedKey(null);
@@ -559,9 +842,10 @@ export function PptxEditor({ path }: { path: string }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleSave, handleUndo, handleRedo, selectedObj, commitOps]);
+  }, [handleSave, handleUndo, handleRedo, selectedObj, commitOps, slideshowOpen]);
 
   const slideSize = v2Session?.previewDeck.deck.size ?? { cx: 12192000, cy: 6858000 };
+  slideSizeRef.current = slideSize;
   const logicalW = Math.max(320, emuToPx(slideSize.cx));
 
   // 首次载入时捕获演示文稿已保存基线快照
@@ -843,10 +1127,18 @@ export function PptxEditor({ path }: { path: string }) {
         onUndo={() => void handleUndo()}
         onRedo={() => void handleRedo()}
         onCommitOps={(ops) => void commitOps(ops)}
+        onOpenAiOutline={() => setOutlineOpen(true)}
+        multiSelectedCount={multiSelectedKeys.length}
+        onGroupObjects={groupSelectedObjects}
+        onUngroupObjects={ungroupSelectedObject}
+        canUngroup={Boolean(selectedObj && selectedObj.refId.groupPath.length > 0)}
+        onCopyObject={copySelectedObject}
+        onCutObject={cutSelectedObject}
+        onPasteObject={pasteObject}
         onMoveSlide={(d) => void handleMoveSlide(d)}
         onClearSelection={() => setSelectedKey(null)}
         onStartSlideshow={(fromStart) => {
-          if (fromStart) setActiveIndex(0);
+          setSlideshowStartIndex(fromStart ? 0 : safeIndex);
           setSlideshowOpen(true);
         }}
         onToggleDefaultPresenterMode={() => setDefaultPresenterMode((v) => !v)}
@@ -1143,6 +1435,10 @@ export function PptxEditor({ path }: { path: string }) {
                     : null
                 }
                 onSelectKey={setSelectedKey}
+                onAiRewrite={openInlineAi}
+                onMultiSelectedKeysChange={setMultiSelectedKeys}
+                onGroupObjects={groupSelectedObjects}
+                onUngroupObjects={ungroupSelectedObject}
                 onCommitOps={(ops) => void commitOps(ops)}
                 onAcceptAiCard={(diffId) =>
                   void agentResolvePptxCard(diffId, "accept")
@@ -1161,7 +1457,6 @@ export function PptxEditor({ path }: { path: string }) {
               <SlideNotesDrawer
                 open={notesOpen}
                 activeProjSlide={activeProjSlide}
-                revision={rustSnap?.revision ?? 0}
                 onToggle={() => setNotesOpen((v) => !v)}
                 onCommitOps={(ops) => void commitOps(ops)}
               />
@@ -1171,7 +1466,6 @@ export function PptxEditor({ path }: { path: string }) {
               mode={rightDrawerMode}
               onModeChange={setRightDrawerMode}
               activeProjSlide={activeProjSlide}
-              revision={rustSnap?.revision ?? 0}
               selectedKey={selectedKey}
               onSelectKey={setSelectedKey}
               onCommitOps={(ops) => void commitOps(ops)}
@@ -1214,11 +1508,31 @@ export function PptxEditor({ path }: { path: string }) {
           slideSize={slideSize}
           mediaUrls={v2Session.previewDeck.mediaUrls}
           logicalWidth={logicalW}
-          slideIndex={safeIndex}
+          slideIndex={slideshowStartIndex}
           initialPresenterMode={defaultPresenterMode}
-          onPrev={() => setActiveIndex((i) => Math.max(0, i - 1))}
-          onNext={() => setActiveIndex((i) => Math.min(slides.length - 1, i + 1))}
           onExit={() => setSlideshowOpen(false)}
+        />
+      )}
+
+      {aiScope && (
+        <PptxInlineAiPopover
+          scope={aiScope}
+          busy={aiBusy}
+          status={aiStatus}
+          error={aiError}
+          onSubmit={submitInlineAi}
+          onClose={closeInlineAi}
+        />
+      )}
+
+      {outlineOpen && (
+        <PptxAiOutlineDialog
+          busy={outlineBusy}
+          status={outlineStatus}
+          error={outlineError}
+          onClose={() => setOutlineOpen(false)}
+          onSubmitAi={submitOutlineAi}
+          onSubmitMarkdown={submitOutlineMarkdown}
         />
       )}
     </div>

@@ -444,6 +444,25 @@ export function OutlinePanel({
         <div className="filetree-hd">
           {headerTabs ?? <span className="label">{view === "pages" ? "缩览" : "大纲"}</span>}
           <span className="filetree-hd-actions">
+            {isPptxActive && pptxNav && (
+              <button
+                type="button"
+                className="ed-rb-icon-btn"
+                data-testid="pptx-sidebar-ai-outline"
+                aria-label="AI 生成大纲"
+                title="AI 生成大纲"
+                onClick={() =>
+                  window.dispatchEvent(
+                    new CustomEvent("binder:pptx-open-ai-outline", {
+                      detail: { path: pptxNav.path },
+                    }),
+                  )
+                }
+                style={{ width: "20px", height: "20px", fontSize: "12px" }}
+              >
+                ✦
+              </button>
+            )}
             {isPptxActive && pptxNav && !headerTabs ? (
               <span className="outline-subtabs" role="tablist" aria-label="演示文稿导航视图">
                 <button

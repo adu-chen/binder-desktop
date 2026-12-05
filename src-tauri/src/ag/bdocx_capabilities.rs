@@ -945,6 +945,7 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
     operations.push(Value::String(value.style_ops.operation.clone()));
     operations.push(Value::String(value.table_ops.operation.clone()));
     operations.push(Value::String(value.image_ops.operation.clone()));
+    operations.push(Value::String("slide_ops".to_string()));
     let table_operations = table_operations_schema(value);
     let image_operations = image_operations_schema(value);
     let block_operations = json!({
@@ -1243,6 +1244,23 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
             "operations": {
                 "oneOf": [block_operations.clone(), table_operations.clone(), image_operations.clone()]
             },
+            "ops": {
+                "type": "array",
+                "minItems": 1,
+                "description": "PPTX slide_ops 专用的幻灯片操作数组（仅 operation=slide_ops 时使用）。支持 set_text/replace_text_run/set_text_style/insert_*/set_geometry/delete_object/set_table_cell/set_chart_point/add_slide/duplicate_slide/delete_slide/reorder_slides/set_slide_notes/set_picture_crop/reorder_object/import_slide/add_table_row/delete_table_row/set_slide_background/set_theme_accent_color/set_slide_transition/generate_outline_slides/apply_deck_uniform_style/set_slide_size/add_table_col/delete_table_col/set_table_style_flags/replace_picture/set_slide_hidden/set_object_animation/group_objects/ungroup_objects/insert_chart/merge_table_cells/split_table_cells/set_table_cell_style。generate_outline_slides 接受 slides:[{title,bullets,backgroundHex}] + insertAfterSlidePart；insert_chart 接受 chartKind(bar|line|pie)/categories/series:[{name,values}]；group_objects 接受 slidePart+targets:[refId]。坐标一律 EMU。",
+                "items": {
+                    "type": "object",
+                    "description": "单个 PptxOp；kind 必须来自枚举，其余参数按 op 类型提供，目标对象通过 refId{slidePart,shapeId,groupPath,kind} 定位。",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "enum": ["set_text", "replace_text_run", "set_text_style", "insert_picture", "set_geometry", "insert_textbox", "insert_shape", "insert_table", "set_shape_style", "delete_object", "set_table_cell", "set_chart_point", "add_slide", "duplicate_slide", "delete_slide", "reorder_slides", "set_slide_notes", "set_picture_crop", "reorder_object", "import_slide", "add_table_row", "delete_table_row", "set_slide_background", "set_theme_accent_color", "set_slide_transition", "generate_outline_slides", "apply_deck_uniform_style", "set_slide_size", "add_table_col", "delete_table_col", "set_table_style_flags", "replace_picture", "set_slide_hidden", "set_object_animation", "group_objects", "ungroup_objects", "insert_chart", "merge_table_cells", "split_table_cells", "set_table_cell_style"]
+                        }
+                    },
+                    "required": ["kind"],
+                    "additionalProperties": true
+                }
+            },
         },
         "required": ["path", "operation"],
         "allOf": [
@@ -1287,6 +1305,12 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
                 "then": {
                     "required": ["base", "operations"],
                     "properties": { "operations": image_operations }
+                }
+            },
+            {
+                "if": { "properties": { "operation": { "const": "slide_ops" } } },
+                "then": {
+                    "required": ["ops"]
                 }
             }
         ],

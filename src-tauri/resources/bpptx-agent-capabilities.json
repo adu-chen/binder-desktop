@@ -1,6 +1,6 @@
 {
   "manifestId": "binder.bpptx.agent-edit",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "editableKind": "bpptx",
   "contentFormat": "ooxml_pptx",
   "sourceSafety": {
@@ -34,7 +34,7 @@
       "agentAvailability": "available",
       "diffFidelity": "structured",
       "roundtripTier": "verified",
-      "constraint": "Patches only explicitly supplied attributes (fontSizePt, colorHex, bold, italic, align); unspecified properties preserve cascade inheritance."
+      "constraint": "Patches only explicitly supplied attributes: fontSizePt, fontFamily, colorHex, bold, italic, underline, strikethrough, align, bullet, lineSpacing, verticalAlign, textDirection. Unspecified properties preserve cascade inheritance."
     },
     {
       "capabilityId": "bpptx.geometry.set_geometry",
@@ -60,7 +60,13 @@
       "agentAvailability": "available",
       "diffFidelity": "structured",
       "roundtripTier": "verified",
-      "presets": ["rect", "roundRect", "ellipse", "rightArrow", "line"]
+      "presets": [
+        "rect",
+        "roundRect",
+        "ellipse",
+        "rightArrow",
+        "line"
+      ]
     },
     {
       "capabilityId": "bpptx.table.insert_table",
@@ -95,7 +101,7 @@
       "agentAvailability": "available",
       "diffFidelity": "structured",
       "roundtripTier": "verified",
-      "constraint": "sourceRelPath must resolve inside active workspace; supports png/jpg/jpeg/webp/gif."
+      "constraint": "sourceRelPath must resolve inside active workspace; supports png/jpg/jpeg/webp/gif/svg/emf/wmf. SVG is embedded with an asvg:svgBlip extension; EMF/WMF rely on the viewer's raster fallback."
     },
     {
       "capabilityId": "bpptx.table.set_table_cell",
@@ -124,7 +130,7 @@
     },
     {
       "capabilityId": "bpptx.v2.w6_crop_zorder_import",
-      "opKind": "set_picture_crop|reorder_object|import_slide",
+      "opKind": "set_picture_crop|reorder_object|import_slide|import_slide_from_bytes",
       "phase": "V2-W6",
       "agentAvailability": "available",
       "diffFidelity": "structured",
@@ -151,12 +157,75 @@
     },
     {
       "capabilityId": "bpptx.v2.master_smartart_ole_animation",
-      "opKind": "master_edit|smartart_edit|ole_edit|animation_edit",
+      "opKind": "master_edit|smartart_edit|ole_edit",
       "phase": "V2",
       "agentAvailability": "unavailable",
       "diffFidelity": "summary",
       "roundtripTier": "unsupported",
       "constraint": "Protected objects in V1: preserved byte-for-byte on save, read-only for agent."
+    },
+    {
+      "capabilityId": "bpptx.v2.deck_sizing_and_media_replace",
+      "opKind": "set_slide_size|replace_picture",
+      "phase": "V2",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "set_slide_size enforces the OOXML EMU range; replace_picture deduplicates identical bytes and reclaims the replaced media part when unreferenced."
+    },
+    {
+      "capabilityId": "bpptx.v2.table_cols_and_style_flags",
+      "opKind": "add_table_col|delete_table_col|set_table_style_flags",
+      "phase": "V2",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Column add/delete keeps a:tblGrid widths in sync; style flags map to a:tblPr firstRow/bandRow."
+    },
+    {
+      "capabilityId": "bpptx.v2.table_merge_and_cell_style",
+      "opKind": "merge_table_cells|split_table_cells|set_table_cell_style",
+      "phase": "V2-PRO",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Merges use gridSpan/rowSpan on the origin cell and hMerge/vMerge on covered cells; cell style patches fill and four borders only."
+    },
+    {
+      "capabilityId": "bpptx.v2.group_and_ungroup",
+      "opKind": "group_objects|ungroup_objects",
+      "phase": "V2-PRO",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Groups are created with an identity chOff/chExt mapping; rotated objects and nested grouping are rejected. Ungroup lifts direct children and rewrites their xfrm when the group mapping is scaled."
+    },
+    {
+      "capabilityId": "bpptx.v2.insert_chart",
+      "opKind": "insert_chart",
+      "phase": "V2-PRO",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Inserts a bar/line/pie chart backed by inline strLit/numLit caches (no embedded workbook); set_chart_point edits the literal cache without a workbook."
+    },
+    {
+      "capabilityId": "bpptx.v2.slide_hidden_and_animation",
+      "opKind": "set_slide_hidden|set_object_animation",
+      "phase": "V2",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Hidden toggles p:sld@show in place; animation edits only the timing nodes whose p:spTgt matches the target shape and preserves other objects' animations."
+    },
+    {
+      "capabilityId": "bpptx.v1.import_slide",
+      "opKind": "import_slide_from_bytes",
+      "phase": "V1",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Cross-deck import resolves source slide index, copies the media/chart/xlsx rel closure and rewrites the slideLayout target."
     }
   ]
 }

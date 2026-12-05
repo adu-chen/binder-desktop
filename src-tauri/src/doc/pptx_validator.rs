@@ -340,6 +340,24 @@ pub fn validate_pptx_bytes(bytes: &[u8]) -> PptxValidationReport {
         errors.push("ppt/presentation.xml 中 p:sldIdLst 为空（至少需 1 页）".to_owned());
     }
 
+    // presentation.xml.rels 的每个内部关系都必须指向真实部件：
+    // 删除页后若只摘掉 p:sldId 而保留关系，会留下悬空目标（B2）。
+    for (rid, (target, is_external)) in &pres_rels {
+        if *is_external {
+            continue;
+        }
+        match resolve_rel_target("ppt/presentation.xml", target) {
+            Ok(part) => {
+                if !entries.contains_key(&part) {
+                    errors.push(format!(
+                        "presentation.xml.rels 悬空关系 {rid} -> {part}"
+                    ));
+                }
+            }
+            Err(e) => errors.push(format!("presentation.xml.rels {rid} 目标非法: {e}")),
+        }
+    }
+
     let mut slide_parts = Vec::new();
     for rid in &sld_rids {
         match pres_rels.get(rid) {
@@ -476,6 +494,38 @@ mod tests {
         let report = validate_pptx_bytes(&broken);
         assert!(!report.ok);
         assert!(report.errors.iter().any(|e| e.contains("rId99")));
+    }
+
+    #[test]
+    fn rejects_dangling_presentation_relationship() {
+        let orig = create_blank_pptx_bytes().unwrap();
+        let mut archive = ZipArchive::new(Cursor::new(orig)).unwrap();
+        let mut out = ZipWriter::new(Cursor::new(Vec::new()));
+        for i in 0..archive.len() {
+            let mut f = archive.by_index(i).unwrap();
+            let name = f.name().to_owned();
+            let mut data = Vec::new();
+            f.read_to_end(&mut data).unwrap();
+            if name == "ppt/_rels/presentation.xml.rels" {
+                let s = String::from_utf8(data)
+                    .unwrap()
+                    .replace(
+                        "</Relationships>",
+                        "<Relationship Id=\"rId99\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide\" Target=\"slides/slide99.xml\"/></Relationships>",
+                    );
+                data = s.into_bytes();
+            }
+            out.start_file(name, FileOptions::default()).unwrap();
+            out.write_all(&data).unwrap();
+        }
+        let broken = out.finish().unwrap().into_inner();
+        let report = validate_pptx_bytes(&broken);
+        assert!(!report.ok, "dangling presentation relationship must fail");
+        assert!(
+            report.errors.iter().any(|e| e.contains("rId99")),
+            "unexpected errors: {:?}",
+            report.errors
+        );
     }
 
     #[test]

@@ -594,6 +594,22 @@ pub(super) fn validate_workspace_operation_effect_for_grant(
  * term_ref: TERM-AG-014, TERM-AG-017, TERM-AG-019, TERM-WS-001
  * boundary: in=ToolCallParametersAndCurrentCapabilityGrant | out=RegisteredAllowedTargetedAndParameterValidToolCallOrStableRejection | does_not=upgradeGrantFromRepeatedFailureOrToolParameters | consumer=BR-AG-STATE-002,BR-AG-DATA-003,BR-SYS-STATE-007,BR-WS-DATA-001
  */
+/// `propose_edit(operation="slide_ops")` 的最小载荷门禁（由执行期 ToolCall 校验复用）。
+/// 允许任意已注册 kind；具体 op 的形状由 PPTX session 的 serde 校验兜底。
+fn validate_slide_ops_payload(target: &str, params: &serde_json::Value) -> Result<(), String> {
+    if !target.to_ascii_lowercase().ends_with(".pptx") {
+        return Err("propose_edit(slide_ops) 仅支持普通 .pptx 演示文稿".to_string());
+    }
+    if params
+        .get("ops")
+        .and_then(|v| v.as_array())
+        .is_none_or(|arr| arr.is_empty())
+    {
+        return Err("propose_edit(slide_ops) 缺少非空 ops 数组".to_string());
+    }
+    Ok(())
+}
+
 pub fn validate_requested_tool_for_grant(
     name: &str,
     params: &serde_json::Value,
@@ -846,19 +862,8 @@ pub fn validate_requested_tool_for_grant(
             return ToolDecision::Reject("propose_edit.operation 未注册或缺失".to_string());
         }
         if operation == Some("slide_ops") {
-            if !target.to_ascii_lowercase().ends_with(".pptx") {
-                return ToolDecision::Reject(
-                    "propose_edit(slide_ops) 仅支持普通 .pptx 演示文稿".to_string(),
-                );
-            }
-            if params
-                .get("ops")
-                .and_then(|v| v.as_array())
-                .is_none_or(|arr| arr.is_empty())
-            {
-                return ToolDecision::Reject(
-                    "propose_edit(slide_ops) 缺少非空 ops 数组".to_string(),
-                );
+            if let Err(reason) = validate_slide_ops_payload(&target, params) {
+                return ToolDecision::Reject(reason);
             }
         }
         match operation {
@@ -2626,7 +2631,7 @@ fn propose_edit_definition_json(
         "type": "function",
         "function": {
             "name": "propose_edit",
-            "description": "对 .md / .txt 文档与演示文稿生成修改建议（不直接写盘；成功只表示建议卡已生成）。纯文本局部修改用 replace_block；整篇重写用 replace_document；块级结构修改用 block_ops；样式修改用 style_ops；演示文稿局部修改用 slide_ops。长文按章节拆成 6–8 块/批。",
+            "description": "对 .md / .txt 文档与演示文稿生成修改建议（不直接写盘；成功只表示建议卡已生成）。纯文本局部修改用 replace_block；整篇重写用 replace_document；块级结构修改用 block_ops；样式修改用 style_ops；演示文稿局部修改用 slide_ops（支持 40 种 PptxOp：文本/形状/图片/表格/图表/备注/编组/大纲生成等）。长文按章节拆成 6–8 块/批。",
             "parameters": propose_edit_parameters
         }
     });
@@ -4712,4 +4717,48 @@ mod tests {
         assert!(!detect_explicit_delete_authorization("帮我整理一下当前工作区"));
         assert!(!detect_explicit_delete_authorization(""));
     }
+    #[test]
+    fn slide_ops_payload_accepts_outline_and_batch2_ops() {
+        let params = serde_json::json!({
+            "operation": "slide_ops",
+            "ops": [
+                {"kind": "generate_outline_slides", "slides": [{"title": "第一页", "bullets": ["要点"]}]},
+                {"kind": "apply_deck_uniform_style", "titleFontSizePt": 30},
+                {"kind": "insert_chart", "slidePart": "ppt/slides/slide1.xml", "chartKind": "bar", "categories": ["A"], "series": [{"name": "S", "values": [1]}], "x": 0, "y": 0, "cx": 100, "cy": 100},
+                {"kind": "group_objects", "slidePart": "ppt/slides/slide1.xml", "targets": []},
+                {"kind": "merge_table_cells", "target": {"slidePart": "ppt/slides/slide1.xml", "shapeId": "2", "groupPath": [], "kind": "table"}, "row": 0, "col": 0, "rows": 1, "cols": 2}
+            ]
+        });
+        assert!(validate_slide_ops_payload("deck.pptx", &params).is_ok());
+        assert!(validate_slide_ops_payload("deck.docx", &params).is_err());
+        assert!(validate_slide_ops_payload("deck.pptx", &serde_json::json!({"ops": []})).is_err());
+    }
+
+    #[test]
+    fn propose_edit_schema_documents_slide_ops_kinds() {
+        let defs = tool_definitions_json().unwrap();
+        let propose = defs
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["function"]["name"] == "propose_edit")
+            .unwrap();
+        let schema = propose["function"]["parameters"].to_string();
+        for kind in [
+            "generate_outline_slides",
+            "apply_deck_uniform_style",
+            "insert_chart",
+            "group_objects",
+            "ungroup_objects",
+            "merge_table_cells",
+            "split_table_cells",
+            "set_table_cell_style",
+            "set_slide_notes",
+        ] {
+            assert!(schema.contains(kind), "slide_ops schema missing {kind}");
+        }
+        let description = propose["function"]["description"].as_str().unwrap();
+        assert!(description.contains("40 种 PptxOp"));
+    }
+
 }
