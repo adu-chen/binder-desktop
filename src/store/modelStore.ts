@@ -54,7 +54,7 @@ const DEFAULT_MODELS: ModelOption[] = [
     label: "DeepSeek Flash",
     source: "preset",
     limits: { contextWindow: 147_000 },
-    capabilities: { reasoning: "none", vision: true, visionSupport: "supported" },
+    capabilities: { reasoning: "none", vision: false, visionSupport: "unsupported" },
   },
   {
     provider: "deepseek",
@@ -63,7 +63,7 @@ const DEFAULT_MODELS: ModelOption[] = [
     label: "DeepSeek Pro",
     source: "preset",
     limits: { contextWindow: 147_000, maxOutputTokens: 65_536 },
-    capabilities: { reasoning: "deepseek_cot", vision: true, visionSupport: "supported" },
+    capabilities: { reasoning: "deepseek_cot", vision: false, visionSupport: "unsupported" },
   },
 ];
 
@@ -83,7 +83,7 @@ const LEGACY_PRESET_RENAMES: Record<string, string> = {
 
 const LS_MODELS = "binder.ag.models";
 const LS_MODELS_REV = "binder.ag.models.rev";
-const MODELS_CATALOG_REV = "7";
+const MODELS_CATALOG_REV = "8";
 const LS_SELECTED = "binder.ag.model.selected";
 const LS_CAPABILITY_PREF = "binder.ag.model.capability";
 const LS_VISION_RESOLUTIONS = "binder.ag.model.visionResolutions";

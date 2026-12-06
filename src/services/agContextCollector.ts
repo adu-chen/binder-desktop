@@ -13,6 +13,7 @@ import { workspaceShell } from "../store/workspaceShell";
 import { listActiveTables } from "./edTableOps";
 import { projectDocumentImages } from "./edImageOps";
 import { getActiveDocumentContent, getActiveEditor, getActiveEditorBinding } from "./edLocate";
+import { getEditorUdeState } from "./edUdeBridge";
 import { extractHeadlessBlockSnapshots } from "./edHeadlessPm";
 import { getDocxV2Session } from "../docxEngine/v2SessionStore";
 import type { JSONContent } from "@tiptap/core";
@@ -62,6 +63,47 @@ export interface AgentContextFacts {
   }[];
 }
 
+function isBDocxSnapshot(snapshot: Pick<OpenDocSnapshot, "relPath" | "editFormat" | "contentFormat">): boolean {
+  const lower = snapshot.relPath.toLowerCase();
+  return lower.endsWith(".docx")
+    && (snapshot.editFormat === "html" || snapshot.contentFormat === "html");
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-008-QUERY-AG-AG-TURN-069
+ * type:     QUERY
+ * chain:    AG-TURN
+ * rules:    BR-AG-DATA-008
+ * boundary: in=OpenDocSnapshot | out=OpenDocSnapshotWithDocxUdeVersionTruth | error_flow=caught_by=applyDocxUdeVersionTruth | consumer=BR-AG-DATA-008
+ */
+/**
+ * F5（契约一版本真值唯一）：BDocx 活动/无头快照统一采用 DocxUde 的单一真值
+ * `docRevision` + `doc-v1-*` hash，消除 `[RUNTIME CONTEXT UPDATE]` 与 `docx_inspect`/`docx_edit` 双轨哈希冲突。
+ */
+export function applyDocxUdeVersionTruth<T extends OpenDocSnapshot>(snapshot: T): T {
+  if (!isBDocxSnapshot(snapshot)) return snapshot;
+  try {
+    const udeState = getEditorUdeState(snapshot.relPath);
+    if (
+      udeState
+      && typeof udeState.docRevision === "number"
+      && typeof udeState.contentHash === "string"
+      && udeState.contentHash.startsWith("doc-v1-")
+    ) {
+      return {
+        ...snapshot,
+        sessionVersion: udeState.docRevision,
+        contentHash: udeState.contentHash,
+      };
+    }
+  } catch (err) {
+    // 非浏览器/未挂载编辑器测试环境下安全回落既有快照口径（ADU §5.5 禁止静默 catch）
+    console.debug("[AG-AG-TURN] applyDocxUdeVersionTruth fallback:", err instanceof Error ? err.message : String(err));
+  }
+  return snapshot;
+}
+
 function attachHeadlessStructuredSnapshots(snapshots: AgentOpenDocSnapshot[]): AgentOpenDocSnapshot[] {
   return snapshots.map((snap) => {
     if (snap.source !== "headless_editor_session" || snap.editFormat !== "html" || snap.blockSnapshots?.length) {
@@ -98,16 +140,19 @@ export function buildAgentContextFacts(
 ): AgentContextFacts {
   const workspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   if (!workspaceId) throw new Error("AG_CONTEXT_FACTS_WORKSPACE_REQUIRED");
-  const projectDocument = (snapshot: OpenDocSnapshot): AgentContextDocumentFact => ({
-    relPath: snapshot.relPath,
-    source: snapshot.source,
-    editFormat: snapshot.editFormat,
-    contentFormat: snapshot.contentFormat,
-    dirty: snapshot.dirty,
-    baseline: snapshot.baseline == null ? null : String(snapshot.baseline),
-    sessionVersion: snapshot.sessionVersion,
-    contentHash: snapshot.contentHash,
-  });
+  const projectDocument = (rawSnapshot: OpenDocSnapshot): AgentContextDocumentFact => {
+    const snapshot = applyDocxUdeVersionTruth(rawSnapshot);
+    return {
+      relPath: snapshot.relPath,
+      source: snapshot.source,
+      editFormat: snapshot.editFormat,
+      contentFormat: snapshot.contentFormat,
+      dirty: snapshot.dirty,
+      baseline: snapshot.baseline == null ? null : String(snapshot.baseline),
+      sessionVersion: snapshot.sessionVersion,
+      contentHash: snapshot.contentHash,
+    };
+  };
   const projectedOpenDocs = openDocs.map(projectDocument);
   const activeDoc = projectedOpenDocs.find((doc) =>
     doc.source === "active_editor" || doc.source === "active_editor_session"
@@ -411,7 +456,10 @@ export function collectAgentContextV2(
           edStore.getOpenSnapshots("active_editor_session", relPath),
         )[0];
       }
-      if (snapshot) availability = "ready";
+      if (snapshot) {
+        snapshot = applyDocxUdeVersionTruth(snapshot);
+        availability = "ready";
+      }
     }
     if (snapshot) snapshots.push(snapshot);
     resources.push({ relPath, availability, reasonCode, snapshot: snapshot ? {
@@ -533,16 +581,17 @@ function attachActiveStructuredSnapshots(snapshots: OpenDocSnapshot[], activePat
   const tables = listActiveTables();
   const images = projectDocumentImages(getActiveEditor());
   const blocks = projectAgentEditableBlocks(getActiveEditor());
-  return snapshots.map((snapshot) => (
-    snapshot.relPath === activePath && snapshot.source === "active_editor" && snapshot.contentFormat === "html"
+  return snapshots.map((rawSnapshot) => {
+    const snapshot = applyDocxUdeVersionTruth(rawSnapshot);
+    return snapshot.relPath === activePath && snapshot.source === "active_editor" && snapshot.contentFormat === "html"
       ? {
           ...snapshot,
           blockSnapshots: blocks,
           tableSnapshots: tables,
           imageSnapshots: images,
         }
-      : snapshot
-  ));
+      : snapshot;
+  });
 }
 
 /**
@@ -562,7 +611,10 @@ export function collectOpenDocSnapshots(target?: ActiveDocTarget): AgentOpenDocS
     editFormat: ed.editFormat,
     contentFormat: ed.contentFormat,
   };
-  if (!activeTarget.relPath) return attachHeadlessStructuredSnapshots(edStore.getOpenSnapshots("active_editor_session"));
+  if (!activeTarget.relPath) {
+    return attachHeadlessStructuredSnapshots(edStore.getOpenSnapshots("active_editor_session"))
+      .map(applyDocxUdeVersionTruth);
+  }
 
   flushBoundActiveEditor(ed);
 
@@ -591,7 +643,7 @@ export function collectOpenDocSnapshots(target?: ActiveDocTarget): AgentOpenDocS
 
   // 切换/启动恢复期间，目标文档的 LogicalState 可能已经在 EditSession 中就绪，
   // 但 TipTap 显示绑定尚未完成。AG 读取逻辑态，不以显示态渲染完成作为前提。
-  return edStore.getOpenSnapshots("active_editor_session");
+  return edStore.getOpenSnapshots("active_editor_session").map(applyDocxUdeVersionTruth);
 }
 
 export async function collectOpenDocSnapshotsReady(target?: ActiveDocTarget): Promise<OpenDocSnapshot[]> {

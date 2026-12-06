@@ -68,7 +68,7 @@ import {
   type PersistedChatMessage,
 } from "./agTurnProjector";
 import type { ToolCallReceiptV1 } from "../store/agStore";
-import { activeSession, agStore, type AgentTurnStatus, type ChatMessage, type PendingDecisionView, type ProjectReportView, type TaskPlanView, type TaskRunView, type TaskRunViewStatus, type TaskStepViewStatus } from "../store/agStore";
+import { activeSession, agStore, selectSessionTurnState, type AgentTurnStatus, type ChatMessage, type PendingDecisionView, type ProjectReportView, type TaskPlanView, type TaskRunView, type TaskRunViewStatus, type TaskStepViewStatus } from "../store/agStore";
 import { edStore, type OpenDocSnapshot } from "../store/edStore";
 import { deStore } from "../store/deStore";
 import { summarizeTableOperation } from "./edTableOps";
@@ -457,7 +457,7 @@ async function maybeAutoContinueTask(
     || (autoContinueGeneration.get(sessionId) ?? 0) !== generation
     || clarifyingTurns.has(sessionId)
     || Boolean(agStore.getSnapshot().activeTurns[sessionId])
-    || Boolean(agStore.getSnapshot().pendingDecisions[sessionId])
+    || selectSessionTurnState(agStore.getSnapshot(), sessionId).blockedByDecision
     || !isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)
   ) {
     return;
@@ -1120,7 +1120,9 @@ export async function resolveDecisionAndContinue(
         };
       }
     }
-    if (pending?.requestId === requestId) agStore.clearPendingDecision(pending);
+    const livePending = Object.values(agStore.getSnapshot().pendingDecisions)
+      .find((candidate) => candidate.requestId === requestId);
+    if (livePending) agStore.clearPendingDecision(livePending);
     savedGroupWaits.delete(requestId);
     if (decisionTurn) agStore.setResourceSaveWait(decisionTurn.sessionId, decisionTurn.assistantMessageId);
     if (decisionTurn && resolution.workspaceOperationReceipt && !["completed","awaiting_content"].includes(resolution.workspaceOperationReceipt.final_status)) {
@@ -1529,7 +1531,7 @@ export async function deleteAgentSession(sessionId: string): Promise<void> {
     .some((decision) => decision.sessionId === sessionId);
   if (
     agStore.getSnapshot().activeTurns[sessionId]
-    || agStore.getSnapshot().pendingDecisions[sessionId]
+    || selectSessionTurnState(agStore.getSnapshot(), sessionId).blockedByDecision
     || clarifyingTurns.has(sessionId)
     || hasParkedDecision
   ) {
@@ -1679,7 +1681,7 @@ async function startTurnWithOptions(
   // 若能力正在结算则由后端返回 AG_EFFECT_PENDING 阻止强行覆盖）。
   if (opts?.interruptActive && !opts?.autoContinue && !opts?.continuation && !opts?.retryOf) {
     const current = agStore.getSnapshot();
-    if (current.activeTurns[requestedSessionId] && !current.pendingDecisions[requestedSessionId]) {
+    if (current.activeTurns[requestedSessionId] && !selectSessionTurnState(current, requestedSessionId).blockedByDecision) {
       await cancelActiveTurn(requestedSessionId);
     }
   }
@@ -1708,7 +1710,7 @@ async function startTurnWithOptions(
           // 核验失败不伪造任务；按普通新回合继续，由后端任务守卫给出明确错误。
         }
       }
-      if (run && continuationIntent && !snap.pendingDecisions[session.id] && !clarifyingTurns.has(session.id)) {
+      if (run && continuationIntent && !selectSessionTurnState(snap, session.id).blockedByDecision && !clarifyingTurns.has(session.id)) {
         opts = { ...opts, autoContinue: true, continuation: { taskRunId: run.taskRunId } };
       }
     }
@@ -1723,7 +1725,7 @@ async function startTurnWithOptions(
       const source = findSource();
       if (!workspaceId || workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== workspaceId
         || current.activeSessionId !== origin.sessionId
-        || current.activeTurns[origin.sessionId] || current.pendingDecisions[origin.sessionId]
+        || current.activeTurns[origin.sessionId] || selectSessionTurnState(current, origin.sessionId).blockedByDecision
         || clarifyingTurns.has(origin.sessionId)
         || opts.autoContinue || opts.continuation || !source
         || source.turnStatus !== "draft"
@@ -1813,7 +1815,7 @@ async function startTurnWithOptions(
     ? decisionTurns.get(opts.continuation.decisionRequestId)
     : undefined;
   const targetSessionId = decision?.sessionId ?? requestedSessionId;
-  if (!opts?.autoContinue && snap.pendingDecisions[targetSessionId]) {
+  if (!opts?.autoContinue && selectSessionTurnState(snap, targetSessionId).blockedByDecision) {
     return;
   }
 
@@ -1904,6 +1906,8 @@ async function startTurnWithOptions(
     assistantId = clarification.assistantMessageId;
   } else if (decision) {
     assistantId = decision.assistantMessageId;
+    // F4：多段决策恢复复用原消息身份，清除首段挂起时的 completedAt 并保留原始 startedAt 以统计全回合耗时。
+    agStore.resumeMessage(sessionId, assistantId);
   } else {
     // An internal TaskRun continuation is an internal continuation of the original request,
     // not user input. Keep its new execution identity without fabricating a role=user message.
@@ -2119,6 +2123,7 @@ async function startTurnWithOptions(
           if (decision && decisionTurns.get(decision.requestId)?.turnId === turnId) {
             decisionTurns.delete(decision.requestId);
           }
+          agStore.clearTurnPendingDecision(sessionId, turnId);
           if (ev.usage) agStore.setMessageUsage(sessionId, assistantId, ev.usage);
           agStore.finishMessage(sessionId, assistantId);
           agStore.settleStaleTurnTools(sessionId, turnId);
@@ -2144,7 +2149,7 @@ async function startTurnWithOptions(
             queueMicrotask(() => {
               if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
               const snap = agStore.getSnapshot();
-              if (snap.activeTurns[sessionId] || snap.pendingDecisions[sessionId]) return;
+              if (snap.activeTurns[sessionId] || selectSessionTurnState(snap, sessionId).blockedByDecision) return;
               if (clarifyingTurns.has(sessionId)) return;
               const nextQueued = agStore.shiftQueuedPrompt(sessionId);
               if (!nextQueued) return;
@@ -2169,6 +2174,7 @@ async function startTurnWithOptions(
           if (decision && decisionTurns.get(decision.requestId)?.turnId === turnId) {
             decisionTurns.delete(decision.requestId);
           }
+          agStore.clearTurnPendingDecision(sessionId, turnId);
           agStore.finishMessage(sessionId, assistantId);
           agStore.settleStaleTurnTools(sessionId, turnId);
           agStore.setTurnStatus(
@@ -2221,7 +2227,7 @@ async function startTurnWithOptions(
               if (
                 !isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)
                 || agStore.getSnapshot().activeTurns[sessionId]
-                || agStore.getSnapshot().pendingDecisions[sessionId]
+                || selectSessionTurnState(agStore.getSnapshot(), sessionId).blockedByDecision
               ) {
                 return;
               }
@@ -2243,6 +2249,10 @@ async function startTurnWithOptions(
           void refreshSessionPlans(sessionId);
           agStore.clearTurnAction(sessionId, turnId);
           finish();
+          break;
+        case "route_updated":
+          // F4：update_plan 推进计划步骤后即时刷新 TaskRunDock 投影。
+          scheduleTaskProgressRefresh(sessionId);
           break;
         case "step_progress":
           // AG-1.0-TASKRUN-REWORK-IMP-UI-01：实时当前动作（信息流底部状态条，BR-SYS-STATE-008 不伪造）。

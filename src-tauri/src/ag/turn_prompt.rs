@@ -585,6 +585,8 @@ pub(super) fn prepare_turn_prompt(
             db_guard.as_deref(),
             workspace_id_for_memory,
             agent_context_facts,
+            Some(turn_id),
+            Some(session_id),
         )
         .map(|bundle| bundle.message)
     };

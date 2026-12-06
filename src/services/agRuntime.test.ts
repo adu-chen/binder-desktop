@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { closeStore } from "../store/closeStore";
 import { modelKey, modelStore } from "../store/modelStore";
 import { devTrace, flushDevLogQueue, sanitizeFeMeta } from "./feDevLog";
-import { collectAdjudicationFeedbackFacts } from "./agContextCollector";
+import { applyDocxUdeVersionTruth, collectAdjudicationFeedbackFacts } from "./agContextCollector";
+import { clearDocxV2Session, setDocxV2BaseSession, updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
 import { expandHtmlEmbedHtmlAssetOps, expandHtmlEmbedImageOps } from "./uiAgentBridge";
 
 const tauriMock = vi.hoisted(() => {
@@ -4800,5 +4801,61 @@ describe("collectAdjudicationFeedbackFacts DiffCard 裁决品味回流（AG-OPT-
     expect(feedback[0].afterSummary).toContain("全方位赋能");
     expect(feedback[2].locationLabel).toBe("第 d7 段");
     deStore.reset();
+  });
+});
+
+// covers: BR-AG-DATA-008
+describe("applyDocxUdeVersionTruth BDocx 版本真值统一（Wave 2 F5）", () => {
+  it("BDocx 快照统一采用 DocxUde 单一真值 docRevision + doc-v1-* hash，非 BDocx 保持原样", () => {
+    const relPath = "reports/q3_review.draft.docx";
+    clearDocxV2Session(relPath);
+    try {
+      const pmDoc = {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            attrs: { blockId: "b_p1" },
+            content: [{ type: "text", text: "Q3 核心经营指标复盘" }],
+          },
+        ],
+      };
+      setDocxV2BaseSession(relPath, new Uint8Array([0x50, 0x4b, 0x03, 0x04]), pmDoc);
+      // 模拟经历 2 次 UDE 变更使 docRevision 推进到 3
+      updateDocxV2PmDoc(relPath, pmDoc);
+      updateDocxV2PmDoc(relPath, pmDoc);
+
+      const unified = applyDocxUdeVersionTruth({
+        relPath,
+        content: "<p>Q3 核心经营指标复盘</p>",
+        editFormat: "html",
+        contentFormat: "html",
+        dirty: true,
+        baseline: null,
+        sessionVersion: 99,
+        contentHash: "legacy-raw-html-hash",
+        source: "active_editor",
+        capturedAt: 1,
+      });
+      expect(unified.sessionVersion).toBe(3);
+      expect(unified.contentHash).toMatch(/^doc-v1-[0-9a-f]{8}$/);
+
+      const mdSnap = applyDocxUdeVersionTruth({
+        relPath: "notes/readme.md",
+        content: "# Notes",
+        editFormat: "text",
+        contentFormat: "text",
+        dirty: false,
+        baseline: null,
+        sessionVersion: 7,
+        contentHash: "md-hash-7",
+        source: "active_editor",
+        capturedAt: 1,
+      });
+      expect(mdSnap.sessionVersion).toBe(7);
+      expect(mdSnap.contentHash).toBe("md-hash-7");
+    } finally {
+      clearDocxV2Session(relPath);
+    }
   });
 });

@@ -741,8 +741,9 @@ export function Composer() {
 
   const send = () => {
     if (!editor) return;
-    // AG-1.0-DECISION-CARD-01：仅门控存在待裁决请求的当前会话，不静默锁死其他会话。
-    if (agStore.getSnapshot().pendingDecisions[sessionId]) {
+    // AG-1.0-DECISION-CARD-01 / F4：统一复用 selectSessionTurnState 的会话级待裁决判定，
+    // 仅在存在真实未决 DecisionRequest 时门控，绝不因异步 DiffCard 或已终结回合的残留项锁死输入框。
+    if (selectSessionTurnState(agStore.getSnapshot(), sessionId).blockedByDecision) {
       setGateNotice(true);
       return;
     }
@@ -931,8 +932,8 @@ export function Composer() {
       <EditQueueBar
         disabled={sending || blockedByDecision}
         onSubmitBatch={(prompt) => {
-          const liveAg = agStore.getSnapshot();
-          if (liveAg.activeTurns[sessionId] || liveAg.pendingDecisions[sessionId]) {
+          const liveTurn = selectSessionTurnState(agStore.getSnapshot(), sessionId);
+          if (liveTurn.sendingInThisSession || liveTurn.blockedByDecision) {
             setModelError("当前有进行中的回合或待决策项，请稍后再提交编辑队列。");
             return false;
           }

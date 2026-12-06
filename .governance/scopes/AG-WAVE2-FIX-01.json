@@ -1,0 +1,50 @@
+{
+  "id": "AG-WAVE2-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "PATCHING",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类裁决确认按模块拆分治理、取消 vision_tools.rs provider 硬编码、升格 SM-AG-05 并按顺序补全对齐。",
+  "issue_trace": ".governance/issues/AG-WAVE2-FIX-01.md",
+  "scope_reason": "Wave 2 AG 模块修复与治理对齐：A1 SM-AG-05 升格与 ui_capture_visual 接管 + vision_tools.rs 去除 provider 硬编码回归 BR-AG-DATA-019；A2-A4 DOCX SOP/提示词加固；F4 耗时/计划进度/pendingDecisions；F5 BDocx 版本真值；F6 tool.lifecycle 与 target_set traceId 透传；补齐 @GOV/catch/skill_registry consumer。",
+  "allowed_files": [
+    ".governance/issues/AG-WAVE2-FIX-01.md",
+    ".governance/scopes/AG-WAVE2-FIX-01.json",
+    "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md",
+    "src-tauri/src/ag/visual_self_check.rs",
+    "src-tauri/src/ag/turn_loop_batch.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/memory_assembly.rs",
+    "src-tauri/src/ag/turn_tool_dispatch.rs",
+    "src-tauri/src/ag/vision_tools.rs",
+    "src-tauri/src/ag/target_set.rs",
+    "src-tauri/src/ag/task_runtime.rs",
+    "src-tauri/src/ag/task.rs",
+    "src-tauri/src/ag/skill_registry.rs",
+    "src-tauri/resources/skills/sop/editorial-docx.md",
+    "src-tauri/resources/prompts/format/docx.md",
+    "src/store/modelStore.ts",
+    "src/store/agStore.ts",
+    "src/services/agService.ts",
+    "src/services/agContextCollector.ts",
+    "src/components/ag/MessageList.tsx",
+    "src/components/ag/TaskRunDock.tsx",
+    "src/components/ag/Composer.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "src/services/agRuntime.test.ts",
+    "src/services/referencePayload.test.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src-tauri/tests/sm_broadcast.rs"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "Wave 2 真实 Tauri 桌面端《Q3 业务复盘汇报.docx》端到端集成验收待全量自动化门禁通过后共同执行"
+  ]
+}

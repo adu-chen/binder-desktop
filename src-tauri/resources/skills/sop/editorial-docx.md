@@ -23,11 +23,12 @@ recommended_tools: ["docx_op_catalog", "docx_inspect", "docx_edit"]
    - 标题/正文/列表：`{ "op": "block.insert", "position": "append", "spec": { "nodeType": "heading", "level": 1, "content": "一、核心业绩概览" } }` / `nodeType: "paragraph" | "bulletList"`
    - 表格：`{ "op": "block.insert", "position": "append", "spec": { "nodeType": "table", "hasHeaderRow": true, "borderStyle": "grid", "rows": [["指标", "数值"], ["GMV", "1.82 亿元"]] } }`
    - 提示框：`{ "op": "block.insert", "position": "append", "spec": { "nodeType": "callout", "variant": "info", "title": "核心结论", "paragraphs": ["要点内容"] } }`
-   - 页眉页脚：`{ "op": "headerFooter.set", "kind": "footer", "sectionIndex": 0, "slot": "default", "paragraphs": [{ "text": "第 {PAGE} 页 / 共 {NUMPAGES} 页", "align": "center", "color": "#64748B" }] }`
+   - 页眉页脚：`{ "op": "headerFooter.set", "kind": "footer", "sectionIndex": 0, "slot": "default", "paragraphs": [{ "text": "第 {PAGE} 页 / 共 {NUMPAGES} 页", "align": "center", "color": "#64748B" }] }`；**含 `coverPage` 时默认开启首页不同**：必须同时将 `slot: "first"` 留空（`paragraphs: []`），正文页眉页脚走 `slot: "default"`，严禁封面页出现页眉或页码。
    - 分页与段距：`{ "op": "block.format", "blockId": "...", "style": { "pageBreakBefore": true, "lineHeight": 1.45, "marginTop": "12pt", "marginBottom": "6pt" } }`
    - 仅在用到图表/地图/公式/分节/批注等进阶域时，一次性传 `docx_op_catalog(domains=[...])` 查齐，单回合 ≤ 3 次。
 
 4. **分批节奏、写后复检与字面真值红线**：
    - **分 2 批构建**：新建多节精排 DOCX 建议第 1 批提交封面 + 核心表 + 结论 Callout（≤ 6–8 ops），第 2 批补其余章节 + 行动计划 + 页眉页脚（≤ 6–8 ops），避免单次塞入 15+ 复杂 ops 拖长等待；阶段完成时顺手在工具批次中并发调用 `update_plan` 推进进度。
    - **严禁用空回车凑行距或分页**；标题配 `keepNext`、表格行配 `cantSplit`。
-   - **严格核验回执**：若 `hostDiagnostics[]` 非空、`highlights[].afterText` 缺失写入文案，或在自检后又执行了新的 `docx_edit`（收到 `visual_self_check_invalidated`），必须先修正并重新复检，严禁未经核验直接宣称已修复或验收通过；终态汇报中的页码文案与 `pageCount` 必须与实际写入和回执逐字一致。
+   - **自检闭环顺序**：严格按 **`docx_edit` → `ui_audit_layout`（客观字号/行高/留白/溢出与页数体检）→ 按需 `ui_capture_visual`** 执行；非视觉模型直接以 `ui_audit_layout` 为唯一版式验收依据，无需调用截图。
+   - **回执核验与业务终态红线**：若 `hostDiagnostics[]` 非空、`highlights[].afterText` 缺失写入文案，或在自检后又执行了新的 `docx_edit`（收到 `visual_self_check_invalidated`），必须先修正并重走 `ui_audit_layout` 复检，严禁未经核验直接宣称已修复或验收通过；终态汇报面向业务读者——**严禁泄露内部块/对象 ID**（如 `b_x_*`、`b_tbl_*`、`b_0_*`），**严禁编造或前后矛盾的能力限制声明**（不得传图后又自称纯文本无法核验），页码文案与 `pageCount` 必须与实际写入和回执逐字一致。

@@ -260,12 +260,46 @@ pub fn append_task_run_targets(
     source_kind: &str,
     source_ref: Option<&str>,
 ) -> rusqlite::Result<usize> {
+    append_task_run_targets_with_trace(conn, task_run_id, rel_paths, source_kind, source_ref, None)
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-003-EFFECT-AG-AG-TARGETSET-003
+ * type:     EFFECT
+ * chain:    AG-TURN, AG-TOOL
+ * rules:    BR-AG-DATA-003
+ * term_ref: TERM-AG-019, TERM-AG-015
+ * boundary: in=TaskRunIdRelPathsSourceProvenanceAndOptionalTurnId | out=AppendedAuthorizedTargetCountWithTraceTelemetry | effect=DB-task_run_edit_targets | delegate=append_task_run_targets | does_not=removeTargetsOrGrantExecution | consumer=BR-AG-DATA-003
+ */
+/// F6（C5 全链路 traceId 零断链）：追加 TaskRun 授权目标并透传当前 `turn_id`（缺省时自动按 `task_run_id` 回查关联 `turn_id`）。
+pub fn append_task_run_targets_with_trace(
+    conn: &Connection,
+    task_run_id: &str,
+    rel_paths: &[String],
+    source_kind: &str,
+    source_ref: Option<&str>,
+    turn_id: Option<&str>,
+) -> rusqlite::Result<usize> {
     let mut targets = ExplicitEditTargetSet::default();
     for path in rel_paths {
         targets.insert_authorized(path.clone(), source_kind, source_ref.map(str::to_string));
     }
     let inserted = persist_for_task_run(conn, task_run_id, &targets)?;
     if super::dev_log::track_a_enabled() && inserted > 0 {
+        let resolved_turn_id = turn_id
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                conn.query_row(
+                    "SELECT turn_id FROM agent_turns WHERE task_run_id=?1 ORDER BY created_at DESC LIMIT 1",
+                    rusqlite::params![task_run_id],
+                    |row| row.get::<_, String>(0),
+                )
+                .ok()
+                .filter(|id| !id.trim().is_empty())
+            });
         let op = match source_kind {
             SOURCE_SCOPE_DECISION => "decision_scope_add",
             SOURCE_CREATE_DOCUMENT_BUNDLE => "create_doc_add",
@@ -279,7 +313,7 @@ pub fn append_task_run_targets(
         super::dev_log::emit(
             "AG_ACTION",
             "INFO",
-            None,
+            resolved_turn_id.as_deref(),
             None,
             None,
             "auth.target_set_mutated",
@@ -328,8 +362,9 @@ pub fn load_for_task_run(
  * chain:    AG-TOOL, DE-DIFF
  * rules:    BR-AG-DATA-003
  * term_ref: TERM-AG-019, TERM-DE-002
- * boundary: in=ExistingChangeProposalTargetAndExplicitEditTargetSet | out=AuthorizedTargetOrStableRejection(noPendingDiff) | consumer=BR-AG-DATA-003
+ * boundary: in=ExistingChangeProposalTargetAndExplicitEditTargetSet | out=boolean（true 当 rel_path 命中授权集合返回 Ok，否则稳定拒绝且不建 PendingDiff） | consumer=BR-AG-DATA-003
  */
+/// 校验目标是否在授权集合内（BR-AG-DATA-003）；拒绝时发射 `auth.target_set_mutated`（由 ActiveTraceContext 自动补齐 traceId）。
 pub fn ensure_authorized(targets: &ExplicitEditTargetSet, rel_path: &str) -> Result<(), IpcError> {
     if targets.contains(rel_path) {
         return Ok(());
@@ -514,5 +549,70 @@ mod tests {
             rejected_evt.meta.as_ref().and_then(|m| m["op"].as_str()),
             Some("reject_outside")
         );
+    }
+
+    // covers: BR-AG-DATA-003
+    // covers: BR-AG-OBS-001
+    #[test]
+    fn append_task_run_targets_with_trace_propagates_turn_id_and_falls_back_to_agent_turns() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO task_runs \
+             (task_run_id, workspace_id, session_id, status, intent_summary, steps_json, created_at, updated_at) \
+             VALUES ('task-trace','ws-trace','session-trace','executing',NULL,'[]',1,1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO agent_turns \
+             (turn_id, workspace_id, session_id, task_run_id, status, payload_ref, created_at) \
+             VALUES ('turn-f6-1','ws-trace','session-trace','task-trace','draft','pl-f6',10)",
+            [],
+        )
+        .unwrap();
+
+        append_task_run_targets_with_trace(
+            &conn,
+            "task-trace",
+            &["reports/q3.docx".to_string()],
+            SOURCE_CREATE_DOCUMENT_BUNDLE,
+            Some("plan-f6"),
+            Some("turn-f6-explicit"),
+        )
+        .unwrap();
+        let snap1 = crate::ag::dev_log::snapshot();
+        let explicit_evt = snap1
+            .entries
+            .iter()
+            .rev()
+            .find(|e| {
+                e.event == "auth.target_set_mutated"
+                    && e.meta.as_ref().and_then(|m| m["decisionRequestId"].as_str()) == Some("plan-f6")
+            })
+            .expect("explicit turn_id auth.target_set_mutated event");
+        assert_eq!(explicit_evt.trace_id.as_deref(), Some("turn-f6-explicit"));
+
+        // 即使调用方传 None，也应按 task_run_id 回查 agent_turns 自动回填 turn_id（零 traceId: null）
+        append_task_run_targets(
+            &conn,
+            "task-trace",
+            &["reports/q4.docx".to_string()],
+            SOURCE_SCOPE_DECISION,
+            Some("decision-f6"),
+        )
+        .unwrap();
+        let snap2 = crate::ag::dev_log::snapshot();
+        let fallback_evt = snap2
+            .entries
+            .iter()
+            .rev()
+            .find(|e| {
+                e.event == "auth.target_set_mutated"
+                    && e.meta.as_ref().and_then(|m| m["decisionRequestId"].as_str())
+                        == Some("decision-f6")
+            })
+            .expect("fallback turn_id auth.target_set_mutated event");
+        assert_eq!(fallback_evt.trace_id.as_deref(), Some("turn-f6-1"));
     }
 }

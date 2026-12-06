@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { agStore, type AgSession, type TaskRunView, type TaskStepView } from "../../store/agStore";
+import { agStore, selectSessionTurnState, type AgSession, type TaskRunView, type TaskStepView } from "../../store/agStore";
 import { assistStore, type AssistTarget } from "../../store/assistStore";
 import { deStore, type DiffView } from "../../store/deStore";
 import { wsStore } from "../../store/wsStore";
@@ -2610,5 +2610,157 @@ describe("决策回执（AG-DECISION-RECEIPT-01）", () => {
     expect(decisions).toHaveLength(2);
     expect(decisions.find((segment) => segment.requestId === "r1")).toMatchObject({ selectedLabel: "A" });
     expect(decisions.find((segment) => segment.requestId === "r2")).toMatchObject({ outcome: "cancel" });
+  });
+});
+
+describe("Wave 2 F4：多段恢复耗时、TaskRunDock 计划进度与 Composer 解锁边界", () => {
+  // covers: BR-AG-UI-001
+  it("多段决策恢复复用原助手消息时，耗时按首段 startedAt 到终段 completedAt 统计（不冻结于首段挂起时刻）", () => {
+    vi.useFakeTimers();
+    try {
+      const t0 = new Date("2026-12-06T12:00:00Z").getTime();
+      vi.setSystemTime(t0);
+      const sessionId = agStore.newSession();
+      agStore.pushMessage(sessionId, {
+        id: "u-multi",
+        role: "user",
+        content: "新建并排版复盘报告",
+        turnId: "t-multi",
+        turnStatus: "completed",
+      });
+      agStore.pushMessage(sessionId, {
+        id: "a-multi",
+        role: "assistant",
+        content: "请先确认新建文档。",
+        streaming: true,
+        turnId: "t-multi",
+        turnStatus: "draft",
+      });
+
+      // 首段 17.1s 后挂起等待建档决策
+      vi.setSystemTime(t0 + 17_100);
+      agStore.finishMessage(sessionId, "a-multi");
+
+      // 用户确认后进入第二段恢复，2m 42s 后终态完成
+      vi.setSystemTime(t0 + 30_000);
+      agStore.resumeMessage(sessionId, "a-multi");
+      agStore.appendToMessage(sessionId, "a-multi", "\n已完成全部正文与排版。");
+      vi.setSystemTime(t0 + 162_000);
+      agStore.finishMessage(sessionId, "a-multi");
+      agStore.setTurnStatus(sessionId, "t-multi", "completed");
+
+      const { container } = render(<MessageList />);
+      const footerTime = container.querySelector(".msg-footer-time");
+      expect(footerTime?.textContent).toContain("2m 42s");
+      expect(footerTime?.textContent).not.toContain("17.1s");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // covers: BR-SYS-STATE-008
+  it("TaskRunDock 在存在 update_plan 结构化步骤时按计划步骤（6/6）计进度，不与工具调用数（15）混算", () => {
+    const observedSteps = Array.from({ length: 15 }, (_, idx) => ({
+      stepId: `obs-${idx + 1}`,
+      kind: "tool",
+      label: `tool_${idx + 1}`,
+      status: "completed" as const,
+      dependsOn: [],
+      sourceEventId: `e-${idx + 1}`,
+      sourceEventSeq: idx + 1,
+    }));
+    const planSteps = [
+      "[done] s1: 建档并读取规范",
+      "[done] s2: 写入封面与目录",
+      "[done] s3: 写入业绩表",
+      "[in_progress] s4: 排版自检",
+      "[pending] s5: 页眉页脚",
+      "[pending] s6: 终态交付",
+    ].map((label, idx) => ({
+      stepId: `cand-${idx + 1}`,
+      kind: "candidate",
+      label,
+      status: "candidate" as const,
+      dependsOn: [],
+      sourceEventId: "e-plan",
+      sourceEventSeq: 20,
+    }));
+    const session: AgSession = {
+      id: "s-plan-dock",
+      title: "复盘报告",
+      mode: "edit",
+      messages: [{ id: "m1", role: "user", content: "生成复盘报告", turnId: "t-plan" }],
+      toolCalls: [],
+      createdAt: 1,
+      archived: false,
+      turnsLoaded: true,
+      taskRuns: [{
+        taskRunId: "run-plan-1",
+        workspaceId: "ws-1",
+        sessionId: "s-plan-dock",
+        sourceTurnIds: ["t-plan"],
+        throughSeq: 20,
+        goal: "生成 Q3 复盘报告",
+        status: "active",
+        observedSteps,
+        waitingOn: [],
+        currentRouteRevision: 2,
+        candidateSteps: planSteps,
+        createdAt: 1,
+        updatedAt: 20,
+      }],
+    };
+    act(() => agStore.hydrateSessions([session], session.id));
+    act(() => agStore.setActiveTurn("s-plan-dock", "t-plan"));
+
+    const { container } = render(<TaskRunDock />);
+    expect(container.querySelector(".taskdock-count")?.textContent).toBe("3/6");
+    expect(container.querySelector("[role='progressbar']")?.getAttribute("aria-valuenow")).toBe("50");
+
+    fireEvent.click(screen.getByTitle("展开任务编排"));
+    expect(screen.getByText("计划步骤 · 3/6")).toBeTruthy();
+    expect(screen.getByText("执行记录 · 15")).toBeTruthy();
+    expect(screen.getByText("s1: 建档并读取规范")).toBeTruthy();
+    expect(screen.getByText("s4: 排版自检")).toBeTruthy();
+    act(() => agStore.clearActiveTurn("t-plan"));
+  });
+
+  // covers: BR-SYS-STATE-007
+  it("确认建档清空 pendingDecision 且仅剩异步 DiffCard 或回合已终态时，不锁死 Composer", () => {
+    deStore.reset();
+    const sessionId = agStore.newSession();
+    agStore.pushMessage(sessionId, {
+      id: "a-term",
+      role: "assistant",
+      content: "已生成修改建议卡。",
+      streaming: false,
+      turnId: "t-term",
+      turnStatus: "completed",
+    });
+    // 异步 DiffCard 仍处于 pending，绝不应锁死 Composer
+    deStore.addDiff({
+      diffId: "diff-async-1",
+      sessionId,
+      turnId: "t-term",
+      relPath: "Q3复盘.draft.docx",
+      title: "更新正文",
+      locationLabel: "全文",
+      before: "",
+      after: "正文内容",
+      state: "pending",
+      createdAt: 1,
+    });
+    // 即使存在归属已终结回合的残留 pendingDecision，也不得误锁输入；且 clearTurnPendingDecision 可彻底清空
+    agStore.setPendingDecision({
+      sessionId,
+      turnId: "t-term",
+      requestId: "req-stale-create",
+      kind: "manual_confirm",
+      payload: { summary: "新建文档" },
+    });
+    expect(selectSessionTurnState(agStore.getSnapshot(), sessionId).blockedByDecision).toBe(false);
+    expect(agStore.clearTurnPendingDecision(sessionId, "t-term")).toBe(true);
+    expect(agStore.getSnapshot().pendingDecisions[sessionId]).toBeUndefined();
+    deStore.reset();
   });
 });

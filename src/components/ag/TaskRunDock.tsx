@@ -22,6 +22,36 @@ const STEP_ICON: Record<string, string> = {
   cancelled: "—",
 };
 
+const WORKING_PLAN_STEP_RE = /^\[(done|in_progress|pending|blocked|skipped|failed|cancelled)\]\s+(.+)$/i;
+
+function parseWorkingPlanSteps(steps: TaskStepView[]): TaskStepView[] | null {
+  if (steps.length === 0) return null;
+  const parsed: TaskStepView[] = [];
+  for (const step of steps) {
+    const match = step.label.trim().match(WORKING_PLAN_STEP_RE);
+    if (!match) return null;
+    const rawStatus = match[1].toLowerCase();
+    const status: TaskStepView["status"] =
+      rawStatus === "done"
+        ? "completed"
+        : rawStatus === "in_progress"
+          ? "active"
+          : rawStatus === "blocked"
+            ? "waiting"
+            : rawStatus === "failed"
+              ? "failed"
+              : rawStatus === "skipped" || rawStatus === "cancelled"
+                ? "cancelled"
+                : "candidate";
+    parsed.push({
+      ...step,
+      status,
+      label: match[2].trim(),
+    });
+  }
+  return parsed;
+}
+
 /**
  * 单 Agent 任务编排坞（TERM-AG-015 · SM-AG-04 · B 原型方案）。
  *
@@ -82,8 +112,16 @@ export function TaskRunDock() {
     ?? planList.find((candidate) => candidate.taskRunId === run.taskRunId);
   const revisionNote = revision > 1 ? plan?.summary ?? "" : "";
   const waitingNote = !decision && run.waitingOn.length > 0 ? run.waitingOn.join("；") : "";
-  const completed = run.observedSteps.filter((step) => step.status === "completed").length;
-  const total = run.observedSteps.length + run.candidateSteps.length;
+  // F4：当任务包含 update_plan 产出的结构化计划步骤时，进度条与步数严格按计划步骤（如 6/6）统计，
+  // 不与底层工具调用数（observedSteps，如 15/15）混算冲突；无结构化计划时沿用既有 observed/candidate 口径。
+  const rawPlanSteps = run.candidateSteps.length > 0 ? run.candidateSteps : (plan?.candidateSteps ?? []);
+  const workingPlanSteps = parseWorkingPlanSteps(rawPlanSteps);
+  const completed = workingPlanSteps
+    ? workingPlanSteps.filter((step) => step.status === "completed").length
+    : run.observedSteps.filter((step) => step.status === "completed").length;
+  const total = workingPlanSteps
+    ? workingPlanSteps.length
+    : run.observedSteps.length + run.candidateSteps.length;
   const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
   const status = dockStatus(run, turnActive, Boolean(decision));
   const action = turnActive ? currentAction : null;
@@ -165,18 +203,35 @@ export function TaskRunDock() {
             <div className="taskdock-note">当前路线 v{revision}：{revisionNote}</div>
           )}
           {waitingNote && <div className="taskdock-note is-wait">等待：{waitingNote}</div>}
-          <div className="taskdock-section">
-            <div className="taskdock-section-title">已发生 · {run.observedSteps.length}</div>
-            {run.observedSteps.length > 0
-              ? run.observedSteps.map((step) => <TaskStepRow key={step.stepId} step={step} />)
-              : <span className="taskdock-empty">暂无</span>}
-          </div>
-          <div className="taskdock-section">
-            <div className="taskdock-section-title">待执行 · {run.candidateSteps.length}</div>
-            {run.candidateSteps.length > 0
-              ? run.candidateSteps.map((step) => <TaskStepRow key={step.stepId} step={step} />)
-              : <span className="taskdock-empty">无后续步骤</span>}
-          </div>
+          {workingPlanSteps ? (
+            <>
+              <div className="taskdock-section">
+                <div className="taskdock-section-title">计划步骤 · {completed}/{total}</div>
+                {workingPlanSteps.map((step) => <TaskStepRow key={step.stepId} step={step} />)}
+              </div>
+              <div className="taskdock-section">
+                <div className="taskdock-section-title">执行记录 · {run.observedSteps.length}</div>
+                {run.observedSteps.length > 0
+                  ? run.observedSteps.map((step) => <TaskStepRow key={step.stepId} step={step} />)
+                  : <span className="taskdock-empty">暂无</span>}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="taskdock-section">
+                <div className="taskdock-section-title">已发生 · {run.observedSteps.length}</div>
+                {run.observedSteps.length > 0
+                  ? run.observedSteps.map((step) => <TaskStepRow key={step.stepId} step={step} />)
+                  : <span className="taskdock-empty">暂无</span>}
+              </div>
+              <div className="taskdock-section">
+                <div className="taskdock-section-title">待执行 · {run.candidateSteps.length}</div>
+                {run.candidateSteps.length > 0
+                  ? run.candidateSteps.map((step) => <TaskStepRow key={step.stepId} step={step} />)
+                  : <span className="taskdock-empty">无后续步骤</span>}
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

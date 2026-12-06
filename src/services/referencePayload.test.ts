@@ -291,7 +291,7 @@ describe("referencePayload", () => {
       },
     });
     try {
-      // 模拟旧版 rev=5 残留 vision: false 的 deepseek-flash 缓存
+      // 模拟旧版 rev=5 残留错误 vision: true 的 deepseek-flash 缓存，升级至 rev=8 后自动刷新为 unsupported
       storage.set("binder.ag.models.rev", "5");
       storage.set(
         "binder.ag.models",
@@ -301,29 +301,40 @@ describe("referencePayload", () => {
             model: "deepseek-flash",
             label: "DeepSeek Flash",
             source: "preset",
-            capabilities: { reasoning: "none", vision: false },
+            capabilities: { reasoning: "none", vision: true },
           },
         ]),
       );
       modelStore.resetForTest();
-      expect(storage.get("binder.ag.models.rev")).toBe("7");
+      expect(storage.get("binder.ag.models.rev")).toBe("8");
       const migrated = modelStore.getSnapshot().models.find((m) => m.model === "deepseek-flash");
-      expect(migrated?.capabilities?.vision).toBe(true);
-      expect(migrated?.capabilities?.visionSupport).toBe("supported");
-      expect(resolveVisionSupport(migrated, {})).toBe("supported");
+      expect(migrated?.capabilities?.vision).toBe(false);
+      expect(migrated?.capabilities?.visionSupport).toBe("unsupported");
+      expect(resolveVisionSupport(migrated, {})).toBe("unsupported");
 
-      // L1 用户覆写在后续 mergePresetModels 同步时不得丢失
-      modelStore.setVisionOverride("deepseek/deepseek-flash", "unsupported");
+      // L1 用户覆写在后续 mergePresetModels 同步（含视觉支持预设模型）时不得丢失
       modelStore.mergePresetModels([
         {
-          provider: "deepseek",
-          model: "deepseek-flash",
-          label: "DeepSeek Flash",
+          provider: "openai",
+          model: "gpt-4o",
+          label: "GPT-4o",
           source: "preset",
           capabilities: { reasoning: "none", vision: true, visionSupport: "supported" },
         },
       ]);
-      const afterMerge = modelStore.getSnapshot().models.find((m) => m.model === "deepseek-flash");
+      const visionPreset = modelStore.getSnapshot().models.find((m) => m.model === "gpt-4o");
+      expect(resolveVisionSupport(visionPreset, {})).toBe("supported");
+      modelStore.setVisionOverride("openai/gpt-4o", "unsupported");
+      modelStore.mergePresetModels([
+        {
+          provider: "openai",
+          model: "gpt-4o",
+          label: "GPT-4o",
+          source: "preset",
+          capabilities: { reasoning: "none", vision: true, visionSupport: "supported" },
+        },
+      ]);
+      const afterMerge = modelStore.getSnapshot().models.find((m) => m.model === "gpt-4o");
       expect(afterMerge?.visionOverride).toBe("unsupported");
       expect(resolveVisionSupport(afterMerge, {})).toBe("unsupported");
     } finally {

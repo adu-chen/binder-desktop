@@ -2,6 +2,25 @@
 
 use super::*;
 
+/// SM-AG-05 检查周期前置复位 helper：将非锁存终态复位至 `Idle`，并在 `RefiningProposal` 态推进 `ProposalRefined`；
+/// `CheckBudgetExhausted` 与 `Cancelled` 永久锁存，绝不复位。
+fn prepare_visual_self_check_cycle(ctx: &mut ag::visual_self_check::VisualSelfCheckContext) {
+    if matches!(
+        ctx.state,
+        ag::visual_self_check::VisualSelfCheckState::CheckPassed
+            | ag::visual_self_check::VisualSelfCheckState::BridgeTimedOut
+            | ag::visual_self_check::VisualSelfCheckState::BridgeFailed
+    ) {
+        ctx.state = ag::visual_self_check::VisualSelfCheckState::Idle;
+    }
+    if ctx.state == ag::visual_self_check::VisualSelfCheckState::RefiningProposal {
+        let _ = ag::visual_self_check::transition(
+            ctx,
+            ag::visual_self_check::VisualSelfCheckEvent::ProposalRefined,
+        );
+    }
+}
+
 impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
     pub(super) fn emit_tool_call_request(
         &self,
@@ -190,6 +209,14 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             if !self.advance_or_settle(TlEv::ValidateOk) {
                 return Ok(None);
             }
+            // F6（C5 时序铁律）：在预执行只读/具身/动作工具前发出 tool.lifecycle start，
+            // 确保 start 严格早于 ui_bridge.call_lifecycle / skill.loaded / plan.updated / action.policy_evaluated。
+            crate::ag::turn_tool_dispatch::emit_tool_lifecycle_start(
+                &self.ctx.turn_id,
+                &self.ctx.session_id,
+                &c.id,
+                &c.name,
+            );
             if let Some(prefetched) = prefetched_read {
                 Some(prefetched)
             } else if c.name == "load_skill" {
@@ -224,6 +251,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                     ),
                                     None,
                                     Some(serde_json::json!({
+                                        "newlyLoadedIds": outcome.newly_loaded_ids,
                                         "loadedSkillCount": outcome.total_loaded_count,
                                         "skillTokensTotal": outcome.total_loaded_tokens,
                                         "assetSource": outcome.asset_source,
@@ -429,24 +457,12 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                         )
                         .await
                     } else {
+                        prepare_visual_self_check_cycle(&mut self.st.visual_self_check);
                         if matches!(
                             self.st.visual_self_check.state,
-                            ag::visual_self_check::VisualSelfCheckState::CheckPassed
-                                | ag::visual_self_check::VisualSelfCheckState::BridgeTimedOut
-                                | ag::visual_self_check::VisualSelfCheckState::BridgeFailed
+                            ag::visual_self_check::VisualSelfCheckState::Idle
+                                | ag::visual_self_check::VisualSelfCheckState::CapturingVisual
                         ) {
-                            // 开启新一次同回合检查周期时复位至 Idle，保留 self_check_round 与配额计数；
-                            // CheckBudgetExhausted 与 Cancelled 永久锁存，绝不复位。
-                            self.st.visual_self_check.state =
-                                ag::visual_self_check::VisualSelfCheckState::Idle;
-                        }
-                        if self.st.visual_self_check.state == ag::visual_self_check::VisualSelfCheckState::RefiningProposal {
-                            let _ = ag::visual_self_check::transition(
-                                &mut self.st.visual_self_check,
-                                ag::visual_self_check::VisualSelfCheckEvent::ProposalRefined,
-                            );
-                        }
-                        if self.st.visual_self_check.state == ag::visual_self_check::VisualSelfCheckState::Idle {
                             let _ = ag::visual_self_check::transition(
                                 &mut self.st.visual_self_check,
                                 ag::visual_self_check::VisualSelfCheckEvent::UiToolDispatched,
@@ -529,10 +545,29 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 } else {
                     let vision_enabled =
                         ag::vision_tools::supports_vision(&self.ctx.provider, &self.ctx.model);
-                    if vision_enabled
-                        && self.st.visual_self_check.visual_captures_used
-                            >= self.st.visual_self_check.max_visual_captures
+                    self.st.visual_self_check.vision_enabled = vision_enabled;
+                    if !vision_enabled {
+                        // A1（BR-AG-STATE-006）：纯文本模型严禁进入 CapturingVisual，
+                        // 直接走 exec_ui_capture_visual 诚实降级并引导调用 ui_audit_layout。
+                        match ag::ui_tools::exec_ui_capture_visual(
+                            &self.ctx.app,
+                            &self.ctx.turn_id,
+                            &c.id,
+                            params,
+                            false,
+                            &self.ctx.provider,
+                            &self.ctx.model,
+                            Some(self.ctx.cancelled.as_ref()),
+                        )
+                        .await
+                        {
+                            Ok((meta_json, _)) => Some(Ok(meta_json)),
+                            Err(err) => Some(Err(err)),
+                        }
+                    } else if self.st.visual_self_check.visual_captures_used
+                        >= self.st.visual_self_check.max_visual_captures
                     {
+                        // 配额检查前置到 Idle → AwaitingUiBridge 转移之前，避免超配额污染状态机。
                         Some(Err(IpcError::new(
                             "SM_AG_05_CAPTURE_QUOTA_EXCEEDED",
                             "单回合局部视觉捕获配额（3 次）已用尽，请基于已有 L1/L2/L3 证据收尾",
@@ -540,27 +575,57 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             false,
                         )))
                     } else {
-                        match ag::ui_tools::exec_ui_capture_visual(
-                            &self.ctx.app,
-                            &self.ctx.turn_id,
-                            &c.id,
-                            params,
-                            vision_enabled,
-                            &self.ctx.provider,
-                            &self.ctx.model,
-                            Some(self.ctx.cancelled.as_ref()),
-                        )
-                        .await
+                        // A1（契约二 SM-AG-05 闭环）：将 ui_capture_visual 正式纳入状态机，
+                        // 杜绝跳过 ui_audit_layout 导致 SM-AG-05 滞留 Idle 及写后无法触发脏态重置。
+                        prepare_visual_self_check_cycle(&mut self.st.visual_self_check);
+                        if self.st.visual_self_check.state
+                            == ag::visual_self_check::VisualSelfCheckState::Idle
                         {
-                            Ok((meta_json, att)) => {
-                                if let Some(attachment) = att {
-                                    self.st.visual_self_check.visual_captures_used =
-                                        self.st.visual_self_check.visual_captures_used.saturating_add(1);
-                                    self.st.pending_vision_attachments.push(attachment);
-                                }
-                                Some(Ok(meta_json))
-                            }
+                            let _ = ag::visual_self_check::transition(
+                                &mut self.st.visual_self_check,
+                                ag::visual_self_check::VisualSelfCheckEvent::UiToolDispatched,
+                            );
+                        }
+                        match ag::visual_self_check::transition(
+                            &mut self.st.visual_self_check,
+                            ag::visual_self_check::VisualSelfCheckEvent::VisualRequested,
+                        ) {
                             Err(err) => Some(Err(err)),
+                            Ok(_) => {
+                                match ag::ui_tools::exec_ui_capture_visual(
+                                    &self.ctx.app,
+                                    &self.ctx.turn_id,
+                                    &c.id,
+                                    params,
+                                    true,
+                                    &self.ctx.provider,
+                                    &self.ctx.model,
+                                    Some(self.ctx.cancelled.as_ref()),
+                                )
+                                .await
+                                {
+                                    Ok((meta_json, att)) => {
+                                        if let Some(attachment) = att {
+                                            self.st.pending_vision_attachments.push(attachment);
+                                        }
+                                        Some(Ok(meta_json))
+                                    }
+                                    Err(err) => {
+                                        let ev = if err.code == "UI_BRIDGE_TIMEOUT" {
+                                            ag::visual_self_check::VisualSelfCheckEvent::UiBridgeTimeout
+                                        } else if err.code == "UI_BRIDGE_CANCELLED" {
+                                            ag::visual_self_check::VisualSelfCheckEvent::TurnCancelled
+                                        } else {
+                                            ag::visual_self_check::VisualSelfCheckEvent::UiBridgeError
+                                        };
+                                        let _ = ag::visual_self_check::transition(
+                                            &mut self.st.visual_self_check,
+                                            ev,
+                                        );
+                                        Some(Err(err))
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -80,7 +80,6 @@ pub(crate) fn resolve_vision_support(
         || m.contains("gemini")
         || m.contains("vision")
         || m.contains("-vl")
-        || (p == "deepseek" && (m.contains("flash") || m.contains("pro")))
         || (p == "openai"
             && (m.contains("gpt-4o")
                 || m.contains("gpt-4.1")
@@ -90,6 +89,8 @@ pub(crate) fn resolve_vision_support(
     {
         return ModalitySupportState::Supported;
     }
+    // BR-AG-DATA-019：禁止按 provider 名称硬编码禁用视觉；未命中 L2/L4 缓存与 L3 网关目录（model_catalog）时
+    // 返回 Unknown（由 L3 目录或运行时探针/自学习判定），不在此处写死 provider 禁用分支。
     ModalitySupportState::Unknown
 }
 
@@ -514,8 +515,18 @@ mod tests {
             resolve_vision_support("openai", "gpt-4o-mini"),
             crate::types::ModalitySupportState::Supported
         );
+        // BR-AG-DATA-019：未命中 L2/L3 缓存时不按 provider 名称硬编码禁用，返回 Unknown；
+        // 具体预设模型（如 deepseek-flash / deepseek-v4-pro）由 L3 网关目录或 L2/L4 探针/自学习标定。
         assert_eq!(
             resolve_vision_support("deepseek", "deepseek-flash"),
+            crate::types::ModalitySupportState::Unknown
+        );
+        assert_eq!(
+            resolve_vision_support("deepseek", "deepseek-v4-pro"),
+            crate::types::ModalitySupportState::Unknown
+        );
+        assert_eq!(
+            resolve_vision_support("deepseek", "deepseek-vl2"),
             crate::types::ModalitySupportState::Supported
         );
         crate::ent::gateway::record_runtime_vision_support(

@@ -676,12 +676,13 @@ fn resolve_decision_with_executor(
                                             | ag::task::TaskRunStatus::Waiting
                                     )
                             }) {
-                                ag::target_set::append_task_run_targets(
+                                ag::target_set::append_task_run_targets_with_trace(
                                     &conn,
                                     &task_run_id,
                                     &[target],
                                     ag::target_set::SOURCE_CREATE_DOCUMENT_BUNDLE,
                                     Some(&plan_id),
+                                    Some(source_turn_id),
                                 )
                                 .map_err(|error| {
                                     IpcError::new(

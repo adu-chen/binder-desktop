@@ -50,6 +50,41 @@ pub(super) struct ToolExecutionOutcome {
     pub(super) execution_failure: Option<IpcError>,
 }
 
+/// F6（C5 观测时序铁律）：在工具真实执行前发出 `tool.lifecycle start`，
+/// 供 `turn_loop_batch` 预执行通道与 `execute_tool_call` 共用，杜绝 start 晚于内部桥接事件或与 finish 倒序。
+pub(in crate::ag) fn emit_tool_lifecycle_start(
+    turn_id: &str,
+    session_id: &str,
+    call_id: &str,
+    tool_name: &str,
+) {
+    if !ag::dev_log::track_a_enabled() {
+        return;
+    }
+    let (presentation_kind, permission_str) =
+        match ag::tool_registry::tool_descriptor(tool_name) {
+            Some(desc) => (desc.ui_view_kind.as_str(), format!("{:?}", desc.permission)),
+            None => ("generic", "Unknown".to_string()),
+        };
+    ag::dev_log::emit(
+        "AG_TOOL",
+        "INFO",
+        Some(turn_id),
+        Some(session_id),
+        None,
+        "tool.lifecycle",
+        &format!("start tool={tool_name}"),
+        None,
+        Some(serde_json::json!({
+            "phase": "start",
+            "toolCallId": call_id,
+            "toolName": tool_name,
+            "presentationKind": presentation_kind,
+            "permission": permission_str,
+        })),
+    );
+}
+
 /**
  * @GOV
  * codes:    BR-AG-STATE-002-RB-AG-AG-TOOL-068
@@ -69,23 +104,12 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
             Some(desc) => (desc.ui_view_kind.as_str(), format!("{:?}", desc.permission)),
             None => ("generic", "Unknown".to_string()),
         };
-    if ag::dev_log::track_a_enabled() {
-        ag::dev_log::emit(
-            "AG_TOOL",
-            "INFO",
-            Some(facts.turn_id),
-            Some(facts.session_id),
-            None,
-            "tool.lifecycle",
-            &format!("start tool={}", facts.call.name),
-            None,
-            Some(serde_json::json!({
-                "phase": "start",
-                "toolCallId": facts.call.id,
-                "toolName": facts.call.name,
-                "presentationKind": presentation_kind,
-                "permission": permission_str,
-            })),
+    if facts.pre_exec_duration_ms.is_none() {
+        emit_tool_lifecycle_start(
+            facts.turn_id,
+            facts.session_id,
+            &facts.call.id,
+            &facts.call.name,
         );
     }
     let mut diff_events = Vec::new();

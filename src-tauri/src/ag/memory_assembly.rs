@@ -83,12 +83,15 @@ fn load_ast_memory_section(
     conn: &Connection,
     workspace_id: &str,
     remaining_budget: usize,
+    trace_id: Option<&str>,
+    session_id: Option<&str>,
 ) -> Option<(String, usize)> {
     let cap = MAX_AST_MEMORY_TOKENS.min(remaining_budget);
     if cap == 0 {
         return None;
     }
-    let entries = crate::ast::supply::supply(conn, workspace_id).ok()?;
+    let entries =
+        crate::ast::supply::supply_with_trace(conn, workspace_id, trace_id, session_id).ok()?;
     if entries.is_empty() {
         return None;
     }
@@ -201,6 +204,8 @@ pub fn assemble_workspace_memory_message(
     conn: Option<&Connection>,
     workspace_id: &str,
     agent_context_facts: &AgentContextFacts,
+    trace_id: Option<&str>,
+    session_id: Option<&str>,
 ) -> Option<WorkspaceMemoryBundle> {
     let mut sections = Vec::new();
     let mut rules_tokens = 0usize;
@@ -214,7 +219,13 @@ pub fn assemble_workspace_memory_message(
 
     let remaining_after_rules = MAX_TOTAL_MEMORY_TOKENS.saturating_sub(rules_tokens);
     if let Some(db) = conn {
-        if let Some((sec, tok)) = load_ast_memory_section(db, workspace_id, remaining_after_rules) {
+        if let Some((sec, tok)) = load_ast_memory_section(
+            db,
+            workspace_id,
+            remaining_after_rules,
+            trace_id,
+            session_id,
+        ) {
             ast_tokens = tok;
             sections.push(sec);
         }
@@ -311,7 +322,7 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         db::migrate(&mut conn).unwrap();
         let facts = sample_facts_v2("ws1", vec![]);
-        assert!(assemble_workspace_memory_message(&dir, Some(&conn), "ws1", &facts).is_none());
+        assert!(assemble_workspace_memory_message(&dir, Some(&conn), "ws1", &facts, None, None).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -340,7 +351,7 @@ mod tests {
             after_summary: Some("全方位赋能业务".into()),
         }];
         let facts = sample_facts_v2("ws1", feedback);
-        let bundle = assemble_workspace_memory_message(&dir, Some(&conn), "ws1", &facts)
+        let bundle = assemble_workspace_memory_message(&dir, Some(&conn), "ws1", &facts, None, None)
             .expect("should assemble 3-source memory bundle");
 
         assert!(bundle.rules_tokens <= MAX_RULES_FILE_TOKENS);
@@ -356,6 +367,41 @@ mod tests {
         assert!(!content.contains("已撤销偏好"));
         assert!(!content.contains("他工作区偏好"));
         assert!(content.contains("用户拒绝了 `docs/report.md`"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AST-DATA-002, BR-AG-OBS-003
+    #[test]
+    fn assemble_workspace_memory_propagates_trace_id_without_active_trace_scope() {
+        let dir = std::env::temp_dir().join(format!("binder_mem_trace_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate(&mut conn).unwrap();
+        crate::ast::capture::capture_memory(&conn, "ws_trace", "preference", "保持客观简洁", "t0")
+            .unwrap();
+        let facts = sample_facts_v2("ws_trace", vec![]);
+        let tid = format!("mem-turn-{}", uuid::Uuid::new_v4());
+        let sid = format!("mem-sess-{}", uuid::Uuid::new_v4());
+
+        let bundle = assemble_workspace_memory_message(
+            &dir,
+            Some(&conn),
+            "ws_trace",
+            &facts,
+            Some(&tid),
+            Some(&sid),
+        )
+        .expect("should assemble ast memory");
+        assert!(bundle.ast_tokens > 0);
+
+        let snap = crate::ag::dev_log::snapshot();
+        let hit = snap
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.event == "memory.bundle_assembled" && e.trace_id.as_deref() == Some(tid.as_str()))
+            .expect("memory.bundle_assembled must carry explicit traceId outside with_active_trace");
+        assert_eq!(hit.session_id.as_deref(), Some(sid.as_str()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

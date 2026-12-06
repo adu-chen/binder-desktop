@@ -823,17 +823,28 @@ export const agStore = {
     const sessionId = expected.sessionId;
     if (!sessionId) return false;
     const pending = state.pendingDecisions[sessionId];
-    if (!pending || pending.requestId !== expected.requestId
-      || pending.sessionId !== sessionId || pending.turnId !== expected.turnId) return false;
+    if (!pending || pending.requestId !== expected.requestId || pending.sessionId !== sessionId) return false;
+    if (pending.turnId && expected.turnId && pending.turnId !== expected.turnId) return false;
     const nextPendingDecisions = { ...state.pendingDecisions };
     delete nextPendingDecisions[sessionId];
     const action = state.currentActions[sessionId];
     const clearsAction = action?.action === "deciding"
-      && action.sessionId === sessionId && action.turnId === expected.turnId;
+      && action.sessionId === sessionId
+      && (!expected.turnId || action.turnId === expected.turnId);
     const nextCurrentActions = clearsAction ? { ...state.currentActions } : state.currentActions;
     if (clearsAction) delete nextCurrentActions[sessionId];
     setState({ pendingDecisions: nextPendingDecisions, currentActions: nextCurrentActions });
     return true;
+  },
+  /** F4：回合进入终态（done / error）时清除归属该回合的残留待裁决项，防止异步 DiffCard 场景误锁 Composer。 */
+  clearTurnPendingDecision(sessionId: string, turnId: string): boolean {
+    const pending = state.pendingDecisions[sessionId];
+    if (!pending || pending.turnId !== turnId) return false;
+    return agStore.clearPendingDecision({
+      requestId: pending.requestId,
+      sessionId,
+      turnId,
+    });
   },
   /** Clear only the exact action object installed by this asynchronous caller. */
   clearCurrentAction(expected: TurnCurrentAction) {
@@ -985,7 +996,7 @@ export const agStore = {
       messages: session.messages.map((message) => {
         if (message.turnId !== turnId) return message;
         if (message.role === "assistant") {
-          return { ...message, streaming: true, turnStatus: "draft" };
+          return { ...message, streaming: true, completedAt: undefined, turnStatus: "draft" };
         }
         const content = `${message.content}${prefix}${clarification}`;
         let parts = message.parts;
@@ -1066,12 +1077,24 @@ export const agStore = {
       }),
     }));
   },
-  /** 标记消息流式结束。 */
+  /** F4：多段决策恢复复用原助手消息时重新进入流式态，清除首段挂起时的 completedAt 并保留原 startedAt。 */
+  resumeMessage(sessionId: string, id: string) {
+    const now = Date.now();
+    mapSession(sessionId, (s) => ({
+      ...s,
+      messages: s.messages.map((m) => (
+        m.id === id
+          ? { ...m, streaming: true, startedAt: m.startedAt ?? now, completedAt: undefined }
+          : m
+      )),
+    }));
+  },
+  /** 标记消息流式结束（每次段结束刷新真实 completedAt，避免多段决策恢复被首段挂起时刻冻结耗时）。 */
   finishMessage(sessionId: string, id: string) {
     const now = Date.now();
     mapSession(sessionId, (s) => ({
       ...s,
-      messages: s.messages.map((m) => (m.id === id ? { ...m, streaming: false, completedAt: m.completedAt ?? now } : m)),
+      messages: s.messages.map((m) => (m.id === id ? { ...m, streaming: false, completedAt: now } : m)),
     }));
   },
   /** 回合终态的真实用量合计（仅展示；随 done 事件到达）。 */
@@ -1303,7 +1326,18 @@ export function selectSessionTurnState(state: AgState, targetSessionId?: string)
   const sendingInThisSession = Boolean(state.activeTurns[session.id]);
   const sendingOtherSession = Object.entries(state.activeTurns)
     .some(([sessionId]) => sessionId !== session.id && state.sessions.some((s) => s.id === sessionId));
-  const blockedByDecision = Boolean(state.pendingDecisions[session.id]);
+  const pendingDecision = state.pendingDecisions[session.id];
+  const pendingTurnTerminated = Boolean(
+    pendingDecision?.turnId
+    && session.messages.some(
+      (m) =>
+        m.role === "assistant"
+        && !m.streaming
+        && m.turnId === pendingDecision.turnId
+        && (m.turnStatus === "completed" || m.turnStatus === "cancelled" || m.turnStatus === "error" || m.turnStatus === "gate_rejected"),
+    ),
+  );
+  const blockedByDecision = Boolean(pendingDecision) && !pendingTurnTerminated;
   return {
     sessionId: session.id,
     sendingInThisSession,

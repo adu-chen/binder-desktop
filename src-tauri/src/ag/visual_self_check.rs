@@ -166,7 +166,7 @@ pub fn transition(
     }
 
     let next = match (ctx.state, event) {
-        (VisualSelfCheckState::Idle, VisualSelfCheckEvent::UiToolDispatched) => {
+        (VisualSelfCheckState::Idle | VisualSelfCheckState::CapturingVisual, VisualSelfCheckEvent::UiToolDispatched) => {
             VisualSelfCheckState::AwaitingUiBridge
         }
         (VisualSelfCheckState::AwaitingUiBridge, VisualSelfCheckEvent::UiBridgeSingleStepResponded) => {
@@ -181,7 +181,12 @@ pub fn transition(
         (VisualSelfCheckState::AwaitingUiBridge | VisualSelfCheckState::CapturingVisual, VisualSelfCheckEvent::UiBridgeError) => {
             VisualSelfCheckState::BridgeFailed
         }
-        (VisualSelfCheckState::AuditingLayout, VisualSelfCheckEvent::VisualRequested) => {
+        (
+            VisualSelfCheckState::AwaitingUiBridge
+            | VisualSelfCheckState::AuditingLayout
+            | VisualSelfCheckState::CapturingVisual,
+            VisualSelfCheckEvent::VisualRequested,
+        ) => {
             if !ctx.vision_enabled {
                 return Err(IpcError::new(
                     "SM_AG_05_VISION_DISABLED",
@@ -388,5 +393,51 @@ mod tests {
         transition(&mut cancelled, VisualSelfCheckEvent::TurnCancelled).unwrap();
         assert!(!invalidate_on_document_mutation(&mut cancelled));
         assert_eq!(cancelled.state, VisualSelfCheckState::Cancelled);
+    }
+
+    // covers: BR-AG-STATE-006
+    #[test]
+    fn direct_ui_capture_visual_transitions_through_sm_ag_05_and_invalidates_on_edit() {
+        let mut ctx = VisualSelfCheckContext::new(true);
+        // Agent 跳过 ui_audit_layout 直接调用 ui_capture_visual：Idle -> AwaitingUiBridge -> CapturingVisual
+        assert_eq!(
+            transition(&mut ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap(),
+            VisualSelfCheckState::AwaitingUiBridge
+        );
+        assert_eq!(
+            transition(&mut ctx, VisualSelfCheckEvent::VisualRequested).unwrap(),
+            VisualSelfCheckState::CapturingVisual
+        );
+        assert_eq!(ctx.visual_captures_used, 1);
+
+        // 连续捕获第 2 页仍在 CapturingVisual 且配额累计
+        assert_eq!(
+            transition(&mut ctx, VisualSelfCheckEvent::VisualRequested).unwrap(),
+            VisualSelfCheckState::CapturingVisual
+        );
+        assert_eq!(ctx.visual_captures_used, 2);
+
+        // 捕获后直接修改文档：必须触发脏态重置回到 Idle 并置 needs_recheck_after_edit=true
+        assert!(invalidate_on_document_mutation(&mut ctx));
+        assert_eq!(ctx.state, VisualSelfCheckState::Idle);
+        assert!(ctx.needs_recheck_after_edit);
+
+        // 再次捕获后补跑 ui_audit_layout 并通过：CapturingVisual -> AwaitingUiBridge -> AuditingLayout -> CheckPassed
+        transition(&mut ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap();
+        transition(&mut ctx, VisualSelfCheckEvent::VisualRequested).unwrap();
+        assert_eq!(ctx.visual_captures_used, 3);
+        let quota_err = transition(&mut ctx, VisualSelfCheckEvent::VisualRequested).unwrap_err();
+        assert_eq!(quota_err.code, "SM_AG_05_CAPTURE_QUOTA_EXCEEDED");
+
+        assert_eq!(
+            transition(&mut ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap(),
+            VisualSelfCheckState::AwaitingUiBridge
+        );
+        transition(&mut ctx, VisualSelfCheckEvent::UiBridgeLayoutAuditResponded).unwrap();
+        assert_eq!(
+            transition(&mut ctx, VisualSelfCheckEvent::LayoutClean).unwrap(),
+            VisualSelfCheckState::CheckPassed
+        );
+        assert!(!ctx.needs_recheck_after_edit);
     }
 }

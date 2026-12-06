@@ -416,12 +416,12 @@ terminal_states: Accepted, Dismissed
 - **SM-AG-01 / SM-AG-02 单 Turn 连续提案循环**：`propose_edit` 在 `SM-AG-02`（`proposalRecorded -> LoopCompleted`）回归 `SM-AG-01`（`toolRoundCompleted -> Assembling`）时，不再强制以 `waiting_preview` 结束当前 `AgentTurn`，而是通过内置预览同步握手原地更新 `read_ctx` 的 `sessionVersion`/`contentHash`/`blocks` 快照，并在同一 `AgentTurn` 内继续 `Assembling -> AwaitingGate -> Streaming` 下一批修改，直至模型发出 `modelFinal` 或 `modelClarification`。
 - **零封套直通**：新回合无工具调用的非空自然语言回复直接触发 `finalAnswer -> LoopCompleted -> modelFinal`，无需 `<binder-turn-control>` XML 封套；原生工具调用无需携带 `_binderTurn` 即可进入 `ToolValidating`。
 
-## §4.1 SM-AG-05 · 排版视觉自检与反向 UI 桥接子状态机（G2 候选）
+## §4.1 SM-AG-05 · 排版视觉自检与反向 UI 桥接子状态机
 
 <!-- STATE_MACHINE
 machine_id: SM-AG-05
 owner_module: AG
-status: candidate
+status: active
 summary: 附属于 SM-AG-01/02 的反向 UI 桥接等待态与排版视觉自检闭环子状态机（含轮次硬上限、超时与取消作废）
 source_type: design
 chain: AG-VISUAL-WORKBENCH, SYS-UI-BRIDGE
@@ -438,10 +438,10 @@ terminal_states: CheckPassed, CheckBudgetExhausted, BridgeTimedOut, Cancelled, B
 
 | from | event | guard | to | action |
 |---|---|---|---|---|
-| `Idle` | `uiToolDispatched` | `CapabilityGrant` 通过且回合未取消 | `AwaitingUiBridge` | 下发 `ag:ui_tool_request(call_id)` 并启动硬超时 |
+| `Idle` / `CapturingVisual` | `uiToolDispatched` | `CapabilityGrant` 通过且回合未取消（含视觉捕获后补跑 L2 布局体检） | `AwaitingUiBridge` | 下发 `ag:ui_tool_request(call_id)` 并启动硬超时 |
 | `AwaitingUiBridge` | `uiBridgeResponded` | `call_id` 匹配且为 L1/命令/导览回执 | `CheckPassed` | 回注模型，结束本次 UI 桥接调用 |
 | `AwaitingUiBridge` | `uiBridgeResponded` | `call_id` 匹配且为 L2 `LayoutAudit` 回执 | `AuditingLayout` | 评估客观布局缺陷与是否需 L3 |
-| `AuditingLayout` | `visualRequested` | `vision_enabled == true` 且未超单回合截图配额 | `CapturingVisual` | 发起 L3 局部 `VisualCapture` |
+| `AwaitingUiBridge` / `AuditingLayout` / `CapturingVisual` | `visualRequested` | `vision_enabled == true` 且未超单回合截图配额（支持直调 `ui_capture_visual` 与连续多页捕获） | `CapturingVisual` | 发起 L3 局部 `VisualCapture` 并累加 `visual_captures_used` |
 | `AuditingLayout` / `CapturingVisual` | `layoutClean` | 无阻断级溢出/重叠/观感缺陷 | `CheckPassed` | 结束自检，交用户裁决 DiffCard |
 | `AuditingLayout` / `CapturingVisual` | `layoutIssuesFound` | `self_check_round < max_self_check_rounds` | `RefiningProposal` | `self_check_round += 1`，回注缺陷由模型生成修正 Proposal |
 | `AuditingLayout` / `CapturingVisual` | `budgetReached` | `self_check_round >= max_self_check_rounds` | `CheckBudgetExhausted` | 强制停止自检并诚实报告残余告警，交用户裁决 |
@@ -511,6 +511,7 @@ status: mapped
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-12-06 | v2.43 | AG-WAVE2-FIX-01（人类裁决升格）：`SM-AG-05` 由 `candidate` 升格为 `active`；补齐 `CapturingVisual --uiToolDispatched--> AwaitingUiBridge` 与 `AwaitingUiBridge / CapturingVisual --visualRequested--> CapturingVisual` 两条转移，使 `ui_capture_visual` 全路径受 `SM-AG-05` 与配额/脏态重置守卫约束。 |
 | 2026-11-28 | v2.42 | AGENT-ACTION-ENGINE-V2 G2：扩展 `SM-AG-02` 接入 `AG-ACTION-ENGINE`，新增 §4.2 策略分流表（`DirectExec`/`RoutedToDiff`/`ParkedForDecision`/`GuideOnly`/`Denied`）、规则 `BR-AG-STATE-007` 与 `REQ-AG-021` 映射。 |
 | 2026-11-27 | v2.41 | AGENT-VISUAL-WORKBENCH G2：新增 §4.1 `SM-AG-05`（candidate，排版视觉自检与反向 UI 桥接子状态机）、规则 `BR-AG-STATE-006` 与 `REQ-AG-019/020` 映射。 |
 | 2026-11-13 | v2.40 | AG-BASELINE-CONVERGENCE-01：SM-AG-01/02 对齐单 Turn 内置预览同步握手连续提案循环与零封套直通语义，下线跨 Turn 伪造 Prompt 续跑依赖。 |

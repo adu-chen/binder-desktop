@@ -354,7 +354,7 @@ pub fn validate_load_skill_args(params: &serde_json::Value) -> Result<Vec<String
  * chain:    AG-TOOL
  * rules:    BR-AG-DATA-018, BR-AG-DATA-002
  * term_ref: TERM-AG-002
- * boundary: in=RequestedSkillIdsAndTurnLoadedSkillState | out=BudgetBoundedSkillGuidanceReceipt | effect=none | does_not=mutateWorkspaceOrGrantNewTools | consumer=BR-AG-DATA-018
+ * boundary: in=RequestedSkillIdsAndTurnLoadedSkillState | out=BudgetBoundedSkillGuidanceReceipt | effect=none | does_not=mutateWorkspaceOrGrantNewTools | consumer=BR-AG-DATA-018,BR-AG-DATA-002
  */
 /// 执行 `load_skill`：去重、按单回合 2,500 tok 硬预算加载 Skill 正文并返回 `[SKILL LOADED — GUIDANCE]` 载荷。
 pub fn exec_load_skill(

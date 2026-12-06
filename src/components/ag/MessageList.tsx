@@ -749,8 +749,14 @@ function collectInteractionGroup(messages: ChatMessage[], tailIndex: number): {
       assistantMessages.unshift(item);
     }
   }
-  const first = assistantMessages[0];
-  const last = assistantMessages[assistantMessages.length - 1];
+  const startedCandidates = assistantMessages
+    .map((item) => item.startedAt)
+    .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  const completedCandidates = assistantMessages
+    .map((item) => item.completedAt)
+    .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  const startedAt = startedCandidates.length > 0 ? Math.min(...startedCandidates) : undefined;
+  const completedAt = completedCandidates.length > 0 ? Math.max(...completedCandidates) : undefined;
   const turnIds = Array.from(
     new Set(
       [userMessage?.turnId, ...assistantMessages.map((item) => item.turnId)].filter(
@@ -772,8 +778,8 @@ function collectInteractionGroup(messages: ChatMessage[], tailIndex: number): {
     userMessage,
     assistantMessages,
     turnIds,
-    startedAt: first?.startedAt,
-    completedAt: last?.completedAt,
+    startedAt,
+    completedAt,
     combinedText,
     usage,
   };
