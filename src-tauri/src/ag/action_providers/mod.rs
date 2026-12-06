@@ -1898,7 +1898,7 @@ impl ActionProvider for LocalAssetsReadProvider {
                 }
                 let origin = format!("explicit-action:{}", handle.read().turn_id());
                 let ws_id = handle.read().workspace_id().to_string();
-                let entry_id = handle.read().query_db(|conn| {
+                let entry_id = handle.mutate_local_assets_db(|conn| {
                     crate::ast::capture::capture_memory(
                         conn,
                         &ws_id,
@@ -1950,7 +1950,7 @@ impl ActionProvider for LocalAssetsReadProvider {
                         false,
                     ));
                 }
-                let revoked = handle.read().query_db(|conn| {
+                let revoked = handle.mutate_local_assets_db(|conn| {
                     crate::ast::capture::revoke_memory(conn, entry_id).map_err(|e| {
                         IpcError::new("AST_DB_ERROR", &format!("撤销记忆失败: {e}"), true, false)
                     })
@@ -1996,7 +1996,7 @@ impl ActionProvider for LocalAssetsReadProvider {
                     .unwrap_or("");
                 let organization = params.get("organization").and_then(Value::as_str);
                 let ws_id = handle.read().workspace_id().to_string();
-                let entry_id = handle.read().query_db(|conn| {
+                let entry_id = handle.mutate_local_assets_db(|conn| {
                     crate::kb::store::ingest(conn, &ws_id, content, source_ref, organization)
                 })?;
                 Ok(json!({
@@ -2043,7 +2043,7 @@ impl ActionProvider for LocalAssetsReadProvider {
                     .ok_or_else(|| IpcError::new("TPL_BODY_REQUIRED", "模板内容 body 不能为空", false, false))?;
                 let organization = params.get("organization").and_then(Value::as_str);
                 let ws_id = handle.read().workspace_id().to_string();
-                let template_id = handle.read().query_db(|conn| {
+                let template_id = handle.mutate_local_assets_db(|conn| {
                     crate::tpl::template::create_template(conn, &ws_id, kind, body, organization)
                 })?;
                 Ok(json!({

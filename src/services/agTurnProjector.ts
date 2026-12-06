@@ -492,6 +492,12 @@ export function hydratedDiffPatch(ref: TurnDiffRef, detail: DiffDetailDto): Part
     errorCode: proposalBatch ? undefined : "DE_PROPOSAL_BATCH_INVALID",
     effectStatus: detail.effect_status,
     terminalReason: detail.terminal_reason,
+    ...(detail.terminal_reason?.startsWith("superseded_by_diff:")
+      ? {
+          expiredReason: "superseded_by_diff" as const,
+          supersededByDiffId: detail.terminal_reason.slice("superseded_by_diff:".length).trim() || undefined,
+        }
+      : {}),
     // 历史回合恢复的 diff 一律只读（BR-SYS-STATE-004/005，APP-CLOSE-DIFF-LIFECYCLE-01）：正常关闭
     // 保证退出前 pending=0，异常退出后启动清算把残留 pending 转 expired；本路径只服务于持久化历史
     // 回合恢复（ensureAgentSessionTurns），不服务于本次会话内实时生成的 diff（走 deStore.addDiff

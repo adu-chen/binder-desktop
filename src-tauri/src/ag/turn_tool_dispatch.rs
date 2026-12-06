@@ -582,12 +582,21 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                     Ok(json_str) => {
                         proposed_diff = true;
                         end_after_diff = true;
-                        let rel_path = facts
-                            .params
-                            .get("relPath")
-                            .or_else(|| facts.params.get("path"))
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("");
+                        // DIFF-P2-10：规范化 relPath，避免 "./a.xlsx" 与前端路径失配
+                        let rel_path = canonicalize_rel(
+                            facts
+                                .params
+                                .get("relPath")
+                                .or_else(|| facts.params.get("path"))
+                                .and_then(|v| v.as_str())
+                                .unwrap_or(""),
+                        );
+                        // D2（A-SYS-I-P-05）：新生成的 BXlsx 提案及被其覆盖的重叠前卡即时持久化到 SQLite pending_diffs
+                        if let Ok(conn) = crate::lock_db(facts.state) {
+                            if let Ok(all) = crate::de::xlsx_diff::list_xlsx_proposals(facts.workspace_id, &rel_path) {
+                                crate::de::xlsx_diff::sync_xlsx_proposals_to_db(&conn, &all);
+                            }
+                        }
                         let _ = tauri::Emitter::emit(
                             app,
                             "binder:xlsx-proposals-changed",
@@ -645,10 +654,10 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                                     parsed.get("diff_id").and_then(|v| v.as_str()),
                                     parsed.get("rel_path").and_then(|v| v.as_str()),
                                 ) {
+                                    // DIFF-P1-07：docx_edit 回执将 lint 嵌套在 staged.lint.counts.error，兼容顶层回退
                                     let lint_errors = parsed
-                                        .get("lint")
-                                        .and_then(|l| l.get("counts"))
-                                        .and_then(|c| c.get("error"))
+                                        .pointer("/staged/lint/counts/error")
+                                        .or_else(|| parsed.pointer("/lint/counts/error"))
                                         .and_then(|v| v.as_u64())
                                         .unwrap_or(0);
                                     proposed_diff = true;

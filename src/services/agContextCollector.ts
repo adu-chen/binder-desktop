@@ -5,7 +5,8 @@ import {
   collectAffectedTargetsForAwareness,
   collectCreatedBlockIdsForAwareness,
   deriveDiffAnchor,
-  summarizeDiffTextForAgent,
+  projectSupersededDiffLinks,
+  summarizeDiffPairForAgent,
 } from "../diffCore";
 import { tabsStore } from "../store/tabsStore";
 import { workspaceShell } from "../store/workspaceShell";
@@ -295,11 +296,7 @@ function pendingPreviewFacts(
     const createdBlockIds = collectCreatedBlockIdsForAwareness(diff).slice(0, 32);
     const affectedTargets = collectAffectedTargetsForAwareness(diff, anchor).slice(0, 32);
     const locationLabel = diff.locationLabel?.trim() || "";
-    const beforeSummary = summarizeDiffTextForAgent(diff.before);
-    let afterSummary = summarizeDiffTextForAgent(diff.after);
-    if (diff.styleOps?.length && (!afterSummary || afterSummary === beforeSummary)) {
-      afterSummary = summarizeDiffTextForAgent(`样式变更：${diff.styleOps.join("、")}`);
-    }
+    const { beforeSummary, afterSummary } = summarizeDiffPairForAgent(diff);
     const applied = diff.draftApplied === true || diff.draftPreviewState === "applied";
     const state: "previewed" | "accepted" | "saved" | null = diff.draftSaved === true || diff.effectStatus === "saved"
       ? "saved"
@@ -337,11 +334,7 @@ export function collectAdjudicationFeedbackFacts(sessionId: string): AgentDiffFe
   );
   return adjudicated.slice(-3).map((diff) => {
     const locationLabel = diff.locationLabel?.trim() || "";
-    const beforeSummary = summarizeDiffTextForAgent(diff.before);
-    let afterSummary = summarizeDiffTextForAgent(diff.after);
-    if (diff.styleOps?.length && (!afterSummary || afterSummary === beforeSummary)) {
-      afterSummary = summarizeDiffTextForAgent(`样式变更：${diff.styleOps.join("、")}`);
-    }
+    const { beforeSummary, afterSummary } = summarizeDiffPairForAgent(diff);
     return {
       diffId: diff.diffId,
       relPath: diff.relPath!,
@@ -453,10 +446,12 @@ export function collectAgentContextV2(
     }),
     proposalFacts: projection.proposalFacts,
     pendingPreviews: pendingPreviewFacts(sessionId, resources),
-    ...(collectAdjudicationFeedbackFacts(sessionId).length > 0
-      ? { adjudicationFeedback: collectAdjudicationFeedbackFacts(sessionId) }
-      : {}),
+    ...(() => {
+      const feedback = collectAdjudicationFeedbackFacts(sessionId);
+      return feedback.length > 0 ? { adjudicationFeedback: feedback } : {};
+    })(),
   };
+  const supersededCount = projectSupersededDiffLinks().length;
   devTrace("AG_KNOWLEDGE", "DEBUG", "context.fe_collected", `collected openDocs=${resources.length} ready=${snapshots.length}`, {
     traceId: turnId,
     sessionId,
@@ -468,6 +463,7 @@ export function collectAgentContextV2(
       hasActiveSelection: facts.selections.length > 0,
       selectionsCount: facts.selections.length,
       pendingPreviewsCount: facts.pendingPreviews.length,
+      supersededCount,
       contextRevision: revision,
       allDocuments,
     },
