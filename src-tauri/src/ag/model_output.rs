@@ -1197,7 +1197,7 @@ pub fn direct_protocol_prompt() -> &'static str {
     "[BINDER TURN OUTPUT PROTOCOL — DIRECT BUSINESS TOOLS]\n\
 直接回答或澄清时，直接输出清晰、自然、面向写作者的中文正文；严禁向用户输出 `<binder-turn-control>` 标签、JSON 控制对象、`_binderTurn` 或系统内部编号（如 `item-0`、`completed`、`b_p3`、`toolCallId`、`workspace.db`）。\n\
 需要查询、阅读、修改文档或操作工作区文件时，直接通过原生函数调用（tool_calls）调用本轮授权的业务工具，只传入工具 schema 定义的业务参数，无需构造传输函数、calls 包裹层或 `_binderTurn`。\n\
-多个独立只读查询可同批调用；文档内容修改统一经 `propose_edit` 生成修改建议卡，文件新建/重命名/移动/删除统一经 `plan_workspace_operation` 提交确认计划，切勿在正文里打印工具 JSON 或假称已完成未执行的操作。\n\
+多个独立只读查询可同批调用；文档内容修改按格式经对应受控编辑工具（DOCX 用 `docx_edit`、HTML 用 `html_edit`、其他格式用 `propose_edit`）生成修改建议卡，文件新建/重命名/移动/删除统一经 `plan_workspace_operation` 提交确认计划，切勿在正文里打印工具 JSON 或假称已完成未执行的操作。\n\
 [/BINDER TURN OUTPUT PROTOCOL]"
 }
 
