@@ -29,16 +29,19 @@ export const MODEL_CATALOG = [
   },
   {
     provider: 'deepseek',
-    model: 'deepseek-pro',
+    // 上游（api.deepseek.com）只接受 deepseek-flash 与 deepseek-v4-pro 两个模型名；
+    // 旧值 deepseek-pro 会被上游以 invalid_request_error 拒绝，禁止再写回。
+    model: 'deepseek-v4-pro',
     label: 'DeepSeek Pro',
     source: 'preset',
     driver: 'openai-chat',
     limits: {
       contextWindow: 147_000,
-      maxOutputTokens: 16_384,
+      // 先给足、被上游拒绝再学：本端不再预置 16k 输出墙。
+      maxOutputTokens: 65_536,
       maxTokensParam: 'max_tokens',
-      roundDeadlineSecs: 240,
-      streamIdleDeadlineSecs: 90,
+      roundDeadlineSecs: 1_200,
+      streamIdleDeadlineSecs: 300,
     },
     capabilities: {
       tools: true,

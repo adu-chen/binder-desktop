@@ -74,6 +74,8 @@ fn audit_metadata_level(payload: &Value, include_containers: bool) -> Value {
         "retriable",
         "stopReason",
         "attempt",
+        "reason",
+        "retryMaxTokens",
         "outcome",
         "category",
         "observedAt",

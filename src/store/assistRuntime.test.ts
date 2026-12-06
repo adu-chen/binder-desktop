@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { computeAssistPlacement, type AssistRect } from "../components/ed/assistPlacement";
 import { assistStore, type AssistTarget } from "./assistStore";
 import { modelKey, modelStore } from "./modelStore";
@@ -320,9 +320,65 @@ describe("modelStore 能力偏好与来源分层", () => {
   it("excludes unconfigured non-active preset providers from default catalog", () => {
     const presets = modelStore.getSnapshot().models.filter((m) => m.source === "preset");
     expect(presets.map((m) => modelKey(m))).toEqual([
-      "deepseek/deepseek-chat",
       "deepseek/deepseek-flash",
-      "deepseek/deepseek-reasoner",
+      "deepseek/deepseek-v4-pro",
     ]);
+  });
+
+  // covers: BR-AG-DATA-006
+  // 上游只接受 deepseek-flash / deepseek-v4-pro；旧 deepseek-pro 必须迁移到 v4-pro，
+  // 不能把用户已保存的选择静默回退到其它模型。
+  it("migrates the retired deepseek-pro preset to deepseek-v4-pro", () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => { storage.set(key, String(value)); },
+      removeItem: (key: string) => { storage.delete(key); },
+      clear: () => { storage.clear(); },
+    });
+    try {
+      storage.set("binder.ag.models", JSON.stringify([
+        { provider: "deepseek", model: "deepseek-flash", label: "DeepSeek Flash", source: "preset" },
+        { provider: "deepseek", model: "deepseek-pro", label: "DeepSeek Pro", source: "preset" },
+      ]));
+      storage.set("binder.ag.models.rev", "6");
+      storage.set("binder.ag.model.selected", "deepseek/deepseek-pro");
+      storage.set("binder.ag.model.capability", JSON.stringify({
+        agentEdit: { mode: "explicit", modelKey: "deepseek/deepseek-pro" },
+      }));
+      modelStore.resetForTest();
+      const snap = modelStore.getSnapshot();
+      expect(snap.selectedKey).toBe("deepseek/deepseek-v4-pro");
+      expect(modelKey(modelStore.resolveFor("agentEdit"))).toBe("deepseek/deepseek-v4-pro");
+      expect(snap.models.some((m) => modelKey(m) === "deepseek/deepseek-pro")).toBe(false);
+      expect(storage.get("binder.ag.model.selected")).toBe("deepseek/deepseek-v4-pro");
+    } finally {
+      vi.unstubAllGlobals();
+      modelStore.resetForTest();
+    }
+  });
+
+  // covers: BR-AG-DATA-006
+  // 手工添加的同名 BYOK 条目不能继续遮蔽云端预设的容量元数据，否则仍会按未知模型走 8k 预算。
+  it("replaces a colliding manual BYOK entry with cloud preset metadata", () => {
+    modelStore.addModel({
+      provider: "deepseek",
+      model: "deepseek-v4-pro",
+      label: "手动添加",
+      source: "byok",
+    });
+    const before = modelStore.getSnapshot().models.find((m) => modelKey(m) === "deepseek/deepseek-v4-pro");
+    expect(before?.source).toBe("byok");
+    expect(before?.limits).toBeUndefined();
+    modelStore.mergePresetModels([{
+      provider: "deepseek",
+      model: "deepseek-v4-pro",
+      label: "DeepSeek Pro",
+      source: "preset",
+      limits: { contextWindow: 147_000, maxOutputTokens: 16_384 },
+    }]);
+    const after = modelStore.getSnapshot().models.find((m) => modelKey(m) === "deepseek/deepseek-v4-pro");
+    expect(after?.source).toBe("preset");
+    expect(after?.limits?.maxOutputTokens).toBe(16_384);
   });
 });

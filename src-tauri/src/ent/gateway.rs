@@ -1182,12 +1182,26 @@ fn completion_accounting(raw: &serde_json::Value) -> serde_json::Value {
             "cacheReadTokens":number(&usage["cacheReadTokens"]),
             "cacheWriteTokens":number(&usage["cacheWriteTokens"])})
     });
+    let safe_tool_name = |value: &serde_json::Value| {
+        value.as_str()
+            .filter(|name| !name.is_empty() && name.len() <= 64)
+            .filter(|name| name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_:-.".contains(&b)))
+            .map(str::to_owned)
+    };
     let pending = raw["pendingToolArguments"].as_array().map(|calls| calls.iter().take(16).map(|call| {
         let hash = call["argumentsSha256"].as_str().filter(|s| s.len()==64 && s.bytes().all(|b| b.is_ascii_hexdigit()));
-        serde_json::json!({"toolIndex":number(&call["toolIndex"]),"argumentsUtf8Bytes":number(&call["argumentsUtf8Bytes"]),
+        serde_json::json!({"toolIndex":number(&call["toolIndex"]),"toolName":safe_tool_name(&call["toolName"]),
+            "argumentsUtf8Bytes":number(&call["argumentsUtf8Bytes"]),
             "argumentsSha256":hash,"jsonValid":call["jsonValid"].as_bool()})
     }).collect::<Vec<_>>());
-    serde_json::json!({"requestedMaxTokens":number(&raw["requestedMaxTokens"]),"usage":usage,"pendingToolArguments":pending})
+    // 截断时网关可附带有界参数预览；只用于显式 model-io 审计，绝不进入常开 trace。
+    let previews = raw["pendingToolArgumentPreviews"].as_array().map(|items| items.iter().take(8).filter_map(|item| {
+        let preview = item["preview"].as_str()?;
+        Some(serde_json::json!({"toolIndex":number(&item["toolIndex"]),"toolName":safe_tool_name(&item["toolName"]),
+            "preview":preview.chars().take(400).collect::<String>()}))
+    }).collect::<Vec<_>>());
+    serde_json::json!({"requestedMaxTokens":number(&raw["requestedMaxTokens"]),"usage":usage,
+        "pendingToolArguments":pending,"pendingToolArgumentPreviews":previews})
 }
 
 fn serialized_chars(value: &serde_json::Value) -> usize {
@@ -1477,6 +1491,8 @@ where
     .await
 }
 
+/// 单轮流式调用；`max_tokens = None` 时按模型容量策略取默认输出预算。
+/// 输出预算覆盖只作用于本次请求，不改变 Gate、grant 或任何副作用语义。
 pub async fn stream_round_with_session<F, O>(
     session_id: Option<&str>,
     turn_id: &str,
@@ -1486,13 +1502,45 @@ pub async fn stream_round_with_session<F, O>(
     messages: &serde_json::Value,
     tools: &serde_json::Value,
     on_chunk: F,
+    on_observation: O,
+) -> Result<RoundOutcome, IpcError>
+where
+    F: FnMut(String) -> Result<(), IpcError>,
+    O: FnMut(&str, serde_json::Value) -> Result<(), IpcError>,
+{
+    stream_round_with_session_and_budget(
+        session_id,
+        turn_id,
+        round_index,
+        provider,
+        model,
+        messages,
+        tools,
+        None,
+        on_chunk,
+        on_observation,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn stream_round_with_session_and_budget<F, O>(
+    session_id: Option<&str>,
+    turn_id: &str,
+    round_index: usize,
+    provider: &str,
+    model: &str,
+    messages: &serde_json::Value,
+    tools: &serde_json::Value,
+    max_tokens: Option<usize>,
+    on_chunk: F,
     mut on_observation: O,
 ) -> Result<RoundOutcome, IpcError>
 where
     F: FnMut(String) -> Result<(), IpcError>,
     O: FnMut(&str, serde_json::Value) -> Result<(), IpcError>,
 {
-    let url = format!("{}/invoke/stream", gw_base_url());
+    let url = format!("{}/invoke/stream", resolve_gateway_base_url()?);
     let mut trace = RequestLifecycleTrace::new(turn_id, round_index);
     on_observation(
         "runtime_build_observed",
@@ -1517,7 +1565,13 @@ where
             "token_present": true,
         }),
     );
-    let output_limit = crate::ag::prompt_runtime::model_capacity(provider, model).output_tokens;
+    let default_output_limit =
+        crate::ag::prompt_runtime::model_capacity(provider, model).output_tokens;
+    // 不设本端输出硬上限：调用方（长度截断重试/预算回退）给出多少就用多少，
+    // 真实天花板由 provider 决定，被拒时由 ag 侧学习并回退。
+    let output_limit = max_tokens
+        .filter(|limit| *limit > 0)
+        .unwrap_or(default_output_limit);
     let (round_deadline, idle_deadline) = model_deadlines(provider, model);
     on_observation(
         "model_request_capacity",
@@ -1530,6 +1584,10 @@ where
     });
     if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
         body["session_id"] = serde_json::Value::String(sid.to_string());
+    }
+    // 截断参数预览属于显式开发审计：只有 model-io 开关打开时才允许网关回传正文片段。
+    if trace.model_io_enabled {
+        body["partial_argument_audit"] = serde_json::Value::Bool(true);
     }
 
     if trace.model_io_enabled {
@@ -1900,7 +1958,13 @@ where
                     );
                     tool_calls = calls;
                 }
-                GatewaySseEvent::Done(reason, proof, accounting) => {
+                GatewaySseEvent::Done(reason, proof, mut accounting) => {
+                    // 参数预览属于显式审计内容：先从常开观测中剥离，只有 model-io 开关可写。
+                    let partial_argument_previews = accounting
+                        .as_mut()
+                        .and_then(|value| value.as_object_mut())
+                        .and_then(|object| object.remove("pendingToolArgumentPreviews"))
+                        .filter(|value| !value.is_null());
                     if let Some(mut accounting) = accounting {
                         if let Some(usage_val) = accounting.get("usage").filter(|v| v.is_object()).cloned() {
                             on_observation("provider_usage_observed", usage_val)?;
@@ -1930,6 +1994,16 @@ where
                         )));
                     }
                     if matches!(reason.as_str(), "length" | "max_tokens") {
+                        if let Some(previews) = partial_argument_previews {
+                            trace.emit_model_io(
+                                "partial_tool_arguments",
+                                serde_json::json!({
+                                    "roundIndex": trace.round_index,
+                                    "stopReason": &reason,
+                                    "previews": previews,
+                                }),
+                            );
+                        }
                         return Ok(RoundOutcome::Failed(incomplete_sse_event(
                             &format!("模型输出因长度限制提前结束（{reason}）；回答或工具参数不完整，不能标记为完成。已有执行结果保留，请核对后明确继续。"),
                         )));
@@ -2735,8 +2809,10 @@ mod tests {
         let done = serde_json::json!({"stop_reason":"length","completion_observation":{
             "requestedMaxTokens":8192,"usage":{"promptTokens":12000,"completionTokens":8192,
                 "totalTokens":20192,"reasoningTokens":0,"private":"SECRET"},
-            "pendingToolArguments":[{"toolIndex":0,"argumentsUtf8Bytes":65000,
-                "argumentsSha256":"a".repeat(64),"jsonValid":false,"arguments":"SECRET"}],"secret":"SECRET"}});
+            "pendingToolArguments":[{"toolIndex":0,"toolName":"docx_edit","argumentsUtf8Bytes":65000,
+                "argumentsSha256":"a".repeat(64),"jsonValid":false,"arguments":"SECRET"}],
+            "pendingToolArgumentPreviews":[{"toolIndex":0,"toolName":"docx_edit","preview":"SECRET_PREVIEW"}],
+            "secret":"SECRET"}});
         let wire = format!("event: done\ndata: {done}\n\n");
         let mut trace = RequestLifecycleTrace {
             enabled: false,
@@ -2774,9 +2850,11 @@ mod tests {
             capacity["pendingToolArguments"][0]["argumentsUtf8Bytes"],
             65000
         );
-        assert!(!serde_json::to_string(&observations)
-            .unwrap()
-            .contains("SECRET"));
+        // 截断时必须可诊断到具体工具，但常开观测不得携带参数正文或预览。
+        assert_eq!(capacity["pendingToolArguments"][0]["toolName"], "docx_edit");
+        let serialized_observations = serde_json::to_string(&observations).unwrap();
+        assert!(!serialized_observations.contains("SECRET"));
+        assert!(!serialized_observations.contains("SECRET_PREVIEW"));
         let empty = completion_accounting(
             &serde_json::json!({"requestedMaxTokens":-1,"usage":{"completionTokens":"SECRET"}}),
         );
@@ -3133,6 +3211,83 @@ mod tests {
         assert_eq!(observed["requestedMaxTokens"], 16_384);
         assert_eq!(observed["roundDeadlineMs"], 1_200_000);
         assert_eq!(observed["streamIdleDeadlineMs"], 300_000);
+    }
+
+    // covers: BR-ENT-STATE-001
+    #[test]
+    fn retry_budget_override_reaches_the_actual_gateway_request_without_local_cap() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let worker = std::thread::spawn(move || {
+            let (mut auth, _) = listener.accept().unwrap();
+            let mut buf = [0_u8; 4096];
+            auth.read(&mut buf).unwrap();
+            let token = r#"{"token":"fixture-token"}"#;
+            write!(
+                auth,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{token}",
+                token.len()
+            )
+            .unwrap();
+            drop(auth);
+
+            let (mut invoke, _) = listener.accept().unwrap();
+            let mut received = Vec::new();
+            let (header_end, content_length) = loop {
+                let count = invoke.read(&mut buf).unwrap();
+                assert!(count > 0, "gateway request ended before headers");
+                received.extend_from_slice(&buf[..count]);
+                if let Some(end) = received.windows(4).position(|part| part == b"\r\n\r\n") {
+                    let header = String::from_utf8_lossy(&received[..end]).to_ascii_lowercase();
+                    let length = header
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length: "))
+                        .unwrap()
+                        .parse::<usize>()
+                        .unwrap();
+                    break (end + 4, length);
+                }
+            };
+            while received.len() - header_end < content_length {
+                let count = invoke.read(&mut buf).unwrap();
+                assert!(count > 0, "gateway request body ended early");
+                received.extend_from_slice(&buf[..count]);
+            }
+            let request: serde_json::Value =
+                serde_json::from_slice(&received[header_end..header_end + content_length]).unwrap();
+            write!(invoke, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\nevent: done\ndata: {{\"stop_reason\":\"stop\"}}\n\n").unwrap();
+            request
+        });
+        let mut capacity = None;
+        let _outcome = tauri::async_runtime::block_on(with_test_gateway(url, async {
+            stream_round_with_session_and_budget(
+                None,
+                "retry-budget-turn",
+                1,
+                "deepseek",
+                "deepseek-flash",
+                &serde_json::json!([]),
+                &serde_json::json!([]),
+                Some(99_999),
+                |_| Ok(()),
+                |kind, value| {
+                    if kind == "model_request_capacity" {
+                        capacity = Some(value);
+                    }
+                    Ok(())
+                },
+            )
+            .await
+            .unwrap()
+        }));
+        let request = worker.join().unwrap();
+        // 本端不再钳制覆盖值：真实上限由 provider 决定，被拒时由 ag 侧学习回退。
+        assert_eq!(request["max_tokens"], serde_json::json!(99_999));
+        assert_eq!(
+            capacity.unwrap()["requestedMaxTokens"],
+            serde_json::json!(99_999)
+        );
     }
 
     // covers: BR-ENT-STATE-001

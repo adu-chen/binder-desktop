@@ -456,7 +456,7 @@ const server = createServer(async (req, res) => {
           promptCacheKey,
         },
         res,
-        { signal: abortController.signal, onStage: onStageWithUsage },
+        { signal: abortController.signal, onStage: onStageWithUsage, partialArgumentAudit: body.partial_argument_audit === true },
       );
       trace('upstream_stream_finished');
     } catch (e) {

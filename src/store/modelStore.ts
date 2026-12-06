@@ -58,10 +58,11 @@ const DEFAULT_MODELS: ModelOption[] = [
   },
   {
     provider: "deepseek",
-    model: "deepseek-pro",
+    // 上游只接受 deepseek-flash / deepseek-v4-pro；旧的 deepseek-pro 会被 400 拒绝。
+    model: "deepseek-v4-pro",
     label: "DeepSeek Pro",
     source: "preset",
-    limits: { contextWindow: 147_000 },
+    limits: { contextWindow: 147_000, maxOutputTokens: 65_536 },
     capabilities: { reasoning: "deepseek_cot", vision: true, visionSupport: "supported" },
   },
 ];
@@ -72,11 +73,17 @@ const UNCONFIGURED_LEGACY_PRESET_KEYS = new Set([
   "gemini/gemini-2.5-pro",
   "deepseek/deepseek-chat",
   "deepseek/deepseek-reasoner",
+  "deepseek/deepseek-pro",
 ]);
+
+/** 目录改名迁移：旧 preset key → 现行 key。只迁移同一模型，不跨模型回退。 */
+const LEGACY_PRESET_RENAMES: Record<string, string> = {
+  "deepseek/deepseek-pro": "deepseek/deepseek-v4-pro",
+};
 
 const LS_MODELS = "binder.ag.models";
 const LS_MODELS_REV = "binder.ag.models.rev";
-const MODELS_CATALOG_REV = "6";
+const MODELS_CATALOG_REV = "7";
 const LS_SELECTED = "binder.ag.model.selected";
 const LS_CAPABILITY_PREF = "binder.ag.model.capability";
 const LS_VISION_RESOLUTIONS = "binder.ag.model.visionResolutions";
@@ -120,8 +127,18 @@ function loadModels(): { models: ModelOption[]; migratedLegacy: boolean } {
           capabilities: { ...(m.capabilities ?? {}), ...(defaults.capabilities ?? {}) },
         };
       });
+    // 目录改名后旧预设被清理，必须同时补回内置预设，否则新 key 不在 validKeys 中，
+    // 已保存的旧选择会被误判为失效并静默回退到第一个模型。
+    const withDefaults = shouldPruneLegacy
+      ? [
+          ...normalized,
+          ...DEFAULT_MODELS.filter(
+            (fallback) => !normalized.some((m) => modelKey(m) === modelKey(fallback)),
+          ),
+        ]
+      : normalized;
     return {
-      models: normalized.length ? normalized : DEFAULT_MODELS,
+      models: withDefaults.length ? withDefaults : DEFAULT_MODELS,
       migratedLegacy: shouldPruneLegacy,
     };
   } catch {
@@ -137,6 +154,11 @@ function loadCapabilityPref(validKeys: Set<string>, migratedLegacy: boolean): Ca
     const parsed = JSON.parse(raw) as Partial<CapabilityPref>;
     const sanitize = (pref?: ModelPrefValue): ModelPrefValue => {
       if (!pref) return { mode: "followGlobal" };
+      if (pref.mode === "explicit") {
+        // 目录改名迁移先于失效判断：只把同一模型迁移到新 key，避免把旧选择误判为不可用。
+        const renamed = LEGACY_PRESET_RENAMES[pref.modelKey];
+        if (renamed && validKeys.has(renamed)) return { mode: "explicit", modelKey: renamed };
+      }
       if (
         migratedLegacy
         && pref.mode === "explicit"
@@ -171,9 +193,13 @@ function loadVisionResolutions(): Record<string, ModelCapabilityResolution> {
     const raw = localStorage.getItem(LS_VISION_RESOLUTIONS);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, ModelCapabilityResolution>)
-      : {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    // 目录改名时同步迁移探测/自学习缓存键，避免同一模型丢失已有视觉结论。
+    const migrated: Record<string, ModelCapabilityResolution> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, ModelCapabilityResolution>)) {
+      migrated[LEGACY_PRESET_RENAMES[key] ?? key] = value;
+    }
+    return migrated;
   } catch {
     return {};
   }
@@ -233,17 +259,25 @@ function init(): ModelState {
   // Only a never-configured installation receives the initial default. A saved but now
   // unavailable choice remains visible and must not silently switch to another model.
   const savedKey = canPersist() ? localStorage.getItem(LS_SELECTED) : null;
+  const renamedSelection =
+    savedKey !== null && LEGACY_PRESET_RENAMES[savedKey] && validKeys.has(LEGACY_PRESET_RENAMES[savedKey])
+      ? LEGACY_PRESET_RENAMES[savedKey]
+      : null;
   const resetLegacySelection =
-    migratedLegacy
+    renamedSelection === null
+    && migratedLegacy
     && savedKey !== null
     && UNCONFIGURED_LEGACY_PRESET_KEYS.has(savedKey)
     && !validKeys.has(savedKey);
-  const selectedKey = savedKey === null || resetLegacySelection ? modelKey(models[0]) : savedKey;
+  const selectedKey =
+    savedKey === null || resetLegacySelection
+      ? modelKey(models[0])
+      : renamedSelection ?? savedKey;
   if (canPersist() && migratedLegacy) {
     try {
       localStorage.setItem(LS_MODELS, JSON.stringify(models));
       localStorage.setItem(LS_MODELS_REV, MODELS_CATALOG_REV);
-      if (resetLegacySelection) localStorage.setItem(LS_SELECTED, selectedKey);
+      if (resetLegacySelection || renamedSelection) localStorage.setItem(LS_SELECTED, selectedKey);
     } catch {
       /* 忽略只读存储 */
     }
@@ -362,22 +396,26 @@ export const modelStore = {
    * chain:    AG-MODEL-CATALOG
    * rules:    BR-AG-DATA-006
    * term_ref: TERM-AG-010
-   * boundary: in=PresetModelOptionListFromCloud | out=models(presetEntriesReplacedByokEntriesPreservedSelectedKeyRetainedEvenWhenUnavailable)
+   * boundary: in=PresetModelOptionListFromCloud | out=models(presetEntriesReplacedCollidingByokEntriesReplacedByPresetMetadataSelectedKeyRetainedEvenWhenUnavailable)
    *           | effect=memory
    *           | does_not=persist_api_key
-   *           | does_not=touch_byok_entries
+   *           | does_not=touchNonColliding_byok_entries
    */
   /** 合并云端预设清单；选中项消失时保留其键，发送显式失败；保留已有 L1 visionOverride。 */
   mergePresetModels(presetModels: ModelOption[]) {
     if (!presetModels.length) return;
     const existingOverrides = new Map<string, VisionOverridePref>();
     for (const m of state.models) {
-      if (m.source === "preset" && m.visionOverride) {
+      if (m.visionOverride) {
         existingOverrides.set(modelKey(m), m.visionOverride);
       }
     }
-    const merged: ModelOption[] = state.models.filter((m) => m.source === "byok");
-    // 先将已有 BYOK key 放入 seen，避免用户自定义同名 BYOK 模型与云端预设重叠导致 React 重复 key。
+    // 云端预设是模型元数据（limits/capabilities/driver）的权威源：同 key 的手工 BYOK 条目
+    // 由预设替换并保留用户视觉覆写，避免旧手工条目缺少 limits 而继续走保守容量。
+    const presetKeys = new Set(presetModels.map((m) => modelKey(m)));
+    const merged: ModelOption[] = state.models.filter(
+      (m) => m.source === "byok" && !presetKeys.has(modelKey(m)),
+    );
     const seen = new Set<string>(merged.map((m) => modelKey(m)));
     for (const m of presetModels) {
       const key = modelKey(m);

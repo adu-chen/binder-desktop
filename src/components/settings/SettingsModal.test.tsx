@@ -91,7 +91,8 @@ describe("SettingsModal", () => {
     render(<SettingsModal onClose={vi.fn()} />);
 
     expect(screen.queryByText("GPT-4o mini")).toBeNull();
-    expect(screen.getByText("deepseek/deepseek-chat")).toBeTruthy();
+    expect(screen.getByText("deepseek/deepseek-flash")).toBeTruthy();
+    expect(screen.getByText("deepseek/deepseek-v4-pro")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("自定义模型提供商"), { target: { value: "openai" } });
     fireEvent.change(screen.getByPlaceholderText(/模型 ID/), { target: { value: "gpt-4o" } });

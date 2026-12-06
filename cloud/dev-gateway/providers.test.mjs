@@ -1,6 +1,7 @@
 import { test, expect } from 'vitest';
 import { createHash } from 'node:crypto';
 import { DRIVER_REGISTRY, PROVIDERS, isUnsupportedModalityError, probeByokConnection, probeModelCapabilities, registerProviderDriver, streamProvider } from './providers.mjs';
+import { MODEL_CATALOG } from './model_catalog.mjs';
 
 function providerResponse(events, chunkSize = Number.MAX_SAFE_INTEGER) {
   const bytes = events instanceof Uint8Array ? events : new TextEncoder().encode(
@@ -41,6 +42,7 @@ async function runProvider(events, provider = { kind: 'openai', url: 'https://ex
         onStage: (phase, detail) => stages.push({ phase, detail }),
         ttfbTimeoutMs: options.ttfbTimeoutMs,
         idleTimeoutMs: options.idleTimeoutMs,
+        partialArgumentAudit: options.partialArgumentAudit === true,
       },
     );
   } catch (caught) {
@@ -93,7 +95,7 @@ test('DeepSeek thinking captures reasoning_content for tool-call replay without 
   const captured = await runProvider(events, PROVIDERS.deepseek, { model: 'deepseek-v4-pro' });
   expect(captured.output).toContain('"reasoning_state":{"driver":"deepseek","reasoning_content":"plan step"}');
   // 思考正文不进入可见正文，也不进入任何 chunk 事件。
-  expect(captured.output).not.toMatch(/event: chunk\\ndata: [^\\n]*plan step/);
+  expect(captured.output).not.toMatch(/event: chunk\ndata: [^\n]*plan step/);
 
   const toolCall = { id: 'call-1', type: 'function', function: { name: 'read_doc', arguments: '{}' } };
   const replay = await runProvider(
@@ -185,10 +187,32 @@ test('length retains trailing usage and incomplete arguments as metadata, never 
   expect(done.stop_reason).toBe('length');
   expect(done.completion_observation).toEqual({ requestedMaxTokens: 8192,
     usage: { promptTokens: 11000, completionTokens: 8192, totalTokens: 19192, reasoningTokens: 0, cacheReadTokens: null, cacheWriteTokens: null },
-    pendingToolArguments: [{ toolIndex: 0, argumentsUtf8Bytes: Buffer.byteLength(argumentsText),
+    pendingToolArguments: [{ toolIndex: 0, toolName: 'binder_tool_batch',
+      argumentsUtf8Bytes: Buffer.byteLength(argumentsText),
       argumentsSha256: createHash('sha256').update(argumentsText).digest('hex'), jsonValid: false }] });
   expect(output).not.toContain('event: tool_calls');
   expect(output + JSON.stringify(stages)).not.toMatch(/PRIVATE_DOCUMENT|PRIVATE_USAGE/);
+});
+
+test('partial argument audit is opt-in and bounded to 400 characters per tool', async () => {
+  const argumentsText = '{"initialContent":"' + 'PRIVATE_DOCUMENT'.repeat(5000);
+  const events = [
+    { choices: [{ delta: { tool_calls: [{ index: 0, id: 'partial', function: { name: 'docx_edit', arguments: argumentsText } }] } }] },
+    { choices: [{ delta: {}, finish_reason: 'length' }] },
+  ];
+  const off = await runProvider(events, undefined, { maxTokens: 8192 });
+  expect(off.output).not.toContain('pendingToolArgumentPreviews');
+  expect(off.output + JSON.stringify(off.stages)).not.toMatch(/PRIVATE_DOCUMENT/);
+
+  const on = await runProvider(events, undefined, { maxTokens: 8192, partialArgumentAudit: true });
+  const done = JSON.parse(on.output.split('\n\n').find((p) => p.startsWith('event: done')).split('\ndata: ')[1]);
+  const previews = done.completion_observation.pendingToolArgumentPreviews;
+  expect(previews).toHaveLength(1);
+  expect(previews[0].toolName).toBe('docx_edit');
+  expect(previews[0].preview.length).toBeLessThanOrEqual(400);
+  expect(previews[0].preview.startsWith('{"initialContent":"PRIVATE_DOCUMENT')).toBe(true);
+  // 参数预览只出现在显式审计的 done 帧；stage 日志仍不含正文。
+  expect(JSON.stringify(on.stages)).not.toMatch(/PRIVATE_DOCUMENT/);
 });
 
 test('Anthropic max_tokens retains input/output usage and rejects partial tool use', async () => {
@@ -1030,4 +1054,14 @@ test('probeModelCapabilities classifies 200 as supported, modality 400 as unsupp
     new Response('rate limited', { status: 429 }));
   expect(transient.vision).toBe('unknown');
   expect(isUnsupportedModalityError(429, 'rate limited')).toBe(false);
+});
+
+test('DeepSeek preset catalog only exposes provider-accepted model names', () => {
+  const deepseek = MODEL_CATALOG.filter((entry) => entry.provider === 'deepseek');
+  expect(deepseek.map((entry) => entry.model)).toEqual(['deepseek-flash', 'deepseek-v4-pro']);
+  const pro = deepseek.find((entry) => entry.model === 'deepseek-v4-pro');
+  expect(pro.limits.maxOutputTokens).toBe(65_536);
+  expect(pro.limits.maxTokensParam).toBe('max_tokens');
+  // 上游以 invalid_request_error 拒绝 deepseek-pro，目录不得再回写。
+  expect(JSON.stringify(MODEL_CATALOG)).not.toContain('"deepseek-pro"');
 });

@@ -683,6 +683,11 @@ mod tests {
     }
     use super::*;
 
+    /// `prepared_history` 使用的模型容量输入上限（budget 断言跟随真实容量，不写死 39,808）。
+    fn history_capacity_input_tokens() -> usize {
+        ag::prompt_runtime::model_capacity("deepseek", "deepseek-chat").input_tokens()
+    }
+
     fn prepared_history(
         history: &[ag::context::HistTurn],
         prompt: &str,
@@ -821,7 +826,7 @@ mod tests {
             assert_eq!(prepared.history_selection["historyExcerptedCount"], 0);
             assert!(
                 prepared.budget_measurement.estimated_tokens
-                    <= ag::prompt_runtime::PROMPT_INPUT_LIMIT
+                    <= history_capacity_input_tokens()
             );
             assert_eq!(
                 ag::context::measure_prompt_budget(&prepared.messages, &prepared.tools),
@@ -850,7 +855,7 @@ mod tests {
         let prompt = "CURRENT-REQUEST：按刚才口径继续；不要修改。";
         let prepared = prepared_history(&history, prompt, &continuation);
         assert!(
-            prepared.budget_measurement.estimated_tokens <= ag::prompt_runtime::PROMPT_INPUT_LIMIT
+            prepared.budget_measurement.estimated_tokens <= history_capacity_input_tokens()
         );
         assert_eq!(prepared.history_selection["historyIncludedCount"], 2);
         assert_eq!(prepared.history_selection["historyExcerptedCount"], 1);
@@ -888,9 +893,7 @@ mod tests {
         assert_eq!(history[1].content.chars().count(), 400_022);
         let mandatory = "CURRENT-OVERSIZE".repeat(ag::prompt_runtime::PROMPT_INPUT_LIMIT);
         let rejected = prepared_history(&history, &mandatory, &continuation);
-        assert!(
-            rejected.budget_measurement.estimated_tokens > ag::prompt_runtime::PROMPT_INPUT_LIMIT
-        );
+        assert!(rejected.budget_measurement.estimated_tokens > history_capacity_input_tokens());
         assert_eq!(rejected.history_selection["historyIncludedCount"], 0);
         assert!(rejected
             .messages

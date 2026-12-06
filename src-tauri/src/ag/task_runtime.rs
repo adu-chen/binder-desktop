@@ -216,6 +216,32 @@ pub(crate) fn route_resolve_decision(
     )
 }
 
+/// 决策卡澄清答案：只接受 `selectedLabel` / `freeformText` 两个字段，各自裁剪到 500 字符。
+/// 缺失或全空返回 `None`，不构造空对象污染裁决载荷。
+fn decision_answer_param(request: &CommandRequest) -> Option<serde_json::Value> {
+    let raw = request.params.get("answer")?.as_object()?;
+    let clean = |key: &str| -> Option<String> {
+        raw.get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| value.chars().take(500).collect())
+    };
+    let selected = clean("selectedLabel");
+    let freeform = clean("freeformText");
+    if selected.is_none() && freeform.is_none() {
+        return None;
+    }
+    let mut answer = serde_json::Map::new();
+    if let Some(selected) = selected {
+        answer.insert("selectedLabel".into(), selected.into());
+    }
+    if let Some(freeform) = freeform {
+        answer.insert("freeformText".into(), freeform.into());
+    }
+    Some(serde_json::Value::Object(answer))
+}
+
 fn resolve_decision_with_executor(
     request: &CommandRequest,
     state: &AppState,
@@ -228,6 +254,7 @@ fn resolve_decision_with_executor(
 ) -> Result<serde_json::Value, IpcError> {
     let request_id = str_param(request, "requestId", "AG_DECISION_REQUEST_ID_REQUIRED")?;
     let outcome = str_param(request, "outcome", "AG_DECISION_OUTCOME_REQUIRED")?;
+    let answer = decision_answer_param(request);
     if outcome != "confirm" && outcome != "cancel" {
         return Err(IpcError::new(
             "AG_DECISION_OUTCOME_INVALID",
@@ -476,6 +503,13 @@ fn resolve_decision_with_executor(
             confirmed_scope_targets.as_deref(),
         )
         .map_err(|e| IpcError::new("AG_TASK_DB_ERROR", &e.to_string(), true, false))?;
+    // 澄清答案与裁决同一事务边界之后落库：只有 confirm 才有答案，且不会被重放覆盖。
+    if outcome == "confirm" {
+        if let Some(answer) = answer.as_ref() {
+            ag::task::persist_decision_answer(&conn, &request_id, answer)
+                .map_err(|e| IpcError::new("AG_TASK_DB_ERROR", &e.to_string(), true, false))?;
+        }
+    }
     if let Some(plan_id) = operation_plan_id.as_deref() {
         eprintln!(
             "[workspace-operation] {}",
@@ -1392,6 +1426,39 @@ mod ag_task_plan_runtime_tests {
             drop(state);
             std::fs::remove_dir_all(root).unwrap();
         }
+    }
+
+    // covers: BR-AG-DATA-003
+    #[test]
+    fn decision_answer_param_trims_bounds_and_ignores_empty() {
+        let req = |params: serde_json::Value| CommandRequest {
+            command: "ag.resolve_decision".to_string(),
+            correlation_id: "c".to_string(),
+            params,
+        };
+        let parsed = decision_answer_param(&req(serde_json::json!({
+            "requestId": "r", "outcome": "confirm",
+            "answer": {"selectedLabel": "  HTML 幻灯片演示  ", "freeformText": "   "},
+        })))
+        .unwrap();
+        assert_eq!(parsed["selectedLabel"], "HTML 幻灯片演示");
+        assert!(parsed.get("freeformText").is_none());
+
+        let clipped = decision_answer_param(&req(serde_json::json!({
+            "answer": {"freeformText": "长".repeat(800)},
+        })))
+        .unwrap();
+        assert_eq!(
+            clipped["freeformText"].as_str().unwrap().chars().count(),
+            500
+        );
+
+        assert!(decision_answer_param(&req(serde_json::json!({
+            "answer": {"selectedLabel": "   "},
+        })))
+        .is_none());
+        assert!(decision_answer_param(&req(serde_json::json!({"answer": "oops"}))).is_none());
+        assert!(decision_answer_param(&req(serde_json::json!({"outcome": "confirm"}))).is_none());
     }
 
     // covers: BR-AG-DATA-003

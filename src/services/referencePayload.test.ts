@@ -306,7 +306,7 @@ describe("referencePayload", () => {
         ]),
       );
       modelStore.resetForTest();
-      expect(storage.get("binder.ag.models.rev")).toBe("6");
+      expect(storage.get("binder.ag.models.rev")).toBe("7");
       const migrated = modelStore.getSnapshot().models.find((m) => m.model === "deepseek-flash");
       expect(migrated?.capabilities?.vision).toBe(true);
       expect(migrated?.capabilities?.visionSupport).toBe("supported");

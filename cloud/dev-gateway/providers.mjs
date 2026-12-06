@@ -336,7 +336,8 @@ function pendingArguments(toolAcc) {
     let jsonValid = false;
     try { JSON.parse(call.arguments); jsonValid = true; }
     catch { jsonValid = false; /* The emitted false is the diagnostic; never log parser text. */ }
-    return { toolIndex: index, argumentsUtf8Bytes: Buffer.byteLength(call.arguments),
+    return { toolIndex: index, toolName: call.name || null,
+      argumentsUtf8Bytes: Buffer.byteLength(call.arguments),
       argumentsSha256: createHash('sha256').update(call.arguments).digest('hex'), jsonValid };
   });
 }
@@ -384,7 +385,7 @@ async function fetchUpstream(url, init, { signal, onStage, ttfbTimeoutMs = DEFAU
 }
 
 // OpenAI 兼容（OpenAI + DeepSeek）：Bearer + chat/completions 流式 + tool_calls 累积。
-async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, maxTokens, promptCacheKey, sessionId }, res, { signal, onStage, ttfbTimeoutMs, idleTimeoutMs }) {
+async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, maxTokens, promptCacheKey, sessionId }, res, { signal, onStage, ttfbTimeoutMs, idleTimeoutMs, partialArgumentAudit = false }) {
   const isDeepSeekProvider = provider.id === 'deepseek';
   const normalizedMessages = messages.map((m) => {
     if (!m || typeof m !== 'object') return m;
@@ -577,9 +578,22 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
       });
     } else if (finishReason) {
       const proof = { textUtf8Bytes: contentBytes, textSha256: contentHash.copy().digest('hex'), contentDeltaCount: deltaActivity.contentDeltaCount };
+      // 长度截断时附带待定工具有界预览（≤400 字符/条，≤8 条），仅供客户端显式 model-io 审计；
+      // 常开 trace 只接收工具名/字节数/摘要，不接收参数正文。
+      const truncated = partialArgumentAudit && (finishReason === 'length' || finishReason === 'max_tokens');
+      const previews = truncated
+        ? Object.values(toolAcc).slice(0, 8).map((call, index) => ({
+            toolIndex: index,
+            toolName: call.name || null,
+            preview: String(call.arguments || '').slice(0, 400),
+          }))
+        : undefined;
       const accounting = { requestedMaxTokens: requestedMaxTokens ?? null, usage,
-        pendingToolArguments: pendingArguments(toolAcc) };
-      onStage?.('upstream_completion_observed', { stopReason: finishReason, ...proof, ...accounting });
+        pendingToolArguments: pendingArguments(toolAcc),
+        ...(previews && previews.length ? { pendingToolArgumentPreviews: previews } : {}) };
+      // 常开 stage 日志只保留计数/摘要，参数预览只走显式 SSE done 帧。
+      const { pendingToolArgumentPreviews: _auditPreviews, ...stageSafeAccounting } = accounting;
+      onStage?.('upstream_completion_observed', { stopReason: finishReason, ...proof, ...stageSafeAccounting });
       sse(res, 'done', { stop_reason: finishReason, text_proof: proof, completion_observation: accounting });
     }
   } finally {

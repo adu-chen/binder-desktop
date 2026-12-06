@@ -8,7 +8,9 @@ use crate::types::{
     AgentResourceAvailabilityV2, AgentSelectionValidationV2, ReferencePayload,
     AGENT_CONTEXT_FACTS_VERSION_V1, AGENT_CONTEXT_FACTS_VERSION_V2,
 };
-use crate::{ag, ent, workspace, AppState};
+use crate::{ag, workspace, AppState};
+#[cfg(test)]
+use crate::ent;
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
@@ -3243,7 +3245,7 @@ mod tests {
                 .find(|(p, _)| p == "/invoke/stream")
                 .unwrap()
                 .1["max_tokens"],
-            8192
+            ag::prompt_runtime::model_capacity("fixture", "fixture-model").output_tokens
         );
     }
 
@@ -5121,11 +5123,9 @@ mod tests {
             .filter(|(p, _)| p == "/invoke/stream")
             .collect::<Vec<_>>();
         assert_eq!(invokes.len(), 2);
+        let fixture_capacity = ag::prompt_runtime::model_capacity("fixture", "fixture-model");
         for (_, request) in &invokes {
-            assert_eq!(
-                request["max_tokens"],
-                ag::prompt_runtime::CONTINUATION_RESERVE_TOKENS
-            );
+            assert_eq!(request["max_tokens"], fixture_capacity.output_tokens);
         }
         assert!(invokes[1].1.to_string().contains("输出较长，中间已省略"));
         for (kind, payload) in &evidence.events {
@@ -5133,16 +5133,10 @@ mod tests {
                 assert_eq!(payload["exceeded"], false);
                 assert_eq!(
                     payload["continuationReserveTokens"],
-                    ag::prompt_runtime::CONTINUATION_RESERVE_TOKENS
+                    fixture_capacity.output_tokens
                 );
-                assert_eq!(
-                    payload["totalTokenLimit"],
-                    ag::prompt_runtime::PROMPT_TOKEN_BUDGET
-                );
-                assert_eq!(
-                    payload["tokenLimit"],
-                    ag::prompt_runtime::PROMPT_INPUT_LIMIT
-                );
+                assert_eq!(payload["totalTokenLimit"], fixture_capacity.total_tokens);
+                assert_eq!(payload["tokenLimit"], fixture_capacity.input_tokens());
             }
         }
     }

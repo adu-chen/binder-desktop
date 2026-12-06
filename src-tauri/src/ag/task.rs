@@ -1088,6 +1088,21 @@ pub fn resolved_decision_outcome(
  * term_ref: TERM-AG-017, TERM-AG-015
  * boundary: in=OriginalWorkspaceSessionTurnTaskAndResolvedDecisionIdentity | out=IdentityBoundDecisionAndWorkspaceOperationEffectProjection | does_not=authorizeExecutionReadDocumentBodyInferSaveFromConfirmationOrRewriteTaskOutcome | consumer=BR-AG-DATA-004,BR-SYS-STATE-008
  */
+/// 记录用户在决策卡上给出的澄清答案（`selectedLabel` / `freeformText`）。
+/// 只写一次：已记录的答案不会被迟到重放覆盖，cancel 不写入。
+pub(crate) fn persist_decision_answer(
+    conn: &Connection,
+    request_id: &str,
+    answer: &serde_json::Value,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE decision_requests SET payload_json=json_set(payload_json,'$.resolvedAnswer',json(?1)) \
+         WHERE request_id=?2 AND outcome='confirm' AND json_extract(payload_json,'$.resolvedAnswer') IS NULL",
+        rusqlite::params![answer.to_string(), request_id],
+    )?;
+    Ok(())
+}
+
 pub(super) fn resolved_decision_receipt(
     conn: &Connection,
     workspace: &str,
@@ -1107,19 +1122,25 @@ pub(super) fn resolved_decision_receipt(
             false,
         )
     };
-    let decision: Option<(String,Option<String>)> = conn.query_row(
-        "SELECT d.outcome,json_extract(d.payload_json,'$.workspaceOperationPlanId') FROM decision_requests d \
+    let decision: Option<(String,Option<String>,Option<String>)> = conn.query_row(
+        "SELECT d.outcome,json_extract(d.payload_json,'$.workspaceOperationPlanId'),json_extract(d.payload_json,'$.resolvedAnswer') FROM decision_requests d \
          JOIN task_runs r ON r.task_run_id=d.task_run_id JOIN agent_turns t ON t.task_run_id=r.task_run_id \
          WHERE r.workspace_id=?1 AND r.session_id=?2 AND t.turn_id=?3 AND t.workspace_id=?1 AND t.session_id=?2 \
          AND r.task_run_id=?4 AND d.request_id=?5 AND d.status='resolved'",
-        rusqlite::params![workspace,session,turn,run,request], |row|Ok((row.get(0)?,row.get(1)?)),
+        rusqlite::params![workspace,session,turn,run,request], |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
     ).optional().map_err(db_error)?;
-    let Some((outcome, plan_id)) = decision else {
+    let Some((outcome, plan_id, answer_json)) = decision else {
         return Ok(None);
     };
     let mut fact = serde_json::json!({"version":"decision-result-v2","workspaceId":workspace,"sessionId":session,
         "turnId":turn,"taskRunId":run,"requestId":request,"outcome":outcome,
         "workspaceOperation":null,"readBackVerified":false});
+    // 用户澄清答案只作为已发生的事实回传；解析失败时不伪造字段。
+    if let Some(raw) = answer_json {
+        if let Ok(answer) = serde_json::from_str::<serde_json::Value>(&raw) {
+            fact["answer"] = answer;
+        }
+    }
     if let Some(plan_id) = plan_id {
         let plan = crate::workspace::operation::load_plan(conn, &plan_id)
             .map_err(db_error)?
@@ -1910,6 +1931,86 @@ mod tests {
             begin_confirmed_continuation(&conn, "ws1", "s1", &resolved_run_id, &dr.request_id)
                 .unwrap();
         assert_eq!(continuation_id.as_deref(), Some(id.as_str()));
+    }
+
+    // covers: BR-SYS-STATE-008, BR-AG-DATA-003
+    // 澄清答案只写一次，并作为事实回传到 decision-result-v2；cancel 不携带答案。
+    #[test]
+    fn decision_answer_is_persisted_once_and_projected_into_receipt() {
+        let conn = fresh();
+        let id = begin_turn(&conn, "ws1", "s1", None).unwrap();
+        insert_turn(&conn, "turn-answer", "s1", &id);
+        let dr = propose_decision(
+            &conn,
+            &id,
+            "plan_choice",
+            serde_json::json!({ "question": "选哪种载体？" }),
+        )
+        .unwrap();
+        resolve_decision(&conn, &dr.request_id, "confirm").unwrap();
+        persist_decision_answer(
+            &conn,
+            &dr.request_id,
+            &serde_json::json!({"selectedLabel":"HTML 幻灯片演示（推荐）"}),
+        )
+        .unwrap();
+        let fact = resolved_decision_receipt(
+            &conn,
+            "ws1",
+            "s1",
+            "turn-answer",
+            &id,
+            &dr.request_id,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(fact["answer"]["selectedLabel"], "HTML 幻灯片演示（推荐）");
+        assert!(fact["answer"].get("freeformText").is_none());
+
+        // 迟到重放不得覆盖已记录答案。
+        persist_decision_answer(
+            &conn,
+            &dr.request_id,
+            &serde_json::json!({"selectedLabel":"Word 文档"}),
+        )
+        .unwrap();
+        let replay = resolved_decision_receipt(
+            &conn,
+            "ws1",
+            "s1",
+            "turn-answer",
+            &id,
+            &dr.request_id,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(replay["answer"]["selectedLabel"], "HTML 幻灯片演示（推荐）");
+
+        // cancel 不写答案：即使调用方误传，回执也不得出现该字段。
+        let id2 = {
+            settle_turn(&conn, &id, TurnOutcome::Completed).unwrap();
+            begin_turn(&conn, "ws1", "s2", None).unwrap()
+        };
+        insert_turn(&conn, "turn-cancel", "s2", &id2);
+        let cancelled = propose_decision(&conn, &id2, "permission", serde_json::json!({})).unwrap();
+        resolve_decision(&conn, &cancelled.request_id, "cancel").unwrap();
+        persist_decision_answer(
+            &conn,
+            &cancelled.request_id,
+            &serde_json::json!({"selectedLabel":"不应出现"}),
+        )
+        .unwrap();
+        let cancelled_fact = resolved_decision_receipt(
+            &conn,
+            "ws1",
+            "s2",
+            "turn-cancel",
+            &id2,
+            &cancelled.request_id,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(cancelled_fact.get("answer").is_none());
     }
 
     // covers: BR-SYS-STATE-008
