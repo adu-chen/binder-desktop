@@ -132,9 +132,10 @@ en: MessageSegment
 forbidden: 消息块, 消息段, 文本片段, 卡片锚点, segment
 -->
 assistant 消息内部按事件到达顺序组织的最小呈现单元：`text`（流式累积正文）、`tool`（引用
-ToolCall 卡片）、`diff`（引用 DiffCard）。回合内 text/tool/diff 片段按时间序交错排列，构成
-"对话流与工具调用、修改建议的时序呈现"（BR-AG-UI-001）；持久化时随 assistantMessage 序列化，
-旧记录无片段信息时前端降级为消息后沉底布局。
+ToolCall 卡片）、`diff`（引用 DiffCard）、`decision`（用户决策回执：确认/取消、选项与自由输入）。
+回合内 text/tool/diff/decision 片段按时间序交错排列，构成"对话流与工具调用、修改建议、用户决策的
+时序呈现"（BR-AG-UI-001）；持久化时随 assistantMessage 序列化，旧记录无片段信息时前端降级为
+消息后沉底布局。
 
 <!-- TERM
 term_id: TERM-AG-012
@@ -561,9 +562,10 @@ rule_id: BR-AG-PERSIST-001
 	结果摘要、状态和 `anchorMessageId`；`diffRefs[]` 只保存 `diffId`、`relPath`、`anchorMessageId`，
 	不保存 before/after/styleOps 等 diff 快照。
 	**回合内时序（2026-08-07 增补，承接 BR-AG-UI-001 / TERM-AG-011）**：`assistantMessage` 可含
-	可选 `segments[]`（`{kind:"text",text} | {kind:"tool",toolCallId} | {kind:"diff",diffId}` 按事件
-	到达顺序），用于恢复时重建"正文↔工具卡↔Diff 卡"的时序交错；无 `segments` 的旧记录降级为
-	按 `anchorMessageId` 沉底布局，不得丢失或篡改数据。前端恢复时先拉 `agent_sessions` 元数据，再拉当前激活会话的
+	可选 `segments[]`（`{kind:"text",text} | {kind:"tool",toolCallId} | {kind:"diff",diffId} |
+	{kind:"decision",requestId,outcome,question?,selectedLabel?,freeformText?,summary?,decisionKind?}`
+	按事件到达顺序），用于恢复时重建"正文↔工具卡↔Diff 卡↔用户决策回执"的时序交错；无 `segments`
+	的旧记录降级为按 `anchorMessageId` 沉底布局，不得丢失或篡改数据。前端恢复时先拉 `agent_sessions` 元数据，再拉当前激活会话的
 	turns；其他会话点击后按 `session_id` 懒加载。恢复 `diffRefs[]` 时必须按 `diffId` 查询 DE 当前状态：
 	`pending` 可继续裁决，`accepted/rejected/expired` 只读展示，DE 找不到的 diff 只读标记为不可用，不得默认
 	复活为 `pending`。
@@ -582,7 +584,9 @@ rule_id: BR-AG-UI-001
 加粗/斜体/删除线、行内代码、围栏代码块、有序/无序/任务列表、引用、分隔线、表格、链接），
 用户消息与错误消息保持纯文本；渲染前必须经 sanitize 白名单过滤（禁 script/iframe/事件属性，
 react-markdown 默认不渲染原始 HTML 作第一道安全底）；**回合内时序**：文本段、ToolCallCard 段、
-DiffCard 段按事件到达顺序交错排列（TERM-AG-011 消息片段），不整体沉到消息正文底部；
+DiffCard 段、用户决策回执段按事件到达顺序交错排列（TERM-AG-011 消息片段），不整体沉到消息正文底部；
+用户决策回执必须呈现在对应裁决完成时序位置，包含用户实际确认的选项与自由输入（取消/拒绝可只呈现
+结果），随 assistantMessage 持久化，且不得为回执伪造新的 `role=user` 消息或改写后续模型历史；
 Mermaid/流程图语法**当前不渲染**——mermaid 围栏块降级为普通代码块展示，提示词同步声明无图表能力；
 链接仅允许 http/https 且默认阻止 WebView 内导航（防应用被导航出界）。渲染为纯展示层，不改变
 回合/工具/持久化语义；历史回合无片段信息时降级为消息后沉底布局且不丢失数据（承接 BR-AG-PERSIST-001）。
@@ -1808,3 +1812,4 @@ status: mapped
 | 2026-12-03 | v2.98 | 内置地图引擎 G2 合规收敛：中国专题图因“编辑标准地图需送审、无自服务合规路径”首版不交付，只保留合规适配槽位与 fail-closed；§14.2/§14.5/§14.6 同步。 |
 | 2026-12-03 | v2.97 | 内置地图引擎 G2：新增 §14（Rust 端离线地图渲染、分级设色/气泡/路线、DOCX/PPTX/HTML 三落点、天地图合规底图与审图号 fail-closed），并登记 REQ-AG-025 → `AG-ACTION-ENGINE`/`BR-AG-VERIFY-003` 映射；地图专属 `BR-AG-DATA-021` 随 M1 实现登记。 |
 | 2026-12-04 | v3.02 | AG-SESSION-TURN-ISOLATION-01：§2.2 由“单执行槽”收敛为“同一会话单活、不同会话可并行”；前端回合态改为会话级 `activeTurns`/`pendingDecisions`/`currentActions`，解除旧会话对新建会话发送、排队、停止与裁决的阻断；后端 `active_agent_turns` 仍按 `session_id` 守卫同会话单活。 |
+| 2026-12-05 | v3.03 | AG-DECISION-RECEIPT-01：TERM-AG-011 消息片段新增 `decision`（用户决策回执）；BR-AG-UI-001 要求确认/取消后把用户实际选择（选项/自由输入）内嵌于回合信息流，并随 `assistantMessage.segments` 持久化，不伪造 `role=user` 消息、不写入 prompt/history；补齐旧 payload 降级与 Rust `TurnSegment::Decision` 序列化契约。 |

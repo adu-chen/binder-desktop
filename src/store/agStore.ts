@@ -72,11 +72,22 @@ export interface ChatMessage {
   usage?: MessageUsage;
 }
 
-/** 回合内消息片段（TERM-AG-011）：text=流式累积正文 / tool=引用 ToolCall 卡 / diff=引用 DiffCard。 */
+/** 回合内消息片段（TERM-AG-011）：text=流式累积正文 / tool=引用 ToolCall 卡 / diff=引用 DiffCard /
+ * decision=用户决策回执（确认/取消与用户实际选择，只作展示缓存）。 */
 export type TurnSegment =
   | { kind: "text"; text: string }
   | { kind: "tool"; toolCallId: string }
-  | { kind: "diff"; diffId: string };
+  | { kind: "diff"; diffId: string }
+  | {
+      kind: "decision";
+      requestId: string;
+      outcome: "confirm" | "cancel";
+      question?: string;
+      selectedLabel?: string;
+      freeformText?: string;
+      summary?: string;
+      decisionKind?: string;
+    };
 
 export type AgentTurnStatus = "completed" | "error" | "cancelled" | "gate_rejected" | "draft" | "clarifying";
 
@@ -1024,6 +1035,35 @@ export const agStore = {
       messages: s.messages.map((m) =>
         m.id === id ? { ...m, segments: [...(m.segments ?? []), { kind: "diff", diffId }] } : m,
       ),
+    }));
+  },
+  /**
+   * 追加用户决策回执段（TERM-AG-011 · AG-DECISION-RECEIPT-01）：记录用户实际确认/取消的内容，
+   * 随 assistantMessage.segments 持久化；同一 requestId 幂等，不新增 role=user 消息。
+   */
+  addDecisionSegment(
+    sessionId: string,
+    id: string,
+    receipt: {
+      requestId: string;
+      outcome: "confirm" | "cancel";
+      question?: string;
+      selectedLabel?: string;
+      freeformText?: string;
+      summary?: string;
+      decisionKind?: string;
+    },
+  ) {
+    mapSession(sessionId, (s) => ({
+      ...s,
+      messages: s.messages.map((m) => {
+        if (m.id !== id) return m;
+        const segments = m.segments ?? (m.content ? [{ kind: "text" as const, text: m.content }] : []);
+        if (segments.some((segment) => segment.kind === "decision" && segment.requestId === receipt.requestId)) {
+          return m;
+        }
+        return { ...m, segments: [...segments, { kind: "decision" as const, ...receipt }] };
+      }),
     }));
   },
   /** 标记消息流式结束。 */

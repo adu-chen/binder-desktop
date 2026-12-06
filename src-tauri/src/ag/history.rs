@@ -60,7 +60,8 @@ pub struct PersistedChatMessage {
     pub attachments: Option<Vec<crate::types::StagedAttachmentRef>>,
 }
 
-/// 回合内消息片段（TERM-AG-011）：text=流式累积正文 / tool=引用 ToolCall 摘要 / diff=引用 DiffRef。
+/// 回合内消息片段（TERM-AG-011）：text=流式累积正文 / tool=引用 ToolCall 摘要 / diff=引用 DiffRef /
+/// decision=用户决策回执（确认/取消与用户实际选择，只作展示缓存）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TurnSegment {
@@ -74,6 +75,22 @@ pub enum TurnSegment {
     Diff {
         #[serde(rename = "diffId")]
         diff_id: String,
+    },
+    /// 用户决策回执（AG-DECISION-RECEIPT-01）：确认/取消与用户实际选择；只作展示缓存，不进入 prompt。
+    Decision {
+        #[serde(rename = "requestId")]
+        request_id: String,
+        outcome: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        question: Option<String>,
+        #[serde(default, rename = "selectedLabel", skip_serializing_if = "Option::is_none")]
+        selected_label: Option<String>,
+        #[serde(default, rename = "freeformText", skip_serializing_if = "Option::is_none")]
+        freeform_text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<String>,
+        #[serde(default, rename = "decisionKind", skip_serializing_if = "Option::is_none")]
+        decision_kind: Option<String>,
     },
 }
 
@@ -775,6 +792,67 @@ mod tests {
         let p2: AgentTurnPayload = serde_json::from_str(legacy).unwrap();
         assert_eq!(p2.last_event_seq, 0);
         assert!(p2.assistant_message.unwrap().segments.is_none());
+    }
+
+    // covers: BR-AG-PERSIST-001, BR-AG-UI-001
+    #[test]
+    fn decision_segment_roundtrips_with_user_choice_and_keeps_optional_fields_absent() {
+        let json = r#"{"version":2,"lastEventSeq":7,"userMessage":{"id":"u1","role":"user","content":"改风格"},"assistantMessage":{"id":"a1","role":"assistant","content":"请选择","segments":[{"kind":"text","text":"请选择"},{"kind":"decision","requestId":"r1","outcome":"confirm","question":"选择改写风格","selectedLabel":"精简提纲","freeformText":"控制在 500 字内","summary":"确认方案","decisionKind":"plan_choice"},{"kind":"text","text":"已按精简提纲继续"}]},"toolSummaries":[],"diffRefs":[]}"#;
+        let p: AgentTurnPayload = serde_json::from_str(json).unwrap();
+        let segments = p.assistant_message.as_ref().unwrap().segments.as_ref().unwrap();
+        assert_eq!(segments.len(), 3);
+        match &segments[1] {
+            TurnSegment::Decision {
+                request_id,
+                outcome,
+                question,
+                selected_label,
+                freeform_text,
+                summary,
+                decision_kind,
+            } => {
+                assert_eq!(request_id, "r1");
+                assert_eq!(outcome, "confirm");
+                assert_eq!(question.as_deref(), Some("选择改写风格"));
+                assert_eq!(selected_label.as_deref(), Some("精简提纲"));
+                assert_eq!(freeform_text.as_deref(), Some("控制在 500 字内"));
+                assert_eq!(summary.as_deref(), Some("确认方案"));
+                assert_eq!(decision_kind.as_deref(), Some("plan_choice"));
+            }
+            other => panic!("expected decision segment, got {other:?}"),
+        }
+        let round = serde_json::to_string(&p).unwrap();
+        assert!(round.contains("\"kind\":\"decision\""));
+        assert!(round.contains("\"selectedLabel\":\"精简提纲\""));
+        assert!(round.contains("\"freeformText\":\"控制在 500 字内\""));
+
+        // 取消回执可只带必填字段；可选字段不得序列化为 null。
+        let cancel = r#"{"version":2,"lastEventSeq":1,"userMessage":{"id":"u2","role":"user","content":"清空"},"assistantMessage":{"id":"a2","role":"assistant","content":"","segments":[{"kind":"decision","requestId":"r2","outcome":"cancel"}]},"toolSummaries":[],"diffRefs":[]}"#;
+        let p2: AgentTurnPayload = serde_json::from_str(cancel).unwrap();
+        let decision = &p2.assistant_message.as_ref().unwrap().segments.as_ref().unwrap()[0];
+        match decision {
+            TurnSegment::Decision {
+                request_id,
+                outcome,
+                question,
+                selected_label,
+                freeform_text,
+                summary,
+                decision_kind,
+            } => {
+                assert_eq!(request_id, "r2");
+                assert_eq!(outcome, "cancel");
+                assert!(question.is_none());
+                assert!(selected_label.is_none());
+                assert!(freeform_text.is_none());
+                assert!(summary.is_none());
+                assert!(decision_kind.is_none());
+            }
+            other => panic!("expected decision segment, got {other:?}"),
+        }
+        let cancel_round = serde_json::to_string(&p2).unwrap();
+        assert!(!cancel_round.contains("question"));
+        assert!(!cancel_round.contains("selectedLabel"));
     }
 
     // covers: BR-AG-PERSIST-001, BR-AG-STATE-001

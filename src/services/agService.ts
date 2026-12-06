@@ -68,7 +68,7 @@ import {
   type PersistedChatMessage,
 } from "./agTurnProjector";
 import type { ToolCallReceiptV1 } from "../store/agStore";
-import { activeSession, agStore, type AgentTurnStatus, type ChatMessage, type ProjectReportView, type TaskPlanView, type TaskRunView, type TaskRunViewStatus, type TaskStepViewStatus } from "../store/agStore";
+import { activeSession, agStore, type AgentTurnStatus, type ChatMessage, type PendingDecisionView, type ProjectReportView, type TaskPlanView, type TaskRunView, type TaskRunViewStatus, type TaskStepViewStatus } from "../store/agStore";
 import { edStore, type OpenDocSnapshot } from "../store/edStore";
 import { deStore } from "../store/deStore";
 import { summarizeTableOperation } from "./edTableOps";
@@ -544,6 +544,7 @@ function resolvedDecisionPostProcessingError(cause: unknown, taskRunId: string) 
 export async function resolveDecision(
   requestId: string,
   outcome: "confirm" | "cancel",
+  answer?: DecisionResolutionAnswer,
 ): Promise<{
   taskRunId: string;
   status: string;
@@ -604,6 +605,14 @@ export async function resolveDecision(
   }>("ag.resolve_decision", {
     requestId,
     outcome,
+    ...(outcome === "confirm" && (answer?.selectedLabel?.trim() || answer?.freeformText?.trim())
+      ? {
+          answer: {
+            ...(answer?.selectedLabel?.trim() ? { selectedLabel: answer.selectedLabel.trim() } : {}),
+            ...(answer?.freeformText?.trim() ? { freeformText: answer.freeformText.trim() } : {}),
+          },
+        }
+      : {}),
   }), true);
   try {
     if (workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== workspaceId) {
@@ -1045,12 +1054,46 @@ export interface DecisionResolutionAnswer {
   freeformText?: string;
 }
 
-function formatDecisionAnswerSuffix(answer?: DecisionResolutionAnswer): string {
-  if (!answer) return "";
-  const parts: string[] = [];
-  if (answer.selectedLabel?.trim()) parts.push(`已选方案：${answer.selectedLabel.trim()}`);
-  if (answer.freeformText?.trim()) parts.push(`补充说明：${answer.freeformText.trim()}`);
-  return parts.length > 0 ? `\n\n[用户澄清选择] ${parts.join("；")}` : "";
+/**
+ * 将已成功的裁决投影为用户决策回执片段（TERM-AG-011 · AG-DECISION-RECEIPT-01）：
+ * 只写 assistantMessage.segments 展示缓存，同一 requestId 幂等；不新增 role=user 消息，
+ * 不把回执拼进 prompt/history。锚点缺失（原回合未在本进程恢复）时跳过，不伪造记录。
+ */
+function projectDecisionReceipt(
+  requestId: string,
+  outcome: "confirm" | "cancel",
+  decisionTurn: DecisionTurnIdentity | undefined,
+  pending: PendingDecisionView | null,
+  answer: DecisionResolutionAnswer | undefined,
+): void {
+  if (!decisionTurn) return;
+  const payload = pending?.payload && typeof pending.payload === "object"
+    ? pending.payload as Record<string, unknown>
+    : null;
+  const questionPayload = payload?.questionPayload && typeof payload.questionPayload === "object"
+    ? payload.questionPayload as Record<string, unknown>
+    : null;
+  const question = typeof questionPayload?.question === "string" && questionPayload.question.trim()
+    ? questionPayload.question.trim()
+    : undefined;
+  const summary = typeof payload?.summary === "string" && payload.summary.trim()
+    ? payload.summary.trim()
+    : undefined;
+  const selectedLabel = outcome === "confirm" && answer?.selectedLabel?.trim()
+    ? answer.selectedLabel.trim()
+    : undefined;
+  const freeformText = outcome === "confirm" && answer?.freeformText?.trim()
+    ? answer.freeformText.trim()
+    : undefined;
+  agStore.addDecisionSegment(decisionTurn.sessionId, decisionTurn.assistantMessageId, {
+    requestId,
+    outcome,
+    ...(question ? { question } : {}),
+    ...(selectedLabel ? { selectedLabel } : {}),
+    ...(freeformText ? { freeformText } : {}),
+    ...(summary ? { summary } : {}),
+    ...(pending?.kind ? { decisionKind: pending.kind } : {}),
+  });
 }
 
 export async function resolveDecisionAndContinue(
@@ -1076,8 +1119,9 @@ export async function resolveDecisionAndContinue(
   });
   let resolvedTaskRunId: string | undefined;
   try {
-    const resolution = await resolveDecision(requestId, outcome);
+    const resolution = await resolveDecision(requestId, outcome, answer);
     resolvedTaskRunId = resolution.taskRunId;
+    projectDecisionReceipt(requestId, outcome, decisionTurn, pending, answer);
     if (decisionTurn && outcome === "confirm" && pending?.requestId === requestId && pending.kind === "scope") {
       const payload = pending.payload && typeof pending.payload === "object"
         ? pending.payload as Record<string, unknown>
@@ -1138,8 +1182,9 @@ export async function resolveDecisionAndContinue(
         await projectParkedCancellation(decisionTurn);
         return resolution;
       }
-      const answerSuffix = outcome === "confirm" ? formatDecisionAnswerSuffix(answer) : "";
-      await startTurn(`${decisionTurn.prompt}${answerSuffix}`, {
+      // 澄清答案随裁决回执（decision-result-v2.answer）回传，不再拼进新回合的 prompt，
+      // 避免与原回合恢复路径产生两份互相矛盾的「已选方案」。
+      await startTurn(decisionTurn.prompt, {
         autoContinue: true,
         continuation: { taskRunId: resolution.taskRunId, decisionRequestId: requestId },
       });

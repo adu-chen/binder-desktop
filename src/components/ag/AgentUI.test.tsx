@@ -10,6 +10,8 @@ import { startReferenceDrag } from "../../services/referenceDrag";
 import { LONG_TEXT_REF_THRESHOLD, REFERENCE_MIME, type ReferencePayload } from "../../services/referencePayload";
 import { deleteAgentSession, startTurn } from "../../services/agService";
 import { AgentPanel } from "./AgentPanel";
+import { acctStore } from "../../store/acctStore";
+import { onBinderEvent } from "../../services/binderEvents";
 import { AutocompleteOverlay } from "./AutocompleteOverlay";
 import { InlineAssistPopover } from "./InlineAssistPopover";
 import { Composer } from "./Composer";
@@ -30,7 +32,7 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
   invoke: vi.fn(),
   Channel: class { onmessage: ((event: unknown) => void) | null = null; },
 }));
-import type { ChatMessage, ToolCallView } from "../../store/agStore";
+import type { ChatMessage, ToolCallView, TurnSegment } from "../../store/agStore";
 
 /** DiffView 测试构造（AG-MSG-RENDER-01：MessageFlow 时序测试复用）。 */
 function diff(patch: Partial<DiffView>): DiffView {
@@ -462,7 +464,7 @@ describe("Composer · 引用令牌", () => {
   // covers: BR-AG-DATA-007
   it("聊天菜单同步 Flash 预设，但保留旧选择直到用户手动切换", async () => {
     const models = modelStore.getSnapshot().models;
-    const proKey = "deepseek/deepseek-pro";
+    const proKey = "deepseek/deepseek-v4-pro";
     const flashKey = "deepseek/deepseek-flash";
     modelStore.select(proKey);
     modelStore.setCapabilityPref("agentEdit", { mode: "explicit", modelKey: proKey });
@@ -2479,5 +2481,134 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
 
     fireEvent.click(screen.getByRole("button", { name: "关闭" }));
     expect(screen.queryByRole("dialog", { name: "查看长文本附件" })).toBeNull();
+  });
+});
+
+
+describe("AgentPanel 门禁三路分流（S3）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    agStore.reset();
+    acctStore.resetForTest();
+  });
+  afterEach(cleanup);
+
+  function seedError(content: string) {
+    const id = agStore.newSession();
+    agStore.pushMessage(id, { id: `u-${Date.now()}`, role: "user", content: "发起调用" });
+    agStore.pushMessage(id, { id: `err-${Date.now()}`, role: "assistant", content, error: true });
+  }
+
+  it("ENT_NO_TOKEN → 清态并呈现直达账户的重认证入口", () => {
+    seedError("[ENT_NO_TOKEN] 未登录或会话已过期");
+    const opened: string[] = [];
+    const off = onBinderEvent("binder:open-settings", (detail) => opened.push(detail.tab));
+    render(<AgentPanel />);
+    expect(acctStore.getSnapshot().reauthRequired).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "登录 / 重新认证" }));
+    expect(opened).toEqual(["account"]);
+    off();
+  });
+
+  it("AG_QUOTA_EXCEEDED → 保持登录态，提供订阅与 BYOK 入口", () => {
+    seedError("[AG_QUOTA_EXCEEDED] 本月预设模型额度已耗尽");
+    const opened: string[] = [];
+    const off = onBinderEvent("binder:open-settings", (detail) => opened.push(detail.tab));
+    render(<AgentPanel />);
+    expect(acctStore.getSnapshot().reauthRequired).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "查看订阅与配额" }));
+    fireEvent.click(screen.getByRole("button", { name: "配置 BYOK" }));
+    expect(opened).toEqual(["billing", "models"]);
+    off();
+  });
+
+  it("ENT_GATE_UNREACHABLE → 仅网络提示，不弹认证", () => {
+    seedError("[ENT_GATE_UNREACHABLE] 网关不可达");
+    render(<AgentPanel />);
+    expect(screen.getByText(/网络或网关不可达/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "登录 / 重新认证" })).toBeNull();
+    expect(acctStore.getSnapshot().reauthRequired).toBe(false);
+  });
+
+  it("should_prompt_auth 节流：本会话首次提示后不重复弹认证", () => {
+    expect(acctStore.claimAuthPrompt()).toBe(true);
+    expect(acctStore.claimAuthPrompt()).toBe(false);
+    seedError("[ENT_NO_TOKEN] 再次失败");
+    render(<AgentPanel />);
+    expect(screen.queryByText(/登录已失效/)).toBeNull();
+    expect(acctStore.getSnapshot().reauthRequired).toBe(true);
+  });
+});
+
+describe("决策回执（AG-DECISION-RECEIPT-01）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    agStore.reset();
+  });
+  afterEach(cleanup);
+
+  // covers: BR-AG-UI-001
+  it("W2-B：decision 片段按回合时序展示问题、选项与自由输入", () => {
+    const message: ChatMessage = {
+      id: "a-decision",
+      role: "assistant",
+      content: "",
+      streaming: false,
+      turnId: "turn-decision",
+      segments: [
+        { kind: "text", text: "请确认改写风格。" },
+        {
+          kind: "decision",
+          requestId: "req-1",
+          outcome: "confirm",
+          question: "请选择改写风格",
+          selectedLabel: "精简提纲",
+          freeformText: "控制在 500 字内",
+          decisionKind: "plan_choice",
+        },
+        { kind: "text", text: "已按精简提纲继续。" },
+      ],
+    };
+    const { container, rerender } = render(<MessageFlow message={message} toolCalls={[]} diffs={[]} />);
+    const receipt = screen.getByLabelText("用户决策回执");
+    expect(receipt.textContent).toContain("请选择改写风格");
+    expect(receipt.textContent).toContain("精简提纲");
+    expect(receipt.textContent).toContain("控制在 500 字内");
+    const text = container.textContent ?? "";
+    expect(text.indexOf("请确认改写风格")).toBeLessThan(text.indexOf("精简提纲"));
+    expect(text.indexOf("精简提纲")).toBeLessThan(text.indexOf("已按精简提纲继续"));
+
+    rerender(
+      <MessageFlow
+        message={{
+          ...message,
+          segments: [
+            { kind: "decision", requestId: "req-2", outcome: "cancel", decisionKind: "permission", summary: "读取敏感文档" },
+          ],
+        }}
+        toolCalls={[]}
+        diffs={[]}
+      />,
+    );
+    expect(screen.getByText("已拒绝")).toBeTruthy();
+    expect(screen.queryByText("你的选择")).toBeNull();
+    expect(screen.getByLabelText("用户决策回执").textContent).toContain("读取敏感文档");
+  });
+
+  // covers: BR-AG-UI-001
+  it("W2-C：同一 requestId 的决策回执只写一次，取消回执同样保留", () => {
+    const sessionId = agStore.newSession();
+    agStore.pushMessage(sessionId, { id: "a1", role: "assistant", content: "", turnId: "t1" });
+    agStore.addDecisionSegment(sessionId, "a1", { requestId: "r1", outcome: "confirm", selectedLabel: "A" });
+    agStore.addDecisionSegment(sessionId, "a1", { requestId: "r1", outcome: "confirm", selectedLabel: "B" });
+    agStore.addDecisionSegment(sessionId, "a1", { requestId: "r2", outcome: "cancel" });
+    const segments = agStore.getSnapshot().sessions
+      .find((session) => session.id === sessionId)
+      ?.messages.find((message) => message.id === "a1")
+      ?.segments ?? [];
+    const decisions = segments.filter((segment): segment is Extract<TurnSegment, { kind: "decision" }> => segment.kind === "decision");
+    expect(decisions).toHaveLength(2);
+    expect(decisions.find((segment) => segment.requestId === "r1")).toMatchObject({ selectedLabel: "A" });
+    expect(decisions.find((segment) => segment.requestId === "r2")).toMatchObject({ outcome: "cancel" });
   });
 });

@@ -1,11 +1,13 @@
 import { memo, useMemo, useState } from "react";
-import type { ChatMessage, ProjectReportView, ToolCallView } from "../../store/agStore";
+import type { ChatMessage, ProjectReportView, ToolCallView, TurnSegment } from "../../store/agStore";
 import type { DiffView } from "../../store/deStore";
 import { MessageMarkdown } from "./MessageMarkdown";
 import { ToolCallCard } from "./ToolCallCard";
 import { DiffList } from "../de/DiffList";
 import { ProjectReportCard } from "./ProjectReportCard";
 import { summarizeToolGroup } from "./toolLabels";
+
+type DecisionSegment = Extract<TurnSegment, { kind: "decision" }>;
 
 /**
  * @GOV
@@ -14,7 +16,7 @@ import { summarizeToolGroup } from "./toolLabels";
  * chain:    AG-TURN
  * rules:    BR-AG-UI-001
  * term_ref: TERM-AG-011
- * boundary: in=AssistantMessageWithSegments(toolCallRefsDiffRefs) | out=orderedTextToolDiffFlow | effect=memory | caller_context=messageFlowRender | does_not=render_user_message_as_markdown_or_alter_turn_tool_diff_state
+ * boundary: in=AssistantMessageWithSegments(textToolDiffDecisionRefs) | out=orderedTextToolDiffDecisionFlow | effect=memory | caller_context=messageFlowRender | does_not=render_user_message_as_markdown_or_alter_turn_tool_diff_state
  */
 export const MessageFlow = memo(function MessageFlow({
   message,
@@ -33,7 +35,8 @@ export const MessageFlow = memo(function MessageFlow({
     type FlowItem =
       | { kind: "text"; key: number; text: string; isLast: boolean }
       | { kind: "tool_group"; key: number; tools: ToolCallView[] }
-      | { kind: "diff_group"; key: number; diffs: DiffView[] };
+      | { kind: "diff_group"; key: number; diffs: DiffView[] }
+      | { kind: "decision"; key: number; segment: DecisionSegment };
 
     if (message.error || !segments?.length) {
       return {
@@ -77,6 +80,8 @@ export const MessageFlow = memo(function MessageFlow({
         } else {
           items.push({ kind: "diff_group", key: index, diffs: [diff] });
         }
+      } else if (segment.kind === "decision") {
+        items.push({ kind: "decision", key: index, segment });
       }
     }
 
@@ -120,6 +125,8 @@ export const MessageFlow = memo(function MessageFlow({
               : <ToolCallGroup key={item.key} tools={item.tools} />;
           case "diff_group":
             return <DiffList key={item.key} diffs={item.diffs} />;
+          case "decision":
+            return <DecisionReceipt key={item.key} segment={item.segment} />;
         }
       })}
       {/* 未被任何段引用的卡沉底兜底（恢复期中间态 / 段引用尚未就绪），避免丢失。 */}
@@ -203,5 +210,35 @@ function CardBlock({ toolCalls, diffs }: { toolCalls: ToolCallView[]; diffs: Dif
       )}
       {diffs.length > 0 && <DiffList diffs={diffs} />}
     </>
+  );
+}
+
+/**
+ * 用户决策回执（TERM-AG-011 · AG-DECISION-RECEIPT-01）：只读展示用户确认/取消的内容，
+ * 不参与裁决、权限或回合状态；随 assistantMessage.segments 持久化后由恢复路径原样重建。
+ */
+function DecisionReceipt({ segment }: { segment: DecisionSegment }) {
+  const confirmed = segment.outcome === "confirm";
+  const label = confirmed
+    ? "你的选择"
+    : segment.decisionKind === "permission" ? "已拒绝" : "已取消";
+  const context = segment.question ?? segment.summary;
+  return (
+    <div
+      className={`decision-receipt${confirmed ? "" : " decision-receipt-cancelled"}`}
+      role="note"
+      aria-label="用户决策回执"
+    >
+      <div className="decision-receipt-head">
+        <span className="decision-receipt-label">{label}</span>
+        {context && <span className="decision-receipt-context" title={context}>关于「{context}」</span>}
+      </div>
+      {confirmed && (
+        <div className="decision-receipt-choice">
+          {segment.selectedLabel ?? "已确认"}
+        </div>
+      )}
+      {segment.freeformText && <div className="decision-receipt-note">补充：{segment.freeformText}</div>}
+    </div>
   );
 }

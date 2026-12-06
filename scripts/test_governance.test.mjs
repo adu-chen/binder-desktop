@@ -217,11 +217,11 @@ describe('Test Governance', () => {
     expect(inventory.modules.ED.frontend_owned).toBe(30);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(569); // 2026-12-05：ED 预算基线 26→30（DOCX 2.0/docxEngine/xlsxEngine/sheet 增长）后按实际 inventory 校正；历史：DOCX 锁定前审计基线同步（345→480，含竖排超长单段折列/超宽块守卫/OOXML sectPr/题注/脚注/加密/拼音/乐谱/PPTX/XLSX 回归）；FORMAT-CATALOG-01 +2（EditorControls 宿主守卫、EditorCore 非 rich_doc 装载）；PLAIN-TEXT-HOST-01 +2（换行保真、CodeMirror 装载），其余差额为未提交并行工作的既有用例，按实际 inventory 校正。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(570); // 2026-12-05：ED 预算基线 26→30（DOCX 2.0/docxEngine/xlsxEngine/sheet 增长）后按实际 inventory 校正；历史：DOCX 锁定前审计基线同步（345→480，含竖排超长单段折列/超宽块守卫/OOXML sectPr/题注/脚注/加密/拼音/乐谱/PPTX/XLSX 回归）；FORMAT-CATALOG-01 +2（EditorControls 宿主守卫、EditorCore 非 rich_doc 装载）；PLAIN-TEXT-HOST-01 +2（换行保真、CodeMirror 装载）；FORMAT-MAINLINE-CLOSE-01 +1（语言包懒加载），其余差额为未提交并行工作的既有用例，按实际 inventory 校正。
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(76); // ED-SAVE-ALL-01：WorkspaceSaveAll 快捷键/结果浮层 +4（59→63）；FORMAT-CATALOG-01 +4（格式能力单一真源一致性断言），其余差额为未提交并行工作的既有用例，按实际 inventory 校正。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(80); // ED-SAVE-ALL-01：WorkspaceSaveAll 快捷键/结果浮层 +4（59→63）；FORMAT-CATALOG-01 +4（格式能力单一真源一致性断言），其余差额为未提交并行工作的既有用例，按实际 inventory 校正。
     expect(inventory.modules.WS.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'WS')
@@ -233,7 +233,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.AG.frontend_owned).toBe(4);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'AG')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(225); // 2026-12-05：AG 预算基线 3→4（动作引擎 v2）后按实际 inventory 校正（225）；历史：M3 前端 AG 优化（双态 KaTeX/代码高亮复制、凭证脱敏、QuestionDecisionCard、QueueDock、工具摘要与长历史分页）+5（188→193）；失败重试收口旧 draft 与僵尸工具卡 +1（187→188）；P0/P1/P2 信息流降噪与块级流式 Markdown +1（186→187）；Agent-V2 V4：同批次兄弟 DiffCard 预览回执防误报 +1（185→186）；565164a：跨重启重试与核对 UI +2（183→185）。本轮自动续跑/打断/AG_TURN_ACTIVE/TaskRunDock 回归 +4（179→183）；AgentUI 53 + agRuntime 94 + assistRuntime 21 + ...；AG-EDIT-TARGET-TERMINAL-FIX-01 CreateDocumentBundle 恢复同步 activeTarget +1（agRuntime.test.ts，178→179）。；AG-STREAM-BUDGET-REPAIR-01：按实际 inventory 校正（AG = AgentUI 80 + SettingsModal 4 + agRuntime 108 + assistRuntime 24 = 216，含 M2 +2、M3 +2）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(239); // 2026-12-05：AG-DECISION-RECEIPT-01 决策回执 +5（AgentUI 2 + agRuntime 3，234→239）；S3 AgentPanel 门禁 4 + SettingsModal 直达 1（229→234）；AG 预算基线 3→4（动作引擎 v2）后按实际 inventory 校正（225）；历史：M3 前端 AG 优化（双态 KaTeX/代码高亮复制、凭证脱敏、QuestionDecisionCard、QueueDock、工具摘要与长历史分页）+5（188→193）；失败重试收口旧 draft 与僵尸工具卡 +1（187→188）；P0/P1/P2 信息流降噪与块级流式 Markdown +1（186→187）；Agent-V2 V4：同批次兄弟 DiffCard 预览回执防误报 +1（185→186）；565164a：跨重启重试与核对 UI +2（183→185）。本轮自动续跑/打断/AG_TURN_ACTIVE/TaskRunDock 回归 +4（179→183）；AgentUI 53 + agRuntime 94 + assistRuntime 21 + ...；AG-EDIT-TARGET-TERMINAL-FIX-01 CreateDocumentBundle 恢复同步 activeTarget +1（agRuntime.test.ts，178→179）。；AG-STREAM-BUDGET-REPAIR-01：按实际 inventory 校正（AG = AgentUI 80 + SettingsModal 4 + agRuntime 108 + assistRuntime 24 = 216，含 M2 +2、M3 +2）。
     expect(inventory.modules.PRV.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'PRV')

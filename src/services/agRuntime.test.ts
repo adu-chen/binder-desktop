@@ -746,6 +746,48 @@ describe("agService 历史恢复", () => {
     expect(invokeMock.mock.calls.some(([command]) => command === "ag_start_turn")).toBe(false);
   });
 
+  // covers: BR-AG-PERSIST-001, BR-AG-UI-001
+  it("重启从 assistantMessage.segments 恢复用户决策回执且不伪造用户消息", async () => {
+    invokeMock.mockImplementation(async (command, arg) => {
+      if (command !== "dispatch") return undefined;
+      const request = (arg as { request: { command: string } }).request;
+      if (request.command === "ag.list_sessions") return {
+        correlation_id: "hist", result: { active_session_id: "recovered", sessions: [{
+          session_id: "recovered", title: "历史", mode: "edit", archived: false, open_index: 0,
+          is_active: true, created_at: 1, updated_at: 2,
+        }] },
+      };
+      if (request.command === "ag.list_turns") return {
+        correlation_id: "hist", result: [{
+          turn_id: "decision-turn", session_id: "recovered", status: "completed", created_at: 1, updated_at: 2,
+          payload: { version: 2, lastEventSeq: 0,
+            userMessage: { id: "u", role: "user", content: "按方案改写" },
+            assistantMessage: { id: "a", role: "assistant", content: "请选择改写风格", segments: [
+              { kind: "text", text: "请选择改写风格" },
+              { kind: "decision", requestId: "r1", outcome: "confirm", question: "请选择改写风格", selectedLabel: "精简提纲", freeformText: "控制在 500 字内" },
+              { kind: "text", text: "已按精简提纲继续" },
+            ] },
+            toolSummaries: [], diffRefs: [],
+          },
+        }],
+      };
+      return { correlation_id: "hist", result: [] };
+    });
+    await hydrateAgentHistory();
+    const messages = activeSession(agStore.getSnapshot()).messages;
+    expect(messages.filter((message) => message.role === "user")).toHaveLength(1);
+    const assistant = messages.find((message) => message.role === "assistant");
+    const receipt = assistant?.segments?.find(
+      (segment) => segment.kind === "decision" && segment.requestId === "r1",
+    );
+    expect(receipt).toMatchObject({
+      outcome: "confirm",
+      question: "请选择改写风格",
+      selectedLabel: "精简提纲",
+      freeformText: "控制在 500 字内",
+    });
+  });
+
   // covers: BR-AG-PERSIST-001
   // 历史 diffRefs 必须经 DE all-status 查询恢复真实状态并锚回对应 assistant 消息；缺失 diff 不得复活为 pending。
   it("hydrates turn messages, inline tool summaries, and diff refs without reviving missing diffs", async () => {
@@ -3099,6 +3141,127 @@ describe("agService 回合实时事件（AG-1.0-TASKRUN-REWORK-IMP-UI-01）", ()
       .toContain("已继续执行");
     expect(agStore.getSnapshot().pendingDecision).toBeNull();
     expect(agStore.getSnapshot().currentAction).toBeNull();
+  });
+
+  // covers: BR-AG-UI-001, BR-AG-PERSIST-001
+  it("projects the confirmed choice into the turn flow and persists it with the assistant message", async () => {
+    let invocations = 0;
+    mockTurnInvoke((arg) => {
+      invocations += 1;
+      const onEvent = (arg as { onEvent: { onmessage: ((m: TestTurnEvent) => void) | null } }).onEvent;
+      if (invocations === 1) {
+        onEvent.onmessage?.({
+          type: "decision_request_proposed",
+          turn_id: "t",
+          request_id: "decision-receipt",
+          kind: "plan_choice",
+          payload: {
+            summary: "请选择改写风格",
+            questionPayload: {
+              question: "请选择改写风格",
+              context: "当前文稿偏技术报告",
+              allowFreeform: true,
+              options: [
+                { label: "正式公文", displayLabel: "正式公文", description: "严谨克制", recommended: false },
+                { label: "精简提纲", displayLabel: "精简提纲（推荐）", description: "突出结论", recommended: true },
+              ],
+            },
+          },
+        });
+      } else {
+        onEvent.onmessage?.({
+          type: "decision_request_resolved",
+          turn_id: "t",
+          request_id: "decision-receipt",
+          outcome: "confirm",
+        });
+        onEvent.onmessage?.({ type: "chunk", turn_id: "t", text: "已按精简提纲继续" });
+        completeTurn(arg);
+      }
+    });
+
+    await startTurn("按方案改写");
+    const sessionId = agStore.getSnapshot().activeSessionId;
+    await resolveDecisionAndContinue("decision-receipt", "confirm", {
+      selectedLabel: "精简提纲",
+      freeformText: "控制在 500 字内",
+    });
+
+    const assistant = agStore.getSnapshot().sessions
+      .find((session) => session.id === sessionId)?.messages
+      .find((message) => message.role === "assistant" && message.content.includes("已按精简提纲继续"));
+    const receipt = assistant?.segments?.find(
+      (segment) => segment.kind === "decision" && segment.requestId === "decision-receipt",
+    );
+    expect(receipt).toMatchObject({
+      kind: "decision",
+      outcome: "confirm",
+      question: "请选择改写风格",
+      selectedLabel: "精简提纲",
+      freeformText: "控制在 500 字内",
+      summary: "请选择改写风格",
+      decisionKind: "plan_choice",
+    });
+    // 回执位于恢复续写之前（决策发生在被暂停的正文之后）。
+    const segmentKinds = assistant?.segments?.map((segment) => segment.kind) ?? [];
+    expect(segmentKinds.lastIndexOf("decision")).toBeLessThan(segmentKinds.lastIndexOf("text"));
+
+    await vi.waitFor(() => {
+      const saves = invokeMock.mock.calls.filter(([command, arg]) =>
+        command === "dispatch" && (arg as { request?: { command?: string } }).request?.command === "ag.save_turn");
+      const last = saves[saves.length - 1]?.[1] as {
+        request?: { params?: { payload?: { assistantMessage?: { segments?: Array<Record<string, unknown>> } } } };
+      };
+      const savedDecision = last?.request?.params?.payload?.assistantMessage?.segments
+        ?.find((segment) => segment.kind === "decision");
+      expect(savedDecision).toMatchObject({ requestId: "decision-receipt", selectedLabel: "精简提纲" });
+    });
+  });
+
+  // covers: BR-AG-UI-001
+  it("projects cancel/decline as a receipt without answer fields", async () => {
+    let invocations = 0;
+    mockTurnInvoke((arg) => {
+      invocations += 1;
+      const onEvent = (arg as { onEvent: { onmessage: ((m: TestTurnEvent) => void) | null } }).onEvent;
+      if (invocations === 1) {
+        onEvent.onmessage?.({
+          type: "decision_request_proposed",
+          turn_id: "t",
+          request_id: "decision-decline",
+          kind: "permission",
+          payload: { summary: "读取敏感文档" },
+        });
+      } else {
+        onEvent.onmessage?.({
+          type: "decision_request_resolved",
+          turn_id: "t",
+          request_id: "decision-decline",
+          outcome: "cancel",
+        });
+        onEvent.onmessage?.({ type: "chunk", turn_id: "t", text: "已取消读取" });
+        completeTurn(arg);
+      }
+    });
+
+    await startTurn("读取文档");
+    const sessionId = agStore.getSnapshot().activeSessionId;
+    await resolveDecisionAndContinue("decision-decline", "cancel");
+
+    const assistant = agStore.getSnapshot().sessions
+      .find((session) => session.id === sessionId)?.messages
+      .find((message) => message.role === "assistant" && message.content.includes("已取消读取"));
+    const receipt = assistant?.segments?.find(
+      (segment) => segment.kind === "decision" && segment.requestId === "decision-decline",
+    );
+    expect(receipt).toMatchObject({
+      kind: "decision",
+      outcome: "cancel",
+      summary: "读取敏感文档",
+      decisionKind: "permission",
+    });
+    expect(receipt).not.toHaveProperty("selectedLabel");
+    expect(receipt).not.toHaveProperty("freeformText");
   });
 
   it("forwards the decision answer as a fact to ag.resolve_decision", async () => {

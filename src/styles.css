@@ -14539,3 +14539,133 @@ html[data-theme="dark"] .ed-comment-composer-anchor .ed-comment-anchor-kind {
   opacity: 0.5;
   cursor: default;
 }
+
+/* 设置中心 · 账户登录与订阅快照（S2） */
+.settings-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--fg-muted, #6b7280);
+}
+.settings-auth-actions {
+  display: flex;
+  gap: 8px;
+}
+.settings-auth-error {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--danger, #b91c1c) 10%, transparent);
+  color: var(--danger, #b91c1c);
+  font-size: 12px;
+}
+.settings-auth-gate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.settings-plan-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Agent 门禁三路分流提示（S3） */
+.agent-gate-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 8px 10px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  font-size: 12px;
+}
+.agent-gate-banner.is-auth {
+  border-color: color-mix(in srgb, var(--danger, #b91c1c) 45%, transparent);
+}
+.agent-gate-banner.is-quota {
+  border-color: color-mix(in srgb, var(--warning, #b45309) 45%, transparent);
+}
+.agent-gate-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.agent-gate-actions button,
+.agent-gate-primary {
+  font-size: 11px;
+  padding: 3px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  cursor: pointer;
+}
+.agent-gate-primary {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.agent-gate-close {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--fg-muted, #6b7280);
+  margin-left: 4px;
+}
+
+/* 用户决策回执（AG-DECISION-RECEIPT-01）：信息流内联、只读，不等同用户气泡。 */
+.decision-receipt {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: var(--sp-2) 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-left: 2px solid var(--accent-text);
+  border-radius: var(--r-1);
+  background: var(--bg-overlay);
+  color: var(--ink-2);
+}
+.decision-receipt-cancelled {
+  border-left-color: var(--ink-5);
+}
+.decision-receipt-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.decision-receipt-label {
+  flex-shrink: 0;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.decision-receipt-context {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--ink-4);
+}
+.decision-receipt-choice {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+}
+.decision-receipt-note {
+  font-size: 12px;
+  color: var(--ink-3);
+  white-space: pre-wrap;
+}
