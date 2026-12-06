@@ -1272,8 +1272,28 @@ pub(crate) fn route_list_diff_details(
                     "host_kind": projection_meta.as_ref().and_then(|meta| meta.get("hostKind")).cloned().unwrap_or(default_host_kind),
                     "anchor": projection_meta.as_ref().and_then(|meta| meta.get("anchor")).cloned().unwrap_or_else(|| default_pptx_anchor.unwrap_or(serde_json::Value::Null)),
                     "block_index": projection_meta.as_ref().and_then(|meta| meta.get("blockIndex")).cloned(),
-                    "before_text": projection_meta.as_ref().and_then(|meta| meta.get("beforeText")).cloned().unwrap_or_else(|| serde_json::json!(summary("old").or(block_before_text).unwrap_or_else(|| before_snapshot.unwrap_or_default()))),
-                    "after_text": projection_meta.as_ref().and_then(|meta| meta.get("afterText")).cloned().unwrap_or_else(|| serde_json::json!(summary("new").or(block_after_text).unwrap_or(after_text))),
+                    "before_text": projection_meta
+                        .as_ref()
+                        .and_then(|meta| meta.get("beforeText"))
+                        .and_then(|v| v.as_str())
+                        .map(crate::de::normalize_diff_summary_text)
+                        .unwrap_or_else(|| {
+                            crate::de::normalize_diff_summary_text(
+                                &summary("old")
+                                    .or(block_before_text)
+                                    .unwrap_or_else(|| before_snapshot.unwrap_or_default()),
+                            )
+                        }),
+                    "after_text": projection_meta
+                        .as_ref()
+                        .and_then(|meta| meta.get("afterText"))
+                        .and_then(|v| v.as_str())
+                        .map(crate::de::normalize_diff_summary_text)
+                        .unwrap_or_else(|| {
+                            crate::de::normalize_diff_summary_text(
+                                &summary("new").or(block_after_text).unwrap_or(after_text),
+                            )
+                        }),
                     "location_label": projection_meta.as_ref().and_then(|meta| meta.get("locationLabel")).cloned().unwrap_or_else(|| serde_json::json!("历史修改建议")),
                     "draft_mode": projection_meta.as_ref().and_then(|meta| meta.get("draftMode")).cloned().unwrap_or_else(|| serde_json::json!("background")),
                     "snapshot_source": projection_meta.as_ref().and_then(|meta| meta.get("snapshotSource")).cloned().unwrap_or_else(|| serde_json::json!("disk_snapshot")),

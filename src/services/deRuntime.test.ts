@@ -2031,6 +2031,43 @@ describe("未打开文档无头 LogicalState（Headless LogicalSession）多 Dif
 
     const htmlIdx = buildPendingDiffTargetIndex("deck.html");
     expect(htmlIdx.get("sid:5")).toEqual(["d-html-aw"]);
+
+    // F6 / 契约三 §2：空文档 ProseMirror JSON 归一化为空串，纯样式 Diff 保证 beforeSummary !== afterSummary
+    deStore.addDiff({
+      diffId: "d-create-empty-pm",
+      blockId: "",
+      relPath: "Q3.docx",
+      patchKind: "replace_document",
+      draftApplied: true,
+      title: "新文档初始内容",
+      before: JSON.stringify({
+        type: "doc",
+        content: [{ type: "paragraph", attrs: { blockId: "b_p_E5B3EAF1", docxIndex: "0", ooxmlOriginalXml: " " } }],
+      }),
+      after: "<h1>Q3 业务复盘</h1><p>摘要内容</p>",
+      state: "pending",
+    });
+    deStore.addDiff({
+      diffId: "d-style-only",
+      blockId: "b_p_1",
+      relPath: "Q3.docx",
+      patchKind: "style_ops",
+      draftApplied: true,
+      title: "修改标题样式",
+      before: "Q3 业务复盘",
+      after: "Q3 业务复盘",
+      styleOps: ["字体加粗", "字号 18pt"],
+      state: "pending",
+    });
+    const q3Items = projectAgentDiffAwareness({ relPath: "Q3.docx", onlyPending: true });
+    const createItem = q3Items.find((i) => i.diffId === "d-create-empty-pm")!;
+    expect(createItem.beforeSummary).toBe("");
+    expect(createItem.afterSummary).toBe("Q3 业务复盘 摘要内容");
+    const styleItem = q3Items.find((i) => i.diffId === "d-style-only")!;
+    expect(styleItem.beforeSummary).toBe("Q3 业务复盘");
+    expect(styleItem.afterSummary).toContain("样式变更");
+    expect(styleItem.afterSummary).not.toBe(styleItem.beforeSummary);
+
     deStore.reset();
   });
 });

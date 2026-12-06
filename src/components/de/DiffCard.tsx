@@ -53,12 +53,51 @@ function stripInternalBlockIdPrefixes(text: string): string {
     .trim();
 }
 
+function extractReadablePmJson(text: string): string | null {
+  const trimmed = text.trimStart();
+  if (!trimmed.startsWith("{")) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as { type?: unknown; content?: unknown } | null;
+    if (!parsed || typeof parsed !== "object" || parsed.type !== "doc") return null;
+    const blocks: string[] = [];
+    let current = "";
+    const walk = (node: unknown) => {
+      if (!node || typeof node !== "object") return;
+      const rec = node as { type?: unknown; text?: unknown; content?: unknown };
+      if (typeof rec.text === "string") {
+        current += rec.text;
+        return;
+      }
+      const isBlock = typeof rec.type === "string"
+        && /^(paragraph|heading|blockquote|codeBlock|listItem|tableRow|coverPage)$/.test(rec.type);
+      if (Array.isArray(rec.content)) {
+        for (const child of rec.content) walk(child);
+      }
+      if (isBlock) {
+        const chunk = current.trim();
+        if (chunk) blocks.push(chunk);
+        current = "";
+      }
+    };
+    walk(parsed);
+    const tail = current.trim();
+    if (tail) blocks.push(tail);
+    return blocks.join("\n");
+  } catch {
+    return null;
+  }
+}
+
 /**
- * 将包含 HTML 结构标签或内部块 ID 前缀（`b_*:` / `new_block_<uuid>:` / `new_1:`）的 diff 快照
+ * 将包含 ProseMirror JSON、HTML 结构标签或内部块 ID 前缀（`b_*:` / `new_block_<uuid>:` / `new_1:`）的 diff 快照
  * 转换为纯文本内容，避免在审阅卡中展示结构代码或内部 UUID。
  */
 export function readableDiffContent(text: string): string {
   if (!text) return text;
+  const pmText = extractReadablePmJson(text);
+  if (pmText !== null) {
+    return stripInternalBlockIdPrefixes(pmText);
+  }
   if (!HTML_LIKE_RE.test(text)) {
     return stripInternalBlockIdPrefixes(text);
   }

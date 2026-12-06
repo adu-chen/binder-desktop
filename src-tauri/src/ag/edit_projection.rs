@@ -212,10 +212,12 @@ pub(super) fn build_edit_projection(
                     )
                 })?;
             guard_bdocx_replace_document(read_ctx, rel_path, snapshot, content)?;
+            let normalized_before = crate::de::normalize_diff_summary_text(base_content_for_diff);
+            let normalized_after = crate::de::normalize_diff_summary_text(content);
             if target_exists
                 && !crate::ag::blocks::rewrite_preserves_document_identity(
-                    base_content_for_diff,
-                    content,
+                    &normalized_before,
+                    &normalized_after,
                 )
             {
                 return Err(IpcError::new(
@@ -227,8 +229,8 @@ pub(super) fn build_edit_projection(
             }
             projection_block_id = None;
             projection_block_index = None;
-            projection_before = base_content_for_diff.to_string();
-            projection_after = content.to_string();
+            projection_before = normalized_before;
+            projection_after = normalized_after;
             projection_location = "整篇".to_string();
             content.to_string()
         }

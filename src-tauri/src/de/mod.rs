@@ -70,6 +70,55 @@ pub fn state_from_status(status: crate::types::DiffStatus) -> DiffState {
     }
 }
 
+fn collect_pm_node_text(node: &serde_json::Value, blocks: &mut Vec<String>, current: &mut String) {
+    if let Some(text) = node.get("text").and_then(|v| v.as_str()) {
+        current.push_str(text);
+        return;
+    }
+    let node_type = node.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    let is_block = matches!(
+        node_type,
+        "paragraph" | "heading" | "blockquote" | "codeBlock" | "listItem" | "tableRow" | "coverPage"
+    );
+    if let Some(children) = node.get("content").and_then(|v| v.as_array()) {
+        for child in children {
+            collect_pm_node_text(child, blocks, current);
+        }
+    }
+    if is_block {
+        let trimmed = current.trim();
+        if !trimmed.is_empty() {
+            blocks.push(trimmed.to_string());
+        }
+        current.clear();
+    }
+}
+
+/// 将 Diff 展示/摘要字段从内部 ProseMirror JSON 归一化为人类与 Agent 可读纯文本（契约三 §2）。
+/// - 若输入为 `{"type":"doc",...}` 结构化文档 JSON：提取各块纯文本；空段落树归一化为 `""`（空文档语义），
+///   避免向 `DiffProjection`、`DiffCard` 或 `[EDIT RESUME]` 泄漏原始内部 JSON 与 `ooxmlOriginalXml`。
+/// - 非 ProseMirror JSON 输入原样返回（不破坏纯文本、Markdown 或 HTML 载荷）。
+pub fn normalize_diff_summary_text(raw: &str) -> String {
+    let trimmed = raw.trim_start();
+    if !trimmed.starts_with('{') {
+        return raw.to_string();
+    }
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+        return raw.to_string();
+    };
+    if parsed.get("type").and_then(|v| v.as_str()) != Some("doc") {
+        return raw.to_string();
+    }
+    let mut blocks = Vec::new();
+    let mut current = String::new();
+    collect_pm_node_text(&parsed, &mut blocks, &mut current);
+    let tail = current.trim();
+    if !tail.is_empty() {
+        blocks.push(tail.to_string());
+    }
+    blocks.join("\n")
+}
+
 /**
  * @GOV
  * codes:    BR-DE-STATE-001-RB-DE-DE-DIFF-001
@@ -197,5 +246,18 @@ mod tests {
                 && is_terminal(GenFailed)
         );
         assert!(!is_terminal(Generating) && !is_terminal(Pending));
+    }
+
+    // covers: BR-DE-DATA-002
+    #[test]
+    fn normalize_diff_summary_text_strips_prosemirror_json_and_normalizes_empty_doc() {
+        let empty_pm = r#"{"type":"doc","content":[{"type":"paragraph","attrs":{"blockId":"b_p_E5B3EAF1","docxIndex":"0","ooxmlOriginalXml":" "}}]}"#;
+        assert_eq!(normalize_diff_summary_text(empty_pm), "");
+
+        let filled_pm = r#"{"type":"doc","content":[{"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"Q3 业务复盘"}]},{"type":"paragraph","content":[{"type":"text","text":"核心结论"}]}]}"#;
+        assert_eq!(normalize_diff_summary_text(filled_pm), "Q3 业务复盘\n核心结论");
+
+        assert_eq!(normalize_diff_summary_text("普通文本"), "普通文本");
+        assert_eq!(normalize_diff_summary_text("<p>正文</p>"), "<p>正文</p>");
     }
 }

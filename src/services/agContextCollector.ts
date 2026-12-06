@@ -296,7 +296,10 @@ function pendingPreviewFacts(
     const affectedTargets = collectAffectedTargetsForAwareness(diff, anchor).slice(0, 32);
     const locationLabel = diff.locationLabel?.trim() || "";
     const beforeSummary = summarizeDiffTextForAgent(diff.before);
-    const afterSummary = summarizeDiffTextForAgent(diff.after);
+    let afterSummary = summarizeDiffTextForAgent(diff.after);
+    if (diff.styleOps?.length && (!afterSummary || afterSummary === beforeSummary)) {
+      afterSummary = summarizeDiffTextForAgent(`样式变更：${diff.styleOps.join("、")}`);
+    }
     const applied = diff.draftApplied === true || diff.draftPreviewState === "applied";
     const state: "previewed" | "accepted" | "saved" | null = diff.draftSaved === true || diff.effectStatus === "saved"
       ? "saved"
@@ -335,7 +338,10 @@ export function collectAdjudicationFeedbackFacts(sessionId: string): AgentDiffFe
   return adjudicated.slice(-3).map((diff) => {
     const locationLabel = diff.locationLabel?.trim() || "";
     const beforeSummary = summarizeDiffTextForAgent(diff.before);
-    const afterSummary = summarizeDiffTextForAgent(diff.after);
+    let afterSummary = summarizeDiffTextForAgent(diff.after);
+    if (diff.styleOps?.length && (!afterSummary || afterSummary === beforeSummary)) {
+      afterSummary = summarizeDiffTextForAgent(`样式变更：${diff.styleOps.join("、")}`);
+    }
     return {
       diffId: diff.diffId,
       relPath: diff.relPath!,

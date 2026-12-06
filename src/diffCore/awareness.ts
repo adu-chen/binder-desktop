@@ -40,10 +40,47 @@ export interface ProjectAgentDiffAwarenessOptions {
   limit?: number;
 }
 
-/** 将 diff 的 before/after 压缩为供 Agent 感知的短纯文本摘要（去标签、去内部块前缀、限长 120 字）。 */
+function extractPmJsonPlainText(raw: string): string | null {
+  const trimmed = raw.trimStart();
+  if (!trimmed.startsWith("{")) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as { type?: unknown; content?: unknown } | null;
+    if (!parsed || typeof parsed !== "object" || parsed.type !== "doc") return null;
+    const blocks: string[] = [];
+    let current = "";
+    const walk = (node: unknown) => {
+      if (!node || typeof node !== "object") return;
+      const rec = node as { type?: unknown; text?: unknown; content?: unknown };
+      if (typeof rec.text === "string") {
+        current += rec.text;
+        return;
+      }
+      const isBlock = typeof rec.type === "string"
+        && /^(paragraph|heading|blockquote|codeBlock|listItem|tableRow|coverPage)$/.test(rec.type);
+      if (Array.isArray(rec.content)) {
+        for (const child of rec.content) walk(child);
+      }
+      if (isBlock) {
+        const chunk = current.trim();
+        if (chunk) blocks.push(chunk);
+        current = "";
+      }
+    };
+    walk(parsed);
+    const tail = current.trim();
+    if (tail) blocks.push(tail);
+    return blocks.join("\n");
+  } catch {
+    return null;
+  }
+}
+
+/** 将 diff 的 before/after 压缩为供 Agent 感知的短纯文本摘要（去 PM JSON、去标签、去内部块前缀、限长 120 字）。 */
 export function summarizeDiffTextForAgent(raw: string | undefined | null, maxChars = SUMMARY_MAX_CHARS): string {
   if (!raw) return "";
-  const cleaned = raw
+  const pmText = extractPmJsonPlainText(raw);
+  const source = pmText !== null ? pmText : raw;
+  const cleaned = source
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
     .replace(HTML_TAG_RE, " ")
@@ -55,6 +92,19 @@ export function summarizeDiffTextForAgent(raw: string | undefined | null, maxCha
     .trim();
   if (!cleaned) return "";
   return cleaned.length > maxChars ? `${cleaned.slice(0, maxChars)}…` : cleaned;
+}
+
+/** 统一产出单条 Diff 的 before/after 短摘要：空 PM JSON 归一化为空串，纯样式修改确保 beforeSummary !== afterSummary。 */
+export function summarizeDiffPairForAgent(
+  diff: Pick<DiffView, "before" | "after" | "styleOps">,
+  maxChars = SUMMARY_MAX_CHARS,
+): { beforeSummary: string; afterSummary: string } {
+  const beforeSummary = summarizeDiffTextForAgent(diff.before, maxChars);
+  let afterSummary = summarizeDiffTextForAgent(diff.after, maxChars);
+  if (diff.styleOps?.length && (!afterSummary || afterSummary === beforeSummary)) {
+    afterSummary = summarizeDiffTextForAgent(`样式变更：${diff.styleOps.join("、")}`, maxChars);
+  }
+  return { beforeSummary, afterSummary };
 }
 
 /**
@@ -145,6 +195,8 @@ export function projectAgentDiffAwareness(
     const createdBlockIds = collectCreatedBlockIdsForAwareness(diff).slice(0, 32);
     const affectedTargets = collectAffectedTargetsForAwareness(diff, anchor).slice(0, 32);
 
+    const { beforeSummary, afterSummary } = summarizeDiffPairForAgent(diff);
+
     items.push({
       diffId: diff.diffId,
       relPath: diff.relPath,
@@ -155,8 +207,8 @@ export function projectAgentDiffAwareness(
       createdBlockIds,
       affectedTargets,
       locationLabel: diff.locationLabel?.trim() || "",
-      beforeSummary: summarizeDiffTextForAgent(diff.before),
-      afterSummary: summarizeDiffTextForAgent(diff.after),
+      beforeSummary,
+      afterSummary,
       ...(diff.taskRunId ? { taskRunId: diff.taskRunId } : {}),
     });
     if (items.length >= limit) break;
