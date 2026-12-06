@@ -7,7 +7,10 @@
 //! 裁决（X-SEQ-001），**客户端不缓存「通过」、不本地假通过**（X-FORBID-002）；GateDenied 终态不可绕过；
 //! **断网失败关闭**（返回调用错误而非授权拒绝，不静默排队重试）。计量/BYOK 区分由服务端裁决。
 
+use crate::acct::session as acct_session;
+use crate::acct::token::{SessionToken, TokenVault};
 use crate::ipc::IpcError;
+use crate::session::{SessionEvent, SessionState};
 
 /// Provider 默认模型。显式模型参数始终优先；该表只服务未指定模型的运行时请求。
 pub(crate) fn default_model(provider: &str) -> String {
@@ -329,8 +332,77 @@ async fn with_test_gateway_idle_deadline<F: std::future::Future>(
     .await
 }
 
-pub(crate) fn gw_base_url() -> String {
+/// dev/prod 判定：仅 Debug + 显式 `BINDER_DEV_AUTH=1`（或测试隔离网关）允许本地开发便捷登录。
+pub(crate) fn dev_auth_allowed(debug_build: bool, env_flag: bool, scoped_fixture: bool) -> bool {
+    scoped_fixture || (debug_build && env_flag)
+}
+
+pub(crate) fn dev_auth_enabled() -> bool {
     #[cfg(any(test, debug_assertions))]
+    if scoped_test_gateway_url().is_some() {
+        return true;
+    }
+    let env_flag = std::env::var("BINDER_DEV_AUTH")
+        .map(|value| value == "1")
+        .unwrap_or(false);
+    dev_auth_allowed(cfg!(debug_assertions), env_flag, false)
+}
+
+fn insecure_gateway(message: &str) -> IpcError {
+    IpcError::new("ENT_GW_INSECURE", message, false, false)
+}
+
+/// prod 网关地址硬校验：必须显式 HTTPS、非 localhost/回环；不允许静默回退。
+pub(crate) fn validate_prod_gateway_url(raw: &str) -> Result<String, IpcError> {
+    let url = raw.trim().trim_end_matches('/');
+    let Some(rest) = url.strip_prefix("https://") else {
+        return Err(insecure_gateway("生产模式必须配置 HTTPS 网关地址（BINDER_GW_URL）"));
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    let host = authority.rsplit('@').next().unwrap_or("");
+    let hostname = if let Some(stripped) = host.strip_prefix('[') {
+        stripped.split(']').next().unwrap_or("")
+    } else {
+        host.split(':').next().unwrap_or("")
+    }
+    .to_ascii_lowercase();
+    if hostname.is_empty()
+        || matches!(
+            hostname.as_str(),
+            "localhost" | "127.0.0.1" | "::1" | "0.0.0.0"
+        )
+    {
+        return Err(insecure_gateway(
+            "生产网关地址不得指向 localhost/回环地址；请配置真实生产 HTTPS 网关",
+        ));
+    }
+    Ok(url.to_string())
+}
+
+/// 请求路径统一入口：prod 必须显式 HTTPS；dev 才允许默认 localhost。
+pub(crate) fn resolve_gateway_base_url() -> Result<String, IpcError> {
+    #[cfg(any(test, debug_assertions))]
+    if let Some(url) = scoped_test_gateway_url() {
+        return Ok(url);
+    }
+    let configured = std::env::var("BINDER_GW_URL")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    if dev_auth_enabled() {
+        return Ok(configured
+            .unwrap_or_else(|| DEFAULT_GW_URL.to_string())
+            .trim_end_matches('/')
+            .to_string());
+    }
+    let url = configured.ok_or_else(|| {
+        insecure_gateway("生产模式必须显式配置 BINDER_GW_URL 生产 HTTPS 网关地址")
+    })?;
+    validate_prod_gateway_url(&url)
+}
+
+#[cfg(test)]
+pub(crate) fn gw_base_url() -> String {
     if let Some(url) = scoped_test_gateway_url() {
         return url;
     }
@@ -373,8 +445,78 @@ fn shared_session_cache_enabled() -> bool {
     true
 }
 
-// PI-AG-GATE-01 · 会话令牌缓存（auth 凭据，非门禁裁决缓存——每次调用仍经服务端 checkGate，X-FORBID-002）。
-static SESSION_TOKEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+// PI-AG-GATE-01 · 会话令牌唯一归口 ACCT TokenVault（auth 凭据，非门禁裁决缓存——每次调用仍经服务端
+// checkGate，X-FORBID-002）。裸静态已移除；令牌不落盘、不写日志、不经 IPC 明文。
+static TOKEN_VAULT: std::sync::OnceLock<std::sync::Mutex<TokenVault>> = std::sync::OnceLock::new();
+static SESSION_ACCOUNT: std::sync::OnceLock<std::sync::Mutex<Option<String>>> = std::sync::OnceLock::new();
+static SESSION_STATE: std::sync::OnceLock<std::sync::Mutex<SessionState>> = std::sync::OnceLock::new();
+
+fn token_vault() -> &'static std::sync::Mutex<TokenVault> {
+    TOKEN_VAULT.get_or_init(|| std::sync::Mutex::new(TokenVault::new()))
+}
+
+fn session_state() -> &'static std::sync::Mutex<SessionState> {
+    SESSION_STATE.get_or_init(|| std::sync::Mutex::new(SessionState::Unauthenticated))
+}
+
+fn session_account() -> &'static std::sync::Mutex<Option<String>> {
+    SESSION_ACCOUNT.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+fn transition_session(event: SessionEvent, fallback: SessionState) {
+    if let Ok(mut state) = session_state().lock() {
+        *state = acct_session::apply(*state, event).unwrap_or(fallback);
+    }
+}
+
+fn current_token() -> Option<String> {
+    if !shared_session_cache_enabled() {
+        return None;
+    }
+    token_vault()
+        .lock()
+        .ok()
+        .and_then(|vault| vault.peek().map(|token| token.expose().to_string()))
+}
+
+fn hold_token(raw: &str) {
+    if !shared_session_cache_enabled() {
+        return;
+    }
+    if let Ok(mut vault) = token_vault().lock() {
+        vault.store(SessionToken::new(raw));
+    }
+}
+
+fn mask_account(raw: &str) -> String {
+    match raw.split_once('@') {
+        Some((local, domain)) => {
+            let head = local.chars().next().map(|c| c.to_string()).unwrap_or_default();
+            format!("{head}***@{domain}")
+        }
+        None => {
+            let head = raw.chars().next().map(|c| c.to_string()).unwrap_or_default();
+            format!("{head}***")
+        }
+    }
+}
+
+/// 脱敏登录态投影（不含令牌明文）。
+pub(crate) fn auth_status() -> serde_json::Value {
+    let token_held = token_vault()
+        .lock()
+        .map(|vault| vault.is_held())
+        .unwrap_or(false);
+    let account = session_account()
+        .lock()
+        .ok()
+        .and_then(|value| value.as_ref().map(|raw| mask_account(raw)));
+    serde_json::json!({
+        "authenticated": token_held,
+        "account": account,
+        "mode": if dev_auth_enabled() { "dev" } else { "prod" },
+    })
+}
 
 /// M4 传输层连接池缓存：按 `(no_proxy, read_timeout_ms)` 复用进程级 `reqwest::Client`（内含 `Arc` 连接池），
 /// 消除每次 `/auth/login`、`/gate/check`、`/ai/stream`、`/byok/*`、`/models` 重建 TLS 上下文与冷握手的开销。
@@ -443,16 +585,40 @@ fn invocation_client() -> Result<reqwest::Client, IpcError> {
 
 /// 取认证凭据而非授权结论；失败保留认证边界，不伪装成缺令牌或门禁拒绝。
 pub(crate) async fn ensure_session_token() -> Result<String, IpcError> {
-    if let Some(tok) = shared_session_cache_enabled()
-        .then(|| SESSION_TOKEN.lock().ok().and_then(|g| g.as_ref().cloned()))
-        .flatten()
-    {
-        return Ok(tok);
+    if let Some(token) = current_token() {
+        return Ok(token);
     }
-    let url = format!("{}/auth/login", gw_base_url());
+    // prod：绝不自动 dev@binder.local；无令牌直接要求前端重认证。
+    if !dev_auth_enabled() {
+        logout_session();
+        return Err(token_required_error());
+    }
+    login_with_credentials("dev@binder.local", None).await
+}
+
+pub(crate) fn token_required_error() -> IpcError {
+    cloud_error(
+        CloudFailure::Auth,
+        "ENT_NO_TOKEN",
+        "未登录或会话已过期，请先登录后重试",
+        false,
+        true,
+    )
+}
+
+/// 登录并把令牌存入 TokenVault（dev 便捷登录与 acct.login 共用）；返回值不回显到 IPC。
+pub(crate) async fn login_with_credentials(
+    email: &str,
+    password: Option<&str>,
+) -> Result<String, IpcError> {
+    let url = format!("{}/auth/login", resolve_gateway_base_url()?);
+    let mut payload = serde_json::json!({ "email": email });
+    if let Some(password) = password {
+        payload["password"] = serde_json::Value::String(password.to_string());
+    }
     let resp = match invocation_client()?
         .post(&url)
-        .json(&serde_json::json!({ "email": "dev@binder.local" }))
+        .json(&payload)
         .timeout(gateway_deadline(GATE_REQUEST_DEADLINE))
         .send()
         .await
@@ -465,11 +631,7 @@ pub(crate) async fn ensure_session_token() -> Result<String, IpcError> {
         let denied = matches!(status.as_u16(), 401 | 403);
         return Err(cloud_error(
             CloudFailure::Auth,
-            if denied {
-                "ENT_AUTH_DENIED"
-            } else {
-                "ENT_AUTH_HTTP_ERROR"
-            },
+            if denied { "ENT_AUTH_DENIED" } else { "ENT_AUTH_HTTP_ERROR" },
             "认证请求未成功，未发送模型调用",
             status.as_u16() == 429 || status.is_server_error(),
             denied,
@@ -479,13 +641,7 @@ pub(crate) async fn ensure_session_token() -> Result<String, IpcError> {
         if e.is_timeout() {
             request_failure(CloudFailure::Auth, &e)
         } else {
-            cloud_error(
-                CloudFailure::Auth,
-                "ENT_AUTH_BAD_RESPONSE",
-                "认证响应无法解析",
-                true,
-                false,
-            )
+            cloud_error(CloudFailure::Auth, "ENT_AUTH_BAD_RESPONSE", "认证响应无法解析", true, false)
         }
     })?;
     let token = v
@@ -493,20 +649,14 @@ pub(crate) async fn ensure_session_token() -> Result<String, IpcError> {
         .and_then(|t| t.as_str())
         .filter(|t| !t.trim().is_empty())
         .ok_or_else(|| {
-            cloud_error(
-                CloudFailure::Auth,
-                "ENT_AUTH_BAD_RESPONSE",
-                "认证响应缺少有效令牌",
-                true,
-                false,
-            )
+            cloud_error(CloudFailure::Auth, "ENT_AUTH_BAD_RESPONSE", "认证响应缺少有效令牌", true, false)
         })?
         .to_string();
-    if shared_session_cache_enabled() {
-        if let Ok(mut g) = SESSION_TOKEN.lock() {
-            *g = Some(token.clone());
-        }
+    hold_token(&token);
+    if let Ok(mut account) = session_account().lock() {
+        *account = Some(email.trim().to_string());
     }
+    transition_session(SessionEvent::Login, SessionState::Authenticated);
     Ok(token)
 }
 
@@ -526,14 +676,21 @@ fn request_failure(kind: CloudFailure, error: &reqwest::Error) -> IpcError {
     )
 }
 
-/// 清会话令牌（门禁拒绝/令牌过期 → 下轮重登录）。
+/// 401/reauth_required：清 TokenVault + 账号投影，转 Unauthenticated（不自动重试）。
 pub(crate) fn clear_session_token() {
-    if !shared_session_cache_enabled() {
-        return;
+    if let Ok(mut vault) = token_vault().lock() {
+        vault.clear();
     }
-    if let Ok(mut g) = SESSION_TOKEN.lock() {
-        *g = None;
+    if let Ok(mut account) = session_account().lock() {
+        *account = None;
     }
+    transition_session(SessionEvent::SessionExpire, SessionState::Unauthenticated);
+}
+
+/// 显式登出：清令牌/账号并转未认证（无残留）。
+pub(crate) fn logout_session() {
+    clear_session_token();
+    transition_session(SessionEvent::Logout, SessionState::Unauthenticated);
 }
 
 /// 统一网关非 2xx HTTP 错误归一化（结构不变量）：
@@ -586,9 +743,8 @@ fn verdict_from_gate_body(body: &GateCheckBody) -> Result<ServerVerdict, IpcErro
 /// 单次模型调用前提交令牌到 dev GW `/gate/check` 获取服务端裁决（含 reason 与 reauth_required）。
 /// 这是 auth token 复用，不是 gate pass 缓存；每次调用仍由服务端判定。
 pub async fn check_gate_detailed() -> Result<GateDecision, IpcError> {
-    let url = format!("{}/gate/check", gw_base_url());
+    let url = format!("{}/gate/check", resolve_gateway_base_url()?);
     let client = invocation_client()?;
-    let mut retried_reauth = false;
     loop {
         let token = ensure_session_token().await?;
         let token_ref = Some(token.as_str());
@@ -603,12 +759,6 @@ pub async fn check_gate_detailed() -> Result<GateDecision, IpcError> {
             Err(e) => return Err(request_failure(CloudFailure::Gate, &e)),
         };
         if !resp.status().is_success() {
-            if resp.status().as_u16() == 401 && !retried_reauth {
-                clear_session_token();
-                retried_reauth = true;
-                eprintln!("[ag-gw] gate/check 401，已清令牌并重试一次");
-                continue;
-            }
             if resp.status().as_u16() == 401 {
                 clear_session_token();
             }
@@ -646,12 +796,6 @@ pub async fn check_gate_detailed() -> Result<GateDecision, IpcError> {
             )
         })?;
         let verdict = verdict_from_gate_body(&body)?;
-        if body.reauth_required.unwrap_or(false) && !retried_reauth {
-            clear_session_token();
-            retried_reauth = true;
-            eprintln!("[ag-gw] gate/check 要求重新认证，已清令牌并重试一次");
-            continue;
-        }
         if body.reauth_required.unwrap_or(false) {
             clear_session_token();
             let outcome = submit_for_verdict(token_ref, ServerVerdict::Denied)?;
@@ -1485,7 +1629,7 @@ where
                 }),
             );
         }
-        // 401 门禁拒绝/令牌失效 → 清令牌缓存，下轮自动重登录（X-FORBID-002：不缓存通过）。
+        // 401 门禁拒绝/令牌失效 → 清 TokenVault 并转未认证；不自动重试（PROD-AUTH-CUTOVER-01）。
         if code == 401 {
             clear_session_token();
         }
@@ -2078,7 +2222,7 @@ pub async fn assist_complete_stream(
     if cancel.is_some_and(AssistCancelSignal::is_cancelled) {
         return Err(assist_cancelled_error());
     }
-    let url = format!("{}/invoke/stream", gw_base_url());
+    let url = format!("{}/invoke/stream", resolve_gateway_base_url()?);
     let token = ensure_session_token().await?;
     let mut body = serde_json::json!({
         "provider": provider, "model": model, "messages": messages, "tools": [], "token": token
@@ -2248,7 +2392,7 @@ pub async fn probe_model_capabilities(
     model: &str,
     token: Option<&str>,
 ) -> Result<crate::types::ModelCapabilityResolution, IpcError> {
-    let url = format!("{}/models/probe", gw_base_url());
+    let url = format!("{}/models/probe", resolve_gateway_base_url()?);
     let mut req = pooled_gateway_client()?
         .post(&url)
         .timeout(gateway_deadline(GATE_REQUEST_DEADLINE))
@@ -2320,7 +2464,7 @@ pub async fn probe_model_capabilities(
 /// 拉取预设模型清单（GET /models，TERM-AG-010）：只读清单，不鉴权（dev）；订阅档位映射归正式
 /// 云 GW/LIC。供 AG-MODEL-CATALOG 注册表合并（BR-AG-DATA-006）。失败回统一错误，由调用方决定是否缓存。
 pub async fn fetch_models() -> Result<Vec<PresetModel>, IpcError> {
-    let url = format!("{}/models", gw_base_url());
+    let url = format!("{}/models", resolve_gateway_base_url()?);
     let resp = pooled_gateway_client()?
         .get(&url)
         .timeout(gateway_deadline(GATE_REQUEST_DEADLINE))
@@ -2396,7 +2540,7 @@ pub async fn invoke_web_research(
         obj.insert("token".to_string(), serde_json::Value::String(token));
     }
     use futures_util::future::{select, Either};
-    let url = format!("{}{}", gw_base_url(), endpoint);
+    let url = format!("{}{}", resolve_gateway_base_url()?, endpoint);
     let client = invocation_client()?;
     let wait_cancel = async {
         while !cancelled.load(Ordering::Acquire) {
@@ -2898,8 +3042,17 @@ mod tests {
                 std::time::Duration::from_secs(300)
             )
         );
+        // DeepSeek 家族统一长输出档（含历史 deepseek-chat 与 BYOK deepseek-*）。
         assert_eq!(
-            model_deadlines("deepseek", "deepseek-chat"),
+            model_deadlines("deepseek", "deepseek-v4-pro"),
+            (
+                std::time::Duration::from_secs(1_200),
+                std::time::Duration::from_secs(300)
+            )
+        );
+        // 真正未知的 BYOK 端点仍保持有界短档。
+        assert_eq!(
+            model_deadlines("custom-byok", "my-local-model"),
             (
                 std::time::Duration::from_secs(300),
                 std::time::Duration::from_secs(45)
@@ -3788,5 +3941,82 @@ mod tests {
             handle.join().unwrap();
             assert_eq!(err.code, "AG_ASSIST_CANCELLED");
         });
+    }
+}
+
+
+#[cfg(test)]
+mod prod_auth_tests {
+    use super::*;
+
+    static AUTH_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    // covers: BR-ACCT-DATA-002
+    #[test]
+    fn dev_auth_boundary_requires_debug_and_explicit_flag() {
+        assert!(!dev_auth_allowed(false, true, false), "Release 即使设置开关也不得 dev 登录");
+        assert!(!dev_auth_allowed(true, false, false), "Debug 未显式开启也不得 dev 登录");
+        assert!(dev_auth_allowed(true, true, false), "Debug + 显式开关才允许");
+        assert!(dev_auth_allowed(true, false, true), "测试隔离网关视为 dev");
+    }
+
+    // covers: BR-ACCT-DATA-002
+    #[test]
+    fn prod_gateway_requires_https_and_rejects_loopback() {
+        assert_eq!(
+            validate_prod_gateway_url("https://gw.binder.example/").unwrap(),
+            "https://gw.binder.example"
+        );
+        for bad in [
+            "http://gw.binder.example",
+            "https://localhost:8787",
+            "https://127.0.0.1:8787",
+            "https://[::1]:8787",
+            "https://0.0.0.0",
+        ] {
+            let err = validate_prod_gateway_url(bad).unwrap_err();
+            assert_eq!(err.code, "ENT_GW_INSECURE", "{bad} 应被拒绝");
+        }
+    }
+
+    // covers: BR-ACCT-STATE-001, BR-ACCT-DATA-001
+    #[test]
+    fn unauthorized_clears_vault_and_requires_reauth() {
+        let _guard = AUTH_TEST_LOCK.lock().unwrap();
+        hold_token("secret-token");
+        assert!(current_token().is_some());
+        let err = normalize_gateway_http_error(401, "ENT_GATE_HTTP_401", "unauthorized");
+        assert!(err.reauth_required, "401 必须要求重认证（优先于 retriable）");
+        assert!(err.retriable, "既有错误形状保留 retriable；消费方按 reauth_required 优先处置");
+        assert!(!token_vault().lock().unwrap().is_held(), "401 后 TokenVault 必须清空");
+        let status = auth_status();
+        assert_eq!(status["authenticated"], false);
+        assert_eq!(status["account"], serde_json::Value::Null);
+        let required = token_required_error();
+        assert_eq!(required.code, "ENT_NO_TOKEN");
+        assert!(required.reauth_required);
+    }
+
+    // covers: BR-ACCT-STATE-001, BR-ACCT-DATA-001
+    #[test]
+    fn logout_leaves_no_token_or_account_residue() {
+        let _guard = AUTH_TEST_LOCK.lock().unwrap();
+        hold_token("secret-token");
+        if let Ok(mut account) = session_account().lock() {
+            *account = Some("dev@binder.local".into());
+        }
+        assert_eq!(auth_status()["account"], "d***@binder.local");
+        logout_session();
+        let status = auth_status();
+        assert_eq!(status["authenticated"], false);
+        assert_eq!(status["account"], serde_json::Value::Null);
+        assert!(current_token().is_none());
+    }
+
+    // covers: BR-ACCT-DATA-002
+    #[test]
+    fn account_is_masked_for_ipc_projection() {
+        assert_eq!(mask_account("alice@example.com"), "a***@example.com");
+        assert_eq!(mask_account("nodomain"), "n***");
     }
 }

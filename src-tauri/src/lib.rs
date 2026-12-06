@@ -892,6 +892,9 @@ pub fn run() {
             byok_delete_key,
             byok_test_connection,
             list_models,
+            acct::commands::acct_status,
+            acct::commands::acct_login,
+            acct::commands::acct_logout,
             ag_request_assist,
             ag_finish_assist
         ];

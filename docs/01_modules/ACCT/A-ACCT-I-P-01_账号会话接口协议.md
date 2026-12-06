@@ -23,9 +23,9 @@ A-SYS-I-P-02（骨架）+ A-SYS-I-P-03（CLOUD-AUTH 契约）→ 本文（ACCT �
 
 | command/事件 | 参数（语义） | 结果 | 特有错误/状态 | 归属 |
 |---|---|---|---|---|
-| `acct.login` | 凭据（形式由云 AUTH 定，ACCT-01） | 认证态（持 SessionToken，安全存储） | login_failed→停留未认证 | SM-SYS-01 login/loginOk；BR-ACCT-STATE-001 |
-| `acct.logout` | — | 未认证态（清令牌） | — | SM-SYS-01 logout |
-| `acct.get_session_state` | — | 认证态（已认证/未认证，不含令牌明文） | — | 供 ENT/上层 |
+| `acct.status` | — | 脱敏登录态：`authenticated` / `account`（脱敏）/ `mode`（dev/prod）；不含令牌明文 | — | 供 ENT/上层与设置中心；BR-ACCT-DATA-001/002 |
+| `acct.login`（实现名 `acct_login`） | `email` + `password` | 认证态（持 SessionToken，安全存储） | `ENT_AUTH_DENIED`/`ENT_AUTH_*` | SM-SYS-01 login；不返回令牌明文 |
+| `acct.logout`（实现名 `acct_logout`） | — | 未认证态（清 TokenVault + 账号投影） | — | SM-SYS-01 logout；无令牌残留 |
 | `acct.on_session_change`（事件） | 订阅 | 认证态变更通知（含 sessionExpire→reauth_required） | — | BR-ACCT-STATE-001（reauth 可靠触发，不静默吞） |
 
 > SessionToken 经系统安全存储（Keychain），**不经任何 command 回传明文**（BR-ACCT-DATA-001）；
@@ -45,3 +45,4 @@ A-SYS-I-P-02（骨架）+ A-SYS-I-P-03（CLOUD-AUTH 契约）→ 本文（ACCT �
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
 | 2026-06-12 | v1.0 | 初版（实现前置件）：ACCT 接口协议——login/logout/get_session_state/on_session_change（reauth 可靠触发）；承接 SM-SYS-01 会话段不重定义；令牌不经 command 回传明文；零新增注册项；债务（认证方式待云端、多设备界面归门户） |
+| 2026-12-05 | v1.2 | PROD-AUTH-CUTOVER-01（S1a）：`acct.get_session_state` 收敛为 `acct.status`（脱敏 account + dev/prod）；明确 login/logout 实现名、令牌明文不经 IPC、登出清库；`ent.subscription_status` 另行 blocked。 |

@@ -63,7 +63,7 @@ fn deliver_to_gateway(_key: &str) -> bool {
 /// 守 BR-ENT-DATA-001 / X-FORBID-001：key 仅经网关、客户端不持久化；上送后就地清零原 key（不回显明文、
 /// 不写日志）。dev 门禁桩=Pass（真实订阅裁决归服务端 X-FORBID-002，正式版补）。
 pub async fn upload_to_gateway(provider: &str, mut key: String) -> Result<(), IpcError> {
-    let url = format!("{}/byok/keys", crate::ent::gateway::gw_base_url());
+    let url = format!("{}/byok/keys", crate::ent::gateway::resolve_gateway_base_url()?);
     let token = match crate::ent::gateway::ensure_session_token().await {
         Ok(t) => t,
         Err(e) => {
@@ -100,7 +100,7 @@ pub async fn upload_to_gateway(provider: &str, mut key: String) -> Result<(), Ip
 
 /// dev GW 已配置 BYOK provider 列表（脱敏 key_preview，PI-GW-02）：客户端仅展示状态，不回显明文。
 pub async fn list_providers() -> Result<Vec<serde_json::Value>, IpcError> {
-    let url = format!("{}/byok/providers", crate::ent::gateway::gw_base_url());
+    let url = format!("{}/byok/providers", crate::ent::gateway::resolve_gateway_base_url()?);
     let token = crate::ent::gateway::ensure_session_token().await?;
     let resp = crate::ent::gateway::pooled_gateway_client()?
         .get(&url)
@@ -142,7 +142,7 @@ pub async fn list_providers() -> Result<Vec<serde_json::Value>, IpcError> {
 pub async fn delete_key(provider: &str) -> Result<(), IpcError> {
     let url = format!(
         "{}/byok/keys/{provider}",
-        crate::ent::gateway::gw_base_url()
+        crate::ent::gateway::resolve_gateway_base_url()?
     );
     let token = crate::ent::gateway::ensure_session_token().await?;
     let resp = crate::ent::gateway::pooled_gateway_client()?
@@ -173,7 +173,7 @@ pub async fn test_connection(
     provider: &str,
     model: Option<&str>,
 ) -> Result<serde_json::Value, IpcError> {
-    let url = format!("{}/byok/test", crate::ent::gateway::gw_base_url());
+    let url = format!("{}/byok/test", crate::ent::gateway::resolve_gateway_base_url()?);
     let token = crate::ent::gateway::ensure_session_token().await?;
     let mut body = serde_json::json!({ "provider": provider });
     if let Some(m) = model.map(str::trim).filter(|s| !s.is_empty()) {

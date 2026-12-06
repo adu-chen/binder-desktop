@@ -47,6 +47,31 @@ workspace.db/缓存）、不得写入日志或错误上报、不得经 IPC 以�
 失败转未认证并清除旧令牌；登出/过期后本地无令牌残留。令牌与 provider 密钥严格区分：前者可持有，
 后者受 X-FORBID-001 禁止（客户端永不持有）。
 
+### §3.1 客户端 dev / prod 认证边界与令牌归口（PROD-AUTH-CUTOVER-01）
+
+<!-- RULE
+rule_id: BR-ACCT-DATA-002
+主链路: CLOUD-AUTH
+域: DATA
+-->
+**边界判定**：`prod` = Release 构建，或 Debug 构建但**未显式**设置 `BINDER_DEV_AUTH=1`；`dev` = Debug 构建且显式允许本地开发。测试隔离网关（scoped fixture）视为 dev。
+
+**认证边界**：
+- `prod` 严禁调用 `dev@binder.local` 自动登录；`ensure_session_token()` 无有效令牌时直接返回 `ENT_NO_TOKEN`（`reauth_required=true`），由前端触发登录/重认证。
+- `dev` 才允许沿用 `dev@binder.local` 便捷登录，避免影响日常本地开发。
+
+**网关地址边界**：
+- `prod` 必须使用显式配置的 `BINDER_GW_URL` 生产 HTTPS 地址；缺失、非 HTTPS、或指向 localhost/127.0.0.1/::1 一律返回 `ENT_GW_INSECURE`，禁止静默回退 `http://localhost:8787`。
+- `dev` 继续支持 `BINDER_GW_URL`，未配置时回退 `http://localhost:8787`。
+
+**令牌归口**：`acct::token::TokenVault` 是 SessionToken 的唯一持有者（替换 gateway 裸静态）；令牌明文不经 IPC 返回、不写日志/本地明文配置（BR-ACCT-DATA-001）。任何 `/gate/check`、`/invoke/stream`、`/v1/*` 请求遇 401 或 `reauth_required: true`，经 `acct::session::must_clear_token` 判定后立即 `TokenVault::clear()` 并转 `Unauthenticated`，返回 `reauth_required=true`；**彻底移除自动重试/静默重新登录**。
+
+**命令面**：`acct.status`（脱敏登录态/账号/dev-prod）、`acct.login`、`acct.logout`；`acct.logout` 同时清令牌与账号投影。`ent.subscription_status` 在服务端 `/subscription/status` 就位前标记 `blocked`（S1b），不得返回伪造套餐/用量。
+
+**前端投影（S2）**：`acctStore` 只投影 `acct_status` / `ent_subscription_status` 权威态（`authenticated`/脱敏 `account`/`mode`/`reauthRequired`/`subscription`），不持久化令牌或凭证；`reauth_required` 立即清空订阅快照并标记重认证。设置中心「账户与用户管理」「订阅与配额」为真实界面，订阅数据只读展示、外链门户购买（`DESKTOP_INLINE_PAYMENT=false`）。
+
+**门禁交互投影（S3）**：AgentPanel 对错误做三路分流——`ENT_NO_TOKEN`/`ENT_AUTH_DENIED`/`reauth_required` → `acctStore.markReauthRequired()` + 直达账户重认证；`ENT_GATE_DENIED`/`AG_QUOTA_EXCEEDED`（非 reauth）→ 保留登录态 + 直达订阅/BYOK；网络不可达仅提示重试。`should_prompt_auth` 由 `acctStore.claimAuthPrompt()` 做本会话节流（登录成功重置），断网/连续失败不重复弹认证；设置中心支持 `binder:open-settings` 指定页签直达。
+
 ## §4 不新增注册项说明
 
 - **CHAIN**：引用 CLOUD-AUTH（A-SYS-I-P-03 注册，主责 SYS），按其「运行时承接不重复声明」原则。
@@ -82,6 +107,13 @@ target_id: BR-ACCT-STATE-001
 status: mapped
 -->
 
+<!-- REQ_MAP
+req_id: REQ-ACCT-001
+target_type: RULE
+target_id: BR-ACCT-DATA-002
+status: mapped
+-->
+
 ## §6 测试与验收
 
 - **会话段一致**（BR-ACCT-STATE-001）：登录/登出/过期转移与 SM-SYS-01 一致（转移测试矩阵复用
@@ -106,3 +138,6 @@ status: mapped
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
 | 2026-06-12 | v1.0 | 初版（ACCT G2，greenfield）：SM-SYS-01 会话段运行时承接规则（BR-ACCT-STATE-001：reauth_required 可靠触发、过期清令牌、不改状态机定义）、令牌安全持有规则（BR-ACCT-DATA-001：Keychain 优先、无明文落盘/日志、与 provider 密钥严格区分）；主链路引用 CLOUD-AUTH 不重复声明；零新增 CHAIN/TERM/CONSTRAINT/状态机（§4 说明）；REQ_MAP（REQ-ACCT-001~004） |
+| 2026-12-05 | v1.6 | PROD-AUTH-CUTOVER-01（S1a）：新增 §3.1 dev/prod 认证边界与 TokenVault 归口、`BR-ACCT-DATA-002`；prod 无令牌 `ENT_NO_TOKEN`、HTTPS/非 localhost 强校验、401 清库不重试；`ent.subscription_status` 标记 blocked。 |
+| 2026-12-05 | v1.7 | S2：补充前端 `acctStore` 只读投影与设置中心账户/订阅真实界面契约（不持久化凭证、reauth 清快照、外链门户）。 |
+| 2026-12-05 | v1.8 | S3：补 AgentPanel 三路门禁分流、should_prompt_auth 节流与 `binder:open-settings` 页签直达投影契约。 |

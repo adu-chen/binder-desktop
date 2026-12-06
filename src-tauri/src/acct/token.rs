@@ -42,6 +42,11 @@ impl TokenVault {
         self.held.is_some()
     }
 
+    /// 只读窥视（供 ACCT 内部取凭据上送服务端；不复制明文到 IPC/日志）。
+    pub fn peek(&self) -> Option<&SessionToken> {
+        self.held.as_ref()
+    }
+
     /**
      * @GOV
      * codes:    BR-ACCT-DATA-001-EFFECT-ACCT-CLOUD-AUTH-001

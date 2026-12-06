@@ -9,3 +9,6 @@ pub mod session;
 
 /// PI-ACCT-02 · 会话令牌安全持有（BR-ACCT-DATA-001）。
 pub mod token;
+
+/// PI-ACCT-03 · 脱敏账号命令面（PROD-AUTH-CUTOVER-01）。
+pub mod commands;

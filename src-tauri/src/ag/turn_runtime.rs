@@ -4945,17 +4945,19 @@ mod tests {
                     false,
                     ordinal,
                 ),
+                // PROD-AUTH-CUTOVER-01（S1a）：401 / reauth_required 不再自动重试或静默重新登录
+                // （A-ENT-M-T-01 §3.1 v1.6），命中即在当前请求上清库并拒绝，故门禁请求数等于 ordinal。
                 (
                     GateFixtureFault::Repeated401,
                     "AG_GATE_DENIED",
                     false,
-                    ordinal + 1,
+                    ordinal,
                 ),
                 (
                     GateFixtureFault::ReauthPassed,
                     "AG_GATE_DENIED",
                     false,
-                    ordinal + 1,
+                    ordinal,
                 ),
             ] {
                 let evidence = run_fixed_turn_with_transport_fault(
