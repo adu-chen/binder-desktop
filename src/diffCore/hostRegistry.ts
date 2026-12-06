@@ -73,6 +73,7 @@ export function subscribeDiffHostReady(
 export function resolveDiffHostKindForDiff(diff: Pick<DiffView, "hostKind" | "relPath" | "anchor">): DiffHostKind {
   if (diff.hostKind) return diff.hostKind;
   if (diff.anchor?.kind === "html_dom") return "html_canvas";
+  if (diff.anchor?.kind === "text_line") return "plain_text";
   if (diff.anchor?.kind === "sheet_range") return "sheet";
   if (diff.anchor?.kind === "pptx_shape") return "pptx";
 

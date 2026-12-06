@@ -140,6 +140,13 @@ pub(crate) fn route_delete_session_snapshot(
         rusqlite::params![ws.workspace_id, rel_path],
     )
     .map_err(|e| IpcError::new("ED_SESSION_DB_ERROR", &e.to_string(), true, false))?;
+    // DIFF-P0-06：显式放弃单文档会话时，同步翻转该路径残留的 accepted+awaiting_save 效果态，防止关闭门禁死锁。
+    conn.execute(
+        "UPDATE pending_diffs SET effect_status = 'discarded_on_abnormal_exit', terminal_reason = 'user_discarded_session' \
+         WHERE workspace_id = ?1 AND rel_path = ?2 AND status = 'accepted' AND effect_status = 'awaiting_save'",
+        rusqlite::params![ws.workspace_id, rel_path],
+    )
+    .map_err(|e| IpcError::new("ED_SESSION_DB_ERROR", &e.to_string(), true, false))?;
     Ok(serde_json::json!({ "ok": true }))
 }
 
@@ -647,6 +654,7 @@ pub(crate) fn route_xlsx_step_history(
 }
 
 /// 路由 `ed.xlsx_save_session`：冻结当前会话版本并原子写回磁盘（活动/后台 Save All 通用）。
+/// D2（A-SYS-I-P-05）：显式保存有效 pending 预览视同先确认接受进入 LogicalState，随后原子写盘并翻转 `awaiting_save -> saved`。
 pub(crate) fn route_xlsx_save_session(
     request: &CommandRequest,
     state: &AppState,
@@ -654,12 +662,28 @@ pub(crate) fn route_xlsx_save_session(
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
     let allow_override = bool_param(request, "override", false);
     let ws = active_ws(state)?;
+    let ws_root = std::path::Path::new(&ws.root_path);
+    let accepted_before_save = crate::de::xlsx_diff::accept_pending_xlsx_for_save(
+        ws_root,
+        &ws.workspace_id,
+        &rel_path,
+    )?;
+    if !accepted_before_save.is_empty() {
+        if let Ok(conn) = lock_db(state) {
+            for item in &accepted_before_save {
+                let _ = crate::de::xlsx_diff::sync_xlsx_proposal_status_to_db(&conn, &item.proposal);
+            }
+        }
+    }
     let res = crate::ed::xlsx_session::save_session(
-        std::path::Path::new(&ws.root_path),
+        ws_root,
         &ws.workspace_id,
         &rel_path,
         allow_override,
     )?;
+    if let Ok(conn) = lock_db(state) {
+        let _ = crate::de::lifecycle::flip_awaiting_save_to_saved(&conn, &ws.workspace_id, &rel_path);
+    }
     serde_json::to_value(res).map_err(|e| {
         IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化保存结果失败: {e}"), false, false)
     })

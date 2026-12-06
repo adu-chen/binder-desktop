@@ -21,14 +21,22 @@ import {
   type HtmlThemePresetId,
 } from "../../htmlUde";
 import { HtmlUdeSplitPane } from "../../htmlUde/codePane";
-import { registerActiveSaveHandler } from "../../services/edLocate";
 import {
+  bindActiveEditorDocument,
+  clearActiveEditorBinding,
+  getActiveEditorBinding,
+  registerActiveSaveHandlerScoped,
+} from "../../services/edLocate";
+import {
+  computeDiffOverlapDescriptor,
   notifyDiffHostReady,
   registerDiffHostAdapter,
   subscribeDiffHostReady,
   type DiffAnchor,
   type LocateOutcome,
 } from "../../diffCore";
+import { acknowledgePreview } from "../../services/agService";
+import { expireOverlappingPendingDiffs } from "../../services/deService";
 import { openDocument, saveDocument } from "../../services/edService";
 import {
   closeEmbeddedComponent,
@@ -96,6 +104,8 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   const session = useHtmlUdeSessionSnapshot(path);
 
   const [viewLayout, setViewLayout] = useState<HtmlViewLayout>("canvas");
+  const viewLayoutRef = useRef<HtmlViewLayout>(viewLayout);
+  viewLayoutRef.current = viewLayout;
   const [previewBaseSource, setPreviewBaseSource] = useState<string>("");
   const [previewRevision, setPreviewRevision] = useState(0);
   const [preview, setPreview] = useState<HtmlPreviewSession | { error: string } | null>(null);
@@ -232,9 +242,27 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   const commitSourceRef = useRef(commitSource);
   commitSourceRef.current = commitSource;
   useEffect(() => {
-    registerActiveSaveHandler(() => saveRef.current(false));
-    return () => registerActiveSaveHandler(null);
+    return registerActiveSaveHandlerScoped(() => saveRef.current(false));
   }, [path]);
+
+  // DIFF-P0-03：绑定活动 HTML 文档身份与源码读写器（承接 Save All、关闭保存与 D4 后置编辑检测）
+  useEffect(() => {
+    if (edStore.getSnapshot().openPath !== path) return;
+    const sess = edStore.getSnapshot().sessions[path];
+    bindActiveEditorDocument(
+      {
+        relPath: path,
+        loadSeq: edStore.getSnapshot().loadSeq,
+        editFormat: sess?.editFormat ?? "html_file",
+        contentFormat: sess?.contentFormat ?? "text",
+      },
+      () => getHtmlUdeSession(path)?.source ?? edStore.getSnapshot().sessions[path]?.content ?? "",
+      (next) => commitSourceRef.current(next, { hotPatched: false, recordUndo: false, markDirty: true }),
+    );
+    return () => {
+      if (getActiveEditorBinding()?.relPath === path) clearActiveEditorBinding();
+    };
+  }, [path, edSnap.loadSeq, edSession?.editFormat, edSession?.contentFormat]);
 
   // DiffCore P0：注册 html_canvas 宿主适配器，承接 iframe sid 精准定位与无损整文档回滚（根治 ED_DRAFT_ROLLBACK_RESTORE_FAILED）
   useEffect(() => {
@@ -268,10 +296,27 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
           const sid = candidates[i];
           if (!cur.parseMap.bySid.has(sid)) continue;
           patchHtmlUdeViewState(path, { selectedSid: sid });
-          dispatchHtmlHotPatch(path, { kind: "select_sid", sid });
-          return i === 0
-            ? { status: "located", resolvedTarget: `sid:${sid}` }
-            : { status: "located_fallback", resolvedTarget: `sid:${sid}`, reason: "primary_deleted_or_changed" };
+          const canHotLocate = cur.trustState === "trusted"
+            && !cur.integrity.truncated
+            && !cur.integrity.digestMismatch;
+          if (canHotLocate) {
+            dispatchHtmlHotPatch(path, { kind: "select_sid", sid });
+            return i === 0
+              ? { status: "located", resolvedTarget: `sid:${sid}` }
+              : { status: "located_fallback", resolvedTarget: `sid:${sid}`, reason: "primary_deleted_or_changed" };
+          }
+          // DIFF-P2-08：未授信静态模式下，源码/分栏视图已由 HtmlUdeSplitPane 自动滚动 CodeMirror 到 selectedSid；
+          // 纯预览态禁用探针脚本，如实回传降级态并保留 selectedSid，不假报 located。
+          if (viewLayoutRef.current !== "canvas") {
+            return i === 0
+              ? { status: "located", resolvedTarget: `source:sid:${sid}` }
+              : { status: "located_fallback", resolvedTarget: `source:sid:${sid}`, reason: "primary_deleted_or_changed" };
+          }
+          return {
+            status: "located_fallback",
+            resolvedTarget: `sid:${sid}`,
+            reason: "untrusted_preview_static",
+          };
         }
         if (typeof anchor.line === "number" && anchor.line > 0) {
           return { status: "located_document", domain: `line:${anchor.line}` };
@@ -315,6 +360,17 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     const prevTabState = edStore.getSnapshot().sessions[path]?.tabState ?? "saved";
     commitSource(queued.after, { hotPatched: false, recordUndo: true, markDirty: true });
     deStore.markDraftApplied(queued.diffId, before, prevTabState, queued.after);
+    // DIFF-P1-09：HTML 预览落位后同步触发重叠覆盖过期（superseded_by_diff）与 PreviewAck 检查点
+    const overlap = computeDiffOverlapDescriptor(queued);
+    void expireOverlappingPendingDiffs(
+      path,
+      [queued.diffId],
+      overlap.targetKeys,
+      overlap.isFullDocument,
+    );
+    if (queued.previewContinuationRequired) {
+      void acknowledgePreview(queued.diffId);
+    }
   }, [deSnap.diffs, path, commitSource]);
 
   // 7. 构造经探针注入的预览拷贝（使用 previewEpoch 围栏，热补丁不漂移；未授信静态态严禁注入脚本）
@@ -337,7 +393,12 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
 
   // 8. 维护 binder-preview:// 隔离会话（仅在路径/基线/显式重载/信任态变化时重建）
   useEffect(() => {
-    if (!instrumentedPreviewHtml || viewLayout === "source") return;
+    if (!instrumentedPreviewHtml) {
+      // DIFF-P1-09：新建空 HTML 文档拒绝回滚回空串时清空旧预览 iframe，避免残留已拒绝内容
+      setPreview(null);
+      return;
+    }
+    if (viewLayout === "source") return;
     let disposed = false;
     let sessionId: string | undefined;
     const release = (id: string) => {

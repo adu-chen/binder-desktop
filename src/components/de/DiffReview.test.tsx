@@ -786,5 +786,247 @@ describe("DiffCard 右键（CTX-MENU-01）", () => {
       tabsStore.reset();
     }
   });
+
+  // covers: BR-DE-STATE-001, BR-DE-DATA-002
+  it("F4（DIFF-P1-13）：superseded_by_diff 卡片展示「已合并覆盖」与跳转按钮，不误报手动编辑或重新生成", () => {
+    const supersededCard: DiffView = {
+      diffId: "d-old",
+      blockId: "b_p_1",
+      relPath: "Q3.draft.docx",
+      title: "正文撰写",
+      before: "旧",
+      after: "新",
+      state: "expired",
+      expiredReason: "superseded_by_diff",
+      supersededByDiffId: "d-new",
+      proposalBatch: { id: "b1", groupIndex: 1, groupCount: 1 },
+    };
+    const nextCard: DiffView = {
+      diffId: "d-new",
+      blockId: "b_p_1",
+      relPath: "Q3.draft.docx",
+      title: "样式排版",
+      before: "新",
+      after: "新",
+      state: "pending",
+      proposalBatch: { id: "b2", groupIndex: 1, groupCount: 1 },
+    };
+    deStore.addDiff(supersededCard);
+    deStore.addDiff(nextCard);
+
+    render(<DiffCard diff={supersededCard} />);
+
+    expect(screen.getByText("已合并覆盖")).toBeTruthy();
+    expect(screen.getByText(/已被后续修改合并覆盖/)).toBeTruthy();
+    expect(screen.queryByText(/原文已被手动编辑/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "重新生成" })).toBeNull();
+    expect(screen.getByRole("button", { name: "查看后续修改" })).toBeTruthy();
+  });
+
+  // covers: BR-DE-DATA-002
+  it("F4（DIFF-P1-14）：纯样式与页眉页脚 ude_batch 卡片紧凑态展示样式摘要标签，展开展示逐项操作明细", () => {
+    renderCard({
+      diffId: "d-ude-style",
+      blockId: "b_p_1",
+      relPath: "Q3.draft.docx",
+      patchKind: "ude_batch",
+      title: "样式与页眉页脚修改",
+      before: "Q3 业务复盘汇报",
+      after: "Q3 业务复盘汇报",
+      udeBatchPayload: {
+        operations: [
+          { op: "block.format", blockId: "b_p_1", patch: { alignment: "center", lineHeight: 1.5 } } as never,
+          { op: "headerFooter.set", kind: "header", sectionIndex: 0, slot: "default", paragraphs: ["内部机密"] } as never,
+        ],
+        affectedBlockIds: ["b_p_1"],
+        affectedDomains: ["body", "headersFooters"],
+      },
+    });
+
+    expect(screen.getByText(/样式与版式修改（2 项）/)).toBeTruthy();
+    expect(screen.getByText("居中对齐")).toBeTruthy();
+    expect(screen.getByText("页眉(默认)")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "展开详情" }));
+    expect(screen.getByText(/设置第 1 节·默认页眉：「内部机密」/)).toBeTruthy();
+  });
+
+  // covers: BR-CORE-STATE-002
+  it("W3（DIFF-P2-03）：后台 SM-WS-02 ApplyError（可重试错误码）保留重试按钮，WS_SAVE_CONFLICT 不允许重试", () => {
+    const { rerender } = render(
+      <DiffCard
+        diff={card({
+          diffId: "bg-err-1",
+          draftMode: "background",
+          draftApplied: false,
+          state: "error",
+          errorCode: "WS_DB_ERROR",
+        })}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /重试/ })).toBeTruthy();
+
+    rerender(
+      <DiffCard
+        diff={card({
+          diffId: "bg-err-1",
+          draftMode: "background",
+          draftApplied: false,
+          state: "error",
+          errorCode: "WS_SAVE_CONFLICT",
+        })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /重试/ })).toBeNull();
+  });
+
+  // covers: BR-DE-DATA-001, BR-DE-DATA-002, BR-DE-DATA-003, BR-DE-STATE-001
+  it("W4（AUTOMATION_GAP-02 · F4 黄金链路）：AgentTurn 连续 4 次暂存→重叠取代→纯样式摘要→DiffAwareness→DiffCard 裁决全账目闭环", async () => {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const { edStore } = await import("../../store/edStore");
+    const { acceptDiff, expireOverlappingPendingDiffs } = await import("../../services/deService");
+    const { projectAgentDiffAwareness, projectSupersededDiffLinks } = await import("../../diffCore");
+
+    deStore.reset();
+    edStore.reset();
+    edStore.loadDoc("Q3 业务复盘汇报.docx", "{\"type\":\"doc\",\"content\":[]}", 1, null, "html", "html");
+
+    const expiredRecords: Array<{ diffId: string; supersededByDiffId?: string }> = [];
+    const acceptedRecords: string[] = [];
+    vi.mocked(invoke).mockImplementation(async (_cmd, args) => {
+      const req = (args as { request?: { command?: string; params?: Record<string, unknown> } })?.request;
+      if (req?.command === "de.expire_diff") {
+        expiredRecords.push({
+          diffId: String(req.params?.diffId ?? ""),
+          supersededByDiffId: req.params?.supersededByDiffId ? String(req.params.supersededByDiffId) : undefined,
+        });
+        return { correlation_id: "c", result: { expired: true } };
+      }
+      if (req?.command === "de.accept_draft_diff") {
+        const diffId = String(req.params?.diffId ?? "");
+        acceptedRecords.push(diffId);
+        deStore.applyBackendState(diffId, "Accepted", true);
+        return { correlation_id: "c", result: { accepted: true } };
+      }
+      return { correlation_id: "c", result: {} };
+    });
+
+    const relPath = "Q3 业务复盘汇报.docx";
+    // 1. 建档初始内容（空文档归一化，不透出 ProseMirror JSON）
+    deStore.addDiff({
+      diffId: "diff_417b69da",
+      blockId: "",
+      relPath,
+      patchKind: "replace_document",
+      title: "建档初始内容",
+      before: "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]}",
+      after: "Q3 业务复盘汇报",
+      state: "pending",
+      draftApplied: true,
+      proposalBatch: { id: "batch-1", groupIndex: 1, groupCount: 1 },
+    });
+
+    // 2. docx_edit #1（命中正文块 b_p_1 → 取代建档 replace_document 卡）
+    deStore.addDiff({
+      diffId: "diff_183b3d4c",
+      blockId: "b_p_1",
+      relPath,
+      patchKind: "ude_batch",
+      title: "正文扩写",
+      before: "Q3 业务复盘汇报",
+      after: "Q3 业务复盘汇报（定稿）",
+      state: "pending",
+      draftApplied: true,
+      udeBatchPayload: {
+        operations: [{ op: "block.update", blockId: "b_p_1", text: "Q3 业务复盘汇报（定稿）" } as never],
+        affectedBlockIds: ["b_p_1"],
+        affectedDomains: ["body"],
+      },
+      proposalBatch: { id: "batch-2", groupIndex: 1, groupCount: 1 },
+    });
+    await expireOverlappingPendingDiffs(relPath, ["diff_183b3d4c"], ["b_p_1"], false);
+
+    // 3. docx_edit #2（纯样式 + 页眉页脚修改，命中 b_p_1 → 取代 diff_183b3d4c）
+    deStore.addDiff({
+      diffId: "diff_c5be0b0f",
+      blockId: "b_p_1",
+      relPath,
+      patchKind: "ude_batch",
+      title: "样式与页眉页脚排版",
+      before: "Q3 业务复盘汇报（定稿）",
+      after: "Q3 业务复盘汇报（定稿）",
+      state: "pending",
+      draftApplied: true,
+      udeBatchPayload: {
+        operations: [
+          { op: "block.format", blockId: "b_p_1", patch: { alignment: "center", lineHeight: 1.5 } } as never,
+          { op: "headerFooter.set", kind: "header", sectionIndex: 0, slot: "default", paragraphs: ["内部机密"] } as never,
+        ],
+        affectedBlockIds: ["b_p_1"],
+        affectedDomains: ["body", "headersFooters"],
+      },
+      proposalBatch: { id: "batch-3", groupIndex: 1, groupCount: 1 },
+    });
+    await expireOverlappingPendingDiffs(relPath, ["diff_c5be0b0f"], ["b_p_1"], false);
+
+    // 4. docx_edit #3（独立非重叠块 b_p_2 → 与 diff_c5be0b0f 并存）
+    deStore.addDiff({
+      diffId: "diff_19a5d9da",
+      blockId: "b_p_2",
+      relPath,
+      patchKind: "ude_batch",
+      title: "补充结论段",
+      before: "待补充",
+      after: "Q3 达成率 112%",
+      state: "pending",
+      draftApplied: true,
+      udeBatchPayload: {
+        operations: [{ op: "block.update", blockId: "b_p_2", text: "Q3 达成率 112%" } as never],
+        affectedBlockIds: ["b_p_2"],
+        affectedDomains: ["body"],
+      },
+      proposalBatch: { id: "batch-4", groupIndex: 1, groupCount: 1 },
+    });
+    await expireOverlappingPendingDiffs(relPath, ["diff_19a5d9da"], ["b_p_2"], false);
+
+    // 校验账目守恒：4 产 = 2 活跃 pending + 2 superseded_by_diff，零静默消失
+    const snap = deStore.getSnapshot().diffs;
+    expect(snap).toHaveLength(4);
+    expect(snap.filter((d) => d.state === "pending").map((d) => d.diffId)).toEqual(["diff_c5be0b0f", "diff_19a5d9da"]);
+    expect(expiredRecords).toEqual([
+      { diffId: "diff_417b69da", supersededByDiffId: "diff_183b3d4c" },
+      { diffId: "diff_183b3d4c", supersededByDiffId: "diff_c5be0b0f" },
+    ]);
+
+    // 校验 DiffAwareness 与 supersededDiffs 因果链
+    const awareness = projectAgentDiffAwareness({ relPath, onlyPending: true });
+    expect(awareness).toHaveLength(2);
+    expect(awareness.find((p) => p.diffId === "diff_c5be0b0f")?.afterSummary).toContain("样式与版式修改");
+    expect(projectSupersededDiffLinks(relPath)).toEqual([
+      { diffId: "diff_417b69da", supersededByDiffId: "diff_183b3d4c", relPath, locationLabel: "" },
+      { diffId: "diff_183b3d4c", supersededByDiffId: "diff_c5be0b0f", relPath, locationLabel: "" },
+    ]);
+
+    // 渲染全部 4 张 DiffCard：验证覆盖区分、样式可视化与无原始 JSON 泄漏
+    const { container } = render(
+      <div>
+        {snap.map((item) => (
+          <DiffCard key={item.diffId} diff={item} />
+        ))}
+      </div>,
+    );
+    expect(screen.getAllByText("已合并覆盖")).toHaveLength(2);
+    expect(screen.queryByText(/原文已被手动编辑/)).toBeNull();
+    expect(container.textContent).not.toContain('"type":"doc"');
+    expect(screen.getByText("居中对齐")).toBeTruthy();
+    expect(screen.getByText("页眉(默认)")).toBeTruthy();
+
+    // 裁决 2 张活跃卡片 → 全部进入 accepted，待审清零
+    await acceptDiff("diff_c5be0b0f");
+    await acceptDiff("diff_19a5d9da");
+    expect(acceptedRecords).toEqual(["diff_c5be0b0f", "diff_19a5d9da"]);
+    expect(deStore.getSnapshot().diffs.filter((d) => d.state === "pending")).toHaveLength(0);
+    expect(deStore.getSnapshot().diffs.filter((d) => d.state === "accepted")).toHaveLength(2);
+  });
 });
 }

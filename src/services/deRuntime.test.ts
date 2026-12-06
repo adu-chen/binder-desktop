@@ -2070,5 +2070,460 @@ describe("未打开文档无头 LogicalState（Headless LogicalSession）多 Dif
 
     deStore.reset();
   });
+
+  // covers: BR-DE-STATE-001
+  it("DIFF-P0-04：rejectDiff 活跃回滚失败时不提交后端 de.reject_diff，杜绝僵尸改稿", async () => {
+    const { applyEditOps } = await import("./edLocate");
+    const invokeSpy = vi.mocked(invoke);
+    edStore.reset();
+    deStore.reset();
+    edStore.loadDoc("a.md", "新内容", 1, "h1", "markdown", "text");
+    deStore.addDiff({
+      diffId: "d-rb-fail",
+      blockId: "b1",
+      relPath: "a.md",
+      patchKind: "replace_block",
+      title: "修改段落",
+      before: "旧内容",
+      after: "新内容",
+      state: "pending",
+      draftApplied: true,
+      draftBaseContent: "旧内容",
+    });
+    vi.mocked(applyEditOps).mockReturnValueOnce({ ok: false, reason: "anchor_lost" });
+    invokeSpy.mockReset();
+
+    await rejectDiff("d-rb-fail");
+
+    expect(invokeSpy).not.toHaveBeenCalled();
+    const card = deStore.getSnapshot().diffs.find((d) => d.diffId === "d-rb-fail")!;
+    expect(card.state).toBe("error");
+    expect(card.errorCode).toBe("ED_DRAFT_ROLLBACK_ANCHOR_LOST");
+  });
+
+  // covers: BR-DE-STATE-001
+  it("DIFF-P0-07：切离标签页后接受已应用草稿自动补传 open_session 基线参数", async () => {
+    const invokeSpy = vi.mocked(invoke);
+    edStore.reset();
+    deStore.reset();
+    edStore.loadDoc("doc1.md", "改后内容", 2, null, "markdown", "text");
+    const doc1Session = edStore.getSnapshot().sessions["doc1.md"]!;
+    edStore.loadDoc("doc2.md", "其他文档", 1, null, "markdown", "text");
+    deStore.addDiff({
+      diffId: "d-switched-tab",
+      blockId: "b1",
+      relPath: "doc1.md",
+      patchKind: "replace_block",
+      draftMode: "current_editor",
+      baseSessionVersion: 1,
+      baseContentHash: "h-base-doc1",
+      title: "修改 doc1",
+      before: "旧",
+      after: "新",
+      state: "pending",
+      draftApplied: true,
+      proposalBatch: { id: "batch-sw", groupIndex: 1, groupCount: 1 },
+    });
+    invokeSpy.mockReset();
+    invokeSpy.mockResolvedValueOnce({ result: { accepted: true } });
+
+    await acceptDiff("d-switched-tab");
+
+    expect(invokeSpy).toHaveBeenCalledWith(
+      "dispatch",
+      expect.objectContaining({
+        request: expect.objectContaining({
+          command: "de.accept_draft_diff",
+          params: expect.objectContaining({
+            diffId: "d-switched-tab",
+            applyContext: "open_session",
+            baseSessionVersion: 1,
+            baseContentHash: "h-base-doc1",
+            logicalSessionVersion: doc1Session.sessionVersion,
+            logicalContentHash: doc1Session.contentHash,
+          }),
+        }),
+      }),
+    );
+  });
+
+  // covers: BR-DE-DATA-001, BR-DE-DATA-002, BR-DE-STATE-001
+  it("F4（DIFF-P1-13 & DIFF-P1-14）：连续重叠暂存标记 superseded_by_diff 因果链且纯样式 ude_batch 产出可读摘要", async () => {
+    const invokeSpy = vi.mocked(invoke);
+    const {
+      projectAgentDiffAwareness,
+      projectSupersededDiffLinks,
+      summarizeUdeBatch,
+    } = await import("../diffCore");
+
+    deStore.reset();
+    // 1) 建档初始内容（replace_document）
+    deStore.addDiff({
+      diffId: "diff_create",
+      blockId: "",
+      relPath: "Q3.draft.docx",
+      patchKind: "replace_document",
+      draftApplied: true,
+      title: "新建文档初始内容",
+      before: "",
+      after: "初始正文",
+      state: "pending",
+      sessionId: "s-f4",
+      turnId: "t-f4",
+    });
+    // 2) docx_edit #1 命中 b_p_1
+    deStore.addDiff({
+      diffId: "diff_edit_1",
+      blockId: "b_p_1",
+      relPath: "Q3.draft.docx",
+      patchKind: "ude_batch",
+      draftApplied: true,
+      title: "正文撰写",
+      before: "初始正文",
+      after: "Q3 复盘核心数据",
+      state: "pending",
+      sessionId: "s-f4",
+      turnId: "t-f4",
+      udeBatchPayload: {
+        operations: [{ op: "block.replace", blockId: "b_p_1", text: "Q3 复盘核心数据" } as never],
+        affectedBlockIds: ["b_p_1"],
+        affectedDomains: ["body"],
+      },
+    });
+    invokeSpy.mockReset();
+    invokeSpy.mockResolvedValue({ result: { diff_id: "diff_create", status: "expired", reason: "superseded_by_diff:diff_edit_1" } });
+    await expireOverlappingPendingDiffs("Q3.draft.docx", ["diff_edit_1"], ["b_p_1"], false);
+
+    // 3) docx_edit #2（纯样式 + 页眉页脚修改，命中同一 b_p_1）
+    const styleUdePayload = {
+      operations: [
+        { op: "block.format", blockId: "b_p_1", patch: { alignment: "center", lineHeight: 1.5, spaceAfter: 12 } } as never,
+        { op: "span.format", blockId: "b_p_1", marks: { fontFamily: "微软雅黑", fontSize: 14, bold: true, color: "#0F4761" } } as never,
+        { op: "headerFooter.set", kind: "header", sectionIndex: 0, slot: "default", paragraphs: ["Q3 业务复盘汇报"], borderRule: "bottom" } as never,
+        { op: "section.update", sectionIndex: 0, patch: { orientation: "portrait", paperSize: "A4" } } as never,
+      ],
+      affectedBlockIds: ["b_p_1"],
+      affectedDomains: ["body", "headersFooters", "sections"],
+    };
+    deStore.addDiff({
+      diffId: "diff_edit_2",
+      blockId: "b_p_1",
+      relPath: "Q3.draft.docx",
+      patchKind: "ude_batch",
+      draftApplied: true,
+      title: "样式与页眉页脚修改",
+      before: "Q3 复盘核心数据",
+      after: "Q3 复盘核心数据",
+      state: "pending",
+      sessionId: "s-f4",
+      turnId: "t-f4",
+      udeBatchPayload: styleUdePayload,
+    });
+    await expireOverlappingPendingDiffs("Q3.draft.docx", ["diff_edit_2"], ["b_p_1"], false);
+
+    // 4) docx_edit #3（命中不重叠块 b_p_2）
+    deStore.addDiff({
+      diffId: "diff_edit_3",
+      blockId: "b_p_2",
+      relPath: "Q3.draft.docx",
+      patchKind: "ude_batch",
+      draftApplied: true,
+      title: "补充结论段",
+      before: "",
+      after: "下季度行动项",
+      state: "pending",
+      sessionId: "s-f4",
+      turnId: "t-f4",
+      udeBatchPayload: {
+        operations: [{ op: "block.insert", spec: { blockId: "b_p_2" } } as never],
+        affectedBlockIds: ["b_p_2"],
+        affectedDomains: ["body"],
+      },
+    });
+    await expireOverlappingPendingDiffs("Q3.draft.docx", ["diff_edit_3"], ["b_p_2"], false);
+
+    // 账实相符：4 张卡 = 2 张待裁决 + 2 张已合并覆盖（带明确 supersededByDiffId）
+    const pending = projectAgentDiffAwareness({ relPath: "Q3.draft.docx", onlyPending: true });
+    const superseded = projectSupersededDiffLinks("Q3.draft.docx");
+    expect(pending.map((p) => p.diffId)).toEqual(["diff_edit_2", "diff_edit_3"]);
+    expect(superseded).toEqual([
+      expect.objectContaining({ diffId: "diff_create", supersededByDiffId: "diff_edit_1" }),
+      expect.objectContaining({ diffId: "diff_edit_1", supersededByDiffId: "diff_edit_2" }),
+    ]);
+
+    const edit1Card = deStore.getSnapshot().diffs.find((d) => d.diffId === "diff_edit_1")!;
+    expect(edit1Card.state).toBe("expired");
+    expect(edit1Card.expiredReason).toBe("superseded_by_diff");
+    expect(edit1Card.supersededByDiffId).toBe("diff_edit_2");
+    expect(invokeSpy).toHaveBeenCalledWith(
+      "dispatch",
+      expect.objectContaining({
+        request: expect.objectContaining({
+          command: "de.expire_diff",
+          params: expect.objectContaining({
+            diffId: "diff_edit_1",
+            reason: "superseded_by_diff",
+            supersededByDiffId: "diff_edit_2",
+          }),
+        }),
+      }),
+    );
+
+    // 纯样式 ude_batch 摘要可辨识且 beforeSummary !== afterSummary
+    const udeSum = summarizeUdeBatch(styleUdePayload);
+    expect(udeSum.isPureStyleOrDomain).toBe(true);
+    expect(udeSum.compactHeadline).toContain("样式与版式修改（4 项）");
+    expect(udeSum.compactTags).toContain("居中对齐");
+    expect(udeSum.compactTags).toContain("页眉(默认)");
+
+    const edit2Awareness = pending.find((p) => p.diffId === "diff_edit_2")!;
+    expect(edit2Awareness.beforeSummary).toBe("Q3 复盘核心数据");
+    expect(edit2Awareness.afterSummary).not.toBe(edit2Awareness.beforeSummary);
+    expect(edit2Awareness.afterSummary).toContain("样式与版式修改");
+
+    deStore.reset();
+  });
+
+  // covers: BR-DE-STATE-001, BR-SYS-STATE-008
+  it("W1.2（DIFF-P1-03）：LIFO 乱序回滚守卫覆盖 replace_document，禁止乱序回滚抹掉后序草稿", async () => {
+    const { checkActiveWholeDocLifoGuard } = await import("../diffCore");
+    const first: DiffView = {
+      diffId: "rd-1",
+      blockId: "",
+      relPath: "page.html",
+      patchKind: "replace_document",
+      title: "首轮 HTML 修改",
+      before: "<p>v0</p>",
+      after: "<p>v1</p>",
+      state: "pending",
+      draftApplied: true,
+    };
+    const second: DiffView = {
+      diffId: "rd-2",
+      blockId: "",
+      relPath: "page.html",
+      patchKind: "replace_document",
+      title: "次轮 HTML 修改",
+      before: "<p>v1</p>",
+      after: "<p>v2</p>",
+      state: "pending",
+      draftApplied: true,
+    };
+    expect(checkActiveWholeDocLifoGuard([first, second], first, "page.html")).toEqual({
+      ok: false,
+      errorCode: "ED_DRAFT_ROLLBACK_OUT_OF_ORDER",
+    });
+    expect(checkActiveWholeDocLifoGuard([first, second], second, "page.html")).toEqual({
+      ok: true,
+    });
+  });
+
+  // covers: BR-DE-DATA-001, BR-DE-DATA-003
+  it("W2.3（DIFF-P1-01 / DIFF-P2-06）：plain_text replace_block 自动派生 text_line 锚点与行级重叠键", async () => {
+    const {
+      computeDiffOverlapDescriptor,
+      deriveDiffAnchor,
+      resolveDiffHostKindForDiff,
+    } = await import("../diffCore");
+    const txtDiff: DiffView = {
+      diffId: "txt-line-1",
+      blockId: "",
+      blockIndex: 4,
+      relPath: "notes/script.py",
+      patchKind: "replace_block",
+      title: "修改第 5 行",
+      before: "old_line()",
+      after: "new_line_a()\nnew_line_b()",
+      state: "pending",
+    };
+    const anchor = deriveDiffAnchor(txtDiff);
+    expect(anchor).toEqual({ kind: "text_line", startLine: 5, endLine: 6 });
+    expect(resolveDiffHostKindForDiff({ ...txtDiff, anchor })).toBe("plain_text");
+    expect(computeDiffOverlapDescriptor(txtDiff)).toEqual({
+      targetKeys: ["plain:L5", "plain:L6"],
+      isFullDocument: false,
+    });
+  });
+
+  // covers: BR-CORE-STATE-002
+  it("W3（DIFF-P2-03）：后台 ApplyError 重试带 retry=true 调 de.accept_diff，WS_SAVE_CONFLICT 落为 conflict", async () => {
+    edStore.reset();
+    deStore.reset();
+    const calls: Array<{ command?: string; params?: Record<string, unknown> }> = [];
+    vi.mocked(invoke).mockImplementation(async (_cmd, args) => {
+      const req = (args as { request?: { command?: string; params?: Record<string, unknown> } })?.request;
+      if (req) calls.push(req);
+      if (req?.command === "de.accept_diff" && req.params?.diffId === "bg-retry-ok") {
+        return { correlation_id: "c", result: { entry_id: "e1", version_seq: 9 } };
+      }
+      if (req?.command === "de.accept_diff" && req.params?.diffId === "bg-conflict") {
+        return {
+          correlation_id: "c",
+          error: { code: "WS_SAVE_CONFLICT", message: "disk changed", retryable: false, user_recoverable: false },
+        };
+      }
+      return { correlation_id: "c", result: {} };
+    });
+
+    deStore.addDiff({
+      diffId: "bg-retry-ok",
+      blockId: "",
+      relPath: "notes/bg.txt",
+      title: "后台落盘重试",
+      before: "old",
+      after: "new",
+      draftMode: "background",
+      draftApplied: false,
+      state: "error",
+      errorCode: "WS_DB_ERROR",
+    });
+    await acceptDiff("bg-retry-ok");
+    expect(calls.some((c) => c.command === "de.accept_diff" && c.params?.diffId === "bg-retry-ok" && c.params?.retry === true)).toBe(true);
+    expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "bg-retry-ok")?.timelineSeq).toBe(9);
+
+    deStore.addDiff({
+      diffId: "bg-conflict",
+      blockId: "",
+      relPath: "notes/bg2.txt",
+      title: "后台落盘冲突",
+      before: "old",
+      after: "new",
+      draftMode: "background",
+      draftApplied: false,
+      state: "pending",
+    });
+    await acceptDiff("bg-conflict");
+    const conflictCard = deStore.getSnapshot().diffs.find((d) => d.diffId === "bg-conflict");
+    expect(conflictCard?.state).toBe("conflict");
+    expect(conflictCard?.errorCode).toBe("WS_SAVE_CONFLICT");
+  });
+
+  // covers: BR-DE-STATE-001
+  it("W3：非激活纯文本 replace_block 拒绝前校验目标行匹配，行已漂移时报 conflict 且不误覆盖", async () => {
+    edStore.reset();
+    deStore.reset();
+    const rejectCalls: string[] = [];
+    vi.mocked(invoke).mockImplementation(async (_cmd, args) => {
+      const req = (args as { request?: { command?: string; params?: { diffId?: string } } })?.request;
+      if (req?.command === "de.reject_diff" && req.params?.diffId) {
+        rejectCalls.push(req.params.diffId);
+        deStore.applyBackendState(req.params.diffId, "Rejected", true);
+        return { correlation_id: "c", result: { status: "rejected" } };
+      }
+      return { correlation_id: "c", result: {} };
+    });
+
+    edStore.loadDoc("notes/inactive.txt", "line0\nDRIFTED_LINE\nline2", 1, null, "text", "text");
+    edStore.loadDoc("notes/active.txt", "active", 1, null, "text", "text");
+
+    deStore.addDiff({
+      diffId: "d-inactive-drift",
+      blockId: "",
+      blockIndex: 1,
+      relPath: "notes/inactive.txt",
+      patchKind: "replace_block",
+      title: "改第 2 行",
+      before: "orig_line1",
+      after: "ai_line1",
+      state: "pending",
+      draftApplied: true,
+    });
+
+    await rejectDiff("d-inactive-drift");
+    expect(rejectCalls).toEqual([]);
+    expect(edStore.getSnapshot().sessions["notes/inactive.txt"]?.content).toBe("line0\nDRIFTED_LINE\nline2");
+    expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "d-inactive-drift")?.state).toBe("conflict");
+  });
+
+  // covers: BR-DE-DATA-004, BR-DE-STATE-001, BR-DE-STATE-002
+  it("D2/D3/D4：BXlsx 与 BPptx 单源投影进 deStore 并经统一 accept/reject 路由，de.check_expiry 事件驱动过期生效", async () => {
+    const {
+      checkPendingDiffExpiry,
+      syncPptxReviewCardsToDeStore,
+      syncXlsxProposalsToDeStore,
+    } = await import("./deService");
+    deStore.reset();
+    edStore.reset();
+    const calls: Array<{ command?: string; params?: Record<string, unknown> }> = [];
+    vi.mocked(invoke).mockImplementation(async (_cmd, args) => {
+      const req = (args as { request?: { command?: string; params?: Record<string, unknown> } })?.request;
+      if (req) calls.push(req);
+      if (req?.command === "de.xlsx_accept_proposal") {
+        return { correlation_id: "c", result: { proposal: { planId: req.params?.planId, state: "accepted" }, idempotentHit: false } };
+      }
+      if (req?.command === "doc.pptx_agent_resolve_card") {
+        return { correlation_id: "c", result: { diffId: req.params?.diffId, state: "rejected", mode: "active_session" } };
+      }
+      if (req?.command === "de.check_expiry") {
+        return {
+          correlation_id: "c",
+          result: {
+            checked: 1,
+            expiredDiffIds: ["bg-ext-1"],
+            reasons: { "bg-ext-1": "external_file_changed" },
+          },
+        };
+      }
+      return { correlation_id: "c", result: {} };
+    });
+
+    // D2: BXlsx 投影 + 统一 acceptDiff 路由
+    syncXlsxProposalsToDeStore("budget.draft.xlsx", [
+      {
+        planId: "xplan-1",
+        workspaceId: "ws1",
+        relPath: "budget.draft.xlsx",
+        sessionId: "s1",
+        generation: 1,
+        baseRevision: 1,
+        summary: "更新 D7 金额公式",
+        sheetId: "1",
+        sheetName: "销售",
+        targetRangeA1: "D7",
+        affectedCount: 1,
+        patches: [],
+        samples: [{ sheetId: "1", row: 6, col: 3, address: "D7", before: "0", after: "=B7*C7" }],
+        state: "pending",
+        stage: "pending_proposal",
+      },
+    ]);
+    const sheetCard = deStore.getSnapshot().diffs.find((d) => d.diffId === "xplan-1");
+    expect(sheetCard?.hostKind).toBe("sheet");
+    expect(sheetCard?.locationLabel).toBe("销售!D7");
+    await acceptDiff("xplan-1");
+    expect(calls.some((c) => c.command === "de.xlsx_accept_proposal" && c.params?.planId === "xplan-1")).toBe(true);
+    expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "xplan-1")?.state).toBe("accepted");
+
+    // D3: BPptx 投影 + 统一 rejectDiff 路由
+    syncPptxReviewCardsToDeStore("deck.draft.pptx", [
+      {
+        diffId: "pptx-card-1",
+        turnId: "turn-1",
+        status: "pending",
+        summary: { batchCount: 1, opCount: 2, affectedSlideParts: ["ppt/slides/slide2.xml"], affectedObjectKeys: ["sp-2"] },
+      },
+    ]);
+    const pptxCard = deStore.getSnapshot().diffs.find((d) => d.diffId === "pptx-card-1");
+    expect(pptxCard?.hostKind).toBe("pptx");
+    expect(pptxCard?.locationLabel).toBe("第 2 页");
+    await rejectDiff("pptx-card-1");
+    expect(calls.some((c) => c.command === "doc.pptx_agent_resolve_card" && c.params?.diffId === "pptx-card-1" && c.params?.decision === "reject")).toBe(true);
+    expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "pptx-card-1")?.state).toBe("rejected");
+
+    // D4: 事件驱动 de.check_expiry
+    deStore.addDiff({
+      diffId: "bg-ext-1",
+      blockId: "",
+      relPath: "notes/bg.txt",
+      title: "后台待审",
+      before: "a",
+      after: "b",
+      state: "pending",
+    });
+    const expRes = await checkPendingDiffExpiry("notes/bg.txt");
+    expect(expRes.expiredDiffIds).toEqual(["bg-ext-1"]);
+    expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "bg-ext-1")?.state).toBe("expired");
+    expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "bg-ext-1")?.expiredReason).toBe("external_file_changed");
+  });
 });
 }

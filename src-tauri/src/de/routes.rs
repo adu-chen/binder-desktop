@@ -291,6 +291,90 @@ pub(crate) fn route_pptx_review(
     Ok(serde_json::json!({"diff_id":diff_id,"status":"pending","source_diff_id":source}))
 }
 
+/// F7（契约五 C5）：从 SQLite 关联解析 diff 的源 `turn_id`（即 `trace_id`）与 `session_id`，
+/// 供独立 `dispatch("de.*")` 中（脱离 `ActiveTraceContext`）的 `de.adjudicated` / `de.superseded` / `de.expired`
+/// 回填 `traceId`，消除回合内事件 `traceId: null`。
+/// 优先级：`proposal_batches.turn_id` → `pptx_review_ops.turn_id` → `diff_payloads.style_ops`；查不到时诚实返回 `(None, None, "none")`。
+fn resolve_diff_trace_context(
+    conn: &rusqlite::Connection,
+    diff_id: &str,
+) -> (Option<String>, Option<String>, &'static str) {
+    let mut turn_id: Option<String> = None;
+    let mut source: &'static str = "none";
+
+    if let Ok(Some(tid)) = conn
+        .query_row(
+            "SELECT b.turn_id FROM pending_diffs d \
+             JOIN proposal_batches b ON b.proposal_batch_id = d.proposal_batch_id \
+             WHERE d.diff_id = ?1 AND b.turn_id IS NOT NULL AND trim(b.turn_id) <> ''",
+            [diff_id],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+    {
+        turn_id = Some(tid);
+        source = "proposal_batches";
+    }
+
+    if turn_id.is_none() {
+        if let Ok(Some(tid)) = conn
+            .query_row(
+                "SELECT turn_id FROM pptx_review_ops \
+                 WHERE diff_id = ?1 AND turn_id IS NOT NULL AND trim(turn_id) <> ''",
+                [diff_id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+        {
+            turn_id = Some(tid);
+            source = "pptx_review_ops";
+        }
+    }
+
+    if turn_id.is_none() {
+        if let Ok(Some(raw)) = conn
+            .query_row(
+                "SELECT p.style_ops FROM pending_diffs d \
+                 JOIN diff_payloads p ON p.payload_ref = d.payload_ref \
+                 WHERE d.diff_id = ?1 AND p.style_ops IS NOT NULL",
+                [diff_id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+        {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                let found = val
+                    .get("turnId")
+                    .or_else(|| val.get("turn_id"))
+                    .or_else(|| val.get("origin_turn"))
+                    .or_else(|| val.get("_projection").and_then(|p| p.get("turnId")))
+                    .or_else(|| val.get("_projection").and_then(|p| p.get("turn_id")))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                if let Some(tid) = found {
+                    turn_id = Some(tid);
+                    source = "diff_payloads";
+                }
+            }
+        }
+    }
+
+    let session_id = turn_id.as_deref().and_then(|tid| {
+        conn.query_row(
+            "SELECT session_id FROM agent_turns WHERE turn_id = ?1 AND session_id IS NOT NULL AND trim(session_id) <> ''",
+            [tid],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
+    });
+
+    (turn_id, session_id, source)
+}
+
 /// 路由 `de.generate_diff`：组装 ChangeProposal→锚校验生成 PendingDiff（BR-DE-DATA-001）→持久化
 /// DiffPayload + pending_diff（重启恢复）；修改既有须锚 Located，否则 DE_ANCHOR_LOST（不产悬空 diff）。
 pub(crate) fn route_generate_diff(
@@ -369,17 +453,38 @@ pub(crate) fn route_generate_diff(
     )?;
     let payload = build_payload(&proposal);
 
+    // DIFF-P2-04：DiffPayload 与 pending_diffs 同事务原子落盘，失败自动回滚不留孤立载荷。
     let conn = lock_db(state)?;
-    crate::de::store::persist_payload(&conn, &payload_ref, &payload)
+    let tx = conn
+        .unchecked_transaction()
         .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
-    workspace::diff_apply::persist_diff(&conn, &pending)
+    crate::de::store::persist_payload(&tx, &payload_ref, &payload)
+        .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+    workspace::diff_apply::persist_diff(&tx, &pending)
+        .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+    tx.commit()
         .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
     if crate::ag::dev_log::track_a_enabled() {
+        let param_turn = request
+            .params
+            .get("turnId")
+            .or_else(|| request.params.get("originTurn"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let (db_trace, db_session, db_source) = resolve_diff_trace_context(&conn, &diff_id);
+        let trace_id = param_turn.or(db_trace);
+        let trace_source = if trace_id.is_some() && db_source == "none" {
+            "request_param"
+        } else {
+            db_source
+        };
         crate::ag::dev_log::emit(
             "AG_DE_WS",
             "INFO",
-            None,
-            None,
+            trace_id.as_deref(),
+            db_session.as_deref(),
             None,
             "de.proposal_created",
             &format!("diff={diff_id} format={}", proposal.target.doc_type),
@@ -389,6 +494,7 @@ pub(crate) fn route_generate_diff(
                 "format": proposal.target.doc_type,
                 "targetPathHash": crate::ag::dev_log::workspace_hash(std::path::Path::new(&proposal.target.rel_path)),
                 "status": "pending",
+                "traceSource": trace_source,
             })),
         );
     }
@@ -540,11 +646,12 @@ pub(crate) fn route_accept_draft_diff<R: tauri::Runtime>(
         ),
     );
     if crate::ag::dev_log::track_a_enabled() {
+        let (trace_id, session_id, trace_source) = resolve_diff_trace_context(&conn, &diff_id);
         crate::ag::dev_log::emit(
             "AG_DE_WS",
             "INFO",
-            None,
-            None,
+            trace_id.as_deref(),
+            session_id.as_deref(),
             None,
             "de.adjudicated",
             &format!("diff={diff_id} outcome=accepted draft_mode=active_logical disk_written=false"),
@@ -554,6 +661,7 @@ pub(crate) fn route_accept_draft_diff<R: tauri::Runtime>(
                 "outcome": "accepted",
                 "draftMode": "active_logical",
                 "diskWritten": false,
+                "traceSource": trace_source,
             })),
         );
     }
@@ -774,13 +882,28 @@ pub(crate) fn route_accept_diff(
     } else {
         stored.after_content
     };
-    if should_mark_bdocx {
-        workspace::listing::mark_bdocx(std::path::Path::new(&ws.root_path), &rel_path)?;
-    }
+    let is_retry = request
+        .params
+        .get("retry")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     // 经 SM-WS-02 落盘机驱动 apply（广播 Applying→Applied/ApplyError），与 SM-DE-01 同 diff 实例。
     let baseline = background_review_baseline(&conn, &diff_id, &doc, &abs)?;
-    let entry = match apply_diff_sm(app, &conn, &diff_id, &doc, &abs, &apply_content, baseline) {
+    let entry = match apply_diff_sm(
+        app,
+        &conn,
+        &diff_id,
+        &doc,
+        &abs,
+        &apply_content,
+        baseline,
+        is_retry,
+    ) {
         Ok(entry) => {
+            // DIFF-P2-04：原子落盘成功后再登记 BDocx 身份，避免写盘失败留下孤立 manifest 条目。
+            if should_mark_bdocx {
+                workspace::listing::mark_bdocx(std::path::Path::new(&ws.root_path), &rel_path)?;
+            }
             if let Some(saving) = docx_saving {
                 let st =
                     doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertOk)
@@ -811,12 +934,53 @@ pub(crate) fn route_accept_diff(
             crate::de::is_terminal(next),
         ),
     );
+    // D4（事件驱动过期 · BR-DE-STATE-002 / BR-DE-DATA-003）：后台落盘成功后，立即检查同路径下
+    // 其余后台 pending diff 的磁盘基线，对已漂移者发出事件驱动过期，无需后台轮询定时器。
+    if let Ok(expired_siblings) = sweep_background_expiry_on_event(
+        &conn,
+        &doc.workspace_id,
+        std::path::Path::new(&ws.root_path),
+        Some(&rel_path),
+        None,
+    ) {
+        for (expired_id, reason) in expired_siblings {
+            sm_events::emit_sm_state(
+                app,
+                sm_events::SmStatePayload::new("SM-DE-01", &expired_id, "Expired", true),
+            );
+            sm_events::emit_sm_state(
+                app,
+                sm_events::SmStatePayload::new("SM-WS-02", &expired_id, "Discarded", true),
+            );
+            if crate::ag::dev_log::track_a_enabled() {
+                let (exp_trace_id, exp_session_id, exp_trace_source) =
+                    resolve_diff_trace_context(&conn, &expired_id);
+                crate::ag::dev_log::emit(
+                    "AG_DE_WS",
+                    "INFO",
+                    exp_trace_id.as_deref(),
+                    exp_session_id.as_deref(),
+                    None,
+                    "de.expired",
+                    &format!("diff={expired_id} reason={reason} trigger=post_accept_event"),
+                    None,
+                    Some(serde_json::json!({
+                        "diffId": expired_id,
+                        "reason": reason,
+                        "trigger": "post_accept_event",
+                        "traceSource": exp_trace_source,
+                    })),
+                );
+            }
+        }
+    }
     if crate::ag::dev_log::track_a_enabled() {
+        let (trace_id, session_id, trace_source) = resolve_diff_trace_context(&conn, &diff_id);
         crate::ag::dev_log::emit(
             "AG_DE_WS",
             "INFO",
-            None,
-            None,
+            trace_id.as_deref(),
+            session_id.as_deref(),
             None,
             "de.adjudicated",
             &format!("diff={diff_id} outcome=accepted draft_mode=background_disk disk_written=true"),
@@ -827,6 +991,7 @@ pub(crate) fn route_accept_diff(
                 "draftMode": "background_disk",
                 "diskWritten": true,
                 "timelineNodeCreated": true,
+                "traceSource": trace_source,
             })),
         );
     }
@@ -939,11 +1104,12 @@ pub(crate) fn route_reject_diff<R: tauri::Runtime>(
         ),
     );
     if crate::ag::dev_log::track_a_enabled() {
+        let (trace_id, session_id, trace_source) = resolve_diff_trace_context(&conn, &diff_id);
         crate::ag::dev_log::emit(
             "AG_DE_WS",
             "INFO",
-            None,
-            None,
+            trace_id.as_deref(),
+            session_id.as_deref(),
             None,
             "de.adjudicated",
             &format!("diff={diff_id} outcome=rejected disk_written=false"),
@@ -952,26 +1118,37 @@ pub(crate) fn route_reject_diff<R: tauri::Runtime>(
                 "diffId": diff_id,
                 "outcome": "rejected",
                 "diskWritten": false,
+                "traceSource": trace_source,
             })),
         );
     }
     Ok(serde_json::json!({ "diff_id": diff_id, "status": "rejected" }))
 }
 
-/// 路由 `de.expire_diff`：自动应用失败、锚失效或会话基线推进时结束 PendingDiff。
-/// 该路径不写用户文档、不记时间轴节点，只经 SM-DE-01 / SM-WS-02 落 Expired。
+/// 路由 `de.expire_diff`：自动应用失败、锚失效、重叠覆盖（superseded_by_diff）或会话基线推进时结束 PendingDiff。
+/// 该路径不写用户文档、不记时间轴节点，只经 SM-DE-01 / SM-WS-02 落 Expired，并输出结构化观测留痕（契约三 §1）。
 pub(crate) fn route_expire_diff(
     request: &CommandRequest,
     state: &AppState,
     app: &tauri::AppHandle,
 ) -> Result<serde_json::Value, IpcError> {
     let diff_id = str_param(request, "diffId", "WS_DIFF_ID_REQUIRED")?;
-    let reason = request
+    let superseded_by = request
+        .params
+        .get("supersededByDiffId")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let raw_reason = request
         .params
         .get("reason")
         .and_then(|v| v.as_str())
-        .unwrap_or("expired")
-        .to_string();
+        .unwrap_or("expired");
+    let terminal_reason = match superseded_by.as_deref() {
+        Some(next_id) => format!("superseded_by_diff:{next_id}"),
+        None => raw_reason.to_string(),
+    };
     let conn = lock_db(state)?;
     let cur = crate::de::state_from_status(workspace::diff_apply::current_status(&conn, &diff_id)?);
     let next =
@@ -983,7 +1160,7 @@ pub(crate) fn route_expire_diff(
                 false,
             )
         })?;
-    discard_diff_sm(app, &conn, &diff_id, "expired", Some(&reason))?;
+    discard_diff_sm(app, &conn, &diff_id, "expired", Some(&terminal_reason))?;
     sm_events::emit_sm_state(
         app,
         sm_events::SmStatePayload::new(
@@ -993,7 +1170,43 @@ pub(crate) fn route_expire_diff(
             crate::de::is_terminal(next),
         ),
     );
-    Ok(serde_json::json!({ "diff_id": diff_id, "status": "expired", "reason": reason }))
+    if crate::ag::dev_log::track_a_enabled() {
+        let is_superseded = superseded_by.is_some();
+        let event_name = if is_superseded {
+            "de.superseded"
+        } else {
+            "de.expired"
+        };
+        let summary = match superseded_by.as_deref() {
+            Some(next_id) => format!("diff={diff_id} outcome=superseded superseded_by={next_id}"),
+            None => format!("diff={diff_id} outcome=expired reason={terminal_reason}"),
+        };
+        let (trace_id, session_id, trace_source) = resolve_diff_trace_context(&conn, &diff_id);
+        crate::ag::dev_log::emit(
+            "AG_DE_WS",
+            "INFO",
+            trace_id.as_deref(),
+            session_id.as_deref(),
+            None,
+            event_name,
+            &summary,
+            None,
+            Some(serde_json::json!({
+                "diffId": diff_id,
+                "outcome": if is_superseded { "superseded" } else { "expired" },
+                "reason": terminal_reason,
+                "supersededByDiffId": superseded_by,
+                "diskWritten": false,
+                "traceSource": trace_source,
+            })),
+        );
+    }
+    Ok(serde_json::json!({
+        "diff_id": diff_id,
+        "status": "expired",
+        "reason": terminal_reason,
+        "superseded_by_diff_id": superseded_by,
+    }))
 }
 
 /// 路由 `de.update_image_diff_snapshots`：把 ED 实际应用得到的图片前后快照补入既有
@@ -1041,6 +1254,9 @@ pub(crate) fn route_update_image_diff_snapshots(
 }
 
 /// 路由 `de.list_diffs`：活动 workspace 未裁决 diff 列表（重启恢复，复用 WS 持久化查询）。
+/// DIFF-P0-05：无论按 `diffIds` 还是按 `status` 查询，统一经 `query_diff_details_by_ids` 补齐 `projection`
+/// （含 `proposal_batch_id/group_index/group_count/before_text/after_text/ude_batch/host_kind/anchor`），
+/// 消除前端 `loadPersistedDiffs` 读取不到 `projection` 而全量触发 `DE_PROPOSAL_BATCH_INVALID` 的契约断层。
 pub(crate) fn route_list_diffs(
     request: &CommandRequest,
     state: &AppState,
@@ -1051,9 +1267,165 @@ pub(crate) fn route_list_diffs(
     let status = request.params.get("status").and_then(|v| v.as_str());
     let ws = active_ws(state)?;
     let conn = lock_db(state)?;
+    // D4（事件驱动过期 · 读取时校验）：拉取 pending 列表前保守检查纯后台 diff 的磁盘基线漂移。
+    if status == Some("pending") {
+        let _ = sweep_background_expiry_on_event(
+            &conn,
+            &ws.workspace_id,
+            std::path::Path::new(&ws.root_path),
+            None,
+            None,
+        );
+    }
     let list = workspace::diff_apply::list_pending_diffs(&conn, &ws.workspace_id, status)
         .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
-    ws_json(&list)
+    if list.is_empty() {
+        return Ok(serde_json::Value::Array(Vec::new()));
+    }
+    let diff_ids: Vec<String> = list.into_iter().map(|d| d.diff_id).collect();
+    query_diff_details_by_ids(&conn, &ws.workspace_id, &diff_ids)
+}
+
+/// D4（事件驱动过期核心 · BR-DE-STATE-002）：
+/// 仅检查无 LogicalState 的纯后台非新建 PendingDiff（避免误杀活跃编辑器草稿）；
+/// 磁盘不可读或无基线哈希时经 `check_disk_external_change` 返回 `Undetectable` 保守保持 Pending。
+pub(crate) fn sweep_background_expiry_on_event(
+    conn: &rusqlite::Connection,
+    workspace_id: &str,
+    ws_root: &std::path::Path,
+    filter_rel_path: Option<&str>,
+    timeout_ms: Option<i64>,
+) -> Result<Vec<(String, &'static str)>, IpcError> {
+    let rows = crate::de::lifecycle::list_pending(conn, workspace_id)
+        .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+    let now = now_millis();
+    let effective_timeout = timeout_ms.unwrap_or(i64::MAX);
+    let mut expired = Vec::new();
+
+    for row in rows {
+        if let Some(target_rel) = filter_rel_path {
+            if row.rel_path != target_rel {
+                continue;
+            }
+        }
+        let Ok(stored) = crate::de::store::load_payload_for_diff(conn, &row.diff_id) else {
+            continue;
+        };
+        if stored.is_new_doc {
+            continue;
+        }
+        // 只对纯后台（draftMode=background 或缺省）且无活跃编辑会话的 diff 做磁盘基线过期校验；
+        // 已有 LogicalState 的 current_editor/open_session/headless_session 走局部目标指纹守卫。
+        let draft_mode = stored
+            .style_ops
+            .as_deref()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+            .and_then(|v| {
+                v.get("_projection")
+                    .and_then(|p| p.get("draftMode"))
+                    .and_then(|m| m.as_str())
+                    .map(str::to_string)
+            });
+        if matches!(
+            draft_mode.as_deref(),
+            Some("current_editor" | "open_session" | "headless_session")
+        ) {
+            continue;
+        }
+        let external = crate::de::lifecycle::check_disk_external_change(
+            ws_root,
+            &row.rel_path,
+            stored.base_disk_hash.as_deref(),
+        );
+        let elapsed = now.saturating_sub(row.created_at);
+        match crate::de::expiry::check_expiry(elapsed, effective_timeout, external) {
+            crate::de::expiry::ExpiryDecision::Expire(reason) => {
+                let terminal_reason = match reason {
+                    crate::de::expiry::ExpiryReason::ExternalChange => "external_file_changed",
+                    crate::de::expiry::ExpiryReason::Timeout => "timeout",
+                };
+                workspace::diff_apply::discard_diff(
+                    conn,
+                    &row.diff_id,
+                    "expired",
+                    Some(terminal_reason),
+                )
+                .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+                expired.push((row.diff_id, terminal_reason));
+            }
+            crate::de::expiry::ExpiryDecision::KeepPending => {}
+        }
+    }
+    Ok(expired)
+}
+
+/// 路由 `de.check_expiry`（D4 事件驱动过期入口 · A-DE-I-P-01 §4 / BR-DE-STATE-002）：
+/// 由前端/外部变更事件或文档重载按需触发，无后台轮询定时器；对过期项广播 `SM-DE-01 Expired` 与 `SM-WS-02 Discarded`。
+pub(crate) fn route_check_expiry<R: tauri::Runtime>(
+    request: &CommandRequest,
+    state: &AppState,
+    app: &tauri::AppHandle<R>,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = request
+        .params
+        .get("relPath")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let timeout_ms = request.params.get("timeoutMs").and_then(|v| v.as_i64());
+    let ws = active_ws(state)?;
+    let conn = lock_db(state)?;
+    let pending_before = crate::de::lifecycle::list_pending(&conn, &ws.workspace_id)
+        .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?
+        .into_iter()
+        .filter(|r| rel_path.map_or(true, |p| r.rel_path == p))
+        .count();
+    let expired = sweep_background_expiry_on_event(
+        &conn,
+        &ws.workspace_id,
+        std::path::Path::new(&ws.root_path),
+        rel_path,
+        timeout_ms,
+    )?;
+    for (diff_id, reason) in &expired {
+        sm_events::emit_sm_state(
+            app,
+            sm_events::SmStatePayload::new("SM-DE-01", diff_id, "Expired", true),
+        );
+        sm_events::emit_sm_state(
+            app,
+            sm_events::SmStatePayload::new("SM-WS-02", diff_id, "Discarded", true),
+        );
+        if crate::ag::dev_log::track_a_enabled() {
+            let (trace_id, session_id, trace_source) = resolve_diff_trace_context(&conn, diff_id);
+            crate::ag::dev_log::emit(
+                "AG_DE_WS",
+                "INFO",
+                trace_id.as_deref(),
+                session_id.as_deref(),
+                None,
+                "de.expired",
+                &format!("diff={diff_id} reason={reason} trigger=check_expiry"),
+                None,
+                Some(serde_json::json!({
+                    "diffId": diff_id,
+                    "reason": reason,
+                    "trigger": "check_expiry",
+                    "traceSource": trace_source,
+                })),
+            );
+        }
+    }
+    let expired_ids: Vec<&str> = expired.iter().map(|(id, _)| id.as_str()).collect();
+    let reasons: serde_json::Map<String, serde_json::Value> = expired
+        .iter()
+        .map(|(id, r)| (id.clone(), serde_json::Value::String((*r).to_string())))
+        .collect();
+    Ok(serde_json::json!({
+        "checked": pending_before,
+        "expiredDiffIds": expired_ids,
+        "reasons": reasons,
+    }))
 }
 
 /**
@@ -1086,17 +1458,34 @@ pub(crate) fn route_list_diff_details(
     }
     let ws = active_ws(state)?;
     let conn = lock_db(state)?;
+    query_diff_details_by_ids(&conn, &ws.workspace_id, &diff_ids)
+}
+
+fn query_diff_details_by_ids(
+    conn: &rusqlite::Connection,
+    workspace_id: &str,
+    diff_ids: &[String],
+) -> Result<serde_json::Value, IpcError> {
+    if diff_ids.is_empty() {
+        return Ok(serde_json::Value::Array(Vec::new()));
+    }
     let placeholders = (0..diff_ids.len())
         .map(|_| "?")
         .collect::<Vec<_>>()
         .join(",");
+    // D3：优先联查现代 `pptx_review_ops`（`doc/pptx_agent.rs` 唯一生产真源），
+    // 仅在历史/兼容测试行上回退读取已退役的 `pptx_review_operations`。
     let sql = format!(
         "SELECT d.diff_id, d.workspace_id, d.rel_path, d.status, d.effect_status, d.terminal_reason, d.created_at, \
                 d.proposal_batch_id, d.group_index, d.group_count, \
                 p.before_snapshot, CASE WHEN lower(d.rel_path) NOT LIKE '%.pptx' THEN p.after_content END, p.style_ops, \
-                EXISTS(SELECT 1 FROM task_preview_checkpoints c WHERE c.diff_id=d.diff_id AND c.status IN ('awaiting_ack','acknowledged')) AS preview_checkpoint_required, o.operation_json, o.source_diff_id, \
-                (SELECT n.diff_id FROM pptx_review_operations n WHERE n.source_diff_id=d.diff_id) \
+                EXISTS(SELECT 1 FROM task_preview_checkpoints c WHERE c.diff_id=d.diff_id AND c.status IN ('awaiting_ack','acknowledged')) AS preview_checkpoint_required, \
+                COALESCE(r.ops_json, o.operation_json), \
+                COALESCE(r.source_diff_id, o.source_diff_id), \
+                COALESCE((SELECT nr.diff_id FROM pptx_review_ops nr WHERE nr.source_diff_id=d.diff_id LIMIT 1), \
+                         (SELECT n.diff_id FROM pptx_review_operations n WHERE n.source_diff_id=d.diff_id LIMIT 1)) \
          FROM pending_diffs d LEFT JOIN diff_payloads p ON p.payload_ref = d.payload_ref \
+         LEFT JOIN pptx_review_ops r ON r.diff_id=d.diff_id \
          LEFT JOIN pptx_review_operations o ON o.diff_id=d.diff_id WHERE d.workspace_id = ? AND d.diff_id IN ({placeholders}) \
          ORDER BY d.created_at ASC"
     );
@@ -1104,8 +1493,8 @@ pub(crate) fn route_list_diff_details(
         .prepare(&sql)
         .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
     let mut bind_values: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(diff_ids.len() + 1);
-    bind_values.push(&ws.workspace_id);
-    for id in &diff_ids {
+    bind_values.push(&workspace_id);
+    for id in diff_ids {
         bind_values.push(id);
     }
     let rows = stmt
@@ -1208,10 +1597,16 @@ pub(crate) fn route_list_diff_details(
                     .join("\n")
             });
             let default_pptx_anchor = pptx_operation.as_ref().map(|op| {
+                // DIFF-P1-05：兼容 PptxOperation 真实字段 page(1-based)/id 与通用 slide_index/shape_id
                 let slide_index = op
                     .get("slide_index")
                     .or_else(|| op.get("slideIndex"))
                     .and_then(serde_json::Value::as_u64)
+                    .or_else(|| {
+                        op.get("page")
+                            .and_then(serde_json::Value::as_u64)
+                            .map(|p| p.saturating_sub(1))
+                    })
                     .unwrap_or(0);
                 let slide_id = op
                     .get("slide_id")
@@ -1221,6 +1616,7 @@ pub(crate) fn route_list_diff_details(
                     .get("shape_id")
                     .or_else(|| op.get("shapeId"))
                     .or_else(|| op.get("target_shape_id"))
+                    .or_else(|| op.get("id"))
                     .and_then(serde_json::Value::as_str);
                 serde_json::json!({
                     "kind": "pptx_shape",
@@ -1234,6 +1630,67 @@ pub(crate) fn route_list_diff_details(
             } else {
                 serde_json::Value::Null
             };
+            let resolved_patch_kind = projection_meta
+                .as_ref()
+                .and_then(|meta| meta.get("patchKind"))
+                .and_then(|v| v.as_str())
+                .unwrap_or(if pptx_operation.is_some() {
+                    "pptx_operation"
+                } else if block_ops.is_some() {
+                    "block_ops"
+                } else if table_ops.is_some() {
+                    "table_ops"
+                } else if image_ops.is_some() {
+                    "image_ops"
+                } else if ude_batch.is_some() {
+                    "ude_batch"
+                } else if style_ops_payload.is_some() {
+                    "style_ops"
+                } else {
+                    "replace_document"
+                });
+            let resolved_host_kind = projection_meta
+                .as_ref()
+                .and_then(|meta| meta.get("hostKind"))
+                .cloned()
+                .unwrap_or(default_host_kind);
+            let is_html_full_doc = resolved_host_kind.as_str() == Some("html_canvas")
+                && resolved_patch_kind == "replace_document";
+            let resolved_before_text = if is_html_full_doc {
+                crate::de::normalize_diff_summary_text(&before_snapshot.clone().unwrap_or_default())
+            } else {
+                projection_meta
+                    .as_ref()
+                    .and_then(|meta| meta.get("beforeText"))
+                    .and_then(|v| v.as_str())
+                    .map(crate::de::normalize_diff_summary_text)
+                    .unwrap_or_else(|| {
+                        crate::de::normalize_diff_summary_text(
+                            &summary("old")
+                                .or(block_before_text)
+                                .unwrap_or_else(|| before_snapshot.unwrap_or_default()),
+                        )
+                    })
+            };
+            let resolved_after_text = if is_html_full_doc && !after_text.is_empty() {
+                crate::de::normalize_diff_summary_text(&after_text)
+            } else {
+                projection_meta
+                    .as_ref()
+                    .and_then(|meta| meta.get("afterText"))
+                    .and_then(|v| v.as_str())
+                    .map(crate::de::normalize_diff_summary_text)
+                    .unwrap_or_else(|| {
+                        crate::de::normalize_diff_summary_text(
+                            &summary("new").or(block_after_text).unwrap_or(after_text),
+                        )
+                    })
+            };
+            let superseded_by_diff_id = terminal_reason
+                .as_deref()
+                .and_then(|r| r.strip_prefix("superseded_by_diff:"))
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
             Ok(serde_json::json!({
                 "diff_id": diff_id,
                 "target": {
@@ -1244,6 +1701,7 @@ pub(crate) fn route_list_diff_details(
                 "status": status,
                 "effect_status": effect_status,
                 "terminal_reason": terminal_reason,
+                "superseded_by_diff_id": superseded_by_diff_id,
                 "source_diff_id": source_diff_id,
                 "successor_diff_id": successor_diff_id,
                 "pptx_operation": pptx_operation,
@@ -1253,47 +1711,13 @@ pub(crate) fn route_list_diff_details(
                     "proposal_batch_id": proposal_batch_id,
                     "group_index": group_index,
                     "group_count": group_count,
-                    "patch_kind": projection_meta.as_ref().and_then(|meta| meta.get("patchKind")).cloned().unwrap_or_else(|| serde_json::json!(if pptx_operation.is_some() {
-                        "pptx_operation"
-                    } else if block_ops.is_some() {
-                        "block_ops"
-                    } else if table_ops.is_some() {
-                        "table_ops"
-                    } else if image_ops.is_some() {
-                        "image_ops"
-                    } else if ude_batch.is_some() {
-                        "ude_batch"
-                    } else if style_ops_payload.is_some() {
-                        "style_ops"
-                    } else {
-                        "replace_document"
-                    })),
+                    "patch_kind": resolved_patch_kind,
                     "block_id": projection_meta.as_ref().and_then(|meta| meta.get("blockId")).cloned().unwrap_or_else(|| serde_json::json!(block_id)),
-                    "host_kind": projection_meta.as_ref().and_then(|meta| meta.get("hostKind")).cloned().unwrap_or(default_host_kind),
+                    "host_kind": resolved_host_kind,
                     "anchor": projection_meta.as_ref().and_then(|meta| meta.get("anchor")).cloned().unwrap_or_else(|| default_pptx_anchor.unwrap_or(serde_json::Value::Null)),
                     "block_index": projection_meta.as_ref().and_then(|meta| meta.get("blockIndex")).cloned(),
-                    "before_text": projection_meta
-                        .as_ref()
-                        .and_then(|meta| meta.get("beforeText"))
-                        .and_then(|v| v.as_str())
-                        .map(crate::de::normalize_diff_summary_text)
-                        .unwrap_or_else(|| {
-                            crate::de::normalize_diff_summary_text(
-                                &summary("old")
-                                    .or(block_before_text)
-                                    .unwrap_or_else(|| before_snapshot.unwrap_or_default()),
-                            )
-                        }),
-                    "after_text": projection_meta
-                        .as_ref()
-                        .and_then(|meta| meta.get("afterText"))
-                        .and_then(|v| v.as_str())
-                        .map(crate::de::normalize_diff_summary_text)
-                        .unwrap_or_else(|| {
-                            crate::de::normalize_diff_summary_text(
-                                &summary("new").or(block_after_text).unwrap_or(after_text),
-                            )
-                        }),
+                    "before_text": resolved_before_text,
+                    "after_text": resolved_after_text,
                     "location_label": projection_meta.as_ref().and_then(|meta| meta.get("locationLabel")).cloned().unwrap_or_else(|| serde_json::json!("历史修改建议")),
                     "draft_mode": projection_meta.as_ref().and_then(|meta| meta.get("draftMode")).cloned().unwrap_or_else(|| serde_json::json!("background")),
                     "snapshot_source": projection_meta.as_ref().and_then(|meta| meta.get("snapshotSource")).cloned().unwrap_or_else(|| serde_json::json!("disk_snapshot")),
@@ -1325,22 +1749,28 @@ pub(crate) fn route_xlsx_list_proposals(
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
     let ws = active_ws(state)?;
     let list = crate::de::xlsx_diff::list_xlsx_proposals(&ws.workspace_id, &rel_path)?;
+    if let Ok(conn) = lock_db(state) {
+        crate::de::xlsx_diff::sync_xlsx_proposals_to_db(&conn, &list);
+    }
     Ok(serde_json::json!({ "proposals": list }))
 }
 
-/// 路由 `de.xlsx_pending_proposal_counts`：全工作区待裁决工作簿提案计数（侧边栏徽标）。
+/// 路由 `de.xlsx_pending_proposal_counts`：当前活动工作区待裁决工作簿提案计数（侧边栏徽标）。
 pub(crate) fn route_xlsx_pending_proposal_counts(
     _request: &CommandRequest,
-    _state: &AppState,
+    state: &AppState,
 ) -> Result<serde_json::Value, IpcError> {
-    let counts = crate::de::xlsx_diff::pending_xlsx_proposal_counts();
+    let ws = active_ws(state)?;
+    let counts = crate::de::xlsx_diff::pending_xlsx_proposal_counts(&ws.workspace_id);
     Ok(serde_json::json!({ "counts": counts }))
 }
 
-/// 路由 `de.xlsx_accept_proposal`：显式接受工作簿提案进入会话（仍等待保存落盘，BR-DE-DATA-004）。
-pub(crate) fn route_xlsx_accept_proposal(
+/// 路由 `de.xlsx_accept_proposal`：显式接受工作簿提案进入会话（仍等待保存落盘，BR-DE-DATA-004），
+/// 并同步 SQLite `pending_diffs` 与广播 `SM-DE-01 Accepted`（D2 / A-SYS-I-P-05）。
+pub(crate) fn route_xlsx_accept_proposal<R: tauri::Runtime>(
     request: &CommandRequest,
     state: &AppState,
+    app: &tauri::AppHandle<R>,
 ) -> Result<serde_json::Value, IpcError> {
     let plan_id = str_param(request, "planId", "DE_XLSX_PLAN_ID_REQUIRED")?;
     let ws = active_ws(state)?;
@@ -1349,19 +1779,46 @@ pub(crate) fn route_xlsx_accept_proposal(
         &ws.workspace_id,
         &plan_id,
     )?;
+    if let Ok(conn) = lock_db(state) {
+        let _ = crate::de::xlsx_diff::sync_xlsx_proposal_status_to_db(&conn, &res.proposal);
+        if let Ok(all) = crate::de::xlsx_diff::list_xlsx_proposals(&ws.workspace_id, &res.proposal.rel_path) {
+            crate::de::xlsx_diff::sync_xlsx_proposals_to_db(&conn, &all);
+            for sibling in &all {
+                if sibling.plan_id != plan_id && sibling.state == crate::de::xlsx_diff::XlsxProposalState::Expired {
+                    sm_events::emit_sm_state(
+                        app,
+                        sm_events::SmStatePayload::new("SM-DE-01", &sibling.plan_id, "Expired", true),
+                    );
+                }
+            }
+        }
+    }
+    sm_events::emit_sm_state(
+        app,
+        sm_events::SmStatePayload::new("SM-DE-01", &plan_id, "Accepted", true),
+    );
     serde_json::to_value(res).map_err(|e| {
         IpcError::new("DE_XLSX_SERIALIZE_FAILED", &format!("序列化接受结果失败: {e}"), false, false)
     })
 }
 
-/// 路由 `de.xlsx_reject_proposal`：拒绝工作簿提案，仅移除提案层并保留手工输入（BR-DE-DATA-004）。
-pub(crate) fn route_xlsx_reject_proposal(
+/// 路由 `de.xlsx_reject_proposal`：拒绝工作簿提案，仅移除提案层并保留手工输入（BR-DE-DATA-004），
+/// 并同步 SQLite `pending_diffs` 与广播 `SM-DE-01 Rejected`。
+pub(crate) fn route_xlsx_reject_proposal<R: tauri::Runtime>(
     request: &CommandRequest,
     state: &AppState,
+    app: &tauri::AppHandle<R>,
 ) -> Result<serde_json::Value, IpcError> {
     let plan_id = str_param(request, "planId", "DE_XLSX_PLAN_ID_REQUIRED")?;
     let ws = active_ws(state)?;
     let res = crate::de::xlsx_diff::reject_xlsx_proposal(&ws.workspace_id, &plan_id)?;
+    if let Ok(conn) = lock_db(state) {
+        let _ = crate::de::xlsx_diff::sync_xlsx_proposal_status_to_db(&conn, &res.proposal);
+    }
+    sm_events::emit_sm_state(
+        app,
+        sm_events::SmStatePayload::new("SM-DE-01", &plan_id, "Rejected", true),
+    );
     serde_json::to_value(res).map_err(|e| {
         IpcError::new("DE_XLSX_SERIALIZE_FAILED", &format!("序列化拒绝结果失败: {e}"), false, false)
     })
@@ -1691,5 +2148,404 @@ mod image_diff_history_tests {
         assert_eq!(std::fs::read(&abs).unwrap(), b"a+b");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-DE-DATA-001, BR-DE-DATA-002, BR-DE-STATE-001
+    #[test]
+    fn list_diffs_by_status_returns_full_projection_html_truth_and_superseded_link() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws-f4','/tmp/ws-f4',1,0)",
+            [],
+        )
+        .unwrap();
+        let state = AppState {
+            db: std::sync::Arc::new(Mutex::new(conn)),
+            registry: build_registry(),
+            assist_terminals: std::sync::Arc::new(Mutex::new(HashMap::new())),
+            active_agent_turns: Arc::new(Mutex::new(HashMap::new())),
+        };
+        let full_html = format!("<html><body><p>{}</p></body></html>", "A".repeat(3200));
+        let truncated_snippet = "<html><body><p>AA<!-- truncated (3200 chars) -->";
+        {
+            let conn = lock_db(&state).unwrap();
+            let html_ops = serde_json::json!({
+                "kind": "replace_document",
+                "payloadVersion": 2,
+                "_projection": {
+                    "patchKind": "replace_document",
+                    "hostKind": "html_canvas",
+                    "beforeSummary": "<html><body><p>old</p></body></html>",
+                    "afterSummary": truncated_snippet,
+                    "afterText": truncated_snippet,
+                    "locationLabel": "HTML-UDE 原子修改（1 项操作）",
+                    "draftMode": "current_editor",
+                }
+            });
+            let html_payload = crate::de::generate::DiffPayload {
+                target: crate::types::DocRef {
+                    workspace_id: "ws-f4".into(),
+                    doc_type: "html".into(),
+                    rel_path: "deck.html".into(),
+                },
+                after_content: full_html.as_bytes().to_vec(),
+                before_snapshot: Some("<html><body><p>old</p></body></html>".into()),
+                is_new_doc: false,
+                style_ops: Some(html_ops.to_string()),
+            };
+            crate::de::store::persist_payload(&conn, "pl_html", &html_payload).unwrap();
+            let pending_html = crate::types::PendingDiff {
+                diff_id: "d-html-full".into(),
+                proposal_batch_id: "batch-html".into(),
+                group_index: 1,
+                group_count: 1,
+                target: html_payload.target.clone(),
+                origin_module: "AG".into(),
+                status: crate::types::DiffStatus::Pending,
+                payload_ref: "pl_html".into(),
+                created_at: 10,
+            };
+            workspace::diff_apply::persist_diff(&conn, &pending_html).unwrap();
+
+            // 已被合并覆盖的历史卡
+            let old_payload = crate::de::generate::DiffPayload {
+                target: crate::types::DocRef {
+                    workspace_id: "ws-f4".into(),
+                    doc_type: "docx".into(),
+                    rel_path: "Q3.draft.docx".into(),
+                },
+                after_content: b"v1".to_vec(),
+                before_snapshot: Some("v0".into()),
+                is_new_doc: false,
+                style_ops: None,
+            };
+            crate::de::store::persist_payload(&conn, "pl_old", &old_payload).unwrap();
+            let old_diff = crate::types::PendingDiff {
+                diff_id: "d-old-sup".into(),
+                proposal_batch_id: "batch-old".into(),
+                group_index: 1,
+                group_count: 1,
+                target: old_payload.target.clone(),
+                origin_module: "AG".into(),
+                status: crate::types::DiffStatus::Pending,
+                payload_ref: "pl_old".into(),
+                created_at: 11,
+            };
+            workspace::diff_apply::persist_diff(&conn, &old_diff).unwrap();
+            workspace::diff_apply::discard_diff(
+                &conn,
+                "d-old-sup",
+                "expired",
+                Some("superseded_by_diff:d-new-sup"),
+            )
+            .unwrap();
+        }
+
+        // DIFF-P0-05 + DIFF-P0-01：按 status="pending" 查询必须返回 projection，且 html_canvas 返回完整 after_content
+        let pending_list = route_list_diffs(
+            &request("de.list_diffs", serde_json::json!({ "status": "pending" })),
+            &state,
+        )
+        .unwrap();
+        let arr = pending_list.as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["diff_id"], "d-html-full");
+        assert_eq!(arr[0]["projection"]["proposal_batch_id"], "batch-html");
+        assert_eq!(arr[0]["projection"]["after_text"], full_html);
+
+        // DIFF-P1-13：superseded_by_diff:<id> 还原为 superseded_by_diff_id
+        let sup_details = route_list_diff_details(
+            &request("de.list_diffs", serde_json::json!({ "diffIds": ["d-old-sup"] })),
+            &state,
+        )
+        .unwrap();
+        assert_eq!(sup_details[0]["terminal_reason"], "superseded_by_diff:d-new-sup");
+        assert_eq!(sup_details[0]["superseded_by_diff_id"], "d-new-sup");
+    }
+
+    #[test]
+    fn route_generate_diff_persists_payload_and_pending_row_atomically() {
+        let dir = std::env::temp_dir().join(format!("binder_de_gen_tx_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES (?1, ?2, 1, 1)",
+            ("ws-gen-tx", dir.to_string_lossy().as_ref()),
+        )
+        .unwrap();
+        let state = AppState {
+            db: std::sync::Arc::new(Mutex::new(conn)),
+            registry: build_registry(),
+            assist_terminals: std::sync::Arc::new(Mutex::new(HashMap::new())),
+            active_agent_turns: Arc::new(Mutex::new(HashMap::new())),
+        };
+
+        let created = route_generate_diff(
+            &request(
+                "de.generate_diff",
+                serde_json::json!({
+                    "relPath": "notes/tx.txt",
+                    "afterContent": "after text",
+                    "beforeSnapshot": "before text",
+                }),
+            ),
+            &state,
+        )
+        .unwrap();
+        let diff_id = created["diff_id"].as_str().unwrap().to_string();
+        assert_eq!(created["status"], "pending");
+
+        let conn = state.db.lock().unwrap();
+        let stored = crate::de::store::load_payload_for_diff(&conn, &diff_id).unwrap();
+        assert_eq!(stored.rel_path, "notes/tx.txt");
+        assert_eq!(stored.after_content, b"after text");
+        assert_eq!(stored.before_snapshot.as_deref(), Some("before text"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-DE-STATE-002
+    #[test]
+    fn event_driven_expiry_expires_drifted_background_diff_conservatively() {
+        let dir = std::env::temp_dir().join(format!("binder_de_d4_ev_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file_a = dir.join("bg_drifted.txt");
+        let file_b = dir.join("editor_draft.txt");
+        std::fs::write(&file_a, b"v1").unwrap();
+        std::fs::write(&file_b, b"v1").unwrap();
+        let h_v1 = workspace::save::content_hash(b"v1").to_string();
+
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES (?1, ?2, 1, 1)",
+            ("ws-d4", dir.to_string_lossy().as_ref()),
+        )
+        .unwrap();
+
+        // 1) 纯后台 diff（随后文件被外部改写为 v2 → 应过期）
+        let p_bg = crate::de::generate::DiffPayload {
+            target: crate::types::DocRef {
+                workspace_id: "ws-d4".into(),
+                doc_type: "txt".into(),
+                rel_path: "bg_drifted.txt".into(),
+            },
+            after_content: b"ai".to_vec(),
+            before_snapshot: Some("v1".into()),
+            is_new_doc: false,
+            style_ops: None,
+        };
+        crate::de::store::persist_payload(&conn, "pl_bg_d4", &p_bg).unwrap();
+        conn.execute(
+            "UPDATE diff_payloads SET base_disk_hash=?1 WHERE payload_ref='pl_bg_d4'",
+            [&h_v1],
+        )
+        .unwrap();
+        workspace::diff_apply::persist_diff(
+            &conn,
+            &crate::types::PendingDiff {
+                diff_id: "d-bg-drifted".into(),
+                proposal_batch_id: "b1".into(),
+                group_index: 1,
+                group_count: 1,
+                target: p_bg.target.clone(),
+                origin_module: "AG".into(),
+                status: crate::types::DiffStatus::Pending,
+                payload_ref: "pl_bg_d4".into(),
+                created_at: 100,
+            },
+        )
+        .unwrap();
+
+        // 2) 缺失文件（检测不可得 → 保守保持 Pending）
+        let p_miss = crate::de::generate::DiffPayload {
+            target: crate::types::DocRef {
+                workspace_id: "ws-d4".into(),
+                doc_type: "txt".into(),
+                rel_path: "missing.txt".into(),
+            },
+            after_content: b"ai".to_vec(),
+            before_snapshot: Some("v1".into()),
+            is_new_doc: false,
+            style_ops: None,
+        };
+        crate::de::store::persist_payload(&conn, "pl_miss_d4", &p_miss).unwrap();
+        conn.execute(
+            "UPDATE diff_payloads SET base_disk_hash=?1 WHERE payload_ref='pl_miss_d4'",
+            [&h_v1],
+        )
+        .unwrap();
+        workspace::diff_apply::persist_diff(
+            &conn,
+            &crate::types::PendingDiff {
+                diff_id: "d-bg-missing".into(),
+                proposal_batch_id: "b2".into(),
+                group_index: 1,
+                group_count: 1,
+                target: p_miss.target.clone(),
+                origin_module: "AG".into(),
+                status: crate::types::DiffStatus::Pending,
+                payload_ref: "pl_miss_d4".into(),
+                created_at: 100,
+            },
+        )
+        .unwrap();
+
+        // 3) 活跃编辑器草稿（draftMode=current_editor → 不受磁盘检查误杀）
+        let p_ed = crate::de::generate::DiffPayload {
+            target: crate::types::DocRef {
+                workspace_id: "ws-d4".into(),
+                doc_type: "txt".into(),
+                rel_path: "editor_draft.txt".into(),
+            },
+            after_content: b"ai".to_vec(),
+            before_snapshot: Some("v1".into()),
+            is_new_doc: false,
+            style_ops: Some(
+                serde_json::json!({ "_projection": { "draftMode": "current_editor" } }).to_string(),
+            ),
+        };
+        crate::de::store::persist_payload(&conn, "pl_ed_d4", &p_ed).unwrap();
+        conn.execute(
+            "UPDATE diff_payloads SET base_disk_hash=?1 WHERE payload_ref='pl_ed_d4'",
+            [&h_v1],
+        )
+        .unwrap();
+        workspace::diff_apply::persist_diff(
+            &conn,
+            &crate::types::PendingDiff {
+                diff_id: "d-editor-draft".into(),
+                proposal_batch_id: "b3".into(),
+                group_index: 1,
+                group_count: 1,
+                target: p_ed.target.clone(),
+                origin_module: "AG".into(),
+                status: crate::types::DiffStatus::Pending,
+                payload_ref: "pl_ed_d4".into(),
+                created_at: 100,
+            },
+        )
+        .unwrap();
+
+        // 外部改写两个文件为 v2
+        std::fs::write(&file_a, b"v2").unwrap();
+        std::fs::write(&file_b, b"v2").unwrap();
+
+        let expired = sweep_background_expiry_on_event(&conn, "ws-d4", &dir, None, None).unwrap();
+        assert_eq!(expired, vec![("d-bg-drifted".to_string(), "external_file_changed")]);
+        assert_eq!(
+            workspace::diff_apply::current_status(&conn, "d-bg-drifted").unwrap(),
+            crate::types::DiffStatus::Expired
+        );
+        assert_eq!(
+            workspace::diff_apply::current_status(&conn, "d-bg-missing").unwrap(),
+            crate::types::DiffStatus::Pending
+        );
+        assert_eq!(
+            workspace::diff_apply::current_status(&conn, "d-editor-draft").unwrap(),
+            crate::types::DiffStatus::Pending
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-DE-STATE-001
+    #[test]
+    fn resolve_diff_trace_context_backfills_turn_and_session_from_proposal_batch_and_payload() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws-f7','/tmp/ws-f7',1,1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO agent_sessions (session_id, workspace_id, title, mode, archived, open_index, is_active, created_at, updated_at) VALUES ('sess-f7','ws-f7','t','edit',0,0,1,1,1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO agent_turns (turn_id, workspace_id, session_id, status, created_at, updated_at, payload_ref) VALUES ('turn-f7-batch','ws-f7','sess-f7','completed',1,1,'')",
+            [],
+        )
+        .unwrap();
+
+        // 1) 来自 proposal_batches.turn_id + agent_turns.session_id
+        let batch = crate::types::ProposalBatch {
+            proposal_batch_id: "batch-f7".into(),
+            workspace_id: "ws-f7".into(),
+            turn_id: Some("turn-f7-batch".into()),
+            tool_call_id: Some("call-1".into()),
+            grouping_version: 1,
+            created_at: 1,
+        };
+        let payload = crate::de::generate::DiffPayload {
+            target: crate::types::DocRef {
+                workspace_id: "ws-f7".into(),
+                doc_type: "docx".into(),
+                rel_path: "a.docx".into(),
+            },
+            after_content: b"after".to_vec(),
+            before_snapshot: Some("before".into()),
+            is_new_doc: false,
+            style_ops: None,
+        };
+        let pending = crate::types::PendingDiff {
+            diff_id: "d-f7-batch".into(),
+            proposal_batch_id: "batch-f7".into(),
+            group_index: 1,
+            group_count: 1,
+            target: payload.target.clone(),
+            origin_module: "AG".into(),
+            status: crate::types::DiffStatus::Pending,
+            payload_ref: "pl_f7_batch".into(),
+            created_at: 1,
+        };
+        crate::de::store::persist_proposal_batch(&conn, &batch, &[("pl_f7_batch".into(), payload, pending)]).unwrap();
+        assert_eq!(
+            resolve_diff_trace_context(&conn, "d-f7-batch"),
+            (Some("turn-f7-batch".into()), Some("sess-f7".into()), "proposal_batches")
+        );
+
+        // 2) 回退到 diff_payloads.style_ops._projection.turnId
+        let p2 = crate::de::generate::DiffPayload {
+            target: crate::types::DocRef {
+                workspace_id: "ws-f7".into(),
+                doc_type: "txt".into(),
+                rel_path: "b.txt".into(),
+            },
+            after_content: b"after".to_vec(),
+            before_snapshot: Some("before".into()),
+            is_new_doc: false,
+            style_ops: Some(serde_json::json!({ "_projection": { "turnId": "turn-f7-payload" } }).to_string()),
+        };
+        crate::de::store::persist_payload(&conn, "pl_f7_payload", &p2).unwrap();
+        workspace::diff_apply::persist_diff(
+            &conn,
+            &crate::types::PendingDiff {
+                diff_id: "d-f7-payload".into(),
+                proposal_batch_id: "no-batch-row".into(),
+                group_index: 1,
+                group_count: 1,
+                target: p2.target.clone(),
+                origin_module: "AG".into(),
+                status: crate::types::DiffStatus::Pending,
+                payload_ref: "pl_f7_payload".into(),
+                created_at: 2,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            resolve_diff_trace_context(&conn, "d-f7-payload"),
+            (Some("turn-f7-payload".into()), None, "diff_payloads")
+        );
+
+        // 3) 均无来源时诚实返回 (None, None, "none")
+        assert_eq!(
+            resolve_diff_trace_context(&conn, "d-f7-nonexistent"),
+            (None, None, "none")
+        );
     }
 }

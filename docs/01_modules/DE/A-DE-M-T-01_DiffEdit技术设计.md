@@ -153,14 +153,18 @@ AgentSession 的 Proposal（含无归属旧记录）不进入该事实集；投�
 | style_ops | 样式操作序列（StyleOp，A-ED-M-T-01 §5.1；2026-07-03 裁定 D-3 新增，可空） | 回合产出的样式修改载体，与 after_content 并存或独立 |
 | table_ops | 表格操作载荷（TableOperation + before/after TableSnapshot，可空） | BDocx 表格语义修改载体；不得退化为原始 HTML 替换 |
 | image_ops | 图片操作载荷（ImageOperation + 项目来源/锚 + before/after ImageSnapshot，可空） | BDocx 图片语义修改载体；不得退化为原始 HTML 替换 |
-| snapshot_source | 生成基线来源 | active_editor / active_editor_session / open_editor_session / disk_snapshot；已打开文档不得为 disk_snapshot |
+| ude_batch | DOCX UDE 复合操作载荷（operations + affectedBlockIds + affectedDomains，可空） | 承接 `docx_edit` 多域原子批次（正文块、行内样式、页眉页脚、页面设置等）；纯样式/非正文域变更须产出可读样式摘要，禁止 `beforeSummary === afterSummary` |
+| host_kind / anchor | 宿主类型（`rich_doc/plain_text/html_canvas/sheet/pptx`）与结构化 `DiffAnchor`（可空，缺省派生） | 供 `DiffCore` 多宿主定位、重叠键计算与 `GreenReview` 映射复用 |
+| snapshot_source | 生成基线来源 | active_editor / active_editor_session / open_editor_session / headless_editor_session / disk_snapshot；已打开文档不得为 disk_snapshot |
 | base_session_version | 生成时 ED session 版本 | `snapshot_source=active_editor/active_editor_session/open_editor_session` 时必填；同文档同批卡完全相同 |
 | base_content_hash | 生成时内容哈希 | `snapshot_source=active_editor/active_editor_session/open_editor_session` 时必填；同文档同批卡完全相同，用于前向批预检而非批内逐卡裁决 |
 | origin | 来源元数据（origin_module、回合标识、tool_call_id） | 可溯源到 AgentTurn 与模型提案 |
 
 实现约定：为兼容后台 `de.accept_diff` 的统一落盘路径，纯样式 diff 的 `after_content` 可在运行时写入
-目标基准内容（即文本内容不变），样式语义由 `style_ops` 承载；审阅 UI 以 `style_ops` 重建样式摘要，
-当前编辑器草稿路径以 `style_ops` 应用真实样式。
+目标基准内容（即文本内容不变），样式语义由 `style_ops` 或 `ude_batch` 承载；审阅 UI 以结构化操作序列重建
+可读样式摘要（禁止 `beforeSummary === afterSummary`），空文档建档初始内容的 `beforeSummary` 必须归一化为
+空文档语义（严禁透出原始 ProseMirror JSON）；`html_canvas` 的 `replace_document` 必须在 `diff_payloads`
+持久化完整修改前后源码，截断摘要仅用于界面展示。当前编辑器草稿路径以 `style_ops`/`ude_batch` 应用真实样式。
 
 运行时视图投影约定：AG 的 `propose_edit` 必须在 `DiffProposed` 前通过 `ToolResult` 返回
 `DiffProjection`，字段包括 `{diff_id, proposal_batch_id, group_index, group_count, rel_path, patch_kind, block_id?, block_index?, before_text,
@@ -284,7 +288,10 @@ assistant 消息后方，不得把多轮修改统一沉底为会话级全局列�
 LogicalState，但仍保留接受/拒绝；这些操作只能裁决卡片，不得二次应用内容。预览失败、基准推进或超时后
 才显示失效/错误原因并禁用裁决。
 同一 ProposalBatch 的卡片应保留批次身份与 `group_index/group_count`，但每张卡都有独立操作与终态；
-批量裁决条是全局操作控件，其动作必须展开为多个逐卡命令。侧栏/内联整体布局仍属 DE-04 剩余 UI 债务。
+批量裁决条是全局操作控件，其动作必须展开为多个逐卡命令。因后序重叠修改覆盖而失效的前序卡片以
+`superseded_by_diff` 区分呈现（徽标「已合并覆盖」、说明「已被后续修改合并覆盖，无需单独裁决」、提供
+「查看后续修改」跳转入口并隐藏「重新生成」），不得误报“原文已被手动编辑”。纯样式或页眉页脚等非正文域
+`ude_batch` 卡片在紧凑态直接展示分类样式摘要标签，展开后逐项列明操作明细。侧栏/内联整体布局仍属 DE-04 剩余 UI 债务。
 
 ### §8.2 WorkspaceOperation 与 CreateDocumentBundle 边界（2026-08-21）
 
@@ -419,6 +426,10 @@ DiffCard 对插入须显示来源相对路径、目标 Block 前/后、alt、受
 固定为缩放→对齐→移动；删除必须独占。项目源文件始终不属于 Diff 删除效果。未应用或已过期的错误卡
 不得以接受动作伪装“重试”并覆盖首要根因；只有已应用但持久化失败的卡才可重试持久化。
 
+### §9.3 `DiffCore` 多宿主协同与语义摘要边界（2026-12-06）
+
+前端 `src/diffCore/` 作为多宿主协同层（`DiffHostAdapter`、`DiffAnchor`、`DiffPreviewCoordinator`、`DiffAwareness`、`udeSummary`），统一承接 `rich_doc`、`plain_text`、`html_canvas`、`sheet`、`pptx` 的锚点派生、宿主定位、重叠键计算、LIFO 整篇回滚守卫、纯样式摘要可视化以及向 Agent 暴露的 `pendingDiffs / supersededDiffs` 事实投影。`DiffCore` 不持有独立裁决状态机，全部生命周期真值仍归后端 `SM-DE-01` 与前端单源 `deStore`；`DiffCard` 以细粒度选择器订阅单卡关联批次与覆盖目标，避免无关卡片级联重渲染。
+
 ## §10 测试与验收
 
 - **生成、分组与锚**（BR-DE-DATA-001，REQ-DE-001 验收）：同块多操作、单块、一组相邻不可分块、相邻可独立块、
@@ -452,7 +463,7 @@ DiffCard 对插入须显示来源相对路径、目标 Block 前/后、alt、受
   §2/§8.1 闭合；侧栏/内联整体布局仍属后续产品体验，不影响当前分组与终态。
 - **非激活/迁移预览的视觉债务**：必须保留用户裁决入口并防止二次内容应用；DiffCard 视觉仍可能只有绿增
   预览、缺少完整红删效果。后续需要补完整红删/绿增对比和 DiffCard 失效态视觉，不得借此禁用接受/拒绝。
-- **超时时长与检测触发时机**（DE-03 数值部分）：判定条件已锁，数值与触发时机延实现期标定。
+- **事件驱动过期机制（D4 拍板，DE-03 闭合）**：取消后台轮询定时器；纯后台 `PendingDiff` 的外部变更与过期校验由事件驱动（后台落盘完成、`de.list_diffs(status=pending)` 读取时与 `de.check_expiry` 事件入口按需执行），检测不可得保守保持 `Pending`（`BR-DE-STATE-002`）。
 - **分组启发式调优**：§2 已锁唯一安全基线（默认拆分、仅相邻且显式同组/事务可校验时合并）；后续可在
   不改变该边界下优化模型对 adjudication_group 的选择，不能把调优当作恢复单卡聚合的理由。
 - **P2 CBT 构建产物**：不属于 Agent 1.0 当前链路；未来 Profile 若启用，必须显式复用或扩展本文协议并重新验证。
@@ -463,11 +474,11 @@ DiffCard 对插入须显示来源相对路径、目标 Block 前/后、alt、受
 1. 规则、术语、链路或映射变化后运行 `npm run governance:generate`，不得人工修改 ADUS 自动生成区。
 2. A-DE-M-S-01 是逐卡状态机真源，A-DE-I-P-01 是接口真源；分组字段变化须同步 SYS 共享结构和 WS 批次持久化。
 3. 实现与验证按同块多操作、单块、相邻不可分、相邻可独立、不连续和跨文档样本覆盖 1/N 分组及独立终态。
-4. **局部块基线、前后卡重叠即失效与局部精准回退（AG-BASELINE-CONVERGENCE-01，2026-11-13）**：
+4. **局部块基线、重叠覆盖取代与局部精准回退（AG-BASELINE-CONVERGENCE-01 + 2026-12-06 决策 D5=B 收敛）**：
    - 固守「模型返回 Diff -> 立即修改前端 `LogicalState`（受控预览直接进入 `LogicalState`）」核心铁律（`BR-CORE-STATE-001`），不引入影子层；
-   - **块级局部基线（Block-Scoped Baseline）**：每张已预览 `pending` Diff 卡仅锚定自身目标 `blockId` 集合及对应块指纹，非重叠块的人工编辑或其他 Diff 卡操作不触发本卡失效（废除全文档 `baseSessionVersion` 一刀切误杀）；
-   - **重叠立即失效（Overlap Immediate Expiration）**：当后序 Diff 卡写入 `LogicalState`（或人工编辑）与前序 `pending` 卡的目标 `blockId` 发生重叠或破坏其局部指纹时，前序卡**立即转入 `expired` 终态**并移除过期装饰、锁死裁决按钮；
-   - **局部精准回退与 Undo 隔离**：废除 `rejectDiff` 中基于 `draftBaseContent` 的 `replace_document` 全文快照覆盖回退，以及表格/图片操作的 `tr.replace(0, doc.content.size, ...)` 全文替换，统一采用目标节点级局部替换与局部回退；所有受控预览事务强制设置 `addToHistory: false`。
+   - **块级局部基线（Block-Scoped Baseline）**：每张已预览 `pending` Diff 卡仅锚定自身目标 `blockId` / 行号 / 节点锚集合及对应局部指纹，**互不重叠块**的人工编辑或其他 `PendingDiff` 不触发本卡失效（废除全文档 `baseSessionVersion` 一刀切误杀）；
+   - **重叠覆盖即取代（Superseded by Diff，与 `A-DE-M-S-01 §2.1` 统一口径）**：当后序 `PendingDiff` 写入 `LogicalState` 且与前序 `pending` 卡目标锚点重叠（或任一方为 `replace_document`）时，前序卡立即转入 `expired` 终态，后端持久化 `terminal_reason = "superseded_by_diff:<newDiffId>"` 并记录 `de.superseded` / `diff.superseded` 结构化事件，前端立即移除旧 `GreenReview` 并以「已合并覆盖」区分展示，不静默消失、不误报“手动编辑”；若为人工编辑破坏局部指纹，则仍记为 `document_revision_advanced`；
+   - **局部精准回退与两阶段原子拒绝**：常规块级/结构化操作采用目标节点级局部替换与局部回退，多张整篇/复合叠加卡执行 LIFO 乱序守卫；`rejectDiff` 强制两阶段执行（先完成编辑器受控回滚，失败即中止不提交后端 `rejected`；后端失败或已过期时补偿恢复编辑器内容），所有受控预览事务强制设置 `addToHistory: false`。
 
 ## 标准 XLSX 工作簿
 
@@ -527,3 +538,5 @@ status: mapped
 | 2026-11-24 | PPTX 恢复 | 确认异常退出后重新提案的后端契约，保留原卡终态与新卡来源。 |
 | 2026-11-24 | GREEN-REVIEW-LIFECYCLE-01 | GreenReview 只覆盖未裁决期间；accepted/rejected/expired 成立即复位，保存不再承担装饰复位；BR-DE-STATE-001 与审阅/验收口径同步。 |
 | 2026-11-27 | v1.23 | 文档对齐同步：更新 `draft_mode` 枚举纳入 `headless_session`，同步未打开常规可编辑文档收敛至无头 `LogicalState`（`BR-CORE-STATE-001`）与纯后台格式 `base_disk_hash` 基线守卫，消除与 `A-CORE-C-T-01` / `A-SYS-I-P-01` 的口径矛盾。 |
+| 2026-12-06 | v1.26 | Diff 全栈治理与契约三收口（W0–W4）：补齐 `ude_batch`/`host_kind`/`anchor` 载荷与 `html_canvas` 完整源码真值约定、纯样式/非正文域语义摘要与空文档归一化、新增 §9.3 `DiffCore` 多宿主边界、统一 §12.4 与 `A-DE-M-S-01 §2.1` 连续重叠覆盖为 `superseded_by_diff` 因果链与两阶段原子拒绝契约。 |
+| 2026-12-06 | v1.27 | D2/D3/D4 架构拍板落地：BXlsx 按 `A-SYS-I-P-05` 统一持久化入 SQLite `pending_diffs`、接入 `deStore` 单源与保存即接受；BPptx 统一经 `SM-DE-01` 广播与 `deStore` 单源投影、`de.list_diffs` 优先联查 `pptx_review_ops`；过期扫描确立为事件驱动（`de.check_expiry` / 落盘后 / 读取时保守校验，无后台轮询定时器）。 |

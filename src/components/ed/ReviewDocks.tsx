@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Editor } from "@tiptap/core";
-import { useDeStore } from "../../store/deStore";
-import { edStore } from "../../store/edStore";
+import { resolveProposalBatchCohort, useDeStore } from "../../store/deStore";
+import { useEdStore } from "../../store/edStore";
 import { acceptDiff, rejectDiff } from "../../services/deService";
 import { locateDiff } from "../../diffCore";
 import { hashDocPassword, verifyDocPassword } from "./docEncryption";
@@ -112,10 +112,16 @@ export function ReviewCommentsDock({
 
 export function ReviewDiffDock() {
   const deSnap = useDeStore();
-  const openPath = edStore.getSnapshot().openPath;
-  const pendingDiffs = deSnap.diffs.filter(
-    (d) => (!openPath || !d.relPath || d.relPath === openPath) && (d.state === "pending" || d.state === "conflict"),
-  );
+  const openPath = useEdStore().openPath;
+  // DIFF-P1-03：响应式读取 openPath，并过滤 readonly / queued / 不完整批次卡；
+  // conflict 卡允许导航查看但不得进入批量接受。
+  const pendingDiffs = deSnap.diffs.filter((d) => {
+    if (d.readonly || d.draftPreviewState === "queued") return false;
+    if (openPath && d.relPath && d.relPath !== openPath) return false;
+    if (d.state !== "pending" && d.state !== "conflict") return false;
+    const cohort = resolveProposalBatchCohort(deSnap.diffs, d);
+    return cohort.status !== "waiting" && cohort.status !== "invalid";
+  });
   const [cursorIdx, setCursorIdx] = useState(0);
   const [busy, setBusy] = useState(false);
 
@@ -133,7 +139,7 @@ export function ReviewDiffDock() {
   };
 
   const handleAcceptOne = async () => {
-    if (!currentDiff || busy) return;
+    if (!currentDiff || currentDiff.state !== "pending" || busy) return;
     setBusy(true);
     try {
       await acceptDiff(currentDiff.diffId);
@@ -153,10 +159,12 @@ export function ReviewDiffDock() {
   };
 
   const handleBatch = async (mode: "accept" | "reject") => {
-    if (pendingDiffs.length === 0 || busy) return;
+    const targets = pendingDiffs.filter((d) => (mode === "accept" ? d.state === "pending" : true));
+    if (targets.length === 0 || busy) return;
     setBusy(true);
     try {
-      for (const d of pendingDiffs) {
+      // DIFF-P1-03：与 deService 一致采用 LIFO 倒序执行，防止触发 ED_DRAFT_ROLLBACK_OUT_OF_ORDER 或复活前序改动
+      for (const d of [...targets].reverse()) {
         if (mode === "accept") await acceptDiff(d.diffId);
         else await rejectDiff(d.diffId);
       }

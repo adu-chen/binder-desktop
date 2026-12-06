@@ -102,9 +102,10 @@ export function mapWsApplyState(s: RustDiffApplyState): DiffCardState | null {
 /** GreenReview 2 态——由 DiffCardState 派生，只覆盖尚未裁决的卡；终态不再保留装饰。 */
 export type GreenReviewState = "pending" | "applying";
 
-/** expired 5 种细分原因（参考稿 §6.1，每种引导"重新生成"而非技术报错）。 */
+/** expired 6 种细分原因（含 F4 决策 D5=B 的 superseded_by_diff 合并覆盖语义）。 */
 export type ExpiredReason =
   | "document_revision_advanced"
+  | "superseded_by_diff"
   | "block_resolve_failed"
   | "overlapping_range"
   | "external_file_changed"
@@ -122,11 +123,45 @@ export type DraftPreviewState = "queued" | "applied" | "failed";
 
 export const EXPIRED_REASON_TEXT: Record<ExpiredReason, string> = {
   document_revision_advanced: "原文已被手动编辑，建议重新生成",
+  superseded_by_diff: "已被后续修改合并覆盖，无需单独裁决",
   block_resolve_failed: "原始块已不可定位，建议重新生成",
   overlapping_range: "与已接受的修改范围重叠，建议重新生成",
   external_file_changed: "文件在磁盘上被外部修改，建议重新生成",
   apply_replace_failed: "多次重试后写入仍失败，建议重新生成",
 };
+
+const SUPERSEDED_REASON_PREFIX = "superseded_by_diff:";
+
+/** 解析后端 `terminal_reason = "superseded_by_diff:<newDiffId>"` 中的后继 Diff ID。 */
+export function parseSupersededByDiffId(terminalReason?: string | null): string | undefined {
+  if (!terminalReason || !terminalReason.startsWith(SUPERSEDED_REASON_PREFIX)) return undefined;
+  const id = terminalReason.slice(SUPERSEDED_REASON_PREFIX.length).trim();
+  return id || undefined;
+}
+
+const NON_RETRYABLE_BACKGROUND_ERROR_CODES = new Set([
+  "WS_APPLY_REPLACE_FAILED",
+  "WS_SAVE_CONFLICT",
+  "DE_BDOCX_DRAFT_REQUIRED",
+  "DE_IMAGE_OPERATION_REQUIRES_LOGICAL_STATE",
+  "DE_OPEN_DOC_REQUIRES_LOGICAL_STATE",
+]);
+
+/**
+ * 判定 error 态 DiffCard 是否允许执行持久化/落盘重试（DIFF-P2-03）：
+ * 1) 已应用到编辑器的草稿（draftApplied）在 de.accept_draft_diff 失败后允许重试；
+ * 2) 无 LogicalState 的纯后台 diff（draftMode=background）在 SM-WS-02 ApplyError 后，
+ *    后端 pending_diffs 仍为 pending，非语义/冲突类错误允许经 Retry 再次尝试落盘；
+ * 3) 编辑器预览未应用失败（draftPreviewState=failed）或非重试错误码禁止伪装为重试。
+ */
+export function canRetryDiffError(diff: DiffView | null | undefined): boolean {
+  if (!diff || diff.state !== "error") return false;
+  if (diff.draftApplied) return true;
+  if (diff.draftMode === "background" && diff.draftPreviewState !== "failed") {
+    return !NON_RETRYABLE_BACKGROUND_ERROR_CODES.has(diff.errorCode ?? "");
+  }
+  return false;
+}
 
 export interface DiffView {
   diffId: string;
@@ -152,7 +187,7 @@ export interface DiffView {
   /** 人读位置摘要（如“Block 3”或“整篇”），与 blockId 一起用于 DiffCard 定位呈现。 */
   locationLabel?: string;
   /** AgentEdit 修改类型；Editor 只允许显式 replace_document 执行整篇草稿替换。 */
-  patchKind?: "replace_block" | "block_ops" | "replace_document" | "style_ops" | "table_ops" | "image_ops" | "ude_batch" | "pptx_operation";
+  patchKind?: "replace_block" | "block_ops" | "replace_document" | "style_ops" | "table_ops" | "image_ops" | "ude_batch" | "pptx_operation" | "xlsx_ops";
   /** DiffProjection 分流路径：active 草稿 / open session 自动应用 / 未打开后台路径。 */
   draftMode?: DiffDraftMode;
   /** DiffProjection 生成基线来源。 */
@@ -213,6 +248,8 @@ export interface DiffView {
   /** 草稿已随普通保存链落盘；GreenReview 已在接受时复位，本字段只保留卡片/历史投影的落盘效果。 */
   draftSaved?: boolean;
   expiredReason?: ExpiredReason;
+  /** 若该卡因被同文档后序重叠修改覆盖而过期（superseded_by_diff），记录覆盖它的后序 Diff ID。 */
+  supersededByDiffId?: string;
   conflictWith?: string; // conflict 态：重叠的另一条 diff id
   errorCode?: string; // error 态：错误码
   timelineSeq?: number; // accepted 后的时间轴号

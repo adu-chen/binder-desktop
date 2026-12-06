@@ -28,9 +28,9 @@ DE 是「代理回合→diff→LogicalState/落盘」链的中枢：接 Agent 1.
 
 | command | 参数（语义） | 结果 | 特有错误/状态 | 归属 |
 |---|---|---|---|---|
-| `de.generate_diff` | ChangeProposal（原子操作可带 `adjudication_group`；target_blocks: DocRef+blockId、修改内容、origin: 模块/回合/tool_call、DiffProjection 基线元数据；CreateDocumentBundle 初始内容必须附 operation_id/origin=create_document_bundle） | ProposalBatch + `diffs[]`（一个或多个独立 SM-DE-01 Pending，含 group_index/group_count）+ 呈现就绪 | **anchor_lost / invalid_group**；已打开文档缺 session 基线；CreateDocumentBundle 目标 DiskState/operation 不存在或不匹配；任一组校验或持久化失败则整批零生成 | 经 `ed.locate_block`/AgentReadContext 全组校验 + 单事务 `ws.persist_diff_batch`；同文档同批结构化 projections 聚合为一次 ED 预览，随后逐卡 mount/呈现 |
-| `de.get_diff` | diff_id | PendingDiff + payload（含 before_snapshot 对比基准） | 不存在 | BR-DE-DATA-002（重启恢复可重建审阅） |
-| `de.list_diffs` | DocRef（可空 → workspace 全量） | PendingDiff 列表（按 proposal_batch_id/group_index 后接创建序） | — | 多 diff 并存呈现（BR-DE-DATA-003） |
+| `de.generate_diff` | ChangeProposal（原子操作可带 `adjudication_group`；target_blocks: DocRef+blockId、修改内容、origin: 模块/回合/tool_call、DiffProjection 基线元数据；CreateDocumentBundle 初始内容必须附 operation_id/origin=create_document_bundle） | ProposalBatch + `diffs[]`（一个或多个独立 SM-DE-01 Pending，含 group_index/group_count）+ 呈现就绪 | **anchor_lost / invalid_group**；已打开文档缺 session 基线；CreateDocumentBundle 目标 DiskState/operation 不存在或不匹配；任一组校验或持久化失败则整批零生成 | 经 `ed.locate_block`/AgentReadContext 全组校验 + 单事务原子持久化 `DiffPayload` 与 `pending_diffs`；同文档同批结构化 projections 聚合为一次 ED 预览，随后逐卡 mount/呈现 |
+| `de.get_diff` | diff_id | PendingDiff + DiffPayload（含 before_snapshot 对比基准） | 不存在 | BR-DE-DATA-002（重启恢复可重建审阅） |
+| `de.list_diffs` | `diffIds` 或 `status`（可空 → workspace 全量） | PendingDiff 详情列表（按 `diffIds` 与按 `status` 均统一返回完整 `projection`、`terminal_reason` 与 `superseded_by_diff_id`；`html_canvas` 整篇替换优先返回完整源码真值） | — | 多 diff 并存呈现与重启/切页恢复（BR-DE-DATA-002 / BR-DE-DATA-003） |
 | `de.update_image_diff_snapshots` | diff_id、before/after ImageSnapshot、affectedBlockIds | 将 ED 实际应用结果补入既有 ImageOperation DiffPayload；首次写入后只接受同值幂等重试 | workspace/diff 不匹配、非 image_ops、快照字段/路径/hash 无效、已写值冲突 | BR-DE-DATA-002；只补审阅载荷，不修改文档内容或 diff 终态 |
 
 `patch_kind=block_ops` 时 DiffProjection 必须携带版本化 StructuredBlockEditPayload。每个目标块的
@@ -62,15 +62,20 @@ ImageSnapshot 与受影响 Block。后续 `de.list_diffs(diffIds)` 必须从持�
 resize/layout/move 并按固定顺序执行，delete 独占；DiffCard 必须逐项呈现插入、删除、缩放、移动与
 对齐的真实前后快照，不得只细分插入/删除。
 
+`patch_kind=ude_batch` 时 `DiffProjection` 必须携带 `ude_batch` 操作序列、受影响块/域清单及可读语义摘要；
+纯样式或页眉页脚/页面设置等非正文域变更必须由 `DiffCore` / DE 生成结构化样式标签与逐项明细，严禁以相同前后纯文本掩盖样式变更，
+亦严禁在摘要中透出原始 ProseMirror JSON。`host_kind=html_canvas` 的 `replace_document` 必须在 `diff_payloads` 持久化完整修改前后源码，
+`_projection` 摘要仅承担展示用途。
+
 ## §3 裁决接口（DE-DIFF / SM-DE-01 / BR-DE-STATE-001）
 
 | command | 参数（语义） | 结果 | 特有错误/状态 | 归属 |
 |---|---|---|---|---|
-| `de.accept_draft_diff` | diff_id、apply_context(current_editor/open_session)、当前 LogicalState 身份 | Accepted（不可逆）；服务端用已持久化 payload 校验本卡目标 after fingerprint，仅确认已进入 LogicalState，不触发 `ws.apply_diff`；成功后 ED 立即复位该卡 GreenReview，不等待保存；可由显式“接受”或保存调用 | 本卡目标不匹配 → 拒绝并只使本卡失效；终态后再调用 → 协议错误 | SM-DE-01 Accepted → ED/WS save 路径 |
-| `de.accept_diff` | diff_id | Accepted（不可逆）→ 仅当目标持续没有 LogicalState 时触发 `ws.apply_diff`，回 Applied + 卡片复位 | 目标已打开或已迁移 → `DE_OPEN_DOC_REQUIRES_LOGICAL_STATE`；apply 失败 → 终态保持 Accepted、WS 侧重试（不回退） | SM-DE-01 Accepted → SM-WS-02（X-INTER-001，未打开文档后台落盘触发） |
-| `de.reject_diff` | diff_id | Rejected（不可逆）→ 有 LogicalState 时先以本卡目标 after fingerprint 校验，再由 ED 只反向本卡操作并立即复位该卡装饰；无 LogicalState 时解除卡片临时挂载 | 本卡目标已变化 → conflict/`DE_DIFF_BASE_ADVANCED`，不得影响同批其他卡；终态后再调用 → 协议错误 | 不写文件 |
-| `de.promote_pending_diff_on_open` | diff_id（ED 已用同一 DiffPayload 建立 LogicalState 并应用绿色预览后调用） | 保持 Pending；校验卡片仍可迁移，并使其退出后台路径 | 已 accepted/rejected/expired → 协议错误 | BR-CORE-STATE-003，ED-EDIT |
-| `de.expire_diff` | diff_id、reason | Expired（不可逆）→ `ws.discard_diff` + 装饰复位 | 终态后再调用 → 协议错误 | 自动应用失败、超时或外部变更关闭 |
+| `de.accept_draft_diff` | `diffId`、`applyContext`（`current_editor`/`open_session`/`headless_session`）、基线与当前 `LogicalState` 版本/哈希 | Accepted（不可逆）；服务端用已持久化 DiffPayload 校验本卡目标与基线，仅确认已进入 `LogicalState`，不触发 `ws.apply_diff`；成功后 ED 立即复位该卡 `GreenReview`，不等待保存；切离标签页后接受已应用草稿同样补传非活动会话基线 | 本卡目标或基线不匹配 → 拒绝并只使本卡失效；终态后再调用 → 协议错误 | SM-DE-01 Accepted → ED/WS save 路径 |
+| `de.accept_diff` | `diffId`、可选 `retry`（`ApplyError` 重试标记） | Accepted（不可逆）→ 仅当目标持续没有 `LogicalState` 时触发 `apply_diff_sm`（首次走 `AwaitingDecision→Applying`，重试走 `ApplyError+Retry→Applying`），原子落盘成功后再登记 `mark_bdocx` | 目标已打开或已迁移 → `DE_OPEN_DOC_REQUIRES_LOGICAL_STATE`；磁盘基线偏离 → `WS_SAVE_CONFLICT`（投影为冲突不可重试）；可重试 I/O/DB 失败 → `SM-WS-02 ApplyError` 留待重试 | SM-DE-01 Accepted → SM-WS-02（X-INTER-001，未打开文档后台落盘触发） |
+| `de.reject_diff` | `diffId` | Rejected（不可逆）→ 有 `LogicalState` 时遵循两阶段原子拒绝：先在前端完成受控回滚（含非激活纯文本行匹配校验与整篇叠加 LIFO 守卫），失败即中止不触达后端；后端返回 `expired` 或异常时前端补偿恢复正文，成功后立即复位装饰 | 本卡目标已变化或乱序 → conflict/`ED_OPEN_SESSION_AFTER_MISMATCH`/`ED_DRAFT_ROLLBACK_OUT_OF_ORDER`，不得影响同批其他卡；终态后再调用 → 协议错误 | 不写文件 |
+| `de.promote_pending_diff_on_open` | `diffId`（ED 已用同一 DiffPayload 建立 LogicalState 并应用绿色预览后调用） | 保持 Pending；校验卡片仍可迁移，并使其退出后台路径 | 已 accepted/rejected/expired → 协议错误 | BR-CORE-STATE-003，ED-EDIT |
+| `de.expire_diff` | `diffId`、`reason`、可选 `supersededByDiffId` | Expired（不可逆）→ `ws.discard_diff` 写入 `terminal_reason`（传入 `supersededByDiffId` 时固化为 `"superseded_by_diff:<id>"` 并记录 `de.superseded` 事件）+ 装饰复位 | 终态后再调用 → 协议错误 | 重叠覆盖取代、自动应用失败、超时或外部变更关闭 |
 
 > 终态互斥不可逆：accept/reject/expire 后再裁决 → 协议错误（终态不可转移，BR-DE-STATE-001）。
 > GreenReview 生命周期：只覆盖未裁决卡；accepted/rejected/expired 成立即复位，保存不承担装饰复位；
@@ -93,7 +98,7 @@ WorkspaceOperation 接口。CreateDocumentBundle 是唯一例外，但 DE 只接
 
 | command/事件 | 参数（语义） | 结果 | 归属 |
 |---|---|---|---|
-| `de.check_expiry` | diff_id（或定时/呈现时触发） | 维持 Pending / 转 Expired | 预览前目标 ≠ before_snapshot，或预览后目标 ≠ 本卡 after fingerprint，或超时→Expired；检测不可得→保守维持 Pending（BR-DE-STATE-002） |
+| `de.check_expiry` | 可选 `relPath` / `timeoutMs`（事件驱动：文档重载、外部变更或落盘后按需触发，无轮询定时器） | `{ checked, expiredDiffIds, reasons }`；对过期纯后台卡落终态并广播 `SM-DE-01 Expired` + `SM-WS-02 Discarded` | 磁盘哈希偏离或超时→Expired；检测不可得或已有 LogicalState 活跃草稿→保守维持 Pending（BR-DE-STATE-002） |
 | `de.recheck_overlap` | ProposalBatch 预览完成、落盘事件或 ED session 自动应用事件触发 | 重叠 pending diff 重检结果（陈旧者转 Expired） | BR-DE-DATA-003；当前 batch_id 的兄弟卡排除，按目标集合而非整篇 hash 判断 |
 
 ## §5 跨模块对接小结（不重复定义，仅索引）
@@ -125,7 +130,7 @@ WorkspaceOperation 接口。CreateDocumentBundle 是唯一例外，但 DE 只接
   BLOB、before_snapshot TEXT、is_new_doc），经 PendingDiff.payload_ref 关联；`de.accept_diff` 经此取回
   after_content 在无 LogicalState 的 accepted 分支触发 `ws.apply_diff` 落盘；已有或迁移后的
   LogicalState 分支只经 ED 预览与 save 落盘。DE 拥有载荷形状、WS db 承载持久化（A-DE-M-T-01 §1）。
-- `de.check_expiry` 的触发驱动（定时 vs 呈现时 vs 裁决时）延实现期，本文只定接口语义。
+- ~~`de.check_expiry` 的触发驱动（定时 vs 呈现时 vs 裁决时）延实现期~~ → **已拍板闭合（D4，2026-12-06）**：确立为事件驱动（`de.check_expiry` 正式注册、后台落盘后同路径自动校验、`de.list_diffs(status=pending)` 读取时保守校验），不启用后台轮询定时器。
 - 已打开或迁移后的预览卡必须支持现有 `de.reject_diff` 的精确回滚；跨会话长期撤销、文档级回滚等额外
   能力仍需后续设计 `de.undo_applied_diff` 或时间轴协议，本轮不得以禁用裁决替代回滚。
 
@@ -146,3 +151,5 @@ WorkspaceOperation 接口。CreateDocumentBundle 是唯一例外，但 DE 只接
 | 2026-08-13 | v1.12 | 人类复核：保存有效 pending 预览同样调用 `de.accept_draft_diff`，先写 accepted/awaiting_save 再交给保存链；基线推进时调用方改走 `de.expire_diff`，不得接受旧卡。 |
 | 2026-08-21 | v1.13 | 工作区资源操作基线重构：de.generate_diff 对 CreateDocumentBundle 初始内容增加 operation_id/origin 校验；资源创建/删除/重命名/移动/恢复禁止作为 patch_kind 或空投影 DiffCard；安全拒绝删除由 WS 三重基线补偿。 |
 | 2026-11-24 | v1.14 | GREEN-REVIEW-LIFECYCLE-01：`de.accept_draft_diff` 成功后 ED 立即复位该卡 GreenReview，不等待保存；`de.reject_diff` 明确立即复位装饰；补 GreenReview 只覆盖未裁决卡的接口注记。 |
+| 2026-12-06 | v1.15 | Diff 全栈修复接口同步（W0–W4）：`de.generate_diff` 单事务原子化、`de.list_diffs` 全查询投影与 `superseded_by_diff_id`/`html_canvas` 真值、`ude_batch` 语义摘要、`de.accept_draft_diff` 补 `headless_session` 与切页基线、`de.accept_diff` 补 `retry` 与 `mark_bdocx` 落盘后置、`de.reject_diff` 两阶段原子拒绝、`de.expire_diff` 补 `supersededByDiffId`。 |
+| 2026-12-06 | v1.16 | D2/D3/D4 接口收口：正式注册 `de.check_expiry` 事件驱动过期接口；`de.list_diffs` 联查现代 `pptx_review_ops` 与持久化 BXlsx `pending_diffs`；`ed.xlsx_save_session` 落实保存即接受有效 pending 并翻转 `awaiting_save→saved`。 |

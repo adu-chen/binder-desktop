@@ -43,6 +43,15 @@ export function computeDiffOverlapDescriptor(diff: DiffView): DiffOverlapDescrip
       .map((sid) => `html:sid:${sid}`);
     return { targetKeys: keys, isFullDocument: keys.length === 0 };
   }
+  if (anchor.kind === "text_line") {
+    const keys: string[] = [];
+    const start = Math.max(1, anchor.startLine);
+    const end = Math.max(start, anchor.endLine);
+    for (let ln = start; ln <= Math.min(end, start + 64); ln += 1) {
+      keys.push(`plain:L${ln}`);
+    }
+    return { targetKeys: keys, isFullDocument: false };
+  }
   if (anchor.kind === "sheet_range") {
     return {
       targetKeys: [`sheet:${anchor.sheetId}:${anchor.rangeA1}`],
@@ -79,8 +88,8 @@ export function doDiffsOverlap(
 }
 
 /**
- * G-5 LIFO 乱序回滚守卫：
- * 活跃文档上采用整篇快照回滚的卡片（ude_batch / style_ops / table_ops / image_ops），
+ * G-5 LIFO 乱序回滚守卫（DIFF-P1-03）：
+ * 活跃文档上采用整篇快照回滚的卡片（ude_batch / replace_document / style_ops / table_ops / image_ops），
  * 若同文档后续已有已应用卡片，禁止乱序回滚先序卡以免静默抹掉后序卡。
  */
 export function checkActiveWholeDocLifoGuard(
@@ -93,7 +102,13 @@ export function checkActiveWholeDocLifoGuard(
     && diff.relPath
     && diff.relPath === openPath
     && !diff.blockOpsPayload
-    && (diff.patchKind === "ude_batch" || diff.styleOpsPayload?.length || diff.tableOpsPayload || diff.imageOpsPayload),
+    && (
+      diff.patchKind === "ude_batch"
+      || diff.patchKind === "replace_document"
+      || diff.styleOpsPayload?.length
+      || diff.tableOpsPayload
+      || diff.imageOpsPayload
+    ),
   );
   if (!activeWholeDocRollback || !diff?.relPath) {
     return { ok: true };

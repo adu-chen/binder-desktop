@@ -10,7 +10,6 @@ import {
   agentListPptxCards,
   agentPromotePptxOnOpen,
   agentReproposePptxCard,
-  agentResolvePptxCard,
   applyPptxOps,
   closePptxSession,
   getPptxRenderBytes,
@@ -51,6 +50,11 @@ import {
 } from "./pptx/types";
 import { PptxRibbon, detectContextTab } from "./pptx/PptxRibbon";
 import { pptxNavStore } from "../../store/pptxNavStore";
+import {
+  acceptDiff,
+  rejectDiff,
+  syncPptxReviewCardsToDeStore,
+} from "../../services/deService";
 import { SlideCanvasStage } from "./pptx/SlideCanvasStage";
 import { SlideInspectorDrawer } from "./pptx/SlideInspectorDrawer";
 import { SlideNotesDrawer } from "./pptx/SlideNotesDrawer";
@@ -282,11 +286,27 @@ export function PptxEditor({ path }: { path: string }) {
       const cards = await agentListPptxCards(path);
       if (isMountedRef.current) {
         setReviewCards(cards);
+        syncPptxReviewCardsToDeStore(path, cards, true);
       }
     } catch {
       /* ignore when workspace not ready */
     }
   }, [path]);
+
+  const resolvePptxCard = useCallback(
+    (diffId: string, decision: "accept" | "reject") => {
+      const action = decision === "accept" ? acceptDiff(diffId) : rejectDiff(diffId);
+      void action
+        .then(() => {
+          if (decision === "reject") setReloadToken((n) => n + 1);
+          return refreshReviewCards();
+        })
+        .catch((e: { message?: string }) =>
+          setErrorMsg(e?.message ?? (decision === "accept" ? "接受失败" : "拒绝失败")),
+        );
+    },
+    [refreshReviewCards],
+  );
 
   useEffect(() => {
     const onDocRestored = (event: Event) => {
@@ -755,10 +775,12 @@ export function PptxEditor({ path }: { path: string }) {
       });
       setUnsavedHighlightOn(false);
       setFocusedUnsavedId(null);
+      // DIFF-P1-06：保存即接受（seal_and_accept_on_save）后刷新前端审阅卡，避免顶部待审横幅残影
+      void refreshReviewCards();
     } else {
       setErrorMsg(outcome.message);
     }
-  }, [path]);
+  }, [path, refreshReviewCards]);
 
   const handleMoveSlide = useCallback(
     async (delta: -1 | 1) => {
@@ -1144,16 +1166,7 @@ export function PptxEditor({ path }: { path: string }) {
         onToggleDefaultPresenterMode={() => setDefaultPresenterMode((v) => !v)}
         onResolveActiveCard={
           activePendingCard
-            ? (decision) => {
-                void agentResolvePptxCard(activePendingCard.diffId, decision)
-                  .then(() => {
-                    if (decision === "reject") setReloadToken((n) => n + 1);
-                    return refreshReviewCards();
-                  })
-                  .catch((e: { message?: string }) =>
-                    setErrorMsg(e?.message ?? (decision === "accept" ? "接受失败" : "拒绝失败")),
-                  );
-              }
+            ? (decision) => resolvePptxCard(activePendingCard.diffId, decision)
             : undefined
         }
         onZoomChange={(z) => setZoom(clampZoom(z))}
@@ -1230,11 +1243,7 @@ export function PptxEditor({ path }: { path: string }) {
                   type="button"
                   className="ed-tb-btn"
                   data-testid="pptx-card-accept-btn"
-                  onClick={() =>
-                    void agentResolvePptxCard(card.diffId, "accept")
-                      .then(() => refreshReviewCards())
-                      .catch((e: { message?: string }) => setErrorMsg(e?.message ?? "接受失败"))
-                  }
+                  onClick={() => resolvePptxCard(card.diffId, "accept")}
                 >
                   接受
                 </button>
@@ -1242,14 +1251,7 @@ export function PptxEditor({ path }: { path: string }) {
                   type="button"
                   className="ed-tb-btn"
                   data-testid="pptx-card-reject-btn"
-                  onClick={() =>
-                    void agentResolvePptxCard(card.diffId, "reject")
-                      .then(() => {
-                        setReloadToken((n) => n + 1);
-                        return refreshReviewCards();
-                      })
-                      .catch((e: { message?: string }) => setErrorMsg(e?.message ?? "拒绝失败"))
-                  }
+                  onClick={() => resolvePptxCard(card.diffId, "reject")}
                 >
                   拒绝
                 </button>
@@ -1440,19 +1442,8 @@ export function PptxEditor({ path }: { path: string }) {
                 onGroupObjects={groupSelectedObjects}
                 onUngroupObjects={ungroupSelectedObject}
                 onCommitOps={(ops) => void commitOps(ops)}
-                onAcceptAiCard={(diffId) =>
-                  void agentResolvePptxCard(diffId, "accept")
-                    .then(() => refreshReviewCards())
-                    .catch((e: { message?: string }) => setErrorMsg(e?.message ?? "接受失败"))
-                }
-                onRejectAiCard={(diffId) =>
-                  void agentResolvePptxCard(diffId, "reject")
-                    .then(() => {
-                      setReloadToken((n) => n + 1);
-                      return refreshReviewCards();
-                    })
-                    .catch((e: { message?: string }) => setErrorMsg(e?.message ?? "拒绝失败"))
-                }
+                onAcceptAiCard={(diffId) => resolvePptxCard(diffId, "accept")}
+                onRejectAiCard={(diffId) => resolvePptxCard(diffId, "reject")}
               />
               <SlideNotesDrawer
                 open={notesOpen}

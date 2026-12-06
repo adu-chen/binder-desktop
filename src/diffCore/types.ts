@@ -64,7 +64,7 @@ export type DiffAnchor =
 /** 精细化定位诊断结果：区分主锚命中、回退锚命中、文档级定位、宿主未就绪与真正锚点失效。 */
 export type LocateOutcome =
   | { status: "located"; resolvedTarget?: string }
-  | { status: "located_fallback"; resolvedTarget: string; reason: "primary_deleted_or_changed" }
+  | { status: "located_fallback"; resolvedTarget: string; reason: "primary_deleted_or_changed" | "untrusted_preview_static" }
   | { status: "located_document"; domain?: string }
   | { status: "host_unavailable"; reason: "open_failed" | "ready_timeout" | "no_adapter" }
   | { status: "anchor_lost"; triedTargets: string[] };
@@ -150,6 +150,27 @@ export function deriveDiffAnchor(diff: DiffView): DiffAnchor {
       primaryBlockId: richIds[0],
       fallbackBlockIds: richIds.slice(1),
       blockIndex: diff.blockIndex ?? null,
+    };
+  }
+
+  // W2.3（DIFF-P1-01 / DIFF-P2-06）：纯文本/代码宿主的块级修改按 1-based 行号派生 text_line 锚点
+  if (
+    typeof diff.blockIndex === "number"
+    && Number.isInteger(diff.blockIndex)
+    && diff.blockIndex >= 0
+    && (
+      diff.hostKind === "plain_text"
+      || (diff.patchKind === "replace_block" && Boolean(diff.relPath && !/\.(?:docx|md|markdown|html?|xlsx|pptx)$/i.test(diff.relPath)))
+    )
+  ) {
+    const line = diff.blockIndex + 1;
+    const afterLineCount = typeof diff.after === "string" && diff.after.length > 0
+      ? diff.after.replace(/\r\n/g, "\n").split("\n").length
+      : 1;
+    return {
+      kind: "text_line",
+      startLine: line,
+      endLine: line + Math.max(0, afterLineCount - 1),
     };
   }
 

@@ -1,9 +1,24 @@
-import { useEffect, useRef, useState } from "react";
-import { deStore, EXPIRED_REASON_TEXT, resolveProposalBatchCohort, useDeStore, type DiffView } from "../../store/deStore";
+import { memo, useEffect, useRef, useState } from "react";
+import {
+  canRetryDiffError,
+  deStore,
+  EXPIRED_REASON_TEXT,
+  parseSupersededByDiffId,
+  resolveProposalBatchCohort,
+  useDeStoreSelector,
+  type DiffView,
+} from "../../store/deStore";
 import { agStore, selectSessionTurnState, useAgStoreSelector } from "../../store/agStore";
 import { acceptDiff, rejectDiff } from "../../services/deService";
 import { startTurn } from "../../services/agService";
-import { deriveDiffAnchor, hasLocatableAnchor, locateDiff, tryLocateDiffSync, type LocateOutcome } from "../../diffCore";
+import {
+  deriveDiffAnchor,
+  hasLocatableAnchor,
+  locateDiff,
+  summarizeUdeBatch,
+  tryLocateDiffSync,
+  type LocateOutcome,
+} from "../../diffCore";
 import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
 
 /**
@@ -152,7 +167,15 @@ function statusText(
       ? { text: `目标块已在提案后变化（${diff.errorCode}），已停止回滚`, tone: "warn" }
       : { text: `与 ${diff.conflictWith ?? "其他修改"} 范围重叠，接受已禁用`, tone: "warn" };
   }
-  if (diff.state === "expired" && diff.expiredReason) return { text: EXPIRED_REASON_TEXT[diff.expiredReason], tone: "warn" };
+  if (diff.state === "expired") {
+    const supersededBy = diff.supersededByDiffId ?? parseSupersededByDiffId(diff.terminalReason);
+    if (diff.expiredReason === "superseded_by_diff" || supersededBy) {
+      return { text: EXPIRED_REASON_TEXT.superseded_by_diff, tone: "muted" };
+    }
+    if (diff.expiredReason) {
+      return { text: EXPIRED_REASON_TEXT[diff.expiredReason], tone: "warn" };
+    }
+  }
   if (diff.state === "error" && diff.draftPreviewState === "failed") {
     return { text: `编辑器预览未应用，文档未因该建议改变（${diff.errorCode ?? "未知错误"}）`, tone: "err" };
   }
@@ -348,11 +371,24 @@ function blockOperationDetails(diff: DiffView): Array<{
  * term_ref: TERM-DE-003, TERM-DE-005, TERM-ED-008
  * boundary: in=PendingDiffWithValidatedProposalBatchAndBeforeAfterSnapshots | out=StructuredSeparatelyAdjudicableDiffCardOrReadOnlyBatchFailure | effect=none | does_not=inferMissingBatchIdentityOrEnableAdjudicationBeforeCompleteCohort
  */
-export function DiffCard({ diff }: { diff: DiffView }) {
-  const allDiffs = useDeStore().diffs;
+export const DiffCard = memo(function DiffCard({ diff }: { diff: DiffView }) {
   const { diffId, title, before, after, state } = diff;
+  const supersededById = diff.supersededByDiffId ?? parseSupersededByDiffId(diff.terminalReason);
+  // DIFF-P3-01：细粒度 store 订阅，仅订阅当前卡片所属批次校验态与后继覆盖卡是否存在，消除列表级联重渲染。
+  const { batchCohort, hasSupersedingCard } = useDeStoreSelector(
+    (s) => ({
+      batchCohort: resolveProposalBatchCohort(s.diffs, diff),
+      hasSupersedingCard: Boolean(
+        supersededById && s.diffs.some((candidate) => candidate.diffId === supersededById),
+      ),
+    }),
+    (a, b) =>
+      a.hasSupersedingCard === b.hasSupersedingCard
+      && a.batchCohort.status === b.batchCohort.status
+      && (a.batchCohort.status === "invalid" ? a.batchCohort.reason : undefined)
+        === (b.batchCohort.status === "invalid" ? b.batchCohort.reason : undefined),
+  );
   const busy = state === "validating" || state === "applying";
-  const batchCohort = resolveProposalBatchCohort(allDiffs, diff);
   const batchUnavailable = batchCohort.status === "waiting" || batchCohort.status === "invalid";
   const readonly = Boolean(diff.readonly || batchUnavailable);
   const [expanded, setExpanded] = useState(false);
@@ -385,6 +421,9 @@ export function DiffCard({ diff }: { diff: DiffView }) {
   const hasBlockOps = Boolean(diff.blockOpsPayload);
   const hasTableOps = Boolean(diff.tableOps && diff.tableOps.length > 0);
   const hasImageOps = Boolean(diff.imageOpsPayload || (diff.imageOps && diff.imageOps.length > 0));
+  const hasUdeBatch = Boolean(diff.udeBatchPayload?.operations?.length);
+  const udeSummary = hasUdeBatch ? summarizeUdeBatch(diff.udeBatchPayload!) : null;
+  const isSuperseded = state === "expired" && (diff.expiredReason === "superseded_by_diff" || Boolean(supersededById));
   const tableDetails = hasTableOps ? tableOperationDetails(diff) : [];
   const imageDetails = hasImageOps ? imageOperationDetails(diff) : [];
   const blockDetails = hasBlockOps ? blockOperationDetails(diff) : [];
@@ -396,7 +435,10 @@ export function DiffCard({ diff }: { diff: DiffView }) {
       after: tableCellShading(diff, operation.at.row, operation.at.column, "after") ?? operation.color,
     }];
   }) ?? [];
-  const canExpand = longPreview || hasStyleOps || hasBlockOps || hasTableOps || hasImageOps;
+  const canExpand = longPreview || hasStyleOps || hasBlockOps || hasTableOps || hasImageOps || hasUdeBatch;
+  const showUdeStylePreview = Boolean(
+    udeSummary && (udeSummary.isPureStyleOrDomain || readableBefore === readableAfter),
+  );
   const rawLocation = diff.locationLabel?.trim() ?? "";
   const meaningfulLocation = rawLocation && rawLocation !== "历史修改建议" && rawLocation !== "未知位置"
     ? rawLocation
@@ -418,6 +460,9 @@ export function DiffCard({ diff }: { diff: DiffView }) {
       ? { text: `提案批次校验失败（${batchCohort.reason}）；当前不可裁决`, tone: "err" as const }
       : statusText(diff, locateFeedback);
   const styleSummary = hasStyleOps ? `样式 ${diff.styleOps?.length ?? 0} 项` : "";
+  const udeInlineSummary = hasUdeBatch && udeSummary && !showUdeStylePreview
+    ? `${udeSummary.isPureStyleOrDomain ? "样式版式" : "复合操作"} ${udeSummary.totalOps} 项`
+    : "";
   const blockSummary = hasBlockOps
     ? `修改 ${diff.blockOpsPayload?.operations.length ?? 0} 处`
     : "";
@@ -425,8 +470,8 @@ export function DiffCard({ diff }: { diff: DiffView }) {
   const imageSummary = hasImageOps
     ? `图片操作 ${diff.imageOpsPayload?.operations.length ?? diff.imageOps?.length ?? 0} 项`
     : "";
-  const inlineStatus = [detail?.text, blockSummary, styleSummary, tableSummary, imageSummary].filter(Boolean).join(" · ");
-  const canRetryError = state === "error" && Boolean(diff.draftApplied);
+  const inlineStatus = [detail?.text, blockSummary, styleSummary, udeInlineSummary, tableSummary, imageSummary].filter(Boolean).join(" · ");
+  const canRetryError = canRetryDiffError(diff);
   const previewQueued = state === "pending" && diff.draftPreviewState === "queued";
 
   useEffect(() => {
@@ -451,7 +496,12 @@ export function DiffCard({ diff }: { diff: DiffView }) {
       return;
     }
     if (outcome.status === "located_fallback") {
-      setLocateFeedback({ text: "原目标已变动，已定位到邻近区域", tone: "muted" });
+      setLocateFeedback({
+        text: outcome.reason === "untrusted_preview_static"
+          ? "未授信静态预览已选中节点（切至源码或启用交互预览可自动滚动）"
+          : "原目标已变动，已定位到邻近区域",
+        tone: "muted",
+      });
       return;
     }
     if (outcome.status === "host_unavailable") {
@@ -489,9 +539,23 @@ export function DiffCard({ diff }: { diff: DiffView }) {
       ]
     : null;
 
+  const onJumpSuperseded = () => {
+    if (!supersededById || typeof document === "undefined") return;
+    const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+      ? CSS.escape(supersededById)
+      : supersededById.replace(/"/g, '\\"');
+    const target = document.querySelector<HTMLElement>(`.diffcard[data-diff-id="${escaped}"]`);
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    target.classList.remove("diffcard-locate-pulse");
+    void target.offsetWidth;
+    target.classList.add("diffcard-locate-pulse");
+  };
+
   return (
     <div
-      className={`diffcard diffcard-${state}${expanded ? " diffcard-expanded" : ""}`}
+      data-diff-id={diffId}
+      className={`diffcard diffcard-${state}${isSuperseded ? " diffcard-superseded" : ""}${expanded ? " diffcard-expanded" : ""}`}
       onContextMenu={onContextMenu}
     >
       <div className="diffcard-row diffcard-row-title">
@@ -502,7 +566,12 @@ export function DiffCard({ diff }: { diff: DiffView }) {
             修改 {diff.proposalBatch.groupIndex}/{diff.proposalBatch.groupCount}
           </span>
         )}
-        <span className="diffcard-badge">{STATE_BADGE[state]}</span>
+        <span
+          className="diffcard-badge"
+          title={isSuperseded && supersededById ? `已被 ${supersededById} 合并覆盖` : undefined}
+        >
+          {isSuperseded ? "已合并覆盖" : STATE_BADGE[state]}
+        </span>
       </div>
       {hasLocation && (
         <div className="diffcard-row diffcard-row-location">
@@ -530,14 +599,36 @@ export function DiffCard({ diff }: { diff: DiffView }) {
           }
         } : undefined}
       >
-        <div className="diffcard-row diffcard-row-before">
-          <span className="diffcard-mark">-</span>
-          <span className="diffcard-line diffcard-before" title={readableBefore || "（空）"}>{beforeView}</span>
-        </div>
-        <div className="diffcard-row diffcard-row-after">
-          <span className="diffcard-mark">+</span>
-          <span className="diffcard-line diffcard-after" title={readableAfter || "（空）"}>{afterView}</span>
-        </div>
+        {showUdeStylePreview && udeSummary ? (
+          <div className="diffcard-ude-summary">
+            <div className="diffcard-ude-headline" title={udeSummary.compactHeadline}>
+              {udeSummary.compactHeadline}
+            </div>
+            {udeSummary.compactTags.length > 0 && (
+              <div className="diffcard-styles">
+                {udeSummary.compactTags.map((tag, idx) => (
+                  <span key={idx} className="diffcard-style-tag">{tag}</span>
+                ))}
+                {udeSummary.totalOps > udeSummary.compactTags.length && (
+                  <span className="diffcard-style-tag diffcard-style-tag-more">
+                    共 {udeSummary.totalOps} 项 · 点击展开
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="diffcard-row diffcard-row-before">
+              <span className="diffcard-mark">-</span>
+              <span className="diffcard-line diffcard-before" title={readableBefore || "（空）"}>{beforeView}</span>
+            </div>
+            <div className="diffcard-row diffcard-row-after">
+              <span className="diffcard-mark">+</span>
+              <span className="diffcard-line diffcard-after" title={readableAfter || "（空）"}>{afterView}</span>
+            </div>
+          </>
+        )}
       </div>
 
       {(
@@ -568,24 +659,31 @@ export function DiffCard({ diff }: { diff: DiffView }) {
             )}
             {state === "expired" && !readonly && (
               <>
-                <button
-                  disabled={acting || turnBusy}
-                  title={turnBusy ? "当前有进行中的回合或待决策项，请稍后再试" : undefined}
-                  onClick={() => {
-                    if (selectSessionTurnState(agStore.getSnapshot(), diff.sessionId).turnBusy) return;
-                    runCardAction(async () => {
-                      const target = diff.relPath ? `文档 ${diff.relPath}` : "当前文档";
-                      const loc = diff.locationLabel ? `（${diff.locationLabel}）` : "";
-                      await rejectDiff(diffId);
+                {isSuperseded ? (
+                  hasSupersedingCard && (
+                    <button type="button" className="ghost" onClick={onJumpSuperseded}>
+                      查看后续修改
+                    </button>
+                  )
+                ) : (
+                  <button
+                    disabled={acting || turnBusy}
+                    title={turnBusy ? "当前有进行中的回合或待决策项，请稍后再试" : undefined}
+                    onClick={() => {
                       if (selectSessionTurnState(agStore.getSnapshot(), diff.sessionId).turnBusy) return;
-                      await startTurn(`请基于最新文档状态，重新生成针对${target}${loc}「${title}」的修改建议。`, {
-                        targetSessionId: diff.sessionId,
+                      runCardAction(async () => {
+                        const target = diff.relPath ? `文档 ${diff.relPath}` : "当前文档";
+                        const loc = diff.locationLabel ? `（${diff.locationLabel}）` : "";
+                        if (selectSessionTurnState(agStore.getSnapshot(), diff.sessionId).turnBusy) return;
+                        await startTurn(`请基于最新文档状态，重新生成针对${target}${loc}「${title}」的修改建议。`, {
+                          targetSessionId: diff.sessionId,
+                        });
                       });
-                    });
-                  }}
-                >
-                  重新生成
-                </button>
+                    }}
+                  >
+                    重新生成
+                  </button>
+                )}
                 <button className="ghost" disabled={acting} onClick={() => deStore.dismissExpired(diffId)}>关闭</button>
               </>
             )}
@@ -677,6 +775,26 @@ export function DiffCard({ diff }: { diff: DiffView }) {
               ))}
             </div>
           )}
+          {hasUdeBatch && udeSummary && (
+            <div className="diffcard-ude-ops">
+              <div className="diffcard-ude-ops-head">
+                {udeSummary.compactHeadline}
+              </div>
+              {udeSummary.items.map((item, idx) => (
+                <div key={idx} className="diffcard-ude-op-item">
+                  <span className="diffcard-ude-op-label">{item.label}</span>
+                  {item.target && !item.label.includes(item.target) && (
+                    <span className="diffcard-ude-op-target">{item.target}</span>
+                  )}
+                </div>
+              ))}
+              {udeSummary.totalOps > udeSummary.items.length && (
+                <div className="diffcard-ude-op-more">
+                  其余 {udeSummary.totalOps - udeSummary.items.length} 项已折叠
+                </div>
+              )}
+            </div>
+          )}
           {hasImageOps && (
             <div className="diffcard-image-ops">
               <div className="diffcard-image-counts">
@@ -702,4 +820,4 @@ export function DiffCard({ diff }: { diff: DiffView }) {
       )}
     </div>
   );
-}
+});

@@ -652,9 +652,10 @@ pub(crate) fn finalize_pending_turns_on_conn(conn: &rusqlite::Connection, turn_i
         Ok(g) => g,
         Err(_) => return,
     };
+    // DIFF-P0-08: PPTX_TURNS 键布局为 (workspace_id, turn_id, rel_path)，须按第 2 项匹配 turn_id 并按正确顺序解构
     let matching_keys: Vec<(String, String, String)> = turns
         .iter()
-        .filter(|((_, _, tid), agg)| {
+        .filter(|((_, tid, _), agg)| {
             tid == turn_id && agg.sealed_diff_id.is_none() && !agg.ops.is_empty()
         })
         .map(|(k, _)| k.clone())
@@ -664,7 +665,7 @@ pub(crate) fn finalize_pending_turns_on_conn(conn: &rusqlite::Connection, turn_i
         let Some(agg) = turns.get_mut(&key) else {
             continue;
         };
-        let (workspace_id, rel_path, tid) = key.clone();
+        let (workspace_id, tid, rel_path) = key.clone();
         let candidate_bytes = if let Some(sid) = agg.active_session_id.as_deref() {
             let Ok(mut sessions) = pptx_sessions().lock() else {
                 continue;
@@ -755,10 +756,24 @@ pub(crate) fn finalize_pending_turns_on_conn(conn: &rusqlite::Connection, turn_i
 /// - Active editor session: accept marks card `accepted` (awaiting user save); reject restores pre-turn snapshot.
 /// - Background file: accept verifies disk SHA-256 baseline, validates zip roundtrip, atomically saves,
 ///   and records a workspace timeline node.
+#[cfg(test)]
 pub(crate) fn route_pptx_agent_resolve_card(
     request: &CommandRequest,
     state: &AppState,
 ) -> Result<serde_json::Value, IpcError> {
+    route_pptx_agent_resolve_card_with_app::<tauri::Wry>(request, state, None)
+}
+
+/// D3（BPptx 统一入 SM-DE-01 + deStore 单源广播）：
+/// 经 `crate::de::transition` 强制校验三终态互斥不可逆，并在存在 AppHandle 时同步广播
+/// `SM-DE-01` 状态转移与 `pptx-review-updated` 事件，确保 `AgentPanel` `DiffCard` 与 `PptxEditor` 顶部条单源一致。
+pub(crate) fn route_pptx_agent_resolve_card_with_app<R: tauri::Runtime>(
+    request: &CommandRequest,
+    state: &AppState,
+    app: Option<&tauri::AppHandle<R>>,
+) -> Result<serde_json::Value, IpcError> {
+    use tauri::Emitter;
+
     let diff_id = str_param(request, "diffId", "DE_DIFF_ID_REQUIRED")?;
     let decision = str_param(request, "decision", "DE_DECISION_REQUIRED")?;
     if !matches!(decision.as_str(), "accept" | "reject") {
@@ -800,16 +815,42 @@ pub(crate) fn route_pptx_agent_resolve_card(
         .ok_or_else(|| IpcError::new("DE_DIFF_NOT_FOUND", "未找到对应的 PPTX 裁决卡", false, false))?
     };
 
-    if diff_state != "pending" {
-        return Err(IpcError::new(
+    let parsed_status = match diff_state.as_str() {
+        "pending" => crate::types::DiffStatus::Pending,
+        "accepted" => crate::types::DiffStatus::Accepted,
+        "rejected" => crate::types::DiffStatus::Rejected,
+        _ => crate::types::DiffStatus::Expired,
+    };
+    let cur_sm = crate::de::state_from_status(parsed_status);
+    let sm_event = if decision == "accept" {
+        crate::de::DiffEvent::UserAccept
+    } else {
+        crate::de::DiffEvent::UserReject
+    };
+    let next_sm = crate::de::transition(cur_sm, sm_event).ok_or_else(|| {
+        IpcError::new(
             "DE_DIFF_ALREADY_TERMINAL",
             &format!("卡片已处于终态: {diff_state}"),
             false,
             false,
-        ));
-    }
+        )
+    })?;
 
     let open_sid = find_open_session_id(&ws_id, &rel_path);
+    let emit_resolution = |rel: &str, state_val: crate::de::DiffState| {
+        if let Some(handle) = app {
+            sm_events::emit_sm_state(
+                handle,
+                sm_events::SmStatePayload::new(
+                    "SM-DE-01",
+                    &diff_id,
+                    &format!("{state_val:?}"),
+                    crate::de::is_terminal(state_val),
+                ),
+            );
+            let _ = handle.emit("pptx-review-updated", serde_json::json!({ "relPath": rel }));
+        }
+    };
 
     if decision == "reject" {
         if let Some(ref sid) = open_sid {
@@ -835,6 +876,7 @@ pub(crate) fn route_pptx_agent_resolve_card(
             rusqlite::params![diff_id],
         )
         .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+        emit_resolution(&rel_path, next_sm);
         return Ok(serde_json::json!({
             "diffId": diff_id,
             "state": "rejected",
@@ -850,6 +892,7 @@ pub(crate) fn route_pptx_agent_resolve_card(
             rusqlite::params![diff_id],
         )
         .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+        emit_resolution(&rel_path, next_sm);
         return Ok(serde_json::json!({
             "diffId": diff_id,
             "state": "accepted",
@@ -895,7 +938,7 @@ pub(crate) fn route_pptx_agent_resolve_card(
     let doc = crate::types::DocRef {
         workspace_id: ws.workspace_id,
         doc_type: "pptx".to_owned(),
-        rel_path,
+        rel_path: rel_path.clone(),
     };
     workspace::timeline::record_save_node(&conn, &doc, &after_bytes)
         .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?;
@@ -904,6 +947,7 @@ pub(crate) fn route_pptx_agent_resolve_card(
         rusqlite::params![diff_id],
     )
     .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+    emit_resolution(&rel_path, next_sm);
 
     Ok(serde_json::json!({
         "diffId": diff_id,

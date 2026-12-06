@@ -14,10 +14,204 @@ use crate::ed::xlsx_session::{
     XlsxSessionSnapshot,
 };
 use crate::ipc::IpcError;
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn now_millis_xlsx() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn format_sample_value(val: &crate::doc::native_xlsx::XlsxCellValue, formula: Option<&str>) -> String {
+    if let Some(f) = formula {
+        return if f.starts_with('=') {
+            f.to_string()
+        } else {
+            format!("={f}")
+        };
+    }
+    match val {
+        crate::doc::native_xlsx::XlsxCellValue::Empty => "（空）".to_string(),
+        crate::doc::native_xlsx::XlsxCellValue::Text(s) => s.clone(),
+        crate::doc::native_xlsx::XlsxCellValue::Number(n) => {
+            if n.fract() == 0.0 && n.abs() < 1e15 {
+                format!("{}", *n as i64)
+            } else {
+                format!("{n}")
+            }
+        }
+        crate::doc::native_xlsx::XlsxCellValue::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_string(),
+        crate::doc::native_xlsx::XlsxCellValue::Error(e) => e.clone(),
+    }
+}
+
+fn build_xlsx_before_after_summary(proposal: &XlsxProposal) -> (String, String) {
+    if proposal.samples.is_empty() {
+        return (
+            format!("{}!{}", proposal.sheet_name, proposal.target_range_a1),
+            proposal.summary.clone(),
+        );
+    }
+    let before = proposal
+        .samples
+        .iter()
+        .take(4)
+        .map(|s| format!("{}: {}", s.address, format_sample_value(&s.before_value, s.before_formula.as_deref())))
+        .collect::<Vec<_>>()
+        .join("；");
+    let after = proposal
+        .samples
+        .iter()
+        .take(4)
+        .map(|s| format!("{}: {}", s.address, format_sample_value(&s.after_value, s.after_formula.as_deref())))
+        .collect::<Vec<_>>()
+        .join("；");
+    (before, after)
+}
+
+/// D2（A-SYS-I-P-05 / DIFF-P1-04）：将 BXlsx 提案原子持久化到 SQLite `diff_payloads` + `pending_diffs`，
+/// 使其纳入统一 SM-DE-01、启动异常清算与 `de.list_diffs` 审计视图。
+pub fn persist_xlsx_proposal_to_db(conn: &Connection, proposal: &XlsxProposal) -> Result<(), IpcError> {
+    let payload_ref = format!("pl_{}", proposal.plan_id);
+    let (before_text, after_text) = build_xlsx_before_after_summary(proposal);
+    let location_label = format!("{}!{}", proposal.sheet_name, proposal.target_range_a1);
+    let style_ops_envelope = serde_json::json!({
+        "kind": "xlsx_ops",
+        "payloadVersion": 2,
+        "xlsxProposal": {
+            "planId": proposal.plan_id,
+            "sheetId": proposal.sheet_id,
+            "sheetName": proposal.sheet_name,
+            "targetRangeA1": proposal.target_range_a1,
+            "affectedCount": proposal.affected_count,
+            "baseRevision": proposal.base_revision,
+            "generation": proposal.generation,
+        },
+        "_projection": {
+            "patchKind": "xlsx_ops",
+            "hostKind": "sheet",
+            "locationLabel": location_label,
+            "beforeText": before_text,
+            "afterText": after_text,
+            "draftMode": "current_editor",
+            "snapshotSource": "active_editor_session",
+            "anchor": {
+                "kind": "sheet_range",
+                "sheetId": proposal.sheet_id,
+                "sheetName": proposal.sheet_name,
+                "rangeA1": proposal.target_range_a1,
+            }
+        }
+    })
+    .to_string();
+    let status_str = match proposal.state {
+        XlsxProposalState::Pending => "pending",
+        XlsxProposalState::Accepted => "accepted",
+        XlsxProposalState::Rejected => "rejected",
+        XlsxProposalState::Expired => "expired",
+    };
+    let effect_status = if proposal.state == XlsxProposalState::Accepted {
+        "awaiting_save"
+    } else {
+        "not_applicable"
+    };
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+    tx.execute(
+        "INSERT OR IGNORE INTO diff_payloads (payload_ref, rel_path, after_content, before_snapshot, is_new_doc, style_ops) \
+         VALUES (?1, ?2, ?3, ?4, 0, ?5)",
+        rusqlite::params![
+            payload_ref,
+            proposal.rel_path,
+            after_text.as_bytes(),
+            before_text,
+            style_ops_envelope,
+        ],
+    )
+    .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+    tx.execute(
+        "INSERT OR IGNORE INTO pending_diffs \
+         (diff_id, workspace_id, rel_path, origin_module, status, payload_ref, created_at, proposal_batch_id, group_index, group_count, effect_status, terminal_reason) \
+         VALUES (?1, ?2, ?3, 'AG', ?4, ?5, ?6, ?1, 1, 1, ?7, ?8)",
+        rusqlite::params![
+            proposal.plan_id,
+            proposal.workspace_id,
+            proposal.rel_path,
+            status_str,
+            payload_ref,
+            now_millis_xlsx(),
+            effect_status,
+            proposal.expired_reason,
+        ],
+    )
+    .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+    tx.commit()
+        .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+    Ok(())
+}
+
+/// D2：将 BXlsx 提案当前裁决状态同步写入 SQLite `pending_diffs`（不覆盖已 `saved` 效果态）。
+pub fn sync_xlsx_proposal_status_to_db(conn: &Connection, proposal: &XlsxProposal) -> Result<(), IpcError> {
+    persist_xlsx_proposal_to_db(conn, proposal)?;
+    let status_str = match proposal.state {
+        XlsxProposalState::Pending => "pending",
+        XlsxProposalState::Accepted => "accepted",
+        XlsxProposalState::Rejected => "rejected",
+        XlsxProposalState::Expired => "expired",
+    };
+    let effect_status = if proposal.state == XlsxProposalState::Accepted {
+        "awaiting_save"
+    } else {
+        "not_applicable"
+    };
+    conn.execute(
+        "UPDATE pending_diffs \
+         SET status = ?2, \
+             effect_status = CASE WHEN effect_status = 'saved' THEN 'saved' ELSE ?3 END, \
+             terminal_reason = COALESCE(?4, terminal_reason) \
+         WHERE diff_id = ?1",
+        rusqlite::params![
+            proposal.plan_id,
+            status_str,
+            effect_status,
+            proposal.expired_reason,
+        ],
+    )
+    .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+    Ok(())
+}
+
+/// D2：批量同步工作簿提案到 SQLite。
+pub fn sync_xlsx_proposals_to_db(conn: &Connection, proposals: &[XlsxProposal]) {
+    for p in proposals {
+        let _ = sync_xlsx_proposal_status_to_db(conn, p);
+    }
+}
+
+/// 按 planId 查找内存工作簿提案副本（供工具返回后落库同步）。
+pub fn get_xlsx_proposal(workspace_id: &str, plan_id: &str) -> Option<XlsxProposal> {
+    let guard = proposal_registry().lock().ok()?;
+    guard
+        .get(plan_id)
+        .filter(|p| p.workspace_id == workspace_id)
+        .cloned()
+}
+
+fn patches_overlap(a: &[XlsxCellPatch], b: &[XlsxCellPatch]) -> bool {
+    let set: HashSet<(&str, u32, u32)> = a
+        .iter()
+        .map(|p| (p.sheet_id.as_str(), p.row, p.col))
+        .collect();
+    b.iter()
+        .any(|p| set.contains(&(p.sheet_id.as_str(), p.row, p.col)))
+}
 
 /// 工作簿提案裁决状态（与磁盘提交状态分离）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,18 +306,56 @@ pub fn create_xlsx_proposal(
     let mut guard = proposal_registry()
         .lock()
         .map_err(|_| IpcError::new("DE_XLSX_LOCK_POISONED", "工作簿提案锁异常", true, false))?;
+    // D5=B / D2：若同工作簿新提案与既有 pending 提案命中重叠单元格，显式标记前序提案为 superseded_by_diff:<plan_id>。
+    for existing in guard.values_mut() {
+        if existing.workspace_id == workspace_id
+            && existing.rel_path == proposal.rel_path
+            && existing.state == XlsxProposalState::Pending
+            && patches_overlap(&existing.patches, &proposal.patches)
+        {
+            existing.state = XlsxProposalState::Expired;
+            existing.stage = "expired".to_string();
+            existing.expired_reason = Some(format!("superseded_by_diff:{plan_id}"));
+        }
+    }
     guard.insert(plan_id, proposal.clone());
     Ok(proposal)
 }
 
-/// 统计全部工作簿的待裁决提案数量（`rel_path -> count`），供侧边栏徽标投影。
-pub fn pending_xlsx_proposal_counts() -> HashMap<String, usize> {
+/// D2（A-SYS-I-P-05 保存即接受）：显式保存工作簿前，自动将同路径下仍有效（未漂移）的 pending 提案
+/// 依次提交到 `ed::xlsx_session` 并转入 `accepted_awaiting_save`，供随后的原子写盘一并落盘。
+pub fn accept_pending_xlsx_for_save(
+    ws_root: &Path,
+    workspace_id: &str,
+    rel_path: &str,
+) -> Result<Vec<XlsxAdjudicationResult>, IpcError> {
+    let pending_ids: Vec<String> = list_xlsx_proposals(workspace_id, rel_path)?
+        .into_iter()
+        .filter(|p| p.state == XlsxProposalState::Pending)
+        .map(|p| p.plan_id)
+        .collect();
+    let mut accepted = Vec::new();
+    for plan_id in pending_ids {
+        match accept_xlsx_proposal(ws_root, workspace_id, &plan_id) {
+            Ok(res) => accepted.push(res),
+            Err(e) if e.code == "DE_XLSX_PROPOSAL_EXPIRED" => {
+                // 已被前序同批保存接受推进版本导致过期的并发提案不再阻断保存
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(accepted)
+}
+
+/// 统计指定工作区全部工作簿的待裁决提案数量（`rel_path -> count`），供侧边栏徽标投影。
+/// DIFF-P1-04：严格按 `workspace_id` 隔离，防止切工作区后跨区泄露待审徽标。
+pub fn pending_xlsx_proposal_counts(workspace_id: &str) -> HashMap<String, usize> {
     let mut counts: HashMap<String, usize> = HashMap::new();
     let Ok(guard) = proposal_registry().lock() else {
         return counts;
     };
     for proposal in guard.values() {
-        if proposal.state == XlsxProposalState::Pending {
+        if proposal.workspace_id == workspace_id && proposal.state == XlsxProposalState::Pending {
             *counts.entry(proposal.rel_path.clone()).or_insert(0) += 1;
         }
     }
@@ -399,6 +631,10 @@ mod tests {
         )
         .unwrap();
 
+        // DIFF-P1-04：待审计数严格按 workspace_id 隔离，不得跨工作区泄露
+        assert_eq!(pending_xlsx_proposal_counts(ws_id).get("p.xlsx"), Some(&2));
+        assert!(pending_xlsx_proposal_counts("ws-other-isolated").is_empty());
+
         // 接受 p1 后：二次接受幂等，且同文件并发提案 p2 自动过期
         let a1 = accept_xlsx_proposal(&root, ws_id, &p1.plan_id).unwrap();
         assert!(!a1.idempotent_hit);
@@ -418,6 +654,90 @@ mod tests {
         assert!(r2_dup.idempotent_hit);
 
         let _ = crate::ed::xlsx_session::close_session(ws_id, "p.xlsx");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-DE-DATA-004, BR-DE-STATE-001
+    #[test]
+    fn xlsx_diff_persists_to_sqlite_supersedes_overlapping_cells_and_accepts_on_save() {
+        let root = std::env::temp_dir().join(format!("binder-de-xlsx-d2-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let blank = create_blank_xlsx_bytes(Some("Sheet1")).unwrap();
+        std::fs::write(root.join("d2.xlsx"), &blank).unwrap();
+        let ws_id = "ws-de-xlsx-d2";
+        crate::workspace::listing::register_editable_xlsx(
+            &root,
+            "d2.xlsx",
+            "created",
+            None,
+            &sha256_hex(&blank),
+        )
+        .unwrap();
+        let _ = crate::ed::xlsx_session::open_or_get_session(&root, ws_id, "d2.xlsx", true, false).unwrap();
+
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES (?1, ?2, 1, 1)",
+            (ws_id, root.to_string_lossy().as_ref()),
+        )
+        .unwrap();
+
+        let p1 = create_xlsx_proposal(
+            &root,
+            ws_id,
+            "d2.xlsx",
+            "首次写 A1",
+            vec![XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 0,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number(10.0),
+                },
+            }],
+        )
+        .unwrap();
+        persist_xlsx_proposal_to_db(&conn, &p1).unwrap();
+
+        // 同格 A1 新提案 → p1 标记为 superseded_by_diff:<p2.plan_id>
+        let p2 = create_xlsx_proposal(
+            &root,
+            ws_id,
+            "d2.xlsx",
+            "二次改写 A1",
+            vec![XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 0,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number(99.0),
+                },
+            }],
+        )
+        .unwrap();
+        let list_before_save = list_xlsx_proposals(ws_id, "d2.xlsx").unwrap();
+        sync_xlsx_proposals_to_db(&conn, &list_before_save);
+        let p1_after = list_before_save.iter().find(|p| p.plan_id == p1.plan_id).unwrap();
+        assert_eq!(p1_after.state, XlsxProposalState::Expired);
+        assert_eq!(
+            p1_after.expired_reason.as_deref(),
+            Some(format!("superseded_by_diff:{}", p2.plan_id).as_str())
+        );
+
+        // 保存即接受（A-SYS-I-P-05）
+        let accepted = accept_pending_xlsx_for_save(&root, ws_id, "d2.xlsx").unwrap();
+        assert_eq!(accepted.len(), 1);
+        assert_eq!(accepted[0].proposal.plan_id, p2.plan_id);
+        sync_xlsx_proposal_status_to_db(&conn, &accepted[0].proposal).unwrap();
+        assert_eq!(
+            crate::workspace::diff_apply::current_status(&conn, &p2.plan_id).unwrap(),
+            crate::types::DiffStatus::Accepted
+        );
+        let flipped = crate::de::lifecycle::flip_awaiting_save_to_saved(&conn, ws_id, "d2.xlsx").unwrap();
+        assert_eq!(flipped, 1);
+
+        let _ = crate::ed::xlsx_session::close_session(ws_id, "d2.xlsx");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

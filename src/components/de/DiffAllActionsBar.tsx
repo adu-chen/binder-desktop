@@ -37,12 +37,25 @@ export function DiffAllActionsBar() {
     setSavingBg(true);
     try {
       const targets = [...acceptedBackgroundPaths];
+      const failedPaths: string[] = [];
+      let firstSavedPath: string | null = null;
       for (const relPath of targets) {
-        await saveHeadlessSession(relPath);
+        const outcome = await saveHeadlessSession(relPath);
+        if (outcome && outcome.ok === false) {
+          failedPaths.push(relPath);
+        } else if (!firstSavedPath) {
+          firstSavedPath = relPath;
+        }
       }
-      deStore.dismissBackgroundSaveNotice();
-      if (targets[0]) {
-        await openDocument(targets[0]);
+      if (failedPaths.length === 0) {
+        deStore.dismissBackgroundSaveNotice();
+      } else {
+        // DIFF-P2-02：保存失败时保留未保存提示条，仅保留失败路径供用户重试
+        deStore.setAcceptedBackgroundPaths(failedPaths);
+      }
+      const openTarget = firstSavedPath ?? failedPaths[0];
+      if (openTarget) {
+        await openDocument(openTarget);
       }
     } finally {
       setSavingBg(false);

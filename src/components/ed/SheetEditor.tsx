@@ -100,6 +100,8 @@ import {
 } from "./sheet/overlays/FloatingChartLayer";
 import { FormulaAutocomplete } from "./sheet/overlays/FormulaAutocomplete";
 import { GridContextMenu, type GridContextMenuKind } from "./sheet/overlays/GridContextMenu";
+import { deStore } from "../../store/deStore";
+import { syncXlsxProposalsToDeStore } from "../../services/deService";
 import { SheetDiffOverlay } from "./sheet/overlays/SheetDiffOverlay";
 import {
   notifyDiffHostReady,
@@ -420,6 +422,7 @@ export function SheetEditor({ path }: { path: string }) {
     try {
       const list = await listXlsxProposals(path);
       setProposals(list);
+      syncXlsxProposalsToDeStore(path, list);
     } catch {
       // 不阻断手工编辑
     }
@@ -1344,12 +1347,13 @@ export function SheetEditor({ path }: { path: string }) {
       setFocusedUnsavedId(null);
       const updated = getXlsxV2Session(path)?.rustSnapshot;
       if (updated) setSnapshot(updated);
+      void refreshProposals();
       bumpRender();
     } else {
       if (outcome.conflict) setConflictActive(true);
       setErrorMsg(outcome.message);
     }
-  }, [path, snapshot]);
+  }, [path, snapshot, refreshProposals]);
 
   const handleMutateGrid = useCallback(
     async (axis: "row" | "col", delta: number) => {
@@ -1922,11 +1926,11 @@ export function SheetEditor({ path }: { path: string }) {
     return () => window.removeEventListener("binder:xlsx-jump-ref", onJumpRef);
   }, [snapshot, path, activeSheetId, activeLayout, bumpRender]);
 
-  // DiffCore P2：注册 sheet 宿主适配器，按 sheetId/sheetName + rangeA1 原生定位并广播就绪信号
+  // DiffCore P2 / D2（A-SYS-I-P-05）：注册 sheet 宿主适配器（logical_state_preview -> in_place_draft），按 sheetId/sheetName + rangeA1 原生定位
   useEffect(() => {
     return registerDiffHostAdapter({
       hostKind: "sheet",
-      previewMode: "isolated_overlay",
+      previewMode: "in_place_draft",
       isReady: (relPath: string) => relPath === path && Boolean(snapshot),
       onReady: (listener) => subscribeDiffHostReady("sheet", listener),
       locate: async (relPath: string, anchor: DiffAnchor): Promise<LocateOutcome> => {
@@ -2083,6 +2087,7 @@ export function SheetEditor({ path }: { path: string }) {
     setErrorMsg(null);
     try {
       const res = await acceptXlsxProposal(planId);
+      deStore.applyBackendState(planId, "Accepted", true);
       if (res.session) {
         syncXlsxRustSession(path, res.session);
         setSnapshot(res.session);
@@ -2115,6 +2120,7 @@ export function SheetEditor({ path }: { path: string }) {
     setErrorMsg(null);
     try {
       await rejectXlsxProposal(planId);
+      deStore.applyBackendState(planId, "Rejected", true);
       await refreshProposals();
       window.dispatchEvent(
         new CustomEvent("binder:xlsx-proposals-changed", { detail: { path } }),

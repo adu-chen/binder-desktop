@@ -45,7 +45,7 @@ terminal_states: Accepted, Rejected, Expired, GenFailed
   DiffProjection（draft_mode/snapshot_source/base_session_version/base_content_hash）、裁决输入、
   外部变更检测结果、编辑器草稿预览状态、已打开非激活文档预览状态、后台 apply 回执
 - **states**：Generating、Pending、Accepted、Rejected、Expired、GenFailed
-- **events**：genOk、genFail、previewApplied、previewFail、logicalStateOpened、userAccept、userSave、userReject、timeout、externalChange、appliedOk、applyFail、startupAbnormalExitSweep
+- **events**：genOk、genFail、previewApplied、previewFail、logicalStateOpened、supersededByDiff、userAccept、userSave、userReject、timeout、externalChange、appliedOk、applyFail、startupAbnormalExitSweep
 - **transitions（主表）**：
 
 | from | event | guard | to | action |
@@ -63,6 +63,7 @@ terminal_states: Accepted, Rejected, Expired, GenFailed
 | Pending | userReject | 目标无 LogicalState | Rejected | status=rejected；解除 DiffCard 临时挂载，不写文件 |
 | Pending | userReject | block_ops 当前节点与 afterNode fingerprint 不匹配 | Pending（视觉 conflict） | 不提交不可逆 reject；保留当前 LogicalState，提示目标已被后置编辑 |
 | Pending | timeout | 超过可配置时限 | Expired | status=expired；通知 SM-WS-02 expired；ED 装饰复位 |
+| Pending | supersededByDiff | 同文档后续 PendingDiff 写入 LogicalState 且目标锚点与本卡重叠（或任一方为 `replace_document`） | Expired | status=expired，`terminal_reason="superseded_by_diff:<newDiffId>"`；ED 立即复位该卡 GreenReview；发出 `de.superseded`/`diff.superseded` 结构化留痕；互不重叠卡保持 Pending |
 | Pending | externalChange | 预览前目标 ≠ before_snapshot，或预览后本卡目标 ≠ after fingerprint（检测可得） | Expired | 只使受影响卡失效；ED 立即复位该卡装饰；检测不可得保守保持 Pending（BR-DE-STATE-002） |
 | Accepted | saved | ED/WS save 成功（草稿路径） | Accepted | 落盘闭合：只更新 effect_status/draftSaved 与脏态；GreenReview 已在接受时复位（终态保持） |
 | Accepted | appliedOk | SM-WS-02 Applied 回执（后台路径） | Accepted | 落盘闭合：后台路径无编辑器装饰；终态保持 |
@@ -97,7 +98,7 @@ rejected/expired 后文件不变、装饰复位；externalChange 检测不可得
 | 场景 | SM-DE-01 语义 | 承接方 |
 |---|---|---|
 | 基准真值 | Diff2/3 的 before/base 必须来自上一张**成功预览后的当前 LogicalState**（`session_version` + `content_hash`），不是前卡 payload 叠加 | DE（生成前校验） |
-| 前卡保留 | 后续 Proposal 成功预览推进基准时，前批 pending 卡**不自动转 Expired**；保留卡片与历史，接受/拒绝时按各自 base 校验，实际冲突才失败并说明。当前 ProposalBatch 的兄弟卡共享本次预览 | SM-DE-01（Pending 保持） |
+| 前卡保留与重叠覆盖 | 后续 Proposal 成功预览推进基准时：**互不重叠目标**的前批 `PendingDiff` 保持 `Pending` 并存，接受/拒绝/保存时按各自局部目标基线校验；**命中重叠目标（或任一方为 `replace_document`）**的前批 `PendingDiff` 立即经 `supersededByDiff` 转 `Expired`（`terminal_reason="superseded_by_diff:<newDiffId>"`），保留「已合并覆盖」终态卡片与跳转因果链并清理旧 `GreenReview`，不静默消失、不误报“手动编辑”（与 `A-DE-M-T-01 §12.4` 统一口径） | SM-DE-01（`Pending` 保持 / `supersededByDiff` 显式取代） |
 | 非补丁栈 | 连续卡不构成可叠加补丁栈；拒绝最新卡只回到其自身有效基准，**不产生任务级回滚** | SM-DE-01（userReject guard） |
 | background 限制 | 无 LogicalState 的 background pending 卡必须先迁移（BR-CORE-STATE-003）或完成背景分流裁决（BR-CORE-STATE-002），**不得作为后续编辑输入** | SM-DE-01 / SM-ED-01 / SM-WS-02 |
 | 任务投影关联 | 每张卡保留 turn_id 与可选 task_run_id 供 Trace 与事件投影；关联**不授予**叠加、续编、自动继续或回滚能力 | AG（事件投影）、DE（卡片关联） |
@@ -122,9 +123,9 @@ target_id: BR-CORE-STATE-003
 status: mapped
 -->
 
-> 后续 Proposal 的 `previewApplied` **不再**作为前卡自动失效源。旧 PendingDiff 只在用户接受/拒绝或保存路径
-> 实际校验 base 失败时才转 Expired/报错，并保留卡片供核对；同一旧基准并行生成的卡不因创建顺序失效。
-> 仍不得依赖旧 payload 续编或补丁叠加。
+> 后续 Proposal 的 `previewApplied` **不会**因整篇版本推进一刀切失效不重叠前卡；但当后卡与前卡目标锚点重叠（或整篇替换）时，
+> 前卡经 `supersededByDiff` 显式进入 `Expired(superseded_by_diff:<newDiffId>)` 留痕终态，确保「产出账目 = 待审 + 已合并覆盖 + 已裁决」。
+> 互不重叠的旧 `PendingDiff` 仅在用户接受/拒绝或保存路径实际校验局部基线失败时才转 `Expired`/报错；仍不得依赖旧载荷续编或补丁叠加。
 
 ### 2.2 WorkspaceOperation 与 CreateDocumentBundle 边界
 
@@ -178,8 +179,8 @@ SM-DE-01 生成 PendingDiff 后，根据 DiffProjection 的 `draft_mode` 分三�
 
 | 条件 | 路径 | 三态语义 | 代码入口 | 触发落盘 |
 |---|---|---|---|---|
-| `draft_mode=current_editor` 或 `open_session` | **已有 LogicalState 路径** | LogicalCandidate → LogicalState（GreenReview）；卡片仍 pending，显式接受只裁决并立即复位该卡装饰，保存有效 pending 预览则一并裁决并复位装饰 | ED 受控 apply → `de.accept_draft_diff` | 用户 save 后触发 |
-| `draft_mode=background` 且目标文档未打开 + `isDocxPath(relPath) === false` | **无 LogicalState 后台路径** | LogicalCandidate 只临时挂载于卡片 | `de.accept_diff` → `ws.apply_diff` → `save_atomic` | accepted 时立即触发 |
+| `draft_mode=current_editor`、`open_session` 或 `headless_session` | **已有 LogicalState 路径** | LogicalCandidate → LogicalState（GreenReview）；卡片仍 pending，显式接受只裁决并立即复位该卡装饰，保存有效 pending 预览则一并裁决并复位装饰 | ED 受控 apply → `de.accept_draft_diff` | 用户 save 后触发 |
+| `draft_mode=background` 且目标文档未打开 + `isDocxPath(relPath) === false` | **无 LogicalState 后台路径** | LogicalCandidate 只临时挂载于卡片；可重试 `SM-WS-02 ApplyError` 经 `retry=true` 重入 `Applying`，`WS_SAVE_CONFLICT` 投影为冲突不可重试 | `de.accept_diff` → `ws.apply_diff` → `save_atomic` | accepted 时立即触发 |
 | `draft_mode=background` 且目标文档在 pending 期间打开 | **打开迁移路径** | LogicalCandidate → LogicalState（GreenReview）；卡片仍 pending，显式接受只裁决并立即复位该卡装饰，保存有效 pending 预览则一并裁决并复位装饰 | ED 建立会话并投影 → `de.accept_draft_diff` | 用户 save 后触发 |
 | `draft_mode=background` + `isDocxPath(relPath) === true` | **拒绝（报错）** | BDocx 必须进入打开文档 LogicalState，不支持后台 raw apply | `deStore.setLocalView("error", "DE_BDOCX_DRAFT_REQUIRED")` | 无 |
 
@@ -221,7 +222,7 @@ Workspace/时间轴归 WS、代理回合归 AG，本文引用不抢注；状态�
 
 - **批量裁决 UI**：运行语义已固定为把批量动作展开成多个既有逐卡事件，不引入批次状态机；具体布局
   可继续优化，但不得以 UI 便利合并 PendingDiff 终态。
-- **超时 timeout 的驱动源**（定时器/呈现时检查/裁决时检查）属实现期调度设计，本机只锁事件语义。
+- **过期与外部变更驱动源（D4 拍板闭合）**：确立为事件驱动（后台落盘事件、读取待审列表与 `de.check_expiry` 按需校验），不启用后台轮询定时器；检测不可得保守保持 `Pending`。
 - GenFailed 回报后的 AG 重试策略归 AG（新回合新 diff），本机不管理重试计数。
 - 已打开非激活或迁移文档预览后的 DiffCard 可能只展示增量、缺少完整红删效果；后续应补 DiffCard
   失效态视觉与更长期的文档级回滚能力。当前安全线是保留接受/拒绝（拒绝精确回滚）、禁止二次内容应用、
@@ -254,3 +255,5 @@ Workspace/时间轴归 WS、代理回合归 AG，本文引用不抢注；状态�
 | 2026-08-14 | v1.12 | AG-1.0-IMP-CONSECUTIVE-PROPOSAL-01：§2.1 契约落地——前端 deService.expireStalePendingForPath（同文档旧 pending 卡按 base 版本/哈希比较失效 document_revision_advanced，并行同基准卡不失效、background 卡不参与），在 applyOpenSessionDiff 成功预览后与 diff_proposed 新卡加入后触发；deRuntime +4 用例；BR-SYS-STATE-008 进入代码 @GOV 引用与测试 covers。 |
 | 2026-08-21 | v1.13 | WorkspaceOperation 基线同步：新增 §2.2，锁定资源操作不得进入 SM-DE-01；CreateDocumentBundle 只在磁盘目标创建后投影普通初始内容 Diff，安全拒绝删除归 SM-WS-04 补偿。 |
 | 2026-11-24 | v1.15 | GREEN-REVIEW-LIFECYCLE-01：GreenReview 只覆盖未裁决卡（Pending/conflict/applying）；Accepted/Rejected/Expired 成立即复位，保存不再承担装饰复位；新增 §2.3 生命周期表，同步 userAccept/userSave/saved 与三路径表。 |
+| 2026-12-06 | v1.16 | 契约三与决策 D5=B 闭环：SM-DE-01 新增 `supersededByDiff` 转移与 `superseded_by_diff:<newDiffId>` 留痕语义，消除 §2.1 与 `A-DE-M-T-01 §12.4` 连续覆盖口径冲突；§4 补充 `headless_session` 与后台 `SM-WS-02 ApplyError` 重试边界。 |
+| 2026-12-06 | v1.17 | D2/D3/D4 落地：BPptx `doc.pptx_agent_resolve_card` 与 BXlsx `de.xlsx_accept/reject_proposal` 接入 `SM-DE-01` 终态守卫与状态广播；过期判定确立为事件驱动（`de.check_expiry` / 落盘后 / 读取时校验，关闭轮询定时器债务）。 |

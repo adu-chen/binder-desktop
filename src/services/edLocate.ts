@@ -394,12 +394,12 @@ export function getActiveBlockSnapshotById(blockId: string): BlockSnapshot | nul
 }
 
 export function getActiveDocumentContent(format: EditFormat, contentFormat?: ContentFormat): string | null {
+  if (format === "html_file") return readActiveHtmlSource?.() ?? null;
+  if (format === "text" && readActivePlainTextSource) return readActivePlainTextSource();
   const ed = activeEditor;
   if (!ed) {
-    // plain_text 宿主没有 TipTap 实例，经其注册的读取器提供同一 LogicalState 文本。
-    return format === "text" ? readActivePlainTextSource?.() ?? null : null;
+    return null;
   }
-  if (format === "html_file") return readActiveHtmlSource?.() ?? null;
   if (contentFormat === "html" || format === "html" || (format === "markdown" && contentFormat !== "text")) {
     return ed.getHTML();
   }
@@ -465,7 +465,8 @@ export function applyEditOps(ops: ApplyEditOp[]): ApplyEditResult {
     const contentFrom = found.pos + 1;
     const contentTo = found.pos + found.node.nodeSize - 1;
     if (op.op === "replace_block") {
-      ed.chain().focus().insertContentAt({ from: contentFrom, to: contentTo }, op.text).run();
+      // DIFF-P2-11 / R-ED-X-R-17 盲点 D：移除 .focus()，避免后台 AI 预览抢走 AgentPanel 输入焦点
+      ed.chain().insertContentAt({ from: contentFrom, to: contentTo }, op.text).run();
       continue;
     }
     const textLen = blockTextLength(found.node);
@@ -474,7 +475,7 @@ export function applyEditOps(ops: ApplyEditOp[]): ApplyEditResult {
     }
     const from = contentFrom + posFromCharOffsetInBlock(found.node, op.start);
     const to = contentFrom + posFromCharOffsetInBlock(found.node, op.end);
-    ed.chain().focus().insertContentAt({ from, to }, op.text).run();
+    ed.chain().insertContentAt({ from, to }, op.text).run();
   }
   return { ok: true };
 }

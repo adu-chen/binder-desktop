@@ -182,13 +182,15 @@ async function acceptAppliedPendingDiffsForSave(relPath: string, currentLogicalC
     if (currentPmJsonStr !== null && afterContent === currentPmJsonStr) return true;
     return false;
   };
-  // 同文档多张 ude_batch 叠加且均未裁决时，若最后一张已应用卡仍与当前 LogicalState 一致，
-  // 说明整条串联预览链未被外部手动篡改，前序卡不应被误标为 ED_DRAFT_BASE_ADVANCED。
-  const udeDrafts = pendingDrafts.filter((d) => d.patchKind === "ude_batch");
-  const latestUde = udeDrafts[udeDrafts.length - 1];
-  const udeChainIntact = Boolean(latestUde && matchesCurrentLogical(latestUde.draftAfterContent));
+  // DIFF-P1-02：同文档多张已应用草稿（含 ude_batch / block_ops / replace_block / style_ops / table_ops）
+  // 顺序叠加且均未裁决时，若最后一张已应用卡仍与当前 LogicalState 一致，说明整条串联预览链未被人工后置修改篡改，
+  // 不应误把前序卡标为 ED_DRAFT_BASE_ADVANCED；若用户已手工修改正文导致最新卡不匹配，则逐卡按自身基准判定失效。
+  const latestApplied = pendingDrafts[pendingDrafts.length - 1];
+  const stackedChainIntact = pendingDrafts.length > 1
+    && Boolean(latestApplied && matchesCurrentLogical(latestApplied.draftAfterContent));
+  const session = edStore.getSnapshot().sessions[relPath];
   for (const diff of pendingDrafts) {
-    const intact = diff.patchKind === "ude_batch" && udeChainIntact
+    const intact = stackedChainIntact
       ? true
       : matchesCurrentLogical(diff.draftAfterContent);
     if (!intact) {
@@ -202,7 +204,16 @@ async function acceptAppliedPendingDiffsForSave(relPath: string, currentLogicalC
       });
       continue;
     }
-    await callCommand<{ accepted: boolean }>("de.accept_draft_diff", { diffId: diff.diffId });
+    await callCommand<{ accepted: boolean }>("de.accept_draft_diff", {
+      diffId: diff.diffId,
+      // DIFF-P1-02：补齐当前 LogicalState 基线，修复 CreateDocumentBundle 初始卡直接按 Cmd+S 保存报 WS_CREATE_BUNDLE_LOGICAL_BASE_REQUIRED
+      ...(session
+        ? {
+            logicalSessionVersion: session.sessionVersion,
+            logicalContentHash: session.contentHash,
+          }
+        : {}),
+    });
     // 状态广播通常会同步到达；此处在 command 成功后补投影，避免保存返回前卡片仍显示 pending。
     deStore.applyBackendState(diff.diffId, "Accepted", true);
   }
@@ -1345,9 +1356,17 @@ registerSessionAdapter({
     try {
       const res = await saveXlsxSession(relPath, false);
       syncXlsxRustSession(relPath, res.session);
+      // D2（A-SYS-I-P-05 保存即接受）：后端已将有效 pending BXlsx 提案接受并落盘，前端同步 deStore 终态与已保存标记。
+      for (const d of deStore.getSnapshot().diffs) {
+        if (d.relPath === relPath && (d.hostKind === "sheet" || d.patchKind === "xlsx_ops") && d.state === "pending") {
+          deStore.applyBackendState(d.diffId, "Accepted", true);
+        }
+      }
+      deStore.markDraftSaved(relPath);
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("binder:doc-saved", { detail: { path: relPath } }));
         window.dispatchEvent(new CustomEvent("binder:timeline-changed", { detail: { path: relPath } }));
+        window.dispatchEvent(new CustomEvent("binder:xlsx-proposals-changed", { detail: { path: relPath } }));
       }
       return { ok: true };
     } catch (e) {

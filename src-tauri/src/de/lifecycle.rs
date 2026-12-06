@@ -9,6 +9,31 @@
 use crate::de::expiry::{check_expiry, recheck_overlap, ExpiryDecision, ExternalCheck};
 use crate::workspace::diff_apply::discard_diff;
 use rusqlite::Connection;
+use std::path::Path;
+
+/// D4（事件驱动外部变更检测 · BR-DE-STATE-002）：
+/// 按 `base_disk_hash` 比对当前磁盘文件内容哈希；任何基线缺失、路径不可解析或磁盘读取失败一律返回
+/// `ExternalCheck::Undetectable`（保守不误杀）。
+pub fn check_disk_external_change(
+    ws_root: &Path,
+    rel_path: &str,
+    expected_disk_hash: Option<&str>,
+) -> ExternalCheck {
+    let Some(expected) = expected_disk_hash.and_then(|raw| raw.trim().parse::<u64>().ok()) else {
+        return ExternalCheck::Undetectable;
+    };
+    let Ok(abs) = crate::workspace::resolve_in_workspace(ws_root, rel_path) else {
+        return ExternalCheck::Undetectable;
+    };
+    let Ok(bytes) = std::fs::read(&abs) else {
+        return ExternalCheck::Undetectable;
+    };
+    if crate::workspace::save::content_hash(&bytes) != expected {
+        ExternalCheck::Changed
+    } else {
+        ExternalCheck::Unchanged
+    }
+}
 
 /// 待裁决 diff 行（生命周期编排所需字段）。
 #[derive(Debug, Clone, PartialEq, Eq)]

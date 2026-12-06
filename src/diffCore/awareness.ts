@@ -1,7 +1,8 @@
-import { deStore, type DiffView } from "../store/deStore";
+import { deStore, parseSupersededByDiffId, type DiffView } from "../store/deStore";
 import { resolveDiffHostKindForDiff } from "./hostRegistry";
 import { extractDiffTargetBlockIds } from "./coordinator";
 import { deriveDiffAnchor, type DiffAnchor, type DiffHostKind } from "./types";
+import { summarizeUdeBatch } from "./udeSummary";
 
 /**
  * @GOV
@@ -94,17 +95,50 @@ export function summarizeDiffTextForAgent(raw: string | undefined | null, maxCha
   return cleaned.length > maxChars ? `${cleaned.slice(0, maxChars)}…` : cleaned;
 }
 
-/** 统一产出单条 Diff 的 before/after 短摘要：空 PM JSON 归一化为空串，纯样式修改确保 beforeSummary !== afterSummary。 */
+/** 统一产出单条 Diff 的 before/after 短摘要：空 PM JSON 归一化为空串，纯样式/UDE 非内容域修改确保 beforeSummary !== afterSummary。 */
 export function summarizeDiffPairForAgent(
-  diff: Pick<DiffView, "before" | "after" | "styleOps">,
+  diff: Pick<DiffView, "before" | "after" | "styleOps" | "udeBatchPayload">,
   maxChars = SUMMARY_MAX_CHARS,
 ): { beforeSummary: string; afterSummary: string } {
   const beforeSummary = summarizeDiffTextForAgent(diff.before, maxChars);
   let afterSummary = summarizeDiffTextForAgent(diff.after, maxChars);
   if (diff.styleOps?.length && (!afterSummary || afterSummary === beforeSummary)) {
     afterSummary = summarizeDiffTextForAgent(`样式变更：${diff.styleOps.join("、")}`, maxChars);
+  } else if (diff.udeBatchPayload?.operations?.length && (!afterSummary || afterSummary === beforeSummary)) {
+    afterSummary = summarizeDiffTextForAgent(summarizeUdeBatch(diff.udeBatchPayload).agentSummary, maxChars);
   }
   return { beforeSummary, afterSummary };
+}
+
+export interface SupersededDiffLink {
+  diffId: string;
+  relPath: string;
+  supersededByDiffId: string;
+  locationLabel: string;
+}
+
+/** 投影同文档（或全工作区）因重叠被后序修改覆盖的因果链，供 docx_inspect 与观测账实核对使用。 */
+export function projectSupersededDiffLinks(
+  relPath?: string,
+  limit = 8,
+): SupersededDiffLink[] {
+  const targetPath = relPath?.trim();
+  const links: SupersededDiffLink[] = [];
+  for (const diff of deStore.getSnapshot().diffs) {
+    if (!diff.relPath) continue;
+    if (targetPath && diff.relPath !== targetPath) continue;
+    if (diff.state !== "expired") continue;
+    const supersededBy = diff.supersededByDiffId ?? parseSupersededByDiffId(diff.terminalReason);
+    if (!supersededBy && diff.expiredReason !== "superseded_by_diff") continue;
+    links.push({
+      diffId: diff.diffId,
+      relPath: diff.relPath,
+      supersededByDiffId: supersededBy ?? "",
+      locationLabel: diff.locationLabel?.trim() || "",
+    });
+    if (links.length >= limit) break;
+  }
+  return links;
 }
 
 /**

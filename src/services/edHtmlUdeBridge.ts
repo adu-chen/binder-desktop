@@ -248,15 +248,19 @@ export async function inspectHtmlDocument(
     const outline = session.parseMap.elements
       .filter((e) => !["html", "head", "meta", "link"].includes(e.tag))
       .slice(0, limit)
-      .map((el) => ({
-        sid: el.sid,
-        tag: el.tag,
-        id: el.idAttr,
-        className: el.className || undefined,
-        path: el.path,
-        line: el.line,
-        textPreview: el.tag === "script" || el.tag === "style" ? undefined : summarizeElementText(session.source, el, 80),
-      }));
+      .map((el) => {
+        const hitDiffs = pendingTargetIdx?.get(`sid:${el.sid}`);
+        return {
+          sid: el.sid,
+          tag: el.tag,
+          id: el.idAttr,
+          className: el.className || undefined,
+          path: el.path,
+          line: el.line,
+          textPreview: el.tag === "script" || el.tag === "style" ? undefined : summarizeElementText(session.source, el, 80),
+          ...(hitDiffs?.length ? { pendingDiffIds: hitDiffs } : {}),
+        };
+      });
     return { ...baseMeta, totalElements: session.parseMap.elements.length, outline };
   }
 
@@ -282,15 +286,19 @@ export async function inspectHtmlDocument(
         return true;
       })
       .slice(0, limit)
-      .map((el) => ({
-        sid: el.sid,
-        tag: el.tag,
-        id: el.idAttr,
-        className: el.className || undefined,
-        path: el.path,
-        line: el.line,
-        outerHtml: foldSnippet(session.source.slice(el.range[0], el.range[1]), 1200),
-      }));
+      .map((el) => {
+        const hitDiffs = pendingTargetIdx?.get(`sid:${el.sid}`);
+        return {
+          sid: el.sid,
+          tag: el.tag,
+          id: el.idAttr,
+          className: el.className || undefined,
+          path: el.path,
+          line: el.line,
+          outerHtml: foldSnippet(session.source.slice(el.range[0], el.range[1]), 1200),
+          ...(hitDiffs?.length ? { pendingDiffIds: hitDiffs } : {}),
+        };
+      });
 
     return { ...baseMeta, count: hits.length, hits };
   }
@@ -308,6 +316,7 @@ export async function inspectHtmlDocument(
     const children = session.parseMap.elements
       .filter((c) => c.parentSid === el.sid)
       .map((c) => ({ sid: c.sid, tag: c.tag, id: c.idAttr, line: c.line }));
+    const nodePendingDiffs = pendingTargetIdx?.get(`sid:${el.sid}`);
     return {
       ...baseMeta,
       found: true,
@@ -323,6 +332,7 @@ export async function inspectHtmlDocument(
         children,
         outerHtml: foldSnippet(session.source.slice(el.range[0], el.range[1]), 4000),
         innerHtml: foldSnippet(session.source.slice(el.inner[0], el.inner[1]), 3000),
+        ...(nodePendingDiffs?.length ? { pendingDiffIds: nodePendingDiffs } : {}),
       },
     };
   }
@@ -454,6 +464,7 @@ export async function stageHtmlEditTransaction(relPath: string, req: HtmlStageRe
     prevContentHash: session.contentHash,
     nextContentHash: commit.nextContentHash,
     appliedPatchesCount: commit.appliedPatches.length,
+    beforeSource: session.source,
     beforeSnippet: foldSnippet(session.source, 2400),
     afterSnippet: foldSnippet(sanitizedNext, 2400),
     nextSource: sanitizedNext,

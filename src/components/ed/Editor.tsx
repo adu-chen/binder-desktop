@@ -89,6 +89,7 @@ import {
   registerEditor,
   bindActiveEditorDocument,
   clearActiveEditorBinding,
+  getActiveEditorBinding,
   getSelectionRef,
   getCursorRef,
   getActiveBlockSnapshotById,
@@ -2933,17 +2934,20 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         }
       }
     }
-    lastPathRef.current = openPath;
+    lastPathRef.current = isRichDocSession(editFormat, openPath) ? openPath : null;
     // 选区持久化生命周期（ED-SELECTION-PERSIST-01）：持久化绑定文档——切走/加载其他文档即清除
     // 上文档的 lastNonEmpty 记录，避免残留位置错误渲染到新 doc（view 仍在旧 doc，清后 setContent）。
     clearPersistedSelection(editor.view);
     // 会话装载归宿主所有（HOST-ROUTING-01 / BR-SYS-DATA-012）：非 rich_doc 会话由各自宿主装载，
-    // 本编辑器不清空文档、不改会话内容，仅清绑定与分页/恢复计时器后返回。
+    // 本编辑器不清空文档、不改会话内容，仅清自身持有绑定与分页/恢复计时器后返回。
     if (!isRichDocSession(editFormat, openPath)) {
       pendingPaginationLoadSeqRef.current = 0;
       pendingViewRestoreRef.current = null;
-      // 只清理本编辑器持有的绑定；plain_text 等宿主的绑定不得被富文本宿主越权清除。
-      if (isActiveEditorBoundTo(openPath, loadSeq, editFormat, contentFormat)) clearActiveEditorBinding();
+      // 只清理本编辑器持有的 rich_doc 绑定；plain_text / html_canvas 等宿主的绑定不得被富文本宿主越权清除。
+      const curBinding = getActiveEditorBinding();
+      if (curBinding && isRichDocSession(curBinding.editFormat, curBinding.relPath)) {
+        clearActiveEditorBinding();
+      }
       return;
     }
     const { loadedContent } = edStore.getSnapshot();
@@ -3037,18 +3041,19 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     const prev = lastPathRef.current;
     if (!prev) return;
     const prevSess = edStore.getSnapshot().sessions[prev];
-    if (prevSess) {
+    if (prevSess && isRichDocSession(prevSess.editFormat, prev)) {
       if (prevSess.editFormat === "html") updateDocxV2PmDoc(prev, editor.getJSON());
       edStore.updateContent(prev, serialize(editor, prevSess.editFormat, prevSess.contentFormat, prev));
-    }
-    if (prevSess) {
       persistEditorSessionSnapshot(prev);
-    }
-    if (paperRef.current) {
-      flushScrollTop(prev, Math.max(0, paperRef.current.scrollTop - ribbonOverlayHeightRef.current));
+      if (paperRef.current) {
+        flushScrollTop(prev, Math.max(0, paperRef.current.scrollTop - ribbonOverlayHeightRef.current));
+      }
     }
     lastPathRef.current = null;
-    clearActiveEditorBinding();
+    const curBinding = getActiveEditorBinding();
+    if (!curBinding || isRichDocSession(curBinding.editFormat, curBinding.relPath)) {
+      clearActiveEditorBinding();
+    }
   }, [editor, openPath]);
 
   useEffect(() => {
@@ -3439,6 +3444,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     if (!editor) return;
     const ed = edStore.getSnapshot();
     const open = ed.openPath;
+    if (!open || !isRichDocSession(ed.editFormat, open)) return;
     if (!isActiveEditorBoundTo(open, ed.loadSeq, ed.editFormat, ed.contentFormat)) return;
     for (const d of deStore.getSnapshot().diffs) {
       const hasStyleOps = Boolean(d.styleOpsPayload?.length);

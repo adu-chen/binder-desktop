@@ -37,7 +37,17 @@ export {
   collectAffectedTargetsForAwareness,
   collectCreatedBlockIdsForAwareness,
   projectAgentDiffAwareness,
+  projectSupersededDiffLinks,
+  summarizeDiffPairForAgent,
   summarizeDiffTextForAgent,
   type AgentDiffAwarenessItem,
   type ProjectAgentDiffAwarenessOptions,
+  type SupersededDiffLink,
 } from "./awareness";
+
+export {
+  summarizeUdeBatch,
+  type UdeBatchSummary,
+  type UdeOpCategory,
+  type UdeOpSummaryItem,
+} from "./udeSummary";

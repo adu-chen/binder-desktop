@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from "@codemirror/state";
 import {
+  Decoration,
+  type DecorationSet,
   EditorView,
   drawSelection,
   dropCursor,
@@ -28,8 +30,10 @@ import {
   registerDiffHostAdapter,
   subscribeDiffHostReady,
 } from "../../diffCore/hostRegistry";
-import type { DiffAnchor, DiffHostAdapter, LocateOutcome } from "../../diffCore/types";
+import { computeDiffOverlapDescriptor } from "../../diffCore/coordinator";
+import { deriveDiffAnchor, type DiffAnchor, type DiffHostAdapter, type LocateOutcome } from "../../diffCore/types";
 import { acknowledgePreview } from "../../services/agService";
+import { expireOverlappingPendingDiffs } from "../../services/deService";
 import { extensionOf, getFormatSpec } from "../../types/fileFormats";
 import type { EditorExportFormat } from "./exportTargets";
 
@@ -113,6 +117,48 @@ function isSyntheticAfter(after: string): boolean {
 const PRINT_SURFACE_CLASS = "pte-print-surface";
 const languageCompartment = new Compartment();
 
+// W2.3/W3（DIFF-P2-08）：PlainText CodeMirror 行级 GreenReview 装饰扩展，与 deStore 单源同步。
+const setGreenReviewLinesEffect = StateEffect.define<number[]>();
+const greenReviewLineDeco = Decoration.line({ class: "cm-green-review-line" });
+const greenReviewLinesField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(decos, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setGreenReviewLinesEffect)) {
+        const builder = new RangeSetBuilder<Decoration>();
+        const uniqueSorted = Array.from(new Set(effect.value))
+          .filter((ln) => Number.isInteger(ln) && ln >= 1 && ln <= tr.state.doc.lines)
+          .sort((a, b) => a - b);
+        for (const ln of uniqueSorted) {
+          const line = tr.state.doc.line(ln);
+          builder.add(line.from, line.from, greenReviewLineDeco);
+        }
+        return builder.finish();
+      }
+    }
+    return tr.docChanged ? decos.map(tr.changes) : decos;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+function collectPlainTextGreenReviewLines(relPath: string, totalLines: number): number[] {
+  const lines = new Set<number>();
+  for (const diff of deStore.getSnapshot().diffs) {
+    if (diff.relPath !== relPath) continue;
+    if ((diff.state !== "pending" && diff.state !== "applying") || !diff.draftApplied) continue;
+    const anchor = deriveDiffAnchor(diff);
+    if (anchor.kind === "text_line") {
+      const start = Math.max(1, Math.min(anchor.startLine, totalLines));
+      const end = Math.max(start, Math.min(anchor.endLine, totalLines));
+      for (let ln = start; ln <= end; ln += 1) lines.add(ln);
+    } else if (anchor.kind === "document_scope") {
+      const cap = Math.min(totalLines, 500);
+      for (let ln = 1; ln <= cap; ln += 1) lines.add(ln);
+    }
+  }
+  return Array.from(lines).sort((a, b) => a - b);
+}
+
 /**
  * @GOV
  * codes:    BR-ED-DATA-013-QUERY-ED-ED-EDIT-357
@@ -170,8 +216,19 @@ export function PlainTextEditor({ path }: { path: string }) {
   const printRef = useRef<HTMLPreElement>(null);
   const applyingRef = useRef(false);
   const eolRef = useRef<PlainTextLineEnding>("\n");
+  const greenLinesKeyRef = useRef<string>("");
   const pathRef = useRef(path);
   pathRef.current = path;
+
+  const syncGreenReviewLines = useCallback(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const lines = collectPlainTextGreenReviewLines(pathRef.current, view.state.doc.lines);
+    const key = lines.join(",");
+    if (key === greenLinesKeyRef.current) return;
+    greenLinesKeyRef.current = key;
+    view.dispatch({ effects: setGreenReviewLinesEffect.of(lines) });
+  }, []);
 
   const [status, setStatus] = useState({ line: 1, col: 1, chars: 0, words: 0 });
   const [notice, setNotice] = useState<string | null>(null);
@@ -199,21 +256,44 @@ export function PlainTextEditor({ path }: { path: string }) {
     if (!session || session.content === null) return;
     for (const diff of deStore.getSnapshot().diffs) {
       if (diff.relPath !== relPath || diff.state !== "pending" || diff.readonly) continue;
-      if (diff.draftApplied || diff.draftSaved || diff.patchKind !== "replace_document") continue;
-      if (!diff.after || isSyntheticAfter(diff.after)) continue;
+      if (diff.draftApplied || diff.draftSaved) continue;
+      if (diff.patchKind !== "replace_document" && diff.patchKind !== "replace_block") continue;
+      if (diff.patchKind === "replace_document" && (!diff.after || isSyntheticAfter(diff.after))) continue;
+      if (diff.patchKind === "replace_block" && isSyntheticAfter(diff.after)) continue;
       const current = view.state.doc.toString();
       const diskBefore = toDiskText(current, eolRef.current);
       if (diff.baseContentHash && hashLogicalContent(diskBefore) !== diff.baseContentHash) {
         deStore.markDraftPreviewFailed(diff.diffId, "ED_DRAFT_BASE_ADVANCED");
         continue;
       }
-      const afterEditorText = toEditorText(diff.after);
+      let afterEditorText: string;
+      if (diff.patchKind === "replace_block") {
+        // W2.3（DIFF-P1-01）：支持活跃纯文本/代码文档的 replace_block 块级预览，消除永久 queued 死锁
+        const idx = typeof diff.blockIndex === "number" ? diff.blockIndex : -1;
+        const lines = current.split("\n");
+        if (idx < 0 || idx >= lines.length) {
+          deStore.markDraftPreviewFailed(diff.diffId, "ED_DRAFT_ANCHOR_LOST");
+          continue;
+        }
+        lines[idx] = toEditorText(diff.after);
+        afterEditorText = lines.join("\n");
+      } else {
+        afterEditorText = toEditorText(diff.after);
+      }
+      const diskAfter = toDiskText(afterEditorText, eolRef.current);
       applyingRef.current = true;
       replaceDocumentText(view, afterEditorText);
       applyingRef.current = false;
-      edStore.updateContent(relPath, toDiskText(afterEditorText, eolRef.current));
+      edStore.updateContent(relPath, diskAfter);
       edStore.setTabState(relPath, "dirty");
-      deStore.markDraftApplied(diff.diffId, diskBefore, session.tabState, toDiskText(afterEditorText, eolRef.current));
+      deStore.markDraftApplied(diff.diffId, diskBefore, session.tabState, diskAfter);
+      const overlap = computeDiffOverlapDescriptor(diff);
+      void expireOverlappingPendingDiffs(
+        relPath,
+        [diff.diffId],
+        overlap.targetKeys,
+        overlap.isFullDocument,
+      );
       if (diff.previewContinuationRequired) void acknowledgePreview(diff.diffId);
       break;
     }
@@ -233,6 +313,7 @@ export function PlainTextEditor({ path }: { path: string }) {
           lineNumbers(),
           highlightActiveLineGutter(),
           highlightActiveLine(),
+          greenReviewLinesField,
           history(),
           drawSelection(),
           dropCursor(),
@@ -299,13 +380,15 @@ export function PlainTextEditor({ path }: { path: string }) {
       view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
     }
     applyPendingDraftsRef.current();
+    greenLinesKeyRef.current = "";
+    syncGreenReviewLines();
     return () => {
       // 读取器随宿主卸载立即失效（避免无 TipTap 实例时残留上一份纯文本上下文）。
       registerActivePlainTextSource(null);
       const binding = getActiveEditorBinding();
       if (binding?.relPath === path) clearActiveEditorBinding();
     };
-  }, [path, loadSeq, jumpLine, updateStatus]);
+  }, [path, loadSeq, jumpLine, updateStatus, syncGreenReviewLines]);
 
   // 会话内容被其它链路改写（Diff open_session / 外部重载）时回灌视图；对自身写回幂等。
   useEffect(() => {
@@ -327,15 +410,18 @@ export function PlainTextEditor({ path }: { path: string }) {
     };
   }, [updateStatus]);
 
-  // Diff 卡状态变化 → 应用待预览的整篇草稿。
+  // Diff 卡状态变化 → 应用待预览草稿并同步行级 GreenReview 装饰。
   useEffect(() => {
     const unsubscribe = deStore.subscribe(() => {
-      queueMicrotask(() => applyPendingDraftsRef.current());
+      queueMicrotask(() => {
+        applyPendingDraftsRef.current();
+        syncGreenReviewLines();
+      });
     });
     return () => {
       unsubscribe();
     };
-  }, []);
+  }, [syncGreenReviewLines]);
 
   // 保存处理器按宿主作用域注册（Editor 的处理器只在 rich_doc 时注册）。
   const saveRef = useRef<(override?: boolean) => Promise<{ ok: boolean; message?: string; conflict?: boolean }>>(
@@ -411,7 +497,8 @@ export function PlainTextEditor({ path }: { path: string }) {
           return { ok: false, reason: "HOST_UNAVAILABLE" };
         }
         applyingRef.current = true;
-        replaceDocumentText(view, baseContent);
+        // DIFF-P3-05：回滚前做 LF 归一化，保持与 detectLineEnding / toDiskText 往返一致
+        replaceDocumentText(view, toEditorText(baseContent));
         applyingRef.current = false;
         updateStatus();
         return { ok: true };
