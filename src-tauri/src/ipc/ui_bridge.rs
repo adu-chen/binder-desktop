@@ -257,6 +257,18 @@ impl UiBridgeHub {
         to_remove
     }
 
+    /// 取消全部在途挂起请求（工作区切换/关闭时统一收尾，防止跨工作区迟到回执干扰），
+    /// 返回已作废的 `(call_id, turn_id)` 列表。
+    pub fn cancel_all(&self) -> Vec<(String, String)> {
+        let Ok(mut guard) = self.pending.lock() else {
+            return Vec::new();
+        };
+        guard
+            .drain()
+            .map(|(call_id, entry)| (call_id, entry.turn_id))
+            .collect()
+    }
+
     #[cfg(test)]
     pub fn pending_count(&self) -> usize {
         self.pending.lock().map(|g| g.len()).unwrap_or(0)
@@ -276,6 +288,24 @@ pub fn cancel_turn_bridge_calls<R: tauri::Runtime>(app: &tauri::AppHandle<R>, tu
                 call_id,
                 turn_id: turn_id.to_string(),
                 reason: "turn_cancelled".to_string(),
+            },
+        );
+    }
+}
+
+/// 取消全部在途 UI 桥接请求并向前端广播作废信号（工作区切换/关闭边界收尾）。
+pub fn cancel_all_bridge_calls<R: tauri::Runtime>(app: &tauri::AppHandle<R>, reason: &str) {
+    let Some(hub) = app.try_state::<UiBridgeHub>() else {
+        return;
+    };
+    let cancelled = hub.cancel_all();
+    for (call_id, turn_id) in cancelled {
+        let _ = app.emit(
+            UI_TOOL_CANCEL_EVENT,
+            &UiBridgeCancelNoticeV1 {
+                call_id,
+                turn_id,
+                reason: reason.to_string(),
             },
         );
     }
@@ -590,5 +620,21 @@ mod tests {
             })
             .unwrap());
         assert_eq!(rx2.await.unwrap().payload.unwrap()["kept"], true);
+    }
+
+    // covers: BR-SYS-STATE-009
+    // SYS-UPG-02：工作区切换/关闭时 cancel_all 一次性作废全部回合的挂起桥接请求，防止跨工作区串档。
+    #[tokio::test]
+    async fn hub_cancel_all_clears_all_turns_for_workspace_switch() {
+        let hub = UiBridgeHub::default();
+        let rx1 = hub.register_pending("c-ws-1", "turn-a").unwrap();
+        let rx2 = hub.register_pending("c-ws-2", "turn-b").unwrap();
+        assert_eq!(hub.pending_count(), 2);
+
+        let drained = hub.cancel_all();
+        assert_eq!(drained.len(), 2);
+        assert_eq!(hub.pending_count(), 0);
+        assert!(rx1.await.is_err());
+        assert!(rx2.await.is_err());
     }
 }

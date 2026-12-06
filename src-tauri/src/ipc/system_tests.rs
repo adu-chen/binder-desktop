@@ -880,7 +880,7 @@ mod edit_persistence_system_tests {
     }
 
     // covers: BR-SYS-DATA-003
-    // SYS-UPG-01 架构守卫 3：X-FORBID-003 Rust SYS 底座反向依赖棘轮——核心底座零业务依赖，action_engine 既有历史例外只减不增。
+    // SYS-UPG-01/02 架构守卫 3：X-FORBID-003 Rust SYS 底座全路径反向依赖棘轮——扫描全部 `crate::<biz>::`（含 use 与内联调用），冻结既有历史例外只减不增。
     #[test]
     fn sys_rust_base_modules_respect_x_forbid_003_ratchet() {
         use std::collections::BTreeSet;
@@ -888,7 +888,22 @@ mod edit_persistence_system_tests {
         let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let sys_own_mods = ["ipc", "types", "db", "session", "sm_events", "action_engine"];
 
-        let pure_sys_files = [
+        let frozen_inline_deps: BTreeSet<String> = [
+            // 历史开发日志观测直调（后续可抽 SYS trait 收口，只减不增）
+            "src/ipc/ui_bridge.rs -> crate::ag::dev_log",
+            "src/ipc/offscreen_renderer.rs -> crate::ag::dev_log",
+            // action_engine 既有业务上下文/工作区路径耦合（只减不增）
+            "src/action_engine/handles.rs -> crate::ag::blocks",
+            "src/action_engine/handles.rs -> crate::workspace::resolve_in_workspace",
+            "src/action_engine/handles.rs -> crate::workspace::listing",
+            "src/action_engine/router.rs -> crate::ag::blocks",
+            "src/action_engine/registry.rs -> crate::ag::action_providers",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+
+        let all_sys_files = [
             "src/ipc/mod.rs",
             "src/ipc/ui_bridge.rs",
             "src/ipc/offscreen_renderer.rs",
@@ -896,52 +911,15 @@ mod edit_persistence_system_tests {
             "src/db/mod.rs",
             "src/session/mod.rs",
             "src/sm_events.rs",
-        ];
-
-        let mut pure_violations = Vec::new();
-        for rel in pure_sys_files {
-            let content = std::fs::read_to_string(manifest_dir.join(rel))
-                .unwrap_or_else(|e| panic!("读取 {rel} 失败: {e}"));
-            let prod_only = content.split("#[cfg(test)]").next().unwrap_or(&content);
-            for (idx, line) in prod_only.lines().enumerate() {
-                let trimmed = line.trim();
-                if trimmed.starts_with("//") {
-                    continue;
-                }
-                if let Some(rest) = trimmed.strip_prefix("use crate::") {
-                    let target_mod = rest
-                        .split(|c: char| c == ':' || c == ';' || c == ' ')
-                        .next()
-                        .unwrap_or("");
-                    if !sys_own_mods.contains(&target_mod) {
-                        pure_violations.push(format!("{rel}:{} -> use crate::{rest}", idx + 1));
-                    }
-                }
-            }
-        }
-        assert!(
-            pure_violations.is_empty(),
-            "SYS 纯底座模块违反 X-FORBID-003 反向依赖业务模块: {pure_violations:?}"
-        );
-
-        let frozen_action_engine_imports: BTreeSet<String> = [
-            "src/action_engine/handles.rs -> crate::ag::blocks::AgentReadContext",
-            "src/action_engine/handles.rs -> crate::workspace::resolve_in_workspace",
-            "src/action_engine/router.rs -> crate::ag::blocks::AgentReadContext",
-        ]
-        .into_iter()
-        .map(String::from)
-        .collect();
-
-        let action_engine_files = [
             "src/action_engine/mod.rs",
             "src/action_engine/spec.rs",
             "src/action_engine/handles.rs",
             "src/action_engine/registry.rs",
             "src/action_engine/router.rs",
         ];
-        let mut unexpected_ae = Vec::new();
-        for rel in action_engine_files {
+
+        let mut violations = BTreeSet::new();
+        for rel in all_sys_files {
             let content = std::fs::read_to_string(manifest_dir.join(rel))
                 .unwrap_or_else(|e| panic!("读取 {rel} 失败: {e}"));
             let prod_only = content.split("#[cfg(test)]").next().unwrap_or(&content);
@@ -950,24 +928,158 @@ mod edit_persistence_system_tests {
                 if trimmed.starts_with("//") {
                     continue;
                 }
-                if let Some(rest) = trimmed.strip_prefix("use crate::") {
-                    let clean = rest.trim_end_matches(';').trim();
-                    let target_mod = clean
-                        .split(|c: char| c == ':' || c == ' ')
-                        .next()
-                        .unwrap_or("");
-                    if !sys_own_mods.contains(&target_mod) {
-                        let edge = format!("{rel} -> crate::{clean}");
-                        if !frozen_action_engine_imports.contains(&edge) {
-                            unexpected_ae.push(edge);
+                let mut rest = trimmed;
+                while let Some(idx) = rest.find("crate::") {
+                    let after = &rest[idx + "crate::".len()..];
+                    let seg1: String = after
+                        .chars()
+                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                        .collect();
+                    if !seg1.is_empty() && !sys_own_mods.contains(&seg1.as_str()) {
+                        let after_seg1 = after[seg1.len()..].strip_prefix("::").unwrap_or("");
+                        let seg2: String = after_seg1
+                            .chars()
+                            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                            .collect();
+                        let target = if seg2.is_empty() {
+                            format!("crate::{seg1}")
+                        } else {
+                            format!("crate::{seg1}::{seg2}")
+                        };
+                        let edge = format!("{rel} -> {target}");
+                        if !frozen_inline_deps.contains(&edge) {
+                            violations.insert(edge);
                         }
                     }
+                    rest = after;
                 }
             }
         }
         assert!(
-            unexpected_ae.is_empty(),
-            "action_engine 新增了未批准的业务模块反向依赖（违反 X-FORBID-003 棘轮）: {unexpected_ae:?}"
+            violations.is_empty(),
+            "SYS 底座新增未批准的业务模块反向依赖（违反 X-FORBID-003 全路径棘轮）: {violations:?}"
+        );
+    }
+
+    // covers: BR-SYS-VERIFY-003, BR-SYS-STATE-009
+    // SYS-UPG-02 架构守卫 4：前端 ALLOWED_UI_VIEW_COMMANDS 与后端 action_providers 注册的 FrontendUi 命令必须双向一致，防止跨端改名漂移。
+    #[test]
+    fn frontend_ui_commands_and_rust_action_providers_are_aligned() {
+        use std::collections::BTreeSet;
+
+        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let repo_root = manifest_dir.parent().expect("src-tauri 应位于仓库根下");
+        let fe_src = std::fs::read_to_string(repo_root.join("src/services/uiCommandRegistry.ts"))
+            .expect("读取 src/services/uiCommandRegistry.ts 失败");
+        let arr_start = fe_src
+            .find("ALLOWED_UI_VIEW_COMMANDS")
+            .expect("缺少 ALLOWED_UI_VIEW_COMMANDS");
+        let arr_end = fe_src[arr_start..]
+            .find("] as const")
+            .expect("ALLOWED_UI_VIEW_COMMANDS 未以 ] as const 结束");
+        let arr_body = &fe_src[arr_start..arr_start + arr_end];
+
+        let mut fe_cmds = BTreeSet::new();
+        for line in arr_body.lines() {
+            let t = line.trim();
+            if let Some(rest) = t.strip_prefix('"') {
+                if let Some(end) = rest.find('"') {
+                    let cmd = &rest[..end];
+                    if cmd.starts_with("ui.") {
+                        fe_cmds.insert(cmd.to_string());
+                    }
+                }
+            }
+        }
+        // ui.guide.spotlight 由 router.rs 专门走 UiBridgeOp::HighlightTarget，不在 ExecCommand 表中
+        fe_cmds.insert("ui.guide.spotlight".to_string());
+
+        let providers_dir = manifest_dir.join("src/ag/action_providers");
+        let mut rust_cmds = BTreeSet::new();
+        for entry in std::fs::read_dir(&providers_dir).expect("读取 action_providers 目录失败") {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|s| s.to_str()) != Some("rs") {
+                continue;
+            }
+            let src = std::fs::read_to_string(&path).unwrap();
+            let prod_only = src.split("#[cfg(test)]").next().unwrap_or(&src);
+            let mut rest = prod_only;
+            while let Some(idx) = rest.find("\"ui.") {
+                let after = &rest[idx + 1..];
+                if let Some(end) = after.find('"') {
+                    let candidate = &after[..end];
+                    if candidate
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_')
+                    {
+                        rust_cmds.insert(candidate.to_string());
+                    }
+                    rest = &after[end + 1..];
+                } else {
+                    break;
+                }
+            }
+        }
+
+        let fe_only: Vec<_> = fe_cmds.difference(&rust_cmds).cloned().collect();
+        let rust_only: Vec<_> = rust_cmds.difference(&fe_cmds).cloned().collect();
+        assert!(
+            fe_only.is_empty() && rust_only.is_empty(),
+            "前端 ALLOWED_UI_VIEW_COMMANDS 与后端 FrontendUi 注册漂移: fe_only={fe_only:?}, rust_only={rust_only:?}"
+        );
+    }
+
+    // covers: BR-SYS-STATE-009, BR-SYS-DATA-003
+    // SYS-UPG-02 安全守卫 5：离屏窗口仅允许只读就绪/回执命令，且主/离屏窗口均拦截外网与 file:// 导航；生产 CSP 禁止包含 localhost/127.0.0.1。
+    #[test]
+    fn offscreen_isolation_navigation_guard_and_prod_csp_are_strict() {
+        // 1. 离屏窗口 IPC 白名单
+        assert!(crate::is_offscreen_command_allowed("ag_offscreen_ready"));
+        assert!(crate::is_offscreen_command_allowed("ag_ui_tool_response"));
+        for forbidden in [
+            "dispatch",
+            "ag_start_turn",
+            "byok_upload",
+            "acct_logout",
+            "sys_sync_ui_action_availability",
+            "sys_sync_ude_op_catalog",
+        ] {
+            assert!(
+                !crate::is_offscreen_command_allowed(forbidden),
+                "offscreen-renderer 严禁调用 {forbidden}"
+            );
+        }
+
+        // 2. 导航隔离：offscreen-renderer 与 main 均拒绝外网和 file://
+        let dev_url = tauri::Url::parse("http://localhost:1420").unwrap();
+        let evil = tauri::Url::parse("https://evil.example.com/steal").unwrap();
+        let file_url = tauri::Url::parse("file:///etc/passwd").unwrap();
+        let local_app = tauri::Url::parse("tauri://localhost/index.html?mode=offscreen").unwrap();
+        let dev_app = tauri::Url::parse("http://localhost:1420/index.html?mode=offscreen").unwrap();
+
+        assert!(!crate::is_webview_navigation_allowed("offscreen-renderer", &evil, Some(&dev_url), false));
+        assert!(!crate::is_webview_navigation_allowed("offscreen-renderer", &evil, Some(&dev_url), true));
+        assert!(!crate::is_webview_navigation_allowed("offscreen-renderer", &file_url, Some(&dev_url), false));
+        assert!(!crate::is_webview_navigation_allowed("main", &evil, Some(&dev_url), false));
+        assert!(crate::is_webview_navigation_allowed("offscreen-renderer", &local_app, Some(&dev_url), false));
+        assert!(crate::is_webview_navigation_allowed("offscreen-renderer", &dev_app, Some(&dev_url), true));
+        assert!(!crate::is_webview_navigation_allowed("offscreen-renderer", &dev_app, Some(&dev_url), false));
+        assert!(!crate::is_webview_navigation_allowed("unknown-window", &local_app, Some(&dev_url), false));
+
+        // 3. 生产 CSP 与 devCsp 拆分守卫
+        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let conf_str = std::fs::read_to_string(manifest_dir.join("tauri.conf.json"))
+            .expect("读取 tauri.conf.json 失败");
+        let conf: serde_json::Value = serde_json::from_str(&conf_str).expect("解析 tauri.conf.json 失败");
+        let prod_csp = conf["app"]["security"]["csp"].as_str().expect("缺少生产 csp");
+        let dev_csp = conf["app"]["security"]["devCsp"].as_str().expect("缺少 devCsp");
+        assert!(
+            !prod_csp.contains("127.0.0.1") && !prod_csp.contains("http://localhost") && !prod_csp.contains("ws://localhost"),
+            "生产 CSP 不得放行 localhost/127.0.0.1: {prod_csp}"
+        );
+        assert!(
+            dev_csp.contains("http://localhost:*") && dev_csp.contains("ws://localhost:*"),
+            "devCsp 应保留开发期本地调试放行: {dev_csp}"
         );
     }
 }

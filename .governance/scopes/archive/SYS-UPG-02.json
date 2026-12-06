@@ -1,0 +1,43 @@
+{
+  "id": "SYS-UPG-02",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-06T19:21:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类明确指令《1、批准 2、拆分》（批准 SYS-UPG-02 加固并纳入 tauri.conf.json csp/devCsp 拆分）。",
+  "issue_trace": ".governance/issues/SYS-UPG-02.md",
+  "scope_reason": "P0 离屏窗口 IPC 白名单与导航隔离、P0 S0ReadHandle::query_db SQLite PRAGMA query_only=ON 物理只读守卫、P1 工作区切换作废 UiBridgeHub 与 WAL checkpoint 接入、P1 全路径 X-FORBID-003 与双端 UI 动作对齐守卫、tauri.conf.json 拆分 csp 与 devCsp。",
+  "allowed_files": [
+    ".governance/issues/SYS-UPG-02.md",
+    ".governance/scopes/SYS-UPG-02.json",
+    ".governance/scopes/archive/SYS-UPG-02.json",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/action_engine/handles.rs",
+    "src-tauri/src/ipc/ui_bridge.rs",
+    "src-tauri/src/ipc/system_tests.rs",
+    "src-tauri/tauri.conf.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src/services/uiAgentBridge.ts",
+    "src-tauri/src/de/**",
+    "src-tauri/src/ag/**"
+  ],
+  "constraints": [
+    "严禁修改其他并行任务的脏文件（尤其 src-tauri/src/de/**、src/services/uiAgentBridge.ts）",
+    "S0ReadHandle::query_db 必须保证即使闭包报错或 panic 也会自动还原 PRAGMA query_only=OFF",
+    "offscreen-renderer 在 dev 下不破坏 ag_dev_log_ingest 观测，在 release 下仅放行 ag_offscreen_ready 与 ag_ui_tool_response"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "建议 AG 侧在 ag::turn_control 暴露 pub(crate) fn cancel_all_active_turns(state: &AppState) 供 lib.rs 在切换/关闭工作区时联动取消旧工作区在途回合",
+    "core_chain.rs::pptx_review_rounds_and_restart_follow_workspace_lifecycle 外部测试样例路径依赖（非本轮改动引入）待检查"
+  ]
+}

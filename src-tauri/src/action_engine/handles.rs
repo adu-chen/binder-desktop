@@ -78,15 +78,32 @@ impl<'a> S0ReadHandle<'a> {
         resolve_in_workspace(self.ws_root, rel_path)
     }
 
-    /// 仅提供只读闭包查询 `workspace.db`，不暴露 `AppState` 或写盘路由。
+    /// 仅提供物理只读闭包查询 `workspace.db`（`PRAGMA query_only = ON` + RAII Drop 自动恢复），
+    /// 不暴露 `AppState` 或写盘路由，从 SQLite 引擎层落实 `X-FORBID-013` 防止 `&Connection` 误写库。
     pub fn query_db<T, F>(&self, query: F) -> Result<T, IpcError>
     where
         F: FnOnce(&Connection) -> Result<T, IpcError>,
     {
+        struct DbReadOnlyGuard<'c>(&'c Connection);
+        impl Drop for DbReadOnlyGuard<'_> {
+            fn drop(&mut self) {
+                let _ = self.0.execute_batch("PRAGMA query_only = OFF;");
+            }
+        }
+
         let conn = self
             .db
             .lock()
             .map_err(|_| IpcError::new("WS_DB_LOCK", "数据库锁不可用", true, false))?;
+        conn.execute_batch("PRAGMA query_only = ON;").map_err(|e| {
+            IpcError::new(
+                "WS_DB_READONLY_GUARD_FAILED",
+                &format!("无法启用数据库只读保护: {e}"),
+                true,
+                false,
+            )
+        })?;
+        let _guard = DbReadOnlyGuard(&conn);
         query(&conn)
     }
 }
@@ -259,6 +276,84 @@ mod tests {
             .copy_to_new_target("src.md", "derived.md")
             .expect("S1 句柄允许无损创建尚不存在的新目标");
         assert_eq!(std::fs::read_to_string(created).unwrap(), "hello");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-SYS-VERIFY-003
+    // SYS-UPG-02 红队单测：S0ReadHandle::query_db 经 SQLite PRAGMA query_only=ON 物理拦截一切写库并在退出/panic 后还原。
+    #[test]
+    fn s0_read_handle_query_db_physically_blocks_writes_and_restores_writable_state() {
+        let dir = std::env::temp_dir().join(format!("binder-s0-ro-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws-1', '/tmp/ws', 1, 1)",
+            [],
+        )
+        .unwrap();
+        let db = Arc::new(Mutex::new(conn));
+        let read_ctx = AgentReadContext::new(&dir, vec![]).unwrap();
+        let s0 = S0ReadHandle::new(&read_ctx, "ws-1", &dir, &db, "t-1", "c-1", None);
+
+        // 1. 合法只读查询成功
+        let ws_count: i64 = s0
+            .query_db(|c| {
+                c.query_row("SELECT COUNT(*) FROM workspaces", [], |r| r.get(0))
+                    .map_err(|e| IpcError::new("DB_ERR", &e.to_string(), false, false))
+            })
+            .expect("只读 SELECT 应放行");
+        assert_eq!(ws_count, 1);
+
+        // 2. 尝试在 S0ReadHandle::query_db 中 DELETE/INSERT/DDL 全部物理失败且零副作用
+        let delete_err = s0
+            .query_db(|c| {
+                c.execute("DELETE FROM workspaces", [])
+                    .map_err(|e| IpcError::new("DB_WRITE_BLOCKED", &e.to_string(), false, false))
+            })
+            .expect_err("S0 句柄内 DELETE 必须被 SQLite query_only 物理拦截");
+        assert!(
+            delete_err.message.to_lowercase().contains("readonly"),
+            "错误信息应来自 SQLite readonly 拦截: {}",
+            delete_err.message
+        );
+
+        let ddl_err = s0
+            .query_db(|c| {
+                c.execute_batch("CREATE TABLE sneaky (id INTEGER);")
+                    .map_err(|e| IpcError::new("DB_DDL_BLOCKED", &e.to_string(), false, false))
+            })
+            .expect_err("S0 句柄内 DDL 必须被 SQLite query_only 物理拦截");
+        assert!(ddl_err.message.to_lowercase().contains("readonly"));
+
+        // 3. 错误返回后主连接立即可写（未毒化且 query_only 已还原为 OFF）
+        {
+            let conn = db.lock().unwrap();
+            let remaining: i64 = conn
+                .query_row("SELECT COUNT(*) FROM workspaces", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(remaining, 1, "只读拦截后原记录必须完好");
+            conn.execute(
+                "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws-2', '/tmp/ws2', 0, 2)",
+                [],
+            )
+            .expect("退出 S0ReadHandle::query_db 后主连接必须恢复可写");
+        }
+
+        // 4. 闭包即使 panic，RAII Drop Guard 也在展开时还原 PRAGMA query_only=OFF（不残留只读态）
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = s0.query_db::<(), _>(|_| panic!("simulated panic in S0 query"));
+        }));
+        assert!(panicked.is_err());
+        {
+            let conn = db.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let query_only: i64 = conn
+                .query_row("PRAGMA query_only;", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(query_only, 0, "panic 展开时 Drop Guard 必须恢复 PRAGMA query_only=OFF");
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }

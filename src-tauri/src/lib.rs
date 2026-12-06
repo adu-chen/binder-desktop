@@ -287,6 +287,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("de.accept_diff");
     reg.register("de.reject_diff");
     reg.register("de.expire_diff");
+    reg.register("de.check_expiry");
     reg.register("de.list_diffs");
     reg.register("de.update_image_diff_snapshots");
     reg.register("ed.persist_session_snapshot");
@@ -479,7 +480,7 @@ fn dispatch(
                 doc::pptx_agent::route_pptx_agent_finalize_turn(&request, &state)
             }
             "doc.pptx_agent_resolve_card" => {
-                doc::pptx_agent::route_pptx_agent_resolve_card(&request, &state)
+                doc::pptx_agent::route_pptx_agent_resolve_card_with_app(&request, &state, Some(&app))
             }
             "doc.pptx_agent_repropose" => {
                 doc::pptx_agent::route_pptx_agent_repropose(&request, &state)
@@ -495,6 +496,7 @@ fn dispatch(
             "ws.restore_node" => route_restore_node(&request, &state, &app),
             "de.accept_diff" => route_accept_diff(&request, &state, &app),
             "de.expire_diff" => route_expire_diff(&request, &state, &app),
+            "de.check_expiry" => route_check_expiry(&request, &state, &app),
             "de.list_diffs" => route_list_diffs(&request, &state),
             "de.update_image_diff_snapshots" => route_update_image_diff_snapshots(&request, &state),
             "ed.persist_session_snapshot" => route_persist_session_snapshot(&request, &state),
@@ -546,6 +548,11 @@ fn dispatch(
     {
         if let Some(sessions) = app.try_state::<ComponentSessions>() {
             sessions.clear();
+        }
+        // SYS-UPG-02：工作区边界切换时作废所有在途 UI 桥接挂起请求并执行被动 WAL 检查点，防止跨项目串档与 WAL 膨胀。
+        ipc::ui_bridge::cancel_all_bridge_calls(&app, "workspace_changed");
+        if let Ok(conn) = state.db.lock() {
+            let _ = db::checkpoint_and_optimize(&conn);
         }
     }
     match routed {
@@ -733,6 +740,47 @@ fn build_macos_app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Me
     )
 }
 
+/// SYS-UPG-02：离屏渲染辅助窗口最小 IPC 白名单（防止渲染不可信文档时越权触发写盘/账号/代理命令）。
+pub(crate) fn is_offscreen_command_allowed(command: &str) -> bool {
+    #[cfg(debug_assertions)]
+    if command == "ag_dev_log_ingest" {
+        return true;
+    }
+    matches!(command, "ag_offscreen_ready" | "ag_ui_tool_response")
+}
+
+/// SYS-UPG-02：统一 WebView 导航安全白名单——主窗口与 `offscreen-renderer` 均禁止外网与 `file://` 导航。
+pub(crate) fn is_webview_navigation_allowed(
+    window_label: &str,
+    url: &tauri::Url,
+    dev_url: Option<&tauri::Url>,
+    is_dev: bool,
+) -> bool {
+    let is_main = window_label == "main";
+    let is_offscreen = window_label == ipc::offscreen_renderer::OFFSCREEN_WINDOW_LABEL;
+    if !is_main && !is_offscreen {
+        return false;
+    }
+    match url.scheme() {
+        "tauri" => url.host_str() == Some("localhost"),
+        "binder-preview" | "asset" => is_main && url.host_str() == Some("localhost"),
+        "about" => matches!(url.path(), "blank" | "srcdoc"),
+        "blob" => true,
+        "http" | "https" => {
+            let allowed_local_host = if is_main {
+                matches!(
+                    url.host_str(),
+                    Some("tauri.localhost" | "asset.localhost" | "binder-preview.localhost")
+                )
+            } else {
+                matches!(url.host_str(), Some("tauri.localhost"))
+            };
+            allowed_local_host || (is_dev && dev_url.is_some_and(|dev| dev.origin() == url.origin()))
+        }
+        _ => false,
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(ComponentSessions::default())
@@ -748,6 +796,12 @@ pub fn run() {
                     {
                         hub.destroy_window(window.app_handle());
                     }
+                    // SYS-UPG-02：主窗口销毁退出前执行被动 WAL checkpoint + PRAGMA optimize，确保控制态刷回主库。
+                    if let Some(state) = window.app_handle().try_state::<AppState>() {
+                        if let Ok(conn) = state.db.lock() {
+                            let _ = db::checkpoint_and_optimize(&conn);
+                        }
+                    }
                 } else if window.label() == ipc::offscreen_renderer::OFFSCREEN_WINDOW_LABEL {
                     if let Some(hub) = window
                         .app_handle()
@@ -761,16 +815,12 @@ pub fn run() {
         .register_uri_scheme_protocol(COMPONENT_SCHEME, serve_component)
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("local-navigation")
             .on_navigation(|webview, url| {
-                if webview.label() != "main" { return true; }
-                match url.scheme() {
-                    "binder-preview" | "asset" | "tauri" => url.host_str() == Some("localhost"),
-                    "about" => matches!(url.path(), "blank" | "srcdoc"),
-                    "blob" => true,
-                    "http" | "https" => matches!(url.host_str(), Some("tauri.localhost" | "asset.localhost" | "binder-preview.localhost"))
-                        || (tauri::is_dev() && webview.app_handle().config().build.dev_url.as_ref()
-                            .is_some_and(|dev| dev.origin() == url.origin())),
-                    _ => false,
-                }
+                is_webview_navigation_allowed(
+                    webview.label(),
+                    url,
+                    webview.app_handle().config().build.dev_url.as_ref(),
+                    tauri::is_dev(),
+                )
             }).build())
         .plugin(tauri_plugin_dialog::init())
         .on_menu_event(|app, event| {
@@ -857,6 +907,14 @@ pub fn run() {
         .invoke_handler(|invoke: tauri::ipc::Invoke<tauri::Wry>| {
             if invoke.message.webview().url().is_ok_and(|url| is_component_preview_url(&url)) {
                 invoke.resolver.reject("组件预览不能调用 Binder 命令");
+                return true;
+            }
+            if invoke.message.webview().label() == ipc::offscreen_renderer::OFFSCREEN_WINDOW_LABEL
+                && !is_offscreen_command_allowed(invoke.message.command())
+            {
+                invoke
+                    .resolver
+                    .reject("离屏渲染窗口仅允许只读就绪与回执命令");
                 return true;
             }
             #[cfg(debug_assertions)]
