@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { ZOOM, stepZoom, formatZoom } from "../ed/zoom";
 import { TbBtn, Sep, ToolbarMenu } from "../ed/edToolbarParts";
 import { isNativeDraftablePreview, nativeDraftPath } from "../../services/edDraft";
+import { getFormatSpec } from "../../types/fileFormats";
 import { useWsStore } from "../../store/wsStore";
 
 type PreviewMode = "pdf" | "video" | "audio" | "image" | "tiff" | "table" | "pptx" | "docx";
@@ -54,9 +55,12 @@ export function getPreviewToolbarCapabilities(
   mode: PreviewMode,
   path: string,
 ): PreviewToolbarCapabilities {
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  const exportFormats: PreviewExportFormat[] =
-    mode === "docx" && ext === "docx" ? ["html", "md", "txt", "epub"] : [];
+  // 导出目标唯一来源：FORMAT_SPECS（BR-SYS-DATA-012）；PDF 走打印，不进入预览导出菜单。
+  const previewExportFormats = new Set<PreviewExportFormat>(["docx", "html", "md", "txt", "epub"]);
+  const exportFormats: PreviewExportFormat[] = (mode === "docx" ? getFormatSpec(path)?.exportTargets ?? [] : [])
+    .filter((target): target is PreviewExportFormat =>
+      previewExportFormats.has(target as PreviewExportFormat),
+    );
   return {
     // 缩放只属于查看；PDF 由 iframe 内原生查看器控制，音视频不提供缩放。
     canZoom: mode === "image" || mode === "tiff" || mode === "table" || mode === "pptx" || mode === "docx",

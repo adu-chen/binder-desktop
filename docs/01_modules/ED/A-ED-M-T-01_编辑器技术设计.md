@@ -362,7 +362,7 @@ rule_id: BR-ED-DATA-013
 3. **表面能力对齐**（缺一不可）：无头会话（`SessionAdapter.text` 按表项 `host=plain_text` 匹配）、保存与冲突裁决（`saveDocument`；冲突须用户显式确认后才 override）、外部变更感知（会话内容变化回灌视图）、状态栏字数/行列、查找替换（CodeMirror search）、系统打印（整篇 `pre` 打印面，避免虚拟滚动截断）、`prv.export` 导出 docx/md/html/txt。
 4. **编码策略**：仅 UTF-8 可编辑；非 UTF-8 在 `openDocument` 阶段由 `WS_NOT_UTF8` 明确拒绝并提示另存为 UTF-8，**不做自动转码、不写回**。GB18030 只读解码为后续决策项，未实现前不得以空内容兜底。
 5. **Diff 接入**：注册 `plain_text` 宿主适配器，`DiffAnchor.text_line` 定位到行区间并选中滚动；`replace_document` 草稿预览仅在基线哈希一致时整篇应用，`rollbackDocumentDraft` 恢复 `draftBaseContent`。AI 上下文经 `edLocate.registerActivePlainTextSource` 读取同一 LogicalState。
-6. **高亮边界**：本轮不新增语言包依赖，宿主保留语言扩展挂载点；语法高亮缺失不影响编辑、保存与 Diff，不得为高亮引入排版/分页语义（X-SHARED-003）。
+6. **高亮边界**：宿主按扩展名懒加载轻量语言包（json/yaml/xml/css/js/ts/py/sql），只启用语法高亮，不引入补全/lint/格式化，也不得为高亮引入排版/分页语义（X-SHARED-003）；未登记语言保持纯文本，不影响编辑、保存与 Diff。
 
 ## §4 block 模型与稳定 blockId（ED-EDIT）
 
@@ -1278,3 +1278,4 @@ BR-ED-DATA-003 / BR-DOC-DATA-002：编辑器与预览统一共享 `src/docxEngin
 | 2026-12-02 | v1.72 | HTML-UDE G2：演进 `BR-ED-DATA-010` 承接 `REQ-ED-031`（定宽纵向画布、`ParseMap` 稳定 `sid`、单文件 Vault 大数据折叠、`HtmlUdeOp` 原子补丁、CodeMirror 6 分屏同步与活跃/无头同构会话），对接 `A-SYS-I-P-07`。 |
 | 2026-12-05 | v1.73 | FORMAT-CATALOG-01（批次 0）：新增 §3.3 多格式宿主路由与会话装载所有权——宿主判定统一查 `BR-SYS-DATA-012` 的格式表，`Editor` 只装载 `rich_doc` 会话并只对 `rich_doc` 会话做切换回写/快照；`Workbench`/`OutlinePanel` 必须传入会话 `editFormat`；为后续 `plain_text` 宿主预留零改动装载守卫。 |
 | 2026-12-05 | v1.74 | PLAIN-TEXT-HOST-01（批次 1）：新增 §3.4 与 `BR-ED-DATA-013`——`.txt` 与代码/配置文本改由 `PlainTextEditor`（CodeMirror 6）承载，逐字保真（主换行符还原、Tab/BOM/行尾保留）、保存冲突显式裁决、状态栏/查找替换/打印/导出对齐、`text_line` Diff 与整篇草稿预览回滚；非 UTF-8 明确拒绝不转码。 |
+| 2026-12-05 | v1.75 | FORMAT-MAINLINE-CLOSE-01：PlainText 宿主按扩展名懒加载 @codemirror 语言包（json/yaml/xml/css/js/ts/py/sql，仅高亮无补全/lint）；导出目标与预览导出能力统一查 `FORMAT_SPECS`，移除 `tableData.isTableFile` 薄别名。 |

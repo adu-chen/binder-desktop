@@ -6,7 +6,8 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { previewDoc, exportDoc, mediaSrc, openEmbeddedComponent, closeEmbeddedComponent, openHtmlPreview, setHtmlTrust } from "./prvService";
-import { parseCsv, isTableFile } from "./tableData";
+import { parseCsv } from "./tableData";
+import { getFormatSpec } from "../types/fileFormats";
 
 const invokeMock = vi.mocked(invoke);
 const ok = <T>(result: T) => ({ correlation_id: "c", result });
@@ -77,11 +78,12 @@ describe("tableData · parseCsv", () => {
     expect(parseCsv("").rows).toEqual([]);
   });
 
-  it("isTableFile：csv/tsv/xlsx/xls 判定", () => {
-    expect(isTableFile("a/b.csv")).toBe(true);
-    expect(isTableFile("x.XLSX")).toBe(true);
-    expect(isTableFile("x.tsv")).toBe(true);
-    expect(isTableFile("x.md")).toBe(false);
+  it("表格预览判定统一查格式表：csv/tsv/xlsx/xls/ods = table", () => {
+    expect(getFormatSpec("a/b.csv")?.preview).toBe("table");
+    expect(getFormatSpec("x.XLSX")?.preview).toBe("table");
+    expect(getFormatSpec("x.tsv")?.preview).toBe("table");
+    expect(getFormatSpec("x.ods")?.preview).toBe("table");
+    expect(getFormatSpec("x.md")?.preview).toBeUndefined();
   });
 });
 

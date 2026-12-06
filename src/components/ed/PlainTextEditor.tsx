@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import {
   EditorView,
   drawSelection,
@@ -30,7 +30,7 @@ import {
 } from "../../diffCore/hostRegistry";
 import type { DiffAnchor, DiffHostAdapter, LocateOutcome } from "../../diffCore/types";
 import { acknowledgePreview } from "../../services/agService";
-import { getFormatSpec } from "../../types/fileFormats";
+import { extensionOf, getFormatSpec } from "../../types/fileFormats";
 import type { EditorExportFormat } from "./exportTargets";
 
 /**
@@ -111,6 +111,41 @@ function isSyntheticAfter(after: string): boolean {
 }
 
 const PRINT_SURFACE_CLASS = "pte-print-surface";
+const languageCompartment = new Compartment();
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-013-QUERY-ED-ED-EDIT-357
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-013
+ * boundary: in=RelPath | out=CodeMirrorLanguageExtensionOrNull(lazyModuleLoadNoAutocompleteNoLint)
+ */
+/** 按扩展名懒加载语法高亮（仅语言包；不引入补全/lint/格式化）。 */
+export async function loadPlainTextLanguage(relPath: string): Promise<Extension | null> {
+  const ext = extensionOf(relPath);
+  switch (ext) {
+    case "json":
+      return (await import("@codemirror/lang-json")).json();
+    case "yaml":
+    case "yml":
+      return (await import("@codemirror/lang-yaml")).yaml();
+    case "xml":
+      return (await import("@codemirror/lang-xml")).xml();
+    case "css":
+      return (await import("@codemirror/lang-css")).css();
+    case "js":
+      return (await import("@codemirror/lang-javascript")).javascript();
+    case "ts":
+      return (await import("@codemirror/lang-javascript")).javascript({ typescript: true });
+    case "py":
+      return (await import("@codemirror/lang-python")).python();
+    case "sql":
+      return (await import("@codemirror/lang-sql")).sql();
+    default:
+      return null;
+  }
+}
 
 /**
  * PlainText 编辑宿主（PLAIN-TEXT-HOST-01）：CodeMirror 6 源码编辑，替代 .txt 的 TipTap 纯文本模式。
@@ -203,6 +238,7 @@ export function PlainTextEditor({ path }: { path: string }) {
           dropCursor(),
           bracketMatching(),
           indentOnInput(),
+          languageCompartment.of([]),
           EditorView.lineWrapping,
           search({ top: true }),
           keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
@@ -227,6 +263,21 @@ export function PlainTextEditor({ path }: { path: string }) {
       viewRef.current = null;
     };
   }, [updateStatus]);
+
+  // 语法高亮按扩展名懒加载（独立 chunk）；未登记语言保持纯文本。
+  useEffect(() => {
+    let cancelled = false;
+    void loadPlainTextLanguage(path)
+      .then((language) => {
+        const view = viewRef.current;
+        if (!view || cancelled || !language) return;
+        view.dispatch({ effects: languageCompartment.reconfigure(language) });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [path]);
 
   // 会话 → 视图装载（loadSeq 变化即重载）；同时绑定活动文档并广播宿主就绪。
   useEffect(() => {

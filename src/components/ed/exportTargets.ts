@@ -1,16 +1,24 @@
+import { getFormatSpec, type FileExportTarget } from "../../types/fileFormats";
+
 export type EditorExportFormat = "pdf" | "docx" | "html" | "md" | "txt" | "epub";
 
+const EDITOR_EXPORT_FORMATS = new Set<EditorExportFormat>([
+  "pdf",
+  "docx",
+  "html",
+  "md",
+  "txt",
+  "epub",
+]);
+
 /**
- * 编辑器可导出目标：DOCX/HTML/Markdown/TXT 互转，PDF 由系统打印输出。
- * 源格式本身不出现在候选里；未知格式不提供导出。
+ * 编辑器可导出目标（BR-SYS-DATA-012）：唯一来源是 `FORMAT_SPECS.exportTargets`，
+ * 不在组件内另行声明源/目标矩阵；未知格式不提供导出。
  */
 export function exportTargetsForPath(relPath: string | null): EditorExportFormat[] {
-  const raw = relPath?.split(".").pop()?.toLowerCase() ?? "";
-  const source = raw === "markdown" ? "md" : raw === "htm" ? "html" : raw;
-  if (!["docx", "html", "md", "txt"].includes(source)) return [];
-  // EPUB 仅作为 .md / .txt / .docx 的导出目标（HTML 源不在本版产品范围）。
-  const targets: EditorExportFormat[] = source === "html"
-    ? ["docx", "md", "txt", "pdf"]
-    : ["docx", "html", "md", "txt", "epub", "pdf"];
-  return targets.filter((format) => format !== source);
+  const targets = getFormatSpec(relPath ?? "")?.exportTargets ?? [];
+  return targets.filter(
+    (target: FileExportTarget): target is EditorExportFormat =>
+      EDITOR_EXPORT_FORMATS.has(target as EditorExportFormat),
+  );
 }

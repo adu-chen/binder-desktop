@@ -1478,3 +1478,13 @@ it("PLAIN-TEXT-HOST-01：.txt 由 CodeMirror 宿主装载，编辑写回保持 C
     edStore.reset();
   }
 });
+
+// covers: BR-ED-DATA-013
+it("PLAIN-TEXT-HOST-01：代码/配置文件按扩展名懒加载语法高亮，纯文本保持无语言包", async () => {
+  const { loadPlainTextLanguage } = await import("./PlainTextEditor");
+  for (const path of ["a.json", "a.yaml", "a.yml", "a.xml", "a.css", "a.js", "a.ts", "a.py", "a.sql"]) {
+    expect(await loadPlainTextLanguage(path), path).toBeTruthy();
+  }
+  expect(await loadPlainTextLanguage("a.txt")).toBeNull();
+  expect(await loadPlainTextLanguage("a.unknown")).toBeNull();
+});
