@@ -4324,4 +4324,161 @@ mod prod_auth_tests {
         assert_eq!(observed_req_id.as_deref(), Some("gw-req-obs-001"));
         assert_eq!(observed_purpose.as_deref(), Some("compaction"));
     }
+
+    // covers: BR-AG-OBS-003
+    #[test]
+    fn gateway_http_response_received_records_uuid_gw_request_id_on_sse_and_error() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let _guard = AUTH_TEST_LOCK.lock().unwrap();
+        hold_token("obs-gw-reqid-token");
+
+        let expected_ok_req_id = "cbfffc83-c50e-4271-a5ff-0f3f975368c5";
+        let expected_err_req_id = "730d503a-cedc-421e-a523-5851b5223583";
+        let turn_ok = format!("obs-gw-reqid-ok-{}", uuid::Uuid::new_v4());
+        let turn_err = format!("obs-gw-reqid-err-{}", uuid::Uuid::new_v4());
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let url = format!("http://{addr}");
+        let server = std::thread::spawn(move || {
+            let read_http_path = |stream: &mut std::net::TcpStream| -> String {
+                let mut buf = [0u8; 4096];
+                let mut received = Vec::new();
+                let (header_end, content_length) = loop {
+                    let n = stream.read(&mut buf).unwrap();
+                    assert!(n > 0);
+                    received.extend_from_slice(&buf[..n]);
+                    if let Some(end) = received.windows(4).position(|b| b == b"\r\n\r\n") {
+                        let header = String::from_utf8_lossy(&received[..end]).to_ascii_lowercase();
+                        let length = header
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length: "))
+                            .unwrap_or("0")
+                            .parse::<usize>()
+                            .unwrap();
+                        break (end + 4, length);
+                    }
+                };
+                while received.len() - header_end < content_length {
+                    let n = stream.read(&mut buf).unwrap();
+                    assert!(n > 0);
+                    received.extend_from_slice(&buf[..n]);
+                }
+                let first_line = String::from_utf8_lossy(&received[..header_end])
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
+                first_line
+            };
+
+            let mut invoke_count = 0usize;
+            while invoke_count < 2 {
+                let (mut conn, _) = listener.accept().unwrap();
+                let req_line = read_http_path(&mut conn);
+                if req_line.contains("/auth/login") {
+                    let token = r#"{"token":"obs-gw-reqid-token"}"#;
+                    write!(
+                        conn,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{token}",
+                        token.len()
+                    )
+                    .unwrap();
+                } else if invoke_count == 0 {
+                    invoke_count += 1;
+                    let sse = "event: done\ndata: {\"stop_reason\":\"stop\"}\n\n";
+                    write!(
+                        conn,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nX-Binder-Request-Id: {expected_ok_req_id}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",
+                        sse.len()
+                    )
+                    .unwrap();
+                } else {
+                    invoke_count += 1;
+                    let err_body = r#"{"code":"GW_PROVIDER_KEY_MISSING","error":"missing key"}"#;
+                    write!(
+                        conn,
+                        "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nX-Binder-Request-Id: {expected_err_req_id}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{err_body}",
+                        err_body.len()
+                    )
+                    .unwrap();
+                }
+            }
+        });
+
+        let msgs = serde_json::json!([{"role": "user", "content": "hi"}]);
+        let (res_ok, res_err) = tauri::async_runtime::block_on(with_test_gateway(url, async {
+            let r1 = stream_round_with_session_and_budget(
+                Some("sess-reqid-1"),
+                &turn_ok,
+                1,
+                "deepseek",
+                "deepseek-v4-pro",
+                &msgs,
+                &serde_json::json!([]),
+                None,
+                |_| Ok(()),
+                |_, _| Ok(()),
+            )
+            .await;
+            let r2 = stream_round_with_session_and_budget(
+                Some("sess-reqid-1"),
+                &turn_err,
+                2,
+                "deepseek",
+                "deepseek-v4-pro",
+                &msgs,
+                &serde_json::json!([]),
+                None,
+                |_| Ok(()),
+                |_, _| Ok(()),
+            )
+            .await;
+            (r1, r2)
+        }));
+        server.join().unwrap();
+        if let Err(err) = res_ok {
+            panic!("200 SSE round should succeed: {err:?}");
+        }
+        assert!(matches!(res_err, Ok(RoundOutcome::Failed(_))));
+
+        let snap = crate::ag::dev_log::snapshot();
+        let ok_ev = snap
+            .entries
+            .iter()
+            .rev()
+            .find(|e| {
+                e.event == "gw.http_response_received"
+                    && e.trace_id.as_deref() == Some(turn_ok.as_str())
+            })
+            .expect("200 SSE should emit gw.http_response_received into dev_log");
+        assert_eq!(
+            ok_ev.meta.as_ref().and_then(|m| m["gwRequestId"].as_str()),
+            Some(expected_ok_req_id)
+        );
+        assert_eq!(
+            ok_ev.meta.as_ref().and_then(|m| m["status"].as_u64()),
+            Some(200)
+        );
+
+        let err_ev = snap
+            .entries
+            .iter()
+            .rev()
+            .find(|e| {
+                e.event == "gw.http_response_received"
+                    && e.trace_id.as_deref() == Some(turn_err.as_str())
+            })
+            .expect("503 error response should emit gw.http_response_received into dev_log");
+        assert_eq!(
+            err_ev.meta.as_ref().and_then(|m| m["gwRequestId"].as_str()),
+            Some(expected_err_req_id)
+        );
+        assert_eq!(
+            err_ev.meta.as_ref().and_then(|m| m["status"].as_u64()),
+            Some(503)
+        );
+    }
 }

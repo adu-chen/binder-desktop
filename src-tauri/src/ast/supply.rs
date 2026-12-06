@@ -19,18 +19,32 @@ fn kind_priority(kind: &str) -> u8 {
     }
 }
 
+/// 记忆供给（BR-AST-DATA-002）：仅当前 workspace 的 active 条目（隔离、revoked 不供给）；按类型分级
+/// 优先级稳定排序（preference/style > 其它 > session_context）；载荷含 memory_kind + origin_turn 可溯源；
+/// **无记忆 → 空集**（不注入噪声）。不做预算裁剪（归 AG）。
+/// 若在活跃 `dev_log::with_active_trace` 上下文内调用，埋点自动回填 `traceId` / `sessionId`；
+/// 非异步或上下文外调用请使用 `supply_with_trace` 显式传入（情况二薄包装，由 `supply_with_trace` `@GOV` 覆盖）。
+pub fn supply(conn: &Connection, workspace_id: &str) -> rusqlite::Result<Vec<MemoryInjection>> {
+    supply_with_trace(conn, workspace_id, None, None)
+}
+
 /**
  * @GOV
  * codes:    BR-AST-DATA-002-QUERY-AST-AST-MEMORY-001
  * type:     QUERY
  * chain:    AST-MEMORY
  * rules:    BR-AST-DATA-002
- * boundary: in=workspaceId | out=MemoryInjections(activeScopedTypeRankedTraceableEmptyWhenNone)
+ * boundary: in=WorkspaceIdAndOptionalTraceContext | out=MemoryInjections(activeScopedTypeRankedTraceableEmptyWhenNone) | delegate=supply
  */
-/// 记忆供给（BR-AST-DATA-002）：仅当前 workspace 的 active 条目（隔离、revoked 不供给）；按类型分级
-/// 优先级稳定排序（preference/style > 其它 > session_context）；载荷含 memory_kind + origin_turn 可溯源；
-/// **无记忆 → 空集**（不注入噪声）。不做预算裁剪（归 AG）。
-pub fn supply(conn: &Connection, workspace_id: &str) -> rusqlite::Result<Vec<MemoryInjection>> {
+/// 带显式 Trace 上下文的记忆供给（BR-AST-DATA-002 / C5）：
+/// 调用方（如 `turn_runtime` 装配记忆包阶段）可显式传入当前 `turn_id` / `session_id`，
+/// 消除回合内 `memory.bundle_assembled` 的 `traceId: null`；传入 `None` 时自动回退到活跃 task-local Trace 上下文。
+pub fn supply_with_trace(
+    conn: &Connection,
+    workspace_id: &str,
+    trace_id: Option<&str>,
+    session_id: Option<&str>,
+) -> rusqlite::Result<Vec<MemoryInjection>> {
     let mut items = store::list_active(conn, workspace_id)?; // active + workspace 隔离
                                                              // 稳定排序：同优先级保持入库序（确定性）。
     items.sort_by_key(|m| kind_priority(&m.memory_kind));
@@ -42,8 +56,8 @@ pub fn supply(conn: &Connection, workspace_id: &str) -> rusqlite::Result<Vec<Mem
         crate::ag::dev_log::emit(
             "AG_KNOWLEDGE",
             "INFO",
-            None,
-            None,
+            trace_id,
+            session_id,
             None,
             "memory.bundle_assembled",
             &format!("记忆供给组装完成 entries={}", items.len()),
@@ -97,5 +111,56 @@ mod tests {
     fn empty_when_no_memory() {
         let conn = fresh();
         assert!(supply(&conn, "ws_empty").unwrap().is_empty());
+    }
+
+    // covers: BR-AST-DATA-002
+    // C5 / F6：显式传入 turn_id / session_id 时，memory.bundle_assembled 不得落为 traceId: null。
+    #[test]
+    fn supply_with_trace_emits_explicit_trace_and_session_id() {
+        let conn = fresh();
+        capture::capture_memory(&conn, "ws_trace", "preference", "使用简洁句式", "t0").unwrap();
+        let tid = format!("ast-explicit-tid-{}", uuid::Uuid::new_v4());
+        let sid = format!("ast-explicit-sid-{}", uuid::Uuid::new_v4());
+
+        let out = supply_with_trace(&conn, "ws_trace", Some(&tid), Some(&sid)).unwrap();
+        assert_eq!(out.len(), 1);
+
+        let snap = crate::ag::dev_log::snapshot();
+        let hit = snap
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.event == "memory.bundle_assembled" && e.trace_id.as_deref() == Some(tid.as_str()))
+            .expect("memory.bundle_assembled should carry explicit trace_id");
+        assert_eq!(hit.session_id.as_deref(), Some(sid.as_str()));
+        assert_eq!(
+            hit.meta.as_ref().and_then(|m| m["astEntryCount"].as_u64()),
+            Some(1)
+        );
+    }
+
+    // covers: BR-AST-DATA-002
+    // C5 / F6：在活跃 with_active_trace 上下文内调用 supply() 时，自动回填 traceId / sessionId。
+    #[tokio::test]
+    async fn supply_inside_active_trace_context_backfills_trace_id() {
+        let conn = fresh();
+        let tid = format!("ast-ctx-tid-{}", uuid::Uuid::new_v4());
+        let sid = format!("ast-ctx-sid-{}", uuid::Uuid::new_v4());
+
+        let out = crate::ag::dev_log::with_active_trace(tid.clone(), sid.clone(), async {
+            supply(&conn, "ws_ctx_empty")
+        })
+        .await
+        .unwrap();
+        assert!(out.is_empty());
+
+        let snap = crate::ag::dev_log::snapshot();
+        let hit = snap
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.event == "memory.bundle_assembled" && e.trace_id.as_deref() == Some(tid.as_str()))
+            .expect("memory.bundle_assembled should inherit active task-local trace_id");
+        assert_eq!(hit.session_id.as_deref(), Some(sid.as_str()));
     }
 }

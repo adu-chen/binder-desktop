@@ -1,0 +1,25 @@
+{
+  "id": "AST-WAVE2-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "PATCHING",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类裁决确认按模块拆分治理。",
+  "issue_trace": ".governance/issues/AST-WAVE2-FIX-01.md",
+  "scope_reason": "Wave 2 AST 模块修复与治理对齐：F6 memory.bundle_assembled traceId/sessionId 显式与 task-local 回填（supply_with_trace），并修复 BR-AST-DATA-002 重复主责块 @GOV。",
+  "allowed_files": [
+    ".governance/issues/AST-WAVE2-FIX-01.md",
+    ".governance/scopes/AST-WAVE2-FIX-01.json",
+    "src-tauri/src/ast/supply.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": []
+}

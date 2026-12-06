@@ -158,7 +158,41 @@ function checkGaps(entries) {
   return { total: entries.length, gaps, duplicates };
 }
 
-function buildTurnSummary(entries) {
+function collectLoadedSkillsFromIo(ioRecords, succeededLoadSkillCallIds) {
+  const discovered = [];
+  if (!Array.isArray(ioRecords) || ioRecords.length === 0) return discovered;
+  for (const rec of ioRecords) {
+    const calls = rec?.details?.response?.tool_calls;
+    if (!Array.isArray(calls)) continue;
+    for (const call of calls) {
+      if (call?.name !== "load_skill" || typeof call?.arguments !== "string") continue;
+      if (succeededLoadSkillCallIds && succeededLoadSkillCallIds.size > 0 && call.id && !succeededLoadSkillCallIds.has(call.id)) {
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(call.arguments);
+        if (Array.isArray(parsed?.skill_ids)) {
+          for (const sid of parsed.skill_ids) {
+            if (typeof sid === "string" && sid.trim() && sid.trim() !== "load_skill") {
+              discovered.push(sid.trim());
+            }
+          }
+        }
+        if (typeof parsed?.skill_id === "string" && parsed.skill_id.trim() && parsed.skill_id.trim() !== "load_skill") {
+          discovered.push(parsed.skill_id.trim());
+        }
+      } catch (err) {
+        // Ignore malformed arguments JSON; handled by protocol diagnostics (ADU §5.5 log on catch)
+        if (process.env.DEBUG_DEV_LOG) {
+          console.debug("[CORE-OBS] collectLoadedSkillsFromIo parse skip:", err instanceof Error ? err.message : String(err));
+        }
+      }
+    }
+  }
+  return discovered;
+}
+
+function buildTurnSummary(entries, ioRecords = []) {
   const valid = entries.filter((e) => !e.parseError);
   const traced = valid.filter((e) => Boolean(e.traceId));
   const timingSource = traced.length > 0 ? traced : valid;
@@ -173,7 +207,9 @@ function buildTurnSummary(entries) {
   const lifecycleFinishTools = [];
   const fallbackResultTools = [];
   const skills = new Set();
+  const succeededLoadSkillCallIds = new Set();
   const packs = new Set();
+  const seenProviderUsageKeys = new Set();
   let errors = 0;
   let warns = 0;
   let providerPromptTokens = 0;
@@ -191,6 +227,13 @@ function buildTurnSummary(entries) {
   let compactions = 0;
   let terminalStatus = null;
   let stopReason = null;
+
+  const addValidSkillId = (value) => {
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (trimmed && trimmed !== "load_skill") skills.add(trimmed);
+    }
+  };
 
   for (const e of valid) {
     layers[e.layer] = (layers[e.layer] || 0) + 1;
@@ -217,21 +260,25 @@ function buildTurnSummary(entries) {
         if (Number.isSafeInteger(usage.cacheWriteTokens)) meterCacheWriteTokens += usage.cacheWriteTokens;
       } else if (
         e.event === "turn_event.provider_usage_observed" ||
-        e.event === "provider_usage_observed" ||
-        e.event.endsWith("usage_observed") ||
-        (m.usage && typeof m.usage === "object")
+        e.event === "provider_usage_observed"
       ) {
-        hasProviderUsage = true;
-        if (Number.isSafeInteger(usage.promptTokens)) providerPromptTokens += usage.promptTokens;
-        if (Number.isSafeInteger(usage.completionTokens)) providerCompletionTokens += usage.completionTokens;
-        if (Number.isSafeInteger(usage.cacheReadTokens)) providerCacheReadTokens += usage.cacheReadTokens;
-        if (Number.isSafeInteger(usage.cacheWriteTokens)) providerCacheWriteTokens += usage.cacheWriteTokens;
+        const purpose = typeof m.purpose === "string" && m.purpose ? m.purpose : "main_turn";
+        const usageKey = typeof e.roundIndex === "number" ? `${e.roundIndex}::${purpose}` : null;
+        if (!usageKey || !seenProviderUsageKeys.has(usageKey)) {
+          if (usageKey) seenProviderUsageKeys.add(usageKey);
+          hasProviderUsage = true;
+          if (Number.isSafeInteger(usage.promptTokens)) providerPromptTokens += usage.promptTokens;
+          if (Number.isSafeInteger(usage.completionTokens)) providerCompletionTokens += usage.completionTokens;
+          if (Number.isSafeInteger(usage.cacheReadTokens)) providerCacheReadTokens += usage.cacheReadTokens;
+          if (Number.isSafeInteger(usage.cacheWriteTokens)) providerCacheWriteTokens += usage.cacheWriteTokens;
+        }
       }
     }
 
-    if (Array.isArray(m.loadedSkillIds)) m.loadedSkillIds.forEach((s) => skills.add(s));
-    if (Array.isArray(m.loadedIds) && e.event === "skill.loaded") m.loadedIds.forEach((s) => skills.add(s));
-    if (typeof m.skillId === "string" && m.skillId) skills.add(m.skillId);
+    if (Array.isArray(m.loadedSkillIds)) m.loadedSkillIds.forEach(addValidSkillId);
+    if (Array.isArray(m.loadedIds) && e.event === "skill.loaded") m.loadedIds.forEach(addValidSkillId);
+    if (Array.isArray(m.newlyLoadedIds) && e.event === "skill.loaded") m.newlyLoadedIds.forEach(addValidSkillId);
+    addValidSkillId(m.skillId);
     if (Array.isArray(m.selectedPackIds)) m.selectedPackIds.forEach((p) => packs.add(p));
     if (Array.isArray(m.promptPacks)) m.promptPacks.forEach((p) => packs.add(p));
 
@@ -244,7 +291,10 @@ function buildTurnSummary(entries) {
         errorCode: e.errorCode || m.errorCode || m.code || null,
       });
       if (m.toolName === "load_skill" && m.ok !== false) {
-        skills.add(typeof m.skill === "string" && m.skill ? m.skill : "load_skill");
+        addValidSkillId(m.skill);
+        if (typeof m.toolCallId === "string" && m.toolCallId) {
+          succeededLoadSkillCallIds.add(m.toolCallId);
+        }
       }
     } else if (e.event === "turn_event.tool_result") {
       fallbackResultTools.push({
@@ -287,6 +337,10 @@ function buildTurnSummary(entries) {
     if (typeof m.stopReason === "string") {
       stopReason = m.stopReason;
     }
+  }
+
+  if (skills.size === 0 && succeededLoadSkillCallIds.size > 0) {
+    collectLoadedSkillsFromIo(ioRecords, succeededLoadSkillCallIds).forEach(addValidSkillId);
   }
 
   const promptTokens = hasProviderUsage ? providerPromptTokens : meterPromptTokens;
@@ -585,7 +639,7 @@ function buildEvalReport(runDir, comparePath) {
         }];
 
     for (const group of groups) {
-      const summary = buildTurnSummary(group.entries);
+      const summary = buildTurnSummary(group.entries, group.ioRecords);
       const gates = checkHardGates(group.entries, group.ioRecords);
       if (gates.passed) hardGatesPassed += 1;
       if (typeof summary.durationMs === "number") {
@@ -731,16 +785,21 @@ function main() {
   }
 
   let ioRecords = [];
-  if (opts.io || opts.kvDiff || opts.checkGates) {
+  if (opts.io || opts.kvDiff || opts.checkGates || opts.summary) {
     const wantedIds = new Set(filtered.map((e) => e.payloadRef?.recordId).filter(Boolean));
+    const filteredTraceIds = new Set(filtered.map((e) => e.traceId).filter(Boolean));
     const allIo = readJsonl(modelIoPath).filter((r) => !r.parseError);
     ioRecords = wantedIds.size > 0
-      ? allIo.filter((r) => wantedIds.has(r.record_id) || (opts.turn && r.turn_id && String(r.turn_id).startsWith(opts.turn)))
+      ? allIo.filter((r) =>
+          wantedIds.has(r.record_id) ||
+          (r.turn_id && filteredTraceIds.has(r.turn_id)) ||
+          (opts.turn && r.turn_id && String(r.turn_id).startsWith(opts.turn)),
+        )
       : allIo.filter((r) => !opts.turn || (r.turn_id && String(r.turn_id).startsWith(opts.turn)));
   }
 
   if (opts.summary) {
-    const summary = buildTurnSummary(filtered);
+    const summary = buildTurnSummary(filtered, ioRecords);
     if (opts.json) {
       console.log(JSON.stringify({ tracePath, summary }, null, 2));
       return;

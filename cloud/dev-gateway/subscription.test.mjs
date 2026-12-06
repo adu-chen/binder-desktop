@@ -100,3 +100,66 @@ describe('GET /subscription/status 只读契约（S1b）', () => {
     expect((await res.json()).plan).toBe('free');
   });
 });
+
+const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+describe('POST /invoke/stream X-Binder-Request-Id 响应头契约（C5 / F6）', () => {
+  it('门禁拒绝（401）与参数校验失败（400）分支均携带 X-Binder-Request-Id 与暴露头', async () => {
+    const denied = await fetch(`${base}/invoke/stream`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Binder-Turn-Id': 'turn-reqid-401',
+        'X-Binder-Round-Index': '1',
+      },
+      body: JSON.stringify({ provider: 'deepseek', model: 'deepseek-v4-pro', messages: [] }),
+    });
+    expect(denied.status).toBe(401);
+    expect(denied.headers.get('x-binder-request-id')).toMatch(UUID_V4_RE);
+    expect(denied.headers.get('x-binder-gateway-build')).toMatch(/^[0-9a-f]{64}$/);
+    expect(denied.headers.get('access-control-expose-headers')).toContain('X-Binder-Request-Id');
+
+    const badProvider = await fetch(`${base}/invoke/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'nonexistent', model: 'm', messages: [] }),
+    });
+    expect(badProvider.status).toBe(400);
+    expect(badProvider.headers.get('x-binder-request-id')).toMatch(UUID_V4_RE);
+  });
+
+  it('已认证但缺失上游密钥（503）与请求形态非法（400）分支均携带唯一 X-Binder-Request-Id', async () => {
+    const token = await login();
+    const missingKey = await fetch(`${base}/invoke/stream`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        'X-Binder-Turn-Id': 'turn-reqid-503',
+        'X-Binder-Round-Index': '2',
+      },
+      body: JSON.stringify({ provider: 'anthropic', model: 'claude-sonnet-4-6', messages: [] }),
+    });
+    expect(missingKey.status).toBe(503);
+    const reqId503 = missingKey.headers.get('x-binder-request-id');
+    expect(reqId503).toMatch(UUID_V4_RE);
+
+    const invalidShape = await fetch(`${base}/invoke/stream`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        provider: 'deepseek',
+        api_key: 'sk-test-shape-only',
+        model: 'deepseek-v4-pro',
+        messages: 'not-an-array',
+      }),
+    });
+    expect(invalidShape.status).toBe(400);
+    const reqId400 = invalidShape.headers.get('x-binder-request-id');
+    expect(reqId400).toMatch(UUID_V4_RE);
+    expect(reqId400).not.toBe(reqId503);
+  });
+});

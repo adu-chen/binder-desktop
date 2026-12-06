@@ -1062,6 +1062,9 @@ test('DeepSeek preset catalog only exposes provider-accepted model names', () =>
   const pro = deepseek.find((entry) => entry.model === 'deepseek-v4-pro');
   expect(pro.limits.maxOutputTokens).toBe(65_536);
   expect(pro.limits.maxTokensParam).toBe('max_tokens');
+  // 实测 deepseek-v4-pro 上游将 image_url 替换为 Unsupported Image，目录如实声明不支持视觉。
+  expect(pro.capabilities.vision).toBe(false);
+  expect(pro.capabilities.visionSupport).toBe('unsupported');
   // 上游以 invalid_request_error 拒绝 deepseek-pro，目录不得再回写。
   expect(JSON.stringify(MODEL_CATALOG)).not.toContain('"deepseek-pro"');
 });

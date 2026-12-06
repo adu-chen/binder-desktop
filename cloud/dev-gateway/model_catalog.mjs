@@ -18,8 +18,9 @@ export const MODEL_CATALOG = [
     capabilities: {
       tools: true,
       parallelTools: true,
-      vision: true,
-      visionSupport: 'supported',
+      // Wave 2 A1 实测核验：api.deepseek.com 的 deepseek-flash 不解析 image_url，如实标为 unsupported。
+      vision: false,
+      visionSupport: 'unsupported',
       pdf: false,
       promptCache: 'auto_prefix',
       reasoning: 'deepseek_cot',
@@ -46,8 +47,9 @@ export const MODEL_CATALOG = [
     capabilities: {
       tools: true,
       parallelTools: true,
-      vision: true,
-      visionSupport: 'supported',
+      // Wave 2 A1 实测核验：api.deepseek.com 的 deepseek-v4-pro 不解析 image_url，如实标为 unsupported。
+      vision: false,
+      visionSupport: 'unsupported',
       pdf: false,
       promptCache: 'auto_prefix',
       reasoning: 'deepseek_cot',
