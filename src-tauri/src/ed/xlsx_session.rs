@@ -1357,6 +1357,52 @@ pub fn step_history(
  * boundary: in=SessionKeyWorkspaceRootAndOverrideFlag | out=XlsxSessionSaveResultPersistingFrozenJournal | effect=fs,memory | does_not=overwriteOriginalOrDropUnsavedEditsOnConflict
  */
 /// 冻结当前会话版本增量并经 DOC + WS 原子落盘（支持活动标签保存与后台 Save All，BR-ED-DATA-011）。
+/// 将撤销栈中已生效的事务折叠为每格净有效补丁：
+/// - 每格保留最后一次非 `SetStyle` 动作（覆盖值/公式/清空）；
+/// - 每格保留最后一次 `SetStyle` 动作；
+/// 避免已被后续 `Clear` 覆盖的历史写入仍被送去落盘校验。
+fn fold_journal_patches(
+    journal: &[XlsxTransaction],
+    undo_cursor: usize,
+) -> Vec<XlsxCellPatch> {
+    use std::collections::BTreeMap;
+    let mut folded: BTreeMap<
+        (String, u32, u32),
+        (Option<XlsxCellPatchOp>, Option<u32>),
+    > = BTreeMap::new();
+    for tx in journal.iter().take(undo_cursor.min(journal.len())) {
+        for patch in &tx.patches {
+            let slot = folded
+                .entry((patch.sheet_id.clone(), patch.row, patch.col))
+                .or_insert((None, None));
+            match &patch.action {
+                XlsxCellPatchOp::SetStyle { style_index } => slot.1 = Some(*style_index),
+                action => slot.0 = Some(action.clone()),
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(folded.len());
+    for ((sheet_id, row, col), (content, style)) in folded {
+        if let Some(action) = content {
+            out.push(XlsxCellPatch {
+                sheet_id: sheet_id.clone(),
+                row,
+                col,
+                action,
+            });
+        }
+        if let Some(style_index) = style {
+            out.push(XlsxCellPatch {
+                sheet_id,
+                row,
+                col,
+                action: XlsxCellPatchOp::SetStyle { style_index },
+            });
+        }
+    }
+    out
+}
+
 pub fn save_session(
     ws_root: &Path,
     workspace_id: &str,
@@ -1398,10 +1444,7 @@ pub fn save_session(
                 report: None,
             });
         }
-        let mut patches = Vec::new();
-        for tx in &ses.journal[..ses.undo_cursor] {
-            patches.extend(tx.patches.iter().cloned());
-        }
+        let patches = fold_journal_patches(&ses.journal, ses.undo_cursor);
         let extra_styles: Vec<XlsxStyleDef> = if ses.overview.styles.len() > ses.base_style_count {
             ses.overview.styles[ses.base_style_count..].to_vec()
         } else {
@@ -1839,6 +1882,50 @@ pub fn commit_merge_cells(
     }
     let part_path = sheet.part_path.clone();
     let updated_merges = sheet.merges.clone();
+
+    // 合并后非锚格内容隐藏：把尚未落盘的 SetValue/SetFormula 覆盖为 Clear，
+    // 同时记录逆操作，保证 step_history 撤销合并时能恢复 B1 等非锚格原值。
+    let mut merge_patches: Vec<XlsxCellPatch> = Vec::new();
+    let mut merge_inverse_patches: Vec<XlsxCellPatch> = Vec::new();
+    if merge && (r1 > r0 || c1 > c0) {
+        for row in r0..=r1 {
+            for col in c0..=c1 {
+                if row == r0 && col == c0 {
+                    continue;
+                }
+                let coord = (sheet_id.to_string(), row, col);
+                let Some(overlay) = ses.overlay.get(&coord).cloned() else {
+                    continue;
+                };
+                if !matches!(
+                    overlay.action,
+                    XlsxCellPatchOp::SetValue { .. } | XlsxCellPatchOp::SetFormula { .. }
+                ) {
+                    continue;
+                }
+                merge_patches.push(XlsxCellPatch {
+                    sheet_id: sheet_id.to_string(),
+                    row,
+                    col,
+                    action: XlsxCellPatchOp::Clear,
+                });
+                merge_inverse_patches.push(XlsxCellPatch {
+                    sheet_id: sheet_id.to_string(),
+                    row,
+                    col,
+                    action: overlay.action.clone(),
+                });
+                ses.overlay.insert(
+                    coord,
+                    CellOverlay {
+                        action: XlsxCellPatchOp::Clear,
+                        style_index: overlay.style_index,
+                    },
+                );
+            }
+        }
+    }
+
     if ses.undo_cursor < ses.journal.len() {
         ses.journal.truncate(ses.undo_cursor);
     }
@@ -1850,8 +1937,8 @@ pub fn commit_merge_cells(
         source: "manual".to_string(),
         base_revision,
         resulting_revision: next_rev,
-        patches: Vec::new(),
-        inverse_patches: Vec::new(),
+        patches: merge_patches,
+        inverse_patches: merge_inverse_patches,
         merge_delta: Some(XlsxMergeDelta {
             sheet_id: sheet_id.to_string(),
             part_path: part_path.clone(),
@@ -7045,6 +7132,180 @@ mod tests {
 
         let _ = close_session(&ws, name);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-ED-DATA-011, BR-DOC-DATA-004
+    #[test]
+    fn merge_cells_clears_non_anchor_overlay_and_survives_save_structure_edits() {
+        let root = std::env::temp_dir().join(format!("binder-merge-save-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let name = "merge.draft.xlsx";
+        let blank = create_blank_xlsx_bytes(Some("合并")).unwrap();
+        std::fs::write(root.join(name), &blank).unwrap();
+        register_editable_xlsx(&root, name, "created", None, &sha256_hex(&blank)).unwrap();
+        let ws = format!("ws-merge-{}", uuid::Uuid::new_v4());
+        let s0 = open_or_get_session(&root, &ws, name, false, false).unwrap();
+
+        let m1 = commit_transaction(
+            &root,
+            &ws,
+            name,
+            "merge-values",
+            s0.revision,
+            "manual",
+            vec![
+                XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 0,
+                    col: 0,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Number(10.0),
+                    },
+                },
+                XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 0,
+                    col: 1,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Number(20.0),
+                    },
+                },
+            ],
+        )
+        .unwrap();
+        let merged = commit_merge_cells(
+            &ws,
+            name,
+            m1.session.revision,
+            "1",
+            0,
+            0,
+            0,
+            2,
+            true,
+        )
+        .unwrap();
+        assert_eq!(merged.overview.sheets[0].merges[0].ref_a1, "A1:C1");
+
+        let after_merge = read_range_with_session(&root, &ws, name, "1", 0, 0, 0, 2, 100)
+            .unwrap()
+            .0;
+        assert_eq!(test_cell_number(&after_merge.cells, 0, 0), 10.0);
+        assert!(
+            after_merge.cells.iter().all(|cell| !(cell.row == 0 && cell.col == 1)),
+            "合并后 B1 不应再以有值单元格出现"
+        );
+
+        // 撤销合并：B1 原值恢复，合并区移除
+        let undo = step_history(&root, &ws, name, false).unwrap();
+        assert!(undo.session.overview.sheets[0].merges.is_empty());
+        let after_undo = read_range_with_session(&root, &ws, name, "1", 0, 0, 0, 2, 100)
+            .unwrap()
+            .0;
+        assert_eq!(test_cell_number(&after_undo.cells, 0, 0), 10.0);
+        assert_eq!(test_cell_number(&after_undo.cells, 0, 1), 20.0);
+
+        // 重做合并：B1 再次隐藏
+        let redo = step_history(&root, &ws, name, true).unwrap();
+        assert_eq!(redo.session.overview.sheets[0].merges[0].ref_a1, "A1:C1");
+        let after_redo = read_range_with_session(&root, &ws, name, "1", 0, 0, 0, 2, 100)
+            .unwrap()
+            .0;
+        assert_eq!(test_cell_number(&after_redo.cells, 0, 0), 10.0);
+        assert!(after_redo.cells.iter().all(|cell| !(cell.row == 0 && cell.col == 1)));
+
+        // 直接保存：旧实现会因 B1 历史 SetValue 报 DOC_XLSX_MERGE_NON_ANCHOR
+        save_session(&root, &ws, name, false).unwrap();
+
+        // 再次制造脏合并，然后直接 add_sheet（内部会先保存待落盘合并）
+        step_history(&root, &ws, name, false).unwrap();
+        step_history(&root, &ws, name, true).unwrap();
+        let added = add_sheet_in_session(&root, &ws, name, "Sheet2").unwrap();
+        assert_eq!(added.overview.sheets.len(), 2);
+
+        // 行列插删同样应先保存待落盘合并，不得报非锚格错误
+        let inserted =
+            mutate_grid_structure_in_session(&root, &ws, name, "1", true, 2, 1).unwrap();
+        assert_eq!(inserted.overview.sheets.len(), 2);
+
+        let reloaded = open_or_get_session(&root, &ws, name, true, false).unwrap();
+        let sheet = reloaded
+            .overview
+            .sheets
+            .iter()
+            .find(|sheet| sheet.sheet_id == "1")
+            .unwrap();
+        assert!(
+            sheet.merges.iter().any(|m| m.ref_a1 == "A1:C1"),
+            "保存/结构改写后合并区应保留"
+        );
+        let final_range = read_range_with_session(&root, &ws, name, "1", 0, 1, 0, 2, 100)
+            .unwrap()
+            .0;
+        assert_eq!(test_cell_number(&final_range.cells, 0, 0), 10.0);
+        assert!(final_range.cells.iter().all(|cell| !(cell.row == 0 && cell.col == 1)));
+
+        let _ = close_session(&ws, name);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-ED-DATA-011, BR-DOC-DATA-004
+    #[test]
+    fn merge_cells_clears_non_anchor_formula_and_undo_restores_formula() {
+        let root = std::env::temp_dir().join(format!("binder-merge-formula-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let name = "merge-formula.draft.xlsx";
+        let blank = create_blank_xlsx_bytes(Some("公式合并")).unwrap();
+        std::fs::write(root.join(name), &blank).unwrap();
+        register_editable_xlsx(&root, name, "created", None, &sha256_hex(&blank)).unwrap();
+        let ws = format!("ws-merge-formula-{}", uuid::Uuid::new_v4());
+        let s0 = open_or_get_session(&root, &ws, name, false, false).unwrap();
+        let m1 = commit_transaction(
+            &root,
+            &ws,
+            name,
+            "merge-formula-values",
+            s0.revision,
+            "manual",
+            vec![
+                XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 0,
+                    col: 0,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Number(10.0),
+                    },
+                },
+                XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 0,
+                    col: 1,
+                    action: XlsxCellPatchOp::SetFormula {
+                        formula: "=A1*2".into(),
+                    },
+                },
+            ],
+        )
+        .unwrap();
+        commit_merge_cells(&ws, name, m1.session.revision, "1", 0, 0, 0, 2, true).unwrap();
+        let merged = read_range_with_session(&root, &ws, name, "1", 0, 0, 0, 2, 100)
+            .unwrap()
+            .0;
+        assert!(merged.cells.iter().all(|cell| !(cell.row == 0 && cell.col == 1)));
+        save_session(&root, &ws, name, false).unwrap();
+        step_history(&root, &ws, name, false).unwrap();
+        let undone = read_range_with_session(&root, &ws, name, "1", 0, 0, 0, 2, 100)
+            .unwrap()
+            .0;
+        let b1 = undone
+            .cells
+            .iter()
+            .find(|cell| cell.row == 0 && cell.col == 1)
+            .expect("undo must restore B1 formula");
+        assert_eq!(b1.formula.as_deref(), Some("A1*2"));
+        assert_eq!(b1.value, XlsxCellValue::Number(20.0));
+        let _ = close_session(&ws, name);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
 }

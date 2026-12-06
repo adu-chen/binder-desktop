@@ -4640,7 +4640,10 @@ pub fn apply_workbook_edits_to_bytes(
                 false,
             ));
         }
-        if !matches!(patch.action, XlsxCellPatchOp::SetStyle { .. }) {
+        if !matches!(
+            patch.action,
+            XlsxCellPatchOp::SetStyle { .. } | XlsxCellPatchOp::Clear
+        ) {
             let active_merges = merge_overrides
                 .get(&meta.part_path)
                 .map(|v| v.as_slice())
