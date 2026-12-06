@@ -547,6 +547,19 @@ const MIGRATIONS: &[Migration] = &[
             created_at INTEGER NOT NULL
         );",
     },
+    Migration {
+        version: 26,
+        // M3-WP3.1（BR-KB-DATA-002）：纯本地 SQLite FTS5 知识库全文索引（零云端上行、零外部依赖），
+        // 搭配 Rust 双语轻分词（ASCII 词边界 + CJK 2-gram/3-gram）与 BM25 排序；事务内随主表同步写删。
+        sql: "CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_entries_fts USING fts5(
+            entry_id UNINDEXED,
+            workspace_id UNINDEXED,
+            source_ref,
+            organization,
+            content_tokens,
+            tokenize = 'unicode61 remove_diacritics 2'
+        );",
+    },
 ];
 
 fn now_millis() -> i64 {

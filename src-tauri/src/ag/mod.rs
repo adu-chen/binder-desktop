@@ -92,6 +92,15 @@ pub mod compute_tools;
 /// Phase 2 · 结构化澄清与交付物真值声明工具组（ask_user_question / present_deliverables）。
 pub mod interaction_tools;
 
+/// M2-WP2.1 · 声明式 Skill 资产注册表与 `load_skill` 一等工具执行器。
+pub mod skill_registry;
+
+/// M2-WP2.2 · `update_plan` 一等工作计划工具与共享口径（sharedFacts）投影。
+pub mod plan_tools;
+
+/// M3-WP3.2 · 透明可控的三源轻量记忆装配（`.binder/rules.md` + `ast::supply` + DiffCard 裁决回流）。
+pub mod memory_assembly;
+
 /// PI-AG-08B · 工具执行（只读：list_docs/read_doc/search_text，经 WS 限 workspace）。
 pub mod tool_exec;
 

@@ -20,6 +20,8 @@ pub const CONTINUATION_RESERVE_TOKENS: usize = 8_192;
 pub const DEFAULT_OUTPUT_TOKENS: usize = 16_384;
 pub const TOOL_RESULT_MAX_SERIALIZED_CHARS: usize = 12_000;
 pub const PROMPT_INPUT_LIMIT: usize = PROMPT_TOKEN_BUDGET - CONTINUATION_RESERVE_TOKENS;
+/// 默认推理主导截断判定阈值（%）；可按模型档位 Profile 与网关目录覆盖。
+pub const DEFAULT_REASONING_DOMINANT_PERCENT: usize = 60;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModelCapacity {
@@ -27,11 +29,21 @@ pub struct ModelCapacity {
     pub output_tokens: usize,
     pub round_deadline_secs: u64,
     pub stream_idle_deadline_secs: u64,
+    /// M4-WP4.3 · 输出预算中推理占比达到该百分比时判定为「推理吃满」而非「参数过大」。
+    pub reasoning_dominant_percent: usize,
+    /// M4-WP4.3 · 长文分批提交建议字符数（受 `output_tokens` 学习值向下收敛约束）。
+    pub suggested_chunk_chars: usize,
 }
 
 impl ModelCapacity {
     pub const fn input_tokens(self) -> usize {
         self.total_tokens - self.output_tokens
+    }
+
+    /// 结合当前有效 `output_tokens`（含上游 400 向下学习值）计算单批建议写入字数。
+    pub fn effective_suggested_chunk_chars(self) -> usize {
+        let ceiling_by_output = (self.output_tokens / 8).clamp(600, 4_000);
+        self.suggested_chunk_chars.clamp(600, ceiling_by_output)
     }
 }
 
@@ -88,41 +100,29 @@ pub fn model_capacity(provider: &str, model: &str) -> ModelCapacity {
     capacity
 }
 
+fn default_suggested_chunk_chars(output_tokens: usize) -> usize {
+    (output_tokens / 8).clamp(600, 2_400)
+}
+
 fn base_model_capacity(provider: &str, model: &str) -> ModelCapacity {
-    if let Some(desc) = crate::ent::gateway::cached_model_descriptor(provider, model) {
-        if let Some(limits) = desc.limits.as_ref().and_then(|v| v.as_object()) {
-            let total = limits.get("contextWindow").and_then(|v| v.as_u64()).map(|v| v as usize);
-            let output = limits.get("maxOutputTokens").and_then(|v| v.as_u64()).map(|v| v as usize);
-            let round_secs = limits.get("roundDeadlineSecs").and_then(|v| v.as_u64());
-            let idle_secs = limits.get("streamIdleDeadlineSecs").and_then(|v| v.as_u64());
-            if let (Some(total_tokens), Some(output_tokens), Some(round_deadline_secs), Some(stream_idle_deadline_secs)) =
-                (total, output, round_secs, idle_secs)
-            {
-                if total_tokens > output_tokens && output_tokens >= 1_024 && round_deadline_secs >= 30 && stream_idle_deadline_secs >= 15 {
-                    return ModelCapacity {
-                        total_tokens,
-                        output_tokens,
-                        round_deadline_secs,
-                        stream_idle_deadline_secs,
-                    };
-                }
-            }
-        }
-    }
     let p = provider.trim().to_ascii_lowercase();
     let m = model.trim().to_ascii_lowercase();
-    match (p.as_str(), m.as_str()) {
+    let static_fallback = match (p.as_str(), m.as_str()) {
         ("deepseek", "deepseek-flash") => ModelCapacity {
             total_tokens: 147_456,
             output_tokens: 16_384,
             round_deadline_secs: 1_200,
             stream_idle_deadline_secs: 300,
+            reasoning_dominant_percent: 60,
+            suggested_chunk_chars: 1_800,
         },
         ("deepseek", "deepseek-reasoner") => ModelCapacity {
             total_tokens: 96_000,
             output_tokens: 16_384,
             round_deadline_secs: 900,
             stream_idle_deadline_secs: 180,
+            reasoning_dominant_percent: 65,
+            suggested_chunk_chars: 1_800,
         },
         // 上游现行 DeepSeek 高档模型（目录同源：model_catalog.mjs）。此静态档保证
         // `/models` 拉取失败或尚未同步时，仍不会把已知模型降级为 8k 保守预算。
@@ -132,6 +132,8 @@ fn base_model_capacity(provider: &str, model: &str) -> ModelCapacity {
             output_tokens: 65_536,
             round_deadline_secs: 1_200,
             stream_idle_deadline_secs: 300,
+            reasoning_dominant_percent: 65,
+            suggested_chunk_chars: 2_400,
         },
         // DeepSeek 家族其余模型（含历史 deepseek-chat 与未来 BYOK 档）：上游现行两档均为
         // 长上下文/大输出，家族统一档位，避免未知 deepseek-* 被降级到 48K/8K。
@@ -140,12 +142,16 @@ fn base_model_capacity(provider: &str, model: &str) -> ModelCapacity {
             output_tokens: 65_536,
             round_deadline_secs: 1_200,
             stream_idle_deadline_secs: 300,
+            reasoning_dominant_percent: 65,
+            suggested_chunk_chars: 2_400,
         },
         ("anthropic", m) if m.starts_with("claude-") => ModelCapacity {
             total_tokens: 160_000,
             output_tokens: 16_384,
             round_deadline_secs: 600,
             stream_idle_deadline_secs: 120,
+            reasoning_dominant_percent: 60,
+            suggested_chunk_chars: 1_800,
         },
         ("openai", m)
             if m.starts_with("gpt-4o")
@@ -159,6 +165,8 @@ fn base_model_capacity(provider: &str, model: &str) -> ModelCapacity {
                 output_tokens: 16_384,
                 round_deadline_secs: 600,
                 stream_idle_deadline_secs: 120,
+                reasoning_dominant_percent: 70,
+                suggested_chunk_chars: 1_800,
             }
         }
         ("google" | "gemini", m) if m.starts_with("gemini-") => ModelCapacity {
@@ -166,14 +174,55 @@ fn base_model_capacity(provider: &str, model: &str) -> ModelCapacity {
             output_tokens: 16_384,
             round_deadline_secs: 600,
             stream_idle_deadline_secs: 120,
+            reasoning_dominant_percent: 60,
+            suggested_chunk_chars: 1_800,
         },
         _ => ModelCapacity {
             total_tokens: PROMPT_TOKEN_BUDGET,
             output_tokens: DEFAULT_OUTPUT_TOKENS,
             round_deadline_secs: 300,
             stream_idle_deadline_secs: 45,
+            reasoning_dominant_percent: DEFAULT_REASONING_DOMINANT_PERCENT,
+            suggested_chunk_chars: default_suggested_chunk_chars(DEFAULT_OUTPUT_TOKENS),
         },
+    };
+    if let Some(desc) = crate::ent::gateway::cached_model_descriptor(provider, model) {
+        if let Some(limits) = desc.limits.as_ref().and_then(|v| v.as_object()) {
+            let total = limits.get("contextWindow").and_then(|v| v.as_u64()).map(|v| v as usize);
+            let output = limits.get("maxOutputTokens").and_then(|v| v.as_u64()).map(|v| v as usize);
+            let round_secs = limits.get("roundDeadlineSecs").and_then(|v| v.as_u64());
+            let idle_secs = limits.get("streamIdleDeadlineSecs").and_then(|v| v.as_u64());
+            let reasoning_pct = limits
+                .get("reasoningDominantPercent")
+                .and_then(|v| v.as_u64())
+                .map(|v| (v as usize).clamp(30, 95))
+                .unwrap_or(static_fallback.reasoning_dominant_percent);
+            if let (Some(total_tokens), Some(output_tokens), Some(round_deadline_secs), Some(stream_idle_deadline_secs)) =
+                (total, output, round_secs, idle_secs)
+            {
+                if total_tokens > output_tokens && output_tokens >= 1_024 && round_deadline_secs >= 30 && stream_idle_deadline_secs >= 15 {
+                    let chunk_chars = limits
+                        .get("suggestedChunkChars")
+                        .and_then(|v| v.as_u64())
+                        .map(|v| (v as usize).clamp(600, 4_000))
+                        .unwrap_or_else(|| {
+                            static_fallback
+                                .suggested_chunk_chars
+                                .min(default_suggested_chunk_chars(output_tokens))
+                        });
+                    return ModelCapacity {
+                        total_tokens,
+                        output_tokens,
+                        round_deadline_secs,
+                        stream_idle_deadline_secs,
+                        reasoning_dominant_percent: reasoning_pct,
+                        suggested_chunk_chars: chunk_chars,
+                    };
+                }
+            }
+        }
     }
+    static_fallback
 }
 
 #[derive(Debug)]
@@ -796,6 +845,8 @@ pub enum TargetCraftFormat {
     Docx,
     Html,
     Markdown,
+    Xlsx,
+    Pptx,
     PlainText,
 }
 
@@ -807,6 +858,10 @@ fn craft_format_from_path(path: &str) -> Option<TargetCraftFormat> {
         Some(TargetCraftFormat::Html)
     } else if lower.ends_with(".md") || lower.ends_with(".markdown") {
         Some(TargetCraftFormat::Markdown)
+    } else if lower.ends_with(".xlsx") || lower.ends_with(".xls") {
+        Some(TargetCraftFormat::Xlsx)
+    } else if lower.ends_with(".pptx") {
+        Some(TargetCraftFormat::Pptx)
     } else if lower.ends_with(".txt") {
         Some(TargetCraftFormat::PlainText)
     } else {
@@ -818,6 +873,12 @@ fn craft_format_from_prompt_hint(prompt: &str) -> Option<TargetCraftFormat> {
     let lower = prompt.to_ascii_lowercase();
     if lower.contains(".docx") || lower.contains("word文档") || lower.contains("word 文档") {
         return Some(TargetCraftFormat::Docx);
+    }
+    if lower.contains(".xlsx") || lower.contains(".xls") || lower.contains("excel") {
+        return Some(TargetCraftFormat::Xlsx);
+    }
+    if lower.contains(".pptx") || lower.contains("ppt") {
+        return Some(TargetCraftFormat::Pptx);
     }
     if lower.contains(".html") || lower.contains(".htm") || lower.contains("html") {
         return Some(TargetCraftFormat::Html);
@@ -886,6 +947,70 @@ pub fn resolve_target_craft_format(
     None
 }
 
+fn resolve_pack_selection(
+    grant: &tool_registry::CapabilityGrantV2,
+    transport_protocol: &str,
+    edit_granularity: Option<context::EditGranularityV1>,
+    has_verified_selection: bool,
+    target_format: Option<TargetCraftFormat>,
+    intent_type: context::IntentTypeV2,
+) -> (Vec<&'static super::prompt_packs::PromptPack>, bool, bool) {
+    let is_direct_transport = transport_protocol != super::model_output::BATCH_TOOL_PROTOCOL;
+    let can_edit_target = grant.allows("propose_edit") && !grant.target_scope.is_empty();
+    let can_create_or_edit = can_edit_target
+        || grant.allows("propose_edit")
+        || grant.allows("docx_edit")
+        || grant.allows("html_edit")
+        || grant.allows("propose_workbook_ops")
+        || grant.allows("plan_workspace_operation");
+    let effective_granularity = match edit_granularity {
+        Some(g) => Some(g),
+        None if is_direct_transport && has_verified_selection && can_edit_target => {
+            Some(context::EditGranularityV1::MicroEdit)
+        }
+        None => None,
+    };
+    let is_micro = matches!(
+        effective_granularity,
+        Some(context::EditGranularityV1::MicroEdit)
+    );
+    let skip_heavy_discovery = is_micro && has_verified_selection && can_edit_target;
+    let is_read_only_inquiry = matches!(
+        intent_type,
+        context::IntentTypeV2::Answer
+            | context::IntentTypeV2::Inspect
+            | context::IntentTypeV2::Search
+            | context::IntentTypeV2::Analyze
+    ) && effective_granularity.is_none();
+    let craft_eligible = if is_direct_transport {
+        // M1-WP1.1：直连协议下不依赖空转的 IntentResultV2，基于确定性硬事实激活：
+        // 非 Readonly（具备创建或编辑能力）即激活基础写作与目标格式包（覆盖空工作区建档与决策恢复场景）。
+        can_create_or_edit
+    } else {
+        (!is_read_only_inquiry && can_edit_target)
+            || (grant.allows("plan_workspace_operation")
+                && matches!(intent_type, context::IntentTypeV2::CreateDocument))
+    };
+    let editorial_design_eligible = if is_direct_transport {
+        !is_micro
+            && can_create_or_edit
+            && matches!(target_format, Some(TargetCraftFormat::Docx))
+    } else {
+        matches!(intent_type, context::IntentTypeV2::CreateDocument)
+    };
+    let working_mindset_eligible = !skip_heavy_discovery && !grant.allowed_tools.is_empty();
+    let selected = super::prompt_packs::resolve_prompt_packs(&super::prompt_packs::PromptPackRequest {
+        target_format,
+        edit_granularity: effective_granularity,
+        craft_eligible,
+        editorial_design_eligible,
+        working_mindset_eligible,
+        can_edit_target,
+        requested_domain_packs: &[],
+    });
+    (selected, skip_heavy_discovery, can_edit_target)
+}
+
 pub fn capability_instructions(
     grant: &tool_registry::CapabilityGrantV2,
     document_edit_instructions: &str,
@@ -895,63 +1020,79 @@ pub fn capability_instructions(
     target_format: Option<TargetCraftFormat>,
     intent_type: context::IntentTypeV2,
 ) -> String {
-    let mut fragments = Vec::new();
-    let can_edit_target = grant.allows("propose_edit") && !grant.target_scope.is_empty();
-    let skip_heavy_discovery = matches!(
+    let mut fragments: Vec<std::borrow::Cow<'static, str>> = Vec::new();
+    let (selected_packs, skip_heavy_discovery, can_edit_target) = resolve_pack_selection(
+        grant,
+        transport_protocol,
         edit_granularity,
-        Some(context::EditGranularityV1::MicroEdit)
-    ) && has_verified_selection
-        && can_edit_target;
+        has_verified_selection,
+        target_format,
+        intent_type,
+    );
     if !skip_heavy_discovery
         && (grant.allows("read_doc") || grant.allows("search_text") || grant.allows("list_blocks"))
     {
-        fragments.push(prompts::DOCUMENT_READ_INSTRUCTIONS);
+        fragments.push(std::borrow::Cow::Borrowed(prompts::DOCUMENT_READ_INSTRUCTIONS));
     }
     if !skip_heavy_discovery && grant.allows("plan_workspace_operation") {
-        fragments.push(
+        fragments.push(std::borrow::Cow::Borrowed(
             if transport_protocol == super::model_output::BATCH_TOOL_PROTOCOL {
                 prompts::WORKSPACE_OPERATION_BATCH_TRANSPORT
             } else {
                 prompts::WORKSPACE_OPERATION_DIRECT_TRANSPORT
             },
-        );
-        fragments.push(prompts::WORKSPACE_OPERATION_INSTRUCTIONS);
+        ));
+        fragments.push(std::borrow::Cow::Borrowed(
+            prompts::WORKSPACE_OPERATION_INSTRUCTIONS,
+        ));
     }
     if !skip_heavy_discovery && grant.allows("propose_decision") {
-        fragments.push(prompts::TASK_DECISION_INSTRUCTIONS);
+        fragments.push(std::borrow::Cow::Borrowed(prompts::TASK_DECISION_INSTRUCTIONS));
     }
-    let is_read_only_inquiry = matches!(
-        intent_type,
-        context::IntentTypeV2::Answer
-            | context::IntentTypeV2::Inspect
-            | context::IntentTypeV2::Search
-            | context::IntentTypeV2::Analyze
-    ) && edit_granularity.is_none();
-    let craft_eligible = (!is_read_only_inquiry && can_edit_target)
-        || (grant.allows("plan_workspace_operation")
-            && matches!(intent_type, context::IntentTypeV2::CreateDocument));
-    let editorial_design_eligible = matches!(intent_type, context::IntentTypeV2::CreateDocument);
-    let working_mindset_eligible = !skip_heavy_discovery && !grant.allowed_tools.is_empty();
-    // 通过声明式 PromptPackRegistry 按三维（格式 / 粒度 / 领域心智）按需装配 L3 能力包。
-    let selected_packs = super::prompt_packs::resolve_prompt_packs(&super::prompt_packs::PromptPackRequest {
-        target_format,
-        edit_granularity,
-        craft_eligible,
-        editorial_design_eligible,
-        working_mindset_eligible,
-        can_edit_target,
-        requested_domain_packs: &[],
-    });
     for pack in selected_packs {
-        fragments.push(pack.content);
+        fragments.push(pack.load_content());
+    }
+    if !skip_heavy_discovery && grant.allows("load_skill") {
+        fragments.push(std::borrow::Cow::Owned(
+            super::skill_registry::render_skill_directory_prompt(),
+        ));
     }
     if can_edit_target {
-        fragments.push(prompts::DOCUMENT_EDIT_INSTRUCTIONS);
+        fragments.push(std::borrow::Cow::Borrowed(prompts::DOCUMENT_EDIT_INSTRUCTIONS));
         if !document_edit_instructions.is_empty() {
-            fragments.push(document_edit_instructions);
+            fragments.push(std::borrow::Cow::Owned(document_edit_instructions.to_string()));
         }
     }
-    fragments.join("\n\n")
+    fragments
+        .into_iter()
+        .map(|f| f.into_owned())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// 供 `AG_PROMPT` 观测事件复用的脱敏 Pack 解析摘要（与 `capability_instructions` 同源判定，不复制正文）。
+pub fn resolved_pack_telemetry(
+    grant: &tool_registry::CapabilityGrantV2,
+    transport_protocol: &str,
+    edit_granularity: Option<context::EditGranularityV1>,
+    has_verified_selection: bool,
+    target_format: Option<TargetCraftFormat>,
+    intent_type: context::IntentTypeV2,
+) -> (Vec<&'static str>, usize, bool) {
+    let (selected, _, can_edit_target) = resolve_pack_selection(
+        grant,
+        transport_protocol,
+        edit_granularity,
+        has_verified_selection,
+        target_format,
+        intent_type,
+    );
+    let ids: Vec<&'static str> = selected.iter().map(|p| p.id).collect();
+    let total_tokens: usize = selected
+        .iter()
+        .map(|p| super::prompt_packs::estimate_cjk_tokens(p.load_content().as_ref()))
+        .sum();
+    (ids, total_tokens, can_edit_target)
 }
 
 pub fn build_runtime_control_message(
@@ -961,23 +1102,41 @@ pub fn build_runtime_control_message(
     capability_instructions: &str,
     transport_protocol: &str,
 ) -> serde_json::Value {
-    let runtime_control = serde_json::json!({
-        "intent": {
-            "goal": &intent.goal,
-            "intentType": intent.intent_type,
-            "targetCandidates": &intent.target_candidates,
-            "sideEffectIntent": intent.side_effect_intent,
-            "editGranularity": intent.edit_granularity,
-            "ambiguity": intent.ambiguity,
-            "requiredContext": &intent.required_context,
-        },
-        "capabilityGrant": {
-            "allowedTools": &capability_grant.allowed_tools,
-            "permittedEffectPaths": &capability_grant.permitted_effect_paths,
-            "parameterConstraints": &capability_grant.parameter_constraints,
-        },
-        "taskPlan": task_plan_runtime,
-    });
+    let is_direct = transport_protocol != super::model_output::BATCH_TOOL_PROTOCOL;
+    let is_placeholder_intent = intent.intent_type == context::IntentTypeV2::Unresolved
+        || intent.goal == "当前回合任务"
+        || intent.goal.trim().is_empty();
+    let runtime_control = if is_direct && is_placeholder_intent {
+        // M1-WP1.1：直连协议下清除 `intentType: "unresolved"` / 占位 `goal` 噪声，
+        // 只提供客观权限投影与任务态，提升系统权威块信噪比。
+        serde_json::json!({
+            "runtimeMode": "direct",
+            "capabilityGrant": {
+                "allowedTools": &capability_grant.allowed_tools,
+                "permittedEffectPaths": &capability_grant.permitted_effect_paths,
+                "parameterConstraints": &capability_grant.parameter_constraints,
+            },
+            "taskPlan": task_plan_runtime,
+        })
+    } else {
+        serde_json::json!({
+            "intent": {
+                "goal": &intent.goal,
+                "intentType": intent.intent_type,
+                "targetCandidates": &intent.target_candidates,
+                "sideEffectIntent": intent.side_effect_intent,
+                "editGranularity": intent.edit_granularity,
+                "ambiguity": intent.ambiguity,
+                "requiredContext": &intent.required_context,
+            },
+            "capabilityGrant": {
+                "allowedTools": &capability_grant.allowed_tools,
+                "permittedEffectPaths": &capability_grant.permitted_effect_paths,
+                "parameterConstraints": &capability_grant.parameter_constraints,
+            },
+            "taskPlan": task_plan_runtime,
+        })
+    };
     let instructions_block = if capability_instructions.trim().is_empty() {
         String::new()
     } else {
@@ -1113,6 +1272,190 @@ impl Drop for FinalPromptAuditLog {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SessionPrefixSnapshot {
+    turn_id: String,
+    round_index: usize,
+    l0_sha256: String,
+    l1_tools_sha256: String,
+    runtime_control_sha256: String,
+    current_doc_sha256: String,
+}
+
+const SESSION_PREFIX_CACHE_CAPACITY: usize = 64;
+
+static SESSION_PREFIX_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::VecDeque<(String, SessionPrefixSnapshot)>>,
+> = std::sync::OnceLock::new();
+
+fn session_prefix_cache(
+) -> &'static std::sync::Mutex<std::collections::VecDeque<(String, SessionPrefixSnapshot)>> {
+    SESSION_PREFIX_CACHE.get_or_init(|| {
+        std::sync::Mutex::new(std::collections::VecDeque::with_capacity(
+            SESSION_PREFIX_CACHE_CAPACITY,
+        ))
+    })
+}
+
+fn short_sha256(text: &str) -> String {
+    let full = context::sha256_text(text);
+    full.chars().take(16).collect()
+}
+
+fn estimate_chars_tokens(chars: usize) -> usize {
+    chars.div_ceil(4)
+}
+
+fn compute_prefix_hashes_and_sections(
+    messages: &[serde_json::Value],
+    tools: &serde_json::Value,
+) -> (serde_json::Value, serde_json::Value, usize, usize, usize) {
+    let mut l0_buf = String::new();
+    let mut runtime_control_buf = String::new();
+    let mut current_doc_buf = String::new();
+    let mut l0_chars = 0usize;
+    let mut runtime_control_chars = 0usize;
+    let mut current_doc_chars = 0usize;
+    let mut history_chars = 0usize;
+    let mut tail_chars = 0usize;
+
+    for msg in messages {
+        let role = msg.get("role").and_then(|v| v.as_str()).unwrap_or("");
+        let layer = msg.get("layer").and_then(|v| v.as_str()).unwrap_or("");
+        let content_str = msg
+            .get("content")
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| {
+                msg.get("content")
+                    .and_then(|v| serde_json::to_string(v).ok())
+                    .unwrap_or_default()
+            });
+        let chars = content_str.chars().count();
+        if role == "system" {
+            l0_buf.push_str(&content_str);
+            l0_chars += chars;
+        } else if layer == context::LayerKind::RuntimeControl.as_str() {
+            runtime_control_buf.push_str(&content_str);
+            runtime_control_chars += chars;
+        } else if layer == context::LayerKind::CurrentDocument.as_str()
+            || content_str.contains("[DATA-ONLY current_document]")
+        {
+            current_doc_buf.push_str(&content_str);
+            current_doc_chars += chars;
+        } else if layer == context::LayerKind::History.as_str()
+            || content_str.contains("[DATA-ONLY session_history]")
+        {
+            history_chars += chars;
+        } else {
+            tail_chars += chars;
+        }
+    }
+
+    let tools_serialized = serde_json::to_string(tools).unwrap_or_default();
+    let l1_tools_chars = tools_serialized.chars().count();
+    let l1_tools_tokens = estimate_chars_tokens(l1_tools_chars);
+    let mut l1_tool_names: Vec<String> = Vec::new();
+    let mut deferred_tool_count = 0usize;
+    if let Some(arr) = tools.as_array() {
+        for item in arr {
+            if let Some(name) = item
+                .pointer("/function/name")
+                .or_else(|| item.get("name"))
+                .and_then(|v| v.as_str())
+            {
+                l1_tool_names.push(name.to_string());
+            }
+            if item
+                .pointer("/function/defer_loading")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
+                deferred_tool_count += 1;
+            }
+        }
+    }
+    let l1_tool_count = l1_tool_names.len();
+
+    let l0_sha256 = short_sha256(&l0_buf);
+    let l1_tools_sha256 = short_sha256(&tools_serialized);
+    let static_l0_l1_sha256 = short_sha256(&format!("{l0_sha256}:{l1_tools_sha256}"));
+    let runtime_control_sha256 = short_sha256(&runtime_control_buf);
+    let current_doc_sha256 = short_sha256(&current_doc_buf);
+
+    let prefix_hashes = serde_json::json!({
+        "l0_system_sha256": l0_sha256,
+        "l1_tools_sha256": l1_tools_sha256,
+        "static_l0_l1_sha256": static_l0_l1_sha256,
+        "runtime_control_sha256": runtime_control_sha256,
+        "current_doc_sha256": current_doc_sha256,
+    });
+    let section_metrics = serde_json::json!({
+        "l0_system_tokens": estimate_chars_tokens(l0_chars),
+        "l1_tools_tokens": l1_tools_tokens,
+        "l1_tool_count": l1_tool_count,
+        "deferred_tool_count": deferred_tool_count,
+        "l1_tool_names": l1_tool_names,
+        "runtime_control_tokens": estimate_chars_tokens(runtime_control_chars),
+        "current_doc_tokens": estimate_chars_tokens(current_doc_chars),
+        "history_tokens": estimate_chars_tokens(history_chars),
+        "tail_continuation_tokens": estimate_chars_tokens(tail_chars),
+    });
+    (
+        prefix_hashes,
+        section_metrics,
+        l1_tool_count,
+        deferred_tool_count,
+        l1_tools_tokens,
+    )
+}
+
+fn compare_and_update_session_prefix(
+    session_id: &str,
+    current: SessionPrefixSnapshot,
+) -> (bool, bool, bool, &'static str) {
+    let Ok(mut cache) = session_prefix_cache().lock() else {
+        return (false, false, false, "none");
+    };
+    let prev = cache
+        .iter()
+        .rev()
+        .find(|(sid, _)| sid == session_id)
+        .map(|(_, snap)| snap.clone());
+    if let Some(pos) = cache.iter().position(|(sid, _)| sid == session_id) {
+        cache.remove(pos);
+    }
+    if cache.len() >= SESSION_PREFIX_CACHE_CAPACITY {
+        cache.pop_front();
+    }
+    cache.push_back((session_id.to_string(), current.clone()));
+
+    let Some(prev) = prev else {
+        return (false, false, false, "none");
+    };
+    let l1_changed = prev.l1_tools_sha256 != current.l1_tools_sha256;
+    let break_segment = if prev.l0_sha256 != current.l0_sha256 {
+        "l0"
+    } else if l1_changed {
+        "l1"
+    } else if prev.runtime_control_sha256 != current.runtime_control_sha256 {
+        "runtime_control"
+    } else if prev.current_doc_sha256 != current.current_doc_sha256 {
+        "current_doc"
+    } else {
+        "none"
+    };
+    let prefix_matched = break_segment == "none";
+    let matched_prev_round = prefix_matched && prev.turn_id == current.turn_id;
+    let matched_prev_turn = prefix_matched && prev.turn_id != current.turn_id;
+    (
+        matched_prev_round,
+        matched_prev_turn,
+        l1_changed,
+        break_segment,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_prompt_audit_record(
     turn_id: &str,
@@ -1132,6 +1475,8 @@ pub fn build_prompt_audit_record(
         .map(|value| value.chars().count())
         .unwrap_or(0);
     let final_input_estimated_tokens = context::estimate_serialized_input_tokens(messages, tools);
+    let (prefix_hashes, section_metrics, _, _, _) =
+        compute_prefix_hashes_and_sections(messages, tools);
 
     serde_json::json!({
         "audit_marker": "[PROMPT-AUDIT]",
@@ -1142,6 +1487,8 @@ pub fn build_prompt_audit_record(
         "model_call_round": round_index,
         "runtime_profile": runtime_profile,
         "provider": provider,
+        "prefix_hashes": prefix_hashes,
+        "section_metrics": section_metrics,
         "request": {
             "model": model,
             "messages": messages,
@@ -1189,6 +1536,87 @@ fn emit_prompt_audit(record: &serde_json::Value) {
         payload_ref,
         Some(record["token_estimate"].clone()),
     );
+    if super::dev_log::track_a_enabled() {
+        let l0_sha = record["prefix_hashes"]["l0_system_sha256"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        let l1_sha = record["prefix_hashes"]["l1_tools_sha256"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        let rc_sha = record["prefix_hashes"]["runtime_control_sha256"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        let doc_sha = record["prefix_hashes"]["current_doc_sha256"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        let l1_tool_count = record["section_metrics"]["l1_tool_count"]
+            .as_u64()
+            .unwrap_or(0);
+        let l1_tools_tokens = record["section_metrics"]["l1_tools_tokens"]
+            .as_u64()
+            .unwrap_or(0);
+        let deferred_tool_count = record["section_metrics"]["deferred_tool_count"]
+            .as_u64()
+            .unwrap_or(0);
+        let (matched_prev_round, matched_prev_turn, l1_changed, break_segment) =
+            compare_and_update_session_prefix(
+                session_id.unwrap_or("default"),
+                SessionPrefixSnapshot {
+                    turn_id: turn_id.unwrap_or("").to_string(),
+                    round_index: round_index.unwrap_or(0),
+                    l0_sha256: l0_sha.clone(),
+                    l1_tools_sha256: l1_sha.clone(),
+                    runtime_control_sha256: rc_sha.clone(),
+                    current_doc_sha256: doc_sha.clone(),
+                },
+            );
+        super::dev_log::emit(
+            "AG_PROMPT",
+            "INFO",
+            turn_id,
+            session_id,
+            round_index,
+            "prompt.tools_manifest_locked",
+            &format!(
+                "l1_tools={l1_tool_count} tok={l1_tools_tokens} changed={l1_changed}"
+            ),
+            None,
+            Some(serde_json::json!({
+                "l1ToolCount": l1_tool_count,
+                "l1ToolsTokens": l1_tools_tokens,
+                "l1ToolsSha256": l1_sha,
+                "deferredToolCount": deferred_tool_count,
+                "changedWithinSession": l1_changed,
+            })),
+        );
+        super::dev_log::emit(
+            "AG_PROMPT",
+            if break_segment == "l0" || break_segment == "l1" {
+                "WARN"
+            } else {
+                "INFO"
+            },
+            turn_id,
+            session_id,
+            round_index,
+            "prompt.prefix_fingerprint",
+            &format!("break={break_segment} l0={l0_sha} l1={l1_sha}"),
+            None,
+            Some(serde_json::json!({
+                "l0Sha256": l0_sha,
+                "l1ToolsSha256": l1_sha,
+                "runtimeControlSha256": rc_sha,
+                "currentDocSha256": doc_sha,
+                "prefixMatchedPrevRound": matched_prev_round,
+                "prefixMatchedPrevTurn": matched_prev_turn,
+                "cacheBreakSegment": break_segment,
+            })),
+        );
+    }
 }
 
 #[cfg(test)]
@@ -1206,11 +1634,15 @@ mod tests {
             (flash.round_deadline_secs, flash.stream_idle_deadline_secs),
             (1_200, 300)
         );
+        assert_eq!(flash.reasoning_dominant_percent, 60);
+        assert_eq!(flash.effective_suggested_chunk_chars(), 1_800);
         let reasoner = model_capacity("deepseek", "deepseek-reasoner");
         assert_eq!((reasoner.total_tokens, reasoner.output_tokens), (96_000, 16_384));
         let v4_pro = model_capacity("deepseek", "deepseek-v4-pro");
         assert_eq!((v4_pro.total_tokens, v4_pro.output_tokens), (147_000, 65_536));
         assert_eq!(v4_pro.input_tokens(), 81_464);
+        assert_eq!(v4_pro.reasoning_dominant_percent, 65);
+        assert_eq!(v4_pro.effective_suggested_chunk_chars(), 2_400);
         assert_eq!(
             (v4_pro.round_deadline_secs, v4_pro.stream_idle_deadline_secs),
             (1_200, 300)
@@ -1219,6 +1651,7 @@ mod tests {
         assert_eq!((claude.total_tokens, claude.output_tokens), (160_000, 16_384));
         let gpt = model_capacity("openai", "gpt-4o");
         assert_eq!((gpt.total_tokens, gpt.output_tokens), (112_000, 16_384));
+        assert_eq!(gpt.reasoning_dominant_percent, 70);
         let gemini = model_capacity("gemini", "gemini-2.5-pro");
         assert_eq!((gemini.total_tokens, gemini.output_tokens), (160_000, 16_384));
 
@@ -2235,6 +2668,7 @@ mod tests {
             proposal_facts: Vec::new(),
             current_document: None,
             pending_previews: Vec::new(),
+            adjudication_feedback: Vec::new(),
         });
         let verified = verified_selection_block_ids(&facts, Some("long.docx"), &[]);
         assert!(verified.contains("p-1"));
@@ -2285,5 +2719,151 @@ mod tests {
             Some(context::EditGranularityV1::MicroEdit),
             &verified,
         ));
+    }
+
+    // covers: BR-AG-OBS-002
+    // covers: BR-AG-OBS-003
+    #[test]
+    fn prompt_prefix_fingerprint_detects_stability_and_cache_break_segments() {
+        let msgs_r1 = vec![
+            serde_json::json!({"role": "system", "content": "STATIC_L0_SYSTEM"}),
+            serde_json::json!({"role": "user", "layer": "runtime_control", "content": "RC_V1"}),
+            serde_json::json!({"role": "user", "layer": "current_document", "content": "DOC_V1"}),
+            serde_json::json!({"role": "user", "content": "tail"}),
+        ];
+        let tools_v1 = serde_json::json!([
+            {"type": "function", "function": {"name": "read_doc", "parameters": {}}},
+            {"type": "function", "function": {"name": "discover_actions", "defer_loading": true, "parameters": {}}}
+        ]);
+        let tools_v2 = serde_json::json!([
+            {"type": "function", "function": {"name": "read_doc", "parameters": {}}}
+        ]);
+
+        let (hashes_1, sections_1, count_1, deferred_1, _) =
+            compute_prefix_hashes_and_sections(&msgs_r1, &tools_v1);
+        assert_eq!(count_1, 2);
+        assert_eq!(deferred_1, 1);
+        assert_eq!(sections_1["l1_tool_count"], 2);
+        assert_eq!(hashes_1["l0_system_sha256"].as_str().unwrap().len(), 16);
+
+        let sid = format!("obs-m1-prefix-{}", uuid::Uuid::new_v4());
+        let snap1 = SessionPrefixSnapshot {
+            turn_id: "t-1".into(),
+            round_index: 1,
+            l0_sha256: hashes_1["l0_system_sha256"].as_str().unwrap().into(),
+            l1_tools_sha256: hashes_1["l1_tools_sha256"].as_str().unwrap().into(),
+            runtime_control_sha256: hashes_1["runtime_control_sha256"].as_str().unwrap().into(),
+            current_doc_sha256: hashes_1["current_doc_sha256"].as_str().unwrap().into(),
+        };
+        let (m_round_1, _, changed_1, seg_1) = compare_and_update_session_prefix(&sid, snap1.clone());
+        assert!(!m_round_1);
+        assert!(!changed_1);
+        assert_eq!(seg_1, "none");
+
+        // 同回合第 2 步前缀不变 → 命中且零漂移
+        let mut snap2 = snap1.clone();
+        snap2.round_index = 2;
+        let (m_round_2, _, changed_2, seg_2) = compare_and_update_session_prefix(&sid, snap2);
+        assert!(m_round_2);
+        assert!(!changed_2);
+        assert_eq!(seg_2, "none");
+
+        // L1 工具表变动 → 精准识别 l1 击穿
+        let (hashes_2, _, _, _, _) = compute_prefix_hashes_and_sections(&msgs_r1, &tools_v2);
+        let snap3 = SessionPrefixSnapshot {
+            turn_id: "t-1".into(),
+            round_index: 3,
+            l0_sha256: hashes_2["l0_system_sha256"].as_str().unwrap().into(),
+            l1_tools_sha256: hashes_2["l1_tools_sha256"].as_str().unwrap().into(),
+            runtime_control_sha256: hashes_2["runtime_control_sha256"].as_str().unwrap().into(),
+            current_doc_sha256: hashes_2["current_doc_sha256"].as_str().unwrap().into(),
+        };
+        let (m_round_3, _, changed_3, seg_3) = compare_and_update_session_prefix(&sid, snap3);
+        assert!(!m_round_3);
+        assert!(changed_3);
+        assert_eq!(seg_3, "l1");
+    }
+
+    // covers: BR-AG-DATA-002, BR-AG-DATA-004
+    #[test]
+    fn m1_direct_protocol_hard_signals_fix_empty_ws_micro_edit_and_unresolved_noise() {
+        // 1. 空工作区（target_scope 为空）在直连协议下仍激活 craft/common + format/docx + editorial_design + action_directory
+        let empty_ws_grant = tool_registry::resolve_capability_grant_v2(
+            super::super::turn::AGENT_EDIT_1_0_PROFILE,
+            "turn-m1-empty-ws",
+            &[],
+            tool_registry::CapabilityFactorsV2::default(),
+            tool_registry::CapabilityGrantPurposeV2::PromptManifest,
+        );
+        let docx_empty = capability_instructions(
+            &empty_ws_grant,
+            "",
+            crate::ag::model_output::DIRECT_TOOL_PROTOCOL,
+            None,
+            false,
+            Some(TargetCraftFormat::Docx),
+            context::IntentTypeV2::Unresolved,
+        );
+        assert!(docx_empty.contains("写作工艺与防 AI 腔基线"));
+        assert!(docx_empty.contains("文档审美与排版心智"));
+        assert!(docx_empty.contains("Word（.docx）版式映射与自检协议"));
+        assert!(docx_empty.contains("Binder 宿主能力速查"));
+
+        // 2. XLSX / PPTX 格式工艺包激活
+        let xlsx_inst = capability_instructions(
+            &empty_ws_grant,
+            "",
+            crate::ag::model_output::DIRECT_TOOL_PROTOCOL,
+            None,
+            false,
+            Some(TargetCraftFormat::Xlsx),
+            context::IntentTypeV2::Answer,
+        );
+        assert!(xlsx_inst.contains("Excel（.xlsx）处理与建表工艺"));
+        let pptx_inst = capability_instructions(
+            &empty_ws_grant,
+            "",
+            crate::ag::model_output::DIRECT_TOOL_PROTOCOL,
+            None,
+            false,
+            Some(TargetCraftFormat::Pptx),
+            context::IntentTypeV2::Answer,
+        );
+        assert!(pptx_inst.contains("演示文稿（.pptx）策划与编排工艺"));
+
+        // 3. 精确选区在直连协议下自动启用 edit/micro 并跳过重型发现指令
+        let sel_grant = tool_registry::resolve_capability_grant_v2(
+            super::super::turn::AGENT_EDIT_1_0_PROFILE,
+            "turn-m1-sel",
+            &["handbook.md".to_string()],
+            tool_registry::CapabilityFactorsV2 {
+                has_verified_selection: true,
+                ..Default::default()
+            },
+            tool_registry::CapabilityGrantPurposeV2::PromptManifest,
+        );
+        let micro_inst = capability_instructions(
+            &sel_grant,
+            "",
+            crate::ag::model_output::DIRECT_TOOL_PROTOCOL,
+            None,
+            true,
+            Some(TargetCraftFormat::Markdown),
+            context::IntentTypeV2::Unresolved,
+        );
+        assert!(micro_inst.contains("微编辑") || micro_inst.contains("micro_edit"));
+        assert!(!micro_inst.contains("工作区操作边界"));
+
+        // 4. 直连协议下 RuntimeControl 清除 unresolved 占位噪声
+        let rc = build_runtime_control_message(
+            &context::IntentResultV2::unresolved(),
+            &empty_ws_grant,
+            None,
+            &docx_empty,
+            crate::ag::model_output::DIRECT_TOOL_PROTOCOL,
+        );
+        let rc_text = rc["content"].as_str().unwrap();
+        assert!(!rc_text.contains("\"intentType\":\"unresolved\""));
+        assert!(rc_text.contains("\"runtimeMode\":\"direct\""));
     }
 }

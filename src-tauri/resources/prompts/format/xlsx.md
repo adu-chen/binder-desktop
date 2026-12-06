@@ -1,0 +1,4 @@
+【Excel（.xlsx）处理与建表工艺】
+- 原件只读与新建边界：标准 `.xlsx`/`.xls` 原件只读，绝不尝试原地修改原件；新建可编辑工作簿必须经 `discover_actions` → `invoke_action(doc.create_xlsx)`，严禁用 `plan_workspace_operation(initialContent)` 写文本伪造 `.xlsx`。
+- 读取与精确计算：只读原件经 `discover_actions` 查 `spreadsheet.read_overview`/`range`，可编辑工作簿直接用 `read_workbook_session_overview` / `read_workbook_session_range`；凡涉及求和、均值、中位数、同比、占比或衍生比例，必须调 `compute_stats` / `compute_math`（或 `invoke_action`）做确定性计算，绝不心算估算。
+- 动态公式、批量提交与待审态边界：可编辑工作簿经 `propose_workbook_ops` 将标题、表头、数据（`set_value` 的 `value` 可直接传字符串/数字/布尔或 `{kind,value}`）、真实 Excel 公式（`=SUM(...)`/`=AVERAGE(...)`，不写死汇总数）及 `apply_style_range` 一次批量提交；列宽与合并单元格经 `invoke_action(workbook.set_layout / workbook.set_merge)` 补齐。`propose_workbook_ops` 生成待裁决 DiffCard（用户接受前底稿仍显示空白属正常），只要回执 `status="pending_proposal"` 且 `hostDiagnostics` 无错误，严禁重读空表或重复提交相同提案，直接依据回执中 `proposal.samples` 的公式试算结果清晰呈现各关键汇总数值即可。

@@ -451,8 +451,13 @@ pub fn take_tool_control(params: &mut serde_json::Value) -> Result<ModelTurnCont
 }
 
 pub const TOOL_BATCH_NAME: &str = "binder_tool_batch";
+/// 新建回合唯一默认传输协议：原生业务工具直连（无控制封套、无批次包装）。
 pub const DIRECT_TOOL_PROTOCOL: &str = "native-business-tool-v1";
+/// M4-WP4.4 · 新回合默认协议单一常量出口，锁定直连协议，防回归回退旧协议。
+pub const DEFAULT_NEW_TURN_TOOL_PROTOCOL: &str = DIRECT_TOOL_PROTOCOL;
+/// [HISTORICAL REPLAY ONLY] 旧批次工具协议：仅供历史会话事件回放与既有契约回归只读兼容，新回合禁止启用。
 pub const BATCH_TOOL_PROTOCOL: &str = "binder-tool-batch-v1";
+/// [HISTORICAL REPLAY ONLY] 旧控制封套协议：仅供历史会话事件回放只读兼容，新回合禁止启用。
 pub const LEGACY_TOOL_PROTOCOL: &str = "legacy-tool-control-v1";
 
 /// Check the frozen model-facing transport before expanding or executing any business call.
@@ -1963,5 +1968,38 @@ mod tests {
         assert_eq!(parsed.control.next_action, ModelNextAction::Tool);
         assert_eq!(parsed.params.len(), 2);
         assert_eq!(parsed.params[1]["path"], "notes/a.md");
+    }
+
+    /// M4-WP4.4 · 守卫：新回合默认传输协议必须锁定直连原生业务工具协议，并拒绝旧批次工具调用。
+    #[test]
+    fn default_new_turn_protocol_is_locked_to_direct_business_tools() {
+        assert_eq!(DEFAULT_NEW_TURN_TOOL_PROTOCOL, DIRECT_TOOL_PROTOCOL);
+        assert_eq!(DEFAULT_NEW_TURN_TOOL_PROTOCOL, "native-business-tool-v1");
+        assert_ne!(DEFAULT_NEW_TURN_TOOL_PROTOCOL, BATCH_TOOL_PROTOCOL);
+        assert_ne!(DEFAULT_NEW_TURN_TOOL_PROTOCOL, LEGACY_TOOL_PROTOCOL);
+
+        let direct_calls = vec![
+            crate::ent::gateway::GwToolCall {
+                id: "d1".into(),
+                name: "load_skill".into(),
+                arguments: r#"{"skill_ids":["domain/contract-review"]}"#.into(),
+            },
+            crate::ent::gateway::GwToolCall {
+                id: "d2".into(),
+                name: "propose_workbook_ops".into(),
+                arguments: r#"{"relPath":"budget.xlsx","summary":"更新","operations":[]}"#.into(),
+            },
+        ];
+        validate_transport_call_group(DEFAULT_NEW_TURN_TOOL_PROTOCOL, &direct_calls)
+            .expect("默认直连协议必须放行原生业务工具");
+
+        let legacy_batch_call = vec![crate::ent::gateway::GwToolCall {
+            id: "b1".into(),
+            name: TOOL_BATCH_NAME.into(),
+            arguments: r#"{"control":{},"calls":[]}"#.into(),
+        }];
+        let err = validate_transport_call_group(DEFAULT_NEW_TURN_TOOL_PROTOCOL, &legacy_batch_call)
+            .expect_err("默认直连协议必须拒绝旧 binder_tool_batch");
+        assert_eq!(err.reason_code, "transport_protocol_mismatch");
     }
 }

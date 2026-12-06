@@ -411,7 +411,13 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                         &facts.call.id,
                         params,
                     ) {
-                        Ok(payload_json) => (payload_json, true),
+                        Ok(payload_json) => (
+                            super::turn_proposal_projection::attach_slide_ops_host_diagnostics(
+                                params,
+                                &payload_json,
+                            ),
+                            true,
+                        ),
                         Err(error) => {
                             execution_failure = Some(error.clone());
                             (

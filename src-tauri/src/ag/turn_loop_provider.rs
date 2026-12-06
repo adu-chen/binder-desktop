@@ -420,18 +420,18 @@ pub(super) fn compute_retry_backoff_ms(attempt: u32, turn_id: &str) -> u64 {
 
 const LENGTH_RETRY_DIRECTIVE_ARGS: &str = "[RUNTIME DIRECTIVE] 上一轮工具参数因单次输出长度被截断，JSON 未完成且未执行。本批最多 6 个内容块、约 1500 个中文字符；只提交本批，不要重复已生成内容，继续使用当前任务与 currentDocument。";
 const LENGTH_RETRY_DIRECTIVE_REASONING: &str = "[RUNTIME DIRECTIVE] 上一轮输出预算几乎全部消耗在内部推理上，正文与工具参数均未完成，且未执行任何操作。本轮请立即直接输出最小可执行的工具调用（或一句话正文），禁止再展开长篇推理；不要重复已生成内容，继续使用当前任务与 currentDocument。";
-/// 输出预算中推理占比达到该阈值时，判定为「推理吃满预算」而非「参数过大」。
-const REASONING_DOMINANT_PERCENT: usize = 60;
 
-/// 长度截断后使用的纠正指令：按推理占比区分「推理吃满」与「参数过大」。
+/// M4-WP4.3 · 长度截断后使用的纠正指令：按模型档位 Profile 提供的推理占比阈值区分「推理吃满」与「参数过大」。
 /// 预算本身不再由本端预置墙；确实被上游拒绝时走 `record_output_limit_rejection` 学习。
-pub(super) fn length_retry_directive(
+pub(super) fn length_retry_directive_with_threshold(
     completion_tokens: Option<usize>,
     reasoning_tokens: Option<usize>,
+    reasoning_dominant_percent: usize,
 ) -> &'static str {
+    let threshold = reasoning_dominant_percent.clamp(30, 95);
     let reasoning_dominant = match (completion_tokens, reasoning_tokens) {
         (Some(completion), Some(reasoning)) if completion > 0 => {
-            reasoning.saturating_mul(100) / completion >= REASONING_DOMINANT_PERCENT
+            reasoning.saturating_mul(100) / completion >= threshold
         }
         _ => false,
     };
@@ -440,6 +440,18 @@ pub(super) fn length_retry_directive(
     } else {
         LENGTH_RETRY_DIRECTIVE_ARGS
     }
+}
+
+#[cfg(test)]
+pub(super) fn length_retry_directive(
+    completion_tokens: Option<usize>,
+    reasoning_tokens: Option<usize>,
+) -> &'static str {
+    length_retry_directive_with_threshold(
+        completion_tokens,
+        reasoning_tokens,
+        ag::prompt_runtime::DEFAULT_REASONING_DOMINANT_PERCENT,
+    )
 }
 
 #[cfg(test)]
@@ -636,7 +648,11 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     if is_len_trunc {
                         active_messages.push(serde_json::json!({
                             "role": "user",
-                            "content": length_retry_directive(*completion_tokens, *reasoning_tokens),
+                            "content": length_retry_directive_with_threshold(
+                                *completion_tokens,
+                                *reasoning_tokens,
+                                self.ctx.model_capacity.reasoning_dominant_percent,
+                            ),
                         }));
                         retry_max_tokens = None;
                     } else if is_budget_reject {
@@ -797,6 +813,15 @@ mod tests {
         // 缺少 usage 时不臆断为推理型截断。
         assert_eq!(
             length_retry_directive(None, None),
+            LENGTH_RETRY_DIRECTIVE_ARGS
+        );
+        // M4-WP4.3：按模型 Profile 阈值差异切换（62% 在 60% 档触发推理纠偏，在 65% 档触发参数拆批）。
+        assert_eq!(
+            length_retry_directive_with_threshold(Some(10_000), Some(6_200), 60),
+            LENGTH_RETRY_DIRECTIVE_REASONING
+        );
+        assert_eq!(
+            length_retry_directive_with_threshold(Some(10_000), Some(6_200), 65),
             LENGTH_RETRY_DIRECTIVE_ARGS
         );
     }

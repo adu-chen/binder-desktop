@@ -2248,6 +2248,10 @@ struct RoundState {
     capability_use_tracker: ag::tool_registry::CapabilityGrantUseTrackerV2,
     prompt_package: ag::context::PromptPackageV2,
     agent_context_facts: crate::types::AgentContextFacts,
+    loaded_skill_ids: Vec<String>,
+    loaded_skill_tokens: usize,
+    working_plan: Option<ag::plan_tools::WorkingPlanV1>,
+    pinned_anchors: Vec<ag::compaction::PinnedAnchorRef>,
 }
 
 /// 从成功的 read_doc(blocks) 结果提取已验证锚点。只读取身份/类型/指纹/基线，不保留正文。
@@ -3256,6 +3260,10 @@ pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
         capability_use_tracker,
         prompt_package,
         agent_context_facts,
+        loaded_skill_ids: Vec::new(),
+        loaded_skill_tokens: 0,
+        working_plan: None,
+        pinned_anchors: Vec::new(),
     };
     run_round_loop(&event_emitter, round_context, round_state).await
 }

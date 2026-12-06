@@ -438,6 +438,13 @@ pub async fn exec_html_edit<R: tauri::Runtime>(
         }
     }
 
+    let host_diagnostics =
+        extract_html_host_diagnostics(&rel_path, staged.get("runtimeCheck"), needs_self_heal);
+    super::turn_proposal_projection::emit_host_diagnostics_telemetry(
+        "html_edit",
+        &host_diagnostics,
+    );
+    let diag_hint = super::turn_proposal_projection::host_diagnostics_error_hint(&host_diagnostics);
     let mut summary = json!({
         "ok": true,
         "diff_id": created_diff_id,
@@ -450,13 +457,123 @@ pub async fn exec_html_edit<R: tauri::Runtime>(
         "appliedPatchesCount": staged.get("appliedPatchesCount").cloned().unwrap_or(Value::Null),
         "runtimeCheck": staged.get("runtimeCheck").cloned().unwrap_or(Value::Null),
         "needsSelfHeal": needs_self_heal,
+        "hostDiagnostics": host_diagnostics,
     });
+    if let Some(hint) = diag_hint {
+        summary["diagnosticHint"] = json!(hint);
+    }
     if needs_self_heal {
         summary["smAg05Hint"] = json!("编辑后 runtimeCheck 检出异常或截断，请按 SM-AG-05 立即调用 html_inspect(runtime_check) 并修正后重新提交 html_edit。");
     }
 
     serde_json::to_string(&summary)
         .map_err(|e| IpcError::new("AG_HTML_UDE_SERIALIZE_FAILED", &format!("{e}"), false, false))
+}
+
+/// M2-WP2.3 · 将 `html_edit` 返回的 `runtimeCheck` 规范映射为统一 `hostDiagnostics[]`。
+pub(crate) fn extract_html_host_diagnostics(
+    rel_path: &str,
+    runtime_check: Option<&Value>,
+    needs_self_heal: bool,
+) -> Vec<super::turn_proposal_projection::HostDiagnosticV1> {
+    use super::turn_proposal_projection::HostDiagnosticV1;
+    let mut out = Vec::new();
+    if let Some(rc) = runtime_check.filter(|v| v.is_object()) {
+        for (field, code) in [
+            ("scriptErrors", "HTML_SCRIPT_ERROR"),
+            ("consoleErrors", "HTML_CONSOLE_ERROR"),
+            ("errors", "HTML_RUNTIME_ERROR"),
+        ] {
+            if let Some(arr) = rc.get(field).and_then(Value::as_array) {
+                for item in arr {
+                    let msg = item
+                        .as_str()
+                        .or_else(|| item.get("message").and_then(Value::as_str))
+                        .unwrap_or("HTML 运行态脚本报错")
+                        .to_string();
+                    out.push(HostDiagnosticV1 {
+                        code: code.to_string(),
+                        severity: "error",
+                        location: Some(rel_path.to_string()),
+                        message: msg,
+                        auto_fixable: true,
+                    });
+                }
+            }
+        }
+        if rc
+            .get("horizontalOverflow")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            out.push(HostDiagnosticV1 {
+                code: "HTML_HORIZONTAL_OVERFLOW".to_string(),
+                severity: "warning",
+                location: Some(rel_path.to_string()),
+                message: "检测到页面横向溢出（horizontalOverflow），建议收紧宽度或添加响应式换行"
+                    .to_string(),
+                auto_fixable: true,
+            });
+        }
+        if rc
+            .get("base64Corrupted")
+            .or_else(|| rc.get("vaultIntegrityFailed"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            out.push(HostDiagnosticV1 {
+                code: "HTML_ASSET_CORRUPTED".to_string(),
+                severity: "error",
+                location: Some(rel_path.to_string()),
+                message: "内联图片/Base64 资产完整性校验失败，请回退并仅修改目标节点".to_string(),
+                auto_fixable: true,
+            });
+        }
+        if let Some(issues) = rc.get("issues").and_then(Value::as_array) {
+            for item in issues {
+                let sev_raw = item
+                    .get("severity")
+                    .and_then(Value::as_str)
+                    .unwrap_or("warning");
+                let severity: &'static str = if sev_raw.eq_ignore_ascii_case("error") {
+                    "error"
+                } else {
+                    "warning"
+                };
+                out.push(HostDiagnosticV1 {
+                    code: item
+                        .get("code")
+                        .and_then(Value::as_str)
+                        .unwrap_or("HTML_RUNTIME_ISSUE")
+                        .to_string(),
+                    severity,
+                    location: item
+                        .get("selector")
+                        .or_else(|| item.get("sid"))
+                        .and_then(Value::as_str)
+                        .map(|s| format!("{rel_path}#{s}"))
+                        .or_else(|| Some(rel_path.to_string())),
+                    message: item
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("HTML 结构/运行态体检异常")
+                        .to_string(),
+                    auto_fixable: true,
+                });
+            }
+        }
+    }
+    if needs_self_heal && !out.iter().any(|d| d.severity == "error") {
+        out.push(HostDiagnosticV1 {
+            code: "HTML_NEEDS_SELF_HEAL".to_string(),
+            severity: "error",
+            location: Some(rel_path.to_string()),
+            message: "HTML 编辑后自检标记 needsSelfHeal=true，请检查并修正异常后重新提交"
+                .to_string(),
+            auto_fixable: true,
+        });
+    }
+    out
 }
 
 #[cfg(test)]
@@ -494,5 +611,16 @@ mod tests {
             .unwrap(),
             ("a.htm".to_string(), 1)
         );
+
+        let diags = extract_html_host_diagnostics(
+            "deck/report.html",
+            Some(&json!({
+                "scriptErrors": ["ReferenceError: chart is not defined"],
+                "horizontalOverflow": true
+            })),
+            true,
+        );
+        assert!(diags.iter().any(|d| d.code == "HTML_SCRIPT_ERROR" && d.severity == "error"));
+        assert!(diags.iter().any(|d| d.code == "HTML_HORIZONTAL_OVERFLOW" && d.severity == "warning"));
     }
 }

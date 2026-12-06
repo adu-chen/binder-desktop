@@ -526,15 +526,43 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             Ok(CoreLlmOutcome::Done { text, .. }) => text,
             _ => return Ok(CompactionOutcome::Skipped),
         };
-        if ag::compaction::is_compaction_summary_effective(
+        let pinned_state = ag::compaction::PinnedRuntimeState {
+            plan_compact_lines: self
+                .st
+                .working_plan
+                .as_ref()
+                .map(|p| p.to_compact_pinned_lines()),
+            verified_anchors: self.st.pinned_anchors.clone(),
+            loaded_skill_ids: self.st.loaded_skill_ids.clone(),
+        };
+        let pinned_preview = ag::compaction::render_pinned_runtime_state(
+            &pinned_state,
+            ag::compaction::PINNED_STATE_DEFAULT_MAX_CHARS,
+        );
+        let combined_for_guard = match &pinned_preview {
+            Some(block) => format!("{}\n\n{}", summary.trim(), block),
+            None => summary.clone(),
+        };
+        let (effective_ok, use_pinned) = if ag::compaction::is_compaction_summary_effective(
+            &combined_for_guard,
+            plan.shadowed_estimated_tokens,
+        ) {
+            (true, pinned_preview.is_some())
+        } else if ag::compaction::is_compaction_summary_effective(
             &summary,
             plan.shadowed_estimated_tokens,
         ) {
-            ag::compaction::apply_compaction_summary(
+            (true, false)
+        } else {
+            (false, false)
+        };
+        if effective_ok {
+            ag::compaction::apply_compaction_summary_with_pinned(
                 &mut self.frozen_base_messages,
                 &mut self.st.continuation_messages,
                 plan.preserved_tail,
                 &summary,
+                use_pinned.then_some(&pinned_state),
             );
             let mut rebuilt = self.frozen_base_messages.clone();
             rebuilt.extend(self.st.continuation_messages.iter().cloned());
@@ -549,6 +577,9 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     "summarizedMessageCount": plan.summarized_message_count,
                     "summaryChars": summary.chars().count(),
                     "compactionCount": self.compaction_count,
+                    "pinnedAnchorsCount": if use_pinned { pinned_state.verified_anchors.len().min(10) } else { 0 },
+                    "pinnedPlanAttached": use_pinned && pinned_state.plan_compact_lines.is_some(),
+                    "pinnedSkillCount": if use_pinned { pinned_state.loaded_skill_ids.len() } else { 0 },
                 }),
             );
             return Ok(CompactionOutcome::Applied);

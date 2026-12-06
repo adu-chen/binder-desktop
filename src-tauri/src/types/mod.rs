@@ -299,6 +299,21 @@ pub struct AgentPendingPreviewV2 {
     pub after_summary: Option<String>,
 }
 
+/// M3-WP3.2 · 本会话最近已裁决 DiffCard 的精简品味回流事实（只读摘要，不含全文，向后兼容加法字段）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentDiffFeedbackFactV2 {
+    pub diff_id: String,
+    pub rel_path: String,
+    pub decision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_summary: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AgentContextFactsV2 {
@@ -317,6 +332,9 @@ pub struct AgentContextFactsV2 {
     /// 加法事实（v2 向后兼容）：旧载荷缺省为空数组。
     #[serde(default)]
     pub pending_previews: Vec<AgentPendingPreviewV2>,
+    /// M3-WP3.2 加法事实（v2 向后兼容）：本会话最近 3 条已裁决 DiffCard 品味回流摘要。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub adjudication_feedback: Vec<AgentDiffFeedbackFactV2>,
 }
 
 impl AgentContextFactsV2 {

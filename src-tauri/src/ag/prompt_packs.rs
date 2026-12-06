@@ -8,6 +8,7 @@
 //! 所有 Pack 均注入 L3（`role: "user"`，位于 L2 历史之后），保证无论未来增补多少心智包，
 //! L0（唯一静态 `system`）与 L1（不可变 `tools[]`）的 KV-Cache 前缀字节级零波动。
 
+use std::borrow::Cow;
 use super::context::EditGranularityV1;
 use super::prompt_runtime::TargetCraftFormat;
 use super::prompts;
@@ -35,13 +36,21 @@ pub enum PromptPackDimension {
 #[derive(Debug, Clone, Copy)]
 pub struct PromptPack {
     pub id: &'static str,
+    pub rel_path: &'static str,
     pub dimension: PromptPackDimension,
     pub max_tokens: usize,
     pub content: &'static str,
 }
 
+impl PromptPack {
+    pub fn load_content(&self) -> Cow<'static, str> {
+        prompts::load_prompt_asset(self.rel_path, self.content)
+    }
+}
+
 pub const PACK_CRAFT_COMMON: PromptPack = PromptPack {
     id: "craft/common",
+    rel_path: "craft/common.md",
     dimension: PromptPackDimension::CraftDomain,
     max_tokens: 200,
     content: prompts::CRAFT_MINDSET_COMMON,
@@ -49,6 +58,7 @@ pub const PACK_CRAFT_COMMON: PromptPack = PromptPack {
 
 pub const PACK_CRAFT_WORKING_MINDSET: PromptPack = PromptPack {
     id: "craft/working_mindset",
+    rel_path: "craft/working_mindset.md",
     dimension: PromptPackDimension::CraftDomain,
     max_tokens: 340,
     content: prompts::CRAFT_WORKING_MINDSET,
@@ -56,6 +66,7 @@ pub const PACK_CRAFT_WORKING_MINDSET: PromptPack = PromptPack {
 
 pub const PACK_CRAFT_EDITORIAL_DESIGN: PromptPack = PromptPack {
     id: "craft/editorial_design",
+    rel_path: "craft/editorial_design.md",
     dimension: PromptPackDimension::CraftDomain,
     max_tokens: 720,
     content: prompts::CRAFT_EDITORIAL_DESIGN,
@@ -63,6 +74,7 @@ pub const PACK_CRAFT_EDITORIAL_DESIGN: PromptPack = PromptPack {
 
 pub const PACK_CRAFT_VISUAL_WORKBENCH: PromptPack = PromptPack {
     id: "craft/visual_workbench",
+    rel_path: "craft_visual_workbench.md",
     dimension: PromptPackDimension::CraftDomain,
     max_tokens: 280,
     content: prompts::CRAFT_VISUAL_WORKBENCH,
@@ -70,6 +82,7 @@ pub const PACK_CRAFT_VISUAL_WORKBENCH: PromptPack = PromptPack {
 
 pub const PACK_CRAFT_ACTION_DIRECTORY: PromptPack = PromptPack {
     id: "craft/action_directory",
+    rel_path: "craft_action_directory.md",
     dimension: PromptPackDimension::CraftDomain,
     max_tokens: 260,
     content: prompts::CRAFT_ACTION_DIRECTORY,
@@ -77,6 +90,7 @@ pub const PACK_CRAFT_ACTION_DIRECTORY: PromptPack = PromptPack {
 
 pub const PACK_FORMAT_DOCX: PromptPack = PromptPack {
     id: "format/docx",
+    rel_path: "format/docx.md",
     dimension: PromptPackDimension::Format,
     max_tokens: 400,
     content: prompts::CRAFT_MINDSET_DOCX,
@@ -84,6 +98,7 @@ pub const PACK_FORMAT_DOCX: PromptPack = PromptPack {
 
 pub const PACK_FORMAT_HTML: PromptPack = PromptPack {
     id: "format/html",
+    rel_path: "format/html.md",
     dimension: PromptPackDimension::Format,
     max_tokens: 400,
     content: prompts::CRAFT_MINDSET_HTML,
@@ -91,13 +106,31 @@ pub const PACK_FORMAT_HTML: PromptPack = PromptPack {
 
 pub const PACK_FORMAT_MARKDOWN: PromptPack = PromptPack {
     id: "format/markdown",
+    rel_path: "format/markdown.md",
     dimension: PromptPackDimension::Format,
     max_tokens: 250,
     content: prompts::CRAFT_MINDSET_MARKDOWN,
 };
 
+pub const PACK_FORMAT_XLSX: PromptPack = PromptPack {
+    id: "format/xlsx",
+    rel_path: "format/xlsx.md",
+    dimension: PromptPackDimension::Format,
+    max_tokens: 300,
+    content: prompts::CRAFT_MINDSET_XLSX,
+};
+
+pub const PACK_FORMAT_PPTX: PromptPack = PromptPack {
+    id: "format/pptx",
+    rel_path: "format/pptx.md",
+    dimension: PromptPackDimension::Format,
+    max_tokens: 300,
+    content: prompts::CRAFT_MINDSET_PPTX,
+};
+
 pub const PACK_EDIT_MICRO: PromptPack = PromptPack {
     id: "edit/micro",
+    rel_path: "edit/micro.md",
     dimension: PromptPackDimension::Granularity,
     max_tokens: 200,
     content: prompts::DOCUMENT_EDIT_MICRO_INSTRUCTIONS,
@@ -105,6 +138,7 @@ pub const PACK_EDIT_MICRO: PromptPack = PromptPack {
 
 pub const PACK_EDIT_POLISH: PromptPack = PromptPack {
     id: "edit/polish",
+    rel_path: "edit/polish.md",
     dimension: PromptPackDimension::Granularity,
     max_tokens: 250,
     content: prompts::DOCUMENT_EDIT_POLISH_INSTRUCTIONS,
@@ -112,6 +146,7 @@ pub const PACK_EDIT_POLISH: PromptPack = PromptPack {
 
 pub const PACK_EDIT_STRUCTURAL: PromptPack = PromptPack {
     id: "edit/structural",
+    rel_path: "edit/structural.md",
     dimension: PromptPackDimension::Granularity,
     max_tokens: 450,
     content: prompts::DOCUMENT_EDIT_STRUCTURAL_INSTRUCTIONS,
@@ -119,6 +154,7 @@ pub const PACK_EDIT_STRUCTURAL: PromptPack = PromptPack {
 
 pub const PACK_EDIT_CONTINUATION: PromptPack = PromptPack {
     id: "edit/continuation",
+    rel_path: "edit/continuation.md",
     dimension: PromptPackDimension::Granularity,
     max_tokens: 200,
     content: prompts::DOCUMENT_EDIT_CONTINUATION_INSTRUCTIONS,
@@ -133,6 +169,8 @@ pub const ALL_REGISTERED_PACKS: &[PromptPack] = &[
     PACK_FORMAT_DOCX,
     PACK_FORMAT_HTML,
     PACK_FORMAT_MARKDOWN,
+    PACK_FORMAT_XLSX,
+    PACK_FORMAT_PPTX,
     PACK_EDIT_MICRO,
     PACK_EDIT_POLISH,
     PACK_EDIT_STRUCTURAL,
@@ -158,9 +196,10 @@ pub fn resolve_prompt_packs(req: &PromptPackRequest<'_>) -> Vec<&'static PromptP
     let mut selected: Vec<&'static PromptPack> = Vec::new();
     let is_micro = matches!(req.edit_granularity, Some(EditGranularityV1::MicroEdit));
 
-    // 跨格式通用工作心智：不绑定单一格式，非微改字的任务回合统一生效
+    // 跨格式通用工作心智与极简宿主能力速查表：非微改字的任务回合统一生效
     if req.working_mindset_eligible && !is_micro {
         selected.push(&PACK_CRAFT_WORKING_MINDSET);
+        selected.push(&PACK_CRAFT_ACTION_DIRECTORY);
     }
 
     if req.craft_eligible {
@@ -189,6 +228,8 @@ pub fn resolve_prompt_packs(req: &PromptPackRequest<'_>) -> Vec<&'static PromptP
                 Some(TargetCraftFormat::Docx) => selected.push(&PACK_FORMAT_DOCX),
                 Some(TargetCraftFormat::Html) => selected.push(&PACK_FORMAT_HTML),
                 Some(TargetCraftFormat::Markdown) => selected.push(&PACK_FORMAT_MARKDOWN),
+                Some(TargetCraftFormat::Xlsx) => selected.push(&PACK_FORMAT_XLSX),
+                Some(TargetCraftFormat::Pptx) => selected.push(&PACK_FORMAT_PPTX),
                 Some(TargetCraftFormat::PlainText) | None => {}
             }
             // 维度 C：领域心智包（最多 2 个，防上下文膨胀）

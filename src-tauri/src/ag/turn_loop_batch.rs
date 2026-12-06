@@ -181,7 +181,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         let read_execution = if arg_parse_error.is_none()
             && execution_guard_error.is_none()
             && matches!(tool_decision.as_ref(), Some(ag::tool::ToolDecision::Allow))
-            && self.ctx.ws_root.is_some()
+            && (self.ctx.ws_root.is_some()
+                || matches!(c.name.as_str(), "load_skill" | "update_plan"))
             && ag::tool_registry::lookup(&c.name)
                 .is_some_and(|tool| tool.permission == ag::tool_registry::ToolPermission::ReadOnly)
         {
@@ -190,6 +191,96 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             }
             if let Some(prefetched) = prefetched_read {
                 Some(prefetched)
+            } else if c.name == "load_skill" {
+                if let Err(err) = ag::tool_platform::run_production_guards(
+                    &self.ctx.turn_id,
+                    &c.id,
+                    &c.name,
+                    params,
+                ) {
+                    Some(Err(err))
+                } else {
+                    match ag::skill_registry::exec_load_skill(
+                        params,
+                        &mut self.st.loaded_skill_ids,
+                        &mut self.st.loaded_skill_tokens,
+                    ) {
+                        Ok(outcome) => {
+                            if ag::dev_log::track_a_enabled() {
+                                ag::dev_log::emit(
+                                    "AG_PROMPT",
+                                    "INFO",
+                                    Some(&self.ctx.turn_id),
+                                    Some(&self.ctx.session_id),
+                                    Some(model_call_ordinal),
+                                    "skill.loaded",
+                                    &format!(
+                                        "loaded={} total={} tok={} source={}",
+                                        outcome.newly_loaded_ids.len(),
+                                        outcome.total_loaded_count,
+                                        outcome.total_loaded_tokens,
+                                        outcome.asset_source
+                                    ),
+                                    None,
+                                    Some(serde_json::json!({
+                                        "loadedSkillCount": outcome.total_loaded_count,
+                                        "skillTokensTotal": outcome.total_loaded_tokens,
+                                        "assetSource": outcome.asset_source,
+                                    })),
+                                );
+                            }
+                            Some(Ok(outcome.json_receipt))
+                        }
+                        Err(err) => Some(Err(err)),
+                    }
+                }
+            } else if c.name == "update_plan" {
+                if let Err(err) = ag::tool_platform::run_production_guards(
+                    &self.ctx.turn_id,
+                    &c.id,
+                    &c.name,
+                    params,
+                ) {
+                    Some(Err(err))
+                } else {
+                    match ag::plan_tools::exec_update_plan(params, &mut self.st.working_plan) {
+                        Ok((updated_plan, receipt)) => {
+                            let _ = self.emitter.emit(
+                                &self.ctx.terminal_latch,
+                                AgTurnEventPayload::RouteUpdated {
+                                    revision: updated_plan.revision,
+                                    summary: updated_plan.goal.clone(),
+                                    steps: updated_plan.to_route_updated_steps(),
+                                },
+                            );
+                            if ag::dev_log::track_a_enabled() {
+                                ag::dev_log::emit(
+                                    "AG_TURN",
+                                    "INFO",
+                                    Some(&self.ctx.turn_id),
+                                    Some(&self.ctx.session_id),
+                                    Some(model_call_ordinal),
+                                    "plan.updated",
+                                    &format!(
+                                        "rev={} steps={}/{} facts={}",
+                                        updated_plan.revision,
+                                        updated_plan.done_count(),
+                                        updated_plan.steps.len(),
+                                        updated_plan.shared_facts.len()
+                                    ),
+                                    None,
+                                    Some(serde_json::json!({
+                                        "planStepTotal": updated_plan.steps.len(),
+                                        "planStepDone": updated_plan.done_count(),
+                                        "sharedFactsCount": updated_plan.shared_facts.len(),
+                                    })),
+                                );
+                            }
+                            Some(Ok(receipt))
+                        }
+                        Err(err) => Some(Err(err)),
+                    }
+                }
             } else if c.name == "read_image" {
                 if let Err(err) = ag::tool_platform::run_production_guards(
                     &self.ctx.turn_id,
@@ -731,6 +822,25 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         // 只把“目标属于本轮 ExplicitEditTargetSet 的真实块读取”记为已验证锚点；
         // 检查失败、正文分页、未授权目标都不进入后续回合的锚点事实。
         if success && c.name == "read_doc" && params.get("blocks").is_some() {
+            let anchors = verified_anchors_from_read(&result);
+            if !anchors.is_empty() {
+                for a in &anchors {
+                    self.st
+                        .pinned_anchors
+                        .retain(|x| !(x.rel_path == a.rel_path && x.block_id == a.block_id));
+                    self.st.pinned_anchors.push(ag::compaction::PinnedAnchorRef {
+                        rel_path: a.rel_path.clone(),
+                        block_id: a.block_id.clone(),
+                        fingerprint: a.fingerprint.clone(),
+                        session_version: a.base_version,
+                        label: a.label.clone(),
+                    });
+                }
+                if self.st.pinned_anchors.len() > 12 {
+                    let drop_n = self.st.pinned_anchors.len() - 12;
+                    self.st.pinned_anchors.drain(0..drop_n);
+                }
+            }
             if let (Some(task_run_id), Some(path)) = (
                 self.st.task_run_id.as_deref(),
                 params.get("path").and_then(serde_json::Value::as_str),
@@ -742,7 +852,6 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     .iter()
                     .any(|target| target == path)
                 {
-                    let anchors = verified_anchors_from_read(&result);
                     if !anchors.is_empty() {
                         if let Ok(conn) = self.ctx.state.db.lock() {
                             let _ = ag::task::record_verified_anchors(
@@ -753,6 +862,43 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                 &anchors,
                             );
                         }
+                    }
+                }
+            }
+        }
+        // M2-WP2.4：同时将写工具回执里的 next_anchor_block_id 钉入压缩免疫锚点列表，防止长文分批续写失忆。
+        if success && matches!(c.name.as_str(), "propose_edit" | "docx_edit") {
+            if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&result) {
+                let rel_path = parsed
+                    .get("rel_path")
+                    .or_else(|| parsed.get("relPath"))
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                let anchor_id = parsed
+                    .get("next_anchor_block_id")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                if !rel_path.is_empty() && !anchor_id.is_empty() {
+                    let ver = self
+                        .st
+                        .active_snapshot
+                        .as_ref()
+                        .filter(|s| s.rel_path == rel_path)
+                        .and_then(|s| s.session_version)
+                        .unwrap_or(0);
+                    self.st
+                        .pinned_anchors
+                        .retain(|x| !(x.rel_path == rel_path && x.block_id == anchor_id));
+                    self.st.pinned_anchors.push(ag::compaction::PinnedAnchorRef {
+                        rel_path: rel_path.to_string(),
+                        block_id: anchor_id.to_string(),
+                        fingerprint: "post_proposal".to_string(),
+                        session_version: ver,
+                        label: "next_anchor_block_id".to_string(),
+                    });
+                    if self.st.pinned_anchors.len() > 12 {
+                        let drop_n = self.st.pinned_anchors.len() - 12;
+                        self.st.pinned_anchors.drain(0..drop_n);
                     }
                 }
             }

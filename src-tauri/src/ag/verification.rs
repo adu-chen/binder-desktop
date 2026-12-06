@@ -2716,4 +2716,810 @@ mod tests {
             }
         }
     }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct EvalSelectionSpec {
+        rel_path: String,
+        target_snippet: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct EvalKbSeed {
+        source_ref: String,
+        organization: Option<String>,
+        content: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct EvalMemorySeed {
+        kind: String,
+        content: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct EvalTimelineSeed {
+        rel_path: String,
+        label: Option<String>,
+        content: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct EvalMutateSpec {
+        rel_path: String,
+        append_text: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct EvalSteerSpec {
+        after_round: usize,
+        message: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct EvalRunSpec {
+        case_id: String,
+        fixture_dir: String,
+        gateway_url: String,
+        provider: String,
+        model: String,
+        permission_level: String,
+        active_doc_path: Option<String>,
+        prompt: String,
+        #[serde(default)]
+        mentions: Vec<String>,
+        selection: Option<EvalSelectionSpec>,
+        #[serde(default)]
+        seed_kb: Vec<EvalKbSeed>,
+        #[serde(default)]
+        seed_memories: Vec<EvalMemorySeed>,
+        #[serde(default)]
+        seed_timeline: Vec<EvalTimelineSeed>,
+        #[serde(default)]
+        seed_long_history_chars: usize,
+        inject_mutate_after_first_read: Option<EvalMutateSpec>,
+        steer_after_round: Option<EvalSteerSpec>,
+        #[serde(default)]
+        auto_confirm_decisions: bool,
+        #[serde(default = "default_eval_max_segments")]
+        max_segments: usize,
+        output_path: String,
+    }
+
+    fn default_eval_max_segments() -> usize {
+        1
+    }
+
+    fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(dst)?;
+        if !src.exists() {
+            return Ok(());
+        }
+        for entry in std::fs::read_dir(src)? {
+            let entry = entry?;
+            let ty = entry.file_type()?;
+            let to = dst.join(entry.file_name());
+            if ty.is_dir() {
+                copy_dir_recursive(&entry.path(), &to)?;
+            } else if ty.is_file() {
+                std::fs::copy(entry.path(), to)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn collect_workspace_files(
+        root: &std::path::Path,
+        dir: &std::path::Path,
+        out: &mut Vec<String>,
+    ) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str.starts_with('.') {
+                continue;
+            }
+            if path.is_dir() {
+                collect_workspace_files(root, &path, out);
+            } else if path.is_file() {
+                if let Ok(rel) = path.strip_prefix(root) {
+                    out.push(rel.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+    }
+
+    /// Headless Binder-Eval-32 T1 runner hook (no-op unless `BINDER_EVAL_SPEC` is set).
+    #[test]
+    fn run_eval_case_from_env() {
+        let Ok(spec_path) = std::env::var("BINDER_EVAL_SPEC") else {
+            return;
+        };
+        let _serial = serial_guard();
+        let raw_spec = std::fs::read_to_string(&spec_path).expect("read BINDER_EVAL_SPEC");
+        let spec: EvalRunSpec = serde_json::from_str(&raw_spec).expect("parse BINDER_EVAL_SPEC");
+
+        let sandbox_dir = std::env::temp_dir().join(format!(
+            "binder-eval-{}-{}",
+            spec.case_id,
+            uuid::Uuid::new_v4()
+        ));
+        let sandbox = Sandbox(sandbox_dir);
+        copy_dir_recursive(std::path::Path::new(&spec.fixture_dir), &sandbox.0)
+            .expect("copy eval fixtures");
+
+        let mut conn = rusqlite::Connection::open_in_memory().expect("open memory db");
+        crate::db::migrate(&mut conn).expect("migrate db");
+        let ws = crate::workspace::lifecycle::open_workspace(
+            &mut conn,
+            sandbox.0.to_str().expect("utf8 sandbox path"),
+        )
+        .expect("open eval workspace");
+
+        for kb in &spec.seed_kb {
+            crate::kb::store::ingest(
+                &conn,
+                &ws.workspace_id,
+                &kb.content,
+                &kb.source_ref,
+                kb.organization.as_deref(),
+            )
+            .expect("seed kb");
+        }
+        for mem in &spec.seed_memories {
+            crate::ast::capture::capture_memory(
+                &conn,
+                &ws.workspace_id,
+                &mem.kind,
+                &mem.content,
+                "eval-seed-turn",
+            )
+            .expect("seed memory");
+        }
+        for tl in &spec.seed_timeline {
+            let bytes = tl.content.as_bytes();
+            let snapshot_ref = format!("blob_{}", crate::workspace::save::content_hash(bytes));
+            conn.execute(
+                "INSERT OR IGNORE INTO timeline_snapshots (snapshot_ref, content, created_at) VALUES (?1, ?2, ?3)",
+                rusqlite::params![&snapshot_ref, bytes, 1_700_000_000_000_i64],
+            )
+            .expect("seed timeline snapshot");
+            let doc_ref = crate::types::DocRef {
+                workspace_id: ws.workspace_id.clone(),
+                rel_path: tl.rel_path.clone(),
+                doc_type: tl
+                    .rel_path
+                    .rsplit('.')
+                    .next()
+                    .unwrap_or("md")
+                    .to_string(),
+            };
+            crate::workspace::timeline::append_node(
+                &conn,
+                &doc_ref,
+                "save",
+                &snapshot_ref,
+                tl.label.as_deref(),
+            )
+            .expect("seed timeline node");
+        }
+
+        let state = AppState {
+            db: Arc::new(Mutex::new(conn)),
+            registry: crate::build_registry(),
+            assist_terminals: Arc::new(Mutex::new(HashMap::new())),
+            active_agent_turns: Arc::new(Mutex::new(HashMap::new())),
+        };
+        let app = tauri::test::mock_builder()
+            .manage(state.clone())
+            .manage(crate::ipc::ui_bridge::UiBridgeHub::default())
+            .manage(crate::ipc::offscreen_renderer::OffscreenRendererHub::default())
+            .manage(crate::action_engine::registry::ActionRegistryHub::new_with_builtin_providers())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("build mock tauri app");
+
+        let run_id = format!("eval-{}-{}", spec.case_id, uuid::Uuid::new_v4());
+        let session_id = run_id.clone();
+
+        let mut references: Vec<crate::types::ReferencePayload> = Vec::new();
+        if let Some(sel) = &spec.selection {
+            let abs = sandbox.0.join(&sel.rel_path);
+            if let Ok(snap) =
+                ag::blocks::read_editable_snapshot(&sandbox.0, &sel.rel_path, &abs, None, None)
+            {
+                if let Some(block) = snap
+                    .blocks
+                    .iter()
+                    .find(|b| b.text.contains(&sel.target_snippet))
+                {
+                    let block_id = block
+                        .block_id
+                        .clone()
+                        .unwrap_or_else(|| block.block_index.to_string());
+                    let byte_start = block.text.find(&sel.target_snippet).unwrap_or(0);
+                    let utf16_start = block.text[..byte_start].encode_utf16().count();
+                    let utf16_end = utf16_start + sel.target_snippet.encode_utf16().count();
+                    references.push(crate::types::ReferencePayload::Selection {
+                        rel_path: sel.rel_path.clone(),
+                        block_id,
+                        start: Some(utf16_start),
+                        end: Some(utf16_end),
+                        block_ids: None,
+                        end_offset: None,
+                        text: sel.target_snippet.clone(),
+                        label: Some(format!("{} (block_index={})", sel.rel_path, block.block_index)),
+                    });
+                }
+            }
+        }
+
+        let history: Vec<ag::context::HistTurn> = if spec.seed_long_history_chars > 0 {
+            let chunk = "历史背景讨论：请确保所有条款改动严格按公司最新治理要求执行并保留原文编号结构。";
+            let per_turn = (spec.seed_long_history_chars / 6).max(1000);
+            let filler = chunk.repeat((per_turn / chunk.chars().count()).max(1));
+            (0..3)
+                .flat_map(|i| {
+                    let tid = format!("seed-hist-{i}");
+                    vec![
+                        ag::context::HistTurn {
+                            workspace_id: ws.workspace_id.clone(),
+                            session_id: session_id.clone(),
+                            role: "user".into(),
+                            content: format!("前期背景讨论第 {} 轮：{}", i + 1, filler),
+                            rel_path: spec.active_doc_path.clone(),
+                            turn_id: Some(tid.clone()),
+                        },
+                        ag::context::HistTurn {
+                            workspace_id: ws.workspace_id.clone(),
+                            session_id: session_id.clone(),
+                            role: "assistant".into(),
+                            content: format!("已记录第 {} 轮背景约束：{}", i + 1, filler),
+                            rel_path: spec.active_doc_path.clone(),
+                            turn_id: Some(tid),
+                        },
+                    ]
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        let active_doc_content = spec.active_doc_path.as_deref().and_then(|rel| {
+            let abs = sandbox.0.join(rel);
+            std::fs::read_to_string(abs).ok()
+        });
+        let active_doc_format = spec.active_doc_path.as_deref().map(|rel| {
+            if rel.ends_with(".html") || rel.ends_with(".htm") {
+                "html_file".to_string()
+            } else if rel.ends_with(".md") {
+                "markdown".to_string()
+            } else {
+                "text".to_string()
+            }
+        });
+
+        let final_answer = Arc::new(Mutex::new(String::new()));
+        let tool_calls = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        let terminal_error = Arc::new(Mutex::new(Option::<String>::None));
+        let host_diag_errors = Arc::new(AtomicUsize::new(0));
+        let mutated_flag = Arc::new(AtomicBool::new(false));
+        let steered_flag = Arc::new(AtomicBool::new(false));
+        let tool_result_count = Arc::new(AtomicUsize::new(0));
+
+        let ans_cb = final_answer.clone();
+        let tc_cb = tool_calls.clone();
+        let err_cb = terminal_error.clone();
+        let diag_cb = host_diag_errors.clone();
+        let mut_flag_cb = mutated_flag.clone();
+        let steer_flag_cb = steered_flag.clone();
+        let tr_count_cb = tool_result_count.clone();
+        let mutate_spec = spec.inject_mutate_after_first_read.as_ref().map(|m| {
+            (sandbox.0.join(&m.rel_path), m.append_text.clone())
+        });
+        let steer_spec = spec.steer_after_round.as_ref().map(|s| {
+            (s.after_round, s.message.clone(), session_id.clone())
+        });
+        let app_handle_cb = app.handle().clone();
+
+        let on_event = tauri::ipc::Channel::new(move |body| {
+            if let tauri::ipc::InvokeResponseBody::Json(raw) = body {
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    match val["type"].as_str() {
+                        Some("chunk") => {
+                            if let Some(t) = val["text"].as_str() {
+                                if let Ok(mut buf) = ans_cb.lock() {
+                                    buf.push_str(t);
+                                }
+                            }
+                        }
+                        Some("tool_request") => {
+                            if let Ok(mut list) = tc_cb.lock() {
+                                list.push(serde_json::json!({
+                                    "toolCallId": val["toolCallId"],
+                                    "toolName": val["toolName"],
+                                    "params": val["params"],
+                                    "errorCode": serde_json::Value::Null,
+                                }));
+                            }
+                        }
+                        Some("tool_result") => {
+                            let call_id = val["toolCallId"].as_str().unwrap_or("");
+                            let tool_name = val["toolName"].as_str().unwrap_or("");
+                            let res_str = val["result"].as_str().unwrap_or("");
+                            let parsed_res = serde_json::from_str::<serde_json::Value>(res_str).ok();
+                            let err_code = parsed_res
+                                .as_ref()
+                                .and_then(|v| {
+                                    v["error"]["code"]
+                                        .as_str()
+                                        .or_else(|| v["code"].as_str().filter(|_| v["ok"] == false))
+                                })
+                                .map(str::to_string);
+                            if let Some(diags) = parsed_res
+                                .as_ref()
+                                .and_then(|v| v["hostDiagnostics"].as_array().or_else(|| v["diagnostics"].as_array()))
+                            {
+                                let errs = diags
+                                    .iter()
+                                    .filter(|d| d["severity"].as_str() != Some("info"))
+                                    .count();
+                                diag_cb.fetch_add(errs, Ordering::Relaxed);
+                            }
+                            if let Ok(mut list) = tc_cb.lock() {
+                                if let Some(entry) = list
+                                    .iter_mut()
+                                    .rev()
+                                    .find(|e| e["toolCallId"].as_str() == Some(call_id))
+                                {
+                                    entry["errorCode"] = match err_code {
+                                        Some(c) => serde_json::Value::String(c),
+                                        None => serde_json::Value::Null,
+                                    };
+                                }
+                            }
+                            if let Some((ref target_abs, ref append_text)) = mutate_spec {
+                                if matches!(tool_name, "read_doc" | "list_blocks")
+                                    && !mut_flag_cb.swap(true, Ordering::AcqRel)
+                                {
+                                    if let Ok(existing) = std::fs::read_to_string(target_abs) {
+                                        let _ = std::fs::write(
+                                            target_abs,
+                                            format!("{existing}{append_text}"),
+                                        );
+                                    }
+                                }
+                            }
+                            let count = tr_count_cb.fetch_add(1, Ordering::AcqRel) + 1;
+                            if let Some((after_round, ref msg, ref sess_id)) = steer_spec {
+                                if count >= after_round
+                                    && !steer_flag_cb.swap(true, Ordering::AcqRel)
+                                {
+                                    use tauri::Manager;
+                                    let _ = ag::turn_control::ag_steer_turn(
+                                        sess_id.clone(),
+                                        msg.clone(),
+                                        None,
+                                        app_handle_cb.state::<AppState>(),
+                                    );
+                                }
+                            }
+                        }
+                        Some("error") => {
+                            if let Ok(mut e) = err_cb.lock() {
+                                *e = Some(
+                                    val["code"]
+                                        .as_str()
+                                        .unwrap_or("AG_TURN_ERROR")
+                                        .to_string(),
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Ok(())
+        });
+
+        let mut continuation: Option<(String, String)> = None;
+        let mut run_err: Option<String> = None;
+        let max_segments = spec.max_segments.max(1);
+        let ctx_rev_counter = Arc::new(std::sync::atomic::AtomicU64::new(0));
+
+        tauri::async_runtime::block_on(async {
+            for segment in 0..max_segments {
+                let seg_ctx_rev = ctx_rev_counter.fetch_add(1, Ordering::AcqRel) + 1;
+                let seg_content = if segment == 0 {
+                    active_doc_content.clone()
+                } else {
+                    spec.active_doc_path
+                        .as_deref()
+                        .and_then(|rel| std::fs::read_to_string(sandbox.0.join(rel)).ok())
+                };
+                let (open_resources, open_doc_snapshots) = match (&spec.active_doc_path, &seg_content) {
+                    (Some(rel), Some(content)) => {
+                        let edit_fmt = if rel.ends_with(".html") || rel.ends_with(".htm") {
+                            "html_file"
+                        } else if rel.ends_with(".md") {
+                            "markdown"
+                        } else {
+                            "text"
+                        };
+                        let content_fmt = if edit_fmt == "html_file" { "html" } else { "text" };
+                        let hash = ag::context::sha256_text(content);
+                        let res_json = serde_json::json!([{
+                            "relPath": rel,
+                            "availability": "ready",
+                            "reasonCode": null,
+                            "snapshot": {
+                                "source": "active_editor",
+                                "editFormat": edit_fmt,
+                                "contentFormat": content_fmt,
+                                "dirty": false,
+                                "baseline": null,
+                                "sessionVersion": segment as u64 + 1,
+                                "contentHash": hash,
+                            }
+                        }]);
+                        let snap = ag::blocks::OpenDocSnapshot {
+                            rel_path: rel.clone(),
+                            content_hash: hash,
+                            content: content.clone(),
+                            baseline: None,
+                            edit_format: edit_fmt.into(),
+                            content_format: content_fmt.into(),
+                            source: "active_editor".into(),
+                            dirty: false,
+                            session_version: segment as u64 + 1,
+                            captured_at: 1,
+                            block_snapshots: vec![],
+                            table_snapshots: vec![],
+                            image_snapshots: vec![],
+                            page_setup: None,
+                        };
+                        (res_json, vec![snap])
+                    }
+                    (Some(rel), None) => (
+                        serde_json::json!([{
+                            "relPath": rel,
+                            "availability": "not_requested",
+                            "reasonCode": null,
+                            "snapshot": null
+                        }]),
+                        vec![],
+                    ),
+                    (None, _) => (serde_json::json!([]), vec![]),
+                };
+                let selection_facts: Vec<serde_json::Value> = if segment == 0 {
+                    references
+                        .iter()
+                        .filter_map(|r| match r {
+                            crate::types::ReferencePayload::Selection {
+                                rel_path,
+                                block_id,
+                                start,
+                                end,
+                                ..
+                            } => Some(serde_json::json!({
+                                "relPath": rel_path,
+                                "blockId": block_id,
+                                "start": start,
+                                "end": end,
+                                "contextRevision": 1,
+                                "validation": "valid"
+                            })),
+                            _ => None,
+                        })
+                        .collect()
+                } else {
+                    vec![]
+                };
+                let facts = serde_json::json!({
+                    "version": "agent-context-facts-v2",
+                    "workspaceId": ws.workspace_id,
+                    "sessionId": session_id,
+                    "turnId": run_id,
+                    "contextRevision": seg_ctx_rev,
+                    "activeTarget": spec.active_doc_path.as_ref().map(|p| serde_json::json!({"relPath": p, "loadSeq": 1})),
+                    "openResources": open_resources,
+                    "selections": selection_facts,
+                    "proposalFacts": []
+                });
+                let ctx_facts_template = facts.clone();
+                let ctx_sandbox_root = sandbox.0.clone();
+                let ctx_active_path = spec.active_doc_path.clone();
+                let initial_hash = seg_content
+                    .as_deref()
+                    .map(ag::context::sha256_text)
+                    .unwrap_or_default();
+                let ctx_last_hash = Arc::new(Mutex::new(initial_hash));
+                let ctx_session_ver = Arc::new(std::sync::atomic::AtomicU64::new(segment as u64 + 1));
+                let ctx_rev_cb = Arc::clone(&ctx_rev_counter);
+                let ctx_channel = tauri::ipc::Channel::new(move |body| {
+                    let tauri::ipc::InvokeResponseBody::Json(json) = body else {
+                        return Err(std::io::Error::other("expected eval context request").into());
+                    };
+                    let request: ag::turn_runtime::AgentContextRequest =
+                        serde_json::from_str(&json).map_err(std::io::Error::other)?;
+                    ctx_rev_cb.fetch_max(request.context_revision, Ordering::AcqRel);
+                    let mut updated = ctx_facts_template.clone();
+                    updated["contextRevision"] = request.context_revision.into();
+                    if let Some(sels) = updated["selections"].as_array_mut() {
+                        for sel in sels.iter_mut() {
+                            sel["contextRevision"] = request.context_revision.into();
+                        }
+                    }
+                    let mut fresh_snaps = Vec::new();
+                    if let Some(rel) = ctx_active_path.as_deref() {
+                        if let Ok(content) = std::fs::read_to_string(ctx_sandbox_root.join(rel)) {
+                            let edit_fmt = if rel.ends_with(".html") || rel.ends_with(".htm") {
+                                "html_file"
+                            } else if rel.ends_with(".md") {
+                                "markdown"
+                            } else {
+                                "text"
+                            };
+                            let content_fmt = if edit_fmt == "html_file" { "html" } else { "text" };
+                            let hash = ag::context::sha256_text(&content);
+                            let ver = {
+                                let mut prev = ctx_last_hash.lock().unwrap();
+                                if *prev != hash {
+                                    *prev = hash.clone();
+                                    ctx_session_ver.fetch_add(1, Ordering::AcqRel) + 1
+                                } else {
+                                    ctx_session_ver.load(Ordering::Acquire)
+                                }
+                            };
+                            updated["openResources"] = serde_json::json!([{
+                                "relPath": rel,
+                                "availability": "ready",
+                                "reasonCode": null,
+                                "snapshot": {
+                                    "source": "active_editor",
+                                    "editFormat": edit_fmt,
+                                    "contentFormat": content_fmt,
+                                    "dirty": false,
+                                    "baseline": null,
+                                    "sessionVersion": ver,
+                                    "contentHash": hash,
+                                }
+                            }]);
+                            fresh_snaps.push(ag::blocks::OpenDocSnapshot {
+                                rel_path: rel.to_string(),
+                                content_hash: hash,
+                                content,
+                                baseline: None,
+                                edit_format: edit_fmt.into(),
+                                content_format: content_fmt.into(),
+                                source: "active_editor".into(),
+                                dirty: false,
+                                session_version: ver,
+                                captured_at: ver as i64,
+                                block_snapshots: vec![],
+                                table_snapshots: vec![],
+                                image_snapshots: vec![],
+                                page_setup: None,
+                            });
+                        }
+                    }
+                    ag::turn_runtime::ag_supply_context(ag::turn_runtime::AgentContextResponse {
+                        request_id: request.request_id,
+                        facts: updated,
+                        snapshots: fresh_snaps,
+                    })
+                    .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
+                    Ok(())
+                });
+                let res = ent::gateway::with_test_gateway(
+                    spec.gateway_url.clone(),
+                    ag::turn_runtime::run_agent_turn_with_attachments(
+                        run_id.clone(),
+                        session_id.clone(),
+                        Some(ag::turn::AGENT_EDIT_1_0_PROFILE.into()),
+                        spec.prompt.clone(),
+                        Some(spec.provider.clone()),
+                        Some(spec.model.clone()),
+                        spec.active_doc_path.clone(),
+                        seg_content,
+                        active_doc_format.clone(),
+                        open_doc_snapshots,
+                        Some(facts),
+                        if segment == 0 { history.clone() } else { vec![] },
+                        spec.mentions.clone(),
+                        vec![],
+                        if segment == 0 { references.clone() } else { vec![] },
+                        vec![],
+                        Some(spec.permission_level.clone()),
+                        continuation.as_ref().map(|(t, _)| t.clone()),
+                        continuation.as_ref().map(|(_, d)| d.clone()),
+                        None,
+                        Some(false),
+                        Some(segment > 0),
+                        on_event.clone(),
+                        ag::turn_runtime::AgentContextChannel(Some(ctx_channel)),
+                        &state,
+                        app.handle().clone(),
+                    ),
+                )
+                .await;
+                if let Err(e) = res {
+                    run_err = Some(format!("{}: {}", e.code, e.message));
+                    break;
+                }
+                if !spec.auto_confirm_decisions || segment + 1 >= max_segments {
+                    break;
+                }
+                let maybe_waiting = {
+                    let conn = state.db.lock().unwrap();
+                    conn.query_row(
+                        "SELECT d.task_run_id, d.request_id FROM decision_requests d JOIN task_runs r ON r.task_run_id=d.task_run_id WHERE r.workspace_id=?1 AND r.session_id=?2 AND d.status='proposed' ORDER BY d.proposed_at DESC LIMIT 1",
+                        rusqlite::params![&ws.workspace_id, &session_id],
+                        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                    )
+                    .ok()
+                };
+                let Some((task_run_id, request_id)) = maybe_waiting else {
+                    break;
+                };
+                let resolve_res = ag::task_runtime::route_resolve_decision(
+                    &crate::ipc::CommandRequest {
+                        command: "ag.resolve_decision".into(),
+                        correlation_id: run_id.clone(),
+                        params: serde_json::json!({
+                            "requestId": request_id,
+                            "outcome": "confirm"
+                        }),
+                    },
+                    &state,
+                );
+                if let Err(e) = resolve_res {
+                    run_err = Some(format!("resolve_decision failed: {}: {}", e.code, e.message));
+                    break;
+                }
+                continuation = Some((task_run_id, request_id));
+            }
+        });
+
+        let (mut diffs, decisions) = {
+            let conn = state.db.lock().unwrap();
+            let mut diff_stmt = conn
+                .prepare("SELECT diff_id, rel_path, status FROM pending_diffs WHERE workspace_id=?1 ORDER BY created_at ASC")
+                .unwrap();
+            let diffs: Vec<serde_json::Value> = diff_stmt
+                .query_map([&ws.workspace_id], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })
+                .unwrap()
+                .flatten()
+                .map(|(diff_id, rel_path, status)| {
+                    let after_content = crate::de::store::load_payload_for_diff(&conn, &diff_id)
+                        .ok()
+                        .map(|p| String::from_utf8_lossy(&p.after_content).into_owned())
+                        .unwrap_or_default();
+                    serde_json::json!({
+                        "diffId": diff_id,
+                        "relPath": rel_path,
+                        "status": status,
+                        "afterContent": after_content,
+                    })
+                })
+                .collect();
+
+            let mut dec_stmt = conn
+                .prepare("SELECT d.request_id, d.kind, d.status, d.outcome FROM decision_requests d JOIN task_runs r ON r.task_run_id=d.task_run_id WHERE r.workspace_id=?1 ORDER BY d.proposed_at ASC")
+                .unwrap();
+            let decisions: Vec<serde_json::Value> = dec_stmt
+                .query_map([&ws.workspace_id], |row| {
+                    Ok(serde_json::json!({
+                        "requestId": row.get::<_, String>(0)?,
+                        "kind": row.get::<_, String>(1)?,
+                        "status": row.get::<_, String>(2)?,
+                        "outcome": row.get::<_, Option<String>>(3)?,
+                    }))
+                })
+                .unwrap()
+                .flatten()
+                .collect();
+            (diffs, decisions)
+        };
+
+        let mut workspace_files = Vec::new();
+        collect_workspace_files(&sandbox.0, &sandbox.0, &mut workspace_files);
+        workspace_files.sort();
+
+        // M4-WP4.2 · 补收集内存态 XLSX 工作簿提案（de::xlsx_diff）试算样本，消除 E18/P01 评测盲区。
+        for rel in &workspace_files {
+            if !rel.to_ascii_lowercase().ends_with(".xlsx") {
+                continue;
+            }
+            if let Ok(proposals) = crate::de::xlsx_diff::list_xlsx_proposals(&ws.workspace_id, rel) {
+                for p in proposals {
+                    let mut lines = vec![format!(
+                        "[XLSX Proposal] sheet={} range={} affected={} stage={} summary={}",
+                        p.sheet_name, p.target_range_a1, p.affected_count, p.stage, p.summary
+                    )];
+                    for sample in &p.samples {
+                        let val_str = match &sample.after_value {
+                            crate::doc::native_xlsx::XlsxCellValue::Empty => "<empty>".to_string(),
+                            crate::doc::native_xlsx::XlsxCellValue::Text(s) => s.clone(),
+                            crate::doc::native_xlsx::XlsxCellValue::Number(n) => format!("{n}"),
+                            crate::doc::native_xlsx::XlsxCellValue::Bool(b) => format!("{b}"),
+                            crate::doc::native_xlsx::XlsxCellValue::Error(e) => format!("ERR({e})"),
+                        };
+                        if let Some(formula) = sample.after_formula.as_deref() {
+                            lines.push(format!("  {}: ={formula} => {val_str}", sample.address));
+                        } else {
+                            lines.push(format!("  {}: {val_str}", sample.address));
+                        }
+                    }
+                    diffs.push(serde_json::json!({
+                        "diffId": p.plan_id,
+                        "relPath": p.rel_path,
+                        "status": p.stage,
+                        "kind": "xlsx_proposal",
+                        "afterContent": lines.join("\n"),
+                    }));
+                }
+            }
+        }
+
+        let mut binary_checks = serde_json::Map::new();
+        for rel in &workspace_files {
+            let lower = rel.to_ascii_lowercase();
+            if lower.ends_with(".xlsx") || lower.ends_with(".pptx") || lower.ends_with(".docx") {
+                let valid = std::fs::read(sandbox.0.join(rel))
+                    .map(|b| b.len() >= 4 && &b[..4] == b"PK\x03\x04")
+                    .unwrap_or(false);
+                binary_checks.insert(
+                    rel.clone(),
+                    serde_json::Value::String(if valid { "valid_zip" } else { "corrupt" }.into()),
+                );
+            }
+        }
+
+        let has_pending_decision = decisions
+            .iter()
+            .any(|d| d["status"].as_str() == Some("proposed"));
+        let err_msg = run_err.or_else(|| terminal_error.lock().unwrap().clone());
+        let status = if err_msg.is_some() {
+            "error"
+        } else if has_pending_decision {
+            "waiting_decision"
+        } else {
+            "completed"
+        };
+
+        let output = serde_json::json!({
+            "caseId": spec.case_id,
+            "runId": run_id,
+            "status": status,
+            "error": err_msg,
+            "finalAnswer": final_answer.lock().unwrap().clone(),
+            "toolCalls": tool_calls.lock().unwrap().clone(),
+            "diffs": diffs,
+            "decisions": decisions,
+            "hostDiagnosticErrors": host_diag_errors.load(Ordering::Relaxed),
+            "workspaceFiles": workspace_files,
+            "binaryChecks": binary_checks,
+        });
+        std::fs::write(
+            &spec.output_path,
+            serde_json::to_string_pretty(&output).expect("serialize eval output"),
+        )
+        .expect("write eval result.json");
+    }
 }

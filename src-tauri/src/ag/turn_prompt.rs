@@ -206,32 +206,66 @@ pub(super) fn prepare_turn_prompt(
     permission_level: ag::tool_registry::AgentPermissionLevel,
     explicit_delete_authorized: bool,
 ) -> Result<PreparedTurnPrompt, IpcError> {
-    // 仅在涉及文档编辑/建档的非微改回合注入分批输出预算；纯问答/只读查询回合不注入，避免给轻对话带来长文写作惯性。
+    let emitter = super::turn_events::TurnEventEmitter::without_channel(_state, turn_id);
+    let transport_protocol = emitter.frozen_transport_protocol()?.ok_or_else(|| {
+        IpcError::new(
+            "AG_MODEL_PROTOCOL_VERSION_UNSUPPORTED",
+            "AgentTurn 尚未冻结模型工具传输协议",
+            false,
+            false,
+        )
+    })?;
+    let is_direct_transport = transport_protocol != ag::model_output::BATCH_TOOL_PROTOCOL;
+    let has_verified_selection = !ag::prompt_runtime::verified_selection_block_ids(
+        agent_context_facts,
+        active_doc_path,
+        &[],
+    )
+    .is_empty();
     let is_micro_edit = matches!(
         intent_result.edit_granularity,
         Some(ag::context::EditGranularityV1::MicroEdit)
-    );
-    let needs_chunk_budget = !is_micro_edit
-        && (matches!(
-            intent_result.side_effect_intent,
-            ag::context::SideEffectIntentV2::ContentProposal
-                | ag::context::SideEffectIntentV2::StructurePlan
-        ) || matches!(
-            intent_result.intent_type,
-            ag::context::IntentTypeV2::Edit | ag::context::IntentTypeV2::CreateDocument
-        ));
-    let suggested_chars = (capacity.output_tokens / 8).clamp(600, 1_800);
+    ) || (is_direct_transport
+        && has_verified_selection
+        && active_doc_path.is_some()
+        && permission_level != ag::tool_registry::AgentPermissionLevel::Readonly);
+    // M1-WP1.1：直连协议下基于确定性硬事实注入分批输出预算（非 Readonly 且非选区微改），
+    // 修复原逻辑依赖空转 IntentResultV2 导致长文不拆批而半截截断的问题。
+    let needs_chunk_budget = if is_direct_transport {
+        !is_micro_edit && permission_level != ag::tool_registry::AgentPermissionLevel::Readonly
+    } else {
+        !is_micro_edit
+            && (matches!(
+                intent_result.side_effect_intent,
+                ag::context::SideEffectIntentV2::ContentProposal
+                    | ag::context::SideEffectIntentV2::StructurePlan
+            ) || matches!(
+                intent_result.intent_type,
+                ag::context::IntentTypeV2::Edit | ag::context::IntentTypeV2::CreateDocument
+            ))
+    };
+    let suggested_chars = capacity.effective_suggested_chunk_chars();
     let mut chunk_budget_messages = if !needs_chunk_budget {
         Vec::new()
     } else {
         vec![serde_json::json!({
             "role": "user",
             "content": format!(
-                "[RUNTIME DIRECTIVE] 单次输出预算约 {} tokens（建议每批 6–8 块、约 {} 字，24 块硬上限）。长文按章节拆批并在同一回合继续提交下一批，无需等待用户接受。",
+                "[RUNTIME DIRECTIVE] 单次输出预算约 {} tokens（建议每批 6–8 块、约 {} 字，24 块硬上限）。超过 4 章或长文创作建议先用 update_plan 规划章节，按每批 2–3 章在同一回合连续提交至全部完成，严禁单次截断遗漏却声称写完，无需等待用户接受。",
                 capacity.output_tokens, suggested_chars
             ),
         })]
     };
+    if is_direct_transport
+        && has_verified_selection
+        && active_doc_path.is_some()
+        && permission_level != ag::tool_registry::AgentPermissionLevel::Readonly
+    {
+        chunk_budget_messages.push(serde_json::json!({
+            "role": "user",
+            "content": "[RUNTIME DIRECTIVE] 当前已锁定精确选区：请直接针对选区最小化生成单张修改建议卡；除非用户明确要求，不要全库搜索、重读全文或改动选区外内容。",
+        }));
+    }
     match permission_level {
         ag::tool_registry::AgentPermissionLevel::Readonly => {
             chunk_budget_messages.push(serde_json::json!({
@@ -310,21 +344,6 @@ pub(super) fn prepare_turn_prompt(
     let agent_context_facts_json = model_visible_agent_context_facts(agent_context_facts)?;
 
     // Prompt 只获得当前硬事实的工具可见投影；它没有 ToolCall 绑定，不能直接作为执行授权。
-    let emitter = super::turn_events::TurnEventEmitter::without_channel(_state, turn_id);
-    let transport_protocol = emitter.frozen_transport_protocol()?.ok_or_else(|| {
-        IpcError::new(
-            "AG_MODEL_PROTOCOL_VERSION_UNSUPPORTED",
-            "AgentTurn 尚未冻结模型工具传输协议",
-            false,
-            false,
-        )
-    })?;
-    let has_verified_selection = !ag::prompt_runtime::verified_selection_block_ids(
-        agent_context_facts,
-        active_doc_path,
-        &[],
-    )
-    .is_empty();
     let capability_factors = ag::tool_registry::CapabilityFactorsV2 {
         has_task_run: task_run_id.is_some(),
         active_bdocx,
@@ -368,6 +387,71 @@ pub(super) fn prepare_turn_prompt(
         target_craft_format,
         intent_result.intent_type,
     );
+    if ag::dev_log::track_a_enabled() {
+        let active_doc_format = match target_craft_format {
+            Some(ag::prompt_runtime::TargetCraftFormat::Docx) => "docx",
+            Some(ag::prompt_runtime::TargetCraftFormat::Html) => "html",
+            Some(ag::prompt_runtime::TargetCraftFormat::Markdown) => "markdown",
+            Some(ag::prompt_runtime::TargetCraftFormat::Xlsx) => "xlsx",
+            Some(ag::prompt_runtime::TargetCraftFormat::Pptx) => "pptx",
+            Some(ag::prompt_runtime::TargetCraftFormat::PlainText) => "plain_text",
+            None => "none",
+        };
+        let perm_str = match permission_level {
+            ag::tool_registry::AgentPermissionLevel::Readonly => "readonly",
+            ag::tool_registry::AgentPermissionLevel::Standard => "standard",
+            ag::tool_registry::AgentPermissionLevel::Autonomous => "autonomous",
+        };
+        ag::dev_log::emit(
+            "AG_PROMPT",
+            "INFO",
+            Some(turn_id),
+            Some(session_id),
+            Some(1),
+            "prompt.host_facts_built",
+            &format!(
+                "perm={perm_str} fmt={active_doc_format} sel={has_verified_selection} empty_doc={}",
+                active_doc_path.is_none()
+            ),
+            None,
+            Some(serde_json::json!({
+                "permissionLevel": perm_str,
+                "activeDocFormat": active_doc_format,
+                "hasVerifiedSelection": has_verified_selection,
+                "isWorkspaceEmptyOrNoActiveDoc": active_doc_path.is_none(),
+                "activeBdocx": active_bdocx,
+                "currentDocCoverage": current_doc_prompt_coverage.unwrap_or("none"),
+                "batchBudgetLineInjected": needs_chunk_budget,
+            })),
+        );
+        let (pack_ids, total_pack_tokens, can_edit_target) =
+            ag::prompt_runtime::resolved_pack_telemetry(
+                &capability_grant,
+                &transport_protocol,
+                intent_result.edit_granularity,
+                has_verified_selection,
+                target_craft_format,
+                intent_result.intent_type,
+            );
+        ag::dev_log::emit(
+            "AG_PROMPT",
+            "INFO",
+            Some(turn_id),
+            Some(session_id),
+            Some(1),
+            "prompt.packs_resolved",
+            &format!("packs={} tok={total_pack_tokens}", pack_ids.len()),
+            None,
+            Some(serde_json::json!({
+                "selectedPackIds": pack_ids,
+                "activePackCount": pack_ids.len(),
+                "totalPackTokens": total_pack_tokens,
+                "targetFormat": active_doc_format,
+                "canEditTarget": can_edit_target,
+                "batchBudgetLineInjected": needs_chunk_budget,
+            })),
+        );
+    }
 
     let mut tools = ag::tool_registry::tool_definitions_json_for_grant(&capability_grant)
         .map_err(capability_error_to_ipc)?;
@@ -452,6 +536,20 @@ pub(super) fn prepare_turn_prompt(
         &capability_instructions,
         &transport_protocol,
     );
+    let workspace_id_for_memory = match agent_context_facts {
+        crate::types::AgentContextFacts::V1(f) => f.workspace_id.as_str(),
+        crate::types::AgentContextFacts::V2(f) => f.workspace_id.as_str(),
+    };
+    let workspace_memory_msg = {
+        let db_guard = _state.db.lock().ok();
+        ag::memory_assembly::assemble_workspace_memory_message(
+            read_ctx.root(),
+            db_guard.as_deref(),
+            workspace_id_for_memory,
+            agent_context_facts,
+        )
+        .map(|bundle| bundle.message)
+    };
     let edit_resume_msg = edit_resume_message(agent_context_facts, session_id).map(|resume| {
         serde_json::json!({
             "role": "user",
@@ -462,9 +560,10 @@ pub(super) fn prepare_turn_prompt(
     // Fit history only after measuring all mandatory sources, native schemas,
     // RuntimeControl, JSON escaping and same-turn receipts. Rebuild the exact
     // same envelopes/messages for each candidate; never trim execution evidence.
+    let system_prompt = ag::prompts::system_prompt_chat();
     let assemble = |history_allowance: usize| {
         let mut assembled_messages = assemble_agent_turn_messages(
-            ag::prompts::SYSTEM_PROMPT_CHAT,
+            system_prompt.as_ref(),
             None,
             history,
             active_doc_path,
@@ -503,6 +602,9 @@ pub(super) fn prepare_turn_prompt(
         assembled_messages
             .messages
             .insert(rc_idx, runtime_control_message.clone());
+        if let Some(mem_msg) = workspace_memory_msg.as_ref() {
+            assembled_messages.messages.insert(rc_idx + 1, mem_msg.clone());
+        }
         if let Some(resume_msg) = edit_resume_msg.as_ref() {
             assembled_messages.messages.push(resume_msg.clone());
         }

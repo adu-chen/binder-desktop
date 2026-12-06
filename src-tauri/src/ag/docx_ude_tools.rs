@@ -615,15 +615,95 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
         }
     }
 
-    serde_json::to_string(&json!({
+    let host_diagnostics = extract_docx_host_diagnostics(&effective_rel_path, &staged);
+    super::turn_proposal_projection::emit_host_diagnostics_telemetry("docx_edit", &host_diagnostics);
+    let diag_hint = super::turn_proposal_projection::host_diagnostics_error_hint(&host_diagnostics);
+    let mut receipt = json!({
         "ok": true,
         "diff_id": created_diff_id,
         "proposal_batch_id": created_batch_id,
         "rel_path": effective_rel_path,
         "status": if created_diff_id.is_some() { "pending" } else if dry_run { "dry_run" } else { "staged" },
         "staged": staged,
-    }))
-    .map_err(|e| IpcError::new("AG_UDE_SERIALIZE_FAILED", &format!("{e}"), false, false))
+        "hostDiagnostics": host_diagnostics,
+    });
+    if let Some(hint) = diag_hint {
+        receipt["diagnosticHint"] = json!(hint);
+    }
+    serde_json::to_string(&receipt)
+        .map_err(|e| IpcError::new("AG_UDE_SERIALIZE_FAILED", &format!("{e}"), false, false))
+}
+
+/// M2-WP2.3 · 将 DOCX UDE 试算返回的 lint / diagnostics 规范映射为统一 `hostDiagnostics[]`。
+pub(crate) fn extract_docx_host_diagnostics(
+    rel_path: &str,
+    staged: &Value,
+) -> Vec<super::turn_proposal_projection::HostDiagnosticV1> {
+    use super::turn_proposal_projection::HostDiagnosticV1;
+    let mut out = Vec::new();
+    let candidate_arrays = [
+        staged.pointer("/lint/issues"),
+        staged.pointer("/linterReport/issues"),
+        staged.get("lintIssues"),
+        staged.get("diagnostics"),
+        staged.get("lint"),
+    ];
+    for maybe_arr in candidate_arrays {
+        let Some(arr) = maybe_arr.and_then(Value::as_array) else {
+            continue;
+        };
+        for item in arr {
+            let sev_raw = item
+                .get("severity")
+                .or_else(|| item.get("level"))
+                .and_then(Value::as_str)
+                .unwrap_or("warning")
+                .to_ascii_lowercase();
+            if sev_raw == "info" {
+                continue;
+            }
+            let severity: &'static str = if sev_raw == "error" || sev_raw == "fatal" {
+                "error"
+            } else {
+                "warning"
+            };
+            let code = item
+                .get("code")
+                .or_else(|| item.get("ruleId"))
+                .or_else(|| item.get("rule"))
+                .and_then(Value::as_str)
+                .unwrap_or("DOCX_LINT_ISSUE")
+                .to_string();
+            let message = item
+                .get("message")
+                .or_else(|| item.get("summary"))
+                .and_then(Value::as_str)
+                .unwrap_or("DOCX 结构/排版存在异常")
+                .to_string();
+            let location = item
+                .get("location")
+                .or_else(|| item.get("blockId"))
+                .or_else(|| item.get("block_id"))
+                .and_then(Value::as_str)
+                .map(|loc| format!("{rel_path}#{loc}"))
+                .or_else(|| Some(rel_path.to_string()));
+            let auto_fixable = item
+                .get("autoFixable")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            out.push(HostDiagnosticV1 {
+                code,
+                severity,
+                location,
+                message,
+                auto_fixable,
+            });
+        }
+        if !out.is_empty() {
+            break;
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -688,5 +768,24 @@ mod tests {
     fn ude_bridge_ops_serialize_in_snake_case() {
         assert_eq!(serde_json::to_string(&UiBridgeOp::UdeInspect).unwrap(), "\"ude_inspect\"");
         assert_eq!(serde_json::to_string(&UiBridgeOp::UdeStage).unwrap(), "\"ude_stage\"");
+    }
+
+    #[test]
+    fn extract_docx_host_diagnostics_maps_ude_lint_issues_to_canonical_schema() {
+        let staged = json!({
+            "linterReport": {
+                "issues": [
+                    { "ruleId": "DOCX_HEADING_SKIP", "severity": "error", "blockId": "b_12", "message": "H1 跳级到 H3" },
+                    { "ruleId": "DOCX_EMPTY_PARA", "severity": "warning", "message": "连续空段" },
+                    { "ruleId": "DOCX_INFO", "severity": "info", "message": "忽略提示" }
+                ]
+            }
+        });
+        let diags = extract_docx_host_diagnostics("reports/q1.docx", &staged);
+        assert_eq!(diags.len(), 2);
+        assert_eq!(diags[0].code, "DOCX_HEADING_SKIP");
+        assert_eq!(diags[0].severity, "error");
+        assert_eq!(diags[0].location.as_deref(), Some("reports/q1.docx#b_12"));
+        assert_eq!(diags[1].severity, "warning");
     }
 }

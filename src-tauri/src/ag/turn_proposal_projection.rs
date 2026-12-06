@@ -167,10 +167,125 @@ fn markdown_heading_level(line: &str) -> Option<u8> {
 }
 
 #[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
-pub(super) struct HostDiagnosticV1 {
-    pub code: &'static str,
+#[serde(rename_all = "camelCase")]
+pub(crate) struct HostDiagnosticV1 {
+    pub code: String,
     pub severity: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
     pub message: String,
+    pub auto_fixable: bool,
+}
+
+pub(crate) fn host_diagnostics_error_hint(diagnostics: &[HostDiagnosticV1]) -> Option<String> {
+    let err_count = diagnostics.iter().filter(|d| d.severity == "error").count();
+    if err_count > 0 {
+        Some(format!(
+            "检测到 {err_count} 处结构/公式硬伤，请优先修正后再交付。"
+        ))
+    } else {
+        None
+    }
+}
+
+pub(crate) fn emit_host_diagnostics_telemetry(tool_name: &str, diagnostics: &[HostDiagnosticV1]) {
+    if !super::dev_log::track_a_enabled() || diagnostics.is_empty() {
+        return;
+    }
+    let err_count = diagnostics.iter().filter(|d| d.severity == "error").count();
+    let warn_count = diagnostics.len().saturating_sub(err_count);
+    super::dev_log::emit(
+        "AG_TOOL",
+        if err_count > 0 { "WARN" } else { "INFO" },
+        None,
+        None,
+        None,
+        "tool.host_diagnostics",
+        &format!(
+            "tool={tool_name} total={} err={err_count} warn={warn_count}",
+            diagnostics.len()
+        ),
+        None,
+        Some(serde_json::json!({
+            "toolName": tool_name,
+            "hostDiagnosticsCount": diagnostics.len(),
+            "hostDiagnosticsErrorCount": err_count,
+            "hostDiagnosticsWarnCount": warn_count,
+        })),
+    );
+}
+
+/// M2-WP2.3 · 对 `slide_ops`（PPTX）参数执行确定性轻量体检（页码越界 / 坐标负值 / 单块文本严重超载）。
+pub(crate) fn inspect_slide_ops_diagnostics(params: &serde_json::Value) -> Vec<HostDiagnosticV1> {
+    let mut diagnostics = Vec::new();
+    let Some(ops) = params.get("ops").and_then(|v| v.as_array()) else {
+        return diagnostics;
+    };
+    for (idx, op) in ops.iter().enumerate() {
+        if let Some(page) = op.get("page").and_then(|v| v.as_i64()) {
+            if page <= 0 {
+                diagnostics.push(HostDiagnosticV1 {
+                    code: "PPTX_INVALID_PAGE".to_string(),
+                    severity: "error",
+                    location: Some(format!("ops[{idx}]")),
+                    message: format!("页码 page={page} 非法（PPTX 页码从 1 起算）"),
+                    auto_fixable: true,
+                });
+            }
+        }
+        for coord in ["x", "y", "w", "h", "left", "top", "width", "height"] {
+            if let Some(val) = op.get(coord).and_then(|v| v.as_f64()) {
+                if val < 0.0 {
+                    diagnostics.push(HostDiagnosticV1 {
+                        code: "PPTX_NEGATIVE_COORD".to_string(),
+                        severity: "warning",
+                        location: Some(format!("ops[{idx}].{coord}")),
+                        message: format!("元素几何坐标 {coord}={val} 为负值，可能越出幻灯片画布"),
+                        auto_fixable: true,
+                    });
+                    break;
+                }
+            }
+        }
+        let text_len = op
+            .get("text")
+            .or_else(|| op.get("newText"))
+            .or_else(|| op.get("content"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.chars().count())
+            .unwrap_or(0);
+        if text_len > 600 {
+            diagnostics.push(HostDiagnosticV1 {
+                code: "PPTX_TEXT_OVERLOAD".to_string(),
+                severity: "warning",
+                location: Some(format!("ops[{idx}]")),
+                message: format!(
+                    "单元素文本长达 {text_len} 字符（建议单页/单框精炼在 600 字以内以防溢出）"
+                ),
+                auto_fixable: true,
+            });
+        }
+    }
+    diagnostics
+}
+
+/// 将 `slide_ops` 诊断规范注入到工具回执 JSON（保留原字段，统一补齐 `hostDiagnostics[]`）。
+pub(crate) fn attach_slide_ops_host_diagnostics(
+    params: &serde_json::Value,
+    payload_json: &str,
+) -> String {
+    let diagnostics = inspect_slide_ops_diagnostics(params);
+    emit_host_diagnostics_telemetry("propose_edit:slide_ops", &diagnostics);
+    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(payload_json) else {
+        return payload_json.to_string();
+    };
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert("hostDiagnostics".to_string(), serde_json::json!(diagnostics));
+        if let Some(hint) = host_diagnostics_error_hint(&diagnostics) {
+            obj.insert("diagnosticHint".to_string(), serde_json::Value::String(hint));
+        }
+    }
+    serde_json::to_string(&val).unwrap_or_else(|_| payload_json.to_string())
 }
 
 fn collect_node_plain_text(node: &serde_json::Value, out: &mut String) {
@@ -313,47 +428,59 @@ fn inspect_proposal_diagnostics(
     let mut diagnostics = Vec::new();
     if let Some((from, to)) = heading_skip {
         diagnostics.push(HostDiagnosticV1 {
-            code: "heading_level_skip",
+            code: "heading_level_skip".to_string(),
             severity: "warning",
+            location: Some(rel_path.to_string()),
             message: format!("标题层级跳级（H{from} → H{to}），建议逐级递进"),
+            auto_fixable: true,
         });
     }
     if bare_html {
         diagnostics.push(HostDiagnosticV1 {
-            code: "bare_html_pollution",
+            code: "bare_html_pollution".to_string(),
             severity: "warning",
+            location: Some(rel_path.to_string()),
             message: "检测到残留裸 HTML 标签或实体（如 <p>/<div>/&nbsp;），建议改用纯文本或对应语义块"
                 .to_string(),
+            auto_fixable: true,
         });
     }
     if max_long_para > 0 {
         diagnostics.push(HostDiagnosticV1 {
-            code: "oversized_paragraph",
+            code: "oversized_paragraph".to_string(),
             severity: "warning",
+            location: Some(rel_path.to_string()),
             message: format!(
                 "存在超长段落（{max_long_para} 字符，超过 {HEALTH_LONG_PARAGRAPH_CHARS}），建议按主题拆分为多段"
             ),
+            auto_fixable: true,
         });
     }
     if has_orphan_trailing_heading {
         diagnostics.push(HostDiagnosticV1 {
-            code: "orphan_trailing_heading",
+            code: "orphan_trailing_heading".to_string(),
             severity: "warning",
+            location: Some(rel_path.to_string()),
             message: "批次末尾存在悬空标题（无后续正文），建议补充正文或调整分批边界".to_string(),
+            auto_fixable: true,
         });
     }
     if has_empty_heading || has_excessive_empty_blocks {
         diagnostics.push(HostDiagnosticV1 {
-            code: "empty_text_block",
+            code: "empty_text_block".to_string(),
             severity: "warning",
+            location: Some(rel_path.to_string()),
             message: "检测到空白标题或连续多个空段落，建议清理多余空块".to_string(),
+            auto_fixable: true,
         });
     }
     if unclosed_markdown_fence {
         diagnostics.push(HostDiagnosticV1 {
-            code: "unclosed_markdown_fence",
+            code: "unclosed_markdown_fence".to_string(),
             severity: "error",
+            location: Some(rel_path.to_string()),
             message: "Markdown 代码围栏（```/~~~）未闭合，建议补全结束围栏".to_string(),
+            auto_fixable: true,
         });
     }
     diagnostics
@@ -388,11 +515,13 @@ pub(super) fn proposal_result_projection(
         ""
     };
     let host_diagnostics = inspect_proposal_diagnostics(rel_path, projections);
+    emit_host_diagnostics_telemetry("propose_edit", &host_diagnostics);
     let health_warnings: Vec<String> = host_diagnostics.iter().map(|d| d.message.clone()).collect();
-    let health_guidance = if health_warnings.is_empty() {
-        String::new()
-    } else {
-        format!(" 自检提醒：{}。", health_warnings.join("；"))
+    let error_hint = host_diagnostics_error_hint(&host_diagnostics);
+    let health_guidance = match (&error_hint, health_warnings.is_empty()) {
+        (Some(hint), _) => format!(" {hint}（详情：{}）", health_warnings.join("；")),
+        (None, false) => format!(" 自检提醒：{}。", health_warnings.join("；")),
+        (None, true) => String::new(),
     };
     let mut payload = serde_json::json!({
         "summary": format!("第 {batch_index} 批已生成 {group_count} 张建议卡（{proposal_batch_id}）。{anchor_guidance}{pacing_guidance}{health_guidance}"),
@@ -405,10 +534,14 @@ pub(super) fn proposal_result_projection(
         "pacing_hint": pacing_hint,
         "projections": projections,
         "preview_checkpoint_required": preview_checkpoint_required,
+        "hostDiagnostics": host_diagnostics,
     });
     if !health_warnings.is_empty() {
         payload["health_warnings"] = serde_json::json!(health_warnings);
         payload["host_diagnostics"] = serde_json::json!(host_diagnostics);
+    }
+    if let Some(hint) = error_hint {
+        payload["diagnosticHint"] = serde_json::Value::String(hint);
     }
     payload
 }
@@ -443,9 +576,20 @@ mod tests {
             cross_doc: None,
         };
         let diags = inspect_proposal_diagnostics("notes/draft.md", &[md_proj]);
-        let codes: Vec<&str> = diags.iter().map(|d| d.code).collect();
+        let codes: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
         assert!(codes.contains(&"orphan_trailing_heading"));
         assert!(codes.contains(&"unclosed_markdown_fence"));
+        assert!(host_diagnostics_error_hint(&diags).is_some());
+
+        let slide_diags = inspect_slide_ops_diagnostics(&serde_json::json!({
+            "operation": "slide_ops",
+            "ops": [
+                { "kind": "add_text", "page": 0, "x": -1.0, "text": "x".repeat(650) }
+            ]
+        }));
+        assert!(slide_diags.iter().any(|d| d.code == "PPTX_INVALID_PAGE" && d.severity == "error"));
+        assert!(slide_diags.iter().any(|d| d.code == "PPTX_NEGATIVE_COORD"));
+        assert!(slide_diags.iter().any(|d| d.code == "PPTX_TEXT_OVERLOAD"));
     }
 
     #[test]
@@ -474,7 +618,7 @@ mod tests {
             cross_doc: None,
         };
         let diags = inspect_proposal_diagnostics("notes/guide.md", &[closed_md]);
-        let codes: Vec<&str> = diags.iter().map(|d| d.code).collect();
+        let codes: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
         assert!(!codes.contains(&"orphan_trailing_heading"));
         assert!(!codes.contains(&"unclosed_markdown_fence"));
 

@@ -300,32 +300,32 @@ pub(super) fn resolve_capability_grant_v2(
             "ui_exec_command",
             "ui_highlight_target",
             "discover_actions",
+            "load_skill",
+            "update_plan",
         ]);
         if !is_readonly {
             allowed_tools.push("invoke_action");
         }
     }
     if matches!(purpose, CapabilityGrantPurposeV2::PromptManifest) {
-        // Wave 1A: 保持 PromptManifest 工具表稳定以最大化 Provider KV-Cache 命中率；
+        // M1-WP1.2: 保持 PromptManifest 工具表绝对稳定（含 docx_* 与 html_* 三原语固定常驻），
+        // 消除切换 HTML/DOCX/MD 文档时对 Provider L1 KV-Cache 的击穿；
         // 细粒度目标/格式/选区授权全部由 CapabilityGrantPurposeV2::ToolCall 执行期硬拦截。
         if runtime_is_active {
-            allowed_tools.extend(["docx_op_catalog", "docx_inspect"]);
-            let has_html_target = explicit_edit_targets
-                .iter()
-                .any(|p| super::html_ude_tools::is_html_target_path(p));
-            if has_html_target {
-                allowed_tools.extend(["html_op_catalog", "html_inspect"]);
-            }
+            allowed_tools.extend([
+                "docx_op_catalog",
+                "docx_inspect",
+                "html_op_catalog",
+                "html_inspect",
+            ]);
             if !is_readonly {
                 allowed_tools.extend([
                     "propose_edit",
                     "propose_workbook_ops",
                     "edit_blocked",
                     "docx_edit",
+                    "html_edit",
                 ]);
-                if has_html_target {
-                    allowed_tools.push("html_edit");
-                }
             }
         }
     } else {
@@ -1108,6 +1108,16 @@ pub fn validate_requested_tool_for_grant(
             return ToolDecision::Reject(reason);
         }
     }
+    if name == "load_skill" {
+        if let Err(reason) = super::skill_registry::validate_load_skill_args(params) {
+            return ToolDecision::Reject(reason);
+        }
+    }
+    if name == "update_plan" {
+        if let Err(reason) = super::plan_tools::validate_update_plan_args(params) {
+            return ToolDecision::Reject(reason);
+        }
+    }
     if name == "present_deliverables" {
         if let Err(reason) = super::interaction_tools::validate_present_deliverables_args(params) {
             return ToolDecision::Reject(reason);
@@ -1352,8 +1362,8 @@ pub struct ToolDef {
 
 /// v1/v2 统一工具注册表（A-AG-I-P-01 §13 / BR-AG-DATA-018）。
 ///
-/// L1 常驻核心原语（`defer_loading: false`，共 17 个，保护 KV-Cache 与 Prompt 预算）；
-/// 其余 18 个长尾工具标记 `defer_loading: true`，改由 `ActionRegistry` + `discover_actions`/`invoke_action` 按需发现。
+/// L1 常驻核心原语（`defer_loading: false`，保护 KV-Cache 与 Prompt 预算）；
+/// 其余长尾工具标记 `defer_loading: true`，改由 `ActionRegistry` + `discover_actions`/`invoke_action` 按需发现。
 pub const TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "read_doc",
@@ -1479,7 +1489,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Web,
-        defer_loading: true,
+        defer_loading: false,
     },
     ToolDef {
         name: "web_fetch",
@@ -1515,7 +1525,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Search,
-        defer_loading: true,
+        defer_loading: false,
     },
     ToolDef {
         name: "list_templates",
@@ -1731,7 +1741,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 5_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
-        defer_loading: true,
+        defer_loading: false,
     },
     ToolDef {
         name: "html_inspect",
@@ -1740,7 +1750,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
-        defer_loading: true,
+        defer_loading: false,
     },
     ToolDef {
         name: "html_edit",
@@ -1749,7 +1759,25 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::EditDiff,
-        defer_loading: true,
+        defer_loading: false,
+    },
+    ToolDef {
+        name: "load_skill",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "skill_guidance",
+        requires_fresh_host_context: false,
+        timeout_ms: 5_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: false,
+    },
+    ToolDef {
+        name: "update_plan",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "plan_control",
+        requires_fresh_host_context: false,
+        timeout_ms: 5_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::WorkspacePlan,
+        defer_loading: false,
     },
 ];
 
@@ -1802,6 +1830,8 @@ pub fn is_parallel_read_prefetch_safe(name: &str) -> bool {
                 | "html_op_catalog"
                 | "html_inspect"
                 | "html_edit"
+                | "load_skill"
+                | "update_plan"
         )
 }
 
@@ -2623,6 +2653,8 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
         arr.push(super::html_ude_tools::html_op_catalog_definition_json());
         arr.push(super::html_ude_tools::html_inspect_definition_json());
         arr.push(super::html_ude_tools::html_edit_definition_json());
+        arr.push(super::skill_registry::load_skill_definition_json());
+        arr.push(super::plan_tools::update_plan_definition_json());
     }
     defs
 }
@@ -3071,14 +3103,90 @@ pub fn tool_definitions_json_for_grant(
         if definition["function"]["name"] != "propose_edit" {
             continue;
         }
-        // L1 静态工具清单基线（KV-Cache 字节不变性）：
-        // PromptManifest 目的下冻结完整 propose_edit Schema 与完整能力描述，不再随文档表格/图片状态动态裁剪，
-        // 避免切文档击穿 4 家 Provider 第 0 字节前缀缓存；具体 table_ops/image_ops 权限由 ToolCall 执行期硬门禁与 L3 指南裁决。
+        // M1-WP1.2（L1 工具面瘦身与 KV-Cache 绝对稳态）：
+        // DOCX 已迁至 docx_inspect/docx_edit、HTML 已迁至 html_inspect/html_edit，
+        // PromptManifest 中的 propose_edit 剥离旧 BDocx 庞大 block_ops/table_ops/image_ops/style_ops Schema，
+        // 仅暴露干净的 replace_block / replace_document / slide_ops 契约（单轮立省 >5,000 L1 Tokens）；
+        // 后端执行期与历史回放仍保留完整旧 Schema 兼容解析。
         if grant.is_prompt_manifest() {
-            let parameters = &mut definition["function"]["parameters"];
-            parameters["properties"]["path"]["description"] = "既有文档的已授权目标路径；新建文档必须使用plan_workspace_operation，不能凭不存在的path创建。".into();
-            parameters["properties"]["operation"]["description"] =
-                "只选择本enum列出的操作；base/fingerprint及具体格式能力由执行器与本轮 RuntimeControl 核验。".into();
+            definition["function"]["description"] = "对工作区内既有的 .md / .txt 文档与 .pptx 演示文稿生成修改建议卡（不直接写盘；DOCX 用 docx_edit，HTML 用 html_edit，XLSX 用 propose_workbook_ops）。纯文本/Markdown 局部改块用 replace_block，整篇改写用 replace_document；PPTX 页面/对象修改用 slide_ops。新建文档用 plan_workspace_operation（二进制 .xlsx/.pptx 走 discover_actions -> doc.create_xlsx/pptx）。".into();
+            definition["function"]["parameters"] = serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "工作区内既有文档相对路径（新建文档请用 plan_workspace_operation）。"
+                    },
+                    "operation": {
+                        "type": "string",
+                        "enum": ["replace_block", "replace_document", "slide_ops"],
+                        "description": "replace_block=文本/Markdown 局部块替换；replace_document=文本/Markdown 整篇重写；slide_ops=PPTX 幻灯片操作。"
+                    },
+                    "block_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "replace_block 目标块稳定锚 [id=…]。"
+                    },
+                    "block_index": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "无 block_id 时使用的 0 起块号。"
+                    },
+                    "new_text": {
+                        "type": "string",
+                        "description": "replace_block 的替换纯文本（禁止传入裸 HTML）。"
+                    },
+                    "content": {
+                        "type": "string",
+                        "description": "replace_document 的完整替换正文。"
+                    },
+                    "base": {
+                        "type": "object",
+                        "properties": {
+                            "sessionVersion": { "type": "integer", "minimum": 0 },
+                            "contentHash": { "type": "string", "minLength": 1 }
+                        },
+                        "required": ["sessionVersion", "contentHash"],
+                        "additionalProperties": false
+                    },
+                    "ops": {
+                        "type": "array",
+                        "minItems": 1,
+                        "description": "operation=slide_ops 时的 PptxOp 数组（支持 set_text/replace_text_run/set_text_style/insert_textbox/insert_shape/insert_picture/insert_table/insert_chart/set_geometry/delete_object/add_slide/duplicate_slide/delete_slide/reorder_slides/set_slide_notes/generate_outline_slides/apply_deck_uniform_style 等；坐标单位 EMU）。",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "kind": { "type": "string", "minLength": 1 }
+                            },
+                            "required": ["kind"],
+                            "additionalProperties": true
+                        }
+                    }
+                },
+                "required": ["path", "operation"],
+                "allOf": [
+                    {
+                        "if": { "properties": { "operation": { "const": "replace_block" } } },
+                        "then": {
+                            "required": ["new_text"],
+                            "anyOf": [
+                                { "required": ["block_id"] },
+                                { "required": ["block_index"] }
+                            ]
+                        }
+                    },
+                    {
+                        "if": { "properties": { "operation": { "const": "replace_document" } } },
+                        "then": { "required": ["content"] }
+                    },
+                    {
+                        "if": { "properties": { "operation": { "const": "slide_ops" } } },
+                        "then": { "required": ["ops"] }
+                    }
+                ],
+                "additionalProperties": false
+            });
             continue;
         }
         let table_allowed = grant
@@ -3189,14 +3297,22 @@ mod tests {
             .find(|tool| tool["function"]["name"] == "propose_edit")
             .unwrap();
         let encoded = propose.to_string();
-        // L1 基线不变量：PromptManifest 冻结完整 propose_edit Schema（跨 .html/.md/.docx 字节一致保 KV-Cache），
-        // table_ops/image_ops 具体权限由 ToolCall 执行期硬门禁与 L3 格式指南裁决。
+        // M1-WP1.2 L1 瘦身与 KV-Cache 绝对稳态不变量：
+        // PromptManifest 的 propose_edit 剥离旧 BDocx block_ops/table_ops/image_ops/style_ops Schema，
+        // 仅保留 replace_block / replace_document / slide_ops，且跨 .html/.md/.bdocx 字节级完全一致。
         assert!(
-            encoded.contains("replace_node")
-                && encoded.contains("fingerprint")
-                && encoded.contains("style_ops")
-                && encoded.contains("set_cell_background")
-                && encoded.contains("insert_image")
+            encoded.contains("replace_block")
+                && encoded.contains("replace_document")
+                && encoded.contains("slide_ops")
+        );
+        assert!(
+            !encoded.contains("set_cell_background")
+                && !encoded.contains("insert_image")
+                && !encoded.contains("replace_node")
+        );
+        assert!(
+            encoded.len() * 3 < full_propose.to_string().len(),
+            "L1 slimmed propose_edit schema should be < 1/3 of full legacy schema"
         );
         let all = prompt_grant(
             "turn-compact",
@@ -3220,12 +3336,15 @@ mod tests {
             all_propose["function"]["parameters"]
         );
         assert_eq!(
-            all_propose["function"]["parameters"]["properties"]["operations"],
-            full_propose["function"]["parameters"]["properties"]["operations"]
+            compact, complete,
+            "L1 tools[] must stay byte-identical across .html and .bdocx targets for KV-Cache"
         );
-        assert_eq!(
-            all_propose["function"]["parameters"]["allOf"],
-            full_propose["function"]["parameters"]["allOf"]
+        let full_encoded = full_propose.to_string();
+        assert!(
+            full_encoded.contains("replace_node")
+                && full_encoded.contains("set_cell_background")
+                && full_encoded.contains("insert_image"),
+            "full legacy schema preserved for non-PromptManifest compatibility"
         );
         for (table, image) in [(true, false), (false, true)] {
             let grant = prompt_grant(

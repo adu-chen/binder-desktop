@@ -251,6 +251,17 @@ export interface AgentContextFactsV2 {
     beforeSummary?: string;
     afterSummary?: string;
   }[];
+  /** M3-WP3.2 加法事实：本会话最近 3 条已裁决 DiffCard 的精简品味回流摘要。 */
+  adjudicationFeedback?: AgentDiffFeedbackFactV2[];
+}
+
+export interface AgentDiffFeedbackFactV2 {
+  diffId: string;
+  relPath: string;
+  decision: "accepted" | "rejected";
+  locationLabel?: string;
+  beforeSummary?: string;
+  afterSummary?: string;
 }
 
 export interface AgentContextRequest {
@@ -307,6 +318,33 @@ function pendingPreviewFacts(
       ...(afterSummary ? { afterSummary } : {}),
     }];
   }).slice(0, 20);
+}
+
+/**
+ * M3-WP3.2：汇总本会话最近 3 条已裁决（accepted / rejected）DiffCard 的精简品味回流摘要，
+ * 仅传递短文本摘要，不复制文档正文、不跨会话泄漏。
+ */
+export function collectAdjudicationFeedbackFacts(sessionId: string): AgentDiffFeedbackFactV2[] {
+  const adjudicated = deStore.getSnapshot().diffs.filter(
+    (diff) =>
+      Boolean(diff.relPath) &&
+      diff.readonly !== true &&
+      diff.sessionId === sessionId &&
+      (diff.state === "accepted" || diff.state === "rejected"),
+  );
+  return adjudicated.slice(-3).map((diff) => {
+    const locationLabel = diff.locationLabel?.trim() || "";
+    const beforeSummary = summarizeDiffTextForAgent(diff.before);
+    const afterSummary = summarizeDiffTextForAgent(diff.after);
+    return {
+      diffId: diff.diffId,
+      relPath: diff.relPath!,
+      decision: diff.state as "accepted" | "rejected",
+      ...(locationLabel ? { locationLabel } : {}),
+      ...(beforeSummary ? { beforeSummary } : {}),
+      ...(afterSummary ? { afterSummary } : {}),
+    };
+  });
 }
 
 /**
@@ -409,6 +447,9 @@ export function collectAgentContextV2(
     }),
     proposalFacts: projection.proposalFacts,
     pendingPreviews: pendingPreviewFacts(sessionId, resources),
+    ...(collectAdjudicationFeedbackFacts(sessionId).length > 0
+      ? { adjudicationFeedback: collectAdjudicationFeedbackFacts(sessionId) }
+      : {}),
   };
   devTrace("AG_KNOWLEDGE", "DEBUG", "context.fe_collected", `collected openDocs=${resources.length} ready=${snapshots.length}`, {
     traceId: turnId,

@@ -1,0 +1,54 @@
+{
+  "id": "AG-OPT-M3-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类回复《yes》，正式确认 AG-OPT-M3-01 Scope Lock，进入 M3（KB FTS5 + 三源透明可控记忆）实施与回归。",
+  "issue_trace": ".governance/issues/AG-OPT-M3-01.md",
+  "scope_reason": "执行 Agent 优化 M3（WP3.1 本地 SQLite FTS5 双语知识库检索升级与事务同步删除；WP3.2 三源透明可控记忆装配：.binder/rules.md ≤400 tok + ast::supply ≤250 tok + DiffCard 裁决品味回流 ≤150 tok，总硬封顶 ≤800 tok 且严格 DATA-ONLY 围栏）。",
+  "allowed_files": [
+    ".governance/issues/AG-OPT-M3-01.md",
+    ".governance/scopes/AG-OPT-M3-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/db/mod.rs",
+    "src-tauri/src/kb/store.rs",
+    "src-tauri/src/kb/retrieve.rs",
+    "src-tauri/src/types/mod.rs",
+    "src-tauri/src/ag/mod.rs",
+    "src-tauri/src/ag/memory_assembly.rs",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/action_providers/mod.rs",
+    "src/services/agContextCollector.ts",
+    "src/services/agRuntime.test.ts",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "evals/binder-eval-32/**"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src-tauri/src/ag/token_meter.rs",
+    "src-tauri/src/de/routes.rs",
+    "src-tauri/src/workspace/operation.rs"
+  ],
+  "constraints": [
+    "严格遵守 BR-KB-DATA-002：纯本地 SQLite FTS5 + 纯 Rust 双语轻分词，零云端上行、零新增外部依赖",
+    "严格遵守 BR-KB-DATA-001/002：ingest 与 delete_entry 事务内原子同步写删 knowledge_entries_fts，删除即刻不可召回、跨 workspace 严格隔离、无匹配返回空集",
+    "严格遵守 BR-AST-DATA-002 / BR-AG-DATA-005：三源记忆（.binder/rules.md ≤400 + ast::supply ≤250 + DiffCard 回流 ≤150）总硬封顶 ≤800 tokens、强制 DATA-ONLY 围栏、全空时零注入、不破坏 L0/L1 KV-Cache",
+    "严格遵守 X-FORBID-004：.binder/rules.md 必须经 workspace::resolve_in_workspace 读取，拒绝路径与符号链接逃逸",
+    "严禁后台静默自动抽取偏好记忆；受控写入仅在用户明确指示时触发",
+    "严格遵守 test-governance.json 前端测试文件预算：不新增前端测试文件，仅在既有 src/services/agRuntime.test.ts 补充用例",
+    "复用 AG-OBS-M0..M4 既有脱敏标量遥测键（kbMode/kbHitCount/kbTopScoreBps/memoryRulesTokens/memoryAstTokens/memoryDiffFeedbackTokens）"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "m3-v3-t1 实测中 M3 目标题 E21（100/100，3 轮 / 4.6s）与 E22（95/100，memory/workspace_bundle 真实激活且零噪声）均达标，但 deepseek-flash 在非 M3 题 E01(55)/E07(64.09)/E18(53.33)/E24(65) 呈现模型随机波动（均 memBundle=false），已明确归入 M4（分场景提示词/Skill 精调与多模型横向标定 deepseek-v4-pro）集中收敛",
+    "范围外既有基线失败未触碰：src/services/agRuntime.test.ts:3793（WS_CREATE_BUNDLE_PROJECTION_FAILED_COMPENSATED vs PARTIAL_FAILED，AG-OPT-M3-01 新增的 collectAdjudicationFeedbackFacts 单测已通过）、前端 Vitest 既有 9 项 ED 失败、src-tauri/tests/core_chain.rs 缺失本地样本 pptx-preview-samples/商务汇报.pptx",
+    "真实 Tauri 桌面端人工系统验证未执行：.binder/rules.md 实时编辑生效、用户口头触发 ast.save_preference/ast.revoke_memory 及前端 DiffCard 接受/拒绝后下一轮品味回流体感"
+  ]
+}

@@ -7,8 +7,118 @@
 
 use crate::ipc::IpcError;
 use rusqlite::Connection;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+fn is_cjk_char(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xF900..=0xFAFF
+            | 0x20000..=0x2A6DF
+    )
+}
+
+/// 纯 Rust 零外部依赖双语轻分词器（M3-WP3.1 / BR-KB-DATA-002）：
+/// - 英文/数字按词边界小写保留完整 token（下划线连接串同时拆分词元）；
+/// - 连续 CJK 汉字生成 2-gram + 3-gram 切分序列（单字片段保留 1-gram），解决原生 unicode61 对中文词召回弱的问题。
+pub(crate) fn tokenize_bilingual_for_fts(text: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut ascii_buf = String::new();
+    let mut cjk_run: Vec<char> = Vec::new();
+
+    let flush_ascii = |buf: &mut String, out: &mut Vec<String>| {
+        if buf.is_empty() {
+            return;
+        }
+        let whole = std::mem::take(buf).to_ascii_lowercase();
+        if !whole.is_empty() {
+            out.push(whole.clone());
+            if whole.contains('_') {
+                for sub in whole.split('_').filter(|s| !s.is_empty()) {
+                    if sub != whole {
+                        out.push(sub.to_string());
+                    }
+                }
+            }
+        }
+    };
+
+    let flush_cjk = |run: &mut Vec<char>, out: &mut Vec<String>| {
+        if run.is_empty() {
+            return;
+        }
+        let len = run.len();
+        if len == 1 {
+            out.push(run[0].to_string());
+        } else {
+            for win in run.windows(2) {
+                let s: String = win.iter().collect();
+                out.push(s);
+            }
+            if len >= 3 {
+                for win in run.windows(3) {
+                    let s: String = win.iter().collect();
+                    out.push(s);
+                }
+            }
+        }
+        run.clear();
+    };
+
+    for ch in text.chars() {
+        if is_cjk_char(ch) {
+            flush_ascii(&mut ascii_buf, &mut tokens);
+            cjk_run.push(ch);
+        } else if ch.is_ascii_alphanumeric() || ch == '_' {
+            flush_cjk(&mut cjk_run, &mut tokens);
+            ascii_buf.push(ch);
+        } else {
+            flush_ascii(&mut ascii_buf, &mut tokens);
+            flush_cjk(&mut cjk_run, &mut tokens);
+        }
+    }
+    flush_ascii(&mut ascii_buf, &mut tokens);
+    flush_cjk(&mut cjk_run, &mut tokens);
+    tokens
+}
+
+pub(crate) fn build_fts_token_string(text: &str) -> String {
+    let mut seen = HashSet::new();
+    let mut ordered = Vec::new();
+    for tok in tokenize_bilingual_for_fts(text) {
+        if seen.insert(tok.clone()) {
+            ordered.push(tok);
+        }
+    }
+    ordered.join(" ")
+}
+
+pub(crate) fn upsert_fts_row(
+    conn: &Connection,
+    entry_id: &str,
+    workspace_id: &str,
+    source_ref: &str,
+    organization: Option<&str>,
+    content: &str,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM knowledge_entries_fts WHERE entry_id=?1 AND workspace_id=?2",
+        (entry_id, workspace_id),
+    )?;
+    let src_tokens = build_fts_token_string(source_ref);
+    let org_tokens = organization.map(build_fts_token_string).unwrap_or_default();
+    let content_tokens = build_fts_token_string(content);
+    conn.execute(
+        "INSERT INTO knowledge_entries_fts \
+         (entry_id, workspace_id, source_ref, organization, content_tokens) \
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        (entry_id, workspace_id, &src_tokens, &org_tokens, &content_tokens),
+    )?;
+    Ok(())
+}
 
 fn now_millis() -> i64 {
     SystemTime::now()
@@ -63,20 +173,41 @@ pub fn ingest(
     }
     let entry_id = gen_entry_id();
     let now = now_millis();
-    conn.execute(
-        "INSERT INTO knowledge_entries \
-         (entry_id, workspace_id, content, organization, source_ref, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-        (
-            &entry_id,
-            workspace_id,
-            content,
-            organization,
-            source_ref,
-            now,
-        ),
-    )
-    .map_err(|e| IpcError::new("KB_DB_ERROR", &format!("知识入库失败: {e}"), true, false))?;
+    conn.execute_batch("SAVEPOINT kb_ingest;")
+        .map_err(|e| IpcError::new("KB_DB_ERROR", &format!("知识入库开启事务失败: {e}"), true, false))?;
+    let write_res: rusqlite::Result<()> = (|| {
+        conn.execute(
+            "INSERT INTO knowledge_entries \
+             (entry_id, workspace_id, content, organization, source_ref, created_at, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+            (
+                &entry_id,
+                workspace_id,
+                content,
+                organization,
+                source_ref,
+                now,
+            ),
+        )?;
+        upsert_fts_row(conn, &entry_id, workspace_id, source_ref, organization, content)?;
+        Ok(())
+    })();
+    match write_res {
+        Ok(()) => {
+            conn.execute_batch("RELEASE SAVEPOINT kb_ingest;").map_err(|e| {
+                IpcError::new("KB_DB_ERROR", &format!("知识入库提交失败: {e}"), true, false)
+            })?;
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK TO SAVEPOINT kb_ingest; RELEASE SAVEPOINT kb_ingest;");
+            return Err(IpcError::new(
+                "KB_DB_ERROR",
+                &format!("知识入库失败: {e}"),
+                true,
+                false,
+            ));
+        }
+    }
     if crate::ag::dev_log::track_a_enabled() {
         crate::ag::dev_log::emit(
             "AG_KNOWLEDGE",
@@ -136,10 +267,28 @@ pub fn delete_entry(
     workspace_id: &str,
     entry_id: &str,
 ) -> rusqlite::Result<bool> {
-    let n = conn.execute(
-        "DELETE FROM knowledge_entries WHERE entry_id=?1 AND workspace_id=?2",
-        (entry_id, workspace_id),
-    )?;
+    conn.execute_batch("SAVEPOINT kb_delete;")?;
+    let res: rusqlite::Result<usize> = (|| {
+        let n = conn.execute(
+            "DELETE FROM knowledge_entries WHERE entry_id=?1 AND workspace_id=?2",
+            (entry_id, workspace_id),
+        )?;
+        conn.execute(
+            "DELETE FROM knowledge_entries_fts WHERE entry_id=?1 AND workspace_id=?2",
+            (entry_id, workspace_id),
+        )?;
+        Ok(n)
+    })();
+    let n = match res {
+        Ok(n) => {
+            conn.execute_batch("RELEASE SAVEPOINT kb_delete;")?;
+            n
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK TO SAVEPOINT kb_delete; RELEASE SAVEPOINT kb_delete;");
+            return Err(e);
+        }
+    };
     if n == 1 && crate::ag::dev_log::track_a_enabled() {
         crate::ag::dev_log::emit(
             "AG_KNOWLEDGE",

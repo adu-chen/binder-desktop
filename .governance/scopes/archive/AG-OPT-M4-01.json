@@ -1,0 +1,53 @@
+{
+  "id": "AG-OPT-M4-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类回复《yes》，正式确认 AG-OPT-M4-01 Scope Lock（解除 SC-01），已完成 WP4.1–WP4.4 代码与评测实施、全量单测与 Flash/Pro 双模型 22 题横向标定，满足 READY 退出门禁。",
+  "issue_trace": ".governance/issues/AG-OPT-M4-01.md",
+  "scope_reason": "执行 Agent 优化 M4：WP4.1 Eval 驱动的 propose_workbook_ops 传值人体工学修复与 E01/E07/E18/E24 分场景 Prompt/Skill 精调；WP4.2 评测盲区修复（verification.rs 补齐 XLSX 提案回收集、score_l3_judge.mjs 消除长文/长回复截断误判）与纯 Rust E28 晋级 T1；WP4.3 ModelCapacity 模型档位 Profile 参数外置化与 deepseek-flash vs deepseek-v4-pro 双模型横向标定；WP4.4 历史协议只读回放隔离与默认直连协议守卫。",
+  "allowed_files": [
+    ".governance/issues/AG-OPT-M4-01.md",
+    ".governance/scopes/AG-OPT-M4-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/turn_loop_provider.rs",
+    "src-tauri/src/ag/skill_registry.rs",
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/verification.rs",
+    "src-tauri/resources/prompts/craft/working_mindset.md",
+    "src-tauri/resources/prompts/craft/common.md",
+    "src-tauri/resources/prompts/format/xlsx.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "evals/binder-eval-32/**"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src-tauri/src/ag/token_meter.rs",
+    "src-tauri/src/de/routes.rs",
+    "src-tauri/src/workspace/operation.rs",
+    "src-tauri/tests/sm_broadcast.rs"
+  ],
+  "constraints": [
+    "严格遵守 X-FORBID-006 / BR-AG-DATA-017：propose_workbook_ops 传值归一化绝不绕过目标授权、可编辑清单校验、批次预算或隔离试算，严禁直写磁盘或修改只读原件",
+    "零 L1 工具膨胀：不新增任何 L1 工具，保持 sm_broadcast.rs 既有门禁（slim_tools=28, slim_tok=6417<=6500, total_red=62.1%>=45%）未修改 sm_broadcast.rs",
+    "评测诚信红线：未放松 cases.json 任何硬门禁（G1–G5）或 L2 断言；未为 T2 WebView 题目伪造 Mock，真实区分 T1(22题) 与 T2(10题+P01) 边界",
+    "未删除既有历史协议回放单测，新增默认直连协议锁定守卫单测",
+    "复用 AG-OBS-M0..M4 既有脱敏标量遥测，未回退工作区既有归档改动"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "10 个强依赖真实 WebView UiBridge 的 T2 用例（E11..E15, E19, E20, E27, E31, E32）及 P01 的 DOCX 正文回填需在真实 Tauri 桌面端人工或 WebView E2E 验证，本次无头 T1 实测覆盖纯 Rust 生产链路 22 题",
+    "本地网关当前配置了 deepseek/deepseek-flash（97.18/100）与 deepseek/deepseek-v4-pro（95.83/100）两档；如需扩展 Claude/GPT/Gemini 横向标定，需先在本地网关补齐对应供应商 API Key",
+    "双模型横向标定发现：deepseek-v4-pro 在 E18（85 分 / 6 轮，L2=50/50）与 E05（100 分 / 1 轮）规划收敛更优且总模型轮次更少（75 vs 86），但总耗时约 Flash 的 2.5 倍（812.1s vs 321.6s）、Prompt Cache 命中率 77.8% vs 93.5%，且在 E25（失效锚点自愈）出现 60 分重复试探（Flash 为 100 分），后续可按需对 Pro 档锚点漂移重试提示做定向观察",
+    "范围外既有基线失败未触碰：src-tauri/tests/core_chain.rs 缺失本地样本 pptx-preview-samples/商务汇报.pptx、src/services/agRuntime.test.ts:3793 及前端 Vitest 既有 9 项 ED 失败"
+  ]
+}

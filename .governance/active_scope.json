@@ -5,5 +5,5 @@
   "active_scope_file": null,
   "parallel_scope_ids": [],
   "archived_scopes_dir": ".governance/scopes/archive",
-  "note": "Scope Lock 指针：活跃 Scope 见 active_scope_file；历史工作包已拆分归档至 archived_scopes_dir。禁止再向本文件堆叠 *_work_package 旁路 key。"
+  "note": "Scope Lock 指针：空闲态（AG-OBS-M0-01..M4-01 与 AG-OPT-M1-01..M4-01 均已 READY 归档至 archived_scopes_dir）。"
 }

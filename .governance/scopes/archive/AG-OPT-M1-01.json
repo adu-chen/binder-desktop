@@ -1,0 +1,51 @@
+{
+  "id": "AG-OPT-M1-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类通过交互确认《确认 YES：将 AG-OPT-M1-01 登记为并行 Scope（与 AG-OBS-M2-01 隔离）并立即开始 M1 实施与回归》，裁决跨文档既有文件遵循 AGENT-ACTION-ENGINE-V2 经 DiffCard 审阅直接放行；2026-12-06 人类再次确认将 src-tauri/tests/sm_broadcast.rs 纳入 M1 范围，放宽 NFR-2 L1_SLIM_TOOL_BUDGET=26 并升级为总 Token 降幅 ≥45% 且绝对上限 ≤6,500 tok 后归档 READY。",
+  "issue_trace": ".governance/issues/AG-OPT-M1-01.md",
+  "scope_reason": "执行 Agent 优化 M1（WP1.1 切断空转 IntentResultV2 依赖与修复空工作区/微改注入不对称、WP1.2 L1 工具瘦身与 html_* 固定锁缓存及提权 web_search/kb_search、WP1.3 prompts.rs 安全红线单测解耦与 BINDER_PROMPT_DIR 热加载、WP1.4 补齐 format/xlsx.md 与 format/pptx.md 及极简宿主能力速查表）。",
+  "allowed_files": [
+    ".governance/issues/AG-OPT-M1-01.md",
+    ".governance/scopes/AG-OPT-M1-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/prompt_packs.rs",
+    "src-tauri/src/ag/prompts.rs",
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/resources/prompts/format/xlsx.md",
+    "src-tauri/resources/prompts/format/pptx.md",
+    "src-tauri/resources/prompts/craft_action_directory.md",
+    "src-tauri/tests/sm_broadcast.rs",
+    "evals/binder-eval-32/**"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src-tauri/src/ag/token_meter.rs",
+    "src-tauri/src/ag/compaction.rs",
+    "src-tauri/src/de/routes.rs",
+    "src-tauri/src/workspace/operation.rs"
+  ],
+  "constraints": [
+    "严禁新增任何关键词/正则语义预路由器（遵守 BR-AG-DATA-004）",
+    "保持 AG-OBS-M1-01 写入 prompt_runtime.rs / turn_prompt.rs 的观测探针与脱敏日志契约 100% 完整",
+    "保持 BATCH_TOOL_PROTOCOL / LEGACY_TOOL_PROTOCOL 既有回放与契约测试兼容",
+    "严禁修改并行活跃 Scope AG-OBS-M2-01 的任何文件"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "T1 评测夹具 src-tauri/src/ag/verification.rs:2945 对纯 .md 文件（block_id=None）未注入 ReferencePayload::Selection，导致 E06 未在 T1 实测中触发 directive/micro_selection（已由单测 m1_direct_protocol_hard_signals_fix_empty_ws_micro_edit_and_unresolved_noise 验证逻辑正确，纳入 M2 同步修复夹具）",
+    "m1-v1-t1 评测（92.89/100，L1=5,968 tok/轮）运行于恢复 edit_blocked 常驻（+~90 tok，sm_broadcast 实测 slim_tok=6,104 tok / total_red=63.3%）之前，未在恢复后重跑 21 题外网评测；M2 收官评测将统一覆盖",
+    "范围外既有基线失败未触碰：src-tauri/tests/core_chain.rs::pptx_review_rounds_and_restart_follow_workspace_lifecycle 依赖未入仓本地样本 pptx-preview-samples/商务汇报.pptx；前端 Vitest 既有 9 项 ED 失败（M1 零改动前端）；工作树含已归档 AG-OBS-M0..M4 未提交改动",
+    "T2 WebView 全栈评测（含 DOCX/HTML/PPTX 前端画布实测）留待 M4"
+  ]
+}

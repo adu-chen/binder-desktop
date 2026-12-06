@@ -447,6 +447,8 @@ pub fn production_tool_platform() -> &'static (ToolPlatformRegistry, ToolPipelin
             ("html_op_catalog", "查询独立单文件 HTML（HTML-UDE）原子算子目录（按域/关键词按需展开）"),
             ("html_inspect", "经 SYS-UI-BRIDGE 只读观测独立 HTML 大纲、Vault 折叠节点片段与运行态体检"),
             ("html_edit", "经 SYS-UI-BRIDGE 执行独立 HTML 原子编辑批次并生成 DE PendingDiff 与自检报告"),
+            ("load_skill", "按需加载声明式专业体裁规范与流程 SOP（尾追加不破 KV-Cache）"),
+            ("update_plan", "创建或更新结构化工作计划与跨文件共享口径 sharedFacts"),
         ];
         for &(name, description) in hosted_tools {
             registry

@@ -1841,7 +1841,7 @@ impl ActionProvider for LocalAssetsReadProvider {
                 ActionDomain::Asset,
                 ActionRuntime::BackendRust,
                 SideEffectTier::S0PureRead,
-                "只读列出当前工作区用户管理的本地项目记忆条目（不自动写入或注入）",
+                "只读列出当前工作区用户管理的本地项目记忆条目（不自动写入）",
                 &["memory", "ast", "项目记忆", "长期记忆", "查看记忆"],
                 json!({ "type": "object", "properties": {} }),
                 Some(json!({})),
@@ -1857,6 +1857,108 @@ impl ActionProvider for LocalAssetsReadProvider {
                 Ok(json!({
                     "count": entries.len(),
                     "entries": entries,
+                }))
+            }),
+        )?;
+
+        registry.register_s1(
+            make_spec(
+                "ast.save_preference",
+                ActionDomain::Asset,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S1ReversibleLocal,
+                "仅在用户明确要求“记住某条写作偏好/风格/设定”时，受控写入当前工作区项目记忆（严禁后台静默自动抽取）",
+                &["memory", "preference", "记住偏好", "保存写作习惯", "记录风格要求"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "enum": ["preference", "style", "fact", "session_context"],
+                            "description": "记忆类型：preference=写作偏好，style=风格/用词禁令，fact=核心设定，session_context=短期背景"
+                        },
+                        "content": { "type": "string", "minLength": 2, "maxLength": 400, "description": "用户明确要求记住的精炼规则或设定" }
+                    },
+                    "required": ["kind", "content"]
+                }),
+                Some(json!({ "kind": "style", "content": "全文禁用感叹号与空洞套话" })),
+                None,
+                5_000,
+            ),
+            Arc::new(|handle, params| {
+                let kind = params.get("kind").and_then(Value::as_str).unwrap_or("").trim();
+                let content = params.get("content").and_then(Value::as_str).unwrap_or("").trim();
+                if content.is_empty() || content.chars().count() > 400 {
+                    return Err(IpcError::new(
+                        "AST_INVALID_CONTENT",
+                        "偏好内容必须为 1..=400 字符的非空字符串",
+                        false,
+                        false,
+                    ));
+                }
+                let origin = format!("explicit-action:{}", handle.read().turn_id());
+                let ws_id = handle.read().workspace_id().to_string();
+                let entry_id = handle.read().query_db(|conn| {
+                    crate::ast::capture::capture_memory(
+                        conn,
+                        &ws_id,
+                        kind,
+                        content,
+                        &origin,
+                    )
+                })?;
+                Ok(json!({
+                    "ok": true,
+                    "entryId": entry_id,
+                    "kind": kind,
+                    "reversibleBy": "ast.revoke_memory",
+                }))
+            }),
+        )?;
+
+        registry.register_s1(
+            make_spec(
+                "ast.revoke_memory",
+                ActionDomain::Asset,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S1ReversibleLocal,
+                "按 entryId 撤销当前工作区中的一条项目记忆（撤销后即刻停止供给且不可复活）",
+                &["memory", "revoke", "忘掉偏好", "删除记忆", "撤销记忆"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "entryId": { "type": "string", "minLength": 1, "description": "从 ast.list_entries 获取的 entryId" }
+                    },
+                    "required": ["entryId"]
+                }),
+                Some(json!({ "entryId": "mem_123" })),
+                None,
+                5_000,
+            ),
+            Arc::new(|handle, params| {
+                let entry_id = params
+                    .get("entryId")
+                    .or_else(|| params.get("entry_id"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                if entry_id.is_empty() {
+                    return Err(IpcError::new(
+                        "AST_INVALID_ID",
+                        "缺少 entryId",
+                        false,
+                        false,
+                    ));
+                }
+                let revoked = handle.read().query_db(|conn| {
+                    crate::ast::capture::revoke_memory(conn, entry_id).map_err(|e| {
+                        IpcError::new("AST_DB_ERROR", &format!("撤销记忆失败: {e}"), true, false)
+                    })
+                })?;
+                Ok(json!({
+                    "ok": true,
+                    "entryId": entry_id,
+                    "revoked": revoked,
                 }))
             }),
         )?;

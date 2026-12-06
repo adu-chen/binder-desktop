@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { closeStore } from "../store/closeStore";
 import { modelKey, modelStore } from "../store/modelStore";
 import { devTrace, flushDevLogQueue, sanitizeFeMeta } from "./feDevLog";
+import { collectAdjudicationFeedbackFacts } from "./agContextCollector";
 import { expandHtmlEmbedHtmlAssetOps, expandHtmlEmbedImageOps } from "./uiAgentBridge";
 
 const tauriMock = vi.hoisted(() => {
@@ -4758,5 +4759,46 @@ describe("feDevLog 统一观测脱敏与汇流（AG-OBS-M2-01）", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+// covers: BR-AG-DATA-008
+describe("collectAdjudicationFeedbackFacts DiffCard 裁决品味回流（AG-OPT-M3-01）", () => {
+  it("仅汇总当前会话最近 3 条已裁决 accepted/rejected DiffCard 摘要并过滤 pending 与其他会话", () => {
+    deStore.reset();
+    const mk = (id: string, sessionId: string, state: "pending" | "accepted" | "rejected", before: string, after: string, readonly = false) => ({
+      diffId: id,
+      sessionId,
+      relPath: "docs/report.md",
+      title: `修改 ${id}`,
+      locationLabel: `第 ${id} 段`,
+      before,
+      after,
+      state,
+      readonly,
+      createdAt: 1,
+    });
+    for (const item of [
+      mk("d1", "sess-m3", "accepted", "旧1", "新1"),
+      mk("d2", "sess-m3", "rejected", "支撑增长", "全方位赋能"),
+      mk("d3", "sess-m3", "pending", "待定", "待定新"),
+      mk("d4", "other-sess", "rejected", "他会话", "他会话新"),
+      mk("d5", "sess-m3", "accepted", "旧5", "新5", true),
+      mk("d6", "sess-m3", "accepted", "旧6", "新6"),
+      mk("d7", "sess-m3", "rejected", "平实标题", "震撼标题！"),
+    ]) {
+      deStore.addDiff(item);
+    }
+
+    const feedback = collectAdjudicationFeedbackFacts("sess-m3");
+    expect(feedback.map((f) => [f.diffId, f.decision])).toEqual([
+      ["d2", "rejected"],
+      ["d6", "accepted"],
+      ["d7", "rejected"],
+    ]);
+    expect(feedback[0].beforeSummary).toContain("支撑增长");
+    expect(feedback[0].afterSummary).toContain("全方位赋能");
+    expect(feedback[2].locationLabel).toBe("第 d7 段");
+    deStore.reset();
   });
 });

@@ -20,6 +20,87 @@ pub const MAX_AGENT_XLSX_OPS_PER_BATCH: usize = 500;
 /// 单批代理工作簿提案展开后的最大单元格总数上限（含 `apply_style_range` 矩形展开）。
 pub const MAX_AGENT_XLSX_EXPANDED_CELLS_PER_BATCH: usize = 10_000;
 
+/// M4-WP4.1 · 归一化 `set_value` 的 `value` 字段：
+/// 保持原生 `{kind, value}` 完整兼容，同时接受自然 JSON 标量（string/number/bool/null）
+/// 与 `{type, value}` 常见别名，消除模型首轮因猜标签格式浪费多轮试错。
+fn normalize_xlsx_set_value_item(item: &serde_json::Value) -> serde_json::Value {
+    let Some(obj) = item.as_object() else {
+        return item.clone();
+    };
+    if obj.get("op").and_then(|v| v.as_str()) != Some("set_value") {
+        return item.clone();
+    }
+    let Some(val) = obj.get("value") else {
+        return item.clone();
+    };
+    let normalized_val = match val {
+        serde_json::Value::String(s) => serde_json::json!({ "kind": "text", "value": s }),
+        serde_json::Value::Number(n) => match n.as_f64().filter(|f| f.is_finite()) {
+            Some(f) => serde_json::json!({ "kind": "number", "value": f }),
+            None => return item.clone(),
+        },
+        serde_json::Value::Bool(b) => serde_json::json!({ "kind": "bool", "value": b }),
+        serde_json::Value::Null => serde_json::json!({ "kind": "empty" }),
+        serde_json::Value::Object(vobj) if !vobj.contains_key("kind") => {
+            let Some(ty) = vobj.get("type").and_then(|v| v.as_str()) else {
+                return item.clone();
+            };
+            let mapped_kind = match ty.trim().to_ascii_lowercase().as_str() {
+                "text" | "string" | "str" => "text",
+                "number" | "num" | "float" | "int" | "integer" => "number",
+                "bool" | "boolean" => "bool",
+                "empty" | "null" => "empty",
+                "error" => "error",
+                _ => return item.clone(),
+            };
+            if mapped_kind == "empty" {
+                serde_json::json!({ "kind": "empty" })
+            } else if let Some(inner) = vobj.get("value") {
+                serde_json::json!({ "kind": mapped_kind, "value": inner })
+            } else {
+                return item.clone();
+            }
+        }
+        _ => return item.clone(),
+    };
+    let mut cloned = obj.clone();
+    cloned.insert("value".to_string(), normalized_val);
+    serde_json::Value::Object(cloned)
+}
+
+/// M4-WP4.1 · 归一化 `stylePatch` 常见别名与裸 6 位十六进制色值：
+/// 将工具 Schema 文档中声明的 `color`/`fontName`/`align`/`verticalAlign` 无损映射到
+/// `XlsxStylePatch` 的规范字段（`textColor`/`fontFamily`/`hAlign`/`vAlign`），并补齐 `#RRGGBB`。
+fn normalize_style_patch_value(raw: serde_json::Value) -> serde_json::Value {
+    let serde_json::Value::Object(mut obj) = raw else {
+        return raw;
+    };
+    for (alias, canonical) in [
+        ("color", "textColor"),
+        ("fontName", "fontFamily"),
+        ("align", "hAlign"),
+        ("verticalAlign", "vAlign"),
+    ] {
+        if !obj.contains_key(canonical) {
+            if let Some(val) = obj.remove(alias) {
+                obj.insert(canonical.to_string(), val);
+            }
+        }
+    }
+    for color_key in ["textColor", "bgColor", "borderColor"] {
+        if let Some(serde_json::Value::String(hex)) = obj.get(color_key).cloned() {
+            let trimmed = hex.trim();
+            if trimmed.len() == 6 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+                obj.insert(
+                    color_key.to_string(),
+                    serde_json::Value::String(format!("#{}", trimmed.to_ascii_uppercase())),
+                );
+            }
+        }
+    }
+    serde_json::Value::Object(obj)
+}
+
 fn resolve_workspace_rel(ctx: &AgentReadContext, raw_path: &str) -> Result<String, IpcError> {
     let trimmed = raw_path.trim();
     if trimmed.is_empty() {
@@ -254,9 +335,16 @@ pub fn exec_propose_workbook_ops(
                     IpcError::new("AG_TOOL_ARG", "apply_style 缺少 stylePatch", false, false)
                 })?;
             let style_patch: crate::doc::xlsx_styles::XlsxStylePatch =
-                serde_json::from_value(style_patch_val).map_err(|e| {
-                    IpcError::new("AG_TOOL_ARG", &format!("stylePatch 解析失败: {e}"), false, false)
-                })?;
+                serde_json::from_value(normalize_style_patch_value(style_patch_val)).map_err(
+                    |e| {
+                        IpcError::new(
+                            "AG_TOOL_ARG",
+                            &format!("stylePatch 解析失败: {e}"),
+                            false,
+                            false,
+                        )
+                    },
+                )?;
             let si = crate::ed::xlsx_session::resolve_style_index_for_patch(
                 ctx.root(),
                 workspace_id,
@@ -349,9 +437,16 @@ pub fn exec_propose_workbook_ops(
                     )
                 })?;
             let style_patch: crate::doc::xlsx_styles::XlsxStylePatch =
-                serde_json::from_value(style_patch_val).map_err(|e| {
-                    IpcError::new("AG_TOOL_ARG", &format!("stylePatch 解析失败: {e}"), false, false)
-                })?;
+                serde_json::from_value(normalize_style_patch_value(style_patch_val)).map_err(
+                    |e| {
+                        IpcError::new(
+                            "AG_TOOL_ARG",
+                            &format!("stylePatch 解析失败: {e}"),
+                            false,
+                            false,
+                        )
+                    },
+                )?;
             for r in r0..=r1 {
                 for c in c0..=c1 {
                     let si = crate::ed::xlsx_session::resolve_style_index_for_patch(
@@ -374,7 +469,8 @@ pub fn exec_propose_workbook_ops(
                 }
             }
         } else {
-            let p: XlsxCellPatch = serde_json::from_value(item.clone()).map_err(|e| {
+            let normalized = normalize_xlsx_set_value_item(item);
+            let p: XlsxCellPatch = serde_json::from_value(normalized).map_err(|e| {
                 IpcError::new("AG_TOOL_ARG", &format!("工作簿操作载荷解析失败: {e}"), false, false)
             })?;
             patches.push(p);
@@ -394,12 +490,92 @@ pub fn exec_propose_workbook_ops(
     }
 
     let proposal = create_xlsx_proposal(ctx.root(), workspace_id, &rel, summary, patches)?;
-    Ok(serde_json::json!({
+    let host_diagnostics = inspect_xlsx_proposal_diagnostics(&proposal);
+    super::turn_proposal_projection::emit_host_diagnostics_telemetry(
+        "propose_workbook_ops",
+        &host_diagnostics,
+    );
+    let diag_hint = super::turn_proposal_projection::host_diagnostics_error_hint(&host_diagnostics);
+    let mut receipt = serde_json::json!({
         "status": "pending_proposal",
         "persisted": false,
         "proposal": proposal,
-    })
-    .to_string())
+        "hostDiagnostics": host_diagnostics,
+    });
+    if let Some(hint) = diag_hint {
+        receipt["diagnosticHint"] = serde_json::Value::String(hint);
+    }
+    Ok(receipt.to_string())
+}
+
+const EXCEL_FORMULA_ERROR_TOKENS: &[&str] = &[
+    "#REF!",
+    "#NAME?",
+    "#DIV/0!",
+    "#VALUE!",
+    "#N/A",
+    "#NUM!",
+    "#NULL!",
+    "#CALC!",
+    "#SPILL!",
+];
+
+/// M2-WP2.3 · 扫描工作簿隔离试算样本中的公式求值错误与循环引用，生成统一 `hostDiagnostics[]`。
+pub(crate) fn inspect_xlsx_proposal_diagnostics(
+    proposal: &crate::de::xlsx_diff::XlsxProposal,
+) -> Vec<super::turn_proposal_projection::HostDiagnosticV1> {
+    use super::turn_proposal_projection::HostDiagnosticV1;
+    use crate::doc::native_xlsx::{FormulaCacheState, XlsxCellValue};
+
+    let mut out = Vec::new();
+    for sample in &proposal.samples {
+        let loc = format!("{}!{}", proposal.sheet_name, sample.address);
+        match &sample.after_value {
+            XlsxCellValue::Error(err_code) => {
+                out.push(HostDiagnosticV1 {
+                    code: "XLSX_FORMULA_ERROR".to_string(),
+                    severity: "error",
+                    location: Some(loc),
+                    message: format!(
+                        "单元格公式{}求值返回错误 `{err_code}`，请修正引用或除零条件后重新提交",
+                        sample
+                            .after_formula
+                            .as_deref()
+                            .map(|f| format!(" `{f}` "))
+                            .unwrap_or_else(|| " ".to_string())
+                    ),
+                    auto_fixable: true,
+                });
+            }
+            XlsxCellValue::Text(t)
+                if EXCEL_FORMULA_ERROR_TOKENS
+                    .iter()
+                    .any(|tok| t.trim().eq_ignore_ascii_case(tok)) =>
+            {
+                out.push(HostDiagnosticV1 {
+                    code: "XLSX_FORMULA_ERROR".to_string(),
+                    severity: "error",
+                    location: Some(loc),
+                    message: format!("单元格结果为公式错误标记 `{}`，请修正后重新提交", t.trim()),
+                    auto_fixable: true,
+                });
+            }
+            _ if sample.after_cache_state == Some(FormulaCacheState::Error) => {
+                out.push(HostDiagnosticV1 {
+                    code: "XLSX_FORMULA_ERROR".to_string(),
+                    severity: "error",
+                    location: Some(loc),
+                    message: format!(
+                        "公式 `{}` 试算失败（存在语法错误或循环引用），请修正后重新提交",
+                        sample.after_formula.as_deref().unwrap_or("")
+                    ),
+                    auto_fixable: true,
+                });
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -577,6 +753,33 @@ mod tests {
             p1_json["proposal"]["samples"][0]["afterCacheState"],
             serde_json::to_value(FormulaCacheState::Verified).unwrap()
         );
+        assert_eq!(p1_json["hostDiagnostics"].as_array().unwrap().len(), 0);
+
+        // M2-WP2.3：写入除零错误公式 =1/0 时，回执 hostDiagnostics[] 必须自动捕获 XLSX_FORMULA_ERROR
+        let bad_formula_json: serde_json::Value = serde_json::from_str(
+            &exec_propose_workbook_ops(
+                &ctx,
+                &ws_id,
+                &auth,
+                &serde_json::json!({
+                    "path": "quote.draft.xlsx",
+                    "summary": "测试错误公式诊断",
+                    "operations": [
+                        { "sheetId": "1", "row": 7, "col": 3, "op": "set_formula", "formula": "=1/0" }
+                    ]
+                }),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let bad_diags = bad_formula_json["hostDiagnostics"].as_array().unwrap();
+        assert!(
+            bad_diags
+                .iter()
+                .any(|d| d["code"] == "XLSX_FORMULA_ERROR" && d["severity"] == "error"),
+            "除零公式必须在 hostDiagnostics 中报 error: {bad_formula_json}"
+        );
+        assert!(bad_formula_json["diagnosticHint"].is_string());
         let plan1_id = p1_json["proposal"]["planId"].as_str().unwrap().to_string();
         assert_eq!(
             sha256_hex(&std::fs::read(dir.join("quote.draft.xlsx")).unwrap()),
@@ -724,6 +927,100 @@ mod tests {
         assert_eq!(reloaded.overview.styles[si].bg_color.as_deref(), Some("#FF5500"));
 
         let _ = crate::ed::xlsx_session::close_session(&ws_id, "pixel.xlsx");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn propose_workbook_ops_accepts_primitive_and_type_alias_values_and_style_aliases() {
+        let dir = std::env::temp_dir().join(format!("binder_xlsx_ergo_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ws_id = format!("ws-{}", uuid::Uuid::new_v4());
+
+        let blank = create_blank_xlsx_bytes(Some("预算")).unwrap();
+        let orig_sha = sha256_hex(&blank);
+        std::fs::write(dir.join("budget.xlsx"), &blank).unwrap();
+        register_editable_xlsx(&dir, "budget.xlsx", "new", None, &orig_sha).unwrap();
+
+        let ctx = AgentReadContext::new(&dir, Vec::new()).unwrap();
+        let mut auth = HashSet::new();
+        auth.insert("budget.xlsx".to_string());
+
+        let resp_json: serde_json::Value = serde_json::from_str(
+            &exec_propose_workbook_ops(
+                &ctx,
+                &ws_id,
+                &auth,
+                &serde_json::json!({
+                    "relPath": "budget.xlsx",
+                    "summary": "测试原始标量、type别名与stylePatch别名兼容",
+                    "operations": [
+                        { "sheetId": "1", "row": 0, "col": 0, "op": "set_value", "value": "部门" },
+                        { "sheetId": "1", "row": 0, "col": 1, "op": "set_value", "value": { "type": "text", "value": "Q1" } },
+                        { "sheetId": "1", "row": 1, "col": 0, "op": "set_value", "value": { "kind": "text", "value": "研发" } },
+                        { "sheetId": "1", "row": 1, "col": 1, "op": "set_value", "value": 20 },
+                        { "sheetId": "1", "row": 1, "col": 2, "op": "set_value", "value": 22.5 },
+                        { "sheetId": "1", "row": 1, "col": 3, "op": "set_formula", "formula": "=SUM(B2:C2)" },
+                        { "sheetId": "1", "row": 2, "col": 0, "op": "set_value", "value": true },
+                        { "sheetId": "1", "row": 2, "col": 1, "op": "set_value", "value": null },
+                        {
+                            "sheetId": "1",
+                            "op": "apply_style_range",
+                            "startRow": 0,
+                            "endRow": 0,
+                            "startCol": 0,
+                            "endCol": 3,
+                            "stylePatch": {
+                                "bold": true,
+                                "color": "FFFFFF",
+                                "bgColor": "0F4761",
+                                "align": "center",
+                                "verticalAlign": "center",
+                                "fontName": "PingFang SC"
+                            }
+                        }
+                    ]
+                }),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(resp_json["status"], "pending_proposal");
+        assert_eq!(resp_json["persisted"], false);
+        assert_eq!(resp_json["hostDiagnostics"].as_array().unwrap().len(), 0);
+        let plan_id = resp_json["proposal"]["planId"].as_str().unwrap();
+
+        accept_xlsx_proposal(&dir, &ws_id, plan_id).unwrap();
+        save_session(&dir, &ws_id, "budget.xlsx", false).unwrap();
+
+        let reloaded = open_or_get_session(&dir, &ws_id, "budget.xlsx", true, false).unwrap();
+        let (rg, _) = read_range_with_session(&dir, &ws_id, "budget.xlsx", "1", 0, 2, 0, 3, 50).unwrap();
+        assert!(rg.cells.iter().any(|c| c.address == "A1" && c.value == XlsxCellValue::Text("部门".into())));
+        assert!(rg.cells.iter().any(|c| c.address == "B1" && c.value == XlsxCellValue::Text("Q1".into())));
+        assert!(rg.cells.iter().any(|c| c.address == "B2" && c.value == XlsxCellValue::Number(20.0)));
+        assert!(rg.cells.iter().any(|c| c.address == "D2" && c.value == XlsxCellValue::Number(42.5)));
+        assert!(rg.cells.iter().any(|c| c.address == "A3" && c.value == XlsxCellValue::Bool(true)));
+        let header_cell = rg.cells.iter().find(|c| c.address == "A1").unwrap();
+        let si = header_cell.style_index.unwrap() as usize;
+        assert_eq!(reloaded.overview.styles[si].text_color.as_deref(), Some("#FFFFFF"));
+        assert_eq!(reloaded.overview.styles[si].bg_color.as_deref(), Some("#0F4761"));
+        assert_eq!(reloaded.overview.styles[si].h_align.as_deref(), Some("center"));
+        assert_eq!(reloaded.overview.styles[si].v_align.as_deref(), Some("center"));
+        assert_eq!(reloaded.overview.styles[si].font_family.as_deref(), Some("PingFang SC"));
+
+        // 非法对象仍严格报错 AG_TOOL_ARG，不静默吞错
+        let bad = exec_propose_workbook_ops(
+            &ctx,
+            &ws_id,
+            &auth,
+            &serde_json::json!({
+                "relPath": "budget.xlsx",
+                "summary": "非法类型",
+                "operations": [{ "sheetId": "1", "row": 0, "col": 0, "op": "set_value", "value": { "unknown": 1 } }]
+            }),
+        );
+        assert_eq!(bad.unwrap_err().code, "AG_TOOL_ARG");
+
+        let _ = crate::ed::xlsx_session::close_session(&ws_id, "budget.xlsx");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

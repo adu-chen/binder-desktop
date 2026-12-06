@@ -550,9 +550,13 @@ async fn action_engine_v2_end_to_end_red_team_and_nfr_benchmarks() {
     );
 
     // NFR-2：L1 PromptManifest 常驻工具表预算。
-    // 历史预算为 15；DOCX UDE 三原语改为常驻后曾升至 18（2026-12-05 人类确认）；
-    // AG-WORKBOOK-TOOLCHAIN-02 新增 3 个常驻表格工具后升至 21（2026-12-05 人类确认：正式放宽到 21）。
-    const L1_SLIM_TOOL_BUDGET: usize = 21;
+    // 历史预算为 15；DOCX UDE 三原语改为常驻后升至 18（2026-12-05 人类确认）；
+    // AG-WORKBOOK-TOOLCHAIN-02 新增 3 个常驻表格工具后升至 21（2026-12-05 人类确认）；
+    // AG-OPT-M1-01 锁定 HTML UDE 三原语保 KV-Cache 并提权 web_search/kb_search 升至 26（2026-12-06）；
+    // AG-OPT-M2-01 新增一等原语 load_skill 与 update_plan（合计 ~250 tok），经 2026-12-06 人类确认：
+    // 工具数上限放宽至 28，同时维持“总 Token 降幅 ≥ 45% 且绝对上限 ≤ 6,500 tok”硬门禁。
+    const L1_SLIM_TOOL_BUDGET: usize = 28;
+    const L1_SLIM_TOKEN_CEILING: usize = 6_500;
     let (full_count, slim_count, full_tok, slim_tok, np_full_tok, np_slim_tok) =
         l1_prompt_manifest_token_budget_stats().unwrap();
     let total_reduction_pct =
@@ -564,12 +568,12 @@ async fn action_engine_v2_end_to_end_red_team_and_nfr_benchmarks() {
         "L1 常驻工具数应 ≤ {L1_SLIM_TOOL_BUDGET}（实际 full={full_count}, slim={slim_count}）"
     );
     assert!(
-        non_propose_reduction_pct >= 40.0,
-        "NFR-2a: 非 propose_edit 通用工具表 Token 降幅应 ≥ 40%（2026-12-05 人类确认与 L1=21 配套放宽；np_full={np_full_tok}, np_slim={np_slim_tok}, reduction={non_propose_reduction_pct:.1}%）"
+        total_reduction_pct >= 45.0,
+        "NFR-2a: 含 propose_edit 瘦身后的 L1 总 Token 降幅应 ≥ 45%（2026-12-06 人类确认；full={full_tok}, slim={slim_tok}, reduction={total_reduction_pct:.1}%）"
     );
     assert!(
-        total_reduction_pct >= 20.0,
-        "NFR-2b: 含 propose_edit 的 L1 总 Token 降幅应 ≥ 20%（full={full_tok}, slim={slim_tok}, reduction={total_reduction_pct:.1}%）"
+        slim_tok <= L1_SLIM_TOKEN_CEILING,
+        "NFR-2b: L1 常驻工具表估算总 Token 应 ≤ {L1_SLIM_TOKEN_CEILING}（实际 slim_tok={slim_tok}, full_tok={full_tok}）"
     );
     eprintln!(
         "[ACTION-ENGINE-V2 NFR] p99_discover_us={p99_us} full_tools={full_count} slim_tools={slim_count} full_tok={full_tok} slim_tok={slim_tok} total_red={total_reduction_pct:.1}% common_tok_red={non_propose_reduction_pct:.1}%"

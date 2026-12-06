@@ -257,12 +257,97 @@ fn append_digest_line(out: &mut String, msg: &serde_json::Value, per_msg_cap: us
     out.push_str(&format!("[{role}{tool_calls_hint}]\n{snippet}\n\n"));
 }
 
+/// L2 压缩后由 Rust 宿主确定性拼接的机器锚点元数据（永不交 LLM 转述，杜绝失忆与幻觉）。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PinnedAnchorRef {
+    pub rel_path: String,
+    pub block_id: String,
+    pub fingerprint: String,
+    pub session_version: u64,
+    pub label: String,
+}
+
+/// M2-WP2.4 · 压缩免疫的宿主权威状态快照（工作计划 + 有效块锚点 + 已加载 Skill ID）。
+#[derive(Debug, Clone, Default)]
+pub struct PinnedRuntimeState {
+    pub plan_compact_lines: Option<String>,
+    pub verified_anchors: Vec<PinnedAnchorRef>,
+    pub loaded_skill_ids: Vec<String>,
+}
+
+/// `[PINNED RUNTIME STATE]` 默认字符预算上限（约 400 tokens）。
+pub const PINNED_STATE_DEFAULT_MAX_CHARS: usize = 1_200;
+
+/// 确定性渲染 `[PINNED RUNTIME STATE — HOST AUTHORITATIVE]` 块；全空时返回 `None`。
+pub fn render_pinned_runtime_state(
+    pinned: &PinnedRuntimeState,
+    max_chars: usize,
+) -> Option<String> {
+    if pinned.plan_compact_lines.is_none()
+        && pinned.verified_anchors.is_empty()
+        && pinned.loaded_skill_ids.is_empty()
+    {
+        return None;
+    }
+    let mut sections = Vec::new();
+    sections.push("[PINNED RUNTIME STATE — HOST AUTHORITATIVE]".to_string());
+    if let Some(plan) = pinned
+        .plan_compact_lines
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        sections.push(plan.to_string());
+    }
+    if !pinned.verified_anchors.is_empty() {
+        let mut anchor_lines = vec!["verified_anchors (most recent):".to_string()];
+        for a in pinned.verified_anchors.iter().rev().take(10).rev() {
+            let fp_short: String = a.fingerprint.chars().take(12).collect();
+            let lbl: String = a.label.chars().take(28).collect();
+            anchor_lines.push(format!(
+                "  - {} | block_id={} | v={} | fp={} | {}",
+                a.rel_path, a.block_id, a.session_version, fp_short, lbl
+            ));
+        }
+        sections.push(anchor_lines.join("\n"));
+    }
+    if !pinned.loaded_skill_ids.is_empty() {
+        sections.push(format!(
+            "loaded_skills (active, no need to reload): {}",
+            pinned.loaded_skill_ids.join(", ")
+        ));
+    }
+    let mut rendered = sections.join("\n");
+    if max_chars > 0 && rendered.chars().count() > max_chars {
+        let truncated: String = rendered.chars().take(max_chars.saturating_sub(24)).collect();
+        rendered = format!("{truncated}\n...[pinned truncated]");
+    }
+    Some(rendered)
+}
+
 /// 将 LLM 生成的 6 段式摘要应用到当前模型视图（仅改写内存消息前缀，绝不修改数据库原始 UI 对话）。
 pub fn apply_compaction_summary(
     frozen_base: &mut Vec<serde_json::Value>,
     continuation: &mut Vec<serde_json::Value>,
     preserved_tail: Vec<serde_json::Value>,
     summary_text: &str,
+) {
+    apply_compaction_summary_with_pinned(
+        frozen_base,
+        continuation,
+        preserved_tail,
+        summary_text,
+        None,
+    );
+}
+
+/// M2-WP2.4 · 应用 L2 摘要并由宿主确定性拼接 `[PINNED RUNTIME STATE]`（绝不交 LLM 转述）。
+pub fn apply_compaction_summary_with_pinned(
+    frozen_base: &mut Vec<serde_json::Value>,
+    continuation: &mut Vec<serde_json::Value>,
+    preserved_tail: Vec<serde_json::Value>,
+    summary_text: &str,
+    pinned_state: Option<&PinnedRuntimeState>,
 ) {
     let system_prompt = frozen_base.first().cloned();
     // 保留本轮工具授权与输出协议（runtime_control），防止压缩后模型丢失能力边界与工具契约。
@@ -272,6 +357,26 @@ pub fn apply_compaction_summary(
         .filter(|m| m["layer"].as_str() == Some("runtime_control"))
         .cloned()
         .collect();
+    let pinned_block = pinned_state
+        .and_then(|p| render_pinned_runtime_state(p, PINNED_STATE_DEFAULT_MAX_CHARS));
+    let pinned_anchors_count = pinned_state.map_or(0, |p| p.verified_anchors.len().min(10));
+    let pinned_plan_attached = pinned_state.is_some_and(|p| p.plan_compact_lines.is_some());
+    let pinned_skill_count = pinned_state.map_or(0, |p| p.loaded_skill_ids.len());
+    let checkpoint_body = match &pinned_block {
+        Some(block) => format!(
+            "[CONVERSATION COMPACTION CHECKPOINT — DATA ONLY]\n\
+             较早多轮对话与工具交互已压缩为以下工作备忘录（完整原始记录仍保留在用户界面中）。\n\
+             请基于此备忘录、下方宿主权威运行态与后续最新消息继续执行，不要重复已完成的操作：\n\n{}\n\n{}",
+            summary_text.trim(),
+            block
+        ),
+        None => format!(
+            "[CONVERSATION COMPACTION CHECKPOINT — DATA ONLY]\n\
+             较早多轮对话与工具交互已压缩为以下工作备忘录（完整原始记录仍保留在用户界面中）。\n\
+             请基于此备忘录与后续最新消息继续执行，不要重复已完成的操作：\n\n{}",
+            summary_text.trim()
+        ),
+    };
     frozen_base.clear();
     if let Some(sys) = system_prompt {
         frozen_base.push(sys);
@@ -279,12 +384,7 @@ pub fn apply_compaction_summary(
     frozen_base.push(serde_json::json!({
         "role": "user",
         "layer": "compaction_checkpoint",
-        "content": format!(
-            "[CONVERSATION COMPACTION CHECKPOINT — DATA ONLY]\n\
-             较早多轮对话与工具交互已压缩为以下工作备忘录（完整原始记录仍保留在用户界面中）。\n\
-             请基于此备忘录与后续最新消息继续执行，不要重复已完成的操作：\n\n{}",
-            summary_text.trim()
-        ),
+        "content": checkpoint_body,
     }));
     frozen_base.extend(runtime_controls);
     let preserved_tail_count = preserved_tail.len();
@@ -298,12 +398,17 @@ pub fn apply_compaction_summary(
             None,
             None,
             "compaction.l2_completed",
-            &format!("summary_tok={summary_tokens} preserved_tail={preserved_tail_count}"),
+            &format!(
+                "summary_tok={summary_tokens} preserved_tail={preserved_tail_count} pinned_anchors={pinned_anchors_count} pinned_plan={pinned_plan_attached} pinned_skills={pinned_skill_count}"
+            ),
             None,
             Some(serde_json::json!({
                 "compactionLayer": "L2",
                 "summaryTokens": summary_tokens,
                 "preservedTailCount": preserved_tail_count,
+                "pinnedAnchorsCount": pinned_anchors_count,
+                "pinnedPlanAttached": pinned_plan_attached,
+                "pinnedSkillCount": pinned_skill_count,
                 "shrinkGuardPassed": true,
             })),
         );
@@ -538,5 +643,48 @@ mod tests {
         assert_eq!(base[1]["layer"], "compaction_checkpoint");
         assert_eq!(base[2]["layer"], "runtime_control");
         assert!(base[2]["content"].as_str().unwrap().contains("CAPABILITY_GRANT"));
+    }
+
+    // covers: BR-AG-DATA-002
+    #[test]
+    fn apply_compaction_summary_with_pinned_preserves_plan_anchors_and_loaded_skills() {
+        let mut base = vec![
+            serde_json::json!({"role": "system", "layer": "system", "content": "STATIC_SYS"}),
+            serde_json::json!({"role": "user", "layer": "session_history", "content": "old"}),
+            serde_json::json!({"role": "system", "layer": "runtime_control", "content": "CTRL"}),
+        ];
+        let mut cont = vec![serde_json::json!({"role": "assistant", "content": "step"})];
+        let pinned = PinnedRuntimeState {
+            plan_compact_lines: Some(
+                "plan(rev=2): 搭建4文件立项包 (2/4 done)\nsharedFacts:\n  * 总预算：78.50 万元"
+                    .to_string(),
+            ),
+            verified_anchors: vec![PinnedAnchorRef {
+                rel_path: "docs/report.md".to_string(),
+                block_id: "blk_sec_14".to_string(),
+                fingerprint: "abcdef1234567890".to_string(),
+                session_version: 5,
+                label: "第十四节 验收标准".to_string(),
+            }],
+            loaded_skill_ids: vec![
+                "sop/project-build".to_string(),
+                "domain/data-analysis-report".to_string(),
+            ],
+        };
+        apply_compaction_summary_with_pinned(
+            &mut base,
+            &mut cont,
+            vec![serde_json::json!({"role": "assistant", "content": "tail"})],
+            "6段式摘要内容",
+            Some(&pinned),
+        );
+        let cp = base[1]["content"].as_str().unwrap();
+        assert!(cp.contains("[PINNED RUNTIME STATE — HOST AUTHORITATIVE]"));
+        assert!(cp.contains("总预算：78.50 万元"));
+        assert!(cp.contains("blk_sec_14"));
+        assert!(cp.contains("v=5"));
+        assert!(cp.contains("abcdef123456"));
+        assert!(cp.contains("sop/project-build, domain/data-analysis-report"));
+        assert_eq!(base[2]["layer"], "runtime_control");
     }
 }
