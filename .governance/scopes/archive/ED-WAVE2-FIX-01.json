@@ -1,0 +1,31 @@
+{
+  "id": "ED-WAVE2-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "ARCHIVED",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类裁决确认按模块拆分治理。",
+  "issue_trace": ".governance/issues/ED-WAVE2-FIX-01.md",
+  "scope_reason": "Wave 2 ED 模块修复与治理对齐：F2 独立封面页默认开启首页不同（Pagination / pmToDocxPatch / docxUde adapters）；F5 新建表格单 ID 归一（blockId===tableId===b_tbl_*）与表格操作摘要；补齐新增导出函数 @GOV 与 docxUde.test.ts covers。",
+  "allowed_files": [
+    ".governance/issues/ED-WAVE2-FIX-01.md",
+    ".governance/scopes/ED-WAVE2-FIX-01.json",
+    "src/components/ed/extensions/Pagination.ts",
+    "src/components/ed/extensions/PaginationSuite.test.ts",
+    "src/docxEngine/pmToDocxPatch.ts",
+    "src/docxUde/adapters.ts",
+    "src/docxUde/blockAndObjectOps.ts",
+    "src/docxUde/docxUde.test.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [],
+  "_archived_at": "2026-12-06T21:04:26.590Z"
+}

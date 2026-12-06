@@ -1,0 +1,29 @@
+{
+  "id": "CORE-WAVE2-GOV-01",
+  "task_type": "GOVERNANCE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "ARCHIVED",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类裁决确认按模块拆分并执行 Wave 2 治理补全、ADUS 刷新与测试基线校准。",
+  "issue_trace": ".governance/issues/CORE-WAVE2-GOV-01.md",
+  "scope_reason": "Wave 2 CORE 治理与可观测性脚本对齐：dev_log.mjs 聚合去重与静默 catch 日志补齐、test_governance.test.mjs 四模块前端用例基线校准、A-CORE-C-R-01_ADUS.md 刷新与 active_scope 指针维护。",
+  "allowed_files": [
+    ".governance/issues/CORE-WAVE2-GOV-01.md",
+    ".governance/scopes/CORE-WAVE2-GOV-01.json",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "scripts/dev_log.mjs",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [],
+  "_archived_at": "2026-12-06T21:04:26.590Z"
+}

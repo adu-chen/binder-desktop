@@ -2,7 +2,7 @@
   "id": "DE-WAVE2-FIX-01",
   "task_type": "CODE_CHANGE",
   "governance_phase": "IMPLEMENTATION",
-  "status": "PATCHING",
+  "status": "ARCHIVED",
   "confirmation": "YES",
   "confirmation_basis": "2026-12-06 人类裁决确认按模块拆分并升格 DE 局部重叠保留（F1）至设计/接口/状态机文档。",
   "issue_trace": ".governance/issues/DE-WAVE2-FIX-01.md",
@@ -32,5 +32,6 @@
     "docs/00_core/A-CORE-C-P-01_APC.md"
   ],
   "stop_conditions": [],
-  "unresolved_items": []
+  "unresolved_items": [],
+  "_archived_at": "2026-12-06T21:04:26.590Z"
 }

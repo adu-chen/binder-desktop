@@ -2,7 +2,7 @@
   "id": "AG-WAVE2-FIX-01",
   "task_type": "CODE_CHANGE",
   "governance_phase": "IMPLEMENTATION",
-  "status": "PATCHING",
+  "status": "ARCHIVED",
   "confirmation": "YES",
   "confirmation_basis": "2026-12-06 人类裁决确认按模块拆分治理、取消 vision_tools.rs provider 硬编码、升格 SM-AG-05 并按顺序补全对齐。",
   "issue_trace": ".governance/issues/AG-WAVE2-FIX-01.md",
@@ -46,5 +46,6 @@
   "stop_conditions": [],
   "unresolved_items": [
     "Wave 2 真实 Tauri 桌面端《Q3 业务复盘汇报.docx》端到端集成验收待全量自动化门禁通过后共同执行"
-  ]
+  ],
+  "_archived_at": "2026-12-06T21:04:26.590Z"
 }
