@@ -54,7 +54,19 @@ REQ-SYS-001（L1）→ 本文（IPC 协议骨架 SSOT）→ REQ_MAP → RULE/CHA
 
 - command 名称按 `模块前缀.动作` 约定（如 `ws.read_file`、`de.accept_diff`），模块前缀取模块编码小写；
   具体名称由各模块 L2 声明并注册，本文只定约定与唯一性要求。
-- 每个 command 必须在后端注册表登记方可被前端调用；未注册即协议错误。
+- 每个 command 必须在后端注册表登记方可被前端调用；未注册即协议错误。前端统一经 `src/services/ipcClient.ts`（`callCommand`）投递 `dispatch` 信封，并在壳层统一订阅 `reauth_required` 通知。
+
+### §3.1 双轨 IPC 准入规则与直调 `#[tauri::command]` 登记清单（2026-12-06 锁定）
+
+为兼顾常规 RPC 的统一信封治理与流式/高频握手/安全鉴权的低开销与类型安全，跨进程入口实行**受控双轨制**（由 Rust 架构守卫测试 `direct_tauri_commands_match_reviewed_sys_allowlist` 硬锁定，禁止未经本节登记私增直调命令）：
+
+1. **常规业务 RPC（默认轨道）**：一律经 `dispatch` 统一信封 + `CommandRegistry` 路由（由 `dispatch_registry_and_route_table_are_bijective` 保证注册表与路由 100% 双向一致）。
+2. **受控直调 `#[tauri::command]`（例外轨道，仅限四类场景）**：
+   - **流式回合与辅助通道（Tauri `Channel<T>`）**：`ag_start_turn`、`ag_cancel_turn`、`ag::turn_control::ag_steer_turn`、`ag::turn_runtime::ag_supply_context`、`ag_ack_preview`、`ag_request_assist`、`ag_finish_assist`；
+   - **附件与模型能力探针**：`ag::attachments::ag_stage_attachment`、`ag::attachments::ag_unstage_attachment`、`ag::attachments::ag_read_attachment_preview`、`ag::attachments::ag_probe_model_capabilities`；
+   - **SYS 反向 UI 桥接 / 离屏宿主 / 运行时目录同步握手**：`ag_ui_tool_response`、`ag_offscreen_ready`、`sys_sync_ui_action_availability`、`sys_sync_ude_op_catalog`；
+   - **账号认证 / 订阅门控 / BYOK（安全隔离链路）**：`acct::commands::acct_{status,login,logout}`、`ent::commands::ent_{subscription_status,telemetry_get_opt_in,telemetry_set_opt_in,telemetry_emit}`、`byok_{upload,list_providers,delete_key,test_connection}`、`list_models`；
+   - **仅 `debug_assertions` 编译期验证与观测入口**：`ag::verification::ag_verify_{run,cancel}`、`ag::dev_log::ag_dev_log_{ingest,snapshot}`。
 
 **请求信封（语义字段，非最终序列化）**
 
@@ -114,7 +126,7 @@ A-SYS-I-P-03 的 BR-SYS-OBS-001（云调用错误形状）为其在认证/门禁
 
 ## §5 流式 / 事件回传逻辑契约（STATE）
 
-AI token 流、构建进度、diff 推送等以流式回传。本文锁定**逻辑契约**，物理传输延实现选型（SY-02）：
+AI token 流、构建进度、diff 推送等以流式或事件回传。**SY-02 物理传输选型已定型并收口（2026-12-06 回填）**：采用**三轨并行物理传输**——常规请求-响应走 `dispatch` 统一信封；高频流式数据（`AgTurnEvent` / 辅助续写流）走 Tauri 2 原生 `Channel<T>`；后端状态机权威态投影走 `sm:{machine_id}:state_changed` 事件（§5.1）；反向 UI 工具桥接走 `ag:ui_tool_request` 事件 + `ag_ui_tool_response` 回执（§5.2）。逻辑契约如下：
 
 - 流由一次 command 发起，所有分片以 `correlation_id` 关联到该发起调用。
 - 分片有序投递；存在**明确的完成事件**标识流正常结束（进入完成终态）。
@@ -175,9 +187,9 @@ rule_id: BR-SYS-STATE-003
 <!-- CHAIN
 chain_id: SYS-UI-BRIDGE
 主责模块: SYS
-status: planned
+status: active
 risk_tier: P1
-integration_test: deferred: agent-visual-workbench-slice-1
+integration_test: src-tauri/src/ipc/ui_bridge.rs::hub_cancel_turn_invalidates_pending_and_drops_late_response_with_zero_side_effect
 -->
 后端代理向前端发起的受控反向 UI 感知与视图命令桥接链：Rust AG 下行 `ag:ui_tool_request` → 前端 `UiAgentBridge` 白名单/交互锁校验与执行（L1 快照 / L2 布局探针 / L3 应用内局部视觉捕获 / 视图命令 / Spotlight）→ 上行 `ag_ui_tool_response` 回执 → Rust AG 按 `call_id` 核验回合活动态结算。
 
@@ -298,11 +310,9 @@ status: mapped
 
 ## §10 技术债务与盲区（诚实声明）
 
-- **流式物理传输机制未锁定**（SY-02，人类 2026-06-10 确认延期）：`Channel<T>` 与 `event` 总线的取舍
-  延编码实现期；本文逻辑契约对两种实现均成立，但实现期需补一份选型记录回填本文 §5。
-- 报文序列化格式与具体标量类型延实现期；本文以字段语义描述。
-- 各 command 的具体名称、参数与结果签名由各业务模块 L2 承接注册，本文仅定命名/注册约定与信封骨架。
-- 背压/流控（高频分片下的缓冲策略）随物理传输选型一并在实现期确定。
+- **流式物理传输机制（SY-02，2026-12-06 已收口）**：已定型为 `dispatch` 信封（常规 RPC）+ Tauri `Channel<T>`（流式数据）+ `sm:{machine_id}:state_changed` 事件（状态机投影）三轨并行，见 §3.1 与 §5。
+- 各 command 的具体名称、参数与结果签名由各业务模块 L2 承接注册，本文仅定命名/注册约定、双轨准入清单与信封骨架。
+- 高频分片背压/流控调优随 G5 性能预算标定进一步收口。
 
 ## §11 后续动作
 
@@ -323,3 +333,4 @@ status: mapped
 | 2026-08-05 | v1.2 | ED-FONT-LOCAL-LIBRARY-01：登记新 command `fonts.list_fonts`（ED 字体组本地字体库同步）——无参数、返回 `{ families: string[] }`（macOS CoreText 只读枚举字体族名）；遵循 §3 命名/注册约定与 §4 统一错误形状；只读系统能力，不触达 workspace。 |
 | 2026-11-27 | v1.3 | AGENT-VISUAL-WORKBENCH G2：新增 §5.2 反向 UI 桥接协议（`ag:ui_tool_request` + `ag.ui_tool_response`）、链路 `SYS-UI-BRIDGE`（planned）、规则 `BR-SYS-STATE-009` 与 `REQ-SYS-013` 映射。 |
 | 2026-11-28 | v1.4 | AGENT-ACTION-ENGINE-V2 G2：新增 §5.3 统一应用动作总线与 `sys_sync_ui_action_availability` 握手协议、链路 `SYS-ACTION-BUS`（active）、规则 `BR-SYS-VERIFY-003` 与 `REQ-SYS-014` 映射。 |
+| 2026-12-06 | v1.5 | SYS-UPG-01 协议真值收口：新增 §3.1 双轨 IPC 准入规则与全部直调 `#[tauri::command]` 登记清单（含 `sys_sync_ude_op_catalog` / `ag_offscreen_ready`）并由 Rust 守卫测试锁死；§5/§10 关闭 SY-02 物理传输选型债务；§5.2 `SYS-UI-BRIDGE` 链由 `planned` 转正为 `active` 并绑定真实集成测试。 |

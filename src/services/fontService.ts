@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { callCommand as callIpcCommand } from "./ipcClient";
 
 /**
  * 本地字体库只读枚举（ED-FONT-LOCAL-LIBRARY-01）。
@@ -6,21 +6,8 @@ import { invoke } from "@tauri-apps/api/core";
  * 失败/空回退由调用方（EditorToolbar）处理，不阻塞编辑。
  */
 
-interface CommandResponse<T> {
-  correlation_id: string;
-  result?: T;
-  error?: { code: string; message: string; retriable: boolean; reauth_required: boolean };
-}
-
-let seq = 0;
-async function callCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
-  const request = { command, correlation_id: `fonts-${Date.now()}-${(seq += 1)}`, params };
-  const response = await invoke<CommandResponse<T>>("dispatch", { request });
-  if (response.error) throw response.error;
-  if (response.result === undefined) {
-    throw { code: "IPC_EMPTY_RESULT", message: `${command} 无返回`, retriable: false, reauth_required: false };
-  }
-  return response.result;
+function callCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
+  return callIpcCommand<T>(command, params, "fonts");
 }
 
 /** module 级缓存：枚举一次，下拉重复打开不重复调用。 */

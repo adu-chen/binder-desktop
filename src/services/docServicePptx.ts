@@ -1,25 +1,12 @@
-import { invoke } from "@tauri-apps/api/core";
+import { callCommand as callIpcCommand } from "./ipcClient";
 
 /**
  * PPTX 编辑会话前端服务（SYS-I-P-06 §4 · 路线 A 纯 Rust DOC 增量引擎）。
  * 所有编辑操作经 Rust `doc.pptx_*` 统一执行器原子应用，前端仅持有投影与渲染视图。
  */
 
-interface CommandResponse<T> {
-  correlation_id: string;
-  result?: T;
-  error?: { code: string; message: string; retriable: boolean; reauth_required: boolean };
-}
-
-let seq = 0;
-async function callPptxCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
-  const request = { command, correlation_id: `pptx-${Date.now()}-${(seq += 1)}`, params };
-  const response = await invoke<CommandResponse<T>>("dispatch", { request });
-  if (response.error) throw response.error;
-  if (response.result === undefined) {
-    throw { code: "IPC_EMPTY_RESULT", message: `${command} 无返回`, retriable: false, reauth_required: false };
-  }
-  return response.result;
+function callPptxCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
+  return callIpcCommand<T>(command, params, "pptx");
 }
 
 export interface SlideObjectRef {

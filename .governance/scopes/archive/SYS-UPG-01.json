@@ -1,0 +1,63 @@
+{
+  "id": "SYS-UPG-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-06T19:06:30Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类明确指令《认可，t3里面再筛选一下，有价值的本轮一起做了。开始按顺序优化升级》。",
+  "issue_trace": ".governance/issues/SYS-UPG-01.md",
+  "scope_reason": "执行 SYS Phase A + T3 精选高 ROI 升级：统一前端 ipcClient、修复 MemoryPanel 与 SettingsPlaceholders X-SEQ-002 越层、迁移 9 个干净 Service、补齐 TS/Rust 架构守卫测试（含直调命令白名单与 X-FORBID-003 棘轮）、收口 binderEvents 归属并同步 A-SYS-I-P-02 / A-SYS-C-T-01 文档真值。",
+  "allowed_files": [
+    ".governance/issues/SYS-UPG-01.md",
+    ".governance/scopes/SYS-UPG-01.json",
+    ".governance/active_scope.json",
+    ".governance/test-governance.json",
+    "src/services/ipcClient.ts",
+    "src/services/astService.ts",
+    "src/services/entService.ts",
+    "src/components/ws/MemoryPanel.tsx",
+    "src/components/settings/SettingsPlaceholders.tsx",
+    "src/components/settings/SettingsModal.test.tsx",
+    "src/shell/App.tsx",
+    "src/services/wsService.ts",
+    "src/services/wsServiceBook.ts",
+    "src/services/workspaceService.ts",
+    "src/services/docService.ts",
+    "src/services/docServicePptx.ts",
+    "src/services/prvService.ts",
+    "src/services/fontService.ts",
+    "src/services/xlsxService.ts",
+    "src/services/tableData.ts",
+    "src/services/binderEvents.ts",
+    "src/services/systemRuntime.test.ts",
+    "src-tauri/src/ipc/system_tests.rs",
+    "docs/01_modules/SYS/A-SYS-I-P-02_IPC协议.md",
+    "docs/01_modules/SYS/A-SYS-C-T-01_系统总体架构.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src/services/uiAgentBridge.ts",
+    "src/services/closeService.ts",
+    "src/services/deService.ts",
+    "src/services/edService.ts",
+    "src/services/agContextCollector.ts",
+    "src-tauri/src/db/mod.rs"
+  ],
+  "constraints": [
+    "零破坏现有前端单测 invokeMock('dispatch', { request }) 契约",
+    "不触碰当前工作树中并行任务正在修改的脏文件",
+    "不突破 SYS 前端测试文件基线（3/3 -> 3）"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "Phase B（拆分 uiAgentBridge.ts 巨石、清理 src/types/* 2 处反向依赖、迁移剩余 4 个当前处于脏树态的 Service）待其他并行任务收口后单独立项",
+    "沙箱内无法绑定本地 TCP 端口导致 ent/ag 34 个 loopback HTTP 测试失败，且并行任务正在编辑 src/de/routes.rs；需在所有并行包合入后于宿主机跑一次完整 npm run test:full"
+  ]
+}

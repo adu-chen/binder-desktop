@@ -1,6 +1,15 @@
 // @vitest-environment jsdom
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import {
+  callCommand,
+  formatIpcError,
+  isIpcError,
+  isReauthRequiredError,
+  onIpcReauthRequired,
+} from "./ipcClient";
 import { listen } from "@tauri-apps/api/event";
 import { closeStore } from "../store/closeStore";
 import { deStore } from "../store/deStore";
@@ -1155,6 +1164,143 @@ describe("契约二：具身 L2 客观事实采集与 L3 单页裁剪闭环（F2
     } finally {
       paper.remove();
     }
+  });
+});
+
+// SYS-UPG-01: 统一前端 ipcClient 契约与静态架构守卫测试（BR-SYS-DATA-003 / BR-SYS-OBS-002 / X-SEQ-002 / X-FORBID-003）。
+describe("SYS-UPG-01: ipcClient 与前端架构红线守卫", () => {
+  const invokeMock = vi.mocked(invoke);
+
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  // covers: BR-SYS-DATA-003, BR-SYS-OBS-002
+  it("ipcClient 统一封装 dispatch 信封、规范化四字段错误并广播 reauth_required 钩子", async () => {
+    invokeMock.mockResolvedValueOnce({
+      correlation_id: "sys-1",
+      result: { ok: true, count: 3 },
+    });
+    const okRes = await callCommand<{ ok: boolean; count: number }>(
+      "ws.list_docs",
+      { includeHidden: false },
+      "sys",
+    );
+    expect(okRes).toEqual({ ok: true, count: 3 });
+    expect(invokeMock).toHaveBeenCalledWith("dispatch", {
+      request: expect.objectContaining({
+        command: "ws.list_docs",
+        params: { includeHidden: false },
+        correlation_id: expect.stringMatching(/^sys-\d+-\d+$/),
+      }),
+    });
+
+    // 空结果按统一错误形状抛出 IPC_EMPTY_RESULT
+    invokeMock.mockResolvedValueOnce({ correlation_id: "sys-2" });
+    await expect(callCommand("ws.active_workspace", {}, "sys")).rejects.toEqual({
+      code: "IPC_EMPTY_RESULT",
+      message: "ws.active_workspace 无返回",
+      retriable: false,
+      reauth_required: false,
+    });
+
+    // 后端返回 reauth_required=true 时自动通知全局钩子，且不吞原错
+    const seen: Array<{ code: string; cmd: string }> = [];
+    const unsubscribe = onIpcReauthRequired((err, cmd) => {
+      seen.push({ code: err.code, cmd });
+    });
+    try {
+      invokeMock.mockResolvedValueOnce({
+        correlation_id: "sys-3",
+        error: {
+          code: "AUTH_SESSION_EXPIRED",
+          message: "登录已失效",
+          retriable: false,
+          reauth_required: true,
+        },
+      });
+      let caught: unknown;
+      try {
+        await callCommand("ws.list_docs", {}, "sys");
+      } catch (e) {
+        caught = e;
+      }
+      expect(isIpcError(caught)).toBe(true);
+      expect(isReauthRequiredError(caught)).toBe(true);
+      expect(formatIpcError(caught)).toBe("[AUTH_SESSION_EXPIRED] 登录已失效");
+      expect(seen).toEqual([{ code: "AUTH_SESSION_EXPIRED", cmd: "ws.list_docs" }]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  // covers: BR-SYS-DATA-003
+  it("X-SEQ-002 守卫：UI 组件禁止直调 invoke('dispatch')，且直调 invoke 仅限受控调试白名单", () => {
+    const repoRoot = path.resolve(__dirname, "../..");
+    const componentsRoot = path.join(repoRoot, "src/components");
+    const walk = (dir: string): string[] => {
+      const files: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          files.push(...walk(full));
+        } else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.(ts|tsx)$/.test(entry.name)) {
+          files.push(full);
+        }
+      }
+      return files;
+    };
+
+    const allowedDirectComponentInvoke = new Set<string>([
+      "src/components/ag/AgentVerificationPanel.tsx",
+    ]);
+    const dispatchViolations: string[] = [];
+    const directViolations: string[] = [];
+
+    for (const absPath of walk(componentsRoot)) {
+      const rel = path.relative(repoRoot, absPath).split(path.sep).join("/");
+      const content = fs.readFileSync(absPath, "utf8");
+      if (/\binvoke\s*(?:<[^>]+>)?\s*\(\s*["']dispatch["']/.test(content)) {
+        dispatchViolations.push(rel);
+      }
+      if (/\binvoke\s*(?:<[^>]+>)?\s*\(/.test(content) && !allowedDirectComponentInvoke.has(rel)) {
+        directViolations.push(rel);
+      }
+    }
+
+    expect(dispatchViolations).toEqual([]);
+    expect(directViolations).toEqual([]);
+  });
+
+  // covers: BR-SYS-DATA-003
+  it("X-FORBID-003 前端类型层棘轮守卫：src/types 禁止新增对业务 store/services/components 的反向依赖", () => {
+    const repoRoot = path.resolve(__dirname, "../..");
+    const typesRoot = path.join(repoRoot, "src/types");
+    // Phase B 冻结历史债务清单（只减不增）：
+    const frozenLegacyReverseImports = new Set<string>([
+      "src/types/smEvents.ts -> ../store/deStore",
+      "src/types/smEvents.ts -> ../store/edStore",
+      "src/types/diffProjection.ts -> ../diffCore/types",
+    ]);
+    const forbiddenPrefix = /^\.\.\/(store|services|components|diffCore|docxEngine|docxUde|htmlUde|pptxEngine|xlsxEngine|sheet)\//;
+    const unexpected: string[] = [];
+
+    for (const entry of fs.readdirSync(typesRoot, { withFileTypes: true })) {
+      if (!entry.isFile() || !/\.(ts|tsx)$/.test(entry.name)) continue;
+      const absPath = path.join(typesRoot, entry.name);
+      const rel = path.relative(repoRoot, absPath).split(path.sep).join("/");
+      const content = fs.readFileSync(absPath, "utf8");
+      for (const match of content.matchAll(/from\s+["']([^"']+)["']/g)) {
+        const spec = match[1];
+        if (!forbiddenPrefix.test(spec)) continue;
+        const edge = `${rel} -> ${spec}`;
+        if (!frozenLegacyReverseImports.has(edge)) {
+          unexpected.push(edge);
+        }
+      }
+    }
+
+    expect(unexpected).toEqual([]);
   });
 });
 }

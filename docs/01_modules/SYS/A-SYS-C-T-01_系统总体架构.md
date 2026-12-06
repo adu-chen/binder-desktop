@@ -43,7 +43,7 @@
 ## §3 模块编码注册（MODULE SSOT）
 
 > 编码值锚定 APC §4.1（人类已确认）。云端 AUTH/GW/LIC 属独立 APC，不在本客户端模块注册表
-> （APC §4.2/§12），仅经 A-SYS-I-P-03 契约约束。
+> （APC §4.2/§12），仅经 A-SYS-I-P-03 契约约束。`WEB`（门户与分发面，`site/`）属非桌面运行时分发模块，不进入 `src/` / `src-tauri/src/` @GOV 扫描，经 `.governance/test-governance.json` 与站点契约测试独立治理（APC §4.1 v1.11）。
 
 <!-- MODULE
 module_code: CORE
@@ -63,7 +63,7 @@ description: workspace 生命周期、文件 I/O、缓存、pending_diffs 持久
 <!-- MODULE
 module_code: ED
 module_name: 编辑器
-description: 编辑器运行时（TipTap，md/docx 富文本编辑）
+description: 编辑器运行时（TipTap 富文本与 BDocx/HTML-UDE 编辑、PPTX 页面对象编辑、标准 XLSX 副本会话编辑）
 -->
 <!-- MODULE
 module_code: DE
@@ -88,7 +88,7 @@ description: 原生 OOXML 文档解析、生成、块级写回与受控文本格
 <!-- MODULE
 module_code: PRV
 module_name: 预览输出
-description: Excel/PPT 预览、音视频预览与打印/导出（不含 Excel/PPT 编辑）
+description: 原生 .docx/PPTX 与 Excel/PDF/音视频只读预览（零 LibreOffice）+ 打印与纯 Rust 导出
 -->
 <!-- MODULE
 module_code: REF
@@ -208,3 +208,4 @@ status: mapped
 | 2026-06-10 | v1.0 | 初版（SYS G2）：分层架构；注册 15 客户端模块编码（MODULE SSOT，承接 REQ-SYS-004）；模块依赖图（无环、SYS 底座）；跨模块结构约束 X-SEQ-002/X-FORBID-003；REQ_MAP；测试验收与债务盲区 |
 | 2026-07-04 | v1.1 | 术语沿革回写（人类裁决）：MODULE 注册块更名——DE=Diff Edit（旧称对话编辑退役）、AG=代理（Agent）、CBT=构建（Build）；AG/CBT description 按代理编辑双模式与构建移交语义更新（module_code 均不变，ADUS 经 generate 刷新） |
 | 2026-11-09 | v1.2 | DOCX-NATIVE-ALIGNMENT-01：同步 §3 DOC `MODULE` 注册块 description 为「原生 OOXML 文档解析、生成、块级写回与受控文本格式转换」，去除 Pandoc 残留描述（module_code 不变，ADUS 经 generate 刷新）。 |
+| 2026-12-06 | v1.3 | SYS-UPG-01：同步 §3 `ED` / `PRV` `MODULE` 注册块 description 与 APC §4.1 对齐，并补充 `WEB` 非运行时分发面边界说明（全部既有 module_code 保持不变）。 |

@@ -3,7 +3,9 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useWorkspaceShell } from "../store/workspaceShell";
 import { restoreActiveWorkspace } from "../services/workspaceService";
+import { onIpcReauthRequired } from "../services/ipcClient";
 import { requestClose } from "../services/closeService";
+import { acctStore } from "../store/acctStore";
 import { closeStore } from "../store/closeStore";
 import { setThemePreference } from "../store/themeStore";
 import { CloseConfirmDialog } from "../components/shell/CloseConfirmDialog";
@@ -62,6 +64,9 @@ export function App() {
 
   useEffect(() => {
     void restoreActiveWorkspace();
+    return onIpcReauthRequired(() => {
+      acctStore.markReauthRequired();
+    });
   }, []);
 
   useEffect(() => {

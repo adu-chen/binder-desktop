@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { callCommand as callIpcCommand, type IpcError } from "./ipcClient";
 import { open } from "@tauri-apps/plugin-dialog";
 import { workspaceShell, type WorkspaceRefView } from "../store/workspaceShell";
 import { wsStore } from "../store/wsStore";
@@ -157,52 +157,18 @@ async function hydrateEditorState(): Promise<void> {
  * PI-FE-00：经统一 dispatch 入口投递信封，后端 CommandRegistry 校验后路由（BR-SYS-DATA-003）。
  */
 
-/** CommandRequest 信封（A-SYS-I-P-02 §3，与后端 ipc::CommandRequest 对齐）。 */
-interface CommandRequest {
-  command: string;
-  correlation_id: string;
-  params: Record<string, unknown>;
-}
-
-/** 统一错误形状（BR-SYS-OBS-002，与后端 ipc::IpcError 对齐）。 */
-interface IpcError {
-  code: string;
-  message: string;
-  retriable: boolean;
-  reauth_required: boolean;
-}
-
-/** 响应信封：result 与 error 互斥。 */
-interface CommandResponse<T> {
-  correlation_id: string;
-  result?: T;
-  error?: IpcError;
-}
-
 interface WorkspaceRefDto {
   workspace_id: string;
   root_path: string;
   is_active: boolean;
 }
 
-let correlationCounter = 0;
-function nextCorrelationId(): string {
-  correlationCounter += 1;
-  return `fe-${Date.now()}-${correlationCounter}`;
-}
-
 /**
- * 经统一 dispatch 入口调用一个逻辑 command；result/error 互斥，error 抛出统一错误形状。
+ * 经统一 ipcClient → dispatch 入口调用一个逻辑 command；result/error 互斥，error 抛出统一错误形状。
  * 这是前端触达后端的唯一通道（X-SEQ-002），各 ws.* / ag.* 调用复用本函数。
  */
-async function callCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
-  const request: CommandRequest = { command, correlation_id: nextCorrelationId(), params };
-  const response = await invoke<CommandResponse<T>>("dispatch", { request });
-  if (response.error) throw response.error;
-  if (response.result === undefined) {
-    throw { code: "IPC_EMPTY_RESULT", message: `${command} 无返回`, retriable: false, reauth_required: false } satisfies IpcError;
-  }
-  return response.result;
+function callCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
+  return callIpcCommand<T>(command, params, "fe");
 }
 
 /**

@@ -207,6 +207,7 @@
         "src/components/shell/**",
         "src/components/brand/**",
         "src/services/closeService*",
+        "src/services/ipcClient*",
         "src/services/smListeners*",
         "src/services/uiAgentBridge*",
         "src/services/uiSnapshot*",
@@ -477,6 +478,7 @@
       "code": "AST",
       "risk": "high",
       "source_globs": [
+        "src/services/astService*",
         "src-tauri/src/ast/**",
         "docs/01_modules/AST/**"
       ],

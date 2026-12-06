@@ -1,20 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { listMemoryEntries, type MemoryEntryDto } from "../../services/astService";
 import { makeMemoryReference, requestReferenceInsert } from "../../services/referencePayload";
-
-interface MemoryEntryDto {
-  entryId: string;
-  memoryKind: string;
-  content: string;
-  status: string;
-  originTurn: string;
-}
-
-interface DispatchEnvelope<T> {
-  correlation_id: string;
-  result?: T;
-  error?: { code: string; message: string };
-}
 
 /**
  * 记忆库面板（BR-SYS-DATA-007 / TERM-AST-002 · PI-AST-*）：
@@ -29,14 +15,8 @@ export function MemoryPanel() {
   const load = useCallback(async () => {
     setStatus("loading");
     try {
-      const request = {
-        command: "ast.list_entries",
-        correlation_id: `ast-${Date.now()}`,
-        params: {},
-      };
-      const res = await invoke<DispatchEnvelope<MemoryEntryDto[]>>("dispatch", { request });
-      if (res?.error) throw res.error;
-      setEntries(res?.result ?? []);
+      const result = await listMemoryEntries();
+      setEntries(result ?? []);
       setStatus("ready");
     } catch {
       setStatus("error");

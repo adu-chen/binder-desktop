@@ -22,3 +22,13 @@ export interface SubscriptionSnapshot {
 export async function entSubscriptionStatus(): Promise<SubscriptionSnapshot> {
   return invoke<SubscriptionSnapshot>("ent_subscription_status");
 }
+
+/** 读取遥测隐私开关（Strict Opt-in，ent_telemetry_get_opt_in）。 */
+export async function entTelemetryGetOptIn(): Promise<boolean> {
+  return invoke<boolean>("ent_telemetry_get_opt_in");
+}
+
+/** 更新遥测隐私开关（ent_telemetry_set_opt_in）。 */
+export async function entTelemetrySetOptIn(enabled: boolean): Promise<boolean> {
+  return invoke<boolean>("ent_telemetry_set_opt_in", { enabled });
+}

@@ -1,26 +1,14 @@
 import { defaultTreeAdapter, parse, type DefaultTreeAdapterTypes } from "parse5";
-import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { callCommand as callIpcCommand } from "./ipcClient";
 
 /**
  * PRV Service（X-SEQ-002）：只读预览经 prv.media_src 直出或 prv.preview 触达原生资产预览。
  * 前端原生引擎呈现（DocxPreview/PptxPreview/TablePreview），只读无编辑（PRV 硬边界，A-PRV-M-T-01）。
  */
 
-interface CommandResponse<T> {
-  correlation_id: string;
-  result?: T;
-  error?: { code: string; message: string; retriable: boolean; reauth_required: boolean };
-}
-
-let seq = 0;
-async function callCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
-  const request = { command, correlation_id: `prv-${Date.now()}-${(seq += 1)}`, params };
-  const response = await invoke<CommandResponse<T>>("dispatch", { request });
-  if (response.error) throw response.error;
-  if (response.result === undefined) {
-    throw { code: "IPC_EMPTY_RESULT", message: `${command} 无返回`, retriable: false, reauth_required: false };
-  }
-  return response.result;
+function callCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
+  return callIpcCommand<T>(command, params, "prv");
 }
 
 /** 预览文档 → PDF asset URL（后端缓存落盘 + asset 授权，前端 convertFileSrc 生成 URL 交 iframe 加载）。 */

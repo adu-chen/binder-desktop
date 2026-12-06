@@ -1,13 +1,13 @@
 /**
  * @GOV
- * codes:    BR-ED-DATA-003-DATA-ED-ED-EDIT-318
+ * codes:    BR-SYS-DATA-003-DATA-SYS-IPC-CALL-007
  * type:     DATA
- * chain:    ED-EDIT
- * rules:    BR-ED-DATA-003
+ * chain:    IPC-CALL
+ * rules:    BR-SYS-DATA-003
  * boundary: in=TypedBinderEventNameAndDetail | out=DispatchedCustomEventOrUnsubscribeCallback | does_not=mutate_store_or_write_disk
  */
 /**
- * 集中强类型前端跨组件事件总线（替代散落的无类型 `window.dispatchEvent(new CustomEvent("binder:..."))`）。
+ * SYS 集中强类型前端跨组件事件总线（替代散落的无类型 `window.dispatchEvent(new CustomEvent("binder:..."))`）。
  */
 
 export interface BinderEventMap {
@@ -15,9 +15,15 @@ export interface BinderEventMap {
   "binder:comments-updated": { path?: string };
   "binder:side-panel-tab": { tab: "files" | "pages" | "outline" };
   "binder:doc-saved": { path: string };
+  "binder:doc-restored": { path: string };
   "binder:diff-settled": { diffId?: string };
   "binder:timeline-changed": { path?: string };
   "binder:open-settings": { tab: "account" | "billing" | "models" };
+  "binder:select-all": undefined;
+  "binder:xlsx-proposals-changed": { path: string };
+  "binder:xlsx-jump-ref": { sheetName: string; rangeA1: string };
+  "binder:chart-quick-action": Record<string, unknown>;
+  "binder:pptx-open-ai-outline": Record<string, unknown>;
 }
 
 export type BinderEventName = keyof BinderEventMap;

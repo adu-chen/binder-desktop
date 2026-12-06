@@ -1,25 +1,13 @@
-import { invoke } from "@tauri-apps/api/core";
+import { emitBinderEvent } from "./binderEvents";
+import { callCommand as callIpcCommand } from "./ipcClient";
 
 /**
  * 标准 XLSX 工作簿前端 IPC 服务（ED-EDIT / DE-DIFF / WS-MANAGE · BR-ED-DATA-011 / BR-WS-DATA-004 / BR-DE-DATA-004）。
  * 所有读写、事务提交、撤销/重做、Diff 提案裁决与原子保存均经统一 `dispatch` 路由到 Rust 后端唯一权威会话。
  */
 
-interface CommandResponse<T> {
-  correlation_id: string;
-  result?: T;
-  error?: { code: string; message: string; retriable: boolean; reauth_required: boolean };
-}
-
-let seq = 0;
-async function callCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
-  const request = { command, correlation_id: `xlsx-${Date.now()}-${(seq += 1)}`, params };
-  const response = await invoke<CommandResponse<T>>("dispatch", { request });
-  if (response.error) throw response.error;
-  if (response.result === undefined) {
-    throw { code: "IPC_EMPTY_RESULT", message: `${command} 无返回`, retriable: false, reauth_required: false };
-  }
-  return response.result;
+function callCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
+  return callIpcCommand<T>(command, params, "xlsx");
 }
 
 export type XlsxCellValue =
@@ -278,9 +266,7 @@ export async function createBlankXlsx(relPath: string, sheetName?: string): Prom
     relPath,
     ...(sheetName ? { sheetName } : {}),
   });
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("binder:timeline-changed", { detail: { path: res.relPath } }));
-  }
+  emitBinderEvent("binder:timeline-changed", { path: res.relPath });
   return res;
 }
 
@@ -300,9 +286,7 @@ export async function createXlsxCopy(
     sourceRelPath,
     ...(targetRelPath ? { targetRelPath } : {}),
   });
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("binder:timeline-changed", { detail: { path: res.relPath } }));
-  }
+  emitBinderEvent("binder:timeline-changed", { path: res.relPath });
   return res;
 }
 

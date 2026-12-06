@@ -12,7 +12,11 @@ vi.mock("../../services/acctService", () => ({
   acctLogin: vi.fn(),
   acctLogout: vi.fn(),
 }));
-vi.mock("../../services/entService", () => ({ entSubscriptionStatus: vi.fn() }));
+vi.mock("../../services/entService", () => ({
+  entSubscriptionStatus: vi.fn(),
+  entTelemetryGetOptIn: vi.fn().mockResolvedValue(false),
+  entTelemetrySetOptIn: vi.fn().mockResolvedValue(false),
+}));
 vi.mock("../../services/prvService", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../services/prvService")>();
   return { ...actual, openExternalUrl: vi.fn() };

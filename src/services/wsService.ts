@@ -1,18 +1,11 @@
 import { emitBinderEvent } from "./binderEvents";
-import { invoke } from "@tauri-apps/api/core";
+import { callCommand as callIpcCommand } from "./ipcClient";
 import { wsStore, type DocRefView } from "../store/wsStore";
 
 /**
  * WS 模块 Service 层（X-SEQ-002）：文件树等 WS command 经此触达后端。
- * 经统一 dispatch 信封（A-SYS-I-P-02）调用，result/error 互斥（BR-SYS-OBS-002）。
- * 注：dispatch 信封逻辑与 workspaceService 同构；后续可抽公共 ipc 客户端（范围外，记为债务）。
+ * 经统一 ipcClient → dispatch 信封（A-SYS-I-P-02）调用，result/error 互斥（BR-SYS-OBS-002）。
  */
-
-interface CommandResponse<T> {
-  correlation_id: string;
-  result?: T;
-  error?: { code: string; message: string; retriable: boolean; reauth_required: boolean };
-}
 
 interface FsEntryDto {
   rel_path: string;
@@ -22,15 +15,8 @@ interface FsEntryDto {
   is_editable_xlsx?: boolean;
 }
 
-let seq = 0;
-async function callCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
-  const request = { command, correlation_id: `ws-${Date.now()}-${(seq += 1)}`, params };
-  const response = await invoke<CommandResponse<T>>("dispatch", { request });
-  if (response.error) throw response.error;
-  if (response.result === undefined) {
-    throw { code: "IPC_EMPTY_RESULT", message: `${command} 无返回`, retriable: false, reauth_required: false };
-  }
-  return response.result;
+function callCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
+  return callIpcCommand<T>(command, params, "ws");
 }
 
 export interface DocReadDto {

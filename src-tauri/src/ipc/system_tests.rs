@@ -695,4 +695,279 @@ mod edit_persistence_system_tests {
         drop(app);
         let _ = std::fs::remove_dir_all(root);
     }
+
+    // covers: BR-SYS-DATA-003
+    // SYS-UPG-01 架构守卫 1：build_registry() 与 dispatch()/route_edit_persistence_command() 必须 100% 双向对齐，无重复注册、无孤立注册、无未注册路由。
+    #[test]
+    fn dispatch_registry_and_route_table_are_bijective() {
+        use std::collections::BTreeSet;
+
+        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let lib_src =
+            std::fs::read_to_string(manifest_dir.join("src/lib.rs")).expect("读取 src/lib.rs 失败");
+
+        let reg_start = lib_src
+            .find("fn build_registry()")
+            .expect("缺少 build_registry");
+        let route_edit_start = lib_src
+            .find("fn route_edit_persistence_command")
+            .expect("缺少 route_edit_persistence_command");
+        let dispatch_start = lib_src.find("fn dispatch(").expect("缺少 dispatch");
+        let dispatch_end = lib_src
+            .find("fn clamp_initial_window_width")
+            .expect("缺少 clamp_initial_window_width");
+
+        let reg_block = &lib_src[reg_start..route_edit_start];
+        let route_block = &lib_src[route_edit_start..dispatch_end];
+        assert!(dispatch_start > route_edit_start);
+
+        let mut registered_vec = Vec::new();
+        for line in reg_block.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("reg.register(\"") {
+                if let Some(end) = rest.find('"') {
+                    registered_vec.push(rest[..end].to_string());
+                }
+            }
+        }
+        let registered: BTreeSet<String> = registered_vec.iter().cloned().collect();
+        assert_eq!(
+            registered_vec.len(),
+            registered.len(),
+            "build_registry() 存在重复注册的 command"
+        );
+        assert!(
+            !registered.is_empty(),
+            "build_registry() 不应为空"
+        );
+
+        let mut routed = BTreeSet::new();
+        for line in route_block.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("//") {
+                continue;
+            }
+            // 只抽取 match 分支模式（`=>` 左侧）中的 `"prefix.action"` 命令字面量。
+            let lhs = match trimmed.split_once("=>") {
+                Some((left, _)) => left,
+                None => continue,
+            };
+            let bytes = lhs.as_bytes();
+            let mut i = 0;
+            while i < bytes.len() {
+                if bytes[i] == b'"' {
+                    if let Some(rel_end) = lhs[i + 1..].find('"') {
+                        let candidate = &lhs[i + 1..i + 1 + rel_end];
+                        let is_cmd = candidate.contains('.')
+                            && candidate.bytes().all(|b| {
+                                b.is_ascii_lowercase()
+                                    || b.is_ascii_digit()
+                                    || b == b'.'
+                                    || b == b'_'
+                            });
+                        if is_cmd {
+                            routed.insert(candidate.to_string());
+                        }
+                        i = i + 1 + rel_end + 1;
+                        continue;
+                    }
+                }
+                i += 1;
+            }
+        }
+
+        let reg_without_route: Vec<_> = registered.difference(&routed).cloned().collect();
+        let route_without_reg: Vec<_> = routed.difference(&registered).cloned().collect();
+        assert!(
+            reg_without_route.is_empty(),
+            "已注册但未在 dispatch 路由的 command: {reg_without_route:?}"
+        );
+        assert!(
+            route_without_reg.is_empty(),
+            "已路由但未在 build_registry 注册的 command: {route_without_reg:?}"
+        );
+    }
+
+    // covers: BR-SYS-DATA-003, BR-SYS-VERIFY-003
+    // SYS-UPG-01 架构守卫 2（T3 精选）：绕过 dispatch 的直调 #[tauri::command] 必须全部在 SYS 评审白名单内（同步 A-SYS-I-P-02 §3.1），禁止私自偷渡新直调命令。
+    #[test]
+    fn direct_tauri_commands_match_reviewed_sys_allowlist() {
+        use std::collections::BTreeSet;
+
+        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let lib_src =
+            std::fs::read_to_string(manifest_dir.join("src/lib.rs")).expect("读取 src/lib.rs 失败");
+        let invoke_start = lib_src
+            .find(".invoke_handler(")
+            .expect("缺少 invoke_handler");
+        let build_start = lib_src
+            .find(".build(tauri::generate_context!())")
+            .expect("缺少 build");
+        let section = &lib_src[invoke_start..build_start];
+
+        let mut actual = BTreeSet::new();
+        let mut cursor = section;
+        while let Some(pos) = cursor.find("tauri::generate_handler![") {
+            let after = &cursor[pos + "tauri::generate_handler![".len()..];
+            let end = after.find(']').expect("generate_handler! 未闭合");
+            let body = &after[..end];
+            for item in body.split(',') {
+                let sym = item
+                    .lines()
+                    .map(|l| l.split("//").next().unwrap_or("").trim())
+                    .collect::<String>();
+                if !sym.is_empty() {
+                    actual.insert(sym);
+                }
+            }
+            cursor = &after[end + 1..];
+        }
+
+        let expected: BTreeSet<String> = [
+            // 统一信封入口
+            "dispatch",
+            // 流式代理回合 / 辅助续写（Tauri Channel<T>）
+            "ag_start_turn",
+            "ag_cancel_turn",
+            "ag::turn_control::ag_steer_turn",
+            "ag::turn_runtime::ag_supply_context",
+            "ag_ack_preview",
+            "ag_request_assist",
+            "ag_finish_assist",
+            // 附件与模型能力探针
+            "ag::attachments::ag_stage_attachment",
+            "ag::attachments::ag_unstage_attachment",
+            "ag::attachments::ag_read_attachment_preview",
+            "ag::attachments::ag_probe_model_capabilities",
+            // SYS 反向 UI 桥接 / 离屏渲染 / 运行时目录同步握手
+            "ag_ui_tool_response",
+            "ag_offscreen_ready",
+            "sys_sync_ui_action_availability",
+            "sys_sync_ude_op_catalog",
+            // 云端鉴权 / 订阅门控 / BYOK（独立状态机与安全存储链路）
+            "byok_upload",
+            "byok_list_providers",
+            "byok_delete_key",
+            "byok_test_connection",
+            "list_models",
+            "ent::commands::ent_subscription_status",
+            "ent::commands::ent_telemetry_get_opt_in",
+            "ent::commands::ent_telemetry_set_opt_in",
+            "ent::commands::ent_telemetry_emit",
+            "acct::commands::acct_status",
+            "acct::commands::acct_login",
+            "acct::commands::acct_logout",
+            // debug_assertions 专用验证与开发日志命令
+            "ag::verification::ag_verify_run",
+            "ag::verification::ag_verify_cancel",
+            "ag::dev_log::ag_dev_log_ingest",
+            "ag::dev_log::ag_dev_log_snapshot",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+
+        let unreviewed: Vec<_> = actual.difference(&expected).cloned().collect();
+        let stale: Vec<_> = expected.difference(&actual).cloned().collect();
+        assert!(
+            unreviewed.is_empty(),
+            "发现未在 A-SYS-I-P-02 §3.1 登记的直调 #[tauri::command]: {unreviewed:?}"
+        );
+        assert!(
+            stale.is_empty(),
+            "直调命令白名单存在已移除的陈旧条目，请同步清理 A-SYS-I-P-02 与本测试: {stale:?}"
+        );
+    }
+
+    // covers: BR-SYS-DATA-003
+    // SYS-UPG-01 架构守卫 3：X-FORBID-003 Rust SYS 底座反向依赖棘轮——核心底座零业务依赖，action_engine 既有历史例外只减不增。
+    #[test]
+    fn sys_rust_base_modules_respect_x_forbid_003_ratchet() {
+        use std::collections::BTreeSet;
+
+        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let sys_own_mods = ["ipc", "types", "db", "session", "sm_events", "action_engine"];
+
+        let pure_sys_files = [
+            "src/ipc/mod.rs",
+            "src/ipc/ui_bridge.rs",
+            "src/ipc/offscreen_renderer.rs",
+            "src/types/mod.rs",
+            "src/db/mod.rs",
+            "src/session/mod.rs",
+            "src/sm_events.rs",
+        ];
+
+        let mut pure_violations = Vec::new();
+        for rel in pure_sys_files {
+            let content = std::fs::read_to_string(manifest_dir.join(rel))
+                .unwrap_or_else(|e| panic!("读取 {rel} 失败: {e}"));
+            let prod_only = content.split("#[cfg(test)]").next().unwrap_or(&content);
+            for (idx, line) in prod_only.lines().enumerate() {
+                let trimmed = line.trim();
+                if trimmed.starts_with("//") {
+                    continue;
+                }
+                if let Some(rest) = trimmed.strip_prefix("use crate::") {
+                    let target_mod = rest
+                        .split(|c: char| c == ':' || c == ';' || c == ' ')
+                        .next()
+                        .unwrap_or("");
+                    if !sys_own_mods.contains(&target_mod) {
+                        pure_violations.push(format!("{rel}:{} -> use crate::{rest}", idx + 1));
+                    }
+                }
+            }
+        }
+        assert!(
+            pure_violations.is_empty(),
+            "SYS 纯底座模块违反 X-FORBID-003 反向依赖业务模块: {pure_violations:?}"
+        );
+
+        let frozen_action_engine_imports: BTreeSet<String> = [
+            "src/action_engine/handles.rs -> crate::ag::blocks::AgentReadContext",
+            "src/action_engine/handles.rs -> crate::workspace::resolve_in_workspace",
+            "src/action_engine/router.rs -> crate::ag::blocks::AgentReadContext",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+
+        let action_engine_files = [
+            "src/action_engine/mod.rs",
+            "src/action_engine/spec.rs",
+            "src/action_engine/handles.rs",
+            "src/action_engine/registry.rs",
+            "src/action_engine/router.rs",
+        ];
+        let mut unexpected_ae = Vec::new();
+        for rel in action_engine_files {
+            let content = std::fs::read_to_string(manifest_dir.join(rel))
+                .unwrap_or_else(|e| panic!("读取 {rel} 失败: {e}"));
+            let prod_only = content.split("#[cfg(test)]").next().unwrap_or(&content);
+            for line in prod_only.lines() {
+                let trimmed = line.trim();
+                if trimmed.starts_with("//") {
+                    continue;
+                }
+                if let Some(rest) = trimmed.strip_prefix("use crate::") {
+                    let clean = rest.trim_end_matches(';').trim();
+                    let target_mod = clean
+                        .split(|c: char| c == ':' || c == ' ')
+                        .next()
+                        .unwrap_or("");
+                    if !sys_own_mods.contains(&target_mod) {
+                        let edge = format!("{rel} -> crate::{clean}");
+                        if !frozen_action_engine_imports.contains(&edge) {
+                            unexpected_ae.push(edge);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            unexpected_ae.is_empty(),
+            "action_engine 新增了未批准的业务模块反向依赖（违反 X-FORBID-003 棘轮）: {unexpected_ae:?}"
+        );
+    }
 }

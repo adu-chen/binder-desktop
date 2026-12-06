@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { entTelemetryGetOptIn, entTelemetrySetOptIn } from "../../services/entService";
 import { openExternalUrl } from "../../services/prvService";
 import { acctStore, useAcctStore } from "../../store/acctStore";
 import type { QuotaPair } from "../../services/entService";
@@ -326,7 +326,7 @@ export function WorkspaceSystemSettingsView() {
 
   useEffect(() => {
     if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
-    void invoke<boolean>("ent_telemetry_get_opt_in")
+    void entTelemetryGetOptIn()
       .then((enabled) => setTelemetryOptIn(Boolean(enabled)))
       .catch(() => setTelemetryOptIn(false));
   }, []);
@@ -335,7 +335,7 @@ export function WorkspaceSystemSettingsView() {
     setTelemetrySaving(true);
     try {
       if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
-        const persisted = await invoke<boolean>("ent_telemetry_set_opt_in", { enabled: next });
+        const persisted = await entTelemetrySetOptIn(next);
         setTelemetryOptIn(Boolean(persisted));
       } else {
         setTelemetryOptIn(next);
