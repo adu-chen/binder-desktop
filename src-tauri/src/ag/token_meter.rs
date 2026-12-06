@@ -38,11 +38,53 @@ impl TokenMeter {
         cache_write_tokens: Option<usize>,
         sent_serialized_chars: usize,
     ) {
+        let prev_est = if self.last_anchored_chars > 0 {
+            self.last_prompt_tokens
+        } else {
+            Some(sent_serialized_chars.div_ceil(4))
+        };
         self.last_prompt_tokens = Some(prompt_tokens);
         self.last_anchored_chars = sent_serialized_chars;
         self.last_anchored_images = 0;
         self.last_cache_read_tokens = cache_read_tokens;
         self.last_cache_write_tokens = cache_write_tokens;
+        if super::dev_log::track_a_enabled() {
+            let cache_read = cache_read_tokens.unwrap_or(0);
+            let cache_write = cache_write_tokens.unwrap_or(0);
+            let cache_hit_ratio_bps = if prompt_tokens > 0 {
+                cache_read.saturating_mul(10_000) / prompt_tokens
+            } else {
+                0
+            };
+            let drift_pct = prev_est
+                .filter(|&est| est > 0)
+                .map(|est| {
+                    let diff = prompt_tokens.abs_diff(est);
+                    (diff.saturating_mul(100) / est) as u64
+                })
+                .unwrap_or(0);
+            super::dev_log::emit(
+                "AG_CONTEXT",
+                "INFO",
+                None,
+                None,
+                None,
+                "meter.anchored",
+                &format!(
+                    "prompt_tok={prompt_tokens} cache_read={cache_read} hit_bps={cache_hit_ratio_bps} drift={drift_pct}%"
+                ),
+                None,
+                Some(serde_json::json!({
+                    "actualPromptTokens": prompt_tokens,
+                    "prevEstimatedTokens": prev_est.unwrap_or(0),
+                    "driftPct": drift_pct,
+                    "cacheReadTokens": cache_read,
+                    "cacheWriteTokens": cache_write,
+                    "cacheHitRatioBps": cache_hit_ratio_bps,
+                    "meterAnchored": true,
+                })),
+            );
+        }
     }
 
     pub fn record_anchored_images(&mut self, image_count: usize) {

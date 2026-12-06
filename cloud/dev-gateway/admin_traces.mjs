@@ -158,6 +158,8 @@ const SAFE_STRING_KEYS = new Set([
   'turnId',
   'modelCallRound',
   'userId',
+  'purpose',
+  'evalCaseId',
 ]);
 
 const SAFE_NUMBER_KEYS = new Set([
@@ -297,6 +299,9 @@ function summarizeEntry(entry) {
   let userId = null;
   let turnId = null;
   let modelCallRound = null;
+  let attempt = null;
+  let purpose = null;
+  let evalCaseId = null;
   let keySource = null;
   let messageCount = null;
   let toolCount = null;
@@ -307,6 +312,9 @@ function summarizeEntry(entry) {
   for (const phase of phases) {
     if (turnId === null && typeof phase.turnId === 'string') turnId = phase.turnId;
     if (modelCallRound === null && typeof phase.modelCallRound === 'string') modelCallRound = phase.modelCallRound;
+    if (attempt === null && Number.isSafeInteger(phase.attempt)) attempt = phase.attempt;
+    if (purpose === null && typeof phase.purpose === 'string') purpose = phase.purpose;
+    if (evalCaseId === null && typeof phase.evalCaseId === 'string') evalCaseId = phase.evalCaseId;
     if (userId === null && typeof phase.userId === 'string') userId = phase.userId;
     if (phase.phase === 'upstream_request_started') {
       if (typeof phase.provider === 'string') provider = phase.provider;
@@ -337,6 +345,9 @@ function summarizeEntry(entry) {
     request_id: entry.requestId,
     turn_id: turnId,
     model_call_round: modelCallRound,
+    attempt,
+    purpose,
+    eval_case_id: evalCaseId,
     user_id: userId,
     provider,
     model,

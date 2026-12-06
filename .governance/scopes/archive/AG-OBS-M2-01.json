@@ -1,0 +1,73 @@
+{
+  "id": "AG-OBS-M2-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类确认 AG-OBS-M2-01 Scope Lock（confirmation=YES）并在同日确认继续（选项 A）解除 SC-04 与归档",
+  "issue_trace": ".governance/issues/AG-OBS-M2-01.md",
+  "scope_reason": "承接 BR-AG-OBS-002/003，落地 OBS-M2（AG_CONTEXT/AG_VISUAL/AG_DE_WS 后端闭环埋点与前端统一 feDevLog.ts 抽离汇流），零改动业务状态机。",
+  "allowed_files": [
+    ".governance/issues/AG-OBS-M2-01.md",
+    ".governance/scopes/AG-OBS-M2-01.json",
+    ".governance/scopes/AG-WORKTREE-UNCOMMITTED-PARALLEL-02.json",
+    ".governance/active_scope.json",
+    ".governance/test-governance.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri/src/ag/token_meter.rs",
+    "src-tauri/src/ag/compaction.rs",
+    "src-tauri/src/ipc/ui_bridge.rs",
+    "src-tauri/src/ipc/offscreen_renderer.rs",
+    "src-tauri/src/ag/visual_self_check.rs",
+    "src-tauri/src/ag/attachments.rs",
+    "src-tauri/src/map/mod.rs",
+    "src-tauri/src/de/routes.rs",
+    "src-tauri/src/workspace/operation.rs",
+    "src/services/feDevLog.ts",
+    "src/services/agService.ts",
+    "src/services/uiAgentBridge.ts",
+    "src/services/uiCommandRegistry.ts",
+    "src/services/deService.ts",
+    "src/offscreen/OffscreenRendererApp.tsx",
+    "src/services/agRuntime.test.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "package-lock.json"
+  ],
+  "constraints": [
+    "所有 Track A 与前端 feDevLog 事件严禁写入文档正文、Prompt 原文、模型输出或宿主机绝对路径（BR-AG-OBS-002）",
+    "所有埋点必须仅在 track_a_enabled() / import.meta.env.DEV 开启时执行，异常完全隔离零副作用（BR-AG-OBS-003）",
+    "绝不改变 Diff Edit 三态语义、WorkspaceOperationPlan 裁决/补偿、多模态附件隔离、SM-AG-05 与地图合规 fail-closed",
+    "严禁修改并行隔离 Scope 覆盖的未提交 M0 / M1 / Binder-Eval-32 文件"
+  ],
+  "stop_conditions": [],
+  "recovery": [
+    "2026-12-06 人类确认继续（选项 A），接受范围外既有 scripts/test_governance.test.mjs:220（ED 571 vs 570）基线漂移风险解除 SC-04，AG-OBS-M2-01 置为 READY 并归档复位为空闲态。"
+  ],
+  "validation": {
+    "tsc": "passed: npx tsc --noEmit exit 0",
+    "fe_dev_log_tests": "passed: agRuntime.test.ts -t feDevLog 2/2 passed",
+    "de_runtime_tests": "passed: deRuntime.test.ts 56/56 passed",
+    "rust_lib_tests": "passed: cargo test --lib 889/889 passed",
+    "rust_sm_broadcast": "passed: cargo test --test sm_broadcast 7/7 passed (0.15s)",
+    "rust_eval_trace": "passed: cargo check --features eval-trace exit 0",
+    "governance_generate_audit": "passed: @GOV 759 / executable_sources 490 / 测试用例 2048 / exit 0",
+    "semantic_audit": "passed: feDevLog.ts @GOV 107..110 0 术语漂移",
+    "full_regression_waiver": "SC-04 waived by human (Option A): scripts/test_governance.test.mjs:220 ED 571 vs 570 属范围外既有漂移",
+    "system_validation": "skipped (pending live Tauri main+offscreen window ag_dev_log_ingest verification)"
+  },
+  "unresolved_items": [
+    "系统级手工验证尚未执行：真实桌面应用与离屏渲染窗口实机联调 ag_dev_log_ingest 与 dev_log.mjs --summary。",
+    "性能观察：CPU 满载并发时 DevLogSink 同步落盘 I/O 可能拖慢 discover_actions 高频循环（空闲下 sm_broadcast NFR-1 P99 < 5ms 稳定通过），后续可将 DevLogSink 升级为异步缓冲写。",
+    "范围外既有基线漂移待独立基线修复包清理。",
+    "后续监控阶段 OBS-M3、OBS-M4 待依次立项。"
+  ],
+  "_archived_at": "2026-12-06",
+  "_archived_reason": "2026-12-06 人类确认继续（选项 A）解除 SC-04，AG-OBS-M2-01 置为 READY 并归档复位为空闲态"
+}

@@ -34,20 +34,41 @@ pub fn verify_anchor(
             false,
         )
     };
-    match anchor {
+    let (ref_kind, verify_result, res) = match anchor {
         ReferenceAnchor::Path(_) => {
             if path_exists {
-                Ok(())
+                ("path", "located", Ok(()))
             } else {
-                Err(fail())
+                ("path", "path_missing", Err(fail()))
             }
         }
         ReferenceAnchor::Block { .. } => match block_locate {
-            LocateResult::Located => Ok(()),
+            LocateResult::Located => ("block", "located", Ok(())),
             // 失效 / 检测不可得（保守）→ 不注入。
-            LocateResult::AnchorLost | LocateResult::Undetectable => Err(fail()),
+            LocateResult::AnchorLost => ("block", "anchor_lost", Err(fail())),
+            LocateResult::Undetectable => ("block", "undetectable", Err(fail())),
         },
+    };
+    if crate::ag::dev_log::track_a_enabled() {
+        let ok = res.is_ok();
+        crate::ag::dev_log::emit(
+            "AG_KNOWLEDGE",
+            if ok { "INFO" } else { "WARN" },
+            None,
+            None,
+            None,
+            "ref.anchor_verified",
+            &format!("引用锚校验 kind={ref_kind} result={verify_result}"),
+            None,
+            Some(serde_json::json!({
+                "refKind": ref_kind,
+                "verifyResult": verify_result,
+                "ok": ok,
+                "dataOnlyFenced": true,
+            })),
+        );
     }
+    res
 }
 
 /**

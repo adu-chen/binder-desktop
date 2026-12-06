@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { devTrace } from "../services/feDevLog";
 
 /**
  * AI 辅助入口状态（AG-ASSIST / BR-AG-STATE-003）。
@@ -123,6 +124,16 @@ export const assistStore = {
   openInline(anchor: AssistAnchor, selectionText: string, target: AssistTarget): string {
     const requestId = nextRequestId();
     state = { ...EMPTY, kind: "inline", requestId, anchor, selectionText, target };
+    devTrace("AG_ASSIST", "INFO", "assist.fe_lifecycle", "open inline assist", {
+      traceId: requestId,
+      meta: {
+        assistKind: "inline",
+        phase: "open",
+        inlineTurnSeq: seq,
+        mode: target.mode,
+        hasSelection: selectionText.length > 0,
+      },
+    });
     emit();
     return requestId;
   },
@@ -130,6 +141,15 @@ export const assistStore = {
   openAutocomplete(anchor: AssistAnchor, target: AssistTarget): string {
     const requestId = nextRequestId();
     state = { ...EMPTY, kind: "autocomplete", requestId, anchor, target, generating: true };
+    devTrace("AG_ASSIST", "INFO", "assist.fe_lifecycle", "open autocomplete assist", {
+      traceId: requestId,
+      meta: {
+        assistKind: "autocomplete",
+        phase: "open",
+        inlineTurnSeq: seq,
+        mode: target.mode,
+      },
+    });
     emit();
     return requestId;
   },
@@ -146,6 +166,14 @@ export const assistStore = {
       suggestions: kind === "autocomplete" ? [] : state.suggestions,
       autocompleteFailureReason: kind === "autocomplete" ? null : state.autocompleteFailureReason,
     };
+    devTrace("AG_ASSIST", "INFO", "assist.fe_lifecycle", `start ${kind} request`, {
+      traceId: requestId,
+      meta: {
+        assistKind: kind,
+        phase: "request_start",
+        inlineTurnSeq: seq,
+      },
+    });
     emit();
     return requestId;
   },
@@ -167,10 +195,31 @@ export const assistStore = {
   },
   setInlinePreview(requestId: string, inlinePreview: string) {
     if (state.requestId !== requestId || state.kind !== "inline") return;
+    devTrace("AG_ASSIST", "INFO", "assist.fe_lifecycle", "inline preview ready", {
+      traceId: requestId,
+      status: "ok",
+      meta: {
+        assistKind: "inline",
+        phase: "preview_ready",
+        previewChars: inlinePreview.length,
+        inlineTurnSeq: seq,
+      },
+    });
     setState({ inlinePreview, inlineError: null, generating: false });
   },
   setInlineFailure(requestId: string, reason: AssistFailureReason) {
     if (state.requestId !== requestId || state.kind !== "inline") return;
+    devTrace("AG_ASSIST", "WARN", "assist.fe_lifecycle", `inline assist failed: ${reason}`, {
+      traceId: requestId,
+      status: "error",
+      errorCode: reason,
+      meta: {
+        assistKind: "inline",
+        phase: "failed",
+        failureReason: reason,
+        inlineTurnSeq: seq,
+      },
+    });
     const message =
       reason === "gate_denied" || reason === "gate_unavailable"
         ? "当前账号订阅或门禁不可用，暂无法生成"
@@ -182,14 +231,47 @@ export const assistStore = {
   /** ⌘J：异步填入 3 条续写候选（ag_request_assist 返回后）。 */
   setSuggestions(requestId: string, suggestions: string[]) {
     if (state.requestId !== requestId || state.kind !== "autocomplete") return;
-    setState({ suggestions: suggestions.slice(0, 3), generating: false, autocompleteFailureReason: null });
+    const capped = suggestions.slice(0, 3);
+    devTrace("AG_ASSIST", "INFO", "assist.fe_lifecycle", `autocomplete candidates=${capped.length}`, {
+      traceId: requestId,
+      status: "ok",
+      meta: {
+        assistKind: "autocomplete",
+        phase: "suggestions_ready",
+        candidateCount: capped.length,
+        inlineTurnSeq: seq,
+      },
+    });
+    setState({ suggestions: capped, generating: false, autocompleteFailureReason: null });
   },
   /** ⌘J：失败分型进入内部状态；普通 UI 保持轻量空态，但原因不可被 service/editor 层吞掉。 */
   setAutocompleteFailure(requestId: string, reason: AssistFailureReason) {
     if (state.requestId !== requestId || state.kind !== "autocomplete") return;
+    devTrace("AG_ASSIST", "WARN", "assist.fe_lifecycle", `autocomplete failed: ${reason}`, {
+      traceId: requestId,
+      status: "error",
+      errorCode: reason,
+      meta: {
+        assistKind: "autocomplete",
+        phase: "failed",
+        failureReason: reason,
+        candidateCount: 0,
+        inlineTurnSeq: seq,
+      },
+    });
     setState({ suggestions: [], generating: false, autocompleteFailureReason: reason });
   },
   close() {
+    if (state.kind !== "none") {
+      devTrace("AG_ASSIST", "DEBUG", "assist.fe_lifecycle", `close ${state.kind} assist`, {
+        traceId: state.requestId ?? undefined,
+        meta: {
+          assistKind: state.kind,
+          phase: "close",
+          inlineTurnSeq: seq,
+        },
+      });
+    }
     state = EMPTY;
     emit();
   },

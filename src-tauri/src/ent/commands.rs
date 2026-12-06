@@ -151,6 +151,35 @@ fn project_subscription_snapshot(body: &serde_json::Value) -> Result<serde_json:
     }))
 }
 
+/// Track D 生产态遥测：查询 Strict Opt-in 开关（默认关闭）。
+#[tauri::command]
+pub(crate) fn ent_telemetry_get_opt_in() -> bool {
+    ent::telemetry::is_opt_in()
+}
+
+/// Track D 生产态遥测：显式设置 Strict Opt-in 开关并持久化。
+#[tauri::command]
+pub(crate) fn ent_telemetry_set_opt_in(enabled: bool) -> Result<bool, IpcError> {
+    ent::telemetry::set_opt_in(enabled)
+}
+
+/// Track D 生产态遥测：按需上报单条脱敏事件（未开启 Opt-in 时直接返回 false，零网络调用）。
+#[tauri::command]
+pub(crate) async fn ent_telemetry_emit(
+    event_type: String,
+    duration_ms: Option<u64>,
+    error_code: Option<String>,
+    meta: Option<serde_json::Value>,
+) -> bool {
+    ent::telemetry::emit_event_if_opted_in(
+        &event_type,
+        duration_ms,
+        error_code.as_deref(),
+        meta.as_ref(),
+    )
+    .await
+}
+
 #[cfg(test)]
 mod subscription_tests {
     use super::*;

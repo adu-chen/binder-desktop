@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { closeStore } from "../store/closeStore";
 import { modelKey, modelStore } from "../store/modelStore";
+import { devTrace, flushDevLogQueue, sanitizeFeMeta } from "./feDevLog";
 import { expandHtmlEmbedHtmlAssetOps, expandHtmlEmbedImageOps } from "./uiAgentBridge";
 
 const tauriMock = vi.hoisted(() => {
@@ -4698,5 +4699,64 @@ describe("HTML embed_html_asset 展开", () => {
         fakeFetch(huge),
       ),
     ).rejects.toThrow("上限");
+  });
+});
+
+// covers: BR-AG-OBS-002
+// covers: BR-AG-OBS-003
+describe("feDevLog 统一观测脱敏与汇流（AG-OBS-M2-01）", () => {
+  it("sanitizeFeMeta 剔除正文与密钥键并截断宿主机绝对路径", () => {
+    const cleaned = sanitizeFeMeta({
+      prompt: "SECRET_PROMPT",
+      content: "文档正文",
+      apiKey: "sk-live-secret",
+      sessionToken: "tok-123",
+      hostPath: "/Users/alice/docs/secret.docx",
+      ok: true,
+      durationMs: 42,
+      uiBridgeOp: "audit_layout",
+    });
+    expect(cleaned).toEqual({
+      hostPath: "[REDACTED_HOST_PATH]",
+      ok: true,
+      durationMs: 42,
+      uiBridgeOp: "audit_layout",
+    });
+  });
+
+  it("devTrace 支持 FE/OFFSCREEN 来源标识、feTsMs 与显式 flushDevLogQueue", () => {
+    vi.stubGlobal("window", {
+      __TAURI_INTERNALS__: {},
+      addEventListener: () => {},
+    });
+    invokeMock.mockClear();
+    invokeMock.mockResolvedValue(undefined);
+    try {
+      devTrace("AG_VISUAL", "INFO", "offscreen.window_lifecycle", "rendered /Users/alice/a.docx", {
+        source: "OFFSCREEN",
+        traceId: "turn-obs-m2",
+        durationMs: 120,
+        meta: { phase: "rendered", token: "should-strip" },
+      });
+      flushDevLogQueue();
+      expect(invokeMock).toHaveBeenCalledWith(
+        "ag_dev_log_ingest",
+        expect.objectContaining({
+          entries: [
+            expect.objectContaining({
+              source: "OFFSCREEN",
+              layer: "AG_VISUAL",
+              event: "offscreen.window_lifecycle",
+              traceId: "turn-obs-m2",
+              durationMs: 120,
+              feTsMs: expect.any(Number),
+              meta: { phase: "rendered" },
+            }),
+          ],
+        }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

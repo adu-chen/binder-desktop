@@ -17,6 +17,7 @@ import { getDocxV2Session } from "../docxEngine/v2SessionStore";
 import type { JSONContent } from "@tiptap/core";
 import { projectAgentEditableBlocks } from "./edBlockOps";
 import type { ReferencePayload } from "./referencePayload";
+import { devTrace } from "./feDevLog";
 
 export type LegacyBlockRef = { relPath: string; blockId: string; text: string; start?: number; end?: number };
 
@@ -322,6 +323,7 @@ export function collectAgentContextV2(
   references: ReferencePayload[], blockRefs: LegacyBlockRef[],
   previous?: AgentContextFactsV2, requested: string[] = [], allDocuments = false,
 ): { facts: AgentContextFactsV2; snapshots: AgentOpenDocSnapshot[] } {
+  const startedAt = Date.now();
   const workspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   if (!workspaceId || (previous && previous.workspaceId !== workspaceId)) throw snapshotError("AG_CONTEXT_FACTS_IDENTITY_MISMATCH", "工作区已切换，请重新提交");
   const initial = edStore.getSnapshot();
@@ -382,7 +384,7 @@ export function collectAgentContextV2(
     } : null });
   }
   const projection = buildAgentContextFacts(turnId, sessionId, [], references, blockRefs);
-  return { snapshots, facts: {
+  const facts: AgentContextFactsV2 = {
     version: "agent-context-facts-v2", workspaceId, sessionId, turnId, contextRevision: revision,
     activeTarget: target.relPath ? { relPath: target.relPath, loadSeq: target.loadSeq } : null,
     openResources: resources,
@@ -407,7 +409,23 @@ export function collectAgentContextV2(
     }),
     proposalFacts: projection.proposalFacts,
     pendingPreviews: pendingPreviewFacts(sessionId, resources),
-  } };
+  };
+  devTrace("AG_KNOWLEDGE", "DEBUG", "context.fe_collected", `collected openDocs=${resources.length} ready=${snapshots.length}`, {
+    traceId: turnId,
+    sessionId,
+    durationMs: Math.max(0, Date.now() - startedAt),
+    status: "ok",
+    meta: {
+      openDocsCount: resources.length,
+      readySnapshotsCount: snapshots.length,
+      hasActiveSelection: facts.selections.length > 0,
+      selectionsCount: facts.selections.length,
+      pendingPreviewsCount: facts.pendingPreviews.length,
+      contextRevision: revision,
+      allDocuments,
+    },
+  });
+  return { snapshots, facts };
 }
 
 export function validateSelectionFact(

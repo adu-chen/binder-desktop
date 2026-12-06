@@ -360,6 +360,27 @@ pub(crate) fn stage_attachment_core(
         IpcError::new("AG_ATTACHMENT_STAGE_FAILED", &format!("写入暂存附件失败：{e}"), true, false)
     })?;
 
+    if super::dev_log::track_a_enabled() {
+        super::dev_log::emit(
+            "AG_VISUAL",
+            "INFO",
+            None,
+            Some(&session_id),
+            None,
+            "attachment.lifecycle",
+            &format!("phase=staged kind={media_kind} mime={mime_type} bytes={}", bytes.len()),
+            None,
+            Some(serde_json::json!({
+                "attachmentId": attachment_id,
+                "source": "staged",
+                "mediaKind": media_kind,
+                "mimeDetected": mime_type,
+                "byteLen": bytes.len(),
+                "phase": "staged",
+            })),
+        );
+    }
+
     Ok(StagedAttachmentRef {
         attachment_id,
         source: "staged".to_string(),
@@ -394,6 +415,23 @@ pub(crate) fn unstage_attachment_core(
         std::fs::remove_file(&path).map_err(|e| {
             IpcError::new("AG_ATTACHMENT_REMOVE_FAILED", &format!("清理暂存附件失败：{e}"), true, false)
         })?;
+        if super::dev_log::track_a_enabled() {
+            super::dev_log::emit(
+                "AG_VISUAL",
+                "INFO",
+                None,
+                Some(session_id),
+                None,
+                "attachment.lifecycle",
+                &format!("phase=cleaned id={id}"),
+                None,
+                Some(serde_json::json!({
+                    "attachmentId": id,
+                    "source": "staged",
+                    "phase": "cleaned",
+                })),
+            );
+        }
         return Ok(true);
     }
     Ok(false)

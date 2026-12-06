@@ -1236,7 +1236,7 @@ impl RequestLifecycleTrace {
         Self {
             enabled: request_trace_enabled(),
             model_io_enabled: model_io_audit_allowed(
-                cfg!(debug_assertions),
+                crate::ag::dev_log::track_b_enabled(),
                 std::env::var("BINDER_MODEL_IO_AUDIT").ok().as_deref(),
             ),
             turn_id: turn_id.to_string(),
@@ -1263,7 +1263,7 @@ impl RequestLifecycleTrace {
     }
 
     fn emit(&self, phase: &str, details: serde_json::Value) {
-        if !self.enabled && !cfg!(debug_assertions) {
+        if !self.enabled && !crate::ag::dev_log::track_a_enabled() {
             return;
         }
         let level = if phase.contains("error") || phase.contains("failed") || phase.contains("rejected") {
@@ -1523,6 +1523,37 @@ where
     .await
 }
 
+fn infer_gateway_purpose(messages: &serde_json::Value, tools: &serde_json::Value) -> &'static str {
+    let empty_tools = tools.as_array().is_some_and(Vec::is_empty);
+    if empty_tools {
+        if let Some(first_sys) = messages
+            .as_array()
+            .and_then(|arr| arr.first())
+            .and_then(|msg| msg.get("content"))
+            .and_then(serde_json::Value::as_str)
+        {
+            if first_sys.contains("上下文压缩器") {
+                return "compaction";
+            }
+        }
+    }
+    "main_turn"
+}
+
+fn sanitize_ascii_trace_header(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim();
+    if !trimmed.is_empty()
+        && trimmed.len() <= 128
+        && trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
+    {
+        Some(trimmed)
+    } else {
+        None
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn stream_round_with_session_and_budget<F, O>(
     session_id: Option<&str>,
@@ -1541,11 +1572,15 @@ where
     O: FnMut(&str, serde_json::Value) -> Result<(), IpcError>,
 {
     let url = format!("{}/invoke/stream", resolve_gateway_base_url()?);
+    let purpose = infer_gateway_purpose(messages, tools);
+    let eval_case_id = crate::ag::dev_log::eval_run_context().1;
+    let attempt: u32 = 1;
     let mut trace = RequestLifecycleTrace::new(turn_id, round_index);
     on_observation(
         "runtime_build_observed",
         serde_json::json!({
             "roundIndex": round_index, "clientBuildId": runtime_build_id(),
+            "purpose": purpose, "attempt": attempt,
         }),
     )?;
     trace.emit(
@@ -1554,6 +1589,9 @@ where
             "url": &url,
             "provider": provider,
             "model": model,
+            "purpose": purpose,
+            "attempt": attempt,
+            "sessionId": session_id,
             "request": request_shape(messages, tools),
         }),
     );
@@ -1600,16 +1638,21 @@ where
             }),
         );
     }
-    let resp =
-        match invocation_client_with_read_timeout(Some(gateway_idle_deadline(idle_deadline)))?
-            .post(&url)
-            .header("X-Binder-Turn-Id", turn_id)
-            .header("X-Binder-Round-Index", round_index.to_string())
-            .json(&body)
-            .timeout(gateway_deadline(round_deadline))
-            .send()
-            .await
-        {
+    let mut req_builder = invocation_client_with_read_timeout(Some(gateway_idle_deadline(idle_deadline)))?
+        .post(&url)
+        .header("X-Binder-Turn-Id", turn_id)
+        .header("X-Binder-Round-Index", round_index.to_string())
+        .header("X-Binder-Attempt", attempt.to_string())
+        .header("X-Binder-Purpose", purpose);
+    if let Some(case_id) = eval_case_id.as_deref() {
+        req_builder = req_builder.header("X-Binder-Eval-Case", case_id);
+    }
+    let resp = match req_builder
+        .json(&body)
+        .timeout(gateway_deadline(round_deadline))
+        .send()
+        .await
+    {
             Ok(r) => r,
             Err(e) => {
                 trace.finish(
@@ -1652,11 +1695,21 @@ where
         .get("x-binder-gateway-build")
         .and_then(|v| v.to_str().ok())
         .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()));
+    let gw_request_id = resp
+        .headers()
+        .get("x-binder-request-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(sanitize_ascii_trace_header)
+        .map(str::to_string);
     on_observation(
         "gateway_build_observed",
         serde_json::json!({
-            "roundIndex": round_index, "gatewayBuildId":gateway_build,
-            "gatewayBuildPresent":gateway_build.is_some(),
+            "roundIndex": round_index,
+            "gatewayBuildId": gateway_build,
+            "gatewayBuildPresent": gateway_build.is_some(),
+            "gwRequestId": gw_request_id,
+            "purpose": purpose,
+            "attempt": attempt,
         }),
     )?;
     trace.emit(
@@ -1664,6 +1717,10 @@ where
         serde_json::json!({
             "status": status.as_u16(),
             "content_type": &response_content_type,
+            "gwRequestId": gw_request_id,
+            "purpose": purpose,
+            "attempt": attempt,
+            "sessionId": session_id,
         }),
     );
 
@@ -4173,5 +4230,98 @@ mod prod_auth_tests {
     fn account_is_masked_for_ipc_projection() {
         assert_eq!(mask_account("alice@example.com"), "a***@example.com");
         assert_eq!(mask_account("nodomain"), "n***");
+    }
+
+    // covers: BR-AG-OBS-003
+    #[test]
+    fn gateway_sends_correlation_headers_and_observes_request_id() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let url = format!("http://{addr}");
+        let server = std::thread::spawn(move || {
+            let (mut auth, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = auth.read(&mut buf);
+            let token = r#"{"token":"obs-m0-test-token"}"#;
+            write!(
+                auth,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{token}",
+                token.len()
+            )
+            .unwrap();
+            drop(auth);
+
+            let (mut invoke, _) = listener.accept().unwrap();
+            let mut received = Vec::new();
+            let (header_end, content_length) = loop {
+                let n = invoke.read(&mut buf).unwrap();
+                assert!(n > 0, "gateway request ended before headers");
+                received.extend_from_slice(&buf[..n]);
+                if let Some(end) = received.windows(4).position(|b| b == b"\r\n\r\n") {
+                    let header = String::from_utf8_lossy(&received[..end]).to_ascii_lowercase();
+                    let length = header
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length: "))
+                        .unwrap_or("0")
+                        .parse::<usize>()
+                        .unwrap();
+                    break (end + 4, length);
+                }
+            };
+            while received.len() - header_end < content_length {
+                let n = invoke.read(&mut buf).unwrap();
+                assert!(n > 0, "gateway request body ended early");
+                received.extend_from_slice(&buf[..n]);
+            }
+            let headers = String::from_utf8_lossy(&received[..header_end]).to_ascii_lowercase();
+            assert!(headers.contains("x-binder-turn-id: obs-turn-1"));
+            assert!(headers.contains("x-binder-round-index: 2"));
+            assert!(headers.contains("x-binder-attempt: 1"));
+            assert!(headers.contains("x-binder-purpose: compaction"));
+            let sse = "event: done\ndata: {\"stop_reason\":\"stop\"}\n\n";
+            write!(
+                invoke,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nX-Binder-Request-Id: gw-req-obs-001\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                sse.len(),
+                sse
+            )
+            .unwrap();
+        });
+
+        let mut observed_req_id: Option<String> = None;
+        let mut observed_purpose: Option<String> = None;
+        let compaction_msgs = serde_json::json!([
+            {"role": "system", "content": "你是文档写作 Agent 的上下文压缩器。"}
+        ]);
+        let outcome = tauri::async_runtime::block_on(with_test_gateway(url, async {
+            stream_round_with_session_and_budget(
+                Some("sess-obs-1"),
+                "obs-turn-1",
+                2,
+                "deepseek",
+                "deepseek-chat",
+                &compaction_msgs,
+                &serde_json::json!([]),
+                None,
+                |_| Ok(()),
+                |kind, payload| {
+                    if kind == "gateway_build_observed" {
+                        observed_req_id = payload["gwRequestId"].as_str().map(str::to_string);
+                        observed_purpose = payload["purpose"].as_str().map(str::to_string);
+                    }
+                    Ok(())
+                },
+            )
+            .await
+        }));
+        if let Err(err) = outcome {
+            panic!("gateway round should succeed: {err:?}");
+        }
+        server.join().unwrap();
+        assert_eq!(observed_req_id.as_deref(), Some("gw-req-obs-001"));
+        assert_eq!(observed_purpose.as_deref(), Some("compaction"));
     }
 }

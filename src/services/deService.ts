@@ -23,6 +23,7 @@ import { updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
 import { parseMarkdownForEditing } from "../components/ed/markdown/markdownCodec";
 import type { JSONContent } from "@tiptap/core";
 import { captureWorkspaceScope } from "./agWorkspaceRuntime";
+import { devTrace } from "./feDevLog";
 import {
   checkActiveWholeDocLifoGuard,
   doDiffsOverlap,
@@ -566,6 +567,9 @@ export async function acceptDiff(diffId: string): Promise<void> {
 
     const entry = await callCommand<{ entry_id: string; version_seq: number }>("de.accept_diff", { diffId });
     if (!scope.isCurrent()) return;
+    devTrace("AG_DE_WS", "INFO", "de.adjudicated", `fe accept diff=${diffId}`, {
+      meta: { diffId, outcome: "accepted", draftMode: "background_disk", timelineSeq: entry.version_seq },
+    });
     // applying/accepted 经 SM-WS-02 + SM-DE-01 广播到达；此处仅回填展示元数据 + 重载编辑器。
     deStore.attachMeta(diffId, { timelineSeq: entry.version_seq });
     if (openPath) await openDocument(openPath);

@@ -77,6 +77,25 @@ pub fn ingest(
         ),
     )
     .map_err(|e| IpcError::new("KB_DB_ERROR", &format!("知识入库失败: {e}"), true, false))?;
+    if crate::ag::dev_log::track_a_enabled() {
+        crate::ag::dev_log::emit(
+            "AG_KNOWLEDGE",
+            "INFO",
+            None,
+            None,
+            None,
+            "kb.store_mutated",
+            "知识条目入库",
+            None,
+            Some(serde_json::json!({
+                "op": "ingest",
+                "entryId": entry_id,
+                "contentChars": content.chars().count(),
+                "hasOrganization": organization.is_some(),
+                "workspaceIsolated": true,
+            })),
+        );
+    }
     Ok(entry_id)
 }
 
@@ -121,6 +140,23 @@ pub fn delete_entry(
         "DELETE FROM knowledge_entries WHERE entry_id=?1 AND workspace_id=?2",
         (entry_id, workspace_id),
     )?;
+    if n == 1 && crate::ag::dev_log::track_a_enabled() {
+        crate::ag::dev_log::emit(
+            "AG_KNOWLEDGE",
+            "INFO",
+            None,
+            None,
+            None,
+            "kb.store_mutated",
+            "知识条目删除",
+            None,
+            Some(serde_json::json!({
+                "op": "delete",
+                "entryId": entry_id,
+                "workspaceIsolated": true,
+            })),
+        );
+    }
     Ok(n == 1)
 }
 

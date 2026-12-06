@@ -19,6 +19,7 @@ import { buildEditorExtensions } from "../components/ed/extensions";
 import { parseMarkdownForEditing } from "../components/ed/markdown/markdownCodec";
 import { buildDocxStylesCss, docxModelToPmJson, parseDocx } from "../docxEngine/index";
 import { runLayoutAudit, type LayoutAuditReportV1 } from "../services/layoutAuditProbe";
+import { devTrace } from "../services/feDevLog";
 import {
   captureVisualTarget,
   type VisualCaptureResultV1,
@@ -304,6 +305,11 @@ export async function executeOffscreenRenderRequest(
   mountContainer: HTMLElement,
   deps?: OffscreenExecutorDeps,
 ): Promise<OffscreenRenderResponseV1> {
+  devTrace("AG_VISUAL", "INFO", "offscreen.window_lifecycle", `fe_received op=${req.op}`, {
+    source: "OFFSCREEN",
+    traceId: req.turnId,
+    meta: { callId: req.callId, uiBridgeOp: req.op, phase: "fe_received", offscreenUsed: true },
+  });
   const args = req.args ?? {};
   const relPath = typeof args.relPath === "string" ? args.relPath.trim() : "";
   if (!relPath) {

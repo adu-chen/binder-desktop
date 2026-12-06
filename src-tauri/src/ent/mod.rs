@@ -15,3 +15,6 @@ pub mod usage;
 
 /// Tauri BYOK 与模型目录 commands。
 pub mod commands;
+
+/// Track D · 生产态客户端 Strict Opt-in 脱敏遥测（BR-AG-OBS-002 / BR-AG-OBS-003）。
+pub mod telemetry;

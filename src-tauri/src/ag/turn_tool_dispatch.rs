@@ -61,6 +61,31 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     facts: ToolExecutionFacts<'_>,
 ) -> ToolExecutionOutcome {
+    let started_at = std::time::Instant::now();
+    let (presentation_kind, permission_str) =
+        match ag::tool_registry::tool_descriptor(&facts.call.name) {
+            Some(desc) => (desc.ui_view_kind.as_str(), format!("{:?}", desc.permission)),
+            None => ("generic", "Unknown".to_string()),
+        };
+    if ag::dev_log::track_a_enabled() {
+        ag::dev_log::emit(
+            "AG_TOOL",
+            "INFO",
+            Some(facts.turn_id),
+            Some(facts.session_id),
+            None,
+            "tool.lifecycle",
+            &format!("start tool={}", facts.call.name),
+            None,
+            Some(serde_json::json!({
+                "phase": "start",
+                "toolCallId": facts.call.id,
+                "toolName": facts.call.name,
+                "presentationKind": presentation_kind,
+                "permission": permission_str,
+            })),
+        );
+    }
     let mut diff_events = Vec::new();
     let mut decision = None;
     let mut preview_checkpoint = false;
@@ -77,7 +102,7 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
             None
         };
     if let Some(Err(error)) = &compiled_write_content {
-        return ToolExecutionOutcome {
+        let outcome = ToolExecutionOutcome {
             result: format!("写入失败：{}", error.message),
             success: false,
             diff_events: Vec::new(),
@@ -87,6 +112,17 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
             edit_blocked_reported: facts.edit_blocked_reported,
             execution_failure: Some(error.clone()),
         };
+        emit_tool_lifecycle_finish(
+            facts.turn_id,
+            facts.session_id,
+            &facts.call.id,
+            &facts.call.name,
+            presentation_kind,
+            &permission_str,
+            started_at.elapsed().as_millis() as u64,
+            &outcome,
+        );
+        return outcome;
     }
     let (result, success) = if let Some(error_msg) = facts.arg_parse_error {
         (error_msg.to_string(), false)
@@ -758,7 +794,7 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
         }
         }
     };
-    ToolExecutionOutcome {
+    let outcome = ToolExecutionOutcome {
         result,
         success,
         diff_events,
@@ -767,5 +803,80 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
         proposed_diff,
         edit_blocked_reported,
         execution_failure,
+    };
+    emit_tool_lifecycle_finish(
+        facts.turn_id,
+        facts.session_id,
+        &facts.call.id,
+        &facts.call.name,
+        presentation_kind,
+        &permission_str,
+        started_at.elapsed().as_millis() as u64,
+        &outcome,
+    );
+    outcome
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_tool_lifecycle_finish(
+    turn_id: &str,
+    session_id: &str,
+    tool_call_id: &str,
+    tool_name: &str,
+    presentation_kind: &str,
+    permission: &str,
+    duration_ms: u64,
+    outcome: &ToolExecutionOutcome,
+) {
+    if !ag::dev_log::track_a_enabled() {
+        return;
     }
+    let result_chars = outcome.result.chars().count();
+    let error_code = outcome
+        .execution_failure
+        .as_ref()
+        .map(|e| e.code.as_str())
+        .unwrap_or("");
+    let level = if outcome.success { "INFO" } else { "WARN" };
+    let status = if outcome.success { "ok" } else { "error" };
+    let mut meta = serde_json::json!({
+        "phase": "finish",
+        "toolCallId": tool_call_id,
+        "toolName": tool_name,
+        "presentationKind": presentation_kind,
+        "permission": permission,
+        "ok": outcome.success,
+        "durationMs": duration_ms,
+        "resultChars": result_chars,
+        "proposedDiff": outcome.proposed_diff,
+        "hasDecision": outcome.decision.is_some(),
+    });
+    if !error_code.is_empty() {
+        meta["errorCode"] = serde_json::Value::String(error_code.to_string());
+    }
+    ag::dev_log::emit_v2(
+        "AG_TOOL",
+        level,
+        Some(turn_id),
+        Some(session_id),
+        None,
+        "tool.lifecycle",
+        &format!(
+            "finish tool={tool_name} ok={} ms={duration_ms} chars={result_chars}{}",
+            outcome.success,
+            if error_code.is_empty() {
+                String::new()
+            } else {
+                format!(" err={error_code}")
+            }
+        ),
+        None,
+        Some(meta),
+        ag::dev_log::EmitExtras {
+            status: Some(status.to_string()),
+            duration_ms: Some(duration_ms),
+            error_code: (!error_code.is_empty()).then(|| error_code.to_string()),
+            ..Default::default()
+        },
+    );
 }

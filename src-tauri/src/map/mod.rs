@@ -39,7 +39,42 @@ pub struct RenderedMap {
  */
 /// 渲染入口：校验规格 → 选择离线底图 → 合成 SVG → 光栅化为 PNG@2x。
 pub fn render(params: &serde_json::Value) -> Result<RenderedMap, IpcError> {
-    let spec = spec::MapSpec::parse(params)?;
+    let started_at = std::time::Instant::now();
+    let scope_raw = params
+        .get("scope")
+        .and_then(|v| v.as_str())
+        .unwrap_or("unknown");
+    let spec = match spec::MapSpec::parse(params) {
+        Ok(s) => s,
+        Err(err) => {
+            if crate::ag::dev_log::track_a_enabled() {
+                let compliance_status = if scope_raw.eq_ignore_ascii_case("china")
+                    || err.code.contains("CHINA")
+                {
+                    "blocked_unapproved_china"
+                } else {
+                    "spec_invalid"
+                };
+                crate::ag::dev_log::emit(
+                    "AG_VISUAL",
+                    "WARN",
+                    None,
+                    None,
+                    None,
+                    "map.render_lifecycle",
+                    &format!("scope={scope_raw} compliance={compliance_status} err={}", err.code),
+                    None,
+                    Some(serde_json::json!({
+                        "mapScope": scope_raw,
+                        "mapComplianceStatus": compliance_status,
+                        "errorCode": err.code,
+                        "ok": false,
+                    })),
+                );
+            }
+            return Err(err);
+        }
+    };
     let width = spec.width();
     let height = spec.height();
     let countries = data::countries(spec.resolution());
@@ -48,11 +83,40 @@ pub fn render(params: &serde_json::Value) -> Result<RenderedMap, IpcError> {
     let caption = spec
         .title_text()
         .map(|title| format!("{title} · 底图：Natural Earth（公共领域）"));
-    let html = if spec.interactive.unwrap_or(false) {
+    let interactive = spec.interactive.unwrap_or(false);
+    let html = if interactive {
         Some(interactive::wrap(&output.svg, caption.as_deref()))
     } else {
         None
     };
+    if crate::ag::dev_log::track_a_enabled() {
+        let render_ms = started_at.elapsed().as_millis() as u64;
+        crate::ag::dev_log::emit_v2(
+            "AG_VISUAL",
+            "INFO",
+            None,
+            None,
+            None,
+            "map.render_lifecycle",
+            &format!(
+                "scope={scope_raw} interactive={interactive} png_bytes={} ms={render_ms}",
+                png.len()
+            ),
+            None,
+            Some(serde_json::json!({
+                "mapScope": scope_raw,
+                "interactive": interactive,
+                "mapComplianceStatus": "public_domain",
+                "renderMs": render_ms,
+                "assetBytes": png.len(),
+                "ok": true,
+            })),
+            crate::ag::dev_log::EmitExtras {
+                duration_ms: Some(render_ms),
+                ..Default::default()
+            },
+        );
+    }
     Ok(RenderedMap {
         html,
         svg: output.svg,

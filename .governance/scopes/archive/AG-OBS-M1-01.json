@@ -1,0 +1,62 @@
+{
+  "id": "AG-OBS-M1-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类确认 AG-OBS-M1-01 Scope Lock（confirmation=YES）并在同日确认继续（选项 A）接受范围外既有/并行基线风险解除 SC-04 与归档",
+  "issue_trace": ".governance/issues/AG-OBS-M1-01.md",
+  "scope_reason": "承接已注册规则 BR-AG-OBS-002/003，落地 OBS-M1（Prompt/KV-Cache 前缀指纹与 Pack/Budget 观测、统一工具生命周期钩子、ActionPolicyEngine 与 ExplicitEditTargetSet 安全边界埋点及对应单测），零改动业务状态机。",
+  "allowed_files": [
+    ".governance/issues/AG-OBS-M1-01.md",
+    ".governance/scopes/AG-OBS-M1-01.json",
+    ".governance/scopes/AG-WORKTREE-UNCOMMITTED-PARALLEL-01.json",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/turn_loop_budget.rs",
+    "src-tauri/src/ag/tool_platform.rs",
+    "src-tauri/src/ag/turn_tool_dispatch.rs",
+    "src-tauri/src/ag/action_meta_tools.rs",
+    "src-tauri/src/ag/target_set.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    ".governance/test-governance.json",
+    "src/**",
+    "package-lock.json"
+  ],
+  "constraints": [
+    "所有 Track A 事件严禁写入文档正文、Prompt 原文、原始查询字符串、模型输出或宿主机绝对路径（BR-AG-OBS-002）",
+    "所有埋点必须仅在 dev_log::track_a_enabled() 开启时计算，且异常完全隔离零副作用（BR-AG-OBS-003）",
+    "绝不改变 ActionPolicyEngine 裁决、ToolPipeline 单调守卫、ExplicitEditTargetSet 授权或 ag/core/replay.rs 兼容性",
+    "严禁修改并行隔离 Scope 覆盖的未提交 M0 产物或 Binder-Eval-32 文件"
+  ],
+  "stop_conditions": [],
+  "recovery": [
+    "2026-12-06 人类确认继续（选项 A），接受范围外既有/并行前端基线漂移（8 文件/9 用例）解除 SC-04，AG-OBS-M1-01 置为 READY 并归档复位为空闲态。"
+  ],
+  "validation": {
+    "governance_generate": "passed: ADUS 更新（@GOV 755 / 规则 141 / 测试资产 204 / 用例 2046）",
+    "governance_audit": "passed: exit 0（orphan_rules=0，test_governance=passed，product_capability=passed）",
+    "test_governance_audit": "passed: 0 findings / 0 warnings",
+    "rust_lib_tests": "passed: cargo test --manifest-path src-tauri/Cargo.toml --lib 889/889 passed（含 4 项新增 OBS-M1 单测）",
+    "rust_sm_broadcast": "passed: cargo test --manifest-path src-tauri/Cargo.toml --test sm_broadcast 7/7 passed",
+    "rust_eval_trace": "passed: cargo check --manifest-path src-tauri/Cargo.toml --features eval-trace exit 0",
+    "full_regression_waiver": "SC-04 waived by human (Option A): npm test 8 文件/9 用例既有与并行基线漂移均属范围外",
+    "system_validation": "skipped (pending live multi-round desktop trace.jsonl verification with dev_log.mjs --kv-diff/--summary)"
+  },
+  "unresolved_items": [
+    "系统级手工验证尚未执行：真实多轮桌面会话生成 trace.jsonl 后实测 scripts/dev_log.mjs --kv-diff 与 --summary。",
+    "既有/并行范围外前端测试基线漂移（8 文件/9 用例）待独立基线包清理。",
+    "后续监控阶段 OBS-M2、OBS-M3、OBS-M4 待依次立项。"
+  ],
+  "_archived_at": "2026-12-06",
+  "_archived_reason": "2026-12-06 人类确认继续（选项 A）解除 SC-04，AG-OBS-M1-01 置为 READY 并归档复位为空闲态"
+}

@@ -34,6 +34,27 @@ pub fn supply(conn: &Connection, workspace_id: &str) -> rusqlite::Result<Vec<Mem
     let mut items = store::list_active(conn, workspace_id)?; // active + workspace 隔离
                                                              // 稳定排序：同优先级保持入库序（确定性）。
     items.sort_by_key(|m| kind_priority(&m.memory_kind));
+    if crate::ag::dev_log::track_a_enabled() {
+        let ast_tokens: usize = items
+            .iter()
+            .map(|m| (m.content.chars().count() + 3) / 4)
+            .sum();
+        crate::ag::dev_log::emit(
+            "AG_KNOWLEDGE",
+            "INFO",
+            None,
+            None,
+            None,
+            "memory.bundle_assembled",
+            &format!("记忆供给组装完成 entries={}", items.len()),
+            None,
+            Some(serde_json::json!({
+                "astEntryCount": items.len(),
+                "astTokens": ast_tokens,
+                "workspaceIsolated": true,
+            })),
+        );
+    }
     Ok(items) // 空集即不注入
 }
 

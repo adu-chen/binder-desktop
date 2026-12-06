@@ -23,6 +23,7 @@ import {
   triggerUiSpotlight,
 } from "./uiCommandRegistry";
 import { isUserInteracting } from "./uiInteractionLock";
+import { devTrace } from "./feDevLog";
 import { ensureHeadlessSession, openDocument } from "./edService";
 import { isNativeDocxPreview } from "./docService";
 import { mediaSrc } from "./prvService";
@@ -129,6 +130,10 @@ function markCancelled(callId: string): void {
 export async function executeUiBridgeRequest(
   req: UiBridgeRequestV1,
 ): Promise<UiBridgeResponseV1> {
+  devTrace("AG_VISUAL", "INFO", "ui_bridge.call_lifecycle", `fe_received op=${req.op}`, {
+    traceId: req.turnId,
+    meta: { callId: req.callId, uiBridgeOp: req.op, phase: "fe_received", route: "main_window" },
+  });
   if (cancelledCallIds.has(req.callId)) {
     return {
       callId: req.callId,

@@ -304,12 +304,14 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         }
         // Phase 1: 若真实锚定（或重置锚点后的回退估算）水位仍超 82%，触发写作特化 6 段式 LLM 摘要压缩。
         let anchored_est = anchored_est.unwrap_or(budget_measurement.estimated_tokens);
+        let mut l2_compacted = false;
         if anchored_est > input_limit.saturating_mul(ag::compaction::COMPACTION_TRIGGER_PCT) / 100
             && self.compaction_count < 3
             && (self.st.continuation_messages.len() >= 4 || self.frozen_base_messages.len() > 2)
         {
             match self.run_llm_compaction("budget_threshold", model_call_ordinal).await? {
                 CompactionOutcome::Applied => {
+                    l2_compacted = true;
                     next_messages = self.frozen_base_messages.clone();
                     next_messages.extend(self.st.continuation_messages.iter().cloned());
                     budget_measurement =
@@ -324,6 +326,40 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         }
         let est_tokens = budget_measurement.estimated_tokens;
         let exceeded = est_tokens > input_limit;
+        if ag::dev_log::track_a_enabled() {
+            let utilization_pct = if input_limit > 0 {
+                est_tokens.saturating_mul(100) / input_limit
+            } else {
+                0
+            };
+            let action = if exceeded {
+                "reject"
+            } else if l2_compacted {
+                "l2_compact"
+            } else if pruned_tools > 0 {
+                "l1_prune"
+            } else {
+                "pass"
+            };
+            ag::dev_log::emit(
+                "AG_PROMPT",
+                if exceeded { "WARN" } else { "INFO" },
+                Some(&self.ctx.turn_id),
+                Some(&self.ctx.session_id),
+                Some(model_call_ordinal),
+                "prompt.budget_checked",
+                &format!("est={est_tokens}/{input_limit} ({utilization_pct}%) action={action}"),
+                None,
+                Some(serde_json::json!({
+                    "estimatedTokens": est_tokens,
+                    "anchoredFromProvider": self.token_meter.last_prompt_tokens().is_some(),
+                    "inputLimitTokens": input_limit,
+                    "utilizationPct": utilization_pct,
+                    "prunedOldToolResults": pruned_tools,
+                    "action": action,
+                })),
+            );
+        }
         let stage = if response_rejected {
             "protocol_correction"
         } else {

@@ -1,0 +1,73 @@
+{
+  "id": "AG-OBS-M0-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类通过交互确认《确认 AG-OBS-M0-01 Scope Lock（confirmation=YES），并为当前未提交的并行 Binder-Eval-32 文件登记并行 Scope 以通过 WORKTREE_CHANGE_UNOWNED 门禁，立即实施》；同日人类选择选项 A 接受范围外既有/并行基线风险解除 SC-04 并批准归档",
+  "issue_trace": ".governance/issues/AG-OBS-M0-01.md",
+  "scope_reason": "同步登记 BR-AG-OBS-002/003 正式观测规则并落地 OBS-M0 全栈监控测试日志底座（v2 信封、白名单扩容、跨端关联头、eval-trace 发布守卫、dev_log CLI 诊断命令），与并行 evals/binder-eval-32 改动零重叠。",
+  "allowed_files": [
+    ".governance/issues/AG-OBS-M0-01.md",
+    ".governance/scopes/AG-OBS-M0-01.json",
+    ".governance/scopes/AG-EVAL-32-PARALLEL-01.json",
+    ".governance/active_scope.json",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri/Cargo.toml",
+    "src-tauri/src/ag/dev_log.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ent/gateway.rs",
+    "cloud/dev-gateway/server.mjs",
+    "cloud/dev-gateway/admin_traces.mjs",
+    "cloud/dev-gateway/admin_traces.test.mjs",
+    "scripts/dev_log.mjs",
+    "scripts/release_macos.mjs",
+    "scripts/release_macos.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    ".governance/test-governance.json",
+    "src/**",
+    "src-tauri/src/de/**",
+    "src-tauri/src/workspace/**",
+    "src-tauri/src/doc/**",
+    "package-lock.json"
+  ],
+  "constraints": [
+    "Track B (model-io.jsonl) 严格限定 debug_assertions/test，绝不编入任何 Release 构建（含 eval-trace）",
+    "Track D 生产遥测默认关闭（Strict Opt-in），不在 M0 擅自开启网络上报",
+    "观测与日志 I/O 异常必须完全隔离，严禁改变业务状态机或阻断 AgentTurn",
+    "本 Scope 不触碰并行工作流文件 src-tauri/src/ag/verification.rs 与 evals/binder-eval-32/**（已由 parallel Scope AG-EVAL-32-PARALLEL-01 独立归属）"
+  ],
+  "stop_conditions": [],
+  "recovery": [
+    "2026-12-06 人类选择选项 A，确认 test:related 升级全量回归中的 8 个前端基线/并行失败（evals/binder-eval-32/scorers/scorers.test.mjs、scripts/test_governance.test.mjs:220 ED 571 vs 570 及 6 个既有 src/ 前端漂移）与 tests/core_chain.rs:234（缺失本地样本 pptx-preview-samples/商务汇报.pptx）均属范围外既有/并行基线漂移，接受该基线风险以解除 SC-04 VALIDATION_BLOCKED，批准 AG-OBS-M0-01 置为 READY 并归档复位。"
+  ],
+  "validation": {
+    "governance_generate": "passed: ADUS 更新（@GOV 755 / 规则 141 / 测试资产 204 / 用例 2042）",
+    "governance_audit": "passed: exit 0（orphan_rules=0，test_governance=passed，product_capability=passed）",
+    "test_governance_audit": "passed: node scripts/test_governance.mjs audit 0 findings / 0 warnings",
+    "rust_lib_tests": "passed: cargo test --manifest-path src-tauri/Cargo.toml --lib 885/885 passed（含 dev_log 5/5、turn_events 1/1、gateway 关联头 1/1）",
+    "rust_sm_broadcast": "passed: cargo test --manifest-path src-tauri/Cargo.toml --test sm_broadcast 7/7 passed",
+    "rust_eval_trace": "passed: cargo check --features eval-trace & cargo test --features eval-trace --lib ag::dev_log::tests 5/5 passed",
+    "gateway_admin_traces": "passed: node --test cloud/dev-gateway/admin_traces.test.mjs 9/9 passed",
+    "release_macos_guard": "passed: node --test scripts/release_macos.test.mjs 25/25 passed",
+    "dev_log_cli_smoke": "passed: --check-gaps / --summary / --kv-diff / --join-gw / --check-gates 正反夹具通过",
+    "semantic_audit": "passed: ADU §5.7 AI 语义审计 3 处新增 @GOV 块（dev_log.rs:63,493 / turn_events.rs:24）0 术语漂移",
+    "full_regression_waiver": "SC-04 waived by human (Option A): npm test 8 文件/9 用例既有与并行基线漂移 + core_chain.rs:234 缺失本地 pptx 样本均属范围外",
+    "system_validation": "skipped (pending real --release --features eval-trace run, real macOS signing pipeline check, and live desktop+gateway --join-gw/--check-gates verification)"
+  },
+  "unresolved_items": [
+    "系统/发布级验证尚未执行（非阻断，须与自动化证据分离）：(1) 真实 Release+eval-trace 二进制压测验证无 Track B 落盘；(2) 真实签名/公证 macOS DMG 流水线实测 eval-trace 拦截；(3) 端到端桌面+云网关真实会话联调 --join-gw 与 --check-gates。",
+    "既有/并行范围外测试基线漂移（不属 AG-OBS-M0-01）：evals/binder-eval-32/scorers/scorers.test.mjs（node:test 被 Vitest 扫描）、scripts/test_governance.test.mjs:220（ED 测试数 571 vs 570）、src/services/{agRuntime,edProjection,workspaceRuntime}.test.ts、src/components/ed/{EditorControls,EditorCore}.test.tsx、src/components/ed/extensions/EditorExtensions.test.ts、src-tauri/tests/core_chain.rs:234（缺失 ../pptx-preview-samples/商务汇报.pptx）。",
+    "OBS-M1..M4 后续切片待承接：桌面业务链细粒度埋点、前端 feDevLog/离屏汇流、Track D 设置项默认关闭 Opt-in UI 与云端 /telemetry/events 端点、CI 离线 G1-G5 门禁接入。"
+  ],
+  "_archived_at": "2026-12-06",
+  "_archived_reason": "2026-12-06 人类选择选项 A 确认接受范围外既有/并行基线风险解除 SC-04，AG-OBS-M0-01 置为 READY 并归档复位为空闲态"
+}

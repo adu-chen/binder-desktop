@@ -213,6 +213,54 @@ export function assertOutDirOutsideRepo(outDir, repoRoot = REPO_ROOT) {
   return resolvedOut;
 }
 
+/**
+ * BR-AG-OBS-002 硬门禁：正式签名 DMG 发布构建严禁启用隔离压测特征 `eval-trace`。
+ * 检查三处：1) 环境变量（CARGO_FEATURES / TAURI_CLI_FEATURES / RUSTFLAGS）；
+ * 2) src-tauri/Cargo.toml 的 default features；3) 发布构建命令参数。
+ */
+export function assertReleaseBuildForbidsEvalTrace({
+  repoRoot = REPO_ROOT,
+  env = {},
+  plan = [],
+} = {}) {
+  const violations = [];
+  const evalFeaturePattern = /\beval[-_]trace\b/i;
+
+  for (const key of ['CARGO_FEATURES', 'TAURI_CLI_FEATURES', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS']) {
+    const val = env?.[key];
+    if (typeof val === 'string' && evalFeaturePattern.test(val)) {
+      violations.push(`环境变量 ${key} 携带禁用发布特征 eval-trace`);
+    }
+  }
+
+  const cargoTomlPath = path.join(repoRoot, 'src-tauri', 'Cargo.toml');
+  if (existsSync(cargoTomlPath)) {
+    const raw = readFileSync(cargoTomlPath, 'utf8');
+    const featuresSectionMatch = raw.match(/\[features\]([\s\S]*?)(\n\[|$)/);
+    if (featuresSectionMatch) {
+      const defaultMatch = featuresSectionMatch[1].match(/^\s*default\s*=\s*\[([^\]]*)\]/m);
+      if (defaultMatch && evalFeaturePattern.test(defaultMatch[1])) {
+        violations.push('src-tauri/Cargo.toml 的 default features 不得包含 eval-trace');
+      }
+    }
+  }
+
+  for (const step of plan || []) {
+    const joined = Array.isArray(step?.args) ? step.args.join(' ') : '';
+    if (evalFeaturePattern.test(joined)) {
+      violations.push(`构建命令 "${step.command} ${joined}" 携带禁用发布特征 eval-trace`);
+    }
+  }
+
+  if (violations.length > 0) {
+    throw new ReleaseError(
+      '正式签名发布构建禁止启用隔离压测特征 eval-trace（BR-AG-OBS-002）。',
+      EXIT_CODES.environment,
+      violations,
+    );
+  }
+}
+
 export function loadTauriMetadata(
   confPath = path.join(REPO_ROOT, 'src-tauri', 'tauri.conf.json'),
 ) {
@@ -720,6 +768,7 @@ function layoutPaths({ repoRoot, target, productName, outDir, names }) {
 }
 
 export function runDryRun({ options, metadata, envReport, toolchainReport, env, outDir, repoRoot = REPO_ROOT, log = console.log }) {
+  assertReleaseBuildForbidsEvalTrace({ repoRoot, env });
   mkdirSync(outDir, { recursive: true });
 
   const names = artifactFileNames({
@@ -929,6 +978,7 @@ export function executeRelease({
   }
   buildEnv.APPLE_SIGNING_IDENTITY = envReport.identity;
   buildEnv.CI = 'true';
+  assertReleaseBuildForbidsEvalTrace({ repoRoot, env: buildEnv });
 
   log('');
   log('════════ Binder macOS 发布 · EXECUTE ════════');

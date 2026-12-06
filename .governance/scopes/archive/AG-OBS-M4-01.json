@@ -1,0 +1,47 @@
+{
+  "id": "AG-OBS-M4-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类确认 AG-OBS-M4-01 Scope Lock（confirmation=YES）后进入 PATCHING；2026-12-06 人类确认选项 A 豁免范围外 SC-04 阻断并归档收官。",
+  "issue_trace": ".governance/issues/AG-OBS-M4-01.md",
+  "scope_reason": "承接 BR-AG-OBS-002/003，落地 OBS-M4（Track D Strict Opt-in 遥测、Settings 开关、AgentVerificationPanel 升级、Admin Portal 聚合视图与 dev_log --eval-report），零改动 Agent 业务逻辑。",
+  "allowed_files": [
+    ".governance/issues/AG-OBS-M4-01.md",
+    ".governance/scopes/AG-OBS-M4-01.json",
+    ".governance/scopes/AG-WORKTREE-UNCOMMITTED-PARALLEL-04.json",
+    ".governance/active_scope.json",
+    ".governance/test-governance.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri/src/ent/telemetry.rs",
+    "src-tauri/src/ent/mod.rs",
+    "src-tauri/src/ent/commands.rs",
+    "src-tauri/src/lib.rs",
+    "src/components/settings/SettingsPlaceholders.tsx",
+    "src/components/ag/AgentVerificationPanel.tsx",
+    "cloud/admin-portal/src/pages/TracesPage.tsx",
+    "cloud/admin-portal/src/pages/TelemetryPage.tsx",
+    "scripts/dev_log.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "package-lock.json"
+  ],
+  "constraints": [
+    "Track D 生产态遥测必须默认关闭（Strict Opt-in），未显式开启零网络上报（BR-AG-OBS-002）",
+    "所有遥测载荷必须经过强制脱敏白名单过滤且断网静默降级（BR-AG-OBS-002 / BR-AG-OBS-003）",
+    "严禁修改并行会话 AG-OPT-M1-01 或已归档 M0..M3 的未提交业务文件"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "人类豁免范围外既有前端基线测试失败（8 files / 9 tests）",
+    "人类豁免并行会话 AG-OPT-M1-01 实时修改 tool_registry.rs/turn_prompt.rs 导致的 verification.rs 与 sm_broadcast:562 失败及 forbidden_files 交叉拦截",
+    "真实 Tauri 桌面端设置页遥测开关 + Admin Portal 浏览器页面人工系统验证未执行"
+  ]
+}

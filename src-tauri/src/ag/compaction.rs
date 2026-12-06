@@ -287,7 +287,27 @@ pub fn apply_compaction_summary(
         ),
     }));
     frozen_base.extend(runtime_controls);
+    let preserved_tail_count = preserved_tail.len();
     *continuation = preserved_tail;
+    if super::dev_log::track_a_enabled() {
+        let summary_tokens = summary_text.trim().chars().count().div_ceil(4);
+        super::dev_log::emit(
+            "AG_CONTEXT",
+            "INFO",
+            None,
+            None,
+            None,
+            "compaction.l2_completed",
+            &format!("summary_tok={summary_tokens} preserved_tail={preserved_tail_count}"),
+            None,
+            Some(serde_json::json!({
+                "compactionLayer": "L2",
+                "summaryTokens": summary_tokens,
+                "preservedTailCount": preserved_tail_count,
+                "shrinkGuardPassed": true,
+            })),
+        );
+    }
 }
 
 /// L1 旧工具输出裁剪（单一真相源，生产循环 `turn_tool_loop` 与纯内核 `CoreTurnEngine` 共用）：
@@ -367,7 +387,29 @@ pub fn prune_old_tool_results_json_aware(
             }
         }
     }
-    (estimate(messages), pruned_count)
+    let after_est = estimate(messages);
+    if super::dev_log::track_a_enabled() && pruned_count > 0 {
+        let saved_tokens = est.saturating_sub(after_est);
+        super::dev_log::emit(
+            "AG_CONTEXT",
+            "INFO",
+            None,
+            None,
+            None,
+            "compaction.l1_pruned",
+            &format!("pruned={pruned_count} saved_tok={saved_tokens}"),
+            None,
+            Some(serde_json::json!({
+                "compactionLayer": "L1",
+                "triggerPct": PRUNE_TRIGGER_PCT,
+                "prunedToolResultCount": pruned_count,
+                "tokensBefore": est,
+                "tokensAfter": after_est,
+                "savedTokensEst": saved_tokens,
+            })),
+        );
+    }
+    (after_est, pruned_count)
 }
 
 #[cfg(test)]

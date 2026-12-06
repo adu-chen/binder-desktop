@@ -1696,9 +1696,59 @@ target_id: BR-AG-DATA-021
 status: mapped
 -->
 
+## §15 全栈观测隔离、强制脱敏与全能力审计留痕（BR-AG-OBS-002 / BR-AG-OBS-003）
+
+<!-- RULE
+rule_id: BR-AG-OBS-002
+主链路: AG-TURN, AG-ACTION-ENGINE, AG-ASSIST
+域: OBS
+status: active
+-->
+全栈四轨观测隔离与强制脱敏边界：
+1. Track A（桌面统一时间线 `trace.jsonl`）、Track C（云端 `gateway.log`）与 Track D（客户端脱敏遥测 `POST /telemetry/events`）必须经过确定性白名单/敏感键过滤，严禁写入文档正文、Prompt 原文、模型输出原文、本机绝对路径、`SessionToken` 或任意 API 密钥；
+2. Track B（完整 Prompt 与归一化模型 I/O 审计 `model-io.jsonl`）编译期严格限定于 `debug_assertions` / `test` 且仅在显式环境变量开启时于本地 `0o600` 权限落盘，绝不编入任何 Release 构建；
+3. 面向非签名本地/CI 性能压测的隔离 Cargo feature `eval-trace` 必须默认关闭，仅可开启无正文 Track A（绝不放行 Track B），且正式签名 DMG 发布脚本必须执行 fail-closed 拦截，禁止携带 `eval-trace` 特性打包；
+4. 生产态客户端遥测（Track D）默认关闭（Strict Opt-in），未由用户在设置中显式开启前零网络上报，显式开启后仍受本地与服务端双重脱敏校验约束，断网或上报失败静默降级不阻断本地编辑。
+
+<!-- RULE
+rule_id: BR-AG-OBS-003
+主链路: AG-TURN, AG-TOOL, AG-ACTION-ENGINE, AG-VISUAL-WORKBENCH
+域: OBS
+status: active
+-->
+全能力审计留痕、跨端关联与观测零副作用契约：
+1. `AgentTurn`、统一应用动作策略裁决（`ActionPolicyEngine`）、`ExplicitEditTargetSet` 变更、`CapabilityGrant` 核销、全格式写工具 `hostDiagnostics[]` 及自愈周期、`TokenMeter` 锚定与 `Compaction` 锚点保护、Prompt 前缀指纹、`load_skill`/`update_plan`/KB FTS5/视觉离屏降级必须在脱敏轨迹中产出可按统一 `trace_id`（及跨进程 `gwRequestId` / `roundIndex` / `attempt` / `purpose`）串联的确定性结构化记录，支撑离线回放、跨进程瀑布还原与 G1–G5 硬门禁断言；
+2. 观测与日志写入基础设施（含文件轮转、环形缓冲、IPC 汇流与遥测上报）发生 I/O 或序列化异常时必须完全隔离降级，严禁改变任何业务状态机转移、权限裁决或阻断 `AgentTurn`。
+
+<!-- REQ_MAP
+req_id: REQ-AG-007
+target_type: RULE
+target_id: BR-AG-OBS-002
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-007
+target_type: RULE
+target_id: BR-AG-OBS-003
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-021
+target_type: RULE
+target_id: BR-AG-OBS-002
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-021
+target_type: RULE
+target_id: BR-AG-OBS-003
+status: mapped
+-->
+
 ## 变更记录
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-12-06 | v3.04 | AG-OBS-M0-01：新增 §15 全栈观测隔离、强制脱敏与全能力审计留痕，登记正式规则 `BR-AG-OBS-002`（四轨隔离、白名单脱敏、Track B 编译期禁入 Release、`eval-trace` 发布拦截、Track D 生产默认关闭 Opt-in）与 `BR-AG-OBS-003`（全能力跨端关联留痕与观测零副作用契约）及 `REQ-AG-007`/`REQ-AG-021` 映射。 |
 | 2026-12-04 | v3.03 | 代理权限记忆收敛：新会话不再沿用最近选择，固定回落 standard；偏好形状去掉 last、只按会话恢复；同步 REQ-AG-024/A9-5 与实现/测试。 |
 | 2026-12-03 | v2.97 | 代理权限记忆（人类决策）：§13.3 的“重启回落 standard”改为按会话恢复用户显式选择、新会话沿用最近选择；新增 §13.4 本机偏好持久化契约（`binder.ag.permission.v1`、损坏/非法回落、仍受后端硬门禁约束）。 |
 | 2026-12-03 | v2.96 | 代理权限分级配置 G2：注册术语 `TERM-AG-032 (AgentPermissionLevel)`，新增 §13（`readonly`/`standard`/`autonomous` 三档矩阵叠加 `SideEffectTier` × `ActionPolicyEngine`、自主档保留 `DiffCard` 边界、`explicit_delete_authorized` 三条硬护栏与会话生命周期回落契约）及 `REQ-AG-024` 映射。 |

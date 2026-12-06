@@ -339,6 +339,24 @@ export function TelemetryPage() {
             <InlineNotice tone="warning" title="缺少 telemetry:read">当前角色无法查看端侧事件。</InlineNotice>
           ) : (
             <>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+                <span className="muted small">Agent 专项快捷筛选：</span>
+                {(['', 'ag.turn.completed', 'ag.diag.summary', 'ag.compaction.done', 'ag.visual.check'] as const).map(
+                  (preset) => (
+                    <Button
+                      key={preset || 'all'}
+                      size="sm"
+                      variant={eventType === preset ? 'primary' : 'secondary'}
+                      onClick={() => {
+                        setEventType(preset);
+                        setTelemetryQuery((prev) => ({ ...prev, event_type: preset || undefined }));
+                      }}
+                    >
+                      {preset || '全部事件'}
+                    </Button>
+                  ),
+                )}
+              </div>
               <form className="filter-bar filter-bar-wrap" onSubmit={applyTelemetry}>
                 <div className="filter-field">
                   <label htmlFor="telemetry-from">from</label>

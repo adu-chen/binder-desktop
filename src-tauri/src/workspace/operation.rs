@@ -276,6 +276,36 @@ pub fn advance_plan(
             plan.updated_at
         ],
     )?;
+    if crate::ag::dev_log::track_a_enabled() {
+        let phase = status_text(next);
+        crate::ag::dev_log::emit(
+            "AG_DE_WS",
+            if matches!(
+                next,
+                WorkspaceOperationStatus::PartialFailed
+                    | WorkspaceOperationStatus::Compensating
+                    | WorkspaceOperationStatus::FailedCompensated
+                    | WorkspaceOperationStatus::Expired
+                    | WorkspaceOperationStatus::Interrupted
+            ) {
+                "WARN"
+            } else {
+                "INFO"
+            },
+            plan.source_turn_id.as_deref(),
+            None,
+            None,
+            "ws.operation_lifecycle",
+            &format!("plan={plan_id} phase={phase} items={}", plan.operation_items.len()),
+            None,
+            Some(serde_json::json!({
+                "planId": plan_id,
+                "decisionRequestId": plan.decision_request_id,
+                "phase": phase,
+                "itemCount": plan.operation_items.len(),
+            })),
+        );
+    }
     Ok(plan)
 }
 

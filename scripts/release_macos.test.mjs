@@ -24,6 +24,7 @@ import {
   REPO_ROOT,
   artifactFileNames,
   assertOutDirOutsideRepo,
+  assertReleaseBuildForbidsEvalTrace,
   buildLatestJson,
   buildReleasePlan,
   buildSha256Sums,
@@ -546,4 +547,58 @@ test('--execute CLI：缺少证书与凭据时以退出码 3 快速失败且不�
   assert.match(result.stderr, /APPLE_API_KEY/);
   assert.match(result.stdout, /缺失清单/);
   assert.equal(existsSync(outDir), false);
+});
+
+// covers: BR-AG-OBS-002
+test('assertReleaseBuildForbidsEvalTrace：正式发布配置放行，任意 eval-trace 注入硬拒绝', (t) => {
+  // 真实仓库 Cargo.toml 默认特征不含 eval-trace
+  assert.doesNotThrow(() =>
+    assertReleaseBuildForbidsEvalTrace({
+      repoRoot: REPO_ROOT,
+      env: cleanEnv(),
+      plan: [{ command: 'npm', args: ['run', 'tauri', 'build', '--', '--bundles', 'app,dmg'] }],
+    }),
+  );
+
+  // 环境变量注入 eval-trace 拒绝
+  assert.throws(
+    () =>
+      assertReleaseBuildForbidsEvalTrace({
+        repoRoot: REPO_ROOT,
+        env: cleanEnv({ CARGO_FEATURES: 'eval-trace' }),
+        plan: [],
+      }),
+    /eval-trace/,
+  );
+
+  // 构建参数携带 eval-trace 拒绝
+  assert.throws(
+    () =>
+      assertReleaseBuildForbidsEvalTrace({
+        repoRoot: REPO_ROOT,
+        env: cleanEnv(),
+        plan: [{ command: 'npm', args: ['run', 'tauri', 'build', '--', '--features', 'eval-trace'] }],
+      }),
+    /eval-trace/,
+  );
+
+  // Cargo.toml default features 误包含 eval-trace 拒绝
+  const badRepo = makeTempDir(t, 'binder-release-bad-cargo-');
+  mkdirSync(path.join(badRepo, 'src-tauri'), { recursive: true });
+  writeFileSync(
+    path.join(badRepo, 'src-tauri', 'Cargo.toml'),
+    '[package]\nname="binder"\n[features]\ndefault = ["eval-trace"]\neval-trace = []\n',
+  );
+  assert.throws(
+    () =>
+      assertReleaseBuildForbidsEvalTrace({
+        repoRoot: badRepo,
+        env: cleanEnv(),
+        plan: [],
+      }),
+    (err) =>
+      /eval-trace/.test(err.message) &&
+      Array.isArray(err.details) &&
+      err.details.some((d) => /default features/.test(d)),
+  );
 });

@@ -59,6 +59,7 @@ export function TracesPage() {
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [query, setQuery] = useState<TracesQuery>({ page: 1, page_size: 50 });
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [groupByTurn, setGroupByTurn] = useState(false);
   const list = useAsyncData(() => getTraces(query), [query]);
   const detail = useAsyncData<TraceDetailResponse | null>(
     () => (selectedId ? getTrace(selectedId) : Promise.resolve(null)),
@@ -245,11 +246,88 @@ export function TracesPage() {
             <span>
               共 <strong>{formatInt(list.data.total)}</strong> 条请求
             </span>
-            <span className="muted">点击行查看阶段瀑布</span>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <Button
+                size="sm"
+                variant={groupByTurn ? 'primary' : 'secondary'}
+                onClick={() => setGroupByTurn((prev) => !prev)}
+              >
+                {groupByTurn ? '按 turnId 折叠聚合（已开启）' : '按 turnId 折叠聚合'}
+              </Button>
+              <span className="muted">点击行查看阶段瀑布</span>
+            </div>
           </div>
 
           {list.data.items.length === 0 ? (
             <EmptyState title="没有匹配的调用记录" description="调整过滤条件，或确认网关已产生带 [GW-INVOKE] 的调用日志。" icon="traces" />
+          ) : groupByTurn ? (
+            <div className="table-wrap card-table">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Turn ID</th>
+                    <th>用户</th>
+                    <th>模型步数</th>
+                    <th>总耗时</th>
+                    <th>错误数</th>
+                    <th>Provider / 模型</th>
+                    <th className="align-right">关联请求</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from(
+                    list.data.items
+                      .reduce((map, trace) => {
+                        const key = trace.turn_id || trace.request_id;
+                        const bucket = map.get(key) ?? [];
+                        bucket.push(trace);
+                        map.set(key, bucket);
+                        return map;
+                      }, new Map<string, typeof list.data.items>())
+                      .entries(),
+                  ).map(([turnKey, items]) => {
+                    const totalMs = items.reduce((sum, item) => sum + (item.elapsed_ms ?? 0), 0);
+                    const errorCount = items.filter((item) => item.is_error).length;
+                    const first = items[0];
+                    return (
+                      <tr key={turnKey}>
+                        <td>
+                          <code title={turnKey}>{shortId(turnKey, 10, 4)}</code>
+                        </td>
+                        <td>{first.user_id ?? <span className="muted">匿名</span>}</td>
+                        <td>
+                          <Badge tone={errorCount > 0 ? 'warning' : 'success'}>
+                            {items.length} 次调用
+                          </Badge>
+                        </td>
+                        <td>{formatDurationMs(totalMs)}</td>
+                        <td>{errorCount}</td>
+                        <td>
+                          <div className="cell-stack">
+                            <span>{first.provider ?? '—'}</span>
+                            <span className="muted small">{first.model ?? '—'}</span>
+                          </div>
+                        </td>
+                        <td className="align-right">
+                          <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                            {items.map((child, idx) => (
+                              <Button
+                                key={child.request_id}
+                                size="sm"
+                                variant={child.is_error ? 'danger' : 'secondary'}
+                                onClick={() => setSelectedId(child.request_id)}
+                              >
+                                {child.model_call_round ? `r${child.model_call_round}` : `#${idx + 1}`}
+                              </Button>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <div className="table-wrap card-table">
               <table className="data-table">

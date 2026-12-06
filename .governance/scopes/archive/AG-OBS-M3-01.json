@@ -1,0 +1,42 @@
+{
+  "id": "AG-OBS-M3-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类通过交互确认《确认 AG-OBS-M3-01 Scope Lock（confirmation=YES），并登记并行隔离 Scope 覆盖未提交的 M0+M1+M2+Eval-32 文件后立即实施》；2026-12-06 人类确认选项 A 豁免范围外 SC-04 阻断并归档。",
+  "issue_trace": ".governance/issues/AG-OBS-M3-01.md",
+  "scope_reason": "承接 BR-AG-OBS-002/003，落地 OBS-M3（KB/AST/REF 后端埋点与 Assist/agContextCollector 前端埋点），零改动业务逻辑。",
+  "allowed_files": [
+    ".governance/issues/AG-OBS-M3-01.md",
+    ".governance/scopes/AG-OBS-M3-01.json",
+    ".governance/scopes/AG-WORKTREE-UNCOMMITTED-PARALLEL-03.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/kb/store.rs",
+    "src-tauri/src/kb/retrieve.rs",
+    "src-tauri/src/ast/supply.rs",
+    "src-tauri/src/reference/inject.rs",
+    "src/store/assistStore.ts",
+    "src/services/agContextCollector.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "package-lock.json"
+  ],
+  "constraints": [
+    "所有埋点严禁写入文档正文、查询原文、记忆正文、候选正文或宿主机绝对路径（BR-AG-OBS-002）",
+    "所有埋点必须仅在 track_a_enabled() / DEV 开启时执行且异常隔离零副作用（BR-AG-OBS-003）",
+    "严禁修改并行隔离 Scope 覆盖的未提交 M0 / M1 / M2 / Binder-Eval-32 文件"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "人类豁免范围外既有基线测试失败（8 files / 9 tests）",
+    "人类豁免并行会话 AG-OPT-M1-01.json 对 M2 已改 4 文件的 forbidden_files 交叉拦截",
+    "真实 Tauri 运行态下 AG_KNOWLEDGE / AG_ASSIST trace.jsonl 端到端链路未人工系统验证"
+  ]
+}

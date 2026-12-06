@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { openExternalUrl } from "../../services/prvService";
 import { acctStore, useAcctStore } from "../../store/acctStore";
 import type { QuotaPair } from "../../services/entService";
@@ -320,8 +321,57 @@ export function ShortcutsSettingsView() {
 }
 
 export function WorkspaceSystemSettingsView() {
+  const [telemetryOptIn, setTelemetryOptIn] = useState(false);
+  const [telemetrySaving, setTelemetrySaving] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    void invoke<boolean>("ent_telemetry_get_opt_in")
+      .then((enabled) => setTelemetryOptIn(Boolean(enabled)))
+      .catch(() => setTelemetryOptIn(false));
+  }, []);
+
+  const toggleTelemetry = async (next: boolean) => {
+    setTelemetrySaving(true);
+    try {
+      if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+        const persisted = await invoke<boolean>("ent_telemetry_set_opt_in", { enabled: next });
+        setTelemetryOptIn(Boolean(persisted));
+      } else {
+        setTelemetryOptIn(next);
+      }
+    } catch {
+      /* 遥测偏好保存失败不阻断设置页 */
+    } finally {
+      setTelemetrySaving(false);
+    }
+  };
+
   return (
     <div className="settings-stack">
+      <SettingCard
+        title="诊断与隐私遥测"
+        description="严格遵循默认关闭（Strict Opt-in）：未手动开启前零网络上报；开启后仅上报脱敏计数、耗时与错误码，严禁包含任何文档正文、Prompt、密钥或宿主机路径。"
+        badge={telemetryOptIn ? "已开启" : "默认关闭"}
+      >
+        <SettingRow
+          label="匿名诊断遥测（Strict Opt-in）"
+          hint="帮助持续改进 Agent 稳定性、缓存命中率与格式兼容性；断网静默降级，随时可关闭。"
+          control={
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                aria-label="匿名诊断遥测（Strict Opt-in）"
+                checked={telemetryOptIn}
+                disabled={telemetrySaving}
+                onChange={(e) => void toggleTelemetry(e.target.checked)}
+              />
+              <span>{telemetryOptIn ? "开启" : "关闭"}</span>
+            </label>
+          }
+        />
+      </SettingCard>
+
       <SettingCard
         title="工作区与本地数据"
         description="Binder 坚持本地文件优先，所有文档与历史均存储在你的工作区目录内。"

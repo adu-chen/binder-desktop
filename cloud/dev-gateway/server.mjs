@@ -133,6 +133,11 @@ function invokeTrace(req) {
   const requestId = randomUUID();
   const turnId = traceHeader(req.headers['x-binder-turn-id']);
   const modelCallRound = traceHeader(req.headers['x-binder-round-index']);
+  const rawAttempt = traceHeader(req.headers['x-binder-attempt']);
+  const parsedAttempt = rawAttempt && /^\d{1,3}$/.test(rawAttempt) ? Number(rawAttempt) : null;
+  const attempt = Number.isSafeInteger(parsedAttempt) && parsedAttempt >= 1 ? parsedAttempt : null;
+  const purpose = traceHeader(req.headers['x-binder-purpose']);
+  const evalCaseId = traceHeader(req.headers['x-binder-eval-case']);
   const startedAt = performance.now();
   const summary = {
     stopReason: null,
@@ -174,6 +179,9 @@ function invokeTrace(req) {
       requestId,
       turnId,
       modelCallRound,
+      ...(attempt !== null ? { attempt } : {}),
+      ...(purpose ? { purpose } : {}),
+      ...(evalCaseId ? { evalCaseId } : {}),
       phase,
       elapsedMs: Math.round(performance.now() - startedAt),
       ...details,
@@ -181,6 +189,7 @@ function invokeTrace(req) {
     appendGatewayLog(record);
     console.info(`[GW-INVOKE] ${JSON.stringify(record)}`);
   };
+  emit.requestId = requestId;
   // 每个被接受的流式请求只落一条终态摘要：成功带上游 stopReason/完成证明/用量，
   // 上游失败、协议坏帧、未观测到完成信号与取消各有独立状态，便于按 turnId 回查。
   emit.finish = (status, details = {}) => {
@@ -201,7 +210,11 @@ const server = createServer(async (req, res) => {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Binder-Turn-Id, X-Binder-Round-Index');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, X-Binder-Turn-Id, X-Binder-Round-Index, X-Binder-Attempt, X-Binder-Purpose, X-Binder-Eval-Case',
+  );
+  res.setHeader('Access-Control-Expose-Headers', 'X-Binder-Request-Id, X-Binder-Gateway-Build');
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
@@ -425,7 +438,13 @@ const server = createServer(async (req, res) => {
       requestedMaxTokens: body.max_tokens ?? null,
     });
 
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Binder-Gateway-Build': GATEWAY_BUILD });
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+      'X-Binder-Gateway-Build': GATEWAY_BUILD,
+      'X-Binder-Request-Id': trace.requestId,
+    });
     res.flushHeaders();
     trace('response_headers_sent');
     let outcome = 'ok';

@@ -273,3 +273,45 @@ test('sanitizePhaseDetail：未知字段与敏感字段一律丢弃', () => {
   });
   assert.deepEqual(detail, { status: 500, errorCode: 'GW_X', usage: { prompt_tokens: 1 } });
 });
+
+test('OBS-M0 关联字段：透传 attempt / purpose / evalCaseId 且继续剔除敏感字段', () => {
+  const records = [
+    {
+      ts: '2026-12-06T06:00:00.000Z',
+      requestId: 'req-obs-1',
+      turnId: 'turn-obs-1',
+      modelCallRound: '2',
+      attempt: 2,
+      purpose: 'compaction',
+      evalCaseId: 'E23',
+      phase: 'request_received',
+      elapsedMs: 1,
+      prompt: 'MUST_DROP',
+    },
+    {
+      ts: '2026-12-06T06:00:01.000Z',
+      requestId: 'req-obs-1',
+      turnId: 'turn-obs-1',
+      modelCallRound: '2',
+      attempt: 2,
+      purpose: 'compaction',
+      evalCaseId: 'E23',
+      phase: 'invoke_completed',
+      elapsedMs: 1000,
+      status: 'ok',
+      stopReason: 'stop',
+      completionObserved: true,
+    },
+  ];
+  const { summaries, entries } = buildTraceIndex(records);
+  assert.equal(summaries.length, 1);
+  assert.equal(summaries[0].attempt, 2);
+  assert.equal(summaries[0].purpose, 'compaction');
+  assert.equal(summaries[0].eval_case_id, 'E23');
+
+  const waterfall = buildPhaseWaterfall(entries.get('req-obs-1').phases);
+  assert.equal(waterfall[0].detail.purpose, 'compaction');
+  assert.equal(waterfall[0].detail.evalCaseId, 'E23');
+  assert.equal(waterfall[0].detail.attempt, 2);
+  assert.equal(waterfall[0].detail.prompt, undefined);
+});

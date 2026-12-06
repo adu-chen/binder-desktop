@@ -23,8 +23,33 @@ pub fn retrieve(
     workspace_id: &str,
     query: &str,
 ) -> rusqlite::Result<Vec<KnowledgeInjection>> {
+    let started = std::time::Instant::now();
     let q = query.trim().to_lowercase();
     if q.is_empty() {
+        if crate::ag::dev_log::track_a_enabled() {
+            let duration_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+            crate::ag::dev_log::emit_v2(
+                "AG_KNOWLEDGE",
+                "DEBUG",
+                None,
+                None,
+                None,
+                "kb.query_executed",
+                "本地知识检索（空查询）",
+                None,
+                Some(serde_json::json!({
+                    "kbMode": "fallback_substr",
+                    "queryTokenCount": 0,
+                    "hitCount": 0,
+                    "workspaceIsolated": true,
+                })),
+                crate::ag::dev_log::EmitExtras {
+                    duration_ms: Some(duration_ms),
+                    status: Some("ok".to_string()),
+                    ..Default::default()
+                },
+            );
+        }
         return Ok(Vec::new()); // 空查询不注入
     }
     // 本地读取当前 workspace 存续条目后在本地按关键词匹配（无内容上行）。
@@ -49,6 +74,30 @@ pub fn retrieve(
                 organization,
             });
         }
+    }
+    if crate::ag::dev_log::track_a_enabled() {
+        let duration_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+        crate::ag::dev_log::emit_v2(
+            "AG_KNOWLEDGE",
+            "INFO",
+            None,
+            None,
+            None,
+            "kb.query_executed",
+            &format!("本地知识检索完成 hits={}", out.len()),
+            None,
+            Some(serde_json::json!({
+                "kbMode": "fallback_substr",
+                "queryTokenCount": q.split_whitespace().count(),
+                "hitCount": out.len(),
+                "workspaceIsolated": true,
+            })),
+            crate::ag::dev_log::EmitExtras {
+                duration_ms: Some(duration_ms),
+                status: Some("ok".to_string()),
+                ..Default::default()
+            },
+        );
     }
     Ok(out) // 无匹配 → 空集（不注入噪声）
 }

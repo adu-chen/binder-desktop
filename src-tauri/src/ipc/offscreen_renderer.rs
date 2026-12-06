@@ -62,6 +62,22 @@ impl OffscreenRendererHub {
         self.ready.store(true, Ordering::SeqCst);
         self.touch();
         self.ready_notify.notify_waiters();
+        if crate::ag::dev_log::track_a_enabled() {
+            crate::ag::dev_log::emit(
+                "AG_VISUAL",
+                "INFO",
+                None,
+                None,
+                None,
+                "offscreen.window_lifecycle",
+                "phase=ready_handshake",
+                None,
+                Some(serde_json::json!({
+                    "phase": "ready_handshake",
+                    "offscreenUsed": true,
+                })),
+            );
+        }
     }
 
     /// 刷新最近使用时间，重置空闲回收倒计时。
@@ -72,6 +88,22 @@ impl OffscreenRendererHub {
     /// 标记窗口已销毁/不可用。
     pub fn mark_closed(&self) {
         self.ready.store(false, Ordering::SeqCst);
+        if crate::ag::dev_log::track_a_enabled() {
+            crate::ag::dev_log::emit(
+                "AG_VISUAL",
+                "INFO",
+                None,
+                None,
+                None,
+                "offscreen.window_lifecycle",
+                "phase=closed",
+                None,
+                Some(serde_json::json!({
+                    "phase": "closed",
+                    "offscreenUsed": true,
+                })),
+            );
+        }
     }
 
     pub fn is_ready(&self) -> bool {
@@ -114,7 +146,10 @@ impl OffscreenRendererHub {
             return Ok(());
         }
 
+        let cold_start_at = std::time::Instant::now();
+        let mut cold_started = false;
         if existing.is_none() {
+            cold_started = true;
             self.ready.store(false, Ordering::SeqCst);
             let builder = WebviewWindowBuilder::new(
                 app,
@@ -150,6 +185,23 @@ impl OffscreenRendererHub {
             })?;
             self.touch();
             self.spawn_idle_reaper_if_needed(app.clone());
+            if crate::ag::dev_log::track_a_enabled() {
+                crate::ag::dev_log::emit(
+                    "AG_VISUAL",
+                    "INFO",
+                    None,
+                    None,
+                    None,
+                    "offscreen.window_lifecycle",
+                    "phase=spawned",
+                    None,
+                    Some(serde_json::json!({
+                        "phase": "spawned",
+                        "offscreenUsed": true,
+                        "offscreenColdStart": true,
+                    })),
+                );
+            }
         }
 
         if self.is_ready() {
@@ -161,6 +213,29 @@ impl OffscreenRendererHub {
         loop {
             if self.is_ready() {
                 self.touch();
+                if crate::ag::dev_log::track_a_enabled() && cold_started {
+                    let cold_start_ms = cold_start_at.elapsed().as_millis() as u64;
+                    crate::ag::dev_log::emit_v2(
+                        "AG_VISUAL",
+                        "INFO",
+                        None,
+                        None,
+                        None,
+                        "offscreen.window_lifecycle",
+                        &format!("phase=ready_complete cold_ms={cold_start_ms}"),
+                        None,
+                        Some(serde_json::json!({
+                            "phase": "ready_complete",
+                            "offscreenUsed": true,
+                            "offscreenColdStart": true,
+                            "coldStartMs": cold_start_ms,
+                        })),
+                        crate::ag::dev_log::EmitExtras {
+                            duration_ms: Some(cold_start_ms),
+                            ..Default::default()
+                        },
+                    );
+                }
                 return Ok(());
             }
             tokio::select! {

@@ -454,10 +454,72 @@ pub fn production_tool_platform() -> &'static (ToolPlatformRegistry, ToolPipelin
                 .expect("production hosted tool registration must not collide");
         }
         let mut pipeline = ToolPipeline::new();
+        let obs_hook = Arc::new(ObservabilityToolHook);
+        pipeline.add_pre_hook(Arc::clone(&obs_hook) as Arc<dyn PreToolHook>);
         pipeline.add_monotonic_guard(Arc::new(PermissionLevelGuard));
         pipeline.add_monotonic_guard(Arc::new(super::web_research::WebResearchUrlGuard));
+        pipeline.add_post_hook(obs_hook as Arc<dyn PostToolHook>);
         (registry, pipeline)
     })
+}
+
+/// 统一工具平台可观测钩子（AG-OBS-M1-01 / BR-AG-OBS-002 / BR-AG-OBS-003）：
+/// 仅在 `track_a_enabled()` 时发射脱敏元数据，绝不翻转守卫裁决、绝不修改工具输出。
+pub struct ObservabilityToolHook;
+
+impl PreToolHook for ObservabilityToolHook {
+    fn before_execute(&self, ctx: &ToolHookContext, _args: &serde_json::Value) -> ToolPreDecision {
+        if super::dev_log::track_a_enabled() {
+            super::dev_log::emit(
+                "AG_TOOL",
+                "DEBUG",
+                Some(&ctx.turn_id),
+                None,
+                None,
+                "tool.pipeline_pre",
+                &format!("tool={} cap={}", ctx.tool_name, ctx.capability_id),
+                None,
+                Some(serde_json::json!({
+                    "toolCallId": ctx.tool_call_id,
+                    "toolName": ctx.tool_name,
+                    "capabilityId": ctx.capability_id,
+                    "permission": format!("{:?}", ctx.permission),
+                    "timeoutMs": ctx.timeout_ms,
+                })),
+            );
+        }
+        ToolPreDecision::Allow
+    }
+}
+
+impl PostToolHook for ObservabilityToolHook {
+    fn after_execute(
+        &self,
+        ctx: &ToolHookContext,
+        _args: &serde_json::Value,
+        output: String,
+    ) -> Result<String, IpcError> {
+        if super::dev_log::track_a_enabled() {
+            let result_chars = output.chars().count();
+            super::dev_log::emit(
+                "AG_TOOL",
+                "DEBUG",
+                Some(&ctx.turn_id),
+                None,
+                None,
+                "tool.pipeline_post",
+                &format!("tool={} chars={result_chars}", ctx.tool_name),
+                None,
+                Some(serde_json::json!({
+                    "toolCallId": ctx.tool_call_id,
+                    "toolName": ctx.tool_name,
+                    "capabilityId": ctx.capability_id,
+                    "resultChars": result_chars,
+                })),
+            );
+        }
+        Ok(output)
+    }
 }
 
 /// 单调不可逆守卫（TERM-AG-032）：`readonly` 权限级别下硬拦截一切非只读写入/资源变更工具。
@@ -473,6 +535,24 @@ impl MonotonicGuard for PermissionLevelGuard {
             && ctx.permission != ToolPermission::ReadOnly
             && ctx.tool_name != "ask_user_question"
         {
+            if super::dev_log::track_a_enabled() {
+                super::dev_log::emit(
+                    "AG_ACTION",
+                    "WARN",
+                    Some(&ctx.turn_id),
+                    None,
+                    None,
+                    "auth.boundary_violation_blocked",
+                    &format!("gate=G2_READONLY tool={}", ctx.tool_name),
+                    None,
+                    Some(serde_json::json!({
+                        "gateRule": "G2_READONLY",
+                        "toolOrAction": ctx.tool_name,
+                        "errorCode": "AG_PERMISSION_READONLY_BLOCKED",
+                        "permissionLevel": "readonly",
+                    })),
+                );
+            }
             return Err((
                 "AG_PERMISSION_READONLY_BLOCKED".to_string(),
                 format!(
@@ -817,5 +897,38 @@ mod tests {
             AgentPermissionLevel::Autonomous,
         )
         .is_ok());
+    }
+
+    // covers: BR-AG-OBS-002
+    // covers: BR-AG-OBS-003
+    #[test]
+    fn observability_tool_hook_preserves_pipeline_outcome_and_emits_sanitized_trace() {
+        let mut pipeline = ToolPipeline::new();
+        let hook = Arc::new(ObservabilityToolHook);
+        pipeline.add_pre_hook(Arc::clone(&hook) as Arc<dyn PreToolHook>);
+        pipeline.add_monotonic_guard(Arc::new(DenySecretPathGuard));
+        pipeline.add_post_hook(hook as Arc<dyn PostToolHook>);
+
+        let tool = DummyReadTool;
+        let desc = tool.descriptor();
+        let ctx = ToolHookContext {
+            turn_id: "t-obs-hook".into(),
+            tool_call_id: "c-obs-1".into(),
+            tool_name: desc.name.into(),
+            permission: desc.permission,
+            capability_id: desc.capability_id,
+            timeout_ms: desc.timeout_ms,
+            read_ctx: None,
+            permission_level: crate::ag::tool_registry::AgentPermissionLevel::Standard,
+        };
+        let ok_out = pipeline
+            .run(&tool, &ctx, &serde_json::json!({"path": "docs/a.md"}))
+            .expect("ObservabilityToolHook must not alter allowed tool output");
+        assert_eq!(ok_out, serde_json::json!({ "echo": "docs/a.md" }).to_string());
+
+        let denied = pipeline
+            .run(&tool, &ctx, &serde_json::json!({"path": "../secret.txt"}))
+            .expect_err("ObservabilityToolHook must not flip MonotonicGuard denial");
+        assert_eq!(denied.code, "AG_GUARD_PATH_ESCAPED");
     }
 }

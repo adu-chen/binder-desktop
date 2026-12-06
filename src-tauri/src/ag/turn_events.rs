@@ -20,6 +20,15 @@ struct ChunkCoalesceBuffer {
     first_queued_at: Option<Instant>,
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-OBS-002-GUARD-AG-AG-TURN-106, BR-AG-OBS-003-GUARD-AG-AG-TURN-106
+ * type:     GUARD
+ * chain:    AG-TURN, AG-TOOL, AG-ACTION-ENGINE, AG-VISUAL-WORKBENCH
+ * rules:    BR-AG-OBS-002, BR-AG-OBS-003
+ * term_ref: TERM-AG-001, TERM-AG-002, TERM-AG-022
+ * boundary: in=PersistedTurnEventJsonValue | out=WhitelistedSanitizedAuditMetadataObject（仅保留固定标量/哈希/计数白名单键，剔除自由正文与凭据）
+ */
 // Diagnostic projection only: never print event bodies, paths, arguments, or model text.
 // Keep this allowlist independent of safe Channel payloads, which may contain user content.
 fn audit_metadata(payload: &Value) -> Value {
@@ -163,6 +172,67 @@ fn audit_metadata_level(payload: &Value, include_containers: bool) -> Value {
         "operationStatus",
         "saveVerified",
         "readBackVerified",
+        // AG-OBS-M0-01 (BR-AG-OBS-002 / BR-AG-OBS-003): 缓存、计量、Prompt/Skill/Plan、诊断自愈、压缩、动作引擎、检索与离屏标量白名单
+        "cacheReadTokens",
+        "cacheWriteTokens",
+        "cacheHitRatioBps",
+        "meterAnchored",
+        "meterDriftPct",
+        "imageTokens",
+        "purpose",
+        "gwRequestId",
+        "l0Sha256",
+        "l1ToolsSha256",
+        "l1ToolCount",
+        "runtimeControlSha256",
+        "activePackCount",
+        "loadedSkillCount",
+        "skillTokensTotal",
+        "planStepTotal",
+        "planStepDone",
+        "sharedFactsCount",
+        "assetSource",
+        "hostDiagnosticsCount",
+        "hostDiagnosticsErrorCount",
+        "hostDiagnosticsWarnCount",
+        "diagSelfHealRound",
+        "diagConverged",
+        "diagOscillating",
+        "compactionLayer",
+        "shadowedTokens",
+        "summaryTokens",
+        "shrinkRatioBps",
+        "pinnedAnchorsCount",
+        "pinnedPlanAttached",
+        "pinnedSkillCount",
+        "postCompactionAnchorHit",
+        "actionId",
+        "actionDomain",
+        "actionRuntime",
+        "sideEffectTier",
+        "policyBranch",
+        "escalationFromS1",
+        "permissionLevel",
+        "discoverCandidateCount",
+        "discoverLatencyMs",
+        "targetSetSize",
+        "targetMutationSource",
+        "kbMode",
+        "kbHitCount",
+        "kbTopScoreBps",
+        "memoryRulesTokens",
+        "memoryAstTokens",
+        "memoryDiffFeedbackTokens",
+        "uiBridgeOp",
+        "uiBridgeTimeoutMs",
+        "deferredByUserLock",
+        "offscreenUsed",
+        "offscreenColdStart",
+        "visualDegraded",
+        "visualSelfCheckRound",
+        "attachmentCount",
+        "mapScope",
+        "mapComplianceStatus",
     ] {
         if let Some(value) = payload.get(key) {
             match value {
@@ -412,7 +482,7 @@ fn append_event_record(
         .optional()?
         .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
     if is_terminal_status(&current_status) {
-        if cfg!(debug_assertions) && kind != "chunk" {
+        if ag::dev_log::track_a_enabled() && kind != "chunk" {
             ag::dev_log::emit(
                 "AG_TURN",
                 "WARN",
@@ -460,7 +530,7 @@ fn append_event_record(
     tx.commit()?;
     // Emit after commit: this line witnesses persistence, not UI rendering or business success.
     // Streaming chunks remain persisted but are excluded from high-frequency console output.
-    if cfg!(debug_assertions) && kind != "chunk" {
+    if ag::dev_log::track_a_enabled() && kind != "chunk" {
         let metadata = serde_json::from_str::<Value>(payload_json)
             .map(|payload| audit_metadata(&payload))
             .unwrap_or_else(|_| serde_json::json!({"metadataUnavailable": true}));
@@ -2195,5 +2265,53 @@ mod tests {
             events[1].event,
             AgTurnEventPayload::StepProgress { .. }
         ));
+    }
+
+    // covers: BR-AG-OBS-002
+    // covers: BR-AG-OBS-003
+    #[test]
+    fn audit_metadata_preserves_obs_m0_metrics_and_strips_content_or_secrets() {
+        let raw = serde_json::json!({
+            "roundIndex": 2,
+            "gwRequestId": "2e77ccd0-5d4e-4ee8-8638-b6536c328b90",
+            "purpose": "main_turn",
+            "cacheReadTokens": 17920,
+            "cacheWriteTokens": 102,
+            "cacheHitRatioBps": 9943,
+            "l0Sha256": "a1b2c3d4e5f6",
+            "l1ToolsSha256": "f6e5d4c3b2a1",
+            "l1ToolCount": 21,
+            "hostDiagnosticsErrorCount": 1,
+            "diagConverged": true,
+            "compactionLayer": "L2",
+            "pinnedAnchorsCount": 6,
+            "policyBranch": "direct_exec",
+            "sideEffectTier": "S0_PureRead",
+            "kbMode": "fts5_bm25",
+            "offscreenUsed": true,
+            "prompt": "do not leak",
+            "content": "secret document body",
+            "apiKey": "sk-secret",
+            "authorization": "Bearer secret",
+            "freeformNote": "arbitrary text with spaces must be dropped"
+        });
+        let projected = audit_metadata(&raw);
+        let obj = projected.as_object().expect("projected object");
+        assert_eq!(obj["gwRequestId"], "2e77ccd0-5d4e-4ee8-8638-b6536c328b90");
+        assert_eq!(obj["purpose"], "main_turn");
+        assert_eq!(obj["cacheReadTokens"], 17920);
+        assert_eq!(obj["cacheWriteTokens"], 102);
+        assert_eq!(obj["l1ToolCount"], 21);
+        assert_eq!(obj["hostDiagnosticsErrorCount"], 1);
+        assert_eq!(obj["diagConverged"], true);
+        assert_eq!(obj["pinnedAnchorsCount"], 6);
+        assert_eq!(obj["policyBranch"], "direct_exec");
+        assert_eq!(obj["kbMode"], "fts5_bm25");
+        assert_eq!(obj["offscreenUsed"], true);
+        assert!(!obj.contains_key("prompt"));
+        assert!(!obj.contains_key("content"));
+        assert!(!obj.contains_key("apiKey"));
+        assert!(!obj.contains_key("authorization"));
+        assert!(!obj.contains_key("freeformNote"));
     }
 }

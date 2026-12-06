@@ -99,55 +99,9 @@ function sanitizeInlineHtml(html: string): string {
       .replace(DANGEROUS_PROTO_ATTR, "");
   });
 }
+import { devTrace, resetDevLogQueue } from "./feDevLog";
 import { getActiveBlockSnapshotByIndex, getActiveDocumentContent, getActiveEditor } from "./edLocate";
 import { loadDocs } from "./wsService";
-
-interface FeDevLogEntry {
-  layer: string;
-  level: "TRACE" | "INFO" | "WARN" | "ERROR";
-  traceId?: string;
-  sessionId?: string;
-  roundIndex?: number;
-  event: string;
-  summary: string;
-  meta?: Record<string, unknown>;
-}
-
-const devLogQueue: FeDevLogEntry[] = [];
-let devLogFlushTimer: ReturnType<typeof setTimeout> | null = null;
-
-function flushDevLogQueue(): void {
-  devLogFlushTimer = null;
-  if (devLogQueue.length === 0) return;
-  const batch = devLogQueue.splice(0, devLogQueue.length);
-  void invoke("ag_dev_log_ingest", { entries: batch }).catch(() => undefined);
-}
-
-/** 开发期前端日志统一汇流到后端 DevLogSink（trace.jsonl）；生产构建或无 Tauri 运行时自动静默。 */
-function devTrace(
-  layer: string,
-  level: FeDevLogEntry["level"],
-  event: string,
-  summary: string,
-  opts?: { traceId?: string; sessionId?: string; roundIndex?: number; meta?: Record<string, unknown> },
-): void {
-  if (!import.meta.env.DEV) return;
-  const hasTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-  if (!hasTauri) return;
-  devLogQueue.push({
-    layer,
-    level,
-    event,
-    summary,
-    traceId: opts?.traceId,
-    sessionId: opts?.sessionId,
-    roundIndex: opts?.roundIndex,
-    meta: opts?.meta,
-  });
-  if (!devLogFlushTimer) {
-    devLogFlushTimer = setTimeout(flushDevLogQueue, 25);
-  }
-}
 import { applyOpenSessionDiff, loadDiffDetails, loadPersistedDiffs } from "./deService";
 import { ensureHeadlessSession, isHeadlessEditablePath } from "./edService";
 import type { MessageContentPart, ReferencePayload } from "./referencePayload";
@@ -1562,11 +1516,7 @@ export function resetAgServiceState(): void {
     void invoke("ag_cancel_turn", { sessionId, turnId }).catch(() => undefined);
   }
   resetWorkspaceRuntime();
-  if (devLogFlushTimer !== null) {
-    clearTimeout(devLogFlushTimer);
-    devLogFlushTimer = null;
-  }
-  devLogQueue.length = 0;
+  resetDevLogQueue();
 }
 
 export async function deleteAgentSession(sessionId: string): Promise<void> {

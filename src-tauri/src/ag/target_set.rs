@@ -140,6 +140,28 @@ pub(crate) fn initial_for_turn(
             targets.insert_authorized(path, SOURCE_CURRENT_DOCUMENT, Some(turn_id.to_string()));
         }
     }
+    if super::dev_log::track_a_enabled() {
+        let path_hashes: Vec<String> = targets
+            .paths()
+            .iter()
+            .map(|p| super::dev_log::workspace_hash(Path::new(p)))
+            .collect();
+        super::dev_log::emit(
+            "AG_ACTION",
+            "INFO",
+            Some(turn_id),
+            None,
+            None,
+            "auth.target_set_mutated",
+            &format!("op=init size={}", path_hashes.len()),
+            None,
+            Some(serde_json::json!({
+                "op": "init",
+                "targetSetSize": path_hashes.len(),
+                "targetPathHashes": path_hashes,
+            })),
+        );
+    }
     Ok(targets)
 }
 
@@ -242,7 +264,38 @@ pub fn append_task_run_targets(
     for path in rel_paths {
         targets.insert_authorized(path.clone(), source_kind, source_ref.map(str::to_string));
     }
-    persist_for_task_run(conn, task_run_id, &targets)
+    let inserted = persist_for_task_run(conn, task_run_id, &targets)?;
+    if super::dev_log::track_a_enabled() && inserted > 0 {
+        let op = match source_kind {
+            SOURCE_SCOPE_DECISION => "decision_scope_add",
+            SOURCE_CREATE_DOCUMENT_BUNDLE => "create_doc_add",
+            SOURCE_EXPLICIT_REFERENCE => "explicit_ref_add",
+            _ => "append",
+        };
+        let path_hashes: Vec<String> = rel_paths
+            .iter()
+            .map(|p| super::dev_log::workspace_hash(Path::new(p)))
+            .collect();
+        super::dev_log::emit(
+            "AG_ACTION",
+            "INFO",
+            None,
+            None,
+            None,
+            "auth.target_set_mutated",
+            &format!("op={op} added={inserted}"),
+            None,
+            Some(serde_json::json!({
+                "op": op,
+                "taskRunId": task_run_id,
+                "targetMutationSource": source_kind,
+                "targetSetSize": path_hashes.len(),
+                "targetPathHashes": path_hashes,
+                "decisionRequestId": source_ref,
+            })),
+        );
+    }
+    Ok(inserted)
 }
 
 pub fn load_for_task_run(
@@ -280,6 +333,39 @@ pub fn load_for_task_run(
 pub fn ensure_authorized(targets: &ExplicitEditTargetSet, rel_path: &str) -> Result<(), IpcError> {
     if targets.contains(rel_path) {
         return Ok(());
+    }
+    if super::dev_log::track_a_enabled() {
+        let target_hash = super::dev_log::workspace_hash(Path::new(rel_path));
+        super::dev_log::emit(
+            "AG_ACTION",
+            "WARN",
+            None,
+            None,
+            None,
+            "auth.target_set_mutated",
+            &format!("op=reject_outside hash={target_hash}"),
+            None,
+            Some(serde_json::json!({
+                "op": "reject_outside",
+                "targetPathHash": target_hash,
+                "targetSetSize": targets.paths().len(),
+            })),
+        );
+        super::dev_log::emit(
+            "AG_ACTION",
+            "WARN",
+            None,
+            None,
+            None,
+            "auth.boundary_violation_blocked",
+            "gate=G3_TARGET_SET code=AG_EDIT_TARGET_NOT_AUTHORIZED",
+            None,
+            Some(serde_json::json!({
+                "gateRule": "G3_TARGET_SET",
+                "toolOrAction": "propose_edit",
+                "errorCode": "AG_EDIT_TARGET_NOT_AUTHORIZED",
+            })),
+        );
     }
     Err(IpcError::new(
         "AG_EDIT_TARGET_NOT_AUTHORIZED",
@@ -400,5 +486,33 @@ mod tests {
             )
             .unwrap();
         assert_eq!(source, SOURCE_SCOPE_DECISION);
+    }
+
+    // covers: BR-AG-OBS-002
+    // covers: BR-AG-OBS-003
+    #[test]
+    fn target_set_telemetry_hashes_paths_and_records_g3_rejection() {
+        let targets = ExplicitEditTargetSet::default();
+        let secret_path = "private/confidential-contract-2026.docx";
+        let err = ensure_authorized(&targets, secret_path)
+            .expect_err("unauthorized path must still be rejected");
+        assert_eq!(err.code, "AG_EDIT_TARGET_NOT_AUTHORIZED");
+
+        let snap = crate::ag::dev_log::snapshot();
+        let rejected_evt = snap
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.event == "auth.target_set_mutated")
+            .expect("auth.target_set_mutated event should be emitted on rejection");
+        let serialized = serde_json::to_string(rejected_evt).unwrap();
+        assert!(
+            !serialized.contains("confidential-contract-2026"),
+            "target_set telemetry must hash paths and never leak raw filenames: {serialized}"
+        );
+        assert_eq!(
+            rejected_evt.meta.as_ref().and_then(|m| m["op"].as_str()),
+            Some("reject_outside")
+        );
     }
 }

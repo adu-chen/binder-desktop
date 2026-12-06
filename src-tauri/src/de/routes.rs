@@ -374,6 +374,24 @@ pub(crate) fn route_generate_diff(
         .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
     workspace::diff_apply::persist_diff(&conn, &pending)
         .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+    if crate::ag::dev_log::track_a_enabled() {
+        crate::ag::dev_log::emit(
+            "AG_DE_WS",
+            "INFO",
+            None,
+            None,
+            None,
+            "de.proposal_created",
+            &format!("diff={diff_id} format={}", proposal.target.doc_type),
+            None,
+            Some(serde_json::json!({
+                "diffId": diff_id,
+                "format": proposal.target.doc_type,
+                "targetPathHash": crate::ag::dev_log::workspace_hash(std::path::Path::new(&proposal.target.rel_path)),
+                "status": "pending",
+            })),
+        );
+    }
     Ok(serde_json::json!({ "diff_id": diff_id, "status": "pending" }))
 }
 
@@ -521,6 +539,24 @@ pub(crate) fn route_accept_draft_diff<R: tauri::Runtime>(
             crate::de::is_terminal(next),
         ),
     );
+    if crate::ag::dev_log::track_a_enabled() {
+        crate::ag::dev_log::emit(
+            "AG_DE_WS",
+            "INFO",
+            None,
+            None,
+            None,
+            "de.adjudicated",
+            &format!("diff={diff_id} outcome=accepted draft_mode=active_logical disk_written=false"),
+            None,
+            Some(serde_json::json!({
+                "diffId": diff_id,
+                "outcome": "accepted",
+                "draftMode": "active_logical",
+                "diskWritten": false,
+            })),
+        );
+    }
     Ok(serde_json::json!({ "accepted": true }))
 }
 
@@ -775,6 +811,25 @@ pub(crate) fn route_accept_diff(
             crate::de::is_terminal(next),
         ),
     );
+    if crate::ag::dev_log::track_a_enabled() {
+        crate::ag::dev_log::emit(
+            "AG_DE_WS",
+            "INFO",
+            None,
+            None,
+            None,
+            "de.adjudicated",
+            &format!("diff={diff_id} outcome=accepted draft_mode=background_disk disk_written=true"),
+            None,
+            Some(serde_json::json!({
+                "diffId": diff_id,
+                "outcome": "accepted",
+                "draftMode": "background_disk",
+                "diskWritten": true,
+                "timelineNodeCreated": true,
+            })),
+        );
+    }
     ws_json(&entry)
 }
 
@@ -883,6 +938,23 @@ pub(crate) fn route_reject_diff<R: tauri::Runtime>(
             crate::de::is_terminal(next),
         ),
     );
+    if crate::ag::dev_log::track_a_enabled() {
+        crate::ag::dev_log::emit(
+            "AG_DE_WS",
+            "INFO",
+            None,
+            None,
+            None,
+            "de.adjudicated",
+            &format!("diff={diff_id} outcome=rejected disk_written=false"),
+            None,
+            Some(serde_json::json!({
+                "diffId": diff_id,
+                "outcome": "rejected",
+                "diskWritten": false,
+            })),
+        );
+    }
     Ok(serde_json::json!({ "diff_id": diff_id, "status": "rejected" }))
 }
 

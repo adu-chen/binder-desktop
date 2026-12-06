@@ -199,6 +199,22 @@ impl UiBridgeHub {
             )
         })?;
         let Some(existing) = guard.get(&response.call_id) else {
+            if crate::ag::dev_log::track_a_enabled() {
+                crate::ag::dev_log::emit(
+                    "AG_VISUAL",
+                    "DEBUG",
+                    Some(&response.turn_id),
+                    None,
+                    None,
+                    "ui_bridge.call_lifecycle",
+                    &format!("late_dropped call={}", response.call_id),
+                    None,
+                    Some(serde_json::json!({
+                        "callId": response.call_id,
+                        "phase": "late_dropped",
+                    })),
+                );
+            }
             return Ok(false);
         };
         if existing.turn_id != response.turn_id {
@@ -324,19 +340,95 @@ pub async fn request_window<R: tauri::Runtime>(
         ));
     }
 
+    let started_at = std::time::Instant::now();
+    let route_label = if target_window == Some(crate::ipc::offscreen_renderer::OFFSCREEN_WINDOW_LABEL) {
+        "offscreen_window"
+    } else {
+        "main_window"
+    };
+    let op_str = format!("{:?}", req.op);
+    if crate::ag::dev_log::track_a_enabled() {
+        crate::ag::dev_log::emit(
+            "AG_VISUAL",
+            "INFO",
+            Some(&req.turn_id),
+            None,
+            None,
+            "ui_bridge.call_lifecycle",
+            &format!("dispatched op={op_str} route={route_label}"),
+            None,
+            Some(serde_json::json!({
+                "callId": req.call_id,
+                "uiBridgeOp": op_str,
+                "route": route_label,
+                "phase": "dispatched",
+                "uiBridgeTimeoutMs": req.timeout_ms,
+            })),
+        );
+    }
+
     let deadline = tokio::time::Instant::now() + Duration::from_millis(req.timeout_ms);
     let mut poll_interval = tokio::time::interval(Duration::from_millis(50));
     loop {
         tokio::select! {
             res = &mut rx => {
+                let duration_ms = started_at.elapsed().as_millis() as u64;
                 return match res {
-                    Ok(resp) => Ok(resp),
-                    Err(_) => Err(IpcError::new(
-                        "UI_BRIDGE_CANCELLED",
-                        "UI 桥接请求已随回合取消而作废",
-                        false,
-                        false,
-                    )),
+                    Ok(resp) => {
+                        if crate::ag::dev_log::track_a_enabled() {
+                            crate::ag::dev_log::emit_v2(
+                                "AG_VISUAL",
+                                if resp.ok { "INFO" } else { "WARN" },
+                                Some(&req.turn_id),
+                                None,
+                                None,
+                                "ui_bridge.call_lifecycle",
+                                &format!("responded op={op_str} ok={} ms={duration_ms}", resp.ok),
+                                None,
+                                Some(serde_json::json!({
+                                    "callId": req.call_id,
+                                    "uiBridgeOp": op_str,
+                                    "route": route_label,
+                                    "phase": "responded",
+                                    "ok": resp.ok,
+                                    "deferredByUserLock": resp.deferred_by_user_lock,
+                                    "durationMs": duration_ms,
+                                })),
+                                crate::ag::dev_log::EmitExtras {
+                                    duration_ms: Some(duration_ms),
+                                    ..Default::default()
+                                },
+                            );
+                        }
+                        Ok(resp)
+                    }
+                    Err(_) => {
+                        if crate::ag::dev_log::track_a_enabled() {
+                            crate::ag::dev_log::emit(
+                                "AG_VISUAL",
+                                "WARN",
+                                Some(&req.turn_id),
+                                None,
+                                None,
+                                "ui_bridge.call_lifecycle",
+                                &format!("cancelled op={op_str} ms={duration_ms}"),
+                                None,
+                                Some(serde_json::json!({
+                                    "callId": req.call_id,
+                                    "uiBridgeOp": op_str,
+                                    "route": route_label,
+                                    "phase": "cancelled",
+                                    "durationMs": duration_ms,
+                                })),
+                            );
+                        }
+                        Err(IpcError::new(
+                            "UI_BRIDGE_CANCELLED",
+                            "UI 桥接请求已随回合取消而作废",
+                            false,
+                            false,
+                        ))
+                    }
                 };
             }
             _ = tokio::time::sleep_until(deadline) => {
@@ -349,6 +441,26 @@ pub async fn request_window<R: tauri::Runtime>(
                         reason: "timeout".to_string(),
                     },
                 );
+                if crate::ag::dev_log::track_a_enabled() {
+                    let duration_ms = started_at.elapsed().as_millis() as u64;
+                    crate::ag::dev_log::emit(
+                        "AG_VISUAL",
+                        "WARN",
+                        Some(&req.turn_id),
+                        None,
+                        None,
+                        "ui_bridge.call_lifecycle",
+                        &format!("timeout op={op_str} ms={duration_ms}"),
+                        None,
+                        Some(serde_json::json!({
+                            "callId": req.call_id,
+                            "uiBridgeOp": op_str,
+                            "route": route_label,
+                            "phase": "timeout",
+                            "durationMs": duration_ms,
+                        })),
+                    );
+                }
                 return Err(IpcError::new(
                     "UI_BRIDGE_TIMEOUT",
                     &format!("前端 UI 桥接响应超过 {}ms 超时", req.timeout_ms),

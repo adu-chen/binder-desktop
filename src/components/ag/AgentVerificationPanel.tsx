@@ -13,8 +13,31 @@ interface DevLogEntry {
   roundIndex?: number;
   event: string;
   summary: string;
+  durationMs?: number;
+  status?: string;
+  errorCode?: string;
+  meta?: Record<string, unknown>;
   payloadRef?: { file: string; recordId: string };
 }
+
+const OBSERVABILITY_LAYERS = [
+  "ALL",
+  "AG_TURN",
+  "AG_PROMPT",
+  "AG_SKILL",
+  "AG_PLAN",
+  "AG_TOOL",
+  "AG_ACTION",
+  "AG_DIAG",
+  "AG_CONTEXT",
+  "AG_KNOWLEDGE",
+  "AG_VISUAL",
+  "AG_DE_WS",
+  "AG_ASSIST",
+  "ENT_GW",
+  "FE",
+  "OFFSCREEN",
+] as const;
 
 interface DevLogSnapshot {
   runDir: string;
@@ -61,7 +84,60 @@ export function AgentVerificationPanel() {
   const [devLogs, setDevLogs] = useState<DevLogEntry[]>([]);
   const [devLogPaths, setDevLogPaths] = useState<{ tracePath: string; modelIoPath: string }>({ tracePath: "", modelIoPath: "" });
   const [layerFilter, setLayerFilter] = useState("ALL");
+  const [traceFilter, setTraceFilter] = useState("ALL");
   const [errorsOnly, setErrorsOnly] = useState(false);
+
+  const uniqueTraceIds = Array.from(
+    new Set(devLogs.map((e) => e.traceId).filter((id): id is string => Boolean(id))),
+  ).slice(-25).reverse();
+
+  const filteredDevLogs = devLogs.filter(
+    (e) =>
+      (layerFilter === "ALL" || e.layer === layerFilter) &&
+      (traceFilter === "ALL" || e.traceId === traceFilter) &&
+      (!errorsOnly || e.level === "WARN" || e.level === "ERROR"),
+  );
+
+  const kpis = (() => {
+    let l1Tools: number | null = null;
+    let promptTokens = 0;
+    let cacheReadTokens = 0;
+    let compactions = 0;
+    let diagErrors = 0;
+    let diagHealed = 0;
+    const skills = new Set<string>();
+    for (const e of filteredDevLogs) {
+      const m = e.meta ?? {};
+      if (e.event === "prompt.tools_manifest_locked" && typeof m.l1ToolCount === "number") {
+        l1Tools = m.l1ToolCount;
+      }
+      if (e.event === "meter.anchored") {
+        if (typeof m.promptTokens === "number") promptTokens += m.promptTokens;
+        if (typeof m.cacheReadTokens === "number") cacheReadTokens += m.cacheReadTokens;
+      }
+      if (e.event === "compaction.l2_completed") compactions += 1;
+      if (e.event === "diag.emitted" && typeof m.errorCount === "number") diagErrors += m.errorCount;
+      if (e.event === "diag.self_heal_cycle" && m.status === "healed") diagHealed += 1;
+      if (e.event === "skill.loaded" && typeof m.skillId === "string") skills.add(m.skillId);
+    }
+    const cacheHitPct = promptTokens > 0 ? Math.round((cacheReadTokens / promptTokens) * 1000) / 10 : null;
+    return { l1Tools, cacheHitPct, compactions, diagErrors, diagHealed, activeSkills: skills.size };
+  })();
+
+  function copySanitizedSummary() {
+    const summaryPayload = {
+      traceFilter,
+      layerFilter,
+      entryCount: filteredDevLogs.length,
+      kpis,
+      errorCodes: Array.from(new Set(filteredDevLogs.map((e) => e.errorCode).filter(Boolean))),
+      eventsByLayer: filteredDevLogs.reduce<Record<string, number>>((acc, e) => {
+        acc[e.layer] = (acc[e.layer] ?? 0) + 1;
+        return acc;
+      }, {}),
+    };
+    void navigator.clipboard?.writeText(JSON.stringify(summaryPayload, null, 2));
+  }
 
   async function refreshDevLogs() {
     if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
@@ -203,28 +279,37 @@ export function AgentVerificationPanel() {
     <pre aria-label="工具回注证据" style={{ maxHeight: 240, overflow: "auto", whiteSpace: "pre-wrap" }}>{JSON.stringify(toolMessages, null, 2)}</pre>
     <details>
       <summary>实时开发 Trace 观测（只读，不落主界面）</summary>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", fontSize: 12, margin: "6px 0", padding: "4px 8px", border: "1px solid var(--border, #ddd)", borderRadius: 6 }}>
+        <span>L1 Tools: <strong>{kpis.l1Tools ?? "—"}</strong></span>
+        <span>Cache Hit: <strong>{kpis.cacheHitPct !== null ? `${kpis.cacheHitPct}%` : "—"}</strong></span>
+        <span>Compactions: <strong>{kpis.compactions}</strong></span>
+        <span>HostDiag: <strong>{kpis.diagErrors} → {kpis.diagHealed} healed</strong></span>
+        <span>Active Skills: <strong>{kpis.activeSkills}</strong></span>
+      </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "6px 0" }}>
         <select aria-label="日志层过滤" value={layerFilter} onChange={(e) => setLayerFilter(e.target.value)}>
-          <option value="ALL">全部层</option>
-          <option value="AG_TURN">AG_TURN</option>
-          <option value="AG_PROMPT">AG_PROMPT</option>
-          <option value="ENT_GW">ENT_GW</option>
-          <option value="AG_TOOL">AG_TOOL</option>
-          <option value="AG_ASSIST">AG_ASSIST</option>
-          <option value="FE">FE</option>
+          {OBSERVABILITY_LAYERS.map((layer) => (
+            <option key={layer} value={layer}>{layer === "ALL" ? "全部 14 层" : layer}</option>
+          ))}
+        </select>
+        <select aria-label="TraceId 过滤" value={traceFilter} onChange={(e) => setTraceFilter(e.target.value)}>
+          <option value="ALL">全部 Trace ({uniqueTraceIds.length})</option>
+          {uniqueTraceIds.map((id) => (
+            <option key={id} value={id}>{id.slice(0, 12)}</option>
+          ))}
         </select>
         <label><input type="checkbox" checked={errorsOnly} onChange={(e) => setErrorsOnly(e.target.checked)} /> 仅 WARN/ERROR</label>
         <button type="button" onClick={() => void refreshDevLogs()}>刷新快照</button>
         <button type="button" onClick={() => setDevLogs([])}>清空视图</button>
+        <button type="button" onClick={copySanitizedSummary}>复制脱敏摘要</button>
         {devLogPaths.tracePath && (
           <button type="button" onClick={() => void navigator.clipboard?.writeText(devLogPaths.tracePath)}>复制 Trace 路径</button>
         )}
       </div>
       {devLogPaths.tracePath && <p style={{ fontSize: 12, wordBreak: "break-all" }}>Trace: {devLogPaths.tracePath} | Model I/O: {devLogPaths.modelIoPath}</p>}
       <pre aria-label="实时开发日志流" style={{ maxHeight: 260, overflow: "auto", whiteSpace: "pre-wrap", fontSize: 12 }}>
-        {devLogs
-          .filter((e) => (layerFilter === "ALL" || e.layer === layerFilter) && (!errorsOnly || e.level === "WARN" || e.level === "ERROR"))
-          .map((e) => `[${e.source}][#${e.seq}]${e.traceId ? `[t:${e.traceId.slice(0, 8)}]` : ""}${typeof e.roundIndex === "number" ? `[r${e.roundIndex}]` : ""}[${e.layer}][${e.level}] ${e.event} | ${e.summary}`)
+        {filteredDevLogs
+          .map((e) => `[${e.source}][#${e.seq}]${e.traceId ? `[t:${e.traceId.slice(0, 8)}]` : ""}${typeof e.roundIndex === "number" ? `[r${e.roundIndex}]` : ""}[${e.layer}][${e.level}] ${e.event} | ${e.summary}${typeof e.durationMs === "number" ? ` (${e.durationMs}ms)` : ""}`)
           .join("\n")}
       </pre>
     </details>

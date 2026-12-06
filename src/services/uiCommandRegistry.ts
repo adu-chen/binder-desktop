@@ -12,6 +12,7 @@ import { edViewPrefsStore } from "../store/edViewPrefsStore";
 import { layoutStore } from "../store/layoutStore";
 import { modelKey, modelStore } from "../store/modelStore";
 import { tabsStore } from "../store/tabsStore";
+import { devTrace } from "./feDevLog";
 
 export const ALLOWED_UI_VIEW_COMMANDS = [
   "ui.panel.switch",
@@ -271,6 +272,9 @@ export async function executeUiCommand(
   error?: { code: string; message: string; retriable: boolean; reauth_required: boolean };
 }> {
   if (!isAllowedUiViewCommand(commandId)) {
+    devTrace("AG_VISUAL", "WARN", "ui_cmd.executed", `blocked cmd=${commandId}`, {
+      meta: { commandId, xForbid012Blocked: true, ok: false },
+    });
     return {
       ok: false,
       error: {
@@ -302,6 +306,9 @@ export async function executeUiCommand(
     try {
       const result = await custom(params);
       if (toastHint) showUiAgentToast(toastHint);
+      devTrace("AG_VISUAL", "INFO", "ui_cmd.executed", `ok cmd=${commandId}`, {
+        meta: { commandId, xForbid012Blocked: false, ok: true },
+      });
       return { ok: true, result };
     } catch (err) {
       const code =

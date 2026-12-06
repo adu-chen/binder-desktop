@@ -184,7 +184,42 @@ pub fn transition(
         }
     };
 
+    let from_state = ctx.state;
     ctx.state = next;
+    if super::dev_log::track_a_enabled() {
+        super::dev_log::emit(
+            "AG_VISUAL",
+            if matches!(
+                next,
+                VisualSelfCheckState::BridgeTimedOut
+                    | VisualSelfCheckState::BridgeFailed
+                    | VisualSelfCheckState::CheckBudgetExhausted
+            ) {
+                "WARN"
+            } else {
+                "INFO"
+            },
+            None,
+            None,
+            None,
+            "visual.self_check_transition",
+            &format!(
+                "{from_state:?}->{next:?} round={}/{} vision={}",
+                ctx.self_check_round, ctx.max_self_check_rounds, ctx.vision_enabled
+            ),
+            None,
+            Some(serde_json::json!({
+                "fromState": format!("{from_state:?}"),
+                "toState": format!("{next:?}"),
+                "visualSelfCheckRound": ctx.self_check_round,
+                "maxRounds": ctx.max_self_check_rounds,
+                "visionEnabled": ctx.vision_enabled,
+                "degradedTextOnly": !ctx.vision_enabled,
+                "visualCapturesUsed": ctx.visual_captures_used,
+                "budgetExhausted": next == VisualSelfCheckState::CheckBudgetExhausted,
+            })),
+        );
+    }
     Ok(next)
 }
 

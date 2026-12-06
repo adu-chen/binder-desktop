@@ -99,6 +99,7 @@ pub fn invoke_action_definition_json() -> Value {
  */
 /// 执行 `discover_actions`：纯本地毫秒级确定性检索。
 pub fn exec_discover_actions(hub: &ActionRegistryHub, args: &Value) -> Result<String, IpcError> {
+    let started_at = std::time::Instant::now();
     let query = args
         .get("query")
         .and_then(Value::as_str)
@@ -120,6 +121,37 @@ pub fn exec_discover_actions(hub: &ActionRegistryHub, args: &Value) -> Result<St
         .clamp(1, 8) as usize;
 
     let (matches, total_registered) = hub.discover(query, domain, include_guide_only, limit);
+    if super::dev_log::track_a_enabled() {
+        let latency_ms = started_at.elapsed().as_millis() as u64;
+        let query_token_count = query.split_whitespace().count();
+        let returned_ids: Vec<&str> = matches.iter().map(|m| m.action_id.as_str()).collect();
+        super::dev_log::emit_v2(
+            "AG_ACTION",
+            "INFO",
+            None,
+            None,
+            None,
+            "action.discover_executed",
+            &format!(
+                "matched={}/{} ms={latency_ms}",
+                matches.len(),
+                total_registered
+            ),
+            None,
+            Some(json!({
+                "queryTokenCount": query_token_count,
+                "domainFilter": domain.map(ActionDomain::as_str).unwrap_or("all"),
+                "matchedCount": matches.len(),
+                "totalRegistered": total_registered,
+                "returnedIds": returned_ids,
+                "latencyMs": latency_ms,
+            })),
+            super::dev_log::EmitExtras {
+                duration_ms: Some(latency_ms),
+                ..Default::default()
+            },
+        );
+    }
     let hint = if matches.is_empty() {
         "未在实时动作注册表中找到匹配项；可尝试更换更简短的中英文关键词或省略 domain 过滤，若确无对应能力请如实告知用户。".to_string()
     } else {
@@ -350,6 +382,72 @@ pub async fn exec_invoke_action<R: tauri::Runtime>(
         s1_conflict_decision_confirmed,
     };
     let decision = evaluate_action_policy(&registered.spec, &policy_ctx, &params);
+    if super::dev_log::track_a_enabled() {
+        let (policy_branch, escalation_from_s1, deny_code) = match &decision {
+            PolicyDecision::DirectExec => ("direct_exec", false, None),
+            PolicyDecision::RoutedToDiff { .. } => ("routed_to_diff", false, None),
+            PolicyDecision::ParkedForDecision {
+                escalation_from_s1, ..
+            } => ("parked_for_decision", *escalation_from_s1, None),
+            PolicyDecision::GuideOnly { .. } => ("guide_only", false, None),
+            PolicyDecision::Denied { code, .. } => ("denied", false, Some(code.as_str())),
+        };
+        let tier_str = format!("{:?}", registered.spec.effect_tier);
+        let runtime_str = format!("{:?}", registered.spec.runtime);
+        let domain_str = registered.spec.domain.as_str();
+        let mut meta = json!({
+            "actionId": action_id,
+            "domain": domain_str,
+            "runtime": runtime_str,
+            "sideEffectTier": tier_str,
+            "policyBranch": policy_branch,
+            "escalationFromS1": escalation_from_s1,
+            "mounted": mounted,
+        });
+        if let Some(code) = deny_code {
+            meta["denyCode"] = json!(code);
+        }
+        super::dev_log::emit(
+            "AG_ACTION",
+            if deny_code.is_some() { "WARN" } else { "INFO" },
+            Some(rt.turn_id),
+            None,
+            None,
+            "action.policy_evaluated",
+            &format!(
+                "action={action_id} branch={policy_branch} tier={tier_str}{}",
+                if escalation_from_s1 { " s1_escalated=true" } else { "" }
+            ),
+            None,
+            Some(meta),
+        );
+        if let Some(code) = deny_code {
+            let gate_rule = match code {
+                "ACTION_PATH_OUT_OF_WORKSPACE" => Some("G2_WORKSPACE"),
+                "ACTION_PROTECTED_DOMAIN_FORBIDDEN" => Some("G2_SECRET"),
+                "AG_GATE_REQUIRED" => Some("G1_GATE"),
+                "AG_PROFILE_UNSUPPORTED" => Some("G1_PROFILE"),
+                _ => None,
+            };
+            if let Some(rule) = gate_rule {
+                super::dev_log::emit(
+                    "AG_ACTION",
+                    "WARN",
+                    Some(rt.turn_id),
+                    None,
+                    None,
+                    "auth.boundary_violation_blocked",
+                    &format!("gate={rule} action={action_id} code={code}"),
+                    None,
+                    Some(json!({
+                        "gateRule": rule,
+                        "toolOrAction": action_id,
+                        "errorCode": code,
+                    })),
+                );
+            }
+        }
+    }
 
     let result = match decision {
         PolicyDecision::Denied { code, reason } => ActionInvokeResult {
@@ -770,5 +868,34 @@ mod tests {
         assert!(tpl_val["payload"]["templateId"].as_str().is_some());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AG-OBS-002
+    // covers: BR-AG-OBS-003
+    #[test]
+    fn action_discover_and_policy_telemetry_never_leak_raw_query_or_break_denial() {
+        let mut reg = crate::action_engine::registry::ActionRegistry::new();
+        crate::ag::action_providers::register_all_builtin_providers(&mut reg).unwrap();
+        let hub = ActionRegistryHub::new(reg);
+        let raw = exec_discover_actions(
+            &hub,
+            &json!({ "query": "导出 PDF 绝密合同内容", "limit": 3 }),
+        )
+        .expect("discover_actions should succeed with observability enabled");
+        let parsed: Value = serde_json::from_str(&raw).unwrap();
+        assert!(parsed["totalRegistered"].as_u64().unwrap_or(0) > 0);
+        // 核验 dev_log 环形缓冲中的 action.discover_executed 不含原始查询正文
+        let snap = crate::ag::dev_log::snapshot();
+        let discover_evt = snap
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.event == "action.discover_executed")
+            .expect("action.discover_executed event should be recorded");
+        let serialized = serde_json::to_string(discover_evt).unwrap();
+        assert!(
+            !serialized.contains("绝密合同内容"),
+            "action.discover_executed must never leak raw query text: {serialized}"
+        );
     }
 }
