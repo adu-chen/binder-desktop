@@ -4,7 +4,7 @@ import { closeStore, type CloseDecision } from "../store/closeStore";
 import { edStore, isDirtyTabState } from "../store/edStore";
 import { deStore } from "../store/deStore";
 import { tabsStore } from "../store/tabsStore";
-import { acceptAllDiffs, rejectAllDiffs } from "./deService";
+import { acceptAllDiffs, expireDiff, rejectAllDiffs } from "./deService";
 import { triggerActiveSave, getActiveEditorBinding } from "./edLocate";
 import { saveHeadlessSession } from "./edService";
 import {
@@ -202,6 +202,13 @@ export async function submitDecision(decision: CloseDecision): Promise<void> {
       await acceptAllDiffs();
     } else {
       await rejectAllDiffs();
+      // DIFF-P0-06：关闭拒绝/放弃路径下，将前端处于 conflict/error/queued 但后端仍为 pending 的残余卡统一过期清零，防止关闭门禁死锁。
+      for (const residual of deStore.getSnapshot().diffs) {
+        if (residual.readonly) continue;
+        if (residual.state === "conflict" || residual.state === "error" || (residual.state === "pending" && residual.draftPreviewState === "queued")) {
+          await expireDiff(residual.diffId, "document_revision_advanced", "DE_DISCARDED_ON_CLOSE");
+        }
+      }
     }
 
     // 合并初始快照、裁决后新变脏的内存会话（含无头会话）与外部宿主脏会话（BPptx / BXlsx），避免漏保存或误走 TipTap 绑定超时。

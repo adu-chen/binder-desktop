@@ -4343,6 +4343,72 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .diffcard-accepted .diffcard-badge { color: var(--forest); background: var(--forest-bg); }
 .diffcard-rejected { opacity: 0.5; }
 .diffcard-expired { border-style: dashed; border-color: var(--ink-5); }
+.diffcard-superseded {
+  border-style: dashed;
+  border-color: var(--rule-strong);
+  opacity: 0.78;
+}
+.diffcard-superseded .diffcard-badge {
+  color: var(--ink-3);
+  background: var(--bg-subtle, rgba(0, 0, 0, 0.05));
+}
+.diffcard-locate-pulse {
+  animation: diffcard-pulse-ring 1.2s ease-out;
+}
+@keyframes diffcard-pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(15, 71, 97, 0.35); }
+  50% { box-shadow: 0 0 0 4px rgba(15, 71, 97, 0.18); }
+  100% { box-shadow: 0 0 0 0 rgba(15, 71, 97, 0); }
+}
+.diffcard-ude-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 0;
+}
+.diffcard-ude-headline {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.diffcard-style-tag-more {
+  opacity: 0.75;
+}
+.diffcard-ude-ops {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 0.5px solid var(--rule);
+}
+.diffcard-ude-ops-head {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.diffcard-ude-op-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+.diffcard-ude-op-target {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-4);
+  flex-shrink: 0;
+}
+.diffcard-ude-op-more {
+  font-size: 11px;
+  color: var(--ink-4);
+}
 .diffcard-conflict { border-color: var(--gold); }
 .diffcard-conflict .diffcard-badge { color: var(--gold); background: var(--gold-bg); }
 .diffcard-error { border-color: var(--accent-text); }
@@ -4413,6 +4479,7 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .green-review { border-radius: 2px; transition: background 0.2s, box-shadow 0.2s; }
 .green-review-pending { box-shadow: inset 2px 0 0 var(--forest); background: var(--forest-bg); }
 .green-review-applying { box-shadow: inset 2px 0 0 var(--gold); background: var(--gold-bg); }
+.cm-green-review-line { box-shadow: inset 2px 0 0 var(--forest); background: var(--forest-bg); }
 .green-review-preview {
   display: grid;
   gap: 2px;

@@ -52,7 +52,11 @@ import {
 import type { HtmlUdeOp } from "../htmlUde";
 import { lintDocxUniversalState, projectLayoutGeometryFeedback, syncUdeOpCatalogNow } from "../docxUde";
 import { pinUdeOperationIds } from "../docxUde/blockAndObjectOps";
-import { buildPendingDiffTargetIndex, projectAgentDiffAwareness } from "../diffCore";
+import {
+  buildPendingDiffTargetIndex,
+  projectAgentDiffAwareness,
+  projectSupersededDiffLinks,
+} from "../diffCore";
 import type {
   BlockQueryFilter,
   ProjectBlocksOptions,
@@ -500,7 +504,11 @@ export async function executeUiBridgeRequest(
         ? { docRevision: liveState.docRevision, contentHash: liveState.contentHash }
         : {};
       const pendingDiffs = projectAgentDiffAwareness({ relPath: targetPath, onlyPending: true });
-      const pendingDiffMeta = pendingDiffs.length > 0 ? { pendingDiffs } : {};
+      const supersededDiffs = projectSupersededDiffLinks(targetPath);
+      const pendingDiffMeta = {
+        ...(pendingDiffs.length > 0 ? { pendingDiffs } : {}),
+        ...(supersededDiffs.length > 0 ? { supersededDiffs } : {}),
+      };
       const mode = typeof req.args?.mode === "string" ? req.args.mode : "overview";
       let payload: unknown;
       if (mode === "overview") {
@@ -511,29 +519,75 @@ export async function executeUiBridgeRequest(
           ? req.args.options
           : {}) as ProjectBlocksOptions;
         const targetIdx = pendingDiffs.length > 0 ? buildPendingDiffTargetIndex(targetPath) : null;
-        const rawBlocks = projectEditorDocxBlocks(targetPath, opts);
+        const hasBlockFilter = Array.isArray(opts.blockIds) && opts.blockIds.length > 0;
+        const startIndex = typeof opts.startIndex === "number" && opts.startIndex >= 0 ? opts.startIndex : 0;
+        const effectiveLimit = !hasBlockFilter && opts.limit === undefined ? 40 : opts.limit;
+        const allMatching = projectEditorDocxBlocks(targetPath, {
+          ...opts,
+          startIndex: 0,
+          limit: undefined,
+        });
+        const totalBlocks = allMatching.length;
+        const rawBlocks = hasBlockFilter
+          ? allMatching
+          : effectiveLimit !== undefined
+            ? allMatching.slice(startIndex, startIndex + effectiveLimit)
+            : allMatching.slice(startIndex);
         const blocks = targetIdx
           ? rawBlocks.map((b) => {
               const hit = targetIdx.get(b.blockId);
               return hit?.length ? { ...b, pendingDiffIds: hit } : b;
             })
           : rawBlocks;
-        payload = { ...liveMeta, ...pendingDiffMeta, blocks };
+        const hasMore = !hasBlockFilter && startIndex + blocks.length < totalBlocks;
+        payload = {
+          ...liveMeta,
+          ...pendingDiffMeta,
+          totalBlocks,
+          returnedCount: blocks.length,
+          hasMore,
+          ...(hasMore ? { nextStartIndex: startIndex + blocks.length } : {}),
+          blocks,
+        };
       } else if (mode === "query_blocks") {
         const filter = (req.args?.filter && typeof req.args.filter === "object"
           ? req.args.filter
           : {}) as BlockQueryFilter;
-        payload = { ...liveMeta, hits: queryEditorDocxBlocks(targetPath, filter) };
+        const targetIdx = pendingDiffs.length > 0 ? buildPendingDiffTargetIndex(targetPath) : null;
+        const rawHits = queryEditorDocxBlocks(targetPath, filter);
+        const hits = targetIdx
+          ? rawHits.map((h) => {
+              const hit = targetIdx.get(h.blockId);
+              return hit?.length ? { ...h, pendingDiffIds: hit } : h;
+            })
+          : rawHits;
+        payload = { ...liveMeta, ...pendingDiffMeta, hits };
       } else if (mode === "query_spans") {
         const filter = (req.args?.filter && typeof req.args.filter === "object"
           ? req.args.filter
           : {}) as SpanQueryFilter;
-        payload = { ...liveMeta, hits: queryEditorDocxSpans(targetPath, filter) };
+        const targetIdx = pendingDiffs.length > 0 ? buildPendingDiffTargetIndex(targetPath) : null;
+        const rawHits = queryEditorDocxSpans(targetPath, filter);
+        const hits = targetIdx
+          ? rawHits.map((h) => {
+              const hit = targetIdx.get(h.blockId);
+              return hit?.length ? { ...h, pendingDiffIds: hit } : h;
+            })
+          : rawHits;
+        payload = { ...liveMeta, ...pendingDiffMeta, hits };
       } else if (mode === "query_table_cells") {
         const filter = (req.args?.filter && typeof req.args.filter === "object"
           ? req.args.filter
           : {}) as TableCellQueryFilter;
-        payload = { ...liveMeta, hits: queryEditorDocxTableCells(targetPath, filter) };
+        const targetIdx = pendingDiffs.length > 0 ? buildPendingDiffTargetIndex(targetPath) : null;
+        const rawHits = queryEditorDocxTableCells(targetPath, filter);
+        const hits = targetIdx
+          ? rawHits.map((h) => {
+              const hit = targetIdx.get(h.tableId);
+              return hit?.length ? { ...h, pendingDiffIds: hit } : h;
+            })
+          : rawHits;
+        payload = { ...liveMeta, ...pendingDiffMeta, hits };
       } else if (mode === "lint") {
         const lintReport = lintEditorDocx(targetPath);
         payload = lintReport ? { ...liveMeta, ...lintReport } : null;
@@ -595,7 +649,11 @@ export async function executeUiBridgeRequest(
       const edSnapBefore = edStore.getSnapshot();
       const edSessBefore = edSnapBefore.sessions[targetPath];
       const dryRun = Boolean(req.args?.dryRun);
-      const expectedRevision = typeof req.args?.expectedRevision === "number" ? req.args.expectedRevision : undefined;
+      const expectedRevision = typeof req.args?.expectedRevision === "number"
+        ? req.args.expectedRevision
+        : typeof req.args?.expectedDocRevision === "number"
+          ? req.args.expectedDocRevision
+          : undefined;
       const rawExpectedContentHash = typeof req.args?.expectedContentHash === "string"
         ? req.args.expectedContentHash.trim()
         : undefined;
@@ -738,7 +796,7 @@ export async function executeUiBridgeRequest(
           draftMode,
           snapshotSource,
           baseSessionVersion: edSess?.sessionVersion ?? null,
-          baseContentHash: edSess?.contentHash ?? null,
+          baseContentHash: liveContentHash ?? edSess?.contentHash ?? null,
           prevContentHash: liveContentHash,
           currentRevision: liveRevision,
           currentContentHash: liveContentHash,
@@ -746,6 +804,7 @@ export async function executeUiBridgeRequest(
           commitMode: staged.commitMode,
           prevRevision: staged.prevRevision,
           nextRevision: staged.nextRevision,
+          docRevision: dryRun ? liveRevision : staged.nextRevision,
           // AG-TBL-04: dryRun 未改变文档状态，contentHash 保持实时文档哈希，避免后续正式提交误传试算后哈希触发 STALE_DOCUMENT
           contentHash: dryRun ? (liveContentHash ?? staged.contentHash) : staged.contentHash,
           ...(dryRun
@@ -756,6 +815,7 @@ export async function executeUiBridgeRequest(
           affectedBlockIds: staged.affectedBlockIds,
           affectedDomains: staged.affectedDomains,
           highlights: staged.highlights,
+          ...(staged.diagnostics && staged.diagnostics.length > 0 ? { diagnostics: staged.diagnostics } : {}),
           lint: {
             ok: postLint.ok,
             score: postLint.score,

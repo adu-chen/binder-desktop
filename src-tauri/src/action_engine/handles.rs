@@ -181,6 +181,85 @@ impl<'a> S1ReversibleHandle<'a> {
     pub fn mark_new_bdocx_draft(&self, draft_rel: &str) -> Result<(), IpcError> {
         crate::workspace::listing::mark_bdocx(self.read.ws_root(), draft_rel)
     }
+
+    /// 受控本地可逆资产写库入口（`S1_ReversibleLocal` 专用，承接 `X-FORBID-013`）：
+    /// 允许写本地可逆资产表（`memory_entries` / `knowledge_entries` / `knowledge_entries_fts` / `templates` / `workflows`），
+    /// 同时通过 SQLite `TEMP TRIGGER` + RAII Drop Guard 物理禁止修改核心控制态与裁决表
+    /// （`workspaces` / `pending_diffs` / `diff_payloads` / `timeline` / `ed_session_snapshots` / `workspace_operation_plans` / `agent_turn_events`）。
+    /// `S0ReadHandle::query_db` 仍保持 `PRAGMA query_only = ON` 不放松。
+    pub fn mutate_local_assets_db<T, F>(&self, op: F) -> Result<T, IpcError>
+    where
+        F: FnOnce(&Connection) -> Result<T, IpcError>,
+    {
+        const PROTECTED_CONTROL_TABLES: [&str; 7] = [
+            "workspaces",
+            "pending_diffs",
+            "diff_payloads",
+            "timeline",
+            "ed_session_snapshots",
+            "workspace_operation_plans",
+            "agent_turn_events",
+        ];
+
+        struct S1ControlTableGuard<'c> {
+            conn: &'c Connection,
+            trigger_names: Vec<String>,
+        }
+        impl Drop for S1ControlTableGuard<'_> {
+            fn drop(&mut self) {
+                for name in &self.trigger_names {
+                    let _ = self
+                        .conn
+                        .execute_batch(&format!("DROP TRIGGER IF EXISTS temp.\"{name}\";"));
+                }
+            }
+        }
+
+        let conn = self
+            .read
+            .db
+            .lock()
+            .map_err(|_| IpcError::new("WS_DB_LOCK", "数据库锁不可用", true, false))?;
+
+        let mut trigger_names = Vec::new();
+        for table in PROTECTED_CONTROL_TABLES {
+            let exists: bool = conn
+                .query_row(
+                    "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                    [table],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if !exists {
+                continue;
+            }
+            for event in ["INSERT", "UPDATE", "DELETE"] {
+                let trg_name = format!("__s1_forbid_{}_{}", table, event.to_lowercase());
+                let ddl = format!(
+                    "CREATE TEMP TRIGGER \"{trg_name}\" BEFORE {event} ON main.\"{table}\" \
+                     BEGIN SELECT RAISE(ABORT, 'S1_FORBIDDEN_TABLE_WRITE: {table}'); END;"
+                );
+                conn.execute_batch(&ddl).map_err(|e| {
+                    for prev in &trigger_names {
+                        let _ = conn.execute_batch(&format!("DROP TRIGGER IF EXISTS temp.\"{prev}\";"));
+                    }
+                    IpcError::new(
+                        "WS_DB_S1_GUARD_FAILED",
+                        &format!("无法安装 S1 控制表写保护: {e}"),
+                        true,
+                        false,
+                    )
+                })?;
+                trigger_names.push(trg_name);
+            }
+        }
+
+        let _guard = S1ControlTableGuard {
+            conn: &conn,
+            trigger_names,
+        };
+        op(&conn)
+    }
 }
 
 /// `S2_ContentProposal` 提案句柄：仅用于产出 `Diff Edit` 路由指令，无直接 `save_atomic` 入口。
@@ -353,6 +432,84 @@ mod tests {
                 .query_row("PRAGMA query_only;", [], |r| r.get(0))
                 .unwrap();
             assert_eq!(query_only, 0, "panic 展开时 Drop Guard 必须恢复 PRAGMA query_only=OFF");
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-SYS-VERIFY-003
+    // SYS-UPG-02 补充红队单测：S1ReversibleHandle::mutate_local_assets_db 允许写本地可逆资产表，
+    // 但物理拦截对 pending_diffs / workspaces / timeline 等核心控制态表的写操作，退出后自动撤销临时触发器。
+    #[test]
+    fn s1_mutate_local_assets_db_allows_assets_and_physically_blocks_control_tables() {
+        let dir = std::env::temp_dir().join(format!("binder-s1-db-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws-1', '/tmp/ws', 1, 1)",
+            [],
+        )
+        .unwrap();
+        let db = Arc::new(Mutex::new(conn));
+        let read_ctx = AgentReadContext::new(&dir, vec![]).unwrap();
+        let s0 = S0ReadHandle::new(&read_ctx, "ws-1", &dir, &db, "t-1", "c-1", None);
+        let s1 = S1ReversibleHandle::new(s0);
+
+        // 1. 允许写本地可逆资产表（memory_entries / knowledge_entries / templates）
+        s1.mutate_local_assets_db(|c| {
+            c.execute(
+                "INSERT INTO memory_entries (entry_id, workspace_id, memory_kind, content, origin_turn, status, created_at) \
+                 VALUES ('mem-1', 'ws-1', 'style', 'prefer concise headings', 't-1', 'active', 1)",
+                [],
+            )
+            .map_err(|e| IpcError::new("DB_ERR", &e.to_string(), false, false))?;
+            c.execute(
+                "INSERT INTO knowledge_entries (entry_id, workspace_id, content, organization, source_ref, created_at, updated_at) \
+                 VALUES ('kb-1', 'ws-1', 'summary', 'notes', 'a.md', 1, 1)",
+                [],
+            )
+            .map_err(|e| IpcError::new("DB_ERR", &e.to_string(), false, false))?;
+            c.execute(
+                "INSERT INTO templates (template_id, workspace_id, template_kind, body, organization, created_at, updated_at) \
+                 VALUES ('tpl-1', 'ws-1', 'report', '# Title', NULL, 1, 1)",
+                [],
+            )
+            .map_err(|e| IpcError::new("DB_ERR", &e.to_string(), false, false))?;
+            Ok(())
+        })
+        .expect("S1 本地可逆资产表写入应放行");
+
+        // 2. 物理拦截对核心控制表（workspaces / pending_diffs）的写操作
+        let ws_err = s1
+            .mutate_local_assets_db(|c| {
+                c.execute("DELETE FROM workspaces", [])
+                    .map_err(|e| IpcError::new("S1_BLOCKED", &e.to_string(), false, false))
+            })
+            .expect_err("S1 严禁删除 workspaces 控制表");
+        assert!(ws_err.message.contains("S1_FORBIDDEN_TABLE_WRITE"));
+
+        let diff_err = s1
+            .mutate_local_assets_db(|c| {
+                c.execute(
+                    "INSERT INTO pending_diffs (diff_id, workspace_id, rel_path, origin_module, status, payload_ref, created_at) \
+                     VALUES ('d-illegal', 'ws-1', 'a.md', 'AG', 'pending', 'p1', 1)",
+                    [],
+                )
+                .map_err(|e| IpcError::new("S1_BLOCKED", &e.to_string(), false, false))
+            })
+            .expect_err("S1 严禁直接写 pending_diffs 表");
+        assert!(diff_err.message.contains("S1_FORBIDDEN_TABLE_WRITE"));
+
+        // 3. 退出后临时触发器已清理，正常业务路由可正常写 workspaces
+        {
+            let conn = db.lock().unwrap();
+            conn.execute(
+                "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws-2', '/tmp/ws2', 0, 2)",
+                [],
+            )
+            .expect("退出 S1 守卫后正常写控制表不受影响");
         }
 
         let _ = std::fs::remove_dir_all(&dir);
