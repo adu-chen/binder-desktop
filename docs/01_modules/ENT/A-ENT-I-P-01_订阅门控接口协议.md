@@ -42,7 +42,7 @@ provider 密钥无任何 command 经手（X-FORBID-001）。
 
 | command | 参数（语义） | 结果 | 特有错误 | 归属 |
 |---|---|---|---|---|
-| `ent.get_subscription_state` | — | 订阅状态 + 用量（服务端唯一数据源，本地仅展示不作决策） | — | BR-ENT-DATA-002（与裁决依据同源 LIC） |
+| `ent.subscription_status` | — | `GET /subscription/status` 只读快照：`plan`、`subscription_status`、`byok_allowed`、`daily{used,limit}`、`monthly{used,limit}`、`generated_at`（服务端唯一数据源，本地仅展示不作决策） | `ENT_NO_TOKEN`（reauth_required，prod 无令牌/401）；`ENT_SUBSCRIPTION_HTTP_ERROR`；`ENT_SUBSCRIPTION_BAD_RESPONSE` | BR-ENT-DATA-002 / X-FORBID-002；Bearer 令牌，令牌明文不回传 |
 | `ent.open_portal` | 目标（购买/账单/账户） | 门户跳转（系统浏览器/外链） | — | 桌面端不内置支付，购买在门户 |
 
 ## §5 测试与验收
@@ -67,3 +67,5 @@ provider 密钥无任何 command 经手（X-FORBID-001）。
 | 2026-06-12 | v1.0 | 初版（实现前置件，商业化关键路径收尾）：ENT 接口协议——invoke_model（门禁前置+网关流式，唯一模型调用通道）/invoke_stream/submit_byok（零残留不豁免门禁）/get_subscription_state（服务端数据源）/open_portal（门户跳转）；X-SEQ-001/X-FORBID-001/002 接口层固化无绕过入口；零新增注册项；债务（高频凭证锚定 X-FORBID-002、用量粒度/BYOK API 延云端） |
 | 2026-08-07 | v1.1 | MODEL-CONFIG-01（DOC-SYNC-01 补登）：`submit_byok` 客户端实现闭合（ent::byok/gateway 落地代持提交与校验，本地零残留、无订阅仍被拒）；`get_models` 预设清单为云端下发契约（A-SYS-I-P-03），客户端仅消费，本次不新增命令面。 |
 | 2026-11-20 | v1.2 | MODEL-CONFIG-DOC-SYNC-01：按当前实现同步 BYOK 管理口径——桌面模型配置展示网关返回的截断脱敏 preview，支持删除/重新上送；门户仅购买/账单/设备会话/注销；完整密钥不回显。 |
+| 2026-12-05 | v1.4 | PROD-AUTH-CUTOVER-01（S1a）：`ent.get_subscription_state` 统一命名 `ent.subscription_status`，因服务端端点缺失先标记 blocked（S1b）；桌面端不伪造套餐/用量。 |
+| 2026-12-05 | v1.5 | S1b：解除 `ent.subscription_status` blocked；明确 `GET /subscription/status` 返回字段、Bearer 鉴权、401→`ENT_NO_TOKEN` 清库、错误形状；仅只读展示不缓存。 |

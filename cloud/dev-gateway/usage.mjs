@@ -11,6 +11,7 @@ const insUsage = db.prepare(
    ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 );
 const cntToday = db.prepare("SELECT COUNT(*) AS n FROM usage WHERE user_id = ? AND substr(ts, 1, 10) = ?");
+const cntMonth = db.prepare("SELECT COUNT(*) AS n FROM usage WHERE user_id = ? AND substr(ts, 1, 7) = ?");
 
 function intOrNull(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -36,4 +37,10 @@ export function recordUsage({ userId, provider, model, usage = null }) {
 export function countToday(userId) {
   const today = new Date().toISOString().slice(0, 10);
   return cntToday.get(userId, today).n;
+}
+
+/** 本月某用户调用计数（订阅状态只读快照）。 */
+export function countThisMonth(userId) {
+  const month = new Date().toISOString().slice(0, 7);
+  return cntMonth.get(userId, month).n;
 }

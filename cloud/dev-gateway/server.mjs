@@ -13,6 +13,7 @@ import { PROVIDERS, sse, streamProvider, probeByokConnection, probeModelCapabili
 import { MODEL_CATALOG } from './model_catalog.mjs';
 import { login, verifyToken } from './auth.mjs';
 import { checkGate } from './gate.mjs';
+import { subscriptionSnapshot } from './subscription.mjs';
 import { setByokKey, getByokKey, listByokProviders, deleteByokKey } from './byok.mjs';
 import { recordUsage } from './usage.mjs';
 import { fetchPublicWebPage, searchPublicWeb, WebResearchError } from './web_research.mjs';
@@ -209,6 +210,26 @@ const server = createServer(async (req, res) => {
 
   if (req.method === 'GET' && req.url === '/health') {
     return json(res, 200, { ok: true, dev: true, providers: Object.keys(PROVIDERS), gatewayBuild: GATEWAY_BUILD });
+  }
+
+  // 订阅状态只读快照（S1b）：Bearer 或 ?token= 会话令牌；未认证 401。
+  if (req.method === 'GET') {
+    const parsed = new URL(req.url, 'http://localhost');
+    if (parsed.pathname !== '/subscription/status') {
+      // 继续匹配后续路由
+    } else {
+    const token = extractBearerToken(req, null) ?? parsed.searchParams.get('token');
+    const session = verifyToken(token);
+    if (!session) {
+      return json(res, 401, {
+        error: 'unauthorized',
+        reason: token ? 'token_expired_or_invalid' : 'missing_token',
+        reauth_required: true,
+      });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return json(res, 200, subscriptionSnapshot(session.userId));
+    }
   }
 
   // AUTH：登录签发会话令牌（dev 最小）。

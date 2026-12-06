@@ -53,6 +53,12 @@ AiGateway，客户端不内置任何 provider SDK、不存在 provider 直连路
 （BR-SYS-OBS-001/002 对齐，含可重试标记与 reauth_required）；套餐计量与 BYOK 透传的区分由
 服务端裁决，客户端不据本地状态切换计量模式。
 
+### §3.1 认证失效交接（S1a）
+
+任何门禁/调用/联网请求遇 HTTP 401 或响应 `reauth_required: true`，ENT **不得自动重试或静默重新登录**：立即交 ACCT 清 TokenVault、转 `Unauthenticated`，原样上报 `reauth_required=true`。`quota_exceeded` → `AG_QUOTA_EXCEEDED` 属订阅/额度耗尽，不触发 reauth；两类拒绝在前端分流呈现。
+
+`ent.subscription_status` 调 `GET /subscription/status`（Bearer 会话令牌）：服务端复用 LIC 订阅/额度判定与 usage 真实计数，返回 `plan`、`subscription_status`、`byok_allowed`、`daily/monthly` 用量快照。客户端只做只读投影，不缓存、不写本地、不参与任何门禁放行（BR-ENT-DATA-002 / X-FORBID-002）；401 按 §3.1 清 TokenVault 并回 `ENT_NO_TOKEN`（reauth_required），不自动重试。
+
 ## §4 BYOK 客户端边界与用量呈现（CLOUD-INVOKE / CLOUD-GATE）
 
 <!-- RULE
@@ -143,3 +149,5 @@ status: mapped
 | 2026-06-12 | v1.0 | 初版（ENT G2，greenfield 商业化关键路径收尾）：门禁客户端执行（逐次裁决、禁缓存通过、断网即拒）、网关通道（无 provider SDK/直连、流式三终态）、BYOK 边界（一次性上送、零残留、不豁免门禁）、用量呈现（服务端唯一数据源、门户购买）；主链路引用 CLOUD-GATE/INVOKE 不重复声明；零新增注册项（§5 说明）；ENT-03 高频门禁延迟解法限定服务端凭证类并锚定 X-FORBID-002；REQ_MAP（REQ-ENT-001~004） |
 | 2026-08-07 | v1.1 | MODEL-CONFIG-01（DOC-SYNC-01 补登）：BYOK 管理客户端实现闭合——`ent::byok` 与 `ent::gateway` 落地 BYOK 代持提交与校验，前端模型配置界面提供 BYOK 录入/管理（来源分层 preset/byok，见 A-AG-M-T-01 §6.1 AG-MODEL-CATALOG）；零残留与不豁免门禁口径不变（BR-ENT-DATA-001）。 |
 | 2026-11-20 | v1.3 | MODEL-CONFIG-DOC-SYNC-01：按当前实现同步 BYOK 呈现口径——桌面模型配置可显示网关返回的截断脱敏 preview 并支持删除/重新上送；完整明文不回显；零残留与门禁口径不变。 |
+| 2026-12-05 | v1.6 | PROD-AUTH-CUTOVER-01（S1a）：新增 §3.1 401/reauth 交 ACCT 清库、禁自动重试；`ent.subscription_status` 因服务端 `/subscription/status` 缺失标记 blocked（S1b）。 |
+| 2026-12-05 | v1.7 | S1b：`ent.subscription_status` 解除 blocked；定义 `/subscription/status` 快照字段、Bearer 鉴权与 401 清库；只读展示、不缓存、不参与门禁。 |
