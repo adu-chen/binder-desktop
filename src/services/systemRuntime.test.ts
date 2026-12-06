@@ -1480,4 +1480,105 @@ describe("SYS-FIX-W2-01: F3 分页物理边界/zoom 视口归一化与 F2/F4 样
     expect(css).toMatch(/\.chat-jump-bottom\s*\{[^}]*align-self:\s*flex-end/);
   });
 });
+
+// covers: BR-SYS-DATA-009
+// covers: BR-SYS-VERIFY-002
+describe("SYS-WAVE3-FIX-01: F1 布局体检表元/Callout 校准与表格防溢出样式兜底", () => {
+  it("F1-layoutAudit: 表格单元格 1.08x 紧排不误报 error，压字 (<1.0x) 仍报错；Callout 容器不与子段落双报；学术封面不误报宋体回退且正文宋体按文档去重为 1 条", () => {
+    const root = document.createElement("div");
+    root.className = "ProseMirror";
+    root.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 619, bottom: 900, width: 619, height: 900 } as DOMRect);
+
+    // 1. 学术封面刻意使用宋体，不得误报 font_fallback
+    const cover = document.createElement("div");
+    cover.className = "ed-cover-page ed-cover-style-academic";
+    cover.setAttribute("data-block-id", "b_cover_acad");
+    const coverTitle = document.createElement("h1");
+    coverTitle.style.fontFamily = '"Songti SC", "SimSun", Georgia, serif';
+    coverTitle.style.fontSize = "30px";
+    coverTitle.style.lineHeight = "38px";
+    coverTitle.textContent = "学术报告标题";
+    cover.appendChild(coverTitle);
+    root.appendChild(cover);
+
+    // 2. 表格单元格 1.08x 正常紧排（不应报 cramped_line_height / font_fallback）+ 压字 0.9x 仍应报 error
+    const table = document.createElement("table");
+    table.setAttribute("data-block-id", "b_tbl_w3");
+    const tr = document.createElement("tr");
+    const tdOk = document.createElement("td");
+    const pCellOk = document.createElement("p");
+    pCellOk.setAttribute("data-block-id", "b_cell_ok");
+    pCellOk.style.fontSize = "14.67px";
+    pCellOk.style.lineHeight = "15.83px"; // 1.08x
+    pCellOk.style.fontFamily = '"宋体", "Songti SC", serif';
+    pCellOk.textContent = "1.82 亿元";
+    tdOk.appendChild(pCellOk);
+    const tdCrush = document.createElement("td");
+    const pCellCrush = document.createElement("p");
+    pCellCrush.setAttribute("data-block-id", "b_cell_crush");
+    pCellCrush.style.fontSize = "14px";
+    pCellCrush.style.lineHeight = "12px"; // 0.86x 重叠压字
+    pCellCrush.textContent = "压字测试";
+    tdCrush.appendChild(pCellCrush);
+    tr.appendChild(tdOk);
+    tr.appendChild(tdCrush);
+    table.appendChild(tr);
+    root.appendChild(table);
+
+    // 3. 含子 <p> 的 Callout 容器：仅由子 <p> 汇报，不重复双报容器
+    const calloutBox = document.createElement("div");
+    calloutBox.className = "ed-callout";
+    calloutBox.setAttribute("data-block-id", "b_callout_wrap");
+    calloutBox.style.fontSize = "14.67px";
+    calloutBox.style.lineHeight = "15.83px";
+    const calloutChild = document.createElement("p");
+    calloutChild.setAttribute("data-block-id", "b_callout_child");
+    calloutChild.style.fontSize = "14.67px";
+    calloutChild.style.lineHeight = "15.83px";
+    calloutChild.style.fontFamily = '"宋体", "Songti SC", serif';
+    calloutChild.textContent = "核心结论要点";
+    calloutBox.appendChild(calloutChild);
+    root.appendChild(calloutBox);
+
+    // 4. 另增一条同为默认宋体的正文段落，验证文档级去重最多输出 1 条 default_songti_fallback
+    const bodyP = document.createElement("p");
+    bodyP.setAttribute("data-block-id", "b_body_songti");
+    bodyP.style.fontSize = "14.67px";
+    bodyP.style.lineHeight = "22px";
+    bodyP.style.fontFamily = '"宋体", "Songti SC", serif';
+    bodyP.textContent = "正文段落内容";
+    root.appendChild(bodyP);
+
+    document.body.appendChild(root);
+    try {
+      const report = runLayoutAudit({ relPath: "Q3 业务复盘汇报.docx", root });
+      const crampedIds = report.issues
+        .filter((i) => i.kind === "cramped_line_height")
+        .map((i) => i.elementId);
+      // 表元 1.08x 不误报；表元 0.86x 仍报错；Callout 只报子段落不双报外层容器
+      expect(crampedIds).not.toContain("b_cell_ok");
+      expect(crampedIds).toContain("b_cell_crush");
+      expect(crampedIds).toContain("b_callout_child");
+      expect(crampedIds).not.toContain("b_callout_wrap");
+
+      const songtiWarnings = report.issues.filter(
+        (i) => i.kind === "font_fallback" && i.metrics.reason === "default_songti_fallback",
+      );
+      expect(songtiWarnings).toHaveLength(1);
+      expect(songtiWarnings[0].elementId).not.toBe("b_cover_acad");
+      expect(songtiWarnings[0].elementId).not.toBe("b_cell_ok");
+    } finally {
+      root.remove();
+    }
+  });
+
+  it("F1/F2-styles: 表格具备 max-width 与单元格断词兜底，Callout 具备可读默认行高", () => {
+    const repoRoot = path.resolve(__dirname, "../..");
+    const css = fs.readFileSync(path.join(repoRoot, "src/styles.css"), "utf8");
+    expect(css).toMatch(/\.editor-paper\s+\.ProseMirror\s+table\s*\{[^}]*max-width:\s*100%/);
+    expect(css).toMatch(/\.editor-paper\s+\.ProseMirror\s+th,\s*\.editor-paper\s+\.ProseMirror\s+td\s*\{[^}]*overflow-wrap:\s*break-word/);
+    expect(css).toMatch(/\.editor-paper\s+\.ProseMirror\s+\.ed-callout\s*\{[^}]*line-height:\s*1\.5/);
+  });
+});
 }

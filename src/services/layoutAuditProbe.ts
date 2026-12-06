@@ -380,18 +380,30 @@ export function runLayoutAudit(options?: {
         const effectiveColor = effectiveCs.color || blockCs.color || "";
         const blockColor = blockCs.color || "";
 
-        // 紧凑行高检测（如 Callout 15.83px / 14.67px = 1.08x）
-        if (text.length > 0 && (tag === "p" || /^h[1-6]$/.test(tag) || el.classList.contains("ed-callout"))) {
+        // 紧凑行高检测（如正文/Callout 15.83px / 14.67px = 1.08x）：
+        // - 表格单元格（td/th）天然采用紧排单倍行距（1.0–1.15x），仅在 <1.0 重叠压字时报错，避免把 27+ 正常表元误报成 error；
+        // - 含子段落的 .ed-callout 容器不与子 <p> 重复双报，由子段落精确汇报。
+        const isTableCellText = Boolean(el.closest("td, th"));
+        const isCalloutContainerWithChildren =
+          el.classList.contains("ed-callout") &&
+          tag !== "p" &&
+          Boolean(el.querySelector("p, h1, h2, h3, h4, h5, h6"));
+        if (
+          text.length > 0 &&
+          !isCalloutContainerWithChildren &&
+          (tag === "p" || /^h[1-6]$/.test(tag) || el.classList.contains("ed-callout"))
+        ) {
           const fontSizePx = parsePx(effectiveFontSize);
           const lineHeightPx = parsePx(effectiveLineHeight);
           if (fontSizePx >= 9 && lineHeightPx > 0) {
             const ratio = Number((lineHeightPx / fontSizePx).toFixed(2));
-            if (ratio < 1.2) {
+            const threshold = isTableCellText ? 1.0 : 1.2;
+            if (ratio < threshold) {
               allIssues.push({
                 kind: "cramped_line_height",
                 pageIndex,
                 elementId,
-                severity: ratio < 1.12 ? "error" : "warning",
+                severity: isTableCellText || ratio < 1.12 ? "error" : "warning",
                 metrics: { fontSizePx, lineHeightPx, ratio },
               });
             }
@@ -411,9 +423,12 @@ export function runLayoutAudit(options?: {
             document.fonts &&
             typeof document.fonts.check === "function" &&
             !document.fonts.check(`12px "${primaryFont}"`);
+          const isAcademicCover = Boolean(el.closest(".ed-cover-style-academic"));
           const isLegacySongtiFallback =
             format === "docx" &&
             text.length > 0 &&
+            !isTableCellText &&
+            !isAcademicCover &&
             LEGACY_SONGTI_FONT_RE.test(primaryFont) &&
             /serif/i.test(effectiveFontFamily);
 
@@ -430,7 +445,8 @@ export function runLayoutAudit(options?: {
               });
             }
           } else if (isLegacySongtiFallback) {
-            const key = `songti:${pageIndex}:${classifySampleRole(el)}`;
+            // 文档级去重：同类默认宋体兜底最多报 1 条摘要 warning，避免跨页/跨角色刷屏。
+            const key = "songti:doc";
             if (!seenFontFallbackKeys.has(key)) {
               seenFontFallbackKeys.add(key);
               allIssues.push({

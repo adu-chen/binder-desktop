@@ -2122,13 +2122,13 @@ button:disabled { opacity: 0.5; cursor: default; }
   border-radius: var(--r-1);
 }
 .editor-paper .ProseMirror table {
-  width: 100%; margin: 0; overflow: hidden;
+  width: 100%; max-width: 100%; margin: 0; overflow: hidden;
   border-collapse: collapse; table-layout: fixed;
 }
 .editor-paper .ProseMirror table colgroup { display: table-column-group; }
 .editor-paper .ProseMirror table col { display: table-column; }
 .editor-paper .ProseMirror th,
-.editor-paper .ProseMirror td { position: relative; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); vertical-align: top; text-align: left; }
+.editor-paper .ProseMirror td { position: relative; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); vertical-align: top; text-align: left; overflow-wrap: break-word; word-break: break-word; }
 .editor-paper .ProseMirror th { background: var(--bg-sunken); font-weight: 650; }
 /* 官方插件仍负责 TableView/colgroup 同步；隐藏其重复蓝色装饰，拖拽命中由下方显式热区承担。 */
 .editor-paper .ProseMirror .column-resize-handle {
@@ -2348,6 +2348,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   margin: var(--sp-3) 0;
   padding: 10px 14px;
   border-radius: 4px;
+  line-height: 1.5;
 }
 .editor-paper .ProseMirror .ed-callout > *:last-child { margin-bottom: 0; }
 

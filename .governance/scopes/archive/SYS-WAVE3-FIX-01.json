@@ -1,0 +1,28 @@
+{
+  "id": "SYS-WAVE3-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类裁决确认按模块拆分 Wave 3 治理。",
+  "issue_trace": ".governance/issues/SYS-WAVE3-FIX-01.md",
+  "scope_reason": "Wave 3 SYS 模块修复：F1 布局体检表元/Callout/学术封面/宋体去重校准（layoutAuditProbe.ts）、表格 max-width/断词与 Callout 行高兜底样式（styles.css）及回归测试（systemRuntime.test.ts）。",
+  "allowed_files": [
+    ".governance/issues/SYS-WAVE3-FIX-01.md",
+    ".governance/scopes/SYS-WAVE3-FIX-01.json",
+    "src/services/layoutAuditProbe.ts",
+    "src/services/systemRuntime.test.ts",
+    "src/styles.css"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [],
+  "_archived_at": "2026-12-06T21:58:23.670Z"
+}
