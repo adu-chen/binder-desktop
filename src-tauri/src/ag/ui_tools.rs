@@ -4,14 +4,17 @@
 //! - Slice 1 先开放只读感知工具 `ui_get_snapshot`（L1）与 `ui_audit_layout`（L2）；
 //! - 同时落地四档 `UiCapabilityTier` 授权守卫与 `X-FORBID-012` 白名单拦截基线，供 Slice 2/3 复用。
 
+use crate::ipc::offscreen_renderer::{OffscreenRendererHub, OFFSCREEN_WINDOW_LABEL};
 use crate::ipc::ui_bridge::{
-    request_frontend, UiBridgeOp, UiBridgeRequestV1, DEFAULT_UI_BRIDGE_TIMEOUT_MS,
-    MAX_VISUAL_CAPTURE_BYTES, VISUAL_CAPTURE_TIMEOUT_MS,
+    request_frontend, request_window, UiBridgeOp, UiBridgeRequestV1, UiBridgeResponseV1,
+    DEFAULT_UI_BRIDGE_TIMEOUT_MS, MAX_VISUAL_CAPTURE_BYTES, OFFSCREEN_RENDER_REQUEST_EVENT,
+    VISUAL_CAPTURE_PREVIEW_EVENT, VISUAL_CAPTURE_TIMEOUT_MS,
 };
 use crate::ipc::IpcError;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
+use tauri::{Emitter, Manager};
 
 /// 四档 UI / 视觉授权档位（A-AG-M-T-01 BR-AG-VERIFY-002）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,6 +195,217 @@ pub async fn exec_ui_get_snapshot<R: tauri::Runtime>(
     format_bridge_response_json("ui_get_snapshot", resp)
 }
 
+const OFFSCREEN_MAX_DOCX_BYTES: usize = 32 * 1024 * 1024;
+const OFFSCREEN_MAX_TEXT_BYTES: usize = 8 * 1024 * 1024;
+const OFFSCREEN_SNAPSHOT_TIMEOUT_MS: u64 = 1_500;
+
+/// 第一阶段离屏无窗口自渲染支持的文档格式（DOCX/BDocx、Markdown、HTML 与常见纯文本）。
+pub(crate) fn supports_offscreen_format(rel_path: &str) -> bool {
+    let lower = rel_path.trim().to_ascii_lowercase();
+    matches!(
+        lower.rsplit('.').next(),
+        Some(
+            "docx"
+                | "md"
+                | "markdown"
+                | "html"
+                | "htm"
+                | "txt"
+                | "json"
+                | "xml"
+                | "css"
+                | "csv"
+                | "yaml"
+                | "yml"
+                | "toml"
+        )
+    )
+}
+
+fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// 纯只读从活动 workspace 读取目标文件源数据供离屏宿主渲染（严格走 `resolve_active` 路径守界）。
+fn load_offscreen_disk_source<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    rel_path: &str,
+) -> Result<(Option<String>, Option<String>), IpcError> {
+    let state = app.try_state::<crate::AppState>().ok_or_else(|| {
+        IpcError::new(
+            "OFFSCREEN_WORKSPACE_UNAVAILABLE",
+            "当前应用未就绪，无法只读加载离屏渲染目标文档",
+            true,
+            false,
+        )
+    })?;
+    let (_ws, abs) = crate::workspace::routes::resolve_active(&state, rel_path)?;
+    let meta = std::fs::metadata(&abs).map_err(|e| {
+        IpcError::new(
+            "OFFSCREEN_FILE_NOT_FOUND",
+            &format!("离屏渲染无法读取目标文档「{rel_path}」: {e}"),
+            false,
+            false,
+        )
+    })?;
+    let is_docx = rel_path.trim().to_ascii_lowercase().ends_with(".docx");
+    if is_docx {
+        if meta.len() as usize > OFFSCREEN_MAX_DOCX_BYTES {
+            return Err(IpcError::new(
+                "OFFSCREEN_FILE_TOO_LARGE",
+                &format!("文档「{rel_path}」超过离屏渲染 32 MiB 上限"),
+                false,
+                false,
+            ));
+        }
+        let bytes = std::fs::read(&abs).map_err(|e| {
+            IpcError::new(
+                "OFFSCREEN_READ_FAILED",
+                &format!("读取 DOCX 字节失败: {e}"),
+                true,
+                false,
+            )
+        })?;
+        let b64 = encode_base64(&bytes);
+        Ok((Some(b64), None))
+    } else {
+        if meta.len() as usize > OFFSCREEN_MAX_TEXT_BYTES {
+            return Err(IpcError::new(
+                "OFFSCREEN_FILE_TOO_LARGE",
+                &format!("文档「{rel_path}」超过离屏渲染 8 MiB 上限"),
+                false,
+                false,
+            ));
+        }
+        let text = std::fs::read_to_string(&abs).map_err(|e| {
+            IpcError::new(
+                "OFFSCREEN_READ_FAILED",
+                &format!("读取文本文档失败: {e}"),
+                true,
+                false,
+            )
+        })?;
+        Ok((None, Some(text)))
+    }
+}
+
+/// 通过离屏隐藏 WebView 执行无窗口只读渲染（优先合并主窗口内存 `LogicalState` 快照，缺失时回落只读磁盘）。
+async fn request_offscreen_render<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    mut req: UiBridgeRequestV1,
+    rel_path: &str,
+    cancel_flag: Option<&AtomicBool>,
+) -> Result<UiBridgeResponseV1, IpcError> {
+    let mut has_in_memory = false;
+    if app.get_webview_window("main").is_some() {
+        let snap_req = UiBridgeRequestV1::new(
+            format!("{}-offscreen-snap", req.call_id),
+            req.turn_id.clone(),
+            UiBridgeOp::ExportHeadlessRenderSnapshot,
+            json!({ "relPath": rel_path }),
+            OFFSCREEN_SNAPSHOT_TIMEOUT_MS,
+        );
+        if let Ok(snap_resp) = request_frontend(app, snap_req, cancel_flag).await {
+            if snap_resp.ok {
+                if let Some(payload) = snap_resp.payload {
+                    if payload
+                        .get("hasInMemoryContent")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false)
+                    {
+                        if let Some(obj) = req.args.as_object_mut() {
+                            obj.insert("inMemorySnapshot".to_string(), payload);
+                        }
+                        has_in_memory = true;
+                    }
+                }
+            }
+        }
+    }
+
+    if !has_in_memory {
+        let (docx_b64, text_content) = load_offscreen_disk_source(app, rel_path)?;
+        if let Some(obj) = req.args.as_object_mut() {
+            if let Some(b64) = docx_b64 {
+                obj.insert("diskDocxBase64".to_string(), json!(b64));
+            }
+            if let Some(text) = text_content {
+                obj.insert("diskTextContent".to_string(), json!(text));
+            }
+        }
+    }
+
+    let hub = app.try_state::<OffscreenRendererHub>().ok_or_else(|| {
+        IpcError::new(
+            "OFFSCREEN_HUB_UNAVAILABLE",
+            "离屏自渲染宿主未注册，无法执行无窗口渲染",
+            false,
+            false,
+        )
+    })?;
+    let _slot = hub.acquire_render_slot().await;
+    hub.ensure_ready(app, cancel_flag).await?;
+    let resp = request_window(
+        app,
+        Some(OFFSCREEN_WINDOW_LABEL),
+        OFFSCREEN_RENDER_REQUEST_EVENT,
+        req,
+        cancel_flag,
+    )
+    .await;
+    hub.touch();
+    resp
+}
+
+/// 将离屏 L3 截图同步给主窗口前端缓存，确保聊天流 ToolCallCard 仍可呈现全屏放大预览。
+fn emit_offscreen_preview_to_main<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    call_id: &str,
+    resp: &UiBridgeResponseV1,
+) {
+    if !resp.ok {
+        return;
+    }
+    let Some(payload) = resp.payload.as_ref() else {
+        return;
+    };
+    let Some(data_base64) = payload.get("dataBase64").and_then(|v| v.as_str()) else {
+        return;
+    };
+    let preview = json!({
+        "callId": call_id,
+        "mime": payload.get("mime").and_then(|v| v.as_str()).unwrap_or("image/png"),
+        "widthPx": payload.get("widthPx").and_then(|v| v.as_u64()).unwrap_or(0),
+        "heightPx": payload.get("heightPx").and_then(|v| v.as_u64()).unwrap_or(0),
+        "byteLen": payload.get("byteLen").and_then(|v| v.as_u64()).unwrap_or(0),
+        "targetKind": payload.get("targetKind").and_then(|v| v.as_str()).unwrap_or("page"),
+        "dataBase64": data_base64,
+    });
+    if app.get_webview_window("main").is_some() {
+        let _ = app.emit_to("main", VISUAL_CAPTURE_PREVIEW_EVENT, preview);
+    }
+}
+
 /**
  * @GOV
  * codes:    BR-AG-DATA-017-API-AG-AG-VISUAL-WORKBENCH-003
@@ -199,9 +413,9 @@ pub async fn exec_ui_get_snapshot<R: tauri::Runtime>(
  * chain:    AG-VISUAL-WORKBENCH
  * rules:    BR-AG-DATA-017
  * term_ref: TERM-AG-025
- * boundary: in=ActiveTurnLayoutAuditParams(callId,turnId,relPath,pageRange) | out=LayoutAuditReportV1JsonPayload | delegate=authorize_ui_tool,request_frontend | does_not=mutate_ui_or_disk_state
+ * boundary: in=ActiveTurnLayoutAuditParams(callId,turnId,relPath,pageRange) | out=LayoutAuditReportV1JsonPayload | delegate=authorize_ui_tool,request_frontend,request_offscreen_render | does_not=mutate_ui_or_disk_state
  */
-/// 执行 L2 `ui_audit_layout` 客观渲染布局与样式体检工具。
+/// 执行 L2 `ui_audit_layout` 客观渲染布局与样式体检工具（目标未激活或无主窗口时自动走离屏自渲染）。
 pub async fn exec_ui_audit_layout<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     turn_id: &str,
@@ -216,17 +430,56 @@ pub async fn exec_ui_audit_layout<R: tauri::Runtime>(
         .map(str::trim)
         .filter(|s| !s.is_empty());
     let page_range = params.get("page_range").cloned();
+    let has_offscreen_hub = app.try_state::<OffscreenRendererHub>().is_some();
+    let has_main_window = app.get_webview_window("main").is_some();
+
+    let base_args = json!({
+        "relPath": rel_path,
+        "pageRange": page_range,
+    });
+
+    if !has_main_window && has_offscreen_hub {
+        if let Some(path) = rel_path.filter(|p| supports_offscreen_format(p)) {
+            let offscreen_req = UiBridgeRequestV1::new(
+                call_id,
+                turn_id,
+                UiBridgeOp::AuditLayout,
+                base_args,
+                10_000,
+            );
+            let resp = request_offscreen_render(app, offscreen_req, path, cancel_flag).await?;
+            return format_bridge_response_json("ui_audit_layout", resp);
+        }
+    }
+
     let req = UiBridgeRequestV1::new(
         call_id,
         turn_id,
         UiBridgeOp::AuditLayout,
-        json!({
-            "relPath": rel_path,
-            "pageRange": page_range,
-        }),
+        base_args.clone(),
         6_000,
     );
     let resp = request_frontend(app, req, cancel_flag).await?;
+    if !resp.ok
+        && has_offscreen_hub
+        && resp
+            .error
+            .as_ref()
+            .is_some_and(|e| e.code == "UI_AUDIT_TARGET_NOT_ACTIVE")
+    {
+        if let Some(path) = rel_path.filter(|p| supports_offscreen_format(p)) {
+            let offscreen_req = UiBridgeRequestV1::new(
+                format!("{call_id}-offscreen"),
+                turn_id,
+                UiBridgeOp::AuditLayout,
+                base_args,
+                10_000,
+            );
+            let offscreen_resp =
+                request_offscreen_render(app, offscreen_req, path, cancel_flag).await?;
+            return format_bridge_response_json("ui_audit_layout", offscreen_resp);
+        }
+    }
     format_bridge_response_json("ui_audit_layout", resp)
 }
 
@@ -237,9 +490,9 @@ pub async fn exec_ui_audit_layout<R: tauri::Runtime>(
  * chain:    AG-VISUAL-WORKBENCH
  * rules:    BR-AG-DATA-017, BR-AG-VERIFY-002
  * term_ref: TERM-AG-026
- * boundary: in=ActiveTurnVisualCaptureParams(callId,turnId,targetKind,pageIndex,visionEnabled) | out=VisualCaptureMetaJsonAndOptionalDataOnlyImageAttachment | delegate=authorize_ui_tool,request_frontend | does_not=invoke_os_screen_recording_or_send_image_to_text_only_model
+ * boundary: in=ActiveTurnVisualCaptureParams(callId,turnId,targetKind,pageIndex,visionEnabled) | out=VisualCaptureMetaJsonAndOptionalDataOnlyImageAttachment | delegate=authorize_ui_tool,request_frontend,request_offscreen_render | does_not=invoke_os_screen_recording_or_send_image_to_text_only_model
  */
-/// 执行 L3 `ui_capture_visual` 局部真实渲染视觉捕获工具（复用既有 `[IMAGE ATTACHMENT — DATA ONLY]` 管道）。
+/// 执行 L3 `ui_capture_visual` 局部真实渲染视觉捕获工具（复用既有 `[IMAGE ATTACHMENT — DATA ONLY]` 管道；未激活/无窗口默认走离屏自渲染）。
 pub async fn exec_ui_capture_visual<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     turn_id: &str,
@@ -285,30 +538,75 @@ pub async fn exec_ui_capture_visual<R: tauri::Runtime>(
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty());
+    let has_offscreen_hub = app.try_state::<OffscreenRendererHub>().is_some();
+    let has_main_window = app.get_webview_window("main").is_some();
+    let can_offscreen = has_offscreen_hub
+        && rel_path.is_some_and(supports_offscreen_format)
+        && target_kind != "workbench";
+    // 对已支持离屏自渲染的格式（DOCX/MD/HTML/文本），默认不切主窗口标签（auto_open=false）；
+    // 其余格式（如 PPTX/XLSX/PDF）在未显式指定时保持 auto_open=true 兼容。
     let auto_open = params
         .get("auto_open")
         .and_then(|v| v.as_bool())
-        .unwrap_or(true);
+        .unwrap_or(!can_offscreen);
     let restore_tab = params
         .get("restore_tab")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
+    let base_args = json!({
+        "targetKind": target_kind,
+        "pageIndex": page_index,
+        "blockId": block_id,
+        "relPath": rel_path,
+        "autoOpen": auto_open,
+        "restoreTab": restore_tab,
+    });
+
+    if !has_main_window && can_offscreen {
+        if let Some(path) = rel_path {
+            let offscreen_req = UiBridgeRequestV1::new(
+                call_id,
+                turn_id,
+                UiBridgeOp::CaptureVisual,
+                base_args,
+                VISUAL_CAPTURE_TIMEOUT_MS,
+            );
+            let resp = request_offscreen_render(app, offscreen_req, path, cancel_flag).await?;
+            return build_visual_capture_attachment(target_kind, resp);
+        }
+    }
+
     let req = UiBridgeRequestV1::new(
         call_id,
         turn_id,
         UiBridgeOp::CaptureVisual,
-        json!({
-            "targetKind": target_kind,
-            "pageIndex": page_index,
-            "blockId": block_id,
-            "relPath": rel_path,
-            "autoOpen": auto_open,
-            "restoreTab": restore_tab,
-        }),
+        base_args.clone(),
         VISUAL_CAPTURE_TIMEOUT_MS,
     );
     let resp = request_frontend(app, req, cancel_flag).await?;
+    if !resp.ok
+        && can_offscreen
+        && !auto_open
+        && resp
+            .error
+            .as_ref()
+            .is_some_and(|e| e.code == "UI_CAPTURE_TARGET_NOT_ACTIVE")
+    {
+        if let Some(path) = rel_path {
+            let offscreen_req = UiBridgeRequestV1::new(
+                format!("{call_id}-offscreen"),
+                turn_id,
+                UiBridgeOp::CaptureVisual,
+                base_args,
+                VISUAL_CAPTURE_TIMEOUT_MS,
+            );
+            let offscreen_resp =
+                request_offscreen_render(app, offscreen_req, path, cancel_flag).await?;
+            emit_offscreen_preview_to_main(app, call_id, &offscreen_resp);
+            return build_visual_capture_attachment(target_kind, offscreen_resp);
+        }
+    }
     build_visual_capture_attachment(target_kind, resp)
 }
 

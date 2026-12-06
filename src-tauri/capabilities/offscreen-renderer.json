@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "offscreen-renderer",
+  "description": "Binder 无窗口离屏自渲染只读能力（最小权限：仅允许核心 IPC 与事件监听，禁止文件对话框与窗口交互）",
+  "windows": ["offscreen-renderer"],
+  "permissions": [
+    "core:default"
+  ]
+}

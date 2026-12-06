@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod offscreen_renderer;
 pub mod ui_bridge;
 
 #[cfg(test)]

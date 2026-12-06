@@ -199,6 +199,7 @@
         "src/services/uiSnapshot*",
         "src/services/layoutAuditProbe*",
         "src/services/visualCapture*",
+        "src/offscreen/**",
         "src/services/uiCommandRegistry*",
         "src/services/uiInteractionLock*",
         "src/services/binderEvents*",

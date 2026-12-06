@@ -35,6 +35,10 @@ import {
   stopUiAgentBridge,
 } from "./uiAgentBridge";
 import {
+  executeOffscreenRenderRequest,
+  stripScriptsFromHtml,
+} from "../offscreen/OffscreenRendererApp";
+import {
   FORMAT_SPECS,
   getFormatSpec,
   isPreviewOnlyFormat,
@@ -42,7 +46,6 @@ import {
   resolveOpenMode,
   resolvePreviewKind,
 } from "../types/fileFormats";
-import { isTableFile } from "./tableData";
 
 // Migrated intact from src/services/closeService.test.ts.
 {
@@ -832,9 +835,7 @@ describe("文件格式能力单一真源（BR-SYS-DATA-012）", () => {
     expect(resolvePreviewKind("scan/a.tif")).toBe("tiff");
     expect(resolvePreviewKind("scan/A.TIFF")).toBe("tiff");
     expect(resolvePreviewKind("photo/a.heic")).toBe("image");
-    expect(isTableFile("book/a.ods")).toBe(true);
-    expect(isTableFile("book/a.xlsx")).toBe(true);
-    expect(isTableFile("scan/a.tif")).toBe(false);
+    expect(resolvePreviewKind("book/a.xlsx")).toBe("table");
     expect(isPreviewOnlyFormat("book/a.ods")).toBe(true);
     expect(isPreviewOnlyFormat("scan/a.tif")).toBe(true);
     expect(isPreviewOnlyFormat("photo/a.heic")).toBe(true);
@@ -858,6 +859,182 @@ describe("文件格式能力单一真源（BR-SYS-DATA-012）", () => {
     // 批次 1：代码/配置文本已登记 plain_text 宿主，属于可直接编辑；真正未知的扩展名仍不计入。
     expect(opensInEditor("config/app.yaml")).toBe(true);
     expect(opensInEditor("notes/unknown.xyz")).toBe(false);
+  });
+});
+
+// covers: BR-SYS-DATA-009, BR-AG-DATA-017
+describe("OffscreenRendererApp 无窗口自渲染与自审计（AE-FOLLOWUP-03）", () => {
+  afterEach(() => {
+    edStore.reset();
+    tabsStore.reset();
+  });
+
+  it("离屏只读渲染 Markdown 并执行 L2 布局体检后自动清空 DOM", async () => {
+    const mount = document.createElement("div");
+    document.body.appendChild(mount);
+    try {
+      const resp = await executeOffscreenRenderRequest(
+        {
+          callId: "off-audit-md-1",
+          turnId: "turn-off-1",
+          op: "audit_layout",
+          args: {
+            relPath: "notes/plan.md",
+            diskTextContent: "# 标题\n\n这是一段用于离屏自审计的段落。",
+          },
+          timeoutMs: 6000,
+        },
+        mount,
+        { waitReady: async () => undefined },
+      );
+      expect(resp.ok).toBe(true);
+      const payload = resp.payload as {
+        targetPath: string;
+        format: string;
+        renderMode: string;
+        renderSource: string;
+      };
+      expect(payload.targetPath).toBe("notes/plan.md");
+      expect(payload.format).toBe("markdown");
+      expect(payload.renderMode).toBe("offscreen");
+      expect(payload.renderSource).toBe("disk_text");
+      // 渲染完成后必须立即释放临时 DOM，零内存残留
+      expect(mount.innerHTML).toBe("");
+    } finally {
+      mount.remove();
+    }
+  });
+
+  it("离屏渲染 HTML 自动剥离脚本并保持只读隔离", async () => {
+    expect(stripScriptsFromHtml('<p onclick="evil()">Hi</p><script>alert(1)</script>')).not.toContain(
+      "<script",
+    );
+    expect(stripScriptsFromHtml('<p onclick="evil()">Hi</p>')).not.toContain("onclick=");
+
+    const mount = document.createElement("div");
+    document.body.appendChild(mount);
+    try {
+      const resp = await executeOffscreenRenderRequest(
+        {
+          callId: "off-audit-html-1",
+          turnId: "turn-off-2",
+          op: "audit_layout",
+          args: {
+            relPath: "pages/report.html",
+            diskTextContent:
+              '<html><body><h1>报告</h1><script>window.__xss = 1;</script><p>正文</p></body></html>',
+          },
+          timeoutMs: 6000,
+        },
+        mount,
+        { waitReady: async () => undefined },
+      );
+      expect(resp.ok).toBe(true);
+      const payload = resp.payload as { format: string; renderMode: string };
+      expect(payload.format).toBe("html");
+      expect(payload.renderMode).toBe("offscreen");
+      expect((window as unknown as { __xss?: number }).__xss).toBeUndefined();
+      expect(mount.innerHTML).toBe("");
+    } finally {
+      mount.remove();
+    }
+  });
+
+  it("离屏 L3 捕获优先消费主窗口内存 LogicalState（pm_json）快照并透传 blockId", async () => {
+    const mount = document.createElement("div");
+    document.body.appendChild(mount);
+    let capturedHasBlock = false;
+    try {
+      const pmDoc = {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            attrs: { blockId: "b_off_1" },
+            content: [{ type: "text", text: "未保存的新增段落内容" }],
+          },
+        ],
+      };
+      const resp = await executeOffscreenRenderRequest(
+        {
+          callId: "off-cap-1",
+          turnId: "turn-off-3",
+          op: "capture_visual",
+          args: {
+            relPath: "docs/report.draft.docx",
+            targetKind: "block",
+            blockId: "b_off_1",
+            inMemorySnapshot: {
+              hasInMemoryContent: true,
+              editFormat: "html",
+              contentFormat: "pm_json",
+              content: JSON.stringify(pmDoc),
+              docRevision: 7,
+            },
+          },
+          timeoutMs: 6000,
+        },
+        mount,
+        {
+          waitReady: async () => undefined,
+          captureVisual: async ({ root, blockId }) => {
+            capturedHasBlock = Boolean(
+              root && blockId && root.querySelector(`[data-block-id="${blockId}"]`),
+            );
+            return {
+              mime: "image/png",
+              widthPx: 320,
+              heightPx: 120,
+              byteLen: 16,
+              cropRect: { x: 0, y: 0, width: 320, height: 120 },
+              targetKind: "block",
+              dataBase64: "iVBORw0KGgo=",
+            };
+          },
+        },
+      );
+      expect(resp.ok).toBe(true);
+      expect(capturedHasBlock).toBe(true);
+      const payload = resp.payload as { renderMode: string; renderSource: string; widthPx: number };
+      expect(payload.renderMode).toBe("offscreen");
+      expect(payload.renderSource).toBe("in_memory_snapshot");
+      expect(payload.widthPx).toBe(320);
+      expect(mount.innerHTML).toBe("");
+    } finally {
+      mount.remove();
+    }
+  });
+
+  it("UiAgentBridge.export_headless_render_snapshot 只读导出内存会话快照", async () => {
+    edStore.loadDoc("notes/bg.md", "# 后台修改草稿", "base-1", null, "markdown", "text", {
+      activate: false,
+    });
+    const hit = await executeUiBridgeRequest({
+      callId: "snap-1",
+      turnId: "turn-snap-1",
+      op: "export_headless_render_snapshot",
+      args: { relPath: "notes/bg.md" },
+      timeoutMs: 1500,
+      issuedAt: Date.now(),
+    });
+    expect(hit.ok).toBe(true);
+    expect(hit.payload).toMatchObject({
+      hasInMemoryContent: true,
+      editFormat: "markdown",
+      contentFormat: "text",
+      content: "# 后台修改草稿",
+    });
+
+    const miss = await executeUiBridgeRequest({
+      callId: "snap-2",
+      turnId: "turn-snap-1",
+      op: "export_headless_render_snapshot",
+      args: { relPath: "notes/unopened.md" },
+      timeoutMs: 1500,
+      issuedAt: Date.now(),
+    });
+    expect(miss.ok).toBe(true);
+    expect(miss.payload).toEqual({ hasInMemoryContent: false });
   });
 });
 }

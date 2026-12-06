@@ -598,6 +598,14 @@ fn ag_ui_tool_response(
     hub.deliver_response(response)
 }
 
+/// AE-FOLLOWUP-03 · 离屏无窗口渲染宿主就绪握手。
+#[tauri::command]
+fn ag_offscreen_ready(
+    hub: tauri::State<'_, ipc::offscreen_renderer::OffscreenRendererHub>,
+) {
+    hub.mark_ready();
+}
+
 /**
  * @GOV
  * codes:    BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008
@@ -729,7 +737,27 @@ pub fn run() {
     tauri::Builder::default()
         .manage(ComponentSessions::default())
         .manage(ipc::ui_bridge::UiBridgeHub::default())
+        .manage(ipc::offscreen_renderer::OffscreenRendererHub::default())
         .manage(action_engine::ActionRegistryHub::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                if window.label() == "main" {
+                    if let Some(hub) = window
+                        .app_handle()
+                        .try_state::<ipc::offscreen_renderer::OffscreenRendererHub>()
+                    {
+                        hub.destroy_window(window.app_handle());
+                    }
+                } else if window.label() == ipc::offscreen_renderer::OFFSCREEN_WINDOW_LABEL {
+                    if let Some(hub) = window
+                        .app_handle()
+                        .try_state::<ipc::offscreen_renderer::OffscreenRendererHub>()
+                    {
+                        hub.mark_closed();
+                    }
+                }
+            }
+        })
         .register_uri_scheme_protocol(COMPONENT_SCHEME, serve_component)
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("local-navigation")
             .on_navigation(|webview, url| {
@@ -856,6 +884,7 @@ pub fn run() {
             ag::turn_control::ag_steer_turn,
             ag_ack_preview,
             ag_ui_tool_response,
+            ag_offscreen_ready,
             sys_sync_ui_action_availability,
             sys_sync_ude_op_catalog,
             byok_upload,
@@ -863,6 +892,9 @@ pub fn run() {
             byok_delete_key,
             byok_test_connection,
             list_models,
+            acct::commands::acct_status,
+            acct::commands::acct_login,
+            acct::commands::acct_logout,
             ag_request_assist,
             ag_finish_assist
         ];

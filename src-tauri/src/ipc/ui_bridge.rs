@@ -17,6 +17,10 @@ use tokio::sync::oneshot;
 
 /// 下行请求事件名（A-SYS-I-P-02 §5.2）。
 pub const UI_TOOL_REQUEST_EVENT: &str = "ag:ui_tool_request";
+/// 无窗口离屏渲染定向请求事件名（仅由 `offscreen-renderer` 辅助窗口监听，与主窗口物理隔离）。
+pub const OFFSCREEN_RENDER_REQUEST_EVENT: &str = "ag:offscreen_render_request";
+/// 离屏视觉捕获完成后向主窗口同步聊天流预览缩略图的轻量事件名。
+pub const VISUAL_CAPTURE_PREVIEW_EVENT: &str = "ag:visual_capture_preview";
 /// 下行取消/作废通知事件名（超时或回合取消时广播，防止前端继续执行或延迟回传）。
 pub const UI_TOOL_CANCEL_EVENT: &str = "ag:ui_tool_cancel";
 /// 单图视觉捕获字节上限（与 `ag::vision_tools::MAX_IMAGE_BYTES` 对齐，≤ 4 MiB）。
@@ -45,6 +49,8 @@ pub enum UiBridgeOp {
     HtmlUdeInspect,
     /// HTML-UDE（S2 暂存试算）：经前端 `edHtmlUdeBridge` 原子试算 `HtmlUdeOp[]` 并产出 DE DiffCard 载荷（零写盘）。
     HtmlUdeStage,
+    /// AE-FOLLOWUP-03（S0 只读）：向主窗口查询指定文档是否存在尚未落盘的内存/无头 `LogicalState` 快照，供离屏渲染器保真自审。
+    ExportHeadlessRenderSnapshot,
 }
 
 /**
@@ -274,6 +280,18 @@ pub async fn request_frontend<R: tauri::Runtime>(
     req: UiBridgeRequestV1,
     cancel_flag: Option<&AtomicBool>,
 ) -> Result<UiBridgeResponseV1, IpcError> {
+    let target = app.get_webview_window("main").map(|_| "main");
+    request_window(app, target, UI_TOOL_REQUEST_EVENT, req, cancel_flag).await
+}
+
+/// 后端向指定窗口（或全局事件）发起受控反向请求并异步等待回执（供主窗口与 `offscreen-renderer` 共用）。
+pub async fn request_window<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    target_window: Option<&str>,
+    event_name: &str,
+    req: UiBridgeRequestV1,
+    cancel_flag: Option<&AtomicBool>,
+) -> Result<UiBridgeResponseV1, IpcError> {
     if cancel_flag.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
         return Err(IpcError::new(
             "UI_BRIDGE_CANCELLED",
@@ -292,7 +310,11 @@ pub async fn request_frontend<R: tauri::Runtime>(
     };
 
     let mut rx = hub.register_pending(&req.call_id, &req.turn_id)?;
-    if let Err(err) = app.emit(UI_TOOL_REQUEST_EVENT, &req) {
+    let emit_res = match target_window {
+        Some(label) => app.emit_to(label, event_name, &req),
+        None => app.emit(event_name, &req),
+    };
+    if let Err(err) = emit_res {
         hub.remove_pending(&req.call_id);
         return Err(IpcError::new(
             "UI_BRIDGE_EMIT_FAILED",

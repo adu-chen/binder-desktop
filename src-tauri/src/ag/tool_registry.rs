@@ -1560,7 +1560,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Table,
-        defer_loading: true,
+        defer_loading: false,
     },
     ToolDef {
         name: "read_workbook_session_range",
@@ -1569,7 +1569,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Table,
-        defer_loading: true,
+        defer_loading: false,
     },
     ToolDef {
         name: "propose_workbook_ops",
@@ -1578,7 +1578,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 25_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::EditDiff,
-        defer_loading: true,
+        defer_loading: false,
     },
     ToolDef {
         name: "read_image",
@@ -1963,7 +1963,7 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "plan_workspace_operation",
-                "description": "为工作区资源操作生成不可变计划和独立确认卡；工具成功仅表示等待确认。普通短文档新建提供完整 initialContent，确认后创建文件并投影内容 Diff；新建复杂/长篇 .docx 报告（含图表/公式/摘要框/条件配色表/水印/页眉页脚）时，initialContent 只需传 200–500 字精简语义骨架（标题+H2/H3 提纲+简短占位句）以在数秒内完成建档确认，待确认后立刻用 docx_inspect + docx_edit 补全正文与富元素。仅用户明确要求新建零字节 TXT 时，可单独提交一个 create_document/file、createEmpty=true 且不传 initialContent；确认后直接创建空文件，不产生内容 Diff。",
+                "description": "为工作区资源操作生成不可变计划和独立确认卡；工具成功仅表示等待确认。普通短文档新建提供完整 initialContent，确认后创建文件并投影内容 Diff；新建复杂/长篇 .docx 报告（含图表/公式/摘要框/条件配色表/水印/页眉页脚）时，initialContent 只需传 200–500 字精简语义骨架（标题+H2/H3 提纲+简短占位句）以在数秒内完成建档确认，待确认后立刻用 docx_inspect + docx_edit 补全正文与富元素。仅用户明确要求新建零字节 TXT 时，可单独提交一个 create_document/file、createEmpty=true 且不传 initialContent；确认后直接创建空文件，不产生内容 Diff。新建空白 .xlsx/.pptx 等二进制文档不要用本工具（initialContent 只承载文本）：先 discover_actions 查证，再用 invoke_action 调 doc.create_xlsx / doc.create_pptx；表格样式、布局与数据编辑走 workbook.*。",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -2339,19 +2339,26 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "propose_workbook_ops",
-                "description": "向可编辑标准 XLSX 工作簿提交范围级 Diff 提案（先经后端隔离 dry-run 与公式校验，绝不直写磁盘，也不绕过人类裁决）。只读原件将明确拒绝对话。",
+                "description": "向可编辑标准 XLSX 工作簿提交范围级 Diff 提案（先经后端隔离 dry-run 与公式校验，绝不直写磁盘，也不绕过人类裁决）。只读原件将明确拒绝对话。支持 set_value、set_formula、clear、apply_style（单格样式）与 apply_style_range（矩形选区批量样式，算作 1 条操作，单批展开上限 10000 格）。",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "relPath": { "type": "string", "description": "可编辑工作簿相对路径" },
                         "summary": { "type": "string", "description": "中文变更摘要，供 DiffCard 呈现给用户审阅" },
+                        "operations": {
+                            "type": "array",
+                            "minItems": 1,
+                            "description": "类型化单元格操作数组（与 patches 等价，二选一）。支持：set_value({sheetId,row,col,op:\"set_value\",value})、set_formula({sheetId,row,col,op:\"set_formula\",formula})、clear({sheetId,row,col,op:\"clear\"})、apply_style({sheetId,row,col,op:\"apply_style\",stylePatch})、apply_style_range({sheetId,startRow,endRow,startCol,endCol,op:\"apply_style_range\",stylePatch})。stylePatch 支持 bgColor/color(#RRGGBB)、bold/italic/underline/strike、fontSize、fontName、align/verticalAlign、wrapText、numFmt、borderTop/borderRight/borderBottom/borderLeft(bool)、borderColor。",
+                            "items": { "type": "object" }
+                        },
                         "patches": {
                             "type": "array",
-                            "description": "类型化单元格补丁列表（set_value / set_formula / clear）",
+                            "minItems": 1,
+                            "description": "operations 的兼容别名，结构相同（二选一）。",
                             "items": { "type": "object" }
                         }
                     },
-                    "required": ["relPath", "summary", "patches"],
+                    "required": ["relPath", "summary"],
                     "additionalProperties": false
                 }
             }
@@ -2391,11 +2398,11 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "ui_audit_layout",
-                "description": "只读运行前端渲染布局与样式体检探针（L2）：检测当前或指定文档渲染后的页数、横向溢出、纵向截断、断链图片、PPTX 元素越界/重叠与关键计算样式采样（纯客观指标，纯文本模型亦可用，零 UI 与磁盘副作用）。",
+                "description": "只读运行前端渲染布局与样式体检探针（L2）：检测当前或指定文档渲染后的页数、横向溢出、纵向截断、断链图片、PPTX 元素越界/重叠与关键计算样式采样（纯客观指标，纯文本模型亦可用，零 UI 与磁盘副作用）。对未打开或后台标签的 DOCX/BDocx、Markdown、HTML 文档，传 rel_path 将自动在内置离屏无窗口渲染宿主中完成后台自审计（自动同步未保存内存 LogicalState），零主窗口切标签闪烁。",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "rel_path": { "type": "string", "description": "可选目标文档相对路径，省略则体检当前活动编辑器/预览画布" },
+                        "rel_path": { "type": "string", "description": "可选目标文档相对路径；未打开或非当前标签的 DOCX/MD/HTML 文档将自动走离屏后台自渲染，省略则体检当前活动画布" },
                         "page_range": {
                             "type": "array",
                             "items": { "type": "integer" },
@@ -2411,7 +2418,7 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "ui_capture_visual",
-                "description": "按需捕获 Binder 应用内局部真实渲染视觉截图（L3，支持按 block_id 精截单个图片/地图/图表块，或截目标页/幻灯片/选区/Diff 预览，≤ 4 MiB，零系统录屏权限）：支持传 rel_path 对非当前标签或未打开文档自动切换/打开并等待渲染就绪后截图（auto_open 默认 true，如需截完切回原标签可传 restore_tab=true）。凡核对图片、地图、图表、颜色或用户要求“你再看/看看效果”时必须优先调用本工具实看像素画面，严禁仅凭文本标签脑补画面；纯文本模型自动降级返回 visual_attached=false。",
+                "description": "按需捕获 Binder 应用内局部真实渲染视觉截图（L3，支持按 block_id 精截单个图片/地图/图表块，或截目标页/幻灯片/选区/Diff 预览，≤ 4 MiB，零系统录屏权限）：对未打开或非当前标签的 DOCX/BDocx、Markdown、HTML 文档，传 rel_path 默认自动走内置离屏无窗口自渲染（零主窗口切标签闪烁、自动同步未保存内存 LogicalState，同时同步聊天区点击放大预览）；仅当需显式切换主窗口标签查看或捕获 PPTX/XLSX/PDF 时使用 auto_open=true。凡核对图片、地图、图表、颜色或用户要求“你再看/看看效果”时必须优先调用本工具实看像素画面，严禁仅凭文本标签脑补画面；纯文本模型自动降级返回 visual_attached=false。",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -2422,9 +2429,9 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
                         },
                         "block_id": { "type": "string", "description": "可选目标块 ID（如 b_x_0E3F3364），传入时精确截取该块真实渲染像素" },
                         "page_index": { "type": "integer", "description": "可选目标页码/幻灯片编号（1-based）" },
-                        "rel_path": { "type": "string", "description": "可选目标文档相对路径；非当前标签或未打开时将自动打开/切换后截图" },
-                        "auto_open": { "type": "boolean", "description": "目标文档未激活时是否自动打开/切换并等待渲染就绪，默认 true" },
-                        "restore_tab": { "type": "boolean", "description": "自动切换后截完是否切回原激活标签，默认 false" }
+                        "rel_path": { "type": "string", "description": "可选目标文档相对路径；未打开或非当前标签的 DOCX/MD/HTML 文档默认走内置离屏后台自渲染" },
+                        "auto_open": { "type": "boolean", "description": "目标文档未激活时是否切换主窗口打开；DOCX/MD/HTML 默认 false（优先离屏无感自渲染），PPTX/XLSX/PDF 默认 true" },
+                        "restore_tab": { "type": "boolean", "description": "当 auto_open=true 自动切换主窗口后，截完是否切回原激活标签，默认 false" }
                     },
                     "required": [],
                     "additionalProperties": false

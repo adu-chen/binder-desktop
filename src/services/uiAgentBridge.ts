@@ -30,6 +30,7 @@ import { resolveOpenMode } from "../types/fileFormats";
 import { nativeDocxDraftPath } from "./edDraft";
 import { edStore } from "../store/edStore";
 import { tabsStore } from "../store/tabsStore";
+import { getDocxV2Session } from "../docxEngine/index";
 import {
   executeEditorUdeTransaction,
   extractActiveEditorLayoutMetrics,
@@ -63,6 +64,7 @@ export type UiBridgeOp =
   | "get_snapshot"
   | "audit_layout"
   | "capture_visual"
+  | "export_headless_render_snapshot"
   | "exec_command"
   | "highlight_target"
   | "ude_inspect"
@@ -154,6 +156,59 @@ export async function executeUiBridgeRequest(
         turnId: req.turnId,
         ok: true,
         payload: snapshot,
+        deferredByUserLock: false,
+      };
+    }
+
+    if (req.op === "export_headless_render_snapshot") {
+      const relPath =
+        typeof req.args?.relPath === "string" ? req.args.relPath.trim() : "";
+      if (!relPath) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: true,
+          payload: { hasInMemoryContent: false },
+          deferredByUserLock: false,
+        };
+      }
+      const session = edStore.getSnapshot().sessions[relPath];
+      const v2Session = getDocxV2Session(relPath);
+      if (v2Session?.pmDoc) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: true,
+          payload: {
+            hasInMemoryContent: true,
+            editFormat: session?.editFormat ?? "html",
+            contentFormat: "pm_json",
+            content: JSON.stringify(v2Session.pmDoc),
+            docRevision: v2Session.docRevision,
+          },
+          deferredByUserLock: false,
+        };
+      }
+      if (session && session.content !== null) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: true,
+          payload: {
+            hasInMemoryContent: true,
+            editFormat: session.editFormat,
+            contentFormat: session.contentFormat,
+            content: session.content,
+            docRevision: session.sessionVersion,
+          },
+          deferredByUserLock: false,
+        };
+      }
+      return {
+        callId: req.callId,
+        turnId: req.turnId,
+        ok: true,
+        payload: { hasInMemoryContent: false },
         deferredByUserLock: false,
       };
     }
@@ -1010,6 +1065,31 @@ export async function startUiAgentBridge(): Promise<void> {
             /* 后端超时/回合终态后通道已释放，静默忽略 */
           }
         })();
+      }))
+    ) {
+      return;
+    }
+
+    if (
+      !(await register<{
+        callId: string;
+        mime: "image/png" | "image/jpeg";
+        widthPx: number;
+        heightPx: number;
+        byteLen?: number;
+        targetKind: VisualCaptureTargetKind;
+        dataBase64: string;
+      }>("ag:visual_capture_preview", ({ payload }) => {
+        if (!payload?.callId || !payload?.dataBase64) return;
+        cacheVisualCapturePreview(payload.callId, {
+          mime: payload.mime,
+          widthPx: payload.widthPx,
+          heightPx: payload.heightPx,
+          byteLen: payload.byteLen ?? 0,
+          cropRect: { x: 0, y: 0, width: payload.widthPx, height: payload.heightPx },
+          targetKind: payload.targetKind,
+          dataBase64: payload.dataBase64,
+        });
       }))
     ) {
       return;

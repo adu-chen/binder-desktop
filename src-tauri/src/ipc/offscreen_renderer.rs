@@ -1,0 +1,245 @@
+//! AE-FOLLOWUP-03 · 无窗口自托管离屏渲染与自审计底座（OffscreenRendererHub）
+//!
+//! 利用 Tauri 内置辅助 WebView 窗口（`offscreen-renderer`，加载 `index.html?mode=offscreen`），
+//! 在零外部重依赖（零 LibreOffice / 零 Chromium）的前提下，支持无可见窗口/未打开文件/后台标签的
+//! L2 布局自审计（`ui_audit_layout`）与 L3 视觉自检（`ui_capture_visual`）。
+//!
+//! 关键安全与稳定性守卫：
+//! - 懒启动 + 180s 空闲自动销毁，避免启动即常驻占内存；
+//! - 串行队列锁（`tokio::sync::Mutex`），同一时刻仅渲染一篇文档，杜绝并发覆盖 DOM；
+//! - macOS 采用屏外安全坐标（-20000, -20000）+ skip_taskbar + focusable(false) 避免 WKWebView App Nap 节流；
+//! - 独立最小权限 capability（`capabilities/offscreen-renderer.json`），前端入口强制只读隔离。
+
+use crate::ipc::IpcError;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tokio::sync::{Mutex as AsyncMutex, Notify};
+
+/// 离屏渲染辅助窗口标签（与 `capabilities/offscreen-renderer.json` 一致）。
+pub const OFFSCREEN_WINDOW_LABEL: &str = "offscreen-renderer";
+/// 离屏前端就绪握手超时（ms）。
+pub const OFFSCREEN_READY_TIMEOUT_MS: u64 = 6_000;
+/// 离屏窗口空闲回收时长（秒）。
+pub const OFFSCREEN_IDLE_TTL_SECS: u64 = 180;
+
+fn now_epoch_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// 离屏渲染窗口生命周期与串行调度中心（托管在 Tauri AppState 旁，零持久化）。
+pub struct OffscreenRendererHub {
+    /// 串行渲染锁：确保同一时刻仅一个自审计/视觉捕获任务占用离屏 DOM。
+    serial_lock: Arc<AsyncMutex<()>>,
+    /// 前端 `OffscreenRendererApp` 挂载完成并注册监听后置位。
+    ready: Arc<AtomicBool>,
+    ready_notify: Arc<Notify>,
+    /// 最近一次任务完成或启动时间戳（秒），供空闲回收器判定。
+    last_used_secs: Arc<AtomicU64>,
+    /// 是否已启动空闲回收看门狗。
+    reaper_started: Arc<AtomicBool>,
+}
+
+impl Default for OffscreenRendererHub {
+    fn default() -> Self {
+        Self {
+            serial_lock: Arc::new(AsyncMutex::new(())),
+            ready: Arc::new(AtomicBool::new(false)),
+            ready_notify: Arc::new(Notify::new()),
+            last_used_secs: Arc::new(AtomicU64::new(0)),
+            reaper_started: Arc::new(AtomicBool::new(false)),
+        }
+    }
+}
+
+impl OffscreenRendererHub {
+    /// 前端 `?mode=offscreen` 就绪握手回调（经 `ag_offscreen_ready` command 触发）。
+    pub fn mark_ready(&self) {
+        self.ready.store(true, Ordering::SeqCst);
+        self.touch();
+        self.ready_notify.notify_waiters();
+    }
+
+    /// 刷新最近使用时间，重置空闲回收倒计时。
+    pub fn touch(&self) {
+        self.last_used_secs.store(now_epoch_secs(), Ordering::SeqCst);
+    }
+
+    /// 标记窗口已销毁/不可用。
+    pub fn mark_closed(&self) {
+        self.ready.store(false, Ordering::SeqCst);
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.ready.load(Ordering::SeqCst)
+    }
+
+    /// 取得离屏串行渲染锁（持锁期间独占离屏 DOM，Drop 时刷新空闲时间戳）。
+    pub async fn acquire_render_slot(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        let guard = Arc::clone(&self.serial_lock).lock_owned().await;
+        self.touch();
+        guard
+    }
+
+    /// 确保 `offscreen-renderer` 窗口已创建并完成前端就绪握手（幂等、懒启动）。
+    pub async fn ensure_ready<R: tauri::Runtime>(
+        &self,
+        app: &tauri::AppHandle<R>,
+        cancel_flag: Option<&AtomicBool>,
+    ) -> Result<(), IpcError> {
+        if cancel_flag.is_some_and(|f| f.load(Ordering::SeqCst)) {
+            return Err(IpcError::new(
+                "OFFSCREEN_RENDER_CANCELLED",
+                "当前代理回合已取消，中止离屏渲染",
+                false,
+                false,
+            ));
+        }
+
+        let existing = app.get_webview_window(OFFSCREEN_WINDOW_LABEL);
+        if existing.is_some() && self.is_ready() {
+            self.touch();
+            return Ok(());
+        }
+
+        if existing.is_none() {
+            self.ready.store(false, Ordering::SeqCst);
+            let builder = WebviewWindowBuilder::new(
+                app,
+                OFFSCREEN_WINDOW_LABEL,
+                WebviewUrl::App("index.html?mode=offscreen".into()),
+            )
+            .title("Binder Offscreen Renderer")
+            .inner_size(1280.0, 1600.0)
+            .decorations(false)
+            .shadow(false)
+            .skip_taskbar(true)
+            .resizable(false)
+            .focused(false);
+
+            // macOS 上纯 visible(false) 会触发 WKWebView occlusion 节流暂停重绘，
+            // 改用屏外安全坐标 + skip_taskbar + 透明不可聚焦，既维持完整渲染管线又对用户完全不可见。
+            #[cfg(target_os = "macos")]
+            let builder = builder
+                .position(-20_000.0, -20_000.0)
+                .visible(true)
+                .transparent(true);
+
+            #[cfg(not(target_os = "macos"))]
+            let builder = builder.visible(false);
+
+            builder.build().map_err(|e| {
+                IpcError::new(
+                    "OFFSCREEN_WINDOW_CREATE_FAILED",
+                    &format!("创建无窗口离屏渲染实例失败: {e}"),
+                    true,
+                    false,
+                )
+            })?;
+            self.touch();
+            self.spawn_idle_reaper_if_needed(app.clone());
+        }
+
+        if self.is_ready() {
+            return Ok(());
+        }
+
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(OFFSCREEN_READY_TIMEOUT_MS);
+        let mut poll = tokio::time::interval(Duration::from_millis(50));
+        loop {
+            if self.is_ready() {
+                self.touch();
+                return Ok(());
+            }
+            tokio::select! {
+                _ = self.ready_notify.notified() => {
+                    if self.is_ready() {
+                        self.touch();
+                        return Ok(());
+                    }
+                }
+                _ = tokio::time::sleep_until(deadline) => {
+                    self.destroy_window(app);
+                    return Err(IpcError::new(
+                        "OFFSCREEN_READY_TIMEOUT",
+                        "无窗口离屏渲染实例初始化超时，请稍后重试",
+                        true,
+                        false,
+                    ));
+                }
+                _ = poll.tick() => {
+                    if cancel_flag.is_some_and(|f| f.load(Ordering::SeqCst)) {
+                        return Err(IpcError::new(
+                            "OFFSCREEN_RENDER_CANCELLED",
+                            "当前代理回合已取消，中止离屏渲染等待",
+                            false,
+                            false,
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    /// 销毁离屏辅助窗口并重置就绪态（空闲回收或主窗口关闭时调用）。
+    pub fn destroy_window<R: tauri::Runtime>(&self, app: &tauri::AppHandle<R>) {
+        self.mark_closed();
+        if let Some(win) = app.get_webview_window(OFFSCREEN_WINDOW_LABEL) {
+            let _ = win.destroy();
+        }
+    }
+
+    fn spawn_idle_reaper_if_needed<R: tauri::Runtime>(&self, app: tauri::AppHandle<R>) {
+        if self.reaper_started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let last_used = Arc::clone(&self.last_used_secs);
+        let ready = Arc::clone(&self.ready);
+        let serial_lock = Arc::clone(&self.serial_lock);
+        tauri::async_runtime::spawn(async move {
+            let mut ticker = tokio::time::interval(Duration::from_secs(30));
+            loop {
+                ticker.tick().await;
+                if !ready.load(Ordering::SeqCst) {
+                    continue;
+                }
+                let last = last_used.load(Ordering::SeqCst);
+                let now = now_epoch_secs();
+                if last > 0 && now.saturating_sub(last) >= OFFSCREEN_IDLE_TTL_SECS {
+                    // 仅在无在途渲染任务时回收，绝不打断正在进行的截图/审计
+                    if let Ok(_guard) = serial_lock.try_lock() {
+                        ready.store(false, Ordering::SeqCst);
+                        if let Some(win) = app.get_webview_window(OFFSCREEN_WINDOW_LABEL) {
+                            let _ = win.destroy();
+                        }
+                    }
+                }
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn offscreen_hub_tracks_ready_state_and_serializes_render_slots() {
+        let hub = OffscreenRendererHub::default();
+        assert!(!hub.is_ready());
+        hub.mark_ready();
+        assert!(hub.is_ready());
+
+        let guard = hub.acquire_render_slot().await;
+        assert!(hub.serial_lock.try_lock().is_err(), "串行锁应阻止并发占用");
+        drop(guard);
+        assert!(hub.serial_lock.try_lock().is_ok(), "释放后应允许下一任务进入");
+
+        hub.mark_closed();
+        assert!(!hub.is_ready());
+    }
+}

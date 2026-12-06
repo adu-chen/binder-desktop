@@ -49,6 +49,20 @@
 |---|---|---|---|---|
 | `AE-FOLLOWUP-01` | G5 真机验收（2026-11-28） | **Agent 回复面向用户偏晦涩难懂**：① 工具报错中携带内部治理/策略术语（如 `S0–S3`、`前置裁决`、`DecisionRequest`）被模型原样复述给用户；② `l0_system.md` / `prompts.rs` 偏协议约束口吻，缺少面向用户的“日常自然中文、禁止复述内部治理黑话”准则；③ 工具调用前过渡句偶发英文（如 `"I'll start by checking..."`）及机翻腔（如“轨道修订”）。 | 已实现（自动化通过，待真机验证） | 已更新 `l0_system.md` 输出风格与 `policy_engine.rs` 报错文案。 |
 | `AE-FOLLOWUP-02` | 产品具身规划（2026-12-02） | **聊天流内极简 BYOK 具身配置与真实连通性探活**：① 不做易误伤的前端发送拦截，若用户误将明文 Key 发进聊天框，Agent 明确声明“出于安全保护已无视且不会使用/代填，建议重置”，并递出信息流内安全卡片；② 卡片极简设计：必填项仅 1 个 `API Key`（原生 password 框直通 `byok_upload` 后清零，LLM 永不接触明文，守住 `X-FORBID-001`/`X-FORBID-013`），未选服务商/模型时按默认预设配置并明确告知（可折叠展开修改）；③ **必须闭环真实连通性验证**：提交后须经网关/后端真实探活（如轻量鉴权或 `max_tokens=1` 探测，返回脱敏连通/延迟/错误码），**仅探活通过才打绿勾并切换模型**，失败则保留错误提示（如密钥无效、服务商不匹配、余额不足）绝不假打绿勾；同时为 Agent 开放只读 `S0` 脱敏探活动作（零密钥入参），支持随时自检诊断。 | 已实现（自动化通过，待真机验证） | 已落地 `POST /byok/test`、`byok_test_connection`、`InteractiveCard` 协议、`ByokSetupCard.tsx` 与 `system.byok_setup_card` / `system.byok_test_connection` 及 `kb.ingest` / `tpl.create` / `prv.open_external` / `prv.list_open_apps`。 |
+| `AE-FOLLOWUP-03` | 架构演进待办（2026-12-03） | **内置自托管无感渲染器（Self-Hosted Hidden WebView Renderer）实现无窗口自渲染与自审计**：利用 Tauri 原生隐藏 WebView 窗口（`offscreen-renderer`）+ 复用 Binder 自身前端只读渲染路由（`OffscreenRendererApp`），无需引入 LibreOffice/Chromium 外部重依赖，实现无窗口/未打开/非当前文档的 L2 布局体检与 L3 视觉截图（首切片支持 DOCX/BDocx、Markdown、HTML 与常见纯文本，主窗口零闪烁、零切标签、零抢焦）。关键约束：① 懒启动 + 180s 空闲自动回收 + 主窗口销毁联动退出；② 强制只读隔离（最小权限 capability、剥离脚本、绝不调用写命令）；③ 优先经 `export_headless_render_snapshot` 同步主窗口未保存内存 `LogicalState`，缺失时回落只读磁盘；④ 离屏 L3 截图经 `ag:visual_capture_preview` 同步主窗口聊天流点击放大预览。 | 第一阶段已实现（DOCX/MD/HTML 自动化验证，待真机验证） | 已落地 `OffscreenRendererHub`、`offscreen-renderer.json`、`OffscreenRendererApp.tsx` 与双路路由；后续第二阶段可按需扩展 PPTX/XLSX 离屏渲染。 |
+
+## §5 内置地图引擎工作包（MAP-ENGINE-01，承接 REQ-AG-025）
+
+- 规则承接：`REQ-AG-025` → `AG-ACTION-ENGINE`、`BR-AG-VERIFY-003`；设计见 `A-AG-M-T-01 §14`。地图专属 `BR-AG-DATA-021` 在 `WP-MAP-01` 落地时随代码登记 `@GOV`。
+- 合规前提（2026-12-03 调研）：标准地图经色块/标注编辑后原审图号失效、公开使用须送审；无可自服务的生成式中国地图合规路径，故 M4 暂不立项，只保留适配槽位与 fail-closed。
+
+| WP | 阶段 | 文件范围 | 验收与验证要点 |
+|---|---|---|---|
+| `WP-MAP-01` | M1 渲染内核 | `src-tauri/src/map/**`、`src-tauri/Cargo.toml`、`src-tauri/resources/geo/**`（Natural Earth 110m/50m/10m） | 离线渲染 SVG + PNG@2x；世界/区域视口、分级设色+图例、气泡、路线、比例尺/指北针、标签避让；`resvg` MPL-2.0 登记；单测覆盖投影、spec 校验、色阶与资产冲突 |
+| `WP-MAP-02` | M1 DOCX 落点 | `src/docxUde/**`、DOCX 动作 Schema/提示词、`src-tauri/src/ag/action_providers/**` | 模型经 `visual.render_map` 生成资产并插入 DOCX；旧 `geoMap` 规格不回归；重开文档保留元数据；渲染期零网络、资产仅在工作区 |
+| `WP-MAP-03` | M2 跨格式（已实现） | `slide_ops` 复用 `insertPicture.sourceRelPath`、`html_edit` 新增 `embed_image` | 同一资产可插入 PPTX/HTML；HTML 桥接展开为自包含 data URL（≤8MB、仅图片、拒绝远程）；落点仍受 `Diff Edit`/`html_edit` 门禁 |
+| `WP-MAP-04` | M3 HTML 交互（已实现） | `visual.render_map({interactive:true})` 自包含片段 + `html_edit.embed_html_asset` | tooltip/缩放平移/图例筛选可用，零网络、零第三方依赖；仅内联 `.binder/assets/` 下 `.html`（≤2MB） |
+| `WP-MAP-05` | M4（暂缓） | 中国省级适配器 | 仅在取得授权/审图号后立项；未取得前保持 fail-closed，不内置中国边界数据 |
 
 ## 变更记录
 
@@ -58,3 +72,8 @@
 | 2026-11-28 | v1.1 | 补充 §4 实机验证发现与待解决项（登记 `AE-FOLLOWUP-01`：Agent 回复晦涩与内部术语泄漏待专项优化）。 |
 | 2026-12-02 | v1.2 | §4 新增规划项 `AE-FOLLOWUP-02`（聊天流极简 BYOK 安全配置卡 + 网关真实连通性探活闭环与 `S0` 自检动作）。 |
 | 2026-12-03 | v1.3 | 按序完成 V2.1 三阶段落地（`AE-FOLLOWUP-01`、`InteractiveCard` + `AE-FOLLOWUP-02`、高价值具身动作与 `followUpActionIds`），更新 §4 状态。 |
+| 2026-12-03 | v1.4 | §4 新增架构待办 `AE-FOLLOWUP-03`（内置自托管隐藏 WebView 无感渲染器，零外部依赖实现非当前/未打开文档无感截图）。 |
+| 2026-12-03 | v1.5 | 新增 §5 内置地图引擎工作包 `WP-MAP-01`~`WP-MAP-05`（承接 REQ-AG-025；中国专题图因合规不可行暂缓，仅留适配槽位）。 |
+| 2026-12-03 | v1.6 | `WP-MAP-03` 跨格式落点落地：PPTX 复用 `insertPicture.sourceRelPath`；HTML 新增 `embed_image` 桥接展开 data URL；`visual.render_map` 返回三格式 `insertHints`。 |
+| 2026-12-03 | v1.7 | `WP-MAP-04` HTML 交互地图落地：interactive 片段（tooltip/缩放/图例筛选）与 `embed_html_asset` 落点。 |
+| 2026-12-05 | v1.8 | `AE-FOLLOWUP-03` 第一阶段落地：内置无窗口离屏自渲染与自审计引擎（`OffscreenRendererHub` + `OffscreenRendererApp` + 双路路由 + 内存 `LogicalState` 同步 + 聊天流预览同步）。 |
