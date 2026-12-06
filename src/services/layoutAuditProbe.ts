@@ -1,13 +1,19 @@
 /**
- * PI-AVW-02 · L2 渲染布局与样式体检探针（LayoutAuditReportV1）
+ * PI-AVW-02 / 契约二 · L2 渲染布局与样式体检探针（LayoutAuditReportV1）
  *
  * 承接 A-SYS-I-P-01 §3.9（BR-SYS-DATA-009）与 A-AG-M-T-01（TERM-AG-025）：
- * 基于真实渲染 DOM 几何与计算样式采集页数、横向溢出、纵向截断、断链图片、
- * PPTX 元素越界/重叠与计算样式采样，纯只读、零副作用，纯文本模型亦可用。
+ * 基于统一分页几何真源（`pageGeometry.ts`）与真实渲染 DOM 计算样式，纯只读采集：
+ * - 与编辑器 / `docx_inspect` 一致的真实 `pageCount` 与块级页码归属；
+ * - 全篇客观版式缺陷：横向溢出、纵向截断、空封面/空标题、异常紧凑行高（<1.2x）、
+ *   字体回退（含默认宋体兜底栈检测）、多页孤行、断链图片、PPTX 越界/重叠；
+ * - 按语义角色分层的代表性计算样式采样（穿透行内 `<span>` 真实生效的 `span.format` 颜色/字号/字体）。
+ *
+ * 严格遵守契约二：本探针只吐客观事实与覆盖元数据，不替上层状态机做通过裁决。
  */
 
 import { edStore } from "../store/edStore";
 import { tabsStore } from "../store/tabsStore";
+import { resolveDocumentPageGeometry, type PaginationSource } from "./pageGeometry";
 
 export type LayoutAuditIssueKind =
   | "horizontal_overflow"
@@ -15,6 +21,9 @@ export type LayoutAuditIssueKind =
   | "orphan_line"
   | "broken_image"
   | "font_fallback"
+  | "empty_cover_slot"
+  | "empty_heading"
+  | "cramped_line_height"
   | "pptx_overlap"
   | "pptx_out_of_bounds";
 
@@ -28,16 +37,22 @@ export interface LayoutAuditIssue {
 
 export interface ComputedStyleSample {
   selector: string;
+  role?: string;
+  pageIndex?: number;
   fontFamily: string;
   fontSize: string;
   lineHeight: string;
   color: string;
+  blockColor?: string;
 }
 
 export interface LayoutAuditReportV1 {
   targetPath: string | null;
   format: string;
   pageCount: number;
+  paginationSource: PaginationSource;
+  scannedBlockCount: number;
+  degradedReasons: string[];
   totalIssues: number;
   issuesTruncated: boolean;
   issues: LayoutAuditIssue[];
@@ -45,7 +60,8 @@ export interface LayoutAuditReportV1 {
 }
 
 const MAX_ISSUES = 40;
-const MAX_STYLE_SAMPLES = 8;
+const MAX_STYLE_SAMPLES = 24;
+const LEGACY_SONGTI_FONT_RE = /^(?:宋体|SimSun|Songti SC|STSong|NSimSun)$/i;
 
 function inferFormat(path: string | null): string {
   if (!path) return "unknown";
@@ -77,6 +93,52 @@ function rectsOverlap(a: DOMRect, b: DOMRect): boolean {
 function normalizeAuditPath(path: string | null | undefined): string {
   if (!path) return "";
   return path.trim().replace(/\\/g, "/").replace(/^(?:\.\/|\/)+/, "");
+}
+
+function parsePx(value: string | null | undefined): number {
+  if (!value) return 0;
+  const match = /^([0-9]+(?:\.[0-9]+)?)px$/i.exec(value.trim());
+  return match ? Number(match[1]) : 0;
+}
+
+/**
+ * 穿透块级容器查找首个携带真实文本的行内元素（`<span>` / `<strong>` / `<em>` / `<a>`），
+ * 使 L2 采样与行高/字体检测能真实反映 TipTap `span.format`（`textStyle` Mark）生效样式。
+ */
+function findEffectiveInlineTextEl(block: Element): Element | null {
+  const inlineCandidates = block.querySelectorAll("span, strong, em, a, b, i, u");
+  for (const node of Array.from(inlineCandidates)) {
+    if ((node.textContent || "").trim().length > 0) {
+      return node;
+    }
+  }
+  return null;
+}
+
+function classifySampleRole(el: Element): string {
+  if (
+    el.classList.contains("ed-cover-page") ||
+    el.getAttribute("data-node-type") === "coverPage" ||
+    el.hasAttribute("data-cover-page")
+  ) {
+    return "cover";
+  }
+  const tag = el.tagName.toLowerCase();
+  if (/^h[1-6]$/.test(tag)) return "heading";
+  if (el.classList.contains("ed-callout") || el.getAttribute("data-node-type") === "callout") {
+    return "callout";
+  }
+  if (tag === "table" || el.closest("table")) return "table";
+  if (tag === "pre") return "code";
+  return "paragraph";
+}
+
+function isCoverElement(el: Element): boolean {
+  return (
+    el.classList.contains("ed-cover-page") ||
+    el.getAttribute("data-node-type") === "coverPage" ||
+    el.hasAttribute("data-cover-page")
+  );
 }
 
 /**
@@ -154,6 +216,9 @@ export function runLayoutAudit(options?: {
       targetPath,
       format,
       pageCount: 0,
+      paginationSource: "virtual_page_slice",
+      scannedBlockCount: 0,
+      degradedReasons: ["NO_RENDER_ROOT"],
       totalIssues: 0,
       issuesTruncated: false,
       issues: [],
@@ -161,46 +226,113 @@ export function runLayoutAudit(options?: {
     };
   }
 
-  const pageNodes = Array.from(
-    root.querySelectorAll("[data-page-index], .doc-page, .pptx-slide-canvas, .docx-page"),
-  );
-  const containers: Element[] =
-    pageNodes.length > 0
-      ? pageNodes
-      : root instanceof Element
-        ? [root]
-        : [];
-  const pageCount = Math.max(pageNodes.length, containers.length > 0 ? 1 : 0);
+  const geom = resolveDocumentPageGeometry({
+    relPath: targetPath,
+    root,
+    preferDomOnly: Boolean(options?.root),
+  });
+  const pageCount = Math.max(geom.pageCount, root instanceof Element ? 1 : 0);
 
   const [startPage, endPage] =
     Array.isArray(options?.pageRange) && options.pageRange.length === 2
-      ? [Math.max(1, Number(options.pageRange[0]) || 1), Math.max(1, Number(options.pageRange[1]) || pageCount)]
+      ? [
+          Math.max(1, Number(options.pageRange[0]) || 1),
+          Math.max(1, Number(options.pageRange[1]) || pageCount),
+        ]
       : [1, Math.max(1, pageCount)];
 
   const allIssues: LayoutAuditIssue[] = [];
-  const styleSamples: ComputedStyleSample[] = [];
-  const getStyle = typeof window !== "undefined" && typeof window.getComputedStyle === "function"
-    ? window.getComputedStyle.bind(window)
-    : null;
+  const getStyle =
+    typeof window !== "undefined" && typeof window.getComputedStyle === "function"
+      ? window.getComputedStyle.bind(window)
+      : null;
+
+  const dedicatedContainers = geom.slices
+    .map((s) => s.element)
+    .filter((el): el is Element => Boolean(el));
+  const containers: Element[] =
+    dedicatedContainers.length > 0
+      ? dedicatedContainers
+      : root instanceof Element
+        ? [root]
+        : [];
+
+  const rootRect = root instanceof Element ? root.getBoundingClientRect() : null;
+  const resolvePageForElement = (el: Element, containerPageIndex: number): number => {
+    if (dedicatedContainers.length > 0) return containerPageIndex;
+    const ownId = el.getAttribute("data-block-id")?.trim();
+    if (ownId && geom.blockPageMap.has(ownId)) {
+      return geom.blockPageMap.get(ownId)!;
+    }
+    const ancestorBlock = el.closest("[data-block-id]");
+    const ancestorId = ancestorBlock?.getAttribute("data-block-id")?.trim();
+    if (ancestorId && geom.blockPageMap.has(ancestorId)) {
+      return geom.blockPageMap.get(ancestorId)!;
+    }
+    if (rootRect && rootRect.height > 0 && geom.slices.length > 1) {
+      const r = el.getBoundingClientRect();
+      const relTop = Math.max(0, r.top - rootRect.top);
+      for (let i = geom.slices.length - 1; i >= 0; i -= 1) {
+        if (relTop >= geom.slices[i].topOffsetPx - 4) {
+          return geom.slices[i].pageIndex;
+        }
+      }
+    }
+    return containerPageIndex;
+  };
+
+  let scannedBlockCount = 0;
+  const seenFontFallbackKeys = new Set<string>();
+  const sampleBuckets: Record<string, ComputedStyleSample[]> = {
+    cover: [],
+    heading: [],
+    callout: [],
+    paragraph: [],
+    table: [],
+    code: [],
+  };
+  const blocksByPage = new Map<number, Element[]>();
 
   containers.forEach((container, containerIdx) => {
-    const pageIndex = containerIdx + 1;
-    if (pageIndex < startPage || pageIndex > endPage) return;
+    const containerPageIndex = containerIdx + 1;
+    if (dedicatedContainers.length > 0 && (containerPageIndex < startPage || containerPageIndex > endPage)) {
+      return;
+    }
 
     const containerRect = container.getBoundingClientRect();
 
-    // 1. 检查横向溢出（表格 / 代码块 / 公式 / 块级元素）
+    // 1. 全量扫描块级候选节点（检测与采样彻底解耦）
     const blockCandidates = container.querySelectorAll(
-      "table, pre, [data-block-id], .katex-display, .ed-callout",
+      "h1, h2, h3, h4, h5, h6, p, table, pre, [data-block-id], .katex-display, .ed-callout, .ed-cover-page, [data-node-type='coverPage']",
     );
+    const seenEls = new Set<Element>();
+
     blockCandidates.forEach((el, idx) => {
+      if (seenEls.has(el)) return;
+      seenEls.add(el);
+
+      const pageIndex = resolvePageForElement(el, containerPageIndex);
+      if (pageIndex < startPage || pageIndex > endPage) return;
+
+      scannedBlockCount += 1;
       const htmlEl = el as HTMLElement;
+      const elementId = resolveElementId(el, idx);
+      const tag = el.tagName.toLowerCase();
+      const text = (el.textContent || "").trim();
+
+      if (text.length > 0 && (/^h[1-6]$/.test(tag) || tag === "p" || el.hasAttribute("data-block-id"))) {
+        const list = blocksByPage.get(pageIndex) ?? [];
+        list.push(el);
+        blocksByPage.set(pageIndex, list);
+      }
+
+      // 1a. 横向溢出检测
       const overflowPx = Math.round((htmlEl.scrollWidth || 0) - (htmlEl.clientWidth || 0));
       if (htmlEl.clientWidth > 0 && overflowPx > 2) {
         allIssues.push({
           kind: "horizontal_overflow",
           pageIndex,
-          elementId: resolveElementId(el, idx),
+          elementId,
           severity: overflowPx > 16 ? "error" : "warning",
           metrics: {
             overflowPx,
@@ -209,35 +341,132 @@ export function runLayoutAudit(options?: {
           },
         });
       }
-      if (styleSamples.length < MAX_STYLE_SAMPLES && getStyle) {
-        const cs = getStyle(el);
-        styleSamples.push({
-          selector: resolveElementId(el, idx),
-          fontFamily: cs.fontFamily || "",
-          fontSize: cs.fontSize || "",
-          lineHeight: cs.lineHeight || "",
-          color: cs.color || "",
-        });
-        // 字体回退检测（document.fonts.check 可用时）
-        const primaryFont = (cs.fontFamily || "").split(",")[0]?.trim().replace(/^["']|["']$/g, "");
-        if (
-          primaryFont &&
-          !/^(sans-serif|serif|monospace|system-ui|-apple-system)$/i.test(primaryFont) &&
-          typeof document !== "undefined" &&
-          document.fonts &&
-          typeof document.fonts.check === "function" &&
-          !document.fonts.check(`12px "${primaryFont}"`)
-        ) {
+
+      // 1b. 空封面标题槽位检测
+      if (isCoverElement(el)) {
+        const titleSlot = el.querySelector("h1, [data-cover-field='title'], .ed-cover-title");
+        const titleText = (titleSlot?.textContent || "").trim();
+        if (!titleSlot || titleText.length === 0) {
           allIssues.push({
-            kind: "font_fallback",
+            kind: "empty_cover_slot",
             pageIndex,
-            elementId: resolveElementId(el, idx),
-            severity: "warning",
-            metrics: { requestedFont: primaryFont },
+            elementId,
+            severity: "error",
+            metrics: { slot: "title", hasTitleNode: titleSlot ? 1 : 0 },
           });
         }
       }
-      // 纵向截断检测（overflow hidden/clip 且内容高度超容器）
+
+      // 1c. 空标题检测（排除含图片/SVG 的装饰性标题）
+      if (/^h[1-6]$/.test(tag) && text.length === 0 && !el.querySelector("img, svg")) {
+        allIssues.push({
+          kind: "empty_heading",
+          pageIndex,
+          elementId,
+          severity: "warning",
+          metrics: { tag },
+        });
+      }
+
+      // 1d. 计算样式、行内 <span> 穿透、紧凑行高与全篇字体回退检测
+      if (getStyle) {
+        const blockCs = getStyle(el);
+        const inlineEl = text.length > 0 ? findEffectiveInlineTextEl(el) : null;
+        const effectiveCs = inlineEl ? getStyle(inlineEl) : blockCs;
+
+        const effectiveFontFamily = effectiveCs.fontFamily || blockCs.fontFamily || "";
+        const effectiveFontSize = effectiveCs.fontSize || blockCs.fontSize || "";
+        const effectiveLineHeight = blockCs.lineHeight || effectiveCs.lineHeight || "";
+        const effectiveColor = effectiveCs.color || blockCs.color || "";
+        const blockColor = blockCs.color || "";
+
+        // 紧凑行高检测（如 Callout 15.83px / 14.67px = 1.08x）
+        if (text.length > 0 && (tag === "p" || /^h[1-6]$/.test(tag) || el.classList.contains("ed-callout"))) {
+          const fontSizePx = parsePx(effectiveFontSize);
+          const lineHeightPx = parsePx(effectiveLineHeight);
+          if (fontSizePx >= 9 && lineHeightPx > 0) {
+            const ratio = Number((lineHeightPx / fontSizePx).toFixed(2));
+            if (ratio < 1.2) {
+              allIssues.push({
+                kind: "cramped_line_height",
+                pageIndex,
+                elementId,
+                severity: ratio < 1.12 ? "error" : "warning",
+                metrics: { fontSizePx, lineHeightPx, ratio },
+              });
+            }
+          }
+        }
+
+        // 全篇字体回退检测（不再绑定在前 8 个采样名额内！）
+        const primaryFont = effectiveFontFamily
+          .split(",")[0]
+          ?.trim()
+          .replace(/^["']|["']$/g, "");
+        if (primaryFont) {
+          const isGeneric = /^(sans-serif|serif|monospace|system-ui|-apple-system)$/i.test(primaryFont);
+          const fontCheckFailed =
+            !isGeneric &&
+            typeof document !== "undefined" &&
+            document.fonts &&
+            typeof document.fonts.check === "function" &&
+            !document.fonts.check(`12px "${primaryFont}"`);
+          const isLegacySongtiFallback =
+            format === "docx" &&
+            text.length > 0 &&
+            LEGACY_SONGTI_FONT_RE.test(primaryFont) &&
+            /serif/i.test(effectiveFontFamily);
+
+          if (fontCheckFailed) {
+            const key = `missing:${pageIndex}:${primaryFont}`;
+            if (!seenFontFallbackKeys.has(key)) {
+              seenFontFallbackKeys.add(key);
+              allIssues.push({
+                kind: "font_fallback",
+                pageIndex,
+                elementId,
+                severity: "warning",
+                metrics: { requestedFont: primaryFont, reason: "font_not_loaded" },
+              });
+            }
+          } else if (isLegacySongtiFallback) {
+            const key = `songti:${pageIndex}:${classifySampleRole(el)}`;
+            if (!seenFontFallbackKeys.has(key)) {
+              seenFontFallbackKeys.add(key);
+              allIssues.push({
+                kind: "font_fallback",
+                pageIndex,
+                elementId,
+                severity: "warning",
+                metrics: {
+                  requestedFont: primaryFont,
+                  fontFamily: effectiveFontFamily,
+                  reason: "default_songti_fallback",
+                },
+              });
+            }
+          }
+        }
+
+        // 分层代表性采样（按语义角色分桶，不因开头封面或表格耗尽名额）
+        const role = classifySampleRole(el);
+        const bucket = sampleBuckets[role] ?? sampleBuckets.paragraph;
+        const roleCap = role === "heading" ? 6 : role === "paragraph" ? 6 : role === "callout" ? 4 : 3;
+        if (bucket.length < roleCap) {
+          bucket.push({
+            selector: elementId,
+            role,
+            pageIndex,
+            fontFamily: effectiveFontFamily,
+            fontSize: effectiveFontSize,
+            lineHeight: effectiveLineHeight,
+            color: effectiveColor,
+            ...(blockColor && blockColor !== effectiveColor ? { blockColor } : {}),
+          });
+        }
+      }
+
+      // 1e. 纵向截断检测（overflow hidden/clip 且内容高度超容器）
       const clipPx = Math.round((htmlEl.scrollHeight || 0) - (htmlEl.clientHeight || 0));
       if (htmlEl.clientHeight > 0 && clipPx > 2) {
         const oy = getStyle ? getStyle(el).overflowY : htmlEl.style?.overflowY;
@@ -245,7 +474,7 @@ export function runLayoutAudit(options?: {
           allIssues.push({
             kind: "vertical_clip",
             pageIndex,
-            elementId: resolveElementId(el, idx),
+            elementId,
             severity: clipPx > 16 ? "error" : "warning",
             metrics: { clipPx, scrollHeight: htmlEl.scrollHeight, clientHeight: htmlEl.clientHeight },
           });
@@ -253,29 +482,11 @@ export function runLayoutAudit(options?: {
       }
     });
 
-    // 多页分页孤行检测（页尾仅剩标题或极短孤行）
-    if (pageNodes.length > 1 && pageIndex < pageCount) {
-      const blocks = Array.from(container.querySelectorAll("h1, h2, h3, h4, p, [data-block-id]"))
-        .filter((b) => (b.textContent || "").trim().length > 0);
-      const lastBlock = blocks[blocks.length - 1];
-      if (lastBlock) {
-        const tag = lastBlock.tagName.toLowerCase();
-        const textLen = (lastBlock.textContent || "").trim().length;
-        if (/^h[1-4]$/.test(tag) || (tag === "p" && textLen > 0 && textLen <= 18)) {
-          allIssues.push({
-            kind: "orphan_line",
-            pageIndex,
-            elementId: resolveElementId(lastBlock, blocks.length - 1),
-            severity: "warning",
-            metrics: { tag, textLen },
-          });
-        }
-      }
-    }
-
     // 2. 检查断链图片
     container.querySelectorAll("img").forEach((img, idx) => {
       const htmlImg = img as HTMLImageElement;
+      const pageIndex = resolvePageForElement(img, containerPageIndex);
+      if (pageIndex < startPage || pageIndex > endPage) return;
       if (htmlImg.complete && htmlImg.naturalWidth === 0) {
         allIssues.push({
           kind: "broken_image",
@@ -302,7 +513,7 @@ export function runLayoutAudit(options?: {
         if (outRight > 2 || outBottom > 2 || outLeft > 2 || outTop > 2) {
           allIssues.push({
             kind: "pptx_out_of_bounds",
-            pageIndex,
+            pageIndex: containerPageIndex,
             elementId: item.id,
             severity: "error",
             metrics: { outLeft, outTop, outRight, outBottom },
@@ -314,7 +525,7 @@ export function runLayoutAudit(options?: {
           if (rectsOverlap(rects[i].rect, rects[j].rect)) {
             allIssues.push({
               kind: "pptx_overlap",
-              pageIndex,
+              pageIndex: containerPageIndex,
               elementId: `${rects[i].id}<->${rects[j].id}`,
               severity: "warning",
               metrics: { pair: `${rects[i].id},${rects[j].id}` },
@@ -325,10 +536,44 @@ export function runLayoutAudit(options?: {
     }
   });
 
+  // 4. 多页分页孤行检测（兼容独立分页容器与 PaginationExtension 真实分页）
+  if (pageCount > 1) {
+    for (let p = startPage; p < Math.min(endPage + 1, pageCount); p += 1) {
+      const pageBlocks = blocksByPage.get(p);
+      if (!pageBlocks || pageBlocks.length === 0) continue;
+      const lastBlock = pageBlocks[pageBlocks.length - 1];
+      if (!lastBlock || isCoverElement(lastBlock)) continue;
+      const tag = lastBlock.tagName.toLowerCase();
+      const textLen = (lastBlock.textContent || "").trim().length;
+      if (/^h[1-4]$/.test(tag) || (tag === "p" && textLen > 0 && textLen <= 18)) {
+        allIssues.push({
+          kind: "orphan_line",
+          pageIndex: p,
+          elementId: resolveElementId(lastBlock, pageBlocks.length - 1),
+          severity: "warning",
+          metrics: { tag, textLen },
+        });
+      }
+    }
+  }
+
+  // 合并分层采样结果（按高信息量角色顺序拼装至 MAX_STYLE_SAMPLES）
+  const styleSamples: ComputedStyleSample[] = [
+    ...sampleBuckets.cover,
+    ...sampleBuckets.heading,
+    ...sampleBuckets.callout,
+    ...sampleBuckets.paragraph,
+    ...sampleBuckets.table,
+    ...sampleBuckets.code,
+  ].slice(0, MAX_STYLE_SAMPLES);
+
   return {
     targetPath,
     format,
     pageCount,
+    paginationSource: geom.paginationSource,
+    scannedBlockCount,
+    degradedReasons: geom.degradedReasons,
     totalIssues: allIssues.length,
     issuesTruncated: allIssues.length > MAX_ISSUES,
     issues: allIssues.slice(0, MAX_ISSUES),

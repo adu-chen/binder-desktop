@@ -1210,6 +1210,69 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 c.name.as_str(),
                 "propose_edit" | "docx_edit" | "html_edit" | "propose_workbook_ops"
             )
+        {
+            // 契约二脏态重置铁律：自检通过后若文档再被修改，必须失效旧 CheckPassed 并提示复检。
+            if ag::visual_self_check::invalidate_on_document_mutation(
+                &mut self.st.visual_self_check,
+            ) {
+                let patch_invalidated = |msg: &mut serde_json::Value| {
+                    if msg.get("role").and_then(|v| v.as_str()) != Some("tool")
+                        || msg.get("tool_call_id").and_then(|v| v.as_str()) != Some(c.id.as_str())
+                    {
+                        return;
+                    }
+                    let Some(content_str) = msg.get("content").and_then(|v| v.as_str()) else {
+                        return;
+                    };
+                    let Ok(mut wrapper) = serde_json::from_str::<serde_json::Value>(content_str)
+                    else {
+                        return;
+                    };
+                    let note = "文档已发生新修改，此前版式自检结论已失效；若需宣称新版式验收通过，必须重新执行 ui_audit_layout / ui_capture_visual 复检。";
+                    let mut touched = false;
+                    if let Some(obj) = wrapper.as_object_mut() {
+                        if let Some(res_obj) = obj.get_mut("result").and_then(|v| v.as_object_mut())
+                        {
+                            res_obj.insert(
+                                "visual_self_check_invalidated".to_string(),
+                                serde_json::json!(true),
+                            );
+                            res_obj.insert(
+                                "visual_self_check_note".to_string(),
+                                serde_json::json!(note),
+                            );
+                            touched = true;
+                        } else {
+                            obj.insert(
+                                "visual_self_check_invalidated".to_string(),
+                                serde_json::json!(true),
+                            );
+                            obj.insert(
+                                "visual_self_check_note".to_string(),
+                                serde_json::json!(note),
+                            );
+                            touched = true;
+                        }
+                    }
+                    if touched {
+                        if let Ok(serialized) = serde_json::to_string(&wrapper) {
+                            msg["content"] = serde_json::Value::String(serialized);
+                        }
+                    }
+                };
+                if let Some(last_msg) = self.st.messages.last_mut() {
+                    patch_invalidated(last_msg);
+                }
+                if let Some(last_cont) = self.st.continuation_messages.last_mut() {
+                    patch_invalidated(last_cont);
+                }
+            }
+        }
+        if exec.success
+            && matches!(
+                c.name.as_str(),
+                "propose_edit" | "docx_edit" | "html_edit" | "propose_workbook_ops"
+            )
             && self.ctx.on_context_request.is_some()
         {
             let _ = refresh_tool_context(

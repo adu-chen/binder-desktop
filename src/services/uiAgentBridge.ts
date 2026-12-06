@@ -344,7 +344,7 @@ export async function executeUiBridgeRequest(
       }
 
       try {
-        const captured = await captureVisualTarget({ targetKind, pageIndex, blockId });
+        const captured = await captureVisualTarget({ targetKind, pageIndex, blockId, relPath });
         cacheVisualCapturePreview(req.callId, captured);
         return {
           callId: req.callId,

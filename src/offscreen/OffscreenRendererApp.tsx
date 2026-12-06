@@ -292,6 +292,7 @@ export interface OffscreenExecutorDeps {
     targetKind: VisualCaptureTargetKind;
     pageIndex?: number;
     blockId?: string | null;
+    relPath?: string | null;
     root?: ParentNode | null;
   }) => Promise<VisualCaptureResultV1>;
   waitReady?: (container: HTMLElement) => Promise<void>;
@@ -410,6 +411,7 @@ export async function executeOffscreenRenderRequest(
       targetKind,
       pageIndex,
       blockId,
+      relPath,
       root: paperEl,
     });
     return {

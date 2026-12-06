@@ -77,6 +77,8 @@ pub struct VisualSelfCheckContext {
     pub vision_enabled: bool,
     pub visual_captures_used: u8,
     pub max_visual_captures: u8,
+    /// 契约二脏态重置标记：自检通过后若文档再次被修改，则置 true，强制复检后方可再宣称通过。
+    pub needs_recheck_after_edit: bool,
 }
 
 impl VisualSelfCheckContext {
@@ -88,8 +90,51 @@ impl VisualSelfCheckContext {
             vision_enabled,
             visual_captures_used: 0,
             max_visual_captures: 3,
+            needs_recheck_after_edit: false,
         }
     }
+}
+
+/// 契约二脏态重置铁律：若在自检后又执行了新的文档编辑（`docx_edit` / `html_edit` / `propose_edit`），
+/// 必须将此前 `CheckPassed`（或进行中的自检态）标记为失效并复位至 `Idle`，严禁带着旧绿灯结束回合。
+/// `CheckBudgetExhausted` 与 `Cancelled` 永久锁存，不受此函数解锁。
+pub fn invalidate_on_document_mutation(ctx: &mut VisualSelfCheckContext) -> bool {
+    if !matches!(
+        ctx.state,
+        VisualSelfCheckState::CheckPassed
+            | VisualSelfCheckState::AuditingLayout
+            | VisualSelfCheckState::CapturingVisual
+    ) {
+        return false;
+    }
+    let from_state = ctx.state;
+    ctx.state = VisualSelfCheckState::Idle;
+    ctx.needs_recheck_after_edit = true;
+    if super::dev_log::track_a_enabled() {
+        super::dev_log::emit(
+            "AG_VISUAL",
+            "INFO",
+            None,
+            None,
+            None,
+            "visual.self_check_transition",
+            &format!(
+                "{from_state:?}->Idle invalidated_by_edit=true round={}/{} vision={}",
+                ctx.self_check_round, ctx.max_self_check_rounds, ctx.vision_enabled
+            ),
+            None,
+            Some(serde_json::json!({
+                "fromState": format!("{from_state:?}"),
+                "toState": "Idle",
+                "invalidatedByEdit": true,
+                "needsRecheckAfterEdit": true,
+                "visualSelfCheckRound": ctx.self_check_round,
+                "maxRounds": ctx.max_self_check_rounds,
+                "visionEnabled": ctx.vision_enabled,
+            })),
+        );
+    }
+    true
 }
 
 /**
@@ -186,6 +231,9 @@ pub fn transition(
 
     let from_state = ctx.state;
     ctx.state = next;
+    if next == VisualSelfCheckState::CheckPassed {
+        ctx.needs_recheck_after_edit = false;
+    }
     if super::dev_log::track_a_enabled() {
         super::dev_log::emit(
             "AG_VISUAL",
@@ -311,5 +359,34 @@ mod tests {
         let late_err = transition(&mut ctx, VisualSelfCheckEvent::UiBridgeSingleStepResponded)
             .unwrap_err();
         assert_eq!(late_err.code, "SM_AG_05_TERMINAL_LOCKED");
+    }
+
+    // covers: BR-AG-STATE-006
+    #[test]
+    fn invalidate_on_document_mutation_clears_check_passed_and_requires_recheck() {
+        let mut ctx = VisualSelfCheckContext::new(true);
+        transition(&mut ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap();
+        transition(&mut ctx, VisualSelfCheckEvent::UiBridgeLayoutAuditResponded).unwrap();
+        transition(&mut ctx, VisualSelfCheckEvent::LayoutClean).unwrap();
+        assert_eq!(ctx.state, VisualSelfCheckState::CheckPassed);
+        assert!(!ctx.needs_recheck_after_edit);
+
+        // 契约二：自检通过后再次编辑文档，必须失效旧 CheckPassed 并复位至 Idle
+        assert!(invalidate_on_document_mutation(&mut ctx));
+        assert_eq!(ctx.state, VisualSelfCheckState::Idle);
+        assert!(ctx.needs_recheck_after_edit);
+
+        // 重新复检通过后清除 needs_recheck_after_edit
+        transition(&mut ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap();
+        transition(&mut ctx, VisualSelfCheckEvent::UiBridgeLayoutAuditResponded).unwrap();
+        transition(&mut ctx, VisualSelfCheckEvent::LayoutClean).unwrap();
+        assert_eq!(ctx.state, VisualSelfCheckState::CheckPassed);
+        assert!(!ctx.needs_recheck_after_edit);
+
+        // 永久终态 Cancelled 不得被文档变更解锁
+        let mut cancelled = VisualSelfCheckContext::new(true);
+        transition(&mut cancelled, VisualSelfCheckEvent::TurnCancelled).unwrap();
+        assert!(!invalidate_on_document_mutation(&mut cancelled));
+        assert_eq!(cancelled.state, VisualSelfCheckState::Cancelled);
     }
 }

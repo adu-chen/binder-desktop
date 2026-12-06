@@ -55,6 +55,7 @@ const workspaceServiceMock = vi.hoisted(() => ({ flushEditorStateBeforeExit: vi.
 const edLocateMock = vi.hoisted(() => ({
   triggerActiveSave: vi.fn(),
   getActiveEditorBinding: vi.fn(),
+  getActiveEditor: vi.fn(() => null),
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: tauriMock.invoke }));
@@ -81,6 +82,8 @@ beforeEach(() => {
   workspaceServiceMock.flushEditorStateBeforeExit.mockResolvedValue(undefined);
   edLocateMock.triggerActiveSave.mockReset();
   edLocateMock.getActiveEditorBinding.mockReset();
+  edLocateMock.getActiveEditor.mockReset();
+  edLocateMock.getActiveEditor.mockReturnValue(null);
   closeStore.reset();
   deStore.reset();
   edStore.reset();
@@ -1035,6 +1038,123 @@ describe("OffscreenRendererApp 无窗口自渲染与自审计（AE-FOLLOWUP-03�
     });
     expect(miss.ok).toBe(true);
     expect(miss.payload).toEqual({ hasInMemoryContent: false });
+  });
+});
+
+// covers: BR-SYS-DATA-009, BR-SYS-VERIFY-002, BR-AG-DATA-017
+describe("契约二：具身 L2 客观事实采集与 L3 单页裁剪闭环（F2/F3）", () => {
+  it("F2: 正确识别 coverPage + pageBreakBefore 多页分页，检出空封面、紧凑行高与默认宋体回退，并穿透行内 span 主色", () => {
+    const root = document.createElement("div");
+    root.className = "ProseMirror";
+    root.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 619, bottom: 1773, width: 619, height: 1773 } as DOMRect);
+
+    // 第 1 页：空标题封面
+    const cover = document.createElement("div");
+    cover.className = "ed-cover-page";
+    cover.setAttribute("data-block-id", "b_x_5C4FE02C");
+    cover.innerHTML = `<h1 class="ed-cover-title">   </h1><p>副标题</p>`;
+    cover.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 619, bottom: 820, width: 619, height: 820 } as DOMRect);
+    root.appendChild(cover);
+
+    // 第 2 页：带 pageBreakBefore 的主标题（行内 span 设置主色 #0F4761）
+    const h1 = document.createElement("h1");
+    h1.setAttribute("data-block-id", "block_dc9c696a");
+    h1.setAttribute("data-page-break", "before");
+    h1.style.color = "rgb(31, 35, 40)";
+    h1.style.fontFamily = '"宋体", "Songti SC", STSong, SimSun, serif';
+    h1.style.fontSize = "20px";
+    h1.style.lineHeight = "28px";
+    const span = document.createElement("span");
+    span.style.color = "rgb(15, 71, 97)";
+    span.style.fontFamily = '"宋体", "Songti SC", STSong, SimSun, serif';
+    span.style.fontSize = "20px";
+    span.textContent = "一、核心结论";
+    h1.appendChild(span);
+    h1.getBoundingClientRect = () =>
+      ({ left: 0, top: 900, right: 619, bottom: 940, width: 619, height: 40 } as DOMRect);
+    root.appendChild(h1);
+
+    // 紧随其后放 10 个普通段落验证不会被前 8 节点截断，再放 Callout 紧凑行高（1.08x）
+    for (let i = 0; i < 10; i += 1) {
+      const p = document.createElement("p");
+      p.setAttribute("data-block-id", `b_para_${i}`);
+      p.style.fontSize = "14px";
+      p.style.lineHeight = "21px";
+      p.textContent = `正文段落 ${i}`;
+      root.appendChild(p);
+    }
+
+    const callout = document.createElement("p");
+    callout.className = "ed-callout";
+    callout.setAttribute("data-block-id", "b_callout_tight");
+    callout.style.fontSize = "14.67px";
+    callout.style.lineHeight = "15.83px";
+    callout.style.fontFamily = '"宋体", "Songti SC", STSong, SimSun, serif';
+    callout.textContent = "Callout 紧凑行高测试段落";
+    callout.getBoundingClientRect = () =>
+      ({ left: 0, top: 1200, right: 619, bottom: 1240, width: 619, height: 40 } as DOMRect);
+    root.appendChild(callout);
+
+    document.body.appendChild(root);
+    try {
+      const report = runLayoutAudit({ relPath: "Q3 业务复盘汇报.docx", root });
+      // 1. 页数必须为 2（coverPage 第 1 页 + pageBreakBefore 第 2 页）
+      expect(report.pageCount).toBe(2);
+      expect(report.totalIssues).toBeGreaterThan(0);
+
+      // 2. 检出空封面标题槽位、Callout 紧凑行高（~1.08x）与默认宋体回退
+      const kinds = new Set(report.issues.map((i) => i.kind));
+      expect(kinds.has("empty_cover_slot")).toBe(true);
+      expect(kinds.has("cramped_line_height")).toBe(true);
+      expect(kinds.has("font_fallback")).toBe(true);
+
+      const tightIssue = report.issues.find((i) => i.kind === "cramped_line_height");
+      expect(tightIssue?.pageIndex).toBe(2);
+      expect(tightIssue?.severity).toBe("error");
+
+      // 3. 分层采样包含第 2 页主标题，且穿透行内 <span> 拿到 #0F4761（rgb(15, 71, 97)）
+      const headingSample = report.computedStylesSample.find(
+        (s) => s.selector === "block_dc9c696a",
+      );
+      expect(headingSample).toBeDefined();
+      expect(headingSample?.color).toBe("rgb(15, 71, 97)");
+      expect(headingSample?.blockColor).toBe("rgb(31, 35, 40)");
+    } finally {
+      root.remove();
+    }
+  });
+
+  it("F3: 连续流 619x1773 请求 page_index=1 时严格按单页 A4 比例裁剪，不再输出 1:2.86 跨页长图", async () => {
+    const paper = document.createElement("div");
+    paper.className = "editor-paper";
+    const pm = document.createElement("div");
+    pm.className = "ProseMirror";
+    pm.getBoundingClientRect = () =>
+      ({ left: 348, top: 99, right: 967, bottom: 1872, width: 619, height: 1773 } as DOMRect);
+    const canvas = document.createElement("canvas");
+    canvas.width = 619;
+    canvas.height = 875;
+    vi.spyOn(canvas, "toDataURL").mockReturnValue("data:image/png;base64,iVBORw0KGgo=");
+    pm.appendChild(canvas);
+    paper.appendChild(pm);
+    document.body.appendChild(paper);
+
+    try {
+      const res = await captureVisualTarget({
+        targetKind: "page",
+        pageIndex: 1,
+        relPath: "Q3 业务复盘汇报.docx",
+        root: paper,
+      });
+      expect(res.cropRect.width).toBe(619);
+      // 619 * 1.41436 ≈ 875，严格处于 A4 单页比例区间，绝不等于全高 1773
+      expect(res.cropRect.height).toBeLessThanOrEqual(900);
+      expect(res.cropRect.height).toBeGreaterThanOrEqual(800);
+    } finally {
+      paper.remove();
+    }
   });
 });
 }

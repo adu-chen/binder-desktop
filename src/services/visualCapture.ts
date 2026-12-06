@@ -7,6 +7,11 @@
  * 严格守住单图 ≤ 4 MiB 上限。
  */
 
+import {
+  computeSinglePageHeightPx,
+  resolveDocumentPageGeometry,
+} from "./pageGeometry";
+
 export type VisualCaptureTargetKind =
   | "page"
   | "slide"
@@ -325,6 +330,7 @@ export async function captureVisualTarget(options?: {
   targetKind?: VisualCaptureTargetKind;
   pageIndex?: number;
   blockId?: string | null;
+  relPath?: string | null;
   root?: ParentNode | null;
 }): Promise<VisualCaptureResultV1> {
   const targetKind: VisualCaptureTargetKind = options?.targetKind ?? (options?.blockId ? "block" : "page");
@@ -344,15 +350,36 @@ export async function captureVisualTarget(options?: {
 
   const rect = el.getBoundingClientRect();
   const widthPx = Math.max(1, Math.min(1600, Math.round(rect.width || 800)));
-  // 连续流文档按 pageIndex 裁剪时采用单页标准高度（约 1123px），避免永远只截第 1 页顶部
-  const continuousPageOffsetY =
-    !isDedicatedPageNode && targetKind === "page" && typeof options?.pageIndex === "number" && options.pageIndex > 1
-      ? Math.max(0, Math.round((options.pageIndex - 1) * 1123))
-      : 0;
-  const heightPx =
-    continuousPageOffsetY > 0
-      ? Math.min(1300, Math.max(400, Math.round((rect.height || 1200) - continuousPageOffsetY)))
-      : Math.max(1, Math.min(2200, Math.round(rect.height || 600)));
+
+  // 契约二：单页视觉捕获统一消费 PageGeometry 真源，严格按单页纸张切片裁剪，
+  // 彻底杜绝连续流下 page_index=1 截出跨多页长条图（如 619x1773）。
+  let continuousPageOffsetY = 0;
+  let heightPx = Math.max(1, Math.min(2200, Math.round(rect.height || 600)));
+
+  if (!isDedicatedPageNode && targetKind === "page") {
+    const requestedPage = Math.max(1, Math.round(options?.pageIndex ?? 1));
+    const geom = resolveDocumentPageGeometry({
+      relPath: options?.relPath,
+      root: options?.root ?? el,
+      preferDomOnly: Boolean(options?.root),
+    });
+    const matchedSlice =
+      geom.slices[Math.min(Math.max(0, requestedPage - 1), Math.max(0, geom.slices.length - 1))];
+    const singlePageMaxH = computeSinglePageHeightPx(widthPx);
+    if (matchedSlice) {
+      continuousPageOffsetY = Math.max(0, matchedSlice.topOffsetPx);
+      // 单页高度绝不超过按当前宽计算的 A4 单页比例上限（约 1 : 1.414）
+      heightPx = Math.max(
+        1,
+        Math.min(singlePageMaxH, matchedSlice.heightPx),
+      );
+    } else {
+      continuousPageOffsetY = Math.max(0, Math.round((requestedPage - 1) * singlePageMaxH));
+      const remaining = Math.max(1, Math.round((rect.height || singlePageMaxH) - continuousPageOffsetY));
+      heightPx = Math.max(1, Math.min(singlePageMaxH, remaining));
+    }
+  }
+
   const cropRect: VisualCaptureRect = {
     x: Math.round(rect.left || 0),
     y: Math.round((rect.top || 0) + continuousPageOffsetY),

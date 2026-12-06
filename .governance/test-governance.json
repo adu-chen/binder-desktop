@@ -211,6 +211,7 @@
         "src/services/uiAgentBridge*",
         "src/services/uiSnapshot*",
         "src/services/layoutAuditProbe*",
+        "src/services/pageGeometry*",
         "src/services/visualCapture*",
         "src/offscreen/**",
         "src/services/uiCommandRegistry*",
