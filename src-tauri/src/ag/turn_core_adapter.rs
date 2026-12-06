@@ -150,7 +150,7 @@ impl<'s> LlmPort for AiGatewayLlmAdapter<'s> {
             let mut visible_chars = 0usize;
             let mut observed_usage: Option<CoreUsage> = None;
             let mut observed_retry_after_ms: Option<u64> = None;
-            let stream_fut = ent::gateway::stream_round_with_session_and_budget(
+            let stream_fut = ent::gateway::stream_round_with_options(
                 self.session_id.as_deref(),
                 &request.turn_id,
                 request.round_index,
@@ -159,6 +159,10 @@ impl<'s> LlmPort for AiGatewayLlmAdapter<'s> {
                 &messages_val,
                 &request.tools,
                 request.max_tokens,
+                ent::gateway::GatewayRoundOptions {
+                    purpose: request.internal_compaction.then_some("compaction"),
+                    disable_thinking: request.internal_compaction,
+                },
                 |chunk| {
                     if cancelled.load(Ordering::Acquire) {
                         return Err(IpcError::new("AG_TURN_CANCELLED", "回合已取消", false, false));

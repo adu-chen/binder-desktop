@@ -1314,6 +1314,7 @@ fn compute_prefix_hashes_and_sections(
     let mut history_chars = 0usize;
     let mut tail_chars = 0usize;
 
+    let mut in_continuation = false;
     for msg in messages {
         let role = msg.get("role").and_then(|v| v.as_str()).unwrap_or("");
         let layer = msg.get("layer").and_then(|v| v.as_str()).unwrap_or("");
@@ -1327,10 +1328,25 @@ fn compute_prefix_hashes_and_sections(
                     .unwrap_or_default()
             });
         let chars = content_str.chars().count();
+        let is_history = layer == context::LayerKind::History.as_str()
+            || content_str.contains("[DATA-ONLY session_history]");
+        // Wave 3 F3：一旦进入本回合实时续轮区（首个非 history 的 assistant/tool 消息之后），
+        // 后续尾追加的 `current_document` / `agent_context_facts` / `runtime_control_delta` 均属于动态尾部，
+        // 不会破坏既有稳定前缀，不得计入前缀哈希而误报 `cacheBreakSegment = current_doc`。
+        if !in_continuation && !is_history && (role == "assistant" || role == "tool") {
+            in_continuation = true;
+        }
+        if in_continuation || layer == "runtime_control_delta" || layer == "edit_resume_context" {
+            tail_chars += chars;
+            continue;
+        }
         if role == "system" {
             l0_buf.push_str(&content_str);
             l0_chars += chars;
-        } else if layer == context::LayerKind::RuntimeControl.as_str() {
+        } else if layer == context::LayerKind::RuntimeControl.as_str()
+            || content_str.starts_with("[AG RUNTIME CONTROL]")
+            || content_str.starts_with("[BINDER TURN OUTPUT PROTOCOL]")
+        {
             runtime_control_buf.push_str(&content_str);
             runtime_control_chars += chars;
         } else if layer == context::LayerKind::CurrentDocument.as_str()
@@ -1338,9 +1354,7 @@ fn compute_prefix_hashes_and_sections(
         {
             current_doc_buf.push_str(&content_str);
             current_doc_chars += chars;
-        } else if layer == context::LayerKind::History.as_str()
-            || content_str.contains("[DATA-ONLY session_history]")
-        {
+        } else if is_history {
             history_chars += chars;
         } else {
             tail_chars += chars;
@@ -2779,6 +2793,62 @@ mod tests {
         assert!(!m_round_3);
         assert!(changed_3);
         assert_eq!(seg_3, "l1");
+
+        // Wave 3 F3：建档 decision_resume 后，新建的 current_document 尾追加到续轮尾部（位于 assistant/tool 之后），
+        // 稳定前缀（L0 + L1 + runtime_control + 前缀区 current_doc）字节级保持一致，不得误报 cacheBreakSegment=current_doc。
+        let sid_resume = format!("obs-w3-resume-{}", uuid::Uuid::new_v4());
+        let seg1_msgs = vec![
+            serde_json::json!({"role": "system", "layer": "system", "content": "STATIC_L0_SYSTEM"}),
+            serde_json::json!({"role": "user", "layer": "runtime_control", "content": "[AG RUNTIME CONTROL]\nRC_V1"}),
+            serde_json::json!({"role": "user", "layer": "user", "content": "新建 Q3 业务复盘汇报.docx"}),
+            serde_json::json!({"role": "assistant", "content": null, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "plan_workspace_operation", "arguments": "{}"}}]}),
+            serde_json::json!({"role": "tool", "tool_call_id": "c1", "content": "ok"}),
+        ];
+        let mut seg2_msgs = seg1_msgs.clone();
+        seg2_msgs.push(serde_json::json!({
+            "role": "user",
+            "layer": "current_document",
+            "content": "[DATA-ONLY current_document]\nQ3 业务复盘汇报.docx 正文"
+        }));
+        seg2_msgs.push(serde_json::json!({
+            "role": "user",
+            "layer": "runtime_control_delta",
+            "content": "[RUNTIME CONTROL DELTA]\n编辑规则"
+        }));
+        let (h_seg1, sec_seg1, _, _, _) = compute_prefix_hashes_and_sections(&seg1_msgs, &tools_v1);
+        let (h_seg2, sec_seg2, _, _, _) = compute_prefix_hashes_and_sections(&seg2_msgs, &tools_v1);
+        assert_ne!(h_seg1["runtime_control_sha256"], short_sha256(""));
+        assert_eq!(h_seg1["runtime_control_sha256"], h_seg2["runtime_control_sha256"]);
+        assert_eq!(h_seg1["current_doc_sha256"], h_seg2["current_doc_sha256"]);
+        assert!(
+            sec_seg2["tail_continuation_tokens"].as_u64().unwrap()
+                > sec_seg1["tail_continuation_tokens"].as_u64().unwrap()
+        );
+        let _ = compare_and_update_session_prefix(
+            &sid_resume,
+            SessionPrefixSnapshot {
+                turn_id: "t-resume".into(),
+                round_index: 2,
+                l0_sha256: h_seg1["l0_system_sha256"].as_str().unwrap().into(),
+                l1_tools_sha256: h_seg1["l1_tools_sha256"].as_str().unwrap().into(),
+                runtime_control_sha256: h_seg1["runtime_control_sha256"].as_str().unwrap().into(),
+                current_doc_sha256: h_seg1["current_doc_sha256"].as_str().unwrap().into(),
+            },
+        );
+        let (matched_resume, _, changed_resume, break_resume) = compare_and_update_session_prefix(
+            &sid_resume,
+            SessionPrefixSnapshot {
+                turn_id: "t-resume".into(),
+                round_index: 3,
+                l0_sha256: h_seg2["l0_system_sha256"].as_str().unwrap().into(),
+                l1_tools_sha256: h_seg2["l1_tools_sha256"].as_str().unwrap().into(),
+                runtime_control_sha256: h_seg2["runtime_control_sha256"].as_str().unwrap().into(),
+                current_doc_sha256: h_seg2["current_doc_sha256"].as_str().unwrap().into(),
+            },
+        );
+        assert!(matched_resume, "decision_resume must keep prefix matched");
+        assert!(!changed_resume);
+        assert_eq!(break_resume, "none");
     }
 
     // covers: BR-AG-DATA-002, BR-AG-DATA-004

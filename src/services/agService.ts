@@ -68,7 +68,7 @@ import {
   type PersistedChatMessage,
 } from "./agTurnProjector";
 import type { ToolCallReceiptV1 } from "../store/agStore";
-import { activeSession, agStore, selectSessionTurnState, type AgentTurnStatus, type ChatMessage, type PendingDecisionView, type ProjectReportView, type TaskPlanView, type TaskRunView, type TaskRunViewStatus, type TaskStepViewStatus } from "../store/agStore";
+import { activeSession, agStore, selectSessionTurnState, type AgentTurnStatus, type ChatMessage, type PendingDecisionView, type TaskPlanView, type TaskRunView, type TaskRunViewStatus, type TaskStepViewStatus } from "../store/agStore";
 import { edStore, type OpenDocSnapshot } from "../store/edStore";
 import { deStore } from "../store/deStore";
 import { summarizeTableOperation } from "./edTableOps";
@@ -137,7 +137,6 @@ export type AgTurnEvent = AgTurnEventEnvelope & (
   | { type: "route_updated"; revision: number; summary: string; steps: unknown[] }
   | { type: "tool_request"; toolCallId: string; toolName: string; params: unknown }
   | { type: "tool_result"; toolCallId: string; toolName: string; result: string; success: boolean; evidenceIds: string[]; diagnostic?: AgentFailureDiagnostic; executionReceipt?: unknown }
-  | { type: "project_report"; report: ProjectReportView }
   | { type: "diff_proposed"; diffId: string; proposalBatchId: string; groupIndex: number; groupCount: number; relPath: string; taskRunId?: string }
   | { type: "step_progress"; action: string; label: string; detail?: string }
   | { type: "decision_request_proposed"; requestId: string; kind: string; payload: unknown }
@@ -1282,6 +1281,10 @@ export async function ensureAgentSessionTurns(sessionId: string): Promise<void> 
         recoveredByTurn.set(turn.turn_id, safe);
         const previous = turn.payload.assistantMessage;
         const isTerminalStatus = terminal || turn.status !== "draft";
+        const doneUsage = safe.find(
+          (event): event is Extract<AgTurnEvent, { type: "done" }> =>
+            event.type === "done" && Boolean(event.usage),
+        )?.usage;
         if (!previous?.content || previous.error) {
           const body = safe
             .filter((event): event is Extract<AgTurnEvent, { type: "chunk" | "clarification_required" }> =>
@@ -1296,8 +1299,14 @@ export async function ensureAgentSessionTurns(sessionId: string): Promise<void> 
               streaming: false,
               error: false,
               ...(turn.internal_continuation ? { internalContinuation: true } : {}),
+              ...(doneUsage ? { usage: doneUsage } : {}),
             };
           }
+        } else if (doneUsage && !turn.payload.assistantMessage?.usage && turn.payload.assistantMessage) {
+          turn.payload.assistantMessage = {
+            ...turn.payload.assistantMessage,
+            usage: doneUsage,
+          };
         }
         if (!turn.payload.toolSummaries.length) {
           const replayedTools: AgentTurnPayloadV2["toolSummaries"] = [];
@@ -1359,10 +1368,10 @@ export async function ensureAgentSessionTurns(sessionId: string): Promise<void> 
           || eventTerminal
         ) continue;
         lastSafeSeq = event.seq;
-        if (event.type === "project_report") {
-          agStore.projectProjectReport(turn.turn_id, event.report);
+        if (event.type === "done") {
+          agStore.setTurnCompletionReason(sessionId, turn.turn_id, event.stopReason);
+          if (event.usage) agStore.setTurnUsage(sessionId, turn.turn_id, event.usage);
         }
-        if (event.type === "done") agStore.setTurnCompletionReason(sessionId, turn.turn_id, event.stopReason);
         if (event.type === "done" || event.type === "error") eventTerminal = true;
       }
       agStore.seedTurnEventProjection(turn.turn_id, Math.max(turn.payload.lastEventSeq, lastSafeSeq),
@@ -1612,8 +1621,8 @@ const retryRequests = registerWorkspaceCollection(new Set<string>());
  * type:     EFFECT
  * chain:    AG-TURN
  * rules:    BR-AG-OBS-001, BR-SYS-STATE-007, BR-AG-STATE-001
- * term_ref: TERM-AG-001, TERM-AG-021
- * boundary: in=UserPromptOrClarificationForCurrentSessionAndOrderedSafeTurnEvents | out=NewOrSameIdentityAgentTurnInvocationMessageProjectionAndReadOnlyProjectReport | effect=memory,IPC-ag_start_turn | consumer=BR-AG-STATE-001,BR-AG-OBS-001,BR-SYS-STATE-007| does_not=cancelClarifyingTurnCreateNewTurnIdForClarificationCrossSessionResumeOrTreatProjectReportAsAuthorization
+ * term_ref: TERM-AG-001
+ * boundary: in=UserPromptOrClarificationForCurrentSessionAndOrderedSafeTurnEvents | out=NewOrSameIdentityAgentTurnInvocationAndMessageProjection | effect=memory,IPC-ag_start_turn | consumer=BR-AG-STATE-001,BR-AG-OBS-001,BR-SYS-STATE-007| does_not=cancelClarifyingTurnCreateNewTurnIdForClarificationOrCrossSessionResume
  */
 /**
  * 发起对话回合：`ag_start_turn`（async + Channel）→ 真实流式 `AgTurnEvent` 投影到 agStore。
@@ -2124,7 +2133,17 @@ async function startTurnWithOptions(
             decisionTurns.delete(decision.requestId);
           }
           agStore.clearTurnPendingDecision(sessionId, turnId);
-          if (ev.usage) agStore.setMessageUsage(sessionId, assistantId, ev.usage);
+          if (ev.usage) {
+            const hasAnchor = agStore
+              .getSnapshot()
+              .sessions.find((s) => s.id === sessionId)
+              ?.messages.some((m) => m.id === assistantId);
+            if (hasAnchor) {
+              agStore.setMessageUsage(sessionId, assistantId, ev.usage);
+            } else {
+              agStore.setTurnUsage(sessionId, turnId, ev.usage);
+            }
+          }
           agStore.finishMessage(sessionId, assistantId);
           agStore.settleStaleTurnTools(sessionId, turnId);
           agStore.setTurnStatus(sessionId, turnId, ev.stopReason === "cancelled" ? "cancelled" : "completed");
@@ -2531,10 +2550,6 @@ async function startTurnWithOptions(
               "[AG_TOOL_RECEIPT_INVALID] 执行回执无法确认；请核对实际操作，不会自动重试。");
           }
           void saveCurrentTurn("draft", turnActiveDocPath);
-          break;
-        }
-        case "project_report": {
-          agStore.projectProjectReport(turnId, ev.report);
           break;
         }
           default:

@@ -55,7 +55,6 @@ export function MessageList() {
     activeTurnId,
     pendingDecision,
     currentAction,
-    projectReports,
   } = useAgStoreSelector((s) => {
     const current = activeSession(s);
     return {
@@ -67,7 +66,6 @@ export function MessageList() {
       activeTurnId: s.activeTurns[current.id] ?? null,
       pendingDecision: s.pendingDecisions[current.id] ?? null,
       currentAction: s.currentActions[current.id] ?? null,
-      projectReports: s.projectReports,
     };
   }, shallowEqual);
   const sending = Boolean(activeTurnId);
@@ -475,7 +473,6 @@ export function MessageList() {
                     message={m}
                     toolCalls={toolCallsForMessage(m.id)}
                     diffs={diffsForMessage(m.id)}
-                    report={m.turnId ? projectReports[m.turnId] : undefined}
                   />
                 )}
                 {showFooter && interaction && !turnStillRunning && (

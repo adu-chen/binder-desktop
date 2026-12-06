@@ -302,11 +302,17 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 }
             }
         }
-        // Phase 1: 若真实锚定（或重置锚点后的回退估算）水位仍超 82%，触发写作特化 6 段式 LLM 摘要压缩。
+        // Phase 1: 若真实锚定（或重置锚点后的回退估算）水位仍超 82%，触发写作特化 6 段式 LLM 摘要压缩；
+        // 受单回合退避/熔断约束，禁止失败后每轮盲目重试。
         let anchored_est = anchored_est.unwrap_or(budget_measurement.estimated_tokens);
         let mut l2_compacted = false;
         if anchored_est > input_limit.saturating_mul(ag::compaction::COMPACTION_TRIGGER_PCT) / 100
-            && self.compaction_count < 3
+            && should_attempt_proactive_compaction(
+                self.compaction_count,
+                self.compaction_consecutive_failures,
+                self.compaction_backoff_until_round,
+                model_call_ordinal,
+            )
             && (self.st.continuation_messages.len() >= 4 || self.frozen_base_messages.len() > 2)
         {
             match self.run_llm_compaction("budget_threshold", model_call_ordinal).await? {
@@ -448,6 +454,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             session_id: &self.ctx.session_id,
             turn_id: &self.ctx.turn_id,
         };
+        let compaction_model = compaction_model_for(&self.ctx.provider, &self.ctx.model);
+        let shadowed_tokens = plan.shadowed_estimated_tokens;
         match gate_adapter.check_gate(model_call_ordinal).await {
             Ok(CoreGateOutcome::Passed) => {}
             Ok(CoreGateOutcome::Denied(err)) => {
@@ -458,6 +466,14 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                         "roundIndex": model_call_ordinal,
                         "code": err.code,
                     }),
+                );
+                self.record_compaction_failure(
+                    trigger,
+                    model_call_ordinal,
+                    &compaction_model,
+                    "gate_denied",
+                    0,
+                    shadowed_tokens,
                 );
                 return Ok(CompactionOutcome::Skipped);
             }
@@ -471,7 +487,17 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 );
                 return Ok(CompactionOutcome::Cancelled);
             }
-            Err(_) => return Ok(CompactionOutcome::Skipped),
+            Err(_) => {
+                self.record_compaction_failure(
+                    trigger,
+                    model_call_ordinal,
+                    &compaction_model,
+                    "gate_error",
+                    0,
+                    shadowed_tokens,
+                );
+                return Ok(CompactionOutcome::Skipped);
+            }
         }
         let _ = self.emitter.emit(
             &self.ctx.terminal_latch,
@@ -485,7 +511,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             state: Some(self.ctx.state),
             session_id: Some(self.ctx.session_id.clone()),
             provider: self.ctx.provider.clone(),
-            model: compaction_model_for(&self.ctx.provider, &self.ctx.model),
+            model: compaction_model.clone(),
         };
         let mut sink_noop = |_chunk: String| {};
         let llm_outcome = llm_adapter
@@ -524,8 +550,41 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 return Ok(CompactionOutcome::Cancelled);
             }
             Ok(CoreLlmOutcome::Done { text, .. }) => text,
-            _ => return Ok(CompactionOutcome::Skipped),
+            Ok(CoreLlmOutcome::Failed { .. }) => {
+                self.record_compaction_failure(
+                    trigger,
+                    model_call_ordinal,
+                    &compaction_model,
+                    "llm_failed",
+                    0,
+                    shadowed_tokens,
+                );
+                return Ok(CompactionOutcome::Skipped);
+            }
+            Ok(CoreLlmOutcome::ToolCalls { .. }) => {
+                self.record_compaction_failure(
+                    trigger,
+                    model_call_ordinal,
+                    &compaction_model,
+                    "unexpected_tool_calls",
+                    0,
+                    shadowed_tokens,
+                );
+                return Ok(CompactionOutcome::Skipped);
+            }
+            Err(_) => {
+                self.record_compaction_failure(
+                    trigger,
+                    model_call_ordinal,
+                    &compaction_model,
+                    "llm_error",
+                    0,
+                    shadowed_tokens,
+                );
+                return Ok(CompactionOutcome::Skipped);
+            }
         };
+        let summary_chars = summary.chars().count();
         let pinned_state = ag::compaction::PinnedRuntimeState {
             plan_compact_lines: self
                 .st
@@ -546,13 +605,10 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         };
         let (effective_ok, use_pinned) = if ag::compaction::is_compaction_summary_effective(
             &combined_for_guard,
-            plan.shadowed_estimated_tokens,
+            shadowed_tokens,
         ) {
             (true, pinned_preview.is_some())
-        } else if ag::compaction::is_compaction_summary_effective(
-            &summary,
-            plan.shadowed_estimated_tokens,
-        ) {
+        } else if ag::compaction::is_compaction_summary_effective(&summary, shadowed_tokens) {
             (true, false)
         } else {
             (false, false)
@@ -570,13 +626,15 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             self.st.messages = rebuilt;
             self.token_meter.reset_anchor();
             self.compaction_count += 1;
+            self.compaction_consecutive_failures = 0;
+            self.compaction_backoff_until_round = 0;
             let _ = self.emitter.record_internal(
                 "context_compacted",
                 serde_json::json!({
                     "trigger": trigger,
                     "roundIndex": model_call_ordinal,
                     "summarizedMessageCount": plan.summarized_message_count,
-                    "summaryChars": summary.chars().count(),
+                    "summaryChars": summary_chars,
                     "compactionCount": self.compaction_count,
                     "pinnedAnchorsCount": if use_pinned { pinned_state.verified_anchors.len().min(10) } else { 0 },
                     "pinnedPlanAttached": use_pinned && pinned_state.plan_compact_lines.is_some(),
@@ -585,8 +643,131 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             );
             return Ok(CompactionOutcome::Applied);
         }
+        let fail_reason = if summary.trim().is_empty() {
+            "empty_summary"
+        } else {
+            "shrink_guard_rejected"
+        };
+        self.record_compaction_failure(
+            trigger,
+            model_call_ordinal,
+            &compaction_model,
+            fail_reason,
+            summary_chars,
+            shadowed_tokens,
+        );
         Ok(CompactionOutcome::Skipped)
     }
+
+    fn record_compaction_failure(
+        &mut self,
+        trigger: &str,
+        model_call_ordinal: usize,
+        compaction_model: &str,
+        reason: &str,
+        summary_chars: usize,
+        shadowed_tokens: usize,
+    ) {
+        self.compaction_consecutive_failures = self.compaction_consecutive_failures.saturating_add(1);
+        let backoff_until = next_compaction_backoff_until(
+            model_call_ordinal,
+            self.compaction_consecutive_failures,
+        );
+        self.compaction_backoff_until_round = backoff_until;
+        let circuit_open = self.compaction_consecutive_failures >= COMPACTION_CIRCUIT_BREAKER_THRESHOLD;
+        let _ = self.emitter.record_internal(
+            "context_compaction_failed",
+            serde_json::json!({
+                "trigger": trigger,
+                "roundIndex": model_call_ordinal,
+                "reason": reason,
+                "summaryChars": summary_chars,
+                "shadowedTokens": shadowed_tokens,
+                "consecutiveFailures": self.compaction_consecutive_failures,
+                "backoffUntilRound": if circuit_open { None } else { Some(backoff_until) },
+                "circuitOpen": circuit_open,
+            }),
+        );
+        emit_compaction_l2_failed_warn(
+            Some(&self.ctx.turn_id),
+            Some(&self.ctx.session_id),
+            model_call_ordinal,
+            trigger,
+            compaction_model,
+            reason,
+            summary_chars,
+            shadowed_tokens,
+            self.compaction_consecutive_failures,
+            backoff_until,
+            circuit_open,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_compaction_l2_failed_warn(
+    turn_id: Option<&str>,
+    session_id: Option<&str>,
+    round_index: usize,
+    trigger: &str,
+    compaction_model: &str,
+    reason: &str,
+    summary_chars: usize,
+    shadowed_tokens: usize,
+    consecutive_failures: u32,
+    backoff_until_round: usize,
+    circuit_open: bool,
+) {
+    ag::dev_log::emit(
+        "AG_CONTEXT",
+        "WARN",
+        turn_id,
+        session_id,
+        Some(round_index),
+        "compaction.l2_failed",
+        &format!(
+            "reason={reason} model={compaction_model} summary_chars={summary_chars} failures={consecutive_failures} circuit_open={circuit_open}"
+        ),
+        None,
+        Some(serde_json::json!({
+            "compactionLayer": "L2",
+            "trigger": trigger,
+            "model": compaction_model,
+            "reason": reason,
+            "summaryChars": summary_chars,
+            "shadowedTokens": shadowed_tokens,
+            "consecutiveFailures": consecutive_failures,
+            "backoffUntilRound": if circuit_open { None } else { Some(backoff_until_round) },
+            "circuitOpen": circuit_open,
+        })),
+    );
+}
+
+/// Wave 3 A1 · 主动 L2 压缩单次失败后的退避冷却轮数（首次失败跳过接下来 3 轮）。
+pub(super) const COMPACTION_FAILURE_COOLDOWN_ROUNDS: usize = 3;
+/// Wave 3 A1 · 同一回合主动 L2 压缩连续失败熔断阈值（连续 2 次失败后本回合不再盲目重试）。
+pub(super) const COMPACTION_CIRCUIT_BREAKER_THRESHOLD: u32 = 2;
+
+pub(super) fn next_compaction_backoff_until(
+    current_round: usize,
+    consecutive_failures: u32,
+) -> usize {
+    if consecutive_failures >= COMPACTION_CIRCUIT_BREAKER_THRESHOLD {
+        usize::MAX
+    } else {
+        current_round.saturating_add(COMPACTION_FAILURE_COOLDOWN_ROUNDS + 1)
+    }
+}
+
+pub(super) fn should_attempt_proactive_compaction(
+    compaction_count: u32,
+    consecutive_failures: u32,
+    backoff_until_round: usize,
+    current_round: usize,
+) -> bool {
+    compaction_count < 3
+        && consecutive_failures < COMPACTION_CIRCUIT_BREAKER_THRESHOLD
+        && current_round >= backoff_until_round
 }
 
 /// M5-A1 · 内部无工具 L2 摘要压缩模型选择：同供应商若当前使用重度推理档（如 `deepseek-v4-pro`），
@@ -602,8 +783,8 @@ pub(super) fn compaction_model_for(provider: &str, model: &str) -> String {
     }
 }
 
-/// M5-A1 · L2 摘要压缩单次输出硬上限（6 段中文工作备忘录充裕，防止长 CoT 消耗 64k 预算）。
-pub(super) const COMPACTION_MAX_OUTPUT_TOKENS: usize = 1_500;
+/// Wave 3 A1 · L2 摘要压缩安全输出预算（配合压缩请求关闭思考，4096 tokens 作为充足兜底，防止空正文）。
+pub(super) const COMPACTION_MAX_OUTPUT_TOKENS: usize = 4_096;
 
 #[cfg(test)]
 mod compaction_routing_tests {
@@ -627,6 +808,44 @@ mod compaction_routing_tests {
             compaction_model_for("anthropic", "claude-sonnet-4-6"),
             "claude-sonnet-4-6"
         );
-        assert_eq!(COMPACTION_MAX_OUTPUT_TOKENS, 1_500);
+        assert!(
+            COMPACTION_MAX_OUTPUT_TOKENS >= 4_096,
+            "compaction output budget must be >= 4096"
+        );
+    }
+
+    #[test]
+    fn compaction_failure_triggers_warn_backoff_and_circuit_breaker() {
+        // 初始允许主动压缩
+        assert!(should_attempt_proactive_compaction(0, 0, 0, 10));
+
+        // 第 10 轮首次失败（如空摘要）：退避跳过第 11、12、13 轮，第 14 轮允许复试
+        let backoff1 = next_compaction_backoff_until(10, 1);
+        assert_eq!(backoff1, 14);
+        assert!(!should_attempt_proactive_compaction(0, 1, backoff1, 11));
+        assert!(!should_attempt_proactive_compaction(0, 1, backoff1, 12));
+        assert!(!should_attempt_proactive_compaction(0, 1, backoff1, 13));
+        assert!(should_attempt_proactive_compaction(0, 1, backoff1, 14));
+
+        // 连续第 2 次失败：直接熔断，后续任意轮次不再盲目重试
+        let backoff2 = next_compaction_backoff_until(14, 2);
+        assert_eq!(backoff2, usize::MAX);
+        assert!(!should_attempt_proactive_compaction(0, 2, backoff2, 15));
+        assert!(!should_attempt_proactive_compaction(0, 2, backoff2, 100));
+
+        // 发射 WARN 级别 compaction.l2_failed 观测事件不 panic 且能落盘
+        emit_compaction_l2_failed_warn(
+            Some("turn-compaction-warn"),
+            Some("sess-compaction-warn"),
+            10,
+            "budget_threshold",
+            "deepseek-flash",
+            "empty_summary",
+            0,
+            12_000,
+            1,
+            backoff1,
+            false,
+        );
     }
 }

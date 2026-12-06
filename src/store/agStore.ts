@@ -365,47 +365,6 @@ export interface TaskPlanView {
   candidateSteps: TaskPlanStepView[];
 }
 
-export interface ProjectReportView {
-  version: "project-report-v2";
-  turnId: string;
-  evidenceThroughSeq: number;
-  requestedScope: string[];
-  readItems: { relPath: string; source: string; coverage: string; evidenceIds: string[] }[];
-  unreadItems: { relPath: string; reason: string }[];
-  findings: { statement: string; evidenceIds: string[]; uncertainty: string }[];
-  uncertainties: string[];
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === "string");
-}
-
-function isProjectReportView(value: unknown): value is ProjectReportView {
-  if (!value || typeof value !== "object") return false;
-  const report = value as Partial<ProjectReportView>;
-  return report.version === "project-report-v2"
-    && typeof report.turnId === "string"
-    && Number.isSafeInteger(report.evidenceThroughSeq)
-    && (report.evidenceThroughSeq ?? -1) >= 0
-    && isStringArray(report.requestedScope)
-    && Array.isArray(report.readItems)
-    && report.readItems.every((item) => Boolean(item)
-      && typeof item.relPath === "string"
-      && typeof item.source === "string"
-      && typeof item.coverage === "string"
-      && isStringArray(item.evidenceIds))
-    && Array.isArray(report.unreadItems)
-    && report.unreadItems.every((item) => Boolean(item)
-      && typeof item.relPath === "string"
-      && typeof item.reason === "string")
-    && Array.isArray(report.findings)
-    && report.findings.every((item) => Boolean(item)
-      && typeof item.statement === "string"
-      && isStringArray(item.evidenceIds)
-      && typeof item.uncertainty === "string")
-    && isStringArray(report.uncertainties);
-}
-
 /** 代理会话级三档权限级别（TERM-AG-032）：用户显式选择按会话记忆，新会话固定 standard。 */
 export type AgentPermissionLevel = "readonly" | "standard" | "autonomous";
 
@@ -450,8 +409,6 @@ interface AgState {
   currentActions: Record<string, TurnCurrentAction>;
   /** 会话级待用户裁决请求（sessionId → DecisionRequest）。 */
   pendingDecisions: Record<string, PendingDecisionView>;
-  /** Finalizing 派生的只读证据报告；不参与工具授权或回合完成判定。 */
-  projectReports: Record<string, ProjectReportView>;
   /**
    * 活动会话派生投影（只读，由 deriveState 统一重算）。
    * UI 旧选择器与既有测试仍按「当前会话」读取；跨会话门控必须读 activeTurns/pendingDecisions/currentActions。
@@ -574,7 +531,6 @@ let state: AgState = {
   turnEventProjection: {},
   currentActions: {},
   pendingDecisions: {},
-  projectReports: {},
   sending: false,
   activeTurn: null,
   currentAction: null,
@@ -642,7 +598,6 @@ export const agStore = {
       turnEventProjection: {},
       currentActions: {},
       pendingDecisions: {},
-      projectReports: {},
     });
   },
 
@@ -655,7 +610,6 @@ export const agStore = {
       turnEventProjection: {},
       currentActions: {},
       pendingDecisions: {},
-      projectReports: {},
     });
   },
 
@@ -679,7 +633,6 @@ export const agStore = {
       turnEventProjection: {},
       currentActions: {},
       pendingDecisions: {},
-      projectReports: {},
     });
   },
 
@@ -744,11 +697,6 @@ export const agStore = {
           Object.entries(state.turnEventProjection).filter(([turnId]) => !removedTurnIds.has(turnId)),
         )
       : state.turnEventProjection;
-    const nextProjectReports = removedTurnIds.size > 0
-      ? Object.fromEntries(
-          Object.entries(state.projectReports).filter(([turnId]) => !removedTurnIds.has(turnId)),
-        )
-      : state.projectReports;
     const sessions = state.sessions.filter((s) => s.id !== id);
     const nextActiveTurns = { ...state.activeTurns };
     delete nextActiveTurns[id];
@@ -765,7 +713,6 @@ export const agStore = {
         turnEventProjection: nextTurnEventProjection,
         currentActions: {},
         pendingDecisions: {},
-        projectReports: nextProjectReports,
       });
       return;
     }
@@ -780,7 +727,6 @@ export const agStore = {
       turnEventProjection: nextTurnEventProjection,
       currentActions: nextCurrentActions,
       pendingDecisions: nextPendingDecisions,
-      projectReports: nextProjectReports,
     });
   },
   /** AG-1.0-IMP-TASKRUN-UI-01：投影会话受限任务实例（只读，不伪造进度，BR-SYS-STATE-008）。 */
@@ -918,8 +864,8 @@ export const agStore = {
    * type:     EFFECT
    * chain:    AG-TURN
    * rules:    BR-AG-OBS-001, BR-AG-STATE-001, BR-SYS-STATE-007, BR-SYS-STATE-008
-   * term_ref: TERM-AG-021, TERM-AG-022
-   * boundary: in=OrderedSafeTurnEventIdentityKindAndDerivedProjectReport | out=MonotonicFrontendTurnProjectionCursorInputGateAndReadOnlyProjectReport | consumer=BR-AG-STATE-001,BR-AG-OBS-001,BR-SYS-STATE-007,BR-SYS-STATE-008| does_not=acceptDuplicateOutOfOrderWrongTurnOrPostTerminalEventOrDeriveExecutionFromReportOrCardState
+   * term_ref: TERM-AG-022
+   * boundary: in=OrderedSafeTurnEventIdentityAndKind | out=MonotonicFrontendTurnProjectionCursorAndInputGate | consumer=BR-AG-STATE-001,BR-AG-OBS-001,BR-SYS-STATE-007,BR-SYS-STATE-008| does_not=acceptDuplicateOutOfOrderWrongTurnOrPostTerminalEventOrDeriveExecutionFromCardState
    */
   acceptTurnEvent(turnId: string, eventSeq: number, eventType: string): boolean {
     const current = state.turnEventProjection[turnId] ?? { lastSeq: 0, terminal: false };
@@ -960,10 +906,6 @@ export const agStore = {
   },
   lastTurnEventSeq(turnId: string): number {
     return state.turnEventProjection[turnId]?.lastSeq ?? 0;
-  },
-  projectProjectReport(turnId: string, report: unknown) {
-    if (!isProjectReportView(report) || report.turnId !== turnId) return;
-    setState({ projectReports: { ...state.projectReports, [turnId]: report } });
   },
   // ── 消息 / 工具卡（按会话定位：流式期间切标签不串会话） ───────────
   pushMessage(sessionId: string, msg: ChatMessage) {
@@ -1103,6 +1045,25 @@ export const agStore = {
       ...s,
       messages: s.messages.map((m) => (m.id === id ? { ...m, usage } : m)),
     }));
+  },
+  /** 按 turnId 将 done 事件中的真实用量写入该回合最新非错误 assistant 消息（用于历史恢复与兜底）。 */
+  setTurnUsage(sessionId: string, turnId: string, usage: MessageUsage | undefined) {
+    if (!usage) return;
+    mapSession(sessionId, (s) => {
+      let targetIndex = -1;
+      for (let i = s.messages.length - 1; i >= 0; i -= 1) {
+        const msg = s.messages[i];
+        if (msg.turnId === turnId && msg.role === "assistant" && !msg.error) {
+          targetIndex = i;
+          break;
+        }
+      }
+      if (targetIndex < 0) return s;
+      return {
+        ...s,
+        messages: s.messages.map((m, idx) => (idx === targetIndex ? { ...m, usage } : m)),
+      };
+    });
   },
   /** 标记某个代理回合在当前会话内的持久化状态投影。 */
   setTurnStatus(sessionId: string, turnId: string, status: AgentTurnStatus, failure?: ChatMessage["turnFailure"]) {

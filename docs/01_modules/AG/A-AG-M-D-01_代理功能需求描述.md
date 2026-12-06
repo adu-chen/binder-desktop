@@ -251,10 +251,10 @@ req_id: REQ-AG-009
 title: 项目感知、编辑器事实与受限文档分析
 owner_module: AG
 status: active
-summary: Agent 1.0 提供 P0 项目感知和阅读分析：先获取 workspace 结构概览，再由模型按用户任务和当前证据选择最小必要正文读取；运行时记录每次读取的目标、来源、状态时点、结果与失败，并据此派生可复核 ProjectReport。Agent 同时消费当前 workspace、活动文档、打开标签、脏态、保存基准、任务所需选区和关联 Proposal；当前/已打开文档以 LogicalState 为准，未打开文档才按受限 workspace 读取 DiskState
+summary: Agent 1.0 提供 P0 项目感知和阅读分析：先获取 workspace 结构概览，再由模型按用户任务和当前证据选择最小必要正文读取；运行时记录每次读取的目标、来源、状态时点、结果与失败，并登记至只读 EvidenceLedger（原聊天面板 ProjectReport 胶囊已于 Wave 3 退场）。Agent 同时消费当前 workspace、活动文档、打开标签、脏态、保存基准、任务所需选区和关联 Proposal；当前/已打开文档以 LogicalState 为准，未打开文档才按受限 workspace 读取 DiskState
 source_doc: REQ-CORE-011、R-CORE-X-D-02 §3/§4
-acceptance: ProjectReport 必须由实际工具读取证据派生，列出已读/未读范围、来源、状态时点、失败与不确定性；模型文字或专用“报告完成”调用不能替代证据。目录列表不冒充正文，文件定位返回候选而非编造存在，未保存文档不被磁盘旧内容替代；M1 多文档读取/比较与 M2 当前文档修改、其他文档显式引用可用，多个既有文档写入 M4 不在 P0；引用、读取和比较均不自动授予编辑权限
-open_issues: ProjectReport 形态、读取预算、状态快照字段和工具授权矩阵归 AG/ED/WS/REF/SYS DESIGN Scope；本 L1 不定义接口或读取算法
+acceptance: 读取证据必须由实际工具读取结果登记至 EvidenceLedger（覆盖来源、状态时点、覆盖等级与失败事实），模型文字不能替代证据。目录列表不冒充正文，文件定位返回候选而非编造存在，未保存文档不被磁盘旧内容替代；M1 多文档读取/比较与 M2 当前文档修改、其他文档显式引用可用，多个既有文档写入 M4 不在 P0；引用、读取和比较均不自动授予编辑权限
+open_issues: 读取预算、状态快照字段和工具授权矩阵归 AG/ED/WS/REF/SYS DESIGN Scope；本 L1 不定义接口或读取算法；原 ProjectReport 展示胶囊已于 2026-12-06 经人类裁决退场
 -->
 
 <!-- REQ
@@ -564,3 +564,4 @@ acceptance: 模型可经 `discover_actions`/`invoke_action` 调用 `visual.rende
 | 2026-11-23 | v2.37 | Phase 2 人类裁决激活 REQ-AG-012：开放 TXT <-> Markdown 目标副本格式转换提案工具（propose_format_convert），经 CreateDocumentBundle 前置裁决、绝不改写来源并明示有损边界。 |
 | 2026-11-23 | v2.38 | DOC-SYNC：同步 §8 需求状态汇总段（REQ-AG-010/012/018 已 active，仅 REQ-AG-014/016 为 deferred）。 |
 | 2026-11-27 | v2.39 | AGENT-VISUAL-WORKBENCH G1：新增流程 A4/A5、REQ-AG-019（视觉感知与排版自检闭环）与 REQ-AG-020（工作台协同操控与交互导览），补充 AG-16 待设计项并更新 §8 状态。 |
+| 2026-12-06 | v2.40 | AG-WAVE3-FIX-01：按人类裁决更新 REQ-AG-009，退场原聊天面板 `ProjectReport` 覆盖核对胶囊展示与派生要求，保留底层 `EvidenceLedger` 只读证据真源。 |

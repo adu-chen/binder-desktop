@@ -107,15 +107,19 @@ export function TaskRunDock() {
 
   const revision = run.currentRouteRevision ?? 1;
   const planList = plans ?? [];
-  const plan = planList.find((candidate) => candidate.taskRunId === run.taskRunId
-    && candidate.routeRevision === revision)
-    ?? planList.find((candidate) => candidate.taskRunId === run.taskRunId);
+  const runPlans = planList.filter((candidate) => candidate.taskRunId === run.taskRunId);
+  const plan = runPlans.find((candidate) => candidate.routeRevision === revision)
+    ?? runPlans[0];
   const revisionNote = revision > 1 ? plan?.summary ?? "" : "";
   const waitingNote = !decision && run.waitingOn.length > 0 ? run.waitingOn.join("；") : "";
   // F4：当任务包含 update_plan 产出的结构化计划步骤时，进度条与步数严格按计划步骤（如 6/6）统计，
-  // 不与底层工具调用数（observedSteps，如 15/15）混算冲突；无结构化计划时沿用既有 observed/candidate 口径。
-  const rawPlanSteps = run.candidateSteps.length > 0 ? run.candidateSteps : (plan?.candidateSteps ?? []);
-  const workingPlanSteps = parseWorkingPlanSteps(rawPlanSteps);
+  // 不与底层工具调用数（observedSteps，如 24/24）混算冲突；若 run.candidateSteps 尚未同步或为空，
+  // 兜底从同 taskRunId 的 taskPlans 中查找最新的结构化计划步骤。
+  const planWorkingSteps = [...runPlans]
+    .sort((a, b) => (b.throughSeq - a.throughSeq) || (b.routeRevision - a.routeRevision))
+    .map((candidate) => parseWorkingPlanSteps(candidate.candidateSteps))
+    .find((steps): steps is TaskStepView[] => steps !== null) ?? null;
+  const workingPlanSteps = parseWorkingPlanSteps(run.candidateSteps) ?? planWorkingSteps;
   const completed = workingPlanSteps
     ? workingPlanSteps.filter((step) => step.status === "completed").length
     : run.observedSteps.filter((step) => step.status === "completed").length;

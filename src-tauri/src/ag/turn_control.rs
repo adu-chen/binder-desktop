@@ -48,6 +48,10 @@ pub(super) struct AgentTurnRuntimeCheckpoint {
     pub(super) observed_tokens_per_kchars: Option<usize>,
     /// M5-A2 · 跨段保留 SM-AG-05 排版视觉自检状态。
     pub(super) visual_self_check: Option<ag::visual_self_check::VisualSelfCheckContext>,
+    /// Wave 3 F4 · 跨 Decision/Clarification 段累计并保留首段模型真实用量，避免页脚 Token 统计丢失首段消耗。
+    pub(super) usage_input_tokens: u64,
+    pub(super) usage_output_tokens: u64,
+    pub(super) usage_observed: bool,
 }
 
 #[cfg(test)]
@@ -70,6 +74,9 @@ impl AgentTurnRuntimeCheckpoint {
             tool_manifest_hash: None,
             observed_tokens_per_kchars: None,
             visual_self_check: None,
+            usage_input_tokens: 0,
+            usage_output_tokens: 0,
+            usage_observed: false,
         }
     }
 }

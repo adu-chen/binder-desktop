@@ -986,6 +986,10 @@ async fn verify_effect_port<R: tauri::Runtime>(
                         error: None,
                         segments: None,
                         attachments: None,
+                        usage: None,
+                        started_at: None,
+                        completed_at: None,
+                        internal_continuation: None,
                     },
                     assistant_message: None,
                     tool_summaries: vec![],
@@ -2255,8 +2259,7 @@ mod tests {
                     assert!(tools.iter().all(|tool| tool["toolName"].is_string()));
                     if scenario == "after-read-text-corrects" {
                         assert!(!tools[0]["evidenceIds"].as_array().unwrap().is_empty());
-                        assert!(events.iter().any(|e| e["type"] == "project_report"
-                            && e["report"]["evidenceThroughSeq"].as_u64().unwrap_or(0) > 0));
+                        assert!(!events.iter().any(|e| e["type"] == "project_report"));
                     }
                 }
                 "decision-duplicate" | "decision-limit" => {
@@ -2432,15 +2435,7 @@ mod tests {
                     if prior {
                         assert_eq!(tools[0]["success"], true);
                         assert!(!tools[0]["evidenceIds"].as_array().unwrap().is_empty());
-                        let report = events
-                            .iter()
-                            .find(|event| event["type"] == "project_report")
-                            .unwrap();
-                        assert!(report["report"]["readItems"]
-                            .as_array()
-                            .unwrap()
-                            .iter()
-                            .any(|item| item["relPath"] == "verification.txt"));
+                        assert!(!events.iter().any(|event| event["type"] == "project_report"));
                     } else {
                         // V2 拆门禁 #3: oversized.txt 改为头尾截断放行，不再作为 AG_TOOL_RESULT_TOO_LARGE 失败。
                         assert!(!tools.is_empty());
@@ -2539,15 +2534,7 @@ mod tests {
                         .collect::<String>();
                     assert_eq!(text, expected);
                     assert!(!text.contains("style=") && !text.contains("node_json"));
-                    let report = events
-                        .iter()
-                        .find(|event| event["type"] == "project_report")
-                        .unwrap();
-                    assert!(!report["report"]["readItems"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|item| item["coverage"] == "full_document"));
+                    assert!(!events.iter().any(|event| event["type"] == "project_report"));
                     if scenario == "bounded-reading-four-pages" {
                         let trace = receipt["transportTrace"].as_array().unwrap();
                         assert_eq!(trace.len(), 5);
@@ -2577,17 +2564,9 @@ mod tests {
                     assert_eq!(tools[1]["success"], true);
                     assert_eq!(tools[2]["toolName"], "read_doc");
                     assert_eq!(tools[2]["success"], true);
-                    let report = events
-                        .iter()
-                        .find(|event| event["type"] == "project_report")
-                        .expect("project report emitted after the completed turn");
-                    let read_items = report["report"]["readItems"].as_array().unwrap();
-                    assert!(read_items
-                        .iter()
-                        .any(|item| item["coverage"] == "structure_index"));
-                    assert!(read_items
-                        .iter()
-                        .any(|item| item["coverage"] == "selected_blocks"));
+                    assert!(!tools[1]["evidenceIds"].as_array().unwrap().is_empty());
+                    assert!(!tools[2]["evidenceIds"].as_array().unwrap().is_empty());
+                    assert!(!events.iter().any(|event| event["type"] == "project_report"));
                 }
                 "delay" => assert_eq!(receipt["status"], "cancelled"),
                 "budget-initial" => {

@@ -58,6 +58,18 @@ pub struct PersistedChatMessage {
     /// 多模态暂存附件轻量句柄列表（BR-REF-DATA-005 / TERM-REF-006）：additive，重启恢复已发送消息附件展示。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<crate::types::StagedAttachmentRef>>,
+    /// 回合终态真实 Token 用量统计（Wave 3 F4 · BR-AG-PERSIST-001）：additive，重启后页脚稳定恢复 `↑xxxk ↓xxk`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Value>,
+    /// 助手消息开始时间戳（ms，Wave 3 F4 · BR-AG-PERSIST-001）：additive。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<i64>,
+    /// 助手消息结束时间戳（ms，Wave 3 F4 · BR-AG-PERSIST-001）：additive。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completed_at: Option<i64>,
+    /// 是否为内部续跑片段消息（Wave 3 F4 · BR-AG-PERSIST-001）：additive。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub internal_continuation: Option<bool>,
 }
 
 /// 回合内消息片段（TERM-AG-011）：text=流式累积正文 / tool=引用 ToolCall 摘要 / diff=引用 DiffRef /
@@ -644,6 +656,10 @@ mod tests {
                 error: None,
                 segments: None,
                 attachments: None,
+                usage: None,
+                started_at: None,
+                completed_at: None,
+                internal_continuation: None,
             },
             assistant_message: Some(PersistedChatMessage {
                 id: "a1".into(),
@@ -654,6 +670,10 @@ mod tests {
                 error: None,
                 segments: None,
                 attachments: None,
+                usage: None,
+                started_at: None,
+                completed_at: None,
+                internal_continuation: None,
             }),
             tool_summaries: vec![ToolSummary {
                 id: "tc1".into(),
@@ -1162,5 +1182,43 @@ mod tests {
             atts[0].dimensions.as_ref().map(|d| (d.width, d.height)),
             Some((1920, 1080))
         );
+    }
+
+    // covers: BR-AG-PERSIST-001
+    #[test]
+    fn persisted_turn_preserves_assistant_usage_timestamps_and_continuation_roundtrip() {
+        let conn = fresh();
+        ensure_session(&conn, "ws1", "s1", "用量持久化会话", "edit", 0, true).unwrap();
+        let mut p = payload("统计 token 用量");
+        if let Some(ref mut assistant) = p.assistant_message {
+            assistant.usage = Some(serde_json::json!({
+                "inputTokens": 12450,
+                "outputTokens": 1820,
+                "cacheReadTokens": 9600
+            }));
+            assistant.started_at = Some(1_765_000_000_000);
+            assistant.completed_at = Some(1_765_000_018_500);
+            assistant.internal_continuation = Some(true);
+        }
+        save_turn(&conn, "ws1", "s1", "t-usage-1", None, "completed", &p).unwrap();
+
+        let loaded = list_turns(&conn, "ws1", "s1").unwrap();
+        assert_eq!(loaded.len(), 1);
+        let assistant = loaded[0]
+            .payload
+            .assistant_message
+            .as_ref()
+            .expect("assistant_message should survive persistence roundtrip");
+        assert_eq!(
+            assistant.usage.as_ref().and_then(|u| u["inputTokens"].as_u64()),
+            Some(12450)
+        );
+        assert_eq!(
+            assistant.usage.as_ref().and_then(|u| u["outputTokens"].as_u64()),
+            Some(1820)
+        );
+        assert_eq!(assistant.started_at, Some(1_765_000_000_000));
+        assert_eq!(assistant.completed_at, Some(1_765_000_018_500));
+        assert_eq!(assistant.internal_continuation, Some(true));
     }
 }

@@ -437,6 +437,13 @@ pub fn apply_compaction_summary_with_pinned(
 /// - 保护尾部最近 4 条消息，绝不裁当前轮刚读取的页面；
 /// - JSON 感知：对 Binder 工具包络 `{ toolResult: { content }, executionReceipt }` 仅裁内层正文，
 ///   保留外层 JSON 结构与回执字段完整；纯文本则直接头尾裁剪（4096 + 1024）。
+/// Wave 3 A2 · L1 裁剪缓存正收益保护门槛：
+/// 改写已进入上游 KV-Cache 前缀的中间 tool 消息会击穿其后全部缓存；生产窗口单次净节省低于 8,000 tokens
+/// （小合成窗口按 20% 比例折算）且不能直接解除硬上限溢出时，禁止零碎裁剪，留给批量裁剪或 L2 压缩一次处理。
+pub const L1_CACHE_PROTECT_MIN_SAVINGS_TOKENS: usize = 8_000;
+/// Wave 3 A2 · 逼近上下文窗口硬上限的紧急水位（90%）；热前缀缓存命中时未达该水位且净节省不足以抵消重建成本时跳过 L1。
+pub const L1_HARD_PRESSURE_PCT: usize = 90;
+
 /// - 返回 `(裁剪后估算 token 数, 被裁剪的 tool 消息条数)`。
 pub fn prune_old_tool_results_json_aware(
     messages: &mut [serde_json::Value],
@@ -454,7 +461,6 @@ pub fn prune_old_tool_results_json_aware(
     const PRUNE_TAIL: usize = 1_024;
     const PROTECTED_TAIL: usize = 4;
     let prune_end = messages.len().saturating_sub(PROTECTED_TAIL);
-    let mut pruned_count = 0usize;
     let truncate_str = |raw: &str| -> String {
         let len = raw.chars().count();
         let head: String = raw.chars().take(PRUNE_HEAD).collect();
@@ -462,12 +468,16 @@ pub fn prune_old_tool_results_json_aware(
         let omitted = len.saturating_sub(PRUNE_HEAD + PRUNE_TAIL);
         format!("{head}\n\n[... 较早工具输出中间已裁剪 {omitted} 字符以释放上下文窗口 ...]\n\n{tail}")
     };
-    for msg in &mut messages[..prune_end] {
+
+    // Wave 3 A2：先在副本上干跑计算净节省，避免负收益裁剪原地改写并击穿上游 KV Cache 前缀。
+    let mut candidate_updates: Vec<(usize, serde_json::Value)> = Vec::new();
+    for (idx, msg) in messages[..prune_end].iter().enumerate() {
         if msg["role"].as_str() != Some("tool") {
             continue;
         }
         if let Some(text) = msg["content"].as_str() {
             if text.chars().count() > PRUNE_THRESHOLD {
+                let mut replacement: Option<serde_json::Value> = None;
                 if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(text) {
                     if let Some(content) = parsed
                         .pointer("/toolResult/content")
@@ -477,9 +487,7 @@ pub fn prune_old_tool_results_json_aware(
                         if content.chars().count() > PRUNE_HEAD + PRUNE_TAIL {
                             parsed["toolResult"]["content"] =
                                 serde_json::json!(truncate_str(&content));
-                            msg["content"] = serde_json::json!(parsed.to_string());
-                            pruned_count += 1;
-                            continue;
+                            replacement = Some(serde_json::json!(parsed.to_string()));
                         }
                     } else if let Some(result_str) = parsed
                         .get("toolResult")
@@ -488,9 +496,7 @@ pub fn prune_old_tool_results_json_aware(
                     {
                         if result_str.chars().count() > PRUNE_HEAD + PRUNE_TAIL {
                             parsed["toolResult"] = serde_json::json!(truncate_str(&result_str));
-                            msg["content"] = serde_json::json!(parsed.to_string());
-                            pruned_count += 1;
-                            continue;
+                            replacement = Some(serde_json::json!(parsed.to_string()));
                         }
                     } else if let Some(structured_result) = parsed.get("toolResult") {
                         // 结构化对象/数组 toolResult（如 read_doc 的 {blocks:[...]}）：仅截断 toolResult 字段，
@@ -498,20 +504,74 @@ pub fn prune_old_tool_results_json_aware(
                         let serialized = structured_result.to_string();
                         if serialized.chars().count() > PRUNE_HEAD + PRUNE_TAIL {
                             parsed["toolResult"] = serde_json::json!(truncate_str(&serialized));
-                            msg["content"] = serde_json::json!(parsed.to_string());
-                            pruned_count += 1;
-                            continue;
+                            replacement = Some(serde_json::json!(parsed.to_string()));
                         }
                     }
                 }
-                msg["content"] = serde_json::json!(truncate_str(text));
-                pruned_count += 1;
+                let next_val = replacement.unwrap_or_else(|| serde_json::json!(truncate_str(text)));
+                candidate_updates.push((idx, next_val));
             }
         }
     }
-    let after_est = estimate(messages);
+    if candidate_updates.is_empty() {
+        return (est, 0);
+    }
+
+    let mut preview = messages.to_vec();
+    for (idx, val) in &candidate_updates {
+        preview[*idx]["content"] = val.clone();
+    }
+    let after_est = estimate(&preview);
+    let saved_tokens = est.saturating_sub(after_est);
+    let min_savings_tokens =
+        L1_CACHE_PROTECT_MIN_SAVINGS_TOKENS.min((input_limit_tokens / 5).max(1));
+    let rescues_hard_overflow = est > input_limit_tokens && after_est <= input_limit_tokens;
+    let near_hard_limit = est > input_limit_tokens.saturating_mul(L1_HARD_PRESSURE_PCT) / 100;
+    let last_cache_read = meter.last_cache_read_tokens().unwrap_or(0);
+    let hot_prefix_cache = last_cache_read >= min_savings_tokens;
+    let skip_reason = if !rescues_hard_overflow && saved_tokens < min_savings_tokens {
+        Some("below_min_savings_threshold")
+    } else if !rescues_hard_overflow
+        && hot_prefix_cache
+        && !near_hard_limit
+        && saved_tokens.saturating_mul(3) < last_cache_read
+    {
+        Some("hot_prefix_cache_negative_roi")
+    } else {
+        None
+    };
+    if let Some(reason) = skip_reason {
+        if super::dev_log::track_a_enabled() {
+            super::dev_log::emit(
+                "AG_CONTEXT",
+                "INFO",
+                None,
+                None,
+                None,
+                "compaction.l1_skipped_cache_guard",
+                &format!(
+                    "reason={reason} potential_saved_tok={saved_tokens} min_savings={min_savings_tokens} cache_read={last_cache_read}"
+                ),
+                None,
+                Some(serde_json::json!({
+                    "compactionLayer": "L1",
+                    "reason": reason,
+                    "tokensBefore": est,
+                    "potentialSavedTokensEst": saved_tokens,
+                    "minSavingsTokens": min_savings_tokens,
+                    "lastCacheReadTokens": last_cache_read,
+                    "nearHardLimit": near_hard_limit,
+                })),
+            );
+        }
+        return (est, 0);
+    }
+
+    let pruned_count = candidate_updates.len();
+    for (idx, val) in candidate_updates {
+        messages[idx]["content"] = val;
+    }
     if super::dev_log::track_a_enabled() && pruned_count > 0 {
-        let saved_tokens = est.saturating_sub(after_est);
         super::dev_log::emit(
             "AG_CONTEXT",
             "INFO",
@@ -616,6 +676,65 @@ mod tests {
         let parsed_new: serde_json::Value =
             serde_json::from_str(messages[5]["content"].as_str().unwrap()).unwrap();
         assert_eq!(parsed_new["toolResult"]["content"].as_str().unwrap().len(), 12_000);
+    }
+
+    #[test]
+    fn l1_prune_cache_roi_guard_skips_small_savings_and_protects_hot_prefix() {
+        let tools = serde_json::json!([]);
+        // 生产窗口 81,464（deepseek-v4-pro）：单条 10,000 字旧工具消息裁剪仅省 ~1,200 tokens (< 8,000)，
+        // 必须跳过原地改写以保护上游已命中的 42K KV Cache。
+        let small_old_tool = serde_json::json!({
+            "toolResult": { "content": "X".repeat(10_000) },
+            "executionReceipt": { "toolCallId": "tc-small", "executionStatus": "succeeded" }
+        })
+        .to_string();
+        let mut msgs_small = vec![
+            serde_json::json!({"role": "system", "content": "S".repeat(120_000)}),
+            serde_json::json!({"role": "tool", "tool_call_id": "tc-small", "content": small_old_tool}),
+            serde_json::json!({"role": "assistant", "content": "a1"}),
+            serde_json::json!({"role": "user", "content": "u1"}),
+            serde_json::json!({"role": "assistant", "content": "a2"}),
+            serde_json::json!({"role": "tool", "tool_call_id": "tc-tail", "content": "tail"}),
+        ];
+        let before_small = msgs_small.clone();
+        let mut meter = TokenMeter::default();
+        let chars_small = super::super::token_meter::serialized_chars_len(&msgs_small, &tools);
+        meter.record_provider_usage(60_000, Some(42_000), Some(18_000), chars_small);
+        let (_est_small, pruned_small) =
+            prune_old_tool_results_json_aware(&mut msgs_small, &tools, &meter, 81_464);
+        assert_eq!(pruned_small, 0, "saving < 8000 tokens must not bust KV Cache");
+        assert_eq!(msgs_small, before_small, "messages must stay byte-identical");
+
+        // 热前缀缓存 48K 且处于 76%（未接近 90% 硬上限）时，即便能省 ~9,000 tokens (< 48K/3)，仍保护缓存不零碎击穿。
+        let medium_old_tool = serde_json::json!({
+            "toolResult": { "content": "M".repeat(40_000) },
+            "executionReceipt": { "toolCallId": "tc-mid", "executionStatus": "succeeded" }
+        })
+        .to_string();
+        let mut msgs_mid = vec![
+            serde_json::json!({"role": "system", "content": "S".repeat(120_000)}),
+            serde_json::json!({"role": "tool", "tool_call_id": "tc-mid", "content": medium_old_tool}),
+            serde_json::json!({"role": "assistant", "content": "a1"}),
+            serde_json::json!({"role": "user", "content": "u1"}),
+            serde_json::json!({"role": "assistant", "content": "a2"}),
+            serde_json::json!({"role": "tool", "tool_call_id": "tc-tail", "content": "tail"}),
+        ];
+        let before_mid = msgs_mid.clone();
+        let mut meter_hot = TokenMeter::default();
+        let chars_mid = super::super::token_meter::serialized_chars_len(&msgs_mid, &tools);
+        meter_hot.record_provider_usage(62_000, Some(48_000), Some(14_000), chars_mid);
+        let (_est_mid, pruned_mid) =
+            prune_old_tool_results_json_aware(&mut msgs_mid, &tools, &meter_hot, 81_464);
+        assert_eq!(pruned_mid, 0, "hot cache below hard pressure should avoid low-ROI bust");
+        assert_eq!(msgs_mid, before_mid);
+
+        // 真正逼近硬上限（> 90%，76,000 / 81,464）且净节省 >= 8,000 tokens 时，集中触发一次 L1 裁剪。
+        let mut meter_hard = TokenMeter::default();
+        meter_hard.record_provider_usage(76_000, Some(48_000), Some(28_000), chars_mid);
+        let (est_hard, pruned_hard) =
+            prune_old_tool_results_json_aware(&mut msgs_mid, &tools, &meter_hard, 81_464);
+        assert_eq!(pruned_hard, 1, "high-savings prune under hard pressure must execute");
+        assert!(est_hard < 76_000 - 8_000, "pruned tokens should drop materially");
     }
 
     #[test]

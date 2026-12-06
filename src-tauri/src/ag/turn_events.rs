@@ -138,6 +138,8 @@ fn audit_metadata_level(payload: &Value, include_containers: bool) -> Value {
         "completionTokens",
         "totalTokens",
         "reasoningTokens",
+        "inputTokens",
+        "outputTokens",
         "jsonValid",
         "requestedDirectoryLimit",
         "returnedBlockCount",
@@ -206,6 +208,10 @@ fn audit_metadata_level(payload: &Value, include_containers: bool) -> Value {
         "pinnedPlanAttached",
         "pinnedSkillCount",
         "postCompactionAnchorHit",
+        "summaryChars",
+        "consecutiveFailures",
+        "backoffUntilRound",
+        "circuitOpen",
         "actionId",
         "actionDomain",
         "actionRuntime",
@@ -1079,7 +1085,7 @@ pub fn list_safe_events(
         "SELECT event_id, turn_id, seq, occurred_at, payload_version, payload_json \
          FROM agent_turn_events \
          WHERE workspace_id = ?1 AND turn_id = ?2 AND seq > ?3 AND kind IN ( \
-           'chunk','intent_updated','route_updated','tool_request','tool_result','project_report','diff_proposed', \
+           'chunk','intent_updated','route_updated','tool_request','tool_result','diff_proposed', \
            'step_progress','decision_request_proposed','decision_request_resolved', \
            'clarification_required','done','error' \
          ) ORDER BY seq ASC",
@@ -1111,9 +1117,10 @@ pub fn list_safe_events(
  * type:     QUERY
  * chain:    AG-TURN, AG-TOOL
  * rules:    BR-AG-OBS-001, BR-AG-PERSIST-001, BR-SYS-DATA-008
- * term_ref: TERM-AG-021, TERM-AG-023
+ * term_ref: TERM-AG-023
  * boundary: in=WorkspaceScopedTurnAndAppendOnlyEvidenceEvents | out=EvidenceLedgerV1(validSameTurnSourceEventOrder) | does_not=acceptCrossWorkspaceFailedReadOrModelSuppliedEvidence | consumer=BR-AG-PERSIST-001,BR-AG-OBS-001,BR-SYS-DATA-008
  */
+#[allow(dead_code)]
 pub(super) fn rebuild_evidence_ledger(
     conn: &Connection,
     workspace_id: &str,

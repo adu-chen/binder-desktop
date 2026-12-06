@@ -1470,37 +1470,38 @@ describe("Agent 当前事实呈现", () => {
     expect(usage).toBeTruthy();
     expect(usage.getAttribute("title")).toContain("↑12,480");
     expect(usage.getAttribute("title")).toContain("↓1,032");
+    // Wave 3 F4：覆盖核对胶囊（ProjectReportCard）已前后端彻底退场，终态消息不再渲染该胶囊。
+    expect(screen.queryByRole("button", { name: /覆盖核对/ })).toBeNull();
+    expect(screen.queryByLabelText("项目报告")).toBeNull();
   });
 
-  it("在对应 assistant 回合展示 ProjectReport 的已读、未读与不确定性", () => {
+  // covers: BR-AG-UI-001
+  it("按 turnId 回填 done 事件的 token 用量后，末条消息页脚稳定展示 ↑xxxk ↓xxk", () => {
     const sessionId = agStore.getSnapshot().activeSessionId;
     agStore.pushMessage(sessionId, {
-      id: "report-answer",
-      role: "assistant",
-      content: "检查完成",
-      turnId: "t-report",
+      id: "usage-turn-user",
+      role: "user",
+      content: "制作汇报",
+      turnId: "t-usage-turn",
       turnStatus: "completed",
     });
-    agStore.projectProjectReport("t-report", {
-      version: "project-report-v2",
-      turnId: "t-report",
-      evidenceThroughSeq: 8,
-      requestedScope: ["notes/a.md", "notes/b.md"],
-      readItems: [{ relPath: "notes/a.md", source: "read_doc", coverage: "full_document", evidenceIds: ["e1"] }],
-      unreadItems: [{ relPath: "notes/b.md", reason: "read_failed" }],
-      findings: [{ statement: "标题需要统一", evidenceIds: ["e1"], uncertainty: "low" }],
-      uncertainties: ["notes/b.md 尚未读取"],
+    agStore.pushMessage(sessionId, {
+      id: "usage-turn-answer",
+      role: "assistant",
+      content: "汇报已就绪",
+      turnId: "t-usage-turn",
+      turnStatus: "completed",
+      startedAt: Date.now() - 45_000,
+      completedAt: Date.now(),
     });
+    agStore.setTurnUsage(sessionId, "t-usage-turn", { inputTokens: 486_200, outputTokens: 28_400 });
 
     render(<MessageList />);
 
-    expect(screen.queryByLabelText("项目报告")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /覆盖核对：已读 1 · 1 项未读 · 1 项待确认/ }));
-    expect(screen.getByLabelText("项目报告")).toBeTruthy();
-    expect(screen.getByText("已读 1")).toBeTruthy();
-    expect(screen.getByText("未读 1")).toBeTruthy();
-    expect(screen.getByText("notes/b.md 尚未读取")).toBeTruthy();
-    expect(screen.getByText("不确定性：low")).toBeTruthy();
+    const usage = screen.getByText("↑486.2k ↓28.4k");
+    expect(usage).toBeTruthy();
+    expect(usage.getAttribute("title")).toContain("↑486,200");
+    expect(usage.getAttribute("title")).toContain("↓28,400");
   });
 });
 
@@ -2723,6 +2724,73 @@ describe("Wave 2 F4：多段恢复耗时、TaskRunDock 计划进度与 Composer 
     expect(screen.getByText("s1: 建档并读取规范")).toBeTruthy();
     expect(screen.getByText("s4: 排版自检")).toBeTruthy();
     act(() => agStore.clearActiveTurn("t-plan"));
+  });
+
+  // covers: BR-SYS-STATE-008
+  it("Wave 3 F4：当 run.candidateSteps 被空路线清空时，TaskRunDock 从 taskPlans 兜底展示 6/6 而非 24/24", () => {
+    const observedSteps = Array.from({ length: 24 }, (_, idx) => ({
+      stepId: `obs-${idx}`,
+      kind: "tool",
+      label: `tool_${idx}`,
+      status: "completed" as const,
+      dependsOn: [],
+      sourceEventId: `ev-obs-${idx}`,
+      sourceEventSeq: idx + 1,
+    }));
+    const planSteps: TaskStepView[] = [
+      "[done] s1: 建档",
+      "[done] s2: 封面",
+      "[done] s3: 执行摘要",
+      "[done] s4: 业绩表",
+      "[done] s5: 亮点与计划",
+      "[done] s6: 体检收尾",
+    ].map((label, idx) => ({
+      stepId: `p${idx + 1}`,
+      kind: "candidate",
+      label,
+      status: "candidate",
+      dependsOn: [],
+      sourceEventId: `ev-p${idx + 1}`,
+      sourceEventSeq: idx + 1,
+    }));
+    const session: AgSession = {
+      id: "s-plan-fallback",
+      title: "Q3 复盘",
+      mode: "edit",
+      messages: [{ id: "m1", role: "user", content: "生成复盘报告", turnId: "t-plan-fb" }],
+      toolCalls: [],
+      createdAt: 1,
+      archived: false,
+      turnsLoaded: true,
+      taskRuns: [{
+        taskRunId: "run-plan-fb",
+        workspaceId: "ws-1",
+        sessionId: "s-plan-fallback",
+        sourceTurnIds: ["t-plan-fb"],
+        throughSeq: 40,
+        goal: "制作 Q3 复盘汇报",
+        status: "completed",
+        observedSteps,
+        waitingOn: [],
+        currentRouteRevision: 14,
+        candidateSteps: [],
+        createdAt: 1,
+        updatedAt: 40,
+      }],
+      taskPlans: [{
+        planId: "plan:run-plan-fb:2",
+        taskRunId: "run-plan-fb",
+        throughSeq: 30,
+        routeRevision: 2,
+        summary: "制作 Q3 复盘汇报",
+        candidateSteps: planSteps,
+      }],
+    };
+    act(() => agStore.hydrateSessions([session], session.id));
+
+    const { container } = render(<TaskRunDock />);
+    expect(container.querySelector(".taskdock-count")?.textContent).toBe("6/6");
+    expect(container.querySelector("[role='progressbar']")?.getAttribute("aria-valuenow")).toBe("100");
   });
 
   // covers: BR-SYS-STATE-007

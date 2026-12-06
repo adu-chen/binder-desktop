@@ -388,7 +388,7 @@ TaskRunProjectionV2 / TaskPlanProjectionV2 / TaskStepProjectionV2
   observed_steps[] / waiting_on[] / current_route_revision? / candidate_steps[]
   // 不含 required_grant、执行游标或执行命令
 
-ProjectReportV2 (TERM-AG-021, runtime-derived)
+ProjectReportV2 (TERM-AG-021, 已退场 / 仅保留 SYS 历史线缆兼容类型，AG 不再派生或下发)
   version=project-report-v2 / turn_id / evidence_through_seq / requested_scope[]
   read_items[]: rel_path, source, coverage, evidence_ids[]
   unread_items[]: rel_path, reason
@@ -426,9 +426,8 @@ CapabilityGrantV2
 `CapabilityGrantV2` 在每次工具请求前按当前事实重新计算，动作结束即失效；IntentResult、TaskPlan 和兼容
 IntentResultV1.allowed_tools 不参与授权。注册表中存在但当前 grant 未包含的工具必须拒绝，Prompt/tool
 manifest 只投影 provider 调用前计算的工具集。TurnEvent 持久化不可变事实；其余 projection 可重建。
-成功只读 ToolResult 的 `evidence_ids` 由运行时生成并与 EvidenceLedger 同源，模型不可自定义。运行时从
-ModelFinalEnvelopeV2 派生 ProjectReport：只保留当前 turn、`evidence_through_seq` 范围内存在且覆盖等级
-足够的引用；未知/跨回合/覆盖不足的 finding 转入 uncertainties。该 envelope 不是工具调用或授权来源。
+成功只读 ToolResult 的 `evidence_ids` 由运行时生成并与 EvidenceLedger 同源，模型不可自定义。
+自 Wave 3（AG-WAVE3-FIX-01）起，运行时不再派生或发射 `project_report` 安全事件，历史库中遗留的 `project_report` 事件由 `list_safe_events` 静默忽略；底层 `EvidenceLedger` 继续保留。
 默认不持久化额外用户正文副本、密钥或模型隐藏推理。
 
 #### 完整工作流与失败交付（AG-WORKFLOW-COMPLETION-01）
@@ -1011,3 +1010,4 @@ status: mapped
 | 2026-10-27 | v1.35 | 新AgentTurn传输改为授权业务函数直接暴露；`_binderTurn`承载响应级语义，历史批次回合按冻结版本续行，不改变逐项授权与确认/保存边界。 |
 | 2026-10-29 | v1.38 | AG-CONTROL-ENVELOPE-CONTRACT-01：撤回 v1.37 的“只读schema允许后续省略副本”。schema按单次调用描述、无法表达“仅响应首个需要”，可选字段使唯一的只读调用先被schema接受、再被运行时判`AG_MODEL_CONTROL_MISSING`，连续三次即触发`AG_MODEL_CORRECTION_LIMIT`（见 turn t-1793264617525-6）。改为所有业务工具必填`_binderTurn`；运行时仍保留首个为主控制、相同只读副本只记观察；提示词与纠错说明同步明确“arguments顶层、不得嵌套params/calls封套、重试必须补全完整控制”。 |
 | 2026-11-09 | v1.39 | DOCX-NATIVE-ALIGNMENT-01：清理 `§2` 测试边界遗留 LibreOffice 表述，收敛为“DOCX 转换或外部转换器”。 |
+| 2026-12-06 | v1.40 | AG-WAVE3-FIX-01：登记 `ProjectReportV2`（`TERM-AG-021`）按人类裁决退场，AG 不再派生或发射 `project_report` 事件，`list_safe_events` 忽略历史遗留行；保留 `EvidenceLedger` 与 `Done.usage` 跨段/恢复口径。 |

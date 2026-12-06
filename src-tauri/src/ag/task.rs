@@ -1478,6 +1478,41 @@ fn projection_events(
     rows.collect()
 }
 
+fn is_structured_working_plan_step(label: &str) -> bool {
+    let trimmed = label.trim_start();
+    let Some(rest) = trimmed.strip_prefix('[') else {
+        return false;
+    };
+    let Some((tag, after)) = rest.split_once(']') else {
+        return false;
+    };
+    !after.trim().is_empty()
+        && matches!(
+            tag.to_ascii_lowercase().as_str(),
+            "done" | "in_progress" | "pending" | "blocked" | "skipped" | "failed" | "cancelled"
+        )
+}
+
+fn route_step_labels(route_event: &ProjectionEvent) -> Vec<&str> {
+    route_event
+        .payload
+        .get("steps")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|value| value.as_str().map(str::trim).filter(|s| !s.is_empty()))
+        .collect()
+}
+
+fn is_structured_working_plan_route(route_event: &ProjectionEvent) -> bool {
+    let steps = route_step_labels(route_event);
+    !steps.is_empty() && steps.iter().all(|s| is_structured_working_plan_step(s))
+}
+
+fn route_has_steps(route_event: &ProjectionEvent) -> bool {
+    !route_step_labels(route_event).is_empty()
+}
+
 fn candidate_steps(task_run_id: &str, route_event: &ProjectionEvent) -> Vec<TaskStepProjectionV2> {
     route_event
         .payload
@@ -1548,6 +1583,9 @@ pub fn rebuild_task_projection(
     let mut waiting_on = BTreeSet::new();
     let mut latest_route: Option<&ProjectionEvent> = None;
     let mut route_revision = None;
+    let mut latest_non_empty_route: Option<&ProjectionEvent> = None;
+    let mut non_empty_route_revision = None;
+    let mut latest_working_plan_route: Option<&ProjectionEvent> = None;
     let mut created_at = control.as_ref().map(|row| row.created_at).unwrap_or(0);
     let mut updated_at = control.as_ref().map(|row| row.updated_at).unwrap_or(0);
 
@@ -1585,6 +1623,16 @@ pub fn rebuild_task_projection(
                 if route_revision.is_none_or(|current| revision >= current) {
                     route_revision = Some(revision);
                     latest_route = Some(event);
+                }
+                if is_structured_working_plan_route(event) {
+                    // Wave 3 F4：update_plan 结构化计划步骤使用独立 revision（1, 2...），
+                    // 必须按事件顺序保留最新计划，不被每轮 intent.revision 递增但 steps=[] 的空路线覆盖。
+                    latest_working_plan_route = Some(event);
+                } else if route_has_steps(event)
+                    && non_empty_route_revision.is_none_or(|current| revision >= current)
+                {
+                    non_empty_route_revision = Some(revision);
+                    latest_non_empty_route = Some(event);
                 }
             }
             "provider_started" | "step_progress" => {
@@ -1723,9 +1771,15 @@ pub fn rebuild_task_projection(
             _ => {}
         }
     }
-    let candidate_steps = latest_route
+    let effective_route = latest_working_plan_route
+        .or(latest_non_empty_route)
+        .or(latest_route);
+    let candidate_steps = effective_route
         .map(|event| candidate_steps(task_run_id, event))
         .unwrap_or_default();
+    let effective_route_revision = effective_route
+        .and_then(|event| event.payload.get("revision").and_then(|value| value.as_u64()))
+        .or(route_revision);
     Ok(Some(TaskRunProjectionV2 {
         task_run_id: task_run_id.to_string(),
         workspace_id: workspace_id.to_string(),
@@ -1736,7 +1790,7 @@ pub fn rebuild_task_projection(
         status,
         observed_steps,
         waiting_on: waiting_on.into_iter().collect(),
-        current_route_revision: route_revision,
+        current_route_revision: effective_route_revision,
         candidate_steps,
         created_at,
         updated_at,
@@ -1781,15 +1835,27 @@ pub fn list_plans_by_run(
     let Some(revision) = run.current_route_revision else {
         return Ok(Vec::new());
     };
-    let summary = projection_events(conn, workspace_id, session_id, task_run_id)?
-        .into_iter()
-        .filter(|event| event.kind == "route_updated")
-        .filter_map(|event| {
-            let event_revision = event.payload.get("revision")?.as_u64()?;
-            let summary = event.payload.get("summary")?.as_str()?.to_string();
-            (event_revision == revision).then_some(summary)
+    let route_events: Vec<ProjectionEvent> =
+        projection_events(conn, workspace_id, session_id, task_run_id)?
+            .into_iter()
+            .filter(|event| event.kind == "route_updated")
+            .collect();
+    let summary = route_events
+        .iter()
+        .rev()
+        .find(|event| is_structured_working_plan_route(event))
+        .or_else(|| {
+            route_events.iter().rev().find(|event| {
+                event.payload.get("revision").and_then(|v| v.as_u64()) == Some(revision)
+                    && route_has_steps(event)
+            })
         })
-        .last()
+        .or_else(|| {
+            route_events.iter().rev().find(|event| {
+                event.payload.get("revision").and_then(|v| v.as_u64()) == Some(revision)
+            })
+        })
+        .and_then(|event| event.payload.get("summary")?.as_str().map(str::to_string))
         .unwrap_or_default();
     Ok(vec![TaskPlanProjectionV2 {
         plan_id: format!("plan:{task_run_id}:{revision}"),
@@ -2567,6 +2633,71 @@ mod tests {
         assert!(list_task_runs_by_session(&conn, "ws1", "s2")
             .unwrap()
             .is_empty());
+    }
+
+    // Wave 3 F4：后续 model_semantics 的高 revision 空路线（steps: []）不得覆盖 update_plan 的结构化计划步数。
+    #[test]
+    fn working_plan_route_is_preserved_against_higher_revision_empty_route_updates() {
+        let conn = fresh();
+        let task_run_id = begin_turn(&conn, "ws1", "s1", None).unwrap();
+        insert_turn(&conn, "turn-plan", "s1", &task_run_id);
+        insert_event(
+            &conn,
+            "turn-plan",
+            "s1",
+            1,
+            "task_projected",
+            serde_json::json!({"taskRunId": task_run_id, "goal": "制作 Q3 复盘汇报"}),
+        );
+        // Round 2: model_semantics 发 revision=2, steps=[]
+        insert_event(
+            &conn,
+            "turn-plan",
+            "s1",
+            2,
+            "route_updated",
+            serde_json::json!({"revision": 2, "summary": "", "steps": []}),
+        );
+        // Round 2: update_plan 发 revision=1（低于 intent.revision=2），带 4 个结构化步骤
+        insert_event(
+            &conn,
+            "turn-plan",
+            "s1",
+            3,
+            "route_updated",
+            serde_json::json!({
+                "revision": 1,
+                "summary": "制作 Q3 复盘汇报",
+                "steps": [
+                    "[done] 新建文档",
+                    "[done] 编写封面与执行摘要",
+                    "[in_progress] 插入核心业绩表",
+                    "[pending] 版式体检与收尾"
+                ]
+            }),
+        );
+        // Round 12..14: 后续多轮 model_semantics 发 revision=12..14, steps=[]
+        insert_event(
+            &conn,
+            "turn-plan",
+            "s1",
+            4,
+            "route_updated",
+            serde_json::json!({"revision": 14, "summary": "", "steps": []}),
+        );
+
+        let run = rebuild_task_projection(&conn, "ws1", "s1", &task_run_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(run.current_route_revision, Some(1));
+        assert_eq!(run.candidate_steps.len(), 4);
+        assert_eq!(run.candidate_steps[0].label, "[done] 新建文档");
+        assert_eq!(run.candidate_steps[3].label, "[pending] 版式体检与收尾");
+
+        let plans = list_plans_by_run(&conn, "ws1", "s1", &task_run_id).unwrap();
+        assert_eq!(plans.len(), 1);
+        assert_eq!(plans[0].summary, "制作 Q3 复盘汇报");
+        assert_eq!(plans[0].candidate_steps.len(), 4);
     }
 
     // covers: BR-SYS-STATE-008

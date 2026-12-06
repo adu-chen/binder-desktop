@@ -1013,7 +1013,7 @@ fn parse_agent_context_facts(
  * type:     API
  * chain:    AG-TURN, AG-TOOL
  * rules:    BR-AG-OBS-001, BR-AG-STATE-001, BR-AG-STATE-004, BR-AG-DATA-008, BR-ED-DATA-008, BR-SYS-STATE-007, BR-SYS-DATA-008
- * term_ref: TERM-AG-001, TERM-AG-012, TERM-AG-013, TERM-AG-014, TERM-AG-015, TERM-AG-016, TERM-AG-020, TERM-AG-021, TERM-AG-023
+ * term_ref: TERM-AG-001, TERM-AG-012, TERM-AG-013, TERM-AG-014, TERM-AG-015, TERM-AG-016, TERM-AG-020, TERM-AG-023
  * boundary: in=ValidatedRuntimeProfileAndAgentTurnRequestOrSameTurnResumeAndAgentReadContext | out=AdaptiveModelToolEventStreamContextEvidenceOrNonTerminalWaitAndOptionalTaskRunProjection | effect=IPC-ag_start_turn | delegate=require_runtime_profile,prepare_turn_prompt,ent::gateway::check_gate_detailed,ag::turn::transition,run_turn_tool_loop,register_active_agent_turn | does_not=classifyIntentByKeywordsDefaultMissingRuntimeProfileCreateNewTurnForResumeBypassCurrentGateOutcomeOrWriteDocumentContentOutsidePendingDiff | consumer=BR-AG-STATE-001,BR-AG-DATA-008,BR-AG-OBS-001,BR-SYS-STATE-007,BR-SYS-DATA-008,BR-ED-DATA-008
  */
 /// PI-AG-WIRE-01 · `ag_start_turn`（独立 async tauri command，不走 dispatch 信封）。
@@ -1417,6 +1417,10 @@ pub(crate) async fn run_agent_turn_with_attachments<R: tauri::Runtime>(
                 error: None,
                 segments: None,
                 attachments: (!attachments.is_empty()).then(|| attachments.clone()),
+                usage: None,
+                started_at: None,
+                completed_at: None,
+                internal_continuation: None,
             },
             assistant_message: None,
             tool_summaries: Vec::new(),
@@ -1826,6 +1830,9 @@ pub(crate) async fn run_agent_turn_with_attachments<R: tauri::Runtime>(
                 completed_edits: checkpoint.completed_edits,
                 observed_tokens_per_kchars: checkpoint.observed_tokens_per_kchars,
                 visual_self_check: checkpoint.visual_self_check,
+                usage_input_tokens: checkpoint.usage_input_tokens,
+                usage_output_tokens: checkpoint.usage_output_tokens,
+                usage_observed: checkpoint.usage_observed,
             }),
             checkpoint.frozen_base_messages,
             checkpoint.tool_manifest_hash,

@@ -258,9 +258,7 @@ zh: 项目报告
 en: ProjectReport
 forbidden: 项目总结, 项目扫描报告, workspace 报告, 分析总结, 普通回答
 -->
-面向用户的结构化只读分析投影，声明本轮请求范围、由 EvidenceLedger 证明的已读项及来源、未读范围、
-结论证据和不确定性。ProjectReport 由运行时把真实上下文/ToolResult 证据与模型最终回答关联后派生，
-不要求模型调用完成工具；模型自述、目录列表或搜索命中不能提高实际读取覆盖（BR-AG-OBS-001）。
+【已退场（2026-12-06 AG-WAVE3-FIX-01 人类裁决）】原面向用户的只读分析胶囊投影；自 Wave 3 起 AG 侧已彻底移除前端「覆盖核对」胶囊展示及前后端派生/发射逻辑，底层只读证据真源继续由 `EvidenceLedger`（`TERM-AG-023`）承载（`BR-AG-OBS-001`）。本术语条仅保留用于兼容 `SYS` 管辖的历史线缆结构定义（`ipc/mod.rs`、`types/mod.rs`）。
 
 <!-- TERM
 term_id: TERM-AG-022
@@ -763,18 +761,9 @@ rule_id: BR-AG-OBS-001
 主链路: AG-TURN, AG-TOOL
 域: OBS
 -->
-运行时必须从 ContextFrozen 与成功只读 ToolResult 的 TurnEvent 确定性派生 EvidenceLedger；模型输出、失败
-ToolCall、目录枚举和搜索命中只能登记它们实际证明的范围，不能自报为完整正文读取。Inspect/Search/Analyze
-类回合完成时，运行时把当前 EvidenceLedger 与模型最终回答关联，派生版本化 ProjectReport（TERM-AG-021），
-至少包含 requestedScope、readItems、unreadItems、findings 与 uncertainties；每个 readItem 必须声明 relPath、
-source、coverage、version/hash 并能反查证据事件。未被证明的路径只能进入 unreadItems 或 uncertainties。
-成功读取结果必须把运行时生成的 evidence_id 连同内容交给模型；模型最终输出可为结论声明 evidence_ids，
-运行时只接受当前回合、截至当前 seq 且确实存在于 EvidenceLedger 的引用。未知、跨回合、覆盖等级不足或
-未声明证据的结论不得写成已证实 finding，只能进入 uncertainties；该结构化关联不是模型完成工具。
+运行时必须从 ContextFrozen 与成功只读 ToolResult 的 TurnEvent 确定性派生 `EvidenceLedger`（`TERM-AG-023`）；模型输出、失败 ToolCall、目录枚举和搜索命中只能登记它们实际证明的范围，不能自报为完整正文读取。成功读取结果必须把运行时生成的 `evidence_id` 连同内容交给模型；证据账本只接受当前回合、截至当前 seq 且来源事件确实存在的同工作区记录，不接受模型自报写入，不授予读取、编辑、Proposal 或磁盘权限。
 
-ProjectReport 是只读呈现投影，不是模型工具、完成门或新的事实输入：不创建 TaskRun/DecisionRequest/
-ChangeProposal/Diff，不写 LogicalState/DiskState，不扩大 CapabilityGrant 或 ExplicitEditTargetSet。若模型回答
-声称的覆盖高于 EvidenceLedger，运行时必须按真实覆盖降级报告或标记不确定性，不得伪造成功读取。
+【退场登记（2026-12-06 AG-WAVE3-FIX-01 人类裁决）】原基于 `EvidenceLedger` 在回合终态额外派生并向聊天面板渲染的 `ProjectReport`（`TERM-AG-021` /「覆盖核对」胶囊）已从 AG 前后端彻底移除；底层 `EvidenceLedger` 与只读 `evidence_id` 审计链继续保留作为运行时唯一读取证据真源。
 
 ## §5.1 提示词 / 上下文组装架构（AG-TURN，2026-06-12 补 B-1）
 
@@ -1863,3 +1852,4 @@ status: mapped
 | 2026-12-03 | v2.97 | 内置地图引擎 G2：新增 §14（Rust 端离线地图渲染、分级设色/气泡/路线、DOCX/PPTX/HTML 三落点、天地图合规底图与审图号 fail-closed），并登记 REQ-AG-025 → `AG-ACTION-ENGINE`/`BR-AG-VERIFY-003` 映射；地图专属 `BR-AG-DATA-021` 随 M1 实现登记。 |
 | 2026-12-04 | v3.02 | AG-SESSION-TURN-ISOLATION-01：§2.2 由“单执行槽”收敛为“同一会话单活、不同会话可并行”；前端回合态改为会话级 `activeTurns`/`pendingDecisions`/`currentActions`，解除旧会话对新建会话发送、排队、停止与裁决的阻断；后端 `active_agent_turns` 仍按 `session_id` 守卫同会话单活。 |
 | 2026-12-05 | v3.03 | AG-DECISION-RECEIPT-01：TERM-AG-011 消息片段新增 `decision`（用户决策回执）；BR-AG-UI-001 要求确认/取消后把用户实际选择（选项/自由输入）内嵌于回合信息流，并随 `assistantMessage.segments` 持久化，不伪造 `role=user` 消息、不写入 prompt/history；补齐旧 payload 降级与 Rust `TurnSegment::Decision` 序列化契约。 |
+| 2026-12-06 | v3.04 | AG-WAVE3-FIX-01：按人类裁决彻底退场 `ProjectReport`（`TERM-AG-021`）前端「覆盖核对」胶囊与前后端派生/发射逻辑，保留 `EvidenceLedger`（`TERM-AG-023`）作为 `BR-AG-OBS-001` 只读证据真源；术语条保留退场说明以兼容 SYS 历史线缆结构。 |

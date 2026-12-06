@@ -412,28 +412,6 @@ fn required_terminal_tool_error(
     )
 }
 
-fn requested_report_scope(
-    intent: &ag::context::IntentResultV2,
-    active_doc_path: Option<&str>,
-) -> Vec<String> {
-    let mut scope = BTreeSet::new();
-    for candidate in &intent.target_candidates {
-        if let Some(path) = candidate.rel_path.as_deref() {
-            scope.insert(path.to_string());
-        } else if matches!(candidate.kind.as_str(), "current_document" | "selection") {
-            if let Some(path) = active_doc_path {
-                scope.insert(path.to_string());
-            }
-        } else if candidate.kind == "workspace" {
-            scope.insert(".".to_string());
-        }
-    }
-    if scope.is_empty() {
-        scope.insert(active_doc_path.unwrap_or(".").to_string());
-    }
-    scope.into_iter().collect()
-}
-
 /// Channel/补流只公开工具身份、目标路径和参数键，不复制查询正文、文档块或修改载荷。
 fn safe_tool_params(params: &serde_json::Value) -> serde_json::Value {
     let Some(object) = params.as_object() else {
@@ -914,60 +892,6 @@ fn apply_control_and_observe(
         explicit_edit_target_set,
         task_run_id,
         control,
-    )
-}
-
-/**
- * @GOV
- * codes:    BR-AG-OBS-001-EFFECT-AG-AG-TURN-072
- * type:     EFFECT
- * chain:    AG-TURN
- * rules:    BR-AG-OBS-001
- * term_ref: TERM-AG-021, TERM-AG-023
- * boundary: in=IntentResultVisibleAnswerEvidenceLedgerAndModelFindings | out=ProjectReportTurnEventOrSkipForToolFreeAnswer | effect=DB-rebuild_evidence_ledger | does_not=acceptModelClaimedCoverageOrTreatProjectReportAsCompletionGate | consumer=BR-AG-OBS-001
- */
-#[allow(clippy::too_many_arguments)]
-fn emit_project_report(
-    state: &AppState,
-    emitter: &TurnEventEmitter<'_>,
-    latch: &ag::turn::TerminalLatch,
-    workspace_id: &str,
-    turn_id: &str,
-    intent: &ag::context::IntentResultV2,
-    active_doc_path: Option<&str>,
-    findings: &[ag::model_output::ModelFinalFindingV2],
-    any_tool_called: bool,
-) -> Result<bool, IpcError> {
-    // 直接回答且没有工具或证据结论时，不把打开资源的 session_metadata
-    // 强行包装成项目调查报告；专业事实仍保留在 EvidenceLedger 中。
-    if intent.intent_type == ag::context::IntentTypeV2::Answer
-        && !any_tool_called
-        && findings.is_empty()
-    {
-        return Ok(true);
-    }
-    let evidence_ledger = {
-        let conn = state.db.lock().map_err(|_| {
-            IpcError::new(
-                "WS_DB_BUSY",
-                "数据库连接繁忙，无法派生 ProjectReport",
-                true,
-                false,
-            )
-        })?;
-        super::turn_events::rebuild_evidence_ledger(&conn, workspace_id, turn_id)?
-    };
-    let project_report = ag::tool_exec::derive_project_report(
-        turn_id,
-        requested_report_scope(intent, active_doc_path),
-        &evidence_ledger,
-        findings,
-    );
-    emitter.emit(
-        latch,
-        AgTurnEventPayload::ProjectReport {
-            report: project_report,
-        },
     )
 }
 
@@ -2038,6 +1962,9 @@ fn park_clarification<R: tauri::Runtime>(
             tool_manifest_hash: Some(tool_manifest_hash),
             observed_tokens_per_kchars: restored_carryover.observed_tokens_per_kchars,
             visual_self_check: restored_carryover.visual_self_check,
+            usage_input_tokens: restored_carryover.usage_input_tokens,
+            usage_output_tokens: restored_carryover.usage_output_tokens,
+            usage_observed: restored_carryover.usage_observed,
         },
     );
     if let Err(error) = park_result {
@@ -2073,18 +2000,12 @@ fn park_clarification<R: tauri::Runtime>(
     Ok(())
 }
 
-/// final 回答的收尾：派生/emit ProjectReport，并在成功时执行终态结算。
-/// ProjectReport 失败仍按原路径结算 TaskRun Failed 并广播 Finalizing 错误；不推进 SM-AG-01。
+/// final 回答的收尾：直接执行回合与 TaskRun 终态结算（Wave 3 已按人类裁决退场 ProjectReport，底层 EvidenceLedger 保留）。
 struct FinalAnswerFacts<'a> {
     state: &'a AppState,
     latch: &'a ag::turn::TerminalLatch,
-    workspace_id: &'a str,
     turn_id: &'a str,
     task_run_id: Option<&'a str>,
-    intent: &'a ag::context::IntentResultV2,
-    active_doc_path: Option<&'a str>,
-    findings: &'a [ag::model_output::ModelFinalFindingV2],
-    any_tool_called: bool,
     completion: Option<&'a ag::model_output::ModelCompletion>,
     side_effect_intent: &'a ag::context::SideEffectIntentV2,
     structure_warning: Option<&'a str>,
@@ -2098,40 +2019,13 @@ struct FinalAnswerFacts<'a> {
  * type:     EFFECT
  * chain:    AG-TURN
  * rules:    BR-AG-STATE-005, BR-AG-OBS-001
- * boundary: in=FinalAnswerIntentFindingsAndCompletion | out=ProjectReportEventCompletedSettlementOrReportFailureSettlement | delegate=emit_project_report,settle_completed_turn | consumer=BR-AG-STATE-005,BR-AG-OBS-001 | does_not=advanceToolLoopTransitionOrCreateNewEvidence
+ * boundary: in=FinalAnswerCompletionAndUsage | out=CompletedTurnAndTaskRunSettlement | delegate=settle_completed_turn | consumer=BR-AG-STATE-005,BR-AG-OBS-001 | does_not=advanceToolLoopTransitionOrCreateNewEvidence
  */
 fn finish_final_answer<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     emitter: &TurnEventEmitter<'_>,
     facts: FinalAnswerFacts<'_>,
 ) -> Result<(), IpcError> {
-    match emit_project_report(
-        facts.state,
-        emitter,
-        facts.latch,
-        facts.workspace_id,
-        facts.turn_id,
-        facts.intent,
-        facts.active_doc_path,
-        facts.findings,
-        facts.any_tool_called,
-    ) {
-        Ok(true) => {}
-        Ok(false) => return Ok(()),
-        Err(error) => {
-            settle_and_emit_ag_turn_error_from(
-                facts.state,
-                facts.task_run_id,
-                emitter,
-                facts.latch,
-                app,
-                facts.turn_id,
-                &error,
-                ag::turn::TurnState::Finalizing,
-            );
-            return Ok(());
-        }
-    }
     settle_completed_turn(
         facts.state,
         app,
@@ -2281,6 +2175,9 @@ pub(super) struct ResumedLoopRuntimeState {
     pub(super) completed_edits: Vec<String>,
     pub(super) observed_tokens_per_kchars: Option<usize>,
     pub(super) visual_self_check: Option<ag::visual_self_check::VisualSelfCheckContext>,
+    pub(super) usage_input_tokens: u64,
+    pub(super) usage_output_tokens: u64,
+    pub(super) usage_observed: bool,
 }
 
 /// 从成功的 read_doc(blocks) 结果提取已验证锚点。只读取身份/类型/指纹/基线，不保留正文。
@@ -2423,6 +2320,8 @@ struct TurnToolLoopRunner<'a, R: tauri::Runtime> {
     token_meter: ag::token_meter::TokenMeter,
     overflow_compaction_used: bool,
     compaction_count: u32,
+    compaction_consecutive_failures: u32,
+    compaction_backoff_until_round: usize,
     /// 本回合所有模型调用的真实用量合计（仅展示，不参与授权或预算门禁）。
     usage_input_tokens: u64,
     usage_output_tokens: u64,
@@ -2564,6 +2463,9 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     completed_edits: self.st.completed_edits.clone(),
                     observed_tokens_per_kchars: self.token_meter.observed_tokens_per_kchars(),
                     visual_self_check: Some(self.st.visual_self_check.clone()),
+                    usage_input_tokens: self.usage_input_tokens,
+                    usage_output_tokens: self.usage_output_tokens,
+                    usage_observed: self.usage_observed,
                 };
                 park_clarification(
                     self.ctx.state,
@@ -2670,13 +2572,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             FinalAnswerFacts {
                 state: self.ctx.state,
                 latch: &self.ctx.terminal_latch,
-                workspace_id: &self.ctx.workspace_id_for_turn,
                 turn_id: &self.ctx.turn_id,
                 task_run_id: self.st.task_run_id.as_deref(),
-                intent: &self.st.intent_result,
-                active_doc_path: self.ctx.active_doc_path.as_deref(),
-                findings: &control.findings,
-                any_tool_called: self.st.any_tool_called,
                 completion: effective_completion,
                 side_effect_intent: &control.intent.side_effect_intent,
                 structure_warning,
@@ -2732,6 +2629,9 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 tool_manifest_hash: Some(self.st.prompt_package.tool_manifest_hash.clone()),
                 observed_tokens_per_kchars: self.token_meter.observed_tokens_per_kchars(),
                 visual_self_check: Some(self.st.visual_self_check.clone()),
+                usage_input_tokens: self.usage_input_tokens,
+                usage_output_tokens: self.usage_output_tokens,
+                usage_observed: self.usage_observed,
             },
         );
         if let Err(error) = park_result {
@@ -3093,6 +2993,7 @@ async fn run_round_loop<R: tauri::Runtime>(
     ctx: RoundContext<'_, R>,
     round: RoundState,
     initial_observed_tokens_per_kchars: Option<usize>,
+    initial_usage: (u64, u64, bool),
 ) -> Result<(), IpcError> {
     let base_len = round
         .messages
@@ -3116,9 +3017,11 @@ async fn run_round_loop<R: tauri::Runtime>(
         token_meter,
         overflow_compaction_used: false,
         compaction_count: 0,
-        usage_input_tokens: 0,
-        usage_output_tokens: 0,
-        usage_observed: false,
+        compaction_consecutive_failures: 0,
+        compaction_backoff_until_round: 0,
+        usage_input_tokens: initial_usage.0,
+        usage_output_tokens: initial_usage.1,
+        usage_observed: initial_usage.2,
     };
     let mut policy = core_adapter::BinderTurnPolicyAdapter::new(&mut runner);
     let _ = ag::core::engine::run_hosted_turn(&mut policy, &cancelled)
@@ -3134,7 +3037,7 @@ async fn run_round_loop<R: tauri::Runtime>(
  * chain:    AG-TURN, AG-TOOL
  * rules:    BR-AG-STATE-002
  * term_ref: TERM-AG-014, TERM-AG-015, TERM-AG-016, TERM-AG-020
- * boundary: in=PreparedPromptAgentContextFactsPromptManifestCapabilityFactorsAndActiveAgentTurnWithOptionalTaskRun | out=PerToolCallCapabilityGrantValidatedToolResultsEvidenceLedgerDerivedProjectReportPendingDiffOrWorkspaceOperationDecisionRequestAndSingleAgentTurnTerminal | delegate=run_round_loop,resolve_capability_grant_v2,validate_requested_tool_for_grant,advance_tool_loop,validate_round_response,apply_control_and_observe,emit_project_report,record_tool_result,finish_cancelled_turn,execute_tool_call,refresh_tool_context,compute_scope_candidates,prepare_task_run_for_tool,preflight_tool_acquisition_allowed,resolve_execution_grant_and_decision,compute_execution_failure,prepare_tool_batch,await_round_gate,run_provider_round,terminal_tool_requirement_error,park_clarification,finish_final_answer,tool_call_receipt_identity,tool_result_references,model_tool_result_message,proposal_result_projection,settle_completed_turn | consumer=OptionalTaskRunStatus,BR-AG-STATE-002| does_not=executeToolOutsideFreshGrantOrTreatPromptIntentProjectReportOrWorkspaceOperationPlanAsAuthorization
+ * boundary: in=PreparedPromptAgentContextFactsPromptManifestCapabilityFactorsAndActiveAgentTurnWithOptionalTaskRun | out=PerToolCallCapabilityGrantValidatedToolResultsEvidenceLedgerPendingDiffOrWorkspaceOperationDecisionRequestAndSingleAgentTurnTerminal | delegate=run_round_loop,resolve_capability_grant_v2,validate_requested_tool_for_grant,advance_tool_loop,validate_round_response,apply_control_and_observe,record_tool_result,finish_cancelled_turn,execute_tool_call,refresh_tool_context,compute_scope_candidates,prepare_task_run_for_tool,preflight_tool_acquisition_allowed,resolve_execution_grant_and_decision,compute_execution_failure,prepare_tool_batch,await_round_gate,run_provider_round,terminal_tool_requirement_error,park_clarification,finish_final_answer,tool_call_receipt_identity,tool_result_references,model_tool_result_message,proposal_result_projection,settle_completed_turn | consumer=OptionalTaskRunStatus,BR-AG-STATE-002| does_not=executeToolOutsideFreshGrantOrTreatPromptIntentOrWorkspaceOperationPlanAsAuthorization
  */
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
@@ -3284,6 +3187,11 @@ pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
     };
     let resumed = resumed_state.unwrap_or_default();
     let initial_observed_rate = resumed.observed_tokens_per_kchars;
+    let initial_usage = (
+        resumed.usage_input_tokens,
+        resumed.usage_output_tokens,
+        resumed.usage_observed,
+    );
     let initial_visual_self_check = resumed.visual_self_check.unwrap_or_else(|| {
         ag::visual_self_check::VisualSelfCheckContext::new(
             ag::vision_tools::supports_vision(&round_context.provider, &round_context.model),
@@ -3328,7 +3236,14 @@ pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
         queried_docx_catalog_keys: BTreeSet::new(),
         docx_catalog_call_count: 0,
     };
-    run_round_loop(&event_emitter, round_context, round_state, initial_observed_rate).await
+    run_round_loop(
+        &event_emitter,
+        round_context,
+        round_state,
+        initial_observed_rate,
+        initial_usage,
+    )
+    .await
 }
 
 #[cfg(test)]

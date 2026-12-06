@@ -7,11 +7,8 @@
 //! 写意图工具 propose_edit 由 AG 回合专用路径生成 ChangeProposal→DE diff（X-FORBID-006），不进入本只读执行器。
 
 use crate::ipc::IpcError;
-use crate::types::{
-    EvidenceItemV1, EvidenceLedgerV1, ProjectReportFindingV2, ProjectReportReadItemV2,
-    ProjectReportUnreadItemV2, ProjectReportV2, PROJECT_REPORT_VERSION_V2,
-};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::types::EvidenceItemV1;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /**
@@ -280,7 +277,7 @@ fn snapshot_version(snapshot: &crate::ag::blocks::AgentEditableSnapshot) -> Stri
  * type:     DATA
  * chain:    AG-TURN, AG-TOOL
  * rules:    BR-AG-OBS-001, BR-AG-DATA-008, BR-SYS-DATA-008
- * term_ref: TERM-AG-020, TERM-AG-021, TERM-AG-023
+ * term_ref: TERM-AG-020, TERM-AG-023
  * boundary: in=VerifiedContextFrozenOrSuccessfulReadOnlyToolResult | out=CoverageDistinctPendingEvidenceItemsAndRuntimeMaterializedEvidenceLedger | does_not=recordFailedCrossWorkspaceOrModelDeclaredReadsOrUpgradeCoverage | consumer=BR-AG-DATA-008,BR-AG-OBS-001,BR-SYS-DATA-008
  */
 pub fn context_evidence(
@@ -592,113 +589,6 @@ pub fn evidence_ids(
     .into_iter()
     .map(|item| item.evidence_id)
     .collect()
-}
-
-pub fn derive_project_report(
-    turn_id: &str,
-    requested_scope: Vec<String>,
-    ledger: &EvidenceLedgerV1,
-    model_findings: &[crate::ag::model_output::ModelFinalFindingV2],
-) -> ProjectReportV2 {
-    let mut grouped = BTreeMap::<(String, String, String), Vec<String>>::new();
-    for item in &ledger.evidence_items {
-        grouped
-            .entry((
-                item.rel_path.clone(),
-                item.source.clone(),
-                item.coverage.clone(),
-            ))
-            .or_default()
-            .push(item.evidence_id.clone());
-    }
-    let read_items = grouped
-        .into_iter()
-        .map(
-            |((rel_path, source, coverage), evidence_ids)| ProjectReportReadItemV2 {
-                rel_path,
-                source,
-                coverage,
-                evidence_ids,
-            },
-        )
-        .collect::<Vec<_>>();
-    let unread_items = requested_scope
-        .iter()
-        .filter(|scope| {
-            !ledger
-                .evidence_items
-                .iter()
-                .any(|item| item.rel_path == **scope || (*scope == "." && item.rel_path == "."))
-        })
-        .map(|scope| ProjectReportUnreadItemV2 {
-            rel_path: scope.clone(),
-            reason: "本轮没有成功读取该范围".to_string(),
-        })
-        .collect::<Vec<_>>();
-    let by_id = ledger
-        .evidence_items
-        .iter()
-        .map(|item| (item.evidence_id.as_str(), item))
-        .collect::<BTreeMap<_, _>>();
-    let mut findings = Vec::new();
-    let mut uncertainties = Vec::new();
-    for finding in model_findings {
-        let referenced = finding
-            .evidence_ids
-            .iter()
-            .filter_map(|id| by_id.get(id.as_str()).copied())
-            .collect::<Vec<_>>();
-        let all_known = referenced.len() == finding.evidence_ids.len();
-        let content_supported = !referenced.is_empty()
-            && referenced.iter().all(|item| {
-                matches!(
-                    item.coverage.as_str(),
-                    "search_excerpt" | "selected_blocks" | "full_document"
-                )
-            });
-        if all_known && content_supported {
-            findings.push(ProjectReportFindingV2 {
-                statement: finding.statement.clone(),
-                evidence_ids: finding.evidence_ids.clone(),
-                uncertainty: finding.uncertainty.clone(),
-            });
-        } else {
-            uncertainties.push(format!(
-                "结论“{}”引用了未知证据或仅有非正文覆盖，未登记为已证实 finding",
-                finding.statement
-            ));
-        }
-    }
-    if ledger.evidence_items.is_empty() {
-        uncertainties.push("本轮没有成功读取项目内容".to_string());
-    }
-    for item in &read_items {
-        if matches!(
-            item.coverage.as_str(),
-            "session_metadata"
-                | "workspace_structure"
-                | "structure_index"
-                | "search_excerpt"
-                | "selected_blocks"
-        ) {
-            uncertainties.push(format!(
-                "{} 仅覆盖 {}，不代表已读取全文",
-                item.rel_path, item.coverage
-            ));
-        }
-    }
-    uncertainties.sort();
-    uncertainties.dedup();
-    ProjectReportV2 {
-        version: PROJECT_REPORT_VERSION_V2.to_string(),
-        turn_id: turn_id.to_string(),
-        evidence_through_seq: ledger.through_seq,
-        requested_scope,
-        read_items,
-        unread_items,
-        findings,
-        uncertainties,
-    }
 }
 
 fn path_arg(args: &serde_json::Value, tool: &str) -> Result<String, IpcError> {
@@ -2841,7 +2731,7 @@ mod tests {
     // covers: BR-AG-DATA-008
     // covers: BR-SYS-DATA-008
     #[test]
-    fn project_report_is_derived_from_runtime_evidence_and_downgrades_unknown_claims() {
+    fn evidence_ledger_is_derived_from_runtime_context_and_successful_readonly_tools() {
         let root = std::env::temp_dir().join(format!("ag-evidence-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
@@ -2942,42 +2832,8 @@ mod tests {
                 .map(|item| item.evidence_id.clone())
                 .collect::<Vec<_>>()
         );
-        let full_id = items
-            .iter()
-            .find(|item| item.coverage == "full_document")
-            .unwrap()
-            .evidence_id
-            .clone();
-        let ledger = EvidenceLedgerV1 {
-            turn_id: "t1".to_string(),
-            through_seq: 2,
-            evidence_items: items,
-        };
-        let report = derive_project_report(
-            "t1",
-            vec!["a.md".to_string(), "missing.md".to_string()],
-            &ledger,
-            &[
-                crate::ag::model_output::ModelFinalFindingV2 {
-                    statement: "当前正文已读取".to_string(),
-                    evidence_ids: vec![full_id],
-                    uncertainty: "none".to_string(),
-                },
-                crate::ag::model_output::ModelFinalFindingV2 {
-                    statement: "伪造结论".to_string(),
-                    evidence_ids: vec!["evidence:unknown".to_string()],
-                    uncertainty: "low".to_string(),
-                },
-            ],
-        );
-        assert_eq!(report.version, PROJECT_REPORT_VERSION_V2);
-        assert_eq!(report.evidence_through_seq, 2);
-        assert_eq!(report.findings.len(), 1);
-        assert_eq!(report.unread_items[0].rel_path, "missing.md");
-        assert!(report
-            .uncertainties
-            .iter()
-            .any(|item| item.contains("伪造结论")));
+        assert!(items.iter().any(|item| item.coverage == "full_document"));
+        assert!(items.iter().any(|item| item.coverage == "session_metadata"));
         let _ = std::fs::remove_dir_all(root);
     }
 

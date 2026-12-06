@@ -131,14 +131,15 @@ async fn run_provider_round(
     max_tokens: Option<usize>,
 ) -> Result<ProviderRoundResult, IpcError> {
     ag::dev_log::set_active_round(Some(model_call_ordinal));
-    let provider_messages = provider_messages_for_model(messages);
+    // Wave 3 F3：在剥离内部 `layer` 标签之前计算前缀指纹，确保 runtime_control 与前缀/尾追加分区精准可观测。
     ag::prompt_runtime::emit_prefix_fingerprint_telemetry(
         Some(turn_id),
         Some(session_id),
         Some(model_call_ordinal),
-        &provider_messages,
+        messages,
         tools,
     );
+    let provider_messages = provider_messages_for_model(messages);
     if let Some(audit_log) = final_prompt_audit.as_mut() {
         let audit = build_prompt_audit_record(
             turn_id,

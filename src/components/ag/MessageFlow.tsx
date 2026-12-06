@@ -1,10 +1,9 @@
 import { memo, useMemo, useState } from "react";
-import type { ChatMessage, ProjectReportView, ToolCallView, TurnSegment } from "../../store/agStore";
+import type { ChatMessage, ToolCallView, TurnSegment } from "../../store/agStore";
 import type { DiffView } from "../../store/deStore";
 import { MessageMarkdown } from "./MessageMarkdown";
 import { ToolCallCard } from "./ToolCallCard";
 import { DiffList } from "../de/DiffList";
-import { ProjectReportCard } from "./ProjectReportCard";
 import { summarizeToolGroup } from "./toolLabels";
 
 type DecisionSegment = Extract<TurnSegment, { kind: "decision" }>;
@@ -22,12 +21,10 @@ export const MessageFlow = memo(function MessageFlow({
   message,
   toolCalls,
   diffs,
-  report,
 }: {
   message: ChatMessage;
   toolCalls: ToolCallView[];
   diffs: DiffView[];
-  report?: ProjectReportView;
 }) {
   const segments = message.segments;
 
@@ -101,7 +98,6 @@ export const MessageFlow = memo(function MessageFlow({
           {message.streaming && <span className="msg-caret" aria-hidden />}
         </div>
         <CardBlock toolCalls={toolCalls} diffs={diffs} />
-        {report && <ProjectReportCard report={report} />}
       </>
     );
   }
@@ -131,7 +127,6 @@ export const MessageFlow = memo(function MessageFlow({
       })}
       {/* 未被任何段引用的卡沉底兜底（恢复期中间态 / 段引用尚未就绪），避免丢失。 */}
       <CardBlock toolCalls={uncoveredTools} diffs={uncoveredDiffs} />
-      {report && <ProjectReportCard report={report} />}
     </>
   );
 });

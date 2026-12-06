@@ -68,7 +68,7 @@ terminal_states: Completed, Cancelled, Denied, TurnError
 | AwaitingDecision | operationFailed | 已确认领域操作或后处理失败且仍属原draft回合 | TurnError | 冻结后续执行；结算领域效果、TaskRun投影，核心输出结果说明并提交唯一error；不追加模型请求 |
 | Streaming | toolRoundCompleted | SM-AG-02 已追加全部 ToolResult，且未产生等待/终态 | Assembling | 根据证据更新 IntentResult/EvidenceLedger 投影；下一次 provider 调用重新装配和 Gate |
 | Streaming | modelProtocolRejected | 完整响应控制校验未通过，仍有纠错/模型预算且未终结 | Assembling | 记录脱敏拒绝与纠错指令；不推断意图、不执行本批；重新装配、预算检查和 Gate |
-| Streaming | modelFinal | 模型已给出最终可见回答，且无未决 ToolCall/DecisionRequest；任何修改建议已通过工具形成 ProposalBatch | Finalizing | 追加 ModelFinal；核验最终回复、ProjectReport 投影与已持久化 ProposalBatch 引用，不接受绕过工具的直接修改载荷 |
+| Streaming | modelFinal | 模型已给出最终可见回答，且无未决 ToolCall/DecisionRequest；任何修改建议已通过工具形成 ProposalBatch | Finalizing | 追加 ModelFinal；核验最终回复与已持久化 ProposalBatch 引用，不接受绕过工具的直接修改载荷（`ProjectReport` 已于 Wave 3 退场，底层 `EvidenceLedger` 保留） |
 | Streaming | streamFail | — | TurnError | 统一错误形状（含可重试标记）；AgentTurn status=`error` |
 | Assembling / AwaitingClarification / AwaitingDecision / AwaitingGate / Streaming / Finalizing | cancel | terminal_latch 尚未锁定 | Cancelled | 触发 CancellationToken，终止已启动的流式请求、阻止新模型/工具/Proposal 副作用并追加唯一终态；无半落盘副作用；AgentTurn status=`cancelled` |
 | Finalizing | finalizeOk | 最终回复已持久化；若有修改建议，ProposalBatch 已由 DE 生成一个或多个 pending_diff | Completed | 追加唯一 Completed；AgentTurn status=`completed`；不得自动触发项目记忆副作用（BR-AG-STATE-004） |
@@ -552,3 +552,4 @@ status: mapped
 | 2026-08-27 | v2.20 | AG-CONFORMANCE-GOVERNANCE-S1：将 SM-AG-01 澄清唯一化为 AwaitingClarification 非终态，用户补充后原 AgentTurn 回到 Assembling；TurnError 保持原 AgentTurn 终态，显式重试创建新 AgentTurn；同步测试矩阵。将 SM-AG-04 限定为复杂或跨执行片段目标，WaitingConfirm 唯一来源为 DecisionRequest；删除 active 正文中重复的旧语义修正段。 |
 | 2026-08-29 | v2.21 | AG-CONFORMANCE-CODE-S3E / HD-S3E-02：补齐 SM-AG-02 生产事件语义——新增 loopError→LoopAborted 与 ResultInjecting handoff→LoopCompleted；冻结同轮多 ToolCall 按单调用顺序驱动，校验失败不进入 ToolExecuting；禁止绕过转移引擎广播以及 LoopAborted 映射 Completed/Done。 |
 | 2026-08-31 | v2.22 | AG-DOC-CONSOLIDATION-01：当前状态机清单唯一化为 SM-AG-01～04；移除 Agent 1.0 中 Build 接管/回落转移；SM-AG-02 每次 provider continuation 必须重新 Gate，SM-AG-03 空候选不可采纳，完成回合不产生自动记忆副作用。 |
+| 2026-12-06 | v2.23 | AG-WAVE3-FIX-01：同步 SM-AG-01 `Finalizing` 动作说明，移除已退场的 `ProjectReport` 投影要求，保留 `EvidenceLedger` 证据账本。 |

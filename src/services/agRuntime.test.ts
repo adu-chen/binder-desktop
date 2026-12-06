@@ -921,23 +921,15 @@ describe("agService 历史恢复", () => {
         return {
           correlation_id: "hist",
           result: [{
-            eventId: "event-report",
+            eventId: "budget-terminal",
             turnId: "t1",
-            seq: 7,
-            occurredAt: 7,
+            seq: 8,
+            occurredAt: 8,
             payloadVersion: 1,
-            type: "project_report",
-            report: {
-              version: "project-report-v2",
-              turnId: "t1",
-              evidenceThroughSeq: 6,
-              requestedScope: ["notes/a.md", "notes/unread.md"],
-              readItems: [{ relPath: "notes/a.md", source: "read_doc", coverage: "full_document", evidenceIds: ["e1"] }],
-              unreadItems: [{ relPath: "notes/unread.md", reason: "not_read" }],
-              findings: [],
-              uncertainties: ["notes/unread.md 未读取"],
-            },
-          }, { eventId:"budget-terminal",turnId:"t1",seq:8,occurredAt:8,payloadVersion:1,type:"done",stopReason:"stop" }],
+            type: "done",
+            stopReason: "stop",
+            usage: { inputTokens: 42_500, outputTokens: 3_120 },
+          }],
         };
       }
       return { correlation_id: "hist", result: { ok: true } };
@@ -955,11 +947,8 @@ describe("agService 历史恢复", () => {
     expect(session?.messages[1]).toMatchObject({
       id: "a1",
       relPath: "notes/a.md",
+      usage: { inputTokens: 42_500, outputTokens: 3_120 },
       toolCalls: [expect.objectContaining({ name: "read_doc", readonly: true, anchorMessageId: "a1" })],
-    });
-    expect(agStore.getSnapshot().projectReports.t1).toMatchObject({
-      evidenceThroughSeq: 6,
-      unreadItems: [{ relPath: "notes/unread.md", reason: "not_read" }],
     });
     expect(agStore.lastTurnEventSeq("t1")).toBe(8);
     expect(invokeMock.mock.calls.some(([command]) => command === "ag_start_turn")).toBe(false);
@@ -2379,26 +2368,17 @@ describe("startTurn 回合内消息片段时序（AG-MSG-RENDER-01）", () => {
     expect(readTools.map((t) => t.state)).toEqual(["done", "failed"]);
   });
 
-  it("无工具/无 diff 的纯文本回合产生单一 text 段并只读投影 ProjectReportV2", async () => {
+  // covers: BR-AG-PERSIST-001
+  it("无工具/无 diff 的纯文本回合产生单一 text 段并透传 done.usage", async () => {
     edStore.loadDoc("notes/current.md", "第一段", 101);
     mockTurnInvoke((arg) => {
-      const runtimeTurnId = String((arg as Record<string, unknown>).turnId);
       const onEvent = (arg as { onEvent: { onmessage: ((message: TestTurnEvent) => void) | null } }).onEvent;
       onEvent.onmessage?.({ type: "chunk", turn_id: "t", text: "好的" });
       onEvent.onmessage?.({
-        type: "project_report",
-        report: {
-          version: "project-report-v2",
-          turnId: runtimeTurnId,
-          evidenceThroughSeq: 3,
-          requestedScope: ["notes/current.md"],
-          readItems: [{ relPath: "notes/current.md", source: "active_editor", coverage: "full_document", evidenceIds: ["evidence:1"] }],
-          unreadItems: [],
-          findings: [],
-          uncertainties: [],
-        },
-      });
-      completeTurn(arg);
+        type: "done",
+        stopReason: "stop",
+        usage: { inputTokens: 12_480, outputTokens: 1_032 },
+      } as TestTurnEvent);
     });
 
     await startTurn("只回复");
@@ -2406,38 +2386,8 @@ describe("startTurn 回合内消息片段时序（AG-MSG-RENDER-01）", () => {
     const session = activeSession(agStore.getSnapshot());
     const assistant = session.messages.find((message) => message.role === "assistant");
     expect(assistant?.segments).toEqual([{ kind: "text", text: "好的" }]);
-    expect(Object.values(agStore.getSnapshot().projectReports)[0]).toMatchObject({
-      version: "project-report-v2",
-      evidenceThroughSeq: 3,
-      requestedScope: ["notes/current.md"],
-    });
+    expect(assistant?.usage).toEqual({ inputTokens: 12_480, outputTokens: 1_032 });
     expect(session.toolCalls).toHaveLength(0);
-  });
-
-  it("字段损坏的 ProjectReport 安全事件不进入只读报告投影", async () => {
-    edStore.loadDoc("notes/current.md", "第一段", 101);
-    mockTurnInvoke((arg) => {
-      const runtimeTurnId = String((arg as Record<string, unknown>).turnId);
-      const onEvent = (arg as { onEvent: { onmessage: ((message: TestTurnEvent) => void) | null } }).onEvent;
-      onEvent.onmessage?.({
-        type: "project_report",
-        report: {
-          version: "project-report-v2",
-          turnId: runtimeTurnId,
-          evidenceThroughSeq: 1,
-          requestedScope: ["notes/current.md"],
-          readItems: "corrupt",
-          unreadItems: [],
-          findings: [],
-          uncertainties: [],
-        },
-      });
-      completeTurn(arg);
-    });
-
-    await startTurn("只回复");
-
-    expect(Object.values(agStore.getSnapshot().projectReports)).toHaveLength(0);
   });
 
   it("Channel 丢失终态时按 lastEventSeq 补流并经同一 reducer 完成", async () => {
