@@ -1,10 +1,44 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { modelStore } from "../../store/modelStore";
+import { acctStore } from "../../store/acctStore";
 import { SettingsModal } from "./SettingsModal";
 
 afterEach(cleanup);
+
+vi.mock("../../services/acctService", () => ({
+  acctStatus: vi.fn(),
+  acctLogin: vi.fn(),
+  acctLogout: vi.fn(),
+}));
+vi.mock("../../services/entService", () => ({ entSubscriptionStatus: vi.fn() }));
+vi.mock("../../services/prvService", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../services/prvService")>();
+  return { ...actual, openExternalUrl: vi.fn() };
+});
+
+import { acctLogin, acctLogout, acctStatus } from "../../services/acctService";
+import { entSubscriptionStatus } from "../../services/entService";
+import { openExternalUrl } from "../../services/prvService";
+
+const SNAPSHOT = {
+  plan: "pro",
+  subscription_status: "active",
+  byok_allowed: true,
+  daily: { used: 3, limit: 10 },
+  monthly: { used: 9, limit: 500 },
+  generated_at: "2026-12-06T04:00:00.000Z",
+};
+
+beforeEach(() => {
+  acctStore.resetForTest();
+  vi.mocked(acctStatus).mockReset().mockResolvedValue({ authenticated: false, account: null, mode: "dev" });
+  vi.mocked(acctLogin).mockReset();
+  vi.mocked(acctLogout).mockReset().mockResolvedValue({ authenticated: false, account: null, mode: "dev" });
+  vi.mocked(entSubscriptionStatus).mockReset();
+  vi.mocked(openExternalUrl).mockReset().mockResolvedValue(undefined);
+});
 
 vi.mock("../../services/agService", () => ({
   listPresetModels: vi.fn().mockResolvedValue([]),
@@ -26,12 +60,12 @@ describe("SettingsModal", () => {
     const onClose = vi.fn();
     render(<SettingsModal onClose={onClose} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "账户与用户管理" }));
+    fireEvent.click(screen.getByRole("button", { name: /账户与用户管理/ }));
     expect(screen.getByRole("heading", { name: "账户与用户管理" })).toBeTruthy();
     expect(screen.getByText("团队与组织成员管理")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "订阅与配额" }));
-    expect(screen.getByText("Binder Free")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /订阅与配额/ }));
+    expect(screen.getByText("登录后可查看当前套餐与真实用量。")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "快捷键" }));
     const search = screen.getByLabelText("搜索快捷键");
@@ -45,7 +79,7 @@ describe("SettingsModal", () => {
 
     const navSearch = screen.getByLabelText("搜索设置项");
     fireEvent.change(navSearch, { target: { value: "团队" } });
-    expect(screen.getByRole("button", { name: "账户与用户管理" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /账户与用户管理/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "快捷键" })).toBeNull();
 
     fireEvent.keyDown(window, { key: "Escape" });
@@ -67,5 +101,61 @@ describe("SettingsModal", () => {
     expect(screen.getByText("GPT-4o（自带）")).toBeTruthy();
     expect(modelStore.getSnapshot().models.some((m) => m.provider === "openai" && m.model === "gpt-4o" && m.source === "byok")).toBe(true);
     modelStore.removeModel("openai/gpt-4o");
+  });
+});
+
+
+describe("S2 账户/订阅投影与设置界面", () => {
+  it("acctStore 只投影后端状态；reauth 立即清空订阅快照", async () => {
+    vi.mocked(acctStatus).mockResolvedValue({ authenticated: true, account: "a***@example.com", mode: "prod" });
+    vi.mocked(entSubscriptionStatus).mockResolvedValue(SNAPSHOT);
+    await acctStore.refreshAuthStatus();
+    await acctStore.refreshSubscription();
+    expect(acctStore.getSnapshot().status).toMatchObject({ authenticated: true, mode: "prod" });
+    expect(acctStore.getSnapshot().subscription?.plan).toBe("pro");
+
+    vi.mocked(entSubscriptionStatus).mockRejectedValueOnce({ reauth_required: true, message: "expired" });
+    await acctStore.refreshSubscription();
+    const state = acctStore.getSnapshot();
+    expect(state.reauthRequired).toBe(true);
+    expect(state.subscription).toBeNull();
+    expect(state.status?.authenticated).toBe(false);
+  });
+
+  it("账户页可登录并退出：调用 acct_login / acct_logout 并更新脱敏投影", async () => {
+    vi.mocked(acctLogin).mockResolvedValue({ authenticated: true, account: "a***@example.com", mode: "dev" });
+    render(<SettingsModal onClose={vi.fn()} initialTab="account" />);
+    await screen.findByLabelText("登录邮箱");
+    fireEvent.change(screen.getByLabelText("登录邮箱"), { target: { value: "alice@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "登录" }));
+    await waitFor(() => expect(vi.mocked(acctLogin)).toHaveBeenCalledWith("alice@example.com", "dev"));
+    expect(await screen.findByText("a***@example.com")).toBeTruthy();
+    expect(screen.getByText("dev")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "退出登录" }));
+    await waitFor(() => expect(vi.mocked(acctLogout)).toHaveBeenCalled());
+    expect(await screen.findByLabelText("登录邮箱")).toBeTruthy();
+  });
+
+  it("订阅页渲染真实套餐与双配额进度，并外链官网门户", async () => {
+    vi.mocked(acctStatus).mockResolvedValue({ authenticated: true, account: "a***@example.com", mode: "prod" });
+    vi.mocked(entSubscriptionStatus).mockResolvedValue(SNAPSHOT);
+    render(<SettingsModal onClose={vi.fn()} initialTab="billing" />);
+    expect(await screen.findByText("Binder PRO")).toBeTruthy();
+    expect(screen.getByText("3 / 10 次")).toBeTruthy();
+    expect(screen.getByText("9 / 500 次")).toBeTruthy();
+    expect(screen.getByText(/BYOK：可用/)).toBeTruthy();
+    expect(screen.getByLabelText("当日额度使用").getAttribute("aria-valuenow")).toBe("3");
+
+    fireEvent.click(screen.getByRole("button", { name: "升级 / 管理订阅" }));
+    await waitFor(() => expect(vi.mocked(openExternalUrl)).toHaveBeenCalledWith("https://binder.dev/account"));
+  });
+
+  it("订阅页未登录时引导登录且不请求订阅快照", async () => {
+    render(<SettingsModal onClose={vi.fn()} initialTab="billing" />);
+    expect(await screen.findByText("登录后可查看当前套餐与真实用量。")).toBeTruthy();
+    expect(vi.mocked(entSubscriptionStatus)).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "前往账户登录" }));
+    expect(await screen.findByLabelText("登录邮箱")).toBeTruthy();
   });
 });

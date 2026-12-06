@@ -37,6 +37,7 @@ const NAV_ITEMS: readonly SettingsNavItem[] = [
     label: "账户与用户管理",
     description: "管理个人资料、登录态、多端设备以及团队组织成员与权限。",
     keywords: "账户 用户 资料 登录 退出 设备 团队 成员 权限 account user",
+    live: true,
     icon: (
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <circle cx="8" cy="5.2" r="2.7" stroke="currentColor" strokeWidth="1.4" />
@@ -50,6 +51,7 @@ const NAV_ITEMS: readonly SettingsNavItem[] = [
     label: "订阅与配额",
     description: "查看当前套餐、本月预设模型调用额度、账单历史与兑换码。",
     keywords: "订阅 配额 套餐 账单 发票 升级 billing plan quota",
+    live: true,
     icon: (
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <rect x="2" y="3.5" width="12" height="9" rx="1.6" stroke="currentColor" strokeWidth="1.4" />
@@ -179,7 +181,7 @@ export function SettingsModal({
       case "account":
         return <AccountSettingsView />;
       case "billing":
-        return <BillingSettingsView />;
+        return <BillingSettingsView onNavigateToAccount={() => setActiveTab("account")} />;
       case "models":
         return <ModelConfig onClose={onClose} embedded />;
       case "agent":

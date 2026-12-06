@@ -1,4 +1,7 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { openExternalUrl } from "../../services/prvService";
+import { acctStore, useAcctStore } from "../../store/acctStore";
+import type { QuotaPair } from "../../services/entService";
 import {
   setThemePreference,
   useThemePreference,
@@ -61,121 +64,6 @@ function PlaceholderSwitch({ checked = false }: { checked?: boolean }) {
     >
       <span className="settings-switch-knob" />
     </span>
-  );
-}
-
-export function AccountSettingsView() {
-  return (
-    <div className="settings-stack">
-      <SettingCard
-        title="个人资料与登录态"
-        description="管理 Binder 账号信息、头像与登录凭证。"
-        badge="规划中"
-      >
-        <div className="settings-profile-banner">
-          <div className="settings-avatar" aria-hidden="true">B</div>
-          <div className="settings-profile-meta">
-            <div className="settings-profile-name">
-              <span>本地工作区用户</span>
-              <span className="settings-pill is-muted">未绑定云端账号</span>
-            </div>
-            <span className="settings-row-hint">登录 Binder 账号后可同步预设模型、云端配额与多端偏好。</span>
-          </div>
-          <button type="button" className="settings-btn is-primary" disabled>
-            登录 / 注册
-          </button>
-        </div>
-        <SettingRow
-          label="显示名称"
-          hint="用于文档批注、审阅归属与团队协作展示"
-          control={<input className="settings-input" value="Binder Author" disabled aria-label="显示名称" />}
-        />
-        <SettingRow
-          label="绑定邮箱"
-          hint="用于接收安全通知、账单凭证与多端登录验证"
-          control={<button type="button" className="settings-btn" disabled>绑定邮箱</button>}
-        />
-      </SettingCard>
-
-      <SettingCard
-        title="多端设备与登录会话"
-        description="查看当前账号在桌面端与浏览器中的活跃会话，支持远程下线。"
-        badge="规划中"
-      >
-        <SettingRow
-          label="当前设备 · macOS Desktop"
-          hint="本地运行中 · 仅当前工作区可见"
-          control={<span className="settings-pill is-forest">当前设备</span>}
-        />
-        <SettingRow
-          label="退出其他所有设备"
-          hint="撤销其他终端的登录令牌，不影响当前本地文件"
-          control={<button type="button" className="settings-btn is-danger" disabled>全部下线</button>}
-        />
-      </SettingCard>
-
-      <SettingCard
-        title="团队与组织成员管理"
-        description="面向团队版的成员邀请、角色权限（管理员 / 编辑者 / 只读）与审计策略。"
-        badge="团队版预留"
-      >
-        <SettingRow
-          label="组织空间"
-          hint="暂未加入任何组织空间"
-          control={<button type="button" className="settings-btn" disabled>创建或加入团队</button>}
-        />
-        <SettingRow
-          label="成员角色与访问策略"
-          hint="支持配置外部共享水印、模型白名单与导出权限"
-          control={<button type="button" className="settings-btn" disabled>管理成员</button>}
-        />
-      </SettingCard>
-    </div>
-  );
-}
-
-export function BillingSettingsView() {
-  return (
-    <div className="settings-stack">
-      <SettingCard
-        title="当前订阅方案"
-        description="订阅与配额由云端网关统一核验，客户端不存储敏感计费凭证。"
-        badge="规划中"
-      >
-        <div className="settings-plan-box">
-          <div>
-            <div className="settings-plan-name">Binder Free</div>
-            <div className="settings-row-hint">包含本地多格式编辑（DOCX / PPTX / XLSX / MD / HTML）与基础 AI 试用额度</div>
-          </div>
-          <button type="button" className="settings-btn is-primary" disabled>
-            升级至 Pro
-          </button>
-        </div>
-        <div className="settings-quota">
-          <div className="settings-quota-hd">
-            <span>本月预设模型调用额度</span>
-            <span className="settings-mono">0 / 100 次（示例占位）</span>
-          </div>
-          <div className="settings-quota-bar" aria-hidden="true">
-            <div className="settings-quota-fill" style={{ width: "8%" }} />
-          </div>
-          <span className="settings-row-hint">使用自定义 BYOK 密钥调用模型时，不消耗官方预设额度。</span>
-        </div>
-      </SettingCard>
-
-      <SettingCard title="账单与兑换" badge="规划中">
-        <SettingRow
-          label="兑换码 / 团队授权码"
-          hint="输入活动兑换码或企业离线授权码激活权益"
-          control={<button type="button" className="settings-btn" disabled>输入兑换码</button>}
-        />
-        <SettingRow
-          label="账单历史与发票"
-          hint="查看订阅续费记录并下载电子发票"
-          control={<button type="button" className="settings-btn" disabled>查看账单</button>}
-        />
-      </SettingCard>
-    </div>
   );
 }
 
@@ -467,6 +355,291 @@ export function WorkspaceSystemSettingsView() {
           hint="自动检查稳定版更新包"
           control={<button type="button" className="settings-btn" disabled>检查更新</button>}
         />
+      </SettingCard>
+    </div>
+  );
+}
+
+function authErrorText(code: string | null, message: string | null): string | null {
+  if (!message) return null;
+  if (code === "ENT_AUTH_UNREACHABLE" || code === "ENT_AUTH_TIMEOUT" || code === "ENT_SUBSCRIPTION_UNREACHABLE") {
+    return "网络不可达：无法连接认证网关，请检查网络或本地网关是否启动。";
+  }
+  if (code === "ENT_AUTH_DENIED" || code === "ENT_AUTH_HTTP_ERROR") {
+    return "凭证被拒绝：邮箱或密码不正确。";
+  }
+  if (code === "ENT_NO_TOKEN") {
+    return "登录已过期，请重新认证。";
+  }
+  return message;
+}
+
+/** 「账户与用户管理」真实登录态投影（S2 · X-FORBID-007）。 */
+export function AccountSettingsView() {
+  const { status, authLoading, authError, authErrorCode, reauthRequired } = useAcctStore();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void acctStore.refreshAuthStatus();
+  }, []);
+
+  const mode = status?.mode ?? "prod";
+  const devMode = mode === "dev";
+  const authenticated = status?.authenticated === true;
+  const displayedError = localError ?? authErrorText(authErrorCode, authError);
+
+  const submit = async () => {
+    setLocalError(null);
+    if (!email.trim()) {
+      setLocalError("请输入邮箱。");
+      return;
+    }
+    if (!devMode && !password) {
+      setLocalError("请输入密码。");
+      return;
+    }
+    const ok = await acctStore.login(email.trim(), devMode && !password ? "dev" : password);
+    if (ok) {
+      setPassword("");
+      setEmail("");
+    }
+  };
+
+  return (
+    <div className="settings-stack">
+      <SettingCard
+        title="个人资料与登录态"
+        description="登录态由云网关与本地 TokenVault 权威维护，界面只展示脱敏投影。"
+        badge={authenticated ? (mode === "dev" ? "开发模式" : "生产模式") : undefined}
+      >
+        {authenticated ? (
+          <>
+            <div className="settings-profile-banner">
+              <div className="settings-avatar" aria-hidden="true">
+                {(status?.account ?? "B").slice(0, 1).toUpperCase()}
+              </div>
+              <div className="settings-profile-meta">
+                <div className="settings-profile-name">
+                  <span>{status?.account ?? "已登录账号"}</span>
+                  <span className={`settings-pill ${mode === "dev" ? "is-muted" : "is-forest"}`}>
+                    {mode === "dev" ? "dev" : "prod"}
+                  </span>
+                </div>
+                <span className="settings-row-hint">
+                  会话令牌仅由后端安全持有，不会回传前端或写入本地明文配置。
+                </span>
+              </div>
+              <button
+                type="button"
+                className="settings-btn"
+                disabled={authLoading}
+                onClick={() => void acctStore.logout()}
+              >
+                退出登录
+              </button>
+            </div>
+            <SettingRow
+              label="登录状态"
+              hint="退出后本地写作、预览与导出不受影响"
+              control={<span className="settings-pill is-forest">已认证</span>}
+            />
+          </>
+        ) : (
+          <form
+            className="settings-auth-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
+            }}
+          >
+            <p className="settings-row-hint">
+              {reauthRequired
+                ? "会话已过期，请重新认证以继续使用云端能力。"
+                : "登录后可使用云端预设模型与订阅配额；本地编辑无需登录。"}
+            </p>
+            <label className="settings-field">
+              <span>邮箱</span>
+              <input
+                className="settings-input"
+                type="email"
+                autoComplete="username"
+                value={email}
+                aria-label="登录邮箱"
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </label>
+            <label className="settings-field">
+              <span>密码{devMode ? "（开发模式可留空）" : ""}</span>
+              <input
+                className="settings-input"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                aria-label="登录密码"
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </label>
+            {devMode && (
+              <span className="settings-row-hint">
+                当前为 dev 边界：网关为本地开发地址，密码留空将使用开发占位凭证。
+              </span>
+            )}
+            {displayedError && (
+              <p className="settings-auth-error" role="alert">{displayedError}</p>
+            )}
+            <div className="settings-auth-actions">
+              <button type="submit" className="settings-btn is-primary" disabled={authLoading}>
+                {authLoading ? "认证中…" : reauthRequired ? "重新认证" : "登录"}
+              </button>
+            </div>
+          </form>
+        )}
+      </SettingCard>
+
+      <SettingCard
+        title="多端设备与登录会话"
+        description="活跃会话与远程下线能力在后续版本开放。"
+        badge="后续版本"
+      >
+        <span className="settings-row-hint">
+          当前版本仅支持本机登录态；多端设备列表与远程下线将在账户门户完善后接入，本页不提供占位按钮。
+        </span>
+      </SettingCard>
+
+      <SettingCard
+        title="团队与组织成员管理"
+        description="团队版成员邀请、角色权限与审计策略在后续版本开放。"
+        badge="后续版本"
+      >
+        <span className="settings-row-hint">
+          团队空间、成员权限与共享策略尚未落地；当前不展示不可用的假操作入口。
+        </span>
+      </SettingCard>
+    </div>
+  );
+}
+
+/** 官网个人账户门户（购买/账单/用量明细）；桌面端不内嵌支付（DESKTOP_INLINE_PAYMENT=false）。 */
+export const BILLING_PORTAL_URL = "https://binder.dev/account";
+
+function quotaText(quota: QuotaPair): string {
+  return `${quota.used} / ${quota.limit} 次`;
+}
+
+function quotaPercent(quota: QuotaPair): number {
+  if (!Number.isFinite(quota.limit) || quota.limit <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((quota.used / quota.limit) * 100)));
+}
+
+function statusLabel(status: string): string {
+  if (status === "active") return "有效";
+  if (status === "none") return "未订阅";
+  if (status === "suspended") return "已暂停";
+  return status;
+}
+
+/** 「订阅与配额」只读快照（S2 · BR-ENT-DATA-002 / X-FORBID-002）。 */
+export function BillingSettingsView({ onNavigateToAccount }: { onNavigateToAccount?: () => void }) {
+  const { status, subscription, subscriptionLoading, subscriptionError, authLoading, reauthRequired } =
+    useAcctStore();
+  const authenticated = status?.authenticated === true;
+
+  useEffect(() => {
+    void (async () => {
+      const current = await acctStore.refreshAuthStatus();
+      if (current?.authenticated) await acctStore.refreshSubscription();
+    })();
+  }, []);
+
+  return (
+    <div className="settings-stack">
+      <SettingCard
+        title="当前订阅方案"
+        description="订阅与配额由云端网关统一核验，本页只读展示，不缓存、不参与本地门禁。"
+        badge={subscription ? statusLabel(subscription.subscription_status) : undefined}
+      >
+        {!authenticated ? (
+          <div className="settings-auth-gate">
+            <p className="settings-row-hint">
+              {reauthRequired ? "登录已过期，请先重新认证后查看订阅。" : "登录后可查看当前套餐与真实用量。"}
+            </p>
+            {onNavigateToAccount && (
+              <button type="button" className="settings-btn is-primary" onClick={onNavigateToAccount}>
+                前往账户登录
+              </button>
+            )}
+          </div>
+        ) : subscriptionLoading || authLoading ? (
+          <p className="settings-row-hint">读取订阅快照…</p>
+        ) : subscriptionError ? (
+          <p className="settings-auth-error" role="alert">{subscriptionError}</p>
+        ) : !subscription ? (
+          <p className="settings-row-hint">暂无订阅快照，请刷新后重试。</p>
+        ) : (
+          <>
+            <div className="settings-plan-box">
+              <div>
+                <div className="settings-plan-name">
+                  Binder {subscription.plan.toUpperCase()}
+                  <span className="settings-pill is-muted">{statusLabel(subscription.subscription_status)}</span>
+                </div>
+                <div className="settings-row-hint">
+                  套餐与用量由服务端唯一提供；BYOK：{subscription.byok_allowed ? "可用" : "不可用"}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="settings-btn is-primary"
+                onClick={() => void openExternalUrl(BILLING_PORTAL_URL)}
+              >
+                升级 / 管理订阅
+              </button>
+            </div>
+            <div className="settings-quota">
+              <div className="settings-quota-hd">
+                <span>当日调用</span>
+                <span className="settings-mono">{quotaText(subscription.daily)}</span>
+              </div>
+              <div
+                className="settings-quota-bar"
+                role="progressbar"
+                aria-label="当日额度使用"
+                aria-valuemin={0}
+                aria-valuemax={subscription.daily.limit}
+                aria-valuenow={subscription.daily.used}
+              >
+                <div className="settings-quota-fill" style={{ width: `${quotaPercent(subscription.daily)}%` }} />
+              </div>
+            </div>
+            <div className="settings-quota">
+              <div className="settings-quota-hd">
+                <span>本月调用</span>
+                <span className="settings-mono">{quotaText(subscription.monthly)}</span>
+              </div>
+              <div
+                className="settings-quota-bar"
+                role="progressbar"
+                aria-label="本月额度使用"
+                aria-valuemin={0}
+                aria-valuemax={subscription.monthly.limit}
+                aria-valuenow={subscription.monthly.used}
+              >
+                <div className="settings-quota-fill" style={{ width: `${quotaPercent(subscription.monthly)}%` }} />
+              </div>
+            </div>
+            <span className="settings-row-hint">
+              快照生成于 {subscription.generated_at}；购买、账单与发票在官网门户完成，桌面端不内嵌支付。
+            </span>
+          </>
+        )}
+      </SettingCard>
+
+      <SettingCard title="账单与兑换" badge="后续版本">
+        <span className="settings-row-hint">
+          兑换码、账单历史与发票将在账户门户统一提供；本版本不提供占位入口。
+        </span>
       </SettingCard>
     </div>
   );
