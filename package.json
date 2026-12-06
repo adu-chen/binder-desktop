@@ -28,7 +28,9 @@
     "governance:generate": "node scripts/generate_adus.mjs",
     "governance:audit": "node scripts/audit_taskflow_governance.mjs",
     "dev:log": "node scripts/dev_log.mjs",
-    "check:colors": "node scripts/audit_ui_colors.mjs"
+    "check:colors": "node scripts/audit_ui_colors.mjs",
+    "clean": "node scripts/clean_artifacts.mjs --all",
+    "clean:prune": "node scripts/clean_artifacts.mjs --prune"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
