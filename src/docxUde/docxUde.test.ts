@@ -2893,4 +2893,90 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
     expect(projectBlocksWithDeltaStyle(importedTableState, { blockIds: ["b_x_A1B2C3D4"] })[0]?.tableId).toBe("b_tbl_A1B2C3D4");
     expect(projectBlocksWithDeltaStyle(importedTableState, { blockIds: ["b_tbl_A1B2C3D4"] })[0]?.blockId).toBe("b_x_A1B2C3D4");
   });
+
+  // covers: BR-ED-DATA-003
+  it("Wave 3（P0 F1/F2）: Callout block.format(lineHeight) 下传子段 + 非段落块诚实告警；table.set_cell/table.format 列宽全列同步", () => {
+    const state = createUniversalState({
+      type: "doc",
+      content: [
+        {
+          type: "callout",
+          attrs: { blockId: "b_x_CALL_W3", bgColor: "#EFF6FF", borderColor: "#2563EB" },
+          content: [
+            { type: "paragraph", attrs: { blockId: "b_p_CALL_1" }, content: [{ type: "text", text: "核心结论" }] },
+            { type: "paragraph", attrs: { blockId: "b_p_CALL_2" }, content: [{ type: "text", text: "详细说明段落" }] },
+          ],
+        },
+        {
+          type: "horizontalRule",
+          attrs: { blockId: "b_x_HR_W3" },
+        },
+        {
+          type: "table",
+          attrs: { blockId: "b_tbl_W3", tableId: "b_tbl_W3", ooxmlColWidthsTwips: [3600, 3600, 3255] },
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                { type: "tableHeader", attrs: { blockId: "b_c_00", colwidth: [240] }, content: [{ type: "paragraph", attrs: { blockId: "b_p_00" }, content: [{ type: "text", text: "指标" }] }] },
+                { type: "tableHeader", attrs: { blockId: "b_c_01", colwidth: [240] }, content: [{ type: "paragraph", attrs: { blockId: "b_p_01" }, content: [{ type: "text", text: "说明" }] }] },
+                { type: "tableHeader", attrs: { blockId: "b_c_02", colwidth: [217] }, content: [{ type: "paragraph", attrs: { blockId: "b_p_02" }, content: [{ type: "text", text: "数值" }] }] },
+              ],
+            },
+            {
+              type: "tableRow",
+              content: [
+                { type: "tableCell", attrs: { blockId: "b_c_10", colwidth: [240] }, content: [{ type: "paragraph", attrs: { blockId: "b_p_10" }, content: [{ type: "text", text: "营收" }] }] },
+                { type: "tableCell", attrs: { blockId: "b_c_11", colwidth: [240] }, content: [{ type: "paragraph", attrs: { blockId: "b_p_11" }, content: [{ type: "text", text: "同比增长 18%" }] }] },
+                { type: "tableCell", attrs: { blockId: "b_c_12", colwidth: [217] }, content: [{ type: "paragraph", attrs: { blockId: "b_p_12" }, content: [{ type: "text", text: "1.2亿" }] }] },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    // F1-a: block.format(lineHeight=1.5) 作用在 callout 容器上时，下传到内部所有子 paragraph
+    const calloutRes = executeUdeTransaction(state, {
+      operations: [
+        { op: "block.format", blockId: "b_x_CALL_W3", style: { lineHeight: 1.5, textAlign: "left" } },
+      ],
+    });
+    expect(calloutRes.ok).toBe(true);
+    if (!calloutRes.ok) return;
+    expect(calloutRes.highlights[0].afterText).toContain("lineHeight=1.5");
+    expect(calloutRes.highlights[0].afterText).toContain("2 inner paragraphs");
+    const calloutChildren = projectBlocksWithDeltaStyle(calloutRes.nextState, { blockIds: ["b_p_CALL_1", "b_p_CALL_2"] });
+    expect(calloutChildren).toHaveLength(2);
+    expect(calloutChildren[0].ownStyle.lineHeight).toBe(1.5);
+    expect(calloutChildren[1].ownStyle.lineHeight).toBe(1.5);
+
+    // F1-b: block.format 作用在不支持段落样式的 horizontalRule 上时，产出 DOCX_FIELD_REJECTED 诊断告警
+    const hrRes = executeUdeTransaction(calloutRes.nextState, {
+      operations: [
+        { op: "block.format", blockId: "b_x_HR_W3", style: { lineHeight: 1.5 } },
+      ],
+    });
+    expect(hrRes.ok).toBe(true);
+    if (!hrRes.ok) return;
+    expect(hrRes.diagnostics?.some((d) => d.code === "DOCX_FIELD_REJECTED" && d.targetId === "b_x_HR_W3")).toBe(true);
+
+    // F2: table.set_cell 修改 3 列 colwidth 为 80/215/135（总和 430px）时，同步整列全部行并更新 ooxmlColWidthsTwips
+    const shrinkRes = executeUdeTransaction(calloutRes.nextState, {
+      operations: [
+        { op: "table.set_cell", tableId: "b_tbl_W3", row: 0, col: 0, cellStyle: { colwidth: [80] } },
+        { op: "table.set_cell", tableId: "b_tbl_W3", row: 0, col: 1, cellStyle: { colwidth: [215] } },
+        { op: "table.set_cell", tableId: "b_tbl_W3", row: 0, col: 2, cellStyle: { colwidth: [135] } },
+      ],
+    });
+    expect(shrinkRes.ok).toBe(true);
+    if (!shrinkRes.ok) return;
+    const tblNode = shrinkRes.nextState.editorState.doc.child(2);
+    expect(tblNode.attrs.ooxmlColWidthsTwips).toEqual([1200, 3225, 2025]);
+    // 第 2 行（row=1）单元格也已同步收缩为 [80], [215], [135]
+    const row1 = tblNode.child(1);
+    expect(row1.child(0).attrs.colwidth).toEqual([80]);
+    expect(row1.child(1).attrs.colwidth).toEqual([215]);
+    expect(row1.child(2).attrs.colwidth).toEqual([135]);
+  });
 });

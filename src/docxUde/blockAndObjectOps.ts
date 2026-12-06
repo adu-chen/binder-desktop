@@ -1017,17 +1017,45 @@ export function applySingleBlockOrObjectOperation(
     if (!loc) {
       return { ok: false, error: { code: "BLOCK_NOT_FOUND", targetId: op.blockId, message: `未找到块 ${op.blockId}`, reason: "block_not_found" } };
     }
-    const nextAttrs = applyParagraphStylePatch(loc.node.attrs ?? {}, op.style);
-    tr.setNodeMarkup(loc.pos, undefined, nextAttrs);
+    const isParagraphContainer = loc.node.type.name === "callout" || loc.node.type.name === "blockquote";
+    const affectedIds: string[] = [op.blockId];
+    let updatedInnerCount = 0;
+
+    if (isParagraphContainer) {
+      // Wave 3 F1：Callout / Blockquote 容器本身无 lineHeight/textAlign 等段落排版属性，
+      // 须将段落级样式下传到内部所有子 paragraph/heading，彻底消除 block.format(lineHeight) 静默无效。
+      if (loc.node.type.name === "callout" && op.style?.backgroundColor !== undefined) {
+        tr.setNodeMarkup(loc.pos, undefined, {
+          ...(loc.node.attrs ?? {}),
+          bgColor: op.style.backgroundColor,
+        });
+      }
+      loc.node.descendants((child, relPos) => {
+        if (child.type.name === "paragraph" || child.type.name === "heading") {
+          const nextChildAttrs = applyParagraphStylePatch(child.attrs ?? {}, op.style);
+          tr.setNodeMarkup(loc.pos + 1 + relPos, undefined, nextChildAttrs);
+          updatedInnerCount += 1;
+          const childBid = typeof child.attrs?.blockId === "string" ? child.attrs.blockId : "";
+          if (childBid) affectedIds.push(childBid);
+          return false;
+        }
+        return true;
+      });
+    } else {
+      const nextAttrs = applyParagraphStylePatch(loc.node.attrs ?? {}, op.style);
+      tr.setNodeMarkup(loc.pos, undefined, nextAttrs);
+    }
+
     const styleEntries = Object.entries(op.style ?? {})
       .filter(([, v]) => v !== undefined)
       .map(([k, v]) => `${k}=${v === null ? "clear" : Array.isArray(v) ? JSON.stringify(v) : String(v)}`);
-    const styleSummary = styleEntries.length > 0 ? `[style: ${styleEntries.join(", ")}]` : "";
+    const containerNote = isParagraphContainer ? ` -> ${updatedInnerCount} inner paragraphs` : "";
+    const styleSummary = styleEntries.length > 0 ? `[style: ${styleEntries.join(", ")}${containerNote}]` : "";
     const baseText = loc.node.textContent;
     return {
       ok: true,
       tr,
-      affectedBlockIds: [op.blockId],
+      affectedBlockIds: affectedIds,
       highlight: {
         blockId: op.blockId,
         op: "block.format",
@@ -1100,6 +1128,28 @@ export function applySingleBlockOrObjectOperation(
         );
       }
       tr.setNodeMarkup(tblPos, undefined, nextAttrs);
+      // Wave 3 F2：table.format 更新 ooxmlColWidthsTwips 时同步下刷每行单元格 colwidth，
+      // 确保编辑器 TableView 的 <colgroup><col> 与 table.style.width 即时收缩不残留旧宽。
+      if (Array.isArray(op.format.ooxmlColWidthsTwips) && op.format.ooxmlColWidthsTwips.length > 0) {
+        const colPx = op.format.ooxmlColWidthsTwips.map((tw) => Math.max(24, Math.round(tw / 15)));
+        const seen = new Set<number>();
+        for (const cellOffset of map.map) {
+          if (seen.has(cellOffset)) continue;
+          seen.add(cellOffset);
+          const cNode = tblNode.nodeAt(cellOffset);
+          if (!cNode) continue;
+          const rect = map.findCell(cellOffset);
+          const span = Math.max(1, rect.right - rect.left);
+          const cw: number[] = [];
+          for (let k = 0; k < span; k += 1) {
+            const w = colPx[rect.left + k];
+            if (typeof w === "number" && w > 0) cw.push(w);
+          }
+          if (cw.length === span) {
+            tr.setNodeMarkup(tblPos + 1 + cellOffset, undefined, { ...(cNode.attrs ?? {}), colwidth: cw });
+          }
+        }
+      }
       return {
         ok: true,
         tr,
@@ -1179,8 +1229,54 @@ export function applySingleBlockOrObjectOperation(
       }
       const nextCell = cellNode.type.create(nextCellAttrs, nextContent);
       tr.replaceWith(cellAbsPos, cellAbsPos + cellNode.nodeSize, nextCell);
+      // Wave 3 F2：当 table.set_cell 修改 colwidth 时，同步整列所有行的 colwidth 并刷新表级 ooxmlColWidthsTwips，
+      // 消除单格修改导致其他行残留旧列宽、TableView 拒绝收缩并横向溢出的问题。
+      const updatedColwidth = Array.isArray(op.cellStyle?.colwidth)
+        ? op.cellStyle.colwidth.filter((w): w is number => typeof w === "number" && Number.isFinite(w) && w > 0)
+        : null;
+      const nextTableAttrs: Record<string, unknown> = { ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null };
+      if (updatedColwidth && updatedColwidth.length > 0) {
+        const targetRect = map.findCell(cellRelPos);
+        const colOverride = new Map<number, number>();
+        for (let k = 0; k < updatedColwidth.length; k += 1) {
+          const colIdx = targetRect.left + k;
+          if (colIdx < map.width) colOverride.set(colIdx, Math.max(24, Math.round(updatedColwidth[k])));
+        }
+        if (colOverride.size > 0) {
+          const seenOffsets = new Set<number>([cellRelPos]);
+          for (const otherOffset of map.map) {
+            if (seenOffsets.has(otherOffset)) continue;
+            seenOffsets.add(otherOffset);
+            const otherRect = map.findCell(otherOffset);
+            let touchesCol = false;
+            for (let c = otherRect.left; c < otherRect.right; c += 1) {
+              if (colOverride.has(c)) {
+                touchesCol = true;
+                break;
+              }
+            }
+            if (!touchesCol) continue;
+            const otherNode = tblNode.nodeAt(otherOffset);
+            if (!otherNode) continue;
+            const span = Math.max(1, otherRect.right - otherRect.left);
+            const prevCw = Array.isArray(otherNode.attrs?.colwidth)
+              ? [...(otherNode.attrs.colwidth as number[])]
+              : Array<number>(span).fill(0);
+            for (let k = 0; k < span; k += 1) {
+              const ov = colOverride.get(otherRect.left + k);
+              if (ov !== undefined) prevCw[k] = ov;
+            }
+            const mappedPos = tr.mapping.map(tblPos + 1 + otherOffset);
+            tr.setNodeMarkup(mappedPos, undefined, { ...(otherNode.attrs ?? {}), colwidth: prevCw });
+          }
+          // 同步更新表级 ooxmlColWidthsTwips（按最新每列 px * 15 折算）
+          const basePx = extractTableColWidthsPx(tblNode, map) ?? Array<number>(map.width).fill(120);
+          const nextTwips = basePx.map((w, idx) => Math.round((colOverride.get(idx) ?? w) * 15));
+          nextTableAttrs.ooxmlColWidthsTwips = nextTwips;
+        }
+      }
       // 清除表格原 XML 透传快照以保证写回更新
-      tr.setNodeMarkup(tblPos, undefined, { ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null });
+      tr.setNodeMarkup(tblPos, undefined, nextTableAttrs);
       const cellStyleSummaryParts: string[] = [];
       if (op.cellStyle) {
         for (const [k, v] of Object.entries(op.cellStyle)) {

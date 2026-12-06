@@ -151,9 +151,9 @@ const ALLOWED_COVER_PAGE_KEYS = new Set([
 ]);
 
 const ALLOWED_BLOCK_INSERT_KEYS: Record<string, Set<string>> = {
-  paragraph: new Set(["nodeType", "content", "style", "blockId"]),
-  heading: new Set(["nodeType", "level", "content", "style", "blockId"]),
-  codeBlock: new Set(["nodeType", "language", "content", "style", "blockId"]),
+  paragraph: new Set(["nodeType", "content", "runs", "text", "style", "blockId"]),
+  heading: new Set(["nodeType", "level", "content", "runs", "text", "style", "blockId"]),
+  codeBlock: new Set(["nodeType", "language", "content", "runs", "text", "style", "blockId"]),
   blockquote: new Set(["nodeType", "variant", "title", "paragraphs", "blockId"]),
   callout: new Set(["nodeType", "variant", "title", "paragraphs", "blockId"]),
   bulletList: new Set(["nodeType", "items", "blockId"]),
@@ -316,6 +316,22 @@ function validateUdeOperationFields(
         targetId: op.blockId,
         rejectedFields: rejected,
         message: `block.format 包含未识别样式字段（${rejected.join(", ")}），已忽略。`,
+      });
+    }
+    const targetNode = findObjectNodeByTargetId(doc, op.blockId)?.node;
+    if (
+      targetNode
+      && !targetNode.isTextblock
+      && targetNode.type.name !== "callout"
+      && targetNode.type.name !== "blockquote"
+    ) {
+      diagnostics.push({
+        level: "warning",
+        code: "DOCX_FIELD_REJECTED",
+        op: op.op,
+        targetId: op.blockId,
+        rejectedFields: provided,
+        message: `block.format 目标块 ${op.blockId}（${targetNode.type.name}）不支持段落级样式字段（${provided.join(", ")}），请改用对应对象/表格算子或作用到内部段落。`,
       });
     }
   } else if (op.op === "span.format") {

@@ -80,6 +80,74 @@ function cellMarginsToCss(raw: unknown): string {
   return parts.join(";");
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-357
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=TableWrapperElementAndHtmlTableElement | out=SynchronizedDomTableColgroupAndWidthStyles | effect=memory | does_not=mutate_prosemirror_doc_or_write_disk | consumer=BR-ED-DATA-003
+ */
+/**
+ * Wave 3 F2：将表格显式列宽（百分比或像素 colwidth / ooxmlColWidthsTwips）同步到 DOM `<colgroup>` 与 `<table>`，
+ * 确保列宽收缩后 `table.style.width` 与 `minWidth` 随之收缩（不再被清空后退回内容撑宽造成横向溢出）。
+ */
+export function applyTableColumnWidthsToDom(wrapper: HTMLElement, tbl: HTMLTableElement): void {
+  const rawPct = wrapper.getAttribute("data-ooxml-width-pct");
+  const widthPct = rawPct ? Number(rawPct) : 0;
+  if (Number.isFinite(widthPct) && widthPct > 0 && widthPct < 99.5) {
+    tbl.style.width = `${widthPct}%`;
+    tbl.style.minWidth = "0";
+    tbl.style.maxWidth = "100%";
+    tbl.style.tableLayout = "";
+    return;
+  }
+
+  const rawColsAttr = wrapper.getAttribute("data-ooxml-col-widths-px");
+  const parsedCols = rawColsAttr
+    ? rawColsAttr
+        .split(",")
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isFinite(n) && n > 0)
+    : [];
+
+  const colEls = Array.from(tbl.querySelectorAll<HTMLElement>(":scope > colgroup > col"));
+  let effectiveWidths: number[] = [];
+
+  if (parsedCols.length > 0) {
+    effectiveWidths = parsedCols;
+    if (colEls.length === parsedCols.length) {
+      for (let i = 0; i < parsedCols.length; i += 1) {
+        const targetCss = `${parsedCols[i]}px`;
+        if (colEls[i].style.width !== targetCss) {
+          colEls[i].style.width = targetCss;
+        }
+      }
+    }
+  } else if (colEls.length > 0) {
+    const domWidths = colEls.map((col) => {
+      const m = /^(\d+(?:\.\d+)?)px$/i.exec(col.style.width.trim());
+      return m ? Number(m[1]) : 0;
+    });
+    if (domWidths.every((w) => w > 0)) {
+      effectiveWidths = domWidths;
+    }
+  }
+
+  if (effectiveWidths.length > 0) {
+    const totalPx = Math.round(effectiveWidths.reduce((sum, w) => sum + w, 0));
+    tbl.style.width = `${totalPx}px`;
+    tbl.style.minWidth = "0";
+    tbl.style.maxWidth = "100%";
+    tbl.style.tableLayout = "fixed";
+  } else {
+    tbl.style.width = "";
+    tbl.style.minWidth = "";
+    tbl.style.maxWidth = "";
+    tbl.style.tableLayout = "";
+  }
+}
+
 function syncTableWrapperStyles(view: EditorView): void {
   const wrappers = view.dom.querySelectorAll<HTMLElement>(".tableWrapper");
   for (const wrapper of wrappers) {
@@ -104,15 +172,7 @@ function syncTableWrapperStyles(view: EditorView): void {
       tbl.style.borderSpacing = "";
     }
 
-    const rawPct = wrapper.getAttribute("data-ooxml-width-pct");
-    const widthPct = rawPct ? Number(rawPct) : 0;
-    if (Number.isFinite(widthPct) && widthPct > 0 && widthPct < 99.5) {
-      tbl.style.width = `${widthPct}%`;
-      tbl.style.minWidth = "0";
-    } else {
-      tbl.style.width = "";
-      tbl.style.minWidth = "";
-    }
+    applyTableColumnWidthsToDom(wrapper, tbl);
 
     const align = wrapper.getAttribute("data-ooxml-tbl-align");
     if (align === "center") {
@@ -204,6 +264,41 @@ export const OoxmlNativeAttrsExtension = Extension.create({
                 }
                 if (typeof node.attrs.ooxmlAlign === "string" && node.attrs.ooxmlAlign) {
                   decoAttrs["data-ooxml-tbl-align"] = node.attrs.ooxmlAlign;
+                }
+                // Wave 3 F2：提取表格显式像素列宽（优先取单元格 colwidth，缺省回退 ooxmlColWidthsTwips / 15）
+                try {
+                  const colMap = TableMap.get(node);
+                  const colPx: Array<number | null> = Array(colMap.width).fill(null);
+                  const seenColCells = new Set<number>();
+                  for (const cellOff of colMap.map) {
+                    if (seenColCells.has(cellOff)) continue;
+                    seenColCells.add(cellOff);
+                    const cNode = node.nodeAt(cellOff);
+                    const cw = cNode?.attrs?.colwidth;
+                    if (!Array.isArray(cw) || cw.length === 0) continue;
+                    const rect = colMap.findCell(cellOff);
+                    for (let k = 0; k < cw.length && rect.left + k < colMap.width; k += 1) {
+                      const val = Number(cw[k]);
+                      if (Number.isFinite(val) && val > 0 && colPx[rect.left + k] === null) {
+                        colPx[rect.left + k] = Math.round(val);
+                      }
+                    }
+                  }
+                  const rawTwips = node.attrs.ooxmlColWidthsTwips;
+                  if (Array.isArray(rawTwips) && rawTwips.length === colMap.width) {
+                    for (let i = 0; i < colMap.width; i += 1) {
+                      if (colPx[i] === null) {
+                        const tw = Number(rawTwips[i]);
+                        if (Number.isFinite(tw) && tw > 0) colPx[i] = Math.max(24, Math.round(tw / 15));
+                      }
+                    }
+                  }
+                  if (colPx.length > 0 && colPx.every((w): w is number => typeof w === "number" && w > 0)) {
+                    decoAttrs["data-ooxml-col-widths-px"] = colPx.join(",");
+                  }
+                } catch (err) {
+                  // 忽略畸形表结构（ADU §5.5 禁止静默 catch）
+                  console.debug("[ED-ED-EDIT] OoxmlNativeAttrsExtension colWidth skip:", err instanceof Error ? err.message : String(err));
                 }
                 if (Object.keys(decoAttrs).length > 0) {
                   decos.push(Decoration.node(pos, pos + node.nodeSize, decoAttrs));

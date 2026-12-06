@@ -3487,4 +3487,37 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(body?.style.width).toBe("240pt");
     editor.destroy();
   });
+
+  // covers: BR-ED-DATA-003
+  it("Wave 3 F2：缩小 3 列表格 colwidth 总和至 430px 后，DOM <colgroup> 列宽总和与表格渲染宽度同步收缩至 430px（≤ 容器宽度 602px）", async () => {
+    const { applyTableColumnWidthsToDom } = await import("./OoxmlNativeAttrsExtension");
+    const wrapper = document.createElement("div");
+    wrapper.className = "tableWrapper";
+    wrapper.setAttribute("data-ooxml-col-widths-px", "80,215,135");
+
+    const tbl = document.createElement("table");
+    // 模拟收缩前残留的宽表格状态（697px 溢出 602px 容器）
+    tbl.style.width = "697px";
+    tbl.style.minWidth = "697px";
+    const colgroup = document.createElement("colgroup");
+    for (const oldW of [240, 240, 217]) {
+      const col = document.createElement("col");
+      col.style.width = `${oldW}px`;
+      colgroup.appendChild(col);
+    }
+    tbl.appendChild(colgroup);
+    wrapper.appendChild(tbl);
+
+    applyTableColumnWidthsToDom(wrapper, tbl);
+
+    const cols = Array.from(tbl.querySelectorAll<HTMLElement>(":scope > colgroup > col"));
+    expect(cols.map((c) => c.style.width)).toEqual(["80px", "215px", "135px"]);
+    const sumColPx = cols.reduce((acc, c) => acc + Number.parseInt(c.style.width, 10), 0);
+    expect(sumColPx).toBe(430);
+    expect(sumColPx).toBeLessThanOrEqual(602);
+    expect(tbl.style.width).toBe("430px");
+    expect(tbl.style.minWidth).toMatch(/^0(px)?$/);
+    expect(tbl.style.maxWidth).toBe("100%");
+    expect(tbl.style.tableLayout).toBe("fixed");
+  });
 });
