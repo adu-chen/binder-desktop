@@ -169,6 +169,63 @@ pub fn fence_data_only(source: &str, content: &str) -> String {
     format!("[DATA-ONLY {source}]\n{sanitized}\n[/DATA-ONLY]")
 }
 
+/// 剥离模型偶发复述的数据围栏：去掉围栏头、`doc=`/`turn=` 元数据前缀（兼容换行或空格分隔）与闭合标签；
+/// 非围栏文本原样返回。
+pub fn strip_data_fence(raw: &str) -> String {
+    let trimmed = raw.trim_start();
+    if !trimmed.to_ascii_lowercase().starts_with("[data-only") {
+        return raw.to_string();
+    }
+    let Some(open_end) = trimmed.find(']') else {
+        return String::new();
+    };
+    let mut body = trimmed[open_end + 1..].trim_start();
+    loop {
+        if let Some(rest) = strip_leading_meta_token(body, "doc=")
+            .or_else(|| strip_leading_meta_token(body, "turn="))
+        {
+            body = rest.trim_start();
+        } else {
+            break;
+        }
+    }
+    let body_lower = body.to_ascii_lowercase();
+    if let Some(close) = body_lower.rfind("[/data-only]") {
+        body = &body[..close];
+    }
+    body.trim().to_string()
+}
+
+fn strip_leading_meta_token<'a>(input: &'a str, key: &str) -> Option<&'a str> {
+    let rest = input.strip_prefix(key)?;
+    if let Some(after_none) = rest.strip_prefix("None") {
+        if after_none.is_empty() || after_none.starts_with(char::is_whitespace) {
+            return Some(after_none);
+        }
+    }
+    if let Some(after_some) = rest.strip_prefix("Some(\"") {
+        let mut escaped = false;
+        for (idx, ch) in after_some.char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if ch == '\\' {
+                escaped = true;
+                continue;
+            }
+            if ch == '"' {
+                let after_quote = &after_some[idx + 1..];
+                if let Some(after_paren) = after_quote.strip_prefix(')') {
+                    return Some(after_paren);
+                }
+                break;
+            }
+        }
+    }
+    None
+}
+
 /// 统一预算口径（BR-AG-DATA-002 预算结果）：以实际序列化 messages + tools 的字符数估算输入 token，
 /// 供 gate 与 audit 使用同一口径，避免仅信封之和导致的低估。估算为 ceil(chars / 4)（dev 近似）。
 pub fn estimate_serialized_input_tokens(

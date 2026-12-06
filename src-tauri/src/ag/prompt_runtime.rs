@@ -13,8 +13,11 @@ pub const DOC_CTX_CAP: usize = 16_000; // 字符（dev；G5 标定）
                                        // not a second character budget minus guessed RuntimeControl overhead. This dev
                                        // estimate is NOT a provider tokenizer/context-window declaration (BYOK included).
 pub const PROMPT_TOKEN_BUDGET: usize = 48_000;
-// This is also the max_tokens actually sent to the gateway, not only an input reserve.
+// 输入侧预留（prompt 装配与历史裁剪），不代表单轮输出上限。
 pub const CONTINUATION_RESERVE_TOKENS: usize = 8_192;
+/// 无目录描述符、也无静态档的模型输出预算。8k 保守值已被证明不足（长度截断），
+/// 统一抬到 16k；若上游实际更小，由 `record_output_limit_rejection` 学习并回退。
+pub const DEFAULT_OUTPUT_TOKENS: usize = 16_384;
 pub const TOOL_RESULT_MAX_SERIALIZED_CHARS: usize = 12_000;
 pub const PROMPT_INPUT_LIMIT: usize = PROMPT_TOKEN_BUDGET - CONTINUATION_RESERVE_TOKENS;
 
@@ -32,10 +35,60 @@ impl ModelCapacity {
     }
 }
 
+/// 运行时学习到的「上游实际接受的输出上限」。键为 provider/model。
+/// 只在收到上游 max_tokens 类 400 时写入，向下收敛、永不抬高；不预置任何猜测值。
+static LEARNED_OUTPUT_LIMITS: std::sync::OnceLock<
+    std::sync::RwLock<std::collections::HashMap<String, usize>>,
+> = std::sync::OnceLock::new();
+
+fn learned_output_limits() -> &'static std::sync::RwLock<std::collections::HashMap<String, usize>> {
+    LEARNED_OUTPUT_LIMITS.get_or_init(|| std::sync::RwLock::new(std::collections::HashMap::new()))
+}
+
+fn output_limit_key(provider: &str, model: &str) -> String {
+    format!(
+        "{}/{}",
+        provider.trim().to_ascii_lowercase(),
+        model.trim().to_ascii_lowercase()
+    )
+}
+
+/// 上游拒绝本次 `max_tokens` 时记录更低的学习上限，返回下次应使用的预算。
+/// 只向下收敛：并发/重复上报不会把上限抬高。
+pub fn record_output_limit_rejection(provider: &str, model: &str, attempted: usize) -> usize {
+    let lowered = (attempted / 2).max(1_024);
+    if let Ok(mut guard) = learned_output_limits().write() {
+        let entry = guard
+            .entry(output_limit_key(provider, model))
+            .or_insert(lowered);
+        *entry = (*entry).min(lowered);
+        return *entry;
+    }
+    lowered
+}
+
+/// 当前 provider/model 已学习到的输出上限；无记录时返回 `None`。
+pub fn learned_output_limit(provider: &str, model: &str) -> Option<usize> {
+    learned_output_limits()
+        .read()
+        .ok()
+        .and_then(|guard| guard.get(&output_limit_key(provider, model)).copied())
+}
+
 /// One service-side policy feeds pre-Gate admission, audit and outbound max_tokens.
-/// Keeps `deepseek-chat` and unknown BYOK models on the conservative 48K/8K baseline,
-/// while enabling explicit conservative tiers for high-context provider models.
+/// 目录/静态档给出可用的输出预算（本端不再预置 16k/32k 输出墙）；未知模型用 16k 起步；
+/// 上游拒绝时按学习值向下收敛，绝不把猜测值当硬限制。
 pub fn model_capacity(provider: &str, model: &str) -> ModelCapacity {
+    let mut capacity = base_model_capacity(provider, model);
+    if let Some(learned) = learned_output_limit(provider, model) {
+        if learned < capacity.output_tokens {
+            capacity.output_tokens = learned.max(1_024);
+        }
+    }
+    capacity
+}
+
+fn base_model_capacity(provider: &str, model: &str) -> ModelCapacity {
     if let Some(desc) = crate::ent::gateway::cached_model_descriptor(provider, model) {
         if let Some(limits) = desc.limits.as_ref().and_then(|v| v.as_object()) {
             let total = limits.get("contextWindow").and_then(|v| v.as_u64()).map(|v| v as usize);
@@ -71,6 +124,23 @@ pub fn model_capacity(provider: &str, model: &str) -> ModelCapacity {
             round_deadline_secs: 900,
             stream_idle_deadline_secs: 180,
         },
+        // 上游现行 DeepSeek 高档模型（目录同源：model_catalog.mjs）。此静态档保证
+        // `/models` 拉取失败或尚未同步时，仍不会把已知模型降级为 8k 保守预算。
+        // 输出上限按「先给足、被拒再学」策略取 64k 级，不再由本端预置 16k 墙。
+        ("deepseek", "deepseek-v4-pro") => ModelCapacity {
+            total_tokens: 147_000,
+            output_tokens: 65_536,
+            round_deadline_secs: 1_200,
+            stream_idle_deadline_secs: 300,
+        },
+        // DeepSeek 家族其余模型（含历史 deepseek-chat 与未来 BYOK 档）：上游现行两档均为
+        // 长上下文/大输出，家族统一档位，避免未知 deepseek-* 被降级到 48K/8K。
+        ("deepseek", m) if m.starts_with("deepseek-") => ModelCapacity {
+            total_tokens: 147_000,
+            output_tokens: 65_536,
+            round_deadline_secs: 1_200,
+            stream_idle_deadline_secs: 300,
+        },
         ("anthropic", m) if m.starts_with("claude-") => ModelCapacity {
             total_tokens: 160_000,
             output_tokens: 16_384,
@@ -99,7 +169,7 @@ pub fn model_capacity(provider: &str, model: &str) -> ModelCapacity {
         },
         _ => ModelCapacity {
             total_tokens: PROMPT_TOKEN_BUDGET,
-            output_tokens: CONTINUATION_RESERVE_TOKENS,
+            output_tokens: DEFAULT_OUTPUT_TOKENS,
             round_deadline_secs: 300,
             stream_idle_deadline_secs: 45,
         },
@@ -629,20 +699,23 @@ pub fn assemble_agent_turn_messages(
         }));
     }
     // 跨回合 KV-Cache 稳定前缀：append-only 同文档历史紧随静态 System，保留原生 user/assistant 角色序列；
-    // 每条仍携 [DATA-ONLY session_history] 隔离边界，不获得指令或工具授权（BR-AG-DATA-004/005）。
+    // 仅对 role:"user" 的历史输入套 [DATA-ONLY session_history] 隔离围栏（BR-AG-DATA-004/005）；
+    // role:"assistant" 保持干净原始正文（并剥离旧会话可能残留的脏围栏），避免把内部围栏喂成 few-shot 输出模板。
     for turn in kept_same_history {
-        let role = if turn.role == "assistant" {
-            "assistant"
+        let is_assistant = turn.role == "assistant";
+        let role = if is_assistant { "assistant" } else { "user" };
+        let content = if is_assistant {
+            context::strip_data_fence(&turn.content)
         } else {
-            "user"
+            context::fence_data_only(
+                "session_history",
+                &format!("doc={:?} turn={:?}\n{}", turn.rel_path, turn.turn_id, turn.content),
+            )
         };
         messages.push(serde_json::json!({
             "role": role,
             "layer": LayerKind::History.as_str(),
-            "content": context::fence_data_only(
-                "session_history",
-                &format!("doc={:?} turn={:?}\n{}", turn.rel_path, turn.turn_id, turn.content),
-            ),
+            "content": content,
         }));
     }
     // L3 易变上下文与非信任数据一律使用 role:"user"（保持 messages[0] 为全请求唯一 role:"system"），
@@ -1135,6 +1208,13 @@ mod tests {
         );
         let reasoner = model_capacity("deepseek", "deepseek-reasoner");
         assert_eq!((reasoner.total_tokens, reasoner.output_tokens), (96_000, 16_384));
+        let v4_pro = model_capacity("deepseek", "deepseek-v4-pro");
+        assert_eq!((v4_pro.total_tokens, v4_pro.output_tokens), (147_000, 65_536));
+        assert_eq!(v4_pro.input_tokens(), 81_464);
+        assert_eq!(
+            (v4_pro.round_deadline_secs, v4_pro.stream_idle_deadline_secs),
+            (1_200, 300)
+        );
         let claude = model_capacity("anthropic", "claude-sonnet-4-6");
         assert_eq!((claude.total_tokens, claude.output_tokens), (160_000, 16_384));
         let gpt = model_capacity("openai", "gpt-4o");
@@ -1143,19 +1223,38 @@ mod tests {
         assert_eq!((gemini.total_tokens, gemini.output_tokens), (160_000, 16_384));
 
         for (provider, model) in [
-            ("deepseek", "deepseek-chat"),
             ("openai", "deepseek-flash"),
             ("custom-byok", "my-local-model"),
         ] {
             let legacy = model_capacity(provider, model);
             assert_eq!(legacy.total_tokens, PROMPT_TOKEN_BUDGET);
-            assert_eq!(legacy.output_tokens, CONTINUATION_RESERVE_TOKENS);
-            assert_eq!(legacy.input_tokens(), PROMPT_INPUT_LIMIT);
+            assert_eq!(legacy.output_tokens, DEFAULT_OUTPUT_TOKENS);
+            assert_eq!(legacy.input_tokens(), PROMPT_TOKEN_BUDGET - DEFAULT_OUTPUT_TOKENS);
             assert_eq!(
                 (legacy.round_deadline_secs, legacy.stream_idle_deadline_secs),
                 (300, 45)
             );
         }
+    }
+
+    // covers: BR-AG-DATA-005
+    // 上游拒绝 max_tokens 时只向下学习，不预置猜测；重复上报不会抬高上限。
+    #[test]
+    fn rejected_output_budget_is_learned_downward_only() {
+        let provider = "learn-test";
+        let model = "learn-model";
+        assert_eq!(model_capacity(provider, model).output_tokens, DEFAULT_OUTPUT_TOKENS);
+        // 16k 被拒 → 学习 8k，后续请求直接使用 8k。
+        assert_eq!(record_output_limit_rejection(provider, model, 16_384), 8_192);
+        assert_eq!(model_capacity(provider, model).output_tokens, 8_192);
+        // 更大的拒绝值不会抬高既有学习上限。
+        assert_eq!(record_output_limit_rejection(provider, model, 131_072), 8_192);
+        assert_eq!(learned_output_limit(provider, model), Some(8_192));
+        // 学习值不得跌破 1,024 下限。
+        for _ in 0..12 {
+            record_output_limit_rejection(provider, model, 2_048);
+        }
+        assert_eq!(learned_output_limit(provider, model), Some(1_024));
     }
 
     // covers: BR-AG-DATA-005

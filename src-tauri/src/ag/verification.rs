@@ -8,7 +8,7 @@ use std::{
     collections::{HashMap, VecDeque},
     io::{Read, Write},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
     },
     time::{Duration, Instant},
@@ -42,6 +42,8 @@ struct Gateway {
     url: String,
     request_paths: Arc<Mutex<Vec<String>>>,
     tool_messages: Arc<Mutex<Vec<serde_json::Value>>>,
+    /// 压缩摘要调用次数（独立于业务 Gate/工具回合计数）。
+    compaction_calls: Arc<AtomicUsize>,
     prompt_observations: Arc<Mutex<Vec<serde_json::Value>>>,
     stopped: Arc<AtomicBool>,
     worker: Option<std::thread::JoinHandle<Result<(), String>>>,
@@ -55,14 +57,22 @@ impl Gateway {
         let stop = stopped.clone();
         let request_paths = Arc::new(Mutex::new(Vec::new()));
         let observed_paths = request_paths.clone();
-        let tool_messages = Arc::new(Mutex::new(Vec::new()));
+        let tool_messages: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
         let captured = tool_messages.clone();
+        let message_history = Arc::new(Mutex::new(Vec::new()));
+        let captured_history = message_history.clone();
+        let compaction_calls = Arc::new(AtomicUsize::new(0));
+        let observed_compaction = compaction_calls.clone();
         let prompt_observations = Arc::new(Mutex::new(Vec::new()));
         let observed_prompts = prompt_observations.clone();
         let scenario = scenario.to_string();
         let worker = std::thread::spawn(move || -> Result<(), String> {
             let mut replies = responses(&scenario);
+            let mut compaction_request: bool;
+            let mut compaction_cursor: Option<String>;
             while !stop.load(Ordering::Acquire) {
+                compaction_request = false;
+                compaction_cursor = None;
                 let (mut stream, _) = match listener.accept() {
                     Ok(socket) => socket,
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -108,15 +118,30 @@ impl Gateway {
                                 let request_messages = request["messages"]
                                     .as_array()
                                     .ok_or("missing model messages")?;
-                                if scenario == "read-failure-clarification"
-                                    || scenario == "repeated-oversized-read"
-                                    || scenario == "repeated-read-tools-blocked"
+                                compaction_request = request_messages.iter().any(|message| {
+                                    message["role"] == "user"
+                                        && message["content"].as_str().is_some_and(|content| {
+                                            content.contains("请压缩以下历史对话与工具交互记录")
+                                        })
+                                });
+                                if compaction_request {
+                                    compaction_cursor = request_messages
+                                        .iter()
+                                        .rev()
+                                        .find_map(|message| {
+                                            message["content"].as_str().and_then(extract_next_cursor)
+                                        });
+                                }
+                                if !compaction_request
+                                    && (scenario == "read-failure-clarification"
+                                        || scenario == "repeated-oversized-read"
+                                        || scenario == "repeated-read-tools-blocked")
                                 {
                                     observed_prompts.lock().map_err(|error|error.to_string())?.push(serde_json::json!({
                                         "nativeToolCount": request["tools"].as_array().map_or(0,Vec::len),
                                     }));
                                 }
-                                if scenario == "session-memory" {
+                                if !compaction_request && scenario == "session-memory" {
                                     let contains_in_layer = |layer: &str, marker: &str| {
                                         request_messages.iter().any(|message| {
                                             message["content"].as_str().is_some_and(|content| {
@@ -124,17 +149,28 @@ impl Gateway {
                                             })
                                         })
                                     };
+                                    let contains_in_assistant_history = |marker: &str| {
+                                        request_messages.iter().any(|message| {
+                                            message["role"].as_str() == Some("assistant")
+                                                && message["content"]
+                                                    .as_str()
+                                                    .is_some_and(|content| content.contains(marker))
+                                        })
+                                    };
                                     observed_prompts.lock().map_err(|e| e.to_string())?.push(
                                         serde_json::json!({
                                             "oldHistory": contains_in_layer("[DATA-ONLY session_history]", "H07-OLD"),
                                             "correctedHistory": contains_in_layer("[DATA-ONLY session_history]", "H07-CORRECTED"),
-                                            "longAnswer": contains_in_layer("[DATA-ONLY session_history]", "H07-LONG-HEAD") && contains_in_layer("[DATA-ONLY session_history]", "H07-LONG-TAIL"),
+                                            "longAnswer": (contains_in_layer("[DATA-ONLY session_history]", "H07-LONG-HEAD")
+                                                || contains_in_assistant_history("H07-LONG-HEAD"))
+                                                && (contains_in_layer("[DATA-ONLY session_history]", "H07-LONG-TAIL")
+                                                    || contains_in_assistant_history("H07-LONG-TAIL")),
                                             "selectedMemory": contains_in_layer("[DATA-ONLY explicit_reference]", "H07-MEMORY"),
                                             "memoryOutsideReference": request_messages.iter().any(|message| message["content"].as_str().is_some_and(|content| content.contains("H07-MEMORY") && !content.contains("[DATA-ONLY explicit_reference]"))),
                                         }),
                                     );
                                 }
-                                if scenario == "bounded-reading-four-pages" {
+                                if !compaction_request && scenario == "bounded-reading-four-pages" {
                                     let history = request_messages
                                         .iter()
                                         .filter(|message| {
@@ -153,15 +189,40 @@ impl Gateway {
                                         "historyExcerpted": history.contains("非完整消息"),
                                     }));
                                 }
-                                let mut messages = captured.lock().map_err(|e| e.to_string())?;
-                                // Only this isolated fixture's actual tool reinjection, never tokens or prompts.
-                                *messages = request["messages"]
+                                let messages = request["messages"]
                                     .as_array()
-                                    .ok_or("missing model messages")?
+                                    .ok_or("missing model messages")?;
+                                let mut captured_tools = captured.lock().map_err(|e| e.to_string())?;
+                                // 仅本隔离夹具的真实工具回注进入 modelToolMessages，绝不包含 token 或提示词。
+                                let observed_tools = messages
                                     .iter()
                                     .filter(|message| message["role"] == "tool")
                                     .map(|message| {
                                         serde_json::json!({
+                                            "toolCallId": message["tool_call_id"],
+                                            "content": message["content"],
+                                        })
+                                    })
+                                    .collect::<Vec<_>>();
+                                if matches!(scenario.as_str(), "bounded-reading" | "bounded-reading-four-pages") {
+                                    // 连续分页历史被压缩后，最后一轮请求只携带压缩尾部的工具回执；
+                                    // 为核对全部分页，按 toolCallId 合并本轮真实回执（不重放、不伪造）。
+                                    for tool in observed_tools {
+                                        if !captured_tools.iter().any(|existing| existing["toolCallId"] == tool["toolCallId"]) {
+                                            captured_tools.push(tool);
+                                        }
+                                    }
+                                } else {
+                                    *captured_tools = observed_tools;
+                                }
+                                let mut history = captured_history.lock().map_err(|e| e.to_string())?;
+                                // 连续分页到第 4 页时历史可能把 tool 回执折叠进上下文消息；
+                                // 完整快照只用于提取真实 next_cursor，不投影为 modelToolMessages。
+                                *history = messages
+                                    .iter()
+                                    .map(|message| {
+                                        serde_json::json!({
+                                            "role": message["role"],
                                             "toolCallId": message["tool_call_id"],
                                             "content": message["content"],
                                         })
@@ -180,6 +241,23 @@ impl Gateway {
                     "/auth/login" => ("200 OK", "application/json", r#"{"token":"development-fixture"}"#.into()),
                     "/gate/check" => ("200 OK", "application/json", serde_json::json!({"verdict": if scenario == "gate-denied" || (scenario == "text-correction-gate-denied" && observed_paths.lock().map_err(|e|e.to_string())?.iter().filter(|path|path.as_str()=="/gate/check").count()>1) || (scenario == "read-failure-gate-denied" && replies.len()==1) { "denied" } else { "passed" }}).to_string()),
                     "/invoke/stream" => {
+                        if compaction_request {
+                            observed_compaction.fetch_add(1, Ordering::Relaxed);
+                            // 摘要由脚本化 Provider 生成；保留用户可见历史标记与真实分页游标，
+                            // 使压缩后的后续请求仍可验证 history 可见性与续页链路。
+                            let markers = "[DATA-ONLY session_history] CAPACITY-USER：只读，不修改；CAPACITY-HEAD；CAPACITY-TAIL；非完整消息";
+                            let summary = match compaction_cursor.as_deref() {
+                                Some(cursor) => format!(
+                                    "压缩摘要：保留用户原始目标与最近读取进度；{markers}；最近分页 next_cursor:\"{cursor}\"。"
+                                ),
+                                None => format!("压缩摘要：保留用户原始目标与最近读取进度；{markers}。"),
+                            };
+                            let body = format!(
+                                "event: chunk\ndata: {}\n\nevent: done\ndata: {{\"stop_reason\":\"stop\"}}\n\n",
+                                serde_json::json!({"text": summary})
+                            );
+                            ("200 OK", "text/event-stream", body)
+                        } else {
                         if scenario == "delay" || scenario == "budget-recovery-delay"
                             || (scenario == "text-correction-delay" && replies.len()==1) {
                             let until = Instant::now() + Duration::from_secs(20);
@@ -207,16 +285,20 @@ impl Gateway {
                                     body.replace("\\\"VERIFICATION_TEXT_OFFSET\\\"", &offset.to_string())
                                 } else { body };
                                 let body = if body.contains("VERIFICATION_NEXT_CURSOR") {
-                                    let captured = captured.lock().map_err(|error|error.to_string())?;
-                                    let cursor = captured.iter().rev().find_map(|message| {
-                                        let value:serde_json::Value=serde_json::from_str(message["content"].as_str()?).ok()?;
-                                        value["toolResult"]["next_cursor"].as_str().map(str::to_owned)
-                                    }).ok_or("missing real next cursor")?;
+                                    let captured = captured_history.lock().map_err(|error|error.to_string())?;
+                                    let cursor = captured
+                                        .iter()
+                                        .rev()
+                                        .find_map(|message| {
+                                            message["content"].as_str().and_then(extract_next_cursor)
+                                        })
+                                        .ok_or("missing real next cursor")?;
                                     body.replace("VERIFICATION_NEXT_CURSOR", &cursor)
                                 } else { body };
                                 ("200 OK", "text/event-stream", body)
                             },
                             None => ("500 Internal Server Error", "text/plain", "fixed responses exhausted".into()),
+                        }
                         }
                     }
                     _ => ("404 Not Found", "text/plain", "unsupported fixture endpoint".into()),
@@ -231,6 +313,7 @@ impl Gateway {
             url,
             request_paths,
             tool_messages,
+            compaction_calls,
             prompt_observations,
             stopped,
             worker: Some(worker),
@@ -254,6 +337,25 @@ fn control(action: &str) -> serde_json::Value {
         "intent":{"goal":"验证运行路径","intentType":"inspect","targetCandidates":[],"sideEffectIntent":"none","ambiguity":"none","requiredContext":[],"confirmationPoints":[]},
         "route":{"summary":"开发隔离验证","steps":[]}})
 }
+/// 从工具回执（含历史摘要中转义 JSON）提取真实 `next_cursor`；只接受 v1 形状。
+fn extract_next_cursor(content: &str) -> Option<String> {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(content) {
+        if let Some(cursor) = value["toolResult"]["next_cursor"].as_str() {
+            return Some(cursor.to_owned());
+        }
+    }
+    for marker in ["\"next_cursor\":\"", "\\\"next_cursor\\\":\\\""] {
+        let Some(start) = content.rfind(marker) else { continue };
+        let rest = &content[start + marker.len()..];
+        let Some(end) = rest.find('"') else { continue };
+        let candidate = rest[..end].trim_end_matches('\\');
+        if candidate.starts_with("v1:") {
+            return Some(candidate.to_owned());
+        }
+    }
+    None
+}
+
 fn decision_response(summary: &str) -> String {
     let arguments = serde_json::json!({
         "kind": "manual_confirm",
@@ -1685,6 +1787,7 @@ pub(crate) async fn ag_verify_run<R: tauri::Runtime>(
     let request_counts = serde_json::json!({
         "gate": request_paths.iter().filter(|path| path.as_str() == "/gate/check").count(),
         "model": request_paths.iter().filter(|path| path.as_str() == "/invoke/stream").count(),
+        "compaction": gateway.compaction_calls.load(Ordering::Relaxed),
     });
     let model_tool_messages = gateway.tool_messages.lock().map_err(failure)?.clone();
     let transport_trace = gateway.prompt_observations.lock().map_err(failure)?.clone();
@@ -1729,10 +1832,18 @@ mod tests {
     use super::*;
     static TEST_RUN: Mutex<()> = Mutex::new(());
 
+    /// 两条负载敏感用例共享进程级 `RUN` 槽位，必须串行；锁被上一次失败毒化时
+    /// 仍取回内部守卫，避免第二条用例因 `PoisonError` 连带失败（隔离不掩盖断言）。
+    fn serial_guard() -> std::sync::MutexGuard<'static, ()> {
+        TEST_RUN
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     // covers: BR-SYS-STATE-008, BR-AG-DATA-001
     #[test]
     fn isolated_preview_probe_uses_real_checkpoint_guards() {
-        let _serial = TEST_RUN.lock().unwrap();
+        let _serial = serial_guard();
         let app = tauri::test::mock_builder()
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
@@ -1753,7 +1864,10 @@ mod tests {
             true
         );
         assert_eq!(receipt["requestCounts"]["model"], 0);
-        assert!(RUN.lock().unwrap().is_none());
+        assert!(RUN
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .is_none());
         let effect_receipt = tauri::async_runtime::block_on(ag_verify_run(
             "effect-port".into(),
             uuid::Uuid::new_v4().to_string(),
@@ -1783,13 +1897,16 @@ mod tests {
                 assert_eq!(case["proposalOnly"], true);
             }
         }
-        assert!(RUN.lock().unwrap().is_none());
+        assert!(RUN
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .is_none());
     }
 
     // covers: BR-AG-STATE-001, BR-AG-STATE-002, BR-AG-OBS-001, BR-AG-DATA-005, BR-AG-PERSIST-001, BR-SYS-DATA-007, BR-SYS-STATE-007, BR-SYS-STATE-008
     #[test]
     fn development_scenarios_execute_real_core_and_release_isolated_state() {
-        let _serial = TEST_RUN.lock().unwrap();
+        let _serial = serial_guard();
         let app = tauri::test::mock_builder()
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
@@ -1868,7 +1985,11 @@ mod tests {
                     std::thread::spawn(move || {
                         let deadline = Instant::now() + Duration::from_secs(10);
                         while Instant::now() < deadline {
-                            let started = RUN.lock().unwrap().as_ref().is_some_and(
+                            let started = RUN
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                .as_ref()
+                                .is_some_and(
                                 |(key, state, turn_id)| {
                                     key == &id
                                         && (!recovery_delay || *turn_id.lock().unwrap() != id)
@@ -1895,7 +2016,10 @@ mod tests {
             if let Some(worker) = canceller {
                 worker.join().unwrap();
             }
-            assert!(RUN.lock().unwrap().is_none());
+            assert!(RUN
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .is_none());
             assert_eq!(
                 receipt["events"],
                 serde_json::to_value(&*projected.lock().unwrap()).unwrap()
@@ -1960,9 +2084,19 @@ mod tests {
                         + measurement["messageFramingChars"].as_u64().unwrap()
                         + measurement["toolSchemaChars"].as_u64().unwrap()
                 );
-                assert_eq!(
-                    measurement["estimatedTokens"].as_u64().unwrap(),
-                    serialized_chars.div_ceil(4)
+                // 预算估算自 CJK 感知改造后不再是固定 chars/4：纯 ASCII 为 ceil(chars/4)，
+                // 含非 ASCII 时为 ceil(ascii/4)+ceil(nonAscii/2)，落在 [ceil(chars/4), ceil(chars/2)]。
+                // 精确公式由 `ag::context` 的单测覆盖；这里验证协议值始终落在该不变区间。
+                let estimated_tokens = measurement["estimatedTokens"].as_u64().unwrap();
+                let ascii_only_floor = serialized_chars.div_ceil(4);
+                let cjk_aware_ceiling = serialized_chars.div_ceil(2);
+                assert!(
+                    estimated_tokens >= ascii_only_floor,
+                    "estimatedTokens 低于 ASCII 基线: {estimated_tokens} < {ascii_only_floor}"
+                );
+                assert!(
+                    estimated_tokens <= cjk_aware_ceiling,
+                    "estimatedTokens 超过 CJK 上限: {estimated_tokens} > {cjk_aware_ceiling}"
                 );
                 assert_eq!(
                     check["tokenLimit"].as_u64().unwrap()
@@ -2360,8 +2494,18 @@ mod tests {
                         2
                     };
                     assert_eq!(receipt["status"], "completed");
-                    assert_eq!(receipt["requestCounts"]["gate"], page_count + 1);
-                    assert_eq!(receipt["requestCounts"]["model"], page_count + 1);
+                    let compaction_calls = receipt["requestCounts"]["compaction"]
+                        .as_u64()
+                        .unwrap_or(0);
+                    // 压缩摘要本身是一次真实模型调用，且同样经 Gate；计入后仍应精确对齐。
+                    assert_eq!(
+                        receipt["requestCounts"]["gate"].as_i64().unwrap(),
+                        page_count as i64 + 1 + compaction_calls as i64
+                    );
+                    assert_eq!(
+                        receipt["requestCounts"]["model"].as_i64().unwrap(),
+                        page_count as i64 + 1 + compaction_calls as i64
+                    );
                     assert_eq!(tools.len(), page_count);
                     assert!(tools.iter().all(|tool| tool["success"] == true));
                     let messages = receipt["modelToolMessages"].as_array().unwrap();

@@ -88,6 +88,9 @@ enum ProviderRoundResult {
         error: IpcError,
         visible_output_chars: usize,
         retry_after_ms: Option<u64>,
+        /// 本轮失败前观测到的输出用量，用于区分「推理吃满预算」与「参数过大」。
+        completion_tokens: Option<usize>,
+        reasoning_tokens: Option<usize>,
     },
 }
 
@@ -125,6 +128,7 @@ async fn run_provider_round(
     final_prompt_audit: &mut Option<FinalPromptAuditLog>,
     model_call_ordinal: usize,
     workspace_plan_completed: bool,
+    max_tokens: Option<usize>,
 ) -> Result<ProviderRoundResult, IpcError> {
     let provider_messages = provider_messages_for_model(messages);
     if let Some(audit_log) = final_prompt_audit.as_mut() {
@@ -158,6 +162,8 @@ async fn run_provider_round(
     // 展示用：本轮 completion tokens（与重试判定用的变量解耦，保证提交版本自洽）。
     let mut round_completion_tokens: Option<usize> = None;
     let mut observed_retry_after_ms: Option<u64> = None;
+    let mut observed_completion_tokens: Option<usize> = None;
+    let mut observed_reasoning_tokens: Option<usize> = None;
 
     use crate::ag::core::ports::{CoreLlmOutcome, CoreLlmRequest, LlmPort};
     let llm_adapter = super::core_adapter::AiGatewayLlmAdapter {
@@ -169,11 +175,43 @@ async fn run_provider_round(
     // 本轮首个可见正文分片到达时，把“模型思考中…”回落为通用执行文案；
     // 思考正文本身始终不进入事件流，前端只看到这段提示。
     let mut answer_phase_announced = false;
+    // 模型偶发把输入侧的历史围栏原样复述到正文（[DATA-ONLY …] + doc/turn 元数据）；
+    // 在流式出口缓冲并剥离，避免内部围栏与元数据被展示给用户。
+    let mut data_fence_buffer: Option<String> = None;
     let mut on_chunk = |text: String| -> Result<(), crate::ag::core::ports::CoreError> {
         for visible in decoder
             .push(&text)
             .map_err(super::core_adapter::ipc_to_core_error)?
         {
+            let visible = if let Some(mut buffer) = data_fence_buffer.take() {
+                buffer.push_str(&visible);
+                let lower = buffer.to_ascii_lowercase();
+                if lower.contains("[/data-only]") {
+                    let body = strip_data_fence(&buffer);
+                    if body.is_empty() {
+                        continue;
+                    }
+                    body
+                } else if is_data_fence_lead(&buffer) {
+                    data_fence_buffer = Some(buffer);
+                    continue;
+                } else {
+                    buffer
+                }
+            } else if visible_output.trim().is_empty() && is_data_fence_lead(&visible) {
+                if visible.to_ascii_lowercase().contains("[/data-only]") {
+                    let body = strip_data_fence(&visible);
+                    if body.is_empty() {
+                        continue;
+                    }
+                    body
+                } else {
+                    data_fence_buffer = Some(visible);
+                    continue;
+                }
+            } else {
+                visible
+            };
             // Reject a resource-final handoff before exposing its finished-looking
             // prose. The response can then be corrected without a duplicate answer.
             if decoder.parsed_control().is_some_and(|control| {
@@ -213,8 +251,10 @@ async fn run_provider_round(
                         details["cacheReadTokens"].as_u64().map(|v| v as usize),
                         details["cacheWriteTokens"].as_u64().map(|v| v as usize),
                     ));
-                    round_completion_tokens = details["completionTokens"].as_u64().map(|v| v as usize);
                 }
+                observed_completion_tokens = details["completionTokens"].as_u64().map(|v| v as usize);
+                observed_reasoning_tokens = details["reasoningTokens"].as_u64().map(|v| v as usize);
+                round_completion_tokens = details["completionTokens"].as_u64().map(|v| v as usize);
             } else if kind == "provider_retry_after_observed" {
                 if let Some(ms) = details["retryAfterMs"].as_u64() {
                     observed_retry_after_ms = Some(ms);
@@ -244,6 +284,7 @@ async fn run_provider_round(
                 messages: provider_messages,
                 tools: tools.clone(),
                 internal_compaction: false,
+                max_tokens,
             },
             Arc::clone(cancelled),
             &mut on_chunk,
@@ -278,6 +319,8 @@ async fn run_provider_round(
                 error,
                 visible_output_chars,
                 retry_after_ms,
+                completion_tokens: observed_completion_tokens,
+                reasoning_tokens: observed_reasoning_tokens,
             });
         }
         Ok(CoreLlmOutcome::Failed { error: core_err, .. }) => {
@@ -291,6 +334,8 @@ async fn run_provider_round(
                 error: super::core_adapter::core_to_ipc_error(core_err),
                 visible_output_chars,
                 retry_after_ms,
+                completion_tokens: observed_completion_tokens,
+                reasoning_tokens: observed_reasoning_tokens,
             });
         }
         Ok(CoreLlmOutcome::Done { stop_reason, .. }) => {
@@ -324,6 +369,16 @@ async fn run_provider_round(
             )
         }
     };
+    // 流结束时仍未闭合的围栏：剥离后补发，避免整段回答被丢弃。
+    drop(on_chunk);
+    if let Some(buffer) = data_fence_buffer.take() {
+        let body = strip_data_fence(&buffer);
+        if !body.is_empty() {
+            visible_output_chars += body.chars().count();
+            visible_output.push_str(&body);
+            emitter.emit_stream_chunk(latch, body)?;
+        }
+    }
     Ok(ProviderRoundResult::Ready(ProviderRoundReady {
         round,
         decoder,
@@ -363,6 +418,31 @@ pub(super) fn compute_retry_backoff_ms(attempt: u32, turn_id: &str) -> u64 {
     ag::core::resilience::compute_retry_backoff_ms(attempt, turn_id)
 }
 
+const LENGTH_RETRY_DIRECTIVE_ARGS: &str = "[RUNTIME DIRECTIVE] 上一轮工具参数因单次输出长度被截断，JSON 未完成且未执行。本批最多 6 个内容块、约 1500 个中文字符；只提交本批，不要重复已生成内容，继续使用当前任务与 currentDocument。";
+const LENGTH_RETRY_DIRECTIVE_REASONING: &str = "[RUNTIME DIRECTIVE] 上一轮输出预算几乎全部消耗在内部推理上，正文与工具参数均未完成，且未执行任何操作。本轮请立即直接输出最小可执行的工具调用（或一句话正文），禁止再展开长篇推理；不要重复已生成内容，继续使用当前任务与 currentDocument。";
+/// 输出预算中推理占比达到该阈值时，判定为「推理吃满预算」而非「参数过大」。
+const REASONING_DOMINANT_PERCENT: usize = 60;
+
+/// 长度截断后使用的纠正指令：按推理占比区分「推理吃满」与「参数过大」。
+/// 预算本身不再由本端预置墙；确实被上游拒绝时走 `record_output_limit_rejection` 学习。
+pub(super) fn length_retry_directive(
+    completion_tokens: Option<usize>,
+    reasoning_tokens: Option<usize>,
+) -> &'static str {
+    let reasoning_dominant = match (completion_tokens, reasoning_tokens) {
+        (Some(completion), Some(reasoning)) if completion > 0 => {
+            reasoning.saturating_mul(100) / completion >= REASONING_DOMINANT_PERCENT
+        }
+        _ => false,
+    };
+    if reasoning_dominant {
+        LENGTH_RETRY_DIRECTIVE_REASONING
+    } else {
+        LENGTH_RETRY_DIRECTIVE_ARGS
+    }
+}
+
+#[cfg(test)]
 pub(super) async fn await_retry_backoff(
     delay_ms: u64,
     cancelled: &std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -438,6 +518,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         // layer 是审计/装配内部元数据，发送 provider 前剥离（不进入模型输入）。
         let mut active_messages = self.st.messages.clone();
         let mut attempt = 0u32;
+        // 仅由长度截断重试设置的下一轮输出预算；其余重试保持模型默认预算。
+        let mut retry_max_tokens: Option<usize> = None;
         let provider_result = loop {
             attempt += 1;
             self.emitter.record_internal(
@@ -463,12 +545,15 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 &mut self.st.final_prompt_audit,
                 model_call_ordinal,
                 self.ctx.workspace_plan_completed,
+                retry_max_tokens,
             )
             .await?;
             if let ProviderRoundResult::Failed {
                 error,
                 visible_output_chars,
                 retry_after_ms,
+                completion_tokens,
+                reasoning_tokens,
             } = &result
             {
                 self.emitter.record_internal(
@@ -480,6 +565,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                         "retriable": error.retriable,
                         "visibleOutputChars": visible_output_chars,
                         "retryAfterMs": retry_after_ms,
+                        "completionTokens": completion_tokens,
+                        "reasoningTokens": reasoning_tokens,
                     }),
                 )?;
                 // Phase 1: 上游上下文窗口溢出自动救场（每回合最多 1 次，仅在尚未输出可见正文时触发）
@@ -544,12 +631,37 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 }
                 if stream_timeout_is_retryable(error, *visible_output_chars, attempt) {
                     let is_len_trunc = stream_length_truncation(error);
-                    let reason = if is_len_trunc {
+                    let is_budget_reject =
+                        ag::core::resilience::is_output_budget_rejection(&error.code, &error.message);
+                    if is_len_trunc {
                         active_messages.push(serde_json::json!({
                             "role": "user",
-                            "content": "[RUNTIME DIRECTIVE] 上一轮工具参数因单次输出长度被截断，JSON 未完成且未执行。本批最多 6 个内容块、约 1500 个中文字符；只提交本批，不要重复已生成内容，继续使用当前任务与 currentDocument。"
+                            "content": length_retry_directive(*completion_tokens, *reasoning_tokens),
                         }));
+                        retry_max_tokens = None;
+                    } else if is_budget_reject {
+                        // 上游拒绝本次 max_tokens：向下学习并立即用更小预算重试，不再撞同一面墙。
+                        let attempted = retry_max_tokens.unwrap_or_else(|| {
+                            crate::ag::prompt_runtime::model_capacity(
+                                &self.ctx.provider,
+                                &self.ctx.model,
+                            )
+                            .output_tokens
+                        });
+                        retry_max_tokens = Some(
+                            crate::ag::prompt_runtime::record_output_limit_rejection(
+                                &self.ctx.provider,
+                                &self.ctx.model,
+                                attempted,
+                            ),
+                        );
+                    } else {
+                        retry_max_tokens = None;
+                    }
+                    let reason = if is_len_trunc {
                         "length_truncation"
+                    } else if is_budget_reject {
+                        "output_budget_rejected"
                     } else if is_transient_http_retryable(&error.code) {
                         "transient_http_backoff"
                     } else {
@@ -571,6 +683,9 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             "code": error.code,
                             "reason": reason,
                             "delayMs": delay_ms,
+                            "retryMaxTokens": retry_max_tokens,
+                            "completionTokens": completion_tokens,
+                            "reasoningTokens": reasoning_tokens,
                         }),
                     )?;
                     if delay_ms > 0 {
@@ -638,6 +753,22 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
     }
 }
 
+/// 判断一段正文是否以数据围栏 `[DATA-ONLY` 开头（含只到达前缀的分片）。
+fn is_data_fence_lead(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let head: String = lower.chars().take("[data-only".len()).collect();
+    "[data-only".starts_with(&head) || head.starts_with("[data-only")
+}
+
+/// 剥离模型复述的数据围栏：委托给 `ag::context::strip_data_fence`。
+fn strip_data_fence(raw: &str) -> String {
+    ag::context::strip_data_fence(raw)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -648,5 +779,59 @@ mod tests {
         assert_eq!(progress_label("tool_arguments"), ("generating", "正在组织工具参数…"));
         assert_eq!(progress_label("upstream"), ("generating", "正在等待模型响应…"));
         assert_eq!(progress_label("unknown"), ("generating", "正在等待模型响应…"));
+    }
+
+    // covers: BR-AG-STATE-001
+    #[test]
+    fn length_retry_directive_switches_on_reasoning_share() {
+        // 推理占比 ≥60% → 禁止长篇推理，直接输出。
+        assert_eq!(
+            length_retry_directive(Some(8_192), Some(6_565)),
+            LENGTH_RETRY_DIRECTIVE_REASONING
+        );
+        // 参数型截断 → 拆小批次。
+        assert_eq!(
+            length_retry_directive(Some(8_192), Some(800)),
+            LENGTH_RETRY_DIRECTIVE_ARGS
+        );
+        // 缺少 usage 时不臆断为推理型截断。
+        assert_eq!(
+            length_retry_directive(None, None),
+            LENGTH_RETRY_DIRECTIVE_ARGS
+        );
+    }
+
+    // covers: BR-AG-STATE-001
+    #[test]
+    fn rejected_output_budget_is_detected_from_upstream_400() {
+        assert!(crate::ag::core::resilience::is_output_budget_rejection(
+            "HTTP_400",
+            r#"{"error":{"message":"max_tokens must be less than or equal to 8192","param":"max_tokens"}}"#
+        ));
+        assert!(!crate::ag::core::resilience::is_output_budget_rejection(
+            "HTTP_400",
+            r#"{"error":{"message":"The supported API model names are deepseek-flash, deepseek-v4-pro"}}"#
+        ));
+        assert!(!crate::ag::core::resilience::is_output_budget_rejection(
+            "HTTP_500",
+            "max_tokens too large"
+        ));
+    }
+
+    // covers: BR-AG-DATA-004
+    #[test]
+    fn echoed_data_fence_is_stripped_before_delivery() {
+        let echoed = "[DATA-ONLY session_history]\ndoc=Some(\"a.docx\") turn=Some(\"t-1\")\n你好\n[/DATA-ONLY]";
+        assert!(is_data_fence_lead(echoed));
+        assert_eq!(strip_data_fence(echoed), "你好");
+        let single_line = "[DATA-ONLY session_history] doc=Some(\"a.docx\") turn=Some(\"t-1\") 哈哈，我玩不了 [/DATA-ONLY]";
+        assert_eq!(strip_data_fence(single_line), "哈哈，我玩不了");
+        assert_eq!(
+            strip_data_fence("[DATA-ONLY current_document]\n正文\n[/DATA-ONLY]"),
+            "正文"
+        );
+        assert_eq!(strip_data_fence("普通回复"), "普通回复");
+        assert!(is_data_fence_lead("[DATA"));
+        assert!(!is_data_fence_lead("你好"));
     }
 }
