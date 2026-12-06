@@ -130,7 +130,15 @@ async fn run_provider_round(
     workspace_plan_completed: bool,
     max_tokens: Option<usize>,
 ) -> Result<ProviderRoundResult, IpcError> {
+    ag::dev_log::set_active_round(Some(model_call_ordinal));
     let provider_messages = provider_messages_for_model(messages);
+    ag::prompt_runtime::emit_prefix_fingerprint_telemetry(
+        Some(turn_id),
+        Some(session_id),
+        Some(model_call_ordinal),
+        &provider_messages,
+        tools,
+    );
     if let Some(audit_log) = final_prompt_audit.as_mut() {
         let audit = build_prompt_audit_record(
             turn_id,

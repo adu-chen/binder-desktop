@@ -364,6 +364,8 @@ const server = createServer(async (req, res) => {
 
   if (req.method === 'POST' && req.url === '/invoke/stream') {
     const trace = invokeTrace(req);
+    res.setHeader('X-Binder-Request-Id', trace.requestId);
+    res.setHeader('X-Binder-Gateway-Build', GATEWAY_BUILD);
     const abortController = new AbortController();
     let disconnected = false;
     const onDisconnect = () => {

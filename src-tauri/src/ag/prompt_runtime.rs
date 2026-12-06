@@ -1517,6 +1517,92 @@ fn serialize_prompt_audit(record: &serde_json::Value) -> String {
         .unwrap_or_else(|error| format!("{{\"serialization_error\":\"{error}\"}}"))
 }
 
+/// 每轮主模型调用前发射 Track A 前缀指纹与工具表锁定事件（不依赖 `BINDER_PROMPT_AUDIT`）。
+pub fn emit_prefix_fingerprint_telemetry(
+    turn_id: Option<&str>,
+    session_id: Option<&str>,
+    round_index: Option<usize>,
+    messages: &[serde_json::Value],
+    tools: &serde_json::Value,
+) {
+    if !super::dev_log::track_a_enabled() {
+        return;
+    }
+    let (prefix_hashes, section_metrics, _, _, _) =
+        compute_prefix_hashes_and_sections(messages, tools);
+    let l0_sha = prefix_hashes["l0_system_sha256"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let l1_sha = prefix_hashes["l1_tools_sha256"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let rc_sha = prefix_hashes["runtime_control_sha256"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let doc_sha = prefix_hashes["current_doc_sha256"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let l1_tool_count = section_metrics["l1_tool_count"].as_u64().unwrap_or(0);
+    let l1_tools_tokens = section_metrics["l1_tools_tokens"].as_u64().unwrap_or(0);
+    let deferred_tool_count = section_metrics["deferred_tool_count"].as_u64().unwrap_or(0);
+    let (matched_prev_round, matched_prev_turn, l1_changed, break_segment) =
+        compare_and_update_session_prefix(
+            session_id.unwrap_or("default"),
+            SessionPrefixSnapshot {
+                turn_id: turn_id.unwrap_or("").to_string(),
+                round_index: round_index.unwrap_or(0),
+                l0_sha256: l0_sha.clone(),
+                l1_tools_sha256: l1_sha.clone(),
+                runtime_control_sha256: rc_sha.clone(),
+                current_doc_sha256: doc_sha.clone(),
+            },
+        );
+    super::dev_log::emit(
+        "AG_PROMPT",
+        "INFO",
+        turn_id,
+        session_id,
+        round_index,
+        "prompt.tools_manifest_locked",
+        &format!("l1_tools={l1_tool_count} tok={l1_tools_tokens} changed={l1_changed}"),
+        None,
+        Some(serde_json::json!({
+            "l1ToolCount": l1_tool_count,
+            "l1ToolsTokens": l1_tools_tokens,
+            "l1ToolsSha256": l1_sha,
+            "deferredToolCount": deferred_tool_count,
+            "changedWithinSession": l1_changed,
+        })),
+    );
+    super::dev_log::emit(
+        "AG_PROMPT",
+        if break_segment == "l0" || break_segment == "l1" {
+            "WARN"
+        } else {
+            "INFO"
+        },
+        turn_id,
+        session_id,
+        round_index,
+        "prompt.prefix_fingerprint",
+        &format!("break={break_segment} l0={l0_sha} l1={l1_sha}"),
+        None,
+        Some(serde_json::json!({
+            "l0Sha256": l0_sha,
+            "l1ToolsSha256": l1_sha,
+            "runtimeControlSha256": rc_sha,
+            "currentDocSha256": doc_sha,
+            "prefixMatchedPrevRound": matched_prev_round,
+            "prefixMatchedPrevTurn": matched_prev_turn,
+            "cacheBreakSegment": break_segment,
+        })),
+    );
+}
+
 fn emit_prompt_audit(record: &serde_json::Value) {
     let payload_ref = super::dev_log::emit_model_io(record);
     let turn_id = record["turn_id"].as_str();
@@ -1536,87 +1622,6 @@ fn emit_prompt_audit(record: &serde_json::Value) {
         payload_ref,
         Some(record["token_estimate"].clone()),
     );
-    if super::dev_log::track_a_enabled() {
-        let l0_sha = record["prefix_hashes"]["l0_system_sha256"]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
-        let l1_sha = record["prefix_hashes"]["l1_tools_sha256"]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
-        let rc_sha = record["prefix_hashes"]["runtime_control_sha256"]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
-        let doc_sha = record["prefix_hashes"]["current_doc_sha256"]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
-        let l1_tool_count = record["section_metrics"]["l1_tool_count"]
-            .as_u64()
-            .unwrap_or(0);
-        let l1_tools_tokens = record["section_metrics"]["l1_tools_tokens"]
-            .as_u64()
-            .unwrap_or(0);
-        let deferred_tool_count = record["section_metrics"]["deferred_tool_count"]
-            .as_u64()
-            .unwrap_or(0);
-        let (matched_prev_round, matched_prev_turn, l1_changed, break_segment) =
-            compare_and_update_session_prefix(
-                session_id.unwrap_or("default"),
-                SessionPrefixSnapshot {
-                    turn_id: turn_id.unwrap_or("").to_string(),
-                    round_index: round_index.unwrap_or(0),
-                    l0_sha256: l0_sha.clone(),
-                    l1_tools_sha256: l1_sha.clone(),
-                    runtime_control_sha256: rc_sha.clone(),
-                    current_doc_sha256: doc_sha.clone(),
-                },
-            );
-        super::dev_log::emit(
-            "AG_PROMPT",
-            "INFO",
-            turn_id,
-            session_id,
-            round_index,
-            "prompt.tools_manifest_locked",
-            &format!(
-                "l1_tools={l1_tool_count} tok={l1_tools_tokens} changed={l1_changed}"
-            ),
-            None,
-            Some(serde_json::json!({
-                "l1ToolCount": l1_tool_count,
-                "l1ToolsTokens": l1_tools_tokens,
-                "l1ToolsSha256": l1_sha,
-                "deferredToolCount": deferred_tool_count,
-                "changedWithinSession": l1_changed,
-            })),
-        );
-        super::dev_log::emit(
-            "AG_PROMPT",
-            if break_segment == "l0" || break_segment == "l1" {
-                "WARN"
-            } else {
-                "INFO"
-            },
-            turn_id,
-            session_id,
-            round_index,
-            "prompt.prefix_fingerprint",
-            &format!("break={break_segment} l0={l0_sha} l1={l1_sha}"),
-            None,
-            Some(serde_json::json!({
-                "l0Sha256": l0_sha,
-                "l1ToolsSha256": l1_sha,
-                "runtimeControlSha256": rc_sha,
-                "currentDocSha256": doc_sha,
-                "prefixMatchedPrevRound": matched_prev_round,
-                "prefixMatchedPrevTurn": matched_prev_turn,
-                "cacheBreakSegment": break_segment,
-            })),
-        );
-    }
 }
 
 #[cfg(test)]

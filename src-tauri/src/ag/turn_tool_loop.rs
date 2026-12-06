@@ -2347,6 +2347,7 @@ struct ToolCallAuthOutcome {
     execution_failure: Option<IpcError>,
     execution_guard_error: Option<String>,
     read_execution: Option<Result<String, IpcError>>,
+    pre_exec_duration_ms: Option<u64>,
     validation_allows_execution: bool,
     scope_candidates: Result<Option<Vec<String>>, IpcError>,
     context_failure_summary: Option<String>,

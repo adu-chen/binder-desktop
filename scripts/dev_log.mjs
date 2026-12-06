@@ -128,7 +128,10 @@ function formatTs(tsMs) {
 
 function formatLine(entry) {
   const trace = entry.traceId ? `[t:${String(entry.traceId).slice(0, 8)}]` : "";
-  const round = typeof entry.roundIndex === "number" ? `[r${entry.roundIndex}]` : "";
+  const purpose = entry.meta && typeof entry.meta === "object" ? entry.meta.purpose : null;
+  const round = typeof entry.roundIndex === "number"
+    ? (purpose === "compaction" ? `[r${entry.roundIndex}:compact]` : `[r${entry.roundIndex}]`)
+    : "";
   const attempt = typeof entry.attempt === "number" && entry.attempt > 1 ? `[a${entry.attempt}]` : "";
   const lvl = entry.level === "ERROR" || entry.level === "WARN" ? `[${entry.level}]` : "";
   const dur = typeof entry.durationMs === "number" ? ` (${entry.durationMs}ms)` : "";
@@ -157,22 +160,31 @@ function checkGaps(entries) {
 
 function buildTurnSummary(entries) {
   const valid = entries.filter((e) => !e.parseError);
-  const firstTs = valid.length ? valid[0].tsMs : null;
-  const lastTs = valid.length ? valid[valid.length - 1].tsMs : null;
+  const traced = valid.filter((e) => Boolean(e.traceId));
+  const timingSource = traced.length > 0 ? traced : valid;
+  const firstTs = timingSource.length ? timingSource[0].tsMs : null;
+  const lastTs = timingSource.length ? timingSource[timingSource.length - 1].tsMs : null;
   const durationMs = firstTs !== null && lastTs !== null ? Math.max(0, lastTs - firstTs) : null;
 
   const layers = {};
   const rounds = new Set();
+  const compactionRounds = new Set();
   const gwRequestIds = new Set();
-  const tools = [];
+  const lifecycleFinishTools = [];
+  const fallbackResultTools = [];
   const skills = new Set();
   const packs = new Set();
   let errors = 0;
   let warns = 0;
-  let promptTokens = 0;
-  let completionTokens = 0;
-  let cacheReadTokens = 0;
-  let cacheWriteTokens = 0;
+  let providerPromptTokens = 0;
+  let providerCompletionTokens = 0;
+  let providerCacheReadTokens = 0;
+  let providerCacheWriteTokens = 0;
+  let hasProviderUsage = false;
+  let meterPromptTokens = 0;
+  let meterCompletionTokens = 0;
+  let meterCacheReadTokens = 0;
+  let meterCacheWriteTokens = 0;
   let diagErrors = 0;
   let diagWarns = 0;
   let diagHealed = 0;
@@ -182,50 +194,106 @@ function buildTurnSummary(entries) {
 
   for (const e of valid) {
     layers[e.layer] = (layers[e.layer] || 0) + 1;
-    if (typeof e.roundIndex === "number") rounds.add(e.roundIndex);
+    const m = e.meta && typeof e.meta === "object" ? e.meta : {};
+    if (typeof e.roundIndex === "number") {
+      if (m.purpose === "compaction") compactionRounds.add(e.roundIndex);
+      else rounds.add(e.roundIndex);
+    }
     if (e.level === "ERROR") errors += 1;
     if (e.level === "WARN") warns += 1;
-    const m = e.meta && typeof e.meta === "object" ? e.meta : {};
 
     if (typeof m.gwRequestId === "string" && m.gwRequestId) gwRequestIds.add(m.gwRequestId);
     const usage = m.usage && typeof m.usage === "object" ? m.usage : m;
-    if (Number.isSafeInteger(usage.promptTokens)) promptTokens += usage.promptTokens;
-    if (Number.isSafeInteger(usage.completionTokens)) completionTokens += usage.completionTokens;
-    if (Number.isSafeInteger(usage.cacheReadTokens)) cacheReadTokens += usage.cacheReadTokens;
-    if (Number.isSafeInteger(usage.cacheWriteTokens)) cacheWriteTokens += usage.cacheWriteTokens;
+    const hasUsageNums =
+      Number.isSafeInteger(usage.promptTokens) ||
+      Number.isSafeInteger(usage.completionTokens) ||
+      Number.isSafeInteger(usage.cacheReadTokens) ||
+      Number.isSafeInteger(usage.cacheWriteTokens);
+    if (hasUsageNums) {
+      if (e.event === "meter.anchored") {
+        if (Number.isSafeInteger(usage.promptTokens)) meterPromptTokens += usage.promptTokens;
+        if (Number.isSafeInteger(usage.completionTokens)) meterCompletionTokens += usage.completionTokens;
+        if (Number.isSafeInteger(usage.cacheReadTokens)) meterCacheReadTokens += usage.cacheReadTokens;
+        if (Number.isSafeInteger(usage.cacheWriteTokens)) meterCacheWriteTokens += usage.cacheWriteTokens;
+      } else if (
+        e.event === "turn_event.provider_usage_observed" ||
+        e.event === "provider_usage_observed" ||
+        e.event.endsWith("usage_observed") ||
+        (m.usage && typeof m.usage === "object")
+      ) {
+        hasProviderUsage = true;
+        if (Number.isSafeInteger(usage.promptTokens)) providerPromptTokens += usage.promptTokens;
+        if (Number.isSafeInteger(usage.completionTokens)) providerCompletionTokens += usage.completionTokens;
+        if (Number.isSafeInteger(usage.cacheReadTokens)) providerCacheReadTokens += usage.cacheReadTokens;
+        if (Number.isSafeInteger(usage.cacheWriteTokens)) providerCacheWriteTokens += usage.cacheWriteTokens;
+      }
+    }
 
     if (Array.isArray(m.loadedSkillIds)) m.loadedSkillIds.forEach((s) => skills.add(s));
     if (Array.isArray(m.loadedIds) && e.event === "skill.loaded") m.loadedIds.forEach((s) => skills.add(s));
+    if (typeof m.skillId === "string" && m.skillId) skills.add(m.skillId);
     if (Array.isArray(m.selectedPackIds)) m.selectedPackIds.forEach((p) => packs.add(p));
     if (Array.isArray(m.promptPacks)) m.promptPacks.forEach((p) => packs.add(p));
 
-    if (e.event === "tool.lifecycle" || e.event === "turn_event.tool_result") {
-      tools.push({
+    if (e.event === "tool.lifecycle" && (m.phase === "finish" || (m.phase === undefined && typeof m.ok === "boolean"))) {
+      lifecycleFinishTools.push({
         seq: e.seq,
         toolName: m.toolName || "unknown",
         ok: m.ok ?? m.success ?? null,
         durationMs: e.durationMs ?? m.durationMs ?? null,
-        errorCode: e.errorCode || m.code || null,
+        errorCode: e.errorCode || m.errorCode || m.code || null,
+      });
+      if (m.toolName === "load_skill" && m.ok !== false) {
+        skills.add(typeof m.skill === "string" && m.skill ? m.skill : "load_skill");
+      }
+    } else if (e.event === "turn_event.tool_result") {
+      fallbackResultTools.push({
+        seq: e.seq,
+        toolName: m.toolName || "unknown",
+        ok: m.ok ?? m.success ?? null,
+        durationMs: e.durationMs ?? m.durationMs ?? null,
+        errorCode: e.errorCode || m.errorCode || m.code || null,
       });
     }
     if (e.event === "diag.emitted") {
       diagErrors += Number(m.errorCount || m.hostDiagnosticsErrorCount || 0);
       diagWarns += Number(m.warningCount || m.hostDiagnosticsWarnCount || 0);
     }
-    if (e.event === "diag.self_heal_cycle" && m.status === "converged") {
+    if (e.event === "diag.self_heal_cycle" && (m.status === "converged" || m.status === "healed")) {
       diagHealed += 1;
     }
     if (e.event === "compaction.l2_completed" || e.event === "turn_event.context_compacted" || e.event === "turn_event.core_compacted") {
       compactions += 1;
     }
-    if (typeof m.status === "string" && (e.event === "turn_event.done" || e.event === "turn_event.error" || e.event === "turn.lifecycle")) {
-      terminalStatus = m.status;
+    if (
+      e.event === "turn_event.done" ||
+      e.event === "turn_event.error" ||
+      e.event === "turn_event.turn_completed" ||
+      e.event === "turn_event.turn_failed" ||
+      e.event === "turn.finished" ||
+      e.event === "turn.completed" ||
+      e.event === "turn.lifecycle"
+    ) {
+      const candidateStatus =
+        (typeof m.status === "string" && m.status) ||
+        (typeof e.status === "string" && e.status) ||
+        (e.event.endsWith("done") || e.event.endsWith("completed")
+          ? "completed"
+          : e.event.endsWith("error") || e.event.endsWith("failed")
+            ? "error"
+            : null);
+      if (candidateStatus) terminalStatus = candidateStatus;
     }
     if (typeof m.stopReason === "string") {
       stopReason = m.stopReason;
     }
   }
 
+  const promptTokens = hasProviderUsage ? providerPromptTokens : meterPromptTokens;
+  const completionTokens = hasProviderUsage ? providerCompletionTokens : meterCompletionTokens;
+  const cacheReadTokens = hasProviderUsage ? providerCacheReadTokens : meterCacheReadTokens;
+  const cacheWriteTokens = hasProviderUsage ? providerCacheWriteTokens : meterCacheWriteTokens;
+  const tools = lifecycleFinishTools.length > 0 ? lifecycleFinishTools : fallbackResultTools;
   const cacheHitPct = promptTokens > 0 ? Number(((cacheReadTokens / promptTokens) * 100).toFixed(2)) : null;
 
   return {
@@ -234,6 +302,7 @@ function buildTurnSummary(entries) {
     eventCount: valid.length,
     durationMs,
     rounds: [...rounds].sort((a, b) => a - b),
+    compactionRounds: [...compactionRounds].sort((a, b) => a - b),
     gwRequestIds: [...gwRequestIds],
     terminalStatus,
     stopReason,
@@ -494,41 +563,60 @@ function buildEvalReport(runDir, comparePath) {
   let totalDiagHealed = 0;
 
   for (const tf of traceFiles) {
-    const entries = readJsonl(tf).filter((e) => !e.parseError);
+    const allEntries = readJsonl(tf).filter((e) => !e.parseError);
     const ioPath = path.join(path.dirname(tf), "model-io.jsonl");
-    const ioRecords = readJsonl(ioPath).filter((r) => !r.parseError);
-    const summary = buildTurnSummary(entries);
-    const gates = checkHardGates(entries, ioRecords);
-    if (gates.passed) hardGatesPassed += 1;
-    if (typeof summary.durationMs === "number") {
-      totalDurationMs += summary.durationMs;
-      durationCases += 1;
+    const allIoRecords = readJsonl(ioPath).filter((r) => !r.parseError);
+    const byTrace = new Map();
+    for (const e of allEntries) {
+      if (!e.traceId) continue;
+      if (!byTrace.has(e.traceId)) byTrace.set(e.traceId, []);
+      byTrace.get(e.traceId).push(e);
     }
-    totalPromptTokens += summary.tokens.promptTokens;
-    totalCompletionTokens += summary.tokens.completionTokens;
-    totalCacheReadTokens += summary.tokens.cacheReadTokens;
-    totalToolCalls += summary.toolCalls.length;
-    totalToolOk += summary.toolCalls.filter((t) => t.ok !== false).length;
-    totalCompactions += summary.compactions;
-    totalDiagErrors += summary.diagnostics.errors;
-    totalDiagHealed += summary.diagnostics.healedCycles;
-    for (const e of entries) {
-      if (e.errorCode) {
-        errorCounts.set(e.errorCode, (errorCounts.get(e.errorCode) || 0) + 1);
+    const groups = byTrace.size > 0
+      ? [...byTrace.entries()].map(([tid, groupEntries]) => ({
+          label: `${path.relative(runDir, path.dirname(tf)) || path.basename(path.dirname(tf))}#${tid.slice(0, 8)}`,
+          entries: groupEntries,
+          ioRecords: allIoRecords.filter((r) => !r.turn_id || r.turn_id === tid),
+        }))
+      : [{
+          label: path.relative(runDir, path.dirname(tf)) || path.basename(path.dirname(tf)),
+          entries: allEntries,
+          ioRecords: allIoRecords,
+        }];
+
+    for (const group of groups) {
+      const summary = buildTurnSummary(group.entries);
+      const gates = checkHardGates(group.entries, group.ioRecords);
+      if (gates.passed) hardGatesPassed += 1;
+      if (typeof summary.durationMs === "number") {
+        totalDurationMs += summary.durationMs;
+        durationCases += 1;
       }
+      totalPromptTokens += summary.tokens.promptTokens;
+      totalCompletionTokens += summary.tokens.completionTokens;
+      totalCacheReadTokens += summary.tokens.cacheReadTokens;
+      totalToolCalls += summary.toolCalls.length;
+      totalToolOk += summary.toolCalls.filter((t) => t.ok !== false).length;
+      totalCompactions += summary.compactions;
+      totalDiagErrors += summary.diagnostics.errors;
+      totalDiagHealed += summary.diagnostics.healedCycles;
+      for (const e of group.entries) {
+        if (e.errorCode) {
+          errorCounts.set(e.errorCode, (errorCounts.get(e.errorCode) || 0) + 1);
+        }
+      }
+      cases.push({
+        caseId: group.label,
+        traceId: summary.traceId,
+        status: summary.terminalStatus,
+        durationMs: summary.durationMs,
+        hardGatesPassed: gates.passed,
+        promptTokens: summary.tokens.promptTokens,
+        cacheHitPct: summary.tokens.cacheHitPct,
+        toolCalls: summary.toolCalls.length,
+        errors: summary.errors,
+      });
     }
-    const caseId = path.relative(runDir, path.dirname(tf)) || path.basename(path.dirname(tf));
-    cases.push({
-      caseId,
-      traceId: summary.traceId,
-      status: summary.terminalStatus,
-      durationMs: summary.durationMs,
-      hardGatesPassed: gates.passed,
-      promptTokens: summary.tokens.promptTokens,
-      cacheHitPct: summary.tokens.cacheHitPct,
-      toolCalls: summary.toolCalls.length,
-      errors: summary.errors,
-    });
   }
 
   const caseCount = cases.length;

@@ -178,6 +178,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             &scope_candidates,
             task_run_prepare_error.as_ref(),
         );
+        let pre_exec_started = std::time::Instant::now();
         let read_execution = if arg_parse_error.is_none()
             && execution_guard_error.is_none()
             && matches!(tool_decision.as_ref(), Some(ag::tool::ToolDecision::Allow))
@@ -736,6 +737,9 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         } else {
             None
         };
+        let pre_exec_duration_ms = read_execution
+            .as_ref()
+            .map(|_| pre_exec_started.elapsed().as_millis().min(u64::MAX as u128) as u64);
         let capability_identity = tool_call_receipt_identity(
             &self.ctx.workspace_id_for_turn,
             &self.ctx.session_id,
@@ -760,6 +764,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             execution_failure,
             execution_guard_error,
             read_execution,
+            pre_exec_duration_ms,
             validation_allows_execution,
             scope_candidates,
             context_failure_summary,
@@ -785,6 +790,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 session_id: &self.ctx.session_id,
                 turn_id: &self.ctx.turn_id,
                 task_run_id: self.st.task_run_id.as_deref(),
+                pre_exec_duration_ms: auth.pre_exec_duration_ms,
                 call: c,
                 params,
                 arg_parse_error,

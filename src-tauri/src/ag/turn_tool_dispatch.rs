@@ -22,6 +22,7 @@ pub(super) struct ToolExecutionFacts<'a> {
     pub(super) tool_decision: Option<&'a ag::tool::ToolDecision>,
     pub(super) execution_failure: Option<IpcError>,
     pub(super) read_execution: Option<Result<String, IpcError>>,
+    pub(super) pre_exec_duration_ms: Option<u64>,
     pub(super) ws_root: Option<&'a str>,
     pub(super) read_ctx: &'a ag::blocks::AgentReadContext,
     pub(super) active_doc_path: Option<&'a str>,
@@ -62,6 +63,7 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
     facts: ToolExecutionFacts<'_>,
 ) -> ToolExecutionOutcome {
     let started_at = std::time::Instant::now();
+    let pre_exec_duration_ms = facts.pre_exec_duration_ms.unwrap_or(0);
     let (presentation_kind, permission_str) =
         match ag::tool_registry::tool_descriptor(&facts.call.name) {
             Some(desc) => (desc.ui_view_kind.as_str(), format!("{:?}", desc.permission)),
@@ -119,7 +121,7 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
             &facts.call.name,
             presentation_kind,
             &permission_str,
-            started_at.elapsed().as_millis() as u64,
+            pre_exec_duration_ms.saturating_add(started_at.elapsed().as_millis() as u64),
             &outcome,
         );
         return outcome;
@@ -817,7 +819,7 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
         &facts.call.name,
         presentation_kind,
         &permission_str,
-        started_at.elapsed().as_millis() as u64,
+        pre_exec_duration_ms.saturating_add(started_at.elapsed().as_millis() as u64),
         &outcome,
     );
     outcome
@@ -854,7 +856,7 @@ fn emit_tool_lifecycle_finish(
         "ok": outcome.success,
         "durationMs": duration_ms,
         "resultChars": result_chars,
-        "proposedDiff": outcome.proposed_diff,
+        "proposedDiff": !outcome.diff_events.is_empty(),
         "hasDecision": outcome.decision.is_some(),
     });
     if !error_code.is_empty() {

@@ -11,6 +11,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    cell::RefCell,
     collections::VecDeque,
     fs::{self, File, OpenOptions},
     io::{BufWriter, Write},
@@ -21,6 +22,44 @@ use std::{
     },
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
+
+#[derive(Debug, Clone, Default)]
+struct ActiveTraceContext {
+    trace_id: Option<String>,
+    session_id: Option<String>,
+    round_index: Option<usize>,
+}
+
+tokio::task_local! {
+    static ACTIVE_TRACE_CTX: RefCell<ActiveTraceContext>;
+}
+
+/// 绑定当前异步任务的默认 `trace_id` / `session_id` 上下文；
+/// 下游纯函数埋点传入 `None` 时由 `emit_v2` / `SpanGuard` 自动回填，避免 `traceId: null` 孤儿事件。
+pub async fn with_active_trace<F>(trace_id: String, session_id: String, fut: F) -> F::Output
+where
+    F: std::future::Future,
+{
+    let initial = RefCell::new(ActiveTraceContext {
+        trace_id: Some(trace_id),
+        session_id: Some(session_id),
+        round_index: None,
+    });
+    ACTIVE_TRACE_CTX.scope(initial, fut).await
+}
+
+/// 更新当前活跃回合的模型轮次编号（供下游无显式 `round_index` 的埋点回填）。
+pub fn set_active_round(round_index: Option<usize>) {
+    let _ = ACTIVE_TRACE_CTX.try_with(|ctx| {
+        ctx.borrow_mut().round_index = round_index;
+    });
+}
+
+fn current_active_context() -> ActiveTraceContext {
+    ACTIVE_TRACE_CTX
+        .try_with(|ctx| ctx.borrow().clone())
+        .unwrap_or_default()
+}
 
 pub const DEV_LOG_SCHEMA_VERSION: u8 = 2;
 pub const RING_BUFFER_CAPACITY: usize = 2_000;
@@ -717,13 +756,20 @@ impl SpanGuard {
             return;
         }
         let duration_ms = self.started_at.elapsed().as_millis().min(u64::MAX as u128) as u64;
+        let active_ctx = current_active_context();
+        let eff_trace_id = self.trace_id.as_deref().or(active_ctx.trace_id.as_deref());
+        let eff_session_id = self
+            .session_id
+            .as_deref()
+            .or(active_ctx.session_id.as_deref());
+        let eff_round = self.round_index.or(active_ctx.round_index);
         let _ = sink().emit_envelope(
             "BE",
             &self.layer,
             &self.level,
-            self.trace_id.as_deref(),
-            self.session_id.as_deref(),
-            self.round_index,
+            eff_trace_id,
+            eff_session_id,
+            eff_round,
             &self.event,
             &self.summary,
             None,
@@ -859,13 +905,17 @@ pub fn emit_v2(
     if !track_a_enabled() {
         return;
     }
+    let active_ctx = current_active_context();
+    let eff_trace_id = trace_id.or(active_ctx.trace_id.as_deref());
+    let eff_session_id = session_id.or(active_ctx.session_id.as_deref());
+    let eff_round = round_index.or(active_ctx.round_index);
     let _ = sink().emit_envelope(
         "BE",
         layer,
         level,
-        trace_id,
-        session_id,
-        round_index,
+        eff_trace_id,
+        eff_session_id,
+        eff_round,
         event,
         summary,
         payload_ref,
@@ -1110,5 +1160,36 @@ mod tests {
         assert_eq!(h.len(), 12);
         assert!(h.bytes().all(|b| b.is_ascii_hexdigit()));
         assert!(!h.contains("alice"));
+    }
+
+    // covers: BR-AG-OBS-003
+    #[tokio::test]
+    async fn active_trace_context_backfills_missing_trace_and_session_ids() {
+        let unique_tid = format!("obs-fix-tid-{}", uuid::Uuid::new_v4());
+        let unique_sid = format!("obs-fix-sid-{}", uuid::Uuid::new_v4());
+        with_active_trace(unique_tid.clone(), unique_sid.clone(), async {
+            set_active_round(Some(7));
+            emit(
+                "AG_CONTEXT",
+                "INFO",
+                None,
+                None,
+                None,
+                "meter.anchored",
+                "backfill test",
+                None,
+                None,
+            );
+        })
+        .await;
+        let snap = snapshot();
+        let hit = snap
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.trace_id.as_deref() == Some(unique_tid.as_str()))
+            .expect("backfilled entry should carry active trace_id");
+        assert_eq!(hit.session_id.as_deref(), Some(unique_sid.as_str()));
+        assert_eq!(hit.round_index, Some(7));
     }
 }

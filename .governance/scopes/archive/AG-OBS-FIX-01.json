@@ -1,0 +1,43 @@
+{
+  "id": "AG-OBS-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类确认修复 F7 全栈可观测性与 dev_log.mjs 指标失真及关联断裂；全量目标验证与 governance:audit 全绿归档。",
+  "issue_trace": ".governance/issues/AG-OBS-FIX-01.md",
+  "scope_reason": "修复 F7 全栈可观测性与 dev_log.mjs 指标失真及关联断裂（纯 OBS 基建修复，零改动业务逻辑）。",
+  "allowed_files": [
+    ".governance/issues/AG-OBS-FIX-01.md",
+    ".governance/scopes/AG-OBS-FIX-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/ag/dev_log.rs",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_loop_provider.rs",
+    "src-tauri/src/ag/turn_loop_batch.rs",
+    "src-tauri/src/ag/turn_tool_dispatch.rs",
+    "cloud/dev-gateway/server.mjs",
+    "scripts/dev_log.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "package-lock.json"
+  ],
+  "constraints": [
+    "严禁改动任何 Agent 业务逻辑、工具授权规则或状态机转移",
+    "保持 BR-AG-OBS-002 强制脱敏白名单与零正文/零宿主机路径约束",
+    "保持 BR-AG-OBS-003 异常隔离与零副作用约束"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "本地正在运行的旧 dev-gateway 进程需重启以使 X-Binder-Request-Id 响应头在所有分支生效",
+    "真实 Tauri 桌面端多轮实跑后复验 trace.jsonl 与 --join-gw 尚未人工系统验证"
+  ]
+}
