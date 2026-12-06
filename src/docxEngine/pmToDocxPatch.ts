@@ -11,7 +11,7 @@ import {
   type HeaderFooterParagraphSpec,
   type HeaderFooterPartKind,
 } from "./headerFooterPatch";
-import type { PageObjectParagraph } from "../documentLayout/semantics";
+import { resolveEffectiveFirstPageTitlePg, type PageObjectParagraph } from "../documentLayout/semantics";
 import {
   NOTE_CONTENT_TYPE,
   NOTE_PART_PATH,
@@ -3354,7 +3354,14 @@ export async function patchDocxFromPmJson(
     ctx.relsDirty = true;
   }
 
-  let finalSectPr = patchSectPrPageSetup(trailingSectPr, options?.pageSetup);
+  // F2 协同（Wave 2 / W-1 收敛）：复用 documentLayout/semantics 单一真值判定；
+  // 未显式指定 titlePage 时独立封面页默认开启 <w:titlePg/>，显式传入 false 时严格尊重不覆写。
+  const effectiveTitlePage = resolveEffectiveFirstPageTitlePg(pmDoc, options?.pageSetup?.titlePage);
+  const effectivePageSetup =
+    effectiveTitlePage && options?.pageSetup?.titlePage === undefined
+      ? { ...(options?.pageSetup ?? {}), titlePage: true }
+      : options?.pageSetup;
+  let finalSectPr = patchSectPrPageSetup(trailingSectPr, effectivePageSetup);
 
   if (options?.pageSetup && (options.pageSetup.watermark !== undefined || options.pageSetup.watermarkStyle !== undefined)) {
     const reqWm = options.pageSetup.watermark;

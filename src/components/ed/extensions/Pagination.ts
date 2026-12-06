@@ -1,5 +1,10 @@
 import { documentFontDecorations } from "../../../documentLayout/editorFonts";
-import { resolvePageNumberSlot, sectionsForBlockMarks } from "../../../documentLayout/semantics";
+import {
+  hasLeadingStandaloneCoverPage,
+  resolveEffectiveFirstPageTitlePg,
+  resolvePageNumberSlot,
+  sectionsForBlockMarks,
+} from "../../../documentLayout/semantics";
 import { docxLineHeight, resolveDocxFontStack } from "../../../documentLayout/fonts";
 import { awaitLayoutResources } from "../../../documentLayout/resources";
 import { appendAutoPageNumberToStrip, populatePageObject } from "../../../documentLayout/pageObjects";
@@ -339,6 +344,65 @@ export function getPaginationPageCount(state: EditorState): number {
   const ps = paginationKey.getState(state);
   if (!ps?.enabled) return 0;
   return (ps.plan?.breaks?.length ?? 0) + 1;
+}
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-GUARD-ED-ED-EDIT-348
+ * type:     GUARD
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=ProseMirrorDocNode | out=boolean（true 当文档首块为独立 coverPage 且 breakAfter !== false） | consumer=BR-ED-DATA-003
+ */
+/**
+ * F2 协同（Wave 2）：判断文档首块是否为独立封面页（`coverPage` 且 `breakAfter !== false`）。
+ * 独立封面页在未显式指定首页（`slot="first"`）页眉/页脚时，默认开启首页不同（`titlePage=true`），
+ * 封面页不渲染正文 `default` 页眉/页脚与自动页码，正文页眉/页码从第 2 页起显示。
+ */
+export function hasStandaloneCoverPage(doc: PMNode): boolean {
+  return hasLeadingStandaloneCoverPage(doc);
+}
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-358
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=ProseMirrorDocNodeAndDocumentLayoutMetadata | out=EffectiveDocumentLayoutMetadata(titlePageEnabledForStandaloneCover) | guard=hasStandaloneCoverPage | consumer=BR-ED-DATA-003
+ */
+/**
+ * F2 协同（Wave 2 / W-1 收敛）：为含独立封面页的文档推导生效的分页布局元数据。
+ * 严格区分「未显式设置（封面默认开启 `titlePage: true`）」与「用户在工具栏显式关闭（`titlePageExplicit: true && titlePage: false`）」：
+ * 绝不覆写用户显式关闭，确保编辑画布、UDE 与 `.docx` 导出三端行为 100% 一致。
+ */
+export function resolveEffectiveLayoutMetadataForDoc(
+  doc: PMNode,
+  metadata: DocumentLayoutMetadata | undefined,
+): DocumentLayoutMetadata | undefined {
+  if (!metadata || !metadata.sections?.length) {
+    return metadata;
+  }
+  const sec0 = metadata.sections[0];
+  const explicitTitlePage = sec0.titlePageExplicit
+    ? sec0.titlePage
+    : (sec0.titlePage ? true : undefined);
+  const effectiveTitlePage = resolveEffectiveFirstPageTitlePg(doc, explicitTitlePage);
+  if (!effectiveTitlePage) return metadata;
+  const needsTitlePage = !sec0.titlePage;
+  const needsSuppressAutoNum = Boolean(sec0.pageNumberRule && !sec0.pageNumberRule.skipFirstPage);
+  if (!needsTitlePage && !needsSuppressAutoNum) return metadata;
+  const nextSec0 = {
+    ...sec0,
+    titlePage: true,
+    ...(sec0.pageNumberRule
+      ? { pageNumberRule: { ...sec0.pageNumberRule, skipFirstPage: true } }
+      : {}),
+  };
+  return {
+    ...metadata,
+    sections: [nextSec0, ...metadata.sections.slice(1)],
+  };
 }
 
 function pageStrip(page: PageFrame, kind: "header"|"footer", totalPages?: number): HTMLElement {
@@ -1429,7 +1493,8 @@ function measurePaginationPlan(
       heights[i] = ownHeight;
     }
   }
-  const planner = createPaginationFlowPlanner(budget, metadata);
+  const effectiveMetadata = resolveEffectiveLayoutMetadataForDoc(view.state.doc, metadata);
+  const planner = createPaginationFlowPlanner(budget, effectiveMetadata);
   blocks.forEach((block, index) => {
     const measuredHeight = heights[index] ?? 0;
     const sectionId=sectionIds[index];
@@ -1578,8 +1643,9 @@ function measureVerticalPaginationPlan(
   // 复用文档布局元数据生成真实物理页框（含页眉/页脚/水印/页边距），页数与竖排断点一一对应。
   const pageCount = Math.max(1, breaks.length + 1);
   let pages: PageFrame[] | undefined;
-  if (metadata) {
-    const framePlanner = createPaginationFlowPlanner(lineLenPx, metadata);
+  const effectiveMetadata = resolveEffectiveLayoutMetadataForDoc(view.state.doc, metadata);
+  if (effectiveMetadata) {
+    const framePlanner = createPaginationFlowPlanner(lineLenPx, effectiveMetadata);
     for (let p = 0; p < pageCount; p += 1) {
       framePlanner.append({
         blockPos: p,

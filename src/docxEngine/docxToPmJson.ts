@@ -2078,6 +2078,11 @@ export function docxModelToPmJson(
       const id = allocateUniqueNonParaBlockId(matchedEntry?.blockId ?? null, usedBlockIds);
       node.attrs = { ...(node.attrs ?? {}), blockId: id };
       if (type === "table") {
+        // W-4 边界声明（历史 DOCX 稳定锚点契约）：
+        // 从磁盘 .docx 导入的既有表格必须沿用 customXml/binder-anchors.xml 既有双字段契约
+        // （blockId = b_x_<HEX8>、tableId = b_tbl_<HEX8>，同源 8 位 HEX 后缀），以保证跨会话保存/重开锚点 100% 稳定；
+        // UDE 运行时通过 block.insert(table) 新建的表格则由 allocateUnifiedTableIds 统一为 blockId === tableId === b_tbl_<HEX8>，
+        // 且 spanOps.findBlockById / projector 对导入态与新建态均双向透明寻址。
         const assignTableIdsRecursive = (
           tblNode: JSONContent,
           tblBlockId: string,

@@ -64,6 +64,45 @@ export function collectUsedIds(doc: PMNode): UsedIdsPool {
 }
 
 /**
+ * W-4 单一真值分配器：统一新建表格的 `blockId` 与 `tableId` 分配逻辑，
+ * 供 `pinUdeOperationIds` 与 `buildBlockNodeFromSpec` 共用，消除重复实现。
+ * - 未显式指定时两者共用同一 `b_tbl_<HEX8>`，保证写入回执与 `docx_inspect` 零双轨漂移；
+ * - 仅指定其一时另一方复用同一值（冲突时安全回退分配唯一 ID）。
+ */
+function allocateUnifiedTableIds(
+  explicitBlockId: string | null,
+  explicitTableId: string | null,
+  pool: UsedIdsPool,
+): { blockId: string; tableId: string } {
+  if (explicitBlockId && explicitTableId) {
+    return {
+      blockId: allocateUniqueNonParaBlockId(explicitBlockId, pool.blockIds),
+      tableId: allocateUniqueTableId(explicitTableId, pool.tableIds),
+    };
+  }
+  if (explicitTableId) {
+    const tableId = allocateUniqueTableId(explicitTableId, pool.tableIds);
+    const blockId = pool.blockIds.has(tableId)
+      ? allocateUniqueNonParaBlockId(null, pool.blockIds)
+      : (pool.blockIds.add(tableId), tableId);
+    return { blockId, tableId };
+  }
+  if (explicitBlockId) {
+    const blockId = allocateUniqueNonParaBlockId(explicitBlockId, pool.blockIds);
+    const tableId = pool.tableIds.has(blockId)
+      ? allocateUniqueTableId(null, pool.tableIds)
+      : (pool.tableIds.add(blockId), blockId);
+    return { blockId, tableId };
+  }
+  let unified = allocateUniqueTableId(null, pool.tableIds);
+  while (pool.blockIds.has(unified)) {
+    unified = allocateUniqueTableId(null, pool.tableIds);
+  }
+  pool.blockIds.add(unified);
+  return { blockId: unified, tableId: unified };
+}
+
+/**
  * 为未显式指定 blockId / tableId / binderImageId / newBlockId 的 UDE 插入/拆分操作预分配稳定唯一 ID，
  * 确保 `ude_stage` 阶段写入 PendingDiff `_projection.blockId` 的 ID 与后续 `accept` 真正落库时完全一致，
  * 杜绝 `目标块已不可定位` 漂移。
@@ -77,15 +116,18 @@ export function pinUdeOperationIds(doc: PMNode, operations: readonly UdeOperatio
       const nodeType = spec.nodeType;
       const isParaLike = nodeType === "paragraph" || nodeType === "heading" || nodeType === "codeBlock";
       const nextSpec: Record<string, unknown> = { ...spec };
-      if (typeof nextSpec.blockId !== "string" || !nextSpec.blockId.trim()) {
+      if (nodeType === "table") {
+        const rawBid = typeof nextSpec.blockId === "string" && nextSpec.blockId.trim() ? nextSpec.blockId.trim() : null;
+        const rawTid = typeof nextSpec.tableId === "string" && nextSpec.tableId.trim() ? nextSpec.tableId.trim() : null;
+        const ids = allocateUnifiedTableIds(rawBid, rawTid, pool);
+        nextSpec.blockId = ids.blockId;
+        nextSpec.tableId = ids.tableId;
+      } else if (typeof nextSpec.blockId !== "string" || !nextSpec.blockId.trim()) {
         nextSpec.blockId = isParaLike
           ? allocateUniqueParaBlockId(null, pool.blockIds)
           : allocateUniqueNonParaBlockId(null, pool.blockIds);
       } else {
         pool.blockIds.add(nextSpec.blockId);
-      }
-      if (nodeType === "table" && (typeof nextSpec.tableId !== "string" || !nextSpec.tableId.trim())) {
-        nextSpec.tableId = allocateUniqueTableId(null, pool.tableIds);
       }
       if (
         (nodeType === "imageBlock" || nodeType === "visualBlock")
@@ -447,8 +489,9 @@ export function buildBlockNodeFromSpec(
         error: { code: "INVALID_OPERATION", message: "新建表格至少需要 1 行 1 列（rows 必须为二维数组）", reason: "empty_table" },
       };
     }
-    const blockId = allocateUniqueNonParaBlockId(spec.blockId ?? null, pool.blockIds);
-    const tableId = allocateUniqueTableId(spec.tableId ?? null, pool.tableIds);
+    const explicitBlockId = typeof spec.blockId === "string" && spec.blockId.trim() ? spec.blockId.trim() : null;
+    const explicitTableId = typeof spec.tableId === "string" && spec.tableId.trim() ? spec.tableId.trim() : null;
+    const { blockId, tableId } = allocateUnifiedTableIds(explicitBlockId, explicitTableId, pool);
     const colCount = Math.max(...spec.rows.map((r) => r.length));
     const rowNodes = spec.rows.map((row, rIdx) => {
       const isHeader = Boolean(spec.hasHeaderRow && rIdx === 0);
@@ -976,6 +1019,11 @@ export function applySingleBlockOrObjectOperation(
     }
     const nextAttrs = applyParagraphStylePatch(loc.node.attrs ?? {}, op.style);
     tr.setNodeMarkup(loc.pos, undefined, nextAttrs);
+    const styleEntries = Object.entries(op.style ?? {})
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => `${k}=${v === null ? "clear" : Array.isArray(v) ? JSON.stringify(v) : String(v)}`);
+    const styleSummary = styleEntries.length > 0 ? `[style: ${styleEntries.join(", ")}]` : "";
+    const baseText = loc.node.textContent;
     return {
       ok: true,
       tr,
@@ -983,8 +1031,8 @@ export function applySingleBlockOrObjectOperation(
       highlight: {
         blockId: op.blockId,
         op: "block.format",
-        beforeText: loc.node.textContent,
-        afterText: loc.node.textContent,
+        beforeText: baseText,
+        afterText: styleSummary ? (baseText ? `${baseText} ${styleSummary}` : styleSummary) : baseText,
       },
     };
   }
@@ -1032,16 +1080,36 @@ export function applySingleBlockOrObjectOperation(
 
     if (op.op === "table.format") {
       const nextAttrs: Record<string, unknown> = { ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null };
-      if (op.format.ooxmlTblStyleId !== undefined) nextAttrs.ooxmlTblStyleId = op.format.ooxmlTblStyleId;
-      if (op.format.borderStyle !== undefined) nextAttrs.borderStyle = op.format.borderStyle;
-      if (op.format.ooxmlBorders !== undefined) nextAttrs.ooxmlBorders = op.format.ooxmlBorders;
-      if (op.format.ooxmlColWidthsTwips !== undefined) nextAttrs.ooxmlColWidthsTwips = op.format.ooxmlColWidthsTwips;
+      const summaryParts: string[] = [];
+      if (op.format.ooxmlTblStyleId !== undefined) {
+        nextAttrs.ooxmlTblStyleId = op.format.ooxmlTblStyleId;
+        summaryParts.push(`styleId=${op.format.ooxmlTblStyleId ?? "clear"}`);
+      }
+      if (op.format.borderStyle !== undefined) {
+        nextAttrs.borderStyle = op.format.borderStyle;
+        summaryParts.push(`borderStyle=${op.format.borderStyle ?? "clear"}`);
+      }
+      if (op.format.ooxmlBorders !== undefined) {
+        nextAttrs.ooxmlBorders = op.format.ooxmlBorders;
+        summaryParts.push(`borders=${op.format.ooxmlBorders ? Object.keys(op.format.ooxmlBorders).join("+") || "custom" : "clear"}`);
+      }
+      if (op.format.ooxmlColWidthsTwips !== undefined) {
+        nextAttrs.ooxmlColWidthsTwips = op.format.ooxmlColWidthsTwips;
+        summaryParts.push(
+          `colWidths=${op.format.ooxmlColWidthsTwips ? `[${op.format.ooxmlColWidthsTwips.join(",")}]` : "clear"}`,
+        );
+      }
       tr.setNodeMarkup(tblPos, undefined, nextAttrs);
       return {
         ok: true,
         tr,
         affectedBlockIds: [tblBlockId],
-        highlight: { blockId: tblBlockId, op: "table.format", beforeText: "", afterText: "" },
+        highlight: {
+          blockId: tblBlockId,
+          op: "table.format",
+          beforeText: "",
+          afterText: summaryParts.length > 0 ? summaryParts.join(", ") : "table.format applied",
+        },
       };
     }
 
@@ -1113,6 +1181,23 @@ export function applySingleBlockOrObjectOperation(
       tr.replaceWith(cellAbsPos, cellAbsPos + cellNode.nodeSize, nextCell);
       // 清除表格原 XML 透传快照以保证写回更新
       tr.setNodeMarkup(tblPos, undefined, { ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null });
+      const cellStyleSummaryParts: string[] = [];
+      if (op.cellStyle) {
+        for (const [k, v] of Object.entries(op.cellStyle)) {
+          if (v === undefined) continue;
+          cellStyleSummaryParts.push(`${k}=${v === null ? "clear" : typeof v === "object" ? JSON.stringify(v) : String(v)}`);
+        }
+      }
+      if (op.paragraphStyle) {
+        for (const [k, v] of Object.entries(op.paragraphStyle)) {
+          if (v === undefined) continue;
+          cellStyleSummaryParts.push(`${k}=${v === null ? "clear" : String(v)}`);
+        }
+      }
+      const cellStyleTag = cellStyleSummaryParts.length > 0
+        ? `[r${op.row}c${op.col}: ${cellStyleSummaryParts.join(", ")}]`
+        : "";
+      const nextCellText = nextCell.textContent;
       return {
         ok: true,
         tr,
@@ -1121,7 +1206,7 @@ export function applySingleBlockOrObjectOperation(
           blockId: tblBlockId,
           op: "table.set_cell",
           beforeText,
-          afterText: nextCell.textContent,
+          afterText: cellStyleTag ? (nextCellText ? `${nextCellText} ${cellStyleTag}` : cellStyleTag) : nextCellText,
         },
       };
     }
@@ -1282,7 +1367,12 @@ export function applySingleBlockOrObjectOperation(
         ...(scaledTwips ? { ooxmlColWidthsTwips: scaledTwips.nextWidths } : {}),
       };
       tr.replaceWith(tblPos, tblPos + tblNode.nodeSize, schema.nodes.table.create(nextTableAttrs, nextRows));
-      return { ok: true, tr, affectedBlockIds: [tblBlockId], highlight: { blockId: tblBlockId, op: "table.insert_column", beforeText: "", afterText: "" } };
+      return {
+        ok: true,
+        tr,
+        affectedBlockIds: [tblBlockId],
+        highlight: { blockId: tblBlockId, op: "table.insert_column", beforeText: "", afterText: `insert_column at=${op.at}` },
+      };
     }
 
     if (op.op === "table.delete_column") {
@@ -1344,7 +1434,12 @@ export function applySingleBlockOrObjectOperation(
         ...(rebalancedTwips ? { ooxmlColWidthsTwips: rebalancedTwips } : {}),
       };
       tr.replaceWith(tblPos, tblPos + tblNode.nodeSize, schema.nodes.table.create(nextTableAttrs, nextRows));
-      return { ok: true, tr, affectedBlockIds: [tblBlockId], highlight: { blockId: tblBlockId, op: "table.delete_column", beforeText: "", afterText: "" } };
+      return {
+        ok: true,
+        tr,
+        affectedBlockIds: [tblBlockId],
+        highlight: { blockId: tblBlockId, op: "table.delete_column", beforeText: "", afterText: `delete_column col=${op.col}` },
+      };
     }
 
     if (op.op === "table.set_header_row") {
@@ -1363,7 +1458,12 @@ export function applySingleBlockOrObjectOperation(
         nextRows.push(rowNode.type.create({ ...(rowNode.attrs ?? {}), repeatHeader: op.repeatHeader }, cells));
       });
       tr.replaceWith(tblPos, tblPos + tblNode.nodeSize, schema.nodes.table.create({ ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null }, nextRows));
-      return { ok: true, tr, affectedBlockIds: [tblBlockId], highlight: { blockId: tblBlockId, op: "table.set_header_row", beforeText: "", afterText: "" } };
+      return {
+        ok: true,
+        tr,
+        affectedBlockIds: [tblBlockId],
+        highlight: { blockId: tblBlockId, op: "table.set_header_row", beforeText: "", afterText: `row=${op.row}, repeatHeader=${Boolean(op.repeatHeader)}` },
+      };
     }
   }
 

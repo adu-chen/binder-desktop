@@ -1463,4 +1463,146 @@ describe("ED-X-R-09 Phase 3 · 分页引擎浮动与浮层对象安全测量", (
     // 第 2 页实际流高仅 20 + 40 = 60px，末页补白 = 400 - 60 = 340px
     expect(plan.lastFill).toBeCloseTo(340, 1);
   });
+
+  // covers: BR-ED-DATA-003
+  it("F2 协同（Wave 2）：首块为独立 coverPage 且未设 slot=first 时，默认开启首页不同（封面页零页眉/零页脚，正文页眉页码从第 2 页起显示）", async () => {
+    const { hasStandaloneCoverPage, resolveEffectiveLayoutMetadataForDoc } = await import("./Pagination");
+    const defaultHeader = { text: "Q3 业务复盘汇报", pageNumber: false, borderRule: true };
+    const defaultFooter = { text: "", pageNumber: true, borderRule: false };
+    const baseMeta = {
+      schemaVersion: 1 as const,
+      evenAndOddHeaders: false,
+      sections: [
+        {
+          id: "s0",
+          startIndex: 0,
+          endIndex: null,
+          settings: {
+            paperSize: "A4" as const,
+            orientation: "portrait" as const,
+            marginTopMm: 25.4,
+            marginRightMm: 25.4,
+            marginBottomMm: 25.4,
+            marginLeftMm: 25.4,
+            columns: 1 as const,
+          },
+          pageWidth: 11906,
+          pageHeight: 16838,
+          headerDistance: 720,
+          footerDistance: 720,
+          titlePage: false,
+          startType: "nextPage" as const,
+          pageNumberStart: 1,
+          pageNumberFormat: "decimal" as const,
+          headers: { default: defaultHeader, first: null, even: null },
+          footers: { default: defaultFooter, first: null, even: null },
+        },
+      ],
+    };
+
+    const fakeCoverDoc = {
+      childCount: 2,
+      child: (idx: number) =>
+        idx === 0
+          ? { type: { name: "coverPage" }, attrs: { breakAfter: true } }
+          : { type: { name: "paragraph" }, attrs: {} },
+    } as unknown as import("@tiptap/pm/model").Node;
+
+    expect(hasStandaloneCoverPage(fakeCoverDoc)).toBe(true);
+    const effective = resolveEffectiveLayoutMetadataForDoc(fakeCoverDoc, baseMeta);
+    expect(effective?.sections[0]?.titlePage).toBe(true);
+
+    const planner = createPaginationFlowPlanner(900, effective);
+    planner.append({
+      blockPos: 0,
+      endPos: 10,
+      kind: "atomic",
+      breakAfter: true,
+      fragments: [{ pos: 0, height: 600, kind: "block", blockPos: 0, lineIndex: 0, lineCount: 1 }],
+    });
+    planner.append({
+      blockPos: 10,
+      endPos: 30,
+      kind: "atomic",
+      fragments: [{ pos: 10, height: 120, kind: "block", blockPos: 10, lineIndex: 0, lineCount: 1 }],
+    });
+    const plan = planner.finish();
+    expect(plan.pages).toHaveLength(2);
+    // 第 1 页（封面页）抑制正文 default 页眉与页脚
+    expect(plan.pages![0]!.header).toBeNull();
+    expect(plan.pages![0]!.footer).toBeNull();
+    // 第 2 页（正文首页）正常渲染正文 default 页眉与页脚
+    expect(plan.pages![1]!.header?.text).toBe("Q3 业务复盘汇报");
+    expect(plan.pages![1]!.footer?.pageNumber).toBe(true);
+
+    // 若显式设置了 slot="first" 页眉，封面页仍保留用户指定的首页内容
+    const explicitFirstMeta = {
+      ...baseMeta,
+      sections: [
+        {
+          ...baseMeta.sections[0]!,
+          headers: { default: defaultHeader, first: { text: "机密封面页眉", pageNumber: false }, even: null },
+        },
+      ],
+    };
+    const effectiveFirst = resolveEffectiveLayoutMetadataForDoc(fakeCoverDoc, explicitFirstMeta);
+    const plannerFirst = createPaginationFlowPlanner(900, effectiveFirst);
+    plannerFirst.append({
+      blockPos: 0,
+      endPos: 10,
+      kind: "atomic",
+      breakAfter: true,
+      fragments: [{ pos: 0, height: 600, kind: "block", blockPos: 0, lineIndex: 0, lineCount: 1 }],
+    });
+    plannerFirst.append({
+      blockPos: 10,
+      endPos: 30,
+      kind: "atomic",
+      fragments: [{ pos: 10, height: 120, kind: "block", blockPos: 10, lineIndex: 0, lineCount: 1 }],
+    });
+    const planFirst = plannerFirst.finish();
+    expect(planFirst.pages![0]!.header?.text).toBe("机密封面页眉");
+    expect(planFirst.pages![1]!.header?.text).toBe("Q3 业务复盘汇报");
+
+    // 无封面页的普通文档不受影响，第 1 页正常渲染 default 页眉页脚
+    const normalDoc = {
+      childCount: 1,
+      child: () => ({ type: { name: "paragraph" }, attrs: {} }),
+    } as unknown as import("@tiptap/pm/model").Node;
+    expect(hasStandaloneCoverPage(normalDoc)).toBe(false);
+    expect(resolveEffectiveLayoutMetadataForDoc(normalDoc, baseMeta)?.sections[0]?.titlePage).toBe(false);
+
+    // W-1 收敛单测：含封面文档在工具栏显式关闭 titlePage: false（titlePageExplicit: true）时，
+    // 渲染层不得覆写显式 false，画布第 1 页正常显示页眉/页脚，与 UDE / 导出三端 100% 一致
+    const explicitOffMeta = {
+      ...baseMeta,
+      sections: [
+        {
+          ...baseMeta.sections[0]!,
+          titlePage: false,
+          titlePageExplicit: true,
+        },
+      ],
+    };
+    const effectiveOff = resolveEffectiveLayoutMetadataForDoc(fakeCoverDoc, explicitOffMeta);
+    expect(effectiveOff?.sections[0]?.titlePage).toBe(false);
+    const plannerOff = createPaginationFlowPlanner(900, effectiveOff);
+    plannerOff.append({
+      blockPos: 0,
+      endPos: 10,
+      kind: "atomic",
+      breakAfter: true,
+      fragments: [{ pos: 0, height: 600, kind: "block", blockPos: 0, lineIndex: 0, lineCount: 1 }],
+    });
+    plannerOff.append({
+      blockPos: 10,
+      endPos: 30,
+      kind: "atomic",
+      fragments: [{ pos: 10, height: 120, kind: "block", blockPos: 10, lineIndex: 0, lineCount: 1 }],
+    });
+    const planOff = plannerOff.finish();
+    expect(planOff.pages).toHaveLength(2);
+    expect(planOff.pages![0]!.header?.text).toBe("Q3 业务复盘汇报");
+    expect(planOff.pages![0]!.footer?.pageNumber).toBe(true);
+  });
 });

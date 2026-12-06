@@ -140,6 +140,8 @@ export interface LayoutSection {
   headerDistance: number;
   footerDistance: number;
   titlePage: boolean;
+  /** W-1：区分「用户/上游显式设置 titlePage（含显式 false）」与默认未设置，防止封面页覆写用户显式关闭。 */
+  titlePageExplicit?: boolean;
   startType: string;
   pageNumberStart: number | null;
   pageNumberFormat: string;
@@ -207,6 +209,37 @@ export function sectionForSource(
     ) ?? layout.sections[0]
   );
 }
+export function hasLeadingStandaloneCoverPage(docLike: unknown): boolean {
+  if (!docLike || typeof docLike !== "object") return false;
+  const maybePm = docLike as {
+    childCount?: number;
+    child?: (idx: number) => { type?: { name?: string }; attrs?: Record<string, unknown> };
+  };
+  if (typeof maybePm.childCount === "number" && maybePm.childCount > 0 && typeof maybePm.child === "function") {
+    const first = maybePm.child(0);
+    return first?.type?.name === "coverPage" && first.attrs?.breakAfter !== false;
+  }
+  const maybeJson = docLike as { content?: Array<{ type?: string; attrs?: Record<string, unknown> }> };
+  if (Array.isArray(maybeJson.content) && maybeJson.content.length > 0) {
+    const first = maybeJson.content[0];
+    return first?.type === "coverPage" && first.attrs?.breakAfter !== false;
+  }
+  return false;
+}
+
+/**
+ * W-1 单一真值判定：解析首节最终生效的「首页不同 (`titlePage`)」布尔值。
+ * - 若显式指定了 `explicitTitlePage`（`true` 或 `false`），严格尊重显式值，绝不覆写；
+ * - 若未显式指定（`undefined`），首块为独立封面页时默认返回 `true`，否则返回 `false`。
+ */
+export function resolveEffectiveFirstPageTitlePg(
+  docLike: unknown,
+  explicitTitlePage: boolean | undefined,
+): boolean {
+  if (typeof explicitTitlePage === "boolean") return explicitTitlePage;
+  return hasLeadingStandaloneCoverPage(docLike);
+}
+
 export function pageVariant(
   section: LayoutSection,
   first: boolean,
@@ -342,6 +375,7 @@ export function updateSectionSettings(
           columnWidths: patch.columns !== undefined && patch.columns !== s.settings.columns
             ? null : s.columnWidths,
           titlePage: patch.titlePage ?? s.titlePage,
+          ...(patch.titlePage !== undefined ? { titlePageExplicit: true } : {}),
           headerDistance:
             patch.headerDistanceMm !== undefined && Number.isFinite(patch.headerDistanceMm)
               ? Math.round((Math.max(5, Math.min(40, patch.headerDistanceMm)) / 25.4) * 1440)

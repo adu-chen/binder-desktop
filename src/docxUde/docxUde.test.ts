@@ -2763,4 +2763,134 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
     const cellParaBlock = nestedBlocks.find((b) => b.blockId === "b_p_c10");
     expect(cellParaBlock?.page).toBe(1);
   });
+
+  // covers: BR-ED-DATA-003
+  it("Wave 2（F2/F5）: 封面导出默认写 <w:titlePg/>；新建表格单 ID 归一（无 b_tbl vs b_x 漂移）；table.format/set_cell/block.format 回执摘要可核验", async () => {
+    const { pinUdeOperationIds } = await import("./blockAndObjectOps");
+    const { patchDocxFromPmJson } = await import("../docxEngine/pmToDocxPatch");
+    const JSZip = (await import("jszip")).default;
+
+    // 1. F5：新建表格在 pinUdeOperationIds + executeUdeTransaction + docx_inspect 全程使用单一稳定 ID（blockId === tableId === b_tbl_*）
+    const docState = createUniversalState({
+      type: "doc",
+      content: [
+        { type: "paragraph", attrs: { blockId: "b_p_W2_1" }, content: [{ type: "text", text: "正文段落" }] },
+      ],
+    });
+    const pinnedOps = pinUdeOperationIds(docState.editorState.doc, [
+      {
+        op: "block.insert",
+        position: "append",
+        spec: {
+          nodeType: "table",
+          hasHeaderRow: true,
+          rows: [
+            ["指标", "Q3 完成", "达成率"],
+            ["收入", "1200万", "108%"],
+          ],
+        },
+      },
+    ]);
+    const insertRes = executeUdeTransaction(docState, { operations: pinnedOps });
+    expect(insertRes.ok).toBe(true);
+    if (!insertRes.ok) return;
+    const insertedId = insertRes.affectedBlockIds[0];
+    expect(insertedId).toMatch(/^b_tbl_[0-9A-F]{8}$/);
+    expect(insertRes.highlights[0].blockId).toBe(insertedId);
+
+    const inspectedBlocks = projectBlocksWithDeltaStyle(insertRes.nextState);
+    const tblProj = inspectedBlocks.find((b) => b.nodeType === "table");
+    expect(tblProj?.blockId).toBe(insertedId);
+    expect(tblProj?.tableId).toBe(insertedId);
+
+    // 2. F5：使用回执 ID 直接续改 table.format、table.set_cell(cellStyle) 与 block.format，highlights[].afterText 必须输出可核验摘要
+    const styleRes = executeUdeTransaction(insertRes.nextState, {
+      operations: [
+        {
+          op: "table.format",
+          tableId: insertedId,
+          format: { borderStyle: "horizontal", ooxmlColWidthsTwips: [2400, 3200, 3200] },
+        },
+        {
+          op: "table.set_cell",
+          tableId: insertedId,
+          row: 0,
+          col: 0,
+          cellStyle: { backgroundColor: "#0F4761", ooxmlVAlign: "center" },
+        },
+        {
+          op: "block.format",
+          blockId: "b_p_W2_1",
+          style: { textAlign: "center", lineHeight: 1.5 },
+        },
+      ],
+    });
+    expect(styleRes.ok).toBe(true);
+    if (!styleRes.ok) return;
+    expect(styleRes.highlights).toHaveLength(3);
+    expect(styleRes.highlights[0].afterText).toContain("borderStyle=horizontal");
+    expect(styleRes.highlights[0].afterText).toContain("colWidths=[2400,3200,3200]");
+    expect(styleRes.highlights[1].afterText).toContain("backgroundColor=#0F4761");
+    expect(styleRes.highlights[2].afterText).toContain("textAlign=center");
+    expect(styleRes.highlights[2].afterText).toContain("lineHeight=1.5");
+
+    // 3. F2 导出协同：首块为独立 coverPage 时，patchDocxFromPmJson 自动开启 <w:titlePg/>
+    const baseZip = new JSZip();
+    baseZip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
+    baseZip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+    baseZip.file("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`);
+    baseZip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>old</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>`);
+    const baseBytes = await baseZip.generateAsync({ type: "uint8array" });
+
+    const coverPmDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "coverPage",
+          attrs: { blockId: "b_cov_W2", coverStyle: "classic", accentColor: "#0F4761", breakAfter: true, owned: true },
+          content: [
+            { type: "coverLine", attrs: { field: "title" }, content: [{ type: "text", text: "Q3 业务复盘汇报" }] },
+          ],
+        },
+        { type: "paragraph", attrs: { blockId: "b_p_W2_BODY" }, content: [{ type: "text", text: "正文第 2 页" }] },
+      ],
+    };
+    const patched = await patchDocxFromPmJson(baseBytes, coverPmDoc);
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const outDocXml = await outZip.file("word/document.xml")!.async("string");
+    expect(outDocXml).toContain("<w:titlePg/>");
+
+    // W-1 导出一致：若显式关闭 titlePage: false，导出严禁覆写为 <w:titlePg/>
+    const patchedExplicitOff = await patchDocxFromPmJson(baseBytes, coverPmDoc, {
+      pageSetup: { titlePage: false },
+    });
+    const outZipOff = await JSZip.loadAsync(patchedExplicitOff.bytes);
+    const outDocXmlOff = await outZipOff.file("word/document.xml")!.async("string");
+    expect(outDocXmlOff).not.toContain("<w:titlePg/>");
+
+    // W-4 边界锁定：历史导入态表格保留 b_x_<HEX8> + b_tbl_<HEX8> 锚点契约，且 UDE 双向透明寻址
+    const importedTableState = createUniversalState({
+      type: "doc",
+      content: [
+        {
+          type: "table",
+          attrs: { blockId: "b_x_A1B2C3D4", tableId: "b_tbl_A1B2C3D4" },
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                {
+                  type: "tableCell",
+                  attrs: { blockId: "b_x_A1B2C3D4_c_0_0" },
+                  content: [{ type: "paragraph", attrs: { blockId: "b_p_A1B2C3D4_0" }, content: [{ type: "text", text: "导入格" }] }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(projectBlocksWithDeltaStyle(importedTableState, { blockIds: ["b_x_A1B2C3D4"] })[0]?.tableId).toBe("b_tbl_A1B2C3D4");
+    expect(projectBlocksWithDeltaStyle(importedTableState, { blockIds: ["b_tbl_A1B2C3D4"] })[0]?.blockId).toBe("b_x_A1B2C3D4");
+  });
 });

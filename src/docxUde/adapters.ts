@@ -18,6 +18,7 @@ import {
   withDocxV2AtomicRevision,
 } from "../docxEngine/v2SessionStore";
 import {
+  resolveEffectiveFirstPageTitlePg,
   updateSectionSettings,
   type HeaderFooterVariants,
   type PageObjectParagraph,
@@ -294,6 +295,13 @@ function buildHydratedSideState(relPath: string, docLike?: unknown): Partial<Ude
     if (typeof ps.pageNumberStart === "number") sec0.pageNumberStart = ps.pageNumberStart;
     if (ps.pageNumberFormat) sec0.pageNumberFormat = ps.pageNumberFormat as UdeSectionSpec["pageNumberFormat"];
   }
+  // F2 协同（Wave 2 / W-1 收敛）：复用 documentLayout/semantics 单一真值判定，
+  // 区分「显式设置（含显式关闭 false）」与「默认未设置（独立封面页默认 true）」。
+  const layoutSec0 = ps?.layout?.sections?.[0];
+  const explicitTitlePage: boolean | undefined = layoutSec0
+    ? (layoutSec0.titlePageExplicit ? layoutSec0.titlePage : (layoutSec0.titlePage ? true : undefined))
+    : (typeof ps?.titlePage === "boolean" ? ps.titlePage : undefined);
+  sec0.differentFirstPage = resolveEffectiveFirstPageTitlePg(docLike, explicitTitlePage);
   if (prefs.textDirection) {
     sec0.textDirection = prefs.textDirection as UdeSectionSpec["textDirection"];
   }
@@ -314,7 +322,6 @@ function buildHydratedSideState(relPath: string, docLike?: unknown): Partial<Ude
   }
 
   const headersFooters: Record<string, UdeHeaderFooterPart> = {};
-  const layoutSec0 = ps?.layout?.sections?.[0];
   const slots: HeaderFooterSlotKind[] = ["default", "first", "even"];
   for (const slot of slots) {
     const h = layoutSec0?.headers?.[slot];
