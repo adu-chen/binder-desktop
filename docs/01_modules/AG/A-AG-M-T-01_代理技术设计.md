@@ -1610,8 +1610,89 @@ target_id: BR-AG-VERIFY-003
 status: mapped
 -->
 
-## 变更记录
+## §14 内置离线地图引擎与跨格式地图资产（BR-AG-DATA-021）
 
+<!-- RULE
+rule_id: BR-AG-DATA-021
+主链路: AG-ACTION-ENGINE
+域: DATA
+-->
+地图渲染的唯一入口、资产管线与合规约束：模型只能经 `visual.render_map` 这一受控动作提交高层地图规格，由后端 Rust 渲染器在**零网络**条件下生成 SVG/PNG 资产并写入工作区受控目录；世界/区域底图使用离线 Natural Earth（110m/50m/10m 按视口懒加载），中国省级等行政边界只接受带合规元数据的授权底图并 fail-closed；同一资产经格式适配器落入 DOCX/PPTX/HTML，内容落点仍受 `Diff Edit`/`html_edit` 与 `WorkspaceOperationPlan` 既有门禁约束。严禁以 Natural Earth 边界冒充中国官方边界、严禁在渲染期访问网络或读取文档正文、严禁把渲染产物写到工作区之外。**本 G2 阶段以既有 `BR-AG-VERIFY-003`（统一应用动作策略裁决）承接动作注册与分级；地图专属规则 `BR-AG-DATA-021`（离线渲染与合规底图 fail-closed）随 M1 代码同步以 @GOV 登记，不在设计期空挂无 owner 的规则。**
+
+### §14.1 渲染架构（Rust 端）
+
+- 新增 `src-tauri/src/map/` 模块，职责单一：`dataset`（离线底图装载与懒加载）、`projection`（Natural Earth / Mercator / Albers 等投影）、`spec`（规格解析与校验）、`render`（SVG 合成：分级设色、气泡、路线、标签避让、图例、比例尺、指北针）、`raster`（SVG→PNG 2x）、`compliance`（审图号与来源校验）。
+- 依赖 `resvg`/`usvg`/`tiny-skia`/`fontdb`；`resvg` 为 **MPL-2.0**，须登记到 LICENSE 与 vendor 声明，发布前完成许可证审查。
+- 渲染在独立线程执行，按 `spec` 规范化哈希缓存 SVG 与 PNG；PNG 以 2x 输出，资产落在 `<workspace>/.binder/assets/maps/`，同名冲突拒绝覆盖。
+- 命令契约 `visual.render_map`：`ActionDomain=Visual`、`ActionRuntime=BackendRust`、`SideEffectTier=S1_ReversibleLocal`（只新增受控资产；插入文档的 S2 仍走格式提案）；返回值只含资产引用、尺寸、图例摘要与告警，**不回传 Base64**，避免撑爆回合上下文。
+- 中文字体：macOS 使用系统 PingFang；Windows/Linux 若需确定性排版，后续内置 Noto Sans SC（体积与许可证另评估）。
+
+### §14.2 数据源与合规
+
+- 世界/区域：Natural Earth（`world-atlas` 随包）110m（全球默认）、50m（大洲/中国视口）、10m（局部/高精度），按视口懒加载并按需释放；公共领域，无需审图。
+- 中国省级/市级行政边界（2026-12-03 合规调研结论）：**首版不交付中国专题图**。依据自然资源部公开答复，对标准地图做色块填充、文字标注等编辑后原审图号失效，公开使用前须送地图主管部门审核；天地图行政区划矢量数据（原审图号 GS(2024)0650）虽存在可获取的开放派生数据集（CC BY 4.0），但用于制图出版仍须送审并注明来源与原审图号，且上游数据授权与离线再分发范围未明确——不存在“AI 任意生成 + 自服务合规”的路径。
+- 因此引擎只保留 `ChinaMapDataProvider` 适配槽位与 `compliance{source, mapApprovalNumber, effectiveAt, checksum}` 校验：未取得明确授权/审图号前一律 `fail-closed`，不内置任何中国行政边界数据，也不以 Natural Earth 边界冒充中国官方边界。
+- 世界图（Natural Earth）同样包含中国边界，面向中国境内公开发布时是否需要送审须由产品/法务在发布前确认；图注必须标注底图来源，禁止暗示“标准地图”或“已审图”。
+- 若后续取得可覆盖生成式地图的审图/授权（例如固定模板预审或商业授权），再按 §14.5 的 M4 槽位接入。
+
+### §14.3 规格（spec v2）与错误契约
+
+- 规格字段：`scope`/`bbox`、`width`/`height`、`values{区域: 数值}`、`colorScale`/`breaks`/`noDataColor`、`markers[]`（含 `value`/`size`）、`bubbles`、`routes[]`（起止点与方向）、`annotations`、`labels`、`legend`（自动/显式）、`scaleBar`、`northArrow`、`theme`、`compliance`、`output`（svg/png）。
+- 兼容既有 `object.insert_visual(kind="geoMap")` 的旧字段（`highlight`/`markers`/`themeColor` 等）；旧规格按 110m 世界图渲染，不静默改变语义。
+- 错误一律结构化返回：`reason`（如 `region_unknown`/`compliance_missing`/`values_mismatch`/`font_missing`/`asset_conflict`）+ `availableValues`（可用的区域候选/支持视口）+ 可读中文说明；不得返回半成品资产。
+
+### §14.4 三种落点
+
+- DOCX（M1 已实现）：`visual.render_map` 返回工作区 `relPath`，模型经 `docx_edit(block.insert(imageBlock, src=relPath))` 插入；前端 `edUdeBridge` 复用既有本地资产解码链，不新增旁路。旧 `object.insert_visual(kind="geoMap")` 保留给前端离屏 geoMap，语义不变。
+- PPTX（M2，复用既有能力）：`propose_edit(operation="slide_ops", ops=[{kind:"insertPicture", slidePart, sourceRelPath, x, y, cx, cy}])`；`sourceRelPath` 由 `resolve_active` 在工作区内解析并读字节，坐标单位 EMU。
+- HTML（M2）：`html_edit` 新增 `embed_image`（`sid`/`position`/`sourceRelPath`/`alt`/`width`/`height`），由 UI 桥在暂存前读取工作区资产并展开为 `insert_html` + 自包含 data URL（≤8MB、仅 `image/*`、拒绝远程/data URL），不把 Base64 回注模型上下文。
+- HTML 交互（M3）：`visual.render_map({interactive:true})` 额外产出 `.binder/assets/maps/map-<hash>.html` 自包含片段（内联 `<style>`/`<script>`：tooltip、滚轮/按钮缩放、拖拽平移、双击复位、图例按分级筛选；零网络、零第三方依赖）；`html_edit` 新增 `embed_html_asset`，仅接受 `.binder/assets/` 下 `.html`（≤2MB）并内联为 `insert_html`。
+
+### §14.4.1 实现状态（2026-12-03 · M1）
+
+- 已实现：`src-tauri/src/map/`（spec 校验、TopoJSON 解码、Natural Earth 投影、分级设色/图例/气泡/路线/比例尺/指北针、SVG 合成、resvg PNG@2x、工作区资产写入与哈希缓存）；
+  动作 `visual.render_map`（Visual 域 / BackendRust / S1）已注册，返回 `relPath`/`legend`/`warnings`/`insertHint`。
+- 已内置底图：Natural Earth 110m/50m/10m（`src-tauri/resources/geo/`），按视口自动选择。
+- M2 已实现：PPTX 复用 `slide_ops.insertPicture.sourceRelPath`；HTML 新增 `embed_image`（桥接展开为自包含 data URL）；`visual.render_map` 响应返回 `insertHints` 三格式模板。
+- M3 已实现：交互地图片段与 `embed_html_asset` 落点（tooltip/缩放/图例筛选，自包含）。
+- 未实现：中国省级边界按合规结论不内置（`scope=china` fail-closed）。
+
+### §14.5 分期与验收
+
+| 里程碑 | 内容 | 验收 |
+|---|---|---|
+| M1 | Rust 渲染器 + 世界/区域 50m/10m + 分级设色/图例/气泡/路线/比例尺 + DOCX 落点 | 世界图 50m 渲染成功且图例与 `values` 一致；同一 spec 命中缓存；旧 geoMap 规格不回归 |
+| M2 | `visual.render_map` 资产管线 + PPTX + HTML 静态 | 同一资产可插入三种格式；重开文档保留元数据；资产仅落工作区 |
+| M3 | HTML 离线交互地图 | 缩放/悬浮/图例联动可用，零网络请求 |
+| M4 | 中国省级（**暂不交付**） | 结论：无可自服务合规的生成式路径（编辑标准地图需送审）；仅保留适配槽位与 fail-closed，未获授权/审图号前不出图 |
+
+### §14.6 边界、风险与开放项
+
+- 许可证：`resvg` MPL-2.0 入 LICENSE/vendor 声明；中国行政边界数据暂不引入，无上游授权风险。
+- 审图：中国专题图首版不交付；世界图的中国边界呈现方式与“是否需送审”由产品/法务发布前确认，未确认前不宣称合规、不标注审图号。
+- 字体与体积：10m 数据约 3.5MB，按需加载；CJK 字体跨平台一致性后续评估。
+- 不可越过：渲染期零网络、资产不越工作区、内容插入仍受 `Diff Edit`/`DecisionRequest` 门禁，地图动作不得成为绕过内容提案的旁路。
+
+<!-- REQ_MAP
+req_id: REQ-AG-025
+target_type: CHAIN
+target_id: AG-ACTION-ENGINE
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-025
+target_type: RULE
+target_id: BR-AG-VERIFY-003
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-025
+target_type: RULE
+target_id: BR-AG-DATA-021
+status: mapped
+-->
+
+## 变更记录
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
 | 2026-12-04 | v3.03 | 代理权限记忆收敛：新会话不再沿用最近选择，固定回落 standard；偏好形状去掉 last、只按会话恢复；同步 REQ-AG-024/A9-5 与实现/测试。 |
@@ -1721,4 +1802,9 @@ status: mapped
 | 2026-11-20 | v2.80 | MODEL-CONFIG-DOC-SYNC-01：按当前实现补充桌面模型配置 UI 口径——BYOK 上送/截断脱敏 preview/删除、模型 key 按宽度截断、dev GW 诊断文案、弹窗无 Esc/焦点陷阱（P1 债务）；不改变 BR-AG-DATA-006/007 的密钥零残留与来源分层。 |
 | 2026-11-23 | XLSX G2 | 新增标准 XLSX 工作簿技术规则与需求映射。 |
 | 2026-11-23 | v2.81 | AG-V2-WAVE2-UI-SYNC-01：对齐 Agent-V2 / Wave 2+ 与信息流 P0–P2 基线——登记六边形纯内核 `ag/core/`（4 大 Trait 端口、`CoreTurnEngine`、无头 `model-io.jsonl` 回放与 6 类混沌回归）、`token_meter.rs` 真实 `promptTokens` 锚定、`compaction.rs` 统一 L1 JSON-aware 旧工具裁剪与 L2 写作 6 段式 LLM 摘要压缩（82% 阈值 + 400 溢出救场 + `Abortable` 即时取消）、`ag_steer_turn`/`SteerInbox` 运行中纠偏、`Retry-After`（秒数与 HTTP-Date，30s 封顶）与前端静默化自然语言信息流（RAF 2 帧合批、`useAgStoreSelector`、块级增量 Markdown、`ScrollFollow` 回到底部、失败重试 `retriedByTurnId` 与僵尸工具卡收敛）；补齐 9 个新增纯内核文件 `@GOV` 标注。 |
+| 2026-12-03 | v3.01 | 内置地图引擎 M3：`interactive:true` 产出自包含交互片段（tooltip/缩放/平移/图例筛选），HTML 新增 `embed_html_asset`（仅 `.binder/assets/` 下 `.html`、≤2MB）。 |
+| 2026-12-03 | v3.00 | 内置地图引擎 M2：PPTX `insertPicture.sourceRelPath` 落点与 HTML `embed_image`（桥接展开 data URL、8MB/仅图片/拒绝远程）落地；`visual.render_map` 返回 `insertHints`。 |
+| 2026-12-03 | v2.99 | 内置地图引擎 M1 实现：`BR-AG-DATA-021` 规则登记、§14.4.1 实现状态（Rust 渲染器 + `visual.render_map` + 工作区资产 + DOCX imageBlock 落点）。 |
+| 2026-12-03 | v2.98 | 内置地图引擎 G2 合规收敛：中国专题图因“编辑标准地图需送审、无自服务合规路径”首版不交付，只保留合规适配槽位与 fail-closed；§14.2/§14.5/§14.6 同步。 |
+| 2026-12-03 | v2.97 | 内置地图引擎 G2：新增 §14（Rust 端离线地图渲染、分级设色/气泡/路线、DOCX/PPTX/HTML 三落点、天地图合规底图与审图号 fail-closed），并登记 REQ-AG-025 → `AG-ACTION-ENGINE`/`BR-AG-VERIFY-003` 映射；地图专属 `BR-AG-DATA-021` 随 M1 实现登记。 |
 | 2026-12-04 | v3.02 | AG-SESSION-TURN-ISOLATION-01：§2.2 由“单执行槽”收敛为“同一会话单活、不同会话可并行”；前端回合态改为会话级 `activeTurns`/`pendingDecisions`/`currentActions`，解除旧会话对新建会话发送、排队、停止与裁决的阻断；后端 `active_agent_turns` 仍按 `session_id` 守卫同会话单活。 |

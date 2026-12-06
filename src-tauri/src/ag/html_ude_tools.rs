@@ -144,6 +144,8 @@ fn static_html_catalog_entries() -> Vec<Value> {
         json!({ "op": "replace_element", "domain": "structure", "params": "{ op, sid, html }", "summary": "替换目标 sid 元素 outerHTML" }),
         json!({ "op": "set_inner_html", "domain": "structure", "params": "{ op, sid, html }", "summary": "替换目标 sid 元素 innerHTML" }),
         json!({ "op": "insert_html", "domain": "structure", "params": "{ op, sid, position, html }", "summary": "在 before/after/prepend/append 插入 HTML" }),
+        json!({ "op": "embed_image", "domain": "structure", "params": "{ op, sid, position, sourceRelPath, alt?, width?, height? }", "summary": "把工作区图片资产（如 visual.render_map 返回的 relPath）内联为自包含 data URL 并插入目标位置；只读工作区资产，不访问网络" }),
+        json!({ "op": "embed_html_asset", "domain": "structure", "params": "{ op, sid, position, sourceRelPath }", "summary": "把工作区 HTML 片段资产（如 visual.render_map(interactive:true) 返回的 htmlRelPath）内联插入；仅接受 .binder/assets/ 下的 .html 片段" }),
         json!({ "op": "remove", "domain": "structure", "params": "{ op, sid }", "summary": "删除目标 sid 元素" }),
         json!({ "op": "move", "domain": "structure", "params": "{ op, sid, position, refSid }", "summary": "移动目标 sid 至 refSid 之前或之后" }),
         json!({ "op": "set_attr", "domain": "style", "params": "{ op, sid, name, value }", "summary": "设置或删除（null）HTML 属性" }),
@@ -466,7 +468,8 @@ mod tests {
     fn html_op_catalog_and_validators_enforce_contracts() {
         let all_raw = exec_html_op_catalog(&json!({})).expect("all catalog");
         let all: Value = serde_json::from_str(&all_raw).unwrap();
-        assert_eq!(all["total"].as_u64(), Some(13));
+        // 2026-12-03 M2/M3：embed_image → 14，embed_html_asset → 15。
+        assert_eq!(all["total"].as_u64(), Some(15));
 
         let data_raw = exec_html_op_catalog(&json!({ "domain": "data" })).expect("data catalog");
         let data: Value = serde_json::from_str(&data_raw).unwrap();

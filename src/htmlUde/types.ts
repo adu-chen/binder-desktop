@@ -145,6 +145,21 @@ export type HtmlUdeOp =
     }
   | { op: "remove"; sid: number }
   | { op: "move"; sid: number; position: "before" | "after"; refSid: number }
+  | {
+      op: "embed_image";
+      sid: number;
+      position: "before" | "after" | "prepend" | "append";
+      sourceRelPath: string;
+      alt?: string;
+      width?: number | string;
+      height?: number | string;
+    }
+  | {
+      op: "embed_html_asset";
+      sid: number;
+      position: "before" | "after" | "prepend" | "append";
+      sourceRelPath: string;
+    }
   | { op: "set_attr"; sid: number; name: string; value: string | null }
   | { op: "set_style"; sid: number; styles: Record<string, string | null> }
   | { op: "set_css_token"; name: string; value: string }

@@ -388,6 +388,7 @@ REQ-AG-015 只在本文件声明用户可见需求与验收边界。TaskRun、Ta
 | AG-14 | DESIGN_RISK | REQ-AG-016 待设计；REQ-AG-017 已闭合 | 外部内容的可读格式、快照/清除与失败呈现仍待 REF/SYS 联合设计；用户选择记忆的 data-only 消费/隔离已由 BR-AG-STATE-004 映射 REQ-AG-017，不自动写入、检索或注入。 |
 | AG-16 | DESIGN_RISK | G1 已收敛，待 G2 设计 | REQ-AG-019/020 所涉工具 Schema、四档 `CapabilityGrant` 授权矩阵、视觉自检轮次预算上限、Prompt 调用规范及与 SYS 反向 UI 桥的状态机转移，统一归 G2（A-AG-I-P-01 / A-AG-M-T-01 / A-AG-M-S-01 / A-AG-M-T-02）联合 SYS 闭合。 |
 | AG-17 | DESIGN_RISK | G1 已收敛，待 G2 设计 | REQ-AG-023 所涉模型能力目录更新（含 DeepSeek 视觉模型能力位核定与 BYOK 视觉开关）、首轮多模态消息装配与跨回合像素卸载阈值、`attachmentId` 对接 `ImageOperation`（插入文档）与 `WorkspaceOperationPlan`（保存到文件夹）的受控协议，统一归 G2（A-AG-M-T-01 / A-AG-I-P-01 / A-REF-M-T-01 / A-WS-M-T-02 / A-SYS-I-P-01）联合闭合。 |
+| AG-18 | DESIGN_RISK | G1/G2 已收敛，待 G3 计划与实现 | REQ-AG-025 所涉 Rust 端地图渲染器（resvg/MPL-2.0 登记）、离线 Natural Earth 110m/50m/10m 懒加载、天地图合规行政边界适配与审图号 fail-closed、分级设色/气泡/路线规格、DOCX/PPTX/HTML 三落点资产管线，统一归 G2（A-AG-M-T-01 §14）与 G3（A-AG-X-L-06）闭合；`BR-AG-DATA-021` 随 M1 代码登记。 |
 
 > 术语：回合、工具调用、局部修改等 AG 主责核心概念在 AG L2 评估注册 TERM；订阅门禁/AI网关/会话
 > 令牌/BYOK透传已由 SYS 注册（TERM-CLOUD-001~004），AG 引用不重注册。
@@ -397,6 +398,7 @@ REQ-AG-015 只在本文件声明用户可见需求与验收边界。TaskRun、Ta
 1. 当前 Agent 1.0 需求已由 Active M-T/M-S/I-P 承接；旧 G1/G2 动作已退出当前计划链，不再作待执行项。
 2. REQ-AG-001～013、015、017、018 为 active 且已有当前映射；REQ-AG-014、016 正式标记为 `deferred / DESIGN_PENDING`，未经独立 DESIGN Scope 不得从代码、旧计划或相邻规则补齐；REQ-AG-019、020 为 2026-11-27 新增 G1 active 需求，待 G2 联合 SYS 完成 `REQ_MAP` 与技术设计承接。
 3. 实现与验证只承接 A-AG-X-L-04 与 A-VAL-X-V-04（REQ-AG-019/020 将由后续 G3 专项计划承接）；本文不宣布实现完成或验证通过。
+4. REQ-AG-025（内置离线地图引擎与跨格式地图资产）为 2026-12-03 新增 G1 active 需求，已由 A-AG-M-T-01 §14 设计承接（`BR-AG-VERIFY-003` + `AG-ACTION-ENGINE`），地图专属规则随 M1 登记；G3 计划与实现待门禁确认后补齐。
 
 <!-- REQ
 req_id: REQ-AG-018
@@ -490,12 +492,31 @@ acceptance: 用户可在对话输入区切换当前会话的权限级别（只�
 | A9-4 | AG → WS | 自主档下的工作区资源操作 | 新建/移动/重命名免确认经 WS 执行并记入 `WorkspaceTimeline`；删除操作校验 `explicit_delete_authorized` 且非批量（≤3）且非脏文档时直接执行，否则转 `DecisionRequest` 停靠确认 | 落盘结果或待确认 `DecisionRequest` | 终态 | 路径越界、脏文档冲突或补偿失败均阻断并如实回报 |
 | A9-5 | UI → 本机偏好 | 用户切换档位 / 应用启动恢复会话 | 将显式选择按会话写入本机偏好；启动恢复各会话档位，新会话固定默认 `standard`；偏好缺失、非法或解析失败时回落 `standard` | 本机权限偏好与恢复后的 `AgentSession.permissionLevel` | 终态 | 本机存储不可用时仅本次运行生效，不影响后端按回合请求值 fail-closed 授权 |
 
+<!-- REQ
+req_id: REQ-AG-025
+title: 内置离线地图引擎与跨格式地图资产
+owner_module: AG
+status: active
+summary: 在活跃 AgentTurn 中提供统一的地图渲染能力（`visual.render_map`）：以后端 Rust 渲染器（`resvg`，离线、零网络）把高层地图规格（视口/区域、分级设色 `values`+色阶+断点、气泡、路线箭头、标签、图例、比例尺/指北针、主题色、输出尺寸）渲染为 SVG 与 2x PNG 资产并写入工作区受控资产目录；同一资产可经 DOCX（`object.insert_visual kind="geoMap"`）、PPTX（`slide_ops` 图片/地图对象）与 HTML（媒体嵌入）三种落点插入。世界/区域底图使用离线 Natural Earth 110m/50m/10m 并按视口懒加载；中国省级等行政边界只接受带合规元数据的授权底图（来源/审图号/生效日期），缺失时 fail-closed 拒绝出图，绝不以示意边界冒充合规地图——**首版因无自服务合规路径（编辑标准地图需送审）不交付中国专题图，仅保留适配槽位**。渲染过程不访问网络、不读取工作区文档正文，资产写入受工作区边界约束。
+source_doc: REQ-CORE-002/016/022，2026-12-03 人类确认内置地图引擎基线（三格式统一；数据分级设色、中国省级、气泡路线、50m/10m 精度、HTML 交互；中国地图必须合规底图；Rust 端渲染）
+acceptance: 模型可经 `discover_actions`/`invoke_action` 调用 `visual.render_map` 生成世界/区域地图（按视口使用 50m/10m），`values` 分级设色与图例一致且图例可读；同一地图资产可插入 DOCX/PPTX/HTML，重新打开后保留可编辑元数据（DOCX 保留 OOXML 元数据）；中国省级地图因无合规底图/审图号被拒绝并返回可读原因（首版不交付，不内置任何中国边界数据）；渲染全程零网络访问，资产仅落在工作区受控目录且不覆盖用户原有文件。
+-->
+
+| step_id | actor | input | action | output | next_step | exception |
+|---|---|---|---|---|---|---|
+| A10-1 | AG → ActionEngine | `discover_actions`/`invoke_action(visual.render_map, spec)` | 经 `ActionRegistry` 检索并按 `S1_ReversibleLocal` 裁决；校验 spec 字段与 `compliance` 元数据（中国省级缺审图号即失败关闭） | 通过校验的渲染任务 | A10-2 | 规格非法、区域越界或缺失合规元数据时返回可读原因，零副作用 |
+| A10-2 | AG → MapRenderer（Rust） | 通过校验的 spec | 在后台线程加载离线底图（110m/50m/10m 懒加载）并渲染 SVG/PNG（2x），以 spec 哈希缓存 | 地图资产（SVG+PNG）与渲染告警 | A10-3 | 渲染失败或字体缺失时返回结构化错误，不写入半成品 |
+| A10-3 | AG → WS | 地图资产字节 | 写入工作区受控资产目录（`.binder/assets/maps/`），返回资产引用 | 可引用的地图资产 | A10-4 | 路径越界、写入失败或同名冲突时中止并保留原文件 |
+| A10-4 | AG → ED/DE/HTML | 资产引用 + 目标格式 | 按落点生成 DOCX `object.insert_visual`、PPTX `slide_ops` 或 HTML 媒体嵌入的受控提案；内容修改仍经 `DiffCard`/`html_edit` 裁决 | 待裁决的预览态 | 终态 | 目标格式不支持或锁冲突时拒绝并给出可替代落点 |
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
 | 2026-12-04 | v2.47 | 代理权限记忆收敛：按会话恢复用户显式选择，新会话固定回落 standard、不再沿用最近选择；同步 REQ-AG-024 摘要/验收与 A9-5。 |
 | 2026-12-03 | v2.46 | 代理权限记忆（人类决策）：REQ-AG-024 的「新会话与重启回落 standard」改为按会话记住用户显式选择、新会话沿用最近选择；补充 A9-5 本机偏好恢复流程；单回合冻结、DiffCard 与工作区/删除硬门禁不变。 |
+| 2026-12-03 | v2.45 | 内置地图引擎合规收敛：中国专题图首版不交付（无自服务合规路径），REQ-AG-025 摘要/验收同步。 |
+| 2026-12-03 | v2.44 | 内置地图引擎 G1：新增 REQ-AG-025（内置离线地图引擎与跨格式地图资产：Rust 渲染、分级设色/气泡/路线、DOCX/PPTX/HTML 三落点、合规底图 fail-closed）及流程表 A10-1~A10-4，暴露项 AG-18。 |
 | 2026-12-03 | v2.43 | 代理权限分级配置 G1：新增 REQ-AG-024（代理会话级三档权限级别配置：只读 / 标准 / 自主，自主档不绕过 DiffCard、显式删除指令免确认与模型自发删除须确认护栏）及流程表 A9-1~A9-4。 |
 | 2026-12-03 | v2.42 | 通用多模态附件 G1：新增 REQ-AG-023（通用多模态附件消费、能力驱动路由与受控资产操作闭环）、流程表 A8-1~A8-5 与暴露项 AG-17。 |
 | 2026-12-02 | v2.41 | HTML-UDE G1：新增 REQ-AG-022（独立 HTML 原生代理编辑三原语与运行态探针自检闭环）及 A7-1~A7-3 流程表。 |

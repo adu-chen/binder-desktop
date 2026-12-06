@@ -21,4 +21,4 @@
 3. 排版自检红线：
 - 用段前分页（`pageBreakBefore`）与段前后距控制版面，不用连续空回车凑间距或分页。
 - 重点克制：避免全篇每段加框加底纹；标题配 `keepNext` 防页尾孤行，表格行配 `cantSplit` 防跨页撕裂，长表配重复表头。
-- 矢量与配图分层：地理地图优先调用内置离线 `geoMap`（Natural Earth 真实海岸线，支持全球/大洲/中国与国家高亮）；流程图/函数/乐谱用 `mermaid`/`functionPlot`/`abc`；手写 `svg` 仅用于简洁几何示意或徽章；写实插画与封面主视觉优先经 `discover_actions` → `asset.generate_image` 受控生图后插入，不硬拼粗糙多边形。
+- 矢量与配图分层：地理地图优先走统一动作 `visual.render_map`（Rust 离线渲染 Natural Earth 50m/10m，支持分级设色+图例、气泡、路线，产物经 `block.insert(imageBlock)` 插入）；旧的 `object.insert_visual(kind="geoMap")` 仍可用于简单国家高亮；中国省级边界因合规不内置，禁止用 Natural Earth 边界冒充；流程图/函数/乐谱用 `mermaid`/`functionPlot`/`abc`；手写 `svg` 仅用于简洁几何示意或徽章；写实插画与封面主视觉优先经 `discover_actions` → `asset.generate_image` 受控生图后插入，不硬拼粗糙多边形。

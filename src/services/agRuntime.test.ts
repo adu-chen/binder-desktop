@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { closeStore } from "../store/closeStore";
 import { modelKey, modelStore } from "../store/modelStore";
+import { expandHtmlEmbedHtmlAssetOps, expandHtmlEmbedImageOps } from "./uiAgentBridge";
 
 const tauriMock = vi.hoisted(() => {
   const seqByTurn = new Map<string, number>();
@@ -3100,6 +3101,42 @@ describe("agService 回合实时事件（AG-1.0-TASKRUN-REWORK-IMP-UI-01）", ()
     expect(agStore.getSnapshot().currentAction).toBeNull();
   });
 
+  it("forwards the decision answer as a fact to ag.resolve_decision", async () => {
+    const dispatched: Array<{ command: string; params?: Record<string, unknown> }> = [];
+    invokeMock.mockImplementation(async (command, arg) => {
+      if (command === "dispatch") {
+        const request = (arg as {
+          request?: { command?: string; params?: Record<string, unknown> };
+        }).request;
+        if (request?.command) dispatched.push({ command: request.command, params: request.params });
+        return dispatchOk(arg);
+      }
+      if (command === "ag_supply_context") return undefined;
+      return undefined;
+    });
+
+    await resolveDecisionAndContinue("decision-answer", "confirm", {
+      selectedLabel: " HTML 幻灯片演示（推荐） ",
+      freeformText: "   ",
+    });
+
+    const call = dispatched.find((entry) => entry.command === "ag.resolve_decision");
+    expect(call?.params).toMatchObject({
+      requestId: "decision-answer",
+      outcome: "confirm",
+      answer: { selectedLabel: "HTML 幻灯片演示（推荐）" },
+    });
+    expect((call?.params as { answer?: Record<string, unknown> }).answer?.freeformText).toBeUndefined();
+
+    // cancel 不发送 answer，避免把未采纳的选择写成已发生事实。
+    const next = dispatched.length;
+    await resolveDecisionAndContinue("decision-cancel-answer", "cancel", {
+      selectedLabel: "HTML 幻灯片演示（推荐）",
+    });
+    const cancelCall = dispatched.slice(next).find((entry) => entry.command === "ag.resolve_decision");
+    expect(cancelCall?.params).not.toHaveProperty("answer");
+  });
+
   it("cancels a parked decision by its original turn identity", async () => {
     mockTurnInvoke((arg) => {
       const onEvent = (arg as { onEvent: { onmessage: ((m: TestTurnEvent) => void) | null } }).onEvent;
@@ -4419,5 +4456,84 @@ describe("cross-workspace async isolation", () => {
     const accepted = await steerActiveTurn("不要注入到 A", [], sessionB);
     expect(accepted).toBe(false);
     expect(invokeMock.mock.calls.some(([command]) => command === "ag_steer_turn")).toBe(false);
+  });
+});
+
+describe("HTML embed_image 展开", () => {
+  const fakeFetch = (bytes: number[], type = "image/png") =>
+    (async () => ({
+      ok: true,
+      status: 200,
+      blob: async () => ({
+        size: bytes.length,
+        type,
+        arrayBuffer: async () => new Uint8Array(bytes).buffer,
+      }),
+    })) as unknown as typeof fetch;
+
+  it("把工作区图片资产展开为 insert_html + data URL", async () => {
+    const ops = await expandHtmlEmbedImageOps(
+      [{ op: "embed_image", sid: 7, position: "after", sourceRelPath: ".binder/assets/maps/map-1.png", alt: "地图" }],
+      async () => "asset://map",
+      fakeFetch([137, 80, 78, 71, 13, 10, 26, 10]),
+    );
+    expect(ops).toHaveLength(1);
+    expect(ops[0].op).toBe("insert_html");
+    const html = (ops[0] as { html: string }).html;
+    expect(html).toContain("data:image/png;base64");
+    expect(html).toContain('alt="地图"');
+    expect(html).toContain("max-width:100%");
+  });
+
+  it("拒绝远程来源与超限资产", async () => {
+    await expect(
+      expandHtmlEmbedImageOps([
+        { op: "embed_image", sid: 1, position: "after", sourceRelPath: "https://example.com/a.png" },
+      ]),
+    ).rejects.toThrow("工作区相对路径");
+    await expect(
+      expandHtmlEmbedImageOps(
+        [{ op: "embed_image", sid: 1, position: "after", sourceRelPath: ".binder/assets/maps/big.png" }],
+        async () => "asset://big",
+        (async () => ({
+          ok: true,
+          status: 200,
+          blob: async () => ({ size: 9 * 1024 * 1024, type: "image/png", arrayBuffer: async () => new ArrayBuffer(0) }),
+        })) as unknown as typeof fetch,
+      ),
+    ).rejects.toThrow("上限");
+  });
+});
+
+describe("HTML embed_html_asset 展开", () => {
+  const fakeFetch = (text: string) =>
+    (async () => ({ ok: true, status: 200, text: async () => text })) as unknown as typeof fetch;
+
+  it("把 .binder/assets 下的 HTML 片段展开为 insert_html", async () => {
+    const fragment = '<figure class="binder-map"><svg data-country="156"></svg><script>1</script></figure>';
+    const ops = await expandHtmlEmbedHtmlAssetOps(
+      [{ op: "embed_html_asset", sid: 9, position: "after", sourceRelPath: ".binder/assets/maps/map-1.html" }],
+      async () => "asset://map-html",
+      fakeFetch(fragment),
+    );
+    expect(ops).toHaveLength(1);
+    expect(ops[0].op).toBe("insert_html");
+    expect((ops[0] as { html: string }).html).toContain("binder-map");
+  });
+
+  it("拒绝资产目录之外的路径与超限片段", async () => {
+    await expect(
+      expandHtmlEmbedHtmlAssetOps([
+        { op: "embed_html_asset", sid: 1, position: "after", sourceRelPath: "docs/evil.html" },
+      ]),
+    ).rejects.toThrow(".binder/assets/");
+    const huge = "x".repeat(2 * 1024 * 1024 + 1);
+    await expect(
+      expandHtmlEmbedHtmlAssetOps(
+        [{ op: "embed_html_asset", sid: 1, position: "after", sourceRelPath: ".binder/assets/maps/big.html" }],
+        async () => "asset://big-html",
+        fakeFetch(huge),
+      ),
+    ).rejects.toThrow("上限");
   });
 });
