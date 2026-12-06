@@ -2358,6 +2358,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 .ed-cover-page-paper { display: flow-root; }
 .editor-paper .ProseMirror .ed-cover-page-paper :is(p,h1,h2,h3,h4,h5,h6) {
   margin: 0;
+}
+/* 导入 DOCX 封面保留原文内联字号；Binder 自建封面（data-cover-source="binder"）走出版级字阶，不被重置为 14px 正文。 */
+.editor-paper .ProseMirror .ed-cover-page-paper:not([data-cover-source="binder"]) :is(p,h1,h2,h3,h4,h5,h6) {
   font: inherit;
 }
 .ed-toc-actions {
@@ -4195,9 +4198,9 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 /* 对话区滚动容器（消息 + diff 卡同滚，PI-FE-07） */
 .chatpanel-scroll { flex: 1; overflow: auto; display: flex; flex-direction: column; min-height: 0; }
 .chatpanel-scroll .msglist { flex: none; overflow: visible; }
-/* 消息列表内边距与纵向呼吸间距（P0 修复：补齐 flex + gap，并支持回到底部悬浮按钮）。 */
+/* 消息列表内边距与纵向呼吸间距（补足底部留白，避免 .chat-jump-bottom 遮挡末条消息页脚）。 */
 .msglist {
-  padding: var(--sp-3) var(--sp-3) var(--sp-2);
+  padding: var(--sp-3) var(--sp-3) var(--sp-6);
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
@@ -4205,8 +4208,9 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 }
 .chat-jump-bottom {
   position: sticky;
-  bottom: 10px;
-  align-self: center;
+  bottom: 12px;
+  align-self: flex-end;
+  margin-right: 4px;
   z-index: 6;
   padding: 4px 12px;
   border-radius: 999px;
@@ -10460,6 +10464,51 @@ div[data-type="callout"].ProseMirror-selectednode {
   border-radius: 4px;
   transition: background-color 160ms ease, border-color 160ms ease, padding 160ms ease;
 }
+/* Binder 自建封面出版级版心构图：黄金比例上留白 + 32px/16px/14px 清晰字阶 + 底部元信息下沉，
+   min-height: 720px 安全落在 A4/Letter 单页可印区（~864–931px）内，不跨页溢出且消除 85% 顶部堆砌死白。 */
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"] {
+  box-sizing: border-box;
+  min-height: 720px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 140px 44px 60px;
+}
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"] [data-cover-field="title"] :is(h1, p) {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
+}
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"] [data-cover-field="subtitle"] {
+  margin-top: 16px;
+}
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"] [data-cover-field="subtitle"] :is(p, h2) {
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.55;
+}
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"] [data-cover-field="author"] {
+  margin-top: auto;
+  padding-top: 56px;
+}
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"] [data-cover-field="author"] :is(p) {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.6;
+}
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"] [data-cover-field="date"] {
+  margin-top: 6px;
+}
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"] :is([data-cover-field="title"], [data-cover-field="subtitle"]) + [data-cover-field="date"] {
+  margin-top: auto;
+  padding-top: 56px;
+}
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"] [data-cover-field="date"] :is(p) {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+}
 .ed-cover-page [data-cover-field="title"] :is(h1, p) {
   line-height: 1.28;
 }
@@ -10489,7 +10538,7 @@ div[data-type="callout"].ProseMirror-selectednode {
   display: block;
   width: 64px;
   height: 3px;
-  margin: 18px auto 0;
+  margin: 22px auto 0;
   border-radius: 2px;
   background: var(--ed-cover-accent, #156082);
 }
@@ -10501,16 +10550,27 @@ div[data-type="callout"].ProseMirror-selectednode {
   background: color-mix(in srgb, var(--ed-cover-accent, #156082) 5%, transparent);
   text-align: left;
 }
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"].ed-cover-style-accent {
+  padding: 144px 44px 60px 48px;
+}
 .ed-cover-page.ed-cover-style-accent [data-cover-field] :is(h1, h2, p) {
   text-align: left;
 }
 .ed-cover-page.ed-cover-style-accent [data-cover-field="title"] :is(h1, p) {
   color: var(--ink);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 .ed-cover-page.ed-cover-style-accent [data-cover-field="subtitle"] :is(p, h2) {
   color: var(--ed-cover-accent, #156082);
   font-weight: 500;
+}
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"].ed-cover-style-accent [data-cover-field="subtitle"] :is(p, h2) {
+  font-size: 17px;
+  font-weight: 500;
+}
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"].ed-cover-style-accent [data-cover-field="author"] {
+  border-top: 1px solid color-mix(in srgb, var(--ed-cover-accent, #156082) 22%, transparent);
+  padding-top: 20px;
 }
 
 /* 3. 学术论文：上下主题色装饰双线 + 庄重居中 */
@@ -10520,12 +10580,18 @@ div[data-type="callout"].ProseMirror-selectednode {
   padding: 40px 28px 36px;
   text-align: center;
 }
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"].ed-cover-style-academic {
+  padding: 132px 44px 56px;
+}
 .ed-cover-page.ed-cover-style-academic [data-cover-field] :is(h1, h2, p) {
   text-align: center;
 }
 .ed-cover-page.ed-cover-style-academic [data-cover-field="title"] :is(h1, p) {
   color: var(--ink);
   font-family: "Songti SC", "SimSun", Georgia, serif;
+}
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"].ed-cover-style-academic [data-cover-field="title"] :is(h1, p) {
+  font-size: 30px;
 }
 .ed-cover-page.ed-cover-style-academic [data-cover-field="author"] :is(p) {
   color: var(--ed-cover-accent, #156082);
@@ -10536,6 +10602,9 @@ div[data-type="callout"].ProseMirror-selectednode {
 .ed-cover-page.ed-cover-style-minimal {
   padding: 44px 28px 36px;
   text-align: left;
+}
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"].ed-cover-style-minimal {
+  padding: 148px 44px 60px;
 }
 .ed-cover-page.ed-cover-style-minimal::before {
   content: "";
@@ -10554,6 +10623,9 @@ div[data-type="callout"].ProseMirror-selectednode {
   margin-top: 0;
   font-weight: 700;
 }
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"].ed-cover-style-minimal [data-cover-field="title"] :is(h1, p) {
+  font-size: 34px;
+}
 
 /* 5. 深色块：顶部主题色横幅块（反白标题/副标题）+ 底部元信息 */
 .ed-cover-page.ed-cover-style-darkblock {
@@ -10563,12 +10635,18 @@ div[data-type="callout"].ProseMirror-selectednode {
   overflow: hidden;
   text-align: left;
 }
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"].ed-cover-style-darkblock {
+  padding: 0 0 56px;
+}
 .ed-cover-page.ed-cover-style-darkblock [data-cover-field] :is(h1, h2, p) {
   text-align: left;
 }
 .ed-cover-page.ed-cover-style-darkblock [data-cover-field="title"] {
   background: var(--ed-cover-accent, #156082);
   padding: 44px 32px 10px;
+}
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"].ed-cover-style-darkblock [data-cover-field="title"] {
+  padding: 96px 40px 14px;
 }
 .ed-cover-page.ed-cover-style-darkblock [data-cover-field="title"] :is(h1, p) {
   color: #ffffff;
@@ -10579,6 +10657,10 @@ div[data-type="callout"].ProseMirror-selectednode {
   background: var(--ed-cover-accent, #156082);
   padding: 4px 32px 32px;
 }
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"].ed-cover-style-darkblock [data-cover-field="subtitle"] {
+  margin-top: 0;
+  padding: 4px 40px 48px;
+}
 .ed-cover-page.ed-cover-style-darkblock [data-cover-field="subtitle"] :is(p, h2) {
   color: rgba(255, 255, 255, 0.88) !important;
   margin-bottom: 0 !important;
@@ -10586,6 +10668,12 @@ div[data-type="callout"].ProseMirror-selectednode {
 .ed-cover-page.ed-cover-style-darkblock [data-cover-field="author"],
 .ed-cover-page.ed-cover-style-darkblock [data-cover-field="date"] {
   padding: 0 32px;
+}
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"].ed-cover-style-darkblock [data-cover-field="author"] {
+  padding: 48px 40px 0;
+}
+.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"].ed-cover-style-darkblock [data-cover-field="date"] {
+  padding: 6px 40px 0;
 }
 
 /* 显式对齐方式覆盖（用户在封面页上下文栏手动选择左/中/右对齐） */

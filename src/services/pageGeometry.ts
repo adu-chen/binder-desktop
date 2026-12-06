@@ -217,7 +217,10 @@ export function resolveDocumentPageGeometry(options?: {
         if (bid) blockPageMap.set(bid, pageForPos(pos));
       }
 
-      // 优先利用编辑器真实插入的 `.rm-page-gap` DOM 装饰器测量每页精确 Y 区间
+      // 优先利用编辑器真实插入的 `.rm-page-gap` DOM 装饰器测量每页精确 Y 区间：
+      // `.rm-page-gap` 内含 `.rm-page-gap-fill`（当前页尾留白补足）与 `.rm-page-gap-gutter`（页间物理缝隙），
+      // 必须锚定 `.rm-page-gap-gutter` 物理边界（与 Pagination.ts syncPageBackdropsToRealGaps 同源），
+      // 避免短内容页（如独立 coverPage）被切掉页尾留白退化为扁条图。
       const gaps = Array.from(
         editorDom.querySelectorAll<HTMLElement>(".rm-page-gap[data-rm-page-break-id]"),
       );
@@ -227,8 +230,15 @@ export function resolveDocumentPageGeometry(options?: {
         let cursorTop = 0;
         for (let i = 0; i < pageCount; i += 1) {
           if (i < gaps.length) {
-            const gapRect = gaps[i].getBoundingClientRect();
-            const pageBottom = Math.max(cursorTop + 100, Math.round(gapRect.top - editorRect.top));
+            const gapEl = gaps[i];
+            const gapRect = gapEl.getBoundingClientRect();
+            const gutterEl = gapEl.querySelector<HTMLElement>(".rm-page-gap-gutter");
+            const gutterRect = gutterEl ? gutterEl.getBoundingClientRect() : null;
+            const useGutter = Boolean(
+              gutterRect && (gutterRect.height > 0 || gutterRect.top > 0 || gutterRect.bottom > 0),
+            );
+            const boundaryRect = useGutter && gutterRect ? gutterRect : gapRect;
+            const pageBottom = Math.max(cursorTop + 100, Math.round(boundaryRect.top - editorRect.top));
             const rawHeight = pageBottom - cursorTop;
             slices.push({
               pageIndex: i + 1,
@@ -237,7 +247,10 @@ export function resolveDocumentPageGeometry(options?: {
               widthPx,
               element: null,
             });
-            cursorTop = Math.max(pageBottom, Math.round(gapRect.bottom - editorRect.top));
+            const nextTop = Math.round(
+              (useGutter && gutterRect ? gutterRect.bottom : gapRect.bottom) - editorRect.top,
+            );
+            cursorTop = Math.max(pageBottom, nextTop);
           } else {
             const remaining = Math.max(100, totalHeight - cursorTop);
             slices.push({

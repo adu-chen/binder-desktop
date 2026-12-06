@@ -26,6 +26,9 @@ import { startSmListeners, stopSmListeners } from "./smListeners";
 import { edViewPrefsStore } from "../store/edViewPrefsStore";
 import { collectUiSnapshot, registerWorkbenchSnapshotProvider } from "./uiSnapshot";
 import { runLayoutAudit } from "./layoutAuditProbe";
+import { resolveDocumentPageGeometry } from "./pageGeometry";
+import { paginationKey } from "../components/ed/extensions/Pagination";
+import { getActiveEditor, getActiveEditorBinding } from "./edLocate";
 import { captureVisualTarget, cacheVisualCapturePreview, getVisualCapturePreview } from "./visualCapture";
 import {
   ALLOWED_UI_VIEW_COMMANDS,
@@ -1301,6 +1304,180 @@ describe("SYS-UPG-01: ipcClient 与前端架构红线守卫", () => {
     }
 
     expect(unexpected).toEqual([]);
+  });
+});
+
+// covers: BR-SYS-DATA-009
+// covers: BR-SYS-VERIFY-002
+describe("SYS-FIX-W2-01: F3 分页物理边界/zoom 视口归一化与 F2/F4 样式回归守卫", () => {
+  it("F3-pageGeometry: 锚定 .rm-page-gap-gutter 物理边界，短内容封面页返回完整 A4 页高而非 212px 扁条", () => {
+    const editorDom = document.createElement("div");
+    editorDom.className = "ProseMirror rm-paginated";
+    editorDom.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 619, bottom: 1773, width: 619, height: 1773 } as DOMRect);
+
+    const gap = document.createElement("div");
+    gap.className = "rm-page-gap rm-page-gap-block";
+    gap.setAttribute("data-rm-page-break-id", "brk-cover-1");
+    // 封面正文仅占 212px，.rm-page-gap 从 212px 开始包含 663px 留白补足（fill）+ 24px 物理页缝（gutter）
+    gap.getBoundingClientRect = () =>
+      ({ left: 0, top: 212, right: 619, bottom: 899, width: 619, height: 687 } as DOMRect);
+    const fill = document.createElement("div");
+    fill.className = "rm-page-gap-fill";
+    fill.getBoundingClientRect = () =>
+      ({ left: 0, top: 212, right: 619, bottom: 875, width: 619, height: 663 } as DOMRect);
+    const gutter = document.createElement("div");
+    gutter.className = "rm-page-gap-gutter";
+    gutter.getBoundingClientRect = () =>
+      ({ left: 0, top: 875, right: 619, bottom: 899, width: 619, height: 24 } as DOMRect);
+    gap.appendChild(fill);
+    gap.appendChild(gutter);
+    editorDom.appendChild(gap);
+    document.body.appendChild(editorDom);
+
+    const fakeState = {
+      doc: { childCount: 0, child: () => null },
+    };
+    const pagSpy = vi.spyOn(paginationKey, "getState").mockReturnValue({
+      enabled: true,
+      error: null,
+      plan: {
+        breaks: [{ id: "brk-cover-1", pos: 10, kind: "block", fill: 663 }],
+        pages: [
+          { index: 0, width: 794, height: 1123 },
+          { index: 1, width: 794, height: 1123 },
+        ],
+        lastFill: 0,
+      },
+    } as unknown as ReturnType<typeof paginationKey.getState>);
+    const getActiveEditorMock = vi.mocked(getActiveEditor);
+    const getActiveEditorBindingMock = vi.mocked(getActiveEditorBinding);
+    getActiveEditorMock.mockReturnValue({
+      view: { dom: editorDom },
+      state: fakeState,
+    } as unknown as ReturnType<typeof getActiveEditor>);
+    getActiveEditorBindingMock.mockReturnValue({
+      relPath: "Q3 业务复盘汇报.docx",
+    } as unknown as ReturnType<typeof getActiveEditorBinding>);
+
+    try {
+      const geom = resolveDocumentPageGeometry({
+        relPath: "Q3 业务复盘汇报.docx",
+        root: editorDom,
+      });
+      expect(geom.paginationSource).toBe("pagination_plugin");
+      expect(geom.pageCount).toBe(2);
+      // 第 1 页必须保留完整纸张高度（875px），绝不能退化为 212px 扁条
+      expect(geom.slices[0].topOffsetPx).toBe(0);
+      expect(geom.slices[0].heightPx).toBe(875);
+      expect(geom.slices[0].widthPx).toBe(619);
+      // 第 2 页紧跟 gutter 底部（899px），不渗入页缝
+      expect(geom.slices[1].topOffsetPx).toBe(899);
+    } finally {
+      pagSpy.mockRestore();
+      getActiveEditorMock.mockReturnValue(null);
+      getActiveEditorBindingMock.mockReturnValue(null);
+      editorDom.remove();
+    }
+  });
+
+  it("F3-visualCapture: 78% CSS zoom 下通过 SVG viewBox 归一化消除右偏/裁切，并保留单边边框与 ::after 装饰线", async () => {
+    const paper = document.createElement("div");
+    paper.className = "editor-paper";
+    const pm = document.createElement("div");
+    pm.className = "ProseMirror";
+    pm.style.margin = "0 auto";
+    // 模拟 78% 缩放：布局宽 794px，视觉 rect 宽 619px、单页高 875px
+    Object.defineProperty(pm, "offsetWidth", { value: 794, configurable: true });
+    pm.getBoundingClientRect = () =>
+      ({ left: 100, top: 40, right: 719, bottom: 915, width: 619, height: 875 } as DOMRect);
+
+    const cover = document.createElement("div");
+    cover.className = "ed-cover-page ed-cover-style-accent";
+    cover.style.borderLeft = "8px solid rgb(15, 71, 97)";
+    const subtitle = document.createElement("div");
+    subtitle.setAttribute("data-cover-field", "subtitle");
+    subtitle.innerHTML = "<p>商业化增长分析</p>";
+    cover.appendChild(subtitle);
+    pm.appendChild(cover);
+    paper.appendChild(pm);
+    document.body.appendChild(paper);
+
+    const origGetComputedStyle = window.getComputedStyle.bind(window);
+    const csSpy = vi.spyOn(window, "getComputedStyle").mockImplementation((elt, pseudo) => {
+      if (elt === subtitle && pseudo === "::after") {
+        return {
+          content: '""',
+          display: "block",
+          width: "64px",
+          height: "3px",
+          backgroundColor: "rgb(15, 71, 97)",
+        } as unknown as CSSStyleDeclaration;
+      }
+      return origGetComputedStyle(elt, pseudo ?? undefined);
+    });
+
+    let capturedSvgMarkup = "";
+    const origImage = globalThis.Image;
+    class MockImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(val: string) {
+        if (val.startsWith("data:image/svg+xml;charset=utf-8,")) {
+          capturedSvgMarkup = decodeURIComponent(val.slice("data:image/svg+xml;charset=utf-8,".length));
+        }
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    globalThis.Image = MockImage as unknown as typeof Image;
+
+    const getCtxSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      fillStyle: "",
+      fillRect: vi.fn(),
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    const toDataUrlSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "toDataURL")
+      .mockReturnValue("data:image/png;base64,iVBORw0KGgo=");
+
+    try {
+      const res = await captureVisualTarget({
+        targetKind: "page",
+        pageIndex: 1,
+        relPath: "Q3 业务复盘汇报.docx",
+        root: paper,
+      });
+      expect(res.widthPx).toBe(619);
+      expect(res.heightPx).toBe(875);
+      // 794px 未缩放布局坐标映射到 619px 输出宽，零右偏零裁切
+      expect(capturedSvgMarkup).toContain('viewBox="0 0 794 1122"');
+      expect(capturedSvgMarkup).toContain('width="619" height="875"');
+      expect(capturedSvgMarkup).toContain("width: 794px");
+      // 单边 border-left 与 ::after 装饰伪元素均被保留进 SVG
+      expect(capturedSvgMarkup).toContain("border-left: 8px solid rgb(15, 71, 97)");
+      expect(capturedSvgMarkup).toContain('data-visual-capture-pseudo="after"');
+    } finally {
+      globalThis.Image = origImage;
+      csSpy.mockRestore();
+      getCtxSpy.mockRestore();
+      toDataUrlSpy.mockRestore();
+      paper.remove();
+    }
+  });
+
+  it("F2/F4-styles: 封面出版级排版不被 font:inherit 覆盖，且聊天底部回到底部按钮留足避让空间", () => {
+    const repoRoot = path.resolve(__dirname, "../..");
+    const css = fs.readFileSync(path.join(repoRoot, "src/styles.css"), "utf8");
+    // F2：font: inherit 仅作用于导入封面，不覆盖 Binder 自建封面
+    expect(css).toContain(
+      '.editor-paper .ProseMirror .ed-cover-page-paper:not([data-cover-source="binder"]) :is(p,h1,h2,h3,h4,h5,h6)',
+    );
+    expect(css).toContain('.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"]');
+    expect(css).toContain("min-height: 720px;");
+    expect(css).toContain("font-size: 32px;");
+    // F4：消息列表底部留白扩大且回到底部按钮靠右避让左侧元信息条
+    expect(css).toMatch(/\.msglist\s*\{[^}]*padding:\s*var\(--sp-3\)\s+var\(--sp-3\)\s+var\(--sp-6\)/);
+    expect(css).toMatch(/\.chat-jump-bottom\s*\{[^}]*align-self:\s*flex-end/);
   });
 });
 }

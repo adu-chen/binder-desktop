@@ -448,21 +448,38 @@ const INLINE_STYLE_PROPS = [
   "fontWeight",
   "fontStyle",
   "lineHeight",
+  "letterSpacing",
   "textDecoration",
   "color",
   "backgroundColor",
+  "backgroundImage",
   "padding",
   "margin",
   "border",
+  "borderTop",
+  "borderRight",
+  "borderBottom",
+  "borderLeft",
   "borderRadius",
   "borderCollapse",
   "borderSpacing",
+  "boxShadow",
   "display",
   "position",
+  "top",
+  "right",
+  "bottom",
+  "left",
+  "zIndex",
+  "transform",
+  "transformOrigin",
   "flex",
   "flexDirection",
+  "flexGrow",
+  "flexShrink",
   "justifyContent",
   "alignItems",
+  "alignSelf",
   "gap",
   "gridTemplateColumns",
   "boxSizing",
@@ -470,12 +487,106 @@ const INLINE_STYLE_PROPS = [
   "textIndent",
   "verticalAlign",
   "whiteSpace",
+  "wordBreak",
   "listStyleType",
   "overflow",
   "opacity",
   "width",
+  "minWidth",
+  "maxWidth",
   "height",
+  "minHeight",
 ] as const;
+
+const PSEUDO_STYLE_PROPS = [
+  "display",
+  "position",
+  "top",
+  "right",
+  "bottom",
+  "left",
+  "width",
+  "height",
+  "margin",
+  "padding",
+  "backgroundColor",
+  "backgroundImage",
+  "borderTop",
+  "borderRight",
+  "borderBottom",
+  "borderLeft",
+  "borderRadius",
+  "color",
+  "fontFamily",
+  "fontSize",
+  "fontWeight",
+  "lineHeight",
+  "opacity",
+  "boxSizing",
+  "transform",
+] as const;
+
+/** 计算元素实际生效的视觉缩放比例（兼容 CSS `zoom`，防止 78% 等缩放下 SVG foreignObject 右偏/裁切）。 */
+function resolveEffectiveZoomScale(el: Element, visualWidthPx: number): number {
+  const htmlEl = el as HTMLElement;
+  const layoutWidth = typeof htmlEl.offsetWidth === "number" ? htmlEl.offsetWidth : 0;
+  if (layoutWidth > 0 && visualWidthPx > 0) {
+    const ratio = visualWidthPx / layoutWidth;
+    if (Number.isFinite(ratio) && ratio >= 0.25 && ratio <= 4) {
+      return ratio;
+    }
+  }
+  if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+    const rawZoom = (window.getComputedStyle(el) as CSSStyleDeclaration & { zoom?: string }).zoom;
+    const parsed = rawZoom ? Number.parseFloat(rawZoom) : NaN;
+    if (Number.isFinite(parsed) && parsed >= 0.25 && parsed <= 4) {
+      return parsed;
+    }
+  }
+  return 1;
+}
+
+/** 将可见装饰性 ::before / ::after 伪元素物化为真实子节点，避免 SVG foreignObject 脱离 styles.css 后丢失封面装饰线。 */
+function materializePseudoElement(
+  source: Element,
+  target: HTMLElement,
+  pseudo: "::before" | "::after",
+): void {
+  if (typeof window === "undefined" || typeof window.getComputedStyle !== "function") return;
+  let pcs: CSSStyleDeclaration;
+  try {
+    pcs = window.getComputedStyle(source, pseudo);
+  } catch (err) {
+    console.debug("[SYS-SYS-UI-BRIDGE] materializePseudoElement skip:", err instanceof Error ? err.message : String(err));
+    return;
+  }
+  const rawContent = (pcs.content || "").trim();
+  if (!rawContent || rawContent === "none" || rawContent === "normal") return;
+  const unquoted =
+    (rawContent.startsWith('"') && rawContent.endsWith('"')) ||
+    (rawContent.startsWith("'") && rawContent.endsWith("'"))
+      ? rawContent.slice(1, -1)
+      : rawContent;
+  const hasVisibleBox =
+    (Number.parseFloat(pcs.width) > 0 && Number.parseFloat(pcs.height) > 0) ||
+    (pcs.backgroundColor && pcs.backgroundColor !== "rgba(0, 0, 0, 0)" && pcs.backgroundColor !== "transparent") ||
+    Boolean(unquoted);
+  if (!hasVisibleBox) return;
+  const ownerDoc = target.ownerDocument;
+  if (!ownerDoc) return;
+  const el = ownerDoc.createElement("span");
+  el.setAttribute("data-visual-capture-pseudo", pseudo.slice(2));
+  if (unquoted) el.textContent = unquoted;
+  for (const prop of PSEUDO_STYLE_PROPS) {
+    const val = pcs[prop];
+    if (val) el.style[prop] = val;
+  }
+  if (pseudo === "::before") {
+    target.insertBefore(el, target.firstChild);
+  } else {
+    target.appendChild(el);
+  }
+}
 
 /** 将真实计算样式内联到克隆节点，避免 SVG foreignObject 脱离外链 styles.css 后样式丢失。 */
 function inlineComputedStyles(source: Element, target: Element, maxNodes = 3000): void {
@@ -501,6 +612,10 @@ function inlineComputedStyles(source: Element, target: Element, maxNodes = 3000)
       srcQueue.push(sChildren[i]);
       dstQueue.push(dChildren[i]);
     }
+    if (d.style) {
+      materializePseudoElement(s, d, "::before");
+      materializePseudoElement(s, d, "::after");
+    }
   }
 }
 
@@ -508,15 +623,33 @@ function inlineComputedStyles(source: Element, target: Element, maxNodes = 3000)
   if (typeof document === "undefined" || typeof XMLSerializer === "undefined") {
     throw new Error("当前运行环境不支持前端离屏视觉渲染");
   }
+  const zoomScale = resolveEffectiveZoomScale(el, widthPx);
+  const cssWidth = Math.max(1, Math.round(widthPx / zoomScale));
+  const cssHeight = Math.max(1, Math.round(heightPx / zoomScale));
+  const cssOffsetY = Math.max(0, Math.round(continuousPageOffsetY / zoomScale));
+
   const cloned = el.cloneNode(true) as HTMLElement;
   inlineComputedStyles(el, cloned, 3000);
+  // 归一化根节点外边距、宽度与 CSS zoom，确保 foreignObject 内以 1:1 布局坐标渲染再按 viewBox 等比光栅化，
+  // 消除编辑区缩放/居中导致的右偏与右侧裁切。
+  cloned.style.margin = "0";
+  cloned.style.marginTop = "0";
+  cloned.style.marginRight = "0";
+  cloned.style.marginBottom = "0";
+  cloned.style.marginLeft = "0";
+  (cloned.style as CSSStyleDeclaration & { zoom?: string }).zoom = "1";
+  cloned.style.boxSizing = "border-box";
+  cloned.style.width = `${cssWidth}px`;
+  cloned.style.minWidth = `${cssWidth}px`;
+  cloned.style.maxWidth = `${cssWidth}px`;
+
   await inlineImagesForForeignObject(el, cloned);
   const serialized = new XMLSerializer().serializeToString(cloned);
-  const offsetStyle =
-    continuousPageOffsetY > 0
-      ? `style="transform:translateY(-${continuousPageOffsetY}px);transform-origin:top left;"`
+  const innerOffsetStyle =
+    cssOffsetY > 0
+      ? ` style="transform:translateY(-${cssOffsetY}px);transform-origin:top left;"`
       : "";
-  const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" width="${widthPx}" height="${heightPx}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" ${offsetStyle}>${serialized}</div></foreignObject></svg>`;
+  const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${cssWidth} ${cssHeight}" width="${widthPx}" height="${heightPx}"><foreignObject width="${cssWidth}" height="${cssHeight}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${cssWidth}px;height:${cssHeight}px;overflow:hidden;position:relative;"><div${innerOffsetStyle}>${serialized}</div></div></foreignObject></svg>`;
   const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
 
   const canvas = document.createElement("canvas");
