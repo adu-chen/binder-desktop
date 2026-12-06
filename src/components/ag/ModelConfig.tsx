@@ -1,3 +1,4 @@
+import { acctStore } from "../../store/acctStore";
 import { useEffect, useState } from "react";
 import {
   modelKey,
@@ -88,6 +89,7 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
         if (cancelled) return;
         const err = e as { code?: string; message?: string; reauth_required?: boolean };
         if (err?.reauth_required) {
+          acctStore.markReauthRequired();
           setByokStatus("✗ 登录态已失效，请重新登录后管理 BYOK 密钥");
         } else if (err?.message) {
           setByokStatus(`✗ BYOK 状态拉取失败：${err.message}`);

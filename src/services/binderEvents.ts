@@ -17,6 +17,7 @@ export interface BinderEventMap {
   "binder:doc-saved": { path: string };
   "binder:diff-settled": { diffId?: string };
   "binder:timeline-changed": { path?: string };
+  "binder:open-settings": { tab: "account" | "billing" | "models" };
 }
 
 export type BinderEventName = keyof BinderEventMap;

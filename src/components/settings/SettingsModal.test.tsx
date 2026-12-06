@@ -159,3 +159,15 @@ describe("S2 账户/订阅投影与设置界面", () => {
     expect(await screen.findByLabelText("登录邮箱")).toBeTruthy();
   });
 });
+
+
+describe("S3 设置中心直达页签", () => {
+  it("initialTab 变化时切换到目标页签（account / billing / models）", () => {
+    const { rerender } = render(<SettingsModal onClose={vi.fn()} initialTab="models" />);
+    expect(screen.getByRole("heading", { name: "模型与密钥" })).toBeTruthy();
+    rerender(<SettingsModal onClose={vi.fn()} initialTab="billing" />);
+    expect(screen.getByRole("heading", { name: "订阅与配额" })).toBeTruthy();
+    rerender(<SettingsModal onClose={vi.fn()} initialTab="account" />);
+    expect(screen.getByRole("heading", { name: "账户与用户管理" })).toBeTruthy();
+  });
+});

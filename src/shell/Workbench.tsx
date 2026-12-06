@@ -52,6 +52,7 @@ export function Workbench() {
   const { activeWorkspace, notice } = useWorkspaceShell();
   const [activePanel, setActivePanel] = useState<RailPanelId>("files");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<import("../components/settings/SettingsModal").SettingsTabId>("models");
   const [sideVisible, setSideVisible] = useState(true);
   const [editorVisible, setEditorVisible] = useState(true);
   const [agentVisible, setAgentVisible] = useState(true);
@@ -139,6 +140,14 @@ export function Workbench() {
       setActivePanel(resolved);
       return { activePanel: resolved };
     });
+
+  // AgentPanel/其他面板直达设置页签（binder:open-settings）。
+  useEffect(() => {
+    return onBinderEvent("binder:open-settings", (detail) => {
+      setSettingsTab(detail.tab);
+      setSettingsOpen(true);
+    });
+  }, []);
     const unlistenSidePanel = onBinderEvent("binder:side-panel-tab", (detail) => {
       if (detail?.tab === "files" || detail?.tab === "pages" || detail?.tab === "outline") {
         setActivePanel(detail.tab);
@@ -155,6 +164,7 @@ export function Workbench() {
     registerUiCommandHandler("ui.modal.open", (params) => {
       const modal = typeof params.modal === "string" ? params.modal : "";
       if (modal === "model_config") {
+        setSettingsTab("models");
         setSettingsOpen(true);
         return { modal, opened: true };
       }
@@ -412,7 +422,7 @@ export function Workbench() {
           onChange={handleRailPanelChange}
           paneVisibility={{ side: sideVisible, editor: editorVisible, agent: agentVisible }}
           onTogglePane={togglePane}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => { setSettingsTab("models"); setSettingsOpen(true); }}
         />
         <aside
           id="workbench-side"
@@ -522,7 +532,7 @@ export function Workbench() {
           </div>
         </div>
       )}
-      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && <SettingsModal initialTab={settingsTab} onClose={() => setSettingsOpen(false)} />}
       <UiSpotlightOverlay />
     </div>
   );

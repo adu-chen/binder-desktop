@@ -8,6 +8,41 @@ import { QueueDock } from "./QueueDock";
 import { DiffAllActionsBar } from "../de/DiffAllActionsBar";
 import { startReferenceDrag } from "../../services/referenceDrag";
 import { closeAgentSession, deleteAgentSession, newAgentSession, switchAgentSession } from "../../services/agService";
+import { emitBinderEvent } from "../../services/binderEvents";
+import { acctStore } from "../../store/acctStore";
+
+export type AgentGateKind = "auth" | "quota" | "network" | "other";
+
+const AUTH_ERROR_CODES = new Set([
+  "ENT_NO_TOKEN",
+  "ENT_AUTH_DENIED",
+  "ENT_AUTH_HTTP_ERROR",
+  "ENT_GATE_HTTP_401",
+  "AG_GW_HTTP_401",
+  "HTTP_401",
+]);
+const QUOTA_ERROR_CODES = new Set([
+  "ENT_GATE_DENIED",
+  "AG_GATE_DENIED",
+  "AG_QUOTA_EXCEEDED",
+  "ENT_QUOTA_EXCEEDED",
+]);
+const NETWORK_ERROR_CODES = new Set([
+  "ENT_GATE_UNREACHABLE",
+  "ENT_GATE_TIMEOUT",
+  "AG_GW_UNREACHABLE",
+  "AG_GW_TIMEOUT",
+  "AG_GATE_OFFLINE",
+]);
+
+/** 三路门禁错误分流：认证失效 / 订阅额度拒绝 / 网络不可达。 */
+export function classifyAgentGateError(content: string): { kind: AgentGateKind; code: string } {
+  const code = /^\[([A-Z0-9_]+)\]/.exec(content.trim())?.[1] ?? "";
+  if (AUTH_ERROR_CODES.has(code) || /reauth_required/i.test(content)) return { kind: "auth", code };
+  if (QUOTA_ERROR_CODES.has(code)) return { kind: "quota", code };
+  if (NETWORK_ERROR_CODES.has(code)) return { kind: "network", code };
+  return { kind: "other", code };
+}
 
 interface SessionTabMeta {
   id: string;
@@ -103,6 +138,35 @@ export function AgentPanel() {
     }),
     samePanelSlice,
   );
+
+  const latestError = useAgStoreSelector(
+    (state) => {
+      const session = state.sessions.find((candidate) => candidate.id === state.activeSessionId);
+      const message = [...(session?.messages ?? [])].reverse().find((m) => m.error);
+      return message ? { id: message.id, content: message.content } : null;
+    },
+    (a, b) => a?.id === b?.id,
+  );
+  const [gateNotice, setGateNotice] = useState<{ kind: AgentGateKind; code: string } | null>(null);
+
+  useEffect(() => {
+    if (!latestError) {
+      setGateNotice(null);
+      return;
+    }
+    const { kind, code } = classifyAgentGateError(latestError.content);
+    if (kind === "auth") {
+      acctStore.markReauthRequired();
+      // should_prompt_auth：本会话只主动提示一次，连续失败/断网不重复打扰。
+      if (acctStore.claimAuthPrompt()) setGateNotice({ kind, code });
+    } else if (kind === "quota") {
+      setGateNotice({ kind, code });
+    } else if (kind === "network") {
+      setGateNotice({ kind, code });
+    } else {
+      setGateNotice(null);
+    }
+  }, [latestError]);
   const [histOpen, setHistOpen] = useState(false);
   const [histQuery, setHistQuery] = useState("");
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
@@ -398,6 +462,37 @@ export function AgentPanel() {
         <>
           {/* B 原型：任务编排坞常驻在标签栏下方，绑定当前会话最新 TaskRun（无任务时自隐藏）。 */}
           <TaskRunDock />
+          {gateNotice && (
+            <div className={`agent-gate-banner is-${gateNotice.kind}`} role="alert">
+              {gateNotice.kind === "auth" && (
+                <>
+                  <span>登录已失效，请重新认证后继续使用云端模型。</span>
+                  <span className="agent-gate-actions">
+                    <button type="button" className="agent-gate-primary" onClick={() => emitBinderEvent("binder:open-settings", { tab: "account" })}>
+                      登录 / 重新认证
+                    </button>
+                  </span>
+                </>
+              )}
+              {gateNotice.kind === "quota" && (
+                <>
+                  <span>当前订阅不允许本次调用或额度已耗尽（{gateNotice.code || "GateDenied"}）。</span>
+                  <span className="agent-gate-actions">
+                    <button type="button" onClick={() => emitBinderEvent("binder:open-settings", { tab: "billing" })}>
+                      查看订阅与配额
+                    </button>
+                    <button type="button" onClick={() => emitBinderEvent("binder:open-settings", { tab: "models" })}>
+                      配置 BYOK
+                    </button>
+                  </span>
+                </>
+              )}
+              {gateNotice.kind === "network" && (
+                <span>网络或网关不可达，请检查连接后重试；本地写作、预览与导出不受影响。</span>
+              )}
+              <button type="button" className="agent-gate-close" aria-label="关闭门禁提示" onClick={() => setGateNotice(null)}>×</button>
+            </div>
+          )}
           <div className="chatpanel-scroll">
             <MessageList />
           </div>
