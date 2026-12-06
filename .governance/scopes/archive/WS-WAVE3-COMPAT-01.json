@@ -1,0 +1,26 @@
+{
+  "id": "WS-WAVE3-COMPAT-01",
+  "task_type": "TEST_ONLY",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类裁决确认补齐 history.rs PersistedChatMessage 字段，同步更新 workspace/routes.rs 测试夹具字面量。",
+  "issue_trace": ".governance/issues/WS-WAVE3-COMPAT-01.md",
+  "scope_reason": "配合 AG-WAVE3-FIX-01 补齐 PersistedChatMessage 持久化字段，同步补全 workspace/routes.rs 内联测试结构字面量默认值（无 WS 生产逻辑变更）。",
+  "allowed_files": [
+    ".governance/issues/WS-WAVE3-COMPAT-01.md",
+    ".governance/scopes/WS-WAVE3-COMPAT-01.json",
+    "src-tauri/src/workspace/routes.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [],
+  "_archived_at": "2026-12-06T21:58:23.670Z"
+}
