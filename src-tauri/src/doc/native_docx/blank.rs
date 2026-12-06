@@ -63,7 +63,7 @@ pub(super) const BLANK_STYLES_XML: &str = r#"<?xml version="1.0" encoding="UTF-8
     </w:rPrDefault>
     <w:pPrDefault>
       <w:pPr>
-        <w:spacing w:after="160" w:line="259" w:lineRule="auto"/>
+        <w:spacing w:after="160" w:line="336" w:lineRule="auto"/>
       </w:pPr>
     </w:pPrDefault>
   </w:docDefaults>
