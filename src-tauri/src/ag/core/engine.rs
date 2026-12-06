@@ -163,6 +163,7 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
             messages: plan.compaction_messages,
             tools: serde_json::json!([]),
             internal_compaction: true,
+            max_tokens: None,
         };
         let mut summary = String::new();
         let mut collect = |chunk: String| summary.push_str(&chunk);
@@ -262,6 +263,7 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
                     messages: active_messages.clone(),
                     tools: tools.clone(),
                     internal_compaction: false,
+                    max_tokens: None,
                 };
                 let mut visible_chars = 0usize;
                 let sink = self.sink;

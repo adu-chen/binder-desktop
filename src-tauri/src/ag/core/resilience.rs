@@ -39,6 +39,32 @@ pub fn is_transient_http_retryable(code: &str) -> bool {
     )
 }
 
+/// 上游以 400/422 拒绝本次 `max_tokens`（超过模型实际上限）时返回 true。
+/// 这类拒绝可安全地用更小的预算重试：请求本身未被接受，没有副作用。
+pub fn is_output_budget_rejection(code: &str, message: &str) -> bool {
+    if !matches!(code, "HTTP_400" | "AG_GW_HTTP_400" | "HTTP_422" | "AG_GW_HTTP_422") {
+        return false;
+    }
+    let lower = message.to_ascii_lowercase();
+    if !(lower.contains("max_tokens")
+        || lower.contains("max_output_tokens")
+        || lower.contains("max_completion_tokens"))
+    {
+        return false;
+    }
+    [
+        "too large",
+        "maximum",
+        "must be",
+        "invalid",
+        "exceed",
+        "less than",
+        "out of range",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
 pub fn is_stream_length_truncation(code: &str, message: &str) -> bool {
     code == "AG_GW_STREAM_INCOMPLETE"
         && (message.contains("长度限制")
@@ -77,6 +103,10 @@ pub fn is_retryable_failure(
     }
     if is_stream_length_truncation(code, message) {
         return attempt < 2 && retriable;
+    }
+    // 预算被上游拒绝 → 允许两次回退（32k→16k→8k 之类），与长度截断的重试额度独立。
+    if is_output_budget_rejection(code, message) {
+        return attempt < 3;
     }
     if attempt > MAX_TRANSIENT_RETRIES {
         return false;

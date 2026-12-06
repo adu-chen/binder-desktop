@@ -460,6 +460,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     messages: plan.compaction_messages,
                     tools: serde_json::json!([]),
                     internal_compaction: true,
+                    max_tokens: None,
                 },
                 Arc::clone(&self.ctx.cancelled),
                 &mut sink_noop,

@@ -68,13 +68,16 @@ impl CoreError {
 }
 
 /// 发给 `LlmPort` 的单轮标准请求。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct CoreLlmRequest {
     pub turn_id: String,
     pub round_index: usize,
     pub messages: Vec<serde_json::Value>,
     pub tools: serde_json::Value,
     pub internal_compaction: bool,
+    /// 单轮 `max_tokens` 覆盖；`None` 表示按模型容量策略取默认值。
+    /// 仅用于长度截断后的有界重试预算，不改变 Gate、grant 或副作用语义。
+    pub max_tokens: Option<usize>,
 }
 
 /// `LlmPort` 单轮返回结果。
