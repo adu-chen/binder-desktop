@@ -217,11 +217,11 @@ describe('Test Governance', () => {
     expect(inventory.modules.ED.frontend_owned).toBe(30);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(574); // 2026-12-06：Wave 2 ED-WAVE2-FIX-01（F2 封面首页不同 + F5 表格单 ID/摘要回归）+4（570→574）；2026-12-05：ED 预算基线 26→30（DOCX 2.0/docxEngine/xlsxEngine/sheet 增长）后按实际 inventory 校正。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(576); // 2026-12-06：Wave 3 ED-WAVE3-FIX-01（表格列宽 DOM 收缩 + Callout lineHeight/表列宽同步）+2（574→576）；Wave 2 ED-WAVE2-FIX-01 +4（570→574）。
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(88); // 2026-12-06：Wave 2 SYS-WAVE2-FIX-01（F3 分页物理边界/zoom 归一化/F2+F4 样式回归等）+8（80→88）；历史：ED-SAVE-ALL-01 +4、FORMAT-CATALOG-01 +4。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(90); // 2026-12-06：Wave 3 SYS-WAVE3-FIX-01（F1 布局体检表元/Callout 校准 + 表格/Callout 样式回归）+2（88→90）；Wave 2 SYS-WAVE2-FIX-01 +8（80→88）。
     expect(inventory.modules.WS.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'WS')
