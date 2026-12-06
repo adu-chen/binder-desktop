@@ -663,6 +663,30 @@ pub fn compute_export_dest_rel_path(rel_path: &str, format: &str) -> String {
     format!("{stem}.{}", format.trim().to_ascii_lowercase())
 }
 
+/// 读取首个命中的非空字符串参数（camelCase / snake_case 别名共用，薄包装）。
+fn param_str<'a>(params: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter().find_map(|key| {
+        params
+            .get(*key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    })
+}
+
+/// 读取首个命中的无符号整数参数（薄包装）。
+fn param_u32(params: &Value, keys: &[&str]) -> Option<u32> {
+    keys.iter()
+        .find_map(|key| params.get(*key).and_then(Value::as_u64))
+        .and_then(|value| u32::try_from(value).ok())
+}
+
+/// 读取首个命中的布尔参数（薄包装）。
+fn param_bool(params: &Value, keys: &[&str]) -> Option<bool> {
+    keys.iter()
+        .find_map(|key| params.get(*key).and_then(Value::as_bool))
+}
+
 impl ActionProvider for NonDestructiveDerivationProvider {
     fn provider_id(&self) -> &'static str {
         "doc_prv.non_destructive_derivation"
@@ -906,6 +930,812 @@ impl ActionProvider for NonDestructiveDerivationProvider {
                     "opened": true,
                     "mode": outcome.mode,
                     "app": outcome.app,
+                }))
+            }),
+        )?;
+
+        // 5. doc.create_xlsx (S1_ReversibleLocal — 排他创建空白可编辑标准 .xlsx 并登记)
+        registry.register_s1(
+            make_spec(
+                "doc.create_xlsx",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S1ReversibleLocal,
+                "在工作区内排他创建空白可编辑标准 .xlsx 工作簿（自动登记为可编辑产物，绝不覆写既有文件）",
+                &["create_xlsx", "new_xlsx", "xlsx", "excel", "新建表格", "创建工作簿", "空白表格"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "新建 .xlsx 工作区相对路径（如 pixel_art.xlsx）" },
+                        "sheetName": { "type": "string", "description": "可选首个工作表名称，默认 Sheet1" }
+                    },
+                    "required": ["relPath"]
+                }),
+                Some(json!({ "relPath": "pixel_art.xlsx", "sheetName": "Canvas" })),
+                None,
+                10_000,
+            ),
+            Arc::new(|handle, params| {
+                let raw_rel = params
+                    .get("relPath")
+                    .or_else(|| params.get("path"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| IpcError::new("WS_REL_PATH_REQUIRED", "缺少 relPath 参数", false, false))?;
+                let rel_path = if raw_rel.to_ascii_lowercase().ends_with(".xlsx") {
+                    raw_rel.to_string()
+                } else {
+                    format!("{raw_rel}.xlsx")
+                };
+                let sheet_name = params
+                    .get("sheetName")
+                    .or_else(|| params.get("sheet_name"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let (abs_target, exists) = handle.resolve_non_overwriting_target(&rel_path)?;
+                if exists && !handle.is_overwrite_confirmed() {
+                    return Err(IpcError::new(
+                        "ACTION_S1_OVERWRITE_FORBIDDEN",
+                        &format!("目标工作簿 {rel_path} 已存在，S1 句柄禁止静默覆写"),
+                        false,
+                        false,
+                    ));
+                }
+                let bytes = crate::doc::native_xlsx::create_blank_xlsx_bytes(sheet_name)?;
+                let saved = if exists && handle.is_overwrite_confirmed() {
+                    crate::workspace::save::save_atomic_checked(&abs_target, None, &bytes, true, None)?
+                } else {
+                    crate::workspace::save::create_exclusive_atomic(&abs_target, &bytes)?
+                };
+                let record = crate::workspace::listing::register_editable_xlsx(
+                    handle.read().ws_root(),
+                    &rel_path,
+                    "new",
+                    None,
+                    &saved.sha256,
+                )?;
+                let overview = crate::doc::native_xlsx::inspect_workbook_bytes(&bytes)?;
+                Ok(json!({
+                    "relPath": record.rel_path,
+                    "artifactId": record.artifact_id,
+                    "kind": record.kind,
+                    "baselineSha256": saved.sha256,
+                    "overview": overview,
+                }))
+            }),
+        )?;
+
+        // 6. doc.create_pptx (S1_ReversibleLocal — 排他创建空白标准 .pptx 演示文稿)
+        registry.register_s1(
+            make_spec(
+                "doc.create_pptx",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S1ReversibleLocal,
+                "在工作区内排他创建空白标准 .pptx 演示文稿（绝不覆写既有文件），创建后可用 propose_edit(slide_ops) 填充幻灯片",
+                &["create_pptx", "new_pptx", "pptx", "ppt", "新建演示文稿", "创建PPT", "空白幻灯片"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "新建 .pptx 工作区相对路径（如 deck.pptx）" }
+                    },
+                    "required": ["relPath"]
+                }),
+                Some(json!({ "relPath": "deck.pptx" })),
+                None,
+                10_000,
+            ),
+            Arc::new(|handle, params| {
+                let raw_rel = params
+                    .get("relPath")
+                    .or_else(|| params.get("path"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| IpcError::new("WS_REL_PATH_REQUIRED", "缺少 relPath 参数", false, false))?;
+                let rel_path = if raw_rel.to_ascii_lowercase().ends_with(".pptx") {
+                    raw_rel.to_string()
+                } else {
+                    format!("{raw_rel}.pptx")
+                };
+                let (abs_target, exists) = handle.resolve_non_overwriting_target(&rel_path)?;
+                if exists && !handle.is_overwrite_confirmed() {
+                    return Err(IpcError::new(
+                        "ACTION_S1_OVERWRITE_FORBIDDEN",
+                        &format!("目标演示文稿 {rel_path} 已存在，S1 句柄禁止静默覆写"),
+                        false,
+                        false,
+                    ));
+                }
+                let bytes = crate::doc::pptx_session::create_blank_pptx_bytes().map_err(|e| {
+                    IpcError::new("DOC_PPTX_ERROR", &e.to_string(), false, false)
+                })?;
+                let saved = if exists && handle.is_overwrite_confirmed() {
+                    crate::workspace::save::save_atomic_checked(&abs_target, None, &bytes, true, None)?
+                } else {
+                    crate::workspace::save::create_exclusive_atomic(&abs_target, &bytes)?
+                };
+                Ok(json!({
+                    "relPath": rel_path,
+                    "baselineSha256": saved.sha256,
+                }))
+            }),
+        )?;
+
+        // 7. workbook.set_layout (S1_ReversibleLocal — 设置可编辑 XLSX 工作表列宽/行高/冻结窗格/隐藏行列/标签色/筛选)
+        registry.register_s1(
+            make_spec(
+                "workbook.set_layout",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S1ReversibleLocal,
+                "设置可编辑 .xlsx 工作表的列宽、行高、冻结窗格、隐藏行列、标签颜色或自动筛选（写入内存会话并在用户保存时落盘，拒绝只读原件）",
+                &["set_layout", "col_widths", "row_heights", "freeze", "xlsx", "列宽", "行高", "冻结窗格", "工作表布局"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "可编辑 .xlsx 工作区相对路径" },
+                        "sheetId": { "type": "string", "description": "稳定工作表 sheetId（来自 read_workbook_session_overview 或 doc.create_xlsx）" },
+                        "colWidths": { "type": "object", "description": "0-based 列号字符串到列宽(字符数)的映射，如 {\"0\": 3.0, \"1\": 3.0}" },
+                        "rowHeights": { "type": "object", "description": "0-based 行号字符串到行高(pt)的映射，如 {\"0\": 18.0, \"1\": 18.0}" },
+                        "freezeRow": { "type": "integer", "minimum": 0, "description": "冻结前 N 行" },
+                        "freezeCol": { "type": "integer", "minimum": 0, "description": "冻结前 N 列" },
+                        "hiddenRows": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                        "hiddenCols": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                        "tabColor": { "type": ["string", "null"], "description": "工作表标签颜色 #RRGGBB 或 null 清除" },
+                        "autoFilterRef": { "type": ["string", "null"], "description": "自动筛选 A1 区域，如 A1:D10" }
+                    },
+                    "required": ["relPath", "sheetId"]
+                }),
+                Some(json!({
+                    "relPath": "pixel_art.xlsx",
+                    "sheetId": "1",
+                    "colWidths": { "0": 3.0, "1": 3.0 },
+                    "rowHeights": { "0": 18.0, "1": 18.0 }
+                })),
+                None,
+                10_000,
+            ),
+            Arc::new(|handle, params| {
+                let rel_path = params
+                    .get("relPath")
+                    .or_else(|| params.get("path"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| IpcError::new("WS_REL_PATH_REQUIRED", "缺少 relPath 参数", false, false))?;
+                let sheet_id = params
+                    .get("sheetId")
+                    .or_else(|| params.get("sheet_id"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| IpcError::new("AG_TOOL_ARG", "缺少 sheetId 参数", false, false))?;
+                let parse_u32_f64_map = |val: Option<&Value>, field: &str| -> Result<std::collections::HashMap<u32, f64>, IpcError> {
+                    let mut out = std::collections::HashMap::new();
+                    let Some(v) = val else { return Ok(out); };
+                    let obj = v.as_object().ok_or_else(|| {
+                        IpcError::new("AG_TOOL_ARG", &format!("{field} 必须是 JSON 对象"), false, false)
+                    })?;
+                    for (k, num_val) in obj {
+                        let idx = k.trim().parse::<u32>().map_err(|_| {
+                            IpcError::new("AG_TOOL_ARG", &format!("{field} 键必须是 0-based 整数: {k}"), false, false)
+                        })?;
+                        let num = num_val.as_f64().ok_or_else(|| {
+                            IpcError::new("AG_TOOL_ARG", &format!("{field}[{k}] 必须是数值"), false, false)
+                        })?;
+                        out.insert(idx, num);
+                    }
+                    Ok(out)
+                };
+                let col_widths = parse_u32_f64_map(
+                    params.get("colWidths").or_else(|| params.get("col_widths")),
+                    "colWidths",
+                )?;
+                let row_heights = parse_u32_f64_map(
+                    params.get("rowHeights").or_else(|| params.get("row_heights")),
+                    "rowHeights",
+                )?;
+                let freeze_row = params
+                    .get("freezeRow")
+                    .or_else(|| params.get("freeze_row"))
+                    .and_then(Value::as_u64)
+                    .map(|v| v as u32);
+                let freeze_col = params
+                    .get("freezeCol")
+                    .or_else(|| params.get("freeze_col"))
+                    .and_then(Value::as_u64)
+                    .map(|v| v as u32);
+                let hidden_rows = params
+                    .get("hiddenRows")
+                    .or_else(|| params.get("hidden_rows"))
+                    .and_then(Value::as_array)
+                    .map(|arr| arr.iter().filter_map(|v| v.as_u64().map(|n| n as u32)).collect());
+                let hidden_cols = params
+                    .get("hiddenCols")
+                    .or_else(|| params.get("hidden_cols"))
+                    .and_then(Value::as_array)
+                    .map(|arr| arr.iter().filter_map(|v| v.as_u64().map(|n| n as u32)).collect());
+                let tab_color = params
+                    .get("tabColor")
+                    .or_else(|| params.get("tab_color"))
+                    .map(|v| v.as_str().map(str::to_string));
+                let auto_filter_ref = params
+                    .get("autoFilterRef")
+                    .or_else(|| params.get("auto_filter_ref"))
+                    .map(|v| v.as_str().map(str::to_string));
+
+                let ws_root = handle.read().ws_root();
+                let ws_id = handle.read().workspace_id();
+                let _ = crate::ed::xlsx_session::open_or_get_session(ws_root, ws_id, rel_path, false, false)?;
+                let snap = crate::ed::xlsx_session::commit_layout_update(
+                    ws_id,
+                    rel_path,
+                    sheet_id,
+                    col_widths,
+                    row_heights,
+                    freeze_row,
+                    freeze_col,
+                    hidden_rows,
+                    hidden_cols,
+                    tab_color,
+                    auto_filter_ref,
+                    None,
+                    None,
+                    None,
+                    None,
+                )?;
+                Ok(json!({
+                    "relPath": rel_path,
+                    "sheetId": sheet_id,
+                    "persisted": false,
+                    "session": snap,
+                }))
+            }),
+        )?;
+
+        // 8. workbook.set_merge (S1_ReversibleLocal — 合并/取消合并工作表矩形选区)
+        registry.register_s1(
+            make_spec(
+                "workbook.set_merge",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S1ReversibleLocal,
+                "合并或取消合并可编辑 .xlsx 工作表的矩形单元格区域（写入内存会话，随用户保存落盘；拒绝只读原件）",
+                &["set_merge", "merge_cells", "unmerge", "xlsx", "合并单元格", "取消合并", "合并选区"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "可编辑 .xlsx 工作区相对路径" },
+                        "sheetId": { "type": "string", "description": "稳定工作表 sheetId（来自 read_workbook_session_overview）" },
+                        "baseRevision": { "type": "integer", "minimum": 0, "description": "读取概览时的会话 revision；与当前 revision 不一致会被拒绝" },
+                        "startRow": { "type": "integer", "minimum": 0, "description": "区域起始行（0-based）" },
+                        "endRow": { "type": "integer", "minimum": 0, "description": "区域结束行（0-based，闭区间）" },
+                        "startCol": { "type": "integer", "minimum": 0, "description": "区域起始列（0-based）" },
+                        "endCol": { "type": "integer", "minimum": 0, "description": "区域结束列（0-based，闭区间）" },
+                        "merge": { "type": "boolean", "description": "true 合并（默认），false 取消合并" }
+                    },
+                    "required": ["relPath", "sheetId", "baseRevision", "startRow", "endRow", "startCol", "endCol"]
+                }),
+                Some(json!({
+                    "relPath": "pixel_art.xlsx",
+                    "sheetId": "1",
+                    "baseRevision": 1,
+                    "startRow": 0,
+                    "endRow": 0,
+                    "startCol": 0,
+                    "endCol": 3,
+                    "merge": true
+                })),
+                None,
+                10_000,
+            ),
+            Arc::new(|handle, params| {
+                let rel_path = param_str(params, &["relPath", "rel_path", "path"])
+                    .ok_or_else(|| IpcError::new("WS_REL_PATH_REQUIRED", "缺少 relPath 参数", false, false))?;
+                let sheet_id = param_str(params, &["sheetId", "sheet_id"]).ok_or_else(|| {
+                    IpcError::new(
+                        "AG_TOOL_ARG",
+                        "缺少 sheetId 参数（请先调用 read_workbook_session_overview 获取稳定工作表标识）",
+                        false,
+                        false,
+                    )
+                })?;
+                let base_revision = params
+                    .get("baseRevision")
+                    .or_else(|| params.get("base_revision"))
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| {
+                        IpcError::new(
+                            "ED_XLSX_BASE_REVISION_REQUIRED",
+                            "缺少 baseRevision（请先调用 read_workbook_session_overview 取得当前 revision）",
+                            false,
+                            false,
+                        )
+                    })?;
+                let start_row = param_u32(params, &["startRow", "start_row"]).unwrap_or(0);
+                let end_row = param_u32(params, &["endRow", "end_row"]).unwrap_or(start_row);
+                let start_col = param_u32(params, &["startCol", "start_col"]).unwrap_or(0);
+                let end_col = param_u32(params, &["endCol", "end_col"]).unwrap_or(start_col);
+                let merge = param_bool(params, &["merge"]).unwrap_or(true);
+
+                let ws_root = handle.read().ws_root();
+                let ws_id = handle.read().workspace_id();
+                let _ = crate::ed::xlsx_session::open_or_get_session(ws_root, ws_id, rel_path, false, false)?;
+                let snap = crate::ed::xlsx_session::commit_merge_cells(
+                    ws_id,
+                    rel_path,
+                    base_revision,
+                    sheet_id,
+                    start_row,
+                    end_row,
+                    start_col,
+                    end_col,
+                    merge,
+                )?;
+                Ok(json!({
+                    "relPath": rel_path,
+                    "sheetId": sheet_id,
+                    "merge": merge,
+                    "persisted": false,
+                    "session": snap,
+                }))
+            }),
+        )?;
+
+        // 9. workbook.mutate_grid (S1_ReversibleLocal — 插入/删除行列，自动移位公式与合并区)
+        registry.register_s1(
+            make_spec(
+                "workbook.mutate_grid",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S1ReversibleLocal,
+                "在可编辑 .xlsx 工作表的指定位置插入或删除行/列（delta>0 插入、delta<0 删除），自动移位单元格、公式引用与合并区并立即落盘；拒绝只读原件",
+                &[
+                    "mutate_grid", "insert_row", "delete_row", "insert_col", "delete_col", "xlsx",
+                    "插入行", "删除行", "插入列", "删除列", "新增一行", "删除一列",
+                ],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "可编辑 .xlsx 工作区相对路径" },
+                        "sheetId": { "type": "string", "description": "稳定工作表 sheetId（来自 read_workbook_session_overview）" },
+                        "isRow": { "type": "boolean", "description": "true 操作行（默认），false 操作列；也可用 axis=row/col" },
+                        "atIndex": { "type": "integer", "minimum": 0, "description": "插入/删除的起始行号或列号（0-based）" },
+                        "delta": { "type": "integer", "description": ">0 插入对应数量，<0 删除对应数量，不得为 0" }
+                    },
+                    "required": ["relPath", "sheetId", "isRow", "atIndex", "delta"]
+                }),
+                Some(json!({
+                    "relPath": "pixel_art.xlsx",
+                    "sheetId": "1",
+                    "isRow": true,
+                    "atIndex": 2,
+                    "delta": 1
+                })),
+                None,
+                15_000,
+            ),
+            Arc::new(|handle, params| {
+                let rel_path = param_str(params, &["relPath", "rel_path", "path"])
+                    .ok_or_else(|| IpcError::new("WS_REL_PATH_REQUIRED", "缺少 relPath 参数", false, false))?;
+                let sheet_id = param_str(params, &["sheetId", "sheet_id"]).ok_or_else(|| {
+                    IpcError::new(
+                        "AG_TOOL_ARG",
+                        "缺少 sheetId 参数（请先调用 read_workbook_session_overview 获取稳定工作表标识）",
+                        false,
+                        false,
+                    )
+                })?;
+                let is_row = match param_str(params, &["axis"]) {
+                    Some("row") => true,
+                    Some("col") => false,
+                    Some(other) => {
+                        return Err(IpcError::new(
+                            "ED_XLSX_INVALID_AXIS",
+                            &format!("axis 必须为 row 或 col: {other}"),
+                            false,
+                            false,
+                        ));
+                    }
+                    None => param_bool(params, &["isRow", "is_row"]).unwrap_or(true),
+                };
+                let at_index = param_u32(params, &["atIndex", "at_index"])
+                    .ok_or_else(|| IpcError::new("AG_TOOL_ARG", "缺少 atIndex 参数", false, false))?;
+                let delta = params
+                    .get("delta")
+                    .and_then(Value::as_i64)
+                    .ok_or_else(|| IpcError::new("AG_TOOL_ARG", "缺少 delta 参数", false, false))?;
+                let delta = i32::try_from(delta).map_err(|_| {
+                    IpcError::new("ED_XLSX_GRID_DELTA_INVALID", "delta 超出可处理范围", false, false)
+                })?;
+                if delta == 0 {
+                    return Err(IpcError::new(
+                        "ED_XLSX_GRID_DELTA_INVALID",
+                        "delta 不能为 0；插入传正数，删除传负数",
+                        false,
+                        false,
+                    ));
+                }
+
+                let ws_root = handle.read().ws_root();
+                let ws_id = handle.read().workspace_id();
+                let _ = crate::ed::xlsx_session::open_or_get_session(ws_root, ws_id, rel_path, false, false)?;
+                let snap = crate::ed::xlsx_session::mutate_grid_structure_in_session(
+                    ws_root, ws_id, rel_path, sheet_id, is_row, at_index, delta,
+                )?;
+                Ok(json!({
+                    "relPath": rel_path,
+                    "sheetId": sheet_id,
+                    "isRow": is_row,
+                    "atIndex": at_index,
+                    "delta": delta,
+                    "persisted": true,
+                    "session": snap,
+                }))
+            }),
+        )?;
+
+        // 10. workbook.manage_sheet (S1_ReversibleLocal — 新增/重命名/删除/复制工作表)
+        registry.register_s1(
+            make_spec(
+                "workbook.manage_sheet",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S1ReversibleLocal,
+                "管理可编辑 .xlsx 的工作表：add 新增空白表、rename 重命名、delete 删除（至少保留一张）、duplicate 复制内容与样式；重命名/删除会同步改写跨表公式引用；拒绝只读原件",
+                &[
+                    "manage_sheet", "add_sheet", "rename_sheet", "delete_sheet", "duplicate_sheet", "xlsx",
+                    "新增工作表", "重命名工作表", "删除工作表", "复制工作表",
+                ],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "可编辑 .xlsx 工作区相对路径" },
+                        "op": { "type": "string", "enum": ["add", "rename", "delete", "duplicate"], "description": "工作表操作" },
+                        "sheetId": { "type": "string", "description": "rename / delete / duplicate 必填：稳定工作表 sheetId" },
+                        "sheetName": { "type": "string", "description": "add 必填：新工作表名称" },
+                        "newName": { "type": "string", "description": "rename / duplicate 必填：新工作表名称" }
+                    },
+                    "required": ["relPath", "op"]
+                }),
+                Some(json!({
+                    "relPath": "pixel_art.xlsx",
+                    "op": "add",
+                    "sheetName": "Palette"
+                })),
+                None,
+                15_000,
+            ),
+            Arc::new(|handle, params| {
+                let rel_path = param_str(params, &["relPath", "rel_path", "path"])
+                    .ok_or_else(|| IpcError::new("WS_REL_PATH_REQUIRED", "缺少 relPath 参数", false, false))?;
+                let op = param_str(params, &["op", "operation"])
+                    .map(|value| value.to_ascii_lowercase())
+                    .ok_or_else(|| {
+                        IpcError::new(
+                            "AG_TOOL_ARG",
+                            "缺少 op 参数（add / rename / delete / duplicate）",
+                            false,
+                            false,
+                        )
+                    })?;
+
+                let ws_root = handle.read().ws_root();
+                let ws_id = handle.read().workspace_id();
+                let _ = crate::ed::xlsx_session::open_or_get_session(ws_root, ws_id, rel_path, false, false)?;
+                let snap = match op.as_str() {
+                    "add" => {
+                        let sheet_name = param_str(params, &["sheetName", "sheet_name", "name"]).ok_or_else(|| {
+                            IpcError::new(
+                                "DOC_XLSX_SHEET_NAME_REQUIRED",
+                                "add 操作需要 sheetName",
+                                false,
+                                false,
+                            )
+                        })?;
+                        crate::ed::xlsx_session::add_sheet_in_session(ws_root, ws_id, rel_path, sheet_name)?
+                    }
+                    "rename" => {
+                        let sheet_id = param_str(params, &["sheetId", "sheet_id"]).ok_or_else(|| {
+                            IpcError::new("DOC_XLSX_SHEET_ID_REQUIRED", "rename 操作需要 sheetId", false, false)
+                        })?;
+                        let new_name = param_str(params, &["newName", "new_name", "name"]).ok_or_else(|| {
+                            IpcError::new(
+                                "DOC_XLSX_SHEET_NAME_REQUIRED",
+                                "rename 操作需要 newName",
+                                false,
+                                false,
+                            )
+                        })?;
+                        crate::ed::xlsx_session::rename_sheet_in_session(
+                            ws_root, ws_id, rel_path, sheet_id, new_name,
+                        )?
+                    }
+                    "delete" => {
+                        let sheet_id = param_str(params, &["sheetId", "sheet_id"]).ok_or_else(|| {
+                            IpcError::new("DOC_XLSX_SHEET_ID_REQUIRED", "delete 操作需要 sheetId", false, false)
+                        })?;
+                        crate::ed::xlsx_session::delete_sheet_in_session(ws_root, ws_id, rel_path, sheet_id)?
+                    }
+                    "duplicate" => {
+                        let sheet_id = param_str(params, &["sheetId", "sheet_id"]).ok_or_else(|| {
+                            IpcError::new(
+                                "DOC_XLSX_SHEET_ID_REQUIRED",
+                                "duplicate 操作需要 sheetId",
+                                false,
+                                false,
+                            )
+                        })?;
+                        let new_name = param_str(params, &["newName", "new_name", "name"]).ok_or_else(|| {
+                            IpcError::new(
+                                "DOC_XLSX_SHEET_NAME_REQUIRED",
+                                "duplicate 操作需要 newName",
+                                false,
+                                false,
+                            )
+                        })?;
+                        crate::ed::xlsx_session::duplicate_sheet_in_session(
+                            ws_root, ws_id, rel_path, sheet_id, new_name,
+                        )?
+                    }
+                    other => {
+                        return Err(IpcError::new(
+                            "AG_TOOL_ARG",
+                            &format!("不支持的工作表操作 op={other}（add / rename / delete / duplicate）"),
+                            false,
+                            false,
+                        ));
+                    }
+                };
+                Ok(json!({
+                    "relPath": rel_path,
+                    "op": op,
+                    "persisted": true,
+                    "session": snap,
+                }))
+            }),
+        )?;
+
+        // 11. workbook.data_ops (S1_ReversibleLocal — 排序/替换/去重/重算)
+        registry.register_s1(
+            make_spec(
+                "workbook.data_ops",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S1ReversibleLocal,
+                "对可编辑 .xlsx 执行数据操作：sort 按列排序选区、replace 全表大小写不敏感替换、dedupe 去除选区重复行（上移后续行）、recalculate 内存级重算公式；排序/替换/去重为单事务可撤销且不落盘，拒绝只读原件",
+                &[
+                    "data_ops", "sort_range", "replace_all", "remove_duplicates", "recalculate", "xlsx",
+                    "排序", "替换", "去重", "重算公式", "全表替换",
+                ],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "可编辑 .xlsx 工作区相对路径" },
+                        "sheetId": { "type": "string", "description": "sort / replace / dedupe 必填：稳定工作表 sheetId" },
+                        "op": { "type": "string", "enum": ["sort", "replace", "dedupe", "recalculate"], "description": "数据操作类型" },
+                        "range": {
+                            "type": "object",
+                            "description": "sort / dedupe 的 0-based 闭区间；也可直接用同级 startRow/endRow/startCol/endCol",
+                            "properties": {
+                                "startRow": { "type": "integer", "minimum": 0 },
+                                "endRow": { "type": "integer", "minimum": 0 },
+                                "startCol": { "type": "integer", "minimum": 0 },
+                                "endCol": { "type": "integer", "minimum": 0 }
+                            },
+                            "required": ["startRow", "endRow", "startCol", "endCol"]
+                        },
+                        "startRow": { "type": "integer", "minimum": 0 },
+                        "endRow": { "type": "integer", "minimum": 0 },
+                        "startCol": { "type": "integer", "minimum": 0 },
+                        "endCol": { "type": "integer", "minimum": 0 },
+                        "keys": {
+                            "type": "array",
+                            "description": "sort 必填：排序列与方向（colOffset 为选区内的 0-based 偏移）",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "colOffset": { "type": "integer", "minimum": 0 },
+                                    "ascending": { "type": "boolean" }
+                                },
+                                "required": ["colOffset"]
+                            }
+                        },
+                        "hasHeader": { "type": "boolean", "description": "sort / dedupe 是否跳过首行表头" },
+                        "query": { "type": "string", "description": "replace 必填：被替换的文本" },
+                        "replacement": { "type": "string", "description": "replace 的替换文本，可为空字符串" }
+                    },
+                    "required": ["relPath", "op"]
+                }),
+                Some(json!({
+                    "relPath": "pixel_art.xlsx",
+                    "sheetId": "1",
+                    "op": "sort",
+                    "range": { "startRow": 0, "endRow": 20, "startCol": 0, "endCol": 1 },
+                    "keys": [{ "colOffset": 0, "ascending": true }],
+                    "hasHeader": true
+                })),
+                None,
+                25_000,
+            ),
+            Arc::new(|handle, params| {
+                let rel_path = param_str(params, &["relPath", "rel_path", "path"])
+                    .ok_or_else(|| IpcError::new("WS_REL_PATH_REQUIRED", "缺少 relPath 参数", false, false))?;
+                let op = param_str(params, &["op", "operation"])
+                    .map(|value| value.to_ascii_lowercase())
+                    .ok_or_else(|| {
+                        IpcError::new(
+                            "AG_TOOL_ARG",
+                            "缺少 op 参数（sort / replace / dedupe / recalculate）",
+                            false,
+                            false,
+                        )
+                    })?;
+                let require_sheet_id = || {
+                    param_str(params, &["sheetId", "sheet_id"]).ok_or_else(|| {
+                        IpcError::new(
+                            "AG_TOOL_ARG",
+                            &format!("{op} 操作需要 sheetId（请先调用 read_workbook_session_overview）"),
+                            false,
+                            false,
+                        )
+                    })
+                };
+                let parse_range = || -> Result<crate::ed::xlsx_session::XlsxSortRange, IpcError> {
+                    if let Some(raw) = params.get("range") {
+                        return serde_json::from_value(raw.clone()).map_err(|error| {
+                            IpcError::new(
+                                "ED_XLSX_SORT_RANGE_INVALID",
+                                &format!("range 解析失败: {error}"),
+                                false,
+                                false,
+                            )
+                        });
+                    }
+                    let start_row = param_u32(params, &["startRow", "start_row"]).unwrap_or(0);
+                    let end_row = param_u32(params, &["endRow", "end_row"]).unwrap_or(start_row);
+                    let start_col = param_u32(params, &["startCol", "start_col"]).unwrap_or(0);
+                    let end_col = param_u32(params, &["endCol", "end_col"]).unwrap_or(start_col);
+                    Ok(crate::ed::xlsx_session::XlsxSortRange {
+                        start_row,
+                        end_row,
+                        start_col,
+                        end_col,
+                    })
+                };
+                let has_header = param_bool(params, &["hasHeader", "has_header"]).unwrap_or(false);
+
+                let ws_root = handle.read().ws_root();
+                let ws_id = handle.read().workspace_id();
+                let _ = crate::ed::xlsx_session::open_or_get_session(ws_root, ws_id, rel_path, false, false)?;
+                let result = match op.as_str() {
+                    "sort" => {
+                        let sheet_id = require_sheet_id()?;
+                        let range = parse_range()?;
+                        let keys: Vec<crate::ed::xlsx_session::XlsxSortKey> = params
+                            .get("keys")
+                            .cloned()
+                            .map(serde_json::from_value)
+                            .transpose()
+                            .map_err(|error| {
+                                IpcError::new(
+                                    "ED_XLSX_SORT_KEYS_INVALID",
+                                    &format!("keys 解析失败: {error}"),
+                                    false,
+                                    false,
+                                )
+                            })?
+                            .unwrap_or_default();
+                        let res = crate::ed::xlsx_session::sort_range_in_session(
+                            ws_root, ws_id, rel_path, sheet_id, range, &keys, has_header,
+                        )?;
+                        json!(res)
+                    }
+                    "replace" => {
+                        let sheet_id = require_sheet_id()?;
+                        let query = param_str(params, &["query"]).ok_or_else(|| {
+                            IpcError::new(
+                                "ED_XLSX_REPLACE_QUERY_REQUIRED",
+                                "replace 操作需要非空 query",
+                                false,
+                                false,
+                            )
+                        })?;
+                        let replacement = params
+                            .get("replacement")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        let res = crate::ed::xlsx_session::replace_all_in_session(
+                            ws_root, ws_id, rel_path, sheet_id, query, replacement,
+                        )?;
+                        json!(res)
+                    }
+                    "dedupe" => {
+                        let sheet_id = require_sheet_id()?;
+                        let range = parse_range()?;
+                        let res = crate::ed::xlsx_session::remove_duplicates_in_session(
+                            ws_root,
+                            ws_id,
+                            rel_path,
+                            sheet_id,
+                            range.start_row,
+                            range.end_row,
+                            range.start_col,
+                            range.end_col,
+                            has_header,
+                        )?;
+                        json!(res)
+                    }
+                    "recalculate" => {
+                        let res = crate::ed::xlsx_session::recalculate_session(ws_root, ws_id, rel_path)?;
+                        json!(res)
+                    }
+                    other => {
+                        return Err(IpcError::new(
+                            "AG_TOOL_ARG",
+                            &format!("不支持的数据操作 op={other}（sort / replace / dedupe / recalculate）"),
+                            false,
+                            false,
+                        ));
+                    }
+                };
+                Ok(json!({
+                    "relPath": rel_path,
+                    "op": op,
+                    "result": result,
+                }))
+            }),
+        )?;
+
+        // 12. workbook.export_csv (S0_PureRead — 导出整张工作表为 CSV 文本)
+        registry.register_s0(
+            make_spec(
+                "workbook.export_csv",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "把可编辑 .xlsx 指定工作表的权威会话数据（含未保存编辑）导出为 CSV 文本，返回内容与行列规模；只读不写盘，拒绝只读原件",
+                &["export_csv", "csv", "xlsx", "导出表格", "导出CSV", "表格转CSV"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "可编辑 .xlsx 工作区相对路径" },
+                        "sheetId": { "type": "string", "description": "稳定工作表 sheetId（来自 read_workbook_session_overview）" }
+                    },
+                    "required": ["relPath", "sheetId"]
+                }),
+                Some(json!({
+                    "relPath": "pixel_art.xlsx",
+                    "sheetId": "1"
+                })),
+                None,
+                20_000,
+            ),
+            Arc::new(|handle, params| {
+                let rel_path = param_str(params, &["relPath", "rel_path", "path"])
+                    .ok_or_else(|| IpcError::new("WS_REL_PATH_REQUIRED", "缺少 relPath 参数", false, false))?;
+                let sheet_id = param_str(params, &["sheetId", "sheet_id"]).ok_or_else(|| {
+                    IpcError::new(
+                        "AG_TOOL_ARG",
+                        "缺少 sheetId 参数（请先调用 read_workbook_session_overview 获取稳定工作表标识）",
+                        false,
+                        false,
+                    )
+                })?;
+                let ws_root = handle.ws_root();
+                let ws_id = handle.workspace_id();
+                let _ = crate::ed::xlsx_session::open_or_get_session(ws_root, ws_id, rel_path, false, false)?;
+                let res = crate::ed::xlsx_session::export_sheet_csv(ws_root, ws_id, rel_path, sheet_id)?;
+                Ok(json!({
+                    "relPath": rel_path,
+                    "sheetId": sheet_id,
+                    "csv": res.csv,
+                    "rows": res.rows,
+                    "cols": res.cols,
+                    "truncated": res.truncated,
                 }))
             }),
         )?;
@@ -1361,6 +2191,110 @@ impl ActionProvider for LocalAssetsReadProvider {
             }),
         )?;
 
+        Ok(())
+    }
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-021-API-AG-AG-MAP-002
+ * type:     API
+ * chain:    AG-ACTION-ENGINE
+ * rules:    BR-AG-DATA-021
+ * boundary: in=MapSpecParamsAndWorkspaceHandle | out=WorkspaceRelativePngAssetPathAndLegendSummary | effect=workspace-write | does_not=fetch_network_read_document_body_or_embed_china_boundaries
+ */
+/// F. 内置离线地图渲染域 Provider（REQ-AG-025）：渲染资产写入工作区，模型仅拿到 relPath。
+pub struct VisualMapProvider;
+
+impl ActionProvider for VisualMapProvider {
+    fn provider_id(&self) -> &'static str {
+        "visual.map"
+    }
+
+    fn register_actions(&self, registry: &mut ActionRegistry) -> Result<(), String> {
+        registry.register_s1(
+            make_spec(
+                "visual.render_map",
+                ActionDomain::Visual,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S1ReversibleLocal,
+                "离线渲染出版级数据地图（Natural Earth 50m/10m 海岸线，支持按数值分级设色、图例、气泡、路线、比例尺；中国省级边界因合规原因不内置）。返回工作区 relPath 与三格式插入提示：DOCX 用 docx_edit(block.insert(imageBlock))，PPTX 用 propose_edit(slide_ops insertPicture.sourceRelPath)，HTML 用 html_edit(embed_image)",
+                &[
+                    "地图",
+                    "世界地图",
+                    "数据地图",
+                    "分级设色",
+                    "choropleth",
+                    "map",
+                    "geoMap",
+                    "分布图",
+                    "区域分布",
+                ],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "scope": { "type": "string", "enum": ["world", "asia", "europe", "north_america", "south_america", "africa", "oceania"], "description": "预置视口，默认 world" },
+                        "bbox": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "自定义视口 [minLon, maxLon, minLat, maxLat]，优先于 scope" },
+                        "title": { "type": "string" },
+                        "subtitle": { "type": "string" },
+                        "width": { "type": "integer", "description": "输出宽度像素（320–2048，默认 960）" },
+                        "height": { "type": "integer", "description": "输出高度像素（200–1400，默认 540）" },
+                        "resolution": { "type": "string", "enum": ["auto", "110m", "50m", "10m"], "description": "底图精度，默认按视口自动选择" },
+                        "values": { "type": "object", "additionalProperties": { "type": "number" }, "description": "区域→数值，用于分级设色；区域用英文国名（如 China / Japan）或 ISO 数字/两位代码" },
+                        "colorScale": { "type": "array", "items": { "type": "string" }, "description": "低→高色带（#RRGGBB），默认深蓝顺序色带" },
+                        "breaks": { "type": "array", "items": { "type": "number" }, "description": "自定义分级断点（严格递增）；缺省按分位数自动分级" },
+                        "noDataColor": { "type": "string" },
+                        "highlight": { "description": "高亮国家/区域：字符串数组，或 {区域: 颜色} 对象", "oneOf": [{ "type": "array", "items": { "type": "string" } }, { "type": "object" }] },
+                        "highlightColor": { "type": "string" },
+                        "markers": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "lon": { "type": "number" }, "lat": { "type": "number" }, "value": { "type": "number" }, "color": { "type": "string" }, "size": { "type": "number" } }, "required": ["name", "lon", "lat"] } },
+                        "routes": { "type": "array", "items": { "type": "object", "properties": { "from": { "type": "array", "items": { "type": "number" } }, "to": { "type": "array", "items": { "type": "number" } }, "label": { "type": "string" }, "color": { "type": "string" }, "width": { "type": "number" } }, "required": ["from", "to"] } },
+                        "labels": { "type": "boolean" },
+                        "graticule": { "type": "boolean" },
+                        "legend": { "type": "boolean" },
+                        "scaleBar": { "type": "boolean" },
+                        "interactive": { "type": "boolean", "description": "为 true 时额外产出可内联到 HTML 的自包含交互片段（tooltip/缩放/图例筛选），返回 htmlRelPath" },
+                        "northArrow": { "type": "boolean" },
+                        "themeColor": { "type": "string" },
+                        "landColor": { "type": "string" },
+                        "oceanColor": { "type": "string" },
+                        "borderColor": { "type": "string" }
+                    }
+                }),
+                Some(json!({
+                    "scope": "world",
+                    "title": "全球示例分布",
+                    "values": { "China": 12.5, "United States of America": 8.2, "Brazil": 3.1 },
+                    "markers": [{ "name": "上海", "lon": 121.47, "lat": 31.23 }]
+                })),
+                None,
+                120_000,
+            ),
+            Arc::new(|handle, params| {
+                let rendered = crate::map::render(params)?;
+                let (png_rel, svg_rel, html_rel) =
+                    crate::map::persist_assets(handle.read().ws_root(), &rendered)?;
+                let mut result = json!({
+                    "relPath": png_rel,
+                    "svgRelPath": svg_rel,
+                    "width": rendered.width,
+                    "height": rendered.height,
+                    "legend": rendered.legend,
+                    "warnings": rendered.warnings,
+                    "insertHints": {
+                        "docx": "docx_edit(block.insert(imageBlock, src=relPath))",
+                        "pptx": "propose_edit(path=*.pptx, operation=\"slide_ops\", ops=[{kind:\"insertPicture\", slidePart:\"ppt/slides/slideN.xml\", sourceRelPath:relPath, x, y, cx, cy}])（EMU 坐标，先用演示文稿读取工具确认 slidePart）",
+                        "html": "html_edit(operations=[{op:\"embed_image\", sid, position:\"after\", sourceRelPath:relPath, alt}])",
+                    },
+                });
+                if let Some(html_rel) = html_rel.as_deref() {
+                    result["htmlRelPath"] = json!(html_rel);
+                    result["insertHints"]["htmlInteractive"] = json!(format!(
+                        "html_edit(operations=[{{op:\"embed_html_asset\", sid, position:\"after\", sourceRelPath:\"{html_rel}\"}}])（自包含交互片段：tooltip/缩放/图例筛选）"
+                    ));
+                }
+                Ok(result)
+            }),
+        )?;
         Ok(())
     }
 }
@@ -1830,6 +2764,7 @@ pub fn register_all_builtin_providers(registry: &mut ActionRegistry) -> Result<(
         Box::new(NonDestructiveDerivationProvider),
         Box::new(LocalAssetsReadProvider),
         Box::new(WorkspaceHistoryAndGuidanceProvider),
+        Box::new(VisualMapProvider),
     ];
     for provider in providers {
         registry.register_provider(provider.as_ref())?;
@@ -1849,6 +2784,13 @@ mod tests {
             hub.total_registered() >= 35,
             "内置跨领域动作应 ≥ 35 项，实际 {}",
             hub.total_registered()
+        );
+
+        let (map_hits, _) = hub.discover("数据地图 分级设色", None, true, 5);
+        assert!(
+            map_hits.iter().any(|entry| entry.action_id == "visual.render_map"),
+            "查询「数据地图」应命中 visual.render_map: {:?}",
+            map_hits
         );
 
         let (export_hits, _) = hub.discover("导出docx", None, true, 5);
@@ -1899,5 +2841,470 @@ mod tests {
             "明确要求打开完整设置页弹窗时仍应保留 ui.modal.open 能力: {:?}",
             modal_hits
         );
+    }
+
+    #[test]
+    fn create_xlsx_create_pptx_and_set_layout_work_end_to_end() {
+        let dir = std::env::temp_dir().join(format!("binder_ae_batch1_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        let db = std::sync::Arc::new(std::sync::Mutex::new(conn));
+        let read_ctx = crate::ag::blocks::AgentReadContext::new(&dir, vec![]).unwrap();
+        let hub = ActionRegistryHub::new_with_builtin_providers();
+        let ws_id = format!("ws-{}", uuid::Uuid::new_v4());
+
+        // 1. 发现测试
+        let (xlsx_hits, _) = hub.discover("新建表格 创建工作簿", None, true, 5);
+        assert!(xlsx_hits.iter().any(|e| e.action_id == "doc.create_xlsx"));
+        let (pptx_hits, _) = hub.discover("新建演示文稿 创建PPT", None, true, 5);
+        assert!(pptx_hits.iter().any(|e| e.action_id == "doc.create_pptx"));
+        let (layout_hits, _) = hub.discover("设置列宽 行高 冻结窗格", None, true, 5);
+        assert!(layout_hits.iter().any(|e| e.action_id == "workbook.set_layout"));
+
+        let invoke_s1 = |action_id: &str,
+                         handle: &crate::action_engine::handles::S1ReversibleHandle<'_>,
+                         args: &serde_json::Value| {
+            let (action, _) = hub.get_action(action_id).unwrap();
+            match action.handler {
+                crate::action_engine::handles::ActionHandler::S1Reversible(f) => {
+                    f(handle, args).unwrap()
+                }
+                _ => panic!("expected S1Reversible for {action_id}"),
+            }
+        };
+
+        // 2. 创建空白可编辑 .xlsx
+        let s0_xlsx = crate::action_engine::handles::S0ReadHandle::new(
+            &read_ctx, &ws_id, &dir, &db, "t1", "c1", None,
+        );
+        let s1_xlsx = crate::action_engine::handles::S1ReversibleHandle::new(s0_xlsx);
+        let created_xlsx = invoke_s1(
+            "doc.create_xlsx",
+            &s1_xlsx,
+            &serde_json::json!({ "relPath": "pixel_art.xlsx", "sheetName": "Canvas" }),
+        );
+        assert_eq!(created_xlsx["relPath"], "pixel_art.xlsx");
+        assert!(dir.join("pixel_art.xlsx").exists());
+
+        // 3. 设置列宽/行高并保存验证
+        let s0_layout = crate::action_engine::handles::S0ReadHandle::new(
+            &read_ctx, &ws_id, &dir, &db, "t1", "c2", None,
+        );
+        let s1_layout = crate::action_engine::handles::S1ReversibleHandle::new(s0_layout);
+        let layout_res = invoke_s1(
+            "workbook.set_layout",
+            &s1_layout,
+            &serde_json::json!({
+                "relPath": "pixel_art.xlsx",
+                "sheetId": "1",
+                "colWidths": { "0": 3.0, "1": 3.0 },
+                "rowHeights": { "0": 18.0, "1": 18.0 },
+                "freezeRow": 1
+            }),
+        );
+        assert_eq!(layout_res["session"]["overview"]["sheets"][0]["freezeRow"], 1);
+        assert_eq!(layout_res["session"]["overview"]["sheets"][0]["colWidths"]["0"], 3.0);
+        crate::ed::xlsx_session::save_session(&dir, &ws_id, "pixel_art.xlsx", false).unwrap();
+        let _ = crate::ed::xlsx_session::close_session(&ws_id, "pixel_art.xlsx");
+
+        // 4. 创建空白 .pptx
+        let s0_pptx = crate::action_engine::handles::S0ReadHandle::new(
+            &read_ctx, &ws_id, &dir, &db, "t1", "c3", None,
+        );
+        let s1_pptx = crate::action_engine::handles::S1ReversibleHandle::new(s0_pptx);
+        let created_pptx = invoke_s1(
+            "doc.create_pptx",
+            &s1_pptx,
+            &serde_json::json!({ "relPath": "deck.pptx" }),
+        );
+        assert_eq!(created_pptx["relPath"], "deck.pptx");
+        assert!(dir.join("deck.pptx").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 构造指向同一工作区会话的 S1 句柄（测试用薄包装）。
+    fn workbook_session_handle<'a>(
+        read_ctx: &'a crate::ag::blocks::AgentReadContext,
+        workspace_id: &'a str,
+        ws_root: &'a std::path::Path,
+        db: &'a std::sync::Arc<std::sync::Mutex<rusqlite::Connection>>,
+        call_id: &'a str,
+    ) -> crate::action_engine::handles::S1ReversibleHandle<'a> {
+        crate::action_engine::handles::S1ReversibleHandle::new(
+            crate::action_engine::handles::S0ReadHandle::new(
+                read_ctx, workspace_id, ws_root, db, "t1", call_id, None,
+            ),
+        )
+    }
+
+    #[test]
+    fn workbook_batch2_merge_grid_sheets_data_ops_and_csv_are_invocable() {
+        let dir = std::env::temp_dir().join(format!("binder_ae_batch2_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        let db = std::sync::Arc::new(std::sync::Mutex::new(conn));
+        let read_ctx = crate::ag::blocks::AgentReadContext::new(&dir, vec![]).unwrap();
+        let hub = ActionRegistryHub::new_with_builtin_providers();
+        let ws_id = format!("ws-{}", uuid::Uuid::new_v4());
+
+        let invoke_s1 = |action_id: &str,
+                         handle: &crate::action_engine::handles::S1ReversibleHandle<'_>,
+                         args: &serde_json::Value| {
+            let (action, _) = hub.get_action(action_id).unwrap();
+            match action.handler {
+                crate::action_engine::handles::ActionHandler::S1Reversible(f) => {
+                    f(handle, args).unwrap()
+                }
+                _ => panic!("expected S1Reversible for {action_id}"),
+            }
+        };
+        let invoke_s1_err = |action_id: &str,
+                             handle: &crate::action_engine::handles::S1ReversibleHandle<'_>,
+                             args: &serde_json::Value| {
+            let (action, _) = hub.get_action(action_id).unwrap();
+            match action.handler {
+                crate::action_engine::handles::ActionHandler::S1Reversible(f) => {
+                    f(handle, args).unwrap_err()
+                }
+                _ => panic!("expected S1Reversible for {action_id}"),
+            }
+        };
+        let invoke_s0 = |action_id: &str,
+                         handle: &crate::action_engine::handles::S0ReadHandle<'_>,
+                         args: &serde_json::Value| {
+            let (action, _) = hub.get_action(action_id).unwrap();
+            match action.handler {
+                crate::action_engine::handles::ActionHandler::S0Read(f) => f(handle, args).unwrap(),
+                _ => panic!("expected S0Read for {action_id}"),
+            }
+        };
+        let invoke_s0_err = |action_id: &str,
+                             handle: &crate::action_engine::handles::S0ReadHandle<'_>,
+                             args: &serde_json::Value| {
+            let (action, _) = hub.get_action(action_id).unwrap();
+            match action.handler {
+                crate::action_engine::handles::ActionHandler::S0Read(f) => {
+                    f(handle, args).unwrap_err()
+                }
+                _ => panic!("expected S0Read for {action_id}"),
+            }
+        };
+
+        // 1. 五个新动作均可被 discover_actions 命中
+        for (query, action_id) in [
+            ("合并单元格", "workbook.set_merge"),
+            ("插入行 删除列", "workbook.mutate_grid"),
+            ("新增工作表 重命名工作表", "workbook.manage_sheet"),
+            ("排序 去重 替换", "workbook.data_ops"),
+            ("导出CSV 表格", "workbook.export_csv"),
+        ] {
+            let (hits, _) = hub.discover(query, None, true, 5);
+            assert!(
+                hits.iter().any(|entry| entry.action_id == action_id),
+                "查询「{query}」应命中 {action_id}: {:?}",
+                hits.iter()
+                    .map(|entry| entry.action_id.as_str())
+                    .collect::<Vec<_>>()
+            );
+        }
+
+        // 2. 创建可编辑工作簿并写入两列示例数据
+        let created = invoke_s1(
+            "doc.create_xlsx",
+            &workbook_session_handle(&read_ctx, &ws_id, &dir, &db, "c1"),
+            &serde_json::json!({ "relPath": "batch2.xlsx", "sheetName": "Data" }),
+        );
+        assert_eq!(created["relPath"], "batch2.xlsx");
+
+        let opened = crate::ed::xlsx_session::open_or_get_session(
+            &dir, &ws_id, "batch2.xlsx", false, false,
+        )
+        .unwrap();
+        let sheet_id = opened.overview.sheets[0].sheet_id.clone();
+        let cell_patch = |row: u32, col: u32, text: &str| crate::doc::native_xlsx::XlsxCellPatch {
+            sheet_id: sheet_id.clone(),
+            row,
+            col,
+            action: crate::doc::native_xlsx::XlsxCellPatchOp::SetValue {
+                value: crate::doc::native_xlsx::XlsxCellValue::Text(text.to_string()),
+            },
+        };
+        let seeded = crate::ed::xlsx_session::commit_transaction(
+            &dir,
+            &ws_id,
+            "batch2.xlsx",
+            "seed-batch2",
+            opened.revision,
+            "test",
+            vec![
+                cell_patch(0, 0, "beta"),
+                cell_patch(0, 1, "10"),
+                cell_patch(1, 0, "alpha"),
+                cell_patch(1, 1, "20"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(seeded.session.revision, opened.revision + 1);
+
+        // 3. workbook.data_ops：排序 → 替换 → 去重 → 重算
+        let sorted = invoke_s1(
+            "workbook.data_ops",
+            &workbook_session_handle(&read_ctx, &ws_id, &dir, &db, "c2"),
+            &serde_json::json!({
+                "relPath": "batch2.xlsx",
+                "sheetId": sheet_id.as_str(),
+                "op": "sort",
+                "range": { "startRow": 0, "endRow": 1, "startCol": 0, "endCol": 1 },
+                "keys": [{ "colOffset": 0, "ascending": true }],
+                "hasHeader": false
+            }),
+        );
+        assert_eq!(sorted["op"], "sort");
+        assert_eq!(sorted["result"]["idempotentHit"], false);
+        assert!(
+            !sorted["result"]["affectedCells"]
+                .as_array()
+                .unwrap()
+                .is_empty(),
+            "排序应回传受影响单元格: {sorted}"
+        );
+
+        let replaced = invoke_s1(
+            "workbook.data_ops",
+            &workbook_session_handle(&read_ctx, &ws_id, &dir, &db, "c3"),
+            &serde_json::json!({
+                "relPath": "batch2.xlsx",
+                "sheetId": sheet_id.as_str(),
+                "op": "replace",
+                "query": "alpha",
+                "replacement": "gamma"
+            }),
+        );
+        assert!(
+            !replaced["result"]["affectedCells"]
+                .as_array()
+                .unwrap()
+                .is_empty(),
+            "替换应回传受影响单元格: {replaced}"
+        );
+
+        let deduped = invoke_s1(
+            "workbook.data_ops",
+            &workbook_session_handle(&read_ctx, &ws_id, &dir, &db, "c4"),
+            &serde_json::json!({
+                "relPath": "batch2.xlsx",
+                "sheetId": sheet_id.as_str(),
+                "op": "dedupe",
+                "range": { "startRow": 0, "endRow": 1, "startCol": 0, "endCol": 1 },
+                "hasHeader": false
+            }),
+        );
+        assert_eq!(deduped["op"], "dedupe");
+        assert_eq!(deduped["result"]["removed"], 0);
+        assert_eq!(deduped["result"]["kept"], 2);
+
+        let recalculated = invoke_s1(
+            "workbook.data_ops",
+            &workbook_session_handle(&read_ctx, &ws_id, &dir, &db, "c5"),
+            &serde_json::json!({ "relPath": "batch2.xlsx", "op": "recalculate" }),
+        );
+        assert_eq!(recalculated["op"], "recalculate");
+        assert!(recalculated["result"]["scannedSheets"].as_u64().unwrap() >= 1);
+
+        // 4. workbook.export_csv（S0）：读取会话权威数据
+        let exported = invoke_s0(
+            "workbook.export_csv",
+            &crate::action_engine::handles::S0ReadHandle::new(
+                &read_ctx, &ws_id, &dir, &db, "t1", "c6", None,
+            ),
+            &serde_json::json!({ "relPath": "batch2.xlsx", "sheetId": sheet_id.as_str() }),
+        );
+        assert!(exported["rows"].as_u64().unwrap() >= 2, "CSV 行数不足: {exported}");
+        let csv = exported["csv"].as_str().unwrap();
+        assert!(csv.contains("gamma"), "替换后的值应出现在 CSV: {csv}");
+        assert!(csv.contains("beta"), "未替换的值应保留在 CSV: {csv}");
+
+        // 5. workbook.manage_sheet：新增 → 重命名 → 复制 → 删除
+        let added = invoke_s1(
+            "workbook.manage_sheet",
+            &workbook_session_handle(&read_ctx, &ws_id, &dir, &db, "c9"),
+            &serde_json::json!({ "relPath": "batch2.xlsx", "op": "add", "sheetName": "Palette" }),
+        );
+        let sheets = added["session"]["overview"]["sheets"].as_array().unwrap();
+        assert_eq!(sheets.len(), 2, "新增后应有两张工作表: {added}");
+        let palette_id = sheets
+            .iter()
+            .find(|sheet| sheet["name"] == "Palette")
+            .unwrap()["sheetId"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let renamed = invoke_s1(
+            "workbook.manage_sheet",
+            &workbook_session_handle(&read_ctx, &ws_id, &dir, &db, "c10"),
+            &serde_json::json!({
+                "relPath": "batch2.xlsx",
+                "op": "rename",
+                "sheetId": palette_id.as_str(),
+                "newName": "Palette2"
+            }),
+        );
+        assert!(renamed["session"]["overview"]["sheets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|sheet| sheet["name"] == "Palette2"));
+
+        let duplicated = invoke_s1(
+            "workbook.manage_sheet",
+            &workbook_session_handle(&read_ctx, &ws_id, &dir, &db, "c11"),
+            &serde_json::json!({
+                "relPath": "batch2.xlsx",
+                "op": "duplicate",
+                "sheetId": palette_id.as_str(),
+                "newName": "PaletteCopy"
+            }),
+        );
+        let sheets = duplicated["session"]["overview"]["sheets"].as_array().unwrap();
+        assert_eq!(sheets.len(), 3, "复制后应有三张工作表: {duplicated}");
+        let copy_id = sheets
+            .iter()
+            .find(|sheet| sheet["name"] == "PaletteCopy")
+            .unwrap()["sheetId"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let deleted = invoke_s1(
+            "workbook.manage_sheet",
+            &workbook_session_handle(&read_ctx, &ws_id, &dir, &db, "c12"),
+            &serde_json::json!({
+                "relPath": "batch2.xlsx",
+                "op": "delete",
+                "sheetId": copy_id.as_str()
+            }),
+        );
+        assert_eq!(
+            deleted["session"]["overview"]["sheets"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+
+        // 6. workbook.mutate_grid：插入行落盘 + delta=0 拒绝
+        let rows_before = crate::ed::xlsx_session::open_or_get_session(
+            &dir, &ws_id, "batch2.xlsx", false, false,
+        )
+        .unwrap()
+        .overview
+        .sheets
+        .iter()
+        .find(|sheet| sheet.sheet_id == sheet_id)
+        .unwrap()
+        .row_count;
+        let inserted = invoke_s1(
+            "workbook.mutate_grid",
+            &workbook_session_handle(&read_ctx, &ws_id, &dir, &db, "c13"),
+            &serde_json::json!({
+                "relPath": "batch2.xlsx",
+                "sheetId": sheet_id.as_str(),
+                "isRow": true,
+                "atIndex": 0,
+                "delta": 1
+            }),
+        );
+        assert_eq!(inserted["isRow"], true);
+        assert_eq!(
+            inserted["session"]["overview"]["sheets"][0]["rowCount"]
+                .as_u64()
+                .unwrap(),
+            rows_before as u64 + 1,
+            "插入一行后行数应 +1: {inserted}"
+        );
+        assert_eq!(
+            inserted["session"]["persistedRevision"], inserted["session"]["revision"],
+            "行列结构改写应立即落盘"
+        );
+        let zero_delta = invoke_s1_err(
+            "workbook.mutate_grid",
+            &workbook_session_handle(&read_ctx, &ws_id, &dir, &db, "c14"),
+            &serde_json::json!({
+                "relPath": "batch2.xlsx",
+                "sheetId": sheet_id.as_str(),
+                "isRow": true,
+                "atIndex": 0,
+                "delta": 0
+            }),
+        );
+        assert_eq!(zero_delta.code, "ED_XLSX_GRID_DELTA_INVALID");
+
+        // 7. workbook.set_merge：合并成功 + 过期 baseRevision 拒绝
+        // 合并区非锚格若残留未保存增量，后续结构性保存会被 ED 会话层拒绝
+        // （`commit_merge_cells` 不清 overlay），因此把合并放在最后验证。
+        let revision_before_merge = crate::ed::xlsx_session::open_or_get_session(
+            &dir, &ws_id, "batch2.xlsx", false, false,
+        )
+        .unwrap()
+        .revision;
+        let merged = invoke_s1(
+            "workbook.set_merge",
+            &workbook_session_handle(&read_ctx, &ws_id, &dir, &db, "c16"),
+            &serde_json::json!({
+                "relPath": "batch2.xlsx",
+                "sheetId": sheet_id.as_str(),
+                "baseRevision": revision_before_merge,
+                "startRow": 0,
+                "endRow": 0,
+                "startCol": 0,
+                "endCol": 1,
+                "merge": true
+            }),
+        );
+        assert_eq!(
+            merged["session"]["overview"]["sheets"][0]["merges"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1,
+            "应写入一条合并区: {merged}"
+        );
+        let stale_revision = invoke_s1_err(
+            "workbook.set_merge",
+            &workbook_session_handle(&read_ctx, &ws_id, &dir, &db, "c17"),
+            &serde_json::json!({
+                "relPath": "batch2.xlsx",
+                "sheetId": sheet_id.as_str(),
+                "baseRevision": revision_before_merge,
+                "startRow": 0,
+                "endRow": 0,
+                "startCol": 0,
+                "endCol": 1,
+                "merge": false
+            }),
+        );
+        assert_eq!(stale_revision.code, "ED_XLSX_REVISION_CONFLICT");
+
+        // 8. 只读原件（未登记为可编辑产物）一律拒绝
+        std::fs::write(
+            dir.join("original.xlsx"),
+            crate::doc::native_xlsx::create_blank_xlsx_bytes(None).unwrap(),
+        )
+        .unwrap();
+        let readonly = invoke_s0_err(
+            "workbook.export_csv",
+            &crate::action_engine::handles::S0ReadHandle::new(
+                &read_ctx, &ws_id, &dir, &db, "t1", "c15", None,
+            ),
+            &serde_json::json!({ "relPath": "original.xlsx", "sheetId": "1" }),
+        );
+        assert_eq!(readonly.code, "WS_XLSX_READONLY_ORIGINAL");
+
+        let _ = crate::ed::xlsx_session::close_session(&ws_id, "batch2.xlsx");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

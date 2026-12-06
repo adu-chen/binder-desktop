@@ -18,7 +18,7 @@ pub const WORKSPACE_OPERATION_BATCH_TRANSPORT: &str = "本段提及的业务工�
 pub const WORKSPACE_OPERATION_DIRECT_TRANSPORT: &str = "本段提及的业务工具是本轮可直接调用的原生函数；直接传入工具 schema 定义的业务参数，业务权限以 CapabilityGrant 和执行回执为准。";
 
 pub const WORKSPACE_OPERATION_INSTRUCTIONS: &str = r###"【工作区操作边界】
-仅操作 workspace 内文件：内容修改走 DiffCard，文件新建/删除/重命名/移动经 `plan_workspace_operation` 前置确认（确认前不创建文件；调用后等待确认）。修改可直接在当前文档或无头逻辑态上基于 `currentDocument` / `pendingPreviews` 连续叠加，无需用户先手动打开。"###;
+仅操作 workspace 内文件：内容修改走 DiffCard，文件新建/删除/重命名/移动经 `plan_workspace_operation` 前置确认（确认前不创建文件；调用后等待确认）。新建空白 .xlsx/.pptx 二进制文档不经本工具（initialContent 只承载文本，写进表格/演示文稿会得到损坏文件）：先 `discover_actions` 查证，再 `invoke_action` 调 `doc.create_xlsx` / `doc.create_pptx`；工作簿样式、布局、合并、行列与数据操作走 `workbook.*`（如 `workbook.set_layout` / `workbook.set_merge` / `workbook.data_ops`）。修改可直接在当前文档或无头逻辑态上基于 `currentDocument` / `pendingPreviews` 连续叠加，无需用户先手动打开。"###;
 
 pub const DOCUMENT_EDIT_INSTRUCTIONS: &str = r###"【文档修改边界】
 只生成建议（不直接写盘；未收到回执不得宣称已预览、已接受或已保存）。DOCX 使用 `docx_inspect` + `docx_op_catalog` + `docx_edit`（不确定算子参数先查 `docx_op_catalog`）；纯文本/Markdown 使用 `propose_edit`。DiffCard 由用户异步裁决，多步任务应在同一回合内连续完成，不中途停等接受。"###;

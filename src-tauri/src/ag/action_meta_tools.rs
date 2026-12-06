@@ -31,13 +31,13 @@ pub fn discover_actions_definition_json() -> Value {
         "type": "function",
         "function": {
             "name": "discover_actions",
-            "description": "按中英文关键词与领域检索 Binder 统一应用动作注册表（涵盖文档质检/草稿派生/导出/表格/计算/知识库/模板/时间轴、前端视图导览与模型配置/系统能力）。遇到常驻工具未直接覆盖的需求或用户询问软件功能时优先调用本工具查证实时可用动作、参数 Schema、副作用分级与挂载状态。",
+            "description": "按中英文关键词与领域检索 Binder 统一应用动作注册表（涵盖文档质检/草稿派生/导出/表格会话（新建工作簿、样式布局、合并、行列、排序去重）/新建演示文稿/计算/知识库/模板/时间轴、前端视图导览与模型配置/系统能力）。遇到常驻工具未直接覆盖的需求或用户询问软件功能时优先调用本工具查证实时可用动作、参数 Schema、副作用分级与挂载状态。新建 .xlsx/.pptx 二进制文档、工作簿样式与布局编辑必须经本工具查到 doc.create_xlsx / doc.create_pptx / workbook.* 后再 invoke_action 执行。",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "中英文检索关键词，如「导出pdf」「创建草稿」「标尺」「时间轴」「模型配置」「统计计算」「知识库」"
+                        "description": "中英文检索关键词，如「导出pdf」「创建草稿」「新建表格」「合并单元格」「标尺」「时间轴」「模型配置」「统计计算」「知识库」"
                     },
                     "domain": {
                         "type": "string",

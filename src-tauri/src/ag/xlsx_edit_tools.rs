@@ -15,8 +15,10 @@ use crate::ed::xlsx_session::{open_or_get_session, read_range_with_session};
 use crate::ipc::IpcError;
 use std::collections::HashSet;
 
-/// 单批代理工作簿提案最大操作格数预算。
+/// 单批代理工作簿提案最大逻辑操作数预算。
 pub const MAX_AGENT_XLSX_OPS_PER_BATCH: usize = 500;
+/// 单批代理工作簿提案展开后的最大单元格总数上限（含 `apply_style_range` 矩形展开）。
+pub const MAX_AGENT_XLSX_EXPANDED_CELLS_PER_BATCH: usize = 10_000;
 
 fn resolve_workspace_rel(ctx: &AgentReadContext, raw_path: &str) -> Result<String, IpcError> {
     let trimmed = raw_path.trim();
@@ -184,11 +186,33 @@ pub fn exec_propose_workbook_ops(
     let ops_arr = ops_val.as_array().ok_or_else(|| {
         IpcError::new("AG_TOOL_ARG", "operations 必须是 JSON 数组", false, false)
     })?;
+    if ops_arr.is_empty() {
+        return Err(IpcError::new(
+            "AG_TOOL_ARG",
+            "operations 不能为空",
+            false,
+            false,
+        ));
+    }
+    if ops_arr.len() > MAX_AGENT_XLSX_OPS_PER_BATCH {
+        return Err(IpcError::new(
+            "AG_XLSX_BATCH_BUDGET_EXCEEDED",
+            &format!(
+                "单批逻辑操作数 {} 超出上限 {}",
+                ops_arr.len(),
+                MAX_AGENT_XLSX_OPS_PER_BATCH
+            ),
+            false,
+            false,
+        ));
+    }
     let mut patches: Vec<XlsxCellPatch> = Vec::with_capacity(ops_arr.len());
     for item in ops_arr {
-        if item.get("op").and_then(|v| v.as_str()) == Some("apply_style") {
+        let op_name = item.get("op").and_then(|v| v.as_str());
+        if op_name == Some("apply_style") {
             let sheet_id = item
                 .get("sheetId")
+                .or_else(|| item.get("sheet_id"))
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| IpcError::new("AG_TOOL_ARG", "apply_style 缺少 sheetId", false, false))?;
             let row = item
@@ -201,9 +225,13 @@ pub fn exec_propose_workbook_ops(
                 .and_then(|v| v.as_u64())
                 .ok_or_else(|| IpcError::new("AG_TOOL_ARG", "apply_style 缺少 col", false, false))?
                 as u32;
-            let style_patch_val = item.get("stylePatch").cloned().ok_or_else(|| {
-                IpcError::new("AG_TOOL_ARG", "apply_style 缺少 stylePatch", false, false)
-            })?;
+            let style_patch_val = item
+                .get("stylePatch")
+                .or_else(|| item.get("style_patch"))
+                .cloned()
+                .ok_or_else(|| {
+                    IpcError::new("AG_TOOL_ARG", "apply_style 缺少 stylePatch", false, false)
+                })?;
             let style_patch: crate::doc::xlsx_styles::XlsxStylePatch =
                 serde_json::from_value(style_patch_val).map_err(|e| {
                     IpcError::new("AG_TOOL_ARG", &format!("stylePatch 解析失败: {e}"), false, false)
@@ -223,6 +251,107 @@ pub fn exec_propose_workbook_ops(
                 col,
                 action: crate::doc::native_xlsx::XlsxCellPatchOp::SetStyle { style_index: si },
             });
+        } else if op_name == Some("apply_style_range") {
+            let sheet_id = item
+                .get("sheetId")
+                .or_else(|| item.get("sheet_id"))
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| {
+                    IpcError::new("AG_TOOL_ARG", "apply_style_range 缺少 sheetId", false, false)
+                })?;
+            let start_row = item
+                .get("startRow")
+                .or_else(|| item.get("start_row"))
+                .and_then(|v| v.as_u64())
+                .ok_or_else(|| {
+                    IpcError::new("AG_TOOL_ARG", "apply_style_range 缺少 startRow", false, false)
+                })? as u32;
+            let end_row = item
+                .get("endRow")
+                .or_else(|| item.get("end_row"))
+                .and_then(|v| v.as_u64())
+                .ok_or_else(|| {
+                    IpcError::new("AG_TOOL_ARG", "apply_style_range 缺少 endRow", false, false)
+                })? as u32;
+            let start_col = item
+                .get("startCol")
+                .or_else(|| item.get("start_col"))
+                .and_then(|v| v.as_u64())
+                .ok_or_else(|| {
+                    IpcError::new("AG_TOOL_ARG", "apply_style_range 缺少 startCol", false, false)
+                })? as u32;
+            let end_col = item
+                .get("endCol")
+                .or_else(|| item.get("end_col"))
+                .and_then(|v| v.as_u64())
+                .ok_or_else(|| {
+                    IpcError::new("AG_TOOL_ARG", "apply_style_range 缺少 endCol", false, false)
+                })? as u32;
+            let r0 = start_row.min(end_row);
+            let r1 = start_row.max(end_row);
+            let c0 = start_col.min(end_col);
+            let c1 = start_col.max(end_col);
+            if r1 >= crate::doc::native_xlsx::MAX_XLSX_ROWS
+                || c1 >= crate::doc::native_xlsx::MAX_XLSX_COLS
+            {
+                return Err(IpcError::new(
+                    "DOC_XLSX_COORD_OUT_OF_BOUNDS",
+                    &format!("apply_style_range 坐标越界: ({r0}..={r1}, {c0}..={c1})"),
+                    false,
+                    false,
+                ));
+            }
+            let range_cells = ((r1 - r0 + 1) as usize).saturating_mul((c1 - c0 + 1) as usize);
+            if patches.len().saturating_add(range_cells) > MAX_AGENT_XLSX_EXPANDED_CELLS_PER_BATCH
+            {
+                return Err(IpcError::new(
+                    "AG_XLSX_BATCH_BUDGET_EXCEEDED",
+                    &format!(
+                        "展开后单元格总数 {} 超出单批上限 {}",
+                        patches.len().saturating_add(range_cells),
+                        MAX_AGENT_XLSX_EXPANDED_CELLS_PER_BATCH
+                    ),
+                    false,
+                    false,
+                ));
+            }
+            let style_patch_val = item
+                .get("stylePatch")
+                .or_else(|| item.get("style_patch"))
+                .cloned()
+                .ok_or_else(|| {
+                    IpcError::new(
+                        "AG_TOOL_ARG",
+                        "apply_style_range 缺少 stylePatch",
+                        false,
+                        false,
+                    )
+                })?;
+            let style_patch: crate::doc::xlsx_styles::XlsxStylePatch =
+                serde_json::from_value(style_patch_val).map_err(|e| {
+                    IpcError::new("AG_TOOL_ARG", &format!("stylePatch 解析失败: {e}"), false, false)
+                })?;
+            for r in r0..=r1 {
+                for c in c0..=c1 {
+                    let si = crate::ed::xlsx_session::resolve_style_index_for_patch(
+                        ctx.root(),
+                        workspace_id,
+                        &rel,
+                        sheet_id,
+                        r,
+                        c,
+                        &style_patch,
+                    )?;
+                    patches.push(XlsxCellPatch {
+                        sheet_id: sheet_id.to_string(),
+                        row: r,
+                        col: c,
+                        action: crate::doc::native_xlsx::XlsxCellPatchOp::SetStyle {
+                            style_index: si,
+                        },
+                    });
+                }
+            }
         } else {
             let p: XlsxCellPatch = serde_json::from_value(item.clone()).map_err(|e| {
                 IpcError::new("AG_TOOL_ARG", &format!("工作簿操作载荷解析失败: {e}"), false, false)
@@ -230,21 +359,13 @@ pub fn exec_propose_workbook_ops(
             patches.push(p);
         }
     }
-    if patches.is_empty() {
-        return Err(IpcError::new(
-            "AG_TOOL_ARG",
-            "operations 不能为空",
-            false,
-            false,
-        ));
-    }
-    if patches.len() > MAX_AGENT_XLSX_OPS_PER_BATCH {
+    if patches.len() > MAX_AGENT_XLSX_EXPANDED_CELLS_PER_BATCH {
         return Err(IpcError::new(
             "AG_XLSX_BATCH_BUDGET_EXCEEDED",
             &format!(
-                "单批操作数 {} 超出上限 {}",
+                "展开后单元格总数 {} 超出单批上限 {}",
                 patches.len(),
-                MAX_AGENT_XLSX_OPS_PER_BATCH
+                MAX_AGENT_XLSX_EXPANDED_CELLS_PER_BATCH
             ),
             false,
             false,
@@ -505,6 +626,61 @@ mod tests {
             orig_sha
         );
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apply_style_range_expands_rect_over_500_cells_and_persists_bg_color() {
+        let dir = std::env::temp_dir().join(format!("binder_xlsx_range_style_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ws_id = format!("ws-{}", uuid::Uuid::new_v4());
+
+        let blank = create_blank_xlsx_bytes(Some("Canvas")).unwrap();
+        let orig_sha = sha256_hex(&blank);
+        std::fs::write(dir.join("pixel.xlsx"), &blank).unwrap();
+        register_editable_xlsx(&dir, "pixel.xlsx", "new", None, &orig_sha).unwrap();
+
+        let ctx = AgentReadContext::new(&dir, Vec::new()).unwrap();
+        let mut auth = HashSet::new();
+        auth.insert("pixel.xlsx".to_string());
+
+        // 25x25 = 625 cells (> 500), submitted as 1 logical op
+        let resp_json: serde_json::Value = serde_json::from_str(
+            &exec_propose_workbook_ops(
+                &ctx,
+                &ws_id,
+                &auth,
+                &serde_json::json!({
+                    "relPath": "pixel.xlsx",
+                    "summary": "填充 25x25 像素背景色",
+                    "operations": [{
+                        "op": "apply_style_range",
+                        "sheetId": "1",
+                        "startRow": 0,
+                        "endRow": 24,
+                        "startCol": 0,
+                        "endCol": 24,
+                        "stylePatch": { "bgColor": "#FF5500" }
+                    }]
+                }),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(resp_json["status"], "pending_proposal");
+        assert_eq!(resp_json["proposal"]["affectedCount"], 625);
+        let plan_id = resp_json["proposal"]["planId"].as_str().unwrap();
+
+        accept_xlsx_proposal(&dir, &ws_id, plan_id).unwrap();
+        save_session(&dir, &ws_id, "pixel.xlsx", false).unwrap();
+
+        let reloaded = open_or_get_session(&dir, &ws_id, "pixel.xlsx", true, false).unwrap();
+        let (rg, _) = read_range_with_session(&dir, &ws_id, "pixel.xlsx", "1", 0, 24, 0, 24, 1000).unwrap();
+        assert_eq!(rg.cells.len(), 625);
+        let si = rg.cells[0].style_index.unwrap() as usize;
+        assert_eq!(reloaded.overview.styles[si].bg_color.as_deref(), Some("#FF5500"));
+
+        let _ = crate::ed::xlsx_session::close_session(&ws_id, "pixel.xlsx");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
