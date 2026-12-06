@@ -1159,16 +1159,11 @@ pub fn build_runtime_control_message(
     })
 }
 
-/// 计算 `RuntimeControl` 插入位置：紧随静态 `System` 与所有前置 `session_history` 之后、
-/// 位于每轮易变尾区（`IntentHint`/`AgentContextFacts`/`CurrentDocument`/`Reference`/`User`）之首。
+/// 契约四 #1 / M5-A4 · 计算 `RuntimeControl` 插入位置：
+/// 永久固定在索引 `1`（紧随 `[0] SYSTEM` 之后、位于 `session_history` 与所有动态数据块之前），
+/// 保证 `[0] SYSTEM -> [1] AG RUNTIME CONTROL` 跨多轮对话、决策恢复与 L2 压缩永不漂移、零击穿前缀 KV Cache。
 pub fn runtime_control_insert_index(messages: &[serde_json::Value]) -> usize {
-    let mut idx = 1.min(messages.len());
-    while idx < messages.len()
-        && messages[idx]["layer"].as_str() == Some(context::LayerKind::History.as_str())
-    {
-        idx += 1;
-    }
-    idx
+    1.min(messages.len())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1874,8 +1869,8 @@ mod tests {
             .iter()
             .map(|message| message["content"].as_str().unwrap_or(""))
             .collect::<Vec<_>>();
-        // M2 KV-Cache 稳定前缀：append-only 同文档历史紧随 System，保留原生 user/assistant 角色且带 DATA-ONLY 隔离标记；
-        // 当轮易变区（AgentContextFacts → CurrentDocument → Reference → User）置于历史之后，紧邻当前输入压制历史。
+        // 契约四 #1 / M5-A4：插入 RuntimeControl 时固定锚定在 [1]（紧随 [0] System、位于所有历史与动态块之前），
+        // 避免跨轮追加历史或 L2 压缩导致 [0..1] 系统控制前缀失配。
         let history_user_index = contents
             .iter()
             .position(|content| content.contains("DATA-ONLY session_history"))
@@ -1883,10 +1878,7 @@ mod tests {
         assert_eq!(history_user_index, 1);
         assert_eq!(assembled.messages[history_user_index]["role"], "user");
         assert_eq!(assembled.messages[history_user_index + 1]["role"], "assistant");
-        assert_eq!(
-            runtime_control_insert_index(&assembled.messages),
-            history_user_index + 2
-        );
+        assert_eq!(runtime_control_insert_index(&assembled.messages), 1);
         let facts_index = assembled
             .messages
             .iter()

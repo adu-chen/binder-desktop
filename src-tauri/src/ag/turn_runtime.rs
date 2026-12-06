@@ -28,7 +28,7 @@ use super::turn_events::{
 };
 use super::turn_prompt::{prepare_turn_prompt, PreparedTurnPrompt};
 use super::turn_reference::{build_turn_reference_runtime, TurnReferenceRuntime};
-use super::turn_tool_loop::run_turn_tool_loop;
+use super::turn_tool_loop::{run_turn_tool_loop, ResumedLoopRuntimeState};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1806,19 +1806,39 @@ pub(crate) async fn run_agent_turn_with_attachments<R: tauri::Runtime>(
 
     // 初始语义只声明 unresolved。关键词 resolver 已退出生产主链；首个模型文本或 ToolCall 的结构化
     // 控制封套形成 revision=1，并作为后续 PromptPackage 的可见语义投影。
-    let (intent_result, initial_prompt, mut continuation_messages) =
-        match resumed_runtime_checkpoint {
-            Some(checkpoint) => (
-                checkpoint.intent,
-                checkpoint.initial_prompt,
-                checkpoint.continuation_messages,
-            ),
-            None => (
-                ag::context::IntentResultV2::unresolved(),
-                prompt.clone(),
-                Vec::<serde_json::Value>::new(),
-            ),
-        };
+    let (
+        intent_result,
+        initial_prompt,
+        mut continuation_messages,
+        resumed_loop_state,
+        resumed_frozen_base,
+        resumed_tool_manifest_hash,
+    ) = match resumed_runtime_checkpoint {
+        Some(checkpoint) => (
+            checkpoint.intent,
+            checkpoint.initial_prompt,
+            checkpoint.continuation_messages,
+            Some(ResumedLoopRuntimeState {
+                working_plan: checkpoint.working_plan,
+                loaded_skill_ids: checkpoint.loaded_skill_ids,
+                loaded_skill_tokens: checkpoint.loaded_skill_tokens,
+                pinned_anchors: checkpoint.pinned_anchors,
+                completed_edits: checkpoint.completed_edits,
+                observed_tokens_per_kchars: checkpoint.observed_tokens_per_kchars,
+                visual_self_check: checkpoint.visual_self_check,
+            }),
+            checkpoint.frozen_base_messages,
+            checkpoint.tool_manifest_hash,
+        ),
+        None => (
+            ag::context::IntentResultV2::unresolved(),
+            prompt.clone(),
+            Vec::<serde_json::Value>::new(),
+            None,
+            None,
+            None,
+        ),
+    };
     let had_preview_note = preview_continuation_note.is_some();
     if let Some(note) = preview_continuation_note.take() {
         continuation_messages.push(note);
@@ -2009,8 +2029,8 @@ pub(crate) async fn run_agent_turn_with_attachments<R: tauri::Runtime>(
         tools,
         capability_grant,
         capability_factors,
-        prompt_package,
-        budget_measurement,
+        mut prompt_package,
+        mut budget_measurement,
         budget_sources,
         history_selection,
     } = started_turn_or_finish!(prepare_turn_prompt(
@@ -2036,6 +2056,28 @@ pub(crate) async fn run_agent_turn_with_attachments<R: tauri::Runtime>(
         frozen_permission_level,
         explicit_delete_authorized,
     ));
+    // 契约四 #1 / M5-A4：在 `decision_resume`（建档确认等）续跑时，若工具表哈希未变且存在上一段冻结前缀，
+    // 保持 Segment 1 的 `frozen_base_messages` 与工具轨迹原样在前，将新产生的动态文档快照与上下文事实尾追加，
+    // 彻底避免把新 `current_document` 回插到 msg[3] 导致 Segment 1 前缀 KV Cache 击穿腰斩。
+    if decision_resume {
+        if let (Some(prior_base), Some(prior_hash)) =
+            (resumed_frozen_base.as_ref(), resumed_tool_manifest_hash.as_deref())
+        {
+            if prior_hash == prompt_package.tool_manifest_hash.as_str() {
+                if let Some((preserved_msgs, preserved_cont)) =
+                    preserve_prefix_on_decision_resume(prior_base, &messages, &continuation_messages)
+                {
+                    let candidate_budget = ag::context::measure_prompt_budget(&preserved_msgs, &tools);
+                    if candidate_budget.estimated_tokens <= model_capacity.input_tokens() {
+                        messages = preserved_msgs;
+                        continuation_messages = preserved_cont;
+                        budget_measurement = candidate_budget;
+                        prompt_package.estimated_tokens = budget_measurement.estimated_tokens;
+                    }
+                }
+            }
+        }
+    }
     if !attachments.is_empty() {
         let vision_support = ag::vision_tools::resolve_vision_support(&bound_provider, &bound_model);
         let multimodal_content = started_turn_or_finish!(
@@ -2325,9 +2367,70 @@ pub(crate) async fn run_agent_turn_with_attachments<R: tauri::Runtime>(
             reference_envelopes,
             active_snapshot,
             on_context_request.0,
+            resumed_loop_state,
         ),
     )
     .await
+}
+
+/// 契约四 #1 / M5-A4 · `decision_resume` 前缀保活重组：
+/// 保留 Segment 1 字节级相同的 `prior_base` 与 `prior_continuation`，把 Segment 2 新装配出的
+/// 动态上下文（`agent_context_facts`、`current_document`、`edit_resume_context` 及增量控制指令）
+/// 尾追加到末尾，防止把新建文档快照回插进前缀击穿 KV Cache。
+fn preserve_prefix_on_decision_resume(
+    prior_base: &[serde_json::Value],
+    rebuilt_messages: &[serde_json::Value],
+    prior_continuation: &[serde_json::Value],
+) -> Option<(Vec<serde_json::Value>, Vec<serde_json::Value>)> {
+    if prior_base.is_empty() || rebuilt_messages.len() < prior_continuation.len() {
+        return None;
+    }
+    let rebuilt_base_len = rebuilt_messages.len().saturating_sub(prior_continuation.len());
+    let rebuilt_base = &rebuilt_messages[..rebuilt_base_len];
+
+    let mut tail_updates: Vec<serde_json::Value> = Vec::new();
+    let prior_has_edit_instructions = prior_base.iter().any(|m| {
+        m.get("layer").and_then(|v| v.as_str()) == Some("runtime_control")
+            && m.get("content")
+                .and_then(|v| v.as_str())
+                .is_some_and(|c| c.contains("【文档修改边界】"))
+    });
+    for msg in rebuilt_base {
+        let layer = msg.get("layer").and_then(|v| v.as_str()).unwrap_or("");
+        match layer {
+            "agent_context_facts" | "current_document" | "edit_resume_context" => {
+                // 仅当新快照/事实与旧前缀内容不同时尾追加，避免无意义重复。
+                let content = msg.get("content").and_then(|v| v.as_str()).unwrap_or("");
+                let already_same = prior_base.iter().any(|p| {
+                    p.get("layer").and_then(|v| v.as_str()) == Some(layer)
+                        && p.get("content").and_then(|v| v.as_str()) == Some(content)
+                });
+                if !already_same && !content.is_empty() {
+                    tail_updates.push(msg.clone());
+                }
+            }
+            "runtime_control" if !prior_has_edit_instructions => {
+                let content = msg.get("content").and_then(|v| v.as_str()).unwrap_or("");
+                if content.contains("【文档修改边界】") {
+                    tail_updates.push(serde_json::json!({
+                        "role": "user",
+                        "layer": "runtime_control_delta",
+                        "content": format!(
+                            "[RUNTIME CONTROL DELTA]\n{}",
+                            ag::prompts::DOCUMENT_EDIT_INSTRUCTIONS
+                        ),
+                    }));
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut new_continuation = prior_continuation.to_vec();
+    new_continuation.extend(tail_updates);
+    let mut new_messages = Vec::with_capacity(prior_base.len() + new_continuation.len());
+    new_messages.extend_from_slice(prior_base);
+    new_messages.extend(new_continuation.iter().cloned());
+    Some((new_messages, new_continuation))
 }
 
 #[cfg(test)]
@@ -5808,5 +5911,43 @@ mod tests {
             cancelled_compaction_count, 1,
             "R-1: must record context_compaction_cancelled event"
         );
+    }
+
+    // covers: BR-AG-DATA-002
+    #[test]
+    fn preserve_prefix_on_decision_resume_keeps_segment1_prefix_byte_identical_and_appends_new_doc() {
+        let prior_base = vec![
+            serde_json::json!({"role": "system", "layer": "system", "content": "STATIC_L0"}),
+            serde_json::json!({"role": "user", "layer": "runtime_control", "content": "[AG RUNTIME CONTROL] BASE"}),
+            serde_json::json!({"role": "user", "layer": "agent_context_facts", "content": "[DATA-ONLY agent_context_facts]\nrev=1"}),
+            serde_json::json!({"role": "user", "layer": "user", "content": "新建 Q3 汇报.docx"}),
+        ];
+        let prior_cont = vec![
+            serde_json::json!({"role": "assistant", "content": "call plan_workspace_operation"}),
+            serde_json::json!({"role": "user", "content": "[DECISION RECEIPT] confirmed"}),
+        ];
+        let mut rebuilt = vec![
+            serde_json::json!({"role": "system", "layer": "system", "content": "STATIC_L0"}),
+            serde_json::json!({"role": "user", "layer": "runtime_control", "content": "[AG RUNTIME CONTROL] BASE\n【文档修改边界】..."}),
+            serde_json::json!({"role": "user", "layer": "agent_context_facts", "content": "[DATA-ONLY agent_context_facts]\nrev=2"}),
+            serde_json::json!({"role": "user", "layer": "current_document", "content": "[DATA-ONLY current_document]\nQ3 汇报.docx 新建内容"}),
+            serde_json::json!({"role": "user", "layer": "user", "content": "新建 Q3 汇报.docx"}),
+        ];
+        rebuilt.extend(prior_cont.iter().cloned());
+
+        let (preserved_msgs, preserved_cont) =
+            preserve_prefix_on_decision_resume(&prior_base, &rebuilt, &prior_cont)
+                .expect("prefix preservation must succeed");
+        // 前缀 [0..6] 与 Segment 1（prior_base + prior_cont）逐条字节一致，绝不把新建文档回插到 msg[3]
+        assert_eq!(&preserved_msgs[..prior_base.len()], prior_base.as_slice());
+        assert_eq!(
+            &preserved_msgs[prior_base.len()..prior_base.len() + prior_cont.len()],
+            prior_cont.as_slice()
+        );
+        let tail = &preserved_msgs[prior_base.len() + prior_cont.len()..];
+        assert!(tail.iter().any(|m| m["layer"] == "current_document"));
+        assert!(tail.iter().any(|m| m["layer"] == "agent_context_facts"));
+        assert!(tail.iter().any(|m| m["layer"] == "runtime_control_delta"));
+        assert_eq!(preserved_msgs.len(), prior_base.len() + preserved_cont.len());
     }
 }

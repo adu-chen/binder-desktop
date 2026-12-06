@@ -24,6 +24,9 @@ pub struct TokenMeter {
     last_anchored_images: usize,
     last_cache_read_tokens: Option<usize>,
     last_cache_write_tokens: Option<usize>,
+    /// M5-A5 · 本会话实测的纯文本 token 密度（每 1,000 序列化字符对应 token 数），
+    /// 跨 `reset_anchor()` 与跨 `decision_resume` 段保留，避免压缩或建档后回退粗糙盲估。
+    observed_tokens_per_kchars: Option<usize>,
 }
 
 /// 单张多模态图片的保守视觉 Token 预算（对齐 DeepSeek v41 MAX_IMAGE_TOKENS = 1024），
@@ -38,11 +41,55 @@ impl TokenMeter {
         cache_write_tokens: Option<usize>,
         sent_serialized_chars: usize,
     ) {
-        let prev_est = if self.last_anchored_chars > 0 {
-            self.last_prompt_tokens
-        } else {
-            Some(sent_serialized_chars.div_ceil(4))
-        };
+        self.record_provider_usage_with_estimate(
+            prompt_tokens,
+            cache_read_tokens,
+            cache_write_tokens,
+            sent_serialized_chars,
+            None,
+        );
+    }
+
+    /// M5-A5 · 记录真实 Provider 用量并对比发送前真实预测值 `pre_send_estimated_tokens`，
+    /// 同时在线校准会话级真实 token 密度（tokens/1000 chars）。
+    pub fn record_provider_usage_with_estimate(
+        &mut self,
+        prompt_tokens: usize,
+        cache_read_tokens: Option<usize>,
+        cache_write_tokens: Option<usize>,
+        sent_serialized_chars: usize,
+        pre_send_estimated_tokens: Option<usize>,
+    ) {
+        let prev_est = pre_send_estimated_tokens.or_else(|| {
+            if let (Some(base), true) = (self.last_prompt_tokens, self.last_anchored_chars > 0) {
+                if sent_serialized_chars >= self.last_anchored_chars {
+                    let delta = sent_serialized_chars - self.last_anchored_chars;
+                    Some(base.saturating_add((delta.saturating_mul(2)).div_ceil(5)))
+                } else {
+                    let scaled = (base as u128)
+                        .saturating_mul(sent_serialized_chars as u128)
+                        .div_ceil(self.last_anchored_chars as u128);
+                    Some(usize::try_from(scaled).unwrap_or(usize::MAX))
+                }
+            } else if let Some(rate) = self.observed_tokens_per_kchars {
+                let est = (sent_serialized_chars as u128)
+                    .saturating_mul(rate as u128)
+                    .div_ceil(1_000);
+                Some(usize::try_from(est).unwrap_or(usize::MAX))
+            } else {
+                // M5-A5：冷启动未提供预测值时按中英+JSON混合保守密度（~0.38 tok/char）而非粗糙 chars/4。
+                Some((sent_serialized_chars.saturating_mul(38)).div_ceil(100))
+            }
+        });
+        // 仅在纯文本请求（无图片偏置）且字符量具有统计意义时更新会话密度先验。
+        if sent_serialized_chars >= 500 && self.last_anchored_images == 0 && prompt_tokens > 0 {
+            let raw_rate = prompt_tokens.saturating_mul(1_000) / sent_serialized_chars;
+            let clamped = raw_rate.clamp(220, 850);
+            self.observed_tokens_per_kchars = Some(match self.observed_tokens_per_kchars {
+                Some(prev) => (prev + clamped.saturating_mul(2)) / 3,
+                None => clamped,
+            });
+        }
         self.last_prompt_tokens = Some(prompt_tokens);
         self.last_anchored_chars = sent_serialized_chars;
         self.last_anchored_images = 0;
@@ -91,7 +138,17 @@ impl TokenMeter {
         self.last_anchored_images = image_count;
     }
 
-    /// 压缩或大幅重构前缀后清空锚点，下一轮重新锚定。
+    pub fn observed_tokens_per_kchars(&self) -> Option<usize> {
+        self.observed_tokens_per_kchars
+    }
+
+    pub fn seed_observed_tokens_per_kchars(&mut self, rate: Option<usize>) {
+        if let Some(r) = rate {
+            self.observed_tokens_per_kchars = Some(r.clamp(220, 850));
+        }
+    }
+
+    /// 压缩或大幅重构前缀后清空锚点，但保留本会话实测的 `observed_tokens_per_kchars` 密度先验，下一轮重新精准锚定。
     pub fn reset_anchor(&mut self) {
         self.last_prompt_tokens = None;
         self.last_anchored_chars = 0;
@@ -139,12 +196,21 @@ impl TokenMeter {
                 text_est.saturating_add(image_tokens)
             }
             _ => {
-                // 未锚定时：若未出现大量非 ASCII，保持 chars/4 兼容；否则按 ASCII/4 + 非ASCII/2 估算
-                let text_tokens = if non_ascii_chars == 0 {
-                    cur_chars.div_ceil(4)
+                // M5-A5：优先复用本会话实测密度（压缩或跨段恢复后 drift < 10%）；
+                // 真正冷启动时采用校准后的中英+JSON混合系数（ASCII/JSON ≈ chars/3，CJK ≈ non_ascii*0.7），
+                // 消除旧 chars/4 + non_ascii/2 对 DeepSeek/主流 BPE 系统性低估 35%–40% 的漂移。
+                let text_tokens = if let Some(rate) = self.observed_tokens_per_kchars {
+                    let scaled = (cur_chars as u128)
+                        .saturating_mul(rate as u128)
+                        .div_ceil(1_000);
+                    usize::try_from(scaled).unwrap_or(usize::MAX)
+                } else if non_ascii_chars == 0 {
+                    cur_chars.div_ceil(3)
                 } else {
                     let ascii = cur_chars.saturating_sub(non_ascii_chars);
-                    ascii.div_ceil(4).saturating_add(non_ascii_chars.div_ceil(2))
+                    ascii
+                        .div_ceil(3)
+                        .saturating_add((non_ascii_chars.saturating_mul(7)).div_ceil(10))
                 };
                 text_tokens.saturating_add(image_tokens)
             }
@@ -282,5 +348,35 @@ mod tests {
         let est = meter.estimate_tokens(&msgs, &tools);
         // 应按 1024 视觉 token + 少量文本估算，绝不应把 200KB base64 算成 50,000 tokens
         assert!(est >= IMAGE_TOKEN_ESTIMATE && est < IMAGE_TOKEN_ESTIMATE + 100);
+    }
+
+    #[test]
+    fn calibrated_cold_start_and_post_compaction_density_stay_accurate() {
+        let mut meter = TokenMeter::default();
+        // 模拟真实冷启动载荷：约 24,000 ASCII JSON + 8,000 中文字符（总 32,000 chars，实测 DeepSeek ~13,000 tok）
+        let tools = serde_json::json!([{"type":"function","function":{"name":"docx_edit","description":"a".repeat(23_500)}}]);
+        let msgs = vec![
+            serde_json::json!({"role": "system", "content": "中".repeat(4_000)}),
+            serde_json::json!({"role": "user", "content": "文".repeat(4_000)}),
+        ];
+        let cold_est = meter.estimate_tokens(&msgs, &tools);
+        // 校准后应贴近 ~13,600（与真实 13,069 误差 < 10%，不再低估成 8,036）
+        assert!(
+            cold_est >= 11_500 && cold_est <= 15_000,
+            "cold_est={cold_est} should be within ~15% of real 13k BPE tokens"
+        );
+
+        let sent_chars = serialized_chars_len(&msgs, &tools);
+        meter.record_provider_usage_with_estimate(13_069, Some(0), Some(13_069), sent_chars, Some(cold_est));
+        let rate = meter.observed_tokens_per_kchars().expect("density learned");
+        assert!((380..=440).contains(&rate), "unexpected learned density: {rate}");
+
+        // L2 压缩触发 reset_anchor() 后，应保留本会话实测密度，不回退盲估
+        meter.reset_anchor();
+        assert_eq!(meter.last_prompt_tokens(), None);
+        assert_eq!(meter.observed_tokens_per_kchars(), Some(rate));
+        let post_compact_est = meter.estimate_tokens(&msgs, &tools);
+        let err_pct = post_compact_est.abs_diff(13_069) * 100 / 13_069;
+        assert!(err_pct <= 5, "post-compaction est={post_compact_est} drifted {err_pct}%");
     }
 }

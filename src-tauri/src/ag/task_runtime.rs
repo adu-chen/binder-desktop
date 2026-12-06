@@ -915,11 +915,11 @@ mod ag_task_plan_runtime_tests {
             turn_id,
             task_run_id,
             decision_request_id,
-            ag::turn_control::AgentTurnRuntimeCheckpoint {
-                intent: ag::context::IntentResultV2::unresolved(),
-                initial_prompt: "runtime effect test".to_string(),
-                continuation_messages: Vec::new(),
-            },
+            ag::turn_control::AgentTurnRuntimeCheckpoint::minimal(
+                ag::context::IntentResultV2::unresolved(),
+                "runtime effect test".to_string(),
+                Vec::new(),
+            ),
         )
         .unwrap();
         drop(lease);

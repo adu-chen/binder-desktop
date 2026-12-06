@@ -267,16 +267,18 @@ pub struct PinnedAnchorRef {
     pub label: String,
 }
 
-/// M2-WP2.4 · 压缩免疫的宿主权威状态快照（工作计划 + 有效块锚点 + 已加载 Skill ID）。
+/// M2-WP2.4 / M5-A1 · 压缩免疫的宿主权威状态快照（工作计划 + 有效块锚点 + 已加载 Skill ID + 已执行编辑事实账本）。
 #[derive(Debug, Clone, Default)]
 pub struct PinnedRuntimeState {
     pub plan_compact_lines: Option<String>,
     pub verified_anchors: Vec<PinnedAnchorRef>,
     pub loaded_skill_ids: Vec<String>,
+    /// M5-A1 · 宿主确定性记录的已完成编辑摘要（如 `docx_edit`/`propose_edit` 真实回执），防摘要 LLM 遗忘已写入数据。
+    pub completed_edits: Vec<String>,
 }
 
-/// `[PINNED RUNTIME STATE]` 默认字符预算上限（约 400 tokens）。
-pub const PINNED_STATE_DEFAULT_MAX_CHARS: usize = 1_200;
+/// `[PINNED RUNTIME STATE]` 默认字符预算上限（约 550 tokens，覆盖 Plan + Skills + Anchors + Edits）。
+pub const PINNED_STATE_DEFAULT_MAX_CHARS: usize = 1_600;
 
 /// 确定性渲染 `[PINNED RUNTIME STATE — HOST AUTHORITATIVE]` 块；全空时返回 `None`。
 pub fn render_pinned_runtime_state(
@@ -286,6 +288,7 @@ pub fn render_pinned_runtime_state(
     if pinned.plan_compact_lines.is_none()
         && pinned.verified_anchors.is_empty()
         && pinned.loaded_skill_ids.is_empty()
+        && pinned.completed_edits.is_empty()
     {
         return None;
     }
@@ -298,6 +301,18 @@ pub fn render_pinned_runtime_state(
         .filter(|s| !s.is_empty())
     {
         sections.push(plan.to_string());
+    }
+    if !pinned.completed_edits.is_empty() {
+        let mut edit_lines = vec!["completed_edits (host verified, do not redo):".to_string()];
+        for entry in pinned.completed_edits.iter().rev().take(8).rev() {
+            let clipped: String = entry.trim().chars().take(100).collect();
+            if !clipped.is_empty() {
+                edit_lines.push(format!("  - {clipped}"));
+            }
+        }
+        if edit_lines.len() > 1 {
+            sections.push(edit_lines.join("\n"));
+        }
     }
     if !pinned.verified_anchors.is_empty() {
         let mut anchor_lines = vec!["verified_anchors (most recent):".to_string()];
@@ -381,12 +396,14 @@ pub fn apply_compaction_summary_with_pinned(
     if let Some(sys) = system_prompt {
         frozen_base.push(sys);
     }
+    // 契约四 #1 / M5-A1：永久固定 [0] SYSTEM -> [1..k] AG RUNTIME CONTROL 在前缀最前，
+    // 严禁把动态 COMPACTION CHECKPOINT 插在系统控制块之前击穿前缀 KV Cache。
+    frozen_base.extend(runtime_controls);
     frozen_base.push(serde_json::json!({
         "role": "user",
         "layer": "compaction_checkpoint",
         "content": checkpoint_body,
     }));
-    frozen_base.extend(runtime_controls);
     let preserved_tail_count = preserved_tail.len();
     *continuation = preserved_tail;
     if super::dev_log::track_a_enabled() {
@@ -640,9 +657,9 @@ mod tests {
         );
         assert_eq!(base.len(), 3);
         assert_eq!(base[0]["layer"], "system");
-        assert_eq!(base[1]["layer"], "compaction_checkpoint");
-        assert_eq!(base[2]["layer"], "runtime_control");
-        assert!(base[2]["content"].as_str().unwrap().contains("CAPABILITY_GRANT"));
+        assert_eq!(base[1]["layer"], "runtime_control");
+        assert!(base[1]["content"].as_str().unwrap().contains("CAPABILITY_GRANT"));
+        assert_eq!(base[2]["layer"], "compaction_checkpoint");
     }
 
     // covers: BR-AG-DATA-002
@@ -670,6 +687,9 @@ mod tests {
                 "sop/project-build".to_string(),
                 "domain/data-analysis-report".to_string(),
             ],
+            completed_edits: vec![
+                "Q3业务复盘.docx: docx_edit(15 ops) 核心业绩表与三项亮点已暂存".to_string(),
+            ],
         };
         apply_compaction_summary_with_pinned(
             &mut base,
@@ -678,13 +698,17 @@ mod tests {
             "6段式摘要内容",
             Some(&pinned),
         );
-        let cp = base[1]["content"].as_str().unwrap();
+        assert_eq!(base[0]["layer"], "system");
+        assert_eq!(base[1]["layer"], "runtime_control");
+        assert_eq!(base[2]["layer"], "compaction_checkpoint");
+        let cp = base[2]["content"].as_str().unwrap();
         assert!(cp.contains("[PINNED RUNTIME STATE — HOST AUTHORITATIVE]"));
         assert!(cp.contains("总预算：78.50 万元"));
         assert!(cp.contains("blk_sec_14"));
         assert!(cp.contains("v=5"));
         assert!(cp.contains("abcdef123456"));
         assert!(cp.contains("sop/project-build, domain/data-analysis-report"));
-        assert_eq!(base[2]["layer"], "runtime_control");
+        assert!(cp.contains("completed_edits (host verified, do not redo):"));
+        assert!(cp.contains("核心业绩表与三项亮点已暂存"));
     }
 }

@@ -349,7 +349,32 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     Some(Err(err))
                 } else {
                     let res = if c.name == "docx_op_catalog" {
-                        ag::docx_ude_tools::exec_docx_op_catalog(params)
+                        let query_key = ag::docx_ude_tools::canonical_docx_catalog_query_key(params);
+                        if !self.st.queried_docx_catalog_keys.insert(query_key) {
+                            Ok(serde_json::json!({
+                                "deduplicated": true,
+                                "note": "本回合已查询过相同的 docx_op_catalog 域/关键词，请直接参考前文回执中的算子规格执行 docx_edit，不要重复盲查消耗上下文。"
+                            })
+                            .to_string())
+                        } else {
+                            self.st.docx_catalog_call_count += 1;
+                            match ag::docx_ude_tools::exec_docx_op_catalog(params) {
+                                Ok(raw) if self.st.docx_catalog_call_count >= 3 => {
+                                    if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(&raw) {
+                                        if let Some(obj) = parsed.as_object_mut() {
+                                            obj.insert(
+                                                "catalogBudgetHint".to_string(),
+                                                serde_json::json!("本回合已累计查询 3 次 docx_op_catalog，请基于已获取规格直接执行 docx_edit，避免继续查询目录。"),
+                                            );
+                                        }
+                                        Ok(parsed.to_string())
+                                    } else {
+                                        Ok(raw)
+                                    }
+                                }
+                                other => other,
+                            }
+                        }
                     } else {
                         ag::docx_ude_tools::exec_docx_inspect(
                             &self.ctx.app,
@@ -872,40 +897,208 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 }
             }
         }
-        // M2-WP2.4：同时将写工具回执里的 next_anchor_block_id 钉入压缩免疫锚点列表，防止长文分批续写失忆。
-        if success && matches!(c.name.as_str(), "propose_edit" | "docx_edit") {
+        // M2-WP2.4 / M5-A1：将全格式读/写工具（propose_edit/docx_inspect/docx_edit/html_edit/propose_workbook_ops）
+        // 的锚点与已完成编辑事实钉入压缩免疫列表，杜绝 DOCX 链路 pinned_anchors=0 与摘要遗忘已写入数据。
+        if success
+            && matches!(
+                c.name.as_str(),
+                "propose_edit" | "docx_inspect" | "docx_edit" | "html_edit" | "propose_workbook_ops"
+            )
+        {
             if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&result) {
                 let rel_path = parsed
                     .get("rel_path")
                     .or_else(|| parsed.get("relPath"))
+                    .or_else(|| params.get("relPath"))
+                    .or_else(|| params.get("path"))
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or("");
-                let anchor_id = parsed
-                    .get("next_anchor_block_id")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("");
-                if !rel_path.is_empty() && !anchor_id.is_empty() {
-                    let ver = self
-                        .st
-                        .active_snapshot
-                        .as_ref()
-                        .filter(|s| s.rel_path == rel_path)
-                        .and_then(|s| s.session_version)
-                        .unwrap_or(0);
-                    self.st
-                        .pinned_anchors
-                        .retain(|x| !(x.rel_path == rel_path && x.block_id == anchor_id));
-                    self.st.pinned_anchors.push(ag::compaction::PinnedAnchorRef {
-                        rel_path: rel_path.to_string(),
-                        block_id: anchor_id.to_string(),
-                        fingerprint: "post_proposal".to_string(),
-                        session_version: ver,
-                        label: "next_anchor_block_id".to_string(),
-                    });
-                    if self.st.pinned_anchors.len() > 12 {
-                        let drop_n = self.st.pinned_anchors.len() - 12;
-                        self.st.pinned_anchors.drain(0..drop_n);
+                let push_anchor =
+                    |anchors: &mut Vec<ag::compaction::PinnedAnchorRef>,
+                     path: &str,
+                     block_id: &str,
+                     fp: &str,
+                     ver: u64,
+                     label: &str| {
+                        if path.is_empty() || block_id.is_empty() {
+                            return;
+                        }
+                        anchors.retain(|x| !(x.rel_path == path && x.block_id == block_id));
+                        anchors.push(ag::compaction::PinnedAnchorRef {
+                            rel_path: path.to_string(),
+                            block_id: block_id.to_string(),
+                            fingerprint: fp.to_string(),
+                            session_version: ver,
+                            label: label.to_string(),
+                        });
+                        if anchors.len() > 12 {
+                            let drop_n = anchors.len() - 12;
+                            anchors.drain(0..drop_n);
+                        }
+                    };
+                match c.name.as_str() {
+                    "docx_inspect" => {
+                        let rev = parsed
+                            .get("docRevision")
+                            .or_else(|| parsed.pointer("/meta/docRevision"))
+                            .and_then(serde_json::Value::as_u64)
+                            .unwrap_or(0);
+                        let hash = parsed
+                            .get("contentHash")
+                            .or_else(|| parsed.pointer("/meta/contentHash"))
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("ude_inspect");
+                        if let Some(items) = parsed
+                            .get("outline")
+                            .or_else(|| parsed.get("blocks"))
+                            .and_then(serde_json::Value::as_array)
+                        {
+                            for item in items.iter().take(4) {
+                                let bid = item
+                                    .get("blockId")
+                                    .or_else(|| item.get("id"))
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or("");
+                                let lbl = item
+                                    .get("text")
+                                    .or_else(|| item.get("preview"))
+                                    .or_else(|| item.get("type"))
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or("docx_block");
+                                push_anchor(&mut self.st.pinned_anchors, rel_path, bid, hash, rev, lbl);
+                            }
+                        } else if !rel_path.is_empty() {
+                            push_anchor(
+                                &mut self.st.pinned_anchors,
+                                rel_path,
+                                "doc_root",
+                                hash,
+                                rev,
+                                "docx_inspect",
+                            );
+                        }
                     }
+                    "docx_edit" => {
+                        let is_dry_run = params
+                            .get("dryRun")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false);
+                        let rev = parsed
+                            .pointer("/staged/nextRevision")
+                            .and_then(serde_json::Value::as_u64)
+                            .unwrap_or(0);
+                        let hash = parsed
+                            .pointer("/staged/postEditContentHash")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("ude_staged");
+                        let mut edit_labels = Vec::new();
+                        if let Some(highlights) = parsed
+                            .pointer("/staged/highlights")
+                            .and_then(serde_json::Value::as_array)
+                        {
+                            for h in highlights.iter().take(4) {
+                                let bid = h
+                                    .get("blockId")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or("");
+                                let op = h
+                                    .get("op")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or("edit");
+                                let after: String = h
+                                    .get("afterText")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or("")
+                                    .chars()
+                                    .take(24)
+                                    .collect();
+                                let lbl = if after.is_empty() {
+                                    op.to_string()
+                                } else {
+                                    format!("{op}:{after}")
+                                };
+                                push_anchor(&mut self.st.pinned_anchors, rel_path, bid, hash, rev, &lbl);
+                                edit_labels.push(lbl);
+                            }
+                        } else if let Some(ids) = parsed
+                            .pointer("/staged/affectedBlockIds")
+                            .and_then(serde_json::Value::as_array)
+                        {
+                            for bid in ids.iter().take(4).filter_map(serde_json::Value::as_str) {
+                                push_anchor(
+                                    &mut self.st.pinned_anchors,
+                                    rel_path,
+                                    bid,
+                                    hash,
+                                    rev,
+                                    "docx_edit",
+                                );
+                            }
+                        }
+                        if !is_dry_run && !rel_path.is_empty() {
+                            let op_count = params
+                                .get("operations")
+                                .and_then(serde_json::Value::as_array)
+                                .map(|a| a.len())
+                                .unwrap_or(0);
+                            let summary = if edit_labels.is_empty() {
+                                format!("{rel_path}: docx_edit({op_count} ops, rev={rev})")
+                            } else {
+                                format!(
+                                    "{rel_path}: docx_edit({op_count} ops, rev={rev}) [{}]",
+                                    edit_labels.join("; ")
+                                )
+                            };
+                            self.st.completed_edits.push(summary);
+                            if self.st.completed_edits.len() > 12 {
+                                self.st.completed_edits.remove(0);
+                            }
+                        }
+                    }
+                    "propose_edit" => {
+                        let anchor_id = parsed
+                            .get("next_anchor_block_id")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("");
+                        let ver = self
+                            .st
+                            .active_snapshot
+                            .as_ref()
+                            .filter(|s| s.rel_path == rel_path)
+                            .and_then(|s| s.session_version)
+                            .unwrap_or(0);
+                        push_anchor(
+                            &mut self.st.pinned_anchors,
+                            rel_path,
+                            anchor_id,
+                            "post_proposal",
+                            ver,
+                            "next_anchor_block_id",
+                        );
+                        if !rel_path.is_empty() {
+                            let op = params
+                                .get("operation")
+                                .and_then(serde_json::Value::as_str)
+                                .unwrap_or("edit");
+                            self.st
+                                .completed_edits
+                                .push(format!("{rel_path}: propose_edit({op})"));
+                            if self.st.completed_edits.len() > 12 {
+                                self.st.completed_edits.remove(0);
+                            }
+                        }
+                    }
+                    "html_edit" | "propose_workbook_ops" => {
+                        if !rel_path.is_empty() {
+                            self.st
+                                .completed_edits
+                                .push(format!("{rel_path}: {} staged", c.name));
+                            if self.st.completed_edits.len() > 12 {
+                                self.st.completed_edits.remove(0);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -1265,6 +1458,46 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 }
                 if let Some(last_cont) = self.st.continuation_messages.last_mut() {
                     patch_invalidated(last_cont);
+                }
+            }
+            // M5-A6：若本回合已建立工作计划且仍有未完成步骤，在写工具回执轻量附带进度提醒，
+            // 引导模型在下一工具批次并发调用 `update_plan` 推进状态（零额外轮次成本）。
+            if let Some(plan) = self.st.working_plan.as_ref() {
+                let done = plan.done_count();
+                let total = plan.steps.len();
+                if done < total {
+                    let progress_hint = format!(
+                        "{done}/{total} done（阶段完成后可在下一工具批次并发调用 update_plan 推进状态）"
+                    );
+                    let patch_plan_hint = |msg: &mut serde_json::Value| {
+                        if msg.get("role").and_then(|v| v.as_str()) != Some("tool")
+                            || msg.get("tool_call_id").and_then(|v| v.as_str()) != Some(c.id.as_str())
+                        {
+                            return;
+                        }
+                        let Some(content_str) = msg.get("content").and_then(|v| v.as_str()) else {
+                            return;
+                        };
+                        let Ok(mut wrapper) = serde_json::from_str::<serde_json::Value>(content_str) else {
+                            return;
+                        };
+                        if let Some(obj) = wrapper.as_object_mut() {
+                            if let Some(res_obj) = obj.get_mut("result").and_then(|v| v.as_object_mut()) {
+                                res_obj.insert("activePlanProgress".to_string(), serde_json::json!(progress_hint));
+                            } else {
+                                obj.insert("activePlanProgress".to_string(), serde_json::json!(progress_hint));
+                            }
+                            if let Ok(serialized) = serde_json::to_string(&wrapper) {
+                                msg["content"] = serde_json::Value::String(serialized);
+                            }
+                        }
+                    };
+                    if let Some(last_msg) = self.st.messages.last_mut() {
+                        patch_plan_hint(last_msg);
+                    }
+                    if let Some(last_cont) = self.st.continuation_messages.last_mut() {
+                        patch_plan_hint(last_cont);
+                    }
                 }
             }
         }

@@ -62,17 +62,22 @@ pub fn docx_op_catalog_definition_json() -> Value {
         "type": "function",
         "function": {
             "name": "docx_op_catalog",
-            "description": "按需查询编辑器当前声明的 DOCX 引擎能力目录与算子参数规格（支持按 domain 查看域规格，或传 query 关键词检索任意专业对象、图形谱表、公式图表或版式能力）。严禁未经查询假设某类对象不支持。",
+            "description": "按需查 DOCX UDE 算子规格（支持 domain 单域、domains[] 批量多域或 query 关键词）；单回合勿重复查同一域。",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "domain": {
                         "type": "string",
-                        "description": "查询指定域的算子规格（如 all/span/block/table/object/protected/section/headerFooter/style/numbering/note/review/chrome/meta 或动态注册的扩展域）；省略且无 query 时默认 all 返回全域摘要索引"
+                        "description": "单域（all/span/block/table/object/section/headerFooter/style/note/review/chrome）"
+                    },
+                    "domains": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "批量查多域（如 [\"block\",\"table\",\"headerFooter\",\"object\"]），一次拿齐"
                     },
                     "query": {
                         "type": "string",
-                        "description": "可选语义关键词检索（中文或英文，如具体对象名、图形/谱表类型或排版属性），精准返回匹配域与算子示例"
+                        "description": "中英文关键词检索，精准返回匹配算子与示例"
                     }
                 }
             }
@@ -200,6 +205,97 @@ fn domain_matches_query(domain_key: &str, entry: &Value, q_lower: &str) -> bool 
     false
 }
 
+/// M5-A3 · 对 `docx_op_catalog` 命中 `query` 的域结果做精准裁剪，
+/// 只保留匹配算子与相关示例，避免因查一个关键词把无关的 4 份长 visualExamples 整块灌入上下文。
+fn compact_catalog_domain_for_query(domain_key: &str, entry: &Value, q_lower: &str) -> Value {
+    let Some(obj) = entry.as_object() else {
+        return entry.clone();
+    };
+    let domain_direct = domain_key.to_lowercase().contains(q_lower);
+    let mut out = serde_json::Map::new();
+    if let Some(summary) = obj.get("summary") {
+        out.insert("summary".to_string(), summary.clone());
+    }
+    if let Some(sel) = obj.get("selectorSchema") {
+        out.insert("selectorSchema".to_string(), sel.clone());
+    }
+    if let Some(pe) = obj.get("patchExample") {
+        out.insert("patchExample".to_string(), pe.clone());
+    }
+    if let Some(ops) = obj.get("ops").and_then(Value::as_array) {
+        let matched_ops: Vec<Value> = ops
+            .iter()
+            .filter(|op_entry| {
+                let op_name = op_entry.get("op").and_then(Value::as_str).unwrap_or("");
+                let note = op_entry.get("note").and_then(Value::as_str).unwrap_or("");
+                op_name.to_lowercase().contains(q_lower) || note.to_lowercase().contains(q_lower)
+            })
+            .cloned()
+            .collect();
+        if !matched_ops.is_empty() && !domain_direct {
+            out.insert("ops".to_string(), Value::Array(matched_ops));
+        } else {
+            out.insert("ops".to_string(), Value::Array(ops.clone()));
+        }
+    }
+    for ex_key in ["specExamples", "visualExamples"] {
+        if let Some(ex_map) = obj.get(ex_key).and_then(Value::as_object) {
+            let filtered: serde_json::Map<String, Value> = ex_map
+                .iter()
+                .filter(|(k, v)| {
+                    domain_direct
+                        || k.to_lowercase().contains(q_lower)
+                        || v.to_string().to_lowercase().contains(q_lower)
+                })
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            if !filtered.is_empty() {
+                out.insert(ex_key.to_string(), Value::Object(filtered));
+            }
+        }
+    }
+    if let Some(nt) = obj.get("supportedNodeTypes") {
+        out.insert("supportedNodeTypes".to_string(), nt.clone());
+    }
+    if let Some(vk) = obj.get("supportedVisualKinds") {
+        out.insert("supportedVisualKinds".to_string(), vk.clone());
+    }
+    Value::Object(out)
+}
+
+/// M5-A3 · 计算 `docx_op_catalog` 参数的规范去重键（供同回合防止重复盲查膨胀上下文）。
+pub fn canonical_docx_catalog_query_key(args: &Value) -> String {
+    let mut domains: Vec<String> = Vec::new();
+    if let Some(arr) = args.get("domains").and_then(Value::as_array) {
+        for item in arr {
+            if let Some(s) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                domains.push(s.to_ascii_lowercase());
+            }
+        }
+    }
+    if let Some(d) = args
+        .get("domain")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        domains.push(d.to_ascii_lowercase());
+    }
+    domains.sort();
+    domains.dedup();
+    let query = args
+        .get("query")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("")
+        .to_lowercase();
+    if domains.is_empty() && query.is_empty() {
+        "domain=all".to_string()
+    } else {
+        format!("domains={}|query={query}", domains.join(","))
+    }
+}
+
 /**
  * @GOV
  * codes:    BR-AG-DATA-018-QUERY-AG-AG-TOOL-310
@@ -208,7 +304,7 @@ fn domain_matches_query(domain_key: &str, entry: &Value, q_lower: &str) -> bool 
  * rules:    BR-AG-DATA-018
  * boundary: in=DocxOpCatalogDomainQuery | out=VersionedUdeOpCatalogJson | does_not=mutate_document_or_call_network
  */
-/// 执行 `docx_op_catalog`：毫秒级查询编辑器同源注册的能力目录（支持按 domain 或 query 关键词按需检索）。
+/// 执行 `docx_op_catalog`：毫秒级查询编辑器同源注册的能力目录（支持 `domain`、`domains[]` 批量域或 `query` 精准检索）。
 pub fn exec_docx_op_catalog(args: &Value) -> Result<String, IpcError> {
     let manifest = current_catalog_manifest();
     let version = manifest
@@ -231,18 +327,37 @@ pub fn exec_docx_op_catalog(args: &Value) -> Result<String, IpcError> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty());
+    let batch_domains: Vec<String> = args
+        .get("domains")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            let mut list: Vec<String> = arr
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .collect();
+            list.sort();
+            list.dedup();
+            list
+        })
+        .unwrap_or_default();
 
     let payload = if let Some(q) = query {
         let q_lower = q.to_lowercase();
         let mut matches = serde_json::Map::new();
         for (k, v) in catalog {
+            if !batch_domains.is_empty() && !batch_domains.iter().any(|d| d == "all" || d == k) {
+                continue;
+            }
             if let Some(dom) = explicit_domain {
                 if dom != "all" && dom != k {
                     continue;
                 }
             }
             if domain_matches_query(k, v, &q_lower) {
-                matches.insert(k.clone(), v.clone());
+                matches.insert(k.clone(), compact_catalog_domain_for_query(k, v, &q_lower));
             }
         }
         let all_summaries: serde_json::Map<String, Value> = catalog
@@ -255,6 +370,33 @@ pub fn exec_docx_op_catalog(args: &Value) -> Result<String, IpcError> {
             "matchedCount": matches.len(),
             "matches": matches,
             "allDomainsOverview": if matches.is_empty() { Value::Object(all_summaries) } else { Value::Null },
+        })
+    } else if !batch_domains.is_empty() && !(batch_domains.len() == 1 && batch_domains[0] == "all") {
+        let mut resolved = serde_json::Map::new();
+        let mut unknown = Vec::new();
+        for dom in &batch_domains {
+            if dom == "all" {
+                continue;
+            }
+            if let Some(entry) = catalog.get(dom) {
+                resolved.insert(dom.clone(), entry.clone());
+            } else {
+                unknown.push(dom.clone());
+            }
+        }
+        if resolved.is_empty() {
+            let available: Vec<&str> = catalog.keys().map(String::as_str).collect();
+            return Err(IpcError::new(
+                "AG_UDE_CATALOG_DOMAIN_UNKNOWN",
+                &format!("未知 UDE 算子域 {:?}，可选域: {}", unknown, available.join(", ")),
+                false,
+                false,
+            ));
+        }
+        json!({
+            "version": version,
+            "domains": resolved,
+            "unknownDomains": unknown,
         })
     } else {
         let domain = explicit_domain.unwrap_or("all");
@@ -527,6 +669,21 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
                     .cloned()
                     .or_else(|| args.get("operations").cloned())
                     .unwrap_or_else(|| json!([]));
+                let op_count = effective_ops
+                    .as_array()
+                    .map(|a| a.len())
+                    .unwrap_or(0)
+                    .max(highlights.len())
+                    .max(1);
+                let (semantic_location_label, semantic_style_summary) =
+                    build_ude_semantic_labels(&effective_ops, &affected_domains, op_count);
+                let normalized_after_text = if after_text.is_empty() || after_text == before_text {
+                    semantic_style_summary
+                        .clone()
+                        .unwrap_or_else(|| after_text.clone())
+                } else {
+                    after_text.clone()
+                };
                 let ude_batch_payload = json!({
                     "operations": effective_ops,
                     "expectedRevision": staged.get("prevRevision").cloned().unwrap_or(Value::Null),
@@ -542,8 +699,8 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
                         "patchKind": "ude_batch",
                         "blockId": primary_block_id,
                         "beforeText": before_text,
-                        "afterText": after_text,
-                        "locationLabel": format!("UDE 复合修改（{} 项操作）", highlights.len().max(1)),
+                        "afterText": normalized_after_text,
+                        "locationLabel": semantic_location_label,
                         "draftMode": draft_mode,
                         "snapshotSource": snapshot_source,
                         "baseSessionVersion": base_session_version,
@@ -557,7 +714,7 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
                         doc_type: "docx".to_string(),
                         rel_path: effective_rel_path.clone(),
                     },
-                    after_content: after_text.into_bytes(),
+                    after_content: normalized_after_text.into_bytes(),
                     before_snapshot: Some(before_text),
                     style_ops: Some(persisted_ops.to_string()),
                 };
@@ -615,9 +772,21 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
         }
     }
 
-    let host_diagnostics = extract_docx_host_diagnostics(&effective_rel_path, &staged);
+    let host_diagnostics =
+        extract_docx_host_diagnostics_with_ops(&effective_rel_path, args.get("operations"), &staged);
     super::turn_proposal_projection::emit_host_diagnostics_telemetry("docx_edit", &host_diagnostics);
-    let diag_hint = super::turn_proposal_projection::host_diagnostics_error_hint(&host_diagnostics);
+    let diag_hint = super::turn_proposal_projection::host_diagnostics_error_hint(&host_diagnostics)
+        .or_else(|| {
+            let unverified_count = host_diagnostics
+                .iter()
+                .filter(|d| matches!(d.code.as_str(), "DOCX_FIELD_REJECTED" | "DOCX_EDIT_UNVERIFIED_FIELD"))
+                .count();
+            (unverified_count > 0).then(|| {
+                format!(
+                    "检测到 {unverified_count} 处字段未生效/被拒警告（见 hostDiagnostics[]），严禁直接宣称已修复，请先核查或修正后再汇报。"
+                )
+            })
+        });
     let mut receipt = json!({
         "ok": true,
         "diff_id": created_diff_id,
@@ -634,18 +803,156 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
         .map_err(|e| IpcError::new("AG_UDE_SERIALIZE_FAILED", &format!("{e}"), false, false))
 }
 
-/// M2-WP2.3 · 将 DOCX UDE 试算返回的 lint / diagnostics 规范映射为统一 `hostDiagnostics[]`。
+/// DIFF-P1-14（契约三 §2）：根据 `ude_batch` 操作清单与受影响非内容域生成语义化 `locationLabel`
+/// 与纯样式/版式修改摘要，避免纯样式与页眉页脚变更在 `DiffCard` / `DiffAwareness` 中出现 `before === after`。
+pub(crate) fn build_ude_semantic_labels(
+    effective_ops: &Value,
+    affected_domains: &Value,
+    op_count: usize,
+) -> (String, Option<String>) {
+    let mut has_text = false;
+    let mut format_count = 0usize;
+    let mut header_footer_count = 0usize;
+    let mut layout_count = 0usize;
+    let mut style_sheet_count = 0usize;
+    let mut table_count = 0usize;
+    let mut review_count = 0usize;
+    let mut other_count = 0usize;
+
+    if let Some(ops) = effective_ops.as_array() {
+        for op_val in ops {
+            let op = op_val.get("op").and_then(Value::as_str).unwrap_or("");
+            match op {
+                "span.replace" | "span.insert" | "span.delete" | "span.split_block"
+                | "block.replace" | "block.insert" | "block.delete" | "block.merge" => {
+                    has_text = true;
+                }
+                "span.format" | "span.annotate" | "block.format" | "block.convert"
+                | "block.move" => {
+                    format_count += 1;
+                }
+                "headerFooter.set" | "headerFooter.mutate" => {
+                    header_footer_count += 1;
+                }
+                "section.update" | "section.insert" | "section.delete" | "watermark.set"
+                | "watermark.clear" | "toc.refresh" => {
+                    layout_count += 1;
+                }
+                "style.upsert" | "style.delete" | "theme.update" | "numbering.upsert"
+                | "numbering.delete" => {
+                    style_sheet_count += 1;
+                }
+                s if s.starts_with("table.") => {
+                    table_count += 1;
+                }
+                s if s.starts_with("note.")
+                    || s.starts_with("bookmark.")
+                    || s.starts_with("comment.")
+                    || s == "revision.decide" =>
+                {
+                    review_count += 1;
+                }
+                _ => {
+                    other_count += 1;
+                }
+            }
+        }
+    }
+
+    let mut parts: Vec<String> = Vec::new();
+    let mut short_tags: Vec<&str> = Vec::new();
+    if format_count > 0 {
+        parts.push(format!("样式排版 ×{format_count}"));
+        short_tags.push("样式");
+    }
+    if header_footer_count > 0 {
+        parts.push(format!("页眉页脚 ×{header_footer_count}"));
+        short_tags.push("页眉页脚");
+    }
+    if layout_count > 0 {
+        parts.push(format!("页面版式 ×{layout_count}"));
+        short_tags.push("页面版式");
+    }
+    if style_sheet_count > 0 {
+        parts.push(format!("样式主题 ×{style_sheet_count}"));
+        short_tags.push("样式主题");
+    }
+    if table_count > 0 {
+        parts.push(format!("表格 ×{table_count}"));
+        short_tags.push("表格");
+    }
+    if review_count > 0 {
+        parts.push(format!("批注修订 ×{review_count}"));
+        short_tags.push("批注修订");
+    }
+    if parts.is_empty() {
+        if let Some(domains) = affected_domains.as_array() {
+            for d in domains {
+                if let Some(name) = d.as_str() {
+                    if name != "body" && !name.is_empty() {
+                        parts.push(name.to_string());
+                    }
+                }
+            }
+        }
+    }
+    if other_count > 0 && parts.is_empty() {
+        parts.push(format!("结构操作 ×{other_count}"));
+    }
+
+    let location_label = if !has_text && !short_tags.is_empty() {
+        let joined = short_tags.iter().take(2).copied().collect::<Vec<_>>().join("与");
+        format!("{joined}修改（{op_count} 项操作）")
+    } else if has_text && !short_tags.is_empty() {
+        format!("正文与{}修改（{op_count} 项操作）", short_tags[0])
+    } else {
+        format!("UDE 复合修改（{op_count} 项操作）")
+    };
+
+    let style_summary = if !parts.is_empty() {
+        let prefix = if has_text { "复合修改" } else { "样式与版式修改" };
+        Some(format!("{prefix}（{op_count} 项）：{}", parts.join(" · ")))
+    } else {
+        None
+    };
+    (location_label, style_summary)
+}
+
+/// M2-WP2.3 / M5-A2（契约一 #2）· 合并透传前端 `hostDiagnostics` / `lint` / `warnings` / `rejectedFields`，
+/// 并交叉校验 `object.update` 文本字段与 `highlights[].afterText`，严禁静默吞掉未生效修改。
+#[cfg(test)]
 pub(crate) fn extract_docx_host_diagnostics(
     rel_path: &str,
     staged: &Value,
 ) -> Vec<super::turn_proposal_projection::HostDiagnosticV1> {
+    extract_docx_host_diagnostics_with_ops(rel_path, None, staged)
+}
+
+pub(crate) fn extract_docx_host_diagnostics_with_ops(
+    rel_path: &str,
+    operations: Option<&Value>,
+    staged: &Value,
+) -> Vec<super::turn_proposal_projection::HostDiagnosticV1> {
     use super::turn_proposal_projection::HostDiagnosticV1;
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::<(String, String, String)>::new();
+    let mut push_dedup = |diag: HostDiagnosticV1| {
+        let key = (
+            diag.code.clone(),
+            diag.location.clone().unwrap_or_default(),
+            diag.message.clone(),
+        );
+        if seen.insert(key) {
+            out.push(diag);
+        }
+    };
     let candidate_arrays = [
+        staged.get("hostDiagnostics"),
         staged.pointer("/lint/issues"),
         staged.pointer("/linterReport/issues"),
         staged.get("lintIssues"),
         staged.get("diagnostics"),
+        staged.get("warnings"),
         staged.get("lint"),
     ];
     for maybe_arr in candidate_arrays {
@@ -682,16 +989,23 @@ pub(crate) fn extract_docx_host_diagnostics(
                 .to_string();
             let location = item
                 .get("location")
+                .or_else(|| item.get("targetId"))
                 .or_else(|| item.get("blockId"))
                 .or_else(|| item.get("block_id"))
                 .and_then(Value::as_str)
-                .map(|loc| format!("{rel_path}#{loc}"))
+                .map(|loc| {
+                    if loc.starts_with(rel_path) {
+                        loc.to_string()
+                    } else {
+                        format!("{rel_path}#{loc}")
+                    }
+                })
                 .or_else(|| Some(rel_path.to_string()));
             let auto_fixable = item
                 .get("autoFixable")
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
-            out.push(HostDiagnosticV1 {
+            push_dedup(HostDiagnosticV1 {
                 code,
                 severity,
                 location,
@@ -699,8 +1013,78 @@ pub(crate) fn extract_docx_host_diagnostics(
                 auto_fixable,
             });
         }
-        if !out.is_empty() {
-            break;
+    }
+    // 契约一 #2：若 DOC/ED 侧显式返回 rejectedFields / unappliedFields，升级为结构化诊断。
+    for key in ["rejectedFields", "unappliedFields"] {
+        if let Some(arr) = staged.get(key).and_then(Value::as_array) {
+            if !arr.is_empty() {
+                let fields: Vec<String> = arr
+                    .iter()
+                    .filter_map(|v| v.as_str().map(ToOwned::to_owned).or_else(|| Some(v.to_string())))
+                    .collect();
+                push_dedup(HostDiagnosticV1 {
+                    code: "DOCX_FIELD_REJECTED".to_string(),
+                    severity: "warning",
+                    location: Some(rel_path.to_string()),
+                    message: format!("以下字段未被引擎应用（{key}）: {}", fields.join(", ")),
+                    auto_fixable: true,
+                });
+            }
+        }
+    }
+    // 契约一 #2 / M5-A2：交叉校验 object.update 写入的文案字段是否真实反映在 staged.highlights[].afterText。
+    if let (Some(ops), Some(highlights)) = (
+        operations.and_then(Value::as_array),
+        staged.get("highlights").and_then(Value::as_array),
+    ) {
+        for op in ops {
+            if op.get("op").and_then(Value::as_str) != Some("object.update") {
+                continue;
+            }
+            let target_id = op.get("targetId").and_then(Value::as_str).unwrap_or("");
+            let Some(attrs) = op.get("attrs").and_then(Value::as_object) else {
+                continue;
+            };
+            let mut missing_fields = Vec::new();
+            let matching_after = highlights.iter().find_map(|h| {
+                let h_op = h.get("op").and_then(Value::as_str).unwrap_or("");
+                let h_id = h.get("blockId").and_then(Value::as_str).unwrap_or("");
+                if h_op == "object.update" && (target_id.is_empty() || h_id == target_id) {
+                    h.get("afterText").and_then(Value::as_str)
+                } else {
+                    None
+                }
+            });
+            if let Some(after_text) = matching_after {
+                for field_name in ["title", "subtitle", "author", "date"] {
+                    if let Some(expected_val) = attrs
+                        .get(field_name)
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        if !after_text.contains(expected_val) {
+                            missing_fields.push(field_name);
+                        }
+                    }
+                }
+            }
+            if !missing_fields.is_empty() {
+                push_dedup(HostDiagnosticV1 {
+                    code: "DOCX_EDIT_UNVERIFIED_FIELD".to_string(),
+                    severity: "warning",
+                    location: Some(if target_id.is_empty() {
+                        rel_path.to_string()
+                    } else {
+                        format!("{rel_path}#{target_id}")
+                    }),
+                    message: format!(
+                        "object.update 传入文案字段 [{}] 未体现在回执 afterText 中，可能未真实写入；严禁宣称已补全，请用 docx_inspect 核实",
+                        missing_fields.join(", ")
+                    ),
+                    auto_fixable: true,
+                });
+            }
         }
     }
     out
@@ -787,5 +1171,73 @@ mod tests {
         assert_eq!(diags[0].severity, "error");
         assert_eq!(diags[0].location.as_deref(), Some("reports/q1.docx#b_12"));
         assert_eq!(diags[1].severity, "warning");
+    }
+
+    #[test]
+    fn docx_op_catalog_supports_batch_domains_and_trims_unrelated_visual_examples() {
+        let batch_raw =
+            exec_docx_op_catalog(&json!({ "domains": ["table", "headerFooter"] })).expect("batch");
+        let batch_val: Value = serde_json::from_str(&batch_raw).unwrap();
+        assert!(batch_val["domains"]["table"]["ops"].is_array());
+        assert!(batch_val["domains"]["headerFooter"]["ops"].is_array());
+        assert_eq!(batch_val["unknownDomains"].as_array().unwrap().len(), 0);
+
+        let cover_raw = exec_docx_op_catalog(&json!({ "query": "封面" })).expect("cover query");
+        let cover_val: Value = serde_json::from_str(&cover_raw).unwrap();
+        assert!(cover_val["matchedCount"].as_u64().unwrap() >= 1);
+        let obj_match = &cover_val["matches"]["object"];
+        assert!(obj_match["visualExamples"].is_null(), "封面查询不应灌入无关的 geoMap/abc/mermaid 示例");
+        let ops = obj_match["ops"].as_array().unwrap();
+        assert!(ops.iter().any(|o| o["op"] == "object.update"));
+        assert!(!ops.iter().any(|o| o["op"] == "object.insert_visual"));
+    }
+
+    #[test]
+    fn extract_docx_host_diagnostics_merges_rejected_fields_and_flags_unverified_cover_title() {
+        let ops = json!([
+            {
+                "op": "object.update",
+                "targetId": "b_cov_1",
+                "attrs": { "accentColor": "#0F4761", "title": "Q3 业务复盘汇报" }
+            }
+        ]);
+        let staged = json!({
+            "hostDiagnostics": [
+                { "code": "COVER_MISSING_TITLE", "severity": "warning", "location": "b_cov_1", "message": "封面缺少标题行" }
+            ],
+            "rejectedFields": ["unknownAttr"],
+            "highlights": [
+                {
+                    "blockId": "b_cov_1",
+                    "op": "object.update",
+                    "beforeText": "",
+                    "afterText": " (accent=#0F4761)"
+                }
+            ]
+        });
+        let diags = extract_docx_host_diagnostics_with_ops("Q3.docx", Some(&ops), &staged);
+        let codes: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
+        assert!(codes.contains(&"COVER_MISSING_TITLE"));
+        assert!(codes.contains(&"DOCX_FIELD_REJECTED"));
+        assert!(codes.contains(&"DOCX_EDIT_UNVERIFIED_FIELD"));
+    }
+
+    // covers: BR-DE-DATA-002
+    #[test]
+    fn build_ude_semantic_labels_describes_pure_style_and_header_footer_batches() {
+        let ops = json!([
+            { "op": "block.format", "blockId": "b1", "patch": { "alignment": "center" } },
+            { "op": "span.format", "blockId": "b1", "marks": { "bold": true } },
+            { "op": "headerFooter.set", "kind": "header", "sectionIndex": 0, "slot": "default", "paragraphs": ["Q3 汇报"] },
+            { "op": "section.update", "sectionIndex": 0, "patch": { "orientation": "portrait" } }
+        ]);
+        let domains = json!(["body", "headersFooters", "sections"]);
+        let (label, summary) = build_ude_semantic_labels(&ops, &domains, 4);
+        assert!(label.contains("样式与页眉页脚修改"));
+        assert!(label.contains("4 项操作"));
+        let sum = summary.expect("pure style batch must produce semantic summary");
+        assert!(sum.contains("样式排版 ×2"));
+        assert!(sum.contains("页眉页脚 ×1"));
+        assert!(sum.contains("页面版式 ×1"));
     }
 }

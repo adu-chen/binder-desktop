@@ -138,7 +138,7 @@ pub fn update_plan_definition_json() -> serde_json::Value {
         "type": "function",
         "function": {
             "name": "update_plan",
-            "description": "更新结构化执行计划与跨文件共享口径 sharedFacts（即时非阻塞、压缩免疫，不写盘）。",
+            "description": "创建或更新执行计划与共享口径 sharedFacts（非阻塞、压缩免疫；阶段完成时可与其他工具并发推进步骤状态）。",
             "parameters": {
                 "type": "object",
                 "properties": {

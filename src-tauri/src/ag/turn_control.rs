@@ -35,6 +35,43 @@ pub(super) struct AgentTurnRuntimeCheckpoint {
     pub(super) intent: ag::context::IntentResultV2,
     pub(super) initial_prompt: String,
     pub(super) continuation_messages: Vec<serde_json::Value>,
+    /// M5-A1 · 跨 Decision/Clarification 段保留工作计划、已加载 Skill、压缩锚点与已完成编辑账本。
+    pub(super) working_plan: Option<ag::plan_tools::WorkingPlanV1>,
+    pub(super) loaded_skill_ids: Vec<String>,
+    pub(super) loaded_skill_tokens: usize,
+    pub(super) pinned_anchors: Vec<ag::compaction::PinnedAnchorRef>,
+    pub(super) completed_edits: Vec<String>,
+    /// M5-A4 · 保存上一段冻结前缀与工具表哈希，支持 `decision_resume` 字节级前缀保活（避免建档后 KV Cache 腰斩）。
+    pub(super) frozen_base_messages: Option<Vec<serde_json::Value>>,
+    pub(super) tool_manifest_hash: Option<String>,
+    /// M5-A5 · 跨段继承实测 token 密度（tokens / 1000 chars）。
+    pub(super) observed_tokens_per_kchars: Option<usize>,
+    /// M5-A2 · 跨段保留 SM-AG-05 排版视觉自检状态。
+    pub(super) visual_self_check: Option<ag::visual_self_check::VisualSelfCheckContext>,
+}
+
+#[cfg(test)]
+impl AgentTurnRuntimeCheckpoint {
+    pub(super) fn minimal(
+        intent: ag::context::IntentResultV2,
+        initial_prompt: String,
+        continuation_messages: Vec<serde_json::Value>,
+    ) -> Self {
+        Self {
+            intent,
+            initial_prompt,
+            continuation_messages,
+            working_plan: None,
+            loaded_skill_ids: Vec::new(),
+            loaded_skill_tokens: 0,
+            pinned_anchors: Vec::new(),
+            completed_edits: Vec::new(),
+            frozen_base_messages: None,
+            tool_manifest_hash: None,
+            observed_tokens_per_kchars: None,
+            visual_self_check: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1097,11 +1134,11 @@ mod ag_execution_kernel_tests {
     }
 
     fn checkpoint() -> AgentTurnRuntimeCheckpoint {
-        AgentTurnRuntimeCheckpoint {
-            intent: ag::context::IntentResultV2::unresolved(),
-            initial_prompt: "initial request".to_string(),
-            continuation_messages: Vec::new(),
-        }
+        AgentTurnRuntimeCheckpoint::minimal(
+            ag::context::IntentResultV2::unresolved(),
+            "initial request".to_string(),
+            Vec::new(),
+        )
     }
 
     // covers: BR-AG-DATA-007
@@ -1611,11 +1648,11 @@ mod ag_execution_kernel_tests {
             "t1",
             "task-1",
             "req-1",
-            AgentTurnRuntimeCheckpoint {
-                intent: crate::ag::context::IntentResultV2::unresolved(),
-                initial_prompt: "test".to_string(),
-                continuation_messages: Vec::new(),
-            },
+            AgentTurnRuntimeCheckpoint::minimal(
+                crate::ag::context::IntentResultV2::unresolved(),
+                "test".to_string(),
+                Vec::new(),
+            ),
         )
         .unwrap();
         drop(lease);

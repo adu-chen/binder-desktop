@@ -540,8 +540,12 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         let mut attempt = 0u32;
         // 仅由长度截断重试设置的下一轮输出预算；其余重试保持模型默认预算。
         let mut retry_max_tokens: Option<usize> = None;
+        let mut last_pre_send_est: usize;
         let provider_result = loop {
             attempt += 1;
+            last_pre_send_est = self
+                .token_meter
+                .estimate_tokens(&active_messages, &self.st.tools);
             self.emitter.record_internal(
                 "attempt_started",
                 serde_json::json!({
@@ -739,11 +743,12 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         match provider_result {
             ProviderRoundResult::Ready(ready) => {
                 if let Some((prompt_tokens, cache_read, cache_write)) = ready.observed_usage {
-                    self.token_meter.record_provider_usage(
+                    self.token_meter.record_provider_usage_with_estimate(
                         prompt_tokens,
                         cache_read,
                         cache_write,
                         ready.sent_serialized_chars,
+                        Some(last_pre_send_est),
                     );
                     self.token_meter
                         .record_anchored_images(ag::token_meter::count_images(&self.st.messages));

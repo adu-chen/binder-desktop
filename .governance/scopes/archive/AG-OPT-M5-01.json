@@ -1,0 +1,60 @@
+{
+  "id": "AG-OPT-M5-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类明确指令《执行修复》并下发《Binder 跨模块联合修复声明与接口契约（v1）》，随后确认《继续》；已按 AG 本侧边界完成 A1–A6 契约修复并通过 cargo test --lib（915/915 PASS）、sm_broadcast（7/7 PASS，slim_tools=28, slim_tok=6398<=6500, total_red=62.2%>=45%）与 governance:audit，满足 READY 退出门禁。",
+  "issue_trace": ".governance/issues/AG-OPT-M5-01.md",
+  "scope_reason": "按跨模块联合修复声明 v1 执行 AG 侧 A1–A6 契约修复：A1/契约四 L2 压缩前缀顺序+跨段 Plan/Skill/锚点/completed_edits 恢复+压缩限额提速；A2/契约一#2#4/契约二#2 跨段保留 SM-AG-05 脏态重置+docx_edit 严格诊断转发与字段回执校验+写后复检与字面真值约束；A3/契约一#4 docx_op_catalog 批量域查询+裁剪+同回合去重+editorial-docx 高频速查卡；A4/契约四#1 [0]SYSTEM->[1]RUNTIME_CONTROL 永久置顶与 decision_resume 前缀保活尾追加；A5/契约四#1 TokenMeter 真实发送前预测与中英JSON密度跨段/跨压缩校准；A6 update_plan 跨段恢复与写后进度轻提示。",
+  "allowed_files": [
+    ".governance/issues/AG-OPT-M5-01.md",
+    ".governance/scopes/AG-OPT-M5-01.json",
+    ".governance/scopes/archive/AG-OPT-M5-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/ag/compaction.rs",
+    "src-tauri/src/ag/token_meter.rs",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/turn_control.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_loop_budget.rs",
+    "src-tauri/src/ag/turn_loop_batch.rs",
+    "src-tauri/src/ag/turn_loop_provider.rs",
+    "src-tauri/src/ag/task_runtime.rs",
+    "src-tauri/src/ag/visual_self_check.rs",
+    "src-tauri/src/ag/docx_ude_tools.rs",
+    "src-tauri/src/ag/plan_tools.rs",
+    "src-tauri/resources/prompts/format/docx.md",
+    "src-tauri/resources/skills/sop/editorial-docx.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src-tauri/tests/sm_broadcast.rs",
+    "src/docxUde/**",
+    "src/components/ed/**",
+    "src/services/layoutAuditProbe.ts",
+    "src-tauri/src/de/**",
+    "src-tauri/src/workspace/**",
+    "scripts/dev_log.mjs",
+    "cloud/dev-gateway/**"
+  ],
+  "constraints": [
+    "严格遵守跨模块联合修复声明 v1 总原则：只守 AG 本侧契约，未触碰任何 DOC/ED、DE/WS、OBS/ENT 文件",
+    "零 L1 工具膨胀：未新增任何 L1 工具，严格保持 sm_broadcast.rs 既有门禁（slim_tools=28, slim_tok=6398<=6500, total_red=62.2%>=45%）且未修改 sm_broadcast.rs",
+    "严格保留 Wave 0（AG-OBS-FIX-01 / 2d056091）全部观测上下文透传与并行具身侧（c2d98bc8）SM-AG-05 脏态重置逻辑不退化",
+    "严格遵守 BR-AG-DATA-002/004/005/018 与 BR-AG-STATE-006，不弱化或删除任何安全契约测试"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "Wave 2 全栈集成与真实桌面端 E2E 验收（重跑黄金用例《Q3 业务复盘汇报.docx》并以 scripts/dev_log.mjs 核验 KV Cache 命中率、TokenMeter 漂移、docx_op_catalog 次数、SM-AG-05 写后复检与封面字面真值）需待同工作区 DOC/ED 与 DE/WS 并行分支合入后执行，本次仅完成了 AG 侧 Rust 单元/契约级全量验证（915/915 lib + 7/7 sm_broadcast）",
+    "范围外既有基线问题未触碰：src-tauri/tests/core_chain.rs 缺失本地样本 pptx-preview-samples/商务汇报.pptx、src/services/agRuntime.test.ts:3793 及前端 Vitest 既有 ED 基线问题；当前共享工作区存在并行 DOC/ED 与 DE/WS 未提交改动，未执行 git commit"
+  ]
+}

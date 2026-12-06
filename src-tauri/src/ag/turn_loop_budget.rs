@@ -485,7 +485,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             state: Some(self.ctx.state),
             session_id: Some(self.ctx.session_id.clone()),
             provider: self.ctx.provider.clone(),
-            model: self.ctx.model.clone(),
+            model: compaction_model_for(&self.ctx.provider, &self.ctx.model),
         };
         let mut sink_noop = |_chunk: String| {};
         let llm_outcome = llm_adapter
@@ -496,7 +496,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     messages: plan.compaction_messages,
                     tools: serde_json::json!([]),
                     internal_compaction: true,
-                    max_tokens: None,
+                    max_tokens: Some(COMPACTION_MAX_OUTPUT_TOKENS),
                 },
                 Arc::clone(&self.ctx.cancelled),
                 &mut sink_noop,
@@ -534,6 +534,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 .map(|p| p.to_compact_pinned_lines()),
             verified_anchors: self.st.pinned_anchors.clone(),
             loaded_skill_ids: self.st.loaded_skill_ids.clone(),
+            completed_edits: self.st.completed_edits.clone(),
         };
         let pinned_preview = ag::compaction::render_pinned_runtime_state(
             &pinned_state,
@@ -585,5 +586,47 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             return Ok(CompactionOutcome::Applied);
         }
         Ok(CompactionOutcome::Skipped)
+    }
+}
+
+/// M5-A1 · 内部无工具 L2 摘要压缩模型选择：同供应商若当前使用重度推理档（如 `deepseek-v4-pro`），
+/// 优先路由至同源轻量快档（`deepseek-flash`），避免一次无工具摘要耗 50s+ 阻塞交互。
+pub(super) fn compaction_model_for(provider: &str, model: &str) -> String {
+    let p = provider.trim().to_ascii_lowercase();
+    let m = model.trim().to_ascii_lowercase();
+    match (p.as_str(), m.as_str()) {
+        ("deepseek", "deepseek-v4-pro") | ("deepseek", "deepseek-reasoner") => {
+            "deepseek-flash".to_string()
+        }
+        _ => model.to_string(),
+    }
+}
+
+/// M5-A1 · L2 摘要压缩单次输出硬上限（6 段中文工作备忘录充裕，防止长 CoT 消耗 64k 预算）。
+pub(super) const COMPACTION_MAX_OUTPUT_TOKENS: usize = 1_500;
+
+#[cfg(test)]
+mod compaction_routing_tests {
+    use super::*;
+
+    #[test]
+    fn compaction_routes_heavy_reasoning_models_to_fast_sibling_and_bounds_output() {
+        assert_eq!(
+            compaction_model_for("deepseek", "deepseek-v4-pro"),
+            "deepseek-flash"
+        );
+        assert_eq!(
+            compaction_model_for("deepseek", "deepseek-reasoner"),
+            "deepseek-flash"
+        );
+        assert_eq!(
+            compaction_model_for("deepseek", "deepseek-flash"),
+            "deepseek-flash"
+        );
+        assert_eq!(
+            compaction_model_for("anthropic", "claude-sonnet-4-6"),
+            "claude-sonnet-4-6"
+        );
+        assert_eq!(COMPACTION_MAX_OUTPUT_TOKENS, 1_500);
     }
 }

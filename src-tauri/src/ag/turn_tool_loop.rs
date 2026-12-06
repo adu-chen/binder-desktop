@@ -2005,6 +2005,9 @@ fn park_clarification<R: tauri::Runtime>(
     question: String,
     continuation_messages: Vec<serde_json::Value>,
     workspace_id: &str,
+    restored_carryover: ResumedLoopRuntimeState,
+    frozen_base_messages: Vec<serde_json::Value>,
+    tool_manifest_hash: String,
 ) -> Result<(), IpcError> {
     let mut checkpoint_messages = continuation_messages;
     checkpoint_after_read_clarification(
@@ -2026,6 +2029,15 @@ fn park_clarification<R: tauri::Runtime>(
             intent,
             initial_prompt,
             continuation_messages: checkpoint_messages,
+            working_plan: restored_carryover.working_plan,
+            loaded_skill_ids: restored_carryover.loaded_skill_ids,
+            loaded_skill_tokens: restored_carryover.loaded_skill_tokens,
+            pinned_anchors: restored_carryover.pinned_anchors,
+            completed_edits: restored_carryover.completed_edits,
+            frozen_base_messages: Some(frozen_base_messages),
+            tool_manifest_hash: Some(tool_manifest_hash),
+            observed_tokens_per_kchars: restored_carryover.observed_tokens_per_kchars,
+            visual_self_check: restored_carryover.visual_self_check,
         },
     );
     if let Err(error) = park_result {
@@ -2252,6 +2264,23 @@ struct RoundState {
     loaded_skill_tokens: usize,
     working_plan: Option<ag::plan_tools::WorkingPlanV1>,
     pinned_anchors: Vec<ag::compaction::PinnedAnchorRef>,
+    /// M5-A1 · 宿主确定的已完成编辑摘要账本（跨段 & 跨 L2 压缩保真）。
+    completed_edits: Vec<String>,
+    /// M5-A3 · 本回合已查询的 `docx_op_catalog` 规范键去重集合与次数计数。
+    queried_docx_catalog_keys: BTreeSet<String>,
+    docx_catalog_call_count: usize,
+}
+
+/// M5-A1 / A2 / A5 · 跨 Decision/Clarification 段恢复进下一段 `RoundState` 的运行时状态载体。
+#[derive(Debug, Clone, Default)]
+pub(super) struct ResumedLoopRuntimeState {
+    pub(super) working_plan: Option<ag::plan_tools::WorkingPlanV1>,
+    pub(super) loaded_skill_ids: Vec<String>,
+    pub(super) loaded_skill_tokens: usize,
+    pub(super) pinned_anchors: Vec<ag::compaction::PinnedAnchorRef>,
+    pub(super) completed_edits: Vec<String>,
+    pub(super) observed_tokens_per_kchars: Option<usize>,
+    pub(super) visual_self_check: Option<ag::visual_self_check::VisualSelfCheckContext>,
 }
 
 /// 从成功的 read_doc(blocks) 结果提取已验证锚点。只读取身份/类型/指纹/基线，不保留正文。
@@ -2527,6 +2556,15 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     .clarification_question
                     .expect("validated clarification must include a question");
                 let continuation_messages = std::mem::take(&mut self.st.continuation_messages);
+                let carryover = ResumedLoopRuntimeState {
+                    working_plan: self.st.working_plan.clone(),
+                    loaded_skill_ids: self.st.loaded_skill_ids.clone(),
+                    loaded_skill_tokens: self.st.loaded_skill_tokens,
+                    pinned_anchors: self.st.pinned_anchors.clone(),
+                    completed_edits: self.st.completed_edits.clone(),
+                    observed_tokens_per_kchars: self.token_meter.observed_tokens_per_kchars(),
+                    visual_self_check: Some(self.st.visual_self_check.clone()),
+                };
                 park_clarification(
                     self.ctx.state,
                     &self.ctx.app,
@@ -2542,6 +2580,9 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     clarification_question,
                     continuation_messages,
                     &self.ctx.workspace_id_for_turn,
+                    carryover,
+                    self.frozen_base_messages.clone(),
+                    self.st.prompt_package.tool_manifest_hash.clone(),
                 )?;
                 return Ok(());
             }
@@ -2682,6 +2723,15 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 intent: self.st.intent_result.clone(),
                 initial_prompt: self.ctx.raw_prompt.clone(),
                 continuation_messages,
+                working_plan: self.st.working_plan.clone(),
+                loaded_skill_ids: self.st.loaded_skill_ids.clone(),
+                loaded_skill_tokens: self.st.loaded_skill_tokens,
+                pinned_anchors: self.st.pinned_anchors.clone(),
+                completed_edits: self.st.completed_edits.clone(),
+                frozen_base_messages: Some(self.frozen_base_messages.clone()),
+                tool_manifest_hash: Some(self.st.prompt_package.tool_manifest_hash.clone()),
+                observed_tokens_per_kchars: self.token_meter.observed_tokens_per_kchars(),
+                visual_self_check: Some(self.st.visual_self_check.clone()),
             },
         );
         if let Err(error) = park_result {
@@ -3042,6 +3092,7 @@ async fn run_round_loop<R: tauri::Runtime>(
     emitter: &TurnEventEmitter<'_>,
     ctx: RoundContext<'_, R>,
     round: RoundState,
+    initial_observed_tokens_per_kchars: Option<usize>,
 ) -> Result<(), IpcError> {
     let base_len = round
         .messages
@@ -3054,13 +3105,15 @@ async fn run_round_loop<R: tauri::Runtime>(
         round.active_snapshot.as_ref(),
     );
     let cancelled = ctx.cancelled.clone();
+    let mut token_meter = ag::token_meter::TokenMeter::default();
+    token_meter.seed_observed_tokens_per_kchars(initial_observed_tokens_per_kchars);
     let mut runner = TurnToolLoopRunner {
         emitter,
         ctx,
         st: round,
         frozen_base_messages,
         last_runtime_context_hash,
-        token_meter: ag::token_meter::TokenMeter::default(),
+        token_meter,
         overflow_compaction_used: false,
         compaction_count: 0,
         usage_input_tokens: 0,
@@ -3117,6 +3170,7 @@ pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
     reference_envelopes: Vec<ag::context::PromptDataEnvelopeV1>,
     active_snapshot: Option<ag::blocks::AgentEditableSnapshot>,
     on_context_request: Option<tauri::ipc::Channel<super::turn_runtime::AgentContextRequest>>,
+    resumed_state: Option<ResumedLoopRuntimeState>,
 ) -> Result<(), IpcError> {
     let event_emitter = TurnEventEmitter::new(&state, &on_event, &turn_id);
     let transport_protocol = event_emitter.frozen_transport_protocol()?.ok_or_else(|| {
@@ -3228,6 +3282,13 @@ pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
         workspace_plan_completed,
         previous_model_calls,
     };
+    let resumed = resumed_state.unwrap_or_default();
+    let initial_observed_rate = resumed.observed_tokens_per_kchars;
+    let initial_visual_self_check = resumed.visual_self_check.unwrap_or_else(|| {
+        ag::visual_self_check::VisualSelfCheckContext::new(
+            ag::vision_tools::supports_vision(&round_context.provider, &round_context.model),
+        )
+    });
     let round_state = RoundState {
         messages,
         tools,
@@ -3241,9 +3302,7 @@ pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
         repeat_tool_counts: std::collections::BTreeMap::new(),
         pending_repeat_reminder: None,
         pending_vision_attachments: Vec::new(),
-        visual_self_check: ag::visual_self_check::VisualSelfCheckContext::new(
-            ag::vision_tools::supports_vision(&round_context.provider, &round_context.model),
-        ),
+        visual_self_check: initial_visual_self_check,
         current_round_index: 0,
         consecutive_all_fail_rounds: 0,
         wind_down_injected: false,
@@ -3261,12 +3320,15 @@ pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
         capability_use_tracker,
         prompt_package,
         agent_context_facts,
-        loaded_skill_ids: Vec::new(),
-        loaded_skill_tokens: 0,
-        working_plan: None,
-        pinned_anchors: Vec::new(),
+        loaded_skill_ids: resumed.loaded_skill_ids,
+        loaded_skill_tokens: resumed.loaded_skill_tokens,
+        working_plan: resumed.working_plan,
+        pinned_anchors: resumed.pinned_anchors,
+        completed_edits: resumed.completed_edits,
+        queried_docx_catalog_keys: BTreeSet::new(),
+        docx_catalog_call_count: 0,
     };
-    run_round_loop(&event_emitter, round_context, round_state).await
+    run_round_loop(&event_emitter, round_context, round_state, initial_observed_rate).await
 }
 
 #[cfg(test)]
