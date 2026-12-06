@@ -174,6 +174,10 @@ async fn ui_bridge_tauri_event_roundtrip_end_to_end() {
                 "runtimeCheck": { "ok": true, "errors": [], "overflowSids": [] },
                 "needsSelfHeal": false
             }),
+            // 新 op 的 mock 默认返回“无内存快照”，与前端未命中分支一致；本测试未触发该 op。
+            binder_lib::ipc::ui_bridge::UiBridgeOp::ExportHeadlessRenderSnapshot => json!({
+                "hasInMemoryContent": false
+            }),
         };
         hub.deliver_response(UiBridgeResponseV1 {
             call_id: req.call_id,

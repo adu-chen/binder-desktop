@@ -11,7 +11,9 @@ use crate::ipc::IpcError;
 
 /// Tauri command 适配层。
 pub mod routes;
-mod epub;
+// 与 `export_book` 的 pub(crate) 签名保持一致：EPUB 类型/打包器在 crate 内可按路径访问，
+// 避免私有模块导致参数/返回值有效可见性低于函数本身。
+pub(crate) mod epub;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -875,6 +877,7 @@ pub fn open_url(url: &str) -> Result<(), IpcError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
 
     // covers: BR-PRV-DATA-002
     // 预览管线归属：非 PDF 格式回明确 PRV_UNSUPPORTED，不调用外部重型进程；不存在的 PDF 报错。
@@ -1063,6 +1066,111 @@ mod tests {
 
         let err_app = open_external_with_target(&docx, OpenExternalTarget::App("malicious-bin")).unwrap_err();
         assert_eq!(err_app.code, "PRV_UNSUPPORTED_APP");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-PRV-DATA-005
+    // 多章节书稿合并导出：包结构（mimetype Stored 首条 / container / OPF / nav）与章节内容必须
+    // 与输入顺序一致，且 BookSummary 的章节数/字节数必须反映真实产物。
+    #[test]
+    fn export_book_merges_multiple_chapters_into_epub_package() {
+        let dir = std::env::temp_dir().join(format!(
+            "binder_prv_export_book_{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sources = [
+            ("第一章", "正文一"),
+            ("第二章", "正文二"),
+            ("第三章", "正文三"),
+        ];
+        let chapters: Vec<(std::path::PathBuf, String)> = sources
+            .iter()
+            .enumerate()
+            .map(|(index, (title, body))| {
+                let path = dir.join(format!("chapter_{}.md", index + 1));
+                std::fs::write(&path, format!("# {title}\n\n{body}")).unwrap();
+                (path, "md".to_string())
+            })
+            .collect();
+
+        let dest = dir.join("book.epub");
+        let meta = epub::BookMeta {
+            title: "三章合集".into(),
+            author: Some("作者".into()),
+            language: "zh".into(),
+        };
+        let summary = export_book(&dest, meta, &chapters, None).expect("多章节 EPUB 导出应成功");
+        assert_eq!(summary.chapters, 3);
+        assert_eq!(summary.images, 0);
+        assert_eq!(summary.bytes, std::fs::metadata(&dest).unwrap().len());
+
+        let raw = std::fs::read(&dest).unwrap();
+        assert_eq!(&raw[..4], b"PK\x03\x04");
+        assert_eq!(
+            u16::from_le_bytes([raw[8], raw[9]]),
+            0,
+            "mimetype 必须是首条 Stored 条目"
+        );
+
+        let file = std::fs::File::open(&dest).unwrap();
+        let mut zip = zip::ZipArchive::new(file).unwrap();
+        // `file_names()` 不保证归档顺序；以中央目录索引 0 验证 mimetype 是首条。
+        assert_eq!(zip.by_index(0).unwrap().name(), "mimetype");
+        let mut mimetype = String::new();
+        zip.by_name("mimetype")
+            .unwrap()
+            .read_to_string(&mut mimetype)
+            .unwrap();
+        assert_eq!(mimetype, "application/epub+zip");
+
+        let mut container = String::new();
+        zip.by_name("META-INF/container.xml")
+            .unwrap()
+            .read_to_string(&mut container)
+            .unwrap();
+        assert!(container.contains("OEBPS/content.opf"));
+
+        let mut opf = String::new();
+        zip.by_name("OEBPS/content.opf")
+            .unwrap()
+            .read_to_string(&mut opf)
+            .unwrap();
+        assert!(opf.contains("<dc:title>三章合集</dc:title>"));
+        assert!(opf.contains("<dc:creator>作者</dc:creator>"));
+        assert!(opf.contains("<dc:language>zh</dc:language>"));
+        let spine_positions: Vec<_> = (1..=3)
+            .map(|index| opf.find(&format!("idref=\"ch{index}\"")).unwrap())
+            .collect();
+        assert!(
+            spine_positions.windows(2).all(|pair| pair[0] < pair[1]),
+            "spine 顺序必须与输入章节顺序一致: {opf}"
+        );
+
+        let mut nav = String::new();
+        zip.by_name("OEBPS/nav.xhtml")
+            .unwrap()
+            .read_to_string(&mut nav)
+            .unwrap();
+        let nav_positions: Vec<_> = sources
+            .iter()
+            .map(|(title, _)| nav.find(title).unwrap())
+            .collect();
+        assert!(
+            nav_positions.windows(2).all(|pair| pair[0] < pair[1]),
+            "nav 顺序必须与输入章节顺序一致: {nav}"
+        );
+
+        for (index, (title, body)) in sources.iter().enumerate() {
+            let mut chapter = String::new();
+            zip.by_name(&format!("OEBPS/chapters/ch_{:03}.xhtml", index + 1))
+                .unwrap()
+                .read_to_string(&mut chapter)
+                .unwrap();
+            assert!(chapter.contains(title), "章节 {index} 缺少标题: {chapter}");
+            assert!(chapter.contains(body), "章节 {index} 缺少正文: {chapter}");
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }
