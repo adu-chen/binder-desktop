@@ -4660,6 +4660,8 @@ mod tests {
                         || message["content"]
                             .as_str()
                             .is_some_and(|s| s.contains("[DATA-ONLY session_history]"))
+                        // assistant 历史自 ca9c3e7b 起不带围栏且 layer 在出站请求中被剥离。
+                        || message["role"].as_str() == Some("assistant")
                 })
                 .filter_map(|message| message["content"].as_str())
                 .collect::<Vec<_>>()

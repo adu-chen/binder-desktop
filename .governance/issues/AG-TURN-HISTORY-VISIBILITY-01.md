@@ -13,7 +13,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | DESIGN（未开始修复；两条用例在干净基线与当前 HEAD 均红） |
+| 状态 | READY（根因已定位并修复；`cargo test --lib` 878 passed / 0 failed） |
 | 严重级别 | P1（回合上下文完整性；无数据损坏，但长历史与容量场景的请求内容可能静默丢失） |
 | 发现来源 | 2026-12-05 逐包收口过程中，在可编译基线 `70b98699` 上复现 |
 | 影响模块 | AG |
@@ -70,10 +70,12 @@
 ## 10. 疑似不变量破坏
 
 - 不变量：**回合请求的 `session_history` 层必须包含用户原始请求与首尾关键标记**（长历史与容量场景）。
-- 现状：该不变量被破坏（两条用例断言失败）。
-- 可能来源（假设，未证实）：`ca9c3e7b` 的 DATA-ONLY 封套/历史压缩改造，或容量预算收紧后
-  的裁剪顺序变化。已排除的嫌疑：`l0_system.md` 提示词扩容与 `ag/prompts.rs` 路由文案
-  （两者临时回退后用例仍失败，实验已还原）。
+- 现状：**已定位并修复**。根因不是历史被裁剪——长历史 assistant 消息确实进入请求（实测 10020 字符），
+  但 `ca9c3e7b` 起 assistant 历史按契约不再套 `[DATA-ONLY session_history]` 围栏，且出站请求会剥离
+  `layer` 元数据，两条用例仍按围栏/layer 定位历史 → 提取结果只剩 user 轮，标记自然缺失。
+- 修复：用例按 `role == "assistant"` 兜底收集历史（只改测试取数口径，不改装配语义与围栏契约）。
+- 已排除：`l0_system.md` 提示词扩容、`ag/prompts.rs` 路由文案、历史预算不足
+  （对照实验均无法消除，实验已还原）。
 
 ## 11. 验证计划
 
@@ -113,7 +115,7 @@
 
 - `task_type`: `CODE_CHANGE`
 - `governance_phase`: `DESIGN`
-- `confirmation`: `PENDING`（待人类确认 Scope 后进入 IMPLEMENTATION）
+- `confirmation`: `YES`（2026-12-05 人类「1、2按顺序，按建议方案推进」授权登记并修复）
 - 允许（提案）：`src-tauri/src/ag/turn_prompt.rs`、`src-tauri/src/ag/turn_runtime.rs`（用例与必要实现）、
   `src-tauri/src/ag/verification.rs`（夹具断言）、`.governance/issues/AG-TURN-HISTORY-VISIBILITY-01.md`、
   `.governance/active_scope.json`、ADUS（生成）
@@ -121,4 +123,23 @@
 
 ## Runtime Report
 
-未开始（DESIGN）。修复完成后补 `final_state` / `changed_files` / `validation` / `unresolved_items`。
+### 0. final_state
+
+`READY`。两条红线用例通过，Rust 全量 878 passed / 0 failed。
+
+### 1. changed_files
+
+- `src-tauri/src/ag/turn_runtime.rs`：长历史用例的历史提取增加 `role == "assistant"` 兜底。
+- `src-tauri/src/ag/verification.rs`：容量场景历史提取同样按 assistant 角色兜底。
+- `.governance/issues/AG-TURN-HISTORY-VISIBILITY-01.md`、`.governance/active_scope.json`：台账。
+
+### 2. validation
+
+- `cargo test --lib -- --exact ag::turn_runtime::tests::fixed_runtime_long_history_survives_initial_and_tool_continuation_without_authority_change ag::verification::tests::development_scenarios_execute_real_core_and_release_isolated_state` → 2/2 passed。
+- `cargo test --lib` → **878 passed / 0 failed**（修复前 876/2）。
+- `npm run governance:audit` → passed（55 checks / 0 failed / 0 findings）。
+
+### 3. 诚实声明
+
+- 本次未改生产历史装配逻辑；结论基于探针实验（消息序列化后 `layer` 为 `null`、assistant 历史 10020 字符确实在请求内）。
+- 未做真实窗口/真实 provider 验收，本项目前仅为自动化证据。

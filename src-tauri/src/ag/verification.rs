@@ -178,6 +178,9 @@ impl Gateway {
                                                 || message["content"].as_str().is_some_and(|text| {
                                                     text.contains("[DATA-ONLY session_history]")
                                                 })
+                                                // ca9c3e7b 起 assistant 历史按契约不再套 DATA-ONLY 围栏，
+                                                // 且请求序列化会剥离 layer 元数据，故按角色兜底收集。
+                                                || message["role"].as_str() == Some("assistant")
                                         })
                                         .filter_map(|message| message["content"].as_str())
                                         .collect::<Vec<_>>()
