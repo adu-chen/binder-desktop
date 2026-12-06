@@ -431,6 +431,11 @@ const server = createServer(async (req, res) => {
       trace('request_rejected', { reason: 'invalid_output_limit' });
       return json(res, 400, { error: 'max_tokens must be a positive safe integer' });
     }
+    const purpose = traceHeader(req.headers['x-binder-purpose'])
+      || (typeof body.purpose === 'string' ? traceHeader(body.purpose) : null);
+    const disableThinking = body.disable_thinking === true
+      || body.disableThinking === true
+      || purpose === 'compaction';
     // 请求形态：只记计数与上限，不记消息或工具原文。
     trace('request_accepted', {
       userId: verdict.userId,
@@ -438,6 +443,7 @@ const server = createServer(async (req, res) => {
       messageCount: body.messages.length,
       toolCount: Array.isArray(body.tools) ? body.tools.length : 0,
       requestedMaxTokens: body.max_tokens ?? null,
+      ...(disableThinking ? { disableThinking: true } : {}),
     });
 
     res.writeHead(200, {
@@ -475,6 +481,8 @@ const server = createServer(async (req, res) => {
           tools: body.tools,
           sessionId,
           promptCacheKey,
+          purpose,
+          disableThinking,
         },
         res,
         { signal: abortController.signal, onStage: onStageWithUsage, partialArgumentAudit: body.partial_argument_audit === true },

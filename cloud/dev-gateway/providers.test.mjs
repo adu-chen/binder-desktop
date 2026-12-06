@@ -35,6 +35,8 @@ async function runProvider(events, provider = { kind: 'openai', url: 'https://ex
         tools: options.tools,
         sessionId: options.sessionId,
         promptCacheKey: options.promptCacheKey,
+        purpose: options.purpose,
+        disableThinking: options.disableThinking,
       },
       { write: (value) => { writes.push(value); options.onWrite?.(value); } },
       {
@@ -84,6 +86,32 @@ test('DeepSeek Flash keeps thinking enabled and only tightens temperature', asyn
   const legacy = await runProvider([], PROVIDERS.deepseek, { model: 'deepseek-chat', maxTokens: 8192 });
   expect(legacy.requests[0]).not.toHaveProperty('thinking');
   expect(legacy.requests[0].model).toBe('deepseek-chat');
+});
+
+test('DeepSeek compaction / disableThinking disables thinking so reasoning cannot exhaust output budget', async () => {
+  const compactionFlash = await runProvider([], PROVIDERS.deepseek, {
+    model: 'deepseek-flash',
+    maxTokens: 4096,
+    purpose: 'compaction',
+  });
+  expect(compactionFlash.requests[0].thinking).not.toEqual({ type: 'enabled' });
+  expect(compactionFlash.requests[0].thinking).toEqual({ type: 'disabled' });
+  expect(compactionFlash.requests[0].max_tokens).toBe(4096);
+
+  const explicitDisablePro = await runProvider([], PROVIDERS.deepseek, {
+    model: 'deepseek-v4-pro',
+    maxTokens: 4096,
+    disableThinking: true,
+  });
+  expect(explicitDisablePro.requests[0].thinking).not.toEqual({ type: 'enabled' });
+  expect(explicitDisablePro.requests[0].thinking).toEqual({ type: 'disabled' });
+
+  const legacyCompaction = await runProvider([], PROVIDERS.deepseek, {
+    model: 'deepseek-chat',
+    maxTokens: 4096,
+    purpose: 'compaction',
+  });
+  expect(legacyCompaction.requests[0]).not.toHaveProperty('thinking');
 });
 
 test('DeepSeek thinking captures reasoning_content for tool-call replay without exposing it', async () => {

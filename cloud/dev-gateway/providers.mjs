@@ -385,7 +385,7 @@ async function fetchUpstream(url, init, { signal, onStage, ttfbTimeoutMs = DEFAU
 }
 
 // OpenAI 兼容（OpenAI + DeepSeek）：Bearer + chat/completions 流式 + tool_calls 累积。
-async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, maxTokens, promptCacheKey, sessionId }, res, { signal, onStage, ttfbTimeoutMs, idleTimeoutMs, partialArgumentAudit = false }) {
+async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, maxTokens, promptCacheKey, sessionId, purpose, disableThinking }, res, { signal, onStage, ttfbTimeoutMs, idleTimeoutMs, partialArgumentAudit = false }) {
   const isDeepSeekProvider = provider.id === 'deepseek';
   const normalizedMessages = messages.map((m) => {
     if (!m || typeof m !== 'object') return m;
@@ -408,10 +408,12 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
     stream: true,
     ...(supportsIncludeUsage ? { stream_options: { include_usage: true } } : {}),
   };
-  // 思考模式按模型能力开启（DeepSeek 混合模型默认开启，这里显式下发，避免端点默认值漂移）。
+  // 思考模式按模型能力开启（DeepSeek 混合模型默认开启，这里显式下发，避免端点默认值漂移）；
+  // 内部压缩（purpose="compaction"）或显式 disableThinking 时必须显式关闭思考，避免 reasoning_content 耗尽输出预算。
   // 思考正文不进入事件流与前端展示，只以 reasoning_state 供工具续轮回放。
+  const suppressThinking = disableThinking === true || purpose === 'compaction';
   if (provider.id === 'deepseek' && descriptor && descriptor.capabilities?.reasoning !== 'none') {
-    reqBody.thinking = { type: 'enabled' };
+    reqBody.thinking = { type: suppressThinking ? 'disabled' : 'enabled' };
   }
   // Flash 保留略低 temperature 以稳定工具编辑；思考模式下供应商会忽略该参数（不报错）。
   if (provider.id === 'deepseek' && model === 'deepseek-flash') {
@@ -446,7 +448,10 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
     }
   }
   if (Array.isArray(tools) && tools.length) reqBody.tools = tools;
-  onStage?.('upstream_request_configured', { requestedMaxTokens: requestedMaxTokens ?? null });
+  onStage?.('upstream_request_configured', {
+    requestedMaxTokens: requestedMaxTokens ?? null,
+    ...(suppressThinking ? { thinkingDisabled: true } : {}),
+  });
   const resp = await fetchUpstream(provider.url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
