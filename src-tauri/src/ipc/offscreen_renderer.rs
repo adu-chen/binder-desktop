@@ -85,6 +85,14 @@ impl OffscreenRendererHub {
         guard
     }
 
+    /**
+     * @GOV
+     * codes:    BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-011
+     * type:     EFFECT
+     * chain:    SYS-UI-BRIDGE
+     * rules:    BR-SYS-STATE-009
+     * boundary: in=OffscreenRenderWindowDemand(callId,turnId,relPath,format) | out=ReadyHiddenOffscreenWebviewWindowOrUnifiedIpcError | effect=IPC-offscreen_render_request | caller_context=platform_runtime | does_not=show_or_focus_window_for_user_or_write_workspace_state
+     */
     /// 确保 `offscreen-renderer` 窗口已创建并完成前端就绪握手（幂等、懒启动）。
     pub async fn ensure_ready<R: tauri::Runtime>(
         &self,

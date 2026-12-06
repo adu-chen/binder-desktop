@@ -441,6 +441,14 @@ export async function executeOffscreenRenderRequest(
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-012
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-STATE-009
+ * boundary: in=OffscreenRenderRequestV1Event(callId,turnId,op,args) | out=OffscreenRenderResponseV1ViaAgUiToolResponseAndOffscreenReadySignal | effect=IPC-ag_ui_tool_response | caller_context=react_effect | does_not=write_document_or_trigger_system_screen_recording
+ */
 export function OffscreenRendererApp(): React.ReactElement {
   const hostRef = useRef<HTMLDivElement | null>(null);
 

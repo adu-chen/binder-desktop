@@ -1,4 +1,492 @@
 {
+  "ag_gate_ux_work_package": {
+    "id": "AG-GATE-UX-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "READY",
+    "confirmation": "YES",
+    "authorization": "2026-12-05 人类《S3：AgentPanel 门禁闭环与 should_prompt_auth 节流》指令",
+    "issue_trace": ".governance/issues/AG-GATE-UX-01.md",
+    "scope_reason": "S3：AgentPanel 三路门禁分流、本会话认证提示节流、设置中心页签直达；不动 Rust/cloud。",
+    "allowed_files": [
+      "src/shell/Workbench.tsx",
+      "src/services/binderEvents.ts",
+      "src/services/agService.ts",
+      "src/components/ag/AgentPanel.tsx",
+      "src/components/ag/ModelConfig.tsx",
+      "src/store/acctStore.ts",
+      "src/components/ag/AgentUI.test.tsx",
+      "src/components/settings/SettingsModal.test.tsx",
+      "src/styles.css",
+      "docs/01_modules/ACCT/A-ACCT-M-T-01_账号会话技术设计.md",
+      "scripts/test_governance.test.mjs",
+      ".governance/issues/AG-GATE-UX-01.md",
+      ".governance/active_scope.json",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "governance.config.json",
+      ".governance/test-governance.json",
+      "src-tauri/**",
+      "cloud/**"
+    ],
+    "constraints": [
+      "三路分流以错误码为准，quota 不得触发 reauth。",
+      "should_prompt_auth 每会话一次，登录成功重置；断网不打扰。",
+      "设置直达经 binder:open-settings，保持本地功能可用。"
+    ],
+    "runtime_report": ".governance/issues/AG-GATE-UX-01.md",
+    "validation": {
+      "typescript": "passed",
+      "build": "passed (23.48s)",
+      "agent_ui_tests": "passed: 90/90 (4 gate routing tests)",
+      "settings_tests": "passed: 9/9 (initialTab)",
+      "test_governance_inventory": "passed (AG=234)",
+      "governance_generate": "passed (750 @GOV, 139 rules, 264 mappings, 203 assets, 2027 cases)",
+      "governance_audit": "passed (0 findings, 0 failed checks)",
+      "full_suite": "not run"
+    },
+    "changed_files": [
+      "src/components/ag/AgentPanel.tsx",
+      "src/store/acctStore.ts",
+      "src/services/binderEvents.ts",
+      "src/shell/Workbench.tsx",
+      "src/components/settings/SettingsModal.tsx",
+      "src/components/ag/ModelConfig.tsx",
+      "src/styles.css",
+      "src/components/ag/AgentUI.test.tsx",
+      "src/components/settings/SettingsModal.test.tsx",
+      "docs/01_modules/ACCT/A-ACCT-M-T-01_账号会话技术设计.md",
+      "scripts/test_governance.test.mjs",
+      ".governance/issues/AG-GATE-UX-01.md",
+      ".governance/active_scope.json",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "unresolved_items": [
+      "Workbench binder:open-settings glue lacks dedicated integration test.",
+      "Inline auth notice only; no global toast throttle.",
+      "Full regression not run."
+    ]
+  },
+  "acct_settings_ui_work_package": {
+    "id": "ACCT-SETTINGS-UI-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "READY",
+    "confirmation": "YES",
+    "authorization": "2026-12-05 人类《S2：前端 ACCT/ENT 投影与设置中心真实界面》指令",
+    "issue_trace": ".governance/issues/ACCT-SETTINGS-UI-01.md",
+    "scope_reason": "S2：acctStore 只读投影 + 设置中心账户/订阅真实界面；不动 Rust/cloud/AgentPanel。",
+    "allowed_files": [
+      "src/services/acctService.ts",
+      "src/services/entService.ts",
+      "src/store/acctStore.ts",
+      "src/components/settings/SettingsPlaceholders.tsx",
+      "src/components/settings/SettingsModal.tsx",
+      "src/components/settings/SettingsModal.test.tsx",
+      "src/styles.css",
+      "docs/01_modules/ACCT/A-ACCT-M-T-01_账号会话技术设计.md",
+      "scripts/test_governance.test.mjs",
+      ".governance/issues/ACCT-SETTINGS-UI-01.md",
+      ".governance/active_scope.json",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "governance.config.json",
+      ".governance/test-governance.json",
+      "src-tauri/**",
+      "cloud/**",
+      "src/components/ag/AgentPanel.tsx"
+    ],
+    "constraints": [
+      "只投影后端权威态；不持久化令牌/凭证/订阅快照。",
+      "reauth_required 立即清订阅并标记重认证。",
+      "订阅只读展示、外链门户、无内嵌支付。",
+      "不改 AgentPanel 门禁分流（S3）。"
+    ],
+    "runtime_report": ".governance/issues/ACCT-SETTINGS-UI-01.md",
+    "validation": {
+      "typescript": "passed",
+      "build": "passed (25.73s)",
+      "settings_tests": "passed: 8/8",
+      "test_governance_inventory": "passed (SYS=80, AG=229, WS=59, ED=570)",
+      "governance_generate": "passed (750 @GOV, 139 rules, 264 mappings, 203 assets, 2022 cases)",
+      "governance_audit": "passed (0 findings, 0 failed checks)",
+      "rust_cloud_agentpanel": "not touched",
+      "full_suite": "not run"
+    },
+    "changed_files": [
+      "src/services/acctService.ts",
+      "src/services/entService.ts",
+      "src/store/acctStore.ts",
+      "src/components/settings/SettingsPlaceholders.tsx",
+      "src/components/settings/SettingsModal.tsx",
+      "src/components/settings/SettingsModal.test.tsx",
+      "src/styles.css",
+      "docs/01_modules/ACCT/A-ACCT-M-T-01_账号会话技术设计.md",
+      "scripts/test_governance.test.mjs",
+      ".governance/issues/ACCT-SETTINGS-UI-01.md",
+      ".governance/active_scope.json",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "unresolved_items": [
+      "Team/device/billing placeholders remain future-version notes.",
+      "AgentPanel gate routing + should_prompt_auth left for S3.",
+      "Subscription snapshot fetched only when opening billing; production portal URL needs product confirmation.",
+      "Full regression not run."
+    ]
+  },
+  "subscription_status_work_package": {
+    "id": "SUBSCRIPTION-STATUS-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "READY",
+    "confirmation": "YES",
+    "authorization": "2026-12-05 人类《S1b：订阅状态端点与客户端命令》指令",
+    "issue_trace": ".governance/issues/SUBSCRIPTION-STATUS-01.md",
+    "scope_reason": "S1b：dev-gateway 只读 /subscription/status + 客户端 ent.subscription_status；仅展示不缓存不参与门禁。",
+    "allowed_files": [
+      "cloud/dev-gateway/server.mjs",
+      "cloud/dev-gateway/subscription.mjs",
+      "cloud/dev-gateway/usage.mjs",
+      "cloud/dev-gateway/vitest.config.mjs",
+      "cloud/dev-gateway/subscription.test.mjs",
+      "src-tauri/src/ent/commands.rs",
+      "src-tauri/src/lib.rs",
+      "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md",
+      "docs/01_modules/ENT/A-ENT-I-P-01_订阅门控接口协议.md",
+      ".governance/issues/SUBSCRIPTION-STATUS-01.md",
+      ".governance/active_scope.json",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "governance.config.json",
+      ".governance/test-governance.json",
+      "src/**",
+      "src-tauri/src/ag/**",
+      "cloud/dev-gateway/admin_*"
+    ],
+    "constraints": [
+      "端点只读；401 对缺失/无效令牌；不写库、不返回令牌。",
+      "客户端白名单投影，不缓存、不参与门禁放行。",
+      "401 清 TokenVault 转未认证，不自动重试。"
+    ],
+    "runtime_report": ".governance/issues/SUBSCRIPTION-STATUS-01.md",
+    "validation": {
+      "gateway_tests": "passed: 44/44 (subscription 4 + providers 40)",
+      "ent_tests": "passed: 46/46",
+      "acct_tests": "passed: 5/5",
+      "cargo_check": "passed",
+      "governance_generate": "passed (750 @GOV, 139 rules, 264 mappings, 203 assets, 2016 cases)",
+      "governance_audit": "passed (0 findings, 0 failed checks)",
+      "frontend": "not touched",
+      "full_suite": "not run"
+    },
+    "changed_files": [
+      "cloud/dev-gateway/subscription.mjs",
+      "cloud/dev-gateway/usage.mjs",
+      "cloud/dev-gateway/server.mjs",
+      "cloud/dev-gateway/subscription.test.mjs",
+      "cloud/dev-gateway/vitest.config.mjs",
+      "src-tauri/src/ent/commands.rs",
+      "src-tauri/src/lib.rs",
+      "docs/01_modules/ENT/A-ENT-I-P-01_订阅门控接口协议.md",
+      "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md",
+      ".governance/issues/SUBSCRIPTION-STATUS-01.md",
+      ".governance/active_scope.json",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "unresolved_items": [
+      "Prod gateway /subscription/status contract not implemented (out of dev scope).",
+      "Frontend subscription UI + acctStore left for S2.",
+      "?token= query token must be redacted in prod access logs.",
+      "Full regression not run."
+    ]
+  },
+  "ag_workbook_toolchain_02_work_package": {
+    "id": "AG-WORKBOOK-TOOLCHAIN-02",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "title": "Agent 工作簿与演示文稿工具链第二批：工作簿会话能力挂载与提示词路由引导",
+    "status": "READY (Scope Accepted)",
+    "confirmation": "YES",
+    "authorization": "2026-12-05 人类直接下达《继续完成 Binder Agent 工作簿与演示文稿工具链的后续工作》任务指令，明确编译回归、第二批工作簿动作、提示词路由核查与全量验证四项。",
+    "issue_trace": ".governance/issues/AG-WORKBOOK-TOOLCHAIN-02.md",
+    "scope_reason": "把工作簿合并、行列插删、工作表管理、数据操作与 CSV 导出挂载为统一动作，并把新建 .xlsx/.pptx 的路由从 plan_workspace_operation 分流到 doc.create_xlsx / doc.create_pptx。",
+    "allowed_files": [
+      "src-tauri/src/ag/action_providers/mod.rs",
+      "src-tauri/src/ag/tool_registry.rs",
+      "src-tauri/src/ag/xlsx_edit_tools.rs",
+      "src-tauri/src/ag/prompts.rs",
+      "src-tauri/src/ag/action_meta_tools.rs",
+      ".governance/issues/AG-WORKBOOK-TOOLCHAIN-02.md",
+      ".governance/active_scope.json"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "governance.config.json",
+      "docs/00_core/A-CORE-C-P-01_APC.md",
+      "src/**",
+      "cloud/**",
+      "src-tauri/src/ed/**",
+      "src-tauri/src/ent/**",
+      "src-tauri/src/doc/**"
+    ],
+    "constraints": [
+      "只复用 ed::xlsx_session 既有方法，不复制会话逻辑，不修改 src-tauri/src/ed/**。",
+      "每个新动作先 open_or_get_session 校验可编辑身份，只读原件返回 WS_XLSX_READONLY_ORIGINAL。",
+      "不新增 RULE / CHAIN / CONSTRAINT / TERM，不新增 @GOV 块，不改既有 boundary 语义。",
+      "提示词与工具描述只补路由引导，不改变 plan_workspace_operation 的计划与确认语义。"
+    ],
+    "validation": {
+      "rust_ag_targeted": "passed(本单范围): 428 passed / 2 failed；两条失败为并行工作包的既有红项（ag::verification、ag::turn_runtime）",
+      "action_providers_tests": "passed: 3/3（含新增 workbook_batch2_merge_grid_sheets_data_ops_and_csv_are_invocable）",
+      "rust_full": "870 passed / 2 failed / 0 filtered（872）；失败集合与改动前 ag:: 运行一致",
+      "isolation_check": "passed: 以 HEAD + 本单 5 个文件独立构建，ag::turn_runtime 门禁用例通过、ag::action_providers 3 条用例通过，证明两条失败来自其它未提交工作包",
+      "compile": "passed: cargo test --lib 编译通过，无新增 warning/error",
+      "real_webview": "not verified（未在实机 WKWebView 走完整对话回合）",
+      "governance_audit": "passed: npm run governance:audit exit 0，governance/test_governance/product_capability 均 0 findings 0 warnings"
+    },
+    "stop_conditions": [],
+    "unresolved_items": [
+      "ED 会话层既有缺陷：commit_merge_cells 不清除合并区非锚格的未保存 overlay，之后任何结构性保存会报 DOC_XLSX_MERGE_NON_ANCHOR（src-tauri/src/ed/** 不在本单范围）。",
+      "ag::verification::development_scenarios_execute_real_core_and_release_isolated_state 与 ag::turn_runtime::tests::fixed_runtime_gate_transport_failures_close_without_model_or_tool_replay 为并行工作包（RUST-GREEN-CLOSE-01 / PROD-AUTH-CUTOVER-01 / AG-STREAM-BUDGET-REPAIR-01）的未完成红项，本单未修复。",
+      "未在实机 WKWebView 用真实模型回合验证 doc.create_xlsx → workbook.* 的端到端对话链路。"
+    ]
+  },
+  "prod_auth_cutover_work_package": {
+    "id": "PROD-AUTH-CUTOVER-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "READY",
+    "confirmation": "YES",
+    "authorization": "2026-12-05 人类《客户端生产网关与真实登录切轨 · S1a》指令",
+    "issue_trace": ".governance/issues/PROD-AUTH-CUTOVER-01.md",
+    "scope_reason": "S1a：dev/prod 认证边界 + TokenVault 归口 + 401 清库不重试 + acct.status/login/logout；订阅状态留 S1b。",
+    "allowed_files": [
+      "src-tauri/src/ent/gateway.rs",
+      "src-tauri/src/ent/byok.rs",
+      "src-tauri/src/acct/token.rs",
+      "src-tauri/src/acct/session.rs",
+      "src-tauri/src/acct/commands.rs",
+      "src-tauri/src/acct/mod.rs",
+      "src-tauri/src/lib.rs",
+      "docs/01_modules/ACCT/A-ACCT-M-T-01_账号会话技术设计.md",
+      "docs/01_modules/ACCT/A-ACCT-I-P-01_账号会话接口协议.md",
+      "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md",
+      "docs/01_modules/ENT/A-ENT-I-P-01_订阅门控接口协议.md",
+      ".governance/issues/PROD-AUTH-CUTOVER-01.md",
+      ".governance/active_scope.json",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "governance.config.json",
+      ".governance/test-governance.json",
+      "cloud/dev-gateway/**",
+      "src/**",
+      "src-tauri/src/ag/**",
+      "src-tauri/src/doc/**"
+    ],
+    "constraints": [
+      "prod 禁 dev@binder.local；无令牌 ENT_NO_TOKEN+reauth_required。",
+      "prod 必须显式 HTTPS BINDER_GW_URL，禁 localhost 回落。",
+      "401/reauth_required 清 TokenVault 转 Unauthenticated，禁自动重试。",
+      "令牌明文不入 IPC/日志/配置。",
+      "ent.subscription_status 仅文档 blocked，不实现。"
+    ],
+    "runtime_report": ".governance/issues/PROD-AUTH-CUTOVER-01.md",
+    "validation": {
+      "cargo_check": "passed",
+      "governance_generate": "passed (749 @GOV, 139 rules, 264 mappings, 201 assets, 2010 cases)",
+      "governance_audit": "passed (0 findings, 0 failed checks)",
+      "rust_tests": "passed in clean HEAD worktree: prod_auth 5/5, ent::gateway 33/33, acct 5/5, ent::byok 3/3",
+      "main_tree_test_build": "blocked by parallel AG uncommitted change (missing invoke_s1_for_test)",
+      "full_suite": "not run"
+    },
+    "changed_files": [
+      "src-tauri/src/ent/gateway.rs",
+      "src-tauri/src/ent/byok.rs",
+      "src-tauri/src/acct/token.rs",
+      "src-tauri/src/acct/commands.rs",
+      "src-tauri/src/acct/mod.rs",
+      "src-tauri/src/lib.rs",
+      "docs/01_modules/ACCT/A-ACCT-M-T-01_账号会话技术设计.md",
+      "docs/01_modules/ACCT/A-ACCT-I-P-01_账号会话接口协议.md",
+      "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md",
+      "docs/01_modules/ENT/A-ENT-I-P-01_订阅门控接口协议.md",
+      ".governance/issues/PROD-AUTH-CUTOVER-01.md",
+      ".governance/active_scope.json",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "unresolved_items": [
+      "ent.subscription_status blocked until S1b /subscription/status.",
+      "Main-tree cargo test blocked by parallel AG change.",
+      "HEAD 32a9e8c2 lacks uncommitted map module -> not standalone buildable.",
+      "Full regression not run."
+    ]
+  },
+  "rust_green_close_work_package": {
+    "id": "RUST-GREEN-CLOSE-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "title": "第 2 轮审计收口：Book @GOV 唯一性、PRV 可见性、验证用例隔离与 Rust 单测",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-12-05 人类《基于第 2 轮审计报告的 4 项低风险、立竿见影收口》任务指令",
+    "issue_trace": ".governance/issues/RUST-GREEN-CLOSE-01.md",
+    "scope_reason": "复核 Book @GOV ID 唯一性、统一 PRV EPUB 类型可见性、隔离 ag::verification 用例并修正陈旧的预算断言，补齐 Book 校验/原子读写与 export_book 包结构单测。",
+    "allowed_files": [
+      "src-tauri/src/workspace/book.rs",
+      "src-tauri/src/workspace/routes.rs",
+      "src-tauri/src/prv/mod.rs",
+      "src-tauri/src/prv/epub.rs",
+      "src-tauri/src/ag/verification.rs",
+      ".governance/issues/RUST-GREEN-CLOSE-01.md",
+      ".governance/active_scope.json",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "forbidden_files": [
+      "src/**",
+      "cloud/**",
+      ".github/**",
+      "vite.config.ts",
+      "package.json",
+      "package-lock.json",
+      "src-tauri/Cargo.toml",
+      "src-tauri/Cargo.lock",
+      "scripts/audit_*",
+      "scripts/test_governance*",
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "governance.config.json",
+      "docs/00_core/A-CORE-C-P-01_APC.md",
+      ".governance/test-governance.json"
+    ],
+    "constraints": [
+      "不新增导出符号、不新增 RULE/CHAIN/CONSTRAINT/TERM，不改变已有 @GOV boundary 语义。",
+      "测试隔离不得通过 --test-threads=1、#[ignore] 或删除断言实现；默认并行必须稳定。",
+      "Book 清单校验失败不得覆盖已有合法清单或留下半成品。",
+      "EPUB 包结构保持 mimetype Stored 首条、container.xml、OPF 3.0、nav 与章节顺序。"
+    ],
+    "validation": {
+      "cargo_check": "passed: EXIT 0, 0 errors / 0 warnings",
+      "targeted_tests": "passed: ag::verification::tests 2/2, workspace::book::tests 4/4, prv::export_book 1/1",
+      "rust_lib": "871 passed / 1 failed / 0 filtered (872): only ag::turn_runtime::tests::fixed_runtime_gate_transport_failures_close_without_model_or_tool_replay, out of scope",
+      "sm_broadcast": "6 passed / 1 failed: action_engine_v2_end_to_end_red_team_and_nfr_benchmarks (L1 slim=21 > 18), out of scope",
+      "governance_audit": "passed: EXIT 0, 0 findings, 0 failed checks, 746 code blocks",
+      "test_inventory": "passed: EXIT 0, 201 assets / 2010 cases / 0 unowned / 0 focused",
+      "git_diff": "only .governance/issues/RUST-GREEN-CLOSE-01.md, .governance/active_scope.json, src-tauri/src/ag/verification.rs, src-tauri/src/prv/mod.rs, src-tauri/src/workspace/book.rs"
+    },
+    "changed_files": [
+      "src-tauri/src/workspace/book.rs",
+      "src-tauri/src/prv/mod.rs",
+      "src-tauri/src/ag/verification.rs",
+      ".governance/issues/RUST-GREEN-CLOSE-01.md",
+      ".governance/active_scope.json"
+    ],
+    "unresolved_items": [
+      "ag::turn_runtime::tests::fixed_runtime_gate_transport_failures_close_without_model_or_tool_replay：Http(403) ordinal=2 仅 1 次 Gate，期望 2；单独复现确定性失败，非本单文件。",
+      "sm_broadcast::action_engine_v2_end_to_end_red_team_and_nfr_benchmarks：L1 slim=21 超过人类已确认预算 18；由并行 AG-WORKBOOK-TOOLCHAIN-02 新增常驻工具引入。",
+      "ag::verification 夹具已适配历史压缩（压缩摘要调用单独计数、压缩尾部工具回执合并、真实 next_cursor 提取），不修改生产业务规则。"
+    ],
+    "stop_conditions": [
+      "SC-04 VALIDATION_BLOCKED: 全量 cargo test --lib 与 sm_broadcast 仍各有 1 条非本 Scope 失败（ag::turn_runtime 门禁计数、L1 slim=21 > 18），由并行未提交工作包 PROD-AUTH-CUTOVER-01 / AG-STREAM-BUDGET-REPAIR-01 / AG-WORKBOOK-TOOLCHAIN-02 引入；本单 4 项已完成，但未获人类裁决前不改其生产逻辑/门禁。"
+    ]
+  },
+  "format_mainline_close_work_package": {
+    "id": "FORMAT-MAINLINE-CLOSE-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "READY",
+    "confirmation": "YES",
+    "authorization": "2026-12-05 人类《格式主线收尾》任务指令",
+    "issue_trace": ".governance/issues/FORMAT-MAINLINE-CLOSE-01.md",
+    "scope_reason": "导出目标统一查 FORMAT_SPECS、PlainText 按扩展名懒加载语法高亮、移除 tableData.isTableFile 薄别名。",
+    "allowed_files": [
+      "src/components/ed/exportTargets.ts",
+      "src/components/prv/PrvToolbar.tsx",
+      "src/components/prv/PrvToolbar.test.tsx",
+      "src/components/ed/PlainTextEditor.tsx",
+      "src/components/ed/EditorCore.test.tsx",
+      "src/components/ed/EditorControls.test.tsx",
+      "src/services/tableData.ts",
+      "src/services/prvRuntime.test.ts",
+      "src/services/systemRuntime.test.ts",
+      "package.json",
+      "package-lock.json",
+      "scripts/test_governance.test.mjs",
+      "docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md",
+      ".governance/issues/FORMAT-MAINLINE-CLOSE-01.md",
+      ".governance/active_scope.json",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "governance.config.json",
+      "docs/00_core/A-CORE-C-P-01_APC.md",
+      ".governance/test-governance.json",
+      "src-tauri/**"
+    ],
+    "constraints": [
+      "导出目标唯一来源 FORMAT_SPECS；菜单顺序不变。",
+      "语言包仅高亮，不引入补全/lint/格式化。",
+      "移除 isTableFile 后不得有生产消费者。"
+    ],
+    "runtime_report": ".governance/issues/FORMAT-MAINLINE-CLOSE-01.md",
+    "validation": {
+      "typescript": "passed",
+      "build": "passed (27.79s)",
+      "governance_generate": "passed (746 @GOV, 138 rules, 263 mappings, 201 assets, 1998 cases)",
+      "governance_audit": "passed (0 findings, 0 failed checks)",
+      "targeted_tests": "passed: language load 1/1, PrvToolbar+prvRuntime 37/37, EditorControls export 1/1, systemRuntime 26/26",
+      "full_suite": "not re-run (S-level close; targeted + governance gates passed)"
+    },
+    "changed_files": [
+      "src/components/ed/exportTargets.ts",
+      "src/components/prv/PrvToolbar.tsx",
+      "src/services/tableData.ts",
+      "src/components/ed/PlainTextEditor.tsx",
+      "src/components/ed/EditorCore.test.tsx",
+      "src/services/prvRuntime.test.ts",
+      "src/services/systemRuntime.test.ts",
+      "package.json",
+      "package-lock.json",
+      "scripts/test_governance.test.mjs",
+      "docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      ".governance/issues/FORMAT-MAINLINE-CLOSE-01.md",
+      ".governance/active_scope.json"
+    ],
+    "unresolved_items": [
+      "package.json/lock 含并行改动，提交时需一并确认。",
+      ".toml 无官方 lang 包，仍纯文本。",
+      "全量前端/Rust 未重跑。"
+    ]
+  },
   "prv_epub_book_work_package": {
     "id": "PRV-EPUB-BOOK-01",
     "task_type": "CODE_CHANGE",
@@ -5479,5 +5967,40 @@
       "Read-only external charts cannot be edited or deleted by design."
     ],
     "resolution": "2026-12-05 架构裁决后完成工程边界对齐：外部图表只读保留、透视表行列插删保护、定向测试通过；归档 RESOLVED (Scope Aligned & Accepted)。"
+  },
+  "ed_xlsx_merge_save_work_package": {
+    "id": "ED-XLSX-MERGE-SAVE-01",
+    "task_type": "CODE_CHANGE_MINOR",
+    "governance_phase": "IMPLEMENTATION",
+    "status": "RESOLVED",
+    "confirmation": "YES",
+    "authorization": "2026-12-06 人类直接下达合并单元格落盘缺陷修复小单。",
+    "issue_trace": ".governance/issues/ED-XLSX-MERGE-SAVE-01.md",
+    "scope_reason": "只修复合并事务非锚格覆盖、保存净补丁折叠与原生非锚格 Clear 白名单。",
+    "allowed_files": [
+      "src-tauri/src/ed/xlsx_session.rs",
+      "src-tauri/src/doc/native_xlsx.rs",
+      ".governance/issues/ED-XLSX-MERGE-SAVE-01.md",
+      ".governance/active_scope.json"
+    ],
+    "forbidden_files": [
+      "src-tauri/src/doc/pptx_session.rs",
+      "src-tauri/src/doc/native_docx/**",
+      "cloud/**"
+    ],
+    "constraints": [
+      "保持 commit_merge_cells 对外签名不变。",
+      "撤销合并必须恢复非锚格原值，重做后非锚格为空。",
+      "保存只送净有效补丁；原生层仅放行 Clear/SetStyle 到非锚格。"
+    ],
+    "stop_conditions": [],
+    "validation": {
+      "session_tests": "passed: ed::xlsx_session::tests 21/21",
+      "native_tests": "passed: doc::native_xlsx::tests 9/9",
+      "ag_tests": "passed: ag::action_providers::tests 3/3",
+      "xlsx_suite": "passed: cargo test --lib xlsx 46/46",
+      "governance_audit": "passed: exit 0"
+    },
+    "runtime_report": ".governance/issues/ED-XLSX-MERGE-SAVE-01.md"
   }
 }
