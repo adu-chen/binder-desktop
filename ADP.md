@@ -183,28 +183,61 @@ scope_reason: [一句话说明范围依据]
 `confirmation: YES` 后只能修改 allowed_files。
 `confirmation` 字段只能由人类将 PENDING 改为 YES，AI 不得自行修改。
 
-**编辑时刻强制（可选钩子）：**
+**机器可读 Scope 存储（v2，多 Scope）：**
 
-`scripts/scope_lock_guard.mjs` 作为 Claude Code PreToolUse 钩子（`.claude/settings.json` 中按
-`Edit|Write|MultiEdit` 匹配），在每次写文件前强制 Scope Lock。它读取项目根的
-`.governance/active_scope.json`——Scope Lock 块的机器可读镜像：
+`.governance/active_scope.json` 只是**指针**，不再承载 Scope 内容：
 
 ```json
 {
-  "task_type": "CODE_CHANGE",
-  "allowed_files": ["src/foo.ts"],
-  "forbidden_files": ["src/baz.ts"],
-  "confirmation": "PENDING | YES",
-  "scope_reason": "一句话说明范围依据"
+  "schema_version": 2,
+  "scopes_dir": ".governance/scopes",
+  "active_scope_id": "<SCOPE-ID> 或 null",
+  "active_scope_file": ".governance/scopes/<SCOPE-ID>.json 或 null",
+  "parallel_scope_ids": ["<并行 SCOPE-ID>"],
+  "archived_scopes_dir": ".governance/scopes/archive"
 }
 ```
 
-行为：
-- 文件不存在（无活跃 Scope Lock）→ 放行，不干扰隐式 Scope 与 `CODE_CHANGE_MINOR`。
-- `confirmation` 非 `YES` → 阻断所有文件编辑。
-- 目标文件不在 `allowed_files` 或命中 `forbidden_files` → 阻断（SC-01）。
+- 活跃 Scope 完整内容写入 `.governance/scopes/<SCOPE-ID>.json`，字段与旧版一致
+  （`task_type` / `allowed_files` / `forbidden_files` / `confirmation` / `scope_reason` /
+  `issue_trace` / `status` / `governance_phase`）。
+- `active_scope_id: null` 表示**空闲态**（无活跃 Scope Lock）：按 §1.2 允许
+  `CODE_CHANGE_MINOR` / `DOC_ONLY` 等轻量路径直接工作；此时工作树若存在未提交改动，
+  `governance:audit` 输出 `WORKTREE_CHANGE_UNSCOPED` 警告但不阻断。
+- 已完成 Scope 必须移入 `.governance/scopes/archive/<SCOPE-ID>.json` 并补 `_archived_at`；
+  归档文件不再参与编辑期放行，仅供追溯。
+- 禁止再向 `active_scope.json` 堆叠 `*_work_package` 等旁路 key。
 
-`CODE_CHANGE` 建立 Scope Lock 时应同步写入该文件，`confirmation` 字段同样只能由人类改为 `YES`。
+**并行 Scope 登记与切换：**
+
+1. 每个并行任务在 `.governance/scopes/<SCOPE-ID>.json` 建立独立 Scope（`confirmation: YES` 由人类确认）。
+2. 在指针 `parallel_scope_ids` 登记并行 Scope；`active_scope_id` 只指向一个主 Scope。
+3. 编辑期放行集合 = 活跃 Scope 的 `allowed_files` ∪ 已登记并行 Scope 的 `allowed_files`；
+   任一 Scope 的 `forbidden_files` 一票否决。
+4. 归属不明时用环境变量 `BINDER_SCOPE_ID=<SCOPE-ID>` 指定判定基准（钩子与审计均支持）。
+5. Scope 完成后：移入 `archive/` → 从 `parallel_scope_ids` 移除 → 若其为 `active_scope_id`，
+   将 `active_scope_id` 与 `active_scope_file` 复位为 `null` 且保持 `parallel_scope_ids: []`。
+6. 当前注册表快照可随时用 `npm run scope:show` 查看（活跃/并行/归档数量与状态）。
+
+**工作树 Diff 归属门禁：**
+
+`npm run governance:audit` 在存在活跃 Scope 时，用 `git status --short -uall` 逐文件校验改动是否被
+活跃/并行 Scope 覆盖；未归属或命中 `forbidden_files` 时 fail-closed（`WORKTREE_CHANGE_UNOWNED`，
+exit 1）并列出文件。空闲态只告警。该门禁用于阻断「多包混写 + 假绿灯」。
+
+**编辑时刻强制（可选钩子）：**
+
+`scripts/scope_lock_guard.mjs` 作为 PreToolUse 钩子（`Edit|Write|MultiEdit`），经
+`scripts/scope_registry.mjs` 解析指针与 Scope 文件：
+
+- 指针缺失或无法解析 → 放行（fail-open，避免钩子故障锁死会话）。
+- 空闲态（`active_scope_id: null`）→ 放行；已登记并行 Scope 的 `forbidden_files` 仍阻断。
+- `confirmation` 非 `YES` → 阻断所有文件编辑。
+- 目标文件不在允许集合或命中任一 `forbidden_files` → 阻断（SC-01）。
+- `.governance/active_scope.json` 与 `scopes/` 目录自身始终可写，便于建立/归档 Scope。
+
+`CODE_CHANGE` 建立 Scope Lock 时应写入 `scopes/<SCOPE-ID>.json` 并更新指针；
+`confirmation` 字段同样只能由人类改为 `YES`。
 
 ### 3.2 隐式 Scope
 

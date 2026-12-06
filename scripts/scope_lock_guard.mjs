@@ -45,7 +45,16 @@ try { registry = loadScopeRegistry(cwd); } catch { allow(); }
 if (registry.error && !registry.legacy) allow();
 
 const active = registry.active;
-if (!active) allow();
+// 空闲态（active_scope_id=null）：按 ADP §1.2 放行 CODE_CHANGE_MINOR / DOC_ONLY；
+// 已登记并行 Scope 的 forbidden_files 仍然阻断。
+if (!active) {
+  for (const scope of registry.parallel || []) {
+    if (matchesAnyPattern(rel, scope.forbidden_files)) {
+      block(`文件 ${rel} 命中已登记并行 Scope ${scope.id ?? '(unnamed)'} 的 forbidden_files，禁止修改（SC-01 SCOPE_VIOLATION）。`);
+    }
+  }
+  allow();
+}
 
 // 目标文件归一化为相对项目根的路径
 let rel = isAbsolute(filePath) ? relative(cwd, filePath) : filePath;

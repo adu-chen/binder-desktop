@@ -116,3 +116,19 @@ ADP §3.1（Scope Lock confirmation）、ADP §4（Stop Conditions）。记为 *
 - 归档脚本为一次性迁移，未入库；归档结果可人工核对（每份含 `_source_key` / `_archived_at`）。
 - 未修改 ADU/ADP/AGENTS/CLAUDE；新存储模型以本 Issue Trace 与 `scope_registry.mjs` 注释为准。
 - `EXEMPTION-GW-DEV-01` 仅登记「dev-gateway 不在 test:inventory 发现根」这一事实，未改变其可执行变更需映射到 GW 模块的要求。
+
+---
+
+## 收尾记录（2026-12-06）
+
+- **指针复位**：`GOV-MULTI-SCOPE-01` 移入 `.governance/scopes/archive/`（补 `_archived_at`），
+  `active_scope.json` 的 `active_scope_id` / `active_scope_file` 设为 `null`，`parallel_scope_ids: []` → **空闲态**。
+- **空闲态行为**：`scope_lock_guard` 放行（仅并行 Scope 的 forbidden 阻断）；`governance:audit`
+  对未提交改动输出 `WORKTREE_CHANGE_UNSCOPED` **警告但不阻断**（对齐 ADP §1.2 轻量路径）。
+- **ADP.md §3.1**（人类显式授权）：旧版单体 schema 替换为 v2 指针 + `scopes/<SCOPE-ID>.json` + `archive/`；
+  新增并行 Scope 登记/切换流程（`parallel_scope_ids` + `BINDER_SCOPE_ID` + 完成后归档并复位 `null`）。
+- **新增 `npm run scope:show`**：输出 pointer 模式、活跃 Scope（或空闲态）、并行 Scope 的
+  allowed_files 数量与状态、归档数量；只读。
+- **CLAUDE.md / AGENTS.md**：grep 确认仅引用 `.governance/active_scope.json` 路径，无旧 schema 字段硬编码，未修改。
+- **验证**：`npm run scope:show`（idle，136 归档）、`npm run test:governance`（30/30 passed）、
+  `npm run governance:audit`（idle + 9 改动 → passed，1 条 warning，0 findings）。

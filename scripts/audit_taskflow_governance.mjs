@@ -976,7 +976,9 @@ if (issuePath !== null) runIssueScopeAudit(issuePath);
 // 工作树存在未提交改动时，每条改动路径必须被活跃 Scope（或已登记并行 Scope）的
 // allowed_files 覆盖；未归属即 fail-closed，避免「多包混写 + 假绿灯」。
 const scopeLockFindings = [];
+const scopeLockWarnings = [];
 function addScopeLockFinding(type, message, details = {}) { scopeLockFindings.push({ type, message, ...details }); }
+function addScopeLockWarning(type, message, details = {}) { scopeLockWarnings.push({ type, message, ...details }); }
 
 function runWorktreeOwnershipAudit() {
   const changed = getChangedFiles();
@@ -994,8 +996,30 @@ function runWorktreeOwnershipAudit() {
     return;
   }
   if (!registry.active) {
-    addScopeLockFinding('WORKTREE_CHANGE_UNOWNED', '工作树存在未提交改动但无活跃 Scope Lock', { files: changed, active_hint: 'BINDER_SCOPE_ID 或 .governance/active_scope.json' });
-    addCheck({ name: 'worktree diff ownership', status: 'failed', changed_files: changed.length, unowned: changed, forbidden: [] });
+    // 空闲态（active_scope_id=null）：ADP §1.2 允许 CODE_CHANGE_MINOR / DOC_ONLY 不持活跃 Scope。
+    // 此处只告警不阻断，但已登记并行 Scope 的 forbidden_files 仍一票否决。
+    const parallelScopes = registry.parallel || [];
+    const forbiddenIdle = changed.filter((file) => parallelScopes.some((scope) => matchesAnyPattern(file, scope.forbidden_files)));
+    const unscoped = changed.filter((file) => !parallelScopes.some((scope) => matchesAnyPattern(file, scope.allowed_files)));
+    if (forbiddenIdle.length) {
+      addScopeLockFinding('WORKTREE_CHANGE_FORBIDDEN', '改动文件命中已登记并行 Scope 的 forbidden_files', { files: forbiddenIdle });
+    }
+    if (unscoped.length) {
+      addScopeLockWarning('WORKTREE_CHANGE_UNSCOPED', '空闲态（无活跃 Scope Lock）下的未提交改动未归属任何 Scope；按 ADP §1.2 放行，仅提示', {
+        idle: true,
+        files: unscoped,
+      });
+    }
+    addCheck({
+      name: 'worktree diff ownership',
+      status: forbiddenIdle.length === 0 ? 'passed' : 'failed',
+      mode: 'idle',
+      changed_files: changed.length,
+      parallel_scopes: parallelScopes.map((scope) => scope.id ?? null),
+      unowned: [],
+      unscoped,
+      forbidden: forbiddenIdle,
+    });
     return;
   }
   const scopes = [registry.active, ...(registry.parallel || [])];
@@ -1298,6 +1322,7 @@ const result = {
   checks,
   governance_findings,
   scope_lock_findings: scopeLockFindings,
+  scope_lock_warnings: scopeLockWarnings,
   term_findings,
   semantic_review_candidates: semanticReviewCandidates,
   new_domain_concept_candidates: newDomainCandidates,

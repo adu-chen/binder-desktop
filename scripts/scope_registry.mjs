@@ -64,7 +64,10 @@ export function loadScopeFile(root, relPath) {
 export function loadPointer(root) {
   const raw = readJson(root, ACTIVE_SCOPE_REL);
   if (!raw) return { pointer: null, legacy: raw, missing: true };
-  if (!raw.active_scope_id) return { pointer: null, legacy: raw, missing: false };
+  // v2 指针以 schema_version / scopes_dir 判定；active_scope_id 允许为 null（空闲态）。
+  const isPointer = raw.schema_version === SCOPE_SCHEMA_VERSION
+    || (raw.scopes_dir && Object.prototype.hasOwnProperty.call(raw, 'active_scope_id'));
+  if (!isPointer) return { pointer: null, legacy: raw, missing: false };
   return { pointer: raw, legacy: null, missing: false };
 }
 
@@ -105,30 +108,49 @@ export function loadScopeRegistry(root, options = {}) {
   }
 
   const scopesDir = pointer.scopes_dir || DEFAULT_SCOPES_DIR;
-  const explicitId = options.scopeId || process.env.BINDER_SCOPE_ID || null;
-  const activeId = explicitId || pointer.active_scope_id;
-  const activeRel = pointer.active_scope_file && activeId === pointer.active_scope_id
-    ? pointer.active_scope_file
-    : scopePathForId(pointer, activeId);
-  const active = loadScopeFile(root, activeRel);
-  if (!active) {
-    return { schemaVersion: SCOPE_SCHEMA_VERSION, pointer, active: null, parallel: [], all: [], legacy: null, error: `active scope file not found: ${activeRel}` };
-  }
+  const archiveDir = `${scopesDir}/${ARCHIVE_DIR_NAME}`;
+  const archived = listJson(root, archiveDir)
+    .map((relPath) => loadScopeFile(root, relPath))
+    .filter(Boolean);
 
   const parallelIds = Array.isArray(pointer.parallel_scope_ids) ? pointer.parallel_scope_ids : [];
   const parallel = [];
   for (const id of parallelIds) {
     const scope = loadScopeFile(root, scopePathForId(pointer, id));
     if (!scope) {
-      return { schemaVersion: SCOPE_SCHEMA_VERSION, pointer, active, parallel: [], all: [], legacy: null, error: `parallel scope file not found: ${scopePathForId(pointer, id)}` };
+      return { schemaVersion: SCOPE_SCHEMA_VERSION, pointer, active: null, parallel: [], all: [], archived, scopesDir, archiveDir, idle: false, legacy: null, error: `parallel scope file not found: ${scopePathForId(pointer, id)}` };
     }
     parallel.push(scope);
   }
 
-  const archiveDir = `${scopesDir}/${ARCHIVE_DIR_NAME}`;
-  const archived = listJson(root, archiveDir)
-    .map((relPath) => loadScopeFile(root, relPath))
-    .filter(Boolean);
+  const explicitId = options.scopeId || process.env.BINDER_SCOPE_ID || null;
+  const activeId = explicitId || pointer.active_scope_id || null;
+
+  // 空闲态（active_scope_id=null）：无活跃 Scope Lock，仅可能登记并行 Scope。
+  // 与 ADP §1.2 一致：CODE_CHANGE_MINOR / DOC_ONLY 不需要活跃 Scope。
+  if (!activeId) {
+    return {
+      schemaVersion: SCOPE_SCHEMA_VERSION,
+      pointer,
+      active: null,
+      parallel,
+      all: [...parallel, ...archived],
+      archived,
+      scopesDir,
+      archiveDir,
+      idle: true,
+      legacy: null,
+      error: null,
+    };
+  }
+
+  const activeRel = pointer.active_scope_file && activeId === pointer.active_scope_id
+    ? pointer.active_scope_file
+    : scopePathForId(pointer, activeId);
+  const active = loadScopeFile(root, activeRel);
+  if (!active) {
+    return { schemaVersion: SCOPE_SCHEMA_VERSION, pointer, active: null, parallel, all: [...parallel, ...archived], archived, scopesDir, archiveDir, idle: false, legacy: null, error: `active scope file not found: ${activeRel}` };
+  }
 
   return {
     schemaVersion: SCOPE_SCHEMA_VERSION,
@@ -139,6 +161,7 @@ export function loadScopeRegistry(root, options = {}) {
     archived,
     scopesDir,
     archiveDir,
+    idle: false,
     legacy: null,
     error: null,
   };

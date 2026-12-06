@@ -33,5 +33,7 @@
     "negative_probe": "passed: unowned probe caused exit 1 with WORKTREE_CHANGE_UNOWNED",
     "scope_split": "134 个历史 key 拆分归档 + LEGACY-ACTIVE-SCOPE.json；指针 schema_version=2"
   },
-  "unresolved_items": []
+  "unresolved_items": [],
+  "_archived_at": "2026-12-06",
+  "_archived_reason": "治理改造收尾：完成多 Scope 存储、Diff 门禁与路径注册表后复位为空闲态"
 }
