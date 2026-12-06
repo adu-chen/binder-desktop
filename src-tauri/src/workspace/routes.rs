@@ -1324,7 +1324,15 @@ pub(crate) fn route_restore_node(
             .map(|row| row.diff_id)
             .collect();
         if !pending_for_doc.is_empty() {
-            let _ = de::lifecycle::expire_diffs(&conn, &pending_for_doc, Some("timeline_restored"));
+            // DIFF-P1-11：经 SM-WS-02/SM-DE-01 逐条过期并广播 Expired，避免前端残留幽灵待审卡
+            for diff_id in &pending_for_doc {
+                if discard_diff_sm(app, &conn, diff_id, "expired", Some("timeline_restored")).is_ok() {
+                    sm_events::emit_sm_state(
+                        app,
+                        sm_events::SmStatePayload::new("SM-DE-01", diff_id, "Expired", true),
+                    );
+                }
+            }
         }
         Ok(restored_entry)
     };
@@ -1437,9 +1445,23 @@ pub(crate) fn route_discard_unsaved_sessions(
     let (discarded_dirty_snapshots, discarded_awaiting_save_diffs) =
         de::lifecycle::discard_dirty_sessions(&conn, &ws.workspace_id, "user_discarded_on_close")
             .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?;
+    // DIFF-P0-06：用户显式选择“放弃未保存修改并关闭”时，一并清算残余 pending 行（含 conflict/error/pptx_review_ops），
+    // 防止 sys.inspect_close 复核陷入不可解死锁。
+    let residual_pending: Vec<String> = de::lifecycle::list_pending(&conn, &ws.workspace_id)
+        .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?
+        .into_iter()
+        .map(|r| r.diff_id)
+        .collect();
+    let discarded_pending_diffs = if residual_pending.is_empty() {
+        0
+    } else {
+        de::lifecycle::expire_diffs(&conn, &residual_pending, Some("user_discarded_on_close"))
+            .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?
+    };
     Ok(serde_json::json!({
         "discardedDirtySnapshots": discarded_dirty_snapshots,
         "discardedAwaitingSaveDiffs": discarded_awaiting_save_diffs,
+        "discardedPendingDiffs": discarded_pending_diffs,
     }))
 }
 
@@ -1462,7 +1484,8 @@ pub(crate) fn emit_ws02<R: tauri::Runtime>(
     );
 }
 
-/// 经 SM-WS-02 落盘机驱动 apply：AwaitingDecision→Applying（广播）→ apply_diff effect →
+/// 经 SM-WS-02 落盘机驱动 apply：AwaitingDecision+Accepted→Applying（首次）或
+/// ApplyError+Retry→Applying（失败重试，DIFF-P2-03）→ apply_diff effect →
 /// ApplyOk→Applied / ApplyFail→ApplyError（广播）。
 pub(crate) fn apply_diff_sm(
     app: &tauri::AppHandle,
@@ -1472,10 +1495,16 @@ pub(crate) fn apply_diff_sm(
     abs: &std::path::Path,
     after: &[u8],
     loaded_baseline: Option<u64>,
+    is_retry: bool,
 ) -> Result<crate::types::TimelineEntry, IpcError> {
     use workspace::diff_apply::{transition, DiffApplyEvent, DiffApplyState};
-    let applying = transition(DiffApplyState::AwaitingDecision, DiffApplyEvent::Accepted)
-        .expect("SM-WS-02: AwaitingDecision+Accepted→Applying");
+    let applying = if is_retry {
+        transition(DiffApplyState::ApplyError, DiffApplyEvent::Retry)
+            .expect("SM-WS-02: ApplyError+Retry→Applying")
+    } else {
+        transition(DiffApplyState::AwaitingDecision, DiffApplyEvent::Accepted)
+            .expect("SM-WS-02: AwaitingDecision+Accepted→Applying")
+    };
     emit_ws02(app, diff_id, applying);
     match workspace::diff_apply::apply_diff(conn, diff_id, doc, abs, after, loaded_baseline) {
         Ok(entry) => {
