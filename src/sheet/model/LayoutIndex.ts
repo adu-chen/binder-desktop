@@ -58,7 +58,7 @@ export class LayoutIndex {
     this.hiddenCols = new Set(opts.hiddenCols ?? []);
     this._freezeRows = Math.max(0, Math.min(this.rowCount - 1, opts.freezeRows ?? 0));
     this._freezeCols = Math.max(0, Math.min(this.colCount - 1, opts.freezeCols ?? 0));
-    this._zoom = Math.max(0.5, Math.min(2.0, opts.zoom ?? 1));
+    this._zoom = Math.max(0.25, Math.min(4.0, opts.zoom ?? 1));
 
     this.rowHeights = new Float32Array(this.rowCount);
     this.colWidths = new Float32Array(this.colCount);
@@ -84,7 +84,7 @@ export class LayoutIndex {
   }
 
   setZoom(nextZoom: number): void {
-    const clamped = Math.max(0.5, Math.min(2.0, Number(nextZoom.toFixed(2))));
+    const clamped = Math.max(0.25, Math.min(4.0, Number(nextZoom.toFixed(2))));
     if (clamped === this._zoom) return;
     this._zoom = clamped;
     this.rebuildRowPrefix(0);

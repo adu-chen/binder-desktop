@@ -338,13 +338,13 @@ export function SheetTabBar({
           <button
             type="button"
             title="缩小"
-            disabled={zoom <= 0.5}
+            disabled={zoom <= 0.25}
             onClick={() => onZoomChange(zoom - 0.1)}
             style={{
               border: "none",
               background: "transparent",
               color: "var(--ink-3)",
-              cursor: zoom <= 0.5 ? "default" : "pointer",
+              cursor: zoom <= 0.25 ? "default" : "pointer",
               padding: "0 4px",
               fontSize: "13px",
             }}
@@ -371,13 +371,13 @@ export function SheetTabBar({
           <button
             type="button"
             title="放大"
-            disabled={zoom >= 2.0}
+            disabled={zoom >= 4.0}
             onClick={() => onZoomChange(zoom + 0.1)}
             style={{
               border: "none",
               background: "transparent",
               color: "var(--ink-3)",
-              cursor: zoom >= 2.0 ? "default" : "pointer",
+              cursor: zoom >= 4.0 ? "default" : "pointer",
               padding: "0 4px",
               fontSize: "13px",
             }}

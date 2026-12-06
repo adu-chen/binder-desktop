@@ -479,14 +479,40 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             cancelled: Some(self.ctx.cancelled.as_ref()),
                             decision_receipt_ids: &execution_grant.decision_receipt_ids,
                         };
-                        Some(
-                            ag::action_meta_tools::exec_invoke_action(
-                                Some(&self.ctx.app),
-                                &rt,
-                                params,
-                            )
-                            .await,
+                        let invoke_res = ag::action_meta_tools::exec_invoke_action(
+                            Some(&self.ctx.app),
+                            &rt,
+                            params,
                         )
+                        .await;
+                        if let Ok(ref res_json) = invoke_res {
+                            if let Some(created_rel) = extract_created_editable_rel_path(
+                                self.st.read_ctx.root(),
+                                res_json,
+                            ) {
+                                self.ctx.explicit_edit_target_set.insert_authorized(
+                                    created_rel,
+                                    ag::target_set::SOURCE_CREATE_DOCUMENT_BUNDLE,
+                                    Some(c.id.clone()),
+                                );
+                                let _ = crate::ag::turn_control::bind_agent_turn_edit_target_set(
+                                    self.ctx.state,
+                                    &self.ctx.session_id,
+                                    &self.ctx.turn_id,
+                                    &self.ctx.explicit_edit_target_set,
+                                );
+                                if let Some(task_run_id) = self.st.task_run_id.as_deref() {
+                                    if let Ok(conn) = self.ctx.state.db.lock() {
+                                        let _ = ag::target_set::persist_for_task_run(
+                                            &conn,
+                                            task_run_id,
+                                            &self.ctx.explicit_edit_target_set,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                        Some(invoke_res)
                     }
                 }
             } else if c.name == "ui_exec_command" || c.name == "ui_highlight_target" {
@@ -1335,5 +1361,68 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 self.st.continuation_messages.push(msg);
             }
         }
+    }
+}
+
+/// 当 `invoke_action` 在当前回合成功新建可编辑工作簿/演示文稿/草稿时，提取规范化后的工作区相对路径，
+/// 以便将该产物纳入当回合 `ExplicitEditTargetSet`，避免自建文件后立刻编辑却触发 `AG_EDIT_TARGET_UNAUTHORIZED`。
+fn extract_created_editable_rel_path(
+    ws_root: &std::path::Path,
+    action_result_json: &str,
+) -> Option<String> {
+    let val: serde_json::Value = serde_json::from_str(action_result_json).ok()?;
+    if val.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+        return None;
+    }
+    if val.get("outcomeKind").and_then(serde_json::Value::as_str) != Some("executed") {
+        return None;
+    }
+    let action_id = val.get("actionId").and_then(serde_json::Value::as_str)?;
+    if !matches!(action_id, "doc.create_xlsx" | "doc.create_pptx" | "doc.create_draft") {
+        return None;
+    }
+    let payload = val.get("payload")?;
+    let raw_rel = payload
+        .get("relPath")
+        .or_else(|| payload.get("draftPath"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    let abs = crate::workspace::resolve_in_workspace(ws_root, raw_rel).ok()?;
+    let rel = abs.strip_prefix(ws_root).ok()?;
+    Some(rel.to_string_lossy().replace('\\', "/"))
+}
+
+#[cfg(test)]
+mod created_target_auth_tests {
+    use super::extract_created_editable_rel_path;
+
+    #[test]
+    fn extracts_rel_path_for_executed_doc_create_xlsx() {
+        let dir = std::env::temp_dir().join(format!(
+            "binder-create-xlsx-auth-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let json = serde_json::json!({
+            "actionId": "doc.create_xlsx",
+            "ok": true,
+            "outcomeKind": "executed",
+            "payload": { "relPath": "mario_pixel_art.xlsx" }
+        })
+        .to_string();
+        assert_eq!(
+            extract_created_editable_rel_path(&dir, &json).as_deref(),
+            Some("mario_pixel_art.xlsx")
+        );
+        let denied = serde_json::json!({
+            "actionId": "doc.create_xlsx",
+            "ok": false,
+            "outcomeKind": "denied",
+            "payload": { "relPath": "mario_pixel_art.xlsx" }
+        })
+        .to_string();
+        assert_eq!(extract_created_editable_rel_path(&dir, &denied), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -56,7 +56,7 @@ export function CellInlineEditor({
     prevVisibleRef.current = visible;
   }, [visible, inputRef]);
 
-  const fontSize = Math.max(10, Math.min(28, Math.round((style?.fontSize ?? 11) * 1.22 * zoom)));
+  const fontSize = Math.max(8, Math.min(56, Math.round((style?.fontSize ?? 11) * 1.22 * zoom)));
   const x = Math.max(0, rect?.x ?? 0);
   const y = Math.max(0, rect?.y ?? 0);
   const w = Math.max(64, rect?.width ?? 100);

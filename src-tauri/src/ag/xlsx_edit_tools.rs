@@ -54,7 +54,7 @@ fn resolve_workspace_rel(ctx: &AgentReadContext, raw_path: &str) -> Result<Strin
  * rules:    BR-AG-DATA-014
  * boundary: in=AgentReadContextWorkspaceIdAndEditableXlsxPath | out=XlsxSessionOverviewJsonWithStableSheetIds | effect=fs,memory | does_not=modifyWorkbookOrOpenReadOnlyOriginal
  */
-/// 读取可编辑工作簿会话概览（稳定 `sheetId`、工作表名、合并区、保护标记与当前 `revision`）。
+/// 读取可编辑工作簿会话概览（稳定 `sheetId`、工作表名、合并区、保护标记、当前 `revision` 与待裁决提案摘要）。
 pub fn exec_read_workbook_session_overview(
     ctx: &AgentReadContext,
     workspace_id: &str,
@@ -67,7 +67,28 @@ pub fn exec_read_workbook_session_overview(
         .unwrap_or("");
     let rel = resolve_workspace_rel(ctx, raw_path)?;
     let snap = open_or_get_session(ctx.root(), workspace_id, &rel, false, false)?;
-    serde_json::to_string(&snap).map_err(|e| {
+    let mut val = serde_json::to_value(&snap).map_err(|e| {
+        IpcError::new("AG_XLSX_SERIALIZE_FAILED", &format!("序列化概览失败: {e}"), false, false)
+    })?;
+    let pending: Vec<serde_json::Value> = crate::de::xlsx_diff::list_xlsx_proposals(workspace_id, &rel)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| p.state == crate::de::xlsx_diff::XlsxProposalState::Pending)
+        .map(|p| {
+            serde_json::json!({
+                "planId": p.plan_id,
+                "summary": p.summary,
+                "targetRangeA1": p.target_range_a1,
+                "affectedCount": p.affected_count,
+                "stage": p.stage,
+            })
+        })
+        .collect();
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert("pendingProposalCount".to_string(), serde_json::json!(pending.len()));
+        obj.insert("pendingProposals".to_string(), serde_json::Value::Array(pending));
+    }
+    serde_json::to_string(&val).map_err(|e| {
         IpcError::new("AG_XLSX_SERIALIZE_FAILED", &format!("序列化概览失败: {e}"), false, false)
     })
 }
@@ -671,7 +692,29 @@ mod tests {
         assert_eq!(resp_json["proposal"]["affectedCount"], 625);
         let plan_id = resp_json["proposal"]["planId"].as_str().unwrap();
 
+        let ov_before: serde_json::Value = serde_json::from_str(
+            &exec_read_workbook_session_overview(
+                &ctx,
+                &ws_id,
+                &serde_json::json!({ "relPath": "pixel.xlsx" }),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(ov_before["pendingProposalCount"], 1);
+        assert_eq!(ov_before["pendingProposals"][0]["planId"], plan_id);
+
         accept_xlsx_proposal(&dir, &ws_id, plan_id).unwrap();
+        let ov_after: serde_json::Value = serde_json::from_str(
+            &exec_read_workbook_session_overview(
+                &ctx,
+                &ws_id,
+                &serde_json::json!({ "relPath": "pixel.xlsx" }),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(ov_after["pendingProposalCount"], 0);
         save_session(&dir, &ws_id, "pixel.xlsx", false).unwrap();
 
         let reloaded = open_or_get_session(&dir, &ws_id, "pixel.xlsx", true, false).unwrap();

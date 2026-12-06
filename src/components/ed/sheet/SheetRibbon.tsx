@@ -2558,7 +2558,7 @@ export function SheetRibbon({
                       title="缩小"
                       aria-label="缩小视图"
                       onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => onZoomChange(Math.max(0.5, zoom - 0.1))}
+                      onClick={() => onZoomChange(Math.max(0.25, zoom - 0.1))}
                     >
                       <SheetIcon name="zoomOut" size={14} />
                     </button>
@@ -2577,7 +2577,7 @@ export function SheetRibbon({
                       title="放大"
                       aria-label="放大视图"
                       onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => onZoomChange(Math.min(2, zoom + 0.1))}
+                      onClick={() => onZoomChange(Math.min(4, zoom + 0.1))}
                     >
                       <SheetIcon name="zoomIn" size={14} />
                     </button>

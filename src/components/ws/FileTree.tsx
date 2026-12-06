@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { useWsStore, type DocRefView } from "../../store/wsStore";
 import { registerUiCommandHandler } from "../../services/uiCommandRegistry";
 import { registerExpandedFoldersProvider } from "../../services/uiSnapshot";
@@ -292,9 +293,21 @@ export function FileTree({
     refresh();
     const onChanged = () => refresh();
     window.addEventListener("binder:xlsx-proposals-changed", onChanged);
+    let unlistenTauri: (() => void) | null = null;
+    let disposed = false;
+    void listen("binder:xlsx-proposals-changed", onChanged)
+      .then((fn) => {
+        if (disposed) fn();
+        else unlistenTauri = fn;
+      })
+      .catch(() => {
+        // 非 Tauri 测试环境静默跳过
+      });
     return () => {
       alive = false;
+      disposed = true;
       window.removeEventListener("binder:xlsx-proposals-changed", onChanged);
+      unlistenTauri?.();
     };
   }, []);
 

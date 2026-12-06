@@ -1233,9 +1233,7 @@ pub(crate) fn route_xlsx_list_proposals(
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
     let ws = active_ws(state)?;
     let list = crate::de::xlsx_diff::list_xlsx_proposals(&ws.workspace_id, &rel_path)?;
-    serde_json::to_value(list).map_err(|e| {
-        IpcError::new("DE_XLSX_SERIALIZE_FAILED", &format!("序列化提案列表失败: {e}"), false, false)
-    })
+    Ok(serde_json::json!({ "proposals": list }))
 }
 
 /// 路由 `de.xlsx_pending_proposal_counts`：全工作区待裁决工作簿提案计数（侧边栏徽标）。

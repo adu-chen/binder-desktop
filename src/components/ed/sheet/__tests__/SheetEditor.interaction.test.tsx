@@ -584,4 +584,41 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
 
     window.removeEventListener("binder:xlsx-proposals-changed", changed);
   });
+
+  it("组 7：表格网格支持 Ctrl/Cmd+滚轮与触摸板捏合缩放，普通滚轮不触发缩放", async () => {
+    await mountEditor();
+    const grid = screen.getByRole("grid");
+    const zoomButton = () => screen.getByTitle("重置缩放到 100%");
+
+    expect(zoomButton().textContent).toBe("100%");
+
+    // 普通滚轮不缩放
+    fireEvent.wheel(grid, { deltaY: -120 });
+    expect(zoomButton().textContent).toBe("100%");
+
+    // Ctrl+向上滚轮放大至 110%
+    fireEvent.wheel(grid, { deltaY: -120, ctrlKey: true });
+    await waitFor(() => expect(zoomButton().textContent).toBe("110%"));
+
+    // Meta+向下滚轮缩小回 100%
+    fireEvent.wheel(grid, { deltaY: 120, metaKey: true });
+    await waitFor(() => expect(zoomButton().textContent).toBe("100%"));
+
+    // macOS 触摸板捏合（gesturestart / gesturechange）缩放至 150%，并受 [25%, 400%] 范围夹紧
+    grid.dispatchEvent(new Event("gesturestart", { cancelable: true }));
+    const pinch = new Event("gesturechange", { cancelable: true }) as Event & { scale: number };
+    pinch.scale = 1.5;
+    grid.dispatchEvent(pinch);
+    await waitFor(() => expect(zoomButton().textContent).toBe("150%"));
+
+    const pinchMax = new Event("gesturechange", { cancelable: true }) as Event & { scale: number };
+    pinchMax.scale = 5.0;
+    grid.dispatchEvent(pinchMax);
+    await waitFor(() => expect(zoomButton().textContent).toBe("400%"));
+
+    const pinchMin = new Event("gesturechange", { cancelable: true }) as Event & { scale: number };
+    pinchMin.scale = 0.1;
+    grid.dispatchEvent(pinchMin);
+    await waitFor(() => expect(zoomButton().textContent).toBe("25%"));
+  });
 });

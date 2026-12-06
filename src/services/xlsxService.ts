@@ -647,8 +647,9 @@ export async function deleteXlsxSheet(relPath: string, sheetId: string): Promise
  * boundary: in=EditableXlsxRelPath | out=WorkbookPendingAndResolvedProposals | effect=ipc | does_not=mutateSessionOrDisk
  */
 export async function listXlsxProposals(relPath: string): Promise<XlsxProposal[]> {
-  const res = await callCommand<{ proposals: XlsxProposal[] }>("de.xlsx_list_proposals", { relPath });
-  return res.proposals ?? [];
+  const res = await callCommand<{ proposals?: XlsxProposal[] } | XlsxProposal[]>("de.xlsx_list_proposals", { relPath });
+  if (Array.isArray(res)) return res;
+  return res?.proposals ?? [];
 }
 
 /**

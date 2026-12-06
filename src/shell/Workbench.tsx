@@ -99,6 +99,14 @@ export function Workbench() {
       setActivePanel(snap?.mode === "outline" ? "outline" : "pages");
     });
   }, []);
+
+  // AgentPanel/其他面板直达设置页签（binder:open-settings）。
+  useEffect(() => {
+    return onBinderEvent("binder:open-settings", (detail) => {
+      setSettingsTab(detail.tab);
+      setSettingsOpen(true);
+    });
+  }, []);
   // 面板重挂键：workspace 变更即重挂 FileTree/Editor/AgentPanel，载入新项目内容。
   const wsKey = activeWorkspace?.workspaceId ?? "none";
   // 启动状态机广播监听（A-CORE-X-L-04 §5.5 · X-FORBID-007）与前端 UI 代理桥接（SYS-UI-BRIDGE）。
@@ -140,14 +148,6 @@ export function Workbench() {
       setActivePanel(resolved);
       return { activePanel: resolved };
     });
-
-  // AgentPanel/其他面板直达设置页签（binder:open-settings）。
-  useEffect(() => {
-    return onBinderEvent("binder:open-settings", (detail) => {
-      setSettingsTab(detail.tab);
-      setSettingsOpen(true);
-    });
-  }, []);
     const unlistenSidePanel = onBinderEvent("binder:side-panel-tab", (detail) => {
       if (detail?.tab === "files" || detail?.tab === "pages" || detail?.tab === "outline") {
         setActivePanel(detail.tab);

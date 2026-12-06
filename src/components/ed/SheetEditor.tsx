@@ -2174,12 +2174,55 @@ export function SheetEditor({ path }: { path: string }) {
     readonlyHint: activeInPivotArea ? "数据透视表（只读保护区）" : undefined,
   };
 
+  const SHEET_ZOOM_MIN = 0.25;
+  const SHEET_ZOOM_MAX = 4.0;
+  const SHEET_ZOOM_STEP = 0.1;
+  const clampSheetZoom = (next: number) =>
+    Math.max(SHEET_ZOOM_MIN, Math.min(SHEET_ZOOM_MAX, Number(next.toFixed(2))));
+
   const applyZoom = (next: number) => {
-    const clamped = Math.max(0.5, Math.min(2.0, Number(next.toFixed(2))));
+    const clamped = clampSheetZoom(next);
     setZoom(clamped);
     for (const l of layoutsRef.current.values()) l.setZoom(clamped);
     bumpRender();
   };
+
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const applyZoomRef = useRef(applyZoom);
+  applyZoomRef.current = applyZoom;
+
+  // 滚轮/触摸板缩放：Ctrl/Cmd+滚轮（含触控板捏合合成 ctrlKey）与 macOS WebKit gesturestart/gesturechange
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      if (event.deltaY === 0) return;
+      const step = event.deltaY < 0 ? SHEET_ZOOM_STEP : -SHEET_ZOOM_STEP;
+      applyZoomRef.current(clampSheetZoom(zoomRef.current + step));
+    };
+    let gestureBase = zoomRef.current;
+    const onGestureStart = (event: Event) => {
+      event.preventDefault();
+      gestureBase = zoomRef.current;
+    };
+    const onGestureChange = (event: Event) => {
+      event.preventDefault();
+      const scale = (event as unknown as { scale?: number }).scale;
+      if (typeof scale !== "number" || !Number.isFinite(scale)) return;
+      applyZoomRef.current(clampSheetZoom(gestureBase * scale));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("gesturestart", onGestureStart, { passive: false });
+    el.addEventListener("gesturechange", onGestureChange, { passive: false });
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("gesturestart", onGestureStart);
+      el.removeEventListener("gesturechange", onGestureChange);
+    };
+  }, [loading]);
 
   const applyFreeze = (r: number, c: number) => {
     if (!activeLayout) return;
@@ -2865,7 +2908,7 @@ export function SheetEditor({ path }: { path: string }) {
             selW += activeLayout.getColWidth(c) / zoom;
           }
           const availW = Math.max(200, viewportSizeRef.current.width - activeLayout.headerWidth - 40);
-          const next = Math.max(0.5, Math.min(2.0, availW / Math.max(80, selW)));
+          const next = clampSheetZoom(availW / Math.max(80, selW));
           applyZoom(next);
           setNoticeMsg(`已缩放到选区 ${addressLabel}（${Math.round(next * 100)}%）`);
         }}
