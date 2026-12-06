@@ -115,6 +115,20 @@ export function collectRichBlockAnchorIds(diff: Pick<
       pushUnique(ids, id);
     }
   }
+  if (diff.udeBatchPayload?.operations?.length) {
+    for (const op of diff.udeBatchPayload.operations) {
+      if (!op || typeof op !== "object") continue;
+      const rec = op as unknown as Record<string, unknown>;
+      pushUnique(ids, typeof rec.blockId === "string" ? rec.blockId : undefined);
+      pushUnique(ids, typeof rec.tableId === "string" ? rec.tableId : undefined);
+      pushUnique(ids, typeof rec.targetBlockId === "string" ? rec.targetBlockId : undefined);
+      pushUnique(ids, typeof rec.newBlockId === "string" ? rec.newBlockId : undefined);
+      if (rec.spec && typeof rec.spec === "object") {
+        const spec = rec.spec as Record<string, unknown>;
+        pushUnique(ids, typeof spec.blockId === "string" ? spec.blockId : undefined);
+      }
+    }
+  }
   if (diff.imageAffectedBlockIds?.length) {
     for (const id of diff.imageAffectedBlockIds) {
       pushUnique(ids, id);

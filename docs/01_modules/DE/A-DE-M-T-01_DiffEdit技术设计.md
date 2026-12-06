@@ -258,8 +258,10 @@ rule_id: BR-DE-DATA-003
 多卡的目标必须互不重叠，并在共同基线上聚合成一次前向事务；事务成功后按各卡目标 after fingerprint
 独立裁决，任一卡反向只作用于自身目标。不同批次中，先序 diff 改变
 编辑器草稿、ED session LogicalState 或后台落盘后，与其目标重叠的后续 pending diff 必须重新执行外部
-变更检测（§6，before_snapshot 比对），内容已变更者转 expired（不静默用陈旧 after_content 覆盖新内容）；
-互不重叠的 diff 可独立裁决；同批预览不得触发兄弟卡的 `document_revision_advanced`，同批一张卡的终态
+变更检测（§6，before_snapshot 比对）并按三态重叠关系（`disjoint` / `partial` / `full_superseded`）分级处理：
+仅当后卡整篇替换或前卡全部目标已被单次/累计覆盖（`full_superseded`）时转 `expired(superseded_by_diff)`；
+当仅局部目标重叠且前卡仍有未覆盖的非重叠残余目标（`partial`）时，**严禁整卡吞没**，必须保持前卡活跃 `pending` 与完整回滚基线，仅标注已覆盖键（`supersededTargetKeys`）、残余键（`residualTargetKeys`）与重叠来源（`partialOverlapByDiffIds`）并记录 `diff.partial_overlap_retained`，确保全部接受与 LIFO 全部拒绝完整闭合；
+互不重叠的 diff（`disjoint`）可独立裁决；同批预览不得触发兄弟卡的 `document_revision_advanced`，同批一张卡的终态
 不得自动改变其他卡。冲突判定以目标内容块集合及结构依赖关系为准，不能只看整篇 content_hash。
 
 ## §8 跨模块约束（复用，不新增）
@@ -477,7 +479,7 @@ DiffCard 对插入须显示来源相对路径、目标 Block 前/后、alt、受
 4. **局部块基线、重叠覆盖取代与局部精准回退（AG-BASELINE-CONVERGENCE-01 + 2026-12-06 决策 D5=B 收敛）**：
    - 固守「模型返回 Diff -> 立即修改前端 `LogicalState`（受控预览直接进入 `LogicalState`）」核心铁律（`BR-CORE-STATE-001`），不引入影子层；
    - **块级局部基线（Block-Scoped Baseline）**：每张已预览 `pending` Diff 卡仅锚定自身目标 `blockId` / 行号 / 节点锚集合及对应局部指纹，**互不重叠块**的人工编辑或其他 `PendingDiff` 不触发本卡失效（废除全文档 `baseSessionVersion` 一刀切误杀）；
-   - **重叠覆盖即取代（Superseded by Diff，与 `A-DE-M-S-01 §2.1` 统一口径）**：当后序 `PendingDiff` 写入 `LogicalState` 且与前序 `pending` 卡目标锚点重叠（或任一方为 `replace_document`）时，前序卡立即转入 `expired` 终态，后端持久化 `terminal_reason = "superseded_by_diff:<newDiffId>"` 并记录 `de.superseded` / `diff.superseded` 结构化事件，前端立即移除旧 `GreenReview` 并以「已合并覆盖」区分展示，不静默消失、不误报“手动编辑”；若为人工编辑破坏局部指纹，则仍记为 `document_revision_advanced`；
+   - **块级重叠分级处理（Superseded vs Partial Overlap Retained，与 `A-DE-M-S-01 §2.1` 统一口径）**：当后序 `PendingDiff` 写入 `LogicalState` 时，经 `DiffCore::analyzeDiffOverlap` 按三态判定：1）`full_superseded`（后卡为 `replace_document`，或前卡全部目标已被单次/累计覆盖）→ 前序卡立即转入 `expired` 终态，持久化 `terminal_reason = "superseded_by_diff:<newDiffId>"` 并记录 `de.superseded` / `diff.superseded`，前端移除旧 `GreenReview` 并以「已合并覆盖」展示；2）`partial`（仅局部目标重叠且前卡仍含非重叠残余目标）→ 保持前卡活跃 `pending` 与完整回滚基线，更新 `supersededTargetKeys` / `residualTargetKeys` / `partialOverlapByDiffIds` 并记录 `diff.partial_overlap_retained`，卡片展示已覆盖/残余计数且保留接受与拒绝操作，直至后续累计覆盖清零残余才转 `superseded_by_diff`；3）`disjoint` → 独立并存。若为人工编辑破坏局部指纹，仍记为 `document_revision_advanced`；
    - **局部精准回退与两阶段原子拒绝**：常规块级/结构化操作采用目标节点级局部替换与局部回退，多张整篇/复合叠加卡执行 LIFO 乱序守卫；`rejectDiff` 强制两阶段执行（先完成编辑器受控回滚，失败即中止不提交后端 `rejected`；后端失败或已过期时补偿恢复编辑器内容），所有受控预览事务强制设置 `addToHistory: false`。
 
 ## 标准 XLSX 工作簿
@@ -540,3 +542,4 @@ status: mapped
 | 2026-11-27 | v1.23 | 文档对齐同步：更新 `draft_mode` 枚举纳入 `headless_session`，同步未打开常规可编辑文档收敛至无头 `LogicalState`（`BR-CORE-STATE-001`）与纯后台格式 `base_disk_hash` 基线守卫，消除与 `A-CORE-C-T-01` / `A-SYS-I-P-01` 的口径矛盾。 |
 | 2026-12-06 | v1.26 | Diff 全栈治理与契约三收口（W0–W4）：补齐 `ude_batch`/`host_kind`/`anchor` 载荷与 `html_canvas` 完整源码真值约定、纯样式/非正文域语义摘要与空文档归一化、新增 §9.3 `DiffCore` 多宿主边界、统一 §12.4 与 `A-DE-M-S-01 §2.1` 连续重叠覆盖为 `superseded_by_diff` 因果链与两阶段原子拒绝契约。 |
 | 2026-12-06 | v1.27 | D2/D3/D4 架构拍板落地：BXlsx 按 `A-SYS-I-P-05` 统一持久化入 SQLite `pending_diffs`、接入 `deStore` 单源与保存即接受；BPptx 统一经 `SM-DE-01` 广播与 `deStore` 单源投影、`de.list_diffs` 优先联查 `pptx_review_ops`；过期扫描确立为事件驱动（`de.check_expiry` / 落盘后 / 读取时保守校验，无后台轮询定时器）。 |
+| 2026-12-06 | v1.28 | DE-WAVE2-FIX-01（人类裁决升格 F1）：`BR-DE-DATA-003` 与 §12.4 正式确立三态重叠分级（`disjoint`/`partial`/`full_superseded`）与局部重叠非重叠残余保留语义（`supersededTargetKeys`/`residualTargetKeys`/`partialOverlapByDiffIds`/`diff.partial_overlap_retained`），仅全部目标被单次或累计覆盖时转 `superseded_by_diff`。 |

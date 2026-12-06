@@ -1,0 +1,36 @@
+{
+  "id": "DE-WAVE2-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "PATCHING",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类裁决确认按模块拆分并升格 DE 局部重叠保留（F1）至设计/接口/状态机文档。",
+  "issue_trace": ".governance/issues/DE-WAVE2-FIX-01.md",
+  "scope_reason": "Wave 2 DE 模块修复与治理对齐：F1 局部重叠保留（disjoint/partial/full_superseded）升格写入 A-DE-M-T-01/I-P-01/M-S-01 并对齐 @GOV 与测试 covers；F6 de.expire_diff traceId 透传与回查。",
+  "allowed_files": [
+    ".governance/issues/DE-WAVE2-FIX-01.md",
+    ".governance/scopes/DE-WAVE2-FIX-01.json",
+    "docs/01_modules/DE/A-DE-M-T-01_DiffEdit技术设计.md",
+    "docs/01_modules/DE/A-DE-I-P-01_DiffEdit接口协议.md",
+    "docs/01_modules/DE/A-DE-M-S-01_DiffEdit状态机设计.md",
+    "src-tauri/src/de/routes.rs",
+    "src/components/de/DiffCard.tsx",
+    "src/components/de/DiffReview.test.tsx",
+    "src/diffCore/coordinator.ts",
+    "src/diffCore/index.ts",
+    "src/diffCore/types.ts",
+    "src/services/deService.ts",
+    "src/services/deRuntime.test.ts",
+    "src/store/deStore.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": []
+}

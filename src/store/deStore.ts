@@ -250,6 +250,12 @@ export interface DiffView {
   expiredReason?: ExpiredReason;
   /** 若该卡因被同文档后序重叠修改覆盖而过期（superseded_by_diff），记录覆盖它的后序 Diff ID。 */
   supersededByDiffId?: string;
+  /** F1（非重叠残余保留）：同文档后序修改仅局部覆盖本卡部分目标块时，记录已被覆盖的目标键。 */
+  supersededTargetKeys?: string[];
+  /** F1（非重叠残余保留）：局部重叠后本卡仍承担裁决与回滚责任的剩余目标键。 */
+  residualTargetKeys?: string[];
+  /** F1（非重叠残余保留）：对本卡产生局部重叠的后序 Diff ID 列表。 */
+  partialOverlapByDiffIds?: string[];
   conflictWith?: string; // conflict 态：重叠的另一条 diff id
   errorCode?: string; // error 态：错误码
   timelineSeq?: number; // accepted 后的时间轴号

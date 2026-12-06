@@ -180,6 +180,17 @@ function statusText(
     return { text: `编辑器预览未应用，文档未因该建议改变（${diff.errorCode ?? "未知错误"}）`, tone: "err" };
   }
   if (diff.state === "error") return { text: diff.errorCode ?? "写入失败", tone: "err" };
+  if (
+    diff.state === "pending"
+    && diff.partialOverlapByDiffIds?.length
+    && diff.residualTargetKeys?.length
+  ) {
+    const coveredCount = diff.supersededTargetKeys?.length ?? 1;
+    return {
+      text: `${coveredCount} 处已由后续修改覆盖，其余 ${diff.residualTargetKeys.length} 处仍待裁决`,
+      tone: "muted",
+    };
+  }
   return null;
 }
 

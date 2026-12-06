@@ -4,17 +4,26 @@ import { collectRichBlockAnchorIds, deriveDiffAnchor, type DiffHostAdapter } fro
 
 /**
  * @GOV
- * codes:    BR-DE-DATA-001-API-DE-DE-DIFF-023, BR-DE-STATE-001-API-DE-DE-DIFF-023, BR-SYS-STATE-008-API-DE-DE-DIFF-023
+ * codes:    BR-DE-DATA-001-API-DE-DE-DIFF-023, BR-DE-DATA-003-API-DE-DE-DIFF-023, BR-DE-STATE-001-API-DE-DE-DIFF-023, BR-SYS-STATE-008-API-DE-DE-DIFF-023
  * type:     API
  * chain:    DE-DIFF, ED-EDIT
- * rules:    BR-DE-DATA-001, BR-DE-STATE-001, BR-SYS-STATE-008
+ * rules:    BR-DE-DATA-001, BR-DE-DATA-003, BR-DE-STATE-001, BR-SYS-STATE-008
  * term_ref: TERM-DE-001, TERM-DE-003
- * boundary: in=PendingDiffCollectionAndActiveDocContext | out=OverlapTargetKeysAndLifoRollbackGuardDecision | does_not=mutate_document_or_call_ipc
+ * boundary: in=PendingDiffCollectionAndActiveDocContext | out=ThreeTierDiffOverlapAnalysisAndLifoRollbackGuardDecision | does_not=mutate_document_or_call_ipc | consumer=BR-DE-DATA-003
  */
 
 export interface DiffOverlapDescriptor {
   targetKeys: string[];
   isFullDocument: boolean;
+}
+
+/** 局部重叠 vs 完全覆盖分类（Wave 2 · F1）：防止单块重叠吞掉前序多操作卡的未重叠修改与回滚基线。 */
+export type DiffOverlapRelation = "disjoint" | "partial" | "full_superseded";
+
+export interface DiffOverlapAnalysis {
+  relation: DiffOverlapRelation;
+  overlappingKeys: string[];
+  residualKeys: string[];
 }
 
 /**
@@ -65,26 +74,95 @@ export function computeDiffOverlapDescriptor(diff: DiffView): DiffOverlapDescrip
     return { targetKeys: [key], isFullDocument: false };
   }
   const blockIds = extractDiffTargetBlockIds(diff);
+  const keys = [...blockIds];
+  if (diff.patchKind === "ude_batch" && diff.udeBatchPayload?.affectedDomains?.length) {
+    for (const domain of diff.udeBatchPayload.affectedDomains) {
+      const clean = typeof domain === "string" ? domain.trim() : "";
+      if (clean && clean !== "body") {
+        const domainKey = `ude:domain:${clean}`;
+        if (!keys.includes(domainKey)) keys.push(domainKey);
+      }
+    }
+  }
   return {
-    targetKeys: blockIds,
-    isFullDocument: blockIds.length === 0 && anchor.kind === "document_scope",
+    targetKeys: keys,
+    isFullDocument: keys.length === 0 && anchor.kind === "document_scope",
   };
 }
 
-/** 判断两张同文档 DiffCard 是否存在重叠冲突。 */
-export function doDiffsOverlap(
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-003-QUERY-DE-DE-DIFF-003
+ * type:     QUERY
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-003
+ * term_ref: TERM-DE-001, TERM-DE-003
+ * boundary: in=CandidateDiffViewTargetKeysAndFullReplaceFlag | out=DiffOverlapAnalysis(disjointOrPartialResidualOrFullSuperseded) | does_not=mutate_document_or_call_ipc | consumer=BR-DE-DATA-003
+ */
+/**
+ * 精细重叠分析（Wave 2 · F1）：
+ * - `disjoint`：目标完全不相交，前卡不受影响；
+ * - `partial`：仅局部目标相交且前卡仍有未覆盖残余目标（`residualKeys.length > 0`），
+ *   严禁将前卡整张标为 `superseded`，必须保留前卡为活跃 `pending` 以守住残余修改裁决权与 LIFO 完整回滚基线；
+ * - `full_superseded`：后卡为整文档替换，或前卡全部目标均已被后卡（含累计局部覆盖）完全覆盖，
+ *   可安全将前卡转入 `expired(superseded_by_diff)`。
+ */
+export function analyzeDiffOverlap(
   candidate: DiffView,
   targetKeys: readonly string[],
   isFullDocumentReplace = false,
-): boolean {
-  if (isFullDocumentReplace || candidate.patchKind === "replace_document") {
-    return true;
-  }
-  if (targetKeys.length === 0) return false;
-  const targetSet = new Set(targetKeys);
+): DiffOverlapAnalysis {
   const candidateDesc = computeDiffOverlapDescriptor(candidate);
-  if (candidateDesc.isFullDocument) return true;
-  return candidateDesc.targetKeys.some((key) => targetSet.has(key));
+  if (isFullDocumentReplace) {
+    return {
+      relation: "full_superseded",
+      overlappingKeys: [...candidateDesc.targetKeys],
+      residualKeys: [],
+    };
+  }
+  if (candidate.patchKind === "replace_document" || candidateDesc.isFullDocument) {
+    if (targetKeys.length === 0) {
+      return { relation: "disjoint", overlappingKeys: [], residualKeys: [...candidateDesc.targetKeys] };
+    }
+    return {
+      relation: "full_superseded",
+      overlappingKeys: [...targetKeys],
+      residualKeys: [],
+    };
+  }
+  if (targetKeys.length === 0 || candidateDesc.targetKeys.length === 0) {
+    return {
+      relation: "disjoint",
+      overlappingKeys: [],
+      residualKeys: [...candidateDesc.targetKeys],
+    };
+  }
+  const incomingSet = new Set(targetKeys);
+  const overlappingKeys = candidateDesc.targetKeys.filter((key) => incomingSet.has(key));
+  if (overlappingKeys.length === 0) {
+    return {
+      relation: "disjoint",
+      overlappingKeys: [],
+      residualKeys: [...candidateDesc.targetKeys],
+    };
+  }
+  const cumulativeCovered = new Set<string>([
+    ...(candidate.supersededTargetKeys ?? []),
+    ...overlappingKeys,
+  ]);
+  const residualKeys = candidateDesc.targetKeys.filter((key) => !cumulativeCovered.has(key));
+  if (residualKeys.length === 0) {
+    return {
+      relation: "full_superseded",
+      overlappingKeys,
+      residualKeys: [],
+    };
+  }
+  return {
+    relation: "partial",
+    overlappingKeys,
+    residualKeys,
+  };
 }
 
 /**

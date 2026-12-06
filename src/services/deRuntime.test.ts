@@ -1871,9 +1871,9 @@ describe("未打开文档无头 LogicalState（Headless LogicalSession）多 Dif
 
   it("DiffCore P1: DiffPreviewCoordinator 跨宿主重叠检测与 LIFO 乱序回滚守卫", async () => {
     const {
+      analyzeDiffOverlap,
       checkActiveWholeDocLifoGuard,
       computeDiffOverlapDescriptor,
-      doDiffsOverlap,
     } = await import("../diffCore");
 
     const htmlCard: DiffView = {
@@ -1891,8 +1891,21 @@ describe("未打开文档无头 LogicalState（Headless LogicalSession）多 Dif
       targetKeys: ["html:sid:7", "html:sid:3"],
       isFullDocument: false,
     });
-    expect(doDiffsOverlap(htmlCard, ["html:sid:7"], false)).toBe(true);
-    expect(doDiffsOverlap(htmlCard, ["html:sid:99"], false)).toBe(false);
+    expect(analyzeDiffOverlap(htmlCard, ["html:sid:7"], false)).toEqual({
+      relation: "partial",
+      overlappingKeys: ["html:sid:7"],
+      residualKeys: ["html:sid:3"],
+    });
+    expect(analyzeDiffOverlap(htmlCard, ["html:sid:7", "html:sid:3"], false)).toEqual({
+      relation: "full_superseded",
+      overlappingKeys: ["html:sid:7", "html:sid:3"],
+      residualKeys: [],
+    });
+    expect(analyzeDiffOverlap(htmlCard, ["html:sid:99"], false)).toEqual({
+      relation: "disjoint",
+      overlappingKeys: [],
+      residualKeys: ["html:sid:7", "html:sid:3"],
+    });
 
     const card1: DiffView = {
       diffId: "ude-1",
@@ -2524,6 +2537,174 @@ describe("未打开文档无头 LogicalState（Headless LogicalSession）多 Dif
     expect(expRes.expiredDiffIds).toEqual(["bg-ext-1"]);
     expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "bg-ext-1")?.state).toBe("expired");
     expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "bg-ext-1")?.expiredReason).toBe("external_file_changed");
+  });
+
+  // covers: BR-DE-DATA-001
+  // covers: BR-DE-DATA-003
+  // covers: BR-DE-STATE-001
+  it("Wave 2（F1 / F6）：7-op 与 1-op 单块重叠保留 6 处非重叠残余，全部接受/LIFO 全部拒绝完整闭环且累计覆盖后透传 turnId", async () => {
+    const { acceptAllDiffs } = await import("./deService");
+    const edLocate = await import("./edLocate");
+    const relPath = "report.draft.docx";
+    const sevenTargets = [
+      "b_cover",
+      "b_callout",
+      "b_x_B96B5899",
+      "b_del1",
+      "b_del2",
+      "b_del3",
+      "b_del4",
+    ];
+    const residualSix = ["b_cover", "b_callout", "b_del1", "b_del2", "b_del3", "b_del4"];
+
+    const seedSevenAndOne = () => {
+      deStore.reset();
+      edStore.reset();
+      edStore.loadDoc(relPath, "D2", 1, null, "html", "html");
+      deStore.addDiff({
+        diffId: "diff_2603684c",
+        blockId: "b_cover",
+        relPath,
+        patchKind: "ude_batch",
+        title: "7 项复合文档编辑",
+        before: "D0",
+        after: "D1",
+        state: "pending",
+        draftApplied: true,
+        draftBaseContent: "D0",
+        draftAfterContent: "D1",
+        sessionId: "sess-52752",
+        turnId: "turn-52752",
+        udeBatchPayload: {
+          operations: sevenTargets.map((id) => ({ op: "block.update", blockId: id } as never)),
+          affectedBlockIds: sevenTargets,
+          affectedDomains: ["body"],
+        },
+      });
+      deStore.addDiff({
+        diffId: "diff_4ee28501",
+        blockId: "b_x_B96B5899",
+        relPath,
+        patchKind: "ude_batch",
+        title: "表格样式修改",
+        before: "D1",
+        after: "D2",
+        state: "pending",
+        draftApplied: true,
+        draftBaseContent: "D1",
+        draftAfterContent: "D2",
+        sessionId: "sess-52752",
+        turnId: "turn-52752",
+        udeBatchPayload: {
+          operations: [{ op: "table.style", blockId: "b_x_B96B5899" } as never],
+          affectedBlockIds: ["b_x_B96B5899"],
+          affectedDomains: ["body"],
+        },
+      });
+    };
+
+    // 1) 单块局部重叠：不得将 7-op 卡整张标为 superseded；其余 6 处非重叠修改必须保持 pending
+    seedSevenAndOne();
+    const expireCalls: Array<Record<string, unknown>> = [];
+    const acceptCalls: string[] = [];
+    vi.mocked(invoke).mockImplementation(async (_cmd, args) => {
+      const req = (args as { request?: { command?: string; params?: Record<string, unknown> } })?.request;
+      if (req?.command === "de.expire_diff") {
+        expireCalls.push(req.params ?? {});
+        return { correlation_id: "c", result: { status: "expired" } };
+      }
+      if (req?.command === "de.accept_draft_diff") {
+        const id = String(req.params?.diffId ?? "");
+        acceptCalls.push(id);
+        deStore.applyBackendState(id, "Accepted", true);
+        return { correlation_id: "c", result: { accepted: true } };
+      }
+      return { correlation_id: "c", result: {} };
+    });
+
+    await expireOverlappingPendingDiffs(relPath, ["diff_4ee28501"], ["b_x_B96B5899"], false);
+    expect(expireCalls).toHaveLength(0);
+    const retained = deStore.getSnapshot().diffs.find((d) => d.diffId === "diff_2603684c");
+    expect(retained?.state).toBe("pending");
+    expect(retained?.supersededTargetKeys).toEqual(["b_x_B96B5899"]);
+    expect(retained?.residualTargetKeys).toEqual(residualSix);
+    expect(retained?.partialOverlapByDiffIds).toEqual(["diff_4ee28501"]);
+
+    // 2) 全部接受（倒序）：覆盖 7-op 与 1-op 两张活跃卡
+    await acceptAllDiffs();
+    expect(acceptCalls).toEqual(["diff_4ee28501", "diff_2603684c"]);
+    expect(deStore.getSnapshot().diffs.every((d) => d.state === "accepted")).toBe(true);
+
+    // 3) 全部拒绝（LIFO）：先拒 diff_4ee28501 (D2->D1)，再拒 diff_2603684c (D1->D0)，完整回滚全部 7+1 处修改
+    seedSevenAndOne();
+    await expireOverlappingPendingDiffs(relPath, ["diff_4ee28501"], ["b_x_B96B5899"], false);
+    const restoredContents: string[] = [];
+    vi.mocked(edLocate.applyEditOps).mockImplementation((ops) => {
+      const first = ops[0] as { op?: string; content?: string } | undefined;
+      if (first?.op === "replace_document" && typeof first.content === "string") {
+        restoredContents.push(first.content);
+        edStore.updateContent(relPath, first.content);
+      }
+      return { ok: true, applied: 1 };
+    });
+    const rejectOrder: string[] = [];
+    vi.mocked(invoke).mockImplementation(async (_cmd, args) => {
+      const req = (args as { request?: { command?: string; params?: Record<string, unknown> } })?.request;
+      if (req?.command === "de.reject_diff") {
+        const id = String(req.params?.diffId ?? "");
+        rejectOrder.push(id);
+        deStore.applyBackendState(id, "Rejected", true);
+        return { correlation_id: "c", result: { status: "rejected" } };
+      }
+      return { correlation_id: "c", result: {} };
+    });
+    await rejectAllDiffs();
+    expect(rejectOrder).toEqual(["diff_4ee28501", "diff_2603684c"]);
+    expect(restoredContents).toEqual(["D1", "D0"]);
+    expect(deStore.getSnapshot().diffs.every((d) => d.state === "rejected")).toBe(true);
+
+    // 4) 累计完全覆盖 + F6 turnId/sessionId 透传：当后续卡覆盖剩余全部 6 个目标后，才转 superseded 且带 turnId
+    seedSevenAndOne();
+    expireCalls.length = 0;
+    vi.mocked(invoke).mockImplementation(async (_cmd, args) => {
+      const req = (args as { request?: { command?: string; params?: Record<string, unknown> } })?.request;
+      if (req?.command === "de.expire_diff") {
+        expireCalls.push(req.params ?? {});
+        return { correlation_id: "c", result: { status: "expired" } };
+      }
+      return { correlation_id: "c", result: {} };
+    });
+    await expireOverlappingPendingDiffs(relPath, ["diff_4ee28501"], ["b_x_B96B5899"], false);
+    expect(expireCalls).toHaveLength(0);
+    deStore.addDiff({
+      diffId: "diff_cover_rest",
+      blockId: "b_cover",
+      relPath,
+      patchKind: "ude_batch",
+      title: "覆盖其余 6 块",
+      before: "D2",
+      after: "D3",
+      state: "pending",
+      draftApplied: true,
+      sessionId: "sess-52752",
+      turnId: "turn-52752",
+      udeBatchPayload: {
+        operations: residualSix.map((id) => ({ op: "block.update", blockId: id } as never)),
+        affectedBlockIds: residualSix,
+        affectedDomains: ["body"],
+      },
+    });
+    await expireOverlappingPendingDiffs(relPath, ["diff_cover_rest"], residualSix, false);
+    expect(expireCalls).toHaveLength(1);
+    expect(expireCalls[0]).toEqual(
+      expect.objectContaining({
+        diffId: "diff_2603684c",
+        supersededByDiffId: "diff_cover_rest",
+        turnId: "turn-52752",
+        sessionId: "sess-52752",
+      }),
+    );
+    expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "diff_2603684c")?.state).toBe("expired");
   });
 });
 }

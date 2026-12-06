@@ -34,9 +34,9 @@ import type { JSONContent } from "@tiptap/core";
 import { captureWorkspaceScope } from "./agWorkspaceRuntime";
 import { devTrace } from "./feDevLog";
 import {
+  analyzeDiffOverlap,
   checkActiveWholeDocLifoGuard,
   computeDiffOverlapDescriptor,
-  doDiffsOverlap,
   extractDiffTargetBlockIds,
   getDiffHostAdapter,
   resolveDiffHostKindForDiff,
@@ -162,19 +162,50 @@ function applyOpenSessionPatch(diff: DiffView, content: string, editFormat: stri
   return null;
 }
 
+function resolveTurnSessionForDiff(
+  diffId: string,
+  supersededByDiffId?: string,
+  explicit?: { turnId?: string; sessionId?: string },
+): { turnId?: string; sessionId?: string } {
+  const diffs = deStore.getSnapshot().diffs;
+  const target = diffs.find((d) => d.diffId === diffId);
+  const superseding = supersededByDiffId
+    ? diffs.find((d) => d.diffId === supersededByDiffId)
+    : undefined;
+  const agSnap = agStore.getSnapshot();
+  const sessionId =
+    explicit?.sessionId?.trim()
+    || target?.sessionId?.trim()
+    || superseding?.sessionId?.trim()
+    || agSnap.activeTurn?.sessionId?.trim()
+    || agSnap.activeSessionId?.trim()
+    || undefined;
+  const turnId =
+    explicit?.turnId?.trim()
+    || target?.turnId?.trim()
+    || superseding?.turnId?.trim()
+    || (sessionId ? agSnap.activeTurns[sessionId]?.trim() : undefined)
+    || agSnap.activeTurn?.turnId?.trim()
+    || undefined;
+  return { turnId, sessionId };
+}
+
 export async function expireDiff(
   diffId: string,
   reason: ExpiredReason,
   errorCode: string,
   isCurrent?: () => boolean,
-  options?: { supersededByDiffId?: string },
+  options?: { supersededByDiffId?: string; turnId?: string; sessionId?: string },
 ): Promise<void> {
   const supersededByDiffId = options?.supersededByDiffId?.trim() || undefined;
+  const { turnId, sessionId } = resolveTurnSessionForDiff(diffId, supersededByDiffId, options);
   try {
     await callCommand("de.expire_diff", {
       diffId,
       reason: supersededByDiffId ? "superseded_by_diff" : errorCode,
       ...(supersededByDiffId ? { supersededByDiffId } : {}),
+      ...(turnId ? { turnId } : {}),
+      ...(sessionId ? { sessionId } : {}),
     });
   } catch (e) {
     console.error(`de.expire_diff failed ${errMsg(e)}`);
@@ -193,11 +224,13 @@ export async function expireDiff(
 }
 
 /**
- * 块级重叠即时覆盖失效（F4 / 契约三 §1 · 决策 D5=B）：
- * 当同文档上后序 DiffCard 命中与前序 pending DiffCard 重叠的目标锚点（或任一方为 replace_document）
- * 并写入 LogicalState 时，前序重叠 pending DiffCard 立即进入 `expired` 终态，标记为专用原因
- * `superseded_by_diff`（携带 `supersededByDiffId` 因果链），并输出结构化 `diff.superseded` 观测日志，
- * 清理旧绿底、不误报“手动编辑”；互不重叠的独立块 pending DiffCard 保持并存。
+ * 块级重叠分级处理（F4 决策 D5=B + Wave 2 F1 非重叠残余保留）：
+ * - `full_superseded`（后卡整篇替换，或前卡全部目标均已被后卡/累计覆盖）：前卡立即转 `expired(superseded_by_diff)`
+ *   并记录 `diff.superseded` 与因果链；
+ * - `partial`（仅局部目标重叠且前卡仍有未覆盖的非重叠残余目标）：**严禁吞掉前卡**，保持前卡活跃 `pending`
+ *   及完整回滚基线，仅标注已重叠键与残余键并记录 `diff.partial_overlap_retained`，确保「全部接受/全部拒绝」
+ *   与 LIFO 完整回滚覆盖全部未落盘修改；
+ * - `disjoint`：互不重叠的独立块并存。
  */
 export async function expireOverlappingPendingDiffs(
   relPath: string,
@@ -206,43 +239,90 @@ export async function expireOverlappingPendingDiffs(
   isFullDocumentReplace = false,
   isCurrent?: () => boolean,
 ): Promise<void> {
-  if (!isFullDocumentReplace && targetBlockIds.length === 0) return;
   const exceptSet = new Set(exceptDiffIds);
   const supersedingDiffId = exceptDiffIds[0]?.trim() || undefined;
   const diffs = deStore.getSnapshot().diffs;
+  const supersedingDiff = supersedingDiffId
+    ? diffs.find((x) => x.diffId === supersedingDiffId)
+    : undefined;
+  const enrichedKeys = Array.from(
+    new Set([
+      ...targetBlockIds,
+      ...(supersedingDiff ? computeDiffOverlapDescriptor(supersedingDiff).targetKeys : []),
+    ]),
+  );
+  if (!isFullDocumentReplace && enrichedKeys.length === 0) return;
+
   for (const d of diffs) {
     if (isCurrent && !isCurrent()) return;
     if (exceptSet.has(d.diffId)) continue;
     if (d.relPath !== relPath || d.state !== "pending") continue;
-    if (doDiffsOverlap(d, targetBlockIds, isFullDocumentReplace)) {
+    const analysis = analyzeDiffOverlap(d, enrichedKeys, isFullDocumentReplace);
+    if (analysis.relation === "disjoint") continue;
+
+    const { turnId, sessionId } = resolveTurnSessionForDiff(d.diffId, supersedingDiffId);
+
+    if (analysis.relation === "partial") {
+      const nextSupersededKeys = Array.from(
+        new Set([...(d.supersededTargetKeys ?? []), ...analysis.overlappingKeys]),
+      );
+      const nextOverlapIds = supersedingDiffId
+        ? Array.from(new Set([...(d.partialOverlapByDiffIds ?? []), supersedingDiffId]))
+        : (d.partialOverlapByDiffIds ?? []);
+      deStore.attachMeta(d.diffId, {
+        supersededTargetKeys: nextSupersededKeys,
+        residualTargetKeys: analysis.residualKeys,
+        partialOverlapByDiffIds: nextOverlapIds,
+      });
       devTrace(
         "DE_DIFF",
         "INFO",
-        "diff.superseded",
-        `pending diff ${d.diffId} superseded by ${supersedingDiffId ?? "unknown"}`,
+        "diff.partial_overlap_retained",
+        `pending diff ${d.diffId} retained (${analysis.residualKeys.length} residual targets after partial overlap with ${supersedingDiffId ?? "unknown"})`,
         {
-          traceId: d.turnId,
-          sessionId: d.sessionId,
+          traceId: turnId,
+          sessionId,
           meta: {
             diffId: d.diffId,
-            supersededByDiffId: supersedingDiffId ?? "",
+            overlappedByDiffId: supersedingDiffId ?? "",
             relPath,
-            priorPatchKind: d.patchKind ?? "unknown",
-            isFullDocumentReplace,
-            overlapKeyCount: targetBlockIds.length,
-            overlapKeys: targetBlockIds.slice(0, 8),
-            turnId: d.turnId ?? "",
+            overlappingKeys: analysis.overlappingKeys.slice(0, 8),
+            residualKeyCount: analysis.residualKeys.length,
+            residualKeys: analysis.residualKeys.slice(0, 8),
+            turnId: turnId ?? "",
           },
         },
       );
-      await expireDiff(
-        d.diffId,
-        "superseded_by_diff",
-        "DE_OVERLAPPING_BLOCK_SUPERSEDED",
-        isCurrent,
-        { supersededByDiffId: supersedingDiffId },
-      );
+      continue;
     }
+
+    devTrace(
+      "DE_DIFF",
+      "INFO",
+      "diff.superseded",
+      `pending diff ${d.diffId} superseded by ${supersedingDiffId ?? "unknown"}`,
+      {
+        traceId: turnId,
+        sessionId,
+        meta: {
+          diffId: d.diffId,
+          supersededByDiffId: supersedingDiffId ?? "",
+          relPath,
+          priorPatchKind: d.patchKind ?? "unknown",
+          isFullDocumentReplace,
+          overlapKeyCount: analysis.overlappingKeys.length,
+          overlapKeys: analysis.overlappingKeys.slice(0, 8),
+          turnId: turnId ?? "",
+        },
+      },
+    );
+    await expireDiff(
+      d.diffId,
+      "superseded_by_diff",
+      "DE_OVERLAPPING_BLOCK_SUPERSEDED",
+      isCurrent,
+      { supersededByDiffId: supersedingDiffId, turnId, sessionId },
+    );
   }
 }
 

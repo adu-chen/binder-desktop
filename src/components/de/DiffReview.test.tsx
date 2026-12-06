@@ -1028,5 +1028,21 @@ describe("DiffCard 右键（CTX-MENU-01）", () => {
     expect(deStore.getSnapshot().diffs.filter((d) => d.state === "pending")).toHaveLength(0);
     expect(deStore.getSnapshot().diffs.filter((d) => d.state === "accepted")).toHaveLength(2);
   });
+
+  // covers: BR-DE-DATA-003
+  // covers: BR-DE-STATE-001
+  it("Wave 2（F1）：局部重叠保留的 pending DiffCard 展示已覆盖/残余计数且保留接受与拒绝操作", () => {
+    renderCard({
+      diffId: "diff_2603684c",
+      title: "7 项复合修改",
+      state: "pending",
+      supersededTargetKeys: ["b_x_B96B5899"],
+      residualTargetKeys: ["b_cover", "b_callout", "b_del1", "b_del2", "b_del3", "b_del4"],
+      partialOverlapByDiffIds: ["diff_4ee28501"],
+    });
+    expect(screen.getByText(/1 处已由后续修改覆盖，其余 6 处仍待裁决/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /接受/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /拒绝/ })).toBeTruthy();
+  });
 });
 }

@@ -375,6 +375,58 @@ fn resolve_diff_trace_context(
     (turn_id, session_id, source)
 }
 
+/// F6（Wave 2 · 契约五 C5）：为 `de.expire_diff` 解析 `trace_id` / `session_id`：
+/// 1) 优先透传调用方显式传入的 `turnId` / `traceId`（`request_param`）；
+/// 2) 其次查被过期 diff 自身在 DB 中的关联 `turn_id`（`proposal_batches` / `pptx_review_ops` / `diff_payloads`）；
+/// 3) 若存在 `superseded_by` 后继新 diff，从后继新 diff 回查源 `turn_id`（`superseded_by_diff`）；
+/// 4) 只要找到 `trace_id` 且缺少 `session_id`，自动经 `agent_turns` 补齐 `session_id`。
+fn resolve_expire_trace_context(
+    conn: &rusqlite::Connection,
+    diff_id: &str,
+    superseded_by: Option<&str>,
+    req_turn_id: Option<&str>,
+    req_session_id: Option<&str>,
+) -> (Option<String>, Option<String>, &'static str) {
+    let clean_req_turn = req_turn_id.map(str::trim).filter(|s| !s.is_empty());
+    let clean_req_session = req_session_id.map(str::trim).filter(|s| !s.is_empty());
+
+    let (mut trace_id, mut session_id, mut source) = if let Some(tid) = clean_req_turn {
+        (Some(tid.to_string()), clean_req_session.map(str::to_string), "request_param")
+    } else {
+        resolve_diff_trace_context(conn, diff_id)
+    };
+
+    if trace_id.is_none() {
+        if let Some(next_id) = superseded_by.map(str::trim).filter(|s| !s.is_empty()) {
+            let (next_trace, next_session, _next_src) = resolve_diff_trace_context(conn, next_id);
+            if next_trace.is_some() {
+                trace_id = next_trace;
+                if session_id.is_none() {
+                    session_id = next_session;
+                }
+                source = "superseded_by_diff";
+            }
+        }
+    }
+
+    if session_id.is_none() {
+        session_id = clean_req_session.map(str::to_string).or_else(|| {
+            trace_id.as_deref().and_then(|tid| {
+                conn.query_row(
+                    "SELECT session_id FROM agent_turns WHERE turn_id = ?1 AND session_id IS NOT NULL AND trim(session_id) <> ''",
+                    [tid],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()
+                .ok()
+                .flatten()
+            })
+        });
+    }
+
+    (trace_id, session_id, source)
+}
+
 /// 路由 `de.generate_diff`：组装 ChangeProposal→锚校验生成 PendingDiff（BR-DE-DATA-001）→持久化
 /// DiffPayload + pending_diff（重启恢复）；修改既有须锚 Located，否则 DE_ANCHOR_LOST（不产悬空 diff）。
 pub(crate) fn route_generate_diff(
@@ -1181,7 +1233,22 @@ pub(crate) fn route_expire_diff(
             Some(next_id) => format!("diff={diff_id} outcome=superseded superseded_by={next_id}"),
             None => format!("diff={diff_id} outcome=expired reason={terminal_reason}"),
         };
-        let (trace_id, session_id, trace_source) = resolve_diff_trace_context(&conn, &diff_id);
+        let req_turn_id = request
+            .params
+            .get("turnId")
+            .or_else(|| request.params.get("traceId"))
+            .and_then(|v| v.as_str());
+        let req_session_id = request
+            .params
+            .get("sessionId")
+            .and_then(|v| v.as_str());
+        let (trace_id, session_id, trace_source) = resolve_expire_trace_context(
+            &conn,
+            &diff_id,
+            superseded_by.as_deref(),
+            req_turn_id,
+            req_session_id,
+        );
         crate::ag::dev_log::emit(
             "AG_DE_WS",
             "INFO",
@@ -2546,6 +2613,22 @@ mod image_diff_history_tests {
         assert_eq!(
             resolve_diff_trace_context(&conn, "d-f7-nonexistent"),
             (None, None, "none")
+        );
+
+        // 4) F6（Wave 2）：旧 diff 未挂 proposal_batches.turn_id 时，优先透传请求 turnId，其次从 superseded_by 新 diff 回查
+        assert_eq!(
+            resolve_expire_trace_context(
+                &conn,
+                "d-f7-nonexistent",
+                Some("d-f7-batch"),
+                Some("turn-f7-batch"),
+                None
+            ),
+            (Some("turn-f7-batch".into()), Some("sess-f7".into()), "request_param")
+        );
+        assert_eq!(
+            resolve_expire_trace_context(&conn, "d-f7-nonexistent", Some("d-f7-batch"), None, None),
+            (Some("turn-f7-batch".into()), Some("sess-f7".into()), "superseded_by_diff")
         );
     }
 }

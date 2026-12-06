@@ -63,7 +63,7 @@ terminal_states: Accepted, Rejected, Expired, GenFailed
 | Pending | userReject | 目标无 LogicalState | Rejected | status=rejected；解除 DiffCard 临时挂载，不写文件 |
 | Pending | userReject | block_ops 当前节点与 afterNode fingerprint 不匹配 | Pending（视觉 conflict） | 不提交不可逆 reject；保留当前 LogicalState，提示目标已被后置编辑 |
 | Pending | timeout | 超过可配置时限 | Expired | status=expired；通知 SM-WS-02 expired；ED 装饰复位 |
-| Pending | supersededByDiff | 同文档后续 PendingDiff 写入 LogicalState 且目标锚点与本卡重叠（或任一方为 `replace_document`） | Expired | status=expired，`terminal_reason="superseded_by_diff:<newDiffId>"`；ED 立即复位该卡 GreenReview；发出 `de.superseded`/`diff.superseded` 结构化留痕；互不重叠卡保持 Pending |
+| Pending | supersededByDiff | 同文档后续 PendingDiff 写入 LogicalState 且满足 `full_superseded`（后卡为 `replace_document`，或前卡全部目标已被单次/累计覆盖；若仅 `partial` 局部重叠且仍有非重叠残余目标则保持 `Pending` 并记录 `supersededTargetKeys`/`residualTargetKeys`） | Expired | status=expired，`terminal_reason="superseded_by_diff:<newDiffId>"`；ED 立即复位该卡 GreenReview；发出 `de.superseded`/`diff.superseded` 结构化留痕；互不重叠及局部重叠残余卡保持 Pending |
 | Pending | externalChange | 预览前目标 ≠ before_snapshot，或预览后本卡目标 ≠ after fingerprint（检测可得） | Expired | 只使受影响卡失效；ED 立即复位该卡装饰；检测不可得保守保持 Pending（BR-DE-STATE-002） |
 | Accepted | saved | ED/WS save 成功（草稿路径） | Accepted | 落盘闭合：只更新 effect_status/draftSaved 与脏态；GreenReview 已在接受时复位（终态保持） |
 | Accepted | appliedOk | SM-WS-02 Applied 回执（后台路径） | Accepted | 落盘闭合：后台路径无编辑器装饰；终态保持 |
@@ -98,7 +98,7 @@ rejected/expired 后文件不变、装饰复位；externalChange 检测不可得
 | 场景 | SM-DE-01 语义 | 承接方 |
 |---|---|---|
 | 基准真值 | Diff2/3 的 before/base 必须来自上一张**成功预览后的当前 LogicalState**（`session_version` + `content_hash`），不是前卡 payload 叠加 | DE（生成前校验） |
-| 前卡保留与重叠覆盖 | 后续 Proposal 成功预览推进基准时：**互不重叠目标**的前批 `PendingDiff` 保持 `Pending` 并存，接受/拒绝/保存时按各自局部目标基线校验；**命中重叠目标（或任一方为 `replace_document`）**的前批 `PendingDiff` 立即经 `supersededByDiff` 转 `Expired`（`terminal_reason="superseded_by_diff:<newDiffId>"`），保留「已合并覆盖」终态卡片与跳转因果链并清理旧 `GreenReview`，不静默消失、不误报“手动编辑”（与 `A-DE-M-T-01 §12.4` 统一口径） | SM-DE-01（`Pending` 保持 / `supersededByDiff` 显式取代） |
+| 前卡保留与重叠覆盖 | 后续 Proposal 成功预览推进基准时按 `DiffCore::analyzeDiffOverlap` 三态分级：**`disjoint`（互不重叠）**前批 `PendingDiff` 保持 `Pending` 并存；**`partial`（局部重叠但仍有非重叠残余目标）**保持 `Pending` 与完整回滚基线，仅标注 `supersededTargetKeys`/`residualTargetKeys`/`partialOverlapByDiffIds` 并记 `diff.partial_overlap_retained`；**`full_superseded`（后卡整篇替换或前卡全部目标被单次/累计覆盖）**立即经 `supersededByDiff` 转 `Expired`（`terminal_reason="superseded_by_diff:<newDiffId>"`），保留「已合并覆盖」终态卡片与跳转因果链并清理旧 `GreenReview`（与 `A-DE-M-T-01 §12.4` 统一口径） | SM-DE-01（`Pending` 保持 / 局部残余保留 / `supersededByDiff` 显式取代） |
 | 非补丁栈 | 连续卡不构成可叠加补丁栈；拒绝最新卡只回到其自身有效基准，**不产生任务级回滚** | SM-DE-01（userReject guard） |
 | background 限制 | 无 LogicalState 的 background pending 卡必须先迁移（BR-CORE-STATE-003）或完成背景分流裁决（BR-CORE-STATE-002），**不得作为后续编辑输入** | SM-DE-01 / SM-ED-01 / SM-WS-02 |
 | 任务投影关联 | 每张卡保留 turn_id 与可选 task_run_id 供 Trace 与事件投影；关联**不授予**叠加、续编、自动继续或回滚能力 | AG（事件投影）、DE（卡片关联） |
@@ -257,3 +257,4 @@ Workspace/时间轴归 WS、代理回合归 AG，本文引用不抢注；状态�
 | 2026-11-24 | v1.15 | GREEN-REVIEW-LIFECYCLE-01：GreenReview 只覆盖未裁决卡（Pending/conflict/applying）；Accepted/Rejected/Expired 成立即复位，保存不再承担装饰复位；新增 §2.3 生命周期表，同步 userAccept/userSave/saved 与三路径表。 |
 | 2026-12-06 | v1.16 | 契约三与决策 D5=B 闭环：SM-DE-01 新增 `supersededByDiff` 转移与 `superseded_by_diff:<newDiffId>` 留痕语义，消除 §2.1 与 `A-DE-M-T-01 §12.4` 连续覆盖口径冲突；§4 补充 `headless_session` 与后台 `SM-WS-02 ApplyError` 重试边界。 |
 | 2026-12-06 | v1.17 | D2/D3/D4 落地：BPptx `doc.pptx_agent_resolve_card` 与 BXlsx `de.xlsx_accept/reject_proposal` 接入 `SM-DE-01` 终态守卫与状态广播；过期判定确立为事件驱动（`de.check_expiry` / 落盘后 / 读取时校验，关闭轮询定时器债务）。 |
+| 2026-12-06 | v1.18 | DE-WAVE2-FIX-01（人类裁决升格 F1）：细化 `supersededByDiff` 守卫与 §2.1 重叠分级口径——区分 `disjoint`/`partial`（保留 `Pending` 与残余目标键）与 `full_superseded`（单次或累计全覆盖转 `Expired(superseded_by_diff)`）。 |

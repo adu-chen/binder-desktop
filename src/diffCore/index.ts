@@ -24,12 +24,14 @@ export {
 export { locateDiff, needsDocumentSwitchForLocate, tryLocateDiffSync } from "./navigator";
 
 export {
+  analyzeDiffOverlap,
   checkActiveWholeDocLifoGuard,
   computeDiffOverlapDescriptor,
-  doDiffsOverlap,
   extractDiffTargetBlockIds,
   resolveReadyHostAdapterForDiff,
+  type DiffOverlapAnalysis,
   type DiffOverlapDescriptor,
+  type DiffOverlapRelation,
 } from "./coordinator";
 
 export {

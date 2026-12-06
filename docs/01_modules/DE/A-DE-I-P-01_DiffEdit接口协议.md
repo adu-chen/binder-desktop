@@ -75,7 +75,7 @@ resize/layout/move 并按固定顺序执行，delete 独占；DiffCard 必须逐
 | `de.accept_diff` | `diffId`、可选 `retry`（`ApplyError` 重试标记） | Accepted（不可逆）→ 仅当目标持续没有 `LogicalState` 时触发 `apply_diff_sm`（首次走 `AwaitingDecision→Applying`，重试走 `ApplyError+Retry→Applying`），原子落盘成功后再登记 `mark_bdocx` | 目标已打开或已迁移 → `DE_OPEN_DOC_REQUIRES_LOGICAL_STATE`；磁盘基线偏离 → `WS_SAVE_CONFLICT`（投影为冲突不可重试）；可重试 I/O/DB 失败 → `SM-WS-02 ApplyError` 留待重试 | SM-DE-01 Accepted → SM-WS-02（X-INTER-001，未打开文档后台落盘触发） |
 | `de.reject_diff` | `diffId` | Rejected（不可逆）→ 有 `LogicalState` 时遵循两阶段原子拒绝：先在前端完成受控回滚（含非激活纯文本行匹配校验与整篇叠加 LIFO 守卫），失败即中止不触达后端；后端返回 `expired` 或异常时前端补偿恢复正文，成功后立即复位装饰 | 本卡目标已变化或乱序 → conflict/`ED_OPEN_SESSION_AFTER_MISMATCH`/`ED_DRAFT_ROLLBACK_OUT_OF_ORDER`，不得影响同批其他卡；终态后再调用 → 协议错误 | 不写文件 |
 | `de.promote_pending_diff_on_open` | `diffId`（ED 已用同一 DiffPayload 建立 LogicalState 并应用绿色预览后调用） | 保持 Pending；校验卡片仍可迁移，并使其退出后台路径 | 已 accepted/rejected/expired → 协议错误 | BR-CORE-STATE-003，ED-EDIT |
-| `de.expire_diff` | `diffId`、`reason`、可选 `supersededByDiffId` | Expired（不可逆）→ `ws.discard_diff` 写入 `terminal_reason`（传入 `supersededByDiffId` 时固化为 `"superseded_by_diff:<id>"` 并记录 `de.superseded` 事件）+ 装饰复位 | 终态后再调用 → 协议错误 | 重叠覆盖取代、自动应用失败、超时或外部变更关闭 |
+| `de.expire_diff` | `diffId`、`reason`、可选 `supersededByDiffId`、`turnId`/`traceId`/`sessionId` | Expired（不可逆）→ `ws.discard_diff` 写入 `terminal_reason`（传入 `supersededByDiffId` 时固化为 `"superseded_by_diff:<id>"` 并按请求参数→本卡 DB→后继新卡 DB 顺序回填 `traceId`/`sessionId` 记录 `de.superseded` 事件）+ 装饰复位 | 终态后再调用 → 协议错误 | 重叠全覆盖取代、自动应用失败、超时或外部变更关闭 |
 
 > 终态互斥不可逆：accept/reject/expire 后再裁决 → 协议错误（终态不可转移，BR-DE-STATE-001）。
 > GreenReview 生命周期：只覆盖未裁决卡；accepted/rejected/expired 成立即复位，保存不承担装饰复位；
@@ -99,7 +99,7 @@ WorkspaceOperation 接口。CreateDocumentBundle 是唯一例外，但 DE 只接
 | command/事件 | 参数（语义） | 结果 | 归属 |
 |---|---|---|---|
 | `de.check_expiry` | 可选 `relPath` / `timeoutMs`（事件驱动：文档重载、外部变更或落盘后按需触发，无轮询定时器） | `{ checked, expiredDiffIds, reasons }`；对过期纯后台卡落终态并广播 `SM-DE-01 Expired` + `SM-WS-02 Discarded` | 磁盘哈希偏离或超时→Expired；检测不可得或已有 LogicalState 活跃草稿→保守维持 Pending（BR-DE-STATE-002） |
-| `de.recheck_overlap` | ProposalBatch 预览完成、落盘事件或 ED session 自动应用事件触发 | 重叠 pending diff 重检结果（陈旧者转 Expired） | BR-DE-DATA-003；当前 batch_id 的兄弟卡排除，按目标集合而非整篇 hash 判断 |
+| `de.recheck_overlap` | ProposalBatch 预览完成、落盘事件或 ED session 自动应用事件触发 | 重叠 pending diff 三态重检结果：`full_superseded` 转 `Expired(superseded_by_diff)`，`partial` 保留 `Pending` 并标注 `supersededTargetKeys`/`residualTargetKeys`/`partialOverlapByDiffIds` 记 `diff.partial_overlap_retained`，`disjoint` 保持独立 | BR-DE-DATA-003；当前 batch_id 的兄弟卡排除，按目标集合而非整篇 hash 判断 |
 
 ## §5 跨模块对接小结（不重复定义，仅索引）
 
@@ -153,3 +153,4 @@ WorkspaceOperation 接口。CreateDocumentBundle 是唯一例外，但 DE 只接
 | 2026-11-24 | v1.14 | GREEN-REVIEW-LIFECYCLE-01：`de.accept_draft_diff` 成功后 ED 立即复位该卡 GreenReview，不等待保存；`de.reject_diff` 明确立即复位装饰；补 GreenReview 只覆盖未裁决卡的接口注记。 |
 | 2026-12-06 | v1.15 | Diff 全栈修复接口同步（W0–W4）：`de.generate_diff` 单事务原子化、`de.list_diffs` 全查询投影与 `superseded_by_diff_id`/`html_canvas` 真值、`ude_batch` 语义摘要、`de.accept_draft_diff` 补 `headless_session` 与切页基线、`de.accept_diff` 补 `retry` 与 `mark_bdocx` 落盘后置、`de.reject_diff` 两阶段原子拒绝、`de.expire_diff` 补 `supersededByDiffId`。 |
 | 2026-12-06 | v1.16 | D2/D3/D4 接口收口：正式注册 `de.check_expiry` 事件驱动过期接口；`de.list_diffs` 联查现代 `pptx_review_ops` 与持久化 BXlsx `pending_diffs`；`ed.xlsx_save_session` 落实保存即接受有效 pending 并翻转 `awaiting_save→saved`。 |
+| 2026-12-06 | v1.17 | DE-WAVE2-FIX-01（人类裁决升格 F1/F6）：`de.recheck_overlap` 同步三态重叠分级与 `partial` 残余保留；`de.expire_diff` 补 `turnId`/`traceId`/`sessionId` 透传与 `supersededByDiffId` 回查契约。 |
