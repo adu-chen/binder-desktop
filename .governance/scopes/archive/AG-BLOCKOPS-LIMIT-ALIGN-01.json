@@ -1,0 +1,40 @@
+{
+  "id": "AG-BLOCKOPS-LIMIT-ALIGN-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-10-29 人类在核对最近四轮日志（单批 102/25/29 被拒、schema 声明 32 而运行时 24）后，明确要求按 64 块实施，并按建议一并修复单一来源、字节门禁与提示词投影。",
+  "issue_trace": "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md 历史实现登记（2026-08-11 AG-TASK-01）",
+  "allowed_files": [
+    "src-tauri/src/ag/edit_support.rs",
+    "src-tauri/src/ag/bdocx_capabilities.rs",
+    "src-tauri/src/ag/edit_runtime_tests.rs",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "上限只保留一个来源（edit_support 常量），schema 与运行时判定都引用它，不得再出现两处数字。",
+    "按人类决定取 64 块；另加序列化字节门禁，防止单批 payload 撑爆上下文。",
+    "不改 DiffCard、提案批次、执行器与确认语义。",
+    "设计文档已声明不得在文档另设数字，因此不再向文档写入具体数值。"
+  ],
+  "runtime_report": "本工作包 validation 字段",
+  "validation": {
+    "block_ops_limit": "64，单一来源 edit_support::MAX_BLOCK_OPS_PER_BATCH，schema maxItems 与运行时判定共用",
+    "block_ops_byte_gate": "序列化 operations <= 65536 字节",
+    "ag_module_tests": "271/271 passed",
+    "cargo_lib_tests": "518 passed, 0 failed",
+    "npm_test": "676/676 passed (27 files)",
+    "cargo_fmt_check": "passed",
+    "governance_audit": "passed (exit 0)",
+    "test_plan": "passed; npm test + full cargo test + governance:audit",
+    "real_window": "not verified after rebuild"
+  },
+  "unresolved_items": [
+    "运行中的客户端仍是上一版二进制；需重启后复验一次续写（新构建号见报告）。",
+    "字节上限 64KiB 为首次取值，缺真实大章节样本；若正常一章超过该值，需要按证据调整而不是放宽数量上限。"
+  ],
+  "_source_key": "block_ops_batch_limit_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

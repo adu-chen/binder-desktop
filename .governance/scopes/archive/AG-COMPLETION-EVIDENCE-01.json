@@ -1,0 +1,49 @@
+{
+  "id": "AG-COMPLETION-EVIDENCE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "authorization": "用户2026-10-25明确要求合并前两轮结论分步执行修复；沿用已确认AG/ENT/云网关/前端及配套设计计划文件，不解除父G5阻断。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.69",
+  "constraints": [
+    "保留既有未提交改动；不改用户数据库或文档、不自动接受保存、不重放副作用、不新增备用模型或执行链。",
+    "正文完整性仅结构风险提示，不用标点或模型自述证明完整，不新增强制结尾封套；真实Provider提前stop的历史根因仍待原始证据。",
+    "先完成代码和确定性验证；实际Binder/网关重启及真实窗口接受保存由用户显式操作，不读取或输出凭据。"
+  ],
+  "allowed_files": [
+    "src-tauri/src/ag/task.rs",
+    "src-tauri/src/ag/task_runtime.rs",
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ent/gateway.rs",
+    "cloud/dev-gateway/server.mjs",
+    "cloud/dev-gateway/providers.mjs",
+    "cloud/dev-gateway/providers.test.mjs",
+    "src/components/ag/MessageList.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "scripts/test_governance.test.mjs",
+    "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/active_scope.json"
+  ],
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.69",
+  "validation": {
+    "automated": "最终实际45文件test:plan/test:related均exit0：前端665/665（含网关11）、TypeScript、Rust lib496/496、core_chain5/5、sm_broadcast4/4、doc-tests及governance:audit通过；test:governance21/21、生产build、JS语法/Rust格式/diff检查通过。",
+    "contract": "原生产解析/运行核心验证正文与工具参数同口径摘要、缺失/身份或摘要不符、原始非法JSON不修补、stop与length、结构风险无自动续写、真实临时创建接受保存事实及五重身份隔离；无mock核心逻辑。",
+    "system": "未调用真实Provider、未重启Binder/网关、未操作用户文档或数据库。只读health仍无gatewayBuild，实际进程待用户重启后核验。CE01～03窗口结果尚未执行，父G5仍BLOCKED。"
+  },
+  "stop_conditions": [],
+  "unresolved_items": [
+    "需用户处理草稿后重启网关与Binder；先核对构建指纹再做CE02长回答及CE03真实确认/接受/保存。",
+    "历史正常stop残缺正文及batch_json_invalid没有完整上游原文，不能回溯断言均由模型或旧网关造成。",
+    "结构风险检查不能识别任意语义残缺；摘要一致只证明两观察点之间未变化，不证明回答/业务完整或模型与上游装配谁有错。"
+  ],
+  "_source_key": "completion_evidence_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

@@ -1,0 +1,57 @@
+{
+  "id": "ED-PRV-EMBED-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "VALIDATING",
+  "confirmation": "YES",
+  "authorization": "人类回复「确认实现范围」",
+  "issue_trace": ".governance/issues/ED-PRV-EMBED-01.md",
+  "allowed_files": [
+    "src/components/ed/markdown/markdownCodec.ts",
+    "src/components/ed/extensions/index.ts",
+    "src/components/ed/extensions/EmbeddedComponent.ts",
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/EditorToolbar.tsx",
+    "src/components/ed/EditorCore.test.tsx",
+    "src/components/ed/EditorControls.test.tsx",
+    "src/components/prv/EmbeddedComponentPreview.tsx",
+    "src/services/prvService.ts",
+    "src/services/prvRuntime.test.ts",
+    "src-tauri/src/prv/mod.rs",
+    "src-tauri/src/prv/routes.rs",
+    "src-tauri/src/lib.rs",
+    "src-tauri/tauri.conf.json",
+    ".governance/active_scope.json",
+    ".governance/issues/ED-PRV-EMBED-01.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md",
+    "docs/01_modules/ED/markdown/R-ED-X-R-08_文档嵌入块设计验证.md",
+    "docs/01_modules/ED/A-ED-M-D-01_编辑器功能需求描述.md",
+    "docs/01_modules/PRV/A-PRV-M-D-01_预览输出功能需求描述.md",
+    "docs/01_modules/PRV/A-PRV-X-R-01_组件预览设计验证.md",
+    "docs/01_modules/PRV/A-PRV-M-T-01_预览输出技术设计.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "src/services/edBlockOps.ts",
+    "src/services/edLocate.ts"
+  ],
+  "validation": {
+    "test_plan": "passed",
+    "test_related": "blocked by ED inventory assertion (expected 320, actual 322)",
+    "targeted_frontend": "29 passed",
+    "rust_full": "594 passed with loopback enabled",
+    "governance_audit": "passed",
+    "macos": "insert, CSS preview, script authorization, slider, adjacent typing, save and reopen, source round trip, delete and undo verified"
+  },
+  "unresolved_items": [
+    "Update shared ED test count after explicit scope approval",
+    "macOS move and replacement UI, print and static export validation",
+    "Target platforms beyond macOS and Agent/Diff document replacement safeguards"
+  ],
+  "_source_key": "ed_prv_embed_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

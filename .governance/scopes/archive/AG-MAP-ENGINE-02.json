@@ -1,0 +1,55 @@
+{
+  "id": "AG-MAP-ENGINE-02",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "title": "地图资产跨格式落点 M2（PPTX + HTML）",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-12-03 人类「继续下一步」，承接 AG-MAP-ENGINE-01 已确认 Scope。",
+  "issue_trace": ".governance/issues/AG-MAP-ENGINE-02.md",
+  "scope_reason": "让 visual.render_map 的资产可插入 PPTX（既有 insertPicture.sourceRelPath）与 HTML（新增 embed_image 展开为自包含 data URL），不改内容提案与工作区边界。",
+  "allowed_files": [
+    ".governance/active_scope.json",
+    ".governance/issues/AG-MAP-ENGINE-02.md",
+    "src-tauri/src/ag/action_providers/mod.rs",
+    "src-tauri/src/ag/html_ude_tools.rs",
+    "src-tauri/resources/prompts/format/html.md",
+    "src/htmlUde/types.ts",
+    "src/services/uiAgentBridge.ts",
+    "src/services/agRuntime.test.ts",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/01_modules/AG/A-AG-X-L-06_统一应用动作引擎开发计划.md",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "governance.config.json",
+    "docs/research/**"
+  ],
+  "constraints": [
+    "资产读取仅限 workspace；不访问网络。",
+    "HTML 仅内嵌已授权资产为 data URL，不接受远程图片。",
+    "不绕过 PPTX 候选批次与 HTML Diff Edit。"
+  ],
+  "validation": {
+    "pptx": "passed(代码路径核对): slide_ops.insertPicture.sourceRelPath 经 resolve_active 读取工作区资产；visual.render_map 返回 insertHints.pptx",
+    "html": "passed: embed_image 桥接展开为 insert_html + data URL；2 项 vitest 通过（成功/拒绝远程与超限）",
+    "typescript": "passed: npx tsc --noEmit exit 0",
+    "rust": "failed(仅既有债务): cargo test --lib 792/800；html_op_catalog 计数同步 14",
+    "governance": "passed(无新增): audit 11 条既有 finding；test:governance 29/30（既有 ED 预算）",
+    "real_window": "not verified: PPTX/HTML 端到端插入与保存重开未人工执行"
+  },
+  "stop_conditions": [],
+  "unresolved_items": [
+    "真实窗口：PPTX insertPicture(sourceRelPath) 与 HTML embed_image 的端到端链路未人工验证。",
+    "M3（HTML 离线交互地图）未实现；中国省级（M4）按合规结论不交付。",
+    "resvg MPL-2.0 第三方许可证清单文件仍未登记。"
+  ],
+  "_source_key": "ag_map_engine_m2_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

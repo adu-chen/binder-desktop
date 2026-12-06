@@ -1,0 +1,129 @@
+{
+  "id": "AG-CORE-M2-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "authorization": "2026-10-02 人类明确确认独立 P09–P15 通用核心 Scope；2026-10-06 授权 turn.rs、ipc/mod.rs、现有状态机设计、必要测试计数同步与脚本刷新 ADUS，以及仅隔离验证面板窗口操作；随后明确回复确认，追加 ENT 订阅门控技术设计、SYS 云接口契约、AG 技术设计三份契约同步，区分授权拒绝与调用失败，不放宽门禁。原 G5 父任务 BLOCKED 保持。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.39、§14.51、§14.53",
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.54；M2/P09–P15 在已声明的通用运行边界内 READY：最终41文件 test:related exit0，前端639/Rust456/core_chain5/sm_broadcast4/tsc/doc-tests/audit全通过；build、test:governance21、fmt/diff通过。当前Binder窗口17/17完整回执核对；真实取消终态与确认后资源执行独立结算、防重复执行已验。专业/真实Provider验收与父G5仍BLOCKED，不宣称完整Agent业务成功或自动恢复。",
+  "pending_database_lock_extension": {
+    "status": "confirmed",
+    "files": [
+      "src-tauri/src/workspace/operation.rs",
+      "src-tauri/src/workspace/routes.rs"
+    ],
+    "reason": "移出资源计划文件扫描/基线计算的共享 DB 临界区，提交时重新校验身份及数据库后果；不改资源类型或编辑器。operation.rs 新增范围，routes.rs 原初始化范围需扩展。",
+    "proposal": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.50",
+    "authorization": "2026-10-08 人类明确回复确认锁边界扩展；SC-01 解除，父 G5 BLOCKED 保持。"
+  },
+  "pending_execution_contract_extension": {
+    "status": "confirmed",
+    "authorization": "2026-10-07 人类明确回复确认必要执行端口范围扩展；恢复同一 P09–P15 通用核心工作包，原 G5 BLOCKED 保持。",
+    "files": [
+      "src-tauri/src/ag/capability_runtime.rs",
+      "src-tauri/src/ag/edit_runtime.rs",
+      "src-tauri/src/lib.rs",
+      "src-tauri/src/ag/task_runtime.rs",
+      "src-tauri/src/ipc/system_tests.rs",
+      "src-tauri/src/reference/routes.rs",
+      "src-tauri/src/workspace/routes.rs",
+      "src-tauri/src/de/routes.rs"
+    ],
+    "reason": "独立能力执行端口与安全共享句柄生命周期：慢写取消/期限、迟到效果核对和重复执行防护；非编辑算法或 DOCX 引擎替换。原子效果锁仍可阻塞核心取消，不能靠手动验证或只读超时包装关闭。",
+    "proposal": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.48；扩展已获确认，按独立端口、共享句柄、迟到效果核对实施。"
+  },
+  "allowed_files": [
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/context.rs",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/prompts.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/tool_exec.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/turn_control.rs",
+    "src-tauri/src/ag/task.rs",
+    "src-tauri/src/ag/history.rs",
+    "src-tauri/src/ag/verification.rs",
+    "src-tauri/src/ag/mod.rs",
+    "src-tauri/src/ent/gateway.rs",
+    "src/services/agService.ts",
+    "src/store/agStore.ts",
+    "src/components/ag/AgentPanel.tsx",
+    "src/components/ag/DecisionBar.tsx",
+    "src/components/ag/MessageList.tsx",
+    "src/components/ag/AgentVerificationPanel.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "src/services/agRuntime.test.ts",
+    ".governance/active_scope.json",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "src-tauri/src/ag/turn.rs",
+    "src-tauri/src/ipc/mod.rs",
+    "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md",
+    "scripts/test_governance.test.mjs",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md",
+    "docs/01_modules/SYS/A-SYS-I-P-03_云接口契约.md",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md",
+    "src-tauri/src/types/mod.rs",
+    "src-tauri/src/ag/capability_runtime.rs",
+    "src-tauri/src/ag/edit_runtime.rs",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/ag/task_runtime.rs",
+    "src-tauri/src/ipc/system_tests.rs",
+    "src-tauri/src/reference/routes.rs",
+    "src-tauri/src/workspace/routes.rs",
+    "src-tauri/src/de/routes.rs",
+    "src-tauri/src/workspace/operation.rs"
+  ],
+  "contract_extension_files": [
+    "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md",
+    "docs/01_modules/SYS/A-SYS-I-P-03_云接口契约.md",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md"
+  ],
+  "pending_result_contract_extension": {
+    "files": [
+      "docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md",
+      "src-tauri/src/types/mod.rs"
+    ],
+    "reason": "P10 共享能力结果/效果回执字段必须归 SYS 唯一契约，不在 AG/UI 私建近义真值；旧专业状态仍权威，不改编辑器、DOCX 引擎或用户文档。",
+    "status": "confirmed",
+    "authorization": "2026-10-07 人类明确回复确认，追加这两个共享契约文件；其余代码/测试沿用已授权通用核心 Scope，原 G5 BLOCKED 保留。",
+    "proposal": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.45"
+  },
+  "constraints": [
+    "不修改 DOCX 引擎、专业编辑器、真实用户文档或云端权限；不解除原 G5 BLOCKED。",
+    "新增独立适配文件或触及未授权 SYS/其他模块前另行说明必要性并取得范围确认；三份 contract_extension_files 已明确授权。",
+    "固定模型只替换外部传输，生产解析、Gate、授权、状态和证据路径不得 mock。",
+    "用实际 changed_files 执行 test:plan/test:related，并将自动化与真实窗口证据分开记录。"
+  ],
+  "validation": [
+    "P10 部分：能力声明与按需上下文、只读清单不构建 BDocx 修改 schema、纯对话无工具/无 ProjectReport 的定向 Rust 用例通过。",
+    "P12 部分：真实本机 HTTP 网关响应头停顿及 SSE 中途停顿分别返回 AG_GW_TIMEOUT、AG_GW_STREAM_TIMEOUT；测试 1/1。",
+    "修正 schema 文字回归后，精确六文件 test:plan 与获准权限下 test:related exit 0：前端 635/635、Rust 440/440、core_chain 5/5、sm_broadcast 4/4、doc-tests、governance:audit 通过；test:governance 21/21、npm run build、rustfmt（本轮主要修改文件）及 git diff --check 通过。首次关联回归 Rust 439/440 的失败不计通过。",
+    "2026-10-08 精确41文件最终关联回归全通过；首轮Rust454/455失败保留，修正独立场景状态污染，不弱化unknown效果守卫。真实窗口17/17，四个执行端口取消/期限均终态先落库，资源恢复扫描不提交计划或确认，文件不变。",
+    "2026-10-08 裁决执行隔离最终同一41文件 test:related exit0：前端639/639、Rust456/456、core_chain5/5、sm_broadcast4/4、tsc/doc-tests/audit通过；build/test:governance21/fmt/diff通过。当前Binder17/17完整JSON核对；真实资源算法暂停可落取消TaskRun、重复领取拒绝；真实AG取消终态不被迟到执行改写，resource_executed独立结算、重复确认同回执；前端30秒期限与迟到不重发/不继续通过。首失败计数差异、私有字段编译与GOV重复保留。"
+  ],
+  "unresolved_items": [
+    "未知写效果仍保守unknown/inspect_effect，阻止工作区重放；无自动调解、普遍exactly-once或跨进程自动续跑。",
+    "P14有限历史/显式引用与真实SQLite重开已验，不是自动长期记忆；真实Provider、生产DecisionBar/记忆面板和专业编辑验收归M3/G5。"
+  ],
+  "pending_decision_execution_extension": {
+    "status": "confirmed",
+    "files": [
+      "src-tauri/src/workspace/operation.rs",
+      "src-tauri/src/ag/task_runtime.rs",
+      "src/services/agService.ts"
+    ],
+    "reason": "已确认本次范围明确不改资源执行/补偿。本次总审计发现裁决真实资源执行、scope文件校验仍持共享DB锁，前端直接等待；需扩展这些现有文件的职责边界及已授权原测试/计划/验证卡，隔离文件执行和裁决期限/迟到效果，不改资源种类、确认权限、快照/补偿业务、DOCX或编辑器。",
+    "proposal": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.52",
+    "authorization": "2026-10-08 人类明确回复确认裁决/资源执行边界扩展；沿用已授权核心及原测试，父G5不解除。"
+  },
+  "_source_key": "core_m2_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

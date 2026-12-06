@@ -1,0 +1,53 @@
+{
+  "id": "AG-AUDIT-P0-STABILITY-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "READY",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-11-19 人类回复「确认」，批准 AG P0-1/3/4/7/8 止血修复（P0-2/P0-5/P0-6 留待后续 DESIGN 门禁批次）",
+  "issue_trace": ".governance/issues/AG-AUDIT-P0-STABILITY-01.md",
+  "allowed_files": [
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/task.rs",
+    "src-tauri/src/ag/turn_control.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/blocks.rs",
+    "src-tauri/src/ag/tool_exec.rs",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/edit_runtime.rs",
+    "src-tauri/src/de/routes.rs",
+    "src-tauri/src/workspace/mod.rs",
+    "src/services/agService.ts",
+    "src/store/agStore.ts",
+    "src/components/ag/MessageList.tsx",
+    "src/components/ed/Editor.tsx",
+    ".governance/active_scope.json",
+    ".governance/issues/AG-AUDIT-P0-STABILITY-01.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "validation": {
+    "test_plan": "passed",
+    "tsc_no_emit": "passed (0 errors)",
+    "frontend_full_tests": "passed (29/29 files, 800/800 tests)",
+    "rust_full_tests": "passed (602/602: binder_lib 593 + core_chain 5 + sm_broadcast 4; 0 failed)",
+    "test_governance": "passed (29/29 tests)",
+    "governance_audit": "passed (0 findings, 0 warnings)",
+    "live_system_validation": "not_run (automated verification passed; live desktop model conversation not executed in this session)"
+  },
+  "stop_conditions": [],
+  "unresolved_items": [
+    "P0-2 (AG_EFFECT_PENDING domain/recovery), P0-5 (protocol correction ceiling), P0-6 (WorkspaceOperation mixed create+delete policy), and P1/P2 architectural items deferred to subsequent DESIGN gate.",
+    "Live desktop window with real LLM endpoint not exercised in this session."
+  ],
+  "_source_key": "ag_audit_p0_stability_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

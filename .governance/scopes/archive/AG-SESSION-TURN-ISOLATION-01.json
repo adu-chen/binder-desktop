@@ -1,0 +1,65 @@
+{
+  "id": "AG-SESSION-TURN-ISOLATION-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "title": "代理会话级回合隔离（跨会话并发）",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-12-04 人类选择方案 A「真·按会话隔离（并发回合）」并确认 15 文件 Scope Lock。",
+  "issue_trace": ".governance/issues/AG-SESSION-TURN-ISOLATION-01.md",
+  "scope_reason": "把前端全局单槽回合态改为按会话隔离，解除旧会话对新建会话发送/排队/停止的阻断；不改后端同会话单活守卫与门禁。",
+  "allowed_files": [
+    ".governance/active_scope.json",
+    ".governance/issues/AG-SESSION-TURN-ISOLATION-01.md",
+    "src/store/agStore.ts",
+    "src/services/agService.ts",
+    "src/components/ag/Composer.tsx",
+    "src/components/ag/QueueDock.tsx",
+    "src/components/ag/AgentPanel.tsx",
+    "src/components/ag/MessageList.tsx",
+    "src/components/ag/TaskRunDock.tsx",
+    "src/components/ag/DecisionBar.tsx",
+    "src/components/de/DiffCard.tsx",
+    "src/services/agRuntime.test.ts",
+    "src/components/ag/AgentUI.test.tsx",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "src-tauri/src/ag/turn_control.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "governance.config.json",
+    "docs/research/**",
+    "src-tauri/src/ent/**",
+    "src-tauri/src/acct/**"
+  ],
+  "constraints": [
+    "同一 session 仍最多一个活动 AgentTurn；后端 AG_TURN_ACTIVE 守卫不变。",
+    "不同 session 的运行态、待裁决、当前动作、队列与取消必须完全隔离。",
+    "不改变 TurnEvent 身份/seq 与逐 turn 终态语义。"
+  ],
+  "validation": {
+    "typescript": "passed: npx tsc --noEmit exit 0",
+    "ag_unit_ui": "passed: 195/196；唯一失败为既有 create-document 补偿用例（HEAD worktree 复现）",
+    "agent_ui": "passed: 85/85",
+    "rust_targeted": "passed: different_sessions_may_hold_active_turns_concurrently 1/1",
+    "test_plan": "passed: 选择器升级前端全量 + Rust 全量 + audit",
+    "test_related": "failed(既有债务): 前端全量 1118 passed/19 failed，均未命中本变更模块",
+    "governance_audit": "failed(既有债务): 11 条既有 governance findings + 6 条 test_governance findings，无本变更文件",
+    "real_window": "not verified: 双会话并发生成/停止/UI 工具抢占未人工验证",
+    "full_rust": "failed(既有债务): 795 passed/8 failed；与既有基线 794/802 的 8 项失败一致，新增并发测试已通过"
+  },
+  "stop_conditions": [],
+  "unresolved_items": [
+    "既有审计/全量测试债务继续留痕（人类已接受风险，未修复）。",
+    "真实双会话窗口并发生成/停止/切标签与 UI 工具（截图/切文档）抢占未验证。"
+  ],
+  "waiver": "2026-12-04 人类选择「接受既有债务风险」：仓库既有 11 条 governance findings、6 条 test_governance findings 与前端全量/Rust 既有失败不在本 Scope 内修复；按 SC-04 接受风险路径记录，不改变既有债务事实。",
+  "_source_key": "ag_session_turn_isolation_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

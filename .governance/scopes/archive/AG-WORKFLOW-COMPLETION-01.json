@@ -1,0 +1,128 @@
+{
+  "id": "AG-WORKFLOW-COMPLETION-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "preview_lifecycle_validation": {
+    "automated": "最终40个实际改动文件test:plan/test:related均exit0：前端657/657、TypeScript、Rust492/492、core_chain5/5、sm_broadcast4/4、doc-tests和governance:audit通过。前端定向139/139、test:governance21/21、build、Rust格式及diff检查通过；112测试资产/1138动态用例。",
+    "scope": "单独/组合创建15分支；真实预览入口4分支；原模型/会话/快照、无虚构用户发言、原消息锚、内部回复缓存与历史恢复、等待态不误报重试。",
+    "system": "实际窗口工具两次启动失败，未执行最终窗口补验，不引用先前窗口通过记录替代本版证据；未新增真实Provider调用，父G5仍BLOCKED。"
+  },
+  "history_projection_dependency": {
+    "file": "src-tauri/src/ag/history.rs",
+    "basis": "该文件已在父任务人类确认allowed_files内。本次只投影原turn_started内部续片段来源，修复重新打开会话后虚假用户消息复现；不修改数据库schema、用户数据或历史终态，不恢复执行权。"
+  },
+  "preview_lifecycle_iteration": {
+    "authorization": "用户在最新真实创建/预览交互审计后要求执行修复。",
+    "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.67",
+    "constraints": [
+      "带初始内容的单独创建与组合创建共用原保存屏障及原确认续行；不伪造用户消息，不复活已结束回合。",
+      "普通预览仍走现有检查点续片段，绑定原请求/模型/会话；不新增执行器或降级链路，不自动接受/保存。",
+      "不修改用户文件/数据库、不新增真实Provider调用；保留父BLOCKED与全部既有改动。"
+    ]
+  },
+  "focused_iteration": {
+    "authorization": "用户要求集中链路修复，不新增并行或降级链路。",
+    "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.66",
+    "files": [
+      "src-tauri/src/ag/model_output.rs",
+      "src-tauri/src/ag/turn_tool_loop.rs",
+      "src-tauri/src/ag/turn_events.rs",
+      "src-tauri/src/ag/turn_runtime.rs",
+      "src-tauri/src/ag/verification.rs",
+      "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+      "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+      "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+      ".governance/active_scope.json",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "constraints": [
+      "仅修同一批次解析、回注、有限纠错、原执行器链；不新增恢复执行器、协议回退或能力。",
+      "保持12模型/16工具/2纠错额度和真实副作用/未知效果防重放；仅真实同身份拒绝且未执行回执可排除效果风险。",
+      "不新增付费模型调用，不改用户数据库或文档；字段诊断只输出schema固定路径/类别，不输出未知键名或正文。"
+    ]
+  },
+  "confirmation_basis": "2026-10-24 用户在完整F1–F7/P0–P5方案后要求完成修复，授权本次AG/WS/DE/ED确认、组合资源安全、结果收尾与响应级协议契约实现；父G5仍BLOCKED。",
+  "allowed_files": [
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/prompts.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/turn_control.rs",
+    "src-tauri/src/ag/task.rs",
+    "src-tauri/src/ag/task_runtime.rs",
+    "src-tauri/src/ag/verification.rs",
+    "src-tauri/src/ag/turn.rs",
+    "src-tauri/src/types/mod.rs",
+    "src-tauri/src/workspace/operation.rs",
+    "src-tauri/src/workspace/routes.rs",
+    "src-tauri/src/ipc/mod.rs",
+    "src-tauri/src/ipc/system_tests.rs",
+    "src/services/agService.ts",
+    "src/services/agRuntime.test.ts",
+    "src/services/edService.ts",
+    "src/services/edRuntime.test.ts",
+    "src/store/agStore.ts",
+    "src/components/ag/DecisionBar.tsx",
+    "src/components/ag/MessageList.tsx",
+    "src/components/ag/AgentVerificationPanel.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "scripts/test_governance.test.mjs",
+    "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/01_modules/WS/A-WS-M-T-02_工作区资源操作技术设计.md",
+    "docs/01_modules/WS/A-WS-M-S-02_工作区资源操作状态机设计.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/active_scope.json"
+  ],
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.65",
+  "documentation_dependency": {
+    "file": "docs/01_modules/SYS/A-SYS-M-S-01_状态机总图.md",
+    "basis": "WS状态机原有变更要求指定同步总图；仅登记本次已批准保存屏障及失败回流的跨模块转移，不改SYS通用规则或新增状态机。"
+  },
+  "dispatch_dependency": {
+    "file": "src-tauri/src/lib.rs",
+    "basis": "本轮完整交互闭合需要在客户端切工作区/后处理失败时通知后端原回合；仅注册和接线ag.finish_operation_interaction，不提供模型工具、不执行资源、不改变已有终态。该组合根亦在父已确认Scope内。"
+  },
+  "constraints": [
+    "不改用户文档或数据库，不更换DOCX/编辑器，不新增依赖；保留全部既有改动。",
+    "不提升权限/额度，不自动接受或保存，不以TaskRun展示状态授予执行资格；历史终态不可覆盖。",
+    "测试使用真实生产路由/临时文件；固定模型只替代传输，不替代核心逻辑。真实模型外发只在已有明确额度授权内进行，否则单列未验证。"
+  ],
+  "scope_refinement": {
+    "files": [
+      "src-tauri/src/ag/context.rs",
+      "src-tauri/src/ag/capability_runtime.rs",
+      "src-tauri/src/de/routes.rs",
+      "src/services/deService.ts"
+    ],
+    "basis": "同一响应级协议必须在实际发送投影和预算计量处一致；保存屏障的已知资源效果必须进入既有owned-execution事实；拒绝初始内容必须结束原等待而非遗留draft。均为本次完整工作流的直接消费者，不增加能力或授权。"
+  },
+  "progress": [
+    "P0–P5及用户要求的同批次主链集中迭代完成；§14.66修复原纠错回注不一致、被拒包装器误触发效果保护和批次诊断抹平。没有新增并行/降级执行器或协议回退。",
+    "仅本工作包READY；父AG-CLOSURE-REPAIR-01与G5继续BLOCKED，不将业务失败改判成功。"
+  ],
+  "validation": [
+    "§14.66最终实际39文件test:plan/test:related均exit0：前端657/657、TypeScript、Rust491/491、core_chain5/5、sm_broadcast4/4、doc-tests及audit。AG专项253/253；test:governance21/21、build、fmt、diff检查通过。",
+    "同一最终Binder进程25098两轮实际窗口31/31、关键契约14/14；加深原native场景为5模型/3业务成功/2执行前拒绝后恢复。缺失/冲突/跨身份/未知效果回执不能解除保护，第三次拒绝仍触及原累计上限；新增2项Rust测试，不新增物理测试资产。",
+    "最终实际39文件test:plan/test:related均exit0，未缩减选择器：前端657/657、TypeScript、Rust lib489/489、core_chain5/5、sm_broadcast4/4、doc-tests及governance:audit通过；包含最后非递归目录补偿守卫。",
+    "test:governance21/21、前端生产build、Rust格式及diff检查通过；112测试资产/1135动态用例，新增3项前端和4项Rust测试，未新增物理测试文件或依赖。",
+    "最终源码冻结后，真实Binder进程22142窗口经现有隔离入口31/31终态匹配、14/14关键契约；10个错误回合均先给事实说明再唯一error，长历史6请求通过。此前两轮相同31场景亦通过，重编译瞬态空窗口不计通过。",
+    "真实临时TXT与生产确认/投影/ack/接受/保存/执行路由覆盖8分支；旧组合补偿3分支及现有目录补偿反例验证外部文件不被递归删除、旧计划终态/历史不被覆盖。新工具schema同grant为7071字符，对照旧13752字符；保持原授权与累计额度。"
+  ],
+  "unresolved_items": [
+    "§14.67最终版本实际窗口补验未完成：Computer Use服务两次返回Sky Computer Use service startup request failed；自动化与真实临时路由通过不冒充窗口布局/实际编辑器接受保存验收。旧失败任务和用户文件未自动恢复或改写。",
+    "没有新增真实Provider付费请求，额外最多6次合成抽查尚未明确授权；不承诺模型/网络永不失败或复合任务语义成功率。",
+    "固定传输窗口验证不等于真实专业编辑器接受/保存布局及全部文档格式验收，父G5不提升。",
+    "历史事故中旧文件未自动恢复；快照保留，恢复用户数据需另行确认。失败交付依赖持久库可写及客户端可补流；进程/数据库不可用不承诺必达，也不跨重启恢复旧执行权。"
+  ],
+  "_source_key": "workflow_completion_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

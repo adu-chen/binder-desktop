@@ -1,0 +1,42 @@
+{
+  "id": "AG-DEEPSEEK-CAPACITY-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "authorization": "2026-10-25 用户在服务契约、额度与超时审计方案后要求按顺序实施优化，并再次要求继续；本独立工作包不解除父 G5 阻断，不改变原 confirmation 字段。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.71",
+  "allowed_files": [
+    "cloud/dev-gateway/server.mjs",
+    "cloud/dev-gateway/providers.mjs",
+    "cloud/dev-gateway/providers.test.mjs",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ent/gateway.rs",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md",
+    "scripts/test_governance.test.mjs",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "保留现有 deepseek-chat 用户默认与存储，不迁移已保存模型。",
+    "不改权限/确认/保存或工具调用次数上限；不自动重放副作用、半截 JSON 或旧失败回合。",
+    "新增模型的容量是服务侧有界策略，不宣称精确 tokenizer、真实供应商成功率或 G5 闭合。",
+    "保留全部既有未提交改动；禁止读取或输出密钥、用户文档正文。"
+  ],
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.71",
+  "validation": {
+    "automated": "最终47文件test:plan/test:related均通过：前端673/673、TypeScript、Rust lib502/502、core_chain5/5、sm_broadcast4/4、main/doc-tests及governance:audit通过；test:governance21/21、build、格式/语法/diff检查通过。",
+    "contract": "云端适配17/17；本地HTTP夹具证明Flash请求max_tokens=16384、整轮1200000ms和静默90000ms；无内容工具参数进度及审计白名单有测试，旧预设不迁移。",
+    "system": "未请求真实DeepSeek；本地网关未运行且当前shell无平台凭据；用户窗口长任务与历史超时归因仍待实测。父G5保持BLOCKED。"
+  },
+  "unresolved_items": [
+    "真实 DeepSeek 长篇请求与用户窗口验证尚未执行；本地网关在本工作包启动时未运行。",
+    "容量仍为估算 token 与有界策略，不保证任意长任务单轮完成；若真实供应商拒绝，应先依据安全用量和日志复核。"
+  ],
+  "_source_key": "deepseek_capacity_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

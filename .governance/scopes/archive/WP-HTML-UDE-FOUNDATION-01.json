@@ -1,0 +1,63 @@
+{
+  "id": "WP-HTML-UDE-FOUNDATION-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-12-02 人类回复「确认」解锁 WP-HTML-UDE-FOUNDATION-01 Scope Lock。",
+  "issue_trace": ".governance/issues/WP-HTML-UDE-FOUNDATION-01.md",
+  "scope_reason": "落地 WP-HTML-1（独立 HTML 零信任安全分级沙箱、HTML-UDE ParseMap/Vault/Op 真值内核、定宽纵向画布舞台与 CodeMirror 6 分屏双向定位底座）。",
+  "allowed_files": [
+    "package.json",
+    "package-lock.json",
+    ".governance/test-governance.json",
+    ".governance/active_scope.json",
+    ".governance/issues/WP-HTML-UDE-FOUNDATION-01.md",
+    "src/htmlUde/**",
+    "src/components/ed/HtmlFileEditor.tsx",
+    "src/components/ed/htmlSourceCodec.ts",
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/EditorToolbar.tsx",
+    "src/styles.css",
+    "src/services/edService.ts",
+    "src/services/edSessionAdapter.ts",
+    "src/services/prvService.ts",
+    "src-tauri/src/prv/mod.rs",
+    "src-tauri/src/prv/routes.rs",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/workspace/listing.rs",
+    "src/components/ed/EditorCore.test.tsx",
+    "src/services/edRuntime.test.ts",
+    "src/services/prvRuntime.test.ts",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src/docxEngine/**",
+    "src/docxUde/**"
+  ],
+  "validation": {
+    "tsc_no_emit": "0 errors in all WP-HTML-1 scope files (3 out-of-scope errors in src/services/edUdeBridge.ts:211-213 from parallel DOCX session)",
+    "prv_and_ed_runtime_tests": "passed (74/74: prvRuntime 10/10 + edRuntime 64/64)",
+    "editor_core_html_tests": "passed (10/10: 7 existing HTML tests + 2 new WP-HTML-UDE-FOUNDATION-01 tests + 1 HTML clipboard test)",
+    "rust_prv_tests": "passed (8/8 before parallel session duplicated sys_sync_ude_op_catalog in src-tauri/src/lib.rs:621-639; full cargo test currently blocked by that out-of-scope duplicate)",
+    "test_plan": "passed (all src/htmlUde/** mapped to ED, 0 unmapped executable sources in scope)",
+    "governance_generate": "passed (658 @GOV blocks, 174 test assets, 1769 tests indexed; unindexed_block_ids = 0, orphan_rules = 0)",
+    "governance_audit_scope": "0 @GOV/TERM/BOUNDARY_ABSTRACT findings on WP-HTML-1 files (repo-wide audit failed due to pre-existing and parallel-session findings)",
+    "real_window": "not verified (no WKWebView live observation in this session)"
+  },
+  "stop_conditions": [
+    "SC-04: out-of-scope parallel DOCX session edits block full compilation/audit (src-tauri/src/lib.rs:621-639 duplicate sys_sync_ude_op_catalog, src/services/edUdeBridge.ts:211-213 TS error, and pre-existing repo-wide governance:audit debt)"
+  ],
+  "unresolved_items": [
+    "Out-of-scope parallel edits in src-tauri/src/lib.rs:621-628 (duplicate sys_sync_ude_op_catalog) and src/services/edUdeBridge.ts:211-213 need cleanup before full cargo test / tsc --noEmit can turn green.",
+    "WKWebView real-window verification for HtmlFileEditor split CodeMirror 6 pane & trust toggle not performed in this session."
+  ],
+  "_source_key": "html_ude_foundation_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

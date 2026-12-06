@@ -1,0 +1,35 @@
+{
+  "id": "P05",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "authorization": "2026-09-21 人类确认 tool_registry.rs 和 turn_reference.rs 扩展；其余源文件与记录沿用已授权范围，父 G5 不解除。",
+  "scope": "显式引用保守去重、读取结果有界与目录分页、继续空间预留；不提高总预算、不截断结构化操作或虚报全文证据。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.15",
+  "changed_files": [
+    ".governance/active_scope.json",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/tool_exec.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/turn_reference.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md",
+    "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.16",
+  "validation": [
+    "Exact 13-file test:plan/test:related passed after correcting old empty-result evidence fixtures to execute real read-only tools: frontend 615/615, Rust unit 429/429, core_chain 5/5, sm_broadcast 4/4, governance:audit passed (exit 0). test:governance 21/21 and TypeScript passed. First full run was 428/429 Rust and is not pass evidence. Fixed full production-entry oversized read fails without full-read evidence and safely reinjects failure; initial/continuation budget denial remains covered. No real provider/UI validation; only P05 bounded-injection/read work package READY."
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "真实模型/UI 标定及分页遵循率未验证；不承诺任意大单块、无限累积工具结果、跨用途投影去重或底层流式内存限额。现有显式引用裁剪策略保留。P06/P07/P08、M1 和父 G5 未关闭。"
+  ],
+  "_source_key": "completed_p05_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

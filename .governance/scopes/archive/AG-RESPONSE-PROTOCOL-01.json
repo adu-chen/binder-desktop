@@ -1,0 +1,44 @@
+{
+  "id": "AG-RESPONSE-PROTOCOL-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-10-22 用户在响应协议根因审计和完整修复方案后明确要求修复；包含统一判定/纠错、必要状态机与诊断、生产入口测试及计划/验证留痕。",
+  "scope_reason": "正文封套失败绕过既有工具纠错，且普通前置说明可能提前拒绝合法原生工具；修复响应级判定、同回合有界纠错及事实归因。",
+  "allowed_files": [
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/tool.rs",
+    "src-tauri/src/ag/turn.rs",
+    "src-tauri/src/ag/verification.rs",
+    ".governance/active_scope.json",
+    "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "constraints": [
+    "保留父 AG-CLOSURE-REPAIR-01 BLOCKED 和全部既有未提交改动。",
+    "不改 Gate/权限/专业编辑算法或用户文件，不自动重放写操作，不记录正文/Prompt/完整参数/凭据。",
+    "普通前置说明不作为语义来源；明确损坏或冲突控制仍整批拒绝；纠错不重置调用计数和已执行证据。"
+  ],
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.59",
+  "phase_gate": {
+    "status": "passed",
+    "evidence": "沿用 BR-AG-STATE-001/002、BR-AG-DATA-004/005、BR-AG-OBS-001、X-SEQ-001；同步既有状态机，不引入专业能力。"
+  },
+  "validation": [
+    "精确12文件 test:plan 通过；最终同输入 test:related exit 0：前端651/651、Rust464/464、core_chain5/5、sm_broadcast4/4、doc-tests、governance:audit通过。",
+    "生产入口固定传输新增18场景覆盖正文缺失/非法/不完整/空回答后的纠正、前置说明+原生工具、显式损坏控制拒绝、纠错耗尽、已有读取证据、确认后正文/工具协议防重放、参数/控制共享计数、六次模型上限，以及纠错中Gate拒绝/取消/断流/HTTP402。所有场景验证同回合唯一终态、Gate/模型次数、零非法工具执行及无未验证正文泄漏。",
+    "test:governance21/21、npm run build（含TypeScript）、7个Rust文件rustfmt --check、git diff --check通过。首次沙箱内定向生产测试因环回端口Operation not permitted失败，获准本机测试权限后定向及多轮完整关联回归通过，环境失败不计通过。"
+  ],
+  "unresolved_items": [
+    "HTTP_402 为独立供应商余额问题，本包不更改账号、密钥或计费配置；不保证真实模型永远输出合规响应。"
+  ],
+  "_source_key": "response_protocol_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

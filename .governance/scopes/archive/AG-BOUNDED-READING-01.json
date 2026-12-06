@@ -1,0 +1,52 @@
+{
+  "id": "AG-BOUNDED-READING-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-10-23 用户明确要求按上一轮分析优化实现并审计、适当精简工具定义与提示词；延续既有已授权文件范围和能力内工具失败修复授权，不解除父任务 BLOCKED。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.61",
+  "test_compatibility_extension": {
+    "files": [
+      "src-tauri/src/ag/turn_runtime.rs"
+    ],
+    "basis": "该文件已在父任务已确认 allowed_files 内；本次仅将原超大结构读取的既有测试显式指定view=structure，继续断言真实失败、零成功证据和失败后收尾；默认正文分页由新增生产核心场景另验，不删除旧断言。"
+  },
+  "allowed_files": [
+    "src-tauri/src/ag/blocks.rs",
+    "src-tauri/src/ag/tool_exec.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/prompts.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/verification.rs",
+    "src-tauri/src/ipc/mod.rs",
+    "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "保留现有全部未提交修改，不修改用户文档或数据库，不改编辑器/DOCX引擎。",
+    "保留 Gate、单次结果与总预算、取消/期限、版本及写操作防重放守卫，不新增真实模型费用或发送用户数据。",
+    "新增正文分页只在同版本下连续读取；页尾不升级全文证据；结构读取仍完整返回或明确失败。"
+  ],
+  "validation": [
+    "最终精确15文件test:plan/test:related均exit0，未缩减选择器命令：前端652/652、Rust470/470、core_chain5/5、sm_broadcast4/4、doc-tests及governance:audit通过。",
+    "真实生产核心+合成活动HTML：16250字符正文两次同版本分页、三次Gate/模型请求、无遗漏重复、无假全文证据；九工具输入预算保持原上限内。最终schema33092字符（原42739），完整动态能力分支保持原约束。",
+    "真实Binder窗口现有隔离批量25/25、原8项恢复回执8/8；是固定传输与隔离数据，不是新正文场景的真实Provider自主决策或专业编辑器验收。",
+    "前端build、Rust格式与diff空白检查通过；新增读取容量/范围日志只含固定字段、数值、哈希，不输出正文或完整Prompt。"
+  ],
+  "unresolved_items": [
+    "本包未新发起真实Provider调用，不能承诺模型不提前final或网络/订阅永不失败。",
+    "分页账本保持保守覆盖，不自动把末页或多页升级为全文；整体快照仍在内存，不承诺任意大文档/畸形HTML/视觉表格布局重建。",
+    "父任务BLOCKED和专业接受/保存、G5发布状态不提升；其余列表过大、真实权限或专业上下文不可用仍明确失败。"
+  ],
+  "_source_key": "bounded_reading_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

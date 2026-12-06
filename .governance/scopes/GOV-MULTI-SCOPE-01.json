@@ -1,0 +1,37 @@
+{
+  "id": "GOV-MULTI-SCOPE-01",
+  "task_type": "GOVERNANCE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-05 人类《治理体系结构升级（解决并行开发与假绿灯问题）》指令",
+  "issue_trace": ".governance/issues/GOV-MULTI-SCOPE-01.md",
+  "scope_reason": "拆分单体 active_scope 为多 Scope 存储 + 工作树 Diff 归属门禁 + 测试治理路径补全；不改业务代码。",
+  "allowed_files": [
+    "scripts/scope_registry.mjs",
+    "scripts/scope_lock_guard.mjs",
+    "scripts/audit_taskflow_governance.mjs",
+    "scripts/test_governance.mjs",
+    ".governance/**",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "src/**",
+    "src-tauri/src/**",
+    "cloud/**",
+    "docs/01_modules/**",
+    "package-lock.json"
+  ],
+  "constraints": [
+    "不改业务代码与测试实现",
+    "新门禁必须 fail-closed 并列出未归属文件"
+  ],
+  "stop_conditions": [],
+  "validation": {
+    "test_governance": "passed: 30/30 tests + registry audit passed",
+    "governance_audit": "passed: worktree diff ownership 143 files all owned",
+    "negative_probe": "passed: unowned probe caused exit 1 with WORKTREE_CHANGE_UNOWNED",
+    "scope_split": "134 个历史 key 拆分归档 + LEGACY-ACTIVE-SCOPE.json；指针 schema_version=2"
+  },
+  "unresolved_items": []
+}

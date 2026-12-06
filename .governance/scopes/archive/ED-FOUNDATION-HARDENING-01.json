@@ -1,0 +1,45 @@
+{
+  "id": "ED-FOUNDATION-HARDENING-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-11-27 人类回复「确认」，批准底座加固收口切片（修复自审计发现的全部 P0/P1 自阻断、冗余分叉与流畅性底座瓶颈，不做具体业务编辑功能）。",
+  "scope_reason": "建立外部宿主订阅与单飞保存底座，修复退出守卫自阻断/漏检、重启丢标签、脏态 UI 断链、隐藏态快捷键穿透、文件树清理漏点、草稿入口 4 处分叉以及 PptxEditor/SheetEditor 渲染性能瓶颈。",
+  "allowed_files": [
+    "src/services/edSessionAdapter.ts",
+    "src/services/edService.ts",
+    "src/services/edDraft.ts",
+    "src/services/closeService.ts",
+    "src/services/workspaceService.ts",
+    "src/pptxEngine/v2SessionStore.ts",
+    "src/xlsxEngine/v2SessionStore.ts",
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/PptxEditor.tsx",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/prv/PrvToolbar.tsx",
+    "src/components/prv/PrvPanel.tsx",
+    "src/components/shell/TabStrip.tsx",
+    "src/components/ws/FileTree.tsx",
+    "src/services/edRuntime.test.ts",
+    "src/components/ed/EditorControls.test.tsx",
+    ".governance/active_scope.json"
+  ],
+  "validation": {
+    "tsc_no_emit": "passed (0 errors)",
+    "test_governance_audit": "passed (0 findings, 0 warnings, 330/330 executable sources mapped)",
+    "suite_4_files": "passed (146/146: edRuntime 59/59 + PrvToolbar 25/25 + WorkspaceUI 38/38 + ShellComponents 24/24)",
+    "editor_controls_external_hosts": "passed (2/2: ED-BPPTX-FOUNDATION-01 + ED-BXLSX-FOUNDATION-01 incl. single-active-input & immutable override verification)",
+    "real_window": "not verified (no WKWebView live observation in this session)"
+  },
+  "stop_conditions": [
+    "SC-04: 4 pre-existing unbuilt XLSX G1 business rules in repo-wide governance:audit remain outside this scope"
+  ],
+  "unresolved_items": [
+    "Pre-existing 4 unbuilt XLSX G1 business rules (BR-DE-DATA-004, BR-DOC-DATA-004, BR-ED-DATA-011, BR-WS-DATA-004) remain intentionally unannotated until XLSX business editing is built.",
+    "WKWebView real-window verification not performed in this session."
+  ],
+  "_source_key": "ed_foundation_hardening_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

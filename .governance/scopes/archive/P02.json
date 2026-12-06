@@ -1,0 +1,52 @@
+{
+  "id": "P02",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "authorization": "2026-09-18 人类确认 gateway.rs；2026-09-19 人类确认 edit_runtime.rs 与 doc/image_media.rs 的 Runtime 泛型签名扩展；保留生产门禁与授权，父 G5 SC-04 不解除。",
+  "scope": "生产字节流解析、固定 HTTP 响应经完整 AgentTurn 入口、真实只读工具及终态证据；专业文件仅 Runtime 类型签名扩展。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.7",
+  "changed_files": [
+    ".governance/active_scope.json",
+    "src-tauri/src/ent/gateway.rs",
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/edit_runtime.rs",
+    "src-tauri/src/doc/image_media.rs",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "previous_slice_validation": [
+    "New fixed transport tests initially failed to compile due to an unavailable tokio test macro; replaced with the existing Tauri async runtime, no dependency added.",
+    "Targeted fixed_ tests passed 7/7, including 6 new tests; governance tests passed 21/21; generate discovered 1015 tests in 110 assets.",
+    "Exact 5-file test:plan selected frontend-full, rust-full and governance:audit. Complete test:related passed with approved normal-system permissions: frontend 612/612, Rust lib 410/410, core_chain 5/5, sm_broadcast 4/4, doc-tests and governance:audit passed (exit 0).",
+    "Independent governance:audit passed; semantic review confirms the shared parser emits RoundOutcome only, with no permission or AgentTurn terminal ownership."
+  ],
+  "validation": [
+    "Initial sandbox fixed_runtime run failed at local TCP bind (PermissionDenied), before Agent execution; not pass evidence.",
+    "First approved HTTP integration run exposed test-server nonblocking accepted sockets on macOS; explicitly restored blocking reads with 5-second timeouts, without changing Agent logic or weakening assertions.",
+    "Final targeted fixed_ tests passed 13/13 with local HTTP fixture permissions: 5 complete production AgentTurn scenarios, 1 poll-local endpoint isolation test, 6 previous parser cases and 1 existing test.",
+    "Cumulative P02 exact 10-file test:plan and complete test:related passed (exit 0): frontend 612/612, Rust lib 416/416, core_chain 5/5, sm_broadcast 4/4, doc-tests and final governance:audit passed. Approved normal-system permissions used for local HTTP and existing LibreOffice tests.",
+    "Final test:governance passed 21/21; generate stable at 1021 tests and 110 assets; no added physical test file. Semantic review and diff check passed. No real provider, cloud subscription service, or manual UI validation; parent G5 remains BLOCKED."
+  ],
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.10",
+  "stop_conditions": [],
+  "pending_scope_extension": {
+    "files": [
+      "src-tauri/src/ag/edit_runtime.rs",
+      "src-tauri/src/doc/image_media.rs"
+    ],
+    "intent": "仅将 ag_propose_edit 与 authorize_media_files 的固定 AppHandle 参数扩为现有 tauri::Runtime 泛型，允许真实 AgentTurn 使用项目既有 MockRuntime；不改图片/文档算法、权限、保存语义或引擎。",
+    "reason": "run_turn_tool_loop -> ag_propose_edit -> authorize_media_files 固定 Wry 类型阻止在不启动真实桌面 UI 的情况下编译完整生产路径；不得替换这些业务函数制造通过。",
+    "authorization": "2026-09-19 人类明确确认两个文件扩展，解除本项 SC-01；父 G5 保留。"
+  },
+  "unresolved_items": [
+    "Complete production AgentTurn entry, permission denial, real workspace_glob/read_doc failure, reassembly and terminal replay have deterministic integration evidence; V-M1-02 manual/remaining scenarios and G5 remain unclosed.",
+    "P09 retains UTF-8 split decoding, malformed SSE, duplicate/invalid completion event and assist_complete completeness risks; this slice only repairs missing text completion and trailing partial frames."
+  ],
+  "_source_key": "completed_p02_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

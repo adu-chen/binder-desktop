@@ -1,0 +1,29 @@
+{
+  "scope_id": "PPTX-REPROPOSE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-11-24 人类确认后端范围及共用 DOC 实现。",
+  "issue_trace": ".governance/issues/PPTX-REPROPOSE-01.md",
+  "allowed_files": [
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/db/mod.rs",
+    "src-tauri/src/de/routes.rs",
+    "src-tauri/src/doc/mod.rs",
+    "src-tauri/src/doc/pptx_session.rs",
+    "src-tauri/src/ipc/system_tests.rs",
+    "src-tauri/tests/core_chain.rs",
+    "docs/research/pptx-w1/Cargo.toml",
+    "docs/research/binder-pptx-session-protocol-review.md",
+    ".governance/issues/PPTX-W2-SESSION-01.md",
+    ".governance/issues/PPTX-REPROPOSE-01.md",
+    "docs/01_modules/DE/A-DE-M-T-01_DiffEdit技术设计.md",
+    "docs/01_modules/ED/pptx/A-VAL-X-V-06_演示文稿编辑验收矩阵.md",
+    "docs/research/pptx-w1/session.rs",
+    "src-tauri/src/de/store.rs"
+  ],
+  "_source_key": "pptx_reproposal_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

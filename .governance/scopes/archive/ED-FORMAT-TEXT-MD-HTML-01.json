@@ -1,0 +1,32 @@
+{
+  "id": "ED-FORMAT-TEXT-MD-HTML-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-11-27 人类回复「确认」，批准赛道 1（TXT / Markdown / 独立 HTML 深化）。",
+  "scope_reason": "根治 TXT 富文本吞前缀损坏、Markdown 粘贴保存自阻断及非激活 Markdown Diff 预览失败。",
+  "allowed_files": [
+    "src/components/ed/pasteOptions.ts",
+    "src/components/ed/Editor.tsx",
+    "src/services/deService.ts",
+    "src/components/ed/EditorCore.test.tsx",
+    "src/services/deRuntime.test.ts",
+    ".governance/active_scope.json"
+  ],
+  "validation": {
+    "test_governance_audit": "passed (0 findings, 0 warnings, 324/324 executable sources mapped)",
+    "editorCore_track1": "passed (2/2: Markdown 源码视图 + ED-FORMAT-TEXT-MD-HTML-01 粘贴净化)",
+    "deRuntime_track1": "passed (1/1: ED-FORMAT-TEXT-MD-HTML-01 非激活 Markdown WYSIWYG replace_document Diff 投影)",
+    "tsc_no_emit": "0 errors in Track 1 files; 5 errors remain in out-of-scope RibbonContextualTabs.tsx from parallel external edits (textWrap/ooxmlWrap)"
+  },
+  "stop_conditions": [
+    "SC-04: out-of-scope RibbonContextualTabs.tsx has 5 TypeScript errors from parallel external edits (not touched by Track 1)"
+  ],
+  "unresolved_items": [
+    "Parallel external edit in src/components/ed/RibbonContextualTabs.tsx (lines 2286/3757/4199/4202/4205) still in progress outside Track 1 Scope."
+  ],
+  "_source_key": "ed_format_text_md_html_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

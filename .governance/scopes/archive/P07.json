@@ -1,0 +1,31 @@
+{
+  "id": "P07",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "authorization": "2026-09-22 人类确认 task.rs、turn_control.rs 扩展；其余沿用原范围，父 G5 不解除。",
+  "scope": "预览回执身份、版本、终态与单次继续保护及回执原子性，不改变接受或保存语义。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.19",
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.20",
+  "changed_files": [
+    ".governance/active_scope.json",
+    "src/services/agService.ts",
+    "src/services/agRuntime.test.ts",
+    "src-tauri/src/ag/task.rs",
+    "src-tauri/src/ag/turn_control.rs",
+    "scripts/test_governance.test.mjs",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "validation": [
+    "Exact 9-file test:plan and approved full test:related passed (exit 0): frontend 628/628, TypeScript, Rust unit 430/430, core_chain 5/5, sm_broadcast 4/4, doc-tests and governance:audit. Service 79/79, governance self-tests and Rust preview_ 5/5 passed. Initial Array.at test typing failure corrected without target changes. Initial sandbox full run failed 9 Rust tests (8 local TCP permission errors, 1 LibreOffice signal 6); not pass evidence. Generated index 335 GOV blocks, 110 test assets, 1051 tests. Only P07 current-process preview guard/transaction work package READY; no real provider or WKWebView validation."
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "真实 UI/provider、V-M1-06 全卡未验，父 G5 保持 BLOCKED。跨工作区迟到失败不写入新工作区，但原工作区错误历史持久投影仍未验证；不承诺未知 RPC 自动重试或跨重启执行恢复。P06 TimelinePanel 上游来源缺口保持范围外。"
+  ],
+  "_source_key": "completed_p07_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

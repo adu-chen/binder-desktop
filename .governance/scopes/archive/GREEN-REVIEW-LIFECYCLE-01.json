@@ -1,0 +1,59 @@
+{
+  "id": "GREEN-REVIEW-LIFECYCLE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-11-24 人类回复「确认」，确认新增独立 work package、文件范围与六项决策。",
+  "issue_trace": ".governance/issues/GREEN-REVIEW-LIFECYCLE-01.md",
+  "scope_reason": "GreenReview 随 DiffCard 接受/拒绝/失效立即复位；保存不再承担装饰复位；覆盖当前编辑器、已打开非激活、未打开与 pending 后打开四类场景。",
+  "allowed_files": [
+    "src/store/deStore.ts",
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/extensions/DiffDecorationExtension.ts",
+    "src/styles.css",
+    "src/services/deRuntime.test.ts",
+    "src/components/ed/extensions/EditorExtensions.test.ts",
+    "scripts/test_governance.test.mjs",
+    "docs/01_modules/DE/A-DE-M-S-01_DiffEdit状态机设计.md",
+    "docs/01_modules/DE/A-DE-M-T-01_DiffEdit技术设计.md",
+    "docs/01_modules/DE/A-DE-M-D-01_DiffEdit功能需求描述.md",
+    "docs/01_modules/DE/A-DE-I-P-01_DiffEdit接口协议.md",
+    "docs/01_modules/ED/A-ED-M-S-01_编辑器状态机设计.md",
+    "docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md",
+    "docs/01_modules/ED/A-ED-M-D-01_编辑器功能需求描述.md",
+    "docs/00_core/A-CORE-C-T-01_三态模型.md",
+    "docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/40_validation/A-VAL-X-V-02_核心编辑与DiffEdit保存验证.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/issues/GREEN-REVIEW-LIFECYCLE-01.md",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "GreenReview 只覆盖未裁决卡：pending/conflict → pending，validating/applying → applying；accepted/rejected/expired/error 一律无装饰。",
+    "接受不改正文、不写盘；拒绝回滚 before；两者均立即复位装饰，不等待保存。",
+    "已裁决卡在非当前标签、未打开文档或重载后不得补挂装饰；保存只更新 draftSaved/effect_status。",
+    "不接受额外 UI 提示、不新增 IPC 字段、不改 Rust 逻辑或落盘协议。"
+  ],
+  "runtime_report": ".governance/issues/GREEN-REVIEW-LIFECYCLE-01.md §14",
+  "validation": {
+    "focused_frontend": "passed: 5 files / 203 tests",
+    "typescript": "passed",
+    "governance_generate": "passed",
+    "governance_audit": "failed: pre-existing uncovered AG files and orphan rules outside scope",
+    "test_plan": "passed",
+    "test_related": "failed at npm test: pre-existing inventory count, turn_tool_loop TOOL-078, web_research node:test",
+    "rust_full": "failed: 672 passed / 2 failed in pre-existing ag::verification; source unchanged from HEAD"
+  },
+  "stop_conditions": [
+    "SC-04: frontend-full / governance:audit blocked by pre-existing workspace debt outside allowed_files"
+  ],
+  "unresolved_items": [
+    "Pre-existing failures: inventory 349 vs 345, TOOL-078, web_research.test.mjs, audit uncovered AG files/orphan rules.",
+    "Real WKWebView observation not performed."
+  ],
+  "_source_key": "green_review_lifecycle_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

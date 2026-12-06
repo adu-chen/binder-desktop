@@ -1,0 +1,49 @@
+{
+  "id": "WP-HTML-UDE-AUDIT-FIX-06",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-12-03 人类回复「按建议修复」批准执行审计 P0/P1 修复切片。",
+  "issue_trace": ".governance/issues/WP-HTML-UDE-AUDIT-FIX-06.md",
+  "scope_reason": "修复架构审计发现的 P0 实机缺陷（previewEpoch 围栏漂移、静态态点选、WKWebView 打印守卫、双滚动条）与 P1 元素格式色板/字号/面包屑精修。",
+  "allowed_files": [
+    ".governance/active_scope.json",
+    ".governance/issues/WP-HTML-UDE-AUDIT-FIX-06.md",
+    "src/htmlUde/types.ts",
+    "src/htmlUde/inspectorRuntime.ts",
+    "src/htmlUde/sessionStore.ts",
+    "src/components/ed/HtmlCanvasEditor.tsx",
+    "src/components/ed/html/HtmlRibbon.tsx",
+    "src/styles.css",
+    "src/services/edRuntime.test.ts",
+    "src/components/ed/EditorCore.test.tsx",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src/docxEngine/**",
+    "src/docxUde/**"
+  ],
+  "validation": {
+    "tsc_no_emit": "passed (0 errors repo-wide)",
+    "editor_core_html_tests": "passed (12/12: includes previewEpoch multi-hot-patch fence, binder-html:resize, color swatch, font-size select, breadcrumb quick-pick)",
+    "prv_and_ed_runtime_tests": "passed (77/77: prvRuntime 10/10 + edRuntime 67/67)",
+    "test_plan": "passed (CORE/ED/PRV, 0 unmapped executable sources in scope)",
+    "governance_generate": "passed (664 @GOV blocks, 175 test assets, 1779 tests indexed)",
+    "real_window": "not verified (no WKWebView live observation in this session)"
+  },
+  "stop_conditions": [
+    "SC-04: pre-existing repo-wide governance:audit debt outside WP-HTML-UDE-AUDIT-FIX-06 scope"
+  ],
+  "unresolved_items": [
+    "Real Tauri WKWebView desktop observation for prv.print dialog, ResizeObserver auto-height, and untrusted/trusted switching not performed in this session."
+  ],
+  "_source_key": "html_ude_audit_fix_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

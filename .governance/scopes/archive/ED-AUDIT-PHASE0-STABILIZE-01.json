@@ -1,0 +1,42 @@
+{
+  "id": "ED-AUDIT-PHASE0-STABILIZE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-11-27 人类审阅编辑器全面审计报告并回复「确认」，授权按推荐节奏先执行阶段 0 止血修复，并锁定 PPTX/XLSX 原件只读双轨（BPptx/BXlsx）、统一 Diff 预览即写逻辑态、彻底移除 DOCX 1.0 旧逻辑。",
+  "scope_reason": "阶段 0 止血修复：优先消除已证实的 Markdown 源码态数据丢失、BDocx 2.0 效果态漏同步、格式能力泄漏/自阻断及预览 P0 稳定性缺陷。",
+  "allowed_files": [
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/EditorToolbar.tsx",
+    "src/components/ed/RibbonContextualTabs.tsx",
+    "src/components/ed/EditorStatusBar.tsx",
+    "src/components/prv/PptxPreview.tsx",
+    "src/components/prv/PrvPanel.tsx",
+    "src/styles.css",
+    "src-tauri/src/doc/routes.rs",
+    "src-tauri/src/workspace/routes.rs",
+    "src/components/ed/EditorCore.test.tsx",
+    "src/components/ed/EditorControls.test.tsx",
+    "src/components/prv/PrvToolbar.test.tsx",
+    ".governance/active_scope.json"
+  ],
+  "validation": {
+    "tsc_no_emit": "passed (0 errors)",
+    "targeted_frontend": "passed: EditorCore.test.tsx (31/31), PrvToolbar.test.tsx (25/25), EditorControls.test.tsx (63/64 at 5s + ED-SHAPE-RIBBON-01 passed 2/2 at 5.1s with 15s timeout)",
+    "rust_targeted": "passed: workspace::timeline (4/4), cargo test build clean",
+    "test_plan": "passed (12 files mapped cleanly to AG/CORE/DE/DOC/ED/PRV/SYS/WS)",
+    "governance_audit": "failed (pre-existing debt outside scope: 4 orphan/uncovered XLSX G1 rules BR-DE-DATA-004, BR-DOC-DATA-004, BR-ED-DATA-011, BR-WS-DATA-004; test_governance passed 0 findings; product_capability passed 0 findings)",
+    "real_window": "not verified (no WKWebView live observation in this session)"
+  },
+  "stop_conditions": [
+    "SC-04: governance:audit blocked by 4 pre-existing orphan XLSX G1 rules outside Phase 0 Scope"
+  ],
+  "unresolved_items": [
+    "Pre-existing XLSX G1 orphan rules (BR-DE-DATA-004, BR-DOC-DATA-004, BR-ED-DATA-011, BR-WS-DATA-004) will be resolved when XLSX / Phase 2 docs are aligned.",
+    "WKWebView real-window verification not performed in this session."
+  ],
+  "_source_key": "ed_audit_phase0_stabilize_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

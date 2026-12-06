@@ -1,0 +1,12 @@
+{
+  "id": "DOCX2-P6-RUNTIME-HOTPATH-WIRING-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "VALIDATION",
+  "confirmation": "YES",
+  "authorization": "2026-11-25 人类回复「确认」解锁 Phase 6 Scope Lock。",
+  "issue_trace": ".governance/issues/DOCX2-P6-RUNTIME-HOTPATH-WIRING-01.md",
+  "_source_key": "docx2_p6_runtime_hotpath_wiring",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

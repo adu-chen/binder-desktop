@@ -1,0 +1,53 @@
+{
+  "id": "WP-HTML-UDE-AGENT-03",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-12-02 人类回复「进入下一阶段」授权启动 WP-HTML-3。",
+  "issue_trace": ".governance/issues/WP-HTML-UDE-AGENT-03.md",
+  "scope_reason": "落地 WP-HTML-3（原生代理 3 原语 html_op_catalog / html_inspect / html_edit、SYS-UI-BRIDGE 双向桥接、DE DiffCard 暂存闭环与 SM-AG-05 运行态自检衔接）。",
+  "allowed_files": [
+    ".governance/active_scope.json",
+    ".governance/issues/WP-HTML-UDE-AGENT-03.md",
+    "src/services/edHtmlUdeBridge.ts",
+    "src/services/uiAgentBridge.ts",
+    "src/services/edRuntime.test.ts",
+    "src-tauri/src/ipc/ui_bridge.rs",
+    "src-tauri/src/ag/mod.rs",
+    "src-tauri/src/ag/html_ude_tools.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/tool_platform.rs",
+    "src-tauri/src/ag/turn_loop_batch.rs",
+    "src-tauri/src/ag/turn_tool_dispatch.rs",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src/docxEngine/**",
+    "src/docxUde/**"
+  ],
+  "validation": {
+    "tsc_no_emit": "0 errors in all WP-HTML-1/2/3 scope files (1 out-of-scope error in src/services/edUdeBridge.ts:214)",
+    "prv_and_ed_runtime_tests": "passed (76/76: prvRuntime 10/10 + edRuntime 66/66)",
+    "test_plan": "passed (edHtmlUdeBridge.ts -> ED, html_ude_tools.rs -> AG, 0 unmapped executable sources in scope)",
+    "governance_generate": "passed (661 @GOV blocks, 175 test assets, 1776 tests indexed)",
+    "governance_audit_scope": "0 @GOV/TERM/BOUNDARY_ABSTRACT findings on WP-HTML-3 files",
+    "rust_html_ude_tools_tests": "blocked by out-of-scope duplicate sys_sync_ude_op_catalog in src-tauri/src/lib.rs:621-639",
+    "real_window": "not verified (no live LLM turn observation in this session)"
+  },
+  "stop_conditions": [
+    "SC-04: out-of-scope parallel DOCX session edits block Rust compilation (src-tauri/src/lib.rs:621-639) and full tsc (src/services/edUdeBridge.ts:214)"
+  ],
+  "unresolved_items": [
+    "Run cargo test --manifest-path src-tauri/Cargo.toml html_ude_tools once out-of-scope duplicate sys_sync_ude_op_catalog in src-tauri/src/lib.rs:621-628 is cleaned up.",
+    "End-to-end live Agent turn + DE DiffCard + SM-AG-05 self-heal observation not performed in this session."
+  ],
+  "_source_key": "html_ude_agent_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

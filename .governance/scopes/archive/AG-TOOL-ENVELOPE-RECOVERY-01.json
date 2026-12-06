@@ -1,0 +1,36 @@
+{
+  "id": "AG-TOOL-ENVELOPE-RECOVERY-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-10-27 用户在工具封套与创建收尾修复方案后要求继续；本切片只修原链协议拒绝后的模型续行与模型可见工具说明，不解除父 G5 BLOCKED。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.74",
+  "allowed_files": [
+    "src-tauri/src/ag/prompts.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/verification.rs",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "仅原生 binder_tool_batch 原链；不新增并行、回退或自动执行链。",
+    "协议拒绝仍失败关闭且计入原纠错与模型调用上限；不自动修补 JSON、重放已执行或效果未知操作。",
+    "保留全部既有未提交改动；自动化结果不替代真实模型与用户窗口验证。"
+  ],
+  "stop_conditions": [],
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.74",
+  "validation": {
+    "automated": "实际改动集合的 test:plan 与 test:related 均通过；定向三项真实 AG 核心固定 HTTP 回归通过，cargo fmt --check、git diff --check、Scope JSON 校验通过。首次完整关联回归暴露两项旧测试仍要求畸形调用回注模型；按新不变量更新其断言后重跑通过，未删去内部拒绝和零执行断言。",
+    "contract": "整批协议拒绝仍产生内部拒绝事件与 not_started 回执；下次模型请求收到字段级纠错，不含未执行畸形参数和对应工具回注；随后合法 workspace_glob 仍可执行，累计纠错上限不变。",
+    "system": "未重启用户 Binder/网关，未做真实 DeepSeek 或窗口创建；父 G5 保持 BLOCKED。"
+  },
+  "unresolved_items": [
+    "当前切片不更换模型工具 schema；若真实模型持续生成畸形参数，需要独立契约验证与范围裁决。",
+    "真实创建后的业务完成判定和独立读回仍需后续工作包。"
+  ],
+  "_source_key": "tool_envelope_recovery_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

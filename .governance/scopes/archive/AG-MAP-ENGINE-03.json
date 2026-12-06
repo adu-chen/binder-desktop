@@ -1,0 +1,55 @@
+{
+  "id": "AG-MAP-ENGINE-03",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "title": "HTML 离线交互地图 M3",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-12-03 人类「继续」，承接 AG-MAP-ENGINE-02 已确认 Scope。",
+  "issue_trace": ".governance/issues/AG-MAP-ENGINE-03.md",
+  "scope_reason": "visual.render_map 增加 interactive 输出（自包含 HTML 片段：tooltip/缩放平移/图例筛选），HTML 侧新增 embed_html_asset 仅内联 .binder/assets 下 .html 资产。",
+  "allowed_files": [
+    ".governance/active_scope.json",
+    ".governance/issues/AG-MAP-ENGINE-03.md",
+    "src-tauri/src/map/**",
+    "src-tauri/src/ag/action_providers/mod.rs",
+    "src-tauri/src/ag/html_ude_tools.rs",
+    "src/htmlUde/types.ts",
+    "src/services/uiAgentBridge.ts",
+    "src/services/agRuntime.test.ts",
+    "src-tauri/resources/prompts/format/html.md",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/01_modules/AG/A-AG-X-L-06_统一应用动作引擎开发计划.md",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "governance.config.json",
+    "docs/research/**"
+  ],
+  "constraints": [
+    "交互片段由本端生成；embed_html_asset 仅接受 .binder/assets/ 下 .html。",
+    "零网络、无第三方 JS 依赖；不改静态 PNG 路径。",
+    "HTML 事务仍走原子暂存 + DiffCard。"
+  ],
+  "validation": {
+    "interactive_render": "passed: map:: 18/18（片段含 script/data 属性；persist 写入 .html 资产）",
+    "html_op": "passed: embed_html_asset 展开为 insert_html；2 项 vitest 通过（成功/拒绝越界与超限）",
+    "typescript": "passed: npx tsc --noEmit exit 0",
+    "full_suite": "failed(仅既有债务): cargo test --lib 794/802；governance:audit 11 条既有 finding；test:governance 29/30（既有 ED 预算）",
+    "real_window": "not verified: HTML 预览沙箱中的脚本执行/缩放/图例交互未人工验证"
+  },
+  "stop_conditions": [],
+  "unresolved_items": [
+    "真实窗口：交互地图片段在 HTML 预览中的脚本执行与缩放/图例交互未验证。",
+    "M4 中国省级按合规结论不交付。",
+    "resvg MPL-2.0 第三方许可证清单文件未登记。"
+  ],
+  "_source_key": "ag_map_engine_m3_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

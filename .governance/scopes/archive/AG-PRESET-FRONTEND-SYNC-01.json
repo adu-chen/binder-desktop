@@ -1,0 +1,32 @@
+{
+  "id": "AG-PRESET-FRONTEND-SYNC-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "authorization": "2026-10-25 用户在前端缺少 DeepSeek Flash 的诊断后要求同步前端，并明确选择保留旧选择、由用户手动切换；不解除父 G5 BLOCKED。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.72",
+  "allowed_files": [
+    "src/store/modelStore.ts",
+    "src/components/ag/Composer.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "保留已保存 deepseek-chat 与其他选项；Flash 只由用户显式点击后用于 Agent。",
+    "不修改后端、云端、密钥、用户数据、权限、预算和实际工具执行。",
+    "保留仓库全部既有未提交改动；自动化与实际窗口验证分开报告。"
+  ],
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.72",
+  "validation": {
+    "automated": "最终49文件test:plan/test:related通过：前端673/673、TypeScript、Rust lib502/502、core_chain5/5、sm_broadcast4/4、governance:audit；生产build与diff检查通过。",
+    "contract": "菜单打开刷新云端清单，保留旧Chat选择，点击Flash才改代理编辑偏好；刷新失败提示且不自动发回合。",
+    "system": "未重启用户Binder或网关、未做实际窗口切换与真实Provider调用；父G5保持BLOCKED。"
+  },
+  "unresolved_items": [
+    "真实窗口菜单、运行中网关返回清单以及Flash实际调用待用户更新应用后核验；这不是代码切片自动化通过的推论。"
+  ],
+  "_source_key": "preset_frontend_sync_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

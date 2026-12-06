@@ -1,0 +1,77 @@
+{
+  "id": "PRV-LOWCOST-PREVIEW-02",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类直接下达《批次 2：低成本只读预览增量（.ods + .tiff + .heic 验证）》任务指令",
+  "issue_trace": ".governance/issues/PRV-LOWCOST-PREVIEW-02.md",
+  "scope_reason": "只放开 .ods/.tiff/.heic 只读预览与 TIFF utif2 转码，不改后端 calamine、不新增依赖与编辑器。",
+  "allowed_files": [
+    "src/types/fileFormats.ts",
+    "src/components/prv/PrvPanel.tsx",
+    "src/components/prv/PrvToolbar.tsx",
+    "src/components/ws/FileTreeNode.tsx",
+    "src/services/systemRuntime.test.ts",
+    "src/components/prv/PrvToolbar.test.tsx",
+    "docs/01_modules/PRV/A-PRV-M-T-01_预览输出技术设计.md",
+    "docs/01_modules/PRV/A-PRV-M-D-01_预览输出功能需求描述.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/issues/PRV-LOWCOST-PREVIEW-02.md",
+    ".governance/active_scope.json"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    ".governance/test-governance.json",
+    "docs/research/**",
+    "cloud/**",
+    "site/**",
+    "src-tauri/**",
+    "src/components/ed/**",
+    "src/components/de/**"
+  ],
+  "constraints": [
+    "预览保持只读：不得出现编辑入口或脏态（BR-PRV-DATA-001）。",
+    "TIFF 只在渲染进程转码，不写盘、不改原件；解码失败明确提示并引导本地打开。",
+    "HEIC 白名单基于 WKWebView 实机结果，解码失败必须回落明确失败态。",
+    "不新增依赖；复用 utif2 与既有 PrvPanel 视图态（缩放/旋转）。"
+  ],
+  "runtime_report": ".governance/issues/PRV-LOWCOST-PREVIEW-02.md",
+  "validation": {
+    "typescript": "passed",
+    "build": "passed (21.77s)",
+    "governance_generate": "passed (732 @GOV, 136 rules)",
+    "governance_audit": "passed (0 findings, 0 failed checks)",
+    "targeted_frontend": "passed: systemRuntime+PrvToolbar+WorkspaceUI 101/101",
+    "full_frontend": "failed (pre-existing): 1157 passed / 14 failed; identical to batch 1 set",
+    "full_rust": "failed (pre-existing): 853 passed / 2 failed in ag::verification",
+    "heic_probe": "passed: WKWebView img.decode 250x250 for file://, HTTP image/heic and application/octet-stream"
+  },
+  "changed_files": [
+    "src/types/fileFormats.ts",
+    "src/components/prv/PrvPanel.tsx",
+    "src/components/prv/PrvToolbar.tsx",
+    "src/components/ws/FileTreeNode.tsx",
+    "src/services/systemRuntime.test.ts",
+    "src/components/prv/PrvToolbar.test.tsx",
+    "docs/01_modules/PRV/A-PRV-M-T-01_预览输出技术设计.md",
+    "docs/01_modules/PRV/A-PRV-M-D-01_预览输出功能需求描述.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/issues/PRV-LOWCOST-PREVIEW-02.md",
+    ".governance/active_scope.json"
+  ],
+  "unresolved_items": [
+    "HEIC 仅在 macOS 27 实机验证；macOS 12 最低目标未验证（失败有明确回退）。",
+    "TIFF 仅首帧、64MB 上限；转码依赖 canvas，jsdom 无覆盖，需真实 WebView 手工验证。",
+    ".ods 为值投影（无公式/样式/列宽），与既有表格预览口径一致，无 ODS 专项样本测试。",
+    "HEIC/TIFF 探针脚本与样本留在 /tmp/heic-probe，未提交仓库。"
+  ],
+  "_source_key": "prv_lowcost_preview_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

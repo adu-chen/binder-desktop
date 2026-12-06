@@ -1,0 +1,40 @@
+{
+  "id": "P01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "authorization": "人类在具体列明 turn_events.rs、ipc/mod.rs、history.rs 扩展及原 Scope 内消费者/测试后回复‘继续下一步’，确认 P01 实现；不解除 G5 系统验收阻断。",
+  "scope": "仅失败诊断的安全字段、事件/历史/前端投影及测试；不改变 IpcError 四字段、授权、终态、自动重试或专业效果。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.5",
+  "changed_files": [
+    ".governance/active_scope.json",
+    "src-tauri/src/ipc/mod.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/history.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src/services/agService.ts",
+    "src/store/agStore.ts",
+    "src/components/ag/MessageList.tsx",
+    "src/services/agRuntime.test.ts",
+    "src/components/ag/AgentUI.test.tsx",
+    "scripts/test_governance.test.mjs",
+    "docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "validation": [
+    "test:plan passed on exact 14 changed files; frontend-full, TypeScript, rust-full, governance:audit selected.",
+    "test:governance passed 21/21; frontend full passed 612/612; TypeScript passed.",
+    "Complete test:related passed with approved normal-system permissions: Rust lib 404/404, core_chain 5/5, sm_broadcast 4/4, governance:audit passed. Existing cargo run build lock was waited out, never terminated.",
+    "Final frontend diagnostic tests rerun after strict field-type guard: 102/102; TypeScript rerun passed; 2 new Rust diagnostic tests passed.",
+    "generate passed: 1009 discovered tests, no added physical test file; audit retained 23 pre-existing TERM_ORPHAN warnings.",
+    "No real provider or manual UI verification. P01 diagnostic baseline only; M1/M2/M3 and parent G5 remain unclosed."
+  ],
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.6",
+  "unresolved_items": [
+    "P02 transport fixtures, P04 budget accounting, P06/P07 decision/preview detail and G5 system validation remain pending; unknown root causes are not inferred from diagnostics."
+  ],
+  "_source_key": "completed_p01_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

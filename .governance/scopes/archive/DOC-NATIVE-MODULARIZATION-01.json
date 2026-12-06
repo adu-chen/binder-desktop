@@ -1,0 +1,41 @@
+{
+  "id": "DOC-NATIVE-MODULARIZATION-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "本侧对话人类：按照建议优化治理这个文件，并且对齐规则映射，对代码进行标注。",
+  "issue_trace": ".governance/issues/DOC-NATIVE-MODULARIZATION-01.md",
+  "allowed_files": [
+    "src-tauri/src/doc/native_docx.rs",
+    "src-tauri/src/doc/native_docx/**",
+    ".governance/issues/DOC-NATIVE-MODULARIZATION-01.md",
+    ".governance/active_scope.json",
+    "docs/01_modules/DOC/DOC_triage.md",
+    "docs/01_modules/DOC/A-DOC-M-T-01_文档转换技术设计.md",
+    ".governance/product-capability-registry.json",
+    ".governance/function-ledger.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "docs/00_core/generated/**"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "src/components/**"
+  ],
+  "runtime_report": ".governance/issues/DOC-NATIVE-MODULARIZATION-01.md §Runtime Report",
+  "validation": {
+    "related": "passed: frontend 714/714; Rust 537+5+4; governance tests 29/29",
+    "governance_audit": "passed: 0 findings",
+    "product_audit": "passed: 0 findings",
+    "public_api": "existing module paths preserved",
+    "test_preservation": "16 functions / 174 assertions retained; function bodies token-identical"
+  },
+  "unresolved_items": [
+    "既有 DOCX 产品缺陷与 WKWebView/Word/WPS 系统验收不在本内部重构范围，未标为已修复。"
+  ],
+  "_source_key": "doc_native_modularization_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

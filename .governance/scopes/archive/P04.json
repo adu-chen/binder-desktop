@@ -1,0 +1,33 @@
+{
+  "id": "P04",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "authorization": "2026-09-21 人类确认将 context.rs 与 prompt_runtime.rs 纳入 P04；其余调用链及记录沿用原授权，不解除父 G5。",
+  "scope": "统一模型发送投影与预算口径，四类装配阶段安全分项证据及超限失败关闭；不提高上限，不改变专业效果或自动重试。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.13",
+  "changed_files": [
+    ".governance/active_scope.json",
+    "src-tauri/src/ag/context.rs",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.14",
+  "validation": [
+    "Exact 11-file test:plan/test:related passed (exit 0): frontend 615/615, Rust unit 425/425, core_chain 5/5, sm_broadcast 4/4, governance:audit passed. cargo check --tests and test:governance 21/21 passed. Initial/tool-result budget denial has full production-entry evidence; decision/preview stage and persistent ordinals have unit/database evidence, not complete UI workflow evidence. No real provider calibration/UI; only P04 accounting/diagnostic work package READY."
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "真实 provider 标定、真实 UI、P05 规模治理及父 G5 尚未完成。"
+  ],
+  "_source_key": "completed_p04_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

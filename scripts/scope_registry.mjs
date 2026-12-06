@@ -1,0 +1,155 @@
+#!/usr/bin/env node
+/**
+ * Scope 注册表加载器（GOV-MULTI-SCOPE-01）。
+ *
+ * 存储模型：
+ *   .governance/active_scope.json        指针文件（schema_version=2）
+ *   .governance/scopes/<SCOPE-ID>.json   活跃 / 并行 Scope
+ *   .governance/scopes/archive/<ID>.json 历史归档 Scope
+ *
+ * 兼容：active_scope.json 若仍是旧版单体（无 active_scope_id 字段），加载器按旧结构回退，
+ * 保证迁移过渡期脚本不中断。
+ */
+
+import { existsSync, readFileSync, readdirSync } from 'fs';
+import { join } from 'path';
+
+export const ACTIVE_SCOPE_REL = '.governance/active_scope.json';
+export const DEFAULT_SCOPES_DIR = '.governance/scopes';
+export const ARCHIVE_DIR_NAME = 'archive';
+export const SCOPE_SCHEMA_VERSION = 2;
+
+function readJson(root, relPath) {
+  const full = join(root, relPath);
+  if (!existsSync(full)) return null;
+  try { return JSON.parse(readFileSync(full, 'utf8')); } catch { return null; }
+}
+
+function listJson(root, relDir) {
+  const full = join(root, relDir);
+  if (!existsSync(full)) return [];
+  return readdirSync(full)
+    .filter((name) => name.endsWith('.json'))
+    .map((name) => `${relDir}/${name}`);
+}
+
+export function stripComment(pattern) {
+  const hash = pattern.indexOf('#');
+  return (hash === -1 ? pattern : pattern.slice(0, hash)).trim();
+}
+
+/** 支持 `dir/**` 与精确路径两种模式（与 scope_lock_guard / audit 历史语义一致）。 */
+export function matchesScopePattern(file, pattern) {
+  const p = stripComment(pattern || '');
+  if (!p) return false;
+  const normalized = file.split('\\').join('/');
+  if (p.endsWith('/**')) {
+    const prefix = p.slice(0, -3);
+    return normalized === prefix || normalized.startsWith(`${prefix}/`);
+  }
+  return normalized === p;
+}
+
+export function matchesAnyPattern(file, patterns) {
+  return (patterns || []).some((pattern) => matchesScopePattern(file, pattern));
+}
+
+export function loadScopeFile(root, relPath) {
+  const scope = readJson(root, relPath);
+  if (!scope) return null;
+  return { ...scope, _scope_file: relPath };
+}
+
+/** 读取指针；旧版单体文件返回 { legacy: true, pointer: null }。 */
+export function loadPointer(root) {
+  const raw = readJson(root, ACTIVE_SCOPE_REL);
+  if (!raw) return { pointer: null, legacy: raw, missing: true };
+  if (!raw.active_scope_id) return { pointer: null, legacy: raw, missing: false };
+  return { pointer: raw, legacy: null, missing: false };
+}
+
+export function resolveScopeId(root, explicitId) {
+  const envId = explicitId || process.env.BINDER_SCOPE_ID;
+  if (envId) return envId;
+  const { pointer } = loadPointer(root);
+  return pointer?.active_scope_id ?? null;
+}
+
+function scopePathForId(pointer, scopeId) {
+  const dir = pointer?.scopes_dir || DEFAULT_SCOPES_DIR;
+  return `${dir}/${scopeId}.json`;
+}
+
+/**
+ * 统一入口：返回 { schemaVersion, pointer, active, parallel, all, error, legacy }。
+ * - error 非空表示存储层损坏（指针指向不存在的 Scope 文件等），调用方应 fail-closed。
+ */
+export function loadScopeRegistry(root, options = {}) {
+  const pointerResult = loadPointer(root);
+  const { pointer, legacy, missing } = pointerResult;
+
+  if (missing) {
+    return { schemaVersion: null, pointer: null, active: null, parallel: [], all: [], legacy: null, error: 'active_scope pointer missing' };
+  }
+  if (legacy) {
+    // 旧版单体：整文件即 active scope；历史 *_work_package 作为旁路 key 保留在 legacy 中。
+    return {
+      schemaVersion: 1,
+      pointer: null,
+      active: { ...legacy, _scope_file: ACTIVE_SCOPE_REL },
+      parallel: [],
+      all: [{ ...legacy, _scope_file: ACTIVE_SCOPE_REL }],
+      legacy,
+      error: null,
+    };
+  }
+
+  const scopesDir = pointer.scopes_dir || DEFAULT_SCOPES_DIR;
+  const explicitId = options.scopeId || process.env.BINDER_SCOPE_ID || null;
+  const activeId = explicitId || pointer.active_scope_id;
+  const activeRel = pointer.active_scope_file && activeId === pointer.active_scope_id
+    ? pointer.active_scope_file
+    : scopePathForId(pointer, activeId);
+  const active = loadScopeFile(root, activeRel);
+  if (!active) {
+    return { schemaVersion: SCOPE_SCHEMA_VERSION, pointer, active: null, parallel: [], all: [], legacy: null, error: `active scope file not found: ${activeRel}` };
+  }
+
+  const parallelIds = Array.isArray(pointer.parallel_scope_ids) ? pointer.parallel_scope_ids : [];
+  const parallel = [];
+  for (const id of parallelIds) {
+    const scope = loadScopeFile(root, scopePathForId(pointer, id));
+    if (!scope) {
+      return { schemaVersion: SCOPE_SCHEMA_VERSION, pointer, active, parallel: [], all: [], legacy: null, error: `parallel scope file not found: ${scopePathForId(pointer, id)}` };
+    }
+    parallel.push(scope);
+  }
+
+  const archiveDir = `${scopesDir}/${ARCHIVE_DIR_NAME}`;
+  const archived = listJson(root, archiveDir)
+    .map((relPath) => loadScopeFile(root, relPath))
+    .filter(Boolean);
+
+  return {
+    schemaVersion: SCOPE_SCHEMA_VERSION,
+    pointer,
+    active,
+    parallel,
+    all: [active, ...parallel, ...archived],
+    archived,
+    scopesDir,
+    archiveDir,
+    legacy: null,
+    error: null,
+  };
+}
+
+/** 工作树路径是否被任一 Scope 允许（用于 guard 与 audit 门禁）。 */
+export function pathAllowedByScopes(file, scopes) {
+  return scopes.some((scope) => matchesAnyPattern(file, scope.allowed_files));
+}
+
+/** 命中 forbidden 的违规列表。 */
+export function forbiddenHitsInScopes(file, scopes) {
+  return scopes.filter((scope) => matchesAnyPattern(file, scope.forbidden_files));
+}

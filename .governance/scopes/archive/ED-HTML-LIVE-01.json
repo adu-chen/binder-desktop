@@ -1,0 +1,60 @@
+{
+  "id": "ED-HTML-LIVE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "READY",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "用户确认接入，并要求「对齐目标并实现」：使用原编辑器、工具栏和原位交互块",
+  "issue_trace": ".governance/issues/ED-HTML-LIVE-01.md",
+  "allowed_files": [
+    "package.json",
+    "package-lock.json",
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/EditorToolbar.tsx",
+    "src/components/ed/HtmlFileEditor.tsx",
+    "src/components/ed/htmlSourceCodec.ts",
+    "src/components/ed/EditorCore.test.tsx",
+    "src/styles.css",
+    "src/services/edService.ts",
+    "src/components/prv/EmbeddedComponentPreview.tsx",
+    "src/services/prvService.ts",
+    "src/services/prvRuntime.test.ts",
+    "src-tauri/src/prv/routes.rs",
+    "src-tauri/src/lib.rs",
+    "scripts/test_governance.test.mjs",
+    ".governance/active_scope.json",
+    ".governance/issues/ED-HTML-LIVE-01.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "docs/01_modules/ED/A-ED-M-D-01_编辑器功能需求描述.md",
+    "docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md",
+    "docs/01_modules/PRV/A-PRV-M-D-01_预览输出功能需求描述.md",
+    "docs/01_modules/PRV/A-PRV-M-T-01_预览输出技术设计.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "src/services/edLocate.ts",
+    "src/services/edBlockOps.ts",
+    "packages/genoffice/**"
+  ],
+  "validation": {
+    "test_plan": "passed",
+    "frontend_build": "passed",
+    "cargo_check": "passed",
+    "targeted_frontend": "EditorCore 24 passed, including mounted ribbon, protected preview, save and reload",
+    "governance_audit": "passed",
+    "test_related": "passed on all 8 paths of the HTML toolbar adjustment",
+    "macos": "real maze copy rendered; click and arrow-key movement, HTML title and instructions editing, save preserved active progress, close/reopen; byte-exact comparison outside two text ranges; ribbon integration verified separately on the pendulum copy using the ordinary Vite frontend: formatted selected prose, inserted paragraph, kept iframe session, saved and reopened from disk; head and figure compared verbatim",
+    "rust_full": "595 passed (586 unit and 9 integration)",
+    "typescript": "passed",
+    "frontend_full": "800 passed",
+    "html_toolbar": "macOS WKWebView: no host header inside preview, script/reload and source actions under View, saved source and returned to rich text with updated heading and restored preview"
+  },
+  "unresolved_items": [
+    "Desktop acceptance exercised macOS WKWebView. Other platforms not exercised."
+  ],
+  "_source_key": "ed_html_live_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

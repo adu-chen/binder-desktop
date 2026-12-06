@@ -1,0 +1,55 @@
+{
+  "_note": "迁移前 active_scope.json 的顶层控制字段（旧单体活跃 Scope 记录）",
+  "_archived_at": "2026-12-05",
+  "scope_id": "ED-PPTX-BATCH4-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "title": "PPTX Batch 4：工具栏投影全量回显 + 图表/编组/表格高级 UI 入口",
+  "status": "ACTIVE",
+  "confirmation": "YES",
+  "issue_trace": ".governance/issues/ED-PPTX-BATCH4-01.md",
+  "confirmation_basis": "2026-09-08 人类明确授权根据需求与审计结果按步骤修复并逐项自检验证；纳入已有 db/mod.rs 与 agService.ts 未提交修改。2026-09-15 人类在本会话明确确认 P00 五份设计文件、原计划/验证卡、Scope 记录及脚本生成 ADUS 的范围扩展；既有 confirmation=YES 保持不变。",
+  "scope_reason": "补齐最后 4 个投影字段与已实现原语的手工入口，不新增平行后端 op。",
+  "allowed_files": [
+    ".governance/issues/ED-PPTX-BATCH4-01.md",
+    ".governance/active_scope.json",
+    "src-tauri/src/doc/pptx_session.rs",
+    "src-tauri/src/doc/pptx_routes.rs",
+    "src-tauri/src/doc/pptx_agent.rs",
+    "src/services/docServicePptx.ts",
+    "src/components/ed/pptx/PptxRibbon.tsx",
+    "src/components/ed/pptx/SlideCanvasStage.tsx",
+    "src/components/ed/pptx/SlideInspectorDrawer.tsx",
+    "src/components/ed/PptxEditor.tsx",
+    "src/components/ed/EditorControls.test.tsx"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "governance.config.json",
+    "pptx-preview-samples/**",
+    "docs/research/**",
+    "site/**",
+    "cloud/**",
+    "src/components/ed/SheetEditor.tsx"
+  ],
+  "constraints": [
+    "复用 Batch 2 原语，不新增后端 op。",
+    "不修改 site/cloud/SheetEditor 等并行工作包。",
+    "不顺带修复历史测试债。"
+  ],
+  "phase_gate": {
+    "status": "passed",
+    "evidence": "人类已确认 Q1-Q11、裁决 1-6、Confirmation Gate、SC-01 及 Turn 10 收口方案（A1 + A2）。"
+  },
+  "validation_results": {},
+  "stop_conditions": [],
+  "unresolved_items": [],
+  "recovery": [],
+  "authorization": "2026-12-05 人类下达 Batch 4 任务单；沿用 Owner 授权。",
+  "validation": {}
+}

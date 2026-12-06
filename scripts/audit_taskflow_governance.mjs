@@ -16,6 +16,7 @@ import {
   loadTriageRegistry,
   sourceFileExists,
 } from './triage_registry.mjs';
+import { loadScopeRegistry, matchesAnyPattern } from './scope_registry.mjs';
 import {
   activeReferenceMayUseRule,
   activeDocumentMayOwnRule,
@@ -259,7 +260,8 @@ function parseScopeLockField(body, key) {
 }
 
 function getChangedFiles() {
-  const output = execFileSync('git', ['status', '--short'], { cwd: ROOT, encoding: 'utf8' });
+  // -uall：展开未跟踪目录，避免 `?? dir/` 被整体误判为已归属。
+  const output = execFileSync('git', ['status', '--short', '-uall'], { cwd: ROOT, encoding: 'utf8' });
   return output.split('\n').map(l => l.trimEnd()).filter(Boolean).map(l => {
     const status = l.slice(0, 2);
     const raw = l.slice(3).trim();
@@ -970,6 +972,58 @@ addCheck({ name: 'test coverage comments reference rules', status: uncoveredRule
 
 if (issuePath !== null) runIssueScopeAudit(issuePath);
 
+// ── 工作树 Diff 归属门禁（GOV-MULTI-SCOPE-01） ─────────────────────────────
+// 工作树存在未提交改动时，每条改动路径必须被活跃 Scope（或已登记并行 Scope）的
+// allowed_files 覆盖；未归属即 fail-closed，避免「多包混写 + 假绿灯」。
+const scopeLockFindings = [];
+function addScopeLockFinding(type, message, details = {}) { scopeLockFindings.push({ type, message, ...details }); }
+
+function runWorktreeOwnershipAudit() {
+  const changed = getChangedFiles();
+  if (changed.length === 0) {
+    addCheck({ name: 'worktree diff ownership', status: 'passed', changed_files: 0, unowned: [], forbidden: [] });
+    return;
+  }
+  let registry;
+  try { registry = loadScopeRegistry(ROOT); } catch (error) {
+    registry = { error: String(error && error.message || error), active: null, parallel: [], legacy: null };
+  }
+  if (registry.error && !registry.legacy) {
+    addScopeLockFinding('SCOPE_REGISTRY_INVALID', 'Scope 注册表无法加载，工作树改动无法归属', { error: registry.error });
+    addCheck({ name: 'worktree diff ownership', status: 'failed', changed_files: changed.length, registry_error: registry.error });
+    return;
+  }
+  if (!registry.active) {
+    addScopeLockFinding('WORKTREE_CHANGE_UNOWNED', '工作树存在未提交改动但无活跃 Scope Lock', { files: changed, active_hint: 'BINDER_SCOPE_ID 或 .governance/active_scope.json' });
+    addCheck({ name: 'worktree diff ownership', status: 'failed', changed_files: changed.length, unowned: changed, forbidden: [] });
+    return;
+  }
+  const scopes = [registry.active, ...(registry.parallel || [])];
+  const unowned = changed.filter((file) => !scopes.some((scope) => matchesAnyPattern(file, scope.allowed_files)));
+  const forbidden = changed.filter((file) => scopes.some((scope) => matchesAnyPattern(file, scope.forbidden_files)));
+  if (unowned.length) {
+    addScopeLockFinding('WORKTREE_CHANGE_UNOWNED', '存在未被活跃/并行 Scope allowed_files 覆盖的改动文件', {
+      active_scope: registry.active.id ?? registry.active.scope_id ?? null,
+      parallel_scopes: (registry.parallel || []).map((scope) => scope.id ?? null),
+      files: unowned,
+    });
+  }
+  if (forbidden.length) {
+    addScopeLockFinding('WORKTREE_CHANGE_FORBIDDEN', '改动文件命中 Scope forbidden_files', { files: forbidden });
+  }
+  addCheck({
+    name: 'worktree diff ownership',
+    status: unowned.length === 0 && forbidden.length === 0 ? 'passed' : 'failed',
+    changed_files: changed.length,
+    active_scope: registry.active.id ?? registry.active.scope_id ?? null,
+    parallel_scopes: (registry.parallel || []).map((scope) => scope.id ?? null),
+    unowned,
+    forbidden,
+  });
+}
+
+runWorktreeOwnershipAudit();
+
 // ── TERM 数据收集 ─────────────────────────────────────────────────────────
 const termMap = new Map(); // term_id -> { zh, en, chains, forbidden, file }
 const termEnIndex = new Map(); // en -> { termId, chains }
@@ -1239,10 +1293,11 @@ try {
 
 const failedChecks = checks.filter(c => c.status !== 'passed');
 const result = {
-  status: failedChecks.length === 0 && governance_findings.length === 0 &&
+  status: failedChecks.length === 0 && governance_findings.length === 0 && scopeLockFindings.length === 0 &&
     !term_findings.some(f => ['TERM_UNREGISTERED', 'TERM_DUPLICATE'].includes(f.type)) ? 'passed' : 'failed',
   checks,
   governance_findings,
+  scope_lock_findings: scopeLockFindings,
   term_findings,
   semantic_review_candidates: semanticReviewCandidates,
   new_domain_concept_candidates: newDomainCandidates,

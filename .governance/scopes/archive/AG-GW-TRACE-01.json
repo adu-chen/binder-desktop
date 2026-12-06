@@ -1,0 +1,56 @@
+{
+  "id": "AG-GW-TRACE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-10-13 人类在独立对话中先确认本地开发网关 server.mjs、providers.mjs 的诊断及取消修复，再确认客户端 gateway.rs 传递回合诊断身份；父 AG-CLOSURE-REPAIR-01 保持 BLOCKED。",
+  "scope_reason": "仅补 CLOUD-INVOKE 的脱敏阶段追踪、请求身份和客户端断开向上游传播取消，不改变门禁、模型选择、SSE 业务协议或自动重试。",
+  "issue_trace": {
+    "user_visible_symptom": "同会话取消后新 AgentTurn 在模型请求阶段等待约 180 秒，以 AG_GW_TIMEOUT 结束；旧日志无法判定本地网关是否收到请求、上游是否响应。",
+    "entry_point": "src-tauri/src/ent/gateway.rs::stream_round → cloud/dev-gateway/server.mjs POST /invoke/stream → providers.mjs::streamProvider",
+    "rules": [
+      "BR-ENT-STATE-001",
+      "BR-SYS-OBS-001",
+      "BR-SYS-DATA-004",
+      "X-SEQ-001"
+    ],
+    "chains": [
+      "CLOUD-GATE",
+      "CLOUD-INVOKE"
+    ],
+    "producer_blocks": [
+      "src-tauri/src/ent/gateway.rs::CLOUD-INVOKE file-level"
+    ],
+    "consumer_blocks": [
+      "cloud/dev-gateway/server.mjs::/invoke/stream",
+      "cloud/dev-gateway/providers.mjs::streamProvider"
+    ],
+    "empty_rule_blocks": "本次路径未新增或修改 rules:[] 代码块；临时云网关依 EXEMPTION-GW-DEV-01 不进入客户端 @GOV 注册。",
+    "boundary_assumptions": "只传递 AgentTurn 身份和轮次作为诊断头；模型正文仍仅瞬时经过网关，不进入日志或持久化。",
+    "runtime_assumptions": "客户端取消或 180 秒请求期限导致连接关闭；本地网关依据连接 close 中止对应 fetch，不隐式重放请求。",
+    "invariant_risks": "必须保持先门禁后模型、模型选择不变、统一 SSE 业务事件不变；提前发送 HTTP 头只改变无首字节时的超时观测阶段。",
+    "validation_plan": "检查脱敏阶段与取消传播，Rust HTTP fixture 断言回合头；以相同 changed_files 执行 test:plan/test:related，真实 Provider 与窗口行为另列未验证。"
+  },
+  "allowed_files": [
+    "cloud/dev-gateway/server.mjs",
+    "cloud/dev-gateway/providers.mjs",
+    "src-tauri/src/ent/gateway.rs",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "不记录 Prompt、工具参数、令牌、密钥或模型输出；不调用真实 Provider 验证。",
+    "保留已有未提交修改，不解除父任务 BLOCKED。"
+  ],
+  "validation": [
+    "Node 语法与提供者流式/AbortSignal 内存测试通过；真实 server.mjs 处理函数的内存替身测试覆盖即时响应头、阶段身份、断线取消及日志不含测试令牌/密钥。",
+    "test:plan 对四个精确变更文件通过；首次受限 test:related 的前端 642/642 通过，Rust 16 项因本地端口权限及 LibreOffice 子进程环境失败，不计通过。",
+    "相同四文件在允许本机测试服务的环境中 test:related exit 0：前端 642/642、Rust 458/458、core_chain 5/5、sm_broadcast 4/4、doc-tests 与 governance:audit 通过。"
+  ],
+  "unresolved_items": [
+    "运行中的旧网关进程不会自动加载代码；真实 Binder 窗口和真实 Provider 的阶段日志与取消传播尚未验，不据自动化宣称本次历史超时的上游根因已经确定。"
+  ],
+  "_source_key": "gateway_trace_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

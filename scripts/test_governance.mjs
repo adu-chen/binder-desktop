@@ -392,6 +392,19 @@ export function auditTestGovernance(root = DEFAULT_ROOT, providedRegistry = null
       findings.push({ type: 'TEST_SYSTEM_VALIDATION_MANUAL_EVIDENCE_MISSING', id: validation.id });
     }
   }
+  // 审计白名单（EXEMPTION-*）：显式登记不进发现根的资产，避免静默漏扫。
+  const auditExemptions = registry.policy?.audit_exemptions ?? [];
+  for (const exemption of auditExemptions) {
+    const missing = ['id', 'reason', 'owner', 'approved_on'].filter((field) => !exemption?.[field]);
+    if (missing.length || !Array.isArray(exemption?.globs) || exemption.globs.length === 0) {
+      findings.push({
+        type: 'TEST_EXEMPTION_INVALID',
+        exemption: exemption?.id ?? null,
+        missing: [...missing, ...(Array.isArray(exemption?.globs) && exemption.globs.length ? [] : ['globs'])],
+      });
+    }
+  }
+
   return {
     status: findings.length === 0 ? 'passed' : 'failed',
     checks: {
@@ -405,6 +418,7 @@ export function auditTestGovernance(root = DEFAULT_ROOT, providedRegistry = null
       unowned_tests: findings.filter((entry) => entry.type === 'TEST_OWNER_MISSING').length,
       focused_or_skipped: findings.filter((entry) => entry.type === 'TEST_FOCUSED_OR_SKIPPED').length,
       system_validations: (registry.system_validation ?? []).length,
+      audit_exemptions: auditExemptions.length,
     },
     findings,
     warnings,

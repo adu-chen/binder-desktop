@@ -1,0 +1,40 @@
+{
+  "id": "AG-READ-ONLY-CONTROL-RECOVERY-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-10-28 用户在最近三轮真实读取失败审计后明确要求按建议修复；父 G5 BLOCKED 保持不变。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.77",
+  "allowed_files": [
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/verification.rs",
+    "src-tauri/src/ag/prompts.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "只收敛直接工具协议的只读响应控制与已知文字块定位；旧冻结批次及有副作用工具继续严格校验。",
+    "非法分页凭证仍拒绝，路径、版本、CapabilityGrant、确认、取消及未知效果保护不变。",
+    "不修改用户文档、数据库、WS/DE 执行器或凭据；自动化与真实 Provider/窗口证据分开。"
+  ],
+  "stop_conditions": [],
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.77",
+  "validation": {
+    "automated": "定向解析1/1、隔离真实核心1/1、固定回合23/23；实际脏文件 test:plan/test:related 最终退出码0，前端676/676、Rust库514/514、TypeScript、集成测试与governance:audit通过；cargo fmt与git diff --check通过。",
+    "system": "真实 DeepSeek 与 Binder 用户窗口尚未复验；父 G5 保持 BLOCKED。"
+  },
+  "unresolved_items": [
+    "真实模型是否持续遵循首项单控制和已知文字定点定位需在更新后的应用窗口复验。"
+  ],
+  "_source_key": "read_only_control_recovery_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

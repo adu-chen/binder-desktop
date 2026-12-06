@@ -1,0 +1,82 @@
+{
+  "id": "ED-XLSX-NEXTGEN-CHART-PIVOT-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "RESOLVED",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类直接下达《表格模块第五阶段（波次二）》任务指令。",
+  "issue_trace": ".governance/issues/ED-XLSX-NEXTGEN-CHART-PIVOT-01.md",
+  "scope_reason": "只做表格原生图表双向编辑与数据透视表只读保护/解析。",
+  "allowed_files": [
+    "src-tauri/src/doc/native_xlsx.rs",
+    "src-tauri/src/ed/xlsx_session.rs",
+    "src-tauri/src/doc/xlsx_styles.rs",
+    "src-tauri/src/ed/routes.rs",
+    "src-tauri/src/lib.rs",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/ed/sheet/overlays/FloatingChartLayer.tsx",
+    "src/sheet/renderer/GridCanvasRenderer.ts",
+    "src/services/xlsxService.ts",
+    ".governance/issues/ED-XLSX-NEXTGEN-CHART-PIVOT-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/research/**",
+    "src-tauri/src/doc/pptx_session.rs",
+    "src-tauri/src/doc/routes.rs",
+    "cloud/**"
+  ],
+  "constraints": [
+    "未建模图表类型必须 readOnly:true 且原 XML 原样保留。",
+    "既有 drawing 合并后 worksheet 内 <drawing> 节点必须恰好一个，pic/sp/只读图表不得丢失。",
+    "透视表输出区只读：排序/去重/覆盖写入命中区域必须返回 XLSX_PIVOT_AREA_PROTECTED；读取/引用不受限。",
+    "保存时保留 pivotTable/pivotCache 部件并标记 refreshOnLoad=1。"
+  ],
+  "stop_conditions": [],
+  "validation": {
+    "rust_xlsx": "passed: cargo test --lib xlsx -> 42/42",
+    "external_chart_parse_merge": "passed: external charts parsed with external=true; new Binder chart merged; one drawing node; pic + original chart + chart XML preserved",
+    "external_chart_ui_lock": "passed: interaction test shows read-only badge, no delete/resize controls; frontend guards reject edits",
+    "pivot_metadata": "passed",
+    "pivot_protection": "passed: sort/dedupe/replace/commit + row insert/col delete -> XLSX_PIVOT_AREA_PROTECTED",
+    "pivot_refresh_on_load": "passed: pivotTable/pivotCache preserved; refreshOnLoad=1",
+    "typescript": "passed (0 errors)",
+    "frontend_required_suite": "passed: 75/75",
+    "interaction_suite": "passed: 9/9",
+    "governance_generate": "passed (724 @GOV blocks, 1988 tests)",
+    "governance_audit": "failed (exit 1) but zero findings involve changed files; remaining findings are pre-existing"
+  },
+  "runtime_report": ".governance/issues/ED-XLSX-NEXTGEN-CHART-PIVOT-01.md",
+  "changed_files": [
+    "src-tauri/src/doc/native_xlsx.rs",
+    "src-tauri/src/doc/xlsx_styles.rs",
+    "src-tauri/src/ed/xlsx_session.rs",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/ed/sheet/overlays/FloatingChartLayer.tsx",
+    "src/components/ed/sheet/SheetRibbon.tsx",
+    "src/sheet/renderer/GridCanvasRenderer.ts",
+    "src/components/ed/EditorStatusBar.tsx",
+    "src/services/xlsxService.ts",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    ".governance/issues/ED-XLSX-NEXTGEN-CHART-PIVOT-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "unresolved_items": [
+    "External chart XML is intentionally never rewritten; title/range/position edits on external charts are session-only and not persisted.",
+    "Imported chart anchor positions use default 64x20 cell estimates instead of actual column widths/row heights.",
+    "Pivot canvas border and status-bar hint are not covered by unit tests.",
+    "Read-only external charts cannot be edited or deleted by design."
+  ],
+  "resolution": "2026-12-05 架构裁决后完成工程边界对齐：外部图表只读保留、透视表行列插删保护、定向测试通过；归档 RESOLVED (Scope Aligned & Accepted)。",
+  "_source_key": "ed_xlsx_nextgen_chart_pivot_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

@@ -1,0 +1,46 @@
+{
+  "id": "AG-STREAM-RELIABILITY-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "VALIDATING",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-10-14 人类在收到两个故障的阶段诊断、独立范围和保留父任务 BLOCKED 的说明后明确回复确认；详细 Issue Trace 与实施顺序见 Agent 开发计划 §14.57。",
+  "scope_reason": "只修复模型控制冲突的执行前拒绝归因，以及隐藏推理长流与整轮期限的错配；保留 Gate、原工具执行算法、真实文档和父 G5 阻断。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.57",
+  "allowed_files": [
+    "cloud/dev-gateway/providers.mjs",
+    "cloud/dev-gateway/providers.test.mjs",
+    "cloud/dev-gateway/server.mjs",
+    "src-tauri/src/ent/gateway.rs",
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ipc/mod.rs",
+    "src/services/agService.ts",
+    "src/components/ag/ToolCallCard.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "scripts/test_governance.test.mjs",
+    "src/services/agRuntime.test.ts",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "不输出、持久化或显示 reasoning_content、Prompt、工具参数、令牌和密钥；进度事件不是回答或完成证据。",
+    "冲突控制封套继续整批拒绝，不按首份控制信息执行；不新增隐式副作用重试。",
+    "不得中断现有 8787 网关/Binder；诊断使用隔离端口和测试会话；保留所有未提交用户改动。",
+    "2026-10-14 人类在 ToolCallCard 最小范围询问后回复继续：仅修正误导状态与无处理按钮；新增组件断言引起的 scripts/test_governance.test.mjs 计数同步为测试治理必需项；父 AG-CLOSURE-REPAIR-01 保持 BLOCKED。"
+  ],
+  "validation": {
+    "automated": "固定网关适配 4 项、模型控制 9 项、工具回执/组件定向及本机 HTTP 活跃/停滞测试通过；最终实际变更文件 test:related exit 0：前端 648/648、Rust lib 460/460、core_chain 5/5、sm_broadcast 4/4、TypeScript、doc-tests 与 governance:audit 均通过。",
+    "system": "独立 8788 真实 DeepSeek 约 3.68 秒 progress→chunk→done；实际 Binder 隔离入口批量 17/17 终态匹配，均不覆盖真实历史 194 秒或随机控制冲突复现。",
+    "unresolved_items": [
+      "历史第三轮流没有逐帧类型、首轮冲突没有原始字段值；无法追溯供应商内部生成原因。",
+      "真实生产交互的冲突卡片与超过 180 秒长流尚未重新出现，系统级特定场景保持待证。",
+      "直接网关 README 的 progress 协议说明等待本轮 Scope 扩展答复。"
+    ],
+    "2026-10-22_rerun": "按本工作包精确 changed_files 重新执行 test:plan 通过；受限环境首次 test:related 前端 651/651、TypeScript 通过，但 Rust 445/461，16 项本机环回端口受限，另 LibreOffice signal 6，均不计通过。获准本机测试服务后原样重跑 test:related exit 0：前端 651/651、Rust 461/461、core_chain 5/5、sm_broadcast 4/4、doc-tests、TypeScript、governance:audit 通过。另 test:governance 21/21、npm run build、rustfmt --edition 2021 --check（本包 Rust 文件）、git diff --check 通过。真实生产冲突/超过旧期限场景仍未复现；本次未改 README，Scope 外的该协议说明继续待授权。"
+  },
+  "_source_key": "stream_reliability_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

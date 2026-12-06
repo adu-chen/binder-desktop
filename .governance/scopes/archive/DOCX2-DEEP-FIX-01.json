@@ -1,0 +1,12 @@
+{
+  "id": "DOCX2-DEEP-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "VALIDATION",
+  "confirmation": "YES",
+  "authorization": "2026-11-26 人类审阅深度漏洞总账后明确指令「修复」。",
+  "issue_trace": ".governance/issues/DOCX2-DEEP-FIX-01.md",
+  "_source_key": "docx2_deep_fix",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

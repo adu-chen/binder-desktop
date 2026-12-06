@@ -1,0 +1,69 @@
+{
+  "id": "ED-PPTX-BATCH2-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "title": "PPTX Batch 2：投影对齐、Ribbon 回显与高频 OOXML 能力补齐",
+  "status": "ACTIVE",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类下达 Batch 2 任务单，明确模块 A/B/C 与 DoD；沿用 Batch 1 的 Owner 授权。",
+  "issue_trace": ".governance/issues/ED-PPTX-BATCH2-01.md",
+  "scope_reason": "把审计与 M1 后续能力缺口收敛为可验证的投影/协议/原语补齐，不触碰并行工作包与历史测试债。",
+  "allowed_files": [
+    ".governance/issues/ED-PPTX-BATCH2-01.md",
+    ".governance/active_scope.json",
+    "src-tauri/src/doc/pptx_session.rs",
+    "src-tauri/src/doc/pptx_routes.rs",
+    "src-tauri/src/doc/pptx_agent.rs",
+    "src-tauri/resources/bpptx-agent-capabilities.json",
+    "src/services/docServicePptx.ts",
+    "src/components/ed/pptx/PptxRibbon.tsx",
+    "src/components/ed/pptx/SlideInspectorDrawer.tsx",
+    "src/components/ed/pptx/syncGuards.ts",
+    "src/components/ed/PptxEditor.tsx",
+    "src/components/ed/EditorControls.test.tsx",
+    "src/components/prv/pptxP0.test.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "governance.config.json",
+    "pptx-preview-samples/**",
+    "docs/research/**",
+    "site/**",
+    "cloud/**",
+    "src/components/ed/SheetEditor.tsx"
+  ],
+  "constraints": [
+    "不新增 RULE / CHAIN / CONSTRAINT / TERM；不改既有 @GOV boundary 语义。",
+    "不修改 Web/site、cloud、SheetEditor 等并行工作包文件。",
+    "不还原 pptx-preview-samples；不修复历史全仓测试债。",
+    "投影新增字段全部 Option，保持向后兼容。"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "insert_chart / merge_table_cells / split_table_cells / set_table_cell_style / group_objects / ungroup_objects 仅到 op+DTO 层，Ribbon 尚无入口。",
+    "⌘K 内联辅助在 PPTX 编辑器无实现；generate_outline_slides 只有 op/DTO，没有从提示词生成 spec 的后端路由，未硬接假通道。",
+    "chartEx 仅有前端只读降级，后端投影未新增 chartEx 字段。",
+    "S3/S4/S5 抽为 syncGuards 纯函数单测；未在挂载的 PptxEditor 上做集成回归。",
+    "对象剪贴板覆盖形状/文本框/图片；图表/表格粘贴与文字样式完整保真未覆盖。",
+    "投影样式字段取首个 run / 段落，不覆盖多 run 混排；strokeWidthPt 与页面背景未入投影。",
+    "全仓既有测试债与并发工作包文件未修复（范围外）。"
+  ],
+  "validation": {
+    "rust_pptx": "passed: cargo test doc::pptx -> 43 passed / 0 failed (0.25s)",
+    "typescript": "passed: npx tsc --noEmit exit 0",
+    "frontend_pptx": "passed: specified vitest filter -> 9 passed / 70 skipped",
+    "full_frontend": "failed(既有债务): 1133 passed / 15 failed；集中在既有 DOCX/xlsx/AG/scripts 用例，无 PPTX 用例失败",
+    "full_rust": "failed(既有债务): 827 passed / 8 failed；与 Batch 1 记录的同 8 条一致",
+    "test_plan": "passed: 选择器要求 npm test + tsc + 全量 cargo + audit",
+    "test_related": "failed(既有债务): 首条 npm test 失败即中止；其余命令已单独执行",
+    "governance_audit": "failed(既有债务): 12 governance + 15 term + 7 test_governance findings；ED 29/26 未因本单增加"
+  },
+  "_source_key": "ed_pptx_batch2_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

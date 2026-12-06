@@ -1,0 +1,44 @@
+{
+  "id": "AG-HISTORY-BUDGET-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation_basis": "2026-10-23 用户明确要求执行历史装配修复，并客观审计各口径限额、必要时调整；沿用本会话已确认核心文件范围，不解除父 G5 BLOCKED。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.62",
+  "allowed_files": [
+    "src-tauri/src/ag/context.rs",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/verification.rs",
+    "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "保留所有既有改动、父任务 BLOCKED、权限/版本/裁决/防重放及六次模型/工具累计预算。",
+    "不改用户数据库、文档或编辑器/DOCX；不新增真实模型请求、依赖或测试文件。",
+    "历史始终为带来源的 DATA-ONLY；摘录明确标记缺失，不伪造语义摘要；当前输入、显式引用和同回合执行回执不得静默裁剪。"
+  ],
+  "validation": [
+    "最终精确13文件test:plan/test:related均exit0，未缩减选择器命令：前端652/652、Rust474/474、core_chain5/5、sm_broadcast4/4、doc-tests和governance:audit通过；包含最后用户请求优先/零额度/禁止孤立回答边界修正。",
+    "生产装配覆盖2868/3863/12000字符回答、Unicode转义/摘录hash/原件保留、引用及同回合回执不可裁剪；真实核心只读后续行历史可见，必需输入超限零Gate/模型调用；不同会话仍拒绝。",
+    "合成活动HTML正文40000字符四页、五次真实核心模型请求，100000字符历史压力下每次保留用户需求及助手首尾；估算35933/40520/43904/43904/43904，无虚假全文升级。仅模型传输固定，不模拟被测核心。",
+    "真实Binder现有隔离窗口批量25/25、原8恢复契约8/8和长历史六请求布尔检查通过；最后两项极限边界修正前的窗口证据单列，最终源码窗口已重编译启动但因审批服务额度不可用未重验。",
+    "前端build、Rust格式和diff空白检查通过；首次测试构造编译失败和旧24000配置断言失败保留于计划，修正后最终全量通过，未弱化超限/零证据断言。"
+  ],
+  "unresolved_items": [
+    "真实Provider自主语义及更小上下文BYOK模型仍需独立标定；开发预算不是供应商上下文容量承诺，未新增付费请求。",
+    "最终边界修正后的窗口重验因审批服务额度限制未执行；最终自动化已覆盖，不绕过审批；原窗口验证不充当最终窗口或真实Provider验收。",
+    "历史中段摘录不保证语义召回；同回合必需内容仍可能超限，六次模型/工具额度不变；不承诺无限文档、历史或所有工具永不失败。",
+    "父AG-CLOSURE-REPAIR-01保持BLOCKED，不提升G5或专业编辑/接受/保存状态，保留全部既有未提交修改。"
+  ],
+  "_source_key": "history_budget_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

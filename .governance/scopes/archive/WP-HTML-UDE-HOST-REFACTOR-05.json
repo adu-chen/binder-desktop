@@ -1,0 +1,49 @@
+{
+  "id": "WP-HTML-UDE-HOST-REFACTOR-05",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-12-02 人类回复「同意」批准独立 HTML 一等宿主（html_canvas）前端重构。",
+  "issue_trace": ".governance/issues/WP-HTML-UDE-HOST-REFACTOR-05.md",
+  "scope_reason": "将独立 HTML 升格为 html_canvas 一等宿主，消除双工具栏重复冲突与旧 TipTap 寄生矛盾，打通真实 iframe 探针直连与单一真值保存。",
+  "allowed_files": [
+    ".governance/active_scope.json",
+    ".governance/issues/WP-HTML-UDE-HOST-REFACTOR-05.md",
+    "src/components/ed/editorHostRegistry.ts",
+    "src/components/ed/HtmlCanvasEditor.tsx",
+    "src/components/ed/html/HtmlRibbon.tsx",
+    "src/components/ed/Editor.tsx",
+    "src/shell/Workbench.tsx",
+    "src/styles.css",
+    "src/components/ed/EditorCore.test.tsx",
+    "src/components/ed/EditorControls.test.tsx",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src/docxEngine/**",
+    "src/docxUde/**"
+  ],
+  "validation": {
+    "tsc_no_emit": "0 errors in all WP-HTML-1..5 scope files (2 out-of-scope errors in src/docxUde/adapters.ts:367,383)",
+    "editor_core_html_tests": "passed (12/12: standalone HtmlCanvasEditor + existing HTML tests)",
+    "prv_and_ed_runtime_tests": "passed (77/77: prvRuntime 10/10 + edRuntime 67/67)",
+    "test_plan": "passed (HtmlCanvasEditor.tsx -> ED, 0 unmapped executable sources in scope)",
+    "governance_generate": "passed (663 @GOV blocks, 175 test assets, 1778 tests indexed)",
+    "real_window": "not verified (no WKWebView live observation in this session)"
+  },
+  "stop_conditions": [
+    "SC-04: out-of-scope parallel DOCX session edits in src/docxUde/adapters.ts:367,383 and pre-existing repo-wide governance:audit debt"
+  ],
+  "unresolved_items": [
+    "WKWebView real-window observation for HtmlCanvasEditor live click-to-edit and trust toggle not performed in this session."
+  ],
+  "_source_key": "html_ude_host_refactor_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

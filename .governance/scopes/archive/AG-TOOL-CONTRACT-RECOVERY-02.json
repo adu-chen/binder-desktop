@@ -1,0 +1,44 @@
+{
+  "id": "AG-TOOL-CONTRACT-RECOVERY-02",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-10-28 用户要求按建议修复，并适当放宽模型可恢复校验；父 G5 BLOCKED 保持不变。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.76",
+  "allowed_files": [
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/tool_exec.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/prompts.rs",
+    "src-tauri/src/ag/verification.rs",
+    "src-tauri/src/ipc/mod.rs",
+    "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "只改新模型可见的直接工具/分页契约与有限纠错；历史冻结调用保留原执行校验。",
+    "不放宽 CapabilityGrant、Gate、版本完整性、用户确认、取消或未知效果边界。",
+    "不修改用户文件或 WS/DE 写入执行器；自动化验证与真实 Provider/窗口证据分开。"
+  ],
+  "stop_conditions": [],
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.76",
+  "validation": {
+    "automated": "2026-10-28 实际脏文件集合 test:plan/test:related 通过；前端 676/676、TypeScript、Rust lib 513/513、core_chain 5/5、sm_broadcast 4/4、doc-tests 与 governance:audit 退出码 0；cargo fmt --all --check、git diff --check 通过。",
+    "contract": "模型可见原生工具明确要求 _binderTurn；read_doc/list_blocks 通过 next_cursor 原样续页且保留路径/版本校验；参数拒绝与控制拒绝各自有限纠错，原冻结协议及权限/写入保护保持不变。固定 HTTP 隔离场景和全量 Rust 回归通过。",
+    "system": "未在真实 DeepSeek 与 Binder 前端窗口复验本修复，不推断真实任务完成率；父 G5 仍 BLOCKED。"
+  },
+  "unresolved_items": [
+    "真实 Provider 对新工具 schema、翻页 cursor 和用户窗口连续交互的行为尚需更新应用后的系统复验。",
+    "共享 Rust 构建缓存两次出现依赖产物缺失；改用独立临时构建目录后完整关联回归通过，此环境现象不归因为 Agent 产品缺陷。"
+  ],
+  "_source_key": "tool_contract_recovery_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

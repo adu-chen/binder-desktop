@@ -1,0 +1,72 @@
+{
+  "id": "RUST-GREEN-CLOSE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "title": "第 2 轮审计收口：Book @GOV 唯一性、PRV 可见性、验证用例隔离与 Rust 单测",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类《基于第 2 轮审计报告的 4 项低风险、立竿见影收口》任务指令",
+  "issue_trace": ".governance/issues/RUST-GREEN-CLOSE-01.md",
+  "scope_reason": "复核 Book @GOV ID 唯一性、统一 PRV EPUB 类型可见性、隔离 ag::verification 用例并修正陈旧的预算断言，补齐 Book 校验/原子读写与 export_book 包结构单测。",
+  "allowed_files": [
+    "src-tauri/src/workspace/book.rs",
+    "src-tauri/src/workspace/routes.rs",
+    "src-tauri/src/prv/mod.rs",
+    "src-tauri/src/prv/epub.rs",
+    "src-tauri/src/ag/verification.rs",
+    ".governance/issues/RUST-GREEN-CLOSE-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "src/**",
+    "cloud/**",
+    ".github/**",
+    "vite.config.ts",
+    "package.json",
+    "package-lock.json",
+    "src-tauri/Cargo.toml",
+    "src-tauri/Cargo.lock",
+    "scripts/audit_*",
+    "scripts/test_governance*",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    ".governance/test-governance.json"
+  ],
+  "constraints": [
+    "不新增导出符号、不新增 RULE/CHAIN/CONSTRAINT/TERM，不改变已有 @GOV boundary 语义。",
+    "测试隔离不得通过 --test-threads=1、#[ignore] 或删除断言实现；默认并行必须稳定。",
+    "Book 清单校验失败不得覆盖已有合法清单或留下半成品。",
+    "EPUB 包结构保持 mimetype Stored 首条、container.xml、OPF 3.0、nav 与章节顺序。"
+  ],
+  "validation": {
+    "cargo_check": "passed: EXIT 0, 0 errors / 0 warnings",
+    "targeted_tests": "passed: ag::verification::tests 2/2, workspace::book::tests 4/4, prv::export_book 1/1",
+    "rust_lib": "871 passed / 1 failed / 0 filtered (872): only ag::turn_runtime::tests::fixed_runtime_gate_transport_failures_close_without_model_or_tool_replay, out of scope",
+    "sm_broadcast": "passed: 7 passed / 0 failed / EXIT 0 (human-confirmed L1_SLIM_TOOL_BUDGET=21 and NFR-2a=40.0%; ExportHeadlessRenderSnapshot test mock retained)",
+    "governance_audit": "passed: EXIT 0, 0 findings, 0 failed checks, 746 code blocks",
+    "test_inventory": "passed: EXIT 0, 201 assets / 2010 cases / 0 unowned / 0 focused",
+    "git_diff": "only .governance/issues/RUST-GREEN-CLOSE-01.md, .governance/active_scope.json, src-tauri/src/ag/verification.rs, src-tauri/src/prv/mod.rs, src-tauri/src/workspace/book.rs"
+  },
+  "changed_files": [
+    "src-tauri/src/workspace/book.rs",
+    "src-tauri/src/prv/mod.rs",
+    "src-tauri/src/ag/verification.rs",
+    ".governance/issues/RUST-GREEN-CLOSE-01.md",
+    ".governance/active_scope.json"
+  ],
+  "unresolved_items": [
+    "ag::turn_runtime::tests::fixed_runtime_gate_transport_failures_close_without_model_or_tool_replay：Http(403) ordinal=2 仅 1 次 Gate，期望 2；单独复现确定性失败，按人类指示留给 PROD-AUTH-CUTOVER-01。",
+    "ag::verification 夹具已适配历史压缩（压缩摘要调用单独计数、压缩尾部工具回执合并、真实 next_cursor 提取），不修改生产业务规则。"
+  ],
+  "stop_conditions": [
+    "SC-04 VALIDATION_BLOCKED: 全量 cargo test --lib 仍有 1 条非本 Scope 失败（ag::turn_runtime 门禁计数），由并行 PROD-AUTH-CUTOVER-01 / AG-STREAM-BUDGET-REPAIR-01 处理；本单 4 项与 sm_broadcast 已完成，未获人类裁决前不改其生产逻辑/门禁。"
+  ],
+  "_source_key": "rust_green_close_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

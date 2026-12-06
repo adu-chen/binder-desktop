@@ -1,0 +1,52 @@
+{
+  "id": "ED-SAVE-ALL-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-11-20 人类回复「实现」「确认」，批准按 B（不切标签的后台保存）实现工作区级保存全部，并接受后台 BDocx 目录页码缓存限制、后台冲突不自动覆盖与同步更新 ED 需求/设计。",
+  "issue_trace": ".governance/issues/ED-SAVE-ALL-01.md",
+  "scope_reason": "将 ⌘S 提升为工作区级保存全部；活动文档走既有活动保存链，后台文档按 editFormat 从 EditSession.content 走按路径保存；工具栏/状态栏保存按钮保持 active-only。",
+  "allowed_files": [
+    "src/services/edService.ts",
+    "src/components/ed/markdown/markdownCodec.ts",
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/EditorToolbar.tsx",
+    "src/components/ed/EditorStatusBar.tsx",
+    "src/components/shell/WorkspaceSaveAll.tsx",
+    "src/shell/Workbench.tsx",
+    "src/styles.css",
+    "src/services/edRuntime.test.ts",
+    "src/components/ed/EditorControls.test.tsx",
+    "src/components/ed/EditorCore.test.tsx",
+    "src/components/shell/ShellComponents.test.tsx",
+    "scripts/test_governance.test.mjs",
+    "docs/01_modules/ED/A-ED-M-D-01_编辑器功能需求描述.md",
+    "docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md",
+    "docs/01_modules/ED/A-ED-M-S-01_编辑器状态机设计.md",
+    "docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/01_modules/ENT/A-ENT-I-P-01_订阅门控接口协议.md",
+    "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md",
+    "docs/40_validation/A-VAL-X-V-02_核心编辑与DiffEdit保存验证.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/issues/ED-SAVE-ALL-01.md",
+    ".governance/active_scope.json"
+  ],
+  "runtime_report": ".governance/issues/ED-SAVE-ALL-01.md §Task Runtime Report",
+  "validation": {
+    "implemented": "passed: edService path-scoped text/markdown/docx saves, markdown HTML serializer, saveAllOpenDocuments, global ⌘S/UI, local shortcut cleanup, tooltip updates",
+    "test_plan": "passed: exact 21 changed files; selected frontend full, TypeScript, Rust full, governance:audit",
+    "test_related": "passed exit 0: frontend 824/824 (29 files); Rust lib 598/598, core_chain 5/5, sm_broadcast 4/4; governance:audit passed; test_governance 29/29",
+    "governance_audit": "passed: 0 findings, 0 warnings; ADUS regenerated (469 @GOV blocks, 1361 discovered tests)",
+    "real_window": "not verified: no WKWebView keyboard/focus or toast observation in this session"
+  },
+  "unresolved_items": [
+    "BDocx 后台保存不刷新目录页码缓存，下一次激活保存刷新。",
+    "预览 iframe 内部焦点不在本次快捷键捕获范围。",
+    "真实 WKWebView 的 ⌘S 捕获与状态浮层未在本会话人工复验。"
+  ],
+  "_source_key": "ed_save_all_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

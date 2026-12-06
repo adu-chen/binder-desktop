@@ -1,0 +1,43 @@
+{
+  "id": "ED-BPPTX-FOUNDATION-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-11-27 人类回复「确认」，批准赛道 2 第一切片（BPptx 共享引擎升格、原生 PPTX 只读/草稿双轨打通与最小可编辑 PptxEditor 宿主闭环）。",
+  "scope_reason": "升格共享 pptxEngine，打通原生 PPTX 只读预览 → *.draft.pptx（BPptx）双轨派生与最小可编辑 PptxEditor 宿主闭环。",
+  "allowed_files": [
+    "src/pptxEngine/index.ts",
+    "src/pptxEngine/v2SessionStore.ts",
+    "src/components/ed/PptxEditor.tsx",
+    "src/components/ed/editorHostRegistry.ts",
+    "src/shell/Workbench.tsx",
+    "src/components/prv/PrvToolbar.tsx",
+    "src/components/prv/PrvPanel.tsx",
+    "src/services/edDraft.ts",
+    "src/services/docService.ts",
+    "src-tauri/src/doc/routes.rs",
+    "src/components/prv/PrvToolbar.test.tsx",
+    "src/components/ed/EditorControls.test.tsx",
+    ".governance/test-governance.json",
+    ".governance/active_scope.json"
+  ],
+  "validation": {
+    "tsc_no_emit": "passed (0 errors)",
+    "test_governance_audit": "passed (0 findings, 0 warnings, 327/327 executable sources mapped)",
+    "rust_doc_routes": "passed (5/5, including create_draft_and_ooxml_package_roundtrip_supports_bpptx)",
+    "prv_toolbar_test": "passed (25/25)",
+    "editor_controls_bpptx": "passed (2/2: ED-AUDIT-PHASE0/PHASE1B + ED-BPPTX-FOUNDATION-01)",
+    "real_window": "not verified (no WKWebView live observation in this session)"
+  },
+  "stop_conditions": [
+    "SC-04: pre-existing 4 orphan XLSX G1 rules in repo-wide governance:audit remain outside this scope"
+  ],
+  "unresolved_items": [
+    "Pre-existing 4 orphan XLSX G1 rules (BR-DE-DATA-004, BR-DOC-DATA-004, BR-ED-DATA-011, BR-WS-DATA-004) will be addressed during Track 3 (BXlsx).",
+    "WKWebView real-window verification for PptxEditor not performed in this session."
+  ],
+  "_source_key": "ed_bpptx_foundation_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

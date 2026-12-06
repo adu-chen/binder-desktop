@@ -1,0 +1,63 @@
+{
+  "id": "AG-MAP-ENGINE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "title": "内置离线地图引擎 M1（Rust 渲染 + DOCX 落点）",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-12-03 人类确认 G1/G2 并选择 Rust 端渲染（resvg，接受 MPL-2.0）；中国专题图因无自服务合规路径不交付。",
+  "issue_trace": ".governance/issues/AG-MAP-ENGINE-01.md",
+  "scope_reason": "落地 REQ-AG-025 M1：Rust 离线地图渲染（Natural Earth 110m/50m/10m、分级设色/气泡/路线/图例/比例尺）、visual.render_map 动作与 DOCX 落点；不含中国行政边界数据。",
+  "allowed_files": [
+    ".governance/active_scope.json",
+    ".governance/issues/AG-MAP-ENGINE-01.md",
+    "src-tauri/Cargo.toml",
+    "src-tauri/Cargo.lock",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/map/**",
+    "src-tauri/resources/geo/**",
+    "src-tauri/src/ag/action_providers/mod.rs",
+    "src/docxUde/blockAndObjectOps.ts",
+    "src/docxUde/ude_op_catalog.json",
+    "src-tauri/resources/prompts/**",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/01_modules/AG/A-AG-M-D-01_代理功能需求描述.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "governance.config.json",
+    "docs/research/**",
+    "src-tauri/src/acct/**",
+    "src-tauri/src/ast/**",
+    "src-tauri/src/kb/**",
+    "src-tauri/src/tpl/**",
+    "src-tauri/src/cbt/**"
+  ],
+  "constraints": [
+    "渲染期零网络、不读取文档正文、资产仅落工作区受控目录。",
+    "不内置任何中国行政边界数据；compliance 元数据缺失时 fail-closed。",
+    "旧 geoMap 规格与 DOCX 语义保持兼容；内容插入仍走 Diff Edit。",
+    "resvg MPL-2.0 必须登记 LICENSE/vendor 声明。"
+  ],
+  "validation": {
+    "map_module": "passed: cargo test --lib map:: 16/16（spec/数据/投影/色带/渲染/光栅化/资产缓存/合规）",
+    "action": "passed: visual.render_map 已注册并可被 discover_actions 命中；S1 资产写入 .binder/assets/maps/，同哈希复用",
+    "visual_smoke": "passed(人工): 1920x1080 世界分级设色图渲染正常；修复 TopoJSON 反向 arc 索引与跨日界线拉丝",
+    "full_suite": "failed(仅既有债务): Rust lib 792/800；governance:audit 11 条既有 finding；test:governance 29/30（既有 ED 预算）",
+    "real_window": "not verified: invoke_action → docx_edit(imageBlock) → 保存/重开尚未人工执行"
+  },
+  "stop_conditions": [],
+  "unresolved_items": [
+    "真实桌面窗口全链路（invoke_action → docx_edit imageBlock → 保存重开）未验证。",
+    "resvg MPL-2.0 第三方许可证清单文件未登记（Cargo.toml 已有注释，待确认清单位置）。",
+    "PPTX/HTML 落点（M2）与 HTML 交互层（M3）未实现；中国省级（M4）按合规结论不交付。",
+    "10m 底图约 3.5MB 随包体积增加，后续可评估按需下载或裁剪。"
+  ],
+  "_source_key": "ag_map_engine_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

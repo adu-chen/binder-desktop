@@ -1,0 +1,69 @@
+{
+  "id": "ED-PPTX-BATCH3-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "title": "PPTX Batch 3：⌘K 内联改写、AI/Markdown 大纲与 Ribbon 样式收口",
+  "status": "ACTIVE",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类下达 Batch 3 任务单，明确复用 AG/PendingDiff 与模块范围；沿用 Owner 授权。",
+  "issue_trace": ".governance/issues/ED-PPTX-BATCH3-01.md",
+  "scope_reason": "把 PPTX 创作闭环收敛到现有 AG 运行时与审阅卡链路，补齐大纲入口与样式回显，不新增旁路写盘。",
+  "allowed_files": [
+    ".governance/issues/ED-PPTX-BATCH3-01.md",
+    ".governance/active_scope.json",
+    "src-tauri/resources/bpptx-agent-capabilities.json",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/bdocx_capabilities.rs",
+    "src/components/ed/pptx/PptxRibbon.tsx",
+    "src/components/ed/pptx/PptxInlineAiPopover.tsx",
+    "src/components/ed/pptx/PptxAiOutlineDialog.tsx",
+    "src/components/ed/pptx/outlineMarkdown.ts",
+    "src/components/ed/pptx/aiPrompts.ts",
+    "src/components/ed/pptx/SlideCanvasStage.tsx",
+    "src/components/ed/OutlinePanel.tsx",
+    "src/components/ed/PptxEditor.tsx",
+    "src/components/ed/EditorControls.test.tsx"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "governance.config.json",
+    "pptx-preview-samples/**",
+    "docs/research/**",
+    "site/**",
+    "cloud/**",
+    "src/components/ed/SheetEditor.tsx"
+  ],
+  "constraints": [
+    "AI 路径只能 startTurn + propose_edit(slide_ops)，严禁旁路写盘或假响应。",
+    "不修改 site/cloud/SheetEditor 等并行工作包。",
+    "不顺带修复全仓历史测试债。",
+    "Markdown 大纲为纯函数解析，提交仍走 apply_ops 原子批次。"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "⌘K 浮窗只验证了组件作用域/Esc/预设与编辑器级按键打开；真实 AG 模型回合与审阅卡闭环未联调（需模型与权限环境）。",
+    "AI 大纲模式依赖模型按提示词调用 propose_edit(slide_ops)，提示词已约束但未做端到端真模型验证。",
+    "Markdown 直出仅支持 # 标题 + - 要点；多级列表/备注/表格不解析。",
+    "能力清单与 AG Schema 为静态描述，新增 op 的具体参数仍由 Rust serde 校验兜底。",
+    "全仓既有 14 前端 / 8 Rust 失败与 audit findings 未修复（红线）。"
+  ],
+  "validation": {
+    "rust_pptx": "passed: cargo test doc::pptx -> 43 passed / 0 failed (0.22s)",
+    "rust_ag_schema": "passed: slide_ops_payload_accepts_outline_and_batch2_ops + propose_edit_schema_documents_slide_ops_kinds (2/2)",
+    "typescript": "passed: npx tsc --noEmit exit 0",
+    "frontend_pptx": "passed: specified vitest filter -> 12 passed / 70 skipped",
+    "full_frontend": "failed(既有债务): 1137 passed / 14 failed；失败为既有 DOCX/xlsx/AG/scripts，无 PPTX 用例",
+    "full_rust": "failed(既有债务): 831 passed / 8 failed；与 Batch 1/2 相同 8 条（含既有 propose_edit_schema_exposes_style_ops）",
+    "test_plan": "passed: 要求 npm test + tsc + 全量 cargo + audit",
+    "test_related": "failed(既有债务): 首条 npm test 失败即中止；其余命令已单独执行",
+    "governance_audit": "failed(既有/concurrent): 15 governance + 15 term + 8 test_governance findings；新增项来自并行 CORE/ED 测试与既有重复 @GOV，本单未新增 @GOV"
+  },
+  "_source_key": "ed_pptx_batch3_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

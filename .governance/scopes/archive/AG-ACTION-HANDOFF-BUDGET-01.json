@@ -1,0 +1,51 @@
+{
+  "id": "AG-ACTION-HANDOFF-BUDGET-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation_basis": "2026-10-23 用户在完整动作交接、额度预留及安全续办方案后明确要求执行修复；父G5保持BLOCKED，不扩大专业编辑或真实模型外发授权。",
+  "allowed_files": [
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/prompts.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/verification.rs",
+    "src/services/agService.ts",
+    "src/services/agRuntime.test.ts",
+    "src/store/agStore.ts",
+    "src/components/ag/MessageList.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "src/components/ag/AgentVerificationPanel.tsx",
+    "scripts/test_governance.test.mjs",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md",
+    "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/active_scope.json"
+  ],
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.63",
+  "constraints": [
+    "不删除完成条件、授权、版本或防重放守卫；模型文字不授予权限；分析清单不自动建文件。",
+    "默认模型12次、工具16次、共享纠错2次；模型预留2次收尾；每回合冻结并持久计数，等待不重置。保留低额度反例，不放宽断言。",
+    "仅临时夹具及固定模型传输；不改用户文档/数据库、不新增付费模型调用、不改DOCX或编辑器、不新增依赖。"
+  ],
+  "validation": [
+    "最终精确22文件test:plan/test:related均exit0，未缩减选择器：前端654/654、tsc、Rust480/480、core_chain5/5、sm_broadcast4/4、doc-tests及governance:audit通过。test:governance21/21、build、rustfmt和diff检查通过。",
+    "真实Binder最新开发窗口由AI经Accessibility运行28项隔离批量验收，28/28终态匹配；逐项深核验原8项和新增3项契约11/11，长历史6请求标记符合。确认卡由隔离入口自动裁决，不是用户点击布局或真实Provider成功率验收。",
+    "真实临时两HTML/四TXT执行9次只读加回答，10次模型；缺计划→澄清/真实计划/阶段报告分流，假等待正文未释放；低工具额度收尾、持续非法收尾、同批额度、Gate失败/取消保真、冻结策略恢复及只读新回合防重放均有生产核心断言。"
+  ],
+  "unresolved_items": [
+    "不承诺模型语义和网络永不失败；本包没有新增真实Provider抽查。Prompt、结果大小和能力期限仍有独立安全上限。",
+    "显式续办只允许完整只读旧回合；未知效果或非只读旧回合必须先核对后发起新请求，不支持任意断点自动重放。阶段判断不是业务成功证明。",
+    "父G5/AG-CLOSURE-REPAIR-01仍BLOCKED；实际专业编辑、接受与保存验收不提升。"
+  ],
+  "_source_key": "action_handoff_budget_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

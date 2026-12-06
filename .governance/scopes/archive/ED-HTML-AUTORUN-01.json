@@ -1,0 +1,35 @@
+{
+  "id": "ED-HTML-AUTORUN-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "issue_trace": ".governance/issues/ED-HTML-LIVE-01.md",
+  "allowed_files": [
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/EditorToolbar.tsx",
+    "src/components/ed/HtmlFileEditor.tsx",
+    "src/components/ed/htmlSourceCodec.ts",
+    "src/components/ed/EditorCore.test.tsx",
+    "scripts/test_governance.test.mjs",
+    "src/shell/Workbench.tsx",
+    "src/services/edLocate.ts",
+    "src/services/edService.ts",
+    "src/services/edRuntime.test.ts",
+    "src/services/prvService.ts",
+    "src/services/prvRuntime.test.ts",
+    "src-tauri/src/prv/routes.rs",
+    "src-tauri/src/lib.rs",
+    ".governance/active_scope.json",
+    ".governance/issues/ED-HTML-LIVE-01.md",
+    "docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md",
+    "docs/01_modules/PRV/A-PRV-M-D-01_预览输出功能需求描述.md",
+    "docs/01_modules/PRV/A-PRV-M-T-01_预览输出技术设计.md"
+  ],
+  "unresolved_items": [
+    "首次桌面检查曾出现空白画布，后续在普通版重开和切换标签均正常，首次现象的原因未确认。"
+  ],
+  "_source_key": "ed_html_autorun_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

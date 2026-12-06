@@ -1,0 +1,129 @@
+{
+  "id": "ED-TEXT-SAVE-REPAIR-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "authorization": "2026-10-14 用户在收到缺失保存基准和错误提示问题分析后明确要求“修复这个问题”；仅执行该修复，不解除父任务阻断。",
+  "allowed_files": [
+    "src-tauri/src/ed/routes.rs",
+    "src-tauri/src/ipc/system_tests.rs",
+    "src/services/edService.ts",
+    "src/services/edRuntime.test.ts",
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/EditorToolbar.tsx",
+    "src/components/ed/EditorControls.test.tsx",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "scripts/test_governance.test.mjs",
+    "src/store/edStore.ts"
+  ],
+  "issue_trace": {
+    "1_symptom": "已存在的 injection.txt 和 rename-target.txt 是空磁盘文件，编辑快照 dirty 且含正文；反复保存失败。",
+    "2_entry": "Editor.tsx::saveCurrent -> edService.ts::saveDocument -> ws.save_doc；workspaceService.ts::hydrateEditorState -> ed.list_session_snapshots",
+    "3_rules": [
+      "BR-ED-STATE-003",
+      "BR-ED-DATA-008",
+      "BR-WS-OBS-001",
+      "BR-WS-PERSIST-001",
+      "X-FORBID-004",
+      "X-FORBID-008"
+    ],
+    "4_chains": [
+      "ED-EDIT",
+      "WS-FS",
+      "WS-SAVE",
+      "IPC-CALL"
+    ],
+    "5_producers": [
+      "BR-ED-DATA-002-RB-ED-ED-EDIT-012 / src/services/edService.ts；ed/routes.rs::route_persist_session_snapshot（现有快照存储路由）"
+    ],
+    "6_consumers": [
+      "BR-ED-STATE-003-EFFECT-ED-ED-EDIT-013 / src/services/edService.ts；workspace/routes.rs::route_save_doc；EditorToolbar.tsx::saveCurrent"
+    ],
+    "7_empty_rule_blocks": "涉及快照路由无 @GOV 块；沿用现有存储适配边界，无新增 rules:[]；不变更既有 triage。",
+    "8_boundary_assumptions": "快照保留 LogicalState 和加载时磁盘基准；不得拿当前磁盘冒充历史基准。路径无 lifecycle_assumption/document_snapshot 显式字段。",
+    "9_runtime_assumptions": "baseline=null 仍代表创建。旧草稿目标存在时必须先返回冲突，用户显式覆盖后读取当前基准并使用普通保存守卫；不改变后端创建保护。",
+    "10_invariants": "不得丢失草稿、静默覆盖外部编辑或忽略磁盘变化；不直接修用户数据库或磁盘文档。",
+    "11_validation": "既有 IPC 资产新增文本快照持久化/恢复/保存和外部冲突；服务测试覆盖旧草稿确认/拒绝/读盘失败；组件覆盖错误详情与重试；按 changed_files test:plan/test:related 含治理审计。检查 Saving -> Saved/SaveError 路由及 null 基准创建拒绝保持。"
+  },
+  "unresolved_items": [
+    "Running Binder window has not been restarted or manually verified; this is code/automated-test delivery, not a claim that the two user files were saved.",
+    "Parent AG-CLOSURE-REPAIR-01 G5 BLOCKED status and existing uncommitted changes are retained."
+  ],
+  "test_inventory_update": "既有治理自测 ED 动态用例断言 240→243，仅反映本修复新增的3项前端回归，物理文件预算不变。",
+  "scope_refinement": "仅旧文本快照恢复会话标记 requiresBaselineConfirmation；真正新建会话遇同名目标仍保留 WS_EXISTS 拒绝覆盖，不进入恢复分支。",
+  "final_state": "READY",
+  "changed_files": [
+    "src-tauri/src/ed/routes.rs",
+    "src-tauri/src/ipc/system_tests.rs",
+    "src/services/edService.ts",
+    "src/services/edRuntime.test.ts",
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/EditorToolbar.tsx",
+    "src/components/ed/EditorControls.test.tsx",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "scripts/test_governance.test.mjs",
+    "src/store/edStore.ts"
+  ],
+  "scope": {
+    "mode": "explicit",
+    "status": "confirmed",
+    "evidence": "用户在问题分析后明确要求修复；仅本独立修复工作包，父 Scope 状态保持。"
+  },
+  "phase_gate": {
+    "status": "passed",
+    "evidence": "既有 ED-EDIT/WS-SAVE、保存冲突规则和快照恢复设计覆盖本修复；不改状态机或用户授权边界。"
+  },
+  "mapping_chain": {
+    "status": "complete",
+    "evidence": "BR-ED-DATA-008/BR-ED-STATE-003 -> 快照路由/会话恢复/保存确认 -> 既有 IPC、服务和组件测试资产。"
+  },
+  "test_impact": {
+    "changed_files": [
+      "src-tauri/src/ed/routes.rs",
+      "src-tauri/src/ipc/system_tests.rs",
+      "src/services/edService.ts",
+      "src/services/edRuntime.test.ts",
+      "src/components/ed/Editor.tsx",
+      "src/components/ed/EditorToolbar.tsx",
+      "src/components/ed/EditorControls.test.tsx",
+      ".governance/active_scope.json",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      "scripts/test_governance.test.mjs",
+      "src/store/edStore.ts"
+    ],
+    "direct_modules": [
+      "AG",
+      "CORE",
+      "DE",
+      "ED",
+      "PCG",
+      "SYS",
+      "WS"
+    ],
+    "selection": [
+      "frontend-full",
+      "typescript",
+      "rust-full",
+      "governance:audit"
+    ]
+  },
+  "validation": [
+    "governance:generate passed: 112 physical assets, 1101 discovered tests; no new physical test file.",
+    "Initial frontend run: 650 passed, 1 failed at exact inventory count (240 vs 243); synchronized assertion to the three added frontend regressions, not relaxed.",
+    "Initial sandbox full run: frontend 651/651, TypeScript passed; Rust 443/461 passed. Existing local TCP/LibreOffice permissions and new harness IPC_ROUTE_MISSING failed; this is not pass evidence.",
+    "Connected test harness snapshot commands to real production handlers; no mock snapshot/save algorithms.",
+    "Final exact 11-file test:plan and test:related passed, exit 0, using approved local fixture/LibreOffice permissions: frontend 651/651, TypeScript, Rust lib 461/461, core_chain 5/5, sm_broadcast 4/4, doc-tests and governance:audit.",
+    "New IPC regression covers TXT, Markdown source and HTML file baseline roundtrip and physical save; service regressions cover explicit legacy recovery, unchanged new-document WS_EXISTS rejection, read/write race refusal and read failure preserving dirty content; component regression covers error detail and successful retry.",
+    "Semantic review: baseline envelope stripped before LogicalState; no guessed historical baseline; recovery restricted to restored missing-baseline text sessions, only explicit confirmation reads current disk and still uses guard override=false. Genuine new sessions retain WS_EXISTS protection.",
+    "git diff --check passed. No real desktop save, restart or modification of user workspace documents/database performed."
+  ],
+  "stop_conditions": [],
+  "recovery": [
+    "New test harness route omission repaired without replacing production logic; environment-dependent tests rerun with normal local permissions; full suite passed."
+  ],
+  "_source_key": "text_save_repair_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

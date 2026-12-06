@@ -1,0 +1,39 @@
+{
+  "id": "AG-CONTROL-ENVELOPE-CONTRACT-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-10-29 人类在核对 turn 6 连续三次 AG_MODEL_CONTROL_MISSING -> AG_MODEL_CORRECTION_LIMIT 的证据后，要求按建议获取授权完成修复，并明确要求不留残留。",
+  "issue_trace": "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md 工具传输契约",
+  "allowed_files": [
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "只收敛新回合(native-business-tool-v1)的控制封套契约；旧批次回合按冻结协议续行的兼容路径不动。",
+    "不删除旧批次解析与历史投影；删除会违反 A-AG-I-P-01 版本契约。",
+    "不改提案、计划、执行器、预算与用户数据。",
+    "所有改动必须先有可复现测试，再报告完成。"
+  ],
+  "runtime_report": "本工作包 validation 字段",
+  "validation": {
+    "cargo_fmt_check": "passed",
+    "ag_module_tests": "270/270 passed",
+    "npm_test": "676/676 passed (27 files)",
+    "cargo_test_full": "passed (exit 0)",
+    "governance_audit": "passed (exit 0)",
+    "test_plan": "passed; selected npm test, full cargo test and governance:audit",
+    "real_window": "not verified after rebuild"
+  },
+  "unresolved_items": [
+    "运行中的客户端仍是旧二进制；需重新构建并重启后，在真实窗口复验一次续写链路。",
+    "缺少控制时的原始 arguments 仍不落库（只有 sha256 与字节数），本次无法还原被拒参数的具体形状；后续若再出现同类拒绝，仍需靠字节比对推断。"
+  ],
+  "_source_key": "control_envelope_contract_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

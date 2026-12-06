@@ -1,0 +1,45 @@
+{
+  "id": "AG-OUTPUT-CAPACITY-RECOVERY-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "authorization": "2026-10-25 用户在最新length截断、输出预算未接线、失败正文恢复和日志缺片分析后明确要求修复；沿用已确认文件范围，confirmation保持YES，父G5保持BLOCKED。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.70",
+  "allowed_files": [
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ent/gateway.rs",
+    "cloud/dev-gateway/server.mjs",
+    "cloud/dev-gateway/providers.mjs",
+    "cloud/dev-gateway/providers.test.mjs",
+    "src/services/agService.ts",
+    "src/services/agRuntime.test.ts",
+    "scripts/test_governance.test.mjs",
+    "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md",
+    "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "不改用户文件或数据库、不新增Provider付费调用；不重启用户应用、不重放旧任务。",
+    "保留Gate、grant、12模型/16工具/2纠错及确认保存屏障；长度截断不执行半截参数，不增加降级或备用执行链。",
+    "统一48k完整请求容量与8k显式输出预留；这是有界开发策略，不宣称适配任意BYOK模型的真实tokenizer或全部长任务。",
+    "敏感明文仅沿显式开发日志开关写入独立0600临时文件；普通持久事件只保存脱敏数值与摘要。"
+  ],
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.70",
+  "validation": {
+    "automated": "最终实际47文件test:plan/test:related均exit0：前端671/671、TypeScript、Rust lib499/499、core_chain5/5、sm_broadcast4/4、main/doc-tests及governance:audit通过；独立test:governance21/21、生产build、Rust格式、JS语法与diff检查通过。",
+    "contract": "实际出站HTTP包含max_tokens=8192；固定上游字节验证usage尾帧、length与待定参数不可执行、私有日志、错误正文保存与只读恢复；不mock运行核心或权限。",
+    "system": "未向真实Provider发送本工作包新请求，未重启用户进程或操作真实文档/数据库；按OC01/OC02等待新构建实际窗口验证。父G5仍BLOCKED。"
+  },
+  "unresolved_items": [
+    "真实Provider长HTML创建及实际用户确认/保存需要用户重启后验证，不以固定传输自动化冒充。",
+    "8192输出限额无法保证任意长生成单轮完成；若真实模型仍返回length，需依据实际usage及脱敏参数摘要继续归因。"
+  ],
+  "_source_key": "output_capacity_recovery_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

@@ -1,0 +1,43 @@
+{
+  "id": "ED-BXLSX-FOUNDATION-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-11-27 人类回复「确认」，批准赛道 3 第一切片（BXlsx 共享引擎、原生 XLSX 只读/草稿双轨隔离与最小可编辑 SheetEditor 宿主闭环）。",
+  "scope_reason": "建立共享 xlsxEngine，打通原生 XLSX 只读预览 → *.draft.xlsx（BXlsx）双轨派生与最小可编辑 SheetEditor 宿主闭环。",
+  "allowed_files": [
+    "src/xlsxEngine/index.ts",
+    "src/xlsxEngine/v2SessionStore.ts",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/ed/editorHostRegistry.ts",
+    "src/shell/Workbench.tsx",
+    "src/components/prv/PrvToolbar.tsx",
+    "src/components/prv/PrvPanel.tsx",
+    "src/services/edDraft.ts",
+    "src/services/docService.ts",
+    "src-tauri/src/doc/routes.rs",
+    "src/components/prv/PrvToolbar.test.tsx",
+    "src/components/ed/EditorControls.test.tsx",
+    ".governance/test-governance.json",
+    ".governance/active_scope.json"
+  ],
+  "validation": {
+    "tsc_no_emit": "passed (0 errors)",
+    "test_governance_audit": "passed (0 findings, 0 warnings, 330/330 executable sources mapped)",
+    "rust_doc_routes": "passed (6/6, including create_draft_and_ooxml_package_roundtrip_supports_bxlsx)",
+    "prv_toolbar_test": "passed (25/25)",
+    "editor_controls_bxlsx": "passed (2/2: ED-BPPTX-FOUNDATION-01 + ED-BXLSX-FOUNDATION-01)",
+    "real_window": "not verified (no WKWebView live observation in this session)"
+  },
+  "stop_conditions": [
+    "SC-04: pre-existing 4 orphan XLSX G1 rules in repo-wide governance:audit remain outside this scope"
+  ],
+  "unresolved_items": [
+    "Pre-existing 4 orphan XLSX G1 rules (BR-DE-DATA-004, BR-DOC-DATA-004, BR-ED-DATA-011, BR-WS-DATA-004) in full governance:audit require dedicated XLSX G1 Diff/WS/DOC @GOV alignment.",
+    "WKWebView real-window verification for SheetEditor not performed in this session."
+  ],
+  "_source_key": "ed_bxlsx_foundation_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

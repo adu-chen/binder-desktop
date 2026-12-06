@@ -1,0 +1,57 @@
+{
+  "id": "AG-WORKBOOK-TOOLCHAIN-02",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "title": "Agent 工作簿与演示文稿工具链第二批：工作簿会话能力挂载与提示词路由引导",
+  "status": "READY (Scope Accepted)",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类直接下达《继续完成 Binder Agent 工作簿与演示文稿工具链的后续工作》任务指令，明确编译回归、第二批工作簿动作、提示词路由核查与全量验证四项。",
+  "issue_trace": ".governance/issues/AG-WORKBOOK-TOOLCHAIN-02.md",
+  "scope_reason": "把工作簿合并、行列插删、工作表管理、数据操作与 CSV 导出挂载为统一动作，并把新建 .xlsx/.pptx 的路由从 plan_workspace_operation 分流到 doc.create_xlsx / doc.create_pptx。",
+  "allowed_files": [
+    "src-tauri/src/ag/action_providers/mod.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "src-tauri/src/ag/prompts.rs",
+    "src-tauri/src/ag/action_meta_tools.rs",
+    ".governance/issues/AG-WORKBOOK-TOOLCHAIN-02.md",
+    ".governance/active_scope.json"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src/**",
+    "cloud/**",
+    "src-tauri/src/ed/**",
+    "src-tauri/src/ent/**",
+    "src-tauri/src/doc/**"
+  ],
+  "constraints": [
+    "只复用 ed::xlsx_session 既有方法，不复制会话逻辑，不修改 src-tauri/src/ed/**。",
+    "每个新动作先 open_or_get_session 校验可编辑身份，只读原件返回 WS_XLSX_READONLY_ORIGINAL。",
+    "不新增 RULE / CHAIN / CONSTRAINT / TERM，不新增 @GOV 块，不改既有 boundary 语义。",
+    "提示词与工具描述只补路由引导，不改变 plan_workspace_operation 的计划与确认语义。"
+  ],
+  "validation": {
+    "rust_ag_targeted": "passed(本单范围): 428 passed / 2 failed；两条失败为并行工作包的既有红项（ag::verification、ag::turn_runtime）",
+    "action_providers_tests": "passed: 3/3（含新增 workbook_batch2_merge_grid_sheets_data_ops_and_csv_are_invocable）",
+    "rust_full": "870 passed / 2 failed / 0 filtered（872）；失败集合与改动前 ag:: 运行一致",
+    "isolation_check": "passed: 以 HEAD + 本单 5 个文件独立构建，ag::turn_runtime 门禁用例通过、ag::action_providers 3 条用例通过，证明两条失败来自其它未提交工作包",
+    "compile": "passed: cargo test --lib 编译通过，无新增 warning/error",
+    "real_webview": "not verified（未在实机 WKWebView 走完整对话回合）",
+    "governance_audit": "passed: npm run governance:audit exit 0，governance/test_governance/product_capability 均 0 findings 0 warnings"
+  },
+  "stop_conditions": [],
+  "unresolved_items": [
+    "ED 会话层既有缺陷：commit_merge_cells 不清除合并区非锚格的未保存 overlay，之后任何结构性保存会报 DOC_XLSX_MERGE_NON_ANCHOR（src-tauri/src/ed/** 不在本单范围）。",
+    "ag::verification::development_scenarios_execute_real_core_and_release_isolated_state 与 ag::turn_runtime::tests::fixed_runtime_gate_transport_failures_close_without_model_or_tool_replay 为并行工作包（RUST-GREEN-CLOSE-01 / PROD-AUTH-CUTOVER-01 / AG-STREAM-BUDGET-REPAIR-01）的未完成红项，本单未修复。",
+    "未在实机 WKWebView 用真实模型回合验证 doc.create_xlsx → workbook.* 的端到端对话链路。"
+  ],
+  "_source_key": "ag_workbook_toolchain_02_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

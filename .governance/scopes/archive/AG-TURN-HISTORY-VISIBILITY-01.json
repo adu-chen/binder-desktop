@@ -1,0 +1,38 @@
+{
+  "id": "AG-TURN-HISTORY-VISIBILITY-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-05 人类「1、2按顺序，按建议方案推进」授权登记并修复。",
+  "issue_trace": ".governance/issues/AG-TURN-HISTORY-VISIBILITY-01.md",
+  "scope_reason": "修复 fixed_runtime_long_history_survives… 与 verification::development_scenarios… 两条历史可见性红线：ca9c3e7b 起 assistant 历史按契约不再套 DATA-ONLY 围栏，且出站请求剥离 layer 元数据，用例需按角色收集。",
+  "allowed_files": [
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/verification.rs",
+    ".governance/issues/AG-TURN-HISTORY-VISIBILITY-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "cloud/**",
+    "src/**",
+    "src-tauri/src/ent/**",
+    "docs/01_modules/**"
+  ],
+  "constraints": [
+    "只调整测试取数口径，不改历史装配语义与围栏契约"
+  ],
+  "stop_conditions": [],
+  "validation": {
+    "lib_suite": "passed: cargo test --lib 878 passed / 0 failed",
+    "targeted": "passed: fixed_runtime_long_history_survives… + development_scenarios…"
+  },
+  "runtime_report": ".governance/issues/AG-TURN-HISTORY-VISIBILITY-01.md",
+  "unresolved_items": [
+    "仅调整用例取数口径；生产契约（assistant 历史不带围栏）保持不变，未新增规则"
+  ],
+  "_source_key": "ag_turn_history_visibility_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

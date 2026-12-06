@@ -113,7 +113,19 @@
       "scripts/**/*.mjs",
       "scripts/**/*.sh",
       "site/**/*.ts",
-      "site/**/*.mjs"
+      "site/**/*.mjs",
+      "cloud/dev-gateway/**/*.mjs"
+    ],
+    "audit_exemptions": [
+      {
+        "id": "EXEMPTION-GW-DEV-01",
+        "globs": [
+          "cloud/dev-gateway/**"
+        ],
+        "reason": "dev-gateway 为本地开发服务端；其 vitest 套件经 npm run test:gateway 执行，不在 test:inventory 发现根内。显式登记以避免静默漏扫。",
+        "owner": "human",
+        "approved_on": "2026-12-05"
+      }
     ]
   },
   "layer_rules": [
@@ -172,7 +184,8 @@
         "governance.config.json",
         ".governance/**",
         "scripts/**",
-        "docs/00_core/**"
+        "docs/00_core/**",
+        "docs/research/**"
       ],
       "test_globs": [
         "scripts/**/*.test.mjs"
@@ -217,7 +230,8 @@
         "docs/01_modules/SYS/**",
         "src/store/themeStore*",
         "src/components/settings/SettingsModal.tsx",
-        "src/components/settings/SettingsPlaceholders.tsx"
+        "src/components/settings/SettingsPlaceholders.tsx",
+        "src-tauri/capabilities/**"
       ],
       "test_globs": [
         "src/components/shell/ShellComponents.test.tsx",
@@ -359,6 +373,8 @@
         "src/components/ed/assistPlacement*",
         "src/store/modelStore*",
         "src-tauri/src/ag/**",
+        "src-tauri/src/map/**",
+        "src-tauri/resources/**",
         "docs/01_modules/AG/**"
       ],
       "test_globs": [
@@ -533,6 +549,25 @@
       "baseline_frontend_test_files": 0,
       "target_frontend_test_files": 0,
       "requires_rust_on_related": true
+    },
+    {
+      "code": "GW",
+      "risk": "high",
+      "source_globs": [
+        "cloud/dev-gateway/**"
+      ],
+      "test_globs": [
+        "cloud/dev-gateway/*.test.mjs"
+      ],
+      "downstream": [
+        "ENT",
+        "AG",
+        "SYS"
+      ],
+      "baseline_frontend_test_files": 0,
+      "target_frontend_test_files": 0,
+      "requires_rust_on_related": false,
+      "notes": "EXEMPTION-GW-DEV-01：dev-gateway 为 Node 服务端资产，未纳入前端/Rust 测试发现根；测试经 npm run test:gateway 单独执行。"
     },
     {
       "code": "WEB",

@@ -1,0 +1,27 @@
+{
+  "id": "P00",
+  "task_type": "GOVERNANCE_CHANGE",
+  "governance_phase": "DESIGN",
+  "status": "READY",
+  "scope": "仅落实已确认的运行边界、v2 按需上下文契约、M1/M2/M3 计划与验证；不修改生产代码或测试实现，不启用自动重试，不更换文档底座。",
+  "authorization": "用户回复‘确认’，允许上一条回复所列 P00 文件范围扩展；此授权只解除 P00 文档工作的范围/设计准备阻断，不解除父 Scope 的 G5 SC-04。",
+  "implementation_gate": "P01-P08 尚未进入代码 PATCHING；分别完成 Issue Trace、精确文件 Scope 和验证选择后推进。",
+  "validation": [
+    "2026-09-15: governance:generate passed; ADUS generated from the current worktree, no manual index edit.",
+    "test:governance passed: 21/21, 110 assets, 1006 discovered tests, zero unmapped/unowned/focused/skipped tests.",
+    "test:plan passed for the exact 9 P00 documentation/governance files; selected frontend-full, rust-full, governance:audit.",
+    "First sandbox test:related failed: frontend 611/611; Rust lib 401/402, LibreOffice DOC_PREVIEW_WORKER_CRASH signal 6. This run is not pass evidence.",
+    "Identical test:related input rerun with approved normal-system permissions passed: frontend full; Rust lib 402/402, core_chain 5/5, sm_broadcast 4/4; governance:audit passed.",
+    "Semantic review preserves v1 interpretation, LogicalState source, Gate and grant ownership, identity-bound continuation and separate effect evidence. v2 implementation remains an explicit gap.",
+    "No real provider/UI or new M1/M2/M3 cards executed in P00; all new cards remain DESIGNED. Parent G5 remains BLOCKED."
+  ],
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.4",
+  "unresolved_items": [
+    "P01-P24 are planned, not implemented; production v2 and development verification entry do not exist yet.",
+    "Existing audit reports 23 TERM_ORPHAN warnings; no new TERM or code annotations were added in P00.",
+    "P01/P02 require their own Issue Trace and exact source/test file scope before code patching; original G5 SC-04 is not cleared by design delivery."
+  ],
+  "_source_key": "previous_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

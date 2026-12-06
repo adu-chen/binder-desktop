@@ -1,0 +1,48 @@
+{
+  "id": "WP-HTML-UDE-OFFICE-04",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-12-02 人类回复「继续推进下一步」授权启动 WP-HTML-4。",
+  "issue_trace": ".governance/issues/WP-HTML-UDE-OFFICE-04.md",
+  "scope_reason": "落地 WP-HTML-4（可选单文件主题包、离线微组件预设库、自由骨架生成器与安全隔离演播模式 Present Mode）。",
+  "allowed_files": [
+    ".governance/active_scope.json",
+    ".governance/issues/WP-HTML-UDE-OFFICE-04.md",
+    "src/htmlUde/**",
+    "src/components/ed/HtmlFileEditor.tsx",
+    "src/styles.css",
+    "src/services/edRuntime.test.ts",
+    "src/components/ed/EditorCore.test.tsx",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src/docxEngine/**",
+    "src/docxUde/**"
+  ],
+  "validation": {
+    "tsc_no_emit": "passed (0 errors repo-wide)",
+    "prv_and_ed_runtime_tests": "passed (77/77: prvRuntime 10/10 + edRuntime 67/67)",
+    "editor_core_html_tests": "passed (12/12: all existing HTML tests + WP-HTML-1 + WP-HTML-2 + WP-HTML-4)",
+    "rust_html_ude_and_prv_tests": "passed (html_ude_tools 1/1 + prv:: 8/8, sm_broadcast.rs exhaustive match updated)",
+    "test_plan": "passed (officePresets.ts -> ED, 0 unmapped executable sources in scope)",
+    "governance_generate": "passed (662 @GOV blocks, 175 test assets, 1778 tests indexed)",
+    "governance_audit_scope": "0 @GOV/TERM/BOUNDARY_ABSTRACT findings on WP-HTML-1/2/3/4 files",
+    "real_window": "not verified (no WKWebView live observation in this session)"
+  },
+  "stop_conditions": [
+    "SC-04: out-of-scope parallel DOCX session edits (src/services/edUdeBridge.ts:214, src-tauri/src/lib.rs:621-639) and pre-existing repo-wide governance:audit debt"
+  ],
+  "unresolved_items": [
+    "WKWebView real-window observation for Present Mode overlay, theme hot-switch, and micro-component insertion not performed in this session."
+  ],
+  "_source_key": "html_ude_office_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

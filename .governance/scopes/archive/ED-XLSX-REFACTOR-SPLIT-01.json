@@ -1,0 +1,79 @@
+{
+  "id": "ED-XLSX-REFACTOR-SPLIT-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "RESOLVED",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类直接下达《表格模块第四阶段（纯重构）》任务指令。",
+  "issue_trace": ".governance/issues/ED-XLSX-REFACTOR-SPLIT-01.md",
+  "scope_reason": "只做前端交互安全网、旧 xlsxEngine 死路径清理与 SheetEditor Hook 拆分；零业务逻辑修改，src-tauri 只读。",
+  "allowed_files": [
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/ed/sheet/hooks/**",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    "src/components/ed/sheet/**",
+    "src/services/edService.ts",
+    "src/services/edRuntime.test.ts",
+    "src/services/xlsxService.ts",
+    "src/xlsxEngine/index.ts",
+    "src/components/ed/EditorControls.test.tsx",
+    ".governance/issues/ED-XLSX-REFACTOR-SPLIT-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "src-tauri/**",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/research/**"
+  ],
+  "constraints": [
+    "步骤一 6 组交互测试必须先全绿，之后才允许修改 SheetEditor.tsx。",
+    "零业务逻辑修改：不得新增功能、不得改变对外 Props、IPC 参数或用户可见行为；仅允许补 Home/End/PageUp/PageDown/Ctrl+Home 导航键。",
+    "每个 Hook 拆出后立即重跑交互测试。",
+    "严禁修改 src-tauri/**。"
+  ],
+  "stop_conditions": [
+    "SC-04: reaching <=1500 lines requires extracting the render tree and additional state hooks, which is outside the four-hook scope and not covered by the current 6-path safety net."
+  ],
+  "validation": {
+    "interaction_safety_net": "passed: 7/7 (6 groups + Home/End/PageUp/PageDown/Ctrl+Home)",
+    "frontend_required_suite": "passed: sheetCore 7 + edRuntime 68 + interaction 7 = 82/82",
+    "typescript": "passed (0 errors)",
+    "bxlsx_component": "passed: ED-BXLSX-FOUNDATION-01 1/1",
+    "governance_generate": "passed (702 @GOV blocks, 1968 tests, 192 assets)",
+    "governance_audit": "failed (exit 1) but zero findings involve new hooks/tests/xlsxEngine; remaining findings are pre-existing",
+    "legacy_engine_removal": "completed: edService fallback removed, xlsxEngine reduced to v2SessionStore/types, edRuntime rewritten",
+    "line_target": "not met: SheetEditor 4428 -> 3735 (target <=1500)"
+  },
+  "runtime_report": ".governance/issues/ED-XLSX-REFACTOR-SPLIT-01.md",
+  "changed_files": [
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    "src/components/ed/sheet/hooks/useSheetClipboard.ts",
+    "src/components/ed/sheet/hooks/useSheetKeyboard.ts",
+    "src/components/ed/sheet/hooks/useSheetDataActions.ts",
+    "src/components/ed/sheet/hooks/useSheetViewport.ts",
+    "src/components/ed/SheetEditor.tsx",
+    "src/services/edService.ts",
+    "src/services/edRuntime.test.ts",
+    "src/components/ed/EditorControls.test.tsx",
+    "src/xlsxEngine/index.ts",
+    ".governance/issues/ED-XLSX-REFACTOR-SPLIT-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "unresolved_items": [
+    "SheetEditor.tsx is 3735 lines, not <=1500. ~1430 lines are the JSX render tree referencing 298 identifiers; extracting it requires a typed ViewModel + additional session/editing/structure hooks, beyond the four-hook scope.",
+    "Interaction tests mock the IPC boundary; no real WKWebView manual verification.",
+    "Only 6 interaction paths are protected; save-conflict, print, charts, DV/CF and structural edits remain without interaction regression coverage.",
+    "Hook extraction is behavior-preserving relocation; the only behavior addition is Home/End/PageUp/PageDown/Ctrl+Home navigation."
+  ],
+  "resolution": "2026-12-05 人类按“安全网 + 核心 Hook 拆分 + 旧引擎移除”验收放行（Partial Scope Accepted）；停止行数指标拆分。",
+  "_source_key": "ed_xlsx_refactor_split_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

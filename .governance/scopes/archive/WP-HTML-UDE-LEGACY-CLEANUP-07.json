@@ -1,0 +1,50 @@
+{
+  "id": "WP-HTML-UDE-LEGACY-CLEANUP-07",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-12-03 人类回复「清理」批准彻底移除旧 TipTap HTML 寄生兼容层与死 CSS。",
+  "issue_trace": ".governance/issues/WP-HTML-UDE-LEGACY-CLEANUP-07.md",
+  "scope_reason": "彻底清理 HtmlFileEditor.tsx、htmlSourceCodec.ts、Editor/EditorToolbar 历史 html_file 分支及无引用 .ed-html-* CSS，并将旧测试迁移至 HtmlCanvasEditor / HTML-UDE。",
+  "allowed_files": [
+    ".governance/active_scope.json",
+    ".governance/issues/WP-HTML-UDE-LEGACY-CLEANUP-07.md",
+    "src/components/ed/HtmlFileEditor.tsx",
+    "src/components/ed/htmlSourceCodec.ts",
+    "src/components/ed/HtmlCanvasEditor.tsx",
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/EditorToolbar.tsx",
+    "src/styles.css",
+    "src/components/ed/EditorCore.test.tsx",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src/docxEngine/**",
+    "src/docxUde/**"
+  ],
+  "validation": {
+    "legacy_grep_scan": "0 matches across src/ for HtmlFileEditor/htmlSourceCodec/HtmlFilePreviewNode/HtmlPreviewSettings/htmlSourceMode/htmlPreview/dead .ed-html-* CSS",
+    "tsc_no_emit": "passed (0 errors repo-wide)",
+    "editor_core_html_tests": "passed (12/12 after migrating 5 legacy tests to HTML-UDE/HtmlCanvasEditor)",
+    "prv_and_ed_runtime_tests": "passed (77/77)",
+    "test_plan": "passed (0 unmapped executable sources)",
+    "governance_generate": "passed (676 @GOV blocks, 176 test assets, 1788 tests indexed)",
+    "real_window": "not verified (no WKWebView live observation in this session)"
+  },
+  "stop_conditions": [
+    "SC-04: pre-existing repo-wide governance:audit debt outside WP-HTML-UDE-LEGACY-CLEANUP-07 scope"
+  ],
+  "unresolved_items": [
+    "3 out-of-scope non-HTML tests in EditorCore.test.tsx (math paste, scroll restore dirty state, markdown source dirty state) failed during full-file run; left untouched per scope discipline.",
+    "Real Tauri WKWebView desktop observation not performed in this session."
+  ],
+  "_source_key": "html_ude_legacy_cleanup_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

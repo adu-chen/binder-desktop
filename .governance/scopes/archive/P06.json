@@ -1,0 +1,34 @@
+{
+  "id": "P06",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "authorization": "2026-09-22 人类明确确认 DecisionBar.tsx 扩展，其他文件沿用原已确认范围；父 G5 不解除。",
+  "scope": "DecisionRequest 身份绑定清理、连续裁决、重复提交与迟到回执隔离；不改专业执行或 DOCX 引擎。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.17",
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.18",
+  "changed_files": [
+    ".governance/active_scope.json",
+    "src/components/ag/DecisionBar.tsx",
+    "src/store/agStore.ts",
+    "src/services/agService.ts",
+    "src/components/ag/AgentUI.test.tsx",
+    "src/services/agRuntime.test.ts",
+    "scripts/test_governance.test.mjs",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "validation": [
+    "Exact 11-file test:plan/test:related passed (exit 0): frontend 624/624, TypeScript, Rust unit 429/429, core_chain 5/5, sm_broadcast 4/4, doc-tests and governance:audit passed. Final targeted AgentUI 39/39, agRuntime 75/75 and governance 21/21 passed. Generated index: 335 GOV blocks, 110 test assets, 1046 tests. Component/service tests control external boundaries, not the tested decision/store logic. Only P06 current-process decision isolation work package READY; no real provider/WKWebView system validation."
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "真实 provider/WKWebView、V-M1-05 全卡与父 G5 未验；P07 预览 ack 链待验。不承诺跨重启恢复、RPC 不确定结果自动重试或后端持久幂等恢复。",
+    "TimelinePanel 恢复入口 await 后未携带原会话身份，入站前切会话可能错误归属；属于上游 WS 入口，待独立 Scope，本次未修改。"
+  ],
+  "_source_key": "completed_p06_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

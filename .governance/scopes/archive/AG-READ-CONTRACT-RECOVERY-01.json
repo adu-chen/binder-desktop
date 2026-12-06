@@ -1,0 +1,52 @@
+{
+  "id": "AG-READ-CONTRACT-RECOVERY-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-10-22 用户明确授权系统审计并解决能力内、权限内工具调用及交互中断，不限定阶段性修复；保留父任务 BLOCKED 与全部既有改动。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.60",
+  "allowed_files": [
+    "src-tauri/src/ag/tool_exec.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/verification.rs",
+    "src-tauri/src/ipc/mod.rs",
+    "src/components/ag/AgentVerificationPanel.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "scripts/test_governance.test.mjs",
+    ".governance/active_scope.json",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "frontend_validation_extension": {
+    "files": [
+      "src/components/ag/AgentVerificationPanel.tsx",
+      "src/components/ag/AgentUI.test.tsx",
+      "scripts/test_governance.test.mjs"
+    ],
+    "basis": "用户本轮终极目标和既有自行前端窗口验证授权；已确认运行中 Binder 已重编译且 Accessibility 可用。仅把8个本轮生产核心场景接入现有隔离下拉框/批量入口，不新增调试平台或操作用户文档。新增1个AG入口测试使已有inventory精确断言154→155，必须同步而不取消断言，不改测试治理规则或选择器。"
+  },
+  "constraints": [
+    "不改用户数据库/文档、编辑器或 DOCX 引擎；不放宽授权/版本校验/结果安全限制。",
+    "不以自动重放写操作恢复；所有恢复受原模型/Gate/工具预算、取消与期限控制。",
+    "诊断只记录固定分类及布尔值，不记录工具原始参数、Prompt、正文或凭据。"
+  ],
+  "validation": [
+    "精确15文件 test:plan/test:related 均通过且未缩减命令：前端652/652、tsc、Rust466/466、core_chain5/5、sm_broadcast4/4、doc-tests、governance:audit。另 test:governance21/21、build、Rust格式、diff空白检查通过。",
+    "真实Binder新编译窗口由AI经Accessibility运行隔离批量入口，25/25终态匹配；逐项从实际窗口的回执核对新增8场景的错误码、执行状态、调用计数、native工具冻结/恢复及证据保留，8/8符合要求。不是实际专业编辑或真实Gate验收。",
+    "用户独立授权最多8个真实DeepSeek合成请求；收紧最终工具清单前7/8合约匹配，1/8在final-only请求中选择edit_blocked，不伪记全通过；该响应形状已通过生产核心回放，最终收尾native清单为空且不执行。"
+  ],
+  "unresolved_items": [
+    "旧日志未保存具体offset数字，不能回溯模型为何选择该参数，不能宣称所有历史样本已完整复现。",
+    "8次真实Provider探针不是最终完整AgentTurn成功率统计；最终清单收紧后未新增真实请求抽样，不保证模型/网络永不失败。",
+    "父G5及实际专业编辑、接受/保存验收不提升；本包只签收已证实读取中断链的修复及自动/真实窗口隔离验证。"
+  ],
+  "_source_key": "read_contract_recovery_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

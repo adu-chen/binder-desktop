@@ -1,0 +1,82 @@
+{
+  "id": "ED-XLSX-NEXTGEN-FORMULA-PAGESETUP-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "RESOLVED",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类直接下达《表格模块第五阶段（波次一）》任务指令。",
+  "issue_trace": ".governance/issues/ED-XLSX-NEXTGEN-FORMULA-PAGESETUP-01.md",
+  "scope_reason": "只做工作簿级跨表公式依赖/重算与页面设置原生 OOXML 读写；不跨非表格模块。",
+  "allowed_files": [
+    "src-tauri/src/doc/xlsx_formula.rs",
+    "src-tauri/src/ed/xlsx_session.rs",
+    "src-tauri/src/doc/xlsx_styles.rs",
+    "src-tauri/src/doc/native_xlsx.rs",
+    "src-tauri/src/doc/xlsx_validator.rs",
+    "src-tauri/src/ed/routes.rs",
+    "src-tauri/src/lib.rs",
+    "src/sheet/model/TileCache.ts",
+    "src/components/ed/SheetEditor.tsx",
+    "src/services/xlsxService.ts",
+    ".governance/issues/ED-XLSX-NEXTGEN-FORMULA-PAGESETUP-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/research/**",
+    "src-tauri/src/doc/pptx_session.rs",
+    "src-tauri/src/doc/native_docx/**",
+    "cloud/**"
+  ],
+  "constraints": [
+    "跨表依赖图必须覆盖 Sheet2!A1、'带空格表名'!B2:D10，并按 workbook.xml 映射稳定 sheet_id。",
+    "循环引用必须显式错误态并阻断递归，绝不死循环。",
+    "跨表重算结果须进入 affectedCells 与 dirty_formula_coords。",
+    "页面设置写回必须增量补丁，保持 ECMA-376 子元素顺序与既有 tabColor/headerFooter/未知属性。",
+    "页面设置变更必须推进 revision 进入脏态。"
+  ],
+  "stop_conditions": [],
+  "validation": {
+    "rust_xlsx": "passed: cargo test --lib xlsx -> 40/40",
+    "cross_sheet_chain": "passed: Sheet1->Sheet2->Sheet3 chain, undo/redo, stale <v> stripped",
+    "cross_sheet_cycle": "passed: both cycle nodes #REF!, no hang",
+    "page_setup_roundtrip": "passed: orientation/paper/margins/fit/print area persist; tabColor + headerFooter preserved",
+    "rename_delete_refs": "passed: rename rewrites to new sheet name; delete rewrites to #REF! and persists",
+    "typescript": "passed (0 errors)",
+    "frontend_required_suite": "passed: 75/75",
+    "interaction_suite": "passed: 8/8",
+    "governance_generate": "passed (709 @GOV blocks, 1975 tests)",
+    "governance_audit": "failed (exit 1) but zero findings involve changed files; remaining findings are pre-existing"
+  },
+  "runtime_report": ".governance/issues/ED-XLSX-NEXTGEN-FORMULA-PAGESETUP-01.md",
+  "changed_files": [
+    "src-tauri/src/doc/xlsx_formula.rs",
+    "src-tauri/src/doc/xlsx_styles.rs",
+    "src-tauri/src/doc/native_xlsx.rs",
+    "src-tauri/src/ed/xlsx_session.rs",
+    "src/sheet/model/TileCache.ts",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/ed/sheet/hooks/useSheetDataActions.ts",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    ".governance/issues/ED-XLSX-NEXTGEN-FORMULA-PAGESETUP-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "unresolved_items": [
+    "Workbook recalc loads all sheets and evaluates all formulas in multiple passes; above 200k cells it falls back to the single-sheet fast path, so cross-sheet linkage may be incomplete for very large workbooks.",
+    "Rename/delete formula rewrites are a second undoable transaction that leaves the session dirty; if the rewrite commit is rejected (protected sheet / merge non-anchor), old refs remain.",
+    "Print area supports a single rectangular range only; multi-area print areas are not modeled.",
+    "`#REF!` detection is a formula-text substring check; string literals containing `#REF!` can be misclassified.",
+    "Cross-sheet frontend updates apply to already-created models; unloaded sheets re-read from the authoritative session on switch."
+  ],
+  "resolution": "2026-12-05 人类验收放行；转入波次二 ED-XLSX-NEXTGEN-CHART-PIVOT-01。",
+  "_source_key": "ed_xlsx_nextgen_formula_pagesetup_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

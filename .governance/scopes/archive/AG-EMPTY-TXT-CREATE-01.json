@@ -1,0 +1,37 @@
+{
+  "id": "AG-EMPTY-TXT-CREATE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "authorization": "2026-10-26 用户确认将 AG 功能需求加入已确认 Scope，并再次确认仅扩展 WS 确认卡路由文案；修复明确要求的零字节 TXT 创建，父 G5 保持 BLOCKED。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.73",
+  "allowed_files": [
+    "docs/01_modules/AG/A-AG-M-D-01_代理功能需求描述.md",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/prompts.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/workspace/routes.rs",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "只允许显式空 TXT 走既有 WorkspaceOperationPlan→DecisionRequest→WS 重验创建；非空文档及空正文 HTML 保留 CreateDocumentBundle。",
+    "不改用户文件或数据库、不请求真实模型、不自动确认、接受、保存或重放旧操作。",
+    "保留全部既有未提交改动；自动化与真实窗口验证分开报告。"
+  ],
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.73",
+  "validation": {
+    "automated": "实际50文件test:plan/test:related通过：前端673/673、TypeScript、Rust库509/509、core_chain5/5、sm_broadcast4/4、governance:audit；test:governance、生产build、Rust格式与diff检查通过。",
+    "contract": "固定HTTP传输配真实AG核心生成唯一确认卡且确认前无文件；真实WS路由与原执行器确认后创建零字节TXT、无CreateDocumentBundle，取消确认后仍无文件；非空与错误标记路径保持验证。",
+    "system": "未做真实模型或用户窗口创建/确认验证；父G5继续BLOCKED。"
+  },
+  "unresolved_items": [
+    "真实Binder窗口与Provider自主选择createEmpty参数尚未验证；需在更新应用后核对确认卡及零字节磁盘结果。"
+  ],
+  "_source_key": "empty_txt_creation_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

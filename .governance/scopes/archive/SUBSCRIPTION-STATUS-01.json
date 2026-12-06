@@ -1,0 +1,74 @@
+{
+  "id": "SUBSCRIPTION-STATUS-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类《S1b：订阅状态端点与客户端命令》指令",
+  "issue_trace": ".governance/issues/SUBSCRIPTION-STATUS-01.md",
+  "scope_reason": "S1b：dev-gateway 只读 /subscription/status + 客户端 ent.subscription_status；仅展示不缓存不参与门禁。",
+  "allowed_files": [
+    "cloud/dev-gateway/server.mjs",
+    "cloud/dev-gateway/subscription.mjs",
+    "cloud/dev-gateway/usage.mjs",
+    "cloud/dev-gateway/vitest.config.mjs",
+    "cloud/dev-gateway/subscription.test.mjs",
+    "src-tauri/src/ent/commands.rs",
+    "src-tauri/src/lib.rs",
+    "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md",
+    "docs/01_modules/ENT/A-ENT-I-P-01_订阅门控接口协议.md",
+    ".governance/issues/SUBSCRIPTION-STATUS-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    ".governance/test-governance.json",
+    "src/**",
+    "src-tauri/src/ag/**",
+    "cloud/dev-gateway/admin_*"
+  ],
+  "constraints": [
+    "端点只读；401 对缺失/无效令牌；不写库、不返回令牌。",
+    "客户端白名单投影，不缓存、不参与门禁放行。",
+    "401 清 TokenVault 转未认证，不自动重试。"
+  ],
+  "runtime_report": ".governance/issues/SUBSCRIPTION-STATUS-01.md",
+  "validation": {
+    "gateway_tests": "passed: 44/44 (subscription 4 + providers 40)",
+    "ent_tests": "passed: 46/46",
+    "acct_tests": "passed: 5/5",
+    "cargo_check": "passed",
+    "governance_generate": "passed (750 @GOV, 139 rules, 264 mappings, 203 assets, 2016 cases)",
+    "governance_audit": "passed (0 findings, 0 failed checks)",
+    "frontend": "not touched",
+    "full_suite": "not run"
+  },
+  "changed_files": [
+    "cloud/dev-gateway/subscription.mjs",
+    "cloud/dev-gateway/usage.mjs",
+    "cloud/dev-gateway/server.mjs",
+    "cloud/dev-gateway/subscription.test.mjs",
+    "cloud/dev-gateway/vitest.config.mjs",
+    "src-tauri/src/ent/commands.rs",
+    "src-tauri/src/lib.rs",
+    "docs/01_modules/ENT/A-ENT-I-P-01_订阅门控接口协议.md",
+    "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md",
+    ".governance/issues/SUBSCRIPTION-STATUS-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "unresolved_items": [
+    "Prod gateway /subscription/status contract not implemented (out of dev scope).",
+    "Frontend subscription UI + acctStore left for S2.",
+    "?token= query token must be redacted in prod access logs.",
+    "Full regression not run."
+  ],
+  "_source_key": "subscription_status_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "DOCX-UPGRADE-W4A-COMMAND-BUS-AND-PASTE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "VALIDATION",
+  "confirmation": "YES",
+  "authorization": "2026-11-25 人类回复「确认」解锁 Wave 4a Scope Lock。",
+  "issue_trace": ".governance/issues/DOCX-UPGRADE-W4A-COMMAND-BUS-AND-PASTE-01.md",
+  "_source_key": "docx_upgrade_w4a_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

@@ -1,0 +1,109 @@
+{
+  "id": "AG-CLOSURE-REPAIR-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "title": "Agent 闭合审计修复",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "scope_reason": "回退 WP1/WP2/WP8 修复真实旧库迁移、模型控制协议及错误恢复；G5 保持待验。；以实际定位到的 MessageList/AgentUI 消费者落实错误恢复修复。；新增回归改变动态测试计数，纳入既有治理自测断言。",
+  "objectives": [
+    "R1: 真实旧库、v19已升级库、冲突与重启迁移",
+    "R2: 模型语义传输与工具循环可靠性",
+    "R3: 启动失败诊断、持久化与恢复",
+    "R4: 完整关联回归、真实验证与状态回填"
+  ],
+  "allowed_files": [
+    "src/components/ag/AgentPanel.tsx",
+    "src/components/ag/AgentVerificationPanel.tsx",
+    "src-tauri/src/ag/verification.rs",
+    "src-tauri/src/ag/mod.rs",
+    "src-tauri/src/ag/task.rs",
+    "src-tauri/src/ag/turn_control.rs",
+    "src/components/ag/DecisionBar.tsx",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/turn_reference.rs",
+    "src-tauri/src/ag/context.rs",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/types/mod.rs",
+    "src-tauri/src/ag/blocks.rs",
+    "src-tauri/src/ag/tool_exec.rs",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/ag/edit_runtime.rs",
+    "src-tauri/src/doc/image_media.rs",
+    "src-tauri/src/ent/gateway.rs",
+    "cloud/dev-gateway/server.mjs",
+    "cloud/dev-gateway/providers.mjs",
+    "cloud/dev-gateway/providers.test.mjs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ipc/mod.rs",
+    "src-tauri/src/ag/history.rs",
+    ".governance/active_scope.json",
+    "src-tauri/src/db/mod.rs",
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn.rs",
+    "src-tauri/src/ag/tool.rs",
+    "src-tauri/src/ag/prompts.rs",
+    "src/services/agService.ts",
+    "src/services/agRuntime.test.ts",
+    "src/store/agStore.ts",
+    "src/components/ag/MessageFlow.tsx",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "src/components/ag/MessageList.tsx",
+    "src/components/ag/ToolCallCard.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "scripts/test_governance.test.mjs",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md",
+    "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md",
+    "docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "cloud/dev-gateway/.env"
+  ],
+  "constraints": [
+    "生产修复保持当前授权、裁决、保存语义；P00 经人类确认可修订按需上下文准入及配套设计/状态机，不新增产品能力或隐式授权；新契约不得伪称现有实现已通过",
+    "P00/P01 历史交付保持；2026-09-18 人类明确回复确认，将 ent/gateway.rs 纳入 P02 固定模型传输与生产解析验证范围；ADUS 只能由 governance:generate 更新；其他未提交改动保持原状",
+    "按实际 changed_files 执行 test:plan/test:related；沿用已有测试资产",
+    "不直接修改用户数据库，使用隔离夹具",
+    "区分自动化、真实 provider 与真实 UI 证据"
+  ],
+  "phase_gate": {
+    "status": "passed",
+    "evidence": "G1/G2/G3已确认；用户授权回退缺陷修复。M-T-02 §9允许实现期选择模型语义传输格式。"
+  },
+  "validation_results": {
+    "test_plan": "passed: exact 12 changed files; selected frontend full, TypeScript, Rust full, governance audit",
+    "test_related_sandbox": "failed only at LibreOffice child process signal 6 after frontend 611/611 and Rust 401/402; classified environment-specific, not used as pass evidence",
+    "test_related_non_sandbox": "passed with identical input: frontend 611/611; TypeScript passed; Rust lib 402/402, core_chain 5/5, sm_broadcast 4/4; governance audit passed",
+    "test_governance": "passed: 21/21; 1006 discovered tests; 0 unmapped sources, unowned tests, focused/skipped tests, or warnings",
+    "semantic_audit": "passed for DATA-MIGRATE, model response-level IntentResult transport, per-call CapabilityGrant validation, and draft failure projection; no authorization or terminal-state broadening",
+    "real_provider": "passed: deepseek-chat and deepseek-reasoner each completed synthetic greeting/read_doc/ToolResult/final with current 1470-char protocol; additional greeting sample 5/5 each; one initial reasoner envelope miss was observed before subsequent passes",
+    "real_tauri_runtime": "partial: live process started after repaired source; workspace DB is schema v20 with 1072 current events, 0 legacy rows, 0 unresolved identities and 0 duplicate event_id or turn+seq; current workspace/history/DiffCard/composer rendered in WKWebView screenshot",
+    "real_tauri_ui": "partial: macOS Accessibility UI control succeeded. A greeting on the long-open PPT failed before turn creation with AG_ACTIVE_SESSION_LOADING; the same synthetic greeting on empty.txt completed in about 7 seconds with intent=answer, route summary=direct greeting response, correct visible answer, 117 ordered events and one done terminal. The UI also appended a ProjectReport with 8 session-metadata uncertainties, creating substantial greeting noise. DiffCard adjudication, wait/restart and isolation remain unexecuted."
+  },
+  "stop_conditions": [
+    "SC-04: 真实 UI 最小问候已部分通过，但长时间打开的 PPT 仍因 AG_ACTIVE_SESSION_LOADING 在建回合前失败，且普通问候强制附带 8 项 session_metadata 不确定性报告；DiffCard、等待/重启和隔离场景未执行，整体 G5 不得提升。"
+  ],
+  "unresolved_items": [
+    "G5存在实际runtime缺陷，不能仅归因于Computer Use。",
+    "真实 Tauri/WKWebView 的 empty.txt 问候已验证；PPT active session 初始化失败仍需定位，读取、编辑、多卡裁决、错误恢复和重启场景尚未验证。",
+    "ProjectReport 按当前设计在纯问候后仍展示所有打开会话的 session_metadata 不确定性，技术上可追溯但交互噪声显著；是否调整展示属于设计收敛点，不在本次交互测试中直接修改。"
+  ],
+  "recovery": [
+    "DeepSeek 当前协议 smoke 与 empty.txt 真实 UI 问候已完成。下一步先定位 PPT active session 长期 loading，并在可确认外发上下文的隔离场景中执行错误重试、读取、编辑、DiffCard、等待/重启和多 session/workspace 验证；不得对不确定绑定目标的历史重试按钮盲点。"
+  ],
+  "_source_key": "ag_closure_repair_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

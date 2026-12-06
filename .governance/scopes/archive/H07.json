@@ -1,0 +1,39 @@
+{
+  "id": "H07",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "VALIDATING",
+  "authorization": "2026-10-01 人类在收到 H07 精确验证范围后回复‘按照建议进入下一步’；仅授权该隔离自动化切片，不解除父 G5 或 M1 系统验证阻断。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.37",
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.38",
+  "allowed_files": [
+    "src-tauri/src/ag/verification.rs",
+    "src/components/ag/AgentVerificationPanel.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "src/services/agRuntime.test.ts",
+    "src/services/referencePayload.test.ts",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    ".governance/active_scope.json"
+  ],
+  "changed_files": [
+    "src-tauri/src/ag/verification.rs",
+    "src/components/ag/AgentVerificationPanel.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "src/services/agRuntime.test.ts",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    ".governance/active_scope.json"
+  ],
+  "validation": [
+    "定向前端服务/组件 125/125 与真实核心隔离场景 1/1 通过。",
+    "精确七文件 test:plan 选择前端全量、TypeScript、Rust 全量和治理审计；test:related exit 0：前端 635/635、Rust 单元 437/437、core_chain 5/5、sm_broadcast 4/4、doc-tests、TypeScript、治理审计通过。",
+    "test:governance 21/21；npm run build 通过，生产 dist 无 H07 固定场景字符串。"
+  ],
+  "unresolved_items": [
+    "H07 实际 MemoryPanel 点击、真实会话标签/等待状态及重启恢复未执行；固定模型与隔离临时数据库不证明真实模型理解或完整 M1。桌面控制工具因外部沙箱 TIOCSTI 错误不可用。"
+  ],
+  "_source_key": "h07_session_memory_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

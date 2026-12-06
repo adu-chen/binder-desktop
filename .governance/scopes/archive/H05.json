@@ -1,0 +1,36 @@
+{
+  "id": "H05",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "VALIDATING",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-10-01 人类在看到 H05 精确文件范围后明确回复确认；不解除父 G5 或完整 M1 阻断。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.35",
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.36",
+  "allowed_files": [
+    "src-tauri/src/ag/verification.rs",
+    "src/components/ag/AgentVerificationPanel.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "src/services/agService.ts",
+    "src/services/agRuntime.test.ts",
+    "src-tauri/src/ag/task.rs",
+    "src-tauri/src/ag/turn_control.rs",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    ".governance/active_scope.json",
+    "scripts/test_governance.test.mjs",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "validation": [
+    "定向前端服务/组件 125/125 与新增 Rust 隔离检查点 1/1 通过。",
+    "精确 11 文件 test:plan 选出前端全量、TypeScript、Rust 全量与治理审计；获准权限下 test:related exit 0：前端 635/635、Rust 单元 437/437、core_chain 5/5、sm_broadcast 4/4、doc-tests、TypeScript、治理审计通过；test:governance 21/21，ADUS 337 @GOV 块、111 资产、1065 用例。",
+    "首次受限测试因 9 项本地端口权限与 1 项 LibreOffice signal 6 失败；首次获准复验因两项隔离测试并行争用生产单实例租约失败；测试序列化后原样完整复验通过。两次失败不计通过。",
+    "人类开发版 preview-guard 回执：非 Agent 回合/非编辑器验收，Gate/模型 0/0，六项检查点守卫字段 true；AI 独立重跑前端预览定向 7/7、Rust preview 名称筛选 8/8（直接相关 3 项）通过。真实编辑器 H05 系统验收仍未执行。"
+  ],
+  "unresolved_items": [
+    "真实编辑器与可控迟到 RPC 的开发版 H05 系统验收未执行；跨重启效果未知查询与恢复未实现。"
+  ],
+  "_source_key": "h05_preview_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

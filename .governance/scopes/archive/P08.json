@@ -1,0 +1,36 @@
+{
+  "id": "P08",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "VALIDATING",
+  "slice": "P08 DecisionRequest 核心继续隔离入口；预算与首批七场景已分别收束，不是全部 P08 闭合",
+  "slice_status": "READY",
+  "authorization": "2026-09-25 人类确认 P08 开发隔离入口；2026-09-29 人类明确收束预算切片并要求继续下一步；发现第二裁决被拒后，人类明确确认将 task.rs 与 turn_tool_loop.rs 纳入本切片生产修复范围；人类提供两次 P08-F 运行证据并确认分项记录、进入下一开发阶段。",
+  "scope": "固定手动裁决请求验证同 AgentTurn 的 A→B 真实核心等待、裁决与恢复；按人类确认仅在 task.rs/turn_tool_loop.rs 修复等待解除后真实活动与第二次裁决门禁不一致。不改变确认即等待的语义、权限、预算、编辑器或 DOCX。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.27",
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.29-§14.30",
+  "changed_files": [
+    ".governance/active_scope.json",
+    "src/components/ag/AgentVerificationPanel.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "src-tauri/src/ag/verification.rs",
+    "src-tauri/src/ag/task.rs",
+    "scripts/test_governance.test.mjs",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "validation": [
+    "2026-09-29 user-run P08-E budget verification observed initial 89877>19904 at Gate/model 0/0 and tool-result 126240>19904 after one real workspace_glob at Gate/model 1/1; human explicitly closed this budget slice, but budget-error then pure-chat UI isolation remains unobserved.",
+    "2026-09-29 P08-F initial Rust real-core scenario failed: A was proposed/confirmed but B had no pending DecisionRequest. Human confirmed production scope extension. New focused guard test first exposed a second UNIQUE constraint failure in old requestId generation; both failures were repaired in task.rs, without changing turn_tool_loop.rs or weakening assertions.",
+    "2026-09-29 final exact 9-file test:plan/test:related exit 0: frontend 632/632, TypeScript, Rust unit 433/433, core_chain 5/5, sm_broadcast 4/4, doc-tests and governance:audit. Fixed HTTP A→B scenario passed with real AgentTurn core; first sandboxed attempt failed only on local loopback permission, approved-permission rerun passed. test:governance 21/21, npm run build, rustfmt check passed; production dist excludes development fixture strings. Generated ADUS counts 337 GOV blocks, 111 test assets, 1058 test cases. This was an automatic-test snapshot before manual P08-F; it is not complete P08/M1/G5 evidence.",
+    "2026-09-29 user-run P08-F twice: each safe event stream has A proposed/resolved(confirm), B proposed/resolved(confirm), and one done in one AgentTurn; distinct requestIds belong to the same TaskRun. First run separately reports Gate/model 3/3 and initial/decision_resume/decision_resume budget estimates 5881/6473/7044 below 19904. Second run supplies safe events only. Core continuation slice manual observation passed; decisionTrace UI display, H04 and full P08/M1/G5 remain unverified."
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "P08-F core manual path passed, but development panel decisionTrace display remains unobserved; H04 real DecisionBar placement/click and complete P08/M1/G5 remain unclosed. Budget-error then pure-chat UI isolation was not observed; real provider/network root cause for other failures remains unknown."
+  ],
+  "_source_key": "ongoing_p08_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

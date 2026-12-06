@@ -1,0 +1,76 @@
+{
+  "id": "FORMAT-MAINLINE-CLOSE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类《格式主线收尾》任务指令",
+  "issue_trace": ".governance/issues/FORMAT-MAINLINE-CLOSE-01.md",
+  "scope_reason": "导出目标统一查 FORMAT_SPECS、PlainText 按扩展名懒加载语法高亮、移除 tableData.isTableFile 薄别名。",
+  "allowed_files": [
+    "src/components/ed/exportTargets.ts",
+    "src/components/prv/PrvToolbar.tsx",
+    "src/components/prv/PrvToolbar.test.tsx",
+    "src/components/ed/PlainTextEditor.tsx",
+    "src/components/ed/EditorCore.test.tsx",
+    "src/components/ed/EditorControls.test.tsx",
+    "src/services/tableData.ts",
+    "src/services/prvRuntime.test.ts",
+    "src/services/systemRuntime.test.ts",
+    "package.json",
+    "package-lock.json",
+    "scripts/test_governance.test.mjs",
+    "docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md",
+    ".governance/issues/FORMAT-MAINLINE-CLOSE-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    ".governance/test-governance.json",
+    "src-tauri/**"
+  ],
+  "constraints": [
+    "导出目标唯一来源 FORMAT_SPECS；菜单顺序不变。",
+    "语言包仅高亮，不引入补全/lint/格式化。",
+    "移除 isTableFile 后不得有生产消费者。"
+  ],
+  "runtime_report": ".governance/issues/FORMAT-MAINLINE-CLOSE-01.md",
+  "validation": {
+    "typescript": "passed",
+    "build": "passed (27.79s)",
+    "governance_generate": "passed (746 @GOV, 138 rules, 263 mappings, 201 assets, 1998 cases)",
+    "governance_audit": "passed (0 findings, 0 failed checks)",
+    "targeted_tests": "passed: language load 1/1, PrvToolbar+prvRuntime 37/37, EditorControls export 1/1, systemRuntime 26/26",
+    "full_suite": "not re-run (S-level close; targeted + governance gates passed)"
+  },
+  "changed_files": [
+    "src/components/ed/exportTargets.ts",
+    "src/components/prv/PrvToolbar.tsx",
+    "src/services/tableData.ts",
+    "src/components/ed/PlainTextEditor.tsx",
+    "src/components/ed/EditorCore.test.tsx",
+    "src/services/prvRuntime.test.ts",
+    "src/services/systemRuntime.test.ts",
+    "package.json",
+    "package-lock.json",
+    "scripts/test_governance.test.mjs",
+    "docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/issues/FORMAT-MAINLINE-CLOSE-01.md",
+    ".governance/active_scope.json"
+  ],
+  "unresolved_items": [
+    "package.json/lock 含并行改动，提交时需一并确认。",
+    ".toml 无官方 lang 包，仍纯文本。",
+    "全量前端/Rust 未重跑。"
+  ],
+  "_source_key": "format_mainline_close_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

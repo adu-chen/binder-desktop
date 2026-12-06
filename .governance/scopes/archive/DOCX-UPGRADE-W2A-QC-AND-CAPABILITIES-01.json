@@ -1,0 +1,12 @@
+{
+  "id": "DOCX-UPGRADE-W2A-QC-AND-CAPABILITIES-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "VALIDATION",
+  "confirmation": "YES",
+  "authorization": "2026-11-24 人类回复「确认」解锁 Wave 2a Scope Lock。",
+  "issue_trace": ".governance/issues/DOCX-UPGRADE-W2A-QC-AND-CAPABILITIES-01.md",
+  "_source_key": "docx_upgrade_w2a_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

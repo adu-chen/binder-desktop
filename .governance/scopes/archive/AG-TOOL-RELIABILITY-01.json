@@ -1,0 +1,64 @@
+{
+  "id": "AG-TOOL-RELIABILITY-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "VALIDATING",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-10-22 人类在收到工具调用失败的代码审计和独立修复范围后明确回复确认；仅限本工作包列出的 Agent 核心/验证/计划/验收卡文件，父 AG-CLOSURE-REPAIR-01 保持 BLOCKED。",
+  "scope_reason": "修复工具参数/控制协议错误后的有界纠错与工具预算归属、只读工具重复失败收敛和超限读取的可行动回注；不更改 Gate、权限、专业编辑算法、DOCX/编辑器或真实用户文档。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.58",
+  "allowed_files": [
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/tool_exec.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/verification.rs",
+    ".governance/active_scope.json",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md"
+  ],
+  "constraints": [
+    "模型输出和工具参数继续失败关闭；冲突/非法控制不得执行，不截断或伪造读取证据。",
+    "纠错有明确上限；同一只读工具、同一规范化参数、同一失败码重复失败时必须确定性结束，不自动重放写操作。",
+    "诊断不得记录正文、查询值、完整参数、Prompt、令牌或密钥；仅允许安全错误码、工具名、参数键、阶段和次数。",
+    "保留所有现有未提交改动，不修改 DOCX/编辑器/权限/Gate/用户文件，不解除父 AG-CLOSURE-REPAIR-01 BLOCKED。"
+  ],
+  "phase_gate": {
+    "status": "passed",
+    "evidence": "沿用 BR-AG-STATE-002、BR-AG-DATA-005、BR-AG-OBS-001、X-SEQ-001 与 AG-TURN/AG-TOOL；本切片只调整失败回注、尝试预算归属、只读失败收敛及 schema/提示的一致性，不引入新授权或副作用。"
+  },
+  "mapping_chain": {
+    "status": "complete",
+    "evidence": "生产入口 run_agent_turn/run_tool_loop → parse_tool_batch/validate_requested_tool_for_grant → exec_read_only → tool_result/下一轮装配；固定 transport 仍进入真实生产解析、Gate、工具授权和状态机。"
+  },
+  "test_impact": {
+    "changed_files": [
+      "src-tauri/src/ag/model_output.rs",
+      "src-tauri/src/ag/turn_tool_loop.rs",
+      "src-tauri/src/ag/tool_exec.rs",
+      "src-tauri/src/ag/tool_registry.rs",
+      "src-tauri/src/ag/verification.rs",
+      ".governance/active_scope.json",
+      "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+      "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md"
+    ],
+    "selection": [
+      "frontend-full",
+      "typescript",
+      "rust-full",
+      "governance:audit"
+    ]
+  },
+  "validation": [
+    "精确八文件 test:plan 通过；首次受限 test:related 保留为失败证据（前端 651/651，通过；Rust 因本机环回权限及 LibreOffice signal 6 未通过，不计 pass）。获准本机测试服务后，同一 test:related exit 0：前端 651/651、Rust 464/464、core_chain 5/5、sm_broadcast 4/4、doc-tests、TypeScript、governance:audit 通过。",
+    "test:governance 21/21、npm run build、本工作包 Rust 文件 rustfmt --edition 2021 --check、git diff --check 通过；build 存在既有 bundle 大 chunk 警告。",
+    "固定 transport 真实生产入口已覆盖一次协议/参数纠正、纠错耗尽、同参同错误只读失败收敛，以及全文超限后改用块目录/选定块读取成功；断言 Gate/模型次数、rejected/not_started、无全文 evidence、精确覆盖、错误/成功终态且无第三次模型请求。未验证真实 Provider 随机错误及 T01–T07 在桌面面板逐场点选；副作用/效果未知的专项手动边界仍待验，父 AG-CLOSURE-REPAIR-01 保持 BLOCKED。"
+  ],
+  "unresolved_items": [
+    "真实供应商偶发控制格式/工具参数质量不能由核心代码保证；本包验证的是确定性拒绝、有限纠错和失败回执闭合。",
+    "不验证生产 DOCX 编辑、真实编辑器确认卡、文件保存或模型回答质量；父 G5 状态不变。"
+  ],
+  "_source_key": "tool_reliability_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

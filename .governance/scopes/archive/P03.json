@@ -1,0 +1,38 @@
+{
+  "id": "P03",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "authorization": "2026-09-19 人类确认 types/mod.rs、ag/blocks.rs、ag/tool_exec.rs；2026-09-20 确认 lib.rs 仅注册上下文回传入口。原 Scope 内调用链、测试与记录沿用授权；不解除父 G5。",
+  "scope": "AgentContextFacts v2 版本分派、资源身份与可用性分离、按需宿主回传、读取前版本核验与独立验证；不更换文档底座。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.11",
+  "changed_files": [
+    ".governance/active_scope.json",
+    "src-tauri/src/types/mod.rs",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/ag/blocks.rs",
+    "src-tauri/src/ag/tool_exec.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src/services/agService.ts",
+    "src/services/agRuntime.test.ts",
+    "scripts/test_governance.test.mjs",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    "docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.12",
+  "validation": [
+    "Exact 16-file test:plan/test:related passed: full frontend suite, TypeScript, Rust 420 unit + 5 core_chain + 4 sm_broadcast; governance:audit passed with 23 existing TERM_ORPHAN warnings. test:governance 21/21 passed. Targeted agRuntime 70/70, context_v2 2/2, context_response 1/1 and complete fixed HTTP V2 AgentTurn integration 1/1 passed. No real provider/UI system validation; only P03 automated work package READY."
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "真实 provider/UI、裁决继续的端到端验收未执行；M1/G5 不提升，父 G5 BLOCKED 保持。P04 预算分项、P05 注入、P06 裁决、P07 回执、P08 手动入口按原计划继续。"
+  ],
+  "_source_key": "completed_p03_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

@@ -1,0 +1,43 @@
+{
+  "id": "ED-MULTIFORMAT-FOUNDATION-CLOSURE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-11-27 人类回复「确认」，批准多格式端到端联动收口（仅做架构适配与底座能力搭建，不做表格等具体业务编辑开发）。",
+  "scope_reason": "打通 edSessionAdapter 多格式生命周期底座（isDirty / listDirtyPaths / clearSession / saveInBackground）、saveAllOpenDocuments 跨格式全量保存、FileTree/FileTreeNode 路由与右键草稿入口、tabsStore 脏态保护、workspaceService 切换清理以及 @GOV/ADUS 同步。",
+  "allowed_files": [
+    "src/services/edSessionAdapter.ts",
+    "src/services/edService.ts",
+    "src/services/workspaceService.ts",
+    "src/store/tabsStore.ts",
+    "src/components/ws/FileTree.tsx",
+    "src/components/ws/FileTreeNode.tsx",
+    "src/pptxEngine/v2SessionStore.ts",
+    "src/xlsxEngine/v2SessionStore.ts",
+    "src/components/ed/PptxEditor.tsx",
+    "src/components/ed/SheetEditor.tsx",
+    "src/services/edRuntime.test.ts",
+    "src/services/workspaceRuntime.test.ts",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/active_scope.json"
+  ],
+  "validation": {
+    "governance_generate": "passed (561 @GOV blocks indexed into ADUS.md; unindexed_block_ids = 0)",
+    "test_governance_audit": "passed (0 findings, 0 warnings, 330/330 executable sources mapped)",
+    "ed_and_workspace_runtime": "passed (68/68: edRuntime 59/59 + workspaceRuntime 9/9)",
+    "ws_and_shell_ui": "passed (62/62: WorkspaceUI 38/38 + ShellComponents 24/24)",
+    "tsc_no_emit": "0 errors in all scope files (1 out-of-scope error in RibbonContextualTabs.tsx:3352 from parallel external edits)",
+    "real_window": "not verified (no WKWebView live observation in this session)"
+  },
+  "stop_conditions": [
+    "SC-04: 4 pre-existing unbuilt XLSX G1 business rules in repo-wide governance:audit and 1 out-of-scope RibbonContextualTabs.tsx TS error from parallel external edits remain outside this scope"
+  ],
+  "unresolved_items": [
+    "Pre-existing 4 unbuilt XLSX G1 business rules (BR-DE-DATA-004, BR-DOC-DATA-004, BR-ED-DATA-011, BR-WS-DATA-004) intentionally left unannotated until XLSX business editing/Diff is built.",
+    "WKWebView real-window verification not performed in this session."
+  ],
+  "_source_key": "ed_multiformat_foundation_closure_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

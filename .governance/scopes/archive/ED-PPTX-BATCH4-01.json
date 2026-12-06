@@ -1,0 +1,65 @@
+{
+  "id": "ED-PPTX-BATCH4-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "title": "PPTX Batch 4：工具栏投影全量回显 + 图表/编组/表格高级 UI 入口",
+  "status": "ACTIVE",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类下达 Batch 4 任务单；沿用 Owner 授权。",
+  "issue_trace": ".governance/issues/ED-PPTX-BATCH4-01.md",
+  "scope_reason": "补齐最后 4 个投影字段与已实现原语的手工入口，不新增平行后端 op。",
+  "allowed_files": [
+    ".governance/issues/ED-PPTX-BATCH4-01.md",
+    ".governance/active_scope.json",
+    "src-tauri/src/doc/pptx_session.rs",
+    "src-tauri/src/doc/pptx_routes.rs",
+    "src-tauri/src/doc/pptx_agent.rs",
+    "src/services/docServicePptx.ts",
+    "src/components/ed/pptx/PptxRibbon.tsx",
+    "src/components/ed/pptx/SlideCanvasStage.tsx",
+    "src/components/ed/pptx/SlideInspectorDrawer.tsx",
+    "src/components/ed/PptxEditor.tsx",
+    "src/components/ed/EditorControls.test.tsx"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "governance.config.json",
+    "pptx-preview-samples/**",
+    "docs/research/**",
+    "site/**",
+    "cloud/**",
+    "src/components/ed/SheetEditor.tsx"
+  ],
+  "constraints": [
+    "复用 Batch 2 原语，不新增后端 op。",
+    "不修改 site/cloud/SheetEditor 等并行工作包。",
+    "不顺带修复历史测试债。"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "投影不产生 kind=group 的组对象：取消组合依赖 groupPath.length>0；无法整组选中。",
+    "表格单元格操作为手输行/列坐标，无点击单元格选择模型；「无边框」以页面白色描边近似（后端 set_table_cell_style 无 noFill 分支）。",
+    "Inspector 的表格入口已实现但单测覆盖的是 Ribbon 路径。",
+    "插入图表使用固定默认数据，插入后仍需用现有「编辑数据」弹窗改数。",
+    "未做实机 UI 布局/密度验证（240px 表格卡片新增控件的视觉验收）。",
+    "全仓既有 14 前端 / 8 Rust 失败与 audit findings 未修复（红线）。"
+  ],
+  "validation": {
+    "rust_pptx": "passed: cargo test doc::pptx -> 45 passed / 0 failed (0.26s)",
+    "typescript": "passed: npx tsc --noEmit exit 0",
+    "frontend_pptx": "passed: specified vitest filter -> 15 passed / 70 skipped",
+    "full_frontend": "failed(既有债务): 1140 passed / 14 failed；无 PPTX 用例失败",
+    "full_rust": "failed(既有债务): 835 passed / 8 failed；与 Batch 1-3 相同 8 条",
+    "test_plan": "passed",
+    "test_related": "failed(既有债务): 首条 npm test 失败即中止（同一组 14 条）",
+    "governance_audit": "failed(既有/concurrent): 13 governance + 15 term + 8 test_governance；ED 29/26 未因本单增加"
+  },
+  "_source_key": "ed_pptx_batch4_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

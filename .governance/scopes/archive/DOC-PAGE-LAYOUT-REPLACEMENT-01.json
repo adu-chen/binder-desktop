@@ -1,0 +1,96 @@
+{
+  "id": "DOC-PAGE-LAYOUT-REPLACEMENT-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "主会话人类确认 G2/G3 设计与替换清单；人类批准四个受托管分页核心文件及现有测试回归",
+  "issue_trace": ".governance/issues/DOC-PAGE-LAYOUT-REPLACEMENT-01.md",
+  "allowed_files": [
+    "package.json",
+    "package-lock.json",
+    "src-tauri/src/doc/**",
+    "src-tauri/src/ed/**",
+    "src-tauri/src/db/mod.rs",
+    "src-tauri/src/types/**",
+    "src-tauri/src/ipc/system_tests.rs",
+    "src/services/docService*",
+    "src/services/edService*",
+    "src/store/ed*",
+    "src/components/ed/**",
+    "src/components/prv/**",
+    "src/documentLayout/**",
+    "src/styles.css",
+    "docs/01_modules/DOC/**",
+    "docs/01_modules/ED/**",
+    "docs/01_modules/PRV/**",
+    "docs/01_modules/SYS/A-SYS-I-P-01*",
+    ".governance/**",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "docs/00_core/generated/**",
+    "packages/genoffice/docs-renderer/pagination-types.ts",
+    "packages/genoffice/docs-renderer/pagination-slices.ts",
+    "packages/genoffice/docs-renderer/pagination-lines.ts",
+    "packages/genoffice/docs-renderer/pagination-sections.ts",
+    "scripts/test_governance.test.mjs",
+    "src/services/docService.ts",
+    "src/services/docService.test.ts",
+    "src/services/edService.ts",
+    "src/services/edRuntime.test.ts",
+    "src/store/edStore.ts",
+    "src/store/edViewPrefsStore.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "governance.config.json"
+  ],
+  "runtime_report": ".governance/issues/DOC-PAGE-LAYOUT-REPLACEMENT-01.md §Task Runtime Report",
+  "validation": {
+    "test_related": "passed: frontend 723; Rust 539 + 5 + 4; test governance 29; TypeScript",
+    "production_build": "passed",
+    "issue_audit": "passed in isolated change set; unrelated concurrent research artifacts left in workspace",
+    "product_audit": "passed",
+    "browser": "preview/editor zoom line endings, cover, inline break, two columns, input undo, embedded font resources verified using fixtures"
+  },
+  "unresolved_items": [
+    "原始样本的 WKWebView、Word/WPS 对照、真实打印、IME 与复杂对象系统验收待执行"
+  ],
+  "followup": {
+    "status": "VALIDATING",
+    "implementation_validation": "passed: test:related, production build, issue audit on 70 scoped files, targeted WKWebView",
+    "runtime_report": ".governance/issues/DOC-PAGE-LAYOUT-REPLACEMENT-01.md §后续修复实施与验证记录",
+    "unresolved_items": [
+      "页眉页脚设置撤销历史",
+      "复杂对象与富页眉页脚跨模式版式一致",
+      "原始 DOCX 的 WKWebView、Word/WPS、输入法验收"
+    ]
+  },
+  "content_projection_followup": {
+    "status": "READY",
+    "confirmation": "YES",
+    "validation": "77-path test:related, production build, 75-path isolated issue audit, original 02 WKWebView, XML round trip, synthetic formula pagination",
+    "runtime_report": ".governance/issues/DOC-PAGE-LAYOUT-REPLACEMENT-01.md §后续修复：封面、公式与目录的正文投影",
+    "unresolved_items": [
+      "复杂封面模板及复杂公式按已支持的 OOXML 结构限制编辑",
+      "旧快照目录缓存没有自动补写",
+      "重建表格时的公式来源定位与 Word/WPS 全文逐页比较"
+    ]
+  },
+  "editor_interaction_followup": {
+    "status": "READY",
+    "confirmation": "YES",
+    "validation": "81-path impact suite, production build, 79-path Issue audit, original 01 mouse and geometry verification, original 02 27 browser assertions, source package round trips",
+    "runtime_report": ".governance/issues/DOC-PAGE-LAYOUT-REPLACEMENT-01.md §后续修复：编辑交互、对象投影与保存保护",
+    "unresolved_items": [
+      "复杂对象或公式表格的细粒度编辑与写回",
+      "复杂图表显示、表格行内跨页和复杂浮动对象组合",
+      "Word/WPS 全文逐页对照和输入法候选"
+    ]
+  },
+  "_source_key": "doc_page_layout_replacement_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

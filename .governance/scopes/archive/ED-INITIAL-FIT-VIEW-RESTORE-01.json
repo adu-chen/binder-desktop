@@ -1,0 +1,45 @@
+{
+  "id": "ED-INITIAL-FIT-VIEW-RESTORE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATING",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-11-25 人类确认按文档首次适宽、resize 固定缩放、跨重启恢复文档阅读位置；不含主窗口几何恢复。",
+  "issue_trace": ".governance/issues/ED-INITIAL-FIT-VIEW-RESTORE-01.md",
+  "scope_reason": "新文档首次按编辑器宽度适配页面并保存固定缩放；按路径本地持久化阅读滚动位置，编辑区变化时不重算。",
+  "allowed_files": [
+    "docs/01_modules/ED/A-ED-M-D-01_编辑器功能需求描述.md",
+    "docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md",
+    "docs/01_modules/ED/A-ED-M-S-01_编辑器状态机设计.md",
+    "src/components/ed/Editor.tsx",
+    "src/store/edViewPrefsStore.ts",
+    "src/store/edState.test.ts",
+    "src/components/ed/EditorCore.test.tsx",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/issues/ED-INITIAL-FIT-VIEW-RESTORE-01.md",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "首次 fit-width 仅在该文档没有已记录 zoom 时执行；fit 结果写为普通固定 zoom。",
+    "resize 不自动改变 zoom；手动 fit-width 仍是一次性计算并保存。",
+    "按文档路径持久化 scrollTop；分页文档待首轮分页 settled 后恢复。",
+    "视图状态不进入正文、不触发 dirty、不修改文档落盘内容。",
+    "不实现 Tauri 主窗口尺寸或位置保存/恢复。"
+  ],
+  "runtime_report": ".governance/issues/ED-INITIAL-FIT-VIEW-RESTORE-01.md §Task Runtime Report",
+  "validation": {
+    "focused_frontend": "passed: edState.test.ts + EditorCore.test.tsx, 60 tests",
+    "related_frontend": "failed: 26/27 files; 787 passed / 1 failed; EditorExtensions.test.ts DOCX roundtrip assertion adds an unexpected empty paragraph; untracked __green_probe.test.tsx teardown also throws window is not defined",
+    "rust_full": "failed: 644 passed / 35 failed; failures in AG/ENT tests, including sandbox PermissionDenied; no ED view code involved",
+    "typescript": "failed: pre-existing untracked probe node:fs types and docxEngine pmToDocxPatch.ts API/type mismatches; no errors in changed implementation files",
+    "governance_generate": "passed: 521 @GOV blocks, 164 REQ, 215 REQ_MAP, 1485 tests",
+    "governance_audit": "failed: existing ED test-file count 14 vs baseline 13 and missing test owner for src/services/agWorkspaceRuntime.ts",
+    "real_webview": "not verified"
+  },
+  "stop_conditions": [
+    "SC-04: prescribed validation/audit fail because of out-of-scope workspace changes and sandbox limitations; cannot resolve within this scope."
+  ],
+  "_source_key": "ed_initial_fit_view_restore_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

@@ -1,0 +1,81 @@
+{
+  "id": "AG-DECISION-RECEIPT-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类《实现修复根据建议补全》指令；同日选择「系统回执」形态",
+  "issue_trace": ".governance/issues/AG-DECISION-RECEIPT-01.md",
+  "scope_reason": "补齐裁决后信息流无决策回执的缺口：decision 片段渲染 + assistantMessage 持久化；不改裁决/恢复/权限语义。",
+  "allowed_files": [
+    ".governance/issues/AG-DECISION-RECEIPT-01.md",
+    ".governance/active_scope.json",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri/src/ag/history.rs",
+    "src/store/agStore.ts",
+    "src/services/agService.ts",
+    "src/components/ag/MessageFlow.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "src/services/agRuntime.test.ts",
+    "src/styles.css",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "governance.config.json",
+    ".governance/test-governance.json",
+    "cloud/**",
+    "src-tauri/src/ag/task.rs",
+    "src-tauri/src/ag/task_runtime.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ipc/**"
+  ],
+  "constraints": [
+    "决策回执只作为 assistantMessage.segments 的 decision 段，不新增 role=user 消息。",
+    "回执不写入 prompt/history，不复制裁决答案权威源，不改变 DecisionRequest 生命周期。",
+    "同一 requestId 幂等；取消/拒绝只显示结果，不授予或撤销任何权限。",
+    "旧 payload 无 decision 段时保持既有降级布局。"
+  ],
+  "runtime_report": ".governance/issues/AG-DECISION-RECEIPT-01.md",
+  "validation": {
+    "governance_generate": "passed (752 @GOV, 139 rules, 2033 cases)",
+    "agent_ui_tests": "passed: 2/2 (decision receipt render/cancel/idempotent)",
+    "ag_runtime_tests": "passed: 13/13 decision-related (3 new)",
+    "rust_segment_test": "passed: 1/1",
+    "test_governance": "passed: 30/30",
+    "governance_audit": "passed (0 failed checks, 0 findings)",
+    "typescript": "passed (npx tsc --noEmit)",
+    "build": "passed (tsc + vite, 24.74s)",
+    "color_audit": "passed",
+    "frontend_full": "8 failed / 1184 passed; failure set is a subset of clean HEAD baseline (12 failed)",
+    "rust_full": "876 passed / 2 failed; failures in pre-existing uncommitted AG runtime/verification work",
+    "test_related": "failed at npm test due to the same baseline failures; targeted AG/Rust tests passed"
+  },
+  "changed_files": [
+    "src-tauri/src/ag/history.rs",
+    "src/store/agStore.ts",
+    "src/services/agService.ts",
+    "src/components/ag/MessageFlow.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "src/services/agRuntime.test.ts",
+    "src/styles.css",
+    "scripts/test_governance.test.mjs",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/issues/AG-DECISION-RECEIPT-01.md",
+    ".governance/active_scope.json"
+  ],
+  "unresolved_items": [
+    "Frontend full suite: 8 pre-existing failures (ED editor 5, edProjection 1, workspaceRuntime 1, agRuntime 1); clean HEAD reproduces 12, so no new regression.",
+    "Rust full suite: 2 pre-existing failures in AG turn_runtime/verification; failing files are outside this scope and already modified in the working tree.",
+    "Decision receipts are display-only; later turns' model history still does not include the selected answer (unchanged from before)."
+  ],
+  "_source_key": "ag_decision_receipt_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

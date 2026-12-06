@@ -1,0 +1,45 @@
+{
+  "id": "AG-DIRECT-TOOL-TRANSPORT-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "authorization": "2026-10-27 用户明确要求取消 binder_tool_batch 模型侧封套、生成完整方案并执行；父 G5 BLOCKED 不解除。沿已确认根 Scope 内文件实施，不修改用户数据。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.75",
+  "allowed_files": [
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/prompts.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/verification.rs",
+    "src/components/ag/AgentVerificationPanel.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "仅新 AgentTurn 采用直接原生业务工具；已冻结的批次和旧独立工具回合按原协议续行，不自动回退或重放。",
+    "保留模型响应级 IntentResult/候选路线、逐项 CapabilityGrant、DecisionRequest、WorkspaceOperationPlan、取消与未知效果保护。",
+    "先整组校验后执行；不以简化封套为由吞异常、修补模型 JSON 或扩权。",
+    "既有未提交改动属于原工作树，按实际改动集合运行影响选择和关联回归；自动化与真实模型/窗口证据分开。"
+  ],
+  "stop_conditions": [],
+  "validation": {
+    "automated": "2026-10-27 续测：实际脏文件集合 test:plan 通过；本机权限下 test:related 退出码 0，包含前端 673/673、TypeScript、Rust 全量及 governance:audit。cargo fmt --all --check 与 git diff --check 退出码 0。",
+    "contract": "Rust 全量首次执行 512/513，通过用例揭示一条旧批次字段断言仍预期 calls；按当前直接工具诊断契约更新为 _binderTurn 与 $control 后，定向测试 1/1、完整关联回归通过。",
+    "system": "未运行真实 Provider 或用户前端窗口验证；不以自动化回归推断实际模型成功率或业务创建完成。父 G5 仍 BLOCKED。"
+  },
+  "unresolved_items": [
+    "受限沙箱初跑 Rust 有 33 项因本地端口权限与 LibreOffice 子进程失败；同一全量关联测试在获准本机权限下退出码 0，不作为产品缺陷结论。",
+    "真实模型直接工具调用与前端窗口全链路尚未验证；本切片 READY 不解除父 G5。"
+  ],
+  "_source_key": "direct_tool_transport_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

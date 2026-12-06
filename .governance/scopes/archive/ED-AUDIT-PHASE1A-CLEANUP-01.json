@@ -1,0 +1,56 @@
+{
+  "id": "ED-AUDIT-PHASE1A-CLEANUP-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-11-27 人类回复「确认」，批准阶段 1A 彻底清空 DOCX 1.0 编辑路由、S10 过渡期残留与死代码，并解除 docxEngine 分层倒置。",
+  "scope_reason": "彻底移除 DOCX 1.0 旧编辑路由（doc.open_for_edit/save_from_edit/apply_block_changes/get_style_report）、S10 死代码与过渡期空转，迁移 ooxmlShared/custgeom。",
+  "allowed_files": [
+    "src/services/edService.ts",
+    "src/services/docService.ts",
+    "src/services/edBench.ts",
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/EditorToolbar.tsx",
+    "src/docxEngine/index.ts",
+    "src/docxEngine/parse.ts",
+    "src/components/prv/pptx-parser/custgeom.ts",
+    "src/ooxmlShared/custgeom.ts",
+    "src/services/edProjectionShadow.ts",
+    "src/services/edProjectionShadow.test.ts",
+    "src/services/edProjection.ts",
+    "src/services/edStructuredSnapshot.ts",
+    "src/services/edBlockChanges.ts",
+    "src/docxEngine/v2FeatureFlag.ts",
+    "src/components/prv/docx-parser/index.ts",
+    "src/components/prv/ooxml-shared/custgeom.ts",
+    "src/components/Editor/README.md",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/doc/routes.rs",
+    "src/services/edProjection.test.ts",
+    "src/services/edRuntime.test.ts",
+    "src/services/docService.test.ts",
+    "src/components/ed/extensions/EditorExtensions.test.ts",
+    ".governance/test-governance.json",
+    ".governance/active_scope.json"
+  ],
+  "validation": {
+    "tsc_no_emit": "passed (0 errors)",
+    "test_governance_audit": "passed (0 findings, 0 warnings, 322/322 executable sources mapped)",
+    "targeted_frontend": "passed: docService.test.ts (18/18), edRuntime.test.ts (58/58: 57/58 + settles BDocx save 1/1 after concurrent v2 pmDoc race fix)",
+    "rust_targeted": "passed: doc::routes (4/4), removed 748 lines of retired DOCX 1.0 routes",
+    "test_governance_unit": "pre-existing & expected count deltas in scripts/test_governance.test.mjs (AG reqs 18 vs 20 pre-existing; ED.frontend_owned 13 vs 12 due to deleting dead edProjectionShadow.test.ts)",
+    "governance_audit": "pre-existing SC-04 debt outside scope (4 orphan XLSX G1 rules)"
+  },
+  "stop_conditions": [
+    "SC-04: pre-existing governance:audit orphan XLSX G1 rules and scripts/test_governance.test.mjs hardcoded file count outside 1A scope"
+  ],
+  "unresolved_items": [
+    "Rust dead_code warnings in src-tauri/src/doc/native_docx.rs and edit_chain.rs unmasked after deleting DOCX 1.0 routes; can be pruned in follow-up Rust cleanup.",
+    "scripts/test_governance.test.mjs ED.frontend_owned expectation (13 -> 12) can be updated when governance baselines are refreshed in Phase 2.",
+    "Real WKWebView desktop observation not performed in this session."
+  ],
+  "_source_key": "ed_audit_phase1a_cleanup_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

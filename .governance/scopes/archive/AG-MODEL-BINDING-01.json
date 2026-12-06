@@ -1,0 +1,35 @@
+{
+  "id": "AG-MODEL-BINDING-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "VALIDATING",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-10-13 人类明确要求按模型绑定方案修复，并确认新增偏好、Composer、ModelConfig、需求及测试文件范围；父任务继续 BLOCKED。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.55",
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.56",
+  "validation": "最终15文件 test:related exit0；前端642/642、Rust458/458、core_chain5/5、sm_broadcast4/4、TypeScript、doc-tests、治理审计通过。首次沙箱端口拒绝16项不计通过；真实窗口和真实Provider续行未验。",
+  "allowed_files": [
+    "src/store/modelStore.ts",
+    "src/store/assistRuntime.test.ts",
+    "src/components/ag/Composer.tsx",
+    "src/components/ag/ModelConfig.tsx",
+    "src/services/agService.ts",
+    "src/services/agRuntime.test.ts",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_control.rs",
+    "docs/01_modules/AG/A-AG-M-D-01_代理功能需求描述.md",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "scripts/test_governance.test.mjs"
+  ],
+  "constraints": [
+    "同一 AgentTurn 所有模型调用固定首次 provider/model；确认、澄清和预览续行不得静默默认回退。",
+    "选中模型缺失时保留偏好并显式阻断；不触及 DOCX、编辑器或真实用户文档。",
+    "不解除父任务 BLOCKED；保留并避让现有未提交改动。"
+  ],
+  "_source_key": "model_binding_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

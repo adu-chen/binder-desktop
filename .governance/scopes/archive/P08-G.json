@@ -1,0 +1,40 @@
+{
+  "id": "P08-G",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "VALIDATING",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-09-29 人类在收到精确 P08 最小验证入口文件范围提案后要求进行下一步 M1 补齐；授权仅覆盖该提案列出的隔离入口、现有测试与记录文件，不解除父 G5 阻断。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.33",
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.34",
+  "allowed_files": [
+    "src-tauri/src/ag/verification.rs",
+    "src/components/ag/AgentVerificationPanel.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    ".governance/active_scope.json",
+    "scripts/test_governance.test.mjs",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "src/components/ag/AgentPanel.tsx",
+    "src/services/agService.ts",
+    "src-tauri/src/ag/task.rs",
+    "src-tauri/src/ag/turn_control.rs",
+    "src-tauri/src/ent/gateway.rs"
+  ],
+  "scope_reason": "同一隔离 AgentSession 的预算错误后新 AgentTurn 与真实 DecisionRequest 重复裁决补证，不替代生产 UI、预览或专业能力验收。",
+  "validation": [
+    "P08-G budget-recovery executes a failed budget turn followed by a distinct completed AgentTurn in the same isolated AgentSession; budget-recovery-delay cancels that second turn through the original development run identity; decision-chain repeats each real DecisionRequest resolution and observes already_resolved without duplicate continuation. Targeted Rust core 1/1 and AgentUI 43/43 passed after the last semantic change.",
+    "Final exact six-file test:plan and test:related exited 0: frontend 632/632, TypeScript, Rust unit 436/436, core_chain 5/5, sm_broadcast 4/4, doc-tests and governance:audit passed. test:governance 21/21; governance:generate unchanged at 337 GOV blocks, 111 assets, 1061 cases; npm run build passed and production dist has no development scenario strings.",
+    "2026-09-29 user-run development UI samples: budget rejection 89877>19904 followed by independent completed turn 5874<19904 in same session, Gate/model 1/1; delayed variant followed by cancelled turn, Gate/model 1/1; decision A/B each resolved once with one done, Gate/model 3/3, both duplicateAlreadyResolved=true. Earlier delayed completed sample has no cancel-click evidence and is not counted as cancellation. Follow-up UI control reset was not manually observed.",
+    "Additional AgentUI regression verifies simulated cancellation receipt unlocks controls and permits another run. First broad frontend run failed only because fixed AG test count 142 needed 143; after count correction sandboxed Rust failed 9 loopback tests plus one LibreOffice worker; exact final six-file test:plan/test:related rerun with required permission exited 0: frontend 633/633, Rust 436/436, core_chain 5/5, sm_broadcast 4/4, doc-tests and governance:audit. TypeScript, test:governance 21/21 and diff check passed; regenerated ADUS has 337 GOV blocks, 111 assets, 1062 tests. Complete M1 and G5 remain unclosed."
+  ],
+  "unresolved_items": [
+    "Cancel-after-return button state still needs direct development UI observation; H04 real DecisionBar clicks/position, H05 async preview receipt, H07 session/explicit memory, and all remaining M1-card evidence need separate validation. Parent G5 remains BLOCKED."
+  ],
+  "_source_key": "m1_verification_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

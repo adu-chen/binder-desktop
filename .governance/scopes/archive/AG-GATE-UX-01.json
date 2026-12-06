@@ -1,0 +1,76 @@
+{
+  "id": "AG-GATE-UX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类《S3：AgentPanel 门禁闭环与 should_prompt_auth 节流》指令",
+  "issue_trace": ".governance/issues/AG-GATE-UX-01.md",
+  "scope_reason": "S3：AgentPanel 三路门禁分流、本会话认证提示节流、设置中心页签直达；不动 Rust/cloud。",
+  "allowed_files": [
+    "src/shell/Workbench.tsx",
+    "src/services/binderEvents.ts",
+    "src/services/agService.ts",
+    "src/components/ag/AgentPanel.tsx",
+    "src/components/ag/ModelConfig.tsx",
+    "src/store/acctStore.ts",
+    "src/components/ag/AgentUI.test.tsx",
+    "src/components/settings/SettingsModal.test.tsx",
+    "src/styles.css",
+    "docs/01_modules/ACCT/A-ACCT-M-T-01_账号会话技术设计.md",
+    "scripts/test_governance.test.mjs",
+    ".governance/issues/AG-GATE-UX-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    ".governance/test-governance.json",
+    "src-tauri/**",
+    "cloud/**"
+  ],
+  "constraints": [
+    "三路分流以错误码为准，quota 不得触发 reauth。",
+    "should_prompt_auth 每会话一次，登录成功重置；断网不打扰。",
+    "设置直达经 binder:open-settings，保持本地功能可用。"
+  ],
+  "runtime_report": ".governance/issues/AG-GATE-UX-01.md",
+  "validation": {
+    "typescript": "passed",
+    "build": "passed (23.48s)",
+    "agent_ui_tests": "passed: 90/90 (4 gate routing tests)",
+    "settings_tests": "passed: 9/9 (initialTab)",
+    "test_governance_inventory": "passed (AG=234)",
+    "governance_generate": "passed (750 @GOV, 139 rules, 264 mappings, 203 assets, 2027 cases)",
+    "governance_audit": "passed (0 findings, 0 failed checks)",
+    "full_suite": "not run"
+  },
+  "changed_files": [
+    "src/components/ag/AgentPanel.tsx",
+    "src/store/acctStore.ts",
+    "src/services/binderEvents.ts",
+    "src/shell/Workbench.tsx",
+    "src/components/settings/SettingsModal.tsx",
+    "src/components/ag/ModelConfig.tsx",
+    "src/styles.css",
+    "src/components/ag/AgentUI.test.tsx",
+    "src/components/settings/SettingsModal.test.tsx",
+    "docs/01_modules/ACCT/A-ACCT-M-T-01_账号会话技术设计.md",
+    "scripts/test_governance.test.mjs",
+    ".governance/issues/AG-GATE-UX-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "unresolved_items": [
+    "Workbench binder:open-settings glue lacks dedicated integration test.",
+    "Inline auth notice only; no global toast throttle.",
+    "Full regression not run."
+  ],
+  "_source_key": "ag_gate_ux_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

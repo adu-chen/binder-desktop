@@ -1,0 +1,12 @@
+{
+  "id": "DOCX2-TOOLBAR-P0-P1-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "VALIDATION",
+  "confirmation": "YES",
+  "authorization": "2026-11-25 人类审阅工具栏分解审计报告后指令按顺序修复 P0 与 P1 能力。",
+  "issue_trace": ".governance/issues/DOCX2-TOOLBAR-P0-P1-01.md",
+  "_source_key": "docx2_toolbar_p0_p1",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

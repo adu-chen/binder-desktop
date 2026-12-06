@@ -1,0 +1,12 @@
+{
+  "id": "DOCX2-NATIVE-PARITY-RESTORE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "VALIDATION",
+  "confirmation": "YES",
+  "authorization": "2026-11-26 人类指令审计 HTML 剔除并轨破坏的功能并使用原生链路补齐。",
+  "issue_trace": ".governance/issues/DOCX2-NATIVE-PARITY-RESTORE-01.md",
+  "_source_key": "docx2_native_parity_restore",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

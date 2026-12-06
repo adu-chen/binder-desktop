@@ -1,0 +1,38 @@
+{
+  "id": "ED-AUDIT-PHASE1B-HOST-DECOUPLE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-11-27 人类回复「确认」，批准阶段 1B 核心宿主解耦（EditorHost 保活路由 + SessionAdapter 统一适配层 + 按格式拆分的 buildEditorExtensions + 去 TipTap 耦合 EditorStatusBar）。",
+  "scope_reason": "建立多格式编辑器底座：切预览保活 <Editor>、SessionAdapter 统一契约（锁定 diffStrategy=logical_state_preview）、按格式分层扩展集与抽象状态栏指标。",
+  "allowed_files": [
+    "src/components/ed/editorHostRegistry.ts",
+    "src/shell/Workbench.tsx",
+    "src/services/edSessionAdapter.ts",
+    "src/services/edService.ts",
+    "src/components/ed/extensions/index.ts",
+    "src/components/ed/markdown/markdownCodec.ts",
+    "src/components/ed/EditorStatusBar.tsx",
+    "src/components/ed/extensions/EditorExtensions.test.ts",
+    "src/components/ed/EditorControls.test.tsx",
+    "src/services/edRuntime.test.ts",
+    ".governance/active_scope.json"
+  ],
+  "validation": {
+    "tsc_no_emit": "passed (0 errors)",
+    "test_governance_audit": "passed (0 findings, 0 warnings, 324/324 executable sources mapped)",
+    "targeted_frontend": "passed: EditorExtensions (Markdown Codec 5/5 + ED-AUDIT-PHASE1B 1/1), EditorControls (StatusMetrics + editorHostRegistry 1/1), edRuntime (SessionAdapter 1/1), ShellComponents (24/24)",
+    "governance_audit": "pre-existing SC-04 debt outside scope (4 orphan XLSX G1 rules)",
+    "real_window": "not verified (no WKWebView live observation in this session)"
+  },
+  "stop_conditions": [
+    "SC-04: pre-existing governance:audit orphan XLSX G1 rules outside 1B scope"
+  ],
+  "unresolved_items": [
+    "Real WKWebView desktop verification of preview-tab switch keeping TipTap undo history intact not performed in this session."
+  ],
+  "_source_key": "ed_audit_phase1b_host_decouple_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

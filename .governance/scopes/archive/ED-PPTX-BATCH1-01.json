@@ -1,0 +1,62 @@
+{
+  "id": "ED-PPTX-BATCH1-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "title": "PPTX Batch 1：测试基线修绿 + 阻断级 Bug + 预览缓存/状态同步修复",
+  "status": "ACTIVE",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类在会话中明确下达 Batch 1 施工指令，给出 F1/F2/F3、B1-B9、S1/S3/S4、S5/S6/S7、B7/B8 的文件级范围与红线（不得提前引入 Batch 2 原语/投影大改、不得还原 pptx-preview-samples）。",
+  "issue_trace": ".governance/issues/ED-PPTX-BATCH1-01.md",
+  "scope_reason": "把审计报告的 Batch 1 缺陷收敛为可验证修复：命名空间/关系闭环/媒体去重/图表系列/动画定点/框选可用性/缓存字段透传与选中态收敛。",
+  "allowed_files": [
+    ".governance/issues/ED-PPTX-BATCH1-01.md",
+    ".governance/active_scope.json",
+    "src-tauri/src/doc/pptx_session.rs",
+    "src-tauri/src/doc/pptx_validator.rs",
+    "src/components/prv/pptx-parser/parse.ts",
+    "src/components/prv/pptxEngineBridge.ts",
+    "src/components/prv/pptxP0.test.ts",
+    "src/components/ed/PptxEditor.tsx",
+    "src/components/ed/EditorControls.test.tsx",
+    "src/components/ed/SlideNotesDrawer.tsx",
+    "src/components/ed/pptx/SlideshowOverlay.tsx",
+    "src/components/ed/pptx/SlideCanvasStage.tsx"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "governance.config.json",
+    "pptx-preview-samples/**",
+    "docs/research/**",
+    "src-tauri/resources/bpptx-agent-capabilities.json"
+  ],
+  "constraints": [
+    "不新增 RULE / CHAIN / CONSTRAINT / TERM；不改任何既有 @GOV 块 boundary 语义。",
+    "不新增导出符号与投影协议字段（Batch 2 范围）。",
+    "apply_ops 原子性、revision 单调性、undo/redo 快照对称性不变。",
+    "不得还原 workspace 中已删除的 pptx-preview-samples 大文件。"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "ED 测试文件预算 29 > 26（既有债务）；框选用例已并入既有文件以避免新增债务。",
+    "cloud/admin-portal 测试缺 jsdom 环境、既有 DOCX/xlsx 用例失败与既有 AG 用例失败未修复（范围外）。",
+    "pptx_reproposal / create_draft 两条 Rust 用例依赖已删除 samples 或残缺 fixture（范围外）。"
+  ],
+  "validation": {
+    "typescript": "passed: npx tsc --noEmit exit 0",
+    "pptx_unit": "passed: cargo test doc::pptx -> 39 passed / 0 failed (0.52s)",
+    "pptx_frontend": "passed: specified vitest filter -> 5 passed / 70 skipped",
+    "marquee": "passed: merged into EditorControls.test.tsx (1/1)",
+    "full_frontend": "failed(既有债务): 1147 passed / 39 failed；失败集中在 cloud/admin-portal 缺 jsdom、既有 DOCX/xlsx/AG 用例，无 PPTX 用例失败",
+    "full_rust": "failed(既有债务): 813 passed / 8 failed；其中 2 条 PPTX 命名用例根因为已删除 samples 或残缺 fixture",
+    "governance_audit": "failed(既有债务): 12 governance + 15 term + 1317 unannotated + test_governance 7 findings（ED 测试文件 29/26 为本次前既有）",
+    "test_related": "failed(既有债务): 选择器首条 npm test 失败即中止；tsc / cargo / audit 已单独执行并记录"
+  },
+  "_source_key": "ed_pptx_batch1_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

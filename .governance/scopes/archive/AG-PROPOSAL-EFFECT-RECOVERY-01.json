@@ -1,0 +1,37 @@
+{
+  "id": "AG-PROPOSAL-EFFECT-RECOVERY-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "沿用户已确认的 AG 通用核心 Scope 与 2026-10-07 独立能力执行端口扩展；2026-10-29 用户反馈修复后仍报错，要求继续修复同一链路。父 G5 BLOCKED 不解除。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.78",
+  "allowed_files": [
+    "src-tauri/src/ag/capability_runtime.rs",
+    "src-tauri/src/ag/edit_runtime.rs",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    ".governance/active_scope.json"
+  ],
+  "constraints": [
+    "只收敛已证实的提案持久化前错误；已进入持久化、效果不明或其他能力仍失败关闭。",
+    "历史原始效果事实和回合终态不改写；不碰用户数据库、文档、DE/WS 执行器及确认保存规则。",
+    "模型长度截断和非法 cursor 单独留待分批契约验证，不以本修复宣称闭合。"
+  ],
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.78",
+  "validation": {
+    "cargo_fmt_check": "passed",
+    "git_diff_check": "passed",
+    "capability_runtime_targeted": "6/6 passed",
+    "test_plan": "passed; selected npm test, full Rust tests, governance audit",
+    "test_related": "passed in normal local execution: frontend 676/676, Rust library 517/517, related integration tests and governance audit",
+    "real_window": "not yet verified after this code change"
+  },
+  "unresolved_items": [
+    "Same-session earlier turn stopped at provider output limit (stopReason=length, 16382/16384 output tokens) while generating incomplete propose_edit arguments; long-content batching requires separate work.",
+    "One read cursor was guessed and rejected with AG_READ_CURSOR_INVALID; that turn recovered, and the cursor contract remains strict.",
+    "User's live Binder window has not been restarted and retested on this patch."
+  ],
+  "_source_key": "proposal_effect_recovery_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

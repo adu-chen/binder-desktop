@@ -1,0 +1,38 @@
+{
+  "id": "ED-XLSX-MERGE-SAVE-01",
+  "task_type": "CODE_CHANGE_MINOR",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "RESOLVED",
+  "confirmation": "YES",
+  "authorization": "2026-12-06 人类直接下达合并单元格落盘缺陷修复小单。",
+  "issue_trace": ".governance/issues/ED-XLSX-MERGE-SAVE-01.md",
+  "scope_reason": "只修复合并事务非锚格覆盖、保存净补丁折叠与原生非锚格 Clear 白名单。",
+  "allowed_files": [
+    "src-tauri/src/ed/xlsx_session.rs",
+    "src-tauri/src/doc/native_xlsx.rs",
+    ".governance/issues/ED-XLSX-MERGE-SAVE-01.md",
+    ".governance/active_scope.json"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/doc/pptx_session.rs",
+    "src-tauri/src/doc/native_docx/**",
+    "cloud/**"
+  ],
+  "constraints": [
+    "保持 commit_merge_cells 对外签名不变。",
+    "撤销合并必须恢复非锚格原值，重做后非锚格为空。",
+    "保存只送净有效补丁；原生层仅放行 Clear/SetStyle 到非锚格。"
+  ],
+  "stop_conditions": [],
+  "validation": {
+    "session_tests": "passed: ed::xlsx_session::tests 21/21",
+    "native_tests": "passed: doc::native_xlsx::tests 9/9",
+    "ag_tests": "passed: ag::action_providers::tests 3/3",
+    "xlsx_suite": "passed: cargo test --lib xlsx 46/46",
+    "governance_audit": "passed: exit 0"
+  },
+  "runtime_report": ".governance/issues/ED-XLSX-MERGE-SAVE-01.md",
+  "_source_key": "ed_xlsx_merge_save_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

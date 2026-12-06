@@ -1,0 +1,49 @@
+{
+  "id": "WP-HTML-UDE-CANVAS-02",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-12-02 人类回复「继续进入下一阶段」授权启动 WP-HTML-2。",
+  "issue_trace": ".governance/issues/WP-HTML-UDE-CANVAS-02.md",
+  "scope_reason": "落地 WP-HTML-2（画布点选直编、DOM/CSS/JSON 零重载热补丁信道、Runtime Probe 运行态体检与定宽定格打印快照）。",
+  "allowed_files": [
+    ".governance/active_scope.json",
+    ".governance/issues/WP-HTML-UDE-CANVAS-02.md",
+    "src/htmlUde/**",
+    "src/components/ed/HtmlFileEditor.tsx",
+    "src/components/ed/Editor.tsx",
+    "src/services/edService.ts",
+    "src/styles.css",
+    "src/components/ed/EditorCore.test.tsx",
+    "src/services/edRuntime.test.ts",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src/docxEngine/**",
+    "src/docxUde/**"
+  ],
+  "validation": {
+    "tsc_no_emit": "0 errors in all WP-HTML-1 & WP-HTML-2 scope files (1 out-of-scope error in src/services/edUdeBridge.ts:214)",
+    "prv_and_ed_runtime_tests": "passed (75/75: prvRuntime 10/10 + edRuntime 65/65)",
+    "editor_core_html_tests": "passed (11/11: all existing HTML tests + WP-HTML-1 + WP-HTML-2)",
+    "test_plan": "passed (all src/htmlUde/** mapped to ED, 0 unmapped executable sources in scope)",
+    "governance_generate": "passed (659 @GOV blocks, 174 test assets, 1774 tests indexed)",
+    "governance_audit_scope": "0 @GOV/TERM/BOUNDARY_ABSTRACT findings on WP-HTML-2 files",
+    "real_window": "not verified (no WKWebView live observation in this session)"
+  },
+  "stop_conditions": [
+    "SC-04: out-of-scope parallel DOCX session edits (src/services/edUdeBridge.ts:214, src-tauri/src/lib.rs:621-639) and pre-existing repo-wide governance:audit debt"
+  ],
+  "unresolved_items": [
+    "WKWebView real-window observation for live canvas double-click edit and native print dialog not performed in this session."
+  ],
+  "_source_key": "html_ude_canvas_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

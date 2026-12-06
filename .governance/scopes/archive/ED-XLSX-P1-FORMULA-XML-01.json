@@ -1,0 +1,80 @@
+{
+  "id": "ED-XLSX-P1-FORMULA-XML-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "RESOLVED",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类直接下达《表格模块第二阶段》任务指令，逐条指定增量重算、局部缓存失效与 5 处 XML 子区块补丁的验收标准。",
+  "issue_trace": ".governance/issues/ED-XLSX-P1-FORMULA-XML-01.md",
+  "scope_reason": "只修复审计确认的 P1-1/P1-2/P1-4/P1-5/P1-6/P1-9，不跨非表格模块。",
+  "allowed_files": [
+    "src-tauri/src/ed/xlsx_session.rs",
+    "src-tauri/src/doc/native_xlsx.rs",
+    "src-tauri/src/doc/xlsx_formula.rs",
+    "src-tauri/src/doc/xlsx_styles.rs",
+    "src/components/ed/EditorControls.test.tsx",
+    ".governance/issues/ED-XLSX-P1-FORMULA-XML-01.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/active_scope.json"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/research/**",
+    "src-tauri/src/ag/**",
+    "src-tauri/src/de/**",
+    "src-tauri/src/prv/**",
+    "cloud/**"
+  ],
+  "constraints": [
+    "增量重算只使用「磁盘基线 + 会话 overlay/style」真值，不依赖前端 tile。",
+    "保存时仅剥离 dirty_formula_coords 命中的公式 <v>，未受影响缓存逐字节保留。",
+    "子区块补丁必须保留未建模属性与规则，并通过 xlsx_validator 硬校验。",
+    "工作表内 <drawing> 数量必须 ≤ 1；无法合并时返回保护性错误。",
+    "不改变排序语义、AI 提案、预览与渲染底座。"
+  ],
+  "stop_conditions": [],
+  "validation": {
+    "rust_xlsx_targeted": "passed: cargo test --lib xlsx -> 30/30",
+    "rust_ed_targeted": "passed: cargo test --lib ed:: -> 13/13",
+    "rust_native_targeted": "passed: cargo test --lib doc::native_xlsx::tests -> 7/7",
+    "incremental_recalc": "passed: A1/B1=25/C1=50 all in affectedCells with cache_state Verified",
+    "partial_formula_cache": "passed: invalidated_formula_caches==1; Z1 <v>300</v> preserved and readable via calamine; B1 cache stripped",
+    "xml_lossless": "passed: col style/bestFit, pageSetUpPr, outlinePr, iconSet, whole-type validation preserved; filterColumn outside range removed; drawing count==1; validator passed",
+    "drawing_guard": "passed: existing native drawing + binder chart -> DOC_XLSX_DRAWING_EXISTING; sheet without drawing writes exactly one <drawing>",
+    "typescript": "passed (0 errors)",
+    "frontend_sheet_core": "passed: sheetCore 7/7 (includes new applyAffected downstream assertion)",
+    "frontend_bxlsx_component": "passed: ED-BXLSX-FOUNDATION-01 updated to canvas host assertions",
+    "governance_generate": "passed (693 @GOV blocks, 1911 tests)",
+    "governance_audit": "failed (exit 1) but zero findings involving changed files; remaining findings are pre-existing/concurrent workspace items waived by the human",
+    "real_webview": "not verified"
+  },
+  "runtime_report": ".governance/issues/ED-XLSX-P1-FORMULA-XML-01.md",
+  "changed_files": [
+    "src-tauri/src/ed/xlsx_session.rs",
+    "src-tauri/src/doc/native_xlsx.rs",
+    "src-tauri/src/doc/xlsx_formula.rs",
+    "src-tauri/src/doc/xlsx_styles.rs",
+    "src/sheet/sheetCore.test.ts",
+    "src/components/ed/EditorControls.test.tsx",
+    ".governance/issues/ED-XLSX-P1-FORMULA-XML-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "unresolved_items": [
+    "Live WKWebView not manually verified (instant formula values, downstream updates, Excel reopen, chart insertion on sheets with native drawings).",
+    "Cross-sheet downstream recalculation is not part of the commit path; read path still evaluates cross-sheet formulas.",
+    "Each commit re-reads the workbook from disk for incremental recalculation; a session-level byte/parse cache is future work.",
+    "apply_cell_patches_to_bytes only marks direct patch coords dirty; full dependency invalidation requires the authoritative session save path.",
+    "Existing drawing merge is intentionally rejected with DOC_XLSX_DRAWING_EXISTING instead of appending anchors.",
+    "Full cargo/vitest suites and governance audit keep pre-existing failures from AG/PPTX/Cloud work; waived by the 2026-12-05 human decision."
+  ],
+  "resolution": "2026-12-05 人类验收通过（Rust 定向 30/30、native 7/7、tsc、sheetCore 7/7、BXLSX 组件用例），进入第三阶段。",
+  "_source_key": "ed_xlsx_p1_formula_xml_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

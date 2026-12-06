@@ -1,0 +1,45 @@
+{
+  "id": "P09",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-09-29 人类在阅读 §14.31 P09 精确 Scope 提案后明确回复‘确认’；仅确认该工作包所列文件和语义，不解除父 G5 BLOCKED 或 P08 未完成项。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.31",
+  "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.32",
+  "scope_reason": "模型协议与流完整性：先锁定 AgentTurn 和辅助路径的生产字节解析、控制封套及原文件内测试；不改门禁、编辑器、DOCX 或云端网关。",
+  "allowed_files": [
+    "src-tauri/src/ent/gateway.rs",
+    "src-tauri/src/ag/model_output.rs",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    ".governance/active_scope.json",
+    "scripts/test_governance.test.mjs",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "read_only_consumers": [
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/assist_runtime.rs",
+    "cloud/dev-gateway/providers.mjs"
+  ],
+  "changed_files": [
+    "src-tauri/src/ent/gateway.rs",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "validation": [
+    "2026-09-29 test-first 网关逐字节中文/表情用例在旧解析器失败、修复后通过；网关定向 14/14。",
+    "精确五文件 test:plan 与获准权限下 test:related exit 0：前端 632/632、Rust unit 436/436、core_chain 5/5、sm_broadcast 4/4、TypeScript、doc-tests、governance:audit；test:governance 21/21，ADUS 337 GOV 块、111 资产、1061 用例，rustfmt/diff check 通过。首次受限沙箱全量测试因本地端口权限及 LibreOffice signal 6 失败，不算通过。",
+    "P09 仅自动化解析契约 READY；H02 真实应用、真实 provider、显式重试与工具零误执行系统验收 NOT_RUN。"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "P08/M1/G5 仍未整体闭合；H02 真实应用与 provider 验收不能由固定字节流自动化替代。",
+    "非法 SSE 结构与非法 JSON 共用现有 AG_GW_STREAM_INVALID_JSON 错误码；若需细粒度代码和单帧流量上限须另立范围。"
+  ],
+  "_source_key": "active_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

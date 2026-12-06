@@ -1,18 +1,27 @@
 #!/usr/bin/env node
-// PreToolUse 钩子：编辑时刻强制 ADP Scope Lock。
-// 仅当项目根存在 .governance/active_scope.json（活跃 Scope Lock）时生效：
-//   - confirmation 必须为 YES，否则阻断任何文件编辑（ADP §3.1：PENDING 时不得修改文件）
-//   - 目标文件必须落在 allowed_files 内、且不在 forbidden_files 内，否则阻断（SCOPE_VIOLATION）
-// 无活跃 Scope Lock（文件不存在）时一律放行，不干扰 DOC_ONLY / CODE_CHANGE_MINOR / 未开始的任务。
+// PreToolUse 钩子：编辑时刻强制 ADP Scope Lock（多 Scope 版本，GOV-MULTI-SCOPE-01）。
+//
+// 定位规则（按优先级）：
+//   1. 环境变量 BINDER_SCOPE_ID 指定的 Scope（.governance/scopes/<ID>.json 或归档目录）
+//   2. .governance/active_scope.json 指针文件的 active_scope_id
+//   3. 旧版单体 active_scope.json（无指针字段）→ 整文件作为活跃 Scope
+// 允许范围 = 活跃 Scope 的 allowed_files ∪ 指针 parallel_scope_ids 登记 Scope 的 allowed_files。
+// 无 Scope Lock 时一律放行，不干扰 DOC_ONLY / CODE_CHANGE_MINOR / 未开始的任务。
 //
 // 协议：读取 stdin 的 PreToolUse JSON；放行 exit 0；阻断 exit 2 并在 stderr 给出原因。
-// 失败开放（fail-open）：自身解析或 IO 异常时放行，避免钩子故障锁死会话。
+// 失败开放（fail-open）：自身解析或 IO 异常时放行，避免钩子故障锁死会话；
+// 但「找到 Scope 且判定越权」一律阻断（fail-closed）。
 
-import { readFileSync, existsSync } from 'fs';
-import { join, isAbsolute, relative } from 'path';
+import { readFileSync } from 'fs';
+import { isAbsolute, relative } from 'path';
+import {
+  ACTIVE_SCOPE_REL,
+  DEFAULT_SCOPES_DIR,
+  loadScopeRegistry,
+  matchesAnyPattern,
+} from './scope_registry.mjs';
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
-const SCOPE_FILE_REL = '.governance/active_scope.json';
 
 function allow() { process.exit(0); }
 function block(reason) { process.stderr.write(`[scope_lock_guard] ${reason}\n`); process.exit(2); }
@@ -27,42 +36,44 @@ const toolName = payload?.tool_name;
 if (!EDIT_TOOLS.has(toolName)) allow();
 
 const cwd = payload?.cwd || process.cwd();
-const scopePath = join(cwd, SCOPE_FILE_REL);
-if (!existsSync(scopePath)) allow(); // 无活跃 Scope Lock
-
-let scope;
-try { scope = JSON.parse(readFileSync(scopePath, 'utf8')); } catch { allow(); }
-
 const filePath = payload?.tool_input?.file_path;
 if (!filePath) allow();
+
+let registry;
+try { registry = loadScopeRegistry(cwd); } catch { allow(); }
+// 存储层损坏时 fail-open（钩子不得锁死会话）；审计侧另有 fail-closed 检查。
+if (registry.error && !registry.legacy) allow();
+
+const active = registry.active;
+if (!active) allow();
 
 // 目标文件归一化为相对项目根的路径
 let rel = isAbsolute(filePath) ? relative(cwd, filePath) : filePath;
 rel = rel.split('\\').join('/');
 
-// Scope Lock 文件自身始终可写，以便建立/更新锁
-if (rel === SCOPE_FILE_REL || rel.startsWith('.governance/')) allow();
+// 指针与 Scope 存储自身始终可写，便于建立/更新锁
+const scopesDir = registry.pointer?.scopes_dir || DEFAULT_SCOPES_DIR;
+if (rel === ACTIVE_SCOPE_REL || rel === scopesDir || rel.startsWith(`${scopesDir}/`)) allow();
 
-function stripComment(s) { const h = s.indexOf('#'); return (h === -1 ? s : s.slice(0, h)).trim(); }
-function matchesPattern(file, pattern) {
-  const p = stripComment(pattern);
-  if (!p) return false;
-  if (p.endsWith('/**')) { const prefix = p.slice(0, -3); return file === prefix || file.startsWith(`${prefix}/`); }
-  return file === p;
+const scopeLabel = `${active.id ?? active.scope_id ?? '(unnamed)'}${process.env.BINDER_SCOPE_ID ? ' [BINDER_SCOPE_ID]' : ''}`;
+
+// 已登记并行 Scope 与活跃 Scope 共同构成允许集合；forbidden 一票否决。
+const scopes = [active, ...(registry.parallel || [])];
+
+for (const scope of scopes) {
+  if (matchesAnyPattern(rel, scope.forbidden_files)) {
+    block(`文件 ${rel} 命中 Scope ${scope.id ?? '(unnamed)'} 的 forbidden_files，禁止修改（SC-01 SCOPE_VIOLATION）。`);
+  }
 }
-function matchesAny(file, patterns) { return (patterns || []).some(pat => matchesPattern(file, pat)); }
 
-const confirmation = String(scope.confirmation || '').toUpperCase();
+const confirmation = String(active.confirmation || '').toUpperCase();
 if (confirmation !== 'YES') {
-  block(`Scope Lock confirmation 当前为 "${scope.confirmation ?? '未设置'}"，人类确认 YES 前不得修改文件（ADP §3.1）。目标：${rel}`);
+  block(`Scope Lock confirmation 当前为 "${active.confirmation ?? '未设置'}"（Scope ${scopeLabel}），人类确认 YES 前不得修改文件（ADP §3.1）。目标：${rel}`);
 }
 
-if (matchesAny(rel, scope.forbidden_files)) {
-  block(`文件 ${rel} 命中 Scope Lock forbidden_files，禁止修改（SC-01 SCOPE_VIOLATION）。`);
-}
-
-if (!matchesAny(rel, scope.allowed_files)) {
-  block(`文件 ${rel} 不在 Scope Lock allowed_files 范围内（SC-01 SCOPE_VIOLATION）。如需扩展范围，按 ADP §3.3 等待人类确认。`);
+const allowed = scopes.some((scope) => matchesAnyPattern(rel, scope.allowed_files));
+if (!allowed) {
+  block(`文件 ${rel} 不在 Scope ${scopeLabel}（含已登记并行 Scope）的 allowed_files 范围内（SC-01 SCOPE_VIOLATION）。如需扩展范围，按 ADP §3.3 等待人类确认。`);
 }
 
 allow();

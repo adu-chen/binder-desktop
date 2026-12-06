@@ -1,0 +1,62 @@
+{
+  "id": "AG-PERMISSION-PREF-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "title": "代理权限级别按会话记忆并在重启后恢复",
+  "status": "BLOCKED",
+  "confirmation": "YES",
+  "authorization": "2026-12-03 人类选择「按会话记住 + 新会话沿用最近选择」，同意修订 REQ-AG-024 与 A-AG-M-T-01 §13.3/§13.4；2026-12-04 调整为「选择只跟随会话，新会话固定默认协作」。",
+  "issue_trace": ".governance/issues/AG-PERMISSION-PREF-01.md",
+  "scope_reason": "修复代理权限档位在应用重启后重置为默认：按会话持久化用户显式选择，重启后恢复；新会话不继承，固定回落 standard；仅改前端投影与本地偏好，不改后端授权事实与硬门禁。",
+  "allowed_files": [
+    ".governance/active_scope.json",
+    ".governance/issues/AG-PERMISSION-PREF-01.md",
+    "docs/01_modules/AG/A-AG-M-D-01_代理功能需求描述.md",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src/store/agStore.ts",
+    "src/components/ag/AgentUI.test.tsx"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "governance.config.json",
+    "docs/research/**",
+    "src-tauri/src/acct/**",
+    "src-tauri/src/ast/**",
+    "src-tauri/src/kb/**",
+    "src-tauri/src/tpl/**",
+    "src-tauri/src/cbt/**"
+  ],
+  "constraints": [
+    "偏好只保存档位枚举与会话 id，不含用户内容、模型标识或密钥；仅本机 localStorage，不上云。",
+    "只有用户显式选择过的档位才可写入偏好；缺失、损坏、未知值一律回落 standard，不得静默启用 autonomous。",
+    "新会话不继承其他会话的显式选择，固定按 standard 呈现与发送；偏好只按会话恢复。",
+    "权限偏好不是授权事实：后端 ag_start_turn 仍按请求值 fail-closed 解析，DiffCard、工作区沙箱与删除护栏不变。",
+    "运行中切换仍只作用于下一回合；单回合冻结语义不变。",
+    "不新增导出符号、不新增 @GOV 块、不新增 RULE/CHAIN/CONSTRAINT/TERM 静态定义。"
+  ],
+  "validation": {
+    "focused_frontend": "passed: AgentUI.test.tsx 86/86（含按会话恢复、新会话默认协作、损坏回落用例）",
+    "typescript": "passed: npx tsc --noEmit exit 0",
+    "test_plan": "passed: selector 要求 frontend-full + rust-full + governance:audit",
+    "related_frontend": "failed: npm test 18 failed / 1121 passed（ED/EditorCore/agRuntime 等既有基线；AgentUI 86/86 通过）",
+    "rust_full": "not_rerun: 本调整未改 Rust；前次 791 passed / 9 failed 为既有基线",
+    "governance_generate": "passed: 689 @GOV blocks, 177 REQ, 185 test assets, 1848 cases",
+    "governance_audit": "failed: 12 条既有基线 findings（TEST_FILE_BUDGET_EXCEEDED ED 29/26、AG 4/3、PRV 3/2 等）；无 finding 指向本包文件",
+    "real_app_restart": "not_verified: 需人工在 Binder 开发构建中观察重启后的权限胶囊"
+  },
+  "stop_conditions": [
+    "SC-04 VALIDATION_BLOCKED: 全量前端、Rust 与 governance:audit 因仓库既有基线失败，当前 Scope 内不可修复；人类可选择接受基线债务或扩展 Scope 清理。"
+  ],
+  "unresolved_items": [
+    "真实 Binder 应用重启后的权限胶囊 UI 尚未人工验证；store 层 hydrateSessions 模拟已覆盖恢复/回落。",
+    "仓库既有 governance:audit 与全量测试债务不在本 Scope 内，可能掩盖与本改动无关的回归。"
+  ],
+  "_source_key": "ag_permission_pref_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

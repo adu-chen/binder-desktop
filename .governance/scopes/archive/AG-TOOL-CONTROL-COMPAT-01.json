@@ -1,0 +1,41 @@
+{
+  "id": "AG-TOOL-CONTROL-COMPAT-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation_basis": "用户在本轮持久事件溯源与控制源/描述差异/精准诊断/累计上限修复建议后明确要求修复；沿用同会话已确认核心Scope，不解除父G5 BLOCKED。",
+  "allowed_files": [
+    "src-tauri/src/ag/model_output.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/verification.rs",
+    "src-tauri/src/ipc/mod.rs",
+    "src/components/ag/AgentVerificationPanel.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/active_scope.json"
+  ],
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.64",
+  "constraints": [
+    "仅兼容goal/route.summary/route.steps描述差异；控制源固定，动作/类型/目标/副作用/歧义/上下文/确认约束仍严格，所有副本先独立校验。",
+    "不调大12/16/2额度，不对成功清零；不重放写操作、不改用户文档/数据库、不新增Provider请求或依赖。",
+    "日志只记录固定原因/字段路径/来源/工具序号及计数，不记录原值/未知键名/Prompt/正文。"
+  ],
+  "validation": [
+    "最终实际23文件test:plan/test:related均exit0，未缩减命令：前端654/654、tsc、Rust485/485、core_chain5/5、sm_broadcast4/4、doc-tests与governance:audit通过；test:governance21/21、build、rustfmt及diff检查通过。",
+    "最终版本真实Binder窗口由AI运行现有隔离批量入口，30/30终态匹配，回执深核验13/13；新增三工具描述差异场景3次真实只读成功/2次模型/0拒绝，累计纠错场景4次模型/1次成功/3次固定原因诊断，分类model_protocol。",
+    "新增5个Rust测试并增强既有共享控制与入口断言：动作/类型/目标/歧义/副作用/上下文/确认差异仍拒绝；未知键、坏枚举/类型/组合及畸形副本不被兼容；字段/来源日志不泄露原值。旧断言按用户批准契约更新并以实质冲突负向矩阵加强，不删除安全断言。"
+  ],
+  "unresolved_items": [
+    "历史回合两次INVALID只保留错误码，不能回溯确定具体坏字段；本包修复已证实描述误冲突，并补未来拒绝诊断，不伪称所有历史根因已确定。",
+    "serde无具体字段路径时显式记录$control，不推断未知位置或输出原值；供应商仍可返回真正非法协议或实质矛盾，保留有界失败，不提高纠错上限。未新增真实Provider请求。",
+    "父G5保持BLOCKED；窗口为固定传输+真实核心/临时数据，不替代真实模型语义成功率及专业编辑/接受/保存验收。"
+  ],
+  "_source_key": "tool_control_compatibility_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

@@ -1,0 +1,78 @@
+{
+  "id": "PROD-AUTH-CUTOVER-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "authorization": "2026-12-05 人类《客户端生产网关与真实登录切轨 · S1a》指令",
+  "issue_trace": ".governance/issues/PROD-AUTH-CUTOVER-01.md",
+  "scope_reason": "S1a：dev/prod 认证边界 + TokenVault 归口 + 401 清库不重试 + acct.status/login/logout；订阅状态留 S1b。",
+  "allowed_files": [
+    "src-tauri/src/ent/gateway.rs",
+    "src-tauri/src/ent/byok.rs",
+    "src-tauri/src/acct/token.rs",
+    "src-tauri/src/acct/session.rs",
+    "src-tauri/src/acct/commands.rs",
+    "src-tauri/src/acct/mod.rs",
+    "src-tauri/src/lib.rs",
+    "docs/01_modules/ACCT/A-ACCT-M-T-01_账号会话技术设计.md",
+    "docs/01_modules/ACCT/A-ACCT-I-P-01_账号会话接口协议.md",
+    "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md",
+    "docs/01_modules/ENT/A-ENT-I-P-01_订阅门控接口协议.md",
+    ".governance/issues/PROD-AUTH-CUTOVER-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    ".governance/test-governance.json",
+    "cloud/dev-gateway/**",
+    "src/**",
+    "src-tauri/src/ag/**",
+    "src-tauri/src/doc/**"
+  ],
+  "constraints": [
+    "prod 禁 dev@binder.local；无令牌 ENT_NO_TOKEN+reauth_required。",
+    "prod 必须显式 HTTPS BINDER_GW_URL，禁 localhost 回落。",
+    "401/reauth_required 清 TokenVault 转 Unauthenticated，禁自动重试。",
+    "令牌明文不入 IPC/日志/配置。",
+    "ent.subscription_status 仅文档 blocked，不实现。"
+  ],
+  "runtime_report": ".governance/issues/PROD-AUTH-CUTOVER-01.md",
+  "validation": {
+    "cargo_check": "passed",
+    "governance_generate": "passed (749 @GOV, 139 rules, 264 mappings, 201 assets, 2010 cases)",
+    "governance_audit": "passed (0 findings, 0 failed checks)",
+    "rust_tests": "passed in clean HEAD worktree: prod_auth 5/5, ent::gateway 33/33, acct 5/5, ent::byok 3/3",
+    "main_tree_test_build": "blocked by parallel AG uncommitted change (missing invoke_s1_for_test)",
+    "full_suite": "not run"
+  },
+  "changed_files": [
+    "src-tauri/src/ent/gateway.rs",
+    "src-tauri/src/ent/byok.rs",
+    "src-tauri/src/acct/token.rs",
+    "src-tauri/src/acct/commands.rs",
+    "src-tauri/src/acct/mod.rs",
+    "src-tauri/src/lib.rs",
+    "docs/01_modules/ACCT/A-ACCT-M-T-01_账号会话技术设计.md",
+    "docs/01_modules/ACCT/A-ACCT-I-P-01_账号会话接口协议.md",
+    "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md",
+    "docs/01_modules/ENT/A-ENT-I-P-01_订阅门控接口协议.md",
+    ".governance/issues/PROD-AUTH-CUTOVER-01.md",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "unresolved_items": [
+    "ent.subscription_status blocked until S1b /subscription/status.",
+    "Main-tree cargo test blocked by parallel AG change.",
+    "HEAD 32a9e8c2 lacks uncommitted map module -> not standalone buildable.",
+    "Full regression not run."
+  ],
+  "_source_key": "prod_auth_cutover_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}

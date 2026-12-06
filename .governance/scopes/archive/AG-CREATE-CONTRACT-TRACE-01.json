@@ -1,0 +1,26 @@
+{
+  "id": "AG-CREATE-CONTRACT-TRACE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "READY",
+  "authorization": "用户在9999.html真实日志分析后要求修复，沿用父任务已确认文件范围；不解除父G5 BLOCKED。",
+  "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.68",
+  "constraints": [
+    "不改用户文档/数据库、不新增付费模型请求或执行器，不放宽权限/接受/保存及未知效果保护。",
+    "仅统一创建参数契约、失败回注及原链有限纠错；修复已复现上游静默丢帧与诊断长行截断。",
+    "真实Provider成功率与实际窗口另列未验证；全部既有改动保留。"
+  ],
+  "validation": {
+    "automated": "最终实际45个changed_files的test:plan/test:related均exit0：前端663/663（含网关10/10）、TypeScript、Rust lib492/492、core_chain5/5、sm_broadcast4/4、doc-tests及governance:audit通过；test:governance21/21、生产build、Rust格式/JS语法/diff检查通过。",
+    "contract": "真实核心+临时目录/内存库/固定HTTP：空创建参数拒绝→无文本控制响应隔离→同链纠错后唯一真实确认等待；连续三次参数拒绝触顶；无资源落盘或内容Diff。SSE逐字节/多字节/畸形/截断/处理异常与>64KiB日志分片重组及缺/重复检测通过。",
+    "retry_record": "补强磁盘和waiting回执断言后的首次最终重跑在前端治理inventory用例发生10秒超时及worker onTaskUpdate超时，未报告Agent业务断言失败。原配置治理21/21、该用例223ms复跑通过；随后同一最终45文件test:plan/test:related全部exit0。没有调整超时、并发配置或断言；测试运行超时的系统级根因未确认，不将失败记录删除。",
+    "system": "未调用真实Provider、未执行本版窗口/实际HTML编辑器接受保存，不把固定传输等同于生产语义成功率；父G5仍BLOCKED。"
+  },
+  "unresolved_items": [
+    "真实Provider与窗口最小复验按VAL CT05另行执行；历史batch_json_invalid不能由本包回溯确定根因。",
+    "日志分片避免单行64KiB截断并能检测缺片，但不保证第三方采集器或人工复制不丢整条记录；本机明文调试默认关闭，不公开或提交。"
+  ],
+  "_source_key": "create_contract_trace_work_package",
+  "_archived_from": "active_scope.json (schema v1)",
+  "_archived_at": "2026-12-05"
+}
