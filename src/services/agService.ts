@@ -100,7 +100,12 @@ function sanitizeInlineHtml(html: string): string {
   });
 }
 import { devTrace, resetDevLogQueue } from "./feDevLog";
-import { getActiveBlockSnapshotByIndex, getActiveDocumentContent, getActiveEditor } from "./edLocate";
+import {
+  getActiveBlockSnapshotByIndex,
+  getActiveDocumentContent,
+  getActiveEditor,
+  getActiveEditorBinding,
+} from "./edLocate";
 import { loadDocs } from "./wsService";
 import { applyOpenSessionDiff, loadDiffDetails, loadPersistedDiffs } from "./deService";
 import { ensureHeadlessSession, isHeadlessEditablePath } from "./edService";
@@ -2624,8 +2629,9 @@ async function startTurnWithOptions(
         }
       };
       onContextRequest.onmessage = (request) => {
+        // DIFF-P2-05：所有活跃宿主（TipTap / HtmlCanvasEditor / PlainTextEditor）均等待 queued 预览落位后再采集上下文
         const hasQueuedCurrentEditorPreview = () =>
-          getActiveEditor() !== null
+          (getActiveEditor() !== null || getActiveEditorBinding() !== null)
           && deStore.getSnapshot().diffs.some((diff) =>
             diff.turnId === turnId
             && diff.state === "pending"

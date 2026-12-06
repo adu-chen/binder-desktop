@@ -21,6 +21,41 @@ pub(super) fn patch_tool_result_next_base(
         let Some(obj) = inner.as_object_mut() else {
             return false;
         };
+        // 契约一（S2）：DOCX UDE 回执（含 staged.nextRevision / staged.postEditContentHash）
+        // 统一以 UDE 的 docRevision + doc-v1-* postEditContentHash 作为 next_base，
+        // 严禁回灌 1.0 edStore 的 sessionVersion / 裸 HTML contentHash 导致版本与哈希双轨割裂。
+        if let Some((doc_rev, doc_hash)) = obj
+            .get("staged")
+            .and_then(|v| v.as_object())
+            .and_then(|staged| {
+                let ude_rev = staged
+                    .get("nextRevision")
+                    .or_else(|| staged.get("docRevision"))
+                    .and_then(|v| v.as_u64())?;
+                let ude_hash = staged
+                    .get("postEditContentHash")
+                    .or_else(|| staged.get("contentHash"))
+                    .and_then(|v| v.as_str())
+                    .filter(|h| !h.is_empty())
+                    .map(ToString::to_string)?;
+                Some((ude_rev, ude_hash))
+            })
+        {
+            obj.insert(
+                "next_base".to_string(),
+                serde_json::json!({
+                    "docRevision": doc_rev,
+                    "contentHash": doc_hash,
+                }),
+            );
+            if let Some(summary) = obj.get("summary").and_then(|v| v.as_str()) {
+                let updated = format!(
+                    "{summary} 最新 base: docRevision={doc_rev}, contentHash={doc_hash}。"
+                );
+                obj.insert("summary".to_string(), serde_json::Value::String(updated));
+            }
+            return true;
+        }
         obj.insert(
             "next_base".to_string(),
             serde_json::json!({
@@ -683,5 +718,65 @@ mod tests {
             !disjoint_diags.iter().any(|d| d.code == "orphan_trailing_heading"),
             "disjoint single-heading edit should not be flagged as orphan_trailing_heading"
         );
+    }
+
+    // covers: BR-AG-DATA-012
+    #[test]
+    fn patch_tool_result_next_base_preserves_docx_ude_revision_and_falls_back_for_legacy() {
+        let ude_inner = serde_json::json!({
+            "ok": true,
+            "summary": "已暂存 2 项 UDE 修改。",
+            "staged": {
+                "nextRevision": 7,
+                "postEditContentHash": "doc-v1-abc123"
+            }
+        });
+        let mut ude_msg = serde_json::json!({
+            "role": "tool",
+            "tool_call_id": "call-ude",
+            "content": serde_json::json!({
+                "toolResult": ude_inner.to_string()
+            })
+            .to_string()
+        });
+        assert!(patch_tool_result_next_base(
+            &mut ude_msg,
+            "call-ude",
+            99,
+            "legacy-html-hash"
+        ));
+        let ude_wrapper: serde_json::Value =
+            serde_json::from_str(ude_msg["content"].as_str().unwrap()).unwrap();
+        let ude_patched: serde_json::Value =
+            serde_json::from_str(ude_wrapper["toolResult"].as_str().unwrap()).unwrap();
+        assert_eq!(ude_patched["next_base"]["docRevision"], 7);
+        assert_eq!(ude_patched["next_base"]["contentHash"], "doc-v1-abc123");
+        assert!(ude_patched["next_base"].get("sessionVersion").is_none());
+        assert!(ude_patched["summary"]
+            .as_str()
+            .unwrap()
+            .contains("docRevision=7, contentHash=doc-v1-abc123"));
+
+        let legacy_inner = serde_json::json!({
+            "summary": "第 1 批已生成 1 张建议卡。"
+        });
+        let mut legacy_msg = serde_json::json!({
+            "role": "tool",
+            "tool_call_id": "call-legacy",
+            "content": serde_json::json!({
+                "toolResult": legacy_inner
+            })
+            .to_string()
+        });
+        assert!(patch_tool_result_next_base(
+            &mut legacy_msg,
+            "call-legacy",
+            12,
+            "h-12"
+        ));
+        let legacy_wrapper: serde_json::Value =
+            serde_json::from_str(legacy_msg["content"].as_str().unwrap()).unwrap();
+        assert_eq!(legacy_wrapper["toolResult"]["next_base"]["sessionVersion"], 12);
+        assert_eq!(legacy_wrapper["toolResult"]["next_base"]["contentHash"], "h-12");
     }
 }

@@ -338,13 +338,18 @@ pub async fn exec_html_edit<R: tauri::Runtime>(
     }
 
     let staged = resp.payload.unwrap_or(Value::Null);
-    let next_source = staged
-        .get("nextSource")
+    let before_snippet = staged
+        .get("beforeSnippet")
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let before_snippet = staged
-        .get("beforeSnippet")
+    let before_source = staged
+        .get("beforeSource")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| before_snippet.clone());
+    let next_source = staged
+        .get("nextSource")
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
@@ -369,73 +374,86 @@ pub async fn exec_html_edit<R: tauri::Runtime>(
     let mut created_diff_id: Option<String> = None;
     let mut created_batch_id: Option<String> = None;
     if !dry_run && !next_source.is_empty() {
-        if let Some(app_state) = app.try_state::<AppState>() {
-            if let Ok(ws) = active_ws(&app_state) {
-                let diff_id = gen_id("diff");
-                let batch_id = gen_id("batch");
-                let payload_ref = format!("pl_{diff_id}");
-                let created_at = now_millis();
-                let persisted_ops = json!({
-                    "kind": "replace_document",
-                    "payloadVersion": 2,
-                    "_projection": {
-                        "patchKind": "replace_document",
-                        "hostKind": "html_canvas",
-                        "anchor": staged.get("anchor").cloned().unwrap_or(Value::Null),
-                        "beforeText": before_snippet,
-                        "afterText": after_snippet,
-                        "locationLabel": format!("HTML-UDE 原子修改（{} 项操作）", op_count),
-                        "draftMode": draft_mode,
-                        "snapshotSource": snapshot_source,
-                        "baseSessionVersion": staged.get("baseSessionVersion").cloned().unwrap_or(Value::Null),
-                        "baseContentHash": staged.get("baseContentHash").cloned().unwrap_or(Value::Null),
-                    }
-                });
-                let proposal = ChangeProposal {
-                    origin_task: "ag_turn".to_string(),
-                    target: DocRef {
-                        workspace_id: ws.workspace_id.clone(),
-                        doc_type: "html".to_string(),
-                        rel_path: rel_path.clone(),
-                    },
-                    after_content: next_source.into_bytes(),
-                    before_snapshot: Some(before_snippet.clone()),
-                    style_ops: Some(persisted_ops.to_string()),
-                };
-                if let Ok(mut pending) = generate_diff(
-                    &proposal,
-                    &diff_id,
-                    "AG",
-                    &payload_ref,
-                    created_at,
-                    LocateResult::Located,
-                ) {
-                    pending.proposal_batch_id = batch_id.clone();
-                    pending.group_index = 1;
-                    pending.group_count = 1;
-                    let batch = ProposalBatch {
-                        proposal_batch_id: batch_id.clone(),
-                        workspace_id: ws.workspace_id,
-                        turn_id: Some(turn_id.to_string()),
-                        tool_call_id: Some(call_id.to_string()),
-                        grouping_version: 1,
-                        created_at,
-                    };
-                    if let Ok(conn) = lock_db(&app_state) {
-                        if persist_proposal_batch(
-                            &conn,
-                            &batch,
-                            &[(payload_ref, build_payload(&proposal), pending)],
-                        )
-                        .is_ok()
-                        {
-                            created_diff_id = Some(diff_id);
-                            created_batch_id = Some(batch_id);
-                        }
-                    }
-                }
+        let app_state = app.try_state::<AppState>().ok_or_else(|| {
+            IpcError::new("DE_PERSIST_FAILED", "AppState 不可用，无法落库 HTML 修改提案", false, false)
+        })?;
+        let ws = active_ws(&app_state)?;
+        let diff_id = gen_id("diff");
+        let batch_id = gen_id("batch");
+        let payload_ref = format!("pl_{diff_id}");
+        let created_at = now_millis();
+        // DIFF-P0-01: 展示摘要（beforeSummary/afterSummary，含 2400 字符裁剪与 Vault 折叠）与执行真值
+        // （before_snapshot / after_content 完整源码）严格分离，严禁把截断摘要回写至 _projection.afterText。
+        let persisted_ops = json!({
+            "kind": "replace_document",
+            "payloadVersion": 2,
+            "_projection": {
+                "patchKind": "replace_document",
+                "hostKind": "html_canvas",
+                "anchor": staged.get("anchor").cloned().unwrap_or(Value::Null),
+                "beforeSummary": before_snippet,
+                "afterSummary": after_snippet,
+                "locationLabel": format!("HTML-UDE 原子修改（{} 项操作）", op_count),
+                "draftMode": draft_mode,
+                "snapshotSource": snapshot_source,
+                "baseSessionVersion": staged.get("baseSessionVersion").cloned().unwrap_or(Value::Null),
+                "baseContentHash": staged.get("baseContentHash").cloned().unwrap_or(Value::Null),
             }
-        }
+        });
+        let proposal = ChangeProposal {
+            origin_task: "ag_turn".to_string(),
+            target: DocRef {
+                workspace_id: ws.workspace_id.clone(),
+                doc_type: "html".to_string(),
+                rel_path: rel_path.clone(),
+            },
+            after_content: next_source.into_bytes(),
+            before_snapshot: Some(before_source),
+            style_ops: Some(persisted_ops.to_string()),
+        };
+        let mut pending = generate_diff(
+            &proposal,
+            &diff_id,
+            "AG",
+            &payload_ref,
+            created_at,
+            LocateResult::Located,
+        )
+        .map_err(|e| {
+            IpcError::new(
+                "DE_PERSIST_FAILED",
+                &format!("生成 HTML PendingDiff 失败: {e:?}"),
+                false,
+                false,
+            )
+        })?;
+        pending.proposal_batch_id = batch_id.clone();
+        pending.group_index = 1;
+        pending.group_count = 1;
+        let batch = ProposalBatch {
+            proposal_batch_id: batch_id.clone(),
+            workspace_id: ws.workspace_id,
+            turn_id: Some(turn_id.to_string()),
+            tool_call_id: Some(call_id.to_string()),
+            grouping_version: 1,
+            created_at,
+        };
+        let conn = lock_db(&app_state)?;
+        persist_proposal_batch(
+            &conn,
+            &batch,
+            &[(payload_ref, build_payload(&proposal), pending)],
+        )
+        .map_err(|e| {
+            IpcError::new(
+                "DE_PERSIST_FAILED",
+                &format!("持久化 HTML PendingDiff 失败: {e}"),
+                true,
+                false,
+            )
+        })?;
+        created_diff_id = Some(diff_id);
+        created_batch_id = Some(batch_id);
     }
 
     let host_diagnostics =
@@ -549,9 +567,16 @@ pub(crate) fn extract_html_host_diagnostics(
                     severity,
                     location: item
                         .get("selector")
-                        .or_else(|| item.get("sid"))
                         .and_then(Value::as_str)
                         .map(|s| format!("{rel_path}#{s}"))
+                        .or_else(|| {
+                            item.get("sid").and_then(|v| {
+                                v.as_str()
+                                    .map(|s| format!("{rel_path}#sid:{s}"))
+                                    .or_else(|| v.as_u64().map(|n| format!("{rel_path}#sid:{n}")))
+                                    .or_else(|| v.as_i64().map(|n| format!("{rel_path}#sid:{n}")))
+                            })
+                        })
                         .or_else(|| Some(rel_path.to_string())),
                     message: item
                         .get("message")
@@ -622,5 +647,36 @@ mod tests {
         );
         assert!(diags.iter().any(|d| d.code == "HTML_SCRIPT_ERROR" && d.severity == "error"));
         assert!(diags.iter().any(|d| d.code == "HTML_HORIZONTAL_OVERFLOW" && d.severity == "warning"));
+    }
+
+    // covers: BR-AG-DATA-018, BR-AG-STATE-006
+    #[test]
+    fn extract_html_host_diagnostics_formats_numeric_and_string_sid_locations() {
+        let diags = extract_html_host_diagnostics(
+            "deck/report.html",
+            Some(&json!({
+                "issues": [
+                    { "code": "HTML_NUM_SID", "severity": "error", "sid": 42, "message": "numeric sid" },
+                    { "code": "HTML_STR_SID", "severity": "warning", "sid": "s_7", "message": "string sid" },
+                    { "code": "HTML_SELECTOR", "severity": "warning", "selector": "#hero", "sid": 1, "message": "selector wins" }
+                ]
+            })),
+            false,
+        );
+        let num_diag = diags.iter().find(|d| d.code == "HTML_NUM_SID").unwrap();
+        assert_eq!(num_diag.severity, "error");
+        assert_eq!(num_diag.location.as_deref(), Some("deck/report.html#sid:42"));
+
+        let str_diag = diags.iter().find(|d| d.code == "HTML_STR_SID").unwrap();
+        assert_eq!(str_diag.severity, "warning");
+        assert_eq!(str_diag.location.as_deref(), Some("deck/report.html#sid:s_7"));
+
+        let sel_diag = diags.iter().find(|d| d.code == "HTML_SELECTOR").unwrap();
+        assert_eq!(sel_diag.location.as_deref(), Some("deck/report.html##hero"));
+
+        let heal_diags = extract_html_host_diagnostics("deck/report.html", Some(&json!({})), true);
+        assert!(heal_diags
+            .iter()
+            .any(|d| d.code == "HTML_NEEDS_SELF_HEAL" && d.severity == "error"));
     }
 }

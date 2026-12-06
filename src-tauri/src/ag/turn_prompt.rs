@@ -46,47 +46,85 @@ fn edit_resume_message(
             .iter()
             .map(|p| (p.diff_id.as_str(), p))
             .collect();
-    let summary = pending
-        .iter()
-        .take(8)
-        .map(|fact| {
-            let mut detail = format!("{}#{}", fact.rel_path, fact.diff_id);
-            if let Some(preview) = preview_by_id.get(fact.diff_id.as_str()) {
-                let mut parts: Vec<String> = Vec::new();
-                let targets = if !preview.affected_targets.is_empty() {
-                    preview.affected_targets.iter().take(4).cloned().collect::<Vec<_>>().join(",")
-                } else if !preview.created_block_ids.is_empty() {
-                    preview.created_block_ids.iter().take(4).cloned().collect::<Vec<_>>().join(",")
-                } else {
-                    String::new()
-                };
-                if !targets.is_empty() {
-                    parts.push(format!("目标={targets}"));
-                }
-                if let Some(label) = preview.location_label.as_deref().filter(|s| !s.is_empty()) {
-                    parts.push(label.to_string());
-                }
-                match (
-                    preview.before_summary.as_deref().filter(|s| !s.is_empty()),
-                    preview.after_summary.as_deref().filter(|s| !s.is_empty()),
-                ) {
-                    (Some(before), Some(after)) => parts.push(format!("「{before}」→「{after}」")),
-                    (None, Some(after)) => parts.push(format!("新增「{after}」")),
-                    (Some(before), None) => parts.push(format!("删除「{before}」")),
-                    (None, None) => {}
-                }
-                if !parts.is_empty() {
-                    detail.push_str(&format!("（{}）", parts.join("；")));
-                }
+    let active_rel_path = facts
+        .active_target
+        .as_ref()
+        .map(|t| t.rel_path.as_str());
+    let format_fact = |fact: &crate::types::AgentContextProposalFactV1| -> String {
+        let mut detail = format!("{}#{}", fact.rel_path, fact.diff_id);
+        if let Some(preview) = preview_by_id.get(fact.diff_id.as_str()) {
+            let mut parts: Vec<String> = Vec::new();
+            let targets = if !preview.affected_targets.is_empty() {
+                preview.affected_targets.iter().take(4).cloned().collect::<Vec<_>>().join(",")
+            } else if !preview.created_block_ids.is_empty() {
+                preview.created_block_ids.iter().take(4).cloned().collect::<Vec<_>>().join(",")
+            } else {
+                String::new()
+            };
+            if !targets.is_empty() {
+                parts.push(format!("目标={targets}"));
             }
-            detail
-        })
+            if let Some(label) = preview.location_label.as_deref().filter(|s| !s.is_empty()) {
+                parts.push(label.to_string());
+            }
+            match (
+                preview.before_summary.as_deref().filter(|s| !s.is_empty()),
+                preview.after_summary.as_deref().filter(|s| !s.is_empty()),
+            ) {
+                (Some(before), Some(after)) => parts.push(format!("「{before}」→「{after}」")),
+                (None, Some(after)) => parts.push(format!("新增「{after}」")),
+                (Some(before), None) => parts.push(format!("删除「{before}」")),
+                (None, None) => {}
+            }
+            if !parts.is_empty() {
+                detail.push_str(&format!("（{}）", parts.join("；")));
+            }
+        } else if active_rel_path.is_some() && active_rel_path != Some(fact.rel_path.as_str()) {
+            detail.push_str("（后台/非活动文档，未融入当前活动文档）");
+        }
+        detail
+    };
+
+    // DIFF-P2-06：若同时存在已预览进入 LogicalState 与后台/未应用的待裁决修改，分别诚实披露，避免误导模型以为后台修改已融入 currentDocument。
+    let (previewed_facts, background_facts): (
+        Vec<&crate::types::AgentContextProposalFactV1>,
+        Vec<&crate::types::AgentContextProposalFactV1>,
+    ) = if !preview_by_id.is_empty() {
+        pending
+            .iter()
+            .copied()
+            .partition(|fact| preview_by_id.contains_key(fact.diff_id.as_str()))
+    } else {
+        (pending.iter().copied().collect(), Vec::new())
+    };
+    let summary = previewed_facts
+        .iter()
+        .copied()
+        .take(8)
+        .map(format_fact)
         .collect::<Vec<_>>()
         .join("、");
+    let background_clause = if !background_facts.is_empty() {
+        let bg_summary = background_facts
+            .iter()
+            .copied()
+            .take(4)
+            .map(format_fact)
+            .collect::<Vec<_>>()
+            .join("、");
+        format!(
+            "另有 {} 项位于后台/待应用的待裁决修改（{}），尚未融入当前活动文档。",
+            background_facts.len(),
+            bg_summary
+        )
+    } else {
+        String::new()
+    };
     Some(format!(
-        "[EDIT RESUME] 本会话当前有 {} 项已进入预览态的修改：{}。这些修改已融入 currentDocument 的最新 LogicalState（预览态 base），可直接在其上无缝继续编辑，不要重新读取全文，无需等待或要求用户先接受旧建议卡，也不要在回复中解释建议卡叠加或催促点接受。",
-        pending.len(),
-        summary
+        "[EDIT RESUME] 本会话当前有 {} 项已进入预览态的修改：{}。这些修改已融入 currentDocument 的最新 LogicalState（预览态 base），可直接在其上无缝继续编辑，不要重新读取全文，无需等待或要求用户先接受旧建议卡，也不要在回复中解释建议卡叠加或催促点接受。{}",
+        previewed_facts.len().max(1),
+        summary,
+        background_clause
     ))
 }
 
@@ -1128,5 +1166,35 @@ mod tests {
         assert_eq!(previews.len(), 1);
         assert_eq!(previews[0]["diffId"], "d-preview");
         assert!(previews[0].get("state").is_none());
+    }
+
+    // covers: BR-AG-DATA-002
+    #[test]
+    fn edit_resume_message_distinguishes_previewed_from_background_pending_proposals() {
+        let facts = crate::types::AgentContextFacts::V2(
+            serde_json::from_value(serde_json::json!({
+                "version": "agent-context-facts-v2",
+                "workspaceId": "ws",
+                "sessionId": "session",
+                "turnId": "t-2",
+                "contextRevision": 1,
+                "activeTarget": { "relPath": "active.docx", "loadSeq": 1 },
+                "openResources": [],
+                "selections": [],
+                "proposalFacts": [
+                    { "diffId": "d-active", "sessionId": "session", "relPath": "active.docx", "state": "pending", "effectStatus": null, "saved": false },
+                    { "diffId": "d-bg", "sessionId": "session", "relPath": "closed.md", "state": "pending", "effectStatus": null, "saved": false }
+                ],
+                "pendingPreviews": [
+                    { "diffId": "d-active", "relPath": "active.docx", "baseVersion": 2, "baseContentHash": "h1", "createdBlockIds": ["b1"], "state": "previewed" }
+                ]
+            }))
+            .unwrap(),
+        );
+        let msg = edit_resume_message(&facts, "session").unwrap();
+        assert!(msg.contains("active.docx#d-active"));
+        assert!(msg.contains("另有 1 项位于后台/待应用的待裁决修改"));
+        assert!(msg.contains("closed.md#d-bg"));
+        assert!(msg.contains("尚未融入当前活动文档"));
     }
 }
