@@ -1554,6 +1554,12 @@ fn sanitize_ascii_trace_header(raw: &str) -> Option<&str> {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GatewayRoundOptions {
+    pub purpose: Option<&'static str>,
+    pub disable_thinking: bool,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn stream_round_with_session_and_budget<F, O>(
     session_id: Option<&str>,
@@ -1565,6 +1571,48 @@ pub async fn stream_round_with_session_and_budget<F, O>(
     tools: &serde_json::Value,
     max_tokens: Option<usize>,
     on_chunk: F,
+    on_observation: O,
+) -> Result<RoundOutcome, IpcError>
+where
+    F: FnMut(String) -> Result<(), IpcError>,
+    O: FnMut(&str, serde_json::Value) -> Result<(), IpcError>,
+{
+    stream_round_with_options(
+        session_id,
+        turn_id,
+        round_index,
+        provider,
+        model,
+        messages,
+        tools,
+        max_tokens,
+        GatewayRoundOptions::default(),
+        on_chunk,
+        on_observation,
+    )
+    .await
+}
+
+/**
+ * @GOV
+ * codes:    BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-004
+ * type:     RB
+ * chain:    CLOUD-INVOKE
+ * rules:    BR-ENT-STATE-001
+ * boundary: in=SessionTurnModelMessagesToolsBudgetAndGatewayRoundOptions | out=StreamedRoundOutcomeWithPurposeAndThinkingControl | delegate=stream_round_with_session_and_budget | does_not=bypass_subscription_gate_or_store_provider_key | consumer=BR-ENT-STATE-001
+ */
+#[allow(clippy::too_many_arguments)]
+pub async fn stream_round_with_options<F, O>(
+    session_id: Option<&str>,
+    turn_id: &str,
+    round_index: usize,
+    provider: &str,
+    model: &str,
+    messages: &serde_json::Value,
+    tools: &serde_json::Value,
+    max_tokens: Option<usize>,
+    options: GatewayRoundOptions,
+    on_chunk: F,
     mut on_observation: O,
 ) -> Result<RoundOutcome, IpcError>
 where
@@ -1572,7 +1620,10 @@ where
     O: FnMut(&str, serde_json::Value) -> Result<(), IpcError>,
 {
     let url = format!("{}/invoke/stream", resolve_gateway_base_url()?);
-    let purpose = infer_gateway_purpose(messages, tools);
+    let purpose = options
+        .purpose
+        .unwrap_or_else(|| infer_gateway_purpose(messages, tools));
+    let disable_thinking = options.disable_thinking || purpose == "compaction";
     let eval_case_id = crate::ag::dev_log::eval_run_context().1;
     let attempt: u32 = 1;
     let mut trace = RequestLifecycleTrace::new(turn_id, round_index);
@@ -1619,7 +1670,11 @@ where
     let mut body = serde_json::json!({
         "provider": provider, "model": model, "messages": messages, "tools": tools, "token": token,
         "max_tokens": output_limit,
+        "purpose": purpose,
     });
+    if disable_thinking {
+        body["disable_thinking"] = serde_json::Value::Bool(true);
+    }
     if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
         body["session_id"] = serde_json::Value::String(sid.to_string());
     }
@@ -4480,5 +4535,104 @@ mod prod_auth_tests {
             err_ev.meta.as_ref().and_then(|m| m["status"].as_u64()),
             Some(503)
         );
+    }
+
+    // covers: BR-ENT-STATE-001
+    #[test]
+    fn compaction_options_send_purpose_header_and_disable_thinking_flag() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let url = format!("http://{addr}");
+
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let mut captured_purpose: Option<String> = None;
+            let mut captured_body: Option<serde_json::Value> = None;
+            for _ in 0..2 {
+                let (mut conn, _) = listener.accept().unwrap();
+                let mut received = Vec::new();
+                let mut buf = [0u8; 4096];
+                let (header_end, content_length) = loop {
+                    let n = conn.read(&mut buf).unwrap();
+                    assert!(n > 0);
+                    received.extend_from_slice(&buf[..n]);
+                    if let Some(end) = received.windows(4).position(|b| b == b"\r\n\r\n") {
+                        let header = String::from_utf8_lossy(&received[..end]).to_ascii_lowercase();
+                        let length = header
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length: "))
+                            .unwrap_or("0")
+                            .parse::<usize>()
+                            .unwrap();
+                        break (end + 4, length);
+                    }
+                };
+                while received.len() - header_end < content_length {
+                    let n = conn.read(&mut buf).unwrap();
+                    assert!(n > 0);
+                    received.extend_from_slice(&buf[..n]);
+                }
+                let header_str = String::from_utf8_lossy(&received[..header_end]).to_string();
+                let body_str =
+                    String::from_utf8_lossy(&received[header_end..header_end + content_length])
+                        .to_string();
+                if header_str.contains("/auth/login") {
+                    let token = r#"{"token":"compaction-opts-token"}"#;
+                    write!(
+                        conn,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{token}",
+                        token.len()
+                    )
+                    .unwrap();
+                } else {
+                    captured_purpose = header_str
+                        .lines()
+                        .find_map(|line| {
+                            let lower = line.to_ascii_lowercase();
+                            lower
+                                .strip_prefix("x-binder-purpose:")
+                                .map(|v| v.trim().to_string())
+                        });
+                    captured_body = serde_json::from_str(&body_str).ok();
+                    let sse = "event: done\ndata: {\"stop_reason\":\"stop\"}\n\n";
+                    write!(
+                        conn,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",
+                        sse.len()
+                    )
+                    .unwrap();
+                    break;
+                }
+            }
+            (captured_purpose, captured_body)
+        });
+
+        let msgs = serde_json::json!([{"role": "system", "content": "summarize"}, {"role": "user", "content": "hi"}]);
+        let res = tauri::async_runtime::block_on(with_test_gateway(url, async {
+            stream_round_with_options(
+                Some("sess-compaction-opts"),
+                "turn-compaction-opts",
+                3,
+                "deepseek",
+                "deepseek-flash",
+                &msgs,
+                &serde_json::json!([]),
+                Some(4_096),
+                GatewayRoundOptions {
+                    purpose: Some("compaction"),
+                    disable_thinking: true,
+                },
+                |_| Ok(()),
+                |_, _| Ok(()),
+            )
+            .await
+        }));
+        assert!(matches!(res, Ok(RoundOutcome::Done { .. })));
+        let (purpose, body) = server.join().unwrap();
+        assert_eq!(purpose.as_deref(), Some("compaction"));
+        let body = body.expect("captured invoke body");
+        assert_eq!(body["purpose"], "compaction");
+        assert_eq!(body["disable_thinking"], true);
+        assert_eq!(body["max_tokens"], 4_096);
     }
 }

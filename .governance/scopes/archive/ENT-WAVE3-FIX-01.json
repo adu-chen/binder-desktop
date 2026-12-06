@@ -1,0 +1,26 @@
+{
+  "id": "ENT-WAVE3-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-06 人类裁决确认按模块拆分 Wave 3 治理并补齐 @GOV / covers。",
+  "issue_trace": ".governance/issues/ENT-WAVE3-FIX-01.md",
+  "scope_reason": "Wave 3 ENT 模块修复：新增 GatewayRoundOptions 与 stream_round_with_options 透传 purpose='compaction' 与 disable_thinking=true；补齐 @GOV 与单测 covers。",
+  "allowed_files": [
+    ".governance/issues/ENT-WAVE3-FIX-01.md",
+    ".governance/scopes/ENT-WAVE3-FIX-01.json",
+    "src-tauri/src/ent/gateway.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [],
+  "_archived_at": "2026-12-06T21:58:23.670Z"
+}
