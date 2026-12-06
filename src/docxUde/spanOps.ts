@@ -36,6 +36,31 @@ export function findBlockById(doc: PMNode, blockId: string): LocatedBlock | null
     }
     return true;
   });
+  if (found) return found;
+
+  // S3 契约一：统一表格双 ID（b_tbl_* / b_x_*）与图片双 ID（b_img_* / b_p_*）寻址，
+  // 允许调用方直接传入 tableId 或 binderImageId 命中对应的 table / 图片容器段落。
+  doc.descendants((node, pos) => {
+    if (found) return false;
+    if (node.type.name === "table" && node.attrs?.tableId === blockId) {
+      found = { node, pos };
+      return false;
+    }
+    if (
+      node.type.name === "paragraph"
+      && node.childCount === 1
+      && node.firstChild?.type.name === "image"
+      && node.firstChild.attrs?.binderImageId === blockId
+    ) {
+      found = { node, pos };
+      return false;
+    }
+    if (node.attrs?.binderImageId === blockId) {
+      found = { node, pos };
+      return false;
+    }
+    return true;
+  });
   return found;
 }
 

@@ -297,8 +297,30 @@ export type BlockInsertSpec =
       blockId?: string;
     }
   | {
-      nodeType: "shape" | "coverPage";
+      nodeType: "shape";
       attrs?: Record<string, unknown>;
+      shapeKind?: string;
+      text?: string;
+      fillColor?: string;
+      strokeColor?: string;
+      textColor?: string;
+      width?: number | string;
+      height?: number | string;
+      blockId?: string;
+    }
+  | {
+      nodeType: "coverPage";
+      attrs?: Record<string, unknown>;
+      title?: string | InlineRunSpec[];
+      subtitle?: string | InlineRunSpec[];
+      author?: string | InlineRunSpec[];
+      date?: string | InlineRunSpec[];
+      accentColor?: string;
+      coverStyle?: "classic" | "accent" | "academic" | "minimal" | "darkblock";
+      coverAlign?: "auto" | "left" | "center" | "right";
+      breakAfter?: boolean;
+      titleColor?: string;
+      titleFormat?: SpanFormatPatch;
       blockId?: string;
     }
   | {
@@ -778,6 +800,16 @@ export interface UdeInverseSnapshot {
   sideState: UdeSideState;
 }
 
+export interface UdeOpDiagnostic {
+  level: "warning" | "error";
+  code: string;
+  op: string;
+  targetId?: string;
+  rejectedFields?: string[];
+  message: string;
+  suggestion?: string;
+}
+
 export type UdeCommitResult =
   | {
       ok: true;
@@ -789,10 +821,13 @@ export type UdeCommitResult =
       affectedBlockIds: string[];
       affectedDomains: string[];
       highlights: UdeDiffHighlight[];
+      /** 操作级结构化诊断（未识别/未生效字段告警，严禁静默吞字段）。 */
+      diagnostics?: UdeOpDiagnostic[];
       /** 完整事务前文档 + 非内容域快照，保证任意复合事务可 100% 精确无损回滚。 */
       inverseSnapshot: UdeInverseSnapshot;
     }
   | {
       ok: false;
       error: UdeDiagnosticError;
+      diagnostics?: UdeOpDiagnostic[];
     };

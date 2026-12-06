@@ -2596,4 +2596,171 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
       expect(unknownRegion.ok).toBe(false);
     }
   });
+
+  it("契约一 S1-S4: coverPage 扁平写入/补行、严格字段诊断、双 ID 统一与 blocks 紧凑层级投影", async () => {
+    const catalog = (await import("./ude_op_catalog.json")).default;
+    const blockDomain = (catalog.domains as Record<string, unknown>).block;
+    expect(blockDomain).toBeDefined();
+    // S1-a: ude_op_catalog.specExamples 必须覆盖全部 supportedNodeTypes（含 coverPage）
+    const supportedTypes: string[] = (blockDomain as { supportedNodeTypes?: string[] }).supportedNodeTypes ?? [];
+    const specExamples = (blockDomain as { specExamples?: Record<string, unknown> }).specExamples ?? {};
+    for (const nt of supportedTypes) {
+      expect(specExamples).toHaveProperty(nt);
+    }
+
+    // S1-b: block.insert(coverPage) 支持扁平字段并写入真实 coverLine，不静默丢弃
+    const baseState = createUniversalState({
+      type: "doc",
+      content: [
+        { type: "paragraph", attrs: { blockId: "b_p_BODY1" }, content: [{ type: "text", text: "正文首段" }] },
+      ],
+    });
+    const inserted = executeUdeTransaction(baseState, {
+      operations: [
+        {
+          op: "block.insert",
+          position: "prepend",
+          spec: {
+            nodeType: "coverPage",
+            blockId: "b_cov_1",
+            title: "Q3 业务复盘汇报",
+            subtitle: "核心指标与增长策略",
+            author: "产品运营部",
+            date: "2026-10",
+            accentColor: "#0F4761",
+            coverStyle: "classic",
+          },
+        },
+      ],
+    });
+    expect(inserted.ok).toBe(true);
+    if (!inserted.ok) return;
+    expect(inserted.diagnostics).toBeUndefined();
+    const coverProj = projectBlocksWithDeltaStyle(inserted.nextState, { blockIds: ["b_cov_1"] });
+    expect(coverProj).toHaveLength(1);
+    expect(coverProj[0].logicalText).toContain("Q3 业务复盘汇报");
+    expect(coverProj[0].ownStyle.accentColor).toBe("#0F4761");
+    expect((coverProj[0].ownStyle.coverFields as Record<string, string>).title).toBe("Q3 业务复盘汇报");
+    expect((coverProj[0].ownStyle.coverFields as Record<string, string>).subtitle).toBe("核心指标与增长策略");
+
+    // S1-c: object.update(coverPage) 对空封面补建 coverLine，且 highlights.afterText 反映更新后的真实标题
+    const emptyCoverState = createUniversalState({
+      type: "doc",
+      content: [
+        { type: "coverPage", attrs: { blockId: "b_cov_EMPTY", coverStyle: "classic", accentColor: "#156082", owned: true }, content: [] },
+      ],
+    });
+    const patchedEmpty = executeUdeTransaction(emptyCoverState, {
+      operations: [
+        {
+          op: "object.update",
+          targetId: "b_cov_EMPTY",
+          attrs: { title: "补建封面主标题", accentColor: "#0F4761" },
+        },
+      ],
+    });
+    expect(patchedEmpty.ok).toBe(true);
+    if (!patchedEmpty.ok) return;
+    expect(patchedEmpty.highlights[0].afterText).toContain("补建封面主标题");
+    expect(patchedEmpty.highlights[0].afterText).toContain("#0F4761");
+
+    // S1-d: 严禁静默吞字段——部分未识别字段产出 DOCX_FIELD_REJECTED warning（与 AG diagnosticHint 强提醒同码），全未识别字段直接拒绝
+    const partialUnknown = executeUdeTransaction(inserted.nextState, {
+      operations: [
+        {
+          op: "object.update",
+          targetId: "b_cov_1",
+          attrs: { accentColor: "#1E3A5F", bogusField: "should_warn" },
+        },
+      ],
+    });
+    expect(partialUnknown.ok).toBe(true);
+    if (!partialUnknown.ok) return;
+    expect(partialUnknown.diagnostics?.some((d) => d.code === "DOCX_FIELD_REJECTED" && d.rejectedFields?.includes("bogusField"))).toBe(true);
+
+    const allUnknown = executeUdeTransaction(inserted.nextState, {
+      operations: [
+        {
+          op: "object.update",
+          targetId: "b_cov_1",
+          attrs: { completelyInvalidKey: "nope" },
+        },
+      ],
+    });
+    expect(allUnknown.ok).toBe(false);
+    if (!allUnknown.ok) {
+      expect(allUnknown.error.reason).toBe("all_fields_rejected");
+    }
+
+    // S3 & S4: 表格双 ID 统一寻址 + 默认紧凑顶层投影 + 嵌套展开继承父块 page
+    const richState = createUniversalState({
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { blockId: "b_h_1", level: 1 }, content: [{ type: "text", text: "一、总览" }] },
+        {
+          type: "table",
+          attrs: { blockId: "b_x_TBL1", tableId: "b_tbl_TBL1" },
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                { type: "tableHeader", attrs: { blockId: "b_c_00" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_c00" }, content: [{ type: "text", text: "指标" }] }] },
+                { type: "tableHeader", attrs: { blockId: "b_c_01" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_c01" }, content: [{ type: "text", text: "数值" }] }] },
+              ],
+            },
+            {
+              type: "tableRow",
+              content: [
+                { type: "tableCell", attrs: { blockId: "b_c_10" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_c10" }, content: [{ type: "text", text: "收入" }] }] },
+                { type: "tableCell", attrs: { blockId: "b_c_11" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_c11" }, content: [{ type: "text", text: "1200万" }] }] },
+              ],
+            },
+          ],
+        },
+        {
+          type: "bulletList",
+          attrs: { blockId: "b_ul_1" },
+          content: [
+            { type: "listItem", attrs: { blockId: "b_li_1" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_li1" }, content: [{ type: "text", text: "要点一" }] }] },
+            { type: "listItem", attrs: { blockId: "b_li_2" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_li2" }, content: [{ type: "text", text: "要点二" }] }] },
+          ],
+        },
+      ],
+    });
+
+    // S3: overview.tables 暴露 blockId ↔ tableId 映射，且 blocks(blockIds=["b_tbl_TBL1"]) 可直接命中
+    const overview = projectDocumentOverview(richState);
+    expect(overview.totalBlocks).toBe(3);
+    expect(overview.tables).toEqual([{ blockId: "b_x_TBL1", tableId: "b_tbl_TBL1", rows: 2, cols: 2 }]);
+    const byTableId = projectBlocksWithDeltaStyle(richState, { blockIds: ["b_tbl_TBL1"] });
+    expect(byTableId).toHaveLength(1);
+    expect(byTableId[0].blockId).toBe("b_x_TBL1");
+    expect(byTableId[0].tableId).toBe("b_tbl_TBL1");
+    expect(byTableId[0].tableSummary).toEqual({ rows: 2, cols: 2 });
+
+    // S4: 默认 includeNested=false 仅返回 3 个顶层块，不把表格单元格/列表子项拍平，且省略普通块静态 capabilities
+    const layoutMetrics = {
+      totalPages: 2,
+      blockMetrics: {
+        b_h_1: { page: 1, heightPx: 32 },
+        b_x_TBL1: { page: 1, heightPx: 140 },
+        b_ul_1: { page: 2, heightPx: 80 },
+      },
+    };
+    const topBlocks = projectBlocksWithDeltaStyle(richState, { layoutMetrics });
+    expect(topBlocks).toHaveLength(3);
+    expect(topBlocks.map((b) => b.blockId)).toEqual(["b_h_1", "b_x_TBL1", "b_ul_1"]);
+    expect(topBlocks[0].capabilities).toBeUndefined();
+    expect(topBlocks[0].atoms).toBeUndefined();
+    expect(topBlocks[1].tableSummary).toEqual({ rows: 2, cols: 2 });
+    expect(topBlocks[2].childCount).toBe(2);
+
+    // S4: includeNested=true 时子块全部继承外层顶层块的 page（不再出现 page: undefined/null）
+    const nestedBlocks = projectBlocksWithDeltaStyle(richState, { includeNested: true, layoutMetrics });
+    expect(nestedBlocks.length).toBeGreaterThan(3);
+    const listItemBlock = nestedBlocks.find((b) => b.blockId === "b_p_li1");
+    expect(listItemBlock?.page).toBe(2);
+    const cellParaBlock = nestedBlocks.find((b) => b.blockId === "b_p_c10");
+    expect(cellParaBlock?.page).toBe(1);
+  });
 });

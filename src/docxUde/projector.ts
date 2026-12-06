@@ -39,16 +39,26 @@ export interface DeltaBlockProjection {
   blockIndex: number;
   nodeType: string;
   headingLevel?: number;
+  /** S3：表格块的规范 tableId 与行列摘要，消除 b_tbl_* 与 b_x_* 双 ID 割裂。 */
+  tableId?: string;
+  tableSummary?: { rows: number; cols: number };
+  /** S3：独立图片段落的规范 binderImageId。 */
+  binderImageId?: string;
+  /** S4：复合容器块（table / list / callout / blockquote / coverPage）的直接子项数。 */
+  childCount?: number;
   styleId: string | null;
   ownStyle: Record<string, unknown>;
-  effectiveStyle: Record<string, unknown>;
+  /** S4：仅包含与 `ownStyle` 存在差异的继承/计算样式，避免重复冗余；无差异时省略。 */
+  effectiveStyle?: Record<string, unknown>;
   logicalText: string;
-  atoms: InlineAtomEntry[];
-  /** 块内占比最高的主字符样式；`deltaRuns` 仅列出与主样式不同的差异片段，显著压缩 Token 并保持 100% 字符精度。 */
-  dominantMarks: Array<{ type: string; attrs?: Record<string, unknown> }>;
-  deltaRuns: InlineRunInfo[];
+  atoms?: InlineAtomEntry[];
+  /** 块内占比最高的主字符样式；无显式字符样式时省略。 */
+  dominantMarks?: Array<{ type: string; attrs?: Record<string, unknown> }>;
+  /** 仅列出与主样式不同的差异片段；无差异时省略。 */
+  deltaRuns?: InlineRunInfo[];
   fingerprint: string;
-  capabilities: string[];
+  /** S4：普通未受保护块省略静态 10 项全量列表；仅受保护块或显式请求 `includeCapabilities: true` 时返回。 */
+  capabilities?: string[];
   page?: number;
 }
 
@@ -58,7 +68,11 @@ export interface DocumentOverviewProjection {
   totalBlocks: number;
   outline: OutlineHeadingNode[];
   tableIds: string[];
+  /** S3：表格块规范身份映射（blockId ↔ tableId + 行列规模）。 */
+  tables?: Array<{ blockId: string; tableId: string; rows: number; cols: number }>;
   imageIds: string[];
+  /** S3：图片块规范身份映射（blockId ↔ binderImageId）。 */
+  images?: Array<{ blockId: string; binderImageId: string; alt?: string }>;
   sideDomains: {
     sectionCount: number;
     textDirections: string[];
@@ -124,22 +138,55 @@ export function projectLayoutGeometryFeedback(
   };
 }
 
-/** 产出高信噪比文档全景总览（含大纲、表/图索引、8 大非内容域摘要及可选分页几何反馈）。 */
+/** 产出高信噪比文档全景总览（含大纲、表/图规范索引、8 大非内容域摘要及可选分页几何反馈）。 */
 export function projectDocumentOverview(
   state: DocxUniversalState,
   layoutMetrics?: LayoutGeometryMetrics,
 ): DocumentOverviewProjection {
   const tableIds: string[] = [];
+  const tables: Array<{ blockId: string; tableId: string; rows: number; cols: number }> = [];
   const imageIds: string[] = [];
+  const images: Array<{ blockId: string; binderImageId: string; alt?: string }> = [];
   let totalBlocks = 0;
 
+  // S4：totalBlocks 对齐顶层块数，与 docx_inspect(mode="blocks") 默认顶层视图口径完全一致
+  state.editorState.doc.forEach((child) => {
+    if (typeof child.attrs?.blockId === "string" && child.attrs.blockId) {
+      totalBlocks += 1;
+    }
+  });
+
   state.editorState.doc.descendants((node) => {
-    if (typeof node.attrs?.blockId === "string" && node.attrs.blockId) totalBlocks += 1;
     if (node.type.name === "table" && typeof node.attrs?.tableId === "string") {
-      tableIds.push(node.attrs.tableId);
+      const tableId = node.attrs.tableId;
+      const blockId = typeof node.attrs?.blockId === "string" ? node.attrs.blockId : tableId;
+      const rows = node.childCount;
+      const cols = rows > 0 ? node.child(0).childCount : 0;
+      tableIds.push(tableId);
+      tables.push({ blockId, tableId, rows, cols });
+    }
+    if (
+      node.type.name === "paragraph"
+      && node.childCount === 1
+      && node.firstChild?.type.name === "image"
+      && typeof node.firstChild.attrs?.binderImageId === "string"
+    ) {
+      const binderImageId = node.firstChild.attrs.binderImageId;
+      const blockId = typeof node.attrs?.blockId === "string" ? node.attrs.blockId : binderImageId;
+      const alt = typeof node.firstChild.attrs?.alt === "string" && node.firstChild.attrs.alt.trim()
+        ? node.firstChild.attrs.alt.trim()
+        : undefined;
+      imageIds.push(binderImageId);
+      images.push({ blockId, binderImageId, ...(alt ? { alt } : {}) });
+      return false;
     }
     if (node.type.name === "image" && typeof node.attrs?.binderImageId === "string") {
-      imageIds.push(node.attrs.binderImageId);
+      const binderImageId = node.attrs.binderImageId;
+      imageIds.push(binderImageId);
+      const alt = typeof node.attrs?.alt === "string" && node.attrs.alt.trim()
+        ? node.attrs.alt.trim()
+        : undefined;
+      images.push({ blockId: binderImageId, binderImageId, ...(alt ? { alt } : {}) });
     }
     return true;
   });
@@ -151,7 +198,9 @@ export function projectDocumentOverview(
     totalBlocks,
     outline: buildDocumentOutline(state),
     tableIds,
+    ...(tables.length > 0 ? { tables } : {}),
     imageIds,
+    ...(images.length > 0 ? { images } : {}),
     sideDomains: {
       sectionCount: s.sections.length,
       textDirections: s.sections.map((sec) => sec.textDirection),
@@ -176,12 +225,50 @@ export interface ProjectBlocksOptions {
   startIndex?: number;
   limit?: number;
   layoutMetrics?: LayoutGeometryMetrics;
+  /** S4：默认 `false` 仅返回顶层结构块（避免将表格单元格/列表子项/callout 子段落无差别拍平）；传 `true` 时展开全部嵌套块并继承顶层页码。 */
+  includeNested?: boolean;
+  /** S4：默认 `false`（普通未受保护块省略静态 10 项 capabilities）；传 `true` 时总是附带 capabilities。 */
+  includeCapabilities?: boolean;
+}
+
+function summarizeContainerText(node: import("@tiptap/pm/model").Node): string {
+  if (node.type.name === "table") {
+    const rowPreviews: string[] = [];
+    const maxRows = Math.min(node.childCount, 2);
+    for (let r = 0; r < maxRows; r += 1) {
+      const row = node.child(r);
+      const cells: string[] = [];
+      row.forEach((cell) => {
+        cells.push(cell.textContent.trim().replace(/\s+/g, " "));
+      });
+      rowPreviews.push(cells.join(" | "));
+    }
+    const preview = rowPreviews.join(" / ");
+    return preview.length > 160 ? `${preview.slice(0, 157)}...` : preview;
+  }
+  const raw = node.textContent;
+  return raw.length > 240 ? `${raw.slice(0, 237)}...` : raw;
+}
+
+function diffEffectiveStyle(
+  own: Record<string, unknown>,
+  effective: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  const diff: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(effective)) {
+    if (v === undefined) continue;
+    if (stableJson(own[k]) !== stableJson(v)) {
+      diff[k] = v;
+    }
+  }
+  return Object.keys(diff).length > 0 ? diff : undefined;
 }
 
 /**
  * 主样式差量块序列化（Dominant-Style Delta Serialization）：
- * - 对每个文本块计算主导字符 Mark（占比最长的 Mark 组合），`deltaRuns` 仅返回与主样式不同的片段；
- * - 携带 `ownStyle` / `effectiveStyle`、内联原子哨兵表、能力位图、规范指纹与可选所在页码。
+ * - S4 默认输出紧凑顶层结构视图（`includeNested=false`），不再把表格全部单元格、callout/列表内部子段落拍平为巨型数组；
+ * - 嵌套块展开或按 `blockIds` 精准点查时，子块自动继承外层顶层块的 `page` 属性；
+ * - 省略空的 `atoms`/`deltaRuns`/`dominantMarks`、与 `ownStyle` 重复的 `effectiveStyle`，以及普通未受保护块的静态 `capabilities`。
  */
 export function projectBlocksWithDeltaStyle(
   state: DocxUniversalState,
@@ -198,32 +285,58 @@ export function projectBlocksWithDeltaStyle(
   }
 
   const filterIds = options.blockIds?.length ? new Set(options.blockIds) : null;
+  const includeNested = Boolean(options.includeNested || filterIds);
+  const includeCapabilities = Boolean(options.includeCapabilities);
   const out: DeltaBlockProjection[] = [];
   let blockIndex = 0;
 
-  state.editorState.doc.descendants((node, pos) => {
+  const projectNode = (
+    node: import("@tiptap/pm/model").Node,
+    pos: number,
+    inheritedPage: number | undefined,
+  ): void => {
     const bid = typeof node.attrs?.blockId === "string" ? node.attrs.blockId : "";
-    if (!bid) return true;
+    if (!bid) return;
+    // S3：跳过内联 math 节点避免在顶层 blocks 中重复输出（其已在父段落的 atoms 中声明）
+    if (node.type.name === "math") return;
+
+    const tableId = node.type.name === "table" && typeof node.attrs?.tableId === "string"
+      ? node.attrs.tableId
+      : undefined;
+    const binderImageId = node.type.name === "paragraph"
+      && node.childCount === 1
+      && node.firstChild?.type.name === "image"
+      && typeof node.firstChild.attrs?.binderImageId === "string"
+      ? node.firstChild.attrs.binderImageId
+      : undefined;
+
     const currentIdx = blockIndex;
     blockIndex += 1;
-    if (filterIds && !filterIds.has(bid)) return true;
+    if (
+      filterIds
+      && !filterIds.has(bid)
+      && !(tableId && filterIds.has(tableId))
+      && !(binderImageId && filterIds.has(binderImageId))
+    ) {
+      return;
+    }
 
     const styleView = resolveEffectiveBlockStyle(node, styleRegistry);
     // AG-TBL-03: 单元格节点额外投影底纹、垂直对齐、竖排文字方向（tbRl/btLr）与逐边边框
     const ownStyle: Record<string, unknown> = { ...styleView.own };
-    const effectiveStyle: Record<string, unknown> = { ...styleView.effective };
+    const effectiveStyleFull: Record<string, unknown> = { ...styleView.effective };
     if (node.type.name === "tableCell" || node.type.name === "tableHeader") {
       if (typeof node.attrs?.backgroundColor === "string" && node.attrs.backgroundColor) {
         ownStyle.backgroundColor = node.attrs.backgroundColor;
-        effectiveStyle.backgroundColor = node.attrs.backgroundColor;
+        effectiveStyleFull.backgroundColor = node.attrs.backgroundColor;
       }
       if (typeof node.attrs?.ooxmlVAlign === "string" && node.attrs.ooxmlVAlign) {
         ownStyle.ooxmlVAlign = node.attrs.ooxmlVAlign;
-        effectiveStyle.ooxmlVAlign = node.attrs.ooxmlVAlign;
+        effectiveStyleFull.ooxmlVAlign = node.attrs.ooxmlVAlign;
       }
       if (typeof node.attrs?.ooxmlTextDirection === "string" && node.attrs.ooxmlTextDirection) {
         ownStyle.ooxmlTextDirection = node.attrs.ooxmlTextDirection;
-        effectiveStyle.ooxmlTextDirection = node.attrs.ooxmlTextDirection;
+        effectiveStyleFull.ooxmlTextDirection = node.attrs.ooxmlTextDirection;
       }
       if (
         node.attrs?.ooxmlBorders
@@ -231,7 +344,7 @@ export function projectBlocksWithDeltaStyle(
         && Object.keys(node.attrs.ooxmlBorders as Record<string, unknown>).length > 0
       ) {
         ownStyle.ooxmlBorders = node.attrs.ooxmlBorders;
-        effectiveStyle.ooxmlBorders = node.attrs.ooxmlBorders;
+        effectiveStyleFull.ooxmlBorders = node.attrs.ooxmlBorders;
       }
     }
     if (node.type.name === "coverPage") {
@@ -259,14 +372,14 @@ export function projectBlocksWithDeltaStyle(
       ownStyle.coverAlign = coverAlign;
       if (titleInlineColor) ownStyle.titleColor = titleInlineColor;
       ownStyle.coverFields = fields;
-      effectiveStyle.coverStyle = coverStyle;
-      effectiveStyle.accentColor = accentColor;
-      effectiveStyle.coverAlign = coverAlign;
-      effectiveStyle.titleColor = titleInlineColor ?? accentColor;
+      effectiveStyleFull.coverStyle = coverStyle;
+      effectiveStyleFull.accentColor = accentColor;
+      effectiveStyleFull.coverAlign = coverAlign;
+      effectiveStyleFull.titleColor = titleInlineColor ?? accentColor;
     }
     const isProtected = node.attrs?.docxProtected === "1";
 
-    let logicalText = node.textContent;
+    let logicalText = node.isTextblock ? node.textContent : summarizeContainerText(node);
     let atoms: InlineAtomEntry[] = [];
     let dominantMarks: Array<{ type: string; attrs?: Record<string, unknown> }> = [];
     let deltaRuns: InlineRunInfo[] = [];
@@ -298,37 +411,65 @@ export function projectBlocksWithDeltaStyle(
     }
 
     const capabilities: string[] = [];
-    if (!isProtected) {
-      if (node.isTextblock) {
-        capabilities.push("span.replace", "span.insert", "span.delete", "span.format", "span.annotate", "block.replace", "block.convert", "block.format", "block.move", "block.delete");
-      } else if (node.type.name === "table") {
-        capabilities.push("table.set_cell", "table.insert_row", "table.delete_row", "table.insert_column", "table.delete_column", "table.format", "block.move", "block.delete");
-      } else {
-        capabilities.push("object.update", "block.move", "block.delete");
+    if (isProtected || includeCapabilities) {
+      if (!isProtected) {
+        if (node.isTextblock) {
+          capabilities.push("span.replace", "span.insert", "span.delete", "span.format", "span.annotate", "block.replace", "block.convert", "block.format", "block.move", "block.delete");
+        } else if (node.type.name === "table") {
+          capabilities.push("table.set_cell", "table.insert_row", "table.delete_row", "table.insert_column", "table.delete_column", "table.format", "block.move", "block.delete");
+        } else {
+          capabilities.push("object.update", "block.move", "block.delete");
+        }
+      } else if (node.attrs?.docxProtectedKind === "textbox" || node.attrs?.binderAuthored === "1") {
+        capabilities.push("protected.edit_slot", "object.update", "block.move");
       }
-    } else if (node.attrs?.docxProtectedKind === "textbox" || node.attrs?.binderAuthored === "1") {
-      capabilities.push("protected.edit_slot", "object.update", "block.move");
     }
 
-    const page = options.layoutMetrics?.blockMetrics[bid]?.page;
+    const ownPage = options.layoutMetrics?.blockMetrics[bid]?.page;
+    const page = ownPage ?? inheritedPage;
+    const effectiveStyle = diffEffectiveStyle(ownStyle, effectiveStyleFull);
+    const tableSummary = node.type.name === "table"
+      ? { rows: node.childCount, cols: node.childCount > 0 ? node.child(0).childCount : 0 }
+      : undefined;
+    const isContainer = !node.isTextblock && node.childCount > 0 && node.type.name !== "table";
+
     out.push({
       blockId: bid,
       blockIndex: currentIdx,
       nodeType: node.type.name,
       ...(node.type.name === "heading" ? { headingLevel: Number(node.attrs?.level ?? 1) } : {}),
+      ...(tableId ? { tableId } : {}),
+      ...(tableSummary ? { tableSummary } : {}),
+      ...(binderImageId ? { binderImageId } : {}),
+      ...(isContainer ? { childCount: node.childCount } : {}),
       styleId: styleView.styleId,
       ownStyle,
-      effectiveStyle,
+      ...(effectiveStyle ? { effectiveStyle } : {}),
       logicalText,
-      atoms,
-      dominantMarks,
-      deltaRuns,
+      ...(atoms.length > 0 ? { atoms } : {}),
+      ...(dominantMarks.length > 0 || deltaRuns.length > 0 ? { dominantMarks } : {}),
+      ...(deltaRuns.length > 0 ? { deltaRuns } : {}),
       fingerprint: computeCanonicalBlockFingerprint(node),
-      capabilities,
+      ...(isProtected || includeCapabilities ? { capabilities } : {}),
       ...(page !== undefined ? { page } : {}),
     });
+  };
 
-    return true;
+  let topOffset = 0;
+  state.editorState.doc.forEach((topChild) => {
+    const topPos = topOffset;
+    topOffset += topChild.nodeSize;
+    const topBid = typeof topChild.attrs?.blockId === "string" ? topChild.attrs.blockId : "";
+    const topPage = topBid ? options.layoutMetrics?.blockMetrics[topBid]?.page : undefined;
+
+    projectNode(topChild, topPos, topPage);
+
+    if (includeNested && !topChild.isTextblock && topChild.childCount > 0) {
+      topChild.descendants((descNode, relPos) => {
+        projectNode(descNode, topPos + 1 + relPos, topPage);
+        return true;
+      });
+    }
   });
 
   if (filterIds) return out;

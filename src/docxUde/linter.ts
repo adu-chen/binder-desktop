@@ -27,7 +27,8 @@ export type UdeLintRuleId =
   | "PENDING_REVISIONS_UNDECIDED"
   | "STALE_TOC_SNAPSHOT"
   | "SECTION_INVALID_MARGINS"
-  | "LAYOUT_GEOMETRY_WARNING";
+  | "LAYOUT_GEOMETRY_WARNING"
+  | "EMPTY_COVER_PAGE";
 
 export type UdeLintSeverity = "error" | "warning" | "info";
 
@@ -298,8 +299,18 @@ export function lintDocxUniversalState(
     }
   }
 
-  // 13: 目录过期检测
+  // 13: 目录过期检测 + 空封面检测
   doc.descendants((node) => {
+    if (node.type.name === "coverPage" && !node.textContent.trim()) {
+      const bid = typeof node.attrs?.blockId === "string" ? node.attrs.blockId : "coverPage";
+      issues.push({
+        ruleId: "EMPTY_COVER_PAGE",
+        severity: "warning",
+        targetId: bid,
+        message: `封面块 ${bid} 为空（缺少标题/副标题等封面文本行）`,
+        suggestion: `使用 object.update(targetId="${bid}", attrs={ title: "...", subtitle: "..." }) 补全封面内容`,
+      });
+    }
     if (node.type.name === "tocBlock") {
       const bid = typeof node.attrs?.blockId === "string" ? node.attrs.blockId : "tocBlock";
       const maxLevel = Number(node.attrs?.maxLevel ?? 3);

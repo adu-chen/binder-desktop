@@ -17,6 +17,7 @@ import type {
   UdeCommitResult,
   UdeDiffHighlight,
   UdeInverseSnapshot,
+  UdeOpDiagnostic,
   UdeOperation,
   UdeSideDomainOperation,
   UdeSideState,
@@ -123,6 +124,255 @@ const runBodyBatch: BodyBatchRunner = (editorState, operations) => {
  * - 支持正文（字符级/块/表/对象）与 8 大非内容域（D1–D8）在同一次事务内任意混合编排；
  * - 任一操作失败则整批次零写入，成功产出包含 `doc + sideState` 的完整 `inverseSnapshot`。
  */
+const ALLOWED_PARAGRAPH_STYLE_KEYS = new Set([
+  "ooxmlStyleId", "docxStyleId", "textAlign", "textAlignLast", "lineHeight",
+  "marginTop", "marginBottom", "marginLeft", "marginRight", "textIndent",
+  "backgroundColor", "borderBottom", "keepNext", "keepLines", "widowControl",
+  "pageBreakBefore", "ooxmlNumId", "ooxmlIlvl", "ooxmlTabs",
+]);
+
+const ALLOWED_SPAN_FORMAT_KEYS = new Set([
+  "bold", "italic", "underline", "underlineStyle", "strike",
+  "subscript", "superscript", "script", "code", "link",
+  "highlight", "color", "fontSize", "fontSizePt", "fontFamily",
+  "letterSpacing", "emphasisMark",
+]);
+
+const ALLOWED_TABLE_FORMAT_KEYS = new Set([
+  "ooxmlTblStyleId", "borderStyle", "ooxmlBorders", "ooxmlColWidthsTwips",
+]);
+
+const ALLOWED_COVER_PAGE_KEYS = new Set([
+  "nodeType", "blockId", "attrs", "owned",
+  "title", "subtitle", "author", "date",
+  "accentColor", "themeColor", "color",
+  "coverStyle", "coverAlign", "breakAfter",
+  "titleColor", "titleFormat", "ooxmlOriginalXml",
+]);
+
+const ALLOWED_BLOCK_INSERT_KEYS: Record<string, Set<string>> = {
+  paragraph: new Set(["nodeType", "content", "style", "blockId"]),
+  heading: new Set(["nodeType", "level", "content", "style", "blockId"]),
+  codeBlock: new Set(["nodeType", "language", "content", "style", "blockId"]),
+  blockquote: new Set(["nodeType", "variant", "title", "paragraphs", "blockId"]),
+  callout: new Set(["nodeType", "variant", "title", "paragraphs", "blockId"]),
+  bulletList: new Set(["nodeType", "items", "blockId"]),
+  orderedList: new Set(["nodeType", "items", "blockId"]),
+  taskList: new Set(["nodeType", "items", "blockId"]),
+  horizontalRule: new Set(["nodeType", "isPageBreak", "blockId"]),
+  table: new Set(["nodeType", "rows", "hasHeaderRow", "borderStyle", "ooxmlTblStyleId", "colWidthsTwips", "blockId", "tableId"]),
+  tocBlock: new Set(["nodeType", "title", "maxLevel", "blockId"]),
+  columnChart: new Set(["nodeType", "title", "chartType", "categories", "series", "columns", "blockId"]),
+  shape: new Set(["nodeType", "attrs", "shapeKind", "text", "fillColor", "strokeColor", "textColor", "width", "height", "blockId"]),
+  coverPage: ALLOWED_COVER_PAGE_KEYS,
+  mathBlock: new Set(["nodeType", "latex", "blockId"]),
+  imageBlock: new Set(["nodeType", "src", "alt", "width", "height", "textAlign", "ooxmlWrap", "blockId", "binderImageId"]),
+  visualBlock: new Set(["nodeType", "kind", "spec", "alt", "width", "textAlign", "blockId", "binderImageId"]),
+};
+
+function findUnknownKeys(obj: Record<string, unknown>, allowed: Set<string>): string[] {
+  return Object.keys(obj).filter((k) => !k.startsWith("_") && obj[k] !== undefined && !allowed.has(k));
+}
+
+function findObjectNodeByTargetId(doc: EditorState["doc"], targetId: string) {
+  let matched: { node: EditorState["doc"] } | null = null;
+  doc.descendants((node) => {
+    if (matched) return false;
+    const attrs = (node.attrs ?? {}) as Record<string, unknown>;
+    if (attrs.blockId === targetId || attrs.tableId === targetId || attrs.binderImageId === targetId) {
+      matched = { node };
+      return false;
+    }
+    return true;
+  });
+  return matched as { node: EditorState["doc"] } | null;
+}
+
+/**
+ * 契约一（严禁静默吞字段）：
+ * 在执行单条 UDE 操作前检查未识别/未消费字段。
+ * - 若操作携带的所有业务字段均不被识别（纯空操作），返回阻断错误；
+ * - 若仅部分字段不被识别，产出结构化 warning 写入 `diagnostics[]`，随 `hostDiagnostics[]` 回传模型。
+ */
+function validateUdeOperationFields(
+  doc: EditorState["doc"],
+  op: UdeOperation,
+): { ok: true; diagnostics: UdeOpDiagnostic[] } | { ok: false; error: { code: "INVALID_OPERATION"; message: string; reason: string; targetId?: string } } {
+  const diagnostics: UdeOpDiagnostic[] = [];
+
+  if (op.op === "block.insert") {
+    const spec = (op.spec && typeof op.spec === "object" ? op.spec : null) as Record<string, unknown> | null;
+    const nodeType = typeof spec?.nodeType === "string" ? spec.nodeType : "";
+    const allowed = ALLOWED_BLOCK_INSERT_KEYS[nodeType];
+    if (spec && allowed) {
+      const rejected = findUnknownKeys(spec, allowed);
+      if (nodeType === "coverPage" && spec.attrs && typeof spec.attrs === "object") {
+        const attrRejected = findUnknownKeys(spec.attrs as Record<string, unknown>, ALLOWED_COVER_PAGE_KEYS);
+        for (const k of attrRejected) rejected.push(`attrs.${k}`);
+      }
+      if (rejected.length > 0) {
+        const nonMetaKeys = Object.keys(spec).filter((k) => k !== "nodeType" && k !== "blockId" && !k.startsWith("_") && spec[k] !== undefined);
+        if (nonMetaKeys.length > 0 && rejected.length >= nonMetaKeys.length) {
+          return {
+            ok: false,
+            error: {
+              code: "INVALID_OPERATION",
+              targetId: op.anchorBlockId,
+              reason: "all_fields_rejected",
+              message: `block.insert(${nodeType}) 传入的字段全部不被识别（${rejected.join(", ")}），已拒绝空写入；请先通过 docx_op_catalog 核对 specExamples。`,
+            },
+          };
+        }
+        diagnostics.push({
+          level: "warning",
+          code: "DOCX_FIELD_REJECTED",
+          op: op.op,
+          targetId: typeof spec.blockId === "string" ? spec.blockId : op.anchorBlockId,
+          rejectedFields: rejected,
+          message: `block.insert(${nodeType}) 包含未识别字段（${rejected.join(", ")}），这些字段未生效。`,
+          suggestion: "请核对 docx_op_catalog.specExamples 中的标准字段名后重试。",
+        });
+      }
+    }
+  } else if (op.op === "object.update") {
+    const rawAttrs = (op.attrs && typeof op.attrs === "object" ? op.attrs : {}) as Record<string, unknown>;
+    const providedKeys = Object.keys(rawAttrs).filter((k) => !k.startsWith("_") && rawAttrs[k] !== undefined);
+    if (providedKeys.length === 0) {
+      return {
+        ok: false,
+        error: {
+          code: "INVALID_OPERATION",
+          targetId: op.targetId,
+          reason: "empty_attrs",
+          message: `object.update(${op.targetId}) 的 attrs 为空，未指定任何待更新字段。`,
+        },
+      };
+    }
+    const found = findObjectNodeByTargetId(doc, op.targetId);
+    if (found) {
+      const nodeName = found.node.type.name;
+      let allowed: Set<string> | null = null;
+      if (nodeName === "coverPage") {
+        allowed = ALLOWED_COVER_PAGE_KEYS;
+      } else if (
+        nodeName === "image"
+        || (nodeName === "paragraph" && found.node.childCount === 1 && found.node.firstChild?.type.name === "image")
+      ) {
+        allowed = new Set([
+          "src", "alt", "width", "height", "visualKind", "visualSpec",
+          "fnPlotSpecJson", "fnPlotSpec", "ooxmlWrap", "binderImageId", "textAlign", "ooxmlOriginalXml",
+        ]);
+      } else {
+        const schemaAttrs = Object.keys(found.node.type.spec.attrs ?? {});
+        if (schemaAttrs.length > 0) {
+          allowed = new Set([...schemaAttrs, "ooxmlOriginalXml"]);
+        }
+      }
+      if (allowed) {
+        const rejected = findUnknownKeys(rawAttrs, allowed);
+        if (rejected.length > 0) {
+          if (rejected.length >= providedKeys.length) {
+            return {
+              ok: false,
+              error: {
+                code: "INVALID_OPERATION",
+                targetId: op.targetId,
+                reason: "all_fields_rejected",
+                message: `object.update(${nodeName}#${op.targetId}) 传入的 attrs 字段全部不被识别（${rejected.join(", ")}），已拒绝静默空更新。`,
+              },
+            };
+          }
+          diagnostics.push({
+            level: "warning",
+            code: "DOCX_FIELD_REJECTED",
+            op: op.op,
+            targetId: op.targetId,
+            rejectedFields: rejected,
+            message: `object.update(${nodeName}#${op.targetId}) 包含未识别字段（${rejected.join(", ")}），这些字段未生效。`,
+          });
+        }
+      }
+    }
+  } else if (op.op === "block.format") {
+    const patch = (op.style && typeof op.style === "object" ? op.style : {}) as Record<string, unknown>;
+    const provided = Object.keys(patch).filter((k) => !k.startsWith("_") && patch[k] !== undefined);
+    const rejected = findUnknownKeys(patch, ALLOWED_PARAGRAPH_STYLE_KEYS);
+    if (rejected.length > 0) {
+      if (provided.length > 0 && rejected.length >= provided.length) {
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_OPERATION",
+            targetId: op.blockId,
+            reason: "all_fields_rejected",
+            message: `block.format 传入的样式字段全部不被识别（${rejected.join(", ")}），已拒绝空更新。`,
+          },
+        };
+      }
+      diagnostics.push({
+        level: "warning",
+        code: "DOCX_FIELD_REJECTED",
+        op: op.op,
+        targetId: op.blockId,
+        rejectedFields: rejected,
+        message: `block.format 包含未识别样式字段（${rejected.join(", ")}），已忽略。`,
+      });
+    }
+  } else if (op.op === "span.format") {
+    const patch = (op.format && typeof op.format === "object" ? op.format : {}) as Record<string, unknown>;
+    const provided = Object.keys(patch).filter((k) => !k.startsWith("_") && patch[k] !== undefined);
+    const rejected = findUnknownKeys(patch, ALLOWED_SPAN_FORMAT_KEYS);
+    if (rejected.length > 0) {
+      if (provided.length > 0 && rejected.length >= provided.length) {
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_OPERATION",
+            targetId: op.blockId,
+            reason: "all_fields_rejected",
+            message: `span.format 传入的字符样式字段全部不被识别（${rejected.join(", ")}），已拒绝空更新。`,
+          },
+        };
+      }
+      diagnostics.push({
+        level: "warning",
+        code: "DOCX_FIELD_REJECTED",
+        op: op.op,
+        targetId: op.blockId,
+        rejectedFields: rejected,
+        message: `span.format 包含未识别字符样式字段（${rejected.join(", ")}），已忽略。`,
+      });
+    }
+  } else if (op.op === "table.format") {
+    const patch = (op.format && typeof op.format === "object" ? op.format : {}) as Record<string, unknown>;
+    const provided = Object.keys(patch).filter((k) => !k.startsWith("_") && patch[k] !== undefined);
+    const rejected = findUnknownKeys(patch, ALLOWED_TABLE_FORMAT_KEYS);
+    if (rejected.length > 0) {
+      if (provided.length > 0 && rejected.length >= provided.length) {
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_OPERATION",
+            targetId: op.tableId,
+            reason: "all_fields_rejected",
+            message: `table.format 传入的表格样式字段全部不被识别（${rejected.join(", ")}），已拒绝空更新。`,
+          },
+        };
+      }
+      diagnostics.push({
+        level: "warning",
+        code: "DOCX_FIELD_REJECTED",
+        op: op.op,
+        targetId: op.tableId,
+        rejectedFields: rejected,
+        message: `table.format 包含未识别表格样式字段（${rejected.join(", ")}），已忽略。`,
+      });
+    }
+  }
+
+  return { ok: true, diagnostics };
+}
+
 export function executeUdeTransaction(
   state: DocxUniversalState,
   request: UdeTransactionRequest,
@@ -180,8 +430,14 @@ export function executeUdeTransaction(
   const affectedBlockSet = new Set<string>();
   const affectedDomainSet = new Set<string>();
   const highlights: UdeDiffHighlight[] = [];
+  const diagnostics: UdeOpDiagnostic[] = [];
 
   if (request.operations.every(isSpanBatchOp)) {
+    for (const op of request.operations) {
+      const checked = validateUdeOperationFields(workingEditorState.doc, op);
+      if (!checked.ok) return { ok: false, error: checked.error };
+      diagnostics.push(...checked.diagnostics);
+    }
     const applied = planAndApplySpanOperations(workingEditorState, request.operations);
     if (!applied.ok) return { ok: false, error: applied.error };
     workingEditorState = workingEditorState.apply(applied.tr);
@@ -189,6 +445,10 @@ export function executeUdeTransaction(
     highlights.push(...applied.highlights);
   } else {
     for (const op of request.operations) {
+      const checked = validateUdeOperationFields(workingEditorState.doc, op);
+      if (!checked.ok) return { ok: false, error: checked.error };
+      diagnostics.push(...checked.diagnostics);
+
       if (isSpanBatchOp(op)) {
         const applied = planAndApplySpanOperations(workingEditorState, [op]);
         if (!applied.ok) return { ok: false, error: applied.error };
@@ -218,6 +478,25 @@ export function executeUdeTransaction(
     }
   }
 
+  // 契约一：严禁空封面静默成功——若本次事务触及的 coverPage 仍无任何可见文本，产出显式 warning 写入 diagnostics[]
+  if (affectedBlockSet.size > 0) {
+    workingEditorState.doc.forEach((child) => {
+      if (child.type.name === "coverPage") {
+        const cid = typeof child.attrs?.blockId === "string" ? child.attrs.blockId : "";
+        if (cid && affectedBlockSet.has(cid) && child.textContent.trim().length === 0) {
+          diagnostics.push({
+            level: "warning",
+            code: "EMPTY_COVER_PAGE",
+            op: "coverPage",
+            targetId: cid,
+            message: `封面块 ${cid} 当前为空（未包含标题/副标题/作者/日期），请通过 title/subtitle/author/date 补全封面文字。`,
+            suggestion: "使用 object.update(targetId, attrs: { title, subtitle, ... }) 补全封面文字。",
+          });
+        }
+      }
+    });
+  }
+
   const nextContentHash = computeDocContentHash(
     workingEditorState.doc,
     workingSideState as unknown as Record<string, unknown>,
@@ -241,6 +520,7 @@ export function executeUdeTransaction(
     affectedBlockIds: [...affectedBlockSet],
     affectedDomains: [...affectedDomainSet],
     highlights,
+    ...(diagnostics.length > 0 ? { diagnostics } : {}),
     inverseSnapshot,
   };
 }

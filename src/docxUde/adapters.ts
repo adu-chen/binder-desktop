@@ -411,24 +411,6 @@ function buildHydratedSideState(relPath: string, docLike?: unknown): Partial<Ude
   };
 }
 
-function applyPageSetupPatch(
-  relPath: string,
-  sectionIndex: number,
-  patch: Partial<PageSetupMeta>,
-  variant: keyof HeaderFooterVariants = "default",
-): void {
-  const edSess = edStore.getSnapshot().sessions[relPath];
-  const cur = edSess?.pageSetup ?? getDocxV2PageSetupOverride(relPath) ?? defaultPageSetup();
-  const sectionId = cur.layout?.sections?.[sectionIndex]?.id ?? cur.layout?.sections?.[0]?.id;
-  const next = updateSectionSettings(cur, sectionId, patch, { variant, scope: "section" });
-  if (JSON.stringify(next) !== JSON.stringify(cur)) {
-    recordDocxV2PageSetupOverride(relPath, next);
-    if (edSess) {
-      edStore.setPageSetup(relPath, next, true);
-    }
-  }
-}
-
 /**
  * 将 UDE 事务变更的非内容域（D1 分节版式 / D2 页眉页脚 / D3 样式表 / D5 脚注尾注 / D6 批注 / D7 水印）
  * 双向同步写入 `v2SessionStore`（直通 DOCX 2.0 磁盘写回）与 `edStore` / `edViewPrefsStore` / 前端事件总线（实时刷新活跃画布与侧栏）。
@@ -441,6 +423,22 @@ export function syncSideDomainsToV2Session(
   const touched = new Set(affectedDomains);
   let notesTouched = false;
   let commentsTouched = false;
+
+  // S2：同一事务内多个分节/页眉/页脚/水印域合并为单次 edStore.setPageSetup 写入，避免 sessionVersion 连续虚增
+  const edSessSnapshot = edStore.getSnapshot().sessions[relPath];
+  const initialPageSetup = edSessSnapshot?.pageSetup ?? getDocxV2PageSetupOverride(relPath) ?? defaultPageSetup();
+  let workingPageSetup: PageSetupMeta = initialPageSetup;
+  let pageSetupTouched = false;
+
+  const queuePageSetupPatch = (
+    sectionIndex: number,
+    patch: Partial<PageSetupMeta>,
+    variant: keyof HeaderFooterVariants = "default",
+  ): void => {
+    const sectionId = workingPageSetup.layout?.sections?.[sectionIndex]?.id ?? workingPageSetup.layout?.sections?.[0]?.id;
+    workingPageSetup = updateSectionSettings(workingPageSetup, sectionId, patch, { variant, scope: "section" });
+    pageSetupTouched = true;
+  };
 
   for (const dom of touched) {
     if (dom.startsWith("section:")) {
@@ -460,7 +458,7 @@ export function syncSideDomainsToV2Session(
         pageNumberFormat: sec.pageNumberFormat ?? undefined,
         pageNumberStart: sec.pageNumberStart,
       };
-      applyPageSetupPatch(relPath, idx, patch);
+      queuePageSetupPatch(idx, patch);
       const rawPb = sec.pageBorders;
       const pbStyleRaw = typeof rawPb?.style === "string" ? rawPb.style : "solid";
       const pbColorRaw = typeof rawPb?.color === "string" && rawPb.color.trim() ? rawPb.color.trim() : "#475569";
@@ -545,14 +543,14 @@ export function syncSideDomainsToV2Session(
       if (!part) {
         clearDocxV2HeaderFooterOverride(relPath, partPath);
         if (kind === "header") {
-          applyPageSetupPatch(relPath, sectionIndex, {
+          queuePageSetupPatch(sectionIndex, {
             headerText: "",
             headerParagraphs: null,
             headerBorderRule: false,
             showHeaderPageNumber: false,
           }, slot);
         } else {
-          applyPageSetupPatch(relPath, sectionIndex, {
+          queuePageSetupPatch(sectionIndex, {
             footerText: "",
             footerParagraphs: null,
             footerBorderRule: false,
@@ -574,14 +572,14 @@ export function syncSideDomainsToV2Session(
         borderRule,
       );
       if (kind === "header") {
-        applyPageSetupPatch(relPath, sectionIndex, {
+        queuePageSetupPatch(sectionIndex, {
           headerText: rich.plainText,
           headerParagraphs: rich.paragraphs,
           headerBorderRule: Boolean(borderRule),
           showHeaderPageNumber: rich.hasPageNumber,
         }, slot);
       } else {
-        applyPageSetupPatch(relPath, sectionIndex, {
+        queuePageSetupPatch(sectionIndex, {
           footerText: rich.plainText,
           footerParagraphs: rich.paragraphs,
           footerBorderRule: Boolean(borderRule),
@@ -592,9 +590,9 @@ export function syncSideDomainsToV2Session(
       const sectionIndex = Number.parseInt(dom.slice("watermark:".length), 10) || 0;
       const wm = nextSide.watermarks[sectionIndex];
       if (!wm || !wm.text.trim()) {
-        applyPageSetupPatch(relPath, sectionIndex, { watermark: "", watermarkStyle: null });
+        queuePageSetupPatch(sectionIndex, { watermark: "", watermarkStyle: null });
       } else {
-        applyPageSetupPatch(relPath, sectionIndex, {
+        queuePageSetupPatch(sectionIndex, {
           watermark: wm.text,
           watermarkStyle: {
             color: wm.color ?? "#94A3B8",
@@ -680,6 +678,13 @@ export function syncSideDomainsToV2Session(
         ...(m.description !== undefined ? { description: m.description } : {}),
         ...(Array.isArray(m.keywords) ? { keywords: [...m.keywords] } : {}),
       });
+    }
+  }
+
+  if (pageSetupTouched && JSON.stringify(workingPageSetup) !== JSON.stringify(initialPageSetup)) {
+    recordDocxV2PageSetupOverride(relPath, workingPageSetup);
+    if (edSessSnapshot) {
+      edStore.setPageSetup(relPath, workingPageSetup, true);
     }
   }
 

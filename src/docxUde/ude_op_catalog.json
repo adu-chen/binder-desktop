@@ -35,8 +35,8 @@
       ]
     },
     "block": {
-      "summary": "全内容模型块操作与自动格式继承（段落/标题/列表/待办清单/引用/Callout/表格/代码块/目录/柱状图/LaTeX公式块/分页符/视觉块）",
-      "keywords": ["段落", "标题", "居中", "对齐", "行距", "缩进", "列表", "待办", "勾选框", "任务清单", "引用", "提示框", "callout", "代码块", "分页符", "分隔线", "公式", "数学公式", "latex", "柱状图", "折线图", "饼图", "图表", "block", "taskList", "mathBlock", "columnChart"],
+      "summary": "全内容模型块操作与自动格式继承（段落/标题/列表/待办清单/引用/Callout/表格/代码块/封面/目录/柱状图/形状/LaTeX公式块/分页符/图片块/视觉块）",
+      "keywords": ["段落", "标题", "居中", "对齐", "行距", "缩进", "列表", "待办", "勾选框", "任务清单", "引用", "提示框", "callout", "代码块", "封面", "封皮", "副标题", "作者", "日期", "coverPage", "coverFields", "目录", "tocBlock", "形状", "shape", "分页符", "分隔线", "公式", "数学公式", "latex", "柱状图", "折线图", "饼图", "图表", "图片", "imageBlock", "block", "taskList", "mathBlock", "columnChart"],
       "supportedNodeTypes": [
         "paragraph",
         "heading",
@@ -57,11 +57,22 @@
         "visualBlock"
       ],
       "specExamples": {
-        "table": { "nodeType": "table", "hasHeaderRow": true, "borderStyle": "grid", "rows": [["列1", "列2"], ["值1", [{"text": "加粗值", "format": {"bold": true, "color": "#0055CC"}}]]] },
+        "paragraph": { "nodeType": "paragraph", "content": "正文段落内容", "style": { "textAlign": "left", "lineHeight": 1.5 } },
+        "heading": { "nodeType": "heading", "level": 2, "content": "一、核心结论", "style": { "keepNext": true } },
+        "codeBlock": { "nodeType": "codeBlock", "language": "ts", "content": "const x = 1;" },
+        "blockquote": { "nodeType": "blockquote", "content": "引用段落文本" },
         "callout": { "nodeType": "callout", "variant": "info", "title": "重要提示", "paragraphs": ["提示正文内容"] },
-        "mathBlock": { "nodeType": "mathBlock", "latex": "f(x) = ax^2 + bx + c \\quad (a \\neq 0)" },
-        "columnChart": { "nodeType": "columnChart", "title": "年度对比", "categories": ["Q1", "Q2"], "series": [{"name": "指标A", "color": "#2563EB", "values": [12, 24]}] },
+        "bulletList": { "nodeType": "bulletList", "items": ["要点一", "要点二"] },
+        "orderedList": { "nodeType": "orderedList", "items": ["步骤一", "步骤二"] },
         "taskList": { "nodeType": "taskList", "items": [{"content": "已完成事项", "checked": true}, {"content": "待办事项", "checked": false}] },
+        "horizontalRule": { "nodeType": "horizontalRule", "isPageBreak": true },
+        "table": { "nodeType": "table", "hasHeaderRow": true, "borderStyle": "grid", "rows": [["列1", "列2"], ["值1", [{"text": "加粗值", "format": {"bold": true, "color": "#0055CC"}}]]] },
+        "tocBlock": { "nodeType": "tocBlock", "title": "目录", "maxLevel": 3, "breakAfter": true },
+        "columnChart": { "nodeType": "columnChart", "title": "年度对比", "categories": ["Q1", "Q2"], "series": [{"name": "指标A", "color": "#2563EB", "values": [12, 24]}] },
+        "shape": { "nodeType": "shape", "shapeKind": "roundRect", "text": "核心模块", "fillColor": "#EFF6FF", "strokeColor": "#156082" },
+        "coverPage": { "nodeType": "coverPage", "title": "Q3 业务复盘汇报", "subtitle": "核心指标与下季度规划", "author": "产品与研发团队", "date": "2026年12月", "accentColor": "#0F4761", "coverStyle": "classic", "coverAlign": "center", "breakAfter": true },
+        "mathBlock": { "nodeType": "mathBlock", "latex": "f(x) = ax^2 + bx + c \\quad (a \\neq 0)" },
+        "imageBlock": { "nodeType": "imageBlock", "src": ".binder/assets/maps/world.png", "alt": "世界地图", "width": "580px", "textAlign": "center" },
         "visualBlock": { "nodeType": "visualBlock", "kind": "functionPlot", "spec": { "expressions": "x^2 - 2*x - 3", "xMin": -4, "xMax": 6, "title": "f(x) = x² - 2x - 3" } }
       },
       "ops": [

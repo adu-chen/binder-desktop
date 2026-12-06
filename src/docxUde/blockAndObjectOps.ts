@@ -495,14 +495,75 @@ export function buildBlockNodeFromSpec(
     return { ok: true, node, primaryBlockId: blockId };
   }
 
-  if (spec.nodeType === "shape" || spec.nodeType === "coverPage") {
-    const nodeType = schema.nodes[spec.nodeType];
+  if (spec.nodeType === "coverPage") {
+    const nodeType = schema.nodes.coverPage;
+    const coverLineType = schema.nodes.coverLine;
     const blockId = allocateUniqueNonParaBlockId(spec.blockId ?? null, pool.blockIds);
-    const node = nodeType.createAndFill({ ...(spec.attrs ?? {}), blockId });
+    const merged: Record<string, unknown> = { ...(spec.attrs ?? {}), ...(spec as unknown as Record<string, unknown>) };
+    const accentCandidate = merged.accentColor ?? merged.themeColor ?? merged.color;
+    const coverAttrs: Record<string, unknown> = {
+      blockId,
+      owned: true,
+      breakAfter: typeof merged.breakAfter === "boolean" ? merged.breakAfter : true,
+      ...(typeof merged.coverStyle === "string" && merged.coverStyle.trim() ? { coverStyle: merged.coverStyle.trim() } : {}),
+      ...(typeof accentCandidate === "string" && accentCandidate.trim() ? { accentColor: accentCandidate.trim() } : {}),
+      ...(typeof merged.coverAlign === "string" && merged.coverAlign.trim() ? { coverAlign: merged.coverAlign.trim() } : {}),
+    };
+    const titleColor = typeof merged.titleColor === "string" && merged.titleColor.trim() ? merged.titleColor.trim() : undefined;
+    const titleFormat = (merged.titleFormat && typeof merged.titleFormat === "object"
+      ? merged.titleFormat
+      : undefined) as import("./types").SpanFormatPatch | undefined;
+    const effectiveTitlePatch = titleFormat || titleColor
+      ? { ...(titleFormat ?? {}), ...(titleColor ? { color: titleColor } : {}) }
+      : undefined;
+
+    const fieldSpecs: Array<{ field: "title" | "subtitle" | "author" | "date"; role: string; tag: string; defaultText: string }> = [
+      { field: "title", role: "title", tag: "h1", defaultText: "" },
+      { field: "subtitle", role: "subtitle", tag: "p", defaultText: "" },
+      { field: "author", role: "meta", tag: "p", defaultText: "" },
+      { field: "date", role: "meta", tag: "p", defaultText: "" },
+    ];
+    const hasAnyExplicitField = fieldSpecs.some((f) => merged[f.field] !== undefined);
+    const coverLines: PMNode[] = [];
+    if (coverLineType) {
+      for (const f of fieldSpecs) {
+        const rawVal = merged[f.field];
+        if (hasAnyExplicitField && rawVal === undefined) continue;
+        let inlineNodes = buildInlineNodes(schema, (rawVal ?? f.defaultText) as string | InlineRunSpec[]);
+        if (f.field === "title" && effectiveTitlePatch) {
+          inlineNodes = inlineNodes.map((child) =>
+            child.isText
+              ? schema.text(child.text ?? "", applyFormatPatchToMarks(schema, child.marks, effectiveTitlePatch))
+              : child,
+          );
+        }
+        coverLines.push(coverLineType.create({ field: f.field, role: f.role, tag: f.tag }, inlineNodes));
+      }
+    }
+    const node = coverLines.length > 0
+      ? nodeType.create(coverAttrs, coverLines)
+      : nodeType.createAndFill(coverAttrs);
     if (!node) {
       return {
         ok: false,
-        error: { code: "INVALID_OPERATION", message: `无法构造节点 ${spec.nodeType}`, reason: "node_create_failed" },
+        error: { code: "INVALID_OPERATION", message: "无法构造封面节点 coverPage", reason: "node_create_failed" },
+      };
+    }
+    return { ok: true, node, primaryBlockId: blockId };
+  }
+
+  if (spec.nodeType === "shape") {
+    const nodeType = schema.nodes.shape;
+    const blockId = allocateUniqueNonParaBlockId(spec.blockId ?? null, pool.blockIds);
+    const flatRest: Record<string, unknown> = { ...(spec as unknown as Record<string, unknown>) };
+    delete flatRest.nodeType;
+    delete flatRest.attrs;
+    delete flatRest.blockId;
+    const node = nodeType.createAndFill({ ...(spec.attrs ?? {}), ...flatRest, blockId });
+    if (!node) {
+      return {
+        ok: false,
+        error: { code: "INVALID_OPERATION", message: "无法构造形状节点 shape", reason: "node_create_failed" },
       };
     }
     return { ok: true, node, primaryBlockId: blockId };
@@ -1415,10 +1476,13 @@ export function applySingleBlockOrObjectOperation(
       const hasAccentUpdate = typeof accentCandidate === "string" && accentCandidate.trim().length > 0;
       const shouldClearInlineColorForAccent = hasAccentUpdate && !titleColor && !titleFormat?.color;
 
+      let updatedCoverText = found.node.textContent;
       if (hasFieldTextUpdate || effectiveTitlePatch || shouldClearInlineColorForAccent) {
         const nextLines: PMNode[] = [];
+        const seenFields = new Set<string>();
         found.node.forEach((line) => {
           const field = typeof line.attrs?.field === "string" ? line.attrs.field : "";
+          if (field) seenFields.add(field);
           const fieldSpec = field && (field === "title" || field === "subtitle" || field === "author" || field === "date")
             ? rawAttrs[field]
             : undefined;
@@ -1445,7 +1509,36 @@ export function applySingleBlockOrObjectOperation(
           }
           nextLines.push(line.type.create({ ...(line.attrs ?? {}) }, inlineNodes));
         });
+        // 补建缺失的 coverLine 子行（避免空封面或局部封面更新 title/subtitle/author/date 时被静默丢弃）
+        const coverLineType = schema.nodes.coverLine;
+        if (hasFieldTextUpdate && coverLineType) {
+          const metaDefaults: Record<typeof fieldKeys[number], { role: string; tag: string }> = {
+            title: { role: "title", tag: "h1" },
+            subtitle: { role: "subtitle", tag: "p" },
+            author: { role: "meta", tag: "p" },
+            date: { role: "meta", tag: "p" },
+          };
+          for (const fk of fieldKeys) {
+            if (rawAttrs[fk] !== undefined && !seenFields.has(fk)) {
+              let inlineNodes = buildInlineNodes(schema, rawAttrs[fk] as string | InlineRunSpec[]);
+              if (fk === "title" && effectiveTitlePatch) {
+                inlineNodes = inlineNodes.map((child) =>
+                  child.isText
+                    ? schema.text(child.text ?? "", applyFormatPatchToMarks(schema, child.marks, effectiveTitlePatch))
+                    : child,
+                );
+              }
+              nextLines.push(
+                coverLineType.create(
+                  { field: fk, role: metaDefaults[fk].role, tag: metaDefaults[fk].tag },
+                  inlineNodes,
+                ),
+              );
+            }
+          }
+        }
         const nextCover = found.node.type.create(nextCoverAttrs, nextLines);
+        updatedCoverText = nextCover.textContent;
         tr.replaceWith(found.pos, found.pos + found.node.nodeSize, nextCover);
       } else {
         tr.setNodeMarkup(found.pos, undefined, nextCoverAttrs);
@@ -1458,12 +1551,12 @@ export function applySingleBlockOrObjectOperation(
           blockId: affectedId,
           op: "object.update",
           beforeText: found.node.textContent,
-          afterText: `${found.node.textContent} (accent=${String(nextCoverAttrs.accentColor ?? "")})`,
+          afterText: `${updatedCoverText} (accent=${String(nextCoverAttrs.accentColor ?? "")})`.trim(),
         },
       };
     }
 
-    const IMAGE_UPDATE_KEYS = ["src", "alt", "width", "height", "visualKind", "visualSpec", "fnPlotSpecJson", "ooxmlWrap"];
+    const IMAGE_UPDATE_KEYS = ["src", "alt", "width", "height", "visualKind", "visualSpec", "fnPlotSpecJson", "fnPlotSpec", "ooxmlWrap"];
     const targetsInnerImage =
       found.node.type.name === "paragraph"
       && found.node.childCount === 1
