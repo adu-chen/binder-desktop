@@ -332,6 +332,35 @@ pub fn exec_propose_workbook_ops_with_trace(
             false,
         ));
     }
+    let patches = compile_cell_operations(ctx, workspace_id, &rel, ops_arr)?;
+
+    if trace_meta.summary.trim().is_empty() {
+        trace_meta.summary = summary.to_string();
+    }
+    let (proposal, receipt, affected_cells) = stage_agent_proposal_tx(
+        ctx.root(),
+        workspace_id,
+        &rel,
+        None,
+        vec![XlsxJournalOp::CellPatches {
+            patches,
+            inverse_patches: Vec::new(),
+        }],
+        trace_meta,
+    )?;
+
+    finalize_staged_proposal("propose_workbook_ops", proposal, receipt, affected_cells)
+}
+
+
+
+/// 把既有单元格/样式操作数组编译为 `XlsxCellPatch`（`propose_workbook_ops` 与 `xlsx_edit` 共用）。
+fn compile_cell_operations(
+    ctx: &AgentReadContext,
+    workspace_id: &str,
+    rel: &str,
+    ops_arr: &[serde_json::Value],
+) -> Result<Vec<XlsxCellPatch>, IpcError> {
     let mut patches: Vec<XlsxCellPatch> = Vec::with_capacity(ops_arr.len());
     for item in ops_arr {
         let op_name = item.get("op").and_then(|v| v.as_str());
@@ -513,21 +542,16 @@ pub fn exec_propose_workbook_ops_with_trace(
         ));
     }
 
-    if trace_meta.summary.trim().is_empty() {
-        trace_meta.summary = summary.to_string();
-    }
-    let (proposal, mut receipt, affected_cells) = stage_agent_proposal_tx(
-        ctx.root(),
-        workspace_id,
-        &rel,
-        None,
-        vec![XlsxJournalOp::CellPatches {
-            patches,
-            inverse_patches: Vec::new(),
-        }],
-        trace_meta,
-    )?;
+    Ok(patches)
+}
 
+/// 统一收口：草稿提案落库后的宿主诊断投影、telemetry 与瘦身回执序列化（xlsx_edit / propose_workbook_ops 共用）。
+fn finalize_staged_proposal(
+    tool_name: &str,
+    proposal: XlsxProposal,
+    mut receipt: XlsxProposalReceipt,
+    affected_cells: Vec<XlsxAffectedCell>,
+) -> Result<(String, XlsxProposal, XlsxProposalReceipt, Vec<XlsxAffectedCell>), IpcError> {
     let mut host_diags_v1: Vec<super::turn_proposal_projection::HostDiagnosticV1> = receipt
         .host_diagnostics
         .diagnostics
@@ -568,7 +592,7 @@ pub fn exec_propose_workbook_ops_with_trace(
     receipt.needs_self_heal = receipt.host_diagnostics.error_count > 0;
 
     super::turn_proposal_projection::emit_host_diagnostics_telemetry(
-        "propose_workbook_ops",
+        tool_name,
         &host_diags_v1,
     );
     let diag_hint = super::turn_proposal_projection::host_diagnostics_error_hint(&host_diags_v1);
@@ -667,7 +691,7 @@ pub fn xlsx_edit_definition_json() -> serde_json::Value {
         "type": "function",
         "function": {
             "name": "xlsx_edit",
-            "description": "对可编辑标准 XLSX 工作簿提交单事务跨表编辑批次（先落真 logical_state_preview 草稿层 + 单张 DiffCard，绝不直写磁盘）。本版支持 cell.set_values / cell.set_formulas / cell.clear / style.apply_range（0-based 行列 + 稳定 sheetId）；merge/layout/chart/conditionalFormat/validation/page/data 等算子由后续批次接入，可先用 xlsx_op_catalog 查询可用性。只读原件会被拒绝，需先创建 *.draft.xlsx。",
+            "description": "对可编辑标准 XLSX 工作簿提交单事务跨表编辑批次（先落真 logical_state_preview 草稿层 + 单张 DiffCard，绝不直写磁盘）。0-based 行列 + 稳定 sheetId，支持 cell.set_values / cell.set_formulas / cell.clear / style.apply_range / merge.set / layout.set_dimensions / layout.freeze / layout.hide / filter.set_range / chart.upsert / chart.delete / cf.upsert / cf.delete / validation.upsert / validation.delete；page.set_setup 与 data.* 由后续批次接入（可先用 xlsx_op_catalog 查询可用性）。只读原件会被拒绝，需先创建 *.draft.xlsx。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -719,11 +743,11 @@ fn edit_range(item: &serde_json::Value) -> Result<(u32, u32, u32, u32), IpcError
     Ok((start_row, end_row, start_col, end_col))
 }
 
-/// 把 `xlsx_edit` 的统一算子词汇翻译为既有 `propose_workbook_ops` 单元格操作数组。
+/// 把 `xlsx_edit` 的算子拆分为「单元格类」与「结构/对象类」两组，并翻译单元格类词汇。
 /// 纯函数（不读会话），便于单测与预算校验；样式按矩形展开为 `apply_style_range`（既有编译器再解析样式）。
-pub fn translate_xlsx_edit_operations(
+pub fn split_xlsx_edit_operations(
     operations: &[serde_json::Value],
-) -> Result<Vec<serde_json::Value>, IpcError> {
+) -> Result<(Vec<serde_json::Value>, Vec<serde_json::Value>), IpcError> {
     if operations.is_empty() {
         return Err(IpcError::new(
             "AG_TOOL_ARG",
@@ -741,6 +765,7 @@ pub fn translate_xlsx_edit_operations(
         ));
     }
     let mut translated: Vec<serde_json::Value> = Vec::new();
+    let mut structural: Vec<serde_json::Value> = Vec::new();
     let mut expanded_cells: usize = 0;
     for item in operations {
         let op = item
@@ -851,6 +876,22 @@ pub fn translate_xlsx_edit_operations(
                     "stylePatch": patch,
                 }));
             }
+            "merge.set" | "layout.set_dimensions" | "layout.freeze" | "layout.hide"
+            | "filter.set_range" | "chart.upsert" | "chart.delete" | "cf.upsert" | "cf.delete"
+            | "validation.upsert" | "validation.delete" => {
+                // 结构/布局/对象类算子由 `compile_structural_operations` 单独编译，
+                // 但仍计入单批逻辑操作数预算。
+                structural.push(item.clone());
+                continue;
+            }
+            "page.set_setup" | "data.sort" | "data.dedupe" | "data.replace" => {
+                return Err(IpcError::new(
+                    "AG_XLSX_OP_UNSUPPORTED",
+                    &format!("算子 `{op}` 尚未接入 xlsx_edit（当前批次覆盖 cell/style/merge/layout/filter/chart/cf/validation）"),
+                    false,
+                    false,
+                ))
+            }
             // 兼容既有 `propose_workbook_ops` 算子词汇，便于平滑迁移。
             "set_value" | "set_formula" | "clear" | "apply_style" | "apply_style_range" => {
                 expanded_cells += 1;
@@ -859,9 +900,7 @@ pub fn translate_xlsx_edit_operations(
             other => {
                 return Err(IpcError::new(
                     "AG_XLSX_OP_UNSUPPORTED",
-                    &format!(
-                        "不支持的 xlsx_edit 算子 `{other}`；本版支持 cell.set_values/cell.set_formulas/cell.clear/style.apply_range"
-                    ),
+                    &format!("不支持的 xlsx_edit 算子 `{other}`；可用 xlsx_op_catalog 查询域与算子"),
                     false,
                     false,
                 ))
@@ -876,7 +915,23 @@ pub fn translate_xlsx_edit_operations(
             ));
         }
     }
-    Ok(translated)
+    Ok((translated, structural))
+}
+
+/// 仅返回单元格类算子的兼容包装（保留给既有单测/调用方）。
+pub fn translate_xlsx_edit_operations(
+    operations: &[serde_json::Value],
+) -> Result<Vec<serde_json::Value>, IpcError> {
+    let (cells, structural) = split_xlsx_edit_operations(operations)?;
+    if !structural.is_empty() {
+        return Err(IpcError::new(
+            "AG_XLSX_OP_UNSUPPORTED",
+            "translate_xlsx_edit_operations 仅接受单元格类算子；结构类请用 split_xlsx_edit_operations",
+            false,
+            false,
+        ));
+    }
+    Ok(cells)
 }
 
 /**
@@ -887,28 +942,371 @@ pub fn translate_xlsx_edit_operations(
  * rules:    BR-AG-DATA-017
  * boundary: in=AgentReadContextAuthorizedTargetsAndXlsxEditOps | out=XlsxEditProposalReceiptWithDraftTransaction | effect=memory | does_not=writeDiskBeforeExplicitSaveOrBypassAuthorityCheck
  */
-/// 带会话/回合归属的 `xlsx_edit` 入口：翻译统一算子 → 复用既有提案编译与
-/// `stage_agent_proposal_tx`（单事务跨表草稿 + 单张 DiffCard + 瘦身回执）。
+/// 编译结构/布局/对象类算子为同一草稿事务内的 `MergeDelta` / `LayoutDelta`。
+/// `before` 取自会话当前快照（与 `commit_layout_update` 同口径），`after` 为算子叠加结果。
+fn compile_structural_operations(
+    snapshot: &crate::ed::xlsx_session::XlsxSessionSnapshot,
+    operations: &[serde_json::Value],
+) -> Result<Vec<XlsxJournalOp>, IpcError> {
+    use crate::doc::native_xlsx::{format_a1, XlsxMergeRange, XlsxSheetLayoutOverride};
+    use std::collections::HashMap as Map;
+
+    let mut merge_after: Map<String, Vec<XlsxMergeRange>> = Map::new();
+    let mut layout_after: Map<String, XlsxSheetLayoutOverride> = Map::new();
+    let mut order: Vec<String> = Vec::new();
+
+    for item in operations {
+        let op = item.get("op").and_then(|v| v.as_str()).unwrap_or("").trim();
+        let sheet_id = edit_arg_str(item, "sheetId").ok_or_else(|| {
+            IpcError::new(
+                "AG_TOOL_ARG",
+                &format!("xlsx_edit 算子 `{op}` 缺少 sheetId（稳定工作表 id）"),
+                false,
+                false,
+            )
+        })?;
+        let sheet = snapshot
+            .overview
+            .sheets
+            .iter()
+            .find(|sheet| sheet.sheet_id == sheet_id)
+            .ok_or_else(|| {
+                IpcError::new(
+                    "DOC_XLSX_SHEET_NOT_FOUND",
+                    &format!("工作表 `{sheet_id}` 不存在"),
+                    false,
+                    false,
+                )
+            })?;
+        if !order.iter().any(|id| id == sheet_id) {
+            order.push(sheet_id.to_string());
+        }
+        let layout = layout_after.entry(sheet_id.to_string()).or_default();
+        match op {
+            "merge.set" => {
+                let (r0, r1, c0, c1) = edit_range(item)?;
+                let merge = item.get("merge").and_then(|v| v.as_bool()).unwrap_or(true);
+                let after = merge_after
+                    .entry(sheet_id.to_string())
+                    .or_insert_with(|| sheet.merges.clone());
+                after.retain(|m| m.end_row < r0 || m.start_row > r1 || m.end_col < c0 || m.start_col > c1);
+                if merge && (r1 > r0 || c1 > c0) {
+                    after.push(XlsxMergeRange {
+                        start_row: r0,
+                        start_col: c0,
+                        end_row: r1,
+                        end_col: c1,
+                        ref_a1: format!("{}:{}", format_a1(r0, c0), format_a1(r1, c1)),
+                    });
+                }
+            }
+            "layout.set_dimensions" => {
+                if let Some(map) = item.get("colWidths").and_then(|v| v.as_object()) {
+                    for (key, value) in map {
+                        if let (Ok(col), Some(width)) = (key.parse::<u32>(), value.as_f64()) {
+                            if width > 0.0 && width.is_finite() {
+                                layout.col_widths.insert(col, width);
+                            }
+                        }
+                    }
+                }
+                if let Some(map) = item.get("rowHeights").and_then(|v| v.as_object()) {
+                    for (key, value) in map {
+                        if let (Ok(row), Some(height)) = (key.parse::<u32>(), value.as_f64()) {
+                            if height > 0.0 && height.is_finite() {
+                                layout.row_heights.insert(row, height);
+                            }
+                        }
+                    }
+                }
+            }
+            "layout.freeze" => {
+                layout.freeze_row = Some(edit_arg_u32(item, "rows").unwrap_or(0));
+                layout.freeze_col = Some(edit_arg_u32(item, "cols").unwrap_or(0));
+            }
+            "layout.hide" => {
+                if let Some(rows) = item.get("rows").and_then(|v| v.as_array()) {
+                    let mut list: Vec<u32> = rows
+                        .iter()
+                        .filter_map(|v| v.as_u64())
+                        .map(|v| v.min(u32::MAX as u64) as u32)
+                        .collect();
+                    list.sort_unstable();
+                    layout.hidden_rows = Some(list);
+                }
+                if let Some(cols) = item.get("cols").and_then(|v| v.as_array()) {
+                    let mut list: Vec<u32> = cols
+                        .iter()
+                        .filter_map(|v| v.as_u64())
+                        .map(|v| v.min(u32::MAX as u64) as u32)
+                        .collect();
+                    list.sort_unstable();
+                    layout.hidden_cols = Some(list);
+                }
+            }
+            "filter.set_range" => {
+                let (r0, r1, c0, c1) = edit_range(item)?;
+                layout.auto_filter_ref = Some(Some(format!(
+                    "{}:{}",
+                    format_a1(r0, c0),
+                    format_a1(r1, c1)
+                )));
+            }
+            "chart.upsert" => {
+                let chart: crate::doc::xlsx_styles::XlsxChartDef =
+                    serde_json::from_value(item.get("chart").cloned().ok_or_else(|| {
+                        IpcError::new("AG_TOOL_ARG", "chart.upsert 缺少 chart 对象", false, false)
+                    })?)
+                    .map_err(|e| {
+                        IpcError::new("AG_TOOL_ARG", &format!("chart 解析失败: {e}"), false, false)
+                    })?;
+                let after = layout.charts.get_or_insert_with(|| sheet.charts.clone());
+                if let Some(existing) = after.iter_mut().find(|existing| existing.id == chart.id) {
+                    *existing = chart;
+                } else {
+                    after.push(chart);
+                }
+            }
+            "chart.delete" => {
+                let chart_id = edit_arg_str(item, "chartId").ok_or_else(|| {
+                    IpcError::new("AG_TOOL_ARG", "chart.delete 缺少 chartId", false, false)
+                })?;
+                let after = layout.charts.get_or_insert_with(|| sheet.charts.clone());
+                after.retain(|chart| chart.id != chart_id);
+            }
+            "cf.upsert" => {
+                let rule: crate::doc::xlsx_styles::XlsxConditionalFormatDef =
+                    serde_json::from_value(item.get("rule").cloned().ok_or_else(|| {
+                        IpcError::new("AG_TOOL_ARG", "cf.upsert 缺少 rule 对象", false, false)
+                    })?)
+                    .map_err(|e| {
+                        IpcError::new("AG_TOOL_ARG", &format!("条件格式解析失败: {e}"), false, false)
+                    })?;
+                let after = layout
+                    .conditional_formats
+                    .get_or_insert_with(|| sheet.conditional_formats.clone());
+                match after
+                    .iter_mut()
+                    .find(|existing| existing.sqref == rule.sqref && existing.kind == rule.kind)
+                {
+                    Some(existing) => *existing = rule,
+                    None => after.push(rule),
+                }
+            }
+            "cf.delete" => {
+                let sqref = edit_arg_str(item, "sqref").ok_or_else(|| {
+                    IpcError::new("AG_TOOL_ARG", "cf.delete 缺少 sqref", false, false)
+                })?;
+                let after = layout
+                    .conditional_formats
+                    .get_or_insert_with(|| sheet.conditional_formats.clone());
+                after.retain(|rule| rule.sqref != sqref);
+            }
+            "validation.upsert" => {
+                let dv: crate::doc::xlsx_styles::XlsxDataValidationDef =
+                    serde_json::from_value(serde_json::json!({
+                        "sqref": edit_arg_str(item, "sqref").ok_or_else(|| IpcError::new(
+                            "AG_TOOL_ARG", "validation.upsert 缺少 sqref", false, false
+                        ))?,
+                        "options": item.get("options").cloned().ok_or_else(|| IpcError::new(
+                            "AG_TOOL_ARG", "validation.upsert 缺少 options 数组", false, false
+                        ))?,
+                    }))
+                    .map_err(|e| {
+                        IpcError::new("AG_TOOL_ARG", &format!("数据验证解析失败: {e}"), false, false)
+                    })?;
+                let after = layout
+                    .data_validations
+                    .get_or_insert_with(|| sheet.data_validations.clone());
+                match after.iter_mut().find(|existing| existing.sqref == dv.sqref) {
+                    Some(existing) => *existing = dv,
+                    None => after.push(dv),
+                }
+            }
+            "validation.delete" => {
+                let sqref = edit_arg_str(item, "sqref").ok_or_else(|| {
+                    IpcError::new("AG_TOOL_ARG", "validation.delete 缺少 sqref", false, false)
+                })?;
+                let after = layout
+                    .data_validations
+                    .get_or_insert_with(|| sheet.data_validations.clone());
+                after.retain(|dv| dv.sqref != sqref);
+            }
+            other => {
+                return Err(IpcError::new(
+                    "AG_XLSX_OP_UNSUPPORTED",
+                    &format!("算子 `{other}` 不属于结构/布局类编译范围"),
+                    false,
+                    false,
+                ))
+            }
+        }
+    }
+
+    let mut ops: Vec<XlsxJournalOp> = Vec::new();
+    for sheet_id in order {
+        let sheet = snapshot
+            .overview
+            .sheets
+            .iter()
+            .find(|sheet| sheet.sheet_id == sheet_id)
+            .ok_or_else(|| {
+                IpcError::new("DOC_XLSX_SHEET_NOT_FOUND", "工作表不存在", false, false)
+            })?;
+        if let Some(after_merges) = merge_after.remove(&sheet_id) {
+            ops.push(XlsxJournalOp::MergeDelta(
+                crate::ed::xlsx_session::XlsxMergeDelta {
+                    sheet_id: sheet_id.clone(),
+                    part_path: sheet.part_path.clone(),
+                    before_merges: sheet.merges.clone(),
+                    after_merges,
+                },
+            ));
+        }
+        if let Some(after) = layout_after.remove(&sheet_id) {
+            if after.is_empty() {
+                continue;
+            }
+            let mut before = XlsxSheetLayoutOverride::default();
+            for col in after.col_widths.keys() {
+                if let Some(width) = sheet.col_widths.get(col) {
+                    before.col_widths.insert(*col, *width);
+                }
+            }
+            for row in after.row_heights.keys() {
+                if let Some(height) = sheet.row_heights.get(row) {
+                    before.row_heights.insert(*row, *height);
+                }
+            }
+            if after.freeze_row.is_some() {
+                before.freeze_row = Some(sheet.freeze_row);
+            }
+            if after.freeze_col.is_some() {
+                before.freeze_col = Some(sheet.freeze_col);
+            }
+            if after.hidden_rows.is_some() {
+                before.hidden_rows = Some(sheet.hidden_rows.clone());
+            }
+            if after.hidden_cols.is_some() {
+                before.hidden_cols = Some(sheet.hidden_cols.clone());
+            }
+            if after.auto_filter_ref.is_some() {
+                before.auto_filter_ref = Some(sheet.auto_filter_ref.clone());
+            }
+            if after.charts.is_some() {
+                before.charts = Some(sheet.charts.clone());
+            }
+            if after.conditional_formats.is_some() {
+                before.conditional_formats = Some(sheet.conditional_formats.clone());
+            }
+            if after.data_validations.is_some() {
+                before.data_validations = Some(sheet.data_validations.clone());
+            }
+            ops.push(XlsxJournalOp::LayoutDelta {
+                sheet_id: sheet_id.clone(),
+                part_path: sheet.part_path.clone(),
+                before,
+                after,
+            });
+        }
+    }
+    Ok(ops)
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-017-EFFECT-AG-AG-TOOL-324
+ * type:     EFFECT
+ * chain:    AG-TOOL
+ * rules:    BR-AG-DATA-017
+ * boundary: in=AgentReadContextAuthorizedTargetsAndXlsxEditOps | out=XlsxEditProposalReceiptWithDraftTransaction | effect=memory | does_not=writeDiskBeforeExplicitSaveOrBypassAuthorityCheck
+ */
+/// 带会话/回合归属的 `xlsx_edit` 入口：拆分单元格/结构算子 → 单元格补丁 + MergeDelta/LayoutDelta
+/// 同一事务落草稿层（单张 DiffCard + 瘦身回执），绝不直写磁盘，授权只来自显式目标与活跃文档。
 pub fn exec_xlsx_edit_with_trace(
     ctx: &AgentReadContext,
     workspace_id: &str,
     authorized_targets: &HashSet<String>,
     args: &serde_json::Value,
-    trace_meta: ProposalTraceMeta,
+    mut trace_meta: ProposalTraceMeta,
 ) -> Result<(String, XlsxProposal, XlsxProposalReceipt, Vec<XlsxAffectedCell>), IpcError> {
+    let raw_path = args
+        .get("relPath")
+        .or_else(|| args.get("path"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let rel = resolve_workspace_rel(ctx, raw_path)?;
+    if !authorized_targets.contains(&rel) {
+        return Err(IpcError::new(
+            "AG_EDIT_TARGET_UNAUTHORIZED",
+            &format!(
+                "目标工作簿 `{rel}` 不是当前活跃文档，也未在本回合被用户显式提及或附带，拒绝生成修改提案；请先在对话中明确指定该文件"
+            ),
+            false,
+            false,
+        ));
+    }
+    let summary = args
+        .get("summary")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("工作簿编辑建议");
     let operations = args
         .get("operations")
-        .and_then(|value| value.as_array())
+        .and_then(|v| v.as_array())
         .ok_or_else(|| IpcError::new("AG_TOOL_ARG", "xlsx_edit 缺少 operations 数组", false, false))?;
-    let translated = translate_xlsx_edit_operations(operations)?;
-    let mut forwarded = args.clone();
-    if let Some(object) = forwarded.as_object_mut() {
-        object.insert(
-            "operations".to_string(),
-            serde_json::Value::Array(translated),
-        );
+    let (cell_ops, structural_ops) = split_xlsx_edit_operations(operations)?;
+    if cell_ops.is_empty() && structural_ops.is_empty() {
+        return Err(IpcError::new(
+            "AG_TOOL_ARG",
+            "xlsx_edit 的 operations 不能为空",
+            false,
+            false,
+        ));
     }
-    exec_propose_workbook_ops_with_trace(ctx, workspace_id, authorized_targets, &forwarded, trace_meta)
+    let patches = if cell_ops.is_empty() {
+        Vec::new()
+    } else {
+        compile_cell_operations(ctx, workspace_id, &rel, &cell_ops)?
+    };
+    let mut journal_ops: Vec<XlsxJournalOp> = if structural_ops.is_empty() {
+        Vec::new()
+    } else {
+        // 结构类算子需要读取当前权威快照（before 值）；无会话时按既有提案路径打开会话（不写盘）。
+        let _ = crate::ed::xlsx_session::open_or_get_session(ctx.root(), workspace_id, &rel, false, false)?;
+        let snapshot = crate::ed::xlsx_session::inspect_open_session_snapshot(ctx.root(), &rel)?
+            .ok_or_else(|| {
+                IpcError::new("ED_XLSX_SESSION_NOT_OPEN", "工作簿编辑会话未打开", false, false)
+            })?;
+        compile_structural_operations(&snapshot, &structural_ops)?
+    };
+    if !patches.is_empty() {
+        journal_ops.push(XlsxJournalOp::CellPatches {
+            patches,
+            inverse_patches: Vec::new(),
+        });
+    }
+    if journal_ops.is_empty() {
+        return Err(IpcError::new(
+            "AG_TOOL_ARG",
+            "xlsx_edit 没有产生任何有效操作",
+            false,
+            false,
+        ));
+    }
+    if trace_meta.summary.trim().is_empty() {
+        trace_meta.summary = summary.to_string();
+    }
+    let (proposal, receipt, affected_cells) = stage_agent_proposal_tx(
+        ctx.root(),
+        workspace_id,
+        &rel,
+        None,
+        journal_ops,
+        trace_meta,
+    )?;
+    finalize_staged_proposal("xlsx_edit", proposal, receipt, affected_cells)
 }
 
 #[cfg(test)]
@@ -1438,5 +1836,85 @@ mod tests {
 
         let empty = translate_xlsx_edit_operations(&[]).unwrap_err();
         assert_eq!(empty.code, "AG_TOOL_ARG");
+    }
+
+    // covers: BR-AG-DATA-017
+    #[test]
+    fn xlsx_edit_applies_merge_layout_filter_chart_cf_and_validation_in_one_draft_transaction() {
+        let dir = std::env::temp_dir().join(format!("binder_xlsx_w5b_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ws_id = format!("ws-{}", uuid::Uuid::new_v4());
+        let blank = create_blank_xlsx_bytes(Some("结构")).unwrap();
+        let sha = sha256_hex(&blank);
+        std::fs::write(dir.join("struct.draft.xlsx"), &blank).unwrap();
+        register_editable_xlsx(&dir, "struct.draft.xlsx", "copy", None, &sha).unwrap();
+
+        let ctx = AgentReadContext::new(&dir, Vec::new()).unwrap();
+        let mut auth = HashSet::new();
+        auth.insert("struct.draft.xlsx".to_string());
+        let args = serde_json::json!({
+            "relPath": "struct.draft.xlsx",
+            "summary": "结构/对象批次",
+            "operations": [
+                { "op": "cell.set_values", "sheetId": "1", "startRow": 0, "startCol": 0,
+                  "values": [["收入", 100], ["支出", 60]] },
+                { "op": "merge.set", "sheetId": "1",
+                  "range": { "startRow": 4, "endRow": 4, "startCol": 0, "endCol": 2 }, "merge": true },
+                { "op": "layout.freeze", "sheetId": "1", "rows": 1, "cols": 0 },
+                { "op": "layout.set_dimensions", "sheetId": "1", "colWidths": { "0": 18.0 } },
+                { "op": "filter.set_range", "sheetId": "1",
+                  "range": { "startRow": 0, "endRow": 9, "startCol": 0, "endCol": 2 } },
+                { "op": "chart.upsert", "sheetId": "1", "chart": {
+                    "id": "chart-struct-1", "kind": "bar", "title": "对比",
+                    "rangeRef": "A1:B2", "x": 120.0, "y": 64.0, "width": 380.0, "height": 240.0 } },
+                { "op": "cf.upsert", "sheetId": "1", "rule": {
+                    "sqref": "B2:B9", "kind": "data_bar", "color": "#C24A2A" } },
+                { "op": "validation.upsert", "sheetId": "1", "sqref": "C2:C9",
+                  "options": ["进行中", "已完成"] }
+            ]
+        });
+        let (json_str, proposal, receipt, affected) = exec_xlsx_edit_with_trace(
+            &ctx,
+            &ws_id,
+            &auth,
+            &args,
+            ProposalTraceMeta::default(),
+        )
+        .unwrap();
+        let receipt_json: serde_json::Value = serde_json::from_str(&json_str).unwrap();
+        assert_eq!(receipt_json["status"], "draft_pending");
+        assert_eq!(receipt_json["persisted"], false);
+        assert!(receipt.draft_applied);
+        assert_eq!(receipt.touched_sheets, vec!["结构".to_string()]);
+        assert!(affected.len() >= 4);
+        assert!(proposal.has_structural_or_layout);
+
+        let session = crate::ed::xlsx_session::inspect_open_session_snapshot(&dir, "struct.draft.xlsx")
+            .unwrap()
+            .unwrap();
+        let sheet = &session.overview.sheets[0];
+        assert_eq!(sheet.merges.len(), 1);
+        assert_eq!(sheet.freeze_row, 1);
+        assert_eq!(sheet.auto_filter_ref.as_deref(), Some("A1:C10"));
+        assert_eq!(sheet.charts.len(), 1);
+        assert_eq!(sheet.conditional_formats.len(), 1);
+        assert_eq!(sheet.data_validations.len(), 1);
+        assert_eq!(sheet.col_widths.get(&0).copied(), Some(18.0));
+
+        // 拒绝单张卡后结构/对象/布局整体回滚，数据不残留。
+        let _ = reject_xlsx_proposal(&ws_id, &proposal.plan_id).unwrap();
+        let after = crate::ed::xlsx_session::inspect_open_session_snapshot(&dir, "struct.draft.xlsx")
+            .unwrap()
+            .unwrap();
+        let sheet = &after.overview.sheets[0];
+        assert!(sheet.merges.is_empty());
+        assert_eq!(sheet.freeze_row, 0);
+        assert!(sheet.auto_filter_ref.is_none());
+        assert!(sheet.charts.is_empty());
+        assert!(sheet.conditional_formats.is_empty());
+        assert!(sheet.data_validations.is_empty());
+
+        let _ = crate::ed::xlsx_session::close_session(&ws_id, "struct.draft.xlsx");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

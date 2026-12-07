@@ -173,58 +173,58 @@ fn catalog_json() -> Value {
             {
                 "id": "merge",
                 "label": "合并与表结构",
-                "status": "planned",
+                "status": "ready",
                 "ops": [
-                    planned("merge.set", "merge", json!({ "sheetId": "string", "range": "range", "merge": "bool" }), json!({ "sheetId": "1", "range": { "startRow": 0, "endRow": 0, "startCol": 0, "endCol": 3 }, "merge": true })),
-                    planned("sheet.add", "merge", json!({ "name": "string" }), json!({ "name": "汇总" })),
-                    planned("sheet.rename", "merge", json!({ "sheetId": "string", "name": "string" }), json!({ "sheetId": "2", "name": "月度汇总" })),
-                    planned("sheet.delete", "merge", json!({ "sheetId": "string" }), json!({ "sheetId": "3" }))
+                    {"op":"merge.set","domain":"merge","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","range":"range","merge":"bool"},"example":{"op":"merge.set","sheetId":"1","range":{"startRow":0,"endRow":0,"startCol":0,"endCol":3},"merge":true}},
+                    {"op":"sheet.add","domain":"merge","status":"planned","available":false,"implementedBy":"xlsx_edit (后续批次)","args":{"name":"string"},"example":{"op":"sheet.add","name":"汇总"}},
+                    {"op":"sheet.rename","domain":"merge","status":"planned","available":false,"implementedBy":"xlsx_edit (后续批次)","args":{"sheetId":"string","name":"string"},"example":{"op":"sheet.rename","sheetId":"2","name":"月度汇总"}},
+                    {"op":"sheet.delete","domain":"merge","status":"planned","available":false,"implementedBy":"xlsx_edit (后续批次)","args":{"sheetId":"string"},"example":{"op":"sheet.delete","sheetId":"3"}}
                 ]
             },
             {
                 "id": "layout",
                 "label": "布局与自动列宽",
-                "status": "planned",
+                "status": "ready",
                 "ops": [
-                    planned("layout.set_dimensions", "layout", json!({ "sheetId": "string", "colWidths": "map<col,width>?", "rowHeights": "map<row,height>?" }), json!({ "sheetId": "1", "colWidths": { "0": 18 } })),
-                    planned("layout.freeze", "layout", json!({ "sheetId": "string", "rows": "u32", "cols": "u32" }), json!({ "sheetId": "1", "rows": 1, "cols": 0 })),
-                    planned("layout.hide", "layout", json!({ "sheetId": "string", "rows": "array<u32>?", "cols": "array<u32>?" }), json!({ "sheetId": "1", "rows": [3] })),
-                    planned("layout.auto_fit", "layout", json!({ "sheetId": "string", "cols": "array<u32>" }), json!({ "sheetId": "1", "cols": [0, 1, 2] }))
+                    {"op":"layout.set_dimensions","domain":"layout","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","colWidths":"map<col,width>?","rowHeights":"map<row,height>?"},"example":{"op":"layout.set_dimensions","sheetId":"1","colWidths":{"0":18}}},
+                    {"op":"layout.freeze","domain":"layout","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","rows":"u32","cols":"u32"},"example":{"op":"layout.freeze","sheetId":"1","rows":1,"cols":0}},
+                    {"op":"layout.hide","domain":"layout","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","rows":"array<u32>?","cols":"array<u32>?"},"example":{"op":"layout.hide","sheetId":"1","rows":[3]}},
+                    {"op":"layout.auto_fit","domain":"layout","status":"planned","available":false,"implementedBy":"xlsx_edit (后续批次)","args":{"sheetId":"string","cols":"array<u32>"},"example":{"op":"layout.auto_fit","sheetId":"1","cols":[0,1,2]}}
                 ]
             },
             {
                 "id": "filter",
                 "label": "筛选",
-                "status": "planned",
+                "status": "ready",
                 "ops": [
-                    planned("filter.set_range", "filter", json!({ "sheetId": "string", "range": "range" }), json!({ "sheetId": "1", "range": { "startRow": 0, "endRow": 99, "startCol": 0, "endCol": 5 } }))
+                    {"op":"filter.set_range","domain":"filter","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","range":"range"},"example":{"op":"filter.set_range","sheetId":"1","range":{"startRow":0,"endRow":99,"startCol":0,"endCol":5}}}
                 ]
             },
             {
                 "id": "chart",
                 "label": "图表",
-                "status": "planned",
+                "status": "ready",
                 "ops": [
-                    planned("chart.upsert", "chart", json!({ "sheetId": "string", "chart": "XlsxChartDef" }), json!({ "sheetId": "1", "chart": { "id": "chart-1", "kind": "bar", "title": "月度对比", "rangeRef": "A1:B6" } })),
-                    planned("chart.delete", "chart", json!({ "sheetId": "string", "chartId": "string" }), json!({ "sheetId": "1", "chartId": "chart-1" }))
+                    {"op":"chart.upsert","domain":"chart","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","chart":"XlsxChartDef"},"example":{"op":"chart.upsert","sheetId":"1","chart":{"id":"chart-1","kind":"bar","title":"月度对比","rangeRef":"A1:B6"}}},
+                    {"op":"chart.delete","domain":"chart","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","chartId":"string"},"example":{"op":"chart.delete","sheetId":"1","chartId":"chart-1"}}
                 ]
             },
             {
                 "id": "cf",
                 "label": "条件格式",
-                "status": "planned",
+                "status": "ready",
                 "ops": [
-                    planned("cf.upsert", "cf", json!({ "sheetId": "string", "rule": "XlsxConditionalFormatDef" }), json!({ "sheetId": "1", "rule": { "sqref": "B2:B20", "kind": "data_bar", "color": "#C24A2A" } })),
-                    planned("cf.delete", "cf", json!({ "sheetId": "string", "sqref": "string" }), json!({ "sheetId": "1", "sqref": "B2:B20" }))
+                    {"op":"cf.upsert","domain":"cf","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","rule":"XlsxConditionalFormatDef"},"example":{"op":"cf.upsert","sheetId":"1","rule":{"sqref":"B2:B20","kind":"data_bar","color":"#C24A2A"}}},
+                    {"op":"cf.delete","domain":"cf","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","sqref":"string"},"example":{"op":"cf.delete","sheetId":"1","sqref":"B2:B20"}}
                 ]
             },
             {
                 "id": "dv",
                 "label": "数据验证",
-                "status": "planned",
+                "status": "ready",
                 "ops": [
-                    planned("validation.upsert", "dv", json!({ "sheetId": "string", "sqref": "string", "options": "array<string>" }), json!({ "sheetId": "1", "sqref": "C2:C50", "options": ["进行中", "已完成"] })),
-                    planned("validation.delete", "dv", json!({ "sheetId": "string", "sqref": "string" }), json!({ "sheetId": "1", "sqref": "C2:C50" }))
+                    {"op":"validation.upsert","domain":"dv","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","sqref":"string","options":"array<string>"},"example":{"op":"validation.upsert","sheetId":"1","sqref":"C2:C50","options":["进行中","已完成"]}},
+                    {"op":"validation.delete","domain":"dv","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","sqref":"string"},"example":{"op":"validation.delete","sheetId":"1","sqref":"C2:C50"}}
                 ]
             },
             {
@@ -682,13 +682,20 @@ mod tests {
             .all(|op| op["status"] == "ready"
                 && op["available"] == true
                 && op["implementedBy"] == "xlsx_edit"));
+        let page_only = exec_xlsx_op_catalog(&ctx, &json!({ "domain": "page" })).unwrap();
+        let page_only: Value = serde_json::from_str(&page_only).unwrap();
+        assert!(page_only["domains"][0]["ops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|op| op["status"] == "planned" && op["available"] == false));
         let chart_only = exec_xlsx_op_catalog(&ctx, &json!({ "domain": "chart" })).unwrap();
         let chart_only: Value = serde_json::from_str(&chart_only).unwrap();
         assert!(chart_only["domains"][0]["ops"]
             .as_array()
             .unwrap()
             .iter()
-            .all(|op| op["status"] == "planned" && op["available"] == false));
+            .all(|op| op["status"] == "ready" && op["implementedBy"] == "xlsx_edit"));
 
         let query = exec_xlsx_op_catalog(&ctx, &json!({ "query": "subtotal" })).unwrap();
         let query: Value = serde_json::from_str(&query).unwrap();

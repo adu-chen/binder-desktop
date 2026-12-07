@@ -1,0 +1,36 @@
+{
+  "id": "ED-XLSX-WP3-1B-2-STRUCT-OPS-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「确认下一步」，按 WP-3.1b-2 推进 xlsx_edit 结构/布局/对象算子单事务接入。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP3-1B-2-STRUCT-OPS-01.md",
+  "scope_reason": "把 merge/layout/filter/chart/cf/validation 算子编译为 MergeDelta/LayoutDelta，与单元格/样式补丁进入同一 stage_agent_proposal_tx 草稿事务与单张 DiffCard，并同步目录 ready 状态。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP3-1B-2-STRUCT-OPS-01.md",
+    ".governance/scopes/ED-XLSX-WP3-1B-2-STRUCT-OPS-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "src-tauri/src/ag/xlsx_ude_tools.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src/**",
+    "src-tauri/src/doc",
+    "src-tauri/src/ed"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "page.set_setup 与 data.sort/dedupe/replace 仍为 planned，由 WP-3.1c 承接（页设置需要 margins/paper code 归一化，数据算子需要结构检查点/幂等评估）。",
+    "sheet.add/rename/delete 与 layout.auto_fit 仍 planned。",
+    "ADUS 未刷新：不新增 @GOV ID（复用 AG-TOOL-324），unindexed_block_ids 维持 6 项既有失败。"
+  ],
+  "_archived_at": "2026-12-08T00:20:00Z"
+}
