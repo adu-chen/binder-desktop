@@ -30,6 +30,57 @@ function streamFailureFacts(error) {
   };
 }
 
+const UPSTREAM_NETWORK_CAUSE_CODES = new Set([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_SOCKET',
+]);
+
+export function classifyUpstreamStreamFailure(error) {
+  const facts = streamFailureFacts(error);
+  const causeCode = facts.causeCode;
+  if (error?.code === 'GW_PROVIDER_PROTOCOL') {
+    return {
+      code: 'GW_PROVIDER_PROTOCOL',
+      message: '上游模型响应格式无效，本次响应不能继续使用。',
+      retriable: true,
+      causeCode,
+      category: 'protocol',
+    };
+  }
+  if (error?.code === 'GW_UPSTREAM_TIMEOUT') {
+    return {
+      code: 'AG_GW_STREAM_TIMEOUT',
+      message: '上游模型响应超时，请稍后重试。',
+      retriable: true,
+      causeCode,
+      category: 'timeout',
+    };
+  }
+  if (causeCode && UPSTREAM_NETWORK_CAUSE_CODES.has(causeCode)) {
+    return {
+      code: 'GW_UPSTREAM_NETWORK_ERR',
+      message: `上游模型网络连接异常（${causeCode}），请检查网络或 DNS 后重试。`,
+      retriable: true,
+      causeCode,
+      category: 'network',
+    };
+  }
+  return {
+    code: 'GW_STREAM_ERR',
+    message: '上游模型流异常结束，本次响应不完整。',
+    retriable: true,
+    causeCode,
+    category: 'stream',
+  };
+}
+
 function rejectProviderField(reasonCode) {
   const error = new Error(`Provider response protocol rejected: ${reasonCode}`);
   error.code = 'GW_PROVIDER_PROTOCOL';

@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest';
 import { createHash } from 'node:crypto';
-import { DRIVER_REGISTRY, MAX_TOKENS_TIERS, PROVIDERS, isUnsupportedModalityError, probeByokConnection, probeModelCapabilities, registerProviderDriver, resolveUpstreamMaxTokens, streamProvider } from './providers.mjs';
+import { DRIVER_REGISTRY, MAX_TOKENS_TIERS, PROVIDERS, classifyUpstreamStreamFailure, isUnsupportedModalityError, probeByokConnection, probeModelCapabilities, registerProviderDriver, resolveUpstreamMaxTokens, streamProvider } from './providers.mjs';
 import { MODEL_CATALOG } from './model_catalog.mjs';
 
 function providerResponse(events, chunkSize = Number.MAX_SAFE_INTEGER) {
@@ -1174,4 +1174,29 @@ test('DeepSeek thinking mode caps 65536 to safe ceiling and supports tiered max_
   expect(envPolicy.effectiveMaxTokens).toBe(12_288);
   expect(envPolicy.capped).toBe(true);
   expect(MAX_TOKENS_TIERS).toEqual(['compact', 'tool', 'standard', 'extended']);
+});
+
+test('classifyUpstreamStreamFailure classifies DNS/socket network causes cleanly instead of generic stream error', () => {
+  const dnsErr = new TypeError('fetch failed');
+  dnsErr.cause = { code: 'ENOTFOUND' };
+  expect(classifyUpstreamStreamFailure(dnsErr)).toEqual({
+    code: 'GW_UPSTREAM_NETWORK_ERR',
+    message: '上游模型网络连接异常（ENOTFOUND），请检查网络或 DNS 后重试。',
+    retriable: true,
+    causeCode: 'ENOTFOUND',
+    category: 'network',
+  });
+
+  const sockErr = new TypeError('terminated');
+  sockErr.cause = { code: 'UND_ERR_SOCKET' };
+  expect(classifyUpstreamStreamFailure(sockErr).code).toBe('GW_UPSTREAM_NETWORK_ERR');
+  expect(classifyUpstreamStreamFailure(sockErr).causeCode).toBe('UND_ERR_SOCKET');
+
+  const protoErr = Object.assign(new Error('bad frame'), { code: 'GW_PROVIDER_PROTOCOL' });
+  expect(classifyUpstreamStreamFailure(protoErr).code).toBe('GW_PROVIDER_PROTOCOL');
+
+  const timeoutErr = Object.assign(new Error('timeout'), { code: 'GW_UPSTREAM_TIMEOUT' });
+  expect(classifyUpstreamStreamFailure(timeoutErr).code).toBe('AG_GW_STREAM_TIMEOUT');
+
+  expect(classifyUpstreamStreamFailure(new Error('misc')).code).toBe('GW_STREAM_ERR');
 });

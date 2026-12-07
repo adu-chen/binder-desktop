@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { MAX_TOKENS_TIERS, PROVIDERS, sse, streamProvider, probeByokConnection, probeModelCapabilities } from './providers.mjs';
+import { MAX_TOKENS_TIERS, PROVIDERS, classifyUpstreamStreamFailure, sse, streamProvider, probeByokConnection, probeModelCapabilities } from './providers.mjs';
 import { MODEL_CATALOG } from './model_catalog.mjs';
 import { login, verifyToken } from './auth.mjs';
 import { checkGate } from './gate.mjs';
@@ -511,25 +511,18 @@ const server = createServer(async (req, res) => {
         // The provider adapter records the read/processing boundary. Keep only
         // machine-safe codes here; arbitrary error messages may contain content.
         const safeCode = (value) => typeof value === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(value) ? value : null;
+        const classified = classifyUpstreamStreamFailure(e);
         trace('upstream_failed', {
           errorName: traceHeader(e?.name) || 'Error',
           errorCode: safeCode(e?.code),
-          causeCode: safeCode(e?.cause?.code),
+          causeCode: classified.causeCode,
+          category: classified.category,
         });
-        const protocolError = e?.code === 'GW_PROVIDER_PROTOCOL';
-        const timeoutError = e?.code === 'GW_UPSTREAM_TIMEOUT';
         sse(res, 'error', {
-          code: protocolError
-            ? 'GW_PROVIDER_PROTOCOL'
-            : timeoutError
-              ? 'AG_GW_STREAM_TIMEOUT'
-              : 'GW_STREAM_ERR',
-          message: protocolError
-            ? '上游模型响应格式无效，本次响应不能继续使用。'
-            : timeoutError
-              ? '上游模型响应超时，请稍后重试。'
-              : '上游模型流异常结束，本次响应不完整。',
-          retriable: true,
+          code: classified.code,
+          message: classified.message,
+          retriable: classified.retriable,
+          ...(classified.causeCode ? { causeCode: classified.causeCode } : {}),
         });
       }
     } finally {

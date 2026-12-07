@@ -1,0 +1,30 @@
+{
+  "id": "GW-RETRY-DIAG-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T12:16:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类批准 B5（ENT-GW-RETRY-DIAG-01），按既定按模块拆分裁定拆出 GW 侧独立 Scope 与提交。",
+  "issue_trace": ".governance/issues/GW-RETRY-DIAG-01.md",
+  "scope_reason": "Wave 8 GW 模块修复：将 ENOTFOUND/UND_ERR_SOCKET 等上游网络错误分类为 GW_UPSTREAM_NETWORK_ERR 并透传 causeCode，补齐 Gateway 单测。",
+  "allowed_files": [
+    ".governance/issues/GW-RETRY-DIAG-01.md",
+    ".governance/scopes/archive/GW-RETRY-DIAG-01.json",
+    "cloud/dev-gateway/providers.mjs",
+    "cloud/dev-gateway/providers.test.mjs",
+    "cloud/dev-gateway/server.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "下次实机测试前需重启本地 cloud/dev-gateway 进程使 server.mjs / providers.mjs 的 GW_UPSTREAM_NETWORK_ERR 生效。"
+  ]
+}
