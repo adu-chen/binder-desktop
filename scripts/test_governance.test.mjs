@@ -217,7 +217,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.ED.frontend_owned).toBe(30);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(578); // 2026-12-07：Wave 4 ED-WAVE4-FIX-01（F1 封面 contentHash 一致性 + F2 DOCX 2.0 保存自动接受）+2（576→578）；Wave 3 +2（574→576）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(580); // 2026-12-07：承接提交 0513e2d8（ED-COVER-CATALOG-FIX-01）+2（578→580）；Wave 4 +2（576→578）。
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')
