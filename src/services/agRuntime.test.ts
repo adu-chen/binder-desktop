@@ -4955,4 +4955,83 @@ describe("applyDocxUdeVersionTruth BDocx 版本真值统一（Wave 2 F5）", () 
       clearDocxV2Session("reports/q3.docx");
     }
   });
+
+  // covers: BR-SYS-STATE-007, BR-SYS-STATE-008
+  it("fe.turn_stale_active_recovery 自愈取消旧回合时同步清理 pendingDecisions 与 decisionTurns 残留", async () => {
+    const startCalls: Record<string, unknown>[] = [];
+    const cancelCalls: Record<string, unknown>[] = [];
+    let staleTurnId = "";
+    let newTurnAttempts = 0;
+
+    invokeMock.mockImplementation(async (command, arg) => {
+      if (command === "ag_start_turn") {
+        const payload = arg as Record<string, unknown>;
+        startCalls.push(payload);
+        const turnId = String(payload.turnId);
+        const onEvent = (payload as { onEvent: { onmessage: ((m: TestTurnEvent) => void) | null } }).onEvent;
+        if (startCalls.length === 1) {
+          staleTurnId = turnId;
+          bindTurnChannel(payload);
+          onEvent.onmessage?.({
+            type: "decision_request_proposed",
+            turn_id: turnId,
+            request_id: "dec-stale-recovery",
+            kind: "permission",
+            payload: { summary: "旧待确认操作" },
+          });
+          return undefined;
+        }
+        newTurnAttempts += 1;
+        if (newTurnAttempts === 1) {
+          // 模拟失步：新回合触发 AG_TURN_ACTIVE 时，store 中恰好又存在归属旧回合的残留待裁决卡
+          agStore.setPendingDecision({
+            requestId: "dec-stale-recovery",
+            sessionId: String(payload.sessionId),
+            turnId: staleTurnId,
+            kind: "permission",
+          });
+          throw {
+            code: "AG_TURN_ACTIVE",
+            message: `会话已有进行中的回合: ${staleTurnId}`,
+          };
+        }
+        bindTurnChannel(payload);
+        onEvent.onmessage?.({ type: "chunk", turn_id: turnId, text: "已自愈并完成新回合。" });
+        onEvent.onmessage?.({ type: "done", turn_id: turnId, stop_reason: "stop" });
+        return undefined;
+      }
+      if (command === "ag_cancel_turn") {
+        cancelCalls.push(arg as Record<string, unknown>);
+        return { cancelled: true };
+      }
+      if (command === "dispatch") {
+        const req = (arg as { request: { command: string } }).request;
+        if (req.command === "ag.resolve_decision") {
+          return {
+            correlation_id: "ag-stale-res",
+            result: { task_run_id: "task-stale", status: "cancelled" },
+          };
+        }
+        return dispatchOk(arg);
+      }
+      return undefined;
+    });
+
+    const sessionId = agStore.getSnapshot().activeSessionId;
+    await startTurn("旧回合任务");
+    expect(staleTurnId).toBeTruthy();
+    expect(agStore.getSnapshot().pendingDecisions[sessionId]?.requestId).toBe("dec-stale-recovery");
+
+    // 模拟前端局部失步（仅 store 侧暂清待裁决卡，decisionTurns 仍保留旧回合条目）后用户发起新回合
+    agStore.clearPendingDecision({ requestId: "dec-stale-recovery", sessionId, turnId: staleTurnId });
+    await startTurn("新回合任务");
+
+    expect(cancelCalls).toEqual([{ sessionId, turnId: staleTurnId }]);
+    expect(startCalls).toHaveLength(3);
+    expect(agStore.getSnapshot().pendingDecisions[sessionId]).toBeUndefined();
+
+    // 若 decisionTurns 未清理，resolveDecisionAndContinue 会误用旧 decisionTurn 发起第 4 次 ag_start_turn(decisionResume)
+    await resolveDecisionAndContinue("dec-stale-recovery", "confirm");
+    expect(startCalls).toHaveLength(3);
+  });
 });

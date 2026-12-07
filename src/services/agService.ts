@@ -2781,6 +2781,19 @@ async function startTurnWithOptions(
               if (cancelCode !== "AG_TURN_NOT_ACTIVE") throw cancelErr;
             }
             agStore.setTurnStatus(sessionId, staleTurnId, "cancelled");
+            for (const [reqId, parked] of [...decisionTurns.entries()]) {
+              if (parked.turnId === staleTurnId) {
+                decisionTurns.delete(reqId);
+                savedGroupWaits.delete(reqId);
+              }
+            }
+            for (const [reqId, wait] of [...savedGroupWaits.entries()]) {
+              if (wait.turnId === staleTurnId) savedGroupWaits.delete(reqId);
+            }
+            for (const [sid, parked] of [...clarifyingTurns.entries()]) {
+              if (parked.turnId === staleTurnId) clarifyingTurns.delete(sid);
+            }
+            agStore.clearTurnPendingDecision(sessionId, staleTurnId);
             await invoke("ag_start_turn", startTurnPayload);
             return;
           }
