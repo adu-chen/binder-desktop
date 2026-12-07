@@ -1,0 +1,26 @@
+{
+  "id": "ED-XLSX-SESSION-WAVE9-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T12:53:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类要求“检查待提交，并治理后提交所有修改”，沿用按模块拆分治理与原子提交裁定。",
+  "issue_trace": ".governance/issues/ED-XLSX-SESSION-WAVE9-FIX-01.md",
+  "scope_reason": "Wave 9 ED 模块修复：XlsxSession::snapshot 概览行列数纳入 overlay/style_overrides、commit_transaction 纯 SetStyle 逆操作仅恢复样式索引防误清值，并补齐回归单测。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-SESSION-WAVE9-FIX-01.md",
+    ".governance/scopes/archive/ED-XLSX-SESSION-WAVE9-FIX-01.json",
+    "src-tauri/src/ed/xlsx_session.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": []
+}

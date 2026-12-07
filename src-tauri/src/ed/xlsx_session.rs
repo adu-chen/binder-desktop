@@ -288,6 +288,25 @@ impl XlsxSession {
     }
 
     pub fn snapshot(&self) -> XlsxSessionSnapshot {
+        let mut overview = self.overview.clone();
+        for sheet in &mut overview.sheets {
+            let mut max_row = sheet.row_count;
+            let mut max_col = sheet.col_count;
+            for ((sid, row, col), ov) in &self.overlay {
+                if sid == &sheet.sheet_id && !matches!(ov.action, XlsxCellPatchOp::Clear) {
+                    max_row = max_row.max(row.saturating_add(1));
+                    max_col = max_col.max(col.saturating_add(1));
+                }
+            }
+            for (sid, row, col) in self.style_overrides.keys() {
+                if sid == &sheet.sheet_id {
+                    max_row = max_row.max(row.saturating_add(1));
+                    max_col = max_col.max(col.saturating_add(1));
+                }
+            }
+            sheet.row_count = max_row;
+            sheet.col_count = max_col;
+        }
         XlsxSessionSnapshot {
             session_id: self.session_id.clone(),
             generation: self.generation,
@@ -301,7 +320,7 @@ impl XlsxSession {
             can_undo: self.undo_cursor > 0,
             can_redo: self.undo_cursor < self.journal.len(),
             disk_baseline_sha256: self.disk_baseline_sha256.clone(),
-            overview: self.overview.clone(),
+            overview,
         }
     }
 
@@ -902,9 +921,10 @@ pub fn commit_transaction(
     );
 
     // 预检会话、幂等键、基线版本与能力约束
-    let (overview_clone, existing_overlay, target_coords): (
+    let (overview_clone, existing_overlay, existing_style_overrides, target_coords): (
         XlsxWorkbookOverview,
         HashMap<(String, u32, u32), CellOverlay>,
+        HashMap<(String, u32, u32), u32>,
         Vec<(String, u32, u32)>,
     ) = {
         let guard = registry()
@@ -1013,7 +1033,12 @@ pub fn commit_transaction(
             .iter()
             .map(|p| (p.sheet_id.clone(), p.row, p.col))
             .collect();
-        (ses.overview.clone(), ses.overlay.clone(), coords)
+        (
+            ses.overview.clone(),
+            ses.overlay.clone(),
+            ses.style_overrides.clone(),
+            coords,
+        )
     };
 
     // 读取磁盘基线对应格以构造精确 inverse_patches（在锁外做文件 IO）
@@ -1047,18 +1072,33 @@ pub fn commit_transaction(
         }
     }
 
-    // 构造每格逆操作（按批内首次触及前的状态记录，倒序撤销时还原整批）
-    let mut seen_before: HashMap<(String, u32, u32), XlsxCellPatchOp> = HashMap::new();
+    // 构造每格逆操作（按批内首次触及前的状态记录，倒序撤销时还原整批；纯 SetStyle 仅恢复样式索引，绝不构造 Clear 误清空值）
+    let value_mutated_coords: std::collections::HashSet<(String, u32, u32)> = patches
+        .iter()
+        .filter(|p| !matches!(p.action, XlsxCellPatchOp::SetStyle { .. }))
+        .map(|p| (p.sheet_id.clone(), p.row, p.col))
+        .collect();
+    let mut seen_before: std::collections::HashSet<(String, u32, u32)> =
+        std::collections::HashSet::new();
     let mut inverse_patches = Vec::with_capacity(patches.len());
     for p in &patches {
         let coord = (p.sheet_id.clone(), p.row, p.col);
-        if !seen_before.contains_key(&coord) {
-            let before_op = if let Some(ov) = existing_overlay.get(&coord) {
+        if seen_before.insert(coord.clone()) {
+            let before_op = if !value_mutated_coords.contains(&coord) {
+                let prev_style = existing_style_overrides
+                    .get(&coord)
+                    .copied()
+                    .or_else(|| existing_overlay.get(&coord).and_then(|o| o.style_index))
+                    .or_else(|| disk_cells.get(&coord).and_then(|c| c.style_index))
+                    .unwrap_or(0);
+                XlsxCellPatchOp::SetStyle {
+                    style_index: prev_style,
+                }
+            } else if let Some(ov) = existing_overlay.get(&coord) {
                 ov.action.clone()
             } else {
                 cell_to_inverse_op(disk_cells.get(&coord))
             };
-            seen_before.insert(coord.clone(), before_op.clone());
             inverse_patches.push(XlsxCellPatch {
                 sheet_id: p.sheet_id.clone(),
                 row: p.row,
@@ -1112,26 +1152,58 @@ pub fn commit_transaction(
     let mut changed_by_sheet: HashMap<String, Vec<(u32, u32)>> = HashMap::new();
     for p in &patches {
         let coord = (p.sheet_id.clone(), p.row, p.col);
-        let style_idx = ses
-            .overlay
-            .get(&coord)
-            .and_then(|o| o.style_index)
-            .or_else(|| disk_cells.get(&coord).and_then(|c| c.style_index));
-        ses.overlay.insert(
-            coord,
-            CellOverlay {
-                action: p.action.clone(),
-                style_index: style_idx,
-            },
-        );
-        affected.push(action_to_affected(
-            &p.sheet_id,
-            p.row,
-            p.col,
-            style_idx,
-            &p.action,
-        ));
-        if !matches!(p.action, XlsxCellPatchOp::SetStyle { .. }) {
+        if let XlsxCellPatchOp::SetStyle { style_index } = p.action {
+            ses.style_overrides.insert(coord.clone(), style_index);
+            if let Some(ov) = ses.overlay.get_mut(&coord) {
+                ov.style_index = Some(style_index);
+            }
+            let aff = if let Some(ov) = ses.overlay.get(&coord) {
+                action_to_affected(&p.sheet_id, p.row, p.col, Some(style_index), &ov.action)
+            } else if let Some(dc) = disk_cells.get(&coord) {
+                XlsxAffectedCell {
+                    sheet_id: p.sheet_id.clone(),
+                    row: p.row,
+                    col: p.col,
+                    address: format_a1(p.row, p.col),
+                    value: dc.value.clone(),
+                    formula: dc.formula.clone(),
+                    cache_state: dc.cache_state,
+                    style_index: Some(style_index),
+                }
+            } else {
+                XlsxAffectedCell {
+                    sheet_id: p.sheet_id.clone(),
+                    row: p.row,
+                    col: p.col,
+                    address: format_a1(p.row, p.col),
+                    value: XlsxCellValue::Empty,
+                    formula: None,
+                    cache_state: None,
+                    style_index: Some(style_index),
+                }
+            };
+            affected.push(aff);
+        } else {
+            let style_idx = ses
+                .style_overrides
+                .get(&coord)
+                .copied()
+                .or_else(|| ses.overlay.get(&coord).and_then(|o| o.style_index))
+                .or_else(|| disk_cells.get(&coord).and_then(|c| c.style_index));
+            ses.overlay.insert(
+                coord,
+                CellOverlay {
+                    action: p.action.clone(),
+                    style_index: style_idx,
+                },
+            );
+            affected.push(action_to_affected(
+                &p.sheet_id,
+                p.row,
+                p.col,
+                style_idx,
+                &p.action,
+            ));
             changed_by_sheet
                 .entry(p.sheet_id.clone())
                 .or_default()
@@ -5049,20 +5121,39 @@ pub fn dry_run_patches(
     let mut after_map = before_map.clone();
 
     for p in patches {
-        let prev_style = after_map.get(&(p.row, p.col)).and_then(|c| c.style_index);
-        let aff = action_to_affected(&p.sheet_id, p.row, p.col, prev_style, &p.action);
-        after_map.insert(
-            (p.row, p.col),
-            XlsxCell {
-                row: aff.row,
-                col: aff.col,
-                address: aff.address,
-                value: aff.value,
-                formula: aff.formula,
-                cache_state: aff.cache_state,
-                style_index: aff.style_index,
-            },
-        );
+        if let XlsxCellPatchOp::SetStyle { style_index } = p.action {
+            if let Some(existing) = after_map.get_mut(&(p.row, p.col)) {
+                existing.style_index = Some(style_index);
+            } else {
+                after_map.insert(
+                    (p.row, p.col),
+                    XlsxCell {
+                        row: p.row,
+                        col: p.col,
+                        address: format_a1(p.row, p.col),
+                        value: XlsxCellValue::Empty,
+                        formula: None,
+                        cache_state: None,
+                        style_index: Some(style_index),
+                    },
+                );
+            }
+        } else {
+            let prev_style = after_map.get(&(p.row, p.col)).and_then(|c| c.style_index);
+            let aff = action_to_affected(&p.sheet_id, p.row, p.col, prev_style, &p.action);
+            after_map.insert(
+                (p.row, p.col),
+                XlsxCell {
+                    row: aff.row,
+                    col: aff.col,
+                    address: aff.address,
+                    value: aff.value,
+                    formula: aff.formula,
+                    cache_state: aff.cache_state,
+                    style_index: aff.style_index,
+                },
+            );
+        }
     }
 
     // 在隔离副本上执行 W4 确定性公式求值，回读可信结果（如 D7 = B7*C7 -> 30）
@@ -7304,6 +7395,215 @@ mod tests {
             .expect("undo must restore B1 formula");
         assert_eq!(b1.formula.as_deref(), Some("A1*2"));
         assert_eq!(b1.value, XlsxCellValue::Number(20.0));
+        let _ = close_session(&ws, name);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-ED-DATA-011, BR-DOC-DATA-004
+    #[test]
+    fn wave9_mixed_value_formula_and_set_style_preserves_data_overview_dry_run_and_history() {
+        let root = std::env::temp_dir().join(format!(
+            "binder-wave9-mixed-style-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let name = "wave9-mixed-style.draft.xlsx";
+        let blank = create_blank_xlsx_bytes(Some("Sheet1")).unwrap();
+        std::fs::write(root.join(name), &blank).unwrap();
+        register_editable_xlsx(&root, name, "created", None, &sha256_hex(&blank)).unwrap();
+
+        let ws = format!("ws-wave9-mixed-style-{}", uuid::Uuid::new_v4());
+        let s0 = open_or_get_session(&root, &ws, name, false, false).unwrap();
+        assert_eq!(s0.overview.sheets[0].row_count, 0);
+        assert_eq!(s0.overview.sheets[0].col_count, 0);
+
+        let mixed_patches = vec![
+            XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 0,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number(12.0),
+                },
+            },
+            XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 0,
+                action: XlsxCellPatchOp::SetStyle { style_index: 2 },
+            },
+            XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 1,
+                action: XlsxCellPatchOp::SetFormula {
+                    formula: "=A1*3".into(),
+                },
+            },
+            XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 1,
+                action: XlsxCellPatchOp::SetStyle { style_index: 3 },
+            },
+            XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 1,
+                col: 2,
+                action: XlsxCellPatchOp::SetStyle { style_index: 4 },
+            },
+        ];
+
+        // 1. dry_run_patches：同批 SetStyle 不得覆写先写入的 value / formula，公式试算结果非空
+        let dry = dry_run_patches(&root, &ws, name, &mixed_patches).unwrap();
+        let a1_samples: Vec<_> = dry
+            .samples
+            .iter()
+            .filter(|s| s.row == 0 && s.col == 0)
+            .collect();
+        assert!(!a1_samples.is_empty());
+        for s in a1_samples {
+            assert_eq!(s.after_value, XlsxCellValue::Number(12.0));
+        }
+        let b1_samples: Vec<_> = dry
+            .samples
+            .iter()
+            .filter(|s| s.row == 0 && s.col == 1)
+            .collect();
+        assert!(!b1_samples.is_empty());
+        for s in b1_samples {
+            assert_eq!(s.after_value, XlsxCellValue::Number(36.0));
+            assert_eq!(s.after_formula.as_deref(), Some("A1*3"));
+        }
+
+        // 2. commit_transaction：snapshot overview 行列 > 0，read_range_with_session 值/公式/样式完整保留
+        let m1 = commit_transaction(
+            &root,
+            &ws,
+            name,
+            "wave9-mixed-tx-1",
+            s0.revision,
+            "agent",
+            mixed_patches,
+        )
+        .unwrap();
+        assert!(
+            m1.session.overview.sheets[0].row_count >= 2
+                && m1.session.overview.sheets[0].col_count >= 3,
+            "snapshot().overview 应反映 overlay 与 style_overrides 的最大行列，实际 {}x{}",
+            m1.session.overview.sheets[0].row_count,
+            m1.session.overview.sheets[0].col_count
+        );
+
+        let range1 = read_range_with_session(&root, &ws, name, "1", 0, 2, 0, 3, 100)
+            .unwrap()
+            .0;
+        let a1 = range1
+            .cells
+            .iter()
+            .find(|c| c.row == 0 && c.col == 0)
+            .expect("A1 must exist");
+        assert_eq!(a1.value, XlsxCellValue::Number(12.0));
+        assert_eq!(a1.style_index, Some(2));
+        let b1 = range1
+            .cells
+            .iter()
+            .find(|c| c.row == 0 && c.col == 1)
+            .expect("B1 must exist");
+        assert_eq!(b1.value, XlsxCellValue::Number(36.0));
+        assert_eq!(b1.formula.as_deref(), Some("A1*3"));
+        assert_eq!(b1.style_index, Some(3));
+        let c2 = range1
+            .cells
+            .iter()
+            .find(|c| c.row == 1 && c.col == 2)
+            .expect("C2 styled cell must exist");
+        assert_eq!(c2.style_index, Some(4));
+
+        // 3. 追加纯 SetStyle 事务，再验证 undo/redo 不得误清空 A1 的值
+        let m2 = commit_transaction(
+            &root,
+            &ws,
+            name,
+            "wave9-pure-style-tx-2",
+            m1.session.revision,
+            "agent",
+            vec![XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 0,
+                action: XlsxCellPatchOp::SetStyle { style_index: 5 },
+            }],
+        )
+        .unwrap();
+        let a1_after_style = m2
+            .affected_cells
+            .iter()
+            .find(|c| c.row == 0 && c.col == 0)
+            .expect("affected A1 must exist");
+        assert_eq!(a1_after_style.value, XlsxCellValue::Number(12.0));
+        assert_eq!(a1_after_style.style_index, Some(5));
+
+        // 撤销纯 SetStyle 事务：A1 仍保留值 12.0 与旧样式 2
+        let u1 = step_history(&root, &ws, name, false).unwrap();
+        let u1_a1 = u1
+            .affected_cells
+            .iter()
+            .find(|c| c.row == 0 && c.col == 0)
+            .expect("undo affected A1 must exist");
+        assert_eq!(u1_a1.value, XlsxCellValue::Number(12.0));
+        assert_eq!(u1_a1.style_index, Some(2));
+        let range_u1 = read_range_with_session(&root, &ws, name, "1", 0, 2, 0, 3, 100)
+            .unwrap()
+            .0;
+        let a1_u1 = range_u1
+            .cells
+            .iter()
+            .find(|c| c.row == 0 && c.col == 0)
+            .expect("A1 must remain after undoing pure SetStyle");
+        assert_eq!(a1_u1.value, XlsxCellValue::Number(12.0));
+        assert_eq!(a1_u1.style_index, Some(2));
+
+        // 重做纯 SetStyle 事务：A1 保持值 12.0 且样式回到 5
+        let r1 = step_history(&root, &ws, name, true).unwrap();
+        let r1_a1 = r1
+            .affected_cells
+            .iter()
+            .find(|c| c.row == 0 && c.col == 0)
+            .expect("redo affected A1 must exist");
+        assert_eq!(r1_a1.value, XlsxCellValue::Number(12.0));
+        assert_eq!(r1_a1.style_index, Some(5));
+
+        // 连续两次 undo 回到空白基线，再 redo 恢复首笔混合事务
+        step_history(&root, &ws, name, false).unwrap();
+        let u2 = step_history(&root, &ws, name, false).unwrap();
+        assert_eq!(u2.session.overview.sheets[0].row_count, 0);
+        assert_eq!(u2.session.overview.sheets[0].col_count, 0);
+
+        let r2 = step_history(&root, &ws, name, true).unwrap();
+        assert!(
+            r2.session.overview.sheets[0].row_count >= 2
+                && r2.session.overview.sheets[0].col_count >= 3
+        );
+        let range_r2 = read_range_with_session(&root, &ws, name, "1", 0, 2, 0, 3, 100)
+            .unwrap()
+            .0;
+        let a1_r2 = range_r2
+            .cells
+            .iter()
+            .find(|c| c.row == 0 && c.col == 0)
+            .expect("A1 must be restored on redo");
+        assert_eq!(a1_r2.value, XlsxCellValue::Number(12.0));
+        assert_eq!(a1_r2.style_index, Some(2));
+        let b1_r2 = range_r2
+            .cells
+            .iter()
+            .find(|c| c.row == 0 && c.col == 1)
+            .expect("B1 must be restored on redo");
+        assert_eq!(b1_r2.value, XlsxCellValue::Number(36.0));
+        assert_eq!(b1_r2.formula.as_deref(), Some("A1*3"));
+        assert_eq!(b1_r2.style_index, Some(3));
+
         let _ = close_session(&ws, name);
         let _ = std::fs::remove_dir_all(&root);
     }
