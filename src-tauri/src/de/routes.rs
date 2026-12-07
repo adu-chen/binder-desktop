@@ -291,15 +291,18 @@ pub(crate) fn route_pptx_review(
     Ok(serde_json::json!({"diff_id":diff_id,"status":"pending","source_diff_id":source}))
 }
 
-/// F7（契约五 C5）：从 SQLite 关联解析 diff 的源 `turn_id`（即 `trace_id`）与 `session_id`，
+/// F7 / Wave 5 F6（契约五 C5）：从 SQLite 关联解析 diff 的源 `turn_id`（即 `trace_id`）与 `session_id`，
 /// 供独立 `dispatch("de.*")` 中（脱离 `ActiveTraceContext`）的 `de.adjudicated` / `de.superseded` / `de.expired`
 /// 回填 `traceId`，消除回合内事件 `traceId: null`。
-/// 优先级：`proposal_batches.turn_id` → `pptx_review_ops.turn_id` → `diff_payloads.style_ops`；查不到时诚实返回 `(None, None, "none")`。
+/// 优先级：`proposal_batches.turn_id` → `create_document_bundles JOIN workspace_operation_plans.source_turn_id`
+/// → `pptx_review_ops.turn_id` → `diff_payloads.style_ops` → `agent_turn_events(diff_proposed)`；
+/// 查不到时诚实返回 `(None, None, "none")`。
 fn resolve_diff_trace_context(
     conn: &rusqlite::Connection,
     diff_id: &str,
 ) -> (Option<String>, Option<String>, &'static str) {
     let mut turn_id: Option<String> = None;
+    let mut event_session_id: Option<String> = None;
     let mut source: &'static str = "none";
 
     if let Ok(Some(tid)) = conn
@@ -314,6 +317,23 @@ fn resolve_diff_trace_context(
     {
         turn_id = Some(tid);
         source = "proposal_batches";
+    }
+
+    if turn_id.is_none() {
+        if let Ok(Some(tid)) = conn
+            .query_row(
+                "SELECT p.source_turn_id FROM create_document_bundles b \
+                 JOIN workspace_operation_plans p ON p.plan_id = b.plan_id \
+                 WHERE b.initial_diff_id = ?1 \
+                   AND p.source_turn_id IS NOT NULL AND trim(p.source_turn_id) <> ''",
+                [diff_id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+        {
+            turn_id = Some(tid);
+            source = "create_document_bundles";
+        }
     }
 
     if turn_id.is_none() {
@@ -361,18 +381,88 @@ fn resolve_diff_trace_context(
         }
     }
 
-    let session_id = turn_id.as_deref().and_then(|tid| {
-        conn.query_row(
-            "SELECT session_id FROM agent_turns WHERE turn_id = ?1 AND session_id IS NOT NULL AND trim(session_id) <> ''",
-            [tid],
-            |r| r.get::<_, String>(0),
-        )
-        .optional()
-        .ok()
-        .flatten()
-    });
+    if turn_id.is_none() {
+        let quoted_diff_id = format!("\"{diff_id}\"");
+        if let Ok(Some((tid, sid))) = conn
+            .query_row(
+                "SELECT turn_id, session_id FROM agent_turn_events \
+                 WHERE kind = 'diff_proposed' \
+                   AND instr(payload_json, ?1) > 0 \
+                   AND trim(turn_id) <> '' \
+                 ORDER BY occurred_at DESC LIMIT 1",
+                [&quoted_diff_id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()
+        {
+            turn_id = Some(tid);
+            if !sid.trim().is_empty() {
+                event_session_id = Some(sid);
+            }
+            source = "agent_turn_events";
+        }
+    }
+
+    let session_id = turn_id
+        .as_deref()
+        .and_then(|tid| {
+            conn.query_row(
+                "SELECT session_id FROM agent_turns WHERE turn_id = ?1 AND session_id IS NOT NULL AND trim(session_id) <> ''",
+                [tid],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+        })
+        .or(event_session_id);
 
     (turn_id, session_id, source)
+}
+
+/// Wave 5 F6：`de.adjudicated` 统一 traceId/sessionId 解析：
+/// 先走 DB 全链路回查（`resolve_diff_trace_context`），缺失时兜底消费调用方显式透传的 `turnId`/`traceId`/`sessionId`。
+fn resolve_adjudicate_trace_context(
+    conn: &rusqlite::Connection,
+    diff_id: &str,
+    request: &CommandRequest,
+) -> (Option<String>, Option<String>, &'static str) {
+    let (mut trace_id, mut session_id, mut source) = resolve_diff_trace_context(conn, diff_id);
+    let req_turn = request
+        .params
+        .get("turnId")
+        .or_else(|| request.params.get("traceId"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let req_session = request
+        .params
+        .get("sessionId")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if trace_id.is_none() {
+        if let Some(tid) = req_turn {
+            trace_id = Some(tid.to_string());
+            source = "request_param";
+        }
+    }
+    if session_id.is_none() {
+        session_id = trace_id
+            .as_deref()
+            .and_then(|tid| {
+                conn.query_row(
+                    "SELECT session_id FROM agent_turns WHERE turn_id = ?1 AND session_id IS NOT NULL AND trim(session_id) <> ''",
+                    [tid],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()
+                .ok()
+                .flatten()
+            })
+            .or_else(|| req_session.map(str::to_string));
+    }
+    (trace_id, session_id, source)
 }
 
 /// F6（Wave 2 · 契约五 C5）：为 `de.expire_diff` 解析 `trace_id` / `session_id`：
@@ -698,7 +788,8 @@ pub(crate) fn route_accept_draft_diff<R: tauri::Runtime>(
         ),
     );
     if crate::ag::dev_log::track_a_enabled() {
-        let (trace_id, session_id, trace_source) = resolve_diff_trace_context(&conn, &diff_id);
+        let (trace_id, session_id, trace_source) =
+            resolve_adjudicate_trace_context(&conn, &diff_id, request);
         crate::ag::dev_log::emit(
             "AG_DE_WS",
             "INFO",
@@ -1027,7 +1118,8 @@ pub(crate) fn route_accept_diff(
         }
     }
     if crate::ag::dev_log::track_a_enabled() {
-        let (trace_id, session_id, trace_source) = resolve_diff_trace_context(&conn, &diff_id);
+        let (trace_id, session_id, trace_source) =
+            resolve_adjudicate_trace_context(&conn, &diff_id, request);
         crate::ag::dev_log::emit(
             "AG_DE_WS",
             "INFO",
@@ -1156,7 +1248,8 @@ pub(crate) fn route_reject_diff<R: tauri::Runtime>(
         ),
     );
     if crate::ag::dev_log::track_a_enabled() {
-        let (trace_id, session_id, trace_source) = resolve_diff_trace_context(&conn, &diff_id);
+        let (trace_id, session_id, trace_source) =
+            resolve_adjudicate_trace_context(&conn, &diff_id, request);
         crate::ag::dev_log::emit(
             "AG_DE_WS",
             "INFO",
@@ -2629,6 +2722,49 @@ mod image_diff_history_tests {
         assert_eq!(
             resolve_expire_trace_context(&conn, "d-f7-nonexistent", Some("d-f7-batch"), None, None),
             (Some("turn-f7-batch".into()), Some("sess-f7".into()), "superseded_by_diff")
+        );
+
+        // 5) Wave 5 F6：无 proposal_batches 关联的 CreateDocumentBundle 初始 Diff 回查 workspace_operation_plans.source_turn_id
+        conn.execute(
+            "INSERT INTO agent_turns (turn_id, workspace_id, session_id, status, created_at, updated_at, payload_ref) VALUES ('turn-f6-bundle','ws-f7','sess-f7','completed',3,3,'')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO workspace_operation_plans (plan_id, workspace_id, task_run_id, source_turn_id, plan_json, idempotency_key, status, created_at, updated_at) VALUES ('plan-f6','ws-f7','run-f6','turn-f6-bundle','{}','idem-f6','completed',3,3)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO create_document_bundles (plan_id, workspace_id, target_rel_path, initial_content_ref, operation_id, initial_diff_id, guard_ref, status, created_at, updated_at) VALUES ('plan-f6','ws-f7','notes.md','ref-f6','op-f6','d-f6-bundle',NULL,'initial_diff_projected',3,3)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            resolve_diff_trace_context(&conn, "d-f6-bundle"),
+            (Some("turn-f6-bundle".into()), Some("sess-f7".into()), "create_document_bundles")
+        );
+
+        // 6) Wave 5 F6：仅落 agent_turn_events(diff_proposed) 的 Diff 兜底回查 turn_id + session_id
+        conn.execute(
+            "INSERT INTO agent_turn_events (event_id, workspace_id, session_id, turn_id, seq, kind, payload_version, payload_json, occurred_at) VALUES ('ev-f6-diff','ws-f7','sess-f7','turn-f6-event',1,'diff_proposed',2,'{\"diffId\":\"d-f6-event\",\"relPath\":\"c.md\"}',4)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            resolve_diff_trace_context(&conn, "d-f6-event"),
+            (Some("turn-f6-event".into()), Some("sess-f7".into()), "agent_turn_events")
+        );
+
+        // 7) Wave 5 F6：resolve_adjudicate_trace_context 支持请求参数 turnId/traceId 兜底
+        let req_with_turn = CommandRequest {
+            command: "de.accept_diff".into(),
+            params: serde_json::json!({ "diffId": "d-f7-nonexistent", "turnId": "turn-f7-batch" }),
+            correlation_id: "corr-f6".into(),
+        };
+        assert_eq!(
+            resolve_adjudicate_trace_context(&conn, "d-f7-nonexistent", &req_with_turn),
+            (Some("turn-f7-batch".into()), Some("sess-f7".into()), "request_param")
         );
     }
 }
