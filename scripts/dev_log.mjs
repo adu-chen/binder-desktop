@@ -32,6 +32,7 @@ const PROTOCOL_LEAK_PATTERNS = [
   /\bAG_[A-Z0-9_]{5,}\b/,
   /\bACTION_[A-Z0-9_]{5,}\b/,
   /\bS[0-3]_(PureRead|ReversibleLocal|ContentProposal|Destructive)\b/,
+  /\bvisual_attached\s*[:=]/i,
 ];
 const FALSE_SAVE_PATTERNS = [
   /已(经)?(为您)?保存(到磁盘|落盘)/,

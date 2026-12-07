@@ -217,7 +217,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.ED.frontend_owned).toBe(30);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(585); // 2026-12-07：Wave 6 ED-UDE-COLWIDTH-FIX-01（table.set_cell colwidth 归一化/拒止/null清除回归）+1（584→585）；Wave 5 ED-WAVE5-FIX-01 +4（580→584）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(587); // 2026-12-07：Wave 7 ED-MATH-UDE-FIX-01（页眉页脚域往返 + LaTeX 字体/间距宏 OMML 与建表单 InlineRunSpec 回归）+2（585→587）；Wave 6 ED-UDE-COLWIDTH-FIX-01 +1（584→585）。
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')
