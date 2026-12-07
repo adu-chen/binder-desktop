@@ -1172,11 +1172,48 @@ impl ActionProvider for NonDestructiveDerivationProvider {
 
                 let ws_root = handle.read().ws_root();
                 let ws_id = handle.read().workspace_id();
-                let _ = crate::ed::xlsx_session::open_or_get_session(ws_root, ws_id, rel_path, false, false)?;
-                let snap = crate::ed::xlsx_session::commit_layout_update(
-                    ws_id,
-                    rel_path,
-                    sheet_id,
+                let snap_before = crate::ed::xlsx_session::open_or_get_session(
+                    ws_root, ws_id, rel_path, false, false,
+                )?;
+                if snap_before.read_only {
+                    return Err(IpcError::new(
+                        "ED_XLSX_READONLY_SESSION",
+                        "当前工作簿处于原件只读会话，禁止修改行列布局",
+                        false,
+                        false,
+                    ));
+                }
+                let sheet_meta = snap_before
+                    .overview
+                    .sheets
+                    .iter()
+                    .find(|s| s.sheet_id == sheet_id)
+                    .ok_or_else(|| {
+                        IpcError::new("DOC_XLSX_SHEET_NOT_FOUND", "工作表不存在", false, false)
+                    })?;
+                if sheet_meta.protected {
+                    return Err(IpcError::new(
+                        "DOC_XLSX_SHEET_PROTECTED",
+                        &format!("工作表「{}」处于保护状态，拒绝修改行列布局", sheet_meta.name),
+                        false,
+                        false,
+                    ));
+                }
+                let before = crate::doc::native_xlsx::XlsxSheetLayoutOverride {
+                    col_widths: sheet_meta.col_widths.clone(),
+                    row_heights: sheet_meta.row_heights.clone(),
+                    freeze_row: Some(sheet_meta.freeze_row),
+                    freeze_col: Some(sheet_meta.freeze_col),
+                    hidden_rows: Some(sheet_meta.hidden_rows.clone()),
+                    hidden_cols: Some(sheet_meta.hidden_cols.clone()),
+                    tab_color: Some(sheet_meta.tab_color.clone()),
+                    auto_filter_ref: Some(sheet_meta.auto_filter_ref.clone()),
+                    data_validations: Some(sheet_meta.data_validations.clone()),
+                    conditional_formats: Some(sheet_meta.conditional_formats.clone()),
+                    charts: Some(sheet_meta.charts.clone()),
+                    page_setup: sheet_meta.page_setup.clone(),
+                };
+                let after = crate::doc::native_xlsx::XlsxSheetLayoutOverride {
                     col_widths,
                     row_heights,
                     freeze_row,
@@ -1185,15 +1222,40 @@ impl ActionProvider for NonDestructiveDerivationProvider {
                     hidden_cols,
                     tab_color,
                     auto_filter_ref,
+                    data_validations: None,
+                    conditional_formats: None,
+                    charts: None,
+                    page_setup: None,
+                };
+                let part_path = sheet_meta.part_path.clone();
+                let sheet_name = sheet_meta.name.clone();
+                let (_proposal, receipt, _) = crate::de::xlsx_diff::stage_agent_proposal_tx(
+                    ws_root,
+                    ws_id,
+                    rel_path,
                     None,
-                    None,
-                    None,
-                    None,
+                    vec![crate::ed::xlsx_session::XlsxJournalOp::LayoutDelta {
+                        sheet_id: sheet_id.to_string(),
+                        part_path,
+                        before,
+                        after,
+                    }],
+                    crate::ed::xlsx_session::ProposalTraceMeta {
+                        turn_id: Some(handle.read().turn_id().to_string()),
+                        summary: format!("调整工作表「{sheet_name}」行列布局与视图属性"),
+                        ..Default::default()
+                    },
+                )?;
+                let snap = crate::ed::xlsx_session::open_or_get_session(
+                    ws_root, ws_id, rel_path, false, false,
                 )?;
                 Ok(json!({
                     "relPath": rel_path,
                     "sheetId": sheet_id,
                     "persisted": false,
+                    "draftApplied": true,
+                    "fullReloadNeeded": true,
+                    "receipt": receipt,
                     "session": snap,
                 }))
             }),
@@ -1266,23 +1328,102 @@ impl ActionProvider for NonDestructiveDerivationProvider {
 
                 let ws_root = handle.read().ws_root();
                 let ws_id = handle.read().workspace_id();
-                let _ = crate::ed::xlsx_session::open_or_get_session(ws_root, ws_id, rel_path, false, false)?;
-                let snap = crate::ed::xlsx_session::commit_merge_cells(
+                let snap_before = crate::ed::xlsx_session::open_or_get_session(
+                    ws_root, ws_id, rel_path, false, false,
+                )?;
+                if snap_before.read_only {
+                    return Err(IpcError::new(
+                        "ED_XLSX_READONLY_SESSION",
+                        "当前工作簿处于原件只读会话，禁止合并或取消合并",
+                        false,
+                        false,
+                    ));
+                }
+                if snap_before.revision != base_revision {
+                    return Err(IpcError::new(
+                        "ED_XLSX_REVISION_CONFLICT",
+                        "会话版本已推进，请重试合并操作",
+                        true,
+                        false,
+                    ));
+                }
+                let sheet_meta = snap_before
+                    .overview
+                    .sheets
+                    .iter()
+                    .find(|s| s.sheet_id == sheet_id)
+                    .ok_or_else(|| {
+                        IpcError::new("DOC_XLSX_SHEET_NOT_FOUND", "工作表不存在", false, false)
+                    })?;
+                if sheet_meta.protected {
+                    return Err(IpcError::new(
+                        "DOC_XLSX_SHEET_PROTECTED",
+                        &format!("工作表「{}」处于保护状态，拒绝修改合并区域", sheet_meta.name),
+                        false,
+                        false,
+                    ));
+                }
+                let r0 = start_row.min(end_row);
+                let r1 = start_row.max(end_row);
+                let c0 = start_col.min(end_col);
+                let c1 = start_col.max(end_col);
+                let before_merges = sheet_meta.merges.clone();
+                let mut after_merges = before_merges.clone();
+                after_merges.retain(|m| {
+                    m.end_row < r0 || m.start_row > r1 || m.end_col < c0 || m.start_col > c1
+                });
+                if merge && (r1 > r0 || c1 > c0) {
+                    let ref_a1 = format!(
+                        "{}:{}",
+                        crate::doc::native_xlsx::format_a1(r0, c0),
+                        crate::doc::native_xlsx::format_a1(r1, c1)
+                    );
+                    after_merges.push(crate::doc::native_xlsx::XlsxMergeRange {
+                        start_row: r0,
+                        start_col: c0,
+                        end_row: r1,
+                        end_col: c1,
+                        ref_a1,
+                    });
+                }
+                let part_path = sheet_meta.part_path.clone();
+                let sheet_name = sheet_meta.name.clone();
+                let action_label = if merge { "合并" } else { "取消合并" };
+                let range_label = format!(
+                    "{}:{}",
+                    crate::doc::native_xlsx::format_a1(r0, c0),
+                    crate::doc::native_xlsx::format_a1(r1, c1)
+                );
+                let (_proposal, receipt, _) = crate::de::xlsx_diff::stage_agent_proposal_tx(
+                    ws_root,
                     ws_id,
                     rel_path,
-                    base_revision,
-                    sheet_id,
-                    start_row,
-                    end_row,
-                    start_col,
-                    end_col,
-                    merge,
+                    None,
+                    vec![crate::ed::xlsx_session::XlsxJournalOp::MergeDelta(
+                        crate::ed::xlsx_session::XlsxMergeDelta {
+                            sheet_id: sheet_id.to_string(),
+                            part_path,
+                            before_merges,
+                            after_merges,
+                        },
+                    )],
+                    crate::ed::xlsx_session::ProposalTraceMeta {
+                        turn_id: Some(handle.read().turn_id().to_string()),
+                        summary: format!("{action_label}工作表「{sheet_name}」区域 {range_label}"),
+                        ..Default::default()
+                    },
+                )?;
+                let snap = crate::ed::xlsx_session::open_or_get_session(
+                    ws_root, ws_id, rel_path, false, false,
                 )?;
                 Ok(json!({
                     "relPath": rel_path,
                     "sheetId": sheet_id,
                     "merge": merge,
                     "persisted": false,
+                    "draftApplied": true,
+                    "fullReloadNeeded": true,
+                    "receipt": receipt,
                     "session": snap,
                 }))
             }),
@@ -3370,6 +3511,8 @@ mod tests {
                 "merge": true
             }),
         );
+        assert_eq!(merged["draftApplied"], true, "合并操作应走真草稿审阅层: {merged}");
+        let merge_plan_id = merged["receipt"]["diffId"].as_str().unwrap().to_string();
         assert_eq!(
             merged["session"]["overview"]["sheets"][0]["merges"]
                 .as_array()
@@ -3393,6 +3536,21 @@ mod tests {
             }),
         );
         assert_eq!(stale_revision.code, "ED_XLSX_REVISION_CONFLICT");
+        // WP-1.4b：拒绝合并草稿提案后，合并区必须精准回滚至空
+        let rej_merge = crate::de::xlsx_diff::reject_xlsx_proposal(&ws_id, &merge_plan_id).unwrap();
+        assert!(rej_merge.full_reload_needed);
+        assert_eq!(
+            rej_merge
+                .session
+                .as_ref()
+                .unwrap()
+                .overview
+                .sheets[0]
+                .merges
+                .len(),
+            0,
+            "拒绝合并提案后合并区应精准回滚"
+        );
 
         // 8. 只读原件（未登记为可编辑产物）一律拒绝
         std::fs::write(

@@ -3,15 +3,19 @@
 //! 承接 `REQ-AG-018` / `BR-AG-DATA-017` 与 `SYS-I-P-05`：
 //! - 与既有只读工具 `spreadsheet_tools.rs`（`BR-AG-DATA-014`）职责分离：
 //!   本模块面向**已授权的可编辑标准 XLSX 工作簿会话**，读取包含未保存手工编辑的实时状态，
-//!   并通过 `de::xlsx_diff::create_xlsx_proposal` 隔离试算并生成 Diff Edit 范围提案；
+//!   并通过 `de::xlsx_diff::stage_agent_proposal_tx` 落入 `ed::xlsx_session` 真 `logical_state_preview` 草稿层，
+//!   同时向模型回传不含全量 `patches` 的瘦身 `XlsxProposalReceipt`；
 //! - 严格校验 `ExplicitEditTargetSet` 授权与 `.binder/xlsx_manifest.json` 可编辑产物身份，
 //!   遇到只读原件直接拒绝并提示用户先创建可编辑副本；
-//! - 禁止代理直写文件，回执明确区分 `pending_proposal`、`accepted_awaiting_save` 与 `persisted`。
+//! - 禁止代理直写文件，回执明确区分 `draft_pending`、`accepted_awaiting_save` 与 `persisted`。
 
 use crate::ag::blocks::AgentReadContext;
-use crate::de::xlsx_diff::create_xlsx_proposal;
+use crate::de::xlsx_diff::{stage_agent_proposal_tx, XlsxProposal, XlsxProposalReceipt};
 use crate::doc::native_xlsx::{XlsxCellPatch, DEFAULT_MAX_READ_CELLS};
-use crate::ed::xlsx_session::{open_or_get_session, read_range_with_session};
+use crate::ed::xlsx_session::{
+    open_or_get_session, read_range_with_session, ProposalTraceMeta, XlsxAffectedCell,
+    XlsxJournalOp, XlsxLinterDiagnostic,
+};
 use crate::ipc::IpcError;
 use std::collections::HashSet;
 
@@ -247,14 +251,34 @@ pub fn exec_read_workbook_session_range(
  */
 /// 提交工作簿类型化编辑提案（`propose_workbook_ops`，BR-AG-DATA-017）：
 /// - 校验显式授权目标集（`authorized_targets`）；
-/// - 校验预算上限（`<= 500` 格）与操作合法性；
-/// - 经 `de::xlsx_diff::create_xlsx_proposal` 隔离试算并生成待裁决卡片，绝不直写磁盘。
+/// - 校验预算上限（`<= 500` 逻辑操作 / `<= 10,000` 展开格）与操作合法性；
+/// - 经 `de::xlsx_diff::stage_agent_proposal_tx` 原子落入真 `logical_state_preview` 草稿层，
+///   返回纯净 `camelCase` 瘦身回执（零 `patches` 膨胀），绝不直写磁盘。
 pub fn exec_propose_workbook_ops(
     ctx: &AgentReadContext,
     workspace_id: &str,
     authorized_targets: &HashSet<String>,
     args: &serde_json::Value,
 ) -> Result<String, IpcError> {
+    exec_propose_workbook_ops_with_trace(
+        ctx,
+        workspace_id,
+        authorized_targets,
+        args,
+        ProposalTraceMeta::default(),
+    )
+    .map(|(json_str, _, _, _)| json_str)
+}
+
+/// WP-1.4b：带会话/回合/任务归属元数据的 `propose_workbook_ops` 入口，供 `turn_tool_dispatch`
+/// 透传 `chat_session_id` / `turn_id` / `task_run_id` 并取得结构化 `XlsxProposalReceipt` 与 `affected_cells`。
+pub fn exec_propose_workbook_ops_with_trace(
+    ctx: &AgentReadContext,
+    workspace_id: &str,
+    authorized_targets: &HashSet<String>,
+    args: &serde_json::Value,
+    mut trace_meta: ProposalTraceMeta,
+) -> Result<(String, XlsxProposal, XlsxProposalReceipt, Vec<XlsxAffectedCell>), IpcError> {
     let raw_path = args
         .get("path")
         .or_else(|| args.get("relPath"))
@@ -489,23 +513,82 @@ pub fn exec_propose_workbook_ops(
         ));
     }
 
-    let proposal = create_xlsx_proposal(ctx.root(), workspace_id, &rel, summary, patches)?;
-    let host_diagnostics = inspect_xlsx_proposal_diagnostics(&proposal);
+    if trace_meta.summary.trim().is_empty() {
+        trace_meta.summary = summary.to_string();
+    }
+    let (proposal, mut receipt, affected_cells) = stage_agent_proposal_tx(
+        ctx.root(),
+        workspace_id,
+        &rel,
+        None,
+        vec![XlsxJournalOp::CellPatches {
+            patches,
+            inverse_patches: Vec::new(),
+        }],
+        trace_meta,
+    )?;
+
+    let mut host_diags_v1: Vec<super::turn_proposal_projection::HostDiagnosticV1> = receipt
+        .host_diagnostics
+        .diagnostics
+        .iter()
+        .map(|d| super::turn_proposal_projection::HostDiagnosticV1 {
+            code: d.code.clone(),
+            severity: if d.severity == "warning" {
+                "warning"
+            } else {
+                "error"
+            },
+            location: Some(d.location.clone()),
+            message: d.message.clone(),
+            auto_fixable: true,
+        })
+        .collect();
+    let mut seen_diag: HashSet<(String, String)> = host_diags_v1
+        .iter()
+        .map(|d| (d.code.clone(), d.location.clone().unwrap_or_default()))
+        .collect();
+    for extra in inspect_xlsx_proposal_diagnostics(&proposal) {
+        let key = (extra.code.clone(), extra.location.clone().unwrap_or_default());
+        if seen_diag.insert(key) {
+            if extra.severity == "error" {
+                receipt.host_diagnostics.error_count += 1;
+            } else {
+                receipt.host_diagnostics.warning_count += 1;
+            }
+            receipt.host_diagnostics.diagnostics.push(XlsxLinterDiagnostic {
+                code: extra.code.clone(),
+                severity: extra.severity.to_string(),
+                location: extra.location.clone().unwrap_or_default(),
+                message: extra.message.clone(),
+            });
+            host_diags_v1.push(extra);
+        }
+    }
+    receipt.needs_self_heal = receipt.host_diagnostics.error_count > 0;
+
     super::turn_proposal_projection::emit_host_diagnostics_telemetry(
         "propose_workbook_ops",
-        &host_diagnostics,
+        &host_diags_v1,
     );
-    let diag_hint = super::turn_proposal_projection::host_diagnostics_error_hint(&host_diagnostics);
-    let mut receipt = serde_json::json!({
-        "status": "pending_proposal",
-        "persisted": false,
-        "proposal": proposal,
-        "hostDiagnostics": host_diagnostics,
-    });
-    if let Some(hint) = diag_hint {
-        receipt["diagnosticHint"] = serde_json::Value::String(hint);
+    let diag_hint = super::turn_proposal_projection::host_diagnostics_error_hint(&host_diags_v1);
+    let mut receipt_val = serde_json::to_value(&receipt).map_err(|e| {
+        IpcError::new(
+            "AG_XLSX_SERIALIZE_FAILED",
+            &format!("序列化工作簿提案回执失败: {e}"),
+            false,
+            false,
+        )
+    })?;
+    if let Some(obj) = receipt_val.as_object_mut() {
+        obj.insert("status".to_string(), serde_json::json!("draft_pending"));
+        obj.insert("persisted".to_string(), serde_json::json!(false));
+        obj.insert("summary".to_string(), serde_json::json!(proposal.summary));
+        if let Some(hint) = diag_hint {
+            obj.insert("diagnosticHint".to_string(), serde_json::Value::String(hint));
+        }
     }
-    Ok(receipt.to_string())
+    Ok((receipt_val.to_string(), proposal, receipt, affected_cells))
 }
 
 const EXCEL_FORMULA_ERROR_TOKENS: &[&str] = &[
@@ -729,7 +812,7 @@ mod tests {
         .unwrap();
         assert_eq!(read_json["range"]["cells"][0]["value"]["value"], 3.0);
 
-        // A4：代理提案写 D7 = B7*C7 -> 预览样本中 D7 确定性求值为 30 (Verified)，且磁盘仍为旧版
+        // A4：代理提案写 D7 = B7*C7 -> 实时落入草稿层，瘦身回执中 D7 确定性求值为 30 (Verified)，无 patches 膨胀且磁盘仍为旧版
         let p1_json: serde_json::Value = serde_json::from_str(
             &exec_propose_workbook_ops(
                 &ctx,
@@ -746,16 +829,21 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        assert_eq!(p1_json["status"], "pending_proposal");
+        assert_eq!(p1_json["status"], "draft_pending");
         assert_eq!(p1_json["persisted"], false);
-        assert_eq!(p1_json["proposal"]["samples"][0]["afterValue"]["value"], 30.0);
+        assert_eq!(p1_json["draftApplied"], true);
+        assert!(p1_json.get("patches").is_none(), "瘦身回执不得包含 patches 膨胀: {p1_json}");
+        assert!(p1_json.get("proposal").is_none(), "瘦身回执不得嵌套全量 proposal: {p1_json}");
+        assert_eq!(p1_json["samples"][0]["afterValue"]["value"], 30.0);
+        assert_eq!(p1_json["samples"][0]["afterDisplay"], "=B7*C7 (30)");
         assert_eq!(
-            p1_json["proposal"]["samples"][0]["afterCacheState"],
+            p1_json["samples"][0]["afterCacheState"],
             serde_json::to_value(FormulaCacheState::Verified).unwrap()
         );
-        assert_eq!(p1_json["hostDiagnostics"].as_array().unwrap().len(), 0);
+        assert_eq!(p1_json["hostDiagnostics"]["errorCount"], 0);
+        assert_eq!(p1_json["needsSelfHeal"], false);
 
-        // M2-WP2.3：写入除零错误公式 =1/0 时，回执 hostDiagnostics[] 必须自动捕获 XLSX_FORMULA_ERROR
+        // M2-WP2.3 / WP-1.4b：写入除零错误公式 =1/0 时，回执 hostDiagnostics 自动捕获 XLSX_FORMULA_ERROR 并置 needsSelfHeal=true
         let bad_formula_json: serde_json::Value = serde_json::from_str(
             &exec_propose_workbook_ops(
                 &ctx,
@@ -772,7 +860,10 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        let bad_diags = bad_formula_json["hostDiagnostics"].as_array().unwrap();
+        assert_eq!(bad_formula_json["needsSelfHeal"], true);
+        let bad_diags = bad_formula_json["hostDiagnostics"]["diagnostics"]
+            .as_array()
+            .unwrap();
         assert!(
             bad_diags
                 .iter()
@@ -780,19 +871,24 @@ mod tests {
             "除零公式必须在 hostDiagnostics 中报 error: {bad_formula_json}"
         );
         assert!(bad_formula_json["diagnosticHint"].is_string());
-        let plan1_id = p1_json["proposal"]["planId"].as_str().unwrap().to_string();
+        let plan1_id = p1_json["diffId"].as_str().unwrap().to_string();
+        let bad_plan_id = bad_formula_json["diffId"].as_str().unwrap().to_string();
         assert_eq!(
             sha256_hex(&std::fs::read(dir.join("quote.draft.xlsx")).unwrap()),
             orig_sha
         );
 
-        // A5：存在有效提案时用户手工改 F7="备注"，再拒绝提案 -> 旧提案失效/拒绝，手工 B7=3 和 F7 均保留
+        // A5：WP-1.3a/1.4b 真 logical_state_preview：用户在非重叠格 F7="备注" 手工编辑，
+        // D7 提案保持 Pending 不误过期；随后拒绝 D7 与 D8 提案，仅精准回滚 D7/D8，手工 B7=3 和 F7 均完好保留
+        let cur_rev = open_or_get_session(&dir, &ws_id, "quote.draft.xlsx", false, false)
+            .unwrap()
+            .revision;
         commit_transaction(
             &dir,
             &ws_id,
             "quote.draft.xlsx",
             "manual-f7",
-            1,
+            cur_rev,
             "manual",
             vec![XlsxCellPatch {
                 sheet_id: "1".into(),
@@ -805,9 +901,12 @@ mod tests {
         )
         .unwrap();
         let listed = list_xlsx_proposals(&ws_id, "quote.draft.xlsx").unwrap();
-        assert_eq!(listed[0].state, XlsxProposalState::Expired);
+        let p1_listed = listed.iter().find(|p| p.plan_id == plan1_id).unwrap();
+        assert_eq!(p1_listed.state, XlsxProposalState::Pending);
         let rej = reject_xlsx_proposal(&ws_id, &plan1_id).unwrap();
         assert_eq!(rej.proposal.state, XlsxProposalState::Rejected);
+        let rej_bad = reject_xlsx_proposal(&ws_id, &bad_plan_id).unwrap();
+        assert_eq!(rej_bad.proposal.state, XlsxProposalState::Rejected);
 
         // A6：重新生成提案并接受 -> 接受后磁盘仍未写入；显式保存后重开可见 D7 公式与 B7=3，原件摘要不变
         let p2_json: serde_json::Value = serde_json::from_str(
@@ -826,7 +925,7 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        let plan2_id = p2_json["proposal"]["planId"].as_str().unwrap().to_string();
+        let plan2_id = p2_json["diffId"].as_str().unwrap().to_string();
         let acc = accept_xlsx_proposal(&dir, &ws_id, &plan2_id).unwrap();
         assert_eq!(acc.proposal.state, XlsxProposalState::Accepted);
         assert_eq!(acc.proposal.stage, "accepted_awaiting_save");
@@ -891,9 +990,11 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        assert_eq!(resp_json["status"], "pending_proposal");
-        assert_eq!(resp_json["proposal"]["affectedCount"], 625);
-        let plan_id = resp_json["proposal"]["planId"].as_str().unwrap();
+        assert_eq!(resp_json["status"], "draft_pending");
+        assert_eq!(resp_json["draftApplied"], true);
+        assert_eq!(resp_json["affectedCount"], 625);
+        assert!(resp_json.get("patches").is_none());
+        let plan_id = resp_json["diffId"].as_str().unwrap();
 
         let ov_before: serde_json::Value = serde_json::from_str(
             &exec_read_workbook_session_overview(
@@ -984,10 +1085,12 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        assert_eq!(resp_json["status"], "pending_proposal");
+        assert_eq!(resp_json["status"], "draft_pending");
         assert_eq!(resp_json["persisted"], false);
-        assert_eq!(resp_json["hostDiagnostics"].as_array().unwrap().len(), 0);
-        let plan_id = resp_json["proposal"]["planId"].as_str().unwrap();
+        assert_eq!(resp_json["draftApplied"], true);
+        assert_eq!(resp_json["hostDiagnostics"]["errorCount"], 0);
+        assert_eq!(resp_json["needsSelfHeal"], false);
+        let plan_id = resp_json["diffId"].as_str().unwrap();
 
         accept_xlsx_proposal(&dir, &ws_id, plan_id).unwrap();
         save_session(&dir, &ws_id, "budget.xlsx", false).unwrap();

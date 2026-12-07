@@ -540,7 +540,8 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                     }
                 }
             }
-            // 写工具 propose_workbook_ops：经 DE 生成独立工作簿 pending proposal（不直写磁盘）。
+            // 写工具 propose_workbook_ops：经 DE 落入真 logical_state_preview 草稿层（不直写磁盘），
+            // 推入统一 diff_events、按 needsSelfHeal 控制是否留在本回合自愈，并双广播提案与会话实时变更。
             ag::tool::ToolDecision::Allow if facts.call.name == "propose_workbook_ops" => {
                 let canonicalize_rel = |raw: &str| -> String {
                     if let Some(root_str) = facts.ws_root {
@@ -562,36 +563,60 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                 if let Some(active) = facts.active_doc_path {
                     authorized.insert(canonicalize_rel(active));
                 }
+                let trace_meta = crate::ed::xlsx_session::ProposalTraceMeta {
+                    chat_session_id: Some(facts.session_id.to_string()),
+                    turn_id: Some(facts.turn_id.to_string()),
+                    task_run_id: facts.task_run_id.map(str::to_string),
+                    summary: String::new(),
+                };
                 // 授权只来自 ExplicitEditTargetSet 与当前活跃文档；
                 // 工具参数中的 relPath/path 绝不能自授权（P1-7）。
-                match crate::ag::xlsx_edit_tools::exec_propose_workbook_ops(
+                match crate::ag::xlsx_edit_tools::exec_propose_workbook_ops_with_trace(
                     facts.read_ctx,
                     facts.workspace_id,
                     &authorized,
                     facts.params,
+                    trace_meta,
                 ) {
-                    Ok(json_str) => {
+                    Ok((json_str, proposal, receipt, affected_cells)) => {
                         proposed_diff = true;
-                        end_after_diff = true;
-                        // DIFF-P2-10：规范化 relPath，避免 "./a.xlsx" 与前端路径失配
-                        let rel_path = canonicalize_rel(
-                            facts
-                                .params
-                                .get("relPath")
-                                .or_else(|| facts.params.get("path"))
-                                .and_then(|v| v.as_str())
-                                .unwrap_or(""),
-                        );
-                        // D2（A-SYS-I-P-05）：新生成的 BXlsx 提案及被其覆盖的重叠前卡即时持久化到 SQLite pending_diffs
+                        end_after_diff = !receipt.needs_self_heal;
+                        let rel_path = receipt.rel_path.clone();
+                        diff_events.push((
+                            receipt.proposal_batch_id.clone(),
+                            1,
+                            1,
+                            receipt.diff_id.clone(),
+                            rel_path.clone(),
+                        ));
+                        // D2（A-SYS-I-P-05）+ WP-1.4b：即时持久化至 SQLite pending_diffs（含 chat_session_id/turn_id/task_run_id）
                         if let Ok(conn) = crate::lock_db(facts.state) {
-                            if let Ok(all) = crate::de::xlsx_diff::list_xlsx_proposals(facts.workspace_id, &rel_path) {
+                            if let Ok(all) =
+                                crate::de::xlsx_diff::list_xlsx_proposals(facts.workspace_id, &rel_path)
+                            {
                                 crate::de::xlsx_diff::sync_xlsx_proposals_to_db(&conn, &all);
                             }
                         }
                         let _ = tauri::Emitter::emit(
                             app,
                             "binder:xlsx-proposals-changed",
-                            serde_json::json!({ "path": rel_path }),
+                            serde_json::json!({
+                                "workspaceId": facts.workspace_id,
+                                "path": rel_path,
+                                "planIds": [&receipt.diff_id],
+                            }),
+                        );
+                        let _ = tauri::Emitter::emit(
+                            app,
+                            "binder:xlsx-session-changed",
+                            serde_json::json!({
+                                "workspaceId": facts.workspace_id,
+                                "relPath": rel_path,
+                                "revision": receipt.resulting_revision,
+                                "dirty": true,
+                                "affectedCells": affected_cells,
+                                "fullReloadNeeded": proposal.has_structural_or_layout,
+                            }),
                         );
                         (json_str, true)
                     }
@@ -797,6 +822,58 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                                     execution_failure = Some(inner_err);
                                     (r, false)
                                 } else {
+                                    if let Some(draft) = extract_invoke_action_xlsx_draft_receipt(&r) {
+                                        proposed_diff = true;
+                                        diff_events.push((
+                                            draft.proposal_batch_id.clone(),
+                                            1,
+                                            1,
+                                            draft.diff_id.clone(),
+                                            draft.rel_path.clone(),
+                                        ));
+                                        if let Ok(conn) = crate::lock_db(facts.state) {
+                                            if let Ok(all) = crate::de::xlsx_diff::list_xlsx_proposals(
+                                                facts.workspace_id,
+                                                &draft.rel_path,
+                                            ) {
+                                                crate::de::xlsx_diff::sync_xlsx_proposals_to_db(&conn, &all);
+                                            }
+                                            let _ = conn.execute(
+                                                "UPDATE pending_diffs \
+                                                 SET chat_session_id = COALESCE(?2, chat_session_id), \
+                                                     turn_id = COALESCE(?3, turn_id), \
+                                                     task_run_id = COALESCE(?4, task_run_id) \
+                                                 WHERE diff_id = ?1",
+                                                rusqlite::params![
+                                                    draft.diff_id,
+                                                    facts.session_id,
+                                                    facts.turn_id,
+                                                    facts.task_run_id,
+                                                ],
+                                            );
+                                        }
+                                        let _ = tauri::Emitter::emit(
+                                            app,
+                                            "binder:xlsx-proposals-changed",
+                                            serde_json::json!({
+                                                "workspaceId": facts.workspace_id,
+                                                "path": draft.rel_path,
+                                                "planIds": [&draft.diff_id],
+                                            }),
+                                        );
+                                        let _ = tauri::Emitter::emit(
+                                            app,
+                                            "binder:xlsx-session-changed",
+                                            serde_json::json!({
+                                                "workspaceId": facts.workspace_id,
+                                                "relPath": draft.rel_path,
+                                                "revision": draft.resulting_revision,
+                                                "dirty": true,
+                                                "affectedCells": [],
+                                                "fullReloadNeeded": draft.full_reload_needed,
+                                            }),
+                                        );
+                                    }
                                     (r, true)
                                 }
                             } else {
@@ -963,6 +1040,48 @@ fn can_auto_execute_workspace_plan(
         }
     }
     delete_count == 0 || (explicit_delete_authorized && delete_count <= 3 && !hits_dirty_doc)
+}
+
+struct InvokeActionXlsxDraftMeta {
+    proposal_batch_id: String,
+    diff_id: String,
+    rel_path: String,
+    resulting_revision: u64,
+    full_reload_needed: bool,
+}
+
+/// WP-1.4b：从 `invoke_action` 返回 JSON 中提取 `workbook.set_layout` / `workbook.set_merge`
+/// 产出的草稿提案回执，供统一落库 `pending_diffs`、推入 `diff_events` 与双广播前端刷新。
+fn extract_invoke_action_xlsx_draft_receipt(raw_json: &str) -> Option<InvokeActionXlsxDraftMeta> {
+    let val: serde_json::Value = serde_json::from_str(raw_json).ok()?;
+    let data = val.get("data")?;
+    let receipt = data.get("receipt")?;
+    let draft_applied = receipt
+        .get("draftApplied")
+        .or_else(|| data.get("draftApplied"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    if !draft_applied {
+        return None;
+    }
+    let proposal_batch_id = receipt.get("proposalBatchId")?.as_str()?.to_string();
+    let diff_id = receipt.get("diffId")?.as_str()?.to_string();
+    let rel_path = receipt.get("relPath")?.as_str()?.to_string();
+    let resulting_revision = receipt
+        .get("resultingRevision")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let full_reload_needed = data
+        .get("fullReloadNeeded")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    Some(InvokeActionXlsxDraftMeta {
+        proposal_batch_id,
+        diff_id,
+        rel_path,
+        resulting_revision,
+        full_reload_needed,
+    })
 }
 
 /// B4（AG-WAVE8-DISPATCH-AUTONOMOUS-TRUTH-01）：解析 `invoke_action` 返回的 `ActionInvokeResult` JSON；
@@ -1188,5 +1307,32 @@ mod tests {
         })
         .to_string();
         assert!(inspect_invoke_action_inner_failure(&ok_json).is_none());
+
+        let draft_json = serde_json::json!({
+            "actionId": "workbook.set_layout",
+            "outcomeKind": "executed",
+            "ok": true,
+            "data": {
+                "relPath": "budget.xlsx",
+                "draftApplied": true,
+                "fullReloadNeeded": true,
+                "receipt": {
+                    "proposalBatchId": "xplan-layout-1",
+                    "diffId": "xplan-layout-1",
+                    "relPath": "budget.xlsx",
+                    "resultingRevision": 4,
+                    "draftApplied": true
+                }
+            }
+        })
+        .to_string();
+        let meta = extract_invoke_action_xlsx_draft_receipt(&draft_json)
+            .expect("workbook.set_layout 草稿回执应被提取以推送 diff_events 与前端刷新");
+        assert_eq!(meta.proposal_batch_id, "xplan-layout-1");
+        assert_eq!(meta.diff_id, "xplan-layout-1");
+        assert_eq!(meta.rel_path, "budget.xlsx");
+        assert_eq!(meta.resulting_revision, 4);
+        assert!(meta.full_reload_needed);
+        assert!(extract_invoke_action_xlsx_draft_receipt(&ok_json).is_none());
     }
 }

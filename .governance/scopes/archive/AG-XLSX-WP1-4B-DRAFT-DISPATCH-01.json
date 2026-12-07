@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "task_id": "AG-XLSX-WP1-4B-DRAFT-DISPATCH-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "AG",
+  "status": "READY",
+  "created_at": "2026-12-07",
+  "issue_trace": ".governance/issues/AG-XLSX-WP1-4B-DRAFT-DISPATCH-01.md",
+  "allowed_files": [
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "src-tauri/src/ag/turn_tool_dispatch.rs",
+    "src-tauri/src/ag/action_providers/mod.rs",
+    ".governance/issues/AG-XLSX-WP1-4B-DRAFT-DISPATCH-01.md",
+    ".governance/scopes/AG-XLSX-WP1-4B-DRAFT-DISPATCH-01.json"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/doc/native_xlsx.rs",
+    "src-tauri/src/ed/xlsx_session/mod.rs",
+    "src-tauri/src/de/xlsx_diff.rs",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md"
+  ],
+  "scope_reason": "WP-1.4b：切换 propose_workbook_ops 与 workbook.set_layout/set_merge 至 WP-1.3a 真 logical_state_preview 草稿层，瘦身回执去 patches 膨胀，补齐 diff_events、自愈闭环与双前端事件推送。",
+  "_archived_at": "2026-12-07T16:52:47.397Z"
+}
