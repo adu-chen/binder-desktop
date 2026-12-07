@@ -482,6 +482,15 @@ export function SheetEditor({
       activeCol <= range.endCol,
   );
 
+  // WP-2.4B-3：选中浮动图表时把其数据源区域交给渲染器画金色彩框。
+  const selectedChartSource = useMemo<GridRange | null>(() => {
+    if (!selectedChartId || !activeSheet) return null;
+    const chart = charts.find(
+      (item) => item.id === selectedChartId && item.sheetId === activeSheet.sheetId,
+    );
+    return chart ? chart.range : null;
+  }, [selectedChartId, charts, activeSheet]);
+
   const getOrCreateDataModel = useCallback((sheet: XlsxSheetMeta): SheetDataModel => {
     let m = dataModelsRef.current.get(sheet.sheetId);
     if (!m) {
@@ -1276,6 +1285,7 @@ export function SheetEditor({
       unsavedCellKeys: activeUnsavedCellKeys,
       focusedUnsavedCellKey: activeFocusedUnsavedCellKey,
       pivotRanges,
+      chartSourceRange: selectedChartSource,
     });
   }, [
     activeLayout,
@@ -1306,6 +1316,7 @@ export function SheetEditor({
     activeUnsavedCellKeys,
     activeFocusedUnsavedCellKey,
     pivotRanges,
+    selectedChartSource,
   ]);
 
   useEffect(() => {

@@ -1,0 +1,35 @@
+{
+  "id": "ED-XLSX-WP2-4B-3-CHART-SOURCE-FRAME-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类下达「继续2.4b-3」，推进 WP-2.4b 第二批：图表数据源彩框高亮。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP2-4B-3-CHART-SOURCE-FRAME-01.md",
+  "scope_reason": "选中浮动图表时在画布上用琥珀金虚线彩框高亮其数据源区域。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP2-4B-3-CHART-SOURCE-FRAME-01.md",
+    ".governance/scopes/ED-XLSX-WP2-4B-3-CHART-SOURCE-FRAME-01.json",
+    ".governance/active_scope.json",
+    "src/components/ed/SheetEditor.tsx",
+    "src/sheet/renderer/GridCanvasRenderer.ts",
+    "src/sheet/sheetCore.test.ts",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "WP-2.4B-3 剩余项顺延：浮动图表随滚、8 向缩放手柄（需改 FloatingChartLayer）、公式框选/跨表 Point Mode、全表查找防跳项（需改查找扫描器）。",
+    "全量前端套件仍有 7 个与本单无因果的既有失败文件（与 HEAD 基线一致）。"
+  ],
+  "_archived_at": "2026-12-07T20:10:00Z"
+}

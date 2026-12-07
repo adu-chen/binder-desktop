@@ -69,6 +69,8 @@ export interface GridRenderState {
   focusedUnsavedCellKey?: string | null;
   /** 数据透视表只读输出区（绘制虚线边框与角标）。 */
   pivotRanges?: readonly GridRange[];
+  /** WP-2.4B-3：当前选中浮动图表的数据源区域（金色虚线彩框高亮）。 */
+  chartSourceRange?: GridRange | null;
 }
 
 const THEME = {
@@ -385,6 +387,25 @@ function paintQuadrant(
       ctx.fillRect(rect.x, rect.y, badgeW, badgeH);
       ctx.fillStyle = "#FFFFFF";
       ctx.fillText(label, rect.x + 4, rect.y + badgeH / 2);
+      ctx.restore();
+    }
+  }
+
+  // 2.95 WP-2.4B-3 · 选中图表的数据源彩框（琥珀金虚线 + 半透明底），先于选区绘制以免压住选区。
+  if (state.chartSourceRange) {
+    const cr = state.chartSourceRange;
+    const x = q.offsetX + layout.colLeft(cr.startCol);
+    const y = q.offsetY + layout.rowTop(cr.startRow);
+    const w = layout.colLeft(cr.endCol + 1) - layout.colLeft(cr.startCol);
+    const h = layout.rowTop(cr.endRow + 1) - layout.rowTop(cr.startRow);
+    if (w > 0 && h > 0) {
+      ctx.save();
+      ctx.fillStyle = THEME.goldFill;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = THEME.gold;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 3]);
+      ctx.strokeRect(x + 0.5, y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1));
       ctx.restore();
     }
   }

@@ -471,7 +471,9 @@ function createFakeContext(): { ctx: CanvasRenderingContext2D; rec: Recorded } {
     },
     fill() {},
     fillRect() {},
-    strokeRect() {},
+    strokeRect() {
+      rec.strokes.push({ style: String(ctx.strokeStyle), width: Number(ctx.lineWidth) });
+    },
     fillText(text: string) {
       rec.texts.push(text);
     },
@@ -787,5 +789,21 @@ describe("WP-2.4b-2 拖拽边缘 Auto-scroll", () => {
     // 越靠边缘增量越大。
     const nearEdge = computeAutoScrollDelta({ x: 615, y: 210 }, viewport);
     expect(right.dx).toBeGreaterThanOrEqual(nearEdge.dx);
+  });
+});
+
+describe("WP-2.4B-3 图表数据源彩框", () => {
+  it("选中图表时按数据源区域绘制琥珀金虚线彩框", () => {
+    const styles: XlsxStyleDef[] = [];
+    const cells: XlsxCell[] = [textCell(0, 0, "1", 0)];
+    const state = buildState({ styles, cells });
+    (state as { chartSourceRange?: { startRow: number; startCol: number; endRow: number; endCol: number } | null }).chartSourceRange = {
+      startRow: 0,
+      startCol: 0,
+      endRow: 3,
+      endCol: 2,
+    };
+    const rec = render(state);
+    expect(rec.strokes.some((s2) => s2.style === "#B58A2E" && s2.width === 2)).toBe(true);
   });
 });
