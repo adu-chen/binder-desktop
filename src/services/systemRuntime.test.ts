@@ -1843,4 +1843,119 @@ describe("SYS-WAVE5-FIX-01: F1 baseContentHash 哈希域对齐、F4 大号行内
     }
   });
 });
+
+// covers: BR-SYS-DATA-009
+// covers: BR-SYS-VERIFY-002
+describe("SYS-WAVE6-AUDIT-FIX-01: F2 表格 8px 微溢出容差、表级去重与表元孤行豁免", () => {
+  it("F2-layoutAudit: 表格 6px 微溢出不误报，真塌陷单表仅报 1 条 error 不刷子格，非溢出表内单格超宽仍报，且表元短文豁免 orphan_line", () => {
+    const defineScrollBox = (el: HTMLElement, clientWidth: number, scrollWidth: number) => {
+      Object.defineProperty(el, "clientWidth", { configurable: true, value: clientWidth });
+      Object.defineProperty(el, "scrollWidth", { configurable: true, value: scrollWidth });
+    };
+
+    const root = document.createElement("div");
+    root.className = "ProseMirror";
+    root.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 619, bottom: 1600, width: 619, height: 1600 } as DOMRect);
+
+    // 1. 轻微 6px 边框/亚像素溢出的表格：表及 4 个子格均 <=8px，不应误报 horizontal_overflow；
+    //    且作为第 1 页末尾块的表元短段落（6 字）应豁免 orphan_line。
+    const mildTable = document.createElement("table");
+    mildTable.setAttribute("data-block-id", "b_tbl_mild");
+    defineScrollBox(mildTable, 602, 608);
+    mildTable.getBoundingClientRect = () =>
+      ({ left: 0, top: 100, right: 602, bottom: 300, width: 602, height: 200 } as DOMRect);
+    const mildRow = document.createElement("tr");
+    for (let c = 0; c < 4; c += 1) {
+      const td = document.createElement("td");
+      td.setAttribute("data-block-id", `b_tbl_mild_c_0_${c}`);
+      defineScrollBox(td, 150, 156);
+      const p = document.createElement("p");
+      p.setAttribute("data-block-id", `b_tbl_mild_p_0_${c}`);
+      p.style.fontSize = "14px";
+      p.style.lineHeight = "20px";
+      p.textContent = "1.82亿元"; // 6 字表元短文本
+      p.getBoundingClientRect = () =>
+        ({ left: 0, top: 260, right: 150, bottom: 290, width: 150, height: 30 } as DOMRect);
+      td.appendChild(p);
+      mildRow.appendChild(td);
+    }
+    mildTable.appendChild(mildRow);
+    root.appendChild(mildTable);
+
+    // 第 2 页起页标题（确保 pageCount = 2 以触发多页 orphan_line 检查）
+    const p2Heading = document.createElement("h1");
+    p2Heading.setAttribute("data-block-id", "b_h1_w6_p2");
+    p2Heading.setAttribute("data-page-break", "before");
+    p2Heading.style.fontSize = "22px";
+    p2Heading.style.lineHeight = "32px";
+    p2Heading.textContent = "二、真实溢出与单格超宽检测场景";
+    p2Heading.getBoundingClientRect = () =>
+      ({ left: 0, top: 900, right: 619, bottom: 940, width: 619, height: 40 } as DOMRect);
+    root.appendChild(p2Heading);
+
+    // 2. 真塌陷表格（4px -> 608px）：仅表级报 1 条 error，表内 4 个子格不重复刷屏
+    const collapsedTable = document.createElement("table");
+    collapsedTable.setAttribute("data-block-id", "b_tbl_collapsed");
+    defineScrollBox(collapsedTable, 4, 608);
+    collapsedTable.getBoundingClientRect = () =>
+      ({ left: 0, top: 960, right: 4, bottom: 1080, width: 4, height: 120 } as DOMRect);
+    const colRow = document.createElement("tr");
+    for (let c = 0; c < 4; c += 1) {
+      const td = document.createElement("td");
+      td.setAttribute("data-block-id", `b_tbl_collapsed_c_0_${c}`);
+      defineScrollBox(td, 1, 27);
+      td.textContent = "数值";
+      td.getBoundingClientRect = () =>
+        ({ left: 0, top: 960, right: 1, bottom: 1000, width: 1, height: 40 } as DOMRect);
+      colRow.appendChild(td);
+    }
+    collapsedTable.appendChild(colRow);
+    root.appendChild(collapsedTable);
+
+    // 3. 父表未溢出，但单个单元格真实超宽（overflowPx=30 > 8）：仍必须精确上报该单元格
+    const singleCellOverflowTable = document.createElement("table");
+    singleCellOverflowTable.setAttribute("data-block-id", "b_tbl_cell_only");
+    defineScrollBox(singleCellOverflowTable, 600, 600);
+    singleCellOverflowTable.getBoundingClientRect = () =>
+      ({ left: 0, top: 1100, right: 600, bottom: 1180, width: 600, height: 80 } as DOMRect);
+    const scRow = document.createElement("tr");
+    const scTd = document.createElement("td");
+    scTd.setAttribute("data-block-id", "b_tbl_cell_only_c_0_0");
+    defineScrollBox(scTd, 120, 150);
+    scTd.textContent = "UNBREAKABLE_WIDE_TOKEN";
+    scTd.getBoundingClientRect = () =>
+      ({ left: 0, top: 1100, right: 120, bottom: 1140, width: 120, height: 40 } as DOMRect);
+    scRow.appendChild(scTd);
+    singleCellOverflowTable.appendChild(scRow);
+    root.appendChild(singleCellOverflowTable);
+
+    document.body.appendChild(root);
+    try {
+      const report = runLayoutAudit({ relPath: "Q3 业务复盘汇报.docx", root });
+      expect(report.pageCount).toBe(2);
+
+      const overflows = report.issues.filter((i) => i.kind === "horizontal_overflow");
+      const overflowIds = overflows.map((i) => i.elementId);
+
+      // 6px 微溢出表及其子格均不误报
+      expect(overflowIds).not.toContain("b_tbl_mild");
+      expect(overflowIds.some((id) => id.startsWith("b_tbl_mild_"))).toBe(false);
+
+      // 4px 真塌陷表仅报 1 条表级 error，不刷 4 条子格
+      expect(overflowIds).toContain("b_tbl_collapsed");
+      expect(overflowIds.some((id) => id.startsWith("b_tbl_collapsed_c_"))).toBe(false);
+      expect(overflows.find((i) => i.elementId === "b_tbl_collapsed")?.severity).toBe("error");
+
+      // 父表未溢出时的单格真实超宽 (>8px) 仍精确上报
+      expect(overflowIds).toContain("b_tbl_cell_only_c_0_0");
+      expect(overflows.find((i) => i.elementId === "b_tbl_cell_only_c_0_0")?.severity).toBe("error");
+
+      // 表元短文本不误报 orphan_line
+      expect(report.issues.filter((i) => i.kind === "orphan_line")).toHaveLength(0);
+    } finally {
+      root.remove();
+    }
+  });
+});
 }

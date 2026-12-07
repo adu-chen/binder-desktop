@@ -314,6 +314,7 @@ export function runLayoutAudit(options?: {
       "h1, h2, h3, h4, h5, h6, p, table, pre, [data-block-id], .katex-display, .ed-callout, .ed-cover-page, [data-node-type='coverPage']",
     );
     const seenEls = new Set<Element>();
+    const overflowingTables = new Set<Element>();
 
     blockCandidates.forEach((el, idx) => {
       if (seenEls.has(el)) return;
@@ -335,8 +336,21 @@ export function runLayoutAudit(options?: {
       }
 
       // 1a. 横向溢出检测
+      // - 表格及表元受边框/亚像素舍入影响易出现 4–8px 微小差异，容差放宽至 8px（普通块保持 2px）；
+      // - 若父 <table> 已检出横向溢出，则表内子单元格不再重复刷屏同源 horizontal_overflow（单表 1 条）；
+      //   若父表未溢出但单个表元真实超宽 (>8px)，仍精确上报该表元。
+      const parentTable = tag !== "table" ? el.closest("table") : null;
+      const isTableOrCell = tag === "table" || Boolean(parentTable);
+      const overflowThreshold = isTableOrCell ? 8 : 2;
       const overflowPx = Math.round((htmlEl.scrollWidth || 0) - (htmlEl.clientWidth || 0));
-      if (htmlEl.clientWidth > 0 && overflowPx > 2) {
+      if (
+        htmlEl.clientWidth > 0 &&
+        overflowPx > overflowThreshold &&
+        !(parentTable && overflowingTables.has(parentTable))
+      ) {
+        if (tag === "table") {
+          overflowingTables.add(el);
+        }
         allIssues.push({
           kind: "horizontal_overflow",
           pageIndex,
@@ -574,7 +588,7 @@ export function runLayoutAudit(options?: {
       const pageBlocks = blocksByPage.get(p);
       if (!pageBlocks || pageBlocks.length === 0) continue;
       const lastBlock = pageBlocks[pageBlocks.length - 1];
-      if (!lastBlock || isInsideCoverPage(lastBlock)) continue;
+      if (!lastBlock || isInsideCoverPage(lastBlock) || Boolean(lastBlock.closest("td, th"))) continue;
       const tag = lastBlock.tagName.toLowerCase();
       const textLen = (lastBlock.textContent || "").trim().length;
       if (/^h[1-4]$/.test(tag) || (tag === "p" && textLen > 0 && textLen <= 18)) {

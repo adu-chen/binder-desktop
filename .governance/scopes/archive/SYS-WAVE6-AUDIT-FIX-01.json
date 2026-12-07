@@ -1,0 +1,29 @@
+{
+  "id": "SYS-WAVE6-AUDIT-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T09:32:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类明确批准执行 SYS-WAVE6-AUDIT-FIX-01，并授权治理后按模块提交。",
+  "issue_trace": ".governance/issues/SYS-WAVE6-AUDIT-FIX-01.md",
+  "scope_reason": "Wave 6 SYS 布局探针修复：表格/表元 horizontal_overflow 容差提升至 8px、父表已溢出时抑制子格同源刷屏、orphan_line 豁免表格单元格内短段落，并补齐回归单测。",
+  "allowed_files": [
+    ".governance/issues/SYS-WAVE6-AUDIT-FIX-01.md",
+    ".governance/scopes/archive/SYS-WAVE6-AUDIT-FIX-01.json",
+    "src/services/layoutAuditProbe.ts",
+    "src/services/systemRuntime.test.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "真实 Tauri 桌面端《Q3 业务复盘汇报.docx》实机复测待各模块合流重启后统一验证。"
+  ]
+}
