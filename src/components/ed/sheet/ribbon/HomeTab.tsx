@@ -15,6 +15,9 @@ export function HomeTab() {
     curSize,
     displayFonts,
     formatPainterActive,
+    formatPainterLocked,
+    onApplyOuterBorder,
+    onLockFormatPainter,
     isSelectionMerged,
     onAddConditionalFormat,
     onAddSheet,
@@ -128,11 +131,21 @@ export function HomeTab() {
           </div>
           <button
             type="button"
-            className={"ed-rb-med" + (formatPainterActive ? " active" : "")}
-            title="格式刷：复制当前格样式并刷至下一次选区"
+            className={
+              "ed-rb-med" +
+              (formatPainterActive ? " active" : "") +
+              (formatPainterLocked ? " active" : "")
+            }
+            title={
+              formatPainterLocked
+                ? "格式刷已锁定：连续刷多个区域，Esc 取消"
+                : "格式刷：单击刷一次；双击锁定连续刷（Esc 取消）"
+            }
             aria-label="格式刷"
+            aria-pressed={Boolean(formatPainterActive)}
             onMouseDown={(e) => e.preventDefault()}
             onClick={onToggleFormatPainter}
+            onDoubleClick={() => onLockFormatPainter?.()}
           >
             <SheetIcon name="painter" size={14} />
             <span>格式刷</span>
@@ -384,17 +397,22 @@ export function HomeTab() {
                     type="button"
                     className="sheet-menu-item"
                     onClick={() => {
-                      onApplyStyle({
-                        borderTop: true,
-                        borderBottom: true,
-                        borderLeft: true,
-                        borderRight: true,
-                        borderTopStyle: "medium",
-                        borderBottomStyle: "medium",
-                        borderLeftStyle: "medium",
-                        borderRightStyle: "medium",
-                        borderColor,
-                      });
+                      // WP-2.5B：仅外圈四边 medium，内部格线保持原样（单事务四段）。
+                      if (onApplyOuterBorder) {
+                        onApplyOuterBorder(borderColor);
+                      } else {
+                        onApplyStyle({
+                          borderTop: true,
+                          borderBottom: true,
+                          borderLeft: true,
+                          borderRight: true,
+                          borderTopStyle: "medium",
+                          borderBottomStyle: "medium",
+                          borderLeftStyle: "medium",
+                          borderRightStyle: "medium",
+                          borderColor,
+                        });
+                      }
                       close();
                     }}
                   >

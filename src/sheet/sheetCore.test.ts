@@ -27,6 +27,9 @@ import {
   FIND_MAX_COLS,
   FIND_MAX_ROWS,
   buildReplaceAllPatches,
+  buildTotalRowPatches,
+  rowMatchesFilters,
+  serializeMatrixToCsv,
   collectColumnFilterValues,
   computeHiddenRowsForFilters,
   findMatchingCells,
@@ -1057,5 +1060,66 @@ describe("WP-2.4B-5 公式 Point Mode 与全表查找", () => {
     });
     expect(empty).toEqual([]);
     expect(reads).toBe(0);
+  });
+});
+
+describe("WP-2.5B Ribbon 命令（筛选 CSV / 汇总行）", () => {
+  it("筛选 CSV：按筛选条件排除隐藏行，保留 RFC-4180 转义与 UTF-8 BOM", () => {
+    const matrix = [
+      ["科目", "金额"],
+      ["收入", "1,200"],
+      ["支出", "300"],
+      ["", ""],
+    ];
+    const csv = serializeMatrixToCsv(matrix);
+    expect(csv.startsWith("\uFEFF")).toBe(true);
+    expect(csv.slice(1).split("\r\n")).toEqual(["科目,金额", '收入,"1,200"', "支出,300"]);
+
+    // 第 3 行被筛选隐藏后不再导出
+    const hidden = new Set([2]);
+    expect(serializeMatrixToCsv(matrix, hidden).slice(1).split("\r\n")).toEqual([
+      "科目,金额",
+      '收入,"1,200"',
+    ]);
+
+    // 行级筛选判定：任一筛选列的值不在允许集合内即隐藏
+    const filters = new Map<number, ReadonlySet<string>>([[0, new Set(["收入"])]]);
+    expect(rowMatchesFilters((col) => matrix[1]![col] ?? "", filters)).toBe(true);
+    expect(rowMatchesFilters((col) => matrix[2]![col] ?? "", filters)).toBe(false);
+  });
+
+  it("插入汇总行：末行写「合计」标签与 SUBTOTAL(9,…) 公式，首列不重复求和", () => {
+    const colLetter = (col: number) => String.fromCharCode(65 + col);
+    const patches = buildTotalRowPatches({
+      sheetId: "1",
+      targetRow: 5,
+      startCol: 0,
+      endCol: 2,
+      dataStartRow: 1,
+      lastDataRow: 4,
+      numericCols: [0, 1, 2],
+      colLetter,
+    });
+    // 首列放「合计」标签，其余数值列各一条 SUBTOTAL(9,…)
+    expect(patches).toHaveLength(3);
+    expect(patches[0]).toMatchObject({
+      sheetId: "1",
+      row: 5,
+      col: 0,
+      op: "set_value",
+      value: { kind: "text", value: "合计" },
+    });
+    expect(patches[1]).toMatchObject({
+      row: 5,
+      col: 1,
+      op: "set_formula",
+      formula: "=SUBTOTAL(9,B2:B5)",
+    });
+    expect(patches[2]).toMatchObject({
+      row: 5,
+      col: 2,
+      op: "set_formula",
+      formula: "=SUBTOTAL(9,C2:C5)",
+    });
   });
 });

@@ -5,7 +5,7 @@ use crate::doc::native_xlsx::{
     XlsxCellPatchOp, XlsxCellValue, XlsxMergeRange, XlsxSheetLayoutOverride, MAX_XLSX_COLS,
     MAX_XLSX_ROWS,
 };
-use crate::doc::xlsx_styles::{apply_style_patch, resolve_or_insert_style, XlsxStylePatch};
+use crate::doc::xlsx_styles::{apply_style_patch, resolve_or_insert_style, XlsxStylePatch, XlsxStyleRangePatch};
 use crate::ipc::IpcError;
 use std::collections::HashMap;
 use std::path::Path;
@@ -34,15 +34,74 @@ pub fn commit_style_patch(
     end_col: u32,
     patch: XlsxStylePatch,
 ) -> Result<XlsxMutationResult, IpcError> {
-    let r0 = start_row.min(end_row);
-    let r1 = start_row.max(end_row);
-    let c0 = start_col.min(end_col);
-    let c1 = start_col.max(end_col);
-    let cell_count = ((r1 - r0 + 1) as usize).saturating_mul((c1 - c0 + 1) as usize);
-    if cell_count == 0 || cell_count > 5_000 {
+    commit_style_patches(
+        ws_root,
+        workspace_id,
+        rel_path,
+        request_id,
+        base_revision,
+        sheet_id,
+        vec![XlsxStyleRangePatch {
+            start_row,
+            end_row,
+            start_col,
+            end_col,
+            patch,
+        }],
+    )
+}
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-306
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=SessionKeyStyleRangePatches | out=XlsxMutationResultWithUpdatedStylesAndUndoJournal | effect=memory | does_not=writeDiskBeforeExplicitSave
+ */
+/// WP-2.5B · 多区段样式补丁在**同一会话事务**内应用：斑马纹 / 仅外圈粗框线 / 格式刷多格平铺
+/// 只推进一次 revision、只写一条 journal，`⌘Z` 一步撤销。
+#[allow(clippy::too_many_arguments)]
+pub fn commit_style_patches(
+    ws_root: &Path,
+    workspace_id: &str,
+    rel_path: &str,
+    request_id: &str,
+    base_revision: u64,
+    sheet_id: &str,
+    targets: Vec<XlsxStyleRangePatch>,
+) -> Result<XlsxMutationResult, IpcError> {
+    if targets.is_empty() {
         return Err(IpcError::new(
             "ED_XLSX_STYLE_RANGE_LIMIT",
-            "单次样式更新区域需在 1 至 5,000 格范围内",
+            "批量样式至少需要一个区段",
+            false,
+            false,
+        ));
+    }
+    let mut normalized: Vec<(u32, u32, u32, u32, XlsxStylePatch)> = Vec::with_capacity(targets.len());
+    let mut total_cells: usize = 0;
+    for target in targets {
+        let r0 = target.start_row.min(target.end_row);
+        let r1 = target.start_row.max(target.end_row);
+        let c0 = target.start_col.min(target.end_col);
+        let c1 = target.start_col.max(target.end_col);
+        let cell_count = ((r1 - r0 + 1) as usize).saturating_mul((c1 - c0 + 1) as usize);
+        if cell_count == 0 || cell_count > 5_000 {
+            return Err(IpcError::new(
+                "ED_XLSX_STYLE_RANGE_LIMIT",
+                "单次样式更新区域需在 1 至 5,000 格范围内",
+                false,
+                false,
+            ));
+        }
+        total_cells = total_cells.saturating_add(cell_count);
+        normalized.push((r0, r1, c0, c1, target.patch));
+    }
+    if total_cells > 100_000 {
+        return Err(IpcError::new(
+            "ED_XLSX_STYLE_BATCH_LIMIT",
+            "单次批量样式更新总量需在 100,000 格以内",
             false,
             false,
         ));
@@ -68,136 +127,140 @@ pub fn commit_style_patch(
     // WP-2.2：样式补丁只需目标矩形的基线样式索引，缓存命中时按工作表 XML 定点切片，
     // 不再为每次加粗/填充解压整份工作簿。
     let mut bounds_by_sheet: HashMap<String, (u32, u32, u32, u32)> = HashMap::new();
-    accumulate_bounds(&mut bounds_by_sheet, sheet_id, r0, c0);
-    accumulate_bounds(&mut bounds_by_sheet, sheet_id, r1, c1);
-    let base_cells = read_base_cells_for_bounds(
-        session_cache.as_deref(),
-        &active_base_ref,
-        &bounds_by_sheet,
-        cell_count.max(5_000),
-        true,
-    )?;
-    let disk_cells: HashMap<(u32, u32), XlsxCell> = base_cells
-        .into_iter()
-        .filter(|((cell_sheet_id, _, _), _)| cell_sheet_id == sheet_id)
-        .map(|((_, row, col), cell)| ((row, col), cell))
-        .collect();
-
-    let mut guard = registry()
-        .lock()
-        .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
-    let ses = guard.get_mut(&key).ok_or_else(|| {
-        IpcError::new(
-            "ED_XLSX_SESSION_NOT_OPEN",
-            "工作簿编辑会话未打开",
-            false,
-            false,
-        )
-    })?;
-    if ses.read_only {
-        return Err(IpcError::new(
-            "ED_XLSX_READONLY_SESSION",
-            "当前工作簿处于原件只读会话，禁止修改样式",
-            false,
-            false,
-        ));
-    }
-
-    if ses.revision != base_revision {
-        return Err(IpcError::new(
-            "ED_XLSX_REVISION_CONFLICT",
-            &format!("会话版本已推进（当前 {}，请求基线 {}），请刷新后重试", ses.revision, base_revision),
+    for (range_start_row, range_end_row, range_start_col, range_end_col, _) in &normalized {
+            accumulate_bounds(&mut bounds_by_sheet, sheet_id, *range_start_row, *range_start_col);
+            accumulate_bounds(&mut bounds_by_sheet, sheet_id, *range_end_row, *range_end_col);
+        }
+        let base_cells = read_base_cells_for_bounds(
+            session_cache.as_deref(),
+            &active_base_ref,
+            &bounds_by_sheet,
+            total_cells.max(5_000),
             true,
-            false,
-        ));
-    }
+        )?;
+        let disk_cells: HashMap<(u32, u32), XlsxCell> = base_cells
+            .into_iter()
+            .filter(|((cell_sheet_id, _, _), _)| cell_sheet_id == sheet_id)
+            .map(|((_, row, col), cell)| ((row, col), cell))
+            .collect();
 
-    let meta = ses
-        .overview
-        .sheets
-        .iter()
-        .find(|s| s.sheet_id == sheet_id)
-        .ok_or_else(|| IpcError::new("DOC_XLSX_SHEET_NOT_FOUND", "工作表不存在", false, false))?;
-    if meta.protected {
-        return Err(IpcError::new(
-            "DOC_XLSX_SHEET_PROTECTED",
-            &format!("工作表「{}」处于保护状态，拒绝修改样式", meta.name),
-            false,
-            false,
-        ));
-    }
+        let mut guard = registry()
+            .lock()
+            .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
+        let ses = guard.get_mut(&key).ok_or_else(|| {
+            IpcError::new(
+                "ED_XLSX_SESSION_NOT_OPEN",
+                "工作簿编辑会话未打开",
+                false,
+                false,
+            )
+        })?;
+        if ses.read_only {
+            return Err(IpcError::new(
+                "ED_XLSX_READONLY_SESSION",
+                "当前工作簿处于原件只读会话，禁止修改样式",
+                false,
+                false,
+            ));
+        }
 
-    let mut forward_patches = Vec::with_capacity(cell_count);
-    let mut inverse_patches = Vec::with_capacity(cell_count);
-    let mut affected = Vec::with_capacity(cell_count);
+        if ses.revision != base_revision {
+            return Err(IpcError::new(
+                "ED_XLSX_REVISION_CONFLICT",
+                &format!("会话版本已推进（当前 {}，请求基线 {}），请刷新后重试", ses.revision, base_revision),
+                true,
+                false,
+            ));
+        }
 
-    for r in r0..=r1 {
-        for c in c0..=c1 {
-            let coord = (sheet_id.to_string(), r, c);
-            let prev_si = ses
-                .style_overrides
-                .get(&coord)
-                .copied()
-                .or_else(|| ses.overlay.get(&coord).and_then(|o| o.style_index))
-                .or_else(|| disk_cells.get(&(r, c)).and_then(|cell| cell.style_index))
-                .unwrap_or(0);
-            let base_style = ses
-                .overview
-                .styles
-                .get(prev_si as usize)
-                .cloned()
-                .unwrap_or_default();
-            let merged_style = apply_style_patch(&base_style, &patch);
-            let next_si = resolve_or_insert_style(&mut ses.overview.styles, merged_style);
+        let meta = ses
+            .overview
+            .sheets
+            .iter()
+            .find(|s| s.sheet_id == sheet_id)
+            .ok_or_else(|| IpcError::new("DOC_XLSX_SHEET_NOT_FOUND", "工作表不存在", false, false))?;
+        if meta.protected {
+            return Err(IpcError::new(
+                "DOC_XLSX_SHEET_PROTECTED",
+                &format!("工作表「{}」处于保护状态，拒绝修改样式", meta.name),
+                false,
+                false,
+            ));
+        }
 
-            forward_patches.push(XlsxCellPatch {
-                sheet_id: sheet_id.to_string(),
-                row: r,
-                col: c,
-                action: XlsxCellPatchOp::SetStyle {
-                    style_index: next_si,
-                },
-            });
-            inverse_patches.push(XlsxCellPatch {
-                sheet_id: sheet_id.to_string(),
-                row: r,
-                col: c,
-                action: XlsxCellPatchOp::SetStyle {
-                    style_index: prev_si,
-                },
-            });
+    let mut forward_patches = Vec::with_capacity(total_cells);
+    let mut inverse_patches = Vec::with_capacity(total_cells);
+    let mut affected = Vec::with_capacity(total_cells);
 
-            ses.style_overrides.insert(coord.clone(), next_si);
-            if let Some(ov) = ses.overlay.get_mut(&coord) {
-                ov.style_index = Some(next_si);
+    for (range_start_row, range_end_row, range_start_col, range_end_col, patch) in &normalized {
+        for r in *range_start_row..=*range_end_row {
+            for c in *range_start_col..=*range_end_col {
+                let coord = (sheet_id.to_string(), r, c);
+                let prev_si = ses
+                    .style_overrides
+                    .get(&coord)
+                    .copied()
+                    .or_else(|| ses.overlay.get(&coord).and_then(|o| o.style_index))
+                    .or_else(|| disk_cells.get(&(r, c)).and_then(|cell| cell.style_index))
+                    .unwrap_or(0);
+                let base_style = ses
+                    .overview
+                    .styles
+                    .get(prev_si as usize)
+                    .cloned()
+                    .unwrap_or_default();
+                let merged_style = apply_style_patch(&base_style, &patch);
+                let next_si = resolve_or_insert_style(&mut ses.overview.styles, merged_style);
+
+                forward_patches.push(XlsxCellPatch {
+                    sheet_id: sheet_id.to_string(),
+                    row: r,
+                    col: c,
+                    action: XlsxCellPatchOp::SetStyle {
+                        style_index: next_si,
+                    },
+                });
+                inverse_patches.push(XlsxCellPatch {
+                    sheet_id: sheet_id.to_string(),
+                    row: r,
+                    col: c,
+                    action: XlsxCellPatchOp::SetStyle {
+                        style_index: prev_si,
+                    },
+                });
+
+                ses.style_overrides.insert(coord.clone(), next_si);
+                if let Some(ov) = ses.overlay.get_mut(&coord) {
+                    ov.style_index = Some(next_si);
+                }
+
+                let cur_val = if let Some(ov) = ses.overlay.get(&coord) {
+                    action_to_affected(sheet_id, r, c, Some(next_si), &ov.action)
+                } else if let Some(dc) = disk_cells.get(&(r, c)) {
+                    XlsxAffectedCell {
+                        sheet_id: sheet_id.to_string(),
+                        row: r,
+                        col: c,
+                        address: format_a1(r, c),
+                        value: dc.value.clone(),
+                        formula: dc.formula.clone(),
+                        cache_state: dc.cache_state,
+                        style_index: Some(next_si),
+                    }
+                } else {
+                    XlsxAffectedCell {
+                        sheet_id: sheet_id.to_string(),
+                        row: r,
+                        col: c,
+                        address: format_a1(r, c),
+                        value: XlsxCellValue::Empty,
+                        formula: None,
+                        cache_state: None,
+                        style_index: Some(next_si),
+                    }
+                };
+                affected.push(cur_val);
             }
-
-            let cur_val = if let Some(ov) = ses.overlay.get(&coord) {
-                action_to_affected(sheet_id, r, c, Some(next_si), &ov.action)
-            } else if let Some(dc) = disk_cells.get(&(r, c)) {
-                XlsxAffectedCell {
-                    sheet_id: sheet_id.to_string(),
-                    row: r,
-                    col: c,
-                    address: format_a1(r, c),
-                    value: dc.value.clone(),
-                    formula: dc.formula.clone(),
-                    cache_state: dc.cache_state,
-                    style_index: Some(next_si),
-                }
-            } else {
-                XlsxAffectedCell {
-                    sheet_id: sheet_id.to_string(),
-                    row: r,
-                    col: c,
-                    address: format_a1(r, c),
-                    value: XlsxCellValue::Empty,
-                    formula: None,
-                    cache_state: None,
-                    style_index: Some(next_si),
-                }
-            };
-            affected.push(cur_val);
         }
     }
 

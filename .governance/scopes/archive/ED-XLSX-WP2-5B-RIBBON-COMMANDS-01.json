@@ -1,0 +1,49 @@
+{
+  "id": "ED-XLSX-WP2-5B-RIBBON-COMMANDS-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「继续下一批2.5」，推进 WP-2.5 第二批：斑马纹/粗外框/汇总行/筛选 CSV/空动态托盘缺陷清零 + 格式刷补全，需要后端多区段样式单事务命令。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP2-5B-RIBBON-COMMANDS-01.md",
+  "scope_reason": "新增 ed.xlsx_apply_style_batch（多区段单事务）并以其收口斑马纹并发、仅外圈粗框线与格式刷多格平铺；补插入汇总行、筛选 CSV、空动态托盘与格式刷 7 字段/Esc/连刷。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP2-5B-RIBBON-COMMANDS-01.md",
+    ".governance/scopes/ED-XLSX-WP2-5B-RIBBON-COMMANDS-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/doc/xlsx_styles.rs",
+    "src-tauri/src/ed/xlsx_session/layout_structure.rs",
+    "src-tauri/src/ed/xlsx_session/tests.rs",
+    "src-tauri/src/ed/routes.rs",
+    "src-tauri/src/lib.rs",
+    "src/services/xlsxService.ts",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/ed/sheet/hooks/useSheetPointerMachine.ts",
+    "src/components/ed/sheet/hooks/useSheetKeyboard.ts",
+    "src/components/ed/sheet/SheetRibbon.tsx",
+    "src/components/ed/sheet/ribbon/types.ts",
+    "src/components/ed/sheet/ribbon/HomeTab.tsx",
+    "src/sheet/interaction/SheetDataOps.ts",
+    "src/sheet/sheetCore.test.ts",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src/sheet/renderer",
+    "docs/01_modules/ED/xlsx/A-ED-X-R-16_XLSX工具栏Ribbon目标蓝图.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "多列自定义排序弹窗与条件格式规则管理（查看/编辑/单条删除/自定义阈值）顺延 WP-2.5C。",
+    "「复制为 Markdown」仍走旧导出路径，未纳入本批筛选语义。",
+    "governance:audit 仍存在基线即在的 3 项 ADUS 未刷新失败（需 governance:generate，本轮禁改 ADUS）。"
+  ],
+  "_archived_at": "2026-12-07T22:25:00Z"
+}

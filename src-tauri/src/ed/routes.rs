@@ -701,6 +701,52 @@ pub(crate) fn route_xlsx_save_session(
     })
 }
 
+/// 路由 `ed.xlsx_apply_style_batch`：对多矩形区段在**同一会话事务**内应用样式
+/// （斑马纹 / 仅外圈粗框线 / 格式刷多格平铺），只推进一次 revision、一条 journal。
+pub(crate) fn route_xlsx_apply_style_batch(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let request_id = str_param(request, "requestId", "ED_XLSX_REQUEST_ID_REQUIRED")?;
+    let sheet_id = str_param(request, "sheetId", "DOC_XLSX_SHEET_ID_REQUIRED")?;
+    let base_revision = request
+        .params
+        .get("baseRevision")
+        .and_then(|v| v.as_u64())
+        .ok_or_else(|| IpcError::new("ED_XLSX_BASE_REVISION_REQUIRED", "缺少 baseRevision", false, false))?;
+    let ranges_val = request.params.get("ranges").cloned().ok_or_else(|| {
+        IpcError::new(
+            "ED_XLSX_STYLE_RANGES_REQUIRED",
+            "缺少 ranges 参数",
+            false,
+            false,
+        )
+    })?;
+    let ranges: Vec<crate::doc::xlsx_styles::XlsxStyleRangePatch> =
+        serde_json::from_value(ranges_val).map_err(|e| {
+            IpcError::new(
+                "ED_XLSX_STYLE_RANGES_INVALID",
+                &format!("无法解析批量样式区段: {e}"),
+                false,
+                false,
+            )
+        })?;
+    let ws = active_ws(state)?;
+    let res = crate::ed::xlsx_session::commit_style_patches(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        &request_id,
+        base_revision,
+        &sheet_id,
+        ranges,
+    )?;
+    serde_json::to_value(res).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化样式更新结果失败: {e}"), false, false)
+    })
+}
+
 /// 路由 `ed.xlsx_close_session`：关闭内存工作簿会话。
 pub(crate) fn route_xlsx_close_session(
     request: &CommandRequest,

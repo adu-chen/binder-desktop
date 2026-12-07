@@ -1265,6 +1265,17 @@ pub struct XlsxStylePatch {
     pub num_fmt: Option<Option<String>>,
 }
 
+/// WP-2.5B · 批量样式区段（多区段在**同一会话事务**内应用：斑马纹 / 仅外圈粗框线 / 格式刷平铺）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XlsxStyleRangePatch {
+    pub start_row: u32,
+    pub end_row: u32,
+    pub start_col: u32,
+    pub end_col: u32,
+    pub patch: XlsxStylePatch,
+}
+
 /// 将 `XlsxStylePatch` 增量合入基础样式。
 pub fn apply_style_patch(base: &XlsxStyleDef, patch: &XlsxStylePatch) -> XlsxStyleDef {
     let mut out = base.clone();

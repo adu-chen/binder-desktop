@@ -77,6 +77,8 @@ export interface UseSheetPointerMachineOptions {
   hoveredDiff: PointerHoveredDiff | null;
   fillPreview: GridRange | null;
   formatPainterStyle: XlsxStyleDef | null;
+  /** WP-2.5B：双击锁定后连续刷格式，应用后不自动退出格式刷。 */
+  formatPainterLocked: boolean;
   cellKey: (row: number, col: number) => string;
   buildFillHandlePatches: (
     sheetId: string,
@@ -84,7 +86,10 @@ export interface UseSheetPointerMachineOptions {
     source: GridRange,
     target: GridRange,
   ) => XlsxCellPatch[];
-  handleApplyStyle: (patch: XlsxStylePatch, rangeOverride?: GridRange) => Promise<void> | void;
+  /** WP-2.5B：多选区格式刷在同一次批量样式事务内平铺。 */
+  handleApplyStyleBatch: (
+    targets: Array<{ range: GridRange; patch: XlsxStylePatch }>,
+  ) => Promise<void> | void;
   showHeaders: boolean;
   selections: GridRange[];
   activeRow: number;
@@ -145,9 +150,10 @@ export function useSheetPointerMachine({
   hoveredDiff,
   fillPreview,
   formatPainterStyle,
+  formatPainterLocked,
   cellKey,
   buildFillHandlePatches,
-  handleApplyStyle,
+  handleApplyStyleBatch,
   showHeaders,
   selections,
   activeRow,
@@ -553,31 +559,38 @@ export function useSheetPointerMachine({
       const patches = buildFillHandlePatches(activeSheet.sheetId, activeData, drag.source, target);
       setSelections([target]);
       if (patches.length > 0) void commitPatches(patches);
-    } else if (drag.kind === "select" && formatPainterStyle && selections[0]) {
+    } else if (drag.kind === "select" && formatPainterStyle && selections.length > 0) {
+      // WP-2.5B：格式刷补全 7 个字段（四边线型 / 线色 / 缩进 / 文字旋转），
+      // 多选区在同一批量样式事务内平铺；双击锁定后连续生效，Esc 取消。
       const src = formatPainterStyle;
-      setFormatPainterStyle(null);
-      void handleApplyStyle(
-        {
-          fontFamily: src.fontFamily ?? null,
-          fontSize: src.fontSize ?? null,
-          bold: Boolean(src.bold),
-          italic: Boolean(src.italic),
-          underline: Boolean(src.underline),
-          strike: Boolean(src.strike),
-          textColor: src.textColor ?? null,
-          bgColor: src.bgColor ?? null,
-          borderTop: Boolean(src.borderTop),
-          borderRight: Boolean(src.borderRight),
-          borderBottom: Boolean(src.borderBottom),
-          borderLeft: Boolean(src.borderLeft),
-          hAlign: src.hAlign ?? null,
-          vAlign: src.vAlign ?? null,
-          wrapText: Boolean(src.wrapText),
-          numFmt: src.numFmt ?? null,
-          numFmtId: src.numFmtId ?? null,
-        },
-        selections[0],
-      );
+      if (!formatPainterLocked) setFormatPainterStyle(null);
+      const patch: XlsxStylePatch = {
+        fontFamily: src.fontFamily ?? null,
+        fontSize: src.fontSize ?? null,
+        bold: Boolean(src.bold),
+        italic: Boolean(src.italic),
+        underline: Boolean(src.underline),
+        strike: Boolean(src.strike),
+        textColor: src.textColor ?? null,
+        bgColor: src.bgColor ?? null,
+        borderTop: Boolean(src.borderTop),
+        borderRight: Boolean(src.borderRight),
+        borderBottom: Boolean(src.borderBottom),
+        borderLeft: Boolean(src.borderLeft),
+        borderTopStyle: src.borderTopStyle ?? null,
+        borderRightStyle: src.borderRightStyle ?? null,
+        borderBottomStyle: src.borderBottomStyle ?? null,
+        borderLeftStyle: src.borderLeftStyle ?? null,
+        borderColor: src.borderColor ?? null,
+        hAlign: src.hAlign ?? null,
+        vAlign: src.vAlign ?? null,
+        wrapText: Boolean(src.wrapText),
+        indent: src.indent ?? null,
+        textRotation: src.textRotation ?? null,
+        numFmt: src.numFmt ?? null,
+        numFmtId: src.numFmtId ?? null,
+      };
+      void handleApplyStyleBatch(selections.map((range) => ({ range, patch })));
     }
   };
 

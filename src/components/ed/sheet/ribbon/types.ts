@@ -118,6 +118,8 @@ export interface SheetRibbonProps {
   activeStyle?: XlsxStyleDef;
   isSelectionMerged: boolean;
   formatPainterActive: boolean;
+  /** WP-2.5B：双击锁定的连续格式刷。 */
+  formatPainterLocked?: boolean;
   showGridlines: boolean;
   showHeaders: boolean;
   showFormulas: boolean;
@@ -144,6 +146,10 @@ export interface SheetRibbonProps {
   onClearFormats?: () => void;
   onClearAll?: () => void;
   onToggleFormatPainter: () => void;
+  /** WP-2.5B：双击格式刷锁定连刷。 */
+  onLockFormatPainter?: () => void;
+  /** WP-2.5B：仅外圈粗框线（内部格线不变），color 为当前线色。 */
+  onApplyOuterBorder?: (color: string) => void;
   onApplyStyle: (patch: XlsxStylePatch) => void;
   onToggleMerge: () => void;
   onMutateGrid?: (axis: "row" | "col", delta: number) => void;

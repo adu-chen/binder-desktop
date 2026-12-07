@@ -592,6 +592,26 @@ export async function applyXlsxStyle(params: {
 }
 
 /**
+ * WP-2.5B · 多区段样式补丁：斑马纹 / 仅外圈粗框线 / 格式刷多格平铺在同一会话事务内提交
+ * （单 revision、单 journal，`⌘Z` 一步撤销）。
+ */
+export async function applyXlsxStyleBatch(params: {
+  relPath: string;
+  requestId: string;
+  baseRevision: number;
+  sheetId: string;
+  ranges: Array<{
+    startRow: number;
+    endRow: number;
+    startCol: number;
+    endCol: number;
+    patch: XlsxStylePatch;
+  }>;
+}): Promise<XlsxMutationResult> {
+  return callCommand<XlsxMutationResult>("ed.xlsx_apply_style_batch", params);
+}
+
+/**
  * @GOV
  * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-305
  * type:     API

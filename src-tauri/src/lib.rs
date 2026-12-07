@@ -238,6 +238,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("ed.xlsx_save_session");
     reg.register("ed.xlsx_close_session");
     reg.register("ed.xlsx_apply_style");
+    reg.register("ed.xlsx_apply_style_batch");
     reg.register("ed.xlsx_set_merge");
     reg.register("ed.xlsx_set_layout");
     reg.register("ed.xlsx_mutate_grid");
@@ -436,6 +437,7 @@ fn dispatch(
             "ed.xlsx_save_session" => route_xlsx_save_session(&request, &state),
             "ed.xlsx_close_session" => route_xlsx_close_session(&request, &state),
             "ed.xlsx_apply_style" => route_xlsx_apply_style(&request, &state),
+            "ed.xlsx_apply_style_batch" => route_xlsx_apply_style_batch(&request, &state),
             "ed.xlsx_set_merge" => route_xlsx_set_merge(&request, &state),
             "ed.xlsx_set_layout" => route_xlsx_set_layout(&request, &state),
             "ed.xlsx_mutate_grid" => route_xlsx_mutate_grid(&request, &state),

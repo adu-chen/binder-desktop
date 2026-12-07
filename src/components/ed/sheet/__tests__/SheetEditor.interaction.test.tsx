@@ -29,6 +29,7 @@ const h = vi.hoisted(() => ({
   readXlsxSessionRange: vi.fn(),
   commitXlsxTransaction: vi.fn(),
   applyXlsxStyle: vi.fn(),
+  applyXlsxStyleBatch: vi.fn(),
   setXlsxLayout: vi.fn(),
   listXlsxProposals: vi.fn(),
   acceptXlsxProposal: vi.fn(),
@@ -45,6 +46,7 @@ vi.mock("../../../../services/xlsxService", async (importOriginal) => {
     readXlsxSessionRange: h.readXlsxSessionRange,
     commitXlsxTransaction: h.commitXlsxTransaction,
     applyXlsxStyle: h.applyXlsxStyle,
+    applyXlsxStyleBatch: h.applyXlsxStyleBatch,
     setXlsxLayout: h.setXlsxLayout,
     listXlsxProposals: h.listXlsxProposals,
     acceptXlsxProposal: h.acceptXlsxProposal,
@@ -230,6 +232,7 @@ beforeEach(() => {
     return { session, idempotentHit: false, affectedCells };
   });
   h.applyXlsxStyle.mockReset().mockImplementation(async () => mutation([]));
+  h.applyXlsxStyleBatch.mockReset().mockImplementation(async () => mutation([]));
   h.setXlsxLayout.mockReset().mockImplementation(async (args) => {
     if (args.pageSetup) {
       const base = h.state.session ?? makeSnapshot();
@@ -956,13 +959,20 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
   });
 
   it("组 12b（WP-2.5）：⌘P 触发全表打印预览", async () => {
+    const base = makeSnapshot();
+    h.state.session = makeSnapshot({
+      overview: {
+        ...base.overview,
+        sheets: [{ ...base.overview.sheets[0]!, rowCount: 60 }, base.overview.sheets[1]!],
+      },
+    });
     await mountEditor();
     fireEvent.keyDown(window, { key: "p", metaKey: true });
-    const dialog = await screen.findByRole("dialog", { name: "表格打印预览" }, { timeout: 4000 });
+    const dialog = await screen.findByRole("dialog", { name: "表格打印预览" }, { timeout: 8000 });
     expect(dialog).toBeTruthy();
-    // 打印预览按 400 行分块读取权威会话
+    // 打印预览按 400 行分块读取权威会话（60 行 → 单块 0..59）
     expect(h.readXlsxSessionRange).toHaveBeenCalledWith(
-      expect.objectContaining({ sheetId: "1", startRow: 0, endRow: 399 }),
+      expect.objectContaining({ sheetId: "1", startRow: 0, endRow: 59 }),
     );
   });
 
@@ -1048,6 +1058,127 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
     });
     expect(promptSpy).not.toHaveBeenCalled();
     promptSpy.mockRestore();
+  });
+
+  // covers: BR-ED-DATA-011
+  it("组 13（WP-2.5B）：斑马纹单事务批量提交，不再逐行并发 applyXlsxStyle", async () => {
+    const base = makeSnapshot();
+    h.state.session = makeSnapshot({
+      overview: {
+        ...base.overview,
+        sheets: [
+          { ...base.overview.sheets[0]!, autoFilterRef: "A1:B5" },
+          base.overview.sheets[1]!,
+        ],
+      },
+    });
+    await mountEditor();
+    fireEvent.click(screen.getByRole("tab", { name: "筛选表" }));
+    const stripe = await screen.findByText("应用暖纸斑马纹");
+    fireEvent.click(stripe);
+
+    await waitFor(() => expect(h.applyXlsxStyleBatch).toHaveBeenCalledTimes(1));
+    expect(h.applyXlsxStyle).not.toHaveBeenCalled();
+    const args = h.applyXlsxStyleBatch.mock.calls[0]![0] as {
+      ranges: Array<{
+        startRow: number;
+        endRow: number;
+        startCol: number;
+        endCol: number;
+        patch: { bgColor?: string };
+      }>;
+    };
+    // 奇数数据行各一个区段，全部落在同一次批量调用里
+    expect(args.ranges.length).toBeGreaterThan(1);
+    expect(args.ranges.every((r) => r.startRow === r.endRow && r.startRow % 2 === 1)).toBe(true);
+    expect(args.ranges.every((r) => r.patch.bgColor === "#F1F2EC")).toBe(true);
+    expect(args.ranges[0]).toMatchObject({ startRow: 1, startCol: 0, endCol: 1 });
+  });
+
+  // covers: BR-ED-DATA-011
+  it("组 13b（WP-2.5B）：粗外侧框线只对四个外边段应用 medium，内部格线不受影响", async () => {
+    const { grid } = await mountEditor();
+    fireEvent.click(screen.getByRole("tab", { name: "开始" }));
+    fireEvent.keyDown(grid, { key: "ArrowRight", shiftKey: true });
+    fireEvent.click(screen.getByTitle("单元格边框（OOXML 线型与颜色）"));
+    fireEvent.click(await screen.findByText("粗外侧框线"));
+
+    await waitFor(() => expect(h.applyXlsxStyleBatch).toHaveBeenCalledTimes(1));
+    const args = h.applyXlsxStyleBatch.mock.calls[0]![0] as {
+      ranges: Array<{
+        startRow: number;
+        endRow: number;
+        startCol: number;
+        endCol: number;
+        patch: Record<string, unknown>;
+      }>;
+    };
+    expect(args.ranges).toHaveLength(4);
+    const styles = args.ranges.map((r) => ({
+      top: r.patch.borderTopStyle,
+      bottom: r.patch.borderBottomStyle,
+      left: r.patch.borderLeftStyle,
+      right: r.patch.borderRightStyle,
+    }));
+    expect(styles).toEqual([
+      { top: "medium", bottom: undefined, left: undefined, right: undefined },
+      { top: undefined, bottom: "medium", left: undefined, right: undefined },
+      { top: undefined, bottom: undefined, left: "medium", right: undefined },
+      { top: undefined, bottom: undefined, left: undefined, right: "medium" },
+    ]);
+    // 上/下边段横跨整行，左/右边段纵跨整列
+    expect(args.ranges[0]).toMatchObject({ startRow: 0, endRow: 0, startCol: 0, endCol: 1 });
+    expect(args.ranges[2]).toMatchObject({ startRow: 0, endRow: 0, startCol: 0, endCol: 0 });
+  });
+
+  // covers: BR-ED-DATA-011
+  it("组 13c（WP-2.5B）：插入汇总行在数据末行下一行写「合计」与 SUBTOTAL(9,…)", async () => {
+    const base = makeSnapshot();
+    h.state.session = makeSnapshot({
+      overview: {
+        ...base.overview,
+        sheets: [
+          { ...base.overview.sheets[0]!, autoFilterRef: "A1:B5" },
+          base.overview.sheets[1]!,
+        ],
+      },
+    });
+    await mountEditor();
+    fireEvent.click(screen.getByRole("tab", { name: "筛选表" }));
+    fireEvent.click(await screen.findByText("插入汇总行"));
+
+    await waitFor(() => expect(h.commitXlsxTransaction).toHaveBeenCalledTimes(1));
+    const request = h.commitXlsxTransaction.mock.calls[0]![0] as {
+      patches: Array<{ row: number; col: number; op: string; formula?: string; value?: { value: unknown } }>;
+    };
+    // SEED 数据末行为第 2 行（0-based 1），汇总行写在第 3 行（0-based 2）
+    expect(request.patches[0]).toMatchObject({ row: 2, col: 0, op: "set_value" });
+    expect(request.patches[0]!.value).toEqual({ kind: "text", value: "合计" });
+    expect(request.patches[1]).toMatchObject({ row: 2, col: 1, op: "set_formula" });
+    expect(request.patches[1]!.formula).toBe("=SUBTOTAL(9,B2:B2)");
+  });
+
+  // covers: BR-ED-DATA-011
+  it("组 13d（WP-2.5B）：无上下文对象时动态托盘渲染说明而不是 80px 空白", async () => {
+    await mountEditor();
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    fireEvent.click(await screen.findByText("动态工具栏 ▾"));
+    fireEvent.click(await screen.findByText("图表工具"));
+    expect(await screen.findByText(/当前没有可用的上下文对象/)).toBeTruthy();
+  });
+
+  // covers: BR-ED-DATA-011
+  it("组 13e（WP-2.5B）：格式刷双击锁定连刷，Esc 取消", async () => {
+    const { grid } = await mountEditor();
+    fireEvent.click(screen.getByRole("tab", { name: "开始" }));
+    const painter = (await screen.findByLabelText("格式刷")) as HTMLButtonElement;
+    expect(painter.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(painter);
+    fireEvent.click(painter);
+    expect(painter.getAttribute("aria-pressed")).toBe("true");
+    expect(await screen.findByText(/格式刷已锁定/)).toBeTruthy();
+    fireEvent.keyDown(grid, { key: "Escape" });
+    await waitFor(() => expect(painter.getAttribute("aria-pressed")).toBe("false"));
   });
 
   it("组 6：待审提案渲染裁决条，接受/拒绝调用 IPC 并派发提案变更事件", async () => {

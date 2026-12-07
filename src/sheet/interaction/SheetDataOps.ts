@@ -277,6 +277,78 @@ export function buildReplaceAllPatches(
   return patches;
 }
 
+/** WP-2.5B · 行是否命中当前筛选条件：任一筛选列的值不在允许集合内即视为被隐藏。 */
+export function rowMatchesFilters(
+  getText: (col: number) => string,
+  filters: ReadonlyMap<number, ReadonlySet<string>>,
+): boolean {
+  for (const [col, allowed] of filters.entries()) {
+    if (!allowed.has(getText(col))) return false;
+  }
+  return true;
+}
+
+/**
+ * WP-2.5B · 二维**格式化文本**矩阵 → RFC-4180 CSV（带 UTF-8 BOM）。
+ * 与 `serializeSheetToCsv` 同一转义/去尾空列口径，供「导出筛选结果」按权威会话矩阵导出。
+ */
+export function serializeMatrixToCsv(
+  matrix: ReadonlyArray<ReadonlyArray<string>>,
+  hiddenRows?: ReadonlySet<number>,
+): string {
+  const lines: string[] = [];
+  matrix.forEach((row, r) => {
+    if (hiddenRows?.has(r)) return;
+    const cols: string[] = [];
+    let rowHasValue = false;
+    for (const raw of row) {
+      if (raw !== "") rowHasValue = true;
+      if (raw.includes(",") || raw.includes('"') || raw.includes("\n") || raw.includes("\r")) {
+        cols.push(`"${raw.replace(/"/g, '""')}"`);
+      } else {
+        cols.push(raw);
+      }
+    }
+    if (!rowHasValue) return;
+    while (cols.length > 0 && cols[cols.length - 1] === "") cols.pop();
+    lines.push(cols.join(","));
+  });
+  return `\uFEFF${lines.join("\r\n")}`;
+}
+
+export interface TotalRowPlanInput {
+  sheetId: string;
+  /** 汇总行写入的 0-based 行号（数据末行 + 1）。 */
+  targetRow: number;
+  startCol: number;
+  endCol: number;
+  /** 数据区首行（不含表头）与末行（0-based，含）。 */
+  dataStartRow: number;
+  lastDataRow: number;
+  /** 需要写 `=SUBTOTAL(9,…)` 的数值列（0-based）。 */
+  numericCols: readonly number[];
+  colLetter: (col: number) => string;
+}
+
+/**
+ * WP-2.5B · 构建「插入汇总行」补丁：首列写「合计」标签，其余数值列写
+ * `=SUBTOTAL(9,列首:列末)`（9 = SUM，筛选后只汇总可见行），整批一次事务提交。
+ */
+export function buildTotalRowPatches(input: TotalRowPlanInput): XlsxCellPatch[] {
+  const patches: XlsxCellPatch[] = [
+    normalizeRawInputToPatch(input.sheetId, input.targetRow, input.startCol, "合计"),
+  ];
+  for (const col of input.numericCols) {
+    if (col === input.startCol) continue;
+    const letter = input.colLetter(col);
+    const ref = `${letter}${input.dataStartRow + 1}:${letter}${input.lastDataRow + 1}`;
+    patches.push(
+      normalizeRawInputToPatch(input.sheetId, input.targetRow, col, `=SUBTOTAL(9,${ref})`),
+    );
+  }
+  return patches;
+}
+
 /** 将工作表当前有效区域序列化为 RFC-4180 标准 CSV 字符串（带 UTF-8 BOM，Excel 双击打开无乱码）。 */
 export function serializeSheetToCsv(
   data: SheetDataModel,

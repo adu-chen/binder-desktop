@@ -23,6 +23,7 @@ import {
   acceptXlsxProposal,
   addXlsxSheet,
   applyXlsxStyle,
+  applyXlsxStyleBatch,
   cellToEditText,
   colIndexToLetters0,
   commitXlsxTransaction,
@@ -87,7 +88,10 @@ import {
   serializeSelectionToTsv,
 } from "../../sheet/interaction/SheetInteractionUtils";
 import {
+  buildTotalRowPatches,
   collectColumnFilterValues,
+  rowMatchesFilters,
+  serializeMatrixToCsv,
 } from "../../sheet/interaction/SheetDataOps";
 import { EditorStatusBar, type StatusMetrics } from "./EditorStatusBar";
 import { UnsavedChangesDock } from "./UnsavedChangesDock";
@@ -333,6 +337,9 @@ export function SheetEditor({
   const [replaceText, setReplaceText] = useState("");
   const [findMatchIdx, setFindMatchIdx] = useState(0);
   const [formatPainterStyle, setFormatPainterStyle] = useState<XlsxStyleDef | null>(null);
+  // WP-2.5B：双击锁定后连续刷格式，Esc 取消（单击仍为一次性）。
+  const [formatPainterLocked, setFormatPainterLocked] = useState(false);
+  const painterActivateTimerRef = useRef<number | null>(null);
   const [autoFilterSpecsBySheet, setAutoFilterSpecsBySheet] = useState<
     Record<string, { row: number; startCol: number; endCol: number } | null>
   >({});
@@ -1684,6 +1691,75 @@ export function SheetEditor({
     [path, snapshot, activeSheet, activeData, selections, activeRow, activeCol, bumpRender],
   );
 
+  /** WP-2.5B · 多区段样式（斑马纹 / 仅外圈粗框线 / 格式刷平铺）单事务提交。 */
+  const handleApplyStyleBatch = useCallback(
+    async (targets: Array<{ range: GridRange; patch: XlsxStylePatch }>) => {
+      if (!snapshot || !activeSheet) return;
+      const ranges = targets.filter(
+        (t) => t.range.endRow >= t.range.startRow && t.range.endCol >= t.range.startCol,
+      );
+      if (ranges.length === 0) return;
+      setErrorMsg(null);
+      try {
+        const requestId = `style-batch-${Date.now()}-${(txSeqRef.current += 1)}`;
+        const res = await applyXlsxStyleBatch({
+          relPath: path,
+          requestId,
+          baseRevision: snapshot.revision,
+          sheetId: activeSheet.sheetId,
+          ranges: ranges.map((t) => ({
+            startRow: t.range.startRow,
+            endRow: t.range.endRow,
+            startCol: t.range.startCol,
+            endCol: t.range.endCol,
+            patch: t.patch,
+          })),
+        });
+        syncXlsxRustSession(path, res.session);
+        setSnapshot(res.session);
+        applyAffectedCells(res.affectedCells);
+        bumpRender();
+      } catch (e) {
+        const err = e as { code?: string; message?: string };
+        setErrorMsg(err?.message ? `[${err.code ?? "STYLE_FAILED"}] ${err.message}` : String(e));
+      }
+    },
+    [path, snapshot, activeSheet, applyAffectedCells, bumpRender],
+  );
+
+  /** WP-2.5B · 粗外侧框线：仅四个外边段（单事务），内部格线不受影响。 */
+  const handleApplyOuterBorder = useCallback(
+    (color: string) => {
+      const sel = selections[0];
+      if (!sel) return;
+      const { startRow, endRow, startCol, endCol } = sel;
+      const side = (
+        range: GridRange,
+        patch: XlsxStylePatch,
+      ): { range: GridRange; patch: XlsxStylePatch } => ({ range, patch });
+      void handleApplyStyleBatch([
+        side(
+          { startRow, endRow: startRow, startCol, endCol },
+          { borderTop: true, borderTopStyle: "medium", borderColor: color },
+        ),
+        side(
+          { startRow: endRow, endRow, startCol, endCol },
+          { borderBottom: true, borderBottomStyle: "medium", borderColor: color },
+        ),
+        side(
+          { startRow, endRow, startCol, endCol: startCol },
+          { borderLeft: true, borderLeftStyle: "medium", borderColor: color },
+        ),
+        side(
+          { startRow, endRow, startCol: endCol, endCol },
+          { borderRight: true, borderRightStyle: "medium", borderColor: color },
+        ),
+      ]);
+      setNoticeMsg("已对选区外圈应用粗框线（内部格线保持原样）");
+    },
+    [selections, handleApplyStyleBatch, setNoticeMsg],
+  );
+
   const isSelectionMerged = useMemo(() => {
     void renderTick;
     if (!activeData || !selections[0]) return false;
@@ -2178,9 +2254,10 @@ export function SheetEditor({
       hoveredDiff,
       fillPreview,
       formatPainterStyle,
+      formatPainterLocked,
       cellKey,
       buildFillHandlePatches,
-      handleApplyStyle,
+      handleApplyStyleBatch,
       showHeaders,
       selections,
       activeRow,
@@ -2291,6 +2368,264 @@ export function SheetEditor({
       ? styles[cell.styleIndex]
       : undefined;
   }, [activeData, activeRow, activeCol, styles, renderTick]);
+
+  /** WP-2.5B · 格式刷激活/取消（单击一次性；双击由 onLockFormatPainter 锁定连刷）。 */
+  const handleToggleFormatPainter = useCallback(() => {
+    if (formatPainterStyle) {
+      if (painterActivateTimerRef.current !== null) {
+        window.clearTimeout(painterActivateTimerRef.current);
+        painterActivateTimerRef.current = null;
+      }
+      setFormatPainterStyle(null);
+      setFormatPainterLocked(false);
+      return;
+    }
+    if (painterActivateTimerRef.current !== null) {
+      window.clearTimeout(painterActivateTimerRef.current);
+      painterActivateTimerRef.current = null;
+      setFormatPainterStyle(activeCellStyle ?? {});
+      setFormatPainterLocked(true);
+      setNoticeMsg("格式刷已锁定：可连续刷多个区域，Esc 取消");
+      return;
+    }
+    painterActivateTimerRef.current = window.setTimeout(() => {
+      painterActivateTimerRef.current = null;
+      setFormatPainterStyle(activeCellStyle ?? {});
+      setFormatPainterLocked(false);
+      setNoticeMsg("格式刷已激活：请点击或框选目标单元格区域");
+    }, 240);
+  }, [formatPainterStyle, activeCellStyle, setNoticeMsg]);
+
+  const handleLockFormatPainter = useCallback(() => {
+    if (painterActivateTimerRef.current !== null) {
+      window.clearTimeout(painterActivateTimerRef.current);
+      painterActivateTimerRef.current = null;
+    }
+    setFormatPainterStyle(activeCellStyle ?? {});
+    setFormatPainterLocked(true);
+    setNoticeMsg("格式刷已锁定：可连续刷多个区域，Esc 取消");
+  }, [activeCellStyle, setNoticeMsg]);
+
+  const cancelFormatPainter = useCallback(() => {
+    if (painterActivateTimerRef.current !== null) {
+      window.clearTimeout(painterActivateTimerRef.current);
+      painterActivateTimerRef.current = null;
+    }
+    setFormatPainterStyle(null);
+    setFormatPainterLocked(false);
+  }, []);
+
+  // WP-2.5B：Esc 取消格式刷不依赖焦点在哪（Ribbon 按钮/网格/公式栏均可）。
+  useEffect(() => {
+    if (!formatPainterStyle) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") cancelFormatPainter();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [formatPainterStyle, cancelFormatPainter]);
+
+  /** WP-2.5B · 插入汇总行：探测数据末行 → 必要时下插一行 → 写「合计」+ SUBTOTAL(9,…) → 跳转选中。 */
+  const handleInsertTotalRow = useCallback(() => {
+    if (!activeSheet) return;
+    const base = autoFilterSpec
+      ? {
+          startCol: autoFilterSpec.startCol,
+          endCol: autoFilterSpec.endCol,
+          headerRow: autoFilterSpec.row,
+        }
+      : selections[0]
+        ? {
+            startCol: selections[0].startCol,
+            endCol: selections[0].endCol,
+            headerRow: selections[0].startRow,
+          }
+        : null;
+    if (!base) return;
+    setErrorMsg(null);
+    void (async () => {
+      try {
+        const scanEnd = Math.min(activeSheet.rowCount - 1, base.headerRow + 1 + 2000);
+        const { range } = await readXlsxSessionRange({
+          relPath: path,
+          sheetId: activeSheet.sheetId,
+          startRow: base.headerRow + 1,
+          endRow: scanEnd,
+          startCol: base.startCol,
+          endCol: base.endCol,
+          maxCells: 40_000,
+        });
+        let lastDataRow = -1;
+        const numericCols = new Set<number>();
+        for (const cell of range.cells) {
+          const hasValue = cell.value.kind !== "empty" || Boolean(cell.formula);
+          if (hasValue && cell.row > lastDataRow) lastDataRow = cell.row;
+          if (cell.value.kind === "number") numericCols.add(cell.col);
+        }
+        if (lastDataRow < 0) {
+          setNoticeMsg("当前区域没有可汇总的数据行");
+          return;
+        }
+        if (numericCols.size === 0) {
+          setNoticeMsg("当前区域没有可求和的数值列");
+          return;
+        }
+        const targetRow = lastDataRow + 1;
+        let baseRevision = snapshot?.revision ?? 0;
+        if (targetRow >= activeSheet.rowCount) {
+          const snap = await mutateXlsxGrid({
+            relPath: path,
+            sheetId: activeSheet.sheetId,
+            axis: "row",
+            atIndex: Math.max(0, activeSheet.rowCount - 1),
+            delta: 1,
+          });
+          syncXlsxRustSession(path, snap);
+          setSnapshot(snap);
+          baseRevision = snap.revision;
+          // 插行会整体下移行号：清空 Tile 缓存并按当前视口重载，避免显示旧行。
+          activeData?.clear();
+          const updatedSheet = snap.overview.sheets.find((s) => s.sheetId === activeSheet.sheetId);
+          if (updatedSheet) {
+            const r0 = activeLayout?.rowAtY(scrollPosRef.current.top) ?? 0;
+            const c0 = activeLayout?.colAtX(scrollPosRef.current.left) ?? 0;
+            await ensureTilesLoaded(
+              updatedSheet,
+              Math.max(0, r0),
+              Math.max(0, r0) + TILE_ROWS - 1,
+              Math.max(0, c0),
+              Math.max(0, c0) + TILE_COLS - 1,
+            );
+          }
+        }
+        const patches = buildTotalRowPatches({
+          sheetId: activeSheet.sheetId,
+          targetRow,
+          startCol: base.startCol,
+          endCol: base.endCol,
+          dataStartRow: base.headerRow + 1,
+          lastDataRow,
+          numericCols: Array.from(numericCols),
+          colLetter: (col) => colIndexToLetters0(col),
+        });
+        const res = await commitXlsxTransaction({
+          relPath: path,
+          requestId: `total-${Date.now()}-${(txSeqRef.current += 1)}`,
+          baseRevision,
+          patches,
+        });
+        syncXlsxRustSession(path, res.session);
+        setSnapshot(res.session);
+        applyAffectedCells(res.affectedCells);
+        selectSingleCell(targetRow, base.startCol);
+        bumpRender();
+        setNoticeMsg(
+          `已在第 ${targetRow + 1} 行写入汇总行（=SUBTOTAL(9,…) 只汇总筛选后可见行）`,
+        );
+      } catch (e) {
+        const err = e as { code?: string; message?: string };
+        setErrorMsg(
+          err?.message ? `[${err.code ?? "TOTAL_ROW_FAILED"}] ${err.message}` : String(e),
+        );
+      }
+    })();
+  }, [
+    activeSheet,
+    activeData,
+    activeLayout,
+    autoFilterSpec,
+    selections,
+    path,
+    snapshot?.revision,
+    ensureTilesLoaded,
+    readXlsxSessionRange,
+    applyAffectedCells,
+    selectSingleCell,
+    bumpRender,
+    setNoticeMsg,
+  ]);
+
+  /** WP-2.5B · 导出筛选结果：按 400 行分块读权威会话 + 排除筛选隐藏行 + 输出格式化计算值。 */
+  const handleExportFilteredCsv = useCallback(() => {
+    if (!activeSheet) return;
+    setErrorMsg(null);
+    void (async () => {
+      try {
+        const rows = Math.min(Math.max(activeSheet.rowCount, 1), 10_000);
+        const cols = Math.min(Math.max(activeSheet.colCount, 1), 128);
+        const matrix: string[][] = Array.from({ length: rows }, () =>
+          Array.from({ length: cols }, () => ""),
+        );
+        const filterCols = Array.from(activeFilters.keys());
+        const rawByRow = new Map<number, string[]>();
+        const chunk = 400;
+        for (let start = 0; start < rows; start += chunk) {
+          const end = Math.min(rows - 1, start + chunk - 1);
+          const { range } = await readXlsxSessionRange({
+            relPath: path,
+            sheetId: activeSheet.sheetId,
+            startRow: start,
+            endRow: end,
+            startCol: 0,
+            endCol: cols - 1,
+            maxCells: (end - start + 1) * cols + 64,
+          });
+          for (const cell of range.cells) {
+            if (cell.row >= rows || cell.col >= cols) continue;
+            matrix[cell.row]![cell.col] = formatCellForCanvas(
+              cell,
+              cell.styleIndex === undefined ? undefined : styles[cell.styleIndex],
+            ).text;
+            const filterIdx = filterCols.indexOf(cell.col);
+            if (filterIdx >= 0) {
+              let raw = rawByRow.get(cell.row);
+              if (!raw) {
+                raw = Array.from({ length: filterCols.length }, () => "");
+                rawByRow.set(cell.row, raw);
+              }
+              raw[filterIdx] = cellToEditText(cell);
+            }
+          }
+        }
+        const hiddenRows = new Set<number>();
+        if (autoFilterRow !== null && activeFilters.size > 0) {
+          for (let r = autoFilterRow + 1; r < rows; r += 1) {
+            const raw = rawByRow.get(r) ?? [];
+            const matches = rowMatchesFilters(
+              (col) => raw[filterCols.indexOf(col)] ?? "",
+              activeFilters,
+            );
+            if (!matches) hiddenRows.add(r);
+          }
+        }
+        const csv = serializeMatrixToCsv(matrix, hiddenRows);
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${activeSheet.name || "sheet"}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setNoticeMsg(
+          `已导出「${activeSheet.name}」${rows - hiddenRows.size} 行${
+            hiddenRows.size > 0 ? `（按当前筛选排除隐藏 ${hiddenRows.size} 行）` : ""
+          }`,
+        );
+      } catch (e) {
+        const err = e as { code?: string; message?: string };
+        setErrorMsg(
+          err?.message ? `[${err.code ?? "EXPORT_FAILED"}] ${err.message}` : String(e),
+        );
+      }
+    })();
+  }, [
+    activeSheet,
+    path,
+    styles,
+    autoFilterRow,
+    activeFilters,
+    setNoticeMsg,
+  ]);
 
   // Agent 点击单元格引用（如 `Sheet1!B2:D10`）时跨表跳转定位并高亮选区
   useEffect(() => {
@@ -2438,6 +2773,7 @@ export function SheetEditor({
     onPrintSheet: () => openPrintPreview(),
     onPasteValuesOnly: () => void handlePasteFromClipboard(true),
     onCiteToAgent: () => handleCiteToAgent(),
+    onCancelFormatPainter: cancelFormatPainter,
   });
 
   // 查找与替换（⌘F / ⌘H）
@@ -2923,14 +3259,10 @@ export function SheetEditor({
           }
           void commitPatches(patches);
         }}
-        onToggleFormatPainter={() => {
-          if (formatPainterStyle) {
-            setFormatPainterStyle(null);
-          } else {
-            setFormatPainterStyle(activeCellStyle ?? {});
-            setNoticeMsg("格式刷已激活：请点击或框选目标单元格区域");
-          }
-        }}
+        onToggleFormatPainter={handleToggleFormatPainter}
+        formatPainterLocked={formatPainterLocked}
+        onLockFormatPainter={handleLockFormatPainter}
+        onApplyOuterBorder={handleApplyOuterBorder}
         onApplyStyle={(patch) => void handleApplyStyle(patch)}
         onToggleMerge={() => void handleToggleMerge()}
         onMutateGrid={(axis, delta) => void handleMutateGrid(axis, delta)}
@@ -3228,21 +3560,27 @@ export function SheetEditor({
         }}
         onApplyZebraStripes={() => {
           if (!autoFilterSpec || !activeSheet) return;
-          const maxR = Math.max(activeSheet.rowCount - 1, autoFilterSpec.row + 1);
+          const maxR = Math.min(activeSheet.rowCount - 1, autoFilterSpec.row + 1 + 2000);
+          const targets: Array<{ range: GridRange; patch: XlsxStylePatch }> = [];
           for (let r = autoFilterSpec.row + 1; r <= maxR; r += 2) {
-            void handleApplyStyle(
-              { bgColor: "#F1F2EC" },
-              {
+            targets.push({
+              range: {
                 startRow: r,
                 endRow: r,
                 startCol: autoFilterSpec.startCol,
                 endCol: autoFilterSpec.endCol,
               },
-            );
+              patch: { bgColor: "#F1F2EC" },
+            });
           }
-          setNoticeMsg("已对筛选数据区应用暖纸隔行斑马纹");
+          void handleApplyStyleBatch(targets);
+          setNoticeMsg(
+            `已对筛选数据区应用暖纸隔行斑马纹（单事务，共 ${targets.length} 行${
+              maxR < activeSheet.rowCount - 1 ? "，超出 2000 行部分未覆盖" : ""
+            }）`,
+          );
         }}
-        onInsertTotalRow={handleAutoSum}
+        onInsertTotalRow={() => handleInsertTotalRow()}
         onAddConditionalFormat={(preset) => {
           if (!activeSheet) return;
           const range = selections[0] ?? {
@@ -3368,7 +3706,13 @@ export function SheetEditor({
           setNoticeMsg("已清除当前工作表全部数据验证规则");
         }}
         onRemoveDuplicates={handleRemoveDuplicates}
-        onExportCsv={handleExportCsv}
+        onExportCsv={() => {
+          if (autoFilterRow !== null && activeFilters.size > 0) {
+            handleExportFilteredCsv();
+            return;
+          }
+          handleExportCsv();
+        }}
         onCopyMarkdown={handleCopyMarkdown}
         onToggleGridlines={() => setShowGridlines((v) => !v)}
         onToggleHeaders={() => setShowHeaders((v) => !v)}

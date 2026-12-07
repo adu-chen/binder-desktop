@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listLocalFonts } from "../../../services/fontService";
-import { SheetIcon } from "./sheetToolbarParts";
+import { SheetIcon, SheetRibbonGroup } from "./sheetToolbarParts";
 import { SheetRibbonProvider, type SheetRibbonContextValue } from "./ribbon/SheetRibbonContext";
 import { FONT_FAMILIES, FONT_SIZES, NUM_FMT_PRESETS, type SheetRegularTab, type SheetRibbonProps, type SheetRibbonTab } from "./ribbon/types";
 import { AiDiffTab } from "./ribbon/AiDiffTab";
@@ -45,6 +45,9 @@ export function SheetRibbon(props: SheetRibbonProps) {
     activeStyle,
     isSelectionMerged,
     formatPainterActive,
+    formatPainterLocked = false,
+    onApplyOuterBorder,
+    onLockFormatPainter,
     showGridlines,
     showHeaders,
     showFormulas,
@@ -326,6 +329,9 @@ export function SheetRibbon(props: SheetRibbonProps) {
     onClearFormats,
     onClearAll,
     onToggleFormatPainter,
+    formatPainterLocked,
+    onApplyOuterBorder,
+    onLockFormatPainter,
     onApplyStyle,
     onToggleMerge,
     onMutateGrid,
@@ -603,6 +609,23 @@ export function SheetRibbon(props: SheetRibbonProps) {
             {activeTab === "chartFormat" && selectedChart && <ChartFormatTab />}
             {activeTab === "tableDesign" && inAutoFilterRange && <TableDesignTab />}
             {activeTab === "aiDiff" && pendingProposalsCount > 0 && <AiDiffTab />}
+            {((activeTab === "chartFormat" && !selectedChart) ||
+              (activeTab === "tableDesign" && !inAutoFilterRange) ||
+              (activeTab === "aiDiff" && pendingProposalsCount === 0)) && (
+              <SheetRibbonGroup label="动态工具栏">
+                <span
+                  style={{
+                    fontSize: "12px",
+                    color: "var(--ink-3, rgba(14,12,10,0.70))",
+                    maxWidth: "430px",
+                    lineHeight: 1.5,
+                  }}
+                >
+                  当前没有可用的上下文对象。选中浮动图表、进入筛选区域或出现 AI 提案后，
+                  对应工具会在此自动显示。
+                </span>
+              </SheetRibbonGroup>
+            )}
           </div>
 
           {canScrollRight && (

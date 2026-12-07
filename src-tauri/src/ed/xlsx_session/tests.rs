@@ -3377,3 +3377,86 @@ use std::sync::Arc;
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // covers: BR-ED-DATA-011
+    #[test]
+    fn batch_style_patches_apply_multiple_ranges_in_one_journal_entry() {
+        let root = std::env::temp_dir().join(format!("binder_xlsx_batch_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let bytes = create_blank_xlsx_bytes(Some("斑马纹")).unwrap();
+        let sha = sha256_hex(&bytes);
+        std::fs::write(root.join("batch.xlsx"), &bytes).unwrap();
+        register_editable_xlsx(&root, "batch.xlsx", "created", None, &sha).unwrap();
+
+        let ws_id = "ws-batch";
+        let s0 = open_or_get_session(&root, ws_id, "batch.xlsx", true, false).unwrap();
+        let range_patch = |row: u32| crate::doc::xlsx_styles::XlsxStyleRangePatch {
+            start_row: row,
+            end_row: row,
+            start_col: 0,
+            end_col: 1,
+            patch: XlsxStylePatch {
+                bg_color: Some(Some("#F1F2EC".into())),
+                ..Default::default()
+            },
+        };
+        // 两个奇数行区段在同一事务内应用：一次 revision 推进、一条 journal、4 格受影响。
+        let m1 = commit_style_patches(
+            &root,
+            ws_id,
+            "batch.xlsx",
+            "req-batch",
+            s0.revision,
+            "1",
+            vec![range_patch(1), range_patch(3)],
+        )
+        .unwrap();
+        assert_eq!(m1.affected_cells.len(), 4);
+        assert_eq!(m1.session.revision, s0.revision + 1);
+        assert!(m1.session.can_undo);
+        let first_si = m1.affected_cells[0].style_index.unwrap();
+        assert_eq!(
+            m1.session.overview.styles[first_si as usize].bg_color.as_deref(),
+            Some("#F1F2EC")
+        );
+
+        // 一步 ⌘Z 原子回滚全部 4 格，且只回滚这一条批量事务。
+        let undo = step_history(&root, ws_id, "batch.xlsx", false).unwrap();
+        assert_eq!(undo.affected_cells.len(), 4);
+        assert_eq!(undo.session.revision, m1.session.revision + 1);
+
+        // 空区段列表与超限区段必须被拒绝，且不推进 revision。
+        let empty = commit_style_patches(
+            &root,
+            ws_id,
+            "batch.xlsx",
+            "req-empty",
+            undo.session.revision,
+            "1",
+            vec![],
+        )
+        .unwrap_err();
+        assert_eq!(empty.code, "ED_XLSX_STYLE_RANGE_LIMIT");
+        let oversize = commit_style_patches(
+            &root,
+            ws_id,
+            "batch.xlsx",
+            "req-oversize",
+            undo.session.revision,
+            "1",
+            vec![crate::doc::xlsx_styles::XlsxStyleRangePatch {
+                start_row: 0,
+                end_row: 0,
+                start_col: 0,
+                end_col: 6000,
+                patch: XlsxStylePatch {
+                    bold: Some(true),
+                    ..Default::default()
+                },
+            }],
+        )
+        .unwrap_err();
+        assert_eq!(oversize.code, "ED_XLSX_STYLE_RANGE_LIMIT");
+
+        assert!(close_session(&ws_id, "batch.xlsx").unwrap());
+        let _ = std::fs::remove_dir_all(&root);
+    }
