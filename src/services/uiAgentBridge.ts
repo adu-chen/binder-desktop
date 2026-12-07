@@ -698,7 +698,12 @@ export async function executeUiBridgeRequest(
           callId: req.callId,
           turnId: req.turnId,
           ok: false,
-          payload: { diagnostic: staged.error },
+          payload: {
+            diagnostic: staged.error,
+            ...(staged.diagnostics && staged.diagnostics.length > 0
+              ? { diagnostics: staged.diagnostics }
+              : {}),
+          },
           error: {
             code: `UDE_${staged.error.code}`,
             message: staged.error.message,

@@ -1725,6 +1725,28 @@ describe("SYS-WAVE5-FIX-01: F1 baseContentHash 哈希域对齐、F4 大号行内
           attrs: { blockId: "b_p_w5_1" },
           content: [{ type: "text", text: "旧段落内容" }],
         },
+        {
+          type: "table",
+          attrs: { blockId: "b_tbl_w6_diag" },
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                {
+                  type: "tableCell",
+                  attrs: { blockId: "b_c_w6_0_0" },
+                  content: [
+                    {
+                      type: "paragraph",
+                      attrs: { blockId: "b_p_w6_0_0" },
+                      content: [{ type: "text", text: "指标" }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
       ],
     });
     try {
@@ -1747,6 +1769,40 @@ describe("SYS-WAVE5-FIX-01: F1 baseContentHash 哈希域对齐、F4 大号行内
       expect(payload.baseContentHash).toBe(expectedLogicalHash);
       expect(String(payload.currentContentHash)).toMatch(/^doc-v1-/);
       expect(payload.baseContentHash).not.toBe(payload.currentContentHash);
+
+      // SYS-WAVE6-BRIDGE-DIAG-01（W-2）：ude_stage 失败时透传结构化 staged.diagnostics（如 INVALID_COLWIDTH）
+      const invalidResp = await executeUiBridgeRequest({
+        callId: "ude-w6-invalid-colwidth",
+        turnId: "turn-w6-1",
+        op: "ude_stage",
+        args: {
+          relPath,
+          expectedRevision: 1,
+          dryRun: true,
+          operations: [
+            {
+              op: "table.set_cell",
+              tableId: "b_tbl_w6_diag",
+              row: 0,
+              col: 0,
+              cellStyle: { colwidth: "auto" },
+            },
+          ],
+        },
+        timeoutMs: 3000,
+        issuedAt: Date.now(),
+      });
+      expect(invalidResp.ok).toBe(false);
+      expect(invalidResp.error?.code).toBe("UDE_INVALID_OPERATION");
+      const invalidPayload = invalidResp.payload as {
+        diagnostic?: { code?: string };
+        diagnostics?: Array<{ code?: string; rejectedFields?: string[]; suggestion?: string }>;
+      };
+      expect(invalidPayload.diagnostic?.code).toBe("INVALID_OPERATION");
+      expect(invalidPayload.diagnostics).toHaveLength(1);
+      expect(invalidPayload.diagnostics?.[0]?.code).toBe("INVALID_COLWIDTH");
+      expect(invalidPayload.diagnostics?.[0]?.rejectedFields).toContain("colwidth");
+      expect(invalidPayload.diagnostics?.[0]?.suggestion).toBeTruthy();
     } finally {
       clearDocxV2Session(relPath);
       edStore.reset();
