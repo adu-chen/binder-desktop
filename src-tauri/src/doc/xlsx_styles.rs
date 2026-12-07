@@ -1211,34 +1211,133 @@ fn to_ooxml_argb(css_hex: &str) -> Option<String> {
     None
 }
 
-fn count_existing_style_parts(xml: &[u8]) -> (usize, usize, usize, usize, usize, u32) {
+/// `xl/styles.xml` 区块隔离计数与 `cellXfs` 引用摘要（供 `append_styles_to_styles_xml` 与 `xlsx_validator` 共用）。
+/// 严格仅在 `<numFmts>` / `<fonts>` / `<fills>` / `<borders>` / `<cellXfs>` 内计数，绝不误计 `<dxfs>` / `<cellStyleXfs>` 子项。
+#[derive(Debug, Clone, Default)]
+pub(crate) struct StylesSectionSummary {
+    pub num_fmt_count: usize,
+    pub font_count: usize,
+    pub fill_count: usize,
+    pub border_count: usize,
+    pub cell_xf_count: usize,
+    pub max_num_fmt_id: u32,
+    pub declared_num_fmt_count: Option<usize>,
+    pub declared_font_count: Option<usize>,
+    pub declared_fill_count: Option<usize>,
+    pub declared_border_count: Option<usize>,
+    pub declared_cell_xf_count: Option<usize>,
+    pub custom_num_fmt_ids: std::collections::HashSet<u32>,
+    /// `<cellXfs>` 内每条 `<xf>` 声明的 `(fontId, fillId, borderId, numFmtId)`。
+    pub xf_refs: Vec<(Option<usize>, Option<usize>, Option<usize>, Option<u32>)>,
+}
+
+pub(crate) fn inspect_styles_sections(xml: &[u8]) -> StylesSectionSummary {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Section {
+        None,
+        NumFmts,
+        Fonts,
+        Fills,
+        Borders,
+        CellXfs,
+        Ignored,
+    }
+
+    let mut summary = StylesSectionSummary {
+        max_num_fmt_id: 163,
+        ..Default::default()
+    };
     let mut reader = Reader::from_reader(xml);
     reader.trim_text(false);
-    let mut num_fmt_count = 0usize;
-    let mut font_count = 0usize;
-    let mut fill_count = 0usize;
-    let mut border_count = 0usize;
-    let mut cell_xf_count = 0usize;
-    let mut max_num_fmt_id = 163u32;
-    let mut in_cell_xfs = false;
+    let mut section = Section::None;
+    let mut ignored_depth = 0usize;
+
+    let parse_count_attr = |e: &quick_xml::events::BytesStart| -> Option<usize> {
+        for attr in e.attributes().flatten() {
+            if attr.key.as_ref() == b"count" {
+                if let Ok(v) = attr.unescape_value() {
+                    if let Ok(n) = v.parse::<usize>() {
+                        return Some(n);
+                    }
+                }
+            }
+        }
+        None
+    };
+
+    let parse_xf_ref = |e: &quick_xml::events::BytesStart| -> (Option<usize>, Option<usize>, Option<usize>, Option<u32>) {
+        let (mut font_id, mut fill_id, mut border_id, mut num_fmt_id) = (None, None, None, None);
+        for attr in e.attributes().flatten() {
+            match attr.key.as_ref() {
+                b"fontId" => {
+                    font_id = attr.unescape_value().ok().and_then(|v| v.parse::<usize>().ok());
+                }
+                b"fillId" => {
+                    fill_id = attr.unescape_value().ok().and_then(|v| v.parse::<usize>().ok());
+                }
+                b"borderId" => {
+                    border_id = attr.unescape_value().ok().and_then(|v| v.parse::<usize>().ok());
+                }
+                b"numFmtId" => {
+                    num_fmt_id = attr.unescape_value().ok().and_then(|v| v.parse::<u32>().ok());
+                }
+                _ => {}
+            }
+        }
+        (font_id, fill_id, border_id, num_fmt_id)
+    };
 
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => {
                 let qn = e.name();
-                match local_name(qn.as_ref()) {
-                    b"cellXfs" => in_cell_xfs = true,
-                    b"font" => font_count += 1,
-                    b"fill" => fill_count += 1,
-                    b"border" => border_count += 1,
-                    b"xf" if in_cell_xfs => cell_xf_count += 1,
-                    b"numFmt" => {
-                        num_fmt_count += 1;
+                let ln = local_name(qn.as_ref());
+                if section == Section::Ignored {
+                    ignored_depth += 1;
+                    continue;
+                }
+                match ln {
+                    b"dxfs" | b"cellStyleXfs" | b"cellStyles" | b"tableStyles" | b"extLst"
+                        if section == Section::None =>
+                    {
+                        section = Section::Ignored;
+                        ignored_depth = 1;
+                    }
+                    b"numFmts" if section == Section::None => {
+                        section = Section::NumFmts;
+                        summary.declared_num_fmt_count = parse_count_attr(&e);
+                    }
+                    b"fonts" if section == Section::None => {
+                        section = Section::Fonts;
+                        summary.declared_font_count = parse_count_attr(&e);
+                    }
+                    b"fills" if section == Section::None => {
+                        section = Section::Fills;
+                        summary.declared_fill_count = parse_count_attr(&e);
+                    }
+                    b"borders" if section == Section::None => {
+                        section = Section::Borders;
+                        summary.declared_border_count = parse_count_attr(&e);
+                    }
+                    b"cellXfs" if section == Section::None => {
+                        section = Section::CellXfs;
+                        summary.declared_cell_xf_count = parse_count_attr(&e);
+                    }
+                    b"font" if section == Section::Fonts => summary.font_count += 1,
+                    b"fill" if section == Section::Fills => summary.fill_count += 1,
+                    b"border" if section == Section::Borders => summary.border_count += 1,
+                    b"xf" if section == Section::CellXfs => {
+                        summary.cell_xf_count += 1;
+                        summary.xf_refs.push(parse_xf_ref(&e));
+                    }
+                    b"numFmt" if section == Section::NumFmts => {
+                        summary.num_fmt_count += 1;
                         for attr in e.attributes().flatten() {
                             if attr.key.as_ref() == b"numFmtId" {
                                 if let Ok(v) = attr.unescape_value() {
                                     if let Ok(id) = v.parse::<u32>() {
-                                        max_num_fmt_id = max_num_fmt_id.max(id);
+                                        summary.max_num_fmt_id = summary.max_num_fmt_id.max(id);
+                                        summary.custom_num_fmt_ids.insert(id);
                                     }
                                 }
                             }
@@ -1248,19 +1347,41 @@ fn count_existing_style_parts(xml: &[u8]) -> (usize, usize, usize, usize, usize,
                 }
             }
             Ok(Event::Empty(e)) => {
+                if section == Section::Ignored {
+                    continue;
+                }
                 let qn = e.name();
                 match local_name(qn.as_ref()) {
-                    b"font" => font_count += 1,
-                    b"fill" => fill_count += 1,
-                    b"border" => border_count += 1,
-                    b"xf" if in_cell_xfs => cell_xf_count += 1,
-                    b"numFmt" => {
-                        num_fmt_count += 1;
+                    b"numFmts" if section == Section::None => {
+                        summary.declared_num_fmt_count = parse_count_attr(&e);
+                    }
+                    b"fonts" if section == Section::None => {
+                        summary.declared_font_count = parse_count_attr(&e);
+                    }
+                    b"fills" if section == Section::None => {
+                        summary.declared_fill_count = parse_count_attr(&e);
+                    }
+                    b"borders" if section == Section::None => {
+                        summary.declared_border_count = parse_count_attr(&e);
+                    }
+                    b"cellXfs" if section == Section::None => {
+                        summary.declared_cell_xf_count = parse_count_attr(&e);
+                    }
+                    b"font" if section == Section::Fonts => summary.font_count += 1,
+                    b"fill" if section == Section::Fills => summary.fill_count += 1,
+                    b"border" if section == Section::Borders => summary.border_count += 1,
+                    b"xf" if section == Section::CellXfs => {
+                        summary.cell_xf_count += 1;
+                        summary.xf_refs.push(parse_xf_ref(&e));
+                    }
+                    b"numFmt" if section == Section::NumFmts => {
+                        summary.num_fmt_count += 1;
                         for attr in e.attributes().flatten() {
                             if attr.key.as_ref() == b"numFmtId" {
                                 if let Ok(v) = attr.unescape_value() {
                                     if let Ok(id) = v.parse::<u32>() {
-                                        max_num_fmt_id = max_num_fmt_id.max(id);
+                                        summary.max_num_fmt_id = summary.max_num_fmt_id.max(id);
+                                        summary.custom_num_fmt_ids.insert(id);
                                     }
                                 }
                             }
@@ -1270,21 +1391,39 @@ fn count_existing_style_parts(xml: &[u8]) -> (usize, usize, usize, usize, usize,
                 }
             }
             Ok(Event::End(e)) => {
-                if local_name(e.name().as_ref()) == b"cellXfs" {
-                    in_cell_xfs = false;
+                if section == Section::Ignored {
+                    ignored_depth = ignored_depth.saturating_sub(1);
+                    if ignored_depth == 0 {
+                        section = Section::None;
+                    }
+                    continue;
+                }
+                let qn = e.name();
+                match (section, local_name(qn.as_ref())) {
+                    (Section::NumFmts, b"numFmts")
+                    | (Section::Fonts, b"fonts")
+                    | (Section::Fills, b"fills")
+                    | (Section::Borders, b"borders")
+                    | (Section::CellXfs, b"cellXfs") => section = Section::None,
+                    _ => {}
                 }
             }
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
     }
+    summary
+}
+
+fn count_existing_style_parts(xml: &[u8]) -> (usize, usize, usize, usize, usize, u32) {
+    let summary = inspect_styles_sections(xml);
     (
-        num_fmt_count,
-        font_count,
-        fill_count,
-        border_count,
-        cell_xf_count,
-        max_num_fmt_id,
+        summary.num_fmt_count,
+        summary.font_count,
+        summary.fill_count,
+        summary.border_count,
+        summary.cell_xf_count,
+        summary.max_num_fmt_id,
     )
 }
 

@@ -1623,7 +1623,8 @@ use std::collections::HashMap;
                 if name == "xl/worksheets/sheet1.xml" {
                     let mut xml = String::from_utf8(data).unwrap();
                     if !xml.contains("<sheetPr") {
-                        let open_end = xml.find('>').unwrap();
+                        let ws_start = xml.find("<worksheet").unwrap();
+                        let open_end = ws_start + xml[ws_start..].find('>').unwrap();
                         xml.insert_str(
                             open_end + 1,
                             "<sheetPr><tabColor rgb=\"FF112233\"/></sheetPr>",
