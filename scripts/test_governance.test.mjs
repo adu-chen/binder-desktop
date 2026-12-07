@@ -217,11 +217,11 @@ describe('Test Governance', () => {
     expect(inventory.modules.ED.frontend_owned).toBe(30);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(580); // 2026-12-07：承接提交 0513e2d8（ED-COVER-CATALOG-FIX-01）+2（578→580）；Wave 4 +2（576→578）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(584); // 2026-12-07：Wave 5 ED-WAVE5-FIX-01（ColumnChart 离屏 HTML + docx_inspect chart/toc 摘要 + Markdown 表格保存/往返）+4（580→584）；ED-COVER-CATALOG-FIX-01 +2（578→580）。
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(92); // 2026-12-07：Wave 4 SYS-WAVE4-FIX-01（F1 UDE stage 版本对齐 + F3 封面孤行/宋体豁免）+2（90→92）；Wave 3 +2（88→90）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(95); // 2026-12-07：Wave 5 SYS-WAVE5-FIX-01（baseContentHash 哈希域对齐 + WorkspaceSaveAll 失败埋点 + 行内大号 span 行高 + 离屏 stylesCss）+3（92→95）；Wave 4 +2（90→92）。
     expect(inventory.modules.WS.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'WS')
@@ -233,7 +233,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.AG.frontend_owned).toBe(4);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'AG')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(248); // 2026-12-07：Wave 4 AG-WAVE4-FIX-01（L3 modelDescriptor 透传 + createEmpty docx 恢复续跑）+2（246→248）；Wave 2 +7（239→246）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(249); // 2026-12-07：Wave 5 AG-WAVE5-FIX-01（TaskRunDock 终态进度口径对齐）+1（248→249）；Wave 4 +2（246→248）。
     expect(inventory.modules.PRV.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'PRV')
