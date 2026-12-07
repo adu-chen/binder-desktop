@@ -2793,6 +2793,65 @@ describe("Wave 2 F4：多段恢复耗时、TaskRunDock 计划进度与 Composer 
     expect(container.querySelector("[role='progressbar']")?.getAttribute("aria-valuenow")).toBe("100");
   });
 
+  // covers: BR-SYS-STATE-008
+  it("Wave 5 F6：非计划任务已完成时即使存在自愈恢复的失败工具步或残留候选步，终态进度收敛为 100% 且保留明细状态", () => {
+    const observedSteps: TaskStepView[] = Array.from({ length: 11 }, (_, idx) => ({
+      stepId: `obs-w5-${idx + 1}`,
+      kind: "tool",
+      label: idx === 5 ? "docx_edit (UDE_BLOCK_NOT_TEXTBLOCK)" : `tool_${idx + 1}`,
+      status: idx === 5 ? "failed" : "completed",
+      dependsOn: [],
+      sourceEventId: `ev-w5-${idx + 1}`,
+      sourceEventSeq: idx + 1,
+      result: idx === 5 ? "failed" : "completed",
+    }));
+    const staleCandidate: TaskStepView[] = [{
+      stepId: "cand-stale-1",
+      kind: "candidate",
+      label: "旧路线候选步",
+      status: "candidate",
+      dependsOn: [],
+      sourceEventId: "ev-cand",
+      sourceEventSeq: 12,
+    }];
+    const session: AgSession = {
+      id: "s-w5-completed",
+      title: "增量插图",
+      mode: "edit",
+      messages: [{ id: "m-w5", role: "user", content: "增量插入柱状图", turnId: "t-w5" }],
+      toolCalls: [],
+      createdAt: 1,
+      archived: false,
+      turnsLoaded: true,
+      taskRuns: [{
+        taskRunId: "run-w5-1",
+        workspaceId: "ws-1",
+        sessionId: "s-w5-completed",
+        sourceTurnIds: ["t-w5"],
+        throughSeq: 12,
+        goal: "增量插入柱状图并体检",
+        status: "completed",
+        observedSteps,
+        waitingOn: [],
+        currentRouteRevision: 1,
+        candidateSteps: staleCandidate,
+        createdAt: 1,
+        updatedAt: 12,
+      }],
+    };
+    act(() => agStore.hydrateSessions([session], session.id));
+
+    const { container } = render(<TaskRunDock />);
+    expect(container.querySelector(".taskdock-badge")?.textContent).toBe("已结束 · 已完成");
+    expect(container.querySelector(".taskdock-count")?.textContent).toBe("11/11");
+    expect(container.querySelector("[role='progressbar']")?.getAttribute("aria-valuenow")).toBe("100");
+
+    fireEvent.click(screen.getByTitle("展开任务编排"));
+    expect(screen.getByText("已发生 · 11")).toBeTruthy();
+    expect(screen.getByText("待执行 · 0")).toBeTruthy();
+    expect(container.querySelector(".taskdock-step-failed .taskdock-step-icon")?.textContent).toBe("✕");
+  });
+
   // covers: BR-SYS-STATE-007
   it("确认建档清空 pendingDecision 且仅剩异步 DiffCard 或回合已终态时，不锁死 Composer", () => {
     deStore.reset();

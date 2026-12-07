@@ -120,12 +120,19 @@ export function TaskRunDock() {
     .map((candidate) => parseWorkingPlanSteps(candidate.candidateSteps))
     .find((steps): steps is TaskStepView[] => steps !== null) ?? null;
   const workingPlanSteps = parseWorkingPlanSteps(run.candidateSteps) ?? planWorkingSteps;
+  const isCompletedTerminal = run.status === "completed" && !turnActive && !decision;
+  // Wave 5 F6：非计划模式进入 completed 终态后，剔除未执行的残留 candidateSteps，
+  // 并将已自愈恢复的中间失败工具步计为已收敛步数（避免终态“已完成”仍显示 10/11）；
+  // 展开明细仍原样保留各 observedSteps 的真实状态图标（✓/✕）。
+  const effectiveCandidateSteps = isCompletedTerminal ? [] : run.candidateSteps;
   const completed = workingPlanSteps
-    ? workingPlanSteps.filter((step) => step.status === "completed").length
-    : run.observedSteps.filter((step) => step.status === "completed").length;
+    ? workingPlanSteps.filter((step) => step.status === "completed" || step.status === "cancelled").length
+    : isCompletedTerminal
+      ? run.observedSteps.length
+      : run.observedSteps.filter((step) => step.status === "completed").length;
   const total = workingPlanSteps
     ? workingPlanSteps.length
-    : run.observedSteps.length + run.candidateSteps.length;
+    : run.observedSteps.length + effectiveCandidateSteps.length;
   const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
   const status = dockStatus(run, turnActive, Boolean(decision));
   const action = turnActive ? currentAction : null;
@@ -229,9 +236,9 @@ export function TaskRunDock() {
                   : <span className="taskdock-empty">暂无</span>}
               </div>
               <div className="taskdock-section">
-                <div className="taskdock-section-title">待执行 · {run.candidateSteps.length}</div>
-                {run.candidateSteps.length > 0
-                  ? run.candidateSteps.map((step) => <TaskStepRow key={step.stepId} step={step} />)
+                <div className="taskdock-section-title">待执行 · {effectiveCandidateSteps.length}</div>
+                {effectiveCandidateSteps.length > 0
+                  ? effectiveCandidateSteps.map((step) => <TaskStepRow key={step.stepId} step={step} />)
                   : <span className="taskdock-empty">无后续步骤</span>}
               </div>
             </>

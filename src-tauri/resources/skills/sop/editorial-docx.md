@@ -3,7 +3,7 @@ id: "sop/editorial-docx"
 title: "DOCX 出版级审美与排版工艺"
 dimension: "sop"
 summary: "DOCX 商业汇报/方案精排、Design Tokens 与高级版式"
-max_tokens: 1300
+max_tokens: 1350
 recommended_tools: ["docx_op_catalog", "docx_inspect", "docx_edit"]
 ---
 ## DOCX 出版级排版与 Design Tokens 规范
@@ -27,6 +27,7 @@ recommended_tools: ["docx_op_catalog", "docx_inspect", "docx_edit"]
    - 提示框：`{ "op": "block.insert", "position": "append", "spec": { "nodeType": "callout", "variant": "info", "title": "核心结论", "paragraphs": ["要点内容"] } }`
    - 页眉页脚：`{ "op": "headerFooter.set", "kind": "footer", "sectionIndex": 0, "slot": "default", "paragraphs": [{ "text": "第 {PAGE} 页 / 共 {NUMPAGES} 页", "align": "center", "color": "#64748B" }] }`；**含 `coverPage` 默认首页不同**：`slot: "first"` 留空（`paragraphs: []`），正文走 `slot: "default"`，严禁封面出现页眉/页码。
    - 分页与段距：`{ "op": "block.format", "blockId": "...", "style": { "pageBreakBefore": true, "lineHeight": 1.45, "marginTop": "12pt", "marginBottom": "6pt" } }`
+   - **块替换类型红线**：`block.replace` 仅限 `paragraph` / `heading` / `codeBlock` 等纯文本块；更新或重建 `columnChart`、`coverPage`、`table` 等非文本对象块必须用 `object.update` 或 `block.delete + block.insert`，**禁止对对象块调 `block.replace` 连续撞 `UDE_BLOCK_NOT_TEXTBLOCK`**。
    - 仅用到图表/地图/公式/分节/批注等进阶域时，一次性传 `docx_op_catalog(domains=[...])` 查齐，单回合 ≤ 3 次。
 
 4. **建档方式、分批节奏、复检与终态事实红线**：
