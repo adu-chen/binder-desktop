@@ -218,24 +218,52 @@ export function useSheetDataActions({
     })();
   };
 
-  const handleSort = (ascending: boolean, colOverride?: number) => {
-    if (!activeSheet || !activeData || !activeLayout) return;
+  /**
+   * WP-2.5C · 多键排序：`keys` 为工作表列号 + 方向（第一项为主键），
+   * `hasHeaderOverride` 由「自定义排序」弹窗的表头勾选提供；排序范围仍由
+   * `resolveSortTarget` 从当前选区推断（与单键按钮同一语义）。
+   */
+  const handleSortKeys = (
+    sortKeys: Array<{ col: number; ascending: boolean }>,
+    hasHeaderOverride?: boolean,
+  ) => {
+    if (!activeSheet || !activeData || !activeLayout || sortKeys.length === 0) return;
     const sel = selections[0] ?? {
       startRow: activeRow,
       endRow: activeRow,
       startCol: activeCol,
       endCol: activeCol,
     };
-    const keyCol = colOverride ?? activeCol;
+    const keyCol = sortKeys[0]!.col;
     const target = resolveSortTarget(activeData, activeLayout, sel, keyCol);
-    const { range, hasHeader } = target;
+    const { range } = target;
+    const hasHeader = hasHeaderOverride ?? target.hasHeader;
     const dataRowCount = range.endRow - range.startRow + (hasHeader ? 0 : 1);
     if (dataRowCount <= 1) {
       setNoticeMsg("当前选区没有可排序的数据行");
       return;
     }
-    const sortCol = keyCol >= range.startCol && keyCol <= range.endCol ? keyCol : range.startCol;
-    const keys = [{ colOffset: sortCol - range.startCol, ascending }];
+    // 主键越界时回退到范围首列（与单键按钮历史语义一致）；次键越界直接丢弃。
+    const keys: Array<{ colOffset: number; ascending: boolean }> = [];
+    sortKeys.forEach((key, index) => {
+      const col =
+        key.col >= range.startCol && key.col <= range.endCol
+          ? key.col
+          : index === 0
+            ? range.startCol
+            : null;
+      if (col === null) return;
+      keys.push({ colOffset: col - range.startCol, ascending: key.ascending });
+    });
+    if (keys.length === 0) {
+      setNoticeMsg("所选排序键不在排序范围内");
+      return;
+    }
+    const primaryCol = range.startCol + keys[0]!.colOffset;
+    const summary =
+      keys.length === 1
+        ? `已按列 ${colIndexToLetters0(primaryCol)} ${keys[0]!.ascending ? "升序" : "降序"}排列`
+        : `已按 ${keys.length} 个排序键排列（主键 ${colIndexToLetters0(primaryCol)}）`;
     setErrorMsg(null);
     void (async () => {
       try {
@@ -266,14 +294,17 @@ export function useSheetDataActions({
           Math.max(c1, c0 + tileCols - 1),
         );
         bumpRender();
-        setNoticeMsg(
-          `已按列 ${colIndexToLetters0(sortCol)} ${ascending ? "升序" : "降序"}排列（公式引用已随行平移，可按 ⌘Z 一步撤销）`,
-        );
+        setNoticeMsg(`${summary}（公式引用已随行平移，可按 ⌘Z 一步撤销）`);
       } catch (e) {
         const err = e as { code?: string; message?: string };
         setErrorMsg(err?.message ? `[${err.code ?? "SORT_FAILED"}] ${err.message}` : String(e));
       }
     })();
+  };
+
+  const handleSort = (ascending: boolean, colOverride?: number) => {
+    const keyCol = colOverride ?? activeCol;
+    handleSortKeys([{ col: keyCol, ascending }]);
   };
 
   const applyFiltersToLayout = (nextMap: Map<number, Set<string>>, headerRow: number | null) => {
@@ -481,6 +512,7 @@ export function useSheetDataActions({
     handleReplaceCurrent,
     handleReplaceAll,
     handleSort,
+    handleSortKeys,
     applyFiltersToLayout,
     handleToggleAutoFilter,
     handleExportCsv,

@@ -24,6 +24,7 @@ export function HomeTab() {
     onApplyStyle,
     onClearAll,
     onClearConditionalFormats,
+    onOpenConditionalFormatManager,
     onClearFormats,
     onClearSelection,
     onCopy,
@@ -825,6 +826,21 @@ export function HomeTab() {
                       }}
                     >
                       <span>清除本表条件格式</span>
+                    </button>
+                  </>
+                )}
+                {onOpenConditionalFormatManager && (
+                  <>
+                    <div className="sheet-menu-sep" />
+                    <button
+                      type="button"
+                      className="sheet-menu-item"
+                      onClick={() => {
+                        onOpenConditionalFormatManager();
+                        close();
+                      }}
+                    >
+                      <span>管理条件格式…</span>
                     </button>
                   </>
                 )}

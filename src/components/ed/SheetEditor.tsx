@@ -90,8 +90,10 @@ import {
 import {
   buildTotalRowPatches,
   collectColumnFilterValues,
+  resolveSortTarget,
   rowMatchesFilters,
   serializeMatrixToCsv,
+  serializeMatrixToMarkdown,
 } from "../../sheet/interaction/SheetDataOps";
 import { EditorStatusBar, type StatusMetrics } from "./EditorStatusBar";
 import { UnsavedChangesDock } from "./UnsavedChangesDock";
@@ -108,6 +110,11 @@ import { useSheetKeyboard } from "./sheet/hooks/useSheetKeyboard";
 import { useSheetDataActions } from "./sheet/hooks/useSheetDataActions";
 import { useSheetViewport } from "./sheet/hooks/useSheetViewport";
 import { SheetPromptDialog, type SheetPromptSpec } from "./sheet/SheetPromptDialog";
+import { SortDialog, type SortKeySpec } from "./sheet/overlays/SortDialog";
+import {
+  ConditionalFormatManager,
+  type ConditionalFormatPreset,
+} from "./sheet/overlays/ConditionalFormatManager";
 import { useSheetPointerMachine } from "./sheet/hooks/useSheetPointerMachine";
 import { FilterPopover } from "./sheet/overlays/FilterPopover";
 import {
@@ -333,6 +340,14 @@ export function SheetEditor({
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; kind: GridContextMenuKind } | null>(null);
   const [lastPaste, setLastPaste] = useState<SheetLastPaste | null>(null);
   const [findOpen, setFindOpen] = useState(false);
+  // WP-2.5C：多列排序弹窗与条件格式管理弹窗。
+  const [sortDialog, setSortDialog] = useState<{
+    keys: SortKeySpec[];
+    hasHeader: boolean;
+    columns: Array<{ col: number; label: string }>;
+    rangeLabel: string;
+  } | null>(null);
+  const [cfManagerOpen, setCfManagerOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
   const [replaceText, setReplaceText] = useState("");
   const [findMatchIdx, setFindMatchIdx] = useState(0);
@@ -1893,6 +1908,122 @@ export function SheetEditor({
     [path, activeSheet],
   );
 
+  const rangesOverlap = (a: GridRange, b: GridRange): boolean =>
+    !(a.endRow < b.startRow || a.startRow > b.endRow || a.endCol < b.startCol || a.startCol > b.endCol);
+
+  /** WP-2.5C · 条件格式持久化：只替换当前工作表规则，其他表规则原样保留。 */
+  const persistConditionalFormats = useCallback(
+    (nextRules: ConditionalFormatRule[]) => {
+      if (!activeSheet) return;
+      setCfRules(nextRules);
+      const sheetCfs: XlsxConditionalFormatDef[] = nextRules
+        .filter((rule) => rule.sheetId === activeSheet.sheetId)
+        .map((rule) => ({
+          sqref: `${formatA1Address(rule.range.startRow, rule.range.startCol)}:${formatA1Address(rule.range.endRow, rule.range.endCol)}`,
+          kind: rule.kind,
+          color: rule.kind === "data_bar" ? rule.color : undefined,
+          lowColor: rule.kind === "color_scale" ? rule.lowColor : undefined,
+          midColor: rule.kind === "color_scale" ? rule.midColor : undefined,
+          highColor: rule.kind === "color_scale" ? rule.highColor : undefined,
+          threshold: rule.kind === "highlight_gt" || rule.kind === "highlight_lt" ? rule.threshold : undefined,
+          bgColor: rule.kind === "highlight_gt" || rule.kind === "highlight_lt" ? rule.bgColor : undefined,
+          textColor: rule.kind === "highlight_gt" || rule.kind === "highlight_lt" ? rule.textColor : undefined,
+        }));
+      void persistSheetLayout({ conditionalFormats: sheetCfs });
+    },
+    [activeSheet, persistSheetLayout],
+  );
+
+  const sheetConditionalFormats = useMemo(
+    () => cfRules.filter((rule) => rule.sheetId === activeSheet?.sheetId),
+    [cfRules, activeSheet?.sheetId],
+  );
+
+  const addConditionalFormat = useCallback(
+    (preset: ConditionalFormatPreset) => {
+      if (!activeSheet) return;
+      const range = selections[0] ?? {
+        startRow: activeRow,
+        endRow: activeRow,
+        startCol: activeCol,
+        endCol: activeCol,
+      };
+      const id = `cf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const rule: ConditionalFormatRule =
+        preset === "data_bar"
+          ? { id, sheetId: activeSheet.sheetId, range, kind: "data_bar", color: "#C24A2A" }
+          : preset === "color_scale"
+            ? {
+                id,
+                sheetId: activeSheet.sheetId,
+                range,
+                kind: "color_scale",
+                lowColor: "#FEE2E2",
+                midColor: "#FEF3C7",
+                highColor: "#DCFCE7",
+              }
+            : preset === "highlight_gt_zero"
+              ? {
+                  id,
+                  sheetId: activeSheet.sheetId,
+                  range,
+                  kind: "highlight_gt",
+                  threshold: 0,
+                  bgColor: "#DCFCE7",
+                  textColor: "#166534",
+                }
+              : {
+                  id,
+                  sheetId: activeSheet.sheetId,
+                  range,
+                  kind: "highlight_lt",
+                  threshold: 0,
+                  bgColor: "#FEE2E2",
+                  textColor: "#991B1B",
+                };
+      persistConditionalFormats([...cfRules, rule]);
+      setNoticeMsg(
+        `已对 ${formatSelectionLabel(activeRow, activeCol, range)} 应用条件格式（⌘S 持久化到 OOXML）`,
+      );
+    },
+    [activeSheet, activeRow, activeCol, selections, cfRules, persistConditionalFormats, setNoticeMsg],
+  );
+
+  const deleteConditionalFormat = useCallback(
+    (id: string) => {
+      persistConditionalFormats(cfRules.filter((rule) => rule.id !== id));
+      setNoticeMsg("已删除该条件格式规则");
+    },
+    [cfRules, persistConditionalFormats, setNoticeMsg],
+  );
+
+  const saveConditionalFormats = useCallback(
+    (nextSheetRules: ConditionalFormatRule[]) => {
+      if (!activeSheet) return;
+      const others = cfRules.filter((rule) => rule.sheetId !== activeSheet.sheetId);
+      persistConditionalFormats([
+        ...others,
+        ...nextSheetRules.map((rule) => ({ ...rule, sheetId: activeSheet.sheetId })),
+      ]);
+      setNoticeMsg(`已保存 ${nextSheetRules.length} 条条件格式规则`);
+    },
+    [activeSheet, cfRules, persistConditionalFormats, setNoticeMsg],
+  );
+
+  const clearConditionalFormats = useCallback(
+    (range?: GridRange) => {
+      if (!activeSheet) return;
+      const next = range
+        ? cfRules.filter(
+            (rule) => rule.sheetId !== activeSheet.sheetId || !rangesOverlap(rule.range, range),
+          )
+        : cfRules.filter((rule) => rule.sheetId !== activeSheet.sheetId);
+      persistConditionalFormats(next);
+      setNoticeMsg(range ? "已清除与选区重叠的条件格式规则" : "已清除本表全部条件格式规则");
+    },
+    [activeSheet, cfRules, persistConditionalFormats, setNoticeMsg],
+  );
+
   /**
    * WP-2.5 · 图表属性更新 + 落盘（Ribbon 图表工具与「改标题」内联弹层共用同一路径）。
    * 拖拽中由 FloatingChartLayer 直接改本地状态，本函数只服务「一次性命令」。
@@ -2782,6 +2913,7 @@ export function SheetEditor({
     handleReplaceCurrent,
     handleReplaceAll,
     handleSort,
+    handleSortKeys,
     applyFiltersToLayout,
     handleToggleAutoFilter,
     handleExportCsv,
@@ -2819,6 +2951,47 @@ export function SheetEditor({
     selectSingleCell,
     bumpRender,
   });
+
+  /** WP-2.5C · 打开多列排序弹窗：解析排序目标并生成可选列标签。 */
+  const openSortDialog = useCallback(() => {
+    if (!activeData || !activeLayout) return;
+    const sel = selections[0] ?? {
+      startRow: activeRow,
+      endRow: activeRow,
+      startCol: activeCol,
+      endCol: activeCol,
+    };
+    const target = resolveSortTarget(activeData, activeLayout, sel, activeCol);
+    const { range, hasHeader } = target;
+    const columns: Array<{ col: number; label: string }> = [];
+    for (let c = range.startCol; c <= range.endCol; c += 1) {
+      const header = hasHeader
+        ? cellToEditText(activeData.getCell(range.startRow, c)).trim()
+        : "";
+      columns.push({
+        col: c,
+        label: header
+          ? `${colIndexToLetters0(c)} · ${header.slice(0, 14)}`
+          : `列 ${colIndexToLetters0(c)}`,
+      });
+    }
+    const initialCol =
+      activeCol >= range.startCol && activeCol <= range.endCol ? activeCol : range.startCol;
+    setSortDialog({
+      keys: [{ col: initialCol, ascending: true }],
+      hasHeader,
+      columns,
+      rangeLabel: `${formatA1Address(range.startRow, range.startCol)}:${formatA1Address(range.endRow, range.endCol)}`,
+    });
+  }, [activeData, activeLayout, selections, activeRow, activeCol]);
+
+  const handleApplySort = useCallback(
+    (keys: SortKeySpec[], hasHeader: boolean) => {
+      setSortDialog(null);
+      handleSortKeys(keys, hasHeader);
+    },
+    [handleSortKeys],
+  );
 
   const handleCiteToAgent = () => {
     if (!activeData || !activeSheet) return;
@@ -3038,25 +3211,43 @@ export function SheetEditor({
       activeCol <= autoFilterSpec.endCol,
   );
 
+  /** WP-2.5C · 复制为 Markdown：排除筛选隐藏行，输出格式化展示值。 */
   const handleCopyMarkdown = () => {
     if (!activeData || !activeSheet) return;
-    const sel = selections[0] ?? { startRow: activeRow, endRow: activeRow, startCol: activeCol, endCol: activeCol };
-    const lines: string[] = [];
-    const colCount = sel.endCol - sel.startCol + 1;
+    const sel = selections[0] ?? {
+      startRow: activeRow,
+      endRow: activeRow,
+      startCol: activeCol,
+      endCol: activeCol,
+    };
+    const filtered = autoFilterRow !== null && activeFilters.size > 0;
+    const matrix: string[][] = [];
     for (let r = sel.startRow; r <= sel.endRow; r += 1) {
+      if (filtered && r > autoFilterRow!) {
+        const matches = rowMatchesFilters(
+          (col) => cellToEditText(activeData.getCell(r, col)),
+          activeFilters,
+        );
+        if (!matches) continue;
+      }
       const cells: string[] = [];
       for (let c = sel.startCol; c <= sel.endCol; c += 1) {
-        const txt = cellToEditText(activeData.getCell(r, c)).replace(/\|/g, "\\|").replace(/\n/g, " ");
-        cells.push(txt || " ");
+        const cell = activeData.getCell(r, c);
+        const style =
+          cell?.styleIndex !== undefined && cell.styleIndex >= 0
+            ? styles[cell.styleIndex]
+            : undefined;
+        cells.push(cell ? formatCellForCanvas(cell, style).text : "");
       }
-      lines.push(`| ${cells.join(" | ")} |`);
-      if (r === sel.startRow) {
-        lines.push(`| ${Array.from({ length: colCount }, () => "---").join(" | ")} |`);
-      }
+      matrix.push(cells);
     }
-    const md = lines.join("\n");
+    const md = serializeMatrixToMarkdown(matrix);
     void navigator.clipboard?.writeText(md).catch(() => {});
-    setNoticeMsg(`已将选区 ${addressLabel} 复制为 Markdown 表格`);
+    setNoticeMsg(
+      `已将选区 ${addressLabel} 复制为 Markdown 表格${
+        filtered ? "（已排除筛选隐藏行，输出计算值）" : ""
+      }`,
+    );
   };
 
   const handleFocusProposal = (dir: "prev" | "next" | "current") => {
@@ -3581,71 +3772,10 @@ export function SheetEditor({
           );
         }}
         onInsertTotalRow={() => handleInsertTotalRow()}
-        onAddConditionalFormat={(preset) => {
-          if (!activeSheet) return;
-          const range = selections[0] ?? {
-            startRow: activeRow,
-            endRow: activeRow,
-            startCol: activeCol,
-            endCol: activeCol,
-          };
-          const id = `cf-${Date.now()}`;
-          const rule: ConditionalFormatRule =
-            preset === "data_bar"
-              ? { id, sheetId: activeSheet.sheetId, range, kind: "data_bar", color: "#C24A2A" }
-              : preset === "color_scale"
-                ? {
-                    id,
-                    sheetId: activeSheet.sheetId,
-                    range,
-                    kind: "color_scale",
-                    lowColor: "#FEE2E2",
-                    midColor: "#FEF3C7",
-                    highColor: "#DCFCE7",
-                  }
-                : preset === "highlight_gt_zero"
-                  ? {
-                      id,
-                      sheetId: activeSheet.sheetId,
-                      range,
-                      kind: "highlight_gt",
-                      threshold: 0,
-                      bgColor: "#DCFCE7",
-                      textColor: "#166534",
-                    }
-                  : {
-                      id,
-                      sheetId: activeSheet.sheetId,
-                      range,
-                      kind: "highlight_lt",
-                      threshold: 0,
-                      bgColor: "#FEE2E2",
-                      textColor: "#991B1B",
-                    };
-          const nextCfs = [...cfRules, rule];
-          setCfRules(nextCfs);
-          const sheetCfs: XlsxConditionalFormatDef[] = nextCfs
-            .filter((r) => r.sheetId === activeSheet.sheetId)
-            .map((r) => ({
-              sqref: `${formatA1Address(r.range.startRow, r.range.startCol)}:${formatA1Address(r.range.endRow, r.range.endCol)}`,
-              kind: r.kind,
-              color: r.kind === "data_bar" ? r.color : undefined,
-              lowColor: r.kind === "color_scale" ? r.lowColor : undefined,
-              midColor: r.kind === "color_scale" ? r.midColor : undefined,
-              highColor: r.kind === "color_scale" ? r.highColor : undefined,
-              threshold: r.kind === "highlight_gt" || r.kind === "highlight_lt" ? r.threshold : undefined,
-              bgColor: r.kind === "highlight_gt" || r.kind === "highlight_lt" ? r.bgColor : undefined,
-              textColor: r.kind === "highlight_gt" || r.kind === "highlight_lt" ? r.textColor : undefined,
-            }));
-          void persistSheetLayout({ conditionalFormats: sheetCfs });
-          setNoticeMsg(`已对 ${formatSelectionLabel(activeRow, activeCol, range)} 应用条件格式（⌘S 持久化到 OOXML）`);
-        }}
-        onClearConditionalFormats={() => {
-          if (!activeSheet) return;
-          setCfRules((prev) => prev.filter((r) => r.sheetId !== activeSheet.sheetId));
-          void persistSheetLayout({ conditionalFormats: [] });
-          setNoticeMsg("已清除当前工作表全部条件格式");
-        }}
+        onAddConditionalFormat={addConditionalFormat}
+        onClearConditionalFormats={() => clearConditionalFormats()}
+        onOpenConditionalFormatManager={() => setCfManagerOpen(true)}
+        onOpenSortDialog={openSortDialog}
         onSetDataValidation={() => {
           if (!activeSheet) return;
           const range = selections[0] ?? {
@@ -4579,6 +4709,30 @@ export function SheetEditor({
 
       {/* WP-2.4a · 内联输入弹窗（行高/列宽/超链接/下拉选项），取代系统 window.prompt */}
       <SheetPromptDialog spec={promptSpec} onClose={() => setPromptSpec(null)} />
+
+      {sortDialog && (
+        <SortDialog
+          rangeLabel={sortDialog.rangeLabel}
+          columns={sortDialog.columns}
+          initialKeys={sortDialog.keys}
+          initialHasHeader={sortDialog.hasHeader}
+          onClose={() => setSortDialog(null)}
+          onApply={handleApplySort}
+        />
+      )}
+
+      {!readOnly && cfManagerOpen && (
+        <ConditionalFormatManager
+          rules={sheetConditionalFormats}
+          selectionLabel={addressLabel}
+          onClose={() => setCfManagerOpen(false)}
+          onSave={saveConditionalFormats}
+          onDelete={deleteConditionalFormat}
+          onAddPreset={addConditionalFormat}
+          onClearSelection={() => clearConditionalFormats(selections[0])}
+          onClearAll={() => clearConditionalFormats()}
+        />
+      )}
 
       {/* P1-11 · 临时打印视图：全表数据渲染为 HTML 表格，经 prv.print 调起系统打印（支持存为 PDF）。 */}
       {printOpen &&

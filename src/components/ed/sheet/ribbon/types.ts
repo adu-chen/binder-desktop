@@ -181,6 +181,10 @@ export interface SheetRibbonProps {
   onPrintSheet: () => void;
   onSortAsc: () => void;
   onSortDesc: () => void;
+  /** WP-2.5C：打开多列自定义排序弹窗。 */
+  onOpenSortDialog?: () => void;
+  /** WP-2.5C：打开条件格式规则管理弹窗。 */
+  onOpenConditionalFormatManager?: () => void;
   onToggleAutoFilter: () => void;
   onClearFilters: () => void;
   onFreezeFilterHeader?: () => void;

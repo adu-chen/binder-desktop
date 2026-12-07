@@ -316,6 +316,29 @@ export function serializeMatrixToCsv(
   return `\uFEFF${lines.join("\r\n")}`;
 }
 
+/**
+ * WP-2.5C · 二维**展示值**矩阵 → Markdown 表格（转义 `|`、折叠换行、首行后补分隔行）。
+ * `hiddenRows` 中的行（筛选隐藏行）整行跳过。
+ */
+export function serializeMatrixToMarkdown(
+  matrix: ReadonlyArray<ReadonlyArray<string>>,
+  hiddenRows?: ReadonlySet<number>,
+): string {
+  const visible = matrix.filter((_, row) => !hiddenRows?.has(row));
+  if (visible.length === 0) return "";
+  const lines: string[] = [];
+  visible.forEach((row, index) => {
+    const cells = row.map((value) =>
+      value.replace(/\|/g, "\\|").replace(/\r?\n/g, " "),
+    );
+    lines.push(`| ${cells.join(" | ")} |`);
+    if (index === 0) {
+      lines.push(`| ${row.map(() => "---").join(" | ")} |`);
+    }
+  });
+  return lines.join("\n");
+}
+
 export interface TotalRowPlanInput {
   sheetId: string;
   /** 汇总行写入的 0-based 行号（数据末行 + 1）。 */

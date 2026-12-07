@@ -1,0 +1,45 @@
+{
+  "id": "ED-XLSX-WP2-5C-SORT-CF-MD-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「继续」，推进 WP-2.5 第三批：多列排序弹窗、条件格式规则管理、复制 Markdown 过滤语义。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP2-5C-SORT-CF-MD-01.md",
+  "scope_reason": "补多列自定义排序弹窗（复用后端多键排序）、条件格式规则管理（查看/改阈值配色/单条删除/清选区）与 Markdown 复制排除筛选隐藏行并输出计算值。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP2-5C-SORT-CF-MD-01.md",
+    ".governance/scopes/ED-XLSX-WP2-5C-SORT-CF-MD-01.json",
+    ".governance/active_scope.json",
+    "src/components/ed/sheet/overlays/SortDialog.tsx",
+    "src/components/ed/sheet/overlays/ConditionalFormatManager.tsx",
+    "src/components/ed/sheet/ribbon/types.ts",
+    "src/components/ed/sheet/ribbon/HomeTab.tsx",
+    "src/components/ed/sheet/ribbon/DataTab.tsx",
+    "src/components/ed/sheet/SheetRibbon.tsx",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/ed/sheet/hooks/useSheetDataActions.ts",
+    "src/sheet/interaction/SheetDataOps.ts",
+    "src/sheet/sheetCore.test.ts",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri",
+    "src/sheet/renderer"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "highlight_gt/lt 的 bg/text 颜色尚未写入 OOXML <dxfs>（DOC 层缺口），本单只做会话内可视化与阈值持久化。",
+    "条件格式「文本包含 / 自定义公式」规则需扩展 DOC 层建模，顺延 Phase 3。",
+    "governance:audit 仍存在基线即在的 3 项 ADUS 未刷新失败（需 governance:generate，本轮禁改 ADUS）。"
+  ],
+  "_archived_at": "2026-12-07T22:55:00Z"
+}

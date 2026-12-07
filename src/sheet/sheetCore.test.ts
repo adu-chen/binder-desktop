@@ -30,6 +30,7 @@ import {
   buildTotalRowPatches,
   rowMatchesFilters,
   serializeMatrixToCsv,
+  serializeMatrixToMarkdown,
   collectColumnFilterValues,
   computeHiddenRowsForFilters,
   findMatchingCells,
@@ -1121,5 +1122,28 @@ describe("WP-2.5B Ribbon 命令（筛选 CSV / 汇总行）", () => {
       op: "set_formula",
       formula: "=SUBTOTAL(9,C2:C5)",
     });
+  });
+});
+
+describe("WP-2.5C 复制为 Markdown", () => {
+  it("转义竖线/折叠换行、排除筛选隐藏行并保留表头分隔行", () => {
+    const matrix = [
+      ["项目", "金额"],
+      ["A|B", "1,200"],
+      ["多行\n文本", "300"],
+    ];
+    expect(serializeMatrixToMarkdown(matrix).split("\n")).toEqual([
+      "| 项目 | 金额 |",
+      "| --- | --- |",
+      "| A\\|B | 1,200 |",
+      "| 多行 文本 | 300 |",
+    ]);
+    // 筛选隐藏行整行排除（分隔行仍跟随首行）
+    expect(serializeMatrixToMarkdown(matrix, new Set([2])).split("\n")).toEqual([
+      "| 项目 | 金额 |",
+      "| --- | --- |",
+      "| A\\|B | 1,200 |",
+    ]);
+    expect(serializeMatrixToMarkdown([])).toBe("");
   });
 });

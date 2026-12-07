@@ -34,6 +34,7 @@ const h = vi.hoisted(() => ({
   listXlsxProposals: vi.fn(),
   acceptXlsxProposal: vi.fn(),
   rejectXlsxProposal: vi.fn(),
+  sortXlsxRange: vi.fn(),
   undoXlsxSession: vi.fn(),
   redoXlsxSession: vi.fn(),
 }));
@@ -51,6 +52,7 @@ vi.mock("../../../../services/xlsxService", async (importOriginal) => {
     listXlsxProposals: h.listXlsxProposals,
     acceptXlsxProposal: h.acceptXlsxProposal,
     rejectXlsxProposal: h.rejectXlsxProposal,
+    sortXlsxRange: h.sortXlsxRange,
     undoXlsxSession: h.undoXlsxSession,
     redoXlsxSession: h.redoXlsxSession,
   };
@@ -256,6 +258,7 @@ beforeEach(() => {
     h.state.proposals = [];
     return { proposal, idempotentHit: false, session: h.state.session };
   });
+  h.sortXlsxRange.mockReset().mockImplementation(async () => mutation([]));
   h.undoXlsxSession.mockReset().mockImplementation(async () => mutation([]));
   h.redoXlsxSession.mockReset().mockImplementation(async () => mutation([]));
 });
@@ -1179,6 +1182,107 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
     expect(await screen.findByText(/格式刷已锁定/)).toBeTruthy();
     fireEvent.keyDown(grid, { key: "Escape" });
     await waitFor(() => expect(painter.getAttribute("aria-pressed")).toBe("false"));
+  });
+
+  // covers: BR-ED-DATA-011
+  it("组 14（WP-2.5C）：自定义排序弹窗支持多键与表头勾选，一次调用多键排序", async () => {
+    const { grid } = await mountEditor();
+    // 补第 3 行数据（2 行数据 + 表头才可多键排序），并选中 A1:B3
+    h.readXlsxSessionRange.mockImplementation(async (args) => {
+      const base = rangeResult(args);
+      const extra: Array<{ row: number; col: number; address: string; value: { kind: "text"; value: string } }> = [];
+      if (args.startRow <= 2 && args.endRow >= 2 && args.startCol <= 1 && args.endCol >= 0) {
+        extra.push({ row: 2, col: 0, address: "A3", value: { kind: "text", value: "成本" } });
+      }
+      return { range: { ...base.range, cells: [...base.range.cells, ...extra] } };
+    });
+    fireEvent.keyDown(grid, { key: "ArrowRight", shiftKey: true });
+    fireEvent.keyDown(grid, { key: "ArrowDown", shiftKey: true });
+    fireEvent.keyDown(grid, { key: "ArrowDown", shiftKey: true });
+    fireEvent.click(screen.getByRole("tab", { name: "数据" }));
+    fireEvent.click(await screen.findByText("自定义排序"));
+    const dialog = await screen.findByRole("dialog", { name: "自定义排序" });
+
+    const headerBox = within(dialog).getByLabelText("数据包含标题行") as HTMLInputElement;
+    if (!headerBox.checked) fireEvent.click(headerBox);
+
+    fireEvent.click(within(dialog).getByText("+ 添加排序条件"));
+    const secondCol = within(dialog).getByLabelText("排序键 2 列") as HTMLSelectElement;
+    fireEvent.change(secondCol, { target: { value: "1" } });
+    const secondDir = within(dialog).getByLabelText("排序键 2 方向") as HTMLSelectElement;
+    fireEvent.change(secondDir, { target: { value: "desc" } });
+
+    fireEvent.click(within(dialog).getByText("应用排序"));
+    await waitFor(() => expect(h.sortXlsxRange).toHaveBeenCalledTimes(1));
+    const args = h.sortXlsxRange.mock.calls[0]![0] as {
+      keys: Array<{ colOffset: number; ascending: boolean }>;
+      hasHeader: boolean;
+    };
+    expect(args.keys).toEqual([
+      { colOffset: 0, ascending: true },
+      { colOffset: 1, ascending: false },
+    ]);
+    expect(args.hasHeader).toBe(true);
+    expect(screen.queryByRole("dialog", { name: "自定义排序" })).toBeNull();
+  });
+
+  // covers: BR-ED-DATA-011
+  it("组 14b（WP-2.5C）：条件格式管理支持改阈值/单条删除并写回会话布局", async () => {
+    const base = makeSnapshot();
+    h.state.session = makeSnapshot({
+      overview: {
+        ...base.overview,
+        sheets: [
+          {
+            ...base.overview.sheets[0]!,
+            conditionalFormats: [
+              { sqref: "A1:B2", kind: "highlight_gt", threshold: 0 },
+              { sqref: "A1:B2", kind: "data_bar", color: "#C24A2A" },
+            ],
+          },
+          base.overview.sheets[1]!,
+        ],
+      },
+    });
+    await mountEditor();
+    fireEvent.click(screen.getByRole("tab", { name: "开始" }));
+    fireEvent.click(screen.getByTitle("对所选区域应用条件格式规则"));
+    fireEvent.click(await screen.findByText("管理条件格式…"));
+
+    const dialog = await screen.findByRole("dialog", { name: "条件格式管理" });
+    const threshold = within(dialog).getByLabelText("阈值 cf-persisted-1-0") as HTMLInputElement;
+    fireEvent.change(threshold, { target: { value: "10" } });
+    fireEvent.click(within(dialog).getByLabelText("删除规则 cf-persisted-1-1"));
+    await waitFor(() => expect(h.setXlsxLayout).toHaveBeenCalled());
+    fireEvent.click(within(dialog).getByText("保存"));
+
+    await waitFor(() => {
+      const calls = h.setXlsxLayout.mock.calls;
+      const last = calls[calls.length - 1]![0] as {
+        conditionalFormats?: Array<{ kind: string; threshold?: number }>;
+      };
+      expect(last.conditionalFormats).toEqual([
+        expect.objectContaining({ kind: "highlight_gt", threshold: 10 }),
+      ]);
+    });
+  });
+
+  // covers: BR-ED-DATA-011
+  it("组 14c（WP-2.5C）：复制为 Markdown 输出格式化展示值而不是原始文本", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText, readText: vi.fn().mockResolvedValue("") },
+      configurable: true,
+    });
+    const { grid } = await mountEditor();
+    fireEvent.keyDown(grid, { key: "ArrowRight", shiftKey: true });
+    fireEvent.keyDown(grid, { key: "ArrowDown", shiftKey: true });
+    fireEvent.click(screen.getByRole("tab", { name: "数据" }));
+    fireEvent.click(await screen.findByText("复制 MD"));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    const md = writeText.mock.calls[0]![0] as string;
+    expect(md).toContain("| 项目 | 100 |");
+    expect(md).toContain("| --- | --- |");
   });
 
   it("组 6：待审提案渲染裁决条，接受/拒绝调用 IPC 并派发提案变更事件", async () => {

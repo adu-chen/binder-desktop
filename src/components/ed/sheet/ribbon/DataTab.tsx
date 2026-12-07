@@ -14,6 +14,7 @@ export function DataTab() {
     onExportCsv,
     onRemoveDuplicates,
     onSetDataValidation,
+    onOpenSortDialog,
     onSortAsc,
     onSortDesc,
     onToggleAutoFilter,
@@ -41,6 +42,16 @@ export function DataTab() {
         >
           <SheetIcon name="sortDesc" size={20} />
           <span>降序</span>
+        </button>
+        <button
+          type="button"
+          className="ed-rb-med"
+          title="按多个排序列排序（自定义排序）"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={onOpenSortDialog}
+        >
+          <SheetIcon name="sortAsc" size={14} />
+          <span>自定义排序</span>
         </button>
         <button
           type="button"
