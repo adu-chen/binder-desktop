@@ -90,6 +90,7 @@ import {
   collectColumnFilterValues,
 } from "../../sheet/interaction/SheetDataOps";
 import { EditorStatusBar, type StatusMetrics } from "./EditorStatusBar";
+import { UnsavedChangesDock } from "./UnsavedChangesDock";
 import { SheetRibbon } from "./sheet/SheetRibbon";
 import { FormulaBar } from "./sheet/FormulaBar";
 import { SheetTabBar } from "./sheet/SheetTabBar";
@@ -1816,6 +1817,64 @@ export function SheetEditor({
     [path, activeSheet],
   );
 
+  /**
+   * WP-2.5 · 图表属性更新 + 落盘（Ribbon 图表工具与「改标题」内联弹层共用同一路径）。
+   * 拖拽中由 FloatingChartLayer 直接改本地状态，本函数只服务「一次性命令」。
+   */
+  const handleUpdateSelectedChart = useCallback(
+    (patch: Partial<Omit<FloatingChartSpec, "id" | "sheetId">>) => {
+      if (!selectedChartId || !activeSheet) return;
+      const target = charts.find((c) => c.id === selectedChartId);
+      if (target?.external || target?.readOnly) return;
+      const nextAll = charts.map((c) => (c.id === selectedChartId ? { ...c, ...patch } : c));
+      setCharts(nextAll);
+      const sheetCharts: XlsxChartDef[] = nextAll
+        .filter((c) => c.sheetId === activeSheet.sheetId)
+        .map((c) => ({
+          id: c.id,
+          kind: c.kind,
+          title: c.title,
+          rangeRef: `${formatA1Address(c.range.startRow, c.range.startCol)}:${formatA1Address(c.range.endRow, c.range.endCol)}`,
+          x: c.x,
+          y: c.y,
+          width: c.width,
+          height: c.height,
+          showLegend: c.showLegend !== false,
+          showDataLabels: Boolean(c.showDataLabels),
+          showGridlines: c.showGridlines !== false,
+          transpose: Boolean(c.transpose),
+          paletteIdx: c.paletteIdx ?? 0,
+        }));
+      void persistSheetLayout({ charts: sheetCharts });
+    },
+    [selectedChartId, activeSheet, charts, persistSheetLayout],
+  );
+
+  /** WP-2.5 · 图表标题内联弹层（替代 WKWebView 失效的 window.prompt）。 */
+  const handlePromptSelectedChartTitle = useCallback(() => {
+    const target = charts.find((c) => c.id === selectedChartId);
+    if (!target || target.external || target.readOnly) return;
+    setPromptSpec({
+      title: "修改图表标题",
+      hint: "标题显示在图表顶栏，并随图表保存到工作簿。",
+      fields: [
+        {
+          key: "title",
+          label: "图表标题",
+          value: target.title,
+          placeholder: "例如：2026 年预算执行",
+        },
+      ],
+      submitLabel: "应用",
+      onSubmit: (values) => {
+        const next = (values.title ?? "").trim();
+        if (!next) return "标题不能为空";
+        handleUpdateSelectedChart({ title: next });
+        return null;
+      },
+    });
+  }, [charts, selectedChartId, handleUpdateSelectedChart]);
+
   /** 组装当前页面设置并存回会话（仅打印相关，不触发脏态/不写 OOXML）。 */
   const persistPageSetup = useCallback(
     (overrides: Partial<XlsxPageSetup> = {}) => {
@@ -2376,6 +2435,9 @@ export function SheetEditor({
     setClipboardRange,
     setFindOpen,
     setLastPaste,
+    onPrintSheet: () => openPrintPreview(),
+    onPasteValuesOnly: () => void handlePasteFromClipboard(true),
+    onCiteToAgent: () => handleCiteToAgent(),
   });
 
   // 查找与替换（⌘F / ⌘H）
@@ -2794,12 +2856,9 @@ export function SheetEditor({
     >
       {/* ED-X-R-16 · Binder 方案 C 卡片分组精工 Ribbon（仅可写编辑态展示） */}
       {!readOnly && <SheetRibbon
-        fileName={fileName}
-        relPath={path}
         protectedSheet={Boolean(activeSheet?.protected)}
         dirty={Boolean(snapshot?.dirty)}
         saving={saving}
-        revision={snapshot?.revision ?? 0}
         canUndo={Boolean(snapshot?.canUndo)}
         canRedo={Boolean(snapshot?.canRedo)}
         activeStyle={activeCellStyle}
@@ -2808,7 +2867,6 @@ export function SheetEditor({
         showGridlines={showGridlines}
         showHeaders={showHeaders}
         showFormulas={showFormulas}
-        unsavedChanges={sheetUnsavedController}
         showFormulaBar={showFormulaBar}
         autoFilterActive={autoFilterRow !== null}
         hasActiveFilters={activeFilters.size > 0}
@@ -2818,7 +2876,6 @@ export function SheetEditor({
         freezeRows={freezeRows}
         freezeCols={freezeCols}
         zoom={zoom}
-        selectionAddress={addressLabel}
         selectedChart={selectedChart}
         pendingProposalsCount={pendingProposals.length}
         onUndo={() => void handleUndo()}
@@ -3090,31 +3147,8 @@ export function SheetEditor({
             }));
           void persistSheetLayout({ charts: sheetCharts });
         }}
-        onUpdateSelectedChart={(patch) => {
-          if (!selectedChartId || !activeSheet) return;
-          const target = charts.find((c) => c.id === selectedChartId);
-          if (target?.external || target?.readOnly) return;
-          const nextAll = charts.map((c) => (c.id === selectedChartId ? { ...c, ...patch } : c));
-          setCharts(nextAll);
-          const sheetCharts: XlsxChartDef[] = nextAll
-            .filter((c) => c.sheetId === activeSheet.sheetId)
-            .map((c) => ({
-              id: c.id,
-              kind: c.kind,
-              title: c.title,
-              rangeRef: `${formatA1Address(c.range.startRow, c.range.startCol)}:${formatA1Address(c.range.endRow, c.range.endCol)}`,
-              x: c.x,
-              y: c.y,
-              width: c.width,
-              height: c.height,
-              showLegend: c.showLegend !== false,
-              showDataLabels: Boolean(c.showDataLabels),
-              showGridlines: c.showGridlines !== false,
-              transpose: Boolean(c.transpose),
-              paletteIdx: c.paletteIdx ?? 0,
-            }));
-          void persistSheetLayout({ charts: sheetCharts });
-        }}
+        onUpdateSelectedChart={handleUpdateSelectedChart}
+        onPromptSelectedChartTitle={handlePromptSelectedChartTitle}
         onDeleteSelectedChart={() => {
           if (!selectedChartId || !activeSheet) return;
           const target = charts.find((c) => c.id === selectedChartId);
@@ -3336,7 +3370,6 @@ export function SheetEditor({
         onRemoveDuplicates={handleRemoveDuplicates}
         onExportCsv={handleExportCsv}
         onCopyMarkdown={handleCopyMarkdown}
-        onCiteToAgent={handleCiteToAgent}
         onToggleGridlines={() => setShowGridlines((v) => !v)}
         onToggleHeaders={() => setShowHeaders((v) => !v)}
         onToggleFormulas={() => setShowFormulas((v) => !v)}
@@ -3383,7 +3416,6 @@ export function SheetEditor({
             setNoticeMsg(`已将提案 ${p.sheetName}!${p.targetRangeA1} 注入右侧 Agent 对话框`);
           }
         }}
-        onNotice={(msg) => setNoticeMsg(msg)}
         onRibbonOverlayHeightChange={setRibbonOverlayHeight}
       />}
 
@@ -3959,6 +3991,7 @@ export function SheetEditor({
           onFreezeAtActive={() => applyFreeze(activeRow, activeCol)}
           onUnfreeze={() => applyFreeze(0, 0)}
           onAutoFitCol={() => handleAutoFitCol(activeCol)}
+          onCiteToAgent={handleCiteToAgent}
         />
       )}
 
@@ -4169,6 +4202,26 @@ export function SheetEditor({
         }}
       />
       </div>
+
+      {/* WP-2.5 · 未保存改动导航：从已删除的「审阅」页签迁出为状态栏上方轻量悬浮条 */}
+      {!readOnly && sheetUnsavedController.hasChanges && (
+        <div
+          className="sheet-unsaved-dock"
+          title={`${fileName} · 未保存改动`}
+          style={{
+            display: "flex",
+            alignItems: "stretch",
+            gap: "6px",
+            padding: "4px 10px",
+            background: "var(--bg-elevated, #F8F5EC)",
+            borderTop: "1px solid var(--rule, rgba(14,12,10,0.10))",
+            flexShrink: 0,
+            overflowX: "auto",
+          }}
+        >
+          <UnsavedChangesDock controller={sheetUnsavedController} />
+        </div>
+      )}
 
       {!readOnly && (
         <EditorStatusBar

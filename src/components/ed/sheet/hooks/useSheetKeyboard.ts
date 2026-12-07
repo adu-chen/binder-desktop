@@ -42,6 +42,12 @@ export interface UseSheetKeyboardOptions {
   setClipboardRange: (range: GridRange | null) => void;
   setFindOpen: (open: boolean) => void;
   setLastPaste: (paste: SheetLastPaste | null) => void;
+  /** WP-2.5：⌘P 打印预览。 */
+  onPrintSheet?: () => void;
+  /** WP-2.5：⌘⇧V 仅粘贴值。 */
+  onPasteValuesOnly?: () => void;
+  /** WP-2.5：⌘K 引用选区至 AI（与网格右键「引用至 AI」同源）。 */
+  onCiteToAgent?: () => void;
 }
 
 /**
@@ -81,6 +87,9 @@ export function useSheetKeyboard({
   setClipboardRange,
   setFindOpen,
   setLastPaste,
+  onPrintSheet,
+  onPasteValuesOnly,
+  onCiteToAgent,
 }: UseSheetKeyboardOptions) {
   // 全局快捷键（隐藏保活 Tab 不抢占快捷键；只读预览态仅允许复制）
   useEffect(() => {
@@ -107,6 +116,22 @@ export function useSheetKeyboard({
         return;
       }
       if (readOnly) return;
+      // WP-2.5：Excel 高频快捷键（不抢占编辑态输入）。
+      if (!editing && key === "p") {
+        e.preventDefault();
+        onPrintSheet?.();
+        return;
+      }
+      if (!editing && key === "v" && e.shiftKey) {
+        e.preventDefault();
+        onPasteValuesOnly?.();
+        return;
+      }
+      if (!editing && key === "k") {
+        e.preventDefault();
+        onCiteToAgent?.();
+        return;
+      }
       if (!e.shiftKey && key === "s") {
         e.preventDefault();
         void handleSave();
@@ -147,6 +172,9 @@ export function useSheetKeyboard({
     editing,
     setDraftText,
     setFindOpen,
+    onPrintSheet,
+    onPasteValuesOnly,
+    onCiteToAgent,
   ]);
 
   // WP-2.4a · 合并格导航：活动格位于合并区内时，方向键/Tab 必须先跳到合并区在该方向的外沿，

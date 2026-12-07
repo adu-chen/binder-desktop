@@ -1,0 +1,52 @@
+{
+  "id": "ED-XLSX-WP2-5-RIBBON-SPLIT-QAT-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「进入下一步」，按 ED 专项组上一单交付说明推进 WP-2.5 第一批：Ribbon 6+3 拆分、清死 props、补 ⌘P/⌘⇧V/⌘K、清最后 1 处 window.prompt。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP2-5-RIBBON-SPLIT-QAT-01.md",
+  "scope_reason": "SheetRibbon 巨石按 6 常驻 + 3 动态拆分为 9 个页签组件 + Context，删除审阅页签并清理死 props，补齐 QAT 撤销/重做与 ⌘P/⌘⇧V/⌘K，图表标题改内联弹层清零 window.prompt。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP2-5-RIBBON-SPLIT-QAT-01.md",
+    ".governance/scopes/ED-XLSX-WP2-5-RIBBON-SPLIT-QAT-01.json",
+    ".governance/active_scope.json",
+    "src/components/ed/sheet/SheetRibbon.tsx",
+    "src/components/ed/sheet/ribbon/types.ts",
+    "src/components/ed/sheet/ribbon/SheetRibbonContext.tsx",
+    "src/components/ed/sheet/ribbon/HomeTab.tsx",
+    "src/components/ed/sheet/ribbon/InsertTab.tsx",
+    "src/components/ed/sheet/ribbon/PageLayoutTab.tsx",
+    "src/components/ed/sheet/ribbon/FormulasTab.tsx",
+    "src/components/ed/sheet/ribbon/DataTab.tsx",
+    "src/components/ed/sheet/ribbon/ViewTab.tsx",
+    "src/components/ed/sheet/ribbon/ChartFormatTab.tsx",
+    "src/components/ed/sheet/ribbon/TableDesignTab.tsx",
+    "src/components/ed/sheet/ribbon/AiDiffTab.tsx",
+    "src/components/ed/sheet/overlays/GridContextMenu.tsx",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/ed/sheet/hooks/useSheetKeyboard.ts",
+    "src/components/ed/UnsavedChangesDock.tsx",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri",
+    "src/sheet/renderer",
+    "docs/01_modules/ED/xlsx/A-ED-X-R-16_XLSX工具栏Ribbon目标蓝图.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "⌘K 本单接到既有「引用选区至 AI」入口；网关版 InlineAssistPopover（选区改公式/清洗/建图）与 AI 公式解释属 WP-3.4，需 AG UDE 契约，不在本单。",
+    "A-ED-X-R-16 文档内 :19 与 :45 的页签数矛盾已按本次裁决（6 常驻）在代码落地，文档修订归 WP-3.5。",
+    "governance:audit 仍存在基线即在的 3 项 ADUS 未刷新失败（需 governance:generate，本轮禁改 ADUS）。"
+  ],
+  "_archived_at": "2026-12-07T21:55:00Z"
+}

@@ -25,6 +25,8 @@ export interface GridContextMenuProps {
   onFreezeAtActive: () => void;
   onUnfreeze: () => void;
   onAutoFitCol: () => void;
+  /** WP-2.5：「引用至 AI」统一归口网格右键菜单（替代原审阅页签入口）。 */
+  onCiteToAgent?: () => void;
 }
 
 /**
@@ -53,6 +55,7 @@ export function GridContextMenu({
   onFreezeAtActive,
   onUnfreeze,
   onAutoFitCol,
+  onCiteToAgent,
 }: GridContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -170,6 +173,8 @@ export function GridContextMenu({
           <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
           {item("冻结窗格至此格", "", onFreezeAtActive)}
           {hasFreeze && item("取消冻结窗格", "", onUnfreeze)}
+          <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
+          {onCiteToAgent && item("引用至 AI", "⌘K", onCiteToAgent)}
         </>
       )}
     </div>

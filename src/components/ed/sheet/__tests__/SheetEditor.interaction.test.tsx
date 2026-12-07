@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   XlsxCell,
@@ -934,6 +934,120 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
         screen.getByTitle("切换打印纸张方向（纵向 / 横向）").textContent,
       ).toContain("横向");
     });
+  });
+
+  // covers: BR-ED-DATA-011
+  it("组 12（WP-2.5）：Ribbon 收敛为 6 常驻 + 3 动态（无审阅），QAT 撤销/重做可见可用", async () => {
+    await mountEditor();
+    const ribbonTabs = within(screen.getByRole("tablist", { name: "表格 Ribbon 标签" }))
+      .getAllByRole("tab")
+      .map((tab) => tab.textContent);
+    expect(ribbonTabs).toEqual(["开始", "插入", "页面布局", "公式", "数据", "视图"]);
+    expect(screen.queryByRole("tab", { name: "审阅" })).toBeNull();
+
+    const undo = screen.getByLabelText("撤销") as HTMLButtonElement;
+    const redo = screen.getByLabelText("重做") as HTMLButtonElement;
+    expect(undo.disabled).toBe(false);
+    expect(redo.disabled).toBe(false);
+    fireEvent.click(undo);
+    await waitFor(() => expect(h.undoXlsxSession).toHaveBeenCalledWith(PATH));
+    fireEvent.click(redo);
+    await waitFor(() => expect(h.redoXlsxSession).toHaveBeenCalledWith(PATH));
+  });
+
+  it("组 12b（WP-2.5）：⌘P 触发全表打印预览", async () => {
+    await mountEditor();
+    fireEvent.keyDown(window, { key: "p", metaKey: true });
+    const dialog = await screen.findByRole("dialog", { name: "表格打印预览" }, { timeout: 4000 });
+    expect(dialog).toBeTruthy();
+    // 打印预览按 400 行分块读取权威会话
+    expect(h.readXlsxSessionRange).toHaveBeenCalledWith(
+      expect.objectContaining({ sheetId: "1", startRow: 0, endRow: 399 }),
+    );
+  });
+
+  it("组 12c（WP-2.5）：⌘⇧V 仅粘贴值提交事务", async () => {
+    const readText = vi.fn().mockResolvedValue("7");
+    Object.defineProperty(navigator, "clipboard", {
+      value: { readText, writeText: vi.fn().mockResolvedValue(undefined) },
+      configurable: true,
+    });
+    await mountEditor();
+    fireEvent.keyDown(window, { key: "v", metaKey: true, shiftKey: true });
+    await waitFor(() => expect(h.commitXlsxTransaction).toHaveBeenCalledTimes(1));
+    const request = h.commitXlsxTransaction.mock.calls[0]![0] as { patches: unknown[] };
+    expect(request.patches).toEqual([
+      { sheetId: "1", row: 0, col: 0, op: "set_value", value: { kind: "number", value: 7 } },
+    ]);
+  });
+
+  it("组 12d（WP-2.5）：⌘K 与网格右键「引用至 AI」走同一引用入口", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText, readText: vi.fn().mockResolvedValue("") },
+      configurable: true,
+    });
+    const { grid } = await mountEditor();
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    expect(await screen.findByText(/注入右侧 AI 对话框/)).toBeTruthy();
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+
+    fireEvent.contextMenu(grid, { clientX: 120, clientY: 110 });
+    const menu = await screen.findByRole("menu", { name: "单元格右键菜单" });
+    const cite = within(menu).getByText("引用至 AI");
+    fireEvent.click(cite);
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("menu", { name: "单元格右键菜单" })).toBeNull();
+  });
+
+  it("组 12e（WP-2.5）：图表改标题走内联弹层，不再调用 window.prompt", async () => {
+    const promptSpy = vi.spyOn(window, "prompt").mockReturnValue("不应使用");
+    const base = makeSnapshot();
+    h.state.session = makeSnapshot({
+      overview: {
+        ...base.overview,
+        sheets: [
+          {
+            ...base.overview.sheets[0]!,
+            charts: [
+              {
+                id: "chart-title-1",
+                kind: "bar",
+                title: "预算图表",
+                rangeRef: "A1:B2",
+                x: 100,
+                y: 60,
+                width: 380,
+                height: 240,
+              },
+            ],
+          },
+          base.overview.sheets[1]!,
+        ],
+      },
+    });
+    await mountEditor();
+    const card = await screen.findByTestId("sheet-chart-chart-title-1");
+    fireEvent.mouseDown(card);
+    const rename = await screen.findByText("改标题");
+    fireEvent.click(rename);
+
+    const dialog = await screen.findByRole("dialog", { name: "修改图表标题" });
+    const input = within(dialog).getByLabelText("图表标题") as HTMLInputElement;
+    expect(input.value).toBe("预算图表");
+    fireEvent.change(input, { target: { value: "新标题" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "应用" }));
+
+    await waitFor(() => {
+      expect(h.setXlsxLayout).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sheetId: "1",
+          charts: expect.arrayContaining([expect.objectContaining({ title: "新标题" })]),
+        }),
+      );
+    });
+    expect(promptSpy).not.toHaveBeenCalled();
+    promptSpy.mockRestore();
   });
 
   it("组 6：待审提案渲染裁决条，接受/拒绝调用 IPC 并派发提案变更事件", async () => {
