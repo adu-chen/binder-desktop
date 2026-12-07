@@ -23,6 +23,8 @@ import {
   triggerUiSpotlight,
 } from "./uiCommandRegistry";
 import { isUserInteracting } from "./uiInteractionLock";
+import { waitSurfaceRenderSettled } from "./surfaceRenderContract";
+import { ensureBuiltinSurfaceContracts } from "./surfaces";
 import { devTrace } from "./feDevLog";
 import { ensureHeadlessSession, openDocument } from "./edService";
 import { isNativeDocxPreview } from "./docService";
@@ -342,11 +344,17 @@ export async function executeUiBridgeRequest(
           if (readyCheck.ok && hasDomSurface) break;
           await new Promise((resolve) => setTimeout(resolve, 60));
         }
-        if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-          await new Promise<void>((resolve) =>
-            window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())),
-          );
-        }
+        // 契约二：渲染就绪等待交由宿主渲染面契约统一处理；
+        // 无宿主接管时仍会等一帧，保证不会比既有行为更早截图。
+        ensureBuiltinSurfaceContracts();
+        await waitSurfaceRenderSettled(
+          {
+            root: typeof document !== "undefined" ? document : null,
+            relPath,
+            preferDomOnly: true,
+          },
+          { timeoutMs: 400 },
+        );
       }
 
       try {

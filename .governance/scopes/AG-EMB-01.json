@@ -1,0 +1,42 @@
+{
+  "id": "AG-EMB-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "IN_PROGRESS",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类本轮指令：「登记 TERM … P1 顶层 SurfaceRenderContract … 这两项解决掉」；并于本轮问答中明确裁决：① 改注册 TERM-AG-036 SurfaceRenderContract（渲染面契约）而非 Embodiment；② 确认本单 Scope AG-EMB-01 并授权立即执行。",
+  "issue_trace": ".governance/issues/AG-EMB-01.md",
+  "scope_reason": "具身能力工作组（HAND-EYE / Wave 10）首单：注册渲染面契约 TERM，并解除 pageGeometry 对 edLocate/Pagination 的静态依赖，改为宿主主动注册 SurfaceRenderContract。同步消除 pageGeometry 与 visualCapture 双份页面容器选择器的漂移风险。forbidden_files 仅保留上游契约目录：ADU/ADP/AGENTS/CLAUDE/APC 属 GOV-RULES-ALIGN-01 在飞改动，按 ADP §3.1 不作一票否决（同 GOV Scope 的显式留空口径），本单承诺不改动这些文件。",
+  "allowed_files": [
+    ".governance/scopes/AG-EMB-01.json",
+    ".governance/active_scope.json",
+    ".governance/issues/AG-EMB-01.md",
+    ".governance/test-governance.json",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src/services/surfaceRenderContract.ts",
+    "src/services/surfaces/domPrimitives.ts",
+    "src/services/surfaces/docxSurface.ts",
+    "src/services/surfaces/domPageNodesSurface.ts",
+    "src/services/surfaces/flowSliceSurface.ts",
+    "src/services/surfaces/index.ts",
+    "src/services/pageGeometry.ts",
+    "src/services/visualCapture.ts",
+    "src/services/uiAgentBridge.ts",
+    "src/services/systemRuntime.test.ts",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/ag/**",
+    "src/docxUde/**",
+    "src-tauri/src/de/**",
+    "src-tauri/src/obs/**",
+    "src-tauri/src/ent/**"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "两处迁移未纳入本单、按 P1 后续单跟进：① PPTX/XLSX/PDF 宿主尚未有独立分页真源逻辑，`getPageSlices()` 目前由通用 flowSlice 契约兜底，待各自宿主成熟后自行注册；② `waitRenderSettled` 目前只有 uiAgentBridge autoOpen 一个消费者，离屏宿主首帧等待仍走既有轮询。",
+    "收尾：本 Scope 改动提交后，将其移入 .governance/scopes/archive/ 并从 active_scope.json 指针移除（提交前不移除，否则 audit 会对未提交改动报 WORKTREE_CHANGE_UNOWNED）。",
+    "并行协作：`.governance/scopes/GOV-RULES-ALIGN-01.json` 为另一工作组在飞 Scope，本单未改动其任何文件；active_scope.json 中将其登记为 parallel_scope_ids 属于修复其遗漏的指针登记，非本单内容。"
+  ]
+}

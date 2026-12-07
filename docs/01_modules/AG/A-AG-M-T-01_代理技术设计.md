@@ -345,6 +345,15 @@ forbidden: 全量工具灌注, 动态改写System提示词
 -->
 L1 仅保留 ~14–16 个高频核心原语，其余长尾前后端宿主能力以 `defer_loading: true` 登记在 `ActionRegistry` 中，由模型在需要时经 `discover_actions` 本地毫秒级检索并获取 Schema、再经 `invoke_action` 执行的渐进式能力加载机制。
 
+<!-- TERM
+term_id: TERM-AG-036
+chains: AG-VISUAL-WORKBENCH, SYS-UI-BRIDGE
+zh: 渲染面契约
+en: SurfaceRenderContract
+forbidden: 页面几何适配器, 分页真源适配器, PageProvider, 渲染适配层
+-->
+由各格式宿主（DOCX/PPTX/XLSX/HTML/PDF/离屏）主动注册的渲染面契约，统一声明该宿主的分页切片（`getPageSlices`）、可捕获目标（`getCaptureTarget`）与渲染就绪等待（`waitRenderSettled`）；具身层 L2/L3 只消费契约结果，不再反向读取具体编辑器实例或依赖格式私有 DOM 结构。
+
 ## §1 文档定位
 
 ```
@@ -1853,3 +1862,4 @@ status: mapped
 | 2026-12-04 | v3.02 | AG-SESSION-TURN-ISOLATION-01：§2.2 由“单执行槽”收敛为“同一会话单活、不同会话可并行”；前端回合态改为会话级 `activeTurns`/`pendingDecisions`/`currentActions`，解除旧会话对新建会话发送、排队、停止与裁决的阻断；后端 `active_agent_turns` 仍按 `session_id` 守卫同会话单活。 |
 | 2026-12-05 | v3.03 | AG-DECISION-RECEIPT-01：TERM-AG-011 消息片段新增 `decision`（用户决策回执）；BR-AG-UI-001 要求确认/取消后把用户实际选择（选项/自由输入）内嵌于回合信息流，并随 `assistantMessage.segments` 持久化，不伪造 `role=user` 消息、不写入 prompt/history；补齐旧 payload 降级与 Rust `TurnSegment::Decision` 序列化契约。 |
 | 2026-12-06 | v3.04 | AG-WAVE3-FIX-01：按人类裁决彻底退场 `ProjectReport`（`TERM-AG-021`）前端「覆盖核对」胶囊与前后端派生/发射逻辑，保留 `EvidenceLedger`（`TERM-AG-023`）作为 `BR-AG-OBS-001` 只读证据真源；术语条保留退场说明以兼容 SYS 历史线缆结构。 |
+| 2026-12-07 | v3.05 | AG-EMB-01（具身能力 HAND-EYE / Wave 10）：注册 `TERM-AG-036` 渲染面契约（`SurfaceRenderContract`），承接 `AG-X-L-05 §6` 的顶层契约依赖倒置——分页几何真源由 DOCX/PPTX/XLSX/HTML/PDF/离屏各宿主主动注册 `getPageSlices`/`getCaptureTarget`/`waitRenderSettled`，具身层不再反向读取活跃编辑器实例与格式私有 DOM。 |

@@ -221,7 +221,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(96); // 2026-12-07：Wave 6 SYS-WAVE6-AUDIT-FIX-01（F2 表格 8px 微溢出容差/表级去重/表元孤行豁免）+1（95→96）；Wave 5 SYS-WAVE5-FIX-01 +3（92→95）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(102); // 2026-12-07：AG-EMB-01（渲染面契约 SurfaceRenderContract 宿主注册与依赖倒置）+6（96→102）；Wave 6 SYS-WAVE6-AUDIT-FIX-01（F2 表格 8px 微溢出容差/表级去重/表元孤行豁免）+1（95→96）；Wave 5 SYS-WAVE5-FIX-01 +3（92→95）。
     expect(inventory.modules.WS.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'WS')

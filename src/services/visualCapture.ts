@@ -11,6 +11,8 @@ import {
   computeSinglePageHeightPx,
   resolveDocumentPageGeometry,
 } from "./pageGeometry";
+import { resolveSurfaceCaptureTarget } from "./surfaceRenderContract";
+import { ensureBuiltinSurfaceContracts } from "./surfaces";
 
 export type VisualCaptureTargetKind =
   | "page"
@@ -102,6 +104,7 @@ function resolveTargetElement(
   pageIndex?: number,
   root?: ParentNode | null,
   blockId?: string | null,
+  relPath?: string | null,
 ): { el: Element | null; isDedicatedPageNode: boolean } {
   const scope: ParentNode | null =
     root ?? (typeof document !== "undefined" ? document : null);
@@ -124,12 +127,15 @@ function resolveTargetElement(
   }
 
   if (targetKind === "page" || targetKind === "slide") {
-    const pages = Array.from(
-      scope.querySelectorAll("[data-page-index], .doc-page, .docx-page, .pptx-slide-canvas"),
-    ).filter((el) => !isHiddenContainer(el));
-    if (pages.length > 0) {
-      const idx = Math.max(0, Math.min(pages.length - 1, (pageIndex ?? 1) - 1));
-      return { el: pages[idx], isDedicatedPageNode: true };
+    // 契约二（AG-EMB-01）：独立页面容器的选择器真源统一由渲染面契约提供，
+    // 本文件不再维护第二份格式类清单（原与 pageGeometry 双源漂移）。
+    ensureBuiltinSurfaceContracts();
+    const surfaceTarget = resolveSurfaceCaptureTarget(
+      { root: scope, relPath: relPath ?? null, preferDomOnly: Boolean(root) },
+      pageIndex ?? 1,
+    );
+    if (surfaceTarget?.dedicatedPage && surfaceTarget.element) {
+      return { el: surfaceTarget.element, isDedicatedPageNode: true };
     }
     const editorSurface = queryFirstVisible(scope, [
       ".editor-paper .ProseMirror",
@@ -339,6 +345,7 @@ export async function captureVisualTarget(options?: {
     options?.pageIndex,
     options?.root,
     options?.blockId,
+    options?.relPath,
   );
   if (!el) {
     throw new Error(

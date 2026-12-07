@@ -213,6 +213,8 @@
         "src/services/uiSnapshot*",
         "src/services/layoutAuditProbe*",
         "src/services/pageGeometry*",
+        "src/services/surfaceRenderContract*",
+        "src/services/surfaces/**",
         "src/services/visualCapture*",
         "src/offscreen/**",
         "src/services/uiCommandRegistry*",

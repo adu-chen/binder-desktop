@@ -28,6 +28,12 @@ import { edViewPrefsStore } from "../store/edViewPrefsStore";
 import { collectUiSnapshot, registerWorkbenchSnapshotProvider } from "./uiSnapshot";
 import { runLayoutAudit } from "./layoutAuditProbe";
 import { resolveDocumentPageGeometry } from "./pageGeometry";
+import {
+  listSurfaceRenderContracts,
+  resolveSurfaceCaptureTarget,
+  waitSurfaceRenderSettled,
+} from "./surfaceRenderContract";
+import { ensureBuiltinSurfaceContracts } from "./surfaces";
 import { paginationKey } from "../components/ed/extensions/Pagination";
 import { getActiveEditor, getActiveEditorBinding } from "./edLocate";
 import { captureVisualTarget, cacheVisualCapturePreview, getVisualCapturePreview } from "./visualCapture";
@@ -1482,6 +1488,146 @@ describe("SYS-FIX-W2-01: F3 分页物理边界/zoom 视口归一化与 F2/F4 样
     expect(css).toMatch(/\.msglist\s*\{[^}]*padding:\s*var\(--sp-3\)\s+var\(--sp-3\)\s+44px/);
     expect(css).toMatch(/\.chat-jump-bottom\s*\{[^}]*align-self:\s*flex-end/);
     expect(css).not.toContain(".project-report");
+  });
+});
+
+// covers: BR-SYS-DATA-009
+// covers: BR-SYS-VERIFY-002
+describe("AG-EMB-01: 渲染面契约（SurfaceRenderContract）宿主注册与裁决顺序", () => {
+  let pagSpy: { mockRestore: () => void } | null = null;
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+    pagSpy?.mockRestore();
+    pagSpy = null;
+    vi.mocked(getActiveEditor).mockReturnValue(null);
+    vi.mocked(getActiveEditorBinding).mockReturnValue(null);
+  });
+
+  it("内置宿主按 dom-pages > docx > flow 优先级注册，且幂等不重复", () => {
+    ensureBuiltinSurfaceContracts();
+    ensureBuiltinSurfaceContracts();
+    const kinds = listSurfaceRenderContracts().map((c) => c.surfaceKind);
+    expect(kinds.filter((k) => k === "dom-pages")).toHaveLength(1);
+    expect(kinds.filter((k) => k === "docx")).toHaveLength(1);
+    expect(kinds.filter((k) => k === "flow")).toHaveLength(1);
+    const priorities = listSurfaceRenderContracts().map((c) => c.priority);
+    expect(priorities).toEqual([...priorities].sort((a, b) => b - a));
+    expect(priorities[0]).toBeGreaterThan(priorities[priorities.length - 1]);
+  });
+
+  it("独立页容器优先于 DOCX 分页插件，不因契约化改变既有裁决顺序", () => {
+    const page1 = document.createElement("div");
+    page1.className = "doc-page";
+    page1.setAttribute("data-page-index", "0");
+    const page2 = document.createElement("div");
+    page2.className = "doc-page";
+    page2.setAttribute("data-page-index", "1");
+    const editorDom = document.createElement("div");
+    editorDom.className = "ProseMirror";
+    document.body.append(page1, page2, editorDom);
+
+    const fakeState = { doc: { childCount: 0, child: () => null } };
+    pagSpy = vi.spyOn(paginationKey, "getState").mockReturnValue({
+      enabled: true,
+      error: null,
+      plan: {
+        breaks: [],
+        pages: [
+          { index: 0, width: 794, height: 1123 },
+          { index: 1, width: 794, height: 1123 },
+        ],
+        lastFill: 0,
+      },
+    } as unknown as ReturnType<typeof paginationKey.getState>);
+    vi.mocked(getActiveEditor).mockReturnValue({
+      view: { dom: editorDom },
+      state: fakeState,
+    } as unknown as ReturnType<typeof getActiveEditor>);
+    vi.mocked(getActiveEditorBinding).mockReturnValue({
+      relPath: "Q3 业务复盘汇报.docx",
+    } as unknown as ReturnType<typeof getActiveEditorBinding>);
+
+    const geom = resolveDocumentPageGeometry({ relPath: "Q3 业务复盘汇报.docx", root: document });
+    expect(geom.paginationSource).toBe("dom_page_nodes");
+    expect(geom.pageCount).toBe(2);
+    expect(geom.slices[0].element).toBe(page1);
+  });
+
+  it("preferDomOnly 时不反向读取活跃编辑器分页插件（离屏隔离铁律）", () => {
+    const pm = document.createElement("div");
+    pm.className = "ProseMirror";
+    document.body.appendChild(pm);
+
+    const fakeState = { doc: { childCount: 0, child: () => null } };
+    pagSpy = vi.spyOn(paginationKey, "getState").mockReturnValue({
+      enabled: true,
+      error: null,
+      plan: { breaks: [], pages: [{ index: 0, width: 794, height: 1123 }], lastFill: 0 },
+    } as unknown as ReturnType<typeof paginationKey.getState>);
+    vi.mocked(getActiveEditor).mockReturnValue({
+      view: { dom: pm },
+      state: fakeState,
+    } as unknown as ReturnType<typeof getActiveEditor>);
+    vi.mocked(getActiveEditorBinding).mockReturnValue({
+      relPath: "Q3 业务复盘汇报.docx",
+    } as unknown as ReturnType<typeof getActiveEditorBinding>);
+
+    // 离屏宿主显式传 root 且 preferDomOnly=true：必须落到连续流切片，绝不读取编辑器
+    const domOnly = resolveDocumentPageGeometry({
+      relPath: "Q3 业务复盘汇报.docx",
+      root: pm,
+      preferDomOnly: true,
+    });
+    expect(domOnly.paginationSource).toBe("virtual_page_slice");
+
+    // 反证：同一 mock 在允许探测编辑器时确实走分页插件契约
+    const editorBound = resolveDocumentPageGeometry({
+      relPath: "Q3 业务复盘汇报.docx",
+      root: pm,
+    });
+    expect(editorBound.paginationSource).toBe("pagination_plugin");
+  });
+
+  it("getCaptureTarget 对独立页返回精确页节点、对连续流返回承载容器", () => {
+    const page = document.createElement("div");
+    page.className = "docx-page";
+    page.setAttribute("data-page-index", "0");
+    document.body.appendChild(page);
+
+    const dedicated = resolveSurfaceCaptureTarget({ root: document }, 1);
+    expect(dedicated?.dedicatedPage).toBe(true);
+    expect(dedicated?.element).toBe(page);
+
+    page.remove();
+    const flowEl = document.createElement("div");
+    flowEl.className = "ProseMirror";
+    document.body.appendChild(flowEl);
+    const flow = resolveSurfaceCaptureTarget({ root: document }, 1);
+    expect(flow?.dedicatedPage).toBe(false);
+    expect(flow?.element).toBe(flowEl);
+  });
+
+  it("waitSurfaceRenderSettled 由宿主契约确认就绪，无宿主时仍等一帧并返回 false", async () => {
+    const hostConfirmed = await waitSurfaceRenderSettled(
+      { root: document.createElement("div") },
+      { timeoutMs: 200 },
+    );
+    expect(hostConfirmed).toBe(true);
+
+    const noHost = await waitSurfaceRenderSettled({ root: null }, { timeoutMs: 120 });
+    expect(noHost).toBe(false);
+  });
+
+  it("依赖倒置回归守卫：pageGeometry 不再静态依赖 edLocate / Pagination", () => {
+    const source = fs.readFileSync(path.join(process.cwd(), "src/services/pageGeometry.ts"), "utf8");
+    // 只断言真实的 import / 调用，不把注释中的说明文字算作依赖
+    expect(source).not.toMatch(/from\s+["']\.\/edLocate["']/);
+    expect(source).not.toMatch(/from\s+["']\.\.\/components\/ed\/extensions\/Pagination["']/);
+    expect(source).not.toMatch(/getActiveEditor\s*\(/);
+    expect(source).not.toMatch(/paginationKey\s*\.\s*getState\s*\(/);
+    // 分页真源改由宿主契约提供
+    expect(source).toMatch(/surfaces/);
   });
 });
 
