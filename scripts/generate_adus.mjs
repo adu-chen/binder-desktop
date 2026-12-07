@@ -697,13 +697,13 @@ function main() {
   if (!metadataHeader.trim()) {
     const today = new Date().toISOString().slice(0, 10);
     metadataHeader = `---
-文档编号：CORE-GOV-01
+文档编号：CORE-C-R-01
 文档状态：A
 负责模块：CORE
 文档职责：ADU 派生检索索引
-上游约束：CORE-GOV-00
-直接承接：ADU / ADP / CLAUDE 的规则、链路、代码块检索
-使用边界：不定义治理规则，不定义开发过程，不替代 adu.md、ADP.md 或 CLAUDE.md
+上游约束：ADU.md、ADP.md、AGENTS.md
+直接承接：ADU / ADP / AGENTS 的规则、链路、代码块检索
+使用边界：不定义治理规则，不定义开发过程，不替代 ADU.md、ADP.md 或 AGENTS.md
 变更要求：运行 npm run governance:generate 刷新自动生成区
 ---
 
@@ -714,10 +714,10 @@ function main() {
 运行 \`npm run governance:generate\` 刷新。
 
 边界：
-- adu.md 是静态治理规则源。
+- ADU.md 是静态治理规则源。
 - ADP.md 是开发过程运行时协议。
-- CLAUDE.md 是 AI 会话入口与执行路由协议。
-- adus.md 只提供派生检索索引，不定义规则、不定义过程、不承载人类裁决。
+- AGENTS.md 是 AI 会话入口与执行路由协议（CLAUDE.md 为退役兼容指针）。
+- ADUS.md 只提供派生检索索引，不定义规则、不定义过程、不承载人类裁决。
 
 自动生成边界：
 - \`## 【自动生成区】\` 之前仅保留元信息头部，包括文档头、边界说明和变更记录。

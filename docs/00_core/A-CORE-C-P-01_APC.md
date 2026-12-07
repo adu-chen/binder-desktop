@@ -3,7 +3,7 @@
 文档状态：A
 负责模块：CORE
 文档职责：Binder 项目 AI 开发宪章，定义项目身份、模块化架构与 AI 执行边界
-上游约束：ADU.md、ADP.md、CLAUDE.md
+上游约束：ADU.md、ADP.md、AGENTS.md
 直接承接：全部项目文档与实现模块
 使用边界：定义项目治理边界与门禁，不替代具体设计文档；不定义治理规则细节（见 ADU）、不定义开发过程细节（见 ADP）
 变更要求：修改 APC 必须同步检查治理配置、ADUS 路径、模块清单与文档体系
@@ -55,8 +55,9 @@ Plan Item -> Issue Trace -> @GOV -> Test covers -> Task Runtime Report。
 
 ## §3 文档体系声明
 
-L0 治理控制文档：ADU.md、ADP.md、CLAUDE.md、
+L0 治理控制文档：ADU.md、ADP.md、AGENTS.md、
 APC（docs/00_core/A-CORE-C-P-01_APC.md）、ADUS（docs/00_core/A-CORE-C-R-01_ADUS.md）。
+CLAUDE.md 已于 2026-12-07 退役为兼容指针，不属于 L0 权威源。
 
 业务文档三层职责（职责固定，文件名按主题/阶段命名，编号沿用 A-域-…-NN 体系）：
 
@@ -230,7 +231,7 @@ layer 和 `covers` 由 `governance:generate` 动态派生到 ADUS，不人工复
 
 ## §12 ADU/ADP 启用声明
 
-全面启用 ADU/ADP/AGENTS/CLAUDE 和测试治理注册表。治理范围：前端 src/（.ts/.tsx）+
+全面启用 ADU/ADP/AGENTS 和测试治理注册表。治理范围：前端 src/（.ts/.tsx）+
 后端 src-tauri/src/（.rs，
 脚本已扩展）。强制治理模块：§4.1 全部客户端模块；云模块经契约约束。
 `governance:audit` 始终硬阻断——任何 failed 阻断 READY/合入/发布，不设报告-only 宽限期。
@@ -243,7 +244,7 @@ SC-06/SC-07/Task Runtime Report 的 phase_gate / mapping_chain 字段。
 
 ## §13 AI 执行边界与工作风格
 
-AI 不得自主决定：改变产品定位或扩大"明确不做"；修改 APC 内容或 ADU/ADP/CLAUDE；
+AI 不得自主决定：改变产品定位或扩大"明确不做"；修改 APC 内容或 ADU/ADP/AGENTS；
 人工编辑 ADUS 自动生成区；Stop Condition 未解除时推进；将 L4 参考文档误判为当前真值；
 跳过状态机直接实现状态化核心链；以计划文档替代技术设计作规则来源；
 创建无法追溯已注册规则的游离代码块；在客户端硬编码/落地密钥；绕过订阅门禁。
@@ -278,7 +279,8 @@ APC 被新版取代时旧版改为 X。治理成熟度只能由人类推进。
 | 2026-11-09 | v1.7 | `DOCX-NATIVE-ALIGNMENT-01` 人类授权同步：§4.1 `DOC` 职责由「DOCX/Pandoc 转换」更新为「纯 Rust 原生 OOXML 转换引擎（编辑链解析与回写、md/txt↔docx 导出、引用提取）」，彻底退出 Pandoc / FontPlan / LibreOffice 路线。 |
 | 2026-11-10 | v1.8 | `DOCX-NATIVE-ALIGNMENT-01` 人类 Turn 10 A2 授权同步：§1 明确产品定位为私有闭源商业软件（暂搁置开源策略与开源版本）；§4.1 `PRV` 职责细化为原生 `.docx`/PPTX（`packages/genoffice`）、Excel/PDF/音视频只读预览（零 LibreOffice）与纯 Rust 导出。 |
 | 2026-11-17 | v1.9 | `GENOFFICE-REFACTOR-GOVERNANCE-01` 人类裁决 1–3 授权同步：移除独立顶层 `packages/genoffice/`，将分页核心内化至 `src/documentLayout/`、只读解析子集内化至 `src/components/prv/{docx-parser,pptx-parser}`，同步更新 §4.1 `PRV` 描述。 |
-| 2026-11-23 | v1.9 | 按产品负责人确认的 F1–F9 更新 PPTX 编辑范围与 ED/DOC 职责。 |
-| 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |
+| 2026-11-23 | v1.9.1 | 按产品负责人确认的 F1–F9 更新 PPTX 编辑范围与 ED/DOC 职责。 |
+| 2026-11-23 | v1.9.2 | XLSX G1：同步标准 XLSX 编辑的产品边界与模块验收。 |
 | 2026-11-28 | v1.10 | `AGENT-ACTION-ENGINE-V2` 人类授权同步：§1 确立“3 条硬门禁 + 统一应用动作引擎（`S0/S1` 默认开放、`S2/S3` 强制门禁 + 编译期句柄隔离）”的代理具身与权限基线。 |
 | 2026-12-05 | v1.11 | `WEB-PORTAL-M0`：§4.1 登记 `WEB`（门户与分发面，`site/`），明确其不进入桌面运行时 @GOV 扫描，受测试治理注册表、站点契约测试与 token/对比度自检约束。 |
+| 2026-12-07 | v1.12 | `GOV-RULES-ALIGN-01`：CLAUDE.md 退役为兼容指针，文档头上游约束、§3 L0 清单、§12 启用声明、§13 AI 边界统一改为 AGENTS.md；修正 §变更记录 v1.9 版本号重复（F1–F9 条改 v1.9.1，XLSX G1 条规范为 v1.9.2）。 |

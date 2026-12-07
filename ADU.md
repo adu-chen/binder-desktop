@@ -5,7 +5,7 @@
 ## 前言
 
 本文档是所有治理规则的唯一来源。
-以下五份文件构成完整治理控制体系。
+以下五份文件构成完整治理控制体系（另保留一份退役兼容指针 CLAUDE.md）。
 
 **ADU.md**
 所有治理规则的唯一来源。
@@ -17,9 +17,13 @@ AI 开发过程运行时协议。
 消费本文档中的静态定义，控制单次开发任务的状态、Gate、
 Scope Lock、Stop Condition 和运行时报告。
 
-**CLAUDE.md**
-AI 执行协议。
+**AGENTS.md**
+AI 执行协议（唯一 AI 会话入口）。
 控制 AI 的会话入口、文档读取顺序和绝对禁止行为。
+
+**CLAUDE.md（已退役）**
+2026-12-07 起退役为兼容指针，内容固定转发 AGENTS.md，不承载治理规则，
+不属于治理控制文档；两者冲突时以 AGENTS.md 为准。
 
 **APC**
 项目级 AI 开发宪章（每个项目一份）。
@@ -55,7 +59,7 @@ ADUS.md 中已有的规则和链路，用于后续治理时的重复性校验，
 | 链路ID | chain_id，链路的唯一标识符，格式自定义，示例：DIFF-ACCEPT |
 | 规则域 | 规则ID中的分类标签，表示规则所属的功能领域，示例：STATE、DATA |
 | 跨模块约束 | X-[类别]-[序号] 格式的约束标识符，约束多个模块的共同行为 |
-| 治理控制文档 | ADU.md、ADP.md、CLAUDE.md、APC、ADUS 五份文件的统称；其中 APC 和 ADUS 为项目级，路径由 governance.config.json 声明 |
+| 治理控制文档 | ADU.md、ADP.md、AGENTS.md、APC、ADUS 五份文件的统称；其中 APC 和 ADUS 为项目级，路径由 governance.config.json 声明。CLAUDE.md 为退役兼容指针，不属于治理控制文档 |
 | triage | 对 rules:[] 块的分类处理过程，产物是 triage 报告 |
 | @GOV | 写在代码块注释里的结构化标注，包含五个必填字段 |
 | 设计文档 | L1-L3 层级的项目文档，是规则的一手来源 |
@@ -79,8 +83,9 @@ ADUS.md 中已有的规则和链路，用于后续治理时的重复性校验，
 **接入前提（在开始任何步骤之前确认）：**
 
   docs 文件格式：所有设计文档必须使用 ADU 标注块格式
-    （<!-- RULE/CHAIN/MODULE/CONSTRAINT/TERM -->），不得使用 ## heading 替代
-    其中 TERM 为可选，仅在需要锚定核心业务概念时使用
+    （<!-- RULE/CHAIN/MODULE/CONSTRAINT/TERM/REQ/REQ_MAP/STATE_MACHINE -->），
+    不得使用 ## heading 替代
+    其中 TERM、REQ、REQ_MAP、STATE_MACHINE 为可选，按 §3.2 触发条件使用
 
   @GOV 格式：所有代码标注必须使用块注释格式（/** @GOV ... */）
 
@@ -88,9 +93,12 @@ ADUS.md 中已有的规则和链路，用于后续治理时的重复性校验，
     必须指向不同脚本
 
   路径配置：项目根目录必须存在 governance.config.json，
-    包含 project_root、adus_path 和 apc_path 字段。
+    包含 project_root、adus_path、apc_path 三个必填字段，
+    以及 test_governance_path、product_capability_path 两个机器注册表字段。
     generate_adus.mjs 从 governance.config.json 读取 adus_path 作为输出路径。
     adus_path 指向项目 docs/ 体系内的路径，不与治理控制文档平级。
+    test_governance_path / product_capability_path 由项目初始化或专项治理写入；
+    两者缺失时 governance:audit 直接失败（error 级，不是 warning）。
 
   docs 文档头：每份设计文档必须包含标准文档头（doc_id/doc_status 等字段）
 
@@ -101,8 +109,10 @@ ADUS.md 中已有的规则和链路，用于后续治理时的重复性校验，
 将以下文件放入项目根目录：
   ADU.md                  本文件，不修改内容
   ADP.md                  AI 开发过程运行时协议，消费 ADU 静态定义
-  CLAUDE.md               AI 执行协议，不修改内容
+  AGENTS.md               AI 执行协议，唯一会话入口，不修改内容
   governance.config.json  路径配置，bootstrap 完成后由 AI 写入 apc_path / adus_path
+
+可选：CLAUDE.md 作为兼容指针随 AGENTS.md 一起分发（内容固定转发，不承载规则）。
 
 注：ADUS.md 不放根目录，由 governance:generate 根据 governance.config.json
 中的 adus_path 生成到项目 docs/ 体系内。
@@ -144,10 +154,12 @@ ADUS.md 中已有的规则和链路，用于后续治理时的重复性校验，
 
 **步骤三：确认 governance.config.json 配置**
 
-bootstrap 流程完成后，governance.config.json 会自动写入以下字段：
+bootstrap 流程完成后，由 AI 在人类确认下写入以下字段：
   apc_path      APC 文件路径（相对于 governance.config.json 所在目录）
   adus_path     ADUS 输出路径（相对于 governance.config.json 所在目录）
   test_governance_path  项目测试治理注册表路径；由项目初始化或专项治理明确写入
+  product_capability_path  产品能力注册表路径；由项目初始化或专项治理明确写入
+  product_capability_output_dir  产品能力生成产物目录（可选，缺省 docs/00_core/generated）
 
 bootstrap 前请手动确认 governance.config.json 中 project_root 已正确填写：
   project_root  项目根目录相对路径，脚本以此为基准扫描 docs/src/tests 子目录
@@ -303,8 +315,9 @@ AI 角色：生成 @GOV 标注、执行 triage 分类、
 ### 2.1 文档层级
 
 L0  治理控制文档
-    ADU.md、ADP.md、CLAUDE.md（根级，项目共用）
+    ADU.md、ADP.md、AGENTS.md（根级，项目共用）
     APC、ADUS（项目级，路径由 governance.config.json 声明）
+    CLAUDE.md 为退役兼容指针，不属于 L0 权威源
     约束所有其他层级，不可被覆盖
     不属于项目业务文档体系
 
@@ -336,7 +349,7 @@ L4  参考文档
 ### 2.2 文档头标准
 
 L0 中的 APC 和 ADUS，以及 L1/L2/L3/L4 文档，必须以以下格式的文档头开始。
-ADU.md、ADP.md、CLAUDE.md 为根级治理文档，不使用文档头，引用关系在文档内容中描述。
+ADU.md、ADP.md、AGENTS.md 为根级治理文档，不使用文档头，引用关系在文档内容中描述。
 
 ```
 ---
@@ -348,6 +361,7 @@ ADU.md、ADP.md、CLAUDE.md 为根级治理文档，不使用文档头，引用�
 直接承接：   [依赖本文的文档或实现模块]
 使用边界：   [本文不覆盖的内容]
 变更要求：   [修改本文时必须同步什么]
+治理成熟度： draft | baseline | controlled（APC 必填，其余文档可选）
 ---
 ```
 
@@ -355,10 +369,18 @@ ADU.md、ADP.md、CLAUDE.md 为根级治理文档，不使用文档头，引用�
 
 文档编号：
   格式：[模块]-[大类]-[类型]-[序号]
-  大类：M（模块）| S（系统）| X（跨模块）| C（核心）
-  类型：T（设计）| D（定义）| P（协议）| R（参考）
+  大类：M（模块）| S（系统）| X（跨模块）| C（核心）| I（接口）
+  类型：T（设计）| D（定义）| P（协议）| R（参考）| S（状态机）| V（验证）| L（计划）
   序号：两位零填充
-  示例：DE-M-T-01
+  示例：DE-M-T-01、CBT-I-P-01、ED-M-S-01、VAL-X-V-01、CORE-X-L-01
+  扩展机制：项目可经 APC 声明新增大类或类型字母（须写明含义与适用层级）；
+            字母在 APC 登记后即视为合法，ADU 不逐个收录项目级字母；
+            未被 APC 登记的字母视为不合规。
+
+治理成熟度（仅 APC 必填）：
+  取值：draft | baseline | controlled
+  语义：描述项目治理成熟程度，与文档状态 A/R/X 是两个独立维度，不得互相映射。
+        升级只能由人类推进，AI 可提议但不得自行升级。详见 AGENTS.md §11。
 
 ### 2.3 文件命名规范
 
@@ -414,7 +436,7 @@ APC 可以收紧 ADU 标准，但不能放宽 ADU 的通用死线。
   是否要求每个功能提供流程图或等价流程表
   是否强制特定功能使用状态机
   是否声明项目级 SSOT
-  是否要求代码规则真实性语义验证
+  是否将 §5.7 的语义验证从「changed_files 命中面比对」收紧为「全量候选集比对」
   阶段晋级是否必须人类确认
 
 APC 若启用上述约束，ADP 在运行时按 APC 执行阶段门禁；
@@ -524,7 +546,7 @@ domain_code 规则：
   废弃域保留 domain_code，不得复用
 
 不得人工编辑规则域注册表。
-序号三位零填充，从 000 开始。
+序号三位零填充，从 001 开始。
 规则 ID 一旦分配不可复用。
 废弃规则保留 ID，registry_status 标记为 superseded。
 
@@ -551,9 +573,13 @@ status: active
 任务创建时状态必须为 draft。
 ```
 
-注：registry_status 由 generate_adus.mjs 派生并写入 ADUS.md 规则注册表，
+注：字段名有两套，不得混用：
+  `status`          设计文档 RULE 块内的真源字段，取值 active | superseded
+  `registry_status` ADUS 规则注册表内的派生字段，取值 registered | superseded
+registry_status 由 generate_adus.mjs 依据 status 派生并写入 ADUS.md，
 不在 `<!-- RULE -->` 标注块中手写。规则生命周期（generated / registered /
-superseded）的权威值见 §3.3，由脚本管理。
+superseded）的权威定义见 §3.3，由脚本管理；§3.3 另定义派生的「规则前置期」，
+它不是 status 取值。
 
 `status` 为可选真源字段，合法值为 `active | superseded`，省略时按 `active`。
 `active` 经脚本登记为 `registry_status=registered`；`superseded` 经脚本登记为
@@ -760,7 +786,9 @@ status 语义：
 
 REQ_MAP 与 ADUS 协同：
   generate_adus 可从 `<!-- REQ_MAP -->` 标注块生成需求映射表。
-  audit 可检查 target_id 是否存在于已注册 RULE / CHAIN / CONSTRAINT。（enforcement: deferred — 当前引擎未实现该校验）
+  audit 检查 target_id 是否存在于已注册 RULE / CHAIN / CONSTRAINT
+  （引擎已实现：REQ_MAP_TARGET_UNKNOWN / REQ_MAP_TARGET_TYPE_MISMATCH /
+  REQ_MAP_TARGET_SUPERSEDED / REQ_MAP_REQUIREMENT_UNKNOWN）。
   候选映射不得被运行时代码 @GOV 引用。
 
 **STATE_MACHINE 标注块（可选状态机索引）：**
@@ -840,6 +868,15 @@ chain_id 规则：
   所有 mapped REQ_MAP、活动 STATE_MACHINE 与 @GOV 引用必须在同一治理变更中解除
   不得承担活动代码 owner 或测试覆盖义务，也不得在新活动映射中引用
 
+**规则前置期（derived，不是 `status` 取值）：**
+  规则已在设计文档登记（registry_status=registered），但其 `主链路` 全部指向
+  `status: planned` 的链路 —— 即设计已定、实现尚未开始
+  此阶段规则不承担代码 owner 与测试覆盖义务，
+  audit 不报 "active rules have a production code block"
+  （enforcement: pending — 当前引擎仍要求 active 规则已有生产代码块，
+   实现前须以 triage 或人工裁决处理，见 DEBT-GOV-002）
+  链路从 planned 转 active 时，规则的 owner 义务同时生效，须在同一治理变更中补 @GOV
+
 **规则创建流程：**
 1. 人类在设计文档中描述规则意图
 2. AI 生成 `<!-- RULE -->` 标注块，包含 rule_id、主链路、域
@@ -893,7 +930,7 @@ AI 根据人类描述的设计意图，自动生成规则标注块，输出以�
 
 ## 第四节：代码头规范（阶段二入口）
 
-> ADP 引用点：本节是 ADP GOVERNANCE_UPDATE_GATE 的格式依据。
+> ADP 引用点：本节的 @GOV 格式是 ADP §3.1 Scope 判断与 §5 验证中原样引用的格式依据。
 
 ### 4.1 目的与定位
 
@@ -935,9 +972,9 @@ AI 根据人类描述的设计意图，自动生成规则标注块，输出以�
 @GOV 不是合规声明。
 @GOV 不是动态状态记录。
 
-### 4.2 五个必填字段
+### 4.2 五个必填字段与一个可选字段
 
-字段必须按以下顺序出现，不能增减：
+五个必填字段必须齐全、且按以下顺序出现，不得缺失或调换顺序：
 
 ```
 codes
@@ -1096,7 +1133,9 @@ term_ref: TERM-[链路缩写]-[三位序号], TERM-[链路缩写]-[三位序号]
 并非所有导出符号都必须有 @GOV。强制层级如下：
 
 强制（缺失即 error）：
-  - 任一已实现 CHAIN 的入口块缺少 `@GOV chain=` 引用 → `CHAIN_ENTRY_UNANNOTATED`（见 §4.5）。
+  - 任一已实现 CHAIN 没有任何 `@GOV` 块以 `chain=` 引用它 → `CHAIN_ENTRY_UNANNOTATED`（见 §4.5）。
+    当前引擎实现为「覆盖式」检测：按链路判定是否被任一 @GOV 引用，
+    不区分入口函数粒度；入口函数粒度的更细检测为 deferred 项。
 
 应当标注（缺失为 warning，由 triage 裁决，不阻断交付）：
   - 承载业务规则或副作用的导出可执行块（GUARD / EFFECT / RB / API / IO / QUERY）。
@@ -1242,10 +1281,13 @@ boundary: key=value | key=value | key=value
 | 类型 | 必填 key |
 |------|---------|
 | 所有类型 | `in=`（输入描述）、`out=`（输出描述） |
-| EFFECT | `does_not=`（至少一条明确排除项） |
+| EFFECT | `does_not=`（至少一条明确排除项）、`effect=`（四种子类型之一：`memory` / `DB-[操作名]` / `IPC-[命令名]` / `WS-[事件]`） |
 | GUARD | `out=boolean（true 当 [精确条件]）` |
-| EFFECT/IPC | `effect=IPC-[命令名]` |
-| EFFECT/DB | `effect=DB-[操作名]` |
+| UTIL | `does_not=own_decision` |
+| API | `effect=IPC-[命令名]` |
+
+引擎校验现状：`in=` / `out=` 的存在性与抽象词由引擎检查；`does_not=`、`effect=`
+子类型与 UTIL 的 `own_decision` 目前尚未逐项校验（enforcement: pending，见 DEBT-GOV-003）。
 
 **条件必填 key：**
 ```
@@ -1280,7 +1322,9 @@ document_snapshot=
 consumer=
 
 error_flow=
-  可选值：propagates | caught_by=[位置] | silent_[原因]
+  可选值：propagates | caught_by=[位置]
+  说明：静默吞错不是合法取值（见 §5.5「静默 catch 是治理违规」）；
+        确需静默的场景必须先登记 triage 并在 [位置] 中写明捕获点。
 
 lifecycle_assumption=
 
@@ -1430,7 +1474,7 @@ DELEGATE_ABSTRACT 说明：
 
 ## 第五节：无规则块处理（Triage）
 
-> ADP 引用点：本节分类规则是 ADP VALIDATION_GATE 和 Stop Conditions SC-03/SC-04 的判断依据。
+> ADP 引用点：本节分类规则是 ADP §2 VALIDATING 状态与 Stop Conditions SC-03/SC-04 的判断依据。
 
 ### 5.1 核心原则
 
@@ -1639,7 +1683,9 @@ symbol:           [精确导出符号名]
 - `service`：I/O 边界、命令编排、错误恢复和副作用。
 - `component`：用户事件到可观察 UI 状态，不以像素级实现细节为默认断言。
 - `integration`：跨模块 CHAIN / CONSTRAINT 与前后端契约。
+- `governance`：治理脚本与注册表自身（测试选择器、生成器、审计器）。
 - `system`：关键需求路径、发布环境与完整产品结果；可自动部分优先自动化。
+  该层不在测试注册表 `layer_rules` 中登记，而由 `system_validation` 台账承接人工验证。
 
 测试文件内允许轻量注释，供脚本提取规则覆盖信息：
 ```typescript
@@ -1669,7 +1715,8 @@ symbol:           [精确导出符号名]
 
 **链路集成测试声明规范：**
 
-ADUS 链路注册表中每条链路必须有 `integration_test` 字段，不允许空值静默通过 audit。
+ADUS 链路注册表中每条**活动链路**必须有 `integration_test` 字段，不允许空值静默通过 audit。
+`status: planned` 或 `status: superseded` 的链路不纳入该检测（与 §4.5 的链路口径一致）。
 
 合法值：
   `[测试文件路径]::[测试名称]`   — 已有集成测试，路径可验证
@@ -1716,9 +1763,12 @@ audit 检测规则：
 **语义审计触发点：**
 
 Issue Trace 阶段：输出 `semantic_review_candidates` 候选列表，供后续消费。
-VALIDATING 阶段（ADP）：若本次 CODE_CHANGE 涉及有 `semantic_review_candidates` 标记的规则，必须执行 AI 语义比对，将发现写入 Task Runtime Report 的 `unresolved_items` 或 `stop_conditions`。
-  候选列表不得在 VALIDATING 阶段静默跳过。
-  无候选条目时可跳过此步骤。
+VALIDATING 阶段（ADP）：对本次 `changed_files` 命中的每个 @GOV 块，若其引用的规则出现在
+`semantic_review_candidates` 中，必须执行 AI 语义比对，将发现写入 Task Runtime Report
+的 `unresolved_items` 或 `stop_conditions`。
+  比对范围按 changed_files 裁剪，不要求全量比对候选集。
+  候选列表不得在 VALIDATING 阶段静默跳过；本次变更未命中任何候选块时可跳过此步骤。
+  若 APC 要求全量语义审计，按 APC 执行（APC 仅可收紧本节，不可放宽）。
 
 ### 5.8 新概念候选暴露（new_domain_concept_candidate）
 
@@ -1735,7 +1785,7 @@ VALIDATING 阶段（ADP）：若本次 CODE_CHANGE 涉及有 `semantic_review_ca
 
 ## 第六节：修改前溯源协议（Issue Trace）
 
-> ADP 引用点：本节内容（触发条件与十一项）是 ADP TRACE_GATE 的执行依据。
+> ADP 引用点：本节内容（触发条件与十一项）是 ADP §3.1 Scope Lock 与 §4 Stop Conditions 的执行依据。
 > ADP 定义执行时序，ADU 定义执行内容，两者不重写对方。
 
 ### 6.0 Issue Trace 前置条件
@@ -1767,7 +1817,10 @@ VALIDATING 阶段（ADP）：若本次 CODE_CHANGE 涉及有 `semantic_review_ca
 - 任何涉及 @GOV 块的重构
 - 任何向已有链路添加新块的功能开发
 - 任何影响已有 @GOV 声明的规则更新
-- 任何模块治理审计
+- 任何将产出代码、规则或标注变更的治理审计
+
+只读治理审计（不产生任何文件变更的检查、盘点、报告）不属于上述范围，按 ADP §3.2
+`GOVERNANCE_CHANGE` 隐式 Scope 执行。审计过程中若转为修复，从首次修改文件起补做 Issue Trace。
 
 **不需要 Issue Trace 的情况：**
 - 只添加新的 UTIL 块（rules: []）
@@ -1882,3 +1935,4 @@ Issue Trace 完成后，必须产出文件范围结论，作为 ADP Scope Lock �
 | 2026-08-01 | v1.22 | triage 语义修复：§5.2 明确 BLOCK_UNANNOTATED 为负空间发现而非正式分类；§5.3 收紧为已有 `@GOV rules: []` 的七类分类记录；新增 §5.3.1 标注延期清单，以文件 + symbol 精确豁免，禁止决策记录和文本包含匹配混入 triage |
 | 2026-08-26 | v1.23 | CHAIN 集成测试契约闭环：§3.2 模板补充必填单数字段 `integration_test`，明确统一测试可被多条真实覆盖链路复用；§5.6 移除 deferred enforcement 说明，与生成器及只读 audit 的实际检测能力对齐。 |
 | 2026-09-03 | v1.24 | 补全 RULE 退役真源：新增可选 `status: active \| superseded`，明确 R/X 文档所有权、ADUS 派生状态、活动引用阻断以及退役规则的 owner/测试豁免。 |
+| 2026-12-07 | v1.25 | GOV-RULES-ALIGN-01 规则层自检优化：① 立项为 AGENTS.md、CLAUDE.md 退役为兼容指针（前言/名词定义/§0.2/§2.1/§2.2）；② §0.2 接入前提补齐 REQ/REQ_MAP/STATE_MACHINE 标注块与 test_governance_path / product_capability_path；③ §2.2 文档编号新增大类 `I`、类型 `S/V/L` 与 APC 扩展机制，文档头新增可选 `治理成熟度` 字段；④ §4.2 改为"五个必填 + 一个可选"；⑤ §4.3 CHAIN_ENTRY_UNANNOTATED 改述为覆盖式检测；⑥ §4.6 删除 `error_flow=silent_*`、补全 EFFECT 四子类型/UTIL 必填 key；⑦ §5.6 补 `governance` 层级与 `system_validation` 关系、integration_test 对 planned/superseded 豁免；⑧ §5.7 语义审计按 changed_files 裁剪并与 §2.6 口径统一；⑨ §6.1 只读治理审计不再强制 Issue Trace；⑩ §3.1 规则序号起点改 001；⑪ §3.2 澄清 status / registry_status 双字段并移除 REQ_MAP 过时 deferred 标注；⑫ §3.3 新增 RULE planned 前置期豁免（enforcement: pending）；⑬ 去除三处引用 ADP 已删除 Gate 的悬空引用。 |

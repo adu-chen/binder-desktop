@@ -1,11 +1,11 @@
 ---
-文档编号：CORE-GOV-01
+文档编号：CORE-C-R-01
 文档状态：A
 负责模块：CORE
 文档职责：ADU 派生检索索引
-上游约束：CORE-GOV-00
-直接承接：ADU / ADP / CLAUDE 的规则、链路、代码块检索
-使用边界：不定义治理规则，不定义开发过程，不替代 adu.md、ADP.md 或 CLAUDE.md
+上游约束：ADU.md、ADP.md、AGENTS.md
+直接承接：ADU / ADP / AGENTS 的规则、链路、代码块检索
+使用边界：不定义治理规则，不定义开发过程，不替代 ADU.md、ADP.md 或 AGENTS.md
 变更要求：运行 npm run governance:generate 刷新自动生成区
 ---
 
@@ -16,10 +16,10 @@
 运行 `npm run governance:generate` 刷新。
 
 边界：
-- adu.md 是静态治理规则源。
+- ADU.md 是静态治理规则源。
 - ADP.md 是开发过程运行时协议。
-- CLAUDE.md 是 AI 会话入口与执行路由协议。
-- adus.md 只提供派生检索索引，不定义规则、不定义过程、不承载人类裁决。
+- AGENTS.md 是 AI 会话入口与执行路由协议（CLAUDE.md 为退役兼容指针）。
+- ADUS.md 只提供派生检索索引，不定义规则、不定义过程、不承载人类裁决。
 
 自动生成边界：
 - `## 【自动生成区】` 之前仅保留元信息头部，包括文档头、边界说明和变更记录。
@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-07T18:43:21.823Z -->
+<!-- 最后生成时间：2026-12-07T18:11:36.313Z -->
 
 ### 模块编码表
 
@@ -4745,19 +4745,19 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 53；Rust 内联测试文件 154；Rust 集成测试文件 2；测试用例约 2158。
+动态发现：前端测试文件 53；Rust 内联测试文件 154；Rust 集成测试文件 2；测试用例约 2156。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
 | CORE | high | 11 | 361 | component:2, governance:2, service:2, unit:5 | 2/2 → 2 |
 | SYS | critical | 61 | 1129 | component:6, integration:2, service:6, state:1, unit:46 | 3/3 → 3 |
 | WS | critical | 28 | 523 | component:1, integration:1, service:4, unit:22 | 2/2 → 2 |
-| ED | critical | 51 | 1080 | component:6, service:10, state:1, unit:34 | 30/30 → 30 |
+| ED | critical | 51 | 1078 | component:6, service:10, state:1, unit:34 | 30/30 → 30 |
 | DE | critical | 26 | 583 | component:3, integration:1, service:3, unit:19 | 2/2 → 2 |
 | AG | critical | 94 | 1075 | component:3, governance:1, integration:2, service:4, state:1, unit:83 | 4/4 → 4 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
 | DOC | critical | 40 | 569 | component:2, service:2, unit:36 | 1/1 → 1 |
-| PRV | high | 13 | 269 | component:3, service:2, unit:8 | 3/3 → 3 |
+| PRV | high | 12 | 257 | component:2, service:2, unit:8 | 3/3 → 3 |
 | REF | high | 12 | 286 | component:1, service:2, unit:9 | 1/1 → 1 |
 | AST | high | 4 | 12 | unit:4 | 0/0 → 0 |
 | KB | high | 4 | 21 | unit:4 | 0/0 → 0 |

@@ -18,10 +18,11 @@ ADP 不定义：
 - RULE / CHAIN / MODULE / CONSTRAINT / @GOV / triage 的静态规则（见 ADU.md）
 - 需求、设计、计划文档的项目级完整性标准（见 APC）
 - Issue Trace 十一项内容和触发判断（见 ADU.md §6）
-- AI 会话启动和文档读取入口（见 CLAUDE.md）
+- AI 会话启动和文档读取入口（见 AGENTS.md）
 - ADUS.md 自动生成区内容
 
-CLAUDE.md 负责调用 ADP。ADU 是 ADP 的静态规则上游。
+AGENTS.md 负责调用 ADP。ADU 是 ADP 的静态规则上游。
+（CLAUDE.md 已于 2026-12-07 退役为兼容指针，不再是会话入口。）
 
 ---
 
@@ -162,7 +163,7 @@ Phase Gate Check 失败时，进入 `BLOCKED`。
      运行 `npm run governance:generate` 刷新 ADUS 后再继续；未注册即 `SC-02`（TERM_UNREGISTERED）。
    → 非阻断档（仅在文字/命名中提及，代码不写 term_ref 引用）：
      不阻断本次任务，将"建议注册的候选术语"写入 Task Runtime Report 的 `unresolved_items`，
-     与 CLAUDE.md §12 新概念软提示一致。
+     与 AGENTS.md §12 新概念软提示一致。
 3. 若已注册 → 后续生成代码时使用正式 en 名称，不使用 forbidden 列表中的别名
 4. 新增 exported type / interface / class / enum 时，检查名称是否在 ADUS 术语注册表中
    → 不在注册表中 → 判断是否需要注册 TERM，或确认是技术实现词汇不需注册
@@ -230,11 +231,25 @@ exit 1）并列出文件。空闲态只告警。该门禁用于阻断「多包�
 `scripts/scope_lock_guard.mjs` 作为 PreToolUse 钩子（`Edit|Write|MultiEdit`），经
 `scripts/scope_registry.mjs` 解析指针与 Scope 文件：
 
-- 指针缺失或无法解析 → 放行（fail-open，避免钩子故障锁死会话）。
+- 指针缺失或无法解析 → 放行（fail-open，避免钩子故障锁死会话），但必须由
+  `governance:audit` 按下方「fail-open 补偿口径」取证，不得视为已获治理放行。
 - 空闲态（`active_scope_id: null`）→ 放行；已登记并行 Scope 的 `forbidden_files` 仍阻断。
 - `confirmation` 非 `YES` → 阻断所有文件编辑。
 - 目标文件不在允许集合或命中任一 `forbidden_files` → 阻断（SC-01）。
 - `.governance/active_scope.json` 与 `scopes/` 目录自身始终可写，便于建立/归档 Scope。
+
+**fail-open 补偿口径：**
+
+钩子放行不等于治理放行。`governance:audit` 必须对以下退化状态取证：
+
+- 指针文件缺失或不可解析，而 `.governance/scopes/` 仍存在 `status: IN_PROGRESS` 的 Scope
+  → 报 `SCOPE_GUARD_DEGRADED` warning，并列出未归属改动，供人类确认是否为故障态。
+- 指针为 `null`（空闲态）而 `scopes/` 存在 `IN_PROGRESS` 的 Scope 文件
+  → 视为指针与注册表不一致，按 fail-closed 处理（error），要求先修复指针或归档 Scope。
+
+当前引擎状态：`SCOPE_GUARD_DEGRADED` 与「空闲态指针不一致 fail-closed」尚未实现
+（enforcement: pending，由 DEBT-GOV-004 承接）。实现前，指针缺失仅表现为
+`SCOPE_REGISTRY_INVALID` 或 `WORKTREE_CHANGE_UNSCOPED`，不得据此声称无风险。
 
 `CODE_CHANGE` 建立 Scope Lock 时应写入 `scopes/<SCOPE-ID>.json` 并更新指针；
 `confirmation` 字段同样只能由人类改为 `YES`。
@@ -408,7 +423,6 @@ unresolved_items:
 
 | 方向 | 内容 |
 |------|------|
-| CLAUDE.md -> ADP.md | CLAUDE 读取 ADP，并在开发任务开始前进入 INTAKE |
 | AGENTS.md -> ADP.md | AGENTS 读取 ADP，并在开发任务开始前进入 INTAKE |
 | ADP.md -> ADU.md | ADP 引用 ADU 的静态规则、Issue Trace 内容、@GOV、triage、日志和测试覆盖判断 |
 | ADP.md -> ADUS.md | ADP 使用 ADUS.md 查询规则、链路、模块、代码块和动态测试能力索引 |
@@ -429,5 +443,6 @@ unresolved_items:
 | 2026-05-22 | v0.6 | 新增 governance_phase、Phase Gate Check、SC-06/SC-07、阶段化补充验证、越级请求处理和 Task Runtime Report 最小阶段门禁字段 |
 | 2026-06-09 | v0.7 | 自审计修正：§3.1 TERM 前置门禁拆分硬阻断档（代码实际写 term_ref 引用）与非阻断档（仅提及，记入 unresolved_items）；§4 SC-02 触发口径收窄为 term_ref 实际引用未注册 TERM，与 CLAUDE.md §8 软提示对齐 |
 | 2026-06-09 | v0.8 | 结构性减负：§1 新增 CODE_CHANGE_MINOR 任务类型；新增 §1.2 变更比例原则（六条客观判据 + 轻量流程 + 会话内快速通道）；§3.1 补充 MINOR 轻量 Scope 声明；§5 验证表新增 CODE_CHANGE_MINOR 行；新增 §6.1 紧凑版 Runtime Report |
-| 2026-08-01 | v0.9 | TEST-GOVERNANCE-01：VALIDATING 接入动态变更影响选择器；Runtime Report 新增 test_impact；明确 TEST_ONLY 直选、可执行变更失败关闭及测试/验证证据分离 |
 | 2026-06-09 | v0.9 | 编辑时刻强制：§3.1 新增 PreToolUse 钩子说明与 `.governance/active_scope.json`（Scope Lock 机器可读镜像）schema，对应 scripts/scope_lock_guard.mjs 与 .claude/settings.json 钩子配置 |
+| 2026-08-01 | v0.10 | TEST-GOVERNANCE-01：VALIDATING 接入动态变更影响选择器；Runtime Report 新增 test_impact；明确 TEST_ONLY 直选、可执行变更失败关闭及测试/验证证据分离 |
+| 2026-12-07 | v0.11 | GOV-RULES-ALIGN-01：CLAUDE.md 退役，§0/§3.1/§7 会话入口统一为 AGENTS.md；§3.1 fail-open 补充补偿口径（`SCOPE_GUARD_DEGRADED`、空闲态指针不一致 fail-closed，enforcement: pending 见 DEBT-GOV-004）；修正 v0.9 版本号重复（原 2026-08-01 条目改 v0.10） |
