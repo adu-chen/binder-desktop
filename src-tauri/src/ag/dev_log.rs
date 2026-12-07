@@ -16,10 +16,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{BufWriter, Write},
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Mutex, OnceLock,
-    },
+    sync::{Mutex, OnceLock},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -381,6 +378,7 @@ pub struct DevLogSnapshot {
 }
 
 struct SinkState {
+    next_seq: u64,
     run_dir: PathBuf,
     trace_path: PathBuf,
     model_io_path: PathBuf,
@@ -394,7 +392,6 @@ struct SinkState {
 }
 
 struct DevLogSink {
-    seq: AtomicU64,
     mode: TerminalLogMode,
     state: Mutex<SinkState>,
 }
@@ -547,9 +544,9 @@ impl DevLogSink {
         let trace_writer = open_append_file(&trace_path).ok();
         let model_io_writer = None;
         Self {
-            seq: AtomicU64::new(1),
             mode,
             state: Mutex::new(SinkState {
+                next_seq: 1,
                 run_dir,
                 trace_path,
                 model_io_path,
@@ -588,7 +585,6 @@ impl DevLogSink {
         meta: Option<serde_json::Value>,
         extras: EmitExtras,
     ) -> DevLogEnvelope {
-        let seq = self.seq.fetch_add(1, Ordering::Relaxed);
         let (eval_run_id, eval_case_id) = eval_run_context();
         let sanitized_meta = meta.as_ref().map(sanitize_meta_value);
         let sanitized_summary = sanitize_string_value(summary);
@@ -597,9 +593,9 @@ impl DevLogSink {
             "WARN" => Some("warn".to_string()),
             _ => Some("ok".to_string()),
         });
-        let envelope = DevLogEnvelope {
+        let mut envelope = DevLogEnvelope {
             schema_version: DEV_LOG_SCHEMA_VERSION,
-            seq,
+            seq: 0,
             ts_ms: now_ms(),
             fe_ts_ms: extras.fe_ts_ms,
             source: source.to_string(),
@@ -624,7 +620,12 @@ impl DevLogSink {
         };
 
         // 零副作用降级：任何文件 I/O 或锁异常全部吞入降级，绝不中断业务回合（BR-AG-OBS-003）。
+        // OBS F2：seq 分配与文件落盘同在 Mutex<SinkState> 持锁区间内，保证 trace.jsonl 行序与 seq 严格单调一致。
         if let Ok(mut guard) = self.state.lock() {
+            let seq = guard.next_seq;
+            guard.next_seq = guard.next_seq.saturating_add(1);
+            envelope.seq = seq;
+            envelope.ts_ms = now_ms();
             if let Ok(line) = serde_json::to_string(&envelope) {
                 let incoming = (line.len() + 1) as u64;
                 let trace_path = guard.trace_path.clone();
@@ -1242,5 +1243,69 @@ mod tests {
             "/Applications/Binder.app/Contents/MacOS/Binder"
         )));
         assert!(should_skip_latest_symlink(None));
+    }
+
+    // covers: BR-AG-OBS-002, BR-AG-OBS-003
+    #[test]
+    fn concurrent_emits_keep_trace_jsonl_and_ring_seq_strictly_monotonic() {
+        use std::sync::Arc;
+        let temp_dir =
+            std::env::temp_dir().join(format!("binder-dev-log-conc-{}", uuid::Uuid::new_v4()));
+        let sink = Arc::new(DevLogSink::new_with_limits(
+            &temp_dir,
+            TerminalLogMode::Off,
+            MAX_LOG_FILE_BYTES,
+            1_000,
+        ));
+        let threads = 8usize;
+        let per_thread = 40usize;
+        let handles: Vec<_> = (0..threads)
+            .map(|t| {
+                let s = Arc::clone(&sink);
+                std::thread::spawn(move || {
+                    for i in 0..per_thread {
+                        s.emit_envelope(
+                            "BE",
+                            "AG_TOOL",
+                            "INFO",
+                            Some("turn-conc"),
+                            Some("sess-conc"),
+                            Some(i),
+                            "tool.lifecycle",
+                            &format!("thread={t} iter={i}"),
+                            None,
+                            None,
+                            EmitExtras::default(),
+                        );
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        let expected_total = (threads * per_thread) as u64;
+        let snap = sink.snapshot();
+        assert_eq!(snap.entries.len() as u64, expected_total);
+        for (idx, entry) in snap.entries.iter().enumerate() {
+            assert_eq!(entry.seq, (idx as u64) + 1, "ring seq 必须严格单调递增");
+        }
+        let content = fs::read_to_string(&snap.trace_path).unwrap();
+        let file_seqs: Vec<u64> = content
+            .lines()
+            .map(|line| {
+                let v: serde_json::Value = serde_json::from_str(line).unwrap();
+                v["seq"].as_u64().unwrap()
+            })
+            .collect();
+        assert_eq!(file_seqs.len() as u64, expected_total);
+        for (idx, seq) in file_seqs.iter().enumerate() {
+            assert_eq!(
+                *seq,
+                (idx as u64) + 1,
+                "trace.jsonl 行序与 seq 必须严格单调一致（0 乱序、0 缺口）"
+            );
+        }
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 }

@@ -3,7 +3,7 @@ id: "sop/editorial-docx"
 title: "DOCX 出版级审美与排版工艺"
 dimension: "sop"
 summary: "DOCX 商业汇报/方案精排、Design Tokens 与高级版式"
-max_tokens: 1250
+max_tokens: 1300
 recommended_tools: ["docx_op_catalog", "docx_inspect", "docx_edit"]
 ---
 ## DOCX 出版级排版与 Design Tokens 规范
@@ -31,7 +31,7 @@ recommended_tools: ["docx_op_catalog", "docx_inspect", "docx_edit"]
 
 4. **建档方式、分批节奏、复检与终态事实红线**：
    - **空建直排**：新建空白文档（`.txt/.md/.html/.docx`）或复杂排版 `.docx` 报告时，直接调 `plan_workspace_operation(createEmpty: true)` 确认建档，确认后直调 `docx_edit` 一次性写入封面/Callout/表格/页眉页脚，不再先编假 HTML 骨架再删除；短 `.md/.txt/.html` 一步成稿继续用 `initialContent`。
-   - **分 2 批构建与计划收口**：第 1 批写封面 + 核心表 + Callout（≤ 6–8 ops），第 2 批补其余章节 + 表头 `table.set_cell` 底纹 + 行动计划 + 页眉页脚（≤ 6–8 ops）；阶段完成并发调 `update_plan`（与 `docx_edit` 同批置于其前）；若末步为“版式体检与交付”，在 `ui_audit_layout` 通过后置 `done`（可与末次工具并发或收口更新），避免停在 `3/4` 且勿空转。
+   - **分 2 批构建与计划收口**：第 1 批写封面 + 核心表 + Callout（≤ 6–8 ops），第 2 批补其余章节 + 表头 `table.set_cell` 底纹 + 行动计划 + 页眉页脚（≤ 6–8 ops）；阶段完成并发调 `update_plan`（与业务工具同批，**勿单轮空跑 `update_plan`**）；若末步为“版式体检与交付”，在 `ui_audit_layout` 通过后置 `done`（可与末次工具并发或收口更新），避免停在 `3/4` 且勿空转。
    - **严禁用空回车凑行距/分页**；标题配 `keepNext`、表格行配 `cantSplit`。
-   - **自检闭环**：按 **`docx_edit` → `ui_audit_layout` → 按需 `ui_capture_visual`** 执行；纯文本模型以 `ui_audit_layout` 为唯一依据，勿调截图。
+   - **自检闭环**：按 **`docx_edit` → `ui_audit_layout` → 按需 `ui_capture_visual`** 执行；**增量编辑插入图表/表格或修改封面版式后，同样在受控预览态直接调用 `ui_audit_layout` 完成自检，严禁回复“你确认后我再跑版式体检”**；纯文本模型以 `ui_audit_layout` 为唯一依据，勿调截图。
    - **回执与终态事实红线**：若 `hostDiagnostics[]` 非空、`highlights[].afterText` 缺失，或自检后又执行新 `docx_edit`（`visual_self_check_invalidated`），须修正并重跑 `ui_audit_layout`；**严禁把规范中的目标色号/字阶/表头样式当成已落实结果写入终态汇报**——终态凡提及具体色号、字号、表头底纹，必须与本回合实际执行成功的 `docx_edit` 算子及 `ui_audit_layout.computedStylesSample[]` 真实渲染值一致，未实际施加的样式必须如实省略或先补写后再复检；终态面向业务读者，**禁漏 `b_x_*`/`b_tbl_*` 等内部 ID**，禁编造或矛盾的能力声明，页码与 `pageCount` 逐字对齐回执。

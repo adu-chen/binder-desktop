@@ -1887,14 +1887,21 @@ pub(super) fn exec_docx_op_catalog_with_dedup(
         .to_string());
     }
     *call_count += 1;
+    let count = *call_count;
     match ag::docx_ude_tools::exec_docx_op_catalog(params) {
-        Ok(raw) if *call_count >= 3 => {
+        Ok(raw) if count >= 3 => {
             if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(&raw) {
                 if let Some(obj) = parsed.as_object_mut() {
-                    obj.insert(
-                        "catalogBudgetHint".to_string(),
-                        serde_json::json!("本回合已累计查询 3 次 docx_op_catalog，请基于已获取规格直接执行 docx_edit，避免继续查询目录。"),
-                    );
+                    let hint = if count >= 5 {
+                        format!(
+                            "本回合已累计查询 {count} 次 docx_op_catalog（已超单回合建议上限），请立即停止查目录并基于已获取规格直接执行 docx_edit（勿反复 dryRun）。"
+                        )
+                    } else {
+                        format!(
+                            "本回合已累计查询 {count} 次 docx_op_catalog，请基于已获取规格直接执行 docx_edit，避免继续查询目录。"
+                        )
+                    };
+                    obj.insert("catalogBudgetHint".to_string(), serde_json::json!(hint));
                 }
                 Ok(parsed.to_string())
             } else {
@@ -2125,13 +2132,41 @@ mod created_target_auth_tests {
         )
         .unwrap();
         let third: serde_json::Value = serde_json::from_str(&third_raw).unwrap();
-        assert!(third.get("catalogBudgetHint").is_some());
+        let hint_3 = third["catalogBudgetHint"]
+            .as_str()
+            .expect("3rd call should carry budget hint");
+        assert!(hint_3.contains("3 次"), "第 3 次应如实提示 3 次: {hint_3}");
         assert_eq!(count, 3);
         assert_eq!(queried.len(), 3);
 
+        // 第 4 / 5 次查询必须打印真实累计次数，且 >= 5 次给出更紧凑的收敛提示
+        let fourth_raw = super::exec_docx_op_catalog_with_dedup(
+            &serde_json::json!({ "domains": ["span"] }),
+            &mut queried,
+            &mut count,
+        )
+        .unwrap();
+        let fourth: serde_json::Value = serde_json::from_str(&fourth_raw).unwrap();
+        let hint_4 = fourth["catalogBudgetHint"].as_str().unwrap();
+        assert!(hint_4.contains("4 次"), "第 4 次应如实提示 4 次: {hint_4}");
+        assert!(!hint_4.contains("3 次"));
+
+        let fifth_raw = super::exec_docx_op_catalog_with_dedup(
+            &serde_json::json!({ "domains": ["section"] }),
+            &mut queried,
+            &mut count,
+        )
+        .unwrap();
+        let fifth: serde_json::Value = serde_json::from_str(&fifth_raw).unwrap();
+        let hint_5 = fifth["catalogBudgetHint"].as_str().unwrap();
+        assert!(hint_5.contains("5 次"), "第 5 次应如实提示 5 次: {hint_5}");
+        assert!(hint_5.contains("立即停止"), "第 5 次应给出更紧凑收敛提示: {hint_5}");
+        assert_eq!(count, 5);
+        assert_eq!(queried.len(), 5);
+
         // 模拟 L2 压缩生效后重置去重缓存与查询计数
         let cleared = super::reset_docx_catalog_dedup_cache(&mut queried, &mut count);
-        assert_eq!(cleared, 3);
+        assert_eq!(cleared, 5);
         assert!(queried.is_empty());
         assert_eq!(count, 0);
 

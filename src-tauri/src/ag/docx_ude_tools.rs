@@ -171,14 +171,38 @@ fn current_catalog_manifest() -> Value {
     })
 }
 
-fn domain_matches_query(domain_key: &str, entry: &Value, q_lower: &str) -> bool {
-    if domain_key.to_lowercase().contains(q_lower) {
+fn is_chart_domain_alias(domain: &str) -> bool {
+    domain.eq_ignore_ascii_case("chart") || domain.eq_ignore_ascii_case("columnchart")
+}
+
+fn is_column_chart_query(q_lower: &str) -> bool {
+    const CHART_ALIASES: &[&str] = &[
+        "columnchart",
+        "chart",
+        "柱状图",
+        "折线图",
+        "饼图",
+        "图表",
+    ];
+    CHART_ALIASES.iter().any(|alias| q_lower.contains(alias))
+}
+
+fn query_tokens(q_lower: &str) -> Vec<&str> {
+    q_lower
+        .split_whitespace()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn domain_matches_single_token(domain_key: &str, entry: &Value, token: &str) -> bool {
+    if domain_key.to_lowercase().contains(token) {
         return true;
     }
     if entry
         .get("summary")
         .and_then(Value::as_str)
-        .is_some_and(|s| s.to_lowercase().contains(q_lower))
+        .is_some_and(|s| s.to_lowercase().contains(token))
     {
         return true;
     }
@@ -187,7 +211,7 @@ fn domain_matches_query(domain_key: &str, entry: &Value, q_lower: &str) -> bool 
             if arr
                 .iter()
                 .filter_map(Value::as_str)
-                .any(|kw| kw.to_lowercase().contains(q_lower) || q_lower.contains(&kw.to_lowercase()))
+                .any(|kw| kw.to_lowercase().contains(token) || token.contains(&kw.to_lowercase()))
             {
                 return true;
             }
@@ -197,12 +221,23 @@ fn domain_matches_query(domain_key: &str, entry: &Value, q_lower: &str) -> bool 
         for op_entry in ops {
             let op_name = op_entry.get("op").and_then(Value::as_str).unwrap_or("");
             let note = op_entry.get("note").and_then(Value::as_str).unwrap_or("");
-            if op_name.to_lowercase().contains(q_lower) || note.to_lowercase().contains(q_lower) {
+            if op_name.to_lowercase().contains(token) || note.to_lowercase().contains(token) {
                 return true;
             }
         }
     }
     false
+}
+
+fn domain_matches_query(domain_key: &str, entry: &Value, q_lower: &str) -> bool {
+    if domain_matches_single_token(domain_key, entry, q_lower) {
+        return true;
+    }
+    let tokens = query_tokens(q_lower);
+    tokens.len() > 1
+        && tokens
+            .iter()
+            .any(|tok| domain_matches_single_token(domain_key, entry, tok))
 }
 
 /// M5-A3 · 对 `docx_op_catalog` 命中 `query` 的域结果做精准裁剪，
@@ -211,7 +246,10 @@ fn compact_catalog_domain_for_query(domain_key: &str, entry: &Value, q_lower: &s
     let Some(obj) = entry.as_object() else {
         return entry.clone();
     };
-    let domain_direct = domain_key.to_lowercase().contains(q_lower);
+    let tokens = query_tokens(q_lower);
+    let chart_query = domain_key == "block" && is_column_chart_query(q_lower);
+    let domain_direct = domain_key.to_lowercase().contains(q_lower)
+        || tokens.iter().any(|tok| domain_key.to_lowercase().contains(tok));
     let mut out = serde_json::Map::new();
     if let Some(summary) = obj.get("summary") {
         out.insert("summary".to_string(), summary.clone());
@@ -228,7 +266,14 @@ fn compact_catalog_domain_for_query(domain_key: &str, entry: &Value, q_lower: &s
             .filter(|op_entry| {
                 let op_name = op_entry.get("op").and_then(Value::as_str).unwrap_or("");
                 let note = op_entry.get("note").and_then(Value::as_str).unwrap_or("");
-                op_name.to_lowercase().contains(q_lower) || note.to_lowercase().contains(q_lower)
+                let op_lower = op_name.to_lowercase();
+                let note_lower = note.to_lowercase();
+                (chart_query && op_name == "block.insert")
+                    || op_lower.contains(q_lower)
+                    || note_lower.contains(q_lower)
+                    || tokens
+                        .iter()
+                        .any(|tok| op_lower.contains(tok) || note_lower.contains(tok))
             })
             .cloned()
             .collect();
@@ -238,14 +283,20 @@ fn compact_catalog_domain_for_query(domain_key: &str, entry: &Value, q_lower: &s
             out.insert("ops".to_string(), Value::Array(ops.clone()));
         }
     }
-    for ex_key in ["specExamples", "visualExamples"] {
+    for ex_key in ["specExamples", "visualExamples", "specNotes"] {
         if let Some(ex_map) = obj.get(ex_key).and_then(Value::as_object) {
             let filtered: serde_json::Map<String, Value> = ex_map
                 .iter()
                 .filter(|(k, v)| {
+                    let k_lower = k.to_lowercase();
+                    let v_lower = v.to_string().to_lowercase();
                     domain_direct
-                        || k.to_lowercase().contains(q_lower)
-                        || v.to_string().to_lowercase().contains(q_lower)
+                        || (chart_query && k_lower == "columnchart")
+                        || k_lower.contains(q_lower)
+                        || v_lower.contains(q_lower)
+                        || tokens
+                            .iter()
+                            .any(|tok| k_lower.contains(tok) || v_lower.contains(tok))
                 })
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect();
@@ -264,12 +315,13 @@ fn compact_catalog_domain_for_query(domain_key: &str, entry: &Value, q_lower: &s
 }
 
 /// M5-A3 · 计算 `docx_op_catalog` 参数的规范去重键（供同回合防止重复盲查膨胀上下文）。
+/// B-2：同步对 `chart` / `columnchart` 别名做归一，避免与 `block` 域或带 `query` 查询重复计费/漏命中。
 pub fn canonical_docx_catalog_query_key(args: &Value) -> String {
-    let mut domains: Vec<String> = Vec::new();
+    let mut raw_domains: Vec<String> = Vec::new();
     if let Some(arr) = args.get("domains").and_then(Value::as_array) {
         for item in arr {
             if let Some(s) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
-                domains.push(s.to_ascii_lowercase());
+                raw_domains.push(s.to_ascii_lowercase());
             }
         }
     }
@@ -279,16 +331,39 @@ pub fn canonical_docx_catalog_query_key(args: &Value) -> String {
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        domains.push(d.to_ascii_lowercase());
+        raw_domains.push(d.to_ascii_lowercase());
     }
-    domains.sort();
-    domains.dedup();
-    let query = args
+    let mut query = args
         .get("query")
         .and_then(Value::as_str)
         .map(str::trim)
         .unwrap_or("")
         .to_lowercase();
+
+    let has_block = raw_domains.iter().any(|d| d == "block");
+    let mut domains: Vec<String> = raw_domains
+        .into_iter()
+        .map(|d| {
+            if is_chart_domain_alias(&d) {
+                if !query.is_empty() || has_block {
+                    "block".to_string()
+                } else {
+                    "chart".to_string()
+                }
+            } else {
+                d
+            }
+        })
+        .collect();
+    domains.sort();
+    domains.dedup();
+
+    // 纯 chart/columnchart 别名查询（无其他域、无显式 query）与 domain="block"+query="columnchart" 等价
+    if query.is_empty() && domains.len() == 1 && domains[0] == "chart" {
+        domains[0] = "block".to_string();
+        query = "columnchart".to_string();
+    }
+
     if domains.is_empty() && query.is_empty() {
         "domain=all".to_string()
     } else {
@@ -346,18 +421,35 @@ pub fn exec_docx_op_catalog(args: &Value) -> Result<String, IpcError> {
 
     let payload = if let Some(q) = query {
         let q_lower = q.to_lowercase();
+        let chart_alias_requested = explicit_domain.is_some_and(is_chart_domain_alias)
+            || batch_domains.iter().any(|d| is_chart_domain_alias(d));
         let mut matches = serde_json::Map::new();
         for (k, v) in catalog {
-            if !batch_domains.is_empty() && !batch_domains.iter().any(|d| d == "all" || d == k) {
+            if !batch_domains.is_empty()
+                && !batch_domains
+                    .iter()
+                    .any(|d| d == "all" || d == k || (k == "block" && is_chart_domain_alias(d)))
+            {
                 continue;
             }
             if let Some(dom) = explicit_domain {
-                if dom != "all" && dom != k {
+                if dom != "all" && dom != k && !(k == "block" && is_chart_domain_alias(dom)) {
                     continue;
                 }
             }
-            if domain_matches_query(k, v, &q_lower) {
-                matches.insert(k.clone(), compact_catalog_domain_for_query(k, v, &q_lower));
+            let effective_q = if k == "block"
+                && chart_alias_requested
+                && !is_column_chart_query(&q_lower)
+            {
+                format!("columnchart {q_lower}")
+            } else {
+                q_lower.clone()
+            };
+            if domain_matches_query(k, v, &effective_q) {
+                matches.insert(
+                    k.clone(),
+                    compact_catalog_domain_for_query(k, v, &effective_q),
+                );
             }
         }
         let all_summaries: serde_json::Map<String, Value> = catalog
@@ -380,6 +472,17 @@ pub fn exec_docx_op_catalog(args: &Value) -> Result<String, IpcError> {
             }
             if let Some(entry) = catalog.get(dom) {
                 resolved.insert(dom.clone(), entry.clone());
+            } else if is_chart_domain_alias(dom) {
+                if let Some(block_entry) = catalog.get("block") {
+                    if !resolved.contains_key("block") {
+                        resolved.insert(
+                            "block".to_string(),
+                            compact_catalog_domain_for_query("block", block_entry, "columnchart"),
+                        );
+                    }
+                } else {
+                    unknown.push(dom.clone());
+                }
             } else {
                 unknown.push(dom.clone());
             }
@@ -433,6 +536,23 @@ pub fn exec_docx_op_catalog(args: &Value) -> Result<String, IpcError> {
                 "domain": domain,
                 "catalog": entry
             })
+        } else if is_chart_domain_alias(domain) {
+            if let Some(block_entry) = catalog.get("block") {
+                json!({
+                    "version": version,
+                    "domain": "block",
+                    "requestedAlias": domain,
+                    "catalog": compact_catalog_domain_for_query("block", block_entry, "columnchart")
+                })
+            } else {
+                let available: Vec<&str> = catalog.keys().map(String::as_str).collect();
+                return Err(IpcError::new(
+                    "AG_UDE_CATALOG_DOMAIN_UNKNOWN",
+                    &format!("未知 UDE 算子域 \"{domain}\"，可选域: {}", available.join(", ")),
+                    false,
+                    false,
+                ));
+            }
         } else {
             let available: Vec<&str> = catalog.keys().map(String::as_str).collect();
             return Err(IpcError::new(
@@ -1239,5 +1359,110 @@ mod tests {
         assert!(sum.contains("样式排版 ×2"));
         assert!(sum.contains("页眉页脚 ×1"));
         assert!(sum.contains("页面版式 ×1"));
+    }
+
+    // covers: BR-AG-DATA-018
+    #[test]
+    fn docx_op_catalog_column_chart_query_and_block_domain_return_series_color_spec_directly() {
+        // 1. query="columnChart" 直接命中 columnChart specExample + specNotes
+        let by_name: Value =
+            serde_json::from_str(&exec_docx_op_catalog(&json!({ "query": "columnChart" })).unwrap())
+                .unwrap();
+        let ex1 = &by_name["matches"]["block"]["specExamples"]["columnChart"];
+        assert_eq!(ex1["nodeType"], "columnChart");
+        let s0 = &ex1["series"][0];
+        assert!(s0["name"].is_string());
+        assert!(s0["values"].is_array());
+        assert!(s0["color"].is_string());
+        let note1 = by_name["matches"]["block"]["specNotes"]["columnChart"]
+            .as_str()
+            .expect("columnChart specNote must explain series[] color placement");
+        assert!(note1.contains("series[]"));
+        assert!(note1.contains("顶层"));
+
+        // 2. 中文 query="柱状图" 也必须保留 specExamples.columnChart 与 block.insert
+        let by_zh: Value =
+            serde_json::from_str(&exec_docx_op_catalog(&json!({ "query": "柱状图" })).unwrap())
+                .unwrap();
+        assert_eq!(
+            by_zh["matches"]["block"]["specExamples"]["columnChart"]["nodeType"],
+            "columnChart"
+        );
+        assert!(by_zh["matches"]["block"]["ops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|o| o["op"] == "block.insert"));
+
+        // 3. domains=["block"] 与别名 domains=["chart"] 均可直接命中 series.color 规范
+        let by_block: Value = serde_json::from_str(
+            &exec_docx_op_catalog(&json!({ "domains": ["block"] })).unwrap(),
+        )
+        .unwrap();
+        assert!(by_block["domains"]["block"]["specExamples"]["columnChart"]["series"][0]["color"]
+            .is_string());
+        assert!(by_block["domains"]["block"]["specNotes"]["columnChart"].is_string());
+
+        let by_alias: Value = serde_json::from_str(
+            &exec_docx_op_catalog(&json!({ "domains": ["chart"] })).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            by_alias["domains"]["block"]["specExamples"]["columnChart"]["nodeType"],
+            "columnChart"
+        );
+        assert!(by_alias["domains"]["block"]["specExamples"].get("coverPage").is_none());
+        assert!(by_alias["unknownDomains"].as_array().unwrap().is_empty());
+
+        // 4. B-2：domains=["block", "chart"] 不得用 chart 裁剪版静默覆写完整 block 域
+        let combined: Value = serde_json::from_str(
+            &exec_docx_op_catalog(&json!({ "domains": ["block", "chart"] })).unwrap(),
+        )
+        .unwrap();
+        let combined_specs = &combined["domains"]["block"]["specExamples"];
+        assert!(combined_specs.get("coverPage").is_some(), "完整 block 域必须保留 coverPage");
+        assert!(combined_specs.get("callout").is_some(), "完整 block 域必须保留 callout");
+        assert!(combined_specs.get("table").is_some(), "完整 block 域必须保留 table");
+        assert!(combined_specs.get("columnChart").is_some(), "完整 block 域必须保留 columnChart");
+        assert!(combined["unknownDomains"].as_array().unwrap().is_empty());
+
+        // 5. B-2：domain="chart" + query 正常命中，且别名去重键严格归一不双计预算
+        let chart_with_query: Value = serde_json::from_str(
+            &exec_docx_op_catalog(&json!({ "domain": "chart", "query": "columnChart" })).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(chart_with_query["matchedCount"], 1);
+        assert_eq!(
+            chart_with_query["matches"]["block"]["specExamples"]["columnChart"]["nodeType"],
+            "columnChart"
+        );
+        let chart_color_query: Value = serde_json::from_str(
+            &exec_docx_op_catalog(&json!({ "domain": "chart", "query": "color" })).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(chart_color_query["matchedCount"], 1);
+        assert_eq!(
+            chart_color_query["matches"]["block"]["specExamples"]["columnChart"]["nodeType"],
+            "columnChart"
+        );
+
+        assert_eq!(
+            canonical_docx_catalog_query_key(&json!({ "domains": ["block", "chart"] })),
+            canonical_docx_catalog_query_key(&json!({ "domains": ["block"] })),
+            "包含 block 时的 chart 别名不得导致重复计费"
+        );
+        assert_eq!(
+            canonical_docx_catalog_query_key(&json!({ "domain": "chart" })),
+            canonical_docx_catalog_query_key(&json!({ "domains": ["columnChart"] })),
+        );
+        assert_eq!(
+            canonical_docx_catalog_query_key(&json!({ "domain": "chart", "query": "columnChart" })),
+            canonical_docx_catalog_query_key(&json!({ "domain": "block", "query": "columnChart" })),
+        );
+        assert_ne!(
+            canonical_docx_catalog_query_key(&json!({ "domains": ["chart"] })),
+            canonical_docx_catalog_query_key(&json!({ "domains": ["block"] })),
+            "仅查 chart 裁剪版与查完整 block 域不得误判去重"
+        );
     }
 }

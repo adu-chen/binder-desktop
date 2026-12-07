@@ -1,0 +1,42 @@
+{
+  "id": "AG-OBS-TC02-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类收口派单（AG + OBS 侧 · F1 / A1 / A2 / F2 / F3）与清源 v2 收口（P0 B-2 + B-1 归档提交）。",
+  "issue_trace": ".governance/issues/AG-OBS-TC02-FIX-01.md",
+  "scope_reason": "修复 docx_op_catalog 计数硬编码、columnChart 速查命中与 B-2 别名覆写/去重键归一；补强增量编辑预览态自检与防空跑 update_plan 规范；消除 dev_log 并发 seq 乱序；补齐 memory.workspace_bundle_assembled 的 traceId。",
+  "allowed_files": [
+    ".governance/issues/AG-OBS-TC02-FIX-01.md",
+    ".governance/scopes/archive/AG-OBS-TC02-FIX-01.json",
+    "src-tauri/src/ag/turn_loop_batch.rs",
+    "src-tauri/src/ag/docx_ude_tools.rs",
+    "src-tauri/resources/skills/sop/editorial-docx.md",
+    "src-tauri/resources/prompts/format/docx.md",
+    "src-tauri/src/ag/dev_log.rs",
+    "src-tauri/src/ag/memory_assembly.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src/docxUde/ude_op_catalog.json",
+    "src/components/ed/extensions/CoverPage.ts",
+    "src/components/ed/extensions/EditorExtensions.test.ts",
+    "src/docxUde/blockAndObjectOps.ts",
+    "src/services/uiAgentBridge.ts",
+    "src/services/layoutAuditProbe.ts",
+    "src/services/edService.ts",
+    "src-tauri/src/workspace/routes.rs",
+    "src-tauri/src/lib.rs"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "G5 真机复测（TC-02 增量插入柱状图 + 预览态直接 ui_audit_layout + dev_log.mjs --check-gaps 0 乱序与 0 traceId=None）待重启桌面端复跑验证。",
+    "当前工作树存在并行 ED 未提交改动（ED-COVER-CATALOG-FIX-01），本单仅独立暂存提交 AG-OBS-TC02-FIX-01 范围文件；全库 cargo test 与前端跨模块回归待 ED 提交合流后统一复跑。"
+  ]
+}

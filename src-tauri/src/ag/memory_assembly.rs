@@ -217,14 +217,35 @@ pub fn assemble_workspace_memory_message(
         sections.push(sec);
     }
 
+    let effective_trace_id = trace_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| match agent_context_facts {
+            AgentContextFacts::V2(v2) => {
+                let t = v2.turn_id.trim();
+                if t.is_empty() { None } else { Some(t) }
+            }
+            AgentContextFacts::V1(_) => None,
+        });
+    let effective_session_id = session_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| match agent_context_facts {
+            AgentContextFacts::V2(v2) => {
+                let s = v2.session_id.trim();
+                if s.is_empty() { None } else { Some(s) }
+            }
+            AgentContextFacts::V1(_) => None,
+        });
+
     let remaining_after_rules = MAX_TOTAL_MEMORY_TOKENS.saturating_sub(rules_tokens);
     if let Some(db) = conn {
         if let Some((sec, tok)) = load_ast_memory_section(
             db,
             workspace_id,
             remaining_after_rules,
-            trace_id,
-            session_id,
+            effective_trace_id,
+            effective_session_id,
         ) {
             ast_tokens = tok;
             sections.push(sec);
@@ -265,8 +286,8 @@ pub fn assemble_workspace_memory_message(
         super::dev_log::emit(
             "AG_KNOWLEDGE",
             "INFO",
-            None,
-            None,
+            effective_trace_id,
+            effective_session_id,
             None,
             "memory.workspace_bundle_assembled",
             &format!(
@@ -402,6 +423,55 @@ mod tests {
             .find(|e| e.event == "memory.bundle_assembled" && e.trace_id.as_deref() == Some(tid.as_str()))
             .expect("memory.bundle_assembled must carry explicit traceId outside with_active_trace");
         assert_eq!(hit.session_id.as_deref(), Some(sid.as_str()));
+
+        let ws_hit = snap
+            .entries
+            .iter()
+            .rev()
+            .find(|e| {
+                e.event == "memory.workspace_bundle_assembled"
+                    && e.trace_id.as_deref() == Some(tid.as_str())
+            })
+            .expect("memory.workspace_bundle_assembled must carry explicit traceId");
+        assert_eq!(ws_hit.session_id.as_deref(), Some(sid.as_str()));
+
+        // 未显式传参时也必须从 AgentContextFacts::V2 回退 turn_id / session_id，不落 traceId=None
+        let fallback_tid = format!("facts-turn-{}", uuid::Uuid::new_v4());
+        let fallback_sid = format!("facts-sess-{}", uuid::Uuid::new_v4());
+        let fallback_facts = AgentContextFacts::V2(AgentContextFactsV2 {
+            version: "agent-context-facts-v2".to_string(),
+            workspace_id: "ws_trace".to_string(),
+            session_id: fallback_sid.clone(),
+            turn_id: fallback_tid.clone(),
+            context_revision: 1,
+            active_target: None,
+            open_resources: vec![],
+            selections: vec![],
+            proposal_facts: vec![],
+            current_document: None,
+            pending_previews: vec![],
+            adjudication_feedback: vec![],
+        });
+        let _ = assemble_workspace_memory_message(
+            &dir,
+            Some(&conn),
+            "ws_trace",
+            &fallback_facts,
+            None,
+            None,
+        )
+        .expect("should assemble with fallback facts trace");
+        let snap2 = crate::ag::dev_log::snapshot();
+        let fallback_hit = snap2
+            .entries
+            .iter()
+            .rev()
+            .find(|e| {
+                e.event == "memory.workspace_bundle_assembled"
+                    && e.trace_id.as_deref() == Some(fallback_tid.as_str())
+            })
+            .expect("memory.workspace_bundle_assembled must fall back to facts.turn_id");
+        assert_eq!(fallback_hit.session_id.as_deref(), Some(fallback_sid.as_str()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
