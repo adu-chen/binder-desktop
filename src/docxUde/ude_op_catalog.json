@@ -108,7 +108,7 @@
           "op": "table.set_cell",
           "required": ["tableId", "row", "col"],
           "optional": ["content", "cellStyle", "paragraphStyle"],
-          "note": "cellStyle 支持 backgroundColor、ooxmlVAlign(top|center|bottom)、ooxmlBorders、ooxmlTextDirection(tbRl|btLr)、colwidth"
+          "note": "cellStyle 支持 backgroundColor、ooxmlVAlign(top|center|bottom)、ooxmlBorders、ooxmlTextDirection(tbRl|btLr)、colwidth（正整数像素数组如 [148]，或 null 清除自定义列宽）"
         },
         { "op": "table.insert_row", "required": ["tableId", "at"], "optional": ["cells", "isHeader"] },
         { "op": "table.delete_row", "required": ["tableId", "row"] },

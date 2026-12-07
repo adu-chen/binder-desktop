@@ -3177,4 +3177,123 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
     expect(shape.nodeType).toBe("shape");
     expect(shape.logicalText).toBe("[shape:roundRect] 关键结论框");
   });
+
+  // covers: BR-ED-DATA-003
+  it("table.set_cell colwidth 归一化/拒止/null清除回归：'148px' 归一为 [148] 整列同步，非法值报阻断诊断拒写，null 清整列与 ooxmlColWidthsTwips", async () => {
+    const catalog = (await import("./ude_op_catalog.json")).default;
+    const tableOps = (catalog.domains as Record<string, { ops: Array<{ op: string; note?: string }> }>).table.ops;
+    const setCellOpDoc = tableOps.find((o) => o.op === "table.set_cell");
+    expect(setCellOpDoc?.note).toContain("[148]");
+    expect(setCellOpDoc?.note).toContain("null");
+
+    const baseState = createUniversalState({
+      type: "doc",
+      content: [
+        {
+          type: "table",
+          attrs: {
+            blockId: "b_tbl_CW_GUARD",
+            tableId: "b_tbl_CW_GUARD",
+            ooxmlColWidthsTwips: [3000, 3000],
+          },
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                { type: "tableHeader", attrs: { colwidth: [200] }, content: [{ type: "paragraph", attrs: { blockId: "b_p_cw_00" }, content: [{ type: "text", text: "列1" }] }] },
+                { type: "tableHeader", attrs: { colwidth: [200] }, content: [{ type: "paragraph", attrs: { blockId: "b_p_cw_01" }, content: [{ type: "text", text: "列2" }] }] },
+              ],
+            },
+            {
+              type: "tableRow",
+              content: [
+                { type: "tableCell", attrs: { colwidth: [200] }, content: [{ type: "paragraph", attrs: { blockId: "b_p_cw_10" }, content: [{ type: "text", text: "A1" }] }] },
+                { type: "tableCell", attrs: { colwidth: [200] }, content: [{ type: "paragraph", attrs: { blockId: "b_p_cw_11" }, content: [{ type: "text", text: "B1" }] }] },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    // ① "148px" 归一化为 [148] 并整列同步，不塌陷为 1px；同时验证单数字与下限 >= 24 钳制
+    const pxStrRes = executeUdeTransaction(baseState, {
+      operations: [
+        {
+          op: "table.set_cell",
+          tableId: "b_tbl_CW_GUARD",
+          row: 0,
+          col: 0,
+          cellStyle: { colwidth: "148px" as unknown as number[] },
+        },
+      ],
+    });
+    expect(pxStrRes.ok).toBe(true);
+    if (!pxStrRes.ok) return;
+    const tblAfterStr = pxStrRes.nextState.editorState.doc.child(0);
+    expect(tblAfterStr.child(0).child(0).attrs.colwidth).toEqual([148]);
+    expect(tblAfterStr.child(1).child(0).attrs.colwidth).toEqual([148]);
+    expect(tblAfterStr.attrs.ooxmlColWidthsTwips).toEqual([2220, 3000]);
+
+    const clampRes = executeUdeTransaction(pxStrRes.nextState, {
+      operations: [
+        {
+          op: "table.set_cell",
+          tableId: "b_tbl_CW_GUARD",
+          row: 0,
+          col: 1,
+          cellStyle: { colwidth: ["10px"] as unknown as number[] },
+        },
+      ],
+    });
+    expect(clampRes.ok).toBe(true);
+    if (!clampRes.ok) return;
+    const tblAfterClamp = clampRes.nextState.editorState.doc.child(0);
+    expect(tblAfterClamp.child(0).child(1).attrs.colwidth).toEqual([24]);
+    expect(tblAfterClamp.child(1).child(1).attrs.colwidth).toEqual([24]);
+
+    // ② 非法值（"auto" / 0 / -10 / {} / []）严格拒止并产出阻断级 hostDiagnostics 错误，跳过脏写
+    for (const invalidVal of ["auto", 0, -10, {}, [], ["auto"], [-5]]) {
+      const badRes = executeUdeTransaction(pxStrRes.nextState, {
+        operations: [
+          {
+            op: "table.set_cell",
+            tableId: "b_tbl_CW_GUARD",
+            row: 0,
+            col: 0,
+            cellStyle: { colwidth: invalidVal as unknown as number[] },
+          },
+        ],
+      });
+      expect(badRes.ok).toBe(false);
+      if (badRes.ok) continue;
+      expect(badRes.error.reason).toBe("invalid_colwidth");
+      expect(badRes.diagnostics?.[0]).toMatchObject({
+        level: "error",
+        code: "INVALID_COLWIDTH",
+        op: "table.set_cell",
+        targetId: "b_tbl_CW_GUARD",
+        rejectedFields: ["colwidth"],
+      });
+    }
+
+    // ③ colwidth: null 同步清除整列所有行单元格的 colwidth 与表级 ooxmlColWidthsTwips
+    const clearRes = executeUdeTransaction(pxStrRes.nextState, {
+      operations: [
+        {
+          op: "table.set_cell",
+          tableId: "b_tbl_CW_GUARD",
+          row: 0,
+          col: 0,
+          cellStyle: { colwidth: null },
+        },
+      ],
+    });
+    expect(clearRes.ok).toBe(true);
+    if (!clearRes.ok) return;
+    const tblAfterClear = clearRes.nextState.editorState.doc.child(0);
+    expect(tblAfterClear.child(0).child(0).attrs.colwidth).toBeNull();
+    expect(tblAfterClear.child(1).child(0).attrs.colwidth).toBeNull();
+    expect(tblAfterClear.attrs.ooxmlColWidthsTwips).toBeNull();
+  });
 });

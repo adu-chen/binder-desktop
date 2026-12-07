@@ -481,7 +481,16 @@ export function executeUdeTransaction(
         highlights.push(...applied.highlights);
       } else if (isBodyBlockOrObjectOp(op)) {
         const applied = applySingleBlockOrObjectOperation(workingEditorState, op);
-        if (!applied.ok) return { ok: false, error: applied.error };
+        if (!applied.ok) {
+          const mergedDiagnostics = applied.diagnostics
+            ? [...diagnostics, ...applied.diagnostics]
+            : diagnostics;
+          return {
+            ok: false,
+            error: applied.error,
+            ...(mergedDiagnostics.length > 0 ? { diagnostics: mergedDiagnostics } : {}),
+          };
+        }
         workingEditorState = workingEditorState.apply(applied.tr);
         for (const id of applied.affectedBlockIds) affectedBlockSet.add(id);
         highlights.push(applied.highlight);

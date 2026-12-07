@@ -24,6 +24,7 @@ import type {
   UdeDiagnosticError,
   UdeDiffHighlight,
   UdeFunctionPlotInputSpec,
+  UdeOpDiagnostic,
   UdeOperation,
   UdeVisualKind,
 } from "./types";
@@ -805,7 +806,66 @@ function findObjectByTargetId(doc: PMNode, targetId: string): { node: PMNode; po
 
 export type SingleOpApplyResult =
   | { ok: true; tr: Transaction; affectedBlockIds: string[]; highlight: UdeDiffHighlight }
-  | { ok: false; error: UdeDiagnosticError };
+  | { ok: false; error: UdeDiagnosticError; diagnostics?: UdeOpDiagnostic[] };
+
+const MIN_COLWIDTH_PX = 24;
+
+function parsePositivePxValue(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw) || raw <= 0) return null;
+    return Math.max(MIN_COLWIDTH_PX, Math.round(raw));
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    const match = /^(\d+(?:\.\d+)?)\s*(?:px)?$/i.exec(trimmed);
+    if (!match) return null;
+    const parsed = Number(match[1]);
+    if (!Number.isFinite(parsed) || parsed <= 0) return null;
+    return Math.max(MIN_COLWIDTH_PX, Math.round(parsed));
+  }
+  return null;
+}
+
+/**
+ * 归一化并严格校验 `table.set_cell` 的 `cellStyle.colwidth` 入参：
+ * - `null` → 明确清除语义；
+ * - 正数数组 `[148]` / 单正数 `148` / 带 px 字符串 `"148px"` / `["148px"]` → 统一转为正整数像素数组（下限 >= 24）；
+ * - 任何无法解析或非正值（`"auto"` / `0` / `-10` / `{}` / `[]` 等）→ 严格拒止，绝不静默写入。
+ */
+export function normalizeColwidth(
+  raw: unknown,
+  colspan: number,
+): { ok: true; value: number[] | null } | { ok: false; reason: string } {
+  const span = Math.max(1, Math.round(Number.isFinite(colspan) ? colspan : 1));
+  if (raw === null) {
+    return { ok: true, value: null };
+  }
+  if (Array.isArray(raw)) {
+    if (raw.length === 0) {
+      return { ok: false, reason: "colwidth 不能为空数组，请传入正整数像素数组（如 [148]）或 null" };
+    }
+    const parsed: number[] = [];
+    for (const item of raw) {
+      const px = parsePositivePxValue(item);
+      if (px === null) {
+        return { ok: false, reason: `colwidth 包含非法列宽值 ${JSON.stringify(item)}，仅接受正像素数（如 [148] 或 "148px"）或 null` };
+      }
+      parsed.push(px);
+    }
+    if (parsed.length === 1 && span > 1) {
+      return { ok: true, value: Array<number>(span).fill(parsed[0]) };
+    }
+    return { ok: true, value: parsed };
+  }
+  const single = parsePositivePxValue(raw);
+  if (single !== null) {
+    return { ok: true, value: Array<number>(span).fill(single) };
+  }
+  return {
+    ok: false,
+    reason: `colwidth 值 ${JSON.stringify(raw)} 无法解析，仅接受正整数像素数组（如 [148]）、正像素字符串（如 "148px"）或 null`,
+  };
+}
 
 /** 执行单条 Stage 3 块/表格/对象/受保护槽位算子，返回单一 ProseMirror `Transaction` 或机器可恢复诊断错误。 */
 export function applySingleBlockOrObjectOperation(
@@ -1190,6 +1250,7 @@ export function applySingleBlockOrObjectOperation(
       }
       const beforeText = cellNode.textContent;
       const nextCellAttrs: Record<string, unknown> = { ...(cellNode.attrs ?? {}) };
+      let normalizedColwidth: number[] | null | undefined;
       if (op.cellStyle) {
         if (op.cellStyle.backgroundColor !== undefined) nextCellAttrs.backgroundColor = op.cellStyle.backgroundColor;
         const rawVAlign =
@@ -1203,7 +1264,33 @@ export function applySingleBlockOrObjectOperation(
         }
         if (op.cellStyle.ooxmlBorders !== undefined) nextCellAttrs.ooxmlBorders = op.cellStyle.ooxmlBorders;
         if (op.cellStyle.ooxmlTextDirection !== undefined) nextCellAttrs.ooxmlTextDirection = op.cellStyle.ooxmlTextDirection;
-        if (op.cellStyle.colwidth !== undefined) nextCellAttrs.colwidth = op.cellStyle.colwidth;
+        if (op.cellStyle.colwidth !== undefined) {
+          const cellColspan = Number(cellNode.attrs?.colspan ?? 1);
+          const checkedColwidth = normalizeColwidth(op.cellStyle.colwidth, cellColspan);
+          if (!checkedColwidth.ok) {
+            const diag: UdeOpDiagnostic = {
+              level: "error",
+              code: "INVALID_COLWIDTH",
+              op: "table.set_cell",
+              targetId: op.tableId,
+              rejectedFields: ["colwidth"],
+              message: checkedColwidth.reason,
+              suggestion: '请传入正整数像素数组（如 [148]）或 null（清除自定义列宽）',
+            };
+            return {
+              ok: false,
+              error: {
+                code: "INVALID_OPERATION",
+                targetId: op.tableId,
+                reason: "invalid_colwidth",
+                message: checkedColwidth.reason,
+              },
+              diagnostics: [diag],
+            };
+          }
+          normalizedColwidth = checkedColwidth.value;
+          nextCellAttrs.colwidth = normalizedColwidth;
+        }
       }
 
       let nextContent: PMNode[] = [];
@@ -1235,18 +1322,17 @@ export function applySingleBlockOrObjectOperation(
       }
       const nextCell = cellNode.type.create(nextCellAttrs, nextContent);
       tr.replaceWith(cellAbsPos, cellAbsPos + cellNode.nodeSize, nextCell);
-      // Wave 3 F2：当 table.set_cell 修改 colwidth 时，同步整列所有行的 colwidth 并刷新表级 ooxmlColWidthsTwips，
-      // 消除单格修改导致其他行残留旧列宽、TableView 拒绝收缩并横向溢出的问题。
-      const updatedColwidth = Array.isArray(op.cellStyle?.colwidth)
-        ? op.cellStyle.colwidth.filter((w): w is number => typeof w === "number" && Number.isFinite(w) && w > 0)
-        : null;
+      // Wave 3 F2 & colwidth 严格归一/清除：
+      // 1) 当 table.set_cell 设置正像素 colwidth 时，同步整列所有行的 colwidth 并刷新表级 ooxmlColWidthsTwips；
+      // 2) 当 table.set_cell 显式传入 colwidth: null 时，同步清除该列所有受影响行单元格的 colwidth，
+      //    并清空表级 ooxmlColWidthsTwips，使 DOM <colgroup> 与表格宽度完整恢复自适应。
       const nextTableAttrs: Record<string, unknown> = { ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null };
-      if (updatedColwidth && updatedColwidth.length > 0) {
+      if (Array.isArray(normalizedColwidth) && normalizedColwidth.length > 0) {
         const targetRect = map.findCell(cellRelPos);
         const colOverride = new Map<number, number>();
-        for (let k = 0; k < updatedColwidth.length; k += 1) {
+        for (let k = 0; k < normalizedColwidth.length; k += 1) {
           const colIdx = targetRect.left + k;
-          if (colIdx < map.width) colOverride.set(colIdx, Math.max(24, Math.round(updatedColwidth[k])));
+          if (colIdx < map.width) colOverride.set(colIdx, Math.max(MIN_COLWIDTH_PX, Math.round(normalizedColwidth[k])));
         }
         if (colOverride.size > 0) {
           const seenOffsets = new Set<number>([cellRelPos]);
@@ -1280,6 +1366,40 @@ export function applySingleBlockOrObjectOperation(
           const nextTwips = basePx.map((w, idx) => Math.round((colOverride.get(idx) ?? w) * 15));
           nextTableAttrs.ooxmlColWidthsTwips = nextTwips;
         }
+      } else if (normalizedColwidth === null) {
+        const targetRect = map.findCell(cellRelPos);
+        const clearedCols = new Set<number>();
+        for (let c = targetRect.left; c < targetRect.right; c += 1) {
+          clearedCols.add(c);
+        }
+        const seenOffsets = new Set<number>([cellRelPos]);
+        for (const otherOffset of map.map) {
+          if (seenOffsets.has(otherOffset)) continue;
+          seenOffsets.add(otherOffset);
+          const otherRect = map.findCell(otherOffset);
+          let touchesCol = false;
+          for (let c = otherRect.left; c < otherRect.right; c += 1) {
+            if (clearedCols.has(c)) {
+              touchesCol = true;
+              break;
+            }
+          }
+          if (!touchesCol) continue;
+          const otherNode = tblNode.nodeAt(otherOffset);
+          if (!otherNode) continue;
+          const span = Math.max(1, otherRect.right - otherRect.left);
+          let nextOtherColwidth: number[] | null = null;
+          if (span > 1 && Array.isArray(otherNode.attrs?.colwidth)) {
+            const prevCw = [...(otherNode.attrs.colwidth as number[])];
+            for (let k = 0; k < span; k += 1) {
+              if (clearedCols.has(otherRect.left + k)) prevCw[k] = 0;
+            }
+            nextOtherColwidth = prevCw.some((w) => typeof w === "number" && w > 0) ? prevCw : null;
+          }
+          const mappedPos = tr.mapping.map(tblPos + 1 + otherOffset);
+          tr.setNodeMarkup(mappedPos, undefined, { ...(otherNode.attrs ?? {}), colwidth: nextOtherColwidth });
+        }
+        nextTableAttrs.ooxmlColWidthsTwips = null;
       }
       // 清除表格原 XML 透传快照以保证写回更新
       tr.setNodeMarkup(tblPos, undefined, nextTableAttrs);
@@ -1287,7 +1407,10 @@ export function applySingleBlockOrObjectOperation(
       if (op.cellStyle) {
         for (const [k, v] of Object.entries(op.cellStyle)) {
           if (v === undefined) continue;
-          cellStyleSummaryParts.push(`${k}=${v === null ? "clear" : typeof v === "object" ? JSON.stringify(v) : String(v)}`);
+          const effectiveVal = k === "colwidth" ? normalizedColwidth : v;
+          cellStyleSummaryParts.push(
+            `${k}=${effectiveVal === null ? "clear" : typeof effectiveVal === "object" ? JSON.stringify(effectiveVal) : String(effectiveVal)}`,
+          );
         }
       }
       if (op.paragraphStyle) {
