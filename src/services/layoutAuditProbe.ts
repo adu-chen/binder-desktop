@@ -133,12 +133,20 @@ function classifySampleRole(el: Element): string {
   return "paragraph";
 }
 
+const COVER_CONTAINER_SELECTOR =
+  ".ed-cover-page, [data-node-type='coverPage'], [data-type='cover-page'], [data-cover-page]";
+
 function isCoverElement(el: Element): boolean {
   return (
     el.classList.contains("ed-cover-page") ||
     el.getAttribute("data-node-type") === "coverPage" ||
+    el.getAttribute("data-type") === "cover-page" ||
     el.hasAttribute("data-cover-page")
   );
+}
+
+function isInsideCoverPage(el: Element): boolean {
+  return isCoverElement(el) || Boolean(el.closest(COVER_CONTAINER_SELECTOR));
 }
 
 /**
@@ -423,12 +431,12 @@ export function runLayoutAudit(options?: {
             document.fonts &&
             typeof document.fonts.check === "function" &&
             !document.fonts.check(`12px "${primaryFont}"`);
-          const isAcademicCover = Boolean(el.closest(".ed-cover-style-academic"));
+          const isCoverContent = isInsideCoverPage(el);
           const isLegacySongtiFallback =
             format === "docx" &&
             text.length > 0 &&
             !isTableCellText &&
-            !isAcademicCover &&
+            !isCoverContent &&
             LEGACY_SONGTI_FONT_RE.test(primaryFont) &&
             /serif/i.test(effectiveFontFamily);
 
@@ -558,7 +566,7 @@ export function runLayoutAudit(options?: {
       const pageBlocks = blocksByPage.get(p);
       if (!pageBlocks || pageBlocks.length === 0) continue;
       const lastBlock = pageBlocks[pageBlocks.length - 1];
-      if (!lastBlock || isCoverElement(lastBlock)) continue;
+      if (!lastBlock || isInsideCoverPage(lastBlock)) continue;
       const tag = lastBlock.tagName.toLowerCase();
       const textLen = (lastBlock.textContent || "").trim().length;
       if (/^h[1-4]$/.test(tag) || (tag === "p" && textLen > 0 && textLen <= 18)) {

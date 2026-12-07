@@ -787,6 +787,17 @@ export async function executeUiBridgeRequest(
           }
         }
       }
+      const didMutate =
+        !dryRun &&
+        (staged.contentHash !== liveContentHash ||
+          staged.affectedBlockIds.length > 0 ||
+          staged.affectedDomains.length > 0);
+      // UDE stage 模式自身不递增 docRevision（state.ts 仅 apply 时 +1），但预览落入编辑器后
+      // v2SessionStore.withDocxV2AtomicRevision 严格递增 +1；此处回传 postEditRevision 使
+      // next_base 与 postEditContentHash 同属预览后版本，根治连环 UDE_STALE_DOCUMENT。
+      const postEditRevision = didMutate
+        ? Math.max(staged.nextRevision, liveRevision + 1)
+        : liveRevision;
       return {
         callId: req.callId,
         turnId: req.turnId,
@@ -803,8 +814,8 @@ export async function executeUiBridgeRequest(
           postEditContentHash: staged.contentHash,
           commitMode: staged.commitMode,
           prevRevision: staged.prevRevision,
-          nextRevision: staged.nextRevision,
-          docRevision: dryRun ? liveRevision : staged.nextRevision,
+          nextRevision: postEditRevision,
+          docRevision: postEditRevision,
           // AG-TBL-04: dryRun 未改变文档状态，contentHash 保持实时文档哈希，避免后续正式提交误传试算后哈希触发 STALE_DOCUMENT
           contentHash: dryRun ? (liveContentHash ?? staged.contentHash) : staged.contentHash,
           ...(dryRun

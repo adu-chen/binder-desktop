@@ -15,6 +15,7 @@ import { closeStore } from "../store/closeStore";
 import { deStore } from "../store/deStore";
 import { edStore } from "../store/edStore";
 import { tabsStore } from "../store/tabsStore";
+import { clearDocxV2Session, setDocxV2BaseSession } from "../docxEngine/v2SessionStore";
 import {
   requestClose,
   cancelClose,
@@ -1579,6 +1580,128 @@ describe("SYS-WAVE3-FIX-01: F1 布局体检表元/Callout 校准与表格防溢�
     expect(css).toMatch(/\.editor-paper\s+\.ProseMirror\s+table\s*\{[^}]*max-width:\s*100%/);
     expect(css).toMatch(/\.editor-paper\s+\.ProseMirror\s+th,\s*\.editor-paper\s+\.ProseMirror\s+td\s*\{[^}]*overflow-wrap:\s*break-word/);
     expect(css).toMatch(/\.editor-paper\s+\.ProseMirror\s+\.ed-callout\s*\{[^}]*line-height:\s*1\.5/);
+  });
+});
+
+// covers: BR-SYS-STATE-009
+// covers: BR-SYS-DATA-009
+// covers: BR-SYS-VERIFY-002
+describe("SYS-WAVE4-FIX-01: F1 UDE stage docRevision 递增对齐与 F3 封面孤行/字体误报清零", () => {
+  it("F1-uiAgentBridge: docx_ude_stage 正式提交回传 postEditRevision=liveRevision+1 与 postEditContentHash 对齐，dryRun 保持 liveRevision", async () => {
+    const relPath = "reports/q3-wave4.docx";
+    setDocxV2BaseSession(relPath, new Uint8Array([0x50, 0x4b]), {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { blockId: "b_p_w4_1" },
+          content: [{ type: "text", text: "旧段落内容" }],
+        },
+      ],
+    });
+    try {
+      const dryResp = await executeUiBridgeRequest({
+        callId: "ude-w4-dry",
+        turnId: "turn-w4-1",
+        op: "ude_stage",
+        args: {
+          relPath,
+          expectedRevision: 1,
+          dryRun: true,
+          operations: [{ op: "block.replace", blockId: "b_p_w4_1", content: "试算更新内容" }],
+        },
+        timeoutMs: 3000,
+        issuedAt: Date.now(),
+      });
+      expect(dryResp.ok).toBe(true);
+      const dryPayload = dryResp.payload as Record<string, unknown>;
+      expect(dryPayload.prevRevision).toBe(1);
+      expect(dryPayload.currentRevision).toBe(1);
+      expect(dryPayload.nextRevision).toBe(1);
+      expect(dryPayload.docRevision).toBe(1);
+
+      const stageResp = await executeUiBridgeRequest({
+        callId: "ude-w4-stage",
+        turnId: "turn-w4-1",
+        op: "ude_stage",
+        args: {
+          relPath,
+          expectedRevision: 1,
+          dryRun: false,
+          operations: [{ op: "block.replace", blockId: "b_p_w4_1", content: "正式更新内容" }],
+        },
+        timeoutMs: 3000,
+        issuedAt: Date.now(),
+      });
+      expect(stageResp.ok).toBe(true);
+      const stagePayload = stageResp.payload as Record<string, unknown>;
+      expect(stagePayload.prevRevision).toBe(1);
+      expect(stagePayload.currentRevision).toBe(1);
+      // 关键不变量：正式提交后预览落入 v2SessionStore 会原子递增 docRevision（1 -> 2），
+      // nextRevision/docRevision 必须与 postEditContentHash 同属 rev=2，杜绝下轮 UDE_STALE_DOCUMENT。
+      expect(stagePayload.nextRevision).toBe(2);
+      expect(stagePayload.docRevision).toBe(2);
+      expect(stagePayload.postEditContentHash).toBeTruthy();
+      expect(stagePayload.postEditContentHash).not.toBe(stagePayload.currentContentHash);
+    } finally {
+      clearDocxV2Session(relPath);
+    }
+  });
+
+  it("F3-layoutAudit: 封面页内短日期段落豁免 orphan_line 且封面节点豁免 default_songti_fallback", () => {
+    const root = document.createElement("div");
+    root.className = "ProseMirror";
+    root.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 619, bottom: 1600, width: 619, height: 1600 } as DOMRect);
+
+    const cover = document.createElement("div");
+    cover.className = "ed-cover-page ed-cover-page-paper ed-cover-style-accent";
+    cover.setAttribute("data-type", "cover-page");
+    cover.setAttribute("data-block-id", "b_x_389AFD2B");
+    cover.style.fontFamily = '"宋体", "Songti SC", serif';
+    cover.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 619, bottom: 720, width: 619, height: 720 } as DOMRect);
+    const titleWrap = document.createElement("div");
+    titleWrap.setAttribute("data-cover-field", "title");
+    const titleP = document.createElement("p");
+    titleP.style.fontSize = "32px";
+    titleP.style.lineHeight = "40px";
+    titleP.style.fontFamily = '"宋体", "Songti SC", serif';
+    titleP.textContent = "Q3 业务复盘汇报";
+    titleWrap.appendChild(titleP);
+    const dateWrap = document.createElement("div");
+    dateWrap.setAttribute("data-cover-field", "date");
+    const dateP = document.createElement("p");
+    dateP.style.fontSize = "13px";
+    dateP.style.lineHeight = "20px";
+    dateP.style.fontFamily = '"宋体", "Songti SC", serif';
+    dateP.textContent = "2026年10月"; // 8 字短落款行
+    dateWrap.appendChild(dateP);
+    cover.appendChild(titleWrap);
+    cover.appendChild(dateWrap);
+    root.appendChild(cover);
+
+    const h1 = document.createElement("h1");
+    h1.setAttribute("data-block-id", "b_h1_p2");
+    h1.setAttribute("data-page-break", "before");
+    h1.style.fontSize = "22px";
+    h1.style.lineHeight = "30px";
+    h1.style.fontFamily = '"PingFang SC", sans-serif';
+    h1.textContent = "一、核心业绩概览与增长分析";
+    h1.getBoundingClientRect = () =>
+      ({ left: 0, top: 900, right: 619, bottom: 940, width: 619, height: 40 } as DOMRect);
+    root.appendChild(h1);
+
+    document.body.appendChild(root);
+    try {
+      const report = runLayoutAudit({ relPath: "Q3 业务复盘汇报.docx", root });
+      expect(report.pageCount).toBe(2);
+      expect(report.issues.filter((i) => i.kind === "orphan_line")).toHaveLength(0);
+      expect(report.issues.filter((i) => i.kind === "font_fallback")).toHaveLength(0);
+      expect(report.totalIssues).toBe(0);
+    } finally {
+      root.remove();
+    }
   });
 });
 }
