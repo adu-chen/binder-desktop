@@ -6,6 +6,8 @@ import { findDataBoundary } from "../../../../sheet/interaction/SheetInteraction
 import type { SheetLastPaste } from "./useSheetClipboard";
 
 export interface UseSheetKeyboardOptions {
+  readOnly?: boolean;
+  visible?: boolean;
   editing: boolean;
   activeSheet: XlsxSheetMeta | null;
   activeLayout: LayoutIndex | null;
@@ -43,6 +45,8 @@ export interface UseSheetKeyboardOptions {
  */
 /** 表格键盘分发：全局快捷键 + 网格导航（方向/Tab/Enter/F2/扩选/⌘A）并补齐 Home/End/PageUp/PageDown/⌘Home。 */
 export function useSheetKeyboard({
+  readOnly = false,
+  visible = true,
   editing,
   activeSheet,
   activeLayout,
@@ -69,8 +73,9 @@ export function useSheetKeyboard({
   setFindOpen,
   setLastPaste,
 }: UseSheetKeyboardOptions) {
-  // 全局快捷键
+  // 全局快捷键（隐藏保活 Tab 不抢占快捷键；只读预览态仅允许复制）
   useEffect(() => {
+    if (!visible) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         typeof document !== "undefined" &&
@@ -81,6 +86,12 @@ export function useSheetKeyboard({
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
       const key = e.key.toLowerCase();
+      if (!editing && key === "c") {
+        e.preventDefault();
+        handleCopy(false);
+        return;
+      }
+      if (readOnly) return;
       if (!e.shiftKey && key === "s") {
         e.preventDefault();
         void handleSave();
@@ -93,9 +104,6 @@ export function useSheetKeyboard({
       } else if (!editing && (key === "f" || key === "h")) {
         e.preventDefault();
         setFindOpen(true);
-      } else if (!editing && key === "c") {
-        e.preventDefault();
-        handleCopy(false);
       } else if (!editing && key === "x") {
         e.preventDefault();
         handleCopy(true);
@@ -113,6 +121,8 @@ export function useSheetKeyboard({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    visible,
+    readOnly,
     handleSave,
     handleUndo,
     handleRedo,
@@ -268,12 +278,12 @@ export function useSheetKeyboard({
       } else if (e.key === "Tab" && e.shiftKey) {
         e.preventDefault();
         selectSingleCell(activeRow, activeCol - 1);
-      } else if (e.key === "Enter" || e.key === "F2") {
+      } else if (!readOnly && (e.key === "Enter" || e.key === "F2")) {
         e.preventDefault();
         setEditSource("cell");
         setDraftText(cellToEditText(activeData.getCell(activeRow, activeCol)));
         setEditing(true);
-      } else if (e.key === "Backspace" || e.key === "Delete") {
+      } else if (!readOnly && (e.key === "Backspace" || e.key === "Delete")) {
         e.preventDefault();
         handleClearSelection();
       } else if (e.key === "Escape") {
@@ -283,6 +293,7 @@ export function useSheetKeyboard({
       }
     },
     [
+      readOnly,
       editing,
       activeLayout,
       activeData,

@@ -9,6 +9,7 @@ import {
 import { openDocument } from "./edService";
 import { loadDocs } from "./wsService";
 import { edStore } from "../store/edStore";
+import { handoffSheetViewState } from "../store/sheetNavStore";
 import { tabsStore } from "../store/tabsStore";
 import { wsStore } from "../store/wsStore";
 
@@ -74,6 +75,8 @@ export async function openNativeXlsxDraft(relPath: string): Promise<{ draftPath:
   if (!alreadyExisted || !wsStore.getSnapshot().docs.some((doc) => doc.relPath === draftPath)) {
     await loadDocs();
   }
+  // WP-2.1：将只读预览当前的 Sheet、滚动位、缩放与焦点格无缝交接给目标编辑草稿
+  handoffSheetViewState(relPath, draftPath);
   tabsStore.openDoc(draftPath);
   return { draftPath, alreadyExisted };
 }

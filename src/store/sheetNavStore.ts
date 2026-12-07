@@ -21,11 +21,48 @@ export interface SheetNavProjection {
   onSelectSheet: (sheetId: string) => void;
 }
 
+/** WP-2.1 · 只读预览升格至可编辑副本时的视图态交接快照（保活当前工作表、滚动位、缩放与焦点格）。 */
+export interface SheetViewHandoff {
+  sheetId: string;
+  scrollLeft: number;
+  scrollTop: number;
+  zoom: number;
+  activeRow: number;
+  activeCol: number;
+}
+
 let currentSheetNav: SheetNavProjection | null = null;
 const listeners = new Set<() => void>();
+const liveViewStateByPath = new Map<string, SheetViewHandoff>();
+const pendingViewHandoffByPath = new Map<string, SheetViewHandoff>();
 
 function notify() {
   for (const listener of listeners) listener();
+}
+
+export function recordSheetViewState(path: string, state: SheetViewHandoff): void {
+  liveViewStateByPath.set(path, { ...state });
+}
+
+export function clearSheetViewState(path: string): void {
+  liveViewStateByPath.delete(path);
+}
+
+/** 将源路径（只读原件）的实时视图态交接给目标路径（编辑草稿），实现升格零闪跳。 */
+export function handoffSheetViewState(sourcePath: string, targetPath: string): boolean {
+  const snapshot = liveViewStateByPath.get(sourcePath);
+  if (!snapshot) return false;
+  pendingViewHandoffByPath.set(targetPath, { ...snapshot });
+  return true;
+}
+
+/** 消费一次性视图态交接快照（供目标 `SheetEditor` 首次挂载恢复工作表/滚动位/缩放）。 */
+export function consumeSheetViewHandoff(targetPath: string): SheetViewHandoff | null {
+  const found = pendingViewHandoffByPath.get(targetPath) ?? null;
+  if (found) {
+    pendingViewHandoffByPath.delete(targetPath);
+  }
+  return found;
 }
 
 export const sheetNavStore = {

@@ -663,4 +663,70 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
     grid.dispatchEvent(pinchMin);
     await waitFor(() => expect(zoomButton().textContent).toBe("25%"));
   });
+
+  // covers: BR-ED-DATA-011, BR-PRV-DATA-001
+  it("组 8（WP-2.1）：readOnly 预览态走只读会话、隐藏 Ribbon/公式栏/新增表并阻断写入快捷键，同时回调 ready 状态", async () => {
+    const onStatusChange = vi.fn();
+    render(<SheetEditor path="orig.xlsx" readOnly onStatusChange={onStatusChange} />);
+    await screen.findByTestId("sheet-readonly-preview");
+    await waitFor(() => {
+      expect(h.openXlsxSession).toHaveBeenCalledWith("orig.xlsx", false, false, true);
+    });
+    await waitFor(() => {
+      expect(onStatusChange).toHaveBeenCalledWith("ready");
+    });
+
+    // 只读态不挂载 Ribbon、公式栏、状态栏与「+」新增工作表按钮
+    expect(screen.queryByRole("tablist", { name: "表格 Ribbon 标签" })).toBeNull();
+    expect(screen.queryByTitle("新增空白工作表")).toBeNull();
+
+    // 网格只读属性到位，且按 Delete / F2 / ⌘B 绝不触发后端写入事务
+    const grid = screen.getByRole("grid");
+    expect(grid.getAttribute("aria-readonly")).toBe("true");
+    fireEvent.keyDown(grid, { key: "Delete" });
+    fireEvent.keyDown(grid, { key: "F2" });
+    fireEvent.keyDown(window, { key: "b", metaKey: true });
+    expect(h.commitXlsxTransaction).not.toHaveBeenCalled();
+    expect(h.applyXlsxStyle).not.toHaveBeenCalled();
+
+    // 只读态仍允许切换工作表
+    fireEvent.click(screen.getByRole("tab", { name: "汇总" }));
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "汇总" }).getAttribute("aria-selected")).toBe("true");
+    });
+  });
+
+  // covers: BR-ED-DATA-011, BR-PRV-DATA-001
+  it("组 9（WP-2.1）：只读预览升格视图态交接自动还原工作表与缩放；隐藏保活 Tab（visible=false）不拦截全局快捷键", async () => {
+    const { handoffSheetViewState, recordSheetViewState } = await import(
+      "../../../../store/sheetNavStore"
+    );
+    recordSheetViewState("orig.xlsx", {
+      sheetId: "2",
+      scrollLeft: 120,
+      scrollTop: 240,
+      zoom: 1.25,
+      activeRow: 3,
+      activeCol: 2,
+    });
+    expect(handoffSheetViewState("orig.xlsx", PATH)).toBe(true);
+
+    // 以 visible=false 挂载（模拟切 Tab 隐藏保活），验证视图交接仍生效且全局 ⌘B 不被误拦截
+    const { rerender } = render(<SheetEditor path={PATH} visible={false} />);
+    await screen.findByTestId("sheet-editor");
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "汇总" }).getAttribute("aria-selected")).toBe("true");
+    });
+    expect(screen.getByTitle("重置缩放到 100%").textContent).toBe("125%");
+
+    fireEvent.keyDown(window, { key: "b", metaKey: true });
+    expect(h.applyXlsxStyle).not.toHaveBeenCalled();
+
+    // 切回可见后，全局 ⌘B 恢复生效
+    rerender(<SheetEditor path={PATH} visible />);
+    fireEvent.keyDown(window, { key: "b", metaKey: true });
+    await waitFor(() => {
+      expect(h.applyXlsxStyle).toHaveBeenCalled();
+    });
+  });
 });

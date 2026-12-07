@@ -7,6 +7,7 @@ import type { SheetDataModel } from "../../../../sheet/model/TileCache";
 
 export interface UseSheetViewportOptions {
   path: string;
+  visible?: boolean;
   sheets: XlsxSheetMeta[];
   activeSheet: XlsxSheetMeta | null;
   activeLayout: LayoutIndex | null;
@@ -36,6 +37,7 @@ export interface UseSheetViewportOptions {
 /** 表格视口：tile 按需加载队列、滚动虚拟视口计算、后台 Sheet 缩略图预取与侧栏缩览发布。 */
 export function useSheetViewport({
   path,
+  visible = true,
   sheets,
   activeSheet,
   activeLayout,
@@ -181,8 +183,9 @@ export function useSheetViewport({
     };
   }, [loading, snapshot, path, sheets, dataModelsRef, thumbPreviewRef]);
 
-  // 发布各 Sheet 迷你表格缩略图数据到左侧栏「缩览」面板
+  // 发布各 Sheet 迷你表格缩略图数据到左侧栏「缩览」面板（仅当前可见 Tab 发布，避免隐藏保活 Tab 抢占）
   useEffect(() => {
+    if (!visible) return;
     if (loading || !snapshot || sheets.length === 0) {
       sheetNavStore.clear(path);
       return;
@@ -231,6 +234,7 @@ export function useSheetViewport({
       },
     });
   }, [
+    visible,
     loading,
     snapshot,
     path,

@@ -217,7 +217,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.ED.frontend_owned).toBe(30);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(589); // 2026-12-07：Wave 8 ED-WAVE8-MATH-HASH-COLWIDTH-FIX-01（L2 范数 OMML/同 docRevision 零假过期 + 跨页表格列宽与重复表头同步）+2（587→589）；Wave 7 ED-MATH-UDE-FIX-01 +2（585→587）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(591); // 2026-12-07：Phase 2 WP-2.1 ED-XLSX-WP2-1-UNIFIED-PREVIEW-KEEPALIVE-01（SheetEditor 只读预览守卫 + 升格视图交接与保活快捷键隔离）+2（589→591）；Wave 8 ED-WAVE8-MATH-HASH-COLWIDTH-FIX-01 +2（587→589）。
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { previewDoc, mediaSrc, openExternal, exportDoc } from "../../services/prvService";
 import { loadDocs } from "../../services/wsService";
 import { TablePreview } from "./TablePreview";
+import { SheetEditor } from "../ed/SheetEditor";
 import { PptxPreview, type PptxPreviewToolbarState } from "./PptxPreview";
 import { DocxPreview, type DocxPreviewToolbarState } from "./DocxPreview";
 import { invalidateDocxPreviewCache } from "./docxEngineBridge";
@@ -52,6 +53,7 @@ function modeOf(path: string): Mode {
 export function PrvPanel({ path }: { path: string }) {
   const mode = modeOf(path);
   const isImageLike = mode === "image" || mode === "tiff";
+  const isXlsxCanvasPreview = mode === "table" && /\.xlsx$/i.test(path);
   const [url, setUrl] = useState<string | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [errMsg, setErrMsg] = useState("");
@@ -259,9 +261,28 @@ export function PrvPanel({ path }: { path: string }) {
     [exporting, path, showNotice],
   );
 
+  const handleSheetPreviewStatus = useCallback(
+    (next: "loading" | "ready" | "error", msg?: string) => {
+      setStatus(next);
+      if (next === "error" && msg) {
+        setErrMsg(msg);
+      } else if (next === "ready") {
+        setErrMsg("");
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     let alive = true;
-    if (mode === "table" || mode === "pptx" || mode === "docx") return; // 表格、PPTX 与 DOCX 预览由各自组件自管数据加载
+    if (mode === "table") {
+      // 非 .xlsx 表格由 TablePreview 自管加载，立即置 ready 避免 PrvToolbar 常驻「加载中」；.xlsx 由 SheetEditor(readOnly) 回调驱动状态。
+      if (!isXlsxCanvasPreview) {
+        setStatus("ready");
+      }
+      return;
+    }
+    if (mode === "pptx" || mode === "docx") return; // PPTX 与 DOCX 预览由各自组件自管数据加载
     if (mode === "unsupported") {
       setStatus("error");
       setErrMsg(
@@ -390,9 +411,25 @@ export function PrvPanel({ path }: { path: string }) {
       <div
         ref={bodyRef}
         className="prv-body"
-        style={{ "--prv-zoom": mode === "pptx" || mode === "docx" ? "1" : String(zoom) } as React.CSSProperties}
+        style={{
+          "--prv-zoom":
+            mode === "pptx" || mode === "docx" || isXlsxCanvasPreview ? "1" : String(zoom),
+        } as React.CSSProperties}
       >
-        {mode === "table" && status !== "error" && <TablePreview key={`${path}:${docReloadKey}`} path={path} />}
+        {mode === "table" && isXlsxCanvasPreview && status !== "error" && (
+          <SheetEditor
+            key={path}
+            path={path}
+            readOnly
+            reloadKey={docReloadKey}
+            externalZoom={zoom}
+            onZoomChange={handleZoomChange}
+            onStatusChange={handleSheetPreviewStatus}
+          />
+        )}
+        {mode === "table" && !isXlsxCanvasPreview && status !== "error" && (
+          <TablePreview key={`${path}:${docReloadKey}`} path={path} />
+        )}
         {mode === "pptx" && (
           <PptxPreview
             path={path}

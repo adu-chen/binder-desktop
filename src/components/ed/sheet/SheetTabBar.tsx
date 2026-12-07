@@ -7,13 +7,14 @@ export interface SheetTabBarProps {
   activeSheetId: string;
   stats: SelectionAggregateStats;
   zoom: number;
+  readOnly?: boolean;
   onSelectSheet: (sheetId: string) => void;
   onZoomChange: (nextZoom: number) => void;
-  onAddSheet: () => void;
+  onAddSheet?: () => void;
   onDuplicateSheet?: (sheetId: string, sourceName: string) => void;
   onSetTabColor?: (sheetId: string, color: string | null) => void;
-  onRenameSheet: (sheetId: string, newName: string) => void;
-  onDeleteSheet: (sheetId: string) => void;
+  onRenameSheet?: (sheetId: string, newName: string) => void;
+  onDeleteSheet?: (sheetId: string) => void;
 }
 
 const TAB_COLOR_SWATCHES = ["#C24A2A", "#D97706", "#2E6F4A", "#1D4ED8", "#6D28D9", "#374151"] as const;
@@ -32,6 +33,7 @@ export function SheetTabBar({
   activeSheetId,
   stats,
   zoom,
+  readOnly = false,
   onSelectSheet,
   onZoomChange,
   onAddSheet,
@@ -49,7 +51,7 @@ export function SheetTabBar({
     const trimmed = renameDraft.trim();
     const sid = renamingId;
     setRenamingId(null);
-    if (trimmed) onRenameSheet(sid, trimmed);
+    if (trimmed && !readOnly) onRenameSheet?.(sid, trimmed);
   };
 
   return (
@@ -81,23 +83,25 @@ export function SheetTabBar({
           minWidth: 0,
         }}
       >
-        <button
-          type="button"
-          title="新增空白工作表"
-          onClick={onAddSheet}
-          style={{
-            width: "24px",
-            border: "none",
-            background: "transparent",
-            color: "var(--ink-2, #221F1A)",
-            fontSize: "15px",
-            fontWeight: 500,
-            cursor: "pointer",
-            flexShrink: 0,
-          }}
-        >
-          +
-        </button>
+        {!readOnly && onAddSheet && (
+          <button
+            type="button"
+            title="新增空白工作表"
+            onClick={onAddSheet}
+            style={{
+              width: "24px",
+              border: "none",
+              background: "transparent",
+              color: "var(--ink-2, #221F1A)",
+              fontSize: "15px",
+              fontWeight: 500,
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            +
+          </button>
+        )}
         {sheets.map((s) => {
           const isActive = s.sheetId === activeSheetId;
           const isRenaming = renamingId === s.sheetId;
@@ -135,16 +139,24 @@ export function SheetTabBar({
               type="button"
               role="tab"
               aria-selected={isActive}
-              title="双击重命名，右键管理工作表"
+              title={readOnly ? s.name : "双击重命名，右键管理工作表"}
               onClick={() => onSelectSheet(s.sheetId)}
-              onDoubleClick={() => {
-                setRenamingId(s.sheetId);
-                setRenameDraft(s.name);
-              }}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                setTabMenu({ sheetId: s.sheetId, name: s.name, x: e.clientX, y: e.clientY });
-              }}
+              onDoubleClick={
+                readOnly
+                  ? undefined
+                  : () => {
+                      setRenamingId(s.sheetId);
+                      setRenameDraft(s.name);
+                    }
+              }
+              onContextMenu={
+                readOnly
+                  ? undefined
+                  : (e) => {
+                      e.preventDefault();
+                      setTabMenu({ sheetId: s.sheetId, name: s.name, x: e.clientX, y: e.clientY });
+                    }
+              }
               style={{
                 fontSize: "12px",
                 padding: "0 12px",
@@ -171,7 +183,7 @@ export function SheetTabBar({
       </div>
 
       {/* 工作表标签右键菜单 */}
-      {tabMenu && (
+      {!readOnly && tabMenu && (
         <div
           role="menu"
           onMouseLeave={() => setTabMenu(null)}
@@ -281,7 +293,7 @@ export function SheetTabBar({
               onClick={() => {
                 const sid = tabMenu.sheetId;
                 setTabMenu(null);
-                onDeleteSheet(sid);
+                onDeleteSheet?.(sid);
               }}
               style={{
                 display: "block",

@@ -478,6 +478,10 @@ export function Workbench() {
             const isHtmlCanvasActive = hostKind === "html_canvas" && Boolean(activeTab);
             const isPlainTextActive = hostKind === "plain_text" && Boolean(activeTab);
             const hideRichEditor = isPreviewActive || isPptxActive || isSheetActive || isHtmlCanvasActive || isPlainTextActive;
+            const openSheetTabs = tabs.filter((tab) => {
+              const tabEditFormat = edStore.getSnapshot().sessions[tab.path]?.editFormat;
+              return resolveEditorHostKind(tab.kind, tabEditFormat, tab.path) === "sheet";
+            });
             return (
               <>
                 {isPreviewActive && activeTab && (
@@ -486,9 +490,20 @@ export function Workbench() {
                 {isPptxActive && activeTab && (
                   <PptxEditor key={activeTab.path} path={activeTab.path} />
                 )}
-                {isSheetActive && activeTab && (
-                  <SheetEditor key={activeTab.path} path={activeTab.path} />
-                )}
+                {/* WP-2.1：已打开的 XLSX 表格标签切页保活（与富文本 Editor 一致，隐藏态保留 Canvas/Tile/滚动位） */}
+                {openSheetTabs.map((sheetTab) => {
+                  const isCurrentSheet = isSheetActive && activeTab?.path === sheetTab.path;
+                  return (
+                    <div
+                      key={sheetTab.path}
+                      data-sheet-keepalive={sheetTab.path}
+                      style={isCurrentSheet ? { display: "contents" } : { display: "none" }}
+                      aria-hidden={!isCurrentSheet || undefined}
+                    >
+                      <SheetEditor path={sheetTab.path} visible={editorVisible && isCurrentSheet} />
+                    </div>
+                  );
+                })}
                 {isHtmlCanvasActive && activeTab && (
                   <HtmlCanvasEditor key={activeTab.path} path={activeTab.path} />
                 )}
