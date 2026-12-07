@@ -19,6 +19,7 @@ import type {
 import type { GridRange, LayoutIndex } from "../../../../sheet/model/LayoutIndex";
 import type { SheetDataModel } from "../../../../sheet/model/TileCache";
 import type { GridContextMenuKind } from "../overlays/GridContextMenu";
+import { computeAutoScrollDelta } from "../../../../sheet/interaction/SheetInteractionUtils";
 
 /**
  * WP-2.4a-2 · 表格指针状态机（从 SheetEditor 抽离的拖选 / 填充柄 / 行高列宽拖拽 / 右键）。
@@ -160,6 +161,49 @@ export function useSheetPointerMachine({
   bumpRender,
 }: UseSheetPointerMachineOptions) {
   const dragRef = useRef<DragMode>(null);
+  // WP-2.4b · 拖拽边缘自动滚动：rAF 循环按边缘增量滚动并对同一指针事件续算选区。
+  const autoScrollRef = useRef<{ raf: number; last: ReactMouseEvent<HTMLDivElement> | null }>({
+    raf: 0,
+    last: null,
+  });
+
+  const stopAutoScroll = () => {
+    if (autoScrollRef.current.raf) {
+      cancelAnimationFrame(autoScrollRef.current.raf);
+      autoScrollRef.current.raf = 0;
+    }
+    autoScrollRef.current.last = null;
+  };
+
+  const startAutoScroll = (event: ReactMouseEvent<HTMLDivElement>) => {
+    autoScrollRef.current.last = event;
+    if (autoScrollRef.current.raf) return;
+    const tick = () => {
+      const last = autoScrollRef.current.last;
+      const container = scrollContainerRef.current;
+      if (!last || !container) {
+        autoScrollRef.current.raf = 0;
+        return;
+      }
+      const rect = container.getBoundingClientRect();
+      const width = rect.width || container.clientWidth;
+      const height = rect.height || container.clientHeight;
+      const { dx, dy } = computeAutoScrollDelta(
+        { x: last.clientX - rect.left, y: last.clientY - rect.top },
+        { width, height },
+      );
+      if (dx === 0 && dy === 0) {
+        autoScrollRef.current.raf = 0;
+        return;
+      }
+      container.scrollLeft += dx;
+      container.scrollTop += dy;
+      scrollPosRef.current = { left: container.scrollLeft, top: container.scrollTop };
+      handlePointerMove(last);
+      autoScrollRef.current.raf = requestAnimationFrame(tick);
+    };
+    autoScrollRef.current.raf = requestAnimationFrame(tick);
+  };
 
   const handlePointerDown = (e: ReactMouseEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !activeLayout || !activeData) return;
@@ -397,9 +441,24 @@ export function useSheetPointerMachine({
         });
       }
     }
+
+    // 拖拽中靠近/离开视口边缘时启停自动滚动。
+    if (dragRef.current) {
+      const container = scrollContainerRef.current;
+      const rect = container?.getBoundingClientRect();
+      const width = rect?.width || container?.clientWidth || 0;
+      const height = rect?.height || container?.clientHeight || 0;
+      const { dx, dy } = computeAutoScrollDelta(
+        { x: e.clientX - (rect?.left ?? 0), y: e.clientY - (rect?.top ?? 0) },
+        { width, height },
+      );
+      if (dx !== 0 || dy !== 0) startAutoScroll(e);
+      else stopAutoScroll();
+    }
   };
 
   const handlePointerUp = (e: ReactMouseEvent<HTMLDivElement>) => {
+    stopAutoScroll();
     const drag = dragRef.current;
     dragRef.current = null;
     if (!drag || !activeLayout || !activeData || !activeSheet) return;

@@ -1,0 +1,35 @@
+{
+  "id": "ED-XLSX-WP2-4B-2-AUTOSCROLL-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类在 WP-2.4b 第一批提交后下达「继续下一步」，推进 WP-2.4b 第二批首项：拖拽边缘 Auto-scroll。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP2-4B-2-AUTOSCROLL-01.md",
+  "scope_reason": "拖拽到视口边缘时以 rAF 循环自动滚动（离开停帧、抬键必停），新增纯几何增量函数与单测。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP2-4B-2-AUTOSCROLL-01.md",
+    ".governance/scopes/ED-XLSX-WP2-4B-2-AUTOSCROLL-01.json",
+    ".governance/active_scope.json",
+    "src/components/ed/sheet/hooks/useSheetPointerMachine.ts",
+    "src/sheet/interaction/SheetInteractionUtils.ts",
+    "src/sheet/sheetCore.test.ts",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "WP-2.4b 剩余项顺延 ED-XLSX-WP2-4B-3：浮动图表随滚 + 8 向缩放手柄 + 数据源彩框、公式框选与跨表 Point Mode、全表查找防跳项。",
+    "全量前端套件仍有 7 个与本单无因果的既有失败文件（与 HEAD 基线一致）。"
+  ],
+  "_archived_at": "2026-12-07T20:06:00Z"
+}

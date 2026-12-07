@@ -406,6 +406,27 @@ export function serializeSelectionToHtml(
 }
 
 /**
+ * WP-2.4b · 拖拽边缘 Auto-scroll：指针进入视口边缘阈值区时给出每帧滚动增量。
+ * 越靠近边缘增量越大（线性 1→step），离开阈值区返回 0（调用方据此停帧）。
+ */
+export function computeAutoScrollDelta(
+  pointer: { x: number; y: number },
+  viewport: { width: number; height: number },
+  edge = 24,
+  step = 14,
+): { dx: number; dy: number } {
+  const ramp = (distanceInside: number) =>
+    Math.max(1, Math.ceil(step * Math.min(1, Math.max(0, distanceInside) / edge)));
+  let dx = 0;
+  let dy = 0;
+  if (pointer.x < edge) dx = -ramp(edge - pointer.x);
+  else if (pointer.x > viewport.width - edge) dx = ramp(pointer.x - (viewport.width - edge));
+  if (pointer.y < edge) dy = -ramp(edge - pointer.y);
+  else if (pointer.y > viewport.height - edge) dy = ramp(pointer.y - (viewport.height - edge));
+  return { dx, dy };
+}
+
+/**
  * WP-2.4b · 公式 Point Mode：把公式中**最后一个** A1 引用按 Excel 语义循环切换绝对/相对：
  * `A1 → $A$1 → A$1 → $A1 → A1`（含 `$` 锁定的行列分别翻转）。
  */

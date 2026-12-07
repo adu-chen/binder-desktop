@@ -5,6 +5,7 @@ import { formatCellForCanvas } from "./model/NumFmtEngine";
 import { renderSpreadsheetCanvas, type GridRenderState } from "./renderer/GridCanvasRenderer";
 
 import {
+  computeAutoScrollDelta,
   findDataValidationViolation,
   toggleFormulaRefAbsolute,
   serializeSelectionToHtml,
@@ -761,5 +762,30 @@ describe("WP-2.4b 交互 P1（公式 Point Mode / 数据验证拦截 / 行高自
     expect(findDataValidationViolation(rules, "2", 1, 0, "已取消")).toBeNull();
     // 首尾空格按 trim 后比较。
     expect(findDataValidationViolation(rules, "1", 0, 0, " 进行中 ")).toBeNull();
+  });
+});
+
+
+describe("WP-2.4b-2 拖拽边缘 Auto-scroll", () => {
+  it("按指针到视口边缘的距离给出成比例的滚动增量，中心区域为 0", () => {
+    const viewport = { width: 640, height: 420 };
+    expect(computeAutoScrollDelta({ x: 320, y: 210 }, viewport)).toEqual({ dx: 0, dy: 0 });
+
+    const left = computeAutoScrollDelta({ x: 4, y: 210 }, viewport);
+    expect(left.dx).toBeLessThan(0);
+    expect(Math.abs(left.dx)).toBeLessThanOrEqual(14);
+    expect(left.dy).toBe(0);
+
+    const right = computeAutoScrollDelta({ x: 638, y: 210 }, viewport);
+    expect(right.dx).toBeGreaterThan(0);
+    expect(Math.abs(right.dx)).toBeLessThanOrEqual(14);
+
+    const corner = computeAutoScrollDelta({ x: 632, y: 416 }, viewport);
+    expect(corner.dx).toBeGreaterThan(0);
+    expect(corner.dy).toBeGreaterThan(0);
+
+    // 越靠边缘增量越大。
+    const nearEdge = computeAutoScrollDelta({ x: 615, y: 210 }, viewport);
+    expect(right.dx).toBeGreaterThanOrEqual(nearEdge.dx);
   });
 });
