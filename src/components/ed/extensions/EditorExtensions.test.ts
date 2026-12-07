@@ -3635,4 +3635,54 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
       host.remove();
     }
   });
+
+  // covers: BR-ED-DATA-003
+  it("Wave 5 F5：ColumnChart 静态 generateHTML 输出保留 data-block-id 与非 0x0 盒尺寸（离屏快照无 NodeView 兼容）", async () => {
+    const { generateHTML } = await import("@tiptap/core");
+    const pmDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "columnChart",
+          attrs: {
+            blockId: "b_x_CHART_STATIC_1",
+            title: "Q3 区域营收",
+            chartType: "column",
+            categories: ["华东", "华南"],
+            series: [{ name: "营收", values: [120, 95], color: "#156082" }],
+          },
+        },
+        {
+          type: "columnChart",
+          attrs: {
+            blockId: "b_x_CHART_STATIC_2",
+            title: "自定义尺寸图",
+            chartType: "bar",
+            width: 480,
+            height: 240,
+            align: "left",
+            categories: ["A", "B"],
+            series: [{ name: "S1", values: [10, 20] }],
+          },
+        },
+      ],
+    };
+
+    const html = generateHTML(pmDoc, buildEditorExtensions("full"));
+    const wrap = document.createElement("div");
+    wrap.innerHTML = html;
+    const charts = wrap.querySelectorAll<HTMLElement>('div[data-type="columnChart"]');
+    expect(charts.length).toBe(2);
+
+    expect(charts[0]?.getAttribute("data-block-id")).toBe("b_x_CHART_STATIC_1");
+    expect(charts[0]?.style.display).toBe("block");
+    expect(charts[0]?.style.width).toBe("540px");
+    expect(charts[0]?.style.height).toBe("290px");
+    expect(charts[0]?.style.minHeight).toBe("290px");
+
+    expect(charts[1]?.getAttribute("data-block-id")).toBe("b_x_CHART_STATIC_2");
+    expect(charts[1]?.style.width).toBe("480px");
+    expect(charts[1]?.style.height).toBe("240px");
+    expect(charts[1]?.style.minHeight).toBe("240px");
+  });
 });

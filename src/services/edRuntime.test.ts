@@ -1222,6 +1222,94 @@ describe("edService 工作区保存全部（REQ-ED-019）", () => {
     expect(saved.content).toContain("# 标题");
   });
 
+  // covers: BR-ED-DATA-006
+  it("Wave 5 F2：plan_workspace_operation 新建含 3 行待办表格的 .md 在后台随 saveAllOpenDocuments 成功保存", async () => {
+    const { parseMarkdownForEditing } = await import("../components/ed/markdown/markdownCodec");
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("../components/ed/extensions");
+    const tableMd = [
+      "# Q4 启动会议纪要",
+      "",
+      "| 待办事项 | 负责人 | 截止日期 |",
+      "| --- | --- | --- |",
+      "| 确定 Q4 OKR | 张三 | 2026-10-15 |",
+      "| 完成架构评审 | 李四 | 2026-10-20 |",
+      "| 发布客户案例 | 王五 | 2026-10-25 |",
+    ].join("\n");
+    const parsed = parseMarkdownForEditing(tableMd);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    // 模拟 Editor(full) 执行 replace_document 预览后 TrailingNode 自动补尾部空 <p></p>
+    const editor = new Editor({ extensions: buildEditorExtensions("full"), content: "<p></p>" });
+    let editorHtml = "";
+    try {
+      editor.commands.setContent(parsed.html, { emitUpdate: true });
+      editorHtml = editor.getHTML();
+    } finally {
+      editor.destroy();
+    }
+    expect(editorHtml).toMatch(/<\/table><p[^>]*><\/p>$/);
+
+    deStore.reset();
+    edStore.loadDoc("会议纪要_Q4启动.md", editorHtml, "100", null, "markdown", "html");
+    edStore.setMarkdownSource("会议纪要_Q4启动.md", "");
+    tabsStore.openDoc("会议纪要_Q4启动.md");
+    edStore.setTabState("会议纪要_Q4启动.md", "pending_diff");
+    deStore.addDiff({
+      diffId: "diff-create-md-f2",
+      relPath: "会议纪要_Q4启动.md",
+      blockId: "",
+      blockIndex: null,
+      locationLabel: "新文档初始内容",
+      patchKind: "replace_document",
+      title: "AI 建议新建 会议纪要_Q4启动.md",
+      before: "",
+      after: parsed.html,
+      state: "pending",
+      draftPreviewState: "applied",
+      draftApplied: true,
+      draftAfterContent: editorHtml,
+      createdAt: Date.now(),
+    });
+
+    // 切换到另一个活跃标签（.docx）并注册活动保存处理器
+    openDirty("Q3 业务复盘汇报.docx", "<p>docx</p>", "200", "html", "html");
+    bindActiveEditorDocument({
+      relPath: "Q3 业务复盘汇报.docx",
+      loadSeq: edStore.getSnapshot().loadSeq,
+      editFormat: "html",
+      contentFormat: "html",
+    });
+    const activeDocxSave = vi.fn(async () => ({ ok: true }));
+    registerActiveSaveHandler(activeDocxSave);
+
+    const commands: string[] = [];
+    invokeMock.mockImplementation((_command, args) => {
+      const request = (args as { request: { command: string } }).request;
+      commands.push(request.command);
+      if (request.command === "de.accept_draft_diff") return Promise.resolve(ok({ accepted: true }));
+      if (request.command === "ws.save_doc") return Promise.resolve(ok({ baseline: "101" }));
+      if (request.command === "ed.persist_session_snapshot") return Promise.resolve(ok({}));
+      return Promise.resolve(ok({}));
+    });
+
+    const result = await saveAllOpenDocuments();
+
+    expect(activeDocxSave).toHaveBeenCalledOnce();
+    expect(result.failed).toEqual([]);
+    expect(result.saved).toEqual(["Q3 业务复盘汇报.docx", "会议纪要_Q4启动.md"]);
+    expect(commands).toContain("de.accept_draft_diff");
+    expect(commands).toContain("ws.save_doc");
+    const [saved] = commandParams("ws.save_doc");
+    expect(saved.relPath).toBe("会议纪要_Q4启动.md");
+    expect(saved.baseline).toBe("100");
+    expect(String(saved.content)).toContain("# Q4 启动会议纪要");
+    expect(String(saved.content)).toContain("确定 Q4 OKR");
+    expect(String(saved.content)).toContain("发布客户案例");
+    deStore.reset();
+  });
+
   it("后台 BDocx 直接按 DOCX 2.0 会话调用 doc.save_ooxml_package（绝不回退 doc.save_from_edit）", async () => {
     const JSZip = (await import("jszip")).default;
     const { clearDocxV2Session, setDocxV2BaseSession } = await import("../docxEngine/index");
@@ -1306,6 +1394,51 @@ describe("serializeMarkdownFromHtml（ED 后台 Markdown 序列化）", () => {
     expect(result.markdown).toMatch(/^---\ntitle: 示例\n---\n\n/);
     expect(result.markdown).toContain("# 标题");
     expect(result.markdown).toContain("**正文**");
+  });
+
+  // covers: BR-ED-DATA-006
+  it("Wave 5 F2：含末尾待办表格/任务列表的 Markdown 经 TipTap TrailingNode 注入尾部空段落后仍可无损往返", async () => {
+    const { parseMarkdownForEditing } = await import("../components/ed/markdown/markdownCodec");
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("../components/ed/extensions");
+    const cases: Array<[string, string, string]> = [
+      [
+        "table-tail",
+        [
+          "# Q4 启动会议纪要",
+          "",
+          "| 待办事项 | 负责人 | 截止日期 |",
+          "| --- | --- | --- |",
+          "| 确定 Q4 OKR | 张三 | 2026-10-15 |",
+          "| 完成架构评审 | 李四 | 2026-10-20 |",
+          "| 发布客户案例 | 王五 | 2026-10-25 |",
+        ].join("\n"),
+        "确定 Q4 OKR",
+      ],
+      [
+        "task-list-tail",
+        "# 待办\n\n- [ ] 待办一\n- [x] 已完成二",
+        "已完成二",
+      ],
+      ["empty-doc", "", ""],
+    ];
+    for (const [, md, expectedSnippet] of cases) {
+      const parsed = parseMarkdownForEditing(md);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) continue;
+      const editor = new Editor({ extensions: buildEditorExtensions("full"), content: "<p></p>" });
+      try {
+        editor.commands.setContent(parsed.html, { emitUpdate: true });
+        const editorHtml = editor.getHTML();
+        const serialized = serializeMarkdownFromHtml(editorHtml, "");
+        expect(serialized).toMatchObject({ ok: true });
+        if (serialized.ok && expectedSnippet) {
+          expect(serialized.markdown).toContain(expectedSnippet);
+        }
+      } finally {
+        editor.destroy();
+      }
+    }
   });
 });
 

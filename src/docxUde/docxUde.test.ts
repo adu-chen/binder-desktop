@@ -3110,4 +3110,71 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
     expect(outXml).not.toContain("STALE_OLD_SHAPE_XML");
     expect(outXml).toContain("更新后形状文案");
   });
+
+  // covers: BR-ED-DATA-003
+  it("Wave 5 F3：docx_inspect(blocks) 为 columnChart / tocBlock / shape 投影可读摘要与 chartSummary，不再返回空 logicalText", () => {
+    const state = createUniversalState({
+      type: "doc",
+      content: [
+        {
+          type: "columnChart",
+          attrs: {
+            blockId: "b_x_CHART_F3",
+            title: "2026 Q3 各区域营收对比",
+            chartType: "column",
+            categories: ["华东", "华南", "华北"],
+            series: [
+              { name: "Q3 实际", values: [120, 95, 80], color: "#156082" },
+              { name: "Q3 目标", values: [110, 90, 85], color: "#94A3B8" },
+            ],
+          },
+        },
+        {
+          type: "tocBlock",
+          attrs: {
+            blockId: "b_x_TOC_F3",
+            tocTitle: "核心目录",
+            maxLevel: 2,
+            entriesJson: JSON.stringify([{ level: 1, text: "一、总览" }, { level: 2, text: "1.1 营收" }]),
+          },
+        },
+        {
+          type: "shape",
+          attrs: {
+            blockId: "b_x_SHAPE_F3",
+            preset: "roundRect",
+            text: "关键结论框",
+          },
+        },
+      ],
+    });
+
+    const blocks = projectBlocksWithDeltaStyle(state);
+    expect(blocks).toHaveLength(3);
+
+    const chart = blocks[0]!;
+    expect(chart.nodeType).toBe("columnChart");
+    expect(chart.logicalText).toContain("[chart:column]");
+    expect(chart.logicalText).toContain("2026 Q3 各区域营收对比");
+    expect(chart.logicalText).toContain("华东,华南,华北");
+    expect(chart.logicalText).toContain("Q3 实际(#156082)=[120,95,80]");
+    expect(chart.chartSummary).toEqual({
+      title: "2026 Q3 各区域营收对比",
+      chartType: "column",
+      categories: ["华东", "华南", "华北"],
+      series: [
+        { name: "Q3 实际", values: [120, 95, 80], color: "#156082" },
+        { name: "Q3 目标", values: [110, 90, 85], color: "#94A3B8" },
+      ],
+    });
+
+    const toc = blocks[1]!;
+    expect(toc.nodeType).toBe("tocBlock");
+    expect(toc.logicalText).toBe("[toc] 核心目录 (maxLevel=2, entries=2)");
+    expect(toc.chartSummary).toBeUndefined();
+
+    const shape = blocks[2]!;
+    expect(shape.nodeType).toBe("shape");
+    expect(shape.logicalText).toBe("[shape:roundRect] 关键结论框");
+  });
 });

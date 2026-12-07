@@ -1,0 +1,33 @@
+{
+  "id": "ED-WAVE5-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T08:30:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类要求“检查待提交，并治理后提交所有修改”，沿用按模块拆分治理与原子提交裁定。",
+  "issue_trace": ".governance/issues/ED-WAVE5-FIX-01.md",
+  "scope_reason": "Wave 5 ED 模块修复：ColumnChart 静态 HTML 尺寸保留、DocxUde 图表与目录块摘要投影（补充 projector.ts 异常可观测日志）、Markdown 表格保存/往返修复及前端单测 covers 标注补齐。",
+  "allowed_files": [
+    ".governance/issues/ED-WAVE5-FIX-01.md",
+    ".governance/scopes/archive/ED-WAVE5-FIX-01.json",
+    "src/components/ed/extensions/ColumnChart.ts",
+    "src/components/ed/extensions/EditorExtensions.test.ts",
+    "src/components/ed/markdown/markdownCodec.ts",
+    "src/docxUde/projector.ts",
+    "src/docxUde/docxUde.test.ts",
+    "src/services/edRuntime.test.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "EditorExtensions.test.ts 存在历史既有基线失败（非 Wave 5 引入），Wave 5 新增 ColumnChart F5 用例已定向验证通过。"
+  ]
+}

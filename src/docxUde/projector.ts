@@ -1,3 +1,4 @@
+import { normalizeChartData } from "../components/ed/extensions/ColumnChart";
 import { buildCharIndexMap } from "./charIndexMap";
 import { computeCanonicalBlockFingerprint, stableJson } from "./fingerprint";
 import { buildDocumentOutline, type OutlineHeadingNode } from "./queryEngine";
@@ -34,6 +35,13 @@ export interface LayoutGeometryFeedback {
   overflowBlocks: Array<{ blockId: string; page: number; heightPx: number }>;
 }
 
+export interface ChartBlockSummary {
+  title: string;
+  chartType: string;
+  categories: string[];
+  series: Array<{ name: string; values: number[]; color?: string }>;
+}
+
 export interface DeltaBlockProjection {
   blockId: string;
   blockIndex: number;
@@ -42,6 +50,8 @@ export interface DeltaBlockProjection {
   /** S3：表格块的规范 tableId 与行列摘要，消除 b_tbl_* 与 b_x_* 双 ID 割裂。 */
   tableId?: string;
   tableSummary?: { rows: number; cols: number };
+  /** Wave 5 F3：图表块的结构化摘要（title / chartType / categories / series），避免 Agent 误判为空占位块。 */
+  chartSummary?: ChartBlockSummary;
   /** S3：独立图片段落的规范 binderImageId。 */
   binderImageId?: string;
   /** S4：复合容器块（table / list / callout / blockquote / coverPage）的直接子项数。 */
@@ -231,6 +241,25 @@ export interface ProjectBlocksOptions {
   includeCapabilities?: boolean;
 }
 
+function buildChartSummary(node: import("@tiptap/pm/model").Node): ChartBlockSummary {
+  const attrs = (node.attrs ?? {}) as Record<string, unknown>;
+  const title = typeof attrs.title === "string" ? attrs.title.trim() : "";
+  const chartType = typeof attrs.chartType === "string" && attrs.chartType.trim()
+    ? attrs.chartType.trim()
+    : "column";
+  const normalized = normalizeChartData(attrs);
+  return {
+    title,
+    chartType,
+    categories: [...normalized.categories],
+    series: normalized.series.map((s) => ({
+      name: s.name,
+      values: [...s.values],
+      ...(s.color ? { color: s.color } : {}),
+    })),
+  };
+}
+
 function summarizeContainerText(node: import("@tiptap/pm/model").Node): string {
   if (node.type.name === "table") {
     const rowPreviews: string[] = [];
@@ -245,6 +274,50 @@ function summarizeContainerText(node: import("@tiptap/pm/model").Node): string {
     }
     const preview = rowPreviews.join(" / ");
     return preview.length > 160 ? `${preview.slice(0, 157)}...` : preview;
+  }
+  if (node.type.name === "columnChart") {
+    const summary = buildChartSummary(node);
+    const seriesText = summary.series
+      .map((s) => `${s.name}${s.color ? `(${s.color})` : ""}=[${s.values.join(",")}]`)
+      .join("; ");
+    const parts = [
+      `[chart:${summary.chartType}]`,
+      summary.title || "未命名图表",
+      summary.categories.length > 0 ? `categories=[${summary.categories.join(",")}]` : "",
+      seriesText ? `series: ${seriesText}` : "",
+    ].filter(Boolean);
+    const preview = parts.join(" | ");
+    return preview.length > 240 ? `${preview.slice(0, 237)}...` : preview;
+  }
+  if (node.type.name === "tocBlock") {
+    const tocTitle = typeof node.attrs?.tocTitle === "string" && node.attrs.tocTitle.trim()
+      ? node.attrs.tocTitle.trim()
+      : "目录";
+    const maxLevel = Number(node.attrs?.maxLevel ?? 3);
+    let entryCount = 0;
+    if (typeof node.attrs?.entriesJson === "string") {
+      try {
+        const parsed = JSON.parse(node.attrs.entriesJson);
+        if (Array.isArray(parsed)) entryCount = parsed.length;
+      } catch (err) {
+        // ignore malformed entriesJson (ADU §5.5 log on catch)
+        console.debug("[ED-ED-EDIT] projectTocBlock malformed entriesJson:", err instanceof Error ? err.message : String(err));
+      }
+    }
+    return `[toc] ${tocTitle} (maxLevel=${maxLevel}, entries=${entryCount})`;
+  }
+  if (node.type.name === "shape") {
+    const preset = typeof node.attrs?.preset === "string" && node.attrs.preset.trim()
+      ? node.attrs.preset.trim()
+      : "rect";
+    const text = typeof node.attrs?.text === "string" ? node.attrs.text.trim() : "";
+    const preview = text ? `[shape:${preset}] ${text}` : `[shape:${preset}]`;
+    return preview.length > 240 ? `${preview.slice(0, 237)}...` : preview;
+  }
+  if (node.type.name === "mathBlock" || node.type.name === "math") {
+    const latex = typeof node.attrs?.latex === "string" ? node.attrs.latex.trim() : "";
+    const preview = latex ? `[math] ${latex}` : "[math]";
+    return preview.length > 240 ? `${preview.slice(0, 237)}...` : preview;
   }
   const raw = node.textContent;
   return raw.length > 240 ? `${raw.slice(0, 237)}...` : raw;
@@ -431,6 +504,9 @@ export function projectBlocksWithDeltaStyle(
     const tableSummary = node.type.name === "table"
       ? { rows: node.childCount, cols: node.childCount > 0 ? node.child(0).childCount : 0 }
       : undefined;
+    const chartSummary = node.type.name === "columnChart"
+      ? buildChartSummary(node)
+      : undefined;
     const isContainer = !node.isTextblock && node.childCount > 0 && node.type.name !== "table";
 
     out.push({
@@ -440,6 +516,7 @@ export function projectBlocksWithDeltaStyle(
       ...(node.type.name === "heading" ? { headingLevel: Number(node.attrs?.level ?? 1) } : {}),
       ...(tableId ? { tableId } : {}),
       ...(tableSummary ? { tableSummary } : {}),
+      ...(chartSummary ? { chartSummary } : {}),
       ...(binderImageId ? { binderImageId } : {}),
       ...(isContainer ? { childCount: node.childCount } : {}),
       styleId: styleView.styleId,

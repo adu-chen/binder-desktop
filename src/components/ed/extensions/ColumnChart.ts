@@ -1060,8 +1060,29 @@ export const ColumnChart = Node.create({
   parseHTML() {
     return [{ tag: 'div[data-type="columnChart"]', getAttrs: (el) => (readColumns(el) ? {} : false) }];
   },
-  renderHTML({ HTMLAttributes }) {
-    return ["div", mergeAttributes({ "data-type": "columnChart" }, HTMLAttributes)];
+  renderHTML({ node, HTMLAttributes }) {
+    const rawW = Number(node.attrs.width);
+    const rawH = Number(node.attrs.height);
+    const width = Number.isFinite(rawW) && rawW > 0 ? Math.round(rawW) : 540;
+    const height = Number.isFinite(rawH) && rawH > 0 ? Math.round(rawH) : 290;
+    const align = (node.attrs.align as ChartAlign) || "center";
+    const marginStyle = align === "left"
+      ? "margin:8px auto 8px 0;"
+      : align === "right"
+        ? "margin:8px 0 8px auto;"
+        : "margin:8px auto;";
+    const boxStyle = `display:block;width:${width}px;max-width:100%;height:${height}px;min-height:${height}px;box-sizing:border-box;${marginStyle}`;
+    const existingStyle = typeof HTMLAttributes.style === "string" && HTMLAttributes.style.trim()
+      ? `${HTMLAttributes.style.trim().replace(/;$/, "")};`
+      : "";
+    return [
+      "div",
+      mergeAttributes(
+        { "data-type": "columnChart" },
+        HTMLAttributes,
+        { style: `${existingStyle}${boxStyle}` },
+      ),
+    ];
   },
   addNodeView() {
     return ({ node, editor, getPos }) => {

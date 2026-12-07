@@ -192,19 +192,46 @@ function normalizeMark(mark: JSONContent): { type: string; attrs?: Record<string
   return { type: mark.type ?? "unknown" };
 }
 
+function isEmptyTrailingParagraph(node: JSONContent): boolean {
+  if (node.type !== "paragraph") return false;
+  if (!node.content || node.content.length === 0) return true;
+  return node.content.every(
+    (child) =>
+      child.type === "text"
+      && (!child.text || child.text.trim() === "")
+      && !(child.marks && child.marks.length > 0),
+  );
+}
+
+/**
+ * 剥离文档尾部的空占位段落：TipTap StarterKit 的 TrailingNode 会在末尾表格/任务列表/代码块后
+ * 自动补一个空 `<p></p>` 供光标落点，空文档也默认带一个空 `<p></p>`；CommonMark/GFM 语法
+ * 不表达尾部空段落，重解析时会被自然折叠，序列化前剥离可避免误报 ED_MARKDOWN_ROUNDTRIP_FAILED。
+ */
+function stripTrailingEmptyParagraphs(doc: JSONContent): JSONContent {
+  if (doc.type !== "doc" || !Array.isArray(doc.content) || doc.content.length === 0) return doc;
+  let end = doc.content.length;
+  while (end > 0 && isEmptyTrailingParagraph(doc.content[end - 1])) {
+    end -= 1;
+  }
+  if (end === doc.content.length) return doc;
+  return { ...doc, content: doc.content.slice(0, end) };
+}
+
 export function normalizeMarkdownSemantic(node: JSONContent): JSONContent {
-  const normalized: JSONContent = { type: node.type };
-  if (node.text !== undefined) normalized.text = node.text;
-  const attrs = semanticAttrs(node);
+  const source = node.type === "doc" ? stripTrailingEmptyParagraphs(node) : node;
+  const normalized: JSONContent = { type: source.type };
+  if (source.text !== undefined) normalized.text = source.text;
+  const attrs = semanticAttrs(source);
   if (attrs) normalized.attrs = attrs;
   // 保留 frontMatter 但不参与语义等价比较（它是只读保留字段，不随编辑内容变化）
-  if (node.type === "doc" && node.attrs?.frontMatter) {
-    normalized.attrs = { ...(normalized.attrs ?? {}), frontMatter: node.attrs.frontMatter };
+  if (source.type === "doc" && source.attrs?.frontMatter) {
+    normalized.attrs = { ...(normalized.attrs ?? {}), frontMatter: source.attrs.frontMatter };
   }
-  if (node.marks?.length) {
-    normalized.marks = node.marks.map(normalizeMark).sort((a, b) => String(a.type).localeCompare(String(b.type)));
+  if (source.marks?.length) {
+    normalized.marks = source.marks.map(normalizeMark).sort((a, b) => String(a.type).localeCompare(String(b.type)));
   }
-  if (node.content?.length) normalized.content = node.content.map((child) => normalizeMarkdownSemantic(child));
+  if (source.content?.length) normalized.content = source.content.map((child) => normalizeMarkdownSemantic(child));
   return normalized;
 }
 
@@ -223,9 +250,12 @@ export function serializeMarkdownDocument(json: JSONContent): MarkdownSerializeR
   if (unsupported) {
     return { ok: false, code: "ED_MARKDOWN_UNSUPPORTED_MODEL", message: unsupported };
   }
-  // 序列化前提取 frontMatter 并临时移除，序列化后再前置写入
+  // 序列化前提取 frontMatter 并临时移除，同时剥离编辑器 TrailingNode 注入的尾部空占位段
   const frontMatter = (json.attrs?.frontMatter as string | undefined) ?? "";
-  const serializeJson = frontMatter ? { ...json, attrs: { ...(json.attrs as Record<string, unknown> ?? {}), frontMatter: undefined } } : json;
+  const withoutFrontMatter = frontMatter
+    ? { ...json, attrs: { ...(json.attrs as Record<string, unknown> ?? {}), frontMatter: undefined } }
+    : json;
+  const serializeJson = stripTrailingEmptyParagraphs(withoutFrontMatter);
   try {
     const markdown = markdownManager().serialize(lowerEmbeddedComponents(serializeJson));
     const reparsed = parseMarkdownModel(markdown);
