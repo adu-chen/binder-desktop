@@ -599,45 +599,10 @@ pub fn commit_layout_update(
         after_delta.charts = Some(chs);
         changed = true;
     }
-    if let Some(mut setup) = page_setup {
+    if let Some(setup) = page_setup {
         // 页面设置写回 OOXML `<pageMargins>/<pageSetup>/<sheetPr>`，因此必须推进脏态并纳入撤销栈。
         let previous = sheet.page_setup.clone();
-        if setup.margins.is_none() {
-            if previous.as_ref().and_then(|old| old.margin.as_deref())
-                == setup.margin.as_deref()
-            {
-                setup.margins = previous.as_ref().and_then(|old| old.margins.clone());
-            }
-            if setup.margins.is_none() {
-                setup.margins = Some(crate::doc::xlsx_styles::default_page_margins(
-                    setup.margin.as_deref(),
-                ));
-            }
-        }
-        if setup.paper_size_code.is_none() {
-            let same_paper = previous
-                .as_ref()
-                .map(|old| old.paper_size == setup.paper_size)
-                .unwrap_or(false);
-            if same_paper {
-                setup.paper_size_code = previous.as_ref().and_then(|old| old.paper_size_code);
-            }
-            if setup.paper_size_code.is_none() {
-                if let Some(name) = setup.paper_size.as_deref() {
-                    setup.paper_size_code =
-                        Some(crate::doc::xlsx_styles::page_setup_paper_code(name));
-                }
-            }
-        }
-        if setup.scale.is_none() {
-            setup.scale = previous.as_ref().and_then(|old| old.scale);
-        }
-        if setup.fit_to_width.is_none() {
-            setup.fit_to_width = previous.as_ref().and_then(|old| old.fit_to_width);
-        }
-        if setup.fit_to_height.is_none() {
-            setup.fit_to_height = previous.as_ref().and_then(|old| old.fit_to_height);
-        }
+        let setup = setup.normalized_with_base(previous.as_ref());
         before_delta.page_setup = previous;
         after_delta.page_setup = Some(setup);
         changed = true;

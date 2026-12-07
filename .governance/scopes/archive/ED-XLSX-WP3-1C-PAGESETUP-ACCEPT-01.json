@@ -1,0 +1,41 @@
+{
+  "id": "ED-XLSX-WP3-1C-PAGESETUP-ACCEPT-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「WP-3.1c」，推进页面设置算子、归一化共享真源与接受保存端到端。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP3-1C-PAGESETUP-ACCEPT-01.md",
+  "scope_reason": "新增 XlsxPageSetup 共享归一化（手工/代理同源），xlsx_edit 接入 page.set_setup 并补齐「草稿→接受→保存→OOXML」端到端证据；目录同步 page ready。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP3-1C-PAGESETUP-ACCEPT-01.md",
+    ".governance/scopes/ED-XLSX-WP3-1C-PAGESETUP-ACCEPT-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/doc/native_xlsx/types.rs",
+    "src-tauri/src/ed/xlsx_session/layout_structure.rs",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "src-tauri/src/ag/xlsx_ude_tools.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src/**",
+    "src-tauri/src/doc/native_xlsx/reader.rs",
+    "src-tauri/src/doc/native_xlsx/writer_parts.rs",
+    "src-tauri/src/doc/native_xlsx/writer_sheet.rs",
+    "src-tauri/src/doc/native_xlsx/charts.rs"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "data.sort/dedupe/replace 需要把排序/去重/替换的补丁构建从提交函数中抽出，单独立单（WP-3.1d）。",
+    "sheet.add/rename/delete 需结构检查点（StructureCheckpoint）编排，layout.auto_fit 需前端文本测量，均未纳入。",
+    "propose_workbook_ops 暂保留为兼容别名，退场评估留到 WP-3.1 收口。",
+    "ADUS 未刷新：本轮未新增 @GOV ID，unindexed_block_ids 维持既有 6 项失败。"
+  ],
+  "_archived_at": "2026-12-08T00:45:00Z"
+}

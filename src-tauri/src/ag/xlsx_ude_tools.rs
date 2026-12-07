@@ -230,9 +230,9 @@ fn catalog_json() -> Value {
             {
                 "id": "page",
                 "label": "打印设置",
-                "status": "planned",
+                "status": "ready",
                 "ops": [
-                    planned("page.set_setup", "page", json!({ "sheetId": "string", "setup": "XlsxPageSetup" }), json!({ "sheetId": "1", "setup": { "orientation": "landscape", "fitToPage": "fit_width" } }))
+                    {"op":"page.set_setup","domain":"page","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","setup":"XlsxPageSetup"},"example":{"op":"page.set_setup","sheetId":"1","setup":{"orientation":"landscape","paperSize":"A4","margin":"narrow","fitToPage":"fit_width"}}}
                 ]
             },
             {
@@ -685,6 +685,13 @@ mod tests {
         let page_only = exec_xlsx_op_catalog(&ctx, &json!({ "domain": "page" })).unwrap();
         let page_only: Value = serde_json::from_str(&page_only).unwrap();
         assert!(page_only["domains"][0]["ops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|op| op["status"] == "ready" && op["implementedBy"] == "xlsx_edit"));
+        let data_only = exec_xlsx_op_catalog(&ctx, &json!({ "domain": "data" })).unwrap();
+        let data_only: Value = serde_json::from_str(&data_only).unwrap();
+        assert!(data_only["domains"][0]["ops"]
             .as_array()
             .unwrap()
             .iter()

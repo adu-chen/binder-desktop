@@ -99,6 +99,47 @@ pub struct XlsxPageSetup {
     pub fit_to_height: Option<u32>,
 }
 
+impl XlsxPageSetup {
+    /// WP-3.1c · 以既有页面设置为基线补全缺省字段（页边距 / 纸张代码 / scale / fit 宽高），
+    /// 供会话布局提交与代理 `xlsx_edit` 共用，保证两条写路径的 OOXML 归一化语义一致。
+    pub fn normalized_with_base(mut self, previous: Option<&XlsxPageSetup>) -> XlsxPageSetup {
+        if self.margins.is_none() {
+            if previous.and_then(|old| old.margin.as_deref()) == self.margin.as_deref() {
+                self.margins = previous.and_then(|old| old.margins.clone());
+            }
+            if self.margins.is_none() {
+                self.margins = Some(crate::doc::xlsx_styles::default_page_margins(
+                    self.margin.as_deref(),
+                ));
+            }
+        }
+        if self.paper_size_code.is_none() {
+            let same_paper = previous
+                .map(|old| old.paper_size == self.paper_size)
+                .unwrap_or(false);
+            if same_paper {
+                self.paper_size_code = previous.and_then(|old| old.paper_size_code);
+            }
+            if self.paper_size_code.is_none() {
+                if let Some(name) = self.paper_size.as_deref() {
+                    self.paper_size_code =
+                        Some(crate::doc::xlsx_styles::page_setup_paper_code(name));
+                }
+            }
+        }
+        if self.scale.is_none() {
+            self.scale = previous.and_then(|old| old.scale);
+        }
+        if self.fit_to_width.is_none() {
+            self.fit_to_width = previous.and_then(|old| old.fit_to_width);
+        }
+        if self.fit_to_height.is_none() {
+            self.fit_to_height = previous.and_then(|old| old.fit_to_height);
+        }
+        self
+    }
+}
+
 /// 工作表元数据（以 `sheet_id` 作为稳定定位键）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

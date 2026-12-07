@@ -691,7 +691,7 @@ pub fn xlsx_edit_definition_json() -> serde_json::Value {
         "type": "function",
         "function": {
             "name": "xlsx_edit",
-            "description": "对可编辑标准 XLSX 工作簿提交单事务跨表编辑批次（先落真 logical_state_preview 草稿层 + 单张 DiffCard，绝不直写磁盘）。0-based 行列 + 稳定 sheetId，支持 cell.set_values / cell.set_formulas / cell.clear / style.apply_range / merge.set / layout.set_dimensions / layout.freeze / layout.hide / filter.set_range / chart.upsert / chart.delete / cf.upsert / cf.delete / validation.upsert / validation.delete；page.set_setup 与 data.* 由后续批次接入（可先用 xlsx_op_catalog 查询可用性）。只读原件会被拒绝，需先创建 *.draft.xlsx。",
+            "description": "对可编辑标准 XLSX 工作簿提交单事务跨表编辑批次（先落真 logical_state_preview 草稿层 + 单张 DiffCard，绝不直写磁盘）。0-based 行列 + 稳定 sheetId，支持 cell.set_values / cell.set_formulas / cell.clear / style.apply_range / merge.set / layout.set_dimensions / layout.freeze / layout.hide / filter.set_range / chart.upsert / chart.delete / cf.upsert / cf.delete / validation.upsert / validation.delete / page.set_setup；data.* 与 sheet.* 由后续批次接入（可先用 xlsx_op_catalog 查询可用性）。只读原件会被拒绝，需先创建 *.draft.xlsx。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -878,13 +878,13 @@ pub fn split_xlsx_edit_operations(
             }
             "merge.set" | "layout.set_dimensions" | "layout.freeze" | "layout.hide"
             | "filter.set_range" | "chart.upsert" | "chart.delete" | "cf.upsert" | "cf.delete"
-            | "validation.upsert" | "validation.delete" => {
+            | "validation.upsert" | "validation.delete" | "page.set_setup" => {
                 // 结构/布局/对象类算子由 `compile_structural_operations` 单独编译，
                 // 但仍计入单批逻辑操作数预算。
                 structural.push(item.clone());
                 continue;
             }
-            "page.set_setup" | "data.sort" | "data.dedupe" | "data.replace" => {
+            "data.sort" | "data.dedupe" | "data.replace" => {
                 return Err(IpcError::new(
                     "AG_XLSX_OP_UNSUPPORTED",
                     &format!("算子 `{op}` 尚未接入 xlsx_edit（当前批次覆盖 cell/style/merge/layout/filter/chart/cf/validation）"),
@@ -1074,6 +1074,16 @@ fn compile_structural_operations(
                 let after = layout.charts.get_or_insert_with(|| sheet.charts.clone());
                 after.retain(|chart| chart.id != chart_id);
             }
+            "page.set_setup" => {
+                let setup: crate::doc::native_xlsx::XlsxPageSetup =
+                    serde_json::from_value(item.get("setup").cloned().ok_or_else(|| {
+                        IpcError::new("AG_TOOL_ARG", "page.set_setup 缺少 setup 对象", false, false)
+                    })?)
+                    .map_err(|e| {
+                        IpcError::new("AG_TOOL_ARG", &format!("页面设置解析失败: {e}"), false, false)
+                    })?;
+                layout.page_setup = Some(setup.normalized_with_base(sheet.page_setup.as_ref()));
+            }
             "cf.upsert" => {
                 let rule: crate::doc::xlsx_styles::XlsxConditionalFormatDef =
                     serde_json::from_value(item.get("rule").cloned().ok_or_else(|| {
@@ -1201,6 +1211,14 @@ fn compile_structural_operations(
             }
             if after.data_validations.is_some() {
                 before.data_validations = Some(sheet.data_validations.clone());
+            }
+            if after.page_setup.is_some() {
+                before.page_setup = Some(
+                    sheet
+                        .page_setup
+                        .clone()
+                        .unwrap_or_else(crate::doc::native_xlsx::XlsxPageSetup::default),
+                );
             }
             ops.push(XlsxJournalOp::LayoutDelta {
                 sheet_id: sheet_id.clone(),
@@ -1915,6 +1933,65 @@ mod tests {
         assert!(sheet.data_validations.is_empty());
 
         let _ = crate::ed::xlsx_session::close_session(&ws_id, "struct.draft.xlsx");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AG-DATA-017
+    #[test]
+    fn xlsx_edit_page_setup_flows_through_draft_accept_and_save_to_ooxml() {
+        let dir = std::env::temp_dir().join(format!("binder_xlsx_page_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ws_id = format!("ws-{}", uuid::Uuid::new_v4());
+        let blank = create_blank_xlsx_bytes(Some("打印")).unwrap();
+        let sha = sha256_hex(&blank);
+        std::fs::write(dir.join("page.draft.xlsx"), &blank).unwrap();
+        register_editable_xlsx(&dir, "page.draft.xlsx", "copy", None, &sha).unwrap();
+
+        let ctx = AgentReadContext::new(&dir, Vec::new()).unwrap();
+        let mut auth = HashSet::new();
+        auth.insert("page.draft.xlsx".to_string());
+        let args = serde_json::json!({
+            "relPath": "page.draft.xlsx",
+            "summary": "打印设置与数据",
+            "operations": [
+                { "op": "cell.set_values", "sheetId": "1", "startRow": 0, "startCol": 0,
+                  "values": [["科目", "金额"], ["收入", 100]] },
+                { "op": "page.set_setup", "sheetId": "1", "setup": {
+                    "orientation": "landscape", "paperSize": "A4", "margin": "narrow",
+                    "fitToPage": "fit_width", "printArea": "A1:C20" } }
+            ]
+        });
+        let (_, proposal, receipt, _) = exec_xlsx_edit_with_trace(
+            &ctx,
+            &ws_id,
+            &auth,
+            &args,
+            ProposalTraceMeta::default(),
+        )
+        .unwrap();
+        assert!(receipt.draft_applied);
+        let session = crate::ed::xlsx_session::inspect_open_session_snapshot(&dir, "page.draft.xlsx")
+            .unwrap()
+            .unwrap();
+        let draft_setup = session.overview.sheets[0].page_setup.clone().unwrap();
+        assert_eq!(draft_setup.orientation.as_deref(), Some("landscape"));
+        assert_eq!(draft_setup.margin.as_deref(), Some("narrow"));
+        assert!(draft_setup.margins.is_some());
+        assert_eq!(draft_setup.fit_to_page.as_deref(), Some("fit_width"));
+        assert_eq!(draft_setup.print_area.as_deref(), Some("A1:C20"));
+
+        // 接受提案 → 保存 → 磁盘 OOXML 页面设置生效且会话回到干净态。
+        let _ = accept_xlsx_proposal(&dir, &ws_id, &proposal.plan_id).unwrap();
+        let saved = save_session(&dir, &ws_id, "page.draft.xlsx", false).unwrap();
+        assert!(!saved.session.dirty);
+        let saved_bytes = std::fs::read(dir.join("page.draft.xlsx")).unwrap();
+        let overview = crate::doc::native_xlsx::inspect_workbook_bytes(&saved_bytes).unwrap();
+        let saved_setup = overview.sheets[0].page_setup.clone().unwrap();
+        assert_eq!(saved_setup.orientation.as_deref(), Some("landscape"));
+        assert_eq!(saved_setup.margin.as_deref(), Some("narrow"));
+        assert_eq!(saved_setup.fit_to_page.as_deref(), Some("fit_width"));
+
+        let _ = crate::ed::xlsx_session::close_session(&ws_id, "page.draft.xlsx");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
