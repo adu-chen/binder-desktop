@@ -36,6 +36,11 @@ export interface DocxV2SessionEntry {
   pendingPmDocGetter?: (() => JSONContent) | null;
   /** UDE 文档级单调递增版本号（每次正文或 SideState 变更原子自增，防陈旧写入）。 */
   docRevision: number;
+  /**
+   * ED-MATH-HASH-FIX-01（F2）：活跃编辑器预览落盘后，若编辑器插件（如 TrailingNode / BlockIdExtension）
+   * 在同一 docRevision 内补全了默认节点/属性，记录 stagedHash → liveHash 映射，避免无外部修改时误报 UDE_STALE_DOCUMENT。
+   */
+  previewHashAlias?: { revision: number; stagedHash: string; liveHash: string } | null;
   styleOverrides: Record<string, DocxStylePatch>;
   headerFooterOverrides: Record<
     string,
@@ -390,7 +395,31 @@ export function commitDocxV2SavedBytes(
     comments: existing?.comments ?? [],
     commentsDirty: keep ? Boolean(existing?.commentsDirty) : false,
     stylesCss: existing?.stylesCss,
+    previewHashAlias: null,
   });
+}
+
+export function recordDocxV2PreviewHashAlias(
+  relPath: string,
+  revision: number,
+  stagedHash: string,
+  liveHash: string,
+): void {
+  const entry = sessions.get(relPath);
+  if (!entry) return;
+  entry.previewHashAlias = { revision, stagedHash, liveHash };
+}
+
+export function getDocxV2PreviewHashAlias(
+  relPath: string,
+): { revision: number; stagedHash: string; liveHash: string } | null {
+  const entry = sessions.get(relPath);
+  if (!entry?.previewHashAlias) return null;
+  if (entry.previewHashAlias.revision !== entry.docRevision) {
+    entry.previewHashAlias = null;
+    return null;
+  }
+  return entry.previewHashAlias;
 }
 
 const standaloneComments = new Map<string, DocxV2CommentItem[]>();

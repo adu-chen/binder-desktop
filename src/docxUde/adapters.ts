@@ -8,10 +8,12 @@ import {
   getDocxV2Comments,
   getDocxV2Notes,
   getDocxV2PageSetupOverride,
+  getDocxV2PreviewHashAlias,
   getDocxV2Revision,
   getDocxV2Session,
   recordDocxV2NoteOverride,
   recordDocxV2PageSetupOverride,
+  recordDocxV2PreviewHashAlias,
   recordDocxV2RichHeaderFooterOverride,
   recordDocxV2StyleOverride,
   replaceDocxV2MetaOverride,
@@ -31,6 +33,7 @@ import { emitBinderEvent } from "../services/binderEvents";
 import { edStore } from "../store/edStore";
 import { defaultPageSetup, edViewPrefsStore } from "../store/edViewPrefsStore";
 import { createDefaultSection, headerFooterUri } from "./sideDomains";
+import { computeDocContentHash } from "./fingerprint";
 import { createUniversalState, executeUdeTransaction, wrapEditorStateAsUniversalState } from "./state";
 import type {
   DocxUniversalState,
@@ -837,7 +840,12 @@ export function createUniversalStateFromEditor(
   relPath?: string,
 ): DocxUniversalState {
   const sideState = relPath ? buildHydratedSideState(relPath, editor.state.doc) : undefined;
-  return wrapEditorStateAsUniversalState(editor.state, docRevision, sideState);
+  const state = wrapEditorStateAsUniversalState(editor.state, docRevision, sideState);
+  const alias = relPath ? getDocxV2PreviewHashAlias(relPath) : null;
+  if (alias && alias.revision === docRevision && alias.liveHash === state.contentHash) {
+    return { ...state, equivalentContentHashes: [alias.stagedHash] };
+  }
+  return state;
 }
 
 /**
@@ -875,6 +883,14 @@ export function runUdeTransactionOnEditor(
           },
         };
       }
+      // ED-MATH-HASH-FIX-01（F2）：记录活跃编辑器插件补全默认节点/属性后的 liveHash 与 stagedHash 等价映射，
+      // 消除同一 docRevision 无外部修改时的假 UDE_STALE_DOCUMENT。
+      if (relPath) {
+        const liveHash = computeDocContentHash(editor.state.doc, result.nextState.sideState as unknown as Record<string, unknown>);
+        if (liveHash !== result.contentHash) {
+          recordDocxV2PreviewHashAlias(relPath, result.nextRevision, result.contentHash, liveHash);
+        }
+      }
     }
   }
   return result;
@@ -884,10 +900,16 @@ export function runUdeTransactionOnEditor(
 export function createUniversalStateFromV2Session(relPath: string): DocxUniversalState | null {
   const session = getDocxV2Session(relPath);
   if (!session?.pmDoc) return null;
-  return createUniversalState(session.pmDoc, {
-    docRevision: getDocxV2Revision(relPath),
+  const docRevision = getDocxV2Revision(relPath);
+  const state = createUniversalState(session.pmDoc, {
+    docRevision,
     sideState: buildHydratedSideState(relPath, session.pmDoc),
   });
+  const alias = getDocxV2PreviewHashAlias(relPath);
+  if (alias && alias.revision === docRevision && alias.liveHash === state.contentHash) {
+    return { ...state, equivalentContentHashes: [alias.stagedHash] };
+  }
+  return state;
 }
 
 /**

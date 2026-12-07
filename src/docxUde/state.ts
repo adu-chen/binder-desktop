@@ -477,7 +477,11 @@ export function executeUdeTransaction(
     };
   }
 
-  if (request.expectedContentHash !== undefined && request.expectedContentHash !== state.contentHash) {
+  const hashMatches =
+    request.expectedContentHash === undefined
+    || request.expectedContentHash === state.contentHash
+    || Boolean(state.equivalentContentHashes?.includes(request.expectedContentHash));
+  if (!hashMatches) {
     return {
       ok: false,
       error: {

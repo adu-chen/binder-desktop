@@ -3610,4 +3610,148 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
     const secondHeaderCell = insertedTbl.child(0).child(1);
     expect(secondHeaderCell.textContent).toBe("");
   });
+
+  // covers: BR-DOC-DATA-002
+  // covers: BR-ED-DATA-001
+  it("ED-MATH-HASH-FIX-01（F3/F2）：L2 范数公式（\\| / \\big* / \\Vert / \\vert / \\mid / \\langle / \\rangle）OMML 转换与预检，以及活跃编辑器默认属性/TrailingNode 补全后同 docRevision 零假 UDE_STALE_DOCUMENT", async () => {
+    const { latexToOmml } = await import("../docxEngine/math");
+    const { computeDocContentHash } = await import("./fingerprint");
+    const { executeEditorUdeTransaction } = await import("../services/edUdeBridge");
+
+    // 1) F3: L2 范数 + 定界/尺寸修饰命令 OMML 转换
+    const l2Formula = String.raw`\mathcal{L}(\mathbf{w}) = \frac{1}{n}\sum_{i=1}^{n}\bigl(y_i - \langle \mathbf{w}, \mathbf{x}_i \rangle\bigr)^2 + \lambda \Bigl\|\mathbf{w}\Bigr\|_2^2 + \biggl\Vert \mathbf{u} \biggr\Vert + \big\vert x \Big\vert + \bigg( a \mid b \Bigg)`;
+    const omml = latexToOmml(l2Formula);
+    expect(omml).toContain("‖");
+    expect(omml).toContain("⟨");
+    expect(omml).toContain("⟩");
+    expect(omml).toContain("∣");
+    expect(omml).toContain("|");
+
+    // 2) F2 Layer 1: computeDocContentHash 对 null/undefined 默认等价 attrs 归一化一致
+    const docCompact = {
+      type: "doc",
+      content: [{ type: "paragraph", attrs: { blockId: "b_p_NORM1" }, content: [{ type: "text", text: "正文" }] }],
+    };
+    const docWithNullDefaults = {
+      type: "doc",
+      content: [{ type: "paragraph", attrs: { blockId: "b_p_NORM1", textAlign: null, lineHeight: null, ooxmlOriginalXml: null }, content: [{ type: "text", text: "正文" }] }],
+    };
+    expect(computeDocContentHash(docCompact)).toBe(computeDocContentHash(docWithNullDefaults));
+
+    // 3) F2 Layer 2: 模拟批次 2 插入 mathBlock（含 L2 范数 \| 与 \big）+ table 后，
+    //    活跃编辑器 dispatch 时插件（如 TrailingNode）自动在末尾补空段落导致 liveHash != stagedHash；
+    //    紧邻批次 3 携带 stagedHash（next_base）在同 docRevision 下不得误报 UDE_STALE_DOCUMENT，
+    //    而发生真实人工编辑后仍严格拦截 STALE_DOCUMENT。
+    const relPath = "test/ed-math-hash-f2.draft.docx";
+    const baseBytes = await buildMinimalRichDocxBytes();
+    const initialPm = {
+      type: "doc",
+      content: [{ type: "paragraph", attrs: { blockId: "b_p_F2_ROOT" }, content: [{ type: "text", text: "初始段" }] }],
+    };
+    setDocxV2BaseSession(relPath, baseBytes, initialPm);
+
+    try {
+      const schema = createUniversalDocxSchema();
+      let liveState = createHeadlessEditorState(initialPm, schema);
+      const mockLiveEditor = {
+        isDestroyed: false,
+        get state() {
+          return liveState;
+        },
+        view: {
+          dispatch(tr: import("@tiptap/pm/state").Transaction) {
+            liveState = liveState.apply(tr);
+            // 模拟 TipTap StarterKit TrailingNode 插件：若末块为 table，自动补尾部空段
+            const last = liveState.doc.lastChild;
+            if (last && last.type.name === "table") {
+              const trailingP = schema.nodes.paragraph.create({ blockId: "b_p_TRAILING_AUTO" });
+              liveState = liveState.apply(liveState.tr.insert(liveState.doc.content.size, trailingP));
+            }
+          },
+        },
+      } as unknown as import("@tiptap/core").Editor;
+
+      const batch2 = executeEditorUdeTransaction(
+        relPath,
+        {
+          operations: [
+            {
+              op: "block.insert",
+              anchorBlockId: "b_p_F2_ROOT",
+              position: "after",
+              spec: {
+                nodeType: "table",
+                hasHeaderRow: true,
+                rows: [["指标", "值"], ["L2", "0.01"]],
+              },
+            },
+            {
+              op: "block.insert",
+              anchorBlockId: "b_p_F2_ROOT",
+              position: "after",
+              spec: {
+                nodeType: "mathBlock",
+                latex: String.raw`\lambda \bigl\|\mathbf{w}\bigr\|_2^2`,
+              },
+            },
+          ],
+        },
+        mockLiveEditor,
+      );
+      expect(batch2.ok).toBe(true);
+      if (!batch2.ok) return;
+
+      // 确认 live editor 确实因 TrailingNode 补段产生了与 staged 不同的实时哈希
+      const liveHashAfterBatch2 = computeDocContentHash(
+        mockLiveEditor.state.doc,
+        batch2.nextState.sideState as unknown as Record<string, unknown>,
+      );
+      expect(liveHashAfterBatch2).not.toBe(batch2.contentHash);
+
+      // 批次 3 携带批次 2 回执的 nextRevision + staged contentHash（未发生外部编辑）→ 必须通过
+      const batch3 = executeEditorUdeTransaction(
+        relPath,
+        {
+          expectedRevision: batch2.nextRevision,
+          expectedContentHash: batch2.contentHash,
+          operations: [
+            {
+              op: "span.replace",
+              blockId: "b_p_F2_ROOT",
+              selector: { mode: "quote", exact: "初始段" },
+              replacement: "已续写段",
+            },
+          ],
+        },
+        mockLiveEditor,
+      );
+      expect(batch3.ok).toBe(true);
+      if (!batch3.ok) return;
+
+      // 模拟真实人工编辑修改正文（未走 UDE）→ 旧哈希仍必须触发 STALE_DOCUMENT 保护
+      liveState = liveState.apply(liveState.tr.insertText("人工改动", 1));
+      const staleAttempt = executeEditorUdeTransaction(
+        relPath,
+        {
+          expectedRevision: batch3.nextRevision,
+          expectedContentHash: batch3.contentHash,
+          operations: [
+            {
+              op: "span.replace",
+              blockId: "b_p_F2_ROOT",
+              selector: { mode: "quote", exact: "已续写段" },
+              replacement: "应被拒",
+            },
+          ],
+        },
+        mockLiveEditor,
+      );
+      expect(staleAttempt.ok).toBe(false);
+      if (!staleAttempt.ok) {
+        expect(staleAttempt.error.code).toBe("STALE_DOCUMENT");
+      }
+    } finally {
+      clearDocxV2Session(relPath);
+    }
+  });
 });

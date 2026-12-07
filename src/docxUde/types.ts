@@ -791,6 +791,8 @@ export interface DocxUniversalState {
   readonly editorState: EditorState;
   readonly docRevision: number;
   readonly contentHash: string;
+  /** 同 docRevision 下经活跃编辑器插件默认属性归一化后与 `contentHash` 逻辑等价的暂存哈希集合。 */
+  readonly equivalentContentHashes?: readonly string[];
   /** 8 大非内容域统一状态容器（D1–D8 一等公民）。 */
   readonly sideState: UdeSideState;
 }

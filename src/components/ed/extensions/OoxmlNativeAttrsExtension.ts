@@ -109,42 +109,59 @@ export function applyTableColumnWidthsToDom(wrapper: HTMLElement, tbl: HTMLTable
         .split(",")
         .map((s) => Number(s.trim()))
         .filter((n) => Number.isFinite(n) && n > 0)
+        .map((n) => Math.max(24, Math.round(n)))
     : [];
+
+  const syncColgroupAndTable = (targetTbl: HTMLTableElement, widths: number[], syncColsFromParsed: boolean) => {
+    const targetCols = Array.from(targetTbl.querySelectorAll<HTMLElement>(":scope > colgroup > col"));
+    if (syncColsFromParsed && targetCols.length === widths.length) {
+      for (let i = 0; i < widths.length; i += 1) {
+        const targetCss = `${widths[i]}px`;
+        if (targetCols[i].style.width !== targetCss) {
+          targetCols[i].style.width = targetCss;
+        }
+        // 清除 prosemirror-tables TableView 遗留的 col.style.minWidth，避免与收缩后的列宽冲突
+        if (targetCols[i].style.minWidth) {
+          targetCols[i].style.minWidth = "";
+        }
+      }
+    }
+    if (widths.length > 0) {
+      const totalPx = Math.round(widths.reduce((sum, w) => sum + w, 0));
+      targetTbl.style.width = `${totalPx}px`;
+      targetTbl.style.minWidth = "0";
+      targetTbl.style.maxWidth = "100%";
+      targetTbl.style.tableLayout = "fixed";
+    } else {
+      targetTbl.style.width = "";
+      targetTbl.style.minWidth = "";
+      targetTbl.style.maxWidth = "";
+      targetTbl.style.tableLayout = "";
+    }
+  };
 
   const colEls = Array.from(tbl.querySelectorAll<HTMLElement>(":scope > colgroup > col"));
   let effectiveWidths: number[] = [];
 
   if (parsedCols.length > 0) {
     effectiveWidths = parsedCols;
-    if (colEls.length === parsedCols.length) {
-      for (let i = 0; i < parsedCols.length; i += 1) {
-        const targetCss = `${parsedCols[i]}px`;
-        if (colEls[i].style.width !== targetCss) {
-          colEls[i].style.width = targetCss;
-        }
-      }
-    }
   } else if (colEls.length > 0) {
     const domWidths = colEls.map((col) => {
       const m = /^(\d+(?:\.\d+)?)px$/i.exec(col.style.width.trim());
-      return m ? Number(m[1]) : 0;
+      return m ? Math.max(24, Math.round(Number(m[1]))) : 0;
     });
     if (domWidths.every((w) => w > 0)) {
       effectiveWidths = domWidths;
     }
   }
 
-  if (effectiveWidths.length > 0) {
-    const totalPx = Math.round(effectiveWidths.reduce((sum, w) => sum + w, 0));
-    tbl.style.width = `${totalPx}px`;
-    tbl.style.minWidth = "0";
-    tbl.style.maxWidth = "100%";
-    tbl.style.tableLayout = "fixed";
-  } else {
-    tbl.style.width = "";
-    tbl.style.minWidth = "";
-    tbl.style.maxWidth = "";
-    tbl.style.tableLayout = "";
+  syncColgroupAndTable(tbl, effectiveWidths, parsedCols.length > 0);
+
+  // ED-TABLE-COLWIDTH-CLIP-FIX-01（B1-b）：同步跨页重复表头（tr.ed-table-page-seam > ... > table.ed-table-page-repeat）
+  // 的宽度与 <colgroup>，避免主表收缩至 490px 时重复表头仍锁在 602px 反向放大横向溢出（overflowPx 22→112）。
+  const repeatTables = tbl.querySelectorAll<HTMLTableElement>("tr.ed-table-page-seam table.ed-table-page-repeat");
+  for (const repeatTbl of repeatTables) {
+    syncColgroupAndTable(repeatTbl, effectiveWidths, effectiveWidths.length > 0);
   }
 }
 
@@ -280,7 +297,7 @@ export const OoxmlNativeAttrsExtension = Extension.create({
                     for (let k = 0; k < cw.length && rect.left + k < colMap.width; k += 1) {
                       const val = Number(cw[k]);
                       if (Number.isFinite(val) && val > 0 && colPx[rect.left + k] === null) {
-                        colPx[rect.left + k] = Math.round(val);
+                        colPx[rect.left + k] = Math.max(24, Math.round(val));
                       }
                     }
                   }

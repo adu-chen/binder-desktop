@@ -982,9 +982,14 @@ const LEFT_RIGHT_CHARS: Record<string, string> = {
   ']': ']',
   '|': '|',
   '.': '',
+  '/': '/',
   '\\{': '{',
   '\\}': '}',
   '\\|': '‖',
+  '\\vert': '|',
+  '\\Vert': '‖',
+  '\\mid': '∣',
+  '\\backslash': '\\',
   '\\langle': '⟨',
   '\\rangle': '⟩',
   '\\lfloor': '⌊',
@@ -1138,6 +1143,36 @@ function parseControl(p: LatexParser): string {
       return mathRun('{')
     case '}':
       return mathRun('}')
+    case '|':
+    case 'Vert':
+      return mathRun('‖')
+    case 'vert':
+      return mathRun('|')
+    case 'mid':
+      return mathRun('∣')
+    case 'langle':
+      return mathRun('⟨')
+    case 'rangle':
+      return mathRun('⟩')
+    case 'big':
+    case 'Big':
+    case 'bigg':
+    case 'Bigg':
+    case 'bigl':
+    case 'bigr':
+    case 'bigm':
+    case 'Bigl':
+    case 'Bigr':
+    case 'Bigm':
+    case 'biggl':
+    case 'biggr':
+    case 'biggm':
+    case 'Biggl':
+    case 'Biggr':
+    case 'Biggm': {
+      const delim = readDelimiter(p)
+      return delim ? mathRun(delim) : ''
+    }
     case '%':
     case '&':
     case '$':

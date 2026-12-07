@@ -43,6 +43,33 @@ export function computeCanonicalBlockFingerprint(
 }
 
 /**
+ * 规范化 PM JSON 节点/Mark 的 `attrs`：剔除 `null` / `undefined` 默认等价键，
+ * 消除无头构造与活跃 TipTap 编辑器补齐默认 `null` 属性导致的假 `content_hash_mismatch`。
+ */
+function canonicalizePmJsonForHash(value: unknown): unknown {
+  if (value === null || value === undefined || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(canonicalizePmJsonForHash);
+  const record = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(record)) {
+    if (v === undefined) continue;
+    if (k === "attrs" && v && typeof v === "object" && !Array.isArray(v)) {
+      const cleanedAttrs: Record<string, unknown> = {};
+      for (const [ak, av] of Object.entries(v as Record<string, unknown>)) {
+        if (av === null || av === undefined) continue;
+        cleanedAttrs[ak] = av;
+      }
+      if (Object.keys(cleanedAttrs).length > 0) {
+        out.attrs = cleanedAttrs;
+      }
+      continue;
+    }
+    out[k] = canonicalizePmJsonForHash(v);
+  }
+  return out;
+}
+
+/**
  * 文档级规范内容哈希（覆盖完整正文 PM JSON 及可选的非正文 SideState 摘要），
  * 与单调递增的 `docRevision` 共同构成 UDE 双层乐观锁。
  */
@@ -53,6 +80,7 @@ export function computeDocContentHash(
   const docJson = pmDoc && typeof pmDoc === "object" && "toJSON" in pmDoc && typeof pmDoc.toJSON === "function"
     ? pmDoc.toJSON()
     : pmDoc;
-  const payload = sideStateSummary ? { doc: docJson, side: sideStateSummary } : { doc: docJson };
+  const canonicalDoc = canonicalizePmJsonForHash(docJson);
+  const payload = sideStateSummary ? { doc: canonicalDoc, side: sideStateSummary } : { doc: canonicalDoc };
   return `doc-v1-${fnv1a32Hex(stableJson(payload))}`;
 }

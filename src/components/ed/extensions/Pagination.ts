@@ -466,10 +466,22 @@ function renderTablePageGap(view: EditorView, gap: HTMLElement, pageBreak: PageB
   if (source && pageBreak.tableHeaderRows) {
     const header = source.cloneNode(false) as HTMLTableElement;
     header.className = "ed-table-page-repeat";
+    // ED-TABLE-COLWIDTH-CLIP-FIX-01（B1-b）：若源表有显式像素宽（如 490px），首帧即继承到跨页重复表头，
+    // 防止 CSS calc(100% - margins) 602px 宽于主表并干扰横向溢出审计。
+    if (/^\d+(?:\.\d+)?px$/i.test(source.style.width.trim())) {
+      header.style.width = source.style.width;
+      header.style.minWidth = "0";
+      header.style.maxWidth = "100%";
+      header.style.tableLayout = "fixed";
+    }
     const columns = source.querySelector(":scope > colgroup");
     if (columns) header.appendChild(columns.cloneNode(true));
     const body = header.createTBody();
-    for (const original of originalRows.slice(0, pageBreak.tableHeaderRows)) body.appendChild(original.cloneNode(true));
+    for (const original of originalRows.slice(0, pageBreak.tableHeaderRows)) {
+      const clonedRow = original.cloneNode(true) as HTMLTableRowElement;
+      clonedRow.setAttribute("data-ed-table-repeat-row", "1");
+      body.appendChild(clonedRow);
+    }
     header.querySelectorAll("[data-block-id], [contenteditable]").forEach((el) => {
       el.removeAttribute("data-block-id");
       el.removeAttribute("contenteditable");

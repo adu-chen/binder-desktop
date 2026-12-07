@@ -1,0 +1,35 @@
+{
+  "id": "ED-WAVE8-MATH-HASH-COLWIDTH-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T12:16:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类要求“检查待提交，并治理后提交所有修改”，沿用按模块拆分治理与原子提交裁定。",
+  "issue_trace": ".governance/issues/ED-WAVE8-MATH-HASH-COLWIDTH-FIX-01.md",
+  "scope_reason": "Wave 8 ED 模块修复：支持 L2 范数/定界符宏 OMML 转换与预检、消除活跃编辑器默认属性/TrailingNode 补全导致的同 docRevision 假 UDE_STALE_DOCUMENT、修复多列表格缩窄列宽遗留 minWidth 与跨页重复表头同步，并规范单行 covers 标注。",
+  "allowed_files": [
+    ".governance/issues/ED-WAVE8-MATH-HASH-COLWIDTH-FIX-01.md",
+    ".governance/scopes/archive/ED-WAVE8-MATH-HASH-COLWIDTH-FIX-01.json",
+    "src/components/ed/extensions/EditorExtensions.test.ts",
+    "src/components/ed/extensions/OoxmlNativeAttrsExtension.ts",
+    "src/components/ed/extensions/Pagination.ts",
+    "src/docxEngine/math.ts",
+    "src/docxEngine/v2SessionStore.ts",
+    "src/docxUde/adapters.ts",
+    "src/docxUde/docxUde.test.ts",
+    "src/docxUde/fingerprint.ts",
+    "src/docxUde/state.ts",
+    "src/docxUde/types.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": []
+}

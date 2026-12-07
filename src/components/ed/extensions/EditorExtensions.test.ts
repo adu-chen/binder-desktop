@@ -3685,4 +3685,62 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(charts[1]?.style.height).toBe("240px");
     expect(charts[1]?.style.minHeight).toBe("240px");
   });
+
+  // covers: BR-ED-DATA-003
+  it("ED-TABLE-COLWIDTH-CLIP-FIX-01（B1-b）：缩小多列表格列宽至 490px 时清除遗留 col.minWidth 并同步跨页重复表头宽度，且钳制异常 1px 列宽 >= 24px", async () => {
+    const { applyTableColumnWidthsToDom } = await import("./OoxmlNativeAttrsExtension");
+    const wrapper = document.createElement("div");
+    wrapper.className = "tableWrapper";
+    wrapper.setAttribute("data-ooxml-col-widths-px", "120,120,125,125");
+    wrapper.innerHTML = `
+      <table style="width:602px">
+        <colgroup>
+          <col style="width:150px;min-width:150px">
+          <col style="width:150px;min-width:150px">
+          <col style="width:151px;min-width:151px">
+          <col style="width:151px;min-width:151px">
+        </colgroup>
+        <tbody>
+          <tr><th>A</th><th>B</th><th>C</th><th>D</th></tr>
+          <tr class="ed-table-page-seam">
+            <td colspan="4">
+              <div class="ed-page-gap">
+                <table class="ed-table-page-repeat" style="width:602px">
+                  <colgroup>
+                    <col style="width:150px;min-width:150px">
+                    <col style="width:150px;min-width:150px">
+                    <col style="width:151px;min-width:151px">
+                    <col style="width:151px;min-width:151px">
+                  </colgroup>
+                  <tbody><tr><th>A</th><th>B</th><th>C</th><th>D</th></tr></tbody>
+                </table>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+    const tbl = wrapper.querySelector<HTMLTableElement>(":scope > table")!;
+    const repeatTbl = tbl.querySelector<HTMLTableElement>("table.ed-table-page-repeat")!;
+
+    applyTableColumnWidthsToDom(wrapper, tbl);
+
+    expect(tbl.style.width).toBe("490px");
+    expect(tbl.style.tableLayout).toBe("fixed");
+    const mainCols = Array.from(tbl.querySelectorAll<HTMLElement>(":scope > colgroup > col"));
+    expect(mainCols.map((c) => c.style.width)).toEqual(["120px", "120px", "125px", "125px"]);
+    expect(mainCols.every((c) => c.style.minWidth === "")).toBe(true);
+
+    // 跨页重复表头同步收缩至 490px（绝不再锁死在 602px 导致反向溢出 112px）
+    expect(repeatTbl.style.width).toBe("490px");
+    const repeatCols = Array.from(repeatTbl.querySelectorAll<HTMLElement>(":scope > colgroup > col"));
+    expect(repeatCols.map((c) => c.style.width)).toEqual(["120px", "120px", "125px", "125px"]);
+    expect(repeatCols.every((c) => c.style.minWidth === "")).toBe(true);
+
+    // 异常 1px 历史列宽自动钳制 >= 24px，杜绝首帧 clientWidth=1 塌陷
+    wrapper.setAttribute("data-ooxml-col-widths-px", "1,1,1,1");
+    applyTableColumnWidthsToDom(wrapper, tbl);
+    expect(tbl.style.width).toBe("96px");
+    expect(mainCols.map((c) => c.style.width)).toEqual(["24px", "24px", "24px", "24px"]);
+  });
 });
