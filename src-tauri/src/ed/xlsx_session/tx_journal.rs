@@ -44,11 +44,13 @@ pub fn commit_transaction(
     );
 
     // 预检会话、幂等键、基线版本与能力约束
-    let (overview_clone, existing_overlay, existing_style_overrides, target_coords): (
+    let _ = ws_root;
+    let (overview_clone, existing_overlay, existing_style_overrides, target_coords, active_base_ref): (
         XlsxWorkbookOverview,
         HashMap<(String, u32, u32), CellOverlay>,
         HashMap<(String, u32, u32), u32>,
         Vec<(String, u32, u32)>,
+        BaseBytesRef,
     ) = {
         let guard = registry()
             .lock()
@@ -169,19 +171,12 @@ pub fn commit_transaction(
             ses.overlay.clone(),
             ses.style_overrides.clone(),
             coords,
+            ses.active_base_bytes_ref(),
         )
     };
 
-    // 读取磁盘基线对应格以构造精确 inverse_patches（在锁外做文件 IO）
-    let abs = resolve_abs(ws_root, &rel)?;
-    let disk_bytes = std::fs::read(&abs).map_err(|e| {
-        IpcError::new(
-            "DOC_XLSX_READ_FAILED",
-            &format!("读取工作簿文件失败: {e}"),
-            true,
-            false,
-        )
-    })?;
+    // 读取当前活跃基线对应格以构造精确 inverse_patches（在锁外执行，不依赖过时磁盘字节）
+    let disk_bytes = active_base_ref.load_bytes()?;
     let mut disk_cells: HashMap<(String, u32, u32), XlsxCell> = HashMap::new();
     let mut bounds_by_sheet: HashMap<String, (u32, u32, u32, u32)> = HashMap::new();
     for (sid, r, c) in &target_coords {
@@ -281,11 +276,16 @@ pub fn commit_transaction(
         merge_delta: None,
         ops: Vec::new(),
     };
-    ses.journal.push(tx);
+    ses.journal.push(tx.clone());
     ses.undo_cursor = ses.journal.len();
     ses.revision = next_rev;
     ses.idempotent_receipts
         .insert(request_id.to_string(), (payload_hash, next_rev));
+    ses.append_wal(&[wal::XlsxWalRecord::TxAppended {
+        tx,
+        undo_cursor: ses.undo_cursor,
+        revision: next_rev,
+    }]);
 
     let mut affected = Vec::with_capacity(patches.len());
     let mut changed_by_sheet: HashMap<String, Vec<(u32, u32)>> = HashMap::new();
@@ -356,12 +356,12 @@ pub fn commit_transaction(
         .collect();
     let recalc_sheets = build_recalc_sheets(ses);
     let cache = ses.archive_cache.clone();
+    let post_active_base = ses.active_base_bytes_ref();
     let snapshot = ses.snapshot();
     drop(guard);
 
     // 锁外增量重算下游公式，并把最新值与「需失效缓存」的公式坐标回填会话。
     recalculate_and_record(
-        ws_root,
         workspace_id,
         rel_path,
         requests,
@@ -369,6 +369,7 @@ pub fn commit_transaction(
         &mut affected,
         &recalc_sheets,
         cache,
+        &post_active_base,
     );
 
     Ok(XlsxMutationResult {
@@ -393,10 +394,11 @@ pub fn step_history(
     rel_path: &str,
     redo: bool,
 ) -> Result<XlsxMutationResult, IpcError> {
+    let _ = ws_root;
     let rel = normalize_rel(rel_path);
     let key = (workspace_id.to_string(), rel.clone());
 
-    let (snapshot, delta_patches, overlay_post, style_post, overview_post, history_cache) = {
+    let (snapshot, delta_patches, overlay_post, style_post, overview_post, history_cache, history_active_base) = {
         let mut guard = registry()
             .lock()
             .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
@@ -463,6 +465,10 @@ pub fn step_history(
 
         ses.revision += 1;
         ses.rebuild_overlay();
+        ses.append_wal(&[wal::XlsxWalRecord::CursorMoved {
+            undo_cursor: ses.undo_cursor,
+            revision: ses.revision,
+        }]);
         (
             ses.snapshot(),
             delta_patches,
@@ -470,35 +476,34 @@ pub fn step_history(
             ses.style_overrides.clone(),
             ses.overview.clone(),
             ses.archive_cache.clone(),
+            ses.active_base_bytes_ref(),
         )
     };
 
-    // 若包含纯样式变更（SetStyle），为避免前端刷新时将原格值覆盖为空，从磁盘基线按包围盒补齐真实值/公式
+    // 若包含纯样式变更（SetStyle），为避免前端刷新时将原格值覆盖为空，从当前活跃基线按包围盒补齐真实值/公式
     let has_style_patch = delta_patches
         .iter()
         .any(|p| matches!(p.action, XlsxCellPatchOp::SetStyle { .. }));
     let mut disk_cells_by_key: HashMap<(String, u32, u32), XlsxCell> = HashMap::new();
     if has_style_patch {
-        if let Ok(abs) = resolve_abs(ws_root, &rel) {
-            if let Ok(bytes) = std::fs::read(&abs) {
-                let mut bounds_by_sheet: HashMap<&str, (u32, u32, u32, u32)> = HashMap::new();
-                for p in &delta_patches {
-                    if matches!(p.action, XlsxCellPatchOp::SetStyle { .. }) {
-                        let e = bounds_by_sheet
-                            .entry(p.sheet_id.as_str())
-                            .or_insert((p.row, p.row, p.col, p.col));
-                        e.0 = e.0.min(p.row);
-                        e.1 = e.1.max(p.row);
-                        e.2 = e.2.min(p.col);
-                        e.3 = e.3.max(p.col);
-                    }
+        if let Ok(bytes) = history_active_base.load_bytes() {
+            let mut bounds_by_sheet: HashMap<&str, (u32, u32, u32, u32)> = HashMap::new();
+            for p in &delta_patches {
+                if matches!(p.action, XlsxCellPatchOp::SetStyle { .. }) {
+                    let e = bounds_by_sheet
+                        .entry(p.sheet_id.as_str())
+                        .or_insert((p.row, p.row, p.col, p.col));
+                    e.0 = e.0.min(p.row);
+                    e.1 = e.1.max(p.row);
+                    e.2 = e.2.min(p.col);
+                    e.3 = e.3.max(p.col);
                 }
-                for (sid, (r0, r1, c0, c1)) in bounds_by_sheet {
-                    if let Ok(range) = read_range_from_bytes(&bytes, sid, r0, r1, c0, c1, 20_000) {
-                        for cell in range.cells {
-                            disk_cells_by_key
-                                .insert((sid.to_string(), cell.row, cell.col), cell);
-                        }
+            }
+            for (sid, (r0, r1, c0, c1)) in bounds_by_sheet {
+                if let Ok(range) = read_range_from_bytes(&bytes, sid, r0, r1, c0, c1, 20_000) {
+                    for cell in range.cells {
+                        disk_cells_by_key
+                            .insert((sid.to_string(), cell.row, cell.col), cell);
                     }
                 }
             }
@@ -571,7 +576,6 @@ pub fn step_history(
         .collect();
     let recalc_sheets = build_recalc_sheets_from(&overview_post, &overlay_post, &style_post);
     recalculate_and_record(
-        ws_root,
         workspace_id,
         rel_path,
         requests,
@@ -579,6 +583,7 @@ pub fn step_history(
         &mut affected,
         &recalc_sheets,
         history_cache,
+        &history_active_base,
     );
 
     Ok(XlsxMutationResult {
@@ -624,7 +629,13 @@ pub fn resolve_style_index_for_patch(
         .cloned()
         .unwrap_or_default();
     let merged = apply_style_patch(&base, patch);
-    Ok(resolve_or_insert_style(&mut ses.overview.styles, merged))
+    let idx = resolve_or_insert_style(&mut ses.overview.styles, merged);
+    ses.sync_active_style_pool();
+    ses.append_wal(&[wal::XlsxWalRecord::StylesSynced {
+        base_checkpoint_id: ses.active_base_checkpoint_id.clone(),
+        styles: ses.overview.styles.clone(),
+    }]);
+    Ok(idx)
 }
 
 /// 真 `logical_state_preview` 草稿事务落地结果（供 `de::xlsx_diff::stage_agent_proposal_tx` 构造 `XlsxProposal` 与 `XlsxProposalReceipt`）。
@@ -695,15 +706,19 @@ pub fn stage_draft_transaction(
                 has_merge_or_layout = true;
                 push_sheet(sheet_id);
             }
+            XlsxJournalOp::StructureCheckpoint { .. } => {
+                has_merge_or_layout = true;
+            }
         }
     }
 
-    // 2. 锁内预检（若含被取代的旧提案 tx_id，先校验再获取快照准备读写磁盘基线）
+    // 2. 锁内预检（若含被取代的旧提案 tx_id，先校验再获取快照准备读取当前活跃基线）
     let (
         sheet_names_by_id,
         existing_overlay,
         existing_style_overrides,
         pre_tombstone_coords,
+        active_base_ref,
     ) = {
         let mut guard = registry()
             .lock()
@@ -792,12 +807,17 @@ pub fn stage_draft_transaction(
 
         // 若有重叠旧提案被本次新提案取代，先原子 tombstone 旧草稿事务并重放 overlay，确保“先回旧、再落新”无残留
         let mut extra_coords: Vec<(String, u32, u32)> = Vec::new();
+        let mut tombstoned_wal: Vec<wal::XlsxWalRecord> = Vec::new();
         if !tombstone_tx_ids.is_empty() {
             let mut any_tombstoned = false;
             for tx in &mut ses.journal {
                 if tombstone_tx_ids.iter().any(|id| id == &tx.tx_id) && !tx.tombstoned {
                     tx.tombstoned = true;
                     any_tombstoned = true;
+                    tombstoned_wal.push(wal::XlsxWalRecord::TxTombstoned {
+                        tx_id: tx.tx_id.clone(),
+                        revision: ses.revision,
+                    });
                     for p in &tx.patches {
                         extra_coords.push((p.sheet_id.clone(), p.row, p.col));
                     }
@@ -812,6 +832,7 @@ pub fn stage_draft_transaction(
             }
             if any_tombstoned {
                 ses.rebuild_overlay();
+                ses.append_wal(&tombstoned_wal);
             }
         }
 
@@ -826,19 +847,12 @@ pub fn stage_draft_transaction(
             ses.overlay.clone(),
             ses.style_overrides.clone(),
             extra_coords,
+            ses.active_base_bytes_ref(),
         )
     };
 
-    // 3. 锁外读取磁盘基线对应包围盒以构造精准逆操作与 before 样本
-    let abs = resolve_abs(ws_root, &rel)?;
-    let disk_bytes = std::fs::read(&abs).map_err(|e| {
-        IpcError::new(
-            "DOC_XLSX_READ_FAILED",
-            &format!("读取工作簿文件失败: {e}"),
-            true,
-            false,
-        )
-    })?;
+    // 3. 锁外读取当前活跃基线对应包围盒以构造精准逆操作与 before 样本
+    let disk_bytes = active_base_ref.load_bytes()?;
     let mut disk_cells: HashMap<(String, u32, u32), XlsxCell> = HashMap::new();
     let mut bounds_by_sheet: HashMap<String, (u32, u32, u32, u32)> = HashMap::new();
     for p in &flat_patches {
@@ -941,7 +955,7 @@ pub fn stage_draft_transaction(
 
     // 4. 写入统一 journal（origin = AgentDraft），实时物化到会话 overlay/merge/layout
     let tx_id = format!("xdraft-{}", uuid::Uuid::new_v4());
-    let (base_revision, resulting_revision, mut affected, changed_by_sheet, requests, recalc_sheets, cache, snapshot) =
+    let (base_revision, resulting_revision, mut affected, changed_by_sheet, requests, recalc_sheets, cache, post_active_base, snapshot) =
         {
             let mut guard = registry().lock().map_err(|_| {
                 IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false)
@@ -966,10 +980,15 @@ pub fn stage_draft_transaction(
                 merge_delta: None,
                 ops: normalized_ops.clone(),
             };
-            ses.journal.push(tx);
+            ses.journal.push(tx.clone());
             ses.undo_cursor = ses.journal.len();
             ses.revision = next_rev;
             ses.rebuild_overlay();
+            ses.append_wal(&[wal::XlsxWalRecord::TxAppended {
+                tx,
+                undo_cursor: ses.undo_cursor,
+                revision: next_rev,
+            }]);
 
             let mut affected_vec: Vec<XlsxAffectedCell> = Vec::with_capacity(flat_patches.len());
             let mut changed_map: HashMap<String, Vec<(u32, u32)>> = HashMap::new();
@@ -1029,6 +1048,7 @@ pub fn stage_draft_transaction(
                 .collect();
             let rsheets = build_recalc_sheets(ses);
             let cache_clone = ses.archive_cache.clone();
+            let post_base = ses.active_base_bytes_ref();
             let snap = ses.snapshot();
             (
                 base_rev,
@@ -1038,13 +1058,13 @@ pub fn stage_draft_transaction(
                 reqs,
                 rsheets,
                 cache_clone,
+                post_base,
                 snap,
             )
         };
 
     // 5. 锁外跨表增量重算，将最新求值结果写回 affected 并记录脏公式坐标
     recalculate_and_record(
-        ws_root,
         workspace_id,
         rel_path,
         requests,
@@ -1052,6 +1072,7 @@ pub fn stage_draft_transaction(
         &mut affected,
         &recalc_sheets,
         cache,
+        &post_active_base,
     );
 
     // 6. 基于重算后 affected 构建代表样本（≤20 条）与全批诊断（不限前 20 格）
@@ -1217,6 +1238,11 @@ pub fn accept_draft_transaction(
     }
     tx.origin = XlsxTxOrigin::AgentAccepted;
     tx.source = "agent_accepted".to_string();
+    ses.append_wal(&[wal::XlsxWalRecord::TxOriginUpdated {
+        tx_id: tx_id.to_string(),
+        origin: XlsxTxOrigin::AgentAccepted,
+        source: "agent_accepted".to_string(),
+    }]);
     Ok(ses.snapshot())
 }
 
@@ -1230,7 +1256,7 @@ pub fn tombstone_draft_transaction(
     let rel = normalize_rel(rel_path);
     let key = (workspace_id.to_string(), rel.clone());
 
-    let (ws_root, touched_coords, full_reload_needed, overlay_post, style_post, overview_post, recalc_sheets, cache, snapshot) =
+    let (touched_coords, full_reload_needed, overlay_post, style_post, overview_post, recalc_sheets, cache, post_active_base, snapshot) =
         {
             let mut guard = registry().lock().map_err(|_| {
                 IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false)
@@ -1267,7 +1293,9 @@ pub fn tombstone_draft_transaction(
                                 coords.push((p.sheet_id.clone(), p.row, p.col));
                             }
                         }
-                        XlsxJournalOp::MergeDelta(_) | XlsxJournalOp::LayoutDelta { .. } => {
+                        XlsxJournalOp::MergeDelta(_)
+                        | XlsxJournalOp::LayoutDelta { .. }
+                        | XlsxJournalOp::StructureCheckpoint { .. } => {
                             has_struct_or_layout = true;
                         }
                     }
@@ -1276,9 +1304,12 @@ pub fn tombstone_draft_transaction(
 
             ses.revision += 1;
             ses.rebuild_overlay();
+            ses.append_wal(&[wal::XlsxWalRecord::TxTombstoned {
+                tx_id: tx_id.to_string(),
+                revision: ses.revision,
+            }]);
             let rsheets = build_recalc_sheets(ses);
             (
-                ses.ws_root.clone(),
                 coords,
                 has_struct_or_layout,
                 ses.overlay.clone(),
@@ -1286,32 +1317,31 @@ pub fn tombstone_draft_transaction(
                 ses.overview.clone(),
                 rsheets,
                 ses.archive_cache.clone(),
+                ses.active_base_bytes_ref(),
                 ses.snapshot(),
             )
         };
 
-    // 从磁盘基线补齐回滚后已不在 overlay 中的单元格真实原值
+    // 从当前活跃基线补齐回滚后已不在 overlay 中的单元格真实原值
     let mut disk_cells_by_key: HashMap<(String, u32, u32), XlsxCell> = HashMap::new();
     if !touched_coords.is_empty() {
-        if let Ok(abs) = resolve_abs(&ws_root, &rel) {
-            if let Ok(bytes) = std::fs::read(&abs) {
-                let mut bounds_by_sheet: HashMap<String, (u32, u32, u32, u32)> = HashMap::new();
-                for (sid, r, c) in &touched_coords {
-                    bounds_by_sheet
-                        .entry(sid.clone())
-                        .and_modify(|b| {
-                            b.0 = b.0.min(*r);
-                            b.1 = b.1.max(*r);
-                            b.2 = b.2.min(*c);
-                            b.3 = b.3.max(*c);
-                        })
-                        .or_insert((*r, *r, *c, *c));
-                }
-                for (sid, (r0, r1, c0, c1)) in bounds_by_sheet {
-                    if let Ok(rg) = read_range_from_bytes(&bytes, &sid, r0, r1, c0, c1, 50_000) {
-                        for cell in rg.cells {
-                            disk_cells_by_key.insert((sid.clone(), cell.row, cell.col), cell);
-                        }
+        if let Ok(bytes) = post_active_base.load_bytes() {
+            let mut bounds_by_sheet: HashMap<String, (u32, u32, u32, u32)> = HashMap::new();
+            for (sid, r, c) in &touched_coords {
+                bounds_by_sheet
+                    .entry(sid.clone())
+                    .and_modify(|b| {
+                        b.0 = b.0.min(*r);
+                        b.1 = b.1.max(*r);
+                        b.2 = b.2.min(*c);
+                        b.3 = b.3.max(*c);
+                    })
+                    .or_insert((*r, *r, *c, *c));
+            }
+            for (sid, (r0, r1, c0, c1)) in bounds_by_sheet {
+                if let Ok(rg) = read_range_from_bytes(&bytes, &sid, r0, r1, c0, c1, 50_000) {
+                    for cell in rg.cells {
+                        disk_cells_by_key.insert((sid.clone(), cell.row, cell.col), cell);
                     }
                 }
             }
@@ -1376,7 +1406,6 @@ pub fn tombstone_draft_transaction(
         })
         .collect();
     recalculate_and_record(
-        &ws_root,
         workspace_id,
         rel_path,
         requests,
@@ -1384,6 +1413,7 @@ pub fn tombstone_draft_transaction(
         &mut affected,
         &recalc_sheets,
         cache,
+        &post_active_base,
     );
 
     Ok((snapshot, affected, full_reload_needed))

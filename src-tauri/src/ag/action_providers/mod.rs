@@ -1516,7 +1516,7 @@ impl ActionProvider for NonDestructiveDerivationProvider {
                     "isRow": is_row,
                     "atIndex": at_index,
                     "delta": delta,
-                    "persisted": true,
+                    "persisted": false,
                     "session": snap,
                 }))
             }),
@@ -1637,7 +1637,7 @@ impl ActionProvider for NonDestructiveDerivationProvider {
                 Ok(json!({
                     "relPath": rel_path,
                     "op": op,
-                    "persisted": true,
+                    "persisted": false,
                     "session": snap,
                 }))
             }),
@@ -3472,9 +3472,14 @@ mod tests {
             rows_before as u64 + 1,
             "插入一行后行数应 +1: {inserted}"
         );
+        assert_eq!(inserted["persisted"], false, "行列结构改写由 StructureCheckpoint 暂存内存，显式保存前不落盘");
         assert_eq!(
-            inserted["session"]["persistedRevision"], inserted["session"]["revision"],
-            "行列结构改写应立即落盘"
+            inserted["session"]["dirty"], true,
+            "行列结构改写后会话应处于未保存脏态"
+        );
+        assert_eq!(
+            inserted["session"]["canUndo"], true,
+            "行列结构改写应纳入统一撤销栈"
         );
         let zero_delta = invoke_s1_err(
             "workbook.mutate_grid",

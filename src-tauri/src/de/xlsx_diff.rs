@@ -312,6 +312,9 @@ impl ConflictFootprint {
                         layout_keys.insert(k);
                     }
                 }
+                XlsxJournalOp::StructureCheckpoint { .. } => {
+                    layout_keys.insert("__workbook__:structure".to_string());
+                }
             }
         }
         Self {

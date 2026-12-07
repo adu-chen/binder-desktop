@@ -2118,10 +2118,12 @@ use std::collections::HashMap;
         let added = add_sheet_in_session(&root, &ws, name, "Sheet2").unwrap();
         assert_eq!(added.overview.sheets.len(), 2);
 
-        // 行列插删同样应先保存待落盘合并，不得报非锚格错误
+        // 行列插删基于内存 StructureCheckpoint 物化，显式 save_session 前保持未保存脏态，不得报非锚格错误
         let inserted =
             mutate_grid_structure_in_session(&root, &ws, name, "1", true, 2, 1).unwrap();
         assert_eq!(inserted.overview.sheets.len(), 2);
+        assert!(inserted.dirty, "StructureCheckpoint 显式保存前应保持未保存脏态");
+        save_session(&root, &ws, name, false).unwrap();
 
         let reloaded = open_or_get_session(&root, &ws, name, true, false).unwrap();
         let sheet = reloaded
@@ -2579,6 +2581,466 @@ use std::collections::HashMap;
         );
 
         let _ = close_session(&ws, editable);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-ED-DATA-011, BR-DOC-DATA-004
+    #[test]
+    fn wp1_3b_cross_save_undo_reverts_cells_styles_merges_layout_and_structure_to_origin() {
+        let root = std::env::temp_dir().join(format!("binder-wp13b-cross-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let name = "cross_save_undo.draft.xlsx";
+        let blank = create_blank_xlsx_bytes(Some("Sheet1")).unwrap();
+        let (origin_bytes, _) = crate::doc::native_xlsx::apply_workbook_edits_to_bytes(
+            &blank,
+            &[XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 0,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number(10.0),
+                },
+            }],
+            &[],
+            &HashMap::new(),
+            &HashMap::new(),
+            &HashMap::new(),
+        )
+        .unwrap();
+        let path = root.join(name);
+        std::fs::write(&path, &origin_bytes).unwrap();
+        let origin_sha = sha256_hex(&origin_bytes);
+        register_editable_xlsx(&root, name, "created", None, &origin_sha).unwrap();
+        let ws = format!("ws-wp13b-cross-{}", uuid::Uuid::new_v4());
+
+        let s0 = open_or_get_session(&root, &ws, name, false, false).unwrap();
+        assert!(!s0.dirty);
+        assert!(!s0.can_undo);
+
+        // 1. 单元格值 + 公式
+        let m1 = commit_transaction(
+            &root,
+            &ws,
+            name,
+            "tx-cells",
+            s0.revision,
+            "manual",
+            vec![
+                XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 0,
+                    col: 0,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Number(99.0),
+                    },
+                },
+                XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 0,
+                    col: 1,
+                    action: XlsxCellPatchOp::SetFormula {
+                        formula: "=A1*2".into(),
+                    },
+                },
+            ],
+        )
+        .unwrap();
+
+        // 2. 样式补丁
+        let m2 = commit_style_patch(
+            &root,
+            &ws,
+            name,
+            "tx-style",
+            m1.session.revision,
+            "1",
+            0,
+            0,
+            0,
+            0,
+            crate::doc::xlsx_styles::XlsxStylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        // 3. 合并区域
+        let s3 = commit_merge_cells(&ws, name, m2.session.revision, "1", 1, 1, 0, 2, true).unwrap();
+        assert_eq!(s3.overview.sheets[0].merges.len(), 1);
+
+        // 4. 布局更新（列宽 + 冻结窗格 + 标签色）
+        let mut cw = HashMap::new();
+        cw.insert(0u32, 28.0);
+        let s4 = commit_layout_update(
+            &ws,
+            name,
+            "1",
+            cw,
+            HashMap::new(),
+            Some(1),
+            None,
+            None,
+            None,
+            Some(Some("#C24A2A".into())),
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(s4.dirty);
+
+        // 5. 行插入 + 6. 新增工作表（纯内存 StructureCheckpoint，显式 save 前严禁写盘）
+        let s5 = mutate_grid_structure_in_session(&root, &ws, name, "1", true, 0, 1).unwrap();
+        let s6 = add_sheet_in_session(&root, &ws, name, "Sheet2").unwrap();
+        assert_eq!(s6.overview.sheets.len(), 2);
+        assert!(s6.dirty);
+        assert!(s6.can_undo, "StructureCheckpoint 绝不可清空撤销栈");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            origin_bytes,
+            "显式 save_session 前目标磁盘文件必须逐字节保持不变"
+        );
+        let _ = s5;
+
+        // 首次保存落盘
+        let saved1 = save_session(&root, &ws, name, false).unwrap();
+        assert!(!saved1.session.dirty);
+        assert_ne!(std::fs::read(&path).unwrap(), origin_bytes);
+
+        // 跨 ⌘S 保存边界连续 6 次撤销，回到 undo_cursor = 0
+        let mut last_snap = saved1.session;
+        for _ in 0..6 {
+            let step = step_history(&root, &ws, name, false).unwrap();
+            assert!(!step.idempotent_hit);
+            last_snap = step.session;
+        }
+        assert!(!last_snap.can_undo);
+        assert!(last_snap.can_redo);
+        assert!(
+            last_snap.dirty,
+            "跨保存撤销回起点后指纹与已落盘状态不一致，必须标脏以允许写回原始基线"
+        );
+        assert_eq!(last_snap.overview.sheets.len(), 1);
+        assert!(last_snap.overview.sheets[0].merges.is_empty());
+        assert_eq!(last_snap.overview.sheets[0].freeze_row, 0);
+        assert!(last_snap.overview.sheets[0].col_widths.is_empty());
+        assert!(last_snap.overview.sheets[0].tab_color.is_none());
+
+        let (rg_origin, _) = read_range_with_session(&root, &ws, name, "1", 0, 3, 0, 3, 100).unwrap();
+        assert_eq!(test_cell_number(&rg_origin.cells, 0, 0), 10.0);
+        assert!(rg_origin.cells.iter().all(|c| !(c.row == 0 && c.col == 1)));
+
+        // 二次保存：应将不可变 origin 字节精确写回磁盘
+        let saved2 = save_session(&root, &ws, name, false).unwrap();
+        assert!(!saved2.session.dirty);
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            origin_bytes,
+            "跨保存撤销至起点后二次保存必须精确还原磁盘原始字节"
+        );
+
+        // 跨保存重做全部 6 步：验证所有单元格/合并/布局/结构完整恢复
+        let mut redo_snap = saved2.session;
+        for _ in 0..6 {
+            let step = step_history(&root, &ws, name, true).unwrap();
+            assert!(!step.idempotent_hit);
+            redo_snap = step.session;
+        }
+        assert!(redo_snap.dirty);
+        assert_eq!(redo_snap.overview.sheets.len(), 2);
+        assert_eq!(redo_snap.overview.sheets[0].freeze_row, 1);
+        assert_eq!(redo_snap.overview.sheets[0].col_widths.get(&0), Some(&28.0));
+        assert_eq!(redo_snap.overview.sheets[0].merges.len(), 1);
+
+        let _ = close_session(&ws, name);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-ED-DATA-011, BR-DOC-DATA-004
+    #[test]
+    fn wp1_3b_layout_and_structure_checkpoint_undo_redo_without_premature_disk_write() {
+        let root = std::env::temp_dir().join(format!("binder-wp13b-struct-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let name = "struct_undo.draft.xlsx";
+        let origin_bytes = create_blank_xlsx_bytes(Some("Sheet1")).unwrap();
+        let path = root.join(name);
+        std::fs::write(&path, &origin_bytes).unwrap();
+        register_editable_xlsx(&root, name, "created", None, &sha256_hex(&origin_bytes)).unwrap();
+        let ws = format!("ws-wp13b-struct-{}", uuid::Uuid::new_v4());
+
+        let s0 = open_or_get_session(&root, &ws, name, false, false).unwrap();
+        let m1 = commit_transaction(
+            &root,
+            &ws,
+            name,
+            "tx-a1",
+            s0.revision,
+            "manual",
+            vec![XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 0,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number(42.0),
+                },
+            }],
+        )
+        .unwrap();
+        let mut cw = HashMap::new();
+        cw.insert(0u32, 30.0);
+        let _s_layout = commit_layout_update(
+            &ws,
+            name,
+            "1",
+            cw,
+            HashMap::new(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let s_add = add_sheet_in_session(&root, &ws, name, "Summary").unwrap();
+        let summary_id = s_add
+            .overview
+            .sheets
+            .iter()
+            .find(|s| s.name == "Summary")
+            .unwrap()
+            .sheet_id
+            .clone();
+        let _m_formula = commit_transaction(
+            &root,
+            &ws,
+            name,
+            "tx-summary",
+            s_add.revision,
+            "manual",
+            vec![XlsxCellPatch {
+                sheet_id: summary_id.clone(),
+                row: 0,
+                col: 0,
+                action: XlsxCellPatchOp::SetFormula {
+                    formula: "=Sheet1!A1+8".into(),
+                },
+            }],
+        )
+        .unwrap();
+
+        // 显式保存前目标磁盘文件完全未动
+        assert_eq!(std::fs::read(&path).unwrap(), origin_bytes);
+        let (sum_rg, _) = read_range_with_session(&root, &ws, name, &summary_id, 0, 0, 0, 0, 10).unwrap();
+        assert_eq!(test_cell_number(&sum_rg.cells, 0, 0), 50.0);
+
+        // 撤销 Summary!A1 → 撤销 add_sheet("Summary") → 验证 Sheet1 列宽与 A1=42 保留
+        let u1 = step_history(&root, &ws, name, false).unwrap();
+        assert_eq!(u1.session.overview.sheets.len(), 2);
+        let u2 = step_history(&root, &ws, name, false).unwrap();
+        assert_eq!(u2.session.overview.sheets.len(), 1);
+        assert_eq!(u2.session.overview.sheets[0].col_widths.get(&0), Some(&30.0));
+        let (s1_rg, _) = read_range_with_session(&root, &ws, name, "1", 0, 0, 0, 0, 10).unwrap();
+        assert_eq!(test_cell_number(&s1_rg.cells, 0, 0), 42.0);
+
+        // 再撤销布局列宽 → 列宽恢复默认而 A1 仍为 42
+        let u3 = step_history(&root, &ws, name, false).unwrap();
+        assert!(u3.session.overview.sheets[0].col_widths.get(&0).is_none());
+
+        // 重做列宽 → 重做 add_sheet("Summary") → 重做 Summary!A1
+        let _r1 = step_history(&root, &ws, name, true).unwrap();
+        let r2 = step_history(&root, &ws, name, true).unwrap();
+        assert_eq!(r2.session.overview.sheets.len(), 2);
+        let _r3 = step_history(&root, &ws, name, true).unwrap();
+        let (sum_rg2, _) = read_range_with_session(&root, &ws, name, &summary_id, 0, 0, 0, 0, 10).unwrap();
+        assert_eq!(test_cell_number(&sum_rg2.cells, 0, 0), 50.0);
+        let _ = m1;
+
+        // 显式保存并从磁盘重载校验
+        save_session(&root, &ws, name, false).unwrap();
+        let reloaded = open_or_get_session(&root, &ws, name, true, false).unwrap();
+        assert_eq!(reloaded.overview.sheets.len(), 2);
+        assert_eq!(reloaded.overview.sheets[0].col_widths.get(&0), Some(&30.0));
+
+        let _ = close_session(&ws, name);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-ED-DATA-011
+    #[test]
+    fn wp1_3b_wal_crash_recovery_replays_cells_layout_structure_and_clears_on_save_or_discard() {
+        let root = std::env::temp_dir().join(format!("binder-wp13b-wal-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let name = "wal_recovery.draft.xlsx";
+        let origin_bytes = create_blank_xlsx_bytes(Some("Sheet1")).unwrap();
+        let path = root.join(name);
+        std::fs::write(&path, &origin_bytes).unwrap();
+        let artifact =
+            register_editable_xlsx(&root, name, "created", None, &sha256_hex(&origin_bytes))
+                .unwrap();
+        let ws = format!("ws-wp13b-wal-{}", uuid::Uuid::new_v4());
+
+        // 1. 只读原件打开绝不写 WAL
+        let ro_name = "readonly_orig.xlsx";
+        std::fs::write(root.join(ro_name), &origin_bytes).unwrap();
+        let ro_snap = open_or_get_session_with_options(&root, &ws, ro_name, true, false, false).unwrap();
+        assert!(!ro_snap.recovered_from_wal);
+        assert!(!wal::wal_path(&root, &ro_snap.artifact_id).exists());
+        let _ = close_session(&ws, ro_name);
+
+        // 2. 可写会话连续做单元格 + 样式 + 布局 + 新增工作表 + AgentDraft 提案（不保存）
+        let s0 = open_or_get_session(&root, &ws, name, false, false).unwrap();
+        assert!(!s0.recovered_from_wal);
+        let m1 = commit_transaction(
+            &root,
+            &ws,
+            name,
+            "wal-a1",
+            s0.revision,
+            "manual",
+            vec![XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 0,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number(123.0),
+                },
+            }],
+        )
+        .unwrap();
+        let _m2 = commit_style_patch(
+            &root,
+            &ws,
+            name,
+            "wal-style",
+            m1.session.revision,
+            "1",
+            0,
+            0,
+            0,
+            0,
+            crate::doc::xlsx_styles::XlsxStylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let _s_layout = commit_layout_update(
+            &ws,
+            name,
+            "1",
+            HashMap::new(),
+            HashMap::new(),
+            Some(2),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let s_add = add_sheet_in_session(&root, &ws, name, "CrashRecovered").unwrap();
+        let rec_sheet_id = s_add
+            .overview
+            .sheets
+            .iter()
+            .find(|s| s.name == "CrashRecovered")
+            .unwrap()
+            .sheet_id
+            .clone();
+        let staged = stage_draft_transaction(
+            &root,
+            &ws,
+            name,
+            "plan-wal-1",
+            vec![XlsxJournalOp::CellPatches {
+                patches: vec![XlsxCellPatch {
+                    sheet_id: rec_sheet_id.clone(),
+                    row: 0,
+                    col: 0,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Number(456.0),
+                    },
+                }],
+                inverse_patches: Vec::new(),
+            }],
+            &[],
+        )
+        .unwrap();
+
+        let wal_file = wal::wal_path(&root, &artifact.artifact_id);
+        assert!(wal_file.exists(), "可写会话产生未保存变更时必须生成 WAL");
+        assert_eq!(std::fs::read(&path).unwrap(), origin_bytes);
+
+        // 3. 模拟崩溃：仅移出内存会话，保留磁盘 WAL，然后重新打开
+        close_session(&ws, name).unwrap();
+        let recovered = open_or_get_session(&root, &ws, name, false, false).unwrap();
+        assert!(recovered.recovered_from_wal, "重开未保存工作簿应从 WAL 恢复");
+        assert!(recovered.dirty);
+        assert!(recovered.can_undo);
+        assert_eq!(recovered.overview.sheets.len(), 2);
+        assert_eq!(recovered.overview.sheets[0].freeze_row, 2);
+        assert_eq!(recovered.pending_proposal_ids, vec!["plan-wal-1".to_string()]);
+
+        let (rg_s1, _) = read_range_with_session(&root, &ws, name, "1", 0, 0, 0, 0, 10).unwrap();
+        assert_eq!(test_cell_number(&rg_s1.cells, 0, 0), 123.0);
+        let a1_style = rg_s1.cells[0].style_index.expect("recovered A1 style");
+        assert!(
+            recovered.overview.styles[a1_style as usize].bold,
+            "崩溃恢复后 A1 加粗样式应完整保留"
+        );
+        let (rg_s2, _) =
+            read_range_with_session(&root, &ws, name, &rec_sheet_id, 0, 0, 0, 0, 10).unwrap();
+        assert_eq!(test_cell_number(&rg_s2.cells, 0, 0), 456.0);
+
+        // 4. 接受草稿并显式保存 → 清除 WAL 且重开后 recovered_from_wal == false
+        accept_draft_transaction(&ws, name, &staged.tx_id).unwrap();
+        let saved = save_session(&root, &ws, name, false).unwrap();
+        assert!(!saved.session.dirty);
+        assert!(!saved.session.recovered_from_wal);
+        assert!(!wal_file.exists(), "save_session 成功后必须清理 WAL");
+
+        close_session(&ws, name).unwrap();
+        let clean_reopen = open_or_get_session(&root, &ws, name, false, false).unwrap();
+        assert!(!clean_reopen.recovered_from_wal);
+        assert!(!clean_reopen.dirty);
+
+        // 5. 制造新未保存修改并调用 discard_unsaved = true → 同样清理 WAL
+        let _ = commit_transaction(
+            &root,
+            &ws,
+            name,
+            "wal-discard-tx",
+            clean_reopen.revision,
+            "manual",
+            vec![XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 1,
+                col: 0,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number(999.0),
+                },
+            }],
+        )
+        .unwrap();
+        assert!(wal_file.exists());
+        let discarded = open_or_get_session(&root, &ws, name, true, true).unwrap();
+        assert!(!discarded.dirty);
+        assert!(!discarded.recovered_from_wal);
+        assert!(!wal_file.exists(), "discard_unsaved 重载必须清理 WAL");
+
+        let _ = close_session(&ws, name);
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 
 /**
  * @GOV
@@ -30,9 +31,10 @@ pub fn read_range_with_session(
     end_col: u32,
     max_cells: usize,
 ) -> Result<(XlsxRangeReadResult, u64), IpcError> {
+    let _ = ws_root;
     let rel = normalize_rel(rel_path);
     let key = (workspace_id.to_string(), rel.clone());
-    let (revision, sheet_bounds, full_overlay_snapshot, full_style_snapshot, cache) = {
+    let (revision, sheet_bounds, full_overlay_snapshot, full_style_snapshot, cache, active_base_ref) = {
         let guard = registry()
             .lock()
             .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
@@ -63,7 +65,14 @@ pub fn read_range_with_session(
                 ssub.insert((*r, *c), *si);
             }
         }
-        (ses.revision, bounds, sub, ssub, ses.archive_cache.clone())
+        (
+            ses.revision,
+            bounds,
+            sub,
+            ssub,
+            ses.archive_cache.clone(),
+            ses.active_base_bytes_ref(),
+        )
     };
 
     let overlay_snapshot: HashMap<(u32, u32), CellOverlay> = full_overlay_snapshot
@@ -77,17 +86,9 @@ pub fn read_range_with_session(
         .map(|(k, v)| (*k, *v))
         .collect();
 
-    // 优先走会话归档缓存（定点切片 + Early Exit）；无缓存时回退到磁盘全量读取。
-    let disk_bytes: Option<Vec<u8>> = if cache.is_none() {
-        let abs = resolve_abs(ws_root, &rel)?;
-        Some(std::fs::read(&abs).map_err(|e| {
-            IpcError::new(
-                "DOC_XLSX_READ_FAILED",
-                &format!("读取工作簿文件失败: {e}"),
-                true,
-                false,
-            )
-        })?)
+    // 优先走会话归档缓存（定点切片 + Early Exit）；无缓存时回退到当前活跃基线字节（SessionOrigin 或最新 StructureCheckpoint）。
+    let disk_bytes: Option<Arc<Vec<u8>>> = if cache.is_none() {
+        Some(active_base_ref.load_bytes()?)
     } else {
         None
     };
@@ -122,7 +123,7 @@ pub fn read_range_with_session(
                 false,
             ));
         }
-        let bytes = disk_bytes.as_deref().ok_or_else(|| {
+        let bytes = disk_bytes.as_deref().map(Vec::as_slice).ok_or_else(|| {
             IpcError::new(
                 "DOC_XLSX_READ_FAILED",
                 "缺少可用的工作簿字节来源",
@@ -878,9 +879,14 @@ pub fn sort_range_in_session(
         merge_delta: None,
         ops: Vec::new(),
     };
-    ses.journal.push(transaction);
+    ses.journal.push(transaction.clone());
     ses.undo_cursor = ses.journal.len();
     ses.revision = next_revision;
+    ses.append_wal(&[wal::XlsxWalRecord::TxAppended {
+        tx: transaction,
+        undo_cursor: ses.undo_cursor,
+        revision: next_revision,
+    }]);
 
     for patch in &patches {
         let coord = (patch.sheet_id.clone(), patch.row, patch.col);
@@ -921,11 +927,11 @@ pub fn sort_range_in_session(
         .collect();
     let recalc_sheets = build_recalc_sheets(ses);
     let cache = ses.archive_cache.clone();
+    let active_base = ses.active_base_bytes_ref();
     let snapshot = ses.snapshot();
     drop(guard);
 
     recalculate_and_record(
-        ws_root,
         workspace_id,
         rel_path,
         requests,
@@ -933,6 +939,7 @@ pub fn sort_range_in_session(
         &mut affected_cells,
         &recalc_sheets,
         cache,
+        &active_base,
     );
 
     Ok(XlsxMutationResult {
@@ -1262,7 +1269,7 @@ pub fn replace_all_in_session(
     }
     ses.journal.truncate(ses.undo_cursor);
     let next_revision = ses.revision + 1;
-    ses.journal.push(XlsxTransaction {
+    let tx = XlsxTransaction {
         tx_id: format!("xtx-replace-{}", uuid::Uuid::new_v4()),
         request_id: format!("replace-{}", uuid::Uuid::new_v4()),
         source: "manual".to_string(),
@@ -1275,9 +1282,15 @@ pub fn replace_all_in_session(
         inverse_patches,
         merge_delta: None,
         ops: Vec::new(),
-    });
+    };
+    ses.journal.push(tx.clone());
     ses.undo_cursor = ses.journal.len();
     ses.revision = next_revision;
+    ses.append_wal(&[wal::XlsxWalRecord::TxAppended {
+        tx,
+        undo_cursor: ses.undo_cursor,
+        revision: next_revision,
+    }]);
     for patch in &patches {
         let coord = (patch.sheet_id.clone(), patch.row, patch.col);
         let prev_style = ses
@@ -1302,11 +1315,11 @@ pub fn replace_all_in_session(
         .collect();
     let recalc_sheets = build_recalc_sheets(ses);
     let cache = ses.archive_cache.clone();
+    let active_base = ses.active_base_bytes_ref();
     let out_snapshot = ses.snapshot();
     drop(guard);
 
     recalculate_and_record(
-        ws_root,
         workspace_id,
         rel_path,
         requests,
@@ -1314,6 +1327,7 @@ pub fn replace_all_in_session(
         &mut affected_cells,
         &recalc_sheets,
         cache,
+        &active_base,
     );
 
     Ok(XlsxMutationResult {
@@ -1813,7 +1827,7 @@ pub fn remove_duplicates_in_session(
     }
     ses.journal.truncate(ses.undo_cursor);
     let next_revision = ses.revision + 1;
-    ses.journal.push(XlsxTransaction {
+    let tx = XlsxTransaction {
         tx_id: format!("xtx-dedupe-{}", uuid::Uuid::new_v4()),
         request_id: format!("dedupe-{}", uuid::Uuid::new_v4()),
         source: "manual".to_string(),
@@ -1826,9 +1840,15 @@ pub fn remove_duplicates_in_session(
         inverse_patches,
         merge_delta: None,
         ops: Vec::new(),
-    });
+    };
+    ses.journal.push(tx.clone());
     ses.undo_cursor = ses.journal.len();
     ses.revision = next_revision;
+    ses.append_wal(&[wal::XlsxWalRecord::TxAppended {
+        tx,
+        undo_cursor: ses.undo_cursor,
+        revision: next_revision,
+    }]);
     for patch in &patches {
         let coord = (patch.sheet_id.clone(), patch.row, patch.col);
         if let XlsxCellPatchOp::SetStyle { style_index } = patch.action {
@@ -1865,11 +1885,11 @@ pub fn remove_duplicates_in_session(
         .collect();
     let recalc_sheets = build_recalc_sheets(ses);
     let cache = ses.archive_cache.clone();
+    let active_base = ses.active_base_bytes_ref();
     let out_snapshot = ses.snapshot();
     drop(guard);
 
     recalculate_and_record(
-        ws_root,
         workspace_id,
         rel_path,
         requests,
@@ -1877,6 +1897,7 @@ pub fn remove_duplicates_in_session(
         &mut affected_cells,
         &recalc_sheets,
         cache,
+        &active_base,
     );
 
     Ok(XlsxDuplicateRemovalResult {

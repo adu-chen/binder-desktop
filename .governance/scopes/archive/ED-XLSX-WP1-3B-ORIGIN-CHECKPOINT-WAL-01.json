@@ -1,0 +1,39 @@
+{
+  "id": "ED-XLSX-WP1-3B-ORIGIN-CHECKPOINT-WAL-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T18:00:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类在 Phase 1 首批三单（WP-1.3a / WP-1.1 / WP-1.2）交付后下达「继续推进」，并确认方案 1 放开 src-tauri/src/ag/action_providers/mod.rs 对齐 WP-1.3b 结构检查点零提前写盘契约。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP1-3B-ORIGIN-CHECKPOINT-WAL-01.md",
+  "scope_reason": "Phase 1 WP-1.3b：落地不可变 SessionOrigin 与 persisted_fingerprint 脏态判定、将 commit_layout_update 与 mutate_sheet_structure 统一纳入可撤销 journal（StructureCheckpoint 零提前写盘）、全量切换活跃基线读取并新增 append-only NDJSON WAL 崩溃恢复。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP1-3B-ORIGIN-CHECKPOINT-WAL-01.md",
+    ".governance/scopes/ED-XLSX-WP1-3B-ORIGIN-CHECKPOINT-WAL-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/ed/xlsx_session/mod.rs",
+    "src-tauri/src/ed/xlsx_session/types.rs",
+    "src-tauri/src/ed/xlsx_session/session_core.rs",
+    "src-tauri/src/ed/xlsx_session/tx_journal.rs",
+    "src-tauri/src/ed/xlsx_session/layout_structure.rs",
+    "src-tauri/src/ed/xlsx_session/data_ops.rs",
+    "src-tauri/src/ed/xlsx_session/recalc.rs",
+    "src-tauri/src/ed/xlsx_session/wal.rs",
+    "src-tauri/src/ed/xlsx_session/tests.rs",
+    "src-tauri/src/de/xlsx_diff.rs",
+    "src-tauri/src/ag/action_providers/mod.rs"
+  ],
+  "forbidden_files": [
+    "governance.config.json",
+    "src-tauri/src/ag/action_meta_tools.rs",
+    "src-tauri/src/ag/turn_tool_dispatch.rs",
+    "src/components/ws/FileTree.tsx",
+    "src/services/deService.ts",
+    "src/services/edService.ts",
+    "src/types/fileFormats.ts",
+    "src-tauri/src/workspace/operation.rs"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": []
+}

@@ -8,6 +8,7 @@ mod recalc;
 mod session_core;
 mod tx_journal;
 mod types;
+mod wal;
 
 #[cfg(test)]
 mod tests;

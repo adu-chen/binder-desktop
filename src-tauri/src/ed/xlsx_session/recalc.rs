@@ -36,10 +36,11 @@ pub(super) fn collect_session_range_cells(
             false,
         ));
     }
+    let _ = ws_root;
     let rel = normalize_rel(rel_path);
     let key = (workspace_id.to_string(), rel.clone());
 
-    let (revision, overlay_snapshot, style_snapshot, cache) = {
+    let (revision, overlay_snapshot, style_snapshot, cache, active_base_ref) = {
         let guard = registry()
             .lock()
             .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
@@ -71,7 +72,13 @@ pub(super) fn collect_session_range_cells(
                 styles.insert((*r, *c), *si);
             }
         }
-        (ses.revision, overlay, styles, ses.archive_cache.clone())
+        (
+            ses.revision,
+            overlay,
+            styles,
+            ses.archive_cache.clone(),
+            ses.active_base_bytes_ref(),
+        )
     };
 
     let base = if let Some(cached) = cache.as_ref().and_then(|cache| cache.sheet(sheet_id)) {
@@ -91,15 +98,7 @@ pub(super) fn collect_session_range_cells(
             max_cells,
         )?
     } else {
-        let abs = resolve_abs(ws_root, &rel)?;
-        let bytes = std::fs::read(&abs).map_err(|e| {
-            IpcError::new(
-                "DOC_XLSX_READ_FAILED",
-                &format!("读取工作簿文件失败: {e}"),
-                true,
-                false,
-            )
-        })?;
+        let bytes = active_base_ref.load_bytes()?;
         read_range_from_bytes(
             &bytes, sheet_id, start_row, end_row, start_col, end_col, max_cells,
         )?
@@ -304,11 +303,10 @@ pub(super) fn build_recalc_sheets_from(
 }
 
 fn load_recalc_sheet(
-    ws_root: &Path,
-    rel_path: &str,
     meta: &SheetRecalcMeta,
     cache: Option<&SessionArchiveCache>,
-    disk_bytes: &mut Option<Vec<u8>>,
+    active_base: &BaseBytesRef,
+    base_bytes_cache: &mut Option<Arc<Vec<u8>>>,
 ) -> Option<HashMap<(u32, u32), XlsxCell>> {
     let budget = (((meta.end_row as u64) + 1).saturating_mul((meta.end_col as u64) + 1))
         .min(1_000_000)
@@ -330,13 +328,12 @@ fn load_recalc_sheet(
             budget,
         )
     } else {
-        if disk_bytes.is_none() {
-            let rel = normalize_rel(rel_path);
-            let abs = resolve_abs(ws_root, &rel).ok()?;
-            *disk_bytes = Some(std::fs::read(&abs).ok()?);
+        if base_bytes_cache.is_none() {
+            *base_bytes_cache = Some(active_base.load_bytes().ok()?);
         }
+        let bytes = base_bytes_cache.as_deref().map(Vec::as_slice).unwrap_or(&[]);
         read_range_from_bytes(
-            disk_bytes.as_deref().unwrap_or(&[]),
+            bytes,
             &meta.sheet_id,
             0,
             meta.end_row,
@@ -360,20 +357,19 @@ fn load_recalc_sheet(
 /// 工作簿级重算：跨表依赖图 + 多轮跨表求值 + 环/失效引用标记。
 /// 无跨表公式、工作表为空或规模超过上限时返回 `None`，由单表快路径处理。
 fn recalculate_requests_workbook(
-    ws_root: &Path,
-    rel_path: &str,
     requests: &[SheetRecalcRequest],
     recalc_sheets: &[SheetRecalcMeta],
     cache: Option<&SessionArchiveCache>,
+    active_base: &BaseBytesRef,
 ) -> Result<Option<Vec<SheetRecalcOutcome>>, IpcError> {
     if recalc_sheets.is_empty() || requests.is_empty() {
         return Ok(None);
     }
-    let mut disk_bytes: Option<Vec<u8>> = None;
+    let mut base_bytes_cache: Option<Arc<Vec<u8>>> = None;
     let mut maps: HashMap<String, HashMap<(u32, u32), XlsxCell>> = HashMap::new();
     let mut total_cells = 0usize;
     for meta in recalc_sheets {
-        if let Some(cells) = load_recalc_sheet(ws_root, rel_path, meta, cache, &mut disk_bytes) {
+        if let Some(cells) = load_recalc_sheet(meta, cache, active_base, &mut base_bytes_cache) {
             total_cells = total_cells.saturating_add(cells.len());
             maps.insert(meta.sheet_id.clone(), cells);
         }
@@ -572,25 +568,23 @@ fn recalculate_requests_workbook(
 
 /// 在锁外对受影响工作表做增量下游重算：仅重算 `changed` 及其拓扑下游公式，返回受影响格与需失效缓存的公式坐标。
 pub(super) fn recalculate_requests(
-    ws_root: &Path,
-    rel_path: &str,
     requests: Vec<SheetRecalcRequest>,
     recalc_sheets: &[SheetRecalcMeta],
     cache: Option<Arc<SessionArchiveCache>>,
+    active_base: &BaseBytesRef,
 ) -> Result<Vec<SheetRecalcOutcome>, IpcError> {
     if requests.is_empty() {
         return Ok(Vec::new());
     }
     if let Some(outcomes) = recalculate_requests_workbook(
-        ws_root,
-        rel_path,
         &requests,
         recalc_sheets,
         cache.as_deref(),
+        active_base,
     )? {
         return Ok(outcomes);
     }
-    recalculate_requests_single_sheet(ws_root, rel_path, requests, cache)
+    recalculate_requests_single_sheet(requests, cache, active_base)
 }
 
 /// 结构性改名/删除后，重写所有工作表公式中指向旧表名的跨表引用（新名或 `#REF!`），
@@ -611,7 +605,7 @@ pub(super) fn rewrite_cross_sheet_references(
     replacement: &str,
 ) -> Result<XlsxSessionSnapshot, IpcError> {
     let key = (workspace_id.to_string(), normalize_rel(rel_path));
-    let (snapshot, recalc_sheets, cache) = {
+    let (snapshot, recalc_sheets, cache, active_base) = {
         let guard = registry()
             .lock()
             .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
@@ -627,17 +621,17 @@ pub(super) fn rewrite_cross_sheet_references(
             ses.snapshot(),
             build_recalc_sheets(ses),
             ses.archive_cache.clone(),
+            ses.active_base_bytes_ref(),
         )
     };
-    let mut disk_bytes: Option<Vec<u8>> = None;
+    let mut base_bytes_cache: Option<Arc<Vec<u8>>> = None;
     let mut patches: Vec<XlsxCellPatch> = Vec::new();
     for meta in &recalc_sheets {
         let Some(cells) = load_recalc_sheet(
-            ws_root,
-            rel_path,
             meta,
             cache.as_deref(),
-            &mut disk_bytes,
+            &active_base,
+            &mut base_bytes_cache,
         ) else {
             continue;
         };
@@ -679,15 +673,14 @@ pub(super) fn rewrite_cross_sheet_references(
 
 /// 在锁外对单个工作表做增量下游重算（无跨表公式时的快路径）。
 fn recalculate_requests_single_sheet(
-    ws_root: &Path,
-    rel_path: &str,
     requests: Vec<SheetRecalcRequest>,
     cache: Option<Arc<SessionArchiveCache>>,
+    active_base: &BaseBytesRef,
 ) -> Result<Vec<SheetRecalcOutcome>, IpcError> {
     if requests.is_empty() {
         return Ok(Vec::new());
     }
-    let mut disk_bytes: Option<Vec<u8>> = None;
+    let mut base_bytes_cache: Option<Arc<Vec<u8>>> = None;
     let mut outcomes = Vec::with_capacity(requests.len());
     for request in requests {
         let budget = (((request.end_row as u64) + 1)
@@ -711,19 +704,10 @@ fn recalculate_requests_single_sheet(
                 budget,
             )
         } else {
-            if disk_bytes.is_none() {
-                let rel = normalize_rel(rel_path);
-                let abs = resolve_abs(ws_root, &rel)?;
-                disk_bytes = Some(std::fs::read(&abs).map_err(|e| {
-                    IpcError::new(
-                        "DOC_XLSX_READ_FAILED",
-                        &format!("读取工作簿文件失败: {e}"),
-                        true,
-                        false,
-                    )
-                })?);
+            if base_bytes_cache.is_none() {
+                base_bytes_cache = Some(active_base.load_bytes()?);
             }
-            let bytes = disk_bytes.as_deref().unwrap_or(&[]);
+            let bytes = base_bytes_cache.as_deref().map(Vec::as_slice).unwrap_or(&[]);
             read_range_from_bytes(
                 bytes,
                 &request.sheet_id,
@@ -890,8 +874,8 @@ pub(super) fn mark_changed_coords_dirty(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn recalculate_and_record(
-    ws_root: &Path,
     workspace_id: &str,
     rel_path: &str,
     requests: Vec<SheetRecalcRequest>,
@@ -899,8 +883,9 @@ pub(super) fn recalculate_and_record(
     affected: &mut Vec<XlsxAffectedCell>,
     recalc_sheets: &[SheetRecalcMeta],
     cache: Option<Arc<SessionArchiveCache>>,
+    active_base: &BaseBytesRef,
 ) {
-    match recalculate_requests(ws_root, rel_path, requests, recalc_sheets, cache) {
+    match recalculate_requests(requests, recalc_sheets, cache, active_base) {
         Ok(outcomes) => {
             merge_recalc_outcomes(affected, &outcomes);
             record_recalc_outcomes(workspace_id, rel_path, &outcomes);

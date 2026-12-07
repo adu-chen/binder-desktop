@@ -115,18 +115,43 @@ pub fn open_or_get_session_with_options(
         .iter()
         .map(|s| (s.sheet_id.clone(), extract_sheet_layout_baseline(s)))
         .collect();
-    let session = XlsxSession {
+    if !read_only && discard_unsaved {
+        wal::clear_wal_and_checkpoints(ws_root, &artifact_id);
+    }
+    let origin_bytes_ref = BaseBytesRef::from_bytes(ws_root, &artifact_id, "origin", bytes.clone())?;
+    let origin = SessionOrigin {
+        bytes: origin_bytes_ref,
+        sha256: overview.sha256.clone(),
+        overview: overview.clone(),
+        style_count: base_style_count,
+        merges: base_merges.clone(),
+        layouts: base_layouts.clone(),
+    };
+    let mut style_pools = HashMap::new();
+    style_pools.insert(None, overview.styles.clone());
+    let mut base_style_counts = HashMap::new();
+    base_style_counts.insert(None, base_style_count);
+    let initial_fp = compute_active_journal_fingerprint(&[], 0);
+
+    let mut session = XlsxSession {
         session_id: format!("xses-{}", uuid::Uuid::new_v4()),
         generation: next_generation(),
         workspace_id: workspace_id.to_string(),
         ws_root: ws_root.to_path_buf(),
-        artifact_id,
+        artifact_id: artifact_id.clone(),
         rel_path: rel,
         source_rel_path,
         read_only,
         revision: 0,
         persisted_revision: 0,
+        persisted_fingerprint: initial_fp,
+        recovered_from_wal: false,
         disk_baseline_sha256: overview.sha256.clone(),
+        origin,
+        active_base_checkpoint_id: None,
+        checkpoints: HashMap::new(),
+        style_pools,
+        base_style_counts,
         overview,
         journal: Vec::new(),
         undo_cursor: 0,
@@ -136,17 +161,22 @@ pub fn open_or_get_session_with_options(
         base_style_count,
         base_merges,
         base_layouts,
-        direct_layout_overrides: HashMap::new(),
         merge_overrides: HashMap::new(),
         layout_overrides: HashMap::new(),
         dirty_formula_coords: HashMap::new(),
         archive_cache: build_session_archive_cache(&bytes),
     };
+    if !read_only && !discard_unsaved {
+        let disk_sha = session.origin.sha256.clone();
+        let _ = wal::try_recover_session(ws_root, &artifact_id, &disk_sha, &mut session);
+    }
     let snap = session.snapshot();
     let mut guard = registry()
         .lock()
         .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
-    guard.insert(key, session);
+    if let Some(prev) = guard.insert(key, session) {
+        prev.cleanup_temp_files();
+    }
     Ok(snap)
 }
 
@@ -178,8 +208,13 @@ pub fn list_dirty_sessions(workspace_id: &str) -> Vec<XlsxSessionSnapshot> {
 /// - 每格保留最后一次非 `SetStyle` 动作（覆盖值/公式/清空）；
 /// - 每格保留最后一次 `SetStyle` 动作；
 /// 避免已被后续 `Clear` 覆盖的历史写入仍被送去落盘校验。
-pub(super) fn fold_journal_patches(
+/// 将撤销栈中 `[start_idx..undo_cursor]` 范围内已生效的事务折叠为每格净有效补丁：
+/// - 每格保留最后一次非 `SetStyle` 动作（覆盖值/公式/清空）；
+/// - 每格保留最后一次 `SetStyle` 动作；
+/// 避免已被后续 `Clear` 覆盖的历史写入仍被送去落盘校验，也跳过 `StructureCheckpoint` 之前的历史补丁。
+pub(super) fn fold_journal_patches_from(
     journal: &[XlsxTransaction],
+    start_idx: usize,
     undo_cursor: usize,
 ) -> Vec<XlsxCellPatch> {
     use std::collections::BTreeMap;
@@ -196,7 +231,9 @@ pub(super) fn fold_journal_patches(
             action => slot.0 = Some(action.clone()),
         }
     };
-    for tx in journal.iter().take(undo_cursor.min(journal.len())) {
+    let end = undo_cursor.min(journal.len());
+    let start = start_idx.min(end);
+    for tx in &journal[start..end] {
         if tx.tombstoned {
             continue;
         }
@@ -271,8 +308,10 @@ pub fn save_session(
 
     let (
         frozen_rev,
+        frozen_fp,
         expected_sha,
         source_rel,
+        active_base_ref,
         active_patches,
         appended_styles,
         merge_overrides,
@@ -309,7 +348,8 @@ pub fn save_session(
                 report: None,
             });
         }
-        let mut patches = fold_journal_patches(&ses.journal, ses.undo_cursor);
+        let replay_start = ses.active_base_replay_start();
+        let mut patches = fold_journal_patches_from(&ses.journal, replay_start, ses.undo_cursor);
         let extra_styles = compact_appended_styles(
             &ses.overview.styles,
             ses.base_style_count,
@@ -317,8 +357,10 @@ pub fn save_session(
         );
         (
             ses.revision,
+            ses.current_fingerprint(),
             ses.disk_baseline_sha256.clone(),
             ses.source_rel_path.clone(),
+            ses.active_base_bytes_ref(),
             patches,
             extra_styles,
             ses.merge_overrides.clone(),
@@ -327,7 +369,7 @@ pub fn save_session(
         )
     };
 
-    // 若用户撤销回起点但 revision 推进过，实际净变更为空：只需复核基线并清脏态
+    // 先校验目标文件外部修改冲突（保留本地未保存编辑不丢失）
     let abs_target = resolve_abs(ws_root, &rel)?;
     let protected_src_abs = source_rel
         .as_deref()
@@ -350,26 +392,39 @@ pub fn save_session(
         ));
     }
 
+    // 始终基于不可变 `SessionOrigin` 或最近活跃 `StructureCheckpoint` 应用活跃增量，
+    // 保证跨 `⌘S` 保存边界按 `⌘Z` 回到起点或跨结构撤销后二次保存能精确写回目标字节。
+    let active_base_bytes = active_base_ref.load_bytes()?;
+    let active_base_sha = sha256_hex(&active_base_bytes);
     let has_layout_override = layout_overrides.values().any(|l| !l.is_empty());
-    let (saved, report, new_overview, cache_update) = if active_patches.is_empty()
+    let (saved, report) = if active_patches.is_empty()
         && appended_styles.is_empty()
         && merge_overrides.is_empty()
         && !has_layout_override
     {
-        let ov = inspect_workbook_bytes(&current_bytes)?;
-        (
-            BinarySaved {
-                sha256: current_sha,
-                baseline: crate::workspace::save::content_hash(&current_bytes),
-                already_committed: true,
-            },
-            None,
-            ov,
-            None,
-        )
+        if active_base_sha == current_sha {
+            (
+                BinarySaved {
+                    sha256: current_sha,
+                    baseline: crate::workspace::save::content_hash(&current_bytes),
+                    already_committed: true,
+                },
+                None,
+            )
+        } else {
+            let sv = save_atomic_checked(
+                &abs_target,
+                Some(&expected_sha),
+                &active_base_bytes,
+                allow_override,
+                protected_src_abs.as_deref(),
+            )?;
+            update_xlsx_baseline(ws_root, &rel, &sv.sha256)?;
+            (sv, None)
+        }
     } else {
         let (patched_bytes, rep) = apply_workbook_edits_to_bytes(
-            &current_bytes,
+            &active_base_bytes,
             &active_patches,
             &appended_styles,
             &merge_overrides,
@@ -384,9 +439,7 @@ pub fn save_session(
             protected_src_abs.as_deref(),
         )?;
         update_xlsx_baseline(ws_root, &rel, &sv.sha256)?;
-        let ov = inspect_workbook_bytes(&patched_bytes)?;
-        let next_cache = build_session_archive_cache(&patched_bytes);
-        (sv, Some(rep), ov, Some(next_cache))
+        (sv, Some(rep))
     };
 
     let mut guard = registry()
@@ -400,41 +453,13 @@ pub fn save_session(
             false,
         )
     })?;
+    // 永不覆写不可变 `ses.origin` 与当前活跃基线的增量映射，仅推进磁盘基线哈希与已持久化指纹
     ses.disk_baseline_sha256 = saved.sha256.clone();
-    ses.base_style_count = new_overview.styles.len();
-    ses.base_merges = new_overview
-        .sheets
-        .iter()
-        .map(|s| (s.sheet_id.clone(), s.merges.clone()))
-        .collect();
-    let mut carried = new_overview;
-    carry_over_page_setups(&ses.overview, &mut carried);
-    ses.base_layouts = carried
-        .sheets
-        .iter()
-        .map(|s| (s.sheet_id.clone(), extract_sheet_layout_baseline(s)))
-        .collect();
-    ses.overview = carried;
-    if let Some(next_cache) = cache_update {
-        ses.archive_cache = next_cache;
-    }
-    ses.merge_overrides.clear();
-    ses.layout_overrides.clear();
-    ses.direct_layout_overrides.clear();
-    // 仅剔除本次实际落盘的公式坐标，保留保存期间并发提交新增的脏坐标。
-    for (sheet_id, coords) in &dirty_formula_coords {
-        if let Some(set) = ses.dirty_formula_coords.get_mut(sheet_id) {
-            for coord in coords {
-                set.remove(coord);
-            }
-            if set.is_empty() {
-                ses.dirty_formula_coords.remove(sheet_id);
-            }
-        }
-    }
-    // 若保存期间没有新的并发提交，则标记已持久化；若有并发新提交则保留剩余脏态
     if ses.revision == frozen_rev {
         ses.persisted_revision = frozen_rev;
+        ses.persisted_fingerprint = frozen_fp;
+        ses.recovered_from_wal = false;
+        wal::clear_wal_and_checkpoints(&ses.ws_root, &ses.artifact_id);
     }
 
     Ok(XlsxSessionSaveResult {
@@ -445,13 +470,18 @@ pub fn save_session(
 }
 
 
-/// 关闭并移除工作簿内存会话（重开时将分配新世代）。
+/// 关闭并移除工作簿内存会话（重开时将分配新世代；仅清理临时大文件缓存，不删除未保存 WAL 以便崩溃恢复）。
 pub fn close_session(workspace_id: &str, rel_path: &str) -> Result<bool, IpcError> {
     let key = (workspace_id.to_string(), normalize_rel(rel_path));
     let mut guard = registry()
         .lock()
         .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
-    Ok(guard.remove(&key).is_some())
+    if let Some(prev) = guard.remove(&key) {
+        prev.cleanup_temp_files();
+        Ok(true)
+    } else {
+        Ok(false)
+    }
 }
 
 /// 查询当前已打开的工作簿会话快照（若未打开返回 `None`）。

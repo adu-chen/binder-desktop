@@ -35,6 +35,123 @@ pub enum XlsxJournalOp {
         before: XlsxSheetLayoutOverride,
         after: XlsxSheetLayoutOverride,
     },
+    StructureCheckpoint {
+        summary: String,
+        before_checkpoint_id: String,
+        after_checkpoint_id: String,
+        before_overview: XlsxWorkbookOverview,
+        after_overview: XlsxWorkbookOverview,
+    },
+}
+
+/// 内存直存基线/检查点字节上限（20 MB）；超过则落盘到 `.binder/sessions/xlsx/*.mem.*.bin`。
+pub(super) const BASE_BYTES_INLINE_LIMIT: usize = 20 * 1024 * 1024;
+
+/// 基线工作簿或结构检查点的字节引用（≤20 MB 内存直存，>20 MB 临时文件卸载）。
+#[derive(Debug, Clone)]
+pub(super) enum BaseBytesRef {
+    InMemory(Arc<Vec<u8>>),
+    TempFile(PathBuf),
+}
+
+impl BaseBytesRef {
+    pub(super) fn from_bytes(
+        ws_root: &Path,
+        artifact_id: &str,
+        label: &str,
+        bytes: Vec<u8>,
+    ) -> Result<Self, IpcError> {
+        if bytes.len() <= BASE_BYTES_INLINE_LIMIT {
+            return Ok(Self::InMemory(Arc::new(bytes)));
+        }
+        let dir = super::wal::wal_dir(ws_root);
+        std::fs::create_dir_all(&dir).map_err(|e| {
+            IpcError::new(
+                "ED_XLSX_TEMP_DIR_FAILED",
+                &format!("创建工作簿临时基线目录失败: {e}"),
+                true,
+                false,
+            )
+        })?;
+        let path = super::wal::temp_base_path(ws_root, artifact_id, label);
+        std::fs::write(&path, &bytes).map_err(|e| {
+            IpcError::new(
+                "ED_XLSX_TEMP_WRITE_FAILED",
+                &format!("写入工作簿临时基线文件失败: {e}"),
+                true,
+                false,
+            )
+        })?;
+        Ok(Self::TempFile(path))
+    }
+
+    pub(super) fn load_bytes(&self) -> Result<Arc<Vec<u8>>, IpcError> {
+        match self {
+            Self::InMemory(bytes) => Ok(Arc::clone(bytes)),
+            Self::TempFile(path) => {
+                let data = std::fs::read(path).map_err(|e| {
+                    IpcError::new(
+                        "DOC_XLSX_READ_FAILED",
+                        &format!("读取工作簿基线快照失败: {e}"),
+                        true,
+                        false,
+                    )
+                })?;
+                Ok(Arc::new(data))
+            }
+        }
+    }
+
+    pub(super) fn cleanup_temp(&self) {
+        if let Self::TempFile(path) = self {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// 打开会话时冻结的不可变原始基线快照（跨 `⌘S` 保存永不覆写，确保跨保存按 `⌘Z` 回到起点精确还原）。
+#[derive(Debug, Clone)]
+pub(super) struct SessionOrigin {
+    pub(super) bytes: BaseBytesRef,
+    pub(super) sha256: String,
+    pub(super) overview: XlsxWorkbookOverview,
+    pub(super) style_count: usize,
+    pub(super) merges: HashMap<String, Vec<XlsxMergeRange>>,
+    pub(super) layouts: HashMap<String, XlsxSheetLayoutOverride>,
+}
+
+/// 计算当前生效事务栈（`journal[..undo_cursor]` 中全部 `!tombstoned` 事务）的确定性 64 位 FNV-1a 指纹。
+/// 跨 `⌘S` 保存边界按 `⌘Z` 回到 `undo_cursor = 0` 时，指纹回到起点并与 `persisted_fingerprint` 不同，
+/// 从而 `is_dirty() == true` 且二次保存可将原始基线精确写回磁盘。
+pub(super) fn compute_active_journal_fingerprint(
+    journal: &[XlsxTransaction],
+    undo_cursor: usize,
+) -> u64 {
+    const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+    let mut hash = FNV_OFFSET;
+    let mut mix = |bytes: &[u8]| {
+        for &b in bytes {
+            hash ^= b as u64;
+            hash = hash.wrapping_mul(FNV_PRIME);
+        }
+        hash ^= 0xff;
+        hash = hash.wrapping_mul(FNV_PRIME);
+    };
+    let cursor = undo_cursor.min(journal.len());
+    for tx in &journal[..cursor] {
+        if tx.tombstoned {
+            continue;
+        }
+        mix(tx.tx_id.as_bytes());
+        let origin_tag: u8 = match tx.origin {
+            XlsxTxOrigin::Manual => 1,
+            XlsxTxOrigin::AgentDraft => 2,
+            XlsxTxOrigin::AgentAccepted => 3,
+        };
+        mix(&[origin_tag]);
+    }
+    hash
 }
 
 /// 提案追踪元数据（对接 `TaskRunDock` / `MessageList` / SQLite `pending_diffs` 实体列）。
@@ -267,29 +384,41 @@ pub struct XlsxSession {
     pub read_only: bool,
     pub revision: u64,
     pub persisted_revision: u64,
+    /// 最近一次已落盘状态对应的活跃事务栈确定性指纹（替代仅靠 `revision != persisted_revision` 的粗粒度脏态判定）。
+    pub(super) persisted_fingerprint: u64,
+    /// 是否由崩溃恢复 WAL 重放了未保存事务。
+    pub(super) recovered_from_wal: bool,
     pub disk_baseline_sha256: String,
+    /// 打开会话时冻结的不可变原始工作簿基线（跨 `⌘S` 永不覆写）。
+    pub(super) origin: SessionOrigin,
+    /// 当前活跃基线检查点 ID：`None` 表示以 `origin` 为基线，`Some(id)` 表示以 `checkpoints[id]` 为基线。
+    pub(super) active_base_checkpoint_id: Option<String>,
+    /// 结构检查点字节存储（`ckpt_id -> BaseBytesRef`）。
+    pub(super) checkpoints: HashMap<String, BaseBytesRef>,
+    /// 按活跃基线隔离维护的样式表（确保跨 `StructureCheckpoint` 撤销/重做时样式索引永不悬空）。
+    pub(super) style_pools: HashMap<Option<String>, Vec<crate::doc::xlsx_styles::XlsxStyleDef>>,
+    /// 按活跃基线记录其内置样式数（`save_session` 压缩写盘时仅追加 `[base_style_count..]`）。
+    pub(super) base_style_counts: HashMap<Option<String>, usize>,
     pub overview: XlsxWorkbookOverview,
     pub journal: Vec<XlsxTransaction>,
     pub undo_cursor: usize,
     /// `request_id -> (payload_hash, resulting_revision)`，保证同键幂等、异载冲突。
     pub(super) idempotent_receipts: HashMap<String, (String, u64)>,
-    /// 当前 `journal[..undo_cursor]` 物化后的增量覆盖层：`(sheet_id, row, col) -> CellOverlay`。
+    /// 当前 `journal[replay_start..undo_cursor]` 物化后的增量覆盖层：`(sheet_id, row, col) -> CellOverlay`。
     pub(super) overlay: HashMap<(String, u32, u32), CellOverlay>,
     /// 仅样式覆写层：`(sheet_id, row, col) -> style_index`。
     pub(super) style_overrides: HashMap<(String, u32, u32), u32>,
-    /// 磁盘基线中原本存在的 `styles.len()`，保存时仅将 `[base_style_count..]` 增量追加到 `xl/styles.xml`。
+    /// 当前活跃基线内置的 `styles.len()`，保存时仅将 `[base_style_count..]` 增量追加到 `xl/styles.xml`。
     pub(super) base_style_count: usize,
-    /// 磁盘基线中各工作表 `sheet_id -> merges`，用于 `rebuild_overlay()` 按 `journal[..undo_cursor]` 精确回放合并区。
+    /// 当前活跃基线中各工作表 `sheet_id -> merges`。
     pub(super) base_merges: HashMap<String, Vec<XlsxMergeRange>>,
-    /// 磁盘基线中各工作表 `sheet_id -> 初始布局快照`，用于 `rebuild_overlay()` 精确回放 `LayoutDelta`。
+    /// 当前活跃基线中各工作表 `sheet_id -> 初始布局快照`。
     pub(super) base_layouts: HashMap<String, XlsxSheetLayoutOverride>,
-    /// 通过旧直调路径 `commit_layout_update` 写入的未入栈布局增量（兼容保留直至 WP-1.3b 全量迁移）。
-    pub(super) direct_layout_overrides: HashMap<String, XlsxSheetLayoutOverride>,
     /// 工作表 `part_path -> Vec<XlsxMergeRange>` 的合并区增量覆盖层。
     pub(super) merge_overrides: HashMap<String, Vec<XlsxMergeRange>>,
     /// 工作表 `part_path -> XlsxSheetLayoutOverride` 的列宽/行高/冻结窗格增量覆盖层。
     pub(super) layout_overrides: HashMap<String, XlsxSheetLayoutOverride>,
-    /// 本保存周期内值/公式发生变化的公式格（`sheet_id -> 坐标集合`）：
+    /// 当前活跃基线周期内值/公式发生变化的公式格（`sheet_id -> 坐标集合`）：
     /// 保存时只剥离这些格的 `<v>` 缓存，未受影响公式的缓存逐字节保留。
     pub(super) dirty_formula_coords: HashMap<String, BTreeSet<(u32, u32)>>,
     /// 会话级归档缓存：共享字符串 + 各工作表 XML + 稀疏行锚点（仅派生加速层）。
@@ -503,8 +632,78 @@ pub(super) const RECALC_PER_SHEET_BUDGET: usize = 200_000;
 pub(super) const RECALC_SHEET_LIMIT: usize = 50;
 
 impl XlsxSession {
+    pub(super) fn current_fingerprint(&self) -> u64 {
+        compute_active_journal_fingerprint(&self.journal, self.undo_cursor)
+    }
+
     pub fn is_dirty(&self) -> bool {
-        !self.read_only && (self.revision != self.persisted_revision || self.has_pending_drafts())
+        !self.read_only
+            && (self.current_fingerprint() != self.persisted_fingerprint
+                || self.has_pending_drafts())
+    }
+
+    pub(super) fn find_active_structure_base(
+        &self,
+    ) -> Option<(usize, String, XlsxWorkbookOverview)> {
+        let cursor = self.undo_cursor.min(self.journal.len());
+        for (idx, tx) in self.journal[..cursor].iter().enumerate().rev() {
+            if tx.tombstoned {
+                continue;
+            }
+            for op in tx.ops.iter().rev() {
+                if let XlsxJournalOp::StructureCheckpoint {
+                    after_checkpoint_id,
+                    after_overview,
+                    ..
+                } = op
+                {
+                    return Some((idx, after_checkpoint_id.clone(), after_overview.clone()));
+                }
+            }
+        }
+        None
+    }
+
+    pub(super) fn active_base_replay_start(&self) -> usize {
+        self.find_active_structure_base()
+            .map(|(idx, _, _)| idx + 1)
+            .unwrap_or(0)
+    }
+
+    pub(super) fn active_base_bytes_ref(&self) -> BaseBytesRef {
+        if let Some(ckpt_id) = self.active_base_checkpoint_id.as_deref() {
+            if let Some(bref) = self.checkpoints.get(ckpt_id) {
+                return bref.clone();
+            }
+        }
+        self.origin.bytes.clone()
+    }
+
+    pub(super) fn sync_active_style_pool(&mut self) {
+        self.style_pools.insert(
+            self.active_base_checkpoint_id.clone(),
+            self.overview.styles.clone(),
+        );
+    }
+
+    pub(super) fn append_wal(&self, records: &[super::wal::XlsxWalRecord]) {
+        if self.read_only || records.is_empty() {
+            return;
+        }
+        super::wal::append_records(
+            &self.ws_root,
+            &self.artifact_id,
+            &self.origin.sha256,
+            &self.rel_path,
+            records,
+        );
+    }
+
+    pub(super) fn cleanup_temp_files(&self) {
+        self.origin.bytes.cleanup_temp();
+        for bref in self.checkpoints.values() {
+            bref.cleanup_temp();
+        }
     }
 
     pub fn has_pending_drafts(&self) -> bool {
@@ -561,7 +760,7 @@ impl XlsxSession {
             can_undo,
             can_redo,
             pending_proposal_ids: self.pending_proposal_ids(),
-            recovered_from_wal: false,
+            recovered_from_wal: self.recovered_from_wal,
             disk_baseline_sha256: self.disk_baseline_sha256.clone(),
             overview,
         }
@@ -593,38 +792,95 @@ impl XlsxSession {
     }
 
     pub(super) fn rebuild_overlay(&mut self) {
+        self.rebuild_overlay_with_cache(None);
+    }
+
+    pub(super) fn rebuild_overlay_with_cache(
+        &mut self,
+        prebuilt_cache: Option<Option<Arc<SessionArchiveCache>>>,
+    ) {
+        let prev_base_id = self.active_base_checkpoint_id.clone();
+        let (
+            replay_start,
+            next_base_id,
+            mut next_overview,
+            next_base_style_count,
+            next_base_merges,
+            next_base_layouts,
+        ) = if let Some((idx, ckpt_id, ckpt_overview)) = self.find_active_structure_base() {
+            let base_style_cnt = self
+                .base_style_counts
+                .get(&Some(ckpt_id.clone()))
+                .copied()
+                .unwrap_or(ckpt_overview.styles.len());
+            let base_merges: HashMap<String, Vec<XlsxMergeRange>> = ckpt_overview
+                .sheets
+                .iter()
+                .map(|s| (s.sheet_id.clone(), s.merges.clone()))
+                .collect();
+            let base_layouts: HashMap<String, XlsxSheetLayoutOverride> = ckpt_overview
+                .sheets
+                .iter()
+                .map(|s| (s.sheet_id.clone(), extract_sheet_layout_baseline(s)))
+                .collect();
+            (
+                idx + 1,
+                Some(ckpt_id),
+                ckpt_overview,
+                base_style_cnt,
+                base_merges,
+                base_layouts,
+            )
+        } else {
+            (
+                0,
+                None,
+                self.origin.overview.clone(),
+                self.origin.style_count,
+                self.origin.merges.clone(),
+                self.origin.layouts.clone(),
+            )
+        };
+
+        if let Some(pool) = self.style_pools.get(&next_base_id) {
+            next_overview.styles = pool.clone();
+        } else {
+            self.style_pools
+                .insert(next_base_id.clone(), next_overview.styles.clone());
+        }
+
+        self.active_base_checkpoint_id = next_base_id.clone();
+        self.base_style_count = next_base_style_count;
+        self.base_merges = next_base_merges;
+        self.base_layouts = next_base_layouts;
+        self.overview = next_overview;
+
+        if let Some(cache_opt) = prebuilt_cache {
+            self.archive_cache = cache_opt;
+        } else if prev_base_id != next_base_id {
+            self.archive_cache = self
+                .active_base_bytes_ref()
+                .load_bytes()
+                .ok()
+                .and_then(|bytes| build_session_archive_cache(&bytes));
+            self.dirty_formula_coords.clear();
+        }
+
         self.overlay.clear();
         self.style_overrides.clear();
         self.merge_overrides.clear();
-        self.layout_overrides = self.direct_layout_overrides.clone();
-        for sheet in &mut self.overview.sheets {
-            if let Some(bm) = self.base_merges.get(&sheet.sheet_id) {
-                sheet.merges = bm.clone();
-            }
-            if let Some(bl) = self.base_layouts.get(&sheet.sheet_id) {
-                sheet.col_widths = bl.col_widths.clone();
-                sheet.row_heights = bl.row_heights.clone();
-                sheet.freeze_row = bl.freeze_row.unwrap_or(0);
-                sheet.freeze_col = bl.freeze_col.unwrap_or(0);
-                sheet.hidden_rows = bl.hidden_rows.clone().unwrap_or_default();
-                sheet.hidden_cols = bl.hidden_cols.clone().unwrap_or_default();
-                sheet.tab_color = bl.tab_color.clone().flatten();
-                sheet.auto_filter_ref = bl.auto_filter_ref.clone().flatten();
-                sheet.data_validations = bl.data_validations.clone().unwrap_or_default();
-                sheet.conditional_formats = bl.conditional_formats.clone().unwrap_or_default();
-                sheet.charts = bl.charts.clone().unwrap_or_default();
-                sheet.page_setup = bl.page_setup.clone();
-            }
-            if let Some(direct_lo) = self.direct_layout_overrides.get(&sheet.part_path) {
-                apply_layout_override_to_sheet_meta(sheet, direct_lo);
-            }
-        }
+        self.layout_overrides.clear();
+
         let cursor = self.undo_cursor.min(self.journal.len());
-        let active_txs: Vec<XlsxTransaction> = self.journal[..cursor]
-            .iter()
-            .filter(|tx| !tx.tombstoned)
-            .cloned()
-            .collect();
+        let active_txs: Vec<XlsxTransaction> = if replay_start <= cursor {
+            self.journal[replay_start..cursor]
+                .iter()
+                .filter(|tx| !tx.tombstoned)
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
         for tx in &active_txs {
             self.apply_cell_patches_to_overlay(&tx.patches);
             if let Some(md) = &tx.merge_delta {
@@ -676,6 +932,7 @@ impl XlsxSession {
                             apply_layout_override_to_sheet_meta(sheet, after);
                         }
                     }
+                    XlsxJournalOp::StructureCheckpoint { .. } => {}
                 }
             }
         }

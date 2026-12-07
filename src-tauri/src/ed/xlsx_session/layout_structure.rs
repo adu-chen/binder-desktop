@@ -1,12 +1,11 @@
 use super::*;
 use crate::doc::native_xlsx::{
-    format_a1, inspect_workbook_bytes, read_range_from_bytes, XlsxCell, XlsxCellPatch,
-    XlsxCellPatchOp, XlsxCellValue, XlsxMergeRange, MAX_XLSX_COLS, MAX_XLSX_ROWS,
+    apply_workbook_edits_to_bytes, format_a1, inspect_workbook_bytes, read_range_from_bytes,
+    XlsxCell, XlsxCellPatch, XlsxCellPatchOp, XlsxCellValue, XlsxMergeRange,
+    XlsxSheetLayoutOverride, MAX_XLSX_COLS, MAX_XLSX_ROWS,
 };
 use crate::doc::xlsx_styles::{apply_style_patch, resolve_or_insert_style, XlsxStylePatch};
 use crate::ipc::IpcError;
-use crate::workspace::listing::update_xlsx_baseline;
-use crate::workspace::save::save_atomic_checked;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -48,17 +47,24 @@ pub fn commit_style_patch(
         ));
     }
 
+    let _ = ws_root;
     let rel = normalize_rel(rel_path);
     let key = (workspace_id.to_string(), rel.clone());
-    let abs = resolve_abs(ws_root, &rel)?;
-    let bytes = std::fs::read(&abs).map_err(|e| {
-        IpcError::new(
-            "DOC_XLSX_READ_FAILED",
-            &format!("读取工作簿文件失败: {e}"),
-            true,
-            false,
-        )
-    })?;
+    let active_base_ref = {
+        let guard = registry()
+            .lock()
+            .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
+        let ses = guard.get(&key).ok_or_else(|| {
+            IpcError::new(
+                "ED_XLSX_SESSION_NOT_OPEN",
+                "工作簿编辑会话未打开",
+                false,
+                false,
+            )
+        })?;
+        ses.active_base_bytes_ref()
+    };
+    let bytes = active_base_ref.load_bytes()?;
     let base_range = read_range_from_bytes(&bytes, sheet_id, r0, r1, c0, c1, cell_count.max(5_000))?;
     let disk_cells: HashMap<(u32, u32), XlsxCell> = base_range
         .cells
@@ -187,9 +193,10 @@ pub fn commit_style_patch(
     if ses.undo_cursor < ses.journal.len() {
         ses.journal.truncate(ses.undo_cursor);
     }
+    ses.sync_active_style_pool();
     ses.revision += 1;
     let next_rev = ses.revision;
-    ses.journal.push(XlsxTransaction {
+    let tx = XlsxTransaction {
         tx_id: format!("tx-style-{}", uuid::Uuid::new_v4()),
         request_id: request_id.to_string(),
         source: "manual".to_string(),
@@ -202,8 +209,20 @@ pub fn commit_style_patch(
         inverse_patches,
         merge_delta: None,
         ops: Vec::new(),
-    });
+    };
+    ses.journal.push(tx.clone());
     ses.undo_cursor = ses.journal.len();
+    ses.append_wal(&[
+        wal::XlsxWalRecord::StylesSynced {
+            base_checkpoint_id: ses.active_base_checkpoint_id.clone(),
+            styles: ses.overview.styles.clone(),
+        },
+        wal::XlsxWalRecord::TxAppended {
+            tx,
+            undo_cursor: ses.undo_cursor,
+            revision: next_rev,
+        },
+    ]);
 
     Ok(XlsxMutationResult {
         session: ses.snapshot(),
@@ -349,7 +368,7 @@ pub fn commit_merge_cells(
     }
     ses.revision += 1;
     let next_rev = ses.revision;
-    ses.journal.push(XlsxTransaction {
+    let tx = XlsxTransaction {
         tx_id: format!("tx-merge-{}", uuid::Uuid::new_v4()),
         request_id: format!("merge-{next_rev}"),
         source: "manual".to_string(),
@@ -367,9 +386,15 @@ pub fn commit_merge_cells(
             after_merges: updated_merges.clone(),
         }),
         ops: Vec::new(),
-    });
+    };
+    ses.journal.push(tx.clone());
     ses.undo_cursor = ses.journal.len();
     ses.merge_overrides.insert(part_path, updated_merges);
+    ses.append_wal(&[wal::XlsxWalRecord::TxAppended {
+        tx,
+        undo_cursor: ses.undo_cursor,
+        revision: next_rev,
+    }]);
 
     Ok(ses.snapshot())
 }
@@ -425,78 +450,83 @@ pub fn commit_layout_update(
     let sheet = ses
         .overview
         .sheets
-        .iter_mut()
+        .iter()
         .find(|s| s.sheet_id == sheet_id)
-        .ok_or_else(|| IpcError::new("DOC_XLSX_SHEET_NOT_FOUND", "工作表不存在", false, false))?;
+        .ok_or_else(|| IpcError::new("DOC_XLSX_SHEET_NOT_FOUND", "工作表不存在", false, false))?
+        .clone();
 
     let part_path = sheet.part_path.clone();
     let mut changed = false;
-    let entry = ses.layout_overrides.entry(part_path.clone()).or_default();
+    let mut before_delta = XlsxSheetLayoutOverride::default();
+    let mut after_delta = XlsxSheetLayoutOverride::default();
 
     for (col, w) in col_widths {
         if w > 0.0 && w.is_finite() {
-            sheet.col_widths.insert(col, w);
-            entry.col_widths.insert(col, w);
+            if let Some(&prev_w) = sheet.col_widths.get(&col) {
+                before_delta.col_widths.insert(col, prev_w);
+            }
+            after_delta.col_widths.insert(col, w);
             changed = true;
         }
     }
     for (row, ht) in row_heights {
         if ht > 0.0 && ht.is_finite() {
-            sheet.row_heights.insert(row, ht);
-            entry.row_heights.insert(row, ht);
+            if let Some(&prev_h) = sheet.row_heights.get(&row) {
+                before_delta.row_heights.insert(row, prev_h);
+            }
+            after_delta.row_heights.insert(row, ht);
             changed = true;
         }
     }
     if let Some(fr) = freeze_row {
-        sheet.freeze_row = fr;
-        entry.freeze_row = Some(fr);
+        before_delta.freeze_row = Some(sheet.freeze_row);
+        after_delta.freeze_row = Some(fr);
         changed = true;
     }
     if let Some(fc) = freeze_col {
-        sheet.freeze_col = fc;
-        entry.freeze_col = Some(fc);
+        before_delta.freeze_col = Some(sheet.freeze_col);
+        after_delta.freeze_col = Some(fc);
         changed = true;
     }
     if let Some(hr) = hidden_rows {
-        sheet.hidden_rows = hr.clone();
-        entry.hidden_rows = Some(hr);
+        before_delta.hidden_rows = Some(sheet.hidden_rows.clone());
+        after_delta.hidden_rows = Some(hr);
         changed = true;
     }
     if let Some(hc) = hidden_cols {
-        sheet.hidden_cols = hc.clone();
-        entry.hidden_cols = Some(hc);
+        before_delta.hidden_cols = Some(sheet.hidden_cols.clone());
+        after_delta.hidden_cols = Some(hc);
         changed = true;
     }
     if let Some(tc) = tab_color {
-        sheet.tab_color = tc.clone();
-        entry.tab_color = Some(tc);
+        before_delta.tab_color = Some(sheet.tab_color.clone());
+        after_delta.tab_color = Some(tc);
         changed = true;
     }
     if let Some(af) = auto_filter_ref {
-        sheet.auto_filter_ref = af.clone();
-        entry.auto_filter_ref = Some(af);
+        before_delta.auto_filter_ref = Some(sheet.auto_filter_ref.clone());
+        after_delta.auto_filter_ref = Some(af);
         changed = true;
     }
     if let Some(dvs) = data_validations {
-        sheet.data_validations = dvs.clone();
-        entry.data_validations = Some(dvs);
+        before_delta.data_validations = Some(sheet.data_validations.clone());
+        after_delta.data_validations = Some(dvs);
         changed = true;
     }
     if let Some(cfs) = conditional_formats {
-        sheet.conditional_formats = cfs.clone();
-        entry.conditional_formats = Some(cfs);
+        before_delta.conditional_formats = Some(sheet.conditional_formats.clone());
+        after_delta.conditional_formats = Some(cfs);
         changed = true;
     }
     if let Some(chs) = charts {
-        sheet.charts = chs.clone();
-        entry.charts = Some(chs);
+        before_delta.charts = Some(sheet.charts.clone());
+        after_delta.charts = Some(chs);
         changed = true;
     }
     if let Some(mut setup) = page_setup {
-        // 页面设置写回 OOXML `<pageMargins>/<pageSetup>/<sheetPr>`，因此必须推进脏态。
+        // 页面设置写回 OOXML `<pageMargins>/<pageSetup>/<sheetPr>`，因此必须推进脏态并纳入撤销栈。
         let previous = sheet.page_setup.clone();
         if setup.margins.is_none() {
-            // 前端只提交边距标签时：标签未变则保留原文件精确边距，标签变化才用标准值。
             if previous.as_ref().and_then(|old| old.margin.as_deref())
                 == setup.margin.as_deref()
             {
@@ -532,42 +562,78 @@ pub fn commit_layout_update(
         if setup.fit_to_height.is_none() {
             setup.fit_to_height = previous.as_ref().and_then(|old| old.fit_to_height);
         }
-        sheet.page_setup = Some(setup.clone());
-        entry.page_setup = Some(setup);
+        before_delta.page_setup = previous;
+        after_delta.page_setup = Some(setup);
         changed = true;
     }
 
     if changed {
-        let latest = entry.clone();
-        ses.direct_layout_overrides.insert(part_path, latest);
+        if ses.undo_cursor < ses.journal.len() {
+            ses.journal.truncate(ses.undo_cursor);
+        }
+        let base_rev = ses.revision;
         ses.revision += 1;
+        let next_rev = ses.revision;
+        let tx = XlsxTransaction {
+            tx_id: format!("tx-layout-{}", uuid::Uuid::new_v4()),
+            request_id: format!("layout-{next_rev}"),
+            source: "manual".to_string(),
+            origin: XlsxTxOrigin::Manual,
+            proposal_id: None,
+            tombstoned: false,
+            base_revision: base_rev,
+            resulting_revision: next_rev,
+            patches: Vec::new(),
+            inverse_patches: Vec::new(),
+            merge_delta: None,
+            ops: vec![XlsxJournalOp::LayoutDelta {
+                sheet_id: sheet_id.to_string(),
+                part_path,
+                before: before_delta,
+                after: after_delta,
+            }],
+        };
+        ses.journal.push(tx.clone());
+        ses.undo_cursor = ses.journal.len();
+        ses.rebuild_overlay();
+        ses.append_wal(&[wal::XlsxWalRecord::TxAppended {
+            tx,
+            undo_cursor: ses.undo_cursor,
+            revision: next_rev,
+        }]);
     }
     Ok(ses.snapshot())
 }
 
-/// 在工作簿中新增/重命名/删除工作表（先保存当前未落盘增量，再经 DOC 原子结构写回并刷新会话快照）。
+/// WP-1.3b：在内存中物化当前会话增量并执行工作表/行列结构变更，
+/// 以 `XlsxJournalOp::StructureCheckpoint` 写入统一 `journal`（显式 `⌘S` 前零写入目标 `.xlsx`、不清空撤销栈、支持跨结构撤销/重做与 WAL 崩溃恢复）。
 fn mutate_sheet_structure<F>(
     ws_root: &Path,
     workspace_id: &str,
     rel_path: &str,
+    summary: &str,
     op: F,
 ) -> Result<XlsxSessionSnapshot, IpcError>
 where
     F: FnOnce(&[u8]) -> Result<Vec<u8>, IpcError>,
 {
+    let _ = ws_root;
     let rel = normalize_rel(rel_path);
     let key = (workspace_id.to_string(), rel.clone());
-    // 若当前会话存在未保存增量，先安全落盘避免丢失
-    let is_dirty = {
-        let guard = registry()
-            .lock()
-            .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
-        guard.get(&key).map(|s| s.is_dirty()).unwrap_or(false)
-    };
-    if is_dirty {
-        let _ = save_session(ws_root, workspace_id, &rel, false)?;
-    }
-    let (expected_sha, source_rel) = {
+
+    let (
+        snapshot_rev,
+        ws_root_buf,
+        artifact_id,
+        before_ckpt_id,
+        before_overview,
+        active_base_ref,
+        active_patches,
+        appended_styles,
+        merge_overrides,
+        layout_overrides,
+        dirty_formula_coords,
+    ) = {
         let guard = registry()
             .lock()
             .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
@@ -582,26 +648,60 @@ where
                 false,
             ));
         }
-        (ses.disk_baseline_sha256.clone(), ses.source_rel_path.clone())
+        let replay_start = ses.active_base_replay_start();
+        let mut patches = fold_journal_patches_from(&ses.journal, replay_start, ses.undo_cursor);
+        let extra_styles = compact_appended_styles(
+            &ses.overview.styles,
+            ses.base_style_count,
+            &mut patches,
+        );
+        (
+            ses.revision,
+            ses.ws_root.clone(),
+            ses.artifact_id.clone(),
+            ses.active_base_checkpoint_id
+                .clone()
+                .unwrap_or_else(|| "origin".to_string()),
+            ses.overview.clone(),
+            ses.active_base_bytes_ref(),
+            patches,
+            extra_styles,
+            ses.merge_overrides.clone(),
+            ses.layout_overrides.clone(),
+            ses.dirty_formula_coords.clone(),
+        )
     };
-    let abs_target = resolve_abs(ws_root, &rel)?;
-    let protected_src_abs = source_rel
-        .as_deref()
-        .and_then(|s| resolve_abs(ws_root, s).ok());
-    let current_bytes = std::fs::read(&abs_target).map_err(|e| {
-        IpcError::new("DOC_XLSX_READ_FAILED", &format!("读取工作簿失败: {e}"), true, false)
-    })?;
-    let next_bytes = op(&current_bytes)?;
-    let saved = save_atomic_checked(
-        &abs_target,
-        Some(&expected_sha),
-        &next_bytes,
-        false,
-        protected_src_abs.as_deref(),
-    )?;
-    update_xlsx_baseline(ws_root, &rel, &saved.sha256)?;
-    let new_overview = inspect_workbook_bytes(&next_bytes)?;
+
+    // 锁外纯内存/临时文件物化当前逻辑态（零写入目标 `.xlsx`）
+    let base_bytes = active_base_ref.load_bytes()?;
+    let has_layout_override = layout_overrides.values().any(|l| !l.is_empty());
+    let materialized_bytes: Vec<u8> = if active_patches.is_empty()
+        && appended_styles.is_empty()
+        && merge_overrides.is_empty()
+        && !has_layout_override
+    {
+        base_bytes.as_ref().clone()
+    } else {
+        let (patched, _) = apply_workbook_edits_to_bytes(
+            &base_bytes,
+            &active_patches,
+            &appended_styles,
+            &merge_overrides,
+            &layout_overrides,
+            &dirty_formula_coords,
+        )?;
+        patched
+    };
+
+    let next_bytes = op(&materialized_bytes)?;
+    let mut after_overview = inspect_workbook_bytes(&next_bytes)?;
+    carry_over_page_setups(&before_overview, &mut after_overview);
+    let after_ckpt_id = format!("ckpt-{}", uuid::Uuid::new_v4());
     let next_cache = build_session_archive_cache(&next_bytes);
+    let after_base_ref =
+        BaseBytesRef::from_bytes(&ws_root_buf, &artifact_id, &after_ckpt_id, next_bytes.clone())?;
+    // 持久化结构检查点字节至 WAL 检查点目录，确保崩溃恢复可完整重放
+    wal::write_wal_checkpoint(&ws_root_buf, &artifact_id, &after_ckpt_id, &next_bytes);
 
     let mut guard = registry()
         .lock()
@@ -609,33 +709,58 @@ where
     let ses = guard.get_mut(&key).ok_or_else(|| {
         IpcError::new("ED_XLSX_SESSION_NOT_OPEN", "工作簿编辑会话已关闭", false, false)
     })?;
-    ses.disk_baseline_sha256 = saved.sha256;
-    ses.base_style_count = new_overview.styles.len();
-    ses.base_merges = new_overview
-        .sheets
-        .iter()
-        .map(|s| (s.sheet_id.clone(), s.merges.clone()))
-        .collect();
-    let mut carried = new_overview;
-    carry_over_page_setups(&ses.overview, &mut carried);
-    ses.base_layouts = carried
-        .sheets
-        .iter()
-        .map(|s| (s.sheet_id.clone(), extract_sheet_layout_baseline(s)))
-        .collect();
-    ses.overview = carried;
-    ses.archive_cache = next_cache;
-    ses.journal.clear();
-    ses.undo_cursor = 0;
-    ses.overlay.clear();
-    ses.style_overrides.clear();
-    ses.merge_overrides.clear();
-    ses.layout_overrides.clear();
-    ses.direct_layout_overrides.clear();
-    // 结构性改写已重建目标工作表并丢弃公式缓存，派生脏坐标随之失效。
-    ses.dirty_formula_coords.clear();
+    if ses.revision != snapshot_rev {
+        after_base_ref.cleanup_temp();
+        return Err(IpcError::new(
+            "ED_XLSX_REVISION_CONFLICT",
+            "结构变更期间发生并发修改，请重试",
+            true,
+            false,
+        ));
+    }
+
+    ses.checkpoints
+        .insert(after_ckpt_id.clone(), after_base_ref);
+    ses.base_style_counts
+        .insert(Some(after_ckpt_id.clone()), after_overview.styles.len());
+    ses.style_pools
+        .insert(Some(after_ckpt_id.clone()), after_overview.styles.clone());
+
+    if ses.undo_cursor < ses.journal.len() {
+        ses.journal.truncate(ses.undo_cursor);
+    }
+    let base_rev = ses.revision;
     ses.revision += 1;
-    ses.persisted_revision = ses.revision;
+    let next_rev = ses.revision;
+    let tx = XlsxTransaction {
+        tx_id: format!("tx-struct-{}", uuid::Uuid::new_v4()),
+        request_id: format!("struct-{next_rev}"),
+        source: "manual".to_string(),
+        origin: XlsxTxOrigin::Manual,
+        proposal_id: None,
+        tombstoned: false,
+        base_revision: base_rev,
+        resulting_revision: next_rev,
+        patches: Vec::new(),
+        inverse_patches: Vec::new(),
+        merge_delta: None,
+        ops: vec![XlsxJournalOp::StructureCheckpoint {
+            summary: summary.to_string(),
+            before_checkpoint_id: before_ckpt_id,
+            after_checkpoint_id: after_ckpt_id,
+            before_overview,
+            after_overview,
+        }],
+    };
+    ses.journal.push(tx.clone());
+    ses.undo_cursor = ses.journal.len();
+    ses.dirty_formula_coords.clear();
+    ses.rebuild_overlay_with_cache(Some(next_cache));
+    ses.append_wal(&[wal::XlsxWalRecord::TxAppended {
+        tx,
+        undo_cursor: ses.undo_cursor,
+        revision: next_rev,
+    }]);
     Ok(ses.snapshot())
 }
 
@@ -645,10 +770,16 @@ pub fn add_sheet_in_session(
     rel_path: &str,
     sheet_name: &str,
 ) -> Result<XlsxSessionSnapshot, IpcError> {
-    mutate_sheet_structure(ws_root, workspace_id, rel_path, |bytes| {
-        let (out, _) = crate::doc::native_xlsx::add_sheet_to_bytes(bytes, sheet_name)?;
-        Ok(out)
-    })
+    mutate_sheet_structure(
+        ws_root,
+        workspace_id,
+        rel_path,
+        &format!("add_sheet:{sheet_name}"),
+        |bytes| {
+            let (out, _) = crate::doc::native_xlsx::add_sheet_to_bytes(bytes, sheet_name)?;
+            Ok(out)
+        },
+    )
 }
 
 pub fn rename_sheet_in_session(
@@ -674,9 +805,13 @@ pub fn rename_sheet_in_session(
             })
             .unwrap_or_default()
     };
-    let snapshot = mutate_sheet_structure(ws_root, workspace_id, rel_path, |bytes| {
-        crate::doc::native_xlsx::rename_sheet_in_bytes(bytes, sheet_id, new_name)
-    })?;
+    let snapshot = mutate_sheet_structure(
+        ws_root,
+        workspace_id,
+        rel_path,
+        &format!("rename_sheet:{sheet_id}->{new_name}"),
+        |bytes| crate::doc::native_xlsx::rename_sheet_in_bytes(bytes, sheet_id, new_name),
+    )?;
     if old_name.is_empty() || old_name == new_name {
         return Ok(snapshot);
     }
@@ -705,9 +840,13 @@ pub fn delete_sheet_in_session(
             })
             .unwrap_or_default()
     };
-    let snapshot = mutate_sheet_structure(ws_root, workspace_id, rel_path, |bytes| {
-        crate::doc::native_xlsx::delete_sheet_from_bytes(bytes, sheet_id)
-    })?;
+    let snapshot = mutate_sheet_structure(
+        ws_root,
+        workspace_id,
+        rel_path,
+        &format!("delete_sheet:{sheet_id}"),
+        |bytes| crate::doc::native_xlsx::delete_sheet_from_bytes(bytes, sheet_id),
+    )?;
     if deleted_name.is_empty() {
         return Ok(snapshot);
     }
@@ -721,14 +860,20 @@ pub fn duplicate_sheet_in_session(
     source_sheet_id: &str,
     new_name: &str,
 ) -> Result<XlsxSessionSnapshot, IpcError> {
-    mutate_sheet_structure(ws_root, workspace_id, rel_path, |bytes| {
-        let (out, _) = crate::doc::native_xlsx::duplicate_sheet_in_bytes(
-            bytes,
-            source_sheet_id,
-            new_name,
-        )?;
-        Ok(out)
-    })
+    mutate_sheet_structure(
+        ws_root,
+        workspace_id,
+        rel_path,
+        &format!("duplicate_sheet:{source_sheet_id}->{new_name}"),
+        |bytes| {
+            let (out, _) = crate::doc::native_xlsx::duplicate_sheet_in_bytes(
+                bytes,
+                source_sheet_id,
+                new_name,
+            )?;
+            Ok(out)
+        },
+    )
 }
 
 /**
@@ -782,8 +927,17 @@ pub fn mutate_grid_structure_in_session(
             }
         }
     }
-    mutate_sheet_structure(ws_root, workspace_id, rel_path, |bytes| {
-        crate::doc::native_xlsx::mutate_rows_or_cols_in_bytes(bytes, sheet_id, is_row, at_index, delta)
-    })
+    let kind = if is_row { "row" } else { "col" };
+    mutate_sheet_structure(
+        ws_root,
+        workspace_id,
+        rel_path,
+        &format!("mutate_grid:{sheet_id}:{kind}@{at_index}:{delta}"),
+        |bytes| {
+            crate::doc::native_xlsx::mutate_rows_or_cols_in_bytes(
+                bytes, sheet_id, is_row, at_index, delta,
+            )
+        },
+    )
 }
 
