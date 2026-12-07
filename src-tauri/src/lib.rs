@@ -230,6 +230,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("ws.create_xlsx");
     reg.register("ws.create_xlsx_copy");
     reg.register("ed.xlsx_open_session");
+    reg.register("ed.xlsx_list_dirty_sessions");
     reg.register("ed.xlsx_read_range");
     reg.register("ed.xlsx_commit_tx");
     reg.register("ed.xlsx_undo");
@@ -427,6 +428,7 @@ fn dispatch(
             "ws.create_xlsx" => route_create_xlsx(&request, &state),
             "ws.create_xlsx_copy" => route_create_xlsx_copy(&request, &state),
             "ed.xlsx_open_session" => route_xlsx_open_session(&request, &state),
+            "ed.xlsx_list_dirty_sessions" => route_xlsx_list_dirty_sessions(&request, &state),
             "ed.xlsx_read_range" => route_xlsx_session_read_range(&request, &state),
             "ed.xlsx_commit_tx" => route_xlsx_commit_tx(&request, &state),
             "ed.xlsx_undo" => route_xlsx_step_history(&request, &state, false),

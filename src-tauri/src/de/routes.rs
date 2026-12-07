@@ -1643,7 +1643,8 @@ fn query_diff_details_by_ids(
                 COALESCE(r.ops_json, o.operation_json), \
                 COALESCE(r.source_diff_id, o.source_diff_id), \
                 COALESCE((SELECT nr.diff_id FROM pptx_review_ops nr WHERE nr.source_diff_id=d.diff_id LIMIT 1), \
-                         (SELECT n.diff_id FROM pptx_review_operations n WHERE n.source_diff_id=d.diff_id LIMIT 1)) \
+                         (SELECT n.diff_id FROM pptx_review_operations n WHERE n.source_diff_id=d.diff_id LIMIT 1)), \
+                d.chat_session_id, d.turn_id, d.task_run_id \
          FROM pending_diffs d LEFT JOIN diff_payloads p ON p.payload_ref = d.payload_ref \
          LEFT JOIN pptx_review_ops r ON r.diff_id=d.diff_id \
          LEFT JOIN pptx_review_operations o ON o.diff_id=d.diff_id WHERE d.workspace_id = ? AND d.diff_id IN ({placeholders}) \
@@ -1678,6 +1679,9 @@ fn query_diff_details_by_ids(
                 .map_err(|error| rusqlite::Error::FromSqlConversionFailure(14,rusqlite::types::Type::Text,Box::new(error)))?;
             let source_diff_id: Option<String> = r.get(15)?;
             let successor_diff_id: Option<String> = r.get(16)?;
+            let chat_session_id: Option<String> = r.get(17)?;
+            let turn_id: Option<String> = r.get(18)?;
+            let task_run_id: Option<String> = r.get(19)?;
             let summary = |field: &str| pptx_operation.as_ref().and_then(|op|op.get(field)).map(|v|
                 v.as_str().map(str::to_owned).unwrap_or_else(||v.to_string()));
             let raw_style_ops = style_ops_json
@@ -1866,6 +1870,9 @@ fn query_diff_details_by_ids(
                 "successor_diff_id": successor_diff_id,
                 "pptx_operation": pptx_operation,
                 "created_at": created_at,
+                "chat_session_id": chat_session_id,
+                "turn_id": turn_id,
+                "task_run_id": task_run_id,
                 "projection": {
                     "preview_checkpoint_required": preview_checkpoint_required,
                     "proposal_batch_id": proposal_batch_id,

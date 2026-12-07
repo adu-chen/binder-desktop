@@ -560,6 +560,16 @@ const MIGRATIONS: &[Migration] = &[
             tokenize = 'unicode61 remove_diacritics 2'
         );",
     },
+    Migration {
+        version: 27,
+        // WP-1.3a（ED-XLSX-WP1-3A-DRAFT-JOURNAL-01）：
+        // 为 pending_diffs 增加会话/回合/任务归属实体列，供 TaskRunDock 与 de.list_diffs 按列查询直命。
+        sql: "ALTER TABLE pending_diffs ADD COLUMN chat_session_id TEXT;
+              ALTER TABLE pending_diffs ADD COLUMN turn_id TEXT;
+              ALTER TABLE pending_diffs ADD COLUMN task_run_id TEXT;
+              CREATE INDEX IF NOT EXISTS idx_pending_diffs_task_run
+                  ON pending_diffs(workspace_id, task_run_id);",
+    },
 ];
 
 fn now_millis() -> i64 {

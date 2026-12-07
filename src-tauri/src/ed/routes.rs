@@ -360,25 +360,37 @@ pub(crate) fn route_list_open_tabs(state: &AppState) -> Result<serde_json::Value
     Ok(serde_json::json!({ "tabs": tabs }))
 }
 
-/// 路由 `ed.xlsx_open_session`：打开或复用标准 XLSX 工作簿编辑会话（BR-ED-DATA-011）。
+/// 路由 `ed.xlsx_open_session`：打开或复用标准 XLSX 工作簿编辑/只读视口会话（BR-ED-DATA-011）。
 pub(crate) fn route_xlsx_open_session(
     request: &CommandRequest,
     state: &AppState,
 ) -> Result<serde_json::Value, IpcError> {
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let read_only = bool_param(request, "readOnly", false);
     let force_reload = bool_param(request, "forceReload", false);
     let discard_unsaved = bool_param(request, "discardUnsaved", false);
     let ws = active_ws(state)?;
-    let snap = crate::ed::xlsx_session::open_or_get_session(
+    let snap = crate::ed::xlsx_session::open_or_get_session_with_options(
         std::path::Path::new(&ws.root_path),
         &ws.workspace_id,
         &rel_path,
+        read_only,
         force_reload,
         discard_unsaved,
     )?;
     serde_json::to_value(snap).map_err(|e| {
         IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化会话失败: {e}"), false, false)
     })
+}
+
+/// 路由 `ed.xlsx_list_dirty_sessions`：列出当前工作区所有含未保存改动或待审草稿的可写工作簿会话（含无头后台会话，供 Save All 纳管）。
+pub(crate) fn route_xlsx_list_dirty_sessions(
+    _request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let ws = active_ws(state)?;
+    let sessions = crate::ed::xlsx_session::list_dirty_sessions(&ws.workspace_id);
+    Ok(serde_json::json!({ "sessions": sessions }))
 }
 
 /// 路由 `ed.xlsx_sort_range`：在权威会话内按范围排序（BR-ED-DATA-011）。
