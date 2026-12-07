@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { PROVIDERS, sse, streamProvider, probeByokConnection, probeModelCapabilities } from './providers.mjs';
+import { MAX_TOKENS_TIERS, PROVIDERS, sse, streamProvider, probeByokConnection, probeModelCapabilities } from './providers.mjs';
 import { MODEL_CATALOG } from './model_catalog.mjs';
 import { login, verifyToken } from './auth.mjs';
 import { checkGate } from './gate.mjs';
@@ -431,6 +431,18 @@ const server = createServer(async (req, res) => {
       trace('request_rejected', { reason: 'invalid_output_limit' });
       return json(res, 400, { error: 'max_tokens must be a positive safe integer' });
     }
+    const rawMaxTokensTier = body.max_tokens_tier
+      ?? body.maxTokensTier
+      ?? req.headers['x-binder-max-tokens-tier']
+      ?? null;
+    let maxTokensTier = null;
+    if (rawMaxTokensTier != null && rawMaxTokensTier !== '') {
+      if (typeof rawMaxTokensTier !== 'string' || !MAX_TOKENS_TIERS.includes(rawMaxTokensTier.trim().toLowerCase())) {
+        trace('request_rejected', { reason: 'invalid_max_tokens_tier' });
+        return json(res, 400, { error: `max_tokens_tier must be one of: ${MAX_TOKENS_TIERS.join(', ')}` });
+      }
+      maxTokensTier = rawMaxTokensTier.trim().toLowerCase();
+    }
     const purpose = traceHeader(req.headers['x-binder-purpose'])
       || (typeof body.purpose === 'string' ? traceHeader(body.purpose) : null);
     const disableThinking = body.disable_thinking === true
@@ -443,6 +455,7 @@ const server = createServer(async (req, res) => {
       messageCount: body.messages.length,
       toolCount: Array.isArray(body.tools) ? body.tools.length : 0,
       requestedMaxTokens: body.max_tokens ?? null,
+      ...(maxTokensTier ? { maxTokensTier } : {}),
       ...(disableThinking ? { disableThinking: true } : {}),
     });
 
@@ -478,6 +491,7 @@ const server = createServer(async (req, res) => {
           messages: body.messages,
           apiKey,
           maxTokens: body.max_tokens,
+          maxTokensTier,
           tools: body.tools,
           sessionId,
           promptCacheKey,

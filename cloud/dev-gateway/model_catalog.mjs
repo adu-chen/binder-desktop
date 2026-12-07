@@ -11,6 +11,13 @@ export const MODEL_CATALOG = [
     limits: {
       contextWindow: 147_000,
       maxOutputTokens: 16_384,
+      thinkingMaxOutputTokens: 16_384,
+      thinkingMaxOutputTiers: {
+        compact: 8_192,
+        tool: 8_192,
+        standard: 16_384,
+        extended: 16_384,
+      },
       maxTokensParam: 'max_tokens',
       roundDeadlineSecs: 180,
       streamIdleDeadlineSecs: 60,
@@ -38,8 +45,16 @@ export const MODEL_CATALOG = [
     driver: 'openai-chat',
     limits: {
       contextWindow: 147_000,
-      // 先给足、被上游拒绝再学：本端不再预置 16k 输出墙。
+      // 非思考模式或显式关闭思考时的物理输出上限；思考模式启用时由网关按 thinkingMaxOutputTokens / 分级上限封顶，
+      // 防止客户端默认透传 65536 导致单轮 CoT 推理无限膨胀阻塞 3 分钟以上。
       maxOutputTokens: 65_536,
+      thinkingMaxOutputTokens: 16_384,
+      thinkingMaxOutputTiers: {
+        compact: 8_192,
+        tool: 8_192,
+        standard: 16_384,
+        extended: 32_768,
+      },
       maxTokensParam: 'max_tokens',
       roundDeadlineSecs: 1_200,
       streamIdleDeadlineSecs: 300,

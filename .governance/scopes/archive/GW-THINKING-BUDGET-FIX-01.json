@@ -1,0 +1,29 @@
+{
+  "id": "GW-THINKING-BUDGET-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T09:32:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类要求“检查待提交，并治理后提交所有修改”，沿用按模块拆分治理与原子提交裁定。",
+  "issue_trace": ".governance/issues/GW-THINKING-BUDGET-FIX-01.md",
+  "scope_reason": "Wave 6 GW 模块修复：为 DeepSeek 思考模式增加模型目录 thinkingMaxOutputTokens / 分级上限（compact/tool/standard/extended）安全封顶与服务端请求校验，防止默认 65536 导致单轮 CoT 推理无限膨胀阻塞。",
+  "allowed_files": [
+    ".governance/issues/GW-THINKING-BUDGET-FIX-01.md",
+    ".governance/scopes/archive/GW-THINKING-BUDGET-FIX-01.json",
+    "cloud/dev-gateway/model_catalog.mjs",
+    "cloud/dev-gateway/providers.mjs",
+    "cloud/dev-gateway/providers.test.mjs",
+    "cloud/dev-gateway/server.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": []
+}

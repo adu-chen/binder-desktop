@@ -276,6 +276,90 @@ function toolArgumentsObservation(call, index) {
     argumentsSha256: createHash('sha256').update(call.arguments).digest('hex') };
 }
 
+export const MAX_TOKENS_TIERS = Object.freeze(['compact', 'tool', 'standard', 'extended']);
+
+const DEFAULT_DEEPSEEK_THINKING_MAX_TOKENS = 16_384;
+const DEFAULT_DEEPSEEK_THINKING_TIERS = Object.freeze({
+  compact: 8_192,
+  tool: 8_192,
+  standard: 16_384,
+  extended: 32_768,
+});
+
+function normalizeMaxTokensTier(tier) {
+  if (tier == null || tier === '') return null;
+  if (typeof tier !== 'string') {
+    const error = new Error(`max_tokens_tier must be one of: ${MAX_TOKENS_TIERS.join(', ')}`);
+    error.code = 'GW_REQUEST_INVALID';
+    throw error;
+  }
+  const normalized = tier.trim().toLowerCase();
+  if (!MAX_TOKENS_TIERS.includes(normalized)) {
+    const error = new Error(`max_tokens_tier must be one of: ${MAX_TOKENS_TIERS.join(', ')}`);
+    error.code = 'GW_REQUEST_INVALID';
+    throw error;
+  }
+  return normalized;
+}
+
+function parsePositiveSafeInt(value) {
+  if (value == null || value === '') return null;
+  const num = typeof value === 'number' ? value : Number(String(value).trim());
+  return Number.isSafeInteger(num) && num >= 1 ? num : null;
+}
+
+/**
+ * 解析上游实际下发的 max_tokens：
+ * - DeepSeek 启用思考模式（thinking.type === 'enabled'）时，按模型目录 thinkingMaxOutputTokens / 分级上限封顶，
+ *   避免客户端直接透传 65536 导致单轮 CoT 推理无限膨胀阻塞；
+ * - 关闭思考（disableThinking / purpose === 'compaction'）或非思考模型时原样透传客户端请求值。
+ */
+export function resolveUpstreamMaxTokens({
+  provider,
+  descriptor,
+  requestedMaxTokens,
+  thinkingEnabled,
+  maxTokensTier,
+  envCap,
+}) {
+  const normalizedTier = normalizeMaxTokensTier(maxTokensTier);
+  if (requestedMaxTokens === undefined) {
+    return {
+      requestedMaxTokens: undefined,
+      effectiveMaxTokens: undefined,
+      capped: false,
+      appliedCap: null,
+      appliedTier: normalizedTier,
+    };
+  }
+  if (!thinkingEnabled || provider?.id !== 'deepseek') {
+    return {
+      requestedMaxTokens,
+      effectiveMaxTokens: requestedMaxTokens,
+      capped: false,
+      appliedCap: null,
+      appliedTier: normalizedTier,
+    };
+  }
+  const envLimit = parsePositiveSafeInt(envCap ?? process.env.GW_DEEPSEEK_THINKING_MAX_TOKENS);
+  const catalogBaseCap = parsePositiveSafeInt(descriptor?.limits?.thinkingMaxOutputTokens)
+    ?? DEFAULT_DEEPSEEK_THINKING_MAX_TOKENS;
+  const baseCap = envLimit ?? catalogBaseCap;
+  const effectiveTier = normalizedTier ?? 'standard';
+  const catalogTierCap = parsePositiveSafeInt(descriptor?.limits?.thinkingMaxOutputTiers?.[effectiveTier]);
+  const tierCap = effectiveTier === 'standard'
+    ? baseCap
+    : (catalogTierCap ?? DEFAULT_DEEPSEEK_THINKING_TIERS[effectiveTier] ?? baseCap);
+  const effectiveMaxTokens = Math.min(requestedMaxTokens, tierCap);
+  return {
+    requestedMaxTokens,
+    effectiveMaxTokens,
+    capped: effectiveMaxTokens < requestedMaxTokens,
+    appliedCap: tierCap,
+    appliedTier: effectiveTier,
+  };
+}
+
 function outputLimit(maxTokens) {
   if (maxTokens == null) return undefined;
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1) {
@@ -385,7 +469,7 @@ async function fetchUpstream(url, init, { signal, onStage, ttfbTimeoutMs = DEFAU
 }
 
 // OpenAI 兼容（OpenAI + DeepSeek）：Bearer + chat/completions 流式 + tool_calls 累积。
-async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, maxTokens, promptCacheKey, sessionId, purpose, disableThinking }, res, { signal, onStage, ttfbTimeoutMs, idleTimeoutMs, partialArgumentAudit = false }) {
+async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, maxTokens, maxTokensTier, promptCacheKey, sessionId, purpose, disableThinking }, res, { signal, onStage, ttfbTimeoutMs, idleTimeoutMs, partialArgumentAudit = false }) {
   const isDeepSeekProvider = provider.id === 'deepseek';
   const normalizedMessages = messages.map((m) => {
     if (!m || typeof m !== 'object') return m;
@@ -412,6 +496,9 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
   // 内部压缩（purpose="compaction"）或显式 disableThinking 时必须显式关闭思考，避免 reasoning_content 耗尽输出预算。
   // 思考正文不进入事件流与前端展示，只以 reasoning_state 供工具续轮回放。
   const suppressThinking = disableThinking === true || purpose === 'compaction';
+  const thinkingEnabled = Boolean(
+    provider.id === 'deepseek' && descriptor && descriptor.capabilities?.reasoning !== 'none' && !suppressThinking,
+  );
   if (provider.id === 'deepseek' && descriptor && descriptor.capabilities?.reasoning !== 'none') {
     reqBody.thinking = { type: suppressThinking ? 'disabled' : 'enabled' };
   }
@@ -437,7 +524,15 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
   }
   const effectiveIdleTimeoutMs = idleTimeoutMs
     ?? (descriptor?.limits?.streamIdleDeadlineSecs ? descriptor.limits.streamIdleDeadlineSecs * 1000 : undefined);
-  const requestedMaxTokens = outputLimit(maxTokens);
+  const clientRequestedMaxTokens = outputLimit(maxTokens);
+  const maxTokensPolicy = resolveUpstreamMaxTokens({
+    provider,
+    descriptor,
+    requestedMaxTokens: clientRequestedMaxTokens,
+    thinkingEnabled,
+    maxTokensTier,
+  });
+  const requestedMaxTokens = maxTokensPolicy.effectiveMaxTokens;
   if (requestedMaxTokens !== undefined) {
     const usesMaxCompletionTokens = descriptor?.limits?.maxTokensParam === 'max_completion_tokens'
       || /^(?:o1|o3|o4|gpt-5)(?:[-.]|$)/i.test(String(model || ''));
@@ -450,6 +545,12 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
   if (Array.isArray(tools) && tools.length) reqBody.tools = tools;
   onStage?.('upstream_request_configured', {
     requestedMaxTokens: requestedMaxTokens ?? null,
+    ...(maxTokensPolicy.capped ? {
+      clientRequestedMaxTokens: maxTokensPolicy.requestedMaxTokens,
+      thinkingMaxTokensCap: maxTokensPolicy.appliedCap,
+      maxTokensCapped: true,
+    } : {}),
+    ...(thinkingEnabled && maxTokensPolicy.appliedTier ? { maxTokensTier: maxTokensPolicy.appliedTier } : {}),
     ...(suppressThinking ? { thinkingDisabled: true } : {}),
   });
   const resp = await fetchUpstream(provider.url, {

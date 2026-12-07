@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest';
 import { createHash } from 'node:crypto';
-import { DRIVER_REGISTRY, PROVIDERS, isUnsupportedModalityError, probeByokConnection, probeModelCapabilities, registerProviderDriver, streamProvider } from './providers.mjs';
+import { DRIVER_REGISTRY, MAX_TOKENS_TIERS, PROVIDERS, isUnsupportedModalityError, probeByokConnection, probeModelCapabilities, registerProviderDriver, resolveUpstreamMaxTokens, streamProvider } from './providers.mjs';
 import { MODEL_CATALOG } from './model_catalog.mjs';
 
 function providerResponse(events, chunkSize = Number.MAX_SAFE_INTEGER) {
@@ -32,6 +32,7 @@ async function runProvider(events, provider = { kind: 'openai', url: 'https://ex
         messages: options.messages ?? [{ role: 'user', content: 'fixed' }],
         apiKey: 'test-only',
         maxTokens: options.maxTokens,
+        maxTokensTier: options.maxTokensTier,
         tools: options.tools,
         sessionId: options.sessionId,
         promptCacheKey: options.promptCacheKey,
@@ -1089,10 +1090,88 @@ test('DeepSeek preset catalog only exposes provider-accepted model names', () =>
   expect(deepseek.map((entry) => entry.model)).toEqual(['deepseek-flash', 'deepseek-v4-pro']);
   const pro = deepseek.find((entry) => entry.model === 'deepseek-v4-pro');
   expect(pro.limits.maxOutputTokens).toBe(65_536);
+  expect(pro.limits.thinkingMaxOutputTokens).toBe(16_384);
+  expect(pro.limits.thinkingMaxOutputTiers).toEqual({
+    compact: 8_192,
+    tool: 8_192,
+    standard: 16_384,
+    extended: 32_768,
+  });
   expect(pro.limits.maxTokensParam).toBe('max_tokens');
   // 实测 deepseek-v4-pro 上游将 image_url 替换为 Unsupported Image，目录如实声明不支持视觉。
   expect(pro.capabilities.vision).toBe(false);
   expect(pro.capabilities.visionSupport).toBe('unsupported');
   // 上游以 invalid_request_error 拒绝 deepseek-pro，目录不得再回写。
   expect(JSON.stringify(MODEL_CATALOG)).not.toContain('"deepseek-pro"');
+});
+
+test('DeepSeek thinking mode caps 65536 to safe ceiling and supports tiered max_tokens', async () => {
+  const proDefault = await runProvider([], PROVIDERS.deepseek, {
+    model: 'deepseek-v4-pro',
+    maxTokens: 65_536,
+  });
+  expect(proDefault.requests[0].thinking).toEqual({ type: 'enabled' });
+  expect(proDefault.requests[0].max_tokens).toBe(16_384);
+  const configured = proDefault.stages.find((s) => s.phase === 'upstream_request_configured');
+  expect(configured.detail).toMatchObject({
+    requestedMaxTokens: 16_384,
+    clientRequestedMaxTokens: 65_536,
+    thinkingMaxTokensCap: 16_384,
+    maxTokensCapped: true,
+    maxTokensTier: 'standard',
+  });
+
+  // 分级上限：tool/compact -> 8192，extended -> 32768；客户端传更小值时不放大。
+  const proTool = await runProvider([], PROVIDERS.deepseek, {
+    model: 'deepseek-v4-pro',
+    maxTokens: 65_536,
+    maxTokensTier: 'tool',
+  });
+  expect(proTool.requests[0].max_tokens).toBe(8_192);
+
+  const proExtended = await runProvider([], PROVIDERS.deepseek, {
+    model: 'deepseek-v4-pro',
+    maxTokens: 65_536,
+    maxTokensTier: 'extended',
+  });
+  expect(proExtended.requests[0].max_tokens).toBe(32_768);
+
+  const proSmaller = await runProvider([], PROVIDERS.deepseek, {
+    model: 'deepseek-v4-pro',
+    maxTokens: 4_096,
+    maxTokensTier: 'tool',
+  });
+  expect(proSmaller.requests[0].max_tokens).toBe(4_096);
+  expect(proSmaller.stages.find((s) => s.phase === 'upstream_request_configured').detail.maxTokensCapped).toBeUndefined();
+
+  // 关闭思考（disableThinking=true）时不受思考封顶限制，完整透传 65536。
+  const proNoThinking = await runProvider([], PROVIDERS.deepseek, {
+    model: 'deepseek-v4-pro',
+    maxTokens: 65_536,
+    disableThinking: true,
+  });
+  expect(proNoThinking.requests[0].thinking).toEqual({ type: 'disabled' });
+  expect(proNoThinking.requests[0].max_tokens).toBe(65_536);
+
+  // 非法 maxTokensTier 快速失败，不发上游请求。
+  const badTier = await runProvider([], PROVIDERS.deepseek, {
+    model: 'deepseek-v4-pro',
+    maxTokens: 8_192,
+    maxTokensTier: 'unlimited',
+    captureError: true,
+  });
+  expect(badTier.error?.code).toBe('GW_REQUEST_INVALID');
+  expect(badTier.requests).toHaveLength(0);
+
+  // 环境变量覆盖默认思考封顶。
+  const envPolicy = resolveUpstreamMaxTokens({
+    provider: PROVIDERS.deepseek,
+    descriptor: MODEL_CATALOG.find((e) => e.model === 'deepseek-v4-pro'),
+    requestedMaxTokens: 65_536,
+    thinkingEnabled: true,
+    envCap: 12_288,
+  });
+  expect(envPolicy.effectiveMaxTokens).toBe(12_288);
+  expect(envPolicy.capped).toBe(true);
+  expect(MAX_TOKENS_TIERS).toEqual(['compact', 'tool', 'standard', 'extended']);
 });
