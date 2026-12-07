@@ -877,7 +877,7 @@ pub fn execute_manual_restore(
             })(),
             WorkspaceOperationKind::CreateDocument => (|| {
                 let target = item.target_rel_path.as_deref().expect("validated target");
-                let bytes = empty_document_bytes(target)?;
+                let bytes = empty_document_bytes(target, false)?;
                 super::fileops::create_doc(&super::resolve_in_workspace(root, target)?, &bytes)?;
                 if target.to_ascii_lowercase().ends_with(".docx") {
                     super::listing::mark_bdocx(root, target)?;
@@ -3225,10 +3225,16 @@ fn restore_snapshot_with_db(
     Ok(())
 }
 
-fn empty_document_bytes(rel_path: &str) -> Result<Vec<u8>, IpcError> {
-    if rel_path.to_ascii_lowercase().ends_with(".docx") {
+const EMPTY_HTML_SHELL: &[u8] =
+    b"<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body></body></html>";
+
+fn empty_document_bytes(rel_path: &str, direct_empty_create: bool) -> Result<Vec<u8>, IpcError> {
+    let lower = rel_path.to_ascii_lowercase();
+    if lower.ends_with(".docx") {
         // DOCX 2.0 原生构造：空白包直接由 OOXML 部件生成，不再经 HTML→DOCX 转换。
         crate::doc::native_docx::create_blank_docx_bytes(None)
+    } else if direct_empty_create && (lower.ends_with(".html") || lower.ends_with(".htm")) {
+        Ok(EMPTY_HTML_SHELL.to_vec())
     } else {
         Ok(Vec::new())
     }
@@ -3240,12 +3246,13 @@ fn execute_item(
     root: &Path,
     operation_id: &str,
     item: &WorkspaceOperationItem,
+    direct_empty_create: bool,
 ) -> Result<Option<String>, IpcError> {
     match item.kind {
         WorkspaceOperationKind::CreateDocument => {
             let target = item.target_rel_path.as_deref().expect("validated target");
             let abs = super::resolve_in_workspace(root, target)?;
-            let content = empty_document_bytes(target)?;
+            let content = empty_document_bytes(target, direct_empty_create)?;
             super::fileops::create_doc(&abs, &content)?;
             if target.to_ascii_lowercase().ends_with(".docx") {
                 super::listing::mark_bdocx(root, target)?;
@@ -3885,7 +3892,14 @@ fn execute_operation_plan_with_db(
         upsert_progress_receipt(&mut item_receipts, attempted);
         progress.item_receipts = item_receipts.clone();
         db.with(|conn| persist_progress(conn, plan_id, &progress))?;
-        match execute_item(db, &plan.workspace_id, root, &operation_id, item) {
+        match execute_item(
+            db,
+            &plan.workspace_id,
+            root,
+            &operation_id,
+            item,
+            plan.initial_content_ref.is_none(),
+        ) {
             Ok(snapshot_ref) => {
                 upsert_progress_receipt(
                     &mut item_receipts,

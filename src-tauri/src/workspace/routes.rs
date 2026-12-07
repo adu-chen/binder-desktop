@@ -455,7 +455,7 @@ mod command_param_tests {
                 params,
             }
         };
-        let invalid = plan_request("not-empty.html", serde_json::json!({}));
+        let invalid = plan_request("not-empty.xlsx", serde_json::json!({}));
         assert_eq!(
             route_plan_workspace_operation(&invalid, &state)
                 .unwrap_err()
@@ -482,7 +482,8 @@ mod command_param_tests {
         let detail = planned["decision_request"]["payload"]["detail"]
             .as_str()
             .unwrap();
-        assert!(detail.contains("零字节 TXT"));
+        assert!(detail.contains("空白文档"));
+        assert!(detail.contains("无初始内容建议"));
         assert!(!detail.contains("仍需审阅与保存"));
         let plan_id = planned["plan"]["plan_id"].as_str().unwrap();
         let request_id = planned["decision_request"]["request_id"].as_str().unwrap();
@@ -512,6 +513,140 @@ mod command_param_tests {
         drop(state);
         std::fs::remove_file(root.join("empty.txt")).unwrap();
         std::fs::remove_dir(root).unwrap();
+    }
+
+    // covers: BR-WS-STATE-003
+    // covers: BR-WS-DATA-003
+    // covers: BR-WS-OBS-002
+    #[test]
+    fn explicit_empty_doc_plan_creates_valid_md_html_and_docx_without_bundle() {
+        let root = std::env::temp_dir().join(format!("binder-empty-docs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces(workspace_id,root_path,is_active,opened_at) VALUES ('ws',?1,1,0)",
+            [root.to_string_lossy().as_ref()],
+        )
+        .unwrap();
+        ag::history::ensure_session(&conn, "ws", "s", "empty docs", "edit", 0, true).unwrap();
+        let task = ag::task::begin_turn(&conn, "ws", "s", None).unwrap();
+        let state = AppState {
+            db: Arc::new(Mutex::new(conn)),
+            registry: build_registry(),
+            assist_terminals: Arc::new(Mutex::new(HashMap::new())),
+            active_agent_turns: Arc::new(Mutex::new(HashMap::new())),
+        };
+
+        // 拒绝 .xlsx / .pptx / 多操作 / 同传 initialContent
+        for bad_params in [
+            serde_json::json!({
+                "taskRunId": task,
+                "operations": [{"kind":"create_document","targetPath":"book.xlsx","resourceKind":"file"}],
+                "createEmpty": true,
+            }),
+            serde_json::json!({
+                "taskRunId": task,
+                "operations": [{"kind":"create_document","targetPath":"deck.pptx","resourceKind":"file"}],
+                "createEmpty": true,
+            }),
+            serde_json::json!({
+                "taskRunId": task,
+                "operations": [
+                    {"kind":"create_document","targetPath":"a.md","resourceKind":"file"},
+                    {"kind":"create_document","targetPath":"b.md","resourceKind":"file"}
+                ],
+                "createEmpty": true,
+            }),
+            serde_json::json!({
+                "taskRunId": task,
+                "operations": [{"kind":"create_document","targetPath":"c.docx","resourceKind":"file"}],
+                "createEmpty": true,
+                "initialContent": "hello",
+            }),
+        ] {
+            let err = route_plan_workspace_operation(
+                &CommandRequest {
+                    command: "ws.plan_operation".into(),
+                    correlation_id: "empty-invalid".into(),
+                    params: bad_params,
+                },
+                &state,
+            )
+            .unwrap_err();
+            assert_eq!(err.code, "WS_EMPTY_TXT_CREATE_INVALID");
+        }
+
+        // 放开 .md / .html / .HTM / .DOCX（大小写不敏感）
+        for (idx, target) in ["notes.md", "page.html", "Page.HTM", "Report.DOCX"]
+            .into_iter()
+            .enumerate()
+        {
+            let iter_task = {
+                let conn = state.db.lock().unwrap();
+                let sid = format!("s-empty-{idx}");
+                ag::history::ensure_session(&conn, "ws", &sid, target, "edit", 0, true).unwrap();
+                ag::task::begin_turn(&conn, "ws", &sid, None).unwrap()
+            };
+            let planned = route_plan_workspace_operation(
+                &CommandRequest {
+                    command: "ws.plan_operation".into(),
+                    correlation_id: format!("empty-plan-{target}"),
+                    params: serde_json::json!({
+                        "taskRunId": iter_task,
+                        "operations": [{"kind":"create_document","targetPath":target,"resourceKind":"file"}],
+                        "createEmpty": true,
+                    }),
+                },
+                &state,
+            )
+            .unwrap();
+            assert!(!root.join(target).exists());
+            assert!(planned["plan"]["initial_content_ref"].is_null());
+            let detail = planned["decision_request"]["payload"]["detail"]
+                .as_str()
+                .unwrap();
+            assert!(detail.contains("空白文档"));
+            let plan_id = planned["plan"]["plan_id"].as_str().unwrap();
+            let request_id = planned["decision_request"]["request_id"].as_str().unwrap();
+            {
+                let conn = state.db.lock().unwrap();
+                ag::task::resolve_decision(&conn, request_id, "confirm").unwrap();
+            }
+            let receipt = route_execute_workspace_operation(
+                &CommandRequest {
+                    command: "ws.execute_operation".into(),
+                    correlation_id: format!("empty-exec-{target}"),
+                    params: serde_json::json!({"planId": plan_id, "requestId": request_id}),
+                },
+                &state,
+            )
+            .unwrap();
+            assert_eq!(receipt["final_status"], "completed");
+        }
+
+        // 校验落盘内容与无 CreateDocumentBundle
+        assert!(std::fs::read(root.join("notes.md")).unwrap().is_empty());
+        let expected_html =
+            b"<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body></body></html>";
+        assert_eq!(std::fs::read(root.join("page.html")).unwrap(), expected_html);
+        assert_eq!(std::fs::read(root.join("Page.HTM")).unwrap(), expected_html);
+        let docx_bytes = std::fs::read(root.join("Report.DOCX")).unwrap();
+        assert!(docx_bytes.len() > 4 && &docx_bytes[..4] == b"PK\x03\x04");
+        assert!(workspace::listing::is_bdocx(&root, "Report.DOCX"));
+        {
+            let conn = state.db.lock().unwrap();
+            assert_eq!(
+                conn.query_row("SELECT COUNT(*) FROM create_document_bundles", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap(),
+                0
+            );
+        }
+
+        drop(state);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // covers: BR-WS-STATE-003
@@ -1801,6 +1936,16 @@ mod save_guard_tests {
 
 // —— DE diff 链路（PI-BE-02）：生成→裁决→落盘经 dispatch 接入 ——
 
+/// 方案 A · 支持 `createEmpty: true` 的空白文档后缀（大小写不敏感，跨 WS / AG 单一真源）。
+pub(crate) fn is_supported_empty_doc_path(path: &str) -> bool {
+    let lower = path.trim().to_ascii_lowercase();
+    lower.ends_with(".txt")
+        || lower.ends_with(".md")
+        || lower.ends_with(".html")
+        || lower.ends_with(".htm")
+        || lower.ends_with(".docx")
+}
+
 /**
  * @GOV
  * codes:    BR-WS-STATE-003-API-WS-WS-OPERATION-002, BR-WS-DATA-003-API-WS-WS-OPERATION-002, BR-WS-OBS-002-API-WS-WS-OPERATION-002
@@ -1898,7 +2043,7 @@ pub(crate) fn plan_workspace_operation_with_prepare_and_boundary(
                 false,
             )
         })?;
-    let empty_txt_create = if request.params.get("createEmpty").is_some() {
+    let empty_doc_create = if request.params.get("createEmpty").is_some() {
         let valid = request.params.get("createEmpty") == Some(&serde_json::Value::Bool(true))
             && initial_content.is_none()
             && supplied_initial_content_ref.is_none()
@@ -1908,11 +2053,11 @@ pub(crate) fn plan_workspace_operation_with_prepare_and_boundary(
             && intents[0]
                 .target_path
                 .as_deref()
-                .is_some_and(|path| path.ends_with(".txt"));
+                .is_some_and(is_supported_empty_doc_path);
         if !valid {
             return Err(IpcError::new(
                 "WS_EMPTY_TXT_CREATE_INVALID",
-                "createEmpty 仅用于单独创建零字节 TXT，且不得包含初始内容",
+                "createEmpty 仅用于单独创建空白文档（.txt/.md/.html/.htm/.docx），且不得包含初始内容",
                 false,
                 false,
             ));
@@ -2111,8 +2256,8 @@ pub(crate) fn plan_workspace_operation_with_prepare_and_boundary(
         serde_json::json!({
             "workspaceOperationPlanId": plan.plan_id,
             "summary": format!("确认执行 {} 项工作区资源操作", plan.operation_items.len()),
-            "detail": if empty_txt_create {
-                "确认前不创建文件。确认后系统将重新核验目标，并直接创建零字节 TXT 文件；没有初始内容建议，也不需要后续内容保存。"
+            "detail": if empty_doc_create {
+                "确认前不创建文件。确认后系统将重新核验目标，并直接创建空白文档，无初始内容建议，也不需要后续内容保存。"
             } else if plan.initial_content_ref.is_some() {
                 "确认后先创建资源并展示初始内容建议；接受不等于保存。请保存新文件后，系统才会重验并执行同组后续操作；保存前不会删除旧资源。"
             } else { "确认后系统将重新核验目标；核验通过后直接修改磁盘。新建文档的初始内容仍需审阅与保存。" },
