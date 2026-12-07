@@ -106,7 +106,7 @@ pub fn docx_inspect_definition_json() -> Value {
                     },
                     "filter": {
                         "type": "object",
-                        "description": "query_blocks / query_spans / query_table_cells 使用的过滤对象"
+                        "description": "查询过滤对象：query_spans 合法字段仅限 { quote?, regex?, flags?, captureGroup?, blockIds?, includeSideDomains?: [\"headersFooters\"|\"footnotes\"|\"endnotes\"], limit? }（至少提供 quote 或 regex，禁止传 text/query/keyword）；query_blocks 支持 { underHeadingBlockId?, nodeTypes?, styleIds?, textContains?, textRegex?, limit?, offset? }；query_table_cells 支持 { tableId, columnHeaderText?, rowRange?, colRange?, containsText?, hasBackgroundColor? }"
                     },
                     "options": {
                         "type": "object",
@@ -1266,6 +1266,11 @@ mod tests {
             validate_docx_edit_args(&json!({ "relPath": "a.docx", "operations": [{ "op": "span.replace" }] })).unwrap(),
             ("a.docx".to_string(), 1)
         );
+        let inspect_schema = docx_inspect_definition_json();
+        let filter_desc = inspect_schema["function"]["parameters"]["properties"]["filter"]["description"]
+            .as_str()
+            .unwrap();
+        assert!(filter_desc.contains("quote") && filter_desc.contains("regex") && filter_desc.contains("includeSideDomains"));
     }
 
     #[test]

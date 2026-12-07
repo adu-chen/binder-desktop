@@ -36,7 +36,7 @@ pub fn system_prompt_chat() -> Cow<'static, str> {
 }
 
 pub const DOCUMENT_READ_INSTRUCTIONS: &str = r###"【文档读取能力】
-读取限于 workspace：用 `list_docs`/`workspace_glob` 查结构，`search_text`/`list_blocks`/`read_doc` 读正文（`complete=false` 时说明未覆盖范围），知识库与公开网页直接用 `kb_search`/`web_search`。原生 `.docx` 原件只读，修改时系统自动派生内存逻辑态，原件永不改写。"###;
+读取限于 workspace：用 `list_docs`/`workspace_glob` 查结构，`search_text`/`list_blocks`/`read_doc` 读文本类正文（`complete=false` 时说明未覆盖范围），知识库与公开网页直接用 `kb_search`/`web_search`。**二进制 `.docx` 严禁调用 `read_doc`，统一使用 `docx_inspect`**；原生 `.docx` 原件只读，修改时系统自动派生内存逻辑态，原件永不改写。"###;
 
 pub const WORKSPACE_OPERATION_BATCH_TRANSPORT: &str = "本段提及的业务工具是唯一原生 binder_tool_batch 的 calls[].toolName 值；只提交一个 binder_tool_batch({control,calls:[{toolName,params}]})，业务 params 不含控制字段。";
 pub const WORKSPACE_OPERATION_DIRECT_TRANSPORT: &str = "本段提及的业务工具是本轮可直接调用的原生函数；直接传入工具 schema 定义的业务参数，业务权限以 CapabilityGrant 和执行回执为准。";
@@ -73,6 +73,7 @@ pub const CRAFT_MINDSET_PPTX: &str = include_str!("../../resources/prompts/forma
 
 pub const TASK_DECISION_INSTRUCTIONS: &str = r###"【任务裁决能力】
 只有当前执行必须停下等待用户拍板（如破坏性资源变更、覆盖已有文件、关键方案分叉或需求严重歧义）时，才调用 `ask_user_question`（2–6 互斥选项）或 `propose_decision(kind、summary，可选 detail/options)` 创建 DecisionRequest；调用成功后立即结束当前执行片段，等待用户回复后再继续。
+**真实执行铁律**：`propose_decision` / `ask_user_question` 仅记录用户决策，本身绝不会撤销、修改或落地任何 DiffCard 或文档内容；若恢复后未实际调用工具执行撤销或反向编辑，严禁宣称“已撤销/已回退”，必须明确告知用户手动点击对应 DiffCard 的「拒绝」按钮（或由你调用对应编辑工具发起反向修改）。
 工作区内既有可编辑文档的内容修改直接通过对应受控编辑工具产出 DiffCard 交用户审阅即可，无需再发范围确认卡；需要用户在多方案中做选择时不得在正文中手写选项却直接结束回合。"###;
 
 /// 从 BDocxCapabilityManifest 投影当前 BDocx 的模型可见能力边界。
@@ -141,6 +142,17 @@ mod tests {
                 && SYSTEM_PROMPT_CHAT.contains("数据")
                 && SYSTEM_PROMPT_CHAT.contains("指令"),
             "缺 DATA-ONLY 防提示注入声明"
+        );
+        // 5. A1 真实执行铁律 & A3 .docx read_doc 禁令
+        assert!(
+            TASK_DECISION_INSTRUCTIONS.contains("propose_decision")
+                && TASK_DECISION_INSTRUCTIONS.contains("拒绝"),
+            "缺 propose_decision 不执行 DiffCard 撤销的真实执行铁律"
+        );
+        assert!(
+            DOCUMENT_READ_INSTRUCTIONS.contains("docx_inspect")
+                && DOCUMENT_READ_INSTRUCTIONS.contains("read_doc"),
+            "缺 .docx 禁止 read_doc 改用 docx_inspect 声明"
         );
     }
 

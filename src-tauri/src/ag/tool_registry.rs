@@ -2160,7 +2160,7 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "read_doc",
-                "description": "读取workspace文档。默认正文view=text，按容量成页；has_more=true 时下一次传回原样的 next_cursor 作为 cursor，不要自行计算 offset。cursor 同时绑定路径和版本，版本变化时从第一页重读。readonly限制编辑，不禁止读取表格正文。需要编辑节点时传blocks（默认structure）；需要原HTML全文时显式view=structure，结构结果超限会失败。",
+                "description": "读取workspace文本类文档（.md/.txt/.html等）；严禁对.docx二进制文档调用read_doc，请改用docx_inspect。默认正文view=text，按容量成页；has_more=true 时下一次传回原样的 next_cursor 作为 cursor，不要自行计算 offset。cursor 同时绑定路径和版本，版本变化时从第一页重读。readonly限制编辑，不禁止读取表格正文。需要编辑节点时传blocks（默认structure）；需要原HTML全文时显式view=structure，结构结果超限会失败。",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -3768,6 +3768,7 @@ mod tests {
         let description = read_doc["function"]["description"].as_str().unwrap();
         assert!(description.contains("结构结果超限会失败"));
         assert!(description.contains("默认正文view=text") && description.contains("next_cursor"));
+        assert!(description.contains("docx_inspect") && description.contains(".docx"));
         assert!(read_doc["function"]["parameters"]["properties"]["cursor"].is_object());
         assert!(read_doc["function"]["parameters"]["properties"]
             .get("offset")

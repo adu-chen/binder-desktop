@@ -100,6 +100,40 @@ pub fn model_capacity(provider: &str, model: &str) -> ModelCapacity {
     capacity
 }
 
+/// A2 / W-3 · 主回合输出（含思考）双层封顶上限（与 GW `standard` 档 `DEFAULT_DEEPSEEK_THINKING_MAX_TOKENS = 16_384` 对齐），
+/// 防止高档推理模型默认 65,536 在异常循环中失控空烧，亦避免 AG 下发 65,536 与 GW 16,384 封顶口径分叉。
+/// 未来若 ENT 侧透传 `max_tokens_tier: "extended"` 再按需放开首轮超长文上限。
+pub const ROUND_OUTPUT_CAP_STANDARD: usize = 16_384;
+/// A2 · 决策后总结轮 / 收尾轮 / 连续失败恢复轮 / 冻结工具终态轮的单轮输出预算上限。
+pub const ROUND_OUTPUT_CAP_POST_DECISION_OR_FINAL: usize = 8_192;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RoundOutputBudgetSignals {
+    pub round_index: usize,
+    pub has_tools: bool,
+    pub is_post_decision_summary: bool,
+    pub is_wind_down_or_fail_recovery: bool,
+}
+
+/// A2 / W-3 · 按轮次角色收敛单轮 `max_tokens`（受 `model_output_tokens` 上限约束，下限 1,024）：
+/// - 决策后总结 / 收尾 / 连续失败恢复 / 冻结工具终态轮：`<= 8,192`；
+/// - 其余主回合（含工具调用、复检与首轮常规/长文生成）：与 GW `standard` 档实行 `16,384` 双层封顶。
+pub fn select_round_output_budget(
+    model_output_tokens: usize,
+    signals: RoundOutputBudgetSignals,
+) -> usize {
+    let model_cap = model_output_tokens.max(1_024);
+    let tier_cap = if signals.is_wind_down_or_fail_recovery
+        || signals.is_post_decision_summary
+        || (!signals.has_tools && signals.round_index > 1)
+    {
+        ROUND_OUTPUT_CAP_POST_DECISION_OR_FINAL
+    } else {
+        ROUND_OUTPUT_CAP_STANDARD
+    };
+    model_cap.min(tier_cap).max(1_024)
+}
+
 fn default_suggested_chunk_chars(output_tokens: usize) -> usize {
     (output_tokens / 8).clamp(600, 2_400)
 }
@@ -1702,6 +1736,82 @@ mod tests {
             record_output_limit_rejection(provider, model, 2_048);
         }
         assert_eq!(learned_output_limit(provider, model), Some(1_024));
+    }
+
+    // covers: BR-AG-DATA-005
+    #[test]
+    fn round_output_budget_converges_tool_audit_and_post_decision_rounds() {
+        // 65,536 高档推理模型：常规主回合（工具/复检/首轮）统一与 GW 对齐 16,384 双层封顶
+        assert_eq!(
+            select_round_output_budget(
+                65_536,
+                RoundOutputBudgetSignals {
+                    round_index: 15,
+                    has_tools: true,
+                    ..Default::default()
+                }
+            ),
+            ROUND_OUTPUT_CAP_STANDARD
+        );
+        assert_eq!(
+            select_round_output_budget(
+                65_536,
+                RoundOutputBudgetSignals {
+                    round_index: 1,
+                    has_tools: false,
+                    ..Default::default()
+                }
+            ),
+            ROUND_OUTPUT_CAP_STANDARD
+        );
+        // 决策后总结轮 / 收尾轮 / 冻结工具续轮：收敛至 8,192
+        assert_eq!(
+            select_round_output_budget(
+                65_536,
+                RoundOutputBudgetSignals {
+                    round_index: 18,
+                    has_tools: true,
+                    is_post_decision_summary: true,
+                    ..Default::default()
+                }
+            ),
+            ROUND_OUTPUT_CAP_POST_DECISION_OR_FINAL
+        );
+        assert_eq!(
+            select_round_output_budget(
+                65_536,
+                RoundOutputBudgetSignals {
+                    round_index: 4,
+                    has_tools: true,
+                    is_wind_down_or_fail_recovery: true,
+                    ..Default::default()
+                }
+            ),
+            ROUND_OUTPUT_CAP_POST_DECISION_OR_FINAL
+        );
+        assert_eq!(
+            select_round_output_budget(
+                65_536,
+                RoundOutputBudgetSignals {
+                    round_index: 3,
+                    has_tools: false,
+                    ..Default::default()
+                }
+            ),
+            ROUND_OUTPUT_CAP_POST_DECISION_OR_FINAL
+        );
+        // 低配模型不会越过自身 output_tokens
+        assert_eq!(
+            select_round_output_budget(
+                4_096,
+                RoundOutputBudgetSignals {
+                    round_index: 2,
+                    has_tools: true,
+                    ..Default::default()
+                }
+            ),
+            4_096
+        );
     }
 
     // covers: BR-AG-DATA-005

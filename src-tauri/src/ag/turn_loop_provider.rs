@@ -94,6 +94,23 @@ enum ProviderRoundResult {
     },
 }
 
+/// A2 · 判定当前轮次是否紧接非建档类 `propose_decision` / `ask_user_question` 恢复后的决策总结轮。
+/// 工作区建档确认（`workspace_plan_completed == true`）后的续轮需要批量写文档，走工具轮预算（16,384）。
+fn is_post_decision_summary_round(
+    messages: &[serde_json::Value],
+    workspace_plan_completed: bool,
+) -> bool {
+    if workspace_plan_completed {
+        return false;
+    }
+    messages
+        .iter()
+        .rev()
+        .find(|m| m["role"] == "user")
+        .and_then(|m| m["content"].as_str())
+        .is_some_and(|text| text.trim_start().starts_with("[DECISION RESULT — DATA ONLY]"))
+}
+
 /// 进度相位 → (action, label)。思考相位只提示「模型思考中…」，思考正文不进入事件流。
 fn progress_label(phase: &str) -> (&'static str, &'static str) {
     match phase {
@@ -539,8 +556,25 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         // layer 是审计/装配内部元数据，发送 provider 前剥离（不进入模型输入）。
         let mut active_messages = self.st.messages.clone();
         let mut attempt = 0u32;
-        // 仅由长度截断重试设置的下一轮输出预算；其余重试保持模型默认预算。
-        let mut retry_max_tokens: Option<usize> = None;
+        // A2：按轮次角色收敛主回合默认输出/思考预算（工具/复检轮 ≤ 16,384，决策后总结/收尾轮 ≤ 8,192），
+        // 避免高档推理模型默认 65,536 在异常循环中长时失控思考。
+        let current_model_output_cap =
+            crate::ag::prompt_runtime::model_capacity(&self.ctx.provider, &self.ctx.model)
+                .output_tokens;
+        let round_default_max_tokens = ag::prompt_runtime::select_round_output_budget(
+            current_model_output_cap,
+            ag::prompt_runtime::RoundOutputBudgetSignals {
+                round_index: model_call_ordinal,
+                has_tools: self.st.tools.as_array().is_some_and(|a| !a.is_empty()),
+                is_post_decision_summary: is_post_decision_summary_round(
+                    &active_messages,
+                    self.ctx.workspace_plan_completed,
+                ),
+                is_wind_down_or_fail_recovery: self.st.wind_down_injected
+                    || self.st.consecutive_all_fail_rounds > 0,
+            },
+        );
+        let mut retry_max_tokens: Option<usize> = Some(round_default_max_tokens);
         let mut last_pre_send_est: usize;
         let provider_result = loop {
             attempt += 1;
@@ -667,25 +701,20 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                 self.ctx.model_capacity.reasoning_dominant_percent,
                             ),
                         }));
-                        retry_max_tokens = None;
+                        retry_max_tokens = Some(round_default_max_tokens);
                     } else if is_budget_reject {
                         // 上游拒绝本次 max_tokens：向下学习并立即用更小预算重试，不再撞同一面墙。
-                        let attempted = retry_max_tokens.unwrap_or_else(|| {
-                            crate::ag::prompt_runtime::model_capacity(
-                                &self.ctx.provider,
-                                &self.ctx.model,
-                            )
-                            .output_tokens
-                        });
+                        let attempted = retry_max_tokens.unwrap_or(round_default_max_tokens);
                         retry_max_tokens = Some(
                             crate::ag::prompt_runtime::record_output_limit_rejection(
                                 &self.ctx.provider,
                                 &self.ctx.model,
                                 attempted,
-                            ),
+                            )
+                            .min(round_default_max_tokens),
                         );
                     } else {
-                        retry_max_tokens = None;
+                        retry_max_tokens = Some(round_default_max_tokens);
                     }
                     let reason = if is_len_trunc {
                         "length_truncation"
@@ -872,5 +901,21 @@ mod tests {
         assert_eq!(strip_data_fence("普通回复"), "普通回复");
         assert!(is_data_fence_lead("[DATA"));
         assert!(!is_data_fence_lead("你好"));
+    }
+
+    #[test]
+    fn post_decision_summary_round_distinguishes_decision_from_workspace_create() {
+        let msgs = vec![
+            serde_json::json!({ "role": "user", "content": "请把表格列宽调一下" }),
+            serde_json::json!({
+                "role": "user",
+                "content": "[DECISION RESULT — DATA ONLY] {\"outcome\":\"confirm\"}\nContinue the same AgentTurn."
+            }),
+        ];
+        assert!(is_post_decision_summary_round(&msgs, false));
+        assert!(!is_post_decision_summary_round(&msgs, true));
+
+        let normal = vec![serde_json::json!({ "role": "user", "content": "普通消息" })];
+        assert!(!is_post_decision_summary_round(&normal, false));
     }
 }

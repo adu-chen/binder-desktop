@@ -1,0 +1,35 @@
+{
+  "id": "AG-A1-A2-A3-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T09:32:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类针对 A1 事实幻觉 / A2 思考失控 / A3 视觉体检与 .docx 工具禁令下发根因修复指令，并授权治理后按模块提交。",
+  "issue_trace": ".governance/issues/AG-A1-A2-A3-FIX-01.md",
+  "scope_reason": "固化 propose_decision 不执行撤销的真实执行铁律；主回合按轮次收敛 max_tokens（工具/复检 16384、决策后总结/收尾 8192）并增加思考收敛纪律；强化显式视觉体检 L3 截图闭环、禁止 .docx 调用 read_doc 并在 docx_inspect schema 注明 query_spans 合法过滤字段。",
+  "allowed_files": [
+    ".governance/issues/AG-A1-A2-A3-FIX-01.md",
+    ".governance/scopes/archive/AG-A1-A2-A3-FIX-01.json",
+    "src-tauri/src/ag/prompts.rs",
+    "src-tauri/resources/prompts/l0_system.md",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/turn_loop_provider.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/docx_ude_tools.rs",
+    "src-tauri/resources/skills/sop/editorial-docx.md",
+    "src-tauri/resources/prompts/format/docx.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "G5 真实桌面应用端到端验证（propose_decision 恢复后不虚报已撤销、工具/复检轮 requestedMaxTokens <= 16384 与决策后总结轮 <= 8192、vision=true 显式视觉体检触发 ui_capture_visual 抽检、.docx 不再误调 read_doc 与 query_spans 合法过滤）待重启桌面端实测。"
+  ]
+}
