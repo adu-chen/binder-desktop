@@ -238,11 +238,11 @@ fn catalog_json() -> Value {
             {
                 "id": "data",
                 "label": "数据操作",
-                "status": "planned",
+                "status": "ready",
                 "ops": [
-                    planned("data.sort", "data", json!({ "sheetId": "string", "range": "range", "keys": "array<{colOffset,ascending}>", "hasHeader": "bool" }), json!({ "sheetId": "1", "range": { "startRow": 0, "endRow": 99, "startCol": 0, "endCol": 5 }, "keys": [{ "colOffset": 1, "ascending": false }], "hasHeader": true })),
-                    planned("data.dedupe", "data", json!({ "sheetId": "string", "range": "range", "hasHeader": "bool" }), json!({ "sheetId": "1", "range": { "startRow": 0, "endRow": 99, "startCol": 0, "endCol": 5 }, "hasHeader": true })),
-                    planned("data.replace", "data", json!({ "sheetId": "string", "query": "string", "replacement": "string" }), json!({ "sheetId": "1", "query": "待定", "replacement": "已完成" }))
+                    {"op":"data.replace","domain":"data","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","query":"string","replacement":"string"},"example":{"op":"data.replace","sheetId":"1","query":"待定","replacement":"已完成"}},
+                    {"op":"data.sort","domain":"data","status":"planned","available":false,"implementedBy":"xlsx_edit (后续批次)","args":{"sheetId":"string","range":"range","keys":"array<{colOffset,ascending}>","hasHeader":"bool"},"example":{"sheetId":"1","range":{"startRow":0,"endRow":99,"startCol":0,"endCol":5},"keys":[{"colOffset":1,"ascending":false}],"hasHeader":true}},
+                    {"op":"data.dedupe","domain":"data","status":"planned","available":false,"implementedBy":"xlsx_edit (后续批次)","args":{"sheetId":"string","range":"range","hasHeader":"bool"},"example":{"sheetId":"1","range":{"startRow":0,"endRow":99,"startCol":0,"endCol":5},"hasHeader":true}}
                 ]
             }
         ]
@@ -691,11 +691,13 @@ mod tests {
             .all(|op| op["status"] == "ready" && op["implementedBy"] == "xlsx_edit"));
         let data_only = exec_xlsx_op_catalog(&ctx, &json!({ "domain": "data" })).unwrap();
         let data_only: Value = serde_json::from_str(&data_only).unwrap();
-        assert!(data_only["domains"][0]["ops"]
-            .as_array()
-            .unwrap()
+        let data_ops = data_only["domains"][0]["ops"].as_array().unwrap();
+        assert!(data_ops
             .iter()
-            .all(|op| op["status"] == "planned" && op["available"] == false));
+            .any(|op| op["op"] == "data.replace" && op["status"] == "ready"));
+        assert!(data_ops
+            .iter()
+            .any(|op| op["op"] == "data.sort" && op["status"] == "planned"));
         let chart_only = exec_xlsx_op_catalog(&ctx, &json!({ "domain": "chart" })).unwrap();
         let chart_only: Value = serde_json::from_str(&chart_only).unwrap();
         assert!(chart_only["domains"][0]["ops"]

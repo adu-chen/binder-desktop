@@ -1,0 +1,37 @@
+{
+  "id": "ED-XLSX-WP3-1D-DATA-REPLACE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「继续下一步」，按 WP-3.1d 推进 data.replace 单事务化（sort/dedupe 明确延期）。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP3-1D-DATA-REPLACE-01.md",
+  "scope_reason": "抽出全表替换共享补丁构建（手工/代理同源），xlsx_edit 接入 data.replace 并与单元格/结构算子同一草稿事务；目录 data.replace 标 ready。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP3-1D-DATA-REPLACE-01.md",
+    ".governance/scopes/ED-XLSX-WP3-1D-DATA-REPLACE-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/ed/xlsx_session/data_ops.rs",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "src-tauri/src/ag/xlsx_ude_tools.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src/**",
+    "src-tauri/src/doc"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "data.sort / data.dedupe 需要把排序/去重的补丁构建从提交函数抽出并处理行移动/公式位移，单独立单（WP-3.1e）。",
+    "sheet.add/rename/delete 需 StructureCheckpoint 编排；layout.auto_fit 需前端文本测量。",
+    "全量 cargo --lib 首次运行出现 1 例未复现失败（未取得测试名），随后连续两次 993/993 通过、新模块 5 次重复稳定；按既有并行全局态 flake 记录，非本单回归。",
+    "ADUS 未刷新：本轮未新增 @GOV ID，unindexed_block_ids 维持既有 6 项失败。"
+  ],
+  "_archived_at": "2026-12-08T01:15:00Z"
+}

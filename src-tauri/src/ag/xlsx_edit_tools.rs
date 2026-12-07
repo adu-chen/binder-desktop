@@ -691,7 +691,7 @@ pub fn xlsx_edit_definition_json() -> serde_json::Value {
         "type": "function",
         "function": {
             "name": "xlsx_edit",
-            "description": "对可编辑标准 XLSX 工作簿提交单事务跨表编辑批次（先落真 logical_state_preview 草稿层 + 单张 DiffCard，绝不直写磁盘）。0-based 行列 + 稳定 sheetId，支持 cell.set_values / cell.set_formulas / cell.clear / style.apply_range / merge.set / layout.set_dimensions / layout.freeze / layout.hide / filter.set_range / chart.upsert / chart.delete / cf.upsert / cf.delete / validation.upsert / validation.delete / page.set_setup；data.* 与 sheet.* 由后续批次接入（可先用 xlsx_op_catalog 查询可用性）。只读原件会被拒绝，需先创建 *.draft.xlsx。",
+            "description": "对可编辑标准 XLSX 工作簿提交单事务跨表编辑批次（先落真 logical_state_preview 草稿层 + 单张 DiffCard，绝不直写磁盘）。0-based 行列 + 稳定 sheetId，支持 cell.set_values / cell.set_formulas / cell.clear / style.apply_range / merge.set / layout.set_dimensions / layout.freeze / layout.hide / filter.set_range / chart.upsert / chart.delete / cf.upsert / cf.delete / validation.upsert / validation.delete / page.set_setup、data.replace；data.sort/dedupe 与 sheet.* 由后续批次接入（可先用 xlsx_op_catalog 查询可用性）。只读原件会被拒绝，需先创建 *.draft.xlsx。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -878,16 +878,16 @@ pub fn split_xlsx_edit_operations(
             }
             "merge.set" | "layout.set_dimensions" | "layout.freeze" | "layout.hide"
             | "filter.set_range" | "chart.upsert" | "chart.delete" | "cf.upsert" | "cf.delete"
-            | "validation.upsert" | "validation.delete" | "page.set_setup" => {
+            | "validation.upsert" | "validation.delete" | "page.set_setup" | "data.replace" => {
                 // 结构/布局/对象类算子由 `compile_structural_operations` 单独编译，
                 // 但仍计入单批逻辑操作数预算。
                 structural.push(item.clone());
                 continue;
             }
-            "data.sort" | "data.dedupe" | "data.replace" => {
+            "data.sort" | "data.dedupe" => {
                 return Err(IpcError::new(
                     "AG_XLSX_OP_UNSUPPORTED",
-                    &format!("算子 `{op}` 尚未接入 xlsx_edit（当前批次覆盖 cell/style/merge/layout/filter/chart/cf/validation）"),
+                    &format!("算子 `{op}` 尚未接入 xlsx_edit（当前批次覆盖 cell/style/merge/layout/filter/chart/cf/validation/page/data.replace）"),
                     false,
                     false,
                 ))
@@ -945,12 +945,16 @@ pub fn translate_xlsx_edit_operations(
 /// 编译结构/布局/对象类算子为同一草稿事务内的 `MergeDelta` / `LayoutDelta`。
 /// `before` 取自会话当前快照（与 `commit_layout_update` 同口径），`after` 为算子叠加结果。
 fn compile_structural_operations(
+    ws_root: &std::path::Path,
+    workspace_id: &str,
+    rel: &str,
     snapshot: &crate::ed::xlsx_session::XlsxSessionSnapshot,
     operations: &[serde_json::Value],
 ) -> Result<Vec<XlsxJournalOp>, IpcError> {
     use crate::doc::native_xlsx::{format_a1, XlsxMergeRange, XlsxSheetLayoutOverride};
     use std::collections::HashMap as Map;
 
+    let mut replace_ops: Vec<XlsxJournalOp> = Vec::new();
     let mut merge_after: Map<String, Vec<XlsxMergeRange>> = Map::new();
     let mut layout_after: Map<String, XlsxSheetLayoutOverride> = Map::new();
     let mut order: Vec<String> = Vec::new();
@@ -1074,6 +1078,47 @@ fn compile_structural_operations(
                 let after = layout.charts.get_or_insert_with(|| sheet.charts.clone());
                 after.retain(|chart| chart.id != chart_id);
             }
+            "data.replace" => {
+                let query = edit_arg_str(item, "query").ok_or_else(|| {
+                    IpcError::new("AG_TOOL_ARG", "data.replace 缺少 query", false, false)
+                })?;
+                let replacement = item
+                    .get("replacement")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let (replace_patches, replace_inverse, _affected) =
+                    crate::ed::xlsx_session::plan_replace_all_for_agent(
+                        ws_root,
+                        workspace_id,
+                        rel,
+                        sheet_id,
+                        query,
+                        replacement,
+                    )?;
+                if replace_patches.is_empty() {
+                    return Err(IpcError::new(
+                        "AG_XLSX_REPLACE_NO_HIT",
+                        &format!("全表未找到可替换的「{query}」"),
+                        false,
+                        false,
+                    ));
+                }
+                if replace_patches.len() > XLSX_EDIT_MAX_CELLS {
+                    return Err(IpcError::new(
+                        "AG_XLSX_BATCH_BUDGET_EXCEEDED",
+                        &format!(
+                            "data.replace 命中 {} 格，超出单批上限 {XLSX_EDIT_MAX_CELLS}",
+                            replace_patches.len()
+                        ),
+                        false,
+                        false,
+                    ));
+                }
+                replace_ops.push(XlsxJournalOp::CellPatches {
+                    patches: replace_patches,
+                    inverse_patches: replace_inverse,
+                });
+            }
             "page.set_setup" => {
                 let setup: crate::doc::native_xlsx::XlsxPageSetup =
                     serde_json::from_value(item.get("setup").cloned().ok_or_else(|| {
@@ -1153,7 +1198,7 @@ fn compile_structural_operations(
         }
     }
 
-    let mut ops: Vec<XlsxJournalOp> = Vec::new();
+    let mut ops: Vec<XlsxJournalOp> = replace_ops;
     for sheet_id in order {
         let sheet = snapshot
             .overview
@@ -1297,7 +1342,7 @@ pub fn exec_xlsx_edit_with_trace(
             .ok_or_else(|| {
                 IpcError::new("ED_XLSX_SESSION_NOT_OPEN", "工作簿编辑会话未打开", false, false)
             })?;
-        compile_structural_operations(&snapshot, &structural_ops)?
+        compile_structural_operations(ctx.root(), workspace_id, &rel, &snapshot, &structural_ops)?
     };
     if !patches.is_empty() {
         journal_ops.push(XlsxJournalOp::CellPatches {
@@ -1992,6 +2037,95 @@ mod tests {
         assert_eq!(saved_setup.fit_to_page.as_deref(), Some("fit_width"));
 
         let _ = crate::ed::xlsx_session::close_session(&ws_id, "page.draft.xlsx");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AG-DATA-017
+    #[test]
+    fn xlsx_edit_data_replace_joins_cell_batch_in_one_draft_transaction() {
+        let dir = std::env::temp_dir().join(format!("binder_xlsx_repl_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ws_id = format!("ws-{}", uuid::Uuid::new_v4());
+        let blank = create_blank_xlsx_bytes(Some("替换")).unwrap();
+        let (seed, _) = crate::doc::native_xlsx::apply_cell_patches_to_bytes(
+            &blank,
+            &[
+                XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 0,
+                    col: 0,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Text("待定".into()),
+                    },
+                },
+                XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 1,
+                    col: 0,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Text("已完成".into()),
+                    },
+                },
+            ],
+        )
+        .unwrap();
+        let sha = sha256_hex(&seed);
+        std::fs::write(dir.join("replace.draft.xlsx"), &seed).unwrap();
+        register_editable_xlsx(&dir, "replace.draft.xlsx", "copy", None, &sha).unwrap();
+
+        let ctx = AgentReadContext::new(&dir, Vec::new()).unwrap();
+        let mut auth = HashSet::new();
+        auth.insert("replace.draft.xlsx".to_string());
+        let args = serde_json::json!({
+            "relPath": "replace.draft.xlsx",
+            "summary": "新增行 + 全表替换",
+            "operations": [
+                { "op": "cell.set_values", "sheetId": "1", "startRow": 3, "startCol": 0,
+                  "values": [["新增"]] },
+                { "op": "data.replace", "sheetId": "1", "query": "待定", "replacement": "已完成" }
+            ]
+        });
+        let (_, proposal, receipt, _) = exec_xlsx_edit_with_trace(
+            &ctx,
+            &ws_id,
+            &auth,
+            &args,
+            ProposalTraceMeta::default(),
+        )
+        .unwrap();
+        assert!(receipt.draft_applied);
+        assert!(proposal.patches.len() >= 2);
+        let (range, _) = crate::ed::xlsx_session::read_range_with_session(
+            &dir, &ws_id, "replace.draft.xlsx", "1", 0, 3, 0, 0, 100,
+        )
+        .unwrap();
+        let texts: Vec<String> = range
+            .cells
+            .iter()
+            .map(|cell| match &cell.value {
+                XlsxCellValue::Text(value) => value.clone(),
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(texts, vec!["已完成".to_string(), "已完成".to_string(), "新增".to_string()]);
+
+        // 拒绝提案后替换与新增整体回滚。
+        let _ = reject_xlsx_proposal(&ws_id, &proposal.plan_id).unwrap();
+        let (after, _) = crate::ed::xlsx_session::read_range_with_session(
+            &dir, &ws_id, "replace.draft.xlsx", "1", 0, 3, 0, 0, 100,
+        )
+        .unwrap();
+        let after_texts: Vec<String> = after
+            .cells
+            .iter()
+            .map(|cell| match &cell.value {
+                XlsxCellValue::Text(value) => value.clone(),
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(after_texts, vec!["待定".to_string(), "已完成".to_string()]);
+
+        let _ = crate::ed::xlsx_session::close_session(&ws_id, "replace.draft.xlsx");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

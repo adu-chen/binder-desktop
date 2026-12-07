@@ -1280,50 +1280,13 @@ pub fn replace_all_in_session(
     if !long_op.is_active() {
         return Err(long_operation_cancelled_error());
     }
-    let mut patches: Vec<XlsxCellPatch> = Vec::new();
-    let mut inverse_patches: Vec<XlsxCellPatch> = Vec::new();
-    let mut affected_cells: Vec<XlsxAffectedCell> = Vec::new();
-    let mut changed: Vec<(u32, u32)> = Vec::new();
-    for (scan_index, (&(row, col), cell)) in snapshot.cells.iter().enumerate() {
-        if scan_index % LONG_OP_CANCEL_CHECK_INTERVAL == 0 && !long_op.is_active() {
-            return Err(long_operation_cancelled_error());
-        }
-        let Some(text) = cell_edit_text(cell) else {
-            continue;
-        };
-        let Some(replaced) = replace_case_insensitive(&text, needle, replacement) else {
-            continue;
-        };
-        if replaced == text {
-            continue;
-        }
-        let action = replace_input_to_action(&replaced);
-        patches.push(XlsxCellPatch {
-            sheet_id: sheet_id.to_string(),
-            row,
-            col,
-            action: action.clone(),
-        });
-        let inverse_action = if let Some(formula) = &cell.formula {
-            XlsxCellPatchOp::SetFormula {
-                formula: formula.clone(),
-            }
-        } else if matches!(cell.value, XlsxCellValue::Empty) {
-            XlsxCellPatchOp::Clear
-        } else {
-            XlsxCellPatchOp::SetValue {
-                value: cell.value.clone(),
-            }
-        };
-        inverse_patches.push(XlsxCellPatch {
-            sheet_id: sheet_id.to_string(),
-            row,
-            col,
-            action: inverse_action,
-        });
-        affected_cells.push(action_to_affected(sheet_id, row, col, cell.style_index, &action));
-        changed.push((row, col));
-    }
+    let (patches, inverse_patches, mut affected_cells, changed) = build_replace_patches(
+        &snapshot.cells,
+        sheet_id,
+        needle,
+        replacement,
+        &|| long_op.is_active(),
+    )?;
 
     for patch in &patches {
         if let Some((name, location)) =
@@ -1668,6 +1631,141 @@ fn build_row_move_patches(
         }
     }
     (patches, inverse, affected, touched)
+}
+
+/// WP-3.1d · 全表替换的纯补丁构建：给定范围单元格快照产出正/逆补丁、受影响格与变更坐标。
+/// `should_cancel` 供长操作逐格取消检查（代理路径传恒真）。
+pub fn build_replace_patches(
+    cells: &HashMap<(u32, u32), crate::doc::native_xlsx::XlsxCell>,
+    sheet_id: &str,
+    query: &str,
+    replacement: &str,
+    should_cancel: &dyn Fn() -> bool,
+) -> Result<
+    (
+        Vec<XlsxCellPatch>,
+        Vec<XlsxCellPatch>,
+        Vec<XlsxAffectedCell>,
+        Vec<(u32, u32)>,
+    ),
+    IpcError,
+> {
+    let needle = query.trim();
+    let mut patches: Vec<XlsxCellPatch> = Vec::new();
+    let mut inverse_patches: Vec<XlsxCellPatch> = Vec::new();
+    let mut affected_cells: Vec<XlsxAffectedCell> = Vec::new();
+    let mut changed: Vec<(u32, u32)> = Vec::new();
+    for (scan_index, (&(row, col), cell)) in cells.iter().enumerate() {
+        if scan_index % LONG_OP_CANCEL_CHECK_INTERVAL == 0 && !should_cancel() {
+            return Err(long_operation_cancelled_error());
+        }
+        let Some(text) = cell_edit_text(cell) else {
+            continue;
+        };
+        let Some(replaced) = replace_case_insensitive(&text, needle, replacement) else {
+            continue;
+        };
+        if replaced == text {
+            continue;
+        }
+        let action = replace_input_to_action(&replaced);
+        patches.push(XlsxCellPatch {
+            sheet_id: sheet_id.to_string(),
+            row,
+            col,
+            action: action.clone(),
+        });
+        let inverse_action = if let Some(formula) = &cell.formula {
+            XlsxCellPatchOp::SetFormula {
+                formula: formula.clone(),
+            }
+        } else if matches!(cell.value, XlsxCellValue::Empty) {
+            XlsxCellPatchOp::Clear
+        } else {
+            XlsxCellPatchOp::SetValue {
+                value: cell.value.clone(),
+            }
+        };
+        inverse_patches.push(XlsxCellPatch {
+            sheet_id: sheet_id.to_string(),
+            row,
+            col,
+            action: inverse_action,
+        });
+        affected_cells.push(action_to_affected(sheet_id, row, col, cell.style_index, &action));
+        changed.push((row, col));
+    }
+    Ok((patches, inverse_patches, affected_cells, changed))
+}
+
+/// WP-3.1d · 供 `xlsx_edit` 的 `data.replace` 算子：只读规划全表替换补丁（不提交、不推进 revision），
+/// 由调用方并入同一草稿事务。枢轴表保护区内命中直接拒绝，与手工 `replace_all` 同语义。
+pub fn plan_replace_all_for_agent(
+    ws_root: &Path,
+    workspace_id: &str,
+    rel_path: &str,
+    sheet_id: &str,
+    query: &str,
+    replacement: &str,
+) -> Result<(Vec<XlsxCellPatch>, Vec<XlsxCellPatch>, Vec<XlsxAffectedCell>), IpcError> {
+    if query.trim().is_empty() {
+        return Err(IpcError::new(
+            "ED_XLSX_REPLACE_QUERY_REQUIRED",
+            "替换内容不能为空",
+            false,
+            false,
+        ));
+    }
+    let snapshot = inspect_open_session_snapshot(ws_root, rel_path)?
+        .ok_or_else(|| IpcError::new("ED_XLSX_SESSION_NOT_OPEN", "工作簿编辑会话未打开", false, false))?;
+    let sheet = snapshot
+        .overview
+        .sheets
+        .iter()
+        .find(|sheet| sheet.sheet_id == sheet_id)
+        .ok_or_else(|| IpcError::new("DOC_XLSX_SHEET_NOT_FOUND", "工作表不存在", false, false))?;
+    if sheet.protected {
+        return Err(IpcError::new(
+            "DOC_XLSX_SHEET_PROTECTED",
+            &format!("工作表「{}」处于保护状态，拒绝全表替换", sheet.name),
+            false,
+            false,
+        ));
+    }
+    let end_row = sheet.row_count.saturating_sub(1);
+    let end_col = sheet.col_count.saturating_sub(1);
+    let budget = (((end_row as u64) + 1).saturating_mul((end_col as u64) + 1))
+        .min(1_000_000)
+        .max(1) as usize;
+    let range = collect_session_range_cells(
+        ws_root,
+        workspace_id,
+        rel_path,
+        sheet_id,
+        0,
+        end_row,
+        0,
+        end_col,
+        budget,
+    )?;
+    if range.revision != snapshot.revision {
+        return Err(IpcError::new(
+            "ED_XLSX_REVISION_CONFLICT",
+            "并发修改导致会话版本推进，请重试",
+            false,
+            false,
+        ));
+    }
+    let (patches, inverse_patches, affected_cells, _changed) =
+        build_replace_patches(&range.cells, sheet_id, query, replacement, &|| true)?;
+    for patch in &patches {
+        if let Some((name, location)) =
+            pivot_area_hit_tables(&sheet.pivot_tables, patch.row, patch.row, patch.col, patch.col)
+        {
+            return Err(pivot_area_protected(&name, &location));
+        }
+    }
+    Ok((patches, inverse_patches, affected_cells))
 }
 
 /**
