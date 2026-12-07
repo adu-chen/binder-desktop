@@ -406,6 +406,66 @@ export function serializeSelectionToHtml(
 }
 
 /**
+ * WP-2.4b · 公式 Point Mode：把公式中**最后一个** A1 引用按 Excel 语义循环切换绝对/相对：
+ * `A1 → $A$1 → A$1 → $A1 → A1`（含 `$` 锁定的行列分别翻转）。
+ */
+export function toggleFormulaRefAbsolute(formula: string): string {
+  if (!formula.trimStart().startsWith("=")) return formula;
+  const re = /(\$?)([A-Z]{1,3})(\$?)(\d{1,7})/g;
+  let last: { index: number; text: string; colLock: string; col: string; rowLock: string; row: string } | null =
+    null;
+  for (const match of formula.matchAll(re)) {
+    last = {
+      index: match.index ?? 0,
+      text: match[0],
+      colLock: match[1]!,
+      col: match[2]!,
+      rowLock: match[3]!,
+      row: match[4]!,
+    };
+  }
+  if (!last) return formula;
+  const next =
+    !last.colLock && !last.rowLock
+      ? `$${last.col}$${last.row}`
+      : last.colLock && last.rowLock
+        ? `${last.col}$${last.row}`
+        : !last.colLock && last.rowLock
+          ? `$${last.col}${last.row}`
+          : `${last.col}${last.row}`;
+  return `${formula.slice(0, last.index)}${next}${formula.slice(last.index + last.text.length)}`;
+}
+
+/** 带范围与选项的数据验证规则（与工作表侧 DTO 同构）。 */
+export interface DataValidationLike {
+  sheetId: string;
+  range: GridRange;
+  options: string[];
+}
+
+/**
+ * WP-2.4b · 数据验证输入拦截：返回命中的违规规则；非空且不在选项内即拒绝写入。
+ * 空值与无规则命中一律放行（与 Excel 的“允许空值”默认一致）。
+ */
+export function findDataValidationViolation<T extends DataValidationLike>(
+  rules: readonly T[],
+  sheetId: string,
+  row: number,
+  col: number,
+  value: string,
+): T | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  for (const rule of rules) {
+    if (rule.sheetId !== sheetId) continue;
+    if (row < rule.range.startRow || row > rule.range.endRow) continue;
+    if (col < rule.range.startCol || col > rule.range.endCol) continue;
+    return rule.options.includes(trimmed) ? null : rule;
+  }
+  return null;
+}
+
+/**
  * S2 · 从 HTML `<table>` 片段解析二维字符串矩阵（用于从 Excel / WPS / 网页粘贴）。
  */
 export function parseHtmlTableToMatrix(html: string): string[][] | null {

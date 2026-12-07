@@ -77,6 +77,7 @@ import {
   type ProposalCellBadge,
 } from "../../sheet/renderer/GridCanvasRenderer";
 import {
+  findDataValidationViolation,
   buildAutoSumPatches,
   buildFillHandlePatches,
   buildMatrixPastePatches,
@@ -1433,6 +1434,20 @@ export function SheetEditor({
     (move: "down" | "right" | "left" | "none" = "none", overrideVal?: string) => {
       if (!activeSheet || !activeData) return;
       const val = overrideVal ?? draftText;
+      // WP-2.4b · 数据验证输入拦截：非下拉选项值拒绝写入，保持编辑态并提示可选项。
+      const dvViolation = findDataValidationViolation(
+        dvRules,
+        activeSheet.sheetId,
+        activeRow,
+        activeCol,
+        val,
+      );
+      if (dvViolation) {
+        setNoticeMsg(
+          `「${val.trim()}」不在下拉选项内，可选：${dvViolation.options.join(" / ")}`,
+        );
+        return;
+      }
       const prevText = cellToEditText(activeData.getCell(activeRow, activeCol));
       setEditing(false);
       setEditSource("cell");
@@ -1478,7 +1493,7 @@ export function SheetEditor({
       else if (move === "right") selectSingleCell(activeRow, activeCol + 1);
       else if (move === "left") selectSingleCell(activeRow, activeCol - 1);
     },
-    [path, activeSheet, activeData, activeLayout, activeRow, activeCol, draftText, styles, commitPatches, selectSingleCell, bumpRender],
+    [path, activeSheet, activeData, activeLayout, activeRow, activeCol, draftText, styles, dvRules, setNoticeMsg, commitPatches, selectSingleCell, bumpRender],
   );
 
   const cancelInlineEdit = useCallback(() => {
@@ -1898,6 +1913,35 @@ export function SheetEditor({
     [activeLayout, activeData, bumpRender, persistSheetLayout],
   );
 
+  // WP-2.4b · 双击行号缝按内容自动适配行高（显式换行与自动换行都计入，上限 360px）。
+  const handleAutoFitRow = useCallback(
+    (row: number) => {
+      if (!activeLayout || !activeData) return;
+      const scanLimit = Math.min(activeLayout.colCount, 120);
+      let neededPx = 24;
+      for (let c = 0; c < scanLimit; c += 1) {
+        const cell = activeData.getCell(row, c);
+        const txt = cellToEditText(cell);
+        if (!txt) continue;
+        const styleIdx = cell?.styleIndex;
+        const style = styleIdx !== undefined && styleIdx >= 0 ? styles[styleIdx] : undefined;
+        const colPx = Math.max(32, activeLayout.getColWidth(c));
+        const lines = txt.split("\n");
+        const perLine = Math.max(4, Math.floor((colPx - 12) / 7.5));
+        const wrappedLines = style?.wrapText
+          ? lines.reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / perLine)), 0)
+          : lines.length;
+        const linePx = Math.round((style?.fontSize ?? 11) * 1.35 + 4);
+        neededPx = Math.max(neededPx, Math.min(360, wrappedLines * linePx + 6));
+      }
+      activeLayout.setRowHeight(row, Math.ceil(neededPx));
+      bumpRender();
+      const ptHeight = Number(((neededPx * 3) / 4).toFixed(1));
+      void persistSheetLayout({ rowHeights: { [String(row)]: ptHeight } });
+    },
+    [activeLayout, activeData, styles, bumpRender, persistSheetLayout],
+  );
+
   // 指针交互（选区、填充柄、行列头缩放、全选、右键菜单）
   const getLocalCoords = (e: ReactMouseEvent<HTMLDivElement>) => {
     const rect = scrollContainerRef.current?.getBoundingClientRect();
@@ -2006,7 +2050,15 @@ export function SheetEditor({
         }
       }
     }
-    // 2. 双击列头边线：自适应列宽
+    // 2. 双击行号缝：自适应行高（WP-2.4b）
+    if (showHeaders) {
+      const rowHandle = activeLayout.hitRowResizeHandle(sx, sy, scrollPosRef.current.top);
+      if (rowHandle !== null) {
+        handleAutoFitRow(rowHandle);
+        return;
+      }
+    }
+    // 2b. 双击列头边线：自适应列宽
     if (showHeaders) {
       const colHandle = activeLayout.hitColResizeHandle(sx, sy, scrollPosRef.current.left);
       if (colHandle !== null) {

@@ -428,6 +428,25 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
     expect(promptSpy).not.toHaveBeenCalled();
   });
 
+  it("组 2c：公式编辑中 F4 切换最后一个引用的绝对/相对（WP-2.4b）", async () => {
+    const { grid } = await mountEditor();
+    fireEvent.keyDown(grid, { key: "F2" });
+    const editor = (await screen.findByLabelText("编辑单元格 A1")) as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: "=B2*C1" } });
+    expect(editor.value).toBe("=B2*C1");
+
+    fireEvent.keyDown(window, { key: "F4" });
+    expect(editor.value).toBe("=B2*$C$1");
+    fireEvent.keyDown(window, { key: "F4" });
+    expect(editor.value).toBe("=B2*C$1");
+    fireEvent.keyDown(window, { key: "F4" });
+    expect(editor.value).toBe("=B2*$C1");
+    fireEvent.keyDown(window, { key: "F4" });
+    expect(editor.value).toBe("=B2*C1");
+
+    fireEvent.keyDown(editor, { key: "Escape" });
+  });
+
   it("组 2：F2 进入内联编辑，回车提交 commitXlsxTx 并应用 affectedCells", async () => {
     const { grid, nameBox, formulaBar } = await mountEditor();
     fireEvent.keyDown(grid, { key: "F2" });

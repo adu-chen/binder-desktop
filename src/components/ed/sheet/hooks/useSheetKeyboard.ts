@@ -1,8 +1,17 @@
-import { useCallback, useEffect, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  type Dispatch,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type SetStateAction,
+} from "react";
 import type { XlsxCell, XlsxSheetMeta, XlsxStyleDef, XlsxStylePatch } from "../../../../services/xlsxService";
 import type { GridRange, LayoutIndex } from "../../../../sheet/model/LayoutIndex";
 import type { SheetDataModel } from "../../../../sheet/model/TileCache";
-import { findDataBoundary } from "../../../../sheet/interaction/SheetInteractionUtils";
+import {
+  findDataBoundary,
+  toggleFormulaRefAbsolute,
+} from "../../../../sheet/interaction/SheetInteractionUtils";
 import type { SheetLastPaste } from "./useSheetClipboard";
 
 export interface UseSheetKeyboardOptions {
@@ -27,7 +36,7 @@ export interface UseSheetKeyboardOptions {
   bumpRender: () => void;
   setEditing: (editing: boolean) => void;
   setEditSource: (source: "cell" | "formula_bar") => void;
-  setDraftText: (text: string) => void;
+  setDraftText: Dispatch<SetStateAction<string>>;
   cellToEditText: (cell: XlsxCell | undefined) => string;
   handleClearSelection: () => void;
   setClipboardRange: (range: GridRange | null) => void;
@@ -83,6 +92,12 @@ export function useSheetKeyboard({
       ) {
         return;
       }
+      // WP-2.4b · 公式编辑 Point Mode：F4 循环切换最后一个引用的绝对/相对（A1→$A$1→A$1→$A1）。
+      if (editing && e.key === "F4") {
+        e.preventDefault();
+        setDraftText((prev) => toggleFormulaRefAbsolute(prev));
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
       const key = e.key.toLowerCase();
@@ -130,6 +145,7 @@ export function useSheetKeyboard({
     handleApplyStyle,
     activeCellStyle,
     editing,
+    setDraftText,
     setFindOpen,
   ]);
 

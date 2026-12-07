@@ -1,0 +1,37 @@
+{
+  "id": "ED-XLSX-WP2-4B-INTERACTION-P1-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类在 WP-2.4a-2 提交后下达「继续」，按总体方案 v1.1 推进 Phase 2 WP-2.4b 第一批（公式 F4 切换、数据验证输入拦截、双击行高自适应）。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP2-4B-INTERACTION-P1-01.md",
+  "scope_reason": "WP-2.4b 第一批：公式 Point Mode 的 F4 绝对/相对切换、数据验证下拉输入拦截、双击行号缝自动适配行高；图表随滚/缩放手柄/Auto-scroll/跨表点选顺延 ED-XLSX-WP2-4B-2。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP2-4B-INTERACTION-P1-01.md",
+    ".governance/scopes/ED-XLSX-WP2-4B-INTERACTION-P1-01.json",
+    ".governance/active_scope.json",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/ed/sheet/hooks/useSheetKeyboard.ts",
+    "src/sheet/interaction/SheetInteractionUtils.ts",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    "src/sheet/sheetCore.test.ts",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "WP-2.4b 第二批（浮动图表随滚 + 8 向缩放手柄 + 数据源彩框、拖拽边缘 Auto-scroll、公式框选与跨表 Point Mode、全表查找防跳项）顺延至 ED-XLSX-WP2-4B-2：均需改 FloatingChartLayer / 指针状态机 rAF 循环 / 全表扫描器，单独立单评审与回归更安全。",
+    "全量前端套件（npm test）仍存在与本单无因果的既有失败 7 个文件（scorers 无 suite、EditorControls/EditorCore 的 DOCX 用例、EditorExtensions、agRuntime/edProjection/workspaceRuntime），失败集合与 HEAD 基线一致。"
+  ],
+  "_archived_at": "2026-12-07T20:03:00Z"
+}

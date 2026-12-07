@@ -5,6 +5,8 @@ import { formatCellForCanvas } from "./model/NumFmtEngine";
 import { renderSpreadsheetCanvas, type GridRenderState } from "./renderer/GridCanvasRenderer";
 
 import {
+  findDataValidationViolation,
+  toggleFormulaRefAbsolute,
   serializeSelectionToHtml,
   buildAutoSumPatches,
   buildFillHandlePatches,
@@ -727,5 +729,37 @@ describe("WP-2.4a-2 缩放态命中与覆盖层像素换算", () => {
     // 锚点行列不变，滚动偏移按新缩放等比缩小（内容不跳动）。
     expect(layout.rowTop(anchorRow)).toBe(Math.round(oldTop / 2));
     expect(layout.colLeft(anchorCol)).toBe(Math.round(oldLeft / 2));
+  });
+});
+
+describe("WP-2.4b 交互 P1（公式 Point Mode / 数据验证拦截 / 行高自适应）", () => {
+  it("F4 循环切换最后一个公式引用的绝对/相对模式", () => {
+    expect(toggleFormulaRefAbsolute("=B2*C1")).toBe("=B2*$C$1");
+    expect(toggleFormulaRefAbsolute("=B2*$C$1")).toBe("=B2*C$1");
+    expect(toggleFormulaRefAbsolute("=B2*C$1")).toBe("=B2*$C1");
+    expect(toggleFormulaRefAbsolute("=B2*$C1")).toBe("=B2*C1");
+    // 非公式文本与无引用公式原样返回。
+    expect(toggleFormulaRefAbsolute("普通文本")).toBe("普通文本");
+    expect(toggleFormulaRefAbsolute("=SUM(")).toBe("=SUM(");
+  });
+
+  it("数据验证拦截：非选项值被拒绝、空值与无规则放行", () => {
+    const rules = [
+      {
+        sheetId: "1",
+        range: { startRow: 0, startCol: 0, endRow: 3, endCol: 0 },
+        options: ["进行中", "已完成"],
+      },
+    ];
+    expect(findDataValidationViolation(rules, "1", 1, 0, "已完成")).toBeNull();
+    const blocked = findDataValidationViolation(rules, "1", 1, 0, "已取消");
+    expect(blocked?.options).toEqual(["进行中", "已完成"]);
+    // 空值放行（允许清除单元格）；规则外单元格放行；其他工作表放行。
+    expect(findDataValidationViolation(rules, "1", 1, 0, "")).toBeNull();
+    expect(findDataValidationViolation(rules, "1", 9, 0, "已取消")).toBeNull();
+    expect(findDataValidationViolation(rules, "1", 1, 3, "已取消")).toBeNull();
+    expect(findDataValidationViolation(rules, "2", 1, 0, "已取消")).toBeNull();
+    // 首尾空格按 trim 后比较。
+    expect(findDataValidationViolation(rules, "1", 0, 0, " 进行中 ")).toBeNull();
   });
 });
