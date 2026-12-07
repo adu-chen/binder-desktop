@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { forwardRef, useImperativeHandle, useRef, type CSSProperties, type MutableRefObject } from "react";
 import { cellToEditText } from "../../../../services/xlsxService";
 import type { GridRange } from "../../../../sheet/model/LayoutIndex";
 import type { SheetDataModel } from "../../../../sheet/model/TileCache";
@@ -36,6 +36,132 @@ export const CHART_PALETTES: readonly (readonly string[])[] = [
   ["#1D4ED8", "#0284C7", "#0F766E", "#4338CA", "#64748B", "#0E7490"], // 1: 商务深蓝
   ["#2E6F4A", "#15803D", "#65A30D", "#0D9488", "#B58A2E", "#374151"], // 2: 出版森绿
   ["#B58A2E", "#D97706", "#C24A2A", "#92400E", "#6B7280", "#2E6F4A"], // 3: 暖金典雅
+];
+
+/** WP-2.4B-4 · 图表框最小 / 最大尺寸（视口像素，等价于 100% 缩放下的尺寸）。 */
+export const CHART_MIN_WIDTH = 240;
+export const CHART_MIN_HEIGHT = 160;
+export const CHART_MAX_WIDTH = 820;
+export const CHART_MAX_HEIGHT = 620;
+
+/** 8 向缩放手柄：四角 + 四边。 */
+export type ChartResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+
+/** 浮动图表矩形：`x/y` 为工作表世界坐标（与 `LayoutIndex.rowTop/colLeft` 同坐标系、含缩放）。 */
+export interface ChartRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * 图表世界坐标 → 视口像素的换算基准。
+ * 与 `LayoutIndex.cellScreenRect` 同口径：左/上表头偏移固定加回，冻结象限不随滚动位移。
+ */
+export interface ChartViewportMetrics {
+  headerWidth: number;
+  headerHeight: number;
+  freezeWidth: number;
+  freezeHeight: number;
+  scrollLeft: number;
+  scrollTop: number;
+}
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.max(min, Math.min(max, value));
+
+/**
+ * WP-2.4B-4 · 图表「世界坐标 → 视口像素」：渲染与滚动同步的唯一换算入口。
+ * 世界坐标 x 落在冻结列内时不做滚动位移（与冻结象限一致），其余减去滚动偏移。
+ */
+export function chartViewportRect(rect: ChartRect, viewport: ChartViewportMetrics): ChartRect {
+  const x =
+    viewport.headerWidth + (rect.x < viewport.freezeWidth ? rect.x : rect.x - viewport.scrollLeft);
+  const y =
+    viewport.headerHeight + (rect.y < viewport.freezeHeight ? rect.y : rect.y - viewport.scrollTop);
+  return { x, y, width: rect.width, height: rect.height };
+}
+
+/**
+ * WP-2.4B-4 · 视口像素 → 世界坐标（拖拽落盘 / 首次迁移）。
+ *
+ * 反向换算一律走「可滚动区」口径：视口像素减去表头偏移再加回滚动位。
+ * 首次迁移必须用它——旧口径渲染的图表从不考虑冻结，只有可滚动区反算才能保持
+ * 旧坐标的视觉位置完全不变；新建图表同样落在可滚动区。
+ */
+export function chartViewportToWorld(
+  point: { x: number; y: number },
+  viewport: Omit<ChartViewportMetrics, "freezeWidth" | "freezeHeight"> & {
+    scrollLeft: number;
+    scrollTop: number;
+  },
+): { x: number; y: number } {
+  return {
+    x: point.x - viewport.headerWidth + viewport.scrollLeft,
+    y: point.y - viewport.headerHeight + viewport.scrollTop,
+  };
+}
+
+/** 拖动图表标题栏：位置按世界坐标平移，左上越界钳制到 0（不脱离工作表原点）。 */
+export function moveChartRect(rect: ChartRect, dx: number, dy: number): ChartRect {
+  return {
+    ...rect,
+    x: Math.max(0, rect.x + dx),
+    y: Math.max(0, rect.y + dy),
+  };
+}
+
+/**
+ * WP-2.4B-4 · 8 向缩放手柄换算：左/上类手柄同时改位置与尺寸，尺寸钳制在
+ * 240×160 ~ 820×620；越界到工作表原点时收缩尺寸而不是让 x/y 变负。
+ */
+export function resizeChartRect(
+  rect: ChartRect,
+  handle: ChartResizeHandle,
+  dx: number,
+  dy: number,
+): ChartRect {
+  let { x, y, width, height } = rect;
+  if (handle.includes("w")) {
+    const nextWidth = clamp(width - dx, CHART_MIN_WIDTH, CHART_MAX_WIDTH);
+    x += width - nextWidth;
+    width = nextWidth;
+  } else if (handle.includes("e")) {
+    width = clamp(width + dx, CHART_MIN_WIDTH, CHART_MAX_WIDTH);
+  }
+  if (handle.includes("n")) {
+    const nextHeight = clamp(height - dy, CHART_MIN_HEIGHT, CHART_MAX_HEIGHT);
+    y += height - nextHeight;
+    height = nextHeight;
+  } else if (handle.includes("s")) {
+    height = clamp(height + dy, CHART_MIN_HEIGHT, CHART_MAX_HEIGHT);
+  }
+  if (x < 0) {
+    width = clamp(width + x, CHART_MIN_WIDTH, CHART_MAX_WIDTH);
+    x = 0;
+  }
+  if (y < 0) {
+    height = clamp(height + y, CHART_MIN_HEIGHT, CHART_MAX_HEIGHT);
+    y = 0;
+  }
+  return { x, y, width, height };
+}
+
+const CHART_RESIZE_HANDLES: ReadonlyArray<{
+  dir: ChartResizeHandle;
+  title: string;
+  cursor: string;
+  style: CSSProperties;
+}> = [
+  { dir: "nw", title: "左上缩放", cursor: "nwse-resize", style: { left: -4, top: -4 } },
+  { dir: "n", title: "上边缩放", cursor: "ns-resize", style: { left: "50%", top: -4, marginLeft: -4 } },
+  { dir: "ne", title: "右上缩放", cursor: "nesw-resize", style: { right: -4, top: -4 } },
+  { dir: "e", title: "右边缩放", cursor: "ew-resize", style: { right: -4, top: "50%", marginTop: -4 } },
+  { dir: "se", title: "右下缩放", cursor: "nwse-resize", style: { right: -4, bottom: -4 } },
+  { dir: "s", title: "下边缩放", cursor: "ns-resize", style: { left: "50%", bottom: -4, marginLeft: -4 } },
+  { dir: "sw", title: "左下缩放", cursor: "nesw-resize", style: { left: -4, bottom: -4 } },
+  { dir: "w", title: "左边缩放", cursor: "ew-resize", style: { left: -4, top: "50%", marginTop: -4 } },
 ];
 
 /** 从工作表选区抽取图表类别标签与数值序列（支持行列转置）。 */
@@ -406,130 +532,188 @@ function ChartSvg({
   );
 }
 
+export interface FloatingChartLayerHandle {
+  /** WP-2.4B-4：滚动期在同一 rAF 内命令式同步图表位置（不触发 React 整树重渲染）。 */
+  syncScroll: () => void;
+}
+
 export interface FloatingChartLayerProps {
   charts: readonly FloatingChartSpec[];
   data: SheetDataModel;
   selectedChartId?: string | null;
+  /** 当前工作表视口几何（表头偏移、冻结边界、渲染时滚动位）。 */
+  viewport?: ChartViewportMetrics;
+  /** 滚动位实时引用：滚动期由 `syncScroll` 读取，保证图表与 Canvas 同帧位移。 */
+  scrollRef?: MutableRefObject<{ left: number; top: number }>;
   onSelectChart?: (id: string) => void;
   onUpdateChart: (id: string, patch: Partial<FloatingChartSpec>, commit?: boolean) => void;
   onRemoveChart: (id: string) => void;
 }
 
+type ChartDragState =
+  | { kind: "move"; id: string; startX: number; startY: number; orig: ChartRect }
+  | {
+      kind: "resize";
+      id: string;
+      startX: number;
+      startY: number;
+      orig: ChartRect;
+      handle: ChartResizeHandle;
+    };
+
 /**
  * M6+ED-X-R-16 · 与工作表数据实时双向联动的浮动图表覆盖层（7 类图表 + 4 套配色 + 图例/数据标签/网格线/行列转置）。
  */
-export function FloatingChartLayer({
-  charts,
-  data,
-  selectedChartId,
-  onSelectChart,
-  onUpdateChart,
-  onRemoveChart,
-}: FloatingChartLayerProps) {
-  const dragState = useRef<
-    | { kind: "move"; id: string; startX: number; startY: number; origX: number; origY: number }
-    | { kind: "resize"; id: string; startX: number; startY: number; origW: number; origH: number }
-    | null
-  >(null);
+export const FloatingChartLayer = forwardRef<FloatingChartLayerHandle, FloatingChartLayerProps>(
+  function FloatingChartLayer(
+    {
+      charts,
+      data,
+      selectedChartId,
+      viewport,
+      scrollRef,
+      onSelectChart,
+      onUpdateChart,
+      onRemoveChart,
+    },
+    ref,
+  ) {
+    const dragState = useRef<ChartDragState | null>(null);
+    const nodeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+    const latestRef = useRef({ charts, viewport, scrollRef });
+    latestRef.current = { charts, viewport, scrollRef };
 
-  const startWindowDrag = (
-    next:
-      | { kind: "move"; id: string; startX: number; startY: number; origX: number; origY: number }
-      | { kind: "resize"; id: string; startX: number; startY: number; origW: number; origH: number },
-  ) => {
-    dragState.current = next;
-    let lastPatch: Partial<FloatingChartSpec> | null = null;
-    const onMove = (ev: MouseEvent) => {
-      const d = dragState.current;
-      if (!d) return;
-      if (d.kind === "move") {
-        lastPatch = {
-          x: Math.max(8, d.origX + (ev.clientX - d.startX)),
-          y: Math.max(8, d.origY + (ev.clientY - d.startY)),
-        };
-        onUpdateChart(d.id, lastPatch, false);
-      } else {
-        lastPatch = {
-          width: Math.max(240, Math.min(820, d.origW + (ev.clientX - d.startX))),
-          height: Math.max(160, Math.min(620, d.origH + (ev.clientY - d.startY))),
-        };
-        onUpdateChart(d.id, lastPatch, false);
-      }
+    const resolveViewport = (): ChartViewportMetrics => {
+      const base = latestRef.current.viewport;
+      const scroll = latestRef.current.scrollRef?.current;
+      return {
+        headerWidth: base?.headerWidth ?? 0,
+        headerHeight: base?.headerHeight ?? 0,
+        freezeWidth: base?.freezeWidth ?? 0,
+        freezeHeight: base?.freezeHeight ?? 0,
+        scrollLeft: scroll?.left ?? base?.scrollLeft ?? 0,
+        scrollTop: scroll?.top ?? base?.scrollTop ?? 0,
+      };
     };
-    const onUp = () => {
-      const d = dragState.current;
-      dragState.current = null;
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-      if (d && lastPatch) {
-        onUpdateChart(d.id, lastPatch, true);
-      }
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        syncScroll() {
+          const metrics = resolveViewport();
+          for (const chart of latestRef.current.charts) {
+            const node = nodeRefs.current.get(chart.id);
+            if (!node) continue;
+            const rect = chartViewportRect(chart, metrics);
+            node.style.left = `${rect.x}px`;
+            node.style.top = `${rect.y}px`;
+          }
+        },
+      }),
+      [],
+    );
+
+    const startWindowDrag = (next: ChartDragState) => {
+      dragState.current = next;
+      let lastPatch: Partial<FloatingChartSpec> | null = null;
+      const onMove = (ev: MouseEvent) => {
+        const d = dragState.current;
+        if (!d) return;
+        const dx = ev.clientX - d.startX;
+        const dy = ev.clientY - d.startY;
+        if (d.kind === "move") {
+          const rect = moveChartRect(d.orig, dx, dy);
+          lastPatch = { x: rect.x, y: rect.y };
+        } else {
+          const rect = resizeChartRect(d.orig, d.handle, dx, dy);
+          lastPatch = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+        }
+        onUpdateChart(d.id, lastPatch, false);
+      };
+      const onUp = () => {
+        const d = dragState.current;
+        dragState.current = null;
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        if (d && lastPatch) {
+          onUpdateChart(d.id, lastPatch, true);
+        }
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
     };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-  };
 
-  if (charts.length === 0) return null;
+    if (charts.length === 0) return null;
 
-  return (
-    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 25 }}>
-      {charts.map((chart) => {
-        const parsed = extractChartSeries(data, chart.range, Boolean(chart.transpose));
-        const isSelected = selectedChartId === chart.id;
-        const readOnly = Boolean(chart.readOnly);
-        const external = Boolean(chart.external);
-        const locked = readOnly || external;
-        const palette = CHART_PALETTES[(chart.paletteIdx ?? 0) % CHART_PALETTES.length]!;
-        return (
-          <div
-            key={chart.id}
-            data-testid={`sheet-chart-${chart.id}`}
-            onMouseDown={() => onSelectChart?.(chart.id)}
-            style={{
-              position: "absolute",
-              left: `${chart.x}px`,
-              top: `${chart.y}px`,
-              width: `${chart.width}px`,
-              height: `${chart.height}px`,
-              pointerEvents: "auto",
-              background: "var(--bg-card, #FFFFFF)",
-              border: isSelected
-                ? "1.5px solid var(--rust, #C24A2A)"
-                : "1px solid var(--rule-strong, rgba(14,12,10,0.22))",
-              borderRadius: "4px",
-              boxShadow: isSelected
-                ? "0 12px 32px rgba(194, 74, 42, 0.16)"
-                : "0 10px 28px rgba(14, 12, 10, 0.14)",
-              display: "flex",
-              flexDirection: "column",
-              overflow: "hidden",
-            }}
-          >
+    const metrics = resolveViewport();
+
+    return (
+      <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 25 }}>
+        {charts.map((chart) => {
+          const parsed = extractChartSeries(data, chart.range, Boolean(chart.transpose));
+          const isSelected = selectedChartId === chart.id;
+          const readOnly = Boolean(chart.readOnly);
+          const external = Boolean(chart.external);
+          const locked = readOnly || external;
+          const palette = CHART_PALETTES[(chart.paletteIdx ?? 0) % CHART_PALETTES.length]!;
+          const screenRect = chartViewportRect(
+            { x: chart.x, y: chart.y, width: chart.width, height: chart.height },
+            metrics,
+          );
+          return (
             <div
-              onMouseDown={(e) => {
-                e.preventDefault();
-                if (locked) return;
-                startWindowDrag({
-                  kind: "move",
-                  id: chart.id,
-                  startX: e.clientX,
-                  startY: e.clientY,
-                  origX: chart.x,
-                  origY: chart.y,
-                });
+              key={chart.id}
+              data-testid={`sheet-chart-${chart.id}`}
+              ref={(node) => {
+                if (node) nodeRefs.current.set(chart.id, node);
+                else nodeRefs.current.delete(chart.id);
               }}
+              onMouseDown={() => onSelectChart?.(chart.id)}
               style={{
+                position: "absolute",
+                left: `${screenRect.x}px`,
+                top: `${screenRect.y}px`,
+                width: `${chart.width}px`,
+                height: `${chart.height}px`,
+                pointerEvents: "auto",
+                background: "var(--bg-card, #FFFFFF)",
+                border: isSelected
+                  ? "1.5px solid var(--rust, #C24A2A)"
+                  : "1px solid var(--rule-strong, rgba(14,12,10,0.22))",
+                borderRadius: "4px",
+                boxShadow: isSelected
+                  ? "0 12px 32px rgba(194, 74, 42, 0.16)"
+                  : "0 10px 28px rgba(14, 12, 10, 0.14)",
                 display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "4px 8px",
-                background: "var(--bg-elevated, #F8F5EC)",
-                borderBottom: "1px solid var(--rule)",
-                cursor: "move",
-                fontSize: "11px",
-                userSelect: "none",
+                flexDirection: "column",
+                overflow: "visible",
               }}
             >
+              <div
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  if (locked) return;
+                  startWindowDrag({
+                    kind: "move",
+                    id: chart.id,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    orig: { x: chart.x, y: chart.y, width: chart.width, height: chart.height },
+                  });
+                }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "4px 8px",
+                  background: "var(--bg-elevated, #F8F5EC)",
+                  borderBottom: "1px solid var(--rule)",
+                  borderRadius: "4px 4px 0 0",
+                  cursor: locked ? "default" : "move",
+                  fontSize: "11px",
+                  userSelect: "none",
+                }}
+              >
               <strong style={{ color: "var(--ink)" }}>{chart.title}</strong>
               <div style={{ display: "flex", alignItems: "center", gap: "3px" }}>
                 {locked && (
@@ -635,37 +819,44 @@ export function FloatingChartLayer({
                   palette={palette}
                 />
               )}
-              {!locked && (
-                <div
-                  title="拖拽缩放图表尺寸"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    startWindowDrag({
-                      kind: "resize",
-                      id: chart.id,
-                      startX: e.clientX,
-                      startY: e.clientY,
-                      origW: chart.width,
-                      origH: chart.height,
-                    });
-                  }}
-                  style={{
-                    position: "absolute",
-                    right: 0,
-                    bottom: 0,
-                    width: "14px",
-                    height: "14px",
-                    cursor: "nwse-resize",
-                    background:
-                      "linear-gradient(135deg, transparent 50%, var(--rule-strong, rgba(14,12,10,0.3)) 50%)",
-                  }}
-                />
-              )}
             </div>
+            {isSelected &&
+              !locked &&
+              CHART_RESIZE_HANDLES.map((handle) => (
+                  <div
+                    key={handle.dir}
+                    data-testid={`sheet-chart-handle-${chart.id}-${handle.dir}`}
+                    title={handle.title}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      startWindowDrag({
+                        kind: "resize",
+                        id: chart.id,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        orig: { x: chart.x, y: chart.y, width: chart.width, height: chart.height },
+                        handle: handle.dir,
+                      });
+                    }}
+                    style={{
+                      position: "absolute",
+                      width: "8px",
+                      height: "8px",
+                      background: "var(--bg-card, #FFFFFF)",
+                      border: "1.5px solid var(--rust, #C24A2A)",
+                      borderRadius: "1px",
+                      boxSizing: "border-box",
+                      cursor: handle.cursor,
+                      zIndex: 6,
+                      ...handle.style,
+                    }}
+                  />
+                ))}
           </div>
         );
       })}
     </div>
   );
-}
+  },
+);

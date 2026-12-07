@@ -1,0 +1,37 @@
+{
+  "id": "ED-XLSX-WP2-4B-4-CHART-SYNC-HANDLES-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类下达继续 Phase 2 连续两单指令，单 A 明确要求浮动图表随滚同步 + 8 向缩放手柄 + 保留数据源彩框 + readOnly 守卫。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP2-4B-4-CHART-SYNC-HANDLES-01.md",
+  "scope_reason": "把浮动图表 chart.x/y 校正为工作表世界坐标（随滚动/缩放/冻结同步换算），补 8 向缩放手柄并保持只读预览零写入。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP2-4B-4-CHART-SYNC-HANDLES-01.md",
+    ".governance/scopes/ED-XLSX-WP2-4B-4-CHART-SYNC-HANDLES-01.json",
+    ".governance/active_scope.json",
+    "src/components/ed/sheet/overlays/FloatingChartLayer.tsx",
+    "src/components/ed/SheetEditor.tsx",
+    "src/sheet/sheetCore.test.ts",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri",
+    "src/sheet/renderer/GridCanvasRenderer.ts"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "锚点写回（x/88、y/24）与解析（col*64、row*20）的精度不对齐属 DOC 层既有往返误差，不在本单范围。",
+    "全量前端套件仍有 7 个与本单无因果的既有失败文件（与 HEAD 基线一致）。"
+  ],
+  "_archived_at": "2026-12-07T21:05:00Z"
+}

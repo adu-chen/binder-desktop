@@ -30,6 +30,16 @@ import {
   serializeSheetToCsv,
 } from "./interaction/SheetDataOps";
 import { extractChartSeries } from "../components/ed/sheet/overlays/FloatingChartLayer";
+import {
+  CHART_MAX_HEIGHT,
+  CHART_MAX_WIDTH,
+  CHART_MIN_HEIGHT,
+  CHART_MIN_WIDTH,
+  chartViewportRect,
+  chartViewportToWorld,
+  moveChartRect,
+  resizeChartRect,
+} from "../components/ed/sheet/overlays/FloatingChartLayer";
 import { evaluateConditionalFormats, rangeContainsCell } from "./model/ConditionalFormatting";
 import type { XlsxCell, XlsxMergeRange, XlsxStyleDef } from "../services/xlsxService";
 
@@ -805,5 +815,142 @@ describe("WP-2.4B-3 图表数据源彩框", () => {
     };
     const rec = render(state);
     expect(rec.strokes.some((s2) => s2.style === "#B58A2E" && s2.width === 2)).toBe(true);
+  });
+});
+
+describe("WP-2.4B-4 浮动图表随滚与 8 向手柄", () => {
+  it("0.5×/1×/2× 缩放与滚动下图表世界坐标换算与网格几何严格同步、反算无漂移", () => {
+    const layout = new LayoutIndex({
+      rowCount: 200,
+      colCount: 40,
+      freezeRows: 1,
+      freezeCols: 1,
+    });
+    const anchorRow = 8;
+    const anchorCol = 5;
+    for (const zoom of [0.5, 1, 2]) {
+      layout.setZoom(zoom);
+      const scrollLeft = 260;
+      const scrollTop = 180;
+      const metrics = {
+        headerWidth: layout.headerWidth,
+        headerHeight: layout.headerHeight,
+        freezeWidth: layout.freezeWidth,
+        freezeHeight: layout.freezeHeight,
+        scrollLeft,
+        scrollTop,
+      };
+      const world = {
+        x: layout.colLeft(anchorCol),
+        y: layout.rowTop(anchorRow),
+        width: 380,
+        height: 240,
+      };
+      const chartRect = chartViewportRect(world, metrics);
+      const cellRect = layout.cellScreenRect(anchorRow, anchorCol, scrollLeft, scrollTop);
+      // 与 Canvas 同一换算真源：图表左上角与锚定单元格左上角像素一致。
+      expect(chartRect.x).toBeCloseTo(cellRect.x, 6);
+      expect(chartRect.y).toBeCloseTo(cellRect.y, 6);
+
+      // 滚动 120/70 px：图表与网格同步位移，不产生漂移。
+      const scrolled = chartViewportRect(world, {
+        ...metrics,
+        scrollLeft: scrollLeft + 120,
+        scrollTop: scrollTop + 70,
+      });
+      const scrolledCell = layout.cellScreenRect(
+        anchorRow,
+        anchorCol,
+        scrollLeft + 120,
+        scrollTop + 70,
+      );
+      expect(scrolled.x).toBeCloseTo(scrolledCell.x, 6);
+      expect(scrolled.y).toBeCloseTo(scrolledCell.y, 6);
+      expect(scrolled.x).toBeCloseTo(chartRect.x - 120, 6);
+      expect(scrolled.y).toBeCloseTo(chartRect.y - 70, 6);
+
+      // 视口像素反算世界坐标 = 拖拽落盘闭环（可与 chartViewportRect 互逆）。
+      const back = chartViewportToWorld({ x: scrolled.x, y: scrolled.y }, {
+        headerWidth: metrics.headerWidth,
+        headerHeight: metrics.headerHeight,
+        freezeWidth: metrics.freezeWidth,
+        freezeHeight: metrics.freezeHeight,
+        scrollLeft: metrics.scrollLeft + 120,
+        scrollTop: metrics.scrollTop + 70,
+      });
+      expect(back.x).toBeCloseTo(world.x, 6);
+      expect(back.y).toBeCloseTo(world.y, 6);
+    }
+  });
+
+  it("冻结象限内的图表不随滚动位移，表头偏移由 LayoutIndex 统一提供", () => {
+    const layout = new LayoutIndex({ rowCount: 60, colCount: 20, freezeRows: 2, freezeCols: 2 });
+    const frozen = { x: layout.colLeft(1), y: layout.rowTop(1), width: 300, height: 200 };
+    const metrics = {
+      headerWidth: layout.headerWidth,
+      headerHeight: layout.headerHeight,
+      freezeWidth: layout.freezeWidth,
+      freezeHeight: layout.freezeHeight,
+      scrollLeft: 0,
+      scrollTop: 0,
+    };
+    const before = chartViewportRect(frozen, metrics);
+    const after = chartViewportRect(frozen, {
+      ...metrics,
+      scrollLeft: 640,
+      scrollTop: 480,
+    });
+    expect(after.x).toBeCloseTo(before.x, 6);
+    expect(after.y).toBeCloseTo(before.y, 6);
+    // 冻结区图表位置 = 表头 + 世界坐标（不扣滚动）。
+    expect(before.x).toBeCloseTo(metrics.headerWidth + frozen.x, 6);
+    expect(before.y).toBeCloseTo(metrics.headerHeight + frozen.y, 6);
+  });
+
+  it("8 向手柄按 240×160 ~ 820×620 约束改尺寸与位置，拖动标题栏不越出原点", () => {
+    const base = { x: 100, y: 80, width: 380, height: 240 };
+    expect(resizeChartRect(base, "e", 60, 0)).toEqual({ x: 100, y: 80, width: 440, height: 240 });
+    expect(resizeChartRect(base, "e", 1000, 0)).toEqual({
+      x: 100,
+      y: 80,
+      width: CHART_MAX_WIDTH,
+      height: 240,
+    });
+    expect(resizeChartRect(base, "e", -1000, 0)).toEqual({
+      x: 100,
+      y: 80,
+      width: CHART_MIN_WIDTH,
+      height: 240,
+    });
+    // 左边手柄：宽度变化同时改 x，使右边界保持不动。
+    expect(resizeChartRect(base, "w", 60, 0)).toEqual({ x: 160, y: 80, width: 320, height: 240 });
+    // 上边手柄：高度变化同时改 y，下边界保持不动。
+    expect(resizeChartRect(base, "n", 0, 40)).toEqual({ x: 100, y: 120, width: 380, height: 200 });
+    expect(resizeChartRect(base, "se", 900, 900)).toEqual({
+      x: 100,
+      y: 80,
+      width: CHART_MAX_WIDTH,
+      height: CHART_MAX_HEIGHT,
+    });
+    expect(resizeChartRect(base, "nw", -1000, -1000)).toEqual({
+      x: 0,
+      y: 0,
+      // 先钳到 820×620，再按「右/下边界不动」回收到原点内。
+      width: 480,
+      height: 320,
+    });
+    // 越界到原点时收缩尺寸而不是让 x/y 变负。
+    expect(resizeChartRect({ x: 0, y: 0, width: 300, height: 200 }, "nw", -100, -100)).toEqual({
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 200,
+    });
+    expect(moveChartRect({ x: 5, y: 6, width: 300, height: 200 }, -50, -60)).toEqual({
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 200,
+    });
   });
 });

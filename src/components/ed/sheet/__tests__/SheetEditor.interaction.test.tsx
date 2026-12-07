@@ -613,7 +613,110 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
     );
     expect(card.textContent).toContain("原生图表（只读保留，不修改原样式）");
     expect(screen.queryByTitle("关闭图表")).toBeNull();
-    expect(screen.queryByTitle("拖拽缩放图表尺寸")).toBeNull();
+    expect(screen.queryAllByTestId(/^sheet-chart-handle-/)).toHaveLength(0);
+  });
+
+  // covers: BR-ED-DATA-011
+  it("组 10（WP-2.4B-4）：选中图表显示 8 向手柄，拖动右边手柄仅松手落盘一次", async () => {
+    h.state.session = makeSnapshot({
+      overview: {
+        ...makeSnapshot().overview,
+        sheets: [
+          {
+            ...makeSnapshot().overview.sheets[0]!,
+            charts: [
+              {
+                id: "chart-binder-1",
+                kind: "bar",
+                title: "预算图表",
+                rangeRef: "A1:B2",
+                x: 100,
+                y: 60,
+                width: 380,
+                height: 240,
+              },
+            ],
+          },
+          makeSnapshot().overview.sheets[1]!,
+        ],
+      },
+    });
+    await mountEditor();
+    const card = await screen.findByTestId("sheet-chart-chart-binder-1");
+    // 未选中时不显示任何手柄
+    expect(screen.queryAllByTestId(/^sheet-chart-handle-/)).toHaveLength(0);
+
+    fireEvent.mouseDown(card);
+    // 四角 + 四边共 8 个手柄
+    expect(screen.getAllByTestId(/^sheet-chart-handle-chart-binder-1-/)).toHaveLength(8);
+
+    const eastHandle = screen.getByTestId("sheet-chart-handle-chart-binder-1-e");
+    fireEvent.mouseDown(eastHandle, { clientX: 480, clientY: 300 });
+    fireEvent.mouseMove(window, { clientX: 540, clientY: 300 });
+    // 拖拽中不落盘
+    expect(h.setXlsxLayout).not.toHaveBeenCalled();
+    fireEvent.mouseUp(window);
+    await waitFor(() => {
+      expect(h.setXlsxLayout).toHaveBeenCalled();
+    });
+    const calls = h.setXlsxLayout.mock.calls;
+    const args = calls[calls.length - 1]![0] as {
+      charts?: Array<{ x: number; y: number; width: number; height: number }>;
+    };
+    expect(args.charts?.[0]?.width).toBe(440);
+    expect(args.charts?.[0]?.height).toBe(240);
+  });
+
+  // covers: BR-ED-DATA-011
+  it("组 10b（WP-2.4B-4）：只读预览图表可选中高亮并回传数据源彩框，但无手柄且拖拽不落盘", async () => {
+    h.state.session = makeSnapshot({
+      overview: {
+        ...makeSnapshot().overview,
+        sheets: [
+          {
+            ...makeSnapshot().overview.sheets[0]!,
+            charts: [
+              {
+                id: "chart-binder-2",
+                kind: "bar",
+                title: "只读图表",
+                rangeRef: "A1:B2",
+                x: 100,
+                y: 60,
+                width: 380,
+                height: 240,
+              },
+            ],
+          },
+          makeSnapshot().overview.sheets[1]!,
+        ],
+      },
+    });
+    render(<SheetEditor path="orig.xlsx" readOnly />);
+    await screen.findByTestId("sheet-readonly-preview");
+
+    const card = await screen.findByTestId("sheet-chart-chart-binder-2");
+    fireEvent.mouseDown(card);
+    expect(screen.queryAllByTestId(/^sheet-chart-handle-/)).toHaveLength(0);
+
+    const { renderSpreadsheetCanvas } = await import(
+      "../../../../sheet/renderer/GridCanvasRenderer"
+    );
+    await waitFor(() => {
+      const painted = vi
+        .mocked(renderSpreadsheetCanvas)
+        .mock.calls.some(([, state]) => {
+          const range = (state as { chartSourceRange?: { startRow: number; endRow: number } })
+            .chartSourceRange;
+          return range?.startRow === 0 && range?.endRow === 1;
+        });
+      expect(painted).toBe(true);
+    });
+
+    fireEvent.mouseMove(window, { clientX: 320, clientY: 280 });
+    fireEvent.mouseUp(window);
+    expect(h.setXlsxLayout).not.toHaveBeenCalled();
+    expect(h.commitXlsxTransaction).not.toHaveBeenCalled();
   });
 
   it("组 4：⌘C 复制 TSV、⌘V 粘贴矩阵提交事务、⌘Z/⌘⇧Z 触发 undo/redo", async () => {

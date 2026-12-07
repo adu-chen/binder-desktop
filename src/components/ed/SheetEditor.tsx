@@ -63,7 +63,7 @@ import {
   type SheetViewHandoff,
 } from "../../store/sheetNavStore";
 import { getXlsxV2Session, syncXlsxRustSession } from "../../xlsxEngine";
-import { LayoutIndex, type GridRange } from "../../sheet/model/LayoutIndex";
+import { LayoutIndex, ROW_HEADER_WIDTH, COL_HEADER_HEIGHT, type GridRange } from "../../sheet/model/LayoutIndex";
 import { applyAffectedAcrossModels, cellKey, SheetDataModel } from "../../sheet/model/TileCache";
 import {
   evaluateConditionalFormats,
@@ -107,6 +107,9 @@ import { useSheetPointerMachine } from "./sheet/hooks/useSheetPointerMachine";
 import { FilterPopover } from "./sheet/overlays/FilterPopover";
 import {
   FloatingChartLayer,
+  chartViewportToWorld,
+  type ChartViewportMetrics,
+  type FloatingChartLayerHandle,
   type FloatingChartSpec,
   type SheetChartKind,
 } from "./sheet/overlays/FloatingChartLayer";
@@ -491,6 +494,12 @@ export function SheetEditor({
     return chart ? chart.range : null;
   }, [selectedChartId, charts, activeSheet]);
 
+  // WP-2.4B-4：浮动图表「世界坐标 ↔ 视口像素」换算基准；滚动期由 chartLayerRef 命令式同步，
+  // 不推进 renderTick（守住 WP-2.2 的「滚动不整树重渲染」红线）。
+  const chartLayerRef = useRef<FloatingChartLayerHandle | null>(null);
+  // 旧工作簿 chart.x/y 为视口像素：首次加载按当前滚动位换算为世界坐标一次（同一会话内幂等）。
+  const migratedChartIdsRef = useRef<Set<string>>(new Set());
+
   const getOrCreateDataModel = useCallback((sheet: XlsxSheetMeta): SheetDataModel => {
     let m = dataModelsRef.current.get(sheet.sheetId);
     if (!m) {
@@ -553,12 +562,39 @@ export function SheetEditor({
 
   const bumpRender = useCallback(() => setRenderTick((t) => t + 1), []);
 
+  // WP-2.4B-4：图表视口换算基准（表头偏移 / 冻结边界 / 渲染时滚动位），与 Canvas 同口径。
+  const chartViewportMetrics = useMemo<ChartViewportMetrics>(
+    () => ({
+      headerWidth: activeLayout?.headerWidth ?? (showHeaders ? Math.round(ROW_HEADER_WIDTH * zoom) : 0),
+      headerHeight:
+        activeLayout?.headerHeight ?? (showHeaders ? Math.round(COL_HEADER_HEIGHT * zoom) : 0),
+      freezeWidth: activeLayout?.freezeWidth ?? 0,
+      freezeHeight: activeLayout?.freezeHeight ?? 0,
+      scrollLeft: scrollPosRef.current.left,
+      scrollTop: scrollPosRef.current.top,
+    }),
+    [activeLayout, showHeaders, zoom, renderTick],
+  );
+  // 缩放变化时世界坐标整体缩放：图表锚定的行列不漂移（与 LayoutIndex 前缀和缩放同步）。
+  const prevChartZoomRef = useRef(zoom);
+  useEffect(() => {
+    const prev = prevChartZoomRef.current;
+    if (Math.abs(prev - zoom) < 1e-6) return;
+    prevChartZoomRef.current = zoom;
+    const ratio = zoom / prev;
+    setCharts((current) =>
+      current.map((chart) => ({ ...chart, x: chart.x * ratio, y: chart.y * ratio })),
+    );
+  }, [zoom]);
+
   // WP-2.2：Canvas 纯绘制调度器。滚动路径只调用本函数（rAF 合并），不再推进 renderTick。
   const requestPaint = useCallback(() => {
     if (pendingPaintFrameRef.current !== null) return;
     pendingPaintFrameRef.current = window.requestAnimationFrame(() => {
       pendingPaintFrameRef.current = null;
       paintCanvasRef.current?.();
+      // WP-2.4B-4：浮动图表与数据源彩框在同一帧内跟随滚动，避免 1 帧漂移。
+      chartLayerRef.current?.syncScroll();
     });
   }, []);
 
@@ -965,7 +1001,24 @@ export function SheetEditor({
         setAutoFilterSpecsBySheet(restoredAf);
         setDvRules(restoredDv);
         setCfRules(restoredCf);
-        setCharts(restoredCharts);
+        // WP-2.4B-4：已保存工作簿的 chart.x/y 是视口像素（旧口径）。首次加载按当前滚动位
+        // 换算为工作表世界坐标一次，此后渲染/拖拽/落盘全部走世界坐标，保证旧文件视觉位置不跳变。
+        const migrateViewport = {
+          headerWidth: showHeaders ? Math.round(ROW_HEADER_WIDTH * zoom) : 0,
+          headerHeight: showHeaders ? Math.round(COL_HEADER_HEIGHT * zoom) : 0,
+          freezeWidth: 0,
+          freezeHeight: 0,
+          scrollLeft: scrollPosRef.current.left,
+          scrollTop: scrollPosRef.current.top,
+        };
+        const worldCharts = restoredCharts.map((chart) => {
+          const key = `${path}::${chart.id}`;
+          if (migratedChartIdsRef.current.has(key)) return chart;
+          migratedChartIdsRef.current.add(key);
+          const world = chartViewportToWorld({ x: chart.x, y: chart.y }, migrateViewport);
+          return { ...chart, x: world.x, y: world.y };
+        });
+        setCharts(worldCharts);
         const first = snap.overview.sheets[0];
         if (first) {
           const handoff: SheetViewHandoff | null =
@@ -2909,14 +2962,19 @@ export function SheetEditor({
           const range = selections[0] ?? { startRow: 0, endRow: 5, startCol: 0, endCol: 1 };
           const label = formatSelectionLabel(activeRow, activeCol, range);
           const id = `chart-${Date.now()}`;
+          // WP-2.4B-4：新建图表按视口默认位换算成世界坐标（滚动/缩放后仍锚定在网格上）。
+          const placement = chartViewportToWorld(
+            { x: 120 + (charts.length % 4) * 28, y: 64 + (charts.length % 4) * 28 },
+            chartViewportMetrics,
+          );
           const created: FloatingChartSpec = {
             id,
             sheetId: activeSheet.sheetId,
             kind,
             title: `${activeSheet.name}!${label}`,
             range,
-            x: 120 + (charts.length % 4) * 28,
-            y: 64 + (charts.length % 4) * 28,
+            x: placement.x,
+            y: placement.y,
             width: 380,
             height: 240,
             showLegend: true,
@@ -2926,6 +2984,8 @@ export function SheetEditor({
             paletteIdx: 0,
           };
           const nextAll = [...charts, created];
+          // 新建图表本身已是世界坐标，标记为已迁移，避免后续重启会话时被二次换算。
+          migratedChartIdsRef.current.add(`${path}::${id}`);
           setCharts(nextAll);
           setSelectedChartId(id);
           const sheetCharts: XlsxChartDef[] = nextAll
@@ -3493,17 +3553,18 @@ export function SheetEditor({
         onKeyDown={handleGridKeyDown}
         onPaste={handlePaste}
       >
-            {/* M6 · 与数据实时联动的浮动图表覆盖层（只读态禁用拖拽/删除） */}
+            {/* M6 · 与数据实时联动的浮动图表覆盖层（只读态禁用拖拽/删除，仅保留选中高亮 + 数据源彩框） */}
             {activeData && activeSheet && (
               <FloatingChartLayer
+                ref={chartLayerRef}
                 charts={charts
                   .filter((c) => c.sheetId === activeSheet.sheetId)
                   .map((c) => (readOnly ? { ...c, readOnly: true } : c))}
                 data={activeData}
-                selectedChartId={readOnly ? null : selectedChartId}
-                onSelectChart={(id) => {
-                  if (!readOnly) setSelectedChartId(id);
-                }}
+                viewport={chartViewportMetrics}
+                scrollRef={scrollPosRef}
+                selectedChartId={selectedChartId}
+                onSelectChart={(id) => setSelectedChartId(id)}
                 onUpdateChart={(id, patch, commit = true) => {
                   if (readOnly) return;
                   const target = charts.find((c) => c.id === id);
