@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "task_id": "SYS-XLSX-WP1-5A-FORMATS-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "SYS",
+  "status": "READY",
+  "created_at": "2026-12-07",
+  "issue_trace": ".governance/issues/SYS-XLSX-WP1-5A-FORMATS-01.md",
+  "allowed_files": [
+    "src/types/fileFormats.ts",
+    "src/services/systemRuntime.test.ts",
+    ".governance/issues/SYS-XLSX-WP1-5A-FORMATS-01.md",
+    ".governance/scopes/SYS-XLSX-WP1-5A-FORMATS-01.json"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/doc/native_xlsx.rs",
+    "src-tauri/src/ed/xlsx_session.rs",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md"
+  ],
+  "scope_reason": "WP-1.5a-SYS 零冲突前置单：在 fileFormats.ts 登记 .xlsm 与 .xlsb 为只读表格预览格式，避免误当 UTF-8 文本报错。",
+  "_archived_at": "2026-12-07T16:52:47.397Z"
+}

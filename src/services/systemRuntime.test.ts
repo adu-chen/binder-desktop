@@ -807,6 +807,8 @@ describe("文件格式能力单一真源（BR-SYS-DATA-012）", () => {
       "slides/a.pptx",
       "book/a.xlsx",
       "legacy/a.xls",
+      "book/macro.xlsm",
+      "book/binary.xlsb",
       "table/a.csv",
       "table/a.tsv",
       "docs/a.pdf",
