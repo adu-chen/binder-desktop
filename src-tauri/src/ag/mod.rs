@@ -80,6 +80,7 @@ pub mod action_providers;
 
 /// UDE-AGENT-BRIDGE · DOCX 2.0 通用文档引擎极简 3 原语工具（docx_inspect / docx_edit / docx_op_catalog）。
 pub mod docx_ude_tools;
+pub mod xlsx_ude_tools;
 /// HTML-UDE-AGENT-BRIDGE · 独立单文件 HTML 原生代理 3 原语工具（html_op_catalog / html_inspect / html_edit）。
 pub mod html_ude_tools;
 

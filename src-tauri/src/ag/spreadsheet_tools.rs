@@ -12,7 +12,7 @@ const MAX_RANGE_ROWS: usize = 100;
 const MAX_RANGE_COLS: usize = 30;
 const MAX_HEADER_PREVIEW_COLS: usize = 20;
 
-fn resolve_spreadsheet_path(
+pub(super) fn resolve_spreadsheet_path(
     ctx: &AgentReadContext,
     raw_path: &str,
 ) -> Result<(String, PathBuf), IpcError> {

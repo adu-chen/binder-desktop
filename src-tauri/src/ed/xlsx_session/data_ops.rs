@@ -2267,3 +2267,68 @@ pub fn dry_run_patches(
     })
 }
 
+
+/**
+ * WP-3.1a · 供 AG `xlsx_inspect` 在存在可编辑会话时读取权威草稿（0-based）。
+ * 以 `ws_root + rel_path` 定位最近打开的会话（不强制打开新会话），返回范围结果与会话快照；
+ * 无会话时返回 `Ok(None)`，由调用方回退到磁盘只读读取。本函数只读，不推进 revision。
+ */
+pub fn inspect_session_for_agent(
+    ws_root: &Path,
+    rel_path: &str,
+    sheet_id: &str,
+    start_row: u32,
+    end_row: u32,
+    start_col: u32,
+    end_col: u32,
+    max_cells: usize,
+) -> Result<Option<(XlsxRangeReadResult, super::types::XlsxSessionSnapshot)>, IpcError> {
+    let rel = normalize_rel(rel_path);
+    let workspace_id = {
+        let guard = registry()
+            .lock()
+            .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
+        guard
+            .iter()
+            .find(|((_, key_rel), session)| key_rel == &rel && session.ws_root == ws_root)
+            .map(|(_, session)| session.workspace_id.clone())
+    };
+    let Some(workspace_id) = workspace_id else {
+        return Ok(None);
+    };
+    let (range, _revision) = read_range_with_session(
+        ws_root,
+        &workspace_id,
+        &rel,
+        sheet_id,
+        start_row,
+        end_row,
+        start_col,
+        end_col,
+        max_cells,
+    )?;
+    let snapshot = {
+        let guard = registry()
+            .lock()
+            .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
+        guard
+            .get(&(workspace_id, rel))
+            .map(super::types::XlsxSession::snapshot)
+    };
+    Ok(snapshot.map(|snapshot| (range, snapshot)))
+}
+
+/** WP-3.1a · 返回指定工作簿当前已打开会话的快照（只读，不打开新会话）。 */
+pub fn inspect_open_session_snapshot(
+    ws_root: &Path,
+    rel_path: &str,
+) -> Result<Option<super::types::XlsxSessionSnapshot>, IpcError> {
+    let rel = normalize_rel(rel_path);
+    let guard = registry()
+        .lock()
+        .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
+    Ok(guard
+        .iter()
+        .find(|((_, key_rel), session)| key_rel == &rel && session.ws_root == ws_root)
+        .map(|(_, session)| session.snapshot()))
+}

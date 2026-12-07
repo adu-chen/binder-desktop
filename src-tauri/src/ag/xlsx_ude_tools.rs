@@ -1,0 +1,684 @@
+//! Phase 3 WP-3.1a · XLSX UDE 只读原语：
+//! - `xlsx_op_catalog`（S0 本地确定性）：按域/关键词查询 XLSX UDE 算子目录与可用性；
+//! - `xlsx_inspect`（S0 只读）：0-based 坐标 + 稳定 `sheetId` 的工作簿/工作表/范围观测，
+//!   会话优先（含未保存草稿），无会话时回退磁盘只读解析；含 L1 基础诊断与只读原件派生草稿引导。
+//!
+//! 两者均不写盘、不推进会话 revision；写能力由 WP-3.1b `xlsx_edit` 承接。
+
+use crate::ag::blocks::AgentReadContext;
+use crate::doc::native_xlsx::{XlsxCell, XlsxCellValue, XlsxSheetMeta, XlsxWorkbookOverview};
+use crate::ipc::IpcError;
+use serde_json::{json, Value};
+
+const DEFAULT_ROWS: u32 = 50;
+const DEFAULT_COLS: u32 = 20;
+const DEFAULT_MAX_CELLS: usize = 2_000;
+const MAX_INSPECT_CELLS: usize = 5_000;
+
+/// OpenAI function-calling schema for `xlsx_op_catalog`。
+pub fn xlsx_op_catalog_definition_json() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "xlsx_op_catalog",
+            "description": "查询 XLSX UDE 算子目录（按域/关键词按需展开）。返回每个算子的参数、示例与可用性：ready 的可立即调用（xlsx_inspect / xlsx_op_catalog），planned 的由 WP-3.1b xlsx_edit 承接、当前不可执行。坐标统一 0-based、sheetId 稳定。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "domain": {
+                        "type": "string",
+                        "description": "限定域 id：inspect / cell / style / merge / layout / filter / chart / cf / dv / page / data"
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "按算子名或描述关键词过滤（不区分大小写）"
+                    }
+                }
+            }
+        }
+    })
+}
+
+/// OpenAI function-calling schema for `xlsx_inspect`。
+pub fn xlsx_inspect_definition_json() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "xlsx_inspect",
+            "description": "只读观测 XLSX 工作簿/工作表/矩形范围：0-based 坐标 + 稳定 sheetId，返回单元格值/公式/样式摘要、合并区、图表、条件格式、数据验证、页面设置与 L1 基础诊断。若工作簿存在可编辑会话则读取权威草稿（含未保存修改），否则读取磁盘原件；原件只读时返回 draft_guidance 引导创建可编辑副本。本工具绝不写盘。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "relPath": { "type": "string", "description": "工作区内的 .xlsx 相对路径" },
+                    "sheetId": { "type": "string", "description": "稳定工作表 id（省略时取第一张表；可传名称）" },
+                    "startRow": { "type": "integer", "description": "起始行（0-based，默认 0）" },
+                    "startCol": { "type": "integer", "description": "起始列（0-based，默认 0）" },
+                    "endRow": { "type": "integer", "description": "结束行（含，默认 startRow+49）" },
+                    "endCol": { "type": "integer", "description": "结束列（含，默认 startCol+19）" },
+                    "maxCells": { "type": "integer", "description": "单次返回单元格上限（默认 2000，最高 5000）" },
+                    "include": {
+                        "type": "array",
+                        "items": { "type": "string", "enum": ["overview", "cells", "diagnostics"] },
+                        "description": "按需返回的投影，默认全部"
+                    }
+                },
+                "required": ["relPath"]
+            }
+        }
+    })
+}
+
+fn catalog_json() -> Value {
+    let planned = |op: &str, domain: &str, args: Value, example: Value| {
+        json!({
+            "op": op,
+            "domain": domain,
+            "status": "planned",
+            "available": false,
+            "implementedBy": "xlsx_edit (WP-3.1b)",
+            "args": args,
+            "example": example,
+        })
+    };
+    json!({
+        "coordinateBase": "zero_based",
+        "sheetIdStable": true,
+        "queryHint": "本目录只读；ready 算子可直接调用，planned 算子待 WP-3.1b xlsx_edit 接入后可用",
+        "domains": [
+            {
+                "id": "inspect",
+                "label": "读取与诊断",
+                "status": "ready",
+                "ops": [
+                    {
+                        "op": "xlsx_inspect",
+                        "domain": "inspect",
+                        "status": "ready",
+                        "available": true,
+                        "description": "工作簿/工作表/范围只读观测：值、公式、样式摘要、合并、图表、条件格式、数据验证、页面设置、L1 诊断",
+                        "args": {
+                            "relPath": "string",
+                            "sheetId": "string?",
+                            "startRow": "u32?",
+                            "startCol": "u32?",
+                            "endRow": "u32?",
+                            "endCol": "u32?",
+                            "maxCells": "u32?",
+                            "include": "array<overview|cells|diagnostics>?"
+                        },
+                        "example": { "relPath": "budget.draft.xlsx", "sheetId": "1", "startRow": 0, "endRow": 19, "startCol": 0, "endCol": 7 }
+                    },
+                    {
+                        "op": "xlsx_op_catalog",
+                        "domain": "inspect",
+                        "status": "ready",
+                        "available": true,
+                        "description": "查询本目录（domain/query 过滤）",
+                        "args": { "domain": "string?", "query": "string?" },
+                        "example": { "domain": "cell" }
+                    }
+                ]
+            },
+            {
+                "id": "cell",
+                "label": "单元格与公式",
+                "status": "planned",
+                "ops": [
+                    planned("cell.set_values", "cell", json!({ "sheetId": "string", "startRow": "u32", "startCol": "u32", "values": "array<array<value>>" }), json!({ "sheetId": "1", "startRow": 1, "startCol": 0, "values": [["收入", 1200]] })),
+                    planned("cell.set_formulas", "cell", json!({ "sheetId": "string", "startRow": "u32", "startCol": "u32", "formulas": "array<array<string>>" }), json!({ "sheetId": "1", "startRow": 1, "startCol": 2, "formulas": [["=B2*C2"]] })),
+                    planned("cell.clear", "cell", json!({ "sheetId": "string", "range": "range", "what": "contents|format|all" }), json!({ "sheetId": "1", "range": { "startRow": 5, "endRow": 5, "startCol": 0, "endCol": 3 }, "what": "contents" }))
+                ]
+            },
+            {
+                "id": "style",
+                "label": "样式与数字格式",
+                "status": "planned",
+                "ops": [
+                    planned("style.apply_range", "style", json!({ "sheetId": "string", "range": "range", "patch": "XlsxStylePatch" }), json!({ "sheetId": "1", "range": { "startRow": 0, "endRow": 0, "startCol": 0, "endCol": 3 }, "patch": { "bold": true, "bgColor": "#F8F5EC" } })),
+                    planned("style.apply_ranges", "style", json!({ "sheetId": "string", "targets": "array<{range,patch}>" }), json!({ "sheetId": "1", "targets": [{ "range": { "startRow": 1, "endRow": 1, "startCol": 0, "endCol": 3 }, "patch": { "bgColor": "#F1F2EC" } }] }))
+                ]
+            },
+            {
+                "id": "merge",
+                "label": "合并与表结构",
+                "status": "planned",
+                "ops": [
+                    planned("merge.set", "merge", json!({ "sheetId": "string", "range": "range", "merge": "bool" }), json!({ "sheetId": "1", "range": { "startRow": 0, "endRow": 0, "startCol": 0, "endCol": 3 }, "merge": true })),
+                    planned("sheet.add", "merge", json!({ "name": "string" }), json!({ "name": "汇总" })),
+                    planned("sheet.rename", "merge", json!({ "sheetId": "string", "name": "string" }), json!({ "sheetId": "2", "name": "月度汇总" })),
+                    planned("sheet.delete", "merge", json!({ "sheetId": "string" }), json!({ "sheetId": "3" }))
+                ]
+            },
+            {
+                "id": "layout",
+                "label": "布局与自动列宽",
+                "status": "planned",
+                "ops": [
+                    planned("layout.set_dimensions", "layout", json!({ "sheetId": "string", "colWidths": "map<col,width>?", "rowHeights": "map<row,height>?" }), json!({ "sheetId": "1", "colWidths": { "0": 18 } })),
+                    planned("layout.freeze", "layout", json!({ "sheetId": "string", "rows": "u32", "cols": "u32" }), json!({ "sheetId": "1", "rows": 1, "cols": 0 })),
+                    planned("layout.hide", "layout", json!({ "sheetId": "string", "rows": "array<u32>?", "cols": "array<u32>?" }), json!({ "sheetId": "1", "rows": [3] })),
+                    planned("layout.auto_fit", "layout", json!({ "sheetId": "string", "cols": "array<u32>" }), json!({ "sheetId": "1", "cols": [0, 1, 2] }))
+                ]
+            },
+            {
+                "id": "filter",
+                "label": "筛选",
+                "status": "planned",
+                "ops": [
+                    planned("filter.set_range", "filter", json!({ "sheetId": "string", "range": "range" }), json!({ "sheetId": "1", "range": { "startRow": 0, "endRow": 99, "startCol": 0, "endCol": 5 } }))
+                ]
+            },
+            {
+                "id": "chart",
+                "label": "图表",
+                "status": "planned",
+                "ops": [
+                    planned("chart.upsert", "chart", json!({ "sheetId": "string", "chart": "XlsxChartDef" }), json!({ "sheetId": "1", "chart": { "id": "chart-1", "kind": "bar", "title": "月度对比", "rangeRef": "A1:B6" } })),
+                    planned("chart.delete", "chart", json!({ "sheetId": "string", "chartId": "string" }), json!({ "sheetId": "1", "chartId": "chart-1" }))
+                ]
+            },
+            {
+                "id": "cf",
+                "label": "条件格式",
+                "status": "planned",
+                "ops": [
+                    planned("cf.upsert", "cf", json!({ "sheetId": "string", "rule": "XlsxConditionalFormatDef" }), json!({ "sheetId": "1", "rule": { "sqref": "B2:B20", "kind": "data_bar", "color": "#C24A2A" } })),
+                    planned("cf.delete", "cf", json!({ "sheetId": "string", "sqref": "string" }), json!({ "sheetId": "1", "sqref": "B2:B20" }))
+                ]
+            },
+            {
+                "id": "dv",
+                "label": "数据验证",
+                "status": "planned",
+                "ops": [
+                    planned("validation.upsert", "dv", json!({ "sheetId": "string", "sqref": "string", "options": "array<string>" }), json!({ "sheetId": "1", "sqref": "C2:C50", "options": ["进行中", "已完成"] })),
+                    planned("validation.delete", "dv", json!({ "sheetId": "string", "sqref": "string" }), json!({ "sheetId": "1", "sqref": "C2:C50" }))
+                ]
+            },
+            {
+                "id": "page",
+                "label": "打印设置",
+                "status": "planned",
+                "ops": [
+                    planned("page.set_setup", "page", json!({ "sheetId": "string", "setup": "XlsxPageSetup" }), json!({ "sheetId": "1", "setup": { "orientation": "landscape", "fitToPage": "fit_width" } }))
+                ]
+            },
+            {
+                "id": "data",
+                "label": "数据操作",
+                "status": "planned",
+                "ops": [
+                    planned("data.sort", "data", json!({ "sheetId": "string", "range": "range", "keys": "array<{colOffset,ascending}>", "hasHeader": "bool" }), json!({ "sheetId": "1", "range": { "startRow": 0, "endRow": 99, "startCol": 0, "endCol": 5 }, "keys": [{ "colOffset": 1, "ascending": false }], "hasHeader": true })),
+                    planned("data.dedupe", "data", json!({ "sheetId": "string", "range": "range", "hasHeader": "bool" }), json!({ "sheetId": "1", "range": { "startRow": 0, "endRow": 99, "startCol": 0, "endCol": 5 }, "hasHeader": true })),
+                    planned("data.replace", "data", json!({ "sheetId": "string", "query": "string", "replacement": "string" }), json!({ "sheetId": "1", "query": "待定", "replacement": "已完成" }))
+                ]
+            }
+        ]
+    })
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-014-QUERY-AG-AG-TOOL-322
+ * type:     QUERY
+ * chain:    AG-TOOL
+ * rules:    BR-AG-DATA-014
+ * boundary: in=XlsxUdeCatalogQuery | out=XlsxUdeDomainAndOperatorCatalogJson | effect=none | does_not=writeWorkbookOrResolveAgentPaths
+ */
+/// 执行 `xlsx_op_catalog`：按 domain / query 过滤目录。
+pub(super) fn exec_xlsx_op_catalog(
+    _ctx: &AgentReadContext,
+    args: &Value,
+) -> Result<String, IpcError> {
+    let catalog = catalog_json();
+    let domain = args.get("domain").and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+    let query = args.get("query").and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+    if let Some(domain) = domain {
+        if !catalog["domains"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| row["id"] == domain))
+        {
+            return Err(IpcError::new(
+                "AG_XLSX_DOMAIN_UNKNOWN",
+                &format!("未知的 XLSX UDE 域 `{domain}`（可用：inspect/cell/style/merge/layout/filter/chart/cf/dv/page/data）"),
+                false,
+                false,
+            ));
+        }
+    }
+    let query_lower = query.map(|value| value.to_lowercase());
+    let matches_query = |value: &Value| -> bool {
+        let Some(query) = query_lower.as_ref() else {
+            return true;
+        };
+        ["op", "description", "label", "id"]
+            .iter()
+            .filter_map(|key| value.get(*key).and_then(Value::as_str))
+            .any(|text| text.to_lowercase().contains(query))
+    };
+    let domains: Vec<Value> = catalog["domains"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|row| domain.is_none_or(|domain| row["id"] == domain))
+        .filter_map(|row| {
+            let ops: Vec<Value> = row["ops"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|op| matches_query(op))
+                .collect();
+            let domain_matches = matches_query(&row);
+            if ops.is_empty() && !domain_matches {
+                return None;
+            }
+            let mut row = row;
+            if let Some(object) = row.as_object_mut() {
+                object.insert("ops".to_string(), Value::Array(ops));
+            }
+            Some(row)
+        })
+        .collect();
+    let ready_ops = domains
+        .iter()
+        .flat_map(|domain| domain["ops"].as_array().cloned().unwrap_or_default())
+        .filter(|op| op["status"] == "ready")
+        .count();
+    Ok(json!({
+        "coordinateBase": catalog["coordinateBase"],
+        "sheetIdStable": catalog["sheetIdStable"],
+        "queryHint": catalog["queryHint"],
+        "domain": domain,
+        "query": query,
+        "matchedReadyOps": ready_ops,
+        "domains": domains,
+    })
+    .to_string())
+}
+
+fn arg_u32(args: &Value, key: &str, default: u32) -> u32 {
+    args.get(key)
+        .and_then(Value::as_u64)
+        .map(|value| value.min(u32::MAX as u64) as u32)
+        .unwrap_or(default)
+}
+
+fn project_sheet_summary(sheet: &XlsxSheetMeta) -> Value {
+    json!({
+        "sheetId": sheet.sheet_id,
+        "name": sheet.name,
+        "rowCount": sheet.row_count,
+        "colCount": sheet.col_count,
+        "protected": sheet.protected,
+        "freezeRow": sheet.freeze_row,
+        "freezeCol": sheet.freeze_col,
+        "mergeCount": sheet.merges.len(),
+        "chartCount": sheet.charts.len(),
+        "conditionalFormatCount": sheet.conditional_formats.len(),
+        "dataValidationCount": sheet.data_validations.len(),
+        "autoFilterRef": sheet.auto_filter_ref,
+        "hiddenRowCount": sheet.hidden_rows.len(),
+        "hiddenColCount": sheet.hidden_cols.len(),
+    })
+}
+
+fn project_cell(cell: &XlsxCell, overview: &XlsxWorkbookOverview) -> Value {
+    let style = cell
+        .style_index
+        .and_then(|index| overview.styles.get(index as usize))
+        .and_then(|style| serde_json::to_value(style).ok())
+        .unwrap_or(Value::Null);
+    json!({
+        "row": cell.row,
+        "col": cell.col,
+        "address": cell.address,
+        "value": serde_json::to_value(&cell.value).unwrap_or(Value::Null),
+        "formula": cell.formula,
+        "cacheState": cell.cache_state,
+        "styleIndex": cell.style_index,
+        "style": style,
+    })
+}
+
+fn merge_overlap_count(merges: &[crate::doc::native_xlsx::XlsxMergeRange]) -> usize {
+    let mut count = 0;
+    for (index, a) in merges.iter().enumerate() {
+        for b in merges.iter().skip(index + 1) {
+            let disjoint = a.end_row < b.start_row
+                || a.start_row > b.end_row
+                || a.end_col < b.start_col
+                || a.start_col > b.end_col;
+            if !disjoint {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-014-QUERY-AG-AG-TOOL-323
+ * type:     QUERY
+ * chain:    AG-TOOL
+ * rules:    BR-AG-DATA-014
+ * boundary: in=AgentReadContextAndXlsxInspectTarget | out=ZeroBasedSheetSnapshotWithDiagnosticsJson | effect=fs | does_not=advanceSessionRevisionOrWriteWorkbook
+ */
+/// 执行 `xlsx_inspect`：会话优先、磁盘回退的只读观测。
+pub(super) fn exec_xlsx_inspect(
+    ctx: &AgentReadContext,
+    args: &Value,
+) -> Result<String, IpcError> {
+    let raw_path = args
+        .get("relPath")
+        .or_else(|| args.get("path"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let (rel_path, abs_path) = super::spreadsheet_tools::resolve_spreadsheet_path(ctx, raw_path)?;
+
+    let include: Vec<String> = args
+        .get("include")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|value| value.trim().to_lowercase())
+                .collect()
+        })
+        .unwrap_or_else(|| vec!["overview".into(), "cells".into(), "diagnostics".into()]);
+    let wants = |key: &str| include.is_empty() || include.iter().any(|value| value == key);
+
+    let session = crate::ed::xlsx_session::inspect_open_session_snapshot(ctx.root(), &rel_path)?;
+    let (overview, source, session_meta) = match &session {
+        Some(snapshot) => (
+            snapshot.overview.clone(),
+            "session",
+            json!({
+                "open": true,
+                "revision": snapshot.revision,
+                "persistedRevision": snapshot.persisted_revision,
+                "dirty": snapshot.dirty,
+                "canUndo": snapshot.can_undo,
+                "canRedo": snapshot.can_redo,
+            }),
+        ),
+        None => {
+            let bytes = std::fs::read(&abs_path).map_err(|error| {
+                IpcError::new(
+                    "AG_XLSX_READ_FAILED",
+                    &format!("读取工作簿失败：{error}"),
+                    false,
+                    false,
+                )
+            })?;
+            let overview = crate::doc::native_xlsx::inspect_workbook_bytes(&bytes)?;
+            (overview, "readonly_disk", json!({ "open": false }))
+        }
+    };
+
+    let sheet_selector = args
+        .get("sheetId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let sheet = match sheet_selector {
+        Some(selector) => overview
+            .sheets
+            .iter()
+            .find(|sheet| sheet.sheet_id == selector || sheet.name == selector)
+            .ok_or_else(|| {
+                IpcError::new(
+                    "AG_XLSX_SHEET_NOT_FOUND",
+                    &format!("未找到工作表 `{selector}`（请传稳定 sheetId 或表名）"),
+                    false,
+                    false,
+                )
+            })?,
+        None => overview.sheets.first().ok_or_else(|| {
+            IpcError::new("AG_XLSX_NO_SHEET", "工作簿没有任何工作表", false, false)
+        })?,
+    };
+
+    let mut payload = json!({
+        "relPath": rel_path,
+        "source": source,
+        "coordinateBase": "zero_based",
+        "sheetIdStable": true,
+        "session": session_meta,
+        "workbook": {
+            "date1904": overview.date1904,
+            "workbookProtected": overview.workbook_protected,
+            "sheetCount": overview.sheets.len(),
+            "styleCount": overview.styles.len(),
+            "sheets": overview.sheets.iter().map(project_sheet_summary).collect::<Vec<_>>(),
+        },
+        "sheet": {
+            "sheetId": sheet.sheet_id,
+            "name": sheet.name,
+            "rowCount": sheet.row_count,
+            "colCount": sheet.col_count,
+            "merges": serde_json::to_value(&sheet.merges).unwrap_or(Value::Null),
+            "charts": serde_json::to_value(&sheet.charts).unwrap_or(Value::Null),
+            "conditionalFormats": serde_json::to_value(&sheet.conditional_formats).unwrap_or(Value::Null),
+            "dataValidations": serde_json::to_value(&sheet.data_validations).unwrap_or(Value::Null),
+            "pivotTables": serde_json::to_value(&sheet.pivot_tables).unwrap_or(Value::Null),
+            "pageSetup": serde_json::to_value(&sheet.page_setup).unwrap_or(Value::Null),
+        },
+    });
+
+    let wants_cells = wants("cells") || wants("diagnostics");
+    if wants_cells {
+        let start_row = arg_u32(args, "startRow", 0);
+        let start_col = arg_u32(args, "startCol", 0);
+        let end_row = args
+            .get("endRow")
+            .and_then(Value::as_u64)
+            .map(|value| value.min(u32::MAX as u64) as u32)
+            .unwrap_or_else(|| start_row.saturating_add(DEFAULT_ROWS - 1))
+            .max(start_row);
+        let end_col = args
+            .get("endCol")
+            .and_then(Value::as_u64)
+            .map(|value| value.min(u32::MAX as u64) as u32)
+            .unwrap_or_else(|| start_col.saturating_add(DEFAULT_COLS - 1))
+            .max(start_col);
+        let max_cells = args
+            .get("maxCells")
+            .and_then(Value::as_u64)
+            .map(|value| (value as usize).clamp(1, MAX_INSPECT_CELLS))
+            .unwrap_or(DEFAULT_MAX_CELLS);
+        let read_disk_range = |row0: u32,
+                               row1: u32,
+                               col0: u32,
+                               col1: u32|
+         -> Result<crate::doc::native_xlsx::XlsxRangeReadResult, IpcError> {
+            let bytes = std::fs::read(&abs_path).map_err(|error| {
+                IpcError::new(
+                    "AG_XLSX_READ_FAILED",
+                    &format!("读取工作簿失败：{error}"),
+                    false,
+                    false,
+                )
+            })?;
+            crate::doc::native_xlsx::read_range_from_bytes(
+                &bytes,
+                &sheet.sheet_id,
+                row0,
+                row1,
+                col0,
+                col1,
+                max_cells,
+            )
+        };
+        let range = if session.is_some() {
+            match crate::ed::xlsx_session::inspect_session_for_agent(
+                ctx.root(),
+                &rel_path,
+                &sheet.sheet_id,
+                start_row,
+                end_row,
+                start_col,
+                end_col,
+                max_cells,
+            )? {
+                Some((range, _)) => range,
+                None => read_disk_range(start_row, end_row, start_col, end_col)?,
+            }
+        } else {
+            read_disk_range(start_row, end_row, start_col, end_col)?
+        };
+
+        let cells: Vec<Value> = range
+            .cells
+            .iter()
+            .map(|cell| project_cell(cell, &overview))
+            .collect();
+        if wants("cells") {
+            payload["sheet"]["range"] = json!({
+                "startRow": range.start_row,
+                "endRow": range.end_row,
+                "startCol": range.start_col,
+                "endCol": range.end_col,
+                "totalRows": range.total_rows,
+                "totalCols": range.total_cols,
+                "truncated": range.truncated,
+                "cellCount": range.cells.len(),
+            });
+            payload["sheet"]["cells"] = Value::Array(cells.clone());
+        }
+        if wants("diagnostics") {
+            let formula_errors: Vec<Value> = range
+                .cells
+                .iter()
+                .filter_map(|cell| match &cell.value {
+                    XlsxCellValue::Error(code) => Some(json!({
+                        "sheetId": range.sheet_id,
+                        "address": cell.address,
+                        "error": code,
+                        "formula": cell.formula,
+                    })),
+                    _ => None,
+                })
+                .collect();
+            let invalid_chart_sources: Vec<Value> = sheet
+                .charts
+                .iter()
+                .filter(|chart| {
+                    chart.range_ref.trim().is_empty()
+                        || crate::doc::native_xlsx::parse_a1_range(&chart.range_ref).is_none()
+                })
+                .map(|chart| {
+                    json!({
+                        "sheetId": sheet.sheet_id,
+                        "chartId": chart.id,
+                        "title": chart.title,
+                        "rangeRef": chart.range_ref,
+                    })
+                })
+                .collect();
+            payload["diagnostics"] = json!({
+                "rangeChecked": {
+                    "startRow": range.start_row,
+                    "endRow": range.end_row,
+                    "startCol": range.start_col,
+                    "endCol": range.end_col,
+                },
+                "formulaErrorCount": formula_errors.len(),
+                "formulaErrors": formula_errors,
+                "invalidChartSourceCount": invalid_chart_sources.len(),
+                "invalidChartSources": invalid_chart_sources,
+                "mergeOverlapCount": merge_overlap_count(&sheet.merges),
+                "notes": [
+                    "诊断基于当前可见范围与工作表元数据；未求值公式不在此列。"
+                ],
+            });
+        }
+    }
+
+    let draft_guidance = if session.is_none()
+        && !crate::workspace::listing::is_editable_xlsx(ctx.root(), &rel_path)
+    {
+        json!({
+            "reason": "readonly_original",
+            "message": "标准 XLSX 原件只读：本工具仅做只读观测。如需修改，请先创建可编辑副本（*.draft.xlsx）再编辑。",
+            "suggestedAction": "discover_actions",
+            "suggestedQuery": "创建 XLSX 可编辑副本",
+        })
+    } else {
+        Value::Null
+    };
+    payload["draftGuidance"] = draft_guidance;
+
+    Ok(payload.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ag::blocks::AgentReadContext;
+
+    fn blank_workbook(dir: &std::path::Path) -> std::path::PathBuf {
+        let bytes = crate::doc::native_xlsx::create_blank_xlsx_bytes(Some("预算表")).unwrap();
+        let path = dir.join("budget.xlsx");
+        std::fs::write(&path, &bytes).unwrap();
+        path
+    }
+
+    // covers: BR-AG-DATA-014
+    #[test]
+    fn catalog_filters_by_domain_and_query_and_marks_planned_ops_unavailable() {
+        let dir = std::env::temp_dir().join(format!("ag-xlsx-cat-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ctx = AgentReadContext::new(&dir, Vec::new()).unwrap();
+
+        let all = exec_xlsx_op_catalog(&ctx, &json!({})).unwrap();
+        let all: Value = serde_json::from_str(&all).unwrap();
+        assert_eq!(all["coordinateBase"], "zero_based");
+        assert_eq!(all["sheetIdStable"], true);
+        assert!(all["matchedReadyOps"].as_u64().unwrap() >= 2);
+
+        let cell_only = exec_xlsx_op_catalog(&ctx, &json!({ "domain": "cell" })).unwrap();
+        let cell_only: Value = serde_json::from_str(&cell_only).unwrap();
+        assert_eq!(cell_only["domains"].as_array().unwrap().len(), 1);
+        let ops = cell_only["domains"][0]["ops"].as_array().unwrap();
+        assert!(ops.iter().all(|op| op["status"] == "planned" && op["available"] == false));
+
+        let query = exec_xlsx_op_catalog(&ctx, &json!({ "query": "subtotal" })).unwrap();
+        let query: Value = serde_json::from_str(&query).unwrap();
+        assert_eq!(query["domains"], json!([]));
+
+        let bad = exec_xlsx_op_catalog(&ctx, &json!({ "domain": "nope" })).unwrap_err();
+        assert_eq!(bad.code, "AG_XLSX_DOMAIN_UNKNOWN");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AG-DATA-014
+    #[test]
+    fn inspect_reads_blank_workbook_with_zero_based_coords_and_draft_guidance() {
+        let dir = std::env::temp_dir().join(format!("ag-xlsx-inspect-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        blank_workbook(&dir);
+        let ctx = AgentReadContext::new(&dir, Vec::new()).unwrap();
+
+        let out = exec_xlsx_inspect(&ctx, &json!({ "relPath": "budget.xlsx" })).unwrap();
+        let out: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(out["source"], "readonly_disk");
+        assert_eq!(out["coordinateBase"], "zero_based");
+        assert_eq!(out["session"]["open"], false);
+        assert_eq!(out["workbook"]["sheetCount"], 1);
+        assert_eq!(out["sheet"]["name"], "预算表");
+        assert_eq!(out["draftGuidance"]["reason"], "readonly_original");
+        // 空表：范围读取无错误、诊断计数为 0
+        assert_eq!(out["diagnostics"]["formulaErrorCount"], 0);
+        assert_eq!(out["diagnostics"]["mergeOverlapCount"], 0);
+        assert!(out["sheet"]["range"]["endRow"].as_u64().is_some());
+
+        let bad_ext = exec_xlsx_inspect(&ctx, &json!({ "relPath": "notes.md" }))
+            .expect_err("非表格后缀必须拒绝");
+        assert_eq!(bad_ext.code, "AG_SPREADSHEET_UNSUPPORTED_EXT");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

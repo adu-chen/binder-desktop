@@ -38,5 +38,9 @@
     "两处迁移未纳入本单、按 P1 后续单跟进：① PPTX/XLSX/PDF 宿主尚未有独立分页真源逻辑，`getPageSlices()` 目前由通用 flowSlice 契约兜底，待各自宿主成熟后自行注册；② `waitRenderSettled` 目前只有 uiAgentBridge autoOpen 一个消费者，离屏宿主首帧等待仍走既有轮询。",
     "收尾：本 Scope 改动提交后，将其移入 .governance/scopes/archive/ 并从 active_scope.json 指针移除（提交前不移除，否则 audit 会对未提交改动报 WORKTREE_CHANGE_UNOWNED）。",
     "并行协作：`.governance/scopes/GOV-RULES-ALIGN-01.json` 为另一工作组在飞 Scope，本单未改动其任何文件；active_scope.json 中将其登记为 parallel_scope_ids 属于修复其遗漏的指针登记，非本单内容。"
-  ]
+  ],
+  "suspended": true,
+  "_suspended_at": "2026-12-07T23:20:00Z",
+  "_archived_at": "2026-12-07T23:20:00Z",
+  "_suspended_reason": "2026-12-07 人类裁决：先收口/挂起 AG-EMB-01，解除其对 src-tauri/src/ag/** 的 forbidden 一票否决，以便 ED-XLSX-WP3-1A 在 AG 工具层收口；恢复时移回 scopes/ 并重新登记 active_scope_id。"
 }

@@ -1,0 +1,42 @@
+{
+  "id": "ED-XLSX-WP3-1A-INSPECT-CATALOG-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「继续3.1」，按总体方案 WP-3.1 首单推进 XLSX UDE 只读原语：xlsx_op_catalog + xlsx_inspect。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP3-1A-INSPECT-CATALOG-01.md",
+  "scope_reason": "为 XLSX 代理新增 0-based + 稳定 sheetId 的只读观测工具与算子目录，会话优先、磁盘回退、只读原件给派生草稿引导；写能力由 WP-3.1b xlsx_edit 承接。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP3-1A-INSPECT-CATALOG-01.md",
+    ".governance/scopes/ED-XLSX-WP3-1A-INSPECT-CATALOG-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/ag/xlsx_ude_tools.rs",
+    "src-tauri/src/ag/mod.rs",
+    "src-tauri/src/ag/spreadsheet_tools.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/tool_platform.rs",
+    "src-tauri/src/ed/xlsx_session/data_ops.rs",
+    ".governance/scopes/AG-EMB-01.json",
+    ".governance/scopes/archive/AG-EMB-01.json"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri/src/doc",
+    "src/**"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "xlsx_edit（单事务跨 Sheet 全算子 + 瘦身回执 + 单 DiffCard）由 WP-3.1b 承接；本单目录中 planned 算子尚不可执行。",
+    "xlsx_inspect 暂不返回本地化格式化显示文本（NumFmtEngine 在前端），返回原始值/公式与样式摘要。",
+    "L1 诊断仅覆盖当前可见范围公式错误值、无效图表数据源与合并区重叠；全表 Linter 属 WP-3.2。",
+    "governance:audit 仍存在基线即在的 3 项 ADUS 未刷新失败（需 governance:generate，本轮禁改 ADUS）。"
+  ],
+  "_archived_at": "2026-12-07T23:25:00Z"
+}
