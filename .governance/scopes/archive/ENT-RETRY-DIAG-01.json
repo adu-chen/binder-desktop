@@ -1,0 +1,26 @@
+{
+  "id": "ENT-RETRY-DIAG-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T12:16:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类批准 B5（ENT-GW-RETRY-DIAG-01），按既定按模块拆分裁定拆出 ENT 侧独立 Scope 与提交。",
+  "issue_trace": ".governance/issues/ENT-RETRY-DIAG-01.md",
+  "scope_reason": "Wave 8 ENT 模块修复：ent/gateway.rs 按 (turn_id, round_index, purpose) 真实递增 X-Binder-Attempt 并在 gw.provider_error 透传 causeCode 与 category=network，补齐 Rust 单测。",
+  "allowed_files": [
+    ".governance/issues/ENT-RETRY-DIAG-01.md",
+    ".governance/scopes/archive/ENT-RETRY-DIAG-01.json",
+    "src-tauri/src/ent/gateway.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": []
+}

@@ -105,6 +105,7 @@ pub fn classify_gateway_error(error: &IpcError, retry_after_ms: Option<u64>) -> 
         | "AG_GW_STREAM"
         | "AG_GW_STREAM_ERR"
         | "GW_STREAM_ERR"
+        | "GW_UPSTREAM_NETWORK_ERR"
         | "HTTP_500"
         | "HTTP_502"
         | "HTTP_503"
@@ -844,7 +845,7 @@ enum GatewaySseEvent {
         Option<serde_json::Value>,
     ),
     Done(String, Option<serde_json::Value>, Option<serde_json::Value>),
-    Error(IpcError, Option<u64>),
+    Error(IpcError, Option<u64>, Option<String>),
 }
 
 impl GatewaySseEvent {
@@ -990,7 +991,17 @@ fn parse_gateway_sse_frame(raw: &[u8]) -> Result<(GatewaySseEvent, usize), IpcEr
                 .get("retry_after_ms")
                 .and_then(serde_json::Value::as_u64)
                 .map(|ms| ms.min(30_000));
-            GatewaySseEvent::Error(IpcError::new(code, message, retriable, false), retry_after_ms)
+            let cause_code = json
+                .get("causeCode")
+                .or_else(|| json.get("cause_code"))
+                .and_then(serde_json::Value::as_str)
+                .and_then(sanitize_ascii_trace_header)
+                .map(str::to_string);
+            GatewaySseEvent::Error(
+                IpcError::new(code, message, retriable, false),
+                retry_after_ms,
+                cause_code,
+            )
         }
         _ => return Err(invalid_sse_event("模型流包含未知 SSE 事件")),
     };
@@ -1227,6 +1238,7 @@ struct RequestLifecycleTrace {
     model_io_enabled: bool,
     turn_id: String,
     round_index: usize,
+    attempt: u32,
     started_at: std::time::Instant,
     terminal_emitted: bool,
 }
@@ -1241,6 +1253,7 @@ impl RequestLifecycleTrace {
             ),
             turn_id: turn_id.to_string(),
             round_index,
+            attempt: 1,
             started_at: std::time::Instant::now(),
             terminal_emitted: false,
         }
@@ -1342,8 +1355,12 @@ impl RequestLifecycleTrace {
             }
             GatewaySseEvent::Progress(phase) => serde_json::json!({"phase": phase}),
             // Error messages can echo upstream credentials; keep fixed error metadata only.
-            GatewaySseEvent::Error(error, _) => {
-                serde_json::json!({"code": error.code, "retriable": error.retriable})
+            GatewaySseEvent::Error(error, _, cause_code) => {
+                serde_json::json!({
+                    "code": error.code,
+                    "retriable": error.retriable,
+                    "causeCode": cause_code,
+                })
             }
         };
         self.model_io_record(
@@ -1550,6 +1567,35 @@ fn infer_gateway_max_tokens_tier(output_limit: usize, purpose: &str) -> &'static
     }
 }
 
+/// 按 `(turn_id, round_index, purpose)` 追踪同轮重试序号（1, 2, 3, ...），
+/// 使 `X-Binder-Attempt` 与网关 `gateway.log` 中的 `attempt` 严格对齐客户端真实重试次数。
+fn next_gateway_attempt(turn_id: &str, round_index: usize, purpose: &str) -> u32 {
+    use std::collections::VecDeque;
+    use std::sync::{Mutex, OnceLock};
+    const MAX_TRACKED_ROUNDS: usize = 256;
+    static ATTEMPTS: OnceLock<Mutex<VecDeque<(String, usize, String, u32)>>> = OnceLock::new();
+    let lock = ATTEMPTS.get_or_init(|| Mutex::new(VecDeque::new()));
+    let Ok(mut entries) = lock.lock() else {
+        return 1;
+    };
+    if let Some(pos) = entries
+        .iter()
+        .position(|(t, r, p, _)| t == turn_id && *r == round_index && p == purpose)
+    {
+        if let Some(mut item) = entries.remove(pos) {
+            item.3 = item.3.saturating_add(1);
+            let next = item.3;
+            entries.push_back(item);
+            return next;
+        }
+    }
+    if entries.len() >= MAX_TRACKED_ROUNDS {
+        entries.pop_front();
+    }
+    entries.push_back((turn_id.to_string(), round_index, purpose.to_string(), 1));
+    1
+}
+
 fn sanitize_ascii_trace_header(raw: &str) -> Option<&str> {
     let trimmed = raw.trim();
     if !trimmed.is_empty()
@@ -1635,8 +1681,9 @@ where
         .unwrap_or_else(|| infer_gateway_purpose(messages, tools));
     let disable_thinking = options.disable_thinking || purpose == "compaction";
     let eval_case_id = crate::ag::dev_log::eval_run_context().1;
-    let attempt: u32 = 1;
+    let attempt: u32 = next_gateway_attempt(turn_id, round_index, purpose);
     let mut trace = RequestLifecycleTrace::new(turn_id, round_index);
+    trace.attempt = attempt;
     on_observation(
         "runtime_build_observed",
         serde_json::json!({
@@ -1903,6 +1950,16 @@ fn runtime_build_id() -> &'static str {
  * boundary: in=GatewayByteStreamChunkAndEvidenceCallbacks | out=RoundOutcomeAndSafeCompletionEvidenceOrCallbackError | does_not=grantCapabilityOrEmitAgentTurnTerminal
  */
 // HTTP 与测试字节流共享此解析路径；本函数不产生授权或 AgentTurn 终态。
+fn provider_error_diagnostic_category(code: &str) -> Option<&'static str> {
+    match code {
+        "GW_UPSTREAM_NETWORK_ERR" => Some("network"),
+        "AG_GW_STREAM_TIMEOUT" => Some("timeout"),
+        "GW_PROVIDER_PROTOCOL" => Some("protocol"),
+        "GW_STREAM_ERR" => Some("stream"),
+        _ => None,
+    }
+}
+
 async fn consume_round_stream<S, B, E, F, O>(
     stream: S,
     trace: &mut RequestLifecycleTrace,
@@ -2152,7 +2209,7 @@ where
                         }),
                     );
                 }
-                GatewaySseEvent::Error(error, retry_after_ms) => {
+                GatewaySseEvent::Error(error, retry_after_ms, cause_code) => {
                     if let Some(ms) = retry_after_ms {
                         let _ = on_observation(
                             "provider_retry_after_observed",
@@ -2162,11 +2219,15 @@ where
                             }),
                         );
                     }
+                    let diagnostic_category = provider_error_diagnostic_category(&error.code);
                     trace.finish(
                         "provider_error",
                         serde_json::json!({
                             "code": &error.code,
                             "retriable": error.retriable,
+                            "causeCode": cause_code,
+                            "category": diagnostic_category,
+                            "attempt": trace.attempt,
                             "counters": counters.to_json(),
                         }),
                     );
@@ -2251,6 +2312,7 @@ where
         model_io_enabled: false,
         turn_id: "fixed-stream-test".into(),
         round_index: 1,
+        attempt: 1,
         started_at: std::time::Instant::now(),
         terminal_emitted: false,
     };
@@ -2379,7 +2441,7 @@ where
                 GatewaySseEvent::ToolCalls(..) => {
                     return Err(invalid_sse_event("辅助产出不接受工具请求"));
                 }
-                GatewaySseEvent::Error(error, _) => return Err(error),
+                GatewaySseEvent::Error(error, _, _) => return Err(error),
             }
         }
     }
@@ -3194,6 +3256,7 @@ mod tests {
             model_io_enabled: false,
             turn_id: "capacity".into(),
             round_index: 2,
+            attempt: 1,
             started_at: std::time::Instant::now(),
             terminal_emitted: false,
         };
@@ -3314,6 +3377,7 @@ mod tests {
                 model_io_enabled: false,
                 turn_id: "observed".into(),
                 round_index: 1,
+                attempt: 1,
                 started_at: std::time::Instant::now(),
                 terminal_emitted: false,
             };
@@ -3384,6 +3448,7 @@ mod tests {
                 model_io_enabled: false,
                 turn_id: "argument-proof".into(),
                 round_index: 1,
+                attempt: 1,
                 started_at: std::time::Instant::now(),
                 terminal_emitted: false,
             };
@@ -4208,6 +4273,7 @@ mod tests {
             model_io_enabled: false,
             turn_id: "turn-trace".to_string(),
             round_index: 2,
+            attempt: 1,
             started_at: std::time::Instant::now(),
             terminal_emitted: true,
         };
@@ -4260,6 +4326,7 @@ mod tests {
             model_io_enabled: true,
             turn_id: trace.turn_id.clone(),
             round_index: trace.round_index,
+            attempt: trace.attempt,
             started_at: std::time::Instant::now(),
             terminal_emitted: true,
         };
@@ -4328,6 +4395,7 @@ mod tests {
                         true,
                         false,
                     ),
+                    None,
                     None,
                 ),
                 6,
@@ -5000,6 +5068,168 @@ mod prod_auth_tests {
         let body = body.expect("captured invoke body");
         assert_eq!(body["max_tokens"], 16_384);
         assert_eq!(body["max_tokens_tier"], "standard");
+    }
+
+    // covers: BR-ENT-STATE-001
+    #[test]
+    fn retry_attempts_increment_per_round_and_network_error_preserves_cause_code() {
+        assert_eq!(
+            classify_gateway_error(
+                &IpcError::new("GW_UPSTREAM_NETWORK_ERR", "DNS ENOTFOUND", true, false),
+                None,
+            ),
+            GatewayErrorKind::Transport { retriable: true }
+        );
+
+        let turn_id = format!("turn-retry-attempt-{}", uuid::Uuid::new_v4());
+        assert_eq!(next_gateway_attempt(&turn_id, 1, "main_turn"), 1);
+        assert_eq!(next_gateway_attempt(&turn_id, 1, "main_turn"), 2);
+        assert_eq!(next_gateway_attempt(&turn_id, 1, "compaction"), 1);
+        assert_eq!(next_gateway_attempt(&turn_id, 2, "main_turn"), 1);
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let url = format!("http://{addr}");
+
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let mut captured_attempts = Vec::new();
+            for _ in 0..8 {
+                if captured_attempts.len() >= 2 {
+                    break;
+                }
+                let (mut conn, _) = listener.accept().unwrap();
+                let mut received = Vec::new();
+                let mut buf = [0u8; 4096];
+                let (header_end, content_length) = loop {
+                    let n = conn.read(&mut buf).unwrap();
+                    assert!(n > 0);
+                    received.extend_from_slice(&buf[..n]);
+                    if let Some(end) = received.windows(4).position(|b| b == b"\r\n\r\n") {
+                        let header = String::from_utf8_lossy(&received[..end]).to_ascii_lowercase();
+                        let length = header
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length: "))
+                            .unwrap_or("0")
+                            .parse::<usize>()
+                            .unwrap();
+                        break (end + 4, length);
+                    }
+                };
+                while received.len() - header_end < content_length {
+                    let n = conn.read(&mut buf).unwrap();
+                    assert!(n > 0);
+                    received.extend_from_slice(&buf[..n]);
+                }
+                let header_str = String::from_utf8_lossy(&received[..header_end]).to_string();
+                if header_str.contains("/auth/login") {
+                    let token = r#"{"token":"retry-diag-token"}"#;
+                    write!(
+                        conn,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{token}",
+                        token.len()
+                    )
+                    .unwrap();
+                } else {
+                    if let Some(att) = header_str.lines().find_map(|line| {
+                        line.to_ascii_lowercase()
+                            .strip_prefix("x-binder-attempt:")
+                            .map(|v| v.trim().to_string())
+                    }) {
+                        captured_attempts.push(att);
+                    }
+                    let sse = "event: error\ndata: {\"code\":\"GW_UPSTREAM_NETWORK_ERR\",\"message\":\"上游模型网络连接异常（ENOTFOUND）\",\"retriable\":true,\"causeCode\":\"ENOTFOUND\"}\n\n";
+                    write!(
+                        conn,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",
+                        sse.len()
+                    )
+                    .unwrap();
+                }
+            }
+            captured_attempts
+        });
+
+        let http_turn_id = format!("turn-http-retry-{}", uuid::Uuid::new_v4());
+        let msgs = serde_json::json!([{"role": "user", "content": "hi"}]);
+        let (r1, r2) = tauri::async_runtime::block_on(with_test_gateway(url, async {
+            let first = stream_round_with_options(
+                Some("sess-retry-diag"),
+                &http_turn_id,
+                3,
+                "deepseek",
+                "deepseek-v4-pro",
+                &msgs,
+                &serde_json::json!([]),
+                Some(16_384),
+                GatewayRoundOptions::default(),
+                |_| Ok(()),
+                |_, _| Ok(()),
+            )
+            .await;
+            let second = stream_round_with_options(
+                Some("sess-retry-diag"),
+                &http_turn_id,
+                3,
+                "deepseek",
+                "deepseek-v4-pro",
+                &msgs,
+                &serde_json::json!([]),
+                Some(16_384),
+                GatewayRoundOptions::default(),
+                |_| Ok(()),
+                |_, _| Ok(()),
+            )
+            .await;
+            (first, second)
+        }));
+        match r1 {
+            Ok(RoundOutcome::Failed(err)) => {
+                assert_eq!(err.code, "GW_UPSTREAM_NETWORK_ERR");
+                assert!(err.retriable);
+            }
+            _ => panic!("expected RoundOutcome::Failed(GW_UPSTREAM_NETWORK_ERR)"),
+        }
+        match r2 {
+            Ok(RoundOutcome::Failed(err)) => {
+                assert_eq!(err.code, "GW_UPSTREAM_NETWORK_ERR");
+                assert!(err.retriable);
+            }
+            _ => panic!("expected second attempt RoundOutcome::Failed(GW_UPSTREAM_NETWORK_ERR)"),
+        }
+        let attempts = server.join().unwrap();
+        assert_eq!(attempts, vec!["1".to_string(), "2".to_string()]);
+
+        let snap = crate::ag::dev_log::snapshot();
+        let err_ev = snap.entries.iter().rev().find(|e| {
+            e.event == "gw.provider_error" && e.trace_id.as_deref() == Some(http_turn_id.as_str())
+        });
+        let meta = err_ev
+            .and_then(|e| e.meta.as_ref())
+            .expect("gw.provider_error should be emitted into dev_log");
+        assert_eq!(meta["code"], "GW_UPSTREAM_NETWORK_ERR");
+        assert_eq!(meta["causeCode"], "ENOTFOUND");
+        assert_eq!(meta["category"], "network");
+        assert_eq!(meta["attempt"], 2);
+
+        // Non-network errors carrying causeCode must NOT be misclassified as "network".
+        assert_eq!(
+            provider_error_diagnostic_category("GW_UPSTREAM_NETWORK_ERR"),
+            Some("network")
+        );
+        assert_eq!(
+            provider_error_diagnostic_category("AG_GW_STREAM_TIMEOUT"),
+            Some("timeout")
+        );
+        assert_eq!(
+            provider_error_diagnostic_category("GW_PROVIDER_PROTOCOL"),
+            Some("protocol")
+        );
+        assert_eq!(
+            provider_error_diagnostic_category("GW_STREAM_ERR"),
+            Some("stream")
+        );
+        assert_eq!(provider_error_diagnostic_category("GW_UPSTREAM_RATE_LIMITED"), None);
     }
 
     // covers: BR-AG-DATA-019
