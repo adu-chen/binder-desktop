@@ -1962,6 +1962,32 @@ pub(super) fn count_layout_audit_severities(parsed: &serde_json::Value) -> Layou
     }
 }
 
+fn collect_residual_error_kinds(parsed: &serde_json::Value) -> Vec<String> {
+    let mut kinds = Vec::new();
+    if let Some(issues) = parsed.get("issues").and_then(serde_json::Value::as_array) {
+        for item in issues {
+            let sev = item
+                .get("severity")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("error");
+            if !sev.eq_ignore_ascii_case("error") {
+                continue;
+            }
+            if let Some(kind) = item
+                .get("kind")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                if !kinds.iter().any(|existing: &String| existing == kind) {
+                    kinds.push(kind.to_string());
+                }
+            }
+        }
+    }
+    kinds
+}
+
 /// Wave 4 A3（BR-AG-STATE-006）：解析 `ui_audit_layout` 回执的 `issues[]` 驱动 `SM-AG-05` 裁决：
 /// - 存在 `severity == "error"` 时触发 `LayoutIssuesFound` → `RefiningProposal`（达上限则 `CheckBudgetExhausted`）；
 /// - 0 error 且仅有非阻断 `warning`（或 0 issue）时走 `LayoutClean` → `CheckPassed`，并保留原 `issues[]` 与摘要供模型参考。
@@ -1991,10 +2017,22 @@ pub(super) fn apply_layout_audit_self_check_verdict(
             Ok(ag::visual_self_check::VisualSelfCheckState::CheckBudgetExhausted)
         ) {
             if let Some(mut parsed) = parsed_opt {
+                let residual_kinds = collect_residual_error_kinds(&parsed);
+                let residual_summary = if residual_kinds.is_empty() {
+                    format!("当前仍残留 {} 条 error 级版式报错", counts.error_count)
+                } else {
+                    format!(
+                        "当前仍残留 {} 条 error 级版式报错（涉及类型：{}）",
+                        counts.error_count,
+                        residual_kinds.join("、")
+                    )
+                };
                 parsed["self_check_budget_exhausted"] = serde_json::json!(true);
-                parsed["self_check_note"] = serde_json::json!(
-                    "已达到单回合排版自检修正轮次硬上限（2 轮），请停止继续微调并将当前结果交由用户裁决。"
-                );
+                parsed["self_check_error_count"] = serde_json::json!(counts.error_count);
+                parsed["self_check_residual_error_kinds"] = serde_json::json!(residual_kinds);
+                parsed["self_check_note"] = serde_json::json!(format!(
+                    "已达到单回合排版自检修正轮次硬上限（2 轮），请停止继续微调并将当前结果交由用户裁决。{residual_summary}。终态汇报必须如实逐项列出所有残留 error（含 horizontal_overflow 与 vertical_clip 等对应页码、元素与像素偏差），禁止用 docx_inspect 静态分或无告警结果替代、掩盖或否定未解决的 ui_audit_layout 报错。"
+                ));
                 return parsed.to_string();
             }
         }
@@ -2245,10 +2283,34 @@ mod created_target_auth_tests {
 
         transition(&mut err_ctx, VisualSelfCheckEvent::ProposalRefined).unwrap();
         transition(&mut err_ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap();
-        let exhausted_raw = super::apply_layout_audit_self_check_verdict(&mut err_ctx, err_payload);
+        let multi_err_payload = serde_json::json!({
+            "targetPath": "reports/q3.docx",
+            "pageCount": 4,
+            "totalIssues": 3,
+            "issuesTruncated": false,
+            "issues": [
+                { "kind": "font_fallback", "pageIndex": 1, "elementId": "b_1", "severity": "warning", "metrics": {} },
+                { "kind": "horizontal_overflow", "pageIndex": 2, "elementId": "b_tbl_1", "severity": "error", "metrics": { "overflowPx": 48 } },
+                { "kind": "vertical_clip", "pageIndex": 3, "elementId": "b_chart_1", "severity": "error", "metrics": { "clippedPx": 22 } }
+            ]
+        })
+        .to_string();
+        let exhausted_raw =
+            super::apply_layout_audit_self_check_verdict(&mut err_ctx, multi_err_payload);
         assert_eq!(err_ctx.state, VisualSelfCheckState::CheckBudgetExhausted);
         let exhausted: serde_json::Value = serde_json::from_str(&exhausted_raw).unwrap();
         assert_eq!(exhausted["self_check_budget_exhausted"], true);
+        assert_eq!(exhausted["self_check_error_count"], 2);
+        assert_eq!(
+            exhausted["self_check_residual_error_kinds"],
+            serde_json::json!(["horizontal_overflow", "vertical_clip"])
+        );
+        let note = exhausted["self_check_note"].as_str().unwrap();
+        assert!(note.contains("如实逐项列出所有残留 error"));
+        assert!(note.contains("horizontal_overflow"));
+        assert!(note.contains("vertical_clip"));
+        assert!(note.contains("禁止用 docx_inspect 静态分"));
+        assert!(note.contains("ui_audit_layout"));
 
         // 场景 4：0 issue → CheckPassed 且不附加 warning 字段
         let mut clean_ctx = VisualSelfCheckContext::new(false);

@@ -274,6 +274,21 @@ impl AgentReadContext {
         Ok(context)
     }
 
+    /// B4（AG-WAVE8-DISPATCH-AUTONOMOUS-TRUTH-01）：供纯只读动作（如 `doc.compare`）在保留
+    /// 已就绪 `open_docs` 内存快照、缓存及 `resolve_in_workspace` 路径边界的前提下，允许对未打开或
+    /// 未预先请求快照的工作区文档回退读取磁盘快照，避免误触发 `AG_CONTEXT_NOT_REQUESTED`。
+    pub fn with_readonly_disk_fallback(&self) -> Self {
+        Self {
+            root: self.root.clone(),
+            open_docs: std::sync::Arc::clone(&self.open_docs),
+            resource_facts: None,
+            verified_disk_paths: std::sync::Arc::clone(&self.verified_disk_paths),
+            disk_inventory_verified: true,
+            snapshot_cache: std::sync::Arc::clone(&self.snapshot_cache),
+            snapshot_locks: std::sync::Arc::clone(&self.snapshot_locks),
+        }
+    }
+
     pub fn check_resource_available(&self, path: &str) -> Result<(), IpcError> {
         if let Some(resources) = &self.resource_facts {
             let normalized = self.normalized_resource_path(path)?;

@@ -933,4 +933,55 @@ mod tests {
             .expect_err("ObservabilityToolHook must not flip MonotonicGuard denial");
         assert_eq!(denied.code, "AG_GUARD_PATH_ESCAPED");
     }
+
+    // covers: BR-AG-STATE-002
+    #[test]
+    fn hosted_tools_never_enter_sync_parallel_read_prefetch_pool() {
+        let (registry, pipeline) = production_tool_platform();
+        let dir = std::env::temp_dir().join(format!("ag-prefetch-inv-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let read_ctx = crate::ag::blocks::AgentReadContext::new(&dir, vec![]).unwrap();
+
+        for name in registry.names() {
+            if matches!(name, "web_search" | "web_fetch") {
+                continue;
+            }
+            if !super::super::tool_registry::is_parallel_read_prefetch_safe(name) {
+                continue;
+            }
+            let tool = registry.get(name).expect("registered tool");
+            let desc = tool.descriptor();
+            let ctx = ToolHookContext {
+                turn_id: "t-prefetch-inv".into(),
+                tool_call_id: format!("c-{name}"),
+                tool_name: name.into(),
+                permission: desc.permission,
+                capability_id: desc.capability_id,
+                timeout_ms: desc.timeout_ms,
+                read_ctx: Some(read_ctx.clone()),
+                permission_level: crate::ag::tool_registry::AgentPermissionLevel::Standard,
+            };
+            if let Err(err) = pipeline.run(tool.as_ref(), &ctx, &serde_json::json!({})) {
+                assert_ne!(
+                    err.code, "AG_HOST_DISPATCH_REQUIRED",
+                    "工具 {name} 标记为 is_parallel_read_prefetch_safe=true 但同步执行器返回 AG_HOST_DISPATCH_REQUIRED"
+                );
+            }
+        }
+
+        // B2 并行只读批回归：批次含 [list_docs, read_workbook_session_overview, read_workbook_session_range] 时，
+        // 仅同步只读工具 list_docs 可入并发预取池，工作簿会话工具必须交由 turn_loop_batch 宿主 spawn_blocking 分发。
+        let batch = [
+            "list_docs",
+            "read_workbook_session_overview",
+            "read_workbook_session_range",
+        ];
+        let prefetchable: Vec<&str> = batch
+            .into_iter()
+            .filter(|name| super::super::tool_registry::is_parallel_read_prefetch_safe(name))
+            .collect();
+        assert_eq!(prefetchable, vec!["list_docs"]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

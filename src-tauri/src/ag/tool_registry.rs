@@ -1889,6 +1889,8 @@ pub fn is_parallel_read_prefetch_safe(name: &str) -> bool {
                 | "ui_highlight_target"
                 | "discover_actions"
                 | "invoke_action"
+                | "read_workbook_session_overview"
+                | "read_workbook_session_range"
                 | "docx_op_catalog"
                 | "docx_inspect"
                 | "docx_edit"
@@ -4830,6 +4832,8 @@ mod tests {
         assert!(!is_parallel_read_prefetch_safe("propose_edit"));
         assert!(!is_parallel_read_prefetch_safe("read_doc_history"));
         assert!(!is_parallel_read_prefetch_safe("read_image"));
+        assert!(!is_parallel_read_prefetch_safe("read_workbook_session_overview"));
+        assert!(!is_parallel_read_prefetch_safe("read_workbook_session_range"));
         assert!(!is_parallel_read_prefetch_safe("unknown_tool"));
     }
 

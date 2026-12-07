@@ -316,48 +316,14 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                                     .and_then(|plan| plan.get("plan_id"))
                                     .and_then(|v| v.as_str())
                                     .map(str::to_string);
-                                let can_auto_execute = if permission_level
-                                    == ag::tool_registry::AgentPermissionLevel::Autonomous
-                                    && name == "plan_workspace_operation"
-                                    && plan_id.is_some()
-                                {
-                                    let items = value
-                                        .get("plan")
-                                        .and_then(|p| p.get("items"))
-                                        .and_then(|v| v.as_array());
-                                    if let Some(items) = items {
-                                        let mut delete_count = 0usize;
-                                        let mut hits_dirty_doc = false;
-                                        for item in items {
-                                            let kind = item
-                                                .get("kind")
-                                                .and_then(|v| v.as_str())
-                                                .unwrap_or("")
-                                                .to_ascii_lowercase();
-                                            if kind.contains("delete") || kind.contains("discard") {
-                                                delete_count += 1;
-                                                for path_key in ["source_path", "target_path", "rel_path"] {
-                                                    if let Some(p) = item.get(path_key).and_then(|v| v.as_str()) {
-                                                        if read_ctx_for_plan
-                                                            .open_snapshot(p)
-                                                            .is_some_and(|s| s.dirty)
-                                                        {
-                                                            hits_dirty_doc = true;
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        delete_count == 0
-                                            || (explicit_delete_authorized
-                                                && delete_count <= 3
-                                                && !hits_dirty_doc)
-                                    } else {
-                                        false
-                                    }
-                                } else {
-                                    false
-                                };
+                                let can_auto_execute = plan_id.is_some()
+                                    && can_auto_execute_workspace_plan(
+                                        permission_level,
+                                        &name,
+                                        &value,
+                                        explicit_delete_authorized,
+                                        &read_ctx_for_plan,
+                                    );
                                 if can_auto_execute {
                                     let pid = plan_id.expect("plan_id checked");
                                     {
@@ -825,7 +791,18 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                         )
                     };
                     match executed {
-                        Ok(r) => (r, true),
+                        Ok(r) => {
+                            if facts.call.name == "invoke_action" {
+                                if let Some(inner_err) = inspect_invoke_action_inner_failure(&r) {
+                                    execution_failure = Some(inner_err);
+                                    (r, false)
+                                } else {
+                                    (r, true)
+                                }
+                            } else {
+                                (r, true)
+                            }
+                        }
                         Err(e) => {
                             execution_failure = Some(e.clone());
                             (format!("工具执行失败：{}", e.message), false)
@@ -921,4 +898,295 @@ fn emit_tool_lifecycle_finish(
             ..Default::default()
         },
     );
+}
+
+/// B3（AG-WAVE8-DISPATCH-AUTONOMOUS-TRUTH-01 / TERM-AG-032 §13）：
+/// 判定 `plan_workspace_operation` 在自主模式（`Autonomous`）下是否可免确认自动执行。
+/// 优先读取 `WorkspaceOperationPlan` 实际序列化字段 `operation_items`，兼容历史 `items`。
+fn can_auto_execute_workspace_plan(
+    permission_level: ag::tool_registry::AgentPermissionLevel,
+    tool_name: &str,
+    plan_value: &serde_json::Value,
+    explicit_delete_authorized: bool,
+    read_ctx: &ag::blocks::AgentReadContext,
+) -> bool {
+    if permission_level != ag::tool_registry::AgentPermissionLevel::Autonomous
+        || tool_name != "plan_workspace_operation"
+    {
+        return false;
+    }
+    let Some(plan) = plan_value.get("plan") else {
+        return false;
+    };
+    if plan
+        .get("plan_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .is_none()
+    {
+        return false;
+    }
+    let Some(items) = plan
+        .get("operation_items")
+        .or_else(|| plan.get("items"))
+        .and_then(|v| v.as_array())
+    else {
+        return false;
+    };
+    if items.is_empty() {
+        return false;
+    }
+    let mut delete_count = 0usize;
+    let mut hits_dirty_doc = false;
+    for item in items {
+        let kind = item
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if kind.contains("delete") || kind.contains("discard") {
+            delete_count += 1;
+            for path_key in [
+                "source_rel_path",
+                "target_rel_path",
+                "source_path",
+                "target_path",
+                "rel_path",
+            ] {
+                if let Some(p) = item.get(path_key).and_then(|v| v.as_str()) {
+                    if read_ctx.open_snapshot(p).is_some_and(|s| s.dirty) {
+                        hits_dirty_doc = true;
+                    }
+                }
+            }
+        }
+    }
+    delete_count == 0 || (explicit_delete_authorized && delete_count <= 3 && !hits_dirty_doc)
+}
+
+/// B4（AG-WAVE8-DISPATCH-AUTONOMOUS-TRUTH-01）：解析 `invoke_action` 返回的 `ActionInvokeResult` JSON；
+/// 若内层动作返回 `ok: false` 或 `outcomeKind` 为 `"denied"` / `"invalid_params"` / `"unavailable"`，
+/// 提取结构化 `IpcError` 以同步反映到外层 `ToolExecutionOutcome` 与 `tool.lifecycle (ok=false)`，
+/// 避免掩盖真实失败率统计（同时完整保留原 JSON 引导载荷返回给模型）。
+fn inspect_invoke_action_inner_failure(raw_json: &str) -> Option<IpcError> {
+    let parsed: serde_json::Value = serde_json::from_str(raw_json).ok()?;
+    let inner_ok = parsed.get("ok").and_then(serde_json::Value::as_bool);
+    let outcome_kind = parsed
+        .get("outcomeKind")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    let failed = inner_ok == Some(false)
+        || matches!(outcome_kind, "denied" | "invalid_params" | "unavailable");
+    if !failed {
+        return None;
+    }
+    if let Some(err_obj) = parsed.get("error").and_then(serde_json::Value::as_object) {
+        if let Some(code) = err_obj
+            .get("code")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let message = err_obj
+                .get("message")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(code);
+            let retriable = err_obj
+                .get("retriable")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(outcome_kind == "unavailable");
+            let reauth_required = err_obj
+                .get("reauth_required")
+                .or_else(|| err_obj.get("reauthRequired"))
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            return Some(IpcError::new(code, message, retriable, reauth_required));
+        }
+    }
+    let fallback_code = match outcome_kind {
+        "denied" => "ACTION_DENIED",
+        "invalid_params" => "ACTION_INVALID_PARAMS",
+        "unavailable" => "ACTION_UNAVAILABLE",
+        "diff_proposed" => "ACTION_REQUIRES_DIFF_EDIT",
+        "decision_parked" => "ACTION_DECISION_REQUIRED",
+        _ => "ACTION_EXECUTION_FAILED",
+    };
+    let action_id = parsed
+        .get("actionId")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("unknown");
+    Some(IpcError::new(
+        fallback_code,
+        &format!("invoke_action({action_id}) 返回失败（outcomeKind={outcome_kind}）"),
+        outcome_kind == "unavailable",
+        false,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ag::blocks::{AgentReadContext, OpenDocSnapshot};
+    use crate::ag::tool_registry::AgentPermissionLevel;
+    use serde_json::json;
+
+    // covers: BR-AG-STATE-002
+    #[test]
+    fn autonomous_create_document_auto_executes_with_operation_items_and_guards_dirty_delete() {
+        let dir = std::env::temp_dir().join(format!(
+            "binder_autonomous_plan_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dirty_snap = OpenDocSnapshot {
+            rel_path: "drafts/dirty.md".to_string(),
+            source: "active_editor".to_string(),
+            edit_format: "markdown".to_string(),
+            content_format: "markdown".to_string(),
+            content: "# Unsaved".to_string(),
+            dirty: true,
+            baseline: None,
+            session_version: 2,
+            content_hash: "h2".to_string(),
+            captured_at: 1_700_000_000_000,
+            block_snapshots: vec![],
+            table_snapshots: vec![],
+            image_snapshots: vec![],
+            page_setup: None,
+        };
+        let read_ctx = AgentReadContext::new(&dir, vec![dirty_snap]).unwrap();
+
+        // 1. 真实 workspace/routes.rs 序列化结构使用 operation_items：自主模式 create_document 必须免确认放行
+        let create_plan = json!({
+            "plan": {
+                "plan_id": "plan_create_1",
+                "operation_items": [
+                    {
+                        "item_id": "item_1",
+                        "seq": 1,
+                        "kind": "create_document",
+                        "source_rel_path": null,
+                        "target_rel_path": "reports/q4.docx",
+                        "resource_kind": "file",
+                        "recursive": false
+                    }
+                ]
+            }
+        });
+        assert!(
+            can_auto_execute_workspace_plan(
+                AgentPermissionLevel::Autonomous,
+                "plan_workspace_operation",
+                &create_plan,
+                false,
+                &read_ctx,
+            ),
+            "自主模式下 operation_items=[create_document] 必须免确认自动执行"
+        );
+        // 标准档仍需人工确认
+        assert!(!can_auto_execute_workspace_plan(
+            AgentPermissionLevel::Standard,
+            "plan_workspace_operation",
+            &create_plan,
+            false,
+            &read_ctx,
+        ));
+
+        // 2. 兼容历史 items 字段
+        let legacy_create = json!({
+            "plan": {
+                "plan_id": "plan_create_legacy",
+                "items": [{ "kind": "create_document", "target_path": "notes/a.md" }]
+            }
+        });
+        assert!(can_auto_execute_workspace_plan(
+            AgentPermissionLevel::Autonomous,
+            "plan_workspace_operation",
+            &legacy_create,
+            false,
+            &read_ctx,
+        ));
+
+        // 3. 删除操作未显式授权时必须停等确认；命中未保存脏文档（source_rel_path）即使显式授权也必须停等确认
+        let delete_clean = json!({
+            "plan": {
+                "plan_id": "plan_del_clean",
+                "operation_items": [{ "kind": "delete_resource", "source_rel_path": "old.md" }]
+            }
+        });
+        assert!(!can_auto_execute_workspace_plan(
+            AgentPermissionLevel::Autonomous,
+            "plan_workspace_operation",
+            &delete_clean,
+            false,
+            &read_ctx,
+        ));
+        assert!(can_auto_execute_workspace_plan(
+            AgentPermissionLevel::Autonomous,
+            "plan_workspace_operation",
+            &delete_clean,
+            true,
+            &read_ctx,
+        ));
+
+        let delete_dirty = json!({
+            "plan": {
+                "plan_id": "plan_del_dirty",
+                "operation_items": [{ "kind": "delete_resource", "source_rel_path": "drafts/dirty.md" }]
+            }
+        });
+        assert!(!can_auto_execute_workspace_plan(
+            AgentPermissionLevel::Autonomous,
+            "plan_workspace_operation",
+            &delete_dirty,
+            true,
+            &read_ctx,
+        ));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AG-OBS-002
+    #[test]
+    fn invoke_action_inner_failure_or_denied_maps_to_outer_failure() {
+        let denied_res = crate::action_engine::spec::ActionInvokeResult {
+            action_id: "doc.compare".to_string(),
+            ok: false,
+            outcome_kind: crate::action_engine::spec::ActionOutcomeKind::Denied,
+            payload: Some(json!({ "policyBranch": "denied" })),
+            error: Some(IpcError::new(
+                "ACTION_PATH_OUT_OF_WORKSPACE",
+                "路径越出工作区边界",
+                false,
+                false,
+            )),
+        };
+        let denied_json = serde_json::to_string(&denied_res).unwrap();
+        let err = inspect_invoke_action_inner_failure(&denied_json)
+            .expect("ok=false / outcomeKind=denied 必须映射到外层失败");
+        assert_eq!(err.code, "ACTION_PATH_OUT_OF_WORKSPACE");
+
+        let denied_no_error_obj = json!({
+            "actionId": "ui.modal.open",
+            "ok": true,
+            "outcomeKind": "denied"
+        })
+        .to_string();
+        let fallback_err = inspect_invoke_action_inner_failure(&denied_no_error_obj)
+            .expect("outcomeKind=denied 即使无 error 对象也必须判失败");
+        assert_eq!(fallback_err.code, "ACTION_DENIED");
+
+        let ok_json = json!({
+            "actionId": "doc.compare",
+            "ok": true,
+            "outcomeKind": "executed",
+            "payload": { "hunks": [] }
+        })
+        .to_string();
+        assert!(inspect_invoke_action_inner_failure(&ok_json).is_none());
+    }
 }

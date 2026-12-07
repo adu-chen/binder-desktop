@@ -413,8 +413,11 @@ impl ActionProvider for DocumentReadAndDiagnosticsProvider {
                     "path_a": params.get("pathA").or_else(|| params.get("path_a")),
                     "path_b": params.get("pathB").or_else(|| params.get("path_b")),
                 });
+                // B4（AG-WAVE8-DISPATCH-AUTONOMOUS-TRUTH-01）：doc.compare 为纯只读比对，
+                // 优先读取已就绪内存快照，对未打开的工作区文档允许回退只读磁盘快照（仍受工作区边界校验）。
+                let compare_ctx = handle.read_ctx().with_readonly_disk_fallback();
                 let text = crate::ag::doc_review_tools::exec_compare_docs(
-                    handle.read_ctx(),
+                    &compare_ctx,
                     &normalized,
                 )?;
                 Ok(serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text })))
@@ -3407,6 +3410,89 @@ mod tests {
         assert_eq!(readonly.code, "WS_XLSX_READONLY_ORIGINAL");
 
         let _ = crate::ed::xlsx_session::close_session(&ws_id, "batch2.xlsx");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AG-DATA-003, BR-AG-DATA-008
+    #[test]
+    fn doc_compare_allows_readonly_disk_snapshot_for_unopened_workspace_docs() {
+        let dir = std::env::temp_dir().join(format!(
+            "binder_doc_compare_unopened_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("v1.md"), "# 报告\n\n第一版正文\n").unwrap();
+        std::fs::write(dir.join("v2.md"), "# 报告\n\n第二版正文\n").unwrap();
+
+        let facts = crate::types::AgentContextFactsV2 {
+            version: "2.0".to_string(),
+            workspace_id: "ws-compare".to_string(),
+            session_id: "s-compare".to_string(),
+            turn_id: "t-compare".to_string(),
+            context_revision: 1,
+            active_target: None,
+            open_resources: vec![crate::types::AgentContextResourceV2 {
+                rel_path: "v1.md".to_string(),
+                availability: crate::types::AgentResourceAvailabilityV2::NotRequested,
+                reason_code: None,
+                snapshot: None,
+            }],
+            selections: vec![],
+            proposal_facts: vec![],
+            current_document: None,
+            pending_previews: vec![],
+            adjudication_feedback: vec![],
+        };
+        // 严格上下文门禁下：v1.md 处于未请求状态（会触发 AG_CONTEXT_NOT_REQUESTED），v2.md 未打开（会触发 UNVERIFIED）
+        let strict_ctx = crate::ag::blocks::AgentReadContext::with_resources(
+            &dir,
+            vec![],
+            &facts,
+            &[],
+            false,
+        )
+        .unwrap();
+        assert!(strict_ctx.snapshot("v1.md").is_err());
+        assert!(strict_ctx.snapshot("v2.md").is_err());
+
+        let hub = ActionRegistryHub::new_with_builtin_providers();
+        let db = std::sync::Arc::new(std::sync::Mutex::new(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        ));
+        let handle = crate::action_engine::handles::S0ReadHandle::new(
+            &strict_ctx,
+            "ws-compare",
+            &dir,
+            &db,
+            "t-compare",
+            "c-compare",
+            None,
+        );
+        let (registered, _) = hub.get_action("doc.compare").expect("doc.compare registered");
+        let crate::action_engine::handles::ActionHandler::S0Read(handler) = &registered.handler else {
+            panic!("doc.compare must be S0Read");
+        };
+        let out = handler(
+            &handle,
+            &serde_json::json!({ "pathA": "v1.md", "pathB": "v2.md" }),
+        )
+        .expect("doc.compare 应允许对未打开工作区文档读取只读磁盘快照");
+        assert!(out["hunks"].as_array().is_some_and(|h| !h.is_empty()));
+
+        // 工作区越界路径仍必须被严厉拒绝
+        let escape_err = handler(
+            &handle,
+            &serde_json::json!({ "pathA": "../outside.md", "pathB": "v2.md" }),
+        )
+        .unwrap_err();
+        assert!(
+            escape_err.code.contains("PATH") || escape_err.code.contains("OUT_OF_BOUNDS"),
+            "越界路径必须被工作区边界拒绝: {escape_err:?}"
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

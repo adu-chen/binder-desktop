@@ -1,0 +1,33 @@
+{
+  "id": "AG-WAVE8-DISPATCH-AUTONOMOUS-TRUTH-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T12:16:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类下发派单 AG-WAVE8-DISPATCH-AUTONOMOUS-TRUTH-01，并授权治理后按模块提交。",
+  "issue_trace": ".governance/issues/AG-WAVE8-DISPATCH-AUTONOMOUS-TRUTH-01.md",
+  "scope_reason": "修复自主模式 create_document 因字段名 operation_items 不匹配停等确认、修复 read_workbook_session_overview/range 并行只读批误走 HostedToolStub、修复 doc.compare 拒止未打开文档与 invoke_action 掩盖内层失败、强化 CheckBudgetExhausted 残留 error 诚实汇报硬约束。",
+  "allowed_files": [
+    ".governance/issues/AG-WAVE8-DISPATCH-AUTONOMOUS-TRUTH-01.md",
+    ".governance/scopes/archive/AG-WAVE8-DISPATCH-AUTONOMOUS-TRUTH-01.json",
+    "src-tauri/src/ag/turn_tool_dispatch.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/tool_platform.rs",
+    "src-tauri/src/ag/blocks.rs",
+    "src-tauri/src/ag/action_providers/mod.rs",
+    "src-tauri/src/ag/turn_loop_batch.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "G5 真实桌面应用端到端验证（自主模式 create_document 免确认、并行批调用 read_workbook_session_overview/range、doc.compare 对比未打开文档、invoke_action 失败时 trace.jsonl 记录 tool.lifecycle ok=false、CheckBudgetExhausted 终态如实汇报残留 horizontal_overflow/vertical_clip）待重启桌面端实测。"
+  ]
+}
