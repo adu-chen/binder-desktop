@@ -288,6 +288,7 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                                 Ok((Some(decision), result))
                             } else {
                                 let mut parameters = parameters;
+                                ag::tool_registry::normalize_tool_call_params(&name, &mut parameters);
                                 if let Some(object) = parameters.as_object_mut() {
                                     object.insert("taskRunId".into(), serde_json::Value::String(task));
                                     object.insert("sourceTurnId".into(), serde_json::Value::String(source_turn.clone()));

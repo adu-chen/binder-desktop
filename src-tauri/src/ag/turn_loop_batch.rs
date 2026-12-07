@@ -377,32 +377,11 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     Some(Err(err))
                 } else {
                     let res = if c.name == "docx_op_catalog" {
-                        let query_key = ag::docx_ude_tools::canonical_docx_catalog_query_key(params);
-                        if !self.st.queried_docx_catalog_keys.insert(query_key) {
-                            Ok(serde_json::json!({
-                                "deduplicated": true,
-                                "note": "本回合已查询过相同的 docx_op_catalog 域/关键词，请直接参考前文回执中的算子规格执行 docx_edit，不要重复盲查消耗上下文。"
-                            })
-                            .to_string())
-                        } else {
-                            self.st.docx_catalog_call_count += 1;
-                            match ag::docx_ude_tools::exec_docx_op_catalog(params) {
-                                Ok(raw) if self.st.docx_catalog_call_count >= 3 => {
-                                    if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(&raw) {
-                                        if let Some(obj) = parsed.as_object_mut() {
-                                            obj.insert(
-                                                "catalogBudgetHint".to_string(),
-                                                serde_json::json!("本回合已累计查询 3 次 docx_op_catalog，请基于已获取规格直接执行 docx_edit，避免继续查询目录。"),
-                                            );
-                                        }
-                                        Ok(parsed.to_string())
-                                    } else {
-                                        Ok(raw)
-                                    }
-                                }
-                                other => other,
-                            }
-                        }
+                        exec_docx_op_catalog_with_dedup(
+                            params,
+                            &mut self.st.queried_docx_catalog_keys,
+                            &mut self.st.docx_catalog_call_count,
+                        )
                     } else {
                         ag::docx_ude_tools::exec_docx_inspect(
                             &self.ctx.app,
@@ -477,45 +456,10 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                         )
                         .await;
                         match raw {
-                            Ok(json_str) => {
-                                let _ = ag::visual_self_check::transition(
-                                    &mut self.st.visual_self_check,
-                                    ag::visual_self_check::VisualSelfCheckEvent::UiBridgeLayoutAuditResponded,
-                                );
-                                let has_issues = serde_json::from_str::<serde_json::Value>(&json_str)
-                                    .ok()
-                                    .and_then(|v| v.get("totalIssues").and_then(|n| n.as_u64()))
-                                    .unwrap_or(0)
-                                    > 0;
-                                if has_issues {
-                                    let next_state = ag::visual_self_check::transition(
-                                        &mut self.st.visual_self_check,
-                                        ag::visual_self_check::VisualSelfCheckEvent::LayoutIssuesFound,
-                                    );
-                                    if matches!(
-                                        next_state,
-                                        Ok(ag::visual_self_check::VisualSelfCheckState::CheckBudgetExhausted)
-                                    ) {
-                                        if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(&json_str) {
-                                            parsed["self_check_budget_exhausted"] = serde_json::json!(true);
-                                            parsed["self_check_note"] = serde_json::json!(
-                                                "已达到单回合排版自检修正轮次硬上限（2 轮），请停止继续微调并将当前结果交由用户裁决。"
-                                            );
-                                            Ok(parsed.to_string())
-                                        } else {
-                                            Ok(json_str)
-                                        }
-                                    } else {
-                                        Ok(json_str)
-                                    }
-                                } else {
-                                    let _ = ag::visual_self_check::transition(
-                                        &mut self.st.visual_self_check,
-                                        ag::visual_self_check::VisualSelfCheckEvent::LayoutClean,
-                                    );
-                                    Ok(json_str)
-                                }
-                            }
+                            Ok(json_str) => Ok(apply_layout_audit_self_check_verdict(
+                                &mut self.st.visual_self_check,
+                                json_str,
+                            )),
                             Err(err) => {
                                 let ev = if err.code == "UI_BRIDGE_TIMEOUT" {
                                     ag::visual_self_check::VisualSelfCheckEvent::UiBridgeTimeout
@@ -957,6 +901,57 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                 &self.ctx.session_id,
                                 &anchors,
                             );
+                        }
+                    }
+                }
+            }
+        }
+        // 方案 A：Autonomous 自主模式直接完成 plan_workspace_operation(create_document) 时，
+        // 同步将新建文件路径纳入当回合 ExplicitEditTargetSet，确保下轮即可直接调用 docx_edit。
+        if success && c.name == "plan_workspace_operation" {
+            if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&result) {
+                if parsed.get("status").and_then(serde_json::Value::as_str)
+                    == Some("executed_autonomous")
+                {
+                    if let Some(ops) = params.get("operations").and_then(serde_json::Value::as_array)
+                    {
+                        let mut authorized = Vec::new();
+                        for op in ops {
+                            if op.get("kind").and_then(serde_json::Value::as_str)
+                                == Some("create_document")
+                                && op.get("resourceKind").and_then(serde_json::Value::as_str)
+                                    == Some("file")
+                            {
+                                if let Some(raw_rel) =
+                                    op.get("targetPath").and_then(serde_json::Value::as_str)
+                                {
+                                    if let Ok(target) = ag::target_set::normalize_existing_target(
+                                        self.st.read_ctx.root(),
+                                        raw_rel,
+                                    ) {
+                                        self.ctx.explicit_edit_target_set.insert_authorized(
+                                            target.clone(),
+                                            ag::target_set::SOURCE_CREATE_DOCUMENT_BUNDLE,
+                                            Some(c.id.clone()),
+                                        );
+                                        authorized.push(target);
+                                    }
+                                }
+                            }
+                        }
+                        if !authorized.is_empty() {
+                            if let Some(task_run_id) = self.st.task_run_id.as_deref() {
+                                if let Ok(conn) = self.ctx.state.db.lock() {
+                                    let _ = ag::target_set::append_task_run_targets_with_trace(
+                                        &conn,
+                                        task_run_id,
+                                        &authorized,
+                                        ag::target_set::SOURCE_CREATE_DOCUMENT_BUNDLE,
+                                        parsed.get("plan_id").and_then(serde_json::Value::as_str),
+                                        Some(&self.ctx.turn_id),
+                                    );
+                                }
+                            }
                         }
                     }
                 }
@@ -1877,6 +1872,161 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
     }
 }
 
+/// Wave 4 A1 · 单回合 `docx_op_catalog` 去重与 3 次预算提示统一执行入口。
+pub(super) fn exec_docx_op_catalog_with_dedup(
+    params: &serde_json::Value,
+    queried_keys: &mut BTreeSet<String>,
+    call_count: &mut usize,
+) -> Result<String, IpcError> {
+    let query_key = ag::docx_ude_tools::canonical_docx_catalog_query_key(params);
+    if !queried_keys.insert(query_key) {
+        return Ok(serde_json::json!({
+            "deduplicated": true,
+            "note": "本回合已查询过相同的 docx_op_catalog 域/关键词，请直接参考前文回执中的算子规格执行 docx_edit，不要重复盲查消耗上下文。"
+        })
+        .to_string());
+    }
+    *call_count += 1;
+    match ag::docx_ude_tools::exec_docx_op_catalog(params) {
+        Ok(raw) if *call_count >= 3 => {
+            if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(obj) = parsed.as_object_mut() {
+                    obj.insert(
+                        "catalogBudgetHint".to_string(),
+                        serde_json::json!("本回合已累计查询 3 次 docx_op_catalog，请基于已获取规格直接执行 docx_edit，避免继续查询目录。"),
+                    );
+                }
+                Ok(parsed.to_string())
+            } else {
+                Ok(raw)
+            }
+        }
+        other => other,
+    }
+}
+
+/// Wave 4 A1 · L2 压缩生效后清空本回合 `docx_op_catalog` 已查询去重集合并复位查询计数，
+/// 避免早期算子规格被折叠出上下文后再次查询被 `deduplicated: true` 死锁。
+pub(super) fn reset_docx_catalog_dedup_cache(
+    queried_keys: &mut BTreeSet<String>,
+    call_count: &mut usize,
+) -> usize {
+    let cleared = queried_keys.len();
+    queried_keys.clear();
+    *call_count = 0;
+    cleared
+}
+
+/// Wave 4 A3 · `ui_audit_layout` 回执严重级统计（契约二：`SM-AG-05` 仅对 `error` 强制返工）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct LayoutAuditSeverityCounts {
+    pub(super) error_count: usize,
+    pub(super) warning_count: usize,
+}
+
+pub(super) fn count_layout_audit_severities(parsed: &serde_json::Value) -> LayoutAuditSeverityCounts {
+    if let Some(issues) = parsed.get("issues").and_then(|v| v.as_array()) {
+        let mut error_count = 0usize;
+        let mut warning_count = 0usize;
+        for issue in issues {
+            match issue
+                .get("severity")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_ascii_lowercase())
+                .as_deref()
+            {
+                Some("error") => error_count += 1,
+                Some("warning") => warning_count += 1,
+                _ => {}
+            }
+        }
+        return LayoutAuditSeverityCounts {
+            error_count,
+            warning_count,
+        };
+    }
+    let fallback_errors = parsed
+        .get("errorCount")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as usize;
+    LayoutAuditSeverityCounts {
+        error_count: fallback_errors,
+        warning_count: 0,
+    }
+}
+
+/// Wave 4 A3（BR-AG-STATE-006）：解析 `ui_audit_layout` 回执的 `issues[]` 驱动 `SM-AG-05` 裁决：
+/// - 存在 `severity == "error"` 时触发 `LayoutIssuesFound` → `RefiningProposal`（达上限则 `CheckBudgetExhausted`）；
+/// - 0 error 且仅有非阻断 `warning`（或 0 issue）时走 `LayoutClean` → `CheckPassed`，并保留原 `issues[]` 与摘要供模型参考。
+pub(super) fn apply_layout_audit_self_check_verdict(
+    ctx: &mut ag::visual_self_check::VisualSelfCheckContext,
+    json_str: String,
+) -> String {
+    let _ = ag::visual_self_check::transition(
+        ctx,
+        ag::visual_self_check::VisualSelfCheckEvent::UiBridgeLayoutAuditResponded,
+    );
+    let parsed_opt = serde_json::from_str::<serde_json::Value>(&json_str).ok();
+    let counts = parsed_opt
+        .as_ref()
+        .map(count_layout_audit_severities)
+        .unwrap_or(LayoutAuditSeverityCounts {
+            error_count: 0,
+            warning_count: 0,
+        });
+    if counts.error_count > 0 {
+        let next_state = ag::visual_self_check::transition(
+            ctx,
+            ag::visual_self_check::VisualSelfCheckEvent::LayoutIssuesFound,
+        );
+        if matches!(
+            next_state,
+            Ok(ag::visual_self_check::VisualSelfCheckState::CheckBudgetExhausted)
+        ) {
+            if let Some(mut parsed) = parsed_opt {
+                parsed["self_check_budget_exhausted"] = serde_json::json!(true);
+                parsed["self_check_note"] = serde_json::json!(
+                    "已达到单回合排版自检修正轮次硬上限（2 轮），请停止继续微调并将当前结果交由用户裁决。"
+                );
+                return parsed.to_string();
+            }
+        }
+        return json_str;
+    }
+
+    let _ = ag::visual_self_check::transition(
+        ctx,
+        ag::visual_self_check::VisualSelfCheckEvent::LayoutClean,
+    );
+    if counts.warning_count > 0 {
+        if let Some(mut parsed) = parsed_opt {
+            if let Some(obj) = parsed.as_object_mut() {
+                obj.insert(
+                    "self_check_status".to_string(),
+                    serde_json::json!("passed_with_warnings"),
+                );
+                obj.insert(
+                    "self_check_error_count".to_string(),
+                    serde_json::json!(0),
+                );
+                obj.insert(
+                    "self_check_warning_count".to_string(),
+                    serde_json::json!(counts.warning_count),
+                );
+                obj.insert(
+                    "self_check_note".to_string(),
+                    serde_json::json!(format!(
+                        "版式体检无阻断级 error（含 {} 条非阻断 warning，已保留供参考），SM-AG-05 已放行 CheckPassed，无需为纯 warning 强行返工。",
+                        counts.warning_count
+                    )),
+                );
+            }
+            return parsed.to_string();
+        }
+    }
+    json_str
+}
+
 /// 当 `invoke_action` 在当前回合成功新建可编辑工作簿/演示文稿/草稿时，提取规范化后的工作区相对路径，
 /// 以便将该产物纳入当回合 `ExplicitEditTargetSet`，避免自建文件后立刻编辑却触发 `AG_EDIT_TARGET_UNAUTHORIZED`。
 fn extract_created_editable_rel_path(
@@ -1937,5 +2087,143 @@ mod created_target_auth_tests {
         .to_string();
         assert_eq!(extract_created_editable_rel_path(&dir, &denied), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AG-DATA-002
+    #[test]
+    fn docx_op_catalog_dedup_resets_after_l2_compaction() {
+        let mut queried = super::BTreeSet::new();
+        let mut count = 0usize;
+
+        let table_params = serde_json::json!({ "domains": ["table"] });
+        let first_raw =
+            super::exec_docx_op_catalog_with_dedup(&table_params, &mut queried, &mut count)
+                .expect("first catalog query succeeds");
+        let first: serde_json::Value = serde_json::from_str(&first_raw).unwrap();
+        assert!(first.get("deduplicated").is_none());
+        assert_eq!(count, 1);
+
+        // 压缩前同域重复查询必须被去重收敛
+        let dup_raw =
+            super::exec_docx_op_catalog_with_dedup(&table_params, &mut queried, &mut count)
+                .expect("duplicate query returns deduplicated receipt");
+        let dup: serde_json::Value = serde_json::from_str(&dup_raw).unwrap();
+        assert_eq!(dup["deduplicated"], serde_json::json!(true));
+        assert_eq!(count, 1);
+
+        // 再查两个不同域，第 3 次命中单回合 3 次预算提示
+        let _ = super::exec_docx_op_catalog_with_dedup(
+            &serde_json::json!({ "domains": ["object"] }),
+            &mut queried,
+            &mut count,
+        )
+        .unwrap();
+        let third_raw = super::exec_docx_op_catalog_with_dedup(
+            &serde_json::json!({ "domains": ["headerFooter"] }),
+            &mut queried,
+            &mut count,
+        )
+        .unwrap();
+        let third: serde_json::Value = serde_json::from_str(&third_raw).unwrap();
+        assert!(third.get("catalogBudgetHint").is_some());
+        assert_eq!(count, 3);
+        assert_eq!(queried.len(), 3);
+
+        // 模拟 L2 压缩生效后重置去重缓存与查询计数
+        let cleared = super::reset_docx_catalog_dedup_cache(&mut queried, &mut count);
+        assert_eq!(cleared, 3);
+        assert!(queried.is_empty());
+        assert_eq!(count, 0);
+
+        // 压缩后再次查询早期已被压掉的 table 域，必须返回真实目录规格而非 deduplicated: true 死锁
+        let after_raw =
+            super::exec_docx_op_catalog_with_dedup(&table_params, &mut queried, &mut count)
+                .expect("re-query after L2 compaction succeeds");
+        let after: serde_json::Value = serde_json::from_str(&after_raw).unwrap();
+        assert!(
+            after.get("deduplicated").is_none(),
+            "L2 压缩重置后不得返回 deduplicated: true"
+        );
+        assert!(
+            after.get("catalogBudgetHint").is_none(),
+            "重置计数后首次查询不应触发 3 次预算提示"
+        );
+        assert_eq!(count, 1);
+    }
+
+    // covers: BR-AG-STATE-006
+    #[test]
+    fn sm_ag_05_passes_warning_only_audit_and_only_refines_on_error() {
+        use super::ag::visual_self_check::{
+            transition, VisualSelfCheckContext, VisualSelfCheckEvent, VisualSelfCheckState,
+        };
+
+        // 场景 1：0 error + 2 条非阻断 warning → 走 LayoutClean → CheckPassed，且保留原 warning 供模型参考
+        let mut warn_ctx = VisualSelfCheckContext::new(false);
+        warn_ctx.needs_recheck_after_edit = true;
+        transition(&mut warn_ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap();
+        let warn_payload = serde_json::json!({
+            "targetPath": "reports/q3.docx",
+            "pageCount": 4,
+            "totalIssues": 2,
+            "issuesTruncated": false,
+            "issues": [
+                { "kind": "cramped_line_height", "pageIndex": 1, "elementId": "b_1", "severity": "warning", "metrics": { "ratio": 1.18 } },
+                { "kind": "font_fallback", "pageIndex": 2, "elementId": "b_2", "severity": "warning", "metrics": { "font": "SimSun" } }
+            ]
+        })
+        .to_string();
+        let warn_out_raw = super::apply_layout_audit_self_check_verdict(&mut warn_ctx, warn_payload);
+        assert_eq!(warn_ctx.state, VisualSelfCheckState::CheckPassed);
+        assert_eq!(warn_ctx.self_check_round, 0, "纯 warning 不得消耗返工轮次");
+        assert!(!warn_ctx.needs_recheck_after_edit);
+        let warn_out: serde_json::Value = serde_json::from_str(&warn_out_raw).unwrap();
+        assert_eq!(warn_out["self_check_status"], "passed_with_warnings");
+        assert_eq!(warn_out["self_check_error_count"], 0);
+        assert_eq!(warn_out["self_check_warning_count"], 2);
+        assert_eq!(warn_out["issues"].as_array().map(|a| a.len()), Some(2));
+
+        // 场景 2：含 1 条 error（混合 warning）→ 必须触发 LayoutIssuesFound → RefiningProposal
+        let mut err_ctx = VisualSelfCheckContext::new(false);
+        transition(&mut err_ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap();
+        let err_payload = serde_json::json!({
+            "targetPath": "reports/q3.docx",
+            "pageCount": 4,
+            "totalIssues": 2,
+            "issuesTruncated": false,
+            "issues": [
+                { "kind": "font_fallback", "pageIndex": 1, "elementId": "b_1", "severity": "warning", "metrics": {} },
+                { "kind": "horizontal_overflow", "pageIndex": 2, "elementId": "b_tbl_1", "severity": "error", "metrics": { "overflowPx": 48 } }
+            ]
+        })
+        .to_string();
+        let _ = super::apply_layout_audit_self_check_verdict(&mut err_ctx, err_payload.clone());
+        assert_eq!(err_ctx.state, VisualSelfCheckState::RefiningProposal);
+        assert_eq!(err_ctx.self_check_round, 1);
+
+        // 场景 3：连续 error 达到 2 轮上限后进入 CheckBudgetExhausted 并附带硬上限提示
+        transition(&mut err_ctx, VisualSelfCheckEvent::ProposalRefined).unwrap();
+        transition(&mut err_ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap();
+        let _ = super::apply_layout_audit_self_check_verdict(&mut err_ctx, err_payload.clone());
+        assert_eq!(err_ctx.state, VisualSelfCheckState::RefiningProposal);
+        assert_eq!(err_ctx.self_check_round, 2);
+
+        transition(&mut err_ctx, VisualSelfCheckEvent::ProposalRefined).unwrap();
+        transition(&mut err_ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap();
+        let exhausted_raw = super::apply_layout_audit_self_check_verdict(&mut err_ctx, err_payload);
+        assert_eq!(err_ctx.state, VisualSelfCheckState::CheckBudgetExhausted);
+        let exhausted: serde_json::Value = serde_json::from_str(&exhausted_raw).unwrap();
+        assert_eq!(exhausted["self_check_budget_exhausted"], true);
+
+        // 场景 4：0 issue → CheckPassed 且不附加 warning 字段
+        let mut clean_ctx = VisualSelfCheckContext::new(false);
+        transition(&mut clean_ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap();
+        let clean_raw = super::apply_layout_audit_self_check_verdict(
+            &mut clean_ctx,
+            serde_json::json!({ "totalIssues": 0, "issues": [] }).to_string(),
+        );
+        assert_eq!(clean_ctx.state, VisualSelfCheckState::CheckPassed);
+        let clean_val: serde_json::Value = serde_json::from_str(&clean_raw).unwrap();
+        assert!(clean_val.get("self_check_status").is_none());
     }
 }

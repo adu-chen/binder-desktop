@@ -580,4 +580,136 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    // covers: BR-AG-DATA-019
+    #[test]
+    fn cold_start_vision_support_is_stable_across_sessions_via_gateway_snapshot_and_descriptor_seed()
+    {
+        use crate::ent::gateway::{
+            cached_model_descriptor, ensure_model_catalog_for, seed_model_descriptor_if_absent,
+            with_isolated_model_catalog_cache, with_isolated_model_catalog_cache_sync,
+            with_test_gateway, PresetModel,
+        };
+        use crate::types::ModalitySupportState;
+        use std::io::{Read, Write};
+
+        let snapshot_dir =
+            std::env::temp_dir().join(format!("ag-vision-cold-start-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&snapshot_dir).unwrap();
+
+        // 启动本地 Mock `/models` 服务，返回与 model_catalog.mjs 同源的 deepseek-v4-pro 能力位
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let gw_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = conn.read(&mut buf);
+            let body = serde_json::json!({
+                "models": [
+                    {
+                        "provider": "deepseek",
+                        "model": "deepseek-v4-pro",
+                        "label": "DeepSeek Pro",
+                        "source": "preset",
+                        "capabilities": {
+                            "vision": false,
+                            "visionSupport": "unsupported"
+                        }
+                    }
+                ]
+            })
+            .to_string();
+            write!(
+                conn,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+
+        // 会话 1（冷启动首次，网关可达）：经 ensure_model_catalog_for 拉取 /models 并持久化 L3 快照
+        tauri::async_runtime::block_on(with_isolated_model_catalog_cache(with_test_gateway(
+            gw_url,
+            async {
+                assert!(cached_model_descriptor("deepseek", "deepseek-v4-pro").is_none());
+                let warmed = ensure_model_catalog_for(
+                    "deepseek",
+                    "deepseek-v4-pro",
+                    Some(snapshot_dir.as_path()),
+                )
+                .await;
+                assert!(warmed, "冷启动首轮应通过网关 /models 完成 L3 目录预热");
+                assert_eq!(
+                    resolve_vision_support("deepseek", "deepseek-v4-pro"),
+                    ModalitySupportState::Unsupported
+                );
+                assert!(!supports_vision("deepseek", "deepseek-v4-pro"));
+            },
+        )));
+        server.join().unwrap();
+
+        // 会话 2（全新进程冷缓存 + 不可达网关）：经持久化 L3 快照回灌，判定结果与会话 1 严格一致
+        tauri::async_runtime::block_on(with_isolated_model_catalog_cache(with_test_gateway(
+            "http://127.0.0.1:1".to_string(),
+            async {
+                assert!(cached_model_descriptor("deepseek", "deepseek-v4-pro").is_none());
+                let warmed = ensure_model_catalog_for(
+                    "deepseek",
+                    "deepseek-v4-pro",
+                    Some(snapshot_dir.as_path()),
+                )
+                .await;
+                assert!(warmed, "跨会话冷启动应命中本地持久化 L3 目录快照");
+                assert_eq!(
+                    resolve_vision_support("deepseek", "deepseek-v4-pro"),
+                    ModalitySupportState::Unsupported
+                );
+                assert!(!supports_vision("deepseek", "deepseek-v4-pro"));
+            },
+        )));
+
+        // 会话 3（冷缓存且无快照/无网关时）：前端已同步 modelDescriptor 兜底写入，且不覆盖已有网关真值
+        with_isolated_model_catalog_cache_sync(|| {
+            assert!(cached_model_descriptor("deepseek", "deepseek-v4-pro").is_none());
+            let seeded = seed_model_descriptor_if_absent(PresetModel {
+                provider: "deepseek".to_string(),
+                model: "deepseek-v4-pro".to_string(),
+                label: "DeepSeek Pro".to_string(),
+                source: "preset".to_string(),
+                driver: None,
+                limits: None,
+                capabilities: Some(serde_json::json!({
+                    "vision": false,
+                    "visionSupport": "unsupported"
+                })),
+            });
+            assert!(seeded);
+            assert_eq!(
+                resolve_vision_support("deepseek", "deepseek-v4-pro"),
+                ModalitySupportState::Unsupported
+            );
+            assert!(!supports_vision("deepseek", "deepseek-v4-pro"));
+
+            // 已命中缓存后，重复兜底写入不得覆写已有描述符
+            let overwritten = seed_model_descriptor_if_absent(PresetModel {
+                provider: "deepseek".to_string(),
+                model: "deepseek-v4-pro".to_string(),
+                label: "DeepSeek Pro".to_string(),
+                source: "preset".to_string(),
+                driver: None,
+                limits: None,
+                capabilities: Some(serde_json::json!({
+                    "vision": true,
+                    "visionSupport": "supported"
+                })),
+            });
+            assert!(!overwritten);
+            assert_eq!(
+                resolve_vision_support("deepseek", "deepseek-v4-pro"),
+                ModalitySupportState::Unsupported
+            );
+        });
+
+        let _ = std::fs::remove_dir_all(&snapshot_dir);
+    }
 }

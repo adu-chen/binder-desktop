@@ -473,6 +473,42 @@ fn rotate_file_if_needed(
     *writer = open_append_file(path).ok();
 }
 
+/// 判断当前进程是否属于测试运行器或显式禁止更新 `latest` 软链。
+/// 注意：Cargo 集成测试（`src-tauri/tests/*.rs`）链接 `binder_lib` 时库内 `cfg!(test)` 为 `false`，
+/// 必须额外识别测试可执行文件路径（`target/<profile>/deps/...`）与 Cargo 测试环境变量，防止 `cargo test` 污染桌面端 `latest` 软链。
+fn should_skip_latest_symlink(eval_run_id: Option<&str>) -> bool {
+    if cfg!(test) || eval_run_id.is_some() {
+        return true;
+    }
+    if std::env::var_os("CARGO_TARGET_TMPDIR").is_some()
+        || std::env::var_os("RUST_TEST_THREADS").is_some()
+    {
+        return true;
+    }
+    if matches!(
+        std::env::var("BINDER_DEV_LOG_NO_LATEST")
+            .ok()
+            .as_deref()
+            .map(str::trim),
+        Some("1" | "true" | "yes" | "on")
+    ) {
+        return true;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if is_cargo_test_exe_path(&exe) {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_cargo_test_exe_path(path: &Path) -> bool {
+    let normalized = path.to_string_lossy().replace('\\', "/");
+    normalized.contains("/target/debug/deps/")
+        || normalized.contains("/target/release/deps/")
+        || normalized.contains("/target/llvm-cov-target/")
+}
+
 #[cfg(unix)]
 fn update_latest_symlink(base_dir: &Path, run_dir: &Path) {
     let latest = base_dir.join("latest");
@@ -501,7 +537,7 @@ impl DevLogSink {
             _ => base_dir.join(format!("{}-{}", std::process::id(), now_ms())),
         };
         let _ = fs::create_dir_all(&run_dir);
-        if !cfg!(test) && eval_run_id.is_none() {
+        if !should_skip_latest_symlink(eval_run_id.as_deref()) {
             update_latest_symlink(base_dir, &run_dir);
         }
         let trace_path = run_dir.join("trace.jsonl");
@@ -1191,5 +1227,20 @@ mod tests {
             .expect("backfilled entry should carry active trace_id");
         assert_eq!(hit.session_id.as_deref(), Some(unique_sid.as_str()));
         assert_eq!(hit.round_index, Some(7));
+    }
+
+    // covers: BR-AG-OBS-003
+    #[test]
+    fn cargo_test_binaries_never_overwrite_latest_symlink() {
+        assert!(is_cargo_test_exe_path(Path::new(
+            "/Users/dev/binder/src-tauri/target/debug/deps/sm_broadcast-15ccc49f"
+        )));
+        assert!(is_cargo_test_exe_path(Path::new(
+            "/Users/dev/binder/src-tauri/target/release/deps/core_chain-deadbeef"
+        )));
+        assert!(!is_cargo_test_exe_path(Path::new(
+            "/Applications/Binder.app/Contents/MacOS/Binder"
+        )));
+        assert!(should_skip_latest_symlink(None));
     }
 }

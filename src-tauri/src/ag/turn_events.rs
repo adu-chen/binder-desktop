@@ -35,7 +35,7 @@ fn audit_metadata(payload: &Value) -> Value {
     audit_metadata_level(payload, true)
 }
 
-fn audit_metadata_level(payload: &Value, include_containers: bool) -> Value {
+pub(crate) fn audit_metadata_level(payload: &Value, include_containers: bool) -> Value {
     let mut metadata = serde_json::Map::new();
     for key in [
         "intentType",
@@ -209,6 +209,7 @@ fn audit_metadata_level(payload: &Value, include_containers: bool) -> Value {
         "pinnedSkillCount",
         "postCompactionAnchorHit",
         "summaryChars",
+        "docxCatalogDedupResetCount",
         "consecutiveFailures",
         "backoffUntilRound",
         "circuitOpen",

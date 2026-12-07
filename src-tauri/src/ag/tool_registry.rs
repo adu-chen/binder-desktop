@@ -610,6 +610,56 @@ fn validate_slide_ops_payload(target: &str, params: &serde_json::Value) -> Resul
     Ok(())
 }
 
+fn find_hoistable_nested_initial_content_index(params: &serde_json::Value) -> Option<usize> {
+    let obj = params.as_object()?;
+    if obj.get("initialContent").is_some() || obj.get("createEmpty").is_some() {
+        return None;
+    }
+    let ops = obj.get("operations").and_then(|v| v.as_array())?;
+    let mut create_idx: Option<usize> = None;
+    for (idx, item) in ops.iter().enumerate() {
+        if item.get("kind").and_then(|v| v.as_str()) == Some("create_document") {
+            if create_idx.is_some() {
+                return None;
+            }
+            create_idx = Some(idx);
+        }
+    }
+    let idx = create_idx?;
+    let has_non_blank_nested = ops[idx]
+        .as_object()
+        .and_then(|op| op.get("initialContent"))
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| !s.trim().is_empty());
+    has_non_blank_nested.then_some(idx)
+}
+
+/// P1/A1 · 工具调用前参数归一化：当单个 `plan_workspace_operation(create_document)` 未传顶层
+/// `initialContent` 且未设 `createEmpty`，但 `operations[i].initialContent` 为非空字符串时，
+/// 自动提升至顶层并移除嵌套字段，避免硬拒 `AG_TOOL_ARG` 白耗一整轮重试。
+pub(crate) fn normalize_tool_call_params(name: &str, params: &mut serde_json::Value) -> bool {
+    if name != "plan_workspace_operation" {
+        return false;
+    }
+    let Some(idx) = find_hoistable_nested_initial_content_index(params) else {
+        return false;
+    };
+    let hoisted = params
+        .get_mut("operations")
+        .and_then(|v| v.as_array_mut())
+        .and_then(|ops| ops.get_mut(idx))
+        .and_then(|op| op.as_object_mut())
+        .and_then(|op_obj| op_obj.remove("initialContent"));
+    let Some(content) = hoisted else {
+        return false;
+    };
+    if let Some(obj) = params.as_object_mut() {
+        obj.insert("initialContent".to_string(), content);
+        return true;
+    }
+    false
+}
+
 pub fn validate_requested_tool_for_grant(
     name: &str,
     params: &serde_json::Value,
@@ -657,6 +707,17 @@ pub fn validate_requested_tool_for_grant(
     if !parameter_depth_is_bounded(params, 0) {
         return ToolDecision::Reject("工具参数结构超过 32 层上限，本次未执行".into());
     }
+    let normalized_params: std::borrow::Cow<'_, serde_json::Value> =
+        if name == "plan_workspace_operation"
+            && find_hoistable_nested_initial_content_index(params).is_some()
+        {
+            let mut cloned = params.clone();
+            normalize_tool_call_params(name, &mut cloned);
+            std::borrow::Cow::Owned(cloned)
+        } else {
+            std::borrow::Cow::Borrowed(params)
+        };
+    let params = normalized_params.as_ref();
     // This is the same pre-confirmation contract exposed by the manifest below.
     // Report a correctable parameter issue only after identity and authorization checks.
     if name == "plan_workspace_operation" {
@@ -677,6 +738,9 @@ pub fn validate_requested_tool_for_grant(
                 };
             }
             if let Some(create_empty) = params.get("createEmpty") {
+                let nested_initial_content = operations
+                    .iter()
+                    .any(|item| item.get("initialContent").is_some());
                 if create_empty != true
                     || operations.len() != 1
                     || creates != 1
@@ -687,13 +751,14 @@ pub fn validate_requested_tool_for_grant(
                     || !operations[0]
                         .get("targetPath")
                         .and_then(|value| value.as_str())
-                        .is_some_and(|path| path.ends_with(".txt"))
+                        .is_some_and(crate::workspace::routes::is_supported_empty_doc_path)
                     || params.get("initialContent").is_some()
+                    || nested_initial_content
                 {
                     return ToolDecision::InvalidArguments {
                         field: "createEmpty",
-                        constraint: "single_zero_byte_txt_create",
-                        message: "createEmpty=true 仅用于单独新建零字节 .txt 文件；operations 必须只有一个 create_document/file，且不得同时传 initialContent。本批未执行。".into(),
+                        constraint: "single_empty_doc_create",
+                        message: "createEmpty=true 仅用于单独新建空白文档（.txt/.md/.html/.htm/.docx）；operations 必须只有一个 create_document/file，且不得同时传 initialContent。本批未执行。".into(),
                     };
                 }
             } else if creates == 1
@@ -706,9 +771,9 @@ pub fn validate_requested_tool_for_grant(
                     .iter()
                     .any(|item| item.get("initialContent").is_some());
                 let message = if nested_initial_content {
-                    "create_document必须将非空initialContent放在arguments顶层（与operations同级），不能嵌套在operations数组元素内。修正参数层级后用新调用ID提交原计划，不增加任务范围。"
+                    "create_document必须提供非空字符串initialContent（推荐放在arguments顶层与operations同级），不能传空串、空白或非字符串。修正参数后用新调用ID提交原计划，不增加任务范围。"
                 } else {
-                    "create_document必须在arguments顶层（与operations同级）提供确认前冻结的非空initialContent。空HTML文档使用<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body></body></html>，不能传空字符串或空白，也不能嵌套在operations数组元素内；修正参数后用新调用ID提交原计划，不增加任务范围。"
+                    "create_document须在arguments顶层提供非空initialContent，或对空白文档/复杂排版.docx设置createEmpty=true（省略initialContent）；不能传空字符串或空白。修正参数后用新调用ID提交原计划，不增加任务范围。"
                 };
                 return ToolDecision::InvalidArguments {
                     field: "initialContent",
@@ -1993,7 +2058,7 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "plan_workspace_operation",
-                "description": "为工作区资源操作生成不可变计划和独立确认卡；工具成功仅表示等待确认。普通短文档新建提供完整 initialContent，确认后创建文件并投影内容 Diff；新建复杂/长篇 .docx 报告（含图表/公式/摘要框/条件配色表/水印/页眉页脚）时，initialContent 只需传 200–500 字精简语义骨架（标题+H2/H3 提纲+简短占位句）以在数秒内完成建档确认，待确认后立刻用 docx_inspect + docx_edit 补全正文与富元素。仅用户明确要求新建零字节 TXT 时，可单独提交一个 create_document/file、createEmpty=true 且不传 initialContent；确认后直接创建空文件，不产生内容 Diff。新建空白 .xlsx/.pptx 等二进制文档不要用本工具（initialContent 只承载文本）：先 discover_actions 查证，再用 invoke_action 调 doc.create_xlsx / doc.create_pptx；表格样式、布局与数据编辑走 workbook.*。",
+                "description": "为工作区资源操作生成不可变计划和独立确认卡；工具成功仅表示等待确认。新建空白文档（.txt/.md/.html/.htm/.docx）或新建复杂排版 .docx 报告（含封面/Callout/表格/图表/页眉页脚）时，直接提交单个 create_document/file 并设置 createEmpty=true（省略 initialContent），确认后即建好合法空白文档，随即直接用 docx_edit 一次性写入全部结构与样式，不再先编假 HTML 骨架再删除。短 .md/.txt/.html 一步成稿继续在顶层提供完整非空 initialContent，确认后创建文件并投影内容 Diff。新建空白 .xlsx/.pptx 等二进制文档不要用本工具：先 discover_actions 查证，再用 invoke_action 调 doc.create_xlsx / doc.create_pptx；表格样式、布局与数据编辑走 workbook.*。",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -2014,8 +2079,8 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
                                 "additionalProperties": false
                             }
                         },
-                        "initialContent": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "普通create_document必填：确认前冻结的非空初始内容。短文档可传完整正文；复杂/多章 .docx 报告传精简语义 HTML 骨架（h1/h2/简短占位 p，约 200–500 字），确认后再用 docx_edit 填充富元素与正文，避免长时间阻塞。空HTML指空正文，提交<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body></body></html>；不要传空串/空白。" },
-                        "createEmpty": { "type": "boolean", "description": "仅明确要求零字节 TXT 时设为 true；operations 只能有一个 create_document/file，targetPath 以 .txt 结尾，且必须省略 initialContent。其他创建不要传此字段。" }
+                        "initialContent": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "短文档一步成稿（.md/.txt/.html）必填：确认前冻结的非空初始内容，放在顶层与 operations 同级；不要传空串/空白。新建空白文档或复杂排版 .docx 请改用 createEmpty=true 并省略本字段。" },
+                        "createEmpty": { "type": "boolean", "description": "新建空白文档（.txt/.md/.html/.htm/.docx）或复杂排版 .docx 报告时设为 true；operations 只能有一个 create_document/file，targetPath 以 .txt/.md/.html/.htm/.docx 结尾，且必须省略 initialContent。确认后直接创建合法空白文档，不产生初始内容 Diff。" }
                     },
                     "required": ["operations"],
                     "allOf": [{"if":{"properties":{"operations":{"contains":{"type":"object","properties":{"kind":{"const":"create_document"}},"required":["kind"]}}},"required":["operations"]},"then":{"anyOf":[{"required":["initialContent"]},{"properties":{"createEmpty":{"const":true}},"required":["createEmpty"]}]}}],
@@ -3912,7 +3977,9 @@ mod tests {
             }
         ));
 
-        let nested_initial_content_plan = serde_json::json!({
+        // P1/A1：单 create_document 未传顶层 initialContent 且未设 createEmpty 时，
+        // 若 operations[0].initialContent 为非空字符串，参数预处理自动提升至顶层并放行（零额外重试）。
+        let mut nested_initial_content_plan = serde_json::json!({
             "operations":[{
                 "kind":"create_document",
                 "targetPath":"riemann.html",
@@ -3920,29 +3987,60 @@ mod tests {
                 "initialContent":"<!DOCTYPE html><html><body>hi</body></html>"
             }]
         });
-        match validate_requested_tool_for_grant(
+        assert_eq!(
+            validate_requested_tool_for_grant(
+                "plan_workspace_operation",
+                &nested_initial_content_plan,
+                &grant,
+                "turn-2",
+                "call-plan",
+                10,
+                Some(test_workspace_root()),
+                &mut CapabilityGrantUseTrackerV2::default(),
+            ),
+            ToolDecision::Allow
+        );
+        assert!(normalize_tool_call_params(
             "plan_workspace_operation",
-            &nested_initial_content_plan,
-            &grant,
-            "turn-2",
-            "call-plan",
-            10,
-            Some(test_workspace_root()),
-            &mut CapabilityGrantUseTrackerV2::default(),
-        ) {
+            &mut nested_initial_content_plan
+        ));
+        assert_eq!(
+            nested_initial_content_plan["initialContent"],
+            serde_json::json!("<!DOCTYPE html><html><body>hi</body></html>")
+        );
+        assert!(nested_initial_content_plan["operations"][0]
+            .get("initialContent")
+            .is_none());
+
+        // 空白嵌套 initialContent 仍必须拒绝，不得静默放行
+        let blank_nested_initial_content_plan = serde_json::json!({
+            "operations":[{
+                "kind":"create_document",
+                "targetPath":"riemann.html",
+                "resourceKind":"file",
+                "initialContent":"   \n\t "
+            }]
+        });
+        assert!(matches!(
+            validate_requested_tool_for_grant(
+                "plan_workspace_operation",
+                &blank_nested_initial_content_plan,
+                &grant,
+                "turn-2",
+                "call-plan",
+                10,
+                Some(test_workspace_root()),
+                &mut CapabilityGrantUseTrackerV2::default(),
+            ),
             ToolDecision::InvalidArguments {
                 field: "initialContent",
                 constraint: "non_blank_frozen_content",
-                message,
-            } => {
-                assert!(message.contains("顶层"));
-                assert!(message.contains("operations数组元素内"));
+                ..
             }
-            other => panic!("expected nested initialContent rejection, got {other:?}"),
-        }
+        ));
 
         // Ordinary create still needs frozen content; only an explicit, single
-        // zero-byte TXT create may omit it.
+        // empty document create (.txt/.md/.html/.htm/.docx) may omit it.
         let shell =
             "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body></body></html>";
         let definitions = common_tool_definitions_json();
@@ -4013,26 +4111,47 @@ mod tests {
             "operations":[{"kind":"create_document","targetPath":"empty.txt","resourceKind":"file"}],
             "createEmpty":true
         });
-        assert!(validate_common_parameters(schema, &empty_txt, 0).is_ok());
-        assert_eq!(
-            validate_requested_tool_for_grant(
-                "plan_workspace_operation",
-                &empty_txt,
-                &grant,
-                "turn-2",
-                "call-plan",
-                10,
-                Some(test_workspace_root()),
-                &mut CapabilityGrantUseTrackerV2::default(),
-            ),
-            ToolDecision::Allow
-        );
+        // 方案 A：createEmpty=true 放行 .txt / .md / .html / .htm / .docx（大小写不敏感）
+        for allowed_path in [
+            "empty.txt",
+            "notes/empty.md",
+            "pages/empty.html",
+            "pages/empty.htm",
+            "reports/q3_report.docx",
+            "reports/UPPER.DOCX",
+        ] {
+            let empty_doc = serde_json::json!({
+                "operations":[{"kind":"create_document","targetPath":allowed_path,"resourceKind":"file"}],
+                "createEmpty":true
+            });
+            assert!(
+                validate_common_parameters(schema, &empty_doc, 0).is_ok(),
+                "schema 应放行 createEmpty=true 目标 {allowed_path}"
+            );
+            assert_eq!(
+                validate_requested_tool_for_grant(
+                    "plan_workspace_operation",
+                    &empty_doc,
+                    &grant,
+                    "turn-2",
+                    "call-plan",
+                    10,
+                    Some(test_workspace_root()),
+                    &mut CapabilityGrantUseTrackerV2::default(),
+                ),
+                ToolDecision::Allow,
+                "grant 校验应放行 createEmpty=true 目标 {allowed_path}"
+            );
+        }
         for mut invalid in [
-            serde_json::json!({"operations":[{"kind":"create_document","targetPath":"empty.html","resourceKind":"file"}],"createEmpty":true}),
+            serde_json::json!({"operations":[{"kind":"create_document","targetPath":"empty.pdf","resourceKind":"file"}],"createEmpty":true}),
+            serde_json::json!({"operations":[{"kind":"create_document","targetPath":"empty.xlsx","resourceKind":"file"}],"createEmpty":true}),
+            serde_json::json!({"operations":[{"kind":"create_document","targetPath":"empty.pptx","resourceKind":"file"}],"createEmpty":true}),
             serde_json::json!({"operations":[{"kind":"create_document","targetPath":"empty.txt","resourceKind":"folder"}],"createEmpty":true}),
             serde_json::json!({"operations":[{"kind":"create_document","targetPath":"empty.txt","resourceKind":"file"},{"kind":"delete_resource","sourcePath":"old.txt","resourceKind":"file"}],"createEmpty":true}),
             serde_json::json!({"operations":[{"kind":"create_folder","targetPath":"folder","resourceKind":"folder"}],"createEmpty":true}),
             serde_json::json!({"operations":[{"kind":"create_document","targetPath":"empty.txt","resourceKind":"file"}],"createEmpty":false}),
+            serde_json::json!({"operations":[{"kind":"create_document","targetPath":"empty.docx","resourceKind":"file","initialContent":"conflict"}],"createEmpty":true}),
         ] {
             assert!(matches!(
                 validate_requested_tool_for_grant(

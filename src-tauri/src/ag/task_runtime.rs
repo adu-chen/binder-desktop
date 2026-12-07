@@ -629,7 +629,7 @@ fn resolve_decision_with_executor(
                         crate::types::WorkspaceOperationStatus::Completed
                             | crate::types::WorkspaceOperationStatus::AwaitingContent
                     ) {
-                        if let Some(bundle) =
+                        let loaded_bundle =
                             workspace::operation::load_create_document_bundle(&conn, &plan_id)
                                 .map_err(|error| {
                                     IpcError::new(
@@ -638,13 +638,65 @@ fn resolve_decision_with_executor(
                                         true,
                                         false,
                                     )
-                                })?
+                                })?;
+                        // 方案 A：除 CreateDocumentBundle 外，createEmpty=true 成功新建的空白文档（无 bundle）
+                        // 也必须将已落盘路径写入 TaskRun 的 ExplicitEditTargetSet，确保恢复回合后
+                        // 可直接调用 docx_edit / html_edit / propose_edit，不再触发编辑目标未授权。
+                        let created_rel_paths: Vec<String> = if let Some(ref bundle) = loaded_bundle
                         {
+                            vec![bundle.target.rel_path.clone()]
+                        } else if receipt.final_status
+                            == crate::types::WorkspaceOperationStatus::Completed
+                        {
+                            let completed_ids: std::collections::BTreeSet<&str> = receipt
+                                .item_receipts
+                                .iter()
+                                .filter(|r| {
+                                    r.status
+                                        == crate::types::WorkspaceOperationItemStatus::Completed
+                                })
+                                .map(|r| r.item_id.as_str())
+                                .collect();
+                            let compensated_ids: std::collections::BTreeSet<&str> = receipt
+                                .compensation_receipts
+                                .iter()
+                                .filter(|r| {
+                                    r.status
+                                        == crate::types::WorkspaceOperationItemStatus::Compensated
+                                })
+                                .map(|r| r.item_id.as_str())
+                                .collect();
+                            workspace_operation_items
+                                .as_ref()
+                                .map(|items| {
+                                    items
+                                        .iter()
+                                        .filter(|item| {
+                                            item.kind
+                                                == crate::types::WorkspaceOperationKind::CreateDocument
+                                                && item.resource_kind
+                                                    == crate::types::WorkspaceResourceKind::File
+                                                && completed_ids.contains(item.item_id.as_str())
+                                                && !compensated_ids.contains(item.item_id.as_str())
+                                        })
+                                        .filter_map(|item| item.target_rel_path.clone())
+                                        .collect()
+                                })
+                                .unwrap_or_default()
+                        } else {
+                            Vec::new()
+                        };
+                        if !created_rel_paths.is_empty() {
                             drop(conn);
-                            let target = ag::target_set::normalize_existing_target(
-                                std::path::Path::new(&ws.root_path),
-                                &bundle.target.rel_path,
-                            )?;
+                            let mut normalized_targets =
+                                Vec::with_capacity(created_rel_paths.len());
+                            for raw_rel in &created_rel_paths {
+                                let target = ag::target_set::normalize_existing_target(
+                                    std::path::Path::new(&ws.root_path),
+                                    raw_rel,
+                                )?;
+                                normalized_targets.push(target);
+                            }
                             conn = lock_db(state)?;
                             // 取消或切换任务之后仍保留操作证据，但不新增编辑授权。
                             let run =
@@ -679,7 +731,7 @@ fn resolve_decision_with_executor(
                                 ag::target_set::append_task_run_targets_with_trace(
                                     &conn,
                                     &task_run_id,
-                                    &[target],
+                                    &normalized_targets,
                                     ag::target_set::SOURCE_CREATE_DOCUMENT_BUNDLE,
                                     Some(&plan_id),
                                     Some(source_turn_id),
@@ -692,8 +744,10 @@ fn resolve_decision_with_executor(
                                         false,
                                     )
                                 })?;
-                                if !already_resolved {
-                                    create_document_bundle = Some(bundle);
+                                if let Some(bundle) = loaded_bundle {
+                                    if !already_resolved {
+                                        create_document_bundle = Some(bundle);
+                                    }
                                 }
                             }
                         }
@@ -1920,6 +1974,122 @@ mod ag_task_plan_runtime_tests {
                 .status,
             ag::task::TaskRunStatus::Failed,
         );
+    }
+
+    // covers: BR-AG-STATE-002
+    // covers: BR-AG-DATA-003
+    // covers: BR-SYS-STATE-008
+    #[test]
+    fn create_empty_docx_decision_confirm_authorizes_target_for_immediate_docx_edit() {
+        let root = std::env::temp_dir().join(format!(
+            "binder-empty-docx-resume-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let (state, task_run_id) = runtime_state_with_workspace(&root);
+        let turn_id = "turn-empty-docx";
+        let planned = crate::workspace::routes::route_plan_workspace_operation(
+            &CommandRequest {
+                command: "ws.plan_operation".to_string(),
+                correlation_id: "plan-empty-docx".to_string(),
+                params: serde_json::json!({
+                    "taskRunId": task_run_id,
+                    "sourceTurnId": turn_id,
+                    "operations": [{
+                        "kind": "create_document",
+                        "targetPath": "reports/q3.docx",
+                        "resourceKind": "file"
+                    }],
+                    "createEmpty": true
+                }),
+            },
+            &state,
+        )
+        .expect("WS 方案 A 应支持 createEmpty=true 规划空白 .docx");
+        let decision_request_id = planned["decision_request"]["request_id"]
+            .as_str()
+            .expect("decision_request_id")
+            .to_string();
+        park_runtime_decision(&state, &task_run_id, turn_id, &decision_request_id);
+        {
+            let conn = state.db.lock().unwrap();
+            ag::task::link_turn(&conn, turn_id, &task_run_id).unwrap();
+        }
+
+        let resolved = route_resolve_decision(
+            &CommandRequest {
+                command: "ag.resolve_decision".to_string(),
+                correlation_id: "confirm-empty-docx".to_string(),
+                params: serde_json::json!({
+                    "requestId": decision_request_id,
+                    "outcome": "confirm"
+                }),
+            },
+            &state,
+        )
+        .expect("确认空建 .docx 必须成功");
+        assert_eq!(
+            resolved["workspace_operation_receipt"]["final_status"],
+            serde_json::json!("completed")
+        );
+        assert!(
+            resolved["create_document_bundle"].is_null(),
+            "createEmpty=true 不产生初始内容 CreateDocumentBundle"
+        );
+        let created_file = root.join("reports/q3.docx");
+        assert!(created_file.is_file(), "空白 .docx 必须落盘存在");
+        assert!(
+            std::fs::metadata(&created_file).unwrap().len() > 0,
+            "空白 .docx 应为合法非零字节 OOXML 容器"
+        );
+
+        let loaded_targets = {
+            let conn = state.db.lock().unwrap();
+            ag::target_set::load_for_task_run(&conn, &task_run_id).unwrap()
+        };
+        assert!(
+            loaded_targets.contains("reports/q3.docx"),
+            "空建 .docx 确认后必须纳入 TaskRun 的 ExplicitEditTargetSet"
+        );
+
+        // 恢复回合时基于加载的 ExplicitEditTargetSet 构造 CapabilityGrant，直接发起 docx_edit 必须放行
+        let grant = ag::tool_registry::resolve_capability_grant_v2(
+            ag::turn::AGENT_EDIT_1_0_PROFILE,
+            turn_id,
+            &loaded_targets.paths(),
+            ag::tool_registry::CapabilityFactorsV2 {
+                gate_passed: true,
+                has_task_run: true,
+                decision_receipt_ids: vec![decision_request_id],
+                ..Default::default()
+            },
+            ag::tool_registry::CapabilityGrantPurposeV2::ToolCall {
+                tool_call_id: "call-docx-edit-1".to_string(),
+                computed_at_seq: 2,
+            },
+        );
+        let edit_decision = ag::tool_registry::validate_requested_tool_for_grant(
+            "docx_edit",
+            &serde_json::json!({
+                "relPath": "reports/q3.docx",
+                "operations": [
+                    {
+                        "op": "block.insert",
+                        "position": "append",
+                        "spec": { "nodeType": "heading", "level": 1, "content": "Q3 复盘" }
+                    }
+                ]
+            }),
+            &grant,
+            turn_id,
+            "call-docx-edit-1",
+            2,
+            Some(&root),
+            &mut ag::tool_registry::CapabilityGrantUseTrackerV2::default(),
+        );
+        assert_eq!(edit_decision, ag::tool::ToolDecision::Allow);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 

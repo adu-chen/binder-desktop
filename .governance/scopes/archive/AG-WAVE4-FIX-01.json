@@ -1,0 +1,43 @@
+{
+  "id": "AG-WAVE4-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类确认按模块拆分 Wave 4 治理并补齐 covers / @GOV / 基线对齐。",
+  "issue_trace": ".governance/issues/AG-ENT-WAVE4-FIX-01.md",
+  "scope_reason": "Wave 4 AG 模块收口：A1 L2 压缩重置 docx_op_catalog 去重、A2 消除收尾空转 update_plan、A3 SM-AG-05 仅对 error>0 强制返工、方案 A createEmpty 续跑恢复、dev_log 集成测试隔离 latest 软链、补齐 covers 单行规范。",
+  "allowed_files": [
+    ".governance/issues/AG-ENT-WAVE4-FIX-01.md",
+    ".governance/issues/AG-PLAN-A-WAVE4-01.md",
+    ".governance/issues/AG-OBS-W4-01.md",
+    ".governance/scopes/AG-WAVE4-FIX-01.json",
+    "src-tauri/resources/prompts/format/docx.md",
+    "src-tauri/resources/skills/sop/editorial-docx.md",
+    "src-tauri/src/ag/dev_log.rs",
+    "src-tauri/src/ag/prompts.rs",
+    "src-tauri/src/ag/task_runtime.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/turn_loop_batch.rs",
+    "src-tauri/src/ag/turn_loop_budget.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_tool_dispatch.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/vision_tools.rs",
+    "src/services/agService.ts",
+    "src/services/agRuntime.test.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src-tauri/tests/sm_broadcast.rs"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [],
+  "_archived_at": "2026-12-07T06:19:16.019Z"
+}

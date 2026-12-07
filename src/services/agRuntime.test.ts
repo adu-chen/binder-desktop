@@ -85,6 +85,7 @@ const edLocateMock = vi.hoisted(() => ({
 const docServiceMock = vi.hoisted(() => ({
   isDocxEditable: vi.fn(() => false),
   isNativeDocxPreview: vi.fn(() => false),
+  openOoxmlPackage: vi.fn(),
   ensureDocumentMediaDisplayBase: vi.fn(async () => undefined),
   projectDocumentMediaDisplaySrc: vi.fn(
     (relPath: string, mediaRef: string) => `asset://document/${relPath}/${mediaRef}`,
@@ -4806,6 +4807,152 @@ describe("applyDocxUdeVersionTruth BDocx 版本真值统一（Wave 2 F5）", () 
       expect(mdSnap.contentHash).toBe("md-hash-7");
     } finally {
       clearDocxV2Session(relPath);
+    }
+  });
+
+  // covers: BR-AG-DATA-019
+  it("startTurn forwards public L3 modelDescriptor capabilities without secrets", async () => {
+    mockTurnInvoke(completeTurn);
+    const prevSelected = modelStore.getSnapshot().selectedKey;
+    modelStore.select("deepseek/deepseek-v4-pro");
+    try {
+      await startTurn("检查冷启动模型能力透传");
+      const arg = agStartArg();
+      expect(arg.provider).toBe("deepseek");
+      expect(arg.model).toBe("deepseek-v4-pro");
+      expect(arg.modelDescriptor).toMatchObject({
+        provider: "deepseek",
+        model: "deepseek-v4-pro",
+        source: "preset",
+        capabilities: {
+          vision: false,
+          visionSupport: "unsupported",
+        },
+      });
+      const descriptorKeys = Object.keys(arg.modelDescriptor as Record<string, unknown>);
+      expect(descriptorKeys).not.toContain("apiKey");
+      expect(descriptorKeys).not.toContain("token");
+    } finally {
+      modelStore.select(prevSelected);
+    }
+  });
+
+  // covers: BR-SYS-STATE-008
+  // covers: BR-AG-DATA-001
+  it("createEmpty docx confirmation opens blank docx, updates activeTarget, and resumes ag_start_turn ready for docx_edit", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { clearDocxV2Session, getDocxV2Session } = await import("../docxEngine/index");
+    const zip = new JSZip();
+    zip.file(
+      "word/document.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t></w:t></w:r></w:p><w:sectPr/></w:body></w:document>',
+    );
+    const blankDocxBytes = await zip.generateAsync({ type: "uint8array" });
+    docServiceMock.isDocxEditable.mockImplementation((relPath: string) => relPath === "reports/q3.docx");
+    docServiceMock.openOoxmlPackage.mockResolvedValue({
+      bytes: blankDocxBytes,
+      baseline: 1,
+      pageSetup: null,
+      draftRelPath: null,
+    });
+
+    const startTurnCalls: Record<string, unknown>[] = [];
+    let turnOrdinal = 0;
+    invokeMock.mockImplementation(async (command, arg) => {
+      if (command === "ag_start_turn") {
+        const payload = arg as Record<string, unknown>;
+        startTurnCalls.push(payload);
+        bindTurnChannel(payload);
+        const turnId = String(payload.turnId);
+        const onEvent = (payload as { onEvent: { onmessage: ((m: TestTurnEvent) => void) | null } }).onEvent;
+        turnOrdinal += 1;
+        if (turnOrdinal === 1) {
+          onEvent.onmessage?.({
+            type: "decision_request_proposed",
+            turn_id: turnId,
+            request_id: "dec-empty-docx",
+            kind: "permission",
+            payload: { workspaceOperationPlanId: "plan-empty-docx" },
+          });
+        } else {
+          onEvent.onmessage?.({ type: "chunk", turn_id: turnId, text: "已通过 docx_edit 写入封面与章节。" });
+          onEvent.onmessage?.({ type: "done", turn_id: turnId, stop_reason: "stop" });
+        }
+        return undefined;
+      }
+      if (command === "dispatch") {
+        const req = (arg as { request: { command: string } }).request;
+        switch (req.command) {
+          case "ag.resolve_decision":
+            return {
+              correlation_id: "ag-empty-docx",
+              result: {
+                task_run_id: "task-empty-docx",
+                status: "waiting",
+                workspace_operation_receipt: {
+                  operation_id: "op-empty-docx",
+                  plan_id: "plan-empty-docx",
+                  final_status: "completed",
+                  item_receipts: [{ item_id: "item-empty-docx", seq: 0, status: "completed" }],
+                  compensation_receipts: [],
+                  entry_id: "entry-empty-docx",
+                },
+                workspace_operation_items: [{
+                  item_id: "item-empty-docx",
+                  seq: 0,
+                  kind: "create_document",
+                  source_rel_path: null,
+                  target_rel_path: "reports/q3.docx",
+                  resource_kind: "file",
+                }],
+                create_document_bundle: null,
+              },
+            };
+          case "ws.list_docs":
+            return {
+              correlation_id: "ws-list",
+              result: [{ rel_path: "reports/q3.docx", doc_type: "docx", is_dir: false, is_bdocx: true }],
+            };
+          case "ed.persist_session_snapshot":
+            return { correlation_id: "ed-persist", result: { ok: true } };
+          default:
+            return dispatchOk(arg);
+        }
+      }
+      return undefined;
+    });
+
+    try {
+      await startTurn("帮我新建 reports/q3.docx 商业复盘报告");
+      expect(startTurnCalls).toHaveLength(1);
+
+      const resolution = await resolveDecisionAndContinue("dec-empty-docx", "confirm");
+      expect(resolution.createDocumentDiffId).toBeUndefined();
+      expect(resolution.createdDocumentPath).toBe("reports/q3.docx");
+      expect(tabsStore.getSnapshot().tabs).toEqual(
+        expect.arrayContaining([expect.objectContaining({ kind: "doc", path: "reports/q3.docx" })]),
+      );
+      expect(edStore.getSnapshot().openPath).toBe("reports/q3.docx");
+      expect(edStore.getSnapshot().sessions["reports/q3.docx"]).toBeDefined();
+      expect(getDocxV2Session("reports/q3.docx")?.pmDoc?.type).toBe("doc");
+
+      expect(startTurnCalls).toHaveLength(2);
+      const resumed = startTurnCalls[1];
+      expect(resumed.decisionResume).toBe(true);
+      expect(resumed.activeDocPath).toBe("reports/q3.docx");
+      expect(resumed.openDocSnapshots).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            relPath: "reports/q3.docx",
+            sessionVersion: 1,
+            contentHash: expect.stringMatching(/^doc-v1-[0-9a-f]{8}$/),
+          }),
+        ]),
+      );
+    } finally {
+      docServiceMock.isDocxEditable.mockImplementation(() => false);
+      docServiceMock.openOoxmlPackage.mockReset();
+      clearDocxV2Session("reports/q3.docx");
     }
   });
 });

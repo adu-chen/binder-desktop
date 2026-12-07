@@ -1733,7 +1733,7 @@ fn prepare_tool_batch(
             ag::tool_registry::lookup(&call.name)
                 .is_some_and(|tool| tool.permission == ag::tool_registry::ToolPermission::ReadOnly)
         });
-    let (control, parsed_params, control_error) = match transport_rejection.map_or_else(
+    let (control, mut parsed_params, control_error) = match transport_rejection.map_or_else(
         || {
             ag::model_output::parse_tool_batch_detailed_with_policy(
                 &arguments,
@@ -1776,6 +1776,11 @@ fn prepare_tool_batch(
             (None, vec![serde_json::json!({}); calls.len()], Some(error))
         }
     };
+    if control_error.is_none() {
+        for (call, params) in calls.iter().zip(parsed_params.iter_mut()) {
+            ag::tool_registry::normalize_tool_call_params(&call.name, params);
+        }
+    }
     if let Some(control) = control {
         if let Err(error) = apply_control_and_observe(
             facts.state,

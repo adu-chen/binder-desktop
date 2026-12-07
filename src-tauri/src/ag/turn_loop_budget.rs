@@ -628,6 +628,12 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             self.compaction_count += 1;
             self.compaction_consecutive_failures = 0;
             self.compaction_backoff_until_round = 0;
+            // Wave 4 A1：L2 压缩生效后清空本回合 docx_op_catalog 去重缓存并复位计数，
+            // 防止早期目录回执被折叠出上下文后再次查询返回 deduplicated: true 死锁。
+            let docx_catalog_dedup_reset_count = super::batch::reset_docx_catalog_dedup_cache(
+                &mut self.st.queried_docx_catalog_keys,
+                &mut self.st.docx_catalog_call_count,
+            );
             let _ = self.emitter.record_internal(
                 "context_compacted",
                 serde_json::json!({
@@ -636,6 +642,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     "summarizedMessageCount": plan.summarized_message_count,
                     "summaryChars": summary_chars,
                     "compactionCount": self.compaction_count,
+                    "docxCatalogDedupResetCount": docx_catalog_dedup_reset_count,
                     "pinnedAnchorsCount": if use_pinned { pinned_state.verified_anchors.len().min(10) } else { 0 },
                     "pinnedPlanAttached": use_pinned && pinned_state.plan_compact_lines.is_some(),
                     "pinnedSkillCount": if use_pinned { pinned_state.loaded_skill_ids.len() } else { 0 },
@@ -846,6 +853,27 @@ mod compaction_routing_tests {
             1,
             backoff1,
             false,
+        );
+    }
+
+    // covers: BR-AG-DATA-002
+    // covers: BR-AG-OBS-002
+    #[test]
+    fn l2_compaction_dedup_reset_count_survives_audit_metadata_allowlist() {
+        let payload = serde_json::json!({
+            "compactionLayer": "L2",
+            "shadowedTokens": 12000,
+            "summaryTokens": 900,
+            "summaryChars": 1800,
+            "docxCatalogDedupResetCount": 3,
+            "rawSummaryBody": "must-be-stripped-by-audit-allowlist"
+        });
+        let audited = crate::ag::turn_events::audit_metadata_level(&payload, true);
+        assert_eq!(audited["compactionLayer"], "L2");
+        assert_eq!(audited["docxCatalogDedupResetCount"], 3);
+        assert!(
+            audited.get("rawSummaryBody").is_none(),
+            "audit_metadata_level 不得透出非白名单正文"
         );
     }
 }

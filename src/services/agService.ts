@@ -508,6 +508,7 @@ export async function resolveDecision(
   status: string;
   workspaceOperationReceipt?: WorkspaceOperationReceiptDto;
   createDocumentDiffId?: string;
+  createdDocumentPath?: string;
 }> {
   const workspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   const key = `${workspaceId ?? ""}:${requestId}`;
@@ -577,6 +578,7 @@ export async function resolveDecision(
       throw { code: "AG_DECISION_CONTEXT_CHANGED", message: "原决策已提交，但工作区已切换；未在新工作区继续或投影回执，请返回原工作区核查。" };
     }
     let createDocumentDiffId: string | undefined;
+    let createdDocumentPath: string | undefined;
     if (result.workspace_operation_receipt) await bounded(loadDocs(), true);
     assertDecisionContext();
     for (const diffId of result.workspace_operation_receipt?.invalidated_diff_ids ?? []) {
@@ -595,6 +597,9 @@ export async function resolveDecision(
         if (receipt.status === "compensated") completed.delete(receipt.item_id);
       }
       const effectiveItems = result.workspace_operation_items.filter((item) => completed.has(item.item_id));
+      createdDocumentPath = effectiveItems.find(
+        (item) => item.kind === "create_document" && item.resource_kind === "file" && Boolean(item.target_rel_path),
+      )?.target_rel_path ?? undefined;
       agStore.reconcileResourceReferences(effectiveItems);
       await bounded(reconcileWorkspaceOperationTabs(
         effectiveItems,
@@ -611,6 +616,7 @@ export async function resolveDecision(
       status: result.status,
       workspaceOperationReceipt: result.workspace_operation_receipt ?? undefined,
       createDocumentDiffId,
+      createdDocumentPath,
     };
   } catch (cause) {
     throw resolvedDecisionPostProcessingError(cause, result.task_run_id);
@@ -1108,9 +1114,25 @@ export async function resolveDecisionAndContinue(
         };
       }
     }
-    if (decisionTurn && resolution.createDocumentDiffId) {
+    if (decisionTurn && (resolution.createDocumentDiffId || resolution.createdDocumentPath)) {
       const edAfterCreate = edStore.getSnapshot();
-      if (edAfterCreate.openPath) {
+      const targetPath = resolution.createdDocumentPath;
+      if (targetPath && edAfterCreate.openPath === targetPath) {
+        decisionTurn.activeTarget = {
+          relPath: edAfterCreate.openPath,
+          loadSeq: edAfterCreate.loadSeq,
+          editFormat: edAfterCreate.editFormat,
+          contentFormat: edAfterCreate.contentFormat,
+        };
+      } else if (targetPath && edAfterCreate.sessions[targetPath]) {
+        const targetSession = edAfterCreate.sessions[targetPath];
+        decisionTurn.activeTarget = {
+          relPath: targetPath,
+          loadSeq: edAfterCreate.loadSeq,
+          editFormat: targetSession.editFormat,
+          contentFormat: targetSession.contentFormat,
+        };
+      } else if (edAfterCreate.openPath) {
         decisionTurn.activeTarget = {
           relPath: edAfterCreate.openPath,
           loadSeq: edAfterCreate.loadSeq,
@@ -2686,6 +2708,15 @@ async function startTurnWithOptions(
       });
       const sessionPermissionLevel =
         agStore.getSnapshot().sessions.find((s) => s.id === sessionId)?.permissionLevel ?? "standard";
+      // Wave 4 F2（BR-AG-DATA-019）：随 ag_start_turn 透传前端已同步的公开 L3 模型描述符（零密钥），
+      // 供冷启动且网关 /models 尚未就绪时兜底补全后端 MODEL_CATALOG_CACHE，保证跨会话视觉能力判定稳定一致。
+      const selectedModelOption = selectedModel
+        ? modelStore.getSnapshot().models.find(
+            (entry) =>
+              entry.provider.toLowerCase() === selectedModel.provider.toLowerCase()
+              && entry.model.toLowerCase() === selectedModel.model.toLowerCase(),
+          )
+        : undefined;
       const startTurnPayload = {
         turnId,
         sessionId,
@@ -2693,6 +2724,19 @@ async function startTurnWithOptions(
         prompt: effectivePrompt,
         provider: selectedModel?.provider,
         model: selectedModel?.model,
+        ...(selectedModelOption
+          ? {
+              modelDescriptor: {
+                provider: selectedModelOption.provider,
+                model: selectedModelOption.model,
+                label: selectedModelOption.label,
+                source: selectedModelOption.source,
+                ...(selectedModelOption.driver ? { driver: selectedModelOption.driver } : {}),
+                ...(selectedModelOption.limits ? { limits: selectedModelOption.limits } : {}),
+                ...(selectedModelOption.capabilities ? { capabilities: selectedModelOption.capabilities } : {}),
+              },
+            }
+          : {}),
         activeDocPath: turnActiveDocPath,
         activeDocContent,
         activeDocFormat: activeSnapshot?.editFormat ?? turnActiveDocTarget.editFormat, // text|html（docx 块编辑用，PI-AG-08F）

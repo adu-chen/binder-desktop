@@ -1028,6 +1028,7 @@ pub(crate) async fn ag_start_turn<R: tauri::Runtime>(
     prompt: String,
     provider: Option<String>,
     model: Option<String>,
+    model_descriptor: Option<crate::ent::gateway::PresetModel>,
     active_doc_path: Option<String>,
     active_doc_content: Option<String>,
     active_doc_format: Option<String>,
@@ -1049,13 +1050,14 @@ pub(crate) async fn ag_start_turn<R: tauri::Runtime>(
     state: tauri::State<'_, AppState>,
     app: tauri::AppHandle<R>,
 ) -> Result<(), IpcError> {
-    run_agent_turn_with_attachments(
+    run_agent_turn_inner(
         turn_id,
         session_id,
         runtime_profile,
         prompt,
         provider,
         model,
+        model_descriptor,
         active_doc_path,
         active_doc_content,
         active_doc_format,
@@ -1146,6 +1148,68 @@ pub(crate) async fn run_agent_turn_with_attachments<R: tauri::Runtime>(
     prompt: String,
     provider: Option<String>,
     model: Option<String>,
+    active_doc_path: Option<String>,
+    active_doc_content: Option<String>,
+    active_doc_format: Option<String>,
+    open_doc_snapshots: Vec<ag::blocks::OpenDocSnapshot>,
+    agent_context_facts: Option<serde_json::Value>,
+    history: Vec<ag::context::HistTurn>,
+    mentions: Vec<String>,
+    block_refs: Vec<BlockRef>,
+    references: Vec<ReferencePayload>,
+    attachments: Vec<crate::types::StagedAttachmentRef>,
+    permission_level: Option<String>,
+    continuation_task_run_id: Option<String>,
+    continuation_decision_request_id: Option<String>,
+    continuation_preview_diff_id: Option<String>,
+    clarification_resume: Option<bool>,
+    decision_resume: Option<bool>,
+    on_event: tauri::ipc::Channel<AgTurnEvent>,
+    on_context_request: AgentContextChannel,
+    state: &AppState,
+    app: tauri::AppHandle<R>,
+) -> Result<(), IpcError> {
+    run_agent_turn_inner(
+        turn_id,
+        session_id,
+        runtime_profile,
+        prompt,
+        provider,
+        model,
+        None,
+        active_doc_path,
+        active_doc_content,
+        active_doc_format,
+        open_doc_snapshots,
+        agent_context_facts,
+        history,
+        mentions,
+        block_refs,
+        references,
+        attachments,
+        permission_level,
+        continuation_task_run_id,
+        continuation_decision_request_id,
+        continuation_preview_diff_id,
+        clarification_resume,
+        decision_resume,
+        on_event,
+        on_context_request,
+        state,
+        app,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_agent_turn_inner<R: tauri::Runtime>(
+    turn_id: String,
+    session_id: String,
+    runtime_profile: Option<String>,
+    prompt: String,
+    provider: Option<String>,
+    model: Option<String>,
+    model_descriptor: Option<crate::ent::gateway::PresetModel>,
     active_doc_path: Option<String>,
     active_doc_content: Option<String>,
     active_doc_format: Option<String>,
@@ -1325,6 +1389,34 @@ pub(crate) async fn run_agent_turn_with_attachments<R: tauri::Runtime>(
             model.as_deref(),
         )?
     };
+    // Wave 4 F2（BR-AG-DATA-019）：回合初始化阶段确保后端 L3 模型目录已预热（持久化快照 → 网关 /models
+    // → 前端同步 modelDescriptor 兜底），消除首轮冷缓存导致的 Unknown → supports_vision=true 跨会话抖动。
+    if crate::ent::gateway::should_warm_model_catalog_on_turn_start() {
+        use tauri::Manager;
+        let snapshot_dir = if cfg!(test) {
+            None
+        } else {
+            app.path().app_data_dir().ok()
+        };
+        if let Some(dir) = snapshot_dir.as_ref() {
+            crate::ent::gateway::set_model_catalog_snapshot_dir(dir.clone());
+        }
+        let _ = crate::ent::gateway::ensure_model_catalog_for(
+            &bound_provider,
+            &bound_model,
+            snapshot_dir.as_deref(),
+        )
+        .await;
+    }
+    if crate::ent::gateway::cached_model_descriptor(&bound_provider, &bound_model).is_none() {
+        if let Some(desc) = model_descriptor {
+            if desc.provider.eq_ignore_ascii_case(bound_provider.trim())
+                && desc.model.eq_ignore_ascii_case(bound_model.trim())
+            {
+                let _ = crate::ent::gateway::seed_model_descriptor_if_absent(desc);
+            }
+        }
+    }
     let model_capacity = ag::prompt_runtime::model_capacity(&bound_provider, &bound_model);
 
     let (
@@ -4085,6 +4177,7 @@ mod tests {
                 prompt.into(),
                 Some("fixture".into()),
                 Some("fixture-model".into()),
+                None,
                 v2_ready.map(|_| "unique-result.txt".to_string()),
                 None,
                 None,
@@ -5825,6 +5918,7 @@ mod tests {
                 "检查工作区文档".into(),
                 Some("fixture".into()),
                 Some("fixture-model".into()),
+                None,
                 None,
                 None,
                 None,
