@@ -7,10 +7,12 @@
 //! 默认全面放行，遇目标已存在等动态冲突时自动升格至 `S3` 停泊裁决。
 
 use crate::action_engine::spec::{ActionRuntime, AppActionSpec, SideEffectTier};
+use crate::ag::tool_registry::AgentPermissionLevel;
 use crate::ag::turn::AGENT_EDIT_1_0_PROFILE;
 use crate::workspace::resolve_in_workspace;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashSet;
 use std::path::Path;
 
 /// `SM-AG-02` §4.2 五类显式策略裁决分支（BR-AG-STATE-007）。
@@ -47,8 +49,40 @@ pub struct ActionPolicyContext<'a> {
     /// 动态冲突信号（如 `prv.export` 目标文件已存在、或 `doc.create_draft(overwrite=true)` 草稿已存在）。
     pub target_exists_conflict: bool,
     /// 当前回合是否已持有经服务端持久化核验的用户确认凭证（`decision_requests.status='resolved' AND outcome='confirm'`），
-    /// 仅用于释放由 S1 动态升格的覆写冲突，绝不放宽真正 S3 破坏性动作。
+    /// 仅用于释放由 S1 动态升格的覆写冲突或协作档新建文件确认，绝不放宽真正 S3 破坏性动作。
     pub s1_conflict_decision_confirmed: bool,
+    /// 当前会话权限档位（只读 / 协作 / 自主）。
+    pub permission_level: AgentPermissionLevel,
+    /// 本回合已授权编辑的目标文件规范化相对路径集合（`ExplicitEditTargetSet` + 活跃文档）。
+    pub authorized_targets: Option<&'a HashSet<String>>,
+}
+
+/// 协作档（`Collaborative`）下须先向用户弹出确认卡的文件创建类 S1 动作。
+pub fn is_collaborative_gated_file_creation_action(action_id: &str) -> bool {
+    matches!(action_id, "doc.create_xlsx" | "doc.create_pptx")
+}
+
+/// 须受 `ExplicitEditTargetSet` 授权校验的工作簿写动作集合。
+pub fn is_workbook_write_action(action_id: &str) -> bool {
+    matches!(
+        action_id,
+        "workbook.set_layout"
+            | "workbook.set_merge"
+            | "workbook.mutate_grid"
+            | "workbook.manage_sheet"
+            | "workbook.data_ops"
+    )
+}
+
+fn canonicalize_action_rel_path(ws_root: Option<&Path>, raw: &str) -> String {
+    if let Some(root) = ws_root {
+        if let Ok(abs) = resolve_in_workspace(root, raw.trim()) {
+            if let Ok(rel) = abs.strip_prefix(root) {
+                return rel.to_string_lossy().replace('\\', "/");
+            }
+        }
+    }
+    raw.trim().trim_start_matches("./").replace('\\', "/")
 }
 
 /// 受保护的密钥/认证/计费动作前缀：永不允许自动执行，仅允许 `GuideOnly` 导览。
@@ -190,7 +224,45 @@ pub fn evaluate_action_policy(
         };
     }
 
-    // 硬门禁 2：按 SideEffectTier 分级裁决（S0/S1 默认全面开放，S2 强制 Diff Edit，S3 强制 DecisionRequest）
+    // 权限档位护栏：只读档（Readonly）严格拒止全部非 S0 只读动作
+    if ctx.permission_level == AgentPermissionLevel::Readonly
+        && spec.effect_tier != SideEffectTier::S0PureRead
+    {
+        return PolicyDecision::Denied {
+            code: "AG_PERMISSION_READONLY".to_string(),
+            reason: format!(
+                "当前处于只读权限档位，禁止执行非只读动作 `{}`",
+                spec.action_id
+            ),
+        };
+    }
+
+    // 目标授权护栏：workbook.* 写动作须命中本回合 ExplicitEditTargetSet 或活跃文档
+    if is_workbook_write_action(&spec.action_id) {
+        if let Some(authorized) = ctx.authorized_targets {
+            if let Some(raw_rel) = params
+                .get("relPath")
+                .or_else(|| params.get("rel_path"))
+                .or_else(|| params.get("path"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let rel = canonicalize_action_rel_path(ctx.ws_root, raw_rel);
+                if !authorized.contains(&rel) {
+                    return PolicyDecision::Denied {
+                        code: "AG_EDIT_TARGET_UNAUTHORIZED".to_string(),
+                        reason: format!(
+                            "目标工作簿 `{rel}` 不是当前活跃文档，也未在本回合被用户显式提及或附带，拒绝执行动作 `{}`；请先在对话中明确指定该文件",
+                            spec.action_id
+                        ),
+                    };
+                }
+            }
+        }
+    }
+
+    // 硬门禁 2：按 SideEffectTier 分级裁决（S0/S1 默认开放，协作档新建文件与目标冲突动态升格停泊确认，S2 强制 Diff Edit，S3 强制 DecisionRequest）
     match spec.effect_tier {
         SideEffectTier::S0PureRead => PolicyDecision::DirectExec,
         SideEffectTier::S1ReversibleLocal => {
@@ -198,6 +270,24 @@ pub fn evaluate_action_policy(
                 PolicyDecision::ParkedForDecision {
                     reason: format!(
                         "目标文件已存在，为避免直接覆盖需要用户确认；请调用 `propose_decision(kind=\"manual_confirm\")` 确认是否覆盖，或改用新文件名（动作：`{}`）。",
+                        spec.action_id
+                    ),
+                    escalation_from_s1: true,
+                }
+            } else if ctx.permission_level == AgentPermissionLevel::Standard
+                && is_collaborative_gated_file_creation_action(&spec.action_id)
+                && !ctx.s1_conflict_decision_confirmed
+            {
+                let target_hint = params
+                    .get("relPath")
+                    .or_else(|| params.get("path"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("新工作区文件");
+                PolicyDecision::ParkedForDecision {
+                    reason: format!(
+                        "当前处于协作权限档位，新建工作区文件 `{target_hint}` 需要先向用户发起确认；请调用 `propose_decision(kind=\"manual_confirm\")` 展示确认卡并在用户确认后重试（动作：`{}`）。",
                         spec.action_id
                     ),
                     escalation_from_s1: true,
@@ -265,6 +355,8 @@ mod tests {
             mounted: true,
             target_exists_conflict: false,
             s1_conflict_decision_confirmed: false,
+            permission_level: AgentPermissionLevel::Autonomous,
+            authorized_targets: None,
         };
 
         // 1. S0 & S1 默认全面开放
@@ -344,6 +436,137 @@ mod tests {
             evaluate_action_policy(&ui, &unmounted, &serde_json::json!({})),
             PolicyDecision::Denied { code, .. } if code == "ACTION_UI_NOT_MOUNTED"
         ));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AG-VERIFY-003
+    // covers: BR-AG-STATE-007
+    #[test]
+    fn policy_engine_gates_collaborative_file_creation_readonly_and_workbook_targets() {
+        let dir = std::env::temp_dir().join(format!("binder-policy-perm-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let create_xlsx = sample_spec(
+            "doc.create_xlsx",
+            ActionRuntime::BackendRust,
+            SideEffectTier::S1ReversibleLocal,
+        );
+        let create_pptx = sample_spec(
+            "doc.create_pptx",
+            ActionRuntime::BackendRust,
+            SideEffectTier::S1ReversibleLocal,
+        );
+        let wb_layout = sample_spec(
+            "workbook.set_layout",
+            ActionRuntime::BackendRust,
+            SideEffectTier::S1ReversibleLocal,
+        );
+        let read_only_action = sample_spec(
+            "doc.check_quality",
+            ActionRuntime::BackendRust,
+            SideEffectTier::S0PureRead,
+        );
+
+        let mut authorized = HashSet::new();
+        authorized.insert("allowed.xlsx".to_string());
+
+        let collab_ctx = ActionPolicyContext {
+            profile: AGENT_EDIT_1_0_PROFILE,
+            gate_passed: true,
+            cancelled: false,
+            terminal: false,
+            ws_root: Some(&dir),
+            mounted: true,
+            target_exists_conflict: false,
+            s1_conflict_decision_confirmed: false,
+            permission_level: AgentPermissionLevel::Standard,
+            authorized_targets: Some(&authorized),
+        };
+
+        // 1. 协作档新建 .xlsx / .pptx 必须停泊确认卡；持确认凭证后放行；自主档直通
+        assert!(matches!(
+            evaluate_action_policy(
+                &create_xlsx,
+                &collab_ctx,
+                &serde_json::json!({"relPath": "q3.xlsx"})
+            ),
+            PolicyDecision::ParkedForDecision {
+                escalation_from_s1: true,
+                ..
+            }
+        ));
+        assert!(matches!(
+            evaluate_action_policy(
+                &create_pptx,
+                &collab_ctx,
+                &serde_json::json!({"relPath": "deck.pptx"})
+            ),
+            PolicyDecision::ParkedForDecision {
+                escalation_from_s1: true,
+                ..
+            }
+        ));
+        let collab_confirmed = ActionPolicyContext {
+            s1_conflict_decision_confirmed: true,
+            ..collab_ctx
+        };
+        assert_eq!(
+            evaluate_action_policy(
+                &create_xlsx,
+                &collab_confirmed,
+                &serde_json::json!({"relPath": "q3.xlsx"})
+            ),
+            PolicyDecision::DirectExec
+        );
+        let auto_ctx = ActionPolicyContext {
+            permission_level: AgentPermissionLevel::Autonomous,
+            ..collab_ctx
+        };
+        assert_eq!(
+            evaluate_action_policy(
+                &create_xlsx,
+                &auto_ctx,
+                &serde_json::json!({"relPath": "q3.xlsx"})
+            ),
+            PolicyDecision::DirectExec
+        );
+
+        // 2. 只读档拒绝非 S0 动作，放行 S0
+        let readonly_ctx = ActionPolicyContext {
+            permission_level: AgentPermissionLevel::Readonly,
+            ..collab_ctx
+        };
+        assert!(matches!(
+            evaluate_action_policy(
+                &create_xlsx,
+                &readonly_ctx,
+                &serde_json::json!({"relPath": "q3.xlsx"})
+            ),
+            PolicyDecision::Denied { code, .. } if code == "AG_PERMISSION_READONLY"
+        ));
+        assert_eq!(
+            evaluate_action_policy(&read_only_action, &readonly_ctx, &serde_json::json!({})),
+            PolicyDecision::DirectExec
+        );
+
+        // 3. workbook.* 写动作受 ExplicitEditTargetSet 校验
+        assert!(matches!(
+            evaluate_action_policy(
+                &wb_layout,
+                &collab_ctx,
+                &serde_json::json!({"relPath": "other.xlsx", "sheetId": "1"})
+            ),
+            PolicyDecision::Denied { code, .. } if code == "AG_EDIT_TARGET_UNAUTHORIZED"
+        ));
+        assert_eq!(
+            evaluate_action_policy(
+                &wb_layout,
+                &collab_ctx,
+                &serde_json::json!({"relPath": "./allowed.xlsx", "sheetId": "1"})
+            ),
+            PolicyDecision::DirectExec
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -16,11 +16,16 @@ use crate::action_engine::spec::{
 };
 use crate::ag::action_providers::{compute_draft_rel_path, compute_export_dest_rel_path};
 use crate::ag::blocks::AgentReadContext;
-use crate::ag::policy_engine::{evaluate_action_policy, ActionPolicyContext, PolicyDecision};
+use crate::ag::policy_engine::{
+    evaluate_action_policy, is_collaborative_gated_file_creation_action, ActionPolicyContext,
+    PolicyDecision,
+};
+use crate::ag::tool_registry::AgentPermissionLevel;
 use crate::ipc::IpcError;
 use crate::workspace::resolve_in_workspace;
 use rusqlite::Connection;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -216,6 +221,44 @@ pub fn detect_s1_target_exists_conflict(
                 .map(|abs| abs.exists())
                 .unwrap_or(false)
         }
+        "doc.create_xlsx" => {
+            let Some(raw_rel) = params
+                .get("relPath")
+                .or_else(|| params.get("path"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return false;
+            };
+            let rel_path = if raw_rel.to_ascii_lowercase().ends_with(".xlsx") {
+                raw_rel.to_string()
+            } else {
+                format!("{raw_rel}.xlsx")
+            };
+            resolve_in_workspace(root, &rel_path)
+                .map(|abs| abs.exists())
+                .unwrap_or(false)
+        }
+        "doc.create_pptx" => {
+            let Some(raw_rel) = params
+                .get("relPath")
+                .or_else(|| params.get("path"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return false;
+            };
+            let rel_path = if raw_rel.to_ascii_lowercase().ends_with(".pptx") {
+                raw_rel.to_string()
+            } else {
+                format!("{raw_rel}.pptx")
+            };
+            resolve_in_workspace(root, &rel_path)
+                .map(|abs| abs.exists())
+                .unwrap_or(false)
+        }
         _ => false,
     }
 }
@@ -236,6 +279,10 @@ pub struct InvokeActionRuntime<'a> {
     pub cancelled: Option<&'a AtomicBool>,
     /// 当前回合已关联的 `DecisionRequest` 凭证 ID（由 `execution_grant.decision_receipt_ids` 透传）。
     pub decision_receipt_ids: &'a [String],
+    /// 当前会话权限档位（只读 / 协作 / 自主）。
+    pub permission_level: AgentPermissionLevel,
+    /// 本回合已授权编辑的目标文件集合（`ExplicitEditTargetSet` + 活跃文档）。
+    pub authorized_targets: Option<&'a HashSet<String>>,
 }
 
 /// 核验当前 `(workspace_id, turn_id)` 是否持有至少一条持久化状态为 `resolved` 且 `outcome='confirm'` 的裁决凭证。
@@ -355,22 +402,27 @@ pub async fn exec_invoke_action<R: tauri::Runtime>(
         return encode_invoke_result(&out);
     }
 
-    // 3. 动态冲突探测（如 S1 导出目标文件已存在 → 升格 S3 停泊裁决；若当前回合已持有用户 confirm 凭证则放行）
+    // 3. 动态冲突探测（如 S1 导出/新建目标文件已存在，或协作档新建文件 → 升格 S3 停泊裁决；持当前回合用户 confirm 凭证放行）
     let target_exists_conflict = if registered.spec.effect_tier == SideEffectTier::S1ReversibleLocal
     {
         detect_s1_target_exists_conflict(action_id, Some(rt.ws_root), &params)
     } else {
         false
     };
-    let s1_conflict_decision_confirmed = target_exists_conflict
+    let collaborative_create_requires_confirm = registered.spec.effect_tier
+        == SideEffectTier::S1ReversibleLocal
+        && rt.permission_level == AgentPermissionLevel::Standard
+        && is_collaborative_gated_file_creation_action(action_id);
+    let s1_decision_confirmed = (target_exists_conflict || collaborative_create_requires_confirm)
         && has_confirmed_decision_for_turn(
             rt.db,
             rt.workspace_id,
             rt.turn_id,
             rt.decision_receipt_ids,
         );
+    let s1_conflict_decision_confirmed = target_exists_conflict && s1_decision_confirmed;
 
-    // 4. ActionPolicyEngine 裁决（3 条硬门禁 × S0/S1/S2/S3 → SM-AG-02 五分支）
+    // 4. ActionPolicyEngine 裁决（3 条硬门禁 × 权限档位 × S0/S1/S2/S3 → SM-AG-02 五分支）
     let policy_ctx = ActionPolicyContext {
         profile: rt.profile,
         gate_passed: rt.gate_passed,
@@ -379,7 +431,9 @@ pub async fn exec_invoke_action<R: tauri::Runtime>(
         ws_root: Some(rt.ws_root),
         mounted,
         target_exists_conflict,
-        s1_conflict_decision_confirmed,
+        s1_conflict_decision_confirmed: s1_decision_confirmed,
+        permission_level: rt.permission_level,
+        authorized_targets: rt.authorized_targets,
     };
     let decision = evaluate_action_policy(&registered.spec, &policy_ctx, &params);
     if super::dev_log::track_a_enabled() {
@@ -691,6 +745,8 @@ mod tests {
             call_id: "call-1",
             cancelled: None,
             decision_receipt_ids: &[],
+            permission_level: AgentPermissionLevel::Autonomous,
+            authorized_targets: None,
         };
 
         // 2. S0 直接执行 compute.math
@@ -802,6 +858,54 @@ mod tests {
         let overwritten = std::fs::read_to_string(dir.join("note.html")).unwrap();
         assert_ne!(overwritten, "existing html");
         assert!(overwritten.contains("正文内容"));
+
+        // 4c. WP-1.4a：协作档新建 doc.create_xlsx 必须停泊 decision_parked；cancel 凭证仍拦截；confirm 凭证后成功建表；workbook.* 越权目标被拒
+        let mut allowed_wb = HashSet::new();
+        allowed_wb.insert("authorized.xlsx".to_string());
+        let rt_collab = InvokeActionRuntime {
+            permission_level: AgentPermissionLevel::Standard,
+            authorized_targets: Some(&allowed_wb),
+            ..rt
+        };
+        let collab_parked_res = exec_invoke_action::<tauri::Wry>(
+            None,
+            &rt_collab,
+            &json!({ "action_id": "doc.create_xlsx", "params": { "relPath": "q3_sales.xlsx" } }),
+        )
+        .await
+        .unwrap();
+        let collab_parked: Value = serde_json::from_str(&collab_parked_res).unwrap();
+        assert_eq!(collab_parked["ok"], false);
+        assert_eq!(collab_parked["outcomeKind"], "decision_parked");
+        assert_eq!(collab_parked["payload"]["escalationFromS1"], true);
+        assert!(!dir.join("q3_sales.xlsx").exists());
+
+        let rt_collab_confirm = InvokeActionRuntime {
+            decision_receipt_ids: &confirm_ids,
+            ..rt_collab
+        };
+        let collab_ok_res = exec_invoke_action::<tauri::Wry>(
+            None,
+            &rt_collab_confirm,
+            &json!({ "action_id": "doc.create_xlsx", "params": { "relPath": "q3_sales.xlsx" } }),
+        )
+        .await
+        .unwrap();
+        let collab_ok: Value = serde_json::from_str(&collab_ok_res).unwrap();
+        assert_eq!(collab_ok["ok"], true);
+        assert_eq!(collab_ok["outcomeKind"], "executed");
+        assert!(dir.join("q3_sales.xlsx").exists());
+
+        let unauth_wb_res = exec_invoke_action::<tauri::Wry>(
+            None,
+            &rt_collab,
+            &json!({ "action_id": "workbook.set_layout", "params": { "relPath": "q3_sales.xlsx", "sheetId": "1" } }),
+        )
+        .await
+        .unwrap();
+        let unauth_wb: Value = serde_json::from_str(&unauth_wb_res).unwrap();
+        assert_eq!(unauth_wb["ok"], false);
+        assert_eq!(unauth_wb["error"]["code"], "AG_EDIT_TARGET_UNAUTHORIZED");
 
         // 5. 未挂载 UI 动作快速诚实拒绝
         hub.sync_ui_availability(UiActionAvailabilitySyncV1 {

@@ -587,6 +587,25 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     if c.name == "discover_actions" {
                         Some(ag::action_meta_tools::exec_discover_actions(&hub, params))
                     } else {
+                        let ws_root = self.st.read_ctx.root();
+                        let canonicalize_rel = |raw: &str| -> String {
+                            if let Ok(abs) = crate::workspace::resolve_in_workspace(ws_root, raw.trim()) {
+                                if let Ok(rel) = abs.strip_prefix(ws_root) {
+                                    return rel.to_string_lossy().replace('\\', "/");
+                                }
+                            }
+                            raw.trim().trim_start_matches("./").replace('\\', "/")
+                        };
+                        let mut authorized_targets: std::collections::HashSet<String> = self
+                            .ctx
+                            .explicit_edit_target_set
+                            .paths()
+                            .into_iter()
+                            .map(|p| canonicalize_rel(&p))
+                            .collect();
+                        if let Some(active) = self.ctx.active_doc_path.as_deref() {
+                            authorized_targets.insert(canonicalize_rel(active));
+                        }
                         let rt = ag::action_meta_tools::InvokeActionRuntime {
                             hub: &hub,
                             profile: &self.ctx.runtime_profile,
@@ -598,12 +617,14 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             terminal: self.ctx.terminal_latch.is_set(),
                             read_ctx: &self.st.read_ctx,
                             workspace_id: &self.ctx.workspace_id_for_turn,
-                            ws_root: self.st.read_ctx.root(),
+                            ws_root,
                             db: &self.ctx.state.db,
                             turn_id: &self.ctx.turn_id,
                             call_id: &c.id,
                             cancelled: Some(self.ctx.cancelled.as_ref()),
                             decision_receipt_ids: &execution_grant.decision_receipt_ids,
+                            permission_level: self.st.capability_factors.permission_level,
+                            authorized_targets: Some(&authorized_targets),
                         };
                         let invoke_res = ag::action_meta_tools::exec_invoke_action(
                             Some(&self.ctx.app),
