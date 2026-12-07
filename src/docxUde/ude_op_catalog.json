@@ -68,12 +68,15 @@
         "horizontalRule": { "nodeType": "horizontalRule", "isPageBreak": true },
         "table": { "nodeType": "table", "hasHeaderRow": true, "borderStyle": "grid", "rows": [["列1", "列2"], ["值1", [{"text": "加粗值", "format": {"bold": true, "color": "#0055CC"}}]]] },
         "tocBlock": { "nodeType": "tocBlock", "title": "目录", "maxLevel": 3, "breakAfter": true },
-        "columnChart": { "nodeType": "columnChart", "title": "年度对比", "categories": ["Q1", "Q2"], "series": [{"name": "指标A", "color": "#2563EB", "values": [12, 24]}] },
+        "columnChart": { "nodeType": "columnChart", "chartType": "column", "title": "年度对比", "categories": ["Q1", "Q2"], "series": [{"name": "指标A", "color": "#2563EB", "values": [12, 24]}] },
         "shape": { "nodeType": "shape", "shapeKind": "roundRect", "text": "核心模块", "fillColor": "#EFF6FF", "strokeColor": "#156082" },
         "coverPage": { "nodeType": "coverPage", "title": "Q3 业务复盘汇报", "subtitle": "核心指标与下季度规划", "author": "产品与研发团队", "date": "2026年12月", "accentColor": "#0F4761", "coverStyle": "classic", "coverAlign": "center", "breakAfter": true },
         "mathBlock": { "nodeType": "mathBlock", "latex": "f(x) = ax^2 + bx + c \\quad (a \\neq 0)" },
         "imageBlock": { "nodeType": "imageBlock", "src": ".binder/assets/maps/world.png", "alt": "世界地图", "width": "580px", "textAlign": "center" },
         "visualBlock": { "nodeType": "visualBlock", "kind": "functionPlot", "spec": { "expressions": "x^2 - 2*x - 3", "xMin": -4, "xMax": 6, "title": "f(x) = x² - 2x - 3" } }
+      },
+      "specNotes": {
+        "columnChart": "chartType 可选 column|bar|line|pie|area|scatter；系列颜色 color 必须写在 series[] 元素内（如 {\"name\":\"指标A\",\"color\":\"#2563EB\",\"values\":[12,24]}），严禁放在 spec 顶层。"
       },
       "ops": [
         { "op": "block.replace", "required": ["blockId", "content"], "optional": ["inheritFormatting", "allowAtomRemoval"] },

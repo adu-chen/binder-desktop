@@ -3053,4 +3053,61 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
 
     clearDocxV2Session(relPath);
   });
+
+  it("清源 v2（W-1/W-3）: columnChart 目录真源含 chartType 与 specNotes；object.update(shape/callout) 清空 ooxmlNativeSnapshot 后写回不被旧 XML 覆盖", async () => {
+    const catalog = (await import("./ude_op_catalog.json")).default;
+    const blockDomain = (catalog.domains as Record<string, { specExamples?: Record<string, Record<string, unknown>>; specNotes?: Record<string, string> }>).block;
+    expect(blockDomain.specExamples?.columnChart?.chartType).toBe("column");
+    expect(blockDomain.specNotes?.columnChart).toContain("series[]");
+
+    const { patchDocxFromPmJson } = await import("../docxEngine/pmToDocxPatch");
+    const JSZip = (await import("jszip")).default;
+
+    const staleXml = "<w:p><w:r><w:t>STALE_OLD_SHAPE_XML</w:t></w:r></w:p>";
+    const state = createUniversalState({
+      type: "doc",
+      content: [
+        {
+          type: "shape",
+          attrs: {
+            blockId: "b_x_SHP_W3",
+            shapeType: "roundRect",
+            text: "旧形状文案",
+            fillColor: "#EFF6FF",
+            strokeColor: "#156082",
+            ooxmlOriginalXml: staleXml,
+            ooxmlNativeSnapshot: "stale-shape-snapshot-fp",
+          },
+        },
+      ],
+    });
+
+    const updated = executeUdeTransaction(state, {
+      operations: [
+        {
+          op: "object.update",
+          targetId: "b_x_SHP_W3",
+          attrs: { text: "更新后形状文案", fillColor: "#FEF3C7" },
+        },
+      ],
+    });
+    expect(updated.ok).toBe(true);
+    if (!updated.ok) return;
+    const nextShape = updated.nextState.editorState.doc.child(0);
+    expect(nextShape.attrs.ooxmlOriginalXml).toBeNull();
+    expect(nextShape.attrs.ooxmlNativeSnapshot).toBeNull();
+
+    const baseZip = new JSZip();
+    baseZip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
+    baseZip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+    baseZip.file("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`);
+    baseZip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>init</w:t></w:r></w:p><w:sectPr/></w:body></w:document>`);
+    const baseBytes = await baseZip.generateAsync({ type: "uint8array" });
+
+    const patched = await patchDocxFromPmJson(baseBytes, updated.nextState.editorState.doc.toJSON());
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const outXml = await outZip.file("word/document.xml")!.async("string");
+    expect(outXml).not.toContain("STALE_OLD_SHAPE_XML");
+    expect(outXml).toContain("更新后形状文案");
+  });
 });

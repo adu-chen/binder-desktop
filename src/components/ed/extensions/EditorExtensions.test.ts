@@ -3520,4 +3520,119 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(tbl.style.maxWidth).toBe("100%");
     expect(tbl.style.tableLayout).toBe("fixed");
   });
+
+  // covers: BR-ED-DATA-001, BR-DOC-DATA-002
+  it("P0 封面副标题回归：活跃 TipTap Editor 插入 coverPage → 复合 ude_batch 执行 object.update(subtitle) + block.insert(columnChart) → editor.state.doc / 渲染 DOM / OOXML 写回再解码三处均为新副标题", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const editor = new Editor({
+      element: host,
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          { type: "paragraph", attrs: { blockId: "b_p_COV_BODY" }, content: [{ type: "text", text: "正文首段" }] },
+        ],
+      },
+    });
+
+    try {
+      // 1. 经 UDE 在活跃 Editor 插入自建 coverPage，确认所有 coverLine 为 editable=true 且 presentation 合法
+      const insertCover = runUdeTransactionOnEditor(editor, {
+        commitMode: "apply",
+        operations: [
+          {
+            op: "block.insert",
+            position: "prepend",
+            spec: {
+              nodeType: "coverPage",
+              blockId: "b_cov_LIVE1",
+              title: "Q3 业务复盘汇报",
+              subtitle: "核心业绩与下季度经营规划",
+              author: "经营分析部",
+              date: "2026-10",
+              accentColor: "#0F4761",
+              coverStyle: "classic",
+            },
+          },
+        ],
+      });
+      expect(insertCover.ok).toBe(true);
+      const coverNodeBefore = editor.state.doc.child(0);
+      expect(coverNodeBefore.type.name).toBe("coverPage");
+      expect(coverNodeBefore.child(0).attrs.editable).toBe(true);
+      expect(coverNodeBefore.child(0).attrs.presentation?.[0]).toBe("h1");
+      expect(coverNodeBefore.child(1).attrs.editable).toBe(true);
+      expect(host.querySelector('[data-cover-field="subtitle"]')?.textContent).toBe("核心业绩与下季度经营规划");
+      expect(host.querySelector('[data-cover-field="subtitle"]')?.getAttribute("data-cover-editable")).toBe("1");
+
+      // 2. 复合 ude_batch：object.update(coverPage, subtitle) + block.insert(columnChart)
+      const newSubtitle = "2026 Q3 经营复盘与 Q4 增长规划";
+      const compoundRes = runUdeTransactionOnEditor(editor, {
+        commitMode: "apply",
+        operations: [
+          {
+            op: "object.update",
+            targetId: "b_cov_LIVE1",
+            attrs: { subtitle: newSubtitle },
+          },
+          {
+            op: "block.insert",
+            position: "append",
+            spec: {
+              nodeType: "columnChart",
+              blockId: "b_x_CHART_LIVE1",
+              title: "季度营收趋势",
+              categories: ["Q1", "Q2", "Q3"],
+              series: [{ name: "营收", values: [90, 105, 120] }],
+            },
+          },
+        ],
+      });
+      expect(compoundRes.ok).toBe(true);
+
+      // 校验 1：editor.state.doc 中的副标题与柱状图均已生效
+      const coverNodeAfter = editor.state.doc.child(0);
+      let docSubtitle = "";
+      coverNodeAfter.forEach((line) => {
+        if (line.attrs.field === "subtitle") docSubtitle = line.textContent;
+      });
+      expect(docSubtitle).toBe(newSubtitle);
+      let hasInsertedChart = false;
+      editor.state.doc.forEach((n) => {
+        if (n.type.name === "columnChart" && n.attrs?.blockId === "b_x_CHART_LIVE1") {
+          hasInsertedChart = true;
+        }
+      });
+      expect(hasInsertedChart).toBe(true);
+
+      // 校验 2：真实渲染 DOM [data-cover-field="subtitle"] 已同步刷新且保持可编辑
+      const subtitleEl = host.querySelector<HTMLElement>('[data-cover-field="subtitle"]');
+      expect(subtitleEl?.textContent).toBe(newSubtitle);
+      expect(subtitleEl?.getAttribute("data-cover-editable")).toBe("1");
+      expect(subtitleEl?.getAttribute("contenteditable")).toBeNull();
+
+      // 校验 3：patchDocxFromPmJson 写回 .docx 再经 parseDocx + docxModelToPmJson 解码后副标题 100% 为新文案
+      const JSZip = (await import("jszip")).default;
+      const { patchDocxFromPmJson, parseDocx, docxModelToPmJson } = await import("../../../docxEngine");
+      const baseZip = new JSZip();
+      baseZip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
+      baseZip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+      baseZip.file("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`);
+      baseZip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>init</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>`);
+      const baseBytes = await baseZip.generateAsync({ type: "uint8array" });
+
+      const patched = await patchDocxFromPmJson(baseBytes, editor.getJSON());
+      const reparsed = await parseDocx(patched.bytes);
+      const { doc: reparsedPm } = docxModelToPmJson(reparsed);
+      const reparsedCover = (reparsedPm.content ?? []).find((n) => n.type === "coverPage");
+      expect(reparsedCover).toBeDefined();
+      const reparsedSubtitleLine = (reparsedCover?.content ?? []).find((l) => l.attrs?.field === "subtitle");
+      const reparsedSubtitleText = (reparsedSubtitleLine?.content ?? []).map((t) => t.text ?? "").join("");
+      expect(reparsedSubtitleText).toBe(newSubtitle);
+    } finally {
+      editor.destroy();
+      host.remove();
+    }
+  });
 });

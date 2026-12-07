@@ -1,6 +1,7 @@
 import { Fragment, type Mark, type Node as PMNode, type Schema } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { TableMap } from "@tiptap/pm/tables";
+import { COVER_LINE_PRESENTATIONS } from "../components/ed/extensions/CoverPage";
 import {
   allocateUniqueImageId,
   allocateUniqueNonParaBlockId,
@@ -560,11 +561,11 @@ export function buildBlockNodeFromSpec(
       ? { ...(titleFormat ?? {}), ...(titleColor ? { color: titleColor } : {}) }
       : undefined;
 
-    const fieldSpecs: Array<{ field: "title" | "subtitle" | "author" | "date"; role: string; tag: string; defaultText: string }> = [
-      { field: "title", role: "title", tag: "h1", defaultText: "" },
-      { field: "subtitle", role: "subtitle", tag: "p", defaultText: "" },
-      { field: "author", role: "meta", tag: "p", defaultText: "" },
-      { field: "date", role: "meta", tag: "p", defaultText: "" },
+    const fieldSpecs: Array<{ field: "title" | "subtitle" | "author" | "date"; defaultText: string }> = [
+      { field: "title", defaultText: "" },
+      { field: "subtitle", defaultText: "" },
+      { field: "author", defaultText: "" },
+      { field: "date", defaultText: "" },
     ];
     const hasAnyExplicitField = fieldSpecs.some((f) => merged[f.field] !== undefined);
     const coverLines: PMNode[] = [];
@@ -580,7 +581,12 @@ export function buildBlockNodeFromSpec(
               : child,
           );
         }
-        coverLines.push(coverLineType.create({ field: f.field, role: f.role, tag: f.tag }, inlineNodes));
+        coverLines.push(
+          coverLineType.create(
+            { field: f.field, editable: true, presentation: COVER_LINE_PRESENTATIONS[f.field] },
+            inlineNodes,
+          ),
+        );
       }
     }
     const node = coverLines.length > 0
@@ -1656,6 +1662,9 @@ export function applySingleBlockOrObjectOperation(
       if ("ooxmlOriginalXml" in nextCoverAttrs && !("ooxmlOriginalXml" in rawAttrs)) {
         nextCoverAttrs.ooxmlOriginalXml = null;
       }
+      if ("ooxmlNativeSnapshot" in nextCoverAttrs && !("ooxmlNativeSnapshot" in rawAttrs)) {
+        nextCoverAttrs.ooxmlNativeSnapshot = null;
+      }
 
       const fieldKeys = ["title", "subtitle", "author", "date"] as const;
       const hasFieldTextUpdate = fieldKeys.some((k) => rawAttrs[k] !== undefined);
@@ -1703,17 +1712,21 @@ export function applySingleBlockOrObjectOperation(
                 : child,
             );
           }
-          nextLines.push(line.type.create({ ...(line.attrs ?? {}) }, inlineNodes));
+          const nextLineAttrs: Record<string, unknown> = { ...(line.attrs ?? {}) };
+          if (nextCoverAttrs.owned === true) {
+            nextLineAttrs.editable = true;
+            if (
+              field && (field === "title" || field === "subtitle" || field === "author" || field === "date")
+              && (!Array.isArray(nextLineAttrs.presentation) || nextLineAttrs.presentation.length < 2)
+            ) {
+              nextLineAttrs.presentation = COVER_LINE_PRESENTATIONS[field];
+            }
+          }
+          nextLines.push(line.type.create(nextLineAttrs, inlineNodes));
         });
         // 补建缺失的 coverLine 子行（避免空封面或局部封面更新 title/subtitle/author/date 时被静默丢弃）
         const coverLineType = schema.nodes.coverLine;
         if (hasFieldTextUpdate && coverLineType) {
-          const metaDefaults: Record<typeof fieldKeys[number], { role: string; tag: string }> = {
-            title: { role: "title", tag: "h1" },
-            subtitle: { role: "subtitle", tag: "p" },
-            author: { role: "meta", tag: "p" },
-            date: { role: "meta", tag: "p" },
-          };
           for (const fk of fieldKeys) {
             if (rawAttrs[fk] !== undefined && !seenFields.has(fk)) {
               let inlineNodes = buildInlineNodes(schema, rawAttrs[fk] as string | InlineRunSpec[]);
@@ -1726,7 +1739,7 @@ export function applySingleBlockOrObjectOperation(
               }
               nextLines.push(
                 coverLineType.create(
-                  { field: fk, role: metaDefaults[fk].role, tag: metaDefaults[fk].tag },
+                  { field: fk, editable: true, presentation: COVER_LINE_PRESENTATIONS[fk] },
                   inlineNodes,
                 ),
               );
@@ -1763,6 +1776,9 @@ export function applySingleBlockOrObjectOperation(
     const nextAttrs: Record<string, unknown> = { ...(targetNode.attrs ?? {}), ...rawAttrs };
     if ("ooxmlOriginalXml" in nextAttrs && !("ooxmlOriginalXml" in rawAttrs)) {
       nextAttrs.ooxmlOriginalXml = null;
+    }
+    if ("ooxmlNativeSnapshot" in nextAttrs && !("ooxmlNativeSnapshot" in rawAttrs)) {
+      nextAttrs.ooxmlNativeSnapshot = null;
     }
     tr.setNodeMarkup(targetPos, undefined, nextAttrs);
     return {

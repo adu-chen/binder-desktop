@@ -38,12 +38,13 @@ declare module "@tiptap/core" {
 
 // 仅保留结构级字号与行间节奏；对齐与配色交由 .ed-cover-page 版式类与 --ed-cover-accent 驱动，
 // 避免内联 text-align / color 锁死版式切换与主题色。
-const templateStyles = [
-  "margin-top:48pt;margin-bottom:12pt;font-size:28pt;font-weight:bold",
-  "margin-bottom:24pt;font-size:14pt",
-  "margin-top:40pt;margin-bottom:6pt;font-size:12pt",
-  "margin-bottom:12pt;font-size:11pt",
-];
+// W-2 单一真源：供 CoverPage / docxUde/blockAndObjectOps / docxEngine/docxToPmJson 三端统一复用。
+export const COVER_LINE_PRESENTATIONS: Record<CoverField, [string, { style: string }]> = {
+  title: ["h1", { style: "margin-top:48pt;margin-bottom:12pt;font-size:28pt;font-weight:bold" }],
+  subtitle: ["p", { style: "margin-bottom:24pt;font-size:14pt" }],
+  author: ["p", { style: "margin-top:40pt;margin-bottom:6pt;font-size:12pt" }],
+  date: ["p", { style: "margin-bottom:12pt;font-size:11pt" }],
+};
 
 function buildCoverLine(
   schema: Schema,
@@ -59,10 +60,7 @@ function buildCoverLine(
 }
 
 function templateCover(schema: Schema, values: Pick<CoverPageAttrs, "title" | "subtitle" | "author" | "date">) {
-  return fields.map((field, index) => buildCoverLine(schema, field, true, [
-    index === 0 ? "h1" : "p",
-    { style: templateStyles[index] },
-  ], values[field]));
+  return fields.map((field) => buildCoverLine(schema, field, true, COVER_LINE_PRESENTATIONS[field], values[field]));
 }
 
 function readCover(element: HTMLElement, schema: Schema): Fragment {
@@ -120,10 +118,32 @@ export const CoverLine = Node.create({
   renderHTML({ node }) { return lineSpec(node); },
   addNodeView() {
     return ({ node }) => {
+      let currentNode = node;
       const result = DOMSerializer.renderSpec(document, lineSpec(node));
       const dom = result.dom as HTMLElement;
-      if (!node.attrs.editable) dom.contentEditable = "false";
-      return { dom, contentDOM: result.contentDOM };
+      const syncAttrs = (n: PMNode) => {
+        dom.dataset.coverField = n.attrs.field ?? "";
+        dom.dataset.coverEditable = n.attrs.editable ? "1" : "0";
+        if (!n.attrs.editable) {
+          dom.contentEditable = "false";
+        } else {
+          dom.removeAttribute("contenteditable");
+        }
+      };
+      syncAttrs(node);
+      return {
+        dom,
+        contentDOM: result.contentDOM,
+        update(updatedNode) {
+          if (updatedNode.type !== currentNode.type) return false;
+          const prevPres = JSON.stringify(currentNode.attrs.presentation ?? null);
+          const nextPres = JSON.stringify(updatedNode.attrs.presentation ?? null);
+          if (prevPres !== nextPres) return false;
+          currentNode = updatedNode;
+          syncAttrs(updatedNode);
+          return true;
+        },
+      };
     };
   },
 });

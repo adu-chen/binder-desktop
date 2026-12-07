@@ -27,6 +27,7 @@ export interface UdeCatalogDomainEntry {
   supportedVisualKinds?: string[];
   selectorSchema?: Record<string, unknown>;
   specExamples?: Record<string, unknown>;
+  specNotes?: Record<string, string>;
   visualExamples?: Record<string, unknown>;
   patchExample?: Record<string, unknown>;
   ops: UdeCatalogOpEntry[];

@@ -9,6 +9,7 @@ import type {
   TableCell,
   TableModel,
 } from "./types";
+import { COVER_LINE_PRESENTATIONS } from "../components/ed/extensions/CoverPage";
 import { decodeFnPlotSpecFromAlt, decodeVisualAssetMetaFromAlt } from "../components/ed/extensions/ResizableImage";
 import { ommlToLatex } from "./math";
 import { formatParaBorderCss, resolveDirectParaBorderSide } from "./styleCascadeResolver";
@@ -820,7 +821,7 @@ function buildCoverPageFromBlocks(
       attrs: {
         field: "title",
         editable: true,
-        presentation: ["h1", { style: "margin-top:48pt;margin-bottom:12pt;font-size:28pt;font-weight:bold" }],
+        presentation: COVER_LINE_PRESENTATIONS.title,
       },
       content: [{ type: "text", text: "文档标题" }],
     });

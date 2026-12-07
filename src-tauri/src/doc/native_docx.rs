@@ -3,16 +3,11 @@
 //! 保存仍由 DOC 返回字节，落盘与身份/基线守卫仍由现有路由和 WS 持有。
 
 use crate::ipc::IpcError;
-#[cfg(test)]
-use std::path::Path;
 
 mod archive;
 mod blank;
 #[cfg(test)]
 mod block_apply;
-
-#[cfg(test)]
-pub(crate) use block_apply::apply_block_changes;
 mod body;
 mod blocks;
 mod html;
@@ -61,8 +56,6 @@ pub use patch::{
     patch_docx_with_html_and_page_setup,
 };
 pub use read::docx_to_edit_html;
-#[cfg(test)]
-pub(crate) use projection::DocProjection;
 pub(crate) use read::docx_bytes_to_edit_html;
 
 const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -161,24 +154,6 @@ pub fn read_page_setup(bytes: &[u8]) -> Result<PageSetupMeta, IpcError> {
     read::read_page_metadata(bytes)
 }
 
-/**
- * @GOV
- * codes: BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-209
- * type: QUERY
- * chain: DOC-CONVERT
- * rules: BR-DOC-DATA-002
- * boundary: in=editorHtml | out=versionedDocProjection | consumer=doc.open_for_edit
- */
-#[cfg(test)]
-pub(crate) fn docx_to_edit_html_with_projection(
-    docx_path: &Path,
-    work_dir: &Path,
-) -> Result<(super::edit_chain::EditHtml, DocProjection), IpcError> {
-    let bytes = std::fs::read(docx_path)
-        .map_err(|e| IpcError::new("DOC_CONVERT_FAILED", &format!("读 docx 失败: {e}"), true, false))?;
-    read::docx_bytes_to_edit_html_with_projection(&bytes, work_dir)
-}
-
 /// 把打开侧产出的编辑 HTML 投影为版本化结构（对照测试专用）。
 #[cfg(test)]
 pub(crate) fn project_edit_document(html: &str) -> projection::DocProjection {
@@ -186,24 +161,14 @@ pub(crate) fn project_edit_document(html: &str) -> projection::DocProjection {
 }
 
 #[cfg(test)]
-pub(crate) struct SubmittedEdit<'a> {
-    html: &'a str,
+pub(crate) struct SubmittedEdit {
     blocks: Vec<blocks::NormalizedTopBlock>,
 }
 
 #[cfg(test)]
-impl<'a> SubmittedEdit<'a> {
-    pub(crate) fn parse(html: &'a str) -> Self {
-        Self { html, blocks: html::parse_html_to_top_blocks(html) }
-    }
-
-    pub(crate) fn patch(
-        self,
-        base: &[u8],
-        media_dir: Option<&std::path::Path>,
-        page_setup: Option<&PageSetupMeta>,
-    ) -> Result<Vec<u8>, IpcError> {
-        patch::patch_submitted_blocks(base, self.html, self.blocks, media_dir, page_setup)
+impl SubmittedEdit {
+    pub(crate) fn parse(html: &str) -> Self {
+        Self { blocks: html::parse_html_to_top_blocks(html) }
     }
 
     pub(crate) fn source_anchors(&self) -> std::collections::BTreeMap<String, usize> {
