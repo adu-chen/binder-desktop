@@ -561,12 +561,54 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
   });
 
   it("组 6：待审提案渲染裁决条，接受/拒绝调用 IPC 并派发提案变更事件", async () => {
-    h.state.proposals = [PROPOSAL];
+    const typedSampleProposal: XlsxProposal = {
+      ...PROPOSAL,
+      samples: [
+        {
+          sheetId: "1",
+          sheetName: "预算",
+          row: 0,
+          col: 0,
+          address: "A1",
+          beforeValue: { kind: "number", value: 100 },
+          afterValue: { kind: "number", value: 250 },
+          afterFormula: "=B1*2.5",
+          beforeDisplay: "100",
+          afterDisplay: "=B1*2.5 (250)",
+        },
+      ],
+    };
+    h.state.proposals = [typedSampleProposal];
     const changed = vi.fn();
     window.addEventListener("binder:xlsx-proposals-changed", changed);
 
     await mountEditor();
-    await screen.findByTestId("xlsx-diff-cards");
+    const cards = await screen.findByTestId("xlsx-diff-cards");
+    expect(cards.textContent).toContain("A1: 100 → =B1*2.5 (250)");
+    expect(cards.textContent).not.toContain("(空) → (空)");
+
+    // WP-1.5b：监听 binder:xlsx-session-changed 增量刷新，实时同步后端草稿落格
+    fireEvent(
+      window,
+      new CustomEvent("binder:xlsx-session-changed", {
+        detail: {
+          relPath: PATH,
+          revision: 2,
+          dirty: true,
+          affectedCells: [
+            {
+              sheetId: "1",
+              row: 0,
+              col: 0,
+              address: "A1",
+              value: { kind: "number", value: 250 },
+              formula: "=B1*2.5",
+            },
+          ],
+          fullReloadNeeded: false,
+        },
+      }),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "接受变更" }));
     await waitFor(() => expect(h.acceptXlsxProposal).toHaveBeenCalledWith("plan-1"));
@@ -574,7 +616,7 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
     await waitFor(() => expect(screen.queryByTestId("xlsx-diff-cards")).toBeNull());
 
     // 再次回到待审态，验证拒绝路径。
-    h.state.proposals = [PROPOSAL];
+    h.state.proposals = [typedSampleProposal];
     changed.mockClear();
     fireEvent(window, new CustomEvent("binder:xlsx-proposals-changed", { detail: { path: PATH } }));
     await screen.findByTestId("xlsx-diff-cards");

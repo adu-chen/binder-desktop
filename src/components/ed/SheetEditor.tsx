@@ -29,6 +29,7 @@ import {
   deleteXlsxSheet,
   duplicateXlsxSheet,
   formatA1Address,
+  formatXlsxDryRunSide,
   listXlsxProposals,
   mutateXlsxGrid,
   normalizeRawInputToPatch,
@@ -428,8 +429,41 @@ export function SheetEditor({ path }: { path: string }) {
     }
   }, [path]);
 
-  // 监听恢复与提案变更事件（同时订阅 Tauri 后端 IPC 事件与前端 DOM 事件）
+  // 监听恢复、提案变更与会话草稿实时变更事件（同时订阅 Tauri 后端 IPC 事件与前端 DOM 事件）
   useEffect(() => {
+    interface SessionChangedPayload {
+      relPath?: string;
+      path?: string;
+      revision?: number;
+      dirty?: boolean;
+      affectedCells?: XlsxAffectedCell[];
+      fullReloadNeeded?: boolean;
+    }
+    const handleSessionChanged = (payload?: SessionChangedPayload) => {
+      const evPath = payload?.relPath ?? payload?.path;
+      if (evPath && evPath !== path) return;
+      if (payload?.fullReloadNeeded) {
+        requestReload();
+        return;
+      }
+      if (Array.isArray(payload?.affectedCells) && payload.affectedCells.length > 0) {
+        applyAffectedCells(payload.affectedCells);
+        if (typeof payload.revision === "number") {
+          setSnapshot((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  revision: Math.max(prev.revision, payload.revision!),
+                  dirty: payload.dirty ?? true,
+                }
+              : prev,
+          );
+        }
+        bumpRender();
+        return;
+      }
+      requestReload();
+    };
     const onDocRestored = (e: Event) => {
       const detail = (e as CustomEvent<{ path?: string }>).detail;
       if (detail?.path === path) requestReload();
@@ -438,10 +472,15 @@ export function SheetEditor({ path }: { path: string }) {
       const detail = (e as CustomEvent<{ path?: string }>).detail;
       if (!detail?.path || detail.path === path) void refreshProposals();
     };
+    const onSessionChangedDom = (e: Event) => {
+      handleSessionChanged((e as CustomEvent<SessionChangedPayload>).detail);
+    };
     window.addEventListener("binder:doc-restored", onDocRestored);
     window.addEventListener("binder:xlsx-proposals-changed", onProposalsChangedDom);
+    window.addEventListener("binder:xlsx-session-changed", onSessionChangedDom);
 
-    let unlistenTauri: (() => void) | null = null;
+    let unlistenProposalsTauri: (() => void) | null = null;
+    let unlistenSessionTauri: (() => void) | null = null;
     let disposed = false;
     void listen<{ path?: string }>("binder:xlsx-proposals-changed", (event) => {
       const evPath = event.payload?.path;
@@ -449,7 +488,17 @@ export function SheetEditor({ path }: { path: string }) {
     })
       .then((fn) => {
         if (disposed) fn();
-        else unlistenTauri = fn;
+        else unlistenProposalsTauri = fn;
+      })
+      .catch(() => {
+        // 非 Tauri 测试环境静默跳过
+      });
+    void listen<SessionChangedPayload>("binder:xlsx-session-changed", (event) => {
+      handleSessionChanged(event.payload);
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlistenSessionTauri = fn;
       })
       .catch(() => {
         // 非 Tauri 测试环境静默跳过
@@ -459,9 +508,11 @@ export function SheetEditor({ path }: { path: string }) {
       disposed = true;
       window.removeEventListener("binder:doc-restored", onDocRestored);
       window.removeEventListener("binder:xlsx-proposals-changed", onProposalsChangedDom);
-      unlistenTauri?.();
+      window.removeEventListener("binder:xlsx-session-changed", onSessionChangedDom);
+      unlistenProposalsTauri?.();
+      unlistenSessionTauri?.();
     };
-  }, [path, refreshProposals, requestReload]);
+  }, [path, refreshProposals, requestReload, applyAffectedCells, bumpRender]);
 
   // 初始化或强制重载 Rust 权威会话
   useEffect(() => {
@@ -668,10 +719,11 @@ export function SheetEditor({ path }: { path: string }) {
     for (const p of pendingProposals) {
       if (p.sheetId !== activeSheet.sheetId) continue;
       for (const s of p.samples) {
+        if (s.sheetId && s.sheetId !== activeSheet.sheetId) continue;
         map.set(cellKey(s.row, s.col), {
           planId: p.planId,
-          before: s.before,
-          after: s.after,
+          before: formatXlsxDryRunSide(s, "before"),
+          after: formatXlsxDryRunSide(s, "after"),
           summary: p.summary,
         });
       }
@@ -2119,8 +2171,18 @@ export function SheetEditor({ path }: { path: string }) {
     setAdjudicatingPlanId(planId);
     setErrorMsg(null);
     try {
-      await rejectXlsxProposal(planId);
+      const res = await rejectXlsxProposal(planId);
       deStore.applyBackendState(planId, "Rejected", true);
+      if (res?.session) {
+        syncXlsxRustSession(path, res.session);
+        setSnapshot(res.session);
+      }
+      if (res?.fullReloadNeeded) {
+        requestReload();
+      } else if (Array.isArray(res?.affectedCells) && res.affectedCells.length > 0) {
+        applyAffectedCells(res.affectedCells);
+        bumpRender();
+      }
       await refreshProposals();
       window.dispatchEvent(
         new CustomEvent("binder:xlsx-proposals-changed", { detail: { path } }),

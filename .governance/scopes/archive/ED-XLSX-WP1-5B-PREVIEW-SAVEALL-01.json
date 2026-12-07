@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "task_id": "ED-XLSX-WP1-5B-PREVIEW-SAVEALL-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "ED",
+  "status": "READY",
+  "created_at": "2026-12-07",
+  "issue_trace": ".governance/issues/ED-XLSX-WP1-5B-PREVIEW-SAVEALL-01.md",
+  "allowed_files": [
+    "src/services/xlsxService.ts",
+    "src/components/ed/sheet/overlays/SheetDiffOverlay.tsx",
+    "src/components/ed/SheetEditor.tsx",
+    "src/services/edService.ts",
+    "src/services/edRuntime.test.ts",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    ".governance/issues/ED-XLSX-WP1-5B-PREVIEW-SAVEALL-01.md",
+    ".governance/scopes/ED-XLSX-WP1-5B-PREVIEW-SAVEALL-01.json"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/doc/native_xlsx.rs",
+    "src-tauri/src/ed/xlsx_session/mod.rs",
+    "src-tauri/src/de/xlsx_diff.rs",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md"
+  ],
+  "scope_reason": "WP-1.5b：对齐 xlsxService 冻结 DTO 与 listDirtyXlsxSessions，修复 SheetDiffOverlay/SheetEditor 样本渲染与实时草稿刷新/回滚，开启 bxlsx supportsHeadless 与 Save All 无头脏工作簿兜底保存。",
+  "_archived_at": "2026-12-07T16:52:47.397Z"
+}

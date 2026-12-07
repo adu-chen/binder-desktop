@@ -50,7 +50,12 @@ import {
   listXlsxV2SessionPaths,
   syncXlsxRustSession,
 } from "../xlsxEngine";
-import { closeXlsxSession, saveXlsxSession } from "./xlsxService";
+import {
+  closeXlsxSession,
+  listDirtyXlsxSessions,
+  openXlsxSession,
+  saveXlsxSession,
+} from "./xlsxService";
 import { extractHeadlessBlockSnapshots } from "./edHeadlessPm";
 import { captureWorkspaceScope } from "./agWorkspaceRuntime";
 import { mark as markTiming } from "./edTiming";
@@ -1152,6 +1157,26 @@ async function performSaveAll(): Promise<SaveAllResult> {
     candidates.push({ relPath, isActive: false });
     tabPaths.add(relPath);
   }
+  // WP-1.5b：当工作区存在 .xlsx 文档、已载入工作簿会话或工作簿提案时，向 Rust 权威会话表拉取无头/后台脏会话，
+  // 防止未打开 UI 标签页的待保存工作簿被 Save All 遗漏；纯文本空工作区保持零冗余 IPC。
+  const mayHaveDirtyXlsx =
+    listXlsxV2SessionPaths().length > 0 ||
+    wsStore.getSnapshot().docs.some((d) => !d.isDir && /\.xlsx$/i.test(d.relPath)) ||
+    deStore.getSnapshot().diffs.some(
+      (d) => d.hostKind === "sheet" || d.patchKind === "xlsx_ops" || /\.xlsx$/i.test(d.relPath ?? ""),
+    );
+  if (mayHaveDirtyXlsx) {
+    try {
+      const backendDirtyXlsx = await listDirtyXlsxSessions();
+      for (const snap of backendDirtyXlsx) {
+        if (snap?.relPath && snap.dirty && !snap.readOnly) {
+          syncXlsxRustSession(snap.relPath, snap);
+        }
+      }
+    } catch {
+      // 非工作簿或测试 mock 未注册该命令时安全忽略，保持既有已载入外部会话保存
+    }
+  }
   for (const extPath of listExternalDirtyPaths()) {
     if (tabPaths.has(extPath)) continue;
     candidates.push({ relPath: extPath, isActive: false, isExternal: true });
@@ -1346,7 +1371,7 @@ registerSessionAdapter({
 registerSessionAdapter({
   format: "bxlsx",
   diffStrategy: "logical_state_preview",
-  supportsHeadless: false,
+  supportsHeadless: true,
   isExternalHost: true,
   matchesHeadlessPath: (relPath) => isXlsxEditable(relPath),
   isDirty: (relPath) => Boolean(getXlsxV2Session(relPath)?.dirty),
@@ -1436,6 +1461,12 @@ export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot 
   if (inflight) return inflight;
   const scope = captureWorkspaceScope();
   const task = (async (): Promise<OpenDocSnapshot | null> => {
+    if (isXlsxEditable(targetPath)) {
+      const snap = await openXlsxSession(targetPath, false, false);
+      if (!scope.isCurrent()) return null;
+      syncXlsxRustSession(targetPath, snap);
+      return null;
+    }
     if (nativeSourcePath || isDocxEditable(targetPath)) {
       const pkg = nativeSourcePath
         ? await openOoxmlPackage(nativeSourcePath, { draftFromNative: true })

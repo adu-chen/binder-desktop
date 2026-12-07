@@ -1,4 +1,4 @@
-import type { XlsxProposal } from "../../../../services/xlsxService";
+import { formatXlsxDryRunSide, type XlsxProposal } from "../../../../services/xlsxService";
 
 export interface SheetDiffOverlayProps {
   proposals: readonly XlsxProposal[];
@@ -6,18 +6,6 @@ export interface SheetDiffOverlayProps {
   onLocate?: (proposal: XlsxProposal) => void;
   onAccept: (planId: string) => void;
   onReject: (planId: string) => void;
-}
-
-function formatSampleValue(v: unknown): string {
-  if (v === null || v === undefined || v === "") return "(空)";
-  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return String(v);
-  if (typeof v === "object") {
-    const obj = v as { kind?: string; value?: unknown; formula?: string };
-    if (obj.formula) return obj.formula;
-    if (obj.kind === "empty") return "(空)";
-    if (obj.value !== undefined && obj.value !== null) return String(obj.value);
-  }
-  return String(v);
 }
 
 /**
@@ -69,7 +57,7 @@ export function SheetDiffOverlay({
                 {p.samples.length > 0
                   ? ` · ${p.samples
                       .slice(0, 3)
-                      .map((s) => `${s.address}: ${formatSampleValue(s.before)} → ${formatSampleValue(s.after)}`)
+                      .map((s) => `${s.address}: ${formatXlsxDryRunSide(s, "before")} → ${formatXlsxDryRunSide(s, "after")}`)
                       .join("；")}`
                   : ""}
               </span>

@@ -1874,6 +1874,7 @@ describe("DOCX 2.0 Block ID 跨会话继承（w14:paraId + customXml/binder-anch
     expect(findHeadlessAdapterForPath("notes/a.txt")?.format).toBe("text");
     expect(findHeadlessAdapterForPath("pages/index.html")?.format).toBe("html_file");
     expect(findHeadlessAdapterForPath("docs/report.draft.docx")?.format).toBe("html");
+    expect(findHeadlessAdapterForPath("sheets/budget.draft.xlsx")?.format).toBe("bxlsx");
     expect(findHeadlessAdapterForPath("slides/native.pptx")).toBeUndefined();
     expect(findExternalAdapterForPath("slides/deck.draft.pptx")?.format).toBe("bpptx");
     expect(findExternalAdapterForPath("sheets/budget.draft.xlsx")?.format).toBe("bxlsx");
@@ -1950,17 +1951,31 @@ describe("DOCX 2.0 Block ID 跨会话继承（w14:paraId + customXml/binder-anch
     expect(tabsStore.getPendingCloseTabId()).toBe(pptxTab.id);
     tabsStore.cancelPendingClose();
 
-    // 2. saveAllOpenDocuments() 统一保存 BPptx（纯 Rust 会话）与 BXlsx 脏会话并清脏
+    // 2. saveAllOpenDocuments() 统一保存 BPptx（纯 Rust 会话）、已开标签 BXlsx 与无头后台脏 BXlsx 并清脏
+    const headlessXlsxPath = "sheets/headless.draft.xlsx";
     const savedPaths: string[] = [];
     let pptxB64 = "";
     for (let i = 0; i < pptxBytes.length; i += 1) pptxB64 += String.fromCharCode(pptxBytes[i]!);
     pptxB64 = btoa(pptxB64);
     invokeMock.mockImplementation((_command, args) => {
       const request = (args as { request: { command: string; params?: { relPath?: string; sessionId?: string } } }).request;
-      if (request.command === "ed.xlsx_save_session") {
-        savedPaths.push(String(request.params?.relPath ?? ""));
+      if (request.command === "ed.xlsx_list_dirty_sessions") {
         return Promise.resolve(
-          ok({ session: xlsxSnapshot(false, 1), saved: { sha256: "x2", bytesWritten: 1 } }),
+          ok({
+            sessions: [
+              { ...xlsxSnapshot(true, 1), sessionId: "rust-xlsx-headless", relPath: headlessXlsxPath },
+            ],
+          }),
+        );
+      }
+      if (request.command === "ed.xlsx_save_session") {
+        const targetRel = String(request.params?.relPath ?? "");
+        savedPaths.push(targetRel);
+        return Promise.resolve(
+          ok({
+            session: { ...xlsxSnapshot(false, 1), relPath: targetRel },
+            saved: { sha256: "x2", bytesWritten: 1 },
+          }),
         );
       }
       if (request.command === "doc.pptx_save_session") {
@@ -1975,10 +1990,11 @@ describe("DOCX 2.0 Block ID 跨会话继承（w14:paraId + customXml/binder-anch
     try {
       const saveAllRes = await saveAllOpenDocuments();
       expect(saveAllRes.failed).toEqual([]);
-      expect(saveAllRes.saved.sort()).toEqual([pptxPath, xlsxPath].sort());
-      expect(savedPaths.sort()).toEqual([pptxPath, xlsxPath].sort());
+      expect(saveAllRes.saved.sort()).toEqual([headlessXlsxPath, pptxPath, xlsxPath].sort());
+      expect(savedPaths.sort()).toEqual([headlessXlsxPath, pptxPath, xlsxPath].sort());
       expect(isExternalSessionDirty(pptxPath)).toBe(false);
       expect(isExternalSessionDirty(xlsxPath)).toBe(false);
+      expect(isExternalSessionDirty(headlessXlsxPath)).toBe(false);
 
       // 3. 保存清脏后直接关闭标签，同步释放外部引擎内存会话
       expect(tabsStore.close(pptxTab.id)).toBe(true);

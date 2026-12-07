@@ -149,11 +149,14 @@ export interface XlsxSessionSnapshot {
   artifactId: string;
   relPath: string;
   sourceRelPath?: string;
+  readOnly?: boolean;
   revision: number;
   persistedRevision: number;
   dirty: boolean;
   canUndo: boolean;
   canRedo: boolean;
+  pendingProposalIds?: string[];
+  recoveredFromWal?: boolean;
   diskBaselineSha256: string;
   overview: XlsxWorkbookOverview;
 }
@@ -219,11 +222,47 @@ export interface XlsxCreateResult {
 
 export interface XlsxDryRunSample {
   sheetId: string;
+  sheetName?: string;
   row: number;
   col: number;
   address: string;
-  before: string;
-  after: string;
+  beforeValue?: XlsxCellValue;
+  beforeFormula?: string;
+  afterValue?: XlsxCellValue;
+  afterFormula?: string;
+  afterCacheState?: FormulaCacheState;
+  beforeDisplay?: string;
+  afterDisplay?: string;
+  /** 旧版兼容字段（WP-1.3a 起后端权威提供 `beforeDisplay`/`afterDisplay` 与类型化 `beforeValue`/`afterValue`）。 */
+  before?: string;
+  after?: string;
+}
+
+/** 将 `XlsxDryRunSample` 的 before/after 统一渲染为人类可读文本，杜绝 `(空) → (空)` 失真。 */
+export function formatXlsxDryRunSide(
+  sample: XlsxDryRunSample,
+  side: "before" | "after",
+): string {
+  const display = side === "before" ? sample.beforeDisplay : sample.afterDisplay;
+  if (typeof display === "string" && display.trim() !== "") return display;
+  const formula = side === "before" ? sample.beforeFormula : sample.afterFormula;
+  const val = side === "before" ? sample.beforeValue : sample.afterValue;
+  if (typeof formula === "string" && formula.trim() !== "") {
+    const f = formula.trim().startsWith("=") ? formula.trim() : `=${formula.trim()}`;
+    if (val && val.kind !== "empty") {
+      const vStr = val.kind === "bool" ? (val.value ? "TRUE" : "FALSE") : String(val.value);
+      return `${f} (${vStr})`;
+    }
+    return f;
+  }
+  if (val) {
+    if (val.kind === "empty") return "（空）";
+    if (val.kind === "bool") return val.value ? "TRUE" : "FALSE";
+    return String(val.value);
+  }
+  const legacy = side === "before" ? sample.before : sample.after;
+  if (typeof legacy === "string" && legacy.trim() !== "") return legacy;
+  return "（空）";
 }
 
 export type XlsxProposalState = "pending" | "accepted" | "rejected" | "expired";
@@ -235,14 +274,22 @@ export interface XlsxProposal {
   sessionId: string;
   generation: number;
   baseRevision: number;
+  draftTxId?: string;
+  resultingRevision?: number;
+  chatSessionId?: string;
+  turnId?: string;
+  taskRunId?: string;
   summary: string;
   sheetId: string;
   sheetName: string;
   targetRangeA1: string;
+  touchedSheets?: string[];
   affectedCount: number;
   patches: XlsxCellPatch[];
   samples: XlsxDryRunSample[];
   state: XlsxProposalState;
+  draftApplied?: boolean;
+  hasStructuralOrLayout?: boolean;
   expiredReason?: string;
   stage: string;
 }
@@ -251,6 +298,8 @@ export interface XlsxAdjudicationResult {
   proposal: XlsxProposal;
   idempotentHit: boolean;
   session?: XlsxSessionSnapshot;
+  affectedCells?: XlsxAffectedCell[];
+  fullReloadNeeded?: boolean;
 }
 
 /**
@@ -302,12 +351,20 @@ export async function openXlsxSession(
   relPath: string,
   forceReload = false,
   discardUnsaved = false,
+  readOnly = false,
 ): Promise<XlsxSessionSnapshot> {
   return callCommand<XlsxSessionSnapshot>("ed.xlsx_open_session", {
     relPath,
     forceReload,
     discardUnsaved,
+    ...(readOnly ? { readOnly: true } : {}),
   });
+}
+
+/** 列出当前工作区所有未保存或含待审草稿的工作簿权威会话（含无头会话），供 Save All 与关闭守卫兜底。 */
+export async function listDirtyXlsxSessions(): Promise<XlsxSessionSnapshot[]> {
+  const res = await callCommand<{ sessions?: XlsxSessionSnapshot[] }>("ed.xlsx_list_dirty_sessions", {});
+  return Array.isArray(res?.sessions) ? res.sessions : [];
 }
 
 export interface XlsxSortKey {
