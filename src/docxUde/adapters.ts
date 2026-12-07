@@ -1,4 +1,6 @@
 import type { Editor, JSONContent } from "@tiptap/core";
+import { allocateUniqueParaBlockId } from "../docxEngine/blockAnchors";
+import { PAGE_MARK, TOTAL_PAGES_MARK } from "../docxEngine/types";
 import {
   clearDocxV2HeaderFooterOverride,
   clearDocxV2StyleOverride,
@@ -53,6 +55,19 @@ import type {
  */
 
 const HF_FIELD_RE = /(\{(?:PAGE|NUMPAGES|DATE)\})/g;
+
+/**
+ * 将解析态的页码私有区占位符还原为 UDE 规范域令牌：
+ * - `PAGE_MARK` (`\uE001`) → `"{PAGE}"`
+ * - `TOTAL_PAGES_MARK` (`\uE000`) → `"{NUMPAGES}"`
+ */
+export function restoreHeaderFooterFieldTokens(text: string): string {
+  if (!text) return text;
+  let out = text;
+  if (out.includes(PAGE_MARK)) out = out.split(PAGE_MARK).join("{PAGE}");
+  if (out.includes(TOTAL_PAGES_MARK)) out = out.split(TOTAL_PAGES_MARK).join("{NUMPAGES}");
+  return out;
+}
 
 function extractPlainParagraphTexts(doc: JSONContent): string[] {
   const out: string[] = [];
@@ -179,14 +194,81 @@ function mapWatermarkSize(fontSizePt?: number): WatermarkStyle["size"] {
 }
 
 function buildMiniPmFromPageText(text: string, prefix: string): JSONContent {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const restored = restoreHeaderFooterFieldTokens(text);
+  const lines = restored.replace(/\r\n/g, "\n").split("\n");
+  const used = new Set<string>();
   return {
     type: "doc",
     content: lines.map((line, i) => ({
       type: "paragraph",
-      attrs: { blockId: `${prefix}_p_${i}` },
+      attrs: { blockId: allocateUniqueParaBlockId(`${prefix}_p_${i}`, used) },
       ...(line ? { content: [{ type: "text", text: line }] } : {}),
     })),
+  };
+}
+
+function buildMiniPmFromRichParagraphs(
+  paragraphs: readonly PageObjectParagraph[],
+  prefix: string,
+): JSONContent {
+  const used = new Set<string>();
+  const list = paragraphs.length ? paragraphs : [{ runs: [{ text: "", bold: false, italic: false }] }];
+  return {
+    type: "doc",
+    content: list.map((para, idx) => {
+      const blockId = allocateUniqueParaBlockId(`${prefix}_p_${idx}`, used);
+      const attrs: Record<string, unknown> = {
+        blockId,
+        ...(para.align ? { textAlign: para.align } : {}),
+      };
+      const mergedInline: Array<{ type: "text"; text: string; marks?: Array<{ type: string; attrs?: Record<string, unknown> }> }> = [];
+      let prevMarksKey = "";
+
+      for (const run of para.runs ?? []) {
+        const text = run.tab
+          ? "\t"
+          : run.field === "page"
+            ? "{PAGE}"
+            : run.field === "totalPages"
+              ? "{NUMPAGES}"
+              : run.field === "date"
+                ? "{DATE}"
+                : restoreHeaderFooterFieldTokens(run.text ?? "");
+        if (!text) continue;
+
+        const marks: Array<{ type: string; attrs?: Record<string, unknown> }> = [];
+        if (run.bold === true) marks.push({ type: "bold" });
+        if (run.italic === true) marks.push({ type: "italic" });
+        if (run.underline === true) marks.push({ type: "underline" });
+        const tsAttrs: Record<string, unknown> = {};
+        if (typeof run.colorHex === "string" && run.colorHex.trim()) {
+          const trimmed = run.colorHex.trim();
+          tsAttrs.color = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+        }
+        if (typeof run.fontSizePt === "number" && Number.isFinite(run.fontSizePt) && run.fontSizePt > 0) {
+          tsAttrs.fontSize = `${run.fontSizePt}pt`;
+        }
+        if (typeof run.fontFamily === "string" && run.fontFamily.trim()) {
+          tsAttrs.fontFamily = run.fontFamily.trim();
+        }
+        if (Object.keys(tsAttrs).length > 0) marks.push({ type: "textStyle", attrs: tsAttrs });
+
+        const marksKey = marks.length > 0 ? JSON.stringify(marks) : "";
+        const prev = mergedInline[mergedInline.length - 1];
+        if (prev && prevMarksKey === marksKey) {
+          prev.text += text;
+        } else {
+          mergedInline.push({ type: "text", text, ...(marks.length > 0 ? { marks } : {}) });
+          prevMarksKey = marksKey;
+        }
+      }
+
+      return {
+        type: "paragraph",
+        attrs,
+        ...(mergedInline.length > 0 ? { content: mergedInline } : {}),
+      };
+    }),
   };
 }
 
@@ -322,37 +404,65 @@ function buildHydratedSideState(relPath: string, docLike?: unknown): Partial<Ude
     };
   }
 
+  const v2Session = getDocxV2Session(relPath);
   const headersFooters: Record<string, UdeHeaderFooterPart> = {};
   const slots: HeaderFooterSlotKind[] = ["default", "first", "even"];
+  const hydrateHeaderFooterSlot = (kind: "header" | "footer", slot: HeaderFooterSlotKind) => {
+    const uri = headerFooterUri(kind, 0, slot);
+    const prefix = uri.replace(/:/g, "_");
+    const partPath = resolveHeaderFooterPartPath(kind, 0, slot);
+    const override = v2Session?.headerFooterOverrides?.[partPath];
+    if (override) {
+      const hasRich = Array.isArray(override.richParagraphs) && override.richParagraphs.length > 0;
+      const hasPlain = Array.isArray(override.paragraphs) && override.paragraphs.length > 0;
+      if (hasRich || hasPlain) {
+        headersFooters[uri] = {
+          uri,
+          kind,
+          sectionIndex: 0,
+          slot,
+          linkToPrevious: false,
+          borderRule: override.borderRule ?? null,
+          doc: hasRich
+            ? buildMiniPmFromRichParagraphs(override.richParagraphs!, prefix)
+            : buildMiniPmFromPageText(override.paragraphs.join("\n"), prefix),
+        };
+        return;
+      }
+    }
+
+    const layoutPart = kind === "header" ? layoutSec0?.headers?.[slot] : layoutSec0?.footers?.[slot];
+    if (Array.isArray(layoutPart?.paragraphs) && layoutPart.paragraphs.length > 0) {
+      headersFooters[uri] = {
+        uri,
+        kind,
+        sectionIndex: 0,
+        slot,
+        linkToPrevious: false,
+        borderRule: layoutPart.borderRule ? (kind === "header" ? "bottom" : "top") : null,
+        doc: buildMiniPmFromRichParagraphs(layoutPart.paragraphs, prefix),
+      };
+      return;
+    }
+
+    const rawText = layoutPart?.text
+      ?? (slot === "default" ? (kind === "header" ? (ps?.headerText ?? "") : (ps?.footerText ?? "")) : "");
+    const restoredText = restoreHeaderFooterFieldTokens(rawText);
+    if (restoredText) {
+      headersFooters[uri] = {
+        uri,
+        kind,
+        sectionIndex: 0,
+        slot,
+        linkToPrevious: false,
+        borderRule: layoutPart?.borderRule ? (kind === "header" ? "bottom" : "top") : null,
+        doc: buildMiniPmFromPageText(restoredText, prefix),
+      };
+    }
+  };
   for (const slot of slots) {
-    const h = layoutSec0?.headers?.[slot];
-    const hText = h?.text ?? (slot === "default" ? (ps?.headerText ?? "") : "");
-    if (hText) {
-      const uri = headerFooterUri("header", 0, slot);
-      headersFooters[uri] = {
-        uri,
-        kind: "header",
-        sectionIndex: 0,
-        slot,
-        linkToPrevious: false,
-        borderRule: h?.borderRule ? "bottom" : null,
-        doc: buildMiniPmFromPageText(hText, uri.replace(/:/g, "_")),
-      };
-    }
-    const f = layoutSec0?.footers?.[slot];
-    const fText = f?.text ?? (slot === "default" ? (ps?.footerText ?? "") : "");
-    if (fText) {
-      const uri = headerFooterUri("footer", 0, slot);
-      headersFooters[uri] = {
-        uri,
-        kind: "footer",
-        sectionIndex: 0,
-        slot,
-        linkToPrevious: false,
-        borderRule: f?.borderRule ? "top" : null,
-        doc: buildMiniPmFromPageText(fText, uri.replace(/:/g, "_")),
-      };
-    }
+    hydrateHeaderFooterSlot("header", slot);
+    hydrateHeaderFooterSlot("footer", slot);
   }
 
   const watermarks: Record<number, UdeWatermarkSpec> = {};
@@ -368,7 +478,6 @@ function buildHydratedSideState(relPath: string, docLike?: unknown): Partial<Ude
     };
   }
 
-  const v2Session = getDocxV2Session(relPath);
   const hydratedStyles: UdeSideState["styles"] = {};
   if (v2Session?.styleOverrides) {
     for (const [styleId, patch] of Object.entries(v2Session.styleOverrides)) {
@@ -434,7 +543,24 @@ export function syncSideDomainsToV2Session(
 
   // S2：同一事务内多个分节/页眉/页脚/水印域合并为单次 edStore.setPageSetup 写入，避免 sessionVersion 连续虚增
   const edSessSnapshot = edStore.getSnapshot().sessions[relPath];
-  const initialPageSetup = edSessSnapshot?.pageSetup ?? getDocxV2PageSetupOverride(relPath) ?? defaultPageSetup();
+  const existingPageSetup = edSessSnapshot?.pageSetup ?? getDocxV2PageSetupOverride(relPath);
+  const baseSec0 = nextSide.sections[0];
+  const initialPageSetup: PageSetupMeta = existingPageSetup ?? {
+    ...defaultPageSetup(),
+    ...(baseSec0
+      ? {
+          paperSize: baseSec0.paperSize,
+          orientation: baseSec0.orientation,
+          marginTopMm: twipsToMm(baseSec0.marginsTwips.top),
+          marginRightMm: twipsToMm(baseSec0.marginsTwips.right),
+          marginBottomMm: twipsToMm(baseSec0.marginsTwips.bottom),
+          marginLeftMm: twipsToMm(baseSec0.marginsTwips.left),
+          columns: baseSec0.columns,
+          titlePage: baseSec0.differentFirstPage,
+          evenAndOddHeaders: baseSec0.differentOddEven,
+        }
+      : {}),
+  };
   let workingPageSetup: PageSetupMeta = initialPageSetup;
   let pageSetupTouched = false;
 

@@ -742,10 +742,42 @@ export function mathParagraphXml(
   )
 }
 
-function mathRun(text: string, plain = false): string {
+type MathScript = 'roman' | 'script' | 'fraktur' | 'double-struck' | 'sans-serif' | 'monospace'
+type MathStyle = 'p' | 'b' | 'i' | 'bi'
+
+function buildMathRPr(opts?: { scr?: MathScript; sty?: MathStyle }): string {
+  if (!opts) return ''
+  const parts: string[] = []
+  if (opts.scr) parts.push(`<m:scr m:val="${opts.scr}"/>`)
+  if (opts.sty) parts.push(`<m:sty m:val="${opts.sty}"/>`)
+  return parts.length > 0 ? `<m:rPr>${parts.join('')}</m:rPr>` : ''
+}
+
+function mathStyledRun(text: string, opts?: { scr?: MathScript; sty?: MathStyle }): string {
   if (text === '') return ''
-  const rPr = plain ? '<m:rPr><m:sty m:val="p"/></m:rPr>' : ''
+  const rPr = buildMathRPr(opts)
   return `<m:r>${rPr}<m:t xml:space="preserve">${escapeXmlText(text)}</m:t></m:r>`
+}
+
+function mathRun(text: string, plain = false): string {
+  return mathStyledRun(text, plain ? { sty: 'p' } : undefined)
+}
+
+/** 将 <m:scr> / <m:sty> 注入 OMML 片段中的每个 <m:r>（支持 \mathbf{\theta} / \mathcal{L} / \boldsymbol{\beta}）。 */
+function applyStyleToOmmlRuns(omml: string, opts: { scr?: MathScript; sty?: MathStyle }): string {
+  const rPr = buildMathRPr(opts)
+  if (!rPr) return omml
+  return omml.replace(/<m:r>(\s*<m:rPr>[\s\S]*?<\/m:rPr>)?/g, (_m, existingRPr?: string) => {
+    if (!existingRPr) return `<m:r>${rPr}`
+    let merged = existingRPr
+    if (opts.scr && !/<m:scr\b/.test(merged)) {
+      merged = merged.replace(/<\/m:rPr>/, `<m:scr m:val="${opts.scr}"/></m:rPr>`)
+    }
+    if (opts.sty && !/<m:sty\b/.test(merged)) {
+      merged = merged.replace(/<\/m:rPr>/, `<m:sty m:val="${opts.sty}"/></m:rPr>`)
+    }
+    return `<m:r>${merged}`
+  })
 }
 
 function peek(p: LatexParser): string {
@@ -850,9 +882,13 @@ function parseAtom(p: LatexParser): string {
     p.pos++
     return parseControl(p)
   }
+  if (ch === '~') {
+    p.pos++
+    return mathRun('\u00A0')
+  }
   // ordinary characters up to the next special char (kept as one m:r)
   let text = ''
-  while (p.pos < p.src.length && !'\\{}^_&'.includes(peek(p)) && peek(p) !== '\n') {
+  while (p.pos < p.src.length && !'\\{}^_&~'.includes(peek(p)) && peek(p) !== '\n') {
     text += p.src[p.pos++]
   }
   if (text === '') throw new LatexError(`Cannot parse: "${ch}"`)
@@ -1032,9 +1068,30 @@ function parseControl(p: LatexParser): string {
         `<m:e>${parseGroup(p)}</m:e></m:groupChr>`
       )
     case 'text':
+    case 'textrm':
     case 'mathrm':
     case 'operatorname':
-      return mathRun(readBraceText(p), true)
+      return mathStyledRun(readBraceText(p), { sty: 'p' })
+    case 'textbf':
+      return mathStyledRun(readBraceText(p), { sty: 'b' })
+    case 'textit':
+      return mathStyledRun(readBraceText(p), { sty: 'i' })
+    case 'mathcal':
+      return applyStyleToOmmlRuns(parseGroup(p), { scr: 'script' })
+    case 'mathbb':
+      return applyStyleToOmmlRuns(parseGroup(p), { scr: 'double-struck', sty: 'p' })
+    case 'mathbf':
+      return applyStyleToOmmlRuns(parseGroup(p), { sty: 'b' })
+    case 'boldsymbol':
+      return applyStyleToOmmlRuns(parseGroup(p), { sty: 'bi' })
+    case 'mathit':
+      return applyStyleToOmmlRuns(parseGroup(p), { sty: 'i' })
+    case 'mathsf':
+      return applyStyleToOmmlRuns(parseGroup(p), { scr: 'sans-serif', sty: 'p' })
+    case 'mathtt':
+      return applyStyleToOmmlRuns(parseGroup(p), { scr: 'monospace', sty: 'p' })
+    case 'mathfrak':
+      return applyStyleToOmmlRuns(parseGroup(p), { scr: 'fraktur' })
     case 'lim': {
       skipSpaces(p)
       if (peek(p) === '_') {
@@ -1062,9 +1119,13 @@ function parseControl(p: LatexParser): string {
       if (!(env in MATRIX_DELIMS)) throw new LatexError(`Unsupported environment: \\begin{${env}}`)
       return matrixOmml(p, env)
     }
+    case '!':
+      return ''
     case ',':
+    case ':':
     case ';':
     case ' ':
+    case 'enspace':
     case 'quad':
     case 'qquad':
       return mathRun(' ')

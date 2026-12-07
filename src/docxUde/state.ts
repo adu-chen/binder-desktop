@@ -2,6 +2,7 @@ import type { JSONContent } from "@tiptap/core";
 import type { Schema } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import { hasLeadingStandaloneCoverPage } from "../documentLayout/semantics";
+import { latexToOmml } from "../docxEngine/math";
 import { applySingleBlockOrObjectOperation } from "./blockAndObjectOps";
 import { computeDocContentHash } from "./fingerprint";
 import { createHeadlessEditorState, createUniversalDocxSchema, parsePmDocFromJson } from "./schema";
@@ -195,10 +196,53 @@ function findObjectNodeByTargetId(doc: EditorState["doc"], targetId: string) {
  * - 若操作携带的所有业务字段均不被识别（纯空操作），返回阻断错误；
  * - 若仅部分字段不被识别，产出结构化 warning 写入 `diagnostics[]`，随 `hostDiagnostics[]` 回传模型。
  */
+function preflightMathLatex(
+  latex: unknown,
+  opName: string,
+  targetId?: string,
+): { ok: true } | { ok: false; error: { code: "INVALID_OPERATION"; message: string; reason: string; targetId?: string }; diagnostics: UdeOpDiagnostic[] } {
+  if (typeof latex !== "string" || !latex.trim()) {
+    const message = `${opName} 的数学公式 latex 不能为空。`;
+    return {
+      ok: false,
+      error: { code: "INVALID_OPERATION", targetId, reason: "invalid_math_latex", message },
+      diagnostics: [{
+        level: "error",
+        code: "INVALID_MATH_LATEX",
+        op: opName,
+        targetId,
+        rejectedFields: ["latex"],
+        message,
+        suggestion: "请传入非空的合法 LaTeX 数学公式字符串。",
+      }],
+    };
+  }
+  try {
+    latexToOmml(latex);
+    return { ok: true };
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    const message = `${opName} 的数学公式无法转换为 OOXML（${detail}），已在暂存阶段拦截，避免保存失败。`;
+    return {
+      ok: false,
+      error: { code: "INVALID_OPERATION", targetId, reason: "invalid_math_latex", message },
+      diagnostics: [{
+        level: "error",
+        code: "INVALID_MATH_LATEX",
+        op: opName,
+        targetId,
+        rejectedFields: ["latex"],
+        message,
+        suggestion: "请替换或移除不受支持的 LaTeX 宏命令后重试。",
+      }],
+    };
+  }
+}
+
 function validateUdeOperationFields(
   doc: EditorState["doc"],
   op: UdeOperation,
-): { ok: true; diagnostics: UdeOpDiagnostic[] } | { ok: false; error: { code: "INVALID_OPERATION"; message: string; reason: string; targetId?: string } } {
+): { ok: true; diagnostics: UdeOpDiagnostic[] } | { ok: false; error: { code: "INVALID_OPERATION"; message: string; reason: string; targetId?: string }; diagnostics?: UdeOpDiagnostic[] } {
   const diagnostics: UdeOpDiagnostic[] = [];
 
   if (op.op === "block.insert") {
@@ -233,6 +277,26 @@ function validateUdeOperationFields(
           message: `block.insert(${nodeType}) 包含未识别字段（${rejected.join(", ")}），这些字段未生效。`,
           suggestion: "请核对 docx_op_catalog.specExamples 中的标准字段名后重试。",
         });
+      }
+    }
+    if (nodeType === "mathBlock") {
+      const checkedMath = preflightMathLatex(
+        spec?.latex,
+        "block.insert(mathBlock)",
+        typeof spec?.blockId === "string" ? spec.blockId : op.anchorBlockId,
+      );
+      if (!checkedMath.ok) return checkedMath;
+    }
+  } else if (op.op === "span.insert") {
+    const items = Array.isArray(op.content) ? op.content : [op.content];
+    for (const item of items) {
+      if (item && typeof item === "object" && (item as { kind?: unknown }).kind === "math") {
+        const checkedMath = preflightMathLatex(
+          (item as { latex?: unknown }).latex,
+          "span.insert(math)",
+          op.blockId,
+        );
+        if (!checkedMath.ok) return checkedMath;
       }
     }
   } else if (op.op === "object.update") {
@@ -293,6 +357,10 @@ function validateUdeOperationFields(
           });
         }
       }
+    }
+    if (rawAttrs.latex !== undefined) {
+      const checkedMath = preflightMathLatex(rawAttrs.latex, "object.update(math)", op.targetId);
+      if (!checkedMath.ok) return checkedMath;
     }
   } else if (op.op === "block.format") {
     const patch = (op.style && typeof op.style === "object" ? op.style : {}) as Record<string, unknown>;
@@ -453,7 +521,10 @@ export function executeUdeTransaction(
   if (request.operations.every(isSpanBatchOp)) {
     for (const op of request.operations) {
       const checked = validateUdeOperationFields(workingEditorState.doc, op);
-      if (!checked.ok) return { ok: false, error: checked.error };
+      if (!checked.ok) {
+        const merged = checked.diagnostics ? [...diagnostics, ...checked.diagnostics] : diagnostics;
+        return { ok: false, error: checked.error, ...(merged.length > 0 ? { diagnostics: merged } : {}) };
+      }
       diagnostics.push(...checked.diagnostics);
     }
     const applied = planAndApplySpanOperations(workingEditorState, request.operations);
@@ -464,7 +535,10 @@ export function executeUdeTransaction(
   } else {
     for (const op of request.operations) {
       const checked = validateUdeOperationFields(workingEditorState.doc, op);
-      if (!checked.ok) return { ok: false, error: checked.error };
+      if (!checked.ok) {
+        const merged = checked.diagnostics ? [...diagnostics, ...checked.diagnostics] : diagnostics;
+        return { ok: false, error: checked.error, ...(merged.length > 0 ? { diagnostics: merged } : {}) };
+      }
       diagnostics.push(...checked.diagnostics);
       if (
         op.op === "section.update"

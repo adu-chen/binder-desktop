@@ -3296,4 +3296,309 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
     expect(tblAfterClear.child(1).child(0).attrs.colwidth).toBeNull();
     expect(tblAfterClear.attrs.ooxmlColWidthsTwips).toBeNull();
   });
+
+  // covers: BR-ED-DATA-003
+  // covers: BR-DOC-DATA-002
+  it("ED-HF-FIELD-ROUNDTRIP-01：headerFooter.set('第 {PAGE} 页 / 共 {NUMPAGES} 页') → 紧邻水合零 contentHash 漂移 → 保存落盘重开后 docx_inspect 完整读回 {PAGE}/{NUMPAGES}", async () => {
+    const { edStore } = await import("../store/edStore");
+    const { getDocxV2Session } = await import("../docxEngine/v2SessionStore");
+    const { PAGE_MARK, TOTAL_PAGES_MARK } = await import("../docxEngine/types");
+    const { restoreHeaderFooterFieldTokens } = await import("./adapters");
+    const relPath = "test/ed-hf-field-roundtrip.draft.docx";
+
+    expect(restoreHeaderFooterFieldTokens(`第 ${PAGE_MARK} 页 / 共 ${TOTAL_PAGES_MARK} 页`)).toBe(
+      "第 {PAGE} 页 / 共 {NUMPAGES} 页",
+    );
+
+    const baseBytes = await buildMinimalRichDocxBytes();
+    const parsed = await parseDocx(baseBytes);
+    const initialPm = docxModelToPmJson(parsed).doc;
+    setDocxV2BaseSession(relPath, baseBytes, initialPm);
+
+    try {
+      // 1) 执行 headerFooter.set 写入含 {PAGE}/{NUMPAGES} 的页脚
+      const tx = runUdeTransactionOnV2Session(relPath, {
+        operations: [
+          {
+            op: "headerFooter.set",
+            kind: "footer",
+            sectionIndex: 0,
+            slot: "default",
+            paragraphs: [{ text: "第 {PAGE} 页 / 共 {NUMPAGES} 页", align: "center" }] as unknown as string[],
+            borderRule: "top",
+          },
+        ],
+      });
+      expect(tx.ok).toBe(true);
+      if (!tx.ok) return;
+
+      // 2) 紧邻重新水合（docx_inspect 路径）：优先消费 v2Session.headerFooterOverrides，文本完整且 contentHash 零漂移
+      const inspectedImmediate = getEditorUdeState(relPath)!;
+      const immediateFooter = inspectedImmediate.sideState.headersFooters["footer:0:default"];
+      expect(immediateFooter).toBeDefined();
+      const immediateText = (immediateFooter?.doc.content ?? [])
+        .map((p) => (p.content ?? []).map((n) => n.text ?? "").join(""))
+        .join("\n");
+      expect(immediateText).toBe("第 {PAGE} 页 / 共 {NUMPAGES} 页");
+      expect(immediateFooter?.doc.content?.[0]?.attrs?.textAlign).toBe("center");
+      expect(immediateFooter?.borderRule).toBe("top");
+      expect(inspectedImmediate.contentHash).toBe(tx.contentHash);
+
+      // 3) 落盘写回 .docx，确认 word/footer1.xml 含 <w:fldSimple w:instr=" PAGE "> 与 NUMPAGES 且无剥离
+      const v2Sess = getDocxV2Session(relPath)!;
+      const patched = await patchDocxFromPmJson(baseBytes, v2Sess.pmDoc ?? initialPm, {
+        headerFooterOverrides: v2Sess.headerFooterOverrides,
+      });
+      const outZip = await JSZip.loadAsync(patched.bytes);
+      const footerXml = await outZip.file("word/footer1.xml")!.async("string");
+      expect(footerXml).toContain('w:instr=" PAGE "');
+      expect(footerXml).toContain('w:instr=" NUMPAGES "');
+
+      // 4) 模拟保存重开（清空 v2Session overrides）：
+      //    4a) TS parseDocx 路径（layout.footers.default.text 含 PAGE_MARK / TOTAL_PAGES_MARK）
+      clearDocxV2Session(relPath);
+      const reopenedParsed = await parseDocx(patched.bytes);
+      const reopenedPm = docxModelToPmJson(reopenedParsed).doc;
+      setDocxV2BaseSession(relPath, patched.bytes, reopenedPm);
+      const reopenedFooterText = reopenedParsed.footerText ?? "";
+      expect(reopenedFooterText).toContain(PAGE_MARK);
+      expect(reopenedFooterText).toContain(TOTAL_PAGES_MARK);
+
+      edStore.loadDoc(relPath, JSON.stringify(reopenedPm), 2, null, "html", "html");
+      edStore.setPageSetup(relPath, {
+        layout: {
+          schemaVersion: 2,
+          sections: [
+            {
+              index: 0,
+              settings: {
+                paper: "A4",
+                orientation: "portrait",
+                marginTop: 25.4,
+                marginBottom: 25.4,
+                marginLeft: 31.75,
+                marginRight: 31.75,
+                columns: 1,
+                columnGap: 12.7,
+                differentFirstPage: false,
+                differentOddEven: false,
+                headerDistance: 15,
+                footerDistance: 17.5,
+              },
+              headers: { default: null, first: null, even: null },
+              footers: {
+                default: {
+                  part: "word/footer1.xml",
+                  text: reopenedFooterText,
+                  pageNumber: true,
+                  watermark: null,
+                  borderRule: true,
+                },
+                first: null,
+                even: null,
+              },
+            },
+          ],
+        },
+        footerText: "第  页 / 共  页",
+        showPageNumber: true,
+      } as unknown as import("../services/docService").PageSetupMeta);
+
+      const inspectedAfterReopenText = getEditorUdeState(relPath)!;
+      const reopenedFooterFromText = inspectedAfterReopenText.sideState.headersFooters["footer:0:default"];
+      const reopenedText1 = (reopenedFooterFromText?.doc.content ?? [])
+        .map((p) => (p.content ?? []).map((n) => n.text ?? "").join(""))
+        .join("\n");
+      expect(reopenedText1).toBe("第 {PAGE} 页 / 共 {NUMPAGES} 页");
+
+      //    4b) Rust open_ooxml_package 路径（layout.footers.default.paragraphs 保留 field: page/totalPages，text 剥离域）
+      edStore.setPageSetup(relPath, {
+        layout: {
+          schemaVersion: 2,
+          sections: [
+            {
+              index: 0,
+              settings: {
+                paper: "A4",
+                orientation: "portrait",
+                marginTop: 25.4,
+                marginBottom: 25.4,
+                marginLeft: 31.75,
+                marginRight: 31.75,
+                columns: 1,
+                columnGap: 12.7,
+                differentFirstPage: false,
+                differentOddEven: false,
+                headerDistance: 15,
+                footerDistance: 17.5,
+              },
+              headers: { default: null, first: null, even: null },
+              footers: {
+                default: {
+                  part: "word/footer1.xml",
+                  text: "第  页 / 共  页",
+                  pageNumber: true,
+                  watermark: null,
+                  borderRule: true,
+                  paragraphs: [
+                    {
+                      align: "center",
+                      runs: [
+                        { text: "第 ", bold: false, italic: false },
+                        { text: "", field: "page", bold: false, italic: false },
+                        { text: " 页 / 共 ", bold: false, italic: false },
+                        { text: "", field: "totalPages", bold: false, italic: false },
+                        { text: " 页", bold: false, italic: false },
+                      ],
+                    },
+                  ],
+                },
+                first: null,
+                even: null,
+              },
+            },
+          ],
+        },
+        footerText: "第  页 / 共  页",
+        showPageNumber: true,
+      } as unknown as import("../services/docService").PageSetupMeta);
+
+      const inspectedAfterReopenRich = getEditorUdeState(relPath)!;
+      const reopenedFooterFromRich = inspectedAfterReopenRich.sideState.headersFooters["footer:0:default"];
+      const reopenedText2 = (reopenedFooterFromRich?.doc.content ?? [])
+        .map((p) => (p.content ?? []).map((n) => n.text ?? "").join(""))
+        .join("\n");
+      expect(reopenedText2).toBe("第 {PAGE} 页 / 共 {NUMPAGES} 页");
+      expect(reopenedFooterFromRich?.doc.content?.[0]?.attrs?.textAlign).toBe("center");
+      expect(reopenedFooterFromRich?.borderRule).toBe("top");
+    } finally {
+      clearDocxV2Session(relPath);
+      edStore.closeSession(relPath);
+    }
+  });
+
+  // covers: BR-DOC-DATA-002
+  // covers: BR-ED-DATA-001
+  it("ED-MATH-UDE-FIX-01（F1/F4）：\\mathcal/\\mathbb/\\mathbf/\\boldsymbol 等字体宏与 \\!/~ 间距转 OMML、UDE 暂存前置预检拒止未知宏、以及建表单 InlineRunSpec 对象不崩 TypeError", async () => {
+    const { latexToOmml } = await import("../docxEngine/math");
+
+    // 1) F1: 字体/文本宏与间距命令 OMML 转换
+    const complexFormula = String.raw`\mathcal{L}(\boldsymbol{\theta}) = \sigma\!\left(\mathbf{w} + \mathbb{R}\right) + \mathit{a}\:\mathsf{S}\;\mathtt{T}\,\mathfrak{g}\enspace\text{loss}~\textbf{B}\textit{I}\textrm{R}`;
+    const omml = latexToOmml(complexFormula);
+    expect(omml).toContain('<m:scr m:val="script"/>');
+    expect(omml).toContain('<m:sty m:val="bi"/>');
+    expect(omml).toContain('<m:sty m:val="b"/>');
+    expect(omml).toContain('<m:scr m:val="double-struck"/>');
+    expect(omml).toContain('<m:sty m:val="i"/>');
+    expect(omml).toContain('<m:scr m:val="sans-serif"/>');
+    expect(omml).toContain('<m:scr m:val="monospace"/>');
+    expect(omml).toContain('<m:scr m:val="fraktur"/>');
+    expect(omml).toContain('<m:t xml:space="preserve">\u00A0</m:t>');
+    // 确认 \! 负窄空格无异常且不抛错
+    expect(latexToOmml(String.raw`\sigma\!\left(x\right)`)).toContain("<m:d>");
+
+    const baseState = createUniversalState({
+      type: "doc",
+      content: [
+        { type: "paragraph", attrs: { blockId: "b_p_MATH_BASE" }, content: [{ type: "text", text: "正文锚点" }] },
+      ],
+    });
+
+    // 2) F1: UDE 暂存 mathBlock（含 \mathcal + \!）通过预检并可无损写回 OOXML
+    const insertMathRes = executeUdeTransaction(baseState, {
+      operations: [
+        {
+          op: "block.insert",
+          anchorBlockId: "b_p_MATH_BASE",
+          position: "after",
+          spec: {
+            nodeType: "mathBlock",
+            latex: String.raw`\mathcal{L} = \sigma\!\left(\mathbf{x}\right)`,
+          },
+        },
+      ],
+    });
+    expect(insertMathRes.ok).toBe(true);
+    if (!insertMathRes.ok) return;
+
+    const baseBytes = await buildMinimalRichDocxBytes();
+    const patched = await patchDocxFromPmJson(baseBytes, insertMathRes.nextState.editorState.doc.toJSON());
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const outXml = await outZip.file("word/document.xml")!.async("string");
+    expect(outXml).toContain('<m:scr m:val="script"/>');
+
+    // 3) F1: 不支持的 LaTeX 宏在 UDE 暂存阶段即被拦截并返回结构化 INVALID_MATH_LATEX 诊断（不拖到保存失败）
+    const badBlockMath = executeUdeTransaction(baseState, {
+      operations: [
+        {
+          op: "block.insert",
+          anchorBlockId: "b_p_MATH_BASE",
+          position: "after",
+          spec: { nodeType: "mathBlock", latex: String.raw`\unsupportedmacro{x}` },
+        },
+      ],
+    });
+    expect(badBlockMath.ok).toBe(false);
+    if (!badBlockMath.ok) {
+      expect(badBlockMath.error.reason).toBe("invalid_math_latex");
+      expect(badBlockMath.diagnostics?.[0]).toMatchObject({
+        level: "error",
+        code: "INVALID_MATH_LATEX",
+        rejectedFields: ["latex"],
+      });
+    }
+
+    const badInlineMath = executeUdeTransaction(baseState, {
+      operations: [
+        {
+          op: "span.insert",
+          blockId: "b_p_MATH_BASE",
+          at: { mode: "offset", offset: 4 },
+          content: { kind: "math", latex: String.raw`\unsupportedmacro{y}` },
+        },
+      ],
+    });
+    expect(badInlineMath.ok).toBe(false);
+    if (!badInlineMath.ok) {
+      expect(badInlineMath.error.reason).toBe("invalid_math_latex");
+      expect(badInlineMath.diagnostics?.[0]).toMatchObject({
+        level: "error",
+        code: "INVALID_MATH_LATEX",
+        rejectedFields: ["latex"],
+      });
+    }
+
+    // 4) F4: 建表单元格传入单个 InlineRunSpec 对象（未包数组）与空对象 {}，不抛 TypeError: {} is not iterable
+    const tableRes = executeUdeTransaction(baseState, {
+      operations: [
+        {
+          op: "block.insert",
+          anchorBlockId: "b_p_MATH_BASE",
+          position: "after",
+          spec: {
+            nodeType: "table",
+            hasHeaderRow: true,
+            rows: [
+              [
+                { text: "特征类别", format: { color: "#FFFFFF", bold: true } } as unknown as string,
+                {} as unknown as string,
+              ],
+              ["基础指标", "数值"],
+            ],
+          },
+        },
+      ],
+    });
+    expect(tableRes.ok).toBe(true);
+    if (!tableRes.ok) return;
+    const insertedTbl = tableRes.nextState.editorState.doc.child(1);
+    expect(insertedTbl.type.name).toBe("table");
+    const firstHeaderCell = insertedTbl.child(0).child(0);
+    expect(firstHeaderCell.textContent).toBe("特征类别");
+    const firstTextNode = firstHeaderCell.child(0).child(0);
+    expect(firstTextNode.marks.some((m) => m.type.name === "bold")).toBe(true);
+    expect(firstTextNode.marks.some((m) => m.type.name === "textStyle" && m.attrs.color === "#FFFFFF")).toBe(true);
+    const secondHeaderCell = insertedTbl.child(0).child(1);
+    expect(secondHeaderCell.textContent).toBe("");
+  });
 });

@@ -159,17 +159,37 @@ export function pinUdeOperationIds(doc: PMNode, operations: readonly UdeOperatio
   });
 }
 
+function coerceInlineRuns(content: unknown): InlineRunSpec[] {
+  if (!content) return [];
+  if (Array.isArray(content)) {
+    const out: InlineRunSpec[] = [];
+    for (const item of content) {
+      if (typeof item === "string") {
+        if (item.length > 0) out.push({ text: item });
+      } else if (item && typeof item === "object" && typeof (item as { text?: unknown }).text === "string") {
+        out.push(item as InlineRunSpec);
+      }
+    }
+    return out;
+  }
+  if (typeof content === "object" && typeof (content as { text?: unknown }).text === "string") {
+    return [content as InlineRunSpec];
+  }
+  return [];
+}
+
 function buildInlineNodes(
   schema: Schema,
-  content: string | InlineRunSpec[] | undefined,
+  content: string | InlineRunSpec[] | InlineRunSpec | undefined,
   baseMarks: readonly Mark[] = [],
 ): PMNode[] {
   if (!content) return [];
   if (typeof content === "string") {
     return content.length > 0 ? [schema.text(content, baseMarks)] : [];
   }
+  const runs = coerceInlineRuns(content);
   const out: PMNode[] = [];
-  for (const run of content) {
+  for (const run of runs) {
     if (!run.text) continue;
     const marks = run.format
       ? applyFormatPatchToMarks(schema, baseMarks, run.format)
@@ -179,14 +199,15 @@ function buildInlineNodes(
   return out;
 }
 
-function plainTextOfInlineSpec(content: string | InlineRunSpec[] | undefined): string {
+function plainTextOfInlineSpec(content: string | InlineRunSpec[] | InlineRunSpec | undefined): string {
   if (!content) return "";
-  return typeof content === "string" ? content : content.map((r) => r.text).join("");
+  if (typeof content === "string") return content;
+  return coerceInlineRuns(content).map((r) => r.text).join("");
 }
 
 function buildParagraphNode(
   schema: Schema,
-  content: string | InlineRunSpec[] | undefined,
+  content: string | InlineRunSpec[] | InlineRunSpec | undefined,
   attrs: Record<string, unknown>,
   baseMarks: readonly Mark[] = [],
 ): PMNode {
