@@ -1,0 +1,39 @@
+{
+  "id": "ED-XLSX-WP3-1B-1-XLSX-EDIT-CORE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「继续下一步」，按 WP-3.1b 拆分推进首单：xlsx_edit 统一算子入口（cell/style 域）。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP3-1B-1-XLSX-EDIT-CORE-01.md",
+  "scope_reason": "注册 xlsx_edit 工具并以统一 0-based 算子词汇（cell.set_values/set_formulas/clear、style.apply_range）复用既有提案-草稿事务链路，单张 DiffCard、瘦身回执；目录同步标 ready。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP3-1B-1-XLSX-EDIT-CORE-01.md",
+    ".governance/scopes/ED-XLSX-WP3-1B-1-XLSX-EDIT-CORE-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "src-tauri/src/ag/xlsx_ude_tools.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/tool_platform.rs",
+    "src-tauri/src/ag/turn_tool_dispatch.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src/**",
+    "src-tauri/src/doc",
+    "src-tauri/src/ed"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "merge/layout/filter/chart/conditionalFormat/validation/page/data 算子在 xlsx_op_catalog 中仍为 planned，由 WP-3.1b-2 承接（需 MergeDelta/LayoutDelta 编译与端到端验证）。",
+    "xlsx_edit 与 propose_workbook_ops 共用同一 staging；后续 WP-3.1b-2 收口时再评估旧工具退场。",
+    "ADUS 未刷新：新增 AG-TOOL-324 会进入 unindexed_block_ids（同一既有失败检查），待人类允许 governance:generate 后消除。"
+  ],
+  "_archived_at": "2026-12-07T23:55:00Z"
+}

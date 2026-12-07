@@ -661,6 +661,256 @@ pub(crate) fn inspect_xlsx_proposal_diagnostics(
     out
 }
 
+/// WP-3.1b · `xlsx_edit` 工具 schema：统一 XLSX UDE 编辑入口（0-based + 稳定 sheetId）。
+pub fn xlsx_edit_definition_json() -> serde_json::Value {
+    serde_json::json!({
+        "type": "function",
+        "function": {
+            "name": "xlsx_edit",
+            "description": "对可编辑标准 XLSX 工作簿提交单事务跨表编辑批次（先落真 logical_state_preview 草稿层 + 单张 DiffCard，绝不直写磁盘）。本版支持 cell.set_values / cell.set_formulas / cell.clear / style.apply_range（0-based 行列 + 稳定 sheetId）；merge/layout/chart/conditionalFormat/validation/page/data 等算子由后续批次接入，可先用 xlsx_op_catalog 查询可用性。只读原件会被拒绝，需先创建 *.draft.xlsx。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "relPath": { "type": "string", "description": "可编辑工作簿相对路径" },
+                    "summary": { "type": "string", "description": "中文变更摘要，供 DiffCard 呈现" },
+                    "operations": {
+                        "type": "array",
+                        "minItems": 1,
+                        "description": "编辑算子数组（0-based）：cell.set_values({sheetId,startRow,startCol,values}）、cell.set_formulas({sheetId,startRow,startCol,formulas})、cell.clear({sheetId,range})、style.apply_range({sheetId,range,patch})。",
+                        "items": { "type": "object" }
+                    }
+                },
+                "required": ["relPath", "summary", "operations"],
+                "additionalProperties": false
+            }
+        }
+    })
+}
+
+const XLSX_EDIT_MAX_CELLS: usize = 10_000;
+const XLSX_EDIT_MAX_OPS: usize = 500;
+
+fn edit_arg_str<'a>(item: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+    item.get(key).and_then(|value| value.as_str()).map(str::trim).filter(|value| !value.is_empty())
+}
+
+fn edit_arg_u32(item: &serde_json::Value, key: &str) -> Result<u32, IpcError> {
+    item.get(key)
+        .and_then(|value| value.as_u64())
+        .map(|value| value.min(u32::MAX as u64) as u32)
+        .ok_or_else(|| {
+            IpcError::new(
+                "AG_TOOL_ARG",
+                &format!("xlsx_edit 算子缺少整数参数 {key}"),
+                false,
+                false,
+            )
+        })
+}
+
+fn edit_range(item: &serde_json::Value) -> Result<(u32, u32, u32, u32), IpcError> {
+    let range = item.get("range").ok_or_else(|| {
+        IpcError::new("AG_TOOL_ARG", "xlsx_edit 算子缺少 range", false, false)
+    })?;
+    let start_row = edit_arg_u32(range, "startRow")?;
+    let end_row = edit_arg_u32(range, "endRow")?.max(start_row);
+    let start_col = edit_arg_u32(range, "startCol")?;
+    let end_col = edit_arg_u32(range, "endCol")?.max(start_col);
+    Ok((start_row, end_row, start_col, end_col))
+}
+
+/// 把 `xlsx_edit` 的统一算子词汇翻译为既有 `propose_workbook_ops` 单元格操作数组。
+/// 纯函数（不读会话），便于单测与预算校验；样式按矩形展开为 `apply_style_range`（既有编译器再解析样式）。
+pub fn translate_xlsx_edit_operations(
+    operations: &[serde_json::Value],
+) -> Result<Vec<serde_json::Value>, IpcError> {
+    if operations.is_empty() {
+        return Err(IpcError::new(
+            "AG_TOOL_ARG",
+            "xlsx_edit 的 operations 不能为空",
+            false,
+            false,
+        ));
+    }
+    if operations.len() > XLSX_EDIT_MAX_OPS {
+        return Err(IpcError::new(
+            "AG_XLSX_BATCH_BUDGET_EXCEEDED",
+            &format!("单批逻辑操作数 {} 超出上限 {XLSX_EDIT_MAX_OPS}", operations.len()),
+            false,
+            false,
+        ));
+    }
+    let mut translated: Vec<serde_json::Value> = Vec::new();
+    let mut expanded_cells: usize = 0;
+    for item in operations {
+        let op = item
+            .get("op")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .trim();
+        let sheet_id = edit_arg_str(item, "sheetId").ok_or_else(|| {
+            IpcError::new(
+                "AG_TOOL_ARG",
+                &format!("xlsx_edit 算子 `{op}` 缺少 sheetId（稳定工作表 id）"),
+                false,
+                false,
+            )
+        })?;
+        match op {
+            "cell.set_values" => {
+                let start_row = edit_arg_u32(item, "startRow")?;
+                let start_col = edit_arg_u32(item, "startCol")?;
+                let rows = item
+                    .get("values")
+                    .and_then(|value| value.as_array())
+                    .ok_or_else(|| {
+                        IpcError::new("AG_TOOL_ARG", "cell.set_values 缺少 values 二维数组", false, false)
+                    })?;
+                for (row_offset, row) in rows.iter().enumerate() {
+                    let cells = row.as_array().ok_or_else(|| {
+                        IpcError::new("AG_TOOL_ARG", "cell.set_values 的 values 必须是二维数组", false, false)
+                    })?;
+                    for (col_offset, value) in cells.iter().enumerate() {
+                        expanded_cells += 1;
+                        translated.push(serde_json::json!({
+                            "op": "set_value",
+                            "sheetId": sheet_id,
+                            "row": start_row as usize + row_offset,
+                            "col": start_col as usize + col_offset,
+                            "value": value,
+                        }));
+                    }
+                }
+            }
+            "cell.set_formulas" => {
+                let start_row = edit_arg_u32(item, "startRow")?;
+                let start_col = edit_arg_u32(item, "startCol")?;
+                let rows = item
+                    .get("formulas")
+                    .and_then(|value| value.as_array())
+                    .ok_or_else(|| {
+                        IpcError::new(
+                            "AG_TOOL_ARG",
+                            "cell.set_formulas 缺少 formulas 二维数组",
+                            false,
+                            false,
+                        )
+                    })?;
+                for (row_offset, row) in rows.iter().enumerate() {
+                    let cells = row.as_array().ok_or_else(|| {
+                        IpcError::new(
+                            "AG_TOOL_ARG",
+                            "cell.set_formulas 的 formulas 必须是二维数组",
+                            false,
+                            false,
+                        )
+                    })?;
+                    for (col_offset, formula) in cells.iter().enumerate() {
+                        let formula = formula.as_str().ok_or_else(|| {
+                            IpcError::new("AG_TOOL_ARG", "formulas 元素必须是字符串", false, false)
+                        })?;
+                        expanded_cells += 1;
+                        translated.push(serde_json::json!({
+                            "op": "set_formula",
+                            "sheetId": sheet_id,
+                            "row": start_row as usize + row_offset,
+                            "col": start_col as usize + col_offset,
+                            "formula": formula,
+                        }));
+                    }
+                }
+            }
+            "cell.clear" => {
+                let (start_row, end_row, start_col, end_col) = edit_range(item)?;
+                for row in start_row..=end_row {
+                    for col in start_col..=end_col {
+                        expanded_cells += 1;
+                        translated.push(serde_json::json!({
+                            "op": "clear",
+                            "sheetId": sheet_id,
+                            "row": row,
+                            "col": col,
+                        }));
+                    }
+                }
+            }
+            "style.apply_range" => {
+                let (start_row, end_row, start_col, end_col) = edit_range(item)?;
+                let patch = item.get("patch").cloned().ok_or_else(|| {
+                    IpcError::new("AG_TOOL_ARG", "style.apply_range 缺少 patch", false, false)
+                })?;
+                expanded_cells += ((end_row - start_row + 1) as usize)
+                    .saturating_mul((end_col - start_col + 1) as usize);
+                translated.push(serde_json::json!({
+                    "op": "apply_style_range",
+                    "sheetId": sheet_id,
+                    "startRow": start_row,
+                    "endRow": end_row,
+                    "startCol": start_col,
+                    "endCol": end_col,
+                    "stylePatch": patch,
+                }));
+            }
+            // 兼容既有 `propose_workbook_ops` 算子词汇，便于平滑迁移。
+            "set_value" | "set_formula" | "clear" | "apply_style" | "apply_style_range" => {
+                expanded_cells += 1;
+                translated.push(item.clone());
+            }
+            other => {
+                return Err(IpcError::new(
+                    "AG_XLSX_OP_UNSUPPORTED",
+                    &format!(
+                        "不支持的 xlsx_edit 算子 `{other}`；本版支持 cell.set_values/cell.set_formulas/cell.clear/style.apply_range"
+                    ),
+                    false,
+                    false,
+                ))
+            }
+        }
+        if expanded_cells > XLSX_EDIT_MAX_CELLS {
+            return Err(IpcError::new(
+                "AG_XLSX_BATCH_BUDGET_EXCEEDED",
+                &format!("展开后单元格总数超过单批上限 {XLSX_EDIT_MAX_CELLS}"),
+                false,
+                false,
+            ));
+        }
+    }
+    Ok(translated)
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-017-EFFECT-AG-AG-TOOL-324
+ * type:     EFFECT
+ * chain:    AG-TOOL
+ * rules:    BR-AG-DATA-017
+ * boundary: in=AgentReadContextAuthorizedTargetsAndXlsxEditOps | out=XlsxEditProposalReceiptWithDraftTransaction | effect=memory | does_not=writeDiskBeforeExplicitSaveOrBypassAuthorityCheck
+ */
+/// 带会话/回合归属的 `xlsx_edit` 入口：翻译统一算子 → 复用既有提案编译与
+/// `stage_agent_proposal_tx`（单事务跨表草稿 + 单张 DiffCard + 瘦身回执）。
+pub fn exec_xlsx_edit_with_trace(
+    ctx: &AgentReadContext,
+    workspace_id: &str,
+    authorized_targets: &HashSet<String>,
+    args: &serde_json::Value,
+    trace_meta: ProposalTraceMeta,
+) -> Result<(String, XlsxProposal, XlsxProposalReceipt, Vec<XlsxAffectedCell>), IpcError> {
+    let operations = args
+        .get("operations")
+        .and_then(|value| value.as_array())
+        .ok_or_else(|| IpcError::new("AG_TOOL_ARG", "xlsx_edit 缺少 operations 数组", false, false))?;
+    let translated = translate_xlsx_edit_operations(operations)?;
+    let mut forwarded = args.clone();
+    if let Some(object) = forwarded.as_object_mut() {
+        object.insert(
+            "operations".to_string(),
+            serde_json::Value::Array(translated),
+        );
+    }
+    exec_propose_workbook_ops_with_trace(ctx, workspace_id, authorized_targets, &forwarded, trace_meta)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1125,5 +1375,68 @@ mod tests {
 
         let _ = crate::ed::xlsx_session::close_session(&ws_id, "budget.xlsx");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AG-DATA-017
+    #[test]
+    fn translate_xlsx_edit_ops_maps_cell_and_style_vocabulary() {
+        let translated = translate_xlsx_edit_operations(&[
+            serde_json::json!({ "op": "cell.set_values", "sheetId": "1", "startRow": 1, "startCol": 0,
+                "values": [["收入", 1200], ["支出", null]] }),
+            serde_json::json!({ "op": "cell.set_formulas", "sheetId": "1", "startRow": 1, "startCol": 2,
+                "formulas": [["=B2*C2"]] }),
+            serde_json::json!({ "op": "cell.clear", "sheetId": "2",
+                "range": { "startRow": 0, "endRow": 0, "startCol": 0, "endCol": 1 } }),
+            serde_json::json!({ "op": "style.apply_range", "sheetId": "1",
+                "range": { "startRow": 0, "endRow": 0, "startCol": 0, "endCol": 3 },
+                "patch": { "bold": true } }),
+            serde_json::json!({ "op": "set_value", "sheetId": "1", "row": 9, "col": 0,
+                "value": { "kind": "text", "value": "legacy" } }),
+        ])
+        .unwrap();
+        // 4 个 set_value + 1 个 formula + 2 个 clear + 1 个 apply_style_range + 1 个兼容算子
+        assert_eq!(translated.len(), 9);
+        assert_eq!(
+            translated[0],
+            serde_json::json!({ "op": "set_value", "sheetId": "1", "row": 1, "col": 0, "value": "收入" })
+        );
+        assert_eq!(
+            translated[2],
+            serde_json::json!({ "op": "set_value", "sheetId": "1", "row": 2, "col": 0, "value": "支出" })
+        );
+        assert_eq!(translated[4]["op"], "set_formula");
+        assert_eq!(translated[4]["formula"], "=B2*C2");
+        assert_eq!(translated[5]["op"], "clear");
+        assert_eq!(translated[5]["sheetId"], "2");
+        assert_eq!(translated[7]["op"], "apply_style_range");
+        assert_eq!(translated[7]["stylePatch"], serde_json::json!({ "bold": true }));
+        assert_eq!(translated[8]["op"], "set_value");
+        assert_eq!(translated[8]["row"], 9);
+    }
+
+    // covers: BR-AG-DATA-017
+    #[test]
+    fn translate_xlsx_edit_ops_rejects_unknown_missing_sheet_and_over_budget() {
+        let unknown = translate_xlsx_edit_operations(&[serde_json::json!({
+            "op": "chart.upsert", "sheetId": "1"
+        })])
+        .unwrap_err();
+        assert_eq!(unknown.code, "AG_XLSX_OP_UNSUPPORTED");
+
+        let missing_sheet = translate_xlsx_edit_operations(&[serde_json::json!({
+            "op": "cell.set_values", "startRow": 0, "startCol": 0, "values": [["a"]]
+        })])
+        .unwrap_err();
+        assert_eq!(missing_sheet.code, "AG_TOOL_ARG");
+
+        let over_budget = translate_xlsx_edit_operations(&[serde_json::json!({
+            "op": "cell.clear", "sheetId": "1",
+            "range": { "startRow": 0, "endRow": 199, "startCol": 0, "endCol": 199 }
+        })])
+        .unwrap_err();
+        assert_eq!(over_budget.code, "AG_XLSX_BATCH_BUDGET_EXCEEDED");
+
+        let empty = translate_xlsx_edit_operations(&[]).unwrap_err();
+        assert_eq!(empty.code, "AG_TOOL_ARG");
     }
 }

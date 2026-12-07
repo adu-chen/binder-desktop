@@ -122,11 +122,35 @@ fn catalog_json() -> Value {
             {
                 "id": "cell",
                 "label": "单元格与公式",
-                "status": "planned",
+                "status": "ready",
                 "ops": [
-                    planned("cell.set_values", "cell", json!({ "sheetId": "string", "startRow": "u32", "startCol": "u32", "values": "array<array<value>>" }), json!({ "sheetId": "1", "startRow": 1, "startCol": 0, "values": [["收入", 1200]] })),
-                    planned("cell.set_formulas", "cell", json!({ "sheetId": "string", "startRow": "u32", "startCol": "u32", "formulas": "array<array<string>>" }), json!({ "sheetId": "1", "startRow": 1, "startCol": 2, "formulas": [["=B2*C2"]] })),
-                    planned("cell.clear", "cell", json!({ "sheetId": "string", "range": "range", "what": "contents|format|all" }), json!({ "sheetId": "1", "range": { "startRow": 5, "endRow": 5, "startCol": 0, "endCol": 3 }, "what": "contents" }))
+                    {
+                        "op": "cell.set_values",
+                        "domain": "cell",
+                        "status": "ready",
+                        "available": true,
+                        "implementedBy": "xlsx_edit",
+                        "args": { "sheetId": "string", "startRow": "u32", "startCol": "u32", "values": "array<array<value>>" },
+                        "example": { "op": "cell.set_values", "sheetId": "1", "startRow": 1, "startCol": 0, "values": [["收入", 1200]] }
+                    },
+                    {
+                        "op": "cell.set_formulas",
+                        "domain": "cell",
+                        "status": "ready",
+                        "available": true,
+                        "implementedBy": "xlsx_edit",
+                        "args": { "sheetId": "string", "startRow": "u32", "startCol": "u32", "formulas": "array<array<string>>" },
+                        "example": { "op": "cell.set_formulas", "sheetId": "1", "startRow": 1, "startCol": 2, "formulas": [["=B2*C2"]] }
+                    },
+                    {
+                        "op": "cell.clear",
+                        "domain": "cell",
+                        "status": "ready",
+                        "available": true,
+                        "implementedBy": "xlsx_edit",
+                        "args": { "sheetId": "string", "range": "range" },
+                        "example": { "op": "cell.clear", "sheetId": "1", "range": { "startRow": 5, "endRow": 5, "startCol": 0, "endCol": 3 } }
+                    }
                 ]
             },
             {
@@ -134,7 +158,15 @@ fn catalog_json() -> Value {
                 "label": "样式与数字格式",
                 "status": "planned",
                 "ops": [
-                    planned("style.apply_range", "style", json!({ "sheetId": "string", "range": "range", "patch": "XlsxStylePatch" }), json!({ "sheetId": "1", "range": { "startRow": 0, "endRow": 0, "startCol": 0, "endCol": 3 }, "patch": { "bold": true, "bgColor": "#F8F5EC" } })),
+                    {
+                        "op": "style.apply_range",
+                        "domain": "style",
+                        "status": "ready",
+                        "available": true,
+                        "implementedBy": "xlsx_edit",
+                        "args": { "sheetId": "string", "range": "range", "patch": "XlsxStylePatch" },
+                        "example": { "op": "style.apply_range", "sheetId": "1", "range": { "startRow": 0, "endRow": 0, "startCol": 0, "endCol": 3 }, "patch": { "bold": true, "bgColor": "#F8F5EC" } }
+                    },
                     planned("style.apply_ranges", "style", json!({ "sheetId": "string", "targets": "array<{range,patch}>" }), json!({ "sheetId": "1", "targets": [{ "range": { "startRow": 1, "endRow": 1, "startCol": 0, "endCol": 3 }, "patch": { "bgColor": "#F1F2EC" } }] }))
                 ]
             },
@@ -644,7 +676,19 @@ mod tests {
         let cell_only: Value = serde_json::from_str(&cell_only).unwrap();
         assert_eq!(cell_only["domains"].as_array().unwrap().len(), 1);
         let ops = cell_only["domains"][0]["ops"].as_array().unwrap();
-        assert!(ops.iter().all(|op| op["status"] == "planned" && op["available"] == false));
+        // WP-3.1b：cell 域算子已由 xlsx_edit 承接（ready），其余域仍为 planned。
+        assert!(ops
+            .iter()
+            .all(|op| op["status"] == "ready"
+                && op["available"] == true
+                && op["implementedBy"] == "xlsx_edit"));
+        let chart_only = exec_xlsx_op_catalog(&ctx, &json!({ "domain": "chart" })).unwrap();
+        let chart_only: Value = serde_json::from_str(&chart_only).unwrap();
+        assert!(chart_only["domains"][0]["ops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|op| op["status"] == "planned" && op["available"] == false));
 
         let query = exec_xlsx_op_catalog(&ctx, &json!({ "query": "subtotal" })).unwrap();
         let query: Value = serde_json::from_str(&query).unwrap();

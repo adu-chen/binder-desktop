@@ -322,6 +322,7 @@ pub(super) fn resolve_capability_grant_v2(
                 allowed_tools.extend([
                     "propose_edit",
                     "propose_workbook_ops",
+                    "xlsx_edit",
                     "edit_blocked",
                     "docx_edit",
                     "html_edit",
@@ -341,6 +342,7 @@ pub(super) fn resolve_capability_grant_v2(
                 allowed_tools.extend([
                     "propose_edit",
                     "propose_workbook_ops",
+                    "xlsx_edit",
                     "edit_blocked",
                     "docx_edit",
                     "html_edit",
@@ -1076,7 +1078,10 @@ pub fn validate_requested_tool_for_grant(
     }
     if matches!(
         name,
-        "read_workbook_session_overview" | "read_workbook_session_range" | "propose_workbook_ops"
+        "read_workbook_session_overview"
+            | "read_workbook_session_range"
+            | "propose_workbook_ops"
+            | "xlsx_edit"
     ) {
         let raw = params
             .get("relPath")
@@ -1099,7 +1104,7 @@ pub fn validate_requested_tool_for_grant(
         {
             return ToolDecision::Reject("read_workbook_session_range 缺少 sheetId 参数".to_string());
         }
-        if name == "propose_workbook_ops"
+        if (name == "propose_workbook_ops" || name == "xlsx_edit")
             && params
                 .get("patches")
                 .or_else(|| params.get("operations"))
@@ -1519,6 +1524,15 @@ pub const TOOLS: &[ToolDef] = &[
         timeout_ms: DEFAULT_TOOL_TIMEOUT_MS,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Asset,
         defer_loading: true,
+    },
+    ToolDef {
+        name: "xlsx_edit",
+        permission: ToolPermission::WriteIntent,
+        capability_id: "document_edit",
+        requires_fresh_host_context: false,
+        timeout_ms: 25_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::EditDiff,
+        defer_loading: false,
     },
     ToolDef {
         name: "edit_blocked",
@@ -2737,6 +2751,7 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
         arr.push(super::docx_ude_tools::docx_edit_definition_json());
         arr.push(super::xlsx_ude_tools::xlsx_op_catalog_definition_json());
         arr.push(super::xlsx_ude_tools::xlsx_inspect_definition_json());
+        arr.push(super::xlsx_edit_tools::xlsx_edit_definition_json());
         arr.push(super::html_ude_tools::html_op_catalog_definition_json());
         arr.push(super::html_ude_tools::html_inspect_definition_json());
         arr.push(super::html_ude_tools::html_edit_definition_json());

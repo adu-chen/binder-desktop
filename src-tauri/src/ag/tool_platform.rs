@@ -435,6 +435,7 @@ pub fn production_tool_platform() -> &'static (ToolPlatformRegistry, ToolPipelin
             ("read_workbook_session_overview", "读取可编辑 XLSX 工作簿会话概览"),
             ("read_workbook_session_range", "读取可编辑 XLSX 工作簿会话范围"),
             ("propose_workbook_ops", "向可编辑 XLSX 工作簿生成范围级 Diff 提案"),
+            ("xlsx_edit", "对可编辑 XLSX 工作簿提交统一算子编辑批次（单事务草稿 + DiffCard）"),
             ("edit_blocked", "声明无法安全编辑的阻断报告"),
             ("import_image_asset", "受控导入工作区图片资源"),
             ("propose_decision", "发起任务级人工裁决确认卡"),

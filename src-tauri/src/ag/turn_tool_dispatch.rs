@@ -542,7 +542,9 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
             }
             // 写工具 propose_workbook_ops：经 DE 落入真 logical_state_preview 草稿层（不直写磁盘），
             // 推入统一 diff_events、按 needsSelfHeal 控制是否留在本回合自愈，并双广播提案与会话实时变更。
-            ag::tool::ToolDecision::Allow if facts.call.name == "propose_workbook_ops" => {
+            ag::tool::ToolDecision::Allow
+                if facts.call.name == "propose_workbook_ops" || facts.call.name == "xlsx_edit" =>
+            {
                 let canonicalize_rel = |raw: &str| -> String {
                     if let Some(root_str) = facts.ws_root {
                         let root = std::path::Path::new(root_str);
@@ -571,13 +573,24 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                 };
                 // 授权只来自 ExplicitEditTargetSet 与当前活跃文档；
                 // 工具参数中的 relPath/path 绝不能自授权（P1-7）。
-                match crate::ag::xlsx_edit_tools::exec_propose_workbook_ops_with_trace(
-                    facts.read_ctx,
-                    facts.workspace_id,
-                    &authorized,
-                    facts.params,
-                    trace_meta,
-                ) {
+                let edit_result = if facts.call.name == "xlsx_edit" {
+                    crate::ag::xlsx_edit_tools::exec_xlsx_edit_with_trace(
+                        facts.read_ctx,
+                        facts.workspace_id,
+                        &authorized,
+                        facts.params,
+                        trace_meta,
+                    )
+                } else {
+                    crate::ag::xlsx_edit_tools::exec_propose_workbook_ops_with_trace(
+                        facts.read_ctx,
+                        facts.workspace_id,
+                        &authorized,
+                        facts.params,
+                        trace_meta,
+                    )
+                };
+                match edit_result {
                     Ok((json_str, proposal, receipt, affected_cells)) => {
                         proposed_diff = true;
                         end_after_diff = !receipt.needs_self_heal;
