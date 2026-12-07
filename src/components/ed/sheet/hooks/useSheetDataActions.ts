@@ -11,6 +11,7 @@ import {
   exportXlsxCsv,
   formatA1Address,
   normalizeRawInputToPatch,
+  readXlsxSessionRange,
   removeDuplicatesXlsxSession,
   replaceAllXlsxSession,
   sortXlsxRange,
@@ -20,7 +21,7 @@ import type { GridRange, LayoutIndex } from "../../../../sheet/model/LayoutIndex
 import type { SheetDataModel } from "../../../../sheet/model/TileCache";
 import {
   computeHiddenRowsForFilters,
-  findMatchingCells,
+  findMatchingCellsAuthoritative,
   resolveSortTarget,
 } from "../../../../sheet/interaction/SheetDataOps";
 
@@ -112,20 +113,53 @@ export function useSheetDataActions({
   selectSingleCell,
   bumpRender,
 }: UseSheetDataActionsOptions) {
+  /**
+   * WP-2.4b-5 · 全表查找（防跳项）：按工作表范围分块读取权威会话再匹配，
+   * 命中集合与 Tile 是否加载无关，因此「上一个/下一个」不会因滚动加载而跳项。
+   */
   const handleRunFind = () => {
-    if (!activeData || !activeLayout) return;
-    const hits = findMatchingCells(activeData, activeLayout.rowCount, activeLayout.colCount, findQuery);
-    if (hits.length === 0) {
-      setNoticeMsg(`当前工作表未找到包含「${findQuery}」的单元格`);
-      return;
-    }
-    const idx = findMatchIdx % hits.length;
-    const hit = hits[idx]!;
-    selectSingleCell(hit.row, hit.col);
-    setFindMatchIdx(() => (idx + 1) % hits.length);
-    setNoticeMsg(
-      `已定位第 ${idx + 1} / ${hits.length} 个匹配项（${formatA1Address(hit.row, hit.col)}）`,
-    );
+    if (!activeSheet || !activeLayout) return;
+    const sheet = activeSheet;
+    void (async () => {
+      try {
+        const hits = await findMatchingCellsAuthoritative({
+          query: findQuery,
+          maxRow: Math.max(sheet.rowCount, 1),
+          maxCol: Math.max(sheet.colCount, 1),
+          readRange: async (startRow, endRow, startCol, endCol) => {
+            const { range } = await readXlsxSessionRange({
+              relPath: path,
+              sheetId: sheet.sheetId,
+              startRow,
+              endRow,
+              startCol,
+              endCol,
+            });
+            return range.cells.map((cell) => ({
+              row: cell.row,
+              col: cell.col,
+              text: cellToEditText(cell),
+            }));
+          },
+        });
+        if (hits.length === 0) {
+          setNoticeMsg(`当前工作表未找到包含「${findQuery}」的单元格`);
+          return;
+        }
+        const idx = findMatchIdx % hits.length;
+        const hit = hits[idx]!;
+        selectSingleCell(hit.row, hit.col);
+        setFindMatchIdx(() => (idx + 1) % hits.length);
+        setNoticeMsg(
+          `已定位第 ${idx + 1} / ${hits.length} 个匹配项（${formatA1Address(hit.row, hit.col)}）`,
+        );
+      } catch (e) {
+        const err = e as { code?: string; message?: string };
+        setErrorMsg(
+          err?.message ? `[${err.code ?? "FIND_FAILED"}] ${err.message}` : String(e),
+        );
+      }
+    })();
   };
 
   const handleReplaceCurrent = () => {

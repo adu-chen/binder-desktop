@@ -19,7 +19,11 @@ import type {
 import type { GridRange, LayoutIndex } from "../../../../sheet/model/LayoutIndex";
 import type { SheetDataModel } from "../../../../sheet/model/TileCache";
 import type { GridContextMenuKind } from "../overlays/GridContextMenu";
-import { computeAutoScrollDelta } from "../../../../sheet/interaction/SheetInteractionUtils";
+import {
+  computeAutoScrollDelta,
+  formatSheetQualifier,
+  insertFormulaReference,
+} from "../../../../sheet/interaction/SheetInteractionUtils";
 
 /**
  * WP-2.4a-2 · 表格指针状态机（从 SheetEditor 抽离的拖选 / 填充柄 / 行高列宽拖拽 / 右键）。
@@ -32,6 +36,14 @@ import { computeAutoScrollDelta } from "../../../../sheet/interaction/SheetInter
 export type DragMode =
   | null
   | { kind: "select"; anchorRow: number; anchorCol: number }
+  | {
+      kind: "point_ref";
+      anchorRow: number;
+      anchorCol: number;
+      baseText: string;
+      caret: number;
+      qualifier: string;
+    }
   | { kind: "fill"; source: GridRange }
   | { kind: "col_resize"; col: number; startX: number; origWidth: number }
   | { kind: "row_resize"; row: number; startY: number; origHeight: number };
@@ -79,6 +91,11 @@ export interface UseSheetPointerMachineOptions {
   activeCol: number;
   editing: boolean;
   draftText: string;
+  /** 进入编辑态时捕获的编辑目标（跨表 Point Mode 下仍指向原表原格）。 */
+  editTarget: { sheetId: string; row: number; col: number } | null;
+  /** 公式编辑框光标位（引用插入位置）。 */
+  formulaCaret: number;
+  setFormulaCaret: (caret: number) => void;
   autoFilterSpec: PointerAutoFilterSpec | null;
   scrollPosRef: MutableRefObject<{ left: number; top: number }>;
   viewportSizeRef: MutableRefObject<{ width: number; height: number }>;
@@ -137,6 +154,9 @@ export function useSheetPointerMachine({
   activeCol,
   editing,
   draftText,
+  editTarget,
+  formulaCaret,
+  setFormulaCaret,
   autoFilterSpec,
   scrollPosRef,
   getLocalCoords,
@@ -212,15 +232,46 @@ export function useSheetPointerMachine({
     // 忽略原生滚动条轨道上的点击，防止拖动滚动条误触发单元格框选
     const sc = scrollContainerRef.current;
     if (sc && (sx >= sc.clientWidth || sy >= sc.clientHeight)) return;
-    // S4 · 编辑公式时点击画布单元格自动插入 A1 坐标（Excel 点击引用交互）
+    // S4 + WP-2.4b-5 · 编辑公式时的 Point Mode：按下先插单格引用，继续拖拽升级为 A1:B3 矩形引用
+    // （Excel 语义：引用插在光标位；跨表点选自动补「表名!」前缀）。
     if (editing && draftText.startsWith("=")) {
       const hitRef = activeLayout.hitCell(sx, sy, scrollPosRef.current.left, scrollPosRef.current.top);
-      if (hitRef && !(hitRef.row === activeRow && hitRef.col === activeCol)) {
-        e.preventDefault();
-        const anchor = activeData.resolveAnchor(hitRef.row, hitRef.col);
-        const refA1 = formatA1Address(anchor.row, anchor.col);
-        setDraftText((prev) => `${prev}${refA1}`);
-        return;
+      if (hitRef) {
+        const editCell =
+          editTarget ??
+          (activeSheet ? { sheetId: activeSheet.sheetId, row: activeRow, col: activeCol } : null);
+        const sameEditCell =
+          editCell !== null &&
+          editCell.sheetId === activeSheet?.sheetId &&
+          hitRef.row === editCell.row &&
+          hitRef.col === editCell.col;
+        if (!sameEditCell) {
+          e.preventDefault();
+          const anchor = activeData.resolveAnchor(hitRef.row, hitRef.col);
+          const qualifier =
+            activeSheet && editCell && editCell.sheetId !== activeSheet.sheetId
+              ? formatSheetQualifier(activeSheet.name)
+              : "";
+          const inserted = insertFormulaReference(
+            draftText,
+            `${qualifier}${formatA1Address(anchor.row, anchor.col)}`,
+            formulaCaret,
+          );
+          setDraftText(inserted.text);
+          setFormulaCaret(inserted.caret);
+          setSelections([
+            { startRow: anchor.row, startCol: anchor.col, endRow: anchor.row, endCol: anchor.col },
+          ]);
+          dragRef.current = {
+            kind: "point_ref",
+            anchorRow: anchor.row,
+            anchorCol: anchor.col,
+            baseText: draftText,
+            caret: formulaCaret,
+            qualifier,
+          };
+          return;
+        }
       }
     }
     if (editing) commitInlineEdit("none");
@@ -413,7 +464,24 @@ export function useSheetPointerMachine({
     const hit = activeLayout.hitCell(sx, sy, scrollPosRef.current.left, scrollPosRef.current.top);
     if (!hit) return;
 
-    if (drag.kind === "select") {
+    if (drag.kind === "point_ref") {
+      const range = activeData.expandRangeForMerges({
+        startRow: Math.min(drag.anchorRow, hit.row),
+        startCol: Math.min(drag.anchorCol, hit.col),
+        endRow: Math.max(drag.anchorRow, hit.row),
+        endCol: Math.max(drag.anchorCol, hit.col),
+      });
+      const startRef = `${drag.qualifier}${formatA1Address(range.startRow, range.startCol)}`;
+      const endRef = `${drag.qualifier}${formatA1Address(range.endRow, range.endCol)}`;
+      const refText =
+        range.startRow === range.endRow && range.startCol === range.endCol
+          ? startRef
+          : `${startRef}:${endRef}`;
+      const inserted = insertFormulaReference(drag.baseText, refText, drag.caret);
+      setDraftText(inserted.text);
+      setFormulaCaret(inserted.caret);
+      setSelections([range]);
+    } else if (drag.kind === "select") {
       const range = activeData.expandRangeForMerges({
         startRow: Math.min(drag.anchorRow, hit.row),
         startCol: Math.min(drag.anchorCol, hit.col),

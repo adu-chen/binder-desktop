@@ -7,6 +7,9 @@ import { renderSpreadsheetCanvas, type GridRenderState } from "./renderer/GridCa
 import {
   computeAutoScrollDelta,
   findDataValidationViolation,
+  formatQualifiedFormulaRef,
+  formatSheetQualifier,
+  insertFormulaReference,
   toggleFormulaRefAbsolute,
   serializeSelectionToHtml,
   buildAutoSumPatches,
@@ -21,10 +24,13 @@ import {
   shiftFormulaReferences,
 } from "./interaction/SheetInteractionUtils";
 import {
+  FIND_MAX_COLS,
+  FIND_MAX_ROWS,
   buildReplaceAllPatches,
   collectColumnFilterValues,
   computeHiddenRowsForFilters,
   findMatchingCells,
+  findMatchingCellsAuthoritative,
   isRangeTilesLoaded,
   resolveSortTarget,
   serializeSheetToCsv,
@@ -952,5 +958,104 @@ describe("WP-2.4B-4 浮动图表随滚与 8 向手柄", () => {
       width: 300,
       height: 200,
     });
+  });
+});
+
+describe("WP-2.4B-5 公式 Point Mode 与全表查找", () => {
+  it("引用在光标位插入、区间 F4 整体切换、跨表限定前缀", () => {
+    // 光标位插入（越界落末尾，插入后光标停在引用之后）
+    expect(insertFormulaReference("=SUM()", "B2:C3", 5)).toEqual({
+      text: "=SUM(B2:C3)",
+      caret: 10,
+    });
+    expect(insertFormulaReference("=A1+", "B2", 0)).toEqual({ text: "B2=A1+", caret: 2 });
+    expect(insertFormulaReference("=A1", "B2", 99)).toEqual({ text: "=A1B2", caret: 5 });
+
+    // A1:B3 作为整体循环：A1:B3 → $A$1:$B$3 → A$1:B$3 → $A1:$B3 → A1:B3
+    expect(toggleFormulaRefAbsolute("=SUM(A1:B3)")).toBe("=SUM($A$1:$B$3)");
+    expect(toggleFormulaRefAbsolute("=SUM($A$1:$B$3)")).toBe("=SUM(A$1:B$3)");
+    expect(toggleFormulaRefAbsolute("=SUM(A$1:B$3)")).toBe("=SUM($A1:$B3)");
+    expect(toggleFormulaRefAbsolute("=SUM($A1:$B3)")).toBe("=SUM(A1:B3)");
+    // 跨表前缀原地保留；函数名不被误判为引用；只切换最后一个引用。
+    expect(toggleFormulaRefAbsolute("=SUM(Sheet2!A1:B3)")).toBe("=SUM(Sheet2!$A$1:$B$3)");
+    expect(toggleFormulaRefAbsolute("=SUM('My Sheet'!A1:B3)")).toBe(
+      "=SUM('My Sheet'!$A$1:$B$3)",
+    );
+    expect(toggleFormulaRefAbsolute("=LOG10(A1)")).toBe("=LOG10($A$1)");
+    expect(toggleFormulaRefAbsolute("=A1+SUM(B2:C3)")).toBe("=A1+SUM($B$2:$C$3)");
+
+    // 跨表引用限定前缀：普通表名不加引号，含空格/单引号按 Excel 规则转义。
+    expect(formatSheetQualifier("预算")).toBe("预算!");
+    expect(formatQualifiedFormulaRef("汇总", "A1")).toBe("汇总!A1");
+    expect(formatSheetQualifier("My Sheet")).toBe("'My Sheet'!");
+    expect(formatQualifiedFormulaRef("O'Brien", "A1")).toBe("'O''Brien'!A1");
+  });
+
+  it("权威分块查找：1200 行工作表命中数与全表实际一致，不受未加载区域影响", async () => {
+    interface FakeCell {
+      row: number;
+      col: number;
+      text: string;
+    }
+    const rows = 1200;
+    const cols = 40;
+    const cells: FakeCell[] = [{ row: 0, col: 0, text: "预算科目" }];
+    for (let r = 0; r < rows; r += 100) {
+      cells.push({ row: r, col: 3, text: `机关${r}` });
+    }
+    // 超过 5000 行上限的命中不得计入（沿用既有常量）。
+    cells.push({ row: FIND_MAX_ROWS + 100, col: 0, text: "机关越界" });
+    const readRange = async (
+      startRow: number,
+      endRow: number,
+      startCol: number,
+      endCol: number,
+    ): Promise<FakeCell[]> =>
+      cells.filter(
+        (cell) =>
+          cell.row >= startRow &&
+          cell.row <= endRow &&
+          cell.col >= startCol &&
+          cell.col <= endCol,
+      );
+    const hits = await findMatchingCellsAuthoritative({
+      query: "机关",
+      maxRow: rows + 10,
+      maxCol: cols,
+      rowChunk: 250,
+      readRange,
+    });
+    const expected = cells
+      .filter((cell) => cell.row <= Math.min(rows + 9, FIND_MAX_ROWS - 1))
+      .filter((cell) => cell.col < FIND_MAX_COLS && cell.text.includes("机关"))
+      .sort((a, b) => (a.row !== b.row ? a.row - b.row : a.col - b.col))
+      .map((cell) => ({ row: cell.row, col: cell.col }));
+    expect(hits).toEqual(expected);
+    expect(hits).toHaveLength(12);
+    // 第 1100 行（远超首屏 200 行 tile）的命中必须存在——这正是旧实现跳项的根因。
+    expect(hits[hits.length - 1]).toEqual({ row: 1100, col: 3 });
+    expect(hits.some((hit) => hit.row === 0)).toBe(true);
+    // 分块边界重复返回不产生重复命中。
+    const duplicated = await findMatchingCellsAuthoritative({
+      query: "机关",
+      maxRow: rows,
+      maxCol: cols,
+      rowChunk: 250,
+      readRange,
+    });
+    expect(new Set(duplicated.map((hit) => `${hit.row}:${hit.col}`)).size).toBe(duplicated.length);
+    // 空查询直接返回空集，不触发任何读取。
+    let reads = 0;
+    const empty = await findMatchingCellsAuthoritative({
+      query: "   ",
+      maxRow: rows,
+      maxCol: cols,
+      readRange: async (...args) => {
+        reads += 1;
+        return readRange(...args);
+      },
+    });
+    expect(empty).toEqual([]);
+    expect(reads).toBe(0);
   });
 });

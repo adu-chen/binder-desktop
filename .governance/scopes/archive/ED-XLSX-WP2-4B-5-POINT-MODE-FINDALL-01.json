@@ -1,0 +1,44 @@
+{
+  "id": "ED-XLSX-WP2-4B-5-POINT-MODE-FINDALL-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类下达继续 Phase 2 连续两单指令，单 B 明确要求公式框选引用、跨表 Point Mode 与全表查找防跳项。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP2-4B-5-POINT-MODE-FINDALL-01.md",
+  "scope_reason": "公式 Point Mode 升维（框选区间引用、光标位插入、F4 整体切换、跨表点选保草稿）与查找改读权威会话分块扫描，消除命中跳项。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP2-4B-5-POINT-MODE-FINDALL-01.md",
+    ".governance/scopes/ED-XLSX-WP2-4B-5-POINT-MODE-FINDALL-01.json",
+    ".governance/active_scope.json",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/ed/sheet/hooks/useSheetPointerMachine.ts",
+    "src/components/ed/sheet/hooks/useSheetDataActions.ts",
+    "src/components/ed/sheet/FormulaBar.tsx",
+    "src/components/ed/sheet/overlays/CellInlineEditor.tsx",
+    "src/sheet/interaction/SheetInteractionUtils.ts",
+    "src/sheet/interaction/SheetDataOps.ts",
+    "src/sheet/sheetCore.test.ts",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri",
+    "src/sheet/renderer",
+    "src/components/ed/sheet/overlays/FloatingChartLayer.tsx"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "公式引用高亮 extractFormulaRefHighlights 不解析跨表前缀（Sheet2!A1 不在当前表高亮），属既有高亮范围限制，本单不扩。",
+    "governance:audit 在基线 2fa33747 即存在 3 项 ADUS 未刷新导致的既有失败（QUERY-DOC-DOC-CONVERT-304 / QUERY-ED-ED-EDIT-345 / QUERY-ED-ED-EDIT-346），需 governance:generate 刷新 ADUS，本轮按人类指令不修改 ADUS。",
+    "全量前端套件仍有 7 个与本单无因果的既有失败文件（与 HEAD 基线一致）。"
+  ],
+  "_archived_at": "2026-12-07T21:35:00Z"
+}

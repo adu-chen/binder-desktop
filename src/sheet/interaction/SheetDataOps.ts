@@ -20,6 +20,15 @@ export interface SortTarget {
 }
 
 /**
+ * WP-2.4b-5 · 全表查找上限（沿用既有实现常量）：最多扫描 5000 行 × 128 列。
+ * 前端 Tile 缓存扫描与权威会话分块扫描共用，避免两套口径漂移。
+ */
+export const FIND_MAX_ROWS = 5000;
+export const FIND_MAX_COLS = 128;
+/** 权威会话分块读取的默认行块大小（与打印预览 400 行分块一致）。 */
+export const FIND_ROW_CHUNK = 400;
+
+/**
  * 解析排序目标：
  * - 多格选区（含 ⌘A 全选）原样作为排序范围，由后端按「磁盘基线 + 未保存增量」排序；
  * - 单格选区沿用「连续数据块 + 表头」自动探测，仅用于确定范围，不再读取/生成任何清除补丁。
@@ -177,8 +186,8 @@ export function findMatchingCells(
   const q = query.trim().toLowerCase();
   if (!q) return [];
   const hits: Array<{ row: number; col: number }> = [];
-  const rLim = Math.min(maxRow, 5000);
-  const cLim = Math.min(maxCol, 128);
+  const rLim = Math.min(maxRow, FIND_MAX_ROWS);
+  const cLim = Math.min(maxCol, FIND_MAX_COLS);
   for (let r = 0; r < rLim; r += 1) {
     for (let c = 0; c < cLim; c += 1) {
       const txt = cellToEditText(data.getCell(r, c));
@@ -188,6 +197,59 @@ export function findMatchingCells(
     }
   }
   return hits;
+}
+
+/** 权威查找命中的单元格坐标（行列从 0 开始，按行列升序）。 */
+export interface FindCellHit {
+  row: number;
+  col: number;
+}
+
+/** 权威会话分块读取回调：返回 `[startRow,endRow] × [startCol,endCol]` 内的非空单元格文本。 */
+export type ReadFindRange = (
+  startRow: number,
+  endRow: number,
+  startCol: number,
+  endCol: number,
+) => Promise<ReadonlyArray<{ row: number; col: number; text: string }>>;
+
+/**
+ * WP-2.4b-5 · 全表查找（防跳项）：先按工作表范围分块读取**权威会话**再匹配，
+ * 不再依赖前端 TileCache 的加载状态，因此命中数不随滚动/加载进度变化。
+ *
+ * - 扫描范围沿用既有上限（5000 行 × 128 列），按行分块读取（默认 400 行/块）；
+ * - 结果按行优先、列升序稳定排序，并做一次去重防御（分块边界重复返回不产生重复项）；
+ * - 任一分块读取失败直接向上抛错，由调用方提示，绝不返回「不完整命中」冒充全表结果。
+ */
+export async function findMatchingCellsAuthoritative(options: {
+  query: string;
+  maxRow: number;
+  maxCol: number;
+  readRange: ReadFindRange;
+  rowChunk?: number;
+}): Promise<FindCellHit[]> {
+  const q = options.query.trim().toLowerCase();
+  if (!q) return [];
+  const rLim = Math.min(Math.max(0, options.maxRow), FIND_MAX_ROWS);
+  const cLim = Math.min(Math.max(0, options.maxCol), FIND_MAX_COLS);
+  const rowChunk = Math.max(1, options.rowChunk ?? FIND_ROW_CHUNK);
+  const hits: FindCellHit[] = [];
+  for (let startRow = 0; startRow < rLim; startRow += rowChunk) {
+    const endRow = Math.min(rLim - 1, startRow + rowChunk - 1);
+    const cells = await options.readRange(startRow, endRow, 0, cLim - 1);
+    for (const cell of cells) {
+      if (cell.row < startRow || cell.row > endRow) continue;
+      if (cell.col < 0 || cell.col >= cLim) continue;
+      const text = cell.text.trim();
+      if (!text || !text.toLowerCase().includes(q)) continue;
+      hits.push({ row: cell.row, col: cell.col });
+    }
+  }
+  hits.sort((a, b) => (a.row !== b.row ? a.row - b.row : a.col - b.col));
+  return hits.filter(
+    (hit, index) =>
+      index === 0 || hit.row !== hits[index - 1]!.row || hit.col !== hits[index - 1]!.col,
+  );
 }
 
 /** 生成「全部替换」原子补丁批次（大小写不敏感子串替换，支持一步 ⌘Z 撤销）。 */

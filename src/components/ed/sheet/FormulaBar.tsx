@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 
 export interface FormulaBarProps {
   addressLabel: string;
@@ -9,6 +9,10 @@ export interface FormulaBarProps {
   onCancel: () => void;
   onJumpToAddress: (rawAddress: string) => boolean;
   onFocusEdit: () => void;
+  /** WP-2.4B-5：跨表 Point Mode 时由编辑器接管焦点，继续在公式栏输入。 */
+  textareaRef?: Ref<HTMLTextAreaElement>;
+  /** WP-2.4B-5：回传公式光标位，供 Point Mode 在光标处插入引用。 */
+  onCaretChange?: (caret: number) => void;
 }
 
 /**
@@ -23,6 +27,8 @@ export function FormulaBar({
   onCancel,
   onJumpToAddress,
   onFocusEdit,
+  textareaRef,
+  onCaretChange,
 }: FormulaBarProps) {
   const [nameInput, setNameInput] = useState(addressLabel);
   const [nameEditing, setNameEditing] = useState(false);
@@ -161,6 +167,7 @@ export function FormulaBar({
 
       {/* S4 · 可展开多行公式输入框 */}
       <textarea
+        ref={textareaRef}
         rows={expanded ? 3 : 1}
         aria-label="公式与单元格编辑栏"
         value={value}
@@ -173,7 +180,11 @@ export function FormulaBar({
           composingRef.current = false;
           onValueChange(e.currentTarget.value);
         }}
-        onChange={(e) => onValueChange(e.target.value)}
+        onChange={(e) => {
+          onValueChange(e.target.value);
+          onCaretChange?.(e.currentTarget.selectionStart ?? e.target.value.length);
+        }}
+        onSelect={(e) => onCaretChange?.(e.currentTarget.selectionStart ?? value.length)}
         onKeyDown={(e) => {
           if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter" && !e.altKey) {

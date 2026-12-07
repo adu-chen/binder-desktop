@@ -500,6 +500,50 @@ export function SheetEditor({
   // 旧工作簿 chart.x/y 为视口像素：首次加载按当前滚动位换算为世界坐标一次（同一会话内幂等）。
   const migratedChartIdsRef = useRef<Set<string>>(new Set());
 
+  // WP-2.4B-5：公式编辑目标（跨表 Point Mode 下切表不丢，提交仍回原表原格）与公式光标位。
+  const [editTarget, setEditTarget] = useState<{ sheetId: string; row: number; col: number } | null>(
+    null,
+  );
+  const [formulaCaret, setFormulaCaret] = useState(0);
+  const editingPrevRef = useRef(false);
+  const pendingFormulaCaretRef = useRef<number | null>(null);
+  const formulaBarInputRef = useRef<HTMLTextAreaElement | null>(null);
+  // 切表瞬间隐藏内联编辑器会触发 blur 提交：用标记短路一次，避免把草稿提前落盘。
+  const suppressInlineCommitRef = useRef(false);
+  // 跨表 Point Mode 的切表序号：丢弃过期的 rAF 焦点/滚动回调，避免来回切表互相抢占焦点。
+  const sheetSwitchSeqRef = useRef(0);
+  useEffect(() => {
+    if (editing && !editingPrevRef.current) {
+      setEditTarget(
+        activeSheet ? { sheetId: activeSheet.sheetId, row: activeRow, col: activeCol } : null,
+      );
+      setFormulaCaret(draftText.length);
+    } else if (!editing && editingPrevRef.current) {
+      setEditTarget(null);
+    }
+    editingPrevRef.current = editing;
+  }, [editing, activeSheet, activeRow, activeCol, draftText]);
+  // 引用插入后把 DOM 光标同步到新位置（只在下一次 draftText 变化时生效，不干扰正常输入）。
+  useEffect(() => {
+    const caret = pendingFormulaCaretRef.current;
+    if (caret == null) return;
+    pendingFormulaCaretRef.current = null;
+    const el = document.activeElement;
+    if (
+      el instanceof HTMLTextAreaElement &&
+      (el === gridInputRef.current || el === formulaBarInputRef.current)
+    ) {
+      el.setSelectionRange(caret, caret);
+    }
+  }, [draftText]);
+  const applyFormulaCaret = useCallback((caret: number) => {
+    pendingFormulaCaretRef.current = caret;
+    setFormulaCaret(caret);
+  }, []);
+  const pointModeEditing = editing && draftText.startsWith("=") && Boolean(editTarget);
+  const editingOnOtherSheet =
+    pointModeEditing && Boolean(activeSheet) && editTarget!.sheetId !== activeSheet!.sheetId;
+
   const getOrCreateDataModel = useCallback((sheet: XlsxSheetMeta): SheetDataModel => {
     let m = dataModelsRef.current.get(sheet.sheetId);
     if (!m) {
@@ -1334,7 +1378,7 @@ export function SheetEditor({
       formulaRefHighlights:
         editing && draftText.startsWith("=") ? extractFormulaRefHighlights(draftText) : undefined,
       conditionalVisuals,
-      isEditingCell: editing && editSource === "cell",
+      isEditingCell: editing && editSource === "cell" && !editingOnOtherSheet,
       unsavedCellKeys: activeUnsavedCellKeys,
       focusedUnsavedCellKey: activeFocusedUnsavedCellKey,
       pivotRanges,
@@ -1370,6 +1414,7 @@ export function SheetEditor({
     activeFocusedUnsavedCellKey,
     pivotRanges,
     selectedChartSource,
+    editingOnOtherSheet,
   ]);
 
   useEffect(() => {
@@ -1497,13 +1542,26 @@ export function SheetEditor({
   const commitInlineEdit = useCallback(
     (move: "down" | "right" | "left" | "none" = "none", overrideVal?: string) => {
       if (!activeSheet || !activeData) return;
+      // WP-2.4B-5：跨表 Point Mode 提交必须落回进入编辑态时捕获的原表原格，
+      // 否则会写到「当前视图工作表」的同名坐标。
+      const targetSheetId = editTarget?.sheetId ?? activeSheet.sheetId;
+      const targetRow = editTarget?.row ?? activeRow;
+      const targetCol = editTarget?.col ?? activeCol;
+      const sameSheet = targetSheetId === activeSheet.sheetId;
+      const targetData = sameSheet
+        ? activeData
+        : dataModelsRef.current.get(targetSheetId) ?? null;
+      const targetLayout = sameSheet
+        ? activeLayout
+        : layoutsRef.current.get(targetSheetId) ?? null;
+      if (!targetData) return;
       const val = overrideVal ?? draftText;
       // WP-2.4b · 数据验证输入拦截：非下拉选项值拒绝写入，保持编辑态并提示可选项。
       const dvViolation = findDataValidationViolation(
         dvRules,
-        activeSheet.sheetId,
-        activeRow,
-        activeCol,
+        targetSheetId,
+        targetRow,
+        targetCol,
         val,
       );
       if (dvViolation) {
@@ -1512,17 +1570,17 @@ export function SheetEditor({
         );
         return;
       }
-      const prevText = cellToEditText(activeData.getCell(activeRow, activeCol));
+      const prevText = cellToEditText(targetData.getCell(targetRow, targetCol));
       setEditing(false);
       setEditSource("cell");
       if (val !== prevText) {
-        const patch = normalizeRawInputToPatch(activeSheet.sheetId, activeRow, activeCol, val);
+        const patch = normalizeRawInputToPatch(targetSheetId, targetRow, targetCol, val);
         void commitPatches([patch], prevText);
         // 自动换行或显式多行文本时自动撑开行高，防止内容被裁切
-        const cellStyleIdx = activeData.getCell(activeRow, activeCol)?.styleIndex;
+        const cellStyleIdx = targetData.getCell(targetRow, targetCol)?.styleIndex;
         const cellStyle = cellStyleIdx !== undefined && cellStyleIdx >= 0 ? styles[cellStyleIdx] : undefined;
-        if (activeLayout && (val.includes("\n") || cellStyle?.wrapText)) {
-          const colPx = Math.max(48, activeLayout.getColWidth(activeCol));
+        if (targetLayout && (val.includes("\n") || cellStyle?.wrapText)) {
+          const colPx = Math.max(48, targetLayout.getColWidth(targetCol));
           const explicitLines = val.split("\n");
           const unitsPerLine = Math.max(4, Math.floor((colPx - 12) / 7.5));
           const wrappedLines = explicitLines.reduce((sum, line) => {
@@ -1533,14 +1591,14 @@ export function SheetEditor({
             return sum + Math.max(1, Math.ceil(units / unitsPerLine));
           }, 0);
           const neededPx = Math.min(320, Math.max(24, wrappedLines * 20 + 8));
-          if (neededPx > activeLayout.getRowHeight(activeRow) + 2) {
-            activeLayout.setRowHeight(activeRow, neededPx);
+          if (neededPx > targetLayout.getRowHeight(targetRow) + 2) {
+            targetLayout.setRowHeight(targetRow, neededPx);
             bumpRender();
             const ptHeight = Number(((neededPx * 3) / 4).toFixed(1));
             void setXlsxLayout({
               relPath: path,
-              sheetId: activeSheet.sheetId,
-              rowHeights: { [String(activeRow)]: ptHeight },
+              sheetId: targetSheetId,
+              rowHeights: { [String(targetRow)]: ptHeight },
             })
               .then((snap) => {
                 syncXlsxRustSession(path, snap);
@@ -1553,20 +1611,42 @@ export function SheetEditor({
           }
         }
       }
-      if (move === "down") selectSingleCell(activeRow + 1, activeCol);
-      else if (move === "right") selectSingleCell(activeRow, activeCol + 1);
-      else if (move === "left") selectSingleCell(activeRow, activeCol - 1);
+      if (!sameSheet) return;
+      if (move === "down") selectSingleCell(targetRow + 1, targetCol);
+      else if (move === "right") selectSingleCell(targetRow, targetCol + 1);
+      else if (move === "left") selectSingleCell(targetRow, targetCol - 1);
     },
-    [path, activeSheet, activeData, activeLayout, activeRow, activeCol, draftText, styles, dvRules, setNoticeMsg, commitPatches, selectSingleCell, bumpRender],
+    [
+      path,
+      activeSheet,
+      activeData,
+      activeLayout,
+      activeRow,
+      activeCol,
+      draftText,
+      styles,
+      dvRules,
+      editTarget,
+      setNoticeMsg,
+      commitPatches,
+      selectSingleCell,
+      bumpRender,
+    ],
   );
 
   const cancelInlineEdit = useCallback(() => {
-    if (activeData) {
-      setDraftText(cellToEditText(activeData.getCell(activeRow, activeCol)));
+    const targetSheetId = editTarget?.sheetId ?? activeSheet?.sheetId;
+    const targetRow = editTarget?.row ?? activeRow;
+    const targetCol = editTarget?.col ?? activeCol;
+    const targetData = targetSheetId
+      ? dataModelsRef.current.get(targetSheetId) ?? activeData
+      : activeData;
+    if (targetData) {
+      setDraftText(cellToEditText(targetData.getCell(targetRow, targetCol)));
     }
     setEditing(false);
     setEditSource("cell");
-  }, [activeData, activeRow, activeCol]);
+  }, [activeData, activeSheet?.sheetId, activeRow, activeCol, editTarget]);
 
   const handleApplyStyle = useCallback(
     async (patch: XlsxStylePatch, rangeOverride?: GridRange) => {
@@ -2048,6 +2128,9 @@ export function SheetEditor({
       activeCol,
       editing,
       draftText,
+      editTarget,
+      formulaCaret,
+      setFormulaCaret: applyFormulaCaret,
       autoFilterSpec,
       scrollPosRef,
       viewportSizeRef,
@@ -3315,6 +3398,8 @@ export function SheetEditor({
           addressLabel={addressLabel}
           value={draftText}
           editing={editing}
+          textareaRef={formulaBarInputRef}
+          onCaretChange={(caret) => setFormulaCaret(caret)}
           onValueChange={(next) => setDraftText(next)}
           onCommit={(nextVal) => commitInlineEdit("none", nextVal)}
           onCancel={cancelInlineEdit}
@@ -3625,7 +3710,9 @@ export function SheetEditor({
               <CellInlineEditor
                 inputRef={gridInputRef}
                 rect={editorRect}
-                visible={editing && editSource === "cell" && Boolean(editorRect)}
+                visible={
+                  editing && editSource === "cell" && !editingOnOtherSheet && Boolean(editorRect)
+                }
                 value={draftText}
                 address={formatA1Address(activeRow, activeCol)}
                 style={activeCellStyle}
@@ -3636,7 +3723,11 @@ export function SheetEditor({
                   setEditing(true);
                 }}
                 onChange={(next) => setDraftText(next)}
+                onCaretChange={(caret) => setFormulaCaret(caret)}
                 onCommit={(move) => {
+                  // 跨表 Point Mode 切换视图会隐藏内联编辑器并触发 blur：
+                  // 该次 blur 不得把草稿提前落盘（编辑目标/草稿必须保留）。
+                  if (suppressInlineCommitRef.current) return;
                   commitInlineEdit(move);
                   if (move !== "none") {
                     gridInputRef.current?.focus({ preventScroll: true });
@@ -3897,6 +3988,19 @@ export function SheetEditor({
       )}
 
       {/* M1 · 底部工作表标签栏 + 选区聚合快显 + 缩放 */}
+      <div
+        style={{ display: "contents" }}
+        onMouseDownCapture={() => {
+          // 公式 Point Mode 下点击工作表标签会让内联编辑器 blur：
+          // 先在捕获阶段短路 blur 提交，草稿与编辑目标留待跨表点选后继续使用。
+          // 0ms 后复位，保证只吞掉这一次真实的 blur，不影响之后的正常提交。
+          if (!pointModeEditing) return;
+          suppressInlineCommitRef.current = true;
+          window.setTimeout(() => {
+            suppressInlineCommitRef.current = false;
+          }, 0);
+        }}
+      >
       <SheetTabBar
         sheets={sheets}
         activeSheetId={activeSheet?.sheetId ?? ""}
@@ -3904,6 +4008,56 @@ export function SheetEditor({
         zoom={zoom}
         readOnly={readOnly}
         onSelectSheet={(sid) => {
+          // WP-2.4B-5 · 跨表 Point Mode：编辑公式时切表保留 editing/draftText/光标位与编辑目标，
+          // 切回原表恢复草稿继续编辑；非公式编辑沿用既有「切表取消编辑」语义。
+          if (pointModeEditing && editTarget) {
+            const seq = (sheetSwitchSeqRef.current += 1);
+            setActiveSheetId(sid);
+            if (sid === editTarget.sheetId) {
+              // 切回被编辑的工作表：恢复内联编辑器与草稿，光标回到离开时的位置。
+              setEditSource("cell");
+              setActiveRow(editTarget.row);
+              setActiveCol(editTarget.col);
+              setSelections([
+                {
+                  startRow: editTarget.row,
+                  startCol: editTarget.col,
+                  endRow: editTarget.row,
+                  endCol: editTarget.col,
+                },
+              ]);
+              requestAnimationFrame(() => {
+                if (seq !== sheetSwitchSeqRef.current) return;
+                const sc = scrollContainerRef.current;
+                const layout = activeLayoutRef.current;
+                if (sc && layout) {
+                  sc.scrollTop = layout.rowTop(editTarget.row);
+                  sc.scrollLeft = layout.colLeft(editTarget.col);
+                  scrollPosRef.current = { left: sc.scrollLeft, top: sc.scrollTop };
+                }
+                const input = gridInputRef.current;
+                input?.focus({ preventScroll: true });
+                input?.setSelectionRange(formulaCaret, formulaCaret);
+                bumpRender();
+              });
+              return;
+            }
+            // 切到其他工作表点选：视图归零，焦点交给公式栏继续输入（内联编辑器保持隐藏）。
+            setActiveRow(0);
+            setActiveCol(0);
+            setSelections([{ startRow: 0, startCol: 0, endRow: 0, endCol: 0 }]);
+            if (scrollContainerRef.current) {
+              scrollContainerRef.current.scrollTop = 0;
+              scrollContainerRef.current.scrollLeft = 0;
+            }
+            scrollPosRef.current = { left: 0, top: 0 };
+            requestAnimationFrame(() => {
+              if (seq !== sheetSwitchSeqRef.current) return;
+              setEditSource("formula_bar");
+              formulaBarInputRef.current?.focus({ preventScroll: true });
+            });
+            return;
+          }
           setEditing(false);
           setEditSource("cell");
           setActiveSheetId(sid);
@@ -4014,6 +4168,7 @@ export function SheetEditor({
           }
         }}
       />
+      </div>
 
       {!readOnly && (
         <EditorStatusBar

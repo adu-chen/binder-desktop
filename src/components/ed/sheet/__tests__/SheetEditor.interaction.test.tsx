@@ -719,6 +719,135 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
     expect(h.commitXlsxTransaction).not.toHaveBeenCalled();
   });
 
+  // covers: BR-ED-DATA-011
+  it("组 11（WP-2.4B-5）：公式 Point Mode 框选插入 B2:C3，F4 对区间整体切换", async () => {
+    const { grid } = await mountEditor();
+    Object.defineProperty(grid, "clientWidth", { value: 960, configurable: true });
+    Object.defineProperty(grid, "clientHeight", { value: 540, configurable: true });
+    fireEvent.keyDown(grid, { key: "F2" });
+    const editor = (await screen.findByLabelText("编辑单元格 A1")) as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: "=SUM(" } });
+    expect(editor.value).toBe("=SUM(");
+
+    // 按下 B2（列 1/行 1：x 138-230、y 48-72）先插入单格引用
+    fireEvent.mouseDown(grid, { clientX: 150, clientY: 55, button: 0 });
+    expect(editor.value).toBe("=SUM(B2");
+    // 拖到 C3（列 2/行 2）升级为矩形区间引用，松手保留
+    fireEvent.mouseMove(grid, { clientX: 250, clientY: 80 });
+    expect(editor.value).toBe("=SUM(B2:C3");
+    fireEvent.mouseUp(grid, { clientX: 250, clientY: 80 });
+    expect(editor.value).toBe("=SUM(B2:C3");
+    // 拖拽期不提交事务，仍处于编辑态
+    expect(h.commitXlsxTransaction).not.toHaveBeenCalled();
+
+    // F4 把 A1:B3 当作整体循环到绝对引用
+    fireEvent.keyDown(window, { key: "F4" });
+    expect(editor.value).toBe("=SUM($B$2:$C$3");
+    fireEvent.keyDown(window, { key: "F4" });
+    expect(editor.value).toBe("=SUM(B$2:C$3");
+    fireEvent.keyDown(editor, { key: "Escape" });
+  });
+
+  // covers: BR-ED-DATA-011
+  it("组 11b（WP-2.4B-5）：跨表 Point Mode 补 表名!A1，切回原表保留草稿并提交回原表", async () => {
+    const { grid } = await mountEditor();
+    Object.defineProperty(grid, "clientWidth", { value: 960, configurable: true });
+    Object.defineProperty(grid, "clientHeight", { value: 540, configurable: true });
+    fireEvent.keyDown(grid, { key: "F2" });
+    const editor = (await screen.findByLabelText("编辑单元格 A1")) as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: "=SUM(" } });
+
+    // 编辑公式时切到「汇总」：编辑态与草稿必须保留
+    const otherTab = screen.getByRole("tab", { name: "汇总" });
+    fireEvent.mouseDown(otherTab);
+    fireEvent.click(otherTab);
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "汇总" }).getAttribute("aria-selected")).toBe("true");
+    });
+    const formula = screen.getByLabelText("公式与单元格编辑栏") as HTMLTextAreaElement;
+    expect(formula.value).toBe("=SUM(");
+    expect(screen.queryByLabelText("编辑单元格 A1")).toBeNull();
+
+    // 在「汇总」点 A1：自动补表名前缀
+    fireEvent.mouseDown(screen.getByRole("grid"), { clientX: 60, clientY: 35, button: 0 });
+    expect(formula.value).toBe("=SUM(汇总!A1");
+
+    // 切回「预算」：草稿不丢，内联编辑器恢复
+    const homeTab = screen.getByRole("tab", { name: "预算" });
+    fireEvent.mouseDown(homeTab);
+    fireEvent.click(homeTab);
+    const restored = (await screen.findByLabelText("编辑单元格 A1")) as HTMLTextAreaElement;
+    expect(restored.value).toBe("=SUM(汇总!A1");
+
+    // 回车提交仍落回原表 sheetId=1 的 A1，而不是当前视图表
+    fireEvent.keyDown(restored, { key: "Enter" });
+    await waitFor(() => {
+      expect(h.commitXlsxTransaction).toHaveBeenCalledTimes(1);
+    });
+    const request = h.commitXlsxTransaction.mock.calls[0]![0] as {
+      patches: Array<{ sheetId: string; row: number; col: number; op: string; formula?: string }>;
+    };
+    expect(request.patches[0]?.sheetId).toBe("1");
+    expect(request.patches[0]?.row).toBe(0);
+    expect(request.patches[0]?.col).toBe(0);
+    expect(request.patches[0]?.op).toBe("set_formula");
+    expect(request.patches[0]?.formula).toBe("=SUM(汇总!A1");
+  });
+
+  // covers: BR-ED-DATA-011
+  it("组 11c（WP-2.4B-5）：1000 行以上工作表查找命中未加载区域，命中数与全表实际一致", async () => {
+    const base = makeSnapshot();
+    h.state.session = makeSnapshot({
+      overview: {
+        ...base.overview,
+        sheets: [
+          { ...base.overview.sheets[0]!, rowCount: 1600 },
+          base.overview.sheets[1]!,
+        ],
+      },
+    });
+    // 模拟权威会话：只有第 1501 行 A 列命中，且该行远超首屏 200 行 tile。
+    h.readXlsxSessionRange.mockImplementation(async (args) => {
+      const cells =
+        args.startRow <= 1500 && args.endRow >= 1500 && args.startCol <= 0 && args.endCol >= 0
+          ? [
+              {
+                row: 1500,
+                col: 0,
+                address: "A1501",
+                value: { kind: "text" as const, value: "目标科目" },
+              },
+            ]
+          : [];
+      return {
+        range: {
+          sheetId: args.sheetId,
+          sheetName: args.sheetId === "1" ? "预算" : "汇总",
+          startRow: args.startRow,
+          endRow: args.endRow,
+          startCol: args.startCol,
+          endCol: args.endCol,
+          totalRows: 1600,
+          totalCols: 30,
+          truncated: false,
+          cells,
+        },
+      };
+    });
+    await mountEditor();
+
+    fireEvent.keyDown(window, { key: "f", metaKey: true });
+    const input = screen.getByPlaceholderText("文本或公式片段") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "目标" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(await screen.findByText("已定位第 1 / 1 个匹配项（A1501）")).toBeTruthy();
+    // 查找必须按权威会话分块读取（含第 1501 行所在块），而不是只扫已加载 tile。
+    expect(h.readXlsxSessionRange).toHaveBeenCalledWith(
+      expect.objectContaining({ sheetId: "1", startRow: 1200, endRow: 1599 }),
+    );
+  });
+
   it("组 4：⌘C 复制 TSV、⌘V 粘贴矩阵提交事务、⌘Z/⌘⇧Z 触发 undo/redo", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     const readText = vi.fn().mockResolvedValue("1\t2\n3\t4");

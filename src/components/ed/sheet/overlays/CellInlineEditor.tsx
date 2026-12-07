@@ -12,6 +12,8 @@ export interface CellInlineEditorProps {
   zoom: number;
   onStartEditFromInput: (initialText: string) => void;
   onChange: (next: string) => void;
+  /** WP-2.4B-5：回传光标位，供公式 Point Mode 在光标处插入引用。 */
+  onCaretChange?: (caret: number) => void;
   onCommit: (move: "down" | "right" | "left" | "none") => void;
   onCancel: () => void;
   onGridKeyDown: (e: ReactKeyboardEvent<HTMLTextAreaElement>) => void;
@@ -33,6 +35,7 @@ export function CellInlineEditor({
   zoom,
   onStartEditFromInput,
   onChange,
+  onCaretChange,
   onCommit,
   onCancel,
   onGridKeyDown,
@@ -89,6 +92,10 @@ export function CellInlineEditor({
         } else {
           onChange(nextVal);
         }
+        if (visible) onCaretChange?.(e.currentTarget.selectionStart ?? nextVal.length);
+      }}
+      onSelect={(e) => {
+        if (visible) onCaretChange?.(e.currentTarget.selectionStart ?? value.length);
       }}
       onBlur={() => {
         if (visible && !composingRef.current) {

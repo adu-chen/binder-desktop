@@ -429,32 +429,92 @@ export function computeAutoScrollDelta(
 /**
  * WP-2.4b · 公式 Point Mode：把公式中**最后一个** A1 引用按 Excel 语义循环切换绝对/相对：
  * `A1 → $A$1 → A$1 → $A1 → A1`（含 `$` 锁定的行列分别翻转）。
+ *
+ * WP-2.4b-5：区间引用 `A1:B3` 作为**整体**切换（两个端点取同一锁状态，按首端点当前状态推进），
+ * 表名前缀（如 `Sheet2!`）原地保留。函数名、字符串字面量内的字母数字不会被误判为引用。
  */
 export function toggleFormulaRefAbsolute(formula: string): string {
   if (!formula.trimStart().startsWith("=")) return formula;
-  const re = /(\$?)([A-Z]{1,3})(\$?)(\d{1,7})/g;
-  let last: { index: number; text: string; colLock: string; col: string; rowLock: string; row: string } | null =
-    null;
+  const re =
+    /(?<![A-Za-z0-9_])(\$?[A-Z]{1,3}\$?\d{1,7})(?::(\$?[A-Z]{1,3}\$?\d{1,7}))?(?![A-Za-z0-9_(!])/g;
+  let last: { index: number; text: string; first: string; second?: string } | null = null;
   for (const match of formula.matchAll(re)) {
     last = {
       index: match.index ?? 0,
       text: match[0],
-      colLock: match[1]!,
-      col: match[2]!,
-      rowLock: match[3]!,
-      row: match[4]!,
+      first: match[1]!,
+      second: match[2],
     };
   }
   if (!last) return formula;
-  const next =
-    !last.colLock && !last.rowLock
-      ? `$${last.col}$${last.row}`
-      : last.colLock && last.rowLock
-        ? `${last.col}$${last.row}`
-        : !last.colLock && last.rowLock
-          ? `$${last.col}${last.row}`
-          : `${last.col}${last.row}`;
+  const firstParts = splitFormulaRefToken(last.first);
+  const lock = nextFormulaRefLockState(firstParts.colLock, firstParts.rowLock);
+  const rebuild = (token: string): string => {
+    const parts = splitFormulaRefToken(token);
+    return `${lock.colLock ? "$" : ""}${parts.col}${lock.rowLock ? "$" : ""}${parts.row}`;
+  };
+  const next = last.second ? `${rebuild(last.first)}:${rebuild(last.second)}` : rebuild(last.first);
   return `${formula.slice(0, last.index)}${next}${formula.slice(last.index + last.text.length)}`;
+}
+
+/** 拆分 A1 引用记号（`$A$1` → 列字母/行号 + 行列锁）。 */
+function splitFormulaRefToken(token: string): {
+  colLock: boolean;
+  col: string;
+  rowLock: boolean;
+  row: string;
+} {
+  const match = /^(\$?)([A-Z]{1,3})(\$?)(\d{1,7})$/.exec(token);
+  if (!match) return { colLock: false, col: token, rowLock: false, row: "" };
+  return {
+    colLock: match[1] === "$",
+    col: match[2]!,
+    rowLock: match[3] === "$",
+    row: match[4]!,
+  };
+}
+
+/** 绝对/相对四态循环：A1 → $A$1 → A$1 → $A1 → A1。 */
+function nextFormulaRefLockState(
+  colLock: boolean,
+  rowLock: boolean,
+): { colLock: boolean; rowLock: boolean } {
+  if (!colLock && !rowLock) return { colLock: true, rowLock: true };
+  if (colLock && rowLock) return { colLock: false, rowLock: true };
+  if (!colLock && rowLock) return { colLock: true, rowLock: false };
+  return { colLock: false, rowLock: false };
+}
+
+/**
+ * WP-2.4b-5 · 公式 Point Mode：在草稿文本的**光标位**插入引用片段（如 `A1` / `A1:B3`）。
+ * 光标越界或非法时落到末尾；返回插入后的文本与新光标位（停在引用之后）。
+ */
+export function insertFormulaReference(
+  draft: string,
+  reference: string,
+  caret: number,
+): { text: string; caret: number } {
+  const raw = Number.isFinite(caret) ? Math.trunc(caret) : draft.length;
+  const pos = Math.max(0, Math.min(draft.length, raw));
+  return {
+    text: `${draft.slice(0, pos)}${reference}${draft.slice(pos)}`,
+    caret: pos + reference.length,
+  };
+}
+
+/**
+ * WP-2.4b-5 · 跨表 Point Mode 引用前缀：表名含空格/特殊字符时按 Excel 规则加单引号，
+ * 并转义表名内单引号（`O'Brien` → `'O''Brien'!A1`）。
+ */
+export function formatSheetQualifier(sheetName: string): string {
+  const name = sheetName.trim();
+  if (!name) return "";
+  const plain = /^[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_.\u4e00-\u9fff]*$/.test(name);
+  return `${plain ? name : `'${name.replace(/'/g, "''")}'`}!`;
+}
+
+export function formatQualifiedFormulaRef(sheetName: string, reference: string): string {
+  return `${formatSheetQualifier(sheetName)}${reference}`;
 }
 
 /** 带范围与选项的数据验证规则（与工作表侧 DTO 同构）。 */
