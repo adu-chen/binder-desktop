@@ -217,11 +217,11 @@ describe('Test Governance', () => {
     expect(inventory.modules.ED.frontend_owned).toBe(30);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(584); // 2026-12-07：Wave 5 ED-WAVE5-FIX-01（ColumnChart 离屏 HTML + docx_inspect chart/toc 摘要 + Markdown 表格保存/往返）+4（580→584）；ED-COVER-CATALOG-FIX-01 +2（578→580）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(585); // 2026-12-07：Wave 6 ED-UDE-COLWIDTH-FIX-01（table.set_cell colwidth 归一化/拒止/null清除回归）+1（584→585）；Wave 5 ED-WAVE5-FIX-01 +4（580→584）。
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(95); // 2026-12-07：Wave 5 SYS-WAVE5-FIX-01（baseContentHash 哈希域对齐 + WorkspaceSaveAll 失败埋点 + 行内大号 span 行高 + 离屏 stylesCss）+3（92→95）；Wave 4 +2（90→92）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(96); // 2026-12-07：Wave 6 SYS-WAVE6-AUDIT-FIX-01（F2 表格 8px 微溢出容差/表级去重/表元孤行豁免）+1（95→96）；Wave 5 SYS-WAVE5-FIX-01 +3（92→95）。
     expect(inventory.modules.WS.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'WS')
@@ -233,7 +233,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.AG.frontend_owned).toBe(4);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'AG')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(249); // 2026-12-07：Wave 5 AG-WAVE5-FIX-01（TaskRunDock 终态进度口径对齐）+1（248→249）；Wave 4 +2（246→248）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(250); // 2026-12-07：Wave 6 GW-THINKING-BUDGET-FIX-01（cloud/dev-gateway/providers.test.mjs DeepSeek 思考模式分级 max_tokens 封顶）+1（249→250）；Wave 5 AG-WAVE5-FIX-01 +1（248→249）。
     expect(inventory.modules.PRV.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'PRV')
