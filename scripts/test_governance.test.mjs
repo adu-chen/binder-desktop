@@ -217,7 +217,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.ED.frontend_owned).toBe(30);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(587); // 2026-12-07：Wave 7 ED-MATH-UDE-FIX-01（页眉页脚域往返 + LaTeX 字体/间距宏 OMML 与建表单 InlineRunSpec 回归）+2（585→587）；Wave 6 ED-UDE-COLWIDTH-FIX-01 +1（584→585）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(589); // 2026-12-07：Wave 8 ED-WAVE8-MATH-HASH-COLWIDTH-FIX-01（L2 范数 OMML/同 docRevision 零假过期 + 跨页表格列宽与重复表头同步）+2（587→589）；Wave 7 ED-MATH-UDE-FIX-01 +2（585→587）。
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')
@@ -233,7 +233,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.AG.frontend_owned).toBe(4);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'AG')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(250); // 2026-12-07：Wave 6 GW-THINKING-BUDGET-FIX-01（cloud/dev-gateway/providers.test.mjs DeepSeek 思考模式分级 max_tokens 封顶）+1（249→250）；Wave 5 AG-WAVE5-FIX-01 +1（248→249）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(250); // 2026-12-07：Wave 6 GW-THINKING-BUDGET-FIX-01（cloud/dev-gateway/providers.test.mjs）+1（249→250）；Wave 5 AG-WAVE5-FIX-01 +1（248→249）。
     expect(inventory.modules.PRV.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'PRV')
