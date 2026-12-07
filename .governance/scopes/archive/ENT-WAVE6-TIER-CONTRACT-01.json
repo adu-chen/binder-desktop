@@ -1,0 +1,29 @@
+{
+  "id": "ENT-WAVE6-TIER-CONTRACT-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T09:38:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类明确回复“批准，ent问题一并处理。并提交”，授权闭合 W-3（ENT 客户端透传 max_tokens_tier）并独立提交。",
+  "issue_trace": ".governance/issues/ENT-WAVE6-TIER-CONTRACT-01.md",
+  "scope_reason": "闭合清源审计 W-3：在 src-tauri/src/ent/gateway.rs 新增 infer_gateway_max_tokens_tier，将 compact(<=8192/compaction) 与 standard(16384 双层封顶) 显式写入 max_tokens_tier 请求体与 X-Binder-Max-Tokens-Tier 请求头，并补齐单测。",
+  "allowed_files": [
+    ".governance/issues/ENT-WAVE6-TIER-CONTRACT-01.md",
+    ".governance/scopes/archive/ENT-WAVE6-TIER-CONTRACT-01.json",
+    "src-tauri/src/ent/gateway.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src-tauri/src/ag/prompt_runtime.rs"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "本地 cloud/dev-gateway 常驻进程（PID 50304，03:09 启动早于 f828b3f5）需在下次真机复测前重启，以使网关侧 thinkingMaxOutputTokens 与 max_tokens_tier 生效。"
+  ]
+}

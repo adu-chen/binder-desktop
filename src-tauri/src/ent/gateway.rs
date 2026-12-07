@@ -1540,6 +1540,16 @@ fn infer_gateway_purpose(messages: &serde_json::Value, tools: &serde_json::Value
     "main_turn"
 }
 
+fn infer_gateway_max_tokens_tier(output_limit: usize, purpose: &str) -> &'static str {
+    // W-3 双层封顶显式契约：与 AG（prompt_runtime.rs 8192/16384）和 GW（compact=8192 / standard=16384）对齐，
+    // 绝不因未传 tier 而静默失配，也不自动放行 extended(32768) 绕过思考模式封顶护栏。
+    if purpose == "compaction" || output_limit <= 8_192 {
+        "compact"
+    } else {
+        "standard"
+    }
+}
+
 fn sanitize_ascii_trace_header(raw: &str) -> Option<&str> {
     let trimmed = raw.trim();
     if !trimmed.is_empty()
@@ -1667,9 +1677,11 @@ where
         serde_json::json!({"roundIndex":round_index,"requestedMaxTokens":output_limit,
             "roundDeadlineMs":round_deadline.as_millis(),"streamIdleDeadlineMs":idle_deadline.as_millis()}),
     )?;
+    let max_tokens_tier = infer_gateway_max_tokens_tier(output_limit, purpose);
     let mut body = serde_json::json!({
         "provider": provider, "model": model, "messages": messages, "tools": tools, "token": token,
         "max_tokens": output_limit,
+        "max_tokens_tier": max_tokens_tier,
         "purpose": purpose,
     });
     if disable_thinking {
@@ -1698,7 +1710,8 @@ where
         .header("X-Binder-Turn-Id", turn_id)
         .header("X-Binder-Round-Index", round_index.to_string())
         .header("X-Binder-Attempt", attempt.to_string())
-        .header("X-Binder-Purpose", purpose);
+        .header("X-Binder-Purpose", purpose)
+        .header("X-Binder-Max-Tokens-Tier", max_tokens_tier);
     if let Some(case_id) = eval_case_id.as_deref() {
         req_builder = req_builder.header("X-Binder-Eval-Case", case_id);
     }
@@ -4884,6 +4897,109 @@ mod prod_auth_tests {
         assert_eq!(body["purpose"], "compaction");
         assert_eq!(body["disable_thinking"], true);
         assert_eq!(body["max_tokens"], 4_096);
+        assert_eq!(body["max_tokens_tier"], "compact");
+    }
+
+    // covers: BR-ENT-STATE-001
+    #[test]
+    fn stream_round_sends_max_tokens_tier_in_body_and_header() {
+        assert_eq!(infer_gateway_max_tokens_tier(4_096, "compaction"), "compact");
+        assert_eq!(infer_gateway_max_tokens_tier(8_192, "main_turn"), "compact");
+        assert_eq!(infer_gateway_max_tokens_tier(16_384, "main_turn"), "standard");
+        assert_eq!(
+            infer_gateway_max_tokens_tier(65_536, "main_turn"),
+            "standard",
+            "默认主回合不得隐式升级为 extended 绕过 GW 思考模式 16384 封顶护栏"
+        );
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let url = format!("http://{addr}");
+
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let mut captured_tier: Option<String> = None;
+            let mut captured_body: Option<serde_json::Value> = None;
+            for _ in 0..2 {
+                let (mut conn, _) = listener.accept().unwrap();
+                let mut received = Vec::new();
+                let mut buf = [0u8; 4096];
+                let (header_end, content_length) = loop {
+                    let n = conn.read(&mut buf).unwrap();
+                    assert!(n > 0);
+                    received.extend_from_slice(&buf[..n]);
+                    if let Some(end) = received.windows(4).position(|b| b == b"\r\n\r\n") {
+                        let header = String::from_utf8_lossy(&received[..end]).to_ascii_lowercase();
+                        let length = header
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length: "))
+                            .unwrap_or("0")
+                            .parse::<usize>()
+                            .unwrap();
+                        break (end + 4, length);
+                    }
+                };
+                while received.len() - header_end < content_length {
+                    let n = conn.read(&mut buf).unwrap();
+                    assert!(n > 0);
+                    received.extend_from_slice(&buf[..n]);
+                }
+                let header_str = String::from_utf8_lossy(&received[..header_end]).to_string();
+                let body_str =
+                    String::from_utf8_lossy(&received[header_end..header_end + content_length])
+                        .to_string();
+                if header_str.contains("/auth/login") {
+                    let token = r#"{"token":"tier-contract-token"}"#;
+                    write!(
+                        conn,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{token}",
+                        token.len()
+                    )
+                    .unwrap();
+                } else {
+                    captured_tier = header_str.lines().find_map(|line| {
+                        let lower = line.to_ascii_lowercase();
+                        lower
+                            .strip_prefix("x-binder-max-tokens-tier:")
+                            .map(|v| v.trim().to_string())
+                    });
+                    captured_body = serde_json::from_str(&body_str).ok();
+                    let sse = "event: done\ndata: {\"stop_reason\":\"stop\"}\n\n";
+                    write!(
+                        conn,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",
+                        sse.len()
+                    )
+                    .unwrap();
+                    break;
+                }
+            }
+            (captured_tier, captured_body)
+        });
+
+        let msgs = serde_json::json!([{"role": "user", "content": "hi"}]);
+        let res = tauri::async_runtime::block_on(with_test_gateway(url, async {
+            stream_round_with_options(
+                Some("sess-tier-contract"),
+                "turn-tier-contract",
+                1,
+                "deepseek",
+                "deepseek-pro",
+                &msgs,
+                &serde_json::json!([]),
+                Some(16_384),
+                GatewayRoundOptions::default(),
+                |_| Ok(()),
+                |_, _| Ok(()),
+            )
+            .await
+        }));
+        assert!(matches!(res, Ok(RoundOutcome::Done { .. })));
+        let (tier_header, body) = server.join().unwrap();
+        assert_eq!(tier_header.as_deref(), Some("standard"));
+        let body = body.expect("captured invoke body");
+        assert_eq!(body["max_tokens"], 16_384);
+        assert_eq!(body["max_tokens_tier"], "standard");
     }
 
     // covers: BR-AG-DATA-019
