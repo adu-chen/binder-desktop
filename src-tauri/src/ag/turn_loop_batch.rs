@@ -1283,13 +1283,17 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         }))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn finalize_tool_call(
         &mut self,
+        c: &crate::ent::gateway::GwToolCall,
+        params: &serde_json::Value,
         flags: &mut ToolCallFlags,
         exec: ToolCallExecOutcome,
         call_index: usize,
         calls_len: usize,
         remaining_calls: &[crate::ent::gateway::GwToolCall],
+        remaining_params: &[serde_json::Value],
         control_error: Option<&IpcError>,
     ) -> Result<ToolCallFlow, IpcError> {
         use ag::tool::ToolLoopEvent as TlEv;
@@ -1314,7 +1318,10 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             flags.round_tool_success_count += 1;
         }
         let has_more_calls = call_index + 1 < calls_len;
-        if exec.end_after_diff_proposal && exec.success {
+        let should_stop_after_proposal = exec.end_after_diff_proposal
+            && exec.success
+            && should_early_stop_after_proposal(&c.name, params, remaining_calls, remaining_params);
+        if should_stop_after_proposal {
             if !self.advance_or_settle(TlEv::ProposalRecorded) {
                 return Ok(ToolCallFlow::Ended);
             }
@@ -1370,6 +1377,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         call_index: usize,
         calls_len: usize,
         remaining_calls: &[crate::ent::gateway::GwToolCall],
+        remaining_params: &[serde_json::Value],
         control_error: Option<&IpcError>,
         final_only_after_rejection: bool,
         model_call_ordinal: usize,
@@ -1562,10 +1570,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             }
         }
         if exec.success
-            && matches!(
-                c.name.as_str(),
-                "propose_edit" | "docx_edit" | "html_edit" | "propose_workbook_ops"
-            )
+            && matches!(c.name.as_str(), "propose_edit" | "docx_edit" | "html_edit")
             && self.ctx.on_context_request.is_some()
         {
             let _ = refresh_tool_context(
@@ -1581,22 +1586,35 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 self.ctx.cancelled.clone(),
             )
             .await?;
-            // 将刷新后的最新 sessionVersion / contentHash 直接写回刚生成的 propose_edit 回执（同步更新
-            // messages 与 continuation_messages，确保下一轮 rebuild_round_prompt 携带最新 base）。
+            // B3（AG-WAVE9-CHECKPASSED-CROSSFILE-FIX-01）：仅当编辑目标路径与当前 active_snapshot 路径
+            // 规范化匹配时才回填最新 sessionVersion / contentHash（并移除 propose_workbook_ops），
+            // 杜绝将活动 DOCX 文档的 contentHash 串台写入 XLSX 或其他文档提案回执。
             if let Some(snap) = self.st.active_snapshot.as_ref() {
-                if let (Some(version), Some(hash)) =
-                    (snap.session_version, snap.content_hash.as_deref())
-                {
-                    if let Some(last_msg) = self.st.messages.last_mut() {
-                        patch_tool_result_next_base(last_msg, &c.id, version, hash);
-                    }
-                    if let Some(last_cont) = self.st.continuation_messages.last_mut() {
-                        patch_tool_result_next_base(last_cont, &c.id, version, hash);
+                if should_backfill_next_base_from_active_snapshot(&c.name, params, &snap.rel_path) {
+                    if let (Some(version), Some(hash)) =
+                        (snap.session_version, snap.content_hash.as_deref())
+                    {
+                        if let Some(last_msg) = self.st.messages.last_mut() {
+                            patch_tool_result_next_base(last_msg, &c.id, version, hash);
+                        }
+                        if let Some(last_cont) = self.st.continuation_messages.last_mut() {
+                            patch_tool_result_next_base(last_cont, &c.id, version, hash);
+                        }
                     }
                 }
             }
         }
-        self.finalize_tool_call(flags, exec, call_index, calls_len, remaining_calls, control_error)
+        self.finalize_tool_call(
+            c,
+            params,
+            flags,
+            exec,
+            call_index,
+            calls_len,
+            remaining_calls,
+            remaining_params,
+            control_error,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1777,6 +1795,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                 call_index,
                                 calls.len(),
                                 &calls[call_index + 1..],
+                                &parsed_params[call_index + 1..],
                                 control_error,
                                 final_only_after_rejection,
                                 model_call_ordinal,
@@ -1811,6 +1830,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             call_index,
                             calls.len(),
                             &calls[call_index + 1..],
+                            &parsed_params[call_index + 1..],
                             control_error,
                             final_only_after_rejection,
                             model_call_ordinal,
@@ -1868,8 +1888,134 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             if control_error.is_none() {
                 self.st.continuation_messages.push(msg);
             }
+            if ag::dev_log::track_a_enabled() {
+                ag::dev_log::emit(
+                    "AG_TOOL",
+                    "INFO",
+                    Some(&self.ctx.turn_id),
+                    Some(&self.ctx.session_id),
+                    None,
+                    "tool_call_skipped",
+                    &format!(
+                        "skipped tool={} call_id={} reason={reason}",
+                        skipped.name, skipped.id
+                    ),
+                    None,
+                    Some(serde_json::json!({
+                        "toolCallId": skipped.id,
+                        "toolName": skipped.name,
+                        "reason": reason,
+                    })),
+                );
+            }
         }
     }
+}
+
+/// 规范化工具参数或快照中的工作区相对路径，供跨文件写批放行与 `next_base` 路径一致性校验使用。
+fn normalize_tool_target_rel_path(raw: &str) -> Option<String> {
+    let mut s = raw.trim().replace('\\', "/");
+    while let Some(rest) = s.strip_prefix("./") {
+        s = rest.to_string();
+    }
+    let s = s.trim_start_matches('/').trim();
+    if s.is_empty() {
+        return None;
+    }
+    let mut normalized = String::with_capacity(s.len());
+    let mut prev_slash = false;
+    for ch in s.chars() {
+        if ch == '/' {
+            if !prev_slash {
+                normalized.push('/');
+            }
+            prev_slash = true;
+        } else {
+            prev_slash = false;
+            normalized.push(ch);
+        }
+    }
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let normalized = normalized.to_ascii_lowercase();
+    Some(normalized)
+}
+
+fn extract_tool_target_rel_path(tool_name: &str, params: &serde_json::Value) -> Option<String> {
+    let direct_keys = ["relPath", "rel_path", "path", "targetPath", "sourcePath"];
+    for key in direct_keys {
+        if let Some(raw) = params.get(key).and_then(serde_json::Value::as_str) {
+            if let Some(norm) = normalize_tool_target_rel_path(raw) {
+                return Some(norm);
+            }
+        }
+    }
+    if tool_name == "invoke_action" {
+        if let Some(inner) = params.get("params") {
+            for key in direct_keys {
+                if let Some(raw) = inner.get(key).and_then(serde_json::Value::as_str) {
+                    if let Some(norm) = normalize_tool_target_rel_path(raw) {
+                        return Some(norm);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn is_write_tool_for_early_stop(tool_name: &str) -> bool {
+    ag::tool_registry::lookup(tool_name)
+        .map(|tool| tool.permission != ag::tool_registry::ToolPermission::ReadOnly)
+        .unwrap_or(true)
+}
+
+/// B2（AG-WAVE9-CHECKPASSED-CROSSFILE-FIX-01）：
+/// 仅当 `remaining_calls` 为空，或其中存在指向同一规范化目标文件（或无法识别目标路径）的写工具时，
+/// 才触发 `PROPOSAL_RECORDED_EARLY_STOP`；对跨文件写调用（如 `propose_workbook_ops(.xlsx)` 后接 `docx_edit(.docx)`）
+/// 允许串行继续执行。
+fn should_early_stop_after_proposal(
+    current_tool_name: &str,
+    current_params: &serde_json::Value,
+    remaining_calls: &[crate::ent::gateway::GwToolCall],
+    remaining_params: &[serde_json::Value],
+) -> bool {
+    if remaining_calls.is_empty() {
+        return true;
+    }
+    let current_target = extract_tool_target_rel_path(current_tool_name, current_params);
+    for (idx, call) in remaining_calls.iter().enumerate() {
+        if !is_write_tool_for_early_stop(&call.name) {
+            continue;
+        }
+        let next_target = remaining_params
+            .get(idx)
+            .and_then(|p| extract_tool_target_rel_path(&call.name, p));
+        match (&current_target, &next_target) {
+            (Some(cur), Some(next)) if cur != next => {}
+            _ => return true,
+        }
+    }
+    false
+}
+
+/// B3（AG-WAVE9-CHECKPASSED-CROSSFILE-FIX-01）：
+/// 仅允许 `propose_edit` / `docx_edit` / `html_edit` 在目标路径与 `active_snapshot.rel_path`
+/// 规范化匹配时回填 `next_base`（`propose_workbook_ops` 永不参与），防止活动文档哈希串台。
+fn should_backfill_next_base_from_active_snapshot(
+    tool_name: &str,
+    params: &serde_json::Value,
+    active_snapshot_rel_path: &str,
+) -> bool {
+    if !matches!(tool_name, "propose_edit" | "docx_edit" | "html_edit") {
+        return false;
+    }
+    let Some(edited_target) = extract_tool_target_rel_path(tool_name, params) else {
+        return false;
+    };
+    let Some(active_target) = normalize_tool_target_rel_path(active_snapshot_rel_path) else {
+        return false;
+    };
+    edited_target == active_target
 }
 
 /// Wave 4 A1 · 单回合 `docx_op_catalog` 去重与 3 次预算提示统一执行入口。
@@ -2043,9 +2189,9 @@ pub(super) fn apply_layout_audit_self_check_verdict(
         ctx,
         ag::visual_self_check::VisualSelfCheckEvent::LayoutClean,
     );
-    if counts.warning_count > 0 {
-        if let Some(mut parsed) = parsed_opt {
-            if let Some(obj) = parsed.as_object_mut() {
+    if let Some(mut parsed) = parsed_opt {
+        if let Some(obj) = parsed.as_object_mut() {
+            if counts.warning_count > 0 {
                 obj.insert(
                     "self_check_status".to_string(),
                     serde_json::json!("passed_with_warnings"),
@@ -2065,9 +2211,28 @@ pub(super) fn apply_layout_audit_self_check_verdict(
                         counts.warning_count
                     )),
                 );
+            } else {
+                obj.insert(
+                    "self_check_status".to_string(),
+                    serde_json::json!("passed"),
+                );
+                obj.insert(
+                    "self_check_error_count".to_string(),
+                    serde_json::json!(0),
+                );
+                obj.insert(
+                    "self_check_warning_count".to_string(),
+                    serde_json::json!(0),
+                );
+                obj.insert(
+                    "self_check_note".to_string(),
+                    serde_json::json!(
+                        "版式体检已全绿放行（0 error / 0 warning，SM-AG-05 CheckPassed）；若本回合交付物已齐备，请直接收尾输出终稿，勿再重复调用 docx_inspect 空转。"
+                    ),
+                );
             }
-            return parsed.to_string();
         }
+        return parsed.to_string();
     }
     json_str
 }
@@ -2312,7 +2477,7 @@ mod created_target_auth_tests {
         assert!(note.contains("禁止用 docx_inspect 静态分"));
         assert!(note.contains("ui_audit_layout"));
 
-        // 场景 4：0 issue → CheckPassed 且不附加 warning 字段
+        // 场景 4：0 error / 0 warning → CheckPassed 且注入明确全绿收敛提示，防止重复 docx_inspect 空转
         let mut clean_ctx = VisualSelfCheckContext::new(false);
         transition(&mut clean_ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap();
         let clean_raw = super::apply_layout_audit_self_check_verdict(
@@ -2321,6 +2486,109 @@ mod created_target_auth_tests {
         );
         assert_eq!(clean_ctx.state, VisualSelfCheckState::CheckPassed);
         let clean_val: serde_json::Value = serde_json::from_str(&clean_raw).unwrap();
-        assert!(clean_val.get("self_check_status").is_none());
+        assert_eq!(clean_val["self_check_status"], "passed");
+        assert_eq!(clean_val["self_check_error_count"], 0);
+        assert_eq!(clean_val["self_check_warning_count"], 0);
+        let clean_note = clean_val["self_check_note"].as_str().unwrap();
+        assert!(clean_note.contains("全绿放行"));
+        assert!(clean_note.contains("直接收尾"));
+        assert!(clean_note.contains("docx_inspect"));
+    }
+
+    // covers: BR-AG-STATE-002
+    #[test]
+    fn cross_file_writes_continue_serially_while_same_file_or_unknown_target_early_stops() {
+        let mk_call = |id: &str, name: &str| crate::ent::gateway::GwToolCall {
+            id: id.to_string(),
+            name: name.to_string(),
+            arguments: "{}".to_string(),
+        };
+
+        // 1. 跨文件写批：propose_workbook_ops(.xlsx) 后接 docx_edit(.docx) → 允许继续执行
+        assert!(
+            !super::should_early_stop_after_proposal(
+                "propose_workbook_ops",
+                &serde_json::json!({ "relPath": "models/q3.xlsx" }),
+                &[mk_call("c2", "docx_edit")],
+                &[serde_json::json!({ "relPath": "reports/q3.docx" })],
+            ),
+            "跨文件写调用不应触发 PROPOSAL_RECORDED_EARLY_STOP"
+        );
+
+        // 2. 同文件写批（含 ./ 前缀差异）：docx_edit(reports/q3.docx) 后接 docx_edit(./reports/q3.docx) → 触发 early stop
+        assert!(
+            super::should_early_stop_after_proposal(
+                "docx_edit",
+                &serde_json::json!({ "relPath": "reports/q3.docx" }),
+                &[mk_call("c2", "docx_edit")],
+                &[serde_json::json!({ "relPath": "./reports/q3.docx" })],
+            ),
+            "同文件写调用必须触发 PROPOSAL_RECORDED_EARLY_STOP 避免旧基线冲突"
+        );
+
+        // 3. 无法识别目标路径的写工具 → 保守触发 early stop
+        assert!(
+            super::should_early_stop_after_proposal(
+                "docx_edit",
+                &serde_json::json!({ "relPath": "reports/q3.docx" }),
+                &[mk_call("c2", "propose_edit")],
+                &[serde_json::json!({})],
+            ),
+            "无法识别目标路径的写工具必须保守触发 early stop"
+        );
+
+        // 4. 后续仅含只读/计划工具（如 update_plan）→ 允许继续执行
+        assert!(!super::should_early_stop_after_proposal(
+            "docx_edit",
+            &serde_json::json!({ "relPath": "reports/q3.docx" }),
+            &[mk_call("c2", "update_plan")],
+            &[serde_json::json!({ "goal": "sync" })],
+        ));
+
+        // 5. 无后续调用 → 正常走 ProposalRecorded 收尾
+        assert!(super::should_early_stop_after_proposal(
+            "docx_edit",
+            &serde_json::json!({ "relPath": "reports/q3.docx" }),
+            &[],
+            &[],
+        ));
+    }
+
+    // covers: BR-AG-DATA-008
+    #[test]
+    fn next_base_backfill_excludes_workbook_ops_and_requires_matching_active_snapshot_path() {
+        // propose_workbook_ops 永不从活动文档快照回填 next_base（杜绝 DOCX contentHash 串台进 XLSX）
+        assert!(!super::should_backfill_next_base_from_active_snapshot(
+            "propose_workbook_ops",
+            &serde_json::json!({ "relPath": "reports/q3.xlsx" }),
+            "reports/q3.docx",
+        ));
+        assert!(!super::should_backfill_next_base_from_active_snapshot(
+            "propose_workbook_ops",
+            &serde_json::json!({ "relPath": "reports/q3.xlsx" }),
+            "reports/q3.xlsx",
+        ));
+
+        // docx_edit / propose_edit / html_edit 仅在目标路径与 active_snapshot 匹配时回填
+        assert!(super::should_backfill_next_base_from_active_snapshot(
+            "docx_edit",
+            &serde_json::json!({ "relPath": "./reports/q3.docx" }),
+            "reports/q3.docx",
+        ));
+        assert!(!super::should_backfill_next_base_from_active_snapshot(
+            "docx_edit",
+            &serde_json::json!({ "relPath": "reports/other.docx" }),
+            "reports/q3.docx",
+        ));
+        assert!(super::should_backfill_next_base_from_active_snapshot(
+            "propose_edit",
+            &serde_json::json!({ "path": "notes/plan.md" }),
+            "notes/plan.md",
+        ));
+        assert!(!super::should_backfill_next_base_from_active_snapshot(
+            "html_edit",
+            &serde_json::json!({}),
+            "index.html",
+        ));
     }
 }
