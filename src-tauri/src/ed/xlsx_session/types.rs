@@ -7,6 +7,7 @@ use crate::workspace::save::BinarySaved;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// 工作簿事务来源（支持真 `logical_state_preview` 草稿态与人工编辑分层）。
@@ -423,12 +424,41 @@ pub struct XlsxSession {
     pub(super) dirty_formula_coords: HashMap<String, BTreeSet<(u32, u32)>>,
     /// 会话级归档缓存：共享字符串 + 各工作表 XML + 稀疏行锚点（仅派生加速层）。
     pub(super) archive_cache: Option<Arc<SessionArchiveCache>>,
+    /// 会话级公式求值缓存（WP-2.2）：`sheet_id -> 整表最新求值结果`，仅派生加速层。
+    pub(super) evaluated_cache: HashMap<String, EvaluatedSheetCache>,
+    /// 求值缓存世代：任何值/公式/样式/布局/结构变更递增，跨锁写入时据此做乐观校验。
+    pub(super) evaluated_epoch: u64,
+    /// 长操作取消令牌（WP-2.2）：排序/替换/去重/全表重算等逐行循环据此提前退出。
+    /// 新长操作开启或会话发生变更时递增，使先行者立即失效（不会产生任何部分写入）。
+    pub(super) long_op_epoch: Arc<AtomicU64>,
 }
 
 /// 单次会话缓存的原始文件大小上限；超过则回退到按需磁盘读取。
 pub(super) const SESSION_CACHE_MAX_FILE_BYTES: usize = 50 * 1024 * 1024;
 /// 单次会话缓存的解压后总字节上限（防止高压缩比文件撑爆内存）。
 pub(super) const SESSION_CACHE_MAX_DECOMPRESSED_BYTES: usize = 200 * 1024 * 1024;
+/// 求值缓存单表最多保留的单元格数（超过则不缓存该表，仅本次读取受益）。
+pub(super) const EVALUATED_CACHE_MAX_CELLS: usize = 200_000;
+/// 求值缓存最多保留的工作表数（超出时整体清空，避免多表工作簿内存无界增长）。
+pub(super) const EVALUATED_CACHE_MAX_SHEETS: usize = 8;
+/// 求值缓存跨表总单元格预算（超出时整体清空后重建，把常驻内存钉在 ~单表整表级别）。
+pub(super) const EVALUATED_CACHE_TOTAL_MAX_CELLS: usize = 400_000;
+
+/// 会话级整表求值缓存（WP-2.2）。
+///
+/// `read_range_with_session` 在视口内出现公式时需要「整表读 + 整表求值」，滚动期间每个 Tile
+/// 都会重复一次。缓存以 `(sheet_id, epoch)` 为键、以「覆盖到的最大行列」为有效性边界：
+/// 请求矩形超出覆盖范围、或会话发生任何值/公式/样式/布局/结构变更（`epoch` 递增）即视为失效。
+#[derive(Debug, Clone)]
+pub(super) struct EvaluatedSheetCache {
+    /// 写入时的会话求值世代，与 `XlsxSession::evaluated_epoch` 不一致即失效。
+    pub(super) epoch: u64,
+    /// 求值结果覆盖的最大行（含）。
+    pub(super) end_row: u32,
+    /// 求值结果覆盖的最大列（含）。
+    pub(super) end_col: u32,
+    pub(super) cells: Arc<HashMap<(u32, u32), XlsxCell>>,
+}
 
 #[derive(Debug)]
 pub(super) struct CachedSheetXml {
@@ -630,6 +660,8 @@ pub(super) const MAX_SORT_AFFECTED_CELLS: usize = 20_000;
 pub(super) const RECALC_TOTAL_CELL_BUDGET: usize = 500_000;
 pub(super) const RECALC_PER_SHEET_BUDGET: usize = 200_000;
 pub(super) const RECALC_SHEET_LIMIT: usize = 50;
+/// 长操作取消检查间隔（行/条）：每 256 次迭代做一次无锁 `AtomicU64` 读取，开销可忽略。
+pub(super) const LONG_OP_CANCEL_CHECK_INTERVAL: usize = 256;
 
 impl XlsxSession {
     pub(super) fn current_fingerprint(&self) -> u64 {
@@ -677,6 +709,66 @@ impl XlsxSession {
             }
         }
         self.origin.bytes.clone()
+    }
+
+    /// 失效会话级求值缓存（WP-2.2）：任何使单元格最终值/公式/样式索引可能变化的状态变更后必须调用。
+    pub(super) fn invalidate_evaluated_cache(&mut self) {
+        self.evaluated_epoch = self.evaluated_epoch.wrapping_add(1);
+        self.evaluated_cache.clear();
+    }
+
+    /// 开启一次长操作并取得取消票据；后到者（或任何会话变更）会使先行的长操作立即失效。
+    pub(super) fn start_long_operation(&self) -> LongOpTicket {
+        let epoch = self.long_op_epoch.fetch_add(1, Ordering::SeqCst) + 1;
+        LongOpTicket {
+            epoch,
+            token: Arc::clone(&self.long_op_epoch),
+        }
+    }
+
+    /// 会话状态变更后的派生层统一失效：整表求值缓存作废 + 在飞长操作立即失效（WP-2.2）。
+    pub(super) fn invalidate_derived_state(&mut self) {
+        self.invalidate_evaluated_cache();
+        self.long_op_epoch.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// 写回整表求值结果（乐观校验：`epoch` 已被推进则丢弃，绝不写入过期求值）。
+    pub(super) fn store_evaluated_sheet(
+        &mut self,
+        sheet_id: &str,
+        epoch: u64,
+        end_row: u32,
+        end_col: u32,
+        cells: Arc<HashMap<(u32, u32), XlsxCell>>,
+    ) {
+        if epoch != self.evaluated_epoch {
+            return;
+        }
+        if cells.len() > EVALUATED_CACHE_MAX_CELLS {
+            return;
+        }
+        if self.evaluated_cache.len() >= EVALUATED_CACHE_MAX_SHEETS
+            && !self.evaluated_cache.contains_key(sheet_id)
+        {
+            self.evaluated_cache.clear();
+        }
+        let total_cells: usize = self
+            .evaluated_cache
+            .values()
+            .map(|entry| entry.cells.len())
+            .fold(0usize, usize::saturating_add);
+        if total_cells.saturating_add(cells.len()) > EVALUATED_CACHE_TOTAL_MAX_CELLS {
+            self.evaluated_cache.clear();
+        }
+        self.evaluated_cache.insert(
+            sheet_id.to_string(),
+            EvaluatedSheetCache {
+                epoch,
+                end_row,
+                end_col,
+                cells,
+            },
+        );
     }
 
     pub(super) fn sync_active_style_pool(&mut self) {
@@ -870,6 +962,9 @@ impl XlsxSession {
         self.style_overrides.clear();
         self.merge_overrides.clear();
         self.layout_overrides.clear();
+        // WP-2.2：重放增量层意味着单元格最终值/公式可能整体变化，整表求值缓存立即失效，
+        // 并且在飞的排序/替换/全表重算等长操作必须立即中止（其结果已基于过期快照）。
+        self.invalidate_derived_state();
 
         let cursor = self.undo_cursor.min(self.journal.len());
         let active_txs: Vec<XlsxTransaction> = if replay_start <= cursor {
@@ -1029,3 +1124,26 @@ pub(super) fn cell_to_inverse_op(cell: Option<&XlsxCell>) -> XlsxCellPatchOp {
     }
 }
 
+/// 长操作取消票据（WP-2.2）：排序/替换/去重/全表重算在锁外逐行循环里做**无锁**世代检查，
+/// 一旦有更新的长操作开启或会话发生任何变更，`is_active()` 立即转 false，循环必须马上退出。
+#[derive(Debug, Clone)]
+pub(super) struct LongOpTicket {
+    epoch: u64,
+    token: Arc<AtomicU64>,
+}
+
+impl LongOpTicket {
+    pub(super) fn is_active(&self) -> bool {
+        self.token.load(Ordering::SeqCst) == self.epoch
+    }
+}
+
+/// 长操作被更新请求取代时的统一中止错误：不产生任何部分写入，前端可安全重试（WP-2.2）。
+pub(super) fn long_operation_cancelled_error() -> IpcError {
+    IpcError::new(
+        "ED_XLSX_OPERATION_CANCELLED",
+        "操作已被更新的请求取消（期间会话发生了新的编辑或长操作），未写入任何变更，请重试",
+        true,
+        false,
+    )
+}

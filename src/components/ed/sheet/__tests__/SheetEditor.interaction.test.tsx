@@ -303,6 +303,58 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
     });
   });
 
+  it("组 1b：同帧多次滚动只调度一次 rAF 绘制，且不再触发整树重渲染（WP-2.2）", async () => {
+    const { grid } = await mountEditor();
+    const { renderSpreadsheetCanvas } = await import(
+      "../../../../sheet/renderer/GridCanvasRenderer"
+    );
+    const paint = vi.mocked(renderSpreadsheetCanvas);
+
+    const frames: FrameRequestCallback[] = [];
+    const rafSpy = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((cb: FrameRequestCallback) => {
+        frames.push(cb);
+        return frames.length;
+      });
+    try {
+      const baselineFrames = frames.length;
+      const baselinePaints = paint.mock.calls.length;
+      for (const top of [1200, 2400, 3600]) {
+        Object.defineProperty(grid, "scrollTop", { value: top, configurable: true });
+        fireEvent.scroll(grid);
+      }
+      // 同一帧内 3 次 scroll 必须合并为 1 次绘制调度（scroll 不再 setRenderTick）。
+      expect(frames.length - baselineFrames).toBe(1);
+      expect(paint.mock.calls.length).toBe(baselinePaints);
+
+      frames[baselineFrames]?.(0);
+      expect(paint.mock.calls.length).toBe(baselinePaints + 1);
+      const lastOptions = paint.mock.calls[paint.mock.calls.length - 1]?.[1] as unknown as {
+        scrollTop: number;
+      };
+      expect(lastOptions.scrollTop).toBe(3600);
+    } finally {
+      rafSpy.mockRestore();
+    }
+  });
+
+  it("组 1c：编辑态滚动仍重算内联编辑框坐标并重绘一次（WP-2.2 回归守卫）", async () => {
+    const { grid } = await mountEditor();
+    const { renderSpreadsheetCanvas } = await import(
+      "../../../../sheet/renderer/GridCanvasRenderer"
+    );
+    const paint = vi.mocked(renderSpreadsheetCanvas);
+
+    fireEvent.keyDown(grid, { key: "F2" });
+    await screen.findByLabelText("编辑单元格 A1");
+    const before = paint.mock.calls.length;
+    Object.defineProperty(grid, "scrollTop", { value: 900, configurable: true });
+    fireEvent.scroll(grid);
+    // 编辑态下内联编辑框按像素锚定在单元格上，滚动必须重算坐标并重绘。
+    expect(paint.mock.calls.length).toBeGreaterThan(before);
+  });
+
   it("组 2：F2 进入内联编辑，回车提交 commitXlsxTx 并应用 affectedCells", async () => {
     const { grid, nameBox, formulaBar } = await mountEditor();
     fireEvent.keyDown(grid, { key: "F2" });

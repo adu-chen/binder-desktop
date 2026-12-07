@@ -915,7 +915,7 @@ pub fn recalculate_session(
     let rel = normalize_rel(rel_path);
     let key = (workspace_id.to_string(), rel.clone());
 
-    let (snapshot, sheets, overlay_bounds) = {
+    let (snapshot, sheets, overlay_bounds, long_op) = {
         let guard = registry()
             .lock()
             .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
@@ -939,7 +939,12 @@ pub fn recalculate_session(
             entry.0 = entry.0.max(*r);
             entry.1 = entry.1.max(*c);
         }
-        (ses.snapshot(), ses.overview.sheets.clone(), bounds)
+        (
+            ses.snapshot(),
+            ses.overview.sheets.clone(),
+            bounds,
+            ses.start_long_operation(),
+        )
     };
 
     let mut scanned_cells = 0usize;
@@ -950,6 +955,12 @@ pub fn recalculate_session(
     let mut truncated = sheets.len() > RECALC_SHEET_LIMIT;
 
     for sheet in sheets.iter().take(RECALC_SHEET_LIMIT) {
+        // WP-2.2：全表重算是长操作，逐表做无锁取消检查——被更新的请求取代时立即止损，
+        // 以 `truncated = true` 如实上报本次扫描不完整（本命令只读取，不写任何权威状态）。
+        if !long_op.is_active() {
+            truncated = true;
+            break;
+        }
         let (overlay_row, overlay_col) = overlay_bounds
             .get(&sheet.sheet_id)
             .copied()

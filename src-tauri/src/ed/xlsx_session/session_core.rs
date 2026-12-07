@@ -165,6 +165,9 @@ pub fn open_or_get_session_with_options(
         layout_overrides: HashMap::new(),
         dirty_formula_coords: HashMap::new(),
         archive_cache: build_session_archive_cache(&bytes),
+        evaluated_cache: HashMap::new(),
+        evaluated_epoch: 0,
+        long_op_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
     };
     if !read_only && !discard_unsaved {
         let disk_sha = session.origin.sha256.clone();

@@ -1,8 +1,9 @@
+use super::base_read::{accumulate_bounds, read_base_cells_for_bounds};
 use super::*;
 use crate::doc::native_xlsx::{
-    apply_workbook_edits_to_bytes, format_a1, inspect_workbook_bytes, read_range_from_bytes,
-    XlsxCell, XlsxCellPatch, XlsxCellPatchOp, XlsxCellValue, XlsxMergeRange,
-    XlsxSheetLayoutOverride, MAX_XLSX_COLS, MAX_XLSX_ROWS,
+    apply_workbook_edits_to_bytes, format_a1, inspect_workbook_bytes, XlsxCell, XlsxCellPatch,
+    XlsxCellPatchOp, XlsxCellValue, XlsxMergeRange, XlsxSheetLayoutOverride, MAX_XLSX_COLS,
+    MAX_XLSX_ROWS,
 };
 use crate::doc::xlsx_styles::{apply_style_patch, resolve_or_insert_style, XlsxStylePatch};
 use crate::ipc::IpcError;
@@ -50,7 +51,7 @@ pub fn commit_style_patch(
     let _ = ws_root;
     let rel = normalize_rel(rel_path);
     let key = (workspace_id.to_string(), rel.clone());
-    let active_base_ref = {
+    let (active_base_ref, session_cache) = {
         let guard = registry()
             .lock()
             .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
@@ -62,14 +63,24 @@ pub fn commit_style_patch(
                 false,
             )
         })?;
-        ses.active_base_bytes_ref()
+        (ses.active_base_bytes_ref(), ses.archive_cache.clone())
     };
-    let bytes = active_base_ref.load_bytes()?;
-    let base_range = read_range_from_bytes(&bytes, sheet_id, r0, r1, c0, c1, cell_count.max(5_000))?;
-    let disk_cells: HashMap<(u32, u32), XlsxCell> = base_range
-        .cells
+    // WP-2.2：样式补丁只需目标矩形的基线样式索引，缓存命中时按工作表 XML 定点切片，
+    // 不再为每次加粗/填充解压整份工作簿。
+    let mut bounds_by_sheet: HashMap<String, (u32, u32, u32, u32)> = HashMap::new();
+    accumulate_bounds(&mut bounds_by_sheet, sheet_id, r0, c0);
+    accumulate_bounds(&mut bounds_by_sheet, sheet_id, r1, c1);
+    let base_cells = read_base_cells_for_bounds(
+        session_cache.as_deref(),
+        &active_base_ref,
+        &bounds_by_sheet,
+        cell_count.max(5_000),
+        true,
+    )?;
+    let disk_cells: HashMap<(u32, u32), XlsxCell> = base_cells
         .into_iter()
-        .map(|c| ((c.row, c.col), c))
+        .filter(|((cell_sheet_id, _, _), _)| cell_sheet_id == sheet_id)
+        .map(|((_, row, col), cell)| ((row, col), cell))
         .collect();
 
     let mut guard = registry()
@@ -195,6 +206,8 @@ pub fn commit_style_patch(
     }
     ses.sync_active_style_pool();
     ses.revision += 1;
+    // WP-2.2：样式索引写在 `XlsxCell.style_index` 上，整表求值缓存与在飞长操作必须随之失效。
+    ses.invalidate_derived_state();
     let next_rev = ses.revision;
     let tx = XlsxTransaction {
         tx_id: format!("tx-style-{}", uuid::Uuid::new_v4()),

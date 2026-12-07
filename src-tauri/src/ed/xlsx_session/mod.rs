@@ -2,6 +2,7 @@
 //!
 //! WP-1.3a 模块化拆分：对外 100% 兼容 re-export 全部公开符号。
 
+mod base_read;
 mod data_ops;
 mod layout_structure;
 mod recalc;

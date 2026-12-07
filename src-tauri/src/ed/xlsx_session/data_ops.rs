@@ -34,7 +34,16 @@ pub fn read_range_with_session(
     let _ = ws_root;
     let rel = normalize_rel(rel_path);
     let key = (workspace_id.to_string(), rel.clone());
-    let (revision, sheet_bounds, full_overlay_snapshot, full_style_snapshot, cache, active_base_ref) = {
+    let (
+        revision,
+        sheet_bounds,
+        full_overlay_snapshot,
+        full_style_snapshot,
+        cache,
+        active_base_ref,
+        evaluated_epoch,
+        cached_evaluation,
+    ) = {
         let guard = registry()
             .lock()
             .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
@@ -65,6 +74,15 @@ pub fn read_range_with_session(
                 ssub.insert((*r, *c), *si);
             }
         }
+        // WP-2.2：带上求值世代与当前表的整表求值缓存候选（覆盖范围在算出 full_end 后再校验）。
+        let cached_evaluation = ses.evaluated_cache.get(sheet_id).map(|entry| {
+            (
+                entry.epoch,
+                entry.end_row,
+                entry.end_col,
+                Arc::clone(&entry.cells),
+            )
+        });
         (
             ses.revision,
             bounds,
@@ -72,6 +90,8 @@ pub fn read_range_with_session(
             ssub,
             ses.archive_cache.clone(),
             ses.active_base_bytes_ref(),
+            ses.evaluated_epoch,
+            cached_evaluation,
         )
     };
 
@@ -207,7 +227,10 @@ pub fn read_range_with_session(
         base.cells = merged;
     }
 
-    // W4 / S1：当视口内存在公式时，在整表上下文（磁盘基线 + 全表会话增量）上求值，避免视口外依赖格被截断为 0
+    // W4 / S1：当视口内存在公式时，在整表上下文（磁盘基线 + 全表会话增量）上求值，避免视口外依赖格被截断为 0。
+    // WP-2.2：整表求值结果按「(工作表, 求值世代)」缓存——滚动读 Tile 时只要会话没变就直接按矩形切片复用，
+    // 不再每个 Tile 都重读整表（最高 20 万格）并重跑一次整表求值。
+    let mut pending_cache_store: Option<(u32, u32, Arc<HashMap<(u32, u32), XlsxCell>>)> = None;
     if base.cells.iter().any(|c| c.formula.is_some()) {
         let max_overlay_row = full_overlay_snapshot
             .keys()
@@ -222,116 +245,173 @@ pub fn read_range_with_session(
         let full_end_row = sheet_bounds.0.max(end_row + 1).max(max_overlay_row + 1).saturating_sub(1);
         let full_end_col = sheet_bounds.1.max(end_col + 1).max(max_overlay_col + 1).saturating_sub(1);
 
-        let mut eval_map: HashMap<(u32, u32), XlsxCell> =
-            if start_row == 0 && start_col == 0 && end_row >= full_end_row && end_col >= full_end_col {
-                base.cells.into_iter().map(|c| ((c.row, c.col), c)).collect()
-            } else {
-                let full_disk =
-                    read_sheet_range(sheet_id, 0, full_end_row, 0, full_end_col, 200_000)?;
-                let mut m: HashMap<(u32, u32), XlsxCell> =
-                    full_disk.cells.into_iter().map(|c| ((c.row, c.col), c)).collect();
-                for ((r, c), ov) in full_overlay_snapshot {
-                    let prev_style = full_style_snapshot
-                        .get(&(r, c))
-                        .copied()
-                        .or(ov.style_index)
-                        .or_else(|| m.get(&(r, c)).and_then(|cell| cell.style_index));
-                    let aff = action_to_affected(sheet_id, r, c, prev_style, &ov.action);
-                    if matches!(aff.value, XlsxCellValue::Empty)
-                        && aff.formula.is_none()
-                        && aff.style_index.is_none()
-                    {
-                        m.remove(&(r, c));
+        // 缓存命中条件：世代一致（无任何变更/撤销/重做/草稿/结构变更）且覆盖范围包住整表求值范围。
+        let cached_full: Option<Arc<HashMap<(u32, u32), XlsxCell>>> =
+            cached_evaluation.as_ref().and_then(
+                |(entry_epoch, entry_end_row, entry_end_col, cells)| {
+                    let epoch_matches = *entry_epoch == evaluated_epoch;
+                    let covers = *entry_end_row >= full_end_row && *entry_end_col >= full_end_col;
+                    if epoch_matches && covers {
+                        Some(Arc::clone(cells))
                     } else {
-                        m.insert(
-                            (r, c),
-                            XlsxCell {
-                                row: aff.row,
-                                col: aff.col,
-                                address: aff.address,
-                                value: aff.value,
-                                formula: aff.formula,
-                                cache_state: aff.cache_state,
-                                style_index: aff.style_index,
-                            },
-                        );
+                        None
                     }
-                }
-                for ((r, c), si) in full_style_snapshot {
-                    if let Some(cell) = m.get_mut(&(r, c)) {
-                        cell.style_index = Some(si);
-                    }
-                }
-                m
-            };
-
-        let has_cross_sheet = eval_map
-            .values()
-            .any(|c| c.formula.as_deref().map(|f| f.contains('!')).unwrap_or(false));
-        if has_cross_sheet {
-            let mut other_sheets: HashMap<String, HashMap<(u32, u32), XlsxCell>> = HashMap::new();
-            let sheet_metas: Vec<(String, String, u32, u32)> = if let Some(cache) = cache.as_ref() {
-                cache
-                    .sheets_by_part
-                    .values()
-                    .map(|sheet| {
-                        (
-                            sheet.sheet_id.clone(),
-                            sheet.name.clone(),
-                            sheet.total_rows,
-                            sheet.total_cols,
-                        )
-                    })
-                    .collect()
-            } else if let Some(bytes) = disk_bytes.as_deref() {
-                inspect_workbook_bytes(bytes)
-                    .map(|overview| {
-                        overview
-                            .sheets
-                            .into_iter()
-                            .map(|sheet| {
-                                (sheet.sheet_id, sheet.name, sheet.row_count, sheet.col_count)
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            for (other_sheet_id, other_name, rows, cols) in sheet_metas {
-                if other_sheet_id == sheet_id {
-                    continue;
-                }
-                if let Ok(r) = read_sheet_range(
-                    &other_sheet_id,
-                    0,
-                    rows.max(1).saturating_sub(1),
-                    0,
-                    cols.max(1).saturating_sub(1),
-                    50_000,
-                ) {
-                    let mut smap: HashMap<(u32, u32), XlsxCell> =
-                        r.cells.into_iter().map(|c| ((c.row, c.col), c)).collect();
-                    crate::doc::xlsx_formula::evaluate_sheet_cells(&mut smap);
-                    other_sheets.insert(other_name, smap);
-                }
-            }
-            crate::doc::xlsx_formula::evaluate_sheet_cells_with_workbook(
-                &mut eval_map,
-                &other_sheets,
+                },
             );
+
+        let evaluated_map: Arc<HashMap<(u32, u32), XlsxCell>> = if let Some(map) = cached_full {
+            map
         } else {
-            crate::doc::xlsx_formula::evaluate_sheet_cells(&mut eval_map);
-        }
-        let mut evaluated: Vec<XlsxCell> = eval_map
-            .into_values()
+            let mut eval_truncated = base.truncated;
+            let mut eval_map: HashMap<(u32, u32), XlsxCell> =
+                if start_row == 0 && start_col == 0 && end_row >= full_end_row && end_col >= full_end_col {
+                    base.cells.into_iter().map(|c| ((c.row, c.col), c)).collect()
+                } else {
+                    let full_disk =
+                        read_sheet_range(sheet_id, 0, full_end_row, 0, full_end_col, 200_000)?;
+                    eval_truncated = full_disk.truncated;
+                    let mut m: HashMap<(u32, u32), XlsxCell> =
+                        full_disk.cells.into_iter().map(|c| ((c.row, c.col), c)).collect();
+                    for ((r, c), ov) in full_overlay_snapshot {
+                        let prev_style = full_style_snapshot
+                            .get(&(r, c))
+                            .copied()
+                            .or(ov.style_index)
+                            .or_else(|| m.get(&(r, c)).and_then(|cell| cell.style_index));
+                        let aff = action_to_affected(sheet_id, r, c, prev_style, &ov.action);
+                        if matches!(aff.value, XlsxCellValue::Empty)
+                            && aff.formula.is_none()
+                            && aff.style_index.is_none()
+                        {
+                            m.remove(&(r, c));
+                        } else {
+                            m.insert(
+                                (r, c),
+                                XlsxCell {
+                                    row: aff.row,
+                                    col: aff.col,
+                                    address: aff.address,
+                                    value: aff.value,
+                                    formula: aff.formula,
+                                    cache_state: aff.cache_state,
+                                    style_index: aff.style_index,
+                                },
+                            );
+                        }
+                    }
+                    for ((r, c), si) in full_style_snapshot {
+                        if let Some(cell) = m.get_mut(&(r, c)) {
+                            cell.style_index = Some(si);
+                        }
+                    }
+                    m
+                };
+
+            let has_cross_sheet = eval_map
+                .values()
+                .any(|c| c.formula.as_deref().map(|f| f.contains('!')).unwrap_or(false));
+            if has_cross_sheet {
+                let mut other_sheets: HashMap<String, HashMap<(u32, u32), XlsxCell>> = HashMap::new();
+                let sheet_metas: Vec<(String, String, u32, u32)> = if let Some(cache) = cache.as_ref() {
+                    cache
+                        .sheets_by_part
+                        .values()
+                        .map(|sheet| {
+                            (
+                                sheet.sheet_id.clone(),
+                                sheet.name.clone(),
+                                sheet.total_rows,
+                                sheet.total_cols,
+                            )
+                        })
+                        .collect()
+                } else if let Some(bytes) = disk_bytes.as_deref() {
+                    inspect_workbook_bytes(bytes)
+                        .map(|overview| {
+                            overview
+                                .sheets
+                                .into_iter()
+                                .map(|sheet| (sheet.sheet_id, sheet.name, sheet.row_count, sheet.col_count))
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                for (other_sheet_id, other_name, rows, cols) in sheet_metas {
+                    if other_sheet_id == sheet_id {
+                        continue;
+                    }
+                    if let Ok(r) = read_sheet_range(
+                        &other_sheet_id,
+                        0,
+                        rows.max(1).saturating_sub(1),
+                        0,
+                        cols.max(1).saturating_sub(1),
+                        50_000,
+                    ) {
+                        let mut smap: HashMap<(u32, u32), XlsxCell> =
+                            r.cells.into_iter().map(|c| ((c.row, c.col), c)).collect();
+                        crate::doc::xlsx_formula::evaluate_sheet_cells(&mut smap);
+                        other_sheets.insert(other_name, smap);
+                    }
+                }
+                crate::doc::xlsx_formula::evaluate_sheet_cells_with_workbook(
+                    &mut eval_map,
+                    &other_sheets,
+                );
+            } else {
+                crate::doc::xlsx_formula::evaluate_sheet_cells(&mut eval_map);
+            }
+
+            let evaluated = Arc::new(eval_map);
+            // 截断读（超出单元格预算）的求值结果不完整，绝不写入缓存，避免后续切片读到缺格。
+            if !eval_truncated {
+                pending_cache_store =
+                    Some((full_end_row, full_end_col, Arc::clone(&evaluated)));
+            }
+            evaluated
+        };
+
+        let mut evaluated: Vec<XlsxCell> = evaluated_map
+            .values()
             .filter(|c| c.row >= start_row && c.row <= end_row && c.col >= start_col && c.col <= end_col)
+            .cloned()
             .collect();
         evaluated.sort_by_key(|c| (c.row, c.col));
         base.cells = evaluated;
     }
 
+    if let Some((cache_end_row, cache_end_col, cells)) = pending_cache_store {
+        store_evaluated_sheet_snapshot(
+            &key,
+            sheet_id,
+            evaluated_epoch,
+            cache_end_row,
+            cache_end_col,
+            cells,
+        );
+    }
+
     Ok((base, revision))
+}
+
+/// 把整表求值结果写回会话级缓存（锁内乐观校验：世代已被推进则丢弃，绝不写入过期求值）。
+fn store_evaluated_sheet_snapshot(
+    key: &(String, String),
+    sheet_id: &str,
+    epoch: u64,
+    end_row: u32,
+    end_col: u32,
+    cells: Arc<HashMap<(u32, u32), XlsxCell>>,
+) {
+    let Ok(mut guard) = registry().lock() else {
+        return;
+    };
+    let Some(ses) = guard.get_mut(key) else {
+        return;
+    };
+    ses.store_evaluated_sheet(sheet_id, epoch, end_row, end_col, cells);
 }
 
 
@@ -545,7 +625,7 @@ pub fn sort_range_in_session(
     let rel = normalize_rel(rel_path);
     let key = (workspace_id.to_string(), rel.clone());
 
-    let session_revision = {
+    let (session_revision, long_op) = {
         let guard = registry()
             .lock()
             .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
@@ -603,7 +683,8 @@ pub fn sort_range_in_session(
                 false,
             ));
         }
-        ses.revision
+        // WP-2.2：登记长操作票据——后续任何新长操作或会话变更会让本次排序立即失效。
+        (ses.revision, ses.start_long_operation())
     };
 
     let row_count = (range.end_row - range.start_row + 1) as u64;
@@ -646,6 +727,10 @@ pub fn sort_range_in_session(
             false,
             false,
         ));
+    }
+
+    if !long_op.is_active() {
+        return Err(long_operation_cancelled_error());
     }
 
     let mut cells = snapshot.cells;
@@ -719,6 +804,10 @@ pub fn sort_range_in_session(
     let mut affected_cells: Vec<XlsxAffectedCell> = Vec::new();
 
     for (idx, &dst_row) in sort_rows.iter().enumerate() {
+        // WP-2.2：逐行做无锁取消检查，被更新的请求取代时立即放弃（补丁尚未提交，零副作用）。
+        if idx % LONG_OP_CANCEL_CHECK_INTERVAL == 0 && !long_op.is_active() {
+            return Err(long_operation_cancelled_error());
+        }
         let src_row = sorted_rows[idx];
         if src_row == dst_row {
             continue;
@@ -882,6 +971,8 @@ pub fn sort_range_in_session(
     ses.journal.push(transaction.clone());
     ses.undo_cursor = ses.journal.len();
     ses.revision = next_revision;
+    // WP-2.2：事务落地改变了单元格最终值/公式，整表求值缓存与在飞长操作同步失效。
+    ses.invalidate_derived_state();
     ses.append_wal(&[wal::XlsxWalRecord::TxAppended {
         tx: transaction,
         undo_cursor: ses.undo_cursor,
@@ -1126,7 +1217,7 @@ pub fn replace_all_in_session(
     }
     let rel = normalize_rel(rel_path);
     let key = (workspace_id.to_string(), rel.clone());
-    let (end_row, end_col, revision, pivot_tables) = {
+    let (end_row, end_col, revision, pivot_tables, long_op) = {
         let guard = registry()
             .lock()
             .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
@@ -1146,7 +1237,13 @@ pub fn replace_all_in_session(
             .find(|sheet| sheet.sheet_id == sheet_id)
             .map(|sheet| sheet.pivot_tables.clone())
             .unwrap_or_default();
-        (end_row, end_col, ses.revision, pivot_tables)
+        (
+            end_row,
+            end_col,
+            ses.revision,
+            pivot_tables,
+            ses.start_long_operation(),
+        )
     };
     let budget = (((end_row as u64) + 1).saturating_mul((end_col as u64) + 1))
         .min(1_000_000)
@@ -1179,11 +1276,18 @@ pub fn replace_all_in_session(
         ));
     }
 
+    // WP-2.2：全表替换是长操作，逐格做无锁取消检查（补丁未提交前中止零副作用）。
+    if !long_op.is_active() {
+        return Err(long_operation_cancelled_error());
+    }
     let mut patches: Vec<XlsxCellPatch> = Vec::new();
     let mut inverse_patches: Vec<XlsxCellPatch> = Vec::new();
     let mut affected_cells: Vec<XlsxAffectedCell> = Vec::new();
     let mut changed: Vec<(u32, u32)> = Vec::new();
-    for (&(row, col), cell) in &snapshot.cells {
+    for (scan_index, (&(row, col), cell)) in snapshot.cells.iter().enumerate() {
+        if scan_index % LONG_OP_CANCEL_CHECK_INTERVAL == 0 && !long_op.is_active() {
+            return Err(long_operation_cancelled_error());
+        }
         let Some(text) = cell_edit_text(cell) else {
             continue;
         };
@@ -1286,6 +1390,8 @@ pub fn replace_all_in_session(
     ses.journal.push(tx.clone());
     ses.undo_cursor = ses.journal.len();
     ses.revision = next_revision;
+    // WP-2.2：事务落地改变了单元格最终值/公式，整表求值缓存与在飞长操作同步失效。
+    ses.invalidate_derived_state();
     ses.append_wal(&[wal::XlsxWalRecord::TxAppended {
         tx,
         undo_cursor: ses.undo_cursor,
@@ -1595,7 +1701,7 @@ pub fn remove_duplicates_in_session(
     }
     let rel = normalize_rel(rel_path);
     let key = (workspace_id.to_string(), rel.clone());
-    let (revision, bounds, pivot_hit) = {
+    let (revision, bounds, pivot_hit, long_op) = {
         let guard = registry()
             .lock()
             .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
@@ -1616,7 +1722,7 @@ pub fn remove_duplicates_in_session(
         let hit = sheet.and_then(|sheet| {
             pivot_area_hit(sheet, start_row, end_row, start_col, end_col)
         });
-        (ses.revision, bounds, hit)
+        (ses.revision, bounds, hit, ses.start_long_operation())
     };
     if let Some((name, location)) = pivot_hit {
         return Err(pivot_area_protected(&name, &location));
@@ -1679,6 +1785,11 @@ pub fn remove_duplicates_in_session(
     let mut kept_rows: Vec<u32> = Vec::new();
     let mut removed = 0usize;
     for row in first_data_row..=end_row {
+        // WP-2.2：逐行做无锁取消检查，被更新的请求取代时立即放弃（尚未提交任何补丁）。
+        if (row - first_data_row) as usize % LONG_OP_CANCEL_CHECK_INTERVAL == 0 && !long_op.is_active()
+        {
+            return Err(long_operation_cancelled_error());
+        }
         let mut parts: Vec<String> = Vec::new();
         let mut all_empty = true;
         for col in start_col..=end_col {
@@ -1728,6 +1839,9 @@ pub fn remove_duplicates_in_session(
     let mut affected_cells: Vec<XlsxAffectedCell> = Vec::new();
     let mut touched: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
     for (offset, &src_row) in kept_rows.iter().enumerate() {
+        if offset % LONG_OP_CANCEL_CHECK_INTERVAL == 0 && !long_op.is_active() {
+            return Err(long_operation_cancelled_error());
+        }
         let dst_row = first_data_row + offset as u32;
         if src_row == dst_row {
             continue;
@@ -1844,6 +1958,8 @@ pub fn remove_duplicates_in_session(
     ses.journal.push(tx.clone());
     ses.undo_cursor = ses.journal.len();
     ses.revision = next_revision;
+    // WP-2.2：事务落地改变了单元格最终值/公式，整表求值缓存与在飞长操作同步失效。
+    ses.invalidate_derived_state();
     ses.append_wal(&[wal::XlsxWalRecord::TxAppended {
         tx,
         undo_cursor: ses.undo_cursor,

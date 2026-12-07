@@ -264,6 +264,11 @@ export function SheetEditor({
   const txSeqRef = useRef(0);
   const antsOffsetRef = useRef(0);
   const paintCanvasRef = useRef<(() => void) | null>(null);
+  // WP-2.2：滚动重绘合并到一帧一次（同一帧内多次 scroll 不再各自触发绘制/重渲染）。
+  const pendingPaintFrameRef = useRef<number | null>(null);
+  // 滚动期视图态节流写：滚动事件只更新 ref，尾随 100ms 才写一次 sheetNavStore。
+  const viewStateTimerRef = useRef<number | null>(null);
+  const viewStateRef = useRef({ zoom: 1, activeRow: 0, activeCol: 0 });
   const savedCellOriginalsRef = useRef<
     Map<string, { sheetId: string; sheetName: string; row: number; col: number; beforeText: string }>
   >(new Map());
@@ -303,6 +308,9 @@ export function SheetEditor({
     () => sheets.find((s) => s.sheetId === activeSheetId) ?? sheets[0] ?? null,
     [sheets, activeSheetId],
   );
+  // 供滚动节流回调读取（避免把 activeSheet 放进 handleScroll 依赖导致滚动闭包重建/丢最新值）。
+  const activeSheetRef = useRef<XlsxSheetMeta | null>(activeSheet);
+  activeSheetRef.current = activeSheet;
   const styles = snapshot?.overview.styles ?? [];
 
   // 页面设置随会话持久化：切换工作表/标签后从会话快照恢复，避免丢失。
@@ -425,6 +433,25 @@ export function SheetEditor({
 
   const bumpRender = useCallback(() => setRenderTick((t) => t + 1), []);
 
+  // WP-2.2：Canvas 纯绘制调度器。滚动路径只调用本函数（rAF 合并），不再推进 renderTick。
+  const requestPaint = useCallback(() => {
+    if (pendingPaintFrameRef.current !== null) return;
+    pendingPaintFrameRef.current = window.requestAnimationFrame(() => {
+      pendingPaintFrameRef.current = null;
+      paintCanvasRef.current?.();
+    });
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (pendingPaintFrameRef.current !== null) {
+        window.cancelAnimationFrame(pendingPaintFrameRef.current);
+        pendingPaintFrameRef.current = null;
+      }
+    },
+    [],
+  );
+
   // 跨表公式联动：affectedCells 按 sheetId 分发到各表模型，切换工作表立即可见最新值。
   const applyAffectedCells = useCallback((affected: readonly XlsxAffectedCell[]) => {
     applyAffectedAcrossModels(dataModelsRef.current, affected);
@@ -448,22 +475,51 @@ export function SheetEditor({
     viewportSizeRef,
     getOrCreateDataModel,
     bumpRender,
+    requestPaint,
     setActiveSheetId,
   });
 
-  const handleScroll = useCallback(() => {
-    baseHandleScroll();
-    if (activeSheet) {
+  // WP-2.2：滚动不再触发整树重渲染，因此滚动期的视图态改为「ref 直写 + 尾随节流」，
+  // 既避免高频 sheetNavStore 写入抖动，又保证升格交接（handoffSheetViewState）读到最新滚动位。
+  useEffect(() => {
+    viewStateRef.current = { zoom, activeRow, activeCol };
+  }, [zoom, activeRow, activeCol]);
+
+  const flushViewStateThrottled = useCallback(() => {
+    if (viewStateTimerRef.current !== null) return;
+    viewStateTimerRef.current = window.setTimeout(() => {
+      viewStateTimerRef.current = null;
+      const currentSheet = activeSheetRef.current;
+      if (!currentSheet) return;
+      const { zoom: currentZoom, activeRow: row, activeCol: col } = viewStateRef.current;
       recordSheetViewState(path, {
-        sheetId: activeSheet.sheetId,
+        sheetId: currentSheet.sheetId,
         scrollLeft: scrollPosRef.current.left,
         scrollTop: scrollPosRef.current.top,
-        zoom,
-        activeRow,
-        activeCol,
+        zoom: currentZoom,
+        activeRow: row,
+        activeCol: col,
       });
-    }
-  }, [baseHandleScroll, path, activeSheet, zoom, activeRow, activeCol]);
+    }, 100);
+  }, [path]);
+
+  useEffect(
+    () => () => {
+      if (viewStateTimerRef.current !== null) {
+        window.clearTimeout(viewStateTimerRef.current);
+        viewStateTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  const handleScroll = useCallback(() => {
+    baseHandleScroll();
+    // 编辑态下内联编辑框/公式联想浮层按像素锚定在单元格上，滚动必须重算其坐标；
+    // 非编辑态（绝大多数滚动）只走 rAF 绘制，零 React 重渲染。
+    if (editing) bumpRender();
+    if (activeSheet) flushViewStateThrottled();
+  }, [baseHandleScroll, editing, bumpRender, activeSheet, flushViewStateThrottled]);
 
   // 实时记录当前工作表/滚动位/缩放/焦点格，供只读预览升格为编辑草稿时无缝交接
   useEffect(() => {

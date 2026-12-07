@@ -1,3 +1,4 @@
+use super::base_read::{accumulate_bounds, read_base_cells_for_bounds};
 use super::*;
 use crate::doc::native_xlsx::{
     create_blank_xlsx_bytes, inspect_workbook_bytes, sha256_hex, FormulaCacheState, XlsxCell,
@@ -6,6 +7,7 @@ use crate::doc::native_xlsx::{
 use crate::doc::xlsx_styles::XlsxStylePatch;
 use crate::workspace::listing::register_editable_xlsx;
 use std::collections::HashMap;
+use std::sync::Arc;
 
     // covers: BR-ED-DATA-011
     #[test]
@@ -3042,5 +3044,334 @@ use std::collections::HashMap;
 
         let _ = close_session(&ws, name);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-ED-DATA-011
+    #[test]
+    fn archive_cache_bounded_base_read_matches_byte_fallback() {
+        let dir = std::env::temp_dir().join(format!("binder-base-read-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let blank = create_blank_xlsx_bytes(Some("基线读取")).unwrap();
+        let mut seed = Vec::new();
+        for row in 0..400u32 {
+            seed.push(XlsxCellPatch {
+                sheet_id: "1".into(),
+                row,
+                col: 0,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number((row + 1) as f64),
+                },
+            });
+            seed.push(XlsxCellPatch {
+                sheet_id: "1".into(),
+                row,
+                col: 2,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Text(format!("T{}", row + 1)),
+                },
+            });
+        }
+        let (bytes, _) = crate::doc::native_xlsx::apply_cell_patches_to_bytes(&blank, &seed).unwrap();
+        let base_ref =
+            BaseBytesRef::from_bytes(&dir, "artifact-base-read", "test", bytes.clone()).unwrap();
+        let cache = build_session_archive_cache(&bytes);
+        assert!(cache.is_some(), "小工作簿必须建立会话归档缓存");
+
+        let mut bounds: HashMap<String, (u32, u32, u32, u32)> = HashMap::new();
+        accumulate_bounds(&mut bounds, "1", 5, 0);
+        accumulate_bounds(&mut bounds, "1", 120, 2);
+
+        // 命中归档缓存（不解压基线字节）与回退字节读取必须逐格等价。
+        let cached_cells =
+            read_base_cells_for_bounds(cache.as_deref(), &base_ref, &bounds, 5_000, true).unwrap();
+        let fallback_cells = read_base_cells_for_bounds(None, &base_ref, &bounds, 5_000, true).unwrap();
+        assert!(!fallback_cells.is_empty());
+        assert_eq!(cached_cells.len(), fallback_cells.len());
+        for (coord, expected) in &fallback_cells {
+            let hit = cached_cells
+                .get(coord)
+                .unwrap_or_else(|| panic!("缓存切片缺少单元格 {coord:?}"));
+            assert_eq!(hit.value, expected.value);
+            assert_eq!(hit.formula, expected.formula);
+            assert_eq!(hit.style_index, expected.style_index);
+        }
+
+        base_ref.cleanup_temp();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-ED-DATA-011
+    #[test]
+    fn evaluated_cache_reuses_whole_sheet_evaluation_until_session_changes() {
+        let dir = std::env::temp_dir().join(format!("binder-eval-cache-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = "eval.draft.xlsx";
+        let ws_id = format!("ws-eval-{}", uuid::Uuid::new_v4());
+        let blank = create_blank_xlsx_bytes(Some("求值缓存")).unwrap();
+        std::fs::write(dir.join(name), &blank).unwrap();
+        register_editable_xlsx(&dir, name, "created", None, &sha256_hex(&blank)).unwrap();
+        open_or_get_session(&dir, &ws_id, name, false, false).unwrap();
+
+        commit_transaction(
+            &dir,
+            &ws_id,
+            name,
+            "eval-seed",
+            0,
+            "manual",
+            vec![
+                XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 0,
+                    col: 0,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Number(10.0),
+                    },
+                },
+                XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 1,
+                    col: 0,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Number(32.0),
+                    },
+                },
+                XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 0,
+                    col: 1,
+                    action: XlsxCellPatchOp::SetFormula {
+                        formula: "=A1+A2".into(),
+                    },
+                },
+            ],
+        )
+        .unwrap();
+
+        let (first, _) = read_range_with_session(&dir, &ws_id, name, "1", 0, 1, 0, 1, 100).unwrap();
+        assert_eq!(test_cell_number(&first.cells, 0, 1), 42.0);
+
+        let key = (ws_id.clone(), normalize_rel(name));
+        let (first_epoch, entry) = {
+            let guard = registry().lock().unwrap();
+            let ses = guard.get(&key).unwrap();
+            (ses.evaluated_epoch, ses.evaluated_cache.get("1").cloned())
+        };
+        let entry = entry.expect("视口含公式的首次读取必须建立整表求值缓存");
+        assert_eq!(entry.epoch, first_epoch);
+
+        // 往缓存里写入哨兵值：若后续读取仍返回 42 说明没有走缓存，返回 999 才证明真正复用。
+        {
+            let mut guard = registry().lock().unwrap();
+            let ses = guard.get_mut(&key).unwrap();
+            let epoch = ses.evaluated_epoch;
+            let entry = ses.evaluated_cache.get("1").cloned().unwrap();
+            let mut cells = (*entry.cells).clone();
+            cells.insert(
+                (0, 1),
+                XlsxCell {
+                    row: 0,
+                    col: 1,
+                    address: "B1".into(),
+                    value: XlsxCellValue::Number(999.0),
+                    formula: Some("=A1+A2".into()),
+                    cache_state: None,
+                    style_index: None,
+                },
+            );
+            ses.store_evaluated_sheet(
+                "1",
+                epoch,
+                entry.end_row,
+                entry.end_col,
+                Arc::new(cells),
+            );
+        }
+        let (cached, _) = read_range_with_session(&dir, &ws_id, name, "1", 0, 1, 0, 1, 100).unwrap();
+        assert_eq!(
+            test_cell_number(&cached.cells, 0, 1),
+            999.0,
+            "会话未变更时滚动 Tile 必须直接复用整表求值缓存，而不是重新读表求值"
+        );
+
+        // 一次真实编辑必须让缓存失效，并重新求值得到新结果（1 + 32）。
+        commit_transaction(
+            &dir,
+            &ws_id,
+            name,
+            "eval-update",
+            1,
+            "manual",
+            vec![XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 0,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number(1.0),
+                },
+            }],
+        )
+        .unwrap();
+        let (fresh, _) = read_range_with_session(&dir, &ws_id, name, "1", 0, 1, 0, 1, 100).unwrap();
+        assert_eq!(test_cell_number(&fresh.cells, 0, 1), 33.0);
+        let next_epoch = {
+            let guard = registry().lock().unwrap();
+            guard.get(&key).unwrap().evaluated_epoch
+        };
+        assert!(next_epoch > first_epoch, "变更后求值世代必须递增");
+
+        let _ = close_session(&ws_id, name);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-ED-DATA-011
+    #[test]
+    fn long_operation_ticket_invalidates_on_new_request_and_session_change() {
+        let dir = std::env::temp_dir().join(format!("binder-longop-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = "longop.draft.xlsx";
+        let ws_id = format!("ws-longop-{}", uuid::Uuid::new_v4());
+        let blank = create_blank_xlsx_bytes(Some("长操作")).unwrap();
+        std::fs::write(dir.join(name), &blank).unwrap();
+        register_editable_xlsx(&dir, name, "created", None, &sha256_hex(&blank)).unwrap();
+        open_or_get_session(&dir, &ws_id, name, false, false).unwrap();
+        let key = (ws_id.clone(), normalize_rel(name));
+
+        let first = {
+            let guard = registry().lock().unwrap();
+            guard.get(&key).unwrap().start_long_operation()
+        };
+        assert!(first.is_active());
+        let second = {
+            let guard = registry().lock().unwrap();
+            guard.get(&key).unwrap().start_long_operation()
+        };
+        assert!(!first.is_active(), "新长操作必须让先行的长操作立即失效");
+        assert!(second.is_active());
+
+        commit_transaction(
+            &dir,
+            &ws_id,
+            name,
+            "longop-tx",
+            0,
+            "manual",
+            vec![XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 0,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number(1.0),
+                },
+            }],
+        )
+        .unwrap();
+        assert!(!second.is_active(), "会话产生新事务后，在飞长操作必须立即失效");
+
+        let _ = close_session(&ws_id, name);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-ED-DATA-011
+    #[test]
+    fn large_sheet_tile_reads_stay_consistent_and_reuse_evaluated_cache() {
+        let dir = std::env::temp_dir().join(format!("binder-large-tile-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = "large10k.draft.xlsx";
+        let ws_id = format!("ws-large10k-{}", uuid::Uuid::new_v4());
+        let blank = create_blank_xlsx_bytes(Some("万行大表")).unwrap();
+        let mut seed = Vec::new();
+        for row in 0..10_000u32 {
+            seed.push(XlsxCellPatch {
+                sheet_id: "1".into(),
+                row,
+                col: 0,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number((row + 1) as f64),
+                },
+            });
+            seed.push(XlsxCellPatch {
+                sheet_id: "1".into(),
+                row,
+                col: 1,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Text(format!("R{}", row + 1)),
+                },
+            });
+            seed.push(XlsxCellPatch {
+                sheet_id: "1".into(),
+                row,
+                col: 2,
+                action: XlsxCellPatchOp::SetFormula {
+                    formula: format!("=A{}*2", row + 1),
+                },
+            });
+        }
+        let (bytes, _) = crate::doc::native_xlsx::apply_cell_patches_to_bytes(&blank, &seed).unwrap();
+        std::fs::write(dir.join(name), &bytes).unwrap();
+        register_editable_xlsx(&dir, name, "created", None, &sha256_hex(&bytes)).unwrap();
+        open_or_get_session(&dir, &ws_id, name, false, false).unwrap();
+        let key = (ws_id.clone(), normalize_rel(name));
+
+        // 三个互不重叠的滚动视口 Tile：首屏、中段、末段。
+        let tiles: [(u32, u32); 3] = [(0, 199), (5_000, 5_199), (9_800, 9_999)];
+        let mut first_tile_snapshot: Vec<(u32, u32, String)> = Vec::new();
+        for (start, end) in tiles {
+            let (range, revision) =
+                read_range_with_session(&dir, &ws_id, name, "1", start, end, 0, 2, 10_000).unwrap();
+            assert_eq!(revision, 0, "读 Tile 不得推进会话版本");
+            assert_eq!(
+                range.cells.len(),
+                ((end - start + 1) as usize) * 3,
+                "Tile [{start}..{end}] 必须返回完整的 3 列数据"
+            );
+            for row in start..=end {
+                assert_eq!(test_cell_number(&range.cells, row, 0), (row + 1) as f64);
+                assert_eq!(test_cell_text(&range.cells, row, 1), format!("R{}", row + 1));
+                assert_eq!(
+                    test_cell_number(&range.cells, row, 2),
+                    ((row + 1) * 2) as f64,
+                    "第 {row} 行公式结果必须正确（缓存命中不得改变求值语义）"
+                );
+            }
+            if start == 0 {
+                first_tile_snapshot = range
+                    .cells
+                    .iter()
+                    .map(|cell| (cell.row, cell.col, format!("{:?}", cell.value)))
+                    .collect();
+            }
+        }
+
+        let epoch_after_tiles = {
+            let guard = registry().lock().unwrap();
+            let ses = guard.get(&key).unwrap();
+            let entry = ses
+                .evaluated_cache
+                .get("1")
+                .expect("万行大表含公式读取必须建立整表求值缓存");
+            assert_eq!(entry.epoch, ses.evaluated_epoch);
+            ses.evaluated_epoch
+        };
+
+        // 重复读首屏 Tile：结果逐格一致，且不产生新的求值世代（说明没有重新整表求值）。
+        let (repeat, _) = read_range_with_session(&dir, &ws_id, name, "1", 0, 199, 0, 2, 10_000).unwrap();
+        let repeat_snapshot: Vec<(u32, u32, String)> = repeat
+            .cells
+            .iter()
+            .map(|cell| (cell.row, cell.col, format!("{:?}", cell.value)))
+            .collect();
+        assert_eq!(repeat_snapshot, first_tile_snapshot, "重复读 Tile 必须逐格一致");
+        let epoch_after_repeat = {
+            let guard = registry().lock().unwrap();
+            guard.get(&key).unwrap().evaluated_epoch
+        };
+        assert_eq!(
+            epoch_after_repeat, epoch_after_tiles,
+            "缓存命中时不得推进求值世代，也不得重建缓存"
+        );
+
+        let _ = close_session(&ws_id, name);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1,0 +1,46 @@
+{
+  "id": "ED-XLSX-WP2-2-PERF-RAF-CACHE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T19:02:14Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类下达「立即开工 Phase 2 单 2：ED-XLSX-WP2-2-PERF-RAF-CACHE-01（WP-2.2 大表性能重构）」，并给出前端纯 rAF 滚动重绘、Rust 事务热路径复用 archive_cache、会话级 evaluated_cache、长操作取消令牌四项明确执行步骤。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP2-2-PERF-RAF-CACHE-01.md",
+  "scope_reason": "Phase 2 WP-2.2：消除滚动期 React 整树重渲染（纯 rAF 绘制 + 视图态节流写）、事务热路径复用会话 archive_cache 包围盒切片读取、会话级 evaluated_cache 避免读 Tile 重复整表求值、长操作取消令牌（排序/替换/去重/全表重算）。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP2-2-PERF-RAF-CACHE-01.md",
+    ".governance/scopes/ED-XLSX-WP2-2-PERF-RAF-CACHE-01.json",
+    ".governance/active_scope.json",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/ed/sheet/hooks/useSheetViewport.ts",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    "src-tauri/src/ed/xlsx_session/mod.rs",
+    "src-tauri/src/ed/xlsx_session/base_read.rs",
+    "src-tauri/src/ed/xlsx_session/types.rs",
+    "src-tauri/src/ed/xlsx_session/session_core.rs",
+    "src-tauri/src/ed/xlsx_session/tx_journal.rs",
+    "src-tauri/src/ed/xlsx_session/layout_structure.rs",
+    "src-tauri/src/ed/xlsx_session/data_ops.rs",
+    "src-tauri/src/ed/xlsx_session/recalc.rs",
+    "src-tauri/src/ed/xlsx_session/wal.rs",
+    "src-tauri/src/ed/xlsx_session/tests.rs",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src/services/xlsxService.ts"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "全量前端套件（npm test）存在 7 个与 ED-XLSX 无关的既有失败文件：src/components/ed/EditorControls.test.tsx（2 项 DOCX 注释/页设置）、src/components/ed/EditorCore.test.tsx（2 项 DOCX 缩放/源码视图脏态）、src/components/ed/extensions/EditorExtensions.test.ts（1 项环绕方式往返）、src/services/agRuntime.test.ts（1 项 AG 预览确认）、src/services/edProjection.test.ts（1 项对象能力矩阵）、src/services/workspaceRuntime.test.ts（1 项 is_bdocx 身份）、evals/binder-eval-32/scorers/scorers.test.mjs（No test suite found）。已用「把本单两个前端源文件替换为 HEAD 版本后跑全量套件」的方式复现同一批失败，确认与 WP-2.2 改动无因果，归属 DOC/AG/SYS 其他专项组。",
+    "Rust 集成测试 src-tauri/tests/core_chain.rs::pptx_review_rounds_and_restart_follow_workspace_lifecycle 因仓库缺少 pptx-preview-samples/商务汇报.pptx 夹具而失败（fs::copy NotFound），与本单无关；cargo test --lib 981/981 全绿。",
+    "LayoutDelta/结构类命令（commit_layout_update、mutate_grid_structure_in_session）仍需整份工作簿字节做物化，不属于「包围盒基线读取」，本单未改动其读取路径；后续如需进一步降低结构操作开销，应在 apply_workbook_edits_to_bytes 层做增量写回。"
+  ]
+}

@@ -22,7 +22,13 @@ export interface UseSheetViewportOptions {
   scrollPosRef: MutableRefObject<{ left: number; top: number }>;
   viewportSizeRef: MutableRefObject<{ width: number; height: number }>;
   getOrCreateDataModel: (sheet: XlsxSheetMeta) => SheetDataModel;
+  /** 重数据变更后的整树重渲染信号（仅 Tile 拉回新格、视口尺寸变化等低频时机调用）。 */
   bumpRender: () => void;
+  /**
+   * 纯绘制信号（WP-2.2）：滚动时直接调度 Canvas 重绘，不再推进 `renderTick`，
+   * 避免每一次 `scroll` 事件都让整棵 `SheetEditor` React 树重渲染。
+   */
+  requestPaint: () => void;
   setActiveSheetId: (sheetId: string) => void;
 }
 
@@ -53,6 +59,7 @@ export function useSheetViewport({
   viewportSizeRef,
   getOrCreateDataModel,
   bumpRender,
+  requestPaint,
   setActiveSheetId,
 }: UseSheetViewportOptions) {
   const [thumbPrefetchTick, setThumbPrefetchTick] = useState(0);
@@ -256,6 +263,9 @@ export function useSheetViewport({
     [path],
   );
 
+  // WP-2.2：滚动事件只做三件事——同步滚动位 ref、按新视口补拉未加载 Tile、调度一次 rAF 重绘。
+  // 严禁在此调用 bumpRender()（setRenderTick）：那会让每个 scroll 事件都触发整树 React 重渲染，
+  // 是万行大表滚动掉帧的根因。新 Tile 拉回（数据变化）与视口尺寸变化仍走 bumpRender 各一次。
   const handleScroll = useCallback(() => {
     const el = scrollContainerRef.current;
     if (!el || !activeLayout || !activeSheet) return;
@@ -263,12 +273,12 @@ export function useSheetViewport({
     const [r0, r1] = activeLayout.visibleRowRange(el.scrollTop, viewportSizeRef.current.height);
     const [c0, c1] = activeLayout.visibleColRange(el.scrollLeft, viewportSizeRef.current.width);
     void ensureTilesLoaded(activeSheet, r0, r1, c0, c1);
-    bumpRender();
+    requestPaint();
   }, [
     activeLayout,
     activeSheet,
     ensureTilesLoaded,
-    bumpRender,
+    requestPaint,
     scrollContainerRef,
     scrollPosRef,
     viewportSizeRef,

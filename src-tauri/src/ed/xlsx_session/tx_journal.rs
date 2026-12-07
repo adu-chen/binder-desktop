@@ -1,12 +1,14 @@
+use super::base_read::{accumulate_bounds, read_base_cells_for_bounds};
 use super::*;
 use crate::doc::native_xlsx::{
-    format_a1, read_range_from_bytes, sha256_hex, FormulaCacheState, XlsxCell, XlsxCellPatch,
-    XlsxCellPatchOp, XlsxCellValue, XlsxWorkbookOverview, MAX_XLSX_COLS, MAX_XLSX_ROWS,
+    format_a1, sha256_hex, FormulaCacheState, XlsxCell, XlsxCellPatch, XlsxCellPatchOp,
+    XlsxCellValue, XlsxWorkbookOverview, MAX_XLSX_COLS, MAX_XLSX_ROWS,
 };
 use crate::doc::xlsx_styles::{apply_style_patch, resolve_or_insert_style, XlsxStylePatch};
 use crate::ipc::IpcError;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 
 /**
  * @GOV
@@ -45,12 +47,20 @@ pub fn commit_transaction(
 
     // 预检会话、幂等键、基线版本与能力约束
     let _ = ws_root;
-    let (overview_clone, existing_overlay, existing_style_overrides, target_coords, active_base_ref): (
+    let (
+        overview_clone,
+        existing_overlay,
+        existing_style_overrides,
+        target_coords,
+        active_base_ref,
+        session_cache,
+    ): (
         XlsxWorkbookOverview,
         HashMap<(String, u32, u32), CellOverlay>,
         HashMap<(String, u32, u32), u32>,
         Vec<(String, u32, u32)>,
         BaseBytesRef,
+        Option<Arc<SessionArchiveCache>>,
     ) = {
         let guard = registry()
             .lock()
@@ -172,31 +182,23 @@ pub fn commit_transaction(
             ses.style_overrides.clone(),
             coords,
             ses.active_base_bytes_ref(),
+            ses.archive_cache.clone(),
         )
     };
 
     // 读取当前活跃基线对应格以构造精确 inverse_patches（在锁外执行，不依赖过时磁盘字节）
-    let disk_bytes = active_base_ref.load_bytes()?;
-    let mut disk_cells: HashMap<(String, u32, u32), XlsxCell> = HashMap::new();
+    // WP-2.2：优先走会话归档缓存做包围盒定点切片，仅无缓存（>50 MB）时才解压基线字节。
     let mut bounds_by_sheet: HashMap<String, (u32, u32, u32, u32)> = HashMap::new();
     for (sid, r, c) in &target_coords {
-        bounds_by_sheet
-            .entry(sid.clone())
-            .and_modify(|b| {
-                b.0 = b.0.min(*r);
-                b.1 = b.1.max(*r);
-                b.2 = b.2.min(*c);
-                b.3 = b.3.max(*c);
-            })
-            .or_insert((*r, *r, *c, *c));
+        accumulate_bounds(&mut bounds_by_sheet, sid, *r, *c);
     }
-    for (sid, (r0, r1, c0, c1)) in bounds_by_sheet {
-        if let Ok(rg) = read_range_from_bytes(&disk_bytes, &sid, r0, r1, c0, c1, 50_000) {
-            for cell in rg.cells {
-                disk_cells.insert((sid.clone(), cell.row, cell.col), cell);
-            }
-        }
-    }
+    let disk_cells = read_base_cells_for_bounds(
+        session_cache.as_deref(),
+        &active_base_ref,
+        &bounds_by_sheet,
+        50_000,
+        true,
+    )?;
 
     // 构造每格逆操作（按批内首次触及前的状态记录，倒序撤销时还原整批；纯 SetStyle 仅恢复样式索引，绝不构造 Clear 误清空值）
     let value_mutated_coords: std::collections::HashSet<(String, u32, u32)> = patches
@@ -279,6 +281,8 @@ pub fn commit_transaction(
     ses.journal.push(tx.clone());
     ses.undo_cursor = ses.journal.len();
     ses.revision = next_rev;
+    // WP-2.2：事务落地改变了单元格最终值/公式，整表求值缓存与在飞长操作同步失效。
+    ses.invalidate_derived_state();
     ses.idempotent_receipts
         .insert(request_id.to_string(), (payload_hash, next_rev));
     ses.append_wal(&[wal::XlsxWalRecord::TxAppended {
@@ -486,27 +490,21 @@ pub fn step_history(
         .any(|p| matches!(p.action, XlsxCellPatchOp::SetStyle { .. }));
     let mut disk_cells_by_key: HashMap<(String, u32, u32), XlsxCell> = HashMap::new();
     if has_style_patch {
-        if let Ok(bytes) = history_active_base.load_bytes() {
-            let mut bounds_by_sheet: HashMap<&str, (u32, u32, u32, u32)> = HashMap::new();
-            for p in &delta_patches {
-                if matches!(p.action, XlsxCellPatchOp::SetStyle { .. }) {
-                    let e = bounds_by_sheet
-                        .entry(p.sheet_id.as_str())
-                        .or_insert((p.row, p.row, p.col, p.col));
-                    e.0 = e.0.min(p.row);
-                    e.1 = e.1.max(p.row);
-                    e.2 = e.2.min(p.col);
-                    e.3 = e.3.max(p.col);
-                }
+        let mut bounds_by_sheet: HashMap<String, (u32, u32, u32, u32)> = HashMap::new();
+        for p in &delta_patches {
+            if matches!(p.action, XlsxCellPatchOp::SetStyle { .. }) {
+                accumulate_bounds(&mut bounds_by_sheet, &p.sheet_id, p.row, p.col);
             }
-            for (sid, (r0, r1, c0, c1)) in bounds_by_sheet {
-                if let Ok(range) = read_range_from_bytes(&bytes, sid, r0, r1, c0, c1, 20_000) {
-                    for cell in range.cells {
-                        disk_cells_by_key
-                            .insert((sid.to_string(), cell.row, cell.col), cell);
-                    }
-                }
-            }
+        }
+        // WP-2.2：撤销/重做同样只做包围盒读取，缓存命中时不再解压整份基线。
+        if let Ok(cells) = read_base_cells_for_bounds(
+            history_cache.as_deref(),
+            &history_active_base,
+            &bounds_by_sheet,
+            20_000,
+            false,
+        ) {
+            disk_cells_by_key = cells;
         }
     }
 
@@ -719,6 +717,7 @@ pub fn stage_draft_transaction(
         existing_style_overrides,
         pre_tombstone_coords,
         active_base_ref,
+        session_cache,
     ) = {
         let mut guard = registry()
             .lock()
@@ -848,42 +847,26 @@ pub fn stage_draft_transaction(
             ses.style_overrides.clone(),
             extra_coords,
             ses.active_base_bytes_ref(),
+            ses.archive_cache.clone(),
         )
     };
 
     // 3. 锁外读取当前活跃基线对应包围盒以构造精准逆操作与 before 样本
-    let disk_bytes = active_base_ref.load_bytes()?;
-    let mut disk_cells: HashMap<(String, u32, u32), XlsxCell> = HashMap::new();
+    //    WP-2.2：缓存命中时按工作表 XML 定点切片，避免每次提案都重新解压整份工作簿。
     let mut bounds_by_sheet: HashMap<String, (u32, u32, u32, u32)> = HashMap::new();
     for p in &flat_patches {
-        bounds_by_sheet
-            .entry(p.sheet_id.clone())
-            .and_modify(|b| {
-                b.0 = b.0.min(p.row);
-                b.1 = b.1.max(p.row);
-                b.2 = b.2.min(p.col);
-                b.3 = b.3.max(p.col);
-            })
-            .or_insert((p.row, p.row, p.col, p.col));
+        accumulate_bounds(&mut bounds_by_sheet, &p.sheet_id, p.row, p.col);
     }
     for (sid, r, c) in &pre_tombstone_coords {
-        bounds_by_sheet
-            .entry(sid.clone())
-            .and_modify(|b| {
-                b.0 = b.0.min(*r);
-                b.1 = b.1.max(*r);
-                b.2 = b.2.min(*c);
-                b.3 = b.3.max(*c);
-            })
-            .or_insert((*r, *r, *c, *c));
+        accumulate_bounds(&mut bounds_by_sheet, sid, *r, *c);
     }
-    for (sid, (r0, r1, c0, c1)) in bounds_by_sheet {
-        if let Ok(rg) = read_range_from_bytes(&disk_bytes, &sid, r0, r1, c0, c1, 50_000) {
-            for cell in rg.cells {
-                disk_cells.insert((sid.clone(), cell.row, cell.col), cell);
-            }
-        }
-    }
+    let disk_cells = read_base_cells_for_bounds(
+        session_cache.as_deref(),
+        &active_base_ref,
+        &bounds_by_sheet,
+        50_000,
+        true,
+    )?;
 
     // 构造 before 快照供样本比对，以及每条 CellPatches 算子的精确 inverse_patches
     let value_mutated_coords: std::collections::HashSet<(String, u32, u32)> = flat_patches
@@ -1322,29 +1305,21 @@ pub fn tombstone_draft_transaction(
             )
         };
 
-    // 从当前活跃基线补齐回滚后已不在 overlay 中的单元格真实原值
+    // 从当前活跃基线补齐回滚后已不在 overlay 中的单元格真实原值（WP-2.2：缓存优先定点切片）
     let mut disk_cells_by_key: HashMap<(String, u32, u32), XlsxCell> = HashMap::new();
     if !touched_coords.is_empty() {
-        if let Ok(bytes) = post_active_base.load_bytes() {
-            let mut bounds_by_sheet: HashMap<String, (u32, u32, u32, u32)> = HashMap::new();
-            for (sid, r, c) in &touched_coords {
-                bounds_by_sheet
-                    .entry(sid.clone())
-                    .and_modify(|b| {
-                        b.0 = b.0.min(*r);
-                        b.1 = b.1.max(*r);
-                        b.2 = b.2.min(*c);
-                        b.3 = b.3.max(*c);
-                    })
-                    .or_insert((*r, *r, *c, *c));
-            }
-            for (sid, (r0, r1, c0, c1)) in bounds_by_sheet {
-                if let Ok(rg) = read_range_from_bytes(&bytes, &sid, r0, r1, c0, c1, 50_000) {
-                    for cell in rg.cells {
-                        disk_cells_by_key.insert((sid.clone(), cell.row, cell.col), cell);
-                    }
-                }
-            }
+        let mut bounds_by_sheet: HashMap<String, (u32, u32, u32, u32)> = HashMap::new();
+        for (sid, r, c) in &touched_coords {
+            accumulate_bounds(&mut bounds_by_sheet, sid, *r, *c);
+        }
+        if let Ok(cells) = read_base_cells_for_bounds(
+            cache.as_deref(),
+            &post_active_base,
+            &bounds_by_sheet,
+            50_000,
+            false,
+        ) {
+            disk_cells_by_key = cells;
         }
     }
 

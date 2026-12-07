@@ -4,8 +4,7 @@
   "active_scope_id": "AG-EMB-01",
   "active_scope_file": ".governance/scopes/AG-EMB-01.json",
   "parallel_scope_ids": [
-    "GOV-RULES-ALIGN-01",
-    "ED-XLSX-WP2-2-PERF-RAF-CACHE-01"
+    "GOV-RULES-ALIGN-01"
   ],
   "archived_scopes_dir": ".governance/scopes/archive",
   "note": "主 Scope：AG-EMB-01（具身能力 HAND-EYE / Wave 10 首单）。并行 Scope：GOV-RULES-ALIGN-01（治理文档对齐）、ED-XLSX-WP2-1-UNIFIED-PREVIEW-KEEPALIVE-01（ED XLSX Phase 2）。两者均在飞，本单不改其文件。"
