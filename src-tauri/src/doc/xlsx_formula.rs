@@ -10,6 +10,7 @@ use crate::doc::native_xlsx::{
     parse_a1, FormulaCacheState, XlsxCell, XlsxCellValue, MAX_XLSX_ROWS,
 };
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// 单个公式的求值结果。
 #[derive(Debug, Clone, PartialEq)]
@@ -24,6 +25,10 @@ enum Token {
     Number(f64),
     Text(String),
     Ident(String),
+    /// 跨表前缀（如 `Sheet2!` / `'收入表'!` 解析出的纯表名，不含 `!`）
+    SheetPrefix(String),
+    /// 内嵌错误字面量（如 `#REF!` / `#N/A` / `#DIV/0!` / `#VALUE!` / `#NUM!` / `#NAME?`）
+    ErrorLit(String),
     Plus,
     Minus,
     Star,
@@ -59,7 +64,60 @@ fn tokenize(expr: &str) -> Result<Vec<Token>, FormulaEvalOutcome> {
             continue;
         }
         match ch {
-            '!' => return Err(FormulaEvalOutcome::Unsupported("cross_sheet_ref".into())),
+            '#' => {
+                // 解析 Excel 错误字面量（#REF! / #DIV/0! / #VALUE! / #N/A / #NUM! / #NAME? / #NULL!）
+                let start = i;
+                i += 1;
+                while i < chars.len()
+                    && (chars[i].is_ascii_alphanumeric()
+                        || matches!(chars[i], '/' | '!' | '?' | '_'))
+                {
+                    let c = chars[i];
+                    i += 1;
+                    if c == '!' || c == '?' {
+                        break;
+                    }
+                }
+                let raw: String = chars[start..i].iter().collect();
+                let upper = raw.to_ascii_uppercase();
+                // 兼容删表后形成的 `#REF!A1` 残余坐标
+                if upper == "#REF!" {
+                    while i < chars.len()
+                        && (chars[i].is_ascii_alphanumeric() || chars[i] == '$' || chars[i] == ':')
+                    {
+                        i += 1;
+                    }
+                }
+                tokens.push(Token::ErrorLit(upper));
+            }
+            '\'' => {
+                // 单引号跨表前缀：`'带空格表名'!`（内部 `''` 转义为单引号 `'`）
+                let mut k = i + 1;
+                let mut name = String::new();
+                let mut closed = false;
+                while k < chars.len() {
+                    if chars[k] == '\'' {
+                        if k + 1 < chars.len() && chars[k + 1] == '\'' {
+                            name.push('\'');
+                            k += 2;
+                        } else {
+                            closed = true;
+                            k += 1;
+                            break;
+                        }
+                    } else {
+                        name.push(chars[k]);
+                        k += 1;
+                    }
+                }
+                if closed && k < chars.len() && chars[k] == '!' {
+                    tokens.push(Token::SheetPrefix(name));
+                    i = k + 1;
+                } else {
+                    return Err(FormulaEvalOutcome::Error("#VALUE!".into()));
+                }
+            }
+            '!' => return Err(FormulaEvalOutcome::Error("#VALUE!".into())),
             '"' => {
                 i += 1;
                 let mut buf = String::new();
@@ -173,18 +231,24 @@ fn tokenize(expr: &str) -> Result<Vec<Token>, FormulaEvalOutcome> {
                     .map_err(|_| FormulaEvalOutcome::Error("#VALUE!".into()))?;
                 tokens.push(Token::Number(n));
             }
-            c if c.is_ascii_alphabetic() || c == '$' || c == '_' => {
+            c if c.is_alphabetic() || c == '$' || c == '_' || !c.is_ascii() => {
                 let start = i;
                 while i < chars.len()
-                    && (chars[i].is_ascii_alphanumeric()
+                    && (chars[i].is_alphanumeric()
                         || chars[i] == '$'
                         || chars[i] == '_'
-                        || chars[i] == '.')
+                        || chars[i] == '.'
+                        || !chars[i].is_ascii())
                 {
                     i += 1;
                 }
                 let raw: String = chars[start..i].iter().collect();
-                tokens.push(Token::Ident(raw));
+                if i < chars.len() && chars[i] == '!' {
+                    tokens.push(Token::SheetPrefix(raw));
+                    i += 1;
+                } else {
+                    tokens.push(Token::Ident(raw));
+                }
             }
             _ => return Err(FormulaEvalOutcome::Unsupported("unsupported_syntax".into())),
         }
@@ -192,19 +256,29 @@ fn tokenize(expr: &str) -> Result<Vec<Token>, FormulaEvalOutcome> {
     Ok(tokens)
 }
 
-#[derive(Debug, Clone)]
-enum Expr {
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expr {
     Val(XlsxCellValue),
-    CellRef(u32, u32),
-    RangeRef((u32, u32), (u32, u32)),
+    CellRef {
+        sheet: Option<String>,
+        row: u32,
+        col: u32,
+        abs_row: bool,
+        abs_col: bool,
+    },
+    RangeRef {
+        sheet: Option<String>,
+        start: (u32, u32),
+        end: (u32, u32),
+    },
     UnaryNeg(Box<Expr>),
     Percent(Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
     FuncCall(String, Vec<Expr>),
 }
 
-#[derive(Debug, Clone, Copy)]
-enum BinOp {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BinOp {
     Add,
     Sub,
     Mul,
@@ -217,6 +291,44 @@ enum BinOp {
     Le,
     Gt,
     Ge,
+}
+
+/// 解析带可选 `$` 绝对锁的单元格引用，返回 `(row, col, abs_row, abs_col)`。
+fn parse_cell_ref_with_abs(raw: &str) -> Option<(u32, u32, bool, bool)> {
+    let bytes = raw.as_bytes();
+    if bytes.is_empty() {
+        return None;
+    }
+    let mut i = 0usize;
+    let abs_col = if bytes.get(i) == Some(&b'$') {
+        i += 1;
+        true
+    } else {
+        false
+    };
+    let col_start = i;
+    while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+        i += 1;
+    }
+    if i == col_start {
+        return None;
+    }
+    let abs_row = if bytes.get(i) == Some(&b'$') {
+        i += 1;
+        true
+    } else {
+        false
+    };
+    let row_start = i;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == row_start || i != bytes.len() {
+        return None;
+    }
+    let cleaned = raw.replace('$', "");
+    let (r, c) = parse_a1(&cleaned)?;
+    Some((r, c, abs_row, abs_col))
 }
 
 struct Parser<'a> {
@@ -337,16 +449,60 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn parse_ref_after_sheet(&mut self, sheet: Option<String>, raw: &str) -> Result<Expr, FormulaEvalOutcome> {
+        let Some((r1, c1, abs_row, abs_col)) = parse_cell_ref_with_abs(raw) else {
+            return if sheet.is_some() {
+                Err(FormulaEvalOutcome::Error("#REF!".into()))
+            } else {
+                Err(FormulaEvalOutcome::Unsupported(format!("ident:{raw}")))
+            };
+        };
+        if matches!(self.peek(), Some(Token::Colon)) {
+            self.next();
+            // 兼容可选重复表名前缀（如 Sheet2!A1:Sheet2!B5）
+            if matches!(self.peek(), Some(Token::SheetPrefix(_))) {
+                self.next();
+            }
+            let Some(Token::Ident(raw2)) = self.next() else {
+                return Err(FormulaEvalOutcome::Error("#REF!".into()));
+            };
+            let Some((r2, c2, _, _)) = parse_cell_ref_with_abs(raw2) else {
+                return Err(FormulaEvalOutcome::Error("#REF!".into()));
+            };
+            Ok(Expr::RangeRef {
+                sheet,
+                start: (r1.min(r2), c1.min(c2)),
+                end: (r1.max(r2), c1.max(c2)),
+            })
+        } else {
+            Ok(Expr::CellRef {
+                sheet,
+                row: r1,
+                col: c1,
+                abs_row,
+                abs_col,
+            })
+        }
+    }
+
     fn parse_primary(&mut self) -> Result<Expr, FormulaEvalOutcome> {
         match self.next() {
             Some(Token::Number(n)) => Ok(Expr::Val(XlsxCellValue::Number(*n))),
             Some(Token::Text(s)) => Ok(Expr::Val(XlsxCellValue::Text(s.clone()))),
+            Some(Token::ErrorLit(e)) => Ok(Expr::Val(XlsxCellValue::Error(e.clone()))),
             Some(Token::LParen) => {
                 let inner = self.parse_comparison()?;
                 if !matches!(self.next(), Some(Token::RParen)) {
                     return Err(FormulaEvalOutcome::Error("#VALUE!".into()));
                 }
                 Ok(inner)
+            }
+            Some(Token::SheetPrefix(sheet_name)) => {
+                let sheet_name = sheet_name.clone();
+                let Some(Token::Ident(raw)) = self.next() else {
+                    return Err(FormulaEvalOutcome::Error("#REF!".into()));
+                };
+                self.parse_ref_after_sheet(Some(sheet_name), raw)
             }
             Some(Token::Ident(raw)) => {
                 let upper = raw.to_ascii_uppercase();
@@ -380,25 +536,216 @@ impl<'a> Parser<'a> {
                     return Ok(Expr::Val(XlsxCellValue::Bool(false)));
                 }
 
-                let cleaned = raw.replace('$', "");
-                let Some((r1, c1)) = parse_a1(&cleaned) else {
-                    return Err(FormulaEvalOutcome::Unsupported(format!("ident:{raw}")));
-                };
-                if matches!(self.peek(), Some(Token::Colon)) {
-                    self.next();
-                    let Some(Token::Ident(raw2)) = self.next() else {
-                        return Err(FormulaEvalOutcome::Error("#REF!".into()));
-                    };
-                    let cleaned2 = raw2.replace('$', "");
-                    let Some((r2, c2)) = parse_a1(&cleaned2) else {
-                        return Err(FormulaEvalOutcome::Error("#REF!".into()));
-                    };
-                    Ok(Expr::RangeRef((r1.min(r2), c1.min(c2)), (r1.max(r2), c1.max(c2))))
-                } else {
-                    Ok(Expr::CellRef(r1, c1))
-                }
+                self.parse_ref_after_sheet(None, raw)
             }
             _ => Err(FormulaEvalOutcome::Error("#VALUE!".into())),
+        }
+    }
+}
+
+/// 一次解析产出缓存友好的 AST + 精确点依赖与大区间观察器依赖。
+#[derive(Debug, Clone)]
+pub struct ParsedFormula {
+    pub ast: Expr,
+    pub point_deps: Vec<(Option<String>, u32, u32)>,
+    pub range_deps: Vec<(Option<String>, (u32, u32), (u32, u32))>,
+}
+
+fn collect_parsed_deps(
+    expr: &Expr,
+    point_deps: &mut Vec<(Option<String>, u32, u32)>,
+    range_deps: &mut Vec<(Option<String>, (u32, u32), (u32, u32))>,
+) {
+    match expr {
+        Expr::Val(_) => {}
+        Expr::CellRef { sheet, row, col, .. } => {
+            point_deps.push((sheet.clone(), *row, *col));
+        }
+        Expr::RangeRef { sheet, start, end } => {
+            let (ra, rb) = (start.0.min(end.0), start.0.max(end.0));
+            let (ca, cb) = (start.1.min(end.1), start.1.max(end.1));
+            let area = ((rb - ra + 1) as usize).saturating_mul((cb - ca + 1) as usize);
+            if area <= 5_000 {
+                for r in ra..=rb {
+                    for c in ca..=cb {
+                        point_deps.push((sheet.clone(), r, c));
+                    }
+                }
+            } else {
+                // > 5,000 格大区间不逐格展开，转入 RangeDepWatcher
+                range_deps.push((sheet.clone(), (ra, ca), (rb, cb)));
+            }
+        }
+        Expr::UnaryNeg(inner) | Expr::Percent(inner) => {
+            collect_parsed_deps(inner, point_deps, range_deps);
+        }
+        Expr::Binary(_, l, r) => {
+            collect_parsed_deps(l, point_deps, range_deps);
+            collect_parsed_deps(r, point_deps, range_deps);
+        }
+        Expr::FuncCall(_, args) => {
+            for a in args {
+                collect_parsed_deps(a, point_deps, range_deps);
+            }
+        }
+    }
+}
+
+/// 一次解析公式为缓存友好的 `ParsedFormula`（AST + 点依赖 + 大区间观察器依赖）。
+pub fn parse_formula_ast(formula: &str) -> Result<ParsedFormula, FormulaEvalOutcome> {
+    let tokens = tokenize(formula)?;
+    let mut parser = Parser {
+        tokens: &tokens,
+        pos: 0,
+    };
+    let ast = parser.parse_comparison()?;
+    if parser.pos != tokens.len() {
+        return Err(FormulaEvalOutcome::Error("#VALUE!".into()));
+    }
+    let mut point_deps = Vec::new();
+    let mut range_deps = Vec::new();
+    collect_parsed_deps(&ast, &mut point_deps, &mut range_deps);
+    point_deps.sort();
+    point_deps.dedup();
+    range_deps.sort();
+    range_deps.dedup();
+    Ok(ParsedFormula {
+        ast,
+        point_deps,
+        range_deps,
+    })
+}
+
+/// 跨工作表单元格查找抽象（WP-1.2：支持单表模式与全工作簿跨表一等求值、大小写不敏感表名解析与 `date1904` 纪元）。
+pub trait WorkbookCellLookup {
+    fn current_sheet(&self) -> &str;
+    fn date1904(&self) -> bool;
+    /// 是否持有完整工作簿多表上下文（单表模式为 `false`，遇跨表引用诚实返回 `Unsupported("cross_sheet_ref")`）。
+    fn has_workbook_context(&self) -> bool;
+    fn resolve_sheet_name<'a>(&'a self, name: &str) -> Option<&'a str>;
+    fn get_cell(&self, sheet: &str, row: u32, col: u32) -> Option<&XlsxCell>;
+}
+
+struct SingleSheetLookup<'a> {
+    sheet_name: &'a str,
+    cells: &'a HashMap<(u32, u32), XlsxCell>,
+    date1904: bool,
+}
+
+impl<'a> WorkbookCellLookup for SingleSheetLookup<'a> {
+    fn current_sheet(&self) -> &str {
+        self.sheet_name
+    }
+    fn date1904(&self) -> bool {
+        self.date1904
+    }
+    fn has_workbook_context(&self) -> bool {
+        false
+    }
+    fn resolve_sheet_name<'b>(&'b self, name: &str) -> Option<&'b str> {
+        if name.eq_ignore_ascii_case(self.sheet_name) {
+            Some(self.sheet_name)
+        } else {
+            None
+        }
+    }
+    fn get_cell(&self, sheet: &str, row: u32, col: u32) -> Option<&XlsxCell> {
+        if sheet == self.sheet_name {
+            self.cells.get(&(row, col))
+        } else {
+            None
+        }
+    }
+}
+
+struct MultiSheetLookup<'a> {
+    current: String,
+    sheets: HashMap<String, &'a HashMap<(u32, u32), XlsxCell>>,
+    lower_to_canonical: HashMap<String, String>,
+    date1904: bool,
+}
+
+impl<'a> MultiSheetLookup<'a> {
+    fn new(
+        current: &str,
+        sheets_iter: impl IntoIterator<Item = (String, &'a HashMap<(u32, u32), XlsxCell>)>,
+        date1904: bool,
+    ) -> Self {
+        let mut sheets = HashMap::new();
+        let mut lower_to_canonical = HashMap::new();
+        for (name, map) in sheets_iter {
+            lower_to_canonical.insert(name.to_lowercase(), name.clone());
+            sheets.insert(name, map);
+        }
+        Self {
+            current: current.to_string(),
+            sheets,
+            lower_to_canonical,
+            date1904,
+        }
+    }
+}
+
+impl<'a> WorkbookCellLookup for MultiSheetLookup<'a> {
+    fn current_sheet(&self) -> &str {
+        &self.current
+    }
+    fn date1904(&self) -> bool {
+        self.date1904
+    }
+    fn has_workbook_context(&self) -> bool {
+        true
+    }
+    fn resolve_sheet_name<'b>(&'b self, name: &str) -> Option<&'b str> {
+        self.lower_to_canonical
+            .get(&name.to_lowercase())
+            .map(String::as_str)
+    }
+    fn get_cell(&self, sheet: &str, row: u32, col: u32) -> Option<&XlsxCell> {
+        self.sheets.get(sheet).and_then(|m| m.get(&(row, col)))
+    }
+}
+
+/// 递归求值上下文状态：承载跨表结果备忘录、AST 缓存、当前活动表名与当前求值格坐标（供 `ROW()`/`COLUMN()`）。
+struct EvalMemo<'a> {
+    outcomes: HashMap<(String, u32, u32), FormulaEvalOutcome>,
+    ast_cache: &'a mut HashMap<(String, u32, u32), Arc<ParsedFormula>>,
+    active_sheet: String,
+    active_coord: Option<(u32, u32)>,
+}
+
+impl<'a> EvalMemo<'a> {
+    fn new(
+        active_sheet: String,
+        ast_cache: &'a mut HashMap<(String, u32, u32), Arc<ParsedFormula>>,
+    ) -> Self {
+        Self {
+            outcomes: HashMap::new(),
+            ast_cache,
+            active_sheet,
+            active_coord: None,
+        }
+    }
+}
+
+fn resolve_target_sheet(
+    sheet_opt: &Option<String>,
+    lookup: &dyn WorkbookCellLookup,
+    memo: &EvalMemo<'_>,
+) -> Result<String, FormulaEvalOutcome> {
+    match sheet_opt {
+        None => Ok(memo.active_sheet.clone()),
+        Some(name) => {
+            if !lookup.has_workbook_context() {
+                if let Some(canon) = lookup.resolve_sheet_name(name) {
+                    return Ok(canon.to_string());
+                }
+                return Err(FormulaEvalOutcome::Unsupported("cross_sheet_ref".into()));
+            }
+            lookup
+                .resolve_sheet_name(name)
+                .map(str::to_string)
+                .ok_or_else(|| FormulaEvalOutcome::Error("#REF!".into()))
         }
     }
 }
@@ -527,12 +874,17 @@ fn matches_criteria(val: &XlsxCellValue, criteria: &XlsxCellValue) -> bool {
 
 fn collect_range_vals(
     expr: &Expr,
-    cells: &HashMap<(u32, u32), XlsxCell>,
-    memo: &mut HashMap<(u32, u32), FormulaEvalOutcome>,
-    visiting: &mut HashSet<(u32, u32)>,
+    cells: &dyn WorkbookCellLookup,
+    memo: &mut EvalMemo<'_>,
+    visiting: &mut HashSet<(String, u32, u32)>,
 ) -> Result<Vec<XlsxCellValue>, FormulaEvalOutcome> {
     match expr {
-        Expr::RangeRef((r0, c0), (r1, c1)) => {
+        Expr::RangeRef {
+            sheet,
+            start: (r0, c0),
+            end: (r1, c1),
+        } => {
+            let target_sheet = resolve_target_sheet(sheet, cells, memo)?;
             let area = ((r1 - r0 + 1) as usize).saturating_mul((c1 - c0 + 1) as usize);
             if area > 50_000 {
                 return Err(FormulaEvalOutcome::Unsupported("range_too_large".into()));
@@ -540,7 +892,7 @@ fn collect_range_vals(
             let mut out = Vec::with_capacity(area);
             for r in *r0..=*r1 {
                 for c in *c0..=*c1 {
-                    out.push(eval_cell_val((r, c), cells, memo, visiting)?);
+                    out.push(eval_cell_val(&target_sheet, (r, c), cells, memo, visiting)?);
                 }
             }
             Ok(out)
@@ -551,12 +903,17 @@ fn collect_range_vals(
 
 fn collect_range_grid(
     expr: &Expr,
-    cells: &HashMap<(u32, u32), XlsxCell>,
-    memo: &mut HashMap<(u32, u32), FormulaEvalOutcome>,
-    visiting: &mut HashSet<(u32, u32)>,
+    cells: &dyn WorkbookCellLookup,
+    memo: &mut EvalMemo<'_>,
+    visiting: &mut HashSet<(String, u32, u32)>,
 ) -> Result<(usize, usize, Vec<XlsxCellValue>), FormulaEvalOutcome> {
     match expr {
-        Expr::RangeRef((r0, c0), (r1, c1)) => {
+        Expr::RangeRef {
+            sheet,
+            start: (r0, c0),
+            end: (r1, c1),
+        } => {
+            let target_sheet = resolve_target_sheet(sheet, cells, memo)?;
             let rows = (r1 - r0 + 1) as usize;
             let cols = (c1 - c0 + 1) as usize;
             if rows.saturating_mul(cols) > 50_000 {
@@ -565,13 +922,63 @@ fn collect_range_grid(
             let mut out = Vec::with_capacity(rows * cols);
             for r in *r0..=*r1 {
                 for c in *c0..=*c1 {
-                    out.push(eval_cell_val((r, c), cells, memo, visiting)?);
+                    out.push(eval_cell_val(&target_sheet, (r, c), cells, memo, visiting)?);
                 }
             }
             Ok((rows, cols, out))
         }
         other => Ok((1, 1, vec![eval_expr(other, cells, memo, visiting)?])),
     }
+}
+
+const EXCEL_1904_EPOCH_OFFSET: f64 = 1462.0;
+
+fn days_in_month(year: i32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 30,
+    }
+}
+
+fn ymd_to_excel_serial_for_epoch(
+    year: i32,
+    month: i32,
+    day: i32,
+    date1904: bool,
+) -> Result<f64, FormulaEvalOutcome> {
+    let serial_1900 = ymd_to_excel_serial(year, month, day)?;
+    if date1904 {
+        let s = serial_1900 - EXCEL_1904_EPOCH_OFFSET;
+        if s < 0.0 {
+            return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+        }
+        Ok(s)
+    } else {
+        Ok(serial_1900)
+    }
+}
+
+fn excel_serial_to_ymd_for_epoch(
+    serial: f64,
+    date1904: bool,
+) -> Result<(i32, u32, u32), FormulaEvalOutcome> {
+    if !serial.is_finite() || serial < 0.0 {
+        return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+    }
+    let adjusted = if date1904 {
+        serial + EXCEL_1904_EPOCH_OFFSET
+    } else {
+        serial
+    };
+    excel_serial_to_ymd(adjusted)
 }
 
 fn ymd_to_excel_serial(year: i32, month: i32, day: i32) -> Result<f64, FormulaEvalOutcome> {
@@ -627,15 +1034,15 @@ fn excel_serial_to_ymd(serial: f64) -> Result<(i32, u32, u32), FormulaEvalOutcom
 fn eval_function(
     name: &str,
     args: &[Expr],
-    cells: &HashMap<(u32, u32), XlsxCell>,
-    memo: &mut HashMap<(u32, u32), FormulaEvalOutcome>,
-    visiting: &mut HashSet<(u32, u32)>,
+    cells: &dyn WorkbookCellLookup,
+    memo: &mut EvalMemo<'_>,
+    visiting: &mut HashSet<(String, u32, u32)>,
 ) -> Result<XlsxCellValue, FormulaEvalOutcome> {
     let mut collect_nums = |exprs: &[Expr]| -> Result<Vec<f64>, FormulaEvalOutcome> {
         let mut nums = Vec::new();
         for arg in exprs {
             match arg {
-                Expr::RangeRef(_, _) => {
+                Expr::RangeRef { .. } => {
                     for v in collect_range_vals(arg, cells, memo, visiting)? {
                         match v {
                             XlsxCellValue::Number(n) => nums.push(n),
@@ -1158,23 +1565,98 @@ fn eval_function(
         "FIND" | "SEARCH" if args.len() == 2 || args.len() == 3 => {
             let needle = to_text(&eval_expr(&args[0], cells, memo, visiting)?)?;
             let hay = to_text(&eval_expr(&args[1], cells, memo, visiting)?)?;
-            let start = if args.len() == 3 {
-                (to_number(&eval_expr(&args[2], cells, memo, visiting)?)? as usize).saturating_sub(1)
+            let start_num = if args.len() == 3 {
+                let raw = to_number(&eval_expr(&args[2], cells, memo, visiting)?)?.floor() as i64;
+                if raw < 1 {
+                    return Err(FormulaEvalOutcome::Error("#VALUE!".into()));
+                }
+                (raw - 1) as usize
             } else {
                 0
             };
-            let hay_sub: String = hay.chars().skip(start).collect();
-            let pos = if name == "SEARCH" {
-                hay_sub.to_lowercase().find(&needle.to_lowercase())
-            } else {
-                hay_sub.find(&needle)
-            };
-            match pos {
-                Some(byte_idx) => {
-                    let char_idx = hay_sub[..byte_idx].chars().count();
-                    Ok(XlsxCellValue::Number((start + char_idx + 1) as f64))
+            let hay_chars: Vec<char> = hay.chars().collect();
+            if start_num > hay_chars.len() {
+                return Err(FormulaEvalOutcome::Error("#VALUE!".into()));
+            }
+            let slice = &hay_chars[start_num..];
+            if name == "FIND" {
+                let needle_chars: Vec<char> = needle.chars().collect();
+                if needle_chars.is_empty() {
+                    return Ok(XlsxCellValue::Number((start_num + 1) as f64));
                 }
-                None => Err(FormulaEvalOutcome::Error("#VALUE!".into())),
+                if needle_chars.len() > slice.len() {
+                    return Err(FormulaEvalOutcome::Error("#VALUE!".into()));
+                }
+                for pos in 0..=slice.len() - needle_chars.len() {
+                    if slice[pos..pos + needle_chars.len()] == needle_chars[..] {
+                        return Ok(XlsxCellValue::Number((start_num + pos + 1) as f64));
+                    }
+                }
+                Err(FormulaEvalOutcome::Error("#VALUE!".into()))
+            } else {
+                // SEARCH：严格按字符切片逐字符大小写折迭匹配（彻底消除变长 Unicode 字节切分 panic），支持 * / ? / ~ 转义
+                #[derive(Clone)]
+                enum PatAtom {
+                    AnySeq,
+                    AnyOne,
+                    Literal(String),
+                }
+                let mut atoms: Vec<PatAtom> = Vec::new();
+                let mut nchars = needle.chars().peekable();
+                while let Some(c) = nchars.next() {
+                    match c {
+                        '~' => {
+                            if let Some(next_c) = nchars.next() {
+                                atoms.push(PatAtom::Literal(next_c.to_lowercase().to_string()));
+                            } else {
+                                atoms.push(PatAtom::Literal("~".to_string()));
+                            }
+                        }
+                        '*' => {
+                            if !matches!(atoms.last(), Some(PatAtom::AnySeq)) {
+                                atoms.push(PatAtom::AnySeq);
+                            }
+                        }
+                        '?' => atoms.push(PatAtom::AnyOne),
+                        other => atoms.push(PatAtom::Literal(other.to_lowercase().to_string())),
+                    }
+                }
+                if atoms.is_empty() {
+                    return Ok(XlsxCellValue::Number((start_num + 1) as f64));
+                }
+                let slice_lower: Vec<String> =
+                    slice.iter().map(|c| c.to_lowercase().to_string()).collect();
+
+                fn match_at(hay: &[String], pat: &[PatAtom], hi: usize, pi: usize) -> bool {
+                    if pi == pat.len() {
+                        return true;
+                    }
+                    match &pat[pi] {
+                        PatAtom::AnySeq => {
+                            for skip in hi..=hay.len() {
+                                if match_at(hay, pat, skip, pi + 1) {
+                                    return true;
+                                }
+                            }
+                            false
+                        }
+                        PatAtom::AnyOne => {
+                            hi < hay.len() && match_at(hay, pat, hi + 1, pi + 1)
+                        }
+                        PatAtom::Literal(lit) => {
+                            hi < hay.len()
+                                && hay[hi] == *lit
+                                && match_at(hay, pat, hi + 1, pi + 1)
+                        }
+                    }
+                }
+
+                for pos in 0..=slice_lower.len() {
+                    if match_at(&slice_lower, &atoms, pos, 0) {
+                        return Ok(XlsxCellValue::Number((start_num + pos + 1) as f64));
+                    }
+                }
+                Err(FormulaEvalOutcome::Error("#VALUE!".into()))
             }
         }
         "VALUE" if args.len() == 1 => {
@@ -1183,47 +1665,92 @@ fn eval_function(
         }
         "REPT" if args.len() == 2 => {
             let s = to_text(&eval_expr(&args[0], cells, memo, visiting)?)?;
-            let n = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.clamp(0.0, 1000.0) as usize;
-            Ok(XlsxCellValue::Text(s.repeat(n)))
+            let times = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.floor() as i64;
+            if !(0..=10_000).contains(&times) {
+                return Err(FormulaEvalOutcome::Error("#VALUE!".into()));
+            }
+            Ok(XlsxCellValue::Text(s.repeat(times as usize)))
         }
 
-        // ---- 日期函数 ----
+        // ---- 日期函数（全系支持 date1904 纪元）----
         "DATE" if args.len() == 3 => {
             let y = to_number(&eval_expr(&args[0], cells, memo, visiting)?)? as i32;
             let m = to_number(&eval_expr(&args[1], cells, memo, visiting)?)? as i32;
             let d = to_number(&eval_expr(&args[2], cells, memo, visiting)?)? as i32;
-            Ok(XlsxCellValue::Number(ymd_to_excel_serial(y, m, d)?))
+            Ok(XlsxCellValue::Number(ymd_to_excel_serial_for_epoch(
+                y,
+                m,
+                d,
+                cells.date1904(),
+            )?))
         }
         "YEAR" if args.len() == 1 => {
-            let (y, _, _) = excel_serial_to_ymd(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?)?;
+            let (y, _, _) = excel_serial_to_ymd_for_epoch(
+                to_number(&eval_expr(&args[0], cells, memo, visiting)?)?,
+                cells.date1904(),
+            )?;
             Ok(XlsxCellValue::Number(y as f64))
         }
         "MONTH" if args.len() == 1 => {
-            let (_, m, _) = excel_serial_to_ymd(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?)?;
+            let (_, m, _) = excel_serial_to_ymd_for_epoch(
+                to_number(&eval_expr(&args[0], cells, memo, visiting)?)?,
+                cells.date1904(),
+            )?;
             Ok(XlsxCellValue::Number(m as f64))
         }
         "DAY" if args.len() == 1 => {
-            let (_, _, d) = excel_serial_to_ymd(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?)?;
+            let (_, _, d) = excel_serial_to_ymd_for_epoch(
+                to_number(&eval_expr(&args[0], cells, memo, visiting)?)?,
+                cells.date1904(),
+            )?;
             Ok(XlsxCellValue::Number(d as f64))
         }
         "EDATE" if args.len() == 2 => {
-            let (y, m, d) = excel_serial_to_ymd(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?)?;
-            let delta = to_number(&eval_expr(&args[1], cells, memo, visiting)?)? as i32;
-            Ok(XlsxCellValue::Number(ymd_to_excel_serial(y, m as i32 + delta, d as i32)?))
+            let (y, m, d) = excel_serial_to_ymd_for_epoch(
+                to_number(&eval_expr(&args[0], cells, memo, visiting)?)?,
+                cells.date1904(),
+            )?;
+            let delta = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.trunc() as i32;
+            // WP-1.2 修复：目标月月末钳制（如 2026-01-31 + 1 月 == 2026-02-28，2024-01-31 + 1 月 == 2024-02-29）
+            let total_months = y * 12 + (m as i32 - 1) + delta;
+            let target_y = total_months.div_euclid(12);
+            let target_m = (total_months.rem_euclid(12) + 1) as u32;
+            let clamped_d = d.min(days_in_month(target_y, target_m));
+            Ok(XlsxCellValue::Number(ymd_to_excel_serial_for_epoch(
+                target_y,
+                target_m as i32,
+                clamped_d as i32,
+                cells.date1904(),
+            )?))
         }
         "EOMONTH" if args.len() == 2 => {
-            let (y, m, _) = excel_serial_to_ymd(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?)?;
-            let delta = to_number(&eval_expr(&args[1], cells, memo, visiting)?)? as i32;
-            // 下个月第 0 天即目标月最后一天
-            Ok(XlsxCellValue::Number(ymd_to_excel_serial(y, m as i32 + delta + 1, 0)?))
+            let (y, m, _) = excel_serial_to_ymd_for_epoch(
+                to_number(&eval_expr(&args[0], cells, memo, visiting)?)?,
+                cells.date1904(),
+            )?;
+            let delta = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.trunc() as i32;
+            let total_months = y * 12 + (m as i32 - 1) + delta;
+            let target_y = total_months.div_euclid(12);
+            let target_m = (total_months.rem_euclid(12) + 1) as u32;
+            let last_d = days_in_month(target_y, target_m);
+            Ok(XlsxCellValue::Number(ymd_to_excel_serial_for_epoch(
+                target_y,
+                target_m as i32,
+                last_d as i32,
+                cells.date1904(),
+            )?))
         }
         "TODAY" if args.is_empty() => {
             let secs = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
-            // 1970-01-01 在 Excel 1900 序列号中为 25569
-            let days = (secs / 86_400) as f64 + 25569.0;
+            let epoch_1970 = if cells.date1904() {
+                25569.0 - EXCEL_1904_EPOCH_OFFSET
+            } else {
+                25569.0
+            };
+            let days = (secs / 86_400) as f64 + epoch_1970;
             Ok(XlsxCellValue::Number(days))
         }
         "NOW" if args.is_empty() => {
@@ -1231,7 +1758,12 @@ fn eval_function(
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs_f64())
                 .unwrap_or(0.0);
-            Ok(XlsxCellValue::Number(secs / 86_400.0 + 25569.0))
+            let epoch_1970 = if cells.date1904() {
+                25569.0 - EXCEL_1904_EPOCH_OFFSET
+            } else {
+                25569.0
+            };
+            Ok(XlsxCellValue::Number(secs / 86_400.0 + epoch_1970))
         }
         "DATEDIF" if args.len() == 3 => {
             let s1 = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.floor();
@@ -1239,9 +1771,11 @@ fn eval_function(
             if s2 < s1 {
                 return Err(FormulaEvalOutcome::Error("#NUM!".into()));
             }
-            let unit = to_text(&eval_expr(&args[2], cells, memo, visiting)?)?.trim().to_ascii_uppercase();
-            let (y1, m1, d1) = excel_serial_to_ymd(s1)?;
-            let (y2, m2, d2) = excel_serial_to_ymd(s2)?;
+            let unit = to_text(&eval_expr(&args[2], cells, memo, visiting)?)?
+                .trim()
+                .to_ascii_uppercase();
+            let (y1, m1, d1) = excel_serial_to_ymd_for_epoch(s1, cells.date1904())?;
+            let (y2, m2, d2) = excel_serial_to_ymd_for_epoch(s2, cells.date1904())?;
             let val = match unit.as_str() {
                 "D" => (s2 - s1) as i64,
                 "Y" => {
@@ -1258,26 +1792,44 @@ fn eval_function(
                     }
                     months.max(0)
                 }
+                "YM" => {
+                    let mut months = (m2 as i64 - m1 as i64).rem_euclid(12);
+                    if d2 < d1 {
+                        months = (months - 1).rem_euclid(12);
+                    }
+                    months
+                }
                 _ => return Err(FormulaEvalOutcome::Error("#NUM!".into())),
             };
             Ok(XlsxCellValue::Number(val as f64))
         }
-        "NETWORKDAYS" if args.len() == 2 => {
+        "NETWORKDAYS" if args.len() == 2 || args.len() == 3 => {
             let s1 = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.floor() as i64;
             let s2 = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.floor() as i64;
+            let mut holidays: HashSet<i64> = HashSet::new();
+            if args.len() == 3 {
+                for v in collect_range_vals(&args[2], cells, memo, visiting)? {
+                    if let XlsxCellValue::Number(n) = v {
+                        holidays.insert(n.floor() as i64);
+                    }
+                }
+            }
+            let epoch_adj = if cells.date1904() {
+                EXCEL_1904_EPOCH_OFFSET as i64
+            } else {
+                0
+            };
             let (lo, hi, sign) = if s1 <= s2 { (s1, s2, 1i64) } else { (s2, s1, -1i64) };
             let mut workdays = 0i64;
-            // Excel 1900 序列号：1900-01-01 (1) 为周日(0)后推；25569 (1970-01-01) 为周四(4)
-            // (serial + 6) % 7: 0=Sat, 1=Sun, 2=Mon..6=Fri
             for day in lo..=hi {
-                let wd = (day - 25569 + 4).rem_euclid(7); // 0=Sun, 1=Mon..5=Fri, 6=Sat
-                if wd >= 1 && wd <= 5 {
+                let wd = (day + epoch_adj - 25569 + 4).rem_euclid(7); // 0=Sun, 1=Mon..5=Fri, 6=Sat
+                if (1..=5).contains(&wd) && !holidays.contains(&day) {
                     workdays += 1;
                 }
             }
             Ok(XlsxCellValue::Number((workdays * sign) as f64))
         }
-        "RANK" if args.len() == 2 || args.len() == 3 => {
+        "RANK" | "RANK.EQ" if args.len() == 2 || args.len() == 3 => {
             let target = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
             let ascending = if args.len() == 3 {
                 to_number(&eval_expr(&args[2], cells, memo, visiting)?)? != 0.0
@@ -1382,34 +1934,87 @@ fn eval_function(
                     cfs.push(n);
                 }
             }
-            if cfs.len() < 2 {
+            if cfs.len() < 2
+                || !cfs.iter().any(|&v| v > 0.0)
+                || !cfs.iter().any(|&v| v < 0.0)
+            {
                 return Err(FormulaEvalOutcome::Error("#NUM!".into()));
             }
+            let npv_at = |rate: f64| -> (f64, f64) {
+                let mut f = 0.0;
+                let mut df = 0.0;
+                for (t, &cf) in cfs.iter().enumerate() {
+                    let denom = (1.0 + rate).powi(t as i32);
+                    f += cf / denom;
+                    if t > 0 {
+                        df -= (t as f64) * cf / (1.0 + rate).powi((t + 1) as i32);
+                    }
+                }
+                (f, df)
+            };
             let mut r = if args.len() == 2 {
                 to_number(&eval_expr(&args[1], cells, memo, visiting)?)?
             } else {
                 0.1
             };
-            for _ in 0..100 {
-                let mut f = 0.0;
-                let mut df = 0.0;
-                for (t, &cf) in cfs.iter().enumerate() {
-                    let denom = (1.0 + r).powi(t as i32);
-                    f += cf / denom;
-                    if t > 0 {
-                        df -= (t as f64) * cf / ((1.0 + r).powi((t + 1) as i32));
+            let mut converged = false;
+            if r.is_finite() && r > -1.0 {
+                for _ in 0..100 {
+                    let (f, df) = npv_at(r);
+                    if f.is_finite() && f.abs() < 1e-9 {
+                        converged = true;
+                        break;
+                    }
+                    if !df.is_finite() || df.abs() < 1e-12 {
+                        break;
+                    }
+                    let next_r = r - f / df;
+                    if !next_r.is_finite() || next_r <= -1.0 {
+                        break;
+                    }
+                    r = next_r;
+                }
+            }
+            if !converged {
+                // 二分回退：仅在找到明确变号区间并收敛时返回，绝不返回未收敛伪值
+                let probes = [-0.99, -0.8, -0.5, -0.2, 0.0, 0.1, 0.5, 1.0, 2.0, 5.0, 10.0];
+                'bracket: for win in probes.windows(2) {
+                    let (mut lo, mut hi) = (win[0], win[1]);
+                    let mut flo = npv_at(lo).0;
+                    let fhi = npv_at(hi).0;
+                    if !flo.is_finite() || !fhi.is_finite() {
+                        continue;
+                    }
+                    if flo.abs() < 1e-9 {
+                        r = lo;
+                        converged = true;
+                        break 'bracket;
+                    }
+                    if flo.signum() == fhi.signum() {
+                        continue;
+                    }
+                    for _ in 0..120 {
+                        let mid = 0.5 * (lo + hi);
+                        let fmid = npv_at(mid).0;
+                        if !fmid.is_finite() {
+                            break;
+                        }
+                        if fmid.abs() < 1e-9 || (hi - lo) < 1e-12 {
+                            r = mid;
+                            converged = true;
+                            break 'bracket;
+                        }
+                        if flo.signum() == fmid.signum() {
+                            lo = mid;
+                            flo = fmid;
+                        } else {
+                            hi = mid;
+                        }
                     }
                 }
-                if f.abs() < 1e-9 {
-                    break;
-                }
-                if df.abs() < 1e-12 {
-                    return Err(FormulaEvalOutcome::Error("#NUM!".into()));
-                }
-                r -= f / df;
-                if !r.is_finite() || r <= -1.0 {
-                    return Err(FormulaEvalOutcome::Error("#NUM!".into()));
-                }
+            }
+            if !converged || !r.is_finite() {
+                return Err(FormulaEvalOutcome::Error("#NUM!".into()));
             }
             Ok(XlsxCellValue::Number(r))
         }
@@ -1423,12 +2028,25 @@ fn eval_function(
                 if pmt == 0.0 { return Err(FormulaEvalOutcome::Error("#DIV/0!".into())); }
                 -(pv + fv) / pmt
             } else {
+                if 1.0 + rate <= 0.0 {
+                    return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+                }
                 let adj = pmt * (1.0 + rate * if ptype != 0.0 { 1.0 } else { 0.0 });
                 let num = adj - fv * rate;
                 let den = pv * rate + adj;
-                if num <= 0.0 || den <= 0.0 { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
-                (num / den).ln() / (1.0 + rate).ln()
+                if den == 0.0 {
+                    return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+                }
+                // WP-1.2 修复：允许分子分母同正或同负（只要 ratio = num/den > 0 即合法）
+                let ratio = num / den;
+                if !ratio.is_finite() || ratio <= 0.0 {
+                    return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+                }
+                ratio.ln() / (1.0 + rate).ln()
             };
+            if !nper.is_finite() {
+                return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+            }
             Ok(XlsxCellValue::Number(nper))
         }
         "SLN" if args.len() == 3 => {
@@ -1452,7 +2070,7 @@ fn eval_function(
         }
 
         // ========== 高级统计与回归函数 ==========
-        "VAR" | "VAR.S" | "STDEV.S" if !args.is_empty() => {
+        "VAR" | "VAR.S" | "STDEV" | "STDEV.S" if !args.is_empty() => {
             let mut nums = Vec::new();
             for a in args {
                 for v in collect_range_vals(a, cells, memo, visiting)? {
@@ -1462,7 +2080,7 @@ fn eval_function(
             if nums.len() < 2 { return Err(FormulaEvalOutcome::Error("#DIV/0!".into())); }
             let mean = nums.iter().sum::<f64>() / nums.len() as f64;
             let var = nums.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (nums.len() - 1) as f64;
-            Ok(XlsxCellValue::Number(if name == "STDEV.S" { var.sqrt() } else { var }))
+            Ok(XlsxCellValue::Number(if name.starts_with("STDEV") { var.sqrt() } else { var }))
         }
         "VARP" | "VAR.P" | "STDEVP" | "STDEV.P" if !args.is_empty() => {
             let mut nums = Vec::new();
@@ -1505,24 +2123,28 @@ fn eval_function(
             Ok(XlsxCellValue::Number(nums[lo] + (idx - lo as f64) * (nums[hi] - nums[lo])))
         }
         "CORREL" | "SLOPE" | "INTERCEPT" if args.len() == 2 => {
-            let ys: Vec<f64> = collect_range_vals(&args[0], cells, memo, visiting)?
-                .into_iter()
-                .filter_map(|v| match v { XlsxCellValue::Number(n) => Some(n), _ => None })
-                .collect();
-            let xs: Vec<f64> = collect_range_vals(&args[1], cells, memo, visiting)?
-                .into_iter()
-                .filter_map(|v| match v { XlsxCellValue::Number(n) => Some(n), _ => None })
-                .collect();
-            let n = xs.len().min(ys.len());
+            let raw_y = collect_range_vals(&args[0], cells, memo, visiting)?;
+            let raw_x = collect_range_vals(&args[1], cells, memo, visiting)?;
+            if raw_y.len() != raw_x.len() {
+                return Err(FormulaEvalOutcome::Error("#N/A".into()));
+            }
+            // WP-1.2 修复：成对对齐过滤，任一侧为空/非数值时同步跳过该对样本，严禁索引错位
+            let mut pairs: Vec<(f64, f64)> = Vec::new();
+            for (yv, xv) in raw_y.into_iter().zip(raw_x.into_iter()) {
+                if let (XlsxCellValue::Number(y), XlsxCellValue::Number(x)) = (yv, xv) {
+                    pairs.push((x, y));
+                }
+            }
+            let n = pairs.len();
             if n < 2 { return Err(FormulaEvalOutcome::Error("#DIV/0!".into())); }
-            let mx = xs[..n].iter().sum::<f64>() / n as f64;
-            let my = ys[..n].iter().sum::<f64>() / n as f64;
+            let mx = pairs.iter().map(|(x, _)| *x).sum::<f64>() / n as f64;
+            let my = pairs.iter().map(|(_, y)| *y).sum::<f64>() / n as f64;
             let mut sxy = 0.0;
             let mut sxx = 0.0;
             let mut syy = 0.0;
-            for i in 0..n {
-                let dx = xs[i] - mx;
-                let dy = ys[i] - my;
+            for (x, y) in pairs {
+                let dx = x - mx;
+                let dy = y - my;
                 sxy += dx * dy;
                 sxx += dx * dx;
                 syy += dy * dy;
@@ -1539,22 +2161,25 @@ fn eval_function(
         }
         "FORECAST" | "FORECAST.LINEAR" if args.len() == 3 => {
             let x_new = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
-            let ys: Vec<f64> = collect_range_vals(&args[1], cells, memo, visiting)?
-                .into_iter()
-                .filter_map(|v| match v { XlsxCellValue::Number(n) => Some(n), _ => None })
-                .collect();
-            let xs: Vec<f64> = collect_range_vals(&args[2], cells, memo, visiting)?
-                .into_iter()
-                .filter_map(|v| match v { XlsxCellValue::Number(n) => Some(n), _ => None })
-                .collect();
-            let n = xs.len().min(ys.len());
+            let raw_y = collect_range_vals(&args[1], cells, memo, visiting)?;
+            let raw_x = collect_range_vals(&args[2], cells, memo, visiting)?;
+            if raw_y.len() != raw_x.len() {
+                return Err(FormulaEvalOutcome::Error("#N/A".into()));
+            }
+            let mut pairs: Vec<(f64, f64)> = Vec::new();
+            for (yv, xv) in raw_y.into_iter().zip(raw_x.into_iter()) {
+                if let (XlsxCellValue::Number(y), XlsxCellValue::Number(x)) = (yv, xv) {
+                    pairs.push((x, y));
+                }
+            }
+            let n = pairs.len();
             if n < 2 { return Err(FormulaEvalOutcome::Error("#N/A".into())); }
-            let mx = xs[..n].iter().sum::<f64>() / n as f64;
-            let my = ys[..n].iter().sum::<f64>() / n as f64;
+            let mx = pairs.iter().map(|(x, _)| *x).sum::<f64>() / n as f64;
+            let my = pairs.iter().map(|(_, y)| *y).sum::<f64>() / n as f64;
             let (mut sxy, mut sxx) = (0.0, 0.0);
-            for i in 0..n {
-                sxy += (xs[i] - mx) * (ys[i] - my);
-                sxx += (xs[i] - mx).powi(2);
+            for (x, y) in pairs {
+                sxy += (x - mx) * (y - my);
+                sxx += (x - mx).powi(2);
             }
             if sxx == 0.0 { return Err(FormulaEvalOutcome::Error("#DIV/0!".into())); }
             let slope = sxy / sxx;
@@ -1598,18 +2223,7 @@ fn eval_function(
             }
         }
 
-        // ========== 数学、三角与数论函数 ==========
-        "PI" if args.is_empty() => Ok(XlsxCellValue::Number(std::f64::consts::PI)),
-        "LN" if args.len() == 1 => {
-            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
-            if n <= 0.0 { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
-            Ok(XlsxCellValue::Number(n.ln()))
-        }
-        "LOG10" if args.len() == 1 => {
-            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
-            if n <= 0.0 { return Err(FormulaEvalOutcome::Error("#NUM!".into())); }
-            Ok(XlsxCellValue::Number(n.log10()))
-        }
+        // ========== 数学、三角与数论函数（已清除 PI/LN/LOG10/EXP/SIGN 重复死分支）==========
         "LOG" if args.len() == 1 || args.len() == 2 => {
             let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
             let base = if args.len() == 2 { to_number(&eval_expr(&args[1], cells, memo, visiting)?)? } else { 10.0 };
@@ -1618,16 +2232,11 @@ fn eval_function(
             }
             Ok(XlsxCellValue::Number(n.log(base)))
         }
-        "EXP" if args.len() == 1 => Ok(XlsxCellValue::Number(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.exp())),
         "SIN" if args.len() == 1 => Ok(XlsxCellValue::Number(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.sin())),
         "COS" if args.len() == 1 => Ok(XlsxCellValue::Number(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.cos())),
         "TAN" if args.len() == 1 => Ok(XlsxCellValue::Number(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.tan())),
         "DEGREES" if args.len() == 1 => Ok(XlsxCellValue::Number(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.to_degrees())),
         "RADIANS" if args.len() == 1 => Ok(XlsxCellValue::Number(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.to_radians())),
-        "SIGN" if args.len() == 1 => {
-            let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
-            Ok(XlsxCellValue::Number(if n > 0.0 { 1.0 } else if n < 0.0 { -1.0 } else { 0.0 }))
-        }
         "TRUNC" if args.len() == 1 || args.len() == 2 => {
             let n = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
             let d = if args.len() == 2 { to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.trunc() as i32 } else { 0 };
@@ -1744,12 +2353,6 @@ fn eval_function(
             }
             Ok(XlsxCellValue::Text(out))
         }
-        "REPT" if args.len() == 2 => {
-            let text = to_text(&eval_expr(&args[0], cells, memo, visiting)?)?;
-            let times = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.floor() as i64;
-            if times < 0 || times > 10_000 { return Err(FormulaEvalOutcome::Error("#VALUE!".into())); }
-            Ok(XlsxCellValue::Text(text.repeat(times as usize)))
-        }
         "EXACT" if args.len() == 2 => {
             let a = to_text(&eval_expr(&args[0], cells, memo, visiting)?)?;
             let b = to_text(&eval_expr(&args[1], cells, memo, visiting)?)?;
@@ -1783,28 +2386,9 @@ fn eval_function(
             out.extend(&chars[e0..]);
             Ok(XlsxCellValue::Text(out))
         }
-        "ISBLANK" if args.len() == 1 => {
-            let v = eval_expr(&args[0], cells, memo, visiting)?;
-            Ok(XlsxCellValue::Bool(matches!(v, XlsxCellValue::Empty)))
-        }
-        "ISNUMBER" if args.len() == 1 => {
-            let v = eval_expr(&args[0], cells, memo, visiting)?;
-            Ok(XlsxCellValue::Bool(matches!(v, XlsxCellValue::Number(_))))
-        }
-        "ISTEXT" if args.len() == 1 => {
-            let v = eval_expr(&args[0], cells, memo, visiting)?;
-            Ok(XlsxCellValue::Bool(matches!(v, XlsxCellValue::Text(_))))
-        }
         "ISLOGICAL" if args.len() == 1 => {
             let v = eval_expr(&args[0], cells, memo, visiting)?;
             Ok(XlsxCellValue::Bool(matches!(v, XlsxCellValue::Bool(_))))
-        }
-        "ISERROR" if args.len() == 1 => {
-            let is_err = match eval_expr(&args[0], cells, memo, visiting) {
-                Ok(XlsxCellValue::Error(_)) | Err(FormulaEvalOutcome::Error(_)) => true,
-                _ => false,
-            };
-            Ok(XlsxCellValue::Bool(is_err))
         }
         "ISNA" if args.len() == 1 => {
             let is_na = match eval_expr(&args[0], cells, memo, visiting) {
@@ -1881,21 +2465,426 @@ fn eval_function(
             Ok(XlsxCellValue::Text(items.join(", ")))
         }
 
+        // ========== WP-1.2 补齐商业/财务/引用 16 项刚需函数（STDEV / RANK.EQ 已在上方注册）==========
+        "SWITCH" if args.len() >= 3 => {
+            let target = eval_expr(&args[0], cells, memo, visiting)?;
+            let rest = &args[1..];
+            let pair_count = rest.len() / 2;
+            for i in 0..pair_count {
+                let candidate = eval_expr(&rest[i * 2], cells, memo, visiting)?;
+                if compare_values(&target, &candidate)
+                    .map(|ord| ord == std::cmp::Ordering::Equal)
+                    .unwrap_or(false)
+                {
+                    return eval_expr(&rest[i * 2 + 1], cells, memo, visiting);
+                }
+            }
+            if rest.len() % 2 == 1 {
+                eval_expr(&rest[rest.len() - 1], cells, memo, visiting)
+            } else {
+                Err(FormulaEvalOutcome::Error("#N/A".into()))
+            }
+        }
+        "WEEKDAY" if args.len() == 1 || args.len() == 2 => {
+            let serial = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.floor() as i64;
+            let ret_type = if args.len() == 2 {
+                to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.trunc() as i32
+            } else {
+                1
+            };
+            let epoch_adj = if cells.date1904() {
+                EXCEL_1904_EPOCH_OFFSET as i64
+            } else {
+                0
+            };
+            // 0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat
+            let sun0 = (serial + epoch_adj - 25569 + 4).rem_euclid(7) as i32;
+            let out = match ret_type {
+                1 | 17 => sun0 + 1,                             // Sun=1..Sat=7
+                2 | 11 => if sun0 == 0 { 7 } else { sun0 },     // Mon=1..Sun=7
+                3 => if sun0 == 0 { 6 } else { sun0 - 1 },      // Mon=0..Sun=6
+                12 => ((sun0 - 2).rem_euclid(7)) + 1,           // Tue=1..Mon=7
+                13 => ((sun0 - 3).rem_euclid(7)) + 1,           // Wed=1..Tue=7
+                14 => ((sun0 - 4).rem_euclid(7)) + 1,           // Thu=1..Wed=7
+                15 => ((sun0 - 5).rem_euclid(7)) + 1,           // Fri=1..Thu=7
+                16 => ((sun0 - 6).rem_euclid(7)) + 1,           // Sat=1..Fri=7
+                _ => return Err(FormulaEvalOutcome::Error("#NUM!".into())),
+            };
+            Ok(XlsxCellValue::Number(out as f64))
+        }
+        "ROW" if args.len() <= 1 => {
+            if args.is_empty() {
+                let (r, _) = memo
+                    .active_coord
+                    .ok_or_else(|| FormulaEvalOutcome::Error("#REF!".into()))?;
+                Ok(XlsxCellValue::Number((r + 1) as f64))
+            } else {
+                match &args[0] {
+                    Expr::CellRef { row, .. } => Ok(XlsxCellValue::Number((*row + 1) as f64)),
+                    Expr::RangeRef { start: (r0, _), .. } => {
+                        Ok(XlsxCellValue::Number((*r0 + 1) as f64))
+                    }
+                    _ => Err(FormulaEvalOutcome::Error("#VALUE!".into())),
+                }
+            }
+        }
+        "COLUMN" if args.len() <= 1 => {
+            if args.is_empty() {
+                let (_, c) = memo
+                    .active_coord
+                    .ok_or_else(|| FormulaEvalOutcome::Error("#REF!".into()))?;
+                Ok(XlsxCellValue::Number((c + 1) as f64))
+            } else {
+                match &args[0] {
+                    Expr::CellRef { col, .. } => Ok(XlsxCellValue::Number((*col + 1) as f64)),
+                    Expr::RangeRef { start: (_, c0), .. } => {
+                        Ok(XlsxCellValue::Number((*c0 + 1) as f64))
+                    }
+                    _ => Err(FormulaEvalOutcome::Error("#VALUE!".into())),
+                }
+            }
+        }
+        "ROWS" if args.len() == 1 => match &args[0] {
+            Expr::RangeRef {
+                start: (r0, _),
+                end: (r1, _),
+                ..
+            } => Ok(XlsxCellValue::Number((r1.abs_diff(*r0) + 1) as f64)),
+            Expr::CellRef { .. } => Ok(XlsxCellValue::Number(1.0)),
+            other => {
+                let _ = eval_expr(other, cells, memo, visiting)?;
+                Ok(XlsxCellValue::Number(1.0))
+            }
+        },
+        "COLUMNS" if args.len() == 1 => match &args[0] {
+            Expr::RangeRef {
+                start: (_, c0),
+                end: (_, c1),
+                ..
+            } => Ok(XlsxCellValue::Number((c1.abs_diff(*c0) + 1) as f64)),
+            Expr::CellRef { .. } => Ok(XlsxCellValue::Number(1.0)),
+            other => {
+                let _ = eval_expr(other, cells, memo, visiting)?;
+                Ok(XlsxCellValue::Number(1.0))
+            }
+        },
+        "HYPERLINK" if args.len() == 1 || args.len() == 2 => {
+            let link = to_text(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            if args.len() == 2 {
+                let friendly = eval_expr(&args[1], cells, memo, visiting)?;
+                if matches!(friendly, XlsxCellValue::Empty) {
+                    Ok(XlsxCellValue::Text(link))
+                } else {
+                    Ok(XlsxCellValue::Text(to_text(&friendly)?))
+                }
+            } else {
+                Ok(XlsxCellValue::Text(link))
+            }
+        }
+        "SUBTOTAL" if args.len() >= 2 => {
+            let code = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.trunc() as i32;
+            let op = if (1..=11).contains(&code) {
+                code
+            } else if (101..=111).contains(&code) {
+                code - 100
+            } else {
+                return Err(FormulaEvalOutcome::Error("#VALUE!".into()));
+            };
+            let mut all_vals = Vec::new();
+            let mut nums = Vec::new();
+            for a in &args[1..] {
+                for v in collect_range_vals(a, cells, memo, visiting)? {
+                    if let XlsxCellValue::Number(n) = v {
+                        nums.push(n);
+                    }
+                    all_vals.push(v);
+                }
+            }
+            match op {
+                1 => {
+                    if nums.is_empty() {
+                        Err(FormulaEvalOutcome::Error("#DIV/0!".into()))
+                    } else {
+                        Ok(XlsxCellValue::Number(nums.iter().sum::<f64>() / nums.len() as f64))
+                    }
+                }
+                2 => Ok(XlsxCellValue::Number(nums.len() as f64)),
+                3 => {
+                    let non_empty = all_vals
+                        .iter()
+                        .filter(|v| !matches!(v, XlsxCellValue::Empty))
+                        .count();
+                    Ok(XlsxCellValue::Number(non_empty as f64))
+                }
+                4 => Ok(XlsxCellValue::Number(if nums.is_empty() {
+                    0.0
+                } else {
+                    nums.into_iter().fold(f64::NEG_INFINITY, f64::max)
+                })),
+                5 => Ok(XlsxCellValue::Number(if nums.is_empty() {
+                    0.0
+                } else {
+                    nums.into_iter().fold(f64::INFINITY, f64::min)
+                })),
+                6 => Ok(XlsxCellValue::Number(if nums.is_empty() {
+                    0.0
+                } else {
+                    nums.into_iter().product()
+                })),
+                7 => {
+                    if nums.len() < 2 {
+                        return Err(FormulaEvalOutcome::Error("#DIV/0!".into()));
+                    }
+                    let mean = nums.iter().sum::<f64>() / nums.len() as f64;
+                    let var = nums.iter().map(|x| (x - mean).powi(2)).sum::<f64>()
+                        / (nums.len() - 1) as f64;
+                    Ok(XlsxCellValue::Number(var.sqrt()))
+                }
+                8 => {
+                    if nums.is_empty() {
+                        return Err(FormulaEvalOutcome::Error("#DIV/0!".into()));
+                    }
+                    let mean = nums.iter().sum::<f64>() / nums.len() as f64;
+                    let var =
+                        nums.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / nums.len() as f64;
+                    Ok(XlsxCellValue::Number(var.sqrt()))
+                }
+                9 => Ok(XlsxCellValue::Number(nums.iter().sum())),
+                10 => {
+                    if nums.len() < 2 {
+                        return Err(FormulaEvalOutcome::Error("#DIV/0!".into()));
+                    }
+                    let mean = nums.iter().sum::<f64>() / nums.len() as f64;
+                    let var = nums.iter().map(|x| (x - mean).powi(2)).sum::<f64>()
+                        / (nums.len() - 1) as f64;
+                    Ok(XlsxCellValue::Number(var))
+                }
+                11 => {
+                    if nums.is_empty() {
+                        return Err(FormulaEvalOutcome::Error("#DIV/0!".into()));
+                    }
+                    let mean = nums.iter().sum::<f64>() / nums.len() as f64;
+                    let var =
+                        nums.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / nums.len() as f64;
+                    Ok(XlsxCellValue::Number(var))
+                }
+                _ => Err(FormulaEvalOutcome::Error("#VALUE!".into())),
+            }
+        }
+        "AVERAGEIFS" | "MAXIFS" | "MINIFS" if args.len() >= 3 && args.len() % 2 == 1 => {
+            let target_vals = collect_range_vals(&args[0], cells, memo, visiting)?;
+            let pair_count = (args.len() - 1) / 2;
+            let mut crit_ranges = Vec::with_capacity(pair_count);
+            let mut crits = Vec::with_capacity(pair_count);
+            for i in 0..pair_count {
+                let range_vals = collect_range_vals(&args[1 + i * 2], cells, memo, visiting)?;
+                if range_vals.len() != target_vals.len() {
+                    return Err(FormulaEvalOutcome::Error("#VALUE!".into()));
+                }
+                crit_ranges.push(range_vals);
+                crits.push(eval_expr(&args[2 + i * 2], cells, memo, visiting)?);
+            }
+            let mut matched = Vec::new();
+            for idx in 0..target_vals.len() {
+                let all_ok = (0..pair_count).all(|p| matches_criteria(&crit_ranges[p][idx], &crits[p]));
+                if all_ok {
+                    if let XlsxCellValue::Number(n) = target_vals[idx] {
+                        matched.push(n);
+                    }
+                }
+            }
+            match name {
+                "AVERAGEIFS" => {
+                    if matched.is_empty() {
+                        Err(FormulaEvalOutcome::Error("#DIV/0!".into()))
+                    } else {
+                        Ok(XlsxCellValue::Number(
+                            matched.iter().sum::<f64>() / matched.len() as f64,
+                        ))
+                    }
+                }
+                "MAXIFS" => Ok(XlsxCellValue::Number(if matched.is_empty() {
+                    0.0
+                } else {
+                    matched.into_iter().fold(f64::NEG_INFINITY, f64::max)
+                })),
+                _ => Ok(XlsxCellValue::Number(if matched.is_empty() {
+                    0.0
+                } else {
+                    matched.into_iter().fold(f64::INFINITY, f64::min)
+                })),
+            }
+        }
+        "WORKDAY" if args.len() == 2 || args.len() == 3 => {
+            let mut day = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.floor() as i64;
+            let delta = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.trunc() as i64;
+            let mut holidays: HashSet<i64> = HashSet::new();
+            if args.len() == 3 {
+                for v in collect_range_vals(&args[2], cells, memo, visiting)? {
+                    if let XlsxCellValue::Number(n) = v {
+                        holidays.insert(n.floor() as i64);
+                    }
+                }
+            }
+            let epoch_adj = if cells.date1904() {
+                EXCEL_1904_EPOCH_OFFSET as i64
+            } else {
+                0
+            };
+            let step = if delta >= 0 { 1i64 } else { -1i64 };
+            let mut remaining = delta.unsigned_abs();
+            if remaining > 1_000_000 {
+                return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+            }
+            while remaining > 0 {
+                day += step;
+                let wd = (day + epoch_adj - 25569 + 4).rem_euclid(7);
+                if (1..=5).contains(&wd) && !holidays.contains(&day) {
+                    remaining -= 1;
+                }
+            }
+            if day < 0 {
+                return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+            }
+            Ok(XlsxCellValue::Number(day as f64))
+        }
+        "XNPV" if args.len() == 3 => {
+            let rate = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            if rate <= -1.0 {
+                return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+            }
+            let raw_v = collect_range_vals(&args[1], cells, memo, visiting)?;
+            let raw_d = collect_range_vals(&args[2], cells, memo, visiting)?;
+            if raw_v.is_empty() || raw_v.len() != raw_d.len() {
+                return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+            }
+            let mut pairs = Vec::with_capacity(raw_v.len());
+            for (vv, dv) in raw_v.into_iter().zip(raw_d.into_iter()) {
+                let cf = to_number(&vv)?;
+                let dt = to_number(&dv)?.floor();
+                pairs.push((cf, dt));
+            }
+            let d0 = pairs[0].1;
+            let mut xnpv = 0.0;
+            for (cf, dt) in pairs {
+                xnpv += cf / (1.0 + rate).powf((dt - d0) / 365.0);
+            }
+            if !xnpv.is_finite() {
+                return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+            }
+            Ok(XlsxCellValue::Number(xnpv))
+        }
+        "XIRR" if args.len() == 2 || args.len() == 3 => {
+            let raw_v = collect_range_vals(&args[0], cells, memo, visiting)?;
+            let raw_d = collect_range_vals(&args[1], cells, memo, visiting)?;
+            if raw_v.len() < 2 || raw_v.len() != raw_d.len() {
+                return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+            }
+            let mut pairs = Vec::with_capacity(raw_v.len());
+            for (vv, dv) in raw_v.into_iter().zip(raw_d.into_iter()) {
+                let cf = to_number(&vv)?;
+                let dt = to_number(&dv)?.floor();
+                pairs.push((cf, dt));
+            }
+            if !pairs.iter().any(|(v, _)| *v > 0.0) || !pairs.iter().any(|(v, _)| *v < 0.0) {
+                return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+            }
+            let d0 = pairs[0].1;
+            let xnpv_at = |rate: f64| -> (f64, f64) {
+                let mut f = 0.0;
+                let mut df = 0.0;
+                for &(cf, dt) in &pairs {
+                    let exp = (dt - d0) / 365.0;
+                    let denom = (1.0 + rate).powf(exp);
+                    f += cf / denom;
+                    if exp != 0.0 {
+                        df -= exp * cf / (1.0 + rate).powf(exp + 1.0);
+                    }
+                }
+                (f, df)
+            };
+            let mut r = if args.len() == 3 {
+                to_number(&eval_expr(&args[2], cells, memo, visiting)?)?
+            } else {
+                0.1
+            };
+            let mut converged = false;
+            if r.is_finite() && r > -1.0 {
+                for _ in 0..100 {
+                    let (f, df) = xnpv_at(r);
+                    if f.is_finite() && f.abs() < 1e-9 {
+                        converged = true;
+                        break;
+                    }
+                    if !df.is_finite() || df.abs() < 1e-12 {
+                        break;
+                    }
+                    let next_r = r - f / df;
+                    if !next_r.is_finite() || next_r <= -1.0 {
+                        break;
+                    }
+                    r = next_r;
+                }
+            }
+            if !converged {
+                let probes = [-0.99, -0.8, -0.5, -0.2, 0.0, 0.1, 0.5, 1.0, 2.0, 5.0, 10.0];
+                'bracket: for win in probes.windows(2) {
+                    let (mut lo, mut hi) = (win[0], win[1]);
+                    let mut flo = xnpv_at(lo).0;
+                    let fhi = xnpv_at(hi).0;
+                    if !flo.is_finite() || !fhi.is_finite() {
+                        continue;
+                    }
+                    if flo.abs() < 1e-9 {
+                        r = lo;
+                        converged = true;
+                        break 'bracket;
+                    }
+                    if flo.signum() == fhi.signum() {
+                        continue;
+                    }
+                    for _ in 0..120 {
+                        let mid = 0.5 * (lo + hi);
+                        let fmid = xnpv_at(mid).0;
+                        if !fmid.is_finite() {
+                            break;
+                        }
+                        if fmid.abs() < 1e-9 || (hi - lo) < 1e-12 {
+                            r = mid;
+                            converged = true;
+                            break 'bracket;
+                        }
+                        if flo.signum() == fmid.signum() {
+                            lo = mid;
+                            flo = fmid;
+                        } else {
+                            hi = mid;
+                        }
+                    }
+                }
+            }
+            if !converged || !r.is_finite() {
+                return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+            }
+            Ok(XlsxCellValue::Number(r))
+        }
+
         other => Err(FormulaEvalOutcome::Unsupported(format!("func:{other}"))),
     }
 }
 
 fn eval_cell_val(
+    sheet: &str,
     coord: (u32, u32),
-    cells: &HashMap<(u32, u32), XlsxCell>,
-    memo: &mut HashMap<(u32, u32), FormulaEvalOutcome>,
-    visiting: &mut HashSet<(u32, u32)>,
+    cells: &dyn WorkbookCellLookup,
+    memo: &mut EvalMemo<'_>,
+    visiting: &mut HashSet<(String, u32, u32)>,
 ) -> Result<XlsxCellValue, FormulaEvalOutcome> {
-    let Some(cell) = cells.get(&coord) else {
+    let Some(cell) = cells.get_cell(sheet, coord.0, coord.1) else {
         return Ok(XlsxCellValue::Empty);
     };
     if cell.formula.is_some() {
-        match eval_cell_recursive(coord, cells, memo, visiting) {
+        match eval_cell_recursive(sheet, coord, cells, memo, visiting) {
             FormulaEvalOutcome::Verified(v) => Ok(v),
             other => Err(other),
         }
@@ -1906,14 +2895,17 @@ fn eval_cell_val(
 
 fn eval_expr(
     expr: &Expr,
-    cells: &HashMap<(u32, u32), XlsxCell>,
-    memo: &mut HashMap<(u32, u32), FormulaEvalOutcome>,
-    visiting: &mut HashSet<(u32, u32)>,
+    cells: &dyn WorkbookCellLookup,
+    memo: &mut EvalMemo<'_>,
+    visiting: &mut HashSet<(String, u32, u32)>,
 ) -> Result<XlsxCellValue, FormulaEvalOutcome> {
     match expr {
         Expr::Val(v) => Ok(v.clone()),
-        Expr::CellRef(r, c) => eval_cell_val((*r, *c), cells, memo, visiting),
-        Expr::RangeRef(_, _) => Err(FormulaEvalOutcome::Error("#VALUE!".into())),
+        Expr::CellRef { sheet, row, col, .. } => {
+            let target_sheet = resolve_target_sheet(sheet, cells, memo)?;
+            eval_cell_val(&target_sheet, (*row, *col), cells, memo, visiting)
+        }
+        Expr::RangeRef { .. } => Err(FormulaEvalOutcome::Error("#VALUE!".into())),
         Expr::UnaryNeg(inner) => {
             let n = to_number(&eval_expr(inner, cells, memo, visiting)?)?;
             Ok(XlsxCellValue::Number(-n))
@@ -1968,49 +2960,56 @@ fn eval_expr(
 }
 
 fn eval_cell_recursive(
+    sheet: &str,
     coord: (u32, u32),
-    cells: &HashMap<(u32, u32), XlsxCell>,
-    memo: &mut HashMap<(u32, u32), FormulaEvalOutcome>,
-    visiting: &mut HashSet<(u32, u32)>,
+    cells: &dyn WorkbookCellLookup,
+    memo: &mut EvalMemo<'_>,
+    visiting: &mut HashSet<(String, u32, u32)>,
 ) -> FormulaEvalOutcome {
-    if let Some(cached) = memo.get(&coord) {
+    let key = (sheet.to_string(), coord.0, coord.1);
+    if let Some(cached) = memo.outcomes.get(&key) {
         return cached.clone();
     }
-    if !visiting.insert(coord) {
+    if !visiting.insert(key.clone()) {
         return FormulaEvalOutcome::Error("#CYCLE!".into());
     }
-    let outcome = match cells.get(&coord).and_then(|c| c.formula.as_deref()) {
+    let prev_sheet = std::mem::replace(&mut memo.active_sheet, sheet.to_string());
+    let prev_coord = memo.active_coord.replace(coord);
+
+    let outcome = match cells
+        .get_cell(sheet, coord.0, coord.1)
+        .and_then(|c| c.formula.as_deref())
+    {
         None => FormulaEvalOutcome::Verified(
             cells
-                .get(&coord)
+                .get_cell(sheet, coord.0, coord.1)
                 .map(|c| c.value.clone())
                 .unwrap_or(XlsxCellValue::Empty),
         ),
-        Some(formula) => match tokenize(formula) {
-            Err(e) => e,
-            Ok(tokens) => {
-                let mut parser = Parser {
-                    tokens: &tokens,
-                    pos: 0,
-                };
-                match parser.parse_comparison() {
+        Some(formula) => {
+            let parsed_res = if let Some(cached_ast) = memo.ast_cache.get(&key) {
+                Ok(Arc::clone(cached_ast))
+            } else {
+                parse_formula_ast(formula).map(|p| {
+                    let arc = Arc::new(p);
+                    memo.ast_cache.insert(key.clone(), Arc::clone(&arc));
+                    arc
+                })
+            };
+            match parsed_res {
+                Err(e) => e,
+                Ok(parsed) => match eval_expr(&parsed.ast, cells, memo, visiting) {
+                    Ok(v) => FormulaEvalOutcome::Verified(v),
                     Err(e) => e,
-                    Ok(ast) => {
-                        if parser.pos != tokens.len() {
-                            FormulaEvalOutcome::Error("#VALUE!".into())
-                        } else {
-                            match eval_expr(&ast, cells, memo, visiting) {
-                                Ok(v) => FormulaEvalOutcome::Verified(v),
-                                Err(e) => e,
-                            }
-                        }
-                    }
-                }
+                },
             }
-        },
+        }
     };
-    visiting.remove(&coord);
-    memo.insert(coord, outcome.clone());
+
+    memo.active_sheet = prev_sheet;
+    memo.active_coord = prev_coord;
+    visiting.remove(&key);
+    memo.outcomes.insert(key, outcome.clone());
     outcome
 }
 
@@ -2022,11 +3021,15 @@ fn eval_cell_recursive(
  * rules:    BR-DOC-DATA-004
  * boundary: in=SheetCellMapWithFormulas | out=EvaluatedSheetCellMapWithVerifiedOrErrorOrHonestCacheState | effect=none | does_not=fabricateVerifiedForUnsupportedFunctions
  */
-/// 对工作表单元格映射执行确定性公式求值（BR-DOC-DATA-004 · M4 60+ Excel 函数引擎）：
+/// 对工作表单元格映射执行确定性公式求值（BR-DOC-DATA-004 · 160+ Excel 函数引擎）：
 /// - 支持的函数与表达式回填计算结果并标 `FormulaCacheState::Verified`；
 /// - 算术/查找/循环错误标 `FormulaCacheState::Error` 与对应 Excel 错误码；
-/// - 跨表引用与未实现函数保留原公式，绝不伪造 `Verified`。
+/// - 单表上下文下跨表引用与未实现函数保留原公式，绝不伪造 `Verified`。
 pub fn evaluate_sheet_cells(cells: &mut HashMap<(u32, u32), XlsxCell>) {
+    evaluate_sheet_cells_with_epoch(cells, false);
+}
+
+pub fn evaluate_sheet_cells_with_epoch(cells: &mut HashMap<(u32, u32), XlsxCell>, date1904: bool) {
     let formula_coords: Vec<(u32, u32)> = cells
         .iter()
         .filter(|(_, c)| c.formula.is_some())
@@ -2036,11 +3039,17 @@ pub fn evaluate_sheet_cells(cells: &mut HashMap<(u32, u32), XlsxCell>) {
         return;
     }
     let snapshot = cells.clone();
-    let mut memo: HashMap<(u32, u32), FormulaEvalOutcome> = HashMap::new();
-    let mut visiting: HashSet<(u32, u32)> = HashSet::new();
+    let sheet_key = "__sheet__";
+    let lookup = SingleSheetLookup {
+        sheet_name: sheet_key,
+        cells: &snapshot,
+        date1904,
+    };
+    let mut ast_cache: HashMap<(String, u32, u32), Arc<ParsedFormula>> = HashMap::new();
+    let mut memo = EvalMemo::new(sheet_key.to_string(), &mut ast_cache);
+    let mut visiting: HashSet<(String, u32, u32)> = HashSet::new();
 
     for coord in formula_coords {
-        // 删除工作表后被改写的 `#REF!A1`：直接进入错误态，不交给 tokenizer 猜测。
         if cells
             .get(&coord)
             .and_then(|cell| cell.formula.as_deref())
@@ -2053,15 +3062,15 @@ pub fn evaluate_sheet_cells(cells: &mut HashMap<(u32, u32), XlsxCell>) {
             }
             continue;
         }
-        let _ = eval_cell_recursive(coord, &snapshot, &mut memo, &mut visiting);
-        if let (Some(cell), Some(outcome)) = (cells.get_mut(&coord), memo.get(&coord)) {
+        let outcome = eval_cell_recursive(sheet_key, coord, &lookup, &mut memo, &mut visiting);
+        if let Some(cell) = cells.get_mut(&coord) {
             match outcome {
                 FormulaEvalOutcome::Verified(val) => {
-                    cell.value = val.clone();
+                    cell.value = val;
                     cell.cache_state = Some(FormulaCacheState::Verified);
                 }
                 FormulaEvalOutcome::Error(err_code) => {
-                    cell.value = XlsxCellValue::Error(err_code.clone());
+                    cell.value = XlsxCellValue::Error(err_code);
                     cell.cache_state = Some(FormulaCacheState::Error);
                 }
                 FormulaEvalOutcome::Unsupported(_) => {
@@ -2125,140 +3134,6 @@ fn format_text_builtin(val: &XlsxCellValue, fmt: &str) -> String {
     } else {
         with_commas
     }
-}
-
-/// 将单格或区域跨表引用（如 `Sheet2!A1`、`'收入表'!B2:B4`）展开为等价字面量，供求值器在多表上下文中确定性求值。
-pub(crate) fn expand_cross_sheet_refs(
-    formula: &str,
-    other_sheets: &HashMap<String, HashMap<(u32, u32), XlsxCell>>,
-) -> String {
-    if !formula.contains('!') || other_sheets.is_empty() {
-        return formula.to_string();
-    }
-    let chars: Vec<char> = formula.chars().collect();
-    let mut out = String::with_capacity(formula.len() + 32);
-    let mut i = 0usize;
-    let mut in_str = false;
-
-    while i < chars.len() {
-        let ch = chars[i];
-        if ch == '"' {
-            in_str = !in_str;
-            out.push(ch);
-            i += 1;
-            continue;
-        }
-        if in_str {
-            out.push(ch);
-            i += 1;
-            continue;
-        }
-
-        // 尝试匹配 `'Sheet Name'!Ref` 或 `SheetName!Ref`
-        let start_i = i;
-        let sheet_name_opt: Option<(String, usize)> = if ch == '\'' {
-            let mut j = i + 1;
-            let mut name = String::new();
-            while j < chars.len() {
-                if chars[j] == '\'' {
-                    if j + 1 < chars.len() && chars[j + 1] == '\'' {
-                        name.push('\'');
-                        j += 2;
-                    } else {
-                        j += 1;
-                        break;
-                    }
-                } else {
-                    name.push(chars[j]);
-                    j += 1;
-                }
-            }
-            if j < chars.len() && chars[j] == '!' {
-                Some((name, j + 1))
-            } else {
-                None
-            }
-        } else if ch.is_alphabetic() || ch == '_' || !ch.is_ascii() {
-            let mut j = i;
-            let mut name = String::new();
-            while j < chars.len()
-                && (chars[j].is_alphanumeric() || chars[j] == '_' || !chars[j].is_ascii())
-            {
-                name.push(chars[j]);
-                j += 1;
-            }
-            if j < chars.len() && chars[j] == '!' {
-                Some((name, j + 1))
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
-        if let Some((sheet_name, after_bang)) = sheet_name_opt {
-            let target_map = other_sheets.get(&sheet_name).or_else(|| {
-                other_sheets
-                    .iter()
-                    .find(|(name, _)| name.eq_ignore_ascii_case(&sheet_name))
-                    .map(|(_, map)| map)
-            });
-            if let Some(target_map) = target_map {
-                let mut k = after_bang;
-                let mut ref_buf = String::new();
-                while k < chars.len()
-                    && (chars[k].is_ascii_alphanumeric() || chars[k] == '$' || chars[k] == ':')
-                {
-                    ref_buf.push(chars[k]);
-                    k += 1;
-                }
-                let val_to_lit = |v: &XlsxCellValue| -> String {
-                    match v {
-                        XlsxCellValue::Number(n) => format!("{n}"),
-                        XlsxCellValue::Bool(b) => if *b { "TRUE".into() } else { "FALSE".into() },
-                        XlsxCellValue::Text(s) => format!("\"{}\"", s.replace('"', "\"\"")),
-                        XlsxCellValue::Empty => "0".into(),
-                        XlsxCellValue::Error(e) => e.clone(),
-                    }
-                };
-                if let Some((lhs, rhs)) = ref_buf.split_once(':') {
-                    if let (Some((r0, c0)), Some((r1, c1))) = (
-                        parse_a1(&lhs.replace('$', "")),
-                        parse_a1(&rhs.replace('$', "")),
-                    ) {
-                        let (ra, rb) = (r0.min(r1), r0.max(r1));
-                        let (ca, cb) = (c0.min(c1), c0.max(c1));
-                        if ((rb - ra + 1) as usize) * ((cb - ca + 1) as usize) <= 500 {
-                            let mut lits = Vec::new();
-                            for r in ra..=rb {
-                                for c in ca..=cb {
-                                    let v = target_map
-                                        .get(&(r, c))
-                                        .map(|cell| &cell.value)
-                                        .unwrap_or(&XlsxCellValue::Empty);
-                                    lits.push(val_to_lit(v));
-                                }
-                            }
-                            out.push_str(&lits.join(","));
-                            i = k;
-                            continue;
-                        }
-                    }
-                } else if let Some((r, c)) = parse_a1(&ref_buf.replace('$', "")) {
-                    let v = target_map
-                        .get(&(r, c))
-                        .map(|cell| &cell.value)
-                        .unwrap_or(&XlsxCellValue::Empty);
-                    out.push_str(&val_to_lit(v));
-                    i = k;
-                    continue;
-                }
-            }
-        }
-        out.push(chars[start_i]);
-        i = start_i + 1;
-    }
-    out
 }
 
 fn quote_sheet_name_for_formula(name: &str) -> String {
@@ -2675,70 +3550,106 @@ pub fn shift_formula_rows_for_move(formula: &str, delta_row: i32) -> String {
     out
 }
 
-/// 在多工作表上下文中执行公式求值（支持 `Sheet2!A1` / `'Sheet 2'!A1:B5` 跨表引用）。
+/// 在多工作表上下文中执行原生跨表一等 AST 求值（支持 `Sheet2!A1` / `'收入表'!$A$2:$D$600` 跨表 `VLOOKUP`/`SUMIFS`/`AVERAGE` 等，空格不被误转 0）。
 pub fn evaluate_sheet_cells_with_workbook(
     cells: &mut HashMap<(u32, u32), XlsxCell>,
     other_sheets: &HashMap<String, HashMap<(u32, u32), XlsxCell>>,
 ) {
-    if !other_sheets.is_empty() {
-        let mut orig_formulas: HashMap<(u32, u32), String> = HashMap::new();
-        for (&coord, cell) in cells.iter_mut() {
-            if let Some(ref f) = cell.formula {
-                if f.contains('!') {
-                    let expanded = expand_cross_sheet_refs(f, other_sheets);
-                    if expanded != *f {
-                        orig_formulas.insert(coord, f.clone());
-                        cell.formula = Some(expanded);
+    evaluate_sheet_cells_with_workbook_epoch(cells, other_sheets, false);
+}
+
+pub fn evaluate_sheet_cells_with_workbook_epoch(
+    cells: &mut HashMap<(u32, u32), XlsxCell>,
+    other_sheets: &HashMap<String, HashMap<(u32, u32), XlsxCell>>,
+    date1904: bool,
+) {
+    if other_sheets.is_empty() {
+        evaluate_sheet_cells_with_epoch(cells, date1904);
+        return;
+    }
+    let formula_coords: Vec<(u32, u32)> = cells
+        .iter()
+        .filter(|(_, c)| c.formula.is_some())
+        .map(|(&k, _)| k)
+        .collect();
+    if formula_coords.is_empty() {
+        return;
+    }
+    let snapshot = cells.clone();
+    let cur_key = "__current_sheet__".to_string();
+    let mut sheet_refs: Vec<(String, &HashMap<(u32, u32), XlsxCell>)> =
+        Vec::with_capacity(other_sheets.len() + 1);
+    sheet_refs.push((cur_key.clone(), &snapshot));
+    for (name, map) in other_sheets {
+        sheet_refs.push((name.clone(), map));
+    }
+    let lookup = MultiSheetLookup::new(&cur_key, sheet_refs, date1904);
+    let mut ast_cache: HashMap<(String, u32, u32), Arc<ParsedFormula>> = HashMap::new();
+    let mut memo = EvalMemo::new(cur_key.clone(), &mut ast_cache);
+    let mut visiting: HashSet<(String, u32, u32)> = HashSet::new();
+
+    for coord in formula_coords {
+        if cells
+            .get(&coord)
+            .and_then(|cell| cell.formula.as_deref())
+            .map(|formula| formula.contains("#REF!"))
+            .unwrap_or(false)
+        {
+            if let Some(cell) = cells.get_mut(&coord) {
+                cell.value = XlsxCellValue::Error("#REF!".into());
+                cell.cache_state = Some(FormulaCacheState::Error);
+            }
+            continue;
+        }
+        let outcome = eval_cell_recursive(&cur_key, coord, &lookup, &mut memo, &mut visiting);
+        if let Some(cell) = cells.get_mut(&coord) {
+            match outcome {
+                FormulaEvalOutcome::Verified(val) => {
+                    cell.value = val;
+                    cell.cache_state = Some(FormulaCacheState::Verified);
+                }
+                FormulaEvalOutcome::Error(err_code) => {
+                    cell.value = XlsxCellValue::Error(err_code);
+                    cell.cache_state = Some(FormulaCacheState::Error);
+                }
+                FormulaEvalOutcome::Unsupported(_) => {
+                    if cell.cache_state == Some(FormulaCacheState::Verified) {
+                        cell.cache_state = Some(FormulaCacheState::NeedsRecalc);
                     }
                 }
             }
         }
-        evaluate_sheet_cells(cells);
-        for (coord, orig) in orig_formulas {
-            if let Some(cell) = cells.get_mut(&coord) {
-                cell.formula = Some(orig);
-            }
-        }
-    } else {
-        evaluate_sheet_cells(cells);
     }
 }
 
-/// S4 · 工作表级公式 DAG 依赖图（支持下游拓扑排序与增量重算）。
+/// 大区间依赖观察器（> 5,000 格范围不逐格展开，按矩形边界精准匹配变更单元格）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RangeDepWatcher {
+    pub formula_coord: WorkbookCellCoord,
+    pub target_sheet_id: String,
+    pub start: (u32, u32),
+    pub end: (u32, u32),
+}
+
+impl RangeDepWatcher {
+    pub fn matches(&self, coord: &WorkbookCellCoord) -> bool {
+        coord.sheet_id == self.target_sheet_id
+            && coord.row >= self.start.0
+            && coord.row <= self.end.0
+            && coord.col >= self.start.1
+            && coord.col <= self.end.1
+    }
+}
+
+/// S4 · 工作表级公式 DAG 依赖图（支持下游拓扑排序、大区间观察器与增量重算）。
 #[derive(Debug, Default, Clone)]
 pub struct FormulaDepGraph {
     /// `cell -> 所依赖的上游单元格集合`
     pub deps: HashMap<(u32, u32), Vec<(u32, u32)>>,
     /// `cell -> 依赖它的下游公式单元格集合`
     pub dependents: HashMap<(u32, u32), Vec<(u32, u32)>>,
-}
-
-fn collect_ast_refs(expr: &Expr, out: &mut Vec<(u32, u32)>) {
-    match expr {
-        Expr::Val(_) => {}
-        Expr::CellRef(r, c) => out.push((*r, *c)),
-        Expr::RangeRef((r0, c0), (r1, c1)) => {
-            let (ra, rb) = ((*r0).min(*r1), (*r0).max(*r1));
-            let (ca, cb) = ((*c0).min(*c1), (*c0).max(*c1));
-            if ((rb - ra + 1) as usize) * ((cb - ca + 1) as usize) <= 5_000 {
-                for r in ra..=rb {
-                    for c in ca..=cb {
-                        out.push((r, c));
-                    }
-                }
-            }
-        }
-        Expr::UnaryNeg(inner) | Expr::Percent(inner) => collect_ast_refs(inner, out),
-        Expr::Binary(_, l, r) => {
-            collect_ast_refs(l, out);
-            collect_ast_refs(r, out);
-        }
-        Expr::FuncCall(_, args) => {
-            for a in args {
-                collect_ast_refs(a, out);
-            }
-        }
-    }
+    /// 超 5,000 格大区间观察器：`(formula_coord, start, end)`
+    pub range_watchers: Vec<((u32, u32), (u32, u32), (u32, u32))>,
 }
 
 impl FormulaDepGraph {
@@ -2748,26 +3659,41 @@ impl FormulaDepGraph {
             let Some(ref formula) = cell.formula else {
                 continue;
             };
-            let Ok(tokens) = tokenize(formula) else {
+            let Ok(parsed) = parse_formula_ast(formula) else {
                 continue;
             };
-            let mut parser = Parser { tokens: &tokens, pos: 0 };
-            let Ok(ast) = parser.parse_comparison() else {
-                continue;
-            };
-            let mut refs = Vec::new();
-            collect_ast_refs(&ast, &mut refs);
+            let mut refs: Vec<(u32, u32)> = parsed
+                .point_deps
+                .into_iter()
+                .filter(|(sheet, _, _)| sheet.is_none())
+                .map(|(_, r, c)| (r, c))
+                .collect();
             refs.sort_unstable();
             refs.dedup();
             for &dep in &refs {
                 graph.dependents.entry(dep).or_default().push(coord);
             }
             graph.deps.insert(coord, refs);
+            for (sheet, start, end) in parsed.range_deps {
+                if sheet.is_none() {
+                    graph.range_watchers.push((coord, start, end));
+                }
+            }
         }
         graph
     }
 
-    /// 计算受 `changed` 影响的下游公式单元格的拓扑重算顺序（仅覆盖受影响子图）。
+    fn match_range_watchers(&self, coord: (u32, u32)) -> Vec<(u32, u32)> {
+        self.range_watchers
+            .iter()
+            .filter(|(_, (r0, c0), (r1, c1))| {
+                coord.0 >= *r0 && coord.0 <= *r1 && coord.1 >= *c0 && coord.1 <= *c1
+            })
+            .map(|(fc, _, _)| *fc)
+            .collect()
+    }
+
+    /// 计算受 `changed` 影响的下游公式单元格的拓扑重算顺序（仅覆盖受影响子图，含大区间观察器命中）。
     pub fn downstream_topo_order(&self, changed: &[(u32, u32)]) -> Vec<(u32, u32)> {
         let mut reachable: HashSet<(u32, u32)> = HashSet::new();
         let mut queue: std::collections::VecDeque<(u32, u32)> = std::collections::VecDeque::new();
@@ -2779,6 +3705,11 @@ impl FormulaDepGraph {
                     }
                 }
             }
+            for d in self.match_range_watchers(c) {
+                if reachable.insert(d) {
+                    queue.push_back(d);
+                }
+            }
         }
         while let Some(cur) = queue.pop_front() {
             if let Some(ds) = self.dependents.get(&cur) {
@@ -2788,6 +3719,11 @@ impl FormulaDepGraph {
                     }
                 }
             }
+            for d in self.match_range_watchers(cur) {
+                if reachable.insert(d) {
+                    queue.push_back(d);
+                }
+            }
         }
         if reachable.is_empty() {
             return Vec::new();
@@ -2795,11 +3731,20 @@ impl FormulaDepGraph {
         // Kahn 拓扑排序（环节点留在末尾由 eval_cell_recursive 检测 #CYCLE!）
         let mut indegree: HashMap<(u32, u32), usize> = HashMap::new();
         for &n in &reachable {
-            let deg = self
+            let mut deg = self
                 .deps
                 .get(&n)
                 .map(|ds| ds.iter().filter(|d| reachable.contains(d)).count())
                 .unwrap_or(0);
+            // 若 n 自身通过 range_watchers 依赖某个可达节点，计入入度
+            for (fc, (r0, c0), (r1, c1)) in &self.range_watchers {
+                if *fc == n {
+                    deg += reachable
+                        .iter()
+                        .filter(|&&(r, c)| (r, c) != n && r >= *r0 && r <= *r1 && c >= *c0 && c <= *c1)
+                        .count();
+                }
+            }
             indegree.insert(n, deg);
         }
         let mut ready: std::collections::VecDeque<(u32, u32)> = indegree
@@ -2812,6 +3757,16 @@ impl FormulaDepGraph {
             order.push(u);
             if let Some(ds) = self.dependents.get(&u) {
                 for &v in ds {
+                    if let Some(deg) = indegree.get_mut(&v) {
+                        *deg = deg.saturating_sub(1);
+                        if *deg == 0 {
+                            ready.push_back(v);
+                        }
+                    }
+                }
+            }
+            for v in self.match_range_watchers(u) {
+                if v != u {
                     if let Some(deg) = indegree.get_mut(&v) {
                         *deg = deg.saturating_sub(1);
                         if *deg == 0 {
@@ -2840,11 +3795,11 @@ pub struct WorkbookCellCoord {
 }
 
 fn is_sheet_name_start(ch: char) -> bool {
-    ch.is_alphabetic() || ch == '_' || !ch.is_ascii()
+    ch.is_alphabetic() || ch == '_' || ch == '$' || !ch.is_ascii()
 }
 
 fn is_sheet_name_char(ch: char) -> bool {
-    ch.is_alphanumeric() || ch == '_' || ch == '.' || !ch.is_ascii()
+    ch.is_alphanumeric() || ch == '_' || ch == '.' || ch == '$' || !ch.is_ascii()
 }
 
 /// 解析 A1 引用片段（允许 `$`），校验 Excel 行列上限。
@@ -2873,9 +3828,9 @@ fn parse_ref_token(token: &str) -> Option<(u32, u32)> {
 }
 
 /// 从公式文本提取工作簿引用（不执行公式语义，仅用于依赖图）：
-/// - 支持 `Sheet2!A1`、`'带空格表名'!B2:D10`、同表 `A1` / `A1:B2`；
-/// - 跳过字符串字面量与函数名（如 `LOG10(`）；
-/// - 区域展开上限 5000 格，避免超大 range 撑爆依赖图。
+/// - 优先走 `parse_formula_ast` 一等 AST 提取（精确支持 `$A$1` / `Sheet2!A1` / `'带空格表名'!$B$2:$D$10`）；
+/// - 对包含未支持语法的公式降级至词法扫描（同样支持 `$` 绝对锁）；
+/// - 区域展开上限 5000 格，超上限区域交由 `RangeDepWatcher` 处理。
 /**
  * @GOV
  * codes:    BR-DOC-DATA-004-QUERY-DOC-DOC-CONVERT-320
@@ -2885,6 +3840,9 @@ fn parse_ref_token(token: &str) -> Option<(u32, u32)> {
  * boundary: in=FormulaTextAndWorkbookSheetNames | out=WorkbookQualifiedCellReferences | effect=none | does_not=evaluateFormulaOrMutateCells
  */
 pub fn collect_workbook_refs(formula: &str) -> Vec<(Option<String>, u32, u32)> {
+    if let Ok(parsed) = parse_formula_ast(formula) {
+        return parsed.point_deps;
+    }
     let chars: Vec<char> = formula.chars().collect();
     let mut out = Vec::new();
     let mut i = 0usize;
@@ -2940,11 +3898,9 @@ pub fn collect_workbook_refs(formula: &str) -> Vec<(Option<String>, u32, u32)> {
                 sheet_name = Some(token);
                 ref_start = k + 1;
             } else if k < chars.len() && chars[k] == '(' {
-                // 函数名，不是单元格引用。
                 i = k;
                 continue;
             } else {
-                // 裸引用或裸区域。
                 let mut end = k;
                 if end < chars.len() && chars[end] == ':' {
                     let mut m = end + 1;
@@ -2955,7 +3911,7 @@ pub fn collect_workbook_refs(formula: &str) -> Vec<(Option<String>, u32, u32)> {
                     }
                     end = m;
                 }
-                let mut ref_text: String = chars[i..end].iter().collect();
+                let ref_text: String = chars[i..end].iter().collect();
                 if let Some((lhs, rhs)) = ref_text.split_once(':') {
                     if let (Some((r0, c0)), Some((r1, c1))) =
                         (parse_ref_token(lhs), parse_ref_token(rhs))
@@ -2965,7 +3921,6 @@ pub fn collect_workbook_refs(formula: &str) -> Vec<(Option<String>, u32, u32)> {
                 } else if let Some((row, col)) = parse_ref_token(&ref_text) {
                     out.push((None, row, col));
                 }
-                ref_text.clear();
                 i = end.max(i + 1);
                 continue;
             }
@@ -2974,7 +3929,6 @@ pub fn collect_workbook_refs(formula: &str) -> Vec<(Option<String>, u32, u32)> {
             continue;
         }
 
-        // 解析 `Sheet!` 后的引用（单元格或区域）。
         let mut end = ref_start;
         while end < chars.len()
             && (chars[end].is_ascii_alphanumeric() || chars[end] == '$' || chars[end] == ':')
@@ -2990,14 +3944,7 @@ pub fn collect_workbook_refs(formula: &str) -> Vec<(Option<String>, u32, u32)> {
             if let (Some((r0, c0)), Some((r1, c1))) =
                 (parse_ref_token(lhs), parse_ref_token(rhs))
             {
-                expand_ref_rect(
-                    r0,
-                    c0,
-                    r1,
-                    c1,
-                    &mut out,
-                    sheet_name.clone(),
-                );
+                expand_ref_rect(r0, c0, r1, c1, &mut out, sheet_name.clone());
             }
         } else if let Some((row, col)) = parse_ref_token(&ref_text) {
             out.push((sheet_name.clone(), row, col));
@@ -3029,7 +3976,7 @@ fn expand_ref_rect(
     }
 }
 
-/// 工作簿级公式依赖图（跨工作表）。
+/// 工作簿级公式依赖图（跨工作表，含大区间 `RangeDepWatcher`）。
 #[derive(Debug, Default, Clone)]
 /**
  * @GOV
@@ -3042,6 +3989,8 @@ fn expand_ref_rect(
 pub struct WorkbookDepGraph {
     pub deps: HashMap<WorkbookCellCoord, Vec<WorkbookCellCoord>>,
     pub dependents: HashMap<WorkbookCellCoord, Vec<WorkbookCellCoord>>,
+    /// 超 5,000 格大区间观察器列表（精准命中区间内任意改动而不撑爆点依赖图）。
+    pub range_watchers: Vec<RangeDepWatcher>,
     /// 引用了不存在工作表的公式单元格（删除工作表后应标记为 `#REF!`）。
     pub broken: Vec<WorkbookCellCoord>,
 }
@@ -3064,9 +4013,11 @@ impl WorkbookDepGraph {
                     col,
                 };
                 graph.deps.entry(coord.clone()).or_default();
-                for (target_sheet_name, target_row, target_col) in
-                    collect_workbook_refs(formula)
-                {
+                let (point_deps, range_deps) = match parse_formula_ast(formula) {
+                    Ok(parsed) => (parsed.point_deps, parsed.range_deps),
+                    Err(_) => (collect_workbook_refs(formula), Vec::new()),
+                };
+                for (target_sheet_name, target_row, target_col) in point_deps {
                     let target_sheet_id = match target_sheet_name {
                         Some(name) => {
                             let resolved = id_by_name.get(&name.to_lowercase()).cloned();
@@ -3096,6 +4047,26 @@ impl WorkbookDepGraph {
                         .or_default()
                         .push(coord.clone());
                 }
+                for (target_sheet_name, start, end) in range_deps {
+                    let target_sheet_id = match target_sheet_name {
+                        Some(name) => {
+                            let resolved = id_by_name.get(&name.to_lowercase()).cloned();
+                            if resolved.is_none() {
+                                graph.broken.push(coord.clone());
+                            }
+                            resolved
+                        }
+                        None => Some(sheet_id.clone()),
+                    };
+                    if let Some(target_sheet_id) = target_sheet_id {
+                        graph.range_watchers.push(RangeDepWatcher {
+                            formula_coord: coord.clone(),
+                            target_sheet_id,
+                            start,
+                            end,
+                        });
+                    }
+                }
             }
         }
         for deps in graph.deps.values_mut() {
@@ -3107,6 +4078,14 @@ impl WorkbookDepGraph {
             dependents.dedup();
         }
         graph
+    }
+
+    fn match_range_watchers(&self, coord: &WorkbookCellCoord) -> Vec<WorkbookCellCoord> {
+        self.range_watchers
+            .iter()
+            .filter(|w| w.matches(coord))
+            .map(|w| w.formula_coord.clone())
+            .collect()
     }
 
     /// 返回 `(可拓扑排序的受影响节点, 环/环下游节点)`；环节点不得进入求值顺序。
@@ -3125,6 +4104,11 @@ impl WorkbookDepGraph {
                     }
                 }
             }
+            for dependent in self.match_range_watchers(coord) {
+                if reachable.insert(dependent.clone()) {
+                    queue.push_back(dependent);
+                }
+            }
         }
         while let Some(current) = queue.pop_front() {
             if let Some(dependents) = self.dependents.get(&current) {
@@ -3134,17 +4118,30 @@ impl WorkbookDepGraph {
                     }
                 }
             }
+            for dependent in self.match_range_watchers(&current) {
+                if reachable.insert(dependent.clone()) {
+                    queue.push_back(dependent);
+                }
+            }
         }
         if reachable.is_empty() {
             return (Vec::new(), Vec::new());
         }
         let mut indegree: HashMap<WorkbookCellCoord, usize> = HashMap::new();
         for node in &reachable {
-            let degree = self
+            let mut degree = self
                 .deps
                 .get(node)
                 .map(|deps| deps.iter().filter(|dep| reachable.contains(*dep)).count())
                 .unwrap_or(0);
+            for watcher in &self.range_watchers {
+                if &watcher.formula_coord == node {
+                    degree += reachable
+                        .iter()
+                        .filter(|other| *other != node && watcher.matches(other))
+                        .count();
+                }
+            }
             indegree.insert(node.clone(), degree);
         }
         let mut ready: Vec<WorkbookCellCoord> = indegree
@@ -3159,8 +4156,8 @@ impl WorkbookDepGraph {
             let node = ready[cursor].clone();
             cursor += 1;
             order.push(node.clone());
+            let mut newly_ready = Vec::new();
             if let Some(dependents) = self.dependents.get(&node) {
-                let mut newly_ready = Vec::new();
                 for dependent in dependents {
                     if let Some(degree) = indegree.get_mut(dependent) {
                         *degree = degree.saturating_sub(1);
@@ -3169,9 +4166,20 @@ impl WorkbookDepGraph {
                         }
                     }
                 }
-                newly_ready.sort();
-                ready.extend(newly_ready);
             }
+            for dependent in self.match_range_watchers(&node) {
+                if dependent != node {
+                    if let Some(degree) = indegree.get_mut(&dependent) {
+                        *degree = degree.saturating_sub(1);
+                        if *degree == 0 {
+                            newly_ready.push(dependent);
+                        }
+                    }
+                }
+            }
+            newly_ready.sort();
+            newly_ready.dedup();
+            ready.extend(newly_ready);
         }
         let ordered_set: HashSet<WorkbookCellCoord> = order.iter().cloned().collect();
         let mut cyclic: Vec<WorkbookCellCoord> = reachable
@@ -3180,6 +4188,132 @@ impl WorkbookDepGraph {
             .collect();
         cyclic.sort();
         (order, cyclic)
+    }
+}
+
+/// 跨工作表增量重算结果（WP-1.2）。
+#[derive(Debug, Clone, Default)]
+pub struct RecalcOutcome {
+    pub evaluated_coords: Vec<(String, u32, u32)>,
+    pub cyclic_coords: Vec<(String, u32, u32)>,
+}
+
+/// 工作簿级增量重算入口（WP-1.2：复用 `ast_cache` + `WorkbookDepGraph`（含 `RangeDepWatcher`）+ 原生跨表一等 AST + `date1904`）。
+/// `sheets` 的键为工作表名（与公式中引用的表名一致）。
+pub fn evaluate_workbook_incremental(
+    sheets: &mut HashMap<String, HashMap<(u32, u32), XlsxCell>>,
+    ast_cache: &mut HashMap<(String, u32, u32), Arc<ParsedFormula>>,
+    changed_coords: &[(String, u32, u32)],
+    date1904: bool,
+) -> RecalcOutcome {
+    let graph = {
+        let graph_input: Vec<(String, String, &HashMap<(u32, u32), XlsxCell>)> = sheets
+            .iter()
+            .map(|(name, map)| (name.clone(), name.clone(), map))
+            .collect();
+        WorkbookDepGraph::build(&graph_input)
+    };
+    let changed: Vec<WorkbookCellCoord> = changed_coords
+        .iter()
+        .map(|(s, r, c)| WorkbookCellCoord {
+            sheet_id: s.clone(),
+            row: *r,
+            col: *c,
+        })
+        .collect();
+    let (ordered, cyclic) = graph.downstream_topo_order(&changed);
+
+    // 同步纳入 changed 中自身就是公式格的坐标
+    let mut targets: Vec<(String, u32, u32)> = Vec::new();
+    let mut seen: HashSet<(String, u32, u32)> = HashSet::new();
+    for (s, r, c) in changed_coords {
+        let is_formula = sheets
+            .get(s)
+            .and_then(|m| m.get(&(*r, *c)))
+            .map(|cell| cell.formula.is_some())
+            .unwrap_or(false);
+        if is_formula && seen.insert((s.clone(), *r, *c)) {
+            targets.push((s.clone(), *r, *c));
+        }
+    }
+    for node in &ordered {
+        let key = (node.sheet_id.clone(), node.row, node.col);
+        if seen.insert(key.clone()) {
+            targets.push(key);
+        }
+    }
+    let cyclic_coords: Vec<(String, u32, u32)> = cyclic
+        .iter()
+        .map(|n| (n.sheet_id.clone(), n.row, n.col))
+        .collect();
+    for key in &cyclic_coords {
+        if let Some(cell) = sheets.get_mut(&key.0).and_then(|m| m.get_mut(&(key.1, key.2))) {
+            cell.value = XlsxCellValue::Error("#CYCLE!".into());
+            cell.cache_state = Some(FormulaCacheState::Error);
+        }
+    }
+
+    if !targets.is_empty() {
+        let snapshot = sheets.clone();
+        let first_sheet = targets[0].0.clone();
+        let lookup = MultiSheetLookup::new(
+            &first_sheet,
+            snapshot.iter().map(|(k, v)| (k.clone(), v)),
+            date1904,
+        );
+        let mut memo = EvalMemo::new(first_sheet, ast_cache);
+        let mut visiting: HashSet<(String, u32, u32)> = HashSet::new();
+
+        for (sheet_name, row, col) in &targets {
+            if let Some(formula) = snapshot
+                .get(sheet_name)
+                .and_then(|m| m.get(&(*row, *col)))
+                .and_then(|c| c.formula.as_deref())
+            {
+                if formula.contains("#REF!") {
+                    if let Some(cell) = sheets
+                        .get_mut(sheet_name)
+                        .and_then(|m| m.get_mut(&(*row, *col)))
+                    {
+                        cell.value = XlsxCellValue::Error("#REF!".into());
+                        cell.cache_state = Some(FormulaCacheState::Error);
+                    }
+                    continue;
+                }
+            }
+            let outcome = eval_cell_recursive(
+                sheet_name,
+                (*row, *col),
+                &lookup,
+                &mut memo,
+                &mut visiting,
+            );
+            if let Some(cell) = sheets
+                .get_mut(sheet_name)
+                .and_then(|m| m.get_mut(&(*row, *col)))
+            {
+                match outcome {
+                    FormulaEvalOutcome::Verified(val) => {
+                        cell.value = val;
+                        cell.cache_state = Some(FormulaCacheState::Verified);
+                    }
+                    FormulaEvalOutcome::Error(err_code) => {
+                        cell.value = XlsxCellValue::Error(err_code);
+                        cell.cache_state = Some(FormulaCacheState::Error);
+                    }
+                    FormulaEvalOutcome::Unsupported(_) => {
+                        if cell.cache_state == Some(FormulaCacheState::Verified) {
+                            cell.cache_state = Some(FormulaCacheState::NeedsRecalc);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    RecalcOutcome {
+        evaluated_coords: targets,
+        cyclic_coords,
     }
 }
 
@@ -3194,18 +4328,25 @@ pub fn recalculate_dependents(
         return Vec::new();
     }
     let snapshot = cells.clone();
-    let mut memo: HashMap<(u32, u32), FormulaEvalOutcome> = HashMap::new();
-    let mut visiting: HashSet<(u32, u32)> = HashSet::new();
+    let sheet_key = "__sheet__";
+    let lookup = SingleSheetLookup {
+        sheet_name: sheet_key,
+        cells: &snapshot,
+        date1904: false,
+    };
+    let mut ast_cache: HashMap<(String, u32, u32), Arc<ParsedFormula>> = HashMap::new();
+    let mut memo = EvalMemo::new(sheet_key.to_string(), &mut ast_cache);
+    let mut visiting: HashSet<(String, u32, u32)> = HashSet::new();
     for &coord in &targets {
-        let _ = eval_cell_recursive(coord, &snapshot, &mut memo, &mut visiting);
-        if let (Some(cell), Some(outcome)) = (cells.get_mut(&coord), memo.get(&coord)) {
+        let outcome = eval_cell_recursive(sheet_key, coord, &lookup, &mut memo, &mut visiting);
+        if let Some(cell) = cells.get_mut(&coord) {
             match outcome {
                 FormulaEvalOutcome::Verified(val) => {
-                    cell.value = val.clone();
+                    cell.value = val;
                     cell.cache_state = Some(FormulaCacheState::Verified);
                 }
                 FormulaEvalOutcome::Error(err_code) => {
-                    cell.value = XlsxCellValue::Error(err_code.clone());
+                    cell.value = XlsxCellValue::Error(err_code);
                     cell.cache_state = Some(FormulaCacheState::Error);
                 }
                 FormulaEvalOutcome::Unsupported(_) => {}
@@ -3225,22 +4366,29 @@ pub(crate) fn evaluate_cells_at(
         return Vec::new();
     }
     let snapshot = cells.clone();
-    let mut memo: HashMap<(u32, u32), FormulaEvalOutcome> = HashMap::new();
-    let mut visiting: HashSet<(u32, u32)> = HashSet::new();
+    let sheet_key = "__sheet__";
+    let lookup = SingleSheetLookup {
+        sheet_name: sheet_key,
+        cells: &snapshot,
+        date1904: false,
+    };
+    let mut ast_cache: HashMap<(String, u32, u32), Arc<ParsedFormula>> = HashMap::new();
+    let mut memo = EvalMemo::new(sheet_key.to_string(), &mut ast_cache);
+    let mut visiting: HashSet<(String, u32, u32)> = HashSet::new();
     let mut evaluated = Vec::new();
     for &coord in coords {
         if cells.get(&coord).and_then(|c| c.formula.as_deref()).is_none() {
             continue;
         }
-        let _ = eval_cell_recursive(coord, &snapshot, &mut memo, &mut visiting);
-        if let (Some(cell), Some(outcome)) = (cells.get_mut(&coord), memo.get(&coord)) {
+        let outcome = eval_cell_recursive(sheet_key, coord, &lookup, &mut memo, &mut visiting);
+        if let Some(cell) = cells.get_mut(&coord) {
             match outcome {
                 FormulaEvalOutcome::Verified(val) => {
-                    cell.value = val.clone();
+                    cell.value = val;
                     cell.cache_state = Some(FormulaCacheState::Verified);
                 }
                 FormulaEvalOutcome::Error(err_code) => {
-                    cell.value = XlsxCellValue::Error(err_code.clone());
+                    cell.value = XlsxCellValue::Error(err_code);
                     cell.cache_state = Some(FormulaCacheState::Error);
                 }
                 FormulaEvalOutcome::Unsupported(_) => {}
@@ -3565,4 +4713,266 @@ mod tests {
         );
     }
 
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn wp1_2_t_formula_01_cross_sheet_ast_dollar_deps_range_watcher_cycle_and_v_cache() {
+        // 1. 3 表联动：汇总表含跨表 VLOOKUP / SUMIFS / AVERAGE（含空格不被当 0）/ $B$1 绝对锁 / 大区间 RangeDepWatcher / 跨表环
+        let mut detail: HashMap<(u32, u32), XlsxCell> = HashMap::new();
+        // 明细表 A2:D5 (rows 1..=4): 编码 | 分类 | 标签 | 金额（注意 row 3 的金额留空，检验 AVERAGE 不把空格当 0）
+        detail.insert((1, 0), mk_text(1, 0, "SKU-1"));
+        detail.insert((1, 1), mk_text(1, 1, "华东"));
+        detail.insert((1, 3), mk_num(1, 3, 100.0));
+
+        detail.insert((2, 0), mk_text(2, 0, "SKU-2"));
+        detail.insert((2, 1), mk_text(2, 1, "华东"));
+        detail.insert((2, 3), mk_num(2, 3, 200.0));
+
+        detail.insert((3, 0), mk_text(3, 0, "SKU-3"));
+        detail.insert((3, 1), mk_text(3, 1, "华南"));
+        // (3, 3) 故意留空！AVERAGE(明细表!D2:D5) 应只对 3 个数值 (100, 200, 300) 求平均 = 200，绝不能误算为 150！
+
+        detail.insert((4, 0), mk_text(4, 0, "SKU-4"));
+        detail.insert((4, 1), mk_text(4, 1, "华东"));
+        detail.insert((4, 3), mk_num(4, 3, 300.0));
+
+        // 大区间远端格（row 6000 -> D6001）检验 > 5,000 格 RangeDepWatcher 增量触发
+        detail.insert((6000, 3), mk_num(6000, 3, 400.0));
+
+        let mut summary: HashMap<(u32, u32), XlsxCell> = HashMap::new();
+        summary.insert((0, 1), mk_num(0, 1, 5.0)); // $B$1 = 5
+        summary.insert((1, 0), mk_text(1, 0, "SKU-2")); // A2 = "SKU-2"
+        // B2: 跨表 VLOOKUP（600 行大区，过去字符串展开直接失效）
+        summary.insert(
+            (1, 1),
+            mk_formula(1, 1, "VLOOKUP(A2, 明细表!$A$2:$D$600, 4, FALSE)"),
+        );
+        // C2: 跨表 SUMIFS
+        summary.insert(
+            (1, 2),
+            mk_formula(1, 2, "SUMIFS(明细表!$D$2:$D$600, 明细表!$B$2:$B$600, \"华东\")"),
+        );
+        // D2: 跨表 AVERAGE（含空格）
+        summary.insert((1, 3), mk_formula(1, 3, "AVERAGE(明细表!D2:D5)"));
+        // E2: 同表 $B$1 绝对锁依赖（过去 collect_workbook_refs 漏检 $ 前缀）
+        summary.insert((1, 4), mk_formula(1, 4, "$B$1*10"));
+        // F2: 跨表 > 5,000 格大区间观察器（D2:D7000 共 6,999 格）
+        summary.insert((1, 5), mk_formula(1, 5, "SUM(明细表!D2:D7000)"));
+        // G2: 跨表返回文本用于校验 <v> 缓存写回 t="str"（严禁 t="inlineStr"）
+        summary.insert(
+            (1, 6),
+            mk_formula(1, 6, "INDEX(明细表!$B$2:$B$5, 1) & \"-合计\""),
+        );
+
+        // 第三张表：构造跨表循环引用（核对表!A1 <-> 汇总表!H2）
+        summary.insert((1, 7), mk_formula(1, 7, "核对表!A1+1"));
+        let mut audit_sheet: HashMap<(u32, u32), XlsxCell> = HashMap::new();
+        audit_sheet.insert((0, 0), mk_formula(0, 0, "汇总表!H2+1"));
+
+        let mut sheets: HashMap<String, HashMap<(u32, u32), XlsxCell>> = HashMap::new();
+        sheets.insert("汇总表".into(), summary);
+        sheets.insert("明细表".into(), detail);
+        sheets.insert("核对表".into(), audit_sheet);
+
+        let mut ast_cache: HashMap<(String, u32, u32), Arc<ParsedFormula>> = HashMap::new();
+        // 首次修改明细表!D5 (row 4, col 3) 与汇总表!$B$1 (row 0, col 1) 及明细表!D6001 (row 6000, col 3) 与 核对表!A1
+        let outcome = evaluate_workbook_incremental(
+            &mut sheets,
+            &mut ast_cache,
+            &[
+                ("明细表".into(), 4, 3),
+                ("明细表".into(), 6000, 3),
+                ("汇总表".into(), 0, 1),
+                ("汇总表".into(), 1, 1),
+                ("汇总表".into(), 1, 6),
+                ("核对表".into(), 0, 0),
+            ],
+            false,
+        );
+        let sum_sheet = &sheets["汇总表"];
+        assert_eq!(sum_sheet[&(1, 1)].value, XlsxCellValue::Number(200.0), "跨表 VLOOKUP 必须命中 SKU-2");
+        assert_eq!(sum_sheet[&(1, 2)].value, XlsxCellValue::Number(600.0), "跨表 SUMIFS 华东合计 = 100+200+300");
+        assert_eq!(sum_sheet[&(1, 3)].value, XlsxCellValue::Number(200.0), "跨表 AVERAGE 空格不得当 0");
+        assert_eq!(sum_sheet[&(1, 4)].value, XlsxCellValue::Number(50.0), "$B$1 绝对锁必须触发增量重算");
+        assert_eq!(sum_sheet[&(1, 5)].value, XlsxCellValue::Number(1000.0), ">5000 格 RangeDepWatcher 必须触发 SUM(D2:D7000)");
+        assert_eq!(sum_sheet[&(1, 6)].value, XlsxCellValue::Text("华东-合计".into()));
+        assert_eq!(sum_sheet[&(1, 7)].value, XlsxCellValue::Error("#CYCLE!".into()), "跨表循环引用必须标 #CYCLE!");
+        assert!(!outcome.cyclic_coords.is_empty());
+        assert!(!ast_cache.is_empty(), "AST 缓存必须命中并持久化解析结果");
+
+        // 修改明细表!D6001 从 400 -> 900，再跑一次增量重算，验证 RangeDepWatcher 命中 F2 = 1500
+        sheets
+            .get_mut("明细表")
+            .unwrap()
+            .get_mut(&(6000, 3))
+            .unwrap()
+            .value = XlsxCellValue::Number(900.0);
+        let outcome2 = evaluate_workbook_incremental(
+            &mut sheets,
+            &mut ast_cache,
+            &[("明细表".into(), 6000, 3)],
+            false,
+        );
+        assert!(outcome2.evaluated_coords.contains(&("汇总表".into(), 1, 5)));
+        assert_eq!(sheets["汇总表"][&(1, 5)].value, XlsxCellValue::Number(1500.0));
+
+        // 2. 验证公式 <v> 缓存写回（含字符串公式必须用 t="str" 严禁 t="inlineStr"，并通过 8 项严检门禁）
+        let blank = crate::doc::native_xlsx::create_blank_xlsx_bytes(Some("汇总表")).unwrap();
+        let (with_formulas, _) = crate::doc::native_xlsx::apply_cell_patches_to_bytes(
+            &blank,
+            &[
+                crate::doc::native_xlsx::XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 0,
+                    col: 0,
+                    action: crate::doc::native_xlsx::XlsxCellPatchOp::SetFormula {
+                        formula: "100+200".into(),
+                    },
+                },
+                crate::doc::native_xlsx::XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 0,
+                    col: 1,
+                    action: crate::doc::native_xlsx::XlsxCellPatchOp::SetFormula {
+                        formula: "\"华东\"&\"-合计\"".into(),
+                    },
+                },
+            ],
+        )
+        .unwrap();
+        let mut caches = HashMap::new();
+        caches.insert(("1".to_string(), 0, 0), XlsxCellValue::Number(300.0));
+        caches.insert(("1".to_string(), 0, 1), XlsxCellValue::Text("华东-合计".into()));
+        let cached_bytes =
+            crate::doc::native_xlsx::write_verified_formula_caches_to_bytes(&with_formulas, &caches)
+                .unwrap();
+        crate::doc::xlsx_validator::validate_xlsx_bytes_strict(&cached_bytes).unwrap();
+        // 读取磁盘 XML 确认 B1 使用 t="str" + <v>华东-合计</v> 且不含 inlineStr
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(cached_bytes.as_slice())).unwrap();
+        let mut s_xml = String::new();
+        std::io::Read::read_to_string(&mut z.by_name("xl/worksheets/sheet1.xml").unwrap(), &mut s_xml).unwrap();
+        assert!(s_xml.contains("<c r=\"A1\"><f>100+200</f><v>300</v></c>"), "A1 数值公式缓存缺失: {s_xml}");
+        assert!(
+            s_xml.contains("<c r=\"B1\" t=\"str\"><f>&quot;华东&quot;&amp;&quot;-合计&quot;</f><v>华东-合计</v></c>"),
+            "B1 字符串公式缓存必须使用 t=\"str\" + <v>: {s_xml}"
+        );
+        assert!(!s_xml.contains("inlineStr"), "公式格严禁出现 t=\"inlineStr\"");
+    }
+
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn wp1_2_t_formula_02_five_bug_fixes_date1904_and_16_business_finance_functions() {
+        let mut cells: HashMap<(u32, u32), XlsxCell> = HashMap::new();
+
+        // 数据区（第 0~5 行）：
+        // A1:A4 = 10, 20, (空), 40；B1:B4 = 1, 2, 999, 4 → CORREL(A1:A4, B1:B4) 必须跳过第 3 对并精确对齐得 1.0！
+        cells.insert((0, 0), mk_num(0, 0, 10.0));
+        cells.insert((1, 0), mk_num(1, 0, 20.0));
+        // (2, 0) 空！
+        cells.insert((3, 0), mk_num(3, 0, 40.0));
+        cells.insert((0, 1), mk_num(0, 1, 1.0));
+        cells.insert((1, 1), mk_num(1, 1, 2.0));
+        cells.insert((2, 1), mk_num(2, 1, 999.0));
+        cells.insert((3, 1), mk_num(3, 1, 4.0));
+
+        // C1:C3 全正现金流（100, 200, 300）用于验证 IRR 必须报 #NUM!
+        cells.insert((0, 2), mk_num(0, 2, 100.0));
+        cells.insert((1, 2), mk_num(1, 2, 200.0));
+        cells.insert((2, 2), mk_num(2, 2, 300.0));
+
+        // D1:D3 分类 & E1:E3 金额用于 AVERAGEIFS / MAXIFS / MINIFS / SUBTOTAL / STDEV / RANK.EQ
+        cells.insert((0, 3), mk_text(0, 3, "A"));
+        cells.insert((1, 3), mk_text(1, 3, "A"));
+        cells.insert((2, 3), mk_text(2, 3, "B"));
+        cells.insert((0, 4), mk_num(0, 4, 10.0));
+        cells.insert((1, 4), mk_num(1, 4, 30.0));
+        cells.insert((2, 4), mk_num(2, 4, 50.0));
+
+        // F1:F3 现金流与 G1:G3 日期用于 XIRR / XNPV（2026-01-01 投 -1000，2027-01-01 收 +1100 → XIRR == 10%）
+        cells.insert((0, 5), mk_num(0, 5, -1000.0));
+        cells.insert((1, 5), mk_num(1, 5, 1100.0));
+        cells.insert((0, 6), mk_formula(0, 6, "DATE(2026,1,1)"));
+        cells.insert((1, 6), mk_formula(1, 6, "DATE(2027,1,1)"));
+
+        // --- 5 大算错修复断言 ---
+        // 1. EDATE(2026-01-31, 1) == DATE(2026, 2, 28)（闰年 2024-01-31 +1月 == 2024-02-29）
+        cells.insert((10, 0), mk_formula(10, 0, "EDATE(DATE(2026,1,31), 1) = DATE(2026,2,28)"));
+        cells.insert((10, 1), mk_formula(10, 1, "EDATE(DATE(2024,1,31), 1) = DATE(2024,2,29)"));
+        // 2. CORREL 含空对齐 == 1.0
+        cells.insert((10, 2), mk_formula(10, 2, "CORREL(A1:A4, B1:B4)"));
+        // 3. IRR 无变号/不收敛必须报 #NUM!
+        cells.insert((10, 3), mk_formula(10, 3, "IRR(C1:C3)"));
+        // 4. NPER 分子分母同负合法情形：NPER(0.05, -100, 0, 552.563125) ≈ 5（adj=-100, fv*r=27.63 -> num<0, den=-100<0）
+        cells.insert((10, 4), mk_formula(10, 4, "NPER(0.05, -100, 0, 552.563125)"));
+        // 5. SEARCH 变长 Unicode（土耳其语 İ / 中文）+ 通配符零 panic 且按字符计位
+        cells.insert((10, 5), mk_formula(10, 5, "SEARCH(\"中*\", \"Aİ中文\")"));
+
+        // --- 16 项刚需业务/财务函数断言 ---
+        cells.insert((11, 0), mk_formula(11, 0, "SWITCH(\"B\", \"A\", 1, \"B\", 2, 99)"));
+        cells.insert((11, 1), mk_formula(11, 1, "WEEKDAY(DATE(2026,1,5), 2)")); // 2026-01-05 是周一 -> 1
+        cells.insert((11, 2), mk_formula(11, 2, "ROW()")); // row 11 -> 12
+        cells.insert((11, 3), mk_formula(11, 3, "COLUMN()")); // col 3 -> 4
+        cells.insert((11, 4), mk_formula(11, 4, "STDEV(E1:E3)")); // std_s(10,30,50) = 20
+        cells.insert((11, 5), mk_formula(11, 5, "HYPERLINK(\"https://example.com\", \"官网\")"));
+        cells.insert((11, 6), mk_formula(11, 6, "SUBTOTAL(9, E1:E3)")); // SUM = 90
+        cells.insert((11, 7), mk_formula(11, 7, "AVERAGEIFS(E1:E3, D1:D3, \"A\")")); // 20
+        cells.insert((12, 0), mk_formula(12, 0, "MAXIFS(E1:E3, D1:D3, \"A\")")); // 30
+        cells.insert((12, 1), mk_formula(12, 1, "MINIFS(E1:E3, D1:D3, \"A\")")); // 10
+        cells.insert((12, 2), mk_formula(12, 2, "WORKDAY(DATE(2026,1,2), 1) = DATE(2026,1,5)")); // 周五 + 1 工作日 = 下周一
+        cells.insert((12, 3), mk_formula(12, 3, "XIRR(F1:F2, G1:G2)")); // 0.10
+        cells.insert((12, 4), mk_formula(12, 4, "XNPV(0.1, F1:F2, G1:G2)")); // 0.0
+        cells.insert((12, 5), mk_formula(12, 5, "RANK.EQ(30, E1:E3)")); // 2
+        cells.insert((12, 6), mk_formula(12, 6, "ROWS(A1:D10)")); // 10
+        cells.insert((12, 7), mk_formula(12, 7, "COLUMNS(A1:D10)")); // 4
+
+        evaluate_sheet_cells(&mut cells);
+
+        assert_eq!(cells[&(10, 0)].value, XlsxCellValue::Bool(true), "EDATE(2026-01-31,1) 必为 2026-02-28");
+        assert_eq!(cells[&(10, 1)].value, XlsxCellValue::Bool(true), "EDATE(2024-01-31,1) 必为 2024-02-29");
+        match cells[&(10, 2)].value {
+            XlsxCellValue::Number(v) => assert!((v - 1.0).abs() < 1e-9, "CORREL 对齐后应为 1.0，实际 {v}"),
+            ref other => panic!("CORREL 预期数值 1.0，实际 {other:?}"),
+        }
+        assert_eq!(cells[&(10, 3)].value, XlsxCellValue::Error("#NUM!".into()), "IRR 全正必须报 #NUM!");
+        match cells[&(10, 4)].value {
+            XlsxCellValue::Number(v) => assert!((v - 5.0).abs() < 1e-5, "NPER 同负应约等于 5.0，实际 {v}"),
+            ref other => panic!("NPER 预期约 5.0，实际 {other:?}"),
+        }
+        assert_eq!(cells[&(10, 5)].value, XlsxCellValue::Number(3.0), "SEARCH 变长 Unicode 应返回第 3 个字符");
+
+        assert_eq!(cells[&(11, 0)].value, XlsxCellValue::Number(2.0));
+        assert_eq!(cells[&(11, 1)].value, XlsxCellValue::Number(1.0));
+        assert_eq!(cells[&(11, 2)].value, XlsxCellValue::Number(12.0));
+        assert_eq!(cells[&(11, 3)].value, XlsxCellValue::Number(4.0));
+        match cells[&(11, 4)].value {
+            XlsxCellValue::Number(v) => assert!((v - 20.0).abs() < 1e-9, "STDEV 预期 20.0，实际 {v}"),
+            ref other => panic!("STDEV 预期 20.0，实际 {other:?}"),
+        }
+        assert_eq!(cells[&(11, 5)].value, XlsxCellValue::Text("官网".into()));
+        assert_eq!(cells[&(11, 6)].value, XlsxCellValue::Number(90.0));
+        assert_eq!(cells[&(11, 7)].value, XlsxCellValue::Number(20.0));
+        assert_eq!(cells[&(12, 0)].value, XlsxCellValue::Number(30.0));
+        assert_eq!(cells[&(12, 1)].value, XlsxCellValue::Number(10.0));
+        assert_eq!(cells[&(12, 2)].value, XlsxCellValue::Bool(true));
+        match cells[&(12, 3)].value {
+            XlsxCellValue::Number(v) => assert!((v - 0.1).abs() < 1e-6, "XIRR 预期 0.10，实际 {v}"),
+            ref other => panic!("XIRR 预期 0.10，实际 {other:?}"),
+        }
+        match cells[&(12, 4)].value {
+            XlsxCellValue::Number(v) => assert!(v.abs() < 1e-6, "XNPV 预期 0.0，实际 {v}"),
+            ref other => panic!("XNPV 预期 0.0，实际 {other:?}"),
+        }
+        assert_eq!(cells[&(12, 5)].value, XlsxCellValue::Number(2.0));
+        assert_eq!(cells[&(12, 6)].value, XlsxCellValue::Number(10.0));
+        assert_eq!(cells[&(12, 7)].value, XlsxCellValue::Number(4.0));
+
+        // --- date1904 = true 纪元专项验证 ---
+        let mut cells_1904: HashMap<(u32, u32), XlsxCell> = HashMap::new();
+        cells_1904.insert((0, 0), mk_formula(0, 0, "DATE(1904, 1, 1)"));
+        cells_1904.insert((0, 1), mk_formula(0, 1, "YEAR(0)"));
+        cells_1904.insert((0, 2), mk_formula(0, 2, "EDATE(DATE(2026,1,31), 1) = DATE(2026,2,28)"));
+        evaluate_sheet_cells_with_epoch(&mut cells_1904, true);
+        assert_eq!(cells_1904[&(0, 0)].value, XlsxCellValue::Number(0.0), "1904 纪元下 1904-01-01 序列号必为 0");
+        assert_eq!(cells_1904[&(0, 1)].value, XlsxCellValue::Number(1904.0), "1904 纪元下 YEAR(0) 必为 1904");
+        assert_eq!(cells_1904[&(0, 2)].value, XlsxCellValue::Bool(true));
+    }
 }

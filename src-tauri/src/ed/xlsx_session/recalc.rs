@@ -454,15 +454,10 @@ fn recalculate_requests_workbook(
                 }
             }
             let mut eval_cells = current.clone();
-            for cell in eval_cells.values_mut() {
-                if let Some(formula) = &cell.formula {
-                    cell.formula = Some(crate::doc::xlsx_formula::expand_cross_sheet_refs(
-                        formula,
-                        &other_sheets,
-                    ));
-                }
-            }
-            crate::doc::xlsx_formula::evaluate_sheet_cells(&mut eval_cells);
+            crate::doc::xlsx_formula::evaluate_sheet_cells_with_workbook(
+                &mut eval_cells,
+                &other_sheets,
+            );
             let target = maps
                 .get_mut(&meta.sheet_id)
                 .expect("recalc sheet map must exist");

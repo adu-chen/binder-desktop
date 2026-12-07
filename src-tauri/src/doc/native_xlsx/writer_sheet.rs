@@ -1006,6 +1006,92 @@ pub(super) fn serialize_cell_xml(
     }
 }
 
+/// WP-1.2：为工作表 XML 中指定的公式单元格写回验证态 `<v>` 缓存值（字符串公式结果严格使用 `t="str"`，严禁 `t="inlineStr"`）。
+pub(super) fn patch_worksheet_formula_caches(
+    xml: &[u8],
+    cached_for_sheet: &HashMap<(u32, u32), XlsxCellValue>,
+) -> Vec<u8> {
+    if cached_for_sheet.is_empty() {
+        return xml.to_vec();
+    }
+    let Ok(text) = std::str::from_utf8(xml) else {
+        return xml.to_vec();
+    };
+    let mut out = text.to_string();
+    let cell_spans = collect_element_spans(&out, "c");
+    for (start, end) in cell_spans.into_iter().rev() {
+        let block = &out[start..end];
+        let Some(open_end_rel) = find_tag_end(block, 0) else {
+            continue;
+        };
+        let open_tag = &block[..=open_end_rel];
+        if open_tag.trim_end().ends_with("/>") {
+            continue;
+        }
+        let mut attrs = parse_raw_attributes(open_tag);
+        let Some(coord) = attr_value(&attrs, "r").and_then(parse_a1) else {
+            continue;
+        };
+        let Some(val) = cached_for_sheet.get(&coord) else {
+            continue;
+        };
+        // 仅改写确实包含 <f>...</f> 的公式格
+        let inner_end = block.rfind("</").unwrap_or(block.len());
+        let inner = &block[open_end_rel + 1..inner_end];
+        let Some((f_start, f_end, _)) = find_element_span(inner, "f", 0) else {
+            continue;
+        };
+        let f_fragment = &inner[f_start..f_end];
+        let close_tag = &block[inner_end..];
+        let c_tag_name = open_tag[1..]
+            .split(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')
+            .next()
+            .unwrap_or("c");
+        let prefix = c_tag_name
+            .rfind(':')
+            .map(|idx| &c_tag_name[..idx])
+            .unwrap_or("");
+        let v_tag = if prefix.is_empty() {
+            "v".to_string()
+        } else {
+            format!("{prefix}:v")
+        };
+
+        let v_fragment = match val {
+            XlsxCellValue::Number(n) if n.is_finite() => {
+                remove_attr(&mut attrs, "t");
+                let num_str = if n.fract() == 0.0 && n.abs() < 1e15 {
+                    format!("{}", *n as i64)
+                } else {
+                    n.to_string()
+                };
+                format!("<{v_tag}>{num_str}</{v_tag}>")
+            }
+            XlsxCellValue::Text(s) => {
+                // ECMA-376 强约束：公式格字符串缓存必须使用 t="str"，严禁 t="inlineStr"
+                set_attr(&mut attrs, "t", "str".to_string());
+                format!("<{v_tag}>{}</{v_tag}>", xml_escape(s))
+            }
+            XlsxCellValue::Bool(b) => {
+                set_attr(&mut attrs, "t", "b".to_string());
+                format!("<{v_tag}>{}</{v_tag}>", if *b { "1" } else { "0" })
+            }
+            XlsxCellValue::Error(e) => {
+                set_attr(&mut attrs, "t", "e".to_string());
+                format!("<{v_tag}>{}</{v_tag}>", xml_escape(e))
+            }
+            _ => {
+                remove_attr(&mut attrs, "t");
+                String::new()
+            }
+        };
+        let rendered_attrs = render_other_attributes(&attrs, &[]);
+        let rebuilt = format!("<{c_tag_name}{rendered_attrs}>{f_fragment}{v_fragment}{close_tag}");
+        out.replace_range(start..end, &rebuilt);
+    }
+    out.into_bytes()
+}
+
 /// 仅更新已有 `<c ...>` 节点的 `s="..."` 样式属性，完整保留其值/公式/富文本子节点。
 pub(super) fn replace_cell_style_attr(raw: &[u8], style_index: u32) -> Vec<u8> {
     let text = String::from_utf8_lossy(raw);

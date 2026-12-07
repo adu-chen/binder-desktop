@@ -1032,3 +1032,98 @@ pub fn apply_workbook_edits_to_bytes(
     Ok((out_bytes, report))
 }
 
+/// WP-1.2：将已验证的公式求值结果写回目标工作表 `<f>...</f><v>...</v>` 缓存（文本严格使用 `t="str"`，严禁 `t="inlineStr"`），并通过 8 项严检门禁。
+pub fn write_verified_formula_caches_to_bytes(
+    source_bytes: &[u8],
+    cached_values: &HashMap<(String, u32, u32), XlsxCellValue>,
+) -> Result<Vec<u8>, IpcError> {
+    if cached_values.is_empty() {
+        return Ok(source_bytes.to_vec());
+    }
+    let overview = inspect_workbook_bytes(source_bytes)?;
+    let mut by_part: HashMap<String, HashMap<(u32, u32), XlsxCellValue>> = HashMap::new();
+    for ((sheet_key, row, col), val) in cached_values {
+        if let Some(sheet) = overview
+            .sheets
+            .iter()
+            .find(|s| s.sheet_id == *sheet_key || s.name.eq_ignore_ascii_case(sheet_key))
+        {
+            by_part
+                .entry(sheet.part_path.clone())
+                .or_default()
+                .insert((*row, *col), val.clone());
+        }
+    }
+    if by_part.is_empty() {
+        return Ok(source_bytes.to_vec());
+    }
+
+    let mut archive = open_and_validate_zip(source_bytes)?;
+    let mut out_buf = Cursor::new(Vec::with_capacity(source_bytes.len() + 1024));
+    {
+        let mut writer = ZipWriter::new(&mut out_buf);
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).map_err(|e| {
+                IpcError::new(
+                    "DOC_XLSX_INVALID_ARCHIVE",
+                    &format!("遍历 ZIP 失败: {e}"),
+                    false,
+                    false,
+                )
+            })?;
+            let name = entry.name().to_string();
+            if let Some(sheet_caches) = by_part.get(&name) {
+                let options = FileOptions::default()
+                    .compression_method(entry.compression())
+                    .last_modified_time(entry.last_modified());
+                let mut raw = Vec::new();
+                entry.read_to_end(&mut raw).map_err(|e| {
+                    IpcError::new(
+                        "DOC_XLSX_INVALID_ARCHIVE",
+                        &format!("读取工作表失败: {e}"),
+                        false,
+                        false,
+                    )
+                })?;
+                let patched = patch_worksheet_formula_caches(&raw, sheet_caches);
+                writer.start_file(&name, options).map_err(|e| {
+                    IpcError::new(
+                        "DOC_XLSX_WRITE_FAILED",
+                        &format!("写入工作表失败: {e}"),
+                        true,
+                        false,
+                    )
+                })?;
+                writer.write_all(&patched).map_err(|e| {
+                    IpcError::new(
+                        "DOC_XLSX_WRITE_FAILED",
+                        &format!("写入工作表内容失败: {e}"),
+                        true,
+                        false,
+                    )
+                })?;
+            } else {
+                writer.raw_copy_file(entry).map_err(|e| {
+                    IpcError::new(
+                        "DOC_XLSX_WRITE_FAILED",
+                        &format!("透传部件 {name} 失败: {e}"),
+                        true,
+                        false,
+                    )
+                })?;
+            }
+        }
+        writer.finish().map_err(|e| {
+            IpcError::new(
+                "DOC_XLSX_WRITE_FAILED",
+                &format!("封装 ZIP 失败: {e}"),
+                true,
+                false,
+            )
+        })?;
+    }
+    let out_bytes = out_buf.into_inner();
+    crate::doc::xlsx_validator::validate_xlsx_bytes_strict(&out_bytes)?;
+    Ok(out_bytes)
+}
+

@@ -1,0 +1,39 @@
+{
+  "id": "DOC-XLSX-WP1-2-FORMULA-AST-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T17:25:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类明确下达「按顺序继续推进」指令启动 Phase 1 WP-1.2（DOC-XLSX-WP1-2-FORMULA-AST-01）。",
+  "issue_trace": ".governance/issues/DOC-XLSX-WP1-2-FORMULA-AST-01.md",
+  "scope_reason": "Phase 1 WP-1.2：升级 xlsx_formula.rs 为跨表一等 AST + WorkbookCellLookup + AST 缓存与 RangeDepWatcher，清零 10 处死分支，修复 EDATE/CORREL/IRR/NPER/SEARCH 5 函数与 date1904，补齐 16 个刚需业务财务函数，并落地公式 <v> 缓存安全写回与 T-FORMULA-01/02。",
+  "allowed_files": [
+    ".governance/issues/DOC-XLSX-WP1-2-FORMULA-AST-01.md",
+    ".governance/scopes/DOC-XLSX-WP1-2-FORMULA-AST-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/doc/xlsx_formula.rs",
+    "src-tauri/src/doc/native_xlsx/writer_sheet.rs",
+    "src-tauri/src/doc/native_xlsx/writer_parts.rs",
+    "src-tauri/src/doc/native_xlsx/mod.rs",
+    "src-tauri/src/ed/xlsx_session/recalc.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "src-tauri/src/ag/action_meta_tools.rs",
+    "src-tauri/src/ag/action_providers/mod.rs",
+    "src-tauri/src/ag/turn_tool_dispatch.rs",
+    "src/components/ws/FileTree.tsx",
+    "src/services/deService.ts",
+    "src/services/edService.ts",
+    "src/types/fileFormats.ts",
+    "src-tauri/src/workspace/operation.rs"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": []
+}
