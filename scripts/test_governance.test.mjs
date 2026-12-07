@@ -217,11 +217,11 @@ describe('Test Governance', () => {
     expect(inventory.modules.ED.frontend_owned).toBe(30);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(576); // 2026-12-06：Wave 3 ED-WAVE3-FIX-01（表格列宽 DOM 收缩 + Callout lineHeight/表列宽同步）+2（574→576）；Wave 2 ED-WAVE2-FIX-01 +4（570→574）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(578); // 2026-12-07：Wave 4 ED-WAVE4-FIX-01（F1 封面 contentHash 一致性 + F2 DOCX 2.0 保存自动接受）+2（576→578）；Wave 3 +2（574→576）。
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(90); // 2026-12-06：Wave 3 SYS-WAVE3-FIX-01（F1 布局体检表元/Callout 校准 + 表格/Callout 样式回归）+2（88→90）；Wave 2 SYS-WAVE2-FIX-01 +8（80→88）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(92); // 2026-12-07：Wave 4 SYS-WAVE4-FIX-01（F1 UDE stage 版本对齐 + F3 封面孤行/宋体豁免）+2（90→92）；Wave 3 +2（88→90）。
     expect(inventory.modules.WS.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'WS')
@@ -233,7 +233,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.AG.frontend_owned).toBe(4);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'AG')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(246); // 2026-12-06：Wave 2 AG-WAVE2-FIX-01（F4 耗时/TaskRunDock 计划进度/Composer 解锁 + F5 BDocx 版本真值）+7（239→246）；2026-12-05：AG-DECISION-RECEIPT-01 +5（234→239）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(248); // 2026-12-07：Wave 4 AG-WAVE4-FIX-01（L3 modelDescriptor 透传 + createEmpty docx 恢复续跑）+2（246→248）；Wave 2 +7（239→246）。
     expect(inventory.modules.PRV.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'PRV')

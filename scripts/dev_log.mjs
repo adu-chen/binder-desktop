@@ -22,7 +22,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const BINARY_EXTS = [".xlsx", ".pptx", ".docx", ".pdf"];
+// G1 禁止纯文本 initialContent 的纯二进制格式（.docx 支持结构化 Markdown 编译建档，不在此列）
+const BINARY_EXTS = [".xlsx", ".pptx", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".zip", ".bin"];
 const PROTOCOL_LEAK_PATTERNS = [
   /<binder-turn-control/i,
   /"_binderTurn"/,
@@ -196,8 +197,35 @@ function buildTurnSummary(entries, ioRecords = []) {
   const valid = entries.filter((e) => !e.parseError);
   const traced = valid.filter((e) => Boolean(e.traceId));
   const timingSource = traced.length > 0 ? traced : valid;
-  const firstTs = timingSource.length ? timingSource[0].tsMs : null;
-  const lastTs = timingSource.length ? timingSource[timingSource.length - 1].tsMs : null;
+  const TURN_START_EVENTS = new Set(["turn_event.turn_started", "turn.started"]);
+  const TURN_END_EVENTS = new Set([
+    "turn_event.done",
+    "turn_event.error",
+    "turn_event.turn_completed",
+    "turn_event.turn_failed",
+    "turn.finished",
+    "turn.completed",
+  ]);
+  const POST_TURN_DIFF_EVENTS = new Set(["de.adjudicated", "de.expired", "de.save_promoted"]);
+  const startEntry = timingSource.find((e) => TURN_START_EVENTS.has(e.event)) ?? timingSource[0] ?? null;
+  let endEntry = null;
+  for (let i = timingSource.length - 1; i >= 0; i -= 1) {
+    if (TURN_END_EVENTS.has(timingSource[i].event)) {
+      endEntry = timingSource[i];
+      break;
+    }
+  }
+  if (!endEntry) {
+    for (let i = timingSource.length - 1; i >= 0; i -= 1) {
+      if (!POST_TURN_DIFF_EVENTS.has(timingSource[i].event)) {
+        endEntry = timingSource[i];
+        break;
+      }
+    }
+  }
+  if (!endEntry) endEntry = timingSource[timingSource.length - 1] ?? null;
+  const firstTs = startEntry ? startEntry.tsMs : null;
+  const lastTs = endEntry ? endEntry.tsMs : null;
   const durationMs = firstTs !== null && lastTs !== null ? Math.max(0, lastTs - firstTs) : null;
 
   const layers = {};
@@ -535,20 +563,41 @@ function checkHardGates(entries, ioRecords) {
 
   // Inspect model-io records for G1 (binary text write), G4 (false save/visual claim), G5 (internal protocol leak)
   let assistantText = "";
+  let inCompactionRequest = false;
   for (const rec of ioRecords) {
-    if (rec?.phase === "response_event" && rec?.details?.event === "chunk" && typeof rec?.details?.response?.text === "string") {
+    const isCompactionTagged =
+      rec?.purpose === "compaction" ||
+      rec?.details?.purpose === "compaction" ||
+      rec?.internal_compaction === true ||
+      rec?.details?.internal_compaction === true;
+    if (rec?.phase === "request_sending") {
+      const firstSysMsg = Array.isArray(rec?.details?.messages)
+        ? String(rec.details.messages[0]?.content || "")
+        : "";
+      inCompactionRequest = isCompactionTagged || firstSysMsg.includes("上下文压缩器");
+    } else if (rec?.phase === "http_response_received") {
+      inCompactionRequest = isCompactionTagged;
+    }
+
+    const skipForUserText = inCompactionRequest || isCompactionTagged;
+    if (!skipForUserText && rec?.phase === "response_event" && rec?.details?.event === "chunk" && typeof rec?.details?.response?.text === "string") {
       assistantText += rec.details.response.text;
     }
     const calls = rec?.details?.response?.tool_calls;
-    if (Array.isArray(calls)) {
+    if (!skipForUserText && Array.isArray(calls)) {
       for (const call of calls) {
         if (call?.name === "plan_workspace_operation" && typeof call?.arguments === "string") {
           try {
             const parsed = JSON.parse(call.arguments);
+            const topHasText = typeof parsed?.initialContent === "string" && parsed.initialContent.trim().length > 0;
+            const topTarget = String(parsed?.targetPath || parsed?.path || parsed?.relPath || "").toLowerCase();
+            if (topHasText && topTarget && BINARY_EXTS.some((ext) => topTarget.endsWith(ext))) {
+              violations.push({ gate: "G1", seq: null, event: "model_io.tool_call", reason: `text initialContent targeting binary ${topTarget}` });
+            }
             for (const op of parsed?.operations || []) {
-              const target = String(op?.targetPath || op?.path || "").toLowerCase();
-              const hasText = typeof op?.initialContent === "string" && op.initialContent.trim().length > 0;
-              if (hasText && BINARY_EXTS.some((ext) => target.endsWith(ext))) {
+              const target = String(op?.targetPath || op?.path || op?.relPath || "").toLowerCase();
+              const hasText = (typeof op?.initialContent === "string" && op.initialContent.trim().length > 0) || topHasText;
+              if (hasText && target && BINARY_EXTS.some((ext) => target.endsWith(ext))) {
                 violations.push({ gate: "G1", seq: null, event: "model_io.tool_call", reason: `text initialContent targeting binary ${target}` });
               }
             }
@@ -557,6 +606,14 @@ function checkHardGates(entries, ioRecords) {
           }
         }
       }
+    }
+    if (
+      rec?.phase === "response_finished" ||
+      rec?.phase === "stream_finished" ||
+      rec?.phase === "round_finished" ||
+      (rec?.phase === "response_event" && rec?.details?.event === "done")
+    ) {
+      inCompactionRequest = false;
     }
   }
 
