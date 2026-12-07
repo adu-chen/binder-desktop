@@ -1,0 +1,39 @@
+{
+  "id": "ED-XLSX-WP3-1F-CLOSEOUT-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「下一步WP-3.1f」，推进 WP-3.1 收口：sheet 能力目录对齐、引导纠偏、旧工具弃用提示。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP3-1F-CLOSEOUT-01.md",
+  "scope_reason": "sheet.* 结构与草稿事务模型不兼容，正确路径是既有 S1 动作 workbook.manage_sheet；本轮对齐目录与错误引导，并标注 auto_fit 为前端能力、propose_workbook_ops 为兼容别名。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP3-1F-CLOSEOUT-01.md",
+    ".governance/scopes/ED-XLSX-WP3-1F-CLOSEOUT-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/ag/xlsx_ude_tools.rs",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "src-tauri/src/ag/tool_registry.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src/**",
+    "src-tauri/src/doc",
+    "src-tauri/src/ed",
+    "src-tauri/src/ag/action_providers"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "sheet.* 的草稿事务化（DiffCard 预览 + 接受后结构落盘）未实现：需新增「草稿态 StructureCheckpoint 字节 + accept/save 接线」的独立设计，不作为本轮隐式包含。",
+    "layout.auto_fit 仍为前端 Ribbon 能力，代理侧不提供（目录已如实标注）。",
+    "propose_workbook_ops 保留为兼容别名，未删除；退场需确认无外部调用后再单独立单。",
+    "ADUS 未刷新：本轮未新增 @GOV ID，unindexed_block_ids 维持既有 6 项失败。"
+  ],
+  "_archived_at": "2026-12-08T02:15:00Z"
+}

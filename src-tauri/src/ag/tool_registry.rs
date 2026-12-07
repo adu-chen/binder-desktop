@@ -2468,7 +2468,7 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "propose_workbook_ops",
-                "description": "向可编辑标准 XLSX 工作簿提交范围级 Diff 提案（先经后端隔离 dry-run 与公式校验，绝不直写磁盘，也不绕过人类裁决）。只读原件将明确拒绝对话。支持 set_value、set_formula、clear、apply_style（单格样式）与 apply_style_range（矩形选区批量样式，算作 1 条操作，单批展开上限 10000 格）。",
+                "description": "（兼容别名，推荐改用 xlsx_edit）向可编辑标准 XLSX 工作簿提交范围级 Diff 提案（先经后端隔离 dry-run 与公式校验，绝不直写磁盘，也不绕过人类裁决）。只读原件将明确拒绝对话。支持 set_value、set_formula、clear、apply_style（单格样式）与 apply_style_range（矩形选区批量样式，算作 1 条操作，单批展开上限 10000 格）。",
                 "parameters": {
                     "type": "object",
                     "properties": {

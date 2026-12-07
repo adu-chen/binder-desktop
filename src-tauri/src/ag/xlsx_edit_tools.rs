@@ -890,6 +890,22 @@ pub fn split_xlsx_edit_operations(
                 expanded_cells += 1;
                 translated.push(item.clone());
             }
+            "sheet.add" | "sheet.rename" | "sheet.delete" | "sheet.duplicate" => {
+                return Err(IpcError::new(
+                    "AG_XLSX_OP_USE_ACTION",
+                    "工作表结构变更不走 xlsx_edit 的草稿事务：请改用 invoke_action `workbook.manage_sheet`（S1 可撤销，独立确认）",
+                    false,
+                    false,
+                ))
+            }
+            "layout.auto_fit" => {
+                return Err(IpcError::new(
+                    "AG_XLSX_OP_FRONTEND_ONLY",
+                    "自动列宽依赖画布文本测量，属前端 Ribbon 能力，代理侧不提供",
+                    false,
+                    false,
+                ))
+            }
             other => {
                 return Err(IpcError::new(
                     "AG_XLSX_OP_UNSUPPORTED",
@@ -2004,6 +2020,18 @@ mod tests {
         })])
         .unwrap_err();
         assert_eq!(missing_sheet.code, "AG_TOOL_ARG");
+
+        let sheet_op = translate_xlsx_edit_operations(&[serde_json::json!({
+            "op": "sheet.add", "sheetId": "1", "name": "汇总"
+        })])
+        .unwrap_err();
+        assert_eq!(sheet_op.code, "AG_XLSX_OP_USE_ACTION");
+
+        let auto_fit = translate_xlsx_edit_operations(&[serde_json::json!({
+            "op": "layout.auto_fit", "sheetId": "1", "cols": [0]
+        })])
+        .unwrap_err();
+        assert_eq!(auto_fit.code, "AG_XLSX_OP_FRONTEND_ONLY");
 
         let over_budget = translate_xlsx_edit_operations(&[serde_json::json!({
             "op": "cell.clear", "sheetId": "1",

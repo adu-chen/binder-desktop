@@ -176,9 +176,10 @@ fn catalog_json() -> Value {
                 "status": "ready",
                 "ops": [
                     {"op":"merge.set","domain":"merge","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","range":"range","merge":"bool"},"example":{"op":"merge.set","sheetId":"1","range":{"startRow":0,"endRow":0,"startCol":0,"endCol":3},"merge":true}},
-                    {"op":"sheet.add","domain":"merge","status":"planned","available":false,"implementedBy":"xlsx_edit (后续批次)","args":{"name":"string"},"example":{"op":"sheet.add","name":"汇总"}},
-                    {"op":"sheet.rename","domain":"merge","status":"planned","available":false,"implementedBy":"xlsx_edit (后续批次)","args":{"sheetId":"string","name":"string"},"example":{"op":"sheet.rename","sheetId":"2","name":"月度汇总"}},
-                    {"op":"sheet.delete","domain":"merge","status":"planned","available":false,"implementedBy":"xlsx_edit (后续批次)","args":{"sheetId":"string"},"example":{"op":"sheet.delete","sheetId":"3"}}
+                    {"op":"sheet.add","domain":"merge","status":"ready","available":true,"implementedBy":"invoke_action:workbook.manage_sheet","args":{"name":"string"},"example":{"op":"sheet.add","name":"汇总"}},
+                    {"op":"sheet.rename","domain":"merge","status":"ready","available":true,"implementedBy":"invoke_action:workbook.manage_sheet","args":{"sheetId":"string","name":"string"},"example":{"op":"sheet.rename","sheetId":"2","name":"月度汇总"}},
+                    {"op":"sheet.duplicate","domain":"merge","status":"ready","available":true,"implementedBy":"invoke_action:workbook.manage_sheet","args":{"sheetId":"string"},"example":{"op":"sheet.duplicate","sheetId":"2"}},
+                    {"op":"sheet.delete","domain":"merge","status":"ready","available":true,"implementedBy":"invoke_action:workbook.manage_sheet","args":{"sheetId":"string"},"example":{"op":"sheet.delete","sheetId":"3"}}
                 ]
             },
             {
@@ -189,7 +190,7 @@ fn catalog_json() -> Value {
                     {"op":"layout.set_dimensions","domain":"layout","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","colWidths":"map<col,width>?","rowHeights":"map<row,height>?"},"example":{"op":"layout.set_dimensions","sheetId":"1","colWidths":{"0":18}}},
                     {"op":"layout.freeze","domain":"layout","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","rows":"u32","cols":"u32"},"example":{"op":"layout.freeze","sheetId":"1","rows":1,"cols":0}},
                     {"op":"layout.hide","domain":"layout","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","rows":"array<u32>?","cols":"array<u32>?"},"example":{"op":"layout.hide","sheetId":"1","rows":[3]}},
-                    {"op":"layout.auto_fit","domain":"layout","status":"planned","available":false,"implementedBy":"xlsx_edit (后续批次)","args":{"sheetId":"string","cols":"array<u32>"},"example":{"op":"layout.auto_fit","sheetId":"1","cols":[0,1,2]}}
+                    {"op":"layout.auto_fit","domain":"layout","status":"planned","available":false,"implementedBy":"ED Ribbon（前端文本测量，代理侧不提供）","args":{"sheetId":"string","cols":"array<u32>"},"example":{"op":"layout.auto_fit","sheetId":"1","cols":[0,1,2]}}
                 ]
             },
             {
@@ -682,6 +683,22 @@ mod tests {
             .all(|op| op["status"] == "ready"
                 && op["available"] == true
                 && op["implementedBy"] == "xlsx_edit"));
+        let merge_only = exec_xlsx_op_catalog(&ctx, &json!({ "domain": "merge" })).unwrap();
+        let merge_only: Value = serde_json::from_str(&merge_only).unwrap();
+        let merge_ops = merge_only["domains"][0]["ops"].as_array().unwrap();
+        assert!(merge_ops.iter().any(|op| op["op"] == "sheet.add"
+            && op["status"] == "ready"
+            && op["implementedBy"] == "invoke_action:workbook.manage_sheet"));
+        let layout_only = exec_xlsx_op_catalog(&ctx, &json!({ "domain": "layout" })).unwrap();
+        let layout_only: Value = serde_json::from_str(&layout_only).unwrap();
+        assert!(layout_only["domains"][0]["ops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|op| op["op"] == "layout.auto_fit"
+                && op["status"] == "planned"
+                && op["implementedBy"].as_str().unwrap_or("").contains("ED Ribbon")));
+
         let page_only = exec_xlsx_op_catalog(&ctx, &json!({ "domain": "page" })).unwrap();
         let page_only: Value = serde_json::from_str(&page_only).unwrap();
         assert!(page_only["domains"][0]["ops"]
