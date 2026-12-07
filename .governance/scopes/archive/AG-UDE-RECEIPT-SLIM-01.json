@@ -1,0 +1,29 @@
+{
+  "id": "AG-UDE-RECEIPT-SLIM-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T10:46:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类下发派单 AG-UDE-RECEIPT-SLIM-01，并授权治理后按模块提交。",
+  "issue_trace": ".governance/issues/AG-UDE-RECEIPT-SLIM-01.md",
+  "scope_reason": "在 SQLite PendingDiff 落盘后克隆裁剪模型可见 staged（移除 preparedOperations 并递归占位替换 data:image/...;base64,...），防止 72KB Mermaid Base64 PNG 撑爆模型上下文；收口 ui_tools.rs vision=false 降级文案（无 visual_attached 外泄、提示本回合勿重复调用 ui_capture_visual）。",
+  "allowed_files": [
+    ".governance/issues/AG-UDE-RECEIPT-SLIM-01.md",
+    ".governance/scopes/archive/AG-UDE-RECEIPT-SLIM-01.json",
+    "src-tauri/src/ag/docx_ude_tools.rs",
+    "src-tauri/src/ag/ui_tools.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "G5 真实桌面应用端到端验证（Mermaid 插入 docx_edit 后 SQLite PendingDiff 正常渲染与接受、模型工具回执体积受控、vision=false 时不再重复调用 ui_capture_visual）待重启桌面端实测。"
+  ]
+}

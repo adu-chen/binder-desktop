@@ -703,7 +703,8 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
         let detail = resp
             .payload
             .as_ref()
-            .and_then(|p| serde_json::to_string(p).ok())
+            .map(sanitize_staged_for_model_receipt)
+            .and_then(|p| serde_json::to_string(&p).ok())
             .map(|s| format!("{err_msg} (diagnostic: {s})"))
             .unwrap_or_else(|| err_msg.to_string());
         return Err(IpcError::new(err_code, &detail, retriable, false));
@@ -907,20 +908,87 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
                 )
             })
         });
+    let receipt = build_docx_edit_model_receipt(
+        created_diff_id.as_deref(),
+        created_batch_id.as_deref(),
+        &effective_rel_path,
+        dry_run,
+        &staged,
+        &host_diagnostics,
+        diag_hint.as_deref(),
+    );
+    serde_json::to_string(&receipt)
+        .map_err(|e| IpcError::new("AG_UDE_SERIALIZE_FAILED", &format!("{e}"), false, false))
+}
+
+fn redact_image_data_uris_in_value(value: &mut Value) {
+    match value {
+        Value::String(s) => {
+            let lower = s.to_ascii_lowercase();
+            if let Some(pos) = lower.find("data:image/") {
+                if lower[pos..].contains(";base64,") {
+                    let kb = s.len().div_ceil(1024).max(1);
+                    *s = format!("[image_data_uri_omitted: {kb}KB]");
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                redact_image_data_uris_in_value(item);
+            }
+        }
+        Value::Object(map) => {
+            for v in map.values_mut() {
+                redact_image_data_uris_in_value(v);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// 构造回传给模型的轻量 `staged` 视图：
+/// - 移除供 Rust/SQLite PendingDiff 落盘专用的 `preparedOperations`（含 Mermaid/视觉对象预渲染 Base64 PNG）；
+/// - 递归剥离任意残留的 `data:image/...;base64,...` 字节流为轻量占位，避免撑爆上下文窗口。
+/// 注意：严禁在 SQLite `PendingDiff` 落盘前调用本函数，落盘路径必须使用完整的原始 `staged`。
+pub(crate) fn sanitize_staged_for_model_receipt(staged: &Value) -> Value {
+    let mut slim = staged.clone();
+    if let Some(obj) = slim.as_object_mut() {
+        obj.remove("preparedOperations");
+        obj.remove("prepared_operations");
+    }
+    redact_image_data_uris_in_value(&mut slim);
+    slim
+}
+
+fn build_docx_edit_model_receipt(
+    created_diff_id: Option<&str>,
+    created_batch_id: Option<&str>,
+    effective_rel_path: &str,
+    dry_run: bool,
+    staged: &Value,
+    host_diagnostics: &[super::turn_proposal_projection::HostDiagnosticV1],
+    diag_hint: Option<&str>,
+) -> Value {
+    let model_staged = sanitize_staged_for_model_receipt(staged);
     let mut receipt = json!({
         "ok": true,
         "diff_id": created_diff_id,
         "proposal_batch_id": created_batch_id,
         "rel_path": effective_rel_path,
-        "status": if created_diff_id.is_some() { "pending" } else if dry_run { "dry_run" } else { "staged" },
-        "staged": staged,
+        "status": if created_diff_id.is_some() {
+            "pending"
+        } else if dry_run {
+            "dry_run"
+        } else {
+            "staged"
+        },
+        "staged": model_staged,
         "hostDiagnostics": host_diagnostics,
     });
     if let Some(hint) = diag_hint {
         receipt["diagnosticHint"] = json!(hint);
     }
-    serde_json::to_string(&receipt)
-        .map_err(|e| IpcError::new("AG_UDE_SERIALIZE_FAILED", &format!("{e}"), false, false))
+    receipt
 }
 
 /// DIFF-P1-14（契约三 §2）：根据 `ude_batch` 操作清单与受影响非内容域生成语义化 `locationLabel`
@@ -1469,5 +1537,83 @@ mod tests {
             canonical_docx_catalog_query_key(&json!({ "domains": ["block"] })),
             "仅查 chart 裁剪版与查完整 block 域不得误判去重"
         );
+    }
+
+    // covers: BR-AG-DATA-018
+    #[test]
+    fn docx_edit_model_receipt_strips_prepared_operations_and_base64_image_data_uris() {
+        let huge_png = format!("data:image/png;base64,{}", "A".repeat(72 * 1024));
+        let nested_svg = format!("data:image/svg+xml;base64,{}", "B".repeat(65 * 1024));
+        let staged = json!({
+            "prevRevision": 3,
+            "postEditRevision": 4,
+            "postEditContentHash": "hash_after_4",
+            "targetPath": "reports/arch.docx",
+            "affectedBlockIds": ["b_mermaid_1"],
+            "affectedDomains": ["body"],
+            "highlights": [
+                {
+                    "blockId": "b_mermaid_1",
+                    "op": "object.insert_visual",
+                    "beforeText": "",
+                    "afterText": "系统架构图",
+                    "previewDataUrl": nested_svg
+                }
+            ],
+            "linterReport": { "issues": [] },
+            "preparedOperations": [
+                {
+                    "op": "object.insert_visual",
+                    "kind": "mermaid",
+                    "spec": {
+                        "code": "graph TD; A-->B;",
+                        "_renderedSrc": huge_png
+                    }
+                }
+            ]
+        });
+
+        let receipt = build_docx_edit_model_receipt(
+            Some("diff_123"),
+            Some("batch_456"),
+            "reports/arch.docx",
+            false,
+            &staged,
+            &[],
+            None,
+        );
+        let serialized = serde_json::to_string(&receipt).expect("serialize slim receipt");
+
+        // 原始 staged 不得被修改，保证 SQLite PendingDiff 落盘路径完整保留 preparedOperations 与 Base64 PNG
+        assert!(
+            staged["preparedOperations"][0]["spec"]["_renderedSrc"]
+                .as_str()
+                .unwrap()
+                .starts_with("data:image/png;base64,"),
+            "原始 staged 必须保持完整供 SQLite 落盘"
+        );
+
+        // 模型可见回执必须剥离 preparedOperations 与一切 data:image/ Base64 原文且体积严格受控
+        assert!(
+            receipt["staged"].get("preparedOperations").is_none(),
+            "模型回执不得包含 preparedOperations"
+        );
+        assert!(
+            !serialized.to_ascii_lowercase().contains("data:image/"),
+            "模型回执不得包含任何 data:image/ Base64 原文"
+        );
+        assert!(
+            serialized.contains("[image_data_uri_omitted:"),
+            "残留图片 data URI 必须替换为轻量占位"
+        );
+        assert!(
+            serialized.len() < 4096,
+            "裁剪后模型回执体积必须严格受控（实际 {} 字节）",
+            serialized.len()
+        );
+        assert_eq!(receipt["status"], "pending");
+        assert_eq!(receipt["diff_id"], "diff_123");
+        assert_eq!(receipt["staged"]["postEditRevision"], 4);
+        assert_eq!(receipt["staged"]["highlights"][0]["afterText"], "系统架构图");
     }
 }

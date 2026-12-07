@@ -104,7 +104,7 @@ pub fn authorize_ui_tool(
             }
             if !vision_enabled {
                 return Ok(UiToolAuthVerdict::DowngradeToLayoutAudit {
-                    reason: "当前模型不支持视觉输入，已自动降级为 L1/L2 客观布局体检（visual_attached: false）".to_string(),
+                    reason: "当前模型不支持视觉输入，已自动降级为客观版式指标体检；本回合请勿再次调用 ui_capture_visual，改用 ui_audit_layout 获取客观版式指标".to_string(),
                 });
             }
             Ok(UiToolAuthVerdict::Allow)
@@ -483,6 +483,17 @@ pub async fn exec_ui_audit_layout<R: tauri::Runtime>(
     format_bridge_response_json("ui_audit_layout", resp)
 }
 
+fn build_visual_capture_downgrade_meta(reason: &str, provider: &str, model: &str) -> Value {
+    json!({
+        "source": "ui_visual_capture",
+        "data_only": true,
+        "visual_attached": false,
+        "vision_note": format!("{reason}（当前模型：{provider}/{model}）"),
+        "suggested_tool": "ui_audit_layout",
+        "do_not_retry_this_turn": true,
+    })
+}
+
 /**
  * @GOV
  * codes:    BR-AG-DATA-017-API-AG-AG-VISUAL-WORKBENCH-005, BR-AG-VERIFY-002-API-AG-AG-VISUAL-WORKBENCH-005
@@ -510,13 +521,7 @@ pub async fn exec_ui_capture_visual<R: tauri::Runtime>(
         None,
     )?;
     if let UiToolAuthVerdict::DowngradeToLayoutAudit { reason } = verdict {
-        let meta = json!({
-            "source": "ui_visual_capture",
-            "data_only": true,
-            "visual_attached": false,
-            "vision_note": format!("{reason}（当前模型：{provider}/{model}）"),
-            "suggested_tool": "ui_audit_layout",
-        });
+        let meta = build_visual_capture_downgrade_meta(&reason, provider, model);
         return Ok((meta.to_string(), None));
     }
 
@@ -852,10 +857,24 @@ mod tests {
             None,
         )
         .unwrap();
-        assert!(matches!(
-            downgraded,
-            UiToolAuthVerdict::DowngradeToLayoutAudit { .. }
-        ));
+        match downgraded {
+            UiToolAuthVerdict::DowngradeToLayoutAudit { reason } => {
+                assert!(!reason.contains("visual_attached"), "自然语言 reason 不得泄露协议字段: {reason}");
+                assert!(reason.contains("客观版式指标体检"));
+                assert!(
+                    reason.contains("请勿再次调用 ui_capture_visual"),
+                    "已知 vision=false 时必须明确提示本回合勿重复调用 ui_capture_visual: {reason}"
+                );
+                let meta = build_visual_capture_downgrade_meta(&reason, "deepseek", "deepseek-chat");
+                assert_eq!(meta["visual_attached"], false);
+                assert_eq!(meta["suggested_tool"], "ui_audit_layout");
+                assert_eq!(meta["do_not_retry_this_turn"], true);
+                let note = meta["vision_note"].as_str().unwrap();
+                assert!(!note.contains("visual_attached"));
+                assert!(note.contains("请勿再次调用 ui_capture_visual"));
+            }
+            other => panic!("expected DowngradeToLayoutAudit, got {other:?}"),
+        }
         assert_eq!(
             authorize_ui_tool(
                 UiCapabilityTier::CaptureVisual,
