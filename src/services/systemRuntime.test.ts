@@ -2018,6 +2018,96 @@ describe("SYS-WAVE6-AUDIT-FIX-01: F2 表格 8px 微溢出容差、表级去重�
       ({ left: 0, top: 1240, right: 200, bottom: 1340, width: 200, height: 100 } as DOMRect);
     root.appendChild(brokenRealImg);
 
+    // 5. SYS-WAVE8-TABLE-SEAM-FIX-01（F1）：跨页表格内含 PaginationExtension 注入的 tr.ed-table-page-seam
+    //    导致 table.scrollWidth = clientWidth + 96px（右页边距出血条）；真实数据行未溢出时不得误报，
+    //    克隆的 .ed-table-page-repeat 表头不重复扫描；而真实跨页超宽表格仍必须报 error。
+    const seamOkTable = document.createElement("table");
+    seamOkTable.setAttribute("data-block-id", "b_tbl_seam_ok_w8");
+    defineScrollBox(seamOkTable, 602, 698); // +96px 来自 tr.ed-table-page-seam 出血条
+    seamOkTable.getBoundingClientRect = () =>
+      ({ left: 0, top: 1360, right: 602, bottom: 1460, width: 602, height: 100 } as DOMRect);
+    const seamOkBody = document.createElement("tbody");
+    const seamOkDataRow = document.createElement("tr");
+    defineScrollBox(seamOkDataRow, 602, 602);
+    const seamOkTd = document.createElement("td");
+    defineScrollBox(seamOkTd, 120, 120);
+    seamOkTd.textContent = "正常跨页数据行";
+    seamOkDataRow.appendChild(seamOkTd);
+    seamOkBody.appendChild(seamOkDataRow);
+    const seamDecorRow = document.createElement("tr");
+    seamDecorRow.className = "ed-table-page-seam";
+    seamDecorRow.setAttribute("aria-hidden", "true");
+    defineScrollBox(seamDecorRow, 602, 698);
+    const seamDecorTd = document.createElement("td");
+    const repeatHeaderTable = document.createElement("table");
+    repeatHeaderTable.className = "ed-table-page-repeat";
+    repeatHeaderTable.setAttribute("data-block-id", "b_tbl_seam_repeat_ignored_w8");
+    defineScrollBox(repeatHeaderTable, 602, 698);
+    seamDecorTd.appendChild(repeatHeaderTable);
+    seamDecorRow.appendChild(seamDecorTd);
+    seamOkBody.appendChild(seamDecorRow);
+    seamOkTable.appendChild(seamOkBody);
+    root.appendChild(seamOkTable);
+
+    const seamRealOverflowTable = document.createElement("table");
+    seamRealOverflowTable.setAttribute("data-block-id", "b_tbl_seam_overflow_w8");
+    defineScrollBox(seamRealOverflowTable, 602, 720);
+    seamRealOverflowTable.getBoundingClientRect = () =>
+      ({ left: 0, top: 1480, right: 602, bottom: 1560, width: 602, height: 80 } as DOMRect);
+    const seamOvBody = document.createElement("tbody");
+    const seamOvDataRow = document.createElement("tr");
+    defineScrollBox(seamOvDataRow, 602, 720); // 真实数据行超宽 118px
+    const seamOvTd = document.createElement("td");
+    defineScrollBox(seamOvTd, 120, 120);
+    seamOvTd.textContent = "真实超宽跨页行";
+    seamOvDataRow.appendChild(seamOvTd);
+    seamOvBody.appendChild(seamOvDataRow);
+    const seamOvDecorRow = document.createElement("tr");
+    seamOvDecorRow.className = "ed-table-page-seam";
+    seamOvBody.appendChild(seamOvDecorRow);
+    seamRealOverflowTable.appendChild(seamOvBody);
+    root.appendChild(seamRealOverflowTable);
+
+    // 6. B1-a（Wave 8 扩展）：跨页 Callout 内含 .rm-page-gap（602->698, +96px）不误报；
+    //    真实超宽跨页 Callout（740px）仍报 error。
+    const seamCalloutOk = document.createElement("div");
+    seamCalloutOk.className = "ed-callout";
+    seamCalloutOk.setAttribute("data-block-id", "b_callout_seam_ok_w8");
+    defineScrollBox(seamCalloutOk, 602, 698);
+    seamCalloutOk.getBoundingClientRect = () =>
+      ({ left: 0, top: 1565, right: 602, bottom: 1580, width: 602, height: 15 } as DOMRect);
+    const calloutP1 = document.createElement("p");
+    calloutP1.setAttribute("data-block-id", "b_callout_seam_p1_w8");
+    defineScrollBox(calloutP1, 578, 578);
+    calloutP1.style.fontSize = "14px";
+    calloutP1.style.lineHeight = "21px";
+    calloutP1.textContent = "跨页要点说明文本";
+    const calloutGap = document.createElement("div");
+    calloutGap.className = "rm-page-gap rm-page-gap-block";
+    defineScrollBox(calloutGap, 698, 698);
+    seamCalloutOk.appendChild(calloutP1);
+    seamCalloutOk.appendChild(calloutGap);
+    root.appendChild(seamCalloutOk);
+
+    const seamCalloutOverflow = document.createElement("div");
+    seamCalloutOverflow.className = "ed-callout";
+    seamCalloutOverflow.setAttribute("data-block-id", "b_callout_seam_overflow_w8");
+    defineScrollBox(seamCalloutOverflow, 602, 740);
+    seamCalloutOverflow.getBoundingClientRect = () =>
+      ({ left: 0, top: 1582, right: 602, bottom: 1598, width: 602, height: 16 } as DOMRect);
+    const calloutWideP = document.createElement("p");
+    calloutWideP.setAttribute("data-block-id", "b_callout_seam_wide_p_w8");
+    defineScrollBox(calloutWideP, 578, 740);
+    calloutWideP.style.fontSize = "14px";
+    calloutWideP.style.lineHeight = "21px";
+    calloutWideP.textContent = "UNBREAKABLE_WIDE_CALLOUT_CONTENT";
+    const calloutGap2 = document.createElement("div");
+    calloutGap2.className = "rm-page-gap rm-page-gap-block";
+    defineScrollBox(calloutGap2, 698, 698);
+    seamCalloutOverflow.appendChild(calloutWideP);
+    seamCalloutOverflow.appendChild(calloutGap2);
+    root.appendChild(seamCalloutOverflow);
+
     document.body.appendChild(root);
     try {
       const report = runLayoutAudit({ relPath: "Q3 业务复盘汇报.docx", root });
@@ -2038,6 +2128,15 @@ describe("SYS-WAVE6-AUDIT-FIX-01: F2 表格 8px 微溢出容差、表级去重�
       // 父表未溢出时的单格真实超宽 (>8px) 仍精确上报
       expect(overflowIds).toContain("b_tbl_cell_only_c_0_0");
       expect(overflows.find((i) => i.elementId === "b_tbl_cell_only_c_0_0")?.severity).toBe("error");
+
+      // F1（Wave 8）：跨页表/Callout 96px 分页缝不误报、缝内克隆表头忽略；真实跨页超宽仍报 error
+      expect(overflowIds).not.toContain("b_tbl_seam_ok_w8");
+      expect(overflowIds).not.toContain("b_tbl_seam_repeat_ignored_w8");
+      expect(overflowIds).toContain("b_tbl_seam_overflow_w8");
+      expect(overflows.find((i) => i.elementId === "b_tbl_seam_overflow_w8")?.metrics.overflowPx).toBe(118);
+      expect(overflowIds).not.toContain("b_callout_seam_ok_w8");
+      expect(overflowIds).toContain("b_callout_seam_overflow_w8");
+      expect(overflows.find((i) => i.elementId === "b_callout_seam_overflow_w8")?.metrics.overflowPx).toBe(138);
 
       // 表元短文本不误报 orphan_line
       expect(report.issues.filter((i) => i.kind === "orphan_line")).toHaveLength(0);

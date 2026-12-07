@@ -1,0 +1,30 @@
+{
+  "id": "SYS-WAVE8-TABLE-SEAM-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T12:16:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类明确批准执行 SYS-WAVE8-TABLE-SEAM-FIX-01，并授权治理后按模块提交。",
+  "issue_trace": ".governance/issues/SYS-WAVE8-TABLE-SEAM-FIX-01.md",
+  "scope_reason": "Wave 8 SYS 修复：layoutAuditProbe 跳过 .ed-table-page-seam/.rm-page-gap 内部装饰节点，跨页表格/Callout 容器改用真实内容子节点宽度衡量溢出，ui_bridge.rs 预期离屏交接日志降级为 INFO，并补齐前端与 Rust 回归单测。",
+  "allowed_files": [
+    ".governance/issues/SYS-WAVE8-TABLE-SEAM-FIX-01.md",
+    ".governance/scopes/archive/SYS-WAVE8-TABLE-SEAM-FIX-01.json",
+    "src/services/layoutAuditProbe.ts",
+    "src-tauri/src/ipc/ui_bridge.rs",
+    "src/services/systemRuntime.test.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "真实 Tauri 桌面端《推荐系统排序模型优化方案.docx》跨页 5 列表格复测待合流重启后统一验证。"
+  ]
+}

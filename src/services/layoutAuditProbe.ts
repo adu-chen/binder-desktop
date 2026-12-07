@@ -317,7 +317,7 @@ export function runLayoutAudit(options?: {
     const overflowingTables = new Set<Element>();
 
     blockCandidates.forEach((el, idx) => {
-      if (seenEls.has(el)) return;
+      if (seenEls.has(el) || Boolean(el.closest(".ed-table-page-seam, .rm-page-gap"))) return;
       seenEls.add(el);
 
       const pageIndex = resolvePageForElement(el, containerPageIndex);
@@ -342,7 +342,41 @@ export function runLayoutAudit(options?: {
       const parentTable = tag !== "table" ? el.closest("table") : null;
       const isTableOrCell = tag === "table" || Boolean(parentTable);
       const overflowThreshold = isTableOrCell ? 8 : 2;
-      const overflowPx = Math.round((htmlEl.scrollWidth || 0) - (htmlEl.clientWidth || 0));
+      let effectiveScrollWidth = htmlEl.scrollWidth || 0;
+      if (tag === "table" && el.querySelector("tr.ed-table-page-seam")) {
+        // 跨页表格内由 PaginationExtension 注入的 tr.ed-table-page-seam 携带通栏出血分页条（向右侧出血页边距 96px），
+        // 会直接污染 table.scrollWidth 导致恒定 +96px 假溢出；改用非分页缝真实数据行的最大宽度衡量真实表格溢出。
+        const realRows = Array.from((el as HTMLTableElement).rows || []).filter(
+          (row) => !row.classList.contains("ed-table-page-seam"),
+        );
+        if (realRows.length > 0) {
+          let maxRealRowWidth = 0;
+          for (const row of realRows) {
+            const rw = row.scrollWidth || row.clientWidth || 0;
+            if (rw > maxRealRowWidth) maxRealRowWidth = rw;
+          }
+          effectiveScrollWidth = maxRealRowWidth;
+        }
+      } else if (tag !== "table" && el.querySelector(".rm-page-gap")) {
+        // 跨页 Callout / blockquote / 列表 / 段落内部由 PaginationExtension 注入的 .rm-page-gap 同样向右侧出血 96px，
+        // 导致容器 scrollWidth 恒等于 clientWidth + 96；改用排除 .rm-page-gap 后的真实内容子节点最大宽度衡量溢出。
+        let maxRealChildWidth = 0;
+        const inspectChildren = (parent: Element) => {
+          for (const child of Array.from(parent.children)) {
+            if (child.classList.contains("rm-page-gap")) continue;
+            if (child.querySelector(".rm-page-gap")) {
+              inspectChildren(child);
+              continue;
+            }
+            const childHtml = child as HTMLElement;
+            const cw = childHtml.scrollWidth || childHtml.clientWidth || 0;
+            if (cw > maxRealChildWidth) maxRealChildWidth = cw;
+          }
+        };
+        inspectChildren(el);
+        effectiveScrollWidth = maxRealChildWidth;
+      }
+      const overflowPx = Math.round(effectiveScrollWidth - (htmlEl.clientWidth || 0));
       if (
         htmlEl.clientWidth > 0 &&
         overflowPx > overflowThreshold &&
@@ -358,7 +392,7 @@ export function runLayoutAudit(options?: {
           severity: overflowPx > 16 ? "error" : "warning",
           metrics: {
             overflowPx,
-            scrollWidth: htmlEl.scrollWidth,
+            scrollWidth: effectiveScrollWidth,
             clientWidth: htmlEl.clientWidth,
           },
         });

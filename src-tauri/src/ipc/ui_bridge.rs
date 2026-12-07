@@ -330,6 +330,25 @@ pub async fn request_frontend<R: tauri::Runtime>(
     request_window(app, target, UI_TOOL_REQUEST_EVENT, req, cancel_flag).await
 }
 
+/// 主窗口未命中目标激活标签时返回 `UI_AUDIT_TARGET_NOT_ACTIVE` / `UI_CAPTURE_TARGET_NOT_ACTIVE`，
+/// 属于自动切换离屏渲染的预期交接，不应在日志中误标 `WARN`。
+fn ui_bridge_response_log_level(resp: &UiBridgeResponseV1) -> &'static str {
+    if resp.ok {
+        return "INFO";
+    }
+    let is_expected_offscreen_handoff = resp.error.as_ref().is_some_and(|e| {
+        matches!(
+            e.code.as_str(),
+            "UI_AUDIT_TARGET_NOT_ACTIVE" | "UI_CAPTURE_TARGET_NOT_ACTIVE"
+        )
+    });
+    if is_expected_offscreen_handoff {
+        "INFO"
+    } else {
+        "WARN"
+    }
+}
+
 /// 后端向指定窗口（或全局事件）发起受控反向请求并异步等待回执（供主窗口与 `offscreen-renderer` 共用）。
 pub async fn request_window<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
@@ -418,7 +437,7 @@ pub async fn request_window<R: tauri::Runtime>(
                         if crate::ag::dev_log::track_a_enabled() {
                             crate::ag::dev_log::emit_v2(
                                 "AG_VISUAL",
-                                if resp.ok { "INFO" } else { "WARN" },
+                                ui_bridge_response_log_level(&resp),
                                 Some(&req.turn_id),
                                 None,
                                 None,
@@ -646,5 +665,31 @@ mod tests {
         assert_eq!(hub.pending_count(), 0);
         assert!(rx1.await.is_err());
         assert!(rx2.await.is_err());
+    }
+
+    // covers: BR-SYS-STATE-009
+    #[test]
+    fn ui_bridge_response_log_level_downgrades_expected_offscreen_handoff_to_info() {
+        let mk = |ok: bool, code: Option<&str>| UiBridgeResponseV1 {
+            call_id: "c-log".to_string(),
+            turn_id: "t-log".to_string(),
+            ok,
+            payload: None,
+            error: code.map(|c| IpcError::new(c, "msg", false, false)),
+            deferred_by_user_lock: false,
+        };
+        assert_eq!(ui_bridge_response_log_level(&mk(true, None)), "INFO");
+        assert_eq!(
+            ui_bridge_response_log_level(&mk(false, Some("UI_AUDIT_TARGET_NOT_ACTIVE"))),
+            "INFO"
+        );
+        assert_eq!(
+            ui_bridge_response_log_level(&mk(false, Some("UI_CAPTURE_TARGET_NOT_ACTIVE"))),
+            "INFO"
+        );
+        assert_eq!(
+            ui_bridge_response_log_level(&mk(false, Some("UDE_STALE_DOCUMENT"))),
+            "WARN"
+        );
     }
 }
