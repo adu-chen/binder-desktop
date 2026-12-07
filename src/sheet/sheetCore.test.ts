@@ -666,3 +666,66 @@ describe("WP-2.4a 剪贴板保真（带样式 HTML / 公式相对位移）", () 
     expect(valueOnly[0]!.op).toBe("set_value");
   });
 });
+
+describe("WP-2.4a-2 缩放态命中与覆盖层像素换算", () => {
+  it("缩放后 hitCell / rangeScreenRect 与行列几何保持一致", () => {
+    const make = (zoom: number) =>
+      new LayoutIndex({
+        rowCount: 40,
+        colCount: 12,
+        colWidths: {},
+        rowHeights: {},
+        hiddenRows: [],
+        hiddenCols: [],
+        freezeRows: 0,
+        freezeCols: 0,
+        zoom,
+      });
+
+    const scaled = make(1.5);
+    // 92px 默认列宽 × 1.5 = 138；表头宽 46（ROW_HEADER_WIDTH×1.5 取整）。
+    const headerW = scaled.headerWidth;
+    const headerH = scaled.headerHeight;
+    const hit = scaled.hitCell(headerW + 140, headerH + 40, 0, 0);
+    expect(hit).toEqual({ row: 1, col: 1 });
+    expect(scaled.getColWidth(1)).toBe(138);
+    const rect = scaled.cellScreenRect(1, 1, 0, 0);
+    expect(rect.width).toBe(138);
+    expect(rect.x).toBe(headerW + 138);
+
+    // 缩放减半后，同样的屏幕点命中更靠后的行列（命中换算始终走当前缩放前缀）。
+    scaled.setZoom(0.5);
+    // 表头尺寸同样随缩放变化，命中点必须相对新表头换算。
+    const halfHit = scaled.hitCell(
+      scaled.headerWidth + 140,
+      scaled.headerHeight + 40,
+      0,
+      0,
+    );
+    expect(halfHit).toEqual({ row: 3, col: 3 });
+    expect(scaled.getColWidth(1)).toBe(46);
+  });
+
+  it("缩放锚定：先取锚点行列，再按新几何还原滚动偏移", () => {
+    const layout = new LayoutIndex({
+      rowCount: 200,
+      colCount: 30,
+      colWidths: {},
+      rowHeights: {},
+      hiddenRows: [],
+      hiddenCols: [],
+      freezeRows: 0,
+      freezeCols: 0,
+      zoom: 1.5,
+    });
+    const anchorRow = layout.rowAtY(480);
+    const anchorCol = layout.colAtX(276);
+    const oldTop = layout.rowTop(anchorRow);
+    const oldLeft = layout.colLeft(anchorCol);
+
+    layout.setZoom(0.75);
+    // 锚点行列不变，滚动偏移按新缩放等比缩小（内容不跳动）。
+    expect(layout.rowTop(anchorRow)).toBe(Math.round(oldTop / 2));
+    expect(layout.colLeft(anchorCol)).toBe(Math.round(oldLeft / 2));
+  });
+});

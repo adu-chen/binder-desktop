@@ -1,0 +1,36 @@
+{
+  "id": "ED-XLSX-WP2-4A-2-POINTER-MACHINE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类在 WP-2.4a 第一批提交后下达「继续下一步」，按总体方案 v1.1 继续 WP-2.4a 第二批：抽离指针状态机 + 缩放锚定与缩放态命中几何。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP2-4A-2-POINTER-MACHINE-01.md",
+  "scope_reason": "WP-2.4a-2：把 SheetEditor 内联指针状态机（拖选/填充柄/行列拖拽/右键）抽离为 useSheetPointerMachine；缩放前后锚定左上角行列并同步 scrollPosRef；补缩放态 hitCell/覆盖层几何回归。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP2-4A-2-POINTER-MACHINE-01.md",
+    ".governance/scopes/ED-XLSX-WP2-4A-2-POINTER-MACHINE-01.json",
+    ".governance/active_scope.json",
+    "src/components/ed/sheet/hooks/useSheetPointerMachine.ts",
+    "src/components/ed/SheetEditor.tsx",
+    "src/sheet/sheetCore.test.ts",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "`handleDoubleClick`（填充柄双击自动填充、列宽/行高双击自适应、单元格进入编辑）仍留在 SheetEditor：它耦合编辑态与自动适配算法（非纯指针状态机），本单只迁移拖选/填充拖拽/行列拖拽/右键四类手势；如需进一步收口，可在 WP-2.5/Ribbon 收口时评估。",
+    "浮动图表层（FloatingChartLayer）仍以绝对像素定位、不随滚动位移；该能力属 WP-2.4b「浮动图表随滚动条同步位移 + 8 向缩放手柄 + 数据源彩框」范畴，本单不越界修改。",
+    "全量前端套件（npm test）仍存在与本单无因果的既有失败 7 个文件（scorers 无 suite、EditorControls/EditorCore 的 DOCX 用例、EditorExtensions、agRuntime/edProjection/workspaceRuntime），失败集合与 HEAD 基线一致；ED 表格相关套件全绿。"
+  ],
+  "_archived_at": "2026-12-07T19:53:34Z"
+}
