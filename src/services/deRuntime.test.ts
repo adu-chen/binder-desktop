@@ -2480,7 +2480,7 @@ describe("未打开文档无头 LogicalState（Headless LogicalSession）多 Dif
       return { correlation_id: "c", result: {} };
     });
 
-    // D2: BXlsx 投影 + 统一 acceptDiff 路由
+    // D2: BXlsx 投影 + Rust {kind,value} 枚举与 beforeDisplay/afterDisplay 契约校验 + 统一 acceptDiff 路由
     syncXlsxProposalsToDeStore("budget.draft.xlsx", [
       {
         planId: "xplan-1",
@@ -2493,9 +2493,26 @@ describe("未打开文档无头 LogicalState（Headless LogicalSession）多 Dif
         sheetId: "1",
         sheetName: "销售",
         targetRangeA1: "D7",
-        affectedCount: 1,
+        affectedCount: 2,
         patches: [],
-        samples: [{ sheetId: "1", row: 6, col: 3, address: "D7", before: "0", after: "=B7*C7" }],
+        samples: [
+          {
+            sheetId: "1",
+            row: 0,
+            col: 0,
+            address: "A1",
+            beforeValue: { kind: "empty" },
+            afterValue: { kind: "text", value: "华东" },
+          } as unknown as never,
+          {
+            sheetId: "1",
+            row: 6,
+            col: 3,
+            address: "D7",
+            beforeDisplay: "0",
+            afterDisplay: "=B7*C7",
+          } as unknown as never,
+        ],
         state: "pending",
         stage: "pending_proposal",
       },
@@ -2503,6 +2520,8 @@ describe("未打开文档无头 LogicalState（Headless LogicalSession）多 Dif
     const sheetCard = deStore.getSnapshot().diffs.find((d) => d.diffId === "xplan-1");
     expect(sheetCard?.hostKind).toBe("sheet");
     expect(sheetCard?.locationLabel).toBe("销售!D7");
+    expect(sheetCard?.before).toBe("A1: （空）；D7: 0");
+    expect(sheetCard?.after).toBe("A1: 华东；D7: =B7*C7");
     await acceptDiff("xplan-1");
     expect(calls.some((c) => c.command === "de.xlsx_accept_proposal" && c.params?.planId === "xplan-1")).toBe(true);
     expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "xplan-1")?.state).toBe("accepted");

@@ -425,6 +425,8 @@ export function syncPptxReviewCardsToDeStore(
 }
 
 function formatXlsxSampleSide(sample: Record<string, unknown>, side: "before" | "after"): string {
+  const display = sample[side === "before" ? "beforeDisplay" : "afterDisplay"];
+  if (typeof display === "string" && display.trim()) return display.trim();
   const direct = sample[side];
   if (typeof direct === "string" && direct.trim()) return direct.trim();
   const formula = sample[side === "before" ? "beforeFormula" : "afterFormula"];
@@ -436,6 +438,14 @@ function formatXlsxSampleSide(sample: Record<string, unknown>, side: "before" | 
   if (typeof val === "string" || typeof val === "number" || typeof val === "boolean") return String(val);
   if (typeof val === "object") {
     const rec = val as Record<string, unknown>;
+    // Rust XlsxCellValue: #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+    if (typeof rec.kind === "string") {
+      if (rec.kind === "empty") return "（空）";
+      if (rec.kind === "bool") return rec.value ? "TRUE" : "FALSE";
+      if (rec.kind === "text" || rec.kind === "number" || rec.kind === "error") {
+        return rec.value === undefined || rec.value === null ? "（空）" : String(rec.value);
+      }
+    }
     if ("Text" in rec) return String(rec.Text ?? "");
     if ("Number" in rec) return String(rec.Number ?? "");
     if ("Bool" in rec) return rec.Bool ? "TRUE" : "FALSE";
@@ -484,8 +494,8 @@ export function syncXlsxProposalsToDeStore(relPath: string, proposals: XlsxPropo
         after,
         locationLabel,
         draftMode: "current_editor",
-        draftApplied: prop.state === "pending" || prop.state === "accepted",
-        draftPreviewState: prop.state === "pending" || prop.state === "accepted" ? "applied" : undefined,
+        draftApplied: prop.draftApplied ?? (prop.state === "pending" || prop.state === "accepted"),
+        draftPreviewState: (prop.draftApplied ?? (prop.state === "pending" || prop.state === "accepted")) ? "applied" : undefined,
         state: prop.state,
         effectStatus: prop.state === "accepted" ? "awaiting_save" : "not_applicable",
         ...(prop.state === "expired"
@@ -952,13 +962,29 @@ export async function rejectDiff(diffId: string): Promise<void> {
     const diff = deStore.getSnapshot().diffs.find((d) => d.diffId === diffId);
     // readonly 或已过期卡片后端状态已终结（继续调用 de.reject_diff 会触发 DE_ILLEGAL_TRANSITION），直接返回。
     if (diff?.readonly || diff?.state === "expired") return;
-    // D2（BXlsx / A-SYS-I-P-05 单源拒绝）：经 `de.xlsx_reject_proposal` 清除提案层并保留手工输入
+    // D2（BXlsx / A-SYS-I-P-05 单源拒绝）：经 `de.xlsx_reject_proposal` 精准回滚草稿事务并保留手工输入
     if (diff && (diff.hostKind === "sheet" || diff.patchKind === "xlsx_ops")) {
-      await rejectXlsxProposal(diffId);
+      const res = await rejectXlsxProposal(diffId);
       if (!scope.isCurrent()) return;
+      if (res?.session && diff.relPath) {
+        syncXlsxRustSession(diff.relPath, res.session);
+      }
       deStore.applyBackendState(diffId, "Rejected", true);
       if (diff.relPath) {
         emitBinderEvent("binder:xlsx-proposals-changed", { path: diff.relPath });
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("binder:xlsx-session-changed", {
+              detail: {
+                relPath: diff.relPath,
+                revision: res?.session?.revision,
+                dirty: res?.session?.dirty,
+                affectedCells: res?.affectedCells ?? [],
+                fullReloadNeeded: Boolean(res?.fullReloadNeeded),
+              },
+            }),
+          );
+        }
       }
       return;
     }

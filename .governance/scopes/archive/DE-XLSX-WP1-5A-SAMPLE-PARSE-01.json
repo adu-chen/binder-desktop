@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "task_id": "DE-XLSX-WP1-5A-SAMPLE-PARSE-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "DE",
+  "status": "READY",
+  "created_at": "2026-12-07",
+  "issue_trace": ".governance/issues/DE-XLSX-WP1-5A-SAMPLE-PARSE-01.md",
+  "allowed_files": [
+    "src/services/deService.ts",
+    "src/services/deRuntime.test.ts",
+    ".governance/issues/DE-XLSX-WP1-5A-SAMPLE-PARSE-01.md",
+    ".governance/scopes/DE-XLSX-WP1-5A-SAMPLE-PARSE-01.json"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/de/xlsx_diff.rs",
+    "src-tauri/src/ed/xlsx_session.rs",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md"
+  ],
+  "scope_reason": "WP-1.5a-DE 零冲突前置单：修复 deService.ts formatXlsxSampleSide 正确解析 Rust {kind,value} 枚举并前向兼容 beforeDisplay/afterDisplay。",
+  "_archived_at": "2026-12-07T16:52:47.397Z"
+}
