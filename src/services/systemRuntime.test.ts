@@ -1476,9 +1476,10 @@ describe("SYS-FIX-W2-01: F3 分页物理边界/zoom 视口归一化与 F2/F4 样
     expect(css).toContain('.editor-paper .ProseMirror .ed-cover-page[data-cover-source="binder"]');
     expect(css).toContain("min-height: 720px;");
     expect(css).toContain("font-size: 32px;");
-    // F4：消息列表底部留白扩大且回到底部按钮靠右避让左侧元信息条
-    expect(css).toMatch(/\.msglist\s*\{[^}]*padding:\s*var\(--sp-3\)\s+var\(--sp-3\)\s+var\(--sp-6\)/);
+    // F4 & SYS-CLEANUP-01：消息列表底部留足 44px 避让空间、回到底部按钮靠右，且已清理僵尸 .project-report 规则
+    expect(css).toMatch(/\.msglist\s*\{[^}]*padding:\s*var\(--sp-3\)\s+var\(--sp-3\)\s+44px/);
     expect(css).toMatch(/\.chat-jump-bottom\s*\{[^}]*align-self:\s*flex-end/);
+    expect(css).not.toContain(".project-report");
   });
 });
 

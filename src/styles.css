@@ -3622,46 +3622,6 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   background: var(--gold-bg);
 }
 
-.project-report-wrap { margin-top: var(--sp-1); }
-.project-report-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: 11px;
-  color: var(--ink-4);
-  padding: 2px 8px;
-  border-radius: var(--r-1);
-}
-.project-report-toggle.has-gaps { color: var(--ink-3); background: var(--bg-elevated); border: 0.5px solid var(--rule); }
-.project-report-toggle-caret { opacity: 0.8; }
-.project-report {
-  margin-top: var(--sp-1);
-  padding: var(--sp-2) var(--sp-3);
-  border: 0.5px solid var(--rule);
-  border-radius: var(--r-1);
-  background: var(--bg-elevated);
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--ink-3);
-}
-.project-report-head,
-.project-report-section li {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--sp-2);
-}
-.project-report-title,
-.project-report-section-title { font-size: 11px; font-weight: 600; color: var(--ink-3); }
-.project-report-cursor,
-.project-report-meta,
-.project-report-empty { color: var(--ink-4); font-size: 10px; }
-.project-report-meta { flex-shrink: 0; white-space: nowrap; font-family: var(--font-mono); }
-.project-report-section { margin-top: var(--sp-2); }
-.project-report-section ul { list-style: none; margin: 3px 0 0; padding-left: 0; }
-.project-report-section li { margin-top: 2px; }
-.project-report-section li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-
 /* AG-1.0-DECISION-CARD-01 · 任务级裁决独立固定区（Composer 上方；任务暂停等决策）。 */
 .decisionbar {
   border: 0.5px solid var(--gold); border-radius: var(--r-1);
@@ -4199,9 +4159,9 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 /* 对话区滚动容器（消息 + diff 卡同滚，PI-FE-07） */
 .chatpanel-scroll { flex: 1; overflow: auto; display: flex; flex-direction: column; min-height: 0; }
 .chatpanel-scroll .msglist { flex: none; overflow: visible; }
-/* 消息列表内边距与纵向呼吸间距（补足底部留白，避免 .chat-jump-bottom 遮挡末条消息页脚）。 */
+/* 消息列表内边距与纵向呼吸间距（补足 44px 底部留白，避免 .chat-jump-bottom 遮挡末条消息末行或页脚）。 */
 .msglist {
-  padding: var(--sp-3) var(--sp-3) var(--sp-6);
+  padding: var(--sp-3) var(--sp-3) 44px;
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);

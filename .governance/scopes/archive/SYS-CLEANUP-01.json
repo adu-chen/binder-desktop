@@ -1,0 +1,27 @@
+{
+  "id": "SYS-CLEANUP-01",
+  "task_type": "CODE_CHANGE_MINOR",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类指令检查待提交、完成治理并提交所有修改。",
+  "issue_trace": ".governance/issues/SYS-CLEANUP-01.md",
+  "scope_reason": "清理 Wave 3 退场后的僵尸 .project-report* CSS 规则，将 .msglist 底部留白扩大至 44px 并同步 systemRuntime.test.ts 样式回归断言。",
+  "allowed_files": [
+    ".governance/issues/SYS-CLEANUP-01.md",
+    ".governance/scopes/archive/SYS-CLEANUP-01.json",
+    "src/styles.css",
+    "src/services/systemRuntime.test.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [],
+  "_archived_at": "2026-12-07T07:34:00.000Z"
+}
