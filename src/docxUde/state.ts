@@ -1,6 +1,7 @@
 import type { JSONContent } from "@tiptap/core";
 import type { Schema } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
+import { hasLeadingStandaloneCoverPage } from "../documentLayout/semantics";
 import { applySingleBlockOrObjectOperation } from "./blockAndObjectOps";
 import { computeDocContentHash } from "./fingerprint";
 import { createHeadlessEditorState, createUniversalDocxSchema, parsePmDocFromJson } from "./schema";
@@ -447,6 +448,7 @@ export function executeUdeTransaction(
   const affectedDomainSet = new Set<string>();
   const highlights: UdeDiffHighlight[] = [];
   const diagnostics: UdeOpDiagnostic[] = [];
+  let explicitFirstPageSet = false;
 
   if (request.operations.every(isSpanBatchOp)) {
     for (const op of request.operations) {
@@ -464,6 +466,12 @@ export function executeUdeTransaction(
       const checked = validateUdeOperationFields(workingEditorState.doc, op);
       if (!checked.ok) return { ok: false, error: checked.error };
       diagnostics.push(...checked.diagnostics);
+      if (
+        op.op === "section.update"
+        && typeof (op as { patch?: { differentFirstPage?: unknown } }).patch?.differentFirstPage === "boolean"
+      ) {
+        explicitFirstPageSet = true;
+      }
 
       if (isSpanBatchOp(op)) {
         const applied = planAndApplySpanOperations(workingEditorState, [op]);
@@ -511,6 +519,23 @@ export function executeUdeTransaction(
         }
       }
     });
+  }
+
+  // Wave 4 F1 / 清源第 3 轮 W-1：仅当本事务「新引入」首块独立封面且未显式设置 differentFirstPage 时，
+  // 才自动开启 sections[0].differentFirstPage = true 并标记 affectedDomain "section:0"（确保写回 v2SessionStore）；
+  // 对已有封面的普通编辑绝不覆写用户显式关闭的 titlePage: false。
+  if (
+    !explicitFirstPageSet
+    && workingSideState.sections.length > 0
+    && !workingSideState.sections[0].differentFirstPage
+    && !hasLeadingStandaloneCoverPage(state.editorState.doc)
+    && hasLeadingStandaloneCoverPage(workingEditorState.doc)
+  ) {
+    workingSideState.sections[0] = {
+      ...workingSideState.sections[0],
+      differentFirstPage: true,
+    };
+    affectedDomainSet.add("section:0");
   }
 
   const nextContentHash = computeDocContentHash(

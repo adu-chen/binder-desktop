@@ -542,6 +542,104 @@ describe("edService 保存契约", () => {
       draftSaved: true,
     });
   });
+
+  // covers: BR-CORE-STATE-001
+  it("Wave 4 F2：DOCX 2.0 活跃标签连续预览 2 张 ude_batch（draftAfterContent 为 HTML），Cmd+S 传 PM JSON 时自动接受而非误标过期；手工改写正文后保存仍触发过期", async () => {
+    const relPath = "wave4-f2.draft.docx";
+    const { setDocxV2BaseSession, updateDocxV2PmDoc } = await import("../docxEngine/v2SessionStore");
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
+    zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+    zip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>init</w:t></w:r></w:p><w:sectPr/></w:body></w:document>`);
+    const baseBytes = await zip.generateAsync({ type: "uint8array" });
+
+    const pm1 = { type: "doc", content: [{ type: "paragraph", attrs: { blockId: "b_p_1" }, content: [{ type: "text", text: "第一张改写" }] }] };
+    const pm2 = { type: "doc", content: [{ type: "paragraph", attrs: { blockId: "b_p_1" }, content: [{ type: "text", text: "第二张改写" }] }] };
+    const html1 = `<p data-block-id="b_p_1">第一张改写</p>`;
+    const html2 = `<p data-block-id="b_p_1">第二张改写</p>`;
+
+    edStore.loadDoc(relPath, `<p data-block-id="b_p_1">init</p>`, 201, null, "html", "html");
+    setDocxV2BaseSession(relPath, baseBytes, pm1);
+
+    // 1. 活跃标签顺序预览 2 张 ude_batch Diff（Editor.tsx:3681 将 draftAfterContent 存为 HTML，并同步 updateContent）
+    deStore.addDiff({
+      diffId: "d-ude-1",
+      blockId: "b_p_1",
+      relPath,
+      title: "UDE #1",
+      before: "init",
+      after: "第一张改写",
+      state: "pending",
+    });
+    deStore.attachMeta("d-ude-1", { patchKind: "ude_batch" });
+    deStore.markDraftApplied("d-ude-1", `<p data-block-id="b_p_1">init</p>`, "clean", html1, pm1);
+    edStore.updateContent(relPath, html1);
+
+    deStore.addDiff({
+      diffId: "d-ude-2",
+      blockId: "b_p_1",
+      relPath,
+      title: "UDE #2",
+      before: "第一张改写",
+      after: "第二张改写",
+      state: "pending",
+    });
+    deStore.attachMeta("d-ude-2", { patchKind: "ude_batch" });
+    deStore.markDraftApplied("d-ude-2", html1, "pending_diff", html2, pm1);
+    edStore.updateContent(relPath, html2);
+    // 模拟 Editor.tsx 惰性更新 v2Session.pmDoc 到最新 pm2
+    updateDocxV2PmDoc(relPath, () => pm2);
+
+    const reply = async (_cmd: string, payload?: unknown) => {
+      const name = (payload as { request?: { command?: string } })?.request?.command;
+      if (name === "de.accept_draft_diff") return ok({ accepted: true });
+      if (name === "de.expire_diff") return ok({ expired: true });
+      if (name === "doc.save_ooxml_package") return ok({ baseline: 202 });
+      return ok({});
+    };
+    invokeMock.mockImplementation(reply);
+
+    // 不改正文直接 Cmd+S（Editor.tsx:3188 传入 JSON.stringify(pm2) + pm2）
+    await expect(saveDocxDocument(JSON.stringify(pm2), undefined, undefined, undefined, pm2)).resolves.toEqual({ ok: true });
+    const cmds = commandNames();
+    expect(cmds.filter((c) => c === "de.accept_draft_diff")).toHaveLength(2);
+    expect(cmds).not.toContain("de.expire_diff");
+    expect(deStore.getSnapshot().diffs.every((d) => d.state === "accepted" && d.draftSaved)).toBe(true);
+
+    // 2. 验证用户手工修改正文后保存仍正确触发 ED_DRAFT_BASE_ADVANCED 过期
+    invokeMock.mockReset();
+    deStore.reset();
+    const html3 = `<p data-block-id="b_p_1">第三张预览</p>`;
+    const pm3 = { type: "doc", content: [{ type: "paragraph", attrs: { blockId: "b_p_1" }, content: [{ type: "text", text: "第三张预览" }] }] };
+    const htmlManual = `<p data-block-id="b_p_1">用户手工改写正文</p>`;
+    const pmManual = { type: "doc", content: [{ type: "paragraph", attrs: { blockId: "b_p_1" }, content: [{ type: "text", text: "用户手工改写正文" }] }] };
+
+    deStore.addDiff({
+      diffId: "d-ude-3",
+      blockId: "b_p_1",
+      relPath,
+      title: "UDE #3",
+      before: "第二张改写",
+      after: "第三张预览",
+      state: "pending",
+    });
+    deStore.attachMeta("d-ude-3", { patchKind: "ude_batch" });
+    deStore.markDraftApplied("d-ude-3", html2, "clean", html3, pm2);
+    // 用户随后手工改写了正文，同步更新 session.content 与 v2 pmDoc
+    edStore.updateContent(relPath, htmlManual);
+    updateDocxV2PmDoc(relPath, () => pmManual);
+
+    invokeMock.mockImplementation(reply);
+    await expect(saveDocxDocument(JSON.stringify(pmManual), undefined, undefined, undefined, pmManual)).resolves.toEqual({ ok: true });
+    const manualCmds = commandNames();
+    expect(manualCmds).toContain("de.expire_diff");
+    expect(manualCmds).not.toContain("de.accept_draft_diff");
+    expect(deStore.getSnapshot().diffs[0]).toMatchObject({
+      diffId: "d-ude-3",
+      state: "expired",
+      errorCode: "ED_DRAFT_BASE_ADVANCED",
+    });
+  });
 });
 
 describe("edService openDocument 路由（BR-ED-DATA-002 md/docx 统一编辑模型）", () => {

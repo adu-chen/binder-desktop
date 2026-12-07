@@ -2979,4 +2979,78 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
     expect(row1.child(1).attrs.colwidth).toEqual([215]);
     expect(row1.child(2).attrs.colwidth).toEqual([135]);
   });
+
+  // covers: BR-ED-DATA-003
+  it("Wave 4（P1 F1）: block.insert(coverPage) 返回的 contentHash 与紧随 docx_inspect 水合后的 contentHash 逐字一致", async () => {
+    const relPath = "wave4-f1-cover-hash.draft.docx";
+    const { setDocxV2BaseSession, clearDocxV2Session } = await import("../docxEngine/v2SessionStore");
+    const { runUdeTransactionOnV2Session, createUniversalStateFromV2Session } = await import("./adapters");
+    const { projectEditorDocxOverview } = await import("../services/edUdeBridge");
+
+    clearDocxV2Session(relPath);
+    const initialPm = {
+      type: "doc",
+      content: [
+        { type: "paragraph", attrs: { blockId: "b_p_W4_BODY" }, content: [{ type: "text", text: "正文首段" }] },
+      ],
+    };
+    setDocxV2BaseSession(relPath, new Uint8Array([1, 2, 3]), initialPm);
+
+    const tx = runUdeTransactionOnV2Session(relPath, {
+      commitMode: "apply",
+      operations: [
+        {
+          op: "block.insert",
+          position: "prepend",
+          spec: {
+            nodeType: "coverPage",
+            blockId: "b_cov_W4",
+            title: "Q4 战略复盘",
+            subtitle: "年度总结",
+            accentColor: "#0F4761",
+            coverStyle: "classic",
+            breakAfter: true,
+          },
+        },
+      ],
+    });
+    expect(tx.ok).toBe(true);
+    if (!tx.ok) return;
+    expect(tx.nextState.sideState.sections[0]?.differentFirstPage).toBe(true);
+    expect(tx.affectedDomains).toContain("section:0");
+
+    // 紧随其后的 docx_inspect（createUniversalStateFromV2Session / projectEditorDocxOverview）
+    // 产出的 contentHash 必须与 block.insert(coverPage) 回执 contentHash 逐字一致
+    const hydrated = createUniversalStateFromV2Session(relPath);
+    expect(hydrated?.contentHash).toBe(tx.contentHash);
+    const overview = projectEditorDocxOverview(relPath);
+    expect(overview?.contentHash).toBe(tx.contentHash);
+
+    // 清源第 3 轮 W-1：含封面且用户显式关闭 differentFirstPage: false 时，
+    // 普通 block.replace 绝不覆写为 true，且回执 contentHash 与紧邻 docx_inspect 保持一致
+    const disableTitlePg = runUdeTransactionOnV2Session(relPath, {
+      commitMode: "apply",
+      operations: [
+        { op: "section.update", sectionIndex: 0, patch: { differentFirstPage: false } },
+      ],
+    });
+    expect(disableTitlePg.ok).toBe(true);
+    if (!disableTitlePg.ok) return;
+    expect(disableTitlePg.nextState.sideState.sections[0]?.differentFirstPage).toBe(false);
+
+    const bodyEdit = runUdeTransactionOnV2Session(relPath, {
+      commitMode: "apply",
+      operations: [
+        { op: "block.replace", blockId: "b_p_W4_BODY", content: "正文首段（显式保留首页页眉）" },
+      ],
+    });
+    expect(bodyEdit.ok).toBe(true);
+    if (!bodyEdit.ok) return;
+    expect(bodyEdit.nextState.sideState.sections[0]?.differentFirstPage).toBe(false);
+    expect(bodyEdit.affectedDomains).not.toContain("section:0");
+    expect(createUniversalStateFromV2Session(relPath)?.contentHash).toBe(bodyEdit.contentHash);
+    expect(projectEditorDocxOverview(relPath)?.contentHash).toBe(bodyEdit.contentHash);
+
+    clearDocxV2Session(relPath);
+  });
 });

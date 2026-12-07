@@ -173,13 +173,28 @@ async function acceptAppliedPendingDiffsForSave(relPath: string, currentLogicalC
     .diffs
     .filter((diff) => diff.relPath === relPath && diff.draftApplied && diff.state === "pending");
   if (pendingDrafts.length === 0) return;
+  const session = edStore.getSnapshot().sessions[relPath];
   const v2PmDoc = getDocxV2Session(relPath)?.pmDoc;
   const currentPmJsonStr = v2PmDoc ? JSON.stringify(v2PmDoc) : null;
+  const currentSessionHtml = typeof session?.content === "string" ? session.content : null;
+  const isCurrentPmJson = tryParsePmDocJson(currentLogicalContent) !== null;
   const matchesCurrentLogical = (afterContent: string | undefined): boolean => {
     if (afterContent === undefined) return true;
     if (afterContent === currentLogicalContent) return true;
-    // DOCX 2.0 无头升格为活跃标签后，draftAfterContent 为 PM JSON 而保存入口传入 HTML：用当前实时 PM JSON 对齐判定
-    if (currentPmJsonStr !== null && afterContent === currentPmJsonStr) return true;
+    // Wave 4 F2（DOCX 2.0 双向对齐）：
+    // 1) 无头升格为活跃标签后，draftAfterContent 为 PM JSON 而保存入口传入 HTML → 用实时 PM JSON 对齐；
+    // 2) 活跃标签预览 ude_batch 后，draftAfterContent 为 HTML 而 Cmd+S 保存入口传入 PM JSON →
+    //    在 v2Session.pmDoc 未偏离本次保存 PM JSON 的前提下，用实时 session.content（HTML）对齐；
+    // 人工手工改写正文会同步更新 session.content 与 pmDoc，不会误判 intact。
+    if (!isCurrentPmJson && currentPmJsonStr !== null && afterContent === currentPmJsonStr) return true;
+    if (
+      isCurrentPmJson
+      && currentSessionHtml !== null
+      && afterContent === currentSessionHtml
+      && (currentPmJsonStr === null || currentPmJsonStr === currentLogicalContent)
+    ) {
+      return true;
+    }
     return false;
   };
   // DIFF-P1-02：同文档多张已应用草稿（含 ude_batch / block_ops / replace_block / style_ops / table_ops）
@@ -188,7 +203,6 @@ async function acceptAppliedPendingDiffsForSave(relPath: string, currentLogicalC
   const latestApplied = pendingDrafts[pendingDrafts.length - 1];
   const stackedChainIntact = pendingDrafts.length > 1
     && Boolean(latestApplied && matchesCurrentLogical(latestApplied.draftAfterContent));
-  const session = edStore.getSnapshot().sessions[relPath];
   for (const diff of pendingDrafts) {
     const intact = stackedChainIntact
       ? true

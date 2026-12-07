@@ -1,0 +1,30 @@
+{
+  "id": "ED-WAVE4-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类确认按模块拆分 Wave 4 治理并补齐新增测试 covers。",
+  "issue_trace": ".governance/issues/ED-WAVE4-FIX-01.md",
+  "scope_reason": "Wave 4 ED 模块修复：DOCX 2.0 活跃标签 Cmd+S 保存自动接受 PendingDiff、block.insert(coverPage) contentHash 水合一致性；补齐 docxUde.test.ts / edRuntime.test.ts covers。",
+  "allowed_files": [
+    ".governance/issues/ED-WAVE4-FIX-01.md",
+    ".governance/scopes/ED-WAVE4-FIX-01.json",
+    "src/services/edService.ts",
+    "src/services/edRuntime.test.ts",
+    "src/docxUde/adapters.ts",
+    "src/docxUde/state.ts",
+    "src/docxUde/docxUde.test.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [],
+  "_archived_at": "2026-12-07T06:19:16.019Z"
+}

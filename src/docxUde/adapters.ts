@@ -163,7 +163,8 @@ function resolveHeaderFooterPartPath(kind: "header" | "footer", sectionIndex: nu
 }
 
 function twipsToMm(twips: number): number {
-  return Number(((twips / 1440) * 25.4).toFixed(1));
+  // 保留 2 位小数确保 Word 默认 1.25in（1800 twips = 31.75mm）经 twipsToMm -> mmToTwips 零舍入漂移
+  return Number(((twips / 1440) * 25.4).toFixed(2));
 }
 
 function mmToTwips(mm: number): number {
