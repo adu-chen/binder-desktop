@@ -33,6 +33,40 @@ import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
  */
 
 /**
+ * 合并 deStore 待审 diff 与 BXlsx 内存提案计数：同一路径上的 sheet / xlsx_ops 提案按单源去重（取两者最大值），
+ * 避免同一条 XLSX 提案在 deStore 与 xlsxProposalCounts 中被重复累加为 2（WP-1.5a）。
+ */
+export function computePendingFileCounts(
+  diffs: readonly { state: string; relPath?: string | null; hostKind?: string; patchKind?: string }[],
+  xlsxProposalCounts: Readonly<Record<string, number>>,
+): Record<string, number> {
+  const deSheetCounts: Record<string, number> = {};
+  const deOtherCounts: Record<string, number> = {};
+  for (const d of diffs) {
+    if (d.state !== "pending" || !d.relPath) continue;
+    if (d.hostKind === "sheet" || d.patchKind === "xlsx_ops") {
+      deSheetCounts[d.relPath] = (deSheetCounts[d.relPath] ?? 0) + 1;
+    } else {
+      deOtherCounts[d.relPath] = (deOtherCounts[d.relPath] ?? 0) + 1;
+    }
+  }
+  const allPaths = new Set<string>([
+    ...Object.keys(deSheetCounts),
+    ...Object.keys(deOtherCounts),
+    ...Object.keys(xlsxProposalCounts),
+  ]);
+  const counts: Record<string, number> = {};
+  for (const relPath of allPaths) {
+    const sheetCount = Math.max(deSheetCounts[relPath] ?? 0, xlsxProposalCounts[relPath] ?? 0);
+    const total = (deOtherCounts[relPath] ?? 0) + sheetCount;
+    if (total > 0) {
+      counts[relPath] = total;
+    }
+  }
+  return counts;
+}
+
+/**
  * 扁平 FsEntry 列表 → 嵌套目录树。导出供单测（纯函数）。
  * 目录条目（isDir，含空目录）的全部路径段均建为目录节点 → 空目录可见；文件条目末段建叶子。
  * 同路径目录去重（目录条目与文件父路径合并到同一节点）。
@@ -314,16 +348,9 @@ export function FileTree({
   // 投影每个文档会话（含无头逻辑态、外部宿主）与纯后台 pending diff 的真实态到对应节点（优先级 pending > dirty；X-FORBID-007）。
   const { stateOverride, pendingCount } = useMemo(() => {
     const override: Record<string, FileNodeState> = {};
-    const counts: Record<string, number> = {};
-    for (const [relPath, count] of Object.entries(xlsxProposalCounts)) {
-      if (count <= 0) continue;
-      counts[relPath] = (counts[relPath] ?? 0) + count;
+    const counts = computePendingFileCounts(diffs, xlsxProposalCounts);
+    for (const relPath of Object.keys(counts)) {
       override[relPath] = "pending_diff";
-    }
-    for (const d of diffs) {
-      if (d.state !== "pending" || !d.relPath) continue;
-      counts[d.relPath] = (counts[d.relPath] ?? 0) + 1;
-      override[d.relPath] = "pending_diff";
     }
     for (const [path, sess] of Object.entries(sessions)) {
       if (override[path] === "pending_diff") continue;

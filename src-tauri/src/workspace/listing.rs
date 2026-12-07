@@ -307,22 +307,46 @@ pub fn update_xlsx_baseline(
     Ok(())
 }
 
-/// 文件重命名时同步更新 xlsx_manifest：仅已登记产物且新路径仍为 `.xlsx` 时延续身份；
-/// 原件重命名不会提升为可编辑产物。
+/// 文件或父目录重命名时同步更新 xlsx_manifest：
+/// - 单文件重命名：仅已登记产物且新路径仍为 `.xlsx` 时延续身份；原件重命名绝不提升为可编辑产物；
+/// - 父目录重命名：同步迁移全部 `old/` 前缀下的已登记产物路径，避免目录下可编辑工作簿退化为只读原件。
 pub fn update_xlsx_for_rename(root: &Path, old_rel: &str, new_rel: &str) -> Result<(), IpcError> {
-    let old = normalize_rel_path(old_rel);
-    let new = normalize_rel_path(new_rel);
+    let old = normalize_rel_path(old_rel).trim_end_matches('/').to_string();
+    let new = normalize_rel_path(new_rel).trim_end_matches('/').to_string();
+    let old_prefix = format!("{old}/");
     let mut manifest = load_xlsx_manifest(root);
-    let Some(pos) = manifest.records.iter().position(|r| r.rel_path == old) else {
-        return Ok(());
-    };
-    let mut rec = manifest.records.remove(pos);
-    if is_xlsx_doc_type(&doc_type_of(Path::new(&new))) {
-        rec.rel_path = new;
-        manifest.records.retain(|r| r.rel_path != rec.rel_path);
-        manifest.records.push(rec);
-        manifest.records.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+    let mut changed = false;
+    let mut next_records = Vec::with_capacity(manifest.records.len());
+
+    for mut rec in manifest.records {
+        if rec.rel_path == old {
+            changed = true;
+            if is_xlsx_doc_type(&doc_type_of(Path::new(&new))) {
+                rec.rel_path = new.clone();
+                next_records.push(rec);
+            }
+        } else if let Some(rest) = rec.rel_path.strip_prefix(&old_prefix) {
+            changed = true;
+            let migrated = format!("{new}/{rest}");
+            if is_xlsx_doc_type(&doc_type_of(Path::new(&migrated))) {
+                rec.rel_path = migrated;
+                next_records.push(rec);
+            }
+        } else {
+            next_records.push(rec);
+        }
     }
+    if !changed {
+        return Ok(());
+    }
+    // 去重并排序（保留后者迁移后的记录）
+    let mut deduped: Vec<XlsxArtifactRecord> = Vec::with_capacity(next_records.len());
+    for rec in next_records {
+        deduped.retain(|existing| existing.rel_path != rec.rel_path);
+        deduped.push(rec);
+    }
+    deduped.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+    manifest.records = deduped;
     write_xlsx_manifest(root, &manifest)
 }
 
@@ -1272,8 +1296,13 @@ mod tests {
         assert!(!is_editable_xlsx(&tmp, "sub/quote.draft.xlsx"));
         assert!(is_editable_xlsx(&tmp, "sub/quote-v2.xlsx"));
 
-        cleanup_xlsx_under(&tmp, "sub").unwrap();
+        // WP-1.5a：父目录重命名同步迁移子目录内可编辑 XLSX 身份（原件不提升）
+        update_xlsx_for_rename(&tmp, "sub", "reports/q3").unwrap();
         assert!(!is_editable_xlsx(&tmp, "sub/quote-v2.xlsx"));
+        assert!(is_editable_xlsx(&tmp, "reports/q3/quote-v2.xlsx"));
+
+        cleanup_xlsx_under(&tmp, "reports").unwrap();
+        assert!(!is_editable_xlsx(&tmp, "reports/q3/quote-v2.xlsx"));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

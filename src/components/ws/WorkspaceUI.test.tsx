@@ -6,7 +6,7 @@ import { workspaceShell } from "../../store/workspaceShell";
 import { wsStore, type DocRefView } from "../../store/wsStore";
 import { edStore } from "../../store/edStore";
 import { tabsStore } from "../../store/tabsStore";
-import { buildTree } from "./FileTree";
+import { buildTree, computePendingFileCounts } from "./FileTree";
 import { FileTreeNode, type TreeNode, type FileNodeState } from "./FileTreeNode";
 
 // FileTree 容器测试依赖 wsService/edService（WS-NEW-BUTTON-01）：mock 服务层，仅验证 UI 交互与命令组装。
@@ -563,6 +563,22 @@ describe("FileTree「＋」新建下拉（WS-NEW-BUTTON-01）", () => {
     fireEvent.submit(input.closest("form")!);
     expect(mockedCreateFolder).toHaveBeenCalledWith("docs");
     expect(mockedCreateDoc).not.toHaveBeenCalled();
+
+    // WP-1.5a：同一 XLSX 提案同时存在于 deStore 与 xlsxProposalCounts 时不得重复计数为 2
+    expect(
+      computePendingFileCounts(
+        [
+          { state: "pending", relPath: "q3.xlsx", hostKind: "sheet", patchKind: "xlsx_ops" },
+          { state: "pending", relPath: "doc.docx", hostKind: "rich_text" },
+          { state: "accepted", relPath: "q3.xlsx", hostKind: "sheet", patchKind: "xlsx_ops" },
+        ],
+        { "q3.xlsx": 1, "headless.xlsx": 2 },
+      ),
+    ).toEqual({
+      "q3.xlsx": 1,
+      "doc.docx": 1,
+      "headless.xlsx": 2,
+    });
   });
 
   it("目录行点击激活区域（高亮；头部不再显示路径），Markdown 新建自动补扩展名并落在激活目录", () => {
