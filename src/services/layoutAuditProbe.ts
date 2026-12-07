@@ -528,8 +528,19 @@ export function runLayoutAudit(options?: {
       }
     });
 
-    // 2. 检查断链图片
+    // 2. 检查断链图片（跳过 ProseMirror 内核光标占位符 .ProseMirror-separator / .ProseMirror-trailingBreak
+    //    以及 aria-hidden / KaTeX / 装饰性 .ProseMirror-widget 内部非内容 <img>，
+    //    避免公式与视觉块页面误报 broken_image(src="") 拖死 SM-AG-05 自检状态机）
     container.querySelectorAll("img").forEach((img, idx) => {
+      if (
+        img.classList.contains("ProseMirror-separator") ||
+        img.classList.contains("ProseMirror-trailingBreak") ||
+        img.getAttribute("aria-hidden") === "true" ||
+        img.hasAttribute("data-pm-slice") ||
+        Boolean(img.closest(".katex, .ProseMirror-widget"))
+      ) {
+        return;
+      }
       const htmlImg = img as HTMLImageElement;
       const pageIndex = resolvePageForElement(img, containerPageIndex);
       if (pageIndex < startPage || pageIndex > endPage) return;

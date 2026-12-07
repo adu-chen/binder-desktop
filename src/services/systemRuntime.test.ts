@@ -1986,6 +1986,38 @@ describe("SYS-WAVE6-AUDIT-FIX-01: F2 表格 8px 微溢出容差、表级去重�
     singleCellOverflowTable.appendChild(scRow);
     root.appendChild(singleCellOverflowTable);
 
+    // 4. SYS-WAVE7-BROKEN-IMG-FIX-01（F3）：ProseMirror 原子块光标占位符 .ProseMirror-separator、
+    //    aria-hidden 及 .katex/.ProseMirror-widget 内占位 <img> 不误报 broken_image；
+    //    真实断链内容图（naturalWidth=0）仍必须严格报 error。
+    const defineImgState = (img: HTMLImageElement, complete: boolean, naturalWidth: number) => {
+      Object.defineProperty(img, "complete", { configurable: true, value: complete });
+      Object.defineProperty(img, "naturalWidth", { configurable: true, value: naturalWidth });
+    };
+    const pmSepImg = document.createElement("img");
+    pmSepImg.className = "ProseMirror-separator";
+    pmSepImg.alt = "";
+    defineImgState(pmSepImg, true, 0);
+    pmSepImg.getBoundingClientRect = () =>
+      ({ left: 0, top: 1200, right: 0, bottom: 1200, width: 0, height: 0 } as DOMRect);
+    root.appendChild(pmSepImg);
+
+    const katexWrap = document.createElement("span");
+    katexWrap.className = "katex";
+    const katexSpacer = document.createElement("img");
+    defineImgState(katexSpacer, true, 0);
+    katexSpacer.getBoundingClientRect = () =>
+      ({ left: 0, top: 1210, right: 0, bottom: 1210, width: 0, height: 0 } as DOMRect);
+    katexWrap.appendChild(katexSpacer);
+    root.appendChild(katexWrap);
+
+    const brokenRealImg = document.createElement("img");
+    brokenRealImg.setAttribute("data-block-id", "b_img_real_broken_w7");
+    brokenRealImg.setAttribute("src", "media/missing-diagram.png");
+    defineImgState(brokenRealImg, true, 0);
+    brokenRealImg.getBoundingClientRect = () =>
+      ({ left: 0, top: 1240, right: 200, bottom: 1340, width: 200, height: 100 } as DOMRect);
+    root.appendChild(brokenRealImg);
+
     document.body.appendChild(root);
     try {
       const report = runLayoutAudit({ relPath: "Q3 业务复盘汇报.docx", root });
@@ -2009,6 +2041,13 @@ describe("SYS-WAVE6-AUDIT-FIX-01: F2 表格 8px 微溢出容差、表级去重�
 
       // 表元短文本不误报 orphan_line
       expect(report.issues.filter((i) => i.kind === "orphan_line")).toHaveLength(0);
+
+      // F3：仅真实断链内容图报 broken_image，ProseMirror-separator 与 KaTeX 内部占位图均被过滤
+      const brokenImgs = report.issues.filter((i) => i.kind === "broken_image");
+      expect(brokenImgs).toHaveLength(1);
+      expect(brokenImgs[0]?.elementId).toBe("b_img_real_broken_w7");
+      expect(brokenImgs[0]?.severity).toBe("error");
+      expect(brokenImgs[0]?.metrics.src).toBe("media/missing-diagram.png");
     } finally {
       root.remove();
     }

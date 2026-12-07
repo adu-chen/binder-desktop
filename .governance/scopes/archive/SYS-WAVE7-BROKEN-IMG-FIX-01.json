@@ -1,0 +1,29 @@
+{
+  "id": "SYS-WAVE7-BROKEN-IMG-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T10:46:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类明确批准执行 SYS-WAVE7-BROKEN-IMG-FIX-01，并授权治理后按模块提交。",
+  "issue_trace": ".governance/issues/SYS-WAVE7-BROKEN-IMG-FIX-01.md",
+  "scope_reason": "Wave 7 SYS 布局探针修复：broken_image 检查跳过 .ProseMirror-separator / .ProseMirror-trailingBreak / aria-hidden / data-pm-slice 及 .katex/.ProseMirror-widget 内部非内容占位图，保留真实内容断链图报错，并在 systemRuntime.test.ts 补齐回归断言。",
+  "allowed_files": [
+    ".governance/issues/SYS-WAVE7-BROKEN-IMG-FIX-01.md",
+    ".governance/scopes/archive/SYS-WAVE7-BROKEN-IMG-FIX-01.json",
+    "src/services/layoutAuditProbe.ts",
+    "src/services/systemRuntime.test.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "真实 Tauri 桌面端《推荐系统排序模型优化方案.docx》复测待各模块合流重启后统一验证。"
+  ]
+}
