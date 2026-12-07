@@ -241,8 +241,8 @@ fn catalog_json() -> Value {
                 "status": "ready",
                 "ops": [
                     {"op":"data.replace","domain":"data","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","query":"string","replacement":"string"},"example":{"op":"data.replace","sheetId":"1","query":"待定","replacement":"已完成"}},
-                    {"op":"data.sort","domain":"data","status":"planned","available":false,"implementedBy":"xlsx_edit (后续批次)","args":{"sheetId":"string","range":"range","keys":"array<{colOffset,ascending}>","hasHeader":"bool"},"example":{"sheetId":"1","range":{"startRow":0,"endRow":99,"startCol":0,"endCol":5},"keys":[{"colOffset":1,"ascending":false}],"hasHeader":true}},
-                    {"op":"data.dedupe","domain":"data","status":"planned","available":false,"implementedBy":"xlsx_edit (后续批次)","args":{"sheetId":"string","range":"range","hasHeader":"bool"},"example":{"sheetId":"1","range":{"startRow":0,"endRow":99,"startCol":0,"endCol":5},"hasHeader":true}}
+                    {"op":"data.sort","domain":"data","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","range":"range","keys":"array<{colOffset,ascending}>","hasHeader":"bool"},"example":{"sheetId":"1","range":{"startRow":0,"endRow":99,"startCol":0,"endCol":5},"keys":[{"colOffset":1,"ascending":false}],"hasHeader":true}},
+                    {"op":"data.dedupe","domain":"data","status":"ready","available":true,"implementedBy":"xlsx_edit","args":{"sheetId":"string","range":"range","hasHeader":"bool"},"example":{"sheetId":"1","range":{"startRow":0,"endRow":99,"startCol":0,"endCol":5},"hasHeader":true}}
                 ]
             }
         ]
@@ -697,7 +697,7 @@ mod tests {
             .any(|op| op["op"] == "data.replace" && op["status"] == "ready"));
         assert!(data_ops
             .iter()
-            .any(|op| op["op"] == "data.sort" && op["status"] == "planned"));
+            .any(|op| op["op"] == "data.sort" && op["status"] == "ready"));
         let chart_only = exec_xlsx_op_catalog(&ctx, &json!({ "domain": "chart" })).unwrap();
         let chart_only: Value = serde_json::from_str(&chart_only).unwrap();
         assert!(chart_only["domains"][0]["ops"]

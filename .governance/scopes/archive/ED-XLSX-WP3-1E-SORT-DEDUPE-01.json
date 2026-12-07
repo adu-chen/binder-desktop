@@ -1,0 +1,36 @@
+{
+  "id": "ED-XLSX-WP3-1E-SORT-DEDUPE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「继续下一步WP-3.1e」，推进 data.sort / data.dedupe 单事务化。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP3-1E-SORT-DEDUPE-01.md",
+  "scope_reason": "抽出排序/去重共享补丁构建（手工/代理同源），xlsx_edit 接入 data.sort/data.dedupe 并与单元格/结构算子同一草稿事务；目录 data 域全部 ready。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP3-1E-SORT-DEDUPE-01.md",
+    ".governance/scopes/ED-XLSX-WP3-1E-SORT-DEDUPE-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/ed/xlsx_session/data_ops.rs",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "src-tauri/src/ag/xlsx_ude_tools.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src/**",
+    "src-tauri/src/doc"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "sheet.add/rename/delete 需 StructureCheckpoint 编排；layout.auto_fit 需前端文本测量，均未纳入。",
+    "全量 cargo --lib 两轮各命中 1 例既有 latency 断言 flake（ag::action_meta_tools::tests::discover_and_invoke_end_to_end…，71.7ms > 阈值），隔离运行 0.05s 通过、随后全量 995/995；非本单回归。",
+    "ADUS 未刷新：本轮未新增 @GOV ID，unindexed_block_ids 维持既有 6 项失败。"
+  ],
+  "_archived_at": "2026-12-08T01:55:00Z"
+}

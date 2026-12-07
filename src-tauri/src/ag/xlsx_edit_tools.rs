@@ -691,7 +691,7 @@ pub fn xlsx_edit_definition_json() -> serde_json::Value {
         "type": "function",
         "function": {
             "name": "xlsx_edit",
-            "description": "对可编辑标准 XLSX 工作簿提交单事务跨表编辑批次（先落真 logical_state_preview 草稿层 + 单张 DiffCard，绝不直写磁盘）。0-based 行列 + 稳定 sheetId，支持 cell.set_values / cell.set_formulas / cell.clear / style.apply_range / merge.set / layout.set_dimensions / layout.freeze / layout.hide / filter.set_range / chart.upsert / chart.delete / cf.upsert / cf.delete / validation.upsert / validation.delete / page.set_setup、data.replace；data.sort/dedupe 与 sheet.* 由后续批次接入（可先用 xlsx_op_catalog 查询可用性）。只读原件会被拒绝，需先创建 *.draft.xlsx。",
+            "description": "对可编辑标准 XLSX 工作簿提交单事务跨表编辑批次（先落真 logical_state_preview 草稿层 + 单张 DiffCard，绝不直写磁盘）。0-based 行列 + 稳定 sheetId，支持 cell.set_values / cell.set_formulas / cell.clear / style.apply_range / merge.set / layout.set_dimensions / layout.freeze / layout.hide / filter.set_range / chart.upsert / chart.delete / cf.upsert / cf.delete / validation.upsert / validation.delete / page.set_setup、data.replace、data.sort、data.dedupe；sheet.* 由后续批次接入（可先用 xlsx_op_catalog 查询可用性）。只读原件会被拒绝，需先创建 *.draft.xlsx。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -878,19 +878,12 @@ pub fn split_xlsx_edit_operations(
             }
             "merge.set" | "layout.set_dimensions" | "layout.freeze" | "layout.hide"
             | "filter.set_range" | "chart.upsert" | "chart.delete" | "cf.upsert" | "cf.delete"
-            | "validation.upsert" | "validation.delete" | "page.set_setup" | "data.replace" => {
+            | "validation.upsert" | "validation.delete" | "page.set_setup" | "data.replace"
+            | "data.sort" | "data.dedupe" => {
                 // 结构/布局/对象类算子由 `compile_structural_operations` 单独编译，
                 // 但仍计入单批逻辑操作数预算。
                 structural.push(item.clone());
                 continue;
-            }
-            "data.sort" | "data.dedupe" => {
-                return Err(IpcError::new(
-                    "AG_XLSX_OP_UNSUPPORTED",
-                    &format!("算子 `{op}` 尚未接入 xlsx_edit（当前批次覆盖 cell/style/merge/layout/filter/chart/cf/validation/page/data.replace）"),
-                    false,
-                    false,
-                ))
             }
             // 兼容既有 `propose_workbook_ops` 算子词汇，便于平滑迁移。
             "set_value" | "set_formula" | "clear" | "apply_style" | "apply_style_range" => {
@@ -955,6 +948,18 @@ fn compile_structural_operations(
     use std::collections::HashMap as Map;
 
     let mut replace_ops: Vec<XlsxJournalOp> = Vec::new();
+    let mut data_ops_by_sheet: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut claim_data_slot = |sheet_id: &str, op: &str| -> Result<(), IpcError> {
+        if !data_ops_by_sheet.insert(sheet_id.to_string()) {
+            return Err(IpcError::new(
+                "AG_XLSX_BATCH_CONFLICT",
+                &format!("同一工作表一次批次只允许一个数据算子（冲突于 {op}）；请拆分为两个批次"),
+                false,
+                false,
+            ));
+        }
+        Ok(())
+    };
     let mut merge_after: Map<String, Vec<XlsxMergeRange>> = Map::new();
     let mut layout_after: Map<String, XlsxSheetLayoutOverride> = Map::new();
     let mut order: Vec<String> = Vec::new();
@@ -1079,6 +1084,7 @@ fn compile_structural_operations(
                 after.retain(|chart| chart.id != chart_id);
             }
             "data.replace" => {
+                claim_data_slot(sheet_id, "data.replace")?;
                 let query = edit_arg_str(item, "query").ok_or_else(|| {
                     IpcError::new("AG_TOOL_ARG", "data.replace 缺少 query", false, false)
                 })?;
@@ -1117,6 +1123,115 @@ fn compile_structural_operations(
                 replace_ops.push(XlsxJournalOp::CellPatches {
                     patches: replace_patches,
                     inverse_patches: replace_inverse,
+                });
+            }
+            "data.sort" => {
+                claim_data_slot(sheet_id, "data.sort")?;
+                let (r0, r1, c0, c1) = edit_range(item)?;
+                let keys_json = item
+                    .get("keys")
+                    .and_then(|v| v.as_array())
+                    .ok_or_else(|| {
+                        IpcError::new("AG_TOOL_ARG", "data.sort 缺少 keys 数组", false, false)
+                    })?;
+                let keys: Vec<crate::ed::xlsx_session::XlsxSortKey> = keys_json
+                    .iter()
+                    .map(|key| crate::ed::xlsx_session::XlsxSortKey {
+                        col_offset: key
+                            .get("colOffset")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0)
+                            .min(u32::MAX as u64) as u32,
+                        ascending: key
+                            .get("ascending")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(true),
+                    })
+                    .collect();
+                let has_header = item
+                    .get("hasHeader")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let (sort_patches, sort_inverse, _affected) =
+                    crate::ed::xlsx_session::plan_sort_for_agent(
+                        ws_root,
+                        workspace_id,
+                        rel,
+                        sheet_id,
+                        crate::ed::xlsx_session::XlsxSortRange {
+                            start_row: r0,
+                            end_row: r1,
+                            start_col: c0,
+                            end_col: c1,
+                        },
+                        &keys,
+                        has_header,
+                    )?;
+                if sort_patches.is_empty() {
+                    return Err(IpcError::new(
+                        "AG_XLSX_SORT_NOOP",
+                        "排序范围内没有可改变次序的数据（或已有序）",
+                        false,
+                        false,
+                    ));
+                }
+                if sort_patches.len() > XLSX_EDIT_MAX_CELLS {
+                    return Err(IpcError::new(
+                        "AG_XLSX_BATCH_BUDGET_EXCEEDED",
+                        &format!(
+                            "data.sort 展开 {} 个单元格，超出单批上限 {XLSX_EDIT_MAX_CELLS}",
+                            sort_patches.len()
+                        ),
+                        false,
+                        false,
+                    ));
+                }
+                replace_ops.push(XlsxJournalOp::CellPatches {
+                    patches: sort_patches,
+                    inverse_patches: sort_inverse,
+                });
+            }
+            "data.dedupe" => {
+                claim_data_slot(sheet_id, "data.dedupe")?;
+                let (r0, r1, c0, c1) = edit_range(item)?;
+                let has_header = item
+                    .get("hasHeader")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let (dedupe_patches, dedupe_inverse, _affected, removed) =
+                    crate::ed::xlsx_session::plan_dedupe_for_agent(
+                        ws_root,
+                        workspace_id,
+                        rel,
+                        sheet_id,
+                        r0,
+                        r1,
+                        c0,
+                        c1,
+                        has_header,
+                    )?;
+                if removed == 0 {
+                    return Err(IpcError::new(
+                        "AG_XLSX_DEDUPE_NOOP",
+                        "去重范围内没有重复行",
+                        false,
+                        false,
+                    ));
+                }
+                if dedupe_patches.len() > XLSX_EDIT_MAX_CELLS {
+                    return Err(IpcError::new(
+                        "AG_XLSX_BATCH_BUDGET_EXCEEDED",
+                        &format!(
+                            "data.dedupe 展开 {} 个单元格，超出单批上限 {XLSX_EDIT_MAX_CELLS}",
+                            dedupe_patches.len()
+                        ),
+                        false,
+                        false,
+                    ));
+                }
+                replace_ops.push(XlsxJournalOp::CellPatches {
+                    patches: dedupe_patches,
+                    inverse_patches: dedupe_inverse,
                 });
             }
             "page.set_setup" => {
@@ -2126,6 +2241,168 @@ mod tests {
         assert_eq!(after_texts, vec!["待定".to_string(), "已完成".to_string()]);
 
         let _ = crate::ed::xlsx_session::close_session(&ws_id, "replace.draft.xlsx");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn seed_xlsx_rows(dir: &std::path::Path, name: &str, rows: &[&[&str]]) -> String {
+        let blank = create_blank_xlsx_bytes(Some("数据")).unwrap();
+        let mut patches: Vec<XlsxCellPatch> = Vec::new();
+        for (r, row) in rows.iter().enumerate() {
+            for (c, text) in row.iter().enumerate() {
+                patches.push(XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: r as u32,
+                    col: c as u32,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Text((*text).to_string()),
+                    },
+                });
+            }
+        }
+        let (bytes, _) = crate::doc::native_xlsx::apply_cell_patches_to_bytes(&blank, &patches).unwrap();
+        let sha = sha256_hex(&bytes);
+        std::fs::write(dir.join(name), &bytes).unwrap();
+        register_editable_xlsx(dir, name, "copy", None, &sha).unwrap();
+        sha
+    }
+
+    fn read_text_grid(
+        dir: &std::path::Path,
+        ws_id: &str,
+        rel: &str,
+        end_row: u32,
+        end_col: u32,
+    ) -> Vec<Vec<String>> {
+        let (range, _) = crate::ed::xlsx_session::read_range_with_session(
+            dir, ws_id, rel, "1", 0, end_row, 0, end_col, 100,
+        )
+        .unwrap();
+        let mut grid = vec![vec![String::new(); end_col as usize + 1]; end_row as usize + 1];
+        for cell in &range.cells {
+            if let XlsxCellValue::Text(text) = &cell.value {
+                grid[cell.row as usize][cell.col as usize] = text.clone();
+            }
+        }
+        grid
+    }
+
+    // covers: BR-AG-DATA-017
+    #[test]
+    fn xlsx_edit_data_sort_orders_rows_in_draft_and_reject_restores() {
+        let dir = std::env::temp_dir().join(format!("binder_xlsx_sort_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ws_id = format!("ws-{}", uuid::Uuid::new_v4());
+        seed_xlsx_rows(
+            &dir,
+            "sort.draft.xlsx",
+            &[
+                &["名称", "金额"],
+                &["甲", "10"],
+                &["乙", "30"],
+                &["丙", "20"],
+            ],
+        );
+        let ctx = AgentReadContext::new(&dir, Vec::new()).unwrap();
+        let mut auth = HashSet::new();
+        auth.insert("sort.draft.xlsx".to_string());
+        let args = serde_json::json!({
+            "relPath": "sort.draft.xlsx",
+            "summary": "按金额降序",
+            "operations": [
+                { "op": "data.sort", "sheetId": "1",
+                  "range": { "startRow": 0, "endRow": 3, "startCol": 0, "endCol": 1 },
+                  "keys": [{ "colOffset": 1, "ascending": false }], "hasHeader": true }
+            ]
+        });
+        let (_, proposal, receipt, _) = exec_xlsx_edit_with_trace(
+            &ctx, &ws_id, &auth, &args, ProposalTraceMeta::default(),
+        )
+        .unwrap();
+        assert!(receipt.draft_applied);
+        let grid = read_text_grid(&dir, &ws_id, "sort.draft.xlsx", 3, 1);
+        assert_eq!(grid[0], vec!["名称".to_string(), "金额".to_string()]);
+        assert_eq!(grid[1][0], "乙");
+        assert_eq!(grid[2][0], "丙");
+        assert_eq!(grid[3][0], "甲");
+
+        let _ = reject_xlsx_proposal(&ws_id, &proposal.plan_id).unwrap();
+        let restored = read_text_grid(&dir, &ws_id, "sort.draft.xlsx", 3, 1);
+        assert_eq!(restored[1][0], "甲");
+        assert_eq!(restored[2][0], "乙");
+        assert_eq!(restored[3][0], "丙");
+
+        // 同一 sheet 一次批次混排两个数据算子必须整批拒绝。
+        let conflict = exec_xlsx_edit_with_trace(
+            &ctx,
+            &ws_id,
+            &auth,
+            &serde_json::json!({
+                "relPath": "sort.draft.xlsx",
+                "summary": "冲突批次",
+                "operations": [
+                    { "op": "data.sort", "sheetId": "1",
+                      "range": { "startRow": 0, "endRow": 3, "startCol": 0, "endCol": 1 },
+                      "keys": [{ "colOffset": 1, "ascending": false }], "hasHeader": true },
+                    { "op": "data.dedupe", "sheetId": "1",
+                      "range": { "startRow": 0, "endRow": 3, "startCol": 0, "endCol": 1 },
+                      "hasHeader": true }
+                ]
+            }),
+            ProposalTraceMeta::default(),
+        )
+        .unwrap_err();
+        assert_eq!(conflict.code, "AG_XLSX_BATCH_CONFLICT");
+
+        let _ = crate::ed::xlsx_session::close_session(&ws_id, "sort.draft.xlsx");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AG-DATA-017
+    #[test]
+    fn xlsx_edit_data_dedupe_removes_duplicate_rows_and_reject_restores() {
+        let dir = std::env::temp_dir().join(format!("binder_xlsx_dedupe_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ws_id = format!("ws-{}", uuid::Uuid::new_v4());
+        seed_xlsx_rows(
+            &dir,
+            "dedupe.draft.xlsx",
+            &[
+                &["名称", "城市"],
+                &["甲", "北京"],
+                &["乙", "上海"],
+                &["甲", "北京"],
+                &["丙", "广州"],
+            ],
+        );
+        let ctx = AgentReadContext::new(&dir, Vec::new()).unwrap();
+        let mut auth = HashSet::new();
+        auth.insert("dedupe.draft.xlsx".to_string());
+        let args = serde_json::json!({
+            "relPath": "dedupe.draft.xlsx",
+            "summary": "按名称与城市去重",
+            "operations": [
+                { "op": "data.dedupe", "sheetId": "1",
+                  "range": { "startRow": 0, "endRow": 4, "startCol": 0, "endCol": 1 },
+                  "hasHeader": true }
+            ]
+        });
+        let (_, proposal, receipt, _) = exec_xlsx_edit_with_trace(
+            &ctx, &ws_id, &auth, &args, ProposalTraceMeta::default(),
+        )
+        .unwrap();
+        assert!(receipt.draft_applied);
+        let grid = read_text_grid(&dir, &ws_id, "dedupe.draft.xlsx", 4, 1);
+        assert_eq!(grid[1], vec!["甲".to_string(), "北京".to_string()]);
+        assert_eq!(grid[2], vec!["乙".to_string(), "上海".to_string()]);
+        assert_eq!(grid[3], vec!["丙".to_string(), "广州".to_string()]);
+        assert_eq!(grid[4], vec![String::new(), String::new()]);
+
+        let _ = reject_xlsx_proposal(&ws_id, &proposal.plan_id).unwrap();
+        let restored = read_text_grid(&dir, &ws_id, "dedupe.draft.xlsx", 4, 1);
+        assert_eq!(restored[3], vec!["甲".to_string(), "北京".to_string()]);
+        assert_eq!(restored[4], vec!["丙".to_string(), "广州".to_string()]);
+
+        let _ = crate::ed::xlsx_session::close_session(&ws_id, "dedupe.draft.xlsx");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

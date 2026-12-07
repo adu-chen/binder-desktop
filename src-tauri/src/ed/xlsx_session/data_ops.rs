@@ -577,6 +577,330 @@ pub(super) fn pivot_area_protected(name: &str, location: &str) -> IpcError {
     )
 }
 
+/// WP-3.1e · 纯排序次序计算：返回参与排序的数据行与排序后的行序列（无数据时两者相等）。
+fn compute_sort_order(
+    cells: &HashMap<(u32, u32), XlsxCell>,
+    range: XlsxSortRange,
+    keys: &[XlsxSortKey],
+    has_header: bool,
+) -> (Vec<u32>, Vec<u32>) {
+    let first_data_row = if has_header {
+        range.start_row.saturating_add(1)
+    } else {
+        range.start_row
+    };
+    let sort_rows: Vec<u32> = if first_data_row > range.end_row {
+        Vec::new()
+    } else {
+        (first_data_row..=range.end_row).collect()
+    };
+    if sort_rows.len() <= 1 {
+        return (sort_rows.clone(), sort_rows);
+    }
+    let keys_by_row: Vec<Vec<SortKeyValue>> = sort_rows
+        .iter()
+        .map(|&row| {
+            keys.iter()
+                .map(|key| sort_key_value(cells.get(&(row, range.start_col + key.col_offset))))
+                .collect()
+        })
+        .collect();
+    let mut order: Vec<usize> = (0..sort_rows.len()).collect();
+    order.sort_by(|&left, &right| {
+        compare_sort_rows(&keys_by_row[left], &keys_by_row[right], keys)
+            .then_with(|| sort_rows[left].cmp(&sort_rows[right]))
+    });
+    let sorted_rows: Vec<u32> = order.iter().map(|&idx| sort_rows[idx]).collect();
+    (sort_rows, sorted_rows)
+}
+
+/// WP-3.1e · 纯排序补丁构建：正/逆补丁、内容/样式随行移动、公式引用按行位移。
+fn build_sort_patches(
+    cells: &HashMap<(u32, u32), XlsxCell>,
+    sheet_id: &str,
+    range: XlsxSortRange,
+    sort_rows: &[u32],
+    sorted_rows: &[u32],
+    should_cancel: &dyn Fn() -> bool,
+) -> Result<(Vec<XlsxCellPatch>, Vec<XlsxCellPatch>, Vec<XlsxAffectedCell>), IpcError> {
+    let mut patches: Vec<XlsxCellPatch> = Vec::new();
+    let mut inverse_patches: Vec<XlsxCellPatch> = Vec::new();
+    let mut affected_cells: Vec<XlsxAffectedCell> = Vec::new();
+    for (idx, &dst_row) in sort_rows.iter().enumerate() {
+        // WP-2.2：逐行做无锁取消检查，被更新的请求取代时立即放弃（补丁尚未提交，零副作用）。
+        if idx % LONG_OP_CANCEL_CHECK_INTERVAL == 0 && !should_cancel() {
+            return Err(long_operation_cancelled_error());
+        }
+        let src_row = sorted_rows[idx];
+        if src_row == dst_row {
+            continue;
+        }
+        let delta_row = dst_row as i64 - src_row as i64;
+        for col in range.start_col..=range.end_col {
+            let src = cells.get(&(src_row, col));
+            let dst = cells.get(&(dst_row, col));
+            if sort_cells_equivalent(src, dst) {
+                continue;
+            }
+            let src_style = src.and_then(|cell| cell.style_index);
+            let dst_style = dst.and_then(|cell| cell.style_index);
+
+            let content_action = match src {
+                Some(cell) => {
+                    if let Some(formula) = &cell.formula {
+                        XlsxCellPatchOp::SetFormula {
+                            formula: crate::doc::xlsx_formula::shift_formula_rows_for_move(
+                                formula,
+                                delta_row as i32,
+                            ),
+                        }
+                    } else if !matches!(cell.value, XlsxCellValue::Empty) {
+                        XlsxCellPatchOp::SetValue {
+                            value: cell.value.clone(),
+                        }
+                    } else {
+                        XlsxCellPatchOp::Clear
+                    }
+                }
+                None => XlsxCellPatchOp::Clear,
+            };
+            let has_content = match src {
+                Some(cell) => {
+                    cell.formula.is_some() || !matches!(cell.value, XlsxCellValue::Empty)
+                }
+                None => false,
+            };
+            patches.push(XlsxCellPatch {
+                sheet_id: sheet_id.to_string(),
+                row: dst_row,
+                col,
+                action: content_action.clone(),
+            });
+            if src_style != dst_style {
+                if let Some(style_index) = src_style {
+                    patches.push(XlsxCellPatch {
+                        sheet_id: sheet_id.to_string(),
+                        row: dst_row,
+                        col,
+                        action: XlsxCellPatchOp::SetStyle { style_index },
+                    });
+                } else if has_content {
+                    // 内容带走了目标格原有样式，需显式归零以让样式跟随源行。
+                    patches.push(XlsxCellPatch {
+                        sheet_id: sheet_id.to_string(),
+                        row: dst_row,
+                        col,
+                        action: XlsxCellPatchOp::SetStyle { style_index: 0 },
+                    });
+                }
+            }
+            if affected_cells.len() < MAX_SORT_AFFECTED_CELLS {
+                affected_cells.push(action_to_affected(
+                    sheet_id,
+                    dst_row,
+                    col,
+                    src_style,
+                    &content_action,
+                ));
+            }
+
+            // 逆操作直接使用排序前的内存快照，避免 5 万格磁盘回读预算截断。
+            match dst {
+                Some(cell) => {
+                    let inverse_action = if let Some(formula) = &cell.formula {
+                        XlsxCellPatchOp::SetFormula {
+                            formula: formula.clone(),
+                        }
+                    } else if !matches!(cell.value, XlsxCellValue::Empty) {
+                        XlsxCellPatchOp::SetValue {
+                            value: cell.value.clone(),
+                        }
+                    } else {
+                        XlsxCellPatchOp::Clear
+                    };
+                    inverse_patches.push(XlsxCellPatch {
+                        sheet_id: sheet_id.to_string(),
+                        row: dst_row,
+                        col,
+                        action: inverse_action,
+                    });
+                    if src_style != dst_style {
+                        inverse_patches.push(XlsxCellPatch {
+                            sheet_id: sheet_id.to_string(),
+                            row: dst_row,
+                            col,
+                            action: XlsxCellPatchOp::SetStyle {
+                                style_index: dst_style.unwrap_or(0),
+                            },
+                        });
+                    }
+                }
+                None => {
+                    inverse_patches.push(XlsxCellPatch {
+                        sheet_id: sheet_id.to_string(),
+                        row: dst_row,
+                        col,
+                        action: XlsxCellPatchOp::Clear,
+                    });
+                    if src_style != dst_style {
+                        inverse_patches.push(XlsxCellPatch {
+                            sheet_id: sheet_id.to_string(),
+                            row: dst_row,
+                            col,
+                            action: XlsxCellPatchOp::SetStyle { style_index: 0 },
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    Ok((patches, inverse_patches, affected_cells))
+}
+
+/// WP-3.1e · 供 `xlsx_edit` 的 `data.sort` 算子：只读规划排序补丁（不提交、不推进 revision），
+/// 校验口径与手工排序一致（保护/枢轴/合并区/单次上限/版本一致性）。
+pub fn plan_sort_for_agent(
+    ws_root: &Path,
+    workspace_id: &str,
+    rel_path: &str,
+    sheet_id: &str,
+    range: XlsxSortRange,
+    keys: &[XlsxSortKey],
+    has_header: bool,
+) -> Result<(Vec<XlsxCellPatch>, Vec<XlsxCellPatch>, Vec<XlsxAffectedCell>), IpcError> {
+    if range.start_row > range.end_row || range.start_col > range.end_col {
+        return Err(IpcError::new(
+            "ED_XLSX_SORT_RANGE_INVALID",
+            "排序范围起点不能大于终点",
+            false,
+            false,
+        ));
+    }
+    if range.end_row >= MAX_XLSX_ROWS || range.end_col >= MAX_XLSX_COLS {
+        return Err(IpcError::new(
+            "ED_XLSX_SORT_RANGE_INVALID",
+            "排序范围超出工作表边界",
+            false,
+            false,
+        ));
+    }
+    if keys.is_empty() {
+        return Err(IpcError::new(
+            "ED_XLSX_SORT_KEYS_REQUIRED",
+            "排序至少需要一个排序列",
+            false,
+            false,
+        ));
+    }
+    let range_width = range.end_col - range.start_col + 1;
+    for key in keys {
+        if key.col_offset >= range_width {
+            return Err(IpcError::new(
+                "ED_XLSX_SORT_KEYS_INVALID",
+                &format!("排序列偏移 {} 超出选区列数 {}", key.col_offset, range_width),
+                false,
+                false,
+            ));
+        }
+    }
+    let snapshot = inspect_open_session_snapshot(ws_root, rel_path)?.ok_or_else(|| {
+        IpcError::new("ED_XLSX_SESSION_NOT_OPEN", "工作簿编辑会话未打开", false, false)
+    })?;
+    let sheet = snapshot
+        .overview
+        .sheets
+        .iter()
+        .find(|sheet| sheet.sheet_id == sheet_id)
+        .ok_or_else(|| {
+            IpcError::new(
+                "DOC_XLSX_SHEET_NOT_FOUND",
+                &format!("未找到 sheetId={sheet_id} 的工作表"),
+                false,
+                false,
+            )
+        })?;
+    if sheet.protected {
+        return Err(IpcError::new(
+            "DOC_XLSX_SHEET_PROTECTED",
+            &format!("工作表「{}」处于保护状态，拒绝排序", sheet.name),
+            false,
+            false,
+        ));
+    }
+    if let Some((name, location)) = pivot_area_hit(
+        sheet,
+        range.start_row,
+        range.end_row,
+        range.start_col,
+        range.end_col,
+    ) {
+        return Err(pivot_area_protected(&name, &location));
+    }
+    if let Some(merged) = sheet.merges.iter().find(|m| {
+        m.start_row <= range.end_row
+            && m.end_row >= range.start_row
+            && m.start_col <= range.end_col
+            && m.end_col >= range.start_col
+    }) {
+        return Err(IpcError::new(
+            "XLSX_SORT_MERGED_CONFLICT",
+            &format!(
+                "排序范围包含合并单元格 {}，请先取消合并单元格后再排序",
+                merged.ref_a1
+            ),
+            false,
+            false,
+        ));
+    }
+    let cell_count = (range.end_row - range.start_row + 1) as u64
+        * (range.end_col - range.start_col + 1) as u64;
+    if cell_count > MAX_SORT_CELLS {
+        return Err(IpcError::new(
+            "ED_XLSX_SORT_RANGE_TOO_LARGE",
+            &format!(
+                "排序范围包含 {cell_count} 个单元格，超过单次上限 {MAX_SORT_CELLS}；请缩小选区后再排序"
+            ),
+            false,
+            false,
+        ));
+    }
+    let collected = collect_session_range_cells(
+        ws_root,
+        workspace_id,
+        rel_path,
+        sheet_id,
+        range.start_row,
+        range.end_row,
+        range.start_col,
+        range.end_col,
+        cell_count as usize,
+    )?;
+    if collected.truncated {
+        return Err(IpcError::new(
+            "ED_XLSX_SORT_RANGE_TOO_LARGE",
+            "排序范围读取被截断，已中止以避免只排序部分数据",
+            false,
+            false,
+        ));
+    }
+    if collected.revision != snapshot.revision {
+        return Err(IpcError::new(
+            "ED_XLSX_REVISION_CONFLICT",
+            "并发修改导致会话版本推进，请重试",
+            false,
+            false,
+        ));
+    }
+    let mut cells = collected.cells;
+    crate::doc::xlsx_formula::evaluate_sheet_cells(&mut cells);
+    let (sort_rows, sorted_rows) = compute_sort_order(&cells, range, keys, has_header);
+    if sort_rows.len() <= 1 || sorted_rows == sort_rows {
+        return Ok((Vec::new(), Vec::new(), Vec::new()));
+    }
+    build_sort_patches(&cells, sheet_id, range, &sort_rows, &sorted_rows, &|| true)
+}
+
 pub fn sort_range_in_session(
     ws_root: &Path,
     workspace_id: &str,
@@ -736,18 +1060,8 @@ pub fn sort_range_in_session(
     let mut cells = snapshot.cells;
     crate::doc::xlsx_formula::evaluate_sheet_cells(&mut cells);
 
-    let first_data_row = if has_header {
-        range.start_row.saturating_add(1)
-    } else {
-        range.start_row
-    };
-    let sort_rows: Vec<u32> = if first_data_row > range.end_row {
-        Vec::new()
-    } else {
-        (first_data_row..=range.end_row).collect()
-    };
-
-    if sort_rows.len() <= 1 {
+    let (sort_rows, sorted_rows) = compute_sort_order(&cells, range, keys, has_header);
+    if sort_rows.len() <= 1 || sorted_rows == sort_rows {
         let guard = registry()
             .lock()
             .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
@@ -765,172 +1079,14 @@ pub fn sort_range_in_session(
             affected_cells: Vec::new(),
         });
     }
-
-    let keys_by_row: Vec<Vec<SortKeyValue>> = sort_rows
-        .iter()
-        .map(|&row| {
-            keys.iter()
-                .map(|key| sort_key_value(cells.get(&(row, range.start_col + key.col_offset))))
-                .collect()
-        })
-        .collect();
-    let mut order: Vec<usize> = (0..sort_rows.len()).collect();
-    order.sort_by(|&left, &right| {
-        compare_sort_rows(&keys_by_row[left], &keys_by_row[right], keys)
-            .then_with(|| sort_rows[left].cmp(&sort_rows[right]))
-    });
-    let sorted_rows: Vec<u32> = order.iter().map(|&idx| sort_rows[idx]).collect();
-    if sorted_rows == sort_rows {
-        let guard = registry()
-            .lock()
-            .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
-        let ses = guard.get(&key).ok_or_else(|| {
-            IpcError::new(
-                "ED_XLSX_SESSION_NOT_OPEN",
-                "工作簿编辑会话未打开",
-                false,
-                false,
-            )
-        })?;
-        return Ok(XlsxMutationResult {
-            session: ses.snapshot(),
-            idempotent_hit: true,
-            affected_cells: Vec::new(),
-        });
-    }
-
-    let mut patches: Vec<XlsxCellPatch> = Vec::new();
-    let mut inverse_patches: Vec<XlsxCellPatch> = Vec::new();
-    let mut affected_cells: Vec<XlsxAffectedCell> = Vec::new();
-
-    for (idx, &dst_row) in sort_rows.iter().enumerate() {
-        // WP-2.2：逐行做无锁取消检查，被更新的请求取代时立即放弃（补丁尚未提交，零副作用）。
-        if idx % LONG_OP_CANCEL_CHECK_INTERVAL == 0 && !long_op.is_active() {
-            return Err(long_operation_cancelled_error());
-        }
-        let src_row = sorted_rows[idx];
-        if src_row == dst_row {
-            continue;
-        }
-        let delta_row = dst_row as i64 - src_row as i64;
-        for col in range.start_col..=range.end_col {
-            let src = cells.get(&(src_row, col));
-            let dst = cells.get(&(dst_row, col));
-            if sort_cells_equivalent(src, dst) {
-                continue;
-            }
-            let src_style = src.and_then(|cell| cell.style_index);
-            let dst_style = dst.and_then(|cell| cell.style_index);
-
-            let content_action = match src {
-                Some(cell) => {
-                    if let Some(formula) = &cell.formula {
-                        XlsxCellPatchOp::SetFormula {
-                            formula: crate::doc::xlsx_formula::shift_formula_rows_for_move(
-                                formula,
-                                delta_row as i32,
-                            ),
-                        }
-                    } else if !matches!(cell.value, XlsxCellValue::Empty) {
-                        XlsxCellPatchOp::SetValue {
-                            value: cell.value.clone(),
-                        }
-                    } else {
-                        XlsxCellPatchOp::Clear
-                    }
-                }
-                None => XlsxCellPatchOp::Clear,
-            };
-            let has_content = match src {
-                Some(cell) => {
-                    cell.formula.is_some() || !matches!(cell.value, XlsxCellValue::Empty)
-                }
-                None => false,
-            };
-            patches.push(XlsxCellPatch {
-                sheet_id: sheet_id.to_string(),
-                row: dst_row,
-                col,
-                action: content_action.clone(),
-            });
-            if src_style != dst_style {
-                if let Some(style_index) = src_style {
-                    patches.push(XlsxCellPatch {
-                        sheet_id: sheet_id.to_string(),
-                        row: dst_row,
-                        col,
-                        action: XlsxCellPatchOp::SetStyle { style_index },
-                    });
-                } else if has_content {
-                    // 内容带走了目标格原有样式，需显式归零以让样式跟随源行。
-                    patches.push(XlsxCellPatch {
-                        sheet_id: sheet_id.to_string(),
-                        row: dst_row,
-                        col,
-                        action: XlsxCellPatchOp::SetStyle { style_index: 0 },
-                    });
-                }
-            }
-            if affected_cells.len() < MAX_SORT_AFFECTED_CELLS {
-                affected_cells.push(action_to_affected(
-                    sheet_id,
-                    dst_row,
-                    col,
-                    src_style,
-                    &content_action,
-                ));
-            }
-
-            // 逆操作直接使用排序前的内存快照，避免 5 万格磁盘回读预算截断。
-            match dst {
-                Some(cell) => {
-                    let inverse_action = if let Some(formula) = &cell.formula {
-                        XlsxCellPatchOp::SetFormula {
-                            formula: formula.clone(),
-                        }
-                    } else if !matches!(cell.value, XlsxCellValue::Empty) {
-                        XlsxCellPatchOp::SetValue {
-                            value: cell.value.clone(),
-                        }
-                    } else {
-                        XlsxCellPatchOp::Clear
-                    };
-                    inverse_patches.push(XlsxCellPatch {
-                        sheet_id: sheet_id.to_string(),
-                        row: dst_row,
-                        col,
-                        action: inverse_action,
-                    });
-                    if src_style != dst_style {
-                        inverse_patches.push(XlsxCellPatch {
-                            sheet_id: sheet_id.to_string(),
-                            row: dst_row,
-                            col,
-                            action: XlsxCellPatchOp::SetStyle {
-                                style_index: dst_style.unwrap_or(0),
-                            },
-                        });
-                    }
-                }
-                None => {
-                    inverse_patches.push(XlsxCellPatch {
-                        sheet_id: sheet_id.to_string(),
-                        row: dst_row,
-                        col,
-                        action: XlsxCellPatchOp::Clear,
-                    });
-                    if src_style != dst_style {
-                        inverse_patches.push(XlsxCellPatch {
-                            sheet_id: sheet_id.to_string(),
-                            row: dst_row,
-                            col,
-                            action: XlsxCellPatchOp::SetStyle { style_index: 0 },
-                        });
-                    }
-                }
-            }
-        }
-    }
+    let (patches, inverse_patches, mut affected_cells) = build_sort_patches(
+        &cells,
+        sheet_id,
+        range,
+        &sort_rows,
+        &sorted_rows,
+        &|| long_op.is_active(),
+    )?;
 
     let mut guard = registry()
         .lock()
@@ -1768,6 +1924,246 @@ pub fn plan_replace_all_for_agent(
     Ok((patches, inverse_patches, affected_cells))
 }
 
+/// WP-3.1e · 纯去重行判定：按选中列文本签名找出重复行，返回保留行与删除行数。
+fn plan_dedupe_rows(
+    cells: &HashMap<(u32, u32), XlsxCell>,
+    start_col: u32,
+    end_col: u32,
+    first_data_row: u32,
+    end_row: u32,
+    should_cancel: &dyn Fn() -> bool,
+) -> Result<(Vec<u32>, usize), IpcError> {
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut kept_rows: Vec<u32> = Vec::new();
+    let mut removed = 0usize;
+    for row in first_data_row..=end_row {
+        // WP-2.2：逐行做无锁取消检查，被更新的请求取代时立即放弃（尚未提交任何补丁）。
+        if (row - first_data_row) as usize % LONG_OP_CANCEL_CHECK_INTERVAL == 0 && !should_cancel()
+        {
+            return Err(long_operation_cancelled_error());
+        }
+        let mut parts: Vec<String> = Vec::new();
+        let mut all_empty = true;
+        for col in start_col..=end_col {
+            let text = cells
+                .get(&(row, col))
+                .and_then(cell_edit_text)
+                .unwrap_or_default();
+            if !text.is_empty() {
+                all_empty = false;
+            }
+            parts.push(text);
+        }
+        if all_empty || seen.insert(parts.join("\u{1}")) {
+            kept_rows.push(row);
+        } else {
+            removed += 1;
+        }
+    }
+
+    Ok((kept_rows, removed))
+}
+
+/// WP-3.1e · 纯去重补丁构建：重复行删除后把保留行上移（内容/样式/公式引用随行移动），并清空尾部残留。
+#[allow(clippy::too_many_arguments)]
+fn build_dedupe_patches(
+    cells: &HashMap<(u32, u32), XlsxCell>,
+    sheet_id: &str,
+    start_col: u32,
+    end_col: u32,
+    first_data_row: u32,
+    end_row: u32,
+    kept_rows: &[u32],
+    should_cancel: &dyn Fn() -> bool,
+) -> Result<
+    (
+        Vec<XlsxCellPatch>,
+        Vec<XlsxCellPatch>,
+        Vec<XlsxAffectedCell>,
+        std::collections::HashSet<(u32, u32)>,
+    ),
+    IpcError,
+> {
+    let mut patches: Vec<XlsxCellPatch> = Vec::new();
+    let mut inverse_patches: Vec<XlsxCellPatch> = Vec::new();
+    let mut affected_cells: Vec<XlsxAffectedCell> = Vec::new();
+    let mut touched: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
+    for (offset, &src_row) in kept_rows.iter().enumerate() {
+        if offset % LONG_OP_CANCEL_CHECK_INTERVAL == 0 && !should_cancel() {
+            return Err(long_operation_cancelled_error());
+        }
+        let dst_row = first_data_row + offset as u32;
+        if src_row == dst_row {
+            continue;
+        }
+        let (forward, inverse, affected, coords) = build_row_move_patches(
+            sheet_id,
+            dst_row,
+            src_row,
+            start_col,
+            end_col,
+            &cells,
+        );
+        patches.extend(forward);
+        inverse_patches.extend(inverse);
+        affected_cells.extend(affected);
+        touched.extend(coords);
+    }
+    let tail_start = first_data_row + kept_rows.len() as u32;
+    for tail_row in tail_start..=end_row {
+        for col in start_col..=end_col {
+            let Some(cell) = cells.get(&(tail_row, col)) else {
+                continue;
+            };
+            if matches!(cell.value, XlsxCellValue::Empty)
+                && cell.formula.is_none()
+                && cell.style_index.is_none()
+            {
+                continue;
+            }
+            patches.push(XlsxCellPatch {
+                sheet_id: sheet_id.to_string(),
+                row: tail_row,
+                col,
+                action: XlsxCellPatchOp::Clear,
+            });
+            if cell.style_index.is_some() {
+                patches.push(XlsxCellPatch {
+                    sheet_id: sheet_id.to_string(),
+                    row: tail_row,
+                    col,
+                    action: XlsxCellPatchOp::SetStyle { style_index: 0 },
+                });
+            }
+            affected_cells.push(action_to_affected(
+                sheet_id,
+                tail_row,
+                col,
+                None,
+                &XlsxCellPatchOp::Clear,
+            ));
+            touched.insert((tail_row, col));
+            inverse_patches.push(XlsxCellPatch {
+                sheet_id: sheet_id.to_string(),
+                row: tail_row,
+                col,
+                action: if let Some(formula) = &cell.formula {
+                    XlsxCellPatchOp::SetFormula {
+                        formula: formula.clone(),
+                    }
+                } else if matches!(cell.value, XlsxCellValue::Empty) {
+                    XlsxCellPatchOp::Clear
+                } else {
+                    XlsxCellPatchOp::SetValue {
+                        value: cell.value.clone(),
+                    }
+                },
+            });
+            if let Some(style_index) = cell.style_index {
+                inverse_patches.push(XlsxCellPatch {
+                    sheet_id: sheet_id.to_string(),
+                    row: tail_row,
+                    col,
+                    action: XlsxCellPatchOp::SetStyle { style_index },
+                });
+            }
+        }
+    }
+
+    Ok((patches, inverse_patches, affected_cells, touched))
+}
+
+/// WP-3.1e · 供 `xlsx_edit` 的 `data.dedupe` 算子：只读规划去重补丁（不提交、不推进 revision），
+/// 枢轴保护区/工作表边界/版本一致性与手工去重同口径；`removed == 0` 时返回空补丁。
+#[allow(clippy::too_many_arguments)]
+pub fn plan_dedupe_for_agent(
+    ws_root: &Path,
+    workspace_id: &str,
+    rel_path: &str,
+    sheet_id: &str,
+    start_row: u32,
+    end_row: u32,
+    start_col: u32,
+    end_col: u32,
+    has_header: bool,
+) -> Result<(Vec<XlsxCellPatch>, Vec<XlsxCellPatch>, Vec<XlsxAffectedCell>, usize), IpcError> {
+    if start_row > end_row || start_col > end_col {
+        return Err(IpcError::new(
+            "ED_XLSX_DEDUPE_RANGE_INVALID",
+            "去重范围起点不能大于终点",
+            false,
+            false,
+        ));
+    }
+    let snapshot = inspect_open_session_snapshot(ws_root, rel_path)?.ok_or_else(|| {
+        IpcError::new("ED_XLSX_SESSION_NOT_OPEN", "工作簿编辑会话未打开", false, false)
+    })?;
+    let sheet = snapshot
+        .overview
+        .sheets
+        .iter()
+        .find(|sheet| sheet.sheet_id == sheet_id)
+        .ok_or_else(|| IpcError::new("DOC_XLSX_SHEET_NOT_FOUND", "工作表不存在", false, false))?;
+    if let Some((name, location)) = pivot_area_hit(sheet, start_row, end_row, start_col, end_col) {
+        return Err(pivot_area_protected(&name, &location));
+    }
+    let end_row = end_row.min(sheet.row_count.saturating_sub(1));
+    let end_col = end_col.min(sheet.col_count.saturating_sub(1));
+    if start_row > end_row || start_col > end_col {
+        return Ok((Vec::new(), Vec::new(), Vec::new(), 0));
+    }
+    let budget = (((end_row - start_row) as u64 + 1)
+        .saturating_mul((end_col - start_col) as u64 + 1))
+    .min(1_000_000)
+    .max(1) as usize;
+    let collected = collect_session_range_cells(
+        ws_root,
+        workspace_id,
+        rel_path,
+        sheet_id,
+        start_row,
+        end_row,
+        start_col,
+        end_col,
+        budget,
+    )?;
+    if collected.revision != snapshot.revision {
+        return Err(IpcError::new(
+            "ED_XLSX_REVISION_CONFLICT",
+            "并发修改导致会话版本推进，请重试",
+            false,
+            false,
+        ));
+    }
+    let first_data_row = if has_header {
+        start_row.saturating_add(1)
+    } else {
+        start_row
+    };
+    let (kept_rows, removed) = plan_dedupe_rows(
+        &collected.cells,
+        start_col,
+        end_col,
+        first_data_row,
+        end_row,
+        &|| true,
+    )?;
+    if removed == 0 {
+        return Ok((Vec::new(), Vec::new(), Vec::new(), 0));
+    }
+    let (patches, inverse_patches, affected_cells, _touched) = build_dedupe_patches(
+        &collected.cells,
+        sheet_id,
+        start_col,
+        end_col,
+        first_data_row,
+        end_row,
+        &kept_rows,
+        &|| true,
+    )?;
+    Ok((patches, inverse_patches, affected_cells, removed))
+}
+
 /**
  * @GOV
  * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-332
@@ -1879,34 +2275,14 @@ pub fn remove_duplicates_in_session(
     } else {
         start_row
     };
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut kept_rows: Vec<u32> = Vec::new();
-    let mut removed = 0usize;
-    for row in first_data_row..=end_row {
-        // WP-2.2：逐行做无锁取消检查，被更新的请求取代时立即放弃（尚未提交任何补丁）。
-        if (row - first_data_row) as usize % LONG_OP_CANCEL_CHECK_INTERVAL == 0 && !long_op.is_active()
-        {
-            return Err(long_operation_cancelled_error());
-        }
-        let mut parts: Vec<String> = Vec::new();
-        let mut all_empty = true;
-        for col in start_col..=end_col {
-            let text = snapshot
-                .cells
-                .get(&(row, col))
-                .and_then(cell_edit_text)
-                .unwrap_or_default();
-            if !text.is_empty() {
-                all_empty = false;
-            }
-            parts.push(text);
-        }
-        if all_empty || seen.insert(parts.join("\u{1}")) {
-            kept_rows.push(row);
-        } else {
-            removed += 1;
-        }
-    }
+    let (kept_rows, removed) = plan_dedupe_rows(
+        &snapshot.cells,
+        start_col,
+        end_col,
+        first_data_row,
+        end_row,
+        &|| long_op.is_active(),
+    )?;
 
     if removed == 0 {
         let guard = registry()
@@ -1932,91 +2308,16 @@ pub fn remove_duplicates_in_session(
         });
     }
 
-    let mut patches: Vec<XlsxCellPatch> = Vec::new();
-    let mut inverse_patches: Vec<XlsxCellPatch> = Vec::new();
-    let mut affected_cells: Vec<XlsxAffectedCell> = Vec::new();
-    let mut touched: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
-    for (offset, &src_row) in kept_rows.iter().enumerate() {
-        if offset % LONG_OP_CANCEL_CHECK_INTERVAL == 0 && !long_op.is_active() {
-            return Err(long_operation_cancelled_error());
-        }
-        let dst_row = first_data_row + offset as u32;
-        if src_row == dst_row {
-            continue;
-        }
-        let (forward, inverse, affected, coords) = build_row_move_patches(
-            sheet_id,
-            dst_row,
-            src_row,
-            start_col,
-            end_col,
-            &snapshot.cells,
-        );
-        patches.extend(forward);
-        inverse_patches.extend(inverse);
-        affected_cells.extend(affected);
-        touched.extend(coords);
-    }
-    let tail_start = first_data_row + kept_rows.len() as u32;
-    for tail_row in tail_start..=end_row {
-        for col in start_col..=end_col {
-            let Some(cell) = snapshot.cells.get(&(tail_row, col)) else {
-                continue;
-            };
-            if matches!(cell.value, XlsxCellValue::Empty)
-                && cell.formula.is_none()
-                && cell.style_index.is_none()
-            {
-                continue;
-            }
-            patches.push(XlsxCellPatch {
-                sheet_id: sheet_id.to_string(),
-                row: tail_row,
-                col,
-                action: XlsxCellPatchOp::Clear,
-            });
-            if cell.style_index.is_some() {
-                patches.push(XlsxCellPatch {
-                    sheet_id: sheet_id.to_string(),
-                    row: tail_row,
-                    col,
-                    action: XlsxCellPatchOp::SetStyle { style_index: 0 },
-                });
-            }
-            affected_cells.push(action_to_affected(
-                sheet_id,
-                tail_row,
-                col,
-                None,
-                &XlsxCellPatchOp::Clear,
-            ));
-            touched.insert((tail_row, col));
-            inverse_patches.push(XlsxCellPatch {
-                sheet_id: sheet_id.to_string(),
-                row: tail_row,
-                col,
-                action: if let Some(formula) = &cell.formula {
-                    XlsxCellPatchOp::SetFormula {
-                        formula: formula.clone(),
-                    }
-                } else if matches!(cell.value, XlsxCellValue::Empty) {
-                    XlsxCellPatchOp::Clear
-                } else {
-                    XlsxCellPatchOp::SetValue {
-                        value: cell.value.clone(),
-                    }
-                },
-            });
-            if let Some(style_index) = cell.style_index {
-                inverse_patches.push(XlsxCellPatch {
-                    sheet_id: sheet_id.to_string(),
-                    row: tail_row,
-                    col,
-                    action: XlsxCellPatchOp::SetStyle { style_index },
-                });
-            }
-        }
-    }
+    let (patches, inverse_patches, mut affected_cells, touched) = build_dedupe_patches(
+        &snapshot.cells,
+        sheet_id,
+        start_col,
+        end_col,
+        first_data_row,
+        end_row,
+        &kept_rows,
+        &|| long_op.is_active(),
+    )?;
 
     let mut guard = registry()
         .lock()
