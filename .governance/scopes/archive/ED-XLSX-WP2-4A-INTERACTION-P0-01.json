@@ -1,0 +1,40 @@
+{
+  "id": "ED-XLSX-WP2-4A-INTERACTION-P0-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类在 WP-2.3 提交后下达「继续下游计划」，按总体方案 v1.1 顺序推进 Phase 2 WP-2.4a（交互 P0 清零第一批：window.prompt 清零、合并格导航、右键先选中、剪贴板带样式与公式偏移）。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP2-4A-INTERACTION-P0-01.md",
+  "scope_reason": "Phase 2 WP-2.4a 第一批：内联弹窗替换全部 window.prompt、修复合并格方向键/Tab 导航死锁、右键先选中目标行列/格、剪贴板 text/html 带样式与公式相对引用偏移；指针状态机抽离与缩放命中顺延 WP-2.4a-2。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP2-4A-INTERACTION-P0-01.md",
+    ".governance/scopes/ED-XLSX-WP2-4A-INTERACTION-P0-01.json",
+    ".governance/active_scope.json",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/ed/sheet/SheetPromptDialog.tsx",
+    "src/components/ed/sheet/hooks/useSheetKeyboard.ts",
+    "src/components/ed/sheet/hooks/useSheetClipboard.ts",
+    "src/sheet/interaction/SheetInteractionUtils.ts",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    "src/sheet/sheetCore.test.ts",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "WP-2.4a 第二批（指针状态机抽离 `useSheetPointerMachine.ts`、缩放态鼠标命中与浮动覆盖层像素换算）按计划顺延至 ED-XLSX-WP2-4A-2，需独立 Scope：涉及约 800 行指针状态机搬迁与缩放命中回归矩阵，与本批零散交互修复分开评审更安全。",
+    "全仓 `window.prompt()` 仍残留 1 处：`src/components/ed/sheet/SheetRibbon.tsx:2801` 图表标题输入，归属 WP-2.5（Ribbon 拆分与工具收口）清理；本单已清零 `SheetEditor.tsx` 全部 5 处。",
+    "全量前端套件（npm test）仍存在与本单无因果的既有失败 7 个文件：scorers（无 suite）、EditorControls/EditorCore 的 DOCX 用例、EditorExtensions、agRuntime/edProjection/workspaceRuntime；本次全量运行失败集合与 HEAD 基线完全一致（2+2+1+1+1+1+1），ED 表格相关套件全绿。"
+  ],
+  "_archived_at": "2026-12-07T19:41:02Z"
+}

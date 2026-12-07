@@ -63,6 +63,7 @@ vi.mock("../../../../sheet/renderer/GridCanvasRenderer", () => ({
 }));
 
 import { SheetEditor } from "../../SheetEditor";
+import { SheetPromptDialog } from "../SheetPromptDialog";
 
 function makeSnapshot(overrides: Partial<XlsxSessionSnapshot> = {}): XlsxSessionSnapshot {
   return {
@@ -353,6 +354,78 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
     fireEvent.scroll(grid);
     // 编辑态下内联编辑框按像素锚定在单元格上，滚动必须重算坐标并重绘。
     expect(paint.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it("组 1d：合并单元格内方向键/Tab 不再卡死（跳到合并区外沿，WP-2.4a）", async () => {
+    const merged = makeSnapshot();
+    merged.overview = {
+      ...merged.overview,
+      sheets: merged.overview.sheets.map((sheet, index) =>
+        index === 0
+          ? {
+              ...sheet,
+              merges: [{ startRow: 0, startCol: 0, endRow: 1, endCol: 1, refA1: "A1:B2" }],
+            }
+          : sheet,
+      ),
+    };
+    h.state.session = merged;
+    const { grid, nameBox } = await mountEditor();
+    // 合并区选区标签即合并区地址。
+    expect(nameBox().value).toBe("A1:B2");
+
+    // Tab：从合并区跳到其右侧第一格（C1），而不是停在合并区内。
+    fireEvent.keyDown(grid, { key: "Tab" });
+    expect(nameBox().value).toBe("C1");
+
+    // 回到 A1 后按下：跳到合并区下方第一行（A3）。
+    fireEvent.keyDown(grid, { key: "ArrowLeft" });
+    expect(nameBox().value).toBe("A1:B2");
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    expect(nameBox().value).toBe("A3");
+  });
+
+  it("组 1e：右键行号先选中整行再弹出上下文菜单（WP-2.4a）", async () => {
+    const { grid, nameBox } = await mountEditor();
+    fireEvent.contextMenu(grid, { clientX: 10, clientY: 100 });
+    expect(screen.getByRole("menu")).toBeTruthy();
+    // 整行选区：A{row}:AD{row}
+    // 整行选区：A{row}:{lastCol}{row}（列数随 LayoutIndex 扩展列，取首末列地址比较即可）
+    const match = /^A(\d+):[A-Z]+(\d+)$/.exec(nameBox().value);
+    expect(match).not.toBeNull();
+    expect(match![1]).toBe(match![2]);
+    expect(Number(match![1])).toBeGreaterThan(1);
+  });
+
+  it("组 1f：内联输入弹窗就地校验并提交，全程不调用 window.prompt（WP-2.4a）", async () => {
+    const onSubmit = vi.fn<(values: Record<string, string>) => string | null | void>();
+    const onClose = vi.fn();
+    const promptSpy = vi.fn();
+    vi.stubGlobal("prompt", promptSpy);
+    onSubmit.mockReturnValueOnce("请输入 14–400 之间的像素值");
+    onSubmit.mockReturnValueOnce(null);
+    render(
+      <SheetPromptDialog
+        spec={{
+          title: "设置行高",
+          fields: [{ key: "height", label: "行高（像素）", value: "30", type: "number" }],
+          onSubmit,
+        }}
+        onClose={onClose}
+      />,
+    );
+    const input = screen.getByLabelText("行高（像素）") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "5" } });
+    fireEvent.submit(input.closest("form")!);
+    expect(onSubmit).toHaveBeenCalledWith({ height: "5" });
+    expect(screen.getByRole("alert").textContent).toContain("14–400");
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "48" } });
+    fireEvent.submit(input.closest("form")!);
+    expect(onSubmit).toHaveBeenLastCalledWith({ height: "48" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(promptSpy).not.toHaveBeenCalled();
   });
 
   it("组 2：F2 进入内联编辑，回车提交 commitXlsxTx 并应用 affectedCells", async () => {

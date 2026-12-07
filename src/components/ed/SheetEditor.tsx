@@ -101,6 +101,7 @@ import {
 import { useSheetKeyboard } from "./sheet/hooks/useSheetKeyboard";
 import { useSheetDataActions } from "./sheet/hooks/useSheetDataActions";
 import { useSheetViewport } from "./sheet/hooks/useSheetViewport";
+import { SheetPromptDialog, type SheetPromptSpec } from "./sheet/SheetPromptDialog";
 import { FilterPopover } from "./sheet/overlays/FilterPopover";
 import {
   FloatingChartLayer,
@@ -413,6 +414,8 @@ export function SheetEditor({
   const [printMatrix, setPrintMatrix] = useState<string[][]>([]);
   // WP-2.3：打印预览每格样式索引（与 printMatrix 同形），用于还原字体/颜色/填充/边框/合并格。
   const [printStyles, setPrintStyles] = useState<Array<Array<number | undefined>>>([]);
+  // WP-2.4a：内联输入弹窗（替代 window.prompt），支持多字段与就地校验。
+  const [promptSpec, setPromptSpec] = useState<SheetPromptSpec | null>(null);
 
   const sheets: XlsxSheetMeta[] = snapshot?.overview.sheets ?? [];
   const activeSheet = useMemo(
@@ -1797,6 +1800,7 @@ export function SheetEditor({
   } = useSheetClipboard({
     activeSheet,
     activeData,
+    styles,
     selections,
     activeRow,
     activeCol,
@@ -2200,6 +2204,62 @@ export function SheetEditor({
       );
     }
   };
+
+  // WP-2.4a：右键必须先选中目标（行号→整行、列标→整列、单元格→该格；已在选区内则保留原选区），
+  // 再弹出上下文菜单，避免菜单命令作用于旧选区。
+  const handleGridContextMenu = useCallback(
+    (e: ReactMouseEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      if (!activeLayout) {
+        setContextMenu({ x: e.clientX, y: e.clientY, kind: "cell" });
+        return;
+      }
+      const { sx, sy } = getLocalCoords(e);
+      const headerW = showHeaders ? activeLayout.headerWidth : 0;
+      const headerH = showHeaders ? activeLayout.headerHeight : 0;
+      const scrollLeft = scrollPosRef.current.left;
+      const scrollTop = scrollPosRef.current.top;
+      if (showHeaders && sy < headerH && sx >= headerW) {
+        const hit = activeLayout.hitCell(sx, headerH + 2, scrollLeft, scrollTop);
+        if (hit) {
+          setActiveRow(0);
+          setActiveCol(hit.col);
+          setSelections([
+            { startRow: 0, startCol: hit.col, endRow: activeLayout.rowCount - 1, endCol: hit.col },
+          ]);
+          bumpRender();
+        }
+        setContextMenu({ x: e.clientX, y: e.clientY, kind: "col_header" });
+        return;
+      }
+      if (showHeaders && sx < headerW && sy >= headerH) {
+        const hit = activeLayout.hitCell(headerW + 2, sy, scrollLeft, scrollTop);
+        if (hit) {
+          setActiveRow(hit.row);
+          setActiveCol(0);
+          setSelections([
+            { startRow: hit.row, startCol: 0, endRow: hit.row, endCol: activeLayout.colCount - 1 },
+          ]);
+          bumpRender();
+        }
+        setContextMenu({ x: e.clientX, y: e.clientY, kind: "row_header" });
+        return;
+      }
+      const hit = activeLayout.hitCell(sx, sy, scrollLeft, scrollTop);
+      if (hit) {
+        const insideSelection = selections.some(
+          (sel) =>
+            hit.row >= sel.startRow &&
+            hit.row <= sel.endRow &&
+            hit.col >= sel.startCol &&
+            hit.col <= sel.endCol,
+        );
+        if (!insideSelection) selectSingleCell(hit.row, hit.col);
+      }
+      setContextMenu({ x: e.clientX, y: e.clientY, kind: "cell" });
+    },
+    [activeLayout, showHeaders, selections, selectSingleCell, bumpRender],
+  );
 
   const handleDoubleClick = (e: ReactMouseEvent<HTMLDivElement>) => {
     if (!activeLayout || !activeData) return;
@@ -2903,24 +2963,40 @@ export function SheetEditor({
         onSetRowHeightPrompt={() => {
           if (!activeLayout) return;
           const cur = Math.round(activeLayout.getRowHeight(activeRow));
-          const raw = window.prompt(`设置第 ${activeRow + 1} 行高度（像素 14–400）：`, String(cur));
-          if (!raw) return;
-          const px = Math.max(14, Math.min(400, Number(raw)));
-          if (!Number.isFinite(px)) return;
-          activeLayout.setRowHeight(activeRow, px);
-          bumpRender();
-          void persistSheetLayout({ rowHeights: { [String(activeRow)]: Number(((px * 3) / 4).toFixed(1)) } });
+          setPromptSpec({
+            title: `设置第 ${activeRow + 1} 行高度`,
+            hint: "输入像素值（14–400），Enter 确认，Esc 取消。",
+            fields: [{ key: "height", label: "行高（像素）", value: String(cur), type: "number" }],
+            onSubmit: (values) => {
+              const px = Number(values.height);
+              if (!Number.isFinite(px) || px < 14 || px > 400) return "请输入 14–400 之间的像素值";
+              activeLayout.setRowHeight(activeRow, px);
+              bumpRender();
+              void persistSheetLayout({
+                rowHeights: { [String(activeRow)]: Number(((px * 3) / 4).toFixed(1)) },
+              });
+              return null;
+            },
+          });
         }}
         onSetColWidthPrompt={() => {
           if (!activeLayout) return;
           const cur = Math.round(activeLayout.getColWidth(activeCol));
-          const raw = window.prompt(`设置第 ${colIndexToLetters0(activeCol)} 列宽度（像素 28–600）：`, String(cur));
-          if (!raw) return;
-          const px = Math.max(28, Math.min(600, Number(raw)));
-          if (!Number.isFinite(px)) return;
-          activeLayout.setColWidth(activeCol, px);
-          bumpRender();
-          void persistSheetLayout({ colWidths: { [String(activeCol)]: Number(((px - 8) / 7.5).toFixed(2)) } });
+          setPromptSpec({
+            title: `设置第 ${colIndexToLetters0(activeCol)} 列宽度`,
+            hint: "输入像素值（28–600），Enter 确认，Esc 取消。",
+            fields: [{ key: "width", label: "列宽（像素）", value: String(cur), type: "number" }],
+            onSubmit: (values) => {
+              const px = Number(values.width);
+              if (!Number.isFinite(px) || px < 28 || px > 600) return "请输入 28–600 之间的像素值";
+              activeLayout.setColWidth(activeCol, px);
+              bumpRender();
+              void persistSheetLayout({
+                colWidths: { [String(activeCol)]: Number(((px - 8) / 7.5).toFixed(2)) },
+              });
+              return null;
+            },
+          });
         }}
         onToggleHideRow={() => {
           if (!activeLayout || !activeSheet) return;
@@ -2948,15 +3024,28 @@ export function SheetEditor({
         }}
         onInsertHyperlink={() => {
           if (!activeSheet) return;
-          const rawUrl = window.prompt("请输入链接地址（如 https://example.com）：", "https://");
-          if (!rawUrl || !rawUrl.trim()) return;
-          const url = /^https?:\/\//i.test(rawUrl.trim()) ? rawUrl.trim() : `https://${rawUrl.trim()}`;
-          const label = window.prompt("请输入显示文字（留空则显示链接地址）：", draftText || url) ?? url;
-          const safeUrl = url.replace(/"/g, '""');
-          const safeLabel = (label.trim() || url).replace(/"/g, '""');
-          const formula = `=HYPERLINK("${safeUrl}","${safeLabel}")`;
-          void commitPatches([normalizeRawInputToPatch(activeSheet.sheetId, activeRow, activeCol, formula)]);
-          setNoticeMsg(`已在 ${formatA1Address(activeRow, activeCol)} 插入超链接`);
+          setPromptSpec({
+            title: "插入超链接",
+            hint: "地址缺省补 https://；显示文字留空时显示地址。",
+            fields: [
+              { key: "url", label: "链接地址", value: "https://", type: "url" },
+              { key: "label", label: "显示文字", value: draftText || "" },
+            ],
+            onSubmit: (values) => {
+              const rawUrl = (values.url ?? "").trim();
+              if (!rawUrl) return "请输入链接地址";
+              const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+              const label = (values.label ?? "").trim() || url;
+              const safeUrl = url.replace(/"/g, '""');
+              const safeLabel = label.replace(/"/g, '""');
+              const formula = `=HYPERLINK("${safeUrl}","${safeLabel}")`;
+              void commitPatches([
+                normalizeRawInputToPatch(activeSheet.sheetId, activeRow, activeCol, formula),
+              ]);
+              setNoticeMsg(`已在 ${formatA1Address(activeRow, activeCol)} 插入超链接`);
+              return null;
+            },
+          });
         }}
         onAddSheet={async () => {
           setErrorMsg(null);
@@ -3269,34 +3358,50 @@ export function SheetEditor({
             startCol: activeCol,
             endCol: activeCol,
           };
-          const raw = window.prompt("请输入下拉选项（用英文逗号或中文逗号分隔）：", "进行中,已完成,待确认");
-          if (!raw) return;
-          const options = raw
-            .split(/[,，]/)
-            .map((s) => s.trim())
-            .filter(Boolean);
-          if (options.length === 0) return;
-          const nextRule: DataValidationRule = {
-            id: `dv-${Date.now()}`,
-            sheetId: activeSheet.sheetId,
-            range,
-            options,
-          };
-          const nextAll = [
-            ...dvRules.filter(
-              (r) => r.sheetId !== activeSheet.sheetId || !rangeContainsCell(r.range, activeRow, activeCol),
-            ),
-            nextRule,
-          ];
-          setDvRules(nextAll);
-          const sheetDvs = nextAll
-            .filter((r) => r.sheetId === activeSheet.sheetId)
-            .map((r) => ({
-              sqref: `${formatA1Address(r.range.startRow, r.range.startCol)}:${formatA1Address(r.range.endRow, r.range.endCol)}`,
-              options: r.options,
-            }));
-          void persistSheetLayout({ dataValidations: sheetDvs });
-          setNoticeMsg(`已为 ${formatSelectionLabel(activeRow, activeCol, range)} 设置下拉列表验证（${options.length} 项）`);
+          setPromptSpec({
+            title: "设置下拉列表验证",
+            hint: "用英文逗号或中文逗号分隔选项，例如：进行中,已完成,待确认",
+            fields: [
+              {
+                key: "options",
+                label: "下拉选项",
+                value: "进行中,已完成,待确认",
+              },
+            ],
+            onSubmit: (values) => {
+              const options = (values.options ?? "")
+                .split(/[,，]/)
+                .map((item) => item.trim())
+                .filter(Boolean);
+              if (options.length === 0) return "至少需要填写一个选项";
+              const nextRule: DataValidationRule = {
+                id: `dv-${Date.now()}`,
+                sheetId: activeSheet.sheetId,
+                range,
+                options,
+              };
+              const nextAll = [
+                ...dvRules.filter(
+                  (r) =>
+                    r.sheetId !== activeSheet.sheetId ||
+                    !rangeContainsCell(r.range, activeRow, activeCol),
+                ),
+                nextRule,
+              ];
+              setDvRules(nextAll);
+              const sheetDvs = nextAll
+                .filter((r) => r.sheetId === activeSheet.sheetId)
+                .map((r) => ({
+                  sqref: `${formatA1Address(r.range.startRow, r.range.startCol)}:${formatA1Address(r.range.endRow, r.range.endCol)}`,
+                  options: r.options,
+                }));
+              void persistSheetLayout({ dataValidations: sheetDvs });
+              setNoticeMsg(
+                `已为 ${formatSelectionLabel(activeRow, activeCol, range)} 设置下拉列表验证（${options.length} 项）`,
+              );
+              return null;
+            },
+          });
         }}
         onClearDataValidations={() => {
           if (!activeSheet) return;
@@ -3603,19 +3708,7 @@ export function SheetEditor({
         onMouseMove={handlePointerMove}
         onMouseUp={handlePointerUp}
         onDoubleClick={handleDoubleClick}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          let kind: GridContextMenuKind = "cell";
-          if (activeLayout && showHeaders) {
-            const { sx, sy } = getLocalCoords(e);
-            if (sy < activeLayout.headerHeight && sx >= activeLayout.headerWidth) {
-              kind = "col_header";
-            } else if (sx < activeLayout.headerWidth && sy >= activeLayout.headerHeight) {
-              kind = "row_header";
-            }
-          }
-          setContextMenu({ x: e.clientX, y: e.clientY, kind });
-        }}
+        onContextMenu={handleGridContextMenu}
         onKeyDown={handleGridKeyDown}
         onPaste={handlePaste}
       >
@@ -4089,6 +4182,9 @@ export function SheetEditor({
           onSave={() => void handleSave()}
         />
       )}
+
+      {/* WP-2.4a · 内联输入弹窗（行高/列宽/超链接/下拉选项），取代系统 window.prompt */}
+      <SheetPromptDialog spec={promptSpec} onClose={() => setPromptSpec(null)} />
 
       {/* P1-11 · 临时打印视图：全表数据渲染为 HTML 表格，经 prv.print 调起系统打印（支持存为 PDF）。 */}
       {printOpen &&

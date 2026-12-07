@@ -5,6 +5,7 @@ import { formatCellForCanvas } from "./model/NumFmtEngine";
 import { renderSpreadsheetCanvas, type GridRenderState } from "./renderer/GridCanvasRenderer";
 
 import {
+  serializeSelectionToHtml,
   buildAutoSumPatches,
   buildFillHandlePatches,
   buildMatrixPastePatches,
@@ -608,5 +609,60 @@ describe("GridCanvasRenderer 保真渲染（WP-2.3）", () => {
       }),
     );
     expect(blocked.rects.filter((r) => r.w > 100 && r.h >= 18 && r.h <= 23)).toHaveLength(0);
+  });
+});
+
+describe("WP-2.4a 剪贴板保真（带样式 HTML / 公式相对位移）", () => {
+  it("序列化选区为带内联样式的 text/html 表格", () => {
+    const model = new SheetDataModel("1", []);
+    model.mergeRangeResult([
+      { row: 0, col: 0, address: "A1", value: { kind: "number", value: 1 }, styleIndex: 0 },
+      { row: 1, col: 0, address: "A2", value: { kind: "text", value: "x" }, styleIndex: 1 },
+    ]);
+    const styles: XlsxStyleDef[] = [
+      {
+        bold: true,
+        textColor: "#C24A2A",
+        bgColor: "#FFF2CC",
+        hAlign: "center",
+        borderTopStyle: "thick",
+        borderColor: "#000000",
+      },
+      { italic: true, underline: true },
+    ];
+    const html = serializeSelectionToHtml(
+      model,
+      { startRow: 0, startCol: 0, endRow: 1, endCol: 0 },
+      styles,
+    );
+    expect(html).toContain("font-weight:600");
+    expect(html).toContain("color:#C24A2A");
+    expect(html).toContain("background-color:#FFF2CC");
+    expect(html).toContain("border-top:3px solid #000000");
+    expect(html).toContain("text-align:center");
+    expect(html).toContain("font-style:italic");
+    expect(html).toContain("text-decoration:underline");
+    // 无样式时保持极简 td，避免把空样式粘进 DOCX。
+    const plain = serializeSelectionToHtml(model, { startRow: 0, startCol: 0, endRow: 0, endCol: 0 });
+    expect(plain).toContain("<td>1</td>");
+  });
+
+  it("应用内粘贴按源选区位移偏移公式相对引用（$ 锁定不动）", () => {
+    // =B2*$C$1 从 A1 粘到 C3：Δrow=2、Δcol=2 → =D4*$C$1
+    const shifted = buildMatrixPastePatches("1", 2, 2, [["=B2*$C$1"]], {
+      origin: { row: 0, col: 0 },
+    });
+    expect(shifted).toHaveLength(1);
+    expect(shifted[0]!.op).toBe("set_formula");
+    expect(shifted[0]!.formula).toBe("=D4*$C$1");
+
+    // 无 origin（外部剪贴板或同址粘贴）保持原样，值与文本不变。
+    const untouched = buildMatrixPastePatches("1", 2, 2, [["=B2"]], {});
+    expect(untouched[0]!.formula).toBe("=B2");
+    const valueOnly = buildMatrixPastePatches("1", 2, 2, [["=B2"]], {
+      origin: { row: 0, col: 0 },
+      valuesOnly: true,
+    });
+    expect(valueOnly[0]!.op).toBe("set_value");
   });
 });

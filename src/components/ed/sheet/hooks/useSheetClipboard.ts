@@ -1,5 +1,5 @@
-import { useCallback, type ClipboardEvent } from "react";
-import type { XlsxCellPatch, XlsxSheetMeta } from "../../../../services/xlsxService";
+import { useCallback, useRef, type ClipboardEvent } from "react";
+import type { XlsxCellPatch, XlsxSheetMeta, XlsxStyleDef } from "../../../../services/xlsxService";
 import type { GridRange } from "../../../../sheet/model/LayoutIndex";
 import type { SheetDataModel } from "../../../../sheet/model/TileCache";
 import {
@@ -20,6 +20,8 @@ export interface SheetLastPaste {
 export interface UseSheetClipboardOptions {
   activeSheet: XlsxSheetMeta | null;
   activeData: SheetDataModel | null;
+  /** 工作簿样式表：`text/html` 复制时打内联 CSS，粘到 DOCX 保真。 */
+  styles?: readonly XlsxStyleDef[];
   selections: GridRange[];
   activeRow: number;
   activeCol: number;
@@ -42,6 +44,7 @@ export interface UseSheetClipboardOptions {
 export function useSheetClipboard({
   activeSheet,
   activeData,
+  styles,
   selections,
   activeRow,
   activeCol,
@@ -51,12 +54,21 @@ export function useSheetClipboard({
   setLastPaste,
   setNoticeMsg,
 }: UseSheetClipboardOptions) {
+  // WP-2.4a：应用内复制来源（源选区 + 源 TSV），粘贴时据此做公式相对引用位移；
+  // 仅当粘贴的纯文本与源 TSV 完全一致才视为应用内来源，避免误位移外部剪贴板内容。
+  const copyOriginRef = useRef<{
+    sheetId: string;
+    startRow: number;
+    startCol: number;
+    tsv: string;
+  } | null>(null);
+
   const handleCopy = useCallback(
     (cut = false) => {
       if (!activeData || !activeSheet || !selections[0]) return;
       const range = selections[0];
       const tsv = serializeSelectionToTsv(activeData, range);
-      const html = serializeSelectionToHtml(activeData, range);
+      const html = serializeSelectionToHtml(activeData, range, styles);
       if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
         const item = new ClipboardItem({
           "text/plain": new Blob([tsv], { type: "text/plain" }),
@@ -69,6 +81,15 @@ export function useSheetClipboard({
         void navigator.clipboard?.writeText(tsv).catch(() => {});
       }
       setClipboardRange(range);
+      // 剪切是「移动」语义，公式不位移；仅普通复制登记来源。
+      copyOriginRef.current = cut
+        ? null
+        : {
+            sheetId: activeSheet.sheetId,
+            startRow: range.startRow,
+            startCol: range.startCol,
+            tsv,
+          };
       if (cut) {
         const patches: XlsxCellPatch[] = [];
         for (let r = range.startRow; r <= range.endRow; r += 1) {
@@ -81,7 +102,7 @@ export function useSheetClipboard({
         void commitPatches(patches);
       }
     },
-    [activeData, activeSheet, selections, commitPatches, setClipboardRange],
+    [activeData, activeSheet, styles, selections, commitPatches, setClipboardRange],
   );
 
   const handlePasteFromClipboard = useCallback(
@@ -93,8 +114,14 @@ export function useSheetClipboard({
         const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
         if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
         const matrix = lines.map((line) => line.split("\t"));
+        const source = copyOriginRef.current;
+        const origin =
+          source && source.sheetId === activeSheet.sheetId && source.tsv === text
+            ? { row: source.startRow, col: source.startCol }
+            : undefined;
         const patches = buildMatrixPastePatches(activeSheet.sheetId, activeRow, activeCol, matrix, {
           valuesOnly,
+          origin,
         });
         if (patches.length > 0) {
           setLastPaste({
@@ -120,12 +147,18 @@ export function useSheetClipboard({
       const htmlMatrix = parseHtmlTableToMatrix(html);
       if (!htmlMatrix && !text) return;
       e.preventDefault();
+      const source = copyOriginRef.current;
+      const origin =
+        source && source.sheetId === activeSheet.sheetId && source.tsv === text
+          ? { row: source.startRow, col: source.startCol }
+          : undefined;
       if (htmlMatrix) {
         const patches = buildMatrixPastePatches(
           activeSheet.sheetId,
           activeRow,
           activeCol,
           htmlMatrix,
+          { origin },
         );
         if (patches.length > 0) {
           setLastPaste({
@@ -141,7 +174,12 @@ export function useSheetClipboard({
       const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
       if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
       const matrix = lines.map((line) => line.split("\t"));
-      const patches = parseTsvToPatches(activeSheet.sheetId, activeRow, activeCol, text);
+      const tsvPatches = parseTsvToPatches(activeSheet.sheetId, activeRow, activeCol, text);
+      // TSV 路径需要公式位移时改走矩阵补丁构造（parseTsvToPatches 不做相对引用偏移）。
+      const patches =
+        origin && (origin.row !== activeRow || origin.col !== activeCol)
+          ? buildMatrixPastePatches(activeSheet.sheetId, activeRow, activeCol, matrix, { origin })
+          : tsvPatches;
       if (patches.length > 0) {
         setLastPaste({
           sheetId: activeSheet.sheetId,

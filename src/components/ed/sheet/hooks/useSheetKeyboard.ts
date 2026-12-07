@@ -133,6 +133,21 @@ export function useSheetKeyboard({
     setFindOpen,
   ]);
 
+  // WP-2.4a · 合并格导航：活动格位于合并区内时，方向键/Tab 必须先跳到合并区在该方向的外沿，
+  // 否则目标坐标仍落在合并区内、锚点解析回原位，形成「光标卡死」。
+  const mergeEscapeTarget = useCallback(
+    (dr: number, dc: number): { row: number; col: number } | null => {
+      if (!activeData) return null;
+      const merge = activeData.getMergeContaining(activeRow, activeCol);
+      if (!merge) return null;
+      return {
+        row: dr > 0 ? merge.endRow + 1 : dr < 0 ? merge.startRow - 1 : activeRow,
+        col: dc > 0 ? merge.endCol + 1 : dc < 0 ? merge.startCol - 1 : activeCol,
+      };
+    },
+    [activeData, activeRow, activeCol],
+  );
+
   // 网格键盘导航（方向/Tab/Enter/F2/扩选/⌘A；字符输入与中文 IME 由常驻 CellInlineEditor 原生承接）。
   const handleGridKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLElement>) => {
@@ -229,6 +244,7 @@ export function useSheetKeyboard({
           };
           const focusR = cur.endRow === activeRow ? cur.startRow : cur.endRow;
           const focusC = cur.endCol === activeCol ? cur.startCol : cur.endCol;
+          const mergeEscape = mergeEscapeTarget(dr, dc);
           const target = mod
             ? findDataBoundary(
                 activeData,
@@ -239,10 +255,12 @@ export function useSheetKeyboard({
                 dr,
                 dc,
               )
-            : {
-                row: Math.max(0, Math.min(activeLayout.rowCount - 1, focusR + dr)),
-                col: Math.max(0, Math.min(activeLayout.colCount - 1, focusC + dc)),
-              };
+            : mergeEscape
+              ? mergeEscape
+              : {
+                  row: Math.max(0, Math.min(activeLayout.rowCount - 1, focusR + dr)),
+                  col: Math.max(0, Math.min(activeLayout.colCount - 1, focusC + dc)),
+                };
           const expanded = activeData.expandRangeForMerges({
             startRow: Math.min(activeRow, target.row),
             endRow: Math.max(activeRow, target.row),
@@ -266,7 +284,12 @@ export function useSheetKeyboard({
           selectSingleCell(target.row, target.col);
           return;
         }
-        selectSingleCell(activeRow + dr, activeCol + dc);
+        const mergeEscape = mergeEscapeTarget(dr, dc);
+        if (mergeEscape) {
+          selectSingleCell(mergeEscape.row, mergeEscape.col);
+        } else {
+          selectSingleCell(activeRow + dr, activeCol + dc);
+        }
         return;
       }
 
@@ -274,10 +297,12 @@ export function useSheetKeyboard({
 
       if (e.key === "Tab" && !e.shiftKey) {
         e.preventDefault();
-        selectSingleCell(activeRow, activeCol + 1);
+        const escape = mergeEscapeTarget(0, 1);
+        selectSingleCell(escape ? escape.row : activeRow, escape ? escape.col : activeCol + 1);
       } else if (e.key === "Tab" && e.shiftKey) {
         e.preventDefault();
-        selectSingleCell(activeRow, activeCol - 1);
+        const escape = mergeEscapeTarget(0, -1);
+        selectSingleCell(escape ? escape.row : activeRow, escape ? escape.col : activeCol - 1);
       } else if (!readOnly && (e.key === "Enter" || e.key === "F2")) {
         e.preventDefault();
         setEditSource("cell");
@@ -303,6 +328,7 @@ export function useSheetKeyboard({
       activeRow,
       activeCol,
       pageRowDelta,
+      mergeEscapeTarget,
       selectSingleCell,
       setSelections,
       bumpRender,

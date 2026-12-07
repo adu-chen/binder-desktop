@@ -4,6 +4,7 @@ import {
   formatA1Address,
   normalizeRawInputToPatch,
   type XlsxCellPatch,
+  type XlsxStyleDef,
 } from "../../services/xlsxService";
 import type { GridRange } from "../model/LayoutIndex";
 import type { SheetDataModel } from "../model/TileCache";
@@ -314,10 +315,72 @@ export function findDataBoundary(
   return { row: r, col: c };
 }
 
+/** 单个方向的 CSS 边框（WP-2.4a：把 OOXML 13 种线型折叠为近似 CSS 线型）。 */
+function borderCss(style: XlsxStyleDef | undefined, side: "top" | "right" | "bottom" | "left"): string {
+  if (!style) return "";
+  const declared =
+    side === "top"
+      ? style.borderTopStyle
+      : side === "right"
+        ? style.borderRightStyle
+        : side === "bottom"
+          ? style.borderBottomStyle
+          : style.borderLeftStyle;
+  const flagged =
+    side === "top"
+      ? style.borderTop
+      : side === "right"
+        ? style.borderRight
+        : side === "bottom"
+          ? style.borderBottom
+          : style.borderLeft;
+  const kind: string | undefined = declared ?? (flagged ? "thin" : undefined);
+  if (!kind || kind === "none") return "";
+  const width =
+    kind === "thick" ? "3px" : kind === "double" ? "3px" : kind.startsWith("medium") ? "2px" : "1px";
+  const cssStyle =
+    kind === "double"
+      ? "double"
+      : kind.includes("Dashed") || kind === "dashed"
+        ? "dashed"
+        : kind === "dotted" || kind === "hair"
+          ? "dotted"
+          : "solid";
+  const color = style.borderColor ?? "#5B5446";
+  return `border-${side}:${width} ${cssStyle} ${color};`;
+}
+
+/** 把单元格样式展开为内联 CSS（供 `text/html` 剪贴板把表格带样式粘进 DOCX/Word）。 */
+function styleToInlineCss(style: XlsxStyleDef | undefined): string {
+  if (!style) return "";
+  const parts: string[] = [];
+  if (style.bold) parts.push("font-weight:600;");
+  if (style.italic) parts.push("font-style:italic;");
+  const decoration = [style.underline ? "underline" : "", style.strike ? "line-through" : ""]
+    .filter(Boolean)
+    .join(" ");
+  if (decoration) parts.push(`text-decoration:${decoration};`);
+  if (style.fontFamily) parts.push(`font-family:'${style.fontFamily}';`);
+  if (style.fontSize) parts.push(`font-size:${style.fontSize}pt;`);
+  if (style.textColor) parts.push(`color:${style.textColor};`);
+  if (style.bgColor) parts.push(`background-color:${style.bgColor};`);
+  if (style.hAlign) parts.push(`text-align:${style.hAlign};`);
+  if (style.vAlign) parts.push(`vertical-align:${style.vAlign};`);
+  if (style.wrapText) parts.push("white-space:pre-wrap;");
+  if (style.indent) parts.push(`padding-left:${style.indent * 8 + 4}px;`);
+  parts.push(borderCss(style, "top"), borderCss(style, "right"), borderCss(style, "bottom"), borderCss(style, "left"));
+  return parts.filter(Boolean).join("");
+}
+
 /**
- * S2 · 将选区序列化为标准 HTML `<table>`（用于与 Excel / WPS 双向剪贴板互拷）。
+ * S2 · 将选区序列化为标准 HTML `<table>`（用于与 Excel / WPS / DOCX 双向剪贴板互拷）。
+ * WP-2.4a：传入 `styles` 时把字体/颜色/填充/边框/对齐打成内联 CSS，粘到 Word/DOCX 保真。
  */
-export function serializeSelectionToHtml(data: SheetDataModel, range: GridRange): string {
+export function serializeSelectionToHtml(
+  data: SheetDataModel,
+  range: GridRange,
+  styles?: readonly XlsxStyleDef[],
+): string {
   const esc = (s: string) =>
     s
       .replace(/&/g, "&amp;")
@@ -328,8 +391,14 @@ export function serializeSelectionToHtml(data: SheetDataModel, range: GridRange)
   for (let r = range.startRow; r <= range.endRow; r += 1) {
     const cols: string[] = [];
     for (let c = range.startCol; c <= range.endCol; c += 1) {
-      const txt = cellToEditText(data.getCell(r, c));
-      cols.push(`<td>${esc(txt)}</td>`);
+      const cell = data.getCell(r, c);
+      const style =
+        styles && cell?.styleIndex !== undefined && cell.styleIndex >= 0
+          ? styles[cell.styleIndex]
+          : undefined;
+      const css = style ? styleToInlineCss(style) : "";
+      const txt = cellToEditText(cell);
+      cols.push(css ? `<td style="${esc(css)}">${esc(txt)}</td>` : `<td>${esc(txt)}</td>`);
     }
     rows.push(`<tr>${cols.join("")}</tr>`);
   }
@@ -363,14 +432,26 @@ export function buildMatrixPastePatches(
   startRow: number,
   startCol: number,
   matrix: readonly (readonly string[])[],
-  opts?: { valuesOnly?: boolean; transpose?: boolean },
+  opts?: {
+    valuesOnly?: boolean;
+    transpose?: boolean;
+    /** 应用内复制的源选区左上角：传入后公式按 (Δrow, Δcol) 做相对引用位移。 */
+    origin?: { row: number; col: number };
+  },
 ): XlsxCellPatch[] {
   const patches: XlsxCellPatch[] = [];
+  const shiftRow = opts?.origin ? startRow - opts.origin.row : 0;
+  const shiftCol = opts?.origin ? startCol - opts.origin.col : 0;
+  const shiftFormulas =
+    !opts?.valuesOnly && !opts?.transpose && (shiftRow !== 0 || shiftCol !== 0);
   matrix.forEach((rowVals, rOff) => {
     rowVals.forEach((raw, cOff) => {
       const rr = opts?.transpose ? startRow + cOff : startRow + rOff;
       const cc = opts?.transpose ? startCol + rOff : startCol + cOff;
-      const effective = opts?.valuesOnly && raw.trim().startsWith("=") ? raw.trim().slice(1) : raw;
+      let effective = opts?.valuesOnly && raw.trim().startsWith("=") ? raw.trim().slice(1) : raw;
+      if (shiftFormulas && effective.trimStart().startsWith("=")) {
+        effective = shiftFormulaReferences(effective, shiftRow, shiftCol);
+      }
       patches.push(normalizeRawInputToPatch(sheetId, rr, cc, effective));
     });
   });
