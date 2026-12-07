@@ -13,6 +13,7 @@ import { edStore } from "../../store/edStore";
 import { tabsStore } from "../../store/tabsStore";
 import { WorkspaceSaveAll } from "./WorkspaceSaveAll";
 import { LeftRail } from "./LeftRail";
+import * as feDevLog from "../../services/feDevLog";
 
 const saveAllMock = vi.hoisted(() => ({ saveAllOpenDocuments: vi.fn() }));
 vi.mock("../../services/edService", () => saveAllMock);
@@ -545,18 +546,39 @@ describe("WorkspaceSaveAll（REQ-ED-019 工作区级保存全部）", () => {
     expect(saveAllMock.saveAllOpenDocuments).not.toHaveBeenCalled();
   });
 
-  it("冲突失败保留在提示中并可展开查看，不伪装成功", async () => {
+  // covers: BR-SYS-STATE-004
+  it("冲突失败保留在提示中并可展开查看，不伪装成功且向 devTrace 上报 save_all.failed", async () => {
+    const devTraceSpy = vi.spyOn(feDevLog, "devTrace");
     saveAllMock.saveAllOpenDocuments.mockResolvedValue({
       saved: ["a.md"],
       failed: [{ relPath: "b.md", message: "磁盘内容已变化", conflict: true }],
       skipped: [],
     });
-    render(<WorkspaceSaveAll />);
-    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true });
-    expect(await screen.findByText("已保存 1 个，1 个失败")).toBeTruthy();
-    fireEvent.click(screen.getByText("查看失败文档"));
-    expect(screen.getByText("b.md")).toBeTruthy();
-    expect(screen.getByText("磁盘内容已变化")).toBeTruthy();
+    try {
+      render(<WorkspaceSaveAll />);
+      fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true });
+      expect(await screen.findByText("已保存 1 个，1 个失败")).toBeTruthy();
+      fireEvent.click(screen.getByText("查看失败文档"));
+      expect(screen.getByText("b.md")).toBeTruthy();
+      expect(screen.getByText("磁盘内容已变化")).toBeTruthy();
+      expect(devTraceSpy).toHaveBeenCalledWith(
+        "ED_SAVE",
+        "WARN",
+        "save_all.failed",
+        "saved=1 failed=1",
+        expect.objectContaining({
+          status: "partial_failure",
+          meta: expect.objectContaining({
+            savedCount: 1,
+            failedCount: 1,
+            failedPaths: ["b.md"],
+            failedReasons: ["磁盘内容已变化"],
+          }),
+        }),
+      );
+    } finally {
+      devTraceSpy.mockRestore();
+    }
   });
 
   it("卸载后不再监听窗口快捷键", () => {

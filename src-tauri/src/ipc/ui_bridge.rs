@@ -355,6 +355,16 @@ pub async fn request_window<R: tauri::Runtime>(
         ));
     };
 
+    if target_window == Some(crate::ipc::offscreen_renderer::OFFSCREEN_WINDOW_LABEL)
+        || req.op == UiBridgeOp::ExportHeadlessRenderSnapshot
+    {
+        if let Some(offscreen_hub) =
+            app.try_state::<crate::ipc::offscreen_renderer::OffscreenRendererHub>()
+        {
+            offscreen_hub.set_active_trace(Some(&req.turn_id));
+        }
+    }
+
     let mut rx = hub.register_pending(&req.call_id, &req.turn_id)?;
     let emit_res = match target_window {
         Some(label) => app.emit_to(label, event_name, &req),

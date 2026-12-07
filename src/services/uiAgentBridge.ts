@@ -183,7 +183,8 @@ export async function executeUiBridgeRequest(
       }
       const session = edStore.getSnapshot().sessions[relPath];
       const v2Session = getDocxV2Session(relPath);
-      if (v2Session?.pmDoc) {
+      const v2PmDoc = v2Session?.pmDoc ?? v2Session?.initialPmDoc ?? null;
+      if (v2Session && v2PmDoc) {
         return {
           callId: req.callId,
           turnId: req.turnId,
@@ -192,7 +193,8 @@ export async function executeUiBridgeRequest(
             hasInMemoryContent: true,
             editFormat: session?.editFormat ?? "html",
             contentFormat: "pm_json",
-            content: JSON.stringify(v2Session.pmDoc),
+            content: JSON.stringify(v2PmDoc),
+            stylesCss: v2Session.stylesCss ?? "",
             docRevision: v2Session.docRevision,
           },
           deferredByUserLock: false,
@@ -807,7 +809,9 @@ export async function executeUiBridgeRequest(
           draftMode,
           snapshotSource,
           baseSessionVersion: edSess?.sessionVersion ?? null,
-          baseContentHash: liveContentHash ?? edSess?.contentHash ?? null,
+          // edStore.applyOpenSessionDiff 校验 LogicalState 短哈希（edSess.contentHash），
+          // 不可用 UDE doc-v1-* 哈希覆盖，否则后台已打开的 BDocx 会触发 ED_OPEN_SESSION_BASE_MISMATCH。
+          baseContentHash: edSess?.contentHash ?? liveContentHash ?? null,
           prevContentHash: liveContentHash,
           currentRevision: liveRevision,
           currentContentHash: liveContentHash,

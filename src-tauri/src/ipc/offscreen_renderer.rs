@@ -12,7 +12,7 @@
 
 use crate::ipc::IpcError;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::{Mutex as AsyncMutex, Notify};
@@ -42,6 +42,8 @@ pub struct OffscreenRendererHub {
     last_used_secs: Arc<AtomicU64>,
     /// 是否已启动空闲回收看门狗。
     reaper_started: Arc<AtomicBool>,
+    /// 当前或最近一次关联的 AgentTurn `trace_id`（供脱离 `ACTIVE_TRACE_CTX` 的 IPC 握手与销毁埋点回填）。
+    active_trace_id: Arc<StdMutex<Option<String>>>,
 }
 
 impl Default for OffscreenRendererHub {
@@ -52,21 +54,41 @@ impl Default for OffscreenRendererHub {
             ready_notify: Arc::new(Notify::new()),
             last_used_secs: Arc::new(AtomicU64::new(0)),
             reaper_started: Arc::new(AtomicBool::new(false)),
+            active_trace_id: Arc::new(StdMutex::new(None)),
         }
     }
 }
 
 impl OffscreenRendererHub {
+    /// 登记当前关联的 AgentTurn `trace_id`（`ag_offscreen_ready` 与窗口销毁回调位于独立任务中，
+    /// 无法读取 `ACTIVE_TRACE_CTX`，通过该槽位确保 `offscreen.window_lifecycle` 不产生孤儿日志）。
+    pub fn set_active_trace(&self, trace_id: Option<&str>) {
+        if let Ok(mut guard) = self.active_trace_id.lock() {
+            *guard = trace_id
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+        }
+    }
+
+    pub fn active_trace_id(&self) -> Option<String> {
+        self.active_trace_id
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone())
+    }
+
     /// 前端 `?mode=offscreen` 就绪握手回调（经 `ag_offscreen_ready` command 触发）。
     pub fn mark_ready(&self) {
         self.ready.store(true, Ordering::SeqCst);
         self.touch();
         self.ready_notify.notify_waiters();
         if crate::ag::dev_log::track_a_enabled() {
+            let trace_id = self.active_trace_id();
             crate::ag::dev_log::emit(
                 "AG_VISUAL",
                 "INFO",
-                None,
+                trace_id.as_deref(),
                 None,
                 None,
                 "offscreen.window_lifecycle",
@@ -88,11 +110,12 @@ impl OffscreenRendererHub {
     /// 标记窗口已销毁/不可用。
     pub fn mark_closed(&self) {
         self.ready.store(false, Ordering::SeqCst);
+        let trace_id = self.active_trace_id();
         if crate::ag::dev_log::track_a_enabled() {
             crate::ag::dev_log::emit(
                 "AG_VISUAL",
                 "INFO",
-                None,
+                trace_id.as_deref(),
                 None,
                 None,
                 "offscreen.window_lifecycle",
@@ -104,6 +127,7 @@ impl OffscreenRendererHub {
                 })),
             );
         }
+        self.set_active_trace(None);
     }
 
     pub fn is_ready(&self) -> bool {
@@ -186,10 +210,11 @@ impl OffscreenRendererHub {
             self.touch();
             self.spawn_idle_reaper_if_needed(app.clone());
             if crate::ag::dev_log::track_a_enabled() {
+                let trace_id = self.active_trace_id();
                 crate::ag::dev_log::emit(
                     "AG_VISUAL",
                     "INFO",
-                    None,
+                    trace_id.as_deref(),
                     None,
                     None,
                     "offscreen.window_lifecycle",
@@ -215,10 +240,11 @@ impl OffscreenRendererHub {
                 self.touch();
                 if crate::ag::dev_log::track_a_enabled() && cold_started {
                     let cold_start_ms = cold_start_at.elapsed().as_millis() as u64;
+                    let trace_id = self.active_trace_id();
                     crate::ag::dev_log::emit_v2(
                         "AG_VISUAL",
                         "INFO",
-                        None,
+                        trace_id.as_deref(),
                         None,
                         None,
                         "offscreen.window_lifecycle",
@@ -240,10 +266,7 @@ impl OffscreenRendererHub {
             }
             tokio::select! {
                 _ = self.ready_notify.notified() => {
-                    if self.is_ready() {
-                        self.touch();
-                        return Ok(());
-                    }
+                    // 回到循环顶部统一完成 touch 与 cold_started 的 ready_complete 埋点
                 }
                 _ = tokio::time::sleep_until(deadline) => {
                     self.destroy_window(app);
@@ -324,5 +347,61 @@ mod tests {
 
         hub.mark_closed();
         assert!(!hub.is_ready());
+    }
+
+    // covers: BR-SYS-STATE-009
+    #[test]
+    fn offscreen_hub_propagates_active_trace_id_to_ready_and_closed_lifecycle_events() {
+        let hub = OffscreenRendererHub::default();
+        assert_eq!(hub.active_trace_id(), None);
+
+        hub.set_active_trace(Some("t-wave5-offscreen-1"));
+        assert_eq!(hub.active_trace_id().as_deref(), Some("t-wave5-offscreen-1"));
+
+        hub.mark_ready();
+        assert!(hub.is_ready());
+        assert_eq!(
+            hub.active_trace_id().as_deref(),
+            Some("t-wave5-offscreen-1"),
+            "mark_ready 后应保留当前活跃 trace_id 供后续关闭埋点复用"
+        );
+
+        let snap_after_ready = crate::ag::dev_log::snapshot();
+        let ready_ev = snap_after_ready
+            .entries
+            .iter()
+            .rev()
+            .find(|e| {
+                e.event == "offscreen.window_lifecycle"
+                    && e.summary == "phase=ready_handshake"
+                    && e.trace_id.as_deref() == Some("t-wave5-offscreen-1")
+            });
+        assert!(
+            ready_ev.is_some(),
+            "mark_ready 应将 active_trace_id 写入 offscreen.window_lifecycle(ready_handshake)"
+        );
+
+        hub.mark_closed();
+        assert!(!hub.is_ready());
+        assert_eq!(
+            hub.active_trace_id(),
+            None,
+            "mark_closed 埋点后应清空 trace_id，防止跨回合污染"
+        );
+
+        let snap_after_closed = crate::ag::dev_log::snapshot();
+        let closed_ev = snap_after_closed
+            .entries
+            .iter()
+            .rev()
+            .find(|e| {
+                e.event == "offscreen.window_lifecycle"
+                    && e.summary == "phase=closed"
+                    && e.trace_id.as_deref() == Some("t-wave5-offscreen-1")
+            });
+        assert!(
+            closed_ev.is_some(),
+            "mark_closed 应将 active_trace_id 写入 offscreen.window_lifecycle(closed)"
+        );
     }
 }

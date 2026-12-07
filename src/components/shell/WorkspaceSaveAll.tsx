@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { saveAllOpenDocuments, type SaveAllResult } from "../../services/edService";
+import { devTrace } from "../../services/feDevLog";
 
 /**
  * 工作区级保存全部（REQ-ED-019 / ED-SAVE-ALL-01）。
@@ -37,9 +38,30 @@ export function WorkspaceSaveAll() {
       setPhase("done");
       if (outcome.failed.length === 0) {
         hideTimerRef.current = window.setTimeout(() => setPhase("idle"), 3600);
+      } else {
+        devTrace(
+          "ED_SAVE",
+          "WARN",
+          "save_all.failed",
+          `saved=${outcome.saved.length} failed=${outcome.failed.length}`,
+          {
+            status: "partial_failure",
+            meta: {
+              savedCount: outcome.saved.length,
+              failedCount: outcome.failed.length,
+              failedPaths: outcome.failed.map((item) => item.relPath),
+              failedReasons: outcome.failed.map((item) => item.message),
+            },
+          },
+        );
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      devTrace("ED_SAVE", "ERROR", "save_all.failed", `exception=${reason}`, {
+        status: "error",
+        meta: { reason },
+      });
+      setError(reason);
       setPhase("done");
     } finally {
       busyRef.current = false;

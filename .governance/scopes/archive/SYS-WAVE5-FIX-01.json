@@ -1,0 +1,35 @@
+{
+  "id": "SYS-WAVE5-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "_archived_at": "2026-12-07T08:30:00Z",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类明确批准执行 SYS-WAVE5-FIX-01，并授权治理后按模块提交。",
+  "issue_trace": ".governance/issues/SYS-WAVE5-FIX-01.md",
+  "scope_reason": "Wave 5 SYS 模块修复：F1 ude_stage baseContentHash 哈希域对齐；F2 WorkspaceSaveAll 失败 devTrace 埋点；F4 layoutAuditProbe 行内大号 span 真实行高计算；F5 export_headless_render_snapshot 回退 initialPmDoc 并透传 stylesCss；F6 OffscreenRendererHub 生命周期 traceId 补齐与 ready_complete 埋点修复；补齐前端与 Rust 回归单测及 covers 标注。",
+  "allowed_files": [
+    ".governance/issues/SYS-WAVE5-FIX-01.md",
+    ".governance/scopes/archive/SYS-WAVE5-FIX-01.json",
+    "src/services/uiAgentBridge.ts",
+    "src/services/layoutAuditProbe.ts",
+    "src/components/shell/WorkspaceSaveAll.tsx",
+    "src-tauri/src/ipc/offscreen_renderer.rs",
+    "src-tauri/src/ipc/ui_bridge.rs",
+    "src/services/systemRuntime.test.ts",
+    "src/components/shell/ShellComponents.test.tsx"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "W-1 理论无主窗冷启动边界：仅无主窗冷启动时的 ready_handshake（ag_offscreen_ready 独立 IPC 任务）需 AG 侧择机在 src-tauri/src/ag/ui_tools.rs 前调用已暴露的 hub.set_active_trace(Some(&req.turn_id))。",
+    "真实 Tauri 桌面应用实机复测（多标签后台 BDocx 跨文档保存、离屏 stylesCss 渲染与 trace.jsonl 实采）待各模块合流重启后验证。"
+  ]
+}

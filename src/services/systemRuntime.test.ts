@@ -1705,4 +1705,142 @@ describe("SYS-WAVE4-FIX-01: F1 UDE stage docRevision 递增对齐与 F3 封面�
     }
   });
 });
+
+// covers: BR-SYS-STATE-009
+// covers: BR-SYS-DATA-009
+// covers: BR-SYS-VERIFY-002
+describe("SYS-WAVE5-FIX-01: F1 baseContentHash 哈希域对齐、F4 大号行内 span 行高计算与 F5 离屏快照 stylesCss 透传", () => {
+  it("F1-uiAgentBridge: 已打开 BDocx 标签执行 ude_stage 时 baseContentHash 返回 edStore 逻辑哈希而非 UDE doc-v1 哈希", async () => {
+    const relPath = "reports/q3-wave5-bg.docx";
+    edStore.loadDoc(relPath, "<p>旧段落内容</p>", 1, null, "html", "pm_json");
+    const expectedLogicalHash = edStore.getSnapshot().sessions[relPath]?.contentHash;
+    expect(expectedLogicalHash).toBeTruthy();
+    expect(String(expectedLogicalHash).startsWith("doc-v1-")).toBe(false);
+
+    setDocxV2BaseSession(relPath, new Uint8Array([0x50, 0x4b]), {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { blockId: "b_p_w5_1" },
+          content: [{ type: "text", text: "旧段落内容" }],
+        },
+      ],
+    });
+    try {
+      const resp = await executeUiBridgeRequest({
+        callId: "ude-w5-bg-stage",
+        turnId: "turn-w5-1",
+        op: "ude_stage",
+        args: {
+          relPath,
+          expectedRevision: 1,
+          dryRun: false,
+          operations: [{ op: "block.replace", blockId: "b_p_w5_1", content: "跨文档后台更新" }],
+        },
+        timeoutMs: 3000,
+        issuedAt: Date.now(),
+      });
+      expect(resp.ok).toBe(true);
+      const payload = resp.payload as Record<string, unknown>;
+      expect(payload.baseSessionVersion).toBe(1);
+      expect(payload.baseContentHash).toBe(expectedLogicalHash);
+      expect(String(payload.currentContentHash)).toMatch(/^doc-v1-/);
+      expect(payload.baseContentHash).not.toBe(payload.currentContentHash);
+    } finally {
+      clearDocxV2Session(relPath);
+      edStore.reset();
+    }
+  });
+
+  it("F5-uiAgentBridge: export_headless_render_snapshot 透传 v2Session.stylesCss 并在 pmDoc 未采样时回退 initialPmDoc", async () => {
+    const relPath = "reports/q3-wave5-offscreen.docx";
+    const initialPm = {
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { level: 1, blockId: "b_h1_w5" },
+          content: [{ type: "text", text: "一、经营业绩总览" }],
+        },
+      ],
+    };
+    const expectedCss = '.ProseMirror [data-ooxml-style-id="Heading1"] { color: #0F4761; }';
+    setDocxV2BaseSession(relPath, new Uint8Array([0x50, 0x4b]), initialPm, undefined, expectedCss);
+    try {
+      const resp = await executeUiBridgeRequest({
+        callId: "offscreen-snap-w5",
+        turnId: "turn-w5-2",
+        op: "export_headless_render_snapshot",
+        args: { relPath },
+        timeoutMs: 3000,
+        issuedAt: Date.now(),
+      });
+      expect(resp.ok).toBe(true);
+      const payload = resp.payload as Record<string, unknown>;
+      expect(payload.hasInMemoryContent).toBe(true);
+      expect(payload.contentFormat).toBe("pm_json");
+      expect(payload.stylesCss).toBe(expectedCss);
+      expect(String(payload.content)).toContain("一、经营业绩总览");
+    } finally {
+      clearDocxV2Session(relPath);
+    }
+  });
+
+  it("F4-layoutAudit: 外层无单位行高包裹大号行内 span（37.33px/26.67px）不误报 cramped_line_height，真实紧排（15.83px/14.67px）仍报 error", () => {
+    const root = document.createElement("div");
+    root.className = "ProseMirror";
+    root.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 619, bottom: 900, width: 619, height: 900 } as DOMRect);
+
+    // 1. 封面大标题：外层 <p> 14.67px * 1.4 = 20.53px，内层 <span> 37.33px 继承无单位 1.4 -> 52.26px
+    const coverTitleP = document.createElement("p");
+    coverTitleP.setAttribute("data-block-id", "b_cover_title_w5");
+    coverTitleP.style.fontSize = "14.67px";
+    coverTitleP.style.lineHeight = "20.53px";
+    const coverTitleSpan = document.createElement("span");
+    coverTitleSpan.style.fontSize = "37.33px";
+    coverTitleSpan.style.lineHeight = "52.26px";
+    coverTitleSpan.textContent = "2026 Q3 业务复盘汇报";
+    coverTitleP.appendChild(coverTitleSpan);
+    root.appendChild(coverTitleP);
+
+    // 2. H1 标题：外层 <h1> 17px * 1.5 = 25.5px，内层 <span> 26.67px 继承无单位 1.5 -> 40px
+    const h1 = document.createElement("h1");
+    h1.setAttribute("data-block-id", "b_h1_w5");
+    h1.style.fontSize = "17px";
+    h1.style.lineHeight = "25.5px";
+    const h1Span = document.createElement("span");
+    h1Span.style.fontSize = "26.67px";
+    h1Span.style.lineHeight = "40px";
+    h1Span.textContent = "一、核心经营指标与增长拆解";
+    h1.appendChild(h1Span);
+    root.appendChild(h1);
+
+    // 3. 真实紧排段落：14.67px / 15.83px = 1.08x，必须继续报 error
+    const crampedP = document.createElement("p");
+    crampedP.setAttribute("data-block-id", "b_cramped_w5");
+    crampedP.style.fontSize = "14.67px";
+    crampedP.style.lineHeight = "15.83px";
+    const crampedSpan = document.createElement("span");
+    crampedSpan.style.fontSize = "14.67px";
+    crampedSpan.style.lineHeight = "15.83px";
+    crampedSpan.textContent = "这是一段行距过紧的正文段落";
+    crampedP.appendChild(crampedSpan);
+    root.appendChild(crampedP);
+
+    document.body.appendChild(root);
+    try {
+      const report = runLayoutAudit({ relPath: "Q3 业务复盘汇报.docx", root });
+      const cramped = report.issues.filter((i) => i.kind === "cramped_line_height");
+      const crampedIds = cramped.map((i) => i.elementId);
+      expect(crampedIds).not.toContain("b_cover_title_w5");
+      expect(crampedIds).not.toContain("b_h1_w5");
+      expect(crampedIds).toContain("b_cramped_w5");
+      expect(cramped.find((i) => i.elementId === "b_cramped_w5")?.severity).toBe("error");
+    } finally {
+      root.remove();
+    }
+  });
+});
 }

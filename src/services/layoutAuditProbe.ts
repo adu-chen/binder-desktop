@@ -384,7 +384,15 @@ export function runLayoutAudit(options?: {
 
         const effectiveFontFamily = effectiveCs.fontFamily || blockCs.fontFamily || "";
         const effectiveFontSize = effectiveCs.fontSize || blockCs.fontSize || "";
-        const effectiveLineHeight = blockCs.lineHeight || effectiveCs.lineHeight || "";
+        // CSS 行盒高度由块级 strut 与行内大号 span 共同决定：当外层块使用无单位行高倍率（如 1.4/1.5）
+        // 而内层 <span style="font-size: 28pt"> 放大字号时，真实生效行高为内层继承计算出的 lineHeight，
+        // 避免将外层小字号推导出的 20.53px/25.5px 误配给内层 37.33px/26.67px 触发假阳性 cramped_line_height。
+        const blockLhPx = parsePx(blockCs.lineHeight);
+        const inlineLhPx = inlineEl ? parsePx(effectiveCs.lineHeight) : 0;
+        const effectiveLineHeight =
+          inlineEl && inlineLhPx > 0 && inlineLhPx >= blockLhPx
+            ? effectiveCs.lineHeight
+            : (blockCs.lineHeight || effectiveCs.lineHeight || "");
         const effectiveColor = effectiveCs.color || blockCs.color || "";
         const blockColor = blockCs.color || "";
 
