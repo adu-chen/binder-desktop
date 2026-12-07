@@ -1,4 +1,8 @@
-import { colIndexToLetters0, type XlsxStyleDef } from "../../services/xlsxService";
+import {
+  colIndexToLetters0,
+  type XlsxCell,
+  type XlsxStyleDef,
+} from "../../services/xlsxService";
 import { LayoutIndex, type GridRange } from "../model/LayoutIndex";
 import { cellKey, SheetDataModel } from "../model/TileCache";
 import { formatCellForCanvas } from "../model/NumFmtEngine";
@@ -303,7 +307,7 @@ function paintQuadrant(
   q: QuadrantSpec,
 ): void {
   if (q.clipW <= 0 || q.clipH <= 0) return;
-  const { layout, data, styles } = state;
+  const { layout } = state;
 
   ctx.save();
   ctx.beginPath();
@@ -336,328 +340,19 @@ function paintQuadrant(
     ctx.stroke();
   }
 
-  // 2. 收集本象限可见合并单元格，逐格绘制背景/边框/文字
-  const paintedMerges = new Set<string>();
-  const drawSingleCell = (
-    row: number,
-    col: number,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    isMerged: boolean,
-  ) => {
-    const cell = data.getCell(row, col);
-    const style =
-      cell?.styleIndex !== undefined && cell.styleIndex >= 0 ? styles[cell.styleIndex] : undefined;
-    const ck = cellKey(row, col);
-    const badge = state.proposalBadges.get(ck);
-    const cf = state.conditionalVisuals?.get(ck);
-    const isUnsaved = Boolean(state.unsavedCellKeys?.has(ck));
-    const isFocusedUnsaved = state.focusedUnsavedCellKey === ck;
+  // 2. 收集本象限可见绘制项（合并格以锚点为单位，避免重复绘制）
+  const paints = collectQuadrantCells(state, q);
 
-    // 背景填充（条件格式色阶/高亮 > 单元格静态背景；合并单元格无色时用纸白遮罩内部网格线）
-    const fillBg = cf?.bgColor ?? style?.bgColor;
-    if (fillBg) {
-      ctx.fillStyle = fillBg;
-      ctx.fillRect(x + 0.5, y + 0.5, Math.max(0, w - 0.5), Math.max(0, h - 0.5));
-    } else if (isMerged) {
-      ctx.fillStyle = THEME.paper;
-      ctx.fillRect(x + 0.5, y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1));
-    }
-
-    // S3 · 条件格式数据条（绘制在文字底层、背景上层）
-    if (cf?.barRatio !== undefined && cf.barRatio > 0) {
-      const barPad = 2;
-      const barW = Math.max(2, Math.round((w - barPad * 2) * cf.barRatio));
-      const barH = Math.max(4, h - barPad * 2);
-      ctx.save();
-      ctx.fillStyle = `${cf.barColor ?? "#C24A2A"}38`;
-      ctx.fillRect(x + barPad, y + barPad, barW, barH);
-      ctx.strokeStyle = `${cf.barColor ?? "#C24A2A"}88`;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x + barPad + 0.5, y + barPad + 0.5, Math.max(0, barW - 1), Math.max(0, barH - 1));
-      ctx.restore();
-    }
-
-    // AI Diff 淡琥珀底色
-    if (badge) {
-      ctx.fillStyle = THEME.goldFill;
-      ctx.fillRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
-    } else if (isUnsaved) {
-      // 未保存改动绿增底色（聚焦项加深）
-      ctx.fillStyle = isFocusedUnsaved ? THEME.forestFocusedFill : THEME.forestFill;
-      ctx.fillRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
-    }
-
-    // OOXML 13 种边框线型与自定义颜色绘制
-    const topStyle = style?.borderTopStyle ?? (style?.borderTop ? "thin" : undefined);
-    const rightStyle = style?.borderRightStyle ?? (style?.borderRight ? "thin" : undefined);
-    const bottomStyle = style?.borderBottomStyle ?? (style?.borderBottom ? "thin" : undefined);
-    const leftStyle = style?.borderLeftStyle ?? (style?.borderLeft ? "thin" : undefined);
-    if (topStyle || rightStyle || bottomStyle || leftStyle) {
-      const borderColor = style?.borderColor ?? THEME.cellBorder;
-      const strokeSide = (
-        st: string | undefined,
-        x1: number,
-        y1: number,
-        x2: number,
-        y2: number,
-        isHoriz: boolean,
-      ) => {
-        if (!st || st === "none") return;
-        ctx.save();
-        ctx.strokeStyle = borderColor;
-        const isThick = st === "thick";
-        const isMedium =
-          st === "medium" ||
-          st === "mediumDashed" ||
-          st === "mediumDashDot" ||
-          st === "mediumDashDotDot";
-        ctx.lineWidth = isThick ? 2.5 : isMedium ? 1.8 : st === "hair" ? 0.6 : 1;
-        if (st === "dashed" || st === "mediumDashed") {
-          ctx.setLineDash([5, 3]);
-        } else if (st === "dotted" || st === "hair") {
-          ctx.setLineDash([2, 2]);
-        } else if (st === "dashDot" || st === "mediumDashDot" || st === "slantDashDot") {
-          ctx.setLineDash([6, 2, 2, 2]);
-        } else if (st === "dashDotDot" || st === "mediumDashDotDot") {
-          ctx.setLineDash([6, 2, 2, 2, 2, 2]);
-        }
-        if (st === "double") {
-          ctx.lineWidth = 1;
-          const off = 1.5;
-          ctx.beginPath();
-          if (isHoriz) {
-            ctx.moveTo(x1, px(y1 - off));
-            ctx.lineTo(x2, px(y2 - off));
-            ctx.moveTo(x1, px(y1 + off));
-            ctx.lineTo(x2, px(y2 + off));
-          } else {
-            ctx.moveTo(px(x1 - off), y1);
-            ctx.lineTo(px(x2 - off), y2);
-            ctx.moveTo(px(x1 + off), y1);
-            ctx.lineTo(px(x2 + off), y2);
-          }
-          ctx.stroke();
-        } else {
-          ctx.beginPath();
-          ctx.moveTo(isHoriz ? x1 : px(x1), isHoriz ? px(y1) : y1);
-          ctx.lineTo(isHoriz ? x2 : px(x2), isHoriz ? px(y2) : y2);
-          ctx.stroke();
-        }
-        ctx.restore();
-      };
-      strokeSide(topStyle, x, y, x + w, y, true);
-      strokeSide(bottomStyle, x, y + h, x + w, y + h, true);
-      strokeSide(leftStyle, x, y, x, y + h, false);
-      strokeSide(rightStyle, x + w, y, x + w, y + h, false);
-    }
-
-    // 文本渲染（公式模式 / 格式化值）
-    if (cell) {
-      const formatted =
-        state.showFormulas && cell.formula
-          ? { text: `=${cell.formula}`, overrideColor: THEME.formulaTag, isNumeric: false }
-          : formatCellForCanvas(cell, style, state.date1904);
-      if (formatted.text) {
-        ctx.save();
-        ctx.font = buildCanvasFont(style, layout.zoom);
-        ctx.fillStyle = cf?.textColor ?? formatted.overrideColor ?? style?.textColor ?? THEME.ink;
-
-        const indentPx = (style?.indent ?? 0) * Math.round(10 * layout.zoom);
-        const padX = Math.round(6 * layout.zoom) + indentPx;
-        const align = style?.hAlign ?? (formatted.isNumeric ? "right" : "left");
-
-        // 非换行数值宽度超出单元格时按 Excel 惯例显示 "###"
-        let displayText = formatted.text;
-        if (formatted.isNumeric && !style?.wrapText && !state.showFormulas) {
-          const numW = ctx.measureText(displayText).width + padX * 2;
-          if (numW > w + 2 && w >= 24) {
-            const hashCount = Math.max(3, Math.floor((w - padX * 2) / Math.max(5, ctx.measureText("#").width)));
-            displayText = "#".repeat(Math.min(12, hashCount));
-          }
-        }
-
-        // 计算允许绘制的最大宽度（非换行且左对齐时，若右侧邻格为空则允许适度溢出，符合 Excel 习惯）
-        let drawW = w;
-        if (!style?.wrapText && !isMerged && align === "left") {
-          const textW = ctx.measureText(displayText).width + padX * 2;
-          if (textW > w) {
-            let nextC = col + 1;
-            while (drawW < textW && nextC < layout.colCount && nextC <= q.colEnd + 2) {
-              const neighbor = data.getCell(row, nextC);
-              if (neighbor && (neighbor.value.kind !== "empty" || neighbor.formula)) break;
-              if (data.getMergeContaining(row, nextC)) break;
-              drawW += layout.getColWidth(nextC);
-              nextC += 1;
-            }
-          }
-        }
-
-        ctx.beginPath();
-        ctx.rect(x + 1, y + 1, Math.max(0, drawW - 2), Math.max(0, h - 2));
-        ctx.clip();
-
-        ctx.textAlign = align === "center" ? "center" : align === "right" ? "right" : "left";
-        const anchorX =
-          align === "center"
-            ? x + drawW / 2
-            : align === "right"
-              ? x + drawW - padX
-              : x + padX;
-        const fontPx = Math.max(9, Math.min(36, Math.round((style?.fontSize ?? 11) * 1.22 * layout.zoom)));
-
-        if (style?.wrapText || displayText.includes("\n")) {
-          const lineH = Math.round((style?.fontSize ?? 11) * 1.48 * layout.zoom);
-          const lines = wrapTextLines(ctx, displayText, Math.max(12, w - padX * 2));
-          const totalTextH = lines.length * lineH;
-          let startY = y + Math.round(3 * layout.zoom) + lineH * 0.78;
-          if (style?.vAlign === "center" || !style?.vAlign) {
-            startY = y + Math.max(lineH * 0.8, (h - totalTextH) / 2 + lineH * 0.78);
-          } else if (style?.vAlign === "bottom") {
-            startY = y + h - totalTextH + lineH * 0.78 - Math.round(2 * layout.zoom);
-          }
-          ctx.textBaseline = "alphabetic";
-          for (let i = 0; i < lines.length; i += 1) {
-            const lineTxt = lines[i]!;
-            const ly = startY + i * lineH;
-            ctx.fillText(lineTxt, anchorX, ly);
-            if (style?.underline || style?.strike) {
-              const tw = Math.min(w - padX * 2, ctx.measureText(lineTxt).width);
-              const lx = align === "center" ? anchorX - tw / 2 : align === "right" ? anchorX - tw : anchorX;
-              ctx.strokeStyle = formatted.overrideColor ?? style?.textColor ?? THEME.ink;
-              ctx.lineWidth = 1;
-              ctx.beginPath();
-              if (style.underline) {
-                ctx.moveTo(lx, px(ly + 2));
-                ctx.lineTo(lx + tw, px(ly + 2));
-              }
-              if (style.strike) {
-                ctx.moveTo(lx, px(ly - fontPx * 0.32));
-                ctx.lineTo(lx + tw, px(ly - fontPx * 0.32));
-              }
-              ctx.stroke();
-            }
-          }
-        } else {
-          ctx.textBaseline = "middle";
-          const anchorY =
-            style?.vAlign === "top"
-              ? y + Math.round(10 * layout.zoom)
-              : style?.vAlign === "bottom"
-                ? y + h - Math.round(9 * layout.zoom)
-                : y + h / 2 + 0.5;
-          ctx.fillText(displayText, anchorX, anchorY);
-          if (style?.underline || style?.strike) {
-            const tw = Math.min(drawW - padX * 2, ctx.measureText(displayText).width);
-            const lx =
-              align === "center"
-                ? anchorX - tw / 2
-                : align === "right"
-                  ? anchorX - tw
-                  : anchorX;
-            ctx.strokeStyle = formatted.overrideColor ?? style?.textColor ?? THEME.ink;
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            if (style.underline) {
-              const uy = px(anchorY + fontPx * 0.45);
-              ctx.moveTo(lx, uy);
-              ctx.lineTo(lx + tw, uy);
-            }
-            if (style.strike) {
-              const sy = px(anchorY);
-              ctx.moveTo(lx, sy);
-              ctx.lineTo(lx + tw, sy);
-            }
-            ctx.stroke();
-          }
-        }
-        ctx.restore();
-      }
-    }
-
-    // AI Pending Diff 虚线外框与右上角琥珀三角标
-    if (badge) {
-      ctx.save();
-      ctx.strokeStyle = THEME.gold;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([4, 2]);
-      ctx.strokeRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
-      ctx.setLineDash([]);
-      ctx.fillStyle = THEME.gold;
-      ctx.beginPath();
-      ctx.moveTo(x + w - 7, y + 1);
-      ctx.lineTo(x + w - 1, y + 1);
-      ctx.lineTo(x + w - 1, y + 7);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    } else if (isUnsaved) {
-      ctx.save();
-      if (isFocusedUnsaved) {
-        ctx.strokeStyle = THEME.forest;
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
-      }
-      ctx.fillStyle = THEME.forest;
-      ctx.beginPath();
-      ctx.moveTo(x + w - 6, y + 1);
-      ctx.lineTo(x + w - 1, y + 1);
-      ctx.lineTo(x + w - 1, y + 6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // M5 · 自动筛选表头下拉按钮（右下角 14×14 徽章，已筛选列用锈红高亮，仅在筛选列范围内绘制）
-    const inFilterCols =
-      !state.autoFilterColRange ||
-      (col >= state.autoFilterColRange.startCol && col <= state.autoFilterColRange.endCol);
-    if (state.autoFilterRow === row && inFilterCols && w >= 24 && h >= 16) {
-      const isFiltered = Boolean(state.filteredCols?.has(col));
-      const bx = x + w - 16;
-      const by = y + Math.floor((h - 14) / 2);
-      ctx.save();
-      ctx.fillStyle = isFiltered ? THEME.rust : THEME.headerBg;
-      ctx.strokeStyle = isFiltered ? THEME.rust : THEME.headerBorder;
-      ctx.lineWidth = 1;
-      ctx.fillRect(bx, by, 14, 14);
-      ctx.strokeRect(bx + 0.5, by + 0.5, 13, 13);
-      ctx.fillStyle = isFiltered ? "#FFFFFF" : THEME.headerText;
-      ctx.beginPath();
-      ctx.moveTo(bx + 4, by + 5);
-      ctx.lineTo(bx + 10, by + 5);
-      ctx.lineTo(bx + 7, by + 9.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-  };
-
-  for (let r = q.rowStart; r <= q.rowEnd; r += 1) {
-    const rh = layout.getRowHeight(r);
-    if (rh <= 0) continue;
-    const y = q.offsetY + layout.rowTop(r);
-    for (let c = q.colStart; c <= q.colEnd; c += 1) {
-      const cw = layout.getColWidth(c);
-      if (cw <= 0) continue;
-      const merge = data.getMergeContaining(r, c);
-      if (merge) {
-        const mk = cellKey(merge.startRow, merge.startCol);
-        if (paintedMerges.has(mk)) continue;
-        paintedMerges.add(mk);
-        const mx = q.offsetX + layout.colLeft(merge.startCol);
-        const my = q.offsetY + layout.rowTop(merge.startRow);
-        const mw = layout.colLeft(merge.endCol + 1) - layout.colLeft(merge.startCol);
-        const mh = layout.rowTop(merge.endRow + 1) - layout.rowTop(merge.startRow);
-        drawSingleCell(merge.startRow, merge.startCol, mx, my, mw, mh, true);
-      } else {
-        const x = q.offsetX + layout.colLeft(c);
-        drawSingleCell(r, c, x, y, cw, rh, false);
-      }
-    }
-  }
+  // WP-2.3 · 分 Pass 绘制：背景 → 边框 → 文字 → 覆盖标记。
+  // 分 Pass 保证溢出文字不会盖住邻格边框、背景填充不会盖住邻格文字，与 Excel 的层叠顺序一致。
+  // Pass 1：背景（单元格填充 / 条件格式数据条 / AI Diff 与未保存底色）
+  for (const paint of paints) paintCellBackground(ctx, state, paint);
+  // Pass 2：边框（合并单元格四边取真实边缘格样式，而非仅锚格）
+  for (const paint of paints) paintCellBorders(ctx, state, paint);
+  // Pass 3：文字（三向跨空溢出 / 自动换行 / textRotation 旋转与竖排）
+  for (const paint of paints) paintCellText(ctx, state, q, paint);
+  // Pass 4：覆盖标记（AI 待裁决三角标 / 未保存改动三角标 / 自动筛选下拉）
+  for (const paint of paints) paintCellMarks(ctx, state, paint);
 
   // 2.9 数据透视表只读输出区：金色虚线边框 + 角标，提示用户该区域受保护。
   if (state.pivotRanges && state.pivotRanges.length > 0) {
@@ -727,7 +422,7 @@ function paintQuadrant(
   }
 
   // 4. 活动单元格在多格选区内留白提示
-  const activeMerge = data.getMergeContaining(state.activeRow, state.activeCol);
+  const activeMerge = state.data.getMergeContaining(state.activeRow, state.activeCol);
   const ar = activeMerge ? activeMerge.startRow : state.activeRow;
   const ac = activeMerge ? activeMerge.startCol : state.activeCol;
   const arEnd = activeMerge ? activeMerge.endRow : state.activeRow;
@@ -824,6 +519,603 @@ function paintQuadrant(
   }
 
   ctx.restore();
+}
+
+/** 单个可见绘制项：合并格以锚点为代表，`cell`/`style` 均取锚格。 */
+interface CellPaint {
+  row: number;
+  col: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  merged: boolean;
+  cell: XlsxCell | undefined;
+  style: XlsxStyleDef | undefined;
+  cf: CellConditionalVisual | undefined;
+  badge: ProposalCellBadge | undefined;
+  isUnsaved: boolean;
+  isFocusedUnsaved: boolean;
+}
+
+/** 汇总本象限可见单元格（合并格只保留锚点项），供四个绘制 Pass 复用同一份几何。 */
+function collectQuadrantCells(state: GridRenderState, q: QuadrantSpec): CellPaint[] {
+  const { layout, data, styles } = state;
+  const paints: CellPaint[] = [];
+  const paintedMerges = new Set<string>();
+  for (let r = q.rowStart; r <= q.rowEnd; r += 1) {
+    const rh = layout.getRowHeight(r);
+    if (rh <= 0) continue;
+    const y = q.offsetY + layout.rowTop(r);
+    for (let c = q.colStart; c <= q.colEnd; c += 1) {
+      const cw = layout.getColWidth(c);
+      if (cw <= 0) continue;
+      const merge = data.getMergeContaining(r, c);
+      let row = r;
+      let col = c;
+      let x = q.offsetX + layout.colLeft(c);
+      let yTop = y;
+      let w = cw;
+      let h = rh;
+      let merged = false;
+      if (merge) {
+        const mk = cellKey(merge.startRow, merge.startCol);
+        if (paintedMerges.has(mk)) continue;
+        paintedMerges.add(mk);
+        row = merge.startRow;
+        col = merge.startCol;
+        x = q.offsetX + layout.colLeft(merge.startCol);
+        yTop = q.offsetY + layout.rowTop(merge.startRow);
+        w = layout.colLeft(merge.endCol + 1) - layout.colLeft(merge.startCol);
+        h = layout.rowTop(merge.endRow + 1) - layout.rowTop(merge.startRow);
+        merged = true;
+      }
+      const cell = data.getCell(row, col);
+      const style =
+        cell?.styleIndex !== undefined && cell.styleIndex >= 0 ? styles[cell.styleIndex] : undefined;
+      const ck = cellKey(row, col);
+      paints.push({
+        row,
+        col,
+        x,
+        y: yTop,
+        w,
+        h,
+        merged,
+        cell,
+        style,
+        cf: state.conditionalVisuals?.get(ck),
+        badge: state.proposalBadges.get(ck),
+        isUnsaved: Boolean(state.unsavedCellKeys?.has(ck)),
+        isFocusedUnsaved: state.focusedUnsavedCellKey === ck,
+      });
+    }
+  }
+  return paints;
+}
+
+/** 取指定坐标的展示样式（不含条件格式覆盖）。 */
+function styleAt(state: GridRenderState, row: number, col: number): XlsxStyleDef | undefined {
+  const cell = state.data.getCell(row, col);
+  if (!cell || cell.styleIndex === undefined || cell.styleIndex < 0) return undefined;
+  return state.styles[cell.styleIndex];
+}
+
+/** Pass 1：背景填充、条件格式数据条、AI Diff 与未保存改动底色。 */
+function paintCellBackground(
+  ctx: CanvasRenderingContext2D,
+  _state: GridRenderState,
+  paint: CellPaint,
+): void {
+  const { x, y, w, h, merged, style, cf, badge, isUnsaved, isFocusedUnsaved } = paint;
+  const fillBg = cf?.bgColor ?? style?.bgColor;
+  if (fillBg) {
+    ctx.fillStyle = fillBg;
+    ctx.fillRect(x + 0.5, y + 0.5, Math.max(0, w - 0.5), Math.max(0, h - 0.5));
+  } else if (merged) {
+    ctx.fillStyle = THEME.paper;
+    ctx.fillRect(x + 0.5, y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1));
+  }
+
+  if (cf?.barRatio !== undefined && cf.barRatio > 0) {
+    const barPad = 2;
+    const barW = Math.max(2, Math.round((w - barPad * 2) * cf.barRatio));
+    const barH = Math.max(4, h - barPad * 2);
+    ctx.save();
+    ctx.fillStyle = `${cf.barColor ?? "#C24A2A"}38`;
+    ctx.fillRect(x + barPad, y + barPad, barW, barH);
+    ctx.strokeStyle = `${cf.barColor ?? "#C24A2A"}88`;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + barPad + 0.5, y + barPad + 0.5, Math.max(0, barW - 1), Math.max(0, barH - 1));
+    ctx.restore();
+  }
+
+  if (badge) {
+    ctx.fillStyle = THEME.goldFill;
+    ctx.fillRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
+  } else if (isUnsaved) {
+    ctx.fillStyle = isFocusedUnsaved ? THEME.forestFocusedFill : THEME.forestFill;
+    ctx.fillRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
+  }
+}
+
+interface BorderSideSpec {
+  kind: string;
+  color?: string;
+}
+
+/** 边框线型权重：粗 > 双线 > 中 > 细 > 点，用于合并区四边取“最强”边缘样式。 */
+const BORDER_RANK: Record<string, number> = {
+  hair: 1,
+  dotted: 1.2,
+  thin: 2,
+  dashed: 2,
+  slantDashDot: 2,
+  medium: 3,
+  mediumDashed: 3,
+  mediumDashDot: 3,
+  mediumDashDotDot: 3,
+  double: 4,
+  thick: 5,
+};
+
+function borderSideOf(
+  style: XlsxStyleDef | undefined,
+  side: "top" | "right" | "bottom" | "left",
+): BorderSideSpec | undefined {
+  if (!style) return undefined;
+  const declared =
+    side === "top"
+      ? style.borderTopStyle
+      : side === "right"
+        ? style.borderRightStyle
+        : side === "bottom"
+          ? style.borderBottomStyle
+          : style.borderLeftStyle;
+  const flagged =
+    side === "top"
+      ? style.borderTop
+      : side === "right"
+        ? style.borderRight
+        : side === "bottom"
+          ? style.borderBottom
+          : style.borderLeft;
+  const kind: string | undefined = declared ?? (flagged ? "thin" : undefined);
+  if (!kind || kind === "none") return undefined;
+  return { kind, color: style.borderColor };
+}
+
+function strongestBorder(sides: Array<BorderSideSpec | undefined>): BorderSideSpec | undefined {
+  let best: BorderSideSpec | undefined;
+  for (const side of sides) {
+    if (!side) continue;
+    if (!best || (BORDER_RANK[side.kind] ?? 0) > (BORDER_RANK[best.kind] ?? 0)) best = side;
+  }
+  return best;
+}
+
+/** 合并格的四个外框：沿区域边缘逐格取边框，取最强线型与颜色（Excel 以每格外框共同构成区域外框）。 */
+function resolvePaintBorders(
+  state: GridRenderState,
+  paint: CellPaint,
+): Record<"top" | "right" | "bottom" | "left", BorderSideSpec | undefined> {
+  const { style, merged, row, col, w, h } = paint;
+  if (!merged) {
+    return {
+      top: borderSideOf(style, "top"),
+      right: borderSideOf(style, "right"),
+      bottom: borderSideOf(style, "bottom"),
+      left: borderSideOf(style, "left"),
+    };
+  }
+  const data = state.data;
+  const merge = data.getMergeContaining(row, col);
+  const endRow = merge?.endRow ?? row;
+  const endCol = merge?.endCol ?? col;
+  const top: Array<BorderSideSpec | undefined> = [];
+  const bottom: Array<BorderSideSpec | undefined> = [];
+  const left: Array<BorderSideSpec | undefined> = [];
+  const right: Array<BorderSideSpec | undefined> = [];
+  for (let c = col; c <= endCol; c += 1) {
+    top.push(borderSideOf(styleAt(state, row, c), "top"));
+    bottom.push(borderSideOf(styleAt(state, endRow, c), "bottom"));
+  }
+  for (let r = row; r <= endRow; r += 1) {
+    left.push(borderSideOf(styleAt(state, r, col), "left"));
+    right.push(borderSideOf(styleAt(state, r, endCol), "right"));
+  }
+  const resolved = {
+    top: strongestBorder(top) ?? borderSideOf(style, "top"),
+    right: strongestBorder(right) ?? borderSideOf(style, "right"),
+    bottom: strongestBorder(bottom) ?? borderSideOf(style, "bottom"),
+    left: strongestBorder(left) ?? borderSideOf(style, "left"),
+  };
+  // 合并区域内框线真实存在时不再绘制（内部已由纸白填充覆盖）。
+  void w;
+  void h;
+  return resolved;
+}
+
+/** 单条边框线（含 13 种 OOXML 线型与双线）。 */
+function strokeBorderSide(
+  ctx: CanvasRenderingContext2D,
+  spec: BorderSideSpec | undefined,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  isHoriz: boolean,
+): void {
+  if (!spec || spec.kind === "none") return;
+  const st = spec.kind;
+  ctx.save();
+  ctx.strokeStyle = spec.color ?? THEME.cellBorder;
+  const isThick = st === "thick";
+  const isMedium =
+    st === "medium" ||
+    st === "mediumDashed" ||
+    st === "mediumDashDot" ||
+    st === "mediumDashDotDot";
+  ctx.lineWidth = isThick ? 2.5 : isMedium ? 1.8 : st === "hair" ? 0.6 : 1;
+  if (st === "dashed" || st === "mediumDashed") {
+    ctx.setLineDash([5, 3]);
+  } else if (st === "dotted" || st === "hair") {
+    ctx.setLineDash([2, 2]);
+  } else if (st === "dashDot" || st === "mediumDashDot" || st === "slantDashDot") {
+    ctx.setLineDash([6, 2, 2, 2]);
+  } else if (st === "dashDotDot" || st === "mediumDashDotDot") {
+    ctx.setLineDash([6, 2, 2, 2, 2, 2]);
+  }
+  if (st === "double") {
+    ctx.lineWidth = 1;
+    const off = 1.5;
+    ctx.beginPath();
+    if (isHoriz) {
+      ctx.moveTo(x1, px(y1 - off));
+      ctx.lineTo(x2, px(y2 - off));
+      ctx.moveTo(x1, px(y1 + off));
+      ctx.lineTo(x2, px(y2 + off));
+    } else {
+      ctx.moveTo(px(x1 - off), y1);
+      ctx.lineTo(px(x2 - off), y2);
+      ctx.moveTo(px(x1 + off), y1);
+      ctx.lineTo(px(x2 + off), y2);
+    }
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(isHoriz ? x1 : px(x1), isHoriz ? px(y1) : y1);
+    ctx.lineTo(isHoriz ? x2 : px(x2), isHoriz ? px(y2) : y2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Pass 2：边框。合并单元格四边取真实边缘格样式（而非仅锚格的框）。 */
+function paintCellBorders(
+  ctx: CanvasRenderingContext2D,
+  state: GridRenderState,
+  paint: CellPaint,
+): void {
+  const { x, y, w, h } = paint;
+  const borders = resolvePaintBorders(state, paint);
+  if (!borders.top && !borders.right && !borders.bottom && !borders.left) return;
+  strokeBorderSide(ctx, borders.top, x, y, x + w, y, true);
+  strokeBorderSide(ctx, borders.bottom, x, y + h, x + w, y + h, true);
+  strokeBorderSide(ctx, borders.left, x, y, x, y + h, false);
+  strokeBorderSide(ctx, borders.right, x + w, y, x + w, y + h, false);
+}
+
+/** 溢出判定：邻格为空且不属于任何合并区时，文字可跨格溢出（Excel 语义）。 */
+function canOverflowInto(state: GridRenderState, row: number, col: number): boolean {
+  const { data } = state;
+  if (col < 0 || col >= state.layout.colCount) return false;
+  const neighbor = data.getCell(row, col);
+  if (neighbor && (neighbor.value.kind !== "empty" || neighbor.formula)) return false;
+  if (data.getMergeContaining(row, col)) return false;
+  return true;
+}
+
+interface OverflowSpan {
+  x: number;
+  w: number;
+}
+
+/** 三向跨空溢出：左对齐向右、右对齐向左、居中向两侧交替扩展。 */
+function resolveOverflowSpan(
+  state: GridRenderState,
+  paint: CellPaint,
+  q: QuadrantSpec,
+  needed: number,
+  align: "left" | "right" | "center",
+): OverflowSpan {
+  let x = paint.x;
+  let w = paint.w;
+  if (paint.merged || needed <= w) return { x, w };
+  const { row, col } = paint;
+  let right = col;
+  let left = col;
+  let preferRight = align !== "right";
+  while (w < needed) {
+    let grew = false;
+    if (preferRight || align === "left") {
+      const next = right + 1;
+      if (next <= q.colEnd + 2 && canOverflowInto(state, row, next)) {
+        w += state.layout.getColWidth(next);
+        right = next;
+        grew = true;
+      }
+    }
+    if ((!grew || align === "center" || align === "right") && left > q.colStart - 2) {
+      const prev = left - 1;
+      if (canOverflowInto(state, row, prev)) {
+        const width = state.layout.getColWidth(prev);
+        x -= width;
+        w += width;
+        left = prev;
+        grew = true;
+      }
+    }
+    if (!grew) break;
+    // 仅居中溢出才左右交替扩展；左/右对齐保持单向（Excel 语义）。
+    if (align === "center") preferRight = !preferRight;
+  }
+  return { x, w };
+}
+
+/** Pass 3：文字（数字格式 / 公式模式 / 三向溢出 / 自动换行 / textRotation）。 */
+function paintCellText(
+  ctx: CanvasRenderingContext2D,
+  state: GridRenderState,
+  q: QuadrantSpec,
+  paint: CellPaint,
+): void {
+  const { cell, style, cf, x, y, w, h, merged } = paint;
+  if (!cell) return;
+  const layout = state.layout;
+  const formatted =
+    state.showFormulas && cell.formula
+      ? { text: `=${cell.formula}`, overrideColor: THEME.formulaTag, isNumeric: false }
+      : formatCellForCanvas(cell, style, state.date1904);
+  if (!formatted.text) return;
+
+  ctx.save();
+  ctx.font = buildCanvasFont(style, layout.zoom);
+  ctx.fillStyle = cf?.textColor ?? formatted.overrideColor ?? style?.textColor ?? THEME.ink;
+
+  const indentPx = (style?.indent ?? 0) * Math.round(10 * layout.zoom);
+  const padX = Math.round(6 * layout.zoom) + indentPx;
+  const align = (style?.hAlign ?? (formatted.isNumeric ? "right" : "left")) as
+    | "left"
+    | "right"
+    | "center";
+  const fontPx = Math.max(9, Math.min(36, Math.round((style?.fontSize ?? 11) * 1.22 * layout.zoom)));
+
+  // textRotation：1..90 逆时针、91..180 顺时针（OOXML 语义）、255 竖排字符。
+  const rotation = style?.textRotation ?? 0;
+  if (rotation === 255) {
+    paintVerticalText(ctx, paint, formatted.text, fontPx);
+    ctx.restore();
+    return;
+  }
+  if (rotation > 0 && rotation <= 180) {
+    paintRotatedText(ctx, paint, formatted.text, fontPx, align, rotation);
+    ctx.restore();
+    return;
+  }
+
+  let displayText = formatted.text;
+  // 非换行数值超出单元格时按 Excel 惯例显示 "###"
+  if (formatted.isNumeric && !style?.wrapText && !state.showFormulas) {
+    const numW = ctx.measureText(displayText).width + padX * 2;
+    if (numW > w + 2 && w >= 24) {
+      const hashCount = Math.max(
+        3,
+        Math.floor((w - padX * 2) / Math.max(5, ctx.measureText("#").width)),
+      );
+      displayText = "#".repeat(Math.min(12, hashCount));
+    }
+  }
+
+  const wrap = Boolean(style?.wrapText) || displayText.includes("\n");
+  let drawX = x;
+  let drawW = w;
+  if (!wrap && !merged) {
+    const needed = ctx.measureText(displayText).width + padX * 2;
+    if (needed > w) {
+      const span = resolveOverflowSpan(state, paint, q, needed, align);
+      drawX = span.x;
+      drawW = span.w;
+    }
+  }
+
+  ctx.beginPath();
+  ctx.rect(drawX + 1, y + 1, Math.max(0, drawW - 2), Math.max(0, h - 2));
+  ctx.clip();
+
+  ctx.textAlign = align === "center" ? "center" : align === "right" ? "right" : "left";
+  const anchorX =
+    align === "center" ? drawX + drawW / 2 : align === "right" ? drawX + drawW - padX : drawX + padX;
+  const underlineColor = formatted.overrideColor ?? style?.textColor ?? THEME.ink;
+
+  if (wrap) {
+    const lineH = Math.round((style?.fontSize ?? 11) * 1.48 * layout.zoom);
+    const lines = wrapTextLines(ctx, displayText, Math.max(12, w - padX * 2));
+    const totalTextH = lines.length * lineH;
+    let startY = y + Math.round(3 * layout.zoom) + lineH * 0.78;
+    if (style?.vAlign === "center" || !style?.vAlign) {
+      startY = y + Math.max(lineH * 0.8, (h - totalTextH) / 2 + lineH * 0.78);
+    } else if (style?.vAlign === "bottom") {
+      startY = y + h - totalTextH + lineH * 0.78 - Math.round(2 * layout.zoom);
+    }
+    ctx.textBaseline = "alphabetic";
+    for (let i = 0; i < lines.length; i += 1) {
+      const lineTxt = lines[i]!;
+      const ly = startY + i * lineH;
+      ctx.fillText(lineTxt, anchorX, ly);
+      if (style?.underline || style?.strike) {
+        const tw = Math.min(w - padX * 2, ctx.measureText(lineTxt).width);
+        const lx = align === "center" ? anchorX - tw / 2 : align === "right" ? anchorX - tw : anchorX;
+        ctx.strokeStyle = underlineColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        if (style.underline) {
+          ctx.moveTo(lx, px(ly + 2));
+          ctx.lineTo(lx + tw, px(ly + 2));
+        }
+        if (style.strike) {
+          ctx.moveTo(lx, px(ly - fontPx * 0.32));
+          ctx.lineTo(lx + tw, px(ly - fontPx * 0.32));
+        }
+        ctx.stroke();
+      }
+    }
+  } else {
+    ctx.textBaseline = "middle";
+    const anchorY =
+      style?.vAlign === "top"
+        ? y + Math.round(10 * layout.zoom)
+        : style?.vAlign === "bottom"
+          ? y + h - Math.round(9 * layout.zoom)
+          : y + h / 2 + 0.5;
+    ctx.fillText(displayText, anchorX, anchorY);
+    if (style?.underline || style?.strike) {
+      const tw = Math.min(drawW - padX * 2, ctx.measureText(displayText).width);
+      const lx = align === "center" ? anchorX - tw / 2 : align === "right" ? anchorX - tw : anchorX;
+      ctx.strokeStyle = underlineColor;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (style.underline) {
+        const uy = px(anchorY + fontPx * 0.45);
+        ctx.moveTo(lx, uy);
+        ctx.lineTo(lx + tw, uy);
+      }
+      if (style.strike) {
+        const sy = px(anchorY);
+        ctx.moveTo(lx, sy);
+        ctx.lineTo(lx + tw, sy);
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/** 旋转文本：`0<rotation<=90` 逆时针、`91..180` 顺时针，整体裁剪在单元格内。 */
+function paintRotatedText(
+  ctx: CanvasRenderingContext2D,
+  paint: CellPaint,
+  text: string,
+  fontPx: number,
+  align: "left" | "right" | "center",
+  rotation: number,
+): void {
+  const { x, y, w, h } = paint;
+  const clockwiseDeg = rotation > 90 ? rotation - 90 : 0;
+  const counterDeg = rotation <= 90 ? rotation : 0;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
+  ctx.clip();
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  ctx.translate(cx, cy);
+  ctx.rotate((clockwiseDeg - counterDeg) * (Math.PI / 180));
+  ctx.textAlign = align === "left" ? "left" : align === "right" ? "right" : "center";
+  ctx.textBaseline = "middle";
+  const offset = align === "left" ? -w / 2 + 4 : align === "right" ? w / 2 - 4 : 0;
+  ctx.fillText(text, offset, 0);
+  ctx.restore();
+  void fontPx;
+}
+
+/** 竖排文本（`textRotation=255`）：逐字符垂直堆叠，超出行高时裁切。 */
+function paintVerticalText(
+  ctx: CanvasRenderingContext2D,
+  paint: CellPaint,
+  text: string,
+  fontPx: number,
+): void {
+  const { x, y, w, h } = paint;
+  const chars = Array.from(text);
+  const lineH = fontPx * 1.12;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
+  ctx.clip();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const total = chars.length * lineH;
+  let cursorY = y + Math.max(lineH / 2, (h - total) / 2 + lineH / 2);
+  for (const ch of chars) {
+    if (cursorY > y + h) break;
+    ctx.fillText(ch, x + w / 2, cursorY);
+    cursorY += lineH;
+  }
+  ctx.restore();
+}
+
+/** Pass 4：覆盖标记（AI 待裁决虚线框与三角、未保存改动三角、自动筛选下拉）。 */
+function paintCellMarks(
+  ctx: CanvasRenderingContext2D,
+  state: GridRenderState,
+  paint: CellPaint,
+): void {
+  const { row, col, x, y, w, h, badge, isUnsaved, isFocusedUnsaved } = paint;
+  if (badge) {
+    ctx.save();
+    ctx.strokeStyle = THEME.gold;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 2]);
+    ctx.strokeRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
+    ctx.setLineDash([]);
+    ctx.fillStyle = THEME.gold;
+    ctx.beginPath();
+    ctx.moveTo(x + w - 7, y + 1);
+    ctx.lineTo(x + w - 1, y + 1);
+    ctx.lineTo(x + w - 1, y + 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  } else if (isUnsaved) {
+    ctx.save();
+    if (isFocusedUnsaved) {
+      ctx.strokeStyle = THEME.forest;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
+    }
+    ctx.fillStyle = THEME.forest;
+    ctx.beginPath();
+    ctx.moveTo(x + w - 6, y + 1);
+    ctx.lineTo(x + w - 1, y + 1);
+    ctx.lineTo(x + w - 1, y + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const inFilterCols =
+    !state.autoFilterColRange ||
+    (col >= state.autoFilterColRange.startCol && col <= state.autoFilterColRange.endCol);
+  if (state.autoFilterRow === row && inFilterCols && w >= 24 && h >= 16) {
+    const isFiltered = Boolean(state.filteredCols?.has(col));
+    const bx = x + w - 16;
+    const by = y + Math.floor((h - 14) / 2);
+    ctx.save();
+    ctx.fillStyle = isFiltered ? THEME.rust : THEME.headerBg;
+    ctx.strokeStyle = isFiltered ? THEME.rust : THEME.headerBorder;
+    ctx.lineWidth = 1;
+    ctx.fillRect(bx, by, 14, 14);
+    ctx.strokeRect(bx + 0.5, by + 0.5, 13, 13);
+    ctx.fillStyle = isFiltered ? "#FFFFFF" : THEME.headerText;
+    ctx.beginPath();
+    ctx.moveTo(bx + 4, by + 5);
+    ctx.lineTo(bx + 10, by + 5);
+    ctx.lineTo(bx + 7, by + 9.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 function paintHeaders(

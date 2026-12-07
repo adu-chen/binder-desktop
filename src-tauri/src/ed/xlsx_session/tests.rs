@@ -1305,6 +1305,7 @@ use std::sync::Arc;
             margin: Some("narrow".into()),
             fit_to_page: Some("fit_width".into()),
             print_area: Some("A1:C10".into()),
+            print_titles: None,
             ..Default::default()
         };
         let snapshot = commit_layout_update(
@@ -1670,6 +1671,7 @@ use std::sync::Arc;
             margin: Some("narrow".into()),
             fit_to_page: Some("fit_width".into()),
             print_area: Some("A1:C10".into()),
+            print_titles: None,
             margins: Some(crate::doc::xlsx_styles::XlsxPageMargins {
                 left: 0.25,
                 right: 0.25,

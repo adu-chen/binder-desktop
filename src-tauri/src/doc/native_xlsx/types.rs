@@ -81,6 +81,9 @@ pub struct XlsxPageSetup {
     pub fit_to_page: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub print_area: Option<String>,
+    /// `_xlnm.Print_Titles` 归一化后的行/列区间（如 `1:2` 或 `A:B`），供打印预览逐页重复表头。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub print_titles: Option<String>,
     /// 精确页边距（英寸）；前端只提交标签时由后端补标准值。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub margins: Option<crate::doc::xlsx_styles::XlsxPageMargins>,

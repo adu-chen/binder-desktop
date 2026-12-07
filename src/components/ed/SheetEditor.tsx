@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { createPortal } from "react-dom";
@@ -135,6 +136,114 @@ type DragMode =
   | { kind: "fill"; source: GridRange }
   | { kind: "col_resize"; col: number; startX: number; origWidth: number }
   | { kind: "row_resize"; row: number; startY: number; origHeight: number };
+
+/** 打印标题行：`_xlnm.Print_Titles` 归一化串（如 `1:2` / `A:B`）→ 0-based 行区间。 */
+function parsePrintTitleRows(spec: string | undefined): { start: number; end: number } | null {
+  if (!spec) return null;
+  const m = /^\$?(\d+):\$?(\d+)$/.exec(spec.trim());
+  if (!m) return null;
+  const a = Number(m[1]) - 1;
+  const b = Number(m[2]) - 1;
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return { start: Math.max(0, Math.min(a, b)), end: Math.max(a, b) };
+}
+
+const PRINT_BORDER_WIDTH: Record<string, string> = {
+  hair: "1px",
+  dotted: "1px",
+  thin: "1px",
+  dashed: "1px",
+  slantDashDot: "1px",
+  medium: "2px",
+  mediumDashed: "2px",
+  mediumDashDot: "2px",
+  mediumDashDotDot: "2px",
+  double: "3px",
+  thick: "3px",
+};
+
+const PRINT_BORDER_CSS_STYLE: Record<string, string> = {
+  hair: "dotted",
+  dotted: "dotted",
+  thin: "solid",
+  dashed: "dashed",
+  slantDashDot: "dashed",
+  medium: "solid",
+  mediumDashed: "dashed",
+  mediumDashDot: "dashed",
+  mediumDashDotDot: "dashed",
+  double: "double",
+  thick: "solid",
+};
+
+/** 单个边（top/right/bottom/left）的打印边框 CSS；无显式边框时回退浅色网格引导线。 */
+function printBorderCss(
+  style: XlsxStyleDef | undefined,
+  side: "top" | "right" | "bottom" | "left",
+): string {
+  if (!style) return "1px solid #D8D2C4";
+  const declared =
+    side === "top"
+      ? style.borderTopStyle
+      : side === "right"
+        ? style.borderRightStyle
+        : side === "bottom"
+          ? style.borderBottomStyle
+          : style.borderLeftStyle;
+  const flagged =
+    side === "top"
+      ? style.borderTop
+      : side === "right"
+        ? style.borderRight
+        : side === "bottom"
+          ? style.borderBottom
+          : style.borderLeft;
+  const kind: string | undefined = declared ?? (flagged ? "thin" : undefined);
+  if (!kind || kind === "none") return "1px solid #D8D2C4";
+  const width = PRINT_BORDER_WIDTH[kind] ?? "1px";
+  const cssStyle = PRINT_BORDER_CSS_STYLE[kind] ?? "solid";
+  return `${width} ${cssStyle} ${style.borderColor ?? "#5B5446"}`;
+}
+
+/** 打印单元格内联样式：真实字体/字色/填充/对齐/换行/边框 + 数字格式文本。 */
+function printCellCss(style: XlsxStyleDef | undefined): CSSProperties {
+  if (!style) {
+    return {
+      padding: "2px 5px",
+      whiteSpace: "pre-wrap",
+      verticalAlign: "middle",
+      fontSize: "10px",
+    };
+  }
+  const css: CSSProperties = {
+    padding: "2px 5px",
+    whiteSpace: style.wrapText ? "pre-wrap" : "pre",
+    verticalAlign:
+      style.vAlign === "top" ? "top" : style.vAlign === "bottom" ? "bottom" : "middle",
+    textAlign:
+      style.hAlign === "center" ? "center" : style.hAlign === "right" ? "right" : "left",
+    fontSize: `${Math.max(8, Math.min(20, style.fontSize ?? 11)) * 1.08}px`,
+    fontWeight: style.bold ? 600 : 400,
+    fontStyle: style.italic ? "italic" : "normal",
+    color: style.textColor ?? "#0E0C0A",
+    background: style.bgColor ?? "transparent",
+    textDecoration:
+      [style.underline ? "underline" : "", style.strike ? "line-through" : ""]
+        .filter(Boolean)
+        .join(" ") || "none",
+    borderTop: printBorderCss(style, "top"),
+    borderRight: printBorderCss(style, "right"),
+    borderBottom: printBorderCss(style, "bottom"),
+    borderLeft: printBorderCss(style, "left"),
+  };
+  return css;
+}
+
+/** 打印列宽：OOXML 字符宽 → 像素（与屏幕 LayoutIndex 同一换算：7.5px/字符 + 8px 内边距）。 */
+function printColWidthPx(charWidth: number | undefined, zoom = 1): number {
+  const base = typeof charWidth === "number" && charWidth > 0 ? Math.round(charWidth * 7.5 + 8) : 72;
+  return Math.max(28, Math.round(base * 0.86 * zoom));
+}
 
 /**
  * @GOV
@@ -302,6 +411,8 @@ export function SheetEditor({
   const [printOpen, setPrintOpen] = useState(false);
   const [printBusy, setPrintBusy] = useState(false);
   const [printMatrix, setPrintMatrix] = useState<string[][]>([]);
+  // WP-2.3：打印预览每格样式索引（与 printMatrix 同形），用于还原字体/颜色/填充/边框/合并格。
+  const [printStyles, setPrintStyles] = useState<Array<Array<number | undefined>>>([]);
 
   const sheets: XlsxSheetMeta[] = snapshot?.overview.sheets ?? [];
   const activeSheet = useMemo(
@@ -451,6 +562,30 @@ export function SheetEditor({
     },
     [],
   );
+
+  // WP-2.3：Retina / 外接屏之间拖动窗口会改变 devicePixelRatio，但既不触发 scroll 也不一定触发
+  // resize；用 `(resolution: Ndppx)` 媒体查询监听并按新像素比重建订阅，确保画布不糊。
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    let disposed = false;
+    let media: MediaQueryList | null = null;
+    const relisten = () => {
+      if (disposed) return;
+      media?.removeEventListener("change", onChange);
+      media = window.matchMedia(`(resolution: ${Math.min(window.devicePixelRatio || 1, 3)}dppx)`);
+      media.addEventListener("change", onChange);
+    };
+    function onChange() {
+      relisten();
+      requestPaint();
+    }
+    relisten();
+    return () => {
+      disposed = true;
+      media?.removeEventListener("change", onChange);
+      media = null;
+    };
+  }, [requestPaint]);
 
   // 跨表公式联动：affectedCells 按 sheetId 分发到各表模型，切换工作表立即可见最新值。
   const applyAffectedCells = useCallback((affected: readonly XlsxAffectedCell[]) => {
@@ -1551,6 +1686,9 @@ export function SheetEditor({
         const matrix: string[][] = Array.from({ length: rows }, () =>
           Array.from({ length: cols }, () => ""),
         );
+        const styleMatrix: Array<Array<number | undefined>> = Array.from({ length: rows }, () =>
+          Array.from({ length: cols }, () => undefined),
+        );
         const chunk = 400;
         for (let start = 0; start < rows; start += chunk) {
           const end = Math.min(rows - 1, start + chunk - 1);
@@ -1569,9 +1707,11 @@ export function SheetEditor({
               cell,
               cell.styleIndex === undefined ? undefined : styles[cell.styleIndex],
             ).text;
+            styleMatrix[cell.row]![cell.col] = cell.styleIndex;
           }
         }
         setPrintMatrix(matrix);
+        setPrintStyles(styleMatrix);
         setPrintOpen(true);
         setNoticeMsg(null);
       } catch (e) {
@@ -4009,53 +4149,127 @@ export function SheetEditor({
                   boxShadow: "0 2px 12px rgba(0,0,0,0.15)",
                 }}
               >
-                <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 10 }}>
-                  <tbody>
-                    {(() => {
-                      const parts = printAreaLabel?.split(":") ?? [];
-                      const start = parts[0] ? parseA1Address(parts[0]) : null;
-                      const finish = parts[1] ? parseA1Address(parts[1]) : start;
-                      const rowStart = start && finish ? Math.min(start.row, finish.row) : 0;
-                      const rowEnd =
-                        start && finish ? Math.max(start.row, finish.row) : printMatrix.length - 1;
-                      const colStart = start && finish ? Math.min(start.col, finish.col) : 0;
-                      const colEnd =
-                        start && finish
-                          ? Math.max(start.col, finish.col)
-                          : (printMatrix[0]?.length ?? 1) - 1;
-                      return printMatrix
-                        .slice(rowStart, rowEnd + 1)
-                        .map((row, rowOffset) => (
-                          <tr key={rowStart + rowOffset}>
-                            <th
-                              style={{
-                                border: "1px solid #B9B3A6",
-                                background: "#F3EFE5",
-                                color: "#6B6255",
-                                fontWeight: 400,
-                                padding: "2px 5px",
-                                textAlign: "right",
-                              }}
-                            >
-                              {rowStart + rowOffset + 1}
-                            </th>
-                            {row.slice(colStart, colEnd + 1).map((cell, colOffset) => (
+                <table
+                  style={{
+                    borderCollapse: "collapse",
+                    width: "100%",
+                    fontSize: 10,
+                    tableLayout: "fixed",
+                  }}
+                >
+                  {(() => {
+                    const parts = printAreaLabel?.split(":") ?? [];
+                    const start = parts[0] ? parseA1Address(parts[0]) : null;
+                    const finish = parts[1] ? parseA1Address(parts[1]) : start;
+                    const rowStart = start && finish ? Math.min(start.row, finish.row) : 0;
+                    const rowEnd =
+                      start && finish ? Math.max(start.row, finish.row) : printMatrix.length - 1;
+                    const colStart = start && finish ? Math.min(start.col, finish.col) : 0;
+                    const colEnd =
+                      start && finish
+                        ? Math.max(start.col, finish.col)
+                        : (printMatrix[0]?.length ?? 1) - 1;
+
+                    // 合并格：锚点携带 rowspan/colspan，其余格从渲染序列中剔除。
+                    const mergeAnchor = new Map<string, { rowSpan: number; colSpan: number }>();
+                    const mergeCovered = new Set<string>();
+                    for (const merge of activeSheet?.merges ?? []) {
+                      if (
+                        merge.startRow < rowStart ||
+                        merge.startCol < colStart ||
+                        merge.endRow > rowEnd ||
+                        merge.endCol > colEnd
+                      ) {
+                        continue;
+                      }
+                      mergeAnchor.set(`${merge.startRow}:${merge.startCol}`, {
+                        rowSpan: merge.endRow - merge.startRow + 1,
+                        colSpan: merge.endCol - merge.startCol + 1,
+                      });
+                      for (let r = merge.startRow; r <= merge.endRow; r += 1) {
+                        for (let c = merge.startCol; c <= merge.endCol; c += 1) {
+                          if (r !== merge.startRow || c !== merge.startCol) {
+                            mergeCovered.add(`${r}:${c}`);
+                          }
+                        }
+                      }
+                    }
+
+                    // `_xlnm.Print_Titles`：重复表头行进 <thead>，浏览器逐页重复。
+                    const printTitles = parsePrintTitleRows(activeSheet?.pageSetup?.printTitles);
+                    const titleRows = printTitles
+                      ? Array.from(
+                          { length: printTitles.end - printTitles.start + 1 },
+                          (_, i) => printTitles.start + i,
+                        ).filter((r) => r >= rowStart && r <= rowEnd)
+                      : [];
+
+                    const renderRow = (rowIdx: number) => (
+                      <tr key={rowIdx}>
+                        <th
+                          style={{
+                            border: "1px solid #B9B3A6",
+                            background: "#F3EFE5",
+                            color: "#6B6255",
+                            fontWeight: 400,
+                            padding: "2px 5px",
+                            textAlign: "right",
+                          }}
+                        >
+                          {rowIdx + 1}
+                        </th>
+                        {Array.from({ length: colEnd - colStart + 1 }, (_, ci) => colStart + ci).map(
+                          (colIdx) => {
+                            if (mergeCovered.has(`${rowIdx}:${colIdx}`)) return null;
+                            const merge = mergeAnchor.get(`${rowIdx}:${colIdx}`);
+                            const styleIndex = printStyles[rowIdx]?.[colIdx];
+                            const cellStyle =
+                              styleIndex !== undefined && styleIndex >= 0
+                                ? styles[styleIndex]
+                                : undefined;
+                            return (
                               <td
-                                key={colStart + colOffset}
-                                style={{
-                                  border: "1px solid #B9B3A6",
-                                  padding: "2px 5px",
-                                  whiteSpace: "pre-wrap",
-                                  verticalAlign: "top",
-                                }}
+                                key={colIdx}
+                                rowSpan={merge?.rowSpan}
+                                colSpan={merge?.colSpan}
+                                style={printCellCss(cellStyle)}
                               >
-                                {cell}
+                                {printMatrix[rowIdx]?.[colIdx] ?? ""}
                               </td>
-                            ))}
-                          </tr>
-                        ));
-                    })()}
-                  </tbody>
+                            );
+                          },
+                        )}
+                      </tr>
+                    );
+
+                    const bodyRows = Array.from(
+                      { length: Math.max(0, rowEnd - rowStart + 1) },
+                      (_, i) => rowStart + i,
+                    ).filter((r) => !titleRows.includes(r));
+
+                    return (
+                      <>
+                        <colgroup>
+                          <col style={{ width: "44px" }} />
+                          {Array.from(
+                            { length: colEnd - colStart + 1 },
+                            (_, ci) => colStart + ci,
+                          ).map((colIdx) => (
+                            <col
+                              key={colIdx}
+                              style={{
+                                width: `${printColWidthPx(
+                                  activeSheet?.colWidths?.[String(colIdx)],
+                                )}px`,
+                              }}
+                            />
+                          ))}
+                        </colgroup>
+                        {titleRows.length > 0 ? <thead>{titleRows.map(renderRow)}</thead> : null}
+                        <tbody>{bodyRows.map(renderRow)}</tbody>
+                      </>
+                    );
+                  })()}
                 </table>
               </div>
             </div>

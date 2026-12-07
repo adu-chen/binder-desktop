@@ -1,0 +1,43 @@
+{
+  "id": "ED-XLSX-WP2-3-VISUAL-FIDELITY-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类在 WP-2.2 提交后下达「按计划推进下一步」，按总体方案 v1.1 顺序推进 Phase 2 WP-2.3（渲染视觉保真升维：theme1.xml + tint、NumFmtEngine 重构、分 Pass 渲染与旋转/溢出、Retina DPR 监听、带样式打印预览与 Print_Titles）。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP2-3-VISUAL-FIDELITY-01.md",
+  "scope_reason": "Phase 2 WP-2.3：解析主题调色板与 tint 解析真实字色/填充色；重构数字格式引擎（纯时间/括号负数/会计/中文万亿/四段式）；渲染器分 Pass + 三向溢出 + textRotation + 合并格真实外框；DPR 跨屏监听；打印预览带真实样式、合并格与重复表头行。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP2-3-VISUAL-FIDELITY-01.md",
+    ".governance/scopes/ED-XLSX-WP2-3-VISUAL-FIDELITY-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/doc/xlsx_styles.rs",
+    "src-tauri/src/doc/native_xlsx/reader.rs",
+    "src-tauri/src/doc/native_xlsx/types.rs",
+    "src-tauri/src/ed/xlsx_session/tests.rs",
+    "src/sheet/model/NumFmtEngine.ts",
+    "src/sheet/renderer/GridCanvasRenderer.ts",
+    "src/sheet/sheetCore.test.ts",
+    "src/components/ed/SheetEditor.tsx",
+    "src/services/xlsxService.ts",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri/src/ed/xlsx_session"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "全量前端套件（npm test）仍存在与本单无因果的既有失败：evals/binder-eval-32/scorers/scorers.test.mjs（No test suite found）、src/components/ed/EditorControls.test.tsx 与 EditorCore.test.tsx 的 DOCX 用例、EditorExtensions.test.ts、agRuntime/edProjection/workspaceRuntime。单独运行 EditorControls.test.tsx 恒为同一 2 项 DOCX 失败（与 HEAD 基线一致），全量并行时因负载会额外出现 3 项工具条用例失败与 test_governance inventory 10s 超时（串行/单文件运行 30/30 通过），属既有并行不稳定性，归属 DOC/AG 专项组。",
+    "Rust 集成测试 src-tauri/tests/core_chain.rs::pptx_review_rounds_and_restart_follow_workspace_lifecycle 因仓库缺少 pptx-preview-samples/商务汇报.pptx 夹具失败（fs::copy NotFound），与本单无关；cargo test --lib 985/985 全绿。",
+    "ED 前端测试文件预算为 30，本单渲染保真回归并入既有 src/sheet/sheetCore.test.ts 而未新建测试文件（audit 的 TEST_FILE_BUDGET_EXCEEDED 门禁通过）；后续如需独立渲染测试文件，应先按治理流程提升 ED 测试文件预算。",
+    "主题调色板目前只用于把受主题色/tint 控制的字体色、填充色、边框色解析为具体 #RRGGBB；图表系列默认色仍走既有 palette_idx 通道，未接入 theme accent 轮转（属 WP-3.4 图表导出范畴）。"
+  ],
+  "_archived_at": "2026-12-07T19:31:31Z"
+}

@@ -86,28 +86,201 @@ fn normalize_ooxml_rgb(raw: &str) -> Option<String> {
     None
 }
 
-/// Office 默认主题调色板近似映射（用于 `<color theme="N"/>` 兜底渲染）。
-fn theme_color_fallback(theme: u32) -> Option<&'static str> {
-    match theme {
-        0 => Some("#FFFFFF"),
-        1 => Some("#1F2937"),
-        2 => Some("#E7E6E6"),
-        3 => Some("#44546A"),
-        4 => Some("#4472C4"),
-        5 => Some("#ED7D31"),
-        6 => Some("#A5A5A5"),
-        7 => Some("#FFC000"),
-        8 => Some("#5B9BD5"),
-        9 => Some("#70AD47"),
-        _ => None,
+/// Office 默认主题调色板（工作簿无 `xl/theme/theme1.xml` 时的兜底），
+/// 槽位顺序与 OOXML `theme` 属性编号严格一致：
+/// `0=lt1 1=dk1 2=lt2 3=dk2 4..9=accent1..6 10=hlink 11=folHlink`。
+pub const DEFAULT_THEME_PALETTE: [&str; 12] = [
+    "#FFFFFF", "#1F2937", "#E7E6E6", "#44546A", "#4472C4", "#ED7D31", "#A5A5A5", "#FFC000",
+    "#5B9BD5", "#70AD47", "#0563C1", "#954F72",
+];
+
+/// `xl/theme/theme1.xml` 解析出的 DrawingML 主题调色板（`a:clrScheme` 12 槽位）。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XlsxThemePalette {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// 12 个槽位的 `#RRGGBB`；缺失槽位为空串（回退 `DEFAULT_THEME_PALETTE`）。
+    #[serde(default)]
+    pub colors: Vec<String>,
+}
+
+impl XlsxThemePalette {
+    /// 取指定主题索引的具体颜色（缺失或非法返回 `None`，由调用方回退默认调色板）。
+    pub fn color(&self, theme: u32) -> Option<&str> {
+        self.colors
+            .get(theme as usize)
+            .map(String::as_str)
+            .filter(|value| value.len() == 7 && value.starts_with('#'))
     }
 }
 
-fn extract_color_from_attrs(e: &quick_xml::events::BytesStart<'_>) -> Option<String> {
+fn theme_slot_index(name: &[u8]) -> Option<usize> {
+    Some(match name {
+        b"lt1" => 0,
+        b"dk1" => 1,
+        b"lt2" => 2,
+        b"dk2" => 3,
+        b"accent1" => 4,
+        b"accent2" => 5,
+        b"accent3" => 6,
+        b"accent4" => 7,
+        b"accent5" => 8,
+        b"accent6" => 9,
+        b"hlink" => 10,
+        b"folHlink" => 11,
+        _ => return None,
+    })
+}
+
+fn attr_value(e: &quick_xml::events::BytesStart<'_>, key: &[u8]) -> Option<String> {
+    e.attributes()
+        .flatten()
+        .find(|attr| local_name(attr.key.as_ref()) == key)
+        .and_then(|attr| attr.unescape_value().ok().map(|v| v.into_owned()))
+}
+
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-QUERY-DOC-DOC-CONVERT-303
+ * type:     QUERY
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-004
+ * boundary: in=XlsxThemePartXml | out=DrawingMlThemePalette12Slots | effect=none | does_not=rewriteThemeOrDefaultMissingSlotsSilently
+ */
+/// 解析 `xl/theme/theme1.xml` 的 `a:clrScheme` 为 12 槽位调色板（`a:srgbClr@val` 优先，`a:sysClr@lastClr` 兜底）。
+pub fn parse_theme_palette(theme_xml: &[u8]) -> Option<XlsxThemePalette> {
+    fn apply_element(
+        e: &quick_xml::events::BytesStart<'_>,
+        in_scheme: &mut bool,
+        current: &mut Option<usize>,
+        slots: &mut [Option<String>],
+        scheme_name: &mut Option<String>,
+    ) {
+        let qn = e.name();
+        let local = local_name(qn.as_ref());
+        if local == b"clrScheme" {
+            *in_scheme = true;
+            *scheme_name = attr_value(e, b"name");
+            *current = None;
+            return;
+        }
+        if !*in_scheme {
+            return;
+        }
+        if let Some(idx) = theme_slot_index(local) {
+            *current = Some(idx);
+            return;
+        }
+        if local == b"srgbClr" || local == b"sysClr" {
+            let Some(idx) = *current else { return };
+            let raw = if local == b"srgbClr" {
+                attr_value(e, b"val")
+            } else {
+                attr_value(e, b"lastClr")
+            };
+            if let Some(hex) = raw.as_deref().and_then(normalize_ooxml_rgb) {
+                slots[idx] = Some(hex);
+            }
+        }
+    }
+
+    let mut reader = Reader::from_reader(theme_xml);
+    reader.trim_text(false);
+    let mut slots: Vec<Option<String>> = vec![None; 12];
+    let mut in_scheme = false;
+    let mut current: Option<usize> = None;
+    let mut scheme_name: Option<String> = None;
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                apply_element(&e, &mut in_scheme, &mut current, &mut slots, &mut scheme_name)
+            }
+            Ok(Event::Empty(e)) => {
+                apply_element(&e, &mut in_scheme, &mut current, &mut slots, &mut scheme_name)
+            }
+            Ok(Event::End(e)) => {
+                if !in_scheme {
+                    continue;
+                }
+                let qn = e.name();
+                let local = local_name(qn.as_ref());
+                if local == b"clrScheme" {
+                    in_scheme = false;
+                    current = None;
+                } else if theme_slot_index(local).is_some() {
+                    current = None;
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(_) => return None,
+            _ => {}
+        }
+    }
+
+    if slots.iter().all(Option::is_none) {
+        return None;
+    }
+    Some(XlsxThemePalette {
+        name: scheme_name,
+        colors: slots.into_iter().map(|c| c.unwrap_or_default()).collect(),
+    })
+}
+
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-QUERY-DOC-DOC-CONVERT-304
+ * type:     QUERY
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-004
+ * boundary: in=ThemeColorIndexAndTintFactor | out=ConcreteRgbHexString | effect=none | does_not=mutatePaletteOrClampInvalidIndex
+ */
+/// 把 `<color theme="N" tint="±x"/>` 解析为具体 `#RRGGBB`（ECMA-376 `tint` 为 double：
+/// `>0` 向白插值 `c + (255-c)*t`，`<0` 向黑插值 `c*(1+t)`）。
+pub fn resolve_theme_color(
+    palette: Option<&XlsxThemePalette>,
+    theme: u32,
+    tint: Option<f64>,
+) -> Option<String> {
+    let base = palette
+        .and_then(|p| p.color(theme))
+        .map(str::to_string)
+        .or_else(|| DEFAULT_THEME_PALETTE.get(theme as usize).map(|s| s.to_string()))?;
+    let hex = base.trim_start_matches('#');
+    if hex.len() != 6 {
+        return None;
+    }
+    let mut rgb = [0f64; 3];
+    for (i, channel) in rgb.iter_mut().enumerate() {
+        *channel = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()? as f64;
+    }
+    if let Some(tint) = tint {
+        let t = tint.clamp(-1.0, 1.0);
+        for channel in rgb.iter_mut() {
+            let next = if t >= 0.0 {
+                *channel + (255.0 - *channel) * t
+            } else {
+                *channel * (1.0 + t)
+            };
+            *channel = next.clamp(0.0, 255.0).round();
+        }
+    }
+    Some(format!(
+        "#{:02X}{:02X}{:02X}",
+        rgb[0] as u8, rgb[1] as u8, rgb[2] as u8
+    ))
+}
+
+fn extract_color_from_attrs(
+    e: &quick_xml::events::BytesStart<'_>,
+    palette: Option<&XlsxThemePalette>,
+) -> Option<String> {
     let mut rgb = None;
     let mut theme = None;
+    let mut tint = None;
     for attr in e.attributes().flatten() {
-        match attr.key.as_ref() {
+        match local_name(attr.key.as_ref()) {
             b"rgb" => {
                 if let Ok(v) = attr.unescape_value() {
                     rgb = normalize_ooxml_rgb(&v);
@@ -118,10 +291,15 @@ fn extract_color_from_attrs(e: &quick_xml::events::BytesStart<'_>) -> Option<Str
                     theme = v.parse::<u32>().ok();
                 }
             }
+            b"tint" => {
+                if let Ok(v) = attr.unescape_value() {
+                    tint = v.trim().parse::<f64>().ok();
+                }
+            }
             _ => {}
         }
     }
-    rgb.or_else(|| theme.and_then(theme_color_fallback).map(str::to_string))
+    rgb.or_else(|| theme.and_then(|idx| resolve_theme_color(palette, idx, tint)))
 }
 
 #[derive(Default, Clone)]
@@ -144,8 +322,17 @@ struct BorderDef {
     color: Option<String>,
 }
 
-/// 解析 `xl/styles.xml` 返回按 `styleIndex`（0-based `cellXfs` 索引）排列的展示样式表。
+/// 解析 `xl/styles.xml` 返回按 `styleIndex`（0-based `cellXfs` 索引）排列的展示样式表
+/// （无主题调色板时按 Office 默认调色板解析 `<color theme="N"/>`）。
 pub fn parse_styles_xml(xml: &[u8]) -> Vec<XlsxStyleDef> {
+    parse_styles_xml_with_theme(xml, None)
+}
+
+/// 带上工作簿主题调色板解析样式表：`<color theme="N" tint="±x"/>` 解析为具体 `#RRGGBB`。
+pub fn parse_styles_xml_with_theme(
+    xml: &[u8],
+    theme_palette: Option<&XlsxThemePalette>,
+) -> Vec<XlsxStyleDef> {
     let mut reader = Reader::from_reader(xml);
     reader.trim_text(false);
 
@@ -308,7 +495,7 @@ pub fn parse_styles_xml(xml: &[u8]) -> Vec<XlsxStyleDef> {
                     b"color" if cur_border.is_some() => {
                         if let Some(b) = cur_border.as_mut() {
                             if b.color.is_none() {
-                                b.color = extract_color_from_attrs(&e);
+                                b.color = extract_color_from_attrs(&e, theme_palette);
                             }
                         }
                     }
@@ -387,11 +574,11 @@ pub fn parse_styles_xml(xml: &[u8]) -> Vec<XlsxStyleDef> {
                     }
                     b"color" if cur_font.is_some() => {
                         if let Some(f) = cur_font.as_mut() {
-                            f.color = extract_color_from_attrs(&e);
+                            f.color = extract_color_from_attrs(&e, theme_palette);
                         }
                     }
                     b"fgColor" if section == Section::Fills => {
-                        cur_fill_color = extract_color_from_attrs(&e);
+                        cur_fill_color = extract_color_from_attrs(&e, theme_palette);
                     }
                     b"patternFill" if section == Section::Fills => {
                         for attr in e.attributes().flatten() {
@@ -426,7 +613,7 @@ pub fn parse_styles_xml(xml: &[u8]) -> Vec<XlsxStyleDef> {
                     b"color" if cur_border.is_some() => {
                         if let Some(b) = cur_border.as_mut() {
                             if b.color.is_none() {
-                                b.color = extract_color_from_attrs(&e);
+                                b.color = extract_color_from_attrs(&e, theme_palette);
                             }
                         }
                     }
@@ -815,7 +1002,7 @@ pub fn parse_sheet_extras(xml: &[u8]) -> XlsxSheetExtras {
                         }
                     }
                     b"tabColor" => {
-                        extras.tab_color = extract_color_from_attrs(&e);
+                        extras.tab_color = extract_color_from_attrs(&e, None);
                     }
                     b"autoFilter" => {
                         for attr in e.attributes().flatten() {
@@ -923,7 +1110,7 @@ pub fn parse_sheet_extras(xml: &[u8]) -> XlsxSheetExtras {
                         }
                     }
                     b"tabColor" => {
-                        extras.tab_color = extract_color_from_attrs(&e);
+                        extras.tab_color = extract_color_from_attrs(&e, None);
                     }
                     b"autoFilter" => {
                         for attr in e.attributes().flatten() {
@@ -937,7 +1124,7 @@ pub fn parse_sheet_extras(xml: &[u8]) -> XlsxSheetExtras {
                         }
                     }
                     b"color" if cf_rule_kind.is_some() => {
-                        if let Some(hex) = extract_color_from_attrs(&e) {
+                        if let Some(hex) = extract_color_from_attrs(&e, None) {
                             cf_colors.push(hex);
                         }
                     }
@@ -1676,6 +1863,130 @@ mod tests {
 
     // covers: BR-DOC-DATA-004
     #[test]
+    fn theme_palette_parses_srgb_and_sysclr_slots_in_ooxml_order() {
+        let theme_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office">
+  <a:themeElements>
+    <a:clrScheme name="Office">
+      <a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1>
+      <a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>
+      <a:dk2><a:srgbClr val="44546A"/></a:dk2>
+      <a:lt2><a:srgbClr val="E7E6E6"/></a:lt2>
+      <a:accent1><a:srgbClr val="4472C4"/></a:accent1>
+      <a:accent2><a:srgbClr val="ED7D31"/></a:accent2>
+      <a:accent3><a:srgbClr val="A5A5A5"/></a:accent3>
+      <a:accent4><a:srgbClr val="FFC000"/></a:accent4>
+      <a:accent5><a:srgbClr val="5B9BD5"/></a:accent5>
+      <a:accent6><a:srgbClr val="70AD47"/></a:accent6>
+      <a:hlink><a:srgbClr val="0563C1"/></a:hlink>
+      <a:folHlink><a:srgbClr val="954F72"/></a:folHlink>
+    </a:clrScheme>
+  </a:themeElements>
+</a:theme>"#;
+        let palette = parse_theme_palette(theme_xml).expect("theme1.xml 必须解析出调色板");
+        assert_eq!(palette.name.as_deref(), Some("Office"));
+        // OOXML theme 索引顺序：0=lt1 1=dk1 2=lt2 3=dk2 4..9=accent1..6
+        assert_eq!(palette.color(0), Some("#FFFFFF"));
+        assert_eq!(palette.color(1), Some("#000000"));
+        assert_eq!(palette.color(2), Some("#E7E6E6"));
+        assert_eq!(palette.color(3), Some("#44546A"));
+        assert_eq!(palette.color(4), Some("#4472C4"));
+        assert_eq!(palette.color(9), Some("#70AD47"));
+        assert_eq!(palette.color(10), Some("#0563C1"));
+        assert_eq!(palette.color(11), Some("#954F72"));
+        assert!(parse_theme_palette(b"<a:theme xmlns:a=\"x\"/>").is_none());
+    }
+
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn theme_color_tint_resolves_toward_white_and_black() {
+        let palette = XlsxThemePalette {
+            name: None,
+            colors: vec![
+                "#FFFFFF".into(),
+                "#000000".into(),
+                "#E7E6E6".into(),
+                "#44546A".into(),
+                "#4472C4".into(),
+                "#ED7D31".into(),
+                "#A5A5A5".into(),
+                "#FFC000".into(),
+                "#5B9BD5".into(),
+                "#70AD47".into(),
+                "#0563C1".into(),
+                "#954F72".into(),
+            ],
+        };
+        // 正 tint 向白插值：0x44 + (255-0x44)*0.5 ≈ 0xA1
+        assert_eq!(
+            resolve_theme_color(Some(&palette), 4, Some(0.5)).as_deref(),
+            Some("#A2B9E2")
+        );
+        // 负 tint 向黑插值：0x44 * (1-0.5) = 0x22
+        assert_eq!(
+            resolve_theme_color(Some(&palette), 4, Some(-0.5)).as_deref(),
+            Some("#223962")
+        );
+        // 无 tint 原样返回；无调色板时回退 Office 默认调色板。
+        assert_eq!(resolve_theme_color(Some(&palette), 5, None).as_deref(), Some("#ED7D31"));
+        assert_eq!(resolve_theme_color(None, 4, None).as_deref(), Some("#4472C4"));
+        assert_eq!(resolve_theme_color(None, 99, None), None);
+    }
+
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn styles_resolve_theme_tint_colors_instead_of_hardcoded_fallback() {
+        let styles_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="2">
+    <font><sz val="11"/><name val="Calibri"/><color theme="4" tint="0.5"/></font>
+    <font><sz val="11"/><name val="Calibri"/><color theme="9"/></font>
+  </fonts>
+  <fills count="3">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor theme="5" tint="-0.5"/><bgColor indexed="64"/></patternFill></fill>
+  </fills>
+  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="3">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0"/>
+  </cellXfs>
+</styleSheet>"#;
+        let palette = XlsxThemePalette {
+            name: None,
+            colors: vec![
+                "#FFFFFF".into(),
+                "#000000".into(),
+                "#E7E6E6".into(),
+                "#44546A".into(),
+                "#4472C4".into(),
+                "#ED7D31".into(),
+                "#A5A5A5".into(),
+                "#FFC000".into(),
+                "#5B9BD5".into(),
+                "#70AD47".into(),
+                "#0563C1".into(),
+                "#954F72".into(),
+            ],
+        };
+        let styles = parse_styles_xml_with_theme(styles_xml, Some(&palette));
+        assert_eq!(styles.len(), 3);
+        // theme=4(accent1 #4472C4) tint=+0.5 向白 → #A2B9E2
+        assert_eq!(styles[0].text_color.as_deref(), Some("#A2B9E2"));
+        // theme=9(accent6 #70AD47) 无 tint → 原色
+        assert_eq!(styles[1].text_color.as_deref(), Some("#70AD47"));
+        // theme=5(accent2 #ED7D31) tint=-0.5 向黑 → #773F19
+        assert_eq!(styles[2].bg_color.as_deref(), Some("#773F19"));
+        // 无调色板时回退默认调色板（不再是旧的硬编码近似映射）。
+        let fallback = parse_styles_xml(styles_xml);
+        assert_eq!(fallback[1].text_color.as_deref(), Some("#70AD47"));
+    }
+
+    // covers: BR-DOC-DATA-004
+    #[test]
     fn append_styles_roundtrips_bold_underline_strike_colors_borders_and_numfmt() {
         let mut custom = XlsxStyleDef::default();
         custom.font_family = Some("PingFang SC".into());
@@ -1881,6 +2192,7 @@ pub fn parse_sheet_page_setup(xml: &[u8]) -> Option<crate::doc::native_xlsx::Xls
         margin: Some(margin_label),
         fit_to_page: fit_mode,
         print_area: None,
+        print_titles: None,
         margins,
         paper_size_code: paper_code,
         scale,

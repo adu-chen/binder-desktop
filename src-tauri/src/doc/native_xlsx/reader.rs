@@ -302,8 +302,17 @@ pub fn inspect_workbook_bytes(bytes: &[u8]) -> Result<XlsxWorkbookOverview, IpcE
     let structure = parse_workbook_structure(&mut archive)?;
     let mut sheets = Vec::with_capacity(structure.sheets.len());
 
+    // WP-2.3：先解析主题调色板（`a:clrScheme` 12 槽位），再把它喂给样式解析，
+    // 让 `<color theme="N" tint="±x"/>` 落到真实 `#RRGGBB`，而不是硬编码近似色。
+    let theme_palette = match read_zip_part_optional(&mut archive, "xl/theme/theme1.xml")? {
+        Some(theme_xml) => crate::doc::xlsx_styles::parse_theme_palette(&theme_xml),
+        None => None,
+    };
     let styles = match read_zip_part_optional(&mut archive, "xl/styles.xml")? {
-        Some(styles_xml) => crate::doc::xlsx_styles::parse_styles_xml(&styles_xml),
+        Some(styles_xml) => crate::doc::xlsx_styles::parse_styles_xml_with_theme(
+            &styles_xml,
+            theme_palette.as_ref(),
+        ),
         None => Vec::new(),
     };
 
@@ -312,9 +321,12 @@ pub fn inspect_workbook_bytes(bytes: &[u8]) -> Result<XlsxWorkbookOverview, IpcE
         .iter()
         .map(|(sheet_id, _, _)| sheet_id.clone())
         .collect();
-    let print_areas = match read_zip_part_optional(&mut archive, "xl/workbook.xml")? {
-        Some(workbook_xml) => parse_workbook_print_areas(&workbook_xml, &sheet_ids),
-        None => HashMap::new(),
+    let (print_areas, print_titles) = match read_zip_part_optional(&mut archive, "xl/workbook.xml")? {
+        Some(workbook_xml) => (
+            parse_workbook_print_areas(&workbook_xml, &sheet_ids),
+            parse_workbook_print_titles(&workbook_xml, &sheet_ids),
+        ),
+        None => (HashMap::new(), HashMap::new()),
     };
     for (sheet_id, name, part_path) in structure.sheets {
         let xml = read_zip_part(&mut archive, &part_path)?;
@@ -330,6 +342,11 @@ pub fn inspect_workbook_bytes(bytes: &[u8]) -> Result<XlsxWorkbookOverview, IpcE
             page_setup
                 .get_or_insert_with(crate::doc::native_xlsx::XlsxPageSetup::default)
                 .print_area = Some(area.clone());
+        }
+        if let Some(titles) = print_titles.get(&sheet_id) {
+            page_setup
+                .get_or_insert_with(crate::doc::native_xlsx::XlsxPageSetup::default)
+                .print_titles = Some(titles.clone());
         }
         sheets.push(XlsxSheetMeta {
             sheet_id,
@@ -463,6 +480,22 @@ pub(super) fn parse_workbook_print_areas(
     workbook_xml: &[u8],
     sheet_ids: &[String],
 ) -> HashMap<String, String> {
+    parse_workbook_defined_names(workbook_xml, sheet_ids, "_xlnm.Print_Area")
+}
+
+/// 解析 `_xlnm.Print_Titles`（打印重复标题行/列），归一化为去掉 `$` 的 `1:2` / `A:B`。
+pub(super) fn parse_workbook_print_titles(
+    workbook_xml: &[u8],
+    sheet_ids: &[String],
+) -> HashMap<String, String> {
+    parse_workbook_defined_names(workbook_xml, sheet_ids, "_xlnm.Print_Titles")
+}
+
+fn parse_workbook_defined_names(
+    workbook_xml: &[u8],
+    sheet_ids: &[String],
+    defined_name: &str,
+) -> HashMap<String, String> {
     let mut out = HashMap::new();
     let mut reader = Reader::from_reader(workbook_xml);
     reader.trim_text(false);
@@ -501,7 +534,7 @@ pub(super) fn parse_workbook_print_areas(
             }
             Ok(Event::End(e)) => {
                 if local_name(e.name().as_ref()) == b"definedName" {
-                    if current_name.as_deref() == Some("_xlnm.Print_Area") {
+                    if current_name.as_deref() == Some(defined_name) {
                         if let Some(index) = current_local_sheet {
                             if let Some(sheet_id) = sheet_ids.get(index) {
                                 let raw = text.trim().trim_start_matches('=');

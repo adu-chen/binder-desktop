@@ -1275,4 +1275,20 @@ use zip::{ZipArchive, ZipWriter};
         assert_eq!(macro_err.code, "DOC_XLSX_MACRO_UNSUPPORTED");
     }
 
-
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn print_titles_defined_names_parse_rows_and_columns() {
+        let workbook_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheets><sheet name="Budget" sheetId="1" r:id="rId1"/></sheets>
+  <definedNames>
+    <definedName name="_xlnm.Print_Titles" localSheetId="0">'Budget'!$1:$2</definedName>
+    <definedName name="_xlnm.Print_Area" localSheetId="0">'Budget'!$A$1:$F$40</definedName>
+  </definedNames>
+</workbook>"#;
+        let sheet_ids = vec!["1".to_string()];
+        let titles = parse_workbook_print_titles(workbook_xml, &sheet_ids);
+        assert_eq!(titles.get("1").map(String::as_str), Some("1:2"));
+        let areas = parse_workbook_print_areas(workbook_xml, &sheet_ids);
+        assert_eq!(areas.get("1").map(String::as_str), Some("A1:F40"));
+    }

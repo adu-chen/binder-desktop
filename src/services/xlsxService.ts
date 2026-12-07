@@ -101,6 +101,8 @@ export interface XlsxPageSetup {
   margin?: "normal" | "narrow" | "wide";
   fitToPage?: "auto" | "fit_width" | "fit_height" | "fit_one";
   printArea?: string;
+  /** WP-2.3：`_xlnm.Print_Titles` 归一化区间（如 `1:2`），打印预览据此逐页重复表头行。 */
+  printTitles?: string;
 }
 
 export interface XlsxSheetMeta {

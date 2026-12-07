@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { LayoutIndex } from "./model/LayoutIndex";
 import { SheetDataModel } from "./model/TileCache";
 import { formatCellForCanvas } from "./model/NumFmtEngine";
+import { renderSpreadsheetCanvas, type GridRenderState } from "./renderer/GridCanvasRenderer";
+
 import {
   buildAutoSumPatches,
   buildFillHandlePatches,
@@ -25,6 +27,7 @@ import {
 } from "./interaction/SheetDataOps";
 import { extractChartSeries } from "../components/ed/sheet/overlays/FloatingChartLayer";
 import { evaluateConditionalFormats, rangeContainsCell } from "./model/ConditionalFormatting";
+import type { XlsxCell, XlsxMergeRange, XlsxStyleDef } from "../services/xlsxService";
 
 // covers: BR-ED-DATA-011
 // covers: BR-DOC-DATA-004
@@ -108,6 +111,102 @@ describe("BXlsx M0-M2 Canvas 表格内核（LayoutIndex / TileCache / NumFmt / F
       { numFmtId: 14 },
     );
     expect(date.text).toBe("2025-01-01");
+  });
+
+  it("NumFmtEngine 纯时间与累计时长（[h]）按 Excel 语义显示", () => {
+    const time = formatCellForCanvas(
+      { row: 0, col: 0, address: "A1", value: { kind: "number", value: 0.5 } },
+      { numFmt: "h:mm:ss" },
+    );
+    expect(time.text).toBe("12:00:00");
+
+    const shortTime = formatCellForCanvas(
+      { row: 0, col: 1, address: "B1", value: { kind: "number", value: 0.53125 } },
+      { numFmt: "h:mm" },
+    );
+    expect(shortTime.text).toBe("12:45");
+
+    // 1.5 天 = 36 小时：累计时长段不得折返成 12 点。
+    const duration = formatCellForCanvas(
+      { row: 0, col: 2, address: "C1", value: { kind: "number", value: 1.5 } },
+      { numFmt: "[h]:mm:ss" },
+    );
+    expect(duration.text).toBe("36:00:00");
+
+    const builtin = formatCellForCanvas(
+      { row: 0, col: 3, address: "D1", value: { kind: "number", value: 0.25 } },
+      { numFmtId: 46 },
+    );
+    expect(builtin.text).toBe("6:00:00");
+  });
+
+  it("NumFmtEngine 括号负数、会计对齐与颜色段", () => {
+    const paren = formatCellForCanvas(
+      { row: 0, col: 0, address: "A1", value: { kind: "number", value: -1234 } },
+      { numFmt: "#,##0.00;(#,##0.00)" },
+    );
+    expect(paren.text).toBe("(1,234.00)");
+
+    const accounting = formatCellForCanvas(
+      { row: 0, col: 1, address: "B1", value: { kind: "number", value: 1234 } },
+      { numFmt: '_-* #,##0.00_-;-* #,##0.00_-;_-* "-"??_-;_-@_-' },
+    );
+    // `_x` 落空格、`*x` 落填充空格；数值本体必须仍是标准千分位。
+    expect(accounting.text).toContain("1,234.00");
+    expect(accounting.text.startsWith(" ")).toBe(true);
+
+    const zeroAccounting = formatCellForCanvas(
+      { row: 0, col: 2, address: "C1", value: { kind: "number", value: 0 } },
+      { numFmt: '_-* #,##0.00_-;-* #,##0.00_-;_-* "-"??_-;_-@_-' },
+    );
+    expect(zeroAccounting.text).toContain("-");
+
+    const blue = formatCellForCanvas(
+      { row: 0, col: 3, address: "D1", value: { kind: "number", value: 7 } },
+      { numFmt: "[Blue]0" },
+    );
+    expect(blue.overrideColor).toBe("#0000FF");
+  });
+
+  it("NumFmtEngine 中文万亿（条件段 + 缩放逗号 + ! 小数点移位）", () => {
+    const fmt = '[>=100000000]0!!.00,,"亿";[>=10000]0!.00,"万";0.00';
+    const yi = formatCellForCanvas(
+      { row: 0, col: 0, address: "A1", value: { kind: "number", value: 123456789 } },
+      { numFmt: fmt },
+    );
+    expect(yi.text).toBe("1.23亿");
+
+    const wan = formatCellForCanvas(
+      { row: 0, col: 1, address: "B1", value: { kind: "number", value: 12345 } },
+      { numFmt: fmt },
+    );
+    expect(wan.text).toBe("1.23万");
+
+    const plain = formatCellForCanvas(
+      { row: 0, col: 2, address: "C1", value: { kind: "number", value: 123 } },
+      { numFmt: fmt },
+    );
+    expect(plain.text).toBe("123.00");
+  });
+
+  it("NumFmtEngine 四段式文本段、科学计数与空格占位", () => {
+    const textSection = formatCellForCanvas(
+      { row: 0, col: 0, address: "A1", value: { kind: "text", value: "abc" } },
+      { numFmt: '0;[Red]-0;0;"前缀"@"后缀"' },
+    );
+    expect(textSection.text).toBe("前缀abc后缀");
+
+    const scientific = formatCellForCanvas(
+      { row: 0, col: 1, address: "B1", value: { kind: "number", value: 12345 } },
+      { numFmt: "0.00E+00" },
+    );
+    expect(scientific.text).toBe("1.23E+04");
+
+    const negativeScientific = formatCellForCanvas(
+      { row: 0, col: 2, address: "C1", value: { kind: "number", value: -0.5 } },
+      { numFmt: "0.00E+00" },
+    );
+    expect(negativeScientific.text).toBe("-5.00E-01");
   });
 
   it("填充柄支持等差数值延续、公式相对引用偏移（尊重 $ 锁）与自动求和及 TSV 编解码", () => {
@@ -332,5 +431,182 @@ describe("BXlsx M0-M2 Canvas 表格内核（LayoutIndex / TileCache / NumFmt / F
     expect(visuals.get("2:0")?.barRatio).toBe(1);
     expect(visuals.get("2:0")?.bgColor).toBe("#dcfce7");
     expect(visuals.get("0:0")?.textColor).toBe("#991B1B");
+  });
+});
+
+interface Recorded {
+  strokes: Array<{ style: string; width: number }>;
+  texts: string[];
+  rects: Array<{ x: number; y: number; w: number; h: number }>;
+  rotations: number[];
+  translates: Array<{ x: number; y: number }>;
+}
+
+function createFakeContext(): { ctx: CanvasRenderingContext2D; rec: Recorded } {
+  const rec: Recorded = { strokes: [], texts: [], rects: [], rotations: [], translates: [] };
+  const ctx = {
+    strokeStyle: "",
+    fillStyle: "",
+    lineWidth: 1,
+    font: "",
+    textAlign: "left",
+    textBaseline: "alphabetic",
+    lineDashOffset: 0,
+    save() {},
+    restore() {},
+    beginPath() {},
+    closePath() {},
+    clip() {},
+    rect(x: number, y: number, w: number, h: number) {
+      rec.rects.push({ x, y, w, h });
+    },
+    moveTo() {},
+    lineTo() {},
+    stroke() {
+      rec.strokes.push({ style: String(ctx.strokeStyle), width: Number(ctx.lineWidth) });
+    },
+    fill() {},
+    fillRect() {},
+    strokeRect() {},
+    fillText(text: string) {
+      rec.texts.push(text);
+    },
+    measureText(text: string) {
+      return { width: text.length * 7 } as TextMetrics;
+    },
+    setLineDash() {},
+    translate(x: number, y: number) {
+      rec.translates.push({ x, y });
+    },
+    rotate(rad: number) {
+      rec.rotations.push(rad);
+    },
+    scale() {},
+  };
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, rec };
+}
+
+function buildState(opts: {
+  styles?: XlsxStyleDef[];
+  cells?: XlsxCell[];
+  merges?: XlsxMergeRange[];
+}): GridRenderState {
+  const layout = new LayoutIndex({
+    rowCount: 12,
+    colCount: 12,
+    colWidths: {},
+    rowHeights: {},
+    hiddenRows: [],
+    hiddenCols: [],
+    freezeRows: 0,
+    freezeCols: 0,
+    zoom: 1,
+  });
+  const data = new SheetDataModel("1", opts.merges ?? []);
+  data.mergeRangeResult(opts.cells ?? []);
+  return {
+    layout,
+    data,
+    styles: opts.styles ?? [],
+    date1904: false,
+    scrollLeft: 0,
+    scrollTop: 0,
+    viewportWidth: 640,
+    viewportHeight: 420,
+    activeRow: 0,
+    activeCol: 0,
+    selections: [{ startRow: 0, startCol: 0, endRow: 0, endCol: 0 }],
+    showGridlines: true,
+    showHeaders: true,
+    showFormulas: false,
+    fillPreviewRange: null,
+    clipboardRange: null,
+    resizeGuideX: null,
+    resizeGuideY: null,
+    proposalBadges: new Map(),
+    antsOffset: 0,
+  };
+}
+
+function textCell(row: number, col: number, text: string, styleIndex?: number): XlsxCell {
+  return {
+    row,
+    col,
+    address: `${String.fromCharCode(65 + col)}${row + 1}`,
+    value: { kind: "text", value: text },
+    styleIndex,
+  };
+}
+
+function render(state: GridRenderState) {
+  const { ctx, rec } = createFakeContext();
+  const canvas = {
+    width: 0,
+    height: 0,
+    style: {} as CSSStyleDeclaration,
+    getContext: () => ctx,
+  } as unknown as HTMLCanvasElement;
+  renderSpreadsheetCanvas(canvas, state);
+  return rec;
+}
+
+describe("GridCanvasRenderer 保真渲染（WP-2.3）", () => {
+  it("合并单元格四边取真实边缘格样式，而非仅锚格边框", () => {
+    const merges: XlsxMergeRange[] = [
+      { startRow: 0, startCol: 0, endRow: 1, endCol: 1, refA1: "A1:B2" },
+    ];
+    const styles: XlsxStyleDef[] = [
+      {},
+      { borderTopStyle: "thick", borderColor: "#FF0000" },
+      { borderBottomStyle: "medium", borderColor: "#00AA00" },
+    ];
+    // 锚格 A1 无边框；上边缘 B1 有粗红上框；下边缘 B2 有中绿下框。
+    const cells: XlsxCell[] = [
+      textCell(0, 0, "合并", 0),
+      textCell(0, 1, "", 1),
+      textCell(1, 1, "", 2),
+    ];
+    const rec = render(buildState({ styles, cells, merges }));
+    expect(rec.strokes.some((s) => s.style === "#FF0000" && s.width >= 2.4)).toBe(true);
+    expect(rec.strokes.some((s) => s.style === "#00AA00" && s.width >= 1.7)).toBe(true);
+  });
+
+  it("textRotation 以单元格中心旋转绘制（45° 逆时针为负弧度）", () => {
+    const styles: XlsxStyleDef[] = [{ textRotation: 45 }];
+    const cells: XlsxCell[] = [textCell(0, 0, "旋转", 0)];
+    const rec = render(buildState({ styles, cells }));
+    expect(rec.rotations.some((rad) => Math.abs(rad + Math.PI / 4) < 1e-6)).toBe(true);
+    expect(rec.texts).toContain("旋转");
+  });
+
+  it("textRotation=255 按竖排逐字符绘制", () => {
+    const styles: XlsxStyleDef[] = [{ textRotation: 255 }];
+    const cells: XlsxCell[] = [textCell(0, 0, "竖排", 0)];
+    const rec = render(buildState({ styles, cells }));
+    expect(rec.texts).toContain("竖");
+    expect(rec.texts).toContain("排");
+    expect(rec.rotations).toHaveLength(0);
+  });
+
+  it("居中对齐文字向两侧空邻格溢出（三向溢出），并在有内容邻格处截断", () => {
+    const styles: XlsxStyleDef[] = [{ hAlign: "center" }];
+    const cells: XlsxCell[] = [textCell(0, 2, "AAAAAAAAAAAAAAAA", 0)];
+    const rec = render(buildState({ styles, cells }));
+    // 文本裁剪矩形高度≈行高，据此与象限/视口裁剪矩形区分。
+    const textClip = rec.rects.filter((r) => r.w > 100 && r.h >= 18 && r.h <= 23);
+    expect(textClip.length).toBeGreaterThan(0);
+
+    // 两侧邻格都有内容时不得溢出：文本裁剪矩形回到单元格宽度以内。
+    const blocked = render(
+      buildState({
+        styles,
+        cells: [
+          textCell(0, 1, "x", 0),
+          textCell(0, 2, "AAAAAAAAAAAAAAAA", 0),
+          textCell(0, 3, "x", 0),
+        ],
+      }),
+    );
+    expect(blocked.rects.filter((r) => r.w > 100 && r.h >= 18 && r.h <= 23)).toHaveLength(0);
   });
 });
