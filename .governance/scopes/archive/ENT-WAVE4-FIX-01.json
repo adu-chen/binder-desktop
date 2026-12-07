@@ -1,0 +1,27 @@
+{
+  "id": "ENT-WAVE4-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类确认按模块拆分 Wave 4 治理并补齐 gateway.rs 新增公开函数 @GOV。",
+  "issue_trace": ".governance/issues/ENT-WAVE4-FIX-01.md",
+  "scope_reason": "Wave 4 ENT 模块修复：L3 公开模型目录快照原子持久化（去临时文件竞态）、冷启动预热 ensure_model_catalog_for 与 list_models 命令透传；补齐 persist/hydrate @GOV。",
+  "allowed_files": [
+    ".governance/issues/ENT-WAVE4-FIX-01.md",
+    ".governance/scopes/ENT-WAVE4-FIX-01.json",
+    "src-tauri/src/ent/gateway.rs",
+    "src-tauri/src/ent/commands.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [],
+  "_archived_at": "2026-12-07T06:19:16.019Z"
+}

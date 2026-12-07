@@ -2474,28 +2474,195 @@ pub struct PresetModel {
 /// `limits` 与 `capabilities`，离线或未拉取时平滑回退内置保守表。
 static MODEL_CATALOG_CACHE: std::sync::OnceLock<std::sync::RwLock<Vec<PresetModel>>> =
     std::sync::OnceLock::new();
+static MODEL_CATALOG_SNAPSHOT_DIR: std::sync::OnceLock<
+    std::sync::Mutex<Option<std::path::PathBuf>>,
+> = std::sync::OnceLock::new();
+static MODEL_CATALOG_LIVE_SYNCED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+const MODEL_CATALOG_SNAPSHOT_FILENAME: &str = "ent-model-catalog-cache.json";
+const MODEL_CATALOG_WARMUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+#[cfg(test)]
+thread_local! {
+    static TEST_MODEL_CATALOG_CACHE: std::cell::RefCell<
+        Option<std::sync::Arc<std::sync::RwLock<Vec<PresetModel>>>>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn with_isolated_model_catalog_cache_sync<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<std::sync::Arc<std::sync::RwLock<Vec<PresetModel>>>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TEST_MODEL_CATALOG_CACHE.with(|slot| *slot.borrow_mut() = self.0.take());
+        }
+    }
+    let isolated = std::sync::Arc::new(std::sync::RwLock::new(Vec::new()));
+    let previous = TEST_MODEL_CATALOG_CACHE.with(|slot| slot.replace(Some(isolated)));
+    let _restore = Restore(previous);
+    f()
+}
+
+#[cfg(test)]
+pub(crate) async fn with_isolated_model_catalog_cache<F: std::future::Future>(
+    future: F,
+) -> F::Output {
+    struct Restore(Option<std::sync::Arc<std::sync::RwLock<Vec<PresetModel>>>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TEST_MODEL_CATALOG_CACHE.with(|slot| *slot.borrow_mut() = self.0.take());
+        }
+    }
+    let isolated = std::sync::Arc::new(std::sync::RwLock::new(Vec::new()));
+    futures_util::pin_mut!(future);
+    futures_util::future::poll_fn(|cx| {
+        let previous = TEST_MODEL_CATALOG_CACHE
+            .with(|slot| slot.replace(Some(std::sync::Arc::clone(&isolated))));
+        let _restore = Restore(previous);
+        future.as_mut().poll(cx)
+    })
+    .await
+}
 
 fn model_catalog_cache() -> &'static std::sync::RwLock<Vec<PresetModel>> {
     MODEL_CATALOG_CACHE.get_or_init(|| std::sync::RwLock::new(Vec::new()))
 }
 
-pub fn cached_model_catalog() -> Vec<PresetModel> {
+fn with_model_catalog_read<R>(f: impl FnOnce(&[PresetModel]) -> R) -> Option<R> {
+    #[cfg(test)]
+    if let Some(isolated) = TEST_MODEL_CATALOG_CACHE.with(|slot| slot.borrow().clone()) {
+        return isolated.read().ok().map(|guard| f(&guard));
+    }
+    model_catalog_cache().read().ok().map(|guard| f(&guard))
+}
+
+fn with_model_catalog_write<R>(f: impl FnOnce(&mut Vec<PresetModel>) -> R) -> Option<R> {
+    #[cfg(test)]
+    if let Some(isolated) = TEST_MODEL_CATALOG_CACHE.with(|slot| slot.borrow().clone()) {
+        return isolated.write().ok().map(|mut guard| f(&mut guard));
+    }
     model_catalog_cache()
-        .read()
-        .map(|guard| guard.clone())
-        .unwrap_or_default()
+        .write()
+        .ok()
+        .map(|mut guard| f(&mut guard))
+}
+
+pub fn set_model_catalog_snapshot_dir(dir: std::path::PathBuf) {
+    let lock = MODEL_CATALOG_SNAPSHOT_DIR.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(mut guard) = lock.lock() {
+        *guard = Some(dir);
+    }
+}
+
+fn configured_model_catalog_snapshot_dir() -> Option<std::path::PathBuf> {
+    MODEL_CATALOG_SNAPSHOT_DIR
+        .get()
+        .and_then(|lock| lock.lock().ok().and_then(|guard| guard.clone()))
+}
+
+pub(crate) fn model_catalog_snapshot_path(dir: &std::path::Path) -> std::path::PathBuf {
+    dir.join(MODEL_CATALOG_SNAPSHOT_FILENAME)
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-008
+ * type:     EFFECT
+ * chain:    AG-MODEL-CATALOG
+ * rules:    BR-AG-DATA-019
+ * term_ref: TERM-AG-031
+ * boundary: in=SnapshotPathAndPublicPresetModels | out=AtomicPersistedModelCatalogSnapshotFile | effect=fs_write | does_not=storeSecretsOrSubscriptionVerdicts | consumer=BR-AG-DATA-019
+ */
+/// 持久化 L3 公开模型目录快照（仅含 `/models` 公开元数据，不含任何密钥或门禁裁决；X-FORBID-001/002）。
+pub fn persist_model_catalog_snapshot(path: &std::path::Path, models: &[PresetModel]) {
+    if models.is_empty() {
+        return;
+    }
+    let Ok(bytes) = serde_json::to_vec(models) else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    static SNAPSHOT_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SNAPSHOT_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp_path = path.with_extension(format!("json.tmp.{}.{}", std::process::id(), seq));
+    if std::fs::write(&tmp_path, bytes).is_ok() {
+        if std::fs::rename(&tmp_path, path).is_err() {
+            let _ = std::fs::remove_file(&tmp_path);
+        }
+    }
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-003
+ * type:     QUERY
+ * chain:    AG-MODEL-CATALOG
+ * rules:    BR-AG-DATA-019
+ * term_ref: TERM-AG-031
+ * boundary: in=SnapshotPath | out=HydratedMissingModelDescriptorCount | effect=fs_read_only | does_not=overwriteLiveGatewayCatalog | consumer=BR-AG-DATA-019
+ */
+/// 从本地持久化快照回灌 L3 模型目录缓存（仅补充缓存中缺失的 `(provider, model)`，不覆盖本进程已同步的实时目录）。
+pub fn hydrate_model_catalog_from_snapshot(path: &std::path::Path) -> usize {
+    let Ok(raw) = std::fs::read(path) else {
+        return 0;
+    };
+    let Ok(models) = serde_json::from_slice::<Vec<PresetModel>>(&raw) else {
+        return 0;
+    };
+    merge_model_catalog_if_absent(models)
+}
+
+fn merge_model_catalog_if_absent(models: Vec<PresetModel>) -> usize {
+    with_model_catalog_write(|guard| {
+        let mut added = 0usize;
+        for entry in models {
+            let p = entry.provider.trim();
+            let m = entry.model.trim();
+            if p.is_empty() || m.is_empty() {
+                continue;
+            }
+            let exists = guard.iter().any(|existing| {
+                existing.provider.eq_ignore_ascii_case(p) && existing.model.eq_ignore_ascii_case(m)
+            });
+            if !exists {
+                guard.push(entry);
+                added += 1;
+            }
+        }
+        added
+    })
+    .unwrap_or(0)
+}
+
+/// 将前端已同步的 L3 `modelDescriptor` 兜底注入后端缓存（仅在 `(provider, model)` 尚未命中时写入，
+/// 绝不覆盖已从网关实时同步的目录条目）。
+pub fn seed_model_descriptor_if_absent(descriptor: PresetModel) -> bool {
+    merge_model_catalog_if_absent(vec![descriptor]) > 0
+}
+
+pub(crate) fn should_warm_model_catalog_on_turn_start() -> bool {
+    shared_session_cache_enabled()
+}
+
+pub fn cached_model_catalog() -> Vec<PresetModel> {
+    with_model_catalog_read(|entries| entries.to_vec()).unwrap_or_default()
 }
 
 pub fn cached_model_descriptor(provider: &str, model: &str) -> Option<PresetModel> {
     let p = provider.trim().to_ascii_lowercase();
     let m = model.trim().to_ascii_lowercase();
-    let guard = model_catalog_cache().read().ok()?;
-    guard
-        .iter()
-        .find(|entry| {
-            entry.provider.eq_ignore_ascii_case(&p) && entry.model.eq_ignore_ascii_case(&m)
-        })
-        .cloned()
+    with_model_catalog_read(|entries| {
+        entries
+            .iter()
+            .find(|entry| {
+                entry.provider.eq_ignore_ascii_case(&p) && entry.model.eq_ignore_ascii_case(&m)
+            })
+            .cloned()
+    })
+    .flatten()
 }
 
 /// 运行时模态能力实测/自学习缓存（BR-AG-DATA-019 / TERM-AG-031）。
@@ -2650,20 +2817,36 @@ pub async fn probe_model_capabilities(
 /// 拉取预设模型清单（GET /models，TERM-AG-010）：只读清单，不鉴权（dev）；订阅档位映射归正式
 /// 云 GW/LIC。供 AG-MODEL-CATALOG 注册表合并（BR-AG-DATA-006）。失败回统一错误，由调用方决定是否缓存。
 pub async fn fetch_models() -> Result<Vec<PresetModel>, IpcError> {
+    let snapshot_dir = if shared_session_cache_enabled() {
+        configured_model_catalog_snapshot_dir()
+    } else {
+        None
+    };
+    fetch_models_with_timeout(
+        gateway_deadline(GATE_REQUEST_DEADLINE),
+        snapshot_dir.as_deref(),
+    )
+    .await
+}
+
+async fn fetch_models_with_timeout(
+    timeout: std::time::Duration,
+    snapshot_dir: Option<&std::path::Path>,
+) -> Result<Vec<PresetModel>, IpcError> {
     let url = format!("{}/models", resolve_gateway_base_url()?);
     let resp = pooled_gateway_client()?
         .get(&url)
-        .timeout(gateway_deadline(GATE_REQUEST_DEADLINE))
+        .timeout(timeout)
         .send()
         .await
         .map_err(|e| {
-        IpcError::new(
-            "AG_GW_UNREACHABLE",
-            &format!("dev 网关不可达（{url}）：{e}。请先启动 cloud/dev-gateway。"),
-            true,
-            false,
-        )
-    })?;
+            IpcError::new(
+                "AG_GW_UNREACHABLE",
+                &format!("dev 网关不可达（{url}）：{e}。请先启动 cloud/dev-gateway。"),
+                true,
+                false,
+            )
+        })?;
     if !resp.status().is_success() {
         return Err(IpcError::new(
             "AG_GW_HTTP",
@@ -2689,10 +2872,77 @@ pub async fn fetch_models() -> Result<Vec<PresetModel>, IpcError> {
         .iter()
         .filter_map(|m| serde_json::from_value::<PresetModel>(m.clone()).ok())
         .collect();
-    if let Ok(mut guard) = model_catalog_cache().write() {
+    let _ = with_model_catalog_write(|guard| {
         *guard = models.clone();
+    });
+    if shared_session_cache_enabled() {
+        MODEL_CATALOG_LIVE_SYNCED.store(true, std::sync::atomic::Ordering::Release);
+    }
+    if let Some(dir) = snapshot_dir {
+        persist_model_catalog_snapshot(&model_catalog_snapshot_path(dir), &models);
     }
     Ok(models)
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-007
+ * type:     EFFECT
+ * chain:    AG-MODEL-CATALOG
+ * rules:    BR-AG-DATA-019
+ * term_ref: TERM-AG-031, TERM-AG-010
+ * boundary: in=ProviderModelAndOptionalSnapshotDir | out=ModelCatalogWarmBool | effect=fs,network | does_not=storeSecretOrCacheGateVerdictOrHardcodeDisableVision
+ */
+/// Wave 4 F2（BR-AG-DATA-019）：回合初始化冷启动 L3 模型目录预热。
+/// 顺序：内存缓存命中 → 本地持久化 L3 快照（`<app_data_dir>/ent-model-catalog-cache.json`，并异步刷新一次最新目录）
+/// → 网关 `GET /models`（短超时 2s 落盘）；彻底消除首轮 `cached_model_descriptor` 为空导致的 `Unknown → true` 视觉能力抖动。
+pub async fn ensure_model_catalog_for(
+    provider: &str,
+    model: &str,
+    snapshot_dir: Option<&std::path::Path>,
+) -> bool {
+    if cached_model_descriptor(provider, model).is_some() {
+        return true;
+    }
+    let resolved_dir = snapshot_dir
+        .map(|p| p.to_path_buf())
+        .or_else(|| {
+            if shared_session_cache_enabled() {
+                configured_model_catalog_snapshot_dir()
+            } else {
+                None
+            }
+        });
+    if let Some(dir) = resolved_dir.as_deref() {
+        let hydrated = hydrate_model_catalog_from_snapshot(&model_catalog_snapshot_path(dir));
+        if hydrated > 0 && cached_model_descriptor(provider, model).is_some() {
+            #[cfg(not(test))]
+            if shared_session_cache_enabled()
+                && !MODEL_CATALOG_LIVE_SYNCED.swap(true, std::sync::atomic::Ordering::AcqRel)
+            {
+                let bg_dir = dir.to_path_buf();
+                tokio::spawn(async move {
+                    if fetch_models_with_timeout(
+                        std::time::Duration::from_secs(3),
+                        Some(bg_dir.as_path()),
+                    )
+                    .await
+                    .is_err()
+                    {
+                        MODEL_CATALOG_LIVE_SYNCED
+                            .store(false, std::sync::atomic::Ordering::Release);
+                    }
+                });
+            }
+            return true;
+        }
+    }
+    let _ = fetch_models_with_timeout(
+        gateway_deadline(MODEL_CATALOG_WARMUP_TIMEOUT),
+        resolved_dir.as_deref(),
+    )
+    .await;
+    cached_model_descriptor(provider, model).is_some()
 }
 
 /**
@@ -4634,5 +4884,88 @@ mod prod_auth_tests {
         assert_eq!(body["purpose"], "compaction");
         assert_eq!(body["disable_thinking"], true);
         assert_eq!(body["max_tokens"], 4_096);
+    }
+
+    // covers: BR-AG-DATA-019
+    #[test]
+    fn ensure_model_catalog_for_persists_snapshot_and_hydrates_isolated_cold_cache() {
+        use std::io::{Read, Write};
+
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "ent-model-catalog-snapshot-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = conn.read(&mut buf);
+            let body = serde_json::json!({
+                "models": [
+                    {
+                        "provider": "deepseek",
+                        "model": "deepseek-v4-pro",
+                        "label": "DeepSeek Pro",
+                        "source": "preset",
+                        "limits": { "contextWindow": 147000, "maxOutputTokens": 65536 },
+                        "capabilities": { "vision": false, "visionSupport": "unsupported" }
+                    },
+                    {
+                        "provider": "deepseek",
+                        "model": "deepseek-flash",
+                        "label": "DeepSeek Flash",
+                        "source": "preset",
+                        "limits": { "contextWindow": 147000 },
+                        "capabilities": { "vision": false, "visionSupport": "unsupported" }
+                    }
+                ]
+            })
+            .to_string();
+            write!(
+                conn,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+
+        tauri::async_runtime::block_on(with_isolated_model_catalog_cache(with_test_gateway(
+            url,
+            async {
+                assert!(cached_model_catalog().is_empty());
+                assert!(
+                    ensure_model_catalog_for("deepseek", "deepseek-v4-pro", Some(tmp_dir.as_path()))
+                        .await
+                );
+                let desc = cached_model_descriptor("deepseek", "deepseek-v4-pro")
+                    .expect("descriptor must be cached after warmup");
+                assert_eq!(
+                    desc.capabilities.as_ref().and_then(|c| c["visionSupport"].as_str()),
+                    Some("unsupported")
+                );
+            },
+        )));
+        server.join().unwrap();
+
+        let snap_file = model_catalog_snapshot_path(&tmp_dir);
+        assert!(snap_file.exists(), "L3 模型目录快照文件必须落盘");
+
+        // 模拟重启后冷内存缓存：直接从磁盘快照回灌，不依赖外部网关
+        with_isolated_model_catalog_cache_sync(|| {
+            assert!(cached_model_catalog().is_empty());
+            let hydrated = hydrate_model_catalog_from_snapshot(&snap_file);
+            assert_eq!(hydrated, 2);
+            let desc = cached_model_descriptor("deepseek", "deepseek-v4-pro")
+                .expect("descriptor must hydrate from snapshot");
+            assert_eq!(
+                desc.capabilities.as_ref().and_then(|c| c["vision"].as_bool()),
+                Some(false)
+            );
+        });
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

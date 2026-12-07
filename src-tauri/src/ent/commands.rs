@@ -14,7 +14,13 @@ pub(crate) async fn byok_upload(provider: String, key: String) -> Result<(), Ipc
 
 /// MODEL-CONFIG-01 · 预设模型清单（TERM-AG-010 / AG-MODEL-CATALOG）：桌面端仅消费标识符，不承载配置权威源。
 #[tauri::command]
-pub(crate) async fn list_models() -> Result<Vec<ent::gateway::PresetModel>, IpcError> {
+pub(crate) async fn list_models(
+    app: tauri::AppHandle,
+) -> Result<Vec<ent::gateway::PresetModel>, IpcError> {
+    use tauri::Manager;
+    if let Ok(data_dir) = app.path().app_data_dir() {
+        ent::gateway::set_model_catalog_snapshot_dir(data_dir);
+    }
     ent::gateway::fetch_models().await
 }
 
