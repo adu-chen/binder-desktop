@@ -3471,6 +3471,12 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
       expect(reopenedText2).toBe("第 {PAGE} 页 / 共 {NUMPAGES} 页");
       expect(reopenedFooterFromRich?.doc.content?.[0]?.attrs?.textAlign).toBe("center");
       expect(reopenedFooterFromRich?.borderRule).toBe("top");
+
+      //    4c) 空覆盖（paragraphs: []）严禁落穿复活旧页眉页脚
+      const { recordDocxV2HeaderFooterOverride } = await import("../docxEngine/v2SessionStore");
+      recordDocxV2HeaderFooterOverride(relPath, "word/footer1.xml", "footer", []);
+      const inspectedAfterEmptyOverride = getEditorUdeState(relPath)!;
+      expect(inspectedAfterEmptyOverride.sideState.headersFooters["footer:0:default"]).toBeUndefined();
     } finally {
       clearDocxV2Session(relPath);
       edStore.closeSession(relPath);
@@ -3494,8 +3500,11 @@ describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）"
     expect(omml).toContain('<m:scr m:val="monospace"/>');
     expect(omml).toContain('<m:scr m:val="fraktur"/>');
     expect(omml).toContain('<m:t xml:space="preserve">\u00A0</m:t>');
-    // 确认 \! 负窄空格无异常且不抛错
+    // 确认 \! 负窄空格无异常且不抛错；嵌套 \mathcal{\mathbf{L}} 严格遵循 ECMA-376 <m:scr> 在 <m:sty> 之前
     expect(latexToOmml(String.raw`\sigma\!\left(x\right)`)).toContain("<m:d>");
+    expect(latexToOmml(String.raw`\mathcal{\mathbf{L}}`)).toContain(
+      '<m:rPr><m:scr m:val="script"/><m:sty m:val="b"/></m:rPr>',
+    );
 
     const baseState = createUniversalState({
       type: "doc",

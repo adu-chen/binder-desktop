@@ -427,8 +427,8 @@ function buildHydratedSideState(relPath: string, docLike?: unknown): Partial<Ude
             ? buildMiniPmFromRichParagraphs(override.richParagraphs!, prefix)
             : buildMiniPmFromPageText(override.paragraphs.join("\n"), prefix),
         };
-        return;
       }
+      return;
     }
 
     const layoutPart = kind === "header" ? layoutSec0?.headers?.[slot] : layoutSec0?.footers?.[slot];

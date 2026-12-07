@@ -771,7 +771,10 @@ function applyStyleToOmmlRuns(omml: string, opts: { scr?: MathScript; sty?: Math
     if (!existingRPr) return `<m:r>${rPr}`
     let merged = existingRPr
     if (opts.scr && !/<m:scr\b/.test(merged)) {
-      merged = merged.replace(/<\/m:rPr>/, `<m:scr m:val="${opts.scr}"/></m:rPr>`)
+      const scrTag = `<m:scr m:val="${opts.scr}"/>`
+      merged = /<m:sty\b/.test(merged)
+        ? merged.replace(/<m:sty\b/, `${scrTag}<m:sty`)
+        : merged.replace(/<\/m:rPr>/, `${scrTag}</m:rPr>`)
     }
     if (opts.sty && !/<m:sty\b/.test(merged)) {
       merged = merged.replace(/<\/m:rPr>/, `<m:sty m:val="${opts.sty}"/></m:rPr>`)
