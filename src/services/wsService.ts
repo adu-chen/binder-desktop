@@ -13,6 +13,7 @@ interface FsEntryDto {
   is_dir: boolean;
   is_bdocx?: boolean;
   is_editable_xlsx?: boolean;
+  is_editable_pptx?: boolean;
 }
 
 function callCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
@@ -179,6 +180,7 @@ export async function fetchDocs(): Promise<DocRefView[]> {
     isDir: e.is_dir,
     isBDocx: Boolean(e.is_bdocx),
     isEditableXlsx: Boolean(e.is_editable_xlsx),
+    isEditablePptx: Boolean(e.is_editable_pptx),
   }));
 }
 

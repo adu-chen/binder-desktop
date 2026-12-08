@@ -22,6 +22,7 @@ export interface TreeNode {
   docType?: string;
   isBDocx?: boolean;
   isEditableXlsx?: boolean;
+  isEditablePptx?: boolean;
   children?: TreeNode[];
 }
 
@@ -190,7 +191,7 @@ export function FileTreeNode({
   // 与草稿后缀只覆盖「默认只读」的办公格式，其余按表项默认表面分流。
   const spec = getFormatSpec(node.name || node.path);
   const openMode = resolveOpenMode(node.path, {
-    registeredEditable: Boolean(node.isBDocx || node.isEditableXlsx),
+    registeredEditable: Boolean(node.isBDocx || node.isEditableXlsx || node.isEditablePptx),
   });
   // unsupported（.doc/.ppt）仍进只读预览呈现明确提示，不得落回文本编辑读盘。
   const previewable = openMode === "preview" ? Boolean(spec?.preview) : openMode === "unsupported";

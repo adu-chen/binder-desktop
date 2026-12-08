@@ -23,6 +23,9 @@ pub struct FsEntry {
     /// 是否 Binder 已登记的可编辑标准 XLSX 工作簿（新建或显式创建的副本）；未登记原件保持 false，只走 PRV 预览。
     #[serde(default)]
     pub is_editable_xlsx: bool,
+    /// 是否 Binder 已登记的可编辑标准 PPTX 演示文稿（新建或显式草稿副本）；未登记原件保持 false，只走 PRV 预览。
+    #[serde(default)]
+    pub is_editable_pptx: bool,
 }
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -365,6 +368,191 @@ pub fn cleanup_xlsx_under(root: &Path, target_rel: &str) -> Result<(), IpcError>
     write_xlsx_manifest(root, &manifest)
 }
 
+/// 标准 PPTX 可编辑产物身份记录（.binder/pptx_manifest.json，PPT-1.2）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PptxArtifactRecord {
+    pub artifact_id: String,
+    pub rel_path: String,
+    /// "new" | "draft_copy"
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_rel_path: Option<String>,
+    pub baseline_sha256: String,
+}
+
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+struct PptxManifest {
+    records: Vec<PptxArtifactRecord>,
+}
+
+fn pptx_manifest_path(root: &Path) -> PathBuf {
+    root.join(".binder").join("pptx_manifest.json")
+}
+
+fn load_pptx_manifest(root: &Path) -> PptxManifest {
+    let path = pptx_manifest_path(root);
+    let Ok(bytes) = std::fs::read(path) else {
+        return PptxManifest::default();
+    };
+    serde_json::from_slice(&bytes).unwrap_or_default()
+}
+
+fn write_pptx_manifest(root: &Path, manifest: &PptxManifest) -> Result<(), IpcError> {
+    let dir = root.join(".binder");
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        IpcError::new(
+            "WS_PPTX_MANIFEST_WRITE_FAILED",
+            &format!("创建 PPTX 身份目录失败: {e}"),
+            true,
+            false,
+        )
+    })?;
+    let bytes = serde_json::to_vec_pretty(manifest).map_err(|e| {
+        IpcError::new(
+            "WS_PPTX_MANIFEST_WRITE_FAILED",
+            &format!("序列化 PPTX 身份清单失败: {e}"),
+            true,
+            false,
+        )
+    })?;
+    crate::workspace::save::save_atomic(&pptx_manifest_path(root), &bytes).map(|_| ())
+}
+
+fn is_pptx_doc_type(doc_type: &str) -> bool {
+    doc_type == "pptx"
+}
+
+/// 登记工作区内新建或显式派生的标准 PPTX 可编辑产物身份（PPT-1.2）。
+/// 新建 `deck.pptx` 保留自然文件名即可直接编辑；未登记外部原件一律只读预览。
+pub fn register_editable_pptx(
+    root: &Path,
+    rel_path: &str,
+    kind: &str,
+    source_rel_path: Option<&str>,
+    baseline_sha256: &str,
+) -> Result<PptxArtifactRecord, IpcError> {
+    let rel = normalize_rel_path(rel_path);
+    let doc_type = doc_type_of(Path::new(&rel));
+    if !is_pptx_doc_type(&doc_type) {
+        return Err(IpcError::new(
+            "WS_PPTX_INVALID_EXT",
+            "仅支持将 .pptx 文件登记为可编辑演示文稿产物",
+            false,
+            false,
+        ));
+    }
+    let mut manifest = load_pptx_manifest(root);
+    if let Some(existing) = manifest.records.iter_mut().find(|r| r.rel_path == rel) {
+        existing.baseline_sha256 = baseline_sha256.to_string();
+        let cloned = existing.clone();
+        write_pptx_manifest(root, &manifest)?;
+        return Ok(cloned);
+    }
+    let record = PptxArtifactRecord {
+        artifact_id: format!("pptx-{}", uuid::Uuid::new_v4()),
+        rel_path: rel,
+        kind: kind.to_string(),
+        source_rel_path: source_rel_path.map(normalize_rel_path),
+        baseline_sha256: baseline_sha256.to_string(),
+    };
+    manifest.records.push(record.clone());
+    manifest.records.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+    write_pptx_manifest(root, &manifest)?;
+    Ok(record)
+}
+
+/// 查询已登记的标准 PPTX 可编辑产物身份；未登记返回 `None`。
+pub fn get_editable_pptx(root: &Path, rel_path: &str) -> Option<PptxArtifactRecord> {
+    let rel = normalize_rel_path(rel_path);
+    if !is_pptx_doc_type(&doc_type_of(Path::new(&rel))) {
+        return None;
+    }
+    load_pptx_manifest(root)
+        .records
+        .into_iter()
+        .find(|r| r.rel_path == rel)
+}
+
+/// 判断工作区内某相对路径是否为可编辑标准 PPTX（命中 `.binder/pptx_manifest.json` 或兼容存量 `*.draft.pptx`）。
+pub fn is_editable_pptx(root: &Path, rel_path: &str) -> bool {
+    let rel = normalize_rel_path(rel_path);
+    if !is_pptx_doc_type(&doc_type_of(Path::new(&rel))) {
+        return false;
+    }
+    rel.to_ascii_lowercase().ends_with(".draft.pptx") || get_editable_pptx(root, &rel).is_some()
+}
+
+/// 成功保存后更新已登记 PPTX 产物的基线 SHA-256。
+pub fn update_pptx_baseline(
+    root: &Path,
+    rel_path: &str,
+    new_sha256: &str,
+) -> Result<(), IpcError> {
+    let rel = normalize_rel_path(rel_path);
+    let mut manifest = load_pptx_manifest(root);
+    if let Some(rec) = manifest.records.iter_mut().find(|r| r.rel_path == rel) {
+        rec.baseline_sha256 = new_sha256.to_string();
+        write_pptx_manifest(root, &manifest)?;
+    }
+    Ok(())
+}
+
+/// 文件或父目录重命名时同步迁移 pptx_manifest（支持单文件及父目录前缀批量迁移，原件重命名绝不提升身份）。
+pub fn update_pptx_for_rename(root: &Path, old_rel: &str, new_rel: &str) -> Result<(), IpcError> {
+    let old = normalize_rel_path(old_rel).trim_end_matches('/').to_string();
+    let new = normalize_rel_path(new_rel).trim_end_matches('/').to_string();
+    let old_prefix = format!("{old}/");
+    let mut manifest = load_pptx_manifest(root);
+    let mut changed = false;
+    let mut next_records = Vec::with_capacity(manifest.records.len());
+
+    for mut rec in manifest.records {
+        if rec.rel_path == old {
+            changed = true;
+            if is_pptx_doc_type(&doc_type_of(Path::new(&new))) {
+                rec.rel_path = new.clone();
+                next_records.push(rec);
+            }
+        } else if let Some(rest) = rec.rel_path.strip_prefix(&old_prefix) {
+            changed = true;
+            let migrated = format!("{new}/{rest}");
+            if is_pptx_doc_type(&doc_type_of(Path::new(&migrated))) {
+                rec.rel_path = migrated;
+                next_records.push(rec);
+            }
+        } else {
+            next_records.push(rec);
+        }
+    }
+    if !changed {
+        return Ok(());
+    }
+    let mut deduped: Vec<PptxArtifactRecord> = Vec::with_capacity(next_records.len());
+    for rec in next_records {
+        deduped.retain(|existing| existing.rel_path != rec.rel_path);
+        deduped.push(rec);
+    }
+    deduped.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+    manifest.records = deduped;
+    write_pptx_manifest(root, &manifest)
+}
+
+/// 删除文件或目录后清洗 pptx_manifest 中对应路径或其前缀下的陈旧登记。
+pub fn cleanup_pptx_under(root: &Path, target_rel: &str) -> Result<(), IpcError> {
+    let target = normalize_rel_path(target_rel);
+    let prefix = format!("{target}/");
+    let mut manifest = load_pptx_manifest(root);
+    let before = manifest.records.len();
+    manifest
+        .records
+        .retain(|r| r.rel_path != target && !r.rel_path.starts_with(&prefix));
+    if manifest.records.len() == before {
+        return Ok(());
+    }
+    write_pptx_manifest(root, &manifest)
+}
+
 /**
  * @GOV
  * codes:    BR-WS-DATA-001-QUERY-WS-WS-FS-002
@@ -385,7 +573,12 @@ pub fn list_docs(root: &Path) -> Result<Vec<FsEntry>, IpcError> {
         .into_iter()
         .map(|r| r.rel_path)
         .collect();
-    walk(root, root, &bdocx_paths, &xlsx_paths, &mut out)?;
+    let pptx_paths: HashSet<String> = load_pptx_manifest(root)
+        .records
+        .into_iter()
+        .map(|r| r.rel_path)
+        .collect();
+    walk(root, root, &bdocx_paths, &xlsx_paths, &pptx_paths, &mut out)?;
     out.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
     Ok(out)
 }
@@ -552,6 +745,7 @@ fn walk(
     dir: &Path,
     bdocx_paths: &HashSet<String>,
     xlsx_paths: &HashSet<String>,
+    pptx_paths: &HashSet<String>,
     out: &mut Vec<FsEntry>,
 ) -> Result<(), IpcError> {
     let entries = std::fs::read_dir(dir).map_err(|e| {
@@ -586,19 +780,24 @@ fn walk(
                 is_dir: true,
                 is_bdocx: false,
                 is_editable_xlsx: false,
+                is_editable_pptx: false,
             });
-            walk(root, &path, bdocx_paths, xlsx_paths, out)?;
+            walk(root, &path, bdocx_paths, xlsx_paths, pptx_paths, out)?;
         } else if file_type.is_file() {
             let doc_type = doc_type_of(&path);
             let is_bdocx = is_bdocx_rel(&rel, &doc_type, bdocx_paths);
             let is_editable_xlsx =
                 is_xlsx_doc_type(&doc_type) && xlsx_paths.contains(&normalize_rel_path(&rel));
+            let is_editable_pptx = is_pptx_doc_type(&doc_type)
+                && (rel.to_ascii_lowercase().ends_with(".draft.pptx")
+                    || pptx_paths.contains(&normalize_rel_path(&rel)));
             out.push(FsEntry {
                 rel_path: rel,
                 doc_type,
                 is_dir: false,
                 is_bdocx,
                 is_editable_xlsx,
+                is_editable_pptx,
             });
         }
     }
@@ -1303,6 +1502,45 @@ mod tests {
 
         cleanup_xlsx_under(&tmp, "reports").unwrap();
         assert!(!is_editable_xlsx(&tmp, "reports/q3/quote-v2.xlsx"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn pptx_manifest_identity_distinguishes_originals_and_tracks_rename_and_delete() {
+        let tmp = std::env::temp_dir().join(format!("binder_pptx_id_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(tmp.join("decks")).unwrap();
+        std::fs::write(tmp.join("orig.pptx"), b"orig").unwrap();
+        std::fs::write(tmp.join("legacy.draft.pptx"), b"legacy").unwrap();
+        std::fs::write(tmp.join("decks/q4.pptx"), b"new-deck").unwrap();
+
+        assert!(!is_editable_pptx(&tmp, "orig.pptx"));
+        assert!(is_editable_pptx(&tmp, "legacy.draft.pptx"));
+        assert!(!is_editable_pptx(&tmp, "decks/q4.pptx"));
+
+        let rec = register_editable_pptx(&tmp, "decks/q4.pptx", "new", None, "sha-p1").unwrap();
+        assert!(rec.artifact_id.starts_with("pptx-"));
+        assert!(is_editable_pptx(&tmp, "decks/q4.pptx"));
+
+        let listed = list_docs(&tmp).unwrap();
+        let by = |p: &str| listed.iter().find(|e| e.rel_path == p).unwrap().clone();
+        assert!(!by("orig.pptx").is_editable_pptx);
+        assert!(by("legacy.draft.pptx").is_editable_pptx);
+        assert!(by("decks/q4.pptx").is_editable_pptx);
+
+        // 原件重命名不提升身份；已登记新建文稿单文件及父目录重命名延续可编辑身份
+        update_pptx_for_rename(&tmp, "orig.pptx", "orig-copy.pptx").unwrap();
+        assert!(!is_editable_pptx(&tmp, "orig-copy.pptx"));
+        update_pptx_for_rename(&tmp, "decks/q4.pptx", "decks/q4-final.pptx").unwrap();
+        assert!(!is_editable_pptx(&tmp, "decks/q4.pptx"));
+        assert!(is_editable_pptx(&tmp, "decks/q4-final.pptx"));
+
+        update_pptx_for_rename(&tmp, "decks", "presentations/2026").unwrap();
+        assert!(!is_editable_pptx(&tmp, "decks/q4-final.pptx"));
+        assert!(is_editable_pptx(&tmp, "presentations/2026/q4-final.pptx"));
+
+        cleanup_pptx_under(&tmp, "presentations").unwrap();
+        assert!(!is_editable_pptx(&tmp, "presentations/2026/q4-final.pptx"));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

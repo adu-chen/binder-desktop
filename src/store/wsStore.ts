@@ -15,6 +15,8 @@ export interface DocRefView {
   isBDocx?: boolean;
   /** 后端 `.binder/xlsx_manifest.json` 登记的可编辑标准 XLSX 身份；false 原生 xlsx 只读预览。 */
   isEditableXlsx?: boolean;
+  /** 后端 `.binder/pptx_manifest.json`（或兼容 `*.draft.pptx`）登记的可编辑标准 PPTX 身份；false 原生 pptx 只读预览。 */
+  isEditablePptx?: boolean;
 }
 
 export type DocsStatus = "idle" | "loading" | "ready" | "error";

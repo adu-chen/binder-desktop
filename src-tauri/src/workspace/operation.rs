@@ -477,6 +477,7 @@ pub fn record_manual_delete(
     }
     super::listing::cleanup_bdocx_under(root, rel_path)?;
     super::listing::cleanup_xlsx_under(root, rel_path)?;
+    super::listing::cleanup_pptx_under(root, rel_path)?;
     let now = now_millis();
     let entry = WorkspaceOperationEntry {
         entry_id: generated_id("wop-entry"),
@@ -541,6 +542,7 @@ pub fn record_manual_rename(
     )?;
     super::listing::update_bdocx_for_rename(root, from, to)?;
     super::listing::update_xlsx_for_rename(root, from, to)?;
+    super::listing::update_pptx_for_rename(root, from, to)?;
     let after_manifest = capture_baseline(root, to).ok();
     let operation_id = generated_id("wop-manual");
     let now = now_millis();
@@ -3293,6 +3295,7 @@ fn execute_item(
             )?;
             super::listing::update_bdocx_for_rename(root, source, target)?;
             super::listing::update_xlsx_for_rename(root, source, target)?;
+            super::listing::update_pptx_for_rename(root, source, target)?;
             Ok(None)
         }
         WorkspaceOperationKind::DeleteResource | WorkspaceOperationKind::DiscardCreatedResource => {
@@ -3307,6 +3310,7 @@ fn execute_item(
             }
             super::listing::cleanup_bdocx_under(root, source)?;
             super::listing::cleanup_xlsx_under(root, source)?;
+            super::listing::cleanup_pptx_under(root, source)?;
             Ok(Some(snapshot_ref))
         }
         WorkspaceOperationKind::RestoreResource => {
@@ -3332,7 +3336,8 @@ fn compensate_item_with_db(
             let target = item.target_rel_path.as_deref().expect("validated target");
             super::fileops::delete_doc(&super::resolve_in_workspace(root, target)?)?;
             super::listing::cleanup_bdocx_under(root, target)?;
-            super::listing::cleanup_xlsx_under(root, target)
+            super::listing::cleanup_xlsx_under(root, target)?;
+            super::listing::cleanup_pptx_under(root, target)
         }
         WorkspaceOperationKind::CreateFolder => {
             let target = item.target_rel_path.as_deref().expect("validated target");
@@ -3348,7 +3353,8 @@ fn compensate_item_with_db(
                 &super::resolve_in_workspace(root, source)?,
             )?;
             super::listing::update_bdocx_for_rename(root, target, source)?;
-            super::listing::update_xlsx_for_rename(root, target, source)
+            super::listing::update_xlsx_for_rename(root, target, source)?;
+            super::listing::update_pptx_for_rename(root, target, source)
         }
         WorkspaceOperationKind::DeleteResource | WorkspaceOperationKind::DiscardCreatedResource => {
             let snapshot_ref = snapshot_ref.ok_or_else(|| {

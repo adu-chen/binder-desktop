@@ -574,9 +574,15 @@ function isPptxFile(relPath: string): boolean {
   return ext === "pptx";
 }
 
-/** 是否 BPptx（严格 *.draft.pptx 编辑草稿，TERM-DOC-006）：直接进 PPTX 编辑器宿主；原生 .pptx 保持只读预览。 */
+/** 查询 wsStore 中后端 `.binder/pptx_manifest.json` 已登记的可编辑 PPTX 身份。 */
+function isKnownEditablePptx(relPath: string): boolean {
+  const normalized = relPath.replace(/\\/g, "/");
+  return Boolean(wsStore.getSnapshot().docs.find((doc) => doc.relPath === normalized)?.isEditablePptx);
+}
+
+/** 是否 BPptx（`*.draft.pptx` 编辑草稿或 `.binder/pptx_manifest.json` 已登记的新建演示文稿，PPT-1.2）：直接进 PPTX 编辑器宿主；未登记原生 .pptx 保持只读预览。 */
 export function isPptxEditable(relPath: string): boolean {
-  return isPptxFile(relPath) && relPath.toLowerCase().endsWith(".draft.pptx");
+  return isPptxFile(relPath) && (relPath.toLowerCase().endsWith(".draft.pptx") || isKnownEditablePptx(relPath));
 }
 
 /** 是否原生 pptx（.pptx 且非 *.draft.pptx）：点击走只读预览，经"创建编辑草稿"派生 BPptx。 */

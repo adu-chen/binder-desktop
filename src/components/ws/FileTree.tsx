@@ -99,6 +99,7 @@ export function buildTree(docs: DocRefView[]): TreeNode[] {
             docType: doc.docType,
             isBDocx: doc.isBDocx,
             isEditableXlsx: doc.isEditableXlsx,
+            isEditablePptx: doc.isEditablePptx,
           });
         }
       } else {
@@ -178,7 +179,7 @@ function isDirectlyEditableDoc(doc: DocRefView): boolean {
   if (doc.isBDocx) return true;
   const lower = doc.relPath.toLowerCase();
   if (doc.docType === "docx") return lower.endsWith(".draft.docx");
-  if (doc.docType === "pptx") return lower.endsWith(".draft.pptx");
+  if (doc.docType === "pptx") return Boolean(doc.isEditablePptx) || lower.endsWith(".draft.pptx");
   if (doc.docType === "xlsx") return Boolean(doc.isEditableXlsx) || lower.endsWith(".draft.xlsx");
   return opensInEditor(doc.relPath);
 }
