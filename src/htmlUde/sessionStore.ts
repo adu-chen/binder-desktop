@@ -6,10 +6,15 @@ import type {
   HtmlCanvasWidthPreset,
   HtmlHotPatchCommand,
   HtmlIntegrityDiagnosis,
+  HtmlJournalEntry,
+  HtmlJournalOrigin,
+  HtmlJournalReplayResult,
   HtmlParseMap,
+  HtmlRejectProposalResult,
   HtmlRuntimeProbeReport,
   HtmlTrustState,
   HtmlUdeCommitResult,
+  HtmlUdeOp,
   HtmlUdeTransactionRequest,
   VaultProjection,
 } from "./types";
@@ -26,7 +31,7 @@ import {
  * type:     EFFECT
  * chain:    ED-EDIT
  * rules:    BR-ED-DATA-010, BR-CORE-STATE-001
- * boundary: in=WorkspaceHtmlPathAndSourceUpdates | out=IsomorphicActiveAndHeadlessHtmlUdeSession | does_not=write_disk_directly
+ * boundary: in=WorkspaceHtmlPathAndSourceUpdates | out=IsomorphicActiveAndHeadlessHtmlUdeSessionWithReplayableJournal | does_not=write_disk_directly
  */
 
 export interface HtmlUdeSession {
@@ -47,11 +52,33 @@ export interface HtmlUdeSession {
   vaultFoldEnabled: boolean;
   lastProbeReport: HtmlRuntimeProbeReport | null;
   lastFrozenPrintHtml: string | null;
+  /** ED-HTML-1-3：日志起点（显式保存后压缩为落盘源码）。 */
+  originSource: string;
+  /** 已完成事务日志（含 user / agent 双来源与 tombstone 屏蔽位）。 */
+  journal: HtmlJournalEntry[];
+  /** 已应用日志条数（撤销/重做游标）。 */
+  journalCursor: number;
+}
+
+interface HtmlUdeSessionOptions {
+  revision?: number;
+  trustState?: HtmlTrustState;
+  integrity?: HtmlIntegrityDiagnosis;
+  journal?: HtmlJournalEntry[];
+  journalCursor?: number;
+  originSource?: string;
+  resetJournal?: boolean;
 }
 
 const sessions = new Map<string, HtmlUdeSession>();
 const previewFrames = new Map<string, HTMLIFrameElement>();
 const listeners = new Set<() => void>();
+let journalSequence = 0;
+
+function nextEntryId(): string {
+  journalSequence += 1;
+  return `hje-${Date.now().toString(36)}-${journalSequence}`;
+}
 
 export function registerHtmlPreviewFrame(relPath: string, iframe: HTMLIFrameElement | null): void {
   if (!iframe) {
@@ -96,11 +123,7 @@ export function subscribeHtmlUdeSessions(listener: () => void): () => void {
 export function upsertHtmlUdeSession(
   relPath: string,
   source: string,
-  options?: {
-    revision?: number;
-    trustState?: HtmlTrustState;
-    integrity?: HtmlIntegrityDiagnosis;
-  },
+  options?: HtmlUdeSessionOptions,
 ): HtmlUdeSession {
   const existing = sessions.get(relPath) ?? null;
   if (
@@ -108,7 +131,9 @@ export function upsertHtmlUdeSession(
     existing.source === source &&
     options?.revision === undefined &&
     options?.trustState === undefined &&
-    options?.integrity === undefined
+    options?.integrity === undefined &&
+    options?.journal === undefined &&
+    options?.resetJournal === undefined
   ) {
     return existing;
   }
@@ -131,6 +156,7 @@ export function upsertHtmlUdeSession(
       ? existing.selectedSid
       : null;
 
+  const resetJournal = options?.resetJournal === true;
   const next: HtmlUdeSession = {
     relPath,
     source,
@@ -148,6 +174,13 @@ export function upsertHtmlUdeSession(
     vaultFoldEnabled: existing?.vaultFoldEnabled ?? true,
     lastProbeReport: existing?.lastProbeReport ?? null,
     lastFrozenPrintHtml: existing?.lastFrozenPrintHtml ?? null,
+    originSource: resetJournal
+      ? source
+      : (options?.originSource ?? existing?.originSource ?? source),
+    journal: resetJournal ? [] : (options?.journal ?? existing?.journal ?? []),
+    journalCursor: resetJournal
+      ? 0
+      : (options?.journalCursor ?? existing?.journalCursor ?? 0),
   };
   sessions.set(relPath, next);
   emitChange();
@@ -184,9 +217,222 @@ export function patchHtmlUdeViewState(
   return next;
 }
 
+function makeJournalEntry(
+  beforeSource: string,
+  afterSource: string,
+  options: { origin: HtmlJournalOrigin; diffId?: string; ops?: HtmlUdeOp[] },
+): HtmlJournalEntry {
+  const ops = options.ops && options.ops.length > 0 ? options.ops.slice() : undefined;
+  return {
+    entryId: nextEntryId(),
+    origin: options.origin,
+    ...(options.diffId ? { diffId: options.diffId } : {}),
+    kind: ops ? "ops" : "source",
+    ...(ops ? { ops } : {}),
+    beforeSource,
+    afterSource,
+    tombstoned: false,
+    timestamp: Date.now(),
+  };
+}
+
+function withEntry(
+  session: HtmlUdeSession,
+  entry: HtmlJournalEntry,
+): { journal: HtmlJournalEntry[]; journalCursor: number } {
+  const journal = session.journal.slice(0, session.journalCursor);
+  journal.push(entry);
+  return { journal, journalCursor: journal.length };
+}
+
+/**
+ * 提交一条完整源码变更（源码视图/整文档替换）并写入日志。
+ * `ops` 存在时记录为可重放条目，否则记录为整篇编辑屏障。
+ */
+export function appendHtmlJournalEntry(
+  relPath: string,
+  nextSource: string,
+  options: { origin: HtmlJournalOrigin; diffId?: string; ops?: HtmlUdeOp[]; beforeSource?: string },
+): HtmlUdeSession | null {
+  const cur = sessions.get(relPath);
+  if (!cur) return null;
+  if (nextSource === cur.source) return cur;
+  const entry = makeJournalEntry(options.beforeSource ?? cur.source, nextSource, options);
+  const { journal, journalCursor } = withEntry(cur, entry);
+  return upsertHtmlUdeSession(relPath, nextSource, { journal, journalCursor });
+}
+
+/**
+ * 从 `originSource` 确定性重放 `entries[0, cursor)`；`tombstoned` 条目被跳过。
+ * 重放冲突（sid 失效/源码屏障漂移）显式返回，不静默覆盖。
+ */
+export function replayHtmlJournal(
+  originSource: string,
+  entries: readonly HtmlJournalEntry[],
+  cursor: number,
+): HtmlJournalReplayResult {
+  let current = originSource;
+  let map = buildHtmlParseMap(current, 1);
+  let revision = 1;
+  let applied = 0;
+  let tombstoned = 0;
+  const limit = Math.max(0, Math.min(cursor, entries.length));
+  for (let index = 0; index < limit; index += 1) {
+    const entry = entries[index]!;
+    if (entry.tombstoned) {
+      tombstoned += 1;
+      continue;
+    }
+    if (entry.kind === "ops" && entry.ops && entry.ops.length > 0) {
+      const result = executeHtmlUdeOperations(current, map, revision, {
+        operations: entry.ops,
+        validateStructure: false,
+        validateEnvelope: false,
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          source: current,
+          appliedEntries: applied,
+          tombstonedEntries: tombstoned,
+          conflict: {
+            entryId: entry.entryId,
+            reason: result.errors[0]?.code ?? "REPLAY_OPERATION_FAILED",
+          },
+        };
+      }
+      current = result.nextSource;
+      revision = result.nextRevision;
+      map = buildHtmlParseMap(current, revision);
+      applied += 1;
+      continue;
+    }
+    if (current === entry.afterSource) {
+      applied += 1;
+      continue;
+    }
+    if (current === entry.beforeSource) {
+      current = entry.afterSource;
+      revision += 1;
+      map = buildHtmlParseMap(current, revision);
+      applied += 1;
+      continue;
+    }
+    return {
+      ok: false,
+      source: current,
+      appliedEntries: applied,
+      tombstonedEntries: tombstoned,
+      conflict: { entryId: entry.entryId, reason: "SOURCE_BARRIER_DRIFT" },
+    };
+  }
+  return { ok: true, source: current, appliedEntries: applied, tombstonedEntries: tombstoned };
+}
+
+export function canUndoHtmlUdeSession(relPath: string): boolean {
+  const cur = sessions.get(relPath);
+  return Boolean(cur && cur.journalCursor > 0);
+}
+
+export function canRedoHtmlUdeSession(relPath: string): boolean {
+  const cur = sessions.get(relPath);
+  return Boolean(cur && cur.journalCursor < cur.journal.length);
+}
+
+export function undoHtmlUdeSession(relPath: string): { ok: boolean; source?: string; reason?: string } {
+  const cur = sessions.get(relPath);
+  if (!cur || cur.journalCursor <= 0) return { ok: false, reason: "NOTHING_TO_UNDO" };
+  const cursor = cur.journalCursor - 1;
+  const replay = replayHtmlJournal(cur.originSource, cur.journal, cursor);
+  if (!replay.ok) return { ok: false, reason: replay.conflict?.reason ?? "REPLAY_CONFLICT" };
+  upsertHtmlUdeSession(relPath, replay.source, {
+    revision: cur.docRevision + 1,
+    journal: cur.journal,
+    journalCursor: cursor,
+  });
+  return { ok: true, source: replay.source };
+}
+
+export function redoHtmlUdeSession(relPath: string): { ok: boolean; source?: string; reason?: string } {
+  const cur = sessions.get(relPath);
+  if (!cur || cur.journalCursor >= cur.journal.length) return { ok: false, reason: "NOTHING_TO_REDO" };
+  const cursor = cur.journalCursor + 1;
+  const replay = replayHtmlJournal(cur.originSource, cur.journal, cursor);
+  if (!replay.ok) return { ok: false, reason: replay.conflict?.reason ?? "REPLAY_CONFLICT" };
+  upsertHtmlUdeSession(relPath, replay.source, {
+    revision: cur.docRevision + 1,
+    journal: cur.journal,
+    journalCursor: cursor,
+  });
+  return { ok: true, source: replay.source };
+}
+
+/**
+ * 精准拒绝单张 AI 提案：把该 `diffId` 的日志条目标记 tombstone 后从 `originSource` 重放，
+ * 保留所有未屏蔽的人工/其它 AI 条目；无法安全重放时返回冲突并提示调用方整篇回退。
+ */
+export function rejectHtmlUdeProposal(relPath: string, diffId: string): HtmlRejectProposalResult {
+  const cur = sessions.get(relPath);
+  if (!cur) return { ok: false, preservedUserOps: 0 };
+  const journal = cur.journal.map((entry) =>
+    entry.diffId === diffId ? { ...entry, tombstoned: true } : entry,
+  );
+  const preservedUserOps = journal
+    .slice(0, cur.journalCursor)
+    .filter((entry) => !entry.tombstoned && entry.origin === "user").length;
+  const replay = replayHtmlJournal(cur.originSource, journal, cur.journalCursor);
+  if (!replay.ok) {
+    return {
+      ok: false,
+      preservedUserOps,
+      fallbackFullRollback: true,
+      ...(replay.conflict ? { conflict: replay.conflict } : {}),
+    };
+  }
+  upsertHtmlUdeSession(relPath, replay.source, {
+    revision: cur.docRevision + 1,
+    journal,
+    journalCursor: cur.journalCursor,
+  });
+  return { ok: true, nextSource: replay.source, preservedUserOps };
+}
+
+/** 接受单张 AI 提案：封存其日志条目（此后不可再被 reject）。 */
+export function acceptHtmlUdeProposal(
+  relPath: string,
+  diffId: string,
+): { ok: boolean; acceptedEntries: number } {
+  const cur = sessions.get(relPath);
+  if (!cur) return { ok: false, acceptedEntries: 0 };
+  let acceptedEntries = 0;
+  const journal = cur.journal.map((entry) => {
+    if (entry.diffId !== diffId || entry.accepted) return entry;
+    acceptedEntries += 1;
+    return { ...entry, accepted: true, tombstoned: false };
+  });
+  if (acceptedEntries > 0) {
+    upsertHtmlUdeSession(relPath, cur.source, { journal, journalCursor: cur.journalCursor });
+  }
+  return { ok: acceptedEntries > 0, acceptedEntries };
+}
+
+/** 显式保存后压缩日志：以落盘源码为新起点，清空历史。 */
+export function compactHtmlUdeSessionOnSave(
+  relPath: string,
+  savedSource: string,
+): HtmlUdeSession | null {
+  const cur = sessions.get(relPath);
+  if (!cur) return null;
+  return upsertHtmlUdeSession(relPath, savedSource, {
+    revision: cur.docRevision + 1,
+    resetJournal: true,
+  });
+}
+
 export function runHtmlUdeSessionTransaction(
   relPath: string,
   request: HtmlUdeTransactionRequest,
+  journal?: { origin: HtmlJournalOrigin; diffId?: string },
 ): HtmlUdeCommitResult {
   const cur = sessions.get(relPath);
   if (!cur) {
@@ -199,9 +445,20 @@ export function runHtmlUdeSessionTransaction(
       errors: [{ index: -1, code: "INVALID_OPERATION", message: `HTML-UDE 会话尚未建立: ${relPath}` }],
     };
   }
+  const beforeSource = cur.source;
   const result = executeHtmlUdeOperations(cur.source, cur.parseMap, cur.docRevision, request);
   if (result.ok && !request.dryRun && result.nextSource !== cur.source) {
-    upsertHtmlUdeSession(relPath, result.nextSource, { revision: result.nextRevision });
+    const entry = makeJournalEntry(beforeSource, result.nextSource, {
+      origin: journal?.origin ?? "user",
+      ...(journal?.diffId ? { diffId: journal.diffId } : {}),
+      ops: request.operations,
+    });
+    const { journal: nextJournal, journalCursor } = withEntry(cur, entry);
+    upsertHtmlUdeSession(relPath, result.nextSource, {
+      revision: result.nextRevision,
+      journal: nextJournal,
+      journalCursor,
+    });
   }
   return result;
 }

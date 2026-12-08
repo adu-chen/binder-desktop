@@ -35,6 +35,7 @@ const ALLOWED_HTML_INSPECT_MODES: &[&str] = &[
     "query",
     "read_node",
     "runtime_check",
+    "runtime_probe",
 ];
 
 pub fn is_html_target_path(path: &str) -> bool {
@@ -73,7 +74,7 @@ pub fn html_inspect_definition_json() -> Value {
         "type": "function",
         "function": {
             "name": "html_inspect",
-            "description": "实时只读检视工作区独立 .html/.htm 文档（自动兼容已打开画布与未打开无头会话，大体积 Base64 自动 Vault 折叠）：支持 overview（摘要+数据岛+地标）、outline（结构大纲与 sid）、query（按 tag/id/class/text 过滤）、read_node（读取单个 sid 折叠源码）与 runtime_check（脚本错误/横向溢出/完整性体检）。",
+            "description": "实时只读检视工作区独立 .html/.htm 文档（自动兼容已打开画布与未打开无头会话，大体积 Base64 自动 Vault 折叠）：支持 overview（摘要+数据岛+地标）、outline（结构大纲与 sid）、query（按 tag/id/class/text 过滤）、read_node（读取单个 sid 折叠源码）与 runtime_probe（真实运行态体检：脚本错误/断图/横向溢出/块重叠/空态）。runtime_check 为旧别名。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -83,7 +84,7 @@ pub fn html_inspect_definition_json() -> Value {
                     },
                     "mode": {
                         "type": "string",
-                        "enum": ["overview", "outline", "query", "read_node", "runtime_check"],
+                        "enum": ["overview", "outline", "query", "read_node", "runtime_check", "runtime_probe"],
                         "description": "检视模式，默认 overview"
                     },
                     "options": {
@@ -94,6 +95,103 @@ pub fn html_inspect_definition_json() -> Value {
                 "required": ["relPath"]
             }
         }
+    })
+}
+
+fn html_op_schema(op: &str, props: Value, required: Vec<&str>) -> Value {
+    let mut properties = props;
+    if let Some(map) = properties.as_object_mut() {
+        map.insert("op".to_string(), json!({ "const": op }));
+    }
+    json!({
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": false
+    })
+}
+
+/// ED-HTML-1-2：15 算子统一 JSON Schema（含 embed_* 两个桥接宏算子）。
+fn html_operation_schema() -> Value {
+    json!({
+        "oneOf": [
+            html_op_schema("str_replace", json!({
+                "oldText": { "type": "string", "minLength": 1 },
+                "newText": { "type": "string" },
+                "sid": { "type": "integer", "minimum": 1 },
+                "replaceAll": { "type": "boolean" }
+            }), vec!["op", "oldText", "newText"]),
+            html_op_schema("replace_element", json!({
+                "sid": { "type": "integer", "minimum": 1 },
+                "html": { "type": "string" }
+            }), vec!["op", "sid", "html"]),
+            html_op_schema("set_inner_html", json!({
+                "sid": { "type": "integer", "minimum": 1 },
+                "html": { "type": "string" }
+            }), vec!["op", "sid", "html"]),
+            html_op_schema("set_text", json!({
+                "sid": { "type": "integer", "minimum": 1 },
+                "text": { "type": "string" },
+                "allowFlattenChildren": { "type": "boolean" }
+            }), vec!["op", "sid", "text"]),
+            html_op_schema("set_text_node", json!({
+                "sid": { "type": "integer", "minimum": 1 },
+                "text": { "type": "string" },
+                "textNodeIndex": { "type": "integer", "minimum": 0 },
+                "index": { "type": "integer", "minimum": 0 }
+            }), vec!["op", "sid", "text"]),
+            html_op_schema("wrap_text", json!({
+                "sid": { "type": "integer", "minimum": 1 },
+                "index": { "type": "integer", "minimum": 0 },
+                "start": { "type": "integer", "minimum": 0 },
+                "end": { "type": "integer", "minimum": 0 },
+                "tag": { "type": "string", "minLength": 1 },
+                "attrs": { "type": "object", "additionalProperties": { "type": "string" } }
+            }), vec!["op", "sid", "index", "start", "end", "tag"]),
+            html_op_schema("insert_html", json!({
+                "sid": { "type": "integer", "minimum": 1 },
+                "position": { "enum": ["before", "after", "prepend", "append"] },
+                "html": { "type": "string" }
+            }), vec!["op", "sid", "position", "html"]),
+            html_op_schema("embed_image", json!({
+                "sid": { "type": "integer", "minimum": 1 },
+                "position": { "enum": ["before", "after", "prepend", "append"] },
+                "sourceRelPath": { "type": "string", "minLength": 1 },
+                "alt": { "type": "string" },
+                "width": { "type": ["integer", "string"] },
+                "height": { "type": ["integer", "string"] }
+            }), vec!["op", "sid", "position", "sourceRelPath"]),
+            html_op_schema("embed_html_asset", json!({
+                "sid": { "type": "integer", "minimum": 1 },
+                "position": { "enum": ["before", "after", "prepend", "append"] },
+                "sourceRelPath": { "type": "string", "minLength": 1 }
+            }), vec!["op", "sid", "position", "sourceRelPath"]),
+            html_op_schema("remove", json!({
+                "sid": { "type": "integer", "minimum": 1 }
+            }), vec!["op", "sid"]),
+            html_op_schema("move", json!({
+                "sid": { "type": "integer", "minimum": 1 },
+                "position": { "enum": ["before", "after"] },
+                "refSid": { "type": "integer", "minimum": 1 }
+            }), vec!["op", "sid", "position", "refSid"]),
+            html_op_schema("set_attr", json!({
+                "sid": { "type": "integer", "minimum": 1 },
+                "name": { "type": "string", "minLength": 1 },
+                "value": { "type": ["string", "null"] }
+            }), vec!["op", "sid", "name", "value"]),
+            html_op_schema("set_style", json!({
+                "sid": { "type": "integer", "minimum": 1 },
+                "styles": { "type": "object", "minProperties": 1, "additionalProperties": { "type": ["string", "null"] } }
+            }), vec!["op", "sid", "styles"]),
+            html_op_schema("set_css_token", json!({
+                "name": { "type": "string", "minLength": 1 },
+                "value": { "type": "string" }
+            }), vec!["op", "name", "value"]),
+            html_op_schema("patch_json_island", json!({
+                "islandId": { "type": "string", "minLength": 1 },
+                "patch": { "type": "object" }
+            }), vec!["op", "islandId", "patch"])
+        ]
     })
 }
 
@@ -113,7 +211,8 @@ pub fn html_edit_definition_json() -> Value {
                     },
                     "operations": {
                         "type": "array",
-                        "items": { "type": "object" },
+                        "minItems": 1,
+                        "items": html_operation_schema(),
                         "description": "HtmlUdeOp 原子操作数组（先经 html_op_catalog 确认格式）"
                     },
                     "expectedRevision": {
@@ -137,8 +236,8 @@ pub fn html_edit_definition_json() -> Value {
 
 fn static_html_catalog_entries() -> Vec<Value> {
     vec![
-        json!({ "op": "set_text", "domain": "text", "params": "{ op, sid, text }", "summary": "替换目标 sid 元素纯文本（自动转义）" }),
-        json!({ "op": "set_text_node", "domain": "text", "params": "{ op, sid, index, text }", "summary": "替换目标 sid 第 index 个直接子文本节点" }),
+        json!({ "op": "set_text", "domain": "text", "params": "{ op, sid, text, allowFlattenChildren? }", "summary": "设置目标 sid 元素纯文本；含子元素时默认拒绝（FLATTEN_REJECTED），需显式 allowFlattenChildren=true（自动转义）" }),
+        json!({ "op": "set_text_node", "domain": "text", "params": "{ op, sid, textNodeIndex, text }", "summary": "精准替换目标 sid 第 textNodeIndex 个直接子文本节点，保留兄弟与内联子元素" }),
         json!({ "op": "wrap_text", "domain": "text", "params": "{ op, sid, index, start, end, tag, attrs? }", "summary": "在子文本区间外包裹行内标签" }),
         json!({ "op": "str_replace", "domain": "replace", "params": "{ op, oldText, newText, sid?, replaceAll? }", "summary": "精确源码切片替换" }),
         json!({ "op": "replace_element", "domain": "structure", "params": "{ op, sid, html }", "summary": "替换目标 sid 元素 outerHTML" }),
@@ -234,6 +333,220 @@ pub fn validate_html_inspect_args(args: &Value) -> Result<(String, String), IpcE
     Ok((rel_path.to_string(), mode.to_string()))
 }
 
+fn html_edit_arg_error(index: usize, field: &str, message: &str) -> IpcError {
+    IpcError::new(
+        "AG_TOOL_ARG",
+        &format!("operations[{index}].{field}: {message}"),
+        false,
+        false,
+    )
+}
+
+fn html_op_string<'a>(
+    op: &'a Value,
+    index: usize,
+    field: &str,
+    allow_empty: bool,
+) -> Result<&'a str, IpcError> {
+    let value = op
+        .get(field)
+        .and_then(Value::as_str)
+        .ok_or_else(|| html_edit_arg_error(index, field, "必须是字符串"))?;
+    if !allow_empty && value.is_empty() {
+        return Err(html_edit_arg_error(index, field, "不能为空"));
+    }
+    Ok(value)
+}
+
+fn html_op_u64(op: &Value, index: usize, field: &str, minimum: u64) -> Result<u64, IpcError> {
+    let value = op
+        .get(field)
+        .and_then(Value::as_u64)
+        .ok_or_else(|| html_edit_arg_error(index, field, "必须是非负整数"))?;
+    if value < minimum {
+        return Err(html_edit_arg_error(
+            index,
+            field,
+            &format!("必须 >= {minimum}"),
+        ));
+    }
+    Ok(value)
+}
+
+fn html_op_optional_u64(op: &Value, index: usize, field: &str, minimum: u64) -> Result<(), IpcError> {
+    if op.get(field).is_some() {
+        html_op_u64(op, index, field, minimum)?;
+    }
+    Ok(())
+}
+
+fn html_op_position(op: &Value, index: usize, allowed: &[&str]) -> Result<(), IpcError> {
+    let value = html_op_string(op, index, "position", false)?;
+    if !allowed.contains(&value) {
+        return Err(html_edit_arg_error(
+            index,
+            "position",
+            &format!("必须是 {}", allowed.join("/")),
+        ));
+    }
+    Ok(())
+}
+
+/// ED-HTML-1-2：逐算子参数校验，与 `src/htmlUde/ops.ts::validateOperation` 对齐。
+fn validate_html_operation(op: &Value, index: usize) -> Result<(), IpcError> {
+    let value = op
+        .as_object()
+        .ok_or_else(|| html_edit_arg_error(index, "operation", "操作必须是对象"))?;
+    let op_name = value
+        .get("op")
+        .and_then(Value::as_str)
+        .ok_or_else(|| html_edit_arg_error(index, "op", "缺少 op 字段"))?;
+    match op_name {
+        "str_replace" => {
+            html_op_string(op, index, "oldText", false)?;
+            html_op_string(op, index, "newText", true)?;
+            html_op_optional_u64(op, index, "sid", 1)?;
+            if let Some(flag) = op.get("replaceAll") {
+                if !flag.is_boolean() {
+                    return Err(html_edit_arg_error(index, "replaceAll", "必须是布尔值"));
+                }
+            }
+        }
+        "replace_element" | "set_inner_html" | "insert_html" => {
+            html_op_u64(op, index, "sid", 1)?;
+            if op_name == "insert_html" {
+                html_op_position(op, index, &["before", "after", "prepend", "append"])?;
+            }
+            html_op_string(op, index, "html", true)?;
+        }
+        "set_text" => {
+            html_op_u64(op, index, "sid", 1)?;
+            html_op_string(op, index, "text", true)?;
+            if let Some(flag) = op.get("allowFlattenChildren") {
+                if !flag.is_boolean() {
+                    return Err(html_edit_arg_error(
+                        index,
+                        "allowFlattenChildren",
+                        "必须是布尔值",
+                    ));
+                }
+            }
+        }
+        "set_text_node" => {
+            html_op_u64(op, index, "sid", 1)?;
+            html_op_string(op, index, "text", true)?;
+            match (value.get("textNodeIndex"), value.get("index")) {
+                (Some(_), Some(_)) => {
+                    return Err(html_edit_arg_error(
+                        index,
+                        "textNodeIndex",
+                        "textNodeIndex 与 index 只能传一个",
+                    ))
+                }
+                (None, None) => {
+                    return Err(html_edit_arg_error(
+                        index,
+                        "textNodeIndex",
+                        "必须提供 textNodeIndex（或旧字段 index）",
+                    ))
+                }
+                (Some(_), None) => html_op_u64(op, index, "textNodeIndex", 0)?,
+                (None, Some(_)) => html_op_u64(op, index, "index", 0)?,
+            };
+        }
+        "wrap_text" => {
+            html_op_u64(op, index, "sid", 1)?;
+            html_op_u64(op, index, "index", 0)?;
+            let start = html_op_u64(op, index, "start", 0)?;
+            let end = html_op_u64(op, index, "end", 0)?;
+            if end <= start {
+                return Err(html_edit_arg_error(index, "end", "必须大于 start"));
+            }
+            let tag = html_op_string(op, index, "tag", false)?;
+            if !tag
+                .chars()
+                .next()
+                .map(|c| c.is_ascii_alphabetic())
+                .unwrap_or(false)
+                || !tag.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            {
+                return Err(html_edit_arg_error(index, "tag", "必须是合法标签名"));
+            }
+            if let Some(attrs) = op.get("attrs") {
+                let attrs = attrs
+                    .as_object()
+                    .ok_or_else(|| html_edit_arg_error(index, "attrs", "必须是对象"))?;
+                for (key, value) in attrs {
+                    if key.is_empty() || key.contains(['"', '\'', '<', '>', '=', '/', ' ']) {
+                        return Err(html_edit_arg_error(index, "attrs", "属性名非法"));
+                    }
+                    if !value.is_string() {
+                        return Err(html_edit_arg_error(index, "attrs", "属性值必须是字符串"));
+                    }
+                }
+            }
+        }
+        "embed_image" | "embed_html_asset" => {
+            html_op_u64(op, index, "sid", 1)?;
+            html_op_position(op, index, &["before", "after", "prepend", "append"])?;
+            html_op_string(op, index, "sourceRelPath", false)?;
+        }
+        "remove" => {
+            html_op_u64(op, index, "sid", 1)?;
+        }
+        "move" => {
+            html_op_u64(op, index, "sid", 1)?;
+            html_op_u64(op, index, "refSid", 1)?;
+            html_op_position(op, index, &["before", "after"])?;
+        }
+        "set_attr" => {
+            html_op_u64(op, index, "sid", 1)?;
+            let name = html_op_string(op, index, "name", false)?;
+            if name.contains(['"', '\'', '<', '>', '=', '/', ' ']) {
+                return Err(html_edit_arg_error(index, "name", "属性名非法"));
+            }
+            match value.get("value") {
+                Some(Value::Null) | Some(Value::String(_)) => {}
+                _ => return Err(html_edit_arg_error(index, "value", "必须是字符串或 null")),
+            }
+        }
+        "set_style" => {
+            html_op_u64(op, index, "sid", 1)?;
+            let styles = value
+                .get("styles")
+                .and_then(Value::as_object)
+                .filter(|map| !map.is_empty())
+                .ok_or_else(|| html_edit_arg_error(index, "styles", "必须是非空对象"))?;
+            for (key, value) in styles {
+                if key.is_empty() {
+                    return Err(html_edit_arg_error(index, "styles", "样式键不能为空"));
+                }
+                if !(value.is_null() || value.is_string()) {
+                    return Err(html_edit_arg_error(index, "styles", "样式值必须是字符串或 null"));
+                }
+            }
+        }
+        "set_css_token" => {
+            html_op_string(op, index, "name", false)?;
+            html_op_string(op, index, "value", true)?;
+        }
+        "patch_json_island" => {
+            html_op_string(op, index, "islandId", false)?;
+            if !op.get("patch").map(Value::is_object).unwrap_or(false) {
+                return Err(html_edit_arg_error(index, "patch", "必须是对象"));
+            }
+        }
+        other => {
+            return Err(html_edit_arg_error(
+                index,
+                "op",
+                &format!("不支持的操作 {other}"),
+            ))
+        }
+    }
+    Ok(())
+}
+
 pub fn validate_html_edit_args(args: &Value) -> Result<(String, usize), IpcError> {
     let rel_path = args
         .get("relPath")
@@ -257,6 +570,9 @@ pub fn validate_html_edit_args(args: &Value) -> Result<(String, usize), IpcError
         .ok_or_else(|| {
             IpcError::new("AG_TOOL_ARG", "html_edit 必须提供非空 operations 数组", false, false)
         })?;
+    for (index, op) in ops.iter().enumerate() {
+        validate_html_operation(op, index)?;
+    }
     Ok((rel_path.to_string(), ops.len()))
 }
 
@@ -481,7 +797,7 @@ pub async fn exec_html_edit<R: tauri::Runtime>(
         summary["diagnosticHint"] = json!(hint);
     }
     if needs_self_heal {
-        summary["smAg05Hint"] = json!("编辑后 runtimeCheck 检出异常或截断，请按 SM-AG-05 立即调用 html_inspect(runtime_check) 并修正后重新提交 html_edit。");
+        summary["smAg05Hint"] = json!("编辑后 runtimeCheck 检出结构异常或探针诊断尚未回传，请按 SM-AG-05 立即调用 html_inspect(mode=\"runtime_probe\") 获取真实运行态体检并修正后重新提交 html_edit。");
     }
 
     serde_json::to_string(&summary)
@@ -544,6 +860,67 @@ pub(crate) fn extract_html_host_diagnostics(
                 severity: "error",
                 location: Some(rel_path.to_string()),
                 message: "内联图片/Base64 资产完整性校验失败，请回退并仅修改目标节点".to_string(),
+                auto_fixable: true,
+            });
+        }
+        // ED-HTML-1-1B：ProbeReportV2 真实诊断字段（断图 / 溢出节点 / 块重叠 / 空态）。
+        if let Some(broken) = rc.get("brokenAssets").and_then(Value::as_array) {
+            for item in broken {
+                let url = item
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let sid = item.get("sid").and_then(Value::as_u64);
+                out.push(HostDiagnosticV1 {
+                    code: "HTML_BROKEN_ASSET".to_string(),
+                    severity: "error",
+                    location: Some(match sid {
+                        Some(sid) => format!("{rel_path}#sid:{sid}"),
+                        None => rel_path.to_string(),
+                    }),
+                    message: format!("检测到断图/零尺寸图片：{url}"),
+                    auto_fixable: true,
+                });
+            }
+        }
+        if let Some(nodes) = rc.get("overflowNodes").and_then(Value::as_array) {
+            for item in nodes {
+                let sid = item.get("sid").and_then(Value::as_u64).unwrap_or(0);
+                let right = item.get("right").and_then(Value::as_u64).unwrap_or(0);
+                out.push(HostDiagnosticV1 {
+                    code: "HTML_HORIZONTAL_OVERFLOW".to_string(),
+                    severity: "warning",
+                    location: Some(format!("{rel_path}#sid:{sid}")),
+                    message: format!("节点横向超出视口（right={right}），建议收紧宽度或换行"),
+                    auto_fixable: true,
+                });
+            }
+        }
+        if let Some(pairs) = rc.get("overlapPairs").and_then(Value::as_array) {
+            for item in pairs {
+                let a = item.get("aSid").and_then(Value::as_u64).unwrap_or(0);
+                let b = item.get("bSid").and_then(Value::as_u64).unwrap_or(0);
+                out.push(HostDiagnosticV1 {
+                    code: "HTML_BLOCK_OVERLAP".to_string(),
+                    severity: "warning",
+                    location: Some(format!("{rel_path}#sid:{a}")),
+                    message: format!("块级元素 sid:{a} 与 sid:{b} 发生视觉重叠，建议调整布局"),
+                    auto_fixable: true,
+                });
+            }
+        }
+        if rc
+            .get("emptyStateDetected")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            out.push(HostDiagnosticV1 {
+                code: "HTML_EMPTY_STATE".to_string(),
+                severity: "warning",
+                location: Some(rel_path.to_string()),
+                message: "页面近似空态（正文极少且无图片/表格/交互元素），请确认模板或数据是否遗漏"
+                    .to_string(),
                 auto_fixable: true,
             });
         }
@@ -637,14 +1014,44 @@ mod tests {
             ("a.htm".to_string(), 1)
         );
 
+        // ED-HTML-1-2：逐算子参数校验（缺参/未知算子显式失败）
+        assert!(validate_html_edit_args(&json!({
+            "relPath": "a.html",
+            "operations": [{ "op": "insert_html", "sid": 2, "position": "after" }]
+        }))
+        .is_err());
+        assert!(validate_html_edit_args(&json!({
+            "relPath": "a.html",
+            "operations": [{ "op": "set_css_rule", "name": "--x", "value": "1" }]
+        }))
+        .is_err());
+        assert!(validate_html_edit_args(&json!({
+            "relPath": "a.html",
+            "operations": [{ "op": "set_text", "sid": 2, "text": "Hi", "allowFlattenChildren": "yes" }]
+        }))
+        .is_err());
+        let text_node = json!({
+            "relPath": "a.html",
+            "operations": [{ "op": "set_text_node", "sid": 2, "textNodeIndex": 0, "text": "Hi" }]
+        });
+        assert_eq!(validate_html_edit_args(&text_node).unwrap(), ("a.html".to_string(), 1));
+
         let diags = extract_html_host_diagnostics(
             "deck/report.html",
             Some(&json!({
                 "scriptErrors": ["ReferenceError: chart is not defined"],
-                "horizontalOverflow": true
+                "horizontalOverflow": true,
+                "brokenAssets": [{ "tag": "img", "url": "./missing.png", "sid": 7, "reason": "broken_image" }],
+                "overflowNodes": [{ "sid": 9, "tag": "div", "right": 1440, "viewportWidth": 1280 }],
+                "overlapPairs": [{ "aSid": 9, "bSid": 11, "overlapRatio": 0.42 }],
+                "emptyStateDetected": true
             })),
             true,
         );
+        assert!(diags.iter().any(|d| d.code == "HTML_BROKEN_ASSET" && d.severity == "error"));
+        assert!(diags.iter().any(|d| d.code == "HTML_HORIZONTAL_OVERFLOW" && d.severity == "warning"));
+        assert!(diags.iter().any(|d| d.code == "HTML_BLOCK_OVERLAP"));
+        assert!(diags.iter().any(|d| d.code == "HTML_EMPTY_STATE"));
         assert!(diags.iter().any(|d| d.code == "HTML_SCRIPT_ERROR" && d.severity == "error"));
         assert!(diags.iter().any(|d| d.code == "HTML_HORIZONTAL_OVERFLOW" && d.severity == "warning"));
     }

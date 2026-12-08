@@ -6,6 +6,7 @@ import {
   type HtmlCanvasWidthPreset,
   type HtmlElementEntry,
   type HtmlMicroComponentId,
+  type HtmlProbeReportV2,
   type HtmlRuntimeProbeReport,
   type HtmlThemePresetId,
   type HtmlTrustState,
@@ -105,6 +106,11 @@ export function HtmlRibbon(props: HtmlRibbonProps) {
   const [draftText, setDraftText] = useState(props.selectedRawInner);
   const [fontSize, setFontSize] = useState("");
   const [textColor, setTextColor] = useState("");
+  const probeV2 = props.probeReport as
+    | (HtmlRuntimeProbeReport & Partial<Pick<HtmlProbeReportV2, "brokenAssets" | "overlapPairs" | "emptyStateDetected">>)
+    | null;
+  const brokenAssetCount = probeV2?.brokenAssets?.length ?? 0;
+  const overlapCount = probeV2?.overlapPairs?.length ?? 0;
 
   useEffect(() => {
     setDraftText(props.selectedRawInner);
@@ -506,7 +512,7 @@ export function HtmlRibbon(props: HtmlRibbonProps) {
                     <RibbonBigButton
                       icon="check"
                       label="运行态体检"
-                      title="运行脚本异常与横向溢出体检"
+                      title="真实运行态体检：脚本异常 / 断图 / 横向溢出 / 块重叠 / 空态"
                       onClick={props.onRunProbe}
                     />
                     {props.probeReport && (
@@ -516,7 +522,7 @@ export function HtmlRibbon(props: HtmlRibbonProps) {
                       >
                         {props.probeReport.ok
                           ? `体检通过 (${props.probeReport.mode === "runtime" ? "运行态" : "静态"} · ${props.probeReport.elementCount} 节点)`
-                          : `体检发现 ${props.probeReport.errors.length} 错误 / ${props.probeReport.overflowSids.length} 溢出`}
+                          : `体检发现 ${props.probeReport.errors.length} 错误 / ${props.probeReport.overflowSids.length} 溢出 / ${brokenAssetCount} 断图 / ${overlapCount} 重叠`}
                       </span>
                     )}
                   </div>

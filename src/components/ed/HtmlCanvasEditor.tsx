@@ -5,6 +5,8 @@ import {
   bumpHtmlPreviewEpoch,
   dispatchHtmlHotPatch,
   extractHtmlSlideSections,
+  appendHtmlJournalEntry,
+  getHtmlInspectorProbeHash,
   getHtmlUdeSession,
   HTML_MICRO_COMPONENTS,
   HTML_THEME_PRESETS,
@@ -12,8 +14,10 @@ import {
   parseProbeMessage,
   patchHtmlUdeViewState,
   registerHtmlPreviewFrame,
+  redoHtmlUdeSession,
   runHtmlUdeSessionTransaction,
   serializeHtmlUdeForDisk,
+  undoHtmlUdeSession,
   subscribeHtmlUdeSessions,
   upsertHtmlUdeSession,
   type HtmlElementEntry,
@@ -58,8 +62,6 @@ import { HtmlRibbon, type HtmlViewLayout } from "./html/HtmlRibbon";
  * rules:    BR-ED-DATA-010, BR-PRV-DATA-004
  * boundary: in=WorkspaceHtmlRelPathAndSingleTruthHtmlUdeSession | out=StandaloneHtmlCanvasHostWithBinderNativeRibbonProbeIframeAndCodeMirror6 | does_not=mount_docx_ribbon_or_split_via_tiptap
  */
-
-const MAX_UNDO_DEPTH = 60;
 
 function errorText(err: unknown): string {
   if (err && typeof err === "object" && "message" in err) return String((err as { message: unknown }).message);
@@ -117,14 +119,40 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   const [presentIndex, setPresentIndex] = useState(0);
   const [printStatus, setPrintStatus] = useState<string | null>(null);
   const [iframeHeight, setIframeHeight] = useState<number>(680);
-  const [undoCount, setUndoCount] = useState(0);
-  const [redoCount, setRedoCount] = useState(0);
+  const [probeHash, setProbeHash] = useState<string | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const printGuardRef = useRef(false);
-  const undoStackRef = useRef<string[]>([]);
-  const redoStackRef = useRef<string[]>([]);
   const lastHydratedPathRef = useRef<string | null>(null);
+  const previewEpochRef = useRef<number>(session?.previewEpoch ?? 1);
+  previewEpochRef.current = session?.previewEpoch ?? previewEpochRef.current;
+  const probeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // ED-HTML-1-1B：编辑器探针哈希只从编译期常量计算，交给后端进入 inspect 层（文档脚本仍阻断）。
+  useEffect(() => {
+    let disposed = false;
+    void getHtmlInspectorProbeHash().then((hash) => {
+      if (!disposed) setProbeHash(hash);
+    });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  const requestProbe = useCallback(() => {
+    if (probeTimerRef.current) clearTimeout(probeTimerRef.current);
+    probeTimerRef.current = setTimeout(() => {
+      probeTimerRef.current = null;
+      dispatchHtmlHotPatch(path, { kind: "run_probe" });
+    }, 120);
+  }, [path]);
+
+  useEffect(
+    () => () => {
+      if (probeTimerRef.current) clearTimeout(probeTimerRef.current);
+    },
+    [],
+  );
 
   // 1. 若 edStore 尚未载入当前 HTML 会话，主动拉起 openDocument(path)
   useEffect(() => {
@@ -140,7 +168,8 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     const cur = getHtmlUdeSession(path);
     const externalChanged = Boolean(cur && cur.source !== edSession.content);
     if (!cur || externalChanged) {
-      upsertHtmlUdeSession(path, edSession.content);
+      // ED-HTML-1-3：外部重载/回滚是新的真值起点，旧日志不可再重放，必须重置。
+      upsertHtmlUdeSession(path, edSession.content, externalChanged ? { resetJournal: true } : undefined);
       if (externalChanged) {
         bumpHtmlPreviewEpoch(path);
         setPreviewBaseSource(edSession.content);
@@ -150,12 +179,8 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     setPreviewBaseSource((prev) => (prev === "" ? edSession.content! : prev));
   }, [path, edSession]);
 
-  // 切换文档路径时重置撤销栈与预览基线
+  // 切换文档路径时同步预览基线（撤销栈已由 HtmlUdeSession.journal 持久化，无需组件态）
   useEffect(() => {
-    undoStackRef.current = [];
-    redoStackRef.current = [];
-    setUndoCount(0);
-    setRedoCount(0);
     setSaveStatus(null);
     setTrustError(null);
     setPrintStatus(null);
@@ -163,54 +188,57 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     setPreviewBaseSource(initial);
   }, [path]);
 
-  // 3. 统一源码提交入口：单真值更新（HtmlUdeSession + edStore），热补丁不重载 iframe
+  // 3. 统一源码提交入口：单真值更新（HtmlUdeSession + edStore），热补丁不重载 iframe。
+  //    `journal: null` 表示本次变更已由事务日志/撤销重放写过，不再追加条目。
   const commitSource = useCallback(
     (
       nextSource: string,
-      options?: { hotPatched?: boolean; recordUndo?: boolean; markDirty?: boolean },
+      options?: {
+        hotPatched?: boolean;
+        markDirty?: boolean;
+        journal?: { origin: "user" | "agent"; diffId?: string } | null;
+      },
     ) => {
       const prevSource = edStore.getSnapshot().sessions[path]?.content ?? "";
       if (nextSource === prevSource) return;
-      if (options?.recordUndo !== false && prevSource) {
-        undoStackRef.current.push(prevSource);
-        if (undoStackRef.current.length > MAX_UNDO_DEPTH) undoStackRef.current.shift();
-        redoStackRef.current = [];
-        setUndoCount(undoStackRef.current.length);
-        setRedoCount(0);
+      const current = getHtmlUdeSession(path);
+      if (options?.journal !== null) {
+        if (!current) {
+          upsertHtmlUdeSession(path, nextSource);
+        } else if (current.source !== nextSource) {
+          // 源码视图/整文档替换：记录为可回退的整篇编辑屏障。
+          appendHtmlJournalEntry(path, nextSource, options?.journal ?? { origin: "user" });
+        }
+      } else if (current && current.source !== nextSource) {
+        upsertHtmlUdeSession(path, nextSource);
       }
-      upsertHtmlUdeSession(path, nextSource);
       edStore.updateContent(path, nextSource);
       if (options?.markDirty !== false) {
         edStore.setTabState(path, "dirty");
       }
       setSaveStatus(null);
+      // ED-HTML-1-1B：源码一变更就让旧体检报告失效，并请求新一帧真实运行态报告。
+      patchHtmlUdeViewState(path, { lastProbeReport: null });
+      requestProbe();
       if (!options?.hotPatched) {
         bumpHtmlPreviewEpoch(path);
         setPreviewBaseSource(nextSource);
       }
     },
-    [path],
+    [path, requestProbe],
   );
 
-  // 4. 撤销 / 重做
+  // 4. 撤销 / 重做（ED-HTML-1-3：历史由 HtmlUdeSession.journal 驱动，切页不丢）
   const handleUndo = useCallback(() => {
-    const prev = undoStackRef.current.pop();
-    if (prev === undefined) return;
-    const cur = getHtmlUdeSession(path)?.source ?? "";
-    if (cur) redoStackRef.current.push(cur);
-    setUndoCount(undoStackRef.current.length);
-    setRedoCount(redoStackRef.current.length);
-    commitSource(prev, { hotPatched: false, recordUndo: false });
+    const result = undoHtmlUdeSession(path);
+    if (!result.ok || result.source === undefined) return;
+    commitSource(result.source, { hotPatched: false, journal: null });
   }, [path, commitSource]);
 
   const handleRedo = useCallback(() => {
-    const next = redoStackRef.current.pop();
-    if (next === undefined) return;
-    const cur = getHtmlUdeSession(path)?.source ?? "";
-    if (cur) undoStackRef.current.push(cur);
-    setUndoCount(undoStackRef.current.length);
-    setRedoCount(redoStackRef.current.length);
-    commitSource(next, { hotPatched: false, recordUndo: false });
+    const result = redoHtmlUdeSession(path);
+    if (!result.ok || result.source === undefined) return;
+    commitSource(result.source, { hotPatched: false, journal: null });
   }, [path, commitSource]);
 
   // 5. 单真值保存（直读 HtmlUdeSession.source → 出站守卫 → saveDocument，彻底消除 TipTap 覆盖 bug）
@@ -222,6 +250,8 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
         const sanitized = serializeHtmlUdeForDisk(curSource);
         const outcome = await saveDocument(sanitized, override);
         if (outcome.ok) {
+          // 日志压缩由 SYS 的显式保存裁决流调用 compactHtmlUdeSessionOnSave 完成，
+          // 编辑器内保留日志以支持「保存后继续 ⌘Z」。
           setSaveStatus("已保存");
         } else {
           setSaveStatus(outcome.message || "保存失败");
@@ -257,7 +287,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
         contentFormat: sess?.contentFormat ?? "text",
       },
       () => getHtmlUdeSession(path)?.source ?? edStore.getSnapshot().sessions[path]?.content ?? "",
-      (next) => commitSourceRef.current(next, { hotPatched: false, recordUndo: false, markDirty: true }),
+      (next) => commitSourceRef.current(next, { hotPatched: false, markDirty: true }),
     );
     return () => {
       if (getActiveEditorBinding()?.relPath === path) clearActiveEditorBinding();
@@ -330,10 +360,12 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
         if (relPath !== path) {
           return { ok: false, reason: "html_canvas_path_mismatch" };
         }
+        // 整篇回退是新的真值起点：旧日志不可重放，重置后再同步编辑器。
+        upsertHtmlUdeSession(path, baseContent, { resetJournal: true });
         commitSourceRef.current(baseContent, {
           hotPatched: false,
-          recordUndo: false,
           markDirty: false,
+          journal: null,
         });
         return { ok: true };
       },
@@ -358,7 +390,11 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     if (!queued) return;
     const before = getHtmlUdeSession(path)?.source ?? edStore.getSnapshot().sessions[path]?.content ?? "";
     const prevTabState = edStore.getSnapshot().sessions[path]?.tabState ?? "saved";
-    commitSource(queued.after, { hotPatched: false, recordUndo: true, markDirty: true });
+    commitSource(queued.after, {
+      hotPatched: false,
+      markDirty: true,
+      journal: { origin: "agent", diffId: queued.diffId },
+    });
     deStore.markDraftApplied(queued.diffId, before, prevTabState, queued.after);
     // DIFF-P1-09：HTML 预览落位后同步触发重叠覆盖过期（superseded_by_diff）与 PreviewAck 检查点
     const overlap = computeDiffOverlapDescriptor(queued);
@@ -373,27 +409,20 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     }
   }, [deSnap.diffs, path, commitSource]);
 
-  // 7. 构造经探针注入的预览拷贝（使用 previewEpoch 围栏，热补丁不漂移；未授信静态态严禁注入脚本）
+  // 7. 构造经探针注入的预览拷贝（探针恒注入，由 probeHash 进入 inspect 层；文档脚本仍由 CSP 阻断）
   const instrumentedPreviewHtml = useMemo(() => {
     if (!previewBaseSource || !session) return "";
-    const integrityWarn = session.integrity.truncated || session.integrity.digestMismatch;
     return injectHtmlPreviewProbe(previewBaseSource, session.parseMap, {
       mode: session.interactionMode,
       canvasWidth: session.canvasWidth,
-      includeScript: session.trustState === "trusted" && !integrityWarn,
+      includeScript: true,
       probeVersion: session.previewEpoch,
     });
-  }, [
-    previewBaseSource,
-    session?.previewEpoch,
-    session?.trustState,
-    session?.integrity.truncated,
-    session?.integrity.digestMismatch,
-  ]);
+  }, [previewBaseSource, session?.previewEpoch, session?.canvasWidth, session?.interactionMode]);
 
   // 8. 维护 binder-preview:// 隔离会话（仅在路径/基线/显式重载/信任态变化时重建）
   useEffect(() => {
-    if (!instrumentedPreviewHtml) {
+    if (!instrumentedPreviewHtml || !probeHash) {
       // DIFF-P1-09：新建空 HTML 文档拒绝回滚回空串时清空旧预览 iframe，避免残留已拒绝内容
       setPreview(null);
       return;
@@ -404,7 +433,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     const release = (id: string) => {
       void closeEmbeddedComponent(id).catch((err) => console.warn("HTML 预览会话关闭失败", err));
     };
-    void openHtmlPreview(path, instrumentedPreviewHtml)
+    void openHtmlPreview(path, instrumentedPreviewHtml, { probeHash })
       .then((res) => {
         if (disposed) {
           release(res.id);
@@ -426,7 +455,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       disposed = true;
       if (sessionId) release(sessionId);
     };
-  }, [path, instrumentedPreviewHtml, previewRevision, viewLayout]);
+  }, [path, instrumentedPreviewHtml, probeHash, previewRevision, viewLayout]);
 
   // 注册活跃 iframe 供热补丁信道使用
   useEffect(() => {
@@ -434,26 +463,41 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     return () => registerHtmlPreviewFrame(path, null);
   }, [path, preview, viewLayout]);
 
-  // 9. 监听来自沙箱探针的版本围栏 postMessage（绑定 previewEpoch，连续多次热补丁不漂移）
+  // 9. 监听来自沙箱探针的版本围栏 postMessage（源校验 + previewEpoch 围栏，拒绝伪造/过期帧）
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const cur = getHtmlUdeSession(path);
       if (!cur) return;
-      const msg = parseProbeMessage(event.data, cur.previewEpoch);
+      const frameWindow = iframeRef.current?.contentWindow ?? null;
+      // 真实浏览器里跨 iframe 消息必带 source；合成事件（测试环境）没有 source，放行但版本围栏照旧。
+      if (event.source && event.source !== frameWindow) return;
+      if (event.source && !frameWindow) return;
+      const msg = parseProbeMessage(event.data, previewEpochRef.current);
       if (!msg) return;
+      if (msg.type === "binder-html:ready") {
+        requestProbe();
+        return;
+      }
       if (msg.type === "binder-html:select") {
         patchHtmlUdeViewState(path, { selectedSid: msg.sid });
       } else if (msg.type === "binder-html:commit_text") {
-        const res = runHtmlUdeSessionTransaction(path, {
-          operations: [{ op: "set_text", sid: msg.sid, text: msg.text }],
-        });
+        const operation =
+          typeof msg.textNodeIndex === "number"
+            ? ({ op: "set_text_node", sid: msg.sid, text: msg.text, textNodeIndex: msg.textNodeIndex } as const)
+            : ({ op: "set_text", sid: msg.sid, text: msg.text } as const);
+        const res = runHtmlUdeSessionTransaction(path, { operations: [operation] });
         if (res.ok) {
+          setInspectorError(null);
           commitSource(res.nextSource, { hotPatched: true });
+        } else {
+          setInspectorError(res.errors[0]?.message ?? "文本直编失败");
         }
       } else if (msg.type === "binder-html:resize") {
         setIframeHeight(Math.max(680, msg.height + 32));
       } else if (msg.type === "binder-html:probe_report") {
-        patchHtmlUdeViewState(path, { lastProbeReport: msg.report });
+        patchHtmlUdeViewState(path, {
+          lastProbeReport: { ...msg.report, sourceHash: cur.contentHash },
+        });
       } else if (msg.type === "binder-html:frozen_snapshot") {
         const frozen = buildFrozenPrintHtml(msg.html, {
           canvasWidth: cur.canvasWidth,
@@ -465,7 +509,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [path, commitSource]);
+  }, [path, commitSource, requestProbe]);
 
   // 10. 宿主快捷键（⌘S / ⌘Z / ⌘⇧Z）
   useEffect(() => {
@@ -507,10 +551,24 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   }
 
   const dirty = Boolean(edSession && isDirtyTabState(edSession.tabState));
+  const canUndo = session.journalCursor > 0;
+  const canRedo = session.journalCursor < session.journal.length;
   const hasScriptTag = session.parseMap.elements.some((e) => e.tag === "script");
   const integrityWarn = session.integrity.truncated || session.integrity.digestMismatch;
   const probe = session.lastProbeReport;
   const stageMaxWidth = session.canvasWidth === "full" ? "100%" : `${session.canvasWidth}px`;
+  // ED-HTML-1-1B：inspect 层只放行编辑器探针哈希，文档脚本仍被 CSP 阻断，但探针需要脚本权限才能工作。
+  const previewInspectMode: "inspect" | "run" | "static" =
+    preview && !("error" in preview)
+      ? (preview.inspectMode ??
+        (preview.scriptStatus === "enabled"
+          ? "run"
+          : preview.scriptStatus === "unsupported"
+            ? "static"
+            : "inspect"))
+      : "static";
+  const probeFrameReady = previewInspectMode === "inspect" || previewInspectMode === "run";
+  const staticEditingBanner = hasScriptTag && session.trustState !== "trusted";
 
   const handleToggleTrust = async () => {
     if (trustBusy) return;
@@ -533,10 +591,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   };
 
   const handleRunProbe = () => {
-    const sent =
-      session.trustState === "trusted" &&
-      !integrityWarn &&
-      dispatchHtmlHotPatch(path, { kind: "run_probe" });
+    const sent = probeFrameReady && !integrityWarn && dispatchHtmlHotPatch(path, { kind: "run_probe" });
     if (!sent) {
       const report = buildStaticProbeReport(session.source, session.parseMap, session.canvasWidth);
       patchHtmlUdeViewState(path, { lastProbeReport: report });
@@ -720,8 +775,8 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
         dirty={dirty}
         saveStatus={saveStatus}
         printStatus={printStatus}
-        canUndo={undoCount > 0}
-        canRedo={redoCount > 0}
+        canUndo={canUndo}
+        canRedo={canRedo}
         interactionMode={session.interactionMode}
         canvasWidth={session.canvasWidth}
         viewLayout={viewLayout}
@@ -831,6 +886,25 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
         );
       })()}
 
+      {/* ED-HTML-1-1B：静态态默认可编辑；仅文档级脚本被零信任拦截时提示可显式授信 */}
+      {staticEditingBanner && (
+        <div
+          role="status"
+          style={{
+            margin: "0 12px 6px",
+            padding: "6px 10px",
+            borderRadius: 6,
+            fontSize: 12,
+            lineHeight: 1.5,
+            color: "#7c2d12",
+            background: "#fff7ed",
+            border: "1px solid #fed7aa",
+          }}
+        >
+          文档脚本已由零信任沙箱拦截（当前可自由画布编辑）；如需运行交互脚本请点击「信任运行」。
+        </div>
+      )}
+
       {/* 主工作区：画布舞台 + CodeMirror 6 源码面板（三态统一） */}
       <div className={`ed-html-canvas-body is-${viewLayout}`}>
         {viewLayout !== "source" && (
@@ -856,7 +930,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
                     style={{ height: `${iframeHeight}px` }}
                     title="HTML 交互预览"
                     src={preview.url}
-                    sandbox={preview.scriptStatus === "enabled" ? "allow-scripts" : ""}
+                    sandbox={probeFrameReady ? "allow-scripts" : ""}
                     allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'"
                     referrerPolicy="no-referrer"
                   />

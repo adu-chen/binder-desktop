@@ -10,6 +10,7 @@
 export * from "./types";
 export * from "./vault";
 export * from "./parseMap";
+export * from "./envelope";
 export * from "./ops";
 export * from "./inspectorRuntime";
 export * from "./officePresets";

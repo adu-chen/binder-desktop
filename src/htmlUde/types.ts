@@ -36,6 +36,47 @@ export interface HtmlRuntimeProbeReport {
   viewportWidth: number;
   scrollHeight: number;
   elementCount: number;
+  /** 报告对应的源码指纹；缺省表示未知（旧探针或静态报告）。 */
+  sourceHash?: string;
+}
+
+export interface HtmlProbeViewport {
+  width: number;
+  height: number;
+}
+
+export interface HtmlProbeBrokenAsset {
+  tag: string;
+  url: string;
+  sid: number | null;
+  reason: "broken_image" | "zero_size_image";
+}
+
+export interface HtmlProbeOverflowNode {
+  sid: number;
+  tag: string;
+  right: number;
+  viewportWidth: number;
+}
+
+export interface HtmlProbeOverlapPair {
+  aSid: number;
+  bSid: number;
+  overlapRatio: number;
+}
+
+/**
+ * ED-HTML-1-1B：真实运行态体检报告。在旧 `HtmlRuntimeProbeReport` 之上补齐
+ * 断图、溢出节点、重叠对、空态与预览纪元，供 `needsSelfHeal` / `hostDiagnostics` 使用。
+ */
+export interface HtmlProbeReportV2 extends HtmlRuntimeProbeReport {
+  runtimeErrors: HtmlRuntimeProbeError[];
+  brokenAssets: HtmlProbeBrokenAsset[];
+  overflowNodes: HtmlProbeOverflowNode[];
+  overlapPairs: HtmlProbeOverlapPair[];
+  emptyStateDetected: boolean;
+  viewport: HtmlProbeViewport;
+  previewEpoch: number;
 }
 
 export type HtmlHotPatchCommand =
@@ -52,9 +93,16 @@ export type HtmlHotPatchCommand =
 export type HtmlProbeIncomingMessage =
   | { type: "binder-html:ready"; v: number }
   | { type: "binder-html:select"; v: number; sid: number; tag: string; text: string }
-  | { type: "binder-html:commit_text"; v: number; sid: number; text: string }
+  | {
+      type: "binder-html:commit_text";
+      v: number;
+      sid: number;
+      text: string;
+      /** ED-HTML-1-1B：精准文本节点索引；缺省表示旧探针的整段提交。 */
+      textNodeIndex?: number;
+    }
   | { type: "binder-html:resize"; v: number; height: number }
-  | { type: "binder-html:probe_report"; v: number; report: HtmlRuntimeProbeReport }
+  | { type: "binder-html:probe_report"; v: number; report: HtmlProbeReportV2 }
   | { type: "binder-html:frozen_snapshot"; v: number; html: string };
 
 export interface HtmlIntegrityDiagnosis {
@@ -126,8 +174,22 @@ export type HtmlUdeOp =
   | { op: "str_replace"; oldText: string; newText: string; sid?: number; replaceAll?: boolean }
   | { op: "replace_element"; sid: number; html: string }
   | { op: "set_inner_html"; sid: number; html: string }
-  | { op: "set_text"; sid: number; text: string }
-  | { op: "set_text_node"; sid: number; index: number; text: string }
+  | {
+      op: "set_text";
+      sid: number;
+      text: string;
+      /** 目标元素含子元素时默认拒绝（FLATTEN_REJECTED）；显式 true 才允许拍平。 */
+      allowFlattenChildren?: boolean;
+    }
+  | {
+      op: "set_text_node";
+      sid: number;
+      text: string;
+      /** 精准替换第 N 个直接子文本节点（与 `index` 二选一，优先 textNodeIndex）。 */
+      textNodeIndex?: number;
+      /** 旧字段别名，等价 textNodeIndex。 */
+      index?: number;
+    }
   | {
       op: "wrap_text";
       sid: number;
@@ -176,13 +238,30 @@ export type HtmlUdeErrorCode =
   | "INVALID_JSON_ISLAND"
   | "OVERLAPPING_PATCHES"
   | "UNRESOLVED_VAULT_TOKEN"
-  | "INVALID_OPERATION";
+  | "INVALID_OPERATION"
+  | "UNSUPPORTED_OPERATION"
+  | "INVALID_PARAMETER"
+  | "FLATTEN_REJECTED"
+  | "PROTECTED_REGION";
+
+export type HtmlUdeWarningCode =
+  | "STRUCTURE_PARSE_ERROR"
+  | "STRUCTURE_TRUNCATED"
+  | "ENVELOPE_MIXED_EOL"
+  | "PROTECTED_REGION_SKIPPED";
+
+export interface HtmlUdeWarning {
+  code: HtmlUdeWarningCode;
+  message: string;
+}
 
 export interface HtmlUdeDiagnosticError {
   index: number;
   code: HtmlUdeErrorCode;
   message: string;
   sid?: number;
+  /** 出错字段名（INVALID_PARAMETER 时必填）。 */
+  field?: string;
 }
 
 export interface HtmlTextPatch {
@@ -196,6 +275,10 @@ export interface HtmlUdeTransactionRequest {
   expectedRevision?: number;
   expectedContentHash?: string;
   dryRun?: boolean;
+  /** 默认 true：事务后做一次轻量 parse5 结构体检并回传 warnings（不阻断）。 */
+  validateStructure?: boolean;
+  /** 默认 true：校验 BOM/换行/尾换行并回传 warnings（不阻断）。 */
+  validateEnvelope?: boolean;
 }
 
 export interface HtmlUdeCommitResult {
@@ -205,4 +288,46 @@ export interface HtmlUdeCommitResult {
   nextRevision: number;
   nextContentHash: string;
   errors: HtmlUdeDiagnosticError[];
+  /** 非阻断结构/信封告警（ED-HTML-1-2 起）。 */
+  warnings?: HtmlUdeWarning[];
+}
+
+export type HtmlJournalOrigin = "user" | "agent";
+
+/**
+ * ED-HTML-1-3：单条事务日志。`ops` 条目可在新基线上确定性重放；
+ * `source` 条目是整篇编辑屏障（源码视图/整文档替换），只能在前置基线未漂移时套用。
+ */
+export interface HtmlJournalEntry {
+  entryId: string;
+  origin: HtmlJournalOrigin;
+  diffId?: string;
+  kind: "ops" | "source";
+  ops?: HtmlUdeOp[];
+  beforeSource: string;
+  afterSource: string;
+  tombstoned: boolean;
+  accepted?: boolean;
+  timestamp: number;
+}
+
+export interface HtmlJournalConflict {
+  entryId: string;
+  reason: string;
+}
+
+export interface HtmlJournalReplayResult {
+  ok: boolean;
+  source: string;
+  appliedEntries: number;
+  tombstonedEntries: number;
+  conflict?: HtmlJournalConflict;
+}
+
+export interface HtmlRejectProposalResult {
+  ok: boolean;
+  nextSource?: string;
+  preservedUserOps: number;
+  fallbackFullRollback?: boolean;
+  conflict?: HtmlJournalConflict;
 }

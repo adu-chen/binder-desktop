@@ -4,9 +4,11 @@ import {
   executeHtmlUdeOperations,
   foldHtmlVault,
   getHtmlUdeSession,
+  inspectHtmlStructure,
   serializeHtmlUdeForDisk,
   upsertHtmlUdeSession,
   type HtmlElementEntry,
+  type HtmlProbeReportV2,
   type HtmlUdeOp,
   type HtmlUdeSession,
 } from "../htmlUde";
@@ -23,7 +25,13 @@ import { buildPendingDiffTargetIndex, projectAgentDiffAwareness } from "../diffC
  * boundary: in=HtmlAgentInspectOrStageArgs | out=VaultFoldedHtmlInspectSnapshotOrValidatedStageDiffPayload | does_not=write_disk_or_expose_raw_base64_blobs
  */
 
-export type HtmlInspectMode = "overview" | "outline" | "query" | "read_node" | "runtime_check";
+export type HtmlInspectMode =
+  | "overview"
+  | "outline"
+  | "query"
+  | "read_node"
+  | "runtime_check"
+  | "runtime_probe";
 
 export interface HtmlOpCatalogEntry {
   op: string;
@@ -37,16 +45,17 @@ const HTML_OP_CATALOG: HtmlOpCatalogEntry[] = [
   {
     op: "set_text",
     domain: "text",
-    summary: "替换目标 sid 元素的纯文本内容（自动 HTML 转义，保留标签属性与外层结构）",
-    params: "{ op: 'set_text', sid: number, text: string }",
+    summary:
+      "设置目标 sid 元素的纯文本内容（自动 HTML 转义）；含子元素时默认拒绝（FLATTEN_REJECTED），需显式 allowFlattenChildren=true",
+    params: "{ op: 'set_text', sid: number, text: string, allowFlattenChildren?: boolean }",
     example: { op: "set_text", sid: 5, text: "2026 年度经营总览" },
   },
   {
     op: "set_text_node",
     domain: "text",
-    summary: "精确替换目标 sid 元素的第 index 个直接子文本节点，不破坏同级内联子标签",
-    params: "{ op: 'set_text_node', sid: number, index: number, text: string }",
-    example: { op: "set_text_node", sid: 8, index: 0, text: "核心结论：" },
+    summary: "精准替换目标 sid 元素的第 textNodeIndex 个直接子文本节点，保留兄弟与内联子元素",
+    params: "{ op: 'set_text_node', sid: number, textNodeIndex: number, text: string }",
+    example: { op: "set_text_node", sid: 8, textNodeIndex: 0, text: "核心结论：" },
   },
   {
     op: "wrap_text",
@@ -127,6 +136,42 @@ const HTML_OP_CATALOG: HtmlOpCatalogEntry[] = [
   },
 ];
 
+/**
+ * 桥接宏算子：在进入 `ops.ts` 前由 `uiAgentBridge` 展开为 `insert_html`
+ * （图片转内联 data URL / HTML 片段内联），因此不参与执行器 switch。
+ */
+const HTML_BRIDGE_OP_CATALOG: HtmlOpCatalogEntry[] = [
+  {
+    op: "embed_image",
+    domain: "structure",
+    summary:
+      "把工作区图片资产内联为自包含 data URL 并插入目标位置（由 SYS-UI-BRIDGE 展开为 insert_html，不访问网络）",
+    params:
+      "{ op: 'embed_image', sid: number, position: 'before'|'after'|'prepend'|'append', sourceRelPath: string, alt?: string, width?: number|string, height?: number|string }",
+    example: {
+      op: "embed_image",
+      sid: 12,
+      position: "after",
+      sourceRelPath: ".binder/assets/map.png",
+      alt: "区域分布",
+    },
+  },
+  {
+    op: "embed_html_asset",
+    domain: "structure",
+    summary:
+      "把工作区 HTML 片段资产内联插入（仅接受 .binder/assets/ 下的 .html，由 SYS-UI-BRIDGE 展开为 insert_html）",
+    params:
+      "{ op: 'embed_html_asset', sid: number, position: 'before'|'after'|'prepend'|'append', sourceRelPath: string }",
+    example: {
+      op: "embed_html_asset",
+      sid: 12,
+      position: "after",
+      sourceRelPath: ".binder/assets/kpi.html",
+    },
+  },
+];
+
 export function getHtmlOpCatalog(domain?: string, query?: string) {
   const normDomain = domain?.trim().toLowerCase() ?? "all";
   const normQuery = query?.trim().toLowerCase() ?? "";
@@ -141,13 +186,23 @@ export function getHtmlOpCatalog(domain?: string, query?: string) {
     domains: ["text", "structure", "style", "data", "replace"],
     total: filtered.length,
     operations: filtered,
+    // ED-HTML-1-2：两个桥接宏算子由 SYS-UI-BRIDGE 展开为 insert_html，不进入 ops.ts 执行器。
+    bridgeOperations: HTML_BRIDGE_OP_CATALOG,
+    totalWithBridge: filtered.length + HTML_BRIDGE_OP_CATALOG.length,
   };
 }
 
 async function ensureHtmlUdeSessionReady(relPath: string): Promise<HtmlUdeSession | null> {
   const existing = getHtmlUdeSession(relPath);
-  if (existing) return existing;
   const edSess = edStore.getSnapshot().sessions[relPath];
+  if (existing) {
+    // ED-HTML-1-3：无头/非活动预览只推进 edStore，htmlUde 会话可能滞后；
+    // 与编 store 真值对账，避免下一次 html_edit 基于旧基线生成 before/after。
+    if (edSess && edSess.content !== null && edSess.content !== existing.source) {
+      return upsertHtmlUdeSession(relPath, edSess.content, { revision: 1, resetJournal: true });
+    }
+    return existing;
+  }
   if (edSess && edSess.content !== null) {
     return upsertHtmlUdeSession(relPath, edSess.content, { revision: 1 });
   }
@@ -337,17 +392,79 @@ export async function inspectHtmlDocument(
     };
   }
 
-  // mode === "runtime_check"
-  const report =
-    session.lastProbeReport ??
-    buildStaticProbeReport(session.source, session.parseMap, session.canvasWidth);
+  // mode === "runtime_check" | "runtime_probe"
+  // 只认「同一内容指纹 + runtime 模式」的报告；编辑后的旧报告一律视为陈旧，不再假绿。
+  const cached = session.lastProbeReport as HtmlProbeReportV2 | null;
+  const fresh = Boolean(
+    cached &&
+      cached.mode === "runtime" &&
+      cached.sourceHash &&
+      cached.sourceHash === session.contentHash,
+  );
+  if (!fresh) {
+    const staticReport = buildStaticProbeReport(session.source, session.parseMap, session.canvasWidth);
+    return {
+      ...baseMeta,
+      report: { ...staticReport, sourceHash: session.contentHash },
+      probeStatus: "stale",
+      diagnostics: [],
+      needsSelfHeal: session.integrity.truncated || session.integrity.digestMismatch,
+    };
+  }
+  const report = cached as HtmlProbeReportV2;
   const needsSelfHeal =
     !report.ok || session.integrity.truncated || session.integrity.digestMismatch;
   return {
     ...baseMeta,
     report,
+    probeStatus: "fresh",
+    diagnostics: buildProbeDiagnostics(report),
     needsSelfHeal,
   };
+}
+
+function buildProbeDiagnostics(report: HtmlProbeReportV2) {
+  const diagnostics: Array<Record<string, unknown>> = [];
+  for (const error of report.runtimeErrors.slice(0, 20)) {
+    diagnostics.push({
+      code: error.kind === "console_error" ? "HTML_CONSOLE_ERROR" : "HTML_RUNTIME_ERROR",
+      severity: "error",
+      message: error.message,
+      ...(typeof error.line === "number" ? { line: error.line } : {}),
+    });
+  }
+  for (const asset of report.brokenAssets.slice(0, 10)) {
+    diagnostics.push({
+      code: "HTML_BROKEN_ASSET",
+      severity: "error",
+      message: `断图/零尺寸图片：${asset.url}`,
+      ...(asset.sid ? { sid: asset.sid } : {}),
+    });
+  }
+  for (const node of report.overflowNodes.slice(0, 10)) {
+    diagnostics.push({
+      code: "HTML_HORIZONTAL_OVERFLOW",
+      severity: "warning",
+      message: `节点横向溢出（right=${node.right}）`,
+      sid: node.sid,
+    });
+  }
+  for (const pair of report.overlapPairs.slice(0, 10)) {
+    diagnostics.push({
+      code: "HTML_BLOCK_OVERLAP",
+      severity: "warning",
+      message: `块重叠：sid:${pair.aSid} 与 sid:${pair.bSid}（重叠 ${Math.round(pair.overlapRatio * 100)}%）`,
+      sid: pair.aSid,
+    });
+  }
+  if (report.emptyStateDetected) {
+    diagnostics.push({
+      code: "HTML_EMPTY_STATE",
+      severity: "warning",
+      message: "页面近似空态（正文极少且无图片/表格/交互元素）",
+    });
+  }
+  return diagnostics;
 }
 
 export interface HtmlStageRequest {
@@ -403,6 +520,10 @@ export async function stageHtmlEditTransaction(relPath: string, req: HtmlStageRe
 
   const nextMap = buildHtmlParseMap(sanitizedNext, commit.nextRevision, session.parseMap);
   const runtimeCheck = buildStaticProbeReport(sanitizedNext, nextMap, session.canvasWidth);
+  // ED-HTML-1-1B：编辑路径先做真实结构体检；运行态诊断由画布在应用提案后回传，
+  // 由下一步 html_inspect(runtime_probe) 读取（避免用「静态假绿」冒充运行态）。
+  const structure = inspectHtmlStructure(sanitizedNext);
+  const needsSelfHeal = structure.truncated || structure.errorCount > 0;
   // DiffCore P0：提取 HTML-UDE 变更后的存活 sid 作为结构化锚点（纯 remove 回退父级存活 sid）
   const rawSids: number[] = [];
   for (const op of req.operations) {
@@ -469,6 +590,9 @@ export async function stageHtmlEditTransaction(relPath: string, req: HtmlStageRe
     afterSnippet: foldSnippet(sanitizedNext, 2400),
     nextSource: sanitizedNext,
     runtimeCheck,
-    needsSelfHeal: !runtimeCheck.ok,
+    structureWarnings: structure.warnings,
+    runtimeCheckDeferred: true,
+    probeStatus: "deferred",
+    needsSelfHeal,
   };
 }

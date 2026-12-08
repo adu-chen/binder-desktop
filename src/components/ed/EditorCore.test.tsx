@@ -1210,11 +1210,16 @@ it("WP-HTML-UDE-FOUNDATION-01：定宽纵向画布支持幅面切换、外部零
     expect(quickBar.querySelector('[aria-label="撤销"]')).toBeNull();
     expect(quickBar.querySelector('[aria-label="重做"]')).toBeNull();
     const frame = await view.findByTitle("HTML 交互预览");
-    await waitFor(() => expect(frame.getAttribute("sandbox")).toBe(""));
+    // ED-HTML-1-1B：未授信静态 HTML 也注入编辑器探针（仅 probeHash 放行），画布直编默认可用；
+    // 文档级 <script> 仍由零信任 CSP 阻断，故保留「静态零脚本安全态」徽章并给出可授信横幅。
+    await waitFor(() => expect(frame.getAttribute("sandbox")).toBe("allow-scripts"));
     expect(view.getByText("静态零脚本安全态")).toBeTruthy();
+    expect(view.getByText(/文档脚本已由零信任沙箱拦截/)).toBeTruthy();
     const firstPreviewArg = String(open.mock.calls[0]?.[1] ?? "");
     expect(firstPreviewArg).toContain('data-binder-sid="');
-    expect(firstPreviewArg).not.toContain('data-binder-probe="1"');
+    expect(firstPreviewArg).toContain('data-binder-probe="1"');
+    const firstPreviewOptions = open.mock.calls[0]?.[2] as { probeHash?: string } | undefined;
+    expect(firstPreviewOptions?.probeHash).toMatch(/^[A-Za-z0-9+/]{43}=$/);
 
     // 2. 定宽纵向画布档位切换（宽幅 1120 -> 更新 .ed-html-stage-frame maxWidth）
     fireEvent.click(view.getByRole("button", { name: "宽幅 1120" }));
@@ -1250,6 +1255,107 @@ it("WP-HTML-UDE-FOUNDATION-01：定宽纵向画布支持幅面切换、外部零
 });
 
 // covers: BR-ED-DATA-010, BR-PRV-DATA-004
+it("ED-HTML-1-1B：静态 HTML 默认进入 inspect 可编辑层，textNodeIndex 精准提交且伪源消息被丢弃", async () => {
+  const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
+  const { clearHtmlUdeSession, getHtmlUdeSession } = await import("../../htmlUde");
+  const prv = await import("../../services/prvService");
+  const open = vi.spyOn(prv, "openHtmlPreview").mockResolvedValue({
+    id: "inspect-preview",
+    scriptStatus: "static",
+    inspectMode: "inspect",
+    trustState: "untrusted",
+    integrity: { ok: true, truncated: false, digestMismatch: false },
+    url: "binder-preview://localhost/inspect-preview/report.html",
+  });
+  const close = vi.spyOn(prv, "closeEmbeddedComponent").mockResolvedValue();
+  const source =
+    '<!doctype html><html><head><title>静态报告</title></head><body><p id="lead">Hello <strong>Binder</strong> world</p></body></html>';
+  clearHtmlUdeSession("static-report.html");
+  edStore.reset();
+  edStore.loadDoc("static-report.html", source, 1, null, "html_file", "text");
+  const view = render(<HtmlCanvasEditor path="static-report.html" />);
+  try {
+    const frame = await view.findByTitle("HTML 交互预览");
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+    const sess = getHtmlUdeSession("static-report.html")!;
+
+    // 1) 伪造来源（父窗口自身）的消息必须被 event.source 校验丢弃
+    const beforeSource = sess.source;
+    act(() =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "binder-html:commit_text", v: sess.previewEpoch, sid: 3, text: "hacked" },
+          source: window as unknown as MessageEventSource,
+        }),
+      ),
+    );
+    expect(getHtmlUdeSession("static-report.html")!.source).toBe(beforeSource);
+
+    // 2) 精准文本节点提交：只改第二个直接文本节点，保留 <strong>
+    const leadSid = sess.parseMap.elements.find((el) => el.idAttr === "lead")!.sid;
+    act(() =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: "binder-html:commit_text",
+            v: sess.previewEpoch,
+            sid: leadSid,
+            textNodeIndex: 1,
+            text: " world!",
+          },
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(getHtmlUdeSession("static-report.html")!.source).toContain(
+        "<strong>Binder</strong> world!",
+      ),
+    );
+
+    // 3) 探针报告绑定当前内容指纹，供 html_inspect(runtime_probe) 判定新鲜度
+    act(() =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: "binder-html:probe_report",
+            v: sess.previewEpoch,
+            report: {
+              ok: false,
+              mode: "runtime",
+              timestamp: Date.now(),
+              errors: [{ kind: "error", message: "boom" }],
+              runtimeErrors: [{ kind: "error", message: "boom" }],
+              overflowSids: [],
+              overflowNodes: [],
+              brokenAssets: [],
+              overlapPairs: [],
+              emptyStateDetected: false,
+              assertions: [],
+              viewport: { width: 900, height: 700 },
+              viewportWidth: 900,
+              scrollHeight: 1200,
+              elementCount: 3,
+              previewEpoch: sess.previewEpoch,
+            },
+          },
+        }),
+      ),
+    );
+    await waitFor(() => {
+      const latest = getHtmlUdeSession("static-report.html")!;
+      const report = latest.lastProbeReport as
+        | { sourceHash?: string; runtimeErrors?: unknown[] }
+        | null;
+      expect(report?.sourceHash).toBe(latest.contentHash);
+      expect(report?.runtimeErrors?.length).toBe(1);
+    });
+  } finally {
+    view.unmount();
+    open.mockRestore();
+    close.mockRestore();
+  }
+});
+
 it("WP-HTML-UDE-CANVAS-02：独立宿主画布点选自动激活元素格式上下文页签、零重载热补丁、单真值保存与撤销重做及定格打印", async () => {
   const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
   const { getHtmlUdeSession } = await import("../../htmlUde");

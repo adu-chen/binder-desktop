@@ -1,4 +1,5 @@
 import { decodedOffsetToRaw } from "./parseMap";
+import { inspectHtmlEnvelope, inspectHtmlStructure } from "./envelope";
 import type {
   HtmlElementEntry,
   HtmlParseMap,
@@ -6,6 +7,7 @@ import type {
   HtmlUdeCommitResult,
   HtmlUdeDiagnosticError,
   HtmlUdeTransactionRequest,
+  HtmlUdeWarning,
 } from "./types";
 import { computeHtmlContentHash, VAULT_TOKEN_PREFIX } from "./vault";
 
@@ -40,6 +42,198 @@ export function escapeHtmlText(text: string): string {
 
 function escapeHtmlAttr(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+}
+
+const INSERT_POSITIONS = new Set(["before", "after", "prepend", "append"]);
+const MOVE_POSITIONS = new Set(["before", "after"]);
+const SCRIPT_PROTECTED_TAGS = new Set(["script", "style"]);
+const ATTRIBUTE_NAME_RE = /^[^\s"'<>/=]+$/;
+const INLINE_TAG_RE = /^[a-zA-Z][a-zA-Z0-9-]*$/;
+const BASE64_ASSET_RE = /data:[a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]{64,}/g;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function invalidParameter(index: number, field: string, message: string): HtmlUdeDiagnosticError {
+  return { index, code: "INVALID_PARAMETER", message, field };
+}
+
+function hasOwn(record: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(record, key);
+}
+
+/**
+ * ED-HTML-1-2：进入编译前的逐算子参数校验。
+ * 目的：杜绝 `undefined` 字面量写入源码、非法枚举静默降级、未知算子静默成功。
+ */
+function validateOperation(raw: unknown, index: number): HtmlUdeDiagnosticError | null {
+  if (!isRecord(raw)) return invalidParameter(index, "operation", "操作必须是对象");
+  if (!isNonEmptyString(raw.op)) return invalidParameter(index, "op", "操作缺少 op 字段");
+  const requireSid = (): HtmlUdeDiagnosticError | null =>
+    isPositiveInteger(raw.sid) ? null : invalidParameter(index, "sid", "sid 必须是正整数");
+  switch (raw.op) {
+    case "str_replace":
+      if (!isNonEmptyString(raw.oldText)) return invalidParameter(index, "oldText", "oldText 不能为空");
+      if (!isString(raw.newText)) return invalidParameter(index, "newText", "newText 必须是字符串");
+      if (hasOwn(raw, "sid") && !isPositiveInteger(raw.sid)) {
+        return invalidParameter(index, "sid", "sid 必须是正整数");
+      }
+      if (hasOwn(raw, "replaceAll") && typeof raw.replaceAll !== "boolean") {
+        return invalidParameter(index, "replaceAll", "replaceAll 必须是布尔值");
+      }
+      return null;
+    case "replace_element":
+    case "set_inner_html":
+      if (requireSid()) return requireSid();
+      if (!isString(raw.html)) return invalidParameter(index, "html", "html 必须是字符串");
+      return null;
+    case "set_text":
+      if (requireSid()) return requireSid();
+      if (!isString(raw.text)) return invalidParameter(index, "text", "text 必须是字符串");
+      if (hasOwn(raw, "allowFlattenChildren") && typeof raw.allowFlattenChildren !== "boolean") {
+        return invalidParameter(index, "allowFlattenChildren", "allowFlattenChildren 必须是布尔值");
+      }
+      return null;
+    case "set_text_node": {
+      if (requireSid()) return requireSid();
+      if (!isString(raw.text)) return invalidParameter(index, "text", "text 必须是字符串");
+      const hasNew = hasOwn(raw, "textNodeIndex");
+      const hasLegacy = hasOwn(raw, "index");
+      if (hasNew && hasLegacy) {
+        return invalidParameter(index, "textNodeIndex", "textNodeIndex 与 index 只能传一个");
+      }
+      if (!hasNew && !hasLegacy) {
+        return invalidParameter(index, "textNodeIndex", "必须提供 textNodeIndex（或旧字段 index）");
+      }
+      const value = hasNew ? raw.textNodeIndex : raw.index;
+      if (!isNonNegativeInteger(value)) {
+        return invalidParameter(index, "textNodeIndex", "文本节点索引必须是非负整数");
+      }
+      return null;
+    }
+    case "wrap_text": {
+      if (requireSid()) return requireSid();
+      if (!isNonNegativeInteger(raw.index)) return invalidParameter(index, "index", "index 必须是非负整数");
+      if (!isNonNegativeInteger(raw.start) || !isNonNegativeInteger(raw.end)) {
+        return invalidParameter(index, "start", "start/end 必须是非负整数");
+      }
+      if ((raw.end as number) <= (raw.start as number)) {
+        return invalidParameter(index, "end", "end 必须大于 start");
+      }
+      if (!isNonEmptyString(raw.tag) || !INLINE_TAG_RE.test(raw.tag)) {
+        return invalidParameter(index, "tag", "tag 必须是合法标签名");
+      }
+      if (hasOwn(raw, "attrs")) {
+        if (!isRecord(raw.attrs)) return invalidParameter(index, "attrs", "attrs 必须是对象");
+        for (const [key, value] of Object.entries(raw.attrs)) {
+          if (!ATTRIBUTE_NAME_RE.test(key)) return invalidParameter(index, "attrs", `非法属性名 ${key}`);
+          if (!isString(value)) return invalidParameter(index, "attrs", `属性 ${key} 的值必须是字符串`);
+        }
+      }
+      return null;
+    }
+    case "insert_html":
+      if (requireSid()) return requireSid();
+      if (!isString(raw.position) || !INSERT_POSITIONS.has(raw.position)) {
+        return invalidParameter(index, "position", "position 必须是 before/after/prepend/append");
+      }
+      if (!isString(raw.html)) return invalidParameter(index, "html", "html 必须是字符串");
+      return null;
+    case "remove":
+      return requireSid();
+    case "move":
+      if (requireSid()) return requireSid();
+      if (!isPositiveInteger(raw.refSid)) return invalidParameter(index, "refSid", "refSid 必须是正整数");
+      if (!isString(raw.position) || !MOVE_POSITIONS.has(raw.position)) {
+        return invalidParameter(index, "position", "position 必须是 before/after");
+      }
+      return null;
+    case "set_attr":
+      if (requireSid()) return requireSid();
+      if (!isNonEmptyString(raw.name) || !ATTRIBUTE_NAME_RE.test(raw.name)) {
+        return invalidParameter(index, "name", "name 必须是合法属性名");
+      }
+      if (raw.value !== null && !isString(raw.value)) {
+        return invalidParameter(index, "value", "value 必须是字符串或 null");
+      }
+      return null;
+    case "set_style": {
+      if (requireSid()) return requireSid();
+      if (!isRecord(raw.styles) || Object.keys(raw.styles).length === 0) {
+        return invalidParameter(index, "styles", "styles 必须是非空对象");
+      }
+      for (const [key, value] of Object.entries(raw.styles)) {
+        if (!isNonEmptyString(key)) return invalidParameter(index, "styles", "样式键不能为空");
+        if (value !== null && !isString(value)) {
+          return invalidParameter(index, "styles", `样式 ${key} 的值必须是字符串或 null`);
+        }
+      }
+      return null;
+    }
+    case "set_css_token":
+      if (!isNonEmptyString(raw.name)) return invalidParameter(index, "name", "name 不能为空");
+      if (!isString(raw.value)) return invalidParameter(index, "value", "value 必须是字符串");
+      return null;
+    case "patch_json_island":
+      if (!isNonEmptyString(raw.islandId)) return invalidParameter(index, "islandId", "islandId 不能为空");
+      if (!isRecord(raw.patch)) return invalidParameter(index, "patch", "patch 必须是对象");
+      return null;
+    case "embed_image":
+    case "embed_html_asset":
+      return {
+        index,
+        code: "UNSUPPORTED_OPERATION",
+        message: `${raw.op} 由 SYS-UI-BRIDGE 展开为 insert_html，不应直接进入 ops.ts`,
+      };
+    default:
+      return {
+        index,
+        code: "UNSUPPORTED_OPERATION",
+        message: `不支持的操作 ${raw.op}`,
+      };
+  }
+}
+
+/** 保护区间：`<script>` 源码区间 + 足够长的 base64 data URI，默认禁止 str_replace 改写。 */
+function collectProtectedRanges(source: string, parseMap: HtmlParseMap): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  for (const element of parseMap.elements) {
+    if (element.tag === "script") ranges.push(element.range);
+  }
+  BASE64_ASSET_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = BASE64_ASSET_RE.exec(source))) {
+    ranges.push([match.index, match.index + match[0].length]);
+  }
+  return ranges;
+}
+
+function intersectsProtected(
+  from: number,
+  to: number,
+  ranges: ReadonlyArray<[number, number]>,
+): boolean {
+  for (const [start, end] of ranges) {
+    if (from < end && start < to) return true;
+  }
+  return false;
 }
 
 function findAttributeInStartTag(
@@ -195,8 +389,15 @@ export function executeHtmlUdeOperations(
 
   const patches: HtmlTextPatch[] = [];
   const errors: HtmlUdeDiagnosticError[] = [];
+  const warnings: HtmlUdeWarning[] = [];
+  const protectedRanges = collectProtectedRanges(source, parseMap);
 
   request.operations.forEach((op, index) => {
+    const invalid = validateOperation(op, index);
+    if (invalid) {
+      errors.push(invalid);
+      return;
+    }
     switch (op.op) {
       case "str_replace": {
         if (!op.oldText) {
@@ -214,17 +415,36 @@ export function executeHtmlUdeOperations(
           [scopeStart, scopeEnd] = entry.range;
         }
         const hay = source.slice(scopeStart, scopeEnd);
-        const hits: number[] = [];
+        const allHits: number[] = [];
         let cursor = 0;
         while (cursor <= hay.length - op.oldText.length) {
           const at = hay.indexOf(op.oldText, cursor);
           if (at < 0) break;
-          hits.push(scopeStart + at);
+          allHits.push(scopeStart + at);
           cursor = at + op.oldText.length;
         }
+        const hits = allHits.filter(
+          (hit) => !intersectsProtected(hit, hit + op.oldText.length, protectedRanges),
+        );
+        const skipped = allHits.length - hits.length;
         if (hits.length === 0) {
-          errors.push({ index, code: "TEXT_NOT_FOUND", message: "未在目标范围内匹配到待替换文本", sid: op.sid });
+          if (skipped > 0) {
+            errors.push({
+              index,
+              code: "PROTECTED_REGION",
+              message: `匹配到的 ${skipped} 处文本全部位于 <script> 或内嵌 base64 资产内，已拒绝改写；如确需修改请改用对应节点的 sid 定位`,
+              sid: op.sid,
+            });
+          } else {
+            errors.push({ index, code: "TEXT_NOT_FOUND", message: "未在目标范围内匹配到待替换文本", sid: op.sid });
+          }
           return;
+        }
+        if (skipped > 0) {
+          warnings.push({
+            code: "PROTECTED_REGION_SKIPPED",
+            message: `已跳过 ${skipped} 处位于 <script> 或内嵌 base64 资产内的匹配`,
+          });
         }
         if (hits.length > 1 && !op.replaceAll) {
           errors.push({
@@ -275,6 +495,25 @@ export function executeHtmlUdeOperations(
           errors.push({ index, code: "VOID_ELEMENT", message: `<${entry.tag}> 为空元素，不支持设置文本`, sid: op.sid });
           return;
         }
+        if (SCRIPT_PROTECTED_TAGS.has(entry.tag)) {
+          errors.push({
+            index,
+            code: "PROTECTED_REGION",
+            message: `<${entry.tag}> 内容属于受保护区，不能用 set_text 改写`,
+            sid: op.sid,
+          });
+          return;
+        }
+        const childElementCount = parseMap.elements.filter((e) => e.parentSid === entry.sid).length;
+        if (childElementCount > 0 && op.allowFlattenChildren !== true) {
+          errors.push({
+            index,
+            code: "FLATTEN_REJECTED",
+            message: `节点 sid=${op.sid} 含 ${childElementCount} 个子元素：set_text 会拍平 <span>/<a>/<strong> 等内联结构。请改用 set_text_node（精准替换文本节点）或显式传 allowFlattenChildren=true`,
+            sid: op.sid,
+          });
+          return;
+        }
         patches.push({ from: entry.inner[0], to: entry.inner[1], text: escapeHtmlText(op.text) });
         break;
       }
@@ -285,12 +524,22 @@ export function executeHtmlUdeOperations(
           errors.push({ index, code: "SID_NOT_FOUND", message: `未找到节点 sid=${op.sid}`, sid: op.sid });
           return;
         }
-        const tn = entry.textNodes[op.index];
+        if (SCRIPT_PROTECTED_TAGS.has(entry.tag)) {
+          errors.push({
+            index,
+            code: "PROTECTED_REGION",
+            message: `<${entry.tag}> 内容属于受保护区，不能用 set_text_node 改写`,
+            sid: op.sid,
+          });
+          return;
+        }
+        const textNodeIndex = op.textNodeIndex ?? op.index ?? -1;
+        const tn = entry.textNodes[textNodeIndex];
         if (!tn) {
           errors.push({
             index,
             code: "INVALID_OPERATION",
-            message: `节点 sid=${op.sid} 不存在第 ${op.index} 个直接子文本节点`,
+            message: `节点 sid=${op.sid} 不存在第 ${textNodeIndex} 个直接子文本节点`,
             sid: op.sid,
           });
           return;
@@ -303,6 +552,15 @@ export function executeHtmlUdeOperations(
         const entry = parseMap.bySid.get(op.sid);
         if (!entry) {
           errors.push({ index, code: "SID_NOT_FOUND", message: `未找到节点 sid=${op.sid}`, sid: op.sid });
+          return;
+        }
+        if (SCRIPT_PROTECTED_TAGS.has(entry.tag)) {
+          errors.push({
+            index,
+            code: "PROTECTED_REGION",
+            message: `<${entry.tag}> 内容属于受保护区，不能用 wrap_text 改写`,
+            sid: op.sid,
+          });
           return;
         }
         const tn = entry.textNodes[op.index];
@@ -433,14 +691,34 @@ export function executeHtmlUdeOperations(
             }
           }
         } else {
+          // ED-HTML-1-2：无 <style> 时插入 <head> 内；无 <head> 时落在 <html> 起始标签之后，
+          // 最差回退到 <!DOCTYPE> 之后——绝不插到 <!DOCTYPE> 之前。
           const headEntry = parseMap.elements.find((e) => e.tag === "head");
-          const at = headEntry ? headEntry.inner[1] : 0;
+          const htmlEntry = parseMap.elements.find((e) => e.tag === "html");
+          const doctype = /<!doctype[^>]*>/i.exec(source);
+          const at = headEntry
+            ? headEntry.inner[1]
+            : htmlEntry
+              ? htmlEntry.startTag[1]
+              : doctype
+                ? doctype.index + doctype[0].length
+                : 0;
           patches.push({
             from: at,
             to: at,
             text: `<style>:root { ${tokenName}: ${op.value}; }</style>`,
           });
         }
+        break;
+      }
+
+      case "embed_image":
+      case "embed_html_asset": {
+        errors.push({
+          index,
+          code: "UNSUPPORTED_OPERATION",
+          message: `${op.op} 由 SYS-UI-BRIDGE 展开为 insert_html，不应直接进入 ops.ts`,
+        });
         break;
       }
 
@@ -479,6 +757,16 @@ export function executeHtmlUdeOperations(
           from: island.inner[0],
           to: island.inner[1],
           text: `\n${JSON.stringify(parsed, null, 2)}\n`,
+        });
+        break;
+      }
+
+      default: {
+        const unknown = op as unknown as { op?: unknown };
+        errors.push({
+          index,
+          code: "UNSUPPORTED_OPERATION",
+          message: `不支持的操作 ${String(unknown?.op ?? "unknown")}`,
         });
         break;
       }
@@ -540,6 +828,14 @@ export function executeHtmlUdeOperations(
   const nextRevision = request.dryRun ? currentRevision : currentRevision + 1;
   const nextContentHash = computeHtmlContentHash(nextSource);
 
+  // ED-HTML-1-2：信封与结构体检为**非阻断**告警，供 UI/Agent 回执提示，不改变 ok 语义。
+  if (request.validateEnvelope !== false) {
+    warnings.push(...inspectHtmlEnvelope(nextSource).warnings);
+  }
+  if (request.validateStructure !== false) {
+    warnings.push(...inspectHtmlStructure(nextSource).warnings);
+  }
+
   return {
     ok: true,
     nextSource,
@@ -547,5 +843,6 @@ export function executeHtmlUdeOperations(
     nextRevision,
     nextContentHash,
     errors: [],
+    warnings: warnings.slice(0, 12),
   };
 }

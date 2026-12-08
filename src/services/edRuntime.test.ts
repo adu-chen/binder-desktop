@@ -2125,6 +2125,184 @@ describe("HTML-UDE 独立 HTML 引擎底座（WP-HTML-UDE-FOUNDATION-01）", () 
     expect(applied.nextSource).toContain('"revenue": 185');
   });
 
+  // covers: BR-ED-DATA-010, BR-PRV-DATA-004
+  it("ED-HTML-1-1B：编辑器探针哈希由编译期常量稳定计算，与 WebCrypto SHA-256 一致（CSP 命中前提）", async () => {
+    const { getHtmlInspectorProbeHash, HTML_INSPECTOR_PROBE_SOURCE } = await import("../htmlUde");
+    const hash = await getHtmlInspectorProbeHash();
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(HTML_INSPECTOR_PROBE_SOURCE),
+    );
+    const expected = btoa(String.fromCharCode(...new Uint8Array(digest)));
+    expect(hash).toBe(expected);
+    expect(hash).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+    expect(await getHtmlInspectorProbeHash()).toBe(hash);
+  });
+
+  // covers: BR-ED-DATA-010
+  it("ED-HTML-1-2：set_text 拒绝静默拍平子元素、set_text_node 精准替换、未知/缺参算子显式报错并保护脚本区", async () => {
+    const { buildHtmlParseMap, executeHtmlUdeOperations } = await import("../htmlUde");
+    const source = [
+      "<!doctype html>",
+      "<html>",
+      "<head><style>:root { --accent: #2563eb; }</style></head>",
+      "<body>",
+      '  <p id="lead">Hello <strong>Binder</strong> world</p>',
+      '  <script>window.__keep = "Q3 report";</script>',
+      '  <section id="plain">Text only</section>',
+      "</body>",
+      "</html>",
+    ].join("\n");
+    const map = buildHtmlParseMap(source, 1);
+    const lead = map.elements.find((el) => el.idAttr === "lead")!;
+    const plain = map.elements.find((el) => el.idAttr === "plain")!;
+
+    const flatten = executeHtmlUdeOperations(source, map, 1, {
+      operations: [{ op: "set_text", sid: lead.sid, text: "Hello Binder world" }],
+    });
+    expect(flatten.ok).toBe(false);
+    expect(flatten.errors[0]?.code).toBe("FLATTEN_REJECTED");
+    expect(flatten.errors[0]?.message).toContain("set_text_node");
+
+    const flattenExplicit = executeHtmlUdeOperations(source, map, 1, {
+      operations: [
+        { op: "set_text", sid: lead.sid, text: "Hello Binder world", allowFlattenChildren: true },
+      ],
+    });
+    expect(flattenExplicit.ok).toBe(true);
+    expect(flattenExplicit.nextSource).not.toContain("<strong>");
+
+    const precise = executeHtmlUdeOperations(source, map, 1, {
+      operations: [{ op: "set_text_node", sid: lead.sid, textNodeIndex: 1, text: " world!" }],
+    });
+    expect(precise.ok).toBe(true);
+    expect(precise.nextSource).toContain("<strong>Binder</strong> world!");
+    expect(precise.nextSource).toContain("Hello <strong>");
+
+    const scriptOnly = executeHtmlUdeOperations(source, map, 1, {
+      operations: [{ op: "str_replace", oldText: "Q3 report", newText: "Q4 report" }],
+    });
+    expect(scriptOnly.ok).toBe(false);
+    expect(scriptOnly.errors[0]?.code).toBe("PROTECTED_REGION");
+
+    const missingParam = executeHtmlUdeOperations(source, map, 1, {
+      operations: [{ op: "insert_html", sid: plain.sid, position: "after" }] as never,
+    });
+    expect(missingParam.ok).toBe(false);
+    expect(missingParam.errors[0]?.code).toBe("INVALID_PARAMETER");
+    expect(missingParam.errors[0]?.field).toBe("html");
+
+    const unknownOp = executeHtmlUdeOperations(source, map, 1, {
+      operations: [{ op: "set_css_rule", name: "--x", value: "1" }] as never,
+    });
+    expect(unknownOp.ok).toBe(false);
+    expect(unknownOp.errors[0]?.code).toBe("UNSUPPORTED_OPERATION");
+
+    const noStyle = [
+      "<!doctype html>",
+      "<html><head><title>x</title></head><body><p id=\"t\">a</p></body></html>",
+    ].join("\n");
+    const noStyleMap = buildHtmlParseMap(noStyle, 1);
+    const tokenRes = executeHtmlUdeOperations(noStyle, noStyleMap, 1, {
+      operations: [{ op: "set_css_token", name: "--brand", value: "#111" }],
+    });
+    expect(tokenRes.ok).toBe(true);
+    expect(tokenRes.nextSource.startsWith("<!doctype html>")).toBe(true);
+    expect(tokenRes.nextSource.indexOf("<style>")).toBeGreaterThan(
+      tokenRes.nextSource.indexOf("</title>"),
+    );
+
+    const crlf = "<html>\r\n<body>\r\n<p>x</p>\n</body>\r\n</html>";
+    const crlfMap = buildHtmlParseMap(crlf, 1);
+    const paragraph = crlfMap.elements.find((el) => el.tag === "p")!;
+    const warned = executeHtmlUdeOperations(crlf, crlfMap, 1, {
+      operations: [{ op: "set_attr", sid: paragraph.sid, name: "data-x", value: "1" }],
+    });
+    expect(warned.ok).toBe(true);
+    expect(warned.warnings?.some((w) => w.code === "ENVELOPE_MIXED_EOL")).toBe(true);
+  });
+
+  // covers: BR-ED-DATA-010, BR-AG-STATE-006
+  it("ED-HTML-1-3：事务日志确定性重放，拒绝单张 agent 提案保留后续人工算子编辑，撤销/重做与保存压缩同源", async () => {
+    const {
+      appendHtmlJournalEntry,
+      clearHtmlUdeSession,
+      compactHtmlUdeSessionOnSave,
+      getHtmlUdeSession,
+      redoHtmlUdeSession,
+      rejectHtmlUdeProposal,
+      runHtmlUdeSessionTransaction,
+      undoHtmlUdeSession,
+      upsertHtmlUdeSession,
+    } = await import("../htmlUde");
+    const relPath = "journal/report.html";
+    const origin =
+      '<!doctype html><html><body><h1 id="t">标题</h1><p id="a">甲</p></body></html>';
+    clearHtmlUdeSession(relPath);
+    upsertHtmlUdeSession(relPath, origin, { revision: 1 });
+
+    const agentAfter = origin.replace(">标题<", ">AI 标题<");
+    appendHtmlJournalEntry(relPath, agentAfter, { origin: "agent", diffId: "diff-1" });
+    const afterAgent = getHtmlUdeSession(relPath)!;
+    const paragraph = afterAgent.parseMap.elements.find((el) => el.idAttr === "a")!;
+    const tx = runHtmlUdeSessionTransaction(relPath, {
+      operations: [{ op: "set_text", sid: paragraph.sid, text: "乙" }],
+    });
+    expect(tx.ok).toBe(true);
+    expect(getHtmlUdeSession(relPath)!.source).toContain("AI 标题");
+    expect(getHtmlUdeSession(relPath)!.source).toContain(">乙<");
+
+    const rejected = rejectHtmlUdeProposal(relPath, "diff-1");
+    expect(rejected.ok).toBe(true);
+    expect(rejected.preservedUserOps).toBe(1);
+    expect(rejected.nextSource).toContain(">标题<");
+    expect(rejected.nextSource).not.toContain("AI 标题");
+    expect(rejected.nextSource).toContain(">乙<");
+    expect(getHtmlUdeSession(relPath)!.source).toBe(rejected.nextSource);
+
+    const undone = undoHtmlUdeSession(relPath);
+    expect(undone.ok).toBe(true);
+    expect(undone.source).not.toContain(">乙<");
+    const redone = redoHtmlUdeSession(relPath);
+    expect(redone.ok).toBe(true);
+    expect(redone.source).toContain(">乙<");
+
+    const beforeCompact = getHtmlUdeSession(relPath)!;
+    expect(beforeCompact.journal.length).toBe(2);
+    compactHtmlUdeSessionOnSave(relPath, beforeCompact.source);
+    const compacted = getHtmlUdeSession(relPath)!;
+    expect(compacted.journal.length).toBe(0);
+    expect(compacted.journalCursor).toBe(0);
+    expect(compacted.originSource).toBe(beforeCompact.source);
+    expect(undoHtmlUdeSession(relPath).ok).toBe(false);
+    clearHtmlUdeSession(relPath);
+  });
+
+  // covers: BR-ED-DATA-010
+  it("ED-HTML-1-3：拒绝依赖已屏蔽条目的整篇人工编辑时显式返回冲突，不静默覆盖", async () => {
+    const {
+      appendHtmlJournalEntry,
+      clearHtmlUdeSession,
+      rejectHtmlUdeProposal,
+      upsertHtmlUdeSession,
+    } = await import("../htmlUde");
+    const relPath = "journal/conflict.html";
+    const origin = "<!doctype html><html><body><p>原始</p></body></html>";
+    clearHtmlUdeSession(relPath);
+    upsertHtmlUdeSession(relPath, origin, { revision: 1 });
+    const agentAfter = origin.replace("原始", "AI 版本");
+    appendHtmlJournalEntry(relPath, agentAfter, { origin: "agent", diffId: "diff-2" });
+    // 源码视图整篇编辑：beforeSource 已是 agent 版本，拒绝 agent 条目后无法安全重放。
+    appendHtmlJournalEntry(relPath, agentAfter.replace("</body>", "<footer>x</footer></body>"), {
+      origin: "user",
+    });
+    const rejected = rejectHtmlUdeProposal(relPath, "diff-2");
+    expect(rejected.ok).toBe(false);
+    expect(rejected.fallbackFullRollback).toBe(true);
+    expect(rejected.conflict?.reason).toBe("SOURCE_BARRIER_DRIFT");
+    clearHtmlUdeSession(relPath);
+  });
+
   // covers: BR-ED-DATA-010, BR-CORE-STATE-001
   it("openDocument/saveDocument 出站守卫自动剥离检视属性、阻断悬空 Vault 占位符，并在放弃会话时释放内存", async () => {
     const { openDocument, saveDocument, discardDocumentSession } = await import("./edService");
@@ -2208,7 +2386,7 @@ describe("HTML-UDE 独立 HTML 引擎底座（WP-HTML-UDE-FOUNDATION-01）", () 
       includeScript: true,
     });
     expect(sandboxCopy).toContain('data-binder-probe="1"');
-    expect(sandboxCopy).toContain("var V=3;");
+    expect(sandboxCopy).toContain('data-v="3"');
     expect(parseProbeMessage({ type: "binder-html:select", v: 3, sid: 4, tag: "h1", text: "演示标题" }, 3)).toEqual({
       type: "binder-html:select",
       v: 3,
