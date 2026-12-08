@@ -1,0 +1,45 @@
+{
+  "id": "EMB-2-1-BRIDGE-SPOTLIGHT-OFFSCREEN-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类下达「Phase 1 验收放行 & Phase 2 收官开工指令」，明确要求收口桥接解耦、Surface 统一、Spotlight 工业化与离屏切换清理。",
+  "issue_trace": ".governance/issues/EMB-2-1-BRIDGE-SPOTLIGHT-OFFSCREEN-01.md",
+  "scope_reason": "Phase 2 收官：uiAgentBridge 拆为薄分发（235 行，≤350 目标）+ 具身/UDE 两个子模块；补齐 htmlCanvasSurface / xlsxSheetSurface 并由 ensureBuiltinSurfaceContracts 统一注册，删除 HTML 格式特判；Spotlight 加暗化遮罩/Esc/自动消失/遮挡提示/多步序号并补回归；离屏新增工作区切换主动清理与生命周期单测；ui.fileTree.* 增加 200ms 挂载等待。",
+  "allowed_files": [
+    ".governance/issues/EMB-2-1-BRIDGE-SPOTLIGHT-OFFSCREEN-01.md",
+    ".governance/scopes/EMB-2-1-BRIDGE-SPOTLIGHT-OFFSCREEN-01.json",
+    "src/services/uiAgentBridge.ts",
+    "src/services/uiAgentBridgeEmbodiment.ts",
+    "src/services/uiAgentBridgeUde.ts",
+    "src/services/surfaceRenderContract.ts",
+    "src/services/surfaces/index.ts",
+    "src/services/surfaces/htmlCanvasSurface.ts",
+    "src/services/surfaces/xlsxSheetSurface.ts",
+    "src/services/layoutAuditProbe.ts",
+    "src/services/visualCapture.ts",
+    "src/components/shell/UiSpotlightOverlay.tsx",
+    "src/services/uiCommandRegistry.ts",
+    "src-tauri/src/ipc/offscreen_renderer.rs",
+    "src/services/systemRuntime.test.ts",
+    "src/components/shell/ShellComponents.test.tsx"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/ipc/ui_bridge.rs",
+    "src-tauri/src/ag/visual_self_check.rs",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "src/shell/Workbench.tsx",
+    "src/services/edService.ts",
+    "src/services/deService.ts",
+    "src/services/prvService.ts",
+    "src/components/ed/**",
+    "src/components/prv/**"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "本单未登记进 .governance/active_scope.json（该文件严禁触碰），audit 归属需由 SYS 统一登记后收口。",
+    "工作区切换接线需 SYS 在 workspace/routes.rs 的切换/关闭路径各加一行 offscreen_hub.invalidate_for_workspace_switch(app, \"workspace_switch\")；本单仅暴露纯方法并补生命周期单测，未动 routes.rs。",
+    "真机未验：Spotlight 在真实折叠侧栏/弹窗遮挡下的视觉表现；离屏窗口销毁后的内存回收。"
+  ]
+}

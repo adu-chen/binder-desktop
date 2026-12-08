@@ -291,6 +291,44 @@ impl OffscreenRendererHub {
         }
     }
 
+    /// EMB-2-1（P2-4）：作废离屏就绪态并记录工作区切换事件。
+    ///
+    /// 拆出纯状态方法便于在无 Tauri `AppHandle` 的单测中验证生命周期；
+    /// 在途请求由调用方取消结算，迟到响应会因 `UiBridgeHub` 的 `call_id` 校验自然丢弃。
+    pub fn invalidate_state(&self, reason: &str) {
+        let trace_id = self.active_trace_id();
+        if crate::ag::dev_log::track_a_enabled() {
+            crate::ag::dev_log::emit(
+                "AG_VISUAL",
+                "INFO",
+                trace_id.as_deref(),
+                None,
+                None,
+                "offscreen.window_lifecycle",
+                "phase=invalidated_workspace_switch",
+                None,
+                Some(serde_json::json!({
+                    "phase": "invalidated_workspace_switch",
+                    "reason": reason,
+                    "offscreenUsed": true,
+                })),
+            );
+        }
+        self.mark_closed();
+    }
+
+    /// 工作区切换时的主动清理：作废就绪态并销毁辅助窗口，避免跨工作区串档与内存常驻。
+    pub fn invalidate_for_workspace_switch<R: tauri::Runtime>(
+        &self,
+        app: &tauri::AppHandle<R>,
+        reason: &str,
+    ) {
+        self.invalidate_state(reason);
+        if let Some(win) = app.get_webview_window(OFFSCREEN_WINDOW_LABEL) {
+            let _ = win.destroy();
+        }
+    }
+
     /// 销毁离屏辅助窗口并重置就绪态（空闲回收或主窗口关闭时调用）。
     pub fn destroy_window<R: tauri::Runtime>(&self, app: &tauri::AppHandle<R>) {
         self.mark_closed();
@@ -332,6 +370,33 @@ impl OffscreenRendererHub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workspace_switch_invalidation_clears_ready_state_and_is_idempotent() {
+        let hub = OffscreenRendererHub::default();
+        hub.set_active_trace(Some("trace-ws-switch"));
+        hub.mark_ready();
+        assert!(hub.is_ready(), "就绪前置条件");
+
+        hub.invalidate_state("workspace_switch");
+        assert!(!hub.is_ready(), "工作区切换后必须回到未就绪态，禁止跨工作区复用旧渲染面");
+        assert!(hub.active_trace_id().is_none(), "作废后必须清空 trace_id，防止跨回合污染");
+
+        // 幂等：重复作废不得 panic，也不得重新置为就绪。
+        hub.invalidate_state("workspace_switch");
+        assert!(!hub.is_ready());
+
+        let snap = crate::ag::dev_log::snapshot();
+        let ev = snap.entries.iter().find(|e| {
+            e.summary == "phase=invalidated_workspace_switch"
+                && e.meta
+                    .as_ref()
+                    .and_then(|m| m.get("reason"))
+                    .and_then(|v| v.as_str())
+                    == Some("workspace_switch")
+        });
+        assert!(ev.is_some(), "工作区切换必须留下 offscreen.window_lifecycle 审计事件");
+    }
 
     #[tokio::test]
     async fn offscreen_hub_tracks_ready_state_and_serializes_render_slots() {

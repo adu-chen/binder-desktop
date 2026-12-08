@@ -10,6 +10,8 @@
  * 被 `runLayoutAudit` 与 `captureVisualTarget` 同步调用，故不得改为异步 `import()`。
  */
 
+import type { LayoutAuditReportV1 } from "./layoutAuditProbe";
+
 export type PaginationSource =
   | "dom_page_nodes"
   | "pagination_plugin"
@@ -71,6 +73,20 @@ export interface SurfaceRenderContract {
   surfaceKind: SurfaceKind;
   /** 数值越大优先级越高；用于保持「独立页容器 > 编辑器分页 > 连续流切片」的既有裁决顺序 */
   priority: number;
+  /**
+   * 该宿主是否参与分页几何裁决（默认 true）。
+   * Canvas 类宿主（XLSX）不提供分页切片，必须置 false，避免抢占连续流/编辑器分页的裁决。
+   */
+  supportsPagination?: boolean;
+  /**
+   * 可选：该宿主自有的 L2 审计实现（异步）。
+   * 需要跨帧等待的宿主（HTML iframe 探针）或语义降级宿主（XLSX Canvas）在此收编，
+   * 由桥接层统一按契约分发，不再写格式特判分支。
+   */
+  auditLayout?(
+    input: SurfaceResolveInput,
+    options?: { pageRange?: [number, number] | null },
+  ): Promise<LayoutAuditReportV1>;
   /** 该宿主能否接管本次渲染根 */
   claims(input: SurfaceResolveInput): boolean;
   /** 返回该宿主的分页几何；无法接管时返回 null */
@@ -166,6 +182,19 @@ export function listSurfaceRenderContracts(): SurfaceRenderContract[] {
 export function resolveSurfaceRenderContract(input: SurfaceResolveInput): SurfaceRenderContract | null {
   const ordered = [...contracts].sort((a, b) => b.priority - a.priority);
   for (const contract of ordered) {
+    if (contract.supportsPagination === false) continue;
+    if (contract.claims(input)) return contract;
+  }
+  return null;
+}
+
+/** 解析拥有 L2 审计能力的宿主契约（HTML 探针 / XLSX 降级等）。 */
+export function resolveSurfaceAuditContract(
+  input: SurfaceResolveInput,
+): SurfaceRenderContract | null {
+  const ordered = [...contracts].sort((a, b) => b.priority - a.priority);
+  for (const contract of ordered) {
+    if (typeof contract.auditLayout !== "function") continue;
     if (contract.claims(input)) return contract;
   }
   return null;

@@ -104,6 +104,41 @@ function isPreviewShellRoot(root: ParentNode | null): boolean {
   return Boolean(root.closest?.(".prv-panel"));
 }
 
+/** XLSX 为 Canvas 渲染面，L2 无法体检；统一产出带降级标记的诚实报告（供契约与直调共用同一真源）。 */
+export function buildXlsxDegradedLayoutReport(targetPath: string | null): LayoutAuditReportV1 {
+  return {
+    targetPath,
+    format: "xlsx",
+    pageCount: 0,
+    paginationSource: "virtual_page_slice",
+    scannedBlockCount: 0,
+    degradedReasons: ["FORMAT_CANVAS_REQUIRES_XLSX_LINT"],
+    totalIssues: 0,
+    issuesTruncated: false,
+    issues: [],
+    computedStylesSample: [],
+  };
+}
+
+/** 通用预览外壳（PDF/EPUB/媒体/未知二进制）的诚实降级报告。 */
+export function buildPreviewShellLayoutReport(
+  targetPath: string | null,
+  format: string,
+): LayoutAuditReportV1 {
+  return {
+    targetPath,
+    format,
+    pageCount: 0,
+    paginationSource: "virtual_page_slice",
+    scannedBlockCount: 0,
+    degradedReasons: [`PREVIEW_SHELL_ONLY:${format}`],
+    totalIssues: 0,
+    issuesTruncated: false,
+    issues: [],
+    computedStylesSample: [],
+  };
+}
+
 function resolveElementId(el: Element, fallbackIdx: number): string {
   return (
     el.getAttribute("data-block-id") ||
@@ -270,34 +305,10 @@ export function runLayoutAudit(options?: {
   //    主动误导模型。此处显式降级并指向真实诊断工具。
   // 2) 通用预览外壳（PDF / EPUB / 媒体 / 未知二进制）由 `.prv-panel` 承载，
   //    扫外壳无溢出不代表文档排版通过，必须标记 `PREVIEW_SHELL_ONLY:<format>`。
-  if (format === "xlsx") {
-    return {
-      targetPath,
-      format,
-      pageCount: 0,
-      paginationSource: "virtual_page_slice",
-      scannedBlockCount: 0,
-      degradedReasons: ["FORMAT_CANVAS_REQUIRES_XLSX_LINT"],
-      totalIssues: 0,
-      issuesTruncated: false,
-      issues: [],
-      computedStylesSample: [],
-    };
-  }
+  if (format === "xlsx") return buildXlsxDegradedLayoutReport(targetPath);
 
   if (isPreviewShellRoot(root) && !PREVIEW_SHELL_AUDITABLE_FORMATS.has(format)) {
-    return {
-      targetPath,
-      format,
-      pageCount: 0,
-      paginationSource: "virtual_page_slice",
-      scannedBlockCount: 0,
-      degradedReasons: [`PREVIEW_SHELL_ONLY:${resolveShellFormatLabel(targetPath)}`],
-      totalIssues: 0,
-      issuesTruncated: false,
-      issues: [],
-      computedStylesSample: [],
-    };
+    return buildPreviewShellLayoutReport(targetPath, resolveShellFormatLabel(targetPath));
   }
 
   const geom = resolveDocumentPageGeometry({

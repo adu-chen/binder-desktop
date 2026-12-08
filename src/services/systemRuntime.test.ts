@@ -756,6 +756,16 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     expect(getUiFeedbackSnapshot().spotlight?.targetId).toBe("toolbar-export");
     exportBtn.remove();
 
+    // EMB-2-1（P2-4）：面板切换后同一回合紧随的 ui.fileTree.* 命令需短暂等待挂载，
+    // 不得因 React 尚未完成渲染就立刻判 UI_COMMAND_HANDLER_NOT_MOUNTED。
+    const expandCall = executeUiCommand("ui.fileTree.expandFolder", { path: "docs" });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    registerUiCommandHandler("ui.fileTree.expandFolder", () => ({ expanded: "docs" }));
+    const expandRes = await expandCall;
+    expect(expandRes.ok).toBe(true);
+    expect(expandRes.result?.expanded).toBe("docs");
+    registerUiCommandHandler("ui.fileTree.expandFolder", null);
+
     const missingTarget = await executeUiBridgeRequest({
       callId: "c-missing-hl",
       turnId: "t-1",

@@ -14,6 +14,8 @@ import { tabsStore } from "../../store/tabsStore";
 import { WorkspaceSaveAll } from "./WorkspaceSaveAll";
 import { LeftRail } from "./LeftRail";
 import * as feDevLog from "../../services/feDevLog";
+import { triggerUiSpotlight } from "../../services/uiCommandRegistry";
+import { UiSpotlightOverlay, isRectOccludedByModal } from "./UiSpotlightOverlay";
 
 const saveAllMock = vi.hoisted(() => ({ saveAllOpenDocuments: vi.fn() }));
 vi.mock("../../services/edService", () => saveAllMock);
@@ -126,6 +128,35 @@ describe("App 关闭编排入口（APP-CLOSE-DIFF-LIFECYCLE-01）", () => {
   it("clean close: inspects via sys.inspect_close, flushes, and lets the internal re-close proceed unblocked", async () => {
     const { unmount } = render(<App />);
     await waitFor(() => expect(windowMock.onCloseRequested).toHaveBeenCalled());
+
+    // EMB-2-1（P2-1/P2-2）：Spotlight 工业化回归——步骤序号、目标缺失、Esc 清理、模态遮挡判定。
+    const overlayView = render(<UiSpotlightOverlay />);
+    const anchorBtn = document.createElement("button");
+    anchorBtn.setAttribute("data-ui-target", "toolbar-export");
+    document.body.appendChild(anchorBtn);
+
+    triggerUiSpotlight("toolbar-export", "点这里导出", undefined, { stepIndex: 2, stepTotal: 3 });
+    await waitFor(() => expect(screen.getByTestId("ui-agent-spotlight")).toBeTruthy());
+    expect(screen.getByTestId("ui-agent-spotlight-step").textContent).toContain("第 2/3 步");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("ui-agent-spotlight")).toBeNull());
+
+    triggerUiSpotlight("missing-anchor", "目标缺失");
+    await waitFor(() => expect(screen.queryByTestId("ui-agent-spotlight")).toBeNull());
+
+    expect(
+      isRectOccludedByModal({ left: 0, top: 0, right: 10, bottom: 10 }, [
+        { left: -5, top: -5, right: 20, bottom: 20 },
+      ]),
+    ).toBe(true);
+    expect(
+      isRectOccludedByModal({ left: 0, top: 0, right: 10, bottom: 10 }, [
+        { left: 50, top: 50, right: 60, bottom: 60 },
+      ]),
+    ).toBe(false);
+    anchorBtn.remove();
+    overlayView.unmount();
 
     const event = { preventDefault: vi.fn() };
     await windowMock.handler?.(event);

@@ -50,13 +50,49 @@ export type UiControlledModalId = (typeof ALLOWED_UI_MODALS)[number];
 const ALLOWED_COMMAND_SET = new Set<string>(ALLOWED_UI_VIEW_COMMANDS);
 const ALLOWED_MODAL_SET = new Set<string>(ALLOWED_UI_MODALS);
 
+/** 依赖面板挂载的命令前缀：面板切换是异步渲染，同回合紧随的命令需要短暂等待。 */
+const MOUNT_SENSITIVE_COMMAND_PREFIXES = ["ui.fileTree."] as const;
+const HANDLER_READY_TIMEOUT_MS = 200;
+const HANDLER_READY_POLL_MS = 20;
+
+function isMountSensitiveCommand(commandId: string): boolean {
+  return MOUNT_SENSITIVE_COMMAND_PREFIXES.some((prefix) => commandId.startsWith(prefix));
+}
+
+/**
+ * 等待命令处理器挂载（仅用于依赖面板挂载态的命令）。
+ * 消除「同一回合先 ui.panel.switch(files) 再 ui.fileTree.expandFolder」的竞态：
+ * 面板切换触发的 React 渲染需要跨帧完成，此处最多轮询 200ms 后仍缺失才判未挂载。
+ */
+async function waitForCustomHandler(
+  commandId: string,
+  timeoutMs: number = HANDLER_READY_TIMEOUT_MS,
+): Promise<UiCommandHandler | null> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const handler = customHandlers.get(commandId as UiViewCommandId);
+    if (handler) return handler;
+    if (Date.now() >= deadline) return null;
+    await new Promise((resolve) => setTimeout(resolve, HANDLER_READY_POLL_MS));
+  }
+}
+
 export type UiCommandHandler = (
   params: Record<string, unknown>,
 ) => Promise<Record<string, unknown>> | Record<string, unknown>;
 
 export interface UiFeedbackState {
   toast: { id: number; message: string } | null;
-  spotlight: { id: number; targetId: string; label: string } | null;
+  spotlight: {
+    id: number;
+    targetId: string;
+    label: string;
+    /** 多步导览序号（1 起）与总步数；单步导览省略。 */
+    stepIndex?: number;
+    stepTotal?: number;
+    /** 附加提示（如「目标被弹窗遮挡」）。 */
+    hint?: string;
+  } | null;
 }
 
 const customHandlers = new Map<UiViewCommandId, UiCommandHandler>();
@@ -110,6 +146,7 @@ export function triggerUiSpotlight(
   targetId: string,
   label?: string,
   autoDismissMs?: number,
+  options?: { stepIndex?: number; stepTotal?: number; hint?: string },
 ): void {
   const cleanId = targetId.trim();
   if (!cleanId) return;
@@ -125,6 +162,10 @@ export function triggerUiSpotlight(
       id: currentId,
       targetId: cleanId,
       label: label?.trim() || "Agent 导览位置",
+      ...(typeof options?.stepIndex === "number" && typeof options?.stepTotal === "number"
+        ? { stepIndex: options.stepIndex, stepTotal: options.stepTotal }
+        : {}),
+      ...(options?.hint?.trim() ? { hint: options.hint.trim() } : {}),
     },
   };
   emitFeedback();
@@ -301,7 +342,10 @@ export async function executeUiCommand(
     }
   }
 
-  const custom = customHandlers.get(commandId);
+  let custom = customHandlers.get(commandId);
+  if (!custom && isMountSensitiveCommand(commandId)) {
+    custom = (await waitForCustomHandler(commandId)) ?? undefined;
+  }
   if (custom) {
     try {
       const result = await custom(params);

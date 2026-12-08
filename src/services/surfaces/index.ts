@@ -10,8 +10,10 @@
 
 import { registerSurfaceRenderContract, type SurfaceRenderContract } from "../surfaceRenderContract";
 import { createDocxSurfaceContract } from "./docxSurface";
+import { createHtmlCanvasSurfaceContract } from "./htmlCanvasSurface";
 import { createDomPageNodesSurfaceContract } from "./domPageNodesSurface";
 import { createFlowSliceSurfaceContract } from "./flowSliceSurface";
+import { createXlsxSheetSurfaceContract } from "./xlsxSheetSurface";
 
 let registered = false;
 
@@ -20,6 +22,8 @@ export function ensureBuiltinSurfaceContracts(): void {
   if (registered) return;
   registered = true;
   const builtins: SurfaceRenderContract[] = [
+    createHtmlCanvasSurfaceContract(),
+    createXlsxSheetSurfaceContract(),
     createDomPageNodesSurfaceContract(),
     createDocxSurfaceContract(),
     createFlowSliceSurfaceContract(),
@@ -33,4 +37,6 @@ export {
   createDocxSurfaceContract,
   createDomPageNodesSurfaceContract,
   createFlowSliceSurfaceContract,
+  createHtmlCanvasSurfaceContract,
+  createXlsxSheetSurfaceContract,
 };
