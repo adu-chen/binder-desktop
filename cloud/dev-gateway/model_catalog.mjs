@@ -7,7 +7,7 @@ export const MODEL_CATALOG = [
     model: 'deepseek-flash',
     label: 'DeepSeek Flash',
     source: 'preset',
-    driver: 'openai-chat',
+    driver: 'deepseek-messages',
     limits: {
       contextWindow: 147_000,
       maxOutputTokens: 16_384,
@@ -25,9 +25,10 @@ export const MODEL_CATALOG = [
     capabilities: {
       tools: true,
       parallelTools: true,
-      // Wave 2 A1 实测核验：api.deepseek.com 的 deepseek-flash 不解析 image_url，如实标为 unsupported。
-      vision: false,
-      visionSupport: 'unsupported',
+      // 2026-12-08 实测核验：上游 /models 声明 input_modalities 含 image；同一 Key 下
+      // OpenAI image_url 与 Anthropic Messages image 两条渠道均能准确读图，故恢复原生视觉。
+      vision: true,
+      visionSupport: 'supported',
       pdf: false,
       promptCache: 'auto_prefix',
       reasoning: 'deepseek_cot',
@@ -42,7 +43,7 @@ export const MODEL_CATALOG = [
     model: 'deepseek-v4-pro',
     label: 'DeepSeek Pro',
     source: 'preset',
-    driver: 'openai-chat',
+    driver: 'deepseek-messages',
     limits: {
       contextWindow: 147_000,
       // 非思考模式或显式关闭思考时的物理输出上限；思考模式启用时由网关按 thinkingMaxOutputTokens / 分级上限封顶，
@@ -62,7 +63,8 @@ export const MODEL_CATALOG = [
     capabilities: {
       tools: true,
       parallelTools: true,
-      // Wave 2 A1 实测核验：api.deepseek.com 的 deepseek-v4-pro 不解析 image_url，如实标为 unsupported。
+      // 2026-12-08 实测核验：上游 /models 声明 input_modalities 仅含 text；
+      // 且收到图片时返回 HTTP 200 并静默丢弃（prompt token 增量仅 +5），必须如实标为不支持。
       vision: false,
       visionSupport: 'unsupported',
       pdf: false,

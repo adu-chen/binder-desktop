@@ -670,7 +670,11 @@ function safeUsage(usage) {
     promptTokens: rawPrompt ?? anthropicTotalInput,
     completionTokens: count(usage.completion_tokens ?? usage.output_tokens),
     totalTokens: count(usage.total_tokens),
-    reasoningTokens: count(usage.completion_tokens_details?.reasoning_tokens),
+    // OpenAI 走 completion_tokens_details；DeepSeek Messages 把思考消耗放在 output_tokens_details.thinking_tokens。
+    reasoningTokens: count(
+      usage.completion_tokens_details?.reasoning_tokens
+        ?? usage.output_tokens_details?.thinking_tokens
+    ),
     cacheReadTokens: count(
       usage.prompt_cache_hit_tokens
         ?? usage.prompt_tokens_details?.cached_tokens
@@ -1013,7 +1017,52 @@ function pushAnthropicMessage(out, role, content) {
   out.push({ role, content });
 }
 
-function toAnthropicMessages(messages) {
+function toAnthropicMessages(messages, options = {}) {
+  const { vision, visionBudget = false } = options;
+  const stats = { imageCount: 0, downgradedCount: 0, estimatedVisionTokens: 0, imageBytes: 0 };
+  // OpenAI 形状的 image_url → Anthropic 原生 image 块。
+  // - 目录声明无视觉（vision === false）：发包前降级为确定性文本占位，绝不交上游静默丢弃；
+  // - DeepSeek：先做字节/尺寸/v41 token 预算，超限同样显式降级而不是静默丢图；
+  // - 无法解析的引用：DeepSeek 显式占位，其它驱动维持既有「跳过」语义。
+  const toImageBlock = (part) => {
+    stats.imageCount += 1;
+    const url = typeof part.image_url === 'string' ? part.image_url : part.image_url?.url;
+    const parsed = parseImageDataUri(url);
+    if (!parsed) {
+      if (!visionBudget) return null;
+      stats.downgradedCount += 1;
+      return { type: 'text', text: '[IMAGE OMITTED — unsupported image reference]' };
+    }
+    if (vision === false) {
+      stats.downgradedCount += 1;
+      return { type: 'text', text: VISION_DOWNGRADE_TEXT };
+    }
+    if (visionBudget) {
+      const verdict = assessVisionImage(parsed.mediaType, parsed.data);
+      stats.imageBytes += verdict.bytes;
+      if (!verdict.ok) {
+        stats.downgradedCount += 1;
+        return { type: 'text', text: `[IMAGE OMITTED — ${verdict.reason}]` };
+      }
+      stats.estimatedVisionTokens += verdict.tokens ?? 0;
+    }
+    return {
+      type: 'image',
+      source: { type: 'base64', media_type: parsed.mediaType, data: parsed.data },
+    };
+  };
+  const toBlocks = (parts) => {
+    const blocks = [];
+    for (const part of parts) {
+      if (part?.type === 'text' && typeof part.text === 'string') {
+        blocks.push({ type: 'text', text: part.text });
+      } else if (part?.type === 'image_url') {
+        const block = toImageBlock(part);
+        if (block) blocks.push(block);
+      }
+    }
+    return blocks;
+  };
   const systemParts = [];
   const out = [];
   for (const m of messages) {
@@ -1030,7 +1079,7 @@ function toAnthropicMessages(messages) {
       }
     } else if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
       const content = [];
-      // Claude 4.x Extended Thinking 多轮回放：必须在 text/tool_use 之前原样回传带签名的 thinking 块。
+      // Claude 4.x / DeepSeek 思考多轮回放：必须在 text/tool_use 之前原样回传带签名的 thinking 块。
       if (m._reasoning_state?.driver === 'anthropic' && Array.isArray(m._reasoning_state.thinking_blocks)) {
         for (const tb of m._reasoning_state.thinking_blocks) {
           if (tb?.type === 'thinking' && typeof tb.thinking === 'string') {
@@ -1052,22 +1101,11 @@ function toAnthropicMessages(messages) {
       }
       pushAnthropicMessage(out, 'assistant', content);
     } else if (m.role === 'tool') {
-      pushAnthropicMessage(out, 'user', [{ type: 'tool_result', tool_use_id: m.tool_call_id, content: m.content ?? '' }]);
+      // tool_result 原生内嵌图片：Binder 的 tool 消息 content 可能是 OpenAI 形状的块数组。
+      const content = Array.isArray(m.content) ? toBlocks(m.content) : (m.content ?? '');
+      pushAnthropicMessage(out, 'user', [{ type: 'tool_result', tool_use_id: m.tool_call_id, content }]);
     } else if (Array.isArray(m.content)) {
-      const blocks = [];
-      for (const part of m.content) {
-        if (part?.type === 'text' && typeof part.text === 'string') {
-          blocks.push({ type: 'text', text: part.text });
-        } else if (part?.type === 'image_url' && typeof part.image_url?.url === 'string') {
-          const match = part.image_url.url.match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i);
-          if (match) {
-            blocks.push({
-              type: 'image',
-              source: { type: 'base64', media_type: match[1].toLowerCase(), data: match[2] },
-            });
-          }
-        }
-      }
+      const blocks = toBlocks(m.content);
       pushAnthropicMessage(out, m.role, blocks.length ? blocks : '');
     } else {
       pushAnthropicMessage(out, m.role, m.content ?? '');
@@ -1096,7 +1134,7 @@ function toAnthropicMessages(messages) {
     out[out.length - 2] = attachCacheControlToMessage(out[out.length - 2]);
   }
 
-  return { system, messages: out };
+  return { system, messages: out, vision: stats };
 }
 
 function toAnthropicTools(tools) {
@@ -1111,14 +1149,53 @@ function toAnthropicTools(tools) {
   return converted;
 }
 
-// Anthropic Messages API：请求/tools 翻译 + tool_use 流式解析。
-async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, tools }, res, { signal, onStage, ttfbTimeoutMs, idleTimeoutMs }) {
+// Anthropic Messages API（Claude 与 DeepSeek 共用）：请求/tools 翻译 + tool_use 流式解析。
+// DeepSeek 额外下发 thinking 开关、按思考分级封顶 max_tokens，并在发包前做视觉预算降级。
+async function streamMessagesApi(provider, { model, messages, apiKey, maxTokens, maxTokensTier, tools, purpose, disableThinking }, res, { signal, onStage, ttfbTimeoutMs, idleTimeoutMs }, deepseek) {
   const descriptor = getModelDescriptor(provider.id, model);
   const effectiveIdleTimeoutMs = idleTimeoutMs
     ?? (descriptor?.limits?.streamIdleDeadlineSecs ? descriptor.limits.streamIdleDeadlineSecs * 1000 : undefined);
-  const { system, messages: amsgs } = toAnthropicMessages(messages);
-  const body = { model, messages: amsgs, stream: true, max_tokens: outputLimit(maxTokens) ?? 4096 };
-  onStage?.('upstream_request_configured', { requestedMaxTokens: body.max_tokens });
+  const suppressThinking = disableThinking === true || purpose === 'compaction';
+  const declaresThinking = descriptor ? descriptor.capabilities?.reasoning !== 'none' : false;
+  const thinkingEnabled = deepseek === true && declaresThinking && !suppressThinking;
+  const requestedMaxTokens = outputLimit(maxTokens);
+  const maxTokensPolicy = deepseek
+    ? resolveUpstreamMaxTokens({ provider, descriptor, requestedMaxTokens, thinkingEnabled, maxTokensTier })
+    : null;
+  const bodyMaxTokens = (maxTokensPolicy ? maxTokensPolicy.effectiveMaxTokens : requestedMaxTokens) ?? 4096;
+  const vision = descriptor?.capabilities ? descriptor.capabilities.vision !== false : undefined;
+  const { system, messages: amsgs, vision: visionStats } = toAnthropicMessages(messages, {
+    vision,
+    visionBudget: deepseek === true,
+  });
+  const body = { model, messages: amsgs, stream: true, max_tokens: bodyMaxTokens };
+  if (deepseek) {
+    // 目录内模型显式下发开关；目录外模型（BYOK 自定义名）仅在需要抑制思考时下发，
+    // 其余交给上游默认值，避免改变未知模型的既有行为。
+    if (descriptor) body.thinking = { type: thinkingEnabled ? 'enabled' : 'disabled' };
+    else if (suppressThinking) body.thinking = { type: 'disabled' };
+    // Flash 保留略低 temperature 以稳定工具编辑；思考模式下供应商忽略该参数（实测不报错）。
+    if (model === 'deepseek-flash') body.temperature = 0.4;
+  }
+  onStage?.('upstream_request_configured', {
+    requestedMaxTokens: bodyMaxTokens,
+    ...(maxTokensPolicy?.capped ? {
+      clientRequestedMaxTokens: maxTokensPolicy.requestedMaxTokens,
+      thinkingMaxTokensCap: maxTokensPolicy.appliedCap,
+      maxTokensCapped: true,
+    } : {}),
+    ...(thinkingEnabled && maxTokensPolicy?.appliedTier ? { maxTokensTier: maxTokensPolicy.appliedTier } : {}),
+    ...(body.thinking?.type === 'disabled' ? { thinkingDisabled: true } : {}),
+  });
+  if (visionStats.imageCount > 0) {
+    onStage?.('upstream_vision_budget', {
+      imageCount: visionStats.imageCount,
+      downgradedCount: visionStats.downgradedCount,
+      estimatedVisionTokens: visionStats.estimatedVisionTokens,
+      imageBytes: visionStats.imageBytes,
+      visionEnabled: vision !== false,
+    });
+  }
   if (system) body.system = system;
   const atools = toAnthropicTools(tools);
   if (atools) body.tools = atools;
@@ -1258,6 +1335,15 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
       usage: safeUsage(rawUsage), pendingToolArguments: pendingArguments(toolAcc) });
     onStage?.('upstream_text_fingerprint', { textUtf8Bytes: contentBytes, textSha256: contentHash.digest('hex'), streamComplete });
   }
+}
+
+async function streamAnthropic(provider, args, res, options) {
+  return streamMessagesApi(provider, args, res, options, false);
+}
+
+// DeepSeek 官方 Messages 端点：与 Anthropic 共用协议栈，额外承担 thinking 开关与视觉预算。
+async function streamDeepSeekMessages(provider, args, res, options) {
+  return streamMessagesApi(provider, args, res, options, true);
 }
 
 function mergeSanitizedSchemas(a, b) {
@@ -1613,6 +1699,7 @@ export const DRIVER_REGISTRY = new Map([
   ['openai-chat', { stream: streamOpenAiCompat }],
   ['openai-compat', { stream: streamOpenAiCompat }],
   ['anthropic', { stream: streamAnthropic }],
+  ['deepseek-messages', { stream: streamDeepSeekMessages }],
   ['gemini', { stream: streamGemini }],
 ]);
 
@@ -1650,16 +1737,108 @@ const DEFAULT_BYOK_PROBE_MODELS = {
   gemini: 'gemini-2.0-flash',
 };
 
-// 最小合法 1x1 透明 PNG（68 字节），用于 L2 主动视觉能力探针（BR-AG-DATA-019）。
-const PROBE_TINY_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const PROBE_CAPABILITY_TTL_SECS = 7 * 24 * 3600;
 
 /**
- * BR-AG-DATA-019 · L2 主动 1x1 PNG 视觉能力探针：
- * - 返回 200 → vision = 'supported'
- * - 返回明确拒绝图片/多模态的 400/422 → vision = 'unsupported'
- * - 鉴权/限流/超时/网络/5xx → vision = 'unknown'（绝不误判为不支持）
+ * BR-AG-DATA-019 · L2 视觉能力探针（两级真值，绝不凭 HTTP 200 判 supported）：
+ * 1) 上游目录真值：`GET /models` 的 `input_modalities`（DeepSeek 实测可用）；
+ * 2) 主动探针：同一问题分别发「纯文本基线」与「带 512×512 特征图」两次请求，
+ *    比较 prompt token 增量——视觉模型会为特征图计费数百 token，
+ *    「静默丢图」的纯文本模型增量≈0（实测 deepseek-v4-pro 仅 +5）。
+ * 明确拒绝图片/多模态（400/422）→ unsupported；鉴权/限流/超时/网络/5xx → unknown。
  */
+function catalogHeaders(provider, apiKey) {
+  if (provider.kind === 'anthropic') return { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' };
+  if (provider.kind === 'gemini') return { 'x-goog-api-key': apiKey };
+  return { Authorization: `Bearer ${apiKey}` };
+}
+
+async function readCatalogVision(provider, apiKey, model, fetchImpl) {
+  if (!provider.modelsUrl) return null;
+  try {
+    const resp = await fetchImpl(provider.modelsUrl, { method: 'GET', headers: catalogHeaders(provider, apiKey) });
+    if (!resp.ok) return null;
+    const payload = await resp.json();
+    const entries = Array.isArray(payload?.data) ? payload.data
+      : Array.isArray(payload?.models) ? payload.models : [];
+    const entry = entries.find((item) => item && item.id === model);
+    const modalities = entry?.input_modalities;
+    if (!Array.isArray(modalities)) return null;
+    return { vision: modalities.includes('image') ? 'supported' : 'unsupported', modalities };
+  } catch {
+    return null;
+  }
+}
+
+function visionProbeRequest(provider, apiKey, model, withImage) {
+  const headers = { 'Content-Type': 'application/json', ...catalogHeaders(provider, apiKey) };
+  const imageBase64 = withImage ? probeVisionImage() : null;
+  if (provider.kind === 'anthropic') {
+    return {
+      url: provider.url,
+      headers,
+      body: JSON.stringify({
+        model,
+        max_tokens: 1,
+        // DeepSeek 默认开启思考：探针关闭思考，让增量只反映图片本身。
+        ...(provider.id === 'deepseek' ? { thinking: { type: 'disabled' } } : {}),
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'text', text: 'ok' },
+            ...(withImage ? [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: imageBase64 } }] : []),
+          ],
+        }],
+      }),
+    };
+  }
+  if (provider.kind === 'gemini') {
+    return {
+      url: `${provider.url}/${encodeURIComponent(model)}:generateContent`,
+      headers,
+      body: JSON.stringify({
+        contents: [{
+          role: 'user',
+          parts: [
+            { text: 'ok' },
+            ...(withImage ? [{ inlineData: { mimeType: 'image/png', data: imageBase64 } }] : []),
+          ],
+        }],
+        generationConfig: { maxOutputTokens: 1 },
+      }),
+    };
+  }
+  return {
+    url: provider.url,
+    headers,
+    body: JSON.stringify({
+      model,
+      max_tokens: 1,
+      stream: false,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: 'ok' },
+          ...(withImage ? [{ type: 'image_url', image_url: { url: `data:image/png;base64,${imageBase64}` } }] : []),
+        ],
+      }],
+    }),
+  };
+}
+
+function probePromptTokens(payload) {
+  const usage = payload?.usage ?? payload?.usageMetadata;
+  if (!usage || typeof usage !== 'object') return null;
+  if (Number.isSafeInteger(usage.prompt_tokens)) return usage.prompt_tokens;
+  if (Number.isSafeInteger(usage.input_tokens)) {
+    return usage.input_tokens
+      + (Number.isSafeInteger(usage.cache_read_input_tokens) ? usage.cache_read_input_tokens : 0)
+      + (Number.isSafeInteger(usage.cache_creation_input_tokens) ? usage.cache_creation_input_tokens : 0);
+  }
+  if (Number.isSafeInteger(usage.promptTokenCount)) return usage.promptTokenCount;
+  return null;
+}
+
 export async function probeModelCapabilities(providerName, apiKey, requestedModel, fetchImpl = fetch) {
   const provider = PROVIDERS[providerName];
   const model = (typeof requestedModel === 'string' && requestedModel.trim())
@@ -1682,108 +1861,76 @@ export async function probeModelCapabilities(providerName, apiKey, requestedMode
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12_000);
   const startedAt = Date.now();
+  const latency = () => Math.max(1, Date.now() - startedAt);
+  const verdict = (vision, source, message, ttlSecs) => ({
+    provider: provider.id,
+    model,
+    vision,
+    source,
+    verifiedAt,
+    ttlSecs,
+    latencyMs: latency(),
+    message,
+  });
   try {
-    let url = provider.url;
-    const headers = { 'Content-Type': 'application/json' };
-    let body;
-    if (provider.kind === 'anthropic') {
-      headers['x-api-key'] = apiKey;
-      headers['anthropic-version'] = '2023-06-01';
-      body = JSON.stringify({
-        model,
-        max_tokens: 1,
-        messages: [{
-          role: 'user',
-          content: [
-            { type: 'text', text: 'ok' },
-            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PROBE_TINY_PNG_BASE64 } },
-          ],
-        }],
-      });
-    } else if (provider.kind === 'gemini') {
-      url = `${provider.url}/${encodeURIComponent(model)}:generateContent`;
-      headers['x-goog-api-key'] = apiKey;
-      body = JSON.stringify({
-        contents: [{
-          role: 'user',
-          parts: [
-            { text: 'ok' },
-            { inlineData: { mimeType: 'image/png', data: PROBE_TINY_PNG_BASE64 } },
-          ],
-        }],
-        generationConfig: { maxOutputTokens: 1 },
-      });
-    } else {
-      headers.Authorization = `Bearer ${apiKey}`;
-      body = JSON.stringify({
-        model,
-        max_tokens: 1,
-        stream: false,
-        messages: [{
-          role: 'user',
-          content: [
-            { type: 'text', text: 'ok' },
-            { type: 'image_url', image_url: { url: `data:image/png;base64,${PROBE_TINY_PNG_BASE64}` } },
-          ],
-        }],
-      });
+    // 1) 目录真值优先：上游声明的 input_modalities 是权威事实。
+    const catalog = await readCatalogVision(provider, apiKey, model, fetchImpl);
+    if (catalog) {
+      return verdict(
+        catalog.vision,
+        'catalog',
+        catalog.vision === 'supported'
+          ? `上游目录声明 input_modalities 含 image（${catalog.modalities.join('/')}）`
+          : `上游目录声明该模型仅支持 ${catalog.modalities.join('/')}，不含 image`,
+        PROBE_CAPABILITY_TTL_SECS,
+      );
     }
-
-    const resp = await fetchImpl(url, {
-      method: 'POST',
-      headers,
-      body,
-      signal: controller.signal,
-    });
-    const latencyMs = Math.max(1, Date.now() - startedAt);
-    if (resp.ok) {
-      return {
-        provider: provider.id,
-        model,
-        vision: 'supported',
-        source: 'active_probe',
-        verifiedAt,
-        ttlSecs: PROBE_CAPABILITY_TTL_SECS,
-        latencyMs,
-        message: '视觉能力实测通过',
-      };
-    }
-    const rawBody = await readBoundedErrorBody(resp);
-    if (isUnsupportedModalityError(resp.status, rawBody)) {
-      return {
-        provider: provider.id,
-        model,
-        vision: 'unsupported',
-        source: 'active_probe',
-        verifiedAt,
-        ttlSecs: PROBE_CAPABILITY_TTL_SECS,
-        latencyMs,
-        message: `模型「${model}」不支持图片输入（HTTP ${resp.status}）`,
-      };
-    }
-    return {
-      provider: provider.id,
-      model,
-      vision: 'unknown',
-      source: 'active_probe',
-      verifiedAt,
-      ttlSecs: 300,
-      latencyMs,
-      message: `无法确认视觉能力（HTTP ${resp.status}），保持 unknown`,
+    // 2) 主动探针：带图请求相对纯文本基线的 prompt token 增量。
+    const call = async (withImage) => {
+      const request = visionProbeRequest(provider, apiKey, model, withImage);
+      const resp = await fetchImpl(request.url, {
+        method: 'POST',
+        headers: request.headers,
+        body: request.body,
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        const rawBody = await readBoundedErrorBody(resp);
+        return {
+          ok: false,
+          status: resp.status,
+          modalityRejected: isUnsupportedModalityError(resp.status, rawBody),
+          tokens: null,
+        };
+      }
+      let payload = null;
+      try { payload = await resp.json(); } catch { payload = null; }
+      return { ok: true, status: resp.status, modalityRejected: false, tokens: probePromptTokens(payload) };
     };
+    const baseline = await call(false);
+    if (!baseline.ok) {
+      return verdict('unknown', 'active_probe', `纯文本基线请求失败（HTTP ${baseline.status}），保持 unknown`, 300);
+    }
+    const withImage = await call(true);
+    if (!withImage.ok) {
+      return withImage.modalityRejected
+        ? verdict('unsupported', 'active_probe', `模型明确拒绝图片输入（HTTP ${withImage.status}）`, PROBE_CAPABILITY_TTL_SECS)
+        : verdict('unknown', 'active_probe', `带图请求失败（HTTP ${withImage.status}），保持 unknown`, 300);
+    }
+    if (baseline.tokens === null || withImage.tokens === null) {
+      return verdict('unknown', 'active_probe', '上游未返回用量，无法区分「支持视觉」与「静默丢图」', 300);
+    }
+    const delta = withImage.tokens - baseline.tokens;
+    if (delta >= VISION_PROBE_MIN_SUPPORTED_DELTA) {
+      return verdict('supported', 'active_probe', `带图请求 prompt tokens +${delta}，视觉能力实测通过`, PROBE_CAPABILITY_TTL_SECS);
+    }
+    if (delta <= VISION_PROBE_MAX_SILENT_DROP_DELTA) {
+      return verdict('unsupported', 'active_probe', `带图请求 prompt tokens 仅 +${delta}，判定为静默丢弃图片`, PROBE_CAPABILITY_TTL_SECS);
+    }
+    return verdict('unknown', 'active_probe', `带图请求 prompt tokens +${delta}，处于灰区，保持 unknown`, 300);
   } catch (err) {
-    const latencyMs = Math.max(1, Date.now() - startedAt);
     const isTimeout = err?.name === 'AbortError';
-    return {
-      provider: provider.id,
-      model,
-      vision: 'unknown',
-      source: 'active_probe',
-      verifiedAt,
-      ttlSecs: 300,
-      latencyMs,
-      message: isTimeout ? '视觉能力探测超时，保持 unknown' : '网络异常，无法探测视觉能力',
-    };
+    return verdict('unknown', 'active_probe', isTimeout ? '视觉能力探测超时，保持 unknown' : '网络异常，无法探测视觉能力', 300);
   } finally {
     clearTimeout(timer);
   }

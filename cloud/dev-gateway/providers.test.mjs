@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest';
 import { createHash } from 'node:crypto';
-import { DRIVER_REGISTRY, MAX_TOKENS_TIERS, PROVIDERS, classifyUpstreamStreamFailure, isUnsupportedModalityError, probeByokConnection, probeModelCapabilities, registerProviderDriver, resolveUpstreamMaxTokens, streamProvider } from './providers.mjs';
+import { DRIVER_REGISTRY, MAX_TOKENS_TIERS, PROVIDERS, VISION_DOWNGRADE_TEXT, classifyUpstreamStreamFailure, deepSeekImageTokens, isUnsupportedModalityError, probeByokConnection, probeModelCapabilities, registerProviderDriver, resolveUpstreamMaxTokens, streamProvider } from './providers.mjs';
 import { MODEL_CATALOG } from './model_catalog.mjs';
 
 function providerResponse(events, chunkSize = Number.MAX_SAFE_INTEGER) {
@@ -84,6 +84,8 @@ test('DeepSeek Flash keeps thinking enabled and only tightens temperature', asyn
   expect(flash.requests[0].thinking).toEqual({ type: 'enabled' });
   expect(flash.requests[0].temperature).toBe(0.4);
   expect(flash.requests[0].max_tokens).toBe(16384);
+  expect(flash.requests[0].stream).toBe(true);
+  // 目录外模型名不下发 thinking，避免改变上游默认行为。
   const legacy = await runProvider([], PROVIDERS.deepseek, { model: 'deepseek-chat', maxTokens: 8192 });
   expect(legacy.requests[0]).not.toHaveProperty('thinking');
   expect(legacy.requests[0].model).toBe('deepseek-chat');
@@ -112,51 +114,52 @@ test('DeepSeek compaction / disableThinking disables thinking so reasoning canno
     maxTokens: 4096,
     purpose: 'compaction',
   });
-  expect(legacyCompaction.requests[0]).not.toHaveProperty('thinking');
+  // 目录外模型只有在显式抑制思考时才下发 disabled，绝不留下「思考吃光输出预算」的路径。
+  expect(legacyCompaction.requests[0].thinking).toEqual({ type: 'disabled' });
 });
 
-test('DeepSeek thinking captures reasoning_content for tool-call replay without exposing it', async () => {
+test('DeepSeek thinking blocks are captured for tool-call replay without exposing private text', async () => {
   const events = [
-    { choices: [{ delta: { reasoning_content: 'plan step' } }] },
-    { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call-1', function: { name: 'read_doc', arguments: '{}' } }] } }] },
-    { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+    { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'plan step' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig-plan' } },
+    { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'call-1', name: 'read_doc' } },
+    { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{}' } },
+    { type: 'message_delta', delta: { stop_reason: 'tool_use' } },
   ];
-  const captured = await runProvider(events, PROVIDERS.deepseek, { model: 'deepseek-v4-pro' });
-  expect(captured.output).toContain('"reasoning_state":{"driver":"deepseek","reasoning_content":"plan step"}');
+  const captured = await runProvider(events, PROVIDERS.deepseek, { model: 'deepseek-flash' });
+  const frame = JSON.parse(captured.output.split('\n\n').find((part) => part.startsWith('event: tool_calls')).split('\ndata: ')[1]);
+  expect(frame.tool_calls).toEqual([{ id: 'call-1', name: 'read_doc', arguments: '{}' }]);
+  expect(frame.reasoning_state).toEqual({
+    driver: 'anthropic',
+    thinking_blocks: [{ type: 'thinking', thinking: 'plan step', signature: 'sig-plan' }],
+  });
   // 思考正文不进入可见正文，也不进入任何 chunk 事件。
   expect(captured.output).not.toMatch(/event: chunk\ndata: [^\n]*plan step/);
 
-  const toolCall = { id: 'call-1', type: 'function', function: { name: 'read_doc', arguments: '{}' } };
+  // 回放：thinking 必须在 tool_use 之前原样回传（缺 signature 时上游 400）。
   const replay = await runProvider(
-    [{ choices: [{ delta: { content: 'ok' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }],
-    PROVIDERS.deepseek,
-    {
-      model: 'deepseek-v4-pro',
-      messages: [
-        { role: 'user', content: 'hi' },
-        { role: 'assistant', content: '', tool_calls: [toolCall], _reasoning_state: { driver: 'deepseek', reasoning_content: 'plan step' } },
-        { role: 'tool', tool_call_id: 'call-1', content: 'done' },
-      ],
-    },
-  );
-  const assistant = replay.requests[0].messages.find((m) => m.role === 'assistant');
-  expect(assistant.reasoning_content).toBe('plan step');
-  expect(assistant).not.toHaveProperty('_reasoning_state');
-
-  // 缺失思考状态时仍保留字段，避免携 tools 的续轮缺少 reasoning_content。
-  const missing = await runProvider(
-    [{ choices: [{ delta: { content: 'ok' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }],
+    [{ type: 'message_delta', delta: { stop_reason: 'end_turn' } }],
     PROVIDERS.deepseek,
     {
       model: 'deepseek-flash',
       messages: [
         { role: 'user', content: 'hi' },
-        { role: 'assistant', content: '', tool_calls: [toolCall] },
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'read_doc', arguments: '{}' } }],
+          _reasoning_state: frame.reasoning_state,
+        },
         { role: 'tool', tool_call_id: 'call-1', content: 'done' },
       ],
     },
   );
-  expect(missing.requests[0].messages.find((m) => m.role === 'assistant').reasoning_content).toBe('');
+  const assistant = replay.requests[0].messages.find((m) => m.role === 'assistant');
+  expect(assistant.content[0]).toEqual({ type: 'thinking', thinking: 'plan step', signature: 'sig-plan' });
+  expect(assistant.content[1]).toMatchObject({ type: 'tool_use', id: 'call-1', name: 'read_doc' });
+  expect(assistant).not.toHaveProperty('_reasoning_state');
+  expect(assistant.reasoning_content).toBeUndefined();
 });
 
 test('streamed tool arguments refresh idle progress without revealing argument content', async () => {
@@ -242,6 +245,24 @@ test('partial argument audit is opt-in and bounded to 400 characters per tool', 
   expect(previews[0].preview.startsWith('{"initialContent":"PRIVATE_DOCUMENT')).toBe(true);
   // 参数预览只出现在显式审计的 done 帧；stage 日志仍不含正文。
   expect(JSON.stringify(on.stages)).not.toMatch(/PRIVATE_DOCUMENT/);
+});
+
+test('DeepSeek Messages usage maps thinking tokens and cache reads into normalized accounting', async () => {
+  const { output } = await runProvider([
+    { type: 'message_start', message: { usage: { input_tokens: 10, cache_read_input_tokens: 128, cache_creation_input_tokens: 2 } } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'call-9', name: 'ui_capture_visual' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{}' } },
+    { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 20, output_tokens_details: { thinking_tokens: 7 } } },
+  ], PROVIDERS.deepseek, { model: 'deepseek-flash' });
+  const frame = JSON.parse(output.split('\n\n').find((part) => part.startsWith('event: tool_calls')).split('\ndata: ')[1]);
+  expect(frame.usage).toEqual({
+    promptTokens: 140,
+    completionTokens: 20,
+    totalTokens: null,
+    reasoningTokens: 7,
+    cacheReadTokens: 128,
+    cacheWriteTokens: 2,
+  });
 });
 
 test('Anthropic max_tokens retains input/output usage and rejects partial tool use', async () => {
@@ -934,45 +955,94 @@ test('Gemini captures thoughtSignature into reasoning_state, replays it on funct
   expect(truncated.output).toContain('"stop_reason":"length"');
 });
 
-test('DeepSeek captures reasoning_content into reasoning_state and replays it without leaking _reasoning_state', async () => {
-  const round1 = await runProvider(
-    [
-      { choices: [{ delta: { reasoning_content: 'think-a ' } }] },
-      { choices: [{ delta: { reasoning_content: 'think-b' } }] },
-      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'ds-1', function: { name: 'list_docs', arguments: '' } }] } }] },
-      { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
-    ],
-    PROVIDERS.deepseek,
-    { model: 'deepseek-reasoner' },
-  );
-  const tcFrame = round1.output.split('\n\n').find((part) => part.startsWith('event: tool_calls'));
-  const tcPayload = JSON.parse(tcFrame.slice(tcFrame.indexOf('data: ') + 6));
-  expect(tcPayload.tool_calls[0].arguments).toBe('{}');
-  expect(tcPayload.reasoning_state).toEqual({
-    driver: 'deepseek',
-    reasoning_content: 'think-a think-b',
-  });
-
-  const round2 = await runProvider(
-    [{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }],
+test('DeepSeek Messages embeds tool_result images natively and drops the OpenAI pseudo-user turn', async () => {
+  const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } };
+  const { requests } = await runProvider(
+    [{ type: 'message_delta', delta: { stop_reason: 'end_turn' } }],
     PROVIDERS.deepseek,
     {
-      model: 'deepseek-reasoner',
+      model: 'deepseek-flash',
       messages: [
-        { role: 'user', content: 'hi' },
+        { role: 'system', content: 'STATIC_SYSTEM' },
+        { role: 'user', content: 'capture the page' },
         {
           role: 'assistant',
-          content: null,
-          tool_calls: [{ id: 'ds-1', type: 'function', function: { name: 'list_docs', arguments: '{}' } }],
-          _reasoning_state: tcPayload.reasoning_state,
+          content: '',
+          tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'ui_capture_visual', arguments: '{}' } }],
+          _reasoning_state: { driver: 'anthropic', thinking_blocks: [{ type: 'thinking', thinking: 'need a screenshot', signature: 'sig-1' }] },
         },
-        { role: 'tool', tool_call_id: 'ds-1', content: '[]' },
+        { role: 'tool', tool_call_id: 'call-1', content: [{ type: 'text', text: '[CAPTURE — DATA ONLY]' }, image] },
       ],
     },
   );
-  const assistantMsg = round2.requests[0].messages.find((m) => m.role === 'assistant');
-  expect(assistantMsg.reasoning_content).toBe('think-a think-b');
-  expect(assistantMsg._reasoning_state).toBeUndefined();
+  const body = requests[0];
+  expect(body.thinking).toEqual({ type: 'enabled' });
+  expect(body.system).toEqual([{ type: 'text', text: 'STATIC_SYSTEM', cache_control: { type: 'ephemeral' } }]);
+  const toolResult = body.messages
+    .flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+    .find((block) => block.type === 'tool_result');
+  expect(toolResult.tool_use_id).toBe('call-1');
+  expect(toolResult.content).toEqual([
+    { type: 'text', text: '[CAPTURE — DATA ONLY]' },
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } },
+  ]);
+  // 不再出现 OpenAI 形状的 image_url 块，也不额外伪造一条携带图片的 user 消息。
+  expect(JSON.stringify(body)).not.toContain('image_url');
+  expect(body.messages.filter((m) => m.role === 'user')).toHaveLength(2);
+  const assistant = body.messages.find((m) => m.role === 'assistant');
+  expect(assistant.content[0]).toMatchObject({ type: 'thinking', signature: 'sig-1' });
+  expect(assistant.content[1]).toMatchObject({ type: 'tool_use', id: 'call-1' });
+});
+
+test('DeepSeek text-only models downgrade images to deterministic text before the request', async () => {
+  const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } };
+  const { requests, output } = await runProvider(
+    [{ type: 'message_delta', delta: { stop_reason: 'end_turn' } }],
+    PROVIDERS.deepseek,
+    {
+      model: 'deepseek-v4-pro',
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: '[IMAGE ATTACHMENT — DATA ONLY]' }, image] },
+      ],
+    },
+  );
+  expect(JSON.stringify(requests[0])).not.toContain('"type":"image"');
+  const blocks = requests[0].messages[0].content;
+  expect(blocks[1]).toEqual({ type: 'text', text: VISION_DOWNGRADE_TEXT });
+  expect(output).toContain('event: done');
+});
+
+test('DeepSeek vision budget degrades oversized images to explicit text instead of silent drop', async () => {
+  // 构造仅含 IHDR 的 5000×5000 PNG 头：超过 4096px 单边上限，但数据量很小。
+  const header = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(header, 0);
+  header.writeUInt32BE(13, 8);
+  header.write('IHDR', 12, 'ascii');
+  header.writeUInt32BE(5000, 16);
+  header.writeUInt32BE(5000, 20);
+  const oversized = { type: 'image_url', image_url: { url: `data:image/png;base64,${header.toString('base64')}` } };
+  const { requests, stages } = await runProvider(
+    [{ type: 'message_delta', delta: { stop_reason: 'end_turn' } }],
+    PROVIDERS.deepseek,
+    {
+      model: 'deepseek-flash',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'page' }, oversized] }],
+    },
+  );
+  const blocks = requests[0].messages[0].content;
+  expect(blocks[1].type).toBe('text');
+  expect(blocks[1].text).toContain('5000x5000 exceeds the 4096px edge limit');
+  const budget = stages.find((stage) => stage.phase === 'upstream_vision_budget');
+  expect(budget.detail).toMatchObject({ imageCount: 1, downgradedCount: 1, estimatedVisionTokens: 0 });
+});
+
+test('DeepSeek v41 vision-token estimator matches the provider grid', () => {
+  // 实测锚点：同一张 128×128 PNG 让 deepseek-flash 的 prompt tokens 从 41 增至 225（+184）。
+  expect(deepSeekImageTokens(128, 128)).toBe(184);
+  // 大图被封顶在 1024 tokens 以内，且纵横比不改变上限。
+  expect(deepSeekImageTokens(4096, 4096)).toBeLessThanOrEqual(1024);
+  expect(deepSeekImageTokens(4000, 1000)).toBeLessThanOrEqual(1024);
+  expect(() => deepSeekImageTokens(0, 10)).toThrow();
 });
 
 test('Adapter V2 uses max_completion_tokens for o3/gpt-5 and skips prompt_cache_key on custom openai-compat', async () => {
@@ -1062,27 +1132,80 @@ test('probeByokConnection verifies real HTTP status and never leaks plaintext ap
 });
 
 // covers: BR-AG-DATA-019
-test('probeModelCapabilities classifies 200 as supported, modality 400 as unsupported, and transient errors as unknown', async () => {
+test('probeModelCapabilities trusts upstream input_modalities before any paid probe', async () => {
   const secretKey = 'sk-probe-vision-secret-never-echo';
+  const calls = [];
+  const catalog = async (url, init) => {
+    calls.push(String(url));
+    expect(init.method).toBe('GET');
+    return new Response(JSON.stringify({
+      data: [
+        { id: 'deepseek-flash', input_modalities: ['text', 'image'] },
+        { id: 'deepseek-v4-pro', input_modalities: ['text'] },
+      ],
+    }), { status: 200 });
+  };
+  const flash = await probeModelCapabilities('deepseek', secretKey, 'deepseek-flash', catalog);
+  expect(flash).toMatchObject({ vision: 'supported', source: 'catalog' });
+  expect(JSON.stringify(flash)).not.toContain(secretKey);
+  const pro = await probeModelCapabilities('deepseek', secretKey, 'deepseek-v4-pro', catalog);
+  expect(pro).toMatchObject({ vision: 'unsupported', source: 'catalog' });
+  expect(pro.message).toContain('不含 image');
+  // 目录真值可用时不再发带图请求，不产生额外计费。
+  expect(calls).toEqual(['https://api.deepseek.com/models', 'https://api.deepseek.com/models']);
+});
 
-  const supported = await probeModelCapabilities('deepseek', secretKey, 'deepseek-flash', async (_url, init) => {
+test('probeModelCapabilities detects silent image drop by prompt-token delta, not by HTTP 200', async () => {
+  const secretKey = 'sk-probe-vision-secret-never-echo';
+  const scripted = (usages) => {
+    let index = 0;
+    return async (_url, init) => {
+      const body = JSON.parse(init.body);
+      const withImage = body.messages[0].content.some((part) => part.type === 'image_url');
+      const callNumber = index += 1;
+      expect(withImage).toBe(callNumber === 2);
+      const usage = usages[callNumber - 1];
+      return new Response(JSON.stringify({ id: 'ok', choices: [], usage: { prompt_tokens: usage } }), { status: 200 });
+    };
+  };
+  const supported = await probeModelCapabilities('openai', secretKey, 'gpt-4o-mini', scripted([100, 420]));
+  expect(supported).toMatchObject({ vision: 'supported', source: 'active_probe' });
+  expect(supported.message).toContain('+320');
+
+  // deepseek-v4-pro 实测：纯文本 94 → 带图 99，HTTP 200 但图片被静默丢弃。
+  const silentDrop = await probeModelCapabilities('openai', secretKey, 'text-only-model', scripted([94, 99]));
+  expect(silentDrop).toMatchObject({ vision: 'unsupported', source: 'active_probe' });
+  expect(silentDrop.message).toContain('+5');
+
+  // 增量处于灰区时保持 unknown，宁可不知也不误判。
+  const grey = await probeModelCapabilities('openai', secretKey, 'ambiguous-model', scripted([100, 130]));
+  expect(grey.vision).toBe('unknown');
+  expect(grey.ttlSecs).toBe(300);
+});
+
+test('probeModelCapabilities classifies explicit modality rejection and transient errors', async () => {
+  const secretKey = 'sk-probe-vision-secret-never-echo';
+  const rejected = await probeModelCapabilities('openai', secretKey, 'text-only-model', async (_url, init) => {
     const body = JSON.parse(init.body);
-    expect(body.messages[0].content[1].type).toBe('image_url');
-    return new Response(JSON.stringify({ id: 'ok', choices: [] }), { status: 200 });
+    const withImage = body.messages[0].content.some((part) => part.type === 'image_url');
+    if (!withImage) return new Response(JSON.stringify({ choices: [], usage: { prompt_tokens: 10 } }), { status: 200 });
+    return new Response(JSON.stringify({ error: { message: 'This model does not support image_url inputs' } }), { status: 400 });
   });
-  expect(supported.vision).toBe('supported');
-  expect(supported.source).toBe('active_probe');
-  expect(JSON.stringify(supported)).not.toContain(secretKey);
-
-  const unsupported = await probeModelCapabilities('openai', secretKey, 'text-only-model', async () =>
-    new Response(JSON.stringify({ error: { message: 'This model does not support image_url inputs' } }), { status: 400 }));
-  expect(unsupported.vision).toBe('unsupported');
+  expect(rejected.vision).toBe('unsupported');
+  expect(rejected.source).toBe('active_probe');
   expect(isUnsupportedModalityError(400, 'unknown variant `image_url`, expected `text`')).toBe(true);
 
   const transient = await probeModelCapabilities('anthropic', secretKey, 'claude-sonnet-4-6', async () =>
     new Response('rate limited', { status: 429 }));
   expect(transient.vision).toBe('unknown');
   expect(isUnsupportedModalityError(429, 'rate limited')).toBe(false);
+});
+
+test('probe keeps unknown when usage is missing instead of guessing from HTTP 200', async () => {
+  const noUsage = async () => new Response(JSON.stringify({ id: 'ok' }), { status: 200 });
+  const result = await probeModelCapabilities('openai', 'sk-test', 'opaque-model', noUsage);
+  expect(result.vision).toBe('unknown');
+  expect(result.message).toContain('无法区分');
 });
 
 test('DeepSeek preset catalog only exposes provider-accepted model names', () => {
@@ -1098,9 +1221,18 @@ test('DeepSeek preset catalog only exposes provider-accepted model names', () =>
     extended: 32_768,
   });
   expect(pro.limits.maxTokensParam).toBe('max_tokens');
-  // 实测 deepseek-v4-pro 上游将 image_url 替换为 Unsupported Image，目录如实声明不支持视觉。
+  // 实测 deepseek-v4-pro 收图返回 200 但静默丢弃（prompt tokens 仅 +5），目录如实声明不支持视觉。
   expect(pro.capabilities.vision).toBe(false);
   expect(pro.capabilities.visionSupport).toBe('unsupported');
+  // 实测 deepseek-flash 上游 input_modalities 含 image，双协议均可读图，恢复原生视觉。
+  const flash = deepseek.find((entry) => entry.model === 'deepseek-flash');
+  expect(flash.capabilities.vision).toBe(true);
+  expect(flash.capabilities.visionSupport).toBe('supported');
+  // 两个预设都走官方 Anthropic Messages 驱动（tool_result 嵌图 + thinking 回放）。
+  expect(flash.driver).toBe('deepseek-messages');
+  expect(pro.driver).toBe('deepseek-messages');
+  expect(PROVIDERS.deepseek.driver).toBe('deepseek-messages');
+  expect(PROVIDERS.deepseek.url).toBe('https://api.deepseek.com/anthropic/v1/messages');
   // 上游以 invalid_request_error 拒绝 deepseek-pro，目录不得再回写。
   expect(JSON.stringify(MODEL_CATALOG)).not.toContain('"deepseek-pro"');
 });
