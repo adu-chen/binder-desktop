@@ -407,6 +407,7 @@ pub fn production_tool_platform() -> &'static (ToolPlatformRegistry, ToolPipelin
             ("compute_stats", "确定性统计与表格聚合计算", super::compute_tools::exec_compute_stats),
             ("xlsx_op_catalog", "查询 XLSX UDE 算子目录", super::xlsx_ude_tools::exec_xlsx_op_catalog),
             ("xlsx_inspect", "只读观测 XLSX 工作簿/工作表/范围与 L1 诊断", super::xlsx_ude_tools::exec_xlsx_inspect),
+            ("xlsx_lint", "只读全表体检 XLSX 工作簿（公式错误/合并重叠/图表源/CF-DV sqref）", super::xlsx_ude_tools::exec_xlsx_lint),
             ("present_deliverables", "核验并整理交付物真值清单", super::interaction_tools::exec_present_deliverables),
         ];
         for &(name, description, exec) in sync_read_tools {

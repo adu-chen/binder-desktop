@@ -286,6 +286,9 @@ pub(super) fn resolve_capability_grant_v2(
             "load_template",
             "read_spreadsheet_overview",
             "read_spreadsheet_range",
+            "xlsx_op_catalog",
+            "xlsx_inspect",
+            "xlsx_lint",
             "read_workbook_session_overview",
             "read_workbook_session_range",
             "read_image",
@@ -1832,6 +1835,15 @@ pub const TOOLS: &[ToolDef] = &[
         defer_loading: false,
     },
     ToolDef {
+        name: "xlsx_lint",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "document_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 30_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: false,
+    },
+    ToolDef {
         name: "html_op_catalog",
         permission: ToolPermission::ReadOnly,
         capability_id: "document_read",
@@ -2751,6 +2763,7 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
         arr.push(super::docx_ude_tools::docx_edit_definition_json());
         arr.push(super::xlsx_ude_tools::xlsx_op_catalog_definition_json());
         arr.push(super::xlsx_ude_tools::xlsx_inspect_definition_json());
+        arr.push(super::xlsx_ude_tools::xlsx_lint_definition_json());
         arr.push(super::xlsx_edit_tools::xlsx_edit_definition_json());
         arr.push(super::html_ude_tools::html_op_catalog_definition_json());
         arr.push(super::html_ude_tools::html_inspect_definition_json());

@@ -1,0 +1,38 @@
+{
+  "id": "ED-XLSX-WP3-2-LINTER-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「继续3.2」，推进 WP-3.2 L1 全表 Linter。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP3-2-LINTER-01.md",
+  "scope_reason": "新增只读全表体检工具 xlsx_lint（公式错误/合并重叠/图表源/CF-DV sqref），注册同步只读平台并补齐 XLSX 只读原语的 PromptManifest 可见性。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP3-2-LINTER-01.md",
+    ".governance/scopes/ED-XLSX-WP3-2-LINTER-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/ag/xlsx_ude_tools.rs",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/tool_platform.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src/**",
+    "src-tauri/src/doc",
+    "src-tauri/src/ed"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "循环引用/公式依赖图诊断未纳入：需要求值器暴露依赖环信息，当前 error 值只能间接体现。",
+    "重复表头/文本溢出/数字格式异常等启发式规则未纳入，避免误报。",
+    "全表扫描为单次同步读取，超大工作簿（>50 万格）会截断；分页/增量 lint 留待后续。",
+    "ADUS 未刷新：新增 AG-TOOL-325 进入 unindexed_block_ids（同一既有失败检查）。"
+  ],
+  "_archived_at": "2026-12-08T02:45:00Z"
+}

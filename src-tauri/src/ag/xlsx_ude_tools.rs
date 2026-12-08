@@ -21,7 +21,7 @@ pub fn xlsx_op_catalog_definition_json() -> Value {
         "type": "function",
         "function": {
             "name": "xlsx_op_catalog",
-            "description": "查询 XLSX UDE 算子目录（按域/关键词按需展开）。返回每个算子的参数、示例与可用性：ready 的可立即调用（xlsx_inspect / xlsx_op_catalog），planned 的由 WP-3.1b xlsx_edit 承接、当前不可执行。坐标统一 0-based、sheetId 稳定。",
+            "description": "查询 XLSX UDE 算子目录（按域/关键词按需展开）。返回每个算子的参数、示例与可用性：ready 的可立即调用（xlsx_inspect / xlsx_lint / xlsx_edit），planned 表示当前不可执行（sheet.* 请用 invoke_action workbook.manage_sheet，layout.auto_fit 属前端 Ribbon）。坐标统一 0-based、sheetId 稳定。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -648,6 +648,367 @@ pub(super) fn exec_xlsx_inspect(
     Ok(payload.to_string())
 }
 
+const DEFAULT_LINT_CELLS: usize = 200_000;
+const MAX_LINT_CELLS: usize = 500_000;
+const MAX_LINT_DIAGNOSTICS: usize = 500;
+const XLSX_ERROR_TEXT_TOKENS: &[&str] = &[
+    "#REF!", "#NAME?", "#DIV/0!", "#VALUE!", "#N/A", "#NUM!", "#NULL!", "#CALC!", "#SPILL!",
+];
+
+/// OpenAI function-calling schema for `xlsx_lint`。
+pub fn xlsx_lint_definition_json() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "xlsx_lint",
+            "description": "只读全表体检 XLSX 工作簿（0-based + 稳定 sheetId）：扫描各工作表已用区域与元数据，报告公式错误值/错误文本/公式内 #REF!、合并区重叠、图表源无效或越界、条件格式/数据验证 sqref 非法。会话优先（含未保存草稿），无会话回退磁盘；绝不写盘。默认全部工作表，可用 sheetIds 限定；单次扫描总格数默认 200000、上限 500000，超出时 truncated=true 并只报告已扫描部分。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "relPath": { "type": "string", "description": "工作区内的 .xlsx 相对路径" },
+                    "sheetIds": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "限定工作表（稳定 sheetId 或表名）；省略时扫描全部工作表"
+                    },
+                    "maxCells": { "type": "integer", "description": "单次扫描总格数上限（默认 200000，最高 500000）" }
+                },
+                "required": ["relPath"],
+                "additionalProperties": true
+            }
+        }
+    })
+}
+
+fn push_lint_diagnostic(
+    diagnostics: &mut Vec<Value>,
+    code: &str,
+    severity: &str,
+    sheet: &XlsxSheetMeta,
+    address: Option<&str>,
+    detail: String,
+    suggestion: &str,
+) {
+    if diagnostics.len() >= MAX_LINT_DIAGNOSTICS {
+        return;
+    }
+    diagnostics.push(json!({
+        "code": code,
+        "severity": severity,
+        "sheetId": sheet.sheet_id,
+        "sheetName": sheet.name,
+        "address": address,
+        "detail": detail,
+        "suggestion": suggestion,
+    }));
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-014-QUERY-AG-AG-TOOL-325
+ * type:     QUERY
+ * chain:    AG-TOOL
+ * rules:    BR-AG-DATA-014
+ * boundary: in=AgentReadContextAndXlsxLintTarget | out=WorkbookWideLintDiagnosticsJson | effect=fs | does_not=advanceSessionRevisionOrWriteWorkbook
+ */
+/// 执行 `xlsx_lint`：会话优先、磁盘回退的全表只读体检。
+pub(super) fn exec_xlsx_lint(
+    ctx: &AgentReadContext,
+    args: &Value,
+) -> Result<String, IpcError> {
+    let raw_path = args
+        .get("relPath")
+        .or_else(|| args.get("path"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let (rel_path, abs_path) = super::spreadsheet_tools::resolve_spreadsheet_path(ctx, raw_path)?;
+
+    let session = crate::ed::xlsx_session::inspect_open_session_snapshot(ctx.root(), &rel_path)?;
+    let (overview, source) = match &session {
+        Some(snapshot) => (snapshot.overview.clone(), "session"),
+        None => {
+            let bytes = std::fs::read(&abs_path).map_err(|error| {
+                IpcError::new(
+                    "AG_XLSX_READ_FAILED",
+                    &format!("读取工作簿失败：{error}"),
+                    false,
+                    false,
+                )
+            })?;
+            (
+                crate::doc::native_xlsx::inspect_workbook_bytes(&bytes)?,
+                "readonly_disk",
+            )
+        }
+    };
+    let max_cells = args
+        .get("maxCells")
+        .and_then(Value::as_u64)
+        .map(|value| (value as usize).clamp(1, MAX_LINT_CELLS))
+        .unwrap_or(DEFAULT_LINT_CELLS);
+
+    let requested: Vec<String> = args
+        .get("sheetIds")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut targets: Vec<&XlsxSheetMeta> = Vec::new();
+    if requested.is_empty() {
+        targets.extend(overview.sheets.iter());
+    } else {
+        for selector in &requested {
+            let sheet = overview
+                .sheets
+                .iter()
+                .find(|sheet| &sheet.sheet_id == selector || &sheet.name == selector)
+                .ok_or_else(|| {
+                    IpcError::new(
+                        "AG_XLSX_SHEET_NOT_FOUND",
+                        &format!("未找到工作表 `{selector}`（请传稳定 sheetId 或表名）"),
+                        false,
+                        false,
+                    )
+                })?;
+            targets.push(sheet);
+        }
+    }
+
+    let mut diagnostics: Vec<Value> = Vec::new();
+    let mut scanned_cells: usize = 0;
+    let mut truncated = false;
+    let mut sheet_count = 0usize;
+
+    for sheet in &targets {
+        sheet_count += 1;
+        let remaining = max_cells.saturating_sub(scanned_cells);
+        let range = if let Some(snapshot) = &session {
+            let _ = snapshot;
+            match crate::ed::xlsx_session::inspect_session_for_agent(
+                ctx.root(),
+                &rel_path,
+                &sheet.sheet_id,
+                0,
+                sheet.row_count.saturating_sub(1),
+                0,
+                sheet.col_count.saturating_sub(1),
+                remaining.max(1),
+            )? {
+                Some((range, _)) => range,
+                None => {
+                    truncated = true;
+                    break;
+                }
+            }
+        } else {
+            if remaining == 0 {
+                truncated = true;
+                break;
+            }
+            let bytes = std::fs::read(&abs_path).map_err(|error| {
+                IpcError::new(
+                    "AG_XLSX_READ_FAILED",
+                    &format!("读取工作簿失败：{error}"),
+                    false,
+                    false,
+                )
+            })?;
+            crate::doc::native_xlsx::read_range_from_bytes(
+                &bytes,
+                &sheet.sheet_id,
+                0,
+                sheet.row_count.saturating_sub(1),
+                0,
+                sheet.col_count.saturating_sub(1),
+                remaining,
+            )?
+        };
+        scanned_cells += range.cells.len();
+
+        for cell in &range.cells {
+            match &cell.value {
+                XlsxCellValue::Error(code) => push_lint_diagnostic(
+                    &mut diagnostics,
+                    "FORMULA_ERROR_VALUE",
+                    "error",
+                    sheet,
+                    Some(cell.address.as_str()),
+                    format!(
+                        "单元格值为错误 `{code}`{}",
+                        cell.formula
+                            .as_deref()
+                            .map(|formula| format!("（公式 {formula}）"))
+                            .unwrap_or_default()
+                    ),
+                    "检查公式引用/除零/名称与参数，修正后重新计算。",
+                ),
+                XlsxCellValue::Text(text) => {
+                    let trimmed = text.trim();
+                    if XLSX_ERROR_TEXT_TOKENS
+                        .iter()
+                        .any(|token| trimmed.eq_ignore_ascii_case(token))
+                    {
+                        push_lint_diagnostic(
+                            &mut diagnostics,
+                            "FORMULA_ERROR_TEXT",
+                            "error",
+                            sheet,
+                            Some(cell.address.as_str()),
+                            format!("单元格显示错误文本 `{trimmed}`"),
+                            "确认公式是否错误或被硬编码为错误文本，修正为有效值。",
+                        );
+                    }
+                }
+                _ => {}
+            }
+            if let Some(formula) = &cell.formula {
+                if formula.to_ascii_uppercase().contains("#REF!") {
+                    push_lint_diagnostic(
+                        &mut diagnostics,
+                        "FORMULA_BROKEN_REF",
+                        "error",
+                        sheet,
+                        Some(cell.address.as_str()),
+                        format!("公式包含失效引用：`{formula}`"),
+                        "修复被删除行列或工作表导致的 #REF! 引用。",
+                    );
+                }
+            }
+        }
+
+        for (index, left) in sheet.merges.iter().enumerate() {
+            for right in sheet.merges.iter().skip(index + 1) {
+                let disjoint = left.end_row < right.start_row
+                    || left.start_row > right.end_row
+                    || left.end_col < right.start_col
+                    || left.start_col > right.end_col;
+                if !disjoint {
+                    push_lint_diagnostic(
+                        &mut diagnostics,
+                        "MERGE_OVERLAP",
+                        "error",
+                        sheet,
+                        Some(left.ref_a1.as_str()),
+                        format!("合并区 {} 与 {} 重叠", left.ref_a1, right.ref_a1),
+                        "取消其中一个合并区或调整范围，避免 OOXML 非法重叠。",
+                    );
+                }
+            }
+        }
+
+        for chart in &sheet.charts {
+            let parsed = crate::doc::native_xlsx::parse_a1_range(&chart.range_ref);
+            match parsed {
+                None => push_lint_diagnostic(
+                    &mut diagnostics,
+                    "CHART_INVALID_SOURCE",
+                    "warning",
+                    sheet,
+                    Some(chart.range_ref.as_str()),
+                    format!("图表 `{}` 的数据源 `{}` 为空或无法解析", chart.id, chart.range_ref),
+                    "将图表数据源设置为有效的 A1 区域（如 A1:B10）。",
+                ),
+                Some(range_ref) => {
+                    if range_ref.end_row >= sheet.row_count || range_ref.end_col >= sheet.col_count {
+                        push_lint_diagnostic(
+                            &mut diagnostics,
+                            "CHART_RANGE_OUT_OF_BOUNDS",
+                            "warning",
+                            sheet,
+                            Some(chart.range_ref.as_str()),
+                            format!(
+                                "图表 `{}` 的数据源 `{}` 超出工作表已用范围 {}×{}",
+                                chart.id, chart.range_ref, sheet.row_count, sheet.col_count
+                            ),
+                            "缩小图表数据源范围或先补齐数据。",
+                        );
+                    }
+                }
+            }
+        }
+
+        for rule in &sheet.conditional_formats {
+            if crate::doc::native_xlsx::parse_a1_range(&rule.sqref).is_none() {
+                push_lint_diagnostic(
+                    &mut diagnostics,
+                    "CONDITIONAL_FORMAT_INVALID_SQREF",
+                    "warning",
+                    sheet,
+                    Some(rule.sqref.as_str()),
+                    format!("条件格式 sqref `{}` 无法解析", rule.sqref),
+                    "将条件格式应用到有效区域。",
+                );
+            }
+        }
+        for dv in &sheet.data_validations {
+            if crate::doc::native_xlsx::parse_a1_range(&dv.sqref).is_none() {
+                push_lint_diagnostic(
+                    &mut diagnostics,
+                    "DATA_VALIDATION_INVALID_SQREF",
+                    "warning",
+                    sheet,
+                    Some(dv.sqref.as_str()),
+                    format!("数据验证 sqref `{}` 无法解析", dv.sqref),
+                    "将数据验证应用到有效区域。",
+                );
+            }
+        }
+
+        if range.truncated {
+            truncated = true;
+            break;
+        }
+        if scanned_cells >= max_cells {
+            truncated = true;
+            break;
+        }
+    }
+
+    let error_count = diagnostics
+        .iter()
+        .filter(|item| item["severity"] == "error")
+        .count();
+    let warning_count = diagnostics
+        .iter()
+        .filter(|item| item["severity"] == "warning")
+        .count();
+    let mut by_code: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for item in &diagnostics {
+        if let Some(code) = item["code"].as_str() {
+            *by_code.entry(code.to_string()).or_insert(0) += 1;
+        }
+    }
+
+    Ok(json!({
+        "relPath": rel_path,
+        "source": source,
+        "coordinateBase": "zero_based",
+        "sheetIdStable": true,
+        "scanned": {
+            "sheetCount": sheet_count,
+            "cells": scanned_cells,
+            "maxCells": max_cells,
+            "truncated": truncated,
+        },
+        "summary": {
+            "diagnosticCount": diagnostics.len(),
+            "diagnosticsTruncated": diagnostics.len() >= MAX_LINT_DIAGNOSTICS,
+            "errorCount": error_count,
+            "warningCount": warning_count,
+            "byCode": by_code,
+        },
+        "diagnostics": diagnostics,
+    })
+    .to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -756,6 +1117,108 @@ mod tests {
         let bad_ext = exec_xlsx_inspect(&ctx, &json!({ "relPath": "notes.md" }))
             .expect_err("非表格后缀必须拒绝");
         assert_eq!(bad_ext.code, "AG_SPREADSHEET_UNSUPPORTED_EXT");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AG-DATA-014
+    #[test]
+    fn lint_reports_formula_errors_chart_source_and_sqref_problems() {
+        let dir = std::env::temp_dir().join(format!("ag-xlsx-lint-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let blank = crate::doc::native_xlsx::create_blank_xlsx_bytes(Some("体检")).unwrap();
+        let (seed, _) = crate::doc::native_xlsx::apply_cell_patches_to_bytes(
+            &blank,
+            &[
+                crate::doc::native_xlsx::XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 0,
+                    col: 0,
+                    action: crate::doc::native_xlsx::XlsxCellPatchOp::SetFormula {
+                        formula: "=1/0".into(),
+                    },
+                },
+                crate::doc::native_xlsx::XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 0,
+                    col: 1,
+                    action: crate::doc::native_xlsx::XlsxCellPatchOp::SetFormula {
+                        formula: "=#REF!A1".into(),
+                    },
+                },
+                crate::doc::native_xlsx::XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row: 0,
+                    col: 2,
+                    action: crate::doc::native_xlsx::XlsxCellPatchOp::SetValue {
+                        value: crate::doc::native_xlsx::XlsxCellValue::Text("#DIV/0!".into()),
+                    },
+                },
+            ],
+        )
+        .unwrap();
+        let sha = crate::doc::native_xlsx::sha256_hex(&seed);
+        std::fs::write(dir.join("lint.xlsx"), &seed).unwrap();
+        crate::workspace::listing::register_editable_xlsx(&dir, "lint.xlsx", "copy", None, &sha)
+            .unwrap();
+
+        let ws_id = format!("ws-{}", uuid::Uuid::new_v4());
+        let _ = crate::ed::xlsx_session::open_or_get_session(&dir, &ws_id, "lint.xlsx", false, false)
+            .unwrap();
+        let chart: crate::doc::xlsx_styles::XlsxChartDef =
+            serde_json::from_value(json!({
+                "id": "chart-bad", "kind": "bar", "title": "坏图",
+                "rangeRef": "not-a-range", "x": 0.0, "y": 0.0, "width": 320.0, "height": 200.0
+            }))
+            .unwrap();
+        let cf: crate::doc::xlsx_styles::XlsxConditionalFormatDef =
+            serde_json::from_value(json!({ "sqref": "bad!!", "kind": "data_bar" })).unwrap();
+        let dv: crate::doc::xlsx_styles::XlsxDataValidationDef =
+            serde_json::from_value(json!({ "sqref": "bad!!", "options": ["A"] })).unwrap();
+        crate::ed::xlsx_session::commit_layout_update(
+            &ws_id,
+            "lint.xlsx",
+            "1",
+            Default::default(),
+            Default::default(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(vec![dv]),
+            Some(vec![cf]),
+            Some(vec![chart]),
+            None,
+        )
+        .unwrap();
+
+        let ctx = AgentReadContext::new(&dir, Vec::new()).unwrap();
+        let out = exec_xlsx_lint(&ctx, &json!({ "relPath": "lint.xlsx" })).unwrap();
+        let out: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(out["source"], "session");
+        assert_eq!(out["scanned"]["truncated"], false);
+        let codes: Vec<&str> = out["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["code"].as_str())
+            .collect();
+        assert!(codes.contains(&"FORMULA_ERROR_VALUE"), "codes={codes:?}");
+        assert!(codes.contains(&"FORMULA_BROKEN_REF"), "codes={codes:?}");
+        assert!(codes.contains(&"FORMULA_ERROR_TEXT"), "codes={codes:?}");
+        assert!(codes.contains(&"CHART_INVALID_SOURCE"), "codes={codes:?}");
+        assert!(
+            codes.contains(&"CONDITIONAL_FORMAT_INVALID_SQREF"),
+            "codes={codes:?}"
+        );
+        assert!(
+            codes.contains(&"DATA_VALIDATION_INVALID_SQREF"),
+            "codes={codes:?}"
+        );
+        assert!(out["summary"]["errorCount"].as_u64().unwrap() >= 3);
+
+        let _ = crate::ed::xlsx_session::close_session(&ws_id, "lint.xlsx");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
