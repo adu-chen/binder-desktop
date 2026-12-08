@@ -9,7 +9,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { collectUiSnapshot } from "./uiSnapshot";
-import { checkLayoutAuditTargetActive, runLayoutAudit } from "./layoutAuditProbe";
+import {
+  buildLayoutAuditReportFromHtmlProbe,
+  checkLayoutAuditTargetActive,
+  runLayoutAudit,
+} from "./layoutAuditProbe";
 import {
   cacheVisualCapturePreview,
   captureVisualTarget,
@@ -51,7 +55,7 @@ import {
   stageHtmlEditTransaction,
   type HtmlInspectMode,
 } from "./edHtmlUdeBridge";
-import type { HtmlUdeOp } from "../htmlUde";
+import { requestActiveHtmlLayoutProbe, type HtmlUdeOp } from "../htmlUde";
 import { lintDocxUniversalState, projectLayoutGeometryFeedback, syncUdeOpCatalogNow } from "../docxUde";
 import { pinUdeOperationIds } from "../docxUde/blockAndObjectOps";
 import {
@@ -249,6 +253,37 @@ export async function executeUiBridgeRequest(
       const pageRange = Array.isArray(req.args?.pageRange) && req.args.pageRange.length === 2
         ? ([Number(req.args.pageRange[0]), Number(req.args.pageRange[1])] as [number, number])
         : null;
+      const effectivePath = relPath ?? targetCheck.activePath;
+      if (effectivePath && /\.html?$/i.test(effectivePath)) {
+        const probeRes = await requestActiveHtmlLayoutProbe(effectivePath, 4000).catch(() => ({
+          ok: false as const,
+          error: "HTML_PROBE_REQUEST_FAILED",
+        }));
+        if (probeRes.ok && probeRes.report) {
+          return {
+            callId: req.callId,
+            turnId: req.turnId,
+            ok: true,
+            payload: buildLayoutAuditReportFromHtmlProbe(
+              effectivePath,
+              probeRes.report,
+              Boolean(probeRes.stale),
+            ),
+            deferredByUserLock: false,
+          };
+        }
+        const fallbackReport = runLayoutAudit({ relPath, pageRange });
+        if (probeRes.error && !fallbackReport.degradedReasons.includes(probeRes.error)) {
+          fallbackReport.degradedReasons.push(probeRes.error);
+        }
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: true,
+          payload: fallbackReport,
+          deferredByUserLock: false,
+        };
+      }
       const report = runLayoutAudit({ relPath, pageRange });
       return {
         callId: req.callId,
@@ -339,7 +374,9 @@ export async function executeUiBridgeRequest(
                   ),
                 )
               : Boolean(
-                  document.querySelector(".editor-paper .ProseMirror, .ed-canvas, .ProseMirror, .prv-panel, .pptx-slide-canvas"),
+                  document.querySelector(
+                    ".editor-paper .ProseMirror, .ed-canvas, .ProseMirror, .prv-panel, .pptx-slide-canvas, [data-pptx-stage='true'], [data-html-canvas-stage='true']",
+                  ),
                 ));
           if (readyCheck.ok && hasDomSurface) break;
           await new Promise((resolve) => setTimeout(resolve, 60));

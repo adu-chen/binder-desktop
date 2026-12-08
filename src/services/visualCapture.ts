@@ -13,6 +13,7 @@ import {
 } from "./pageGeometry";
 import { resolveSurfaceCaptureTarget } from "./surfaceRenderContract";
 import { ensureBuiltinSurfaceContracts } from "./surfaces";
+import { requestActiveHtmlVisualCapture } from "../htmlUde";
 
 export type VisualCaptureTargetKind =
   | "page"
@@ -340,6 +341,39 @@ export async function captureVisualTarget(options?: {
   root?: ParentNode | null;
 }): Promise<VisualCaptureResultV1> {
   const targetKind: VisualCaptureTargetKind = options?.targetKind ?? (options?.blockId ? "block" : "page");
+  // SYS-VISUAL-PROBE-PPTX-HTML-01（HTML-3.1）：独立 HTML 目标优先走受控冻结快照离屏栅格化，
+  // 彻底规避对跨源 sandboxed iframe 截图产白框的问题；无活跃 HTML 会话或失败时回落常规 DOM 路径。
+  if (
+    !options?.root
+    && options?.relPath
+    && /\.html?$/i.test(options.relPath.trim())
+    && targetKind !== "workbench"
+    && targetKind !== "diff_preview"
+  ) {
+    const htmlCap = await requestActiveHtmlVisualCapture(options.relPath.trim(), {
+      maxWidth: 1600,
+      maxHeight: 2200,
+    }).catch(() => ({ ok: false as const }));
+    if (htmlCap.ok && htmlCap.dataUrl) {
+      const parsed = parseDataUri(htmlCap.dataUrl);
+      if (parsed) {
+        const byteLen = estimateBase64Bytes(parsed.base64);
+        if (byteLen <= MAX_VISUAL_CAPTURE_BYTES) {
+          const w = Math.max(1, Math.round(htmlCap.width ?? 1120));
+          const h = Math.max(1, Math.round(htmlCap.height ?? 800));
+          return {
+            mime: parsed.mime,
+            widthPx: w,
+            heightPx: h,
+            byteLen,
+            cropRect: { x: 0, y: 0, width: w, height: h },
+            targetKind,
+            dataBase64: parsed.base64,
+          };
+        }
+      }
+    }
+  }
   const { el, isDedicatedPageNode } = resolveTargetElement(
     targetKind,
     options?.pageIndex,

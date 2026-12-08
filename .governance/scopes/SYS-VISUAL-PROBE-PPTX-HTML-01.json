@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "id": "SYS-VISUAL-PROBE-PPTX-HTML-01",
+  "scope_id": "SYS-VISUAL-PROBE-PPTX-HTML-01",
+  "task_id": "SYS-VISUAL-PROBE-PPTX-HTML-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "SYS",
+  "status": "READY",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-08",
+  "issue_trace": ".governance/issues/SYS-VISUAL-PROBE-PPTX-HTML-01.md",
+  "allowed_files": [
+    "src/services/surfaces/domPrimitives.ts",
+    "src/services/surfaces/domPageNodesSurface.ts",
+    "src/services/layoutAuditProbe.ts",
+    "src/services/visualCapture.ts",
+    "src/services/uiAgentBridge.ts",
+    "src/services/systemRuntime.test.ts",
+    "scripts/test_governance.test.mjs",
+    ".governance/product-capability-registry.json",
+    "docs/00_core/generated/product-capability-atlas.html",
+    "docs/00_core/generated/product-capability-chain-audit.md",
+    "docs/00_core/generated/product-capability-coverage.json",
+    ".governance/issues/SYS-VISUAL-PROBE-PPTX-HTML-01.md",
+    ".governance/scopes/SYS-VISUAL-PROBE-PPTX-HTML-01.json"
+  ],
+  "forbidden_files": [
+    "src/components/ed/PptxEditor.tsx",
+    "src/components/ed/pptx/*",
+    "src/components/prv/pptx*",
+    "src/components/prv/PptxPreview.tsx",
+    "src/components/ed/EditorControls.test.tsx",
+    "src-tauri/src/ag/xlsx_edit_tools.rs"
+  ]
+}

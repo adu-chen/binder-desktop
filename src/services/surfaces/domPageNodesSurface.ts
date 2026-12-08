@@ -41,7 +41,8 @@ export function createDomPageNodesSurfaceContract(): SurfaceRenderContract {
       const blockPageMap = new Map<string, number>();
       const slices: PageSlice[] = pages.map((el, idx) => {
         const rect = el.getBoundingClientRect();
-        const pageIndex = idx + 1;
+        const declaredSlide = Number(el.getAttribute("data-slide-index") || el.getAttribute("data-page-index"));
+        const pageIndex = Number.isInteger(declaredSlide) && declaredSlide > 0 ? declaredSlide : idx + 1;
         el.querySelectorAll("[data-block-id]").forEach((b) => {
           const bid = resolveBlockId(b);
           if (bid) blockPageMap.set(bid, pageIndex);
@@ -70,7 +71,13 @@ export function createDomPageNodesSurfaceContract(): SurfaceRenderContract {
       if (!input.root) return null;
       const pages = collectDedicatedPages(input.root);
       if (pages.length === 0) return null;
-      const idx = Math.max(0, Math.min(pages.length - 1, (pageIndex ?? 1) - 1));
+      const requested = pageIndex ?? 1;
+      const matched = pages.find((el) => {
+        const declared = Number(el.getAttribute("data-slide-index") || el.getAttribute("data-page-index"));
+        return Number.isInteger(declared) && declared === requested;
+      });
+      if (matched) return { element: matched, dedicatedPage: true };
+      const idx = Math.max(0, Math.min(pages.length - 1, requested - 1));
       return { element: pages[idx], dedicatedPage: true };
     },
 

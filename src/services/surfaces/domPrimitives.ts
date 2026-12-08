@@ -7,7 +7,8 @@
  */
 
 /** 独立页面容器选择器（PPTX 幻灯片 / 只读分页预览 / 分页编辑器）。全仓唯一真源。 */
-export const PAGE_NODE_SELECTOR = "[data-page-index], .doc-page, .docx-page, .pptx-slide-canvas";
+export const PAGE_NODE_SELECTOR =
+  "[data-page-index], [data-pptx-stage='true'], .doc-page, .docx-page, .pptx-slide-canvas";
 
 /** 连续流编辑面候选选择器（按优先级）。 */
 export const EDITOR_SURFACE_SELECTORS = [

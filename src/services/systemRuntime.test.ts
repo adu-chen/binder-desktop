@@ -26,7 +26,7 @@ import {
 import { startSmListeners, stopSmListeners } from "./smListeners";
 import { edViewPrefsStore } from "../store/edViewPrefsStore";
 import { collectUiSnapshot, registerWorkbenchSnapshotProvider } from "./uiSnapshot";
-import { runLayoutAudit } from "./layoutAuditProbe";
+import { buildLayoutAuditReportFromHtmlProbe, runLayoutAudit } from "./layoutAuditProbe";
 import { resolveDocumentPageGeometry } from "./pageGeometry";
 import {
   listSurfaceRenderContracts,
@@ -477,6 +477,57 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     const multiKinds = multiReport.issues.map((i) => i.kind);
     expect(multiKinds).toContain("vertical_clip");
     expect(multiKinds).toContain("orphan_line");
+
+    // SYS-VISUAL-PROBE-PPTX-HTML-01：PPTX data-pptx-stage + data-slide-index + data-pptx-object 精确归位
+    const pptxRoot = doc.createElement("div");
+    const slideStage = doc.createElement("div");
+    slideStage.setAttribute("data-pptx-stage", "true");
+    slideStage.setAttribute("data-slide-index", "2");
+    slideStage.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 640, bottom: 360, width: 640, height: 360, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const oobShape = doc.createElement("div");
+    oobShape.setAttribute("data-pptx-object", "shape-42");
+    oobShape.getBoundingClientRect = () =>
+      ({ left: 500, top: 10, right: 700, bottom: 120, width: 200, height: 110, x: 500, y: 10, toJSON: () => ({}) }) as DOMRect;
+    slideStage.appendChild(oobShape);
+    pptxRoot.appendChild(slideStage);
+    const pptxStageReport = runLayoutAudit({ relPath: "pitch.pptx", root: pptxRoot });
+    expect(pptxStageReport.paginationSource).toBe("dom_page_nodes");
+    expect(pptxStageReport.issues).toContainEqual(
+      expect.objectContaining({
+        kind: "pptx_out_of_bounds",
+        elementId: "shape-42",
+      }),
+    );
+
+    // SYS-VISUAL-PROBE-PPTX-HTML-01：HTML HtmlProbeReportV2 穿透映射为 LayoutAuditReportV1
+    const htmlAudit = buildLayoutAuditReportFromHtmlProbe(
+      "report.html",
+      {
+        ok: false,
+        mode: "runtime",
+        timestamp: 1,
+        errors: [],
+        overflowSids: [7],
+        assertions: [],
+        viewportWidth: 840,
+        scrollHeight: 1200,
+        elementCount: 18,
+        runtimeErrors: [{ kind: "error", message: "boom", line: 12 }],
+        brokenAssets: [{ tag: "img", url: "bad.png", sid: 9, reason: "broken_image" }],
+        overflowNodes: [{ sid: 7, tag: "table", right: 920, viewportWidth: 840 }],
+        overlapPairs: [{ aSid: 3, bSid: 4, overlapRatio: 0.42 }],
+        emptyStateDetected: false,
+        viewport: { width: 840, height: 600 },
+        previewEpoch: 2,
+      },
+      true,
+    );
+    expect(htmlAudit.format).toBe("html");
+    expect(htmlAudit.degradedReasons).toContain("html_probe_cached_same_fingerprint");
+    expect(htmlAudit.issues.map((i) => i.kind)).toEqual(
+      expect.arrayContaining(["horizontal_overflow", "broken_image", "html_overlap", "html_runtime_error"]),
+    );
   });
 
   it("executeUiBridgeRequest 放行 L1/L2 并对未开放操作返回统一错误形状，startUiAgentBridge 并发幂等", async () => {

@@ -14,6 +14,7 @@
 import { edStore } from "../store/edStore";
 import { tabsStore } from "../store/tabsStore";
 import { resolveDocumentPageGeometry, type PaginationSource } from "./pageGeometry";
+import type { HtmlProbeReportV2 } from "../htmlUde";
 
 export type LayoutAuditIssueKind =
   | "horizontal_overflow"
@@ -25,7 +26,10 @@ export type LayoutAuditIssueKind =
   | "empty_heading"
   | "cramped_line_height"
   | "pptx_overlap"
-  | "pptx_out_of_bounds";
+  | "pptx_out_of_bounds"
+  | "html_overlap"
+  | "html_runtime_error"
+  | "html_empty_state";
 
 export interface LayoutAuditIssue {
   kind: LayoutAuditIssueKind;
@@ -78,6 +82,7 @@ function inferFormat(path: string | null): string {
 function resolveElementId(el: Element, fallbackIdx: number): string {
   return (
     el.getAttribute("data-block-id") ||
+    el.getAttribute("data-pptx-object") ||
     el.getAttribute("data-object-id") ||
     el.getAttribute("id") ||
     `${el.tagName.toLowerCase()}#${fallbackIdx}`
@@ -669,5 +674,86 @@ export function runLayoutAudit(options?: {
     issuesTruncated: allIssues.length > MAX_ISSUES,
     issues: allIssues.slice(0, MAX_ISSUES),
     computedStylesSample: styleSamples,
+  };
+}
+
+/**
+ * SYS-VISUAL-PROBE-PPTX-HTML-01（HTML-3.1）：将 iframe 内受控探针采集的 `HtmlProbeReportV2`
+ * 投影为统一 `LayoutAuditReportV1`，使 `ui_audit_layout` 穿透沙箱真实检出 HTML 内容缺陷而非审外壳。
+ */
+export function buildLayoutAuditReportFromHtmlProbe(
+  relPath: string,
+  probe: HtmlProbeReportV2,
+  stale = false,
+): LayoutAuditReportV1 {
+  const issues: LayoutAuditIssue[] = [];
+  for (const node of probe.overflowNodes ?? []) {
+    issues.push({
+      kind: "horizontal_overflow",
+      pageIndex: 1,
+      elementId: `sid:${node.sid}`,
+      severity: "error",
+      metrics: {
+        tag: node.tag,
+        right: Math.round(node.right),
+        viewportWidth: Math.round(node.viewportWidth),
+        overflowPx: Math.max(1, Math.round(node.right - node.viewportWidth)),
+      },
+    });
+  }
+  for (const asset of probe.brokenAssets ?? []) {
+    issues.push({
+      kind: "broken_image",
+      pageIndex: 1,
+      elementId: asset.sid != null ? `sid:${asset.sid}` : `${asset.tag}#broken`,
+      severity: "error",
+      metrics: { src: asset.url, reason: asset.reason },
+    });
+  }
+  for (const pair of probe.overlapPairs ?? []) {
+    issues.push({
+      kind: "html_overlap",
+      pageIndex: 1,
+      elementId: `sid:${pair.aSid}<->sid:${pair.bSid}`,
+      severity: "warning",
+      metrics: { overlapRatio: Number(pair.overlapRatio.toFixed(3)) },
+    });
+  }
+  for (const err of probe.runtimeErrors ?? []) {
+    issues.push({
+      kind: "html_runtime_error",
+      pageIndex: 1,
+      elementId: `runtime:${err.kind}`,
+      severity: "error",
+      metrics: {
+        kind: err.kind,
+        message: err.message,
+        ...(typeof err.line === "number" ? { line: err.line } : {}),
+      },
+    });
+  }
+  if (probe.emptyStateDetected) {
+    issues.push({
+      kind: "html_empty_state",
+      pageIndex: 1,
+      elementId: "body",
+      severity: "error",
+      metrics: { elementCount: probe.elementCount, scrollHeight: probe.scrollHeight },
+    });
+  }
+  const degradedReasons: string[] = [];
+  if (stale) degradedReasons.push("html_probe_cached_same_fingerprint");
+  if (probe.mode === "static") degradedReasons.push("html_probe_static_mode");
+  return {
+    targetPath: relPath,
+    format: "html",
+    pageCount: 1,
+    paginationSource: "dom_page_nodes",
+    scannedBlockCount: probe.elementCount,
+    degradedReasons,
+    totalIssues: issues.length,
+    issuesTruncated: issues.length > MAX_ISSUES,
+    issues: issues.slice(0, MAX_ISSUES),
+    computedStylesSample: [],
   };
 }

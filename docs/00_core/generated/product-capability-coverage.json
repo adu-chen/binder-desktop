@@ -1,26 +1,26 @@
 {
-  "generated_at": "2026-12-08T01:02:24.638Z",
+  "generated_at": "2026-12-08T09:01:28.626Z",
   "summary": {
     "product_areas": 1,
     "journeys": 1,
     "capabilities": 8,
-    "variants": 24,
+    "variants": 34,
     "support": {
-      "supported": 21,
-      "partial": 3,
+      "supported": 32,
+      "partial": 2,
       "unsupported": 0,
       "unknown": 0,
       "not_applicable": 0
     },
     "automation": {
       "none": 0,
-      "partial": 10,
-      "passed": 14,
+      "partial": 9,
+      "passed": 25,
       "failed": 0
     },
     "system_validation": {
       "not_required": 0,
-      "pending": 22,
+      "pending": 32,
       "passed": 0,
       "failed": 0,
       "blocked": 2
@@ -206,45 +206,46 @@
     },
     {
       "id": "VAR-EDIT-HTML-ROUNDTRIP",
-      "name": "编辑 HTML 正文并保持块锚点",
+      "name": "在独立 HTML 画布中无损直编并保存",
       "stage": "编辑内容",
       "actor": "user",
       "formats": [
         "html"
       ],
-      "operation": "rich_text_edit_and_roundtrip",
-      "support": "partial",
+      "operation": "html_ude_canvas_in_place_edit_and_lossless_save",
+      "support": "supported",
       "side_effect": true,
       "canonical_chain": "ED-EDIT",
+      "agent_exposure": "not_applicable",
       "requirements": [
-        "REQ-ED-008"
+        "REQ-ED-008",
+        "REQ-ED-031"
       ],
       "rules": [
-        "BR-ED-DATA-002"
+        "BR-ED-DATA-010"
       ],
       "terms": [
         "TERM-ED-001"
       ],
       "acceptance": [
-        "HTML 正文打开为富文本并可编辑",
-        "data-block-id 跨保存稳定",
-        "head/script 等非正文内容须有明确处理策略"
+        "独立 .html/.htm 直接进入 HtmlCanvasEditor 画布直编，不经过 TipTap 富文本投影",
+        "保存经 serializeHtmlUdeForDisk 剥离临时探针与 data-binder-sid，磁盘始终为标准单文件 HTML",
+        "未改动区间逐字节保留，<script>/<style>/注释/内联 base64 资产不被重写"
       ],
       "evidence": {
         "tests": [
           "src/services/edRuntime.test.ts",
-          "src-tauri/src/ag/blocks.rs"
+          "src/components/ed/EditorCore.test.tsx"
         ],
         "validations": []
       },
       "state": {
         "definition": "confirmed",
         "delivery": "implemented",
-        "automation": "partial",
+        "automation": "passed",
         "system_validation": "pending",
         "release": "not_ready"
       },
-      "agent_exposure": "not_applicable",
       "capability_id": "CAP-DOCUMENT-RICH-EDIT",
       "capability_name": "编辑结构化文档内容",
       "capability_summary": "用户以适合格式的编辑模型修改文档内容，并在支持范围内安全保存。",
@@ -447,6 +448,353 @@
         "TERM-CORE-002",
         "TERM-DOC-002",
         "TERM-DOC-003"
+      ]
+    },
+    {
+      "id": "VAR-EDIT-PPTX-CANVAS",
+      "name": "在可编辑 PPTX 画布上编辑并保存 BPptx",
+      "stage": "编辑内容",
+      "actor": "user",
+      "formats": [
+        "pptx"
+      ],
+      "operation": "typed_slide_ops_canvas_edit_and_atomic_draft_save",
+      "support": "supported",
+      "side_effect": true,
+      "canonical_chain": "ED-EDIT",
+      "agent_exposure": "not_applicable",
+      "requirements": [
+        "REQ-ED-020",
+        "REQ-ED-021",
+        "REQ-ED-022",
+        "REQ-ED-023",
+        "REQ-ED-024",
+        "REQ-ED-028"
+      ],
+      "rules": [
+        "BR-DOC-DATA-002",
+        "BR-ED-DATA-003"
+      ],
+      "terms": [
+        "TERM-DOC-006",
+        "TERM-DOC-001",
+        "TERM-ED-001"
+      ],
+      "acceptance": [
+        "所有内容写操作与 AgentEdit 共用同一 PptxOp：坐标一律 EMU，对象用 slidePart + shapeId + groupPath 的 SlideObjectRef 持久身份，页序变化不影响目标",
+        "文本/样式/几何/形状/图片与音视频/表格/图表/页面增删复制重排隐藏备注/组合解组经 doc.pptx_apply_ops 单批原子应用，失败零变更；未触及 OOXML 部件字节级保留",
+        "画布命中框、内联文本编辑、拖拽缩放手柄与版式/备注/缩略图栏叠加在共享只读渲染 PptxSlideView 之上；⌘S 经 doc.pptx_save_session 复验磁盘基线后原子写回 *.draft.pptx，冲突不静默覆盖，原生 .pptx 始终只读"
+      ],
+      "evidence": {
+        "tests": [
+          "src/components/ed/EditorControls.test.tsx",
+          "src/components/prv/pptxP0.test.ts",
+          "src/services/edRuntime.test.ts",
+          "src-tauri/src/doc/pptx_session/tests.rs",
+          "src-tauri/src/doc/pptx_validator.rs"
+        ],
+        "validations": []
+      },
+      "state": {
+        "definition": "confirmed",
+        "delivery": "implemented",
+        "automation": "passed",
+        "system_validation": "pending",
+        "release": "not_ready"
+      },
+      "capability_id": "CAP-DOCUMENT-RICH-EDIT",
+      "capability_name": "编辑结构化文档内容",
+      "capability_summary": "用户以适合格式的编辑模型修改文档内容，并在支持范围内安全保存。",
+      "area_name": "文档协作",
+      "journey_names": [
+        "完成一次文档协作"
+      ],
+      "term_refs": [
+        "TERM-ED-001",
+        "TERM-CORE-002",
+        "TERM-DOC-006",
+        "TERM-DOC-001"
+      ]
+    },
+    {
+      "id": "VAR-EDIT-PPTX-LAYOUT-SWITCH",
+      "name": "切换 PPTX 幻灯片版式并保留占位符继承",
+      "stage": "编辑内容",
+      "actor": "user",
+      "formats": [
+        "pptx"
+      ],
+      "operation": "set_slide_layout_with_placeholder_inheritance",
+      "support": "supported",
+      "side_effect": true,
+      "canonical_chain": "ED-EDIT",
+      "agent_exposure": "not_applicable",
+      "requirements": [
+        "REQ-ED-020",
+        "REQ-ED-025"
+      ],
+      "rules": [
+        "BR-DOC-DATA-002",
+        "BR-ED-DATA-003"
+      ],
+      "terms": [
+        "TERM-DOC-006"
+      ],
+      "acceptance": [
+        "版式下拉从 pptx_inspect layout_catalog / 会话投影读取当前页版式并高亮，未选版式不伪造继承关系",
+        "切换以单条 set_slide_layout op 提交，按目标版式重建/保留占位符继承，未触及对象与母版字节保留",
+        "失败批次原子回滚并保持原版式，UI 不显示未生效的版式"
+      ],
+      "evidence": {
+        "tests": [
+          "src/components/ed/EditorControls.test.tsx",
+          "src-tauri/src/doc/pptx_session/tests.rs"
+        ],
+        "validations": []
+      },
+      "state": {
+        "definition": "confirmed",
+        "delivery": "implemented",
+        "automation": "passed",
+        "system_validation": "pending",
+        "release": "not_ready"
+      },
+      "capability_id": "CAP-DOCUMENT-RICH-EDIT",
+      "capability_name": "编辑结构化文档内容",
+      "capability_summary": "用户以适合格式的编辑模型修改文档内容，并在支持范围内安全保存。",
+      "area_name": "文档协作",
+      "journey_names": [
+        "完成一次文档协作"
+      ],
+      "term_refs": [
+        "TERM-ED-001",
+        "TERM-CORE-002",
+        "TERM-DOC-006"
+      ]
+    },
+    {
+      "id": "VAR-EDIT-PPTX-RUN-RICHTEXT",
+      "name": "PPTX run 级富文本与局部改字",
+      "stage": "编辑内容",
+      "actor": "user",
+      "formats": [
+        "pptx"
+      ],
+      "operation": "run_level_text_style_and_surgical_text_patch",
+      "support": "supported",
+      "side_effect": true,
+      "canonical_chain": "ED-EDIT",
+      "agent_exposure": "not_applicable",
+      "requirements": [
+        "REQ-ED-021"
+      ],
+      "rules": [
+        "BR-ED-DATA-003"
+      ],
+      "terms": [
+        "TERM-ED-001",
+        "TERM-DOC-006"
+      ],
+      "acceptance": [
+        "选区偏移按段落/run 映射到 PptxOp，字段 run 不参与计数；只修补目标 a:rPr，相邻 run、段落属性与占位符继承保留",
+        "画布内联文本编辑经单事务 set_text / replace_text_run 提交，中文与 XML 实体转义、未改 run 字节保留",
+        "run 样式条只对选中 run 生效，未指定属性保持继承；批次失败原子回滚且不产生半套样式"
+      ],
+      "evidence": {
+        "tests": [
+          "src/components/ed/EditorControls.test.tsx",
+          "src-tauri/src/doc/pptx_session/tests.rs"
+        ],
+        "validations": []
+      },
+      "state": {
+        "definition": "confirmed",
+        "delivery": "implemented",
+        "automation": "passed",
+        "system_validation": "pending",
+        "release": "not_ready"
+      },
+      "capability_id": "CAP-DOCUMENT-RICH-EDIT",
+      "capability_name": "编辑结构化文档内容",
+      "capability_summary": "用户以适合格式的编辑模型修改文档内容，并在支持范围内安全保存。",
+      "area_name": "文档协作",
+      "journey_names": [
+        "完成一次文档协作"
+      ],
+      "term_refs": [
+        "TERM-ED-001",
+        "TERM-CORE-002",
+        "TERM-DOC-006"
+      ]
+    },
+    {
+      "id": "VAR-EDIT-HTML-INSPECT-CANVAS",
+      "name": "零信任双档画布直编（inspect/run）",
+      "stage": "编辑内容",
+      "actor": "user",
+      "formats": [
+        "html"
+      ],
+      "operation": "zero_trust_inspect_run_canvas_editing",
+      "support": "supported",
+      "side_effect": true,
+      "canonical_chain": "ED-EDIT",
+      "agent_exposure": "not_applicable",
+      "requirements": [
+        "REQ-ED-031",
+        "REQ-ED-008"
+      ],
+      "rules": [
+        "BR-ED-DATA-010",
+        "BR-PRV-DATA-004"
+      ],
+      "terms": [
+        "TERM-ED-001"
+      ],
+      "acceptance": [
+        "静态/未授信 HTML 默认以 probeHash 进入 inspect 层，文档脚本与 .js 资产仍 100% 阻断",
+        "inspect/run 双档下 sandbox 均无 allow-same-origin；run 档必须由用户显式授信",
+        "画布点选/悬停/双击精准文本节点编辑默认可用，不需要先授信"
+      ],
+      "evidence": {
+        "tests": [
+          "src/components/ed/EditorCore.test.tsx",
+          "src/services/edRuntime.test.ts"
+        ],
+        "validations": []
+      },
+      "state": {
+        "definition": "confirmed",
+        "delivery": "implemented",
+        "automation": "passed",
+        "system_validation": "pending",
+        "release": "not_ready"
+      },
+      "capability_id": "CAP-DOCUMENT-RICH-EDIT",
+      "capability_name": "编辑结构化文档内容",
+      "capability_summary": "用户以适合格式的编辑模型修改文档内容，并在支持范围内安全保存。",
+      "area_name": "文档协作",
+      "journey_names": [
+        "完成一次文档协作"
+      ],
+      "term_refs": [
+        "TERM-ED-001",
+        "TERM-CORE-002"
+      ]
+    },
+    {
+      "id": "VAR-EDIT-HTML-OP-JOURNAL",
+      "name": "18 算子无损编辑与可屏蔽日志回滚",
+      "stage": "编辑内容",
+      "actor": "user",
+      "formats": [
+        "html"
+      ],
+      "operation": "html_ude_lossless_ops_and_tombstone_journal",
+      "support": "supported",
+      "side_effect": true,
+      "canonical_chain": "ED-EDIT",
+      "agent_exposure": "action_registered",
+      "action_ids": [
+        "html_op_catalog",
+        "html_inspect",
+        "html_edit"
+      ],
+      "requirements": [
+        "REQ-ED-031",
+        "REQ-ED-018"
+      ],
+      "rules": [
+        "BR-ED-DATA-010",
+        "BR-CORE-STATE-001",
+        "BR-AG-STATE-006"
+      ],
+      "terms": [
+        "TERM-ED-001"
+      ],
+      "acceptance": [
+        "TS/Rust/提示词三端统一 18 算子；set_text 命中容器默认拒绝拍平，str_replace 跳过 script/base64",
+        "AI 提案按 diffId 记录 journal，拒绝时从 originSource 重放未屏蔽条目并保留后续人工算子编辑",
+        "撤销/重做由 journalCursor 驱动，切页不丢；保存压缩以落盘源码为新起点"
+      ],
+      "evidence": {
+        "tests": [
+          "src/services/edRuntime.test.ts",
+          "src-tauri/src/ag/html_ude_tools.rs"
+        ],
+        "validations": []
+      },
+      "state": {
+        "definition": "confirmed",
+        "delivery": "implemented",
+        "automation": "passed",
+        "system_validation": "pending",
+        "release": "not_ready"
+      },
+      "capability_id": "CAP-DOCUMENT-RICH-EDIT",
+      "capability_name": "编辑结构化文档内容",
+      "capability_summary": "用户以适合格式的编辑模型修改文档内容，并在支持范围内安全保存。",
+      "area_name": "文档协作",
+      "journey_names": [
+        "完成一次文档协作"
+      ],
+      "term_refs": [
+        "TERM-ED-001",
+        "TERM-CORE-002"
+      ]
+    },
+    {
+      "id": "VAR-EXPORT-HTML-SELF-CONTAINED",
+      "name": "HTML 分屏增量热补丁与自包含导出",
+      "stage": "导出交付",
+      "actor": "user",
+      "formats": [
+        "html"
+      ],
+      "operation": "split_view_hot_patch_and_self_contained_export",
+      "support": "supported",
+      "side_effect": true,
+      "canonical_chain": "ED-EDIT",
+      "agent_exposure": "not_applicable",
+      "requirements": [
+        "REQ-ED-031"
+      ],
+      "rules": [
+        "BR-ED-DATA-010",
+        "BR-PRV-DATA-004"
+      ],
+      "terms": [
+        "TERM-ED-001"
+      ],
+      "acceptance": [
+        "源码编辑 200ms 防抖，纯文本节点变化走 set_text_node 热补丁，结构/脚本变化才整页重载",
+        "导出单文件 HTML 时相对图片内联为 data URL，注入 CSP 与 binder-integrity sha256（与后端摘要协议一致）",
+        "提供 PDF（系统打印）与 PNG 导出入口，PNG 为真实页面栅格化"
+      ],
+      "evidence": {
+        "tests": [
+          "src/services/edRuntime.test.ts",
+          "src/components/ed/EditorCore.test.tsx"
+        ],
+        "validations": []
+      },
+      "state": {
+        "definition": "confirmed",
+        "delivery": "implemented",
+        "automation": "passed",
+        "system_validation": "pending",
+        "release": "not_ready"
+      },
+      "capability_id": "CAP-DOCUMENT-RICH-EDIT",
+      "capability_name": "编辑结构化文档内容",
+      "capability_summary": "用户以适合格式的编辑模型修改文档内容，并在支持范围内安全保存。",
+      "area_name": "文档协作",
+      "journey_names": [
+        "完成一次文档协作"
+      ],
+      "term_refs": [
+        "TERM-ED-001",
+        "TERM-CORE-002"
       ]
     },
     {
@@ -726,6 +1074,130 @@
         "TERM-ED-006",
         "TERM-ED-007",
         "TERM-ED-008"
+      ]
+    },
+    {
+      "id": "VAR-AGENT-PPTX-DIFFCARD",
+      "name": "代理以 PptxOp 批次修改 PPTX 并聚合单张 DiffCard",
+      "stage": "代理协作",
+      "actor": "agent",
+      "formats": [
+        "pptx"
+      ],
+      "operation": "pptx_edit_batches_accumulated_into_single_pending_diff_card",
+      "support": "supported",
+      "side_effect": true,
+      "canonical_chain": "AG-TURN",
+      "agent_exposure": "action_registered",
+      "action_ids": [
+        "pptx_edit"
+      ],
+      "requirements": [
+        "REQ-ED-028",
+        "REQ-AG-001",
+        "REQ-AG-002"
+      ],
+      "rules": [
+        "BR-AG-STATE-002",
+        "BR-DE-DATA-004",
+        "BR-DOC-DATA-002"
+      ],
+      "terms": [
+        "TERM-DOC-006",
+        "TERM-DE-001"
+      ],
+      "acceptance": [
+        "pptx_edit 单批 ops 原子应用、批间连续累加；成功批次即时刷新画布，零成功批次不生成空卡",
+        "回合结束/取消/中断时按 (workspace_id, turn_id, rel_path) 聚合一张 PendingDiff；接受只裁决卡，显式保存才原子写盘",
+        "前卡未决时，依赖新增页、同一 SlideObjectRef 或共享部件的新操作在执行前阻断并提示先裁决；拒绝/过期不吞掉无关人工修改",
+        "粘贴 Markdown 大纲与 AI 大纲提示词都只经 AG 回合进入 pptx_edit，前端弹窗不再直接提交 generate_outline_slides"
+      ],
+      "evidence": {
+        "tests": [
+          "src-tauri/src/doc/pptx_agent.rs",
+          "src/components/ed/EditorControls.test.tsx",
+          "src/services/deRuntime.test.ts"
+        ],
+        "validations": []
+      },
+      "state": {
+        "definition": "confirmed",
+        "delivery": "implemented",
+        "automation": "passed",
+        "system_validation": "pending",
+        "release": "not_ready"
+      },
+      "capability_id": "CAP-AGENT-DOCUMENT-EDIT",
+      "capability_name": "代理提出受控文档修改",
+      "capability_summary": "代理只生成可审阅修改建议，用户裁决后才允许进入保存链。",
+      "area_name": "文档协作",
+      "journey_names": [
+        "完成一次文档协作"
+      ],
+      "term_refs": [
+        "TERM-AG-008",
+        "TERM-DE-001",
+        "TERM-DOC-006"
+      ]
+    },
+    {
+      "id": "VAR-AGENT-PPTX-INSPECT",
+      "name": "代理只读查询 PPTX 算子目录与逐页结构",
+      "stage": "代理协作",
+      "actor": "agent",
+      "formats": [
+        "pptx"
+      ],
+      "operation": "pptx_op_catalog_and_inspect_read_only",
+      "support": "supported",
+      "side_effect": false,
+      "canonical_chain": "AG-TOOL",
+      "agent_exposure": "action_registered",
+      "action_ids": [
+        "pptx_op_catalog",
+        "pptx_inspect"
+      ],
+      "requirements": [
+        "REQ-ED-025",
+        "REQ-ED-028"
+      ],
+      "rules": [
+        "BR-ED-DATA-003"
+      ],
+      "terms": [
+        "TERM-DOC-006"
+      ],
+      "acceptance": [
+        "pptx_op_catalog 返回算子参数与示例；未实现的算子不提前宣称可用",
+        "pptx_inspect 支持 deck_overview / slide_detail / layout_catalog，使用 slidePart + shapeId 持久引用，不直读二进制",
+        "只读查询不推进 revision、不产生脏态或 DiffCard；禁对 .pptx 走 read_doc"
+      ],
+      "evidence": {
+        "tests": [
+          "src-tauri/src/ag/pptx_ude_tools.rs",
+          "src-tauri/src/doc/pptx_session/projection.rs",
+          "src-tauri/src/doc/pptx_agent.rs"
+        ],
+        "validations": []
+      },
+      "state": {
+        "definition": "confirmed",
+        "delivery": "implemented",
+        "automation": "passed",
+        "system_validation": "pending",
+        "release": "not_ready"
+      },
+      "capability_id": "CAP-AGENT-DOCUMENT-EDIT",
+      "capability_name": "代理提出受控文档修改",
+      "capability_summary": "代理只生成可审阅修改建议，用户裁决后才允许进入保存链。",
+      "area_name": "文档协作",
+      "journey_names": [
+        "完成一次文档协作"
+      ],
+      "term_refs": [
+        "TERM-AG-008",
+        "TERM-DE-001",
+        "TERM-DOC-006"
       ]
     },
     {
@@ -1077,6 +1549,114 @@
         "完成一次文档协作"
       ],
       "term_refs": []
+    },
+    {
+      "id": "VAR-PRV-PPTX-READONLY",
+      "name": "只读预览与放映原生 PPTX",
+      "stage": "打开与理解",
+      "actor": "user",
+      "formats": [
+        "pptx"
+      ],
+      "operation": "pptx_readonly_slide_render_navigation_and_slideshow",
+      "support": "supported",
+      "side_effect": false,
+      "canonical_chain": "PRV-VIEW",
+      "agent_exposure": "not_applicable",
+      "requirements": [
+        "REQ-PRV-002",
+        "REQ-ED-027"
+      ],
+      "rules": [
+        "BR-PRV-DATA-001"
+      ],
+      "terms": [
+        "TERM-DOC-006"
+      ],
+      "acceptance": [
+        "原生 PPTX 经内化 pptx-parser + PptxSlideView 只读呈现，零外部转换器且不改原文件；平铺/缩略导航与演讲者备注可切换",
+        "只读放映过滤隐藏页、按 p:timing 播放对象动画并应用切页过渡；批注层仅存在于放映态，不写文档",
+        "每页根暴露 data-pptx-stage/data-slide-part（调用方已知页序时含 data-slide-index），每个顶层对象暴露 data-pptx-object/data-pptx-kind，供 SYS ui_audit_layout / ui_capture_visual 只读消费"
+      ],
+      "evidence": {
+        "tests": [
+          "src/components/prv/pptxP0.test.ts",
+          "src/components/prv/PrvToolbar.test.tsx",
+          "src/components/ed/EditorControls.test.tsx"
+        ],
+        "validations": []
+      },
+      "state": {
+        "definition": "confirmed",
+        "delivery": "implemented",
+        "automation": "passed",
+        "system_validation": "pending",
+        "release": "not_ready"
+      },
+      "capability_id": "CAP-PREVIEW-OUTPUT",
+      "capability_name": "只读预览与输出",
+      "capability_summary": "用户以只读表面预览工作区文档，预览可缓存本地打开、适配工具栏，并可打印导出。",
+      "area_name": "文档协作",
+      "journey_names": [
+        "完成一次文档协作"
+      ],
+      "term_refs": [
+        "TERM-DOC-006"
+      ]
+    },
+    {
+      "id": "VAR-EDIT-PPTX-EXPORT-SLIDESHOW",
+      "name": "从编辑画布放映并导出多页 PDF/PNG",
+      "stage": "保存与重开",
+      "actor": "user",
+      "formats": [
+        "pptx"
+      ],
+      "operation": "slideshow_playback_and_canvas_pdf_png_export",
+      "support": "supported",
+      "side_effect": true,
+      "canonical_chain": "ED-EDIT",
+      "agent_exposure": "not_applicable",
+      "requirements": [
+        "REQ-ED-020",
+        "REQ-ED-027"
+      ],
+      "rules": [
+        "BR-ED-DATA-003",
+        "BR-PRV-DATA-001"
+      ],
+      "terms": [
+        "TERM-DOC-006"
+      ],
+      "acceptance": [
+        "放映从当前页/首页启动，隐藏页过滤、切页过渡与 p:timing 逐对象动画；演讲者视图/计时/激光笔/批注不落盘",
+        "导出全部可见页多页 PDF、当前页 PNG、全部可见页 PNG：逐页驱动画布两帧后栅格化，60 页上限与隐藏页跳过显式提示，不调用系统打印/原生弹窗",
+        "放映与导出不修改文档模型、不产生脏态；输出仅本地下载，失败显示可读错误而非伪装成功"
+      ],
+      "evidence": {
+        "tests": [
+          "src/components/ed/EditorControls.test.tsx",
+          "src/components/prv/pptxP0.test.ts"
+        ],
+        "validations": []
+      },
+      "state": {
+        "definition": "confirmed",
+        "delivery": "implemented",
+        "automation": "passed",
+        "system_validation": "pending",
+        "release": "not_ready"
+      },
+      "capability_id": "CAP-PREVIEW-OUTPUT",
+      "capability_name": "只读预览与输出",
+      "capability_summary": "用户以只读表面预览工作区文档，预览可缓存本地打开、适配工具栏，并可打印导出。",
+      "area_name": "文档协作",
+      "journey_names": [
+        "完成一次文档协作"
+      ],
+      "term_refs": [
+        "TERM-DOC-006"
+      ]
     },
     {
       "id": "VAR-CTX-MENU-UNIFIED",
