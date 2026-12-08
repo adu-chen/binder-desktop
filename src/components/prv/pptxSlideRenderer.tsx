@@ -1,5 +1,6 @@
 import React from "react";
 import type {
+  ArrowEnd,
   Fill,
   GroupElement,
   Paragraph,
@@ -116,6 +117,464 @@ function strokeDashArray(dash: string | undefined, strokeW: number): string | un
     default:
       return undefined;
   }
+}
+
+// ── 图案填充（<a:pattFill prst="…">）─────────────────────────────────
+
+/** 扩展后的 SVG 图案瓦片类型（覆盖 OOXML ST_PresetPatternVal 的 24+ 预设）。 */
+type PatternTileKind =
+  | "dots"
+  | "horz"
+  | "vert"
+  | "dnDiag"
+  | "upDiag"
+  | "grid"
+  | "check"
+  | "cross"
+  | "diagCross"
+  | "brick"
+  | "confetti"
+  | "plaid"
+  | "wave"
+  | "zigzag"
+  | "trellis"
+  | "diamond"
+  | "sphere";
+
+interface PatternTileSpec {
+  size: number;
+  bg: string;
+  fg: string;
+  kind: PatternTileKind;
+  strokeWidth: number;
+  dash?: boolean;
+}
+
+/**
+ * OOXML `a:pattFill@prst` → SVG 瓦片类型（键一律小写，匹配时统一 `toLowerCase()`）。
+ * 覆盖 ST_PresetPatternVal 的常用取值 54 个；未登记的 prst 走 `resolvePatternTileSpec` 旧启发式兜底。
+ */
+const PATTERN_PRESET_TILES: Record<string, PatternTileKind> = {
+  pct5: "dots",
+  pct10: "dots",
+  pct20: "dots",
+  pct25: "dots",
+  pct30: "dots",
+  pct40: "dots",
+  pct50: "dots",
+  pct60: "dots",
+  pct70: "dots",
+  pct75: "dots",
+  pct80: "dots",
+  pct90: "dots",
+  horz: "horz",
+  lthorz: "horz",
+  dkhorz: "horz",
+  narhorz: "horz",
+  dashhorz: "horz",
+  vert: "vert",
+  ltvert: "vert",
+  dkvert: "vert",
+  narvert: "vert",
+  dashvert: "vert",
+  dndiag: "dnDiag",
+  ltdndiag: "dnDiag",
+  dkdndiag: "dnDiag",
+  wddndiag: "dnDiag",
+  dashdndiag: "dnDiag",
+  updiag: "upDiag",
+  ltupdiag: "upDiag",
+  dkupdiag: "upDiag",
+  wdupdiag: "upDiag",
+  dashupdiag: "upDiag",
+  smgrid: "grid",
+  lggrid: "grid",
+  dotgrid: "grid",
+  smcheck: "check",
+  lgcheck: "check",
+  cross: "cross",
+  diagcross: "diagCross",
+  horzbrick: "brick",
+  diagbrick: "brick",
+  shingle: "brick",
+  smconfetti: "confetti",
+  lgconfetti: "confetti",
+  plaid: "plaid",
+  wave: "wave",
+  zigzag: "zigzag",
+  trellis: "trellis",
+  weave: "trellis",
+  soliddmnd: "diamond",
+  opendmnd: "diamond",
+  dotdmnd: "diamond",
+  sphere: "sphere",
+  divot: "dots",
+};
+
+/** 已映射的 OOXML 图案预设数量（治理/回归断言用）。 */
+export function patternPresetCount(): number {
+  return Object.keys(PATTERN_PRESET_TILES).length;
+}
+
+export function resolvePatternSpec(preset: string, fg: string, bg: string): PatternTileSpec {
+  const key = (preset || "").toLowerCase();
+  const kind = PATTERN_PRESET_TILES[key];
+  if (!kind) {
+    // 未登记预设沿用旧版解析器的启发式（按子串归类为点/线/格）
+    const legacy = resolvePatternTileSpec({ type: "pattern", fg, bg, preset });
+    return {
+      size: legacy.size,
+      bg: legacy.bg,
+      fg: legacy.fg,
+      kind: legacy.kind,
+      strokeWidth: legacy.strokeWidth,
+    };
+  }
+  const pct = /^pct(\d+)$/.exec(key);
+  if (pct) {
+    const density = Number(pct[1]);
+    return {
+      size: density >= 50 ? 8 : 6,
+      bg,
+      fg,
+      kind: "dots",
+      strokeWidth: density >= 50 ? 2.6 : 1.5,
+    };
+  }
+  const dash = key.startsWith("dash");
+  const light = key.startsWith("lt");
+  const dark = key.startsWith("dk");
+  const narrow = key.startsWith("nar");
+  const wide = key.startsWith("wd");
+  const strokeWidth = dark ? 3 : light ? 1 : kind === "dots" ? 1.4 : 1.6;
+  let size = wide ? 14 : narrow ? 6 : kind === "grid" || kind === "check" ? 10 : 9;
+  if (key === "smgrid" || key === "smcheck") size = 6;
+  if (key === "lggrid" || key === "lgcheck") size = 14;
+  if (kind === "sphere") size = 14;
+  if (kind === "confetti") size = 11;
+  if (kind === "brick") size = 12;
+  return { size, bg, fg, kind, strokeWidth, dash };
+}
+
+function patternTileContent(tile: PatternTileSpec, s: number): React.ReactNode {
+  const sw = Math.max(0.4, tile.strokeWidth);
+  const stroke = { stroke: tile.fg, strokeWidth: sw } as const;
+  const dash = tile.dash ? `${sw * 2} ${sw * 1.6}` : undefined;
+  const s2 = s / 2;
+  switch (tile.kind) {
+    case "dots":
+      return <circle cx={s2} cy={s2} r={Math.max(0.8, sw / 2)} fill={tile.fg} />;
+    case "horz":
+      return <line x1={0} y1={s2} x2={s} y2={s2} {...stroke} strokeDasharray={dash} />;
+    case "vert":
+      return <line x1={s2} y1={0} x2={s2} y2={s} {...stroke} strokeDasharray={dash} />;
+    case "dnDiag":
+      return <line x1={0} y1={0} x2={s} y2={s} {...stroke} strokeDasharray={dash} />;
+    case "upDiag":
+      return <line x1={0} y1={s} x2={s} y2={0} {...stroke} strokeDasharray={dash} />;
+    case "grid":
+      return <path d={`M ${s} 0 L 0 0 L 0 ${s}`} fill="none" {...stroke} />;
+    case "check":
+      return (
+        <>
+          <rect x={0} y={0} width={s2} height={s2} fill={tile.fg} />
+          <rect x={s2} y={s2} width={s2} height={s2} fill={tile.fg} />
+        </>
+      );
+    case "cross":
+      return (
+        <>
+          <line x1={0} y1={s2} x2={s} y2={s2} {...stroke} />
+          <line x1={s2} y1={0} x2={s2} y2={s} {...stroke} />
+        </>
+      );
+    case "diagCross":
+      return (
+        <>
+          <line x1={0} y1={0} x2={s} y2={s} {...stroke} />
+          <line x1={0} y1={s} x2={s} y2={0} {...stroke} />
+        </>
+      );
+    case "brick":
+      return (
+        <>
+          <line x1={0} y1={s2} x2={s} y2={s2} {...stroke} />
+          <line x1={0} y1={0} x2={0} y2={s2} {...stroke} />
+          <line x1={s2} y1={s2} x2={s2} y2={s} {...stroke} />
+        </>
+      );
+    case "confetti":
+      return (
+        <>
+          <rect x={1} y={1} width={sw} height={sw} fill={tile.fg} />
+          <rect x={s - sw - 1} y={s2} width={sw} height={sw} fill={tile.fg} />
+          <rect x={s2} y={s - sw - 1} width={sw} height={sw} fill={tile.fg} />
+        </>
+      );
+    case "plaid":
+      return (
+        <>
+          <line x1={0} y1={s2} x2={s} y2={s2} {...stroke} strokeWidth={sw * 2} />
+          <line x1={s2} y1={0} x2={s2} y2={s} {...stroke} strokeWidth={sw * 2} />
+        </>
+      );
+    case "wave":
+      return (
+        <path
+          d={`M 0 ${s2} Q ${s / 4} 0 ${s2} ${s2} T ${s} ${s2}`}
+          fill="none"
+          {...stroke}
+        />
+      );
+    case "zigzag":
+      return <path d={`M 0 ${s} L ${s2} 0 L ${s} ${s}`} fill="none" {...stroke} />;
+    case "trellis":
+      return (
+        <>
+          <line x1={0} y1={s2} x2={s} y2={s2} {...stroke} />
+          <line x1={s2} y1={0} x2={s2} y2={s} {...stroke} />
+          <line x1={0} y1={0} x2={s} y2={s} {...stroke} strokeWidth={Math.max(0.4, sw / 2)} />
+        </>
+      );
+    case "diamond":
+      return <path d={`M ${s2} 0 L ${s} ${s2} L ${s2} ${s} L 0 ${s2} Z`} fill="none" {...stroke} />;
+    case "sphere":
+      return (
+        <>
+          <circle cx={s2} cy={s2} r={s / 4} fill="none" {...stroke} />
+          <circle cx={s2} cy={s2} r={s2} fill="none" {...stroke} />
+        </>
+      );
+    default:
+      return null;
+  }
+}
+
+// ── 表格 banding（firstRow / bandRow / lastRow / firstCol / lastCol）──
+
+export interface TableBandingFlags {
+  firstRow: boolean;
+  lastRow: boolean;
+  firstCol: boolean;
+  lastCol: boolean;
+  bandRow: boolean;
+  bandCol: boolean;
+}
+
+/** 无样式表格的兜底条纹；仅当解析层没有产出任何单元格填充时使用。 */
+const TABLE_HEADER_TINT = "rgba(15, 23, 42, 0.06)";
+const TABLE_BAND_TINT = "rgba(15, 23, 42, 0.035)";
+const TABLE_EDGE_TINT = "rgba(15, 23, 42, 0.02)";
+
+/** “无样式”表格 GUID：PowerPoint 不绘制 banding 填充，渲染层也不得补条纹。 */
+const NO_FILL_TABLE_STYLES = new Set([
+  "{2D5ABB26-0587-4C30-8999-92F81FD0307C}",
+  "{5940675A-B579-460E-94D1-54222C63F5DA}",
+]);
+
+/**
+ * 表格 banding 开关：`TableElement.styleFlags` 只投影了 firstRow/bandRow，
+ * 其余三项从表格原始 XML 的 `<a:tblPr>` 属性补读（解析层未投影，但字节仍在 anchor 里）。
+ */
+export function resolveTableBandingFlags(
+  styleFlags: { firstRow: boolean; bandRow: boolean } | undefined,
+  originalXml: string | undefined,
+): TableBandingFlags {
+  const flags: TableBandingFlags = {
+    firstRow: styleFlags?.firstRow ?? false,
+    lastRow: false,
+    firstCol: false,
+    lastCol: false,
+    bandRow: styleFlags?.bandRow ?? false,
+    bandCol: false,
+  };
+  const tblPr = /<a:tblPr\b[^>]*\/?>/.exec(originalXml ?? "")?.[0];
+  if (!tblPr) return flags;
+  const on = (attr: string) => new RegExp(`\\b${attr}="(?:1|true)"`).test(tblPr);
+  if (!styleFlags) {
+    flags.firstRow = on("firstRow");
+    flags.bandRow = on("bandRow");
+  }
+  flags.lastRow = on("lastRow");
+  flags.firstCol = on("firstCol");
+  flags.lastCol = on("lastCol");
+  flags.bandCol = on("bandCol");
+  return flags;
+}
+
+/** 该行是否落在 band2H 交替条纹上（首行/末行不参与 banding）。 */
+export function isTableBandedRow(flags: TableBandingFlags, rowIdx: number, rowCount: number): boolean {
+  if (!flags.bandRow || rowCount < 2) return false;
+  if (flags.firstRow && rowIdx === 0) return false;
+  if (flags.lastRow && rowIdx === rowCount - 1) return false;
+  const dataRow = rowIdx - (flags.firstRow ? 1 : 0);
+  return dataRow >= 0 && dataRow % 2 === 1;
+}
+
+/** 该列是否落在 band2V 交替条纹上。 */
+export function isTableBandedCol(flags: TableBandingFlags, colIdx: number, colCount: number): boolean {
+  if (!flags.bandCol || colCount < 2) return false;
+  if (flags.firstCol && colIdx === 0) return false;
+  if (flags.lastCol && colIdx === colCount - 1) return false;
+  const dataCol = colIdx - (flags.firstCol ? 1 : 0);
+  return dataCol >= 0 && dataCol % 2 === 1;
+}
+
+function noFillTableStyle(originalXml: string | undefined): boolean {
+  const id = /<a:tableStyleId>\s*\{([^}]+)\}\s*<\/a:tableStyleId>/i.exec(originalXml ?? "")?.[1];
+  if (!id) return false;
+  return NO_FILL_TABLE_STYLES.has(`{${id.toUpperCase()}}`);
+}
+
+// ── 文本量高（spAutoFit 撑高用）──────────────────────────────────────
+
+/** 单个字符的近似字宽（em）：CJK 全角 1em，数字/标点按常见比例。 */
+function estimateRunWidth(text: string, fontPx: number, letterSpacingPt: number | undefined): number {
+  const spacing = (letterSpacingPt ?? 0) * PT_TO_PX;
+  let width = 0;
+  for (const ch of text) {
+    if (ch === "\n") continue;
+    const code = ch.codePointAt(0) ?? 0;
+    let em: number;
+    if (code >= 0x2e80) em = 1;
+    else if (ch === " ") em = 0.28;
+    else if (/[iIljtf.,;:'"!|`]/.test(ch)) em = 0.32;
+    else if (/[MW@%&mw]/.test(ch)) em = 0.86;
+    else if (code >= 0x30 && code <= 0x39) em = 0.56;
+    else em = 0.54;
+    width += em * fontPx + spacing;
+  }
+  return width;
+}
+
+/**
+ * 估算文本块所需高度（spAutoFit / `<a:bodyPr><a:spAutoFit/>` 的撑高量）。
+ * 采用与 `renderParagraph` 一致的字号 / 行距 / 段间距规则，按框宽换行估算行数；
+ * 不依赖 DOM 测量，因此缩略图与放映层可直接复用。
+ */
+export function estimateTextBodyHeight(body: TextBody, boxWidthPx: number): number {
+  const fontScale = body.fontScale && body.fontScale > 0 ? body.fontScale : 1;
+  const lnReduction = body.lnSpcReduction && body.lnSpcReduction > 0 ? body.lnSpcReduction : 0;
+  const padT = body.insets ? emuToPx(body.insets.t) : 3.6;
+  const padB = body.insets ? emuToPx(body.insets.b) : 3.6;
+  const padL = body.insets ? emuToPx(body.insets.l) : 7.2;
+  const padR = body.insets ? emuToPx(body.insets.r) : 7.2;
+  const innerW = Math.max(8, boxWidthPx - padL - padR);
+  let total = padT + padB;
+
+  for (const para of body.paragraphs) {
+    const runs = para.runs.filter((r) => !r.paraMark);
+    const firstPt = runs[0]?.fontSize ?? para.defRPr?.fontSize ?? 18;
+    const baseFontPx = firstPt * fontScale * PT_TO_PX;
+    const linePx = para.lineExact
+      ? para.lineExact * fontScale * PT_TO_PX
+      : (para.lineHeight
+          ? Math.max(0.85, (para.lineHeight / 100) * (1 - lnReduction) * 1.18)
+          : 1.22) * baseFontPx;
+
+    let textW = 0;
+    let breaks = 0;
+    for (const run of runs) {
+      const runPx = (run.fontSize ?? firstPt) * fontScale * PT_TO_PX;
+      textW += estimateRunWidth(run.text, runPx, run.letterSpacing);
+      breaks += Math.max(0, run.text.split("\n").length - 1);
+    }
+    const lvl = para.level ?? 0;
+    const marL = para.marL != null ? emuToPx(para.marL) : lvl * 20;
+    const indent = para.indent != null ? emuToPx(para.indent) : 0;
+    const padLeft = Math.max(0, marL + (indent < 0 ? indent : 0));
+    const bulletW =
+      para.bullet && para.bullet.type !== "none" && runs.length > 0 ? baseFontPx * 0.5 : 0;
+    const usable = Math.max(12, innerW - padLeft - bulletW);
+    const lines = breaks + Math.max(1, Math.ceil((textW + 0.5) / usable));
+    const marginTop = para.spaceBefore
+      ? para.spaceBefore * fontScale * PT_TO_PX
+      : para.spaceBeforePct
+        ? (para.spaceBeforePct / 100) * baseFontPx
+        : 0;
+    const marginBottom = para.spaceAfter
+      ? para.spaceAfter * fontScale * PT_TO_PX
+      : para.spaceAfterPct
+        ? (para.spaceAfterPct / 100) * baseFontPx
+        : 0;
+    total += marginTop + marginBottom + lines * linePx;
+  }
+  return total;
+}
+
+// ── 连线箭头（<a:headEnd>/<a:tailEnd> → SVG marker）───────────────────
+
+/**
+ * 单个箭头 marker：viewBox 0..10，`preserveAspectRatio="none"` + 用户空间尺寸，
+ * 因此箭头在屏幕上恒为 `scale × 线宽` 像素，不随元素框拉伸而变形。
+ * atStart=true 时几何水平翻转（marker-start 的 auto 朝向沿路径正向，需反向绘制）。
+ */
+function arrowMarkerNode(
+  id: string,
+  end: ArrowEnd,
+  color: string,
+  strokeWidthPx: number,
+  unitX: number,
+  unitY: number,
+  atStart: boolean,
+): React.ReactNode {
+  const wScale = end.w === "sm" ? 2.4 : end.w === "lg" ? 4.6 : 3.4;
+  const lenScale = end.len === "sm" ? 2.2 : end.len === "lg" ? 4.6 : 3.2;
+  const markerW = Math.max(0.01, lenScale * strokeWidthPx * unitX);
+  const markerH = Math.max(0.01, wScale * strokeWidthPx * unitY);
+  const centered = end.type === "diamond" || end.type === "oval";
+  const refX = centered ? 5 : atStart ? 0 : 10;
+
+  let shape: React.ReactNode = null;
+  switch (end.type) {
+    case "triangle":
+      shape = <path d={atStart ? "M 10 0 L 0 5 L 10 10 Z" : "M 0 0 L 10 5 L 0 10 Z"} fill={color} />;
+      break;
+    case "stealth":
+      shape = (
+        <path
+          d={atStart ? "M 10 0 L 0 5 L 10 10 L 7.2 5 Z" : "M 0 0 L 10 5 L 0 10 L 2.8 5 Z"}
+          fill={color}
+        />
+      );
+      break;
+    case "diamond":
+      shape = <path d="M 0 5 L 5 0 L 10 5 L 5 10 Z" fill={color} />;
+      break;
+    case "oval":
+      shape = <circle cx={5} cy={5} r={4.6} fill={color} />;
+      break;
+    case "arrow":
+      shape = (
+        <path
+          d={atStart ? "M 10 0 L 0 5 L 10 10" : "M 0 0 L 10 5 L 0 10"}
+          fill="none"
+          stroke={color}
+          strokeWidth={1.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      );
+      break;
+    default:
+      return null;
+  }
+
+  return (
+    <marker
+      id={id}
+      viewBox="0 0 10 10"
+      preserveAspectRatio="none"
+      markerUnits="userSpaceOnUse"
+      markerWidth={markerW}
+      markerHeight={markerH}
+      refX={refX}
+      refY={5}
+      orient="auto"
+    >
+      {shape}
+    </marker>
+  );
 }
 
 function borderCssFromStroke(stroke: Stroke | undefined): string {
@@ -453,17 +912,37 @@ function renderRun(
   );
 }
 
+/** 渲染上下文：per-view 的 id 前缀（SVG defs 去重）与幻灯片逻辑高度（autofit 上限）。 */
+export interface PptxRenderScope {
+  /** 每个挂载中的 PptxSlideView 唯一；用于箭头 marker 等 SVG defs id 去重 */
+  idPrefix?: string;
+  /** 幻灯片逻辑高度（px）；spAutoFit 撑高不得超过它 */
+  slideHeightPx?: number;
+}
+
 function renderShapeOrTextElement(
   el: TextElement,
   slideBg: Fill | undefined,
   mediaUrls: Record<string, string>,
   onJumpSlide?: (slideIdx: number) => void,
+  scope?: PptxRenderScope,
 ): React.ReactNode {
   const x = emuToPx(el.transform.offset.x);
   const y = emuToPx(el.transform.offset.y);
   const w = Math.max(1, emuToPx(el.transform.offset.cx));
   const h = Math.max(1, emuToPx(el.transform.offset.cy));
   const rotDeg = (el.transform.rot || 0) / 60000;
+
+  // <a:bodyPr><a:spAutoFit/>: 形状随文本增长（不缩小），上限为幻灯片底边
+  const autofitHeight =
+    el.text && el.text.autofit === "resize"
+      ? Math.min(
+          Math.max(h, estimateTextBodyHeight(el.text, w)),
+          scope?.slideHeightPx != null
+            ? Math.max(h, scope.slideHeightPx - y)
+            : Number.POSITIVE_INFINITY,
+        )
+      : h;
 
   const effectiveFill = el.useBgFill ? (slideBg ?? el.fill) : el.fill;
   const hasFill = Boolean(effectiveFill && effectiveFill.type !== "none");
@@ -485,6 +964,20 @@ function renderShapeOrTextElement(
       : el.stroke?.fill.type === "gradient"
         ? (el.stroke.fill.stops[0]?.color ?? "none")
         : "none";
+
+  // 预设几何先算一次：开放路径（直线 / 连接线 / 弧线）才画 <a:headEnd>/<a:tailEnd> 箭头
+  const presetPath = el.customGeometry
+    ? undefined
+    : buildPresetShapePath(el.presetGeometry, el.adjust, w, h);
+  const headEnd = el.stroke?.headEnd;
+  const tailEnd = el.stroke?.tailEnd;
+  const hasArrows = Boolean(
+    presetPath?.open && hasStroke && strokeColor !== "none" && (headEnd || tailEnd),
+  );
+  // marker id 带 per-view 前缀 + 元素 id，避免多页/缩略图同屏时 id 冲突
+  const markerScope = `${scope?.idPrefix ?? "pptx"}-${el.id}`;
+  const unitX = 1000 / w;
+  const unitY = 1000 / h;
 
   const svgFillAttr =
     !effectiveFill || effectiveFill.type === "none"
@@ -512,7 +1005,7 @@ function renderShapeOrTextElement(
         left: `${x}px`,
         top: `${y}px`,
         width: `${w}px`,
-        height: `${h}px`,
+        height: `${autofitHeight}px`,
         filter: filterShadow,
       }}
     >
@@ -531,6 +1024,28 @@ function renderShapeOrTextElement(
           }}
         >
           <defs>
+            {hasArrows &&
+              headEnd &&
+              arrowMarkerNode(
+                `${markerScope}-head`,
+                headEnd,
+                strokeColor,
+                strokeW,
+                unitX,
+                unitY,
+                true,
+              )}
+            {hasArrows &&
+              tailEnd &&
+              arrowMarkerNode(
+                `${markerScope}-tail`,
+                tailEnd,
+                strokeColor,
+                strokeW,
+                unitX,
+                unitY,
+                false,
+              )}
             {innerShadowSpec && (
               <filter id={innerShdwId} x="-20%" y="-20%" width="140%" height="140%">
                 <feComponentTransfer in="SourceAlpha">
@@ -583,7 +1098,7 @@ function renderShapeOrTextElement(
               ))}
             {effectiveFill?.type === "pattern" &&
               (() => {
-                const tile = resolvePatternTileSpec(effectiveFill);
+                const tile = resolvePatternSpec(effectiveFill.preset, effectiveFill.fg, effectiveFill.bg);
                 const s = tile.size;
                 return (
                   <pattern
@@ -593,30 +1108,7 @@ function renderShapeOrTextElement(
                     height={s}
                   >
                     <rect width={s} height={s} fill={tile.bg} />
-                    {tile.kind === "dots" && (
-                      <circle cx={s / 2} cy={s / 2} r={tile.strokeWidth / 2} fill={tile.fg} />
-                    )}
-                    {tile.kind === "horz" && (
-                      <line x1={0} y1={s / 2} x2={s} y2={s / 2} stroke={tile.fg} strokeWidth={tile.strokeWidth} />
-                    )}
-                    {tile.kind === "vert" && (
-                      <line x1={s / 2} y1={0} x2={s / 2} y2={s} stroke={tile.fg} strokeWidth={tile.strokeWidth} />
-                    )}
-                    {tile.kind === "dnDiag" && (
-                      <line x1={0} y1={0} x2={s} y2={s} stroke={tile.fg} strokeWidth={tile.strokeWidth} />
-                    )}
-                    {tile.kind === "upDiag" && (
-                      <line x1={0} y1={s} x2={s} y2={0} stroke={tile.fg} strokeWidth={tile.strokeWidth} />
-                    )}
-                    {tile.kind === "grid" && (
-                      <path d={`M ${s} 0 L 0 0 0 ${s}`} fill="none" stroke={tile.fg} strokeWidth={tile.strokeWidth} />
-                    )}
-                    {tile.kind === "check" && (
-                      <>
-                        <rect x={0} y={0} width={s / 2} height={s / 2} fill={tile.fg} />
-                        <rect x={s / 2} y={s / 2} width={s / 2} height={s / 2} fill={tile.fg} />
-                      </>
-                    )}
+                    {patternTileContent(tile, s)}
                   </pattern>
                 );
               })()}
@@ -661,7 +1153,8 @@ function renderShapeOrTextElement(
             </>
           ) : (
             (() => {
-              const prstPath = buildPresetShapePath(el.presetGeometry, el.adjust, w, h);
+              const prstPath =
+                presetPath ?? buildPresetShapePath(el.presetGeometry, el.adjust, w, h);
               return (
                 <path
                   d={prstPath.d}
@@ -672,6 +1165,8 @@ function renderShapeOrTextElement(
                   strokeDasharray={strokeDashArray(el.stroke?.dash, strokeW)}
                   strokeLinecap={el.stroke?.cap === "flat" ? "butt" : (el.stroke?.cap ?? "butt")}
                   strokeLinejoin={el.stroke?.join ?? "miter"}
+                  markerStart={hasArrows && headEnd ? `url(#${markerScope}-head)` : undefined}
+                  markerEnd={hasArrows && tailEnd ? `url(#${markerScope}-tail)` : undefined}
                   filter={innerShadowSpec ? `url(#${innerShdwId})` : undefined}
                 />
               );
@@ -797,6 +1292,17 @@ function renderTableElement(
   const h = Math.max(1, emuToPx(el.transform.offset.cy));
   const totalColEmu = el.colWidths.reduce((a, b) => a + b, 0) || 1;
 
+  // 表格 banding 重算：解析层在样式可解析时已把首行/条纹填充写进 cell.fill；
+  // 这里补读 tblPr 的 5 个开关并只对“没有任何样式填充”的表格画中性条纹兜底
+  //（"No Style" 类表格按 PowerPoint 语义保持无条纹）。
+  const banding = resolveTableBandingFlags(el.styleFlags, el.anchor?.originalXml);
+  const styleProvidesFill = el.rows.some((row) =>
+    row.some((cell) => Boolean(cell.fill && cell.fill.type !== "none")),
+  );
+  const applyFallbackBanding = !styleProvidesFill && !noFillTableStyle(el.anchor?.originalXml);
+  const rowCount = el.rows.length;
+  const colCount = el.colWidths.length;
+
   return (
     <div
       key={el.id}
@@ -830,6 +1336,16 @@ function renderTableElement(
               <tr key={ri} style={{ height: `${Math.max(18, rowH)}px` }}>
                 {row.map((cell, ci) => {
                   if (cell.merged) return null;
+                  const cellHasFill = Boolean(cell.fill && cell.fill.type !== "none");
+                  let bandTint: string | undefined;
+                  if (applyFallbackBanding && !cellHasFill) {
+                    if (banding.firstRow && ri === 0) bandTint = TABLE_HEADER_TINT;
+                    else if (banding.lastRow && ri === rowCount - 1) bandTint = TABLE_EDGE_TINT;
+                    else if (banding.firstCol && ci === 0) bandTint = TABLE_EDGE_TINT;
+                    else if (banding.lastCol && ci === colCount - 1) bandTint = TABLE_EDGE_TINT;
+                    else if (isTableBandedRow(banding, ri, rowCount)) bandTint = TABLE_BAND_TINT;
+                    else if (isTableBandedCol(banding, ci, colCount)) bandTint = TABLE_EDGE_TINT;
+                  }
                   return (
                     <td
                       key={ci}
@@ -849,6 +1365,7 @@ function renderTableElement(
                         borderTop: borderCssFromStroke(cell.borders?.t),
                         borderBottom: borderCssFromStroke(cell.borders?.b),
                         ...cssBackgroundFromFill(cell.fill, mediaUrls),
+                        ...(bandTint ? { backgroundColor: bandTint } : {}),
                       }}
                     >
                       {cell.text && renderTextBody(cell.text, onJumpSlide)}
@@ -905,6 +1422,7 @@ function renderGroupElement(
   slideBg: Fill | undefined,
   mediaUrls: Record<string, string>,
   onJumpSlide?: (slideIdx: number) => void,
+  scope?: PptxRenderScope,
 ): React.ReactNode {
   const x = emuToPx(el.transform.offset.x);
   const y = emuToPx(el.transform.offset.y);
@@ -958,6 +1476,8 @@ function renderGroupElement(
             slideBg,
             mediaUrls,
             onJumpSlide,
+            // 子元素处于 group 坐标系：marker id 仍去重，但不套用幻灯片的 autofit 高度上限
+            scope ? { idPrefix: scope.idPrefix } : undefined,
           ),
         )}
       </div>
@@ -970,6 +1490,7 @@ function renderPassthroughElement(
   slideBg: Fill | undefined,
   mediaUrls: Record<string, string>,
   onJumpSlide?: (slideIdx: number) => void,
+  scope?: PptxRenderScope,
 ): React.ReactNode {
   if (el.noChip && !el.previewShapes?.length && !el.previewPicture) return null;
 
@@ -992,7 +1513,9 @@ function renderPassthroughElement(
           height: `${h}px`,
         }}
       >
-        {el.previewShapes.map((shape) => renderSlideElement(shape, slideBg, mediaUrls, onJumpSlide))}
+        {el.previewShapes.map((shape) =>
+          renderSlideElement(shape, slideBg, mediaUrls, onJumpSlide, scope),
+        )}
       </div>
     );
   }
@@ -1034,11 +1557,12 @@ export function renderSlideElement(
   slideBg: Fill | undefined,
   mediaUrls: Record<string, string>,
   onJumpSlide?: (slideIdx: number) => void,
+  scope?: PptxRenderScope,
 ): React.ReactNode {
   switch (el.type) {
     case "text":
     case "shape":
-      return renderShapeOrTextElement(el, slideBg, mediaUrls, onJumpSlide);
+      return renderShapeOrTextElement(el, slideBg, mediaUrls, onJumpSlide, scope);
     case "picture":
       return renderPictureElement(el, mediaUrls);
     case "table":
@@ -1065,13 +1589,16 @@ export function renderSlideElement(
       );
     }
     case "group":
-      return renderGroupElement(el, slideBg, mediaUrls, onJumpSlide);
+      return renderGroupElement(el, slideBg, mediaUrls, onJumpSlide, scope);
     case "passthrough":
-      return renderPassthroughElement(el, slideBg, mediaUrls, onJumpSlide);
+      return renderPassthroughElement(el, slideBg, mediaUrls, onJumpSlide, scope);
     default:
       return null;
   }
 }
+
+/** 每个 PptxSlideView 挂载递增；与 useId 组合后即使多 React root 也不会出现重复 marker id。 */
+let slideViewMountSeq = 0;
 
 /**
  * PRV-VIEW · BR-PRV-DATA-001
@@ -1094,6 +1621,14 @@ export function PptxSlideView({
   interactive?: boolean;
   onJumpSlide?: (slideIdx: number) => void;
 }) {
+  // per-mount 的 SVG defs 作用域：同一页在缩略图 / 主画布 / 放映层同时挂载时箭头 marker id 不冲突
+  const reactId = React.useId();
+  const [mountSeq] = React.useState(() => ++slideViewMountSeq);
+  const scope: PptxRenderScope = {
+    idPrefix: `pptx-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}-${mountSeq}`,
+    slideHeightPx: Math.max(180, emuToPx(size.cy)),
+  };
+
   const logicalW = Math.max(320, emuToPx(size.cx));
   const logicalH = Math.max(180, emuToPx(size.cy));
   const scaledW = Math.round(logicalW * scale);
@@ -1129,12 +1664,12 @@ export function PptxSlideView({
         {/* 母版/版式装饰层（Logo、色带、页码、页脚、日期） */}
         {!slide.masterSpHidden &&
           slide.decorations?.map((dec) =>
-            renderSlideElement(dec, slide.background, mediaUrls, onJumpSlide),
+            renderSlideElement(dec, slide.background, mediaUrls, onJumpSlide, scope),
           )}
 
         {/* 幻灯片正文元素层 */}
         {slide.elements.map((el) =>
-          renderSlideElement(el, slide.background, mediaUrls, onJumpSlide),
+          renderSlideElement(el, slide.background, mediaUrls, onJumpSlide, scope),
         )}
       </div>
     </div>

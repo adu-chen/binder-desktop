@@ -5,6 +5,28 @@ import {
   patchPptxPreviewSlideParts,
   refreshPptxPreviewIncremental,
 } from "./pptxEngineBridge";
+import {
+  buildSlideshowPlaylist,
+  isHiddenSlideshowSlide,
+} from "../ed/pptx/SlideshowOverlay";
+import {
+  OOXML_PRESET_SHAPES,
+  buildPresetShapePath,
+  coveredPresetShapeCount,
+  coveredPresetShapeNames,
+} from "./pptxPresetShapes";
+import {
+  barWidthFactor,
+  formatDataLabelValue,
+  resolveDataLabelState,
+  resolveSecondaryAxisRange,
+} from "./pptxChartRenderer";
+import {
+  isTableBandedRow,
+  patternPresetCount,
+  resolveTableBandingFlags,
+} from "./pptxSlideRenderer";
+import type { ChartModel } from "./pptx-parser/chart";
 
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -176,6 +198,92 @@ describe("PPTX P0: SmartArt drawing fallback & parser regression", () => {
     );
     expect(patchedAgain).not.toBeNull();
     expect(JSON.stringify(patchedAgain!.deck.slides[0])).toContain("第三版文本");
+
+    // P0-9：放映隐藏页过滤（纯函数，无 DOM）。隐藏标记来自与幻灯片索引对齐的 Rust 投影；
+    // 过滤后仍保留原始索引，键盘翻页 / 演讲者“下一页”只会在可见页面上移动。
+    const playlist = buildSlideshowPlaylist(
+      [
+        { path: "ppt/slides/slide1.xml" },
+        { path: "ppt/slides/slide2.xml" },
+        { path: "ppt/slides/slide3.xml" },
+      ],
+      [{ hidden: false }, { hidden: true }, { hidden: false }],
+    );
+    expect(playlist.map((entry) => entry.slide.path)).toEqual([
+      "ppt/slides/slide1.xml",
+      "ppt/slides/slide3.xml",
+    ]);
+    expect(playlist.map((entry) => entry.sourceIndex)).toEqual([0, 2]);
+    expect(playlist[1]?.projection?.hidden).toBe(false);
+    // 全部隐藏时播放列表为空，由放映层渲染显式空态而不是空白舞台。
+    const allHidden = buildSlideshowPlaylist(
+      [{ path: "ppt/slides/slide1.xml" }, { path: "ppt/slides/slide2.xml" }],
+      [{ hidden: true }, { hidden: true }],
+    );
+    expect(allHidden).toHaveLength(0);
+    // 前端解析模型若自带 hidden 标记（预留字段），与投影隐藏标记同样生效。
+    expect(isHiddenSlideshowSlide({ hidden: true }, undefined)).toBe(true);
+    expect(isHiddenSlideshowSlide({}, { hidden: true })).toBe(true);
+    expect(isHiddenSlideshowSlide({}, { hidden: false })).toBe(false);
+    expect(isHiddenSlideshowSlide(undefined, undefined)).toBe(false);
+
+    // PPT-2.2 渲染保真：预设几何覆盖 ≥120/187，cloud 不再退化为矩形兜底。
+    expect(coveredPresetShapeCount()).toBeGreaterThanOrEqual(120);
+    expect(coveredPresetShapeCount()).toBeLessThanOrEqual(OOXML_PRESET_SHAPES.length);
+    expect(coveredPresetShapeNames()).toContain("cloud");
+    const cloudPath = buildPresetShapePath("cloud", undefined, 240, 160).d;
+    const unknownPath = buildPresetShapePath("__unknownPreset__", undefined, 240, 160).d;
+    expect(unknownPath).toBe("M 0 0 L 1000 0 L 1000 1000 L 0 1000 Z");
+    expect(cloudPath).not.toBe(unknownPath);
+    expect(cloudPath.length).toBeGreaterThan(60);
+    // 箭头 marker 只在开放路径（直线/连接线/弧线）上生效。
+    expect(buildPresetShapePath("straightConnector1").open).toBe(true);
+    expect(buildPresetShapePath("rect").open).toBeUndefined();
+
+    // 图表数据标签与 gapWidth：showPercent 走百分比文本，gapWidth 150% → 柱宽占比 0.4。
+    const labelChart: ChartModel = {
+      kind: "bar",
+      categories: ["A", "B"],
+      series: [{ values: [10, 30] }],
+      dataLabels: true,
+    };
+    expect(resolveDataLabelState(labelChart, labelChart.series[0]!).show).toBe(true);
+    expect(resolveDataLabelState(labelChart, { values: [1], dataLabels: false }).show).toBe(false);
+    expect(formatDataLabelValue(30, { percentOf: 40 })).toBe("75%");
+    expect(formatDataLabelValue(0.25, { fmt: "0%" })).toBe("25%");
+    expect(barWidthFactor()).toBeCloseTo(0.4);
+    expect(barWidthFactor(100)).toBeCloseTo(0.5);
+
+    // 图表次值轴：组合图右侧轴按次轴系列独立取范围，无双轴图表返回 null。
+    const comboChart: ChartModel = {
+      kind: "bar",
+      categories: ["A", "B"],
+      series: [
+        { values: [10, 20] },
+        { values: [1000, 3000], secondaryAxis: true },
+      ],
+    };
+    const secondaryRange = resolveSecondaryAxisRange(comboChart);
+    expect(secondaryRange).not.toBeNull();
+    expect(secondaryRange!.min).toBe(0);
+    expect(secondaryRange!.max).toBeGreaterThanOrEqual(3000);
+    expect(resolveSecondaryAxisRange(labelChart)).toBeNull();
+
+    // 图案填充：OOXML 预设映射数量 ≥24（原实现仅 8 类）。
+    expect(patternPresetCount()).toBeGreaterThanOrEqual(24);
+
+    // 表格 banding：styleFlags 只投影 firstRow/bandRow，其余三条从 tblPr 属性补读后重算条纹。
+    const bandFlags = resolveTableBandingFlags(
+      { firstRow: true, bandRow: true },
+      '<a:tblPr firstRow="1" bandRow="1" lastRow="1" firstCol="0" lastCol="1"/>',
+    );
+    expect(bandFlags.lastRow).toBe(true);
+    expect(bandFlags.lastCol).toBe(true);
+    expect(bandFlags.firstCol).toBe(false);
+    expect(isTableBandedRow(bandFlags, 0, 5)).toBe(false);
+    expect(isTableBandedRow(bandFlags, 1, 5)).toBe(false);
+    expect(isTableBandedRow(bandFlags, 2, 5)).toBe(true);
+    expect(isTableBandedRow(bandFlags, 4, 5)).toBe(false);
   });
 
   it("isolates a malformed shape fragment instead of failing the whole deck", async () => {

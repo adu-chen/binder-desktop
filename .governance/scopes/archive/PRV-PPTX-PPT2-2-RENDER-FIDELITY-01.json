@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "id": "PRV-PPTX-PPT2-2-RENDER-FIDELITY-01",
+  "scope_id": "PRV-PPTX-PPT2-2-RENDER-FIDELITY-01",
+  "task_id": "PRV-PPTX-PPT2-2-RENDER-FIDELITY-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "PRV",
+  "status": "READY",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-07",
+  "issue_trace": ".governance/issues/PRV-PPTX-PPT2-2-RENDER-FIDELITY-01.md",
+  "allowed_files": [
+    "src/components/prv/pptxPresetShapes.ts",
+    "src/components/prv/pptxSlideRenderer.tsx",
+    "src/components/prv/pptxChartRenderer.tsx",
+    "src/components/prv/pptxEngineBridge.ts",
+    "src/components/prv/pptxP0.test.ts",
+    ".governance/issues/PRV-PPTX-PPT2-2-RENDER-FIDELITY-01.md",
+    ".governance/scopes/PRV-PPTX-PPT2-2-RENDER-FIDELITY-01.json"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/de/routes.rs",
+    "src-tauri/src/ed/xlsx_session/mod.rs",
+    "src-tauri/src/doc/native_xlsx.rs",
+    "src/shell/Workbench.tsx",
+    "scripts/test_governance.test.mjs",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md"
+  ],
+  "scope_reason": "Phase 2 首波：PPT-2.1 后端 OOXML 引擎 或 PPT-2.2 PRV 渲染保真，两单文件集互斥。",
+  "_archived_at": "2026-12-08T05:48:07.256Z"
+}
