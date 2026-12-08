@@ -1,0 +1,4 @@
+# git blame 忽略的提交清单：仅格式/空白变更，无内容变更。
+# 启用：git config blame.ignoreRevsFile .git-blame-ignore-revs
+# ADUS 表格归一化（去 padding），数据行零变化。
+e96b705a437e8b3aa5e778412a405a7f0fd4a1a0
