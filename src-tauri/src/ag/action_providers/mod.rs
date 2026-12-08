@@ -1055,13 +1055,32 @@ impl ActionProvider for NonDestructiveDerivationProvider {
                 let bytes = crate::doc::pptx_session::create_blank_pptx_bytes().map_err(|e| {
                     IpcError::new("DOC_PPTX_ERROR", &e.to_string(), false, false)
                 })?;
+                crate::doc::pptx_validator::validate_pptx_bytes(&bytes)
+                    .into_result()
+                    .map_err(|e| {
+                        IpcError::new(
+                            "DOC_PPTX_VALIDATION_FAILED",
+                            &format!("新建演示文稿包校验未通过: {e}"),
+                            false,
+                            false,
+                        )
+                    })?;
                 let saved = if exists && handle.is_overwrite_confirmed() {
                     crate::workspace::save::save_atomic_checked(&abs_target, None, &bytes, true, None)?
                 } else {
                     crate::workspace::save::create_exclusive_atomic(&abs_target, &bytes)?
                 };
+                let rec = crate::workspace::listing::register_editable_pptx(
+                    handle.read().ws_root(),
+                    &rel_path,
+                    "new",
+                    None,
+                    &saved.sha256,
+                )?;
                 Ok(json!({
                     "relPath": rel_path,
+                    "artifactId": rec.artifact_id,
+                    "isEditablePptx": true,
                     "baselineSha256": saved.sha256,
                 }))
             }),
@@ -3165,6 +3184,10 @@ mod tests {
             &serde_json::json!({ "relPath": "deck.pptx" }),
         );
         assert_eq!(created_pptx["relPath"], "deck.pptx");
+        assert_eq!(created_pptx["isEditablePptx"], true);
+        assert!(created_pptx["artifactId"].as_str().unwrap().starts_with("pptx-"));
+        assert!(crate::workspace::listing::is_editable_pptx(&dir, "deck.pptx"));
+        assert!(!crate::workspace::listing::is_editable_pptx(&dir, "unregistered.pptx"));
         assert!(dir.join("deck.pptx").exists());
 
         let _ = std::fs::remove_dir_all(&dir);
