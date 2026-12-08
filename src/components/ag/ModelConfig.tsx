@@ -9,6 +9,8 @@ import {
   type VisionOverridePref,
 } from "../../store/modelStore";
 import { uploadByok, listPresetModels, byokListProviders, byokDeleteKey, type ByokProviderStatus } from "../../services/agService";
+import { byokTestConnection } from "../../services/agAssistService";
+import { emitTelemetryEvent, entSubscriptionStatus } from "../../services/entService";
 import { probeModelCapabilities } from "../../services/referencePayloadAttachments";
 
 const PROVIDERS = ["deepseek", "openai", "anthropic", "gemini"];
@@ -50,10 +52,17 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
   const [byokKey, setByokKey] = useState("");
   const [byokStatus, setByokStatus] = useState("");
   const [presetStatus, setPresetStatus] = useState("");
+  const [presetRefreshing, setPresetRefreshing] = useState(false);
   const [byokProviders, setByokProviders] = useState<ByokProviderStatus[]>([]);
+  const [byokAllowed, setByokAllowed] = useState<boolean | null>(null);
+  const [byokTesting, setByokTesting] = useState<string | null>(null);
+  const [byokTestResults, setByokTestResults] = useState<
+    Record<string, { ok: boolean; message: string }>
+  >({});
 
-  const syncPresetFromGateway = (isCancelled?: () => boolean) =>
-    listPresetModels()
+  const syncPresetFromGateway = (isCancelled?: () => boolean, forceRefresh = false) => {
+    if (forceRefresh) setPresetRefreshing(true);
+    return listPresetModels(forceRefresh)
       .then((list) => {
         if (isCancelled?.()) return;
         if (list.length) {
@@ -70,17 +79,41 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
           );
           setPresetStatus(`已同步 ${list.length} 个后台可用预设模型`);
         } else {
-          setPresetStatus("当前仅显示本地已启用的默认模型（dev GW 未配置额外预设）");
+          setPresetStatus(
+            forceRefresh
+              ? "目录已刷新：后台当前无可用预设模型（已保留本地已启用模型）"
+              : "当前仅显示本地已启用的默认模型（dev GW 未配置额外预设）",
+          );
         }
       })
       .catch(() => {
-        if (!isCancelled?.()) setPresetStatus("使用本地可用预设清单（dev GW 未连接）");
+        if (!isCancelled?.()) setPresetStatus("使用本地可用预设清单（目录网关暂不可用）");
+      })
+      .finally(() => {
+        if (!isCancelled?.() && forceRefresh) setPresetRefreshing(false);
       });
+  };
+
+  const refreshPresets = () => {
+    setPresetStatus("刷新模型目录…");
+    void syncPresetFromGateway(undefined, true);
+  };
 
   // 挂载时拉取云端预设清单并入注册表（TERM-AG-010 / BR-AG-DATA-006）与已配置 BYOK 状态（脱敏）。
   useEffect(() => {
     let cancelled = false;
+    void emitTelemetryEvent("model_config_opened", { meta: { route: "model_config" } });
     void syncPresetFromGateway(() => cancelled);
+    void entSubscriptionStatus()
+      .then((snapshot) => {
+        if (!cancelled) setByokAllowed(snapshot.byok_allowed);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        const err = e as { reauth_required?: boolean };
+        if (err?.reauth_required) acctStore.markReauthRequired();
+        setByokAllowed(null);
+      });
     void byokListProviders()
       .then((providers) => {
         if (!cancelled) setByokProviders(providers);
@@ -91,6 +124,9 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
         if (err?.reauth_required) {
           acctStore.markReauthRequired();
           setByokStatus("✗ 登录态已失效，请重新登录后管理 BYOK 密钥");
+        } else if (err?.code === "ENT_BYOK_NOT_ALLOWED") {
+          setByokAllowed(false);
+          setByokStatus("当前订阅档位未开放 BYOK");
         } else if (err?.message) {
           setByokStatus(`✗ BYOK 状态拉取失败：${err.message}`);
         }
@@ -118,6 +154,10 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
 
   const saveByok = async () => {
     if (!byokKey.trim()) return;
+    if (byokAllowed === false) {
+      setByokStatus("当前订阅档位未开放 BYOK，无法保存密钥");
+      return;
+    }
     setByokStatus("上送中…");
     try {
       await uploadByok(byokProvider, byokKey);
@@ -131,11 +171,60 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
       void syncPresetFromGateway();
     } catch (e) {
       const err = e as { code?: string; message?: string; reauth_required?: boolean };
-      setByokStatus(
-        err?.reauth_required
-          ? "✗ 登录态已失效，请重新登录后再上送密钥"
-          : `✗ ${err?.message ?? "上送失败"}`,
-      );
+      if (err?.reauth_required) {
+        acctStore.markReauthRequired();
+        setByokStatus("✗ 登录态已失效，请重新登录后再上送密钥");
+      } else if (err?.code === "ENT_BYOK_NOT_ALLOWED") {
+        setByokAllowed(false);
+        setByokStatus("当前订阅档位未开放 BYOK，无法保存密钥");
+      } else {
+        setByokStatus(`✗ ${err?.message ?? "上送失败"}`);
+      }
+    }
+  };
+
+  const testByok = async (targetProvider: string) => {
+    setByokTesting(targetProvider);
+    setByokStatus("");
+    try {
+      const result = await byokTestConnection(targetProvider);
+      if (result.reachable) {
+        const latency = typeof result.latencyMs === "number" ? `（${result.latencyMs} ms）` : "";
+        setByokTestResults((prev) => ({
+          ...prev,
+          [targetProvider]: { ok: true, message: `连通正常${latency}` },
+        }));
+      } else {
+        setByokTestResults((prev) => ({
+          ...prev,
+          [targetProvider]: {
+            ok: false,
+            message: result.message || result.errorCode || "连通性测试未通过",
+          },
+        }));
+      }
+    } catch (e) {
+      const err = e as { code?: string; message?: string; reauth_required?: boolean };
+      if (err?.reauth_required) {
+        acctStore.markReauthRequired();
+        setByokTestResults((prev) => ({
+          ...prev,
+          [targetProvider]: { ok: false, message: "登录已失效，请重新登录" },
+        }));
+      } else if (err?.code === "ENT_BYOK_NOT_ALLOWED") {
+        setByokAllowed(false);
+        setByokTestResults((prev) => ({
+          ...prev,
+          [targetProvider]: { ok: false, message: "当前订阅档位未开放 BYOK" },
+        }));
+      } else {
+        setByokTestResults((prev) => ({
+          ...prev,
+          [targetProvider]: { ok: false, message: err?.message ?? "连通性测试失败" },
+        }));
+      }
+    } finally {
+      setByokTesting((prev) => (prev === targetProvider ? null : prev));
     }
   };
 
@@ -143,6 +232,11 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
     try {
       await byokDeleteKey(targetProvider);
       setByokProviders((prev) => prev.filter((p) => p.provider !== targetProvider));
+      setByokTestResults((prev) => {
+        const next = { ...prev };
+        delete next[targetProvider];
+        return next;
+      });
       setByokStatus(`✓ ${targetProvider} 密钥已删除`);
       void syncPresetFromGateway();
     } catch (e) {
@@ -251,6 +345,7 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
     const pref = capabilityPref[item.cap];
     const currentValue = pref.mode === "explicit" ? pref.modelKey : FOLLOW_GLOBAL;
     const unavailable = pref.mode === "explicit" && !models.some((model) => modelKey(model) === pref.modelKey);
+    const readonly = item.cap === "build";
     return (
       <div key={item.cap} className="modelcfg-cap-row">
         <span className="label modelcfg-cap-label">{item.label}</span>
@@ -258,6 +353,8 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
           className="modelcfg-cap-select"
           aria-label={`${item.label} 模型`}
           value={currentValue}
+          disabled={readonly}
+          title={readonly ? "当前版本未接入代理构建模型选择；配置保留但不参与实际调用" : undefined}
           onChange={(e) => {
             const value = e.target.value;
             modelStore.setCapabilityPref(
@@ -280,6 +377,11 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
           })}
         </select>
         {unavailable && <span role="alert">所选模型已不在清单中，调用已暂停。</span>}
+        {readonly && (
+          <span className="muted modelcfg-note">
+            当前版本未接入代理构建的模型选择；配置保留但不参与实际调用。
+          </span>
+        )}
       </div>
     );
   };
@@ -300,8 +402,19 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
               仅显示后台已实际配置 API 密钥的预设模型；后续后台接入其他厂商密钥后将自动下发并显示。
             </p>
           </div>
-          {presetStatus && <span className="modelcfg-status-pill">{presetStatus}</span>}
-          {probeMessage && <span className="modelcfg-status-pill" role="status">{probeMessage}</span>}
+          <div className="modelcfg-form">
+            {presetStatus && <span className="modelcfg-status-pill">{presetStatus}</span>}
+            {probeMessage && <span className="modelcfg-status-pill" role="status">{probeMessage}</span>}
+            <button
+              type="button"
+              className="ghost modelcfg-probe-btn"
+              onClick={refreshPresets}
+              disabled={presetRefreshing}
+              title="从网关强制刷新模型目录"
+            >
+              {presetRefreshing ? "刷新中…" : "刷新模型目录"}
+            </button>
+          </div>
         </div>
         <div className="modelcfg-card-body">
           {presetModels.length ? (
@@ -381,8 +494,18 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
           </div>
         </div>
         <div className="modelcfg-card-body">
+          {byokAllowed === false && (
+            <p className="modelcfg-alert" role="alert">
+              当前订阅档位未开放 BYOK；服务端拒绝配置，已有密钥仍可删除。
+            </p>
+          )}
           <div className="modelcfg-form">
-            <select className="byok-provider" value={byokProvider} onChange={(e) => setByokProvider(e.target.value)}>
+            <select
+              className="byok-provider"
+              value={byokProvider}
+              disabled={byokAllowed === false}
+              onChange={(e) => setByokProvider(e.target.value)}
+            >
               {PROVIDERS.map((p) => (
                 <option key={p} value={p}>
                   {p}
@@ -394,9 +517,15 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
               type="password"
               placeholder="粘贴 provider 密钥"
               value={byokKey}
+              disabled={byokAllowed === false}
               onChange={(e) => setByokKey(e.target.value)}
             />
-            <button type="button" className="modelcfg-primary-btn" onClick={() => void saveByok()} disabled={!byokKey.trim()}>
+            <button
+              type="button"
+              className="modelcfg-primary-btn"
+              onClick={() => void saveByok()}
+              disabled={!byokKey.trim() || byokAllowed === false}
+            >
               保存密钥
             </button>
             {byokStatus && <span className="byok-status">{byokStatus}</span>}
@@ -411,6 +540,23 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
                     <span>{p.provider}</span>
                     <span className="label modelcfg-key">{p.key_preview}</span>
                   </span>
+                  <button
+                    type="button"
+                    className="ghost modelcfg-probe-btn"
+                    onClick={() => void testByok(p.provider)}
+                    disabled={byokTesting === p.provider || byokAllowed === false}
+                  >
+                    {byokTesting === p.provider ? "测试中…" : "测试连通性"}
+                  </button>
+                  {byokTestResults[p.provider] && (
+                    <span
+                      className={byokTestResults[p.provider].ok ? "modelcfg-ok-note" : "modelcfg-alert"}
+                      role="status"
+                    >
+                      {byokTestResults[p.provider].ok ? "✓ " : "✗ "}
+                      {byokTestResults[p.provider].message}
+                    </span>
+                  )}
                   <button type="button" className="ghost modelcfg-del" onClick={() => void removeByok(p.provider)}>
                     删除
                   </button>

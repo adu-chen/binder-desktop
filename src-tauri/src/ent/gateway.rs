@@ -85,7 +85,10 @@ pub fn classify_gateway_error(error: &IpcError, retry_after_ms: Option<u64>) -> 
     if error.reauth_required || matches!(error.code.as_str(), "HTTP_401" | "AG_GW_HTTP_401") {
         return GatewayErrorKind::AuthExpired;
     }
-    if error.code == "AG_QUOTA_EXCEEDED" {
+    if matches!(
+        error.code.as_str(),
+        "AG_QUOTA_EXCEEDED" | "ENT_QUOTA_EXCEEDED"
+    ) {
         return GatewayErrorKind::QuotaExceeded;
     }
     if error.code == "AG_CONTENT_FILTERED" {
@@ -712,6 +715,161 @@ pub(crate) fn normalize_gateway_http_error(
     )
 }
 
+#[derive(Debug, Default, serde::Deserialize)]
+struct GatewayErrorEnvelope {
+    code: Option<String>,
+    reason: Option<String>,
+    #[allow(dead_code)]
+    retriable: Option<bool>,
+    reauth_required: Option<bool>,
+}
+
+fn parse_gateway_error_envelope(body: &str) -> GatewayErrorEnvelope {
+    serde_json::from_str::<GatewayErrorEnvelope>(body).unwrap_or_default()
+}
+
+/// 将 dev/正式网关的非 2xx 结构化拒绝映射为明确的商业错误码（BR-ENT-DATA-002 / X-SEQ-001）。
+///
+/// 硬拒（quota/suspended/no_subscription/byok_not_allowed）一律 `retriable=false`；
+/// 只有真正的限流保留 `AG_GW_HTTP_429` 可重试语义；服务端原始响应体不进入用户消息。
+pub(crate) fn map_gateway_http_error(status_code: u16, body: &str) -> IpcError {
+    let envelope = parse_gateway_error_envelope(body);
+    let reason = envelope
+        .reason
+        .as_deref()
+        .or(envelope.code.as_deref())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let reauth_body = envelope.reauth_required == Some(true);
+
+    if status_code == 401
+        || reauth_body
+        || matches!(
+            reason.as_str(),
+            "invalid_or_expired_token" | "unauthorized" | "auth_expired" | "reauth_required"
+        )
+    {
+        clear_session_token();
+        return IpcError::new(
+            "ENT_NO_TOKEN",
+            "登录已失效，请重新登录后重试。",
+            false,
+            true,
+        );
+    }
+
+    let quota = matches!(
+        reason.as_str(),
+        "quota_exceeded" | "insufficient_quota" | "quota" | "daily_quota_exceeded"
+    );
+    let suspended = matches!(
+        reason.as_str(),
+        "suspended" | "user_suspended" | "user_banned" | "banned" | "account_suspended"
+    );
+    let no_subscription = matches!(
+        reason.as_str(),
+        "no_subscription" | "subscription_required" | "subscription_inactive"
+    );
+    let byok_not_allowed = matches!(reason.as_str(), "byok_not_allowed");
+    let rate_limited = matches!(reason.as_str(), "rate_limited" | "rate_limit" | "too_many_requests");
+
+    if quota {
+        return IpcError::new(
+            "ENT_QUOTA_EXCEEDED",
+            "当日模型调用额度已用尽，请稍后重试或升级套餐。",
+            false,
+            false,
+        );
+    }
+    if suspended {
+        return IpcError::new(
+            "ENT_SUBSCRIPTION_SUSPENDED",
+            "当前订阅已被暂停，请前往官网账单中心处理。",
+            false,
+            false,
+        );
+    }
+    if no_subscription {
+        return IpcError::new(
+            "ENT_NO_SUBSCRIPTION",
+            "当前账号没有有效订阅，请先订阅后使用。",
+            false,
+            false,
+        );
+    }
+    if byok_not_allowed {
+        return IpcError::new(
+            "ENT_BYOK_NOT_ALLOWED",
+            "当前订阅档位未开放 BYOK，请升级套餐或使用平台模型。",
+            false,
+            false,
+        );
+    }
+    if rate_limited {
+        return IpcError::new(
+            "AG_GW_HTTP_429",
+            "请求过于频繁，请稍后重试。",
+            true,
+            false,
+        );
+    }
+
+    if status_code >= 500 {
+        return IpcError::new(
+            &format!("AG_GW_HTTP_{status_code}"),
+            "模型网关暂时不可用，请稍后重试。",
+            true,
+            false,
+        );
+    }
+    if status_code == 402 || status_code == 403 {
+        return IpcError::new(
+            "ENT_GATE_DENIED",
+            "当前订阅不允许本次调用，请检查订阅状态后重试。",
+            false,
+            false,
+        );
+    }
+    if (400..500).contains(&status_code) {
+        return IpcError::new(
+            &format!("AG_GW_HTTP_{status_code}"),
+            "模型网关拒绝了本次请求，请检查模型与参数。",
+            false,
+            false,
+        );
+    }
+    IpcError::new(
+        "ENT_GATE_DENIED",
+        "当前订阅不允许本次调用，请检查订阅状态后重试。",
+        false,
+        false,
+    )
+}
+
+/// 门禁侧：把结构化 HTTP 拒绝转为 `GateDecision`（Deny）或可重试错误。
+fn gate_decision_from_gateway_error(
+    error: IpcError,
+    token: Option<&str>,
+) -> Result<GateDecision, IpcError> {
+    let (reason, reauth_required) = match error.code.as_str() {
+        "ENT_NO_TOKEN" => ("auth_expired", true),
+        "ENT_QUOTA_EXCEEDED" => ("quota_exceeded", false),
+        "ENT_SUBSCRIPTION_SUSPENDED" => ("suspended", false),
+        "ENT_NO_SUBSCRIPTION" => ("no_subscription", false),
+        "ENT_BYOK_NOT_ALLOWED" => ("byok_not_allowed", false),
+        "ENT_GATE_DENIED" => ("gate_denied", false),
+        _ if error.retriable => return Err(error),
+        _ => ("gate_denied", false),
+    };
+    let outcome = submit_for_verdict(token, ServerVerdict::Denied)?;
+    Ok(GateDecision {
+        outcome,
+        reason: Some(reason.to_string()),
+        reauth_required,
+    })
+}
+
 #[derive(Debug, serde::Deserialize)]
 struct GateCheckBody {
     verdict: String,
@@ -760,29 +918,10 @@ pub async fn check_gate_detailed() -> Result<GateDecision, IpcError> {
             Err(e) => return Err(request_failure(CloudFailure::Gate, &e)),
         };
         if !resp.status().is_success() {
-            if resp.status().as_u16() == 401 {
-                clear_session_token();
-            }
-            let status = resp.status();
-            if matches!(status.as_u16(), 401 | 403) {
-                let outcome = submit_for_verdict(token_ref, ServerVerdict::Denied)?;
-                return Ok(GateDecision {
-                    outcome,
-                    reason: Some(if status.as_u16() == 401 {
-                        "auth_expired".to_string()
-                    } else {
-                        "forbidden".to_string()
-                    }),
-                    reauth_required: status.as_u16() == 401,
-                });
-            }
-            return Err(cloud_error(
-                CloudFailure::Gate,
-                "ENT_GATE_HTTP_ERROR",
-                "门禁服务返回非授权类 HTTP 错误，未发送模型调用",
-                status.as_u16() == 429 || status.is_server_error(),
-                false,
-            ));
+            let status = resp.status().as_u16();
+            let body = resp.text().await.unwrap_or_default();
+            let error = map_gateway_http_error(status, &body);
+            return gate_decision_from_gateway_error(error, token_ref);
         }
         let body = resp.json::<GateCheckBody>().await.map_err(|e| {
             if e.is_timeout() {
@@ -1859,45 +1998,22 @@ where
                 }),
             );
         }
-        // 401 门禁拒绝/令牌失效 → 清 TokenVault 并转未认证；不自动重试（PROD-AUTH-CUTOVER-01）。
-        if code == 401 {
-            clear_session_token();
-        }
         let body = resp.text().await.unwrap_or_default();
-        // 诊断日志：状态 + content-type + 响应体片段（截 300 字符）——定位是谁回的（我方网关回 JSON，反代常回空/HTML）。
-        let snippet: String = body.chars().take(300).collect();
+        // 诊断只记状态/内容类型，不把服务端原始响应体写进用户消息或常开日志。
         trace.finish(
             "http_error_response",
             serde_json::json!({
                 "status": code,
                 "content_type": response_content_type,
                 "response_body_chars": body.chars().count(),
-                "response_body_preview": &snippet,
             }),
         );
         if !trace.enabled {
             eprintln!(
-                "[ag-gw] ✗ HTTP {code} from {url} content-type=\"{response_content_type}\" body=\"{snippet}\""
+                "[ag-gw] ✗ HTTP {code} from {url} content-type=\"{response_content_type}\""
             );
         }
-        // 空体（多为中间反代/上游 502）→ 给可操作提示，避免 UI 只见一个空白错误码。
-        let message = if body.trim().is_empty() {
-            format!(
-                "网关返回 HTTP {code}（空响应体）：{url}。本项目 dev-gateway 自身不产生 502，多为中间反向代理或上游未接通——请确认 BINDER_GW_URL 指向正确、且 dev-gateway 正在运行。"
-            )
-        } else {
-            body
-        };
-        let err = if code == 429 && message.contains("quota_exceeded") {
-            IpcError::new(
-                "AG_QUOTA_EXCEEDED",
-                "当日模型调用额度已用尽，请稍后再试或升级套餐。",
-                false,
-                false,
-            )
-        } else {
-            normalize_gateway_http_error(code, &format!("AG_GW_HTTP_{code}"), &message)
-        };
+        let err = map_gateway_http_error(code, &body);
         let kind = classify_gateway_error(&err, None);
         trace.emit(
             "http_error_classified",
@@ -2519,12 +2635,8 @@ pub async fn assist_complete_stream(
     })?;
     if !resp.status().is_success() {
         let code = resp.status().as_u16();
-        let msg = resp.text().await.unwrap_or_default();
-        return Err(normalize_gateway_http_error(
-            code,
-            &format!("AG_GW_HTTP_{code}"),
-            &msg,
-        ));
+        let body = resp.text().await.unwrap_or_default();
+        return Err(map_gateway_http_error(code, &body));
     }
 
     consume_assist_stream(resp.bytes_stream(), cancel, on_chunk).await
@@ -2814,6 +2926,14 @@ pub fn record_runtime_vision_support(
  * term_ref: TERM-AG-031
  * boundary: in=ProviderModelAndSessionToken | out=ProbedModelCapabilityResolution | effect=network | does_not=leakPlaintextApiKeyOrFalseMarkTransientErrorUnsupported
  */
+fn probe_capability_http_error(status_code: u16, body: &str) -> Option<IpcError> {
+    if status_code == 401 || status_code == 403 {
+        Some(map_gateway_http_error(status_code, body))
+    } else {
+        None
+    }
+}
+
 /// L2 1x1 PNG 主动视觉能力探针（POST /models/probe，BR-AG-DATA-019）。
 pub async fn probe_model_capabilities(
     provider: &str,
@@ -2840,6 +2960,11 @@ pub async fn probe_model_capabilities(
         )
     })?;
     if !resp.status().is_success() {
+        let status = resp.status().as_u16();
+        let body = resp.text().await.unwrap_or_default();
+        if let Some(error) = probe_capability_http_error(status, &body) {
+            return Err(error);
+        }
         return Ok(crate::types::ModelCapabilityResolution {
             vision: crate::types::ModalitySupportState::Unknown,
             pdf: None,
@@ -2849,7 +2974,7 @@ pub async fn probe_model_capabilities(
                 .ok()
                 .map(|d| d.as_secs().to_string()),
             ttl_secs: Some(300),
-            message: Some(format!("探测接口返回 HTTP {}，保持 unknown", resp.status())),
+            message: Some("探测接口暂不可用，保持 unknown".to_string()),
         });
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| {
@@ -2900,40 +3025,70 @@ pub async fn fetch_models() -> Result<Vec<PresetModel>, IpcError> {
     fetch_models_with_timeout(
         gateway_deadline(GATE_REQUEST_DEADLINE),
         snapshot_dir.as_deref(),
+        None,
+        false,
     )
     .await
+}
+
+/// 手动/显式刷新入口（P1-08）：携带当前有效 Bearer（如有），使 BYOK-only 账号可见其模型；
+/// `force_refresh=true` 重置 `LIVE_SYNCED`，空 200 保留内存缓存并允许后续再次刷新。
+pub async fn fetch_preset_models(force_refresh: bool) -> Result<Vec<PresetModel>, IpcError> {
+    let snapshot_dir = if shared_session_cache_enabled() {
+        configured_model_catalog_snapshot_dir()
+    } else {
+        None
+    };
+    let token = ensure_session_token().await.ok();
+    fetch_models_with_timeout(
+        gateway_deadline(GATE_REQUEST_DEADLINE),
+        snapshot_dir.as_deref(),
+        token.as_deref(),
+        force_refresh,
+    )
+    .await
+}
+
+fn mark_model_catalog_not_synced() {
+    if shared_session_cache_enabled() {
+        MODEL_CATALOG_LIVE_SYNCED.store(false, std::sync::atomic::Ordering::Release);
+    }
 }
 
 async fn fetch_models_with_timeout(
     timeout: std::time::Duration,
     snapshot_dir: Option<&std::path::Path>,
+    bearer: Option<&str>,
+    force_refresh: bool,
 ) -> Result<Vec<PresetModel>, IpcError> {
     let url = format!("{}/models", resolve_gateway_base_url()?);
-    let resp = pooled_gateway_client()?
-        .get(&url)
-        .timeout(timeout)
-        .send()
-        .await
-        .map_err(|e| {
-            IpcError::new(
-                "AG_GW_UNREACHABLE",
-                &format!("dev 网关不可达（{url}）：{e}。请先启动 cloud/dev-gateway。"),
-                true,
-                false,
-            )
-        })?;
-    if !resp.status().is_success() {
-        return Err(IpcError::new(
-            "AG_GW_HTTP",
-            &format!("预设清单拉取失败：网关 HTTP {}", resp.status()),
+    if force_refresh {
+        mark_model_catalog_not_synced();
+    }
+    let mut request = pooled_gateway_client()?.get(&url).timeout(timeout);
+    if let Some(token) = bearer.map(str::trim).filter(|token| !token.is_empty()) {
+        request = request.bearer_auth(token);
+    }
+    let resp = request.send().await.map_err(|_| {
+        mark_model_catalog_not_synced();
+        IpcError::new(
+            "AG_GW_UNREACHABLE",
+            "无法连接模型目录网关，请检查网络或本地网关是否启动。",
             true,
             false,
-        ));
+        )
+    })?;
+    if !resp.status().is_success() {
+        let status = resp.status().as_u16();
+        let body = resp.text().await.unwrap_or_default();
+        mark_model_catalog_not_synced();
+        return Err(map_gateway_http_error(status, &body));
     }
-    let body: serde_json::Value = resp.json().await.map_err(|e| {
+    let body: serde_json::Value = resp.json().await.map_err(|_| {
+        mark_model_catalog_not_synced();
         IpcError::new(
             "AG_GW_BAD_RESPONSE",
-            &format!("预设清单响应无法解析：{e}"),
+            "预设清单响应无法解析，请稍后重试。",
             true,
             false,
         )
@@ -2947,6 +3102,20 @@ async fn fetch_models_with_timeout(
         .iter()
         .filter_map(|m| serde_json::from_value::<PresetModel>(m.clone()).ok())
         .collect();
+    if !arr.is_empty() && models.is_empty() {
+        mark_model_catalog_not_synced();
+        return Err(IpcError::new(
+            "AG_GW_BAD_RESPONSE",
+            "模型目录响应字段不完整，请稍后重试。",
+            true,
+            false,
+        ));
+    }
+    if models.is_empty() {
+        // 空 200 不是权限结论，也不应覆盖已有内存缓存/旧快照；只解除同步锁，允许下次刷新。
+        mark_model_catalog_not_synced();
+        return Ok(models);
+    }
     let _ = with_model_catalog_write(|guard| {
         *guard = models.clone();
     });
@@ -3000,6 +3169,8 @@ pub async fn ensure_model_catalog_for(
                     if fetch_models_with_timeout(
                         std::time::Duration::from_secs(3),
                         Some(bg_dir.as_path()),
+                        None,
+                        false,
                     )
                     .await
                     .is_err()
@@ -3015,6 +3186,8 @@ pub async fn ensure_model_catalog_for(
     let _ = fetch_models_with_timeout(
         gateway_deadline(MODEL_CATALOG_WARMUP_TIMEOUT),
         resolved_dir.as_deref(),
+        None,
+        false,
     )
     .await;
     cached_model_descriptor(provider, model).is_some()
@@ -4509,6 +4682,118 @@ mod tests {
             Some(0)
         );
         assert_eq!(parse_retry_after_header_ms("not-a-date", target_ms), None);
+    }
+
+    #[test]
+    fn commercial_gateway_denials_are_non_retryable_and_never_echo_body() {
+        for (status, body, expected) in [
+            (402, r#"{"code":"quota_exceeded"}"#, "ENT_QUOTA_EXCEEDED"),
+            (403, r#"{"code":"suspended"}"#, "ENT_SUBSCRIPTION_SUSPENDED"),
+            (403, r#"{"code":"no_subscription"}"#, "ENT_NO_SUBSCRIPTION"),
+            (403, r#"{"code":"byok_not_allowed"}"#, "ENT_BYOK_NOT_ALLOWED"),
+            (403, r#"{"code":"forbidden"}"#, "ENT_GATE_DENIED"),
+        ] {
+            let error = map_gateway_http_error(status, body);
+            assert_eq!(error.code, expected, "status={status} body={body}");
+            assert!(!error.retriable, "commercial denial must not retry: {expected}");
+            assert!(!error.reauth_required);
+            assert!(!error.message.contains('{'), "raw body must not reach user message");
+            assert!(!error.message.contains("SECRET"), "raw body must not reach user message");
+        }
+    }
+
+    #[test]
+    fn true_rate_limit_and_server_failure_remain_retryable() {
+        let rate = map_gateway_http_error(429, r#"{"code":"rate_limited","retriable":true}"#);
+        assert_eq!(rate.code, "AG_GW_HTTP_429");
+        assert!(rate.retriable);
+
+        let server = map_gateway_http_error(503, "upstream exploded: SECRET");
+        assert_eq!(server.code, "AG_GW_HTTP_503");
+        assert!(server.retriable);
+        assert!(!server.message.contains("SECRET"));
+    }
+
+    #[test]
+    fn gate_decision_preserves_commercial_reason_without_retry() {
+        let quota = gate_decision_from_gateway_error(
+            map_gateway_http_error(402, r#"{"code":"quota_exceeded"}"#),
+            Some("session-token"),
+        )
+        .unwrap();
+        assert_eq!(quota.outcome, GateOutcome::Deny);
+        assert_eq!(quota.reason.as_deref(), Some("quota_exceeded"));
+        assert!(!quota.reauth_required);
+
+        let suspended = gate_decision_from_gateway_error(
+            map_gateway_http_error(403, r#"{"code":"suspended"}"#),
+            Some("session-token"),
+        )
+        .unwrap();
+        assert_eq!(suspended.reason.as_deref(), Some("suspended"));
+        assert!(!suspended.reauth_required);
+    }
+
+    #[test]
+    fn probe_401_requires_reauth_and_403_maps_to_explicit_code() {
+        let unauthorized = probe_capability_http_error(401, "{}").unwrap();
+        assert_eq!(unauthorized.code, "ENT_NO_TOKEN");
+        assert!(unauthorized.reauth_required);
+        assert!(!unauthorized.retriable);
+
+        let byok = probe_capability_http_error(
+            403,
+            r#"{"code":"byok_not_allowed","reason":"byok_not_allowed"}"#,
+        )
+        .unwrap();
+        assert_eq!(byok.code, "ENT_BYOK_NOT_ALLOWED");
+        assert!(!byok.retriable);
+    }
+
+    #[tokio::test]
+    async fn fetch_models_with_bearer_sends_authorization_header() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let read = stream.read(&mut buf).unwrap();
+                if read == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..read]);
+                if raw.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&raw).to_ascii_lowercase();
+            let body = r#"{"models":[{"provider":"deepseek","model":"deepseek-flash","label":"Flash","source":"preset"}]}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+            text
+        });
+        let url = format!("http://{addr}");
+        let models = with_test_gateway(url, async {
+            fetch_models_with_timeout(
+                std::time::Duration::from_secs(2),
+                None,
+                Some("session-token"),
+                true,
+            )
+            .await
+        })
+        .await
+        .unwrap();
+        assert_eq!(models.len(), 1);
+        let request = handle.join().unwrap();
+        assert!(request.contains("authorization: bearer session-token"));
     }
 
     #[test]

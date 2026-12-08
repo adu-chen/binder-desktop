@@ -16,12 +16,13 @@ pub(crate) async fn byok_upload(provider: String, key: String) -> Result<(), Ipc
 #[tauri::command]
 pub(crate) async fn list_models(
     app: tauri::AppHandle,
+    force_refresh: Option<bool>,
 ) -> Result<Vec<ent::gateway::PresetModel>, IpcError> {
     use tauri::Manager;
     if let Ok(data_dir) = app.path().app_data_dir() {
         ent::gateway::set_model_catalog_snapshot_dir(data_dir);
     }
-    ent::gateway::fetch_models().await
+    ent::gateway::fetch_preset_models(force_refresh.unwrap_or(false)).await
 }
 
 /// MODEL-CONFIG-01 · BYOK 已配置 provider 列表（脱敏 preview，不回显明文）。
@@ -177,7 +178,7 @@ pub(crate) async fn ent_telemetry_emit(
     error_code: Option<String>,
     meta: Option<serde_json::Value>,
 ) -> bool {
-    ent::telemetry::emit_event_if_opted_in(
+    ent::telemetry::emit_command_event(
         &event_type,
         duration_ms,
         error_code.as_deref(),

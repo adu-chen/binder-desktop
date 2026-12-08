@@ -20,9 +20,9 @@ export interface PresetModelDto {
   capabilities?: Record<string, unknown>;
 }
 
-/** 拉取预设模型清单（AG-MODEL-CATALOG / TERM-AG-010）：经后端 ent::gateway fetch_models。 */
-export async function listPresetModels(): Promise<PresetModelDto[]> {
-  const models = await invoke<PresetModelDto[]>("list_models");
+/** 拉取预设模型清单（AG-MODEL-CATALOG / TERM-AG-010）：经后端 ent::gateway fetch_preset_models。 */
+export async function listPresetModels(forceRefresh = false): Promise<PresetModelDto[]> {
+  const models = await invoke<PresetModelDto[]>("list_models", { forceRefresh });
   return Array.isArray(models) ? models : [];
 }
 

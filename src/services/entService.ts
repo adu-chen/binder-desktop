@@ -32,3 +32,40 @@ export async function entTelemetryGetOptIn(): Promise<boolean> {
 export async function entTelemetrySetOptIn(enabled: boolean): Promise<boolean> {
   return invoke<boolean>("ent_telemetry_set_opt_in", { enabled });
 }
+
+/** 仅允许预注册的匿名事件；类型层限制调用方，后端再做白名单校验。 */
+export type TelemetryEventName =
+  | "app_launch"
+  | "ag_turn_finished"
+  | "billing_viewed"
+  | "billing_refreshed"
+  | "model_config_opened";
+
+/** 后端白名单标量键；不接受文档名、路径、邮箱或任意自由对象。 */
+export interface TelemetryMeta {
+  rounds?: number;
+  tool_call_count?: number;
+  provider?: string;
+  route?: "billing" | "model_config";
+  has_error?: boolean;
+}
+
+/**
+ * 最小闭环遥测：默认 Opt-in 关闭时后端直接 no-op；任何失败都静默返回 false，
+ * 绝不抛错、不阻塞 UI（BR-AG-OBS-002 / BR-AG-OBS-003）。
+ */
+export async function emitTelemetryEvent(
+  event: TelemetryEventName,
+  options: { durationMs?: number; errorCode?: string; meta?: TelemetryMeta } = {},
+): Promise<boolean> {
+  try {
+    return await invoke<boolean>("ent_telemetry_emit", {
+      eventType: event,
+      durationMs: options.durationMs ?? null,
+      errorCode: options.errorCode ?? null,
+      meta: options.meta ?? null,
+    });
+  } catch {
+    return false;
+  }
+}
