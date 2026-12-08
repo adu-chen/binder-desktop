@@ -2,6 +2,7 @@ import type { JSONContent } from "@tiptap/core";
 import { assertLayout, updateSectionSettings } from "../documentLayout/semantics";
 import { invoke } from "@tauri-apps/api/core";
 import { emitBinderEvent } from "./binderEvents";
+import { callCommand as callIpcCommand } from "./ipcClient";
 import { loadDocs, readDoc, saveDoc } from "./wsService";
 import {
   isDocxEditable,
@@ -1181,6 +1182,41 @@ async function performSaveAll(): Promise<SaveAllResult> {
       }
     } catch {
       // 非工作簿或测试 mock 未注册该命令时安全忽略，保持既有已载入外部会话保存
+    }
+  }
+  // PPT-1.1 合龙：当工作区存在 .pptx 文档、已载入演示文稿会话或 PPTX 提案时，拉取 Rust 权威脏会话表兜底 Save All
+  const mayHaveDirtyPptx =
+    listPptxV2SessionPaths().length > 0 ||
+    wsStore.getSnapshot().docs.some((d) => !d.isDir && /\.pptx$/i.test(d.relPath)) ||
+    deStore.getSnapshot().diffs.some(
+      (d) => d.hostKind === "pptx" || d.patchKind === "pptx_operation" || /\.pptx$/i.test(d.relPath ?? ""),
+    );
+  if (mayHaveDirtyPptx) {
+    try {
+      const res = await callIpcCommand<{
+        sessions?: Array<{
+          sessionId: string;
+          relPath: string;
+          dirty?: boolean;
+          readOnly?: boolean;
+        }>;
+      }>("doc.pptx_list_dirty_sessions", {}, "doc");
+      for (const snap of res?.sessions ?? []) {
+        if (!snap?.relPath || !snap.sessionId || !snap.dirty || snap.readOnly) continue;
+        const existing = getPptxV2Session(snap.relPath);
+        if (existing) {
+          existing.rustSessionId = snap.sessionId;
+          existing.dirty = true;
+        } else {
+          const { bytes } = await getPptxRenderBytes(snap.sessionId);
+          const deck = await openPptxForPreview(bytes);
+          const entry = setPptxV2BaseSession(snap.relPath, bytes, "", deck);
+          entry.rustSessionId = snap.sessionId;
+          entry.dirty = true;
+        }
+      }
+    } catch {
+      // 非演示文稿或测试 mock 未注册该命令时安全忽略
     }
   }
   for (const extPath of listExternalDirtyPaths()) {

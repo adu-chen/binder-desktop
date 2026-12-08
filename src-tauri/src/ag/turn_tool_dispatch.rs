@@ -397,26 +397,119 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                 };
                 // V2 副本拆门禁 #4: 允许模型直接提议修改（不再硬拦 AG_CURRENT_DOC_READ_REQUIRED）。
                 if params.get("operation").and_then(|v| v.as_str()) == Some("slide_ops") {
-                    match crate::doc::pptx_agent::execute_ag_slide_ops(
-                        facts.state,
-                        app,
-                        &facts.capability_identity.turn_id,
-                        &facts.call.id,
-                        params,
-                    ) {
-                        Ok(payload_json) => (
-                            super::turn_proposal_projection::attach_slide_ops_host_diagnostics(
-                                params,
-                                &payload_json,
+                    let canonicalize_rel = |raw: &str| -> String {
+                        if let Some(root_str) = facts.ws_root {
+                            let root = std::path::Path::new(root_str);
+                            if let Ok(abs) = crate::workspace::resolve_in_workspace(root, raw.trim()) {
+                                if let Ok(rel) = abs.strip_prefix(root) {
+                                    return rel.to_string_lossy().replace('\\', "/");
+                                }
+                            }
+                        }
+                        raw.trim().trim_start_matches("./").replace('\\', "/")
+                    };
+                    let target_rel = canonicalize_rel(
+                        params
+                            .get("path")
+                            .or_else(|| params.get("relPath"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(""),
+                    );
+                    let mut authorized: std::collections::HashSet<String> = facts
+                        .explicit_edit_target_set
+                        .paths()
+                        .into_iter()
+                        .map(|p| canonicalize_rel(&p))
+                        .collect();
+                    if let Some(active) = facts.active_doc_path {
+                        authorized.insert(canonicalize_rel(active));
+                    }
+                    if target_rel.is_empty() || !authorized.contains(&target_rel) {
+                        let err = IpcError::new(
+                            "AG_EDIT_TARGET_UNAUTHORIZED",
+                            &format!(
+                                "目标演示文稿 `{target_rel}` 不是当前活跃文档，也未在本回合被用户显式提及或附带，拒绝生成修改提案；请先在对话中明确指定该文件"
                             ),
-                            true,
-                        ),
-                        Err(error) => {
-                            execution_failure = Some(error.clone());
-                            (
-                                format!("PPTX 批次操作失败：[{}] {}", error.code, error.message),
-                                false,
-                            )
+                            false,
+                            false,
+                        );
+                        execution_failure = Some(err.clone());
+                        (format!("PPTX 批次操作失败：[{}] {}", err.code, err.message), false)
+                    } else {
+                        let mut enriched_params = params.clone();
+                        if let Some(obj) = enriched_params.as_object_mut() {
+                            obj.insert(
+                                "chatSessionId".to_string(),
+                                serde_json::Value::String(facts.session_id.to_string()),
+                            );
+                            if let Some(run_id) = facts.task_run_id {
+                                obj.insert(
+                                    "taskRunId".to_string(),
+                                    serde_json::Value::String(run_id.to_string()),
+                                );
+                            }
+                        }
+                        match crate::doc::pptx_agent::execute_ag_slide_ops(
+                            facts.state,
+                            app,
+                            &facts.capability_identity.turn_id,
+                            &facts.call.id,
+                            &enriched_params,
+                        ) {
+                            Ok(payload_json) => {
+                                let final_json = super::turn_proposal_projection::attach_slide_ops_host_diagnostics(
+                                    &enriched_params,
+                                    &payload_json,
+                                );
+                                if let Some(meta) = extract_pptx_receipt_dispatch_meta(&final_json) {
+                                    proposed_diff = true;
+                                    if meta.finalized {
+                                        if let (Some(batch_id), Some(diff_id)) =
+                                            (meta.proposal_batch_id.clone(), meta.diff_id.clone())
+                                        {
+                                            diff_events.push((
+                                                batch_id,
+                                                1,
+                                                1,
+                                                diff_id.clone(),
+                                                meta.rel_path.clone(),
+                                            ));
+                                            let _ = tauri::Emitter::emit(
+                                                app,
+                                                "binder:pptx-proposals-changed",
+                                                serde_json::json!({
+                                                    "workspaceId": facts.workspace_id,
+                                                    "path": meta.rel_path,
+                                                    "diffIds": [diff_id],
+                                                }),
+                                            );
+                                        }
+                                        end_after_diff = !meta.needs_self_heal;
+                                    } else {
+                                        end_after_diff = false;
+                                    }
+                                    let _ = tauri::Emitter::emit(
+                                        app,
+                                        "binder:pptx-session-changed",
+                                        serde_json::json!({
+                                            "workspaceId": facts.workspace_id,
+                                            "relPath": meta.rel_path,
+                                            "revision": meta.resulting_revision,
+                                            "dirty": true,
+                                            "affectedSlideParts": meta.affected_slide_parts,
+                                            "fullReloadNeeded": false,
+                                        }),
+                                    );
+                                }
+                                (final_json, true)
+                            }
+                            Err(error) => {
+                                execution_failure = Some(error.clone());
+                                (
+                                    format!("PPTX 批次操作失败：[{}] {}", error.code, error.message),
+                                    false,
+                                )
+                            }
                         }
                     }
                 } else {
@@ -1055,6 +1148,61 @@ fn can_auto_execute_workspace_plan(
     delete_count == 0 || (explicit_delete_authorized && delete_count <= 3 && !hits_dirty_doc)
 }
 
+struct PptxReceiptDispatchMeta {
+    proposal_batch_id: Option<String>,
+    diff_id: Option<String>,
+    rel_path: String,
+    resulting_revision: u64,
+    finalized: bool,
+    needs_self_heal: bool,
+    affected_slide_parts: Vec<String>,
+}
+
+/// PPT-1.1 合龙：从 `execute_ag_slide_ops` 回执 JSON 中提取事件广播与自愈控制元数据。
+fn extract_pptx_receipt_dispatch_meta(raw_json: &str) -> Option<PptxReceiptDispatchMeta> {
+    let val: serde_json::Value = serde_json::from_str(raw_json).ok()?;
+    let rel_path = val.get("relPath")?.as_str()?.to_string();
+    let proposal_batch_id = val
+        .get("proposalBatchId")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let diff_id = val.get("diffId").and_then(|v| v.as_str()).map(str::to_string);
+    let resulting_revision = val
+        .get("resultingRevision")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let finalized = val
+        .get("finalized")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let needs_self_heal = val
+        .get("needsSelfHeal")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        || val
+            .pointer("/hostDiagnostics/errorCount")
+            .and_then(|v| v.as_u64())
+            .is_some_and(|n| n > 0);
+    let affected_slide_parts = val
+        .get("affectedSlideParts")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(PptxReceiptDispatchMeta {
+        proposal_batch_id,
+        diff_id,
+        rel_path,
+        resulting_revision,
+        finalized,
+        needs_self_heal,
+        affected_slide_parts,
+    })
+}
+
 struct InvokeActionXlsxDraftMeta {
     proposal_batch_id: String,
     diff_id: String,
@@ -1347,5 +1495,41 @@ mod tests {
         assert_eq!(meta.resulting_revision, 4);
         assert!(meta.full_reload_needed);
         assert!(extract_invoke_action_xlsx_draft_receipt(&ok_json).is_none());
+
+        let pptx_stream_json = serde_json::json!({
+            "proposalBatchId": null,
+            "diffId": null,
+            "relPath": "deck.pptx",
+            "resultingRevision": 2,
+            "draftApplied": true,
+            "finalized": false,
+            "affectedSlideParts": ["ppt/slides/slide1.xml"],
+            "needsSelfHeal": false
+        })
+        .to_string();
+        let pm = extract_pptx_receipt_dispatch_meta(&pptx_stream_json)
+            .expect("PPTX 流式批次草稿回执应被解析");
+        assert!(!pm.finalized);
+        assert_eq!(pm.rel_path, "deck.pptx");
+        assert_eq!(pm.resulting_revision, 2);
+        assert_eq!(pm.affected_slide_parts, vec!["ppt/slides/slide1.xml"]);
+
+        let pptx_fin_json = serde_json::json!({
+            "proposalBatchId": "pbatch-1",
+            "diffId": "pdiff-1",
+            "relPath": "deck.pptx",
+            "resultingRevision": 3,
+            "draftApplied": true,
+            "finalized": true,
+            "affectedSlideParts": ["ppt/slides/slide2.xml"],
+            "hostDiagnostics": { "errorCount": 1, "warningCount": 0, "diagnostics": [] },
+            "needsSelfHeal": false
+        })
+        .to_string();
+        let pf = extract_pptx_receipt_dispatch_meta(&pptx_fin_json)
+            .expect("PPTX 封口回执应被解析并识别 hostDiagnostics.errorCount 触发自愈");
+        assert!(pf.finalized);
+        assert!(pf.needs_self_heal);
+        assert_eq!(pf.diff_id.as_deref(), Some("pdiff-1"));
     }
 }

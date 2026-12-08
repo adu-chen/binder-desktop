@@ -271,6 +271,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("doc.pptx_get_slide_parts");
     reg.register("doc.pptx_save_session");
     reg.register("doc.pptx_close_session");
+    reg.register("doc.pptx_list_dirty_sessions");
     reg.register("doc.pptx_agent_read");
     reg.register("doc.pptx_agent_submit_batch");
     reg.register("doc.pptx_agent_finalize_turn");
@@ -475,6 +476,9 @@ fn dispatch(
             "doc.pptx_save_session" => doc::pptx_routes::route_pptx_save_session(&request, &state),
             "doc.pptx_close_session" => {
                 doc::pptx_routes::route_pptx_close_session(&request, &state)
+            }
+            "doc.pptx_list_dirty_sessions" => {
+                doc::pptx_routes::route_pptx_list_dirty_sessions(&request, &state)
             }
             "doc.pptx_agent_read" => doc::pptx_agent::route_pptx_agent_read(&request, &state),
             "doc.pptx_agent_submit_batch" => {

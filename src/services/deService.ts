@@ -839,6 +839,13 @@ export async function acceptDiff(diffId: string): Promise<void> {
       if (res.effectStatus === "saved" && diff.relPath) {
         deStore.markDraftSaved(diff.relPath);
       }
+      if (diff.relPath && typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("binder:pptx-proposals-changed", {
+            detail: { path: diff.relPath, diffIds: [diffId] },
+          }),
+        );
+      }
       return;
     }
     const { openPath } = edStore.getSnapshot();
@@ -988,13 +995,39 @@ export async function rejectDiff(diffId: string): Promise<void> {
       }
       return;
     }
-    // D3（BPptx 单源拒绝）：经 `doc.pptx_agent_resolve_card` 原子恢复 pre_turn_bytes 并触发编辑器重载。
+    // D3（BPptx 单源拒绝 / PPT-1.1 可屏蔽日志精准回滚）：优先派发局部刷新事件保留撤销栈与手工编辑，仅全量需要时回退重载。
     if (diff && (diff.hostKind === "pptx" || (diff.patchKind === "pptx_operation" && /\.pptx$/i.test(diff.relPath ?? "")))) {
-      await agentResolvePptxCard(diffId, "reject");
+      const res = (await agentResolvePptxCard(diffId, "reject")) as {
+        diffId?: string;
+        state?: string;
+        session?: { revision?: number; dirty?: boolean };
+        affectedSlideParts?: string[];
+        fullReloadNeeded?: boolean;
+      };
       if (!scope.isCurrent()) return;
       deStore.applyBackendState(diffId, "Rejected", true);
       if (diff.relPath) {
-        emitBinderEvent("binder:doc-restored", { path: diff.relPath });
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("binder:pptx-proposals-changed", {
+              detail: { path: diff.relPath, diffIds: [diffId] },
+            }),
+          );
+          window.dispatchEvent(
+            new CustomEvent("binder:pptx-session-changed", {
+              detail: {
+                relPath: diff.relPath,
+                revision: res?.session?.revision,
+                dirty: res?.session?.dirty,
+                affectedSlideParts: res?.affectedSlideParts ?? [],
+                fullReloadNeeded: Boolean(res?.fullReloadNeeded),
+              },
+            }),
+          );
+        }
+        if (res?.fullReloadNeeded || !Array.isArray(res?.affectedSlideParts)) {
+          emitBinderEvent("binder:doc-restored", { path: diff.relPath });
+        }
       }
       return;
     }

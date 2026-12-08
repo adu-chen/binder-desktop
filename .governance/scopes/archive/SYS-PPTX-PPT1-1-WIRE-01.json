@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "task_id": "SYS-PPTX-PPT1-1-WIRE-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "SYS",
+  "status": "READY",
+  "created_at": "2026-12-07",
+  "issue_trace": ".governance/issues/SYS-PPTX-PPT1-1-WIRE-01.md",
+  "allowed_files": [
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/ag/turn_tool_dispatch.rs",
+    "src/services/edService.ts",
+    "src/services/deService.ts",
+    ".governance/issues/SYS-PPTX-PPT1-1-WIRE-01.md",
+    ".governance/scopes/SYS-PPTX-PPT1-1-WIRE-01.json"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/doc/pptx_agent.rs",
+    "src-tauri/src/doc/pptx_routes.rs",
+    "src/components/ed/PptxEditor.tsx",
+    "src/components/ed/pptx/SlideshowOverlay.tsx",
+    "src/services/docServicePptx.ts",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md"
+  ],
+  "scope_reason": "PPT-1.1 跨模块合龙：挂载 doc.pptx_list_dirty_sessions，补齐 slide_ops ExplicitEditTargetSet/归属列/diff_events/needsSelfHeal/双广播，接入 Save All 无头脏 PPTX 兜底与 deService 局部回滚事件。",
+  "_archived_at": "2026-12-08T01:08:21.505Z"
+}
