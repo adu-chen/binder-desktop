@@ -1136,11 +1136,29 @@ pub fn build_runtime_control_message(
     capability_instructions: &str,
     transport_protocol: &str,
 ) -> serde_json::Value {
+    build_runtime_control_message_with_vision(
+        intent,
+        capability_grant,
+        task_plan_runtime,
+        capability_instructions,
+        transport_protocol,
+        None,
+    )
+}
+
+pub(crate) fn build_runtime_control_message_with_vision(
+    intent: &context::IntentResultV2,
+    capability_grant: &tool_registry::CapabilityGrantV2,
+    task_plan_runtime: Option<&serde_json::Value>,
+    capability_instructions: &str,
+    transport_protocol: &str,
+    vision_admission: Option<&str>,
+) -> serde_json::Value {
     let is_direct = transport_protocol != super::model_output::BATCH_TOOL_PROTOCOL;
     let is_placeholder_intent = intent.intent_type == context::IntentTypeV2::Unresolved
         || intent.goal == "当前回合任务"
         || intent.goal.trim().is_empty();
-    let runtime_control = if is_direct && is_placeholder_intent {
+    let mut runtime_control = if is_direct && is_placeholder_intent {
         // M1-WP1.1：直连协议下清除 `intentType: "unresolved"` / 占位 `goal` 噪声，
         // 只提供客观权限投影与任务态，提升系统权威块信噪比。
         serde_json::json!({
@@ -1171,6 +1189,23 @@ pub fn build_runtime_control_message(
             "taskPlan": task_plan_runtime,
         })
     };
+    let vision_authority_note = match vision_admission {
+        Some(mode) => {
+            if let Some(obj) = runtime_control.as_object_mut() {
+                obj.insert(
+                    "visionAdmission".to_string(),
+                    serde_json::Value::String(mode.to_string()),
+                );
+            }
+            match mode {
+                "native" => "\n[VISION AUTHORITY] 本轮模型视觉准入=native（支持直接读取随消息或工具回执送达的真实图像像素）。若历史对话因旧模型或旧配置声称“不支持视觉/看不到像素”，该历史声明已失效，一律以本轮 RUNTIME CONTROL 为准，可直接基于当前送达的画面作答。",
+                "observer_bridge" => "\n[VISION AUTHORITY] 本轮模型视觉准入=observer_bridge（图像将由视觉观察桥转译为 DATA ONLY 观察报告送达）。若历史对话声称视觉状态不同，一律以本轮 RUNTIME CONTROL 为准。",
+                "none" => "\n[VISION AUTHORITY] 本轮模型视觉准入=none（无原生视觉且无观察桥，无法查看像素）；切勿凭空猜测画面内容。",
+                _ => "",
+            }
+        }
+        None => "",
+    };
     let instructions_block = if capability_instructions.trim().is_empty() {
         String::new()
     } else {
@@ -1182,7 +1217,7 @@ pub fn build_runtime_control_message(
         "role": "user",
         "layer": context::LayerKind::RuntimeControl.as_str(),
         "content": format!(
-            "[AG RUNTIME CONTROL — SYSTEM AUTHORITY]\n{}\n[/AG RUNTIME CONTROL]{instructions_block}",
+            "[AG RUNTIME CONTROL — SYSTEM AUTHORITY]\n{}{vision_authority_note}\n[/AG RUNTIME CONTROL]{instructions_block}",
             serde_json::to_string(&runtime_control)
                 .unwrap_or_else(|_| "{\"runtimeProfile\":\"agent-edit-1.0\"}".to_string())
         ) + "\n" + if transport_protocol == super::model_output::BATCH_TOOL_PROTOCOL {
@@ -3042,5 +3077,31 @@ mod tests {
         let rc_text = rc["content"].as_str().unwrap();
         assert!(!rc_text.contains("\"intentType\":\"unresolved\""));
         assert!(rc_text.contains("\"runtimeMode\":\"direct\""));
+
+        // 5. 视觉准入权威声明：显式写入 visionAdmission 并覆盖旧会话历史中的过时拒答
+        let rc_native = build_runtime_control_message_with_vision(
+            &context::IntentResultV2::unresolved(),
+            &empty_ws_grant,
+            None,
+            "",
+            crate::ag::model_output::DIRECT_TOOL_PROTOCOL,
+            Some("native"),
+        );
+        let rc_native_text = rc_native["content"].as_str().unwrap();
+        assert!(rc_native_text.contains("\"visionAdmission\":\"native\""));
+        assert!(rc_native_text.contains("[VISION AUTHORITY]"));
+        assert!(rc_native_text.contains("以本轮 RUNTIME CONTROL 为准"));
+
+        let rc_none = build_runtime_control_message_with_vision(
+            &context::IntentResultV2::unresolved(),
+            &empty_ws_grant,
+            None,
+            "",
+            crate::ag::model_output::DIRECT_TOOL_PROTOCOL,
+            Some("none"),
+        );
+        let rc_none_text = rc_none["content"].as_str().unwrap();
+        assert!(rc_none_text.contains("\"visionAdmission\":\"none\""));
+        assert!(rc_none_text.contains("切勿凭空猜测画面内容"));
     }
 }

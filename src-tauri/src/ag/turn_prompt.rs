@@ -2,8 +2,9 @@
 
 use super::edit_support::{bdocx_structure_presence_from_context, capability_error_to_ipc};
 use super::prompt_runtime::{
-    assemble_agent_turn_messages, build_current_doc_prompt_context, build_runtime_control_message,
-    empty_current_doc_prompt_context, runtime_control_insert_index, DOC_CTX_CAP,
+    assemble_agent_turn_messages, build_current_doc_prompt_context,
+    build_runtime_control_message_with_vision, empty_current_doc_prompt_context,
+    runtime_control_insert_index, DOC_CTX_CAP,
 };
 use crate::ag;
 use crate::ipc::IpcError;
@@ -243,6 +244,7 @@ pub(super) fn prepare_turn_prompt(
     capacity: ag::prompt_runtime::ModelCapacity,
     permission_level: ag::tool_registry::AgentPermissionLevel,
     explicit_delete_authorized: bool,
+    vision_admission: Option<&str>,
 ) -> Result<PreparedTurnPrompt, IpcError> {
     let emitter = super::turn_events::TurnEventEmitter::without_channel(_state, turn_id);
     let transport_protocol = emitter.frozen_transport_protocol()?.ok_or_else(|| {
@@ -567,12 +569,13 @@ pub(super) fn prepare_turn_prompt(
             crate::types::AgentContextFacts::V2(f) => &f.workspace_id,
         }
     );
-    let runtime_control_message = build_runtime_control_message(
+    let runtime_control_message = build_runtime_control_message_with_vision(
         intent_result,
         &capability_grant,
         None,
         &capability_instructions,
         &transport_protocol,
+        vision_admission,
     );
     let workspace_id_for_memory = match agent_context_facts {
         crate::types::AgentContextFacts::V1(f) => f.workspace_id.as_str(),
@@ -894,6 +897,7 @@ mod tests {
             ag::prompt_runtime::model_capacity("deepseek", "deepseek-chat"),
             ag::tool_registry::AgentPermissionLevel::Standard,
             false,
+            Some("native"),
         )
         .unwrap()
     }

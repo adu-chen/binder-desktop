@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-08T18:05:58.551Z -->
+<!-- 最后生成时间：2026-12-08T18:38:17.856Z -->
 
 ### 模块编码表
 
@@ -608,7 +608,7 @@
 | BR-AG-VERIFY-002 | VERIFY | AG-VISUAL-WORKBENCH | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/ui_tools.rs::authorize_ui_tool_enforces_four_tiers_vision_downgrade_and_x_forbid_012, src-tauri/src/ag/ui_tools.rs::build_visual_capture_attachment_validates_mime_size_and_data_only_envelope, src-tauri/tests/sm_broadcast.rs::ui_bridge_tauri_event_roundtrip_end_to_end |
 | BR-AG-VERIFY-003 | VERIFY | AG-ACTION-ENGINE | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/policy_engine.rs::policy_engine_enforces_three_hard_gates_and_opens_s0_s1_by_default, src-tauri/src/ag/policy_engine.rs::policy_engine_gates_collaborative_file_creation_readonly_and_workbook_targets, src-tauri/src/ag/tool_registry.rs::explicit_delete_authorization_enforces_guardrails, src-tauri/tests/sm_broadcast.rs::action_engine_v2_end_to_end_red_team_and_nfr_benchmarks |
 | BR-AG-DATA-019 | DATA | AG-MODEL-CATALOG | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/vision_tools.rs::cold_start_vision_support_is_stable_across_sessions_via_gateway_snapshot_and_descriptor_seed, src-tauri/src/ag/vision_tools.rs::read_image_parses_png_dimensions_encodes_base64_and_gates_vision_models, src-tauri/src/ent/gateway/catalog.rs::ensure_model_catalog_for_refetches_and_overwrites_when_snapshot_is_legacy, src-tauri/src/ent/gateway/catalog.rs::legacy_bare_array_snapshot_is_ignored_as_stale, src-tauri/src/ent/gateway/catalog.rs::versioned_snapshot_overwrites_stale_entries_instead_of_skipping, src/services/agRuntime.test.ts::startTurn forwards public L3 modelDescriptor capabilities without secrets |
-| BR-AG-DATA-020 | DATA | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/attachments.rs::stage_unstage_and_build_multimodal_user_content_enforces_isolation_and_modality_gate |
+| BR-AG-DATA-020 | DATA | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/attachments.rs::stage_unstage_and_build_multimodal_user_content_enforces_isolation_and_modality_gate, src-tauri/src/ag/turn_runtime.rs::apply_multimodal_user_content_targets_current_user_input_layer |
 | BR-AG-DATA-021 | DATA | AG-ACTION-ENGINE | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/map/color.rs::builds_quantile_breaks_and_legend_ranges, src-tauri/src/map/color.rs::parses_and_normalizes_colors, src-tauri/src/map/color.rs::value_position_grows_with_value, src-tauri/src/map/data.rs::decodes_natural_earth_countries_with_real_geometry, src-tauri/src/map/interactive.rs::wraps_map_into_self_contained_interactive_fragment, src-tauri/src/map/mod.rs::china_scope_fails_closed_with_compliance_reason, src-tauri/src/map/mod.rs::interactive_mode_emits_html_fragment_and_persists_it, src-tauri/src/map/mod.rs::persists_png_and_svg_under_workspace_assets_and_reuses_cache, src-tauri/src/map/mod.rs::renders_end_to_end_and_names_asset_by_content_hash, src-tauri/src/map/projection.rs::projects_world_into_canvas_within_padding, src-tauri/src/map/raster.rs::rasterizes_svg_to_png_magic_bytes, src-tauri/src/map/render.rs::legacy_highlight_spec_still_renders, src-tauri/src/map/render.rs::rejects_unmatched_values_instead_of_drawing_empty_map, src-tauri/src/map/render.rs::renders_choropleth_world_map_with_legend_and_markers, src-tauri/src/map/spec.rs::auto_resolution_follows_viewport_span, src-tauri/src/map/spec.rs::parses_legacy_and_data_driven_fields, src-tauri/src/map/spec.rs::rejects_china_scope_with_compliance_reason, src-tauri/src/map/spec.rs::rejects_invalid_bbox_and_unsorted_breaks |
 | BR-AG-OBS-002 | OBS | AG-TURN, AG-ACTION-ENGINE, AG-ASSIST | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | scripts/release_macos.test.mjs::assertReleaseBuildForbidsEvalTrace：正式发布配置放行，任意 eval-trace 注入硬拒绝, src-tauri/src/ag/action_meta_tools.rs::action_discover_and_policy_telemetry_never_leak_raw_query_or_break_denial, src-tauri/src/ag/dev_log.rs::sanitize_meta_strips_secrets_content_and_host_abs_paths, src-tauri/src/ag/dev_log.rs::sink_writes_dual_tracks_with_monotonic_seq_and_no_duplicates, src-tauri/src/ag/dev_log.rs::workspace_hash_redacts_host_path_to_12_hex_chars, src-tauri/src/ag/prompt_runtime.rs::prompt_prefix_fingerprint_detects_stability_and_cache_break_segments, src-tauri/src/ag/target_set.rs::target_set_telemetry_hashes_paths_and_records_g3_rejection, src-tauri/src/ag/tool_platform.rs::observability_tool_hook_preserves_pipeline_outcome_and_emits_sanitized_trace, src-tauri/src/ag/turn_events.rs::audit_metadata_preserves_obs_m0_metrics_and_strips_content_or_secrets, src-tauri/src/ag/turn_loop_budget.rs::l2_compaction_dedup_reset_count_survives_audit_metadata_allowlist, src-tauri/src/ag/turn_tool_dispatch.rs::invoke_action_inner_failure_or_denied_maps_to_outer_failure, src-tauri/src/ent/telemetry.rs::command_event_whitelist_rejects_unknown_event_and_meta, src-tauri/src/ent/telemetry.rs::sanitize_scalar_redacts_email_and_all_path_forms, src-tauri/src/ent/telemetry.rs::sanitize_telemetry_event_strips_sensitive_keys_and_paths, src/services/agRuntime.test.ts::sanitizeFeMeta 剔除正文与密钥键并截断宿主机绝对路径 |
 | BR-AG-OBS-003 | OBS | AG-TURN, AG-TOOL, AG-ACTION-ENGINE, AG-VISUAL-WORKBENCH | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/action_meta_tools.rs::action_discover_and_policy_telemetry_never_leak_raw_query_or_break_denial, src-tauri/src/ag/dev_log.rs::active_trace_context_backfills_missing_trace_and_session_ids, src-tauri/src/ag/dev_log.rs::cargo_test_binaries_never_overwrite_latest_symlink, src-tauri/src/ag/dev_log.rs::sink_rotates_trace_file_and_bounds_ring_buffer_without_panicking, src-tauri/src/ag/dev_log.rs::sink_writes_dual_tracks_with_monotonic_seq_and_no_duplicates, src-tauri/src/ag/dev_log.rs::terminal_summary_is_compact_and_single_line, src-tauri/src/ag/prompt_runtime.rs::prompt_prefix_fingerprint_detects_stability_and_cache_break_segments, src-tauri/src/ag/target_set.rs::target_set_telemetry_hashes_paths_and_records_g3_rejection, src-tauri/src/ag/tool_platform.rs::observability_tool_hook_preserves_pipeline_outcome_and_emits_sanitized_trace, src-tauri/src/ag/turn_events.rs::audit_metadata_preserves_obs_m0_metrics_and_strips_content_or_secrets, src/services/agRuntime.test.ts::sanitizeFeMeta 剔除正文与密钥键并截断宿主机绝对路径 |
@@ -1118,7 +1118,7 @@
 | BR-ENT-VERIFY-001-GUARD-AG-AG-TURN-101, BR-AG-DATA-002-GUARD-AG-AG-TURN-101 | GUARD | BR-ENT-VERIFY-001, BR-AG-DATA-002 term_ref: TERM-AG-001 | src-tauri/src/ag/turn_loop_budget.rs | 445 | - |
 | BR-AG-VERIFY-001-RB-AG-AG-TURN-076 | RB | BR-AG-VERIFY-001 | src-tauri/src/ag/turn_loop_provider.rs | 6 | - |
 | BR-AG-VERIFY-001-EFFECT-AG-AG-TURN-077 | EFFECT | BR-AG-VERIFY-001 | src-tauri/src/ag/turn_loop_provider.rs | 125 | - |
-| BR-AG-DATA-002-DATA-AG-AG-TURN-031, BR-AG-DATA-008-DATA-AG-AG-TURN-031, BR-SYS-DATA-008-DATA-AG-AG-TURN-031 | DATA | BR-AG-DATA-002, BR-AG-DATA-008, BR-SYS-DATA-008 term_ref: TERM-AG-005, TERM-AG-020 | src-tauri/src/ag/turn_prompt.rs | 170 | - |
+| BR-AG-DATA-002-DATA-AG-AG-TURN-031, BR-AG-DATA-008-DATA-AG-AG-TURN-031, BR-SYS-DATA-008-DATA-AG-AG-TURN-031 | DATA | BR-AG-DATA-002, BR-AG-DATA-008, BR-SYS-DATA-008 term_ref: TERM-AG-005, TERM-AG-020 | src-tauri/src/ag/turn_prompt.rs | 171 | - |
 | BR-AG-DATA-001-DATA-AG-AG-TURN-030 | DATA | BR-AG-DATA-001 term_ref: TERM-REF-003 | src-tauri/src/ag/turn_reference.rs | 63 | - |
 | BR-AG-DATA-008-GUARD-AG-AG-TURN-053, BR-SYS-STATE-007-GUARD-AG-AG-TURN-053 | GUARD | BR-AG-DATA-008, BR-SYS-STATE-007 term_ref: TERM-AG-020 | src-tauri/src/ag/turn_runtime.rs | 91 | AG-TOOL |
 | BR-SYS-STATE-007-GUARD-AG-AG-TURN-037 | GUARD | BR-SYS-STATE-007 term_ref: TERM-AG-013 | src-tauri/src/ag/turn_runtime.rs | 493 | AG-TOOL |
@@ -1715,7 +1715,7 @@
 | BR-REF-DATA-005-EFFECT-REF-REF-INJECT-003 | EFFECT | BR-REF-DATA-005 term_ref: TERM-REF-006 | src/services/referencePayloadAttachments.ts | 2 | - |
 | BR-REF-DATA-005-EFFECT-REF-REF-INJECT-001, BR-SYS-DATA-011-EFFECT-REF-REF-INJECT-001 | EFFECT | BR-REF-DATA-005, BR-SYS-DATA-011 term_ref: TERM-REF-006 | src-tauri/src/ag/attachments.rs | 213 | - |
 | BR-REF-DATA-005-EFFECT-REF-REF-INJECT-002 | EFFECT | BR-REF-DATA-005 term_ref: TERM-REF-006 | src-tauri/src/ag/attachments.rs | 400 | - |
-| BR-REF-DATA-005-QUERY-REF-REF-INJECT-004 | QUERY | BR-REF-DATA-005 term_ref: TERM-REF-006 | src-tauri/src/ag/attachments.rs | 657 | - |
+| BR-REF-DATA-005-QUERY-REF-REF-INJECT-004 | QUERY | BR-REF-DATA-005 term_ref: TERM-REF-006 | src-tauri/src/ag/attachments.rs | 665 | - |
 | BR-REF-DATA-005-API-REF-REF-INJECT-005 | API | BR-REF-DATA-005 term_ref: TERM-REF-006 | src-tauri/src/ag/screen_capture.rs | 300 | - |
 | BR-REF-DATA-003-DATA-REF-REF-INJECT-003 | DATA | BR-REF-DATA-003 term_ref: TERM-REF-003 | src-tauri/src/reference/context.rs | 36 | - |
 | BR-REF-VERIFY-001-GUARD-REF-REF-INJECT-002 | GUARD | BR-REF-VERIFY-001 term_ref: TERM-REF-003 | src-tauri/src/reference/context.rs | 71 | - |
@@ -1923,7 +1923,7 @@
 | BR-AG-DATA-002-DATA-AG-AG-TURN-055, BR-AG-DATA-005-DATA-AG-AG-TURN-055 | DATA | AG-TURN | src-tauri/src/ag/context.rs | 257 |
 | BR-AG-DATA-002-DATA-AG-AG-TURN-016 | DATA | AG-TURN | src-tauri/src/ag/context.rs | 499 |
 | BR-AG-DATA-001-DATA-AG-AG-TURN-011, BR-AG-DATA-002-DATA-AG-AG-TURN-011, BR-AG-DATA-004-DATA-AG-AG-TURN-011, BR-AG-DATA-005-DATA-AG-AG-TURN-011, BR-AG-DATA-008-DATA-AG-AG-TURN-011 | DATA | AG-TURN | src-tauri/src/ag/prompt_runtime.rs | 739 |
-| BR-AG-DATA-002-DATA-AG-AG-TURN-031, BR-AG-DATA-008-DATA-AG-AG-TURN-031, BR-SYS-DATA-008-DATA-AG-AG-TURN-031 | DATA | AG-TURN | src-tauri/src/ag/turn_prompt.rs | 170 |
+| BR-AG-DATA-002-DATA-AG-AG-TURN-031, BR-AG-DATA-008-DATA-AG-AG-TURN-031, BR-SYS-DATA-008-DATA-AG-AG-TURN-031 | DATA | AG-TURN | src-tauri/src/ag/turn_prompt.rs | 171 |
 
 #### BR-AG-DATA-002 term_ref: TERM-AG-001
 
@@ -2044,7 +2044,7 @@
 | BR-AG-DATA-008-DATA-AG-AG-TURN-041, BR-ED-DATA-008-DATA-AG-AG-TURN-041, BR-SYS-DATA-008-DATA-AG-AG-TURN-041 | DATA | AG-TURN | src/services/agContextCollector.ts | 126 |
 | BR-AG-DATA-008-DATA-AG-AG-TURN-054, BR-SYS-DATA-008-DATA-AG-AG-TURN-054 | DATA | AG-TURN, AG-TOOL | src/services/agContextCollector.ts | 395 |
 | BR-AG-OBS-001-DATA-AG-AG-TOOL-043, BR-AG-DATA-008-DATA-AG-AG-TOOL-043, BR-SYS-DATA-008-DATA-AG-AG-TOOL-043 | DATA | AG-TURN, AG-TOOL | src-tauri/src/ag/tool_exec.rs | 281 |
-| BR-AG-DATA-002-DATA-AG-AG-TURN-031, BR-AG-DATA-008-DATA-AG-AG-TURN-031, BR-SYS-DATA-008-DATA-AG-AG-TURN-031 | DATA | AG-TURN | src-tauri/src/ag/turn_prompt.rs | 170 |
+| BR-AG-DATA-002-DATA-AG-AG-TURN-031, BR-AG-DATA-008-DATA-AG-AG-TURN-031, BR-SYS-DATA-008-DATA-AG-AG-TURN-031 | DATA | AG-TURN | src-tauri/src/ag/turn_prompt.rs | 171 |
 | BR-AG-DATA-008-GUARD-AG-AG-TURN-053, BR-SYS-STATE-007-GUARD-AG-AG-TURN-053 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_runtime.rs | 91 |
 | BR-AG-DATA-008-GUARD-AG-AG-TURN-042, BR-ED-DATA-008-GUARD-AG-AG-TURN-042, BR-SYS-DATA-008-GUARD-AG-AG-TURN-042 | GUARD | AG-TURN | src-tauri/src/ag/turn_runtime.rs | 544 |
 | BR-AG-DATA-008-GUARD-AG-AG-TURN-052, BR-SYS-DATA-008-GUARD-AG-AG-TURN-052 | GUARD | AG-TURN | src-tauri/src/ag/turn_runtime.rs | 825 |
@@ -3721,7 +3721,7 @@
 | --- | --- | --- | --- | --- |
 | BR-REF-DATA-005-EFFECT-REF-REF-INJECT-003 | EFFECT | REF-INJECT | src/services/referencePayloadAttachments.ts | 2 |
 | BR-REF-DATA-005-EFFECT-REF-REF-INJECT-002 | EFFECT | REF-INJECT | src-tauri/src/ag/attachments.rs | 400 |
-| BR-REF-DATA-005-QUERY-REF-REF-INJECT-004 | QUERY | REF-INJECT | src-tauri/src/ag/attachments.rs | 657 |
+| BR-REF-DATA-005-QUERY-REF-REF-INJECT-004 | QUERY | REF-INJECT | src-tauri/src/ag/attachments.rs | 665 |
 | BR-REF-DATA-005-API-REF-REF-INJECT-005 | API | REF-INJECT | src-tauri/src/ag/screen_capture.rs | 300 |
 
 #### BR-REF-VERIFY-001
@@ -3837,7 +3837,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-002-DATA-AG-AG-TURN-031, BR-AG-DATA-008-DATA-AG-AG-TURN-031, BR-SYS-DATA-008-DATA-AG-AG-TURN-031 | DATA | AG-TURN | src-tauri/src/ag/turn_prompt.rs | 170 |
+| BR-AG-DATA-002-DATA-AG-AG-TURN-031, BR-AG-DATA-008-DATA-AG-AG-TURN-031, BR-SYS-DATA-008-DATA-AG-AG-TURN-031 | DATA | AG-TURN | src-tauri/src/ag/turn_prompt.rs | 171 |
 
 #### BR-SYS-DATA-008 term_ref: TERM-AG-020
 
@@ -4550,7 +4550,7 @@
 | BR-DE-DATA-001-API-DE-DE-DIFF-024, BR-AG-DATA-008-API-DE-DE-DIFF-024 | API | DE-DIFF, AG-TURN | src/diffCore/awareness.ts | 8 |
 | BR-DE-DATA-002-API-DE-DE-DIFF-025, BR-AG-DATA-008-API-DE-DE-DIFF-025 | API | DE-DIFF, AG-TURN | src/diffCore/udeSummary.ts | 4 |
 | BR-AG-DATA-001-DATA-AG-AG-TURN-011, BR-AG-DATA-002-DATA-AG-AG-TURN-011, BR-AG-DATA-004-DATA-AG-AG-TURN-011, BR-AG-DATA-005-DATA-AG-AG-TURN-011, BR-AG-DATA-008-DATA-AG-AG-TURN-011 | DATA | AG-TURN | src-tauri/src/ag/prompt_runtime.rs | 739 |
-| BR-AG-DATA-002-DATA-AG-AG-TURN-031, BR-AG-DATA-008-DATA-AG-AG-TURN-031, BR-SYS-DATA-008-DATA-AG-AG-TURN-031 | DATA | AG-TURN | src-tauri/src/ag/turn_prompt.rs | 170 |
+| BR-AG-DATA-002-DATA-AG-AG-TURN-031, BR-AG-DATA-008-DATA-AG-AG-TURN-031, BR-SYS-DATA-008-DATA-AG-AG-TURN-031 | DATA | AG-TURN | src-tauri/src/ag/turn_prompt.rs | 171 |
 | BR-AG-OBS-001-API-AG-AG-TURN-018, BR-AG-STATE-001-API-AG-AG-TURN-018, BR-AG-STATE-004-API-AG-AG-TURN-018, BR-AG-DATA-008-API-AG-AG-TURN-018, BR-ED-DATA-008-API-AG-AG-TURN-018, BR-SYS-STATE-007-API-AG-AG-TURN-018, BR-SYS-DATA-008-API-AG-AG-TURN-018 | API | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_runtime.rs | 1011 |
 | BR-AG-STATE-002-RB-AG-AG-TOOL-072 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2986 |
 | BR-AG-STATE-002-RB-AG-AG-TOOL-018 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 3039 |
@@ -4908,16 +4908,16 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 54；Rust 内联测试文件 170；Rust 集成测试文件 2；测试用例约 2265。
+动态发现：前端测试文件 54；Rust 内联测试文件 170；Rust 集成测试文件 2；测试用例约 2266。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
 | CORE | high | 11 | 379 | component:2, governance:2, service:2, unit:5 | 2/2 → 2 |
-| SYS | critical | 60 | 1113 | component:6, integration:2, service:6, state:1, unit:45 | 3/3 → 3 |
+| SYS | critical | 60 | 1114 | component:6, integration:2, service:6, state:1, unit:45 | 3/3 → 3 |
 | WS | critical | 29 | 539 | component:2, integration:1, service:4, unit:22 | 2/2 → 2 |
-| ED | critical | 50 | 1136 | component:6, service:10, state:1, unit:33 | 30/30 → 30 |
+| ED | critical | 50 | 1137 | component:6, service:10, state:1, unit:33 | 30/30 → 30 |
 | DE | critical | 27 | 606 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
-| AG | critical | 100 | 1127 | component:3, governance:1, integration:2, service:4, state:1, unit:89 | 4/4 → 4 |
+| AG | critical | 100 | 1128 | component:3, governance:1, integration:2, service:4, state:1, unit:89 | 4/4 → 4 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
 | DOC | critical | 40 | 603 | component:2, service:2, unit:36 | 1/1 → 1 |
 | PRV | high | 13 | 310 | component:3, service:2, unit:8 | 3/3 → 3 |
@@ -4926,7 +4926,7 @@
 | KB | high | 4 | 21 | unit:4 | 0/0 → 0 |
 | TPL | high | 3 | 8 | unit:3 | 0/0 → 0 |
 | ACCT | critical | 7 | 28 | unit:7 | 0/0 → 0 |
-| ENT | critical | 13 | 56 | unit:13 | 0/0 → 0 |
+| ENT | critical | 13 | 57 | unit:13 | 0/0 → 0 |
 | GW | high | 0 | 0 | none | 0/0 → 0 |
 | WEB | low | 5 | 44 | unit:5 | 5/5 → 5 |
 

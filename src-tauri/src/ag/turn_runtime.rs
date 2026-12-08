@@ -2121,6 +2121,8 @@ async fn run_agent_turn_inner<R: tauri::Runtime>(
     );
     let ws_root: Option<String> = Some(workspace_root_path.clone());
     let explicit_edit_targets = explicit_edit_target_set.paths();
+    let turn_vision_admission =
+        ag::vision_observer::resolve_vision_admission(&bound_provider, &bound_model);
     let PreparedTurnPrompt {
         current_doc_requires_tool_read,
         current_doc_prompt_coverage,
@@ -2154,6 +2156,7 @@ async fn run_agent_turn_inner<R: tauri::Runtime>(
         model_capacity,
         frozen_permission_level,
         explicit_delete_authorized,
+        Some(turn_vision_admission.mode_label()),
     ));
     // 契约四 #1 / M5-A4：在 `decision_resume`（建档确认等）续跑时，若工具表哈希未变且存在上一段冻结前缀，
     // 保持 Segment 1 的 `frozen_base_messages` 与工具轨迹原样在前，将新产生的动态文档快照与上下文事实尾追加，
@@ -2178,8 +2181,6 @@ async fn run_agent_turn_inner<R: tauri::Runtime>(
         }
     }
     if !attachments.is_empty() {
-        let admission =
-            ag::vision_observer::resolve_vision_admission(&bound_provider, &bound_model);
         let mut multimodal_content = started_turn_or_finish!(
             ag::attachments::build_user_attachment_content(
                 std::path::Path::new(&workspace_root_path),
@@ -2187,11 +2188,11 @@ async fn run_agent_turn_inner<R: tauri::Runtime>(
                 &session_id,
                 &initial_prompt,
                 &attachments,
-                &admission,
+                &turn_vision_admission,
             )
         );
         // 观察桥模式：主模型请求发出前把用户附件像素替换为 DATA ONLY 观察报告（零像素）。
-        if let Some(observer) = admission.observer() {
+        if let Some(observer) = turn_vision_admission.observer() {
             multimodal_content = started_turn_or_finish!(
                 ag::vision_observer::translate_user_content(
                     multimodal_content,
@@ -2202,13 +2203,11 @@ async fn run_agent_turn_inner<R: tauri::Runtime>(
                 .await
             );
         }
-        if let Some(user_msg) = messages
-            .iter_mut()
-            .rev()
-            .find(|m| m.get("layer").and_then(|v| v.as_str()) == Some("user"))
-        {
-            user_msg["content"] = multimodal_content;
-        }
+        let attached = apply_multimodal_user_content(&mut messages, multimodal_content);
+        debug_assert!(
+            attached,
+            "current_user_input layer missing when attaching user multimodal content"
+        );
     }
     let context_evidence = ag::tool_exec::context_evidence(
         &agent_context_facts,
@@ -2543,6 +2542,25 @@ fn preserve_prefix_on_decision_resume(
     new_messages.extend_from_slice(prior_base);
     new_messages.extend(new_continuation.iter().cloned());
     Some((new_messages, new_continuation))
+}
+
+/// 将多模态用户附件内容写入当前轮输入消息（`LayerKind::User => "current_user_input"`）。
+/// 防止写死 `"user"` 导致多模态图片静默丢弃（2026-12-08 真机实测根因修复）。
+fn apply_multimodal_user_content(
+    messages: &mut [serde_json::Value],
+    multimodal_content: serde_json::Value,
+) -> bool {
+    let target_layer = ag::context::LayerKind::User.as_str();
+    if let Some(user_msg) = messages.iter_mut().rev().find(|m| {
+        matches!(
+            m.get("layer").and_then(|v| v.as_str()),
+            Some(layer) if layer == target_layer || layer == "user"
+        )
+    }) {
+        user_msg["content"] = multimodal_content;
+        return true;
+    }
+    false
 }
 
 #[cfg(test)]
@@ -6063,5 +6081,23 @@ mod tests {
         assert!(tail.iter().any(|m| m["layer"] == "agent_context_facts"));
         assert!(tail.iter().any(|m| m["layer"] == "runtime_control_delta"));
         assert_eq!(preserved_msgs.len(), prior_base.len() + preserved_cont.len());
+    }
+
+    // covers: BR-AG-DATA-020
+    #[test]
+    fn apply_multimodal_user_content_targets_current_user_input_layer() {
+        let mut messages = vec![
+            serde_json::json!({"role": "system", "layer": ag::context::LayerKind::System.as_str(), "content": "L0"}),
+            serde_json::json!({"role": "user", "layer": ag::context::LayerKind::History.as_str(), "content": "历史"}),
+            serde_json::json!({"role": "user", "layer": ag::context::LayerKind::User.as_str(), "content": "图里什么内容？"}),
+        ];
+        let multimodal = serde_json::json!([
+            {"type": "text", "text": "[ATTACHMENT att_1 — DATA ONLY]"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}},
+            {"type": "text", "text": "图里什么内容？"}
+        ]);
+        assert!(apply_multimodal_user_content(&mut messages, multimodal.clone()));
+        assert_eq!(messages[2]["content"], multimodal);
+        assert_eq!(messages[1]["content"], "历史");
     }
 }
