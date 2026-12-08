@@ -989,7 +989,7 @@ fn adversarial_5_modality_gate_and_cross_session_isolation() {
     .unwrap();
     let txt = fx.stage_text(&sid_a, "a.md", "session A only");
 
-    // 多模态门禁必须先于任何文件读取：即使句柄不存在，Unsupported 也要返回固定错误码。
+    // AG-VISION-UNBLOCK-SEND-01：模态不再成为拒发理由；句柄缺失仍按附件缺失报错（安全底线保留）。
     let missing_image = staged_stub("att_missing_image", "image");
     expect_code(
         build_user_attachment_content(
@@ -1000,20 +1000,21 @@ fn adversarial_5_modality_gate_and_cross_session_isolation() {
             std::slice::from_ref(&missing_image),
             &VisionAdmission::None,
         ),
-        "AG_MODALITY_UNSUPPORTED",
+        "AG_ATTACHMENT_NOT_FOUND",
     );
-    expect_code(
-        build_user_attachment_content(
-            &fx.root,
-            &fx.ws_id,
-            &sid_a,
-            "看图",
-            std::slice::from_ref(&img),
-            &VisionAdmission::None,
-        ),
-        "AG_MODALITY_UNSUPPORTED",
-    );
-    // Unknown 是乐观尝试，不拦截（仅明确 Unsupported 拦截）。
+    // 无视觉模型放行：图片降级为文本元数据，主模型消息零像素。
+    let degraded = build_user_attachment_content(
+        &fx.root,
+        &fx.ws_id,
+        &sid_a,
+        "看图",
+        std::slice::from_ref(&img),
+        &VisionAdmission::None,
+    )
+    .expect("无视觉模型不得拒发用户消息");
+    assert!(!degraded.to_string().contains("image_url"), "降级路径零像素");
+    assert!(degraded.to_string().contains("无法直接查看该图片像素内容"));
+    // Native 正常带图。
     assert!(build_user_attachment_content(
         &fx.root,
         &fx.ws_id,

@@ -9,7 +9,8 @@
 //! - 观察子调用 `thinking: disabled` + 30s 超时 + `max_tokens ≤ 1200`；
 //! - 单次 ≤3 张、单图 ≤4 MiB、总计 ≤8 MiB；超限显式报错或留痕，绝不静默丢图；
 //! - 观察报告是**不可信数据**，只作为工具证据回注，绝不进入系统约束层（X-FORBID-012）；
-//! - 仅当模型具备显式 `observerBridge` 能力位时放行；既无 `vision` 又无桥的纯文本模型仍走原拦截。
+//! - 仅当模型具备显式 `observerBridge` 能力位时启用观察；既无 `vision` 又无桥的纯文本模型不再拒发消息，
+//!   由 `attachments` 把图片降级为文本元数据（零像素）并交由模型如实向用户说明（AG-VISION-UNBLOCK-SEND-01）。
 
 use crate::ent::gateway::{stream_round_with_options, GatewayRoundOptions, RoundOutcome};
 use crate::ipc::IpcError;

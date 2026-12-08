@@ -29,6 +29,9 @@ pub(crate) static MODEL_CATALOG_LIVE_SYNCED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 pub(crate) const MODEL_CATALOG_SNAPSHOT_FILENAME: &str = "ent-model-catalog-cache.json";
+/// 快照结构版本：v2 起使用 `{ "schema_version": 2, "models": [...] }` 包装；
+/// 旧版裸数组（Wave 2 遗留，可能含 `deepseek-flash: unsupported` 且无 `observerBridge`）一律视为过期。
+pub(crate) const MODEL_CATALOG_SNAPSHOT_SCHEMA_VERSION: u64 = 2;
 pub(crate) const MODEL_CATALOG_WARMUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
 #[cfg(test)]
@@ -127,7 +130,11 @@ pub fn persist_model_catalog_snapshot(path: &std::path::Path, models: &[PresetMo
     if models.is_empty() {
         return;
     }
-    let Ok(bytes) = serde_json::to_vec(models) else {
+    let envelope = serde_json::json!({
+        "schema_version": MODEL_CATALOG_SNAPSHOT_SCHEMA_VERSION,
+        "models": models,
+    });
+    let Ok(bytes) = serde_json::to_vec(&envelope) else {
         return;
     };
     if let Some(parent) = path.parent() {
@@ -152,15 +159,58 @@ pub fn persist_model_catalog_snapshot(path: &std::path::Path, models: &[PresetMo
  * term_ref: TERM-AG-031
  * boundary: in=SnapshotPath | out=HydratedMissingModelDescriptorCount | effect=fs_read_only | does_not=overwriteLiveGatewayCatalog | consumer=BR-AG-DATA-019
  */
-/// 从本地持久化快照回灌 L3 模型目录缓存（仅补充缓存中缺失的 `(provider, model)`，不覆盖本进程已同步的实时目录）。
+/// 从本地持久化快照回灌 L3 模型目录缓存：
+/// - 仅接受 `schema_version == 2` 的包装结构；旧版裸数组（无版本号）**视为过期直接忽略**（返回 0），
+///   由调用方强制走一次实时 `GET /models` 并覆盖写盘，避免 Wave 2 的 `deepseek-flash: unsupported`
+///   等陈旧结论毒化能力位（含观察桥 `observerBridge` 缺失导致连坐）；
+/// - 回灌采用**覆盖式 upsert**（同 `(provider, model)` 以快照为准），不再被 `merge_model_catalog_if_absent`
+///   挡在外面导致旧项永远覆盖不了。
 pub fn hydrate_model_catalog_from_snapshot(path: &std::path::Path) -> usize {
     let Ok(raw) = std::fs::read(path) else {
         return 0;
     };
-    let Ok(models) = serde_json::from_slice::<Vec<PresetModel>>(&raw) else {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&raw) else {
         return 0;
     };
-    merge_model_catalog_if_absent(models)
+    // 旧版裸数组没有 schema_version，按过期处理（不猜测、不迁移、不合并）。
+    if value.get("schema_version").and_then(|v| v.as_u64()) != Some(MODEL_CATALOG_SNAPSHOT_SCHEMA_VERSION) {
+        return 0;
+    }
+    let Some(entries) = value.get("models").and_then(|v| v.as_array()) else {
+        return 0;
+    };
+    let models: Vec<PresetModel> = entries
+        .iter()
+        .filter_map(|entry| serde_json::from_value::<PresetModel>(entry.clone()).ok())
+        .collect();
+    if models.is_empty() {
+        return 0;
+    }
+    merge_model_catalog_overwrite(models)
+}
+
+/// 覆盖式合并：同 `(provider, model)` 以新条目为准，其余保留；返回写入/覆盖的条目数。
+pub(crate) fn merge_model_catalog_overwrite(models: Vec<PresetModel>) -> usize {
+    with_model_catalog_write(|guard| {
+        let mut applied = 0usize;
+        for entry in models {
+            let p = entry.provider.trim();
+            let m = entry.model.trim();
+            if p.is_empty() || m.is_empty() {
+                continue;
+            }
+            if let Some(existing) = guard.iter_mut().find(|existing| {
+                existing.provider.eq_ignore_ascii_case(p) && existing.model.eq_ignore_ascii_case(m)
+            }) {
+                *existing = entry;
+            } else {
+                guard.push(entry);
+            }
+            applied += 1;
+        }
+        applied
+    })
+    .unwrap_or(0)
 }
 
 pub(crate) fn merge_model_catalog_if_absent(models: Vec<PresetModel>) -> usize {
@@ -552,4 +602,168 @@ pub async fn ensure_model_catalog_for(
     )
     .await;
     cached_model_descriptor(provider, model).is_some()
+}
+
+#[cfg(test)]
+mod snapshot_schema_tests {
+    use super::*;
+    use crate::ent::gateway::with_test_gateway;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    fn preset(model: &str, capabilities: serde_json::Value) -> PresetModel {
+        PresetModel {
+            provider: "deepseek".to_string(),
+            model: model.to_string(),
+            label: model.to_string(),
+            source: "preset".to_string(),
+            driver: None,
+            limits: None,
+            capabilities: Some(capabilities),
+        }
+    }
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "ag-catalog-schema-{}-{}",
+            tag,
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    // covers: BR-AG-DATA-019
+    #[test]
+    fn legacy_bare_array_snapshot_is_ignored_as_stale() {
+        with_isolated_model_catalog_cache_sync(|| {
+            let dir = temp_dir("legacy");
+            let path = model_catalog_snapshot_path(&dir);
+            // Wave 2 遗留：裸数组 + 毒化结论（flash unsupported、无 observerBridge）。
+            std::fs::write(
+                &path,
+                serde_json::json!([{
+                    "provider": "deepseek",
+                    "model": "deepseek-flash",
+                    "label": "Flash",
+                    "source": "preset",
+                    "capabilities": { "vision": false, "visionSupport": "unsupported" }
+                }])
+                .to_string(),
+            )
+            .unwrap();
+            assert_eq!(
+                hydrate_model_catalog_from_snapshot(&path),
+                0,
+                "无 schema_version 的旧快照必须视为过期"
+            );
+            assert!(cached_model_catalog().is_empty(), "旧快照不得回灌毒化能力位");
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    // covers: BR-AG-DATA-019
+    #[test]
+    fn versioned_snapshot_overwrites_stale_entries_instead_of_skipping() {
+        with_isolated_model_catalog_cache_sync(|| {
+            let dir = temp_dir("v2");
+            let path = model_catalog_snapshot_path(&dir);
+            // 内存里已有陈旧条目（模拟先被旧快照/前端 seed 毒化）。
+            assert!(seed_model_descriptor_if_absent(preset(
+                "deepseek-flash",
+                serde_json::json!({ "vision": false, "visionSupport": "unsupported" })
+            )));
+            persist_model_catalog_snapshot(
+                &path,
+                &[preset(
+                    "deepseek-flash",
+                    serde_json::json!({ "vision": true, "visionSupport": "supported" }),
+                )],
+            );
+            let raw: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(raw["schema_version"], MODEL_CATALOG_SNAPSHOT_SCHEMA_VERSION);
+            assert_eq!(hydrate_model_catalog_from_snapshot(&path), 1);
+            let desc = cached_model_descriptor("deepseek", "deepseek-flash").unwrap();
+            assert_eq!(
+                desc.capabilities.unwrap()["visionSupport"],
+                "supported",
+                "版本化快照必须覆盖同 key 的陈旧条目"
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    // covers: BR-AG-DATA-019
+    #[test]
+    fn ensure_model_catalog_for_refetches_and_overwrites_when_snapshot_is_legacy() {
+        let dir = temp_dir("warm");
+        let snapshot_path = model_catalog_snapshot_path(&dir);
+        std::fs::write(
+            &snapshot_path,
+            serde_json::json!([{
+                "provider": "deepseek",
+                "model": "deepseek-flash",
+                "label": "Flash",
+                "source": "preset",
+                "capabilities": { "vision": false, "visionSupport": "unsupported" }
+            }])
+            .to_string(),
+        )
+        .unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let gateway_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = conn.read(&mut buf);
+            let body = serde_json::json!({
+                "models": [{
+                    "provider": "deepseek",
+                    "model": "deepseek-flash",
+                    "label": "Flash",
+                    "source": "preset",
+                    "capabilities": {
+                        "vision": true,
+                        "visionSupport": "supported",
+                        "observerBridge": { "provider": "deepseek", "model": "deepseek-flash" }
+                    }
+                }]
+            })
+            .to_string();
+            write!(
+                conn,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+
+        let warmed = tauri::async_runtime::block_on(with_isolated_model_catalog_cache(
+            with_test_gateway(gateway_url, async {
+                assert!(cached_model_catalog().is_empty());
+                let warmed =
+                    ensure_model_catalog_for("deepseek", "deepseek-flash", Some(dir.as_path()))
+                        .await;
+                let desc = cached_model_descriptor("deepseek", "deepseek-flash")
+                    .expect("旧快照被忽略后必须实时拉取并写入内存");
+                let caps = desc.capabilities.unwrap();
+                assert_eq!(caps["visionSupport"], "supported");
+                assert!(caps.get("observerBridge").is_some(), "新目录必须带观察桥能力位");
+                warmed
+            }),
+        ));
+        server.join().unwrap();
+        assert!(warmed, "旧快照失效后必须完成一次实时目录预热");
+
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&snapshot_path).unwrap()).unwrap();
+        assert_eq!(
+            raw["schema_version"], MODEL_CATALOG_SNAPSHOT_SCHEMA_VERSION,
+            "实时目录必须覆盖写盘为版本化快照"
+        );
+        assert_eq!(raw["models"][0]["model"], "deepseek-flash");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
