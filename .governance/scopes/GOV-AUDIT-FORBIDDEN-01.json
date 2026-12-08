@@ -1,0 +1,24 @@
+{
+  "id": "GOV-AUDIT-FORBIDDEN-01",
+  "task_type": "GOVERNANCE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "IN_PROGRESS",
+  "confirmation": "PENDING",
+  "confirmation_basis": "2026-12-08 人类确认 DEBT-GOV-014 为引擎缺陷并要求单开治理单修复；执行改动前需将本字段改为 YES。",
+  "issue_trace": ".governance/issues/GOV-AUDIT-FORBIDDEN-01.md",
+  "scope_reason": "修复并行 Scope 的 forbidden_files 互踩：改为归属优先——被任一 Scope 的 allowed_files 认领的文件不再被兄弟 Scope 判 forbidden；抽出纯函数并补单测。",
+  "allowed_files": [
+    ".governance/issues/GOV-AUDIT-FORBIDDEN-01.md",
+    ".governance/scopes/GOV-AUDIT-FORBIDDEN-01.json",
+    "scripts/audit_taskflow_governance.mjs",
+    "scripts/scope_ownership.mjs",
+    "scripts/scope_ownership.test.mjs",
+    "docs/00_core/A-CORE-X-R-03_规则层治理债务台账.md"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "ADP §3.1「一票否决」措辞需同步修正，但 ADP 为受保护文档，须人类单独授权。",
+    "本 Scope 未登记进 active_scope.json；开工时再登记，避免当前多工作包并行期触发 forbid/allow 冲突。"
+  ]
+}
