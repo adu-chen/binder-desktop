@@ -46,6 +46,14 @@ import type { EditorExportFormat } from "./exportTargets";
  * boundary: in=PlainTextSourceString | out=CharacterWordLineMetrics(noLocaleDependence)
  */
 /** 纯文本状态栏指标（字符按码点、汉字按字计数、拉丁按词计数）。 */
+/** 大文本上限：超过 10 MiB（UTF-16 字符数近似）拒绝进入 CodeMirror，避免 WKWebView 卡死。 */
+export const PLAIN_TEXT_MAX_CHARS = 10 * 1024 * 1024;
+
+export function isPlainTextTooLarge(lengthOrText: number | string): boolean {
+  const length = typeof lengthOrText === "number" ? lengthOrText : lengthOrText.length;
+  return length > PLAIN_TEXT_MAX_CHARS;
+}
+
 export function countPlainTextMetrics(text: string): { chars: number; words: number; lines: number } {
   const chars = Array.from(text).length;
   const cjk = text.match(/[\u3400-\u9fff\uf900-\ufaff]/g)?.length ?? 0;
@@ -232,26 +240,57 @@ export function PlainTextEditor({ path }: { path: string }) {
   }, []);
 
   const [status, setStatus] = useState({ line: 1, col: 1, chars: 0, words: 0 });
+  const [oversized, setOversized] = useState(false);
+  const [oversizedPreview, setOversizedPreview] = useState("");
+  const oversizedRef = useRef(false);
+  const syncTimerRef = useRef<number | null>(null);
+  const lastFlushedRef = useRef<string | null>(null);
+  const metricsRef = useRef({ chars: 0, words: 0 });
   const [notice, setNotice] = useState<string | null>(null);
   const [conflict, setConflict] = useState<{ message: string; resolve: (confirmed: boolean) => void } | null>(null);
 
-  const updateStatus = useCallback(() => {
+  const updateStatus = useCallback((recomputeMetrics = false) => {
     const view = viewRef.current;
     if (!view) return;
     const selection = view.state.selection.main;
     const line = view.state.doc.lineAt(selection.head);
-    const metrics = countPlainTextMetrics(view.state.doc.toString());
+    // 指标全量扫描 O(n)：只在装载/落库节流点重算，光标移动不重复扫全文。
+    if (recomputeMetrics) metricsRef.current = countPlainTextMetrics(view.state.doc.toString());
     setStatus({
       line: line.number,
       col: selection.head - line.from + 1,
-      chars: metrics.chars,
-      words: metrics.words,
+      chars: metricsRef.current.chars,
+      words: metricsRef.current.words,
     });
   }, []);
 
-  const applyPendingDrafts = useCallback(() => {
+  /** 把视图最新正文落回 edStore（大文档节流；保存/切页/卸载前强制 flush）。 */
+  const flushDocToStore = useCallback((refreshStatus = true) => {
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
     const view = viewRef.current;
     if (!view) return;
+    const diskText = toDiskText(view.state.doc.toString(), eolRef.current);
+    lastFlushedRef.current = diskText;
+    edStore.updateContent(pathRef.current, diskText);
+    if (refreshStatus) updateStatus(true);
+  }, [updateStatus]);
+  const flushDocRef = useRef(flushDocToStore);
+  flushDocRef.current = flushDocToStore;
+
+  const scheduleDocSync = useCallback(() => {
+    if (syncTimerRef.current !== null) return;
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      flushDocToStore(true);
+    }, 150);
+  }, [flushDocToStore]);
+
+  const applyPendingDrafts = useCallback(() => {
+    const view = viewRef.current;
+    if (!view || oversizedRef.current) return;
     const relPath = pathRef.current;
     const session = edStore.getSnapshot().sessions[relPath];
     if (!session || session.content === null) return;
@@ -285,6 +324,7 @@ export function PlainTextEditor({ path }: { path: string }) {
       applyingRef.current = true;
       replaceDocumentText(view, afterEditorText);
       applyingRef.current = false;
+      lastFlushedRef.current = diskAfter;
       edStore.updateContent(relPath, diskAfter);
       edStore.setTabState(relPath, "dirty");
       deStore.markDraftApplied(diff.diffId, diskBefore, session.tabState, diskAfter);
@@ -296,6 +336,7 @@ export function PlainTextEditor({ path }: { path: string }) {
         overlap.isFullDocument,
       );
       if (diff.previewContinuationRequired) void acknowledgePreview(diff.diffId);
+      updateStatus(true);
       break;
     }
   }, []);
@@ -326,25 +367,30 @@ export function PlainTextEditor({ path }: { path: string }) {
           keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
           EditorView.updateListener.of((update) => {
             if (update.docChanged && !applyingRef.current) {
-              const text = update.state.doc.toString();
-              edStore.updateContent(pathRef.current, toDiskText(text, eolRef.current));
+              // 先立起同步 timer，再 setTabState：否则 store 订阅会在 timer 为空时把旧会话内容回灌视图。
+              scheduleDocSync();
               const session = edStore.getSnapshot().sessions[pathRef.current];
               if (session && session.tabState !== "dirty" && session.tabState !== "pending_diff") {
                 edStore.setTabState(pathRef.current, "dirty");
               }
             }
-            if (update.docChanged || update.selectionSet) updateStatus();
+            if (update.docChanged || update.selectionSet) updateStatus(false);
           }),
         ],
       }),
     });
     viewRef.current = view;
-    updateStatus();
+    updateStatus(true);
     return () => {
+      flushDocRef.current(false);
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
       view.destroy();
       viewRef.current = null;
     };
-  }, [updateStatus]);
+  }, [updateStatus, scheduleDocSync]);
 
   // 语法高亮按扩展名懒加载（独立 chunk）；未登记语言保持纯文本。
   useEffect(() => {
@@ -366,13 +412,30 @@ export function PlainTextEditor({ path }: { path: string }) {
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
+    // 切页/外部重载前先把尚未落库的节流正文写回会话，避免用旧 session 覆盖最新视图。
+    if (syncTimerRef.current !== null) flushDocRef.current(false);
     const session = edStore.getSnapshot().sessions[path];
     const diskText = session?.content ?? "";
+    lastFlushedRef.current = diskText;
     eolRef.current = detectLineEnding(diskText);
+    if (isPlainTextTooLarge(diskText.length)) {
+      oversizedRef.current = true;
+      setOversized(true);
+      setOversizedPreview(diskText.slice(0, 200_000));
+      applyingRef.current = true;
+      replaceDocumentText(view, "");
+      applyingRef.current = false;
+      metricsRef.current = countPlainTextMetrics(diskText);
+      updateStatus(false);
+      return;
+    }
+    oversizedRef.current = false;
+    setOversized(false);
+    setOversizedPreview("");
     applyingRef.current = true;
     replaceDocumentText(view, toEditorText(diskText));
     applyingRef.current = false;
-    updateStatus();
+    updateStatus(true);
     if (activePath === path && jumpLine && jumpLine > 0) {
       const line = Math.min(Math.max(1, jumpLine), view.state.doc.lines);
       const pos = view.state.doc.line(line).from;
@@ -390,13 +453,16 @@ export function PlainTextEditor({ path }: { path: string }) {
       if (!view) return;
       const session = edStore.getSnapshot().sessions[pathRef.current];
       if (!session || session.content === null) return;
+      // 本地节流同步未落库时，忽略仅由 setTabState 触发的同内容通知，避免用旧 session 覆盖视图。
+      if (syncTimerRef.current !== null && session.content === lastFlushedRef.current) return;
       const editorText = toEditorText(session.content);
       if (editorText === view.state.doc.toString()) return;
       eolRef.current = detectLineEnding(session.content);
       applyingRef.current = true;
       replaceDocumentText(view, editorText);
       applyingRef.current = false;
-      updateStatus();
+      lastFlushedRef.current = session.content;
+      updateStatus(true);
     });
     return () => {
       unsubscribe();
@@ -427,6 +493,10 @@ export function PlainTextEditor({ path }: { path: string }) {
     if (edStore.getSnapshot().openPath !== pathRef.current) {
       return { ok: false, message: "非活动编辑会话，已拒绝写盘" };
     }
+    if (oversizedRef.current) {
+      return { ok: false, message: `文件超过 ${PLAIN_TEXT_MAX_CHARS / (1024 * 1024)} MiB，纯文本宿主已拒绝编辑/写盘；请使用本地打开或外部编辑器。` };
+    }
+    flushDocToStore(false);
     const outcome = await saveDocument(toDiskText(view.state.doc.toString(), eolRef.current), override);
     if (outcome.ok) {
       setNotice("已保存");
@@ -452,7 +522,7 @@ export function PlainTextEditor({ path }: { path: string }) {
 
   // 活动实例注册：全局保存处理器、active 文档绑定、源码读取器、Diff 宿主就绪都只由当前 tab 持有。
   useEffect(() => {
-    if (activePath !== path) return;
+    if (activePath !== path || oversized) return;
     const view = viewRef.current;
     if (!view) return;
     bindActiveEditorDocument({ relPath: path, loadSeq, editFormat: "text", contentFormat: "text" });
@@ -460,22 +530,23 @@ export function PlainTextEditor({ path }: { path: string }) {
     notifyDiffHostReady("plain_text", path);
     const unregisterSave = registerActiveSaveHandlerScoped(() => saveRef.current());
     return () => {
+      flushDocRef.current(false);
       unregisterSave();
       registerActivePlainTextSource(null);
       const binding = getActiveEditorBinding();
       if (binding?.relPath === path) clearActiveEditorBinding();
     };
-  }, [activePath, path, loadSeq]);
+  }, [activePath, path, loadSeq, oversized]);
 
   // plain_text Diff 宿主适配器：text_line 定位 + 整篇草稿回滚。仅活动实例注册，避免隐藏实例覆盖。
   useEffect(() => {
-    if (activePath !== path) return;
+    if (activePath !== path || oversized) return;
     const adapter: DiffHostAdapter = {
       hostKind: "plain_text",
       previewMode: "in_place_draft",
       isReady: (relPath: string) => {
         const snap = edStore.getSnapshot();
-        return Boolean(viewRef.current && snap.openPath === relPath && snap.loadSeq > 0);
+        return Boolean(!oversizedRef.current && viewRef.current && snap.openPath === relPath && snap.loadSeq > 0);
       },
       onReady: (listener) => subscribeDiffHostReady("plain_text", listener),
       locate: async (relPath: string, anchor: DiffAnchor): Promise<LocateOutcome> => {
@@ -511,12 +582,35 @@ export function PlainTextEditor({ path }: { path: string }) {
         // DIFF-P3-05：回滚前做 LF 归一化，保持与 detectLineEnding / toDiskText 往返一致
         replaceDocumentText(view, toEditorText(baseContent));
         applyingRef.current = false;
-        updateStatus();
+        flushDocRef.current(false);
+        updateStatus(true);
+        return { ok: true };
+      },
+      rollbackBlockDraft: (relPath: string, baseContent: string, anchor: DiffAnchor) => {
+        const view = viewRef.current;
+        if (!view || relPath !== pathRef.current) return { ok: false, reason: "HOST_UNAVAILABLE" };
+        if (anchor.kind !== "text_line") return { ok: false, reason: "UNSUPPORTED_ANCHOR" };
+        const baseLines = toEditorText(baseContent).split("\n");
+        const currentLines = view.state.doc.toString().split("\n");
+        const start = Math.min(Math.max(1, anchor.startLine), currentLines.length);
+        const end = Math.min(Math.max(start, anchor.endLine), currentLines.length);
+        if (start > baseLines.length) return { ok: false, reason: "ANCHOR_LOST" };
+        const insert = baseLines.slice(start - 1, Math.min(end, baseLines.length)).join("\n");
+        const from = view.state.doc.line(start).from;
+        const to = view.state.doc.line(end).to;
+        applyingRef.current = true;
+        view.dispatch({
+          changes: { from, to, insert },
+          annotations: Transaction.addToHistory.of(false),
+        });
+        applyingRef.current = false;
+        flushDocRef.current(false);
+        updateStatus(true);
         return { ok: true };
       },
     };
     return registerDiffHostAdapter(adapter);
-  }, [activePath, path, updateStatus]);
+  }, [activePath, path, oversized, updateStatus]);
 
   type PlainExportFormat = Exclude<EditorExportFormat, "pdf">;
   const exportTargets: PlainExportFormat[] = (getFormatSpec(path)?.exportTargets ?? []).filter(
@@ -563,11 +657,12 @@ export function PlainTextEditor({ path }: { path: string }) {
       <div className="pte-toolbar">
         <span className="pte-path" title={path}>{path}</span>
         <div className="pte-actions">
-          <button type="button" className="pte-action" onClick={() => void saveRef.current()}>保存</button>
+          <button type="button" className="pte-action" disabled={oversized} onClick={() => void saveRef.current()}>保存</button>
           {exportTargets.length > 0 && (
             <select
               className="pte-action"
               aria-label="导出格式"
+              disabled={oversized}
               defaultValue=""
               onChange={(event) => {
                 const value = event.target.value as PlainExportFormat;
@@ -581,16 +676,33 @@ export function PlainTextEditor({ path }: { path: string }) {
               ))}
             </select>
           )}
-          <button type="button" className="pte-action" onClick={() => void handlePrint()}>打印</button>
+          <button type="button" className="pte-action" disabled={oversized} onClick={() => void handlePrint()}>打印</button>
         </div>
         {notice && <span className="pte-notice" role="status">{notice}</span>}
       </div>
-      <div className="pte-editor" ref={hostRef} aria-label="纯文本编辑区" />
+      {oversized ? (
+        <div
+          className="pte-oversized"
+          role="alert"
+          data-testid="plain-text-oversized"
+          style={{ padding: "var(--sp-6)", overflow: "auto", minHeight: 0, flex: 1 }}
+        >
+          <p>
+            文件超过 {PLAIN_TEXT_MAX_CHARS / (1024 * 1024)} MiB，纯文本编辑器已拒绝加载以避免 WKWebView 卡死。
+            请使用「本地打开」或外部编辑器处理；下方仅展示前 200,000 字符的只读预览。
+          </p>
+          <pre style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontFamily: "var(--font-mono)", fontSize: 12 }}>
+            {oversizedPreview}
+          </pre>
+        </div>
+      ) : (
+        <div className="pte-editor" ref={hostRef} aria-label="纯文本编辑区" />
+      )}
       <div className="pte-status">
         <span>行 {status.line}，列 {status.col}</span>
         <span>字数 {status.words}</span>
         <span>字符 {status.chars}</span>
-        <span title="UTF-8 纯文本：逐字保存，保留原换行符与制表符；非 UTF-8 文件不会被自动转码。.json/.yaml 等代码/配置文件同样在此宿主编辑。">纯文本</span>
+        <span title="UTF-8 纯文本：逐字保存，保留原换行符与制表符；非 UTF-8 文件不会被自动转码。.json/.yaml 等代码/配置文件同样在此宿主编辑。">{oversized ? "只读保护" : "纯文本"}</span>
       </div>
       <pre ref={printRef} className={PRINT_SURFACE_CLASS} aria-hidden="true" />
       {conflict && (

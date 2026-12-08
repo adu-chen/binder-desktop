@@ -84,7 +84,13 @@ import { useWsStore } from "../../store/wsStore";
 import { loadDocs } from "../../services/wsService";
 import { exportDoc, openExternal, printCurrentWindow } from "../../services/prvService";
 import { renderVisualAssetToDataUrl } from "../../services/edVisualRender";
-import { serializeMarkdownDocument, parseMarkdownForEditing } from "./markdown/markdownCodec";
+import {
+  serializeMarkdownDocument,
+  parseMarkdownForEditing,
+  detectMarkdownLineEnding,
+  hasMarkdownTrailingNewline,
+} from "./markdown/markdownCodec";
+import { MarkdownSourceView } from "./markdown/MarkdownSourceView";
 import {
   registerEditor,
   bindActiveEditorDocument,
@@ -3110,10 +3116,22 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         md = markdownSource;
       } else {
         try {
-          const result = serializeMarkdownDocument(editor.getJSON());
-          md = result.ok ? result.markdown : (markdownSource ?? editor.getText());
-        } catch {
-          md = markdownSource ?? editor.getText();
+          const result = serializeMarkdownDocument(editor.getJSON(), markdownSourceOptions());
+          if (!result.ok) {
+            // 不能把磁盘旧 markdownSource 冒充当前富文本内容：那会静默吞掉未保存编辑。
+            setSourceError(`无法安全进入源码视图：${result.message}。请先调整文档内容后再切换。`);
+            sourceViewTextRef.current = "";
+            setSourceViewText("");
+            if (openPath) edStore.setSourceView(openPath, false);
+            return;
+          }
+          md = result.markdown;
+        } catch (error) {
+          setSourceError(`无法安全进入源码视图：${error instanceof Error ? error.message : String(error)}`);
+          sourceViewTextRef.current = "";
+          setSourceViewText("");
+          if (openPath) edStore.setSourceView(openPath, false);
+          return;
         }
       }
       setSourceViewText(md);
@@ -3144,9 +3162,21 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅 sourceView 变化时触发
   }, [sourceView, loadSeq, openPath]);
 
+  const markdownSourceOptions = () => ({
+    lineEnding: detectMarkdownLineEnding(markdownSource ?? ""),
+    trailingNewline: hasMarkdownTrailingNewline(markdownSource ?? ""),
+  });
+
   const toggleSourceView = () => {
     if (!openPath) return;
     if (!sourceView) {
+      if (editor && contentFormat !== "text") {
+        const serialized = serializeMarkdownDocument(editor.getJSON());
+        if (!serialized.ok) {
+          setSourceError(`无法安全进入源码视图：${serialized.message}。请先调整文档内容后再切换。`);
+          return;
+        }
+      }
       setSourceError(null);
       clearActiveEditorBinding();
       edStore.setSourceView(openPath, true);
@@ -3210,7 +3240,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         return saveMarkdownDocument(source, parsed.html, "html", override);
       }
       if (editFormat === "markdown" && contentFormat === "html") {
-        const candidate = serializeMarkdownDocument(editor.getJSON());
+        const candidate = serializeMarkdownDocument(editor.getJSON(), markdownSourceOptions());
         if (!candidate.ok) return { ok: false as const, message: candidate.message };
         return saveMarkdownDocument(candidate.markdown, editor.getHTML(), "html", override);
       }
@@ -4934,13 +4964,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
                 {sourceError}
               </div>
             )}
-            <textarea
-              className="editor-source-view"
-              value={sourceViewText}
-              onChange={(e) => updateSourceText(e.target.value)}
-              spellCheck={false}
-              aria-label="Markdown 源码编辑区"
-            />
+            <MarkdownSourceView value={sourceViewText} onChange={updateSourceText} />
           </>
         ) : (
           <EditorContent editor={editor} className={loading ? "editor-content-loading" : undefined} />

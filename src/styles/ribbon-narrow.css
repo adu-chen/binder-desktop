@@ -1,0 +1,160 @@
+/* Binder UI · ribbon-narrow.css
+ * Phase 1A 连续行段切片（源 styles.css L6317–L6473）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* 窄窗口紧凑工具栏/状态栏（P0/P1）：Tauri minWidth=1080；
+ * 1080 宽时 center 约 380px，必须保住 保存/导出/打印 与 字数/缩放。
+ * 顶栏三列是 1fr auto 1fr，快速区只有约 (center-20-16-tabs)/2，故同时压缩图标/标签 padding。
+ * 紧凑区覆盖到 1199px：1200 以下不再显示 hint、分页/光标/格式/就绪，也不再裁切快速动作。
+ * 900–1079 由 Tauri minWidth 禁止；1080–1199 全部走紧凑布局。 */
+@media (max-width: 1250px) {
+  .ed-rb-quick .ed-rb-save-state { display: none; }
+}
+@media (max-width: 1199px) {
+  .ed-rb-hint { display: none; }
+  .ed-rb-top { padding: 0 6px; gap: 4px; }
+  .ed-rb-top .ed-rb-icon-btn { width: 24px; }
+  .ed-rb-top .ed-rb-menu > summary { width: 24px; }
+  .ed-rb-tab { padding: 0 7px; font-size: 12px; }
+  .ed-rb-status-page,
+  .ed-rb-status-cursor,
+  .ed-rb-status-format,
+  .ed-rb-status-message { display: none; }
+}
+/* ≤1079 低于 Tauri minWidth=1080，不再是受支持窗口；不再保留更宽的 900 规则，
+ * 以免在极端 dev 视口下反而把标签 padding 放大、挤掉快速动作。 */
+
+.ed-rb-review-state {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--ink-4);
+  white-space: nowrap;
+}
+.ed-rb-review-state.pending { color: var(--accent-text); }
+
+.ed-rb-color-input {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0.5px dashed var(--rule-strong);
+  border-radius: 3px;
+  background: var(--bg-card);
+  cursor: pointer;
+}
+
+
+
+.tabstrip-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 8px 0;
+  padding: 4px 8px;
+  border: 0.5px solid var(--rust);
+  border-radius: var(--r-1);
+  background: var(--rust-bg);
+  color: var(--accent-text);
+  font-size: 11px;
+}
+.tabstrip-notice button {
+  margin-left: auto;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* 纯文本 / Markdown 源码：工具默认收起，避免只有 3 个审阅工具却常驻一整条功能区。 */
+.ed-rb-mode-switch,
+.ed-rb-tools-toggle {
+  height: 22px;
+  padding: 0 8px;
+  border: 0.5px solid var(--rule);
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink-3);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.ed-rb-mode-switch:hover,
+.ed-rb-tools-toggle:hover {
+  color: var(--ink);
+  border-color: var(--ink-3);
+}
+.ed-rb-tools-toggle[aria-expanded="true"] {
+  color: var(--ink);
+  border-color: var(--ink-3);
+  background: var(--bg-sunken);
+}
+.editor-source-error {
+  margin: 8px 12px 0;
+  padding: 6px 10px;
+  border: 0.5px solid var(--rust);
+  border-radius: var(--r-1);
+  background: var(--rust-bg);
+  color: var(--accent-text);
+  font-size: 11px;
+}
+
+/* Agent 无对话空态：不默认创建「新对话」，新建/历史调出后才进入会话。 */
+.agent-empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px 24px;
+  text-align: center;
+  color: var(--ink-3);
+}
+.agent-empty-state h2 {
+  margin: 6px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.agent-empty-state p { margin: 0; font-size: 12px; }
+.agent-empty-mark {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 36px;
+  height: 36px;
+  padding: 9px 8px;
+  border: 0.5px solid var(--rule-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+}
+.agent-empty-mark span {
+  display: block;
+  height: 1px;
+  background: var(--ink-4);
+  opacity: 0.55;
+}
+.agent-empty-mark span:nth-child(2) { width: 75%; }
+.agent-empty-mark span:nth-child(3) { width: 55%; }
+.agent-empty-actions { display: flex; gap: 6px; margin-top: 8px; }
+.agent-empty-actions button {
+  height: 28px;
+  padding: 0 12px;
+  border: 0.5px solid var(--rule-strong);
+  border-radius: var(--r-1);
+  background: var(--bg-card);
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.agent-empty-actions button:hover { background: var(--bg-overlay); color: var(--ink); }
+.agent-empty-actions .agent-empty-primary {
+  border-color: var(--accent-text);
+  background: var(--rust-bg);
+  color: var(--accent-text);
+}
+
+.agtabs-confirm-inline {
+  margin: 2px 4px 6px;
+  border-left-width: 2px;
+}
+

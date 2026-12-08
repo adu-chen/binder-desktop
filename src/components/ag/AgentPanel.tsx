@@ -35,10 +35,16 @@ const NETWORK_ERROR_CODES = new Set([
   "AG_GATE_OFFLINE",
 ]);
 
-/** 三路门禁错误分流：认证失效 / 订阅额度拒绝 / 网络不可达。 */
-export function classifyAgentGateError(content: string): { kind: AgentGateKind; code: string } {
+/** 三路门禁错误分流：认证失效 / 订阅额度拒绝 / 网络不可达。
+ *  后端结构化 `reauthRequired` 优先级高于错误码映射，避免过期会话触发 `AG_GATE_DENIED` 时被误归入配额提示。 */
+export function classifyAgentGateError(
+  content: string,
+  reauthRequired = false,
+): { kind: AgentGateKind; code: string } {
   const code = /^\[([A-Z0-9_]+)\]/.exec(content.trim())?.[1] ?? "";
-  if (AUTH_ERROR_CODES.has(code) || /reauth_required/i.test(content)) return { kind: "auth", code };
+  if (reauthRequired || AUTH_ERROR_CODES.has(code) || /reauth_required/i.test(content)) {
+    return { kind: "auth", code };
+  }
   if (QUOTA_ERROR_CODES.has(code)) return { kind: "quota", code };
   if (NETWORK_ERROR_CODES.has(code)) return { kind: "network", code };
   return { kind: "other", code };
@@ -143,9 +149,11 @@ export function AgentPanel() {
     (state) => {
       const session = state.sessions.find((candidate) => candidate.id === state.activeSessionId);
       const message = [...(session?.messages ?? [])].reverse().find((m) => m.error);
-      return message ? { id: message.id, content: message.content } : null;
+      return message
+        ? { id: message.id, content: message.content, reauthRequired: message.reauthRequired === true }
+        : null;
     },
-    (a, b) => a?.id === b?.id,
+    (a, b) => a?.id === b?.id && a?.reauthRequired === b?.reauthRequired,
   );
   const [gateNotice, setGateNotice] = useState<{ kind: AgentGateKind; code: string } | null>(null);
 
@@ -154,7 +162,7 @@ export function AgentPanel() {
       setGateNotice(null);
       return;
     }
-    const { kind, code } = classifyAgentGateError(latestError.content);
+    const { kind, code } = classifyAgentGateError(latestError.content, latestError.reauthRequired);
     if (kind === "auth") {
       acctStore.markReauthRequired();
       // should_prompt_auth：本会话只主动提示一次，连续失败/断网不重复打扰。

@@ -1,0 +1,339 @@
+/* Binder UI · agent-diff.css
+ * Phase 1A 连续行段切片（源 styles.css L4143–L4478）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* 对话区滚动容器（消息 + diff 卡同滚，PI-FE-07） */
+.chatpanel-scroll { flex: 1; overflow: auto; display: flex; flex-direction: column; min-height: 0; }
+.chatpanel-scroll .msglist { flex: none; overflow: visible; }
+/* 消息列表内边距与纵向呼吸间距（补足 44px 底部留白，避免 .chat-jump-bottom 遮挡末条消息末行或页脚）。 */
+.msglist {
+  padding: var(--sp-3) var(--sp-3) 44px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  position: relative;
+}
+.chat-jump-bottom {
+  position: sticky;
+  bottom: 12px;
+  align-self: flex-end;
+  margin-right: 4px;
+  z-index: calc(var(--z-raised) + 5);
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 0.5px solid var(--rule-strong);
+  background: var(--bg-card);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  line-height: 1.4;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+.chat-jump-bottom:hover {
+  background: var(--bg-elevated);
+  color: var(--ink);
+}
+
+/* Diff 卡（DiffCard 8 状态，PI-FE-07） */
+.difflist { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-3) var(--sp-3); }
+.msglist > .difflist {
+  max-width: 92%;
+  padding: var(--sp-1) 0 var(--sp-2);
+}
+.diffcard {
+  display: grid;
+  grid-auto-rows: minmax(20px, auto);
+  row-gap: 4px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-1);
+  background: var(--bg-card);
+  padding: var(--sp-2) var(--sp-3);
+  font-size: 13px;
+}
+.diffcard-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 20px;
+}
+.diffcard-row-title { justify-content: space-between; gap: var(--sp-2); }
+.diffcard-title,
+.diffcard-location,
+.diffcard-line,
+.diffcard-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.diffcard-title { font-weight: 500; color: var(--ink-2); }
+.diffcard-badge {
+  flex-shrink: 0;
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.06em;
+  padding: 1px 5px; border-radius: var(--r-1); color: var(--ink-4); background: var(--bg-sunken);
+}
+.diffcard-row-location {
+  justify-content: space-between;
+  gap: var(--sp-2);
+  color: var(--ink-4);
+  font-size: 11px;
+}
+.diffcard-preview-toggle {
+  display: grid;
+  row-gap: 4px;
+  cursor: pointer;
+  border-radius: var(--r-1);
+}
+.diffcard-preview-toggle:hover {
+  background: var(--bg-overlay);
+}
+.diffcard-row-before,
+.diffcard-row-after,
+.diffcard-detail-line {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.diffcard-mark { font-weight: 700; text-align: center; color: var(--ink-5); }
+.diffcard-before { color: var(--rust-2); text-decoration: line-through; opacity: 0.82; }
+.diffcard-after { color: var(--forest-2); }
+.diffcard-locate { flex-shrink: 0; padding: 1px 6px; font-size: 11px; }
+.diffcard-row-actions { justify-content: space-between; gap: var(--sp-2); }
+.diffcard-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.diffcard-actions button { padding: var(--sp-1) var(--sp-3); font-size: 12px; }
+.diffcard-accept { border-color: var(--forest); color: var(--forest); }
+/* AG-DELETE-01：删除确认卡（红色高亮，HITL 强确认）。 */
+.diffcard-delete { border-color: var(--danger, #c0392b); }
+.diffcard-accept-delete { border-color: #c0392b; color: #c0392b; }
+.diffcard-status {
+  flex: 1 1 auto;
+  text-align: right;
+  font-size: 11px;
+  color: var(--ink-4);
+}
+.diffcard-status-ok { color: var(--forest); }
+.diffcard-status-warn { color: var(--gold); }
+.diffcard-status-err { color: var(--accent-text); }
+.diffcard-status-muted { color: var(--ink-4); }
+.diffcard-progress { flex: 0 0 42px; height: 3px; background: var(--gold-bg); border-radius: 2px; overflow: hidden; }
+.diffcard-progress span { display: block; height: 100%; width: 70%; background: var(--gold); animation: diff-fill 0.24s linear; }
+.diffcard-detail {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 4px;
+  margin-top: var(--sp-1);
+  padding-top: var(--sp-2);
+  border-top: 0.5px dashed var(--rule);
+}
+.diffcard-detail pre {
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+}
+@keyframes diff-fill { from { width: 0; } to { width: 70%; } }
+/* 8 状态边界色（互斥可辨，参考稿 §6.1） */
+.diffcard-pending { border-color: var(--accent-text); }
+.diffcard-pending .diffcard-badge { color: var(--accent-text); background: var(--rust-bg); }
+.diffcard-validating, .diffcard-applying { border-color: var(--gold); }
+.diffcard-validating .diffcard-badge, .diffcard-applying .diffcard-badge { color: var(--gold); background: var(--gold-bg); }
+.diffcard-accepted { border-color: var(--forest); }
+.diffcard-accepted .diffcard-badge { color: var(--forest); background: var(--forest-bg); }
+.diffcard-rejected { opacity: 0.5; }
+.diffcard-expired { border-style: dashed; border-color: var(--ink-5); }
+.diffcard-superseded {
+  border-style: dashed;
+  border-color: var(--rule-strong);
+  opacity: 0.78;
+}
+.diffcard-superseded .diffcard-badge {
+  color: var(--ink-3);
+  background: var(--bg-subtle, rgba(0, 0, 0, 0.05));
+}
+.diffcard-locate-pulse {
+  animation: diffcard-pulse-ring 1.2s ease-out;
+}
+@keyframes diffcard-pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(15, 71, 97, 0.35); }
+  50% { box-shadow: 0 0 0 4px rgba(15, 71, 97, 0.18); }
+  100% { box-shadow: 0 0 0 0 rgba(15, 71, 97, 0); }
+}
+.diffcard-ude-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 0;
+}
+.diffcard-ude-headline {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.diffcard-style-tag-more {
+  opacity: 0.75;
+}
+.diffcard-ude-ops {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 0.5px solid var(--rule);
+}
+.diffcard-ude-ops-head {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.diffcard-ude-op-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+.diffcard-ude-op-target {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-4);
+  flex-shrink: 0;
+}
+.diffcard-ude-op-more {
+  font-size: 11px;
+  color: var(--ink-4);
+}
+.diffcard-conflict { border-color: var(--gold); }
+.diffcard-conflict .diffcard-badge { color: var(--gold); background: var(--gold-bg); }
+.diffcard-error { border-color: var(--accent-text); }
+.diffcard-error .diffcard-badge { color: var(--accent-text); background: var(--rust-bg); }
+
+/* ⌘K InlineAssist 弹窗 / ⌘J Autocomplete 浮层（PI-FE-08，L4 浮层层级） */
+.assist-pop {
+  position: absolute;
+  box-sizing: border-box;
+  z-index: calc(var(--z-raised) + 10);
+  width: 360px;
+  max-width: calc(100% - 24px);
+  max-height: 320px;
+  overflow: hidden auto;
+  background: var(--bg-card);
+  border: 1px solid var(--rust);
+  border-radius: var(--r-2);
+  box-shadow: 0 4px 16px rgba(43, 48, 43, 0.12);
+  padding: var(--sp-2);
+  margin: 0;
+}
+.assist-pop-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.assist-pop-sel { font-family: var(--font-mono); font-size: 11px; color: var(--ink-4); }
+.assist-pop-input {
+  width: 100%; border: 0.5px solid var(--rule-strong); border-radius: var(--r-1);
+  padding: var(--sp-2); font-family: var(--font-sans); font-size: 13px; background: var(--bg-page); color: var(--ink);
+}
+.assist-pop-input:focus { outline: none; border-color: var(--accent-text); }
+.assist-pop-hint { font-size: 11px; color: var(--gold); margin-top: var(--sp-2); }
+.assist-pop-preview {
+  margin-top: var(--sp-2); padding: var(--sp-2); font-size: 13px; line-height: 1.5;
+  background: var(--bg-elevated); border: 0.5px solid var(--rule); border-radius: var(--r-1); color: var(--ink-2);
+  max-height: 150px;
+  overflow: auto;
+}
+.assist-pop-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-2); }
+.assist-pop-actions button { padding: var(--sp-1) var(--sp-3); font-size: 12px; border-color: var(--accent-text); color: var(--accent-text); }
+
+.assist-ac {
+  position: absolute;
+  box-sizing: border-box;
+  z-index: calc(var(--z-raised) + 10);
+  width: 420px;
+  max-width: calc(100% - 24px);
+  max-height: 220px;
+  overflow: auto;
+  background: var(--bg-card);
+  border: 0.5px solid var(--rule-strong);
+  border-radius: var(--r-2);
+  box-shadow: 0 4px 16px rgba(43, 48, 43, 0.10);
+  padding: var(--sp-1);
+  margin: 0;
+  opacity: 0.97;
+}
+.assist-ac-head { display: block; padding: var(--sp-1) var(--sp-2); }
+.assist-ac-item {
+  display: flex; align-items: center; gap: var(--sp-2); width: 100%; text-align: left;
+  background: transparent; border: none; border-radius: var(--r-1); padding: var(--sp-1) var(--sp-2);
+  font-size: 13px; color: var(--ink-3); cursor: pointer;
+}
+.assist-ac-item:hover { background: var(--bg-overlay); color: var(--ink); }
+.assist-ac-empty { color: var(--ink-5); cursor: default; }
+.assist-ac-empty:hover { background: transparent; color: var(--ink-5); }
+.assist-ac-num { font-family: var(--font-mono); font-size: 9px; color: var(--ink-5); min-width: 12px; }
+.assist-ac-text { overflow-wrap: anywhere; line-height: 1.45; }
+
+/* GreenReview 装饰层（2 态，只覆盖未裁决卡；叠加在正文，X-FORBID-005，PI-FE-07） */
+.green-review { border-radius: 2px; transition: background 0.2s, box-shadow 0.2s; }
+.green-review-pending { box-shadow: inset 2px 0 0 var(--forest); background: var(--forest-bg); }
+.green-review-applying { box-shadow: inset 2px 0 0 var(--gold); background: var(--gold-bg); }
+.cm-green-review-line { box-shadow: inset 2px 0 0 var(--forest); background: var(--forest-bg); }
+.green-review-preview {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 8px;
+  padding: 5px 8px 5px 10px;
+  border-left: 2px solid var(--rust);
+  background: color-mix(in srgb, var(--bg-card) 78%, var(--rust-bg));
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  user-select: text;
+}
+.green-review-preview-applying {
+  border-left-color: var(--gold);
+  background: color-mix(in srgb, var(--bg-card) 78%, var(--gold-bg));
+}
+.green-review-preview-line {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+}
+.green-review-preview-mark { font-weight: 700; text-align: center; }
+.green-review-preview-before .green-review-preview-mark { color: var(--accent-text); }
+.green-review-preview-after .green-review-preview-mark { color: var(--forest); }
+.green-review-preview-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* 批量裁决条（PI-AG-UI-01：呈现于代理编辑面板输入框上方，组件内自隐藏） */
+.diffbar {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-4);
+}
+.diffbar-idle { background: var(--rust-bg); border-top: 2px solid var(--rust); }
+.diffbar-applying { background: var(--gold-bg); border-top: 2px solid var(--gold); }
+
+.diffbar-count { font-family: var(--font-mono); font-size: 12px; color: var(--accent-text); font-weight: 600; }
+.diffbar-actions { display: flex; gap: var(--sp-2); }
+
+

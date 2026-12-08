@@ -1,0 +1,224 @@
+/* Binder UI · chart-modal.css
+ * Phase 1A 连续行段切片（源 styles.css L10843–L11063）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* Excel-like Multi-Series Chart Data Editor Modal */
+.ed-chart-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-drawer) + 20);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--rule-strong);
+  backdrop-filter: blur(4px);
+}
+.ed-chart-modal {
+  width: min(720px, calc(100vw - 36px));
+  max-height: calc(100vh - 44px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  box-shadow: 0 20px 52px var(--rule-strong);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--ink);
+  overflow: hidden;
+}
+.ed-chart-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ed-chart-modal-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ed-chart-modal-title-row strong { font-size: 14.5px; font-weight: 600; }
+.ed-chart-modal-badge {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--gold-bg);
+  color: var(--accent-text, var(--accent, #C24A2A));
+  border: 1px solid var(--gold);
+}
+.ed-chart-modal-close {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 19px;
+  line-height: 1;
+  color: var(--ink-4);
+  cursor: pointer;
+}
+.ed-chart-modal-close:hover { background: var(--rule); color: var(--ink); }
+.ed-chart-modal-meta {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 10px;
+}
+.ed-chart-modal-meta label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--ink-4);
+}
+.ed-chart-modal-meta input {
+  padding: 5px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--ink);
+  background: var(--bg-elevated);
+}
+.ed-chart-modal-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ed-chart-modal-bar button {
+  padding: 4px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--bg-card);
+  color: var(--ink);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.ed-chart-modal-bar button:hover {
+  background: var(--bg-elevated);
+  border-color: var(--accent-text, var(--accent, #C24A2A));
+  color: var(--accent-text, var(--accent, #C24A2A));
+}
+.ed-chart-modal-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ink-4);
+}
+.ed-chart-grid-wrap {
+  max-height: 210px;
+  overflow: auto;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--bg-card);
+}
+.ed-chart-grid {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.ed-chart-grid th,
+.ed-chart-grid td {
+  border: 1px solid var(--rule);
+  padding: 3px 5px;
+}
+.ed-chart-grid thead th {
+  background: var(--bg-sunken);
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--ink-2);
+  position: sticky;
+  top: 0;
+  z-index: calc(var(--z-raised) + 1);
+}
+.ed-chart-grid-corner { width: 120px; text-align: left; }
+.ed-chart-grid-act { width: 30px; text-align: center; }
+.ed-chart-series-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ed-chart-series-color {
+  width: 18px !important;
+  height: 18px !important;
+  padding: 0 !important;
+  border: 1px solid var(--rule-strong) !important;
+  border-radius: 4px;
+  cursor: pointer;
+  flex: none;
+}
+.ed-chart-grid input[type="text"],
+.ed-chart-grid input[type="number"] {
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 3px 5px;
+  font-size: 12px;
+  background: transparent;
+  color: var(--ink);
+  box-sizing: border-box;
+}
+.ed-chart-grid input[type="text"]:focus,
+.ed-chart-grid input[type="number"]:focus {
+  outline: none;
+  border-color: var(--accent-text, var(--accent, #C24A2A));
+  background: var(--bg-elevated);
+}
+.ed-chart-grid-del {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-4);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+.ed-chart-grid-del:hover { background: var(--danger-bg); color: var(--danger); }
+.ed-chart-modal-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ed-chart-modal-preview-label {
+  font-size: 11px;
+  color: var(--ink-4);
+}
+.ed-chart-modal-preview-box {
+  height: 175px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  overflow: hidden;
+}
+.ed-chart-modal-preview-box > svg {
+  max-width: 100%;
+  max-height: 100%;
+}
+.ed-chart-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+.ed-chart-modal-foot button {
+  padding: 6px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--bg-card);
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ed-chart-modal-foot button.is-primary {
+  background: var(--accent, #C24A2A);
+  border-color: var(--accent-text, var(--accent, #C24A2A));
+  color: var(--on-accent);
+  font-weight: 500;
+}
+

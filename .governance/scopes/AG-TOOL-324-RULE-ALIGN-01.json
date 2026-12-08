@@ -1,0 +1,25 @@
+{
+  "id": "AG-TOOL-324-RULE-ALIGN-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "IN_PROGRESS",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类派单「单 1｜AG 组 — EFFECT-AG-AG-TOOL-324」：撞号按建议 A 处置（删除私有块 :947），并要求确认 xlsx_edit 实际受哪条规则约束后按真实归属重挂，不得为过 audit 继续挂 BR-AG-DATA-017。",
+  "issue_trace": null,
+  "scope_reason": "xlsx_edit_tools.rs 两个 @GOV 块共用 EFFECT-AG-AG-TOOL-324（:947 私有 compile_structural_operations、:1411 公开入口 exec_xlsx_edit_with_trace），触发 CODE_BLOCK_ID_DUPLICATE。按 ADU §4.3，私有非导出块不属强制/应当标注层，删除 :947 由入口块覆盖；入口块原挂 BR-AG-DATA-017（§12 仅覆盖 ui_* 五工具、主链路 AG-VISUAL-WORKBENCH）属事实失真，改挂同文件既用、且 REQ-AG-018 已映射的 BR-AG-DATA-014（原文覆盖「按基线版本提出类型化批次／失败批次无可见副作用」，主链路 AG-TOOL）。同步把 7 处 covers 从 017 归位到 014，并重新生成 ADUS。本单只改标注与索引，不改任何运行期逻辑。",
+  "allowed_files": [
+    ".governance/scopes/AG-TOOL-324-RULE-ALIGN-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "收尾：提交后把本 Scope 移入 .governance/scopes/archive/ 并从 active_scope.json 的 parallel_scope_ids 移除（提交前移除会使 audit 对未提交改动报 WORKTREE_CHANGE_UNOWNED）。",
+    "ADUS 是按当前工作树重新生成的，包含 DOC-PPTX / ED-PPTX 两组在飞未提交块的索引；它们提交或再改动后可能需再生成一次。",
+    "规则文本层缺口未处理：BR-AG-DATA-017 只覆盖 ui_* 五工具，而 AG-TOOL 链下 xlsx_edit 的提案/草稿事务此前无专属规则，本单按 REQ-AG-018 既有映射归位到 BR-AG-DATA-014；若认为 014 原文不足以覆盖结构类算子（merge/layout/chart/CF/validation），应另开单补 RULE 并走 REQ_MAP 接线，不在本单扩范围。",
+    "引擎缺口（审计未拦）：`@GOV rule-code closure` 只校验 codes 与 rules 相互闭合，不校验 block 的 chain 是否等于规则声明的主链路；因此 `chain: AG-TOOL` + `rules: BR-AG-DATA-017`（主链路 AG-VISUAL-WORKBENCH）这类错挂能长期存活。建议下一轮治理脚本改造时补该一致性检查（DEBT 登记）。",
+    "boundary 精度遗留：`exec_xlsx_edit_with_trace` 实际返回 `(String, XlsxProposal, XlsxProposalReceipt, Vec<XlsxAffectedCell>)` 四元组，入口块 boundary 仍抽象写为 `out=XlsxEditProposalReceiptWithDraftTransaction`，本单未改写（避免与既有抽象口径冲突）。"
+  ]
+}

@@ -1,0 +1,406 @@
+/* Binder UI · editor-styles.css
+ * Phase 1A 连续行段切片（源 styles.css L12313–L12715）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* 开始选项卡：紧凑样式画廊 + 样式库下拉 + 修改样式 + 主题色板 */
+.ed-styles-dock {
+  gap: 6px;
+}
+.ed-styles-quick-strip {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 4px;
+}
+.ed-style-card-compact {
+  min-width: 58px;
+  padding: 4px 7px;
+}
+.ed-styles-gallery-pop {
+  width: 312px;
+}
+.ed-styles-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.ed-styles-gallery-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 7px 6px;
+  border: 1px solid var(--rule, #e2e8f0);
+  border-radius: 6px;
+  background: var(--bg-surface, #ffffff);
+  cursor: pointer;
+  min-height: 52px;
+}
+.ed-styles-gallery-item:hover {
+  border-color: var(--accent-text, var(--accent, #C24A2A));
+  background: color-mix(in srgb, var(--accent, #C24A2A) 4%, #ffffff);
+}
+.ed-styles-gallery-item.is-active {
+  border-color: var(--accent-text, var(--accent, #C24A2A));
+  background: color-mix(in srgb, var(--accent, #C24A2A) 8%, #ffffff);
+}
+.ed-styles-gallery-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ed-style-mini-toggle {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--rule, #cbd5e1);
+  border-radius: 4px;
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-2, #334155);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ed-style-mini-toggle.is-active {
+  border-color: var(--accent-text, var(--accent, #C24A2A));
+  color: var(--accent-text, var(--accent, #C24A2A));
+  background: color-mix(in srgb, var(--accent, #C24A2A) 10%, #ffffff);
+}
+.ed-styles-edit-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 4px;
+}
+.ed-styles-edit-btn {
+  padding: 4px 10px;
+  font-size: 11.5px;
+  border: 1px solid var(--rule, #cbd5e1);
+  border-radius: 4px;
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-2, #334155);
+  cursor: pointer;
+}
+.ed-styles-edit-btn.is-primary {
+  border-color: var(--accent-text, var(--accent, #C24A2A));
+  background: var(--accent, #C24A2A);
+  color: #ffffff;
+}
+.ed-theme-item-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.ed-theme-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.ed-theme-swatches i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+/* 页面文字方向（竖排实测宽 + 精准列摆位，完整保留每页分页、页眉页脚与页面边框，杜绝列表/引用/表格重叠） */
+.ProseMirror.rm-measuring-vertical > :not(.rm-page-gap):not(.rm-page-backdrop):not(.rm-last-footer-anchor) {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  box-sizing: border-box !important;
+  height: var(--rm-vert-measure-h, 931px) !important;
+  width: fit-content !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  margin: 0 !important;
+  transform: none !important;
+}
+.ProseMirror.rm-measuring-vertical[data-rm-vert-mode="tbRlV"] > :not(.rm-page-gap):not(.rm-page-backdrop):not(.rm-last-footer-anchor) {
+  writing-mode: vertical-rl;
+  text-orientation: sideways;
+}
+.ProseMirror.rm-measuring-vertical[data-rm-vert-mode="btLr"] > :not(.rm-page-gap):not(.rm-page-backdrop):not(.rm-last-footer-anchor) {
+  writing-mode: vertical-lr;
+  writing-mode: sideways-lr;
+}
+.ProseMirror.rm-paginated:not(.rm-measuring-vertical) .rm-vert-block {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  box-sizing: border-box !important;
+  height: var(--rm-vert-h, 931px) !important;
+  width: fit-content !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  margin-top: 0 !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  margin-bottom: var(--rm-vert-mb, 0px) !important;
+  transform: translate(var(--rm-vert-dx, 0px), var(--rm-vert-dy, 0px));
+}
+.ProseMirror.rm-paginated:not(.rm-measuring-vertical) .rm-vert-tbRlV {
+  writing-mode: vertical-rl;
+  text-orientation: sideways;
+}
+.ProseMirror.rm-paginated:not(.rm-measuring-vertical) .rm-vert-btLr {
+  writing-mode: vertical-lr;
+  writing-mode: sideways-lr;
+}
+/* 竖排模式下列表缩进改为逻辑行首（顶端），表格按内容自适应列宽，防止与相邻列重叠 */
+.ProseMirror.rm-measuring-vertical > :is(ul, ol),
+.ProseMirror.rm-paginated:not(.rm-measuring-vertical) :is(ul, ol).rm-vert-block {
+  padding-left: 0 !important;
+  padding-inline-start: var(--rm-list-indent, 1.6em) !important;
+}
+.ProseMirror.rm-measuring-vertical .tableWrapper table,
+.ProseMirror.rm-paginated:not(.rm-measuring-vertical) .rm-vert-block.tableWrapper table {
+  width: auto !important;
+}
+
+/* 页面边框（挂载到每页真实纸张 .rm-page-backdrop::after，支持任意四边独立组合与阴影） */
+.ed-border-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.editor-paper.ed-page-border-on .rm-page-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 18px;
+  pointer-events: none;
+  border-top: var(--ed-pb-top, none);
+  border-bottom: var(--ed-pb-bottom, none);
+  border-left: var(--ed-pb-left, none);
+  border-right: var(--ed-pb-right, none);
+}
+.editor-paper.ed-page-border-shadow .rm-page-backdrop::after {
+  box-shadow: 4px 5px 0 rgba(15, 23, 42, 0.2);
+}
+
+/* 页面左侧行号（连续 / 每页重编，纯 CSS counter 不污染正文与剪贴板） */
+.editor-paper.ed-line-numbers-continuous .ProseMirror,
+.editor-paper.ed-line-numbers-perpage .ProseMirror {
+  counter-reset: ed-line-no;
+}
+.editor-paper.ed-line-numbers-perpage .rm-page-gap-block + :is(p, h1, h2, h3, h4, blockquote),
+.editor-paper.ed-line-numbers-perpage .ProseMirror > :has(.rm-page-gap-inline) + :is(p, h1, h2, h3, h4, blockquote) {
+  counter-set: ed-line-no 1;
+}
+.editor-paper.ed-line-numbers-continuous .ProseMirror > .rm-vert-block::before,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > .rm-vert-block::before {
+  display: none;
+}
+.editor-paper.ed-line-numbers-continuous .ProseMirror > p,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h1,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h2,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h3,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h4,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > blockquote,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > p,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h1,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h2,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h3,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h4,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > blockquote {
+  position: relative;
+  counter-increment: ed-line-no;
+}
+.editor-paper.ed-line-numbers-continuous .ProseMirror > p::before,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h1::before,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h2::before,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h3::before,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h4::before,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > blockquote::before,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > p::before,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h1::before,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h2::before,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h3::before,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h4::before,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > blockquote::before {
+  content: counter(ed-line-no);
+  position: absolute;
+  left: -34px;
+  top: 2px;
+  width: 24px;
+  text-align: right;
+  font-size: 9.5px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  color: var(--ink-4);
+  user-select: none;
+  pointer-events: none;
+}
+
+/* 多页并排视图（真实双页网格 + 比例自适应） */
+.ed-docx-scaled-host.is-hidden-by-multi {
+  position: absolute !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  height: 0 !important;
+  overflow: hidden !important;
+}
+.editor-paper > .ed-multi-page-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 24px 36px;
+  box-sizing: border-box;
+}
+.ed-multi-page-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--rule, #e2e8f0);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  font-size: 12px;
+  color: var(--ink-3, #64748b);
+}
+.ed-multi-page-grid {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 24px 28px;
+  justify-content: center;
+  align-items: start;
+  margin-inline: auto;
+}
+.ed-multi-page-grid.is-single-card {
+  grid-template-columns: max-content;
+}
+.ed-multi-page-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.ed-multi-page-viewport {
+  position: relative;
+  overflow: hidden;
+  background: var(--ed-page-bg, var(--page-paper, #ffffff));
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.14);
+  border-radius: 2px;
+  transition: box-shadow 140ms ease, transform 140ms ease;
+}
+.ed-multi-page-card:hover .ed-multi-page-viewport {
+  box-shadow: 0 0 0 2px var(--accent, #C24A2A), 0 6px 20px rgba(15, 23, 42, 0.18);
+}
+.ed-multi-page-clone {
+  position: relative;
+  pointer-events: none;
+  user-select: none;
+}
+/* 防止 .editor-paper .ProseMirror 的 zoom: var(--ed-zoom) 与外层 transform: scale(zoom) 双重缩放导致页面缩成 30% 且第 2 页偏移空白 */
+.editor-paper .ed-multi-page-clone .ProseMirror {
+  zoom: 1 !important;
+}
+.ed-multi-page-num {
+  font-size: 11px;
+  color: var(--ink-3, #64748b);
+}
+
+/* 文档加密锁屏遮罩 */
+.ed-doc-lock-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--z-raised) + 59);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(6px);
+}
+.ed-doc-lock-card {
+  width: 320px;
+  max-width: calc(100% - 32px);
+  padding: 20px 22px;
+  border-radius: 10px;
+  background: var(--bg-surface, #ffffff);
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ed-doc-lock-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink, #0f172a);
+}
+.ed-doc-lock-sub {
+  font-size: 12px;
+  color: var(--ink-3, #64748b);
+}
+.ed-doc-lock-err {
+  font-size: 11.5px;
+  color: #dc2626;
+}
+.ed-live-note-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  border: 1px dashed var(--accent, #C24A2A);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent, #C24A2A) 4%, #ffffff);
+}
+.ed-live-note-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  color: var(--ink, #0f172a);
+}
+.ed-live-note-del {
+  border: none;
+  background: transparent;
+  color: var(--ink-4, #94a3b8);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0 3px;
+}
+.ed-live-note-del:hover {
+  color: #dc2626;
+}
+.ed-live-note-title {
+  font-size: 8pt;
+  font-weight: 600;
+  color: var(--ink-4);
+  margin-bottom: 2px;
+}
+.ed-live-note-item {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.ed-live-note-item:hover {
+  background: rgba(29, 78, 216, 0.06);
+}
+.ed-live-note-num {
+  font-size: 7.5pt;
+  font-weight: 700;
+  vertical-align: super;
+  flex-shrink: 0;
+}
+.ed-live-note-num.is-footnote {
+  color: #1d4ed8;
+}
+.ed-live-note-num.is-endnote {
+  color: #7c3aed;
+  font-style: italic;
+}
+.ed-live-note-text {
+  word-break: break-word;
+}
+

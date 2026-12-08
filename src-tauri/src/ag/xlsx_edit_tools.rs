@@ -1,6 +1,6 @@
-//! W5 · 标准 XLSX 可编辑工作簿代理会话读与提案工具（AG-TOOL / BR-AG-DATA-017）
+//! W5 · 标准 XLSX 可编辑工作簿代理会话读与提案工具（AG-TOOL / BR-AG-DATA-014）
 //!
-//! 承接 `REQ-AG-018` / `BR-AG-DATA-017` 与 `SYS-I-P-05`：
+//! 承接 `REQ-AG-018` / `BR-AG-DATA-014` 与 `SYS-I-P-05`：
 //! - 与既有只读工具 `spreadsheet_tools.rs`（`BR-AG-DATA-014`）职责分离：
 //!   本模块面向**已授权的可编辑标准 XLSX 工作簿会话**，读取包含未保存手工编辑的实时状态，
 //!   并通过 `de::xlsx_diff::stage_agent_proposal_tx` 落入 `ed::xlsx_session` 真 `logical_state_preview` 草稿层，
@@ -249,7 +249,7 @@ pub fn exec_read_workbook_session_range(
  * rules:    BR-AG-DATA-014
  * boundary: in=AgentReadContextAuthorizedTargetsAndWorkbookOpsBatch | out=PendingXlsxProposalReceiptWithVerifiedSamples | effect=memory | does_not=writeDiskOrBypassAuthorizationOrMutateOriginal
  */
-/// 提交工作簿类型化编辑提案（`propose_workbook_ops`，BR-AG-DATA-017）：
+/// 提交工作簿类型化编辑提案（`propose_workbook_ops`，BR-AG-DATA-014）：
 /// - 校验显式授权目标集（`authorized_targets`）；
 /// - 校验预算上限（`<= 500` 逻辑操作 / `<= 10,000` 展开格）与操作合法性；
 /// - 经 `de::xlsx_diff::stage_agent_proposal_tx` 原子落入真 `logical_state_preview` 草稿层，
@@ -1401,10 +1401,10 @@ fn compile_structural_operations(
 
 /**
  * @GOV
- * codes:    BR-AG-DATA-017-EFFECT-AG-AG-TOOL-324
+ * codes:    BR-AG-DATA-014-EFFECT-AG-AG-TOOL-324
  * type:     EFFECT
  * chain:    AG-TOOL
- * rules:    BR-AG-DATA-017
+ * rules:    BR-AG-DATA-014
  * boundary: in=AgentReadContextAuthorizedTargetsAndXlsxEditOps | out=XlsxEditProposalReceiptWithDraftTransaction | effect=memory | does_not=writeDiskBeforeExplicitSaveOrBypassAuthorityCheck
  */
 /// 带会话/回合归属的 `xlsx_edit` 入口：拆分单元格/结构算子 → 单元格补丁 + MergeDelta/LayoutDelta
@@ -1961,7 +1961,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    // covers: BR-AG-DATA-017
+    // covers: BR-AG-DATA-014
     #[test]
     fn xlsx_edit_schema_declares_all_ready_ops_and_sheet_routing() {
         let def = xlsx_edit_definition_json();
@@ -1984,7 +1984,7 @@ mod tests {
         assert!(!description.contains("sheet.* 由后续批次接入"));
     }
 
-    // covers: BR-AG-DATA-017
+    // covers: BR-AG-DATA-014
     #[test]
     fn translate_xlsx_edit_ops_maps_cell_and_style_vocabulary() {
         let translated = translate_xlsx_edit_operations(&[
@@ -2021,7 +2021,7 @@ mod tests {
         assert_eq!(translated[8]["row"], 9);
     }
 
-    // covers: BR-AG-DATA-017
+    // covers: BR-AG-DATA-014
     #[test]
     fn translate_xlsx_edit_ops_rejects_unknown_missing_sheet_and_over_budget() {
         let unknown = translate_xlsx_edit_operations(&[serde_json::json!({
@@ -2059,7 +2059,7 @@ mod tests {
         assert_eq!(empty.code, "AG_TOOL_ARG");
     }
 
-    // covers: BR-AG-DATA-017
+    // covers: BR-AG-DATA-014
     #[test]
     fn xlsx_edit_applies_merge_layout_filter_chart_cf_and_validation_in_one_draft_transaction() {
         let dir = std::env::temp_dir().join(format!("binder_xlsx_w5b_{}", uuid::Uuid::new_v4()));
@@ -2139,7 +2139,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    // covers: BR-AG-DATA-017
+    // covers: BR-AG-DATA-014
     #[test]
     fn xlsx_edit_page_setup_flows_through_draft_accept_and_save_to_ooxml() {
         let dir = std::env::temp_dir().join(format!("binder_xlsx_page_{}", uuid::Uuid::new_v4()));
@@ -2198,7 +2198,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    // covers: BR-AG-DATA-017
+    // covers: BR-AG-DATA-014
     #[test]
     fn xlsx_edit_data_replace_joins_cell_batch_in_one_draft_transaction() {
         let dir = std::env::temp_dir().join(format!("binder_xlsx_repl_{}", uuid::Uuid::new_v4()));
@@ -2329,7 +2329,7 @@ mod tests {
         grid
     }
 
-    // covers: BR-AG-DATA-017
+    // covers: BR-AG-DATA-014
     #[test]
     fn xlsx_edit_data_sort_orders_rows_in_draft_and_reject_restores() {
         let dir = std::env::temp_dir().join(format!("binder_xlsx_sort_{}", uuid::Uuid::new_v4()));
@@ -2400,7 +2400,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    // covers: BR-AG-DATA-017
+    // covers: BR-AG-DATA-014
     #[test]
     fn xlsx_edit_data_dedupe_removes_duplicate_rows_and_reject_restores() {
         let dir = std::env::temp_dir().join(format!("binder_xlsx_dedupe_{}", uuid::Uuid::new_v4()));

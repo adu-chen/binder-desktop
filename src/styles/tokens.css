@@ -1,0 +1,184 @@
+/* Binder UI · tokens.css
+ * Phase 1A 连续行段切片（源 styles.css L1–L181）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/*
+ * PI-FE-01 · DesignToken 体系与 Workbench 布局骨架
+ * 承接 A-SYS-C-T-02 §3 界面骨架 / TERM-SYS-001（DesignToken）。
+ * Token 精确值来源：docs/binder_ui/app-styles.css §8 Design Tokens（L4 参考稿，照搬不重设计）。
+ * 此文件是前端唯一颜色/尺寸来源——组件内不得硬编码原始色值与像素（DesignToken 约束）。
+ */
+
+/* 本地打包 IBM Plex（SIL OFL 1.1，见 public/fonts/LICENSE-IBM-Plex.txt）：
+ * 不依赖系统安装或外部 CDN，保证 VI 字体身份在离线/Tauri 环境一致。
+ * Sans 为可变字重 400–700；Mono 为 400/500 静态字重。 */
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-sans-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-mono-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-mono-500.woff2") format("woff2");
+}
+
+:root {
+  /* —— 纸面 / 表面（Binder Core VI · 冷亮灰中性底；品牌强调仍为 D-CLAY 锈红） —— */
+  --bg-page:     #F7F5EF;
+  --bg-elevated: #FBFAF5;
+  --bg-sunken:   #ECEDE6;
+  --canvas-bg:   #EDEEE7;
+  --bg-card:     #FFFDF8;
+  --bg-overlay:  rgba(43, 48, 43, 0.05);
+
+  /* —— 墨色阶（T-INK 冷中性阶；透明度按新底色重配平，保持原层级可读性） —— */
+  --ink:   #2B302B;
+  --ink-2: #41473F;
+  --ink-3: rgba(43, 48, 43, 0.76);
+  --ink-4: rgba(43, 48, 43, 0.55);
+  --ink-5: rgba(43, 48, 43, 0.34);
+  --ink-6: rgba(43, 48, 43, 0.17);
+
+  /* —— 分割线 —— */
+  --rule:        rgba(43, 48, 43, 0.10);
+  --rule-strong: rgba(43, 48, 43, 0.20);
+  --rule-faint:  rgba(43, 48, 43, 0.06);
+
+  /* —— 强调 · D-CLAY 锈红（VI 要求极克制使用） —— */
+  --rust:      #C24A2A;
+  --rust-2:    #A33C20;
+  --rust-bg:   rgba(194, 74, 42, 0.10);
+  --rust-tint: rgba(194, 74, 42, 0.32);
+
+  /* —— 语义色（仅状态语义，不作品牌色） —— */
+  --forest:    #2E6F4A;
+  --forest-2:  #1F5235;
+  --forest-bg: rgba(46, 111, 74, 0.10);
+  --gold:      #B58A2E;
+  --gold-bg:   rgba(181, 138, 46, 0.14);
+
+  /* —— 纸张（文档页）：深色跟随下默认柔化；显式页面颜色仍走既有 --ed-page-bg 渠道 —— */
+  --page-paper:   #FFFDF8;
+  --on-accent:    #FFFDF8;
+
+  /* —— 兼容别名：历史组件引用的未声明 token 收敛到当前语义层（浅/深共用） —— */
+  --accent:         var(--rust);
+  --bg-surface:     var(--bg-card);
+  --surface:        var(--bg-card);
+  --bg-panel:       var(--bg-elevated);
+  --bg-subtle:      var(--bg-sunken);
+  --bg-hover:       var(--bg-overlay);
+  --hover:          var(--bg-overlay);
+  --border:         var(--rule);
+  --border-subtle:  var(--rule-faint);
+  --muted:          var(--ink-4);
+  --text-primary:   var(--ink);
+  --text-secondary: var(--ink-3);
+  --text-muted:     var(--ink-4);
+  --green:          var(--forest);
+  --sage:           var(--forest);
+  --danger:         #A33C20;
+  --danger-bg:      rgba(163, 60, 32, 0.10);
+  --accent-text:    var(--rust);
+
+  /* —— 字体（IBM Plex 家族 + Noto SC） —— */
+  --font-sans:  "IBM Plex Sans", "Inter", ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-mono:  "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --font-serif: "Instrument Serif", "Source Serif 4", Georgia, serif;
+
+  /* —— 间距阶 —— */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-12: 48px;
+
+  /* —— 圆角（主结构硬朗，多为 0） —— */
+  --r-0: 0;
+  --r-1: 2px;
+  --r-2: 4px;
+  --r-3: 8px;
+
+  /* —— 几何（布局栅格尺寸，A-SYS-C-T-02 §4） —— */
+  --rail-w:      44px;
+  --side-w:      272px;
+  --chat-w:      372px;
+  --titlebar-h:  32px;
+  --topbar-h:    34px;
+  --statusbar-h: 24px;
+  --gutter-w:    6px;
+  --traffic-light-safe-w: 86px;
+
+  /* —— Ribbon 窄方案几何（A-SYS-C-T-02 §3.1，全宿主唯一尺寸源） —— */
+  --rb-top-h:       32px;
+  --rb-tray-h:      64px;
+  --rb-tray-pad-y:  4px;
+  --rb-tray-pad-x:  10px;
+  --rb-card-gap:    6px;
+  --rb-card-pad-y:  4px;
+  --rb-card-pad-x:  8px;
+  --rb-card-r:      6px;
+  --rb-row-h:       22px;
+  --rb-row-gap:     2px;
+  --rb-big-h:       46px;
+
+  /* —— 全局层叠阶梯（12 级；Phase 1A 统一收口，禁止再散写魔数） —— */
+  --z-base:          0;
+  --z-raised:        1;
+  --z-sticky:        10;
+  --z-chrome:        80;
+  --z-chrome-raised: 90;
+  --z-dropdown:      120;
+  --z-modal:         140;
+  --z-drawer:        160;
+  --z-popover:       220;
+  --z-spotlight:     900;
+  --z-toast:         950;
+  --z-debug:         9999;
+  /* 兼容别名（保留旧语义与精确值；Phase 2 再删除） */
+  --z-titlebar:      calc(var(--z-raised) + 5);      /* 6 */
+  --z-toolbar:       var(--z-chrome);               /* 80 */
+  --z-ribbon:        calc(var(--z-chrome) + 1);     /* 81 */
+  --z-menu-backdrop: calc(var(--z-dropdown) - 1);   /* 119 */
+  --z-menu:          var(--z-dropdown);             /* 120 */
+  --z-modal-top:     calc(var(--z-drawer) + 20);    /* 180 */
+  --z-anchored-pop:  var(--z-popover);              /* 220 */
+
+  /* —— Phase 1A 缺失语义 token（U2 止血：组件只消费，不抢改组件） —— */
+  --bg:               var(--bg-page);
+  --font-ui:          var(--font-sans);
+  --surface-elevated: var(--bg-card);
+  --border-default:   var(--rule);
+  --fg-primary:       var(--ink);
+  --fg-muted:         #6B7280; /* 旧 PlainText/EPUB 的兼容别名；Phase 2 迁移到 --ink-4 */
+  --warning:          #B45309; /* 作为警示背景时保证白字可读 */
+  --status-ok:        #1F6B42;
+  --status-warn:      #8A5A00;
+  --status-error:     #A33C20;
+  --shadow-2:         0 8px 24px rgba(43, 48, 43, 0.16);
+  --shadow-3:         0 12px 40px rgba(43, 48, 43, 0.20);
+  /* 克制的语义蓝：与朱砂同属低饱和，不抢品牌强调；浅色 5.22:1 (on --bg-page) */
+  --blue:             #3F6B8C;
+
+  font-family: var(--font-sans);
+  color: var(--ink);
+  background: var(--bg-page);
+  font-size: 14px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+
+

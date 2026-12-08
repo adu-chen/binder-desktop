@@ -93,6 +93,12 @@ export interface DiffHostAdapter {
 
   /** 可选：原地草稿宿主提供受控整文档回滚入口（如 HtmlCanvasEditor 的 commitSource）。 */
   rollbackDocumentDraft?(relPath: string, baseContent: string): HostRollbackResult;
+
+  /**
+   * 可选：块级/行级局部回滚（ED-TXT-2）。宿主按锚点只把目标区间恢复为 baseContent 对应区间，
+   * 保留目标区间之外的用户后置编辑；不支持该锚点时返回 ok:false，由调用方回退整文档。
+   */
+  rollbackBlockDraft?(relPath: string, baseContent: string, anchor: DiffAnchor): HostRollbackResult;
 }
 
 function pushUnique(target: string[], value: string | null | undefined): void {

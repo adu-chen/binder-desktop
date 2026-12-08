@@ -6,17 +6,18 @@
  *   node scripts/clean_artifacts.mjs [选项]
  *
  * 选项:
- *   --prune            智能瘦身（默认）：清理 dist、日志、.DS_Store，并清理超过 N 天的 Rust 增量/依赖缓存
- *   --all              彻底清理：删除整个 src-tauri/target、dist、日志和 .DS_Store
- *   --days=<N>         --prune 模式下保留最近 N 天内的 Rust 编译缓存（默认: 7）
+ *   --prune             智能瘦身（默认）：清理 dist、日志、.DS_Store，并清理超过 N 天的 Rust 增量/依赖缓存
+ *   --all               彻底清理：删除整个 src-tauri/target、dist、日志和 .DS_Store
+ *   --days=<N>          --prune 模式下保留最近 N 天内的 Rust 编译缓存（默认: 7）
  *   --max-target-gb=<N> --prune 模式下若 target 仍超过 N GB 则自动彻底清理（默认: 15）
- *   --dry-run          仅预览将要清理的内容，不实际删除
+ *   --dry-run           仅预览将要清理的内容，不实际删除
  *
  * 注意：不会触碰 deepseek-harness/、genoffice/、node_modules/、.git/、gw.db* 与 gw.master.key。
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -59,13 +60,19 @@ function getPathSize(targetPath) {
   try {
     const stat = fs.lstatSync(targetPath);
     if (!stat.isDirectory()) return stat.size;
-    let total = 0;
-    for (const entry of fs.readdirSync(targetPath)) {
-      total += getPathSize(path.join(targetPath, entry));
-    }
-    return total;
+    const out = execFileSync('du', ['-sk', targetPath], { encoding: 'utf8' });
+    const kb = Number.parseInt(out.trim().split(/\s+/)[0], 10);
+    return Number.isFinite(kb) ? kb * 1024 : 0;
   } catch {
     return 0;
+  }
+}
+
+function forceDelete(targetPath) {
+  try {
+    execFileSync('rm', ['-rf', targetPath]);
+  } catch {
+    fs.rmSync(targetPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 
@@ -75,7 +82,7 @@ function removePath(targetPath, label) {
   if (isDryRun) {
     console.log(`[dry-run] 将删除 ${label} (${formatBytes(size)})`);
   } else {
-    fs.rmSync(targetPath, { recursive: true, force: true });
+    forceDelete(targetPath);
     console.log(`[cleaned] ${label} (${formatBytes(size)})`);
   }
   freedBytes += size;
@@ -118,7 +125,7 @@ function pruneOldEntries(dir) {
       if (stat.mtimeMs < cutoffMs) {
         const size = entry.isDirectory() ? getPathSize(fullPath) : stat.size;
         if (!isDryRun) {
-          fs.rmSync(fullPath, { recursive: true, force: true });
+          forceDelete(fullPath);
         }
         prunedCount += 1;
         prunedSize += size;

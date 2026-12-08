@@ -1,0 +1,292 @@
+/* Binder UI · filetree.css
+ * Phase 1A 连续行段切片（源 styles.css L4479–L4767）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* 文件树（PI-FE-04 / 刷新 PI-FE-15） */
+/* 固定顶部区：与编辑器 .ed-rb-top 对齐——.side padding-top=标题栏高，头部高 32px；
+   左/右负 margin 抵消 .side 水平 padding；sticky top 0 保持在标题栏下方。
+   搜索栏 / 内联输入 / notice 仍在此区内向下展开，不固定 32px 高度。 */
+.ftn-top {
+  position: sticky;
+  top: 0;
+  z-index: calc(var(--z-raised) + 2);
+  margin: 0 calc(-1 * var(--sp-3)) 0;
+  padding: 0 var(--sp-3);
+  background: var(--bg-elevated);
+  border-bottom: 0.5px solid var(--rule);
+}
+
+/* 文件树底部状态栏：侧栏作为独立 flex 壳，头部/底部固定，仅文件树主体滚动。 */
+.side.side-files {
+  padding: 0;
+  overflow: hidden;
+}
+.side.side-files .ftn-shell {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.side.side-files .ftn-top {
+  position: static;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: var(--topbar-h) var(--sp-3) 0;
+}
+.side.side-files .ftn-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--sp-3) var(--sp-3);
+}
+.ftn-statusbar {
+  flex: 0 0 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-3);
+  border-top: 0.5px solid var(--rule);
+  background: var(--bg-elevated);
+  color: var(--ink-4);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.ftn-status-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  flex: none;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--ink-4);
+}
+.ftn-status-refresh.is-ready { color: var(--forest); }
+.ftn-status-refresh.is-error { color: var(--accent-text); }
+.ftn-status-refresh.is-loading {
+  color: var(--gold);
+  animation: ed-spin 0.9s linear infinite;
+}
+.ftn-status-refresh.is-idle { color: var(--ink-5); }
+.ftn-status-counts {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ftn-status-counts .is-dirty { color: var(--gold); font-weight: 600; }
+.ftn-status-sep { color: var(--ink-5); margin: 0 1px; }
+.filetree-hd {
+  display: flex; align-items: center; justify-content: space-between;
+  height: 32px;
+  min-height: 0;
+  padding: 0 var(--sp-1);
+}
+/* 工作区 / 大纲视图页签：沿用 .label 的字体节奏；激活态用锈红下划线，
+   不引入第二套按钮语言，也不改变侧栏头部的既有高度。 */
+.side-tabs { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.side-tab {
+  position: relative; padding: 0 0 4px;
+  border: 0; background: transparent;
+  color: var(--ink-4);
+  font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em;
+  line-height: 1.4; cursor: pointer;
+}
+.side-tab:hover { background: transparent; color: var(--ink-2); }
+.side-tab.active { color: var(--ink); }
+.side-tab.active::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+  height: 2px; background: var(--rust);
+}
+.side-tab:focus-visible { outline: 1px solid var(--rust-tint); outline-offset: 2px; }
+.ftn-refresh {
+  border: none; background: transparent; color: var(--ink-4);
+  font-size: 13px; line-height: 1; padding: 2px 6px; border-radius: var(--r-1); cursor: pointer;
+}
+.ftn-refresh:hover { background: var(--bg-overlay); color: var(--ink); }
+.ftn-search-toggle.active { color: var(--accent-text); background: var(--rust-bg); }
+.ftn-search-toggle svg { display: block; }
+
+.app-pane-toggle {
+  width: 24px; height: 24px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: var(--r-1);
+  background: transparent; color: var(--ink-3);
+  cursor: pointer; pointer-events: auto;
+}
+.app-pane-toggle:hover { background: var(--bg-overlay); color: var(--ink); }
+.app-pane-toggle svg { display: block; }
+.app-pane-toggle[aria-pressed="false"] { color: var(--ink-4); opacity: 0.6; }
+.app-pane-toggle[aria-pressed="false"]:hover { color: var(--ink); opacity: 1; }
+.filetree-hd-actions { display: flex; gap: 2px; }
+/* 全文搜索（PI-FE-17） */
+.ftn-search { position: relative; padding: 0 var(--sp-2) var(--sp-2); }
+.ftn-search-input {
+  width: 100%; box-sizing: border-box; border: 0.5px solid var(--rule-strong); border-radius: var(--r-1);
+  padding: var(--sp-1) var(--sp-2); font-size: 12px; background: var(--bg-card); color: var(--ink);
+}
+.ftn-search-input:focus { outline: none; border-color: var(--rust-tint); }
+.ftn-search-clear {
+  position: absolute; right: var(--sp-3); top: 50%; transform: translateY(-50%);
+  background: transparent; border: none; color: var(--ink-4); cursor: pointer; font-size: 13px; padding: 0 4px;
+}
+.ftn-results { display: flex; flex-direction: column; gap: 1px; }
+.ftn-result {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left;
+  background: transparent; border: none; border-radius: var(--r-1); padding: var(--sp-1) var(--sp-2); cursor: pointer;
+}
+.ftn-result:hover { background: var(--bg-overlay); }
+.ftn-result-path { font-family: var(--font-mono); font-size: 10px; color: var(--accent-text); }
+.ftn-result-prev { font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+/* 新建/重命名内联输入（PI-FE-13） */
+.ftn-input-row { padding: 0 var(--sp-2) var(--sp-2); }
+.ftn-input {
+  width: 100%; box-sizing: border-box;
+  border: 0.5px solid var(--rust); border-radius: var(--r-1);
+  padding: var(--sp-1) var(--sp-2); font-family: var(--font-mono); font-size: 12px;
+  background: var(--bg-card); color: var(--ink);
+}
+.ftn-input:focus { outline: none; }
+.ftn-confirm {
+  margin: 0 var(--sp-2) var(--sp-2); padding: var(--sp-2);
+  border: 0.5px solid var(--rust); border-radius: var(--r-1);
+  background: var(--rust-bg); font-size: 11px; color: var(--ink);
+}
+/* 文件树删除/目录操作确认：浮动在触发菜单附近，而非固定回到侧栏顶部。 */
+.ftn-confirm.ftn-confirm-pop {
+  position: fixed;
+  z-index: calc(var(--z-raised) + 29);
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  margin: 0;
+  background: var(--bg-card);
+  box-shadow: 0 6px 20px rgba(43, 48, 43, 0.16);
+}
+.ftn-confirm-msg { margin: 0 0 6px; line-height: 1.45; }
+.ftn-confirm-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.ftn-confirm-actions button {
+  padding: 2px 8px; font-size: 11px; border: 0.5px solid var(--rule-strong);
+  border-radius: var(--r-1); background: var(--bg-card); color: var(--ink-2); cursor: pointer;
+}
+.ftn-confirm-actions .ftn-confirm-danger {
+  border-color: var(--accent-text); color: var(--accent-text); font-weight: 600;
+}
+.ftn-notice {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+  margin: 0 var(--sp-2) var(--sp-2); padding: 4px 8px;
+  border: 0.5px solid var(--rule-strong); border-radius: var(--r-1);
+  background: var(--bg-card); font-size: 11px; color: var(--ink-2);
+}
+.ftn-notice.is-error { border-color: var(--accent-text); background: var(--rust-bg); color: var(--accent-text); }
+/* 右键上下文菜单（PI-FE-13） */
+.ftn-menu-backdrop { position: fixed; inset: 0; z-index: var(--z-menu-backdrop); }
+.ftn-menu {
+  position: fixed; z-index: var(--z-menu); min-width: 120px;
+  background: var(--bg-card); border: 0.5px solid var(--rule-strong);
+  border-radius: var(--r-2); box-shadow: 0 4px 16px rgba(43, 48, 43, 0.14); padding: var(--sp-1);
+}
+.ftn-menu-item {
+  display: block; width: 100%; text-align: left; background: transparent; border: none;
+  border-radius: var(--r-1); padding: var(--sp-1) var(--sp-2); font-size: 13px; color: var(--ink-2); cursor: pointer;
+}
+.ftn-menu-item:hover { background: var(--bg-overlay); }
+.ftn-menu-del { color: var(--accent-text); }
+/* 统一上下文菜单（ContextMenu，SYS 前端交互 · 右键菜单简化方案 v2）：token 基线提升自 .ftn-menu */
+.ctx-menu-backdrop { position: fixed; inset: 0; z-index: var(--z-menu-backdrop); }
+.ctx-menu {
+  position: fixed; z-index: var(--z-menu); min-width: 120px;
+  background: var(--bg-card); border: 0.5px solid var(--rule-strong);
+  border-radius: var(--r-2); box-shadow: 0 4px 16px rgba(43, 48, 43, 0.14); padding: var(--sp-1);
+  outline: none;
+}
+.ctx-menu-item {
+  display: block; width: 100%; text-align: left; background: transparent; border: none;
+  border-radius: var(--r-1); padding: var(--sp-1) var(--sp-2); font-size: 13px; color: var(--ink-2); cursor: pointer;
+}
+.ctx-menu-item:hover, .ctx-menu-item:focus-visible { background: var(--bg-overlay); color: var(--ink); outline: none; }
+.ctx-menu-item:disabled { color: var(--ink-5); cursor: default; }
+.ctx-menu-item:disabled:hover { background: transparent; color: var(--ink-5); }
+.ctx-menu-del { color: var(--accent-text); }
+.ctx-menu-del:hover, .ctx-menu-del:focus-visible { background: var(--bg-overlay); color: var(--accent-text); }
+.ctx-menu-sep { height: 1px; background: var(--rule); margin: var(--sp-1); }
+.filetree { display: flex; flex-direction: column; }
+.ftn-hint { font-size: 13px; padding: var(--sp-2); }
+.ftn-error { color: var(--accent-text); font-size: 13px; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2); }
+.ftn-retry { padding: var(--sp-1) var(--sp-2); font-size: 12px; }
+.ftn-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 3px var(--sp-2);
+  font-size: 13px;
+  color: var(--ink-3);
+  cursor: pointer;
+  position: relative;
+}
+.ftn-row:hover { background: var(--bg-overlay); color: var(--ink); }
+.ftn-caret { font-size: 9px; color: var(--ink-5); width: 10px; }
+.ftn-type {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--ink-5);
+  min-width: 22px;
+}
+.ftn-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ftn-dir-row { color: var(--ink-2); font-weight: 500; }
+/* 激活目录（「＋」新建落点，WS-NEW-BUTTON-01）：目录行高亮标识当前区域。 */
+.ftn-dir-active { background: var(--bg-overlay); color: var(--ink); }
+/* 文件树状态视觉：open/dirty/pending 为互斥会话状态，preview_only 为可叠加打开模式。 */
+.ftn-open { color: var(--ink); }
+.ftn-open::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 3px; bottom: 3px;
+  width: 2px;
+  background: var(--rust);
+}
+.ftn-preview_only .ftn-type { color: var(--ink-4); }
+.ftn-mode {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  color: var(--ink-5);
+  background: var(--bg-overlay);
+  border: 0.5px solid var(--rule);
+  border-radius: var(--r-1);
+  padding: 2px 3px;
+}
+.ftn-mode svg { display: block; }
+.ftn-open .ftn-mode {
+  color: var(--ink-3);
+  background: var(--bg-card);
+  border-color: var(--rule-strong);
+}
+.ftn-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--rust); }
+.ftn-badge {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--on-accent);
+  background: var(--rust);
+  border-radius: var(--r-1);
+  padding: 0 4px;
+  min-width: 14px;
+  text-align: center;
+}
+

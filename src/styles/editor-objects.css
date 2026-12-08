@@ -1,0 +1,457 @@
+/* Binder UI · editor-objects.css
+ * Phase 1A 连续行段切片（源 styles.css L6474–L6927）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* 统一对象快捷交互条与「⋯」更多菜单（去重 Ribbon、锚定右上外侧） */
+.ed-object-toolbar {
+  position: fixed;
+  z-index: calc(var(--z-chrome) + 2);
+  transform: translateX(-100%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 3px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--bg-elevated, #fff) 96%, transparent);
+  border: 0.5px solid var(--rule, #e5e7eb);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+  backdrop-filter: blur(8px);
+  font-size: 11.5px;
+  transition: opacity 120ms ease;
+}
+.ed-object-toolbar.is-editing {
+  opacity: 0.72;
+}
+.ed-object-toolbar.is-editing:hover,
+.ed-object-toolbar.is-editing:focus-within {
+  opacity: 1;
+}
+body.ed-obj-dragging .ed-object-toolbar,
+body.ed-obj-dragging .ed-table-move-controls,
+body.ed-obj-dragging .ed-image-move-controls {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.ed-obj-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #92400e;
+  background: rgba(254, 243, 199, 0.9);
+  border: 0.5px solid rgba(217, 119, 6, 0.35);
+  white-space: nowrap;
+  user-select: none;
+}
+.ed-obj-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-2, #374151);
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ed-obj-btn:hover:not(:disabled),
+.ed-obj-btn.is-active {
+  background: var(--bg-overlay, #f3f4f6);
+  color: var(--ink, #111827);
+}
+.ed-obj-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.ed-obj-btn-subtle {
+  color: var(--ink-3, #6b7280);
+  font-size: 11px;
+}
+.ed-obj-btn-danger {
+  color: var(--accent-text, #dc2626);
+}
+.ed-obj-btn-danger:hover:not(:disabled) {
+  background: var(--rust-bg, #fef2f2);
+  color: var(--accent-text, #dc2626);
+}
+.ed-obj-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: var(--rule, #e5e7eb);
+  flex-shrink: 0;
+}
+.ed-obj-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+}
+.ed-obj-dot {
+  width: 13px;
+  height: 13px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.16);
+  cursor: pointer;
+  transition: transform 100ms ease;
+}
+.ed-obj-dot:hover {
+  transform: scale(1.15);
+}
+.ed-obj-dot.is-active {
+  box-shadow: 0 0 0 2px var(--blue, #2563eb);
+}
+.ed-obj-popover {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  min-width: 124px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--bg-card, #fff);
+  border: 0.5px solid var(--rule, #e5e7eb);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  z-index: var(--z-chrome-raised);
+}
+.ed-obj-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-2, #374151);
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ed-obj-menu-item:hover:not(:disabled) {
+  background: var(--bg-sunken, #f3f4f6);
+  color: var(--ink, #111827);
+}
+.ed-obj-menu-item.is-selected {
+  background: color-mix(in srgb, var(--blue, #2563eb) 10%, transparent);
+  color: var(--blue, #2563eb);
+  font-weight: 500;
+}
+.ed-obj-menu-item.is-danger {
+  color: var(--accent-text, #dc2626);
+}
+.ed-obj-menu-item.is-danger:hover:not(:disabled) {
+  background: var(--rust-bg, #fef2f2);
+}
+.ed-obj-menu-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ed-obj-menu-divider {
+  height: 1px;
+  margin: 3px 4px;
+  background: var(--rule, #e5e7eb);
+}
+.ed-obj-swatch-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+}
+.ed-obj-swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 5px;
+  border: 2px solid;
+  cursor: pointer;
+}
+.ed-obj-swatch:hover {
+  transform: scale(1.1);
+}
+.ed-obj-swatch-mini {
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  border-width: 1.5px;
+  flex-shrink: 0;
+}
+.ed-obj-size-badge {
+  position: absolute;
+  left: 50%;
+  bottom: -24px;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.86);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: calc(var(--z-raised) + 19);
+}
+
+/* 对象属性面板（#6d 骨架） */
+.ed-object-props {
+  position: fixed;
+  right: 24px;
+  top: 96px;
+  width: 260px;
+  z-index: calc(var(--z-raised) + 44);
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-card, #fff);
+  border: 1px solid var(--rule, #e5e7eb);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+  font-size: 12px;
+}
+.ed-object-props header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.ed-object-props header button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 14px;
+}
+.ed-object-props dl { margin: 0; }
+.ed-object-props dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+}
+.ed-object-props dt { color: var(--ink-3, #6b7280); }
+.ed-object-props dd { margin: 0; }
+.ed-object-props-note {
+  margin: 10px 0 0;
+  color: var(--ink-4, #9ca3af);
+}
+
+.ed-html-host { overflow: hidden; }
+.ed-html-host button {
+  padding: 4px 9px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-1);
+  background: var(--bg-card);
+  color: var(--ink);
+}
+
+.ed-shape-node { display: inline-block; position: relative; width: fit-content; line-height: 0; border-radius: 3px; }
+.ed-shape-node:hover { outline: 1px solid rgba(37, 99, 235, 0.28); outline-offset: 3px; }
+.ed-shape-node.ProseMirror-selectednode { outline: none; }
+.ed-shape-node svg { display: block; }
+.ed-shape-handles {
+  z-index: calc(var(--z-raised) + 1);
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  inset: -3px;
+  border-radius: 3px;
+  border: 1.5px solid var(--blue, #2563eb);
+  box-sizing: border-box;
+}
+.ProseMirror-selectednode > .ed-shape-handles { display: block; }
+.ed-shape-handles button {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--blue, #2563eb);
+  background: var(--bg-card, #fff);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.16);
+  pointer-events: auto;
+  touch-action: none;
+  transform: translate(-50%, -50%);
+}
+.ed-shape-handles button::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+.ed-shape-handles [data-edge^="n"] { top: 0; }
+.ed-shape-handles [data-edge^="s"] { top: 100%; }
+.ed-shape-handles [data-edge$="w"] { left: 0; }
+.ed-shape-handles [data-edge$="e"] { left: 100%; }
+.ed-shape-handles [data-edge="w"], .ed-shape-handles [data-edge="e"] {
+  top: 50%;
+  width: 3px;
+  height: 14px;
+  border-radius: 999px;
+  cursor: ew-resize;
+}
+.ed-shape-handles [data-edge="n"], .ed-shape-handles [data-edge="s"] {
+  left: 50%;
+  width: 14px;
+  height: 3px;
+  border-radius: 999px;
+  cursor: ns-resize;
+}
+.ed-shape-handles [data-edge="nw"], .ed-shape-handles [data-edge="se"] { cursor: nwse-resize; }
+.ed-shape-handles [data-edge="ne"], .ed-shape-handles [data-edge="sw"] { cursor: nesw-resize; }
+.ed-shape-handles [data-edge="rotate"] {
+  top: -16px;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  cursor: grab;
+}
+
+
+.ed-column-plot { display: flex; gap: 12px; margin-bottom: 2em; padding: 0 12px; overflow-x: auto; height: 13em; }
+.ed-column-plot > button { appearance: none; background: transparent; color: inherit; font: inherit; border: 0; padding: 0; cursor: pointer; position: relative; flex: 1 0 3em; margin: .5em 0 2em; }
+.ed-column-plot > button > i { position: absolute; left: 20%; width: 60%; background: #4679a8; }
+.ed-column-plot > button > span { position: absolute; top: 100%; left: 0; width: 100%; text-align: center; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed-column-chart summary { cursor: pointer; }
+.ed-column-chart form input { max-width: 35%; }
+
+/* 插入函数图像（ED-X-R-06 #11）：脱离 Ribbon 菜单后的独立浮层。
+ * 原实现无任何样式，菜单面板的 position:fixed/限宽会让表单溢出到正文与聊天区。 */
+.ed-fnplot-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-6);
+  background: rgba(43, 48, 43, 0.32);
+}
+.ed-fnplot-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: var(--sp-4);
+  background: var(--bg-card);
+  border: 0.5px solid var(--rule-strong);
+  border-radius: var(--r-3);
+  box-shadow: var(--shadow-3, 0 12px 40px rgba(43, 48, 43, 0.20));
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.ed-fnplot-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.ed-fnplot-dialog header strong { font-size: 14px; color: var(--ink); }
+.ed-fnplot-dialog header button {
+  width: 24px; height: 24px; padding: 0;
+  border: 0; border-radius: var(--r-1);
+  background: transparent; color: var(--ink-4);
+  font-size: 18px; line-height: 1; cursor: pointer;
+}
+.ed-fnplot-dialog header button:hover { color: var(--ink); background: var(--bg-overlay); }
+.ed-fnplot-dialog > label {
+  display: flex; flex-direction: column; gap: 4px;
+  font-size: 11px; color: var(--ink-3);
+}
+.ed-fnplot-dialog textarea,
+.ed-fnplot-dialog input {
+  width: 100%;
+  padding: 5px 7px;
+  border: 0.5px solid var(--rule-strong);
+  border-radius: var(--r-1);
+  background: var(--bg-card);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  outline: none;
+}
+.ed-fnplot-dialog textarea:focus,
+.ed-fnplot-dialog input:focus { border-color: var(--rust-tint); }
+.ed-fnplot-ranges {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2) var(--sp-3);
+}
+.ed-fnplot-ranges label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--ink-3); }
+.ed-fnplot-preview {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 200px; padding: var(--sp-2);
+  border: 0.5px solid var(--rule); border-radius: var(--r-1);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+.ed-fnplot-preview img { display: block; max-width: 100%; max-height: 260px; height: auto; }
+.ed-fnplot-error { margin: 0; color: var(--accent-text); font-size: 11px; line-height: 1.5; }
+.ed-fnplot-dialog footer { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+.ed-fnplot-dialog footer button { padding: 5px 14px; font-size: 12px; }
+.ed-fnplot-dialog footer button:last-child {
+  background: var(--rust); border-color: var(--accent-text); color: var(--on-accent);
+}
+.ed-fnplot-dialog footer button:last-child:disabled { opacity: .45; }
+
+/* 工作区级保存全部（REQ-ED-019 / ED-SAVE-ALL-01）：快捷键结果浮层，不阻塞编辑与焦点。 */
+.workspace-save-all {
+  position: fixed;
+  right: var(--sp-6);
+  bottom: var(--sp-6);
+  z-index: var(--z-chrome-raised);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: min(420px, calc(100vw - 2 * var(--sp-6)));
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-card);
+  color: var(--ink-2);
+  box-shadow: var(--shadow-2, 0 8px 24px rgba(43, 48, 43, 0.16));
+  font-size: 12px;
+}
+.workspace-save-all[data-phase="saving"] { border-color: var(--rule); color: var(--ink-3); }
+.workspace-save-all.failed { border-color: var(--rust-tint); }
+.workspace-save-all-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.workspace-save-all-head button {
+  padding: 0;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-4);
+  cursor: pointer;
+  line-height: 1;
+}
+.workspace-save-all-details { color: var(--ink-3); }
+.workspace-save-all-details summary { cursor: pointer; }
+.workspace-save-all-details ul {
+  margin: var(--sp-2) 0 0;
+  padding-left: var(--sp-4);
+  max-height: 180px;
+  overflow: auto;
+}
+.workspace-save-all-details li { display: flex; flex-direction: column; gap: 2px; margin-bottom: var(--sp-2); }
+.workspace-save-all-path { color: var(--ink-2); font-family: var(--font-mono); font-size: 11px; }
+
+

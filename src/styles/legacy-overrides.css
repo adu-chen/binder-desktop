@@ -1,0 +1,117 @@
+/* Binder UI · legacy-overrides.css
+ * Phase 1A 连续行段切片（源 styles.css L14235–L14348）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* ============================================================
+   深色主题 · 局部可读性修正（选区 / 代码高亮）
+   ============================================================ */
+html[data-theme="dark"] .composer-prosemirror ::selection,
+html[data-theme="dark"] .msglist ::selection {
+  background: rgba(127, 166, 255, 0.30);
+}
+html[data-theme="dark"] .editor-paper .ProseMirror .pm-selection-persist {
+  background-color: rgba(127, 166, 255, 0.22);
+  box-shadow: 0 0 0 1px rgba(127, 166, 255, 0.35);
+}
+html[data-theme="dark"] .tok-kw { color: #E08A72; }
+html[data-theme="dark"] .tok-str { color: #8FD0A6; }
+html[data-theme="dark"] .tok-num { color: #E3B879; }
+html[data-theme="dark"] .tok-type { color: #8FB6E6; }
+html[data-theme="dark"] .tok-fn { color: #C7A2E0; }
+html[data-theme="dark"] .tok-diff-add { color: #8FD0A6; background: rgba(143, 208, 166, 0.10); }
+html[data-theme="dark"] .tok-diff-del { color: #E08A72; background: rgba(224, 138, 114, 0.10); }
+
+/* 深色主题 · 设置中心/未保存清单局部修正 */
+html[data-theme="dark"] .settings-overlay {
+  background: rgba(0, 0, 0, 0.55);
+}
+html[data-theme="dark"] .settings-live-dot {
+  background: var(--forest);
+}
+html[data-theme="dark"] .ed-unsaved-item-loc {
+  color: var(--forest);
+}
+
+/* 打印/导出始终使用浅色纸面，不受深色主题影响 */
+@media print {
+  :root,
+  html[data-theme="dark"] {
+    color-scheme: light;
+    --bg-page: #FFFFFF;
+    --bg-elevated: #FFFFFF;
+    --bg-sunken: #FFFFFF;
+    --bg-card: #FFFFFF;
+    --canvas-bg: #FFFFFF;
+    --page-paper: #FFFFFF;
+    --ink: #111111;
+    --ink-2: #2B2B2B;
+    --ink-3: rgba(0, 0, 0, 0.76);
+    --ink-4: rgba(0, 0, 0, 0.55);
+    --ink-5: rgba(0, 0, 0, 0.34);
+    --ink-6: rgba(0, 0, 0, 0.17);
+    --rule: rgba(0, 0, 0, 0.12);
+    --rule-strong: rgba(0, 0, 0, 0.24);
+    --rule-faint: rgba(0, 0, 0, 0.08);
+  }
+  html[data-theme="dark"] body { background: #FFFFFF; }
+}
+
+/* 深色主题 · 浮层/弹窗的层级靠阴影与细边表达（浅色阴影在深底不可见） */
+html[data-theme="dark"] .wsmenu-pop,
+html[data-theme="dark"] .cbar-pop,
+html[data-theme="dark"] .ctx-menu,
+html[data-theme="dark"] .close-dialog,
+html[data-theme="dark"] .settings-modal,
+html[data-theme="dark"] .agtabs-history {
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(231, 234, 227, 0.05);
+}
+
+/* 深色主题 · 浅墨 rgba / 浅色浮层的高危规则覆盖（Phase 1A）：
+   这些规则原本使用 rgba(43,48,43,α) 或浅色遮罩，在墨夜下会“隐身/发灰”。 */
+html[data-theme="dark"] .rail-ws-mode:hover {
+  background: var(--bg-overlay);
+}
+html[data-theme="dark"] .rail-pane-toggles.is-open {
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45), inset 0 0 0 0.5px var(--rule);
+}
+html[data-theme="dark"] .wsremove-overlay,
+html[data-theme="dark"] .close-dialog-overlay,
+html[data-theme="dark"] .ed-chart-modal-overlay {
+  background: rgba(0, 0, 0, 0.55);
+}
+html[data-theme="dark"] .ed-rb-ribbon {
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38);
+}
+
+
+/* 缩略图 / 小地图：内容始终是文档纸面，沿用纸墨 token，不随深色界面转黑 */
+.paper-clone,
+.outline-thumb-mirror {
+  --ink:   #2B302B;
+  --ink-2: #41473F;
+  --ink-3: rgba(43, 48, 43, 0.76);
+  --ink-4: rgba(43, 48, 43, 0.55);
+  --ink-5: rgba(43, 48, 43, 0.34);
+  --ink-6: rgba(43, 48, 43, 0.17);
+  --rule:        rgba(43, 48, 43, 0.10);
+  --rule-strong: rgba(43, 48, 43, 0.20);
+  --rule-faint:  rgba(43, 48, 43, 0.06);
+  --bg-card:     var(--page-paper);
+  --bg-surface:  var(--page-paper);
+  color: var(--ink);
+}
+
+/* 深色主题 · 评论引用/锚点：琥珀色改为深底可读的暖色淡染 */
+html[data-theme="dark"] .ed-comment-quote,
+html[data-theme="dark"] .ed-comment-composer-anchor {
+  background: rgba(201, 127, 85, 0.16);
+  border-left-color: #D9946A;
+  color: var(--ink);
+}
+html[data-theme="dark"] .ed-comment-anchor-kind,
+html[data-theme="dark"] .ed-comment-anchor-empty {
+  color: #E3B879;
+}
+html[data-theme="dark"] .ed-comment-composer-anchor .ed-comment-anchor-kind {
+  color: #F0C98F;
+}
+

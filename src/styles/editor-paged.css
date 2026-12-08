@@ -1,0 +1,262 @@
+/* Binder UI · editor-paged.css
+ * Phase 1A 连续行段切片（源 styles.css L5207–L5465）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* Page objects are attached to the shared layout result, never document-wide banners. */
+
+.rm-page-header:hover, .rm-page-footer:hover { outline: 1px dashed rgba(37, 99, 235, 0.35); outline-offset: 2px; }
+.rm-page-gap-fill, .rm-page-gap-gutter { position: relative; }
+.rm-last-footer-anchor { display: block; position: relative; height: 0; }
+
+/* Physical page frames are derived from the shared result, including mixed paper sizes. */
+
+.rm-page-backdrop { position:absolute; left:0; display:block; pointer-events:none; z-index: calc(var(--z-popover) + -222); background:var(--ed-page-bg,var(--bg-card)); box-shadow:0 1px 10px rgba(43, 48, 43, .14); }
+.rm-section-multicol-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  margin: 0 0 8px 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 0.5px solid rgba(21, 96, 130, 0.25);
+  background: rgba(240, 249, 255, 0.9);
+  color: #0f4761;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 11px;
+  line-height: 1.4;
+  user-select: none;
+  pointer-events: none;
+}
+.rm-page-watermark { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%) rotate(-45deg); text-align:center; white-space:nowrap; pointer-events:none; user-select:none; font:98px "PingFang SC","Microsoft YaHei",sans-serif; color:#CBD5E1; opacity:.38; }
+
+/* Native document defaults, shared with preview; explicit paragraph/run styles retain precedence. */
+.editor-paper .ProseMirror.rm-paginated {
+width: var(--rm-page-width);
+max-width: var(--rm-page-width);
+flex: none;
+padding: var(--rm-page-margin-top, var(--rm-page-margin-y)) var(--rm-page-margin-right, var(--rm-page-margin-x)) var(--rm-page-margin-bottom, var(--rm-page-margin-y)) var(--rm-page-margin-left, var(--rm-page-margin-x));
+padding-bottom: calc(var(--rm-page-margin-bottom, var(--rm-page-margin-y)) + var(--rm-page-end-fill, 0px));
+min-height: var(--rm-page-height);
+background: var(--ed-page-bg, var(--page-paper));
+border: none;
+border-radius: 0;
+box-shadow: 0 1px 10px rgba(43, 48, 43, 0.14);
+position:relative;
+isolation:isolate;
+font-family:var(--rm-doc-font,serif);
+font-size:var(--rm-doc-font-size,10.5pt);
+line-height:var(--rm-doc-line-height,1.15);
+color:var(--rm-doc-color,#1f2328)
+}
+.editor-paper .ProseMirror.rm-paginated :is(p,h1,h2,h3,h4,h5,h6) { margin-top:var(--rm-doc-space-before,0px); margin-bottom:var(--rm-doc-space-after,0px); }
+.editor-paper .ProseMirror.rm-paginated h1 { font-size:16pt; }
+.editor-paper .ProseMirror.rm-paginated h2 { font-size:14pt; }
+.editor-paper .ProseMirror.rm-paginated h3 { font-size:12pt; }
+.editor-paper .ProseMirror.rm-paginated :is(h4,h5,h6) { font-size:10.5pt; }
+
+@media print {
+  @page binder-docx { margin: 0; }
+  .docx-measure-flow,
+  .ed-toolbar-overlay-spacer,
+  .ed-multi-page-wrap,
+  .ed-doc-lock-overlay,
+  .ed-hf-rich-host,
+  .ed-paste-chip,
+  .ed-object-floating-toolbar,
+  .ed-comments-panel,
+  .ed-comments-sidebar { display:none !important; }
+  .docx-paper-zoom-host { width:auto !important; height:auto !important; }
+  .docx-paper-zoom-host > article { transform:none !important; }
+  .editor-paper > .ed-docx-scaled-host,
+  .ed-docx-scaled-host.is-hidden-by-multi {
+    position: static !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .ed-docx-scaled-stage { position:static; transform:none !important; }
+  .docx-paper-sheet-flow { page:binder-docx; break-after:page; break-inside:avoid; }
+  .docx-paper-sheet-flow:last-child { break-after:auto; }
+  .editor-paper .ProseMirror.rm-paginated,
+  .rm-page-backdrop,
+  .rm-page-backdrop::after {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .rm-page-backdrop { box-shadow: none !important; }
+  .editor-paper.ed-dark-page .rm-page-backdrop { background: #ffffff !important; }
+  .editor-paper.ed-dark-page .ProseMirror.rm-paginated { color: #1f2328 !important; }
+  .editor-paper .ProseMirror.rm-paginated { page:binder-docx; --rm-page-gap:0px !important; }
+  .rm-page-gap-gutter { display:block !important; height:0 !important; background:transparent !important; border:0 !important; }
+  /* 打印与导出 PDF 时彻底屏蔽所有非打印编辑标记、分页/分节提示线、网格线与悬浮控件 */
+  .editor-paper.ed-show-pilcrow .ProseMirror :is(p, h1, h2, h3, h4, h5, h6)::after,
+  .editor-paper.ed-show-pilcrow .ProseMirror br::before,
+  .editor-paper .ProseMirror [data-page-break="before"]::before,
+  .editor-paper .ProseMirror hr.ed-page-break::after,
+  .editor-paper .ProseMirror hr[data-page-break="1"]::after,
+  .editor-paper .ProseMirror .ed-protected-object[data-docx-protected-kind="Section break paragraph"]::after {
+    content: none !important;
+    display: none !important;
+  }
+  .editor-paper .ProseMirror hr.ed-page-break,
+  .editor-paper .ProseMirror hr[data-page-break="1"] {
+    border-top-color: transparent !important;
+    height: 0 !important;
+    margin: 0 !important;
+  }
+  .editor-paper.ed-show-gridlines .ProseMirror,
+  .editor-paper.ed-show-gridlines .rm-page-backdrop {
+    background-image: none !important;
+  }
+  .ed-toc-actions { display: none !important; }
+  .editor-paper .ProseMirror [data-docx-protected="1"] { outline: none !important; }
+}
+
+
+.editor-paper .ProseMirror .ed-protected-object-rendered[data-docx-protected="1"] {
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+  cursor: default;
+}
+.editor-paper .ProseMirror .ed-protected-object-rendered[data-docx-protected="1"]::before {
+  content: none;
+}
+
+/* The table stays a single editable model; only the visual seam occupies a display row. */
+.editor-paper .ProseMirror.rm-paginated :is(.tableWrapper, table):has(.ed-table-page-seam) { overflow: visible; }
+.ProseMirror.rm-paginated .ed-table-page-seam { pointer-events: none; }
+.editor-paper .ProseMirror.rm-paginated tr.ed-table-page-seam > td {
+  border: 0 !important;
+  padding: 0 !important;
+  min-width: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+.ProseMirror.rm-paginated .ed-table-page-repeat {
+  width: calc(100% - var(--rm-page-margin-left) - var(--rm-page-margin-right));
+  margin: 0 var(--rm-page-margin-right) 0 var(--rm-page-margin-left);
+}
+
+.editor-paper .ProseMirror .ed-protected-object-editable[data-docx-protected="1"] {
+  position: relative;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: text;
+  user-select: text;
+}
+
+.editor-paper .ProseMirror .ed-protected-object-editable[data-docx-protected="1"]::before {
+  content: none;
+}
+
+.editor-paper .ProseMirror .ed-protected-object-selected[data-docx-protected="1"]:not(:has(> .ed-textbox-frame)) {
+  outline: 2px solid var(--blue, #2563eb);
+  outline-offset: 2px;
+}
+
+.editor-paper .ProseMirror .ed-protected-object-editable [data-docx-protected-line] {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.ed-protected-object-editable[data-docx-protected-kind="textbox"] .ed-protected-object-body {
+  max-width: 100%;
+  box-sizing: border-box;
+  border-style: solid;
+  border-width: 1px;
+  border-color: #cbd5e1;
+  padding: 6pt 8pt;
+}
+
+.ed-protected-object-editable[data-docx-protected-kind="textbox"][data-text-direction="tbRl"] .ed-protected-object-body {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  overflow-x: auto;
+}
+
+.ed-protected-object-editable[data-docx-protected-kind="textbox"][data-text-direction="tbRlV"] .ed-protected-object-body {
+  writing-mode: vertical-rl;
+  text-orientation: sideways;
+  overflow-x: auto;
+}
+
+.ed-protected-object-editable[data-docx-protected-kind="textbox"][data-text-direction="btLr"] .ed-protected-object-body {
+  writing-mode: vertical-lr;
+  writing-mode: sideways-lr;
+  overflow-x: auto;
+}
+
+.ed-protected-object-editable [data-docx-locked-run="insert"]:not([data-docx-revision-decision]) {
+  background: #d9f2e3;
+  text-decoration: underline;
+}
+
+.ed-protected-object-editable [data-docx-locked-run="delete"]:not([data-docx-revision-decision]) {
+  background: #f5d8da;
+  text-decoration: line-through;
+}
+
+.ed-textbox-frame {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.ed-textbox-outline {
+  position: absolute;
+  inset: -3px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  pointer-events: none;
+  transition: border-color 120ms ease;
+}
+
+.ed-textbox-frame:hover > .ed-textbox-outline {
+  border-color: rgba(37, 99, 235, 0.28);
+}
+
+.ed-protected-object-editing > .ed-textbox-frame > .ed-textbox-outline {
+  border: 1px dashed rgba(37, 99, 235, 0.55);
+}
+
+.ed-protected-object-selected > .ed-textbox-frame > .ed-textbox-outline {
+  border: 1.5px solid var(--blue, #2563eb);
+}
+
+.ed-textbox-edge {
+  appearance: none;
+  position: absolute;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.ed-textbox-edge-top, .ed-textbox-edge-bottom { left: 0; right: 0; height: 6px; }
+.ed-textbox-edge-top { top: -3px; }
+.ed-textbox-edge-bottom { bottom: -3px; }
+.ed-textbox-edge-left, .ed-textbox-edge-right { top: 0; bottom: 0; width: 6px; }
+.ed-textbox-edge-left { left: -3px; }
+.ed-textbox-edge-right { right: -3px; }
+
+.ed-protected-object-editable [data-docx-revision-id]:not([data-docx-revision-decision]) { cursor: pointer; }
+
+.ed-docx-revision-actions {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--bg-card, #fff);
+  border: 1px solid var(--rule, #b8b8b8);
+  z-index: calc(var(--z-raised) + 1);
+  font: 12px system-ui, sans-serif;
+}
+

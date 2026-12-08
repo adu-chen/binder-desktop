@@ -44,6 +44,8 @@ export interface ChatMessage {
   toolCalls?: ToolCallView[];
   streaming?: boolean;
   error?: boolean;
+  /** 后端终态错误显式携带的重认证信号（如 AG_GATE_DENIED + reauthRequired: true）。 */
+  reauthRequired?: boolean;
   turnId?: string;
   relPath?: string | null;
   turnStatus?: AgentTurnStatus;

@@ -1,0 +1,143 @@
+/* Binder UI · ribbon-docx.css
+ * Phase 1A 连续行段切片（源 styles.css L1280–L1419）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* GenOffice 风格 Office Ribbon 分类切换胶囊、快速样式画廊、主题色板、符号面板与字数统计 */
+.ed-tb-ribbon-tabs {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 1px 2px; border: 0.5px solid var(--rule); border-radius: var(--r-1);
+  background: var(--bg-sunken); margin-right: 4px;
+}
+.ed-tb-ribbon-tab {
+  height: 22px; padding: 0 7px; font-size: 11px; line-height: 1;
+  border: 0.5px solid transparent; border-radius: var(--r-1);
+  background: transparent; color: var(--ink-3); cursor: pointer;
+}
+.ed-tb-ribbon-tab:hover { color: var(--ink); background: var(--bg-overlay); }
+.ed-tb-ribbon-tab.active {
+  background: var(--bg-card); color: var(--ink); font-weight: 600;
+  border-color: var(--rule);
+}
+.ed-tb-menu-panel-wide {
+  min-width: 248px; max-width: min(420px, calc(100vw - 24px));
+}
+.ed-tb-style-gallery {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px; width: 100%; margin-bottom: 4px;
+}
+.ed-tb-style-card {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 30px; padding: 3px 6px; text-align: center;
+  border: 0.5px solid var(--rule); border-radius: var(--r-1);
+  background: var(--bg-card); color: var(--ink-2); font-size: 11px; cursor: pointer;
+}
+.ed-tb-style-card:hover { border-color: var(--rule-strong); background: var(--bg-overlay); }
+.ed-tb-style-card.active {
+  border-color: var(--accent-text); background: var(--rust-bg); color: var(--ink); font-weight: 600;
+}
+.ed-tb-style-card-title { font-size: 13px; font-weight: 400; color: var(--ink); }
+.ed-tb-style-card-subtitle { font-size: 11px; color: var(--ink-4); }
+.ed-tb-style-card-h1 { font-size: 12px; font-weight: 700; color: #0F4761; }
+.ed-tb-style-card-h2 { font-size: 11px; font-weight: 600; color: #0F4761; }
+.ed-tb-style-card-callout {
+  background: #FFFDF6; border-left: 3px solid #D97706; color: var(--ink-2);
+}
+.ed-tb-swatch-group {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 3px; width: 100%; padding: 2px 4px;
+}
+.ed-tb-swatch-label { font-size: 10px; color: var(--ink-4); margin-right: 2px; min-width: 34px; }
+.ed-tb-swatch {
+  width: 16px; height: 16px; padding: 0;
+  border: 0.5px solid var(--rule-strong); border-radius: 3px; cursor: pointer;
+}
+.ed-tb-swatch:hover { transform: scale(1.12); border-color: var(--ink); }
+.ed-tb-symbol-palette {
+  display: flex; flex-wrap: wrap; gap: 2px; width: 100%; padding: 2px 0;
+  border-top: 0.5px dashed var(--rule); margin-top: 2px;
+}
+.ed-tb-symbol-btn {
+  min-width: 24px; height: 22px; padding: 0 4px; font-size: 12px;
+}
+.ed-tb-stats-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(96px, 1fr));
+  gap: 4px 10px; width: 100%; padding: 4px 6px;
+  font-size: 11px; color: var(--ink-2);
+}
+.ed-tb-stats-grid strong { font-family: var(--font-mono); color: var(--ink); }
+.ed-tb-subsection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  padding: 4px 0;
+  border-top: 0.5px dashed var(--rule);
+}
+.ed-tb-subsection:first-child { border-top: none; padding-top: 0; }
+.ed-tb-subsection-label {
+  width: 100%;
+  padding: 0 4px 2px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-4);
+}
+.ed-tb-image-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  max-height: 160px;
+  overflow-y: auto;
+  padding: 4px;
+  margin-top: 2px;
+  border: 0.5px solid var(--rule);
+  border-radius: var(--r-1);
+  background: var(--bg-card);
+}
+.ed-tb-image-item {
+  width: 100%;
+  text-align: left;
+  padding: 3px 6px;
+  border: none;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ed-tb-image-item:hover { background: var(--bg-overlay); color: var(--ink); }
+.ed-tb-formula-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 3px 0 1px;
+  border-top: 0.5px dashed var(--rule);
+  margin-top: 2px;
+}
+.ed-tb-formula-input {
+  flex: 1 1 auto;
+  min-width: 100px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-1);
+  background: var(--bg-card);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.ed-tb-formula-bar select {
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-1);
+  background: var(--bg-card);
+  color: var(--ink-2);
+  font-size: 11px;
+}
+

@@ -8,7 +8,7 @@ import {
 } from "../tools/check-tokens.mjs";
 import { evaluateContrast, evaluateReferences } from "../tools/check-contrast.mjs";
 
-const desktopCss = readFileSync(new URL("../../src/styles.css", import.meta.url), "utf8");
+const desktopCss = readFileSync(new URL("../../src/styles/tokens.css", import.meta.url), "utf8");
 const siteTokensCss = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
 const sitePageCss = readFileSync(new URL("../src/styles/site.css", import.meta.url), "utf8");
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");

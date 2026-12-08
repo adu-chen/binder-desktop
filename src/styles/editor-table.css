@@ -1,0 +1,377 @@
+/* Binder UI · editor-table.css
+ * Phase 1A 连续行段切片（源 styles.css L8787–L9160）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* 表格空间手柄（左上角全选拖动 + 右下角等比缩放），严格锚定在 table 几何四角且随缩放反比补偿 */
+.tableWrapper {
+  position: relative;
+  overflow: visible;
+}
+.ed-table-corner-handle,
+.ed-table-resize-handle {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  border: 1px solid #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 12px;
+  line-height: 1;
+  z-index: calc(var(--z-raised) + 25);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
+  transform: translate(-50%, -50%) scale(calc(1 / var(--ed-zoom, 1)));
+  transform-origin: center center;
+}
+.ed-table-corner-handle {
+  top: var(--ed-table-top, 0px);
+  left: var(--ed-table-left, 0px);
+  cursor: grab;
+}
+.ed-table-corner-handle:active {
+  cursor: grabbing;
+  background: #2563eb;
+  color: #ffffff;
+}
+.ed-table-resize-handle {
+  top: var(--ed-table-bottom, 100%);
+  left: var(--ed-table-right, 100%);
+  cursor: nwse-resize;
+}
+.ed-table-resize-handle:hover {
+  background: #2563eb;
+  color: #ffffff;
+}
+.ed-table-scale-badge {
+  position: absolute;
+  top: var(--ed-table-bottom, 100%);
+  left: calc(var(--ed-table-right, 100%) - 16px / var(--ed-zoom, 1));
+  transform: translate(-100%, -50%) scale(calc(1 / var(--ed-zoom, 1)));
+  transform-origin: right center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #1e293b;
+  color: #ffffff;
+  font-size: 11px;
+  z-index: calc(var(--z-raised) + 26);
+  pointer-events: none;
+}
+
+/* 文本框外扩手柄：仅在容器选中态显示，内部编辑态与悬停态隐藏避免视觉干扰与误触 */
+.ed-textbox-grip {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 1.5px solid var(--blue, #2563eb);
+  background: var(--bg-card, #ffffff);
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.16);
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: calc(var(--z-raised) + 9);
+  transition: opacity 100ms ease;
+}
+.ed-textbox-grip::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+.ed-protected-object-selected .ed-textbox-grip {
+  opacity: 1;
+  pointer-events: auto;
+}
+.ed-textbox-grip-nw { top: 0; left: 0; cursor: nwse-resize; }
+.ed-textbox-grip-ne { top: 0; left: 100%; cursor: nesw-resize; }
+.ed-textbox-grip-se { top: 100%; left: 100%; cursor: nwse-resize; }
+.ed-textbox-grip-sw { top: 100%; left: 0; cursor: nesw-resize; }
+.ed-textbox-grip-n,
+.ed-textbox-grip-s {
+  left: 50%;
+  width: 14px;
+  height: 3px;
+  border-radius: 999px;
+  cursor: ns-resize;
+}
+.ed-textbox-grip-n { top: 0; }
+.ed-textbox-grip-s { top: 100%; }
+.ed-textbox-grip-e,
+.ed-textbox-grip-w {
+  top: 50%;
+  width: 3px;
+  height: 14px;
+  border-radius: 999px;
+  cursor: ew-resize;
+}
+.ed-textbox-grip-e { left: 100%; }
+.ed-textbox-grip-w { left: 0; }
+
+/* 统一对象环绕文字（ooxmlWrap）呈现：覆盖图片/函数/图示(.ed-img-view)、文本框(.ed-protected-object)、形状(.ed-shape-node)、图表(.ed-column-chart) */
+.ed-img-view[data-ooxml-wrap="square-left"],
+.ed-protected-object[data-ooxml-wrap="square-left"],
+.ed-shape-node[data-ooxml-wrap="square-left"],
+.ed-column-chart[data-ooxml-wrap="square-left"] {
+  position: relative;
+  z-index: calc(var(--z-raised) + 2);
+  float: left;
+  margin: 4px 16px 8px 0;
+  clear: left;
+}
+.ed-img-view[data-ooxml-wrap="square-right"],
+.ed-protected-object[data-ooxml-wrap="square-right"],
+.ed-shape-node[data-ooxml-wrap="square-right"],
+.ed-column-chart[data-ooxml-wrap="square-right"] {
+  position: relative;
+  z-index: calc(var(--z-raised) + 2);
+  float: right;
+  margin: 4px 0 8px 16px;
+  clear: right;
+}
+/* 多栏节内无独立栏级 BFC 容器：四周环绕降级为栏内块级靠左/靠右排布，防止 float 甩出当前栏并破坏分页测量与点击热区；
+ * 节点 ooxmlWrap 属性保持完整，保存写回 DOCX 与预览端仍按原四周环绕生效。 */
+.ProseMirror [data-rm-multicol="1"][data-ooxml-wrap="square-left"],
+.ProseMirror [data-rm-multicol="1"] > .ed-img-view[data-ooxml-wrap="square-left"] {
+  float: none !important;
+  display: block;
+  max-width: 100%;
+  margin: 6px auto 8px 0;
+  clear: both;
+}
+.ProseMirror [data-rm-multicol="1"][data-ooxml-wrap="square-right"],
+.ProseMirror [data-rm-multicol="1"] > .ed-img-view[data-ooxml-wrap="square-right"] {
+  float: none !important;
+  display: block;
+  max-width: 100%;
+  margin: 6px 0 8px auto;
+  clear: both;
+}
+/* 浮动环绕对象所在段落建立独立 BFC，避免父段高度塌缩导致分页测量失真与跨页溢出 */
+.ProseMirror p:has(> .ed-img-view[data-ooxml-wrap="square-left"]),
+.ProseMirror p:has(> .ed-img-view[data-ooxml-wrap="square-right"]) {
+  display: flow-root;
+}
+/* 标题与分页缝必须清除上方浮动，避免环绕图片串入后续章节或覆盖页缝 */
+.ProseMirror :is(h1, h2, h3, h4, h5, h6),
+.ProseMirror.rm-paginated .rm-page-gap {
+  clear: both;
+}
+/* 分节符受保护块零高度隐形保留（覆盖 .editor-paper .ProseMirror [data-docx-protected="1"] 权重），不渲染空白虚线占位框 */
+.editor-paper .ProseMirror .ed-protected-object[data-docx-protected-kind="Section break paragraph"] {
+  min-height: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  overflow: hidden !important;
+}
+.editor-paper .ProseMirror .ed-protected-object[data-docx-protected-kind="Section break paragraph"]::before,
+.editor-paper .ProseMirror .ed-protected-object[data-docx-protected-kind="Section break paragraph"] .ed-protected-object-body {
+  display: none !important;
+}
+/* 开启格式标记 ¶ 时，以零高度双虚线提示隐形分节符（不占布局高度，关闭 ¶ 立即隐藏） */
+.editor-paper.ed-show-pilcrow .ProseMirror .ed-protected-object[data-docx-protected-kind="Section break paragraph"] {
+  overflow: visible !important;
+  position: relative;
+}
+.editor-paper.ed-show-pilcrow .ProseMirror .ed-protected-object[data-docx-protected-kind="Section break paragraph"]::after {
+  content: "分节符 (Section Break)";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -7px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 14px;
+  color: #64748b;
+  border-top: 2px dotted rgba(100, 116, 139, 0.55);
+  pointer-events: none;
+  user-select: none;
+}
+/* 兜底受保护图表卡片与选中框对齐 */
+.ed-protected-chart .docx-chart-card {
+  width: 100% !important;
+  box-sizing: border-box;
+  margin: 0 auto !important;
+}
+/* 脚注/尾注行内上标可点击交互态 */
+.ProseMirror sup.ed-note-ref {
+  cursor: pointer;
+  color: #156082;
+  font-weight: 600;
+  padding: 0 2px;
+  border-radius: 3px;
+  transition: background-color 120ms ease;
+}
+.ProseMirror sup.ed-note-ref:hover {
+  background-color: rgba(21, 96, 130, 0.14);
+}
+/* 批注锚点高亮可点击交互提示与侧边栏焦点双向联动 */
+.ProseMirror mark.ed-comment-anchor {
+  cursor: pointer;
+  border-bottom: 1.5px dashed rgba(217, 119, 6, 0.55);
+  border-radius: 2px;
+  transition: background-color 120ms ease, border-bottom-color 120ms ease;
+}
+.ProseMirror mark.ed-comment-anchor:hover,
+.ProseMirror mark.ed-comment-anchor.is-active-comment {
+  background-color: #fde68a !important;
+  border-bottom: 2px solid #d97706;
+}
+.ProseMirror mark.ed-comment-anchor.is-resolved-comment {
+  background-color: transparent !important;
+  border-bottom: 1px dotted rgba(120, 113, 108, 0.35);
+}
+.ProseMirror mark.ed-comment-anchor.is-resolved-comment.is-active-comment {
+  background-color: rgba(254, 243, 199, 0.65) !important;
+  border-bottom: 1.5px solid #d97706;
+}
+.ed-comment-card.is-focused {
+  border-color: var(--accent-text, var(--accent, #C24A2A)) !important;
+  background: var(--bg-card, #ffffff);
+  box-shadow: 0 2px 10px rgba(194, 65, 12, 0.12), inset 2.5px 0 0 var(--accent, #C24A2A);
+}
+.ed-img-view[data-ooxml-wrap="topBottom"],
+.ed-protected-object[data-ooxml-wrap="topBottom"],
+.ed-shape-node[data-ooxml-wrap="topBottom"],
+.ed-column-chart[data-ooxml-wrap="topBottom"] {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 12px auto;
+  clear: both;
+}
+.ed-img-view[data-ooxml-wrap="behind"],
+.ed-protected-object[data-ooxml-wrap="behind"],
+.ed-shape-node[data-ooxml-wrap="behind"],
+.ed-column-chart[data-ooxml-wrap="behind"] {
+  position: absolute !important;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 !important;
+  z-index: calc(var(--z-popover) + -221);
+  opacity: 0.92;
+  transform: translate(var(--ed-offset-x, 0px), var(--ed-offset-y, 0px));
+  cursor: grab;
+}
+.ed-img-view[data-ooxml-wrap="front"],
+.ed-protected-object[data-ooxml-wrap="front"],
+.ed-shape-node[data-ooxml-wrap="front"],
+.ed-column-chart[data-ooxml-wrap="front"] {
+  position: absolute !important;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 !important;
+  z-index: calc(var(--z-raised) + 14);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.18);
+  border-radius: 3px;
+  transform: translate(var(--ed-offset-x, 0px), var(--ed-offset-y, 0px));
+  cursor: grab;
+}
+body.ed-obj-dragging .ed-img-view[data-ooxml-wrap="front"],
+body.ed-obj-dragging .ed-img-view[data-ooxml-wrap="behind"],
+body.ed-obj-dragging .ed-protected-object[data-ooxml-wrap="front"],
+body.ed-obj-dragging .ed-protected-object[data-ooxml-wrap="behind"],
+body.ed-obj-dragging .ed-shape-node[data-ooxml-wrap="front"],
+body.ed-obj-dragging .ed-shape-node[data-ooxml-wrap="behind"],
+body.ed-obj-dragging .ed-column-chart[data-ooxml-wrap="front"],
+body.ed-obj-dragging .ed-column-chart[data-ooxml-wrap="behind"] {
+  cursor: grabbing;
+}
+
+/* 提示框（Callout）整体选中外框反馈 */
+div[data-type="callout"].ProseMirror-selectednode {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* ED-X-R-08 Phase 2: 交互式表格尺寸网格 */
+.ed-rb-table-grid-wrap {
+  padding: 6px;
+  border-bottom: 1px solid var(--border, #D5DACF);
+  margin-bottom: 4px;
+}
+.ed-rb-table-grid-title {
+  font-size: 11px;
+  color: var(--ink-3, #64748b);
+  margin-bottom: 5px;
+  text-align: center;
+}
+.ed-rb-table-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 15px);
+  gap: 2px;
+}
+.ed-rb-table-grid-cell {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 2px;
+  background: #ffffff;
+  cursor: pointer;
+}
+.ed-rb-table-grid-cell.active {
+  background: #dbeafe;
+  border-color: #2563eb;
+}
+.ed-rb-symbol-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 26px);
+  gap: 2px;
+  padding: 4px;
+}
+
+/* 二级下拉菜单竖排 + 图标徽标（高优先级覆盖 .ed-rb-menu-pop / .ed-rb-menu-panel 横向按钮样式） */
+.ed-rb-menu-pop .ed-rb-menu-list,
+.ed-rb-menu-panel .ed-rb-menu-list {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 172px;
+  padding: 3px;
+}
+.ed-rb-menu-pop .ed-rb-menu-item,
+.ed-rb-menu-panel .ed-rb-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink, #1e293b);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ed-rb-menu-pop .ed-rb-menu-item:hover:not(:disabled),
+.ed-rb-menu-panel .ed-rb-menu-item:hover:not(:disabled) {
+  background: var(--hover, rgba(24, 24, 27, 0.06));
+}
+.ed-rb-menu-pop .ed-rb-menu-glyph,
+.ed-rb-menu-panel .ed-rb-menu-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 20px;
+  border-radius: 4px;
+  background: rgba(24, 24, 27, 0.06);
+  color: var(--ink-2, #334155);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  flex-shrink: 0;
+}

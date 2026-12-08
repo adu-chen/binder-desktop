@@ -1,0 +1,55 @@
+/* Binder UI · themes-dark.css
+ * Phase 1A 连续行段切片（源 styles.css L182–L233）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* ============================================================
+   深色主题（墨夜深色）· 品牌锈红保持 #C24A2A 不变
+   仅小字/图标使用同色相提亮 --accent-text；文档纸张保持浅色，深色下默认柔化。
+   ============================================================ */
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-page:     #171916;
+  --bg-elevated: #1E211D;
+  --bg-sunken:   #111310;
+  --canvas-bg:   #141614;
+  --bg-card:     #232621;
+  --bg-overlay:  rgba(231, 234, 227, 0.06);
+
+  --ink:   #E7EAE3;
+  --ink-2: #C6CCC1;
+  --ink-3: rgba(231, 234, 227, 0.72);
+  --ink-4: rgba(231, 234, 227, 0.50);
+  --ink-5: rgba(231, 234, 227, 0.30);
+  --ink-6: rgba(231, 234, 227, 0.14);
+
+  --rule:        rgba(231, 234, 227, 0.12);
+  --rule-strong: rgba(231, 234, 227, 0.22);
+  --rule-faint:  rgba(231, 234, 227, 0.07);
+
+  /* 深色跟随下纸张默认柔化（用户仍可用「页面背景颜色」显式覆盖） */
+  --page-paper: #EFEEE7;
+
+  /* 品牌红不动；仅深底小字使用同色相提亮 */
+  --accent-text: #DC6E50;
+  --rust-2:      #E08A72;
+  --danger:      #E08A72;
+  --danger-bg:   rgba(224, 138, 114, 0.14);
+  /* 克制的语义蓝：深底 9.16:1 (on --bg-page)，避免高饱和 #7FA6FF 抢朱砂 */
+  --blue:        #9CBFD9;
+
+  /* 语义色提亮，保证深底可读 */
+  --forest:    #5C9A72;
+  --forest-2:  #7CB894;
+  --forest-bg: rgba(92, 154, 114, 0.16);
+  --gold:      #D6A94E;
+  --gold-bg:   rgba(214, 169, 78, 0.16);
+
+  /* Phase 1A 缺失语义 token 的墨夜覆盖 */
+  --fg-muted:     #A9AEA4;
+  --status-ok:    #5C9A72;
+  --status-warn:  #D6A94E;
+  --status-error: #E08A72;
+  --shadow-2:     0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-3:     0 18px 48px rgba(0, 0, 0, 0.55);
+}
+

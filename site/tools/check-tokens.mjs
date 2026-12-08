@@ -4,7 +4,7 @@
  *
  * 校验三件事：
  *   1. site/src/styles/tokens.css 恰好声明 28 个共享 token；
- *   2. 每个值都与 src/styles.css 的 :root 浅色主题逐字一致；
+ *   2. 每个值都与 src/styles/tokens.css 的 :root 浅色主题逐字一致；
  *   3. site/src/assets/fonts 下三个 woff2 与 public/fonts 的同名文件 sha256 一致。
  *
  * 只读，不写文件。CLI 失败退出码 1。
@@ -48,7 +48,7 @@ export const SHARED_TOKEN_NAMES = [
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const PROJECT_ROOT = resolve(HERE, "../..");
-export const DESKTOP_CSS = "src/styles.css";
+export const DESKTOP_CSS = "src/styles/tokens.css";
 export const SITE_CSS = "site/src/styles/tokens.css";
 
 const FONT_FILES = [

@@ -79,6 +79,7 @@ import { tabsStore } from "../store/tabsStore";
 import { flushOpenEditorSessionSnapshots, openDocument } from "./edService";
 import { parseMarkdownForEditing } from "../components/ed/markdown/markdownCodec";
 import { workspaceShell } from "../store/workspaceShell";
+import { acctStore } from "../store/acctStore";
 import { modelStore } from "../store/modelStore";
 import { humanizeToolParams } from "../components/ag/toolLabels";
 import { parseDeliverablesResult } from "../components/ag/DeliverablesCard";
@@ -143,7 +144,7 @@ export type AgTurnEvent = AgTurnEventEnvelope & (
   | { type: "decision_request_resolved"; requestId: string; outcome: string }
   | { type: "clarification_required"; text: string }
   | { type: "done"; stopReason: string; usage?: { inputTokens: number; outputTokens: number } }
-  | { type: "error"; code: string; message: string; retriable: boolean; diagnostic?: AgentFailureDiagnostic }
+  | { type: "error"; code: string; message: string; retriable: boolean; reauthRequired?: boolean; diagnostic?: AgentFailureDiagnostic }
 );
 
 export const AGENT_EDIT_RUNTIME_PROFILE = "agent-edit-1.0" as const;
@@ -2218,6 +2219,9 @@ async function startTurnWithOptions(
           agStore.clearTurnPendingDecision(sessionId, turnId);
           agStore.finishMessage(sessionId, assistantId);
           agStore.settleStaleTurnTools(sessionId, turnId);
+          if (ev.reauthRequired === true) {
+            acctStore.markReauthRequired();
+          }
           agStore.setTurnStatus(
             sessionId,
             turnId,
@@ -2230,6 +2234,7 @@ async function startTurnWithOptions(
             role: "assistant",
             content: `[${ev.code}] ${ev.message}${diagnosticSummary(failureDiagnostic(ev.diagnostic))}`,
             error: true,
+            reauthRequired: ev.reauthRequired === true ? true : undefined,
             turnId,
             relPath: turnActiveDocPath ?? null,
             turnStatus:

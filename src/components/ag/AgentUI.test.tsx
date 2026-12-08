@@ -2494,10 +2494,16 @@ describe("AgentPanel 门禁三路分流（S3）", () => {
   });
   afterEach(cleanup);
 
-  function seedError(content: string) {
+  function seedError(content: string, reauthRequired?: boolean) {
     const id = agStore.newSession();
     agStore.pushMessage(id, { id: `u-${Date.now()}`, role: "user", content: "发起调用" });
-    agStore.pushMessage(id, { id: `err-${Date.now()}`, role: "assistant", content, error: true });
+    agStore.pushMessage(id, {
+      id: `err-${Date.now()}`,
+      role: "assistant",
+      content,
+      error: true,
+      reauthRequired,
+    });
   }
 
   it("ENT_NO_TOKEN → 清态并呈现直达账户的重认证入口", () => {
@@ -2508,6 +2514,17 @@ describe("AgentPanel 门禁三路分流（S3）", () => {
     expect(acctStore.getSnapshot().reauthRequired).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "登录 / 重新认证" }));
     expect(opened).toEqual(["account"]);
+    cleanup();
+
+    // SYS-ACCT-0-TLS-REAUTH-01：AG_GATE_DENIED + reauthRequired: true 必须归入 auth 而非 quota
+    agStore.reset();
+    acctStore.resetForTest();
+    seedError("[AG_GATE_DENIED] 会话已过期，请重新登录", true);
+    render(<AgentPanel />);
+    expect(acctStore.getSnapshot().reauthRequired).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "登录 / 重新认证" }));
+    expect(opened).toEqual(["account", "account"]);
+    expect(screen.queryByRole("button", { name: "查看订阅与配额" })).toBeNull();
     off();
   });
 
@@ -2520,6 +2537,15 @@ describe("AgentPanel 门禁三路分流（S3）", () => {
     fireEvent.click(screen.getByRole("button", { name: "查看订阅与配额" }));
     fireEvent.click(screen.getByRole("button", { name: "配置 BYOK" }));
     expect(opened).toEqual(["billing", "models"]);
+    cleanup();
+
+    // 未携带 reauthRequired 的 AG_GATE_DENIED 仍保持配额/订阅分流，不误报重认证
+    agStore.reset();
+    acctStore.resetForTest();
+    seedError("[AG_GATE_DENIED] 当前方案不支持此能力", false);
+    render(<AgentPanel />);
+    expect(acctStore.getSnapshot().reauthRequired).toBe(false);
+    expect(screen.getByRole("button", { name: "查看订阅与配额" })).toBeTruthy();
     off();
   });
 

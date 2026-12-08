@@ -1,0 +1,109 @@
+/* Binder UI · agent-mentions.css
+ * Phase 1A 连续行段切片（源 styles.css L5047–L5152）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* ── 对话区文档/块引用（@mention，PI-AG-09E/F/G） ────────────────────────────── */
+.composer-mentions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2, 4px);
+  margin-bottom: var(--sp-2, 4px);
+}
+.mention-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 6px;
+  background: var(--bg-elevated);
+  border: 0.5px solid var(--rule);
+  border-radius: 10px;
+  font-size: 11px;
+  color: var(--ink-4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mention-chip-x {
+  padding: 0;
+  width: 14px;
+  height: 14px;
+  line-height: 1;
+  background: transparent;
+  border: none;
+  color: var(--ink-4);
+  cursor: pointer;
+}
+.mention-chip-x:hover { color: var(--ink); background: transparent; }
+
+
+
+
+
+
+
+
+.mention-block-option {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 2px 6px;
+  background: transparent;
+  border: none;
+  font-size: 11px;
+  color: var(--ink-4);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mention-block-option:hover { background: var(--bg-elevated); color: var(--ink); }
+
+.mention-inline {
+  max-height: 180px;
+  overflow-y: auto;
+  margin-bottom: var(--sp-2, 4px);
+  padding: var(--sp-2, 4px);
+  background: var(--bg-card);
+  border: 0.5px solid var(--rule);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px var(--bg-overlay);
+}
+
+
+.byok-input {
+  flex: 1;
+  min-width: 160px;
+  padding: 3px 6px;
+  background: var(--bg-card);
+  border: 0.5px solid var(--rule);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.byok-provider {
+  padding: 3px 4px;
+  background: var(--bg-card);
+  border: 0.5px solid var(--rule);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.byok-status { color: var(--ink-4); font-size: 11px; }
+.editor-image-drop-error {
+  position: sticky;
+  bottom: 12px;
+  z-index: calc(var(--z-raised) + 7);
+  width: fit-content;
+  max-width: min(520px, calc(100% - 24px));
+  margin: 12px auto;
+  padding: 8px 10px;
+  border: 1px solid var(--danger, #c84a2f);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+  color: var(--danger, #a93b26);
+  font-size: 12px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+}
+
+.editor-image-drop-error button {
+  margin-left: 10px;
+}
+

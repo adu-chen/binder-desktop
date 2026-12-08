@@ -1,0 +1,885 @@
+/* Binder UI · editor-docx.css
+ * Phase 1A 连续行段切片（源 styles.css L1853–L2734）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* DiffCard 样式变更摘要（PI-ED-11 · D-3 方案A）：样式 op 人读标签行。 */
+.diffcard-styles { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--sp-1); }
+.diffcard-style-tag {
+  font-family: var(--font-mono); font-size: 10px; padding: 1px 6px;
+  background: var(--bg-sunken); border: 0.5px solid var(--rule); border-radius: var(--r-1);
+  color: var(--ink-3);
+}
+.diffcard-table-ops { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--sp-1); }
+.diffcard-table-shape { width: 100%; font-size: 11px; color: var(--ink-2); }
+.diffcard-table-detail { width: 100%; font-size: 11px; color: var(--ink-3); }
+.diffcard-table-shading-detail {
+  width: 100%; display: flex; align-items: center; gap: 5px;
+  font-size: 11px; color: var(--ink-3);
+}
+.diffcard-table-shading-label { min-width: 34px; color: var(--ink-2); font-family: var(--font-mono); }
+.diffcard-table-shading-swatch {
+  width: 16px; height: 16px; border: 1px solid var(--rule); border-radius: 3px; flex: 0 0 auto;
+}
+.diffcard-table-shading-swatch.is-empty {
+  background:
+    linear-gradient(135deg, transparent 45%, var(--rust) 46%, var(--rust) 54%, transparent 55%),
+    var(--bg-card);
+}
+.diffcard-table-shading-detail code { font-size: 10px; color: var(--ink-3); }
+.diffcard-image-ops {
+  display: flex; flex-direction: column; gap: 7px; margin-top: var(--sp-1);
+}
+.diffcard-image-counts { font-size: 11px; color: var(--ink-2); }
+.diffcard-image-operation {
+  padding: 6px 8px; border: 0.5px solid var(--rule); border-radius: var(--r-1);
+  background: var(--bg-sunken); color: var(--ink-3);
+}
+.diffcard-image-operation strong {
+  display: block; margin-bottom: 3px; color: var(--ink-2); font-size: 11px;
+}
+.diffcard-image-detail {
+  overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 10px; line-height: 1.55;
+}
+
+/* 大纲面板（PI-ED-12）：标题树，按级别缩进；点击经 blockId 跳转。 */
+.outline { display: flex; flex-direction: column; gap: 1px; }
+.outline-empty { font-size: 12px; padding: var(--sp-2); }
+.outline-item {
+  display: block; width: 100%; text-align: left;
+  padding: 3px var(--sp-2); font-size: 12px; line-height: 1.5;
+  border: none; border-radius: var(--r-1); background: transparent; color: var(--ink-3);
+  cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.outline-item:hover { background: var(--bg-overlay); color: var(--ink); }
+.outline-item.active {
+  background: color-mix(in srgb, var(--accent, #C24A2A) 10%, transparent);
+  color: var(--accent-text, var(--accent, #C24A2A));
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--accent, #C24A2A);
+}
+.outline-l1 { font-weight: 600; color: var(--ink-2); }
+.outline-l2 { padding-left: calc(var(--sp-2) + 12px); }
+.outline-l3 { padding-left: calc(var(--sp-2) + 24px); }
+.outline-l4 { padding-left: calc(var(--sp-2) + 36px); }
+
+/* 可交互图片（PI-ED-08）：选中显框 + 右下调宽手柄；legacy block 只兼容旧会话显示。 */
+.ed-img-view { position: relative; display: inline-block; max-width: 100%; line-height: 0; }
+.ed-img-view.ed-img-block { display: block; text-align: center; margin: var(--sp-3) 0; }
+.ed-img-view img { max-width: 100%; height: auto; }
+.ed-img-view .ed-img-handle {
+  display: none;
+  position: absolute; right: -7px; bottom: -7px;
+  width: 14px; height: 14px; border-radius: 3px;
+  background: var(--blue, #2563eb); border: 2px solid var(--bg-card);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--blue, #2563eb) 45%, transparent);
+  cursor: nwse-resize; z-index: calc(var(--z-chrome) + 2);
+}
+
+.ed-img-view.selected .ed-img-handle { display: block; }
+.ed-image-move-controls {
+  position: absolute; z-index: calc(var(--z-chrome) + 1); top: calc(-6px / var(--ed-zoom, 1)); right: 0;
+  transform: translateY(-100%) scale(calc(1 / var(--ed-zoom, 1)));
+  transform-origin: bottom right;
+  display: inline-flex; flex-direction: row; align-items: center; gap: 2px;
+  box-sizing: border-box; width: auto; padding: 2px 3px; overflow: visible;
+  border: 0.5px solid var(--rule); border-radius: 7px;
+  background: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12); backdrop-filter: blur(8px);
+  font-size: 11.5px;
+}
+.ed-image-move-controls button:disabled {
+  color: var(--ink-3); opacity: .38; cursor: default;
+}
+.ed-context-label {
+  padding: 0 3px; color: var(--ink); font-size: 11px; font-weight: 650; white-space: nowrap;
+}
+.ed-context-hint {
+  padding: 0 3px; color: var(--ink-3); font-size: 10px; white-space: nowrap;
+}
+.ed-context-color {
+  display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 3px;
+  color: var(--ink-2); font-size: 10px; white-space: nowrap;
+}
+
+/* 编辑加载骨架（PI-ED-07 #7）：大 docx 转换期的即时反馈（不确定进度，诚实不显假百分比）。 */
+.editor-loading {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--sp-3); width: 100%; min-height: 40vh;
+  position: absolute; inset: 0; z-index: calc(var(--z-raised) + 3);
+  background: var(--bg-sunken);
+}
+.editor-loading-spinner {
+  width: 22px; height: 22px; border-radius: 50%;
+  border: 2px solid var(--rule); border-top-color: var(--accent-text);
+  animation: ed-spin 0.8s linear infinite;
+}
+.editor-loading-bar {
+  width: 180px; height: 3px; border-radius: 2px; overflow: hidden;
+  background: var(--bg-sunken); position: relative;
+}
+.editor-loading-bar::after {
+  content: ""; position: absolute; top: 0; left: -40%; width: 40%; height: 100%;
+  background: var(--rust); opacity: 0.6;
+  animation: ed-indeterminate 1.4s ease-in-out infinite;
+}
+@keyframes ed-indeterminate { to { left: 100%; } }
+
+.editor-paper {
+  position: relative;
+  flex: 1; overflow: auto; overflow-anchor: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  padding: var(--sp-8) var(--sp-6);
+  /* 画布：跟随浅/深主题；纸张/幻灯片/HTML 内容区各自独立，不随画布变化。 */
+  background: var(--canvas-bg);
+}
+.editor-paper-image-drop-active {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--rust) 75%, transparent);
+  background: color-mix(in srgb, var(--rust) 4%, transparent);
+}
+.editor-paper > .ed-docx-scaled-host {
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  margin-inline: auto;
+  overflow: clip;
+}
+
+.editor-paper .ed-docx-scaled-stage .ProseMirror { zoom: 1; }
+.editor-paper .ed-docx-scaled-stage > .editor-content-loading { visibility: hidden; pointer-events: none; }
+
+/* EditorContent 包装 div（2026-07-03 修复：内容极少时 flex item shrink-to-fit 使纸张塌缩成窄条）——
+   占满可用宽、内部再居中；纸张宽度恒由 .ProseMirror 自身规则决定（常规 max-width / 分页固定纸宽）。 */
+.editor-paper > div:not(.ed-docx-scaled-host):not(.ed-paper-ruler):not(.editor-loading):not(.editor-image-drop-error):not(.ed-multi-page-wrap):not(.outline-thumb-mirror) {
+  width: 100%; display: flex; justify-content: center; align-items: flex-start;
+}
+/* 覆盖式 Ribbon 的顶部可滚动留白；由 Editor 按实际 Ribbon 高度写入 height。 */
+.editor-paper > .ed-toolbar-overlay-spacer {
+  flex: 0 0 auto;
+  width: 100%;
+  display: block;
+  pointer-events: none;
+}
+/* Markdown 源码视图：等宽字体全高编辑区，深色背景增强对比。 */
+.editor-source-view {
+  width: 100%; max-width: var(--ed-content-width, 720px); height: 100%; min-height: 60vh;
+  margin-inline: auto;
+  zoom: var(--ed-zoom, 1);
+  padding: var(--sp-6); border: none; outline: none; resize: none;
+  font-family: "SF Mono", "Cascadia Code", "Fira Code", Menlo, monospace;
+  font-size: 14px; line-height: 1.65;
+  color: var(--ink); background: var(--bg-sunken);
+  tab-size: 2; white-space: pre-wrap; word-wrap: break-word;
+}
+/* BDocx 首轮 setContent + 分页 settled 前仍挂载真实 EditorContent 供布局测量，但不揭示中间回填帧。 */
+.editor-paper > .editor-content-loading { visibility: hidden; pointer-events: none; }
+.editor-paper .ProseMirror {
+  /* 编辑预览区缩放（视图态）：CSS zoom 缩放纸张会重排布局，滚动条自适应；分页测量按 computed zoom 归一化。 */
+  zoom: var(--ed-zoom, 1);
+  width: 100%;
+  max-width: var(--ed-content-width, 720px);
+  background: var(--bg-card);
+  border: 0.5px solid var(--rule);
+  border-radius: var(--r-1);
+  padding: var(--sp-8);
+  min-height: 60vh;
+  outline: none;
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--ink);
+}
+
+/* 文档纸面作用域：深色主题下纸张仍为浅色，纸内文字/分割线沿用纸墨；
+   深色页面（.ed-dark-page，文档级开关）保持原样，不受影响。 */
+.editor-paper:not(.ed-dark-page) .ProseMirror {
+  --ink:   #2B302B;
+  --ink-2: #41473F;
+  --ink-3: rgba(43, 48, 43, 0.76);
+  --ink-4: rgba(43, 48, 43, 0.55);
+  --ink-5: rgba(43, 48, 43, 0.34);
+  --ink-6: rgba(43, 48, 43, 0.17);
+  --rule:        rgba(43, 48, 43, 0.10);
+  --rule-strong: rgba(43, 48, 43, 0.20);
+  --rule-faint:  rgba(43, 48, 43, 0.06);
+  --bg-overlay:  rgba(43, 48, 43, 0.05);
+  --bg-card:     var(--page-paper);
+}
+
+.editor-paper .ProseMirror p { margin: 0 0 var(--sp-3); }
+/* 选区高亮统一走 PM Decoration 链路（ED-SELECTION-PERSIST-01 · 统一链路）：原生 ::selection 透明
+   禁用——原生是"连续大块"（line-box），span 是"分行"（内容盒），二者视觉不一致。统一后聚焦拖选
+   与失焦持久化都是同一条 decoration 渲染（span 分行样式），聚焦/失焦观感完全一致。 */
+.editor-paper .ProseMirror::selection,
+.editor-paper .ProseMirror ::selection,
+.editor-paper .ProseMirror.ProseMirror-hideselection::selection,
+.editor-paper .ProseMirror.ProseMirror-hideselection *::selection,
+.ProseMirror.rm-paginated .rm-page-gap::selection,
+.ProseMirror.rm-paginated .rm-page-gap *::selection {
+  background: transparent;
+}
+/* 选区失焦持久化（ED-SELECTION-PERSIST-01）：blur 后原生长条高亮消失，本装饰作为视觉副本，
+   比原生选区略淡以区分"未聚焦"状态；focus（用户点击编辑器内）即清除（恢复原生）。
+   注意：用纯 rgba 而非 color-mix()——后者需 Safari 16.2+/macOS 13.1+，旧系统 WKWebView 不支持时
+   整条 background-color 失效（装饰存在但不可见），这正是此前"失焦后选区消失"的隐藏根因之一。 */
+.editor-paper .ProseMirror .pm-selection-persist {
+  background-color: rgba(37, 99, 235, 0.16);
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.28);
+  border-radius: 1px;
+}
+.editor-paper .ProseMirror h1,
+.editor-paper .ProseMirror h2,
+.editor-paper .ProseMirror h3,
+.editor-paper .ProseMirror h4,
+.editor-paper .ProseMirror h5,
+.editor-paper .ProseMirror h6 {
+  margin: 1.35em 0 .55em;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.editor-paper .ProseMirror h1 { font-size: 28px; }
+.editor-paper .ProseMirror h2 { font-size: 23px; }
+.editor-paper .ProseMirror h3 { font-size: 19px; }
+.editor-paper .ProseMirror h4 { font-size: 17px; }
+.editor-paper .ProseMirror h5 { font-size: 15px; }
+.editor-paper .ProseMirror h6 { font-size: 14px; color: var(--ink-2); }
+.editor-paper .ProseMirror ul,
+.editor-paper .ProseMirror ol { --rm-list-indent: 1.6em; margin: 0 0 var(--sp-3); padding-left: var(--rm-list-indent); }
+.editor-paper .ProseMirror li > p { margin: 0; }
+.editor-paper .ProseMirror blockquote {
+  margin: var(--sp-4) 0;
+  padding: var(--sp-2) var(--sp-4);
+  border-left: 3px solid var(--gold);
+  color: var(--ink-2);
+  background: color-mix(in srgb, var(--gold) 8%, transparent);
+}
+.editor-paper .ProseMirror pre {
+  margin: var(--sp-4) 0;
+  padding: var(--sp-3) var(--sp-4);
+  overflow-x: auto;
+  border: 0.5px solid var(--rule);
+  border-radius: var(--r-1);
+  background: var(--bg-sunken);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.editor-paper .ProseMirror code {
+  padding: 0.12em 0.3em;
+  border-radius: 3px;
+  background: var(--bg-sunken);
+  font-family: var(--font-mono);
+  font-size: .9em;
+}
+.editor-paper .ProseMirror pre code { padding: 0; background: transparent; }
+.editor-paper .ProseMirror hr { margin: var(--sp-6) 0; border: 0; border-top: 1px solid var(--rule); }
+.editor-paper .ProseMirror a { color: var(--blue, #2563eb); text-decoration: underline; text-underline-offset: 2px; }
+.editor-paper .ProseMirror img { max-width: 100%; height: auto; border-radius: var(--r-1); }
+.editor-paper .ProseMirror .tableWrapper {
+  position: relative;
+  overflow: visible;
+  margin: var(--sp-4) 0;
+  padding-top: 0;
+}
+.editor-paper .ProseMirror .tableWrapper.ProseMirror-selectednode {
+  outline: 2px solid var(--accent, #2563eb);
+  outline-offset: 2px;
+  border-radius: var(--r-1);
+}
+.editor-paper .ProseMirror table {
+  width: 100%; max-width: 100%; margin: 0; overflow: hidden;
+  border-collapse: collapse; table-layout: fixed;
+}
+.editor-paper .ProseMirror table colgroup { display: table-column-group; }
+.editor-paper .ProseMirror table col { display: table-column; }
+.editor-paper .ProseMirror th,
+.editor-paper .ProseMirror td { position: relative; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); vertical-align: top; text-align: left; overflow-wrap: break-word; word-break: break-word; }
+.editor-paper .ProseMirror th { background: var(--bg-sunken); font-weight: 650; }
+/* 官方插件仍负责 TableView/colgroup 同步；隐藏其重复蓝色装饰，拖拽命中由下方显式热区承担。 */
+.editor-paper .ProseMirror .column-resize-handle {
+  position: absolute; z-index: calc(var(--z-raised) + 19); top: 0; right: -4px; bottom: 0;
+  width: 8px; background: transparent; pointer-events: none; opacity: 0;
+}
+.editor-paper .ProseMirror.resize-cursor,
+.editor-paper .ProseMirror.resize-cursor * { cursor: col-resize !important; }
+/* BDocx 显式列宽热区：默认不覆盖原表格边框，仅悬停边界时提供轻量反馈。 */
+.editor-paper .ProseMirror .bdocx-column-resize-handle {
+  position: absolute; z-index: calc(var(--z-raised) + 23); top: -1px; right: -6px; bottom: -1px; width: 12px;
+  cursor: col-resize; pointer-events: auto;
+}
+.editor-paper .ProseMirror .bdocx-column-resize-handle::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px;
+  border-radius: 2px; background: var(--blue, #2563eb); opacity: 0;
+}
+.editor-paper .ProseMirror .bdocx-column-resize-handle:hover::after { opacity: .72; }
+.editor-paper .ProseMirror .selectedCell::after {
+  position: absolute; z-index: calc(var(--z-raised) + 1); inset: 0; content: ""; pointer-events: none;
+  background: color-mix(in srgb, var(--blue, #2563eb) 16%, transparent);
+}
+.editor-paper .ProseMirror ul[data-type="taskList"] { list-style: none; padding-left: 0; }
+.editor-paper .ProseMirror ul[data-type="taskList"] li { display: flex; gap: var(--sp-2); align-items: flex-start; }
+.editor-paper .ProseMirror ul[data-type="taskList"] li > label { margin-top: .35em; }
+.editor-paper .ProseMirror:focus { outline: none; }
+
+/* 分页呈现（BR-ED-DATA-003）：docx 编辑开 A4 纸张观感；几何变量由 PaginationExtension 写入（TS 常量为源）。
+   分页缝为 Decoration.widget（纯呈现、不改模型不产脏态、不阻挡编辑，X-FORBID-005）。 */
+.editor-paper:has(.ProseMirror.rm-paginated) { background: var(--canvas-bg); justify-content: flex-start; align-items: center; }
+
+/* 分页缝（PI-ED-06 / PI-ED-16）：页尾补足(fill) + 白色下页边 + 灰色装订缝（含页码）+
+   白色上页边，全宽出血覆盖左右页边距。Block 断点使用 div；普通段落行间断点使用 span widget，
+   但显式建立独立 block 盒，避免继承段落字号/行高后额外放大分页缝。 */
+.ProseMirror.rm-paginated .rm-page-gap {
+  margin: 0 calc(-1 * var(--rm-page-margin-right, var(--rm-page-margin-x))) 0 calc(-1 * var(--rm-page-margin-left, var(--rm-page-margin-x)));
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+/* 列表项之间插入分页缝时，widget 位于 ul/ol 内部，需额外抵消列表左缩进以对齐纸张左边缘。 */
+.ProseMirror.rm-paginated :is(ul:not([data-type="taskList"]), ol) > .rm-page-gap {
+  margin-left: calc(-1 * var(--rm-page-margin-left, var(--rm-page-margin-x)) - var(--rm-list-indent, 1.6em));
+}
+.ProseMirror.rm-paginated .rm-page-gap-block {
+  display: flow-root; /* BFC：使 gutter 上下 margin 在缝内部起作用（不塌陷出去） */
+}
+.ProseMirror.rm-paginated .rm-page-gap-inline {
+  display: block;
+  width: auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  font-size: 0;
+  line-height: 0;
+  letter-spacing: normal;
+  text-align: left;
+  white-space: normal;
+  text-indent: 0;
+}
+.ProseMirror.rm-paginated .rm-page-gap-inline > .rm-page-gap-fill,
+.ProseMirror.rm-paginated .rm-page-gap-inline > .rm-page-gap-gutter {
+  display: block;
+}
+.ProseMirror.rm-paginated .rm-page-gap-fill {
+  height: var(--rm-page-fill, 0px);
+  background: transparent;
+}
+.ProseMirror.rm-paginated .rm-page-gap-gutter {
+  position: relative;
+  height: var(--rm-page-gap);
+  margin-top: var(--rm-page-margin-y);
+  margin-bottom: var(--rm-page-margin-y);
+  background: transparent;
+  border-top: none;
+  border-bottom: none;
+}
+.ProseMirror.rm-paginated .rm-page-gap-num {
+  position: absolute;
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-4);
+}
+
+/* 原生 DOCX 文档标题 / 副标题 / 分页符保真样式与页面标尺、页眉页脚、水印、网格线、格式标记 */
+.editor-paper .ProseMirror p[data-docx-style-role="title"] {
+  font-size: 28pt;
+  line-height: 1.25;
+  margin: 12pt 0 6pt;
+}
+.editor-paper .ProseMirror p[data-docx-style-role="subtitle"] {
+  font-size: 14pt;
+  color: #595959;
+  line-height: 1.35;
+  margin: 4pt 0 12pt;
+}
+.editor-paper .ProseMirror [data-page-break="before"] {
+  page-break-before: always;
+  break-before: page;
+  position: relative;
+}
+/* 非分页流式视图：保留块级段前分页提示线；真实纸张分页模式（.rm-paginated）已由物理页缝承担翻页，常态不渲染多余横线也不占高度。 */
+.editor-paper .ProseMirror:not(.rm-paginated) [data-page-break="before"]::before {
+  content: "——— 分页符 (Page Break) ———";
+  display: block;
+  width: 100%;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--ink-4);
+  border-top: 1px dashed var(--rule-strong);
+  padding-top: 2px;
+  margin-bottom: 6px;
+  pointer-events: none;
+  user-select: none;
+}
+/* 真实分页模式下开启格式标记 ¶ 时，在段首左侧页边距显示与 Word 一致的零占位小黑点 ▪（与行号互斥，避免覆盖行号）。 */
+.editor-paper.ed-show-pilcrow:not(.ed-line-numbers-continuous):not(.ed-line-numbers-perpage) .ProseMirror.rm-paginated [data-page-break="before"]::before {
+  content: "▪";
+  position: absolute;
+  left: -12px;
+  top: 0.35em;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--ink-4);
+  pointer-events: none;
+  user-select: none;
+}
+/* 独立分页符 HR：非分页流式视图保持虚线胶囊；真实分页模式下常态零高度隐形（避免占 50px 空间或污染所见即所得），
+   仅在开启格式标记 ¶ 或选中节点时以零高度覆盖线显示，确保切换 ¶ 不引起任何分页跳动。 */
+.editor-paper .ProseMirror:not(.rm-paginated) hr.ed-page-break,
+.editor-paper .ProseMirror:not(.rm-paginated) hr[data-page-break="1"] {
+  position: relative;
+  border: 0;
+  border-top: 1px dashed rgba(37, 99, 235, 0.55);
+  margin: var(--sp-4) 0;
+  height: 18px;
+  page-break-after: always;
+  break-after: page;
+}
+.editor-paper .ProseMirror:not(.rm-paginated) hr.ed-page-break::after,
+.editor-paper .ProseMirror:not(.rm-paginated) hr[data-page-break="1"]::after {
+  content: "分页符 (Page Break)";
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 8px;
+  background: var(--ed-page-bg, var(--page-paper));
+  color: #2563EB;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 16px;
+  user-select: none;
+}
+.editor-paper .ProseMirror.rm-paginated hr.ed-page-break,
+.editor-paper .ProseMirror.rm-paginated hr[data-page-break="1"] {
+  position: relative;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  height: 0;
+  overflow: visible;
+  page-break-after: always;
+  break-after: page;
+}
+.editor-paper .ProseMirror.rm-paginated hr.ed-page-break::after,
+.editor-paper .ProseMirror.rm-paginated hr[data-page-break="1"]::after {
+  display: none;
+}
+.editor-paper.ed-show-pilcrow .ProseMirror.rm-paginated hr.ed-page-break,
+.editor-paper.ed-show-pilcrow .ProseMirror.rm-paginated hr[data-page-break="1"],
+.editor-paper .ProseMirror.rm-paginated hr.ed-page-break.ProseMirror-selectednode,
+.editor-paper .ProseMirror.rm-paginated hr[data-page-break="1"].ProseMirror-selectednode {
+  border-top: 1px dashed rgba(37, 99, 235, 0.55);
+}
+.editor-paper.ed-show-pilcrow .ProseMirror.rm-paginated hr.ed-page-break::after,
+.editor-paper.ed-show-pilcrow .ProseMirror.rm-paginated hr[data-page-break="1"]::after,
+.editor-paper .ProseMirror.rm-paginated hr.ed-page-break.ProseMirror-selectednode::after,
+.editor-paper .ProseMirror.rm-paginated hr[data-page-break="1"].ProseMirror-selectednode::after {
+  content: "分页符 (Page Break)";
+  display: block;
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 8px;
+  background: var(--ed-page-bg, var(--page-paper));
+  color: #2563EB;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* 原生 DOCX 高保真扩展节点：Callout 边框底纹框 / CoverPage 封面页 / TocBlock 目录 / MathNode 公式 */
+.editor-paper .ProseMirror .ed-callout {
+  margin: var(--sp-3) 0;
+  padding: 10px 14px;
+  border-radius: 4px;
+  line-height: 1.5;
+}
+.editor-paper .ProseMirror .ed-callout > *:last-child { margin-bottom: 0; }
+
+.editor-paper .ProseMirror .ed-cover-page,
+.editor-paper .ProseMirror .ed-toc {
+  position: relative;
+}
+.ed-cover-page-paper { display: flow-root; }
+.editor-paper .ProseMirror .ed-cover-page-paper :is(p,h1,h2,h3,h4,h5,h6) {
+  margin: 0;
+}
+/* 导入 DOCX 封面保留原文内联字号；Binder 自建封面（data-cover-source="binder"）走出版级字阶，不被重置为 14px 正文。 */
+.editor-paper .ProseMirror .ed-cover-page-paper:not([data-cover-source="binder"]) :is(p,h1,h2,h3,h4,h5,h6) {
+  font: inherit;
+}
+.ed-toc-actions {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 0;
+  z-index: calc(var(--z-raised) + 4);
+  opacity: 0;
+}
+.ed-toc:hover .ed-toc-actions,
+.ed-toc:focus-within .ed-toc-actions { opacity: 1; }
+.ed-toc-actions[hidden] { display: none; }
+.ed-toc-refresh,
+.ed-toc-remove {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+  border: 0.5px solid var(--rule-strong);
+  border-radius: var(--r-1);
+  background: var(--bg-card);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.ed-toc-remove:hover { color: var(--accent-text); border-color: var(--accent-text); }
+.ed-toc-refresh:hover { background: var(--bg-overlay); color: var(--ink); }
+.editor-paper .ProseMirror .ed-toc {
+  position: relative;
+  margin: 8px 0 22px;
+  padding: 14px 16px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.editor-paper .ProseMirror .ed-toc:hover {
+  border-color: rgba(15, 71, 97, 0.16);
+}
+.editor-paper .ProseMirror .ed-toc.ProseMirror-selectednode {
+  border-color: rgba(21, 96, 130, 0.48);
+  background: rgba(21, 96, 130, 0.03);
+}
+.editor-paper .ProseMirror .ed-toc-bar { margin: 0 0 8px; }
+.ed-toc-title {
+  margin: 0 !important;
+  font-weight: 650;
+  color: #0f4761;
+}
+/* 目录版式：商务（左侧主题色条 + 浅底） / 紧凑（缩窄行距） */
+.editor-paper .ProseMirror .ed-toc.ed-toc-style-modern {
+  border-left: 3px solid #156082;
+  border-radius: 2px 6px 6px 2px;
+  background: #f8fafc;
+  padding: 16px 18px;
+}
+.editor-paper .ProseMirror .ed-toc.ed-toc-style-modern .ed-toc-title {
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(21, 96, 130, 0.22);
+  letter-spacing: 0.02em;
+}
+.editor-paper .ProseMirror .ed-toc.ed-toc-style-compact {
+  padding: 10px 12px;
+}
+.editor-paper .ProseMirror .ed-toc.ed-toc-style-compact .ed-toc-entry {
+  margin: 0 0 2px !important;
+  font-size: 0.94em;
+}
+.ed-toc-entry {
+  display: flex;
+  align-items: baseline;
+  margin: 0 0 5px !important;
+}
+.ed-toc-leader {
+  flex: 1;
+  min-width: .5em;
+  margin-inline-start: .5em;
+  border-bottom: 1px dotted var(--rule-strong);
+}
+.ed-toc.ed-toc-leader-dash .ed-toc-leader {
+  border-bottom-style: dashed;
+}
+.ed-toc.ed-toc-leader-none .ed-toc-leader {
+  border-bottom-color: transparent;
+}
+.ed-toc.is-no-pages .ed-toc-entry {
+  justify-content: flex-start;
+}
+.ed-toc-page {
+  flex: 0 0 5ch;
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ed-toc-link {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+button.ed-toc-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+button.ed-toc-link:hover { text-decoration: underline; }
+button.docx-toc-line {
+  width: 100%;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
+.docx-toc-text { min-width: 0; overflow-wrap: anywhere; }
+.ed-toc-title-input { width: 7em; font: inherit; }
+.ed-toc-level-2 { padding-inline-start: 1em; }
+.ed-toc-level-3 { padding-inline-start: 2em; }
+.ed-toc-level-4 { padding-inline-start: 3em; }
+.ed-toc-level-5 { padding-inline-start: 4em; }
+.ed-toc-level-6 { padding-inline-start: 5em; }
+.ed-toc-empty { margin: 0 !important; color: var(--ink-4); font-style: italic; }
+
+.ed-math { position: relative; }
+.ed-math-render { cursor: pointer; }
+.ed-math-render[aria-readonly="true"] { cursor: default; }
+.ed-math-block {
+  display: block;
+  text-align: center;
+}
+.ed-math-block .ed-math-render { display: block; }
+.ed-math-render[hidden],
+.ed-math-notice[hidden] { display: none; }
+.ed-math-field {
+  display: inline-block;
+  font-size: 1em;
+  color: inherit;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  vertical-align: baseline;
+  --padding: 0;
+  --contains-highlight-background-color: rgba(37, 99, 235, 0.05);
+  --selection-background-color: rgba(37, 99, 235, 0.14);
+  --selection-color: currentColor;
+}
+.ed-math-inline .ed-math-field::part(container),
+.ed-math-inline .ed-math-field::part(content) { padding: 0; }
+.ed-math-field:focus-within {
+  outline: 1px solid var(--blue, #2563eb);
+  outline-offset: 2px;
+}
+.ed-math-field::part(menu-toggle),
+.ed-math-field::part(virtual-keyboard-toggle) { display: none; }
+.ed-math-notice {
+  position: absolute;
+  inset: 100% auto auto 0;
+  z-index: calc(var(--z-raised) + 5);
+  white-space: nowrap;
+  padding: 4px 6px;
+  background: var(--bg-card);
+  color: var(--ink);
+}
+
+/* 原生 DOCX 复杂对象只读保护块（textbox / chart / smartart / revision / field 等无损透传回写）：
+   纸面所见即所得——常态不凭空注入“OOXML 受保护对象”文案或虚线警示框，保持原段落外观；
+   仅在悬停/选中时通过不占布局空间的 outline + 浮动操作栏提示只读保护与交互（环绕/删除/转换）。 */
+.editor-paper .ProseMirror [data-docx-protected="1"] {
+  position: relative;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  padding: 0;
+  margin: 0 0 var(--sp-3);
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+.editor-paper .ProseMirror [data-docx-protected="1"]:hover:not(.ed-protected-object-selected):not(.ed-protected-object-editable) {
+  outline: 1px dashed rgba(181, 138, 46, 0.48);
+  outline-offset: 2px;
+}
+.editor-paper .ProseMirror [data-docx-protected="1"]::before {
+  content: none;
+}
+
+.ed-paper-ruler-track {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.ed-paper-ruler-margin-left,
+.ed-paper-ruler-margin-right {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(43, 48, 43, 0.08);
+  pointer-events: none;
+}
+.ed-paper-ruler-margin-left {
+  left: 0;
+  border-right: 1px solid rgba(194, 65, 12, 0.55);
+}
+.ed-paper-ruler-margin-right {
+  right: 0;
+  border-left: 1px solid rgba(194, 65, 12, 0.55);
+}
+.ed-paper-ruler-tick {
+  position: absolute;
+  bottom: 1px;
+  transform: translateX(-50%);
+  z-index: var(--z-raised);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--ink-3, #475569);
+  line-height: 1;
+  padding-top: 6px;
+  pointer-events: none;
+}
+.ed-paper-ruler-tick::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 1px;
+  height: 5px;
+  background: rgba(15, 23, 42, 0.28);
+}
+.ed-paper-ruler-tick.minor {
+  height: 6px;
+  padding-top: 0;
+}
+.ed-paper-ruler-tick.minor::before {
+  top: auto;
+  bottom: 0;
+  height: 4px;
+  background: rgba(15, 23, 42, 0.18);
+}
+.ed-paper-ruler-tick.in-margin {
+  color: var(--ink-5, #94a3b8);
+}
+.editor-paper.ed-show-gridlines .ProseMirror:not(.rm-paginated),
+.editor-paper.ed-show-gridlines .rm-page-backdrop {
+  background-image:
+    linear-gradient(to right, rgba(100, 116, 139, 0.22) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(100, 116, 139, 0.22) 1px, transparent 1px) !important;
+  background-size: 24px 24px !important;
+}
+.editor-paper.ed-dark-page.ed-show-gridlines .ProseMirror:not(.rm-paginated),
+.editor-paper.ed-dark-page.ed-show-gridlines .rm-page-backdrop {
+  background-image:
+    linear-gradient(to right, rgba(226, 232, 240, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(226, 232, 240, 0.14) 1px, transparent 1px) !important;
+  background-size: 24px 24px !important;
+}
+.editor-paper.ed-show-pilcrow .ProseMirror p::after,
+.editor-paper.ed-show-pilcrow .ProseMirror h1::after,
+.editor-paper.ed-show-pilcrow .ProseMirror h2::after,
+.editor-paper.ed-show-pilcrow .ProseMirror h3::after,
+.editor-paper.ed-show-pilcrow .ProseMirror h4::after,
+.editor-paper.ed-show-pilcrow .ProseMirror h5::after,
+.editor-paper.ed-show-pilcrow .ProseMirror h6::after {
+  content: " ¶";
+  color: var(--ink-5, #94a3b8);
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  pointer-events: none;
+  user-select: none;
+}
+.editor-paper.ed-show-pilcrow .ProseMirror br:not(.ProseMirror-trailingBreak)::before {
+  content: "↵";
+  color: var(--ink-5, #94a3b8);
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  margin-right: 1px;
+  pointer-events: none;
+  user-select: none;
+}
+.editor-paper.ed-show-pilcrow .ProseMirror br[data-docx-page-break="1"]::before {
+  content: " ⋯分页符⋯ ";
+  color: #2563EB;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  margin: 0 2px;
+  pointer-events: none;
+  user-select: none;
+}
+.editor-paper.ed-dark-page {
+  --ed-page-bg: #1e1e22;
+}
+.editor-paper.ed-dark-page .ProseMirror {
+  background: #1e1e22 !important;
+  background-color: #1e1e22 !important;
+  color: #e6e4df !important;
+}
+.editor-paper.ed-dark-page .ProseMirror.rm-paginated {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+.editor-paper.ed-dark-page .rm-page-backdrop {
+  background: #1e1e22 !important;
+}
+.editor-paper.ed-dark-page .ProseMirror .ed-cover-page,
+.editor-paper.ed-dark-page .ProseMirror .ed-cover-page-paper {
+  background: #1e1e22 !important;
+  color: #e6e4df !important;
+}
+.editor-paper.ed-dark-page .ProseMirror .rm-page-gap,
+.editor-paper.ed-dark-page .ProseMirror .rm-page-gap-fill {
+  background-color: transparent !important;
+}
+.editor-paper.ed-dark-page .ProseMirror h6 { color: #c7c5bf; }
+.editor-paper.ed-dark-page .ProseMirror p[data-docx-style-role="subtitle"] { color: #b4b2ac; }
+.editor-paper.ed-dark-page .ProseMirror blockquote {
+  color: #e6e4df;
+  background: rgba(181, 138, 46, 0.16);
+}
+.editor-paper.ed-dark-page .ProseMirror .ed-callout {
+  background-color: rgba(37, 99, 235, 0.16) !important;
+  color: #e6e4df;
+}
+.editor-paper.ed-dark-page .ed-toc-title,
+.editor-paper.ed-dark-page .ed-toc-entry { color: #e6e4df; }
+.editor-paper.ed-dark-page .ed-toc-level-3,
+.editor-paper.ed-dark-page .ed-toc-level-4,
+.editor-paper.ed-dark-page .ed-toc-level-5,
+.editor-paper.ed-dark-page .ed-toc-level-6 { color: #b4b2ac; }
+.editor-paper.ed-dark-page .ed-toc-level-select {
+  background: #1b1c20;
+  border-color: rgba(230, 228, 223, 0.2);
+  color: #e6e4df;
+}
+.editor-paper.ed-dark-page .ProseMirror pre,
+.editor-paper.ed-dark-page .ProseMirror code,
+.editor-paper.ed-dark-page .ProseMirror th {
+  background: #28292f;
+  border-color: rgba(230, 228, 223, 0.18);
+  color: #e6e4df;
+}
+.editor-paper.ed-dark-page .ProseMirror td { border-color: rgba(230, 228, 223, 0.18); }
+.editor-paper.ed-dark-page .ProseMirror hr.ed-page-break::after,
+.editor-paper.ed-dark-page .ProseMirror hr[data-page-break="1"]::after {
+  background: #1e1e22;
+  color: #93c5fd;
+}
+.editor-paper.ed-dark-page.ed-show-pilcrow .ProseMirror br[data-docx-page-break="1"]::before {
+  color: #93c5fd;
+}
+.editor-paper.ed-dark-page .ProseMirror:not(.rm-paginated) [data-page-break="before"]::before,
+.editor-paper.ed-dark-page.ed-show-pilcrow .ProseMirror.rm-paginated [data-page-break="before"]::before {
+  color: #a1a1aa;
+  border-top-color: rgba(230, 228, 223, 0.24);
+}
+.editor-paper.ed-dark-page .ProseMirror [data-docx-protected="1"]:hover:not(.ed-protected-object-selected):not(.ed-protected-object-editable) {
+  outline-color: rgba(252, 211, 77, 0.48);
+}
+
+.chat {
+  grid-area: chat;
+  background: var(--bg-elevated);
+  border-left: 0.5px solid var(--rule-faint);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+

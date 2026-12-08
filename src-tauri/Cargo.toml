@@ -27,9 +27,12 @@ thiserror = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 # 目录选择器（PI-FE-00）：欢迎页"打开/新建 workspace"经此选目录后调 ws.open_workspace。
 tauri-plugin-dialog = "2"
-# PI-AG-WIRE-01：调本地 dev AI 网关（HTTP + 流式 SSE）。default-features=false 仅 http（客户端只连 localhost GW，
-# 不直连 provider https，X-FORBID-001）；正式版迁独立仓时按需补 TLS。
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+# PI-AG-WIRE-01 / SYS-ACCT-0-TLS-REAUTH-01：AI 网关与账号认证客户端（HTTPS/HTTP + 流式 SSE）。
+# 启用纯 Rust 的 rustls-tls（零系统 OpenSSL 依赖），支持生产 HTTPS 与本地 dev-gateway HTTP。
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+# ACCT-1-1（BR-ACCT-DATA-001）：OS Keychain 持久化令牌 + Drop 内存零化（保持 rust-version = "1.77"）。
+keyring = { version = "3.6.3", features = ["apple-native"] }
+zeroize = "1.8.2"
 futures-util = "0.3"
 # W4-1：异步超时、oneshot 与可取消等待（替代 20ms spawn_blocking 轮询线程）。
 tokio = { version = "1", features = ["time", "sync", "macros"] }
@@ -51,6 +54,10 @@ core-text = "19.2"
 resvg = "0.45.1"
 
 # 测试期启用 tauri mock 运行时（A-CORE-X-L-04 验证：状态机广播 emit→listen 回路）。
+[target.'cfg(target_os = "macos")'.dependencies]
+# 锁定 security-framework 以维持 rust-version = "1.77" 兼容（A4 架构裁决）。
+security-framework = "=3.6.0"
+
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
 filetime = "0.2"

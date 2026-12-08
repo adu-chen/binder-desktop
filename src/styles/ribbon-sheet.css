@@ -1,0 +1,143 @@
+/* Binder UI · ribbon-sheet.css
+ * Phase 1A 连续行段切片（源 styles.css L8647–L8786）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* DOCX2-DEEP-FIX-01: 符号栏单行不裁切（VULN-P2-01）+ 柱状图标题 */
+.ed-rb-symbol-row {
+max-width: 360px;
+display: flex;
+flex-wrap: nowrap;
+align-items: center;
+gap: 2px
+}
+.ed-column-title {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink, #0f172a);
+  margin-bottom: 6px;
+}
+
+/* ED-X-R-08 v2.4（方案 A）：动态上下文标签页与色板统一使用 Binder Core VI Token；旧 .ed-rb-ctx-group/.ed-rb-pill 已彻底清理 */
+.ed-rb-tab.contextual {
+  color: var(--accent-text);
+  background: var(--rust-bg);
+  border-radius: var(--r-2) var(--r-2) 0 0;
+  margin-left: 3px;
+  font-weight: 500;
+}
+.ed-rb-tab.contextual.active {
+  color: var(--accent-text);
+  background: var(--rust-bg);
+  border-bottom-color: var(--accent-text);
+  font-weight: 600;
+}
+.ed-rb-swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: var(--r-1);
+  border: 1px solid var(--rule-strong);
+  cursor: pointer;
+  font-size: 10px;
+  line-height: 16px;
+  color: var(--ink-4);
+}
+.ed-rb-swatch:hover {
+  outline: 1.5px solid var(--rust);
+  outline-offset: 1px;
+}
+
+/* ED-X-R-16：BXlsx 方案 C 卡片分组精工 Ribbon（覆盖式浮层 + 溢出步进箭头 + 毛玻璃菜单项，与 DOCX/PPTX 统一） */
+.sheet-ribbon {
+  position: relative;
+  z-index: var(--z-toolbar);
+  flex-shrink: 0;
+  background: var(--bg-elevated);
+  user-select: none;
+}
+.sheet-ribbon .ed-rb-top {
+  background: var(--bg-elevated);
+}
+.sheet-ribbon .ed-rb-ribbon {
+  position: absolute;
+  top: var(--rb-top-h);
+  left: 0;
+  right: 0;
+  z-index: var(--z-ribbon);
+  height: var(--rb-tray-h);
+  min-height: var(--rb-tray-h);
+  box-shadow: 0 8px 20px rgba(36, 27, 18, 0.10);
+}
+.sheet-ribbon-scroll-wrap {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sheet-ribbon-scroll-btn {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  z-index: calc(var(--z-raised) + 3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  cursor: pointer;
+  color: var(--ink-2);
+  background: linear-gradient(90deg, var(--bg-page) 65%, transparent);
+}
+.sheet-ribbon-scroll-btn.right {
+  right: 0;
+  background: linear-gradient(270deg, var(--bg-page) 65%, transparent);
+}
+.sheet-ribbon-scroll-btn.left {
+  left: 0;
+}
+.sheet-ribbon-scroll-btn:hover {
+  color: var(--accent-text);
+}
+
+
+
+.sheet-glass-pop .sheet-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sheet-glass-pop .sheet-menu-item:hover:not(:disabled) {
+  background: var(--rust-bg, rgba(194, 74, 42, 0.1));
+  color: var(--accent-text, #C24A2A);
+}
+.sheet-glass-pop .sheet-menu-item.active {
+  background: var(--rust-bg, rgba(194, 74, 42, 0.12));
+  color: var(--accent-text, #C24A2A);
+  font-weight: 600;
+}
+.sheet-glass-pop .sheet-menu-sep {
+  height: 0.5px;
+  margin: 4px 2px;
+  background: var(--rule);
+}
+.sheet-glass-pop .sheet-menu-head {
+  padding: 3px 8px 2px;
+  font-size: 10px;
+  color: var(--ink-4);
+  letter-spacing: 0.03em;
+}
+
+

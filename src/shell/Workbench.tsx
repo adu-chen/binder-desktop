@@ -10,6 +10,7 @@ import { MemoryPanel } from "../components/ws/MemoryPanel";
 import { PrvPanel } from "../components/prv/PrvPanel";
 import { TabStrip } from "../components/shell/TabStrip";
 import { tabsStore, useTabsStore } from "../store/tabsStore";
+import { acctStore } from "../store/acctStore";
 import { edStore, isDirtyTabState } from "../store/edStore";
 import { pptxNavStore } from "../store/pptxNavStore";
 import { Editor } from "../components/ed/Editor";
@@ -269,6 +270,8 @@ export function Workbench() {
     startUserInteractionLock();
     void startSmListeners();
     void startUiAgentBridge();
+    // SYS-ACCT-0-TLS-REAUTH-01：工作台启动即向后端拉取脱敏登录态投影，离线/本地编辑不受阻断。
+    void acctStore.refreshAuthStatus();
     return () => {
       unlistenSidePanel();
       registerUiCommandHandler("ui.panel.switch", null);

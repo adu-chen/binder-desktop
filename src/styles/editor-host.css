@@ -1,0 +1,122 @@
+/* Binder UI · editor-host.css
+ * Phase 1A 连续行段切片（源 styles.css L1161–L1279）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* 编辑器内置标签栏（.editor-tabs/.edtab*）已由 center TabStrip 取代并移除（PI-FE-26/28）；
+   ed-spin 关键帧仍被保存指示等活跃元素复用，保留。 */
+@keyframes ed-spin { to { transform: rotate(360deg); } }
+
+/* 编辑器工具栏：两条常驻行。对象级工具挂在图片/表格节点附近，不额外占用工具栏高度。 */
+.ed-toolbar {
+  position: relative;
+  z-index: calc(var(--z-raised) + 59);
+  display: flex; flex-direction: column; gap: 3px;
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--bg-elevated);
+  border-bottom: 0.5px solid var(--rule);
+  flex-shrink: 0;
+}
+.ed-table-move-controls {
+  position: absolute; z-index: var(--z-chrome);
+  top: calc(var(--ed-table-top, 0px) - 6px / var(--ed-zoom, 1));
+  left: var(--ed-table-right, 100%);
+  transform: translate(-100%, -100%) scale(calc(1 / var(--ed-zoom, 1)));
+  transform-origin: bottom right;
+  display: inline-flex; flex-direction: row; gap: 2px;
+  align-items: center; box-sizing: border-box; width: auto; padding: 2px 3px;
+  overflow: visible;
+  border: 0.5px solid var(--rule); border-radius: 7px;
+  background: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12); backdrop-filter: blur(8px);
+  font-size: 11.5px;
+}
+.ed-table-move-controls button:disabled {
+  color: var(--ink-3); opacity: .38; cursor: default;
+}
+.ed-tb-row {
+  display: flex; align-items: center; gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none; /* Firefox */
+}
+.ed-tb-row::-webkit-scrollbar { display: none; }
+.ed-tb-row > * { flex-shrink: 0; }
+.ed-tb-row-editor { min-height: 26px; }
+.ed-tb-row-document { min-height: 28px; }
+.ed-tb-section { display: inline-flex; align-items: center; gap: 2px; }
+.ed-tb-view-section { margin-left: auto; }
+.ed-tb-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 26px; height: 26px; padding: 0 6px;
+  font-size: 13px; line-height: 1;
+  border: 1px solid transparent; border-radius: var(--r-1);
+  background: transparent; color: var(--ink-2); cursor: pointer;
+}
+.ed-tb-btn:hover { background: var(--bg-overlay); color: var(--ink); }
+.ed-tb-btn.active { background: var(--bg-sunken); color: var(--ink); border-color: var(--rule); }
+.ed-tb-btn:disabled { opacity: 0.35; cursor: default; background: transparent; }
+.ed-tb-select {
+  height: 26px; padding: 0 var(--sp-1); font-size: 12px;
+  border: 1px solid var(--rule); border-radius: var(--r-1);
+  background: var(--bg-card); color: var(--ink-2); cursor: pointer;
+}
+.ed-tb-menu { position: relative; }
+.ed-tb-menu > summary {
+  display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 7px;
+  list-style: none; border: 1px solid transparent; border-radius: var(--r-1);
+  color: var(--ink-2); font-size: 12px; cursor: pointer; user-select: none;
+}
+.ed-tb-menu > summary::-webkit-details-marker { display: none; }
+.ed-tb-menu > summary:hover, .ed-tb-menu[open] > summary {
+  background: var(--bg-overlay); border-color: var(--rule); color: var(--ink);
+}
+.ed-tb-menu-caret { font-size: 11px; color: var(--ink-3); }
+.ed-tb-menu-panel {
+  position: fixed; z-index: var(--z-chrome-raised); display: none; flex-wrap: wrap; align-items: center; gap: 3px;
+  min-width: 142px; max-width: min(360px, calc(100vw - 24px)); padding: 6px;
+  border: 0.5px solid var(--rule); border-radius: var(--r-2);
+  background: var(--bg-elevated); box-shadow: var(--shadow-3);
+}
+.ed-tb-menu[open] .ed-tb-menu-panel { display: flex; }
+.ed-tb-field, .ed-tb-color-field {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 0 4px;
+  color: var(--ink-2); font-size: 11px;
+}
+.ed-tb-field select {
+  height: 24px; max-width: 116px; padding: 0 4px; border: 1px solid var(--rule);
+  border-radius: var(--r-1); background: var(--bg-card); color: var(--ink-2); font-size: 12px;
+}
+.ed-tb-field input {
+  width: 112px; height: 24px; padding: 0 5px; border: 1px solid var(--rule);
+  border-radius: var(--r-1); background: var(--bg-card); color: var(--ink-2); font-size: 12px;
+}
+.ed-tb-field input[type="number"] { width: 58px; }
+.ed-tb-search-field { width: 100%; justify-content: space-between; }
+.ed-tb-action-state {
+  width: 100%; padding: 2px 4px; color: var(--ink-3); font-size: 11px; line-height: 1.45;
+}
+.ed-tb-action-state.success { color: var(--green, #22863a); }
+.ed-tb-action-state.error { color: var(--accent-text); }
+.ed-tb-save-state { padding: 0 3px; color: var(--ink-3); font-size: 11px; white-space: nowrap; }
+.ed-tb-save-state.error { color: var(--accent-text); }
+.ed-tb-color-field input, .ed-context-color input {
+  width: 20px; height: 20px; padding: 0; border: 0; background: transparent; cursor: pointer;
+}
+.ed-tb-mode-note {
+  padding: 0 6px; color: var(--ink-3); font-size: 12px; line-height: 26px; white-space: nowrap;
+}
+.ed-tb-color {
+  display: inline-flex; align-items: center; justify-content: center;
+  position: relative; width: 26px; height: 26px; border-radius: var(--r-1);
+  color: var(--ink-2); cursor: pointer; font-size: 13px; font-weight: 600;
+}
+.ed-tb-color:hover { background: var(--bg-overlay); }
+.ed-tb-color input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.ed-tb-sep { width: 1px; height: 18px; background: var(--rule); margin: 0 4px; }
+.ed-tb-spacer { flex: 1 1 auto; } /* 把缩放控件推到工具栏右端 */
+.ed-tb-zoom {
+  min-width: 46px; height: 26px; padding: 0 6px;
+  font-family: var(--font-mono); font-size: 12px; text-align: center;
+  border: 1px solid var(--rule); border-radius: var(--r-1);
+  background: var(--bg-card); color: var(--ink-2); cursor: pointer;
+}
+.ed-tb-zoom:hover { background: var(--bg-overlay); color: var(--ink); }
+

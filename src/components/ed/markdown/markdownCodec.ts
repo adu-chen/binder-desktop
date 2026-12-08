@@ -11,9 +11,9 @@ export type MarkdownSupportReason =
   | "front_matter"
   | "comment"
   | "footnote"
-  | "math"
   | "admonition"
   | "embedded_html";
+// 公式不进入源码保护：`$...$` / `$$...$$` 由 Markdown 方言按纯文本保留，不在富文本层渲染 MathNode。
 
 export type MarkdownParseResult =
   | { ok: true; json: JSONContent; html: string; contentFormat: "html"; sourceProtected: false }
@@ -22,6 +22,13 @@ export type MarkdownParseResult =
 export type MarkdownSerializeResult =
   | { ok: true; markdown: string }
   | { ok: false; code: "ED_MARKDOWN_UNSUPPORTED_MODEL" | "ED_MARKDOWN_ROUNDTRIP_FAILED" | "ED_MARKDOWN_SERIALIZE_FAILED"; message: string };
+
+export interface MarkdownSerializeOptions {
+  /** 会话磁盘原文的换行符；编辑器 JSON 不携带该元数据时由调用方显式传入。 */
+  lineEnding?: MarkdownLineEnding;
+  /** 会话磁盘原文是否以换行结尾；缺省 false（新文档不擅自补尾换行）。 */
+  trailingNewline?: boolean;
+}
 
 const SUPPORTED_NODES = new Set([
   "doc",
@@ -118,6 +125,69 @@ function extractFrontMatter(markdown: string): [string, string] {
   return [match[1], markdown.slice(match[0].length)];
 }
 
+export type MarkdownLineEnding = "\n" | "\r\n" | "\r";
+
+/** 探测 Markdown 磁盘原文的主换行符（与 PlainTextEditor 同口径：多数决，无换行默认 LF）。 */
+export function detectMarkdownLineEnding(markdown: string): MarkdownLineEnding {
+  const crlf = (markdown.match(/\r\n/g) ?? []).length;
+  const cr = (markdown.match(/\r(?!\n)/g) ?? []).length;
+  const lf = (markdown.match(/(?<!\r)\n/g) ?? []).length;
+  if (crlf >= cr && crlf >= lf && crlf > 0) return "\r\n";
+  if (cr > lf) return "\r";
+  return "\n";
+}
+
+export function hasMarkdownTrailingNewline(markdown: string): boolean {
+  return /(?:\r\n|\r|\n)$/.test(markdown);
+}
+
+function normalizeMarkdownEol(text: string, eol: MarkdownLineEnding): string {
+  const lf = text.replace(/\r\n?/g, "\n");
+  return eol === "\n" ? lf : lf.split("\n").join(eol);
+}
+
+/**
+ * 确定性块间距规范化（不触碰代码围栏）：
+ * - 去掉文档首部空行；
+ * - 表格 / 分隔线前的连续空行收敛为一个空行（MarkdownManager 会多产出一个空行）；
+ * - 尾部空行由调用方按磁盘尾换行口径统一处理。
+ * 表格列宽补白与 setext→ATX 属 MarkdownManager 的确定性输出，不在后处理里反推。
+ */
+export function normalizeMarkdownBlockSpacing(markdown: string): string {
+  const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
+  const out: string[] = [];
+  let fence: string | null = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    const fenceMatch = trimmed.match(/^(```+|~~~+)/);
+    if (fence) {
+      out.push(line);
+      if (fenceMatch && trimmed.startsWith(fence)) fence = null;
+      continue;
+    }
+    if (fenceMatch) {
+      fence = fenceMatch[1].slice(0, 3);
+      out.push(line);
+      continue;
+    }
+    if (trimmed === "") {
+      if (out.length === 0) continue;
+      let j = i;
+      while (j < lines.length && lines[j].trim() === "") j += 1;
+      if (j >= lines.length) break;
+      const next = lines[j].trim();
+      const collapseToOne = /^\|/.test(next) || /^(-{3,}|\*{3,}|_{3,})$/.test(next);
+      const blankCount = collapseToOne ? 1 : j - i;
+      for (let k = 0; k < blankCount; k += 1) out.push("");
+      i = j - 1;
+      continue;
+    }
+    out.push(line);
+  }
+  return out.join("\n").replace(/\n+$/, "");
+}
+
 /**
  * @GOV
  * codes:    BR-ED-DATA-006-DATA-ED-ED-EDIT-014, BR-ED-DATA-009-DATA-ED-ED-EDIT-014
@@ -136,9 +206,12 @@ export function parseMarkdownForEditing(markdown: string): MarkdownParseResult {
   try {
     const [frontMatter, body] = extractFrontMatter(markdown);
     const json = parseMarkdownModel(body);
-    if (frontMatter) {
-      json.attrs = { ...(json.attrs ?? {}), frontMatter };
-    }
+    json.attrs = {
+      ...(json.attrs ?? {}),
+      ...(frontMatter ? { frontMatter } : {}),
+      markdownEol: detectMarkdownLineEnding(markdown),
+      markdownTrailingNewline: hasMarkdownTrailingNewline(markdown),
+    };
     const html = generateHTML(json, codecExtensions());
     return { ok: true, json, html, contentFormat: "html", sourceProtected: false };
   } catch {
@@ -245,7 +318,10 @@ export function normalizeMarkdownSemantic(node: JSONContent): JSONContent {
  */
 /// 保存前能力与语义守卫：拒绝目标方言不能表达的节点/样式，并用 parse→serialize→parse 语义等价
 /// 校验阻断静默丢失；失败不返回可写盘候选。
-export function serializeMarkdownDocument(json: JSONContent): MarkdownSerializeResult {
+export function serializeMarkdownDocument(
+  json: JSONContent,
+  options: MarkdownSerializeOptions = {},
+): MarkdownSerializeResult {
   const unsupported = unsupportedModelReason(json);
   if (unsupported) {
     return { ok: false, code: "ED_MARKDOWN_UNSUPPORTED_MODEL", message: unsupported };
@@ -256,6 +332,12 @@ export function serializeMarkdownDocument(json: JSONContent): MarkdownSerializeR
     ? { ...json, attrs: { ...(json.attrs as Record<string, unknown> ?? {}), frontMatter: undefined } }
     : json;
   const serializeJson = stripTrailingEmptyParagraphs(withoutFrontMatter);
+  const eol = (json.attrs?.markdownEol as MarkdownLineEnding | undefined)
+    ?? options.lineEnding
+    ?? "\n";
+  const keepTrailingNewline = typeof json.attrs?.markdownTrailingNewline === "boolean"
+    ? json.attrs.markdownTrailingNewline
+    : (options.trailingNewline ?? false);
   try {
     const markdown = markdownManager().serialize(lowerEmbeddedComponents(serializeJson));
     const reparsed = parseMarkdownModel(markdown);
@@ -263,7 +345,10 @@ export function serializeMarkdownDocument(json: JSONContent): MarkdownSerializeR
     if (JSON.stringify(normalized) !== JSON.stringify(normalizeMarkdownSemantic(reparsed))) {
       return { ok: false, code: "ED_MARKDOWN_ROUNDTRIP_FAILED", message: "Markdown 语义往返校验失败，已阻止写盘" };
     }
-    const output = frontMatter ? `---\n${frontMatter}\n---\n\n${markdown}` : markdown;
+    const body = normalizeMarkdownBlockSpacing(markdown);
+    const head = frontMatter ? `---\n${frontMatter.replace(/\r\n?/g, "\n")}\n---\n\n` : "";
+    const lfOutput = `${head}${body}`.replace(/\n+$/, "");
+    const output = normalizeMarkdownEol(keepTrailingNewline ? `${lfOutput}\n` : lfOutput, eol);
     return { ok: true, markdown: output };
   } catch (error) {
     return {
@@ -282,7 +367,12 @@ export function serializeMarkdownFromHtml(html: string, markdownSource = ""): Ma
   try {
     const json = generateJSON(html, codecExtensions());
     const [frontMatter] = extractFrontMatter(markdownSource);
-    if (frontMatter) json.attrs = { ...(json.attrs ?? {}), frontMatter };
+    json.attrs = {
+      ...(json.attrs ?? {}),
+      ...(frontMatter ? { frontMatter } : {}),
+      markdownEol: detectMarkdownLineEnding(markdownSource),
+      markdownTrailingNewline: hasMarkdownTrailingNewline(markdownSource),
+    };
     return serializeMarkdownDocument(json);
   } catch (error) {
     return {

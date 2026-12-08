@@ -1023,6 +1023,7 @@ it("BDocx 拒绝回滚经 pmDoc 无损写回时完整保留 ooxmlOriginalXml / o
 // covers: BR-ED-STATE-001, BR-ED-DATA-010
 it("Markdown 源码视图修改必须标脏且源码保护态保存不得丢弃源码编辑", async () => {
   const { Editor: DocumentEditor } = await import("./Editor");
+  const { EditorView } = await import("@codemirror/view");
   edStore.reset();
   // 1. 常规 Markdown（contentFormat=html）：切源码修改后 tabState 必须转 dirty
   edStore.loadDoc("notes.md", "<p>初始正文</p>", 1, null, "markdown", "html", {
@@ -1031,15 +1032,22 @@ it("Markdown 源码视图修改必须标脏且源码保护态保存不得丢弃�
   edStore.setSourceView("notes.md", true);
   const view = render(<DocumentEditor />);
   try {
-    const textarea = await waitFor(() =>
-      view.getByLabelText("Markdown 源码编辑区") as HTMLTextAreaElement,
-    );
+    const source = await waitFor(() => view.getByLabelText("Markdown 源码编辑区") as HTMLElement);
+    expect(source.getAttribute("aria-label")).toBe("Markdown 源码编辑区");
+    expect(view.container.querySelector(".cm-lineNumbers")).toBeTruthy();
     expect(edStore.getSnapshot().tabState).toBe("saved");
     // P0-2：源码视图首次挂载也不得把 SEED 写回结构化 Markdown 会话。
     expect(edStore.getSnapshot().sessions["notes.md"]?.content).toBe("<p>初始正文</p>");
     expect(view.container.textContent).not.toContain("开始写作");
-    fireEvent.change(textarea, { target: { value: "初始正文\n\n新增源码段落" } });
+    const cm = EditorView.findFromDOM(view.container.querySelector(".cm-editor") as HTMLElement);
+    expect(cm).not.toBeNull();
+    act(() => {
+      cm!.dispatch({ changes: { from: 0, to: cm!.state.doc.length, insert: "初始正文\n\n新增源码段落" } });
+    });
     expect(edStore.getSnapshot().tabState).toBe("dirty");
+    // CM6 searchKeymap：⌘F 查找替换绑定必须真实装配（源码视图不再依赖裸 textarea）。
+    const { keymap } = await import("@codemirror/view");
+    expect(cm!.state.facet(keymap).some((bindings) => bindings.some((binding) => binding.key === "Mod-f"))).toBe(true);
   } finally {
     view.unmount();
   }
@@ -1053,12 +1061,14 @@ it("Markdown 源码视图修改必须标脏且源码保护态保存不得丢弃�
   edStore.setSourceView("protected.md", true);
   const view2 = render(<DocumentEditor />);
   try {
-    const textarea2 = await waitFor(() =>
-      view2.getByLabelText("Markdown 源码编辑区") as HTMLTextAreaElement,
-    );
-    fireEvent.change(textarea2, { target: { value: `${protectedMd}\n追加源码` } });
+    await waitFor(() => view2.getByLabelText("Markdown 源码编辑区"));
+    const cm2 = EditorView.findFromDOM(view2.container.querySelector(".cm-editor") as HTMLElement);
+    expect(cm2).not.toBeNull();
+    act(() => {
+      cm2!.dispatch({ changes: { from: cm2!.state.doc.length, insert: "\n追加源码" } });
+    });
     expect(edStore.getSnapshot().tabState).toBe("dirty");
-    expect(textarea2.value).toContain("追加源码");
+    expect(cm2!.state.doc.toString()).toContain("追加源码");
   } finally {
     view2.unmount();
   }
@@ -1092,6 +1102,96 @@ it("ED-FORMAT-TEXT-MD-HTML-01：Markdown 粘贴自动净化不支持样式后可
     const htmlSlice = sanitizeSliceForFormat(rawSlice, "html_file");
     const firstPara = htmlSlice.content.firstChild;
     expect(firstPara?.attrs.ooxmlStyleId).toBeNull();
+
+    // 3. Codec 确定性矩阵（ED-MD-2）：16 样本 = 12 可结构化 + 4 源码保护；EOL/尾换行/表格空行/setext 规则可复核。
+    const { parseMarkdownForEditing, inspectMarkdownSource } = await import("./markdown/markdownCodec");
+    const supportedSamples = [
+      "# 标题\n\n正文\n",
+      "**粗体** *斜体* ~~删除~~ `code` [链接](https://e.com)\n",
+      "- 无序\n  - 嵌套\n1. 有序\n2. 第二\n",
+      "- [x] 完成\n- [ ] 未完成\n",
+      "> 引用\n\n```ts\nconst v = 1\n```\n",
+      "| a | b |\n| --- | --- |\n| 1 | 2 |\n",
+      "---\ntitle: 测试\n---\n\n正文\n",
+      "质能方程 $E=mc^2$ 成立。\n",
+      "$$\nE=mc^2\n$$\n",
+      "[组件](../comp.html \"binder:embed:v1\")\n",
+      "第一行  \n第二行\n",
+      "# 标题\r\n\r\n正文\r\n",
+      "标题\n===\n\n正文\n",
+      "3. three\n4. four\n",
+    ];
+    const protectedSamples = [
+      "正文[^1]\n\n[^1]: 注释\n",
+      "正文\n\n<!-- 隐藏注释 -->\n",
+      "<div class=\"x\">html</div>\n\n正文\n",
+      "::: tip\n提示\n:::\n",
+    ];
+    let supportedCount = 0;
+    for (const sample of supportedSamples) {
+      const parsed = parseMarkdownForEditing(sample);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) continue;
+      const serialized = serializeMarkdownDocument(parsed.json);
+      expect(serialized.ok).toBe(true);
+      supportedCount += 1;
+    }
+    let protectedCount = 0;
+    for (const sample of protectedSamples) {
+      const parsed = parseMarkdownForEditing(sample);
+      expect(parsed.ok).toBe(false);
+      if (!parsed.ok) {
+        expect(parsed.sourceProtected).toBe(true);
+        protectedCount += 1;
+      }
+    }
+    expect(supportedCount + protectedCount).toBe(18);
+    expect(protectedCount).toBe(4);
+    expect(inspectMarkdownSource("$x$")).toEqual([]);
+
+    // EOL / 尾换行：CRLF 与文件尾换行逐字还原；无尾换行不擅自补。
+    const crlfParsed = parseMarkdownForEditing("# 标题\r\n\r\n正文\r\n");
+    expect(crlfParsed.ok).toBe(true);
+    if (crlfParsed.ok) {
+      const crlfOut = serializeMarkdownDocument(crlfParsed.json);
+      expect(crlfOut.ok).toBe(true);
+      if (crlfOut.ok) expect(crlfOut.markdown).toBe("# 标题\r\n\r\n正文\r\n");
+    }
+    const noTrailingParsed = parseMarkdownForEditing("正文");
+    expect(noTrailingParsed.ok).toBe(true);
+    if (noTrailingParsed.ok) {
+      const noTrailingOut = serializeMarkdownDocument(noTrailingParsed.json);
+      expect(noTrailingOut.ok).toBe(true);
+      if (noTrailingOut.ok) expect(noTrailingOut.markdown).toBe("正文");
+    }
+    // 表格前的多余空行收敛为一个；代码围栏内空行原样保留；setext 归一为 ATX。
+    const tableParsed = parseMarkdownForEditing("| a | b |\n| --- | --- |\n| 1 | 2 |\n");
+    expect(tableParsed.ok).toBe(true);
+    if (tableParsed.ok) {
+      const tableOut = serializeMarkdownDocument(tableParsed.json);
+      expect(tableOut.ok).toBe(true);
+      if (tableOut.ok) {
+        expect(tableOut.markdown.startsWith("|")).toBe(true);
+        expect(tableOut.markdown).not.toContain("\n\n\n|");
+      }
+    }
+    const setextParsed = parseMarkdownForEditing("标题\n===\n\n正文\n");
+    expect(setextParsed.ok).toBe(true);
+    if (setextParsed.ok) {
+      const setextOut = serializeMarkdownDocument(setextParsed.json);
+      expect(setextOut.ok).toBe(true);
+      if (setextOut.ok) {
+        expect(setextOut.markdown).toContain("# 标题");
+        expect(setextOut.markdown).not.toContain("===");
+      }
+    }
+    const fencedParsed = parseMarkdownForEditing("```\n\na\n\n\nb\n```\n");
+    expect(fencedParsed.ok).toBe(true);
+    if (fencedParsed.ok) {
+      const fencedOut = serializeMarkdownDocument(fencedParsed.json);
+      expect(fencedOut.ok).toBe(true);
+      if (fencedOut.ok) expect(fencedOut.markdown).toContain("a\n\n\nb");
+    }
   } finally {
     editor.destroy();
   }
@@ -1760,9 +1860,12 @@ it("PLAIN-TEXT-HOST-01：纯文本换行/制表符/行尾在磁盘与编辑视�
 
 // covers: BR-ED-DATA-013
 it("PLAIN-TEXT-HOST-01：.txt 由 CodeMirror 宿主装载，编辑写回保持 CRLF 并置脏", async () => {
-  const { PlainTextEditor } = await import("./PlainTextEditor");
+  const { PlainTextEditor, isPlainTextTooLarge, PLAIN_TEXT_MAX_CHARS } = await import("./PlainTextEditor");
   const { EditorView } = await import("@codemirror/view");
   const { undo } = await import("@codemirror/commands");
+  expect(isPlainTextTooLarge(PLAIN_TEXT_MAX_CHARS)).toBe(false);
+  expect(isPlainTextTooLarge(PLAIN_TEXT_MAX_CHARS + 1)).toBe(true);
+  expect(isPlainTextTooLarge("")).toBe(false);
   // jsdom 未实现 Range.getClientRects；CodeMirror 的异步 measure 会因此抛出未处理错误。
   const rangeProto = document.createRange().constructor.prototype as { getClientRects?: () => unknown };
   const originalGetClientRects = rangeProto.getClientRects;
@@ -1799,7 +1902,9 @@ it("PLAIN-TEXT-HOST-01：.txt 由 CodeMirror 宿主装载，编辑写回保持 C
       expect(edStore.getSnapshot().sessions[path]?.tabState).toBe("dirty");
     });
     expect(cm!.state.doc.toString()).toBe("X第一行\n\t第二行\n");
-    expect(edStore.getSnapshot().sessions[path]?.content).toBe("X第一行\r\n\t第二行\r\n");
+    await waitFor(() => {
+      expect(edStore.getSnapshot().sessions[path]?.content).toBe("X第一行\r\n\t第二行\r\n");
+    });
     act(() => {
       cm!.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "X" }));
     });
@@ -1832,6 +1937,33 @@ it("PLAIN-TEXT-HOST-01：.txt 由 CodeMirror 宿主装载，编辑写回保持 C
     );
     expect(EditorView.findFromDOM(view.container.querySelector(".cm-editor") as HTMLElement)).toBe(cm);
     expect(cm!.state.doc.toString()).toBe(before);
+
+    // diffCore 块级回滚：只恢复 text_line 目标行，保留目标区间之外的当前编辑。
+    act(() => {
+      cm!.dispatch({ changes: { from: 0, to: cm!.state.doc.length, insert: "USER1\nUSER2\n" } });
+    });
+    const { getDiffHostAdapter } = await import("../../diffCore/hostRegistry");
+    const plainAdapter = getDiffHostAdapter("plain_text");
+    expect(plainAdapter?.rollbackBlockDraft).toBeTruthy();
+    expect(plainAdapter!.rollbackBlockDraft!(path, "BASE1\r\nBASE2\r\n", {
+      kind: "text_line",
+      startLine: 1,
+      endLine: 1,
+    })).toEqual({ ok: true });
+    expect(cm!.state.doc.toString()).toBe("BASE1\nUSER2\n");
+    await waitFor(() => {
+      expect(edStore.getSnapshot().sessions[path]?.content).toBe("BASE1\r\nUSER2\r\n");
+    });
+    const { rollbackDiffDraft } = await import("../../diffCore");
+    const blockDiff = {
+      diffId: "diff-block-1",
+      relPath: path,
+      patchKind: "replace_block",
+      state: "pending",
+      draftApplied: true,
+      anchor: { kind: "text_line", startLine: 1, endLine: 1 },
+    } as never;
+    expect(rollbackDiffDraft(blockDiff, "BASE1\r\nBASE2\r\n")).toMatchObject({ ok: true, scope: "block" });
 
     // 多实例保活：同一时刻挂载 A（活动）与 B（隐藏）时，全局保存/绑定/Diff 句柄必须只归活动实例，
     // 否则隐藏 Tab 会以自身正文覆盖活动文档，或让 Diff 定位落到错误实例。

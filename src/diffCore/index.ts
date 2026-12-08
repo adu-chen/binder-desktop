@@ -29,6 +29,8 @@ export {
   computeDiffOverlapDescriptor,
   extractDiffTargetBlockIds,
   resolveReadyHostAdapterForDiff,
+  rollbackDiffDraft,
+  type DraftRollbackResult,
   type DiffOverlapAnalysis,
   type DiffOverlapDescriptor,
   type DiffOverlapRelation,

@@ -1481,6 +1481,7 @@ fn finish_parked_operation(
             code: error.code.clone(),
             message: error.message.clone(),
             retriable: false,
+            reauth_required: error.reauth_required,
             diagnostic: Some(AgentFailureDiagnostic::observed(
                 "operation_post_processing",
                 &error.code,
@@ -1521,6 +1522,7 @@ pub(super) fn emit_ag_turn_denied<R: tauri::Runtime>(
                 code: error.code.clone(),
                 message: error.message.clone(),
                 retriable: error.retriable,
+                reauth_required: error.reauth_required,
                 diagnostic: Some(AgentFailureDiagnostic::observed("gate", &error.code)),
             },
         )
@@ -1602,6 +1604,7 @@ pub(super) fn emit_ag_turn_error_from<R: tauri::Runtime>(
                 code: error.code.clone(),
                 message: error.message.clone(),
                 retriable: error.retriable,
+                reauth_required: error.reauth_required,
                 diagnostic: Some(AgentFailureDiagnostic::observed(
                     match source {
                         ag::turn::TurnState::Assembling => "context_assembly",
@@ -2014,6 +2017,7 @@ mod tests {
                     code: "AG_PROMPT_BUDGET_EXCEEDED".into(),
                     message: "budget".into(),
                     retriable: true,
+                    reauth_required: false,
                     diagnostic: Some(diagnostic.clone()),
                 }
             )

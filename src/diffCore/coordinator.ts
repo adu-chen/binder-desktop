@@ -1,6 +1,6 @@
 import type { DiffView } from "../store/deStore";
 import { getDiffHostAdapter, resolveDiffHostKindForDiff } from "./hostRegistry";
-import { collectRichBlockAnchorIds, deriveDiffAnchor, type DiffHostAdapter } from "./types";
+import { collectRichBlockAnchorIds, deriveDiffAnchor, type DiffHostAdapter, type HostRollbackResult } from "./types";
 
 /**
  * @GOV
@@ -199,6 +199,30 @@ export function checkActiveWholeDocLifoGuard(
     return { ok: false, errorCode: "ED_DRAFT_ROLLBACK_OUT_OF_ORDER" };
   }
   return { ok: true };
+}
+
+export interface DraftRollbackResult extends HostRollbackResult {
+  /** block=仅恢复锚点区间；document=整篇恢复（既有行为）。 */
+  scope: "block" | "document";
+}
+
+/**
+ * 统一草稿回滚入口（ED-TXT-2-SCALE-DIFF-01）：优先走宿主的锚点局部回滚；宿主未实现或锚点不受支持时
+ * 回退既有整文档回滚。调用方（如 DE reject 流程）可按 result.scope 记录实际回滚粒度。
+ */
+export function rollbackDiffDraft(diff: DiffView, baseContent: string): DraftRollbackResult {
+  const relPath = typeof diff.relPath === "string" ? diff.relPath.trim() : "";
+  if (!relPath) return { ok: false, reason: "REL_PATH_MISSING", scope: "document" };
+  const adapter = getDiffHostAdapter(resolveDiffHostKindForDiff(diff));
+  if (!adapter) return { ok: false, reason: "HOST_UNAVAILABLE", scope: "document" };
+  const anchor = deriveDiffAnchor(diff);
+  if (anchor.kind === "text_line" && adapter.rollbackBlockDraft) {
+    return { ...adapter.rollbackBlockDraft(relPath, baseContent, anchor), scope: "block" };
+  }
+  if (adapter.rollbackDocumentDraft) {
+    return { ...adapter.rollbackDocumentDraft(relPath, baseContent), scope: "document" };
+  }
+  return { ok: false, reason: "NO_ROLLBACK", scope: "document" };
 }
 
 /** 解析并尝试通过已注册宿主适配器执行原地草稿整文档回滚。 */

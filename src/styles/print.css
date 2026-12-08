@@ -1,0 +1,57 @@
+/* Binder UI · print.css
+ * Phase 1A 连续行段切片（源 styles.css L5153–L5206）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+@media print {
+  .app-titlebar,
+  .rail,
+  .side,
+  .chat,
+  .tabstrip-wrap,
+  .pane-splitter,
+  .ed-toolbar,
+  .ed-rb,
+  .ed-statusbar,
+  .ed-paper-ruler,
+  .ed-image-move-controls,
+  .ed-table-move-controls,
+  .prv-toolbar,
+  .docx-bottom-bar,
+  .docx-notes-drawer,
+  .docx-preview-banner,
+  .docx-preview-substitutions,
+  .pptxpreview-footer,
+  .rm-page-gap-gutter,
+  [data-docx-page-seam] {
+    display: none !important;
+  }
+  .workbench,
+  .work,
+  .center,
+  .editor-host,
+  .editor-paper,
+  .prv-panel,
+  .prv-body,
+  .docx-preview,
+  .docx-preview-canvas,
+  .pptxpreview,
+  .pptxpreview-viewport,
+  .tablepreview,
+  .tablepreview-scroll {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    zoom: 1 !important;
+  }
+  .editor-paper .ProseMirror,
+  .docx-paper-sheet-flow,
+  .pptxpreview-slide-card {
+    zoom: 1 !important;
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 auto !important;
+  }
+}
+

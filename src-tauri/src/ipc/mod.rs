@@ -236,11 +236,17 @@ pub enum AgTurnEventPayload {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         usage: Option<TurnUsage>,
     },
-    /// 回合错误（含可重试标记）。
+    /// 回合错误（含可重试标记与重认证信号）。
     Error {
         code: String,
         message: String,
         retriable: bool,
+        #[serde(
+            default,
+            rename = "reauthRequired",
+            skip_serializing_if = "std::ops::Not::not"
+        )]
+        reauth_required: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         diagnostic: Option<AgentFailureDiagnostic>,
     },
@@ -395,7 +401,25 @@ mod tests {
         assert!(matches!(
             event,
             AgTurnEventPayload::Error {
+                reauth_required: false,
                 diagnostic: None,
+                ..
+            }
+        ));
+        let reauth_event = AgTurnEventPayload::Error {
+            code: "AG_GATE_DENIED".into(),
+            message: "session expired".into(),
+            retriable: false,
+            reauth_required: true,
+            diagnostic: None,
+        };
+        let reauth_json = serde_json::to_string(&reauth_event).unwrap();
+        assert!(reauth_json.contains(r#""reauthRequired":true"#));
+        let restored_reauth: AgTurnEventPayload = serde_json::from_str(&reauth_json).unwrap();
+        assert!(matches!(
+            restored_reauth,
+            AgTurnEventPayload::Error {
+                reauth_required: true,
                 ..
             }
         ));
@@ -458,6 +482,7 @@ mod tests {
                 code: code.into(),
                 message: "failure".into(),
                 retriable: true,
+                reauth_required: false,
                 diagnostic: None,
             };
             assert_eq!(event.terminal_status(), Some("error"));
@@ -467,6 +492,7 @@ mod tests {
                 code: code.into(),
                 message: "denied".into(),
                 retriable: false,
+                reauth_required: false,
                 diagnostic: None,
             };
             assert_eq!(event.terminal_status(), Some("gate_rejected"));
@@ -572,6 +598,7 @@ mod tests {
                 code: "E".into(),
                 message: "m".into(),
                 retriable: false,
+                reauth_required: false,
                 diagnostic: None,
             }),
         ];

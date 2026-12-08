@@ -1,0 +1,228 @@
+/* Binder UI · preview-toolbar.css
+ * Phase 1A 连续行段切片（源 styles.css L936–L1160）。
+ * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
+/* PRV 只读预览面板（PI-FE-22 · PRV-TOOLBAR-ADAPTIVE-01）：三段式通用只读工具栏。 */
+.prv-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; container-type: inline-size; }
+.prv-panel .prv-toolbar {
+  flex: 0 0 var(--rb-top-h);
+  height: var(--rb-top-h);
+  min-height: var(--rb-top-h);
+  justify-content: center;
+  padding: 0 var(--sp-3);
+  border-bottom: 0.5px solid var(--rule);
+  background: var(--bg-elevated);
+  box-sizing: border-box;
+}
+.prv-tb-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-width: 0;
+}
+.prv-tb-zone {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.prv-tb-left { justify-content: flex-start; }
+.prv-tb-center { justify-content: center; flex-shrink: 0; }
+.prv-tb-right { justify-content: flex-end; flex-shrink: 0; }
+.prv-tb-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.prv-toolbar .ed-tb-btn {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
+}
+.prv-format-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: var(--r-1);
+  background: var(--bg-overlay);
+  border: 0.5px solid var(--rule);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--ink-2);
+  line-height: 16px;
+}
+.prv-filename {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.prv-readonly-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 0.5px solid var(--rule);
+  color: var(--ink-3);
+  cursor: default;
+}
+.prv-readonly-badge:hover {
+  color: var(--ink-2);
+  border-color: var(--ink-4);
+}
+.prv-status-pill {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.prv-status-notice {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 0.5px solid var(--rule);
+  color: var(--ink-2);
+}
+.prv-page-chip {
+  min-width: 52px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-2);
+  padding: 0 4px;
+  user-select: none;
+}
+.prv-tb-btn-text {
+  font-size: 11px;
+  white-space: nowrap;
+}
+.prv-tb-external {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.prv-toolbar .ed-tb-menu > summary {
+  white-space: nowrap;
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 5px;
+}
+.prv-toolbar .ed-tb-menu-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: auto;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 136px;
+  padding: 5px;
+  z-index: var(--z-dropdown);
+}
+.prv-icon-menu > summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 5px;
+}
+.prv-toolbar .prv-menu-panel-right {
+  right: 0;
+  left: auto;
+  min-width: 176px;
+}
+.prv-toolbar .prv-menu-panel-left {
+  left: 0;
+  right: auto;
+  min-width: 176px;
+}
+.prv-menu-heading {
+  padding: 3px 8px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-4);
+  letter-spacing: 0.03em;
+  user-select: none;
+}
+.prv-menu-ext {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-4);
+  margin-left: 12px;
+}
+.docx-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+}
+.docx-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.docx-zoom-readout {
+  min-width: 44px;
+  height: 22px;
+  padding: 0 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: center;
+}
+.prv-zoom-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-width: 116px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.prv-zoom-option:hover {
+  background: var(--bg-overlay);
+  color: var(--ink);
+}
+.prv-zoom-option.is-active {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.prv-zoom-divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--rule);
+}
+@container (max-width: 680px) {
+  .prv-filename,
+  .prv-tb-btn-text { display: none; }
+}
+/* 预览缩放（视图态，PRV-TOOLBAR-ADAPTIVE-01）：CSS zoom 施加于 body 容器，仅 image/table 生效；
+   pdf 由 iframe 内 WKWebView 原生查看器控制，不施加（不承诺伪能力）。 */
+.prv-body { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; background: var(--canvas-bg); zoom: var(--prv-zoom, 1); }
+.prv-body .muted { padding: var(--sp-6); }
+.prv-error { color: var(--accent-text); font-size: 13px; padding: var(--sp-6); max-width: 80%; text-align: center; }
+.prv-frame { width: 100%; height: 100%; border: none; background: var(--bg-card); }
+.prv-media { max-width: 96%; max-height: 96%; background: #000; border-radius: var(--r-1); }
+.prv-audio { width: 80%; max-height: none; background: transparent; }
+.prv-image { object-fit: contain; background: var(--bg-card); transition: transform 140ms ease; }
+.prv-image.is-actual { max-width: none; max-height: none; }
