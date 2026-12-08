@@ -5,9 +5,10 @@
  * chain:    REF-INJECT
  * rules:    BR-REF-DATA-005
  * term_ref: TERM-REF-006
- * boundary: in=BrowserFileOrWorkspaceImagePath | out=StagedAttachmentRefHandle | effect=IPC-ag_stage_attachment,IPC-ag_unstage_attachment | does_not=storeRawBase64InLocalStorageOrWriteIntoWorkspace
+ * boundary: in=BrowserFileOrWorkspaceImagePathOrScreenCaptureMode | out=StagedAttachmentRefHandle | effect=IPC-ag_stage_attachment,IPC-ag_unstage_attachment,IPC-ag_capture_screen | does_not=storeRawBase64InLocalStorageOrWriteIntoWorkspace
  */
 import { invoke } from "@tauri-apps/api/core";
+import { callCommand } from "./ipcClient";
 import {
   isImageFile,
   type ModelCapabilityResolution,
@@ -206,4 +207,21 @@ export async function probeModelCapabilities(
     provider,
     model,
   });
+}
+
+/** 系统截屏模式（EMB-SCREEN-CAPTURE-01）。 */
+export type ScreenCaptureMode = "region" | "window" | "fullscreen";
+
+/**
+ * 触发 macOS 系统截屏并把结果直接落进既有暂存管道（EMB-SCREEN-CAPTURE-01）。
+ *
+ * 与粘贴/上传图片完全同构：返回标准 `StagedAttachmentRef`，前端走同一套附件区渲染、
+ * 缩略图/灯箱与 `MAX_ATTACHMENTS_PER_TURN` 校验，不另造图片附件协议。
+ * 用户按 Esc 取消由后端返回 `SYS_SCREEN_CAPTURE_CANCELLED`，调用方应静默处理。
+ */
+export async function captureScreenAttachment(
+  sessionId: string,
+  mode: ScreenCaptureMode,
+): Promise<StagedAttachmentRef> {
+  return callCommand<StagedAttachmentRef>("ag.capture_screen", { sessionId, mode }, "ag");
 }

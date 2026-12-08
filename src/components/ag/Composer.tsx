@@ -49,11 +49,14 @@ import {
 } from "../../services/referencePayload";
 import {
   MAX_ATTACHMENTS_PER_TURN,
+  captureScreenAttachment,
   readAttachmentPreview,
   stageBrowserFileAttachment,
   stageWorkspaceFileAttachment,
   unstageAttachment,
+  type ScreenCaptureMode,
 } from "../../services/referencePayloadAttachments";
+import { isIpcError } from "../../services/ipcClient";
 import { DRAG_SESSION_MIME, resolveReferenceDrag } from "../../services/referenceDrag";
 import type { ModelOption } from "../../store/modelStore";
 import { SettingsModal } from "../settings/SettingsModal";
@@ -360,6 +363,9 @@ export function Composer() {
   const modelPopRef = useRef<HTMLDivElement>(null);
   const [permPop, setPermPop] = useState(false);
   const permPopRef = useRef<HTMLDivElement>(null);
+  const [attachMenu, setAttachMenu] = useState(false);
+  const attachMenuRef = useRef<HTMLDivElement>(null);
+  const [capturing, setCapturing] = useState(false);
   const [modelCatalogStatus, setModelCatalogStatus] = useState("");
   const modelCatalogRequestRef = useRef(0);
   const [configOpen, setConfigOpen] = useState(false);
@@ -404,6 +410,25 @@ export function Composer() {
       document.removeEventListener("keydown", onKey);
     };
   }, [permPop]);
+
+  // 附件菜单：Esc 与外部点击关闭（与权限气泡同款交互）。
+  useEffect(() => {
+    if (!attachMenu) return;
+    const onOutside = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof globalThis.Node && attachMenuRef.current?.contains(target)) return;
+      setAttachMenu(false);
+    };
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setAttachMenu(false);
+    };
+    document.addEventListener("mousedown", onOutside);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onOutside);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [attachMenu]);
 
   useEffect(() => {
     if (!modelPop) return;
@@ -481,6 +506,33 @@ export function Composer() {
       next.push(item);
     }
     syncDraftAttachments(next);
+  };
+
+  /** EMB-SCREEN-CAPTURE-01：系统截屏直接落入当前输入框附件区（与粘贴/上传完全同构）。 */
+  const runScreenCapture = async (mode: ScreenCaptureMode) => {
+    if (capturing) return;
+    setAttachMenu(false);
+    setAttachmentError("");
+    setCapturing(true);
+    try {
+      const ref = await captureScreenAttachment(draftSessionIdRef.current, mode);
+      appendStagedAttachments([ref]);
+    } catch (err: unknown) {
+      const code = isIpcError(err) ? err.code : "";
+      // 用户 Esc 取消：静默恢复，绝不弹错误横幅。
+      if (code === "SYS_SCREEN_CAPTURE_CANCELLED") return;
+      if (code === "SYS_SCREEN_CAPTURE_PERMISSION_DENIED") {
+        setAttachmentError(
+          "未获得屏幕录制权限，请在「系统设置 → 隐私与安全性 → 屏幕录制」中允许 Binder 后重试",
+        );
+        return;
+      }
+      setAttachmentError(
+        err instanceof Error && err.message ? err.message : "截屏失败，请稍后重试。",
+      );
+    } finally {
+      setCapturing(false);
+    }
   };
 
   const stageAndAttachBrowserFiles = async (files: File[], dropPos?: number) => {
@@ -1136,18 +1188,80 @@ export function Composer() {
               aria-label="选择附件文件"
               onChange={onFileInputChange}
             />
-            <button
-              type="button"
-              className="cbar-btn cbar-btn-attach"
-              title="添加图片或文件附件（支持 PNG/JPEG/WebP 与文本文件）"
-              aria-label="添加附件"
-              disabled={sending || blockedByDecision}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-              </svg>
-            </button>
+            <div className="cbar-wrap" ref={attachMenuRef}>
+              <button
+                type="button"
+                className="cbar-btn cbar-btn-attach"
+                title="添加图片、文件或系统截屏"
+                aria-label="添加附件"
+                aria-haspopup="menu"
+                aria-expanded={attachMenu}
+                aria-busy={capturing}
+                disabled={sending || blockedByDecision || capturing}
+                onClick={() => setAttachMenu((open) => !open)}
+              >
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
+              </button>
+              {attachMenu && (
+                <div className="cbar-pop cbar-pop-attach" role="menu" aria-label="添加内容">
+                  <div className="cbar-pop-hd">
+                    <span className="cbar-pop-hd-title">添加</span>
+                    <span className="cbar-pop-hd-count">图片 / 文件 / 截屏</span>
+                  </div>
+                  <div className="cbar-pop-list">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="cbar-pop-item"
+                      onClick={() => {
+                        setAttachMenu(false);
+                        fileInputRef.current?.click();
+                      }}
+                    >
+                      <span className="cbar-pop-main">
+                        <span className="cbar-pop-label">导入图片或文件</span>
+                        <span className="cbar-pop-hint">PNG/JPEG/WebP 或文本文件</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="cbar-pop-item"
+                      onClick={() => void runScreenCapture("region")}
+                    >
+                      <span className="cbar-pop-main">
+                        <span className="cbar-pop-label">框选截屏</span>
+                        <span className="cbar-pop-hint">拖拽框选任意屏幕区域，Esc 取消</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="cbar-pop-item"
+                      onClick={() => void runScreenCapture("window")}
+                    >
+                      <span className="cbar-pop-main">
+                        <span className="cbar-pop-label">截取窗口</span>
+                        <span className="cbar-pop-hint">悬停高亮后单击截取窗口</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="cbar-pop-item"
+                      onClick={() => void runScreenCapture("fullscreen")}
+                    >
+                      <span className="cbar-pop-main">
+                        <span className="cbar-pop-label">截取全屏</span>
+                        <span className="cbar-pop-hint">即时截取主显示器全屏</span>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
             <div className="cbar-wrap" ref={permPopRef}>
               {(() => {
                 const permOptions = [
@@ -1484,6 +1598,7 @@ export function Composer() {
           </div>
         </div>
       )}
+      {capturing && <p role="status" className="muted">正在截屏…</p>}
       {attachmentError && <p role="alert" className="muted">{attachmentError}</p>}
       {modelError && <p role="alert" className="muted">{modelError}</p>}
     </div>

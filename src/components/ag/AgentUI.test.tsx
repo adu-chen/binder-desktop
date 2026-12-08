@@ -2446,6 +2446,66 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
     const thumb = screen.getByAltText("diagram.png") as HTMLImageElement;
     expect(thumb.src).toContain("data:image/jpeg;base64,thumb");
 
+    // EMB-SCREEN-CAPTURE-01：+ 菜单四项、Esc 关闭、截屏成功入附件、取消静默、权限缺失中文引导。
+    cleanup();
+    renderComposer();
+    fireEvent.click(screen.getByLabelText("添加附件"));
+    expect(screen.getByRole("menu", { name: "添加内容" })).toBeTruthy();
+    for (const label of ["导入图片或文件", "框选截屏", "截取窗口", "截取全屏"]) {
+      expect(screen.getByText(label)).toBeTruthy();
+    }
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu", { name: "添加内容" })).toBeNull();
+
+    // 截屏成功 → 直接进入附件区（与粘贴/上传完全同构）
+    const stagedShot = {
+      attachmentId: "att_shot_0001",
+      source: "staged",
+      mediaKind: "image",
+      displayName: "截屏-region.png",
+      mimeType: "image/png",
+      byteSize: 2048,
+      sha256: "sha",
+      previewUrl: "data:image/png;base64,thumb",
+    };
+    vi.mocked(invoke).mockResolvedValueOnce({ correlation_id: "ag-shot-1", result: stagedShot });
+    fireEvent.click(screen.getByLabelText("添加附件"));
+    fireEvent.click(screen.getByText("框选截屏"));
+    await waitFor(() =>
+      expect(screen.getByLabelText("草稿附件").textContent).toContain("截屏-region.png"),
+    );
+
+    // 用户 Esc 取消截屏：静默恢复，绝不弹错误横幅
+    vi.mocked(invoke).mockResolvedValueOnce({
+      correlation_id: "ag-shot-2",
+      error: {
+        code: "SYS_SCREEN_CAPTURE_CANCELLED",
+        message: "已取消截屏",
+        retriable: false,
+        reauth_required: false,
+      },
+    });
+    fireEvent.click(screen.getByLabelText("添加附件"));
+    fireEvent.click(screen.getByText("截取窗口"));
+    await waitFor(() => expect(screen.queryByText("正在截屏…")).toBeNull());
+    expect(screen.queryByText(/未获得屏幕录制权限/)).toBeNull();
+
+    // 缺少屏幕录制权限：展示清晰中文引导
+    vi.mocked(invoke).mockResolvedValueOnce({
+      correlation_id: "ag-shot-3",
+      error: {
+        code: "SYS_SCREEN_CAPTURE_PERMISSION_DENIED",
+        message: "denied",
+        retriable: false,
+        reauth_required: false,
+      },
+    });
+    fireEvent.click(screen.getByLabelText("添加附件"));
+    fireEvent.click(screen.getByText("截取全屏"));
+    await waitFor(() =>
+      expect(screen.getByText(/系统设置 → 隐私与安全性 → 屏幕录制/)).toBeTruthy(),
+    );
+
     modelStore.setCapabilityPref("agentEdit", { mode: "followGlobal" });
     modelStore.removeModel("openai/text-only-byok");
   });

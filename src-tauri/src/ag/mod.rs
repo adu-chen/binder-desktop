@@ -62,6 +62,7 @@ pub mod xlsx_edit_tools;
 pub mod vision_tools;
 /// 通用多模态暂存附件仓库与首轮消息装配（BR-REF-DATA-005 / BR-AG-DATA-020）。
 pub mod attachments;
+pub mod screen_capture;
 
 /// AGENT-VISUAL-WORKBENCH Slice 1/2 · 视觉感知与工作台具身协同工具（ui_get_snapshot / ui_audit_layout / ui_capture_visual）。
 pub mod ui_tools;

@@ -1,0 +1,27 @@
+{
+  "id": "EMB-SCREEN-CAPTURE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类下达 EMB-SCREEN-CAPTURE-01 指令，明确要求在 Composer + 菜单新增系统截屏（框选/窗口/全屏）并复用既有附件管线。",
+  "issue_trace": ".governance/issues/EMB-SCREEN-CAPTURE-01.md",
+  "scope_reason": "新增 src-tauri/src/ag/screen_capture.rs（macOS screencapture 封装 + 失败分类 + 临时文件零残留 + 复用 stage_attachment_core），在 lib.rs 注册 ag.capture_screen 并接入 dispatch 路由；前端 Composer + 菜单四项与截屏交互，服务层新增 captureScreenAttachment，全部断言并入既有 it。",
+  "allowed_files": [
+    ".governance/issues/EMB-SCREEN-CAPTURE-01.md",
+    ".governance/scopes/EMB-SCREEN-CAPTURE-01.json",
+    "src-tauri/src/ag/screen_capture.rs",
+    "src-tauri/src/ag/mod.rs",
+    "src-tauri/src/lib.rs",
+    "src/services/referencePayloadAttachments.ts",
+    "src/components/ag/Composer.tsx",
+    "src/components/ag/AgentUI.test.tsx"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "macOS 真机待验：screencapture 框选/窗口/全屏实拍效果、屏幕录制权限弹窗与首启授权流程、多屏/高分屏裁剪与 Retina 尺寸。",
+    "本单未登记进 .governance/active_scope.json（该文件禁改），audit 归属需由 SYS 统一登记后收口。",
+    "截屏为同步阻塞调用，经 #[tauri::command(async)] 在异步运行时执行；若未来出现并发截屏需求应改为 spawn_blocking。"
+  ]
+}

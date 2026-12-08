@@ -298,6 +298,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("ed.list_session_snapshots");
     reg.register("ed.persist_open_tabs");
     reg.register("ed.list_open_tabs");
+    reg.register("ag.capture_screen");
     reg.register("ag.list_blocks");
     reg.register("ag.list_sessions");
     reg.register("ag.save_session");
@@ -382,6 +383,9 @@ fn dispatch(
     }
     let routed = route_edit_persistence_command(&request, &state, &app).unwrap_or_else(|| {
         match request.command.as_str() {
+            "ag.capture_screen" => {
+                crate::ag::screen_capture::route_capture_screen(&request, &state)
+            }
             "ws.open_workspace" => route_open_workspace(&request, &state),
             "ws.list_workspaces" => route_list_workspaces(&state),
             "ws.switch_workspace" => route_switch_workspace(&request, &state),
