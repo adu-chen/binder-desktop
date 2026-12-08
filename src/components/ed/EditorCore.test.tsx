@@ -1103,7 +1103,7 @@ it("ED-FORMAT-TEXT-MD-HTML-01：Markdown 粘贴自动净化不支持样式后可
     const firstPara = htmlSlice.content.firstChild;
     expect(firstPara?.attrs.ooxmlStyleId).toBeNull();
 
-    // 3. Codec 确定性矩阵（ED-MD-2）：16 样本 = 12 可结构化 + 4 源码保护；EOL/尾换行/表格空行/setext 规则可复核。
+    // 3. Codec 确定性矩阵（ED-MD-2）：18 样本 = 14 可结构化 + 4 源码保护；EOL/尾换行/表格空行/setext 规则可复核。
     const { parseMarkdownForEditing, inspectMarkdownSource } = await import("./markdown/markdownCodec");
     const supportedSamples = [
       "# 标题\n\n正文\n",
@@ -1185,6 +1185,21 @@ it("ED-FORMAT-TEXT-MD-HTML-01：Markdown 粘贴自动净化不支持样式后可
         expect(setextOut.markdown).not.toContain("===");
       }
     }
+    // 不可无损表达的图片宽度必须被 Codec 拒绝；Editor 据此阻断进入源码视图，不再静默回退旧 markdownSource。
+    const widthJson = (await import("./markdown/markdownCodec")).parseMarkdownToJSON("![a](x.png)");
+    const findImageNode = (node: { type?: string; attrs?: Record<string, unknown>; content?: unknown[] }): { attrs?: Record<string, unknown> } | null => {
+      if (node.type === "image") return node;
+      for (const child of (node.content ?? []) as Array<{ type?: string; attrs?: Record<string, unknown>; content?: unknown[] }>) {
+        const hit = findImageNode(child);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const imageNode = findImageNode(widthJson);
+    expect(imageNode).not.toBeNull();
+    imageNode!.attrs = { ...(imageNode!.attrs ?? {}), width: 120 };
+    expect(serializeMarkdownDocument(widthJson)).toMatchObject({ ok: false, code: "ED_MARKDOWN_UNSUPPORTED_MODEL" });
+
     const fencedParsed = parseMarkdownForEditing("```\n\na\n\n\nb\n```\n");
     expect(fencedParsed.ok).toBe(true);
     if (fencedParsed.ok) {
@@ -1942,8 +1957,8 @@ it("PLAIN-TEXT-HOST-01：.txt 由 CodeMirror 宿主装载，编辑写回保持 C
     act(() => {
       cm!.dispatch({ changes: { from: 0, to: cm!.state.doc.length, insert: "USER1\nUSER2\n" } });
     });
-    const { getDiffHostAdapter } = await import("../../diffCore/hostRegistry");
-    const plainAdapter = getDiffHostAdapter("plain_text");
+    const { getDiffHostAdapter: getPlainDiffHostAdapter } = await import("../../diffCore/hostRegistry");
+    const plainAdapter = getPlainDiffHostAdapter("plain_text");
     expect(plainAdapter?.rollbackBlockDraft).toBeTruthy();
     expect(plainAdapter!.rollbackBlockDraft!(path, "BASE1\r\nBASE2\r\n", {
       kind: "text_line",

@@ -48,6 +48,7 @@ import {
   getDiffHostAdapter,
   resolveDiffHostKindForDiff,
   resolveReadyHostAdapterForDiff,
+  rollbackDiffDraft,
   type DiffAnchor,
   type DiffHostKind,
 } from "../diffCore";
@@ -1171,7 +1172,7 @@ export async function rejectDiff(diffId: string): Promise<void> {
     const bundleContentHash = bundleSession?.contentHash;
 
     // 活跃文档回滚前置执行（失败直接中止，不触达 de.reject_diff）
-    let activeRollbackKind: "none" | "block_ops" | "whole_doc" | "replace_block" = "none";
+    let activeRollbackKind: "none" | "block_ops" | "whole_doc" | "block_draft" | "replace_block" = "none";
     let activePreRollbackContent: string | null = null;
     let activeWholeDocRestoredContent: string | null = null;
     let activePreRollbackPmDoc: Record<string, unknown> | undefined;
@@ -1189,7 +1190,7 @@ export async function rejectDiff(diffId: string): Promise<void> {
         applyStructuredBlockOperations(activeEditor, diff.blockOpsPayload, "forward", diff.blockOpsPayload.base);
         return;
       }
-      if (activeRollbackKind === "whole_doc" && activePreRollbackContent !== null) {
+      if ((activeRollbackKind === "whole_doc" || activeRollbackKind === "block_draft") && activePreRollbackContent !== null) {
         if (activePreRollbackHtmlSession) {
           upsertHtmlUdeSession(openPath, activePreRollbackHtmlSession.source, {
             revision: activePreRollbackHtmlSession.revision,
@@ -1261,21 +1262,33 @@ export async function rejectDiff(diffId: string): Promise<void> {
         }
         const hostKind = resolveDiffHostKindForDiff(diff);
         const hostAdapter = getDiffHostAdapter(hostKind);
-        const restored = hostAdapter?.rollbackDocumentDraft
-          ? hostAdapter.rollbackDocumentDraft(openPath, rollbackTargetContent)
-          : applyEditOps([{
-              op: "replace_document",
-              content: rollbackTargetContent,
-              format: editFormat,
-              contentFormat,
-              ...(diff.draftBasePmDoc ? { pmDoc: diff.draftBasePmDoc } : {}),
-            }]);
+        // 优先尝试锚点局部回滚（当前仅 plain_text），成功且 scope=block 时保留区间外编辑；
+        // HTML UDE journal 分支的宿主没有 rollbackBlockDraft，仍走原整篇路径，行为不变。
+        const coordinated = hostAdapter?.rollbackBlockDraft
+          ? rollbackDiffDraft(diff, rollbackTargetContent)
+          : null;
+        const blockRollbackApplied = Boolean(coordinated?.ok && coordinated.scope === "block");
+        const restored = coordinated?.ok
+          ? coordinated
+          : hostAdapter?.rollbackDocumentDraft
+            ? hostAdapter.rollbackDocumentDraft(openPath, rollbackTargetContent)
+            : applyEditOps([{
+                op: "replace_document",
+                content: rollbackTargetContent,
+                format: editFormat,
+                contentFormat,
+                ...(diff.draftBasePmDoc ? { pmDoc: diff.draftBasePmDoc } : {}),
+              }]);
         if (!restored.ok) {
           deStore.setLocalView(diffId, "error", { errorCode: "ED_DRAFT_ROLLBACK_RESTORE_FAILED" });
           return;
         }
-        activeWholeDocRestoredContent = rollbackTargetContent;
-        activeRollbackKind = "whole_doc";
+        if (blockRollbackApplied) {
+          activeRollbackKind = "block_draft";
+        } else {
+          activeWholeDocRestoredContent = rollbackTargetContent;
+          activeRollbackKind = "whole_doc";
+        }
       } else if (diff.blockId) {
         const located = applyEditOps([{ op: "replace_block", blockId: diff.blockId, text: diff.before }]);
         if (!located.ok) {
@@ -1414,7 +1427,7 @@ export async function rejectDiff(diffId: string): Promise<void> {
       }
       return;
     }
-    if (activeRollbackKind === "replace_block" && diff && openPath) {
+    if ((activeRollbackKind === "replace_block" || activeRollbackKind === "block_draft") && diff && openPath) {
       const currentContent = getActiveDocumentContent(editFormat, contentFormat);
       if (currentContent !== null) {
         edStore.updateContent(openPath, currentContent);

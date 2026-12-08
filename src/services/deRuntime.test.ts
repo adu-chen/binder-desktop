@@ -708,6 +708,46 @@ describe("deService 草稿 diff 裁决", () => {
     expect(lastCommand()).toBe("de.reject_diff");
     expect(edLocateMock.applyEditOps).toHaveBeenCalledWith([{ op: "replace_block", blockId: "b1", text: "旧" }]);
     expect(edStore.getSnapshot()).toMatchObject({ loadedContent: "旧", tabState: "saved" });
+
+    // text_line 块级回滚（ED-TXT-2）：deService 必须优先 rollbackDiffDraft/宿主局部回滚，
+    // 仅当返回 scope=block 且 ok 时保留区间外用户编辑，不再整篇 replace_document。
+    const { registerDiffHostAdapter } = await import("../diffCore");
+    const rollbackBlockDraft = vi.fn(() => ({ ok: true }));
+    const unregisterHost = registerDiffHostAdapter({
+      hostKind: "plain_text",
+      previewMode: "in_place_draft",
+      isReady: () => true,
+      onReady: () => () => {},
+      locate: async () => ({ status: "located" }),
+      rollbackBlockDraft,
+    });
+    try {
+      edStore.loadDoc("a.txt", "新\n保留", 1, null, "text", "text");
+      edStore.markDirty();
+      deStore.addDiff({
+        diffId: "d3-plain",
+        blockId: "",
+        relPath: "a.txt",
+        title: "改第一行",
+        before: "旧",
+        after: "新",
+        state: "pending",
+        patchKind: "replace_block",
+        draftApplied: true,
+        draftBaseContent: "旧\n保留",
+        draftBaseTabState: "saved",
+        anchor: { kind: "text_line", startLine: 1, endLine: 1 },
+      });
+      invokeMock.mockResolvedValue({ result: { rejected: true } });
+      edLocateMock.applyEditOps.mockClear();
+      edLocateMock.getActiveDocumentContent.mockReturnValue("旧\n用户编辑");
+      await rejectDiff("d3-plain");
+      expect(rollbackBlockDraft).toHaveBeenCalledWith("a.txt", "旧\n保留", { kind: "text_line", startLine: 1, endLine: 1 });
+      expect(edLocateMock.applyEditOps).not.toHaveBeenCalled();
+      expect(edStore.getSnapshot()).toMatchObject({ loadedContent: "旧\n用户编辑", tabState: "dirty" });
+    } finally {
+      unregisterHost();
+    }
   });
 
   it("rejectDiff：回滚后若完整内容仍不同于草稿前快照，则保留 dirty", async () => {

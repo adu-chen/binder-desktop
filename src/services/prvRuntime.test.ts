@@ -42,10 +42,17 @@ describe("prvService 只读预览边界（PRV-VIEW）", () => {
     invokeMock.mockResolvedValueOnce(ok({ format: "pdf", bytes: [37, 80, 68, 70] })); // previewDoc
     invokeMock.mockResolvedValueOnce(ok({ abs_path: "/ws/a.png" })); // mediaSrc
     invokeMock.mockResolvedValueOnce(ok({ rel_path: "out/a.md" })); // exportDoc
+    invokeMock.mockResolvedValueOnce(ok({ rel_path: "out/book.epub" })); // exportDoc epub
     await previewDoc("a.docx");
     await mediaSrc("a.png");
     const dest = await exportDoc("a.docx", "md");
     expect(dest).toBe("out/a.md"); // 导出到新路径（不原地改源）
+    // EPUB：导出-only，格式表不得暴露预览入口。
+    expect(getFormatSpec("book.epub")).toMatchObject({ open: "unsupported", diffAnchor: "none" });
+    expect(getFormatSpec("book.epub")?.preview).toBeUndefined();
+    const epubDest = await exportDoc("book.md", "epub");
+    expect(epubDest).toBe("out/book.epub");
+    expect(cmd(invokeMock.mock.calls.at(-1))).toBe("prv.export");
     for (const call of invokeMock.mock.calls) {
       expect(READONLY_CMDS.has(cmd(call))).toBe(true);
     }

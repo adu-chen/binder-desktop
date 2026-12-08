@@ -1009,6 +1009,33 @@ mod tests {
         export(&html_docx, "docx", "txt", &docx_txt).expect("docx → txt 必须成功");
         assert!(docx_txt.is_file());
 
+        // EPUB：单源导出必须产出合法 EPUB 3 包，且后端能力表明确「可导出、不可预览」。
+        let epub_dest = dir.join("from_md.epub");
+        export(&md_src, "md", "epub", &epub_dest).expect("md → epub 必须成功");
+        assert!(epub_dest.is_file());
+        let epub_raw = std::fs::read(&epub_dest).unwrap();
+        assert_eq!(&epub_raw[..4], b"PK\x03\x04");
+        let epub_file = std::fs::File::open(&epub_dest).unwrap();
+        let mut epub_zip = zip::ZipArchive::new(epub_file).unwrap();
+        let mut mimetype = String::new();
+        epub_zip
+            .by_name("mimetype")
+            .unwrap()
+            .read_to_string(&mut mimetype)
+            .unwrap();
+        assert_eq!(mimetype, "application/epub+zip");
+        let mut container = String::new();
+        epub_zip
+            .by_name("META-INF/container.xml")
+            .unwrap()
+            .read_to_string(&mut container)
+            .unwrap();
+        assert!(container.contains("OEBPS/content.opf"));
+        let epub_cap = backend_capability("epub").expect("epub 必须登记能力表");
+        assert!(epub_cap.export_target);
+        assert!(!epub_cap.native_preview);
+        assert!(!epub_cap.browser_openable);
+
         // PDF 导出已收敛至打印，明确拒绝
         let pdf_dest = dir.join("out.pdf");
         let err = export(&docx_dest, "docx", "pdf", &pdf_dest).unwrap_err();
