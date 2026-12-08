@@ -691,7 +691,7 @@ pub fn xlsx_edit_definition_json() -> serde_json::Value {
         "type": "function",
         "function": {
             "name": "xlsx_edit",
-            "description": "对可编辑标准 XLSX 工作簿提交单事务跨表编辑批次（先落真 logical_state_preview 草稿层 + 单张 DiffCard，绝不直写磁盘）。0-based 行列 + 稳定 sheetId，支持 cell.set_values / cell.set_formulas / cell.clear / style.apply_range / merge.set / layout.set_dimensions / layout.freeze / layout.hide / filter.set_range / chart.upsert / chart.delete / cf.upsert / cf.delete / validation.upsert / validation.delete / page.set_setup、data.replace、data.sort、data.dedupe；sheet.* 由后续批次接入（可先用 xlsx_op_catalog 查询可用性）。只读原件会被拒绝，需先创建 *.draft.xlsx。",
+            "description": "对可编辑标准 XLSX 工作簿提交单事务跨表编辑批次（先落真 logical_state_preview 草稿层 + 单张 DiffCard，绝不直写磁盘）。0-based 行列 + 稳定 sheetId，支持 cell.set_values / cell.set_formulas / cell.clear / style.apply_range / merge.set / layout.set_dimensions / layout.freeze / layout.hide / filter.set_range / chart.upsert / chart.delete / cf.upsert / cf.delete / validation.upsert / validation.delete / page.set_setup / data.replace / data.sort / data.dedupe；工作表结构变更（sheet.add/rename/delete/duplicate）请改用 invoke_action workbook.manage_sheet（S1 独立确认），layout.auto_fit 属前端 Ribbon。只读原件会被拒绝，需先创建 *.draft.xlsx，可用 xlsx_op_catalog 查询算子可用性。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -700,7 +700,7 @@ pub fn xlsx_edit_definition_json() -> serde_json::Value {
                     "operations": {
                         "type": "array",
                         "minItems": 1,
-                        "description": "编辑算子数组（0-based）：cell.set_values({sheetId,startRow,startCol,values}）、cell.set_formulas({sheetId,startRow,startCol,formulas})、cell.clear({sheetId,range})、style.apply_range({sheetId,range,patch})。",
+                        "description": "编辑算子数组（0-based，单批 ≤500 算子 / 展开 ≤10000 格）：cell.set_values({sheetId,startRow,startCol,values})、cell.set_formulas({sheetId,startRow,startCol,formulas})、cell.clear({sheetId,range})、style.apply_range({sheetId,range,patch})、merge.set({sheetId,range,merge})、layout.set_dimensions({sheetId,colWidths,rowHeights})、layout.freeze({sheetId,rows,cols})、layout.hide({sheetId,rows?,cols?})、filter.set_range({sheetId,range})、chart.upsert({sheetId,chart})、chart.delete({sheetId,chartId})、cf.upsert({sheetId,rule})、cf.delete({sheetId,sqref})、validation.upsert({sheetId,sqref,options})、validation.delete({sheetId,sqref})、page.set_setup({sheetId,setup})、data.replace({sheetId,query,replacement})、data.sort({sheetId,range,keys,hasHeader})、data.dedupe({sheetId,range,hasHeader})。",
                         "items": { "type": "object" }
                     }
                 },
@@ -943,14 +943,6 @@ pub fn translate_xlsx_edit_operations(
     Ok(cells)
 }
 
-/**
- * @GOV
- * codes:    BR-AG-DATA-017-EFFECT-AG-AG-TOOL-324
- * type:     EFFECT
- * chain:    AG-TOOL
- * rules:    BR-AG-DATA-017
- * boundary: in=AgentReadContextAuthorizedTargetsAndXlsxEditOps | out=XlsxEditProposalReceiptWithDraftTransaction | effect=memory | does_not=writeDiskBeforeExplicitSaveOrBypassAuthorityCheck
- */
 /// 编译结构/布局/对象类算子为同一草稿事务内的 `MergeDelta` / `LayoutDelta`。
 /// `before` 取自会话当前快照（与 `commit_layout_update` 同口径），`after` 为算子叠加结果。
 fn compile_structural_operations(
@@ -1967,6 +1959,29 @@ mod tests {
 
         let _ = crate::ed::xlsx_session::close_session(&ws_id, "budget.xlsx");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AG-DATA-017
+    #[test]
+    fn xlsx_edit_schema_declares_all_ready_ops_and_sheet_routing() {
+        let def = xlsx_edit_definition_json();
+        let description = def["function"]["description"].as_str().unwrap();
+        let operations = def["function"]["parameters"]["properties"]["operations"]["description"]
+            .as_str()
+            .unwrap();
+        for op in [
+            "cell.set_values", "cell.set_formulas", "cell.clear", "style.apply_range",
+            "merge.set", "layout.set_dimensions", "layout.freeze", "layout.hide",
+            "filter.set_range", "chart.upsert", "chart.delete", "cf.upsert", "cf.delete",
+            "validation.upsert", "validation.delete", "page.set_setup",
+            "data.replace", "data.sort", "data.dedupe",
+        ] {
+            assert!(description.contains(op), "description 缺少算子 {op}");
+            assert!(operations.contains(op), "operations 描述缺少算子 {op}");
+        }
+        assert!(description.contains("workbook.manage_sheet"));
+        assert!(description.contains("auto_fit"));
+        assert!(!description.contains("sheet.* 由后续批次接入"));
     }
 
     // covers: BR-AG-DATA-017

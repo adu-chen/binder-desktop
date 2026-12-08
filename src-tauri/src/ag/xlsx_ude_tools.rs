@@ -83,7 +83,7 @@ fn catalog_json() -> Value {
     json!({
         "coordinateBase": "zero_based",
         "sheetIdStable": true,
-        "queryHint": "本目录只读；ready 算子可直接调用，planned 算子待 WP-3.1b xlsx_edit 接入后可用",
+        "queryHint": "本目录只读；ready 算子可直接调用，planned 表示当前不可执行（sheet.* 走 workbook.manage_sheet，layout.auto_fit 属前端）",
         "domains": [
             {
                 "id": "inspect",
@@ -116,6 +116,19 @@ fn catalog_json() -> Value {
                         "description": "查询本目录（domain/query 过滤）",
                         "args": { "domain": "string?", "query": "string?" },
                         "example": { "domain": "cell" }
+                    },
+                    {
+                        "op": "xlsx_lint",
+                        "domain": "inspect",
+                        "status": "ready",
+                        "available": true,
+                        "description": "全表只读体检：公式错误值/错误文本/公式内 #REF!、合并区重叠、图表源空或越界、条件格式/数据验证 sqref 非法；超预算显式 truncated",
+                        "args": {
+                            "relPath": "string",
+                            "sheetIds": "array<string>?",
+                            "maxCells": "u32?"
+                        },
+                        "example": { "relPath": "budget.draft.xlsx", "maxCells": 200000 }
                     }
                 ]
             },
@@ -156,7 +169,7 @@ fn catalog_json() -> Value {
             {
                 "id": "style",
                 "label": "样式与数字格式",
-                "status": "planned",
+                "status": "ready",
                 "ops": [
                     {
                         "op": "style.apply_range",
@@ -1083,6 +1096,16 @@ mod tests {
             .unwrap()
             .iter()
             .all(|op| op["status"] == "ready" && op["implementedBy"] == "xlsx_edit"));
+
+        let lint_query = exec_xlsx_op_catalog(&ctx, &json!({ "query": "lint" })).unwrap();
+        let lint_query: Value = serde_json::from_str(&lint_query).unwrap();
+        let lint_ops = lint_query["domains"][0]["ops"].as_array().unwrap();
+        assert!(lint_ops.iter().any(|op| op["op"] == "xlsx_lint"
+            && op["status"] == "ready"
+            && op["args"]["sheetIds"].as_str().unwrap_or("").contains("array")));
+        let style_domain = exec_xlsx_op_catalog(&ctx, &json!({ "domain": "style" })).unwrap();
+        let style_domain: Value = serde_json::from_str(&style_domain).unwrap();
+        assert_eq!(style_domain["domains"][0]["status"], "ready");
 
         let query = exec_xlsx_op_catalog(&ctx, &json!({ "query": "subtotal" })).unwrap();
         let query: Value = serde_json::from_str(&query).unwrap();
