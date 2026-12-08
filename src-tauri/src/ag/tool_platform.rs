@@ -408,6 +408,7 @@ pub fn production_tool_platform() -> &'static (ToolPlatformRegistry, ToolPipelin
             ("xlsx_op_catalog", "查询 XLSX UDE 算子目录", super::xlsx_ude_tools::exec_xlsx_op_catalog),
             ("xlsx_inspect", "只读观测 XLSX 工作簿/工作表/范围与 L1 诊断", super::xlsx_ude_tools::exec_xlsx_inspect),
             ("xlsx_lint", "只读全表体检 XLSX 工作簿（公式错误/合并重叠/图表源/CF-DV sqref）", super::xlsx_ude_tools::exec_xlsx_lint),
+            ("pptx_op_catalog", "查询 PPTX 演示文稿全量一等算子目录与示例", super::pptx_ude_tools::exec_pptx_op_catalog),
             ("present_deliverables", "核验并整理交付物真值清单", super::interaction_tools::exec_present_deliverables),
         ];
         for &(name, description, exec) in sync_read_tools {
@@ -437,6 +438,8 @@ pub fn production_tool_platform() -> &'static (ToolPlatformRegistry, ToolPipelin
             ("read_workbook_session_range", "读取可编辑 XLSX 工作簿会话范围"),
             ("propose_workbook_ops", "向可编辑 XLSX 工作簿生成范围级 Diff 提案"),
             ("xlsx_edit", "对可编辑 XLSX 工作簿提交统一算子编辑批次（单事务草稿 + DiffCard）"),
+            ("pptx_inspect", "只读观测 PPTX 演示文稿概览/逐页精确结构/母版版式目录"),
+            ("pptx_edit", "对可编辑 PPTX 演示文稿提交原子算子编辑批次（多批累加草稿 + DiffCard + L1 诊断）"),
             ("edit_blocked", "声明无法安全编辑的阻断报告"),
             ("import_image_asset", "受控导入工作区图片资源"),
             ("propose_decision", "发起任务级人工裁决确认卡"),

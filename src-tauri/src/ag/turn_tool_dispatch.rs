@@ -389,14 +389,16 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                     }
                 }
             }
-            // 写工具 propose_edit：经 DE 生成 pending diff（X-FORBID-006，不直写）→ emit DiffProposed。
-            ag::tool::ToolDecision::Allow if facts.call.name == "propose_edit" => {
+            // 写工具 propose_edit / 一等 pptx_edit：经 DE 生成 pending diff（X-FORBID-006，不直写）→ emit DiffProposed。
+            ag::tool::ToolDecision::Allow if facts.call.name == "propose_edit" || facts.call.name == "pptx_edit" => {
                 let params = match &compiled_write_content {
                     Some(Ok(value)) => value,
                     _ => facts.params,
                 };
                 // V2 副本拆门禁 #4: 允许模型直接提议修改（不再硬拦 AG_CURRENT_DOC_READ_REQUIRED）。
-                if params.get("operation").and_then(|v| v.as_str()) == Some("slide_ops") {
+                if facts.call.name == "pptx_edit"
+                    || params.get("operation").and_then(|v| v.as_str()) == Some("slide_ops")
+                {
                     let canonicalize_rel = |raw: &str| -> String {
                         if let Some(root_str) = facts.ws_root {
                             let root = std::path::Path::new(root_str);
@@ -410,8 +412,8 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                     };
                     let target_rel = canonicalize_rel(
                         params
-                            .get("path")
-                            .or_else(|| params.get("relPath"))
+                            .get("relPath")
+                            .or_else(|| params.get("path"))
                             .and_then(|v| v.as_str())
                             .unwrap_or(""),
                     );
@@ -438,6 +440,16 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                     } else {
                         let mut enriched_params = params.clone();
                         if let Some(obj) = enriched_params.as_object_mut() {
+                            if !obj.contains_key("path") {
+                                if let Some(rel) = obj.get("relPath").cloned() {
+                                    obj.insert("path".to_string(), rel);
+                                }
+                            }
+                            if !obj.contains_key("ops") {
+                                if let Some(ops) = obj.get("operations").cloned() {
+                                    obj.insert("ops".to_string(), ops);
+                                }
+                            }
                             obj.insert(
                                 "chatSessionId".to_string(),
                                 serde_json::Value::String(facts.session_id.to_string()),

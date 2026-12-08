@@ -776,6 +776,44 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 };
                 Some(res)
                 }
+            } else if c.name == "pptx_inspect" {
+                if let Err(err) = ag::tool_platform::run_production_guards(
+                    &self.ctx.turn_id,
+                    &c.id,
+                    &c.name,
+                    params,
+                ) {
+                    Some(Err(err))
+                } else {
+                    let state_owned = self.ctx.state.clone();
+                    let root = self.st.read_ctx.root().to_path_buf();
+                    let params_owned = params.clone();
+                    let timeout_ms = ag::tool_registry::timeout_ms_for(&c.name);
+                    let task = tokio::task::spawn_blocking(move || {
+                        ag::pptx_ude_tools::exec_pptx_inspect(&state_owned, &root, &params_owned)
+                    });
+                    let res = match tokio::time::timeout(
+                        std::time::Duration::from_millis(timeout_ms),
+                        task,
+                    )
+                    .await
+                    {
+                        Ok(Ok(inner)) => inner,
+                        Ok(Err(join_err)) => Err(IpcError::new(
+                            "AG_TOOL_PANIC",
+                            &format!("pptx_inspect 执行任务异常终止: {join_err}"),
+                            true,
+                            false,
+                        )),
+                        Err(_) => Err(IpcError::new(
+                            "AG_TOOL_TIMEOUT",
+                            &format!("pptx_inspect 执行超过 {timeout_ms}ms 超时"),
+                            true,
+                            false,
+                        )),
+                    };
+                    Some(res)
+                }
             } else {
                 Some(
                     ag::tool_exec::exec_read_only_with_deadline(
@@ -983,7 +1021,13 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         if success
             && matches!(
                 c.name.as_str(),
-                "propose_edit" | "docx_inspect" | "docx_edit" | "html_edit" | "propose_workbook_ops"
+                "propose_edit"
+                    | "docx_inspect"
+                    | "docx_edit"
+                    | "html_edit"
+                    | "propose_workbook_ops"
+                    | "xlsx_edit"
+                    | "pptx_edit"
             )
         {
             if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&result) {
@@ -1452,7 +1496,12 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         if auth.validation_allows_execution
             && matches!(
                 c.name.as_str(),
-                "propose_edit" | "docx_edit" | "html_edit" | "propose_workbook_ops"
+                "propose_edit"
+                    | "docx_edit"
+                    | "html_edit"
+                    | "propose_workbook_ops"
+                    | "xlsx_edit"
+                    | "pptx_edit"
             )
             && matches!(
                 auth.tool_decision.as_ref(),
@@ -1490,7 +1539,12 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         if exec.success
             && matches!(
                 c.name.as_str(),
-                "propose_edit" | "docx_edit" | "html_edit" | "propose_workbook_ops"
+                "propose_edit"
+                    | "docx_edit"
+                    | "html_edit"
+                    | "propose_workbook_ops"
+                    | "xlsx_edit"
+                    | "pptx_edit"
             )
         {
             // 契约二脏态重置铁律：自检通过后若文档再被修改，必须失效旧 CheckPassed 并提示复检。

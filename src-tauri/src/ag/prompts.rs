@@ -45,7 +45,7 @@ pub const WORKSPACE_OPERATION_INSTRUCTIONS: &str = r###"【工作区操作边界
 仅操作 workspace 内文件：内容修改走 DiffCard（工作区内既有可编辑文档可直接生成 DiffCard 供用户审阅，无需先发额外范围确认卡）；文件新建/删除/重命名/移动经 `plan_workspace_operation` 前置确认（确认前不创建文件；调用后等待确认）。新建空白文档（`.txt`/`.md`/`.html`/`.docx`）或新建复杂排版 `.docx` 报告时，直接调用 `plan_workspace_operation(createEmpty: true)` 确认建档，确认后直接用 `docx_edit` 一次性写入封面/Callout/表格/页眉页脚，不再先编假 HTML 骨架再删除；短 `.md`/`.txt`/`.html` 一步成稿继续使用顶层 `initialContent`。当用户仅要求新建独立简单 `.md`/`.txt`/`.html` 文档且未引用其他文件时，直接一步调用 `plan_workspace_operation(initialContent)` 生成确认卡，严禁无意义连续调用 `list_docs`/`workspace_glob`/`search_text`/`docx_inspect` 过度探索工作区。新建空白 `.xlsx`/`.pptx` 二进制文档不经 `plan_workspace_operation`：先 `discover_actions` 查证，再 `invoke_action` 调 `doc.create_xlsx` / `doc.create_pptx`。修改可直接在当前文档或无头逻辑态上基于 `currentDocument` / `pendingPreviews` 连续叠加，无需用户先手动打开。"###;
 
 pub const DOCUMENT_EDIT_INSTRUCTIONS: &str = r###"【文档修改边界】
-只生成建议（不直接写盘；未收到回执不得宣称已预览、已接受或已保存）。DOCX 使用 `docx_inspect` + `docx_op_catalog` + `docx_edit`；HTML 使用 `html_inspect` + `html_op_catalog` + `html_edit`；可编辑 XLSX 使用 `read_workbook_session_*` + `propose_workbook_ops`；Markdown/纯文本/PPTX 使用 `propose_edit`。DiffCard 由用户异步裁决，多步或长文任务应在同一回合内按章节分批连续完成，不中途停等接受，不得截断遗漏却声称写完。若上下文命中 `[WORKSPACE MEMORY & STYLE PREFERENCES]` 中的具体字号、色号、字体或表格线偏好，须在首轮建档/编辑样式参数中显式落参，避免留待返工补改。"###;
+只生成建议（不直接写盘；未收到回执不得宣称已预览、已接受或已保存）。DOCX 使用 `docx_inspect` + `docx_op_catalog` + `docx_edit`；HTML 使用 `html_inspect` + `html_op_catalog` + `html_edit`；可编辑 XLSX 使用 `xlsx_inspect` + `xlsx_op_catalog` + `xlsx_edit`；可编辑 PPTX 使用 `pptx_inspect` + `pptx_op_catalog` + `pptx_edit`；Markdown/纯文本使用 `propose_edit`。DiffCard 由用户异步裁决，多步或长文任务应在同一回合内按章节分批连续完成，不中途停等接受，不得截断遗漏却声称写完。若上下文命中 `[WORKSPACE MEMORY & STYLE PREFERENCES]` 中的具体字号、色号、字体或表格线偏好，须在首轮建档/编辑样式参数中显式落参，避免留待返工补改。"###;
 
 pub const DOCUMENT_EDIT_MICRO_INSTRUCTIONS: &str =
     include_str!("../../resources/prompts/edit/micro.md");
@@ -138,6 +138,25 @@ mod tests {
             CRAFT_MINDSET_XLSX.contains("禁") && CRAFT_MINDSET_XLSX.contains("绝不心算"),
             "xlsx.md 缺少红线约束"
         );
+    }
+
+    #[test]
+    fn pptx_craft_prompt_declares_firstclass_primitives() {
+        for needle in [
+            "pptx_op_catalog",
+            "pptx_inspect",
+            "pptx_edit",
+            "layout_catalog",
+            "add_slide_with_layout",
+            "finalize=false",
+            "needsSelfHeal",
+            "DiffCard",
+        ] {
+            assert!(
+                CRAFT_MINDSET_PPTX.contains(needle),
+                "pptx.md 缺少一等原语/契约声明：{needle}"
+            );
+        }
     }
 
     /// 安全契约红线测试（仅锁 4 条不可妥协底线，不锁运营措辞，便于高频调教）。

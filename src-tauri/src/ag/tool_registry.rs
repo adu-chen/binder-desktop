@@ -289,6 +289,8 @@ pub(super) fn resolve_capability_grant_v2(
             "xlsx_op_catalog",
             "xlsx_inspect",
             "xlsx_lint",
+            "pptx_op_catalog",
+            "pptx_inspect",
             "read_workbook_session_overview",
             "read_workbook_session_range",
             "read_image",
@@ -326,6 +328,7 @@ pub(super) fn resolve_capability_grant_v2(
                     "propose_edit",
                     "propose_workbook_ops",
                     "xlsx_edit",
+                    "pptx_edit",
                     "edit_blocked",
                     "docx_edit",
                     "html_edit",
@@ -346,6 +349,7 @@ pub(super) fn resolve_capability_grant_v2(
                     "propose_edit",
                     "propose_workbook_ops",
                     "xlsx_edit",
+                    "pptx_edit",
                     "edit_blocked",
                     "docx_edit",
                     "html_edit",
@@ -1118,6 +1122,33 @@ pub fn validate_requested_tool_for_grant(
             return ToolDecision::Reject("propose_workbook_ops 缺少非空 patches/operations 数组".to_string());
         }
     }
+    if matches!(name, "pptx_inspect" | "pptx_edit") {
+        let raw = params
+            .get("relPath")
+            .or_else(|| params.get("path"))
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        if raw.trim().is_empty() {
+            return ToolDecision::Reject(format!("{name} 缺少 relPath 参数"));
+        }
+        let target = match normalize_workspace_path(raw) {
+            Ok(normalized) => normalized,
+            Err(reason) => return ToolDecision::Reject(reason),
+        };
+        if !target.to_ascii_lowercase().ends_with(".pptx") {
+            return ToolDecision::Reject(format!("{name} 仅支持普通 .pptx 演示文稿"));
+        }
+        if name == "pptx_edit" {
+            let has_ops = params
+                .get("ops")
+                .or_else(|| params.get("operations"))
+                .and_then(|value| value.as_array())
+                .is_some_and(|arr| !arr.is_empty());
+            if !has_ops {
+                return ToolDecision::Reject("pptx_edit 缺少非空 ops 数组".to_string());
+            }
+        }
+    }
     if name == "read_image" {
         let attachment_id = params
             .get("attachmentId")
@@ -1538,6 +1569,15 @@ pub const TOOLS: &[ToolDef] = &[
         defer_loading: false,
     },
     ToolDef {
+        name: "pptx_edit",
+        permission: ToolPermission::WriteIntent,
+        capability_id: "document_edit",
+        requires_fresh_host_context: false,
+        timeout_ms: 25_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::EditDiff,
+        defer_loading: false,
+    },
+    ToolDef {
         name: "edit_blocked",
         permission: ToolPermission::WriteIntent,
         capability_id: "document_edit",
@@ -1844,6 +1884,24 @@ pub const TOOLS: &[ToolDef] = &[
         defer_loading: false,
     },
     ToolDef {
+        name: "pptx_op_catalog",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "document_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 5_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: false,
+    },
+    ToolDef {
+        name: "pptx_inspect",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "document_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 15_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: false,
+    },
+    ToolDef {
         name: "html_op_catalog",
         permission: ToolPermission::ReadOnly,
         capability_id: "document_read",
@@ -1935,6 +1993,8 @@ pub fn is_parallel_read_prefetch_safe(name: &str) -> bool {
                 | "invoke_action"
                 | "read_workbook_session_overview"
                 | "read_workbook_session_range"
+                | "pptx_inspect"
+                | "pptx_edit"
                 | "docx_op_catalog"
                 | "docx_inspect"
                 | "docx_edit"
@@ -2765,6 +2825,9 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
         arr.push(super::xlsx_ude_tools::xlsx_inspect_definition_json());
         arr.push(super::xlsx_ude_tools::xlsx_lint_definition_json());
         arr.push(super::xlsx_edit_tools::xlsx_edit_definition_json());
+        arr.push(super::pptx_ude_tools::pptx_op_catalog_definition_json());
+        arr.push(super::pptx_ude_tools::pptx_inspect_definition_json());
+        arr.push(super::pptx_ude_tools::pptx_edit_definition_json());
         arr.push(super::html_ude_tools::html_op_catalog_definition_json());
         arr.push(super::html_ude_tools::html_inspect_definition_json());
         arr.push(super::html_ude_tools::html_edit_definition_json());

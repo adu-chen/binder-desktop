@@ -179,7 +179,13 @@ pub(super) fn tool_call_receipt_with_dry_run(
         )
     } else if matches!(
         identity.tool_name.as_str(),
-        "propose_edit" | "write_content" | "docx_edit" | "html_edit" | "propose_workbook_ops"
+        "propose_edit"
+            | "write_content"
+            | "docx_edit"
+            | "html_edit"
+            | "propose_workbook_ops"
+            | "xlsx_edit"
+            | "pptx_edit"
     ) && references.iter().any(|reference| {
         reference.kind == ToolCallReceiptReferenceKind::PendingDiff && !reference.id.is_empty()
     }) {
@@ -370,14 +376,18 @@ pub fn successful_tool_evidence(
             .and_then(|path| from_path(path, "structure_index"))
             .into_iter()
             .collect(),
-        "docx_inspect" | "html_inspect" => args
+        "docx_inspect" | "html_inspect" | "pptx_inspect" => args
             .get("relPath")
             .or_else(|| args.get("path"))
             .and_then(|value| value.as_str())
             .and_then(|path| {
-                let mode = args.get("mode").and_then(|v| v.as_str()).unwrap_or("overview");
+                let mode = args
+                    .get("mode")
+                    .or_else(|| args.get("scope"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("overview");
                 let coverage = match mode {
-                    "blocks" | "query_blocks" | "query_spans" | "query_table_cells" => "selected_blocks",
+                    "blocks" | "query_blocks" | "query_spans" | "query_table_cells" | "slide_detail" => "selected_blocks",
                     _ => "structure_index",
                 };
                 from_path(path, coverage)
