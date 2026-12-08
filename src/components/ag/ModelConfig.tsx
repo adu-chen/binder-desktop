@@ -320,7 +320,15 @@ export function ModelConfig({ onClose, embedded = false }: { onClose: () => void
                   setProbeMessage(`${m.label}：${res.message || res.vision}`);
                 })
                 .catch((err: unknown) => {
-                  setProbeMessage(`${m.label} 探测失败：${err instanceof Error ? err.message : "网络错误"}`);
+                  const failure = err as { reauth_required?: boolean; message?: string };
+                  if (failure?.reauth_required) {
+                    acctStore.markReauthRequired();
+                    setProbeMessage(`${m.label}：登录已失效，请重新登录后重试`);
+                  } else {
+                    setProbeMessage(
+                      `${m.label} 探测失败：${failure?.message ?? (err instanceof Error ? err.message : "网络错误")}`,
+                    );
+                  }
                 })
                 .finally(() => setProbingKey((prev) => (prev === key ? null : prev)));
             }}

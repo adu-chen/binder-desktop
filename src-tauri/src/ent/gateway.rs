@@ -776,7 +776,7 @@ pub(crate) fn map_gateway_http_error(status_code: u16, body: &str) -> IpcError {
 
     if quota {
         return IpcError::new(
-            "ENT_QUOTA_EXCEEDED",
+            "AG_QUOTA_EXCEEDED",
             "当日模型调用额度已用尽，请稍后重试或升级套餐。",
             false,
             false,
@@ -854,7 +854,7 @@ fn gate_decision_from_gateway_error(
 ) -> Result<GateDecision, IpcError> {
     let (reason, reauth_required) = match error.code.as_str() {
         "ENT_NO_TOKEN" => ("auth_expired", true),
-        "ENT_QUOTA_EXCEEDED" => ("quota_exceeded", false),
+        "AG_QUOTA_EXCEEDED" | "ENT_QUOTA_EXCEEDED" => ("quota_exceeded", false),
         "ENT_SUBSCRIPTION_SUSPENDED" => ("suspended", false),
         "ENT_NO_SUBSCRIPTION" => ("no_subscription", false),
         "ENT_BYOK_NOT_ALLOWED" => ("byok_not_allowed", false),
@@ -4687,7 +4687,7 @@ mod tests {
     #[test]
     fn commercial_gateway_denials_are_non_retryable_and_never_echo_body() {
         for (status, body, expected) in [
-            (402, r#"{"code":"quota_exceeded"}"#, "ENT_QUOTA_EXCEEDED"),
+            (402, r#"{"code":"quota_exceeded"}"#, "AG_QUOTA_EXCEEDED"),
             (403, r#"{"code":"suspended"}"#, "ENT_SUBSCRIPTION_SUSPENDED"),
             (403, r#"{"code":"no_subscription"}"#, "ENT_NO_SUBSCRIPTION"),
             (403, r#"{"code":"byok_not_allowed"}"#, "ENT_BYOK_NOT_ALLOWED"),

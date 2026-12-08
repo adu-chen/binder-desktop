@@ -4,6 +4,7 @@ import {
   entSubscriptionStatus,
   type SubscriptionSnapshot,
 } from "../../services/entService";
+import { accountPortalUrl } from "../../services/acctPortal";
 import { openExternalUrl } from "../../services/prvService";
 import { acctStore, useAcctStore } from "../../store/acctStore";
 
@@ -51,7 +52,11 @@ export function configuredBillingPortalUrl(): string {
   const raw = typeof env.VITE_BILLING_PORTAL_URL === "string"
     ? env.VITE_BILLING_PORTAL_URL
     : undefined;
-  return resolveBillingPortalUrl(raw, { dev: Boolean(import.meta.env.DEV) });
+  if (raw) {
+    return resolveBillingPortalUrl(raw, { dev: Boolean(import.meta.env.DEV) });
+  }
+  // 复用 ACCT A2 的 portal base URL 解析（dev/staging/prod 可注入），默认 /account/billing。
+  return accountPortalUrl("billing");
 }
 
 /** 错误码 → 友好中文；绝不直出后端原始 message。 */
