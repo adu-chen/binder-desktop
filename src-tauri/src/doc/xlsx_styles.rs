@@ -142,11 +142,11 @@ fn attr_value(e: &quick_xml::events::BytesStart<'_>, key: &[u8]) -> Option<Strin
 
 /**
  * @GOV
- * codes:    BR-DOC-DATA-004-QUERY-DOC-DOC-CONVERT-303
- * type:     QUERY
+ * codes:    UTIL-DOC-DOC-CONVERT-334
+ * type:     UTIL
  * chain:    DOC-CONVERT
- * rules:    BR-DOC-DATA-004
- * boundary: in=XlsxThemePartXml | out=DrawingMlThemePalette12Slots | effect=none | does_not=rewriteThemeOrDefaultMissingSlotsSilently
+ * rules:    []
+ * boundary: in=XlsxThemePartXml | out=DrawingMlThemePalette12SlotsOrNone | effect=none | does_not=own_decision
  */
 /// 解析 `xl/theme/theme1.xml` 的 `a:clrScheme` 为 12 槽位调色板（`a:srgbClr@val` 优先，`a:sysClr@lastClr` 兜底）。
 pub fn parse_theme_palette(theme_xml: &[u8]) -> Option<XlsxThemePalette> {

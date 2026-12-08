@@ -572,14 +572,6 @@ pub fn inspect_workbook_path(path: &Path) -> Result<XlsxWorkbookOverview, IpcErr
     inspect_workbook_bytes(&bytes)
 }
 
-/**
- * @GOV
- * codes:    BR-DOC-DATA-004-QUERY-DOC-DOC-CONVERT-303
- * type:     QUERY
- * chain:    DOC-CONVERT
- * rules:    BR-DOC-DATA-004
- * boundary: in=XlsxBytesSheetIdAndBoundedRect | out=TypedXlsxRangeReadResultWithFormulaAndCacheState | effect=none | does_not=mutateWorkbookOrLoseLeadingZeros
- */
 /// 单工作表 XML 稀疏行锚点索引（`(0-based row, <row> 起始字节偏移)`）。
 #[derive(Debug, Clone, Default)]
 pub struct XlsxSheetRowIndex {
@@ -1135,6 +1127,14 @@ pub(super) fn parse_range_cells_from_slice(
     Ok((cells, truncated))
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-QUERY-DOC-DOC-CONVERT-303
+ * type:     QUERY
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-004
+ * boundary: in=XlsxBytesSheetIdAndBoundedRect | out=TypedXlsxRangeReadResultWithFormulaAndCacheState | effect=none | does_not=mutateWorkbookOrLoseLeadingZeros
+ */
 /// 按稳定 `sheet_id` 与 0-based 矩形范围读取类型化单元格（含公式原文、缓存状态与样式引用）。
 pub fn read_range_from_bytes(
     bytes: &[u8],

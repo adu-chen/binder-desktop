@@ -51,9 +51,18 @@ codes: UTIL-DOC-DOC-CONVERT-207
 需要人类介入: 否
 已解决: 否
 
+codes: UTIL-DOC-DOC-CONVERT-334
+文件: src-tauri/src/doc/xlsx_styles.rs
+分类: RULE_MISSING
+原因: parse_theme_palette 解析 xl/theme/theme1.xml 的 12 槽调色板（srgbClr 优先、sysClr@lastClr 兜底），属 OOXML 格式契约；BR-DOC-DATA-004 原文只约束「范围读取保留原始坐标/类型/公式/缓存来源」与「写回以原包为基线、校验受影响部件语义」，未声明主题/样式解析，无专门规则可挂，故不硬挂该规则。
+已采取动作: 解除 BR-DOC-DATA-004 绑定，改为无规则 UTIL 块并登记规则缺口（rule_gap）；主题解析作为范围读取/样式回写的支撑工具，行为契约待人类裁决是否新增规则或扩展 BR-DOC-DATA-004 的声明范围。
+需要人类介入: 是
+已解决: 否
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |---|---|---|
 | 2026-11-10 | v1.0 | 登记原生引擎 XML 辅助工具分类 |
 | 2026-11-12 | v1.1 | 登记内存 ZIP 序列化工具分类 |
+| 2026-12-07 | v1.2 | 登记 UTIL-DOC-DOC-CONVERT-334（parse_theme_palette）为 RULE_MISSING 规则缺口：主题解析不属 BR-DOC-DATA-004 明文约束面，解除硬挂。 |
