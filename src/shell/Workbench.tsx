@@ -18,6 +18,7 @@ import { HtmlCanvasEditor } from "../components/ed/HtmlCanvasEditor";
 import { PptxEditor } from "../components/ed/PptxEditor";
 import { SheetEditor } from "../components/ed/SheetEditor";
 import { resolveEditorHostKind } from "../components/ed/editorHostRegistry";
+import { isExternalSessionDirty } from "../services/edSessionAdapter";
 import { OutlinePanel, resolveSidebarCapabilities } from "../components/ed/OutlinePanel";
 import { AgentPanel } from "../components/ag/AgentPanel";
 import { SettingsModal } from "../components/settings/SettingsModal";
@@ -482,14 +483,42 @@ export function Workbench() {
               const tabEditFormat = edStore.getSnapshot().sessions[tab.path]?.editFormat;
               return resolveEditorHostKind(tab.kind, tabEditFormat, tab.path) === "sheet";
             });
+            const openPptxTabs = tabs.filter((tab) => {
+              const tabEditFormat = edStore.getSnapshot().sessions[tab.path]?.editFormat;
+              return resolveEditorHostKind(tab.kind, tabEditFormat, tab.path) === "pptx";
+            });
+            // PPT-1.4a：PPTX 标签页切页保活（优先保留活动标签 + 所有脏标签，其余按最近打开 LRU=3 裁剪，消除切页卸载丢编辑 P0-1）
+            const keptPptxTabs = (() => {
+              if (openPptxTabs.length <= 3) return openPptxTabs;
+              const pinned = new Set<string>();
+              if (isPptxActive && activeTab) pinned.add(activeTab.path);
+              for (const t of openPptxTabs) {
+                if (isExternalSessionDirty(t.path)) pinned.add(t.path);
+              }
+              const recent = openPptxTabs
+                .filter((t) => !pinned.has(t.path))
+                .slice(-Math.max(0, 3 - pinned.size));
+              const allowed = new Set([...pinned, ...recent.map((t) => t.path)]);
+              return openPptxTabs.filter((t) => allowed.has(t.path));
+            })();
             return (
               <>
                 {isPreviewActive && activeTab && (
                   <PrvPanel key={activeTab.path} path={activeTab.path} />
                 )}
-                {isPptxActive && activeTab && (
-                  <PptxEditor key={activeTab.path} path={activeTab.path} />
-                )}
+                {keptPptxTabs.map((pptxTab) => {
+                  const isCurrentPptx = isPptxActive && activeTab?.path === pptxTab.path;
+                  return (
+                    <div
+                      key={pptxTab.path}
+                      data-pptx-keepalive={pptxTab.path}
+                      style={isCurrentPptx ? { display: "contents" } : { display: "none" }}
+                      aria-hidden={!isCurrentPptx || undefined}
+                    >
+                      <PptxEditor path={pptxTab.path} />
+                    </div>
+                  );
+                })}
                 {/* WP-2.1：已打开的 XLSX 表格标签切页保活（与富文本 Editor 一致，隐藏态保留 Canvas/Tile/滚动位） */}
                 {openSheetTabs.map((sheetTab) => {
                   const isCurrentSheet = isSheetActive && activeTab?.path === sheetTab.path;

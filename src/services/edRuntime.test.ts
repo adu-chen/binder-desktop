@@ -1874,6 +1874,7 @@ describe("DOCX 2.0 Block ID 跨会话继承（w14:paraId + customXml/binder-anch
     expect(findHeadlessAdapterForPath("notes/a.txt")?.format).toBe("text");
     expect(findHeadlessAdapterForPath("pages/index.html")?.format).toBe("html_file");
     expect(findHeadlessAdapterForPath("docs/report.draft.docx")?.format).toBe("html");
+    expect(findHeadlessAdapterForPath("slides/deck.draft.pptx")?.format).toBe("bpptx");
     expect(findHeadlessAdapterForPath("sheets/budget.draft.xlsx")?.format).toBe("bxlsx");
     expect(findHeadlessAdapterForPath("slides/native.pptx")).toBeUndefined();
     expect(findExternalAdapterForPath("slides/deck.draft.pptx")?.format).toBe("bpptx");

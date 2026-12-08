@@ -41,8 +41,14 @@ import {
   listDirtyPptxV2Paths,
   listPptxV2SessionPaths,
   openPptxForPreview,
+  setPptxV2BaseSession,
 } from "../pptxEngine";
-import { getPptxRenderBytes, savePptxSession } from "./docServicePptx";
+import {
+  closePptxSession,
+  getPptxRenderBytes,
+  openPptxSession,
+  savePptxSession,
+} from "./docServicePptx";
 import {
   clearXlsxV2Session,
   getXlsxV2Session,
@@ -1334,13 +1340,19 @@ registerSessionAdapter({
 registerSessionAdapter({
   format: "bpptx",
   diffStrategy: "logical_state_preview",
-  supportsHeadless: false,
+  supportsHeadless: true,
   isExternalHost: true,
   matchesHeadlessPath: (relPath) => isPptxEditable(relPath),
   isDirty: (relPath) => Boolean(getPptxV2Session(relPath)?.dirty),
   listDirtyPaths: () => listDirtyPptxV2Paths(),
   listSessionPaths: () => listPptxV2SessionPaths(),
-  clearSession: (relPath) => clearPptxV2Session(relPath),
+  clearSession: (relPath) => {
+    const current = getPptxV2Session(relPath);
+    if (current?.rustSessionId) {
+      void closePptxSession(current.rustSessionId).catch(() => {});
+    }
+    clearPptxV2Session(relPath);
+  },
   saveInBackground: async () => ({ ok: false, message: "BPptx 使用外部宿主保存通路" }),
   saveExternalInBackground: async (relPath) => {
     const current = getPptxV2Session(relPath);
@@ -1465,6 +1477,19 @@ export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot 
       const snap = await openXlsxSession(targetPath, false, false);
       if (!scope.isCurrent()) return null;
       syncXlsxRustSession(targetPath, snap);
+      return null;
+    }
+    if (isPptxEditable(targetPath)) {
+      const existingPptx = getPptxV2Session(targetPath);
+      if (existingPptx?.rustSessionId) return null;
+      const snap = await openPptxSession(targetPath);
+      if (!scope.isCurrent()) return null;
+      const { bytes } = await getPptxRenderBytes(snap.sessionId);
+      if (!scope.isCurrent()) return null;
+      const deck = await openPptxForPreview(bytes);
+      if (!scope.isCurrent()) return null;
+      const entry = setPptxV2BaseSession(targetPath, bytes, snap.baseSha256, deck);
+      entry.rustSessionId = snap.sessionId;
       return null;
     }
     if (nativeSourcePath || isDocxEditable(targetPath)) {

@@ -3,7 +3,7 @@
   "task_id": "SYS-PPTX-PPT1-2-FOUNDATION-01",
   "task_type": "CODE_CHANGE",
   "owner_module": "SYS",
-  "status": "IN_PROGRESS",
+  "status": "READY",
   "created_at": "2026-12-07",
   "issue_trace": ".governance/issues/SYS-PPTX-PPT1-2-FOUNDATION-01.md",
   "allowed_files": [
@@ -36,5 +36,6 @@
     "ADP.md",
     "AGENTS.md"
   ],
-  "scope_reason": "PPT-1.2 + PPT-1.4a 零冲突前置：.binder/pptx_manifest.json 统一身份与生命周期、.pptm/.ppsx/.potx 注册、doc.create_pptx 校验登记、DE 数组锚点修复、Workbench Keep-Alive LRU=3 与 edService bpptx 无头/关闭清理。"
+  "scope_reason": "PPT-1.2 + PPT-1.4a 零冲突前置：.binder/pptx_manifest.json 统一身份与生命周期、.pptm/.ppsx/.potx 注册、doc.create_pptx 校验登记、DE 数组锚点修复、Workbench Keep-Alive LRU=3 与 edService bpptx 无头/关闭清理。",
+  "_archived_at": "2026-12-08T00:20:12.893Z"
 }
