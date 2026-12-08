@@ -743,7 +743,7 @@ function TableContextualPanel({
                             gap: 3,
                             padding: "5px 4px",
                             borderRadius: 5,
-                            border: active ? "1.5px solid var(--accent, #2563eb)" : "1px solid var(--rule, #e2e8f0)",
+                            border: active ? "1.5px solid var(--accent, #2563eb)" : "1px solid var(--rule)",
                             background: active ? "color-mix(in srgb, var(--accent, #2563eb) 10%, transparent)" : "transparent",
                             color: "var(--ink, #1e293b)",
                             fontSize: 11,
@@ -757,7 +757,7 @@ function TableContextualPanel({
                               height: 0,
                               borderTop:
                                 opt.cssStyle === "none"
-                                  ? "1px dashed #cbd5e1"
+                                  ? "1px dashed var(--rule)"
                                   : `${opt.previewWidthPx}px ${opt.cssStyle} ${borderColor}`,
                               opacity: opt.cssStyle === "none" ? 0.55 : 1,
                             }}
@@ -785,7 +785,7 @@ function TableContextualPanel({
                           style={{
                             padding: "2px 6px",
                             borderRadius: 4,
-                            border: active ? "1.5px solid var(--accent, #2563eb)" : "1px solid var(--rule, #e2e8f0)",
+                            border: active ? "1.5px solid var(--accent, #2563eb)" : "1px solid var(--rule)",
                             background: active ? "color-mix(in srgb, var(--accent, #2563eb) 10%, transparent)" : "transparent",
                             color: "var(--ink, #1e293b)",
                             fontSize: 11,
@@ -819,7 +819,7 @@ function TableContextualPanel({
                             borderRadius: 4,
                             backgroundColor: sw.hex,
                             border: active ? "2px solid var(--accent, #2563eb)" : "1px solid rgba(15,23,42,0.22)",
-                            boxShadow: active ? "0 0 0 1px #fff inset" : "none",
+                            boxShadow: active ? "0 0 0 1px var(--bg-card) inset" : "none",
                             cursor: "pointer",
                             padding: 0,
                           }}
@@ -832,7 +832,7 @@ function TableContextualPanel({
                       title="自定义边框颜色"
                       value={borderColor}
                       onChange={(e) => setBorderColor(e.target.value.toUpperCase())}
-                      style={{ width: 22, height: 18, padding: 0, border: "1px solid var(--rule, #cbd5e1)", borderRadius: 4, cursor: "pointer" }}
+                      style={{ width: 22, height: 18, padding: 0, border: "1px solid var(--rule)", borderRadius: 4, cursor: "pointer" }}
                     />
                   </div>
                 </div>
@@ -862,9 +862,9 @@ function TableContextualPanel({
                         style={{
                           padding: "5px 4px",
                           borderRadius: 5,
-                          border: "1px solid var(--rule, #e2e8f0)",
+                          border: "1px solid var(--rule)",
                           background: act.danger ? "rgba(220,38,38,0.05)" : "var(--bg-subtle, rgba(15,23,42,0.03))",
-                          color: act.danger ? "#b91c1c" : "var(--ink, #1e293b)",
+                          color: act.danger ? "var(--accent-text)" : "var(--ink)",
                           fontSize: 11,
                           fontWeight: 500,
                           cursor: "pointer",

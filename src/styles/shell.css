@@ -627,3 +627,22 @@ color: var(--ink-3)
 }
 .ed-tb-inline-popover { width: 100%; margin-top: 2px; }
 
+
+/* Phase 3 · 1080–1199 窄桌面三栏溢出兜底（不改变 layoutStore 的 1080 clamp）。 */
+@media (max-width: 1199px) {
+  .app-titlebar {
+    grid-template-columns: var(--traffic-light-safe-w) minmax(0, 1fr) var(--sp-6);
+  }
+  .tab {
+    max-width: 168px;
+  }
+  .tabstrip {
+    gap: 1px;
+  }
+  .prv-toolbar {
+    padding-inline: var(--sp-2);
+  }
+  .prv-statusbar {
+    padding-inline: 8px;
+  }
+}

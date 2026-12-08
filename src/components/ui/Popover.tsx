@@ -66,7 +66,7 @@ export function Popover({
     const panel = panelRef.current;
     if (panel) {
       const target = getFocusableElements(panel)[0] ?? panel;
-      Promise.resolve().then(() => target.focus());
+      target.focus();
     }
 
     const onPointerDown = (event: PointerEvent) => {

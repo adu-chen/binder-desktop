@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useFocusTrap } from "../ui/focusTrap";
 import {
   detectMermaidDirection,
   detectMermaidTheme,
@@ -85,6 +86,8 @@ export function VisualDiagramDialog({ open, onClose, initialSpec, onSubmit }: Vi
   const [previewSize, setPreviewSize] = useState<{ width: number; height: number }>({ width: 520, height: 320 });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(panelRef, open);
 
   useEffect(() => {
     if (!open) return;
@@ -155,7 +158,7 @@ export function VisualDiagramDialog({ open, onClose, initialSpec, onSubmit }: Vi
       aria-label={initialSpec ? "编辑视觉图示" : "插入视觉图示"}
       onClick={onClose}
     >
-      <div className="ed-fnplot-dialog" style={{ width: 620, maxWidth: "92vw" }} onClick={(e) => e.stopPropagation()}>
+      <div className="ed-fnplot-dialog" ref={panelRef} tabIndex={-1} style={{ width: 620, maxWidth: "92vw" }} onClick={(e) => e.stopPropagation()}>
         <header>
           <strong>{initialSpec ? "编辑视觉图示" : "插入视觉图示（Mermaid / SVG）"}</strong>
           <button type="button" onClick={onClose} aria-label="关闭">×</button>

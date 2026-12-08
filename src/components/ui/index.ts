@@ -12,5 +12,5 @@ export { ContextMenu } from "./ContextMenu";
 export type { ContextMenuEntry, ContextMenuItem, ContextMenuProps, ContextMenuSeparator } from "./ContextMenu";
 export { Toast } from "./Toast";
 export type { ToastProps, ToastTone } from "./Toast";
-export { createFocusTrap, getFocusableElements, FOCUSABLE_SELECTOR } from "./focusTrap";
+export { createFocusTrap, getFocusableElements, useFocusTrap, FOCUSABLE_SELECTOR } from "./focusTrap";
 export type { FocusTrapOptions } from "./focusTrap";

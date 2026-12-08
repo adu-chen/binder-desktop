@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useFocusTrap } from "../ui/focusTrap";
 import { buildFunctionPlotSvg } from "../../services/edFunctionPlot";
 import { decodeFnPlotSpecFromAlt } from "./extensions/ResizableImage";
 
@@ -134,6 +135,8 @@ export function FunctionPlotDialog({ open, onClose, onInsert, initialSpec }: Fun
   const [title, setTitle] = useState(DEFAULT_FUNCTION_PLOT_SPEC.title);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(panelRef, open);
 
   useEffect(() => {
     if (!open) return;
@@ -205,7 +208,7 @@ export function FunctionPlotDialog({ open, onClose, onInsert, initialSpec }: Fun
 
   return (
     <div className="ed-fnplot-overlay" role="dialog" aria-modal="true" aria-label={initialSpec ? "编辑函数图像" : "插入函数图像"} onClick={onClose}>
-      <div className="ed-fnplot-dialog" onClick={(event) => event.stopPropagation()}>
+      <div className="ed-fnplot-dialog" ref={panelRef} tabIndex={-1} onClick={(event) => event.stopPropagation()}>
         <header>
           <strong>{initialSpec ? "编辑函数图像" : "插入函数图像"}</strong>
           <button type="button" onClick={onClose} aria-label="关闭">×</button>

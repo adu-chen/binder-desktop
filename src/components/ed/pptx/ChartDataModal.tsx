@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useFocusTrap } from "../../ui/focusTrap";
 import type { ChartElement } from "../../prv/pptx-parser/types";
 import type { PptxOp, SlideObjectProjection } from "../../../services/docServicePptx";
 
@@ -26,6 +27,8 @@ export function ChartDataModal({
     0,
   );
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(panelRef, true);
 
   const commitPoint = (seriesIdx: number, pointIdx: number, oldVal: number, raw: string) => {
     const parsed = Number(raw);
@@ -61,6 +64,8 @@ export function ChartDataModal({
       }}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         style={{
           width: "min(680px, 92vw)",

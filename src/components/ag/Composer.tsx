@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent } from "react";
+import { useFocusTrap } from "../ui/focusTrap";
 import { Node, mergeAttributes, type JSONContent } from "@tiptap/core";
 import { EditorContent, useEditor, type Editor as TipTapEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -332,6 +333,10 @@ export function Composer() {
     lineCount: number;
   } | null>(null);
   const [copiedLongText, setCopiedLongText] = useState(false);
+  const attachLightboxRef = useRef<HTMLDivElement>(null);
+  const attachLongTextRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(attachLightboxRef, Boolean(lightboxAtt));
+  useFocusTrap(attachLongTextRef, Boolean(viewingLongText));
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { docs } = useWsStore();
 
@@ -1417,7 +1422,7 @@ export function Composer() {
           aria-label={`预览附件 ${lightboxAtt.displayName}`}
           onClick={() => setLightboxAtt(null)}
         >
-          <div className="att-lightbox-inner" onClick={(e) => e.stopPropagation()}>
+          <div className="att-lightbox-inner" ref={attachLightboxRef} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
             {lightboxHdUrl || lightboxAtt.previewUrl ? (
               <img
                 src={lightboxHdUrl ?? lightboxAtt.previewUrl}
@@ -1448,7 +1453,7 @@ export function Composer() {
           aria-label="查看长文本附件"
           onClick={() => setViewingLongText(null)}
         >
-          <div className="long-text-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="long-text-modal" ref={attachLongTextRef} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
             <div className="long-text-modal-hd">
               <span className="long-text-modal-title">{viewingLongText.label}</span>
               <span className="long-text-modal-meta">

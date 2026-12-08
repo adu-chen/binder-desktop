@@ -764,9 +764,8 @@ export function SlideCanvasStage({
             {onAcceptAiCard && (
               <button
                 type="button"
-                className="ed-tb-btn"
+                className="ed-tb-btn pptx-canvas-badge"
                 onClick={() => onAcceptAiCard(pendingAiCard.diffId)}
-                style={{ fontSize: "10px", padding: "1px 6px" }}
               >
                 接受
               </button>
@@ -774,9 +773,8 @@ export function SlideCanvasStage({
             {onRejectAiCard && (
               <button
                 type="button"
-                className="ed-tb-btn"
+                className="ed-tb-btn pptx-canvas-badge"
                 onClick={() => onRejectAiCard(pendingAiCard.diffId)}
-                style={{ fontSize: "10px", padding: "1px 6px" }}
               >
                 拒绝
               </button>
@@ -784,7 +782,7 @@ export function SlideCanvasStage({
           </div>
         )}
         {/* Bottom layer: Pixel-Fidelity OOXML Slide Renderer */}
-        <div style={{ pointerEvents: "none" }}>
+        <div className="pptx-canvas-passthrough">
           <PptxSlideView
             slide={displaySlide}
             size={slideSize}
@@ -1138,7 +1136,7 @@ export function SlideCanvasStage({
                           {item.text}
                         </button>
                       ))}
-                      <span aria-hidden="true" style={{ width: "1px", height: "14px", background: "var(--rule, #d1d5db)" }} />
+                      <span aria-hidden="true" className="pptx-canvas-divider" />
                       <button
                         type="button"
                         className="ed-tb-btn"
@@ -1168,7 +1166,7 @@ export function SlideCanvasStage({
                       >
                         A+
                       </button>
-                      <span aria-hidden="true" style={{ width: "1px", height: "14px", background: "var(--rule, #d1d5db)" }} />
+                      <span aria-hidden="true" className="pptx-canvas-divider" />
                       {RUN_STYLE_COLORS.map((hex) => (
                         <button
                           key={hex}

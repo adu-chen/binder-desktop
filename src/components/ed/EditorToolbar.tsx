@@ -4414,7 +4414,7 @@ export function EditorToolbar({
                                 }),
                               )}
                             </div>
-                            <div style={{ display: "flex", gap: 4, justifyContent: "center", marginTop: 6, paddingTop: 6, borderTop: "1px solid #e5e7eb", width: "100%" }}>
+                            <div style={{ display: "flex", gap: 4, justifyContent: "center", marginTop: 6, paddingTop: 6, borderTop: "1px solid var(--rule)", width: "100%" }}>
                               <TbBtn title="插入表格（3×3）" onClick={() => { chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); }}>3×3</TbBtn>
                               {!isMarkdown && (
                                 <>
@@ -6619,7 +6619,7 @@ export function EditorToolbar({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => applyHighlight(null)}
               >
-                <span className="ed-rb-color-auto-chip" style={{ background: "repeating-linear-gradient(-45deg,#fff,#fff 3px,#cbd5e1 3px,#cbd5e1 4px)" }} />
+                <span className="ed-rb-color-auto-chip" style={{ background: "repeating-linear-gradient(-45deg,var(--bg-card),var(--bg-card) 3px,var(--rule) 3px,var(--rule) 4px)" }} />
                 <span>无颜色</span>
               </button>
               <div className="ed-rb-color-section">突出显示颜色</div>

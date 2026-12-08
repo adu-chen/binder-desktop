@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useFocusTrap } from "../ui/focusTrap";
 import {
   ABC_SCORE_TEMPLATES,
   renderVisualAssetToDataUrl,
@@ -74,6 +75,8 @@ export function MusicScoreDialog({ open, onClose, initialSpec, onSubmit }: Music
   const [playNote, setPlayNote] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const synthRef = useRef<{ stop: () => void } | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(panelRef, open);
 
   const stopPlayback = () => {
     try {
@@ -223,7 +226,7 @@ export function MusicScoreDialog({ open, onClose, initialSpec, onSubmit }: Music
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="ed-modal-card ed-music-modal">
+      <div className="ed-modal-card ed-music-modal" ref={panelRef} tabIndex={-1}>
         <div className="ed-modal-header">
           <span className="ed-modal-title">五线谱乐谱编辑器</span>
           <button type="button" className="ed-modal-close" aria-label="关闭" onClick={onClose}>

@@ -1,3 +1,547 @@
 /* Binder UI · ribbon-pptx.css
  * Phase 1A：PPTX 宿主尚无独立 CSS 规则（详见审计 §4.1）。
  * Phase 3 才从 PptxRibbon 内联样式抽取；本文件当前为空占位，保持架构位。 */
+
+/* UI Phase 3 · PptxRibbon 静态内联样式抽取（保留动态内容样式） */
+.pptx-i0.pptx-i0 {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+.pptx-i1.pptx-i1 {
+  display: grid;
+  grid-template-columns: repeat(10, 18px);
+  gap: 3px;
+}
+.pptx-i2.pptx-i2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.pptx-i3.pptx-i3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.pptx-i4.pptx-i4 {
+  width: 14px;
+  height: 14px;
+  padding: 0px;
+  border: none;
+  background: transparent;
+}
+.pptx-i5.pptx-i5 {
+  width: 36px;
+  height: 22px;
+  border: none;
+  outline: none;
+  background: transparent;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--ink);
+  padding: 0 2px;
+}
+.pptx-i6.pptx-i6 {
+  min-width: 38px;
+  justify-content: center;
+}
+.pptx-i7.pptx-i7 {
+  gap: 3px;
+}
+.pptx-i8.pptx-i8 {
+  background: var(--bg-page);
+}
+.pptx-i9.pptx-i9 {
+  width: 86px;
+  flex-direction: column;
+  gap: 0px;
+  padding: 2px 4px;
+  list-style: none;
+}
+.pptx-i10.pptx-i10 {
+  font-size: 11px;
+  font-weight: 600;
+}
+.pptx-i11.pptx-i11 {
+  font-size: 9px;
+  max-width: 80px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pptx-i12.pptx-i12 {
+  flex-direction: column;
+  align-items: stretch;
+  width: 190px;
+}
+.pptx-i13.pptx-i13 {
+  gap: 3px;
+}
+.pptx-i14.pptx-i14 {
+  height: 24px;
+  min-width: 74px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 0.5px solid var(--rule);
+  background: var(--bg-card);
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 11px;
+}
+.pptx-i15.pptx-i15 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pptx-i16.pptx-i16 {
+  flex-direction: column;
+  align-items: stretch;
+  width: 148px;
+}
+.pptx-i17.pptx-i17 {
+  gap: 2px;
+}
+.pptx-i18.pptx-i18 {
+  gap: 2px;
+}
+.pptx-i19.pptx-i19 {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 4px;
+}
+.pptx-i20.pptx-i20 {
+  flex-direction: column;
+  align-items: stretch;
+  width: 92px;
+}
+.pptx-i21.pptx-i21 {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 4px;
+}
+.pptx-i22.pptx-i22 {
+  flex-direction: column;
+  align-items: stretch;
+  width: 96px;
+}
+.pptx-i23.pptx-i23 {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 4px;
+}
+.pptx-i24.pptx-i24 {
+  flex-direction: column;
+  align-items: stretch;
+  width: 120px;
+}
+.pptx-i25.pptx-i25 {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 2px;
+}
+.pptx-i26.pptx-i26 {
+  list-style: none;
+}
+.pptx-i27.pptx-i27 {
+  flex-direction: column;
+  align-items: stretch;
+  width: 126px;
+}
+.pptx-i28.pptx-i28 {
+  height: 1px;
+  margin: 2px 0;
+  background: var(--rule);
+}
+.pptx-i29.pptx-i29 {
+  position: relative;
+}
+.pptx-i30.pptx-i30 {
+  position: fixed;
+  z-index: var(--z-chrome-raised);
+  margin-top: 6px;
+  padding: 10px;
+  background: var(--bg-card);
+  backdrop-filter: blur(14px);
+  border: 0.5px solid var(--rule);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+.pptx-i31.pptx-i31 {
+  margin-bottom: 6px;
+}
+.pptx-i32.pptx-i32 {
+  display: grid;
+  grid-template-columns: repeat(6, 18px);
+  gap: 3px;
+}
+.pptx-i33.pptx-i33 {
+  display: none;
+}
+.pptx-i34.pptx-i34 {
+  flex-direction: column;
+  align-items: stretch;
+  width: 340px;
+  max-height: 320px;
+  overflow-y: auto;
+  gap: 8px;
+}
+.pptx-i35.pptx-i35 {
+  font-size: 10px;
+  color: var(--ink-4);
+  margin-bottom: 4px;
+}
+.pptx-i36.pptx-i36 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.pptx-i37.pptx-i37 {
+  justify-content: flex-start;
+  gap: 5px;
+}
+.pptx-i38.pptx-i38 {
+  flex-direction: column;
+  align-items: stretch;
+  width: 148px;
+}
+.pptx-i39.pptx-i39 {
+  gap: 6px;
+}
+.pptx-i40.pptx-i40 {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 5px;
+  border-radius: 4px;
+  border: 0.5px solid var(--rule);
+  background: var(--bg-card);
+  cursor: pointer;
+}
+.pptx-i41.pptx-i41 {
+  font-size: 10px;
+  color: var(--ink-2);
+}
+.pptx-i42.pptx-i42 {
+  flex-direction: column;
+  align-items: stretch;
+  width: 160px;
+}
+.pptx-i43.pptx-i43 {
+  justify-content: flex-start;
+  gap: 6px;
+}
+.pptx-i44.pptx-i44 {
+  flex-direction: column;
+  align-items: stretch;
+  width: 148px;
+}
+.pptx-i45.pptx-i45 {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 3px 4px;
+}
+.pptx-i46.pptx-i46 {
+  flex-direction: column;
+  align-items: stretch;
+  width: 100px;
+}
+.pptx-i47.pptx-i47 {
+  gap: 4px;
+}
+.pptx-i48.pptx-i48 {
+  cursor: default;
+  min-width: 74px;
+}
+.pptx-i49.pptx-i49 {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 196px;
+}
+.pptx-i50.pptx-i50 {
+  gap: 6px;
+  padding: 2px 4px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.pptx-i51.pptx-i51 {
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.pptx-i52.pptx-i52 {
+  padding: 0 6px;
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+.pptx-i53.pptx-i53 {
+  gap: 4px;
+}
+.pptx-i54.pptx-i54 {
+  gap: 4px;
+}
+.pptx-i55.pptx-i55 {
+  flex-direction: column;
+  align-items: stretch;
+  width: 92px;
+}
+.pptx-i56.pptx-i56 {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 4px;
+}
+.pptx-i57.pptx-i57 {
+  flex-direction: column;
+  align-items: stretch;
+  width: 120px;
+}
+.pptx-i58.pptx-i58 {
+  gap: 3px;
+}
+.pptx-i59.pptx-i59 {
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+.pptx-i60.pptx-i60 {
+  width: 48px;
+  height: 20px;
+  font-size: 11px;
+  border: 0.5px solid var(--rule);
+  border-radius: 3px;
+  padding: 0 4px;
+}
+.pptx-i61.pptx-i61 {
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+.pptx-i62.pptx-i62 {
+  width: 48px;
+  height: 20px;
+  font-size: 11px;
+  border: 0.5px solid var(--rule);
+  border-radius: 3px;
+  padding: 0 4px;
+}
+.pptx-i63.pptx-i63 {
+  margin-left: 4px;
+}
+.pptx-i64.pptx-i64 {
+  width: 40px;
+  height: 20px;
+  font-size: 11px;
+  border: 0.5px solid var(--rule);
+  border-radius: 3px;
+  padding: 0 4px;
+}
+.pptx-i65.pptx-i65 {
+  display: none;
+}
+.pptx-i66.pptx-i66 {
+  gap: 4px;
+}
+.pptx-i67.pptx-i67 {
+  font-size: 10px;
+}
+.pptx-i68.pptx-i68 {
+  width: 38px;
+  height: 22px;
+  margin-left: 2px;
+}
+.pptx-i69.pptx-i69 {
+  font-size: 10px;
+}
+.pptx-i70.pptx-i70 {
+  width: 38px;
+  height: 22px;
+  margin-left: 2px;
+}
+.pptx-i71.pptx-i71 {
+  gap: 4px;
+  align-items: center;
+}
+.pptx-i72.pptx-i72 {
+  width: 24px;
+  height: 22px;
+  padding: 0px;
+  border: none;
+  background: transparent;
+}
+.pptx-i73.pptx-i73 {
+  width: 24px;
+  height: 22px;
+  padding: 0px;
+  border: none;
+  background: transparent;
+}
+.pptx-i74.pptx-i74 {
+  gap: 3px;
+  align-items: center;
+}
+.pptx-i75.pptx-i75 {
+  width: 34px;
+  height: 22px;
+}
+.pptx-i76.pptx-i76 {
+  font-size: 10px;
+}
+.pptx-i77.pptx-i77 {
+  width: 34px;
+  height: 22px;
+}
+
+/* Phase 3 · PptxRibbon 最后 5 处条件/动态样式 class 化 */
+.pptx-p1 { display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 4px; }
+.pptx-p1.is-label { padding: 0 6px; }
+.pptx-p2 { font-size: 11px; }
+.pptx-p3 {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  border-radius: 4px;
+  border: 0.5px solid var(--rule);
+  background: var(--bg-card);
+  opacity: 1;
+}
+.pptx-p3.is-disabled { opacity: 0.45; }
+.pptx-p4 {
+  height: 22px;
+  width: 18px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+.pptx-p4.is-disabled { pointer-events: none; }
+.pptx-font-option { justify-content: flex-start; }
+.pptx-font-option[data-pptx-font="Microsoft YaHei"] { font-family: "Microsoft YaHei"; }
+.pptx-font-option[data-pptx-font="PingFang SC"] { font-family: "PingFang SC"; }
+.pptx-font-option[data-pptx-font="Source Han Sans SC"] { font-family: "Source Han Sans SC"; }
+.pptx-font-option[data-pptx-font="SimSun"] { font-family: "SimSun"; }
+.pptx-font-option[data-pptx-font="KaiTi"] { font-family: "KaiTi"; }
+.pptx-font-option[data-pptx-font="Calibri"] { font-family: "Calibri"; }
+.pptx-font-option[data-pptx-font="Arial"] { font-family: "Arial"; }
+.pptx-font-option[data-pptx-font="Roboto"] { font-family: "Roboto"; }
+
+/* UI Phase 3 · PptxAiOutlineDialog 静态 UI 样式抽取 */
+.pptx-ai-i0.pptx-ai-i0 {
+  position: fixed;
+  top: 88px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 440px;
+  z-index: var(--z-chrome);
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 0.5px solid var(--rule-strong);
+  background: var(--bg-card);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+}
+.pptx-ai-i1.pptx-ai-i1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pptx-ai-i2.pptx-ai-i2 {
+  font-weight: 600;
+}
+.pptx-ai-i3.pptx-ai-i3 {
+  display: flex;
+  gap: 4px;
+}
+.pptx-ai-i4.pptx-ai-i4 {
+  margin: 0px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--ink-4);
+}
+.pptx-ai-i5.pptx-ai-i5 {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pptx-ai-i6.pptx-ai-i6 {
+  resize: vertical;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.pptx-ai-i7.pptx-ai-i7 {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pptx-ai-i8.pptx-ai-i8 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pptx-ai-i9.pptx-ai-i9 {
+  width: 56px;
+  height: 24px;
+}
+.pptx-ai-i10.pptx-ai-i10 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pptx-ai-i11.pptx-ai-i11 {
+  height: 24px;
+}
+.pptx-ai-i12.pptx-ai-i12 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pptx-ai-i13.pptx-ai-i13 {
+  height: 24px;
+}
+.pptx-ai-i14.pptx-ai-i14 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pptx-ai-i15.pptx-ai-i15 {
+  resize: vertical;
+  padding: 8px;
+  font-size: 12px;
+  font-family: var(--font-mono, monospace);
+}
+.pptx-ai-i16.pptx-ai-i16 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pptx-ai-i17.pptx-ai-i17 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pptx-ai-i18.pptx-ai-i18 {
+  height: 24px;
+}
+
+/* Phase 3 · SlideCanvasStage 纯 UI 外壳静态样式（内容坐标/缩放/填充保持内联） */
+.pptx-canvas-divider { width: 1px; height: 14px; background: var(--rule); }
+.pptx-canvas-badge { font-size: 10px; padding: 1px 6px; }
+.pptx-canvas-passthrough { pointer-events: none; }

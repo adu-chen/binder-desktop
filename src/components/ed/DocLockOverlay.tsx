@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useFocusTrap } from "../ui/focusTrap";
 import { verifyDocPassword } from "./docEncryption";
 
 /**
@@ -20,6 +21,8 @@ export function DocLockOverlay({
 }) {
   const [unlockInput, setUnlockInput] = useState("");
   const [unlockError, setUnlockError] = useState<string | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(cardRef, true);
 
   const attemptUnlock = () => {
     void verifyDocPassword(unlockInput, passwordHash).then((ok) => {
@@ -35,7 +38,7 @@ export function DocLockOverlay({
 
   return (
     <div className="ed-doc-lock-overlay" role="dialog" aria-modal="true" aria-label="文档已本地锁定">
-      <div className="ed-doc-lock-card">
+      <div className="ed-doc-lock-card" ref={cardRef} tabIndex={-1}>
         <div className="ed-doc-lock-title">本地访问锁已启用</div>
         <div className="ed-doc-lock-sub">
           请输入本地解锁密码以继续编辑（仅保护当前客户端视图，非 OOXML 标准文件加密）

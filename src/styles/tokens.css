@@ -111,19 +111,32 @@
   --r-1: 2px;
   --r-2: 4px;
   --r-3: 8px;
+  /* Phase 3 · 跨宿主尺度 token（新代码优先使用） */
+  --r-xs: 2px;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
+  --control-h-sm: 22px;
+  --control-h-md: 26px;
+  --control-h-lg: 30px;
+  --font-size-xs: 10px;
+  --font-size-sm: 11px;
+  --font-size-md: 12px;
+  --font-size-lg: 14px;
+  --icon-stroke: 1.65;
 
   /* —— 几何（布局栅格尺寸，A-SYS-C-T-02 §4） —— */
   --rail-w:      44px;
   --side-w:      272px;
   --chat-w:      372px;
   --titlebar-h:  32px;
-  --topbar-h:    34px;
+  --topbar-h:    32px;
   --statusbar-h: 24px;
   --gutter-w:    6px;
   --traffic-light-safe-w: 86px;
 
   /* —— Ribbon 窄方案几何（A-SYS-C-T-02 §3.1，全宿主唯一尺寸源） —— */
-  --rb-top-h:       32px;
+  --rb-top-h:       var(--topbar-h);
   --rb-tray-h:      64px;
   --rb-tray-pad-y:  4px;
   --rb-tray-pad-x:  10px;

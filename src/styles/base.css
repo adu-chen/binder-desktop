@@ -95,6 +95,15 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* ============================================================
    UI Phase 2 · 全局键盘焦点与动效降级
    ============================================================ */
+/* 跨宿主图标描边统一：SVG 的 strokeWidth 属性会被该 CSS 属性覆盖。 */
+.ed-rb-icon,
+.prv-toolbar svg,
+.rail svg,
+.settings-nav svg,
+.tab-glyph svg {
+  stroke-width: var(--icon-stroke);
+}
+
 /* 统一可见焦点环：只覆盖未自行声明 focus-visible 的元素；组件级规则优先。 */
 :where(button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
   outline: 2px solid var(--rust-tint);

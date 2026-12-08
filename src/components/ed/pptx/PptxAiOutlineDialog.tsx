@@ -56,23 +56,7 @@ export function PptxAiOutlineDialog({
       role="dialog"
       aria-label="AI 生成大纲"
       data-testid="pptx-ai-outline-dialog"
-      style={{
-        position: "fixed",
-        top: "88px",
-        left: "50%",
-        transform: "translateX(-50%)",
-        width: "440px",
-        zIndex: 80,
-        padding: "14px 16px",
-        borderRadius: "10px",
-        border: "0.5px solid var(--rule-strong, #cbd5e1)",
-        background: "var(--bg-card, #ffffff)",
-        boxShadow: "0 14px 36px rgba(15, 23, 42, 0.2)",
-        display: "flex",
-        flexDirection: "column",
-        gap: "10px",
-        fontSize: "12px",
-      }}
+      className="pptx-ai-i0"
       onKeyDown={(ev) => {
         if (ev.key === "Escape") {
           ev.preventDefault();
@@ -80,14 +64,14 @@ export function PptxAiOutlineDialog({
         }
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span style={{ fontWeight: 600 }}>✦ AI 生成大纲</span>
+      <div className="pptx-ai-i1" >
+        <span className="pptx-ai-i2" >✦ AI 生成大纲</span>
         <button type="button" className="ed-tb-btn" data-testid="pptx-ai-outline-close" onClick={onClose}>
           关闭
         </button>
       </div>
 
-      <div role="tablist" aria-label="生成方式" style={{ display: "flex", gap: "4px" }}>
+      <div role="tablist" aria-label="生成方式" className="pptx-ai-i3" >
         <button
           type="button"
           role="tab"
@@ -112,7 +96,7 @@ export function PptxAiOutlineDialog({
 
       <p
         data-testid="pptx-ai-outline-review-hint"
-        style={{ margin: 0, fontSize: "10px", lineHeight: 1.5, color: "#475569" }}
+        className="pptx-ai-i4"
       >
         两种方式都只发起 AG 回合：页面经 pptx_edit 汇总为审阅卡，可在画布上接受或拒绝，
         弹窗不会直接写入文稿。
@@ -120,7 +104,7 @@ export function PptxAiOutlineDialog({
 
       {mode === "ai" ? (
         <>
-          <label style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+          <label className="pptx-ai-i5" >
             <span>主题 / 需求</span>
             <textarea
               data-testid="pptx-ai-outline-topic"
@@ -130,11 +114,11 @@ export function PptxAiOutlineDialog({
               disabled={busy}
               onChange={(ev) => setTopic(ev.target.value)}
               placeholder="例如：一次 10 分钟的季度复盘，面向管理层，强调结论与下一步"
-              style={{ resize: "vertical", padding: "6px 8px", fontSize: "12px" }}
+              className="pptx-ai-i6"
             />
           </label>
-          <div style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
-            <label style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+          <div className="pptx-ai-i7" >
+            <label className="pptx-ai-i8" >
               目标页数
               <input
                 type="number"
@@ -148,10 +132,10 @@ export function PptxAiOutlineDialog({
                   const next = Number(ev.target.value);
                   if (Number.isFinite(next)) setPages(Math.min(20, Math.max(1, Math.round(next))));
                 }}
-                style={{ width: "56px", height: "24px" }}
+                className="pptx-ai-i9"
               />
             </label>
-            <label style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+            <label className="pptx-ai-i10" >
               插入位置
               <select
                 data-testid="pptx-ai-outline-position"
@@ -159,13 +143,13 @@ export function PptxAiOutlineDialog({
                 value={position}
                 disabled={busy}
                 onChange={(ev) => setPosition(ev.target.value as OutlineInsertPosition)}
-                style={{ height: "24px" }}
+                className="pptx-ai-i11"
               >
                 <option value="after-current">当前页之后</option>
                 <option value="end">文稿末尾</option>
               </select>
             </label>
-            <label style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+            <label className="pptx-ai-i12" >
               风格
               <select
                 data-testid="pptx-ai-outline-theme"
@@ -173,7 +157,7 @@ export function PptxAiOutlineDialog({
                 value={themeId}
                 disabled={busy}
                 onChange={(ev) => setThemeId(ev.target.value)}
-                style={{ height: "24px" }}
+                className="pptx-ai-i13"
               >
                 <option value="">不指定</option>
                 {THEME_PRESETS.map((theme) => (
@@ -184,7 +168,7 @@ export function PptxAiOutlineDialog({
               </select>
             </label>
           </div>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div className="pptx-ai-i14" >
             <button
               type="button"
               className="ed-tb-btn"
@@ -201,7 +185,7 @@ export function PptxAiOutlineDialog({
             >
               {busy ? "提交中…" : "交给 AG 生成"}
             </button>
-            <span role="status" data-testid="pptx-ai-outline-status" style={{ fontSize: "10px", color: error ? "#b91c1c" : "#64748b" }}>
+            <span role="status" data-testid="pptx-ai-outline-status" style={{ fontSize: "10px", color: error ? "var(--accent-text)" : "var(--ink-4)" }}>
               {error ?? status ?? "AG 只会产出审阅卡，不直接写盘"}
             </span>
           </div>
@@ -215,9 +199,9 @@ export function PptxAiOutlineDialog({
             value={markdown}
             disabled={busy}
             onChange={(ev) => setMarkdown(ev.target.value)}
-            style={{ resize: "vertical", padding: "8px", fontSize: "12px", fontFamily: "var(--font-mono, monospace)" }}
+            className="pptx-ai-i15"
           />
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+          <div className="pptx-ai-i16" >
             <button
               type="button"
               className="ed-tb-btn"
@@ -227,7 +211,7 @@ export function PptxAiOutlineDialog({
             >
               {busy ? "提交中…" : `提交 ${draftPages.length} 页给 AG`}
             </button>
-            <label style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+            <label className="pptx-ai-i17" >
               插入位置
               <select
                 data-testid="pptx-ai-outline-markdown-position"
@@ -235,13 +219,13 @@ export function PptxAiOutlineDialog({
                 value={position}
                 disabled={busy}
                 onChange={(ev) => setPosition(ev.target.value as OutlineInsertPosition)}
-                style={{ height: "24px" }}
+                className="pptx-ai-i18"
               >
                 <option value="after-current">当前页之后</option>
                 <option value="end">文稿末尾</option>
               </select>
             </label>
-            <span style={{ fontSize: "10px", color: error ? "#b91c1c" : "#64748b" }}>
+            <span style={{ fontSize: "10px", color: error ? "var(--accent-text)" : "var(--ink-4)" }}>
               {error ?? `已解析 ${draftPages.length} 页（# 标题 / - 要点），提交后以审阅卡返回`}
             </span>
           </div>

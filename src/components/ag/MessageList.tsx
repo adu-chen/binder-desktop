@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useFocusTrap } from "../ui/focusTrap";
 import { activeSession, shallowEqual, useAgStoreSelector, type ChatMessage, type ToolCallView } from "../../store/agStore";
 import { useDeStoreSelector, type DiffView } from "../../store/deStore";
 import {
@@ -918,6 +919,8 @@ function MessageAttachments({
   const [lightbox, setLightbox] = useState<StagedAttachmentRef | null>(null);
   const [hdUrls, setHdUrls] = useState<Record<string, string>>({});
   const [loadingHd, setLoadingHd] = useState(false);
+  const lightboxRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(lightboxRef, Boolean(lightbox));
 
   // 为缺少内联缩略图的图片附件（如工作区图片或历史记录）按需补全预览图。
   useEffect(() => {
@@ -996,7 +999,7 @@ function MessageAttachments({
           aria-label={`预览图片 ${lightbox.displayName}`}
           onClick={() => setLightbox(null)}
         >
-          <div className="att-lightbox-inner" onClick={(e) => e.stopPropagation()}>
+          <div className="att-lightbox-inner" ref={lightboxRef} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
             {lightboxSrc ? (
               <img src={lightboxSrc} alt={lightbox.displayName} className="att-lightbox-img" />
             ) : (
@@ -1027,6 +1030,8 @@ function MessageParts({ parts }: { parts: MessageContentPart[] }) {
     lineCount: number;
   } | null>(null);
   const [copied, setCopied] = useState(false);
+  const longTextRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(longTextRef, Boolean(viewingLongText));
 
   useEffect(() => {
     if (!viewingLongText) return;
@@ -1101,7 +1106,7 @@ function MessageParts({ parts }: { parts: MessageContentPart[] }) {
           aria-label="查看长文本附件"
           onClick={() => setViewingLongText(null)}
         >
-          <div className="long-text-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="long-text-modal" ref={longTextRef} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
             <div className="long-text-modal-hd">
               <span className="long-text-modal-title">{viewingLongText.label}</span>
               <span className="long-text-modal-meta">

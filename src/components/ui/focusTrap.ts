@@ -8,6 +8,8 @@
  * - 支持嵌套弹窗栈：只有栈顶容器处理 Tab，内层关闭后焦点落回外层。
  */
 
+import { useEffect, type RefObject } from "react";
+
 export const FOCUSABLE_SELECTOR = [
   "a[href]",
   "area[href]",
@@ -139,4 +141,21 @@ export function createFocusTrap(container: HTMLElement, options: FocusTrapOption
     }
     if (entry.previous && entry.previous.isConnected) entry.previous.focus();
   };
+}
+
+
+/**
+ * React 便捷 hook：组件已挂载但未使用 ui/Dialog 时，给既有 modal 面板补 Focus Trap。
+ * `active` 为 false 时不激活；关闭/卸载时自动归还焦点。
+ */
+export function useFocusTrap(
+  ref: RefObject<HTMLElement | null>,
+  active: boolean,
+  options: FocusTrapOptions = {},
+): void {
+  const { initialFocus, returnFocus } = options;
+  useEffect(() => {
+    if (!active || !ref.current) return;
+    return createFocusTrap(ref.current, { initialFocus, returnFocus });
+  }, [active, ref, initialFocus, returnFocus]);
 }

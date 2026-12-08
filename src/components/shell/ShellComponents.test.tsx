@@ -17,7 +17,7 @@ import { LeftRail } from "./LeftRail";
 import * as feDevLog from "../../services/feDevLog";
 import { triggerUiSpotlight } from "../../services/uiCommandRegistry";
 import { UiSpotlightOverlay, isRectOccludedByModal } from "./UiSpotlightOverlay";
-import { Button, ContextMenu as UiContextMenu, Dialog, Input, Toast } from "../ui";
+import { Button, ContextMenu as UiContextMenu, Dialog, Input, Popover, Toast } from "../ui";
 import { workspaceShell } from "../../store/workspaceShell";
 import { WorkspaceRemoveDialog } from "../ws/WorkspaceRemoveDialog";
 
@@ -369,6 +369,33 @@ describe("CloseConfirmDialog（BR-SYS-STATE-004 关闭前处理弹窗）", () =>
     fireEvent.keyDown(document, { key: "Escape" });
     expect(busyClose).not.toHaveBeenCalled();
     busyView.unmount();
+
+    // UI Phase 3 · Popover：打开落焦 / Esc / 外部点击 / 关闭归还
+    const popAnchor = document.createElement("button");
+    popAnchor.type = "button";
+    popAnchor.textContent = "打开浮层";
+    document.body.appendChild(popAnchor);
+    popAnchor.focus();
+    const onPopoverClose = vi.fn();
+    const popView = render(
+      <Popover
+        open
+        onClose={onPopoverClose}
+        anchorRef={{ current: popAnchor }}
+        ariaLabel="测试浮层"
+      >
+        <Button>内部操作</Button>
+      </Popover>,
+    );
+    const popover = screen.getByRole("dialog", { name: "测试浮层" });
+    expect(popover.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onPopoverClose).toHaveBeenCalledTimes(1);
+    fireEvent.pointerDown(document.body);
+    expect(onPopoverClose).toHaveBeenCalledTimes(2);
+    popView.unmount();
+    expect(document.activeElement).toBe(popAnchor);
+    popAnchor.remove();
     trigger.remove();
   });
 

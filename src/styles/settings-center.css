@@ -193,8 +193,8 @@
   line-height: 1.4;
 }
 .settings-close {
-  width: 28px;
-  height: 28px;
+  width: var(--control-h-lg);
+  height: var(--control-h-lg);
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;

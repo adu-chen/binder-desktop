@@ -279,20 +279,14 @@ function PptxColorPaletteMenu({
       style={disabled ? { opacity: 0.4, pointerEvents: "none" } : undefined}
     >
       <summary
+        className={label ? "pptx-p1 is-label" : "pptx-p1"}
         title={title}
         aria-label={title}
         data-testid={testId}
         data-color={color}
         onMouseDown={(e) => e.preventDefault()}
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: "3px",
-          height: "24px",
-          padding: label ? "0 6px" : "0 4px",
-        }}
       >
-        <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: "1px" }}>
+        <span className="pptx-i0" >
           <ToolIcon name={icon} size={14} />
           <span
             style={{
@@ -304,7 +298,7 @@ function PptxColorPaletteMenu({
             }}
           />
         </span>
-        {label && <span style={{ fontSize: "11px" }}>{label}</span>}
+        {label && <span className="pptx-p2">{label}</span>}
         <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
       </summary>
       <div
@@ -324,7 +318,7 @@ function PptxColorPaletteMenu({
         role="group"
         aria-label={title}
       >
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(10, 18px)", gap: "3px" }}>
+        <div className="pptx-i1" >
           {PALETTE_SWATCHES.map((hex) => (
             <button
               key={hex}
@@ -351,7 +345,7 @@ function PptxColorPaletteMenu({
             />
           ))}
         </div>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px" }}>
+        <div className="pptx-i2" >
           {clearLabel && onClear ? (
             <button
               type="button"
@@ -367,8 +361,8 @@ function PptxColorPaletteMenu({
             <span />
           )}
           <label
-            className="ed-tb-btn"
-            style={{ display: "inline-flex", alignItems: "center", gap: "4px", cursor: "pointer" }}
+            className="ed-tb-btn pptx-i3"
+
           >
             <span>自定义</span>
             <input
@@ -379,7 +373,7 @@ function PptxColorPaletteMenu({
                 onSelectColor(e.target.value);
                 close();
               }}
-              style={{ width: "14px", height: "14px", padding: 0, border: "none", background: "transparent" }}
+              className="pptx-i4"
             />
           </label>
         </div>
@@ -414,17 +408,7 @@ function PptxFontSizeCombo({
   };
 
   return (
-    <div
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        height: "24px",
-        borderRadius: "4px",
-        border: "0.5px solid var(--rule, #d1d5db)",
-        background: "var(--bg-card, #ffffff)",
-        opacity: disabled ? 0.45 : 1,
-      }}
-    >
+    <div className={`pptx-p3${disabled ? " is-disabled" : ""}`}>
       <input
         type="text"
         inputMode="numeric"
@@ -440,32 +424,14 @@ function PptxFontSizeCombo({
             onCommitPt(pt);
           }
         }}
-        style={{
-          width: "36px",
-          height: "22px",
-          border: "none",
-          outline: "none",
-          background: "transparent",
-          textAlign: "center",
-          fontSize: "11.5px",
-          color: "var(--ink, #1e293b)",
-          padding: "0 2px",
-        }}
+        className="pptx-i5"
       />
       <details ref={detailsRef} className="ed-rb-menu" onToggle={handleToggle}>
         <summary
+          className={`pptx-p4${disabled ? " is-disabled" : ""}`}
           title="选择预设字号"
           aria-label="选择预设字号"
           onMouseDown={(e) => e.preventDefault()}
-          style={{
-            height: "22px",
-            width: "18px",
-            padding: 0,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            pointerEvents: disabled ? "none" : "auto",
-          }}
         >
           <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
         </summary>
@@ -483,8 +449,8 @@ function PptxFontSizeCombo({
             <button
               key={pt}
               type="button"
-              className={`ed-tb-btn${pt === valuePt ? " active" : ""}`}
-              style={{ minWidth: "38px", justifyContent: "center" }}
+              className={`ed-tb-btn pptx-i6${pt === valuePt ? " active" : ""}`}
+
               onClick={() => {
                 setDraft(String(pt));
                 onCommitPt(pt);
@@ -1266,7 +1232,7 @@ export function PptxRibbon({
           )}
         </div>
 
-        <div className="ed-rb-top-right" style={{ gap: "3px" }}>
+        <div className="ed-rb-top-right pptx-i7" >
           <button
             type="button"
             className="ed-rb-med"
@@ -1333,7 +1299,7 @@ export function PptxRibbon({
       {/* Row 2: 64px Warm-Paper Overlay Tray + White Card Groups (Scheme C, exact DOCX parity) */}
       <div className="ed-rb-ribbon" hidden={!ribbonOpen}>
         {ribbonOpen && (
-          <div className="ed-rb-scroll" style={{ background: "var(--bg-page)" }}>
+          <div className="ed-rb-scroll pptx-i8" >
           {activeTab === "home" && (
             <>
               <RibbonGroup label="文档与历史">
@@ -1458,36 +1424,24 @@ export function PptxRibbon({
                   }
                 >
                   <summary
-                    className="ed-rb-med"
+                    className="ed-rb-med pptx-i9"
                     data-testid="pptx-layout-trigger"
                     aria-label={`版式：${currentLayoutName}`}
                     title={`当前版式：${currentLayoutName}`}
                     onMouseDown={(event) => event.preventDefault()}
-                    style={{
-                      width: "86px",
-                      flexDirection: "column",
-                      gap: 0,
-                      padding: "2px 4px",
-                      listStyle: "none",
-                    }}
+
                   >
-                    <span style={{ fontSize: "11px", fontWeight: 600 }}>版式</span>
+                    <span className="pptx-i10" >版式</span>
                     <span
                       data-testid="pptx-layout-current"
-                      style={{
-                        fontSize: "9px",
-                        maxWidth: "80px",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
+                      className="pptx-i11"
                     >
                       {currentLayoutName}
                     </span>
                   </summary>
                   <div
-                    className="ed-rb-menu-panel"
-                    style={{ flexDirection: "column", alignItems: "stretch", width: "190px" }}
+                    className="ed-rb-menu-panel pptx-i12"
+
                   >
                     {layoutOptions.map((layout, index) => (
                       <button
@@ -1582,7 +1536,7 @@ export function PptxRibbon({
 
               <RibbonGroup label="字体">
                 <div className="ed-rb-stack">
-                  <div className="ed-rb-row" style={{ gap: "3px" }}>
+                  <div className="ed-rb-row pptx-i13" >
                     <details
                       ref={fontFamilyMenuRef}
                       className="ed-rb-menu"
@@ -1597,35 +1551,23 @@ export function PptxRibbon({
                         aria-label="字体"
                         data-testid="pptx-font-family-btn"
                         onMouseDown={(e) => e.preventDefault()}
-                        style={{
-                          height: "24px",
-                          minWidth: "74px",
-                          padding: "0 6px",
-                          borderRadius: "4px",
-                          border: "0.5px solid var(--rule, #d1d5db)",
-                          background: "var(--bg-card, #ffffff)",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: "4px",
-                          fontSize: "11px",
-                        }}
+                        className="pptx-i14"
                       >
-                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        <span className="pptx-i15" >
                           {currentFontFamily}
                         </span>
                         <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
                       </summary>
                       <div
-                        className="ed-rb-menu-panel"
-                        style={{ flexDirection: "column", alignItems: "stretch", width: "148px" }}
+                        className="ed-rb-menu-panel pptx-i16"
+
                       >
                         {FONT_FAMILY_PRESETS.map((f) => (
                           <button
                             key={f.value}
                             type="button"
-                            className={`ed-tb-btn${currentFontFamily === f.label ? " active" : ""}`}
-                            style={{ justifyContent: "flex-start", fontFamily: f.value }}
+                            className={`ed-tb-btn pptx-font-option${currentFontFamily === f.label ? " active" : ""}`}
+                            data-pptx-font={f.value}
                             onClick={() => {
                               if (selectedObj) {
                                 applyTextFormat({ fontFamily: f.value });
@@ -1673,7 +1615,7 @@ export function PptxRibbon({
                       <ToolIcon name="fontDown" size={15} />
                     </button>
                   </div>
-                  <div className="ed-rb-row" style={{ gap: "2px" }}>
+                  <div className="ed-rb-row pptx-i17" >
                     <button
                       type="button"
                       className={`ed-rb-icon-btn${selectedObj?.bold ? " active" : ""}`}
@@ -1750,7 +1692,7 @@ export function PptxRibbon({
 
               <RibbonGroup label="段落">
                 <div className="ed-rb-stack">
-                  <div className="ed-rb-row" style={{ gap: "2px" }}>
+                  <div className="ed-rb-row pptx-i18" >
                     <button
                       type="button"
                       className="ed-rb-icon-btn"
@@ -1796,14 +1738,14 @@ export function PptxRibbon({
                         title="行距"
                         aria-label="行距"
                         onMouseDown={(e) => e.preventDefault()}
-                        style={{ display: "inline-flex", alignItems: "center", gap: "2px", height: "24px", padding: "0 4px" }}
+                        className="pptx-i19"
                       >
                         <ToolIcon name="lineSpacing" size={14} />
                         <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
                       </summary>
                       <div
-                        className="ed-rb-menu-panel"
-                        style={{ flexDirection: "column", alignItems: "stretch", width: "92px" }}
+                        className="ed-rb-menu-panel pptx-i20"
+
                       >
                         {LINE_SPACING_PRESETS.map((ls) => (
                           <button
@@ -1841,14 +1783,14 @@ export function PptxRibbon({
                         title="垂直对齐"
                         aria-label="垂直对齐"
                         onMouseDown={(e) => e.preventDefault()}
-                        style={{ display: "inline-flex", alignItems: "center", gap: "2px", height: "24px", padding: "0 4px" }}
+                        className="pptx-i21"
                       >
                         <ToolIcon name="vAlignMiddle" size={14} />
                         <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
                       </summary>
                       <div
-                        className="ed-rb-menu-panel"
-                        style={{ flexDirection: "column", alignItems: "stretch", width: "96px" }}
+                        className="ed-rb-menu-panel pptx-i22"
+
                       >
                         {(
                           [
@@ -1893,14 +1835,14 @@ export function PptxRibbon({
                         aria-label="文字方向"
                         data-testid="pptx-text-direction-trigger"
                         onMouseDown={(e) => e.preventDefault()}
-                        style={{ display: "inline-flex", alignItems: "center", gap: "2px", height: "24px", padding: "0 4px" }}
+                        className="pptx-i23"
                       >
                         <ToolIcon name="textBox" size={14} />
                         <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
                       </summary>
                       <div
-                        className="ed-rb-menu-panel"
-                        style={{ flexDirection: "column", alignItems: "stretch", width: "120px" }}
+                        className="ed-rb-menu-panel pptx-i24"
+
                       >
                         {(
                           [
@@ -1995,11 +1937,7 @@ export function PptxRibbon({
 
               <RibbonGroup label="绘图与排列">
                 <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(3, auto)",
-                    gap: "2px",
-                  }}
+                  className="pptx-i25"
                 >
                   {onGroupObjects && (
                     <button
@@ -2192,7 +2130,7 @@ export function PptxRibbon({
                     }
                   >
                     <summary
-                      className="ed-rb-med"
+                      className="ed-rb-med pptx-i26"
                       data-testid="pptx-align-trigger"
                       aria-label="对象对齐与分布"
                       title={
@@ -2201,15 +2139,15 @@ export function PptxRibbon({
                           : "相对幻灯片对齐"
                       }
                       onMouseDown={(event) => event.preventDefault()}
-                      style={{ listStyle: "none" }}
+
                     >
                       <ToolIcon name="alignDistributed" size={14} />
                       <span>对齐</span>
                       <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
                     </summary>
                     <div
-                      className="ed-rb-menu-panel"
-                      style={{ flexDirection: "column", alignItems: "stretch", width: "126px" }}
+                      className="ed-rb-menu-panel pptx-i27"
+
                     >
                       {ALIGN_MENU_ITEMS.map((item) => (
                         <button
@@ -2227,7 +2165,7 @@ export function PptxRibbon({
                       ))}
                       <span
                         aria-hidden="true"
-                        style={{ height: "1px", margin: "2px 0", background: "var(--rule, #d1d5db)" }}
+                        className="pptx-i28"
                       />
                       {DISTRIBUTE_MENU_ITEMS.map((item) => (
                         <button
@@ -2367,7 +2305,7 @@ export function PptxRibbon({
                     ))}
                   </div>
                 </details>
-                <div style={{ position: "relative" }}>
+                <div className="pptx-i29" >
                   <button
                     type="button"
                     className="ed-rb-big"
@@ -2380,29 +2318,15 @@ export function PptxRibbon({
                   </button>
                   {tablePickerOpen && activeProjSlide && (
                     <div
-                      className="ed-rb-table-grid-wrap"
+                      className="ed-rb-table-grid-wrap pptx-i30"
                       data-testid="pptx-insert-table-popover"
-                      style={{
-                        position: "fixed",
-                        zIndex: 90,
-                        marginTop: "6px",
-                        padding: "10px",
-                        background: "var(--bg-card)",
-                        backdropFilter: "blur(14px)",
-                        border: "0.5px solid var(--rule, #cbd5e1)",
-                        borderRadius: "8px",
-                        boxShadow: "0 10px 28px rgba(0, 0, 0, 0.35)",
-                      }}
+
                     >
-                      <div className="ed-rb-table-grid-title" style={{ marginBottom: "6px" }}>
+                      <div className="ed-rb-table-grid-title pptx-i31" >
                         插入 {hoverGrid.r} 行 × {hoverGrid.c} 列表格
                       </div>
                       <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "repeat(6, 18px)",
-                          gap: "3px",
-                        }}
+                        className="pptx-i32"
                       >
                         {Array.from({ length: 36 }, (_, idx) => {
                           const r = Math.floor(idx / 6) + 1;
@@ -2457,7 +2381,7 @@ export function PptxRibbon({
                   accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/emf,image/wmf"
                   data-testid="pptx-insert-image-input"
                   onChange={handleLocalImageSelect}
-                  style={{ display: "none" }}
+                  className="pptx-i33"
                 />
                 <button
                   type="button"
@@ -2487,29 +2411,22 @@ export function PptxRibbon({
                     <span>形状 ▾</span>
                   </summary>
                   <div
-                    className="ed-rb-menu-panel"
-                    style={{
-                      flexDirection: "column",
-                      alignItems: "stretch",
-                      width: "340px",
-                      maxHeight: "320px",
-                      overflowY: "auto",
-                      gap: "8px",
-                    }}
+                    className="ed-rb-menu-panel pptx-i34"
+
                   >
                     {SHAPE_GALLERY_GROUPS.map((grp) => (
                       <div key={grp.group}>
-                        <div style={{ fontSize: "10px", color: "var(--ink-4)", marginBottom: "4px" }}>
+                        <div className="pptx-i35" >
                           {grp.group}
                         </div>
-                        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "4px" }}>
+                        <div className="pptx-i36" >
                           {grp.items.map((s) => (
                             <button
                               key={s.preset}
                               type="button"
-                              className="ed-tb-btn"
+                              className="ed-tb-btn pptx-i37"
                               data-testid={`pptx-gallery-shape-${s.preset}`}
-                              style={{ justifyContent: "flex-start", gap: "5px" }}
+
                               onClick={() => {
                                 if (activeProjSlide) {
                                   onCommitOps([
@@ -2565,8 +2482,8 @@ export function PptxRibbon({
                     <span>文本框 ▾</span>
                   </summary>
                   <div
-                    className="ed-rb-menu-panel"
-                    style={{ flexDirection: "column", alignItems: "stretch", width: "148px" }}
+                    className="ed-rb-menu-panel pptx-i38"
+
                   >
                     {(
                       [
@@ -2598,7 +2515,7 @@ export function PptxRibbon({
           {activeTab === "design" && (
             <>
               <RibbonGroup label="精选主题画廊">
-                <div className="ed-rb-row" style={{ gap: "6px" }}>
+                <div className="ed-rb-row pptx-i39" >
                   {THEME_PRESETS.map((theme) => (
                     <button
                       key={theme.id}
@@ -2618,17 +2535,7 @@ export function PptxRibbon({
                           },
                         ])
                       }
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "center",
-                        gap: "3px",
-                        padding: "3px 5px",
-                        borderRadius: "4px",
-                        border: "0.5px solid var(--rule, #d1d5db)",
-                        background: "var(--bg-card, #ffffff)",
-                        cursor: "pointer",
-                      }}
+                      className="pptx-i40"
                     >
                       <span
                         style={{
@@ -2661,7 +2568,7 @@ export function PptxRibbon({
                           }}
                         />
                       </span>
-                      <span style={{ fontSize: "10px", color: "var(--ink-2, #475569)" }}>
+                      <span className="pptx-i41" >
                         {theme.name}
                       </span>
                     </button>
@@ -2681,15 +2588,15 @@ export function PptxRibbon({
                     <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
                   </summary>
                   <div
-                    className="ed-rb-menu-panel"
-                    style={{ flexDirection: "column", alignItems: "stretch", width: "160px" }}
+                    className="ed-rb-menu-panel pptx-i42"
+
                   >
                     {COLOR_VARIANTS.map((v) => (
                       <button
                         key={v.id}
                         type="button"
-                        className="ed-tb-btn"
-                        style={{ justifyContent: "flex-start", gap: "6px" }}
+                        className="ed-tb-btn pptx-i43"
+
                         onClick={() => {
                           onCommitOps([
                             { kind: "set_theme_accent_color", slot: "accent1", colorHex: v.hex },
@@ -2725,8 +2632,8 @@ export function PptxRibbon({
                     <span>画布尺寸</span>
                   </summary>
                   <div
-                    className="ed-rb-menu-panel"
-                    style={{ flexDirection: "column", alignItems: "stretch", width: "148px" }}
+                    className="ed-rb-menu-panel pptx-i44"
+
                   >
                     <button
                       type="button"
@@ -2805,11 +2712,7 @@ export function PptxRibbon({
             <>
               <RibbonGroup label="页面切换">
                 <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(3, auto)",
-                    gap: "3px 4px",
-                  }}
+                  className="pptx-i45"
                 >
                   {TRANSITION_EFFECTS.map((eff) => (
                     <button
@@ -2851,8 +2754,8 @@ export function PptxRibbon({
                       <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
                     </summary>
                     <div
-                      className="ed-rb-menu-panel"
-                      style={{ flexDirection: "column", alignItems: "stretch", width: "100px" }}
+                      className="ed-rb-menu-panel pptx-i46"
+
                     >
                       {(
                         [
@@ -2902,7 +2805,7 @@ export function PptxRibbon({
                 </div>
               </RibbonGroup>
               <RibbonGroup label="对象动画">
-                <div className="ed-rb-row" style={{ gap: "4px" }}>
+                <div className="ed-rb-row pptx-i47" >
                   {(
                     [
                       { id: "appear", label: "出现" },
@@ -2999,8 +2902,8 @@ export function PptxRibbon({
             <>
               <RibbonGroup label="Binder AI 审阅">
                 <div
-                  className="ed-rb-big"
-                  style={{ cursor: "default", minWidth: "74px" }}
+                  className="ed-rb-big pptx-i48"
+
                   title="当前待裁决的 AgentEdit 变更卡片数"
                 >
                   <ToolIcon name="sparkle" size={18} />
@@ -3247,7 +3150,7 @@ export function PptxRibbon({
                     <ToolIcon name="fillColor" size={20} />
                     <span>画布背景<span className="ed-rb-menu-caret" aria-hidden="true">▾</span></span>
                   </summary>
-                  <div className="ed-rb-menu-panel" role="group" aria-label="画布背景预设" style={{ flexDirection: "column", alignItems: "stretch", gap: 6, minWidth: 196 }}>
+                  <div className="ed-rb-menu-panel pptx-i49" role="group" aria-label="画布背景预设" >
                     <div className="ed-rb-menu-list" role="menu">
                       {CANVAS_BG_PRESETS.map((p) => {
                         const active = p.hex.toUpperCase() === canvasBg.toUpperCase();
@@ -3269,7 +3172,7 @@ export function PptxRibbon({
                         );
                       })}
                     </div>
-                    <label className="ed-rb-row" style={{ gap: 6, padding: "2px 4px", fontSize: 11, color: "var(--ink-3)" }}>
+                    <label className="ed-rb-row pptx-i50" >
                       <span>自定义</span>
                       <input
                         type="color"
@@ -3278,7 +3181,7 @@ export function PptxRibbon({
                         value={canvasBg || canvasFallback}
                         onChange={(e) => setCanvasBg(e.target.value)}
                       />
-                      <span style={{ fontFamily: "var(--font-mono)", fontSize: 10 }}>{canvasBg || "跟随主题"}</span>
+                      <span className="pptx-i51" >{canvasBg || "跟随主题"}</span>
                     </label>
                   </div>
                 </details>
@@ -3338,16 +3241,10 @@ export function PptxRibbon({
                     <ToolIcon name="zoomOut" size={14} />
                   </button>
                   <span
-                    className="ed-rb-zoom-readout"
+                    className="ed-rb-zoom-readout pptx-i52"
                     onClick={() => onZoomChange(ZOOM.default)}
                     title="重置为 100%"
-                    style={{
-                      padding: "0 6px",
-                      fontSize: "11px",
-                      cursor: "pointer",
-                      display: "inline-flex",
-                      alignItems: "center",
-                    }}
+
                   >
                     {formatZoom(zoom)}
                   </span>
@@ -3390,7 +3287,7 @@ export function PptxRibbon({
             <>
               <RibbonGroup label="形状样式">
                 <div className="ed-rb-stack">
-                  <div className="ed-rb-row" style={{ gap: "4px" }}>
+                  <div className="ed-rb-row pptx-i53" >
                     <PptxColorPaletteMenu
                       icon="fillColor"
                       title="形状填充色"
@@ -3422,7 +3319,7 @@ export function PptxRibbon({
                       <span>无填充</span>
                     </button>
                   </div>
-                  <div className="ed-rb-row" style={{ gap: "4px" }}>
+                  <div className="ed-rb-row pptx-i54" >
                     <PptxColorPaletteMenu
                       icon="strokeColor"
                       title="形状轮廓色"
@@ -3457,8 +3354,8 @@ export function PptxRibbon({
                         <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
                       </summary>
                       <div
-                        className="ed-rb-menu-panel"
-                        style={{ flexDirection: "column", alignItems: "stretch", width: "92px" }}
+                        className="ed-rb-menu-panel pptx-i55"
+
                       >
                         {STROKE_WIDTH_PRESETS.map((w) => (
                           <button
@@ -3552,14 +3449,14 @@ export function PptxRibbon({
                         aria-label="形状文字方向"
                         data-testid="pptx-shape-text-direction-trigger"
                         onMouseDown={(e) => e.preventDefault()}
-                        style={{ display: "inline-flex", alignItems: "center", gap: "2px", height: "24px", padding: "0 4px" }}
+                        className="pptx-i56"
                       >
                         <ToolIcon name="textBox" size={14} />
                         <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
                       </summary>
                       <div
-                        className="ed-rb-menu-panel"
-                        style={{ flexDirection: "column", alignItems: "stretch", width: "120px" }}
+                        className="ed-rb-menu-panel pptx-i57"
+
                       >
                         {(
                           [
@@ -3701,8 +3598,8 @@ export function PptxRibbon({
                 </div>
               </RibbonGroup>
               <RibbonGroup label="大小">
-                <div className="ed-rb-stack" style={{ gap: "3px" }}>
-                  <label className="ed-rb-row" style={{ fontSize: "10.5px", color: "var(--ink-3)" }}>
+                <div className="ed-rb-stack pptx-i58" >
+                  <label className="ed-rb-row pptx-i59" >
                     <span>宽</span>
                     <input
                       key={`w-${selectedObj.refId.shapeId}-${selectedObj.cx}`}
@@ -3711,18 +3608,11 @@ export function PptxRibbon({
                       aria-label="宽度(cm)"
                       defaultValue={objWidthCm}
                       onBlur={(e) => commitGeometryCm("cx", e.target.value)}
-                      style={{
-                        width: "48px",
-                        height: "20px",
-                        fontSize: "11px",
-                        border: "0.5px solid var(--rule)",
-                        borderRadius: "3px",
-                        padding: "0 4px",
-                      }}
+                      className="pptx-i60"
                     />
                     <span>cm</span>
                   </label>
-                  <label className="ed-rb-row" style={{ fontSize: "10.5px", color: "var(--ink-3)" }}>
+                  <label className="ed-rb-row pptx-i61" >
                     <span>高</span>
                     <input
                       key={`h-${selectedObj.refId.shapeId}-${selectedObj.cy}`}
@@ -3731,17 +3621,10 @@ export function PptxRibbon({
                       aria-label="高度(cm)"
                       defaultValue={objHeightCm}
                       onBlur={(e) => commitGeometryCm("cy", e.target.value)}
-                      style={{
-                        width: "48px",
-                        height: "20px",
-                        fontSize: "11px",
-                        border: "0.5px solid var(--rule)",
-                        borderRadius: "3px",
-                        padding: "0 4px",
-                      }}
+                      className="pptx-i62"
                     />
                     <span>cm</span>
-                    <span style={{ marginLeft: "4px" }}>角</span>
+                    <span className="pptx-i63" >角</span>
                     <input
                       key={`r-${selectedObj.refId.shapeId}-${objRotDeg}`}
                       type="number"
@@ -3749,14 +3632,7 @@ export function PptxRibbon({
                       aria-label="旋转角度"
                       defaultValue={objRotDeg}
                       onBlur={(e) => commitGeometryCm("rotDeg", e.target.value)}
-                      style={{
-                        width: "40px",
-                        height: "20px",
-                        fontSize: "11px",
-                        border: "0.5px solid var(--rule)",
-                        borderRadius: "3px",
-                        padding: "0 4px",
-                      }}
+                      className="pptx-i64"
                     />
                     <span>°</span>
                   </label>
@@ -3773,7 +3649,7 @@ export function PptxRibbon({
                   type="file"
                   accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/emf,image/wmf"
                   data-testid="pptx-replace-image-input"
-                  style={{ display: "none" }}
+                  className="pptx-i65"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     e.target.value = "";
@@ -4036,8 +3912,8 @@ export function PptxRibbon({
               </RibbonGroup>
               <RibbonGroup label="单元格">
                 <div className="ed-rb-stack">
-                  <div className="ed-rb-row" style={{ gap: "4px" }}>
-                    <label style={{ fontSize: "10px" }}>
+                  <div className="ed-rb-row pptx-i66" >
+                    <label className="pptx-i67" >
                       行
                       <input
                         aria-label="表格单元格行"
@@ -4046,10 +3922,10 @@ export function PptxRibbon({
                         min={0}
                         value={tableRow}
                         onChange={(e) => setTableRow(Math.max(0, Number(e.target.value) || 0))}
-                        style={{ width: "38px", height: "22px", marginLeft: "2px" }}
+                        className="pptx-i68"
                       />
                     </label>
-                    <label style={{ fontSize: "10px" }}>
+                    <label className="pptx-i69" >
                       列
                       <input
                         aria-label="表格单元格列"
@@ -4058,11 +3934,11 @@ export function PptxRibbon({
                         min={0}
                         value={tableCol}
                         onChange={(e) => setTableCol(Math.max(0, Number(e.target.value) || 0))}
-                        style={{ width: "38px", height: "22px", marginLeft: "2px" }}
+                        className="pptx-i70"
                       />
                     </label>
                   </div>
-                  <div className="ed-rb-row" style={{ gap: "4px", alignItems: "center" }}>
+                  <div className="ed-rb-row pptx-i71" >
                     <input
                       type="color"
                       aria-label="单元格底纹"
@@ -4079,7 +3955,7 @@ export function PptxRibbon({
                           },
                         ])
                       }
-                      style={{ width: "24px", height: "22px", padding: 0, border: "none", background: "transparent" }}
+                      className="pptx-i72"
                     />
                     <input
                       type="color"
@@ -4098,7 +3974,7 @@ export function PptxRibbon({
                           },
                         ])
                       }
-                      style={{ width: "24px", height: "22px", padding: 0, border: "none", background: "transparent" }}
+                      className="pptx-i73"
                     />
                     <button
                       type="button"
@@ -4123,7 +3999,7 @@ export function PptxRibbon({
                   </div>
                 </div>
                 <div className="ed-rb-stack">
-                  <div className="ed-rb-row" style={{ gap: "3px", alignItems: "center" }}>
+                  <div className="ed-rb-row pptx-i74" >
                     <input
                       aria-label="合并行数"
                       data-testid="pptx-table-merge-rows"
@@ -4132,9 +4008,9 @@ export function PptxRibbon({
                       max={20}
                       value={mergeRows}
                       onChange={(e) => setMergeRows(Math.max(1, Number(e.target.value) || 1))}
-                      style={{ width: "34px", height: "22px" }}
+                      className="pptx-i75"
                     />
-                    <span style={{ fontSize: "10px" }}>×</span>
+                    <span className="pptx-i76" >×</span>
                     <input
                       aria-label="合并列数"
                       data-testid="pptx-table-merge-cols"
@@ -4143,7 +4019,7 @@ export function PptxRibbon({
                       max={20}
                       value={mergeCols}
                       onChange={(e) => setMergeCols(Math.max(1, Number(e.target.value) || 1))}
-                      style={{ width: "34px", height: "22px" }}
+                      className="pptx-i77"
                     />
                     <button
                       type="button"

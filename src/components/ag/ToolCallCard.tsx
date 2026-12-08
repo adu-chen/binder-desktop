@@ -1,4 +1,5 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
+import { useFocusTrap } from "../ui/focusTrap";
 import { createPortal } from "react-dom";
 import type { ToolCallView } from "../../store/agStore";
 import { DeliverablesCard } from "./DeliverablesCard";
@@ -34,6 +35,8 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
   const [detailOpen, setDetailOpen] = useState(false);
   const [visualOpen, setVisualOpen] = useState(false);
   const [visualExpanded, setVisualExpanded] = useState(false);
+  const visualLightboxRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(visualLightboxRef, visualExpanded);
   const visualPreview =
     name === "ui_capture_visual" && state === "done"
       ? getVisualCapturePreview(tool.id)
@@ -164,6 +167,8 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
                 }}
               >
                 <div
+                  ref={visualLightboxRef}
+                  tabIndex={-1}
                   onClick={(e) => e.stopPropagation()}
                   style={{
                     maxWidth: "92vw",

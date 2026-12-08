@@ -387,6 +387,16 @@ export function PrvPanel({ path }: { path: string }) {
     ) : null;
 
   const name = path.split("/").pop();
+  const formatLabel = getFormatSpec(path)?.label ?? extensionOf(path).toUpperCase();
+  const pageLabel = docxToolbar
+    ? `第 ${docxToolbar.currentPage}/${docxToolbar.totalPages} 页`
+    : pptxToolbar
+      ? `第 ${pptxToolbar.currentPage}/${pptxToolbar.totalPages} 页`
+      : mode === "table"
+        ? "表格"
+        : "";
+  const statusLabel = status === "loading" ? "加载中" : status === "error" ? "预览失败" : pageLabel || "就绪";
+
   return (
     <div className="prv-panel">
       <PrvToolbar
@@ -499,6 +509,13 @@ export function PrvPanel({ path }: { path: string }) {
           />
         )}
       </div>
+      <footer className="prv-statusbar" role="status" aria-label="预览状态栏">
+        <span className="prv-statusbar-readonly">只读</span>
+        <span className="prv-statusbar-format" title={path}>{formatLabel}</span>
+        <span className="prv-statusbar-info">{statusLabel}</span>
+        <span className="prv-statusbar-spacer" aria-hidden="true" />
+        <span className="prv-statusbar-zoom">{Math.round(zoom * 100)}%</span>
+      </footer>
     </div>
   );
 }

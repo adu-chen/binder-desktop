@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useFocusTrap } from "../ui/focusTrap";
 import {
   CHART_PALETTES,
   CHART_STYLE_PRESETS,
@@ -64,6 +65,8 @@ export function ChartDataModal({ open, attrs, onClose, onApply }: ChartDataModal
   const [xAxisTitle, setXAxisTitle] = useState("");
   const [yAxisTitle, setYAxisTitle] = useState("");
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(panelRef, open && Boolean(attrs));
 
   useEffect(() => {
     if (!open || !attrs) return;
@@ -181,7 +184,7 @@ export function ChartDataModal({ open, attrs, onClose, onApply }: ChartDataModal
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="ed-chart-modal">
+      <div className="ed-chart-modal" ref={panelRef} tabIndex={-1}>
         <header className="ed-chart-modal-head">
           <div className="ed-chart-modal-title-row">
             <strong>编辑图表数据</strong>
