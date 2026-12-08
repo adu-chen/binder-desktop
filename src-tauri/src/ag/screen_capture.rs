@@ -296,6 +296,15 @@ fn capture_with_optional_hide(
 /// 路由 `ag.capture_screen`：截屏 → 复用暂存管道 → 返回标准 `StagedAttachmentRef`。
 ///
 /// 与粘贴/上传图片完全同构：前端拿到句柄后走同一条附件区渲染与 `MAX_ATTACHMENTS_PER_TURN` 校验。
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-005-API-REF-REF-INJECT-005
+ * type:     API
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-005
+ * term_ref: TERM-REF-006
+ * boundary: in=CaptureScreenCommandRequest(mode,hideWindow,sessionId) | out=StagedAttachmentRefHandle | effect=IPC-ag_capture_screen | delegate=stage_attachment_core | does_not=persist_raw_bytes_into_workspace_or_leave_temp_files
+ */
 pub(crate) fn route_capture_screen(
     request: &CommandRequest,
     state: &AppState,
