@@ -36,5 +36,6 @@
     "src-tauri/src/doc/pptx_session/mod.rs",
     "src-tauri/src/doc/pptx_routes.rs"
   ],
-  "scope_reason": "PPT-2.4 导出与放映动效，前端独占。"
+  "scope_reason": "PPT-2.4 导出与放映动效，前端独占。",
+  "_archived_at": "2026-12-08T14:38:27.818Z"
 }

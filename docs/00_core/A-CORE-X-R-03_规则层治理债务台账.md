@@ -39,6 +39,7 @@
 | DEBT-GOV-007 | 引擎 | 语义审计候选 767 条；ADU 已改为 changed_files 裁剪，引擎仍输出全量且无过滤参数 | audit 增加 `--files` 过滤 | OPEN |
 | DEBT-GOV-008 | 卫生 | 生成器按内容计算列宽，任一新单元格变长都会让整张表重新 padding，产生大量非语义 diff | — | **CLOSED**（取消列宽对齐 + 单元格级等价校验） |
 | DEBT-GOV-009 | 卫生 | 全库其他台账仍存在变更记录日期倒序/版本重复 | 触达该台账时顺带修 | OPEN |
+| DEBT-GOV-014 | 引擎 | 并行 Scope 的 `forbidden_files` 全局一票否决：多个在飞工作包互相把对方目录列为 forbidden 时，登记即互相锁死，只能全部退化为空闲态 | 下次改 Scope 校验（forbidden 只对归属本 Scope 的文件生效） | OPEN |
 | DEBT-GOV-010 | 规则 | 文档编号枚举缺 `I/S/V/L`（47 份 A 档文档落在枚举外） | — | **CLOSED**（ADU v1.25 §2.2） |
 | DEBT-GOV-011 | 规则 | ADUS 文档头 `CORE-GOV-01` 不符 §2.2，上游约束 `CORE-GOV-00` 悬空 | — | **CLOSED**（本轮改为 `CORE-C-R-01`） |
 | DEBT-GOV-012 | 规则 | 三处引用 ADP 已删除的 Gate（`GOVERNANCE_UPDATE_GATE` / `VALIDATION_GATE` / `TRACE_GATE`） | — | **CLOSED**（ADU v1.25 §4/§5/§6） |
@@ -124,3 +125,4 @@ A-3 纯文档、A-2 / A-4 为只增不改的工具链补充；
 | 2026-12-07 | v1.0 | 初始版本（GOV-RULES-ALIGN-01）。登记 13 项：OPEN 9 项（001–009）、CLOSED 4 项（010–013，本轮规则层修订直接清偿）；建立"按业务进度偿还 + 引擎类批量改 + 存量按模块摊薄"的偿还节奏。 |
 | 2026-12-07 | v1.1 | 偿还分层拆分：以「是否改变 audit 红绿分布」为判据，把 9 项 OPEN 切成 A 层可独立摘出 4 项（A-1 时间戳 churn / A-2 语义候选 `--files` 过滤 / A-3 变更记录卫生 / A-4 负空间基线快照，合计约 4h，均不改判定）、B 层必须整批进引擎窗口 5 项、C 层待裁决 1 项；§3 偿还节奏同步修正。 |
 | 2026-12-07 | v1.2 | DEBT-GOV-008 结清并更正判据：复核发现生成器早已具备 `contentChanged()` 时间戳过滤与跳过写盘（原"A-1 时间戳 churn"不成立，属误判），真实缺陷是 `mdTable()` 按内容计算列宽导致整表重排。修复为取消列宽对齐；ADUS 体积 1,736,770 B → 609,757 B，3,262 个表格数据行单元格逐行等价，空跑 `generate` 不写盘。 |
+| 2026-12-08 | v1.3 | 新增 DEBT-GOV-014：并行 Scope 的 forbidden 全局否决导致在飞工作包无法同时登记（提交前治理收口时实证：8 个 Scope 一旦登记即互相锁死，审计全部报 WORKTREE_CHANGE_FORBIDDEN）；本轮改以空闲态 + 合并 Scope 记录完成提交。 |
