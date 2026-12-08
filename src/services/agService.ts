@@ -2249,11 +2249,12 @@ async function startTurnWithOptions(
             turnActiveDocPath,
             { code: ev.code, message: ev.message, retriable: ev.retriable, diagnostic: failureDiagnostic(ev.diagnostic) },
           );
-          // BR-AG-DATA-019 · L4 运行时被动自学习：收到上游明确多模态拒绝错误时，自动将当前模型缓存修正为 unsupported。
-          if (
-            (ev.code === "AG_GW_UNSUPPORTED_MODALITY" || ev.code === "AG_MODALITY_UNSUPPORTED")
-            && selectedModel
-          ) {
+          // BR-AG-DATA-019 · L4 运行时被动自学习：仅当**上游明确拒收**（AG_GW_UNSUPPORTED_MODALITY）时才修正能力缓存。
+          // AG-VISION-UNBLOCK-SEND-01：后端已取消 AG_MODALITY_UNSUPPORTED 禁发门禁，该码不再作为能力结论来源；
+          // 预设 deepseek/deepseek-flash 的能力以 L3 云端目录为准，禁止被 7 天自学习永久锁死。
+          const presetFlashLocked =
+            selectedModel?.provider === "deepseek" && selectedModel?.model === "deepseek-flash";
+          if (ev.code === "AG_GW_UNSUPPORTED_MODALITY" && selectedModel && !presetFlashLocked) {
             modelStore.recordVisionResolution(`${selectedModel.provider}/${selectedModel.model}`, {
               vision: "unsupported",
               source: "runtime_learned",
@@ -2541,6 +2542,10 @@ async function startTurnWithOptions(
         case "tool_result": {
           // 工具卡 done/failed（PI-AG-08D）。结果摘要作 detail。
           const r = (ev.result ?? "").toString();
+          if (ev.success && (ev.toolName === "ast.save_preference" || ev.toolName === "ast.revoke_memory")) {
+            // AST 记忆写入/撤销后即时刷新左侧栏记忆库（BR-AST-DATA-002/003）。
+            emitBinderEvent("binder:memory-changed");
+          }
           const summary = r.slice(0, 80) + (!ev.success ? diagnosticSummary(failureDiagnostic(ev.diagnostic)) : "");
           let receipt: ToolCallReceiptV1 | undefined;
           try {

@@ -321,6 +321,10 @@ fn build_registry() -> CommandRegistry {
     reg.register("ref.verify_anchor");
     reg.register("ref.build_injection");
     reg.register("ast.list_entries");
+    reg.register("ast.create_entry");
+    reg.register("ast.update_entry");
+    reg.register("ast.set_entry_enabled");
+    reg.register("ast.revoke_entry");
     reg
 }
 
@@ -543,6 +547,10 @@ fn dispatch(
             "ref.verify_anchor" => route_ref_verify_anchor(&request, &state),
             "ref.build_injection" => route_ref_build_injection(&request, &state),
             "ast.list_entries" => route_ast_list_entries(&state),
+            "ast.create_entry" => route_ast_create_entry(&request, &state),
+            "ast.update_entry" => route_ast_update_entry(&request, &state),
+            "ast.set_entry_enabled" => route_ast_set_entry_enabled(&request, &state),
+            "ast.revoke_entry" => route_ast_revoke_entry(&request, &state),
             // 注册表已放行但路由缺失：实现期补全各模块 command（视为内部错误）。
             other => Err(IpcError::new(
                 "IPC_ROUTE_MISSING",

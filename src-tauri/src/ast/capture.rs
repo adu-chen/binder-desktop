@@ -6,9 +6,16 @@
 //! 类型分级标准与去重/合并策略为实现期细化（AST-02，A 类）。
 
 use crate::ipc::IpcError;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// 项目级 active 记忆上限（BR-AST-DATA-004）。
+pub const MAX_WORKSPACE_ACTIVE_MEMORIES: i64 = 200;
+/// 单条记忆内容上限（字符）。
+pub const MAX_MEMORY_CONTENT_CHARS: usize = 400;
+/// MVP 项目级允许的类型；`session_context` 暂停新增，旧数据仍可读。
+pub const WORKSPACE_MEMORY_KINDS: &[&str] = &["preference", "style", "fact"];
 
 fn now_millis() -> i64 {
     SystemTime::now()
@@ -89,26 +96,68 @@ pub fn transition(state: MemoryState, event: MemoryEvent) -> Option<MemoryState>
 
 /**
  * @GOV
- * codes:    BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-001
+ * codes:    BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-910, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-910
  * type:     EFFECT
  * chain:    AST-MEMORY
- * rules:    BR-AST-STATE-001
- * boundary: in=MemoryCandidate | out=visibleTraceableEntry(rejectedWhenNoKindNoOrigin)
+ * rules:    BR-AST-STATE-001, BR-AST-DATA-004
+ * boundary: in=MemoryCandidate | out=visibleTraceableEntry(rejectedWhenNoKindNoOrigin,deduped,limitedAt200)
  */
-/// 自动写入（BR-AST-STATE-001）：类型分级条目落 memory_entries（status='active'，可见、可溯源）。
-/// **无类型（memory_kind 空）或无来源（origin_turn 空）一律拒绝**（与 SM-AST-01 captureHit 守卫一致，
-/// 不写残留）。无需确认（人类已决策按类型分级自动写入）。返回 entry_id。
-pub fn capture_memory(
+/// 受控写入（BR-AST-STATE-001 / BR-AST-DATA-004）：类型白名单 + 来源可溯 + 内容长度 + 去重 + active
+/// 上限 200；命中同 workspace+kind+content 的 active 条目时返回原 entry_id 并标记 `deduped`。
+/// 仅写 active 条目（status='active'，enabled=1），可见、可溯源（origin_turn）、可撤销。
+pub fn capture_memory_detailed(
     conn: &Connection,
     workspace_id: &str,
     memory_kind: &str,
     content: &str,
     origin_turn: &str,
-) -> Result<String, IpcError> {
-    if memory_kind.trim().is_empty() || origin_turn.trim().is_empty() {
+) -> Result<crate::ast::MemoryWriteOutcome, IpcError> {
+    let kind = memory_kind.trim();
+    let content = content.trim();
+    let origin = origin_turn.trim();
+    if !WORKSPACE_MEMORY_KINDS.contains(&kind) {
+        return Err(IpcError::new(
+            "AST_INVALID_KIND",
+            "记忆类型非法：项目级仅允许 preference/style/fact（session_context 暂停新增）",
+            false,
+            false,
+        ));
+    }
+    if content.is_empty() || content.chars().count() > MAX_MEMORY_CONTENT_CHARS {
+        return Err(IpcError::new(
+            "AST_INVALID_CONTENT",
+            "记忆内容必须为 1..=400 字符的非空字符串",
+            false,
+            false,
+        ));
+    }
+    if origin.is_empty() {
         return Err(IpcError::new(
             "AST_CAPTURE_REJECTED",
-            "记忆写入被拒：类型不可判定或来源不可溯（无类型/无来源不写入）",
+            "记忆写入被拒：来源不可溯（无来源不写入）",
+            false,
+            false,
+        ));
+    }
+    if let Some(existing) = find_active_duplicate(conn, workspace_id, kind, content)
+        .map_err(|e| IpcError::new("AST_DB_ERROR", &format!("记忆去重查询失败: {e}"), true, false))?
+    {
+        return Ok(crate::ast::MemoryWriteOutcome {
+            entry_id: existing,
+            deduped: true,
+        });
+    }
+    let count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM memory_entries WHERE workspace_id=?1 AND status='active'",
+            [workspace_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| IpcError::new("AST_DB_ERROR", &format!("记忆计数失败: {e}"), true, false))?;
+    if count >= MAX_WORKSPACE_ACTIVE_MEMORIES {
+        return Err(IpcError::new(
+            "AST_MEMORY_LIMIT",
+            "当前工作区记忆已达 200 条上限，请先删除或停用部分条目",
             false,
             false,
         ));
@@ -116,24 +165,182 @@ pub fn capture_memory(
     let entry_id = gen_entry_id();
     conn.execute(
         "INSERT INTO memory_entries \
-         (entry_id, workspace_id, memory_kind, content, origin_turn, status, created_at, revoked_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, 'active', ?6, NULL)",
-        (
-            &entry_id,
-            workspace_id,
-            memory_kind,
-            content,
-            origin_turn,
-            now_millis(),
-        ),
+         (entry_id, workspace_id, memory_kind, content, origin_turn, status, enabled, created_at, revoked_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, 'active', 1, ?6, NULL)",
+        (&entry_id, workspace_id, kind, content, origin, now_millis()),
     )
     .map_err(|e| IpcError::new("AST_DB_ERROR", &format!("记忆落库失败: {e}"), true, false))?;
-    Ok(entry_id)
+    Ok(crate::ast::MemoryWriteOutcome {
+        entry_id,
+        deduped: false,
+    })
+}
+
+/// 兼容旧调用：返回 entry_id（忽略 deduped 标记）。
+pub fn capture_memory(
+    conn: &Connection,
+    workspace_id: &str,
+    memory_kind: &str,
+    content: &str,
+    origin_turn: &str,
+) -> Result<String, IpcError> {
+    Ok(capture_memory_detailed(conn, workspace_id, memory_kind, content, origin_turn)?.entry_id)
+}
+
+fn find_active_duplicate(
+    conn: &Connection,
+    workspace_id: &str,
+    memory_kind: &str,
+    content: &str,
+) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT entry_id FROM memory_entries \
+         WHERE workspace_id=?1 AND memory_kind=?2 AND content=?3 AND status='active' LIMIT 1",
+        (workspace_id, memory_kind, content),
+        |r| r.get(0),
+    )
+    .optional()
 }
 
 /**
  * @GOV
- * codes:    BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-002
+ * codes:    BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-911, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-911
+ * type:     EFFECT
+ * chain:    AST-MEMORY
+ * rules:    BR-AST-STATE-001, BR-AST-DATA-004
+ * boundary: in=workspaceIdEntryIdContent | out=updatedActiveEntry(rejectsDuplicateOrRevoked)
+ */
+/// 编辑（BR-AST-STATE-001/004）：仅当前 workspace 的 active 条目可改；内容 1..=400；不得改成另一条
+/// active 条目的重复内容；不做历史版本（编辑覆盖）。
+pub fn update_memory(
+    conn: &Connection,
+    workspace_id: &str,
+    entry_id: &str,
+    content: &str,
+) -> Result<(), IpcError> {
+    let content = content.trim();
+    if content.is_empty() || content.chars().count() > MAX_MEMORY_CONTENT_CHARS {
+        return Err(IpcError::new(
+            "AST_INVALID_CONTENT",
+            "记忆内容必须为 1..=400 字符的非空字符串",
+            false,
+            false,
+        ));
+    }
+    let status: Option<String> = conn
+        .query_row(
+            "SELECT status FROM memory_entries WHERE entry_id=?1 AND workspace_id=?2",
+            (entry_id, workspace_id),
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| IpcError::new("AST_DB_ERROR", &format!("记忆查询失败: {e}"), true, false))?;
+    match status.as_deref() {
+        Some("active") => {}
+        Some(_) => {
+            return Err(IpcError::new(
+                "AST_MEMORY_IMMUTABLE",
+                "已撤销的记忆不可编辑或恢复",
+                false,
+                false,
+            ))
+        }
+        None => {
+            return Err(IpcError::new(
+                "AST_MEMORY_NOT_FOUND",
+                "当前工作区未找到该记忆条目",
+                false,
+                false,
+            ))
+        }
+    }
+    let dup: Option<String> = conn
+        .query_row(
+            "SELECT entry_id FROM memory_entries \
+             WHERE workspace_id=?1 AND memory_kind=(SELECT memory_kind FROM memory_entries WHERE entry_id=?2) \
+               AND content=?3 AND status='active' AND entry_id<>?2 LIMIT 1",
+            (workspace_id, entry_id, content),
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| IpcError::new("AST_DB_ERROR", &format!("记忆去重查询失败: {e}"), true, false))?;
+    if dup.is_some() {
+        return Err(IpcError::new(
+            "AST_MEMORY_DUPLICATE",
+            "已存在相同类型与内容的记忆条目，请直接编辑原条目",
+            false,
+            false,
+        ));
+    }
+    conn.execute(
+        "UPDATE memory_entries SET content=?1 \
+         WHERE entry_id=?2 AND workspace_id=?3 AND status='active'",
+        (content, entry_id, workspace_id),
+    )
+    .map_err(|e| IpcError::new("AST_DB_ERROR", &format!("记忆更新失败: {e}"), true, false))?;
+    Ok(())
+}
+
+/**
+ * @GOV
+ * codes:    BR-AST-DATA-002-EFFECT-AST-AST-MEMORY-912, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-912
+ * type:     EFFECT
+ * chain:    AST-MEMORY
+ * rules:    BR-AST-DATA-002, BR-AST-DATA-004
+ * boundary: in=workspaceIdEntryIdEnabled | out=activeEntrySupplyToggled(rejectsRevoked)
+ */
+/// 启停（BR-AST-DATA-002/004）：仅当前 workspace 的 active 条目可切换 enabled；`enabled=0` 只影响
+/// 自动注入供给，不改变 active/revoked 生命周期；已撤销条目拒绝切换。
+pub fn set_memory_enabled(
+    conn: &Connection,
+    workspace_id: &str,
+    entry_id: &str,
+    enabled: bool,
+) -> Result<(), IpcError> {
+    let n = conn
+        .execute(
+            "UPDATE memory_entries SET enabled=?1 \
+             WHERE entry_id=?2 AND workspace_id=?3 AND status='active'",
+            (if enabled { 1 } else { 0 }, entry_id, workspace_id),
+        )
+        .map_err(|e| IpcError::new("AST_DB_ERROR", &format!("记忆启停失败: {e}"), true, false))?;
+    if n == 0 {
+        return Err(IpcError::new(
+            "AST_MEMORY_IMMUTABLE",
+            "条目不存在、已撤销或不属于当前工作区，无法启停",
+            false,
+            false,
+        ));
+    }
+    Ok(())
+}
+
+/**
+ * @GOV
+ * codes:    BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-913
+ * type:     EFFECT
+ * chain:    AST-MEMORY
+ * rules:    BR-AST-STATE-001
+ * boundary: in=workspaceIdEntryId | out=revokedEntry(supplyStopsIrreversible,scoped)
+ */
+/// 带 workspace 作用域的撤销（BR-AST-STATE-001）：只命中当前 workspace 的 active 条目，避免仅凭
+/// entryId 跨工作区撤销；已撤销/不存在返回 false，幂等不报错。
+pub fn revoke_memory_scoped(
+    conn: &Connection,
+    workspace_id: &str,
+    entry_id: &str,
+) -> rusqlite::Result<bool> {
+    let n = conn.execute(
+        "UPDATE memory_entries SET status='revoked', revoked_at=?3 \
+         WHERE entry_id=?1 AND workspace_id=?2 AND status='active'",
+        (entry_id, workspace_id, now_millis()),
+    )?;
+    Ok(n == 1)
+}
+
+/**
+ * @GOV
+ * codes:    BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-914
  * type:     EFFECT
  * chain:    AST-MEMORY
  * rules:    BR-AST-STATE-001
@@ -241,7 +448,7 @@ mod tests {
             capture_memory(&conn, "ws1", "  ", "x", "turn_8")
                 .unwrap_err()
                 .code,
-            "AST_CAPTURE_REJECTED"
+            "AST_INVALID_KIND"
         );
         assert_eq!(
             capture_memory(&conn, "ws1", "fact", "x", "")
@@ -253,6 +460,60 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM memory_entries", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 1, "拒绝项不得残留");
+    }
+
+    // covers: BR-AST-DATA-004
+    // 去重：同 workspace+kind+content 的 active 条目返回原 ID；项目级 active 上限 200。
+    #[test]
+    fn capture_dedupes_and_enforces_workspace_limit() {
+        let conn = fresh();
+        let first = capture_memory_detailed(&conn, "ws1", "style", "禁用感叹号", "t1").unwrap();
+        let again = capture_memory_detailed(&conn, "ws1", "style", "禁用感叹号", "t2").unwrap();
+        assert!(again.deduped);
+        assert_eq!(again.entry_id, first.entry_id);
+        assert_eq!(
+            capture_memory_detailed(&conn, "ws1", "session_context", "x", "t3")
+                .unwrap_err()
+                .code,
+            "AST_INVALID_KIND"
+        );
+
+        for i in 0..(MAX_WORKSPACE_ACTIVE_MEMORIES - 1) {
+            capture_memory(&conn, "ws1", "fact", &format!("事实{i}"), "t").unwrap();
+        }
+        assert_eq!(
+            capture_memory_detailed(&conn, "ws1", "fact", "超限", "t")
+                .unwrap_err()
+                .code,
+            "AST_MEMORY_LIMIT"
+        );
+    }
+
+    // covers: BR-AST-STATE-001, BR-AST-DATA-002, BR-AST-DATA-004
+    // 编辑/启停/带作用域撤销：revoked 不可编辑或复活；跨 workspace 撤销不命中。
+    #[test]
+    fn update_toggle_and_scoped_revoke() {
+        let conn = fresh();
+        let id = capture_memory(&conn, "ws1", "fact", "旧内容", "t1").unwrap();
+        update_memory(&conn, "ws1", &id, "新内容").unwrap();
+        assert_eq!(crate::ast::store::list_active(&conn, "ws1").unwrap()[0].content, "新内容");
+
+        set_memory_enabled(&conn, "ws1", &id, false).unwrap();
+        assert!(crate::ast::store::list_active(&conn, "ws1").unwrap().is_empty());
+        set_memory_enabled(&conn, "ws1", &id, true).unwrap();
+        assert_eq!(crate::ast::store::list_active(&conn, "ws1").unwrap().len(), 1);
+
+        assert!(!revoke_memory_scoped(&conn, "ws2", &id).unwrap());
+        assert!(revoke_memory_scoped(&conn, "ws1", &id).unwrap());
+        assert!(!revoke_memory_scoped(&conn, "ws1", &id).unwrap());
+        assert_eq!(
+            update_memory(&conn, "ws1", &id, "复活").unwrap_err().code,
+            "AST_MEMORY_IMMUTABLE"
+        );
+        assert_eq!(
+            set_memory_enabled(&conn, "ws1", &id, true).unwrap_err().code,
+            "AST_MEMORY_IMMUTABLE"
+        );
     }
 
     // covers: BR-AST-STATE-001

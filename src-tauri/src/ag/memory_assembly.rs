@@ -18,6 +18,10 @@ use std::path::Path;
 
 pub const MAX_RULES_FILE_TOKENS: usize = 400;
 pub const MAX_AST_MEMORY_TOKENS: usize = 250;
+/// 用户级写作偏好（本机全局，仅 preference/style）预算上限。
+pub const MAX_USER_MEMORY_TOKENS: usize = 100;
+/// 项目级记忆预算上限（用户级未用完的预算不自动挪给项目级，保持两段清晰）。
+pub const MAX_PROJECT_MEMORY_TOKENS: usize = 150;
 pub const MAX_DIFF_FEEDBACK_TOKENS: usize = 150;
 pub const MAX_TOTAL_MEMORY_TOKENS: usize = 800;
 pub const MAX_DIFF_FEEDBACK_ITEMS: usize = 3;
@@ -86,8 +90,8 @@ fn load_ast_memory_section(
     trace_id: Option<&str>,
     session_id: Option<&str>,
 ) -> Option<(String, usize)> {
-    let cap = MAX_AST_MEMORY_TOKENS.min(remaining_budget);
-    if cap == 0 {
+    let total_cap = MAX_AST_MEMORY_TOKENS.min(remaining_budget);
+    if total_cap == 0 {
         return None;
     }
     let entries =
@@ -95,33 +99,61 @@ fn load_ast_memory_section(
     if entries.is_empty() {
         return None;
     }
+    let user_cap = MAX_USER_MEMORY_TOKENS.min(total_cap);
+    let mut user_used = 0usize;
+    let mut project_used = 0usize;
     let mut lines = Vec::new();
-    let mut used_tokens = 0usize;
     for entry in entries {
         let content = entry.content.trim();
         if content.is_empty() {
             continue;
         }
-        let line = format!("- [{}] {}", entry.memory_kind, content);
+        let is_user = entry.scope == "user";
+        let project_cap =
+            MAX_PROJECT_MEMORY_TOKENS.min(total_cap.saturating_sub(user_used));
+        let (used_before, cap) = if is_user {
+            (user_used, user_cap)
+        } else {
+            (project_used, project_cap)
+        };
+        if used_before >= cap {
+            continue;
+        }
+        let label = if is_user { "用户" } else { "项目" };
+        let line = format!("- [{} / {}] {}", label, entry.memory_kind, content);
         let line_tok = estimate_cjk_tokens(&line);
-        if !lines.is_empty() && used_tokens.saturating_add(line_tok) > cap {
-            break;
+        let remain = cap.saturating_sub(used_before);
+        let total_used = user_used.saturating_add(project_used);
+        if line_tok > remain || total_used.saturating_add(line_tok) > total_cap {
+            // 该作用域首条就超限时，按剩余预算裁剪；否则跳过该条，继续尝试更短条目。
+            if used_before == 0 && remain >= 16 {
+                let clip_cap = remain.min(total_cap.saturating_sub(total_used));
+                if clip_cap >= 16 {
+                    let clipped = truncate_to_token_budget(&line, clip_cap, "…");
+                    let clipped_tok = estimate_cjk_tokens(&clipped);
+                    if is_user {
+                        user_used = user_used.saturating_add(clipped_tok);
+                    } else {
+                        project_used = project_used.saturating_add(clipped_tok);
+                    }
+                    lines.push(clipped);
+                }
+            }
+            continue;
         }
-        if lines.is_empty() && line_tok > cap {
-            let clipped = truncate_to_token_budget(&line, cap, "…");
-            used_tokens = estimate_cjk_tokens(&clipped);
-            lines.push(clipped);
-            break;
+        if is_user {
+            user_used = user_used.saturating_add(line_tok);
+        } else {
+            project_used = project_used.saturating_add(line_tok);
         }
-        used_tokens = used_tokens.saturating_add(line_tok);
         lines.push(line);
     }
     if lines.is_empty() {
         return None;
     }
     Some((
-        format!("### 2. 已登记工作区写作偏好与设定记忆\n{}", lines.join("\n")),
-        used_tokens,
+        format!("### 2. 用户级写作偏好与本项目记忆\n{}", lines.join("\n")),
+        user_used.saturating_add(project_used),
     ))
 }
 
@@ -191,14 +223,15 @@ fn format_diff_feedback_section(
 
 /**
  * @GOV
- * codes:    BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-002-DATA-AG-AG-TURN-130
+ * codes:    BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130
  * type:     DATA
  * chain:    AG-TURN, AST-MEMORY
- * rules:    BR-AG-DATA-001, BR-AG-DATA-005, BR-AST-DATA-002
- * term_ref: TERM-AG-001
+ * rules:    BR-AG-DATA-001, BR-AG-DATA-005, BR-AST-DATA-002, BR-AST-DATA-003
+ * term_ref: TERM-AG-001, TERM-AST-003
  * boundary: in=WorkspaceRootDbConnWorkspaceIdAndAgentContextFacts | out=BudgetCappedDataOnlyThreeSourceMemoryMessageOrNone | effect=fs,db | does_not=mutateMemoryAutoCaptureGrantToolsOrBreakL0L1Cache | consumer=BR-AG-DATA-001,BR-AG-DATA-005
  */
 /// 装配三源透明可控记忆消息（总预算硬封顶 ≤ 800 tokens，`DATA-ONLY` 围栏；三源皆空返回 `None`）。
+/// 第二源内再拆用户级 ≤100 tok + 项目级 ≤150 tok（总 ≤250 tok）。
 pub fn assemble_workspace_memory_message(
     ws_root: &Path,
     conn: Option<&Connection>,
@@ -472,6 +505,45 @@ mod tests {
             })
             .expect("memory.workspace_bundle_assembled must fall back to facts.turn_id");
         assert_eq!(fallback_hit.session_id.as_deref(), Some(fallback_sid.as_str()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AST-DATA-002, BR-AST-DATA-003
+    // 用户级 ≤100 tok + 项目级 ≤150 tok，总 ≤250；两段都出现，空集不注入。
+    #[test]
+    fn splits_user_and_project_memory_budgets_within_250_tokens() {
+        let dir =
+            std::env::temp_dir().join(format!("binder_mem_split_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate(&mut conn).unwrap();
+        let long = "这是一条足够长的记忆内容用于触发预算截断。".repeat(4);
+        for i in 0..12 {
+            crate::ast::user::create_memory_detailed(
+                &conn,
+                "preference",
+                &format!("用户偏好{i}：{long}"),
+                "t0",
+            )
+            .unwrap();
+            crate::ast::capture::capture_memory(
+                &conn,
+                "ws1",
+                "fact",
+                &format!("项目事实{i}：{long}"),
+                "t0",
+            )
+            .unwrap();
+        }
+        let facts = sample_facts_v2("ws1", vec![]);
+        let bundle =
+            assemble_workspace_memory_message(&dir, Some(&conn), "ws1", &facts, None, None)
+                .expect("should assemble user+project memory");
+        assert!(bundle.ast_tokens <= MAX_AST_MEMORY_TOKENS);
+        assert!(bundle.ast_tokens > 0);
+        let content = bundle.message["content"].as_str().unwrap();
+        assert!(content.contains("[用户 / preference]"));
+        assert!(content.contains("[项目 / fact]"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

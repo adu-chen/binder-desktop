@@ -18,6 +18,7 @@ export interface BinderEventMap {
   "binder:doc-restored": { path: string };
   "binder:diff-settled": { diffId?: string };
   "binder:timeline-changed": { path?: string };
+  "binder:memory-changed": undefined;
   "binder:open-settings": { tab: "account" | "billing" | "models" };
   "binder:select-all": undefined;
   "binder:xlsx-proposals-changed": { path: string };

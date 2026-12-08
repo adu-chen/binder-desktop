@@ -13,5 +13,15 @@ pub mod capture;
 /// PI-AST-03 · 记忆注入供给（BR-AST-DATA-002）。
 pub mod supply;
 
+/// AST-MEM-USER-01 · 本机全局用户级写作偏好（BR-AST-DATA-003）。
+pub mod user;
+
 /// Tauri command 适配层。
 pub mod routes;
+
+/// 写入结果（AST-MEM-UI-01）：`deduped=true` 表示命中已有 active 条目，未新增行。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryWriteOutcome {
+    pub entry_id: String,
+    pub deduped: bool,
+}

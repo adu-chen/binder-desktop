@@ -62,6 +62,11 @@ terminal_states: Written, Revoked, Discarded
   立即不再供给；无类型/无来源条目不可达 Writing；不存在用户不可见的 Written 条目
 - **test_matrix**：见 §3
 
+> **2026-12-08 补充（AST-MEM-UI-01 / AST-MEM-USER-01）**：`enabled` 是**供给过滤**，不是 SM-AST-01
+> 生命周期状态；编辑内容、启用/停用是管理操作，不新增状态、不改变 `active/revoked`。`revoke` 仍为
+> 终态不可复活；用户级 `UserMemoryEntry` 复用同一生命周期语义（Capturing→Writing→Written→Revoked），
+> 但写入路径为 `ast/user.rs`，且 kind 仅 preference/style。
+
 ## §3 测试与验收（强制转移测试矩阵，APC §6/§10）
 
 - **正路**：captureHit→Writing→writeOk→Written（断言可见+origin_turn 可溯+按类型分级属性正确）。
@@ -98,3 +103,4 @@ session_context 自动失效触发延实现期；批量撤销/清空的管理操
 |------|------|---------|
 | 2026-06-11 | v1.0 | 初版（AST G2 状态机件）：定义 SM-AST-01 记忆写入机（Capturing/Writing/Written/Revoked/Discarded/WriteError，自动写入无确认态——可控性由可见/可溯源/可撤销承载；无类型无来源 guard 拒绝；撤销不可复活），含 APC §6 全部必备字段；注入供给豁免说明；满足 X-SEQ-003 |
 | 2026-07-04 | v1.1 | 上游约束文件名指针更新（A-AG-*/A-DE-* 文件更名为 代理*/DiffEdit*，2026-07-04 人类确认；文档编号不变，无语义变更） |
+| 2026-12-08 | v1.2 | AST-MEM-UI-01 / AST-MEM-USER-01：补充 `enabled` 为供给过滤、编辑/启停不新增状态；用户级 UserMemoryEntry 复用同一生命周期语义（仅 preference/style）。转移表不变。 |

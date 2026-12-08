@@ -282,6 +282,12 @@
         "src/services/workspaceRuntime.test.ts",
         "src-tauri/tests/core_chain.rs"
       ],
+      "source_exclude_globs": [
+        "src/components/ws/MemoryPanel.tsx"
+      ],
+      "test_exclude_globs": [
+        "src/components/ws/MemoryPanel.test.tsx"
+      ],
       "downstream": [
         "ED",
         "DE",
@@ -484,14 +490,17 @@
       "source_globs": [
         "src/services/astService*",
         "src-tauri/src/ast/**",
+        "src/components/ws/MemoryPanel.tsx",
         "docs/01_modules/AST/**"
       ],
-      "test_globs": [],
+      "test_globs": [
+        "src/components/ws/MemoryPanel.test.tsx"
+      ],
       "downstream": [
         "AG"
       ],
-      "baseline_frontend_test_files": 0,
-      "target_frontend_test_files": 0,
+      "baseline_frontend_test_files": 1,
+      "target_frontend_test_files": 1,
       "requires_rust_on_related": true
     },
     {

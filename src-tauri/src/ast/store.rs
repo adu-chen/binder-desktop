@@ -15,32 +15,39 @@ pub struct MemoryManageEntry {
     pub memory_kind: String,
     pub content: String,
     pub status: String,
+    pub enabled: bool,
     pub origin_turn: String,
+    pub created_at: i64,
+    pub scope: String,
 }
 
 /**
  * @GOV
- * codes:    BR-AST-DATA-001-QUERY-AST-AST-MEMORY-004
+ * codes:    BR-AST-DATA-001-QUERY-AST-AST-MEMORY-901, BR-AST-DATA-002-QUERY-AST-AST-MEMORY-901
  * type:     QUERY
  * chain:    AST-MEMORY
- * rules:    BR-AST-DATA-001
- * boundary: in=workspaceId | out=activeMemoryEntries(scopedNeverCrossWorkspaceNeverCloud)
+ * rules:    BR-AST-DATA-001, BR-AST-DATA-002
+ * boundary: in=workspaceId | out=activeEnabledMemoryEntries(scopedNeverCrossWorkspaceNeverCloud)
  */
-/// 列举当前 workspace 的 active 记忆条目（BR-AST-DATA-001）：查询**恒以 workspace_id 作用域**，
-/// 跨 workspace 条目不可见（隔离）；仅取 active（revoked 不供给）；纯本地读取无网络出口（不上云）。
+/// 列举当前 workspace 的 active 且 enabled 的记忆条目（BR-AST-DATA-001/002）：查询**恒以
+/// workspace_id 作用域**，跨 workspace 条目不可见（隔离）；仅取 active+enabled（revoked/停用不供给）；
+/// 纯本地读取无网络出口（不上云）。
 pub fn list_active(
     conn: &Connection,
     workspace_id: &str,
 ) -> rusqlite::Result<Vec<MemoryInjection>> {
     let mut stmt = conn.prepare(
         "SELECT entry_id, memory_kind, content, origin_turn FROM memory_entries \
-         WHERE workspace_id=?1 AND status='active' ORDER BY created_at ASC",
+         WHERE workspace_id=?1 AND status='active' AND enabled=1 ORDER BY created_at ASC",
     )?;
     let rows = stmt.query_map([workspace_id], |r| {
         Ok(MemoryInjection {
+            entry_id: r.get(0)?,
             memory_kind: r.get(1)?,
             content: r.get(2)?,
             origin_turn: r.get(3)?,
+            scope: "workspace".to_string(),
+            enabled: true,
         })
     })?;
     rows.collect()
@@ -48,7 +55,7 @@ pub fn list_active(
 
 /**
  * @GOV
- * codes:    BR-AST-DATA-001-QUERY-AST-AST-MEMORY-002
+ * codes:    BR-AST-DATA-001-QUERY-AST-AST-MEMORY-902
  * type:     QUERY
  * chain:    AST-MEMORY
  * rules:    BR-AST-DATA-001
@@ -70,31 +77,56 @@ pub fn list_for_management(
 
 /**
  * @GOV
- * codes:    BR-SYS-DATA-007-QUERY-AST-AST-MEMORY-003, BR-AST-DATA-001-QUERY-AST-AST-MEMORY-003
+ * codes:    BR-SYS-DATA-007-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-001-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-903
  * type:     QUERY
  * chain:    AST-MEMORY, REF-INJECT
- * rules:    BR-SYS-DATA-007, BR-AST-DATA-001
+ * rules:    BR-SYS-DATA-007, BR-AST-DATA-001, BR-AST-DATA-004
  * term_ref: TERM-AST-002
  * boundary: in=workspaceId | out=activeManageableMemoryEntriesWithContent(scopedExplicitSelectionDataOnlyNeverAutoInject)
  */
 /// 显式记忆选择供给（BR-SYS-DATA-007 / TERM-AST-002）：当前 workspace 的 **active** 记忆条目含 content
 /// 供浏览/选择（构造 MemorySelectionRef 快照进当前回合）。workspace 作用域隔离、纯本地不上云
-/// （BR-AST-DATA-001）。仅显式选择进入回合，本查询不自动供给、不自动注入（1.0 关闭自动链路）。
+/// （BR-AST-DATA-001）。仅显式选择进入回合，本查询不自动供给、不自动注入（自动注入走 supply）。
 pub fn list_manageable(
     conn: &Connection,
     workspace_id: &str,
 ) -> rusqlite::Result<Vec<MemoryManageEntry>> {
-    let mut stmt = conn.prepare(
-        "SELECT entry_id, memory_kind, content, status, origin_turn FROM memory_entries \
-         WHERE workspace_id=?1 AND status='active' ORDER BY created_at ASC",
-    )?;
+    list_manageable_with(conn, workspace_id, false)
+}
+
+/**
+ * @GOV
+ * codes:    BR-AST-DATA-001-QUERY-AST-AST-MEMORY-904, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-904
+ * type:     QUERY
+ * chain:    AST-MEMORY
+ * rules:    BR-AST-DATA-001, BR-AST-DATA-004
+ * boundary: in=workspaceIdAndIncludeRevoked | out=manageableMemoryEntriesWithEnabledAndCreatedAt(scoped)
+ */
+/// 管理面列举（BR-AST-DATA-001/004）：当前 workspace 条目含 status/enabled/created_at；`include_revoked`
+/// 为 true 时含已撤销条目（仅供查看，不可恢复），否则只返回 active。恒以 workspace_id 作用域隔离。
+pub fn list_manageable_with(
+    conn: &Connection,
+    workspace_id: &str,
+    include_revoked: bool,
+) -> rusqlite::Result<Vec<MemoryManageEntry>> {
+    let sql = if include_revoked {
+        "SELECT entry_id, memory_kind, content, status, enabled, origin_turn, created_at \
+         FROM memory_entries WHERE workspace_id=?1 ORDER BY created_at ASC"
+    } else {
+        "SELECT entry_id, memory_kind, content, status, enabled, origin_turn, created_at \
+         FROM memory_entries WHERE workspace_id=?1 AND status='active' ORDER BY created_at ASC"
+    };
+    let mut stmt = conn.prepare(sql)?;
     let rows = stmt.query_map([workspace_id], |r| {
         Ok(MemoryManageEntry {
             entry_id: r.get(0)?,
             memory_kind: r.get(1)?,
             content: r.get(2)?,
             status: r.get(3)?,
-            origin_turn: r.get(4)?,
+            enabled: r.get::<_, i64>(4)? != 0,
+            origin_turn: r.get(5)?,
+            created_at: r.get(6)?,
+            scope: "workspace".to_string(),
         })
     })?;
     rows.collect()

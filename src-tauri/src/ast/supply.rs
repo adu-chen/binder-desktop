@@ -6,7 +6,7 @@
 //! （不复用 RefInjection——其 target 语义不符）。相关性筛选机制延实现期（AST-04，A 类）；预算与裁剪归 AG
 //! （BR-AG-DATA-001，AST 不裁剪）。
 
-use crate::ast::store;
+use crate::ast::{store, user};
 use crate::types::MemoryInjection;
 use rusqlite::Connection;
 
@@ -30,29 +30,34 @@ pub fn supply(conn: &Connection, workspace_id: &str) -> rusqlite::Result<Vec<Mem
 
 /**
  * @GOV
- * codes:    BR-AST-DATA-002-QUERY-AST-AST-MEMORY-001
+ * codes:    BR-AST-DATA-002-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-003-QUERY-AST-AST-MEMORY-920
  * type:     QUERY
  * chain:    AST-MEMORY
- * rules:    BR-AST-DATA-002
- * boundary: in=WorkspaceIdAndOptionalTraceContext | out=MemoryInjections(activeScopedTypeRankedTraceableEmptyWhenNone) | delegate=supply
+ * rules:    BR-AST-DATA-002, BR-AST-DATA-003
+ * boundary: in=WorkspaceIdAndOptionalTraceContext | out=MemoryInjections(userFirstThenWorkspaceActiveEnabledScopeTraceableEmptyWhenNone) | delegate=supply
  */
-/// 带显式 Trace 上下文的记忆供给（BR-AST-DATA-002 / C5）：
+/// 带显式 Trace 上下文的记忆供给（BR-AST-DATA-002/003 / C5）：
 /// 调用方（如 `turn_runtime` 装配记忆包阶段）可显式传入当前 `turn_id` / `session_id`，
 /// 消除回合内 `memory.bundle_assembled` 的 `traceId: null`；传入 `None` 时自动回退到活跃 task-local Trace 上下文。
+/// 用户级条目在前（仅 preference/style，本机全局），项目级在后；空集即不注入。
 pub fn supply_with_trace(
     conn: &Connection,
     workspace_id: &str,
     trace_id: Option<&str>,
     session_id: Option<&str>,
 ) -> rusqlite::Result<Vec<MemoryInjection>> {
-    let mut items = store::list_active(conn, workspace_id)?; // active + workspace 隔离
-                                                             // 稳定排序：同优先级保持入库序（确定性）。
+    let mut items = user::list_active(conn)?; // 本机全局，仅 preference/style
     items.sort_by_key(|m| kind_priority(&m.memory_kind));
+    let mut workspace_items = store::list_active(conn, workspace_id)?; // active+enabled + workspace 隔离
+    workspace_items.sort_by_key(|m| kind_priority(&m.memory_kind));
+    items.extend(workspace_items);
     if crate::ag::dev_log::track_a_enabled() {
         let ast_tokens: usize = items
             .iter()
             .map(|m| (m.content.chars().count() + 3) / 4)
             .sum();
+        let user_count = items.iter().filter(|m| m.scope == "user").count();
+        let workspace_count = items.len().saturating_sub(user_count);
         crate::ag::dev_log::emit(
             "AG_KNOWLEDGE",
             "INFO",
@@ -64,6 +69,8 @@ pub fn supply_with_trace(
             None,
             Some(serde_json::json!({
                 "astEntryCount": items.len(),
+                "astUserEntryCount": user_count,
+                "astWorkspaceEntryCount": workspace_count,
                 "astTokens": ast_tokens,
                 "workspaceIsolated": true,
             })),
@@ -84,25 +91,27 @@ mod tests {
         conn
     }
 
-    // covers: BR-AST-DATA-002
-    // 仅 active + workspace 隔离；revoked 不供给；分级优先级（preference 先于 session_context）；可溯源。
+    // covers: BR-AST-DATA-002, BR-AST-DATA-003
+    // 仅 active+enabled + workspace 隔离；revoked 不供给；用户级在前；分级优先级（preference 先于 fact）；可溯源。
     #[test]
     fn supplies_active_scoped_ranked_and_traceable() {
         let conn = fresh();
-        capture::capture_memory(&conn, "ws1", "session_context", "上下文", "t1").unwrap();
+        crate::ast::user::create_memory_detailed(&conn, "style", "用户级风格", "t0").unwrap();
+        capture::capture_memory(&conn, "ws1", "fact", "上下文事实", "t1").unwrap();
         capture::capture_memory(&conn, "ws1", "preference", "偏好简洁", "t2").unwrap();
         let revoke_id = capture::capture_memory(&conn, "ws1", "fact", "将撤销", "t3").unwrap();
         capture::capture_memory(&conn, "ws2", "preference", "他 workspace", "t4").unwrap();
         capture::revoke_memory(&conn, &revoke_id).unwrap();
 
         let out = supply(&conn, "ws1").unwrap();
-        // ws1 active：preference + session_context（revoked 的 fact 不供给；ws2 不含）
-        assert_eq!(out.len(), 2);
-        // 分级优先：preference 在 session_context 之前
-        assert_eq!(out[0].memory_kind, "preference");
-        assert_eq!(out[1].memory_kind, "session_context");
+        // ws1 active：preference + fact（revoked 的 fact 不供给；ws2 不含）；用户级 style 在前
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0].scope, "user");
+        assert_eq!(out[0].content, "用户级风格");
+        assert_eq!(out[1].memory_kind, "preference");
+        assert_eq!(out[2].memory_kind, "fact");
         // 可溯源
-        assert_eq!(out[0].origin_turn, "t2");
+        assert_eq!(out[1].origin_turn, "t2");
     }
 
     // covers: BR-AST-DATA-002

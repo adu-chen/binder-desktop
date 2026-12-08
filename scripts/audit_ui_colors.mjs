@@ -56,6 +56,7 @@ const RUNTIME_VAR_PATTERNS = [
   /^--pptx-/, // 演示动画/过渡时长运行时写入
   /^--binder-canvas-/, // HTML 画布运行时写入
   /^--binder-html-/, // HTML 画布运行时写入
+  /^--swatch$/, // 截屏标注器调色板：ScreenCaptureAnnotatorDialog 以 inline style 写入
 ];
 
 function alphaOf(value) {

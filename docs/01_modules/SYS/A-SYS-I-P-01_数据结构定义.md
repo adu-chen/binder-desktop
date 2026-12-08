@@ -315,9 +315,12 @@ REQ-SYS-002（L1）→ 本文（共享数据结构 SSOT）→ REQ_MAP → RULE/C
 
 | 字段 | 语义 | 备注 |
 |---|---|---|
+| entry_id | 记忆条目标识（`mem_` 项目级 / `umem_` 用户级） | 供 Agent 回指撤销 |
 | memory_kind | 记忆类型（分级依据） | 类型基线归 A-AST-M-T-01 §3 |
 | content | 记忆内容 | — |
 | origin_turn | 来源回合标识 | 消费方可溯源（AgentTurn） |
+| scope | 作用域（workspace/user） | 用户级无 workspace_id，本机全局 |
+| enabled | 是否参与自动注入（1/0） | 供给过滤，非生命周期状态 |
 
 **KnowledgeInjection · 知识召回载荷（基线）**（主责 KB，2026-06-12 随实现前置批量登记）
 
@@ -553,7 +556,8 @@ BR-SYS-PERSIST-001 约束）**
 | workflow_runs | run_id(PK)、workspace_id、workflow_id、current_step、status、created_at、updated_at | 工作流执行控制态（BR-TPL-STATE-001：可恢复无悬挂） | TPL |
 | templates | template_id(PK)、workspace_id、template_kind、body、organization、created_at、updated_at | 模板定义（BR-TPL-DATA-001） | TPL |
 | workflows | workflow_id(PK)、workspace_id、definition_ref（步骤序列载荷）、created_at、updated_at | 工作流定义（BR-TPL-DATA-001） | TPL |
-| memory_entries | entry_id(PK)、workspace_id、memory_kind、content、origin_turn、status(active/revoked)、created_at、revoked_at(可空) | 记忆条目（BR-AST-DATA-001/STATE-001） | AST |
+| memory_entries | entry_id(PK)、workspace_id、memory_kind、content、origin_turn、status(active/revoked)、enabled(1/0，供给过滤)、created_at、revoked_at(可空) | 项目级记忆条目（BR-AST-DATA-001/002/004、STATE-001） | AST |
+| user_memory_entries | entry_id(PK)、memory_kind(preference/style)、content、origin_turn、status(active/revoked)、enabled(1/0)、created_at、revoked_at(可空) | 本机全局用户级写作偏好，无 workspace_id（BR-AST-DATA-003/004） | AST |
 | knowledge_entries | entry_id(PK)、workspace_id、content、organization、source_ref、created_at、updated_at | 知识条目（BR-KB-DATA-001） | KB |
 
 **版本化迁移契约框架**
@@ -893,3 +897,4 @@ status: mapped
 | 2026-08-21 | v1.15 | 工作区资源操作基线重构：共享契约新增 WorkspaceTimelineEntry、WorkspaceOperationPlan、WorkspaceOperationEntry、CreateDocumentBundle；schema 基线新增资源计划/历史/新建绑定表；重启未终态资源操作统一 Interrupted 且不自动执行。 |
 | 2026-08-26 | v1.16 | CHAIN-INTEGRITY-REPAIR-01：补齐 DiffProjection 实际跨模块传输字段，明确设计文档为字段语义源，Rust 共享类型模块为唯一后端定义。 |
 | 2026-11-27 | v1.17 | 文档对齐同步：统一 OpenDocSnapshot（`block_snapshots` 覆盖无头 BDocx）与 DiffProjection 边界段落的 `headless_session` / `base_disk_hash` 口径，消除同文档前后不一致。 |
+| 2026-12-08 | v1.19 | AST-MEM-UI-01 + AST-MEM-USER-01：`memory_entries` 增 `enabled`（供给过滤）；新增 `user_memory_entries`（无 workspace_id、仅 preference/style、enabled、上限 100）；`MemoryInjection` 增 `entry_id`/`scope`/`enabled`；v28/v29 迁移受 BR-SYS-PERSIST-001。 |

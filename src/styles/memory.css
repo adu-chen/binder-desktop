@@ -1,0 +1,170 @@
+/* AST 记忆库面板（AST-MEM-UI-01 / AST-MEM-USER-01）· 只用语义 token，零硬编码色。 */
+
+.memory-hd {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.memory-hd .label {
+  margin-right: auto;
+}
+
+.memory-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--sp-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--forest-bg);
+  color: var(--forest-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.memory-hint {
+  padding: 0 var(--sp-2) var(--sp-2);
+  line-height: 1.5;
+}
+
+.memory-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-2) var(--sp-2);
+  color: var(--ink-4);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.memory-filter input {
+  accent-color: var(--forest);
+}
+
+.memory-section {
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--rule-faint);
+}
+
+.memory-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-2);
+}
+
+.memory-section-title {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.memory-list {
+  padding: 0 var(--sp-1);
+}
+
+.memory-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px var(--sp-2);
+  align-items: start;
+  padding: var(--sp-2);
+}
+
+.memory-kind {
+  grid-row: 1 / span 2;
+  align-self: start;
+  padding: 1px var(--sp-1);
+  border-radius: var(--r-1);
+  background: var(--bg-overlay);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.memory-content {
+  grid-column: 2;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.memory-meta {
+  grid-column: 2;
+  color: var(--ink-4);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.memory-actions {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-top: var(--sp-1);
+}
+
+.memory-revoked {
+  color: var(--ink-4);
+  font-size: 10px;
+}
+
+.memory-item.is-revoked .memory-content {
+  color: var(--ink-4);
+  text-decoration: line-through;
+}
+
+.memory-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 88px;
+  padding: var(--sp-2);
+  resize: vertical;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-1);
+  background: var(--bg-card);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.5;
+}
+
+.memory-textarea:focus-visible {
+  outline: 1px solid var(--forest);
+  outline-offset: 1px;
+}
+
+.memory-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.memory-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+
+.memory-delete-copy {
+  margin: 0;
+  padding: var(--sp-2);
+  border-radius: var(--r-1);
+  background: var(--danger-bg);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

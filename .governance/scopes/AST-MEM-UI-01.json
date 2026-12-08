@@ -1,0 +1,46 @@
+{
+  "id": "AST-MEM-UI-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "IN_PROGRESS",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类下达 AST-MEM-UI-01 + AST-MEM-USER-01 实施指令，明确 M1-M3 三项取舍已拍板，要求先建两张 Issue Trace/Scope 并实施。",
+  "issue_trace": ".governance/issues/AST-MEM-UI-01.md",
+  "scope_reason": "项目记忆管理闭环：v28 迁移、ast CRUD/启停/去重/上限、MemoryInjection 增加 entryId/scope/enabled、ast.* 路由、Agent 工具闭环、MemoryPanel 管理面、前端测试与 test-governance 归属对齐；lib.rs 因 EMB 脏态暂不纳入。",
+  "allowed_files": [
+    ".governance/issues/AST-MEM-UI-01.md",
+    ".governance/scopes/AST-MEM-UI-01.json",
+    "docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md",
+    "docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md",
+    "docs/01_modules/AST/A-AST-M-S-01_记忆协同状态机设计.md",
+    "docs/01_modules/AST/A-AST-I-P-01_记忆协同接口协议.md",
+    "docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md",
+    "src-tauri/src/db/mod.rs",
+    "src-tauri/src/types/mod.rs",
+    "src-tauri/src/ast/mod.rs",
+    "src-tauri/src/ast/store.rs",
+    "src-tauri/src/ast/capture.rs",
+    "src-tauri/src/ast/supply.rs",
+    "src-tauri/src/ast/routes.rs",
+    "src-tauri/src/ag/action_providers/mod.rs",
+    "src/services/astService.ts",
+    "src/services/binderEvents.ts",
+    "src/services/agService.ts",
+    "src/components/ws/MemoryPanel.tsx",
+    "src/components/ws/MemoryPanel.test.tsx",
+    "src/styles/memory.css",
+    "src/styles.css",
+    ".governance/test-governance.json",
+    "scripts/test_governance.test.mjs",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "scripts/audit_ui_colors.mjs"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [
+    "lib.rs 仍为 EMB 未提交脏态时，不得编辑 lib.rs；完成其他文件后暂停并汇报。"
+  ],
+  "unresolved_items": [
+    "lib.rs 的 5 条 ast.* 路由注册待 EMB-SCREEN-CAPTURE-01 提交后补。",
+    "ADUS 已由 npm run governance:generate 刷新（生成物，非手工编辑）。"
+  ]
+}

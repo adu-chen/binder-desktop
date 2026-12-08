@@ -570,6 +570,31 @@ const MIGRATIONS: &[Migration] = &[
               CREATE INDEX IF NOT EXISTS idx_pending_diffs_task_run
                   ON pending_diffs(workspace_id, task_run_id);",
     },
+    Migration {
+        version: 28,
+        // AST-MEM-UI-01（BR-AST-DATA-002/004）：项目级记忆增加供给过滤位 enabled；
+        // 旧数据默认 1（参与自动注入），不改变 active/revoked 生命周期。
+        sql: "ALTER TABLE memory_entries ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;
+              CREATE INDEX IF NOT EXISTS idx_memory_entries_ws_status_enabled
+                  ON memory_entries(workspace_id, status, enabled);",
+    },
+    Migration {
+        version: 29,
+        // AST-MEM-USER-01（BR-AST-DATA-003）：本机全局用户级写作偏好，无 workspace_id；
+        // 结构 + SQL CHECK 双重限制仅 preference/style，避免项目事实跨工作区泄漏。
+        sql: "CREATE TABLE IF NOT EXISTS user_memory_entries (
+                  entry_id TEXT PRIMARY KEY,
+                  memory_kind TEXT NOT NULL CHECK (memory_kind IN ('preference','style')),
+                  content TEXT NOT NULL,
+                  origin_turn TEXT NOT NULL,
+                  status TEXT NOT NULL,
+                  enabled INTEGER NOT NULL DEFAULT 1,
+                  created_at INTEGER NOT NULL,
+                  revoked_at INTEGER
+              );
+              CREATE INDEX IF NOT EXISTS idx_user_memory_entries_status_enabled
+                  ON user_memory_entries(status, enabled);",
+    },
 ];
 
 fn now_millis() -> i64 {

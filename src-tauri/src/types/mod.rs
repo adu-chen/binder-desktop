@@ -909,11 +909,17 @@ pub struct ReferenceSessionMessage {
 /// 记忆注入载荷基线（主责 AST；AST→AG 传递）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryInjection {
+    /// 记忆条目标识（项目级 `mem_` / 用户级 `umem_`），供消费方回指撤销。
+    pub entry_id: String,
     /// 记忆类型（分级依据，归 A-AST-M-T-01 §3）。
     pub memory_kind: String,
     pub content: String,
     /// 来源回合标识，消费方可溯源（AgentTurn）。
     pub origin_turn: String,
+    /// 作用域：workspace / user（用户级本机全局，无 workspace_id）。
+    pub scope: String,
+    /// 是否参与自动注入（供给过滤，非生命周期状态）。
+    pub enabled: bool,
 }
 
 /// TaskRun 事件投影状态（TERM-AG-015 · SM-AG-04，BR-SYS-STATE-008）。

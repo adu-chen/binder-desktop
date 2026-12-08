@@ -17,6 +17,7 @@
 @import "./styles/dialogs.css";
 @import "./styles/agent-diff.css";
 @import "./styles/filetree.css";
+@import "./styles/memory.css";
 @import "./styles/timeline.css";
 @import "./styles/agent-mentions.css";
 @import "./styles/print.css";

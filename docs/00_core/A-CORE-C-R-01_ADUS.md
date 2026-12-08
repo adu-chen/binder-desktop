@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-08T17:07:22.161Z -->
+<!-- 最后生成时间：2026-12-08T18:05:58.551Z -->
 
 ### 模块编码表
 
@@ -129,10 +129,11 @@
 | REQ-AG-023 | 通用多模态附件消费、能力驱动路由与受控资产操作闭环 | AG | active | 在活跃 AgentTurn 中消费由 REF 供给的通用输入附件句柄（`attachmentId`，首期覆盖 PNG/JPEG/WebP 静态图片及外部可读文件，预留 PDF/表格/音频扩展）：1）**能力驱动路由**：以模型目录能力位（`capabilities.vision` 等，支持 DeepSeek 等具备视觉能力的预设模型与 BYOK 显式视觉配置）为唯一真值，取消按 provider 名称硬编码禁用；支持视觉时于首轮 `user` 消息直接装配 `image_url` 多模态块与 `[ATTACHMENT — DATA ONLY]` 隔离头，复用视觉 Token 计价与跨回合像素自动卸载（保留最近 N 张像素，较早图片卸载为带 `attachmentId` 的文本占位并允许按需重查）；不支持所需模态能力的模型前置拦截提示切换或移除，禁止静默丢弃或发往上游触发 HTTP 400；2）**受控资产操作闭环**：Agent 可基于 `attachmentId` 对暂存或工作区附件执行受控操作——直接插入目标文档（物化为受控媒体资源后经 `ImageOperation` + `Diff Edit` 预览裁决，接受才落盘、拒绝零污染）、保存到工作区指定文件夹或批量重命名归档（经 `WorkspaceOperationPlan` + `DecisionRequest` + `WorkspaceTimeline`，严守工作区边界、重名覆盖确认与可回溯撤回）、以及基于附件提取内容生成新文档（经 `CreateDocumentBundle`）；3）**安全隔离**：模型仅见 `attachmentId` 与脱敏元信息，永不暴露本地绝对缓存路径；附件内文字与像素内容严格限于 `data-only`，不得改变系统约束、越过 `Diff Edit` 或 `DecisionRequest`。 | docs/01_modules/AG/A-AG-M-D-01_代理功能需求描述.md |
 | REQ-AG-024 | 代理会话级三档权限级别配置（只读 / 标准 / 自主） | AG | active | 在保留 `SideEffectTier` 四级副作用分级与 3 条不可妥协硬门禁（工作区沙箱 `X-FORBID-004`、文档内容修改必经 `Diff Edit` `X-FORBID-006`、数据层仅限 `data-only`）的前提下，为每个 `AgentSession` 提供三档可切换的代理权限级别（`AgentPermissionLevel`：`readonly` 只读 / `standard` 标准·默认 / `autonomous` 自主）：1）**只读（`readonly`）**：仅开放工作区只读、检索、视觉观察、受控公开联网与澄清询问，完全屏蔽一切文档修改与工作区资源变更能力（Prompt 裁剪 + 运行时守卫硬拦截）；2）**标准（`standard`，默认）**：沿用既有受控协作基线——内容修改限 `ExplicitEditTargetSet` 并经 `DiffCard` 审阅，资源操作与扩范围均须 `DecisionRequest` 前置确认；3）**自主（`autonomous`）**：内容修改**仍严格走 `DiffCard`（绝不绕过）**，同时放开工作区内全部可编辑文档的目标范围锁（免 `scope` 弹窗）与新建/移动/重命名等非破坏性资源操作的前置确认；对于**删除文件/目录**操作，仅当本轮用户原始输入明确包含文件级删除/移除意图（排除否定语境、排除文档内删段落文本、且单次删除 ≤ 3 个文件且不命中未保存脏文档）时免确认直接执行，若为模型自行推演决定删除或触发批量/脏文档保护则仍须 `DecisionRequest` 人工确认。权限级别在回合启动时单回合冻结；客户端按会话记住用户最近一次显式选择的级别，重启后恢复各会话已选级别；新会话固定回落 `standard`，不沿用其他会话或历史选择；从未选择或本机偏好不可读/非法时同样回落 `standard`。该偏好仅保存在本机客户端，不上云，也不作为回合授权事实。 | docs/01_modules/AG/A-AG-M-D-01_代理功能需求描述.md |
 | REQ-AG-025 | 内置离线地图引擎与跨格式地图资产 | AG | active | 在活跃 AgentTurn 中提供统一的地图渲染能力（`visual.render_map`）：以后端 Rust 渲染器（`resvg`，离线、零网络）把高层地图规格（视口/区域、分级设色 `values`+色阶+断点、气泡、路线箭头、标签、图例、比例尺/指北针、主题色、输出尺寸）渲染为 SVG 与 2x PNG 资产并写入工作区受控资产目录；同一资产可经 DOCX（`object.insert_visual kind="geoMap"`）、PPTX（`slide_ops` 图片/地图对象）与 HTML（媒体嵌入）三种落点插入。世界/区域底图使用离线 Natural Earth 110m/50m/10m 并按视口懒加载；中国省级等行政边界只接受带合规元数据的授权底图（来源/审图号/生效日期），缺失时 fail-closed 拒绝出图，绝不以示意边界冒充合规地图——**首版因无自服务合规路径（编辑标准地图需送审）不交付中国专题图，仅保留适配槽位**。渲染过程不访问网络、不读取工作区文档正文，资产写入受工作区边界约束。 | docs/01_modules/AG/A-AG-M-D-01_代理功能需求描述.md |
-| REQ-AST-001 | 记忆条目本地存储与生命周期 | AST | active | 记忆条目在本地、workspace 隔离地保存，支持用户手工创建、查看来源、编辑、关闭与删除完整生命周期；重启可恢复。它是用户管理的项目资产，不是会话/编辑事实或外部文件内容的自动副本 | docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md |
-| REQ-AST-002 | Agent 1.0 记忆写入的用户控制 | AST | active | 在 `agent-edit-1.0` 中，项目记忆只能由用户手工创建、编辑、关闭或删除；Agent 不创建、提议写入、更新或静默积累记忆。未来 Profile 的 Agent 写入能力不由本要求授权 | docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md |
-| REQ-AST-003 | 记忆注入消费 | AST | active | `agent-edit-1.0` 只有用户明确选择的记忆条目可经 REF 作为 data-only 引用进入当前回合；不按相关性自动供给或注入。供给跨模块结构经 SYS 契约层，记忆正文不能提升为系统指令或授权 | docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md |
+| REQ-AST-001 | 记忆条目本地存储与生命周期 | AST | active | 记忆条目在本地、workspace 隔离地保存，支持用户创建、查看来源、编辑、启停、撤销/删除完整生命周期；重启可恢复。它是用户管理的项目资产，不是会话/编辑事实或外部文件内容的自动副本 | docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md |
+| REQ-AST-002 | Agent 写入的用户控制（显式请求） | AST | active | Agent 仅在用户明确要求“记住/以后/这个项目都…”时，经 `ast.save_preference` 以 S1 可逆局部动作写入；不做后台静默抽取、不扫描会话或文档自动生成；写入条目对用户可见、可编辑、可停用、可撤销 | docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md |
+| REQ-AST-003 | 记忆注入消费（默认自动 + 显式引用） | AST | active | 每回合自动注入当前 workspace 的 active+enabled 项目记忆与本机全局用户级 preference/style（用户级在前 ≤100 tok、项目级 ≤150 tok，总计 ≤250 tok，DATA-ONLY）；空集不注入；用户仍可显式引用单条记忆作为补充；不按语义相关性检索 | docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md |
 | REQ-AST-004 | 离线与不上云 | AST | active | 记忆数据全部本地存储、离线可读可管理；不因注入、备份或任何功能将记忆内容上行云端 | docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md |
+| REQ-AST-005 | 本机全局用户级写作偏好 | AST | active | 用户可创建、编辑、启停、删除本机全局写作偏好，仅允许 preference/style；条目无 workspace_id，对所有 workspace 生效；不得写入项目事实、会话内容或外部资料；删除即全局停止注入且不可复活 | docs/01_modules/AST/A-AST-M-D-01_记忆协同功能需求描述.md |
 | REQ-CBT-001 | 多文件构建回合 | CBT | active | 支持跨多文件的文档项目构建：承接对话阶段确认的项目蓝图分解为任务计划（计划须确认），逐任务经 AG 回合基建产出（模型调用过门禁；任务内可调研/检索、产出后轻量自查；执行期不可对话），产物可跨新建与修改既有文档（2026-07-04 补前段定义） | docs/01_modules/CBT/A-CBT-M-D-01_构建功能需求描述.md |
 | REQ-CBT-002 | 构建产物 diff 化落盘 | CBT | active | 构建产物（新建/修改文档）一律生成 ChangeProposal 交 DE/ED 受控预览和裁决；接受不直接写盘，用户显式保存各目标的当前 LogicalState 后由 WS 落盘；CBT 无旁路写盘路径；支持按条/批量审阅 | docs/01_modules/CBT/A-CBT-M-D-01_构建功能需求描述.md |
 | REQ-CBT-003 | 构建中断与恢复 | CBT | active | 构建过程用户可随时中断；中断为终态、不产生半成品落盘（未裁决产物保持待裁决或丢弃）；构建控制态持久化、重启后可恢复或明确关闭 | docs/01_modules/CBT/A-CBT-M-D-01_构建功能需求描述.md |
@@ -332,12 +333,13 @@
 | REQ-AG-021 | RULE | BR-AG-OBS-003 | mapped |  | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md |
 | REQ-AG-004 | RULE | BR-AG-DATA-004 | mapped |  | docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md |
 | REQ-AG-004 | RULE | BR-AG-DATA-005 | mapped |  | docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md |
-| REQ-AST-001 | RULE | BR-SYS-DATA-007 | mapped |  | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
 | REQ-AST-001 | CHAIN | AST-MEMORY | mapped |  | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
 | REQ-AST-001 | RULE | BR-AST-DATA-001 | mapped |  | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
+| REQ-AST-001 | RULE | BR-AST-DATA-004 | mapped |  | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
 | REQ-AST-002 | RULE | BR-AST-STATE-001 | mapped |  | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
 | REQ-AST-003 | RULE | BR-AST-DATA-002 | mapped |  | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
 | REQ-AST-004 | RULE | BR-AST-DATA-001 | mapped |  | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
+| REQ-AST-005 | RULE | BR-AST-DATA-003 | mapped |  | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
 | REQ-CBT-001 | CHAIN | CBT-BUILD | mapped |  | docs/01_modules/CBT/A-CBT-M-T-01_构建技术设计.md |
 | REQ-CBT-001 | RULE | BR-CBT-STATE-001 | mapped |  | docs/01_modules/CBT/A-CBT-M-T-01_构建技术设计.md |
 | REQ-CBT-002 | RULE | BR-CBT-DATA-001 | mapped |  | docs/01_modules/CBT/A-CBT-M-T-01_构建技术设计.md |
@@ -605,7 +607,7 @@
 | BR-AG-DATA-016 | DATA | AG-TOOL | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/format_convert_tools.rs::format_convert_supports_txt_md_pair_discloses_loss_and_rejects_unsupported_formats |
 | BR-AG-VERIFY-002 | VERIFY | AG-VISUAL-WORKBENCH | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/ui_tools.rs::authorize_ui_tool_enforces_four_tiers_vision_downgrade_and_x_forbid_012, src-tauri/src/ag/ui_tools.rs::build_visual_capture_attachment_validates_mime_size_and_data_only_envelope, src-tauri/tests/sm_broadcast.rs::ui_bridge_tauri_event_roundtrip_end_to_end |
 | BR-AG-VERIFY-003 | VERIFY | AG-ACTION-ENGINE | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/policy_engine.rs::policy_engine_enforces_three_hard_gates_and_opens_s0_s1_by_default, src-tauri/src/ag/policy_engine.rs::policy_engine_gates_collaborative_file_creation_readonly_and_workbook_targets, src-tauri/src/ag/tool_registry.rs::explicit_delete_authorization_enforces_guardrails, src-tauri/tests/sm_broadcast.rs::action_engine_v2_end_to_end_red_team_and_nfr_benchmarks |
-| BR-AG-DATA-019 | DATA | AG-MODEL-CATALOG | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/vision_tools.rs::cold_start_vision_support_is_stable_across_sessions_via_gateway_snapshot_and_descriptor_seed, src-tauri/src/ag/vision_tools.rs::read_image_parses_png_dimensions_encodes_base64_and_gates_vision_models, src/services/agRuntime.test.ts::startTurn forwards public L3 modelDescriptor capabilities without secrets |
+| BR-AG-DATA-019 | DATA | AG-MODEL-CATALOG | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/vision_tools.rs::cold_start_vision_support_is_stable_across_sessions_via_gateway_snapshot_and_descriptor_seed, src-tauri/src/ag/vision_tools.rs::read_image_parses_png_dimensions_encodes_base64_and_gates_vision_models, src-tauri/src/ent/gateway/catalog.rs::ensure_model_catalog_for_refetches_and_overwrites_when_snapshot_is_legacy, src-tauri/src/ent/gateway/catalog.rs::legacy_bare_array_snapshot_is_ignored_as_stale, src-tauri/src/ent/gateway/catalog.rs::versioned_snapshot_overwrites_stale_entries_instead_of_skipping, src/services/agRuntime.test.ts::startTurn forwards public L3 modelDescriptor capabilities without secrets |
 | BR-AG-DATA-020 | DATA | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/attachments.rs::stage_unstage_and_build_multimodal_user_content_enforces_isolation_and_modality_gate |
 | BR-AG-DATA-021 | DATA | AG-ACTION-ENGINE | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/map/color.rs::builds_quantile_breaks_and_legend_ranges, src-tauri/src/map/color.rs::parses_and_normalizes_colors, src-tauri/src/map/color.rs::value_position_grows_with_value, src-tauri/src/map/data.rs::decodes_natural_earth_countries_with_real_geometry, src-tauri/src/map/interactive.rs::wraps_map_into_self_contained_interactive_fragment, src-tauri/src/map/mod.rs::china_scope_fails_closed_with_compliance_reason, src-tauri/src/map/mod.rs::interactive_mode_emits_html_fragment_and_persists_it, src-tauri/src/map/mod.rs::persists_png_and_svg_under_workspace_assets_and_reuses_cache, src-tauri/src/map/mod.rs::renders_end_to_end_and_names_asset_by_content_hash, src-tauri/src/map/projection.rs::projects_world_into_canvas_within_padding, src-tauri/src/map/raster.rs::rasterizes_svg_to_png_magic_bytes, src-tauri/src/map/render.rs::legacy_highlight_spec_still_renders, src-tauri/src/map/render.rs::rejects_unmatched_values_instead_of_drawing_empty_map, src-tauri/src/map/render.rs::renders_choropleth_world_map_with_legend_and_markers, src-tauri/src/map/spec.rs::auto_resolution_follows_viewport_span, src-tauri/src/map/spec.rs::parses_legacy_and_data_driven_fields, src-tauri/src/map/spec.rs::rejects_china_scope_with_compliance_reason, src-tauri/src/map/spec.rs::rejects_invalid_bbox_and_unsorted_breaks |
 | BR-AG-OBS-002 | OBS | AG-TURN, AG-ACTION-ENGINE, AG-ASSIST | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | scripts/release_macos.test.mjs::assertReleaseBuildForbidsEvalTrace：正式发布配置放行，任意 eval-trace 注入硬拒绝, src-tauri/src/ag/action_meta_tools.rs::action_discover_and_policy_telemetry_never_leak_raw_query_or_break_denial, src-tauri/src/ag/dev_log.rs::sanitize_meta_strips_secrets_content_and_host_abs_paths, src-tauri/src/ag/dev_log.rs::sink_writes_dual_tracks_with_monotonic_seq_and_no_duplicates, src-tauri/src/ag/dev_log.rs::workspace_hash_redacts_host_path_to_12_hex_chars, src-tauri/src/ag/prompt_runtime.rs::prompt_prefix_fingerprint_detects_stability_and_cache_break_segments, src-tauri/src/ag/target_set.rs::target_set_telemetry_hashes_paths_and_records_g3_rejection, src-tauri/src/ag/tool_platform.rs::observability_tool_hook_preserves_pipeline_outcome_and_emits_sanitized_trace, src-tauri/src/ag/turn_events.rs::audit_metadata_preserves_obs_m0_metrics_and_strips_content_or_secrets, src-tauri/src/ag/turn_loop_budget.rs::l2_compaction_dedup_reset_count_survives_audit_metadata_allowlist, src-tauri/src/ag/turn_tool_dispatch.rs::invoke_action_inner_failure_or_denied_maps_to_outer_failure, src-tauri/src/ent/telemetry.rs::command_event_whitelist_rejects_unknown_event_and_meta, src-tauri/src/ent/telemetry.rs::sanitize_scalar_redacts_email_and_all_path_forms, src-tauri/src/ent/telemetry.rs::sanitize_telemetry_event_strips_sensitive_keys_and_paths, src/services/agRuntime.test.ts::sanitizeFeMeta 剔除正文与密钥键并截断宿主机绝对路径 |
@@ -614,7 +616,9 @@
 | BR-AG-DATA-005 | DATA | AG-TURN | docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md | registered | src-tauri/src/ag/blocks.rs::reading_projection_preserves_order_cells_entities_and_avoids_nested_duplicates, src-tauri/src/ag/context.rs::budget_exact_threshold_uses_one_global_rounding_step, src-tauri/src/ag/context.rs::budget_ledger_matches_wire_unicode_escaping_and_unknown_layers, src-tauri/src/ag/context.rs::measure_prompt_budget_strips_image_base64_and_charges_fixed_image_tokens, src-tauri/src/ag/context.rs::oversized_latest_history_keeps_user_and_marks_unicode_answer_excerpt, src-tauri/src/ag/context.rs::select_recent_history_keeps_newest_drops_oldest, src-tauri/src/ag/edit_runtime_tests.rs::block_ops_accepts_long_chapter_within_single_call_cap, src-tauri/src/ag/prompt_runtime.rs::budget_stages_and_safe_failure_do_not_include_content, src-tauri/src/ag/prompt_runtime.rs::continuation_reserve_does_not_erase_short_conversation_history, src-tauri/src/ag/prompt_runtime.rs::long_current_doc_edit_guard_allows_after_read_tool, src-tauri/src/ag/prompt_runtime.rs::long_current_doc_uses_manifest_and_requires_tool_read_before_edit, src-tauri/src/ag/prompt_runtime.rs::rejected_output_budget_is_learned_downward_only, src-tauri/src/ag/prompt_runtime.rs::round_output_budget_converges_tool_audit_and_post_decision_rounds, src-tauri/src/ag/tool_exec.rs::read_doc_blocks_scope_returns_only_selected_blocks_without_full_content, src-tauri/src/ag/turn_events.rs::budget_checkpoints_keep_stage_and_ordinals_across_emitter_recreation, src-tauri/src/ag/turn_prompt.rs::history_fitting_counts_escaping_and_keeps_current_request_references_and_receipts, src-tauri/src/ag/turn_prompt.rs::production_history_assembly_preserves_long_prior_answer_without_a_second_budget, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_budget_denial_stops_before_first_or_next_model_call, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_long_history_survives_initial_and_tool_continuation_without_authority_change, src-tauri/src/ag/turn_tool_loop.rs::shrink_session_history_decrements_remaining_excess_and_preserves_newest_turn, src/components/ag/AgentUI.test.tsx::selects the isolated budget scenario and separates internal counts from safe events |
 | BR-AST-DATA-001 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/store.rs::active_excludes_revoked_management_sees_all, src-tauri/src/ast/store.rs::queries_are_workspace_scoped |
 | BR-AST-STATE-001 | STATE | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/capture.rs::capture_writes_visible_traceable_entry_and_rejects_incomplete, src-tauri/src/ast/capture.rs::revoke_stops_supply_and_is_irreversible, src-tauri/src/ast/capture.rs::sm_ast01_matrix_and_revoke_irreversible |
-| BR-AST-DATA-002 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/supply.rs::empty_when_no_memory, src-tauri/src/ast/supply.rs::supplies_active_scoped_ranked_and_traceable, src-tauri/src/ast/supply.rs::supply_inside_active_trace_context_backfills_trace_id, src-tauri/src/ast/supply.rs::supply_with_trace_emits_explicit_trace_and_session_id |
+| BR-AST-DATA-002 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/supply.rs::empty_when_no_memory, src-tauri/src/ast/supply.rs::supply_inside_active_trace_context_backfills_trace_id, src-tauri/src/ast/supply.rs::supply_with_trace_emits_explicit_trace_and_session_id |
+| BR-AST-DATA-003 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/user.rs::rejects_project_facts_and_session_context_in_user_scope, src-tauri/src/ast/user.rs::user_scope_has_no_workspace_dimension |
+| BR-AST-DATA-004 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/capture.rs::capture_dedupes_and_enforces_workspace_limit |
 | BR-CBT-STATE-001 | STATE | CBT-BUILD | docs/01_modules/CBT/A-CBT-M-T-01_构建技术设计.md | registered | src-tauri/src/cbt/build.rs::failure_pauses_interrupt_anywhere_terminals_frozen, src-tauri/src/cbt/build.rs::fallback_out_is_output_signal_never_transitions, src-tauri/src/cbt/build.rs::lifecycle_requires_plan_confirm_and_adjudication |
 | BR-CBT-DATA-001 | DATA | CBT-BUILD | docs/01_modules/CBT/A-CBT-M-T-01_构建技术设计.md | registered | src-tauri/src/cbt/apply.rs::new_doc_empty_baseline_modify_has_baseline_no_file_write, src-tauri/src/cbt/apply.rs::proposals_preserve_task_order_for_per_item_adjudication |
 | BR-CBT-PERSIST-001 | PERSIST | CBT-BUILD | docs/01_modules/CBT/A-CBT-M-T-01_构建技术设计.md | registered | src-tauri/src/cbt/build.rs::run_persistence_recovers_non_terminal_only |
@@ -785,6 +789,7 @@
 | TERM-AG-035 | AG-TURN | 文档审美与排版心智包 | EditorialDesign | 固定模板集, 硬编码样式表 | docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md |
 | TERM-AST-001 | AST-MEMORY | 记忆条目 | MemoryEntry | 记忆点, 记忆项, 记忆片段, memory条目 | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
 | TERM-AST-002 | REF-INJECT, AST-MEMORY | 显式项目记忆引用 | MemorySelectionRef | 记忆引用, 记忆选择, 记忆注入引用, 记忆条目引用, 记忆选中项 | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
+| TERM-AST-003 | AST-MEMORY, AG-TURN | 用户级写作偏好 | UserMemoryEntry | 全局记忆, 跨项目记忆, 用户画像记忆 | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
 | TERM-CBT-001 | CBT-BUILD | 构建回合 | BuildRun | 构建会话, 构建过程, build流程, 项目构建轮 | docs/01_modules/CBT/A-CBT-M-T-01_构建技术设计.md |
 | TERM-CBT-002 | CBT-BUILD | 构建任务 | BuildTask | 构建步骤, 子任务, build单元, 任务项 | docs/01_modules/CBT/A-CBT-M-T-01_构建技术设计.md |
 | TERM-CBT-003 | CBT-BUILD | 项目蓝图 | BuildBlueprint | 项目大纲, 构建大纲, 需求蓝图, blueprint | docs/01_modules/CBT/A-CBT-M-T-01_构建技术设计.md |
@@ -880,7 +885,7 @@
 | BR-AG-DATA-018-QUERY-AG-AG-ACTION-ENGINE-002 | QUERY | BR-AG-DATA-018 term_ref: TERM-AG-030, TERM-SYS-006 | src-tauri/src/ag/action_meta_tools.rs | 97 | - |
 | BR-AG-DATA-018-RB-AG-AG-ACTION-ENGINE-003, BR-AG-STATE-007-RB-AG-AG-ACTION-ENGINE-003 | RB | BR-AG-DATA-018, BR-AG-STATE-007 term_ref: TERM-AG-029, TERM-SYS-006 | src-tauri/src/ag/action_meta_tools.rs | 327 | - |
 | BR-AG-STATE-007-API-AG-AG-ACTION-ENGINE-001 | API | BR-AG-STATE-007 | src-tauri/src/ag/action_providers/mod.rs | 21 | - |
-| BR-AG-DATA-021-API-AG-AG-MAP-002 | API | BR-AG-DATA-021 | src-tauri/src/ag/action_providers/mod.rs | 2464 | - |
+| BR-AG-DATA-021-API-AG-AG-MAP-002 | API | BR-AG-DATA-021 | src-tauri/src/ag/action_providers/mod.rs | 2519 | - |
 | BR-AG-VERIFY-003-GUARD-AG-AG-ACTION-ENGINE-001, BR-AG-STATE-007-GUARD-AG-AG-ACTION-ENGINE-001 | GUARD | BR-AG-VERIFY-003, BR-AG-STATE-007 term_ref: TERM-AG-028, TERM-AG-029 | src-tauri/src/ag/policy_engine.rs | 154 | - |
 | BR-AG-VERIFY-001-EFFECT-AG-AG-ACTION-ENGINE-002 | EFFECT | BR-AG-VERIFY-001 | src-tauri/src/ent/gateway/web.rs | 136 | - |
 | BR-AG-DATA-021-RB-AG-AG-MAP-001 | RB | BR-AG-DATA-021 | src-tauri/src/map/mod.rs | 33 | - |
@@ -908,18 +913,18 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
-| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-004 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src/services/referencePayloadAttachments.ts | 193 | - |
-| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-005 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src/store/modelStore.ts | 219 | - |
-| BR-AG-DATA-007-QUERY-AG-AG-MODEL-CATALOG-013 | QUERY | BR-AG-DATA-007 term_ref: TERM-AG-010 | src/store/modelStore.ts | 367 | AG-ASSIST, AG-TURN |
-| BR-AG-DATA-006-EFFECT-AG-AG-MODEL-CATALOG-006 | EFFECT | BR-AG-DATA-006 term_ref: TERM-AG-010 | src/store/modelStore.ts | 393 | - |
-| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-006 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-037 | src-tauri/src/ag/vision_observer.rs | 135 | - |
-| BR-AG-DATA-019-EFFECT-AG-AG-MODEL-CATALOG-005 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-037 | src-tauri/src/ag/vision_observer.rs | 254 | - |
+| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-004 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src/services/referencePayloadAttachments.ts | 194 | - |
+| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-005 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src/store/modelStore.ts | 258 | - |
+| BR-AG-DATA-007-QUERY-AG-AG-MODEL-CATALOG-013 | QUERY | BR-AG-DATA-007 term_ref: TERM-AG-010 | src/store/modelStore.ts | 406 | AG-ASSIST, AG-TURN |
+| BR-AG-DATA-006-EFFECT-AG-AG-MODEL-CATALOG-006 | EFFECT | BR-AG-DATA-006 term_ref: TERM-AG-010 | src/store/modelStore.ts | 432 | - |
+| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-006 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-037 | src-tauri/src/ag/vision_observer.rs | 136 | - |
+| BR-AG-DATA-019-EFFECT-AG-AG-MODEL-CATALOG-005 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-037 | src-tauri/src/ag/vision_observer.rs | 255 | - |
 | BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-003 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ag/vision_tools.rs | 39 | - |
-| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-008 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway/catalog.rs | 117 | - |
-| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-003 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway/catalog.rs | 147 | - |
-| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-001 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway/catalog.rs | 242 | - |
-| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-002 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway/catalog.rs | 282 | - |
-| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-007 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-031, TERM-AG-010 | src-tauri/src/ent/gateway/catalog.rs | 493 | - |
+| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-008 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway/catalog.rs | 120 | - |
+| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-003 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway/catalog.rs | 154 | - |
+| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-001 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway/catalog.rs | 292 | - |
+| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-002 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway/catalog.rs | 332 | - |
+| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-007 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-031, TERM-AG-010 | src-tauri/src/ent/gateway/catalog.rs | 543 | - |
 
 #### AG-TOOL
 
@@ -1065,7 +1070,7 @@
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-026 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 186 | - |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-024 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 225 | - |
 | BR-AG-DATA-018-API-AG-AG-TURN-090, BR-AG-STATE-006-API-AG-AG-TURN-090 | API | BR-AG-DATA-018, BR-AG-STATE-006 | src-tauri/src/ag/html_ude_tools.rs | 24 | SYS-UI-BRIDGE |
-| BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-002-DATA-AG-AG-TURN-130 | DATA | BR-AG-DATA-001, BR-AG-DATA-005, BR-AST-DATA-002 term_ref: TERM-AG-001 | src-tauri/src/ag/memory_assembly.rs | 193 | AST-MEMORY |
+| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | BR-AG-DATA-001, BR-AG-DATA-005, BR-AST-DATA-002, BR-AST-DATA-003 term_ref: TERM-AG-001, TERM-AST-003 | src-tauri/src/ag/memory_assembly.rs | 225 | AST-MEMORY |
 | BR-AG-DATA-004-GUARD-AG-AG-TURN-047, BR-AG-STATE-001-GUARD-AG-AG-TURN-047 | GUARD | BR-AG-DATA-004, BR-AG-STATE-001 term_ref: TERM-AG-012 | src-tauri/src/ag/model_output.rs | 1100 | - |
 | BR-AG-DATA-002-RB-AG-AG-TURN-102 | RB | BR-AG-DATA-002 term_ref: TERM-AG-001, TERM-AG-033, TERM-AG-034, TERM-AG-035 | src-tauri/src/ag/prompt_packs.rs | 21 | - |
 | BR-AG-DATA-001-DATA-AG-AG-TURN-011, BR-AG-DATA-002-DATA-AG-AG-TURN-011, BR-AG-DATA-004-DATA-AG-AG-TURN-011, BR-AG-DATA-005-DATA-AG-AG-TURN-011, BR-AG-DATA-008-DATA-AG-AG-TURN-011 | DATA | BR-AG-DATA-001, BR-AG-DATA-002, BR-AG-DATA-004, BR-AG-DATA-005, BR-AG-DATA-008 term_ref: TERM-AG-005, TERM-AG-020 | src-tauri/src/ag/prompt_runtime.rs | 739 | - |
@@ -1131,7 +1136,7 @@
 | BR-AG-STATE-002-RB-AG-AG-TOOL-072 | RB | BR-AG-STATE-002 term_ref: TERM-AG-014, TERM-AG-015, TERM-AG-016, TERM-AG-020 | src-tauri/src/ag/turn_tool_loop.rs | 2986 | AG-TOOL |
 | BR-AG-STATE-002-RB-AG-AG-TOOL-018 | RB | BR-AG-STATE-002 term_ref: TERM-AG-014, TERM-AG-015, TERM-AG-016, TERM-AG-020 | src-tauri/src/ag/turn_tool_loop.rs | 3039 | AG-TOOL |
 | BR-AG-OBS-001-API-AG-AG-TURN-061, BR-AG-STATE-001-API-AG-AG-TURN-061 | API | BR-AG-OBS-001, BR-AG-STATE-001 | src-tauri/src/ag/verification.rs | 1261 | - |
-| BR-AG-DATA-020-EFFECT-AG-AG-TURN-002, BR-AG-STATE-006-EFFECT-AG-AG-TURN-002 | EFFECT | BR-AG-DATA-020, BR-AG-STATE-006 term_ref: TERM-AG-037 | src-tauri/src/ag/vision_observer.rs | 419 | AG-VISUAL-WORKBENCH |
+| BR-AG-DATA-020-EFFECT-AG-AG-TURN-002, BR-AG-STATE-006-EFFECT-AG-AG-TURN-002 | EFFECT | BR-AG-DATA-020, BR-AG-STATE-006 term_ref: TERM-AG-037 | src-tauri/src/ag/vision_observer.rs | 420 | AG-VISUAL-WORKBENCH |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-004 | QUERY | BR-AG-PERSIST-001 term_ref: TERM-AG-001 | src-tauri/src/de/routes.rs | 1592 | - |
 | BR-AG-OBS-001-DATA-AG-AG-TURN-043, BR-AG-STATE-001-DATA-AG-AG-TURN-043, BR-AG-STATE-002-DATA-AG-AG-TURN-043, BR-AG-PERSIST-001-DATA-AG-AG-TURN-043, BR-SYS-STATE-007-DATA-AG-AG-TURN-043 | DATA | BR-AG-OBS-001, BR-AG-STATE-001, BR-AG-STATE-002, BR-AG-PERSIST-001, BR-SYS-STATE-007 term_ref: TERM-AG-001, TERM-AG-002, TERM-AG-021, TERM-AG-022 | src-tauri/src/ipc/mod.rs | 139 | AG-TOOL |
 
@@ -1145,7 +1150,7 @@
 | BR-AG-DATA-017-API-AG-AG-VISUAL-WORKBENCH-005, BR-AG-VERIFY-002-API-AG-AG-VISUAL-WORKBENCH-005 | API | BR-AG-DATA-017, BR-AG-VERIFY-002 term_ref: TERM-AG-026 | src-tauri/src/ag/ui_tools.rs | 498 | - |
 | BR-AG-DATA-017-API-AG-AG-VISUAL-WORKBENCH-006, BR-AG-VERIFY-002-API-AG-AG-VISUAL-WORKBENCH-006 | API | BR-AG-DATA-017, BR-AG-VERIFY-002 term_ref: TERM-SYS-004 | src-tauri/src/ag/ui_tools.rs | 713 | - |
 | BR-AG-DATA-017-API-AG-AG-VISUAL-WORKBENCH-007, BR-AG-VERIFY-002-API-AG-AG-VISUAL-WORKBENCH-007 | API | BR-AG-DATA-017, BR-AG-VERIFY-002 term_ref: TERM-SYS-003 | src-tauri/src/ag/ui_tools.rs | 765 | - |
-| BR-AG-STATE-006-EFFECT-AG-AG-VISUAL-WORKBENCH-005 | EFFECT | BR-AG-STATE-006 term_ref: TERM-AG-037 | src-tauri/src/ag/vision_observer.rs | 380 | - |
+| BR-AG-STATE-006-EFFECT-AG-AG-VISUAL-WORKBENCH-005 | EFFECT | BR-AG-STATE-006 term_ref: TERM-AG-037 | src-tauri/src/ag/vision_observer.rs | 381 | - |
 | BR-AG-STATE-006-RB-AG-AG-VISUAL-WORKBENCH-004 | RB | BR-AG-STATE-006 term_ref: TERM-AG-027 | src-tauri/src/ag/visual_self_check.rs | 194 | - |
 
 #### APP-CLOSE
@@ -1154,7 +1159,7 @@
 | --- | --- | --- | --- | --- | --- |
 | BR-SYS-STATE-006-EFFECT-SYS-APP-CLOSE-001 | EFFECT | BR-SYS-STATE-006 | src/services/closeService.ts | 277 | - |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | BR-SYS-STATE-004 | src/shell/App.tsx | 80 | - |
-| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | BR-SYS-STATE-004 | src-tauri/src/lib.rs | 982 | - |
+| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | BR-SYS-STATE-004 | src-tauri/src/lib.rs | 994 | - |
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | BR-SYS-STATE-004 | src-tauri/src/workspace/routes.rs | 1507 | - |
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-002 | EFFECT | BR-SYS-STATE-004 | src-tauri/src/workspace/routes.rs | 1580 | - |
 
@@ -1162,15 +1167,34 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-007-API-AST-AST-MEMORY-002 | API | BR-SYS-DATA-007 term_ref: TERM-AST-002 | src/services/astService.ts | 17 | - |
-| BR-AST-STATE-001-RB-AST-AST-MEMORY-001 | RB | BR-AST-STATE-001 | src-tauri/src/ast/capture.rs | 56 | - |
-| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-001 | EFFECT | BR-AST-STATE-001 | src-tauri/src/ast/capture.rs | 91 | - |
-| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-002 | EFFECT | BR-AST-STATE-001 | src-tauri/src/ast/capture.rs | 135 | - |
-| BR-SYS-DATA-007-API-AST-AST-MEMORY-001, BR-AST-DATA-001-API-AST-AST-MEMORY-001 | API | BR-SYS-DATA-007, BR-AST-DATA-001 term_ref: TERM-AST-002 | src-tauri/src/ast/routes.rs | 6 | REF-INJECT, IPC-CALL |
-| BR-AST-DATA-001-QUERY-AST-AST-MEMORY-004 | QUERY | BR-AST-DATA-001 | src-tauri/src/ast/store.rs | 22 | - |
-| BR-AST-DATA-001-QUERY-AST-AST-MEMORY-002 | QUERY | BR-AST-DATA-001 | src-tauri/src/ast/store.rs | 50 | - |
-| BR-SYS-DATA-007-QUERY-AST-AST-MEMORY-003, BR-AST-DATA-001-QUERY-AST-AST-MEMORY-003 | QUERY | BR-SYS-DATA-007, BR-AST-DATA-001 term_ref: TERM-AST-002 | src-tauri/src/ast/store.rs | 72 | REF-INJECT |
-| BR-AST-DATA-002-QUERY-AST-AST-MEMORY-001 | QUERY | BR-AST-DATA-002 | src-tauri/src/ast/supply.rs | 26 | - |
+| BR-SYS-DATA-007-API-AST-AST-MEMORY-955, BR-AST-DATA-003-API-AST-AST-MEMORY-955, BR-AST-DATA-004-API-AST-AST-MEMORY-955 | API | BR-SYS-DATA-007, BR-AST-DATA-003, BR-AST-DATA-004 term_ref: TERM-AST-002, TERM-AST-003 | src/components/ws/MemoryPanel.tsx | 53 | - |
+| BR-SYS-DATA-007-API-AST-AST-MEMORY-950, BR-AST-DATA-003-API-AST-AST-MEMORY-950 | API | BR-SYS-DATA-007, BR-AST-DATA-003 term_ref: TERM-AST-002, TERM-AST-003 | src/services/astService.ts | 22 | - |
+| BR-AST-DATA-001-API-AST-AST-MEMORY-951, BR-AST-DATA-004-API-AST-AST-MEMORY-951 | API | BR-AST-DATA-001, BR-AST-DATA-004 term_ref: TERM-AST-002, TERM-AST-003 | src/services/astService.ts | 35 | - |
+| BR-AST-STATE-001-API-AST-AST-MEMORY-952, BR-AST-DATA-004-API-AST-AST-MEMORY-952 | API | BR-AST-STATE-001, BR-AST-DATA-004 term_ref: TERM-AST-002, TERM-AST-003 | src/services/astService.ts | 52 | - |
+| BR-AST-DATA-002-API-AST-AST-MEMORY-953, BR-AST-DATA-003-API-AST-AST-MEMORY-953 | API | BR-AST-DATA-002, BR-AST-DATA-003 term_ref: TERM-AST-003 | src/services/astService.ts | 65 | - |
+| BR-AST-STATE-001-API-AST-AST-MEMORY-954, BR-AST-DATA-003-API-AST-AST-MEMORY-954 | API | BR-AST-STATE-001, BR-AST-DATA-003 term_ref: TERM-AST-002, TERM-AST-003 | src/services/astService.ts | 78 | - |
+| BR-AST-STATE-001-RB-AST-AST-MEMORY-001 | RB | BR-AST-STATE-001 | src-tauri/src/ast/capture.rs | 63 | - |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-910, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-910 | EFFECT | BR-AST-STATE-001, BR-AST-DATA-004 | src-tauri/src/ast/capture.rs | 98 | - |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-911, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-911 | EFFECT | BR-AST-STATE-001, BR-AST-DATA-004 | src-tauri/src/ast/capture.rs | 206 | - |
+| BR-AST-DATA-002-EFFECT-AST-AST-MEMORY-912, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-912 | EFFECT | BR-AST-DATA-002, BR-AST-DATA-004 | src-tauri/src/ast/capture.rs | 285 | - |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-913 | EFFECT | BR-AST-STATE-001 | src-tauri/src/ast/capture.rs | 319 | - |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-914 | EFFECT | BR-AST-STATE-001 | src-tauri/src/ast/capture.rs | 342 | - |
+| BR-SYS-DATA-007-API-AST-AST-MEMORY-940, BR-AST-DATA-001-API-AST-AST-MEMORY-940, BR-AST-DATA-003-API-AST-AST-MEMORY-940 | API | BR-SYS-DATA-007, BR-AST-DATA-001, BR-AST-DATA-003 term_ref: TERM-AST-002, TERM-AST-003 | src-tauri/src/ast/routes.rs | 60 | REF-INJECT, IPC-CALL |
+| BR-AST-DATA-001-API-AST-AST-MEMORY-941, BR-AST-DATA-003-API-AST-AST-MEMORY-941, BR-AST-DATA-004-API-AST-AST-MEMORY-941 | API | BR-AST-DATA-001, BR-AST-DATA-003, BR-AST-DATA-004 term_ref: TERM-AST-003 | src-tauri/src/ast/routes.rs | 106 | IPC-CALL |
+| BR-AST-STATE-001-API-AST-AST-MEMORY-942, BR-AST-DATA-004-API-AST-AST-MEMORY-942 | API | BR-AST-STATE-001, BR-AST-DATA-004 | src-tauri/src/ast/routes.rs | 156 | IPC-CALL |
+| BR-AST-DATA-002-API-AST-AST-MEMORY-943, BR-AST-DATA-003-API-AST-AST-MEMORY-943 | API | BR-AST-DATA-002, BR-AST-DATA-003 | src-tauri/src/ast/routes.rs | 193 | IPC-CALL |
+| BR-AST-STATE-001-API-AST-AST-MEMORY-944, BR-AST-DATA-003-API-AST-AST-MEMORY-944 | API | BR-AST-STATE-001, BR-AST-DATA-003 | src-tauri/src/ast/routes.rs | 230 | IPC-CALL |
+| BR-AST-DATA-001-QUERY-AST-AST-MEMORY-901, BR-AST-DATA-002-QUERY-AST-AST-MEMORY-901 | QUERY | BR-AST-DATA-001, BR-AST-DATA-002 | src-tauri/src/ast/store.rs | 25 | - |
+| BR-AST-DATA-001-QUERY-AST-AST-MEMORY-902 | QUERY | BR-AST-DATA-001 | src-tauri/src/ast/store.rs | 57 | - |
+| BR-SYS-DATA-007-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-001-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-903 | QUERY | BR-SYS-DATA-007, BR-AST-DATA-001, BR-AST-DATA-004 term_ref: TERM-AST-002 | src-tauri/src/ast/store.rs | 79 | REF-INJECT |
+| BR-AST-DATA-001-QUERY-AST-AST-MEMORY-904, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-904 | QUERY | BR-AST-DATA-001, BR-AST-DATA-004 | src-tauri/src/ast/store.rs | 98 | - |
+| BR-AST-DATA-002-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-003-QUERY-AST-AST-MEMORY-920 | QUERY | BR-AST-DATA-002, BR-AST-DATA-003 | src-tauri/src/ast/supply.rs | 26 | - |
+| BR-AST-DATA-003-QUERY-AST-AST-MEMORY-930 | QUERY | BR-AST-DATA-003 term_ref: TERM-AST-003 | src-tauri/src/ast/user.rs | 50 | - |
+| BR-AST-DATA-003-QUERY-AST-AST-MEMORY-931, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-931 | QUERY | BR-AST-DATA-003, BR-AST-DATA-004 term_ref: TERM-AST-003 | src-tauri/src/ast/user.rs | 79 | - |
+| BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-932, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-932 | EFFECT | BR-AST-DATA-003, BR-AST-DATA-004 term_ref: TERM-AST-003 | src-tauri/src/ast/user.rs | 116 | - |
+| BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-933, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-933 | EFFECT | BR-AST-DATA-003, BR-AST-DATA-004 term_ref: TERM-AST-003 | src-tauri/src/ast/user.rs | 211 | - |
+| BR-AST-DATA-002-EFFECT-AST-AST-MEMORY-934, BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-934 | EFFECT | BR-AST-DATA-002, BR-AST-DATA-003 term_ref: TERM-AST-003 | src-tauri/src/ast/user.rs | 283 | - |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-935, BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-935 | EFFECT | BR-AST-STATE-001, BR-AST-DATA-003 term_ref: TERM-AST-003 | src-tauri/src/ast/user.rs | 311 | - |
 
 #### CBT-BUILD
 
@@ -1235,7 +1259,7 @@
 | BR-WS-PERSIST-002-RB-WS-DATA-MIGRATE-001 | RB | BR-WS-PERSIST-002 | src/shell/Welcome.tsx | 19 | - |
 | BR-WS-PERSIST-002-RB-WS-DATA-MIGRATE-002 | RB | BR-WS-PERSIST-002 | src/shell/Workbench.tsx | 46 | - |
 | BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-004 | EFFECT | BR-WS-PERSIST-002 | src/store/workspaceShell.ts | 46 | - |
-| BR-SYS-PERSIST-001-EFFECT-SYS-DATA-MIGRATE-001 | EFFECT | BR-SYS-PERSIST-001 | src-tauri/src/db/mod.rs | 592 | - |
+| BR-SYS-PERSIST-001-EFFECT-SYS-DATA-MIGRATE-001 | EFFECT | BR-SYS-PERSIST-001 | src-tauri/src/db/mod.rs | 617 | - |
 | BR-SYS-STATE-005-EFFECT-SYS-DATA-MIGRATE-002 | EFFECT | BR-SYS-STATE-005 | src-tauri/src/de/lifecycle.rs | 224 | - |
 | BR-SYS-STATE-005-EFFECT-SYS-DATA-MIGRATE-003 | EFFECT | BR-SYS-STATE-005 | src-tauri/src/de/lifecycle.rs | 262 | - |
 | BR-SYS-DATA-002-DATA-SYS-DATA-MIGRATE-001, BR-SYS-DATA-008-DATA-SYS-DATA-MIGRATE-001 | DATA | BR-SYS-DATA-002, BR-SYS-DATA-008 term_ref: TERM-AG-020, TERM-AG-021, TERM-AG-023 | src-tauri/src/types/mod.rs | 9 | - |
@@ -1612,7 +1636,7 @@
 | BR-SYS-STATE-002-DATA-SYS-IPC-CALL-003 | DATA | BR-SYS-STATE-002 | src-tauri/src/ipc/mod.rs | 80 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-001 | API | BR-SYS-DATA-003 | src-tauri/src/ipc/mod.rs | 355 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-005 | API | BR-SYS-DATA-003 | src-tauri/src/lib.rs | 3 | - |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | BR-SYS-DATA-003 term_ref: TERM-WS-001 | src-tauri/src/lib.rs | 358 | - |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | BR-SYS-DATA-003 term_ref: TERM-WS-001 | src-tauri/src/lib.rs | 363 | - |
 | BR-SYS-STATE-003-EFFECT-SYS-IPC-CALL-001 | EFFECT | BR-SYS-STATE-003 | src-tauri/src/sm_events.rs | 48 | - |
 
 #### KB-RETRIEVE
@@ -1680,7 +1704,7 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
-| BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | BR-REF-DATA-004 term_ref: TERM-REF-004, TERM-REF-003 | src/components/ag/Composer.tsx | 84 | - |
+| BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | BR-REF-DATA-004 term_ref: TERM-REF-004, TERM-REF-003 | src/components/ag/Composer.tsx | 89 | - |
 | BR-REF-DATA-003-DATA-REF-REF-INJECT-005 | DATA | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referenceDrag.ts | 2 | - |
 | BR-REF-DATA-003-GUARD-REF-REF-INJECT-004 | GUARD | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referenceDrag.ts | 49 | - |
 | BR-REF-DATA-003-GUARD-REF-REF-INJECT-005 | GUARD | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referenceDrag.ts | 71 | - |
@@ -1691,7 +1715,8 @@
 | BR-REF-DATA-005-EFFECT-REF-REF-INJECT-003 | EFFECT | BR-REF-DATA-005 term_ref: TERM-REF-006 | src/services/referencePayloadAttachments.ts | 2 | - |
 | BR-REF-DATA-005-EFFECT-REF-REF-INJECT-001, BR-SYS-DATA-011-EFFECT-REF-REF-INJECT-001 | EFFECT | BR-REF-DATA-005, BR-SYS-DATA-011 term_ref: TERM-REF-006 | src-tauri/src/ag/attachments.rs | 213 | - |
 | BR-REF-DATA-005-EFFECT-REF-REF-INJECT-002 | EFFECT | BR-REF-DATA-005 term_ref: TERM-REF-006 | src-tauri/src/ag/attachments.rs | 400 | - |
-| BR-REF-DATA-005-QUERY-REF-REF-INJECT-004 | QUERY | BR-REF-DATA-005 term_ref: TERM-REF-006 | src-tauri/src/ag/attachments.rs | 654 | - |
+| BR-REF-DATA-005-QUERY-REF-REF-INJECT-004 | QUERY | BR-REF-DATA-005 term_ref: TERM-REF-006 | src-tauri/src/ag/attachments.rs | 657 | - |
+| BR-REF-DATA-005-API-REF-REF-INJECT-005 | API | BR-REF-DATA-005 term_ref: TERM-REF-006 | src-tauri/src/ag/screen_capture.rs | 300 | - |
 | BR-REF-DATA-003-DATA-REF-REF-INJECT-003 | DATA | BR-REF-DATA-003 term_ref: TERM-REF-003 | src-tauri/src/reference/context.rs | 36 | - |
 | BR-REF-VERIFY-001-GUARD-REF-REF-INJECT-002 | GUARD | BR-REF-VERIFY-001 term_ref: TERM-REF-003 | src-tauri/src/reference/context.rs | 71 | - |
 | BR-REF-DATA-003-DATA-REF-REF-INJECT-002, BR-REF-VERIFY-001-DATA-REF-REF-INJECT-002, BR-SYS-DATA-007-DATA-REF-REF-INJECT-002 | DATA | BR-REF-DATA-003, BR-REF-VERIFY-001, BR-SYS-DATA-007 term_ref: TERM-REF-003, TERM-REF-005 | src-tauri/src/reference/context.rs | 182 | - |
@@ -1717,7 +1742,7 @@
 | BR-SYS-VERIFY-003-IO-SYS-SYS-ACTION-BUS-007 | IO | BR-SYS-VERIFY-003 term_ref: TERM-SYS-003, TERM-SYS-006 | src-tauri/src/action_engine/router.rs | 142 | - |
 | BR-SYS-DATA-010-DATA-SYS-SYS-ACTION-BUS-001 | DATA | BR-SYS-DATA-010 term_ref: TERM-SYS-005 | src-tauri/src/action_engine/spec.rs | 98 | - |
 | BR-SYS-DATA-010-GUARD-SYS-SYS-ACTION-BUS-002 | GUARD | BR-SYS-DATA-010 term_ref: TERM-SYS-005 | src-tauri/src/action_engine/spec.rs | 251 | - |
-| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | BR-SYS-VERIFY-003 term_ref: TERM-SYS-006 | src-tauri/src/lib.rs | 630 | - |
+| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | BR-SYS-VERIFY-003 term_ref: TERM-SYS-006 | src-tauri/src/lib.rs | 642 | - |
 
 #### SYS-UI-BRIDGE
 
@@ -1862,7 +1887,7 @@
 | BR-AG-DATA-001-GUARD-AG-AG-TOOL-044, BR-AG-DATA-008-GUARD-AG-AG-TOOL-044 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/blocks.rs | 238 |
 | BR-AG-DATA-001-QUERY-AG-AG-TOOL-011, BR-ED-DATA-003-QUERY-AG-AG-TOOL-011 | QUERY | AG-TOOL | src-tauri/src/ag/blocks.rs | 373 |
 | BR-AG-DATA-001-QUERY-AG-AG-TURN-010, BR-DOC-DATA-003-QUERY-AG-AG-TURN-010 | QUERY | AG-TURN | src-tauri/src/ag/blocks.rs | 671 |
-| BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-002-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 193 |
+| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 225 |
 | BR-AG-DATA-001-DATA-AG-AG-TURN-011, BR-AG-DATA-002-DATA-AG-AG-TURN-011, BR-AG-DATA-004-DATA-AG-AG-TURN-011, BR-AG-DATA-005-DATA-AG-AG-TURN-011, BR-AG-DATA-008-DATA-AG-AG-TURN-011 | DATA | AG-TURN | src-tauri/src/ag/prompt_runtime.rs | 739 |
 | BR-AG-DATA-001-QUERY-AG-AG-TURN-029 | QUERY | AG-TURN | src-tauri/src/ag/reference_runtime.rs | 330 |
 | BR-AG-STATE-002-QUERY-AG-AG-TOOL-012, BR-AG-DATA-001-QUERY-AG-AG-TOOL-012, BR-WS-DATA-001-QUERY-AG-AG-TOOL-012 | QUERY | AG-TOOL | src-tauri/src/ag/tool_exec.rs | 630 |
@@ -1993,7 +2018,7 @@
 | BR-AG-DATA-005-DATA-AG-AG-TOOL-058 | DATA | AG-TOOL | src-tauri/src/ag/blocks.rs | 756 |
 | BR-AG-DATA-002-DATA-AG-AG-TURN-055, BR-AG-DATA-005-DATA-AG-AG-TURN-055 | DATA | AG-TURN | src-tauri/src/ag/context.rs | 257 |
 | BR-AG-DATA-005-DATA-AG-AG-TURN-004 | DATA | AG-TURN | src-tauri/src/ag/context.rs | 592 |
-| BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-002-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 193 |
+| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 225 |
 | BR-AG-DATA-001-DATA-AG-AG-TURN-011, BR-AG-DATA-002-DATA-AG-AG-TURN-011, BR-AG-DATA-004-DATA-AG-AG-TURN-011, BR-AG-DATA-005-DATA-AG-AG-TURN-011, BR-AG-DATA-008-DATA-AG-AG-TURN-011 | DATA | AG-TURN | src-tauri/src/ag/prompt_runtime.rs | 739 |
 | BR-AG-DATA-005-DATA-AG-AG-TOOL-059, BR-AG-OBS-001-DATA-AG-AG-TOOL-059 | DATA | AG-TOOL | src-tauri/src/ag/tool_exec.rs | 1038 |
 | BR-AG-DATA-005-GUARD-AG-AG-TOOL-057, BR-AG-OBS-001-GUARD-AG-AG-TOOL-057 | GUARD | AG-TOOL | src-tauri/src/ag/tool_exec.rs | 1116 |
@@ -2003,13 +2028,13 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-006-EFFECT-AG-AG-MODEL-CATALOG-006 | EFFECT | AG-MODEL-CATALOG | src/store/modelStore.ts | 393 |
+| BR-AG-DATA-006-EFFECT-AG-AG-MODEL-CATALOG-006 | EFFECT | AG-MODEL-CATALOG | src/store/modelStore.ts | 432 |
 
 #### BR-AG-DATA-007 term_ref: TERM-AG-010
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-007-QUERY-AG-AG-MODEL-CATALOG-013 | QUERY | AG-MODEL-CATALOG, AG-ASSIST, AG-TURN | src/store/modelStore.ts | 367 |
+| BR-AG-DATA-007-QUERY-AG-AG-MODEL-CATALOG-013 | QUERY | AG-MODEL-CATALOG, AG-ASSIST, AG-TURN | src/store/modelStore.ts | 406 |
 
 #### BR-AG-DATA-008
 
@@ -2177,27 +2202,27 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-004 | QUERY | AG-MODEL-CATALOG | src/services/referencePayloadAttachments.ts | 193 |
-| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-005 | QUERY | AG-MODEL-CATALOG | src/store/modelStore.ts | 219 |
+| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-004 | QUERY | AG-MODEL-CATALOG | src/services/referencePayloadAttachments.ts | 194 |
+| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-005 | QUERY | AG-MODEL-CATALOG | src/store/modelStore.ts | 258 |
 | BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-003 | QUERY | AG-MODEL-CATALOG | src-tauri/src/ag/vision_tools.rs | 39 |
-| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-008 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 117 |
-| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-003 | QUERY | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 147 |
-| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-001 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 242 |
-| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-002 | QUERY | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 282 |
-| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-007 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 493 |
+| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-008 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 120 |
+| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-003 | QUERY | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 154 |
+| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-001 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 292 |
+| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-002 | QUERY | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 332 |
+| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-007 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 543 |
 
 #### BR-AG-DATA-019 term_ref: TERM-AG-037
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-006 | QUERY | AG-MODEL-CATALOG | src-tauri/src/ag/vision_observer.rs | 135 |
-| BR-AG-DATA-019-EFFECT-AG-AG-MODEL-CATALOG-005 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ag/vision_observer.rs | 254 |
+| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-006 | QUERY | AG-MODEL-CATALOG | src-tauri/src/ag/vision_observer.rs | 136 |
+| BR-AG-DATA-019-EFFECT-AG-AG-MODEL-CATALOG-005 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ag/vision_observer.rs | 255 |
 
 #### BR-AG-DATA-020
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-020-EFFECT-AG-AG-TURN-002, BR-AG-STATE-006-EFFECT-AG-AG-TURN-002 | EFFECT | AG-TURN, AG-VISUAL-WORKBENCH | src-tauri/src/ag/vision_observer.rs | 419 |
+| BR-AG-DATA-020-EFFECT-AG-AG-TURN-002, BR-AG-STATE-006-EFFECT-AG-AG-TURN-002 | EFFECT | AG-TURN, AG-VISUAL-WORKBENCH | src-tauri/src/ag/vision_observer.rs | 420 |
 
 #### BR-AG-DATA-020 term_ref: TERM-REF-006
 
@@ -2212,7 +2237,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-021-API-AG-AG-MAP-002 | API | AG-ACTION-ENGINE | src-tauri/src/ag/action_providers/mod.rs | 2464 |
+| BR-AG-DATA-021-API-AG-AG-MAP-002 | API | AG-ACTION-ENGINE | src-tauri/src/ag/action_providers/mod.rs | 2519 |
 | BR-AG-DATA-021-RB-AG-AG-MAP-001 | RB | AG-ACTION-ENGINE | src-tauri/src/map/mod.rs | 33 |
 
 #### BR-AG-OBS-001
@@ -2475,8 +2500,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-STATE-006-EFFECT-AG-AG-VISUAL-WORKBENCH-005 | EFFECT | AG-VISUAL-WORKBENCH | src-tauri/src/ag/vision_observer.rs | 380 |
-| BR-AG-DATA-020-EFFECT-AG-AG-TURN-002, BR-AG-STATE-006-EFFECT-AG-AG-TURN-002 | EFFECT | AG-TURN, AG-VISUAL-WORKBENCH | src-tauri/src/ag/vision_observer.rs | 419 |
+| BR-AG-STATE-006-EFFECT-AG-AG-VISUAL-WORKBENCH-005 | EFFECT | AG-VISUAL-WORKBENCH | src-tauri/src/ag/vision_observer.rs | 381 |
+| BR-AG-DATA-020-EFFECT-AG-AG-TURN-002, BR-AG-STATE-006-EFFECT-AG-AG-TURN-002 | EFFECT | AG-TURN, AG-VISUAL-WORKBENCH | src-tauri/src/ag/vision_observer.rs | 420 |
 
 #### BR-AG-STATE-007
 
@@ -2567,35 +2592,104 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AST-DATA-001-QUERY-AST-AST-MEMORY-004 | QUERY | AST-MEMORY | src-tauri/src/ast/store.rs | 22 |
-| BR-AST-DATA-001-QUERY-AST-AST-MEMORY-002 | QUERY | AST-MEMORY | src-tauri/src/ast/store.rs | 50 |
-
-#### BR-AST-DATA-001 term_ref: TERM-AST-002
-
-| codes | type | chain | 文件 | 行号 |
-| --- | --- | --- | --- | --- |
-| BR-SYS-DATA-007-API-AST-AST-MEMORY-001, BR-AST-DATA-001-API-AST-AST-MEMORY-001 | API | AST-MEMORY, REF-INJECT, IPC-CALL | src-tauri/src/ast/routes.rs | 6 |
-| BR-SYS-DATA-007-QUERY-AST-AST-MEMORY-003, BR-AST-DATA-001-QUERY-AST-AST-MEMORY-003 | QUERY | AST-MEMORY, REF-INJECT | src-tauri/src/ast/store.rs | 72 |
+| BR-AST-DATA-001-API-AST-AST-MEMORY-951, BR-AST-DATA-004-API-AST-AST-MEMORY-951 | API | AST-MEMORY | src/services/astService.ts | 35 |
+| BR-SYS-DATA-007-API-AST-AST-MEMORY-940, BR-AST-DATA-001-API-AST-AST-MEMORY-940, BR-AST-DATA-003-API-AST-AST-MEMORY-940 | API | AST-MEMORY, REF-INJECT, IPC-CALL | src-tauri/src/ast/routes.rs | 60 |
+| BR-AST-DATA-001-API-AST-AST-MEMORY-941, BR-AST-DATA-003-API-AST-AST-MEMORY-941, BR-AST-DATA-004-API-AST-AST-MEMORY-941 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 106 |
+| BR-AST-DATA-001-QUERY-AST-AST-MEMORY-901, BR-AST-DATA-002-QUERY-AST-AST-MEMORY-901 | QUERY | AST-MEMORY | src-tauri/src/ast/store.rs | 25 |
+| BR-AST-DATA-001-QUERY-AST-AST-MEMORY-902 | QUERY | AST-MEMORY | src-tauri/src/ast/store.rs | 57 |
+| BR-SYS-DATA-007-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-001-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-903 | QUERY | AST-MEMORY, REF-INJECT | src-tauri/src/ast/store.rs | 79 |
+| BR-AST-DATA-001-QUERY-AST-AST-MEMORY-904, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-904 | QUERY | AST-MEMORY | src-tauri/src/ast/store.rs | 98 |
 
 #### BR-AST-DATA-002
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AST-DATA-002-QUERY-AST-AST-MEMORY-001 | QUERY | AST-MEMORY | src-tauri/src/ast/supply.rs | 26 |
+| BR-AST-DATA-002-API-AST-AST-MEMORY-953, BR-AST-DATA-003-API-AST-AST-MEMORY-953 | API | AST-MEMORY | src/services/astService.ts | 65 |
+| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 225 |
+| BR-AST-DATA-002-EFFECT-AST-AST-MEMORY-912, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-912 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 285 |
+| BR-AST-DATA-002-API-AST-AST-MEMORY-943, BR-AST-DATA-003-API-AST-AST-MEMORY-943 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 193 |
+| BR-AST-DATA-001-QUERY-AST-AST-MEMORY-901, BR-AST-DATA-002-QUERY-AST-AST-MEMORY-901 | QUERY | AST-MEMORY | src-tauri/src/ast/store.rs | 25 |
+| BR-AST-DATA-002-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-003-QUERY-AST-AST-MEMORY-920 | QUERY | AST-MEMORY | src-tauri/src/ast/supply.rs | 26 |
+| BR-AST-DATA-002-EFFECT-AST-AST-MEMORY-934, BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-934 | EFFECT | AST-MEMORY | src-tauri/src/ast/user.rs | 283 |
 
-#### BR-AST-DATA-002 term_ref: TERM-AG-001
+#### BR-AST-DATA-003
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-002-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 193 |
+| BR-SYS-DATA-007-API-AST-AST-MEMORY-955, BR-AST-DATA-003-API-AST-AST-MEMORY-955, BR-AST-DATA-004-API-AST-AST-MEMORY-955 | API | AST-MEMORY | src/components/ws/MemoryPanel.tsx | 53 |
+| BR-AST-DATA-001-API-AST-AST-MEMORY-941, BR-AST-DATA-003-API-AST-AST-MEMORY-941, BR-AST-DATA-004-API-AST-AST-MEMORY-941 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 106 |
+| BR-AST-DATA-002-API-AST-AST-MEMORY-943, BR-AST-DATA-003-API-AST-AST-MEMORY-943 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 193 |
+| BR-AST-STATE-001-API-AST-AST-MEMORY-944, BR-AST-DATA-003-API-AST-AST-MEMORY-944 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 230 |
+| BR-AST-DATA-002-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-003-QUERY-AST-AST-MEMORY-920 | QUERY | AST-MEMORY | src-tauri/src/ast/supply.rs | 26 |
+| BR-AST-DATA-003-QUERY-AST-AST-MEMORY-931, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-931 | QUERY | AST-MEMORY | src-tauri/src/ast/user.rs | 79 |
+| BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-932, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-932 | EFFECT | AST-MEMORY | src-tauri/src/ast/user.rs | 116 |
+| BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-933, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-933 | EFFECT | AST-MEMORY | src-tauri/src/ast/user.rs | 211 |
+
+#### BR-AST-DATA-003 term_ref: TERM-AG-001
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 225 |
+
+#### BR-AST-DATA-003 term_ref: TERM-AST-002
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-SYS-DATA-007-API-AST-AST-MEMORY-950, BR-AST-DATA-003-API-AST-AST-MEMORY-950 | API | AST-MEMORY | src/services/astService.ts | 22 |
+| BR-AST-STATE-001-API-AST-AST-MEMORY-954, BR-AST-DATA-003-API-AST-AST-MEMORY-954 | API | AST-MEMORY | src/services/astService.ts | 78 |
+| BR-SYS-DATA-007-API-AST-AST-MEMORY-940, BR-AST-DATA-001-API-AST-AST-MEMORY-940, BR-AST-DATA-003-API-AST-AST-MEMORY-940 | API | AST-MEMORY, REF-INJECT, IPC-CALL | src-tauri/src/ast/routes.rs | 60 |
+
+#### BR-AST-DATA-003 term_ref: TERM-AST-003
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-AST-DATA-002-API-AST-AST-MEMORY-953, BR-AST-DATA-003-API-AST-AST-MEMORY-953 | API | AST-MEMORY | src/services/astService.ts | 65 |
+| BR-AST-DATA-003-QUERY-AST-AST-MEMORY-930 | QUERY | AST-MEMORY | src-tauri/src/ast/user.rs | 50 |
+| BR-AST-DATA-002-EFFECT-AST-AST-MEMORY-934, BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-934 | EFFECT | AST-MEMORY | src-tauri/src/ast/user.rs | 283 |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-935, BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-935 | EFFECT | AST-MEMORY | src-tauri/src/ast/user.rs | 311 |
+
+#### BR-AST-DATA-004
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-910, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-910 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 98 |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-911, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-911 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 206 |
+| BR-AST-DATA-002-EFFECT-AST-AST-MEMORY-912, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-912 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 285 |
+| BR-AST-STATE-001-API-AST-AST-MEMORY-942, BR-AST-DATA-004-API-AST-AST-MEMORY-942 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 156 |
+| BR-AST-DATA-001-QUERY-AST-AST-MEMORY-904, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-904 | QUERY | AST-MEMORY | src-tauri/src/ast/store.rs | 98 |
+
+#### BR-AST-DATA-004 term_ref: TERM-AST-002
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-SYS-DATA-007-API-AST-AST-MEMORY-955, BR-AST-DATA-003-API-AST-AST-MEMORY-955, BR-AST-DATA-004-API-AST-AST-MEMORY-955 | API | AST-MEMORY | src/components/ws/MemoryPanel.tsx | 53 |
+| BR-AST-DATA-001-API-AST-AST-MEMORY-951, BR-AST-DATA-004-API-AST-AST-MEMORY-951 | API | AST-MEMORY | src/services/astService.ts | 35 |
+| BR-AST-STATE-001-API-AST-AST-MEMORY-952, BR-AST-DATA-004-API-AST-AST-MEMORY-952 | API | AST-MEMORY | src/services/astService.ts | 52 |
+| BR-SYS-DATA-007-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-001-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-903 | QUERY | AST-MEMORY, REF-INJECT | src-tauri/src/ast/store.rs | 79 |
+
+#### BR-AST-DATA-004 term_ref: TERM-AST-003
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-AST-DATA-001-API-AST-AST-MEMORY-941, BR-AST-DATA-003-API-AST-AST-MEMORY-941, BR-AST-DATA-004-API-AST-AST-MEMORY-941 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 106 |
+| BR-AST-DATA-003-QUERY-AST-AST-MEMORY-931, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-931 | QUERY | AST-MEMORY | src-tauri/src/ast/user.rs | 79 |
+| BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-932, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-932 | EFFECT | AST-MEMORY | src-tauri/src/ast/user.rs | 116 |
+| BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-933, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-933 | EFFECT | AST-MEMORY | src-tauri/src/ast/user.rs | 211 |
 
 #### BR-AST-STATE-001
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AST-STATE-001-RB-AST-AST-MEMORY-001 | RB | AST-MEMORY | src-tauri/src/ast/capture.rs | 56 |
-| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-001 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 91 |
-| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-002 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 135 |
+| BR-AST-STATE-001-API-AST-AST-MEMORY-952, BR-AST-DATA-004-API-AST-AST-MEMORY-952 | API | AST-MEMORY | src/services/astService.ts | 52 |
+| BR-AST-STATE-001-API-AST-AST-MEMORY-954, BR-AST-DATA-003-API-AST-AST-MEMORY-954 | API | AST-MEMORY | src/services/astService.ts | 78 |
+| BR-AST-STATE-001-RB-AST-AST-MEMORY-001 | RB | AST-MEMORY | src-tauri/src/ast/capture.rs | 63 |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-910, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-910 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 98 |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-911, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-911 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 206 |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-913 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 319 |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-914 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 342 |
+| BR-AST-STATE-001-API-AST-AST-MEMORY-942, BR-AST-DATA-004-API-AST-AST-MEMORY-942 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 156 |
+| BR-AST-STATE-001-API-AST-AST-MEMORY-944, BR-AST-DATA-003-API-AST-AST-MEMORY-944 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 230 |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-935, BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-935 | EFFECT | AST-MEMORY | src-tauri/src/ast/user.rs | 311 |
 
 #### BR-CBT-DATA-001
 
@@ -3612,7 +3706,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | REF-INJECT | src/components/ag/Composer.tsx | 84 |
+| BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | REF-INJECT | src/components/ag/Composer.tsx | 89 |
 | BR-REF-DATA-004-RB-REF-REF-INJECT-001 | RB | REF-INJECT | src/services/referencePayload.ts | 521 |
 
 #### BR-REF-DATA-005
@@ -3627,7 +3721,8 @@
 | --- | --- | --- | --- | --- |
 | BR-REF-DATA-005-EFFECT-REF-REF-INJECT-003 | EFFECT | REF-INJECT | src/services/referencePayloadAttachments.ts | 2 |
 | BR-REF-DATA-005-EFFECT-REF-REF-INJECT-002 | EFFECT | REF-INJECT | src-tauri/src/ag/attachments.rs | 400 |
-| BR-REF-DATA-005-QUERY-REF-REF-INJECT-004 | QUERY | REF-INJECT | src-tauri/src/ag/attachments.rs | 654 |
+| BR-REF-DATA-005-QUERY-REF-REF-INJECT-004 | QUERY | REF-INJECT | src-tauri/src/ag/attachments.rs | 657 |
+| BR-REF-DATA-005-API-REF-REF-INJECT-005 | API | REF-INJECT | src-tauri/src/ag/screen_capture.rs | 300 |
 
 #### BR-REF-VERIFY-001
 
@@ -3685,7 +3780,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | IPC-CALL | src-tauri/src/lib.rs | 358 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | IPC-CALL | src-tauri/src/lib.rs | 363 |
 
 #### BR-SYS-DATA-005
 
@@ -3715,14 +3810,10 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-007-API-AST-AST-MEMORY-001, BR-AST-DATA-001-API-AST-AST-MEMORY-001 | API | AST-MEMORY, REF-INJECT, IPC-CALL | src-tauri/src/ast/routes.rs | 6 |
-| BR-SYS-DATA-007-QUERY-AST-AST-MEMORY-003, BR-AST-DATA-001-QUERY-AST-AST-MEMORY-003 | QUERY | AST-MEMORY, REF-INJECT | src-tauri/src/ast/store.rs | 72 |
-
-#### BR-SYS-DATA-007 term_ref: TERM-AST-002
-
-| codes | type | chain | 文件 | 行号 |
-| --- | --- | --- | --- | --- |
-| BR-SYS-DATA-007-API-AST-AST-MEMORY-002 | API | AST-MEMORY | src/services/astService.ts | 17 |
+| BR-SYS-DATA-007-API-AST-AST-MEMORY-955, BR-AST-DATA-003-API-AST-AST-MEMORY-955, BR-AST-DATA-004-API-AST-AST-MEMORY-955 | API | AST-MEMORY | src/components/ws/MemoryPanel.tsx | 53 |
+| BR-SYS-DATA-007-API-AST-AST-MEMORY-950, BR-AST-DATA-003-API-AST-AST-MEMORY-950 | API | AST-MEMORY | src/services/astService.ts | 22 |
+| BR-SYS-DATA-007-API-AST-AST-MEMORY-940, BR-AST-DATA-001-API-AST-AST-MEMORY-940, BR-AST-DATA-003-API-AST-AST-MEMORY-940 | API | AST-MEMORY, REF-INJECT, IPC-CALL | src-tauri/src/ast/routes.rs | 60 |
+| BR-SYS-DATA-007-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-001-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-903 | QUERY | AST-MEMORY, REF-INJECT | src-tauri/src/ast/store.rs | 79 |
 
 #### BR-SYS-DATA-007 term_ref: TERM-REF-003
 
@@ -3848,7 +3939,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-PERSIST-001-EFFECT-SYS-DATA-MIGRATE-001 | EFFECT | DATA-MIGRATE | src-tauri/src/db/mod.rs | 592 |
+| BR-SYS-PERSIST-001-EFFECT-SYS-DATA-MIGRATE-001 | EFFECT | DATA-MIGRATE | src-tauri/src/db/mod.rs | 617 |
 
 #### BR-SYS-PERSIST-001 term_ref: TERM-AG-019
 
@@ -3879,7 +3970,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | APP-CLOSE | src/shell/App.tsx | 80 |
-| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | APP-CLOSE | src-tauri/src/lib.rs | 982 |
+| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | APP-CLOSE | src-tauri/src/lib.rs | 994 |
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | APP-CLOSE | src-tauri/src/workspace/routes.rs | 1507 |
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-002 | EFFECT | APP-CLOSE | src-tauri/src/workspace/routes.rs | 1580 |
 
@@ -4077,7 +4168,7 @@
 | --- | --- | --- | --- | --- |
 | BR-SYS-VERIFY-003-EFFECT-SYS-SYS-ACTION-BUS-005 | EFFECT | SYS-ACTION-BUS | src-tauri/src/action_engine/registry.rs | 298 |
 | BR-SYS-VERIFY-003-IO-SYS-SYS-ACTION-BUS-006 | IO | SYS-ACTION-BUS | src-tauri/src/action_engine/router.rs | 37 |
-| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | SYS-ACTION-BUS | src-tauri/src/lib.rs | 630 |
+| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | SYS-ACTION-BUS | src-tauri/src/lib.rs | 642 |
 
 #### BR-TPL-DATA-001
 
@@ -4367,7 +4458,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-007 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 493 |
+| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-007 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 543 |
 
 #### TERM-AG-012
 
@@ -4531,6 +4622,18 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-AG-DATA-002-RB-AG-AG-TURN-102 | RB | AG-TURN | src-tauri/src/ag/prompt_packs.rs | 21 |
+
+#### TERM-AST-003
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-SYS-DATA-007-API-AST-AST-MEMORY-955, BR-AST-DATA-003-API-AST-AST-MEMORY-955, BR-AST-DATA-004-API-AST-AST-MEMORY-955 | API | AST-MEMORY | src/components/ws/MemoryPanel.tsx | 53 |
+| BR-SYS-DATA-007-API-AST-AST-MEMORY-950, BR-AST-DATA-003-API-AST-AST-MEMORY-950 | API | AST-MEMORY | src/services/astService.ts | 22 |
+| BR-AST-DATA-001-API-AST-AST-MEMORY-951, BR-AST-DATA-004-API-AST-AST-MEMORY-951 | API | AST-MEMORY | src/services/astService.ts | 35 |
+| BR-AST-STATE-001-API-AST-AST-MEMORY-952, BR-AST-DATA-004-API-AST-AST-MEMORY-952 | API | AST-MEMORY | src/services/astService.ts | 52 |
+| BR-AST-STATE-001-API-AST-AST-MEMORY-954, BR-AST-DATA-003-API-AST-AST-MEMORY-954 | API | AST-MEMORY | src/services/astService.ts | 78 |
+| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 225 |
+| BR-SYS-DATA-007-API-AST-AST-MEMORY-940, BR-AST-DATA-001-API-AST-AST-MEMORY-940, BR-AST-DATA-003-API-AST-AST-MEMORY-940 | API | AST-MEMORY, REF-INJECT, IPC-CALL | src-tauri/src/ast/routes.rs | 60 |
 
 #### TERM-CLOUD-003
 
@@ -4723,7 +4826,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | REF-INJECT | src/components/ag/Composer.tsx | 84 |
+| BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | REF-INJECT | src/components/ag/Composer.tsx | 89 |
 | BR-REF-DATA-004-RB-REF-REF-INJECT-001 | RB | REF-INJECT | src/services/referencePayload.ts | 521 |
 | BR-AG-DATA-003-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-007-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-008-DATA-AG-AG-TARGETSET-001 | DATA | AG-TURN, AG-TOOL | src-tauri/src/ag/target_set.rs | 32 |
 
@@ -4805,25 +4908,25 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 53；Rust 内联测试文件 168；Rust 集成测试文件 2；测试用例约 2243。
+动态发现：前端测试文件 54；Rust 内联测试文件 170；Rust 集成测试文件 2；测试用例约 2265。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
 | CORE | high | 11 | 379 | component:2, governance:2, service:2, unit:5 | 2/2 → 2 |
 | SYS | critical | 60 | 1113 | component:6, integration:2, service:6, state:1, unit:45 | 3/3 → 3 |
-| WS | critical | 28 | 533 | component:1, integration:1, service:4, unit:22 | 2/2 → 2 |
+| WS | critical | 29 | 539 | component:2, integration:1, service:4, unit:22 | 2/2 → 2 |
 | ED | critical | 50 | 1136 | component:6, service:10, state:1, unit:33 | 30/30 → 30 |
 | DE | critical | 27 | 606 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
-| AG | critical | 99 | 1117 | component:3, governance:1, integration:2, service:4, state:1, unit:88 | 4/4 → 4 |
+| AG | critical | 100 | 1127 | component:3, governance:1, integration:2, service:4, state:1, unit:89 | 4/4 → 4 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
 | DOC | critical | 40 | 603 | component:2, service:2, unit:36 | 1/1 → 1 |
 | PRV | high | 13 | 310 | component:3, service:2, unit:8 | 3/3 → 3 |
-| REF | high | 12 | 286 | component:1, service:2, unit:9 | 1/1 → 1 |
-| AST | high | 4 | 12 | unit:4 | 0/0 → 0 |
+| REF | high | 13 | 292 | component:1, service:2, unit:10 | 1/1 → 1 |
+| AST | high | 7 | 38 | component:1, unit:6 | 1/1 → 1 |
 | KB | high | 4 | 21 | unit:4 | 0/0 → 0 |
 | TPL | high | 3 | 8 | unit:3 | 0/0 → 0 |
 | ACCT | critical | 7 | 28 | unit:7 | 0/0 → 0 |
-| ENT | critical | 13 | 53 | unit:13 | 0/0 → 0 |
+| ENT | critical | 13 | 56 | unit:13 | 0/0 → 0 |
 | GW | high | 0 | 0 | none | 0/0 → 0 |
 | WEB | low | 5 | 44 | unit:5 | 5/5 → 5 |
 

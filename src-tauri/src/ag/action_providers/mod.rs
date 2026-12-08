@@ -2013,9 +2013,34 @@ impl ActionProvider for LocalAssetsReadProvider {
             ),
             Arc::new(|handle, _params| {
                 let entries = handle.query_db(|conn| {
-                    crate::ast::store::list_active(conn, handle.workspace_id()).map_err(|e| {
+                    let mut out: Vec<Value> = Vec::new();
+                    for e in crate::ast::user::list_manageable(conn, false).map_err(|e| {
+                        IpcError::new("AST_DB_ERROR", &format!("读取用户级记忆失败: {e}"), true, false)
+                    })? {
+                        out.push(json!({
+                            "entryId": e.entry_id,
+                            "memoryKind": e.memory_kind,
+                            "content": e.content,
+                            "status": e.status,
+                            "enabled": e.enabled,
+                            "originTurn": e.origin_turn,
+                            "scope": "user",
+                        }));
+                    }
+                    for e in crate::ast::store::list_manageable(conn, handle.workspace_id()).map_err(|e| {
                         IpcError::new("AST_DB_ERROR", &format!("读取项目记忆失败: {e}"), true, false)
-                    })
+                    })? {
+                        out.push(json!({
+                            "entryId": e.entry_id,
+                            "memoryKind": e.memory_kind,
+                            "content": e.content,
+                            "status": e.status,
+                            "enabled": e.enabled,
+                            "originTurn": e.origin_turn,
+                            "scope": "workspace",
+                        }));
+                    }
+                    Ok(out)
                 })?;
                 Ok(json!({
                     "count": entries.len(),
@@ -2030,17 +2055,23 @@ impl ActionProvider for LocalAssetsReadProvider {
                 ActionDomain::Asset,
                 ActionRuntime::BackendRust,
                 SideEffectTier::S1ReversibleLocal,
-                "仅在用户明确要求“记住某条写作偏好/风格/设定”时，受控写入当前工作区项目记忆（严禁后台静默自动抽取）",
+                "仅在用户明确要求“记住某条写作偏好/风格/设定”时，受控写入当前工作区项目记忆或本机用户级写作偏好（严禁后台静默自动抽取）",
                 &["memory", "preference", "记住偏好", "保存写作习惯", "记录风格要求"],
                 json!({
                     "type": "object",
                     "properties": {
                         "kind": {
                             "type": "string",
-                            "enum": ["preference", "style", "fact", "session_context"],
-                            "description": "记忆类型：preference=写作偏好，style=风格/用词禁令，fact=核心设定，session_context=短期背景"
+                            "enum": ["preference", "style", "fact"],
+                            "description": "记忆类型：preference=写作偏好，style=风格/用词禁令，fact=核心设定（仅项目级；用户级只允许 preference/style）"
                         },
-                        "content": { "type": "string", "minLength": 2, "maxLength": 400, "description": "用户明确要求记住的精炼规则或设定" }
+                        "content": { "type": "string", "minLength": 1, "maxLength": 400, "description": "用户明确要求记住的精炼规则或设定" },
+                        "scope": {
+                            "type": "string",
+                            "enum": ["workspace", "user"],
+                            "default": "workspace",
+                            "description": "workspace=仅当前项目；user=本机全局所有项目生效（仅 preference/style，且不得写入项目私密事实）"
+                        }
                     },
                     "required": ["kind", "content"]
                 }),
@@ -2051,6 +2082,11 @@ impl ActionProvider for LocalAssetsReadProvider {
             Arc::new(|handle, params| {
                 let kind = params.get("kind").and_then(Value::as_str).unwrap_or("").trim();
                 let content = params.get("content").and_then(Value::as_str).unwrap_or("").trim();
+                let scope = params
+                    .get("scope")
+                    .and_then(Value::as_str)
+                    .unwrap_or("workspace")
+                    .trim();
                 if content.is_empty() || content.chars().count() > 400 {
                     return Err(IpcError::new(
                         "AST_INVALID_CONTENT",
@@ -2060,20 +2096,30 @@ impl ActionProvider for LocalAssetsReadProvider {
                     ));
                 }
                 let origin = format!("explicit-action:{}", handle.read().turn_id());
-                let ws_id = handle.read().workspace_id().to_string();
-                let entry_id = handle.mutate_local_assets_db(|conn| {
-                    crate::ast::capture::capture_memory(
-                        conn,
-                        &ws_id,
-                        kind,
-                        content,
-                        &origin,
-                    )
-                })?;
+                let (entry_id, deduped) = if scope == "user" {
+                    let outcome = handle.mutate_local_assets_db(|conn| {
+                        crate::ast::user::create_memory_detailed(conn, kind, content, &origin)
+                    })?;
+                    (outcome.entry_id, outcome.deduped)
+                } else {
+                    let ws_id = handle.read().workspace_id().to_string();
+                    let outcome = handle.mutate_local_assets_db(|conn| {
+                        crate::ast::capture::capture_memory_detailed(
+                            conn,
+                            &ws_id,
+                            kind,
+                            content,
+                            &origin,
+                        )
+                    })?;
+                    (outcome.entry_id, outcome.deduped)
+                };
                 Ok(json!({
                     "ok": true,
                     "entryId": entry_id,
                     "kind": kind,
+                    "scope": if scope == "user" { "user" } else { "workspace" },
+                    "deduped": deduped,
                     "reversibleBy": "ast.revoke_memory",
                 }))
             }),
@@ -2085,7 +2131,7 @@ impl ActionProvider for LocalAssetsReadProvider {
                 ActionDomain::Asset,
                 ActionRuntime::BackendRust,
                 SideEffectTier::S1ReversibleLocal,
-                "按 entryId 撤销当前工作区中的一条项目记忆（撤销后即刻停止供给且不可复活）",
+                "按 entryId 撤销当前工作区项目记忆或本机用户级偏好（撤销后即刻停止供给且不可复活）",
                 &["memory", "revoke", "忘掉偏好", "删除记忆", "撤销记忆"],
                 json!({
                     "type": "object",
@@ -2113,14 +2159,23 @@ impl ActionProvider for LocalAssetsReadProvider {
                         false,
                     ));
                 }
+                let is_user = entry_id.starts_with("umem_");
+                let ws_id = handle.read().workspace_id().to_string();
                 let revoked = handle.mutate_local_assets_db(|conn| {
-                    crate::ast::capture::revoke_memory(conn, entry_id).map_err(|e| {
-                        IpcError::new("AST_DB_ERROR", &format!("撤销记忆失败: {e}"), true, false)
-                    })
+                    if is_user {
+                        crate::ast::user::revoke_memory(conn, entry_id).map_err(|e| {
+                            IpcError::new("AST_DB_ERROR", &format!("撤销用户级记忆失败: {e}"), true, false)
+                        })
+                    } else {
+                        crate::ast::capture::revoke_memory_scoped(conn, &ws_id, entry_id).map_err(|e| {
+                            IpcError::new("AST_DB_ERROR", &format!("撤销项目记忆失败: {e}"), true, false)
+                        })
+                    }
                 })?;
                 Ok(json!({
                     "ok": true,
                     "entryId": entry_id,
+                    "scope": if is_user { "user" } else { "workspace" },
                     "revoked": revoked,
                 }))
             }),
