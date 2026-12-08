@@ -194,7 +194,7 @@ pub(crate) fn op_duplicate_slide(package: &mut Package, source_slide_part: &str)
         }
     }
     if let (Some(notes), Some(notes_ty)) = (notes_src, notes_type) {
-        if let Some(dst_notes) = duplicate_notes_slide(package, &notes)? {
+        if let Some(dst_notes) = duplicate_notes_slide(package, &notes, &new_part)? {
             let rid = next_rel_id_after(&used_ids);
             let target = relative_target_between(&new_part, &dst_notes);
             rebuilt.push_str(&format!(
@@ -228,6 +228,58 @@ pub(crate) fn op_delete_slide(package: &mut Package, slide_part: &str) -> Result
     }
     let span = target_span.ok_or("slide not found in presentation")?;
     let notes_part = find_internal_rel(package, slide_part, "/notesSlide").map(|(_, part)| part);
+    // Collect GC candidates reachable from the deleted slide before its rels disappear.
+    let mut gc_candidates: Vec<String> = Vec::new();
+    let slide_rels = rels_path_for(slide_part)?;
+    if package.has_part(&slide_rels) {
+        let rels_root = parse(&package.read(&slide_rels)?)?;
+        for rel in rels_root.path(&["rel:Relationship"]) {
+            if rel
+                .attrs
+                .get("TargetMode")
+                .is_some_and(|mode| mode != "Internal")
+            {
+                continue;
+            }
+            let (Ok(ty), Ok(tgt)) = (rel.attr("Type"), rel.attr("Target")) else {
+                continue;
+            };
+            let Ok(resolved) = resolve_rel_target(slide_part, tgt) else {
+                continue;
+            };
+            let candidate = resolved.starts_with("ppt/media/")
+                || resolved.starts_with("ppt/charts/")
+                || resolved.starts_with("ppt/embeddings/");
+            if !candidate {
+                continue;
+            }
+            gc_candidates.push(resolved.clone());
+            if ty.ends_with("/chart") && package.has_part(&resolved) {
+                if let Ok(chart_rels) = rels_path_for(&resolved) {
+                    if package.has_part(&chart_rels) {
+                        if let Ok(chart_root) = parse(&package.read(&chart_rels)?) {
+                            for child in chart_root.path(&["rel:Relationship"]) {
+                                if child
+                                    .attrs
+                                    .get("TargetMode")
+                                    .is_some_and(|mode| mode != "Internal")
+                                {
+                                    continue;
+                                }
+                                if let Ok(child_target) = child.attr("Target") {
+                                    if let Ok(child_part) =
+                                        resolve_rel_target(&resolved, child_target)
+                                    {
+                                        gc_candidates.push(child_part);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     let mut out_pres = pres_xml.to_vec();
     out_pres.splice(span, std::iter::empty());
     package.set(main.clone(), out_pres)?;
@@ -250,6 +302,21 @@ pub(crate) fn op_delete_slide(package: &mut Package, slide_part: &str) -> Result
                 package.remove_part(&notes_rels);
             }
             remove_content_type_override(package, &notes)?;
+        }
+    }
+    // Reclaim media/chart/embedding parts that only the deleted slide referenced.
+    for candidate in gc_candidates {
+        if !package.has_part(&candidate) || part_referenced_by_rels(package, &candidate) {
+            continue;
+        }
+        package.remove_part(&candidate);
+        if let Ok(rels) = rels_path_for(&candidate) {
+            if package.has_part(&rels) {
+                package.remove_part(&rels);
+            }
+        }
+        if candidate.ends_with(".xml") {
+            remove_content_type_override(package, &candidate)?;
         }
     }
     Ok(())
@@ -368,8 +435,9 @@ pub(crate) fn create_notes_slide(package: &mut Package, slide_part: &str, text: 
 
     if let Some(master) = master {
         let target = relative_target_between(&notes_part, &master);
+        let slide_target = relative_target_between(&notes_part, slide_part);
         let rels = format!(
-            r#"{}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{OFFICE_RELS}/notesMaster" Target="{target}"/></Relationships>"#,
+            r#"{}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{OFFICE_RELS}/notesMaster" Target="{target}"/><Relationship Id="rId2" Type="{OFFICE_RELS}/slide" Target="{slide_target}"/></Relationships>"#,
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
         );
         package.set(rels_path_for(&notes_part)?, rels.into_bytes())?;
@@ -486,7 +554,11 @@ pub(crate) fn duplicate_chart_part(package: &mut Package, src_chart: &str) -> Re
 
 /// Copy a notes slide so the duplicate owns independent notes text. Returns `None` when the
 /// destination package has no notes master (a notes slide would then be invalid).
-pub(crate) fn duplicate_notes_slide(package: &mut Package, src_notes: &str) -> Result<Option<String>> {
+pub(crate) fn duplicate_notes_slide(
+    package: &mut Package,
+    src_notes: &str,
+    new_slide_part: &str,
+) -> Result<Option<String>> {
     let Some(dst_master) = package
         .all_part_names()
         .into_iter()
@@ -507,10 +579,13 @@ pub(crate) fn duplicate_notes_slide(package: &mut Package, src_notes: &str) -> R
     )?;
     let src_rels = rels_path_for(src_notes)?;
     let mut rebuilt = rels_header();
+    let mut reused_ids: BTreeSet<String> = BTreeSet::new();
+    let mut has_slide_backrel = false;
     if package.has_part(&src_rels) {
         let rels_root = parse(&package.read(&src_rels)?)?;
         for rel in rels_root.path(&["rel:Relationship"]) {
             let Ok(id) = rel.attr("Id") else { continue };
+            reused_ids.insert(id.to_owned());
             let Ok(ty) = rel.attr("Type") else { continue };
             let Ok(tgt) = rel.attr("Target") else { continue };
             if rel
@@ -531,11 +606,27 @@ pub(crate) fn duplicate_notes_slide(package: &mut Package, src_notes: &str) -> R
                 ));
                 continue;
             }
+            // The copied notes slide must point back at the *new* slide, not the source slide.
+            if ty.ends_with("/slide") {
+                let target = relative_target_between(&dst_notes, new_slide_part);
+                rebuilt.push_str(&format!(
+                    "<Relationship Id=\"{id}\" Type=\"{ty}\" Target=\"{target}\"/>"
+                ));
+                has_slide_backrel = true;
+                continue;
+            }
             rebuilt.push_str(&format!(
                 "<Relationship Id=\"{id}\" Type=\"{ty}\" Target=\"{}\"/>",
                 quick_xml::escape::escape(tgt)
             ));
         }
+    }
+    if !has_slide_backrel {
+        let id = next_rel_id_after(&reused_ids);
+        let target = relative_target_between(&dst_notes, new_slide_part);
+        rebuilt.push_str(&format!(
+            "<Relationship Id=\"{id}\" Type=\"{OFFICE_RELS}/slide\" Target=\"{target}\"/>"
+        ));
     }
     rebuilt.push_str("</Relationships>");
     package.set(rels_path_for(&dst_notes)?, rebuilt.into_bytes())?;
@@ -731,8 +822,17 @@ pub(crate) fn op_import_slide_from_bytes(
         }
     }
     if !has_layout {
+        let used: BTreeSet<String> = parse(&rebuilt_rels.as_bytes().to_vec())
+            .map(|root| {
+                root.path(&["rel:Relationship"])
+                    .into_iter()
+                    .filter_map(|rel| rel.attr("Id").ok().map(ToOwned::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let layout_rid = next_rel_id_after(&used);
         rebuilt_rels.push_str(&format!(
-            "<Relationship Id=\"rId999\" Type=\"{OFFICE_RELS}/slideLayout\" Target=\"{dst_layout_rel}\"/>"
+            "<Relationship Id=\"{layout_rid}\" Type=\"{OFFICE_RELS}/slideLayout\" Target=\"{dst_layout_rel}\"/>"
         ));
     }
     rebuilt_rels.push_str("</Relationships>");
@@ -1260,3 +1360,127 @@ pub(crate) fn chart_value(package: &mut Package, page: usize, id: &str, old: i32
 
 pub use crate::doc::pptx_template::create_blank_pptx_bytes;
 
+
+/// Validate that a layout part exists and lives under `ppt/slideLayouts/`.
+pub(crate) fn ensure_layout_part(package: &Package, layout_part: &str) -> Result<()> {
+    if !layout_part.starts_with("ppt/slideLayouts/") || !layout_part.ends_with(".xml") {
+        return Err("layout part must be ppt/slideLayouts/*.xml".into());
+    }
+    if !package.has_part(layout_part) {
+        return Err(format!("slide layout not found: {layout_part}").into());
+    }
+    Ok(())
+}
+
+/// Build the placeholder skeleton for a new slide from its layout.
+fn layout_placeholder_skeleton(package: &Package, layout_part: &str) -> Result<String> {
+    let xml = package.read(layout_part)?;
+    let root = parse(&xml)?;
+    let mut out = String::new();
+    for (index, sp) in root.path(&["p:cSld", "p:spTree", "p:sp"]).iter().enumerate() {
+        let Some(ph) = sp.path(&["p:nvSpPr", "p:nvPr", "p:ph"]).into_iter().next() else {
+            continue;
+        };
+        let ph_type = ph.attrs.get("type").cloned().unwrap_or_else(|| "obj".to_owned());
+        let ph_idx = ph.attrs.get("idx").cloned();
+        let name = sp
+            .path(&["p:nvSpPr", "p:cNvPr"])
+            .first()
+            .and_then(|n| n.attr("name").ok())
+            .unwrap_or("Placeholder")
+            .to_owned();
+        let xfrm = sp
+            .path(&["p:spPr", "a:xfrm"])
+            .into_iter()
+            .next()
+            .map(|n| String::from_utf8_lossy(&xml[n.outer_span.clone()]).into_owned())
+            .unwrap_or_else(|| {
+                "<a:xfrm><a:off x=\"914400\" y=\"914400\"/><a:ext cx=\"4572000\" cy=\"914400\"/></a:xfrm>"
+                    .to_owned()
+            });
+        let idx_attr = ph_idx
+            .map(|idx| format!(" idx=\"{idx}\""))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "<p:sp><p:nvSpPr><p:cNvPr id=\"{}\" name=\"{}\"/><p:cNvSpPr/><p:nvPr><p:ph type=\"{}\"{}/></p:nvPr></p:nvSpPr><p:spPr>{}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody></p:sp>",
+            2 + index,
+            quick_xml::escape::escape(&name),
+            quick_xml::escape::escape(&ph_type),
+            idx_attr,
+            xfrm
+        ));
+    }
+    Ok(out)
+}
+
+/// Add a slide bound to `layout_part` with a placeholder skeleton cloned from the layout.
+pub(crate) fn op_add_slide_with_layout(
+    package: &mut Package,
+    layout_part: &str,
+    insert_after: Option<&str>,
+) -> Result<String> {
+    ensure_layout_part(package, layout_part)?;
+    let skeleton = layout_placeholder_skeleton(package, layout_part)?;
+    let n = next_slide_number(package);
+    let new_part = format!("ppt/slides/slide{n}.xml");
+    let new_rels = format!("ppt/slides/_rels/slide{n}.xml.rels");
+    let slide_xml = format!(
+        concat!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>",
+            "<p:sld xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" ",
+            "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" ",
+            "xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\">",
+            "<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>",
+            "<p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"0\" cy=\"0\"/></a:xfrm></p:grpSpPr>",
+            "{skeleton}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"
+        ),
+        skeleton = skeleton
+    );
+    let layout_rel = relative_target_between(&new_part, layout_part);
+    let slide_rels_xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{OFFICE_RELS}/slideLayout" Target="{layout_rel}"/></Relationships>"#
+    );
+    package.set(new_part.clone(), slide_xml.into_bytes())?;
+    package.set(new_rels, slide_rels_xml.into_bytes())?;
+    register_slide_in_package(package, &new_part, insert_after)?;
+    Ok(new_part)
+}
+
+/// Repoint a slide's `slideLayout` relationship to another existing layout.
+pub(crate) fn op_set_slide_layout(
+    package: &mut Package,
+    slide_part: &str,
+    layout_part: &str,
+) -> Result<()> {
+    if !package.has_part(slide_part) {
+        return Err(format!("slide not found: {slide_part}").into());
+    }
+    ensure_layout_part(package, layout_part)?;
+    let rels_path = rels_path_for(slide_part)?;
+    if !package.has_part(&rels_path) {
+        return Err(format!("slide has no relationships part: {rels_path}").into());
+    }
+    let rels_xml = package.read(&rels_path)?;
+    let rels_root = parse(&rels_xml)?;
+    let new_target = relative_target_between(slide_part, layout_part);
+    let layout_type = format!("{OFFICE_RELS}/slideLayout");
+    let existing = rels_root.path(&["rel:Relationship"]).into_iter().find(|rel| {
+        rel.attr("Type").ok() == Some(layout_type.as_str())
+    });
+    let mut out = rels_xml.to_vec();
+    if let Some(rel) = existing {
+        let id = rel.attr("Id")?;
+        let tag = format!(
+            "<Relationship Id=\"{id}\" Type=\"{layout_type}\" Target=\"{new_target}\"/>"
+        );
+        out.splice(rel.outer_span.clone(), tag.into_bytes());
+    } else {
+        let rid = next_rel_id(&rels_root);
+        let tag = format!(
+            "<Relationship Id=\"{rid}\" Type=\"{layout_type}\" Target=\"{new_target}\"/>"
+        );
+        let end = rels_root.inner_span.end;
+        out.splice(end..end, tag.into_bytes());
+    }
+    package.set(rels_path, out)
+}

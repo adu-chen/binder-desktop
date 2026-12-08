@@ -78,6 +78,10 @@ impl Package {
         if self.removed.contains(name) {
             return Err(format!("ZIP part removed: {name}").into());
         }
+        // Embedded workbooks live in their own overlay; read must reflect their rendered bytes.
+        if let Some(book) = self.books.get(name) {
+            return Ok(book.render()?.into());
+        }
         if let Some(bytes) = self.added.get(name) {
             return Ok(bytes.clone());
         }

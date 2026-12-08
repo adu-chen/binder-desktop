@@ -402,6 +402,17 @@ pub(crate) enum PptxOpDto {
         insert_after_slide_part: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
+    AddSlideWithLayout {
+        layout_part: String,
+        #[serde(default)]
+        insert_after_slide_part: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetSlideLayout {
+        slide_part: String,
+        layout_part: String,
+    },
+    #[serde(rename_all = "camelCase")]
     DuplicateSlide { slide_part: String },
     #[serde(rename_all = "camelCase")]
     DeleteSlide { slide_part: String },
@@ -854,6 +865,20 @@ pub(crate) fn resolve_dto_ops(
             } => PptxOp::AddSlide {
                 insert_after_slide_part,
             },
+            PptxOpDto::AddSlideWithLayout {
+                layout_part,
+                insert_after_slide_part,
+            } => PptxOp::AddSlideWithLayout {
+                layout_part,
+                insert_after_slide_part,
+            },
+            PptxOpDto::SetSlideLayout {
+                slide_part,
+                layout_part,
+            } => PptxOp::SetSlideLayout {
+                slide_part,
+                layout_part,
+            },
             PptxOpDto::DuplicateSlide { slide_part } => PptxOp::DuplicateSlide { slide_part },
             PptxOpDto::DeleteSlide { slide_part } => PptxOp::DeleteSlide { slide_part },
             PptxOpDto::ReorderSlides {
@@ -1173,7 +1198,7 @@ pub(crate) fn pptx_err(e: Box<dyn std::error::Error>) -> IpcError {
     IpcError::new("DOC_PPTX_ERROR", &e.to_string(), false, false)
 }
 
-fn build_session_payload(
+pub(crate) fn build_session_payload(
     session_id: &str,
     managed: &ManagedPptxSession,
     outcome: Option<&ApplyOutcome>,
@@ -1685,8 +1710,6 @@ pub(crate) fn route_pptx_close_session(
 
 /// `doc.pptx_list_dirty_sessions`: authoritative dirty-session list for Save All / close guard,
 /// independent of whether the corresponding editor tab is currently mounted.
-// Mounted by SYS in lib.rs immediately after this work package lands.
-#[allow(dead_code)]
 pub(crate) fn route_pptx_list_dirty_sessions(
     _request: &CommandRequest,
     state: &AppState,

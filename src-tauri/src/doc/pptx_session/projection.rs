@@ -773,3 +773,595 @@ pub(crate) fn collect_objects(
     }
 }
 
+
+// ===== PPT-1.3 inspection surface (read-only projections consumed by ag/) =====
+
+#[derive(Debug, Clone)]
+pub(crate) struct RelEdge {
+    pub(crate) id: String,
+    pub(crate) kind: String,
+    pub(crate) target: String,
+}
+
+pub(crate) fn rel_edges(package: &Package, owner: &str) -> Result<Vec<RelEdge>> {
+    let rp = rels_path_for(owner)?;
+    if !package.has_part(&rp) {
+        return Ok(Vec::new());
+    }
+    let xml = package.read(&rp)?;
+    let root = parse(&xml)?;
+    let mut out = Vec::new();
+    for rel in root.path(&["rel:Relationship"]) {
+        let id = rel.attr("Id")?.to_owned();
+        let ty = rel.attr("Type")?;
+        let kind = ty.rsplit('/').next().unwrap_or(ty).to_owned();
+        let raw = rel.attr("Target")?;
+        let external = rel
+            .attrs
+            .get("TargetMode")
+            .is_some_and(|mode| mode != "Internal");
+        let target = if external {
+            raw.to_owned()
+        } else {
+            resolve_rel_target(owner, raw)?
+        };
+        out.push(RelEdge { id, kind, target });
+    }
+    Ok(out)
+}
+
+fn part_display_name(root: &Node) -> String {
+    root.path(&["p:cSld"])
+        .first()
+        .and_then(|n| n.attr("name").ok())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn raw_text(node: &Node, xml: &[u8]) -> String {
+    fn walk(node: &Node, xml: &[u8], out: &mut String) {
+        for child in &node.children {
+            if child.name == "a:t" {
+                if let Ok(span) = child.span() {
+                    if let Ok(raw) = std::str::from_utf8(&xml[span]) {
+                        out.push_str(
+                            &quick_xml::escape::unescape(raw).unwrap_or_else(|_| raw.into()),
+                        );
+                    }
+                }
+            } else {
+                walk(child, xml, out);
+            }
+        }
+    }
+    let mut out = String::new();
+    walk(node, xml, &mut out);
+    out
+}
+
+fn placeholder_json(sp: &Node) -> Option<serde_json::Value> {
+    let ph = sp.path(&["p:nvSpPr", "p:nvPr", "p:ph"]).into_iter().next()?;
+    let name = sp
+        .path(&["p:nvSpPr", "p:cNvPr"])
+        .first()
+        .and_then(|n| n.attr("name").ok())
+        .unwrap_or_default();
+    Some(serde_json::json!({
+        "type": ph.attrs.get("type").cloned().unwrap_or_else(|| "body".to_owned()),
+        "idx": ph.attrs.get("idx").and_then(|v| v.parse::<u32>().ok()),
+        "name": name,
+    }))
+}
+
+fn paragraphs_json(sp: &Node, xml: &[u8]) -> Vec<serde_json::Value> {
+    let mut out = Vec::new();
+    for p in sp.path(&["p:txBody", "a:p"]) {
+        let ppr = p.path(&["a:pPr"]).into_iter().next();
+        let bullet = match ppr {
+            Some(n) if !n.path(&["a:buNone"]).is_empty() => "none",
+            Some(n) if !n.path(&["a:buAutoNum"]).is_empty() => "number",
+            Some(n) if !n.path(&["a:buChar"]).is_empty() => "bullet",
+            _ => "inherit",
+        };
+        let mut runs = Vec::new();
+        for r in p.path(&["a:r"]) {
+            let rpr = r.path(&["a:rPr"]).into_iter().next();
+            let color = rpr
+                .and_then(|n| n.path(&["a:solidFill", "a:srgbClr"]).into_iter().next())
+                .and_then(|n| n.attr("val").ok());
+            let font = rpr
+                .and_then(|n| n.path(&["a:latin"]).into_iter().next())
+                .and_then(|n| n.attr("typeface").ok());
+            runs.push(serde_json::json!({
+                "text": raw_text(r, xml),
+                "fontSizePt": rpr.and_then(|n| n.attr("sz").ok()).and_then(|v| v.parse::<f64>().ok()).map(|v| v / 100.0),
+                "bold": rpr.and_then(|n| n.attr("b").ok()).map(|v| v == "1" || v.eq_ignore_ascii_case("true")),
+                "italic": rpr.and_then(|n| n.attr("i").ok()).map(|v| v == "1" || v.eq_ignore_ascii_case("true")),
+                "underline": rpr.and_then(|n| n.attr("u").ok()).map(|v| v != "none"),
+                "strikethrough": rpr.and_then(|n| n.attr("strike").ok()).map(|v| v != "noStrike"),
+                "colorHex": color,
+                "fontFamily": font,
+            }));
+        }
+        out.push(serde_json::json!({
+            "level": ppr.and_then(|n| n.attr("lvl").ok()).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0),
+            "align": ppr.and_then(|n| n.attr("algn").ok()),
+            "bullet": bullet,
+            "lineSpacing": ppr
+                .and_then(|n| n.path(&["a:lnSpc", "a:spcPct"]).into_iter().next())
+                .and_then(|n| n.attr("val").ok())
+                .and_then(|v| v.parse::<f64>().ok())
+                .map(|v| v / 100_000.0),
+            "runs": runs,
+        }));
+    }
+    out
+}
+
+fn table_json(sp: &Node, xml: &[u8]) -> Option<serde_json::Value> {
+    let frame = if sp.name == "p:graphicFrame" {
+        sp
+    } else {
+        sp.path(&["p:graphicFrame"]).into_iter().next()?
+    };
+    let tbl = frame
+        .path(&["a:graphic", "a:graphicData", "a:tbl"])
+        .into_iter()
+        .next()?;
+    let rows = tbl.path(&["a:tr"]);
+    let grid: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|tr| {
+            let cells: Vec<serde_json::Value> = tr
+                .path(&["a:tc"])
+                .iter()
+                .map(|tc| {
+                    serde_json::json!({
+                        "text": raw_text(tc, xml),
+                        "gridSpan": tc.attr("gridSpan").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(1),
+                        "rowSpan": tc.attr("rowSpan").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(1),
+                        "hMerge": tc.attr("hMerge").ok().map(|v| v == "1" || v.eq_ignore_ascii_case("true")).unwrap_or(false),
+                        "vMerge": tc.attr("vMerge").ok().map(|v| v == "1" || v.eq_ignore_ascii_case("true")).unwrap_or(false),
+                        "fillHex": tc.path(&["a:tcPr", "a:solidFill", "a:srgbClr"]).first().and_then(|n| n.attr("val").ok()),
+                    })
+                })
+                .collect();
+            serde_json::json!({ "cells": cells })
+        })
+        .collect();
+    Some(serde_json::json!({
+        "rows": rows.len(),
+        "cols": grid.first().and_then(|r| r["cells"].as_array().map(|c| c.len())).unwrap_or(0),
+        "grid": grid,
+    }))
+}
+
+fn chart_json(package: &Package, slide_part: &str, sp: &Node) -> Option<serde_json::Value> {
+    let frame = if sp.name == "p:graphicFrame" {
+        sp
+    } else {
+        sp.path(&["p:graphicFrame"]).into_iter().next()?
+    };
+    let rid = frame
+        .path(&["a:graphic", "a:graphicData", "c:chart"])
+        .into_iter()
+        .next()?
+        .attrs
+        .get("r:id")
+        .cloned()?;
+    let edges = rel_edges(package, slide_part).ok()?;
+    let chart_part = edges.iter().find(|e| e.id == rid)?.target.clone();
+    let xml = package.read(&chart_part).ok()?;
+    let root = parse(&xml).ok()?;
+    let plot = root.path(&["c:chart", "c:plotArea"]).into_iter().next()?;
+    let plot_kind_node = plot.children.iter().find(|n| n.name.ends_with("Chart"))?;
+    let kind = plot_kind_node
+        .name
+        .trim_start_matches("c:")
+        .trim_end_matches("Chart")
+        .to_owned();
+    let series_nodes = plot_kind_node.path(&["c:ser"]);
+    let categories: Vec<String> = series_nodes
+        .first()
+        .map(|s| {
+            s.path(&["c:cat"])
+                .into_iter()
+                .flat_map(|cat| {
+                    cat.path(&["c:strLit", "c:pt"])
+                        .into_iter()
+                        .chain(cat.path(&["c:numLit", "c:pt"]))
+                        .chain(cat.path(&["c:strRef", "c:strCache", "c:pt"]))
+                        .chain(cat.path(&["c:numRef", "c:numCache", "c:pt"]))
+                })
+                .filter_map(|pt| pt.path(&["c:v"]).first().and_then(|v| v.span().ok()))
+                .filter_map(|span| {
+                    std::str::from_utf8(&xml[span])
+                        .ok()
+                        .map(|s| quick_xml::escape::unescape(s).unwrap_or_else(|_| s.into()).into_owned())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let series: Vec<serde_json::Value> = series_nodes
+        .iter()
+        .map(|s| {
+            let name_node = s
+                .path(&["c:tx", "c:v"])
+                .into_iter()
+                .next()
+                .or_else(|| {
+                    s.path(&["c:tx", "c:strRef", "c:strCache", "c:pt", "c:v"])
+                        .into_iter()
+                        .next()
+                });
+            let name = name_node
+                .and_then(|v| v.span().ok())
+                .and_then(|span| std::str::from_utf8(&xml[span]).ok())
+                .unwrap_or_default()
+                .to_owned();
+            let values: Vec<String> = s
+                .path(&["c:val", "c:numLit", "c:pt"])
+                .into_iter()
+                .chain(s.path(&["c:val", "c:numRef", "c:numCache", "c:pt"]))
+                .filter_map(|pt| pt.path(&["c:v"]).first().and_then(|v| v.span().ok()))
+                .filter_map(|span| std::str::from_utf8(&xml[span]).ok().map(str::to_owned))
+                .collect();
+            serde_json::json!({ "name": name, "values": values })
+        })
+        .collect();
+    Some(serde_json::json!({
+        "chartPart": chart_part,
+        "chartKind": kind,
+        "categories": categories,
+        "series": series,
+    }))
+}
+
+fn picture_json(package: &Package, slide_part: &str, sp: &Node) -> Option<serde_json::Value> {
+    let pic = if sp.name == "p:pic" {
+        sp
+    } else {
+        sp.path(&["p:pic"]).into_iter().next()?
+    };
+    let blip = pic.path(&["p:blipFill", "a:blip"]).into_iter().next()?;
+    let rid = blip.attrs.get("r:embed").cloned();
+    let media = rid.as_ref().and_then(|rid| {
+        rel_edges(package, slide_part)
+            .ok()?
+            .into_iter()
+            .find(|e| &e.id == rid)
+            .map(|e| e.target)
+    });
+    let src = pic.path(&["p:blipFill", "a:srcRect"]).into_iter().next();
+    Some(serde_json::json!({
+        "mediaPart": media,
+        "mediaExt": media.as_deref().and_then(|p| p.rsplit('.').next()).unwrap_or_default(),
+        "crop": {
+            "leftPct": src.and_then(|n| n.attr("l").ok()).and_then(|v| v.parse::<f64>().ok()).map(|v| v / 1000.0),
+            "topPct": src.and_then(|n| n.attr("t").ok()).and_then(|v| v.parse::<f64>().ok()).map(|v| v / 1000.0),
+            "rightPct": src.and_then(|n| n.attr("r").ok()).and_then(|v| v.parse::<f64>().ok()).map(|v| v / 1000.0),
+            "bottomPct": src.and_then(|n| n.attr("b").ok()).and_then(|v| v.parse::<f64>().ok()).map(|v| v / 1000.0),
+        },
+    }))
+}
+
+impl Session {
+    /// Theme color scheme + theme fonts (clrScheme / fontScheme).
+    pub(crate) fn theme_summary(&self) -> Result<serde_json::Value> {
+        let pres = self.live.office_part()?;
+        let edges = rel_edges(&self.live, &pres)?;
+        let Some(theme) = edges.iter().find(|e| e.kind == "theme") else {
+            return Ok(serde_json::json!({}));
+        };
+        let xml = self.live.read(&theme.target)?;
+        let root = parse(&xml)?;
+        let mut scheme = serde_json::Map::new();
+        for name in [
+            "dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5",
+            "accent6", "hlink", "folHlink",
+        ] {
+            let key = format!("a:{name}");
+            if let Some(node) = root
+                .path(&["a:themeElements", "a:clrScheme", key.as_str()])
+                .into_iter()
+                .next()
+            {
+                if let Some(color) = node.children.first() {
+                    let val = color
+                        .attr("val")
+                        .or_else(|_| color.attr("lastClr"))
+                        .unwrap_or_default();
+                    scheme.insert(name.to_owned(), serde_json::json!(val));
+                }
+            }
+        }
+        let mut fonts = serde_json::Map::new();
+        for (slot, tag) in [("major", "a:majorFont"), ("minor", "a:minorFont")] {
+            if let Some(node) = root
+                .path(&["a:themeElements", "a:fontScheme", tag, "a:latin"])
+                .into_iter()
+                .next()
+            {
+                fonts.insert(
+                    slot.to_owned(),
+                    serde_json::json!({ "latin": node.attr("typeface").unwrap_or_default() }),
+                );
+            }
+        }
+        Ok(serde_json::json!({
+            "themePart": theme.target,
+            "colorScheme": scheme,
+            "fonts": fonts,
+        }))
+    }
+
+    /// Master/layout/placeholder catalog.
+    pub(crate) fn layout_catalog(&self) -> Result<serde_json::Value> {
+        let pres = self.live.office_part()?;
+        let edges = rel_edges(&self.live, &pres)?;
+        let mut masters = Vec::new();
+        for master in edges.iter().filter(|e| e.kind == "slideMaster") {
+            let master_xml = self.live.read(&master.target)?;
+            let master_root = parse(&master_xml)?;
+            let mut layouts = Vec::new();
+            for layout in rel_edges(&self.live, &master.target)?
+                .into_iter()
+                .filter(|e| e.kind == "slideLayout")
+            {
+                let layout_xml = self.live.read(&layout.target)?;
+                let layout_root = parse(&layout_xml)?;
+                let placeholders: Vec<serde_json::Value> = layout_root
+                    .path(&["p:cSld", "p:spTree", "p:sp"])
+                    .iter()
+                    .filter_map(|sp| placeholder_json(sp))
+                    .collect();
+                layouts.push(serde_json::json!({
+                    "layoutPart": layout.target,
+                    "layoutName": part_display_name(&layout_root),
+                    "placeholders": placeholders,
+                }));
+            }
+            masters.push(serde_json::json!({
+                "masterPart": master.target,
+                "masterName": part_display_name(&master_root),
+                "layouts": layouts,
+            }));
+        }
+        Ok(serde_json::json!({ "masters": masters }))
+    }
+
+    pub(crate) fn slide_layout_name(&self, slide_part: &str) -> Result<String> {
+        if let Some(edge) = rel_edges(&self.live, slide_part)?
+            .into_iter()
+            .find(|e| e.kind == "slideLayout")
+        {
+            let xml = self.live.read(&edge.target)?;
+            return Ok(part_display_name(&parse(&xml)?));
+        }
+        Ok(String::new())
+    }
+
+    /// One slide with full object detail (paragraph runs / table grid / chart data / picture crop).
+    pub(crate) fn inspect_slide_detail(&self, slide_index: usize) -> Result<serde_json::Value> {
+        let projection = self.project()?;
+        let slide = projection
+            .slides
+            .get(slide_index)
+            .ok_or_else(|| format!("slide index out of range: {slide_index}"))?;
+        let xml = self.live.read(&slide.slide_part)?;
+        let root = parse(&xml)?;
+        let mut objects = Vec::new();
+        for (z, object) in slide.objects.iter().enumerate() {
+            let Ok(node) = find_target_node(&root, &object.ref_id) else {
+                continue;
+            };
+            objects.push(serde_json::json!({
+                "refId": {
+                    "slidePart": object.ref_id.slide_part,
+                    "shapeId": object.ref_id.shape_id,
+                    "creationId": object.ref_id.creation_id,
+                    "groupPath": object.ref_id.group_path,
+                    "kind": object.ref_id.kind,
+                },
+                "name": object.name,
+                "zOrder": z,
+                "placeholder": placeholder_json(node),
+                "bbox": { "x": object.x, "y": object.y, "cx": object.cx, "cy": object.cy, "rot": object.rot },
+                "textDirection": object.text_direction,
+                "text": object.text,
+                "paragraphs": paragraphs_json(node, &xml),
+                "table": table_json(node, &xml),
+                "chart": chart_json(&self.live, &slide.slide_part, node),
+                "picture": picture_json(&self.live, &slide.slide_part, node),
+            }));
+        }
+        Ok(serde_json::json!({
+            "slideIndex": slide.slide_index,
+            "slidePart": slide.slide_part,
+            "layoutName": self.slide_layout_name(&slide.slide_part)?,
+            "hidden": slide.hidden,
+            "size": { "cx": projection.slide_width_emu, "cy": projection.slide_height_emu },
+            "objects": objects,
+        }))
+    }
+
+    /// Deck overview (paged) with canvas EMU, masters/layouts, theme palette and per-slide summary.
+    pub(crate) fn deck_overview(
+        &self,
+        start_slide: usize,
+        limit: usize,
+    ) -> Result<(serde_json::Value, usize)> {
+        let projection = self.project()?;
+        let total = projection.slides.len();
+        let start = start_slide.saturating_sub(1).min(total);
+        let end = (start + limit.max(1)).min(total);
+        let mut slides = Vec::new();
+        for slide in &projection.slides[start..end] {
+            slides.push(serde_json::json!({
+                "slideIndex": slide.slide_index,
+                "slidePart": slide.slide_part,
+                "layoutName": self.slide_layout_name(&slide.slide_part)?,
+                "title": slide.title,
+                "hidden": slide.hidden,
+                "objectCount": slide.objects.len(),
+                "notesPreview": slide.notes_text.chars().take(160).collect::<String>(),
+            }));
+        }
+        let layouts = self.layout_catalog()?;
+        Ok((
+            serde_json::json!({
+                "slideWidthEmu": projection.slide_width_emu,
+                "slideHeightEmu": projection.slide_height_emu,
+                "slideCount": total,
+                "theme": self.theme_summary()?,
+                "masters": layouts["masters"],
+                "slides": slides,
+                "pagination": {
+                    "startSlide": start + 1,
+                    "returned": end - start,
+                    "total": total,
+                    "hasMore": end < total,
+                },
+            }),
+            total,
+        ))
+    }
+}
+
+// ===== PPT-1.3 L1 diagnostics =====
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PptxDiagnostic {
+    pub(crate) code: String,
+    pub(crate) severity: String,
+    pub(crate) location: String,
+    pub(crate) message: String,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PptxLinterReport {
+    pub(crate) error_count: usize,
+    pub(crate) warning_count: usize,
+    pub(crate) diagnostics: Vec<PptxDiagnostic>,
+}
+
+fn overlap_area(a: &SlideObjectProjection, b: &SlideObjectProjection) -> i64 {
+    let x = (a.x + a.cx).min(b.x + b.cx) - a.x.max(b.x);
+    let y = (a.y + a.cy).min(b.y + b.cy) - a.y.max(b.y);
+    if x > 0 && y > 0 {
+        x * y
+    } else {
+        0
+    }
+}
+
+/// Real L1 layout diagnostics for the affected slides (empty slice = whole deck).
+pub(crate) fn inspect_pptx_session_diagnostics(
+    session: &Session,
+    affected_slide_parts: &[String],
+) -> PptxLinterReport {
+    let mut report = PptxLinterReport::default();
+    let Ok(projection) = session.project() else {
+        report.diagnostics.push(PptxDiagnostic {
+            code: "PPTX_PROJECTION_FAILED".to_owned(),
+            severity: "error".to_owned(),
+            location: "deck".to_owned(),
+            message: "无法投影演示文稿，诊断跳过".to_owned(),
+        });
+        report.error_count = 1;
+        return report;
+    };
+    let width = projection.slide_width_emu;
+    let height = projection.slide_height_emu;
+    let mut push = |code: &str, severity: &str, location: String, message: String| {
+        if severity == "error" {
+            report.error_count += 1;
+        } else {
+            report.warning_count += 1;
+        }
+        report.diagnostics.push(PptxDiagnostic {
+            code: code.to_owned(),
+            severity: severity.to_owned(),
+            location,
+            message,
+        });
+    };
+    for slide in &projection.slides {
+        if !affected_slide_parts.is_empty() && !affected_slide_parts.contains(&slide.slide_part) {
+            continue;
+        }
+        for object in &slide.objects {
+            let loc = format!("{}#{}", slide.slide_part, object.ref_id.shape_id);
+            if object.x < 0 || object.y < 0 || object.x + object.cx > width || object.y + object.cy > height {
+                push(
+                    "PPTX_OUT_OF_BOUNDS",
+                    "error",
+                    loc.clone(),
+                    format!(
+                        "对象超出画布范围 (x={}, y={}, cx={}, cy={}; canvas {}x{})",
+                        object.x, object.y, object.cx, object.cy, width, height
+                    ),
+                );
+            }
+            if let Some(text) = object.text.as_deref().filter(|t| !t.trim().is_empty()) {
+                let size = object.font_size_pt.unwrap_or(18.0).max(1.0) as f64;
+                if size < 10.0 {
+                    push(
+                        "PPTX_FONT_TOO_SMALL",
+                        "warning",
+                        loc.clone(),
+                        format!("正文字号 {size}pt 小于 10pt"),
+                    );
+                }
+                let chars = text.chars().count() as f64;
+                let chars_per_line = (object.cx as f64 / (size * 12_700.0 * 0.55)).max(1.0);
+                let lines = (chars / chars_per_line).ceil().max(1.0);
+                let needed = lines * size * 12_700.0 * 1.25;
+                if needed > object.cy as f64 * 1.05 {
+                    push(
+                        "PPTX_TEXT_OVERFLOW",
+                        "warning",
+                        loc.clone(),
+                        format!(
+                            "文本估算高度 {:.0}EMU 超出文本框 {}EMU（{lines} 行）",
+                            needed, object.cy
+                        ),
+                    );
+                }
+            } else if object.name.to_ascii_lowercase().contains("placeholder")
+                || object.name.to_ascii_lowercase().starts_with("title")
+                || object.name.to_ascii_lowercase().starts_with("content")
+            {
+                push(
+                    "PPTX_EMPTY_PLACEHOLDER",
+                    "warning",
+                    loc.clone(),
+                    format!("占位符「{}」为空", object.name),
+                );
+            }
+        }
+        let objects: Vec<&SlideObjectProjection> = slide
+            .objects
+            .iter()
+            .filter(|o| o.ref_id.group_path.is_empty() && o.text.is_some())
+            .collect();
+        for i in 0..objects.len() {
+            for j in (i + 1)..objects.len() {
+                let (a, b) = (objects[i], objects[j]);
+                let area = overlap_area(a, b);
+                let min_area = (a.cx * a.cy).min(b.cx * b.cy).max(1);
+                if area * 100 >= min_area * 15 {
+                    push(
+                        "PPTX_ELEMENT_OVERLAP",
+                        "warning",
+                        format!("{}#{}~{}", slide.slide_part, a.ref_id.shape_id, b.ref_id.shape_id),
+                        format!("元素重叠面积占比过高（{} 平方 EMU）", area),
+                    );
+                }
+            }
+        }
+    }
+    report
+}

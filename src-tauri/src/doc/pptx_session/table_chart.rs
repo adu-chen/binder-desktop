@@ -444,7 +444,13 @@ pub(crate) fn op_set_chart_point(
                     .collect(),
             )?;
             if !cell.path(&["x:f"]).is_empty() || !matches!(cell.attr("t").ok(), None | Some("n")) {
-                return Err("expected plain numeric workbook cell".into());
+                return Err(format!(
+                    "expected plain numeric workbook cell (t={:?}, f={}, attrs={:?})",
+                    cell.attr("t").ok(),
+                    !cell.path(&["x:f"]).is_empty(),
+                    cell.attrs
+                )
+                .into());
             }
             let cell_v_node = one(cell.path(&["x:v"]))?;
             let cell_cur: f64 = std::str::from_utf8(&cells[cell_v_node.span()?])?.parse()?;
@@ -468,6 +474,23 @@ pub(crate) fn op_set_chart_point(
 pub(crate) const CHART_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 pub(crate) const CHART_CT: &str = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
 
+fn chart_cat_xml_bound(categories: &[String], binding: &ChartWorkbookBinding) -> String {
+    let last = categories.len() + 1;
+    let mut cache = String::new();
+    for (idx, value) in categories.iter().enumerate() {
+        cache.push_str(&format!(
+            "<c:pt idx=\"{idx}\"><c:v>{}</c:v></c:pt>",
+            quick_xml::escape::escape(value)
+        ));
+    }
+    format!(
+        "<c:cat><c:strRef><c:f>{sheet}!$A$2:$A${last}</c:f><c:strCache><c:ptCount val=\"{}\" />{cache}</c:strCache></c:strRef></c:cat>",
+        categories.len(),
+        sheet = binding.sheet_name,
+        last = last
+    )
+}
+
 pub(crate) fn chart_cat_xml(categories: &[String]) -> String {
     let mut out = format!(
         "<c:cat><c:strLit><c:ptCount val=\"{}\"/>",
@@ -483,7 +506,22 @@ pub(crate) fn chart_cat_xml(categories: &[String]) -> String {
     out
 }
 
-pub(crate) fn chart_ser_xml(idx: usize, spec: &ChartSeriesSpec, categories: &[String]) -> String {
+/// Binding of a generated chart to its embedded workbook (formula refs + externalData).
+pub(crate) struct ChartWorkbookBinding<'a> {
+    pub sheet_name: &'a str,
+    pub embed_rid: &'a str,
+}
+
+fn chart_col_letter(series_index: usize) -> String {
+    index_to_col_letters(series_index as u32 + 2)
+}
+
+pub(crate) fn chart_ser_xml(
+    idx: usize,
+    spec: &ChartSeriesSpec,
+    categories: &[String],
+    binding: Option<&ChartWorkbookBinding>,
+) -> String {
     let mut values = format!(
         "<c:val><c:numLit><c:formatCode>General</c:formatCode><c:ptCount val=\"{}\"/>",
         spec.values.len()
@@ -495,11 +533,40 @@ pub(crate) fn chart_ser_xml(idx: usize, spec: &ChartSeriesSpec, categories: &[St
         ));
     }
     values.push_str("</c:numLit></c:val>");
+    let (tx, cat, val) = match binding {
+        Some(binding) => {
+            let col = chart_col_letter(idx);
+            let last = spec.values.len() + 1;
+            let name = quick_xml::escape::escape(&spec.name);
+            let tx = format!(
+                "<c:tx><c:strRef><c:f>{sheet}!${col}$1</c:f><c:strCache><c:ptCount val=\"1\"/><c:pt idx=\"0\"><c:v>{name}</c:v></c:pt></c:strCache></c:strRef></c:tx>",
+                sheet = binding.sheet_name,
+                col = col
+            );
+            let mut cache = String::new();
+            for (point, value) in spec.values.iter().enumerate() {
+                cache.push_str(&format!(
+                    "<c:pt idx=\"{point}\"><c:v>{}</c:v></c:pt>",
+                    format_num(*value)
+                ));
+            }
+            let val = format!(
+                "<c:val><c:numRef><c:f>{sheet}!${col}$2:${col}${last}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val=\"{}\" />{cache}</c:numCache></c:numRef></c:val>",
+                spec.values.len(),
+                sheet = binding.sheet_name,
+                col = col,
+                last = last
+            );
+            (tx, chart_cat_xml_bound(categories, binding), val)
+        }
+        None => (
+            format!("<c:tx><c:v>{}</c:v></c:tx>", quick_xml::escape::escape(&spec.name)),
+            chart_cat_xml(categories),
+            values,
+        ),
+    };
     format!(
-        "<c:ser><c:idx val=\"{idx}\"/><c:order val=\"{idx}\"/><c:tx><c:v>{}</c:v></c:tx>{}{}</c:ser>",
-        quick_xml::escape::escape(&spec.name),
-        chart_cat_xml(categories),
-        values
+        "<c:ser><c:idx val=\"{idx}\"/><c:order val=\"{idx}\"/>{tx}{cat}{val}</c:ser>"
     )
 }
 
@@ -511,11 +578,17 @@ pub(crate) fn chart_axes_xml(axis_base: u32) -> String {
     )
 }
 
-pub(crate) fn chart_plot_xml(kind: &str, categories: &[String], series: &[ChartSeriesSpec], axis_base: u32) -> Result<(String, String)> {
+pub(crate) fn chart_plot_xml(
+    kind: &str,
+    categories: &[String],
+    series: &[ChartSeriesSpec],
+    axis_base: u32,
+    binding: Option<&ChartWorkbookBinding>,
+) -> Result<(String, String)> {
     let sers: String = series
         .iter()
         .enumerate()
-        .map(|(idx, spec)| chart_ser_xml(idx, spec, categories))
+        .map(|(idx, spec)| chart_ser_xml(idx, spec, categories, binding))
         .collect();
     match kind {
         "bar" => {
@@ -548,12 +621,57 @@ pub(crate) fn chart_plot_xml(kind: &str, categories: &[String], series: &[ChartS
     }
 }
 
-pub(crate) fn chart_space_xml(kind: &str, categories: &[String], series: &[ChartSeriesSpec], axis_base: u32) -> Result<String> {
-    let (plot, axes) = chart_plot_xml(kind, categories, series, axis_base)?;
+pub(crate) fn chart_space_xml(
+    kind: &str,
+    categories: &[String],
+    series: &[ChartSeriesSpec],
+    axis_base: u32,
+    binding: Option<&ChartWorkbookBinding>,
+) -> Result<String> {
+    let (plot, axes) = chart_plot_xml(kind, categories, series, axis_base, binding)?;
+    let external = binding
+        .map(|binding| {
+            format!(
+                "<c:externalData r:id=\"{}\"><c:autoUpdate val=\"0\"/></c:externalData>",
+                binding.embed_rid
+            )
+        })
+        .unwrap_or_default();
     Ok(format!(
-        r#"{}<c:chartSpace xmlns:c="{CHART_NS}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="{OFFICE_RELS}"><c:chart><c:plotArea><c:layout/>{plot}{axes}</c:plotArea></c:chart></c:chartSpace>"#,
+        r#"{}<c:chartSpace xmlns:c="{CHART_NS}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="{OFFICE_RELS}"><c:chart><c:plotArea><c:layout/>{plot}{axes}</c:plotArea></c:chart>{external}</c:chartSpace>"#,
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
     ))
+}
+
+
+fn chart_cell_patch(row: u32, col: u32, value: crate::doc::native_xlsx::XlsxCellValue) -> crate::doc::native_xlsx::XlsxCellPatch {
+    crate::doc::native_xlsx::XlsxCellPatch {
+        sheet_id: "1".to_owned(),
+        row,
+        col,
+        action: crate::doc::native_xlsx::XlsxCellPatchOp::SetValue { value },
+    }
+}
+
+/// Build a standard embedded workbook (categories in column A, one series per column).
+fn chart_workbook_bytes(categories: &[String], series: &[ChartSeriesSpec]) -> Result<Vec<u8>> {
+    use crate::doc::native_xlsx::XlsxCellValue;
+    let mut patches = vec![chart_cell_patch(0, 0, XlsxCellValue::Text("Category".to_owned()))];
+    for (series_index, spec) in series.iter().enumerate() {
+        let col = series_index as u32 + 1;
+        patches.push(chart_cell_patch(0, col, XlsxCellValue::Text(spec.name.clone())));
+        for (point, value) in spec.values.iter().enumerate() {
+            patches.push(chart_cell_patch(point as u32 + 1, col, XlsxCellValue::Number(*value)));
+        }
+    }
+    for (point, category) in categories.iter().enumerate() {
+        patches.push(chart_cell_patch(point as u32 + 1, 0, XlsxCellValue::Text(category.clone())));
+    }
+    let blank = crate::doc::native_xlsx::create_blank_xlsx_bytes(Some("Sheet1"))
+        .map_err(|e| e.message)?;
+    let (bytes, _) = crate::doc::native_xlsx::apply_cell_patches_to_bytes(&blank, &patches)
+        .map_err(|e| e.message)?;
+    Ok(bytes)
 }
 
 pub(crate) fn op_insert_chart(
@@ -595,11 +713,29 @@ pub(crate) fn op_insert_chart(
         .parse()
         .unwrap_or(1);
     let axis_base = 100_000 + chart_number * 10;
+    // Real embedded workbook so PowerPoint/WPS can edit the chart data in place.
+    let embed_part = format!("ppt/embeddings/Microsoft_Excel_Worksheet{chart_number}.xlsx");
+    package.set(embed_part.clone(), chart_workbook_bytes(categories, series)?)?;
+    ensure_content_type_default(
+        package,
+        "xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )?;
+    let binding = ChartWorkbookBinding {
+        sheet_name: "Sheet1",
+        embed_rid: "rId1",
+    };
     package.set(
         chart_part.clone(),
-        chart_space_xml(chart_kind, categories, series, axis_base)?.into_bytes(),
+        chart_space_xml(chart_kind, categories, series, axis_base, Some(&binding))?.into_bytes(),
     )?;
     ensure_content_type_override(package, &chart_part, CHART_CT)?;
+    let chart_rels_path = rels_path_for(&chart_part)?;
+    let embed_target = relative_target_between(&chart_part, &embed_part);
+    let chart_rels_xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{OFFICE_RELS}/package" Target="{embed_target}"/></Relationships>"#
+    );
+    package.set(chart_rels_path, chart_rels_xml.into_bytes())?;
 
     let rels_path = rels_path_for(slide_part)?;
     let rels_xml = package.read(&rels_path)?;

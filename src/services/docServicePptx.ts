@@ -76,11 +76,37 @@ export interface PptxSessionSnapshot {
   revision: number;
   savedRevision: number;
   dirty: boolean;
+  /** 只读会话（原件直接预览 / 非 BPptx 草稿）不允许写入。 */
+  readOnly?: boolean;
+  /** 当前仍挂在该会话上的代理提案 id，供 Save All / 关闭守卫复用。 */
+  pendingProposalIds?: string[];
   baseSha256: string;
   undoDepth: number;
   redoDepth: number;
   affectedSlideParts: string[];
   projection: DeckProjection;
+}
+
+/**
+ * `doc.pptx_list_dirty_sessions` 的冻结 DTO。
+ * 后端直接从会话表读取权威脏态，不依赖对应编辑器 Tab 是否挂载。
+ */
+export interface PptxDirtySession {
+  sessionId: string;
+  relPath: string;
+  workspaceId: string;
+  readOnly: boolean;
+  dirty: boolean;
+  revision: number;
+  savedRevision: number;
+  pendingProposalIds: string[];
+}
+
+/** `doc.pptx_open_session` 的显式重载 / 丢弃 / 只读开关（camelCase 对齐后端 DTO）。 */
+export interface OpenPptxSessionOptions {
+  forceReload?: boolean;
+  discardUnsaved?: boolean;
+  readOnly?: boolean;
 }
 
 export type PptxOp =
@@ -196,6 +222,8 @@ export type PptxOp =
       newValue: number;
     }
   | { kind: "add_slide"; insertAfterSlidePart?: string }
+  | { kind: "add_slide_with_layout"; layoutPart: string; insertAfterSlidePart?: string }
+  | { kind: "set_slide_layout"; slidePart: string; layoutPart: string }
   | { kind: "duplicate_slide"; slidePart: string }
   | { kind: "delete_slide"; slidePart: string }
   | { kind: "reorder_slides"; orderedSlideParts: string[] }
@@ -350,8 +378,16 @@ export async function createPptxDraft(
   });
 }
 
-export async function openPptxSession(relPath: string): Promise<PptxSessionSnapshot> {
-  return callPptxCommand<PptxSessionSnapshot>("doc.pptx_open_session", { relPath });
+export async function openPptxSession(
+  relPath: string,
+  opts?: OpenPptxSessionOptions,
+): Promise<PptxSessionSnapshot> {
+  const params: Record<string, unknown> = { relPath };
+  // 只透传显式声明的开关：省略字段保持后端默认（false）语义，避免把 undefined 序列化成 null。
+  if (opts?.forceReload !== undefined) params.forceReload = opts.forceReload;
+  if (opts?.discardUnsaved !== undefined) params.discardUnsaved = opts.discardUnsaved;
+  if (opts?.readOnly !== undefined) params.readOnly = opts.readOnly;
+  return callPptxCommand<PptxSessionSnapshot>("doc.pptx_open_session", params);
 }
 
 export async function createBlankPptx(relPath: string): Promise<PptxSessionSnapshot> {
@@ -417,6 +453,18 @@ export async function closePptxSession(sessionId: string): Promise<void> {
   await callPptxCommand("doc.pptx_close_session", { sessionId });
 }
 
+/**
+ * 权威脏会话表：即使对应编辑器 Tab 未挂载，Save All / 关闭守卫也能从 Rust 会话层
+ * 取到未保存的 BPptx 会话（PPT-1.1 合龙）。
+ */
+export async function listDirtyPptxSessions(): Promise<PptxDirtySession[]> {
+  const res = await callPptxCommand<{ sessions: PptxDirtySession[] }>(
+    "doc.pptx_list_dirty_sessions",
+    {},
+  );
+  return Array.isArray(res?.sessions) ? res.sessions : [];
+}
+
 export async function agentReadPptx(
   relPath: string,
   opts?: { slidePart?: string; slideIndex?: number },
@@ -453,11 +501,25 @@ export async function agentFinalizePptxTurn(
   return callPptxCommand("doc.pptx_agent_finalize_turn", { relPath, turnId, reason });
 }
 
+/** `doc.pptx_agent_resolve_card` 的裁决结果（冻结 DTO）。 */
+export interface PptxCardResolution {
+  diffId: string;
+  state: string;
+  effectStatus?: string;
+  mode: string;
+  /** 活动会话裁决后的最新快照；后台裁决路径可能不返回。 */
+  session?: PptxSessionSnapshot;
+  /** 本次裁决实际回滚 / 应用触及的幻灯片部件；空数组代表无需页面级刷新。 */
+  affectedSlideParts?: string[];
+  /** true 表示前端无法按页补丁，必须整包重建编辑器缓存。 */
+  fullReloadNeeded?: boolean;
+}
+
 export async function agentResolvePptxCard(
   diffId: string,
   decision: "accept" | "reject",
-): Promise<{ diffId: string; state: string; effectStatus?: string; mode: string }> {
-  return callPptxCommand("doc.pptx_agent_resolve_card", { diffId, decision });
+): Promise<PptxCardResolution> {
+  return callPptxCommand<PptxCardResolution>("doc.pptx_agent_resolve_card", { diffId, decision });
 }
 
 export async function agentReproposePptxCard(

@@ -88,6 +88,10 @@ pub(crate) fn op_footprint(op: &PptxOp) -> BTreeSet<String> {
         | PptxOp::AddSlide {
             insert_after_slide_part: Some(slide_part),
         }
+        | PptxOp::AddSlideWithLayout {
+            insert_after_slide_part: Some(slide_part),
+            ..
+        }
         | PptxOp::DuplicateSlide { slide_part }
         | PptxOp::DeleteSlide { slide_part }
         | PptxOp::SetSlideNotes { slide_part, .. }
@@ -99,6 +103,10 @@ pub(crate) fn op_footprint(op: &PptxOp) -> BTreeSet<String> {
         PptxOp::AddSlide {
             insert_after_slide_part: None,
         }
+        | PptxOp::AddSlideWithLayout {
+            insert_after_slide_part: None,
+            ..
+        }
         | PptxOp::ImportSlideFromBytes {
             insert_after_slide_part: None,
             ..
@@ -108,6 +116,9 @@ pub(crate) fn op_footprint(op: &PptxOp) -> BTreeSet<String> {
         PptxOp::ImportSlideFromBytes {
             insert_after_slide_part: Some(part),
             ..
+        }
+        | PptxOp::SetSlideLayout {
+            slide_part: part, ..
         } => slide(part),
         PptxOp::ReorderSlides { .. }
         | PptxOp::SetSlideSize { .. }
@@ -204,6 +215,22 @@ impl Session {
         Ok(self.outcome(BTreeSet::new()))
     }
 
+    /// Structural ops change the slide list/order; replaying them in place is not enough for an
+    /// incremental page patch, so reject must ask the host for a full reload.
+    fn op_changes_deck_structure(op: &PptxOp) -> bool {
+        matches!(
+            op,
+            PptxOp::AddSlide { .. }
+                | PptxOp::AddSlideWithLayout { .. }
+                | PptxOp::DuplicateSlide { .. }
+                | PptxOp::DeleteSlide { .. }
+                | PptxOp::ReorderSlides { .. }
+                | PptxOp::ImportSlideFromBytes { .. }
+                | PptxOp::GenerateOutlineSlides { .. }
+                | PptxOp::SetSlideSize { .. }
+        )
+    }
+
     /// Tombstone every transaction belonging to `proposal_id` and replay the survivors.
     /// Returns `(outcome, affected_slide_parts, full_reload_needed)`.
     pub(crate) fn reject_proposal(
@@ -212,18 +239,25 @@ impl Session {
     ) -> Result<(ApplyOutcome, BTreeSet<String>, bool)> {
         let mut affected = BTreeSet::new();
         let mut hit = false;
+        let mut structural = false;
         for tx in self.journal.iter_mut().take(self.cursor) {
             if tx.proposal_id.as_deref() == Some(proposal_id) && !tx.tombstoned {
                 tx.tombstoned = true;
                 hit = true;
+                if tx.ops.iter().any(Self::op_changes_deck_structure) {
+                    structural = true;
+                }
                 affected.extend(tx.footprint.iter().filter(|k| !k.starts_with("object:")).cloned());
             }
+        }
+        if structural {
+            affected.insert("deck".to_owned());
         }
         if hit {
             self.rebuild_live()?;
             self.revision += 1;
         }
-        Ok((self.outcome(affected.clone()), affected, false))
+        Ok((self.outcome(affected.clone()), affected, structural))
     }
 
     /// Proposal ids whose draft transactions are still active in the written package.

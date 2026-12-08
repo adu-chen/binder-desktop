@@ -668,6 +668,24 @@ fn apply_single_op(
             )?;
             affected.insert(target.slide_part.clone());
         }
+        PptxOp::AddSlideWithLayout {
+            layout_part,
+            insert_after_slide_part,
+        } => {
+            let new_part = op_add_slide_with_layout(
+                package,
+                layout_part,
+                insert_after_slide_part.as_deref(),
+            )?;
+            affected.insert(new_part);
+        }
+        PptxOp::SetSlideLayout {
+            slide_part,
+            layout_part,
+        } => {
+            op_set_slide_layout(package, slide_part, layout_part)?;
+            affected.insert(slide_part.clone());
+        }
         PptxOp::AddSlide {
             insert_after_slide_part,
         } => {

@@ -1733,9 +1733,14 @@ use super::*;
             .1;
         let chart_xml =
             String::from_utf8(session.live.read(&chart_part).unwrap().to_vec()).unwrap();
-        assert!(chart_xml.contains("<c:numLit>"));
-        assert!(chart_xml.contains("<c:strLit>"));
-        assert!(!chart_xml.contains("<c:externalData"));
+        assert!(chart_xml.contains("<c:numRef>"));
+        assert!(chart_xml.contains("<c:strRef>"));
+        assert!(chart_xml.contains("<c:externalData"));
+        let book_part = find_internal_rel(&session.live, &chart_part, "/package")
+            .expect("embedded workbook relationship")
+            .1;
+        assert!(session.live.has_part(&book_part), "embedded workbook missing");
+        let book_before = session.live.read(&book_part).unwrap();
 
         session
             .apply_ops(
@@ -1753,6 +1758,8 @@ use super::*;
             String::from_utf8(session.live.read(&chart_part).unwrap().to_vec()).unwrap();
         assert!(updated.contains("<c:v>210</c:v>"));
         assert!(updated.contains("<c:v>120</c:v>"), "other point untouched");
+        let book_after = session.live.read(&book_part).unwrap();
+        assert_ne!(book_before, book_after, "embedded workbook not dual-written");
 
         let (_, saved) = session.save_snapshot().unwrap();
         let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
@@ -2198,3 +2205,252 @@ use super::*;
         let body_tag = &out_text[body_pr.outer_span.clone()];
         assert!(body_tag.contains("urn:test:a14"), "bodyPr xmlns lost: {body_tag}");
     }
+
+    #[test]
+    fn ppt13_diagnostics_detect_bounds_overlap_overflow_and_small_font() {
+        let mut session = Session::create_blank().expect("blank pptx");
+        let slide = session.project().unwrap().slides[0].slide_part.clone();
+        let rev = session.revision();
+        session
+            .apply_ops(
+                rev,
+                &[
+                    PptxOp::InsertTextbox {
+                        slide_part: slide.clone(),
+                        x: -500_000,
+                        y: 100_000,
+                        cx: 400_000,
+                        cy: 200_000,
+                        text: "超长正文".repeat(40),
+                        text_direction: None,
+                    },
+                    PptxOp::InsertTextbox {
+                        slide_part: slide.clone(),
+                        x: 2_000_000,
+                        y: 2_000_000,
+                        cx: 2_000_000,
+                        cy: 300_000,
+                        text: "A".to_owned(),
+                        text_direction: None,
+                    },
+                    PptxOp::InsertTextbox {
+                        slide_part: slide.clone(),
+                        x: 2_100_000,
+                        y: 2_100_000,
+                        cx: 2_000_000,
+                        cy: 300_000,
+                        text: "B".to_owned(),
+                        text_direction: None,
+                    },
+                ],
+            )
+            .expect("insert textboxes");
+        let target = session
+            .project()
+            .unwrap()
+            .slides[0]
+            .objects
+            .iter()
+            .find(|object| object.x < 0)
+            .expect("out-of-bounds object")
+            .ref_id
+            .clone();
+        let rev = session.revision();
+        session
+            .apply_ops(
+                rev,
+                &[PptxOp::SetTextStyle {
+                    target,
+                    font_size_pt: Some(8.0),
+                    font_family: None,
+                    color_hex: None,
+                    bold: None,
+                    italic: None,
+                    underline: None,
+                    strikethrough: None,
+                    align: None,
+                    bullet: None,
+                    line_spacing: None,
+                    vertical_align: None,
+                    text_direction: None,
+                }],
+            )
+            .expect("small font");
+
+        let report = inspect_pptx_session_diagnostics(&session, &[]);
+        let codes: Vec<&str> = report.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert!(codes.contains(&"PPTX_OUT_OF_BOUNDS"), "{codes:?}");
+        assert!(codes.contains(&"PPTX_FONT_TOO_SMALL"), "{codes:?}");
+        assert!(codes.contains(&"PPTX_TEXT_OVERFLOW"), "{codes:?}");
+        assert!(codes.contains(&"PPTX_ELEMENT_OVERLAP"), "{codes:?}");
+        assert!(report.error_count >= 1);
+        assert!(report.warning_count >= 3);
+    }
+
+#[test]
+fn ppt14_reject_structural_proposal_requests_full_reload() {
+    let mut session = Session::create_blank().expect("blank pptx");
+    let rev = session.revision();
+    session
+        .apply_ops_with(
+            rev,
+            &[PptxOp::AddSlide {
+                insert_after_slide_part: None,
+            }],
+            PptxTxOrigin::AgentDraft,
+            Some("turn-add".to_owned()),
+        )
+        .expect("add slide draft");
+    assert_eq!(session.project().unwrap().slides.len(), 2);
+    let (_, affected, full_reload) = session.reject_proposal("turn-add").expect("reject");
+    assert!(full_reload, "structural reject must request full reload");
+    assert!(affected.contains(&"deck".to_owned()));
+    assert_eq!(session.project().unwrap().slides.len(), 1);
+}
+
+#[test]
+fn ppt21_add_slide_with_layout_and_switch_layout_roundtrip() {
+    let mut session = Session::create_blank().expect("blank pptx");
+    let layout = "ppt/slideLayouts/slideLayout1.xml".to_owned();
+    // Give the layout a real title placeholder so the skeleton materialization is observable.
+    let layout_with_ph = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="title"><p:cSld name="Title Slide"><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr><p:sp><p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr/><p:nvPr><p:ph type="ctrTitle"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="914400" y="1828800"/><a:ext cx="10363200" cy="1371600"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>"#;
+    session
+        .live
+        .set(layout.clone(), layout_with_ph.as_bytes().to_vec())
+        .unwrap();
+    let created = op_add_slide_with_layout(&mut session.live, &layout, None).expect("add by layout");
+    assert!(created.starts_with("ppt/slides/slide"));
+    let projection = session.project().unwrap();
+    assert_eq!(projection.slides.len(), 2);
+    let new_slide = projection
+        .slides
+        .iter()
+        .find(|slide| slide.slide_part == created)
+        .expect("new slide projected");
+    assert!(!new_slide.objects.is_empty(), "layout placeholders should be materialized");
+    let layout_target = session.slide_layout_name(&created).expect("layout name");
+    assert!(!layout_target.is_empty());
+
+    // Second synthetic layout proves SetSlideLayout actually repoints the relationship.
+    let layout_xml = session
+        .live
+        .read("ppt/slideLayouts/slideLayout1.xml")
+        .unwrap();
+    session
+        .live
+        .set("ppt/slideLayouts/slideLayout2.xml".to_owned(), layout_xml.to_vec())
+        .unwrap();
+    ensure_content_type_override(
+        &mut session.live,
+        "ppt/slideLayouts/slideLayout2.xml",
+        "application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml",
+    )
+    .unwrap();
+    let master_rels = "ppt/slideMasters/_rels/slideMaster1.xml.rels";
+    let rels_xml = session.live.read(master_rels).unwrap();
+    let rels_root = parse(&rels_xml).unwrap();
+    let mut out = rels_xml.to_vec();
+    let tag = format!(
+        "<Relationship Id=\"rIdLayout2\" Type=\"{OFFICE_RELS}/slideLayout\" Target=\"../slideLayouts/slideLayout2.xml\"/>"
+    );
+    out.splice(rels_root.inner_span.end..rels_root.inner_span.end, tag.into_bytes());
+    session.live.set(master_rels.to_owned(), out).unwrap();
+
+    op_set_slide_layout(&mut session.live, &created, "ppt/slideLayouts/slideLayout2.xml")
+        .expect("switch layout");
+    let (_, resolved) = find_internal_rel(&session.live, &created, "/slideLayout").expect("layout rel");
+    assert_eq!(resolved, "ppt/slideLayouts/slideLayout2.xml");
+
+    let (_, saved) = session.save_snapshot().unwrap();
+    let report = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+    assert!(report.ok, "layout ops validator errors: {:?}", report.errors);
+}
+
+#[test]
+fn ppt21_duplicate_slide_notes_backrel_points_to_new_slide() {
+    let mut session = Session::create_blank().expect("blank pptx");
+    session
+        .apply_ops(
+            0,
+            &[PptxOp::SetSlideNotes {
+                slide_part: SLIDE1.into(),
+                text: "讲稿".into(),
+            }],
+        )
+        .expect("notes");
+    assert!(
+        find_internal_rel(&session.live, SLIDE1, "/notesSlide").is_some(),
+        "source slide must carry a notes relationship before duplication"
+    );
+    let new_part = op_duplicate_slide(&mut session.live, SLIDE1).expect("duplicate slide");
+    let (_, notes_part) = find_internal_rel(&session.live, &new_part, "/notesSlide")
+        .expect("new slide notes relationship");
+    let notes_rels = rels_path_for(&notes_part).unwrap();
+    let root = parse(&session.live.read(&notes_rels).unwrap()).unwrap();
+    let slide_rel = root
+        .path(&["rel:Relationship"])
+        .into_iter()
+        .find(|rel| rel.attr("Type").is_ok_and(|ty| ty.ends_with("/slide")))
+        .expect("notes back relationship");
+    let resolved = resolve_rel_target(&notes_part, slide_rel.attr("Target").unwrap()).unwrap();
+    assert_eq!(resolved, new_part, "notes back-rel must target the duplicated slide");
+    assert_ne!(resolved, SLIDE1, "notes back-rel must not keep pointing at the source slide");
+
+    let (_, saved) = session.save_snapshot().unwrap();
+    let report = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+    assert!(report.ok, "duplicate validator errors: {:?}", report.errors);
+}
+
+#[test]
+fn ppt21_delete_slide_reclaims_orphan_chart_and_workbook() {
+    let mut session = Session::create_blank().expect("blank pptx");
+    let slide2 = op_add_slide(&mut session.live, Some(SLIDE1)).expect("add slide");
+    op_insert_chart(
+        &mut session.live,
+        &slide2,
+        "bar",
+        &["Q1".into(), "Q2".into()],
+        &[ChartSeriesSpec {
+            name: "营收".into(),
+            values: vec![120.0, 180.0],
+        }],
+        900_000,
+        1_200_000,
+        4_000_000,
+        2_500_000,
+    )
+    .expect("insert chart");
+    let (_, chart_part) = find_internal_rel(&session.live, &slide2, "/chart").expect("chart rel");
+    let (_, book_part) = find_internal_rel(&session.live, &chart_part, "/package").expect("book rel");
+    assert!(session.live.has_part(&book_part));
+
+    op_delete_slide(&mut session.live, &slide2).expect("delete slide");
+    assert!(!session.live.has_part(&chart_part), "orphan chart must be reclaimed");
+    assert!(!session.live.has_part(&book_part), "orphan workbook must be reclaimed");
+    let ct = String::from_utf8(session.live.read("[Content_Types].xml").unwrap().to_vec()).unwrap();
+    assert!(!ct.contains(&format!("PartName=\"/{chart_part}\"")), "chart CT override left behind");
+
+    let (_, saved) = session.save_snapshot().unwrap();
+    let report = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+    assert!(report.ok, "delete GC validator errors: {:?}", report.errors);
+}
+
+#[test]
+fn ppt21_import_slide_allocates_non_colliding_layout_rel() {
+    let source = Session::create_blank().expect("source");
+    let src_bytes = source.save_snapshot().unwrap().1;
+    let mut target = Session::create_blank().expect("target");
+    op_import_slide_from_bytes(&mut target.live, &src_bytes, 0, None).expect("import slide");
+    let imported = target.project().unwrap().slides.last().unwrap().slide_part.clone();
+    let (_, layout) = find_internal_rel(&target.live, &imported, "/slideLayout")
+        .expect("imported slide must have a layout rel");
+    assert!(layout.starts_with("ppt/slideLayouts/"));
+    let rels = parse(&target.live.read(&rels_path_for(&imported).unwrap()).unwrap()).unwrap();
+    let ids: Vec<&str> = rels
+        .path(&["rel:Relationship"])
+        .iter()
+        .filter_map(|r| r.attr("Id").ok())
+        .collect();
+    assert!(!ids.contains(&"rId999"), "layout rId must be allocated, not hardcoded: {ids:?}");
+}

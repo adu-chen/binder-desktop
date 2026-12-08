@@ -212,6 +212,16 @@ pub enum PptxOp {
     AddSlide {
         insert_after_slide_part: Option<String>,
     },
+    /// Create a slide bound to an existing layout (placeholder skeleton cloned from the layout).
+    AddSlideWithLayout {
+        layout_part: String,
+        insert_after_slide_part: Option<String>,
+    },
+    /// Repoint an existing slide's slideLayout relationship.
+    SetSlideLayout {
+        slide_part: String,
+        layout_part: String,
+    },
     DuplicateSlide {
         slide_part: String,
     },

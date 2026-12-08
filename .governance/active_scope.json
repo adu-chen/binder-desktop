@@ -1,11 +1,12 @@
 {
   "schema_version": 2,
   "scopes_dir": ".governance/scopes",
-  "active_scope_id": "DOC-PPTX-PPT1-3-INSPECT-DIAG-01",
-  "active_scope_file": ".governance/scopes/DOC-PPTX-PPT1-3-INSPECT-DIAG-01.json",
+  "active_scope_id": null,
+  "active_scope_file": null,
   "parallel_scope_ids": [
     "ED-PPTX-PPT1-4B-UI-SYNC-01",
-    "AG-TOOL-324-RULE-ALIGN-01"
+    "AG-TOOL-324-RULE-ALIGN-01",
+    "PRV-PPTX-PPT2-2-RENDER-FIDELITY-01"
   ],
   "archived_scopes_dir": ".governance/scopes/archive",
   "note": "主 Scope：DOC-PPTX-PPT1-3-INSPECT-DIAG-01（PPT-1.3 后端内核）。并行：ED-PPTX-PPT1-4B-UI-SYNC-01（前端同步，独立子代理）。"

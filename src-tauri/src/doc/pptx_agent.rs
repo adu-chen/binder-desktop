@@ -9,7 +9,7 @@ use crate::doc::pptx_routes::{
     is_pptx_rel_path, pptx_err, pptx_sessions, read_pptx_disk_bytes, resolve_dto_ops, sha256_hex,
     PptxOpDto,
 };
-use crate::doc::pptx_session::Session;
+use crate::doc::pptx_session::{inspect_pptx_session_diagnostics, PptxLinterReport, Session};
 use crate::*;
 use rusqlite::OptionalExtension;
 use std::collections::{BTreeSet, HashMap};
@@ -148,7 +148,11 @@ fn extract_op_targets(ops: &[PptxOpDto]) -> (BTreeSet<(String, String)>, BTreeSe
             | PptxOpDto::InsertChart { slide_part, .. } => {
                 slide_targets.insert(slide_part.clone());
             }
-            PptxOpDto::AddSlide { .. }
+            PptxOpDto::SetSlideLayout { slide_part, .. } => {
+                slide_targets.insert(slide_part.clone());
+            }
+            PptxOpDto::AddSlideWithLayout { .. }
+            | PptxOpDto::AddSlide { .. }
             | PptxOpDto::DuplicateSlide { .. }
             | PptxOpDto::DeleteSlide { .. }
             | PptxOpDto::ReorderSlides { .. }
@@ -893,12 +897,21 @@ pub(crate) fn route_pptx_agent_resolve_card_with_app<R: tauri::Runtime>(
     if decision == "reject" {
         // Reject only this turn's draft transactions; sibling cards and later manual edits are
         // replayed from origin untouched, and the undo stack survives.
+        let mut resolution_session: Option<serde_json::Value> = None;
+        let mut affected_parts: Vec<String> = Vec::new();
+        let mut full_reload_needed = false;
         if let Some(ref sid) = open_sid {
             let mut s_guard = pptx_sessions().lock().map_err(|_| {
                 IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false)
             })?;
             if let Some(m) = s_guard.get_mut(sid) {
-                m.session.reject_proposal(&turn_id).map_err(pptx_err)?;
+                let (_, affected, reload) =
+                    m.session.reject_proposal(&turn_id).map_err(pptx_err)?;
+                affected_parts = affected.into_iter().collect();
+                full_reload_needed = reload;
+                resolution_session = Some(
+                    crate::doc::pptx_routes::build_session_payload(sid, m, None)?,
+                );
             }
         }
         {
@@ -918,17 +931,23 @@ pub(crate) fn route_pptx_agent_resolve_card_with_app<R: tauri::Runtime>(
             "diffId": diff_id,
             "state": "rejected",
             "mode": if open_sid.is_some() { "active_session" } else { "background" },
+            "session": resolution_session,
+            "affectedSlideParts": affected_parts,
+            "fullReloadNeeded": full_reload_needed,
         }));
     }
 
     // Accept path
     if open_sid.is_some() {
+        let mut accept_session: Option<serde_json::Value> = None;
         if let Some(ref sid) = open_sid {
             let mut s_guard = pptx_sessions().lock().map_err(|_| {
                 IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false)
             })?;
             if let Some(m) = s_guard.get_mut(sid) {
                 m.session.accept_proposal(&turn_id);
+                accept_session =
+                    Some(crate::doc::pptx_routes::build_session_payload(sid, m, None)?);
             }
         }
         let conn = lock_db(state)?;
@@ -943,6 +962,9 @@ pub(crate) fn route_pptx_agent_resolve_card_with_app<R: tauri::Runtime>(
             "state": "accepted",
             "effectStatus": "awaiting_save",
             "mode": "active_session",
+            "session": accept_session,
+            "affectedSlideParts": [],
+            "fullReloadNeeded": false,
         }));
     }
 
@@ -1428,6 +1450,38 @@ pub(crate) fn read_pptx_for_ag(
 /// Bridge for AG `propose_edit(operation="slide_ops")`.
 /// Submits an atomic batch of `PptxOp`s, emits `pptx-session-updated` for real-time ED canvas
 /// refresh, and optionally seals the turn card (default true unless `finalize: false`).
+fn slide_ops_needs_self_heal(report: &PptxLinterReport) -> bool {
+    report.error_count > 0
+}
+
+fn display_clip(text: &str) -> String {
+    text.chars().take(160).collect()
+}
+
+fn diff_samples(
+    before: &std::collections::BTreeMap<String, (String, String)>,
+    after: &std::collections::BTreeMap<String, (String, String)>,
+    max: usize,
+) -> Vec<serde_json::Value> {
+    let mut out = Vec::new();
+    for (key, (slide_part, text)) in after {
+        let previous = before.get(key).map(|(_, t)| t.as_str()).unwrap_or_default();
+        if previous == text {
+            continue;
+        }
+        out.push(serde_json::json!({
+            "slidePart": slide_part,
+            "shapeId": key.rsplit("::").next().unwrap_or_default(),
+            "beforeDisplay": display_clip(previous),
+            "afterDisplay": display_clip(text),
+        }));
+        if out.len() >= max {
+            break;
+        }
+    }
+    out
+}
+
 pub(crate) fn execute_ag_slide_ops<R: tauri::Runtime>(
     state: &AppState,
     app: &tauri::AppHandle<R>,
@@ -1460,6 +1514,7 @@ pub(crate) fn execute_ag_slide_ops<R: tauri::Runtime>(
         .and_then(|v| v.as_str())
         .map(ToOwned::to_owned);
 
+    let before_sample = with_pptx_session(state, &rel_path, sample_snapshot).unwrap_or_default();
     let batch_req = CommandRequest {
         command: "doc.pptx_agent_submit_batch".to_owned(),
         correlation_id: format!("ag-pptx-{call_id}"),
@@ -1471,16 +1526,16 @@ pub(crate) fn execute_ag_slide_ops<R: tauri::Runtime>(
         }),
     };
     let batch_res = route_pptx_agent_submit_batch(&batch_req, state)?;
-    let _ = app.emit(
-        "pptx-session-updated",
-        serde_json::json!({
-            "relPath": rel_path,
-            "turnId": turn_id,
-            "batchSeq": batch_res["batchSeq"],
-            "revision": batch_res["revision"],
-            "affectedSlideParts": batch_res["affectedSlideParts"],
-        }),
-    );
+    let session_event = serde_json::json!({
+        "relPath": rel_path,
+        "turnId": turn_id,
+        "sessionId": session_id_for(state, &rel_path),
+        "batchSeq": batch_res["batchSeq"],
+        "revision": batch_res["revision"],
+        "affectedSlideParts": batch_res["affectedSlideParts"],
+    });
+    let _ = app.emit("pptx-session-updated", session_event.clone());
+    let _ = app.emit("binder:pptx-session-changed", session_event);
 
     let mut card_res = serde_json::Value::Null;
     if finalize {
@@ -1496,14 +1551,13 @@ pub(crate) fn execute_ag_slide_ops<R: tauri::Runtime>(
             }),
         };
         card_res = route_pptx_agent_finalize_turn(&fin_req, state)?;
-        let _ = app.emit(
-            "pptx-review-updated",
-            serde_json::json!({
-                "relPath": rel_path,
-                "turnId": turn_id,
-                "diffId": card_res["diffId"],
-            }),
-        );
+        let proposal_event = serde_json::json!({
+            "relPath": rel_path,
+            "turnId": turn_id,
+            "diffId": card_res["diffId"],
+        });
+        let _ = app.emit("pptx-review-updated", proposal_event.clone());
+        let _ = app.emit("binder:pptx-proposals-changed", proposal_event);
     }
 
     let affected: Vec<String> = batch_res["affectedSlideParts"]
@@ -1514,11 +1568,18 @@ pub(crate) fn execute_ag_slide_ops<R: tauri::Runtime>(
                 .collect()
         })
         .unwrap_or_default();
+    let after_sample = with_pptx_session(state, &rel_path, sample_snapshot).unwrap_or_default();
+    let samples = diff_samples(&before_sample, &after_sample, 10);
+    let diagnostics = with_pptx_session(state, &rel_path, |session| {
+        inspect_pptx_session_diagnostics(session, &affected)
+    })
+    .unwrap_or_default();
+    let needs_self_heal = slide_ops_needs_self_heal(&diagnostics);
     let receipt = serde_json::json!({
         "proposalBatchId": card_res.get("proposalBatchId").cloned().unwrap_or(serde_json::Value::Null),
         "diffId": card_res.get("diffId").cloned().unwrap_or(serde_json::Value::Null),
         "relPath": rel_path,
-        "sessionId": serde_json::Value::Null,
+        "sessionId": session_id_for(state, &rel_path),
         "resultingRevision": batch_res["revision"].clone(),
         "draftApplied": true,
         "finalized": finalize && card_res.get("cardCreated").and_then(|v| v.as_bool()).unwrap_or(false),
@@ -1526,11 +1587,320 @@ pub(crate) fn execute_ag_slide_ops<R: tauri::Runtime>(
         "affectedSlideParts": affected.clone(),
         "affectedCount": affected.len(),
         "supersededDiffIds": [],
-        "samples": [],
-        "hostDiagnostics": [],
-        "needsSelfHeal": false,
+        "samples": samples,
+        "hostDiagnostics": diagnostics,
+        "needsSelfHeal": needs_self_heal,
     });
     Ok(receipt.to_string())
+}
+
+// ===== PPT-1.3 inspect / op catalog / diagnostics kernel =====
+
+fn inspect_scope_value(
+    session: &Session,
+    scope: &str,
+    args: &serde_json::Value,
+) -> Result<serde_json::Value, IpcError> {
+    match scope {
+        "deck_overview" => {
+            let start = args
+                .get("startSlide")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1)
+                .max(1) as usize;
+            let limit = args
+                .get("limit")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(8)
+                .clamp(1, 50) as usize;
+            let (value, _total) = session.deck_overview(start, limit).map_err(pptx_err)?;
+            Ok(value)
+        }
+        "slide_detail" => {
+            let mut indices: Vec<usize> = Vec::new();
+            if let Some(list) = args.get("slideIndices").and_then(|v| v.as_array()) {
+                for value in list {
+                    if let Some(n) = value.as_u64() {
+                        indices.push(n as usize);
+                    }
+                }
+            } else if let Some(n) = args.get("slideIndex").and_then(|v| v.as_u64()) {
+                indices.push(n as usize);
+            }
+            if indices.is_empty() {
+                indices.push(1);
+            }
+            indices.sort_unstable();
+            indices.dedup();
+            if indices.len() > 5 {
+                return Err(IpcError::new(
+                    "DOC_PPTX_INSPECT_LIMIT",
+                    "slide_detail 单次最多请求 5 页",
+                    false,
+                    false,
+                ));
+            }
+            let mut slides = Vec::new();
+            for index in indices {
+                slides.push(
+                    session
+                        .inspect_slide_detail(index.saturating_sub(1))
+                        .map_err(pptx_err)?,
+                );
+            }
+            Ok(serde_json::json!({ "slides": slides }))
+        }
+        "layout_catalog" => session.layout_catalog().map_err(pptx_err),
+        other => Err(IpcError::new(
+            "DOC_PPTX_INSPECT_SCOPE",
+            &format!("未知 inspect scope: {other}（deck_overview|slide_detail|layout_catalog）"),
+            false,
+            false,
+        )),
+    }
+}
+
+fn truncate_inspect_budget(mut value: serde_json::Value, budget: usize) -> serde_json::Value {
+    if budget == 0 {
+        return value;
+    }
+    let mut truncated = false;
+    for _ in 0..500 {
+        let size = serde_json::to_string(&value).map(|s| s.len()).unwrap_or(0);
+        if size <= budget {
+            break;
+        }
+        truncated = true;
+        let popped = value
+            .get_mut("slides")
+            .and_then(|v| v.as_array_mut())
+            .and_then(|arr| arr.pop())
+            .is_some()
+            || value
+                .get_mut("masters")
+                .and_then(|v| v.as_array_mut())
+                .and_then(|arr| arr.pop())
+                .is_some();
+        if !popped {
+            break;
+        }
+        if let Some(pagination) = value.get_mut("pagination") {
+            if let Some(returned) = pagination.get("returned").and_then(|v| v.as_u64()) {
+                pagination["returned"] = serde_json::json!(returned.saturating_sub(1));
+            }
+            pagination["hasMore"] = serde_json::json!(true);
+        }
+    }
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert("truncated".to_owned(), serde_json::json!(truncated));
+    }
+    value
+}
+
+/// `pptx_inspect` kernel entry: deck_overview / slide_detail / layout_catalog.
+pub(crate) fn exec_pptx_inspect(
+    state: &AppState,
+    root: &std::path::Path,
+    args: &serde_json::Value,
+) -> Result<String, IpcError> {
+    let rel_path = args
+        .get("relPath")
+        .or_else(|| args.get("path"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| IpcError::new("WS_REL_PATH_REQUIRED", "缺少 relPath", false, false))?;
+    let rel_path = crate::doc::pptx_routes::normalize_pptx_rel_path(rel_path);
+    if !is_pptx_rel_path(&rel_path) {
+        return Err(IpcError::new(
+            "DOC_PPTX_UNSUPPORTED_FORMAT",
+            "仅支持检查普通未加密 .pptx 文稿",
+            false,
+            false,
+        ));
+    }
+    let abs = crate::workspace::resolve_in_workspace(root, &rel_path)?;
+    if !abs.exists() {
+        return Err(IpcError::new(
+            "DOC_NOT_FOUND",
+            "演示文稿不存在",
+            false,
+            false,
+        ));
+    }
+    let scope = args
+        .get("scope")
+        .and_then(|v| v.as_str())
+        .unwrap_or("deck_overview");
+    let budget = args
+        .get("budgetChars")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(24_000) as usize;
+    let ws = crate::workspace::routes::active_ws(state)?;
+    let session_id = {
+        let guard = pptx_sessions()
+            .lock()
+            .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+        guard.find_id(&ws.workspace_id, &rel_path)
+    };
+    let (payload, revision, source) = if let Some(sid) = session_id {
+        let guard = pptx_sessions()
+            .lock()
+            .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+        let managed = guard.get(&sid).ok_or_else(|| {
+            IpcError::new("DOC_PPTX_SESSION_NOT_FOUND", "活动会话索引失效", false, false)
+        })?;
+        (
+            inspect_scope_value(&managed.session, scope, args)?,
+            managed.session.revision(),
+            "active_session",
+        )
+    } else {
+        let bytes = read_pptx_disk_bytes(&abs)?;
+        let session = Session::open(bytes).map_err(pptx_err)?;
+        (inspect_scope_value(&session, scope, args)?, 0u64, "disk")
+    };
+    let mut out = match payload {
+        serde_json::Value::Object(map) => map,
+        _ => serde_json::Map::new(),
+    };
+    out.insert("relPath".to_owned(), serde_json::json!(rel_path));
+    out.insert("revision".to_owned(), serde_json::json!(revision));
+    out.insert("source".to_owned(), serde_json::json!(source));
+    out.insert("scope".to_owned(), serde_json::json!(scope));
+    let value = truncate_inspect_budget(serde_json::Value::Object(out), budget);
+    Ok(value.to_string())
+}
+
+struct OpCatalogEntry {
+    kind: &'static str,
+    category: &'static str,
+    required: &'static str,
+    optional: &'static str,
+    description: &'static str,
+    example: &'static str,
+}
+
+const OP_CATALOG: &[OpCatalogEntry] = &[
+    OpCatalogEntry { kind: "set_text", category: "text", required: "target,newText", optional: "expectedText", description: "替换对象全部文本（保留首段格式）", example: r##"{"kind":"set_text","target":{...},"newText":"标题"}"## },
+    OpCatalogEntry { kind: "replace_text_run", category: "text", required: "target,paragraphIndex,runIndex,newText", optional: "expectedText", description: "精确替换某段某 run（段落/run 索引见 slide_detail.paragraphs）", example: r##"{"kind":"replace_text_run","target":{...},"paragraphIndex":0,"runIndex":0,"newText":"新文本"}"## },
+    OpCatalogEntry { kind: "set_text_style", category: "text", required: "target", optional: "fontSizePt,fontFamily,colorHex,bold,italic,underline,strikethrough,align,bullet,lineSpacing,verticalAlign,textDirection", description: "对象级文本样式（整对象）", example: r##"{"kind":"set_text_style","target":{...},"fontSizePt":24,"bold":true,"colorHex":"#1E3A8A"}"## },
+    OpCatalogEntry { kind: "insert_picture", category: "media", required: "slidePart,x,y,cx,cy + (sourceRelPath|imageBase64)", optional: "mediaExt", description: "插入图片（工作区相对路径或 Base64）", example: r##"{"kind":"insert_picture","slidePart":"ppt/slides/slide1.xml","x":914400,"y":914400,"cx":2000000,"cy":1500000,"sourceRelPath":"images/logo.png"}"## },
+    OpCatalogEntry { kind: "set_geometry", category: "shape", required: "target,x,y,cx,cy", optional: "rot", description: "移动/缩放/旋转对象（EMU）", example: r##"{"kind":"set_geometry","target":{...},"x":914400,"y":914400,"cx":3000000,"cy":1200000}"## },
+    OpCatalogEntry { kind: "insert_textbox", category: "text", required: "slidePart,x,y,cx,cy,text", optional: "textDirection", description: "插入文本框", example: r##"{"kind":"insert_textbox","slidePart":"ppt/slides/slide1.xml","x":914400,"y":1600000,"cx":4000000,"cy":800000,"text":"要点"}"## },
+    OpCatalogEntry { kind: "insert_shape", category: "shape", required: "slidePart,preset,x,y,cx,cy", optional: "text,fillHex,strokeHex", description: "插入预设形状", example: r##"{"kind":"insert_shape","slidePart":"ppt/slides/slide1.xml","preset":"roundRect","x":914400,"y":914400,"cx":1800000,"cy":900000,"fillHex":"#E0F2FE"}"## },
+    OpCatalogEntry { kind: "insert_table", category: "table", required: "slidePart,rows,cols,x,y,cx,cy", optional: "", description: "插入空表格（随后用 set_table_cell 填值）", example: r##"{"kind":"insert_table","slidePart":"ppt/slides/slide1.xml","rows":3,"cols":4,"x":914400,"y":1600000,"cx":6000000,"cy":2000000}"## },
+    OpCatalogEntry { kind: "set_shape_style", category: "shape", required: "target", optional: "fillHex,noFill,strokeHex,strokeWidthPt", description: "设置填充/描边", example: r##"{"kind":"set_shape_style","target":{...},"fillHex":"#FDE68A","strokeHex":"#92400E","strokeWidthPt":1.5}"## },
+    OpCatalogEntry { kind: "delete_object", category: "shape", required: "target", optional: "", description: "删除对象", example: r##"{"kind":"delete_object","target":{...}}"## },
+    OpCatalogEntry { kind: "set_table_cell", category: "table", required: "target,row,col,newText", optional: "expectedText", description: "写入单元格（0-based，行列见 slide_detail.table.grid）", example: r##"{"kind":"set_table_cell","target":{...},"row":0,"col":0,"newText":"季度"}"## },
+    OpCatalogEntry { kind: "set_chart_point", category: "chart", required: "target,seriesIndex,pointIndex,expectedValue,newValue", optional: "", description: "改图表数据点（类别/数值见 slide_detail.chart）", example: r##"{"kind":"set_chart_point","target":{...},"seriesIndex":0,"pointIndex":0,"expectedValue":120,"newValue":135}"## },
+    OpCatalogEntry { kind: "add_slide", category: "slide", required: "", optional: "insertAfterSlidePart", description: "新增空白页", example: r##"{"kind":"add_slide","insertAfterSlidePart":"ppt/slides/slide1.xml"}"## },
+    OpCatalogEntry { kind: "add_slide_with_layout", category: "slide", required: "layoutPart", optional: "insertAfterSlidePart", description: "按母版版式新建幻灯片并生成占位符骨架（layoutPart 取自 layout_catalog）", example: r##"{"kind":"add_slide_with_layout","layoutPart":"ppt/slideLayouts/slideLayout2.xml"}"## },
+    OpCatalogEntry { kind: "set_slide_layout", category: "slide", required: "slidePart,layoutPart", optional: "", description: "切换已有页的版式关系", example: r##"{"kind":"set_slide_layout","slidePart":"ppt/slides/slide1.xml","layoutPart":"ppt/slideLayouts/slideLayout2.xml"}"## },
+    OpCatalogEntry { kind: "duplicate_slide", category: "slide", required: "slidePart", optional: "", description: "复制页", example: r##"{"kind":"duplicate_slide","slidePart":"ppt/slides/slide1.xml"}"## },
+    OpCatalogEntry { kind: "delete_slide", category: "slide", required: "slidePart", optional: "", description: "删除页", example: r##"{"kind":"delete_slide","slidePart":"ppt/slides/slide2.xml"}"## },
+    OpCatalogEntry { kind: "reorder_slides", category: "slide", required: "orderedSlideParts", optional: "", description: "重排全部页（必须给完整顺序）", example: r##"{"kind":"reorder_slides","orderedSlideParts":["ppt/slides/slide2.xml","ppt/slides/slide1.xml"]}"## },
+    OpCatalogEntry { kind: "set_slide_notes", category: "slide", required: "slidePart,text", optional: "", description: "写入备注", example: r##"{"kind":"set_slide_notes","slidePart":"ppt/slides/slide1.xml","text":"讲稿"}"## },
+    OpCatalogEntry { kind: "set_picture_crop", category: "media", required: "target,leftPct,topPct,rightPct,bottomPct", optional: "", description: "裁剪图片（0-90%）", example: r##"{"kind":"set_picture_crop","target":{...},"leftPct":5,"topPct":0,"rightPct":5,"bottomPct":0}"## },
+    OpCatalogEntry { kind: "reorder_object", category: "shape", required: "target,action", optional: "", description: "层级：front|back|forward|backward", example: r##"{"kind":"reorder_object","target":{...},"action":"front"}"## },
+    OpCatalogEntry { kind: "import_slide", category: "slide", required: "sourceRelPath,sourceSlideIndex", optional: "insertAfterSlidePart", description: "从另一演示文稿导入一页", example: r##"{"kind":"import_slide","sourceRelPath":"templates/brand.pptx","sourceSlideIndex":1}"## },
+    OpCatalogEntry { kind: "add_table_row", category: "table", required: "target,cells", optional: "insertAfterRow", description: "插入表格行", example: r##"{"kind":"add_table_row","target":{...},"cells":["A","B"]}"## },
+    OpCatalogEntry { kind: "delete_table_row", category: "table", required: "target,row", optional: "", description: "删除表格行", example: r##"{"kind":"delete_table_row","target":{...},"row":2}"## },
+    OpCatalogEntry { kind: "set_slide_background", category: "slide", required: "slidePart", optional: "colorHex", description: "设置页背景（null 清除）", example: r##"{"kind":"set_slide_background","slidePart":"ppt/slides/slide1.xml","colorHex":"#0F172A"}"## },
+    OpCatalogEntry { kind: "set_theme_accent_color", category: "theme", required: "slot,colorHex", optional: "", description: "改主题色槽（accent1..6 等）", example: r##"{"kind":"set_theme_accent_color","slot":"accent1","colorHex":"#1E3A8A"}"## },
+    OpCatalogEntry { kind: "set_slide_transition", category: "animation", required: "slidePart,effect", optional: "speed", description: "页切换效果", example: r##"{"kind":"set_slide_transition","slidePart":"ppt/slides/slide1.xml","effect":"fade","speed":"med"}"## },
+    OpCatalogEntry { kind: "generate_outline_slides", category: "slide", required: "slides", optional: "insertAfterSlidePart", description: "按大纲批量建页（1-50）", example: r##"{"kind":"generate_outline_slides","slides":[{"title":"封面","bullets":["副标题"],"backgroundHex":"#0F172A"}]}"## },
+    OpCatalogEntry { kind: "apply_deck_uniform_style", category: "theme", required: "", optional: "fontFamily,titleSizePt,bodySizePt,accentHex,backgroundHex,titleColorHex", description: "整稿统一风格", example: r##"{"kind":"apply_deck_uniform_style","accentHex":"#1E3A8A","fontFamily":"Inter"}"## },
+    OpCatalogEntry { kind: "set_slide_size", category: "slide", required: "widthEmu,heightEmu", optional: "", description: "画布尺寸（16:9=12192000x6858000）", example: r##"{"kind":"set_slide_size","widthEmu":12192000,"heightEmu":6858000}"## },
+    OpCatalogEntry { kind: "add_table_col", category: "table", required: "target", optional: "widthEmu", description: "追加表格列", example: r##"{"kind":"add_table_col","target":{...},"widthEmu":1200000}"## },
+    OpCatalogEntry { kind: "delete_table_col", category: "table", required: "target,col", optional: "", description: "删除表格列", example: r##"{"kind":"delete_table_col","target":{...},"col":3}"## },
+    OpCatalogEntry { kind: "set_table_style_flags", category: "table", required: "target,firstRow,bandRow", optional: "", description: "标题行/镶边行开关", example: r##"{"kind":"set_table_style_flags","target":{...},"firstRow":true,"bandRow":true}"## },
+    OpCatalogEntry { kind: "replace_picture", category: "media", required: "target,imageBase64", optional: "mediaExt", description: "原位替换图片（Base64）", example: r##"{"kind":"replace_picture","target":{...},"imageBase64":"...","mediaExt":"png"}"## },
+    OpCatalogEntry { kind: "group_objects", category: "shape", required: "slidePart,targets", optional: "", description: "组合对象（同页顶层、≥2、未旋转）", example: r##"{"kind":"group_objects","slidePart":"ppt/slides/slide1.xml","targets":[{...},{...}]}"## },
+    OpCatalogEntry { kind: "ungroup_objects", category: "shape", required: "target", optional: "", description: "取消组合", example: r##"{"kind":"ungroup_objects","target":{...}}"## },
+    OpCatalogEntry { kind: "insert_chart", category: "chart", required: "slidePart,chartKind,categories,series,x,y,cx,cy", optional: "", description: "插入原生图表（bar|line|pie）", example: r##"{"kind":"insert_chart","slidePart":"ppt/slides/slide1.xml","chartKind":"bar","categories":["Q1","Q2"],"series":[{"name":"营收","values":[120,180]}],"x":914400,"y":1600000,"cx":6000000,"cy":3000000}"## },
+    OpCatalogEntry { kind: "merge_table_cells", category: "table", required: "target,row,col,rows,cols", optional: "", description: "合并单元格（0-based）", example: r##"{"kind":"merge_table_cells","target":{...},"row":0,"col":0,"rows":1,"cols":2}"## },
+    OpCatalogEntry { kind: "split_table_cells", category: "table", required: "target,row,col", optional: "", description: "拆分单元格", example: r##"{"kind":"split_table_cells","target":{...},"row":0,"col":0}"## },
+    OpCatalogEntry { kind: "set_table_cell_style", category: "table", required: "target,row,col", optional: "fillHex,borderHex,borderWidthPt", description: "单元格底纹/边框", example: r##"{"kind":"set_table_cell_style","target":{...},"row":0,"col":0,"fillHex":"#DBEAFE","borderHex":"#1E3A8A"}"## },
+    OpCatalogEntry { kind: "set_slide_hidden", category: "slide", required: "slidePart,hidden", optional: "", description: "隐藏/显示页", example: r##"{"kind":"set_slide_hidden","slidePart":"ppt/slides/slide3.xml","hidden":true}"## },
+    OpCatalogEntry { kind: "set_object_animation", category: "animation", required: "target,effect", optional: "", description: "对象入场动画", example: r##"{"kind":"set_object_animation","target":{...},"effect":"fade"}"## },
+];
+
+/// `pptx_op_catalog` kernel entry: exact schema/example for all 40 op kinds.
+pub(crate) fn exec_pptx_op_catalog(args: &serde_json::Value) -> Result<String, IpcError> {
+    let category = args.get("category").and_then(|v| v.as_str());
+    let query = args
+        .get("query")
+        .and_then(|v| v.as_str())
+        .map(|q| q.to_ascii_lowercase());
+    if let Some(cat) = category {
+        if cat != "all"
+            && !OP_CATALOG.iter().any(|entry| entry.category == cat)
+        {
+            return Err(IpcError::new(
+                "DOC_PPTX_CATALOG_CATEGORY",
+                &format!("未知 category: {cat}（text|shape|media|table|chart|slide|theme|animation|all）"),
+                false,
+                false,
+            ));
+        }
+    }
+    let ops: Vec<serde_json::Value> = OP_CATALOG
+        .iter()
+        .filter(|entry| category.is_none_or(|cat| cat == "all" || entry.category == cat))
+        .filter(|entry| {
+            query.as_deref().is_none_or(|q| {
+                entry.kind.to_ascii_lowercase().contains(q)
+                    || entry.description.to_ascii_lowercase().contains(q)
+            })
+        })
+        .map(|entry| {
+            serde_json::json!({
+                "kind": entry.kind,
+                "category": entry.category,
+                "required": entry.required,
+                "optional": entry.optional,
+                "description": entry.description,
+                "example": entry.example,
+            })
+        })
+        .collect();
+    Ok(serde_json::json!({ "count": ops.len(), "ops": ops }).to_string())
+}
+
+fn sample_snapshot(session: &Session) -> std::collections::BTreeMap<String, (String, String)> {
+    let mut out = std::collections::BTreeMap::new();
+    if let Ok(projection) = session.project() {
+        for slide in projection.slides {
+            for object in slide.objects {
+                if let Some(text) = object.text {
+                    out.insert(
+                        format!("{}::{}", slide.slide_part, object.ref_id.shape_id),
+                        (slide.slide_part.clone(), text),
+                    );
+                }
+            }
+        }
+    }
+    out
+}
+
+fn with_pptx_session<T>(
+    state: &AppState,
+    rel_path: &str,
+    f: impl FnOnce(&Session) -> T,
+) -> Option<T> {
+    let ws = crate::workspace::routes::active_ws(state).ok()?;
+    let guard = pptx_sessions().lock().ok()?;
+    let sid = guard.find_id(&ws.workspace_id, rel_path)?;
+    let managed = guard.get(&sid)?;
+    Some(f(&managed.session))
+}
+
+fn session_id_for(state: &AppState, rel_path: &str) -> Option<String> {
+    let ws = crate::workspace::routes::active_ws(state).ok()?;
+    let guard = pptx_sessions().lock().ok()?;
+    guard.find_id(&ws.workspace_id, rel_path)
 }
 
 #[cfg(test)]
@@ -2413,6 +2783,160 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code, "WS_PPTX_READONLY_ORIGINAL");
+    }
+
+
+    #[test]
+    fn ppt13_inspect_overview_detail_catalog_and_op_catalog() {
+        let dir = temp_dir("inspect");
+        let state = make_test_state(&dir);
+        let snap = crate::doc::pptx_routes::route_pptx_create_blank(
+            &req(
+                "doc.pptx_create_blank",
+                serde_json::json!({ "relPath": "deck.pptx" }),
+            ),
+            &state,
+        )
+        .unwrap();
+        let slide = snap["projection"]["slides"][0]["slidePart"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        route_pptx_agent_submit_batch(
+            &req(
+                "doc.pptx_agent_submit_batch",
+                serde_json::json!({
+                    "relPath": "deck.pptx",
+                    "turnId": "turn-inspect",
+                    "requestKey": "call-inspect",
+                    "ops": [
+                        {"kind":"insert_table","slidePart":slide,"rows":2,"cols":2,"x":914400,"y":1600000,"cx":4000000,"cy":1200000},
+                        {"kind":"insert_chart","slidePart":slide,"chartKind":"bar","categories":["Q1","Q2"],"series":[{"name":"营收","values":[120,180]}],"x":5000000,"y":1600000,"cx":5000000,"cy":2600000},
+                        {"kind":"insert_textbox","slidePart":slide,"x":914400,"y":3200000,"cx":3000000,"cy":600000,"text":"Hello"}
+                    ],
+                }),
+            ),
+            &state,
+        )
+        .unwrap();
+
+        let overview_text = exec_pptx_inspect(
+            &state,
+            &dir,
+            &serde_json::json!({ "relPath": "deck.pptx", "scope": "deck_overview", "limit": 5 }),
+        )
+        .unwrap();
+        let overview: serde_json::Value = serde_json::from_str(&overview_text).unwrap();
+        assert_eq!(overview["source"], serde_json::json!("active_session"));
+        assert_eq!(overview["slideCount"], serde_json::json!(1));
+        assert!(overview["masters"].as_array().is_some_and(|m| !m.is_empty()));
+        assert!(overview["theme"]["colorScheme"]["accent1"].is_string());
+        assert!(overview["slides"][0]["layoutName"].as_str().is_some_and(|v| !v.is_empty()));
+        assert_eq!(overview["pagination"]["total"], serde_json::json!(1));
+
+        let detail_text = exec_pptx_inspect(
+            &state,
+            &dir,
+            &serde_json::json!({ "relPath": "deck.pptx", "scope": "slide_detail", "slideIndex": 1 }),
+        )
+        .unwrap();
+        let detail: serde_json::Value = serde_json::from_str(&detail_text).unwrap();
+        let objects = detail["slides"][0]["objects"].as_array().unwrap();
+        let table = objects.iter().find(|o| !o["table"].is_null()).expect("table object");
+        assert_eq!(table["table"]["rows"], serde_json::json!(2));
+        assert_eq!(table["table"]["cols"], serde_json::json!(2));
+        let chart = objects.iter().find(|o| !o["chart"].is_null()).expect("chart object");
+        assert_eq!(chart["chart"]["chartKind"], serde_json::json!("bar"));
+        assert!(chart["chart"]["series"][0]["values"]
+            .as_array()
+            .is_some_and(|v| v.iter().any(|x| x == "120")));
+        let textbox = objects
+            .iter()
+            .find(|o| o["text"] == serde_json::json!("Hello"))
+            .expect("textbox object");
+        assert_eq!(textbox["paragraphs"][0]["runs"][0]["text"], serde_json::json!("Hello"));
+
+        // The detail read must make set_table_cell / set_chart_point constructible.
+        let table_ref = table["refId"].clone();
+        route_pptx_agent_submit_batch(
+            &req(
+                "doc.pptx_agent_submit_batch",
+                serde_json::json!({
+                    "relPath": "deck.pptx",
+                    "turnId": "turn-inspect-2",
+                    "requestKey": "call-inspect-2",
+                    "ops": [{"kind":"set_table_cell","target":table_ref,"row":0,"col":0,"newText":"Q1"}],
+                }),
+            ),
+            &state,
+        )
+        .unwrap();
+        let after_text = exec_pptx_inspect(
+            &state,
+            &dir,
+            &serde_json::json!({ "relPath": "deck.pptx", "scope": "slide_detail", "slideIndex": 1 }),
+        )
+        .unwrap();
+        let after: serde_json::Value = serde_json::from_str(&after_text).unwrap();
+        let table_after = after["slides"][0]["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| !o["table"].is_null())
+            .unwrap();
+        assert_eq!(
+            table_after["table"]["grid"][0]["cells"][0]["text"],
+            serde_json::json!("Q1")
+        );
+
+        let catalog_text = exec_pptx_inspect(
+            &state,
+            &dir,
+            &serde_json::json!({ "relPath": "deck.pptx", "scope": "layout_catalog" }),
+        )
+        .unwrap();
+        let catalog: serde_json::Value = serde_json::from_str(&catalog_text).unwrap();
+        let layouts = catalog["masters"][0]["layouts"].as_array().unwrap();
+        assert!(!layouts.is_empty());
+        assert!(layouts[0]["layoutPart"].as_str().is_some_and(|v| v.contains("slideLayout")));
+
+        let all = exec_pptx_op_catalog(&serde_json::json!({ "category": "all" })).unwrap();
+        let all_json: serde_json::Value = serde_json::from_str(&all).unwrap();
+        assert_eq!(all_json["count"], serde_json::json!(42));
+        assert!(!all.contains("import_slide_from_bytes"));
+        let table_ops = exec_pptx_op_catalog(&serde_json::json!({ "category": "table" })).unwrap();
+        let table_json: serde_json::Value = serde_json::from_str(&table_ops).unwrap();
+        assert_eq!(table_json["count"], serde_json::json!(10));
+        assert!(exec_pptx_op_catalog(&serde_json::json!({ "category": "nope" })).is_err());
+
+        let tiny = exec_pptx_inspect(
+            &state,
+            &dir,
+            &serde_json::json!({ "relPath": "deck.pptx", "scope": "deck_overview", "budgetChars": 60 }),
+        )
+        .unwrap();
+        let tiny_json: serde_json::Value = serde_json::from_str(&tiny).unwrap();
+        assert_eq!(tiny_json["truncated"], serde_json::json!(true));
+
+        route_pptx_agent_submit_batch(
+            &req(
+                "doc.pptx_agent_submit_batch",
+                serde_json::json!({
+                    "relPath": "deck.pptx",
+                    "turnId": "turn-oob",
+                    "requestKey": "call-oob",
+                    "ops": [{"kind":"insert_textbox","slidePart":slide,"x":-200000,"y":100000,"cx":300000,"cy":200000,"text":"越界"}],
+                }),
+            ),
+            &state,
+        )
+        .unwrap();
+        let report = with_pptx_session(&state, "deck.pptx", |session| {
+            inspect_pptx_session_diagnostics(session, &[])
+        })
+        .unwrap();
+        assert!(report.error_count >= 1);
+        assert!(slide_ops_needs_self_heal(&report));
     }
 
 }
