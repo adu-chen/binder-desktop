@@ -58,7 +58,7 @@ import {
 import { SlideCanvasStage } from "./pptx/SlideCanvasStage";
 import { SlideInspectorDrawer } from "./pptx/SlideInspectorDrawer";
 import { SlideNotesDrawer } from "./pptx/SlideNotesDrawer";
-import { SlideshowOverlay } from "./pptx/SlideshowOverlay";
+import { SlideshowOverlay, buildSlideshowPlaylist } from "./pptx/SlideshowOverlay";
 import { ChartDataModal } from "./pptx/ChartDataModal";
 import { findMatchingSlideElement } from "./pptx/elementMatch";
 import { mergeIncrementalPreviewDeck } from "./pptx/incrementalPreview";
@@ -69,6 +69,64 @@ import { buildInlineRewritePrompt, buildOutlineAiPrompt } from "./pptx/aiPrompts
 import { buildOutlineSlidesOp, parseOutlineMarkdown } from "./pptx/outlineMarkdown";
 import { THEME_PRESETS } from "./pptx/PptxRibbon";
 import { isSelectionStale, shouldUseFastPatch } from "./pptx/syncGuards";
+
+/** `binder:pptx-session-changed`（Tauri 事件与 DOM CustomEvent 共用）载荷。 */
+type PptxSessionChangedPayload = {
+  sessionId?: string;
+  relPath?: string;
+  path?: string;
+  revision?: number;
+  dirty?: boolean;
+  affectedSlideParts?: string[];
+  fullReloadNeeded?: boolean;
+};
+
+/** `binder:pptx-proposals-changed` 载荷：后端用 `path`，deService DOM 事件同样用 `path`。 */
+type PptxProposalsChangedPayload = {
+  relPath?: string;
+  path?: string;
+  diffIds?: string[];
+};
+
+/**
+ * SlideCanvasStage 为每个形状节点渲染 `data-testid="pptx-obj-<shapeId>"`（见 SlideCanvasStage）。
+ * React 状态提交后才会有目标节点，因此用 rAF 重试 3 帧。
+ */
+function scrollPptxShapeIntoView(shapeId: string): void {
+  if (typeof document === "undefined" || typeof window === "undefined") return;
+  const escaped = shapeId.replace(/["\\]/g, "\\$&");
+  const selector = `[data-testid="pptx-obj-${escaped}"]`;
+  let attempts = 0;
+  const tryScroll = () => {
+    const node = document.querySelector<HTMLElement>(selector);
+    if (node) {
+      node.scrollIntoView?.({ block: "center", inline: "center" });
+      return;
+    }
+    attempts += 1;
+    if (attempts < 3) {
+      if (typeof window.requestAnimationFrame === "function") {
+        window.requestAnimationFrame(tryScroll);
+      } else {
+        window.setTimeout(tryScroll, 16);
+      }
+    }
+  };
+  if (typeof window.requestAnimationFrame === "function") {
+    window.requestAnimationFrame(tryScroll);
+  } else {
+    window.setTimeout(tryScroll, 0);
+  }
+}
+
+/** 锚点 shapeId 可能是 `slidePart::groupPath/shapeId` 复合键；取末段真实 shapeId。 */
+function normalizePptxShapeId(rawShapeId: string): string {
+  const afterSep = rawShapeId.includes("::")
+    ? rawShapeId.slice(rawShapeId.lastIndexOf("::") + 2)
+    : rawShapeId;
+  const lastSlash = afterSep.lastIndexOf("/");
+  return lastSlash >= 0 ? afterSep.slice(lastSlash + 1) : afterSep;
+}
 
 /**
  * @GOV
@@ -172,35 +230,66 @@ export function PptxEditor({ path }: { path: string }) {
         if (slides.length === 0) {
           return { status: "anchor_lost", triedTargets: [`slide:${anchor.slideIndex}`] };
         }
-        let targetIdx = anchor.slideIndex;
-        if (anchor.slideId) {
-          const byId = slides.findIndex(
-            (s) => s.slidePart === anchor.slideId || String(s.slideIndex) === anchor.slideId,
-          );
-          if (byId >= 0) targetIdx = byId;
+        // 冻结锚点契约 `{ slidePart, slideIndex, shapeId }`：DiffCore 目前把 slidePart 放在
+        // `slideId`（deService 构造），未来也可能直接给 `slidePart`，两者都接受。
+        const extendedAnchor = anchor as typeof anchor & { slidePart?: string };
+        const anchorSlidePart = (extendedAnchor.slidePart ?? anchor.slideId ?? "").trim();
+        const triedTargets: string[] = [];
+        if (anchorSlidePart) triedTargets.push(`part:${anchorSlidePart}`);
+        if (Number.isInteger(anchor.slideIndex)) triedTargets.push(`slide:${anchor.slideIndex}`);
+
+        // 1) 稳定键 slidePart 优先：重排后 slideIndex 可能漂移，不能先按位置跳。
+        let targetIdx = anchorSlidePart
+          ? slides.findIndex((s) => s.slidePart === anchorSlidePart)
+          : -1;
+        // 2) 仅当没有 slidePart（旧锚点）或该位置的投影仍是同一部件时才信任位置回退；
+        //    否则宁可报 not-found，也不静默跳到另一页。
+        if (targetIdx < 0) {
+          const indexCandidate =
+            Number.isInteger(anchor.slideIndex) && anchor.slideIndex >= 0
+              ? slides[anchor.slideIndex]
+              : undefined;
+          if (
+            indexCandidate &&
+            (!anchorSlidePart || indexCandidate.slidePart === anchorSlidePart)
+          ) {
+            targetIdx = anchor.slideIndex;
+          }
         }
         if (targetIdx < 0 || targetIdx >= slides.length) {
           return {
             status: "anchor_lost",
-            triedTargets: [anchor.slideId ?? `slide:${anchor.slideIndex}`],
+            triedTargets:
+              triedTargets.length > 0 ? triedTargets : [`slide:${anchor.slideIndex}`],
           };
         }
         setActiveIndex(targetIdx);
         if (anchor.shapeId) {
           const targetSlide = slides[targetIdx];
-          const match = targetSlide?.objects.find(
-            (o) => o.refId.shapeId === anchor.shapeId,
-          );
+          const rawShapeId = anchor.shapeId;
+          const bareShapeId = normalizePptxShapeId(rawShapeId);
+          const match = targetSlide?.objects.find((o) => {
+            const compositeKey = objectKey(o);
+            return (
+              compositeKey === rawShapeId ||
+              o.refId.shapeId === rawShapeId ||
+              o.refId.shapeId === bareShapeId
+            );
+          });
           if (!match) {
             return {
               status: "anchor_lost",
-              triedTargets: [`slide:${targetIdx}#${anchor.shapeId}`],
+              triedTargets: [...triedTargets, `shape:${rawShapeId}`],
             };
           }
           // Selection keys are composite (`slidePart::groupPath/shapeId`); a bare shapeId can
           // never match, so every writer — including DiffCore — must use objectKey().
           setSelectedKey(objectKey(match));
-          return { status: "located", resolvedTarget: `slide:${targetIdx}#${anchor.shapeId}` };
+          scrollPptxShapeIntoView(match.refId.shapeId);
+          return {
+            status: "located",
+            resolvedTarget: `slide:${targetIdx}#${match.refId.shapeId}`,
+          };
         }
         return { status: "located", resolvedTarget: `slide:${targetIdx}` };
       },
@@ -213,14 +302,30 @@ export function PptxEditor({ path }: { path: string }) {
   }, [path, rustSnap]);
 
   const syncRustRenderToV2Store = useCallback(
-    async (snap: PptxSessionSnapshot) => {
+    async (
+      snap: PptxSessionSnapshot,
+      opts?: { projectionMayBeStale?: boolean },
+    ) => {
       const prevEntry = getPptxV2Session(path);
       const prevPreviewDeck = prevEntry?.previewDeck;
       const prevSlideOrder = prevPreviewDeck?.deck.slides.map((s) => s.path) ?? [];
+      // 事件驱动补丁没有新的 projection 可比对页序；若 affectedSlideParts 出现投影里不存在
+      // 的新页（add/duplicate/import）、或一次触及全部页面（reorder/deck 级），
+      // 视为结构变更并退回整包解析，避免局部补丁停留在旧页序。
+      const projectedParts = new Set(snap.projection.slides.map((s) => s.slidePart));
+      const staleStructural =
+        opts?.projectionMayBeStale === true &&
+        snap.affectedSlideParts.length > 0 &&
+        (snap.affectedSlideParts.some(
+          (part) => !part.startsWith("ppt/slides/slide") || !projectedParts.has(part),
+        ) ||
+          (snap.projection.slides.length > 1 &&
+            snap.affectedSlideParts.length >= snap.projection.slides.length));
       // Fast patching assumes the cached preview already has the final slide order; a reorder
       // keeps the slide count identical, so compare the actual order as well (S3).
       const canFastPatch =
         Boolean(prevEntry && prevPreviewDeck?.archive) &&
+        !staleStructural &&
         shouldUseFastPatch({
           hasArchive: Boolean(prevPreviewDeck?.archive),
           affectedSlideParts: snap.affectedSlideParts,
@@ -234,7 +339,13 @@ export function PptxEditor({ path }: { path: string }) {
           if (!isMountedRef.current) return;
           // Only patch when the fetched parts belong to the revision we are about to publish;
           // otherwise a concurrent commit/undo could be overwritten by stale slide XML (S4).
-          if (delta.revision === snap.revision && delta.mediaCount === prevPreviewDeck.mediaCount) {
+          // A requested part missing from the payload means the slide was deleted → full refresh.
+          const partsComplete = snap.affectedSlideParts.every((part) => part in delta.parts);
+          if (
+            delta.revision === snap.revision &&
+            delta.mediaCount === prevPreviewDeck.mediaCount &&
+            partsComplete
+          ) {
             const patchedDeck = patchPptxPreviewSlideParts(
               prevPreviewDeck,
               delta.parts,
@@ -258,8 +369,19 @@ export function PptxEditor({ path }: { path: string }) {
         }
       }
 
-      const { bytes } = await getPptxRenderBytes(snap.sessionId);
+      const { bytes, revision: renderedRevision } = await getPptxRenderBytes(snap.sessionId);
       if (!isMountedRef.current) return;
+      // A concurrent commit may have advanced the session while the event patch was in
+      // flight; publish the bytes' own revision so the next op never sends expectedRevision
+      // behind the live session.
+      const publishedSnap: PptxSessionSnapshot =
+        renderedRevision > snap.revision
+          ? {
+              ...snap,
+              revision: renderedRevision,
+              dirty: renderedRevision !== snap.savedRevision,
+            }
+          : snap;
       const rawPreviewDeck = await refreshPptxPreviewIncremental(
         prevPreviewDeck,
         bytes,
@@ -273,12 +395,77 @@ export function PptxEditor({ path }: { path: string }) {
       );
       const entry = setPptxV2BaseSession(path, bytes, snap.baseSha256, previewDeck);
       entry.rustSessionId = snap.sessionId;
-      entry.dirty = snap.dirty;
+      entry.dirty = publishedSnap.dirty;
       if (isMountedRef.current) {
-        setRustSnap(snap);
+        setRustSnap(publishedSnap);
       }
     },
     [path],
+  );
+
+  /**
+   * 事件驱动增量刷新（P0-1 / P0-2）：
+   * - 只认当前 relPath；事件带 sessionId 时必须与当前 Rust 会话一致（旧事件可能不带）。
+   * - 同一 revision 的迟到 / 重复事件只同步脏态，不重复拉页。
+   * - fullReloadNeeded 才重建；其余按 affectedSlideParts 走既有的单页热补丁路径，
+   *   不调用 setReloadToken，因此不会重新 open_session、撤销栈与手工编辑都保留。
+   */
+  const applyPptxSessionChanged = useCallback(
+    async (detail: PptxSessionChangedPayload | undefined) => {
+      if (!detail) return;
+      const targetPath = detail.relPath ?? detail.path;
+      if (!targetPath || targetPath !== path) return;
+      const currentSessionId = rustSessionIdRef.current;
+      if (detail.sessionId && detail.sessionId !== currentSessionId) return;
+      const base = rustSnapRef.current;
+      if (!base) return;
+      if (currentSessionId && base.sessionId !== currentSessionId) return;
+      if (detail.fullReloadNeeded === true) {
+        setReloadToken((n) => n + 1);
+        return;
+      }
+      const revision =
+        typeof detail.revision === "number" ? detail.revision : base.revision;
+      // 迟到事件（本地已有更高 revision）直接丢弃，避免把新页覆盖成旧 XML。
+      if (revision < base.revision) return;
+      // 后端 `dirty` 的定义就是 revision != savedRevision；旧事件缺省时按该定义推导，
+      // 避免 agent 提案已把会话改脏而顶部仍显示“已保存”。
+      const dirty =
+        typeof detail.dirty === "boolean"
+          ? detail.dirty
+          : revision !== base.savedRevision;
+      if (revision === base.revision) {
+        // 同一修订只可能脏态变化（如 finalize 事件晚于 submit 事件）。
+        if (dirty !== base.dirty) {
+          setRustSnap({ ...base, dirty });
+          const entry = getPptxV2Session(path);
+          if (entry) entry.dirty = dirty;
+        }
+        return;
+      }
+      const affectedSlideParts = Array.isArray(detail.affectedSlideParts)
+        ? detail.affectedSlideParts
+        : [];
+      const nextSnap: PptxSessionSnapshot = {
+        ...base,
+        revision,
+        dirty,
+        affectedSlideParts,
+      };
+      if (affectedSlideParts.length === 0) {
+        // 没有可重放的页面时仅同步修订/脏态，避免无谓的整包 IPC。
+        setRustSnap(nextSnap);
+        const entry = getPptxV2Session(path);
+        if (entry) entry.dirty = dirty;
+        return;
+      }
+      try {
+        await syncRustRenderToV2Store(nextSnap, { projectionMayBeStale: true });
+      } catch {
+        // 局部补丁失败保留上一修订；下一次 apply/undo 快照或 doc-restored 会收敛。
+      }
+    },
+    [path, syncRustRenderToV2Store],
   );
 
   const refreshReviewCards = useCallback(async () => {
@@ -298,7 +485,10 @@ export function PptxEditor({ path }: { path: string }) {
       const action = decision === "accept" ? acceptDiff(diffId) : rejectDiff(diffId);
       void action
         .then(() => {
-          if (decision === "reject") setReloadToken((n) => n + 1);
+          // P0-2：拒绝不再无条件 setReloadToken。deService 会把
+          // `doc.pptx_agent_resolve_card` 返回的 session / affectedSlideParts /
+          // fullReloadNeeded 转成 `binder:pptx-session-changed`；上面的监听按页补丁并保留
+          // 撤销栈，仅 fullReloadNeeded === true 时才重建。
           return refreshReviewCards();
         })
         .catch((e: { message?: string }) =>
@@ -321,17 +511,51 @@ export function PptxEditor({ path }: { path: string }) {
 
   useEffect(() => {
     let alive = true;
-    let unlistenSession: (() => void) | undefined;
-    let unlistenReview: (() => void) | undefined;
-    void listen<{ relPath?: string }>("pptx-session-updated", (ev) => {
+    const unlisteners: Array<() => void> = [];
+    const keepUnlisten = (fn: () => void) => {
+      if (alive) unlisteners.push(fn);
+      else fn();
+    };
+    const onSessionChanged = (payload: PptxSessionChangedPayload | undefined) => {
+      if (!alive) return;
+      void applyPptxSessionChanged(payload);
+    };
+    const onProposalsChanged = (payload: PptxProposalsChangedPayload | undefined) => {
+      if (!alive) return;
+      const targetPath = payload?.relPath ?? payload?.path;
+      if (targetPath && targetPath !== path) return;
+      // 提案裁决/到达只刷新审阅卡，不重载演示文稿。
+      void refreshReviewCards();
+    };
+
+    // DOM CustomEvent（deService / 其它前端服务派发）。
+    const onDomSessionChanged = (event: Event) => {
+      onSessionChanged((event as CustomEvent<PptxSessionChangedPayload>).detail);
+    };
+    const onDomProposalsChanged = (event: Event) => {
+      onProposalsChanged((event as CustomEvent<PptxProposalsChangedPayload>).detail);
+    };
+    window.addEventListener("binder:pptx-session-changed", onDomSessionChanged);
+    window.addEventListener("binder:pptx-proposals-changed", onDomProposalsChanged);
+
+    // 历史事件 `pptx-session-updated` 与 `binder:pptx-session-changed` 由后端同批发射：
+    // 统一交给增量补丁，既保留原监听行为，又不再整包重载。
+    void listen<PptxSessionChangedPayload>("pptx-session-updated", (ev) => {
       if (!alive || ev.payload?.relPath !== path) return;
-      setReloadToken((n) => n + 1);
+      onSessionChanged(ev.payload);
       void refreshReviewCards();
     })
-      .then((fn) => {
-        if (alive) unlistenSession = fn;
-        else fn();
-      })
+      .then(keepUnlisten)
+      .catch(() => {});
+    void listen<PptxSessionChangedPayload>("binder:pptx-session-changed", (ev) => {
+      onSessionChanged(ev.payload);
+    })
+      .then(keepUnlisten)
+      .catch(() => {});
+    void listen<PptxProposalsChangedPayload>("binder:pptx-proposals-changed", (ev) => {
+      onProposalsChanged(ev.payload);
+    })
+      .then(keepUnlisten)
       .catch(() => {});
     void listen<{ relPath?: string }>("pptx-review-updated", (ev) => {
       if (!alive || ev.payload?.relPath !== path) return;
@@ -343,17 +567,15 @@ export function PptxEditor({ path }: { path: string }) {
       );
       void refreshReviewCards();
     })
-      .then((fn) => {
-        if (alive) unlistenReview = fn;
-        else fn();
-      })
+      .then(keepUnlisten)
       .catch(() => {});
     return () => {
       alive = false;
-      unlistenSession?.();
-      unlistenReview?.();
+      window.removeEventListener("binder:pptx-session-changed", onDomSessionChanged);
+      window.removeEventListener("binder:pptx-proposals-changed", onDomProposalsChanged);
+      for (const unlisten of unlisteners) unlisten();
     };
-  }, [path, refreshReviewCards]);
+  }, [path, applyPptxSessionChanged, refreshReviewCards]);
 
   // Open Rust DOC session on mount / reloadToken change
   useEffect(() => {
@@ -447,6 +669,21 @@ export function PptxEditor({ path }: { path: string }) {
   const safeIndex = Math.min(activeIndex, Math.max(0, slides.length - 1));
   const displaySlide = slides[safeIndex] ?? null;
   const activeProjSlide = rustSnap?.projection.slides[safeIndex] ?? null;
+
+  // P0-9：宿主侧先过滤隐藏页，保证放映起始页 / 页数与可见列表一致；
+  // SlideshowOverlay 内部还会按同一规则再过滤一次（防御任意调用方绕过）。
+  const slideshowPlaylist = useMemo(
+    () => buildSlideshowPlaylist(slides, rustSnap?.projection.slides ?? []),
+    [slides, rustSnap],
+  );
+  const slideshowSlides = useMemo(
+    () => slideshowPlaylist.map((entry) => entry.slide),
+    [slideshowPlaylist],
+  );
+  const slideshowProjSlides = useMemo(
+    () => slideshowPlaylist.map((entry) => entry.projection),
+    [slideshowPlaylist],
+  );
 
   const selectedObj = useMemo(() => {
     if (!activeProjSlide || !selectedKey) return null;
@@ -1160,7 +1397,17 @@ export function PptxEditor({ path }: { path: string }) {
         onMoveSlide={(d) => void handleMoveSlide(d)}
         onClearSelection={() => setSelectedKey(null)}
         onStartSlideshow={(fromStart) => {
-          setSlideshowStartIndex(fromStart ? 0 : safeIndex);
+          if (fromStart || slideshowPlaylist.length === 0) {
+            setSlideshowStartIndex(0);
+          } else {
+            // 当前编辑页若被隐藏，从其后第一张可见页开始，而不是落到隐藏页。
+            const visibleIdx = slideshowPlaylist.findIndex(
+              (entry) => entry.sourceIndex >= safeIndex,
+            );
+            setSlideshowStartIndex(
+              visibleIdx >= 0 ? visibleIdx : Math.max(0, slideshowPlaylist.length - 1),
+            );
+          }
           setSlideshowOpen(true);
         }}
         onToggleDefaultPresenterMode={() => setDefaultPresenterMode((v) => !v)}
@@ -1494,8 +1741,8 @@ export function PptxEditor({ path }: { path: string }) {
 
       {slideshowOpen && displaySlide && v2Session && (
         <SlideshowOverlay
-          slides={slides}
-          projSlides={rustSnap?.projection.slides ?? []}
+          slides={slideshowSlides}
+          projSlides={slideshowProjSlides}
           slideSize={slideSize}
           mediaUrls={v2Session.previewDeck.mediaUrls}
           logicalWidth={logicalW}

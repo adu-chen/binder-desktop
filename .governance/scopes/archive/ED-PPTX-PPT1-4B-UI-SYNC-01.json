@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "ED-PPTX-PPT1-4B-UI-SYNC-01",
+  "scope_id": "ED-PPTX-PPT1-4B-UI-SYNC-01",
+  "task_id": "ED-PPTX-PPT1-4B-UI-SYNC-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "ED",
+  "status": "READY",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-07",
+  "issue_trace": ".governance/issues/ED-PPTX-PPT1-4B-UI-SYNC-01.md",
+  "allowed_files": [
+    "src/services/docServicePptx.ts",
+    "src/components/ed/PptxEditor.tsx",
+    "src/components/ed/pptx/SlideshowOverlay.tsx",
+    "src/components/prv/pptxP0.test.ts",
+    ".governance/issues/ED-PPTX-PPT1-4B-UI-SYNC-01.md",
+    ".governance/scopes/ED-PPTX-PPT1-4B-UI-SYNC-01.json"
+  ],
+  "forbidden_files": [
+    "src/shell/Workbench.tsx",
+    "src/services/edService.ts",
+    "src/services/deService.ts",
+    "src-tauri/src/ed/xlsx_session/mod.rs",
+    "src-tauri/src/doc/native_xlsx.rs",
+    "scripts/test_governance.test.mjs",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md"
+  ],
+  "scope_reason": "PPT-1.4b 前端消费层：冻结 DTO、事件增量刷新、拒绝不重载、定位与隐藏页放映，与后端/工具注册零文件重叠。",
+  "_archived_at": "2026-12-08T07:29:35.928Z"
+}

@@ -3,6 +3,46 @@ import type { Slide, SlideSize } from "../../../pptxEngine";
 import type { SlideProjection } from "../../../services/docServicePptx";
 import { PptxSlideView } from "../../prv/pptxSlideRenderer";
 
+export interface SlideshowPlaylistEntry<T, P> {
+  slide: T;
+  projection: P | undefined;
+  /** 原始幻灯片索引（含隐藏页）：备注 / 投影仍按该索引对齐。 */
+  sourceIndex: number;
+}
+
+function hasHiddenFlag(value: unknown): boolean {
+  return Boolean(
+    value && typeof value === "object" && (value as { hidden?: unknown }).hidden === true,
+  );
+}
+
+/**
+ * P0-9：放映隐藏页判定。
+ * 隐藏标记可能来自前端解析模型（`Slide.hidden`，预留）或 Rust `SlideProjection.hidden`，
+ * 任一为 true 即不参与放映。
+ */
+export function isHiddenSlideshowSlide(slide: unknown, projection: unknown): boolean {
+  return hasHiddenFlag(slide) || hasHiddenFlag(projection);
+}
+
+/**
+ * P0-9：构建放映播放列表——按索引把幻灯片与其 Rust 投影配对并过滤隐藏页。
+ * 返回的 `sourceIndex` 让演讲者备注仍指向原始页；键盘翻页与演讲者“下一页”
+ * 只在过滤后的列表上移动，因此不会落到隐藏页。
+ */
+export function buildSlideshowPlaylist<T, P = { hidden?: boolean }>(
+  slides: readonly T[],
+  projections: readonly (P | undefined)[] = [],
+): SlideshowPlaylistEntry<T, P>[] {
+  const playlist: SlideshowPlaylistEntry<T, P>[] = [];
+  slides.forEach((slide, sourceIndex) => {
+    const projection = projections[sourceIndex];
+    if (isHiddenSlideshowSlide(slide, projection)) return;
+    playlist.push({ slide, projection, sourceIndex });
+  });
+  return playlist;
+}
+
 function formatElapsed(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
@@ -45,8 +85,8 @@ export function SlideshowOverlay({
   onNext,
   onExit,
 }: {
-  slides: Slide[];
-  projSlides: SlideProjection[];
+  slides: readonly Slide[];
+  projSlides: ReadonlyArray<SlideProjection | undefined>;
   slideSize: SlideSize;
   mediaUrls: Record<string, string>;
   logicalWidth: number;
@@ -56,22 +96,25 @@ export function SlideshowOverlay({
   onNext?: () => void;
   onExit: () => void;
 }) {
+  // P0-9：宿主已过滤一次，放映层仍按投影再过滤一次，避免任何调用方绕过隐藏页；
+  // 过滤后保持与原始投影索引的对齐，备注和“下一页”不会串页。
+  const playlist = buildSlideshowPlaylist(slides, projSlides);
   // The overlay owns its own presentation cursor so exiting a show does not move the editor
   // (S6). The initial value still follows the host's current slide, and controlled hosts may
   // keep their own index in sync through the optional onPrev/onNext callbacks.
   const [currentIndex, setCurrentIndex] = useState(() =>
-    Math.max(0, Math.min(slideIndex, Math.max(0, slides.length - 1))),
+    Math.max(0, Math.min(slideIndex, Math.max(0, playlist.length - 1))),
   );
   useEffect(() => {
-    setCurrentIndex(Math.max(0, Math.min(slideIndex, Math.max(0, slides.length - 1))));
-  }, [slideIndex, slides.length]);
+    setCurrentIndex(Math.max(0, Math.min(slideIndex, Math.max(0, playlist.length - 1))));
+  }, [slideIndex, playlist.length]);
 
   const goPrev = () => {
     setCurrentIndex((idx) => Math.max(0, idx - 1));
     onPrev?.();
   };
   const goNext = () => {
-    setCurrentIndex((idx) => Math.min(Math.max(0, slides.length - 1), idx + 1));
+    setCurrentIndex((idx) => Math.min(Math.max(0, playlist.length - 1), idx + 1));
     onNext?.();
   };
 
@@ -82,7 +125,7 @@ export function SlideshowOverlay({
         onExit();
       } else if (ev.key === "ArrowRight" || ev.key === " " || ev.key === "PageDown") {
         ev.preventDefault();
-        setCurrentIndex((idx) => Math.min(Math.max(0, slides.length - 1), idx + 1));
+        setCurrentIndex((idx) => Math.min(Math.max(0, playlist.length - 1), idx + 1));
         onNext?.();
       } else if (ev.key === "ArrowLeft" || ev.key === "PageUp") {
         ev.preventDefault();
@@ -92,7 +135,7 @@ export function SlideshowOverlay({
     };
     window.addEventListener("keydown", onSlideKey);
     return () => window.removeEventListener("keydown", onSlideKey);
-  }, [slides.length, onExit, onPrev, onNext]);
+  }, [playlist.length, onExit, onPrev, onNext]);
 
   const [presenterMode, setPresenterMode] = useState(initialPresenterMode);
   const [laserOn, setLaserOn] = useState(false);
@@ -101,9 +144,10 @@ export function SlideshowOverlay({
   const [timerPaused, setTimerPaused] = useState(false);
   const [notesFontSize, setNotesFontSize] = useState(14);
 
-  const slide = slides[currentIndex] ?? slides[0];
-  const nextSlide = slides[currentIndex + 1] ?? null;
-  const currentNotes = projSlides[currentIndex]?.notesText?.trim() || "本页无演讲者备注";
+  const currentEntry = playlist[currentIndex] ?? playlist[0];
+  const slide = currentEntry?.slide;
+  const nextSlide = playlist[currentIndex + 1]?.slide ?? null;
+  const currentNotes = currentEntry?.projection?.notesText?.trim() || "本页无演讲者备注";
 
   useEffect(() => {
     if (timerPaused) return;
@@ -112,6 +156,40 @@ export function SlideshowOverlay({
     }, 1000);
     return () => window.clearInterval(id);
   }, [timerPaused]);
+
+  // 全部幻灯片都被隐藏时给出显式空态，而不是渲染一张空白舞台。
+  if (playlist.length === 0) {
+    return (
+      <div
+        role="dialog"
+        aria-label="全屏放映模式"
+        data-testid="pptx-slideshow-overlay"
+        style={{
+          position: "fixed",
+          inset: 0,
+          zIndex: 9999,
+          background: "#0b1120",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: "16px",
+          padding: "24px",
+          color: "#f8fafc",
+        }}
+      >
+        <div
+          data-testid="pptx-slideshow-empty"
+          style={{ fontSize: "15px", textAlign: "center", lineHeight: 1.6 }}
+        >
+          没有可放映的幻灯片：全部 {slides.length} 页均已被标记为隐藏。
+        </div>
+        <button type="button" data-testid="pptx-slideshow-exit-btn" style={DARK_BTN_STYLE} onClick={onExit}>
+          退出放映 (Esc)
+        </button>
+      </div>
+    );
+  }
 
   if (!slide) return null;
 
@@ -320,12 +398,12 @@ export function SlideshowOverlay({
           上一页
         </button>
         <span style={{ color: "#e2e8f0", fontWeight: 500 }}>
-          第 {currentIndex + 1} / {slides.length} 页
+          第 {currentIndex + 1} / {playlist.length} 页
         </span>
         <button
           type="button"
-          disabled={currentIndex >= slides.length - 1}
-          style={currentIndex >= slides.length - 1 ? DARK_BTN_DISABLED_STYLE : DARK_BTN_STYLE}
+          disabled={currentIndex >= playlist.length - 1}
+          style={currentIndex >= playlist.length - 1 ? DARK_BTN_DISABLED_STYLE : DARK_BTN_STYLE}
           onClick={goNext}
         >
           下一页

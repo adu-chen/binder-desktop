@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "id": "DOC-PPTX-PPT1-3-INSPECT-DIAG-01",
+  "scope_id": "DOC-PPTX-PPT1-3-INSPECT-DIAG-01",
+  "task_id": "DOC-PPTX-PPT1-3-INSPECT-DIAG-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "DOC",
+  "status": "READY",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-07",
+  "issue_trace": ".governance/issues/DOC-PPTX-PPT1-3-INSPECT-DIAG-01.md",
+  "allowed_files": [
+    "src-tauri/src/doc/pptx_agent.rs",
+    "src-tauri/src/doc/pptx_routes.rs",
+    "src-tauri/src/doc/pptx_session/mod.rs",
+    "src-tauri/src/doc/pptx_session/types.rs",
+    "src-tauri/src/doc/pptx_session/package.rs",
+    "src-tauri/src/doc/pptx_session/journal.rs",
+    "src-tauri/src/doc/pptx_session/text_ops.rs",
+    "src-tauri/src/doc/pptx_session/shape_media.rs",
+    "src-tauri/src/doc/pptx_session/table_chart.rs",
+    "src-tauri/src/doc/pptx_session/slide_lifecycle.rs",
+    "src-tauri/src/doc/pptx_session/projection.rs",
+    "src-tauri/src/doc/pptx_session/tests.rs",
+    ".governance/issues/DOC-PPTX-PPT1-3-INSPECT-DIAG-01.md",
+    ".governance/scopes/DOC-PPTX-PPT1-3-INSPECT-DIAG-01.json"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/ag/tool_registry.rs",
+    "src-tauri/src/ag/tool_exec.rs",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/de/routes.rs",
+    "src-tauri/src/ed/xlsx_session/mod.rs",
+    "src-tauri/src/doc/native_xlsx.rs",
+    "src/shell/Workbench.tsx",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md"
+  ],
+  "scope_reason": "PPT-1.3 后端内核：只读投影扩展 + inspect/op_catalog/诊断入口，与 SYS 工具注册及 ED 前端零文件重叠。",
+  "_archived_at": "2026-12-08T07:29:35.928Z"
+}
