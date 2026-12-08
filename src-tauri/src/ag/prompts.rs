@@ -115,6 +115,31 @@ mod tests {
         assert!(!CRAFT_ACTION_DIRECTORY.trim().is_empty());
     }
 
+    // covers: BR-AG-DATA-014
+    #[test]
+    fn xlsx_craft_prompt_declares_phase3_primitives() {
+        for needle in [
+            "xlsx_op_catalog",
+            "xlsx_inspect",
+            "xlsx_edit",
+            "xlsx_lint",
+            "DiffCard",
+            "sheetId",
+            "workbook.manage_sheet",
+            "data.replace/sort/dedupe",
+            "page.set_setup",
+        ] {
+            assert!(
+                CRAFT_MINDSET_XLSX.contains(needle),
+                "xlsx.md 缺少 Phase 3 关键算子/边界：{needle}"
+            );
+        }
+        assert!(
+            CRAFT_MINDSET_XLSX.contains("禁") && CRAFT_MINDSET_XLSX.contains("绝不心算"),
+            "xlsx.md 缺少红线约束"
+        );
+    }
+
     /// 安全契约红线测试（仅锁 4 条不可妥协底线，不锁运营措辞，便于高频调教）。
     #[test]
     fn chat_prompt_declares_core_safety_invariants() {

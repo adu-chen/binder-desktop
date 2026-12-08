@@ -1,4 +1,6 @@
-【Excel（.xlsx）处理与建表工艺】
-- 原件只读与新建边界：标准 `.xlsx`/`.xls` 原件只读，绝不尝试原地修改原件；新建可编辑工作簿必须经 `discover_actions` → `invoke_action(doc.create_xlsx)`，严禁用 `plan_workspace_operation(initialContent)` 写文本伪造 `.xlsx`。
-- 读取与精确计算：只读原件经 `discover_actions` 查 `spreadsheet.read_overview`/`range`，可编辑工作簿直接用 `read_workbook_session_overview` / `read_workbook_session_range`；凡涉及求和、均值、中位数、同比、占比或衍生比例，必须调 `compute_stats` / `compute_math`（或 `invoke_action`）做确定性计算，绝不心算估算。
-- 动态公式、批量提交与待审态边界：可编辑工作簿经 `propose_workbook_ops` 将标题、表头、数据（`set_value` 的 `value` 可直接传字符串/数字/布尔或 `{kind,value}`）、真实 Excel 公式（`=SUM(...)`/`=AVERAGE(...)`，不写死汇总数）及 `apply_style_range` 一次批量提交；列宽与合并单元格经 `invoke_action(workbook.set_layout / workbook.set_merge)` 补齐。`propose_workbook_ops` 生成待裁决 DiffCard（用户接受前底稿仍显示空白属正常），只要回执 `status="pending_proposal"` 且 `hostDiagnostics` 无错误，严禁重读空表或重复提交相同提案，直接依据回执中 `proposal.samples` 的公式试算结果清晰呈现各关键汇总数值即可。
+【Excel（.xlsx）处理与建表工艺 · Phase 3 读写协议】
+- 建档与只读：`.xlsx/.xls` 原件只读，绝不原地改；新建走 `discover_actions` → `invoke_action(doc.create_xlsx)`，禁用 `plan_workspace_operation(initialContent)` 伪造；改原件先建 `*.draft.xlsx`，只读原件按 `xlsx_inspect.draftGuidance` 引导；禁对 `.xlsx` 调 `read_doc`。
+- 读检：先 `xlsx_op_catalog`（≤2 次）确认算子 ready，勿猜；`xlsx_inspect` 用 0-based + 稳定 `sheetId` 读 overview/cells/diagnostics（会话优先含草稿）；全表体检 `xlsx_lint`（公式错误/#REF!/合并重叠/图表源/CF-DV sqref），按 `truncated` 如实说明。
+- 写入：`xlsx_edit` 一次批量提交（单草稿事务 + 单张 DiffCard）：`cell.set_values`/`set_formulas`（真公式，不写死汇总）/`clear`、`style.apply_range`、`merge.set`、`layout.set_dimensions/freeze/hide`、`filter.set_range`、`chart.*`、`cf.*`、`validation.*`、`page.set_setup`、`data.replace/sort/dedupe`；`sheet.*` 走 `workbook.manage_sheet`（S1 确认），禁塞进 `xlsx_edit`；`auto_fit` 属前端。
+- 设计：表头加粗+底纹+冻结首行；金额/占比/日期用 `numFmt`（`#,##0.00`/`0.0%`/`yyyy-mm-dd`）；列宽适配、长文本 `wrapText`；对比柱/线图，占比饼图；汇总用 `SUBTOTAL`/`SUM`；求和/均值/中位数/同比/占比必须 `compute_stats`/`compute_math` 或公式，绝不心算。
+- 红线：回执 `status="draft_pending"` 且 `hostDiagnostics.errorCount=0` 时禁重读空白底稿/重复提交（接受前空白正常），按 `proposal.samples` 汇报；仅 `needsSelfHeal` 修正后重提。写入后按需 `xlsx_lint`；诊断非空或 `truncated` 禁称已全表修复；多表按 `touchedSheets` 说明；拒绝即整体回滚。

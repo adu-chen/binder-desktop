@@ -116,7 +116,8 @@ pub const PACK_FORMAT_XLSX: PromptPack = PromptPack {
     id: "format/xlsx",
     rel_path: "format/xlsx.md",
     dimension: PromptPackDimension::Format,
-    max_tokens: 300,
+    // WP-3.4c：与 docx 心智对齐，覆盖 Phase 3 三原语（catalog/inspect/edit/lint）与批量算子。
+    max_tokens: 420,
     content: prompts::CRAFT_MINDSET_XLSX,
 };
 

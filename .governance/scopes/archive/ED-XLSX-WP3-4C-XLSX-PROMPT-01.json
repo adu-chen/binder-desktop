@@ -1,0 +1,40 @@
+{
+  "id": "ED-XLSX-WP3-4C-XLSX-PROMPT-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「继续下一步 WP-3.4c」，重写 format/xlsx.md 提示词心智包并对齐 Phase 3 三原语。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP3-4C-XLSX-PROMPT-01.md",
+  "scope_reason": "把 XLSX 格式心智包从 Phase 2 工具口径升级为 Phase 3（catalog/inspect/edit/lint + 全算子 + 待审态红线），并锁定预算与内容回归。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP3-4C-XLSX-PROMPT-01.md",
+    ".governance/scopes/ED-XLSX-WP3-4C-XLSX-PROMPT-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/resources/prompts/format/xlsx.md",
+    "src-tauri/src/ag/prompt_packs.rs",
+    "src-tauri/src/ag/prompts.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri/resources/prompts/format/docx.md",
+    "src-tauri/resources/prompts/format/html.md",
+    "src-tauri/resources/prompts/format/markdown.md",
+    "src-tauri/resources/prompts/format/pptx.md",
+    "src/**"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "心智包未纳入 WP-3.4b 视觉导出（选区/图表导出）操作指引，因该能力当前无代理工具入口。",
+    "格式包预算 420 tok 为估算口径（ASCII/4 + 非 ASCII/2），实际模型分词可能有偏差。",
+    "未同步更新 docs 中旧工具名引用（propose_workbook_ops 等），属 WP-3.5 文档收口范围。",
+    "ADUS 未刷新，本轮无新增 @GOV ID。"
+  ],
+  "_archived_at": "2026-12-08T05:05:00Z"
+}
