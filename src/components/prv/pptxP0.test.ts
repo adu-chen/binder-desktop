@@ -10,6 +10,12 @@ import {
   isHiddenSlideshowSlide,
 } from "../ed/pptx/SlideshowOverlay";
 import {
+  MAX_EXPORT_SLIDES,
+  buildPdfFromJpegPages,
+  dataUrlToBytes,
+  planSlideExport,
+} from "../ed/pptx/pptxExport";
+import {
   OOXML_PRESET_SHAPES,
   buildPresetShapePath,
   coveredPresetShapeCount,
@@ -226,6 +232,71 @@ describe("PPTX P0: SmartArt drawing fallback & parser regression", () => {
     expect(isHiddenSlideshowSlide({}, { hidden: true })).toBe(true);
     expect(isHiddenSlideshowSlide({}, { hidden: false })).toBe(false);
     expect(isHiddenSlideshowSlide(undefined, undefined)).toBe(false);
+
+    // PPT-2.4 真导出：隐藏页过滤与放映同一语义，并保留原始索引供逐页 PDF 排序。
+    const exportPlan = planSlideExport(
+      [
+        { path: "ppt/slides/slide1.xml" },
+        { path: "ppt/slides/slide2.xml" },
+        { path: "ppt/slides/slide3.xml" },
+      ],
+      [{ hidden: false }, { hidden: true }, { hidden: false }],
+    );
+    expect(exportPlan.indexes).toEqual([0, 2]);
+    expect(exportPlan.skippedHidden).toBe(1);
+    expect(exportPlan.error).toBeUndefined();
+    // 全部隐藏 / 空演示文稿：整批导出直接给出错误，不下载空文件。
+    expect(
+      planSlideExport([{ path: "ppt/slides/slide1.xml" }], [{ hidden: true }]).indexes,
+    ).toHaveLength(0);
+    expect(planSlideExport([]).error).toBeTruthy();
+
+    // 页数上限守卫：61 页整批拒绝（不静默截断），60 页放行。
+    expect(MAX_EXPORT_SLIDES).toBe(60);
+    const tooManySlides = Array.from({ length: MAX_EXPORT_SLIDES + 1 }, (_, i) => ({
+      path: `ppt/slides/slide${i + 1}.xml`,
+    }));
+    const overLimitPlan = planSlideExport(tooManySlides, []);
+    expect(overLimitPlan.indexes).toHaveLength(0);
+    expect(overLimitPlan.error).toContain(String(MAX_EXPORT_SLIDES));
+    expect(
+      planSlideExport(tooManySlides.slice(0, MAX_EXPORT_SLIDES), []).error,
+    ).toBeUndefined();
+
+    // 最小 PDF 写入器（纯函数）：data URL 解码 + PDF 1.4 头 / 页数 / xref / DCTDecode 流。
+    const onePixelJpeg = dataUrlToBytes(
+      "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==",
+    );
+    expect(Array.from(onePixelJpeg.slice(0, 2))).toEqual([0xff, 0xd8]);
+    expect(() => dataUrlToBytes("not-a-data-url")).toThrow();
+    const pdfBytes = buildPdfFromJpegPages(
+      [{ jpegBytes: onePixelJpeg, widthPx: 1, heightPx: 1 }],
+      { width: 960, height: 540 },
+    );
+    const pdfText = new TextDecoder("latin1").decode(pdfBytes);
+    expect(pdfText.startsWith("%PDF-1.4")).toBe(true);
+    expect(pdfText).toContain("/Type /Catalog");
+    expect(pdfText).toContain("/Type /Pages /Count 1");
+    expect(pdfText).toContain("/Subtype /Image");
+    expect(pdfText).toContain("/Filter /DCTDecode");
+    expect(pdfText).toContain("/MediaBox [0 0 960 540]");
+    expect(pdfText.trimEnd().endsWith("%%EOF")).toBe(true);
+    // startxref 必须指回 xref 表本身；一页 = 5 个对象 + 空闲条目 1 条。
+    const xrefAt = pdfText.lastIndexOf("\nxref\n") + 1;
+    expect(Number(/startxref\n(\d+)/.exec(pdfText)?.[1])).toBe(xrefAt);
+    expect(pdfText.slice(xrefAt)).toMatch(/^xref\n0 6\n0000000000 65535 f \n/);
+    // 两页 → /Count 2 且恰好两个 /Type /Page 对象。
+    const twoPagePdf = new TextDecoder("latin1").decode(
+      buildPdfFromJpegPages(
+        [
+          { jpegBytes: onePixelJpeg, widthPx: 1, heightPx: 1 },
+          { jpegBytes: onePixelJpeg, widthPx: 1, heightPx: 1 },
+        ],
+        { width: 960, height: 540 },
+      ),
+    );
+    expect(twoPagePdf).toContain("/Count 2");
+    expect((twoPagePdf.match(/\/Type \/Page\b/g) ?? []).length).toBe(2);
 
     // PPT-2.2 渲染保真：预设几何覆盖 ≥120/187，cloud 不再退化为矩形兜底。
     expect(coveredPresetShapeCount()).toBeGreaterThanOrEqual(120);

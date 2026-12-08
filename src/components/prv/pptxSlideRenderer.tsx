@@ -1597,12 +1597,63 @@ export function renderSlideElement(
   }
 }
 
+/** DOM 探针契约的顶层对象类型（SYS `ui_audit_layout` / `ui_capture_visual` 消费）。 */
+export type PptxObjectProbeKind =
+  | "text"
+  | "shape"
+  | "picture"
+  | "table"
+  | "chart"
+  | "group"
+  | "placeholder";
+
+/**
+ * 顶层对象 → `data-pptx-kind` 的稳定映射。
+ * 占位符优先（标题/正文框继承自版式），passthrough 按被保护对象类型归类，
+ * 其余未知类型归入 `shape`，保证探针永远拿到闭集内的值。
+ */
+export function pptxObjectKind(el: SlideElement): PptxObjectProbeKind {
+  if (el.placeholder) return "placeholder";
+  switch (el.type) {
+    case "text":
+    case "shape":
+    case "picture":
+    case "table":
+    case "chart":
+    case "group":
+      return el.type;
+    case "passthrough":
+      if (el.kind === "chart") return "chart";
+      if (el.kind === "table") return "table";
+      if (el.kind === "smartart") return "group";
+      return "shape";
+    default:
+      return "shape";
+  }
+}
+
+/**
+ * 只给顶层对象打探针属性：组内子对象沿用同一渲染函数，但不能再挂
+ * `data-pptx-object`，否则 `ui_audit_layout` 会把组内坐标当作独立对象重复检测越界/重叠。
+ */
+export function pptxObjectProbeAttributes(
+  el: SlideElement,
+): { "data-pptx-object": string; "data-pptx-kind": PptxObjectProbeKind } {
+  return { "data-pptx-object": el.id, "data-pptx-kind": pptxObjectKind(el) };
+}
+
 /** 每个 PptxSlideView 挂载递增；与 useId 组合后即使多 React root 也不会出现重复 marker id。 */
 let slideViewMountSeq = 0;
 
 /**
  * PRV-VIEW · BR-PRV-DATA-001
  * PPTX 单页幻灯片只读合成器：严格按 background → decorations → elements 叠放顺序渲染，不暴露任何编辑控件。
+ *
+ * DOM 探针契约（SYS ui_audit_layout / ui_capture_visual 只读消费，PRV 与 ED 共享同一路径）：
+ * - 幻灯片根 `.pptx-slide-viewport`：`data-pptx-stage="true"`、`data-slide-part="{slide.path}"`，
+ *   调用方已知展示序时再带 `data-slide-index="{0-based}"`；
+ * - 每个顶层对象根：`data-pptx-object="{shapeId}"`、`data-pptx-kind`
+ *   （text | shape | picture | table | chart | group | placeholder）。
  */
 export function PptxSlideView({
   slide,
@@ -1611,6 +1662,7 @@ export function PptxSlideView({
   scale = 1,
   interactive = true,
   onJumpSlide,
+  slideIndex,
 }: {
   slide: Slide;
   size: SlideSize;
@@ -1620,6 +1672,8 @@ export function PptxSlideView({
   /** 缩略图模式设为 false 禁用内部指针与选中，提升滚动性能 */
   interactive?: boolean;
   onJumpSlide?: (slideIdx: number) => void;
+  /** 展示序（0-based）；缩略图/无页序上下文不传时省略 data-slide-index，绝不猜测。 */
+  slideIndex?: number;
 }) {
   // per-mount 的 SVG defs 作用域：同一页在缩略图 / 主画布 / 放映层同时挂载时箭头 marker id 不冲突
   const reactId = React.useId();
@@ -1637,6 +1691,9 @@ export function PptxSlideView({
   return (
     <div
       className="pptx-slide-viewport"
+      data-pptx-stage="true"
+      data-slide-index={slideIndex}
+      data-slide-part={slide.path}
       style={{
         width: `${scaledW}px`,
         height: `${scaledH}px`,
@@ -1667,10 +1724,26 @@ export function PptxSlideView({
             renderSlideElement(dec, slide.background, mediaUrls, onJumpSlide, scope),
           )}
 
-        {/* 幻灯片正文元素层 */}
-        {slide.elements.map((el) =>
-          renderSlideElement(el, slide.background, mediaUrls, onJumpSlide, scope),
-        )}
+        {/* 幻灯片正文元素层。`data-pptx-sp-index` 与 XML 顶层形状顺序对齐，
+            供放映层按 `p:spTgt@spid` 解析出的序号逐对象播放入场动画；
+            `display: contents` 不生成布局盒，绝对定位仍相对 .pptx-slide-canvas。
+            探针属性必须落在真正定位的对象根上（display:contents 没有 rect），
+            因此用 cloneElement 给顶层对象补 `data-pptx-object` / `data-pptx-kind`。 */}
+        {slide.elements.map((el, index) => {
+          const rendered = renderSlideElement(el, slide.background, mediaUrls, onJumpSlide, scope);
+          const probed =
+            React.isValidElement(rendered)
+              ? React.cloneElement(
+                  rendered as React.ReactElement<Record<string, unknown>>,
+                  pptxObjectProbeAttributes(el),
+                )
+              : rendered;
+          return (
+            <div key={el.id} data-pptx-sp-index={index} style={{ display: "contents" }}>
+              {probed}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

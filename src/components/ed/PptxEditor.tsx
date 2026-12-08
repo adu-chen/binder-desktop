@@ -48,7 +48,7 @@ import {
   type PptxRibbonTab,
   type PptxRightDrawerMode,
 } from "./pptx/types";
-import { PptxRibbon, detectContextTab } from "./pptx/PptxRibbon";
+import { PptxRibbon, detectContextTab, type PptxExportKind } from "./pptx/PptxRibbon";
 import { pptxNavStore } from "../../store/pptxNavStore";
 import {
   acceptDiff,
@@ -58,7 +58,26 @@ import {
 import { SlideCanvasStage } from "./pptx/SlideCanvasStage";
 import { SlideInspectorDrawer } from "./pptx/SlideInspectorDrawer";
 import { SlideNotesDrawer } from "./pptx/SlideNotesDrawer";
-import { SlideshowOverlay, buildSlideshowPlaylist } from "./pptx/SlideshowOverlay";
+import {
+  SlideshowOverlay,
+  buildSlideshowPlaylist,
+  parseSlideAnimations,
+  type SlideAnimationPlan,
+} from "./pptx/SlideshowOverlay";
+import {
+  PptxExportError,
+  buildPdfFromJpegPages,
+  dataUrlToBytes,
+  delay,
+  downloadBytes,
+  downloadDataUrl,
+  emuSlideSizeToPoints,
+  exportBaseName,
+  nextPaint,
+  planSlideExport,
+  rasterizeSlideFromDom,
+  type PdfPageJpeg,
+} from "./pptx/pptxExport";
 import { ChartDataModal } from "./pptx/ChartDataModal";
 import { findMatchingSlideElement } from "./pptx/elementMatch";
 import { mergeIncrementalPreviewDeck } from "./pptx/incrementalPreview";
@@ -66,7 +85,7 @@ import { startTurn } from "../../services/agService";
 import { PptxInlineAiPopover, resolvePptxAiScope, type PptxAiScope } from "./pptx/PptxInlineAiPopover";
 import { PptxAiOutlineDialog, type OutlineInsertPosition } from "./pptx/PptxAiOutlineDialog";
 import { buildInlineRewritePrompt, buildOutlineAiPrompt } from "./pptx/aiPrompts";
-import { buildOutlineSlidesOp, parseOutlineMarkdown } from "./pptx/outlineMarkdown";
+import { parseOutlineMarkdown } from "./pptx/outlineMarkdown";
 import { THEME_PRESETS } from "./pptx/PptxRibbon";
 import { isSelectionStale, shouldUseFastPatch } from "./pptx/syncGuards";
 import {
@@ -97,6 +116,36 @@ type PptxProposalsChangedPayload = {
   path?: string;
   diffIds?: string[];
 };
+
+/**
+ * 粘贴大纲 → AG 回合提示词（纯函数）。
+ *
+ * 弹窗只负责收集文本，不得在前端直接调用 `commitOps`：大纲页必须由 AG 经
+ * `pptx_edit`（Rust `doc.pptx_agent_submit_batch` + `doc.pptx_agent_finalize_turn`）
+ * 聚合成 DE PendingDiff 审阅卡，用户逐条接受/拒绝后才进入保存链。
+ */
+function buildPastedOutlinePrompt(args: {
+  relPath: string;
+  slides: Array<{ title: string; bullets: string[] }>;
+  insertAfterSlidePart?: string;
+}): string {
+  const { relPath, slides, insertAfterSlidePart } = args;
+  const op = {
+    kind: "generate_outline_slides",
+    slides,
+    ...(insertAfterSlidePart ? { insertAfterSlidePart } : {}),
+  };
+  return [
+    "【PPTX 粘贴大纲入库任务】",
+    "用户已给出完整大纲。请原样转成幻灯片，不要扩写、改写或删除标题与要点。",
+    `目标文件：${relPath}`,
+    `插入位置：${insertAfterSlidePart ? `页 ${insertAfterSlidePart} 之后` : "文稿末尾"}`,
+    "执行要求：只调用 pptx_edit 一次，传 relPath、ops 与 finalize=true（封口生成单张 DiffCard），禁止任何其他写盘方式；本批只包含下面这一条 op：",
+    JSON.stringify(op, null, 2),
+    "finalize=true 后由 DE 生成待裁决审阅卡；不要自行保存，由用户整卡接受或拒绝。",
+    "如果 pptx_edit 回执带阻断诊断，按诊断修复后重试一次；仍失败则如实结束并说明原因，不得伪造成功。",
+  ].join("\n");
+}
 
 /**
  * SlideCanvasStage 为每个形状节点渲染 `data-testid="pptx-obj-<shapeId>"`（见 SlideCanvasStage）。
@@ -176,6 +225,18 @@ export function PptxEditor({ path }: { path: string }) {
   const [chartModalOpen, setChartModalOpen] = useState(false);
   // Presentation cursor is seeded at open time so a show never rewrites the editor's page (S6).
   const [slideshowStartIndex, setSlideshowStartIndex] = useState(0);
+  // 逐页动画计划：打开放映时经 getPptxSlideParts 拉取 <p:timing> 解析（失败则只播切页过渡）。
+  const [slideshowPlans, setSlideshowPlans] = useState<
+    ReadonlyArray<SlideAnimationPlan | undefined>
+  >([]);
+  // 真导出管线（PNG/PDF）：进度、错误与并发闸门。
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportNotice, setExportNotice] = useState<{
+    kind: "progress" | "done" | "error";
+    message: string;
+  } | null>(null);
+  const editorRootRef = useRef<HTMLDivElement | null>(null);
+  const exportBusyRef = useRef(false);
   // ⌘K 内联 AI 与 AI 大纲入口：只发起真实 AG 回合，结果仍走 PendingDiff 审阅卡。
   const [aiScope, setAiScope] = useState<PptxAiScope | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
@@ -695,6 +756,46 @@ export function PptxEditor({ path }: { path: string }) {
     [slideshowPlaylist],
   );
 
+  // 对象入场动画真值：只认 Rust 会话当前 XML（doc.pptx_get_slide_parts）。
+  // 拉取失败 / 无会话时不伪造计划，放映层退化为「仅切页过渡」。
+  const loadSlideshowAnimationPlans = useCallback(async () => {
+    const sessionId = rustSessionIdRef.current;
+    const visibleSlides = slideshowPlaylist.map((entry) => entry.slide);
+    if (!sessionId || visibleSlides.length === 0) {
+      setSlideshowPlans([]);
+      return;
+    }
+    try {
+      const res = await getPptxSlideParts(
+        sessionId,
+        visibleSlides.map((slide) => slide.path),
+      );
+      if (!isMountedRef.current) return;
+      setSlideshowPlans(visibleSlides.map((slide) => parseSlideAnimations(res.parts?.[slide.path])));
+    } catch {
+      // <p:timing> XML 不可用：不阻断放映，只保留切页过渡（产品降级路径）。
+      if (isMountedRef.current) setSlideshowPlans([]);
+    }
+  }, [slideshowPlaylist]);
+
+  const handleStartSlideshow = useCallback(
+    (fromStart: boolean) => {
+      if (fromStart || slideshowPlaylist.length === 0) {
+        setSlideshowStartIndex(0);
+      } else {
+        // 当前编辑页若被隐藏，从其后第一张可见页开始，而不是落到隐藏页。
+        const visibleIdx = slideshowPlaylist.findIndex((entry) => entry.sourceIndex >= safeIndex);
+        setSlideshowStartIndex(
+          visibleIdx >= 0 ? visibleIdx : Math.max(0, slideshowPlaylist.length - 1),
+        );
+      }
+      setSlideshowPlans([]);
+      setSlideshowOpen(true);
+      void loadSlideshowAnimationPlans();
+    },
+    [slideshowPlaylist, safeIndex, loadSlideshowAnimationPlans],
+  );
+
   const selectedObj = useMemo(() => {
     if (!activeProjSlide || !selectedKey) return null;
     return activeProjSlide.objects.find((o) => objectKey(o) === selectedKey) ?? null;
@@ -1025,19 +1126,38 @@ export function PptxEditor({ path }: { path: string }) {
   const submitOutlineMarkdown = useCallback(
     (markdown: string, position: OutlineInsertPosition) => {
       const pages = parseOutlineMarkdown(markdown);
-      const insertAfter =
-        position === "after-current" ? activeProjSlide?.slidePart : undefined;
-      const op = buildOutlineSlidesOp(pages, insertAfter);
-      if (!op) {
+      if (pages.length === 0) {
         setOutlineError("没有解析到有效页面：请使用 # 标题 与 - 要点");
         return;
       }
+      const insertAfter =
+        position === "after-current" ? activeProjSlide?.slidePart : undefined;
+      const prompt = buildPastedOutlinePrompt({
+        relPath: path,
+        slides: pages.map((page) => ({
+          title: page.title.trim(),
+          bullets: page.bullets.map((bullet) => bullet.trim()).filter(Boolean),
+        })),
+        insertAfterSlidePart: insertAfter,
+      });
+      setOutlineBusy(true);
       setOutlineError(null);
-      setOutlineStatus(`已提交 ${pages.length} 页，可撤销`);
-      setOutlineOpen(false);
-      void commitOps([op]);
+      setOutlineStatus("已提交 AG 回合，等待审阅卡…");
+      void startTurn(prompt)
+        .then(() => {
+          if (isMountedRef.current) setOutlineBusy(false);
+        })
+        .catch((error: unknown) => {
+          // 回合启动失败/被取消：必须解除 busy 并给出原因，不能把弹窗锁在「提交中」。
+          if (!isMountedRef.current) return;
+          setOutlineBusy(false);
+          setOutlineStatus(null);
+          setOutlineError(
+            (error as { message?: string })?.message ?? "AG 回合提交失败，请检查模型与权限设置",
+          );
+        });
     },
-    [activeProjSlide, commitOps],
+    [path, activeProjSlide],
   );
 
   // ⌘K：选中对象 → 对象作用域；无选中 → 当前页作用域。放映中与原生输入框内不拦截。
@@ -1434,6 +1554,140 @@ export function PptxEditor({ path }: { path: string }) {
   const isDirty = Boolean(rustSnap?.dirty ?? v2Session?.dirty);
   const tabState = saving ? "saving" : isDirty ? "dirty" : savedOnce ? "saved" : "normal";
   const fileName = path.split("/").pop() ?? path;
+
+  const exportErrorMessage = (error: unknown): string => {
+    if (error instanceof PptxExportError || error instanceof Error) {
+      return error.message || "导出失败，请重试。";
+    }
+    return "导出失败，请重试。";
+  };
+
+  /**
+   * 真导出管线（零系统打印弹窗 / 原生 alert / prompt）：
+   * - PNG 当前页：直接栅格化主舞台已渲染的 `.pptx-slide-viewport`；
+   * - PNG 全部页 / PDF：按导出计划逐页驱动 activeIndex，两帧重绘后栅格化，最后顺序下载 /
+   *   组装 PDF。隐藏页与超过 60 页的批次由纯函数计划层拦截。
+   */
+  const runPptxExport = useCallback(
+    async (kind: PptxExportKind) => {
+      if (exportBusyRef.current) return;
+      const allSlides = slides;
+      if (allSlides.length === 0) {
+        setExportNotice({ kind: "error", message: "没有可导出的幻灯片。" });
+        return;
+      }
+      const baseName = exportBaseName(path);
+      const previousIndex = safeIndex;
+      const previousSelection = selectedKey;
+      const resolveViewport = () =>
+        editorRootRef.current?.querySelector<HTMLElement>(
+          '[data-testid="pptx-canvas-stage"] .pptx-slide-viewport',
+        ) ?? null;
+
+      if (kind === "png-current") {
+        exportBusyRef.current = true;
+        setExportBusy(true);
+        try {
+          setExportNotice({ kind: "progress", message: "正在渲染当前页 PNG…" });
+          await nextPaint();
+          const viewport = resolveViewport();
+          if (!viewport) {
+            throw new PptxExportError("SLIDE_NOT_RENDERED", "画布尚未渲染完成，请稍后重试。");
+          }
+          const shot = await rasterizeSlideFromDom(viewport, { format: "png" });
+          downloadDataUrl(shot.dataUrl, `${baseName}-p${previousIndex + 1}.png`);
+          setExportNotice({
+            kind: "done",
+            message: `已导出当前页 PNG（${shot.widthPx}×${shot.heightPx}）。`,
+          });
+        } catch (error) {
+          setExportNotice({ kind: "error", message: exportErrorMessage(error) });
+        } finally {
+          exportBusyRef.current = false;
+          setExportBusy(false);
+        }
+        return;
+      }
+
+      const plan = planSlideExport(allSlides, rustSnap?.projection.slides ?? []);
+      if (plan.error) {
+        setExportNotice({ kind: "error", message: plan.error });
+        return;
+      }
+
+      exportBusyRef.current = true;
+      setExportBusy(true);
+      const hiddenNote =
+        plan.skippedHidden > 0 ? `（跳过 ${plan.skippedHidden} 张隐藏页）` : "";
+      try {
+        if (kind === "pdf") {
+          const pages: PdfPageJpeg[] = [];
+          for (let i = 0; i < plan.indexes.length; i += 1) {
+            const sourceIndex = plan.indexes[i]!;
+            setExportNotice({
+              kind: "progress",
+              message: `正在渲染第 ${i + 1}/${plan.indexes.length} 页…`,
+            });
+            setActiveIndex(sourceIndex);
+            setSelectedKey(null);
+            await nextPaint();
+            const viewport = resolveViewport();
+            if (!viewport) {
+              throw new PptxExportError("SLIDE_NOT_RENDERED", "画布尚未渲染完成，请稍后重试。");
+            }
+            const shot = await rasterizeSlideFromDom(viewport, {
+              format: "jpeg",
+              quality: 0.9,
+            });
+            pages.push({
+              jpegBytes: dataUrlToBytes(shot.dataUrl),
+              widthPx: shot.widthPx,
+              heightPx: shot.heightPx,
+            });
+          }
+          setExportNotice({ kind: "progress", message: `正在组装 ${pages.length} 页 PDF…` });
+          const pdf = buildPdfFromJpegPages(pages, emuSlideSizeToPoints(slideSize));
+          downloadBytes(pdf, "application/pdf", `${baseName}.pdf`);
+          setExportNotice({
+            kind: "done",
+            message: `已导出 PDF：${pages.length} 页${hiddenNote}。`,
+          });
+        } else {
+          for (let i = 0; i < plan.indexes.length; i += 1) {
+            const sourceIndex = plan.indexes[i]!;
+            setExportNotice({
+              kind: "progress",
+              message: `正在导出第 ${i + 1}/${plan.indexes.length} 页 PNG…`,
+            });
+            setActiveIndex(sourceIndex);
+            setSelectedKey(null);
+            await nextPaint();
+            const viewport = resolveViewport();
+            if (!viewport) {
+              throw new PptxExportError("SLIDE_NOT_RENDERED", "画布尚未渲染完成，请稍后重试。");
+            }
+            const shot = await rasterizeSlideFromDom(viewport, { format: "png" });
+            downloadDataUrl(shot.dataUrl, `${baseName}-p${sourceIndex + 1}.png`);
+            // 顺序下载之间留出间隔，降低 WebView 连续下载被拦截的概率。
+            await delay(240);
+          }
+          setExportNotice({
+            kind: "done",
+            message: `已导出 ${plan.indexes.length} 页 PNG${hiddenNote}。`,
+          });
+        }
+      } catch (error) {
+        setExportNotice({ kind: "error", message: exportErrorMessage(error) });
+      } finally {
+        setActiveIndex(previousIndex);
+        setSelectedKey(previousSelection);
+        exportBusyRef.current = false;
+        setExportBusy(false);
+      }
+    },
+    [slides, rustSnap, path, safeIndex, slideSize, selectedKey],
+  );
+
   const contextTab = detectContextTab(selectedObj);
   const effectiveRibbonTab: PptxRibbonTab | PptxContextTab =
     activeRibbonTab === "shape_format" ||
@@ -1494,6 +1748,7 @@ export function PptxEditor({ path }: { path: string }) {
 
   return (
     <div
+      ref={editorRootRef}
       className="ed-host pptx-editor"
       data-testid="pptx-editor"
       style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}
@@ -1541,20 +1796,7 @@ export function PptxEditor({ path }: { path: string }) {
         onApplyRunStyle={applyRunStyle}
         onMoveSlide={(d) => void handleMoveSlide(d)}
         onClearSelection={() => setSelectedKey(null)}
-        onStartSlideshow={(fromStart) => {
-          if (fromStart || slideshowPlaylist.length === 0) {
-            setSlideshowStartIndex(0);
-          } else {
-            // 当前编辑页若被隐藏，从其后第一张可见页开始，而不是落到隐藏页。
-            const visibleIdx = slideshowPlaylist.findIndex(
-              (entry) => entry.sourceIndex >= safeIndex,
-            );
-            setSlideshowStartIndex(
-              visibleIdx >= 0 ? visibleIdx : Math.max(0, slideshowPlaylist.length - 1),
-            );
-          }
-          setSlideshowOpen(true);
-        }}
+        onStartSlideshow={handleStartSlideshow}
         onToggleDefaultPresenterMode={() => setDefaultPresenterMode((v) => !v)}
         onResolveActiveCard={
           activePendingCard
@@ -1572,11 +1814,9 @@ export function PptxEditor({ path }: { path: string }) {
         onToggleGrid={() => setShowGrid((v) => !v)}
         onOpenFindReplace={() => setFindReplaceOpen((v) => !v)}
         onOpenChartDataModal={() => setChartModalOpen(true)}
-        onPrint={() => {
-          if (typeof window !== "undefined" && typeof window.print === "function") {
-            window.print();
-          }
-        }}
+        onExport={(kind) => void runPptxExport(kind)}
+        exporting={exportBusy}
+        exportStatus={exportNotice?.message ?? null}
         relPath={path}
         onRibbonOverlayHeightChange={setRibbonOverlayHeight}
         unsavedChanges={pptxUnsavedController}
@@ -1604,6 +1844,24 @@ export function PptxEditor({ path }: { path: string }) {
       {errorMsg && (
         <div className="prv-error" role="alert" style={{ margin: "8px 12px" }}>
           {errorMsg}
+        </div>
+      )}
+
+      {exportNotice && (
+        <div
+          data-testid="pptx-export-toast"
+          role={exportNotice.kind === "error" ? "alert" : "status"}
+          style={{
+            margin: "8px 12px",
+            padding: "6px 10px",
+            borderRadius: "6px",
+            fontSize: "12px",
+            color: exportNotice.kind === "error" ? "#991b1b" : "#1e3a8a",
+            background: exportNotice.kind === "error" ? "#fef2f2" : "#eff6ff",
+            border: `1px solid ${exportNotice.kind === "error" ? "#fecaca" : "#bfdbfe"}`,
+          }}
+        >
+          {exportNotice.message}
         </div>
       )}
 
@@ -1810,6 +2068,7 @@ export function PptxEditor({ path }: { path: string }) {
                 onZoomChange={(z) => setZoom(clampZoom(z))}
                 onViewportSizeChange={setStageViewport}
                 slideKey={activeProjSlide?.slidePart ?? safeIndex}
+                slideIndex={safeIndex}
                 canGoPrevSlide={safeIndex > 0}
                 canGoNextSlide={safeIndex < slides.length - 1}
                 unsavedHighlightKeys={unsavedHighlightOn ? pptxUnsaved.highlightKeys : undefined}
@@ -1896,6 +2155,7 @@ export function PptxEditor({ path }: { path: string }) {
           logicalWidth={logicalW}
           slideIndex={slideshowStartIndex}
           initialPresenterMode={defaultPresenterMode}
+          animationPlans={slideshowPlans}
           onExit={() => setSlideshowOpen(false)}
         />
       )}

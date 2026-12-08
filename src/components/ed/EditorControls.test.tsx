@@ -5149,6 +5149,139 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
     expect(ops.map((op) => op.target.shapeId)).toEqual(["2", "5", "7"]);
   });
 
+  it("ED-BPPTX-EXPORT-SLIDESHOW-01: parseSlideAnimations 从 p:timing 解析 spid/效果/顺序与形状序号", async () => {
+    const { parseSlideAnimations } = await import("./pptx/SlideshowOverlay");
+    const timingSlideXml = [
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+      '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ',
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ',
+      'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">',
+      '<p:cSld><p:spTree>',
+      '<p:sp><p:nvSpPr><p:cNvPr id="2" name="标题"/></p:nvSpPr></p:sp>',
+      '<p:sp><p:nvSpPr><p:cNvPr id="4" name="要点"/></p:nvSpPr></p:sp>',
+      '<p:pic><p:nvPicPr><p:cNvPr id="3" name="图片"/></p:nvPicPr></p:pic>',
+      '</p:spTree></p:cSld><p:timing><p:tnLst><p:par>',
+      '<p:cTn id="1" dur="indefinite" nodeType="tmRoot"><p:childTnLst>',
+      '<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq">',
+      '<p:childTnLst><p:par><p:cTn id="3" fill="hold"><p:childTnLst>',
+      '<p:par><p:cTn id="4" fill="hold" nodeType="clickEffect" presetID="10" presetClass="entr">',
+      '<p:childTnLst><p:animEffect transition="in" filter="fade"><p:cBhvr>',
+      '<p:cTn id="5" dur="500"/><p:tgtEl><p:spTgt spid="2"/></p:tgtEl>',
+      '</p:cBhvr></p:animEffect></p:childTnLst></p:cTn></p:par>',
+      '<p:par><p:cTn id="6" fill="hold" nodeType="clickEffect" presetID="2" presetClass="entr">',
+      '<p:childTnLst><p:animEffect transition="in" filter="slide(fromBottom)"><p:cBhvr>',
+      '<p:cTn id="7" dur="500"/><p:tgtEl><p:spTgt spid="4"/></p:tgtEl>',
+      '</p:cBhvr></p:animEffect></p:childTnLst></p:cTn></p:par>',
+      '<p:par><p:cTn id="8" fill="hold" nodeType="withEffect" presetID="23" presetClass="entr">',
+      '<p:childTnLst><p:animEffect transition="in" filter="zoom"><p:cBhvr>',
+      '<p:cTn id="9" dur="500"/><p:tgtEl><p:spTgt spid="3"/></p:tgtEl>',
+      '</p:cBhvr></p:animEffect></p:childTnLst></p:cTn></p:par>',
+      '</p:childTnLst></p:cTn></p:par>',
+      '</p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par>',
+      '</p:tnLst></p:timing></p:sld>',
+    ].join("");
+
+    const plan = parseSlideAnimations(timingSlideXml);
+    expect(plan.hasTiming).toBe(true);
+    // spid 按 XML 顶层形状顺序映射为 shapeIndex（sp#2→0、sp#4→1、pic#3→2）。
+    expect(plan.steps.map((step) => [step.order, step.spid, step.effect, step.shapeIndex, step.trigger]))
+      .toEqual([
+        [0, "2", "fade", 0, "click"],
+        [1, "4", "flyIn", 1, "click"],
+        [2, "3", "zoom", 2, "with"],
+      ]);
+
+    // 无 timing / 损坏 XML 一律降级为空计划（仅切页过渡），绝不抛错中断放映。
+    const noTiming = parseSlideAnimations("<p:sld><p:cSld/></p:sld>");
+    expect(noTiming.hasTiming).toBe(false);
+    expect(noTiming.steps).toHaveLength(0);
+    expect(noTiming.warning).toBeTruthy();
+    expect(() => parseSlideAnimations('<p:sld><p:timing><p:cTn presetClass="entr">')).not.toThrow();
+    expect(parseSlideAnimations("").steps).toHaveLength(0);
+  });
+
+  it("ED-BPPTX-EXPORT-SLIDESHOW-01: 动画步进状态机先逐条播动画再翻页，末页停在原地", async () => {
+    const { advanceSlideshowCursor, retreatSlideshowCursor } = await import(
+      "./pptx/SlideshowOverlay"
+    );
+    const first = advanceSlideshowCursor({ slideIndex: 0, revealed: 0 }, 2, 2);
+    expect(first.kind).toBe("animation");
+    expect(first.cursor).toEqual({ slideIndex: 0, revealed: 1 });
+    const second = advanceSlideshowCursor(first.cursor, 2, 2);
+    expect(second.kind).toBe("animation");
+    expect(second.cursor).toEqual({ slideIndex: 0, revealed: 2 });
+    // 动画播完后的下一步才翻页，并重置新页的动画进度。
+    const turn = advanceSlideshowCursor(second.cursor, 2, 2);
+    expect(turn.kind).toBe("slide");
+    expect(turn.cursor).toEqual({ slideIndex: 1, revealed: 0 });
+    // 末页仍有动画时继续播动画；动画播完返回 end，不越界。
+    expect(advanceSlideshowCursor({ slideIndex: 1, revealed: 0 }, 1, 2).kind).toBe("animation");
+    expect(advanceSlideshowCursor({ slideIndex: 1, revealed: 1 }, 1, 2).kind).toBe("end");
+    expect(advanceSlideshowCursor({ slideIndex: 0, revealed: 0 }, 0, 2).kind).toBe("slide");
+    expect(advanceSlideshowCursor({ slideIndex: 0, revealed: 0 }, 0, 0).kind).toBe("end");
+    // ← 回退到上一页时直接展示该页全部动画。
+    expect(retreatSlideshowCursor({ slideIndex: 1, revealed: 0 }, [2, 0])).toEqual({
+      slideIndex: 0,
+      revealed: 2,
+    });
+  });
+
+  it("ED-BPPTX-EXPORT-SLIDESHOW-01: 批注层切页清空、同页保留、清除按钮归零", async () => {
+    const { reduceAnnotationLayer } = await import("./pptx/SlideshowOverlay");
+    let state = reduceAnnotationLayer(
+      { slideKey: null, strokes: 0 },
+      { type: "slideChange", slideKey: "ppt/slides/slide1.xml" },
+    );
+    state = reduceAnnotationLayer(state, { type: "addStroke" });
+    state = reduceAnnotationLayer(state, { type: "addStroke" });
+    expect(state.strokes).toBe(2);
+    // 切页 → 批注清空（永不写入文档/会话）。
+    const nextSlide = reduceAnnotationLayer(state, {
+      type: "slideChange",
+      slideKey: "ppt/slides/slide2.xml",
+    });
+    expect(nextSlide).toEqual({ slideKey: "ppt/slides/slide2.xml", strokes: 0 });
+    // 同页重渲染 / 演讲者视图切换不清空已画批注。
+    expect(
+      reduceAnnotationLayer(nextSlide, {
+        type: "slideChange",
+        slideKey: "ppt/slides/slide2.xml",
+      }),
+    ).toBe(nextSlide);
+    expect(reduceAnnotationLayer(state, { type: "clear" })).toEqual({
+      slideKey: "ppt/slides/slide1.xml",
+      strokes: 0,
+    });
+  });
+
+  it("ED-BPPTX-EXPORT-SLIDESHOW-01: 切页过渡映射为 300ms CSS 类并支持 XML 解析", async () => {
+    const {
+      parseSlideTransition,
+      resolveTransitionClass,
+      resolveTransitionDurationMs,
+    } = await import("./pptx/SlideshowOverlay");
+    expect(resolveTransitionClass("fade")).toBe("pptx-transition-fade");
+    expect(resolveTransitionClass("push")).toBe("pptx-transition-push");
+    expect(resolveTransitionClass("wipe")).toBe("pptx-transition-wipe");
+    expect(resolveTransitionClass("cover")).toBe("pptx-transition-push");
+    expect(resolveTransitionClass("cut")).toBeNull();
+    expect(resolveTransitionClass(null)).toBeNull();
+    expect(resolveTransitionClass(undefined)).toBeNull();
+    expect(resolveTransitionDurationMs("med")).toBe(300);
+    expect(resolveTransitionDurationMs("fast")).toBe(180);
+    expect(resolveTransitionDurationMs("slow")).toBe(450);
+    expect(
+      parseSlideTransition('<p:sld><p:transition spd="med"><p:fade/></p:transition></p:sld>'),
+    ).toBe("fade");
+    expect(
+      parseSlideTransition('<p:sld><p:transition><p:push dir="u"/></p:transition></p:sld>'),
+    ).toBe("push");
+    expect(
+      parseSlideTransition('<p:sld><p:transition><p:wipe dir="l"/></p:transition></p:sld>'),
+    ).toBe("wipe");
+    expect(parseSlideTransition("<p:sld/>")).toBeNull();
+  });
+
   it("ED-BXLSX-FOUNDATION-01: SheetEditor Canvas 宿主挂载与公式编辑栏", async () => {
     const { clearAllXlsxV2Sessions } = await import("../../xlsxEngine");
     const { SheetEditor } = await import("./SheetEditor");

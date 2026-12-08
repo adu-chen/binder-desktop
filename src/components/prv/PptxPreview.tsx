@@ -10,7 +10,7 @@ import {
   type PptxPreviewDeck,
 } from "./pptxEngineBridge";
 import { emuToPx, PptxSlideView } from "./pptxSlideRenderer";
-import { SlideshowOverlay } from "../ed/pptx/SlideshowOverlay";
+import { SlideshowOverlay, buildSlideshowPlaylist, parseSlideAnimations, parseSlideHidden, parseSlideTransition } from "../ed/pptx/SlideshowOverlay";
 
 export interface PptxPreviewToolbarState {
   currentPage: number;
@@ -56,6 +56,10 @@ function buildPreviewSlideProjections(slides: Slide[], notesBySlide: string[]): 
       slidePart: slide.path,
       title,
       notesText: notesBySlide[idx] ?? "",
+      // 预览没有 Rust SlideProjection：直接从幻灯片 XML 还原隐藏页与切页过渡，
+      // 让只读放映与编辑器放映共享同一套过滤 / 过渡语义。
+      hidden: parseSlideHidden(slide.originalXml),
+      transition: parseSlideTransition(slide.originalXml),
       objects: texts.map((text, objIdx) => ({
         refId: { slidePart: slide.path, shapeId: `prv-${idx}-${objIdx}`, groupPath: [], kind: "text" },
         name: `text-${objIdx}`,
@@ -304,6 +308,14 @@ export function PptxPreview({
     return buildPreviewSlideProjections(data.deck.slides, data.notesBySlide);
   }, [data]);
 
+  // 放映动画计划与（隐藏页过滤后的）播放列表逐项对齐；XML 可直接来自预览 deck。
+  const previewAnimationPlans = useMemo(() => {
+    if (!data) return [];
+    return buildSlideshowPlaylist(data.deck.slides, previewProjSlides).map((entry) =>
+      parseSlideAnimations(entry.slide.originalXml),
+    );
+  }, [data, previewProjSlides]);
+
   useEffect(() => {
     if (status !== "ready" || !data || totalSlides === 0) {
       pptxNavStore.clear(path);
@@ -363,7 +375,7 @@ export function PptxPreview({
         tabIndex={0}
         aria-label="幻灯片预览滚动区域"
       >
-        <div className="pptxpreview-deck">
+        <div className="pptxpreview-deck" data-pptx-stage-hosting="preview">
           {slides.map((s, idx) => (
             <div
               key={s.path || idx}
@@ -371,6 +383,7 @@ export function PptxPreview({
                 slideRefs.current[idx] = el;
               }}
               data-slide-index={idx}
+              data-slide-part={s.path}
               className={`pptxpreview-slide-wrapper${idx === clampedActive ? " current-slide" : ""}`}
             >
               <div className="pptxpreview-slide-meta">
@@ -384,6 +397,7 @@ export function PptxPreview({
                   scale={mainScale}
                   interactive={true}
                   onJumpSlide={jumpToSlide}
+                  slideIndex={idx}
                 />
               </div>
               {showNotes && data.notesBySlide[idx] && (
@@ -476,6 +490,7 @@ export function PptxPreview({
           logicalWidth={logicalW}
           slideIndex={clampedActive}
           initialPresenterMode={false}
+          animationPlans={previewAnimationPlans}
           onPrev={() => jumpToSlide(Math.max(0, clampedActive - 1))}
           onNext={() => jumpToSlide(Math.min(slides.length - 1, clampedActive + 1))}
           onExit={() => setSlideshowOpen(false)}

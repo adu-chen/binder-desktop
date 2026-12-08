@@ -48,6 +48,9 @@ export const THEME_PRESETS = [
   { id: "academic", name: "学术纸白", accent: "#334155", bg: "#FFFFFF", title: "#0F172A" },
 ];
 
+/** 「导出」菜单的动作：多页 PDF / 当前页 PNG / 全部可见页 PNG（逐张顺序下载）。 */
+export type PptxExportKind = "pdf" | "png-current" | "png-all";
+
 const COLOR_VARIANTS = [
   { id: "blue", name: "经典商务蓝", hex: "#2563EB" },
   { id: "rust", name: "Binder 暖锈红", hex: "#C24A2A" },
@@ -565,7 +568,9 @@ export function PptxRibbon({
   onToggleGrid,
   onOpenFindReplace,
   onOpenChartDataModal,
-  onPrint,
+  onExport,
+  exporting = false,
+  exportStatus,
   relPath,
   onOpenExternal,
   onRibbonOverlayHeightChange,
@@ -637,7 +642,12 @@ export function PptxRibbon({
   onToggleGrid?: () => void;
   onOpenFindReplace?: () => void;
   onOpenChartDataModal?: () => void;
-  onPrint?: () => void;
+  /** 真导出管线：多页 PDF / 当前页 PNG / 全部可见页 PNG（不再走系统打印）。 */
+  onExport?: (kind: PptxExportKind) => void;
+  /** 导出进行中：禁用入口，避免并发驱动编辑页导致截图串页。 */
+  exporting?: boolean;
+  /** 导出进度（逐页 PNG / PDF 组装）文案。 */
+  exportStatus?: string | null;
   onOpenExternal?: (options?: OpenExternalOptions) => Promise<{ ok: boolean; message?: string }>;
   onRibbonOverlayHeightChange?: (height: number) => void;
   unsavedChanges?: UnsavedChangesController;
@@ -1122,13 +1132,41 @@ export function PptxRibbon({
               <button
                 type="button"
                 className="ed-tb-btn"
-                title="输出 PDF（系统打印）"
+                data-testid="pptx-export-pdf-btn"
+                disabled={exporting || !onExport}
+                title="导出全部可见页为多页 PDF"
                 onClick={() => {
                   if (exportMenuRef.current) exportMenuRef.current.open = false;
-                  onPrint?.();
+                  onExport?.("pdf");
                 }}
               >
-                输出 PDF
+                导出 PDF（全部可见页）
+              </button>
+              <button
+                type="button"
+                className="ed-tb-btn"
+                data-testid="pptx-export-png-current-btn"
+                disabled={exporting || !onExport}
+                title="导出当前幻灯片 PNG"
+                onClick={() => {
+                  if (exportMenuRef.current) exportMenuRef.current.open = false;
+                  onExport?.("png-current");
+                }}
+              >
+                导出当前页 PNG
+              </button>
+              <button
+                type="button"
+                className="ed-tb-btn"
+                data-testid="pptx-export-png-all-btn"
+                disabled={exporting || !onExport}
+                title="逐张顺序下载全部可见页 PNG"
+                onClick={() => {
+                  if (exportMenuRef.current) exportMenuRef.current.open = false;
+                  onExport?.("png-all");
+                }}
+              >
+                导出全部页 PNG
               </button>
               {onOpenExternal && (
                 <button
@@ -1150,9 +1188,10 @@ export function PptxRibbon({
             type="button"
             className="ed-rb-icon-btn"
             data-testid="pptx-print-btn"
-            onClick={() => onPrint?.()}
-            aria-label="打印 / 输出 PDF"
-            title="打印 / 输出 PDF (⌘P)"
+            disabled={exporting || !onExport}
+            onClick={() => onExport?.("pdf")}
+            aria-label="导出 PDF"
+            title="导出 PDF（全部可见页）"
           >
             <ToolIcon name="print" size={15} />
           </button>
@@ -1187,6 +1226,12 @@ export function PptxRibbon({
               role="status"
             >
               {localOpenMessage}
+            </span>
+          )}
+
+          {exportStatus && (
+            <span className="ed-rb-save-state" role="status" data-testid="pptx-export-status">
+              {exportStatus}
             </span>
           )}
         </div>
@@ -1309,13 +1354,13 @@ export function PptxRibbon({
                     type="button"
                     className="ed-rb-med"
                     data-testid="pptx-home-print-btn"
-                    disabled={!onPrint}
-                    title="打印 / 输出 PDF (⌘P)"
+                    disabled={!onExport || exporting}
+                    title="导出 PDF（全部可见页）"
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => onPrint?.()}
+                    onClick={() => onExport?.("pdf")}
                   >
                     <ToolIcon name="print" size={14} />
-                    <span>打印</span>
+                    <span>导出 PDF</span>
                   </button>
                 </div>
                 <div className="ed-rb-stack">

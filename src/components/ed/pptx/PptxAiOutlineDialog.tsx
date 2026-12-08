@@ -1,10 +1,11 @@
 /**
  * PPTX · AI 生成大纲弹窗。
  *
- * 两种执行方式：
- *  - AI 模式：交给 AG 回合，由 `propose_edit(slide_ops)` 产出 PendingDiff；
- *  - Markdown 直出：前端纯函数解析成 `generate_outline_slides`，直接提交到当前 Session
- *    （可撤销/可重做，不经过模型）。
+ * 两种方式都只是提示词编辑器（thin prompt composer）：
+ *  - AI 模式：把主题/页数/风格交给 AG 回合；
+ *  - Markdown 模式：把用户粘贴的大纲原样交给 AG 回合。
+ * 两者都由 AG 经 `pptx_edit`（Rust `doc.pptx_agent_submit_batch` / `finalize_turn`）
+ * 产出 DE PendingDiff，页面在审阅卡上逐条接受/拒绝；弹窗自身不再直接提交任何 PptxOp。
  */
 
 import { useState } from "react";
@@ -105,9 +106,17 @@ export function PptxAiOutlineDialog({
           data-testid="pptx-ai-outline-tab-markdown"
           onClick={() => setMode("markdown")}
         >
-          Markdown 直出
+          粘贴大纲
         </button>
       </div>
+
+      <p
+        data-testid="pptx-ai-outline-review-hint"
+        style={{ margin: 0, fontSize: "10px", lineHeight: 1.5, color: "#475569" }}
+      >
+        两种方式都只发起 AG 回合：页面经 pptx_edit 汇总为审阅卡，可在画布上接受或拒绝，
+        弹窗不会直接写入文稿。
+      </p>
 
       {mode === "ai" ? (
         <>
@@ -216,7 +225,7 @@ export function PptxAiOutlineDialog({
               disabled={busy || draftPages.length === 0}
               onClick={() => onSubmitMarkdown(markdown, position)}
             >
-              直出 {draftPages.length} 页
+              {busy ? "提交中…" : `提交 ${draftPages.length} 页给 AG`}
             </button>
             <label style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
               插入位置
@@ -233,7 +242,7 @@ export function PptxAiOutlineDialog({
               </select>
             </label>
             <span style={{ fontSize: "10px", color: error ? "#b91c1c" : "#64748b" }}>
-              {error ?? `解析到 ${draftPages.length} 页（# 标题 / - 要点）`}
+              {error ?? `已解析 ${draftPages.length} 页（# 标题 / - 要点），提交后以审阅卡返回`}
             </span>
           </div>
         </>

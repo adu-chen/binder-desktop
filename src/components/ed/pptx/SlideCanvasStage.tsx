@@ -162,6 +162,7 @@ export function SlideCanvasStage({
   onZoomChange,
   onViewportSizeChange,
   slideKey,
+  slideIndex,
   canGoPrevSlide = false,
   canGoNextSlide = false,
   unsavedHighlightKeys,
@@ -194,6 +195,8 @@ export function SlideCanvasStage({
   onZoomChange?: (nextZoom: number) => void;
   onViewportSizeChange?: (size: { w: number; h: number }) => void;
   slideKey?: string | number;
+  /** 当前展示序（0-based）：写入共享渲染根的 data-slide-index，供 SYS 布局探针定位。 */
+  slideIndex?: number;
   canGoPrevSlide?: boolean;
   canGoNextSlide?: boolean;
   unsavedHighlightKeys?: ReadonlySet<string>;
@@ -716,6 +719,7 @@ export function SlideCanvasStage({
       <div
         ref={stageRef}
         data-testid="pptx-canvas-stage"
+        data-pptx-stage-hosting="editor"
         onMouseDown={(ev) => {
           if (ev.target !== ev.currentTarget) return;
           const rect = stageRef.current?.getBoundingClientRect();
@@ -787,6 +791,7 @@ export function SlideCanvasStage({
             mediaUrls={mediaUrls}
             scale={mainScale}
             interactive={false}
+            slideIndex={slideIndex}
           />
         </div>
 
