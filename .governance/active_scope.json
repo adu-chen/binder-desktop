@@ -4,8 +4,9 @@
   "active_scope_id": null,
   "active_scope_file": null,
   "parallel_scope_ids": [
-    "GOV-RULES-ALIGN-01"
+    "GOV-RULES-ALIGN-01",
+    "SYS-PPTX-PPT1-2-FOUNDATION-01"
   ],
   "archived_scopes_dir": ".governance/scopes/archive",
-  "note": "主 Scope：无（AG-EMB-01 于 2026-12-07 按人类裁决挂起归档，解除 src-tauri/src/ag/** 否决）。并行 Scope：GOV-RULES-ALIGN-01（治理文档对齐）、ED-XLSX-WP3-1A-INSPECT-CATALOG-01（ED XLSX Phase 3 首单）。"
+  "note": "主 Scope：无（AG-EMB-01 于 2026-12-07 按人类裁决挂起归档，解除 src-tauri/src/ag/** 否决）。并行 Scope：GOV-RULES-ALIGN-01（治理文档对齐）、ED-XLSX-WP3-1A-INSPECT-CATALOG-01（ED XLSX Phase 3 首单）。另登记并行 Scope：SYS-PPTX-PPT1-2-FOUNDATION-01（同一工作树内另一在飞任务，其 Scope 文件已存在并覆盖其改动文件）。"
 }

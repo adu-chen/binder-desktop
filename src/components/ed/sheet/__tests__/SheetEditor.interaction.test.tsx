@@ -1352,6 +1352,49 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
     window.removeEventListener("binder:xlsx-proposals-changed", changed);
   });
 
+  it("组 6b：多项提案展示结构标签与批量裁决", async () => {
+    const structural: XlsxProposal = {
+      ...PROPOSAL,
+      planId: "plan-ops",
+      summary: "结构批次",
+      touchedSheets: ["1", "结构"],
+      affectedCount: 3,
+      hasStructuralOrLayout: true,
+      ops: [
+        { opKind: "mergeDelta", sheetId: "1", beforeMerges: [], afterMerges: [{}] },
+        { opKind: "layoutDelta", sheetId: "1", after: { charts: [{ id: "c1" }], freezeRow: 1 } },
+      ],
+    };
+    const second: XlsxProposal = {
+      ...PROPOSAL,
+      planId: "plan-style",
+      summary: "样式批次",
+      samples: [],
+    };
+    h.state.proposals = [structural, second];
+
+    await mountEditor();
+    const cards = await screen.findByTestId("xlsx-diff-cards");
+    expect(cards.textContent).toContain("跨 2 张表");
+    expect(cards.textContent).toContain("合并区");
+    expect(cards.textContent).toContain("图表");
+    expect(cards.textContent).toContain("冻结");
+    expect(cards.textContent).toContain("查看 4 项变更");
+
+    fireEvent.click(screen.getByRole("button", { name: "全部接受（2）" }));
+    await waitFor(() => expect(h.acceptXlsxProposal).toHaveBeenCalledWith("plan-ops"));
+    await waitFor(() => expect(h.acceptXlsxProposal).toHaveBeenCalledWith("plan-style"));
+
+    // 再次回到待审态，验证批量拒绝路径。
+    h.state.proposals = [structural, second];
+    h.rejectXlsxProposal.mockClear();
+    fireEvent(window, new CustomEvent("binder:xlsx-proposals-changed", { detail: { path: PATH } }));
+    await screen.findByTestId("xlsx-diff-cards");
+    fireEvent.click(screen.getByRole("button", { name: "全部拒绝（2）" }));
+    await waitFor(() => expect(h.rejectXlsxProposal).toHaveBeenCalledWith("plan-ops"));
+    await waitFor(() => expect(h.rejectXlsxProposal).toHaveBeenCalledWith("plan-style"));
+  });
+
   it("组 7：表格网格支持 Ctrl/Cmd+滚轮与触摸板捏合缩放，普通滚轮不触发缩放", async () => {
     await mountEditor();
     const grid = screen.getByRole("grid");

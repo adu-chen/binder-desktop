@@ -39,6 +39,7 @@ import {
   resolveSortTarget,
   serializeSheetToCsv,
 } from "./interaction/SheetDataOps";
+import { summarizeXlsxProposalChanges } from "./interaction/XlsxProposalSummary";
 import { extractChartSeries } from "../components/ed/sheet/overlays/FloatingChartLayer";
 import {
   CHART_MAX_HEIGHT,
@@ -1145,5 +1146,81 @@ describe("WP-2.5C 复制为 Markdown", () => {
       "| A\\|B | 1,200 |",
     ]);
     expect(serializeMatrixToMarkdown([])).toBe("");
+  });
+});
+
+// covers: BR-DE-DATA-004
+describe("XlsxProposalSummary（WP-3.3 提案变更摘要）", () => {
+  it("折叠单元格/样式补丁并统计格数", () => {
+    const summary = summarizeXlsxProposalChanges({
+      ops: [
+        {
+          opKind: "cellPatches",
+          sheetId: "1",
+          patches: [{ op: "set_value" }, { op: "set_formula" }, { op: "set_style" }],
+        },
+      ],
+      touchedSheets: ["1"],
+    });
+    expect(summary.tags).toContain("数据 3 格");
+    expect(summary.cellCount).toBe(2);
+    expect(summary.styleCellCount).toBe(1);
+    expect(summary.items.map((item) => item.kind)).toEqual(["styles", "cells"]);
+  });
+
+  it("合并增量为正/负时给出增减标签", () => {
+    const summary = summarizeXlsxProposalChanges({
+      ops: [
+        { opKind: "mergeDelta", sheetId: "1", beforeMerges: [{}], afterMerges: [{}, {}] },
+        { opKind: "mergeDelta", sheetId: "2", beforeMerges: [{}, {}], afterMerges: [{}] },
+      ],
+    });
+    expect(summary.tags).toContain("合并区");
+    expect(summary.items[0].label).toBe("合并区 +1");
+    expect(summary.items[1].label).toBe("合并区 -1");
+    expect(summary.sheetIds).toEqual(["1", "2"]);
+    expect(summary.hasStructuralOrLayout).toBe(true);
+  });
+
+  it("布局增量按字段折叠为图表/条件格式/冻结/筛选/页面设置标签", () => {
+    const summary = summarizeXlsxProposalChanges({
+      ops: [
+        {
+          opKind: "layoutDelta",
+          sheetId: "1",
+          after: {
+            colWidths: { "0": 18 },
+            freezeRow: 1,
+            freezeCol: 0,
+            autoFilterRef: "A1:D20",
+            charts: [{ id: "c1" }],
+            conditionalFormats: [{ sqref: "B2:B9" }],
+            dataValidations: [{ sqref: "C2:C9" }],
+            pageSetup: { orientation: "landscape" },
+            tabColor: "#C24A2A",
+          },
+        },
+      ],
+    });
+    expect(summary.tags).toEqual(
+      expect.arrayContaining(["布局", "冻结", "筛选", "图表", "条件格式", "数据验证"]),
+    );
+    const labels = summary.items.map((item) => item.label);
+    expect(labels).toContain("列宽 ×1");
+    expect(labels).toContain("冻结 1 行 / 0 列");
+    expect(labels).toContain("筛选区 A1:D20");
+    expect(labels).toContain("图表 ×1");
+    expect(labels).toContain("页面设置");
+    expect(labels).toContain("标签颜色");
+  });
+
+  it("无 ops 时回退 patches，未知算子忽略", () => {
+    const summary = summarizeXlsxProposalChanges({
+      ops: [{ opKind: "unknownFutureOp" }],
+      patches: [{ op: "set_value", sheetId: "1" }],
+    });
+    expect(summary.cellCount).toBe(1);
+    expect(summary.tags).toContain("数据 1 格");
+    expect(summary.items).toHaveLength(1); // 未知算子不产生 item，仅回退出的 cells
   });
 });

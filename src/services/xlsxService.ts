@@ -269,6 +269,32 @@ export function formatXlsxDryRunSide(
 
 export type XlsxProposalState = "pending" | "accepted" | "rejected" | "expired";
 
+export interface XlsxProposalLayoutView {
+  colWidths?: Record<string, number> | null;
+  rowHeights?: Record<string, number> | null;
+  freezeRow?: number | null;
+  freezeCol?: number | null;
+  hiddenRows?: number[] | null;
+  hiddenCols?: number[] | null;
+  tabColor?: string | null;
+  autoFilterRef?: string | null;
+  dataValidations?: unknown[] | null;
+  conditionalFormats?: unknown[] | null;
+  charts?: unknown[] | null;
+  pageSetup?: unknown | null;
+}
+
+export interface XlsxProposalOpView {
+  opKind?: string;
+  sheetId?: string;
+  patches?: XlsxCellPatch[];
+  beforeMerges?: unknown[] | null;
+  afterMerges?: unknown[] | null;
+  before?: XlsxProposalLayoutView | null;
+  after?: XlsxProposalLayoutView | null;
+  summary?: string;
+}
+
 export interface XlsxProposal {
   planId: string;
   workspaceId: string;
@@ -288,6 +314,8 @@ export interface XlsxProposal {
   touchedSheets?: string[];
   affectedCount: number;
   patches: XlsxCellPatch[];
+  /** WP-3.3：草稿事务的 journal 算子（结构/布局/对象类提案的可读摘要来源）。 */
+  ops?: XlsxProposalOpView[];
   samples: XlsxDryRunSample[];
   state: XlsxProposalState;
   draftApplied?: boolean;

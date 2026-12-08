@@ -380,6 +380,7 @@ export function SheetEditor({
   // 提案与数据版本号（触发 Canvas 重绘与统计更新）
   const [proposals, setProposals] = useState<XlsxProposal[]>([]);
   const [adjudicatingPlanId, setAdjudicatingPlanId] = useState<string | null>(null);
+  const [batchAdjudicating, setBatchAdjudicating] = useState(false);
   const [renderTick, setRenderTick] = useState(0);
 
   // 每张表的内存数据模型与布局引擎（Ref 持有，避免整树 React 重复重建）
@@ -3270,14 +3271,27 @@ export function SheetEditor({
   };
 
   const handleAcceptAllProposals = async () => {
-    for (const p of pendingProposals) {
-      await handleAcceptProposal(p.planId);
+    if (pendingProposals.length === 0) return;
+    setBatchAdjudicating(true);
+    try {
+      // 顺序提交：任一失败由 handleAcceptProposal 捕获并保留其余待审，避免并发草稿冲突。
+      for (const p of pendingProposals) {
+        await handleAcceptProposal(p.planId);
+      }
+    } finally {
+      setBatchAdjudicating(false);
     }
   };
 
   const handleRejectAllProposals = async () => {
-    for (const p of pendingProposals) {
-      await handleRejectProposal(p.planId);
+    if (pendingProposals.length === 0) return;
+    setBatchAdjudicating(true);
+    try {
+      for (const p of pendingProposals) {
+        await handleRejectProposal(p.planId);
+      }
+    } finally {
+      setBatchAdjudicating(false);
     }
   };
 
@@ -4122,6 +4136,9 @@ export function SheetEditor({
           }}
           onAccept={(id) => void handleAcceptProposal(id)}
           onReject={(id) => void handleRejectProposal(id)}
+          onAcceptAll={() => void handleAcceptAllProposals()}
+          onRejectAll={() => void handleRejectAllProposals()}
+          batchBusy={batchAdjudicating}
         />
       )}
 

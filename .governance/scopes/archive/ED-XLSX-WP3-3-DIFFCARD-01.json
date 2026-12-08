@@ -1,0 +1,40 @@
+{
+  "id": "ED-XLSX-WP3-3-DIFFCARD-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「继续WP-3.3 DiffCard」，推进 XLSX 提案裁决条的结构标签/明细/批量裁决。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP3-3-DIFFCARD-01.md",
+  "scope_reason": "把 XlsxProposal.ops 折叠为可读标签与明细，补齐跨表提示与批量接受/拒绝，让结构/布局/对象类 xlsx_edit 提案在画布裁决条上可见。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP3-3-DIFFCARD-01.md",
+    ".governance/scopes/ED-XLSX-WP3-3-DIFFCARD-01.json",
+    ".governance/active_scope.json",
+    "src/services/xlsxService.ts",
+    "src/sheet/interaction/XlsxProposalSummary.ts",
+    "src/components/ed/sheet/overlays/SheetDiffOverlay.tsx",
+    "src/components/ed/SheetEditor.tsx",
+    "src/sheet/sheetCore.test.ts",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src/components/de/**"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "data.sort/dedupe/replace 在 ops 中表现为 CellPatches，无算子类型标记，标签只能显示为「数据 N 格」；如需区分需后端在 journal op 中携带来源算子。",
+    "批量裁决为顺序单条提交，非后端原子批处理；部分失败时已接受项保留、其余仍待审。",
+    "提案结构差异仍以文字标签/明细呈现，未在画布上绘制合并区/图表/页边距等结构预览。",
+    "ADUS 未刷新，本轮无新增 @GOV ID。"
+  ],
+  "_archived_at": "2026-12-08T03:20:00Z"
+}
