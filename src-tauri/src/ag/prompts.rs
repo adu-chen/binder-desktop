@@ -272,4 +272,48 @@ mod tests {
             "html.md 缺少自检/终态红线"
         );
     }
+
+    #[test]
+    fn visual_workbench_prompt_declares_tiered_protocol() {
+        // EMB-1-2（P1-3）：视觉工作台提示词必须显式声明「渐进感知 / 六格式降级判读 /
+        // needsSelfHeal 分工 / 人机锁避让」四段协议，防止模型把空 issues 误判为通过。
+        for needle in [
+            "ui_get_snapshot",
+            "ui_audit_layout",
+            "ui_capture_visual",
+            "activeEditorContext",
+            "pendingDiffCount",
+            "isDirty",
+            "format",
+            "degradedReasons",
+            "FORMAT_CANVAS_REQUIRES_XLSX_LINT",
+            "xlsx_lint",
+            "xlsx_inspect",
+            "VIRTUAL_PAGE_SLICE_FALLBACK",
+            "PREVIEW_SHELL_ONLY",
+            "visual_attached",
+            "needsSelfHeal",
+            "deferred_by_user_lock",
+            "SM-AG-05",
+            "DiffCard",
+            "docx_edit",
+            "html_edit",
+            "propose_edit",
+            "plan_workspace_operation",
+        ] {
+            assert!(
+                CRAFT_VISUAL_WORKBENCH.contains(needle),
+                "craft_visual_workbench.md 缺少关键协议声明：{needle}"
+            );
+        }
+        assert!(
+            CRAFT_VISUAL_WORKBENCH.contains("2 轮"),
+            "craft_visual_workbench.md 缺少 SM-AG-05 两轮收敛上限"
+        );
+        assert!(
+            CRAFT_VISUAL_WORKBENCH.contains("不得把空 `issues[]` 当作")
+                || CRAFT_VISUAL_WORKBENCH.contains("空 `issues[]` 不代表"),
+            "craft_visual_workbench.md 缺少空 issues 假绿禁令"
+        );
+    }
 }

@@ -1,0 +1,32 @@
+{
+  "id": "EMB-1-2-CAPTURE-PROMPT-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类下达「EMB 工作组 Phase 1 定向升级开工指令」，明确要求清零 P0-4 4 MiB 硬抛错，并补齐 P1-4 Retina DPR、P1-5 @font-face 内嵌、P1-3 提示词 6 行过浅。",
+  "issue_trace": ".governance/issues/EMB-1-2-CAPTURE-PROMPT-01.md",
+  "scope_reason": "Phase 1 单 2：L3 捕获按 DPR 物理像素光栅化并引入 4 MiB 确定性阶梯降级；SVG foreignObject 内联同源 @font-face；视觉工作台提示词重写为渐进感知/降级判读/自检分工/人机锁礼仪四段协议并补 Rust 契约测试。",
+  "allowed_files": [
+    ".governance/issues/EMB-1-2-CAPTURE-PROMPT-01.md",
+    ".governance/scopes/EMB-1-2-CAPTURE-PROMPT-01.json",
+    "src/services/visualCapture.ts",
+    "src-tauri/resources/prompts/craft_visual_workbench.md",
+    "src-tauri/src/ag/prompts.rs",
+    "src/services/systemRuntime.test.ts"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/ipc/ui_bridge.rs",
+    "src-tauri/src/ag/visual_self_check.rs",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "src-tauri/resources/prompts/format/**",
+    "src-tauri/resources/prompts/craft/common.md",
+    "src-tauri/resources/prompts/craft/editorial_design.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "本单未登记进 .governance/active_scope.json（指令严禁触碰），收口时需由 SYS 统一登记。",
+    "@font-face 内联仅覆盖同源样式表；打包环境中字体若经跨域 CSS 注入则仍会回退，需真机确认。",
+    "真机未验：WKWebView foreignObject 字形、Retina 清晰度、离屏窗口内存回收。"
+  ]
+}

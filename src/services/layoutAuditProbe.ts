@@ -79,6 +79,31 @@ function inferFormat(path: string | null): string {
   return "other";
 }
 
+/**
+ * 通用只读预览外壳（`.prv-panel`）可承载真实内容的格式：这些格式在外壳内仍会被正常审计，
+ * 不得短路。其余格式（pdf / epub / 媒体 / 未知二进制）只能看到外壳，必须显式降级。
+ */
+const PREVIEW_SHELL_AUDITABLE_FORMATS = new Set(["docx", "pptx", "html", "markdown", "txt"]);
+
+/** 仅用于降级标记的可读格式名（不改变 `format` 字段既有取值，避免回归）。 */
+function resolveShellFormatLabel(path: string | null): string {
+  const fmt = inferFormat(path);
+  if (fmt !== "other") return fmt;
+  const ext = (path ?? "").toLowerCase().split(".").pop() ?? "";
+  if (ext === "pdf") return "pdf";
+  if (ext === "epub") return "epub";
+  if (["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "svg"].includes(ext)) return "image";
+  if (["mp4", "webm", "mov", "m4v"].includes(ext)) return "video";
+  if (["mp3", "wav", "m4a", "aac", "flac", "ogg"].includes(ext)) return "audio";
+  return ext ? `binary_${ext}` : "unknown";
+}
+
+function isPreviewShellRoot(root: ParentNode | null): boolean {
+  if (!(root instanceof Element)) return false;
+  if (root.classList.contains("prv-panel")) return true;
+  return Boolean(root.closest?.(".prv-panel"));
+}
+
 function resolveElementId(el: Element, fallbackIdx: number): string {
   return (
     el.getAttribute("data-block-id") ||
@@ -232,6 +257,42 @@ export function runLayoutAudit(options?: {
       paginationSource: "virtual_page_slice",
       scannedBlockCount: 0,
       degradedReasons: ["NO_RENDER_ROOT"],
+      totalIssues: 0,
+      issuesTruncated: false,
+      issues: [],
+      computedStylesSample: [],
+    };
+  }
+
+  // EMB-1-1（P0-1）：消灭「无降级标记的空绿报告」。
+  // 1) XLSX 为 Canvas 渲染面，通用 DOM 块扫描必然命中 0 节点；此前会返回
+  //    `scannedBlockCount:0 / totalIssues:0 / degradedReasons:[]` 的假通过，
+  //    主动误导模型。此处显式降级并指向真实诊断工具。
+  // 2) 通用预览外壳（PDF / EPUB / 媒体 / 未知二进制）由 `.prv-panel` 承载，
+  //    扫外壳无溢出不代表文档排版通过，必须标记 `PREVIEW_SHELL_ONLY:<format>`。
+  if (format === "xlsx") {
+    return {
+      targetPath,
+      format,
+      pageCount: 0,
+      paginationSource: "virtual_page_slice",
+      scannedBlockCount: 0,
+      degradedReasons: ["FORMAT_CANVAS_REQUIRES_XLSX_LINT"],
+      totalIssues: 0,
+      issuesTruncated: false,
+      issues: [],
+      computedStylesSample: [],
+    };
+  }
+
+  if (isPreviewShellRoot(root) && !PREVIEW_SHELL_AUDITABLE_FORMATS.has(format)) {
+    return {
+      targetPath,
+      format,
+      pageCount: 0,
+      paginationSource: "virtual_page_slice",
+      scannedBlockCount: 0,
+      degradedReasons: [`PREVIEW_SHELL_ONLY:${resolveShellFormatLabel(targetPath)}`],
       totalIssues: 0,
       issuesTruncated: false,
       issues: [],

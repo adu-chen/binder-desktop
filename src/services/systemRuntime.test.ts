@@ -36,7 +36,12 @@ import {
 import { ensureBuiltinSurfaceContracts } from "./surfaces";
 import { paginationKey } from "../components/ed/extensions/Pagination";
 import { getActiveEditor, getActiveEditorBinding } from "./edLocate";
-import { captureVisualTarget, cacheVisualCapturePreview, getVisualCapturePreview } from "./visualCapture";
+import {
+  captureVisualTarget,
+  cacheVisualCapturePreview,
+  encodeCanvasWithinBudget,
+  getVisualCapturePreview,
+} from "./visualCapture";
 import {
   ALLOWED_UI_VIEW_COMMANDS,
   collectUiActionAvailability,
@@ -47,7 +52,14 @@ import {
   registerUiCommandHandler,
   syncUiActionAvailabilityNow,
 } from "./uiCommandRegistry";
-import { markUserInteraction, stopUserInteractionLock } from "./uiInteractionLock";
+import {
+  isUserInteracting,
+  markUserInteraction,
+  resetUserInteractionLockForTest,
+  startUserInteractionLock,
+  stopUserInteractionLock,
+  touchExternalUserInteraction,
+} from "./uiInteractionLock";
 import {
   executeUiBridgeRequest,
   startUiAgentBridge,
@@ -410,6 +422,30 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     expect(snap.viewPrefs.showRuler).toBe(true);
     expect(snap.viewPrefs.zoom).toBe(125);
     expect(snap.tabs).toHaveLength(1);
+
+    // EMB-1-1（P0-3 / P1-7）：V2 补齐格式、脏态、待裁决计数与真实视图模式。
+    expect(snap.tabs[0].format).toBe("docx");
+    expect(snap.tabs[0].isDirty).toBe(false);
+    expect(snap.tabs[0].pendingDiffCount).toBe(0);
+    expect(snap.viewPrefs.viewMode).toBe("wysiwyg");
+    expect(snap.editorViewMode).toBe("wysiwyg");
+    expect(snap.activeEditorContext.totalDirtyTabs).toBe(0);
+    expect(snap.activeEditorContext.docx?.contentFormat).toBe("text");
+    expect(snap.activeEditorContext.docx?.isHeadless).toBe(false);
+
+    edStore.setTabState("docs/report.docx", "dirty");
+    deStore.addDiff({
+      diffId: "d-sense-1",
+      blockId: "b-1",
+      relPath: "docs/report.docx",
+      state: "pending",
+    } as unknown as Parameters<typeof deStore.addDiff>[0]);
+    const snap2 = collectUiSnapshot();
+    expect(snap2.tabs[0].isDirty).toBe(true);
+    expect(snap2.tabs[0].pendingDiffCount).toBe(1);
+    expect(snap2.activeEditorContext.totalDirtyTabs).toBe(1);
+    expect(snap2.activeEditorContext.totalPendingDiffs).toBe(1);
+    expect(snap2.activeEditorContext.pendingDiffPaths).toEqual(["docs/report.docx"]);
   });
 
   it("runLayoutAudit 检出表格横向溢出、断链图片与 PPTX 越界/重叠", () => {
@@ -528,6 +564,42 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     expect(htmlAudit.issues.map((i) => i.kind)).toEqual(
       expect.arrayContaining(["horizontal_overflow", "broken_image", "html_overlap", "html_runtime_error"]),
     );
+
+    // EMB-1-1（P0-1）：XLSX 与 PRV 外壳不得再返回「无降级标记的空绿报告」。
+    const xlsxHost = document.createElement("div");
+    xlsxHost.className = "ed-canvas";
+    document.body.appendChild(xlsxHost);
+    const xlsxAudit = runLayoutAudit({ relPath: "sheets/q3.xlsx", root: xlsxHost });
+    expect(xlsxAudit.format).toBe("xlsx");
+    expect(xlsxAudit.scannedBlockCount).toBe(0);
+    expect(xlsxAudit.issues).toEqual([]);
+    expect(xlsxAudit.degradedReasons).toContain("FORMAT_CANVAS_REQUIRES_XLSX_LINT");
+
+    const prvShell = document.createElement("div");
+    prvShell.className = "prv-panel";
+    const shellChild = document.createElement("div");
+    prvShell.appendChild(shellChild);
+    document.body.appendChild(prvShell);
+    const pdfAudit = runLayoutAudit({ relPath: "docs/annual.pdf", root: prvShell });
+    expect(pdfAudit.issues).toEqual([]);
+    expect(pdfAudit.degradedReasons).toContain("PREVIEW_SHELL_ONLY:pdf");
+
+    // 回归守卫：DOCX 在 .prv-panel 内仍是可审计内容，不得被外壳降级短路。
+    const docxInShell = document.createElement("div");
+    docxInShell.className = "prv-panel";
+    const docxBody = document.createElement("div");
+    docxBody.className = "ProseMirror";
+    const docxPara = document.createElement("p");
+    docxPara.textContent = "正文";
+    docxBody.appendChild(docxPara);
+    docxInShell.appendChild(docxBody);
+    document.body.appendChild(docxInShell);
+    const docxAudit = runLayoutAudit({ relPath: "docs/report.docx", root: docxInShell });
+    expect(docxAudit.degradedReasons).not.toContain("PREVIEW_SHELL_ONLY:docx");
+
+    xlsxHost.remove();
+    prvShell.remove();
+    docxInShell.remove();
   });
 
   it("executeUiBridgeRequest 放行 L1/L2 并对未开放操作返回统一错误形状，startUiAgentBridge 并发幂等", async () => {
@@ -630,7 +702,36 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     expect(deferred.ok).toBe(false);
     expect(deferred.deferredByUserLock).toBe(true);
     expect(deferred.error?.code).toBe("UI_DEFERRED_BY_USER_LOCK");
+
+    // EMB-1-1（P0-2）：防锁死三兜底 + IME 组合期 + 外部宿主心跳，全部并入本用例。
+    startUserInteractionLock();
+    markUserInteraction(Date.now(), true);
+    expect(isUserInteracting()).toBe(true);
+    window.dispatchEvent(new Event("blur"));
+    expect(isUserInteracting()).toBe(false); // 拖拽出窗/Cmd+Tab 后必须立即解锁
+
+    markUserInteraction(Date.now(), true);
+    const visibilitySpy = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(isUserInteracting()).toBe(false); // 文档隐藏必须解锁
+    visibilitySpy.mockRestore();
+
+    markUserInteraction(Date.now() - 16_000, true);
+    expect(isUserInteracting()).toBe(false); // 丢失 pointerup 时按最大持有时间兜底复位
+    expect(isUserInteracting()).toBe(false);
+
+    window.dispatchEvent(new Event("compositionstart"));
+    expect(isUserInteracting()).toBe(true); // 中文 IME 组合期持续锁定
+    window.dispatchEvent(new Event("compositionend"));
+    expect(isUserInteracting()).toBe(true); // 组合结束进入 600ms 宽限
+    expect(isUserInteracting(Date.now() + 700)).toBe(false);
+
+    touchExternalUserInteraction("html_iframe");
+    expect(isUserInteracting()).toBe(true); // iframe 内事件不冒泡，靠心跳补盲区
+    expect(isUserInteracting(Date.now() + 700)).toBe(false);
+
     stopUserInteractionLock();
+    resetUserInteractionLockForTest();
 
     // Spotlight 导览与受控弹窗白名单：目标锚点存在才成功高亮，不存在时诚实报错
     const exportBtn = document.createElement("button");
@@ -1229,6 +1330,39 @@ describe("契约二：具身 L2 客观事实采集与 L3 单页裁剪闭环（F2
       // 619 * 1.41436 ≈ 875，严格处于 A4 单页比例区间，绝不等于全高 1773
       expect(res.cropRect.height).toBeLessThanOrEqual(900);
       expect(res.cropRect.height).toBeGreaterThanOrEqual(800);
+
+      // EMB-1-2（P0-4/P1-4）：4 MiB 预算阶梯降级，禁止超限直接崩溃。
+      const bigPng = `data:image/png;base64,${"A".repeat(6000)}`;
+      const smallJpeg = `data:image/jpeg;base64,${"A".repeat(200)}`;
+      const ladderCanvas = document.createElement("canvas");
+      ladderCanvas.width = 40;
+      ladderCanvas.height = 30;
+      const toDataUrlSpy = vi
+        .spyOn(HTMLCanvasElement.prototype, "toDataURL")
+        .mockImplementation((type?: string) =>
+          type === "image/jpeg" ? smallJpeg : bigPng,
+        );
+      try {
+        const encoded = encodeCanvasWithinBudget(ladderCanvas, 1024, 1);
+        expect(encoded.mime).toBe("image/jpeg");
+        expect(encoded.byteLen).toBeLessThanOrEqual(1024);
+      } finally {
+        toDataUrlSpy.mockRestore();
+      }
+
+      // 全阶梯仍超限时必须明确失败，且错误信息带真实字节数。
+      const allBigSpy = vi
+        .spyOn(HTMLCanvasElement.prototype, "toDataURL")
+        .mockImplementation(() => `data:image/png;base64,${"A".repeat(6000)}`);
+      const ctxSpy = vi
+        .spyOn(HTMLCanvasElement.prototype, "getContext")
+        .mockReturnValue({ fillStyle: "", fillRect: () => {}, drawImage: () => {} } as never);
+      try {
+        expect(() => encodeCanvasWithinBudget(ladderCanvas, 1024, 1)).toThrow(/超出 1024 bytes 上限/);
+      } finally {
+        ctxSpy.mockRestore();
+        allBigSpy.mockRestore();
+      }
     } finally {
       paper.remove();
     }

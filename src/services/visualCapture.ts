@@ -11,6 +11,7 @@ import {
   computeSinglePageHeightPx,
   resolveDocumentPageGeometry,
 } from "./pageGeometry";
+import { devTrace } from "./feDevLog";
 import { resolveSurfaceCaptureTarget } from "./surfaceRenderContract";
 import { ensureBuiltinSurfaceContracts } from "./surfaces";
 import { requestActiveHtmlVisualCapture } from "../htmlUde";
@@ -439,7 +440,17 @@ export async function captureVisualTarget(options?: {
     if (parsed) {
       const byteLen = estimateBase64Bytes(parsed.base64);
       if (byteLen > MAX_VISUAL_CAPTURE_BYTES) {
-        throw new Error(`视觉捕获体积 ${byteLen} bytes 超出 4 MiB 上限`);
+        // P0-4：直出画布同样不得因超限直接崩溃，走统一阶梯降级。
+        const encoded = encodeCanvasWithinBudget(canvasEl, MAX_VISUAL_CAPTURE_BYTES, 1);
+        return {
+          mime: encoded.mime,
+          widthPx: canvasEl.width || widthPx,
+          heightPx: canvasEl.height || heightPx,
+          byteLen: encoded.byteLen,
+          cropRect,
+          targetKind,
+          dataBase64: encoded.base64,
+        };
       }
       return {
         mime: parsed.mime,
@@ -690,12 +701,19 @@ function inlineComputedStyles(source: Element, target: Element, maxNodes = 3000)
     cssOffsetY > 0
       ? ` style="transform:translateY(-${cssOffsetY}px);transform-origin:top left;"`
       : "";
-  const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${cssWidth} ${cssHeight}" width="${widthPx}" height="${heightPx}"><foreignObject width="${cssWidth}" height="${cssHeight}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${cssWidth}px;height:${cssHeight}px;overflow:hidden;position:relative;"><div${innerOffsetStyle}>${serialized}</div></div></foreignObject></svg>`;
+  const fontFaceCss = collectInlineFontFaceCss();
+  const fontStyleTag = fontFaceCss ? `<style type="text/css">${fontFaceCss}</style>` : "";
+  const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${cssWidth} ${cssHeight}" width="${widthPx}" height="${heightPx}"><foreignObject width="${cssWidth}" height="${cssHeight}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${cssWidth}px;height:${cssHeight}px;overflow:hidden;position:relative;">${fontStyleTag}<div${innerOffsetStyle}>${serialized}</div></div></foreignObject></svg>`;
   const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
 
+  // P1-4：以物理像素绘制提升 Retina 清晰度；`widthPx`/`heightPx` 仍上报 CSS 逻辑尺寸。
+  const dpr = resolveCaptureDpr();
+  const physicalWidth = Math.max(1, Math.min(3200, Math.round(widthPx * dpr)));
+  const physicalHeight = Math.max(1, Math.min(4400, Math.round(heightPx * dpr)));
+
   const canvas = document.createElement("canvas");
-  canvas.width = widthPx;
-  canvas.height = heightPx;
+  canvas.width = physicalWidth;
+  canvas.height = physicalHeight;
   const ctx = canvas.getContext("2d");
   if (!ctx) {
     throw new Error("无法创建离屏 2D 画布上下文");
@@ -705,31 +723,126 @@ function inlineComputedStyles(source: Element, target: Element, maxNodes = 3000)
     const img = new Image();
     img.onload = () => {
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, widthPx, heightPx);
-      ctx.drawImage(img, 0, 0, widthPx, heightPx);
+      ctx.fillRect(0, 0, physicalWidth, physicalHeight);
+      ctx.drawImage(img, 0, 0, physicalWidth, physicalHeight);
       resolve();
     };
     img.onerror = () => reject(new Error("DOM 视觉离屏光栅化失败"));
     img.src = svgDataUrl;
   });
 
-  const dataUri = canvas.toDataURL("image/png");
-  const parsed = parseDataUri(dataUri);
-  if (!parsed) {
-    throw new Error("视觉捕获编码为 PNG 失败");
-  }
-  const byteLen = estimateBase64Bytes(parsed.base64);
-  if (byteLen > MAX_VISUAL_CAPTURE_BYTES) {
-    throw new Error(`视觉捕获体积 ${byteLen} bytes 超出 4 MiB 上限`);
-  }
+  // P0-4：预算内确定性编码，超限走阶梯降级而非崩溃。
+  const encoded = encodeCanvasWithinBudget(canvas, MAX_VISUAL_CAPTURE_BYTES, dpr);
 
   return {
-    mime: parsed.mime,
+    mime: encoded.mime,
     widthPx,
     heightPx,
-    byteLen,
+    byteLen: encoded.byteLen,
     cropRect,
     targetKind,
-    dataBase64: parsed.base64,
+    dataBase64: encoded.base64,
   };
+}
+
+/** 捕获用 DPR：限制在 [1, 2]，避免 Retina 下体积/耗时失控。 */
+function resolveCaptureDpr(): number {
+  const raw = typeof window !== "undefined" ? Number(window.devicePixelRatio) : 1;
+  if (!Number.isFinite(raw) || raw <= 0) return 1;
+  return Math.min(2, Math.max(1, raw));
+}
+
+const MAX_FONT_FACE_CSS_CHARS = 64 * 1024;
+
+/**
+ * 收集同源样式表中的 `@font-face` 规则并内联进 SVG，减少 foreignObject 脱离文档后
+ * 中文字体/自定义字体回退成默认字形。跨域样式表因浏览器安全策略不可读，跳过并记录。
+ */
+function collectInlineFontFaceCss(): string {
+  if (typeof document === "undefined" || !document.styleSheets) return "";
+  const chunks: string[] = [];
+  let total = 0;
+  for (const sheet of Array.from(document.styleSheets)) {
+    let rules: CSSRuleList | null = null;
+    try {
+      rules = sheet.cssRules;
+    } catch (err) {
+      devTrace("SYS-UI-BRIDGE", "DEBUG", "visual_capture.fontface_skipped", String(err));
+      continue;
+    }
+    if (!rules) continue;
+    for (const rule of Array.from(rules)) {
+      const text = rule?.cssText ?? "";
+      if (!/^@font-face/i.test(text.trim())) continue;
+      if (total + text.length > MAX_FONT_FACE_CSS_CHARS) break;
+      chunks.push(text);
+      total += text.length;
+    }
+    if (total >= MAX_FONT_FACE_CSS_CHARS) break;
+  }
+  return chunks.join("\n");
+}
+
+/** 阶梯降级结果：如实标注最终 mime 与实际字节数。 */
+export interface EncodedCaptureImage {
+  mime: "image/png" | "image/jpeg";
+  base64: string;
+  byteLen: number;
+  /** 最终采用的缩放比例（1 表示未缩放）。 */
+  scale: number;
+}
+
+function scaleCanvas(source: HTMLCanvasElement, factor: number): HTMLCanvasElement {
+  const width = Math.max(1, Math.round(source.width * factor));
+  const height = Math.max(1, Math.round(source.height * factor));
+  const out = document.createElement("canvas");
+  out.width = width;
+  out.height = height;
+  const ctx = out.getContext("2d");
+  if (!ctx) throw new Error("无法创建离屏 2D 画布上下文");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(source, 0, 0, width, height);
+  return out;
+}
+
+/**
+ * EMB-1-2（P0-4）：在 4 MiB 预算内确定性编码画布，禁止直接抛错。
+ * 阶梯：PNG@DPR → PNG@1x（DPR>1）→ JPEG 0.85 → 0.75x JPEG 0.75 → 0.5x JPEG 0.65 → 明确失败。
+ */
+export function encodeCanvasWithinBudget(
+  canvas: HTMLCanvasElement,
+  maxBytes: number = MAX_VISUAL_CAPTURE_BYTES,
+  dpr: number = 1,
+): EncodedCaptureImage {
+  const steps: Array<{ scale: number; mime: "image/png" | "image/jpeg"; quality?: number }> = [
+    { scale: 1, mime: "image/png" },
+  ];
+  if (dpr > 1.01) steps.push({ scale: 1 / dpr, mime: "image/png" });
+  steps.push(
+    { scale: 1, mime: "image/jpeg", quality: 0.85 },
+    { scale: 0.75, mime: "image/jpeg", quality: 0.75 },
+    { scale: 0.5, mime: "image/jpeg", quality: 0.65 },
+  );
+
+  let lastByteLen = 0;
+  for (const step of steps) {
+    const target = step.scale === 1 ? canvas : scaleCanvas(canvas, step.scale);
+    const uri =
+      step.mime === "image/jpeg"
+        ? target.toDataURL("image/jpeg", step.quality)
+        : target.toDataURL("image/png");
+    const parsed = parseDataUri(uri);
+    if (!parsed) continue;
+    const byteLen = estimateBase64Bytes(parsed.base64);
+    lastByteLen = byteLen;
+    if (byteLen <= maxBytes) {
+      return { mime: parsed.mime, base64: parsed.base64, byteLen, scale: step.scale };
+    }
+  }
+  const budgetLabel =
+    maxBytes >= 1024 * 1024
+      ? `${Math.round(maxBytes / 1024 / 1024)} MiB`
+      : `${maxBytes} bytes`;
+  throw new Error(`视觉捕获体积 ${lastByteLen} bytes 在阶梯降级后仍超出 ${budgetLabel} 上限`);
 }
