@@ -50,6 +50,30 @@ pub(crate) async fn acct_status() -> Result<serde_json::Value, IpcError> {
     Ok(status)
 }
 
+/// 切换账号前尽力撤销旧服务端会话；只在新账号脱敏标识与既有摘要不同时触发。
+async fn revoke_previous_account_if_switching(email: &str) {
+    let Some(summary) = load_summary() else {
+        return;
+    };
+    if summary.account == mask_account(email) {
+        return;
+    }
+    revoke_server_session_best_effort().await;
+    gateway::logout_session();
+    let _ = summary_store().delete();
+}
+
+async fn revoke_server_session_best_effort() {
+    if let Ok(base_url) = gateway::resolve_gateway_base_url() {
+        if let Ok(client) =
+            AuthClient::new(base_url, reqwest::Client::new(), Duration::from_secs(2))
+        {
+            let mut lifecycle = SessionLifecycle::new(client, TokenVault::new());
+            let _ = lifecycle.logout().await;
+        }
+    }
+}
+
 /**
  * @GOV
  * codes:    BR-ACCT-STATE-001-RB-ACCT-CLOUD-AUTH-005, BR-ACCT-DATA-002-RB-ACCT-CLOUD-AUTH-005
@@ -71,6 +95,7 @@ pub(crate) async fn acct_login(
             false,
         ));
     }
+    revoke_previous_account_if_switching(email.trim()).await;
     gateway::login_with_credentials(email.trim(), Some(&password)).await?;
     let status = gateway::auth_status();
     if status
@@ -110,14 +135,7 @@ pub(crate) async fn acct_login(
 #[tauri::command]
 pub(crate) async fn acct_logout() -> Result<serde_json::Value, IpcError> {
     // 先尽力撤销服务端会话；网络失败不阻断本地清态（A3）。
-    if let Ok(base_url) = gateway::resolve_gateway_base_url() {
-        if let Ok(client) =
-            AuthClient::new(base_url, reqwest::Client::new(), Duration::from_secs(2))
-        {
-            let mut lifecycle = SessionLifecycle::new(client, TokenVault::new());
-            let _ = lifecycle.logout().await;
-        }
-    }
+    revoke_server_session_best_effort().await;
     gateway::logout_session();
     let _ = summary_store().delete();
     Ok(gateway::auth_status())

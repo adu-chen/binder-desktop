@@ -79,3 +79,70 @@
 - 允许修改：`.governance/issues/ACCT-1-1-KEYCHAIN-LIFECYCLE-01.md`、`.governance/scopes/ACCT-1-1-KEYCHAIN-LIFECYCLE-01.json`、`src-tauri/src/acct/**`、`cloud/dev-gateway/{auth.mjs,server.mjs,subscription.test.mjs,README.md}`。
 - 禁止修改：`src-tauri/src/ent/**`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/src/ipc/mod.rs`、`src-tauri/src/ag/**`、`src/shell/Workbench.tsx`、`src/components/ag/**`、`src/components/settings/**`、`src/store/**`、`src/services/acct*`、全部治理控制文档与测试治理脚本。
 - 说明：Phase 1 只建设 ACCT 独立存储/生命周期能力与 dev-gateway 契约；`ent/gateway.rs` 的 273 行寄生解耦留 Phase 2。
+
+---
+
+## Task Runtime Report — ACCT-1-1-KEYCHAIN-LIFECYCLE-01
+
+task_type: CODE_CHANGE
+governance_phase: IMPLEMENTATION
+final_state: READY
+issue_trace: `.governance/issues/ACCT-1-1-KEYCHAIN-LIFECYCLE-01.md`
+
+changed_files:
+  - `src-tauri/src/acct/secret_store.rs` # 新增 SecretStore + Keychain/Memory 实现
+  - `src-tauri/src/acct/model.rs` # 新增 AuthCredentialKind / AuthProvider / AccountSessionSummary
+  - `src-tauri/src/acct/lifecycle.rs` # 新增 AuthClient / SessionLifecycle + 7 个单测
+  - `src-tauri/src/acct/token.rs` # Zeroizing、expires_at、Keychain 恢复/清理、损坏兜底 + 5 个单测
+  - `src-tauri/src/acct/commands.rs` # 状态摘要恢复、换号前/登出前尽力撤销旧会话、摘要清理
+  - `src-tauri/src/acct/mod.rs` # 注册新模块
+  - `cloud/dev-gateway/auth.mjs` # refresh 轮转
+  - `cloud/dev-gateway/server.mjs` # /auth/refresh + /auth/logout 路由
+  - `cloud/dev-gateway/subscription.test.mjs` # +3 个 auth 生命周期契约测试
+  - `cloud/dev-gateway/README.md` # 端点文档
+  - `.governance/issues/ACCT-1-1-KEYCHAIN-LIFECYCLE-01.md`
+  - `.governance/scopes/ACCT-1-1-KEYCHAIN-LIFECYCLE-01.json`
+
+scope:
+  mode: explicit
+  status: confirmed
+
+phase_gate:
+  status: passed
+  evidence: SYS-ACCT-0 已提供 rustls/keyring/zeroize 依赖与 AG reauth 透传；本单只消费既有 Cargo 与 IPC 契约，不新增依赖。
+
+mapping_chain:
+  status: complete
+  evidence: 实现 BR-ACCT-DATA-001（Keychain/zeroize/无残留）、BR-ACCT-DATA-002（dev/prod、401 清态）、BR-ACCT-STATE-001（登录/登出/续期/离线宽限）；主链路 CLOUD-AUTH；未新增 RULE/CHAIN/TERM/CONSTRAINT，故无需 generate。
+
+test_impact:
+  changed_files: src-tauri/src/acct/token.rs, src-tauri/src/acct/lifecycle.rs, src-tauri/src/acct/commands.rs, src/services/acctService.ts, src/services/acctPortal.ts, src/store/acctStore.ts, src/components/settings/AccountSettingsView.tsx, src/components/settings/SettingsPlaceholders.tsx, src/components/settings/SettingsModal.tsx, src/components/settings/SettingsModal.test.tsx, cloud/dev-gateway/auth.mjs, cloud/dev-gateway/server.mjs, cloud/dev-gateway/subscription.test.mjs
+  direct_modules: ACCT, AG, ENT, GW, SYS
+  affected_modules: ACCT, AG, AST, CBT, DE, DOC, ED, ENT, GW, KB, PRV, REF, SYS, TPL, WS
+  selection: selector 建议 npm test + cargo test + tsc + governance:audit；本次按派单门禁执行定向 ACCT/ENT/IPC/gateway/auth + SettingsModal/AgentUI，并追加全量基线以区分并行回归（见 validation）
+
+validation:
+  - `cargo test --manifest-path src-tauri/Cargo.toml --lib -- acct::` # passed 17/17（含换号撤销/生命周期编译）
+  - `cargo test --manifest-path src-tauri/Cargo.toml --lib -- ent::gateway::` # passed 44/44（TokenVault 回归）
+  - `cargo test --manifest-path src-tauri/Cargo.toml --lib -- ipc::system_tests` # passed 13/13
+  - `npx vitest run --config cloud/dev-gateway/vitest.config.mjs subscription.test.mjs` # passed 9/9（含 refresh/logout 契约）
+  - `npm run test:gateway` # passed 68/68（含 providers/ent_gate/auth-subscription；本轮最终重跑）
+  - `npx tsc --noEmit` # passed（0）
+  - `npx vitest run src/components/settings/SettingsModal.test.tsx src/components/ag/AgentUI.test.tsx` # passed 106/106
+  - `npm run test:governance` # passed 30/30，findings: []，warnings: []
+  - `npm test` # 1338/1346；8 个失败在并行 ED/PRV/AG 用例，SettingsModal/AgentUI 本体通过
+  - `cargo test --manifest-path src-tauri/Cargo.toml --lib` # 1045/1048；3 个失败在并行 AG prompt/turn 用例，ACCT/ENT/IPC 通过
+
+stop_conditions:
+  - 无
+
+recovery:
+  - 无
+
+unresolved_items:
+  - 真实签名构建的 Keychain 授权、跨重启恢复、升级/钥匙串锁定时行为未验证；单测仅用 MemorySecretStore，未触碰开发者真实 Keychain。
+  - `/auth/refresh` 的 IPC 全链路主动刷新尚未接线：Phase 1 在 `SessionLifecycle` 中完成并测试；由于 `ent/gateway.rs` 冻结，避免刷新轮转后 gateway 内存令牌滞后，主动刷新接入留 Phase 2 解耦。
+  - 生产 HTTPS 真实网关、真实用户库/密码校验未联调；dev-gateway 仍为临时脚手架。
+  - 全量 `npm test` / `cargo test --lib` 的剩余失败均为并行 ED/AG 用例，不属于本单；`npm run test:gateway` 已 68/68。
+  - `.governance/active_scope.json` 指针未由本组改写（避免与并行 ED Scope 冲突）；两个 ACCT Scope 文件已建立，待 SYS 登记/归档。
+  - **外部提交观察**：并行 SYS/治理会话在 2026-12-08 08:38:50 创建 `8fcfb232 feat(acct): OS Keychain lifecycle, session renewal and account portal`，已包含本单主要代码/测试。本会话未执行 `git commit`；当前未提交 delta 仅为本报告、Scope 状态与 `lifecycle.rs` 的 Zeroizing 收尾。请 SYS 确认该提交是否走完审阅流程。

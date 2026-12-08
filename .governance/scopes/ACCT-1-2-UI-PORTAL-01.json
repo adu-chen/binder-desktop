@@ -2,7 +2,7 @@
   "id": "ACCT-1-2-UI-PORTAL-01",
   "task_type": "CODE_CHANGE",
   "governance_phase": "IMPLEMENTATION",
-  "status": "IN_PROGRESS",
+  "status": "READY",
   "confirmation": "YES",
   "confirmation_basis": "2026-12-08 用户派单「ACCT Phase 1 — 单 2：ACCT-1-2-UI-PORTAL-01」，并锁定 A1–A4 架构裁决；明确不新增前端测试文件。",
   "issue_trace": ".governance/issues/ACCT-1-2-UI-PORTAL-01.md",

@@ -330,13 +330,13 @@ impl SessionLifecycle {
     /// 临近过期才刷新；网络/协议失败保留本地会话，服务端 401 清态。
     pub async fn refresh_if_needed(&mut self, leeway_secs: i64) -> RefreshOutcome {
         let token = match self.vault.peek() {
-            Some(token) => token.expose().to_string(),
+            Some(token) => Zeroizing::new(token.expose().to_string()),
             None => return RefreshOutcome::NoSession,
         };
         if !self.vault.is_expiring_soon(leeway_secs) {
             return RefreshOutcome::NotNeeded;
         }
-        match self.client.refresh(&token).await {
+        match self.client.refresh(token.as_str()).await {
             Ok(session) => {
                 let expires_at = session.expires_at;
                 self.vault.store_with_expiry(session.token, expires_at);
@@ -355,9 +355,12 @@ impl SessionLifecycle {
 
     /// 先尽力撤销服务端会话；网络失败也必须清本地。
     pub async fn logout(&mut self) -> LogoutOutcome {
-        let token = self.vault.peek().map(|token| token.expose().to_string());
+        let token = self
+            .vault
+            .peek()
+            .map(|token| Zeroizing::new(token.expose().to_string()));
         let remote_revoked = match token {
-            Some(token) => self.client.logout(&token).await.is_ok(),
+            Some(token) => self.client.logout(token.as_str()).await.is_ok(),
             None => false,
         };
         self.vault.clear();

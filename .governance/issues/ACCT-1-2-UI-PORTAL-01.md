@@ -80,3 +80,61 @@
 - 允许修改：`.governance/issues/ACCT-1-2-UI-PORTAL-01.md`、`.governance/scopes/ACCT-1-2-UI-PORTAL-01.json`、`src/components/settings/AccountSettingsView.tsx`（新增）、`src/components/settings/SettingsPlaceholders.tsx`、`src/components/settings/SettingsModal.tsx`、`src/components/settings/SettingsModal.test.tsx`、`src/services/acctPortal.ts`（新增）、`src/services/acctService.ts`、`src/store/acctStore.ts`。
 - 禁止修改：`src-tauri/**`、`cloud/**`、`src/components/ag/**`、`src/shell/**`、`src/components/ed/**`、`src/components/prv/**`、`src/services/uiAgentBridge*`、`src/services/layoutAuditProbe.ts`、`src/services/surfaces/**`、`src/components/shell/**`、全部治理控制文档与测试治理脚本。
 - 说明：不新增前端测试文件，只扩展 `SettingsModal.test.tsx`；Phase 2 再登记 ACCT 独立测试基线。
+
+---
+
+## Task Runtime Report — ACCT-1-2-UI-PORTAL-01
+
+task_type: CODE_CHANGE
+governance_phase: IMPLEMENTATION
+final_state: READY
+issue_trace: `.governance/issues/ACCT-1-2-UI-PORTAL-01.md`
+
+changed_files:
+  - `src/components/settings/AccountSettingsView.tsx` # 新增独立账户视图（登录/reauth/门户/登出）
+  - `src/components/settings/SettingsPlaceholders.tsx` # 剥离旧账户视图；Billing 改用统一 Portal URL
+  - `src/components/settings/SettingsModal.tsx` # 改为引用独立 AccountSettingsView
+  - `src/components/settings/SettingsModal.test.tsx` # 在既有 9 用例内扩充门户协议/有效期/离线/换号/A1/节流断言
+  - `src/services/acctPortal.ts` # 新增 Portal Base URL 解析与协议守卫
+  - `src/services/acctService.ts` # 新增 AcctCredential union 与 acctLoginWithCredential
+  - `src/store/acctStore.ts` # 离线保留、reauth 横幅保留、换号清态、loginWithCredential
+  - `.governance/issues/ACCT-1-2-UI-PORTAL-01.md`
+  - `.governance/scopes/ACCT-1-2-UI-PORTAL-01.json`
+
+scope:
+  mode: explicit
+  status: confirmed
+
+phase_gate:
+  status: passed
+  evidence: SYS-ACCT-0 已接 Workbench 启动 refresh 与 AG 结构化 reauth；本单只消费 acctStore/acctService 与既有 SettingsModal 结构，不新增测试文件。
+
+mapping_chain:
+  status: complete
+  evidence: 实现 BR-ACCT-STATE-001（reauth 引导/不重复打扰）、BR-ACCT-DATA-002（脱敏投影/不返回令牌）、X-FORBID-007（前端只投影后端权威态）、BR-ENT-DATA-002（订阅只读）；未新增 RULE/CHAIN/TERM/CONSTRAINT。
+
+test_impact:
+  changed_files: src/services/acctService.ts, src/services/acctPortal.ts, src/store/acctStore.ts, src/components/settings/AccountSettingsView.tsx, src/components/settings/SettingsPlaceholders.tsx, src/components/settings/SettingsModal.tsx, src/components/settings/SettingsModal.test.tsx
+  direct_modules: ACCT, AG, ENT, GW, SYS
+  affected_modules: ACCT, AG, AST, CBT, DE, DOC, ED, ENT, GW, KB, PRV, REF, SYS, TPL, WS
+  selection: selector 建议 npm test + tsc + cargo test + governance:audit；本次按派单门禁执行 SettingsModal/AgentUI + tsc + governance，并追加全量前端基线
+
+validation:
+  - `npx tsc --noEmit` # passed（0）
+  - `npx vitest run src/components/settings/SettingsModal.test.tsx src/components/ag/AgentUI.test.tsx` # passed 106/106（SettingsModal 仍 9 用例，未新增文件）
+  - `npm run test:governance` # passed 30/30，findings: []，warnings: []
+  - `npm test` # 1338/1346；8 个失败在并行 ED/PRV/AG 用例，SettingsModal/AgentUI 本体通过
+
+stop_conditions:
+  - 无
+
+recovery:
+  - 无
+
+unresolved_items:
+  - 真实浏览器外链打开、真实 macOS 窗口布局、生产账户门户 `/security`、`/devices`、`/billing` 路由未验证。
+  - OAuth/魔法链接 UI 未实现；只预埋 `AcctCredential` union，当前明确返回 `ACCT_CREDENTIAL_UNSUPPORTED`。
+  - ACCT 独立前端测试文件与 `baseline_frontend_test_files` 登记按指令留 Phase 2；本单仅扩展现有 9 个用例，避免撞治理基线。
+  - 并行组新增 `src/components/settings/BillingSettingsView.tsx`（独立 ENT Billing 组件）尚未由 SettingsModal 接线；本单只在旧 Billing 视图内改用统一 Portal URL，未触碰该并行文件。
+  - `.governance/active_scope.json` 指针未由本组改写（避免与并行 ED Scope 冲突）；两个 ACCT Scope 文件已建立，待 SYS 登记/归档。
+  - **外部提交观察**：并行 SYS/治理会话在 2026-12-08 08:38:50 创建 `8fcfb232 feat(acct): OS Keychain lifecycle, session renewal and account portal`，已包含本单主要代码/测试。本会话未执行 `git commit`；当前未提交 delta 仅为本报告与 Scope 状态。请 SYS 确认该提交是否走完审阅流程。
