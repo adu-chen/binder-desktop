@@ -10,6 +10,12 @@ pub mod session;
 /// PI-ACCT-02 · 会话令牌安全持有（BR-ACCT-DATA-001）。
 pub mod token;
 
+/// ACCT-2-1 · 端点/dev-prod 环境边界（BR-ACCT-DATA-002，零 ENT 依赖）。
+pub mod endpoint;
+
+/// ACCT-2-1 · SessionPort + 进程级 AuthService 单真值（BR-ACCT-STATE-001/DATA-001）。
+pub mod auth_service;
+
 /// ACCT-1-1 · OS Keychain / 内存安全存储抽象（BR-ACCT-DATA-001）。
 pub mod secret_store;
 
