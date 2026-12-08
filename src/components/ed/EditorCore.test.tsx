@@ -1356,6 +1356,60 @@ it("ED-HTML-1-1B：静态 HTML 默认进入 inspect 可编辑层，textNodeIndex
   }
 });
 
+it("ED-HTML-2-1：热补丁同步推进预览基线，热补丁后切换视图重建使用最新真值", async () => {
+  const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
+  const { clearHtmlUdeSession, getHtmlUdeSession } = await import("../../htmlUde");
+  const prv = await import("../../services/prvService");
+  const open = vi.spyOn(prv, "openHtmlPreview").mockResolvedValue({
+    id: "sync-preview",
+    scriptStatus: "enabled",
+    inspectMode: "run",
+    trustState: "trusted",
+    integrity: { ok: true, truncated: false, digestMismatch: false },
+    url: "binder-preview://localhost/sync-preview/sync.html",
+  });
+  const close = vi.spyOn(prv, "closeEmbeddedComponent").mockResolvedValue();
+  const source =
+    '<!doctype html><html><head><title>同步</title></head><body><p id="lead">旧文案占位</p></body></html>';
+  clearHtmlUdeSession("sync.html");
+  edStore.reset();
+  edStore.loadDoc("sync.html", source, 1, null, "html_file", "text");
+  const view = render(<HtmlCanvasEditor path="sync.html" />);
+  try {
+    await view.findByTitle("HTML 交互预览");
+    const sess = getHtmlUdeSession("sync.html")!;
+    const lead = sess.parseMap.elements.find((el) => el.idAttr === "lead")!;
+    act(() =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: "binder-html:commit_text",
+            v: sess.previewEpoch,
+            sid: lead.sid,
+            textNodeIndex: 0,
+            text: "全新文案内容",
+          },
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(getHtmlUdeSession("sync.html")!.source).toContain("全新文案内容"),
+    );
+    const opensAfterHotPatch = open.mock.calls.length;
+
+    fireEvent.click(view.getByRole("button", { name: "纯源码" }));
+    fireEvent.click(view.getByRole("button", { name: "画布" }));
+    await waitFor(() => expect(open.mock.calls.length).toBeGreaterThan(opensAfterHotPatch));
+    const lastPreview = String(open.mock.calls[open.mock.calls.length - 1]?.[1] ?? "");
+    expect(lastPreview).toContain("全新文案内容");
+    expect(lastPreview).not.toContain("旧文案占位");
+  } finally {
+    view.unmount();
+    open.mockRestore();
+    close.mockRestore();
+  }
+});
+
 it("WP-HTML-UDE-CANVAS-02：独立宿主画布点选自动激活元素格式上下文页签、零重载热补丁、单真值保存与撤销重做及定格打印", async () => {
   const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
   const { getHtmlUdeSession } = await import("../../htmlUde");
@@ -1462,6 +1516,88 @@ it("WP-HTML-UDE-CANVAS-02：独立宿主画布点选自动激活元素格式上�
 });
 
 // covers: BR-ED-DATA-010
+it("ED-HTML-2-2：⌘F/⌘H 查找替换、无 token 主题注入 :root、A4/缩放与 Delete 删除", async () => {
+  const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
+  const { clearHtmlUdeSession, getHtmlUdeSession } = await import("../../htmlUde");
+  const prv = await import("../../services/prvService");
+  const open = vi.spyOn(prv, "openHtmlPreview").mockResolvedValue({
+    id: "l3-preview",
+    scriptStatus: "static",
+    inspectMode: "inspect",
+    trustState: "untrusted",
+    integrity: { ok: true, truncated: false, digestMismatch: false },
+    url: "binder-preview://localhost/l3-preview/l3.html",
+  });
+  const close = vi.spyOn(prv, "closeEmbeddedComponent").mockResolvedValue();
+  const source =
+    '<!doctype html><html><head><title>L3</title></head><body><p id="a">旧词 与 旧词</p><p id="b">保留段落</p></body></html>';
+  clearHtmlUdeSession("l3.html");
+  edStore.reset();
+  edStore.loadDoc("l3.html", source, 1, null, "html_file", "text");
+  const view = render(<HtmlCanvasEditor path="l3.html" />);
+  try {
+    await view.findByTitle("HTML 交互预览");
+
+    // A4 纸张与缩放
+    fireEvent.click(view.getByRole("button", { name: "A4 纸张" }));
+    const stage = view.container.querySelector(".ed-html-stage-frame") as HTMLElement;
+    expect(stage.style.maxWidth).toBe("794px");
+    fireEvent.click(view.getByRole("tab", { name: "视图" }));
+    fireEvent.click(view.getByRole("button", { name: /放大/ }));
+    expect(stage.style.zoom).toBe("1.1");
+    fireEvent.click(view.getByRole("button", { name: /适应宽度/ }));
+    expect(stage.style.zoom).toBe("1");
+
+    // 查找 / 替换
+    fireEvent.keyDown(window, { key: "f", metaKey: true });
+    const findInput = view.getByLabelText("查找内容") as HTMLInputElement;
+    fireEvent.change(findInput, { target: { value: "旧词" } });
+    expect(view.getByLabelText("查找结果计数").textContent).toBe("1/2");
+    fireEvent.keyDown(window, { key: "h", metaKey: true });
+    fireEvent.change(view.getByLabelText("替换为"), { target: { value: "新词" } });
+    fireEvent.click(view.getByLabelText("替换当前"));
+    await waitFor(() => {
+      const next = getHtmlUdeSession("l3.html")!.source;
+      expect(next).toContain("新词");
+      expect((next.match(/旧词/g) ?? []).length).toBe(1);
+    });
+    fireEvent.click(view.getByLabelText("关闭查找"));
+
+    // 无 token 主题 → 注入 :root 并落盘
+    fireEvent.click(view.getByRole("tab", { name: "设计" }));
+    fireEvent.click(view.getByTitle("应用主题：暖纸人文"));
+    await waitFor(() =>
+      expect(getHtmlUdeSession("l3.html")!.source).toContain(":root { --bg:"),
+    );
+
+    // Delete 删除选中节点
+    const sessionNow = getHtmlUdeSession("l3.html")!;
+    const secondParagraph = sessionNow.parseMap.elements.find((el) => el.idAttr === "b");
+    expect(secondParagraph).toBeDefined();
+    act(() =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: "binder-html:select",
+            v: sessionNow.previewEpoch,
+            sid: secondParagraph!.sid,
+            tag: "p",
+            text: "保留段落",
+          },
+        }),
+      ),
+    );
+    fireEvent.keyDown(window, { key: "Delete" });
+    await waitFor(() =>
+      expect(getHtmlUdeSession("l3.html")!.source).not.toContain("保留段落"),
+    );
+  } finally {
+    view.unmount();
+    open.mockRestore();
+    close.mockRestore();
+  }
+});
+
 it("WP-HTML-UDE-OFFICE-04：独立宿主原生 Ribbon 支持设计切主题、插入微组件与安全隔离演播模式翻页", async () => {
   const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
   const { buildHtmlDocumentSkeleton } = await import("../../htmlUde");

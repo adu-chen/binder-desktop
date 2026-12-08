@@ -2303,6 +2303,99 @@ describe("HTML-UDE 独立 HTML 引擎底座（WP-HTML-UDE-FOUNDATION-01）", () 
     clearHtmlUdeSession(relPath);
   });
 
+  // covers: BR-ED-DATA-010
+  it("ED-HTML-2-2：查找/替换/表格/内联样式纯函数（大小写、全词、唯一片段、行列增删）", async () => {
+    const {
+      buildUniqueReplaceSnippet,
+      findHtmlMatches,
+      mutateTableHtml,
+      readInlineStyleValue,
+    } = await import("../components/ed/html/htmlSourceSync");
+    const source = "<p>Alpha alpha ALPHA</p>";
+    expect(findHtmlMatches(source, "alpha", { caseSensitive: true })).toHaveLength(1);
+    expect(findHtmlMatches(source, "alpha")).toHaveLength(3);
+    expect(findHtmlMatches("foo foobar foo", "foo", { wholeWord: true })).toHaveLength(2);
+
+    const snippet = buildUniqueReplaceSnippet(source, 3, 5, "Beta");
+    expect(snippet).not.toBeNull();
+    expect(snippet!.oldText).toContain("Alpha");
+    expect(snippet!.newText).toContain("Beta");
+    expect(snippet!.newText).not.toBe(snippet!.oldText);
+    expect(readInlineStyleValue('<p style="font-style: italic; color: red">', "font-style")).toBe(
+      "italic",
+    );
+    expect(readInlineStyleValue("<p>", "font-style")).toBeNull();
+
+    const table = "<table><tbody><tr><td>a</td></tr></tbody></table>";
+    const addedRow = mutateTableHtml(table, "addRow");
+    expect(addedRow).not.toBeNull();
+    expect((addedRow!.match(/<tr>/g) ?? []).length).toBe(2);
+    const addedCol = mutateTableHtml(table, "addCol");
+    expect((addedCol!.match(/<td>/g) ?? []).length).toBe(2);
+    expect(mutateTableHtml(table, "delRow")).toBeNull();
+    const twoRows = mutateTableHtml(addedRow!, "delRow");
+    expect((twoRows!.match(/<tr>/g) ?? []).length).toBe(1);
+  });
+
+  // covers: BR-ED-DATA-010
+  it("ED-HTML-2-1：文本节点差异生成 set_text_node 热补丁，结构/脚本/属性变化回退整页重载", async () => {
+    const { buildHtmlParseMap } = await import("../htmlUde");
+    const { computeTextNodeHotPatches } = await import("../components/ed/html/htmlSourceSync");
+    const prev =
+      '<!doctype html><html><body><p id="a">摘要 <strong>Q3</strong> 结束</p><script>window.v=1</script></body></html>';
+    const textChanged =
+      '<!doctype html><html><body><p id="a">摘要 <strong>Q3</strong> 完成</p><script>window.v=1</script></body></html>';
+    const textPatches = computeTextNodeHotPatches(
+      prev,
+      buildHtmlParseMap(prev, 1),
+      textChanged,
+      buildHtmlParseMap(textChanged, 2),
+    );
+    expect(textPatches).not.toBeNull();
+    expect(textPatches).toHaveLength(1);
+    expect(textPatches![0]!.index).toBe(1);
+    expect(textPatches![0]!.text).toBe(" 完成");
+
+    const entityChanged = prev.replace("结束", "A &amp; B");
+    const entityPatches = computeTextNodeHotPatches(
+      prev,
+      buildHtmlParseMap(prev, 1),
+      entityChanged,
+      buildHtmlParseMap(entityChanged, 2),
+    );
+    expect(entityPatches![0]!.text).toBe(" A & B");
+
+    const scriptChanged = prev.replace("window.v=1", "window.v=2");
+    expect(
+      computeTextNodeHotPatches(
+        prev,
+        buildHtmlParseMap(prev, 1),
+        scriptChanged,
+        buildHtmlParseMap(scriptChanged, 2),
+      ),
+    ).toBeNull();
+
+    const attrChanged = prev.replace('id="a"', 'id="a" class="lead"');
+    expect(
+      computeTextNodeHotPatches(
+        prev,
+        buildHtmlParseMap(prev, 1),
+        attrChanged,
+        buildHtmlParseMap(attrChanged, 2),
+      ),
+    ).toBeNull();
+
+    const nodeAdded = prev.replace("</p>", "<span>新增</span></p>");
+    expect(
+      computeTextNodeHotPatches(
+        prev,
+        buildHtmlParseMap(prev, 1),
+        nodeAdded,
+        buildHtmlParseMap(nodeAdded, 2),
+      ),
+    ).toBeNull();
+  });
+
   // covers: BR-ED-DATA-010, BR-CORE-STATE-001
   it("openDocument/saveDocument 出站守卫自动剥离检视属性、阻断悬空 Vault 占位符，并在放弃会话时释放内存", async () => {
     const { openDocument, saveDocument, discardDocumentSession } = await import("./edService");

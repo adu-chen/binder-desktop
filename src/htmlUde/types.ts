@@ -7,7 +7,7 @@
  * boundary: in=HtmlUdeContractsAndCanvasSpec | out=TypedHtmlUdeParseMapVaultAndTransactionContracts | does_not=mutate_dom_or_touch_disk
  */
 
-export type HtmlCanvasWidthPreset = 840 | 1120 | 1280 | "full";
+export type HtmlCanvasWidthPreset = 840 | 1120 | 1280 | "a4" | "full";
 
 export type HtmlCanvasInteractionMode = "inspect" | "browse";
 
@@ -81,6 +81,7 @@ export interface HtmlProbeReportV2 extends HtmlRuntimeProbeReport {
 
 export type HtmlHotPatchCommand =
   | { kind: "set_text"; sid: number; text: string }
+  | { kind: "set_text_node"; sid: number; index: number; text: string }
   | { kind: "set_style"; sid: number; styles: Record<string, string | null> }
   | { kind: "set_css_token"; name: string; value: string }
   | { kind: "patch_json_island"; islandId: string; patch: Record<string, unknown> }
@@ -101,6 +102,7 @@ export type HtmlProbeIncomingMessage =
       /** ED-HTML-1-1B：精准文本节点索引；缺省表示旧探针的整段提交。 */
       textNodeIndex?: number;
     }
+  | { type: "binder-html:context_menu"; v: number; sid: number; x: number; y: number }
   | { type: "binder-html:resize"; v: number; height: number }
   | { type: "binder-html:probe_report"; v: number; report: HtmlProbeReportV2 }
   | { type: "binder-html:frozen_snapshot"; v: number; html: string };

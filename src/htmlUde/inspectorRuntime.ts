@@ -37,6 +37,7 @@ const ALLOWED_PROBE_TYPES = new Set([
   "binder-html:ready",
   "binder-html:select",
   "binder-html:commit_text",
+  "binder-html:context_menu",
   "binder-html:resize",
   "binder-html:probe_report",
   "binder-html:frozen_snapshot",
@@ -57,7 +58,8 @@ export interface PreviewProbeOptions {
 }
 
 function formatCanvasMaxWidth(width: HtmlCanvasWidthPreset): string {
-  return width === "full" ? "100%" : `${width}px`;
+  if (width === "full") return "100%";
+  return width === "a4" ? "794px" : `${width}px`;
 }
 
 /**
@@ -135,6 +137,15 @@ document.addEventListener("click",function(e){
   selectEl(target);
   var sid=sidOf(target);
   post({type:"binder-html:select",v:V,sid:sid,tag:target.tagName.toLowerCase(),text:(target.textContent||"").slice(0,240)});
+},true);
+document.addEventListener("contextmenu",function(e){
+  if(mode!=="inspect")return;
+  var target=e.target&&e.target.closest?e.target.closest("[data-binder-sid]"):null;
+  if(!target)return;
+  e.preventDefault();
+  e.stopPropagation();
+  selectEl(target);
+  post({type:"binder-html:context_menu",v:V,sid:sidOf(target),x:Math.round(e.clientX||0),y:Math.round(e.clientY||0)});
 },true);
 document.addEventListener("dblclick",function(e){
   if(mode!=="inspect")return;
@@ -313,6 +324,17 @@ window.addEventListener("message",function(e){
     }else if(p.kind==="set_text"){
       var t=document.querySelector('[data-binder-sid="'+p.sid+'"]');
       if(t)t.textContent=String(p.text||"");
+    }else if(p.kind==="set_text_node"){
+      var host=document.querySelector('[data-binder-sid="'+p.sid+'"]');
+      if(host){
+        var wanted=Number(p.index), seen=0;
+        for(var ci=0;ci<host.childNodes.length;ci++){
+          var node=host.childNodes[ci];
+          if(node.nodeType!==3)continue;
+          if(seen===wanted){node.nodeValue=String(p.text==null?"":p.text);break;}
+          seen+=1;
+        }
+      }
     }else if(p.kind==="set_style"){
       var st=document.querySelector('[data-binder-sid="'+p.sid+'"]');
       if(st&&p.styles){
@@ -548,6 +570,11 @@ export function parseProbeMessage(
         tag: obj.tag,
         text: typeof obj.text === "string" ? obj.text : "",
       };
+    case "binder-html:context_menu": {
+      if (typeof obj.sid !== "number" || obj.sid <= 0) return null;
+      if (typeof obj.x !== "number" || typeof obj.y !== "number") return null;
+      return { type: "binder-html:context_menu", v: obj.v, sid: obj.sid, x: obj.x, y: obj.y };
+    }
     case "binder-html:commit_text": {
       if (typeof obj.sid !== "number" || obj.sid <= 0 || typeof obj.text !== "string") return null;
       const textNodeIndex =
@@ -697,7 +724,7 @@ export function buildStaticProbeReport(
     ok: errors.length === 0,
     errors,
     runtimeErrors: errors,
-    viewportWidth: canvasWidth === "full" ? 0 : canvasWidth,
+    viewportWidth: canvasWidth === "full" ? 0 : canvasWidth === "a4" ? 794 : canvasWidth,
     elementCount: parseMap.elements.length,
   };
 }

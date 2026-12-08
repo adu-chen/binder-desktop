@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   buildFrozenPrintHtml,
   buildStaticProbeReport,
@@ -6,6 +6,7 @@ import {
   dispatchHtmlHotPatch,
   extractHtmlSlideSections,
   appendHtmlJournalEntry,
+  findElementCoveringOffset,
   getHtmlInspectorProbeHash,
   getHtmlUdeSession,
   HTML_MICRO_COMPONENTS,
@@ -22,9 +23,20 @@ import {
   upsertHtmlUdeSession,
   type HtmlElementEntry,
   type HtmlMicroComponentId,
+  type HtmlParseMap,
+  type HtmlUdeOp,
   type HtmlThemePresetId,
 } from "../../htmlUde";
 import { HtmlUdeSplitPane } from "../../htmlUde/codePane";
+import {
+  buildUniqueReplaceSnippet,
+  computeTextNodeHotPatches,
+  decodeHtmlText,
+  findHtmlMatches,
+  mutateTableHtml,
+  readInlineStyleValue,
+} from "./html/htmlSourceSync";
+import { HtmlFindReplaceBar } from "./html/HtmlFindReplaceBar";
 import {
   bindActiveEditorDocument,
   clearActiveEditorBinding,
@@ -52,7 +64,11 @@ import {
 import { deStore, useDeStore } from "../../store/deStore";
 import { edStore, isDirtyTabState, useEdStore } from "../../store/edStore";
 import { EditorStatusBar, type StatusMetrics } from "./EditorStatusBar";
-import { HtmlRibbon, type HtmlViewLayout } from "./html/HtmlRibbon";
+import {
+  HtmlRibbon,
+  type HtmlRibbonCommands,
+  type HtmlViewLayout,
+} from "./html/HtmlRibbon";
 
 /**
  * @GOV
@@ -108,8 +124,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   const [viewLayout, setViewLayout] = useState<HtmlViewLayout>("canvas");
   const viewLayoutRef = useRef<HtmlViewLayout>(viewLayout);
   viewLayoutRef.current = viewLayout;
-  const [previewBaseSource, setPreviewBaseSource] = useState<string>("");
-  const [previewRevision, setPreviewRevision] = useState(0);
+  const [previewGeneration, setPreviewGeneration] = useState(0);
   const [preview, setPreview] = useState<HtmlPreviewSession | { error: string } | null>(null);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [trustBusy, setTrustBusy] = useState(false);
@@ -120,6 +135,10 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   const [printStatus, setPrintStatus] = useState<string | null>(null);
   const [iframeHeight, setIframeHeight] = useState<number>(680);
   const [probeHash, setProbeHash] = useState<string | null>(null);
+  const [revealRequest, setRevealRequest] = useState<{ offset: number; token: number } | null>(null);
+  const [findMode, setFindMode] = useState<"find" | "replace" | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; sid: number } | null>(null);
+  const [zoom, setZoom] = useState(1);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const printGuardRef = useRef(false);
@@ -127,6 +146,11 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   const previewEpochRef = useRef<number>(session?.previewEpoch ?? 1);
   previewEpochRef.current = session?.previewEpoch ?? previewEpochRef.current;
   const probeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const previewSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const previewDocRef = useRef<{ source: string; map: HtmlParseMap } | null>(null);
+  const pendingSourceJournalRef = useRef<{ base: string } | null>(null);
+  const revealTokenRef = useRef(0);
+  const removeSelectedRef = useRef<() => void>(() => {});
 
   // ED-HTML-1-1B：编辑器探针哈希只从编译期常量计算，交给后端进入 inspect 层（文档脚本仍阻断）。
   useEffect(() => {
@@ -147,9 +171,64 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     }, 120);
   }, [path]);
 
+  // ED-HTML-2-1：源码输入 burst 合并为一条日志，避免逐字符 undo/日志膨胀。
+  const flushPendingSourceJournal = useCallback(() => {
+    const pending = pendingSourceJournalRef.current;
+    if (!pending) return;
+    pendingSourceJournalRef.current = null;
+    const cur = getHtmlUdeSession(path);
+    if (cur && cur.source !== pending.base) {
+      appendHtmlJournalEntry(path, cur.source, { origin: "user", beforeSource: pending.base });
+    }
+  }, [path]);
+
+  const rebuildPreviewFromSession = useCallback(
+    (source?: string) => {
+      const cur = getHtmlUdeSession(path);
+      if (!cur) return;
+      previewDocRef.current = { source: source ?? cur.source, map: cur.parseMap };
+      bumpHtmlPreviewEpoch(path);
+      setPreviewGeneration((value) => value + 1);
+    },
+    [path],
+  );
+
+  const resyncPreviewBaseline = useCallback(() => {
+    const cur = getHtmlUdeSession(path);
+    if (!cur) return;
+    previewDocRef.current = { source: cur.source, map: cur.parseMap };
+  }, [path]);
+
+  // 200ms 防抖：文本节点级差异走 `set_text_node` 热补丁，结构/属性/脚本变化才整页重载。
+  const schedulePreviewSync = useCallback(() => {
+    if (previewSyncTimerRef.current) clearTimeout(previewSyncTimerRef.current);
+    previewSyncTimerRef.current = setTimeout(() => {
+      previewSyncTimerRef.current = null;
+      const cur = getHtmlUdeSession(path);
+      if (!cur) return;
+      const doc = previewDocRef.current;
+      const patches = doc
+        ? computeTextNodeHotPatches(doc.source, doc.map, cur.source, cur.parseMap)
+        : null;
+      if (doc && patches && patches.length > 0) {
+        for (const patch of patches) {
+          dispatchHtmlHotPatch(path, { kind: "set_text_node", ...patch });
+        }
+        previewDocRef.current = { source: cur.source, map: cur.parseMap };
+        requestProbe();
+      } else if (doc) {
+        previewDocRef.current = { source: cur.source, map: cur.parseMap };
+        bumpHtmlPreviewEpoch(path);
+        setPreviewGeneration((value) => value + 1);
+      }
+      flushPendingSourceJournal();
+    }, 200);
+  }, [path, requestProbe, flushPendingSourceJournal]);
+
   useEffect(
     () => () => {
       if (probeTimerRef.current) clearTimeout(probeTimerRef.current);
+      if (previewSyncTimerRef.current) clearTimeout(previewSyncTimerRef.current);
     },
     [],
   );
@@ -162,51 +241,28 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     }
   }, [path, edSession]);
 
-  // 2. 将 edStore 载入的文本内容水合到唯一真值 HtmlUdeSession，并同步外部回滚/重载的预览基线
-  useEffect(() => {
-    if (!edSession || edSession.content === null || edSession.contentFormat !== "text") return;
-    const cur = getHtmlUdeSession(path);
-    const externalChanged = Boolean(cur && cur.source !== edSession.content);
-    if (!cur || externalChanged) {
-      // ED-HTML-1-3：外部重载/回滚是新的真值起点，旧日志不可再重放，必须重置。
-      upsertHtmlUdeSession(path, edSession.content, externalChanged ? { resetJournal: true } : undefined);
-      if (externalChanged) {
-        bumpHtmlPreviewEpoch(path);
-        setPreviewBaseSource(edSession.content);
-        return;
-      }
-    }
-    setPreviewBaseSource((prev) => (prev === "" ? edSession.content! : prev));
-  }, [path, edSession]);
-
-  // 切换文档路径时同步预览基线（撤销栈已由 HtmlUdeSession.journal 持久化，无需组件态）
-  useEffect(() => {
-    setSaveStatus(null);
-    setTrustError(null);
-    setPrintStatus(null);
-    const initial = edStore.getSnapshot().sessions[path]?.content ?? getHtmlUdeSession(path)?.source ?? "";
-    setPreviewBaseSource(initial);
-  }, [path]);
-
-  // 3. 统一源码提交入口：单真值更新（HtmlUdeSession + edStore），热补丁不重载 iframe。
-  //    `journal: null` 表示本次变更已由事务日志/撤销重放写过，不再追加条目。
+  // 3. 统一源码提交入口：单真值更新（HtmlUdeSession + edStore）。
+  //    `journal: null` 表示本次变更已有事务日志/撤销重放负责，不再追加条目。
   const commitSource = useCallback(
     (
       nextSource: string,
       options?: {
-        hotPatched?: boolean;
         markDirty?: boolean;
         journal?: { origin: "user" | "agent"; diffId?: string } | null;
+        syncPreview?: "structural" | "resync" | "debounced" | "none";
       },
     ) => {
       const prevSource = edStore.getSnapshot().sessions[path]?.content ?? "";
       if (nextSource === prevSource) return;
+      const syncPreview = options?.syncPreview ?? "structural";
+      if (options?.journal !== null && syncPreview === "structural") {
+        flushPendingSourceJournal();
+      }
       const current = getHtmlUdeSession(path);
       if (options?.journal !== null) {
         if (!current) {
           upsertHtmlUdeSession(path, nextSource);
         } else if (current.source !== nextSource) {
-          // 源码视图/整文档替换：记录为可回退的整篇编辑屏障。
           appendHtmlJournalEntry(path, nextSource, options?.journal ?? { origin: "user" });
         }
       } else if (current && current.source !== nextSource) {
@@ -220,26 +276,75 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       // ED-HTML-1-1B：源码一变更就让旧体检报告失效，并请求新一帧真实运行态报告。
       patchHtmlUdeViewState(path, { lastProbeReport: null });
       requestProbe();
-      if (!options?.hotPatched) {
-        bumpHtmlPreviewEpoch(path);
-        setPreviewBaseSource(nextSource);
-      }
+      if (syncPreview === "structural") rebuildPreviewFromSession(nextSource);
+      else if (syncPreview === "resync") resyncPreviewBaseline();
+      else if (syncPreview === "debounced") schedulePreviewSync();
     },
-    [path, requestProbe],
+    [path, requestProbe, flushPendingSourceJournal, rebuildPreviewFromSession, resyncPreviewBaseline, schedulePreviewSync],
   );
+
+  // ED-HTML-2-2：所有编辑命令统一入口——先合并源码输入 burst，再走事务日志。
+  const runTransaction = (request: { operations: HtmlUdeOp[]; dryRun?: boolean }) => {
+    flushPendingSourceJournal();
+    return runHtmlUdeSessionTransaction(path, request);
+  };
+
+  // 2. 将 edStore 载入的文本内容水合到唯一真值 HtmlUdeSession，并同步外部回滚/重载的预览基线
+  useEffect(() => {
+    if (!edSession || edSession.content === null || edSession.contentFormat !== "text") return;
+    const cur = getHtmlUdeSession(path);
+    const externalChanged = Boolean(cur && cur.source !== edSession.content);
+    if (!cur || externalChanged) {
+      // ED-HTML-1-3：外部重载/回滚是新的真值起点，旧日志不可再重放，必须重置。
+      upsertHtmlUdeSession(path, edSession.content, externalChanged ? { resetJournal: true } : undefined);
+      if (externalChanged) {
+        rebuildPreviewFromSession(edSession.content);
+        return;
+      }
+    }
+    if (!previewDocRef.current) rebuildPreviewFromSession(edSession.content);
+  }, [path, edSession, rebuildPreviewFromSession]);
+
+  // 切换文档路径：清空预览基线引用（新路径由水合/初始化 effect 重建）
+  useEffect(() => {
+    flushPendingSourceJournal();
+    previewDocRef.current = null;
+    setSaveStatus(null);
+    setTrustError(null);
+    setPrintStatus(null);
+    setRevealRequest(null);
+  }, [path, flushPendingSourceJournal]);
+
+  // 会话首次就绪时建立预览基线（后续源码变更由 commitSource 驱动）
+  useEffect(() => {
+    if (!session || previewDocRef.current) return;
+    rebuildPreviewFromSession(session.source);
+  }, [session, rebuildPreviewFromSession]);
 
   // 4. 撤销 / 重做（ED-HTML-1-3：历史由 HtmlUdeSession.journal 驱动，切页不丢）
   const handleUndo = useCallback(() => {
     const result = undoHtmlUdeSession(path);
     if (!result.ok || result.source === undefined) return;
-    commitSource(result.source, { hotPatched: false, journal: null });
+    commitSource(result.source, { journal: null, syncPreview: "structural" });
   }, [path, commitSource]);
 
   const handleRedo = useCallback(() => {
     const result = redoHtmlUdeSession(path);
     if (!result.ok || result.source === undefined) return;
-    commitSource(result.source, { hotPatched: false, journal: null });
+    commitSource(result.source, { journal: null, syncPreview: "structural" });
   }, [path, commitSource]);
+
+  // ED-HTML-2-1：源码编辑走 200ms 防抖增量同步；真值即时更新，日志按输入 burst 合并。
+  const handleSourceChange = useCallback(
+    (nextSource: string) => {
+      const cur = getHtmlUdeSession(path);
+      if (cur && !pendingSourceJournalRef.current) {
+        pendingSourceJournalRef.current = { base: cur.source };
+      }
+      commitSource(nextSource, { journal: null, syncPreview: "debounced" });
+    },
+    [path, commitSource],
+  );
 
   // 5. 单真值保存（直读 HtmlUdeSession.source → 出站守卫 → saveDocument，彻底消除 TipTap 覆盖 bug）
   const handleSave = useCallback(
@@ -287,7 +392,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
         contentFormat: sess?.contentFormat ?? "text",
       },
       () => getHtmlUdeSession(path)?.source ?? edStore.getSnapshot().sessions[path]?.content ?? "",
-      (next) => commitSourceRef.current(next, { hotPatched: false, markDirty: true }),
+      (next) => commitSourceRef.current(next, { markDirty: true }),
     );
     return () => {
       if (getActiveEditorBinding()?.relPath === path) clearActiveEditorBinding();
@@ -363,9 +468,9 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
         // 整篇回退是新的真值起点：旧日志不可重放，重置后再同步编辑器。
         upsertHtmlUdeSession(path, baseContent, { resetJournal: true });
         commitSourceRef.current(baseContent, {
-          hotPatched: false,
           markDirty: false,
           journal: null,
+          syncPreview: "structural",
         });
         return { ok: true };
       },
@@ -376,7 +481,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   useEffect(() => {
     if (!session) return;
     notifyDiffHostReady("html_canvas", path);
-  }, [path, session, previewBaseSource]);
+  }, [path, session, previewGeneration]);
 
   // 6. 自动消费 DE pending replace_document 提案（承接 WP-HTML-3 html_edit）
   useEffect(() => {
@@ -391,7 +496,6 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     const before = getHtmlUdeSession(path)?.source ?? edStore.getSnapshot().sessions[path]?.content ?? "";
     const prevTabState = edStore.getSnapshot().sessions[path]?.tabState ?? "saved";
     commitSource(queued.after, {
-      hotPatched: false,
       markDirty: true,
       journal: { origin: "agent", diffId: queued.diffId },
     });
@@ -409,31 +513,32 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     }
   }, [deSnap.diffs, path, commitSource]);
 
-  // 7. 构造经探针注入的预览拷贝（探针恒注入，由 probeHash 进入 inspect 层；文档脚本仍由 CSP 阻断）
-  const instrumentedPreviewHtml = useMemo(() => {
-    if (!previewBaseSource || !session) return "";
-    return injectHtmlPreviewProbe(previewBaseSource, session.parseMap, {
-      mode: session.interactionMode,
-      canvasWidth: session.canvasWidth,
-      includeScript: true,
-      probeVersion: session.previewEpoch,
-    });
-  }, [previewBaseSource, session?.previewEpoch, session?.canvasWidth, session?.interactionMode]);
-
-  // 8. 维护 binder-preview:// 隔离会话（仅在路径/基线/显式重载/信任态变化时重建）
+  // 7/8. 预览会话：由 previewDocRef 快照 + previewGeneration 驱动；热补丁只改 DOM，不重建 iframe。
   useEffect(() => {
-    if (!instrumentedPreviewHtml || !probeHash) {
-      // DIFF-P1-09：新建空 HTML 文档拒绝回滚回空串时清空旧预览 iframe，避免残留已拒绝内容
+    if (!probeHash) {
       setPreview(null);
       return;
     }
     if (viewLayout === "source") return;
+    const doc = previewDocRef.current;
+    if (!doc || !doc.source) {
+      // DIFF-P1-09：新建空 HTML 文档拒绝回滚回空串时清空旧预览 iframe，避免残留已拒绝内容
+      setPreview(null);
+      return;
+    }
+    const sessionNow = getHtmlUdeSession(path);
+    const html = injectHtmlPreviewProbe(doc.source, doc.map, {
+      mode: sessionNow?.interactionMode ?? "inspect",
+      canvasWidth: sessionNow?.canvasWidth ?? 840,
+      includeScript: true,
+      probeVersion: sessionNow?.previewEpoch ?? 1,
+    });
     let disposed = false;
     let sessionId: string | undefined;
     const release = (id: string) => {
       void closeEmbeddedComponent(id).catch((err) => console.warn("HTML 预览会话关闭失败", err));
     };
-    void openHtmlPreview(path, instrumentedPreviewHtml, { probeHash })
+    void openHtmlPreview(path, html, { probeHash })
       .then((res) => {
         if (disposed) {
           release(res.id);
@@ -455,7 +560,16 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       disposed = true;
       if (sessionId) release(sessionId);
     };
-  }, [path, instrumentedPreviewHtml, probeHash, previewRevision, viewLayout]);
+  }, [path, probeHash, previewGeneration, viewLayout]);
+
+  // 从源码/纯源码切回画布时，若预览基线落后于真值，用最新真值重建一次（不回退内容）。
+  useEffect(() => {
+    if (viewLayout === "source") return;
+    const cur = getHtmlUdeSession(path);
+    const doc = previewDocRef.current;
+    if (!cur || !doc) return;
+    if (doc.source !== cur.source) rebuildPreviewFromSession();
+  }, [viewLayout, path, rebuildPreviewFromSession]);
 
   // 注册活跃 iframe 供热补丁信道使用
   useEffect(() => {
@@ -485,13 +599,21 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
           typeof msg.textNodeIndex === "number"
             ? ({ op: "set_text_node", sid: msg.sid, text: msg.text, textNodeIndex: msg.textNodeIndex } as const)
             : ({ op: "set_text", sid: msg.sid, text: msg.text } as const);
-        const res = runHtmlUdeSessionTransaction(path, { operations: [operation] });
+        const res = runTransaction({ operations: [operation] });
         if (res.ok) {
           setInspectorError(null);
-          commitSource(res.nextSource, { hotPatched: true });
+          commitSource(res.nextSource, { syncPreview: "resync" });
         } else {
           setInspectorError(res.errors[0]?.message ?? "文本直编失败");
         }
+      } else if (msg.type === "binder-html:context_menu") {
+        patchHtmlUdeViewState(path, { selectedSid: msg.sid });
+        const rect = iframeRef.current?.getBoundingClientRect();
+        setContextMenu({
+          x: (rect?.left ?? 0) + msg.x,
+          y: (rect?.top ?? 0) + msg.y,
+          sid: msg.sid,
+        });
       } else if (msg.type === "binder-html:resize") {
         setIframeHeight(Math.max(680, msg.height + 32));
       } else if (msg.type === "binder-html:probe_report") {
@@ -514,12 +636,33 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   // 10. 宿主快捷键（⌘S / ⌘Z / ⌘⇧Z）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.key === "Delete" || e.key === "Backspace") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          typeof target.closest === "function" &&
+          target.closest("input,textarea,select,[contenteditable='true'],.cm-editor")
+        ) {
+          return;
+        }
+        const selected = getHtmlUdeSession(path)?.selectedSid ?? null;
+        if (selected === null) return;
+        e.preventDefault();
+        removeSelectedRef.current();
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
       const key = e.key.toLowerCase();
       if (key === "s") {
         e.preventDefault();
         void saveRef.current(false);
+      } else if (key === "f") {
+        e.preventDefault();
+        setFindMode("find");
+      } else if (key === "h") {
+        e.preventDefault();
+        setFindMode("replace");
       } else if (key === "z" && viewLayout === "canvas") {
         const target = e.target as HTMLElement | null;
         if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
@@ -556,7 +699,8 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   const hasScriptTag = session.parseMap.elements.some((e) => e.tag === "script");
   const integrityWarn = session.integrity.truncated || session.integrity.digestMismatch;
   const probe = session.lastProbeReport;
-  const stageMaxWidth = session.canvasWidth === "full" ? "100%" : `${session.canvasWidth}px`;
+  const stageMaxWidth =
+    session.canvasWidth === "full" ? "100%" : session.canvasWidth === "a4" ? "794px" : `${session.canvasWidth}px`;
   // ED-HTML-1-1B：inspect 层只放行编辑器探针哈希，文档脚本仍被 CSP 阻断，但探针需要脚本权限才能工作。
   const previewInspectMode: "inspect" | "run" | "static" =
     preview && !("error" in preview)
@@ -581,8 +725,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
         trustState: res.trustState,
         integrity: res.integrity,
       });
-      bumpHtmlPreviewEpoch(path);
-      setPreviewRevision((r) => r + 1);
+      rebuildPreviewFromSession();
     } catch (err) {
       setTrustError(errorText(err));
     } finally {
@@ -657,11 +800,11 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       session.parseMap.elements[session.parseMap.elements.length - 1]?.sid;
     if (!anchorSid) return;
     const position = session.selectedSid ? "after" : "append";
-    const res = runHtmlUdeSessionTransaction(path, {
+    const res = runTransaction({
       operations: [{ op: "insert_html", sid: anchorSid, position, html: `\n${preset.html}\n` }],
     });
     if (res.ok) {
-      commitSource(res.nextSource, { hotPatched: false });
+      commitSource(res.nextSource);
     }
   };
 
@@ -672,17 +815,43 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       .filter(([token]) => session.source.includes(token))
       .map(([name, value]) => ({ op: "set_css_token" as const, name, value }));
     if (ops.length > 0) {
-      const res = runHtmlUdeSessionTransaction(path, { operations: ops });
+      const res = runTransaction({ operations: ops });
       if (res.ok) {
         for (const op of ops) {
           dispatchHtmlHotPatch(path, { kind: "set_css_token", name: op.name, value: op.value });
         }
-        commitSource(res.nextSource, { hotPatched: true });
+        commitSource(res.nextSource, { syncPreview: "resync" });
       }
     } else {
-      for (const [name, value] of Object.entries(theme.tokens)) {
-        dispatchHtmlHotPatch(path, { kind: "set_css_token", name, value });
+      // ED-HTML-2-2：无 :root token 的文档先注入 <style> 令牌块并落盘（不再是只改 DOM 的伪闭环）。
+      const headEntry = session.parseMap.elements.find((el) => el.tag === "head");
+      const fallbackAnchor =
+        headEntry ??
+        session.parseMap.elements.find((el) => el.tag === "html") ??
+        session.parseMap.elements[0] ??
+        null;
+      if (!fallbackAnchor) {
+        setInspectorError("找不到 <head> 插入锚点，无法应用主题");
+        return;
       }
+      const tokenCss = Object.entries(theme.tokens)
+        .map(([name, value]) => `${name}: ${value};`)
+        .join(" ");
+      const res = runTransaction({
+        operations: [
+          {
+            op: "insert_html",
+            sid: fallbackAnchor.sid,
+            position: headEntry ? "append" : "prepend",
+            html: `<style>:root { ${tokenCss} }</style>`,
+          },
+        ],
+      });
+      if (!res.ok) {
+        setInspectorError(res.errors[0]?.message ?? "主题落盘失败");
+        return;
+      }
+      commitSource(res.nextSource);
     }
   };
 
@@ -702,7 +871,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   const handleCommitElementText = (text: string) => {
     if (!selectedElement) return;
     setInspectorError(null);
-    const res = runHtmlUdeSessionTransaction(path, {
+    const res = runTransaction({
       operations: [{ op: "set_text", sid: selectedElement.sid, text }],
     });
     if (!res.ok) {
@@ -710,13 +879,13 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       return;
     }
     dispatchHtmlHotPatch(path, { kind: "set_text", sid: selectedElement.sid, text });
-    commitSource(res.nextSource, { hotPatched: true });
+    commitSource(res.nextSource, { syncPreview: "resync" });
   };
 
   const handleCommitElementStyle = (styles: Record<string, string | null>) => {
     if (!selectedElement) return;
     setInspectorError(null);
-    const res = runHtmlUdeSessionTransaction(path, {
+    const res = runTransaction({
       operations: [{ op: "set_style", sid: selectedElement.sid, styles }],
     });
     if (!res.ok) {
@@ -724,26 +893,26 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       return;
     }
     dispatchHtmlHotPatch(path, { kind: "set_style", sid: selectedElement.sid, styles });
-    commitSource(res.nextSource, { hotPatched: true });
+    commitSource(res.nextSource, { syncPreview: "resync" });
   };
 
   const handleMoveElement = (position: "before" | "after", refSid: number) => {
     if (!selectedElement) return;
     setInspectorError(null);
-    const res = runHtmlUdeSessionTransaction(path, {
+    const res = runTransaction({
       operations: [{ op: "move", sid: selectedElement.sid, position, refSid }],
     });
     if (!res.ok) {
       setInspectorError(res.errors[0]?.message ?? "节点移动失败");
       return;
     }
-    commitSource(res.nextSource, { hotPatched: false });
+    commitSource(res.nextSource);
   };
 
   const handleRemoveElement = () => {
     if (!selectedElement) return;
     setInspectorError(null);
-    const res = runHtmlUdeSessionTransaction(path, {
+    const res = runTransaction({
       operations: [{ op: "remove", sid: selectedElement.sid }],
     });
     if (!res.ok) {
@@ -751,11 +920,291 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       return;
     }
     patchHtmlUdeViewState(path, { selectedSid: null });
-    commitSource(res.nextSource, { hotPatched: false });
+    commitSource(res.nextSource);
+  };
+  removeSelectedRef.current = handleRemoveElement;
+
+  // ---- ED-HTML-2-2：Ribbon L3 命令（全部走事务日志，可撤销） ----
+  const handleCommitAttribute = (name: string, value: string | null) => {
+    if (!selectedElement) return;
+    setInspectorError(null);
+    const res = runTransaction({
+      operations: [{ op: "set_attr", sid: selectedElement.sid, name, value }],
+    });
+    if (!res.ok) {
+      setInspectorError(res.errors[0]?.message ?? "属性设置失败");
+      return;
+    }
+    commitSource(res.nextSource, { syncPreview: "resync" });
+  };
+
+  const toggleInlineStyle = (
+    prop: "font-style" | "text-decoration",
+    onValue: string,
+    offValue: string,
+  ) => {
+    if (!selectedElement) return;
+    const startTagRaw = session.source.slice(
+      selectedElement.startTag[0],
+      selectedElement.startTag[1],
+    );
+    const current = readInlineStyleValue(startTagRaw, prop);
+    const active = Boolean(current && current.includes(onValue));
+    handleCommitElementStyle({ [prop]: active ? offValue : onValue });
+  };
+
+  const wrapWholeTextInline = (tag: string, attrs?: Record<string, string>) => {
+    if (!selectedElement) return;
+    setInspectorError(null);
+    const childCount = session.parseMap.elements.filter(
+      (el) => el.parentSid === selectedElement.sid,
+    ).length;
+    if (childCount > 0 || selectedElement.textNodes.length !== 1) {
+      setInspectorError("该节点含子元素或多个文本节点，暂不支持整段行内包裹");
+      return;
+    }
+    const rawInner = session.source.slice(selectedElement.inner[0], selectedElement.inner[1]);
+    const decodedLength = decodeHtmlText(rawInner).length;
+    if (decodedLength === 0) {
+      setInspectorError("该节点没有可包裹的文本");
+      return;
+    }
+    const res = runTransaction({
+      operations: [
+        {
+          op: "wrap_text",
+          sid: selectedElement.sid,
+          index: 0,
+          start: 0,
+          end: decodedLength,
+          tag,
+          ...(attrs ? { attrs } : {}),
+        },
+      ],
+    });
+    if (!res.ok) {
+      setInspectorError(res.errors[0]?.message ?? "行内包裹失败");
+      return;
+    }
+    commitSource(res.nextSource);
+  };
+
+  const convertList = (kind: "ul" | "ol") => {
+    if (!selectedElement) return;
+    setInspectorError(null);
+    const inner = session.source.slice(selectedElement.inner[0], selectedElement.inner[1]);
+    const html =
+      selectedElement.tag === "ul" || selectedElement.tag === "ol"
+        ? `<p>${inner}</p>`
+        : `<${kind}><li>${inner}</li></${kind}>`;
+    const res = runTransaction({
+      operations: [{ op: "replace_element", sid: selectedElement.sid, html }],
+    });
+    if (!res.ok) {
+      setInspectorError(res.errors[0]?.message ?? "列表转换失败");
+      return;
+    }
+    commitSource(res.nextSource);
+  };
+
+  const promptRelativeAsset = (title: string): string | null => {
+    const value = window.prompt(title, "./assets/image.png");
+    if (value === null) return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith("/") || /["'<>]/.test(trimmed)) {
+      setInspectorError("只接受工作区相对路径（如 ./assets/a.png），拒绝协议/绝对路径/引号");
+      return null;
+    }
+    return trimmed;
+  };
+
+  const insertImage = () => {
+    const src = promptRelativeAsset("插入图片：工作区相对路径（如 ./assets/a.png）");
+    if (!src) return;
+    const anchor = selectedElement ?? session.parseMap.elements.find((el) => el.tag === "body");
+    if (!anchor) {
+      setInspectorError("找不到图片插入锚点");
+      return;
+    }
+    const position = selectedElement ? "after" : "append";
+    const res = runTransaction({
+      operations: [
+        { op: "insert_html", sid: anchor.sid, position, html: `\n<img src="${src}" alt="" />\n` },
+      ],
+    });
+    if (!res.ok) {
+      setInspectorError(res.errors[0]?.message ?? "插入图片失败");
+      return;
+    }
+    commitSource(res.nextSource);
+  };
+
+  const replaceImage = () => {
+    if (!selectedElement || selectedElement.tag !== "img") {
+      setInspectorError("请先在画布中选中 <img> 节点");
+      return;
+    }
+    const src = promptRelativeAsset("替换图片：工作区相对路径");
+    if (!src) return;
+    handleCommitAttribute("src", src);
+  };
+
+  const insertLink = () => {
+    if (!selectedElement) return;
+    setInspectorError(null);
+    const url = window.prompt("链接地址（http(s)://、mailto:、#锚点 或 ./相对路径；留空取消链接）", "https://");
+    if (url === null) return;
+    const trimmed = url.trim();
+    if (!trimmed) {
+      if (selectedElement.tag !== "a") {
+        setInspectorError("当前节点不是链接");
+        return;
+      }
+      const res = runTransaction({
+        operations: [
+          {
+            op: "replace_element",
+            sid: selectedElement.sid,
+            html: session.source.slice(selectedElement.inner[0], selectedElement.inner[1]),
+          },
+        ],
+      });
+      if (res.ok) commitSource(res.nextSource);
+      return;
+    }
+    if (!/^(https?:\/\/|mailto:|#|\.{0,2}\/)/i.test(trimmed)) {
+      setInspectorError("链接地址仅支持 http(s)://、mailto:、#锚点 或相对路径");
+      return;
+    }
+    if (selectedElement.tag === "a") handleCommitAttribute("href", trimmed);
+    else wrapWholeTextInline("a", { href: trimmed });
+  };
+
+  const tableAction = (action: "addRow" | "delRow" | "addCol" | "delCol") => {
+    let table = selectedElement;
+    while (table && table.tag !== "table" && table.parentSid) {
+      table = session.parseMap.bySid.get(table.parentSid) ?? null;
+    }
+    if (!table || table.tag !== "table") {
+      setInspectorError("请先选中表格或其单元格");
+      return;
+    }
+    setInspectorError(null);
+    const tableHtml = session.source.slice(table.range[0], table.range[1]);
+    const mutated = mutateTableHtml(tableHtml, action);
+    if (!mutated) {
+      setInspectorError("当前表格结构不支持该操作");
+      return;
+    }
+    const res = runTransaction({
+      operations: [{ op: "replace_element", sid: table.sid, html: mutated }],
+    });
+    if (!res.ok) {
+      setInspectorError(res.errors[0]?.message ?? "表格操作失败");
+      return;
+    }
+    commitSource(res.nextSource);
+  };
+
+  const duplicateNode = () => {
+    if (!selectedElement) return;
+    const html = session.source.slice(selectedElement.range[0], selectedElement.range[1]);
+    const res = runTransaction({
+      operations: [{ op: "insert_html", sid: selectedElement.sid, position: "after", html }],
+    });
+    if (!res.ok) {
+      setInspectorError(res.errors[0]?.message ?? "复制节点失败");
+      return;
+    }
+    commitSource(res.nextSource);
+  };
+
+  const copySelector = () => {
+    if (!selectedElement) return;
+    const selector = selectedElement.path;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(selector).catch(() => {});
+    }
+    setSaveStatus(`已复制选择器：${selector}`);
+  };
+
+  const revealSourceOffset = (offset: number) => {
+    revealTokenRef.current += 1;
+    setRevealRequest({ offset, token: revealTokenRef.current });
+    const cur = getHtmlUdeSession(path);
+    if (!cur) return;
+    const hit = findElementCoveringOffset(cur.parseMap, offset);
+    if (hit) {
+      patchHtmlUdeViewState(path, { selectedSid: hit.sid });
+      dispatchHtmlHotPatch(path, { kind: "select_sid", sid: hit.sid });
+    }
+  };
+
+  const handleReplaceOne = (offset: number, length: number, replacement: string) => {
+    const cur = getHtmlUdeSession(path);
+    if (!cur) return;
+    const snippet = buildUniqueReplaceSnippet(cur.source, offset, length, replacement);
+    if (!snippet) {
+      setInspectorError("无法为当前命中构造唯一替换片段");
+      return;
+    }
+    const res = runTransaction({
+      operations: [{ op: "str_replace", oldText: snippet.oldText, newText: snippet.newText }],
+    });
+    if (!res.ok) {
+      setInspectorError(res.errors[0]?.message ?? "替换失败");
+      return;
+    }
+    commitSource(res.nextSource);
+  };
+
+  const handleReplaceAll = (
+    query: string,
+    replacement: string,
+    options: { caseSensitive: boolean; wholeWord: boolean },
+  ) => {
+    const cur = getHtmlUdeSession(path);
+    if (!cur || !query) return;
+    const matches = findHtmlMatches(cur.source, query, options);
+    if (matches.length === 0) return;
+    const uniqueTexts = Array.from(new Set(matches.map((match) => match.text)));
+    let nextSource: string | null = null;
+    for (const oldText of uniqueTexts) {
+      const res = runTransaction({
+        operations: [{ op: "str_replace", oldText, newText: replacement, replaceAll: true }],
+      });
+      if (!res.ok) {
+        setInspectorError(res.errors[0]?.message ?? "全部替换失败");
+        return;
+      }
+      nextSource = res.nextSource;
+    }
+    if (nextSource) commitSource(nextSource, { journal: null });
+  };
+
+  const ribbonCommands: HtmlRibbonCommands = {
+    openFind: () => setFindMode("find"),
+    openReplace: () => setFindMode("replace"),
+    toggleItalic: () => toggleInlineStyle("font-style", "italic", "normal"),
+    toggleUnderline: () => toggleInlineStyle("text-decoration", "underline", "none"),
+    toggleStrike: () => toggleInlineStyle("text-decoration", "line-through", "none"),
+    wrapInlineCode: () => wrapWholeTextInline("code"),
+    convertList,
+    insertLink,
+    insertImage,
+    replaceImage,
+    tableAction,
+    setZoom: (value) => setZoom(Math.min(2, Math.max(0.5, value))),
+    fitWidth: () => {
+      setZoom(1);
+      patchHtmlUdeViewState(path, { canvasWidth: "full" });
+      dispatchHtmlHotPatch(path, { kind: "set_canvas_width", width: "full" });
+    },
   };
 
   const statusMetrics: StatusMetrics = {
-    primaryLabel: `幅面 ${session.canvasWidth === "full" ? "自适应" : `${session.canvasWidth}px`}`,
+    primaryLabel: `幅面 ${session.canvasWidth === "full" ? "自适应" : session.canvasWidth === "a4" ? "A4" : `${session.canvasWidth}px`}`,
     charCount: session.parseMap.elements.length,
     countLabel: "节点",
     hideZoom: true,
@@ -810,9 +1259,8 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
         onInsertComponent={handleInsertComponent}
         onApplyTheme={handleApplyTheme}
         onReloadPreview={() => {
-          bumpHtmlPreviewEpoch(path);
-          setPreviewBaseSource(session.source);
-          setPreviewRevision((r) => r + 1);
+          flushPendingSourceJournal();
+          rebuildPreviewFromSession(session.source);
         }}
         onToggleTrust={() => void handleToggleTrust()}
         onRunProbe={handleRunProbe}
@@ -830,7 +1278,20 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
           patchHtmlUdeViewState(path, { selectedSid: null });
           dispatchHtmlHotPatch(path, { kind: "select_sid", sid: null });
         }}
+        commands={ribbonCommands}
+        zoom={zoom}
       />
+
+      {findMode && (
+        <HtmlFindReplaceBar
+          source={session.source}
+          mode={findMode}
+          onClose={() => setFindMode(null)}
+          onReveal={revealSourceOffset}
+          onReplaceOne={handleReplaceOne}
+          onReplaceAll={handleReplaceAll}
+        />
+      )}
 
       {/* 结构面包屑与静态安全态快速点选条（零脚本模式下也能一键选中节点直编） */}
       {viewLayout !== "source" && (() => {
@@ -909,7 +1370,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       <div className={`ed-html-canvas-body is-${viewLayout}`}>
         {viewLayout !== "source" && (
           <div className="ed-html-stage-scroll">
-            <div className="ed-html-stage-frame" style={{ maxWidth: stageMaxWidth }}>
+            <div className="ed-html-stage-frame" style={{ maxWidth: stageMaxWidth, zoom }}>
               {!preview ? (
                 <p className="ed-html-canvas-loading" role="status">
                   正在加载 HTML 预览…
@@ -955,7 +1416,9 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
               onToggleVaultFold={(enabled) =>
                 patchHtmlUdeViewState(path, { vaultFoldEnabled: enabled })
               }
-              onSourceChange={(nextSource) => commitSource(nextSource, { hotPatched: false })}
+              onSourceChange={handleSourceChange}
+              revealOffset={revealRequest?.offset ?? null}
+              revealToken={revealRequest?.token}
             />
           </div>
         )}
@@ -1015,6 +1478,106 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
             sandbox=""
             srcDoc={activeSlide.safeHtml}
           />
+        </div>
+      )}
+
+      {contextMenu && (
+        <div
+          role="presentation"
+          style={{ position: "fixed", inset: 0, zIndex: 60 }}
+          onClick={() => setContextMenu(null)}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            setContextMenu(null);
+          }}
+        >
+          <div
+            role="menu"
+            aria-label="HTML 元素上下文菜单"
+            style={{
+              position: "absolute",
+              left: contextMenu.x,
+              top: contextMenu.y,
+              minWidth: 160,
+              padding: 4,
+              borderRadius: 8,
+              border: "1px solid #cbd5e1",
+              background: "#ffffff",
+              boxShadow: "0 8px 24px rgba(15, 23, 42, 0.18)",
+              display: "grid",
+              gap: 2,
+              fontSize: 12,
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button type="button" role="menuitem" onClick={() => setContextMenu(null)}>
+              编辑元素
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                duplicateNode();
+                setContextMenu(null);
+              }}
+            >
+              复制节点
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                if (selectedElement?.parentSid) {
+                  const siblings = session.parseMap.elements.filter(
+                    (el) => el.parentSid === selectedElement.parentSid,
+                  );
+                  const index = siblings.findIndex((el) => el.sid === selectedElement.sid);
+                  if (index > 0) handleMoveElement("before", siblings[index - 1]!.sid);
+                }
+                setContextMenu(null);
+              }}
+            >
+              上移
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                if (selectedElement?.parentSid) {
+                  const siblings = session.parseMap.elements.filter(
+                    (el) => el.parentSid === selectedElement.parentSid,
+                  );
+                  const index = siblings.findIndex((el) => el.sid === selectedElement.sid);
+                  if (index >= 0 && index < siblings.length - 1) {
+                    handleMoveElement("after", siblings[index + 1]!.sid);
+                  }
+                }
+                setContextMenu(null);
+              }}
+            >
+              下移
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                copySelector();
+                setContextMenu(null);
+              }}
+            >
+              复制选择器
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                handleRemoveElement();
+                setContextMenu(null);
+              }}
+            >
+              删除节点
+            </button>
+          </div>
         </div>
       )}
 

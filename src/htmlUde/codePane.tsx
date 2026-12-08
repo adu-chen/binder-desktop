@@ -31,6 +31,10 @@ export interface HtmlUdeSplitPaneProps {
   onSelectSid: (sid: number | null) => void;
   onToggleVaultFold: (enabled: boolean) => void;
   onSourceChange: (nextFullSource: string) => void;
+  /** ED-HTML-2-1：画布选中/Diff 定位后，源码面板滚动并对齐到该节点起止行。 */
+  revealOffset?: number | null;
+  /** 单调递增的定位请求令牌（同一 offset 重复请求也能重新滚动）。 */
+  revealToken?: number;
 }
 
 export function HtmlUdeSplitPane({
@@ -42,6 +46,8 @@ export function HtmlUdeSplitPane({
   onSelectSid,
   onToggleVaultFold,
   onSourceChange,
+  revealOffset,
+  revealToken,
 }: HtmlUdeSplitPaneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -50,6 +56,7 @@ export function HtmlUdeSplitPane({
   const parseMapRef = useRef(parseMap);
   const onSourceChangeRef = useRef(onSourceChange);
   const onSelectSidRef = useRef(onSelectSid);
+  const lastExternalSidRef = useRef<number | null>(null);
 
   vaultRef.current = vault;
   foldEnabledRef.current = vaultFoldEnabled;
@@ -94,11 +101,14 @@ export function HtmlUdeSplitPane({
           } else if (
             update.selectionSet &&
             !update.transactions.some((tr) => tr.annotation(ExternalSync)) &&
-            !foldEnabledRef.current
+            (!foldEnabledRef.current || vaultRef.current.list.length === 0)
           ) {
             const head = update.state.selection.main.head;
             const hit = findElementCoveringOffset(parseMapRef.current, head);
-            if (hit) onSelectSidRef.current(hit.sid);
+            if (hit) {
+              lastExternalSidRef.current = hit.sid;
+              onSelectSidRef.current(hit.sid);
+            }
           }
         }),
       ],
@@ -124,6 +134,50 @@ export function HtmlUdeSplitPane({
       annotations: ExternalSync.of(true),
     });
   }, [displayedText]);
+
+  // ED-HTML-2-1：画布选中 / Diff 定位 → 源码面板精确滚动并选中节点起止区间。
+  useEffect(() => {
+    if (selectedSid === null) return;
+    if (lastExternalSidRef.current === selectedSid) return;
+    const entry = parseMap.bySid.get(selectedSid);
+    const view = viewRef.current;
+    if (!entry || !view) return;
+    lastExternalSidRef.current = selectedSid;
+    const docText = view.state.doc.toString();
+    let from = entry.startTag[0];
+    let to = entry.range[1];
+    if (foldEnabledRef.current && vault.list.length > 0) {
+      const snippet = source.slice(entry.startTag[0], Math.min(entry.startTag[1], entry.startTag[0] + 64));
+      const foldedSnippet = foldHtmlVault(snippet).foldedSource;
+      const idx = docText.indexOf(foldedSnippet);
+      if (idx < 0) return;
+      from = idx;
+      to = Math.min(docText.length, idx + (entry.range[1] - entry.startTag[0]));
+    }
+    const maxLen = docText.length;
+    const clampedFrom = Math.max(0, Math.min(from, maxLen));
+    const clampedTo = Math.max(clampedFrom, Math.min(to, maxLen));
+    view.dispatch({
+      selection: EditorSelection.range(clampedFrom, clampedTo),
+      effects: EditorView.scrollIntoView(clampedFrom, { y: "center" }),
+      annotations: ExternalSync.of(true),
+    });
+  }, [selectedSid, source, parseMap, vault]);
+
+  // ED-HTML-2-1/2-2：查找替换命中或外部定位请求 → 源码面板滚动到指定偏移。
+  useEffect(() => {
+    if (revealOffset === null || revealOffset === undefined) return;
+    const view = viewRef.current;
+    if (!view) return;
+    const maxLen = view.state.doc.length;
+    const at = Math.max(0, Math.min(revealOffset, maxLen));
+    const to = Math.min(maxLen, at + 1);
+    view.dispatch({
+      selection: EditorSelection.range(at, to),
+      effects: EditorView.scrollIntoView(at, { y: "center" }),
+      annotations: ExternalSync.of(true),
+    });
+  }, [revealOffset, revealToken]);
 
   const outlineEntries = useMemo(() => {
     return parseMap.elements

@@ -39,8 +39,26 @@ const WIDTH_PRESETS: ReadonlyArray<{ value: HtmlCanvasWidthPreset; label: string
   { value: 840, label: "标准 840" },
   { value: 1120, label: "宽幅 1120" },
   { value: 1280, label: "演示 1280" },
+  { value: "a4", label: "A4 纸张" },
   { value: "full", label: "自适应" },
 ];
+
+/** ED-HTML-2-2：Ribbon 命令面（宿主实现，全部走事务日志，可撤销）。 */
+export interface HtmlRibbonCommands {
+  openFind: () => void;
+  openReplace: () => void;
+  toggleItalic: () => void;
+  toggleUnderline: () => void;
+  toggleStrike: () => void;
+  wrapInlineCode: () => void;
+  convertList: (kind: "ul" | "ol") => void;
+  insertLink: () => void;
+  insertImage: () => void;
+  replaceImage: () => void;
+  tableAction: (action: "addRow" | "delRow" | "addCol" | "delCol") => void;
+  setZoom: (zoom: number) => void;
+  fitWidth: () => void;
+}
 
 const ELEMENT_FONT_SIZES = ["12px", "14px", "16px", "18px", "20px", "24px", "28px", "36px"] as const;
 
@@ -98,6 +116,8 @@ export interface HtmlRibbonProps {
   onMoveElementNext: () => void;
   onRemoveElement: () => void;
   onClearSelection: () => void;
+  commands: HtmlRibbonCommands;
+  zoom: number;
 }
 
 export function HtmlRibbon(props: HtmlRibbonProps) {
@@ -379,6 +399,30 @@ export function HtmlRibbon(props: HtmlRibbonProps) {
                     ))}
                   </div>
                 </RibbonGroup>
+                <RibbonGroup label="媒体与表格">
+                  <div className="ed-rb-row">
+                    <TbBtn title="插入图片" onClick={props.commands.insertImage}>
+                      插入图片
+                    </TbBtn>
+                    <TbBtn title="替换图片" onClick={props.commands.replaceImage}>
+                      替换图片
+                    </TbBtn>
+                  </div>
+                  <div className="ed-rb-row">
+                    <TbBtn title="表格加行" onClick={() => props.commands.tableAction("addRow")}>
+                      加行
+                    </TbBtn>
+                    <TbBtn title="表格减行" onClick={() => props.commands.tableAction("delRow")}>
+                      减行
+                    </TbBtn>
+                    <TbBtn title="表格加列" onClick={() => props.commands.tableAction("addCol")}>
+                      加列
+                    </TbBtn>
+                    <TbBtn title="表格减列" onClick={() => props.commands.tableAction("delCol")}>
+                      减列
+                    </TbBtn>
+                  </div>
+                </RibbonGroup>
               </>
             )}
 
@@ -451,6 +495,28 @@ export function HtmlRibbon(props: HtmlRibbonProps) {
                       active={props.viewLayout === "source"}
                       onClick={() => props.onSetViewLayout("source")}
                     />
+                  </div>
+                </RibbonGroup>
+                <RibbonGroup label="缩放与版式">
+                  <div className="ed-rb-row">
+                    <TbBtn
+                      title="缩小画布"
+                      onClick={() => props.commands.setZoom(Math.max(0.5, props.zoom - 0.1))}
+                    >
+                      缩小
+                    </TbBtn>
+                    <TbBtn title="重置缩放" onClick={() => props.commands.setZoom(1)}>
+                      {`${Math.round(props.zoom * 100)}%`}
+                    </TbBtn>
+                    <TbBtn
+                      title="放大画布"
+                      onClick={() => props.commands.setZoom(Math.min(2, props.zoom + 0.1))}
+                    >
+                      放大
+                    </TbBtn>
+                    <TbBtn title="适应宽度" onClick={props.commands.fitWidth}>
+                      适应宽度
+                    </TbBtn>
                   </div>
                 </RibbonGroup>
                 <RibbonGroup label="预览与演播">
@@ -626,6 +692,32 @@ export function HtmlRibbon(props: HtmlRibbonProps) {
                         }}
                       />
                     ))}
+                  </div>
+                </RibbonGroup>
+
+                <RibbonGroup label="行内格式">
+                  <div className="ed-rb-row">
+                    <TbBtn title="斜体" onClick={props.commands.toggleItalic}>
+                      <em>I</em>
+                    </TbBtn>
+                    <TbBtn title="下划线" onClick={props.commands.toggleUnderline}>
+                      <u>U</u>
+                    </TbBtn>
+                    <TbBtn title="删除线" onClick={props.commands.toggleStrike}>
+                      <s>S</s>
+                    </TbBtn>
+                    <TbBtn title="行内代码" onClick={props.commands.wrapInlineCode}>
+                      {"</>"}
+                    </TbBtn>
+                    <TbBtn title="无序列表" onClick={() => props.commands.convertList("ul")}>
+                      无序列表
+                    </TbBtn>
+                    <TbBtn title="有序列表" onClick={() => props.commands.convertList("ol")}>
+                      有序列表
+                    </TbBtn>
+                    <TbBtn title="插入链接" onClick={props.commands.insertLink}>
+                      链接
+                    </TbBtn>
                   </div>
                 </RibbonGroup>
 
