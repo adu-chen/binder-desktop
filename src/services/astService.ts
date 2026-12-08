@@ -6,6 +6,7 @@
 import { callCommand } from "./ipcClient";
 
 export type MemoryScope = "workspace" | "user";
+export type MemorySourceTier = "manual" | "explicit" | "confirmed" | "auto";
 
 export interface MemoryEntryDto {
   entryId: string;
@@ -14,6 +15,7 @@ export interface MemoryEntryDto {
   status: string;
   enabled: boolean;
   originTurn: string;
+  sourceTier?: MemorySourceTier;
   createdAt: number;
   scope: MemoryScope;
 }
@@ -85,4 +87,17 @@ export async function setMemoryEntryEnabled(entryId: string, enabled: boolean): 
  */
 export async function revokeMemoryEntry(entryId: string): Promise<void> {
   await callCommand("ast.revoke_entry", { entryId }, "ast");
+}
+
+/**
+ * @GOV
+ * codes:    BR-AST-DATA-004-API-AST-AST-MEMORY-956
+ * type:     API
+ * chain:    AST-MEMORY
+ * rules:    BR-AST-DATA-004
+ * term_ref: TERM-AST-002
+ * boundary: in=EntryId | out=ConfirmedHumanAuthorityEntry(autoPromotedToL2) | does_not=reviveRevokedEntry
+ */
+export async function confirmMemoryEntry(entryId: string): Promise<void> {
+  await callCommand("ast.confirm_entry", { entryId }, "ast");
 }

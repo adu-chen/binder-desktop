@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  confirmMemoryEntry,
   createMemoryEntry,
   listMemoryEntries,
   revokeMemoryEntry,
@@ -16,14 +17,16 @@ import { Button, Dialog, Input, Select, Toast, type SelectOption } from "../ui";
 const KIND_LABEL: Record<string, string> = {
   preference: "偏好",
   style: "风格",
-  fact: "项目事实",
+  fact: "项目共识",
+  lesson: "协作经验",
   session_context: "短期上下文",
 };
 
 const KIND_OPTIONS: SelectOption[] = [
-  { value: "preference", label: "偏好（行文偏好、禁忌词）" },
-  { value: "style", label: "风格（人称、句式、用词）" },
-  { value: "fact", label: "项目事实（设定、人物、进度）" },
+  { value: "preference", label: "偏好（表达与交付习惯）" },
+  { value: "style", label: "风格（语气、人称、用词禁令）" },
+  { value: "fact", label: "项目共识（跨文档统一约定）" },
+  { value: "lesson", label: "协作经验（编辑纠偏与注意事项）" },
 ];
 
 const USER_KIND_OPTIONS: SelectOption[] = KIND_OPTIONS.filter(
@@ -32,13 +35,12 @@ const USER_KIND_OPTIONS: SelectOption[] = KIND_OPTIONS.filter(
 
 const SCOPE_OPTIONS: SelectOption[] = [
   { value: "workspace", label: "本项目" },
-  { value: "user", label: "所有项目（用户偏好）" },
+  { value: "user", label: "所有项目" },
 ];
 
-function sourceLabel(entry: MemoryEntryDto): string {
-  if (entry.originTurn.startsWith("explicit-action")) return "来自对话";
-  if (entry.originTurn.startsWith("manual")) return "手动添加";
-  return "来自对话";
+function isAutoTier(entry: MemoryEntryDto): boolean {
+  if (entry.sourceTier) return entry.sourceTier === "auto";
+  return entry.originTurn.startsWith("auto-action:");
 }
 
 function formatDate(timestamp: number): string {
@@ -188,6 +190,21 @@ export function MemoryPanel() {
     }
   };
 
+  const confirmAuto = async (entry: MemoryEntryDto) => {
+    try {
+      await confirmMemoryEntry(entry.entryId);
+      setEntries((prev) =>
+        prev.map((item) =>
+          item.entryId === entry.entryId ? { ...item, sourceTier: "confirmed" } : item,
+        ),
+      );
+      notifyChanged();
+      setToast({ message: "已确认为高优先记忆", tone: "success" });
+    } catch (error) {
+      setToast({ message: formatIpcError(error), tone: "error" });
+    }
+  };
+
   const remove = async () => {
     if (!deleting) return;
     setBusy(true);
@@ -212,54 +229,64 @@ export function MemoryPanel() {
   const renderList = (list: MemoryEntryDto[], scope: MemoryScope) => {
     if (list.length === 0) {
       return (
-        <p className="muted ftn-hint">
+        <p className="memory-empty">
           {scope === "user"
-            ? "暂无用户级偏好。换项目也想保留的写作习惯放这里。"
-            : "暂无项目记忆。Agent 在你明确说“记住”时会写入，也可以手动新建。"}
+            ? "暂无全局偏好"
+            : "暂无项目记忆，对话中可自动沉淀或手动新建"}
         </p>
       );
     }
     return (
-      <ul className="tl-list memory-list" aria-label={scope === "user" ? "用户级写作偏好" : "本项目记忆"}>
-        {list.map((entry) => (
-          <li
-            key={entry.entryId}
-            className={`tl-node memory-item${entry.status === "revoked" ? " is-revoked" : ""}`}
-          >
-            <span className="memory-kind">{KIND_LABEL[entry.memoryKind] ?? entry.memoryKind}</span>
-            <span className="memory-content">{entry.content}</span>
-            <span className="memory-meta">
-              {sourceLabel(entry)}
-              {formatDate(entry.createdAt) ? ` · ${formatDate(entry.createdAt)}` : ""}
-              {entry.status === "revoked" ? " · 已删除" : entry.enabled ? "" : " · 已停用"}
-            </span>
-            <span className="memory-actions">
-              {entry.status === "active" ? (
-                <>
-                  <Button
-                    size="sm"
-                    variant={entry.enabled ? "ghost" : "secondary"}
-                    aria-pressed={entry.enabled}
-                    onClick={() => void toggle(entry)}
-                  >
-                    {entry.enabled ? "停用" : "启用"}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => openEdit(entry)}>
-                    编辑
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setDeleting(entry)}>
-                    删除
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={() => inject(entry)}>
-                    {injected === entry.entryId ? "已引用 ✓" : "引用"}
-                  </Button>
-                </>
-              ) : (
-                <span className="memory-revoked">不可恢复</span>
-              )}
-            </span>
-          </li>
-        ))}
+      <ul className="tl-list memory-list" aria-label={scope === "user" ? "所有项目偏好" : "本项目记忆"}>
+        {list.map((entry) => {
+          const auto = isAutoTier(entry);
+          return (
+            <li
+              key={entry.entryId}
+              className={`tl-node memory-item${entry.status === "revoked" ? " is-revoked" : ""}`}
+            >
+              <span className="memory-kind">{KIND_LABEL[entry.memoryKind] ?? entry.memoryKind}</span>
+              <span className="memory-content">{entry.content}</span>
+              <span className="memory-meta">
+                <span className={`memory-badge ${auto ? "memory-badge--auto" : "memory-badge--human"}`}>
+                  {auto ? "AI 自动记" : "我定的"}
+                </span>
+                {formatDate(entry.createdAt) ? ` · ${formatDate(entry.createdAt)}` : ""}
+                {entry.status === "revoked" ? " · 已删除" : entry.enabled ? "" : " · 已停用"}
+              </span>
+              <span className="memory-actions">
+                {entry.status === "active" ? (
+                  <>
+                    {auto ? (
+                      <Button size="sm" variant="secondary" onClick={() => void confirmAuto(entry)}>
+                        确认
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      variant={entry.enabled ? "ghost" : "secondary"}
+                      aria-pressed={entry.enabled}
+                      onClick={() => void toggle(entry)}
+                    >
+                      {entry.enabled ? "停用" : "启用"}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => openEdit(entry)}>
+                      编辑
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setDeleting(entry)}>
+                      删除
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => inject(entry)}>
+                      {injected === entry.entryId ? "已引用 ✓" : "引用"}
+                    </Button>
+                  </>
+                ) : (
+                  <span className="memory-revoked">已撤销</span>
+                )}
+              </span>
+            </li>
+          );
+        })}
       </ul>
     );
   };
@@ -278,27 +305,26 @@ export function MemoryPanel() {
           新建
         </Button>
       </div>
-      <p className="muted ftn-hint memory-hint">
-        启用中的条目会在每回合自动带入：用户级 ≤100 tok，本项目 ≤150 tok，总计 ≤250 tok；可逐条停用。
-      </p>
-      <Input
-        aria-label="搜索记忆"
-        placeholder="按内容或类型搜索"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-      />
-      <label className="memory-filter">
-        <input
-          type="checkbox"
-          checked={showDeleted}
-          onChange={(event) => setShowDeleted(event.target.checked)}
+      <div className="memory-toolbar">
+        <Input
+          aria-label="搜索记忆"
+          placeholder="搜索记忆"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
         />
-        显示已删除
-      </label>
+        <label className="memory-filter">
+          <input
+            type="checkbox"
+            checked={showDeleted}
+            onChange={(event) => setShowDeleted(event.target.checked)}
+          />
+          显示已删除
+        </label>
+      </div>
 
       {status === "error" ? <p className="ftn-error">加载失败</p> : null}
       {status === "loading" && entries.length === 0 ? (
-        <p className="muted ftn-hint">加载中…</p>
+        <p className="memory-empty">加载中…</p>
       ) : null}
 
       {status !== "error" ? (
@@ -306,13 +332,18 @@ export function MemoryPanel() {
           <section className="memory-section" aria-labelledby="memory-user-title">
             <div className="memory-section-head">
               <h3 className="memory-section-title" id="memory-user-title">
-                所有项目（用户偏好）
+                所有项目
               </h3>
-              <Button size="sm" variant="ghost" onClick={() => openCreate("user")}>
-                新建
-              </Button>
+              <button
+                type="button"
+                className="ghost memory-section-add"
+                aria-label="新建全局偏好"
+                title="新建全局偏好（仅偏好/风格，跨项目生效）"
+                onClick={() => openCreate("user")}
+              >
+                +
+              </button>
             </div>
-            <p className="muted ftn-hint">仅偏好/风格；换项目仍生效，请勿写入项目私密信息。</p>
             {renderList(userEntries, "user")}
           </section>
 
@@ -321,11 +352,16 @@ export function MemoryPanel() {
               <h3 className="memory-section-title" id="memory-project-title">
                 本项目
               </h3>
-              <Button size="sm" variant="ghost" onClick={() => openCreate("workspace")}>
-                新建
-              </Button>
+              <button
+                type="button"
+                className="ghost memory-section-add"
+                aria-label="新建本项目记忆"
+                title="新建本项目记忆"
+                onClick={() => openCreate("workspace")}
+              >
+                +
+              </button>
             </div>
-            <p className="muted ftn-hint">仅当前工作区可见；删除/撤销后不可恢复。</p>
             {renderList(projectEntries, "workspace")}
           </section>
         </>

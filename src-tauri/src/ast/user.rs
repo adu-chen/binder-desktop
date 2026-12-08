@@ -25,6 +25,7 @@ pub struct UserMemoryEntry {
     pub status: String,
     pub enabled: bool,
     pub origin_turn: String,
+    pub source_tier: String,
     pub created_at: i64,
     pub scope: String,
 }
@@ -59,7 +60,7 @@ fn gen_entry_id() -> String {
 /// 仅返回 preference/style；空集不注入噪声。
 pub fn list_active(conn: &Connection) -> rusqlite::Result<Vec<MemoryInjection>> {
     let mut stmt = conn.prepare(
-        "SELECT entry_id, memory_kind, content, origin_turn FROM user_memory_entries \
+        "SELECT entry_id, memory_kind, content, origin_turn, source_tier FROM user_memory_entries \
          WHERE status='active' AND enabled=1 ORDER BY created_at ASC",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -70,6 +71,7 @@ pub fn list_active(conn: &Connection) -> rusqlite::Result<Vec<MemoryInjection>> 
             origin_turn: r.get(3)?,
             scope: "user".to_string(),
             enabled: true,
+            source_tier: r.get(4)?,
         })
     })?;
     rows.collect()
@@ -90,10 +92,10 @@ pub fn list_manageable(
     include_revoked: bool,
 ) -> rusqlite::Result<Vec<UserMemoryEntry>> {
     let sql = if include_revoked {
-        "SELECT entry_id, memory_kind, content, status, enabled, origin_turn, created_at \
+        "SELECT entry_id, memory_kind, content, status, enabled, origin_turn, source_tier, created_at \
          FROM user_memory_entries ORDER BY created_at ASC"
     } else {
-        "SELECT entry_id, memory_kind, content, status, enabled, origin_turn, created_at \
+        "SELECT entry_id, memory_kind, content, status, enabled, origin_turn, source_tier, created_at \
          FROM user_memory_entries WHERE status='active' ORDER BY created_at ASC"
     };
     let mut stmt = conn.prepare(sql)?;
@@ -105,11 +107,34 @@ pub fn list_manageable(
             status: r.get(3)?,
             enabled: r.get::<_, i64>(4)? != 0,
             origin_turn: r.get(5)?,
-            created_at: r.get(6)?,
+            source_tier: r.get(6)?,
+            created_at: r.get(7)?,
             scope: "user".to_string(),
         })
     })?;
     rows.collect()
+}
+
+/// 按关键词检索本机用户级 active+enabled 偏好（按需召回兜底）。
+pub fn search_active(
+    conn: &Connection,
+    query: &str,
+    limit: usize,
+) -> rusqlite::Result<Vec<MemoryInjection>> {
+    let terms: Vec<String> = query
+        .split_whitespace()
+        .map(|t| t.trim().to_lowercase())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let mut items = list_active(conn)?;
+    if !terms.is_empty() {
+        items.retain(|item| {
+            let haystack = format!("{} {}", item.memory_kind, item.content).to_lowercase();
+            terms.iter().any(|t| haystack.contains(t))
+        });
+    }
+    items.truncate(limit.max(1));
+    Ok(items)
 }
 
 /**
@@ -156,12 +181,23 @@ pub fn create_memory_detailed(
             false,
         ));
     }
+    let tier = crate::ast::infer_source_tier(origin);
+    if tier == "auto" {
+        return Err(IpcError::new(
+            "AST_AUTO_USER_FORBIDDEN",
+            "Agent 自动记忆仅允许写入当前项目（workspace），不得自动写入所有项目（user）全局偏好",
+            false,
+            false,
+        ));
+    }
     if let Some(existing) = find_active_duplicate(conn, kind, content)
         .map_err(|e| IpcError::new("AST_DB_ERROR", &format!("用户记忆去重查询失败: {e}"), true, false))?
     {
         return Ok(crate::ast::MemoryWriteOutcome {
             entry_id: existing,
             deduped: true,
+            source_tier: tier.to_string(),
+            suppressed: false,
         });
     }
     let count: i64 = conn
@@ -182,14 +218,16 @@ pub fn create_memory_detailed(
     let entry_id = gen_entry_id();
     conn.execute(
         "INSERT INTO user_memory_entries \
-         (entry_id, memory_kind, content, origin_turn, status, enabled, created_at, revoked_at) \
-         VALUES (?1, ?2, ?3, ?4, 'active', 1, ?5, NULL)",
-        (&entry_id, kind, content, origin, now_millis()),
+         (entry_id, memory_kind, content, origin_turn, status, enabled, source_tier, created_at, revoked_at) \
+         VALUES (?1, ?2, ?3, ?4, 'active', 1, ?5, ?6, NULL)",
+        (&entry_id, kind, content, origin, tier, now_millis()),
     )
     .map_err(|e| IpcError::new("AST_DB_ERROR", &format!("用户记忆落库失败: {e}"), true, false))?;
     Ok(crate::ast::MemoryWriteOutcome {
         entry_id,
         deduped: false,
+        source_tier: tier.to_string(),
+        suppressed: false,
     })
 }
 

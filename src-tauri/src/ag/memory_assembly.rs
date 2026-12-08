@@ -17,11 +17,14 @@ use rusqlite::Connection;
 use std::path::Path;
 
 pub const MAX_RULES_FILE_TOKENS: usize = 400;
-pub const MAX_AST_MEMORY_TOKENS: usize = 250;
-/// 用户级写作偏好（本机全局，仅 preference/style）预算上限。
+/// AST 记忆总预算上限：用户级 L2 (100) + 本项目人类主导 L2 (150) + 本项目 AI 自动记 L3 (100) = 350 tok。
+pub const MAX_AST_MEMORY_TOKENS: usize = 350;
+/// 用户级写作偏好（本机全局，仅 preference/style，L2）预算上限。
 pub const MAX_USER_MEMORY_TOKENS: usize = 100;
-/// 项目级记忆预算上限（用户级未用完的预算不自动挪给项目级，保持两段清晰）。
+/// 项目级人类主导记忆（manual/explicit/confirmed，L2）预算上限。
 pub const MAX_PROJECT_MEMORY_TOKENS: usize = 150;
+/// 项目级 Agent 自动沉淀记忆（auto，L3 低优先参考）预算上限。
+pub const MAX_PROJECT_AUTO_MEMORY_TOKENS: usize = 100;
 pub const MAX_DIFF_FEEDBACK_TOKENS: usize = 150;
 pub const MAX_TOTAL_MEMORY_TOKENS: usize = 800;
 pub const MAX_DIFF_FEEDBACK_ITEMS: usize = 3;
@@ -101,31 +104,48 @@ fn load_ast_memory_section(
     }
     let user_cap = MAX_USER_MEMORY_TOKENS.min(total_cap);
     let mut user_used = 0usize;
-    let mut project_used = 0usize;
-    let mut lines = Vec::new();
+    let mut project_human_used = 0usize;
+    let mut project_auto_used = 0usize;
+    let mut human_lines = Vec::new();
+    let mut auto_lines = Vec::new();
     for entry in entries {
         let content = entry.content.trim();
         if content.is_empty() {
             continue;
         }
         let is_user = entry.scope == "user";
-        let project_cap =
-            MAX_PROJECT_MEMORY_TOKENS.min(total_cap.saturating_sub(user_used));
+        let is_auto = !is_user && !crate::ast::is_human_authored_tier(&entry.source_tier);
+        let total_used = user_used
+            .saturating_add(project_human_used)
+            .saturating_add(project_auto_used);
         let (used_before, cap) = if is_user {
             (user_used, user_cap)
+        } else if is_auto {
+            (
+                project_auto_used,
+                MAX_PROJECT_AUTO_MEMORY_TOKENS.min(total_cap.saturating_sub(user_used.saturating_add(project_human_used))),
+            )
         } else {
-            (project_used, project_cap)
+            (
+                project_human_used,
+                MAX_PROJECT_MEMORY_TOKENS.min(total_cap.saturating_sub(user_used)),
+            )
         };
         if used_before >= cap {
             continue;
         }
-        let label = if is_user { "用户" } else { "项目" };
+        let label = if is_user {
+            "用户"
+        } else if is_auto {
+            "项目·AI自动记"
+        } else {
+            "项目"
+        };
         let line = format!("- [{} / {}] {}", label, entry.memory_kind, content);
         let line_tok = estimate_cjk_tokens(&line);
         let remain = cap.saturating_sub(used_before);
-        let total_used = user_used.saturating_add(project_used);
         if line_tok > remain || total_used.saturating_add(line_tok) > total_cap {
-            // 该作用域首条就超限时，按剩余预算裁剪；否则跳过该条，继续尝试更短条目。
+            // 该桶首条就超限时，按剩余预算裁剪；否则跳过该条，继续尝试更短条目。
             if used_before == 0 && remain >= 16 {
                 let clip_cap = remain.min(total_cap.saturating_sub(total_used));
                 if clip_cap >= 16 {
@@ -133,27 +153,50 @@ fn load_ast_memory_section(
                     let clipped_tok = estimate_cjk_tokens(&clipped);
                     if is_user {
                         user_used = user_used.saturating_add(clipped_tok);
+                        human_lines.push(clipped);
+                    } else if is_auto {
+                        project_auto_used = project_auto_used.saturating_add(clipped_tok);
+                        auto_lines.push(clipped);
                     } else {
-                        project_used = project_used.saturating_add(clipped_tok);
+                        project_human_used = project_human_used.saturating_add(clipped_tok);
+                        human_lines.push(clipped);
                     }
-                    lines.push(clipped);
                 }
             }
             continue;
         }
         if is_user {
             user_used = user_used.saturating_add(line_tok);
+            human_lines.push(line);
+        } else if is_auto {
+            project_auto_used = project_auto_used.saturating_add(line_tok);
+            auto_lines.push(line);
         } else {
-            project_used = project_used.saturating_add(line_tok);
+            project_human_used = project_human_used.saturating_add(line_tok);
+            human_lines.push(line);
         }
-        lines.push(line);
     }
-    if lines.is_empty() {
+    if human_lines.is_empty() && auto_lines.is_empty() {
         return None;
     }
+    let mut blocks = Vec::new();
+    if !human_lines.is_empty() {
+        blocks.push(format!(
+            "### 2. 用户明确偏好与项目约定（高优先，冲突时以此为准）\n{}",
+            human_lines.join("\n")
+        ));
+    }
+    if !auto_lines.is_empty() {
+        blocks.push(format!(
+            "### 3. Agent 过往观察与协作经验（低优先参考，与用户明确要求或当前指令冲突时自动退让）\n{}",
+            auto_lines.join("\n")
+        ));
+    }
     Some((
-        format!("### 2. 用户级写作偏好与本项目记忆\n{}", lines.join("\n")),
-        user_used.saturating_add(project_used),
+        blocks.join("\n\n"),
+        user_used
+            .saturating_add(project_human_used)
+            .saturating_add(project_auto_used),
     ))
 }
 
@@ -216,7 +259,7 @@ fn format_diff_feedback_section(
         return None;
     }
     Some((
-        format!("### 3. 本会话最近修改建议裁决反馈\n{}", lines.join("\n")),
+        format!("### 4. 本会话最近修改建议裁决反馈\n{}", lines.join("\n")),
         used_tokens,
     ))
 }
@@ -544,6 +587,51 @@ mod tests {
         let content = bundle.message["content"].as_str().unwrap();
         assert!(content.contains("[用户 / preference]"));
         assert!(content.contains("[项目 / fact]"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AST-DATA-002, BR-AST-DATA-004
+    // 权威分块注入：人类主导（L2）与 Agent 自动记（L3）独立分块并标明冲突退让规则。
+    #[test]
+    fn separates_human_authority_and_auto_memory_sections_within_budget() {
+        let dir =
+            std::env::temp_dir().join(format!("binder_mem_tier_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate(&mut conn).unwrap();
+        crate::ast::capture::capture_memory_with_source(
+            &conn,
+            "ws_tier",
+            "style",
+            "禁用感叹号",
+            "manual:ui",
+            "manual",
+        )
+        .unwrap();
+        crate::ast::capture::capture_memory_with_source(
+            &conn,
+            "ws_tier",
+            "lesson",
+            "修改报价表时勿动列宽",
+            "auto-action:t9",
+            "auto",
+        )
+        .unwrap();
+        let facts = sample_facts_v2("ws_tier", vec![]);
+        let bundle =
+            assemble_workspace_memory_message(&dir, Some(&conn), "ws_tier", &facts, None, None)
+                .expect("should assemble tiered memory sections");
+        let content = bundle.message["content"].as_str().unwrap();
+        let human_pos = content
+            .find("### 2. 用户明确偏好与项目约定（高优先，冲突时以此为准）")
+            .expect("human section header missing");
+        let auto_pos = content
+            .find("### 3. Agent 过往观察与协作经验（低优先参考，与用户明确要求或当前指令冲突时自动退让）")
+            .expect("auto section header missing");
+        assert!(human_pos < auto_pos);
+        assert!(content.contains("[项目 / style] 禁用感叹号"));
+        assert!(content.contains("[项目·AI自动记 / lesson] 修改报价表时勿动列宽"));
+        assert!(bundle.ast_tokens <= MAX_AST_MEMORY_TOKENS);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

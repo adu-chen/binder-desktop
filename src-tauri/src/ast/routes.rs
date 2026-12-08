@@ -31,6 +31,7 @@ fn user_or_workspace_entry(
                     "status": e.status,
                     "enabled": e.enabled,
                     "originTurn": e.origin_turn,
+                    "sourceTier": e.source_tier,
                     "createdAt": e.created_at,
                     "scope": "user",
                 })
@@ -48,6 +49,7 @@ fn user_or_workspace_entry(
                     "status": e.status,
                     "enabled": e.enabled,
                     "originTurn": e.origin_turn,
+                    "sourceTier": e.source_tier,
                     "createdAt": e.created_at,
                     "scope": "workspace",
                 })
@@ -81,6 +83,7 @@ pub(crate) fn route_ast_list_entries(state: &AppState) -> Result<serde_json::Val
             "status": e.status,
             "enabled": e.enabled,
             "originTurn": e.origin_turn,
+            "sourceTier": e.source_tier,
             "createdAt": e.created_at,
             "scope": "user",
         }));
@@ -95,6 +98,7 @@ pub(crate) fn route_ast_list_entries(state: &AppState) -> Result<serde_json::Val
             "status": e.status,
             "enabled": e.enabled,
             "originTurn": e.origin_turn,
+            "sourceTier": e.source_tier,
             "createdAt": e.created_at,
             "scope": "workspace",
         }));
@@ -263,5 +267,43 @@ pub(crate) fn route_ast_revoke_entry(
         "scope": scope,
         "revoked": revoked,
         "entry": user_or_workspace_entry(&conn, &ws.workspace_id, entry_id, scope),
+    }))
+}
+
+/**
+ * @GOV
+ * codes:    BR-AST-DATA-004-API-AST-AST-MEMORY-945
+ * type:     API
+ * chain:    AST-MEMORY, IPC-CALL
+ * rules:    BR-AST-DATA-004
+ * boundary: in=EntryId | out=confirmedHumanAuthorityEntry(autoPromotedToL2)
+ */
+/// 路由 `ast.confirm_entry`：将 AI 自动沉淀的项目记忆一键确认为人类背书（`confirmed`，升至高优先 L2）。
+pub(crate) fn route_ast_confirm_entry(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let ws = active_ws(state)?;
+    let conn = lock_db(state)?;
+    let entry_id = request
+        .params
+        .get("entryId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let scope = resolve_scope(
+        entry_id,
+        request.params.get("scope").and_then(|v| v.as_str()),
+    );
+    let tier = if scope == "user" {
+        "manual".to_string()
+    } else {
+        ast::capture::confirm_memory(&conn, &ws.workspace_id, entry_id)?
+    };
+    Ok(serde_json::json!({
+        "ok": true,
+        "entryId": entry_id,
+        "scope": scope,
+        "sourceTier": tier,
     }))
 }

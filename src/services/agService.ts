@@ -1985,6 +1985,7 @@ async function startTurnWithOptions(
     let pausedForDecision = false;
     const originEpoch = currentWorkspaceEpoch();
     let lastEditToolBlocked = false;
+    const memoryMutatingToolCallIds = new Set<string>();
     let backendInvocationStarted = false;
     const finish = () => {
       if (settled) return;
@@ -2528,6 +2529,14 @@ async function startTurnWithOptions(
         case "tool_request": {
           // 工具卡 executing（PI-AG-08D · P0/P1 降噪）：提取自然语言目标摘要，不暴露原始 JSON。
           const paramObj = typeof ev.params === "object" && ev.params ? (ev.params as Record<string, unknown>) : undefined;
+          if (ev.toolName === "invoke_action") {
+            const actionId = typeof paramObj?.action_id === "string"
+              ? paramObj.action_id
+              : (typeof paramObj?.actionId === "string" ? paramObj.actionId : "");
+            if (actionId === "ast.save_preference" || actionId === "ast.revoke_memory") {
+              memoryMutatingToolCallIds.add(ev.toolCallId);
+            }
+          }
           const friendlyDetail = humanizeToolParams(ev.toolName, paramObj);
           const toolCallId = agStore.addToolCall(sessionId, ev.toolName, friendlyDetail, {
             id: ev.toolCallId,
@@ -2542,8 +2551,11 @@ async function startTurnWithOptions(
         case "tool_result": {
           // 工具卡 done/failed（PI-AG-08D）。结果摘要作 detail。
           const r = (ev.result ?? "").toString();
-          if (ev.success && (ev.toolName === "ast.save_preference" || ev.toolName === "ast.revoke_memory")) {
-            // AST 记忆写入/撤销后即时刷新左侧栏记忆库（BR-AST-DATA-002/003）。
+          const mutatesMemory = memoryMutatingToolCallIds.delete(ev.toolCallId)
+            || ev.toolName === "ast.save_preference"
+            || ev.toolName === "ast.revoke_memory";
+          if (ev.success && mutatesMemory) {
+            // AST 记忆写入/撤销（含经 invoke_action 调用）后即时刷新左侧栏记忆库（BR-AST-DATA-002/003）。
             emitBinderEvent("binder:memory-changed");
           }
           const summary = r.slice(0, 80) + (!ev.success ? diagnosticSummary(failureDiagnostic(ev.diagnostic)) : "");

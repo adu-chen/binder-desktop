@@ -10,6 +10,15 @@ use crate::ast::{store, user};
 use crate::types::MemoryInjection;
 use rusqlite::Connection;
 
+/// 权威层级优先级（数值越小越优先）：人类主导 L2（manual/explicit/confirmed）恒先于 Agent 自动记 L3（auto）。
+fn authority_priority(source_tier: &str) -> u8 {
+    if crate::ast::is_human_authored_tier(source_tier) {
+        0
+    } else {
+        1
+    }
+}
+
 /// 类型分级优先级（数值越小越优先）：preference/style 优先，session_context 最低。
 fn kind_priority(kind: &str) -> u8 {
     match kind {
@@ -47,9 +56,10 @@ pub fn supply_with_trace(
     session_id: Option<&str>,
 ) -> rusqlite::Result<Vec<MemoryInjection>> {
     let mut items = user::list_active(conn)?; // 本机全局，仅 preference/style
-    items.sort_by_key(|m| kind_priority(&m.memory_kind));
+    items.sort_by_key(|m| (authority_priority(&m.source_tier), kind_priority(&m.memory_kind)));
     let mut workspace_items = store::list_active(conn, workspace_id)?; // active+enabled + workspace 隔离
-    workspace_items.sort_by_key(|m| kind_priority(&m.memory_kind));
+    workspace_items
+        .sort_by_key(|m| (authority_priority(&m.source_tier), kind_priority(&m.memory_kind)));
     items.extend(workspace_items);
     if crate::ag::dev_log::track_a_enabled() {
         let ast_tokens: usize = items
@@ -171,5 +181,36 @@ mod tests {
             .find(|e| e.event == "memory.bundle_assembled" && e.trace_id.as_deref() == Some(tid.as_str()))
             .expect("memory.bundle_assembled should inherit active task-local trace_id");
         assert_eq!(hit.session_id.as_deref(), Some(sid.as_str()));
+    }
+
+    // covers: BR-AST-DATA-002, BR-AST-DATA-004
+    // 权威分层排序：人类主导 L2（manual/explicit/confirmed）恒先于 Agent 自动记 L3（auto）。
+    #[test]
+    fn ranks_human_authored_memories_before_auto_memories() {
+        let conn = fresh();
+        capture::capture_memory_with_source(
+            &conn,
+            "ws_rank",
+            "preference",
+            "AI 自动记的偏好",
+            "auto-action:t1",
+            "auto",
+        )
+        .unwrap();
+        capture::capture_memory_with_source(
+            &conn,
+            "ws_rank",
+            "fact",
+            "人类手动写的关键事实",
+            "manual:ui",
+            "manual",
+        )
+        .unwrap();
+        let out = supply(&conn, "ws_rank").unwrap();
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].source_tier, "manual");
+        assert_eq!(out[0].content, "人类手动写的关键事实");
+        assert_eq!(out[1].source_tier, "auto");
+        assert_eq!(out[1].content, "AI 自动记的偏好");
     }
 }

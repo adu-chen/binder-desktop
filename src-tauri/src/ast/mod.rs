@@ -19,9 +19,39 @@ pub mod user;
 /// Tauri command 适配层。
 pub mod routes;
 
-/// 写入结果（AST-MEM-UI-01）：`deduped=true` 表示命中已有 active 条目，未新增行。
+/// 写入结果（AST-MEM-UI-01 / AST-MEM-AUTO-01）：
+/// - `deduped=true`：命中已有 active 条目，未新增行；
+/// - `suppressed=true`：`auto` 写入命中用户已删除（revoked）指纹，静默抑制防复发。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemoryWriteOutcome {
     pub entry_id: String,
     pub deduped: bool,
+    pub source_tier: String,
+    pub suppressed: bool,
+}
+
+/// 归一化记忆内容指纹（忽略首尾空白、折叠连续空白并转小写），用于去重与已删除抑制。
+pub fn normalize_memory_fingerprint(content: &str) -> String {
+    content
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// 判定是否为人类主导记忆（L2：manual / explicit / confirmed），优先级高于 Agent 自动记忆（L3：auto）。
+pub fn is_human_authored_tier(source_tier: &str) -> bool {
+    source_tier != "auto"
+}
+
+/// 从 origin_turn 推断默认来源权威层。
+pub fn infer_source_tier(origin_turn: &str) -> &'static str {
+    let trimmed = origin_turn.trim();
+    if trimmed.starts_with("auto-action:") {
+        "auto"
+    } else if trimmed.starts_with("explicit-action:") {
+        "explicit"
+    } else {
+        "manual"
+    }
 }

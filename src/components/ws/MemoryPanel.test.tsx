@@ -11,6 +11,7 @@ vi.mock("../../services/astService", () => ({
   updateMemoryEntry: vi.fn(),
   setMemoryEntryEnabled: vi.fn(),
   revokeMemoryEntry: vi.fn(),
+  confirmMemoryEntry: vi.fn(),
 }));
 
 vi.mock("../../services/referencePayload", async (importOriginal) => {
@@ -25,7 +26,20 @@ const projectEntry: MemoryEntryDto = {
   status: "active",
   enabled: true,
   originTurn: "manual:ui",
+  sourceTier: "manual",
   createdAt: 1,
+  scope: "workspace",
+};
+
+const autoEntry: MemoryEntryDto = {
+  entryId: "mem_auto_1",
+  memoryKind: "lesson",
+  content: "修改报价表时勿动列宽",
+  status: "active",
+  enabled: true,
+  originTurn: "auto-action:t9",
+  sourceTier: "auto",
+  createdAt: 4,
   scope: "workspace",
 };
 
@@ -65,6 +79,7 @@ describe("MemoryPanel", () => {
     vi.mocked(astService.updateMemoryEntry).mockResolvedValue();
     vi.mocked(astService.setMemoryEntryEnabled).mockResolvedValue();
     vi.mocked(astService.revokeMemoryEntry).mockResolvedValue();
+    vi.mocked(astService.confirmMemoryEntry).mockResolvedValue();
   });
 
   afterEach(() => {
@@ -72,21 +87,33 @@ describe("MemoryPanel", () => {
     vi.clearAllMocks();
   });
 
-  it("renders user and project sections with entries", async () => {
-    mockList([userEntry, projectEntry]);
+  it("renders user and project sections with entries and source badges", async () => {
+    mockList([userEntry, projectEntry, autoEntry]);
     render(<MemoryPanel />);
     expect(await screen.findByText("所有项目禁用感叹号")).toBeTruthy();
     expect(screen.getByText("项目里用短句")).toBeTruthy();
-    expect(screen.getByText("所有项目（用户偏好）")).toBeTruthy();
+    expect(screen.getByText("修改报价表时勿动列宽")).toBeTruthy();
+    expect(screen.getByText("所有项目")).toBeTruthy();
     expect(screen.getByText("本项目")).toBeTruthy();
-    expect(screen.getByText(/自动带入/)).toBeTruthy();
+    expect(screen.getByText("AI 自动记")).toBeTruthy();
+    expect(screen.getAllByText("我定的").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("promotes an auto-generated memory to human authority on confirm click", async () => {
+    mockList([autoEntry]);
+    render(<MemoryPanel />);
+    expect(await screen.findByText("AI 自动记")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "确认" }));
+    await waitFor(() =>
+      expect(astService.confirmMemoryEntry).toHaveBeenCalledWith("mem_auto_1"),
+    );
   });
 
   it("creates a project memory through the editor dialog", async () => {
     mockList([projectEntry]);
     render(<MemoryPanel />);
     await screen.findByText("项目里用短句");
-    fireEvent.click(screen.getAllByRole("button", { name: "新建" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
     const dialog = await screen.findByTestId("memory-editor-dialog");
     fireEvent.change(within(dialog).getByLabelText("内容"), {
       target: { value: "新项目约定" },
@@ -104,10 +131,11 @@ describe("MemoryPanel", () => {
   it("creates a user-level preference with only preference/style kinds", async () => {
     mockList([]);
     render(<MemoryPanel />);
-    fireEvent.click(screen.getAllByRole("button", { name: "新建" })[1]);
+    fireEvent.click(screen.getByRole("button", { name: "新建全局偏好" }));
     const dialog = await screen.findByTestId("memory-editor-dialog");
     const kindSelect = within(dialog).getByLabelText("类型");
-    expect(within(kindSelect).queryByText("项目事实（设定、人物、进度）")).toBeNull();
+    expect(within(kindSelect).queryByText("项目共识（跨文档统一约定）")).toBeNull();
+    expect(within(kindSelect).queryByText("协作经验（编辑纠偏与注意事项）")).toBeNull();
     fireEvent.change(kindSelect, { target: { value: "style" } });
     fireEvent.change(within(dialog).getByLabelText("内容"), {
       target: { value: "所有项目都禁用感叹号" },
@@ -149,6 +177,6 @@ describe("MemoryPanel", () => {
     expect(screen.queryByText("已删除的项目事实")).toBeNull();
     fireEvent.click(screen.getByLabelText("显示已删除"));
     expect(await screen.findByText("已删除的项目事实")).toBeTruthy();
-    expect(screen.getByText("不可恢复")).toBeTruthy();
+    expect(screen.getByText("已撤销")).toBeTruthy();
   });
 });

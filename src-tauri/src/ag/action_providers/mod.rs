@@ -2024,6 +2024,7 @@ impl ActionProvider for LocalAssetsReadProvider {
                             "status": e.status,
                             "enabled": e.enabled,
                             "originTurn": e.origin_turn,
+                            "sourceTier": e.source_tier,
                             "scope": "user",
                         }));
                     }
@@ -2037,6 +2038,7 @@ impl ActionProvider for LocalAssetsReadProvider {
                             "status": e.status,
                             "enabled": e.enabled,
                             "originTurn": e.origin_turn,
+                            "sourceTier": e.source_tier,
                             "scope": "workspace",
                         }));
                     }
@@ -2055,38 +2057,69 @@ impl ActionProvider for LocalAssetsReadProvider {
                 ActionDomain::Asset,
                 ActionRuntime::BackendRust,
                 SideEffectTier::S1ReversibleLocal,
-                "仅在用户明确要求“记住某条写作偏好/风格/设定”时，受控写入当前工作区项目记忆或本机用户级写作偏好（严禁后台静默自动抽取）",
-                &["memory", "preference", "记住偏好", "保存写作习惯", "记录风格要求"],
+                "保存长期写作偏好、风格禁令、项目共识或协作经验：用户明确要求记住时用 source=\"explicit\"（高优先，可选 user 全局或 workspace 本项目）；回合内识别到高价值跨回合偏好、项目约定或纠偏教训时可自主调用 source=\"auto\"（低优先，仅限 workspace 本项目，切勿记录一次性临时指令）",
+                &[
+                    "memory",
+                    "preference",
+                    "lesson",
+                    "记住偏好",
+                    "保存写作习惯",
+                    "记录风格要求",
+                    "自动记忆",
+                    "沉淀经验",
+                ],
                 json!({
                     "type": "object",
                     "properties": {
                         "kind": {
                             "type": "string",
-                            "enum": ["preference", "style", "fact"],
-                            "description": "记忆类型：preference=写作偏好，style=风格/用词禁令，fact=核心设定（仅项目级；用户级只允许 preference/style）"
+                            "enum": ["preference", "style", "fact", "lesson"],
+                            "description": "记忆类型：preference=交付/写作偏好，style=文风/用词禁令，fact=项目关键共识（仅项目级），lesson=协作纠偏经验（仅项目级）；用户级仅允许 preference/style"
                         },
-                        "content": { "type": "string", "minLength": 1, "maxLength": 400, "description": "用户明确要求记住的精炼规则或设定" },
+                        "content": { "type": "string", "minLength": 1, "maxLength": 400, "description": "精炼的一句话长期规则、共识或协作经验（勿写一次性任务）" },
                         "scope": {
                             "type": "string",
                             "enum": ["workspace", "user"],
                             "default": "workspace",
-                            "description": "workspace=仅当前项目；user=本机全局所有项目生效（仅 preference/style，且不得写入项目私密事实）"
+                            "description": "workspace=仅当前项目；user=本机全局所有项目生效（仅 explicit 且仅 preference/style，严禁写入项目私密事实）"
+                        },
+                        "source": {
+                            "type": "string",
+                            "enum": ["explicit", "auto"],
+                            "default": "explicit",
+                            "description": "explicit=用户明确要求记住（高优先）；auto=Agent 回合内自主沉淀的高价值长期偏好/经验（低优先，仅限 workspace）"
                         }
                     },
                     "required": ["kind", "content"]
                 }),
-                Some(json!({ "kind": "style", "content": "全文禁用感叹号与空洞套话" })),
+                Some(json!({ "kind": "style", "content": "全文禁用感叹号与空洞套话", "source": "explicit" })),
                 None,
                 5_000,
             ),
             Arc::new(|handle, params| {
                 let kind = params.get("kind").and_then(Value::as_str).unwrap_or("").trim();
                 let content = params.get("content").and_then(Value::as_str).unwrap_or("").trim();
-                let scope = params
+                let source = params
+                    .get("source")
+                    .and_then(Value::as_str)
+                    .unwrap_or("explicit")
+                    .trim();
+                let is_auto = source == "auto";
+                let requested_scope = params
                     .get("scope")
                     .and_then(Value::as_str)
                     .unwrap_or("workspace")
                     .trim();
+                // 安全红线：auto 自主记忆只允许落当前 workspace，绝不私自写全局 user 偏好。
+                if is_auto && requested_scope == "user" {
+                    return Err(IpcError::new(
+                        "AST_AUTO_USER_FORBIDDEN",
+                        "Agent 自主记忆（source=auto）仅允许写入当前项目（workspace），不得自动写入所有项目（user）",
+                        false,
+                        false,
+                    ));
+                }
+                let scope = if is_auto { "workspace" } else { requested_scope };
                 if content.is_empty() || content.chars().count() > 400 {
                     return Err(IpcError::new(
                         "AST_INVALID_CONTENT",
@@ -2095,32 +2128,103 @@ impl ActionProvider for LocalAssetsReadProvider {
                         false,
                     ));
                 }
-                let origin = format!("explicit-action:{}", handle.read().turn_id());
-                let (entry_id, deduped) = if scope == "user" {
-                    let outcome = handle.mutate_local_assets_db(|conn| {
+                let origin = if is_auto {
+                    format!("auto-action:{}", handle.read().turn_id())
+                } else {
+                    format!("explicit-action:{}", handle.read().turn_id())
+                };
+                let outcome = if scope == "user" {
+                    handle.mutate_local_assets_db(|conn| {
                         crate::ast::user::create_memory_detailed(conn, kind, content, &origin)
-                    })?;
-                    (outcome.entry_id, outcome.deduped)
+                    })?
                 } else {
                     let ws_id = handle.read().workspace_id().to_string();
-                    let outcome = handle.mutate_local_assets_db(|conn| {
-                        crate::ast::capture::capture_memory_detailed(
+                    let tier = if is_auto { "auto" } else { "explicit" };
+                    handle.mutate_local_assets_db(|conn| {
+                        crate::ast::capture::capture_memory_with_source(
                             conn,
                             &ws_id,
                             kind,
                             content,
                             &origin,
+                            tier,
                         )
-                    })?;
-                    (outcome.entry_id, outcome.deduped)
+                    })?
                 };
                 Ok(json!({
                     "ok": true,
-                    "entryId": entry_id,
+                    "entryId": outcome.entry_id,
                     "kind": kind,
                     "scope": if scope == "user" { "user" } else { "workspace" },
-                    "deduped": deduped,
+                    "sourceTier": outcome.source_tier,
+                    "deduped": outcome.deduped,
+                    "suppressed": outcome.suppressed,
                     "reversibleBy": "ast.revoke_memory",
+                }))
+            }),
+        )?;
+
+        registry.register_s0(
+            make_spec(
+                "ast.search_memory",
+                ActionDomain::Asset,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "按关键词检索当前工作区项目记忆与用户级全局偏好（用于超出常驻直注预算后的按需召回）",
+                &["memory", "search", "检索记忆", "查记忆", "回忆"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "空格分隔的关键词（留空则返回前 limit 条）" },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 30, "default": 10 }
+                    }
+                }),
+                Some(json!({ "query": "报价表", "limit": 10 })),
+                None,
+                5_000,
+            ),
+            Arc::new(|handle, params| {
+                let query = params.get("query").and_then(Value::as_str).unwrap_or("");
+                let limit = params
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .map(|n| n.clamp(1, 30) as usize)
+                    .unwrap_or(10);
+                let hits = handle.query_db(|conn| {
+                    let mut out = Vec::new();
+                    for item in crate::ast::user::search_active(conn, query, limit).map_err(|e| {
+                        IpcError::new("AST_DB_ERROR", &format!("检索用户级记忆失败: {e}"), true, false)
+                    })? {
+                        out.push(json!({
+                            "entryId": item.entry_id,
+                            "scope": item.scope,
+                            "memoryKind": item.memory_kind,
+                            "sourceTier": item.source_tier,
+                            "content": item.content,
+                        }));
+                    }
+                    let remain = limit.saturating_sub(out.len()).max(1);
+                    for item in crate::ast::store::search_active(conn, handle.workspace_id(), query, remain)
+                        .map_err(|e| {
+                            IpcError::new("AST_DB_ERROR", &format!("检索项目记忆失败: {e}"), true, false)
+                        })?
+                    {
+                        if out.len() >= limit {
+                            break;
+                        }
+                        out.push(json!({
+                            "entryId": item.entry_id,
+                            "scope": item.scope,
+                            "memoryKind": item.memory_kind,
+                            "sourceTier": item.source_tier,
+                            "content": item.content,
+                        }));
+                    }
+                    Ok(out)
+                })?;
+                Ok(json!({
+                    "count": hits.len(),
+                    "entries": hits,
                 }))
             }),
         )?;

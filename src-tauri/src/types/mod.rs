@@ -920,6 +920,8 @@ pub struct MemoryInjection {
     pub scope: String,
     /// 是否参与自动注入（供给过滤，非生命周期状态）。
     pub enabled: bool,
+    /// 来源权威分层：manual / explicit / confirmed（人类主导 L2）| auto（Agent 自动记 L3）。
+    pub source_tier: String,
 }
 
 /// TaskRun 事件投影状态（TERM-AG-015 · SM-AG-04，BR-SYS-STATE-008）。

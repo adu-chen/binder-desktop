@@ -595,6 +595,22 @@ const MIGRATIONS: &[Migration] = &[
               CREATE INDEX IF NOT EXISTS idx_user_memory_entries_status_enabled
                   ON user_memory_entries(status, enabled);",
     },
+    Migration {
+        version: 30,
+        // AST-MEM-AUTO-01：来源权威分层（manual/explicit/confirmed=人类主导 L2；auto=Agent 自动记 L3），
+        // 保留 origin_turn 溯源，支持自动条目一键确认升格与删除抑制（防重复写回）。
+        sql: "ALTER TABLE memory_entries ADD COLUMN source_tier TEXT NOT NULL DEFAULT 'manual';
+              UPDATE memory_entries SET source_tier = CASE
+                  WHEN origin_turn LIKE 'auto-action:%' THEN 'auto'
+                  WHEN origin_turn LIKE 'explicit-action:%' THEN 'explicit'
+                  ELSE 'manual'
+              END;
+              ALTER TABLE user_memory_entries ADD COLUMN source_tier TEXT NOT NULL DEFAULT 'manual';
+              UPDATE user_memory_entries SET source_tier = CASE
+                  WHEN origin_turn LIKE 'explicit-action:%' THEN 'explicit'
+                  ELSE 'manual'
+              END;",
+    },
 ];
 
 fn now_millis() -> i64 {

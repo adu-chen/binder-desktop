@@ -17,6 +17,7 @@ pub struct MemoryManageEntry {
     pub status: String,
     pub enabled: bool,
     pub origin_turn: String,
+    pub source_tier: String,
     pub created_at: i64,
     pub scope: String,
 }
@@ -37,7 +38,7 @@ pub fn list_active(
     workspace_id: &str,
 ) -> rusqlite::Result<Vec<MemoryInjection>> {
     let mut stmt = conn.prepare(
-        "SELECT entry_id, memory_kind, content, origin_turn FROM memory_entries \
+        "SELECT entry_id, memory_kind, content, origin_turn, source_tier FROM memory_entries \
          WHERE workspace_id=?1 AND status='active' AND enabled=1 ORDER BY created_at ASC",
     )?;
     let rows = stmt.query_map([workspace_id], |r| {
@@ -48,6 +49,7 @@ pub fn list_active(
             origin_turn: r.get(3)?,
             scope: "workspace".to_string(),
             enabled: true,
+            source_tier: r.get(4)?,
         })
     })?;
     rows.collect()
@@ -110,10 +112,10 @@ pub fn list_manageable_with(
     include_revoked: bool,
 ) -> rusqlite::Result<Vec<MemoryManageEntry>> {
     let sql = if include_revoked {
-        "SELECT entry_id, memory_kind, content, status, enabled, origin_turn, created_at \
+        "SELECT entry_id, memory_kind, content, status, enabled, origin_turn, source_tier, created_at \
          FROM memory_entries WHERE workspace_id=?1 ORDER BY created_at ASC"
     } else {
-        "SELECT entry_id, memory_kind, content, status, enabled, origin_turn, created_at \
+        "SELECT entry_id, memory_kind, content, status, enabled, origin_turn, source_tier, created_at \
          FROM memory_entries WHERE workspace_id=?1 AND status='active' ORDER BY created_at ASC"
     };
     let mut stmt = conn.prepare(sql)?;
@@ -125,11 +127,36 @@ pub fn list_manageable_with(
             status: r.get(3)?,
             enabled: r.get::<_, i64>(4)? != 0,
             origin_turn: r.get(5)?,
-            created_at: r.get(6)?,
+            source_tier: r.get(6)?,
+            created_at: r.get(7)?,
             scope: "workspace".to_string(),
         })
     })?;
     rows.collect()
+}
+
+/// 按关键词检索当前 workspace 的 active+enabled 记忆（AST-MEM-AUTO-01 按需召回兜底；纯本地零向量依赖）。
+pub fn search_active(
+    conn: &Connection,
+    workspace_id: &str,
+    query: &str,
+    limit: usize,
+) -> rusqlite::Result<Vec<MemoryInjection>> {
+    let terms: Vec<String> = query
+        .split_whitespace()
+        .map(|t| t.trim().to_lowercase())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let mut items = list_active(conn, workspace_id)?;
+    if !terms.is_empty() {
+        items.retain(|item| {
+            let haystack = format!("{} {}", item.memory_kind, item.content).to_lowercase();
+            terms.iter().any(|t| haystack.contains(t))
+        });
+    }
+    items.sort_by_key(|m| if crate::ast::is_human_authored_tier(&m.source_tier) { 0u8 } else { 1u8 });
+    items.truncate(limit.max(1));
+    Ok(items)
 }
 
 #[cfg(test)]

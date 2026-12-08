@@ -14,8 +14,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const MAX_WORKSPACE_ACTIVE_MEMORIES: i64 = 200;
 /// 单条记忆内容上限（字符）。
 pub const MAX_MEMORY_CONTENT_CHARS: usize = 400;
-/// MVP 项目级允许的类型；`session_context` 暂停新增，旧数据仍可读。
-pub const WORKSPACE_MEMORY_KINDS: &[&str] = &["preference", "style", "fact"];
+/// 项目级允许的类型（AST-MEM-AUTO-01 新增 lesson 协作经验；`session_context` 暂停新增，旧数据仍可读）。
+pub const WORKSPACE_MEMORY_KINDS: &[&str] = &["preference", "style", "fact", "lesson"];
 
 fn now_millis() -> i64 {
     SystemTime::now()
@@ -112,13 +112,33 @@ pub fn capture_memory_detailed(
     content: &str,
     origin_turn: &str,
 ) -> Result<crate::ast::MemoryWriteOutcome, IpcError> {
+    let inferred = crate::ast::infer_source_tier(origin_turn);
+    capture_memory_with_source(conn, workspace_id, memory_kind, content, origin_turn, inferred)
+}
+
+/// 带来源权威分层的受控写入（AST-MEM-AUTO-01）：
+/// - `source_tier` 枚举：`manual` | `explicit` | `confirmed`（人类主导 L2）| `auto`（Agent 自动记 L3）；
+/// - `auto` 写入命中同 workspace+kind 已撤销（revoked）指纹时静默抑制（`suppressed=true`），绝不反复写回；
+/// - `auto` 命中已有 L2 active 去重时绝不降级原条目的 `source_tier`。
+pub fn capture_memory_with_source(
+    conn: &Connection,
+    workspace_id: &str,
+    memory_kind: &str,
+    content: &str,
+    origin_turn: &str,
+    source_tier: &str,
+) -> Result<crate::ast::MemoryWriteOutcome, IpcError> {
     let kind = memory_kind.trim();
     let content = content.trim();
     let origin = origin_turn.trim();
+    let tier = match source_tier.trim() {
+        "manual" | "explicit" | "confirmed" | "auto" => source_tier.trim(),
+        _ => crate::ast::infer_source_tier(origin),
+    };
     if !WORKSPACE_MEMORY_KINDS.contains(&kind) {
         return Err(IpcError::new(
             "AST_INVALID_KIND",
-            "记忆类型非法：项目级仅允许 preference/style/fact（session_context 暂停新增）",
+            "记忆类型非法：项目级仅允许 preference/style/fact/lesson",
             false,
             false,
         ));
@@ -139,12 +159,36 @@ pub fn capture_memory_detailed(
             false,
         ));
     }
-    if let Some(existing) = find_active_duplicate(conn, workspace_id, kind, content)
+    if let Some((existing_id, existing_tier)) = find_active_duplicate(conn, workspace_id, kind, content)
         .map_err(|e| IpcError::new("AST_DB_ERROR", &format!("记忆去重查询失败: {e}"), true, false))?
     {
+        // 若原条目是 auto 而本次是人类显式/手动重复写入，顺势升格为人类背书（confirmed）。
+        let final_tier = if existing_tier == "auto" && crate::ast::is_human_authored_tier(tier) {
+            let _ = conn.execute(
+                "UPDATE memory_entries SET source_tier='confirmed' WHERE entry_id=?1 AND workspace_id=?2",
+                (&existing_id, workspace_id),
+            );
+            "confirmed".to_string()
+        } else {
+            existing_tier
+        };
         return Ok(crate::ast::MemoryWriteOutcome {
-            entry_id: existing,
+            entry_id: existing_id,
             deduped: true,
+            source_tier: final_tier,
+            suppressed: false,
+        });
+    }
+    // 删除抑制（防诈尸）：仅针对 auto 自动写入，命中同 workspace+kind 已撤销指纹直接静默抑制。
+    if tier == "auto"
+        && has_revoked_fingerprint(conn, workspace_id, kind, content)
+            .map_err(|e| IpcError::new("AST_DB_ERROR", &format!("记忆抑制查询失败: {e}"), true, false))?
+    {
+        return Ok(crate::ast::MemoryWriteOutcome {
+            entry_id: String::new(),
+            deduped: false,
+            source_tier: "auto".to_string(),
+            suppressed: true,
         });
     }
     let count: i64 = conn
@@ -165,14 +209,16 @@ pub fn capture_memory_detailed(
     let entry_id = gen_entry_id();
     conn.execute(
         "INSERT INTO memory_entries \
-         (entry_id, workspace_id, memory_kind, content, origin_turn, status, enabled, created_at, revoked_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, 'active', 1, ?6, NULL)",
-        (&entry_id, workspace_id, kind, content, origin, now_millis()),
+         (entry_id, workspace_id, memory_kind, content, origin_turn, status, enabled, source_tier, created_at, revoked_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, 'active', 1, ?6, ?7, NULL)",
+        (&entry_id, workspace_id, kind, content, origin, tier, now_millis()),
     )
     .map_err(|e| IpcError::new("AST_DB_ERROR", &format!("记忆落库失败: {e}"), true, false))?;
     Ok(crate::ast::MemoryWriteOutcome {
         entry_id,
         deduped: false,
+        source_tier: tier.to_string(),
+        suppressed: false,
     })
 }
 
@@ -192,14 +238,42 @@ fn find_active_duplicate(
     workspace_id: &str,
     memory_kind: &str,
     content: &str,
-) -> rusqlite::Result<Option<String>> {
-    conn.query_row(
-        "SELECT entry_id FROM memory_entries \
-         WHERE workspace_id=?1 AND memory_kind=?2 AND content=?3 AND status='active' LIMIT 1",
-        (workspace_id, memory_kind, content),
-        |r| r.get(0),
-    )
-    .optional()
+) -> rusqlite::Result<Option<(String, String)>> {
+    let target_fp = crate::ast::normalize_memory_fingerprint(content);
+    let mut stmt = conn.prepare(
+        "SELECT entry_id, content, source_tier FROM memory_entries \
+         WHERE workspace_id=?1 AND memory_kind=?2 AND status='active'",
+    )?;
+    let rows = stmt.query_map((workspace_id, memory_kind), |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+    })?;
+    for row in rows {
+        let (id, existing_content, tier) = row?;
+        if crate::ast::normalize_memory_fingerprint(&existing_content) == target_fp {
+            return Ok(Some((id, tier)));
+        }
+    }
+    Ok(None)
+}
+
+fn has_revoked_fingerprint(
+    conn: &Connection,
+    workspace_id: &str,
+    memory_kind: &str,
+    content: &str,
+) -> rusqlite::Result<bool> {
+    let target_fp = crate::ast::normalize_memory_fingerprint(content);
+    let mut stmt = conn.prepare(
+        "SELECT content FROM memory_entries \
+         WHERE workspace_id=?1 AND memory_kind=?2 AND status='revoked'",
+    )?;
+    let rows = stmt.query_map((workspace_id, memory_kind), |r| r.get::<_, String>(0))?;
+    for row in rows {
+        if crate::ast::normalize_memory_fingerprint(&row?) == target_fp {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /**
@@ -273,12 +347,65 @@ pub fn update_memory(
         ));
     }
     conn.execute(
-        "UPDATE memory_entries SET content=?1 \
+        "UPDATE memory_entries SET content=?1, \
+         source_tier = CASE WHEN source_tier='auto' THEN 'confirmed' ELSE source_tier END \
          WHERE entry_id=?2 AND workspace_id=?3 AND status='active'",
         (content, entry_id, workspace_id),
     )
     .map_err(|e| IpcError::new("AST_DB_ERROR", &format!("记忆更新失败: {e}"), true, false))?;
     Ok(())
+}
+
+/**
+ * @GOV
+ * codes:    BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-915
+ * type:     EFFECT
+ * chain:    AST-MEMORY
+ * rules:    BR-AST-DATA-004
+ * boundary: in=workspaceIdEntryId | out=confirmedHumanAuthorityEntry(autoPromotedToL2,rejectsRevoked)
+ */
+/// 确认升格（AST-MEM-AUTO-01）：将当前工作区 active 的 `auto` 条目升格为人类背书（`confirmed`，L2），
+/// 保留原始 `origin_turn` 溯源；已是人类主导层级时幂等返回；已撤销/不存在报错。
+pub fn confirm_memory(
+    conn: &Connection,
+    workspace_id: &str,
+    entry_id: &str,
+) -> Result<String, IpcError> {
+    let row: Option<(String, String)> = conn
+        .query_row(
+            "SELECT status, source_tier FROM memory_entries WHERE entry_id=?1 AND workspace_id=?2",
+            (entry_id, workspace_id),
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| IpcError::new("AST_DB_ERROR", &format!("记忆查询失败: {e}"), true, false))?;
+    match row {
+        Some((status, tier)) if status == "active" => {
+            if tier == "auto" {
+                conn.execute(
+                    "UPDATE memory_entries SET source_tier='confirmed' \
+                     WHERE entry_id=?1 AND workspace_id=?2 AND status='active'",
+                    (entry_id, workspace_id),
+                )
+                .map_err(|e| IpcError::new("AST_DB_ERROR", &format!("记忆确认升格失败: {e}"), true, false))?;
+                Ok("confirmed".to_string())
+            } else {
+                Ok(tier)
+            }
+        }
+        Some(_) => Err(IpcError::new(
+            "AST_MEMORY_IMMUTABLE",
+            "已撤销的记忆不可确认或恢复",
+            false,
+            false,
+        )),
+        None => Err(IpcError::new(
+            "AST_MEMORY_NOT_FOUND",
+            "当前工作区未找到该记忆条目",
+            false,
+            false,
+        )),
+    }
 }
 
 /**
@@ -530,5 +657,59 @@ mod tests {
         assert!(!revoke_memory(&conn, "nope").unwrap());
         // 撤销后仍为 revoked（无复活路径）
         assert_eq!(status_of(&conn, &id), "revoked");
+    }
+
+    // covers: BR-AST-DATA-004, BR-AST-DATA-003
+    // AST-MEM-AUTO-01：auto 写入受已撤销指纹抑制、支持 lesson 类型、一键确认升格 L2、用户级拒绝 auto。
+    #[test]
+    fn auto_memory_supports_lesson_revoked_suppression_and_confirm_promotion() {
+        let conn = fresh();
+        let auto_out = capture_memory_with_source(
+            &conn,
+            "ws1",
+            "lesson",
+            "修改报价表时勿动列宽与合计公式",
+            "auto-action:t1",
+            "auto",
+        )
+        .unwrap();
+        assert!(!auto_out.deduped);
+        assert!(!auto_out.suppressed);
+        assert_eq!(auto_out.source_tier, "auto");
+
+        // 确认升格为 L2（confirmed），原 origin_turn 保持可溯源
+        let promoted = confirm_memory(&conn, "ws1", &auto_out.entry_id).unwrap();
+        assert_eq!(promoted, "confirmed");
+        let active = crate::ast::store::list_active(&conn, "ws1").unwrap();
+        assert_eq!(active[0].source_tier, "confirmed");
+        assert_eq!(active[0].origin_turn, "auto-action:t1");
+
+        // 撤销后，后续 auto 再写同指纹内容必须静默抑制（防诈尸），人类手动新建不受限
+        assert!(revoke_memory_scoped(&conn, "ws1", &auto_out.entry_id).unwrap());
+        let suppressed = capture_memory_with_source(
+            &conn,
+            "ws1",
+            "lesson",
+            "  修改报价表时勿动列宽与合计公式  ",
+            "auto-action:t2",
+            "auto",
+        )
+        .unwrap();
+        assert!(suppressed.suppressed);
+        assert!(suppressed.entry_id.is_empty());
+        assert!(crate::ast::store::list_active(&conn, "ws1").unwrap().is_empty());
+
+        // 用户级严禁 auto 写入
+        assert_eq!(
+            crate::ast::user::create_memory_detailed(
+                &conn,
+                "preference",
+                "禁止自动进全局",
+                "auto-action:t3",
+            )
+            .unwrap_err()
+            .code,
+            "AST_AUTO_USER_FORBIDDEN"
+        );
     }
 }

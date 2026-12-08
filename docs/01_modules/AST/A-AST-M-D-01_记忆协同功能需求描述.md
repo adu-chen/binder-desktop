@@ -166,3 +166,4 @@ open_issues: 用户画像/账号级隔离不在本期；本机全局不等于账
 | 2026-08-13 | v1.3 | 对齐 Agent 1.0 能力基线：AST 保留为本地资产路线，但自动记忆写入/注入退出默认主链；REQ-AST-003 改为后续 Profile 的自动供给与 1.0 的显式引用边界。 |
 | 2026-08-14 | v1.4 | AG-1.0-R5C-MEMORY-EXTERNAL-READ-REQUIREMENTS-01：项目长期记忆确认进入 P1 的 workspace 本地用户管理路径；`agent-edit-1.0` 不自动写入、提议、检索或注入，只有用户明确选择的条目经 REF 作为 data-only 引用进入回合；外部文件不会自动转存为记忆。 |
 | 2026-12-08 | v1.5 | AST-MEM-UI-01 + AST-MEM-USER-01：按人类 M1/M2/M3 决策回写——REQ-AST-002 改为“用户明确要求时经 ast.save_preference S1 直写 + 可编辑/停用/撤销”，REQ-AST-003 改为“默认自动注入 active+enabled（用户级 100 tok + 项目级 150 tok，总 ≤250 tok，DATA-ONLY）+ 显式引用补充”，新增 REQ-AST-005 本机全局用户级写作偏好（仅 preference/style）；同步 §3.1、§6、§7、§8；REQ-AST-001 增补启停语义。 |
+| 2026-12-08 | v1.6 | AST-MEM-AUTO-01：新增回合内 Agent 自主记忆渠道（`source="auto"`，仅限本项目 workspace，L3 低优先参考；用户主导 `manual/explicit/confirmed` 为 L2 高优先；删除抑制防重复写回；新增 `lesson` 协作经验类型与面板一键「确认」升格；供给预算扩至 100/150/100 ≤350 tok 并分块标明冲突退让规则，补 `ast.search_memory` 按需本地检索）。 |
