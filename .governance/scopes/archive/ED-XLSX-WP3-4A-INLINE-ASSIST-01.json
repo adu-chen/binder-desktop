@@ -1,0 +1,42 @@
+{
+  "id": "ED-XLSX-WP3-4A-INLINE-ASSIST-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「下一步WP-3.4 AI InlineAssistPopover」，按 WP-3.4a 交付 XLSX ⌘K 局部 AI 弹窗与公式解释。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP3-4A-INLINE-ASSIST-01.md",
+  "scope_reason": "复用 ag_request_assist 与受控手工事务，为表格选区补齐 ⌘K 局部 AI 修改、解释公式与结果解析；⌘⇧K 保留引用至 AI。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP3-4A-INLINE-ASSIST-01.md",
+    ".governance/scopes/ED-XLSX-WP3-4A-INLINE-ASSIST-01.json",
+    ".governance/active_scope.json",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/ed/sheet/hooks/useSheetKeyboard.ts",
+    "src/components/ed/sheet/overlays/GridContextMenu.tsx",
+    "src/components/ed/sheet/overlays/SheetInlineAssistPopover.tsx",
+    "src/sheet/interaction/AssistTableParse.ts",
+    "src/sheet/sheetCore.test.ts",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src/components/de/**"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "WP-3.4 其余两项未纳入本单：xlsx_export_visual（图表/选区离屏高清导出）与 resources/prompts/format/xlsx.md 重写，建议分别立单。",
+    "局部 AI 结果为整块粘贴语义：若模型返回的行列多于选区会向右下扩展；未按选区尺寸强制裁剪。",
+    "公式解释仅展示文字，未提供「插入为批注/备注」动作（XLSX 批注能力尚未接入）。",
+    "⌘K 从引用改为局部修改，⌘⇧K 承接引用；右键菜单提示已同步，但外部文档/快捷键说明若仍写 ⌘K 需后续同步。",
+    "ADUS 未刷新，本轮无新增 @GOV ID。"
+  ],
+  "_archived_at": "2026-12-08T04:05:00Z"
+}

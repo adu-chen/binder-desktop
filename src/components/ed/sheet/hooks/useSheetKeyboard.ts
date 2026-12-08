@@ -46,7 +46,8 @@ export interface UseSheetKeyboardOptions {
   onPrintSheet?: () => void;
   /** WP-2.5：⌘⇧V 仅粘贴值。 */
   onPasteValuesOnly?: () => void;
-  /** WP-2.5：⌘K 引用选区至 AI（与网格右键「引用至 AI」同源）。 */
+  /** WP-3.4：⌘K 打开表格局部 AI 修改弹窗；⌘⇧K 引用选区至 AI（与网格右键同源）。 */
+  onInlineAssist?: () => void;
   onCiteToAgent?: () => void;
   /** WP-2.5B：Esc 取消已激活/锁定的格式刷。 */
   onCancelFormatPainter?: () => void;
@@ -92,6 +93,7 @@ export function useSheetKeyboard({
   onPrintSheet,
   onPasteValuesOnly,
   onCiteToAgent,
+  onInlineAssist,
   onCancelFormatPainter,
 }: UseSheetKeyboardOptions) {
   // 全局快捷键（隐藏保活 Tab 不抢占快捷键；只读预览态仅允许复制）
@@ -132,7 +134,8 @@ export function useSheetKeyboard({
       }
       if (!editing && key === "k") {
         e.preventDefault();
-        onCiteToAgent?.();
+        if (e.shiftKey) onCiteToAgent?.();
+        else onInlineAssist?.();
         return;
       }
       if (!e.shiftKey && key === "s") {

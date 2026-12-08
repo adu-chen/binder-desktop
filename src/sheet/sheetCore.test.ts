@@ -39,6 +39,7 @@ import {
   resolveSortTarget,
   serializeSheetToCsv,
 } from "./interaction/SheetDataOps";
+import { parseAssistTableText, stripAssistCodeFence } from "./interaction/AssistTableParse";
 import { summarizeXlsxProposalChanges } from "./interaction/XlsxProposalSummary";
 import { extractChartSeries } from "../components/ed/sheet/overlays/FloatingChartLayer";
 import {
@@ -1222,5 +1223,34 @@ describe("XlsxProposalSummary（WP-3.3 提案变更摘要）", () => {
     expect(summary.cellCount).toBe(1);
     expect(summary.tags).toContain("数据 1 格");
     expect(summary.items).toHaveLength(1); // 未知算子不产生 item，仅回退出的 cells
+  });
+});
+
+// covers: BR-AG-STATE-003
+describe("AssistTableParse（WP-3.4 局部 AI 结果解析）", () => {
+  it("解析 TSV 并去除代码围栏", () => {
+    const parsed = parseAssistTableText("```\n名称\t金额\nA\t1200\n```");
+    expect(parsed.rows).toEqual([
+      ["名称", "金额"],
+      ["A", "1200"],
+    ]);
+    expect(parsed.lookedLikeTable).toBe(true);
+    expect(stripAssistCodeFence("```tsv\na\tb\n```")).toBe("a\tb");
+  });
+
+  it("解析 Markdown 表格并丢弃分隔行/还原转义竖线", () => {
+    const parsed = parseAssistTableText(
+      "| 名称 | 备注 |\n| --- | --- |\n| A\\|B | 首行 |\n",
+    );
+    expect(parsed.rows).toEqual([
+      ["名称", "备注"],
+      ["A|B", "首行"],
+    ]);
+  });
+
+  it("非表格纯文本按单列处理，空输入返回空矩阵", () => {
+    expect(parseAssistTableText("只有一行说明").rows).toEqual([["只有一行说明"]]);
+    expect(parseAssistTableText("   ").rows).toEqual([]);
+    expect(parseAssistTableText("a\tb\nc\td", 1, 1).rows).toEqual([["a"]]);
   });
 });

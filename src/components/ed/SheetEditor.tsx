@@ -95,6 +95,10 @@ import {
   serializeMatrixToCsv,
   serializeMatrixToMarkdown,
 } from "../../sheet/interaction/SheetDataOps";
+import { requestAssist } from "../../services/agAssistService";
+import { modelStore } from "../../store/modelStore";
+import { parseAssistTableText } from "../../sheet/interaction/AssistTableParse";
+import { SheetInlineAssistPopover, type SheetInlineAssistAnchor } from "./sheet/overlays/SheetInlineAssistPopover";
 import { EditorStatusBar, type StatusMetrics } from "./EditorStatusBar";
 import { UnsavedChangesDock } from "./UnsavedChangesDock";
 import { SheetRibbon } from "./sheet/SheetRibbon";
@@ -333,6 +337,18 @@ export function SheetEditor({
   const prevRibbonOverlayHeightRef = useRef(0);
   const [freezeCols, setFreezeCols] = useState(0);
   const [fillPreview, setFillPreview] = useState<GridRange | null>(null);
+  const [inlineAssist, setInlineAssist] = useState<{
+    anchor: SheetInlineAssistAnchor;
+    range: GridRange;
+    selectionPreview: string;
+    selectionText: string;
+  } | null>(null);
+  const [assistMode, setAssistMode] = useState<"edit" | "explain">("edit");
+  const [assistPreview, setAssistPreview] = useState<string | null>(null);
+  const [assistGenerating, setAssistGenerating] = useState(false);
+  const [assistError, setAssistError] = useState<string | null>(null);
+  const assistSeqRef = useRef(0);
+  const assistRequestRef = useRef<string | null>(null);
   const [clipboardRange, setClipboardRange] = useState<GridRange | null>(null);
   const [resizeGuideX, setResizeGuideX] = useState<number | null>(null);
   const [resizeGuideY, setResizeGuideY] = useState<number | null>(null);
@@ -2904,6 +2920,7 @@ export function SheetEditor({
     setLastPaste,
     onPrintSheet: () => openPrintPreview(),
     onPasteValuesOnly: () => void handlePasteFromClipboard(true),
+    onInlineAssist: () => openInlineAssist("edit"),
     onCiteToAgent: () => handleCiteToAgent(),
     onCancelFormatPainter: cancelFormatPainter,
   });
@@ -3293,6 +3310,130 @@ export function SheetEditor({
     } finally {
       setBatchAdjudicating(false);
     }
+  };
+
+  const openInlineAssist = useCallback(
+    (mode: "edit" | "explain" = "edit") => {
+      if (readOnly || editing || !activeSheet || !activeData || !activeLayout) return;
+      const range: GridRange =
+        selections[0] ?? {
+          startRow: activeRow,
+          startCol: activeCol,
+          endRow: activeRow,
+          endCol: activeCol,
+        };
+      const selectionText = serializeSelectionToTsv(activeData, range);
+      const rect = activeLayout.rangeScreenRect(
+        range,
+        scrollPosRef.current.left,
+        scrollPosRef.current.top,
+      );
+      const host = canvasRef.current?.getBoundingClientRect();
+      const width = Math.max(340, Math.min(460, rect.width + 96));
+      const x = Math.max(
+        8,
+        Math.min((host?.left ?? 0) + rect.x, window.innerWidth - width - 8),
+      );
+      const y = (host?.top ?? 0) + rect.y + Math.min(rect.height, 180) + 6;
+      setInlineAssist({
+        anchor: { x, y, width, placement: "bottom" },
+        range,
+        selectionPreview: formatSelectionLabel(activeRow, activeCol, range),
+        selectionText,
+      });
+      setAssistMode(mode);
+      setAssistPreview(null);
+      setAssistError(null);
+      assistRequestRef.current = null;
+    },
+    [
+      readOnly,
+      editing,
+      activeSheet,
+      activeData,
+      activeLayout,
+      selections,
+      activeRow,
+      activeCol,
+    ],
+  );
+
+  const generateInlineAssist = (instruction: string, mode: "edit" | "explain") => {
+    if (!inlineAssist || !activeSheet) return;
+    const requestId = `xlsx-assist-${Date.now()}-${(assistSeqRef.current += 1)}`;
+    assistRequestRef.current = requestId;
+    setAssistGenerating(true);
+    setAssistError(null);
+    setAssistPreview("");
+    let provider: string | undefined;
+    let model: string | undefined;
+    try {
+      const resolved = modelStore.resolveFor("inlineAssist");
+      provider = resolved.provider;
+      model = resolved.model;
+    } catch (e) {
+      setAssistError(e instanceof Error ? e.message : String(e));
+      setAssistGenerating(false);
+      return;
+    }
+    const instructionText =
+      mode === "explain"
+        ? `${instruction}。请用中文解释选区内公式的含义、引用关系与潜在错误，只返回解释文字。`
+        : `${instruction}。这是电子表格选区，请按原行列数返回制表符分隔的纯文本，只返回结果，不要解释，不要 markdown 围栏。`;
+    void requestAssist({
+      requestId,
+      kind: "inline",
+      docPath: path,
+      loadSeq: snapshot?.revision ?? 0,
+      blockId: activeSheet.sheetId,
+      start: 0,
+      end: 0,
+      instruction: instructionText,
+      selection: inlineAssist.selectionText,
+      provider,
+      model,
+      onChunk: (chunk) => {
+        if (assistRequestRef.current !== requestId) return;
+        setAssistPreview((prev) => `${prev ?? ""}${chunk}`);
+      },
+    })
+      .then((res) => {
+        if (assistRequestRef.current !== requestId) return;
+        const candidate = res.candidate ?? res.candidates[0] ?? "";
+        setAssistPreview(candidate);
+        if (!candidate.trim()) {
+          setAssistError(
+            res.failureReason ? `生成失败：${res.failureReason}` : "AI 未返回内容",
+          );
+        }
+      })
+      .catch((e: unknown) => {
+        if (assistRequestRef.current !== requestId) return;
+        const err = e as { message?: string };
+        setAssistError(err?.message ? String(err.message) : String(e));
+      })
+      .finally(() => {
+        if (assistRequestRef.current === requestId) setAssistGenerating(false);
+      });
+  };
+
+  const applyInlineAssist = (text: string) => {
+    if (!inlineAssist || !activeSheet) return;
+    const parsed = parseAssistTableText(text);
+    if (parsed.rows.length === 0) {
+      setAssistError("AI 返回为空，无法应用");
+      return;
+    }
+    const patches = buildMatrixPastePatches(
+      activeSheet.sheetId,
+      inlineAssist.range.startRow,
+      inlineAssist.range.startCol,
+      parsed.rows,
+    );
+    assistRequestRef.current = null;
+    setInlineAssist(null);
+    setAssistPreview(null);
+    void commitPatches(patches);
   };
 
   const focusSheetUnsavedItem = useCallback(
@@ -4139,6 +4280,26 @@ export function SheetEditor({
           onAcceptAll={() => void handleAcceptAllProposals()}
           onRejectAll={() => void handleRejectAllProposals()}
           batchBusy={batchAdjudicating}
+        />
+      )}
+
+      {inlineAssist && (
+        <SheetInlineAssistPopover
+          anchor={inlineAssist.anchor}
+          rangeLabel={`${activeSheet?.name ?? ""}!${inlineAssist.selectionPreview}`}
+          selectionPreview={inlineAssist.selectionPreview}
+          mode={assistMode}
+          preview={assistPreview}
+          generating={assistGenerating}
+          error={assistError}
+          onGenerate={generateInlineAssist}
+          onApply={applyInlineAssist}
+          onSwitchMode={setAssistMode}
+          onDismiss={() => {
+            assistRequestRef.current = null;
+            setInlineAssist(null);
+            setAssistPreview(null);
+          }}
         />
       )}
 

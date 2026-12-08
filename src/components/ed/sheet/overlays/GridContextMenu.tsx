@@ -174,7 +174,7 @@ export function GridContextMenu({
           {item("冻结窗格至此格", "", onFreezeAtActive)}
           {hasFreeze && item("取消冻结窗格", "", onUnfreeze)}
           <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
-          {onCiteToAgent && item("引用至 AI", "⌘K", onCiteToAgent)}
+          {onCiteToAgent && item("引用至 AI", "⌘⇧K", onCiteToAgent)}
         </>
       )}
     </div>

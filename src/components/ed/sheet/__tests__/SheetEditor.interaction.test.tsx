@@ -16,6 +16,11 @@ import type {
  * 后续 Hook 拆分必须保持这些断言不变。
  */
 
+const assistMock = vi.hoisted(() => ({ requestAssist: vi.fn() }));
+vi.mock("../../../../services/agAssistService", () => ({
+  requestAssist: assistMock.requestAssist,
+}));
+
 const PATH = "budget.draft.xlsx";
 const NAME_BOX = "名称框（输入单元格地址回车跳转）";
 
@@ -248,6 +253,7 @@ beforeEach(() => {
     return h.state.session;
   });
   h.listXlsxProposals.mockReset().mockImplementation(async () => h.state.proposals);
+  assistMock.requestAssist.mockReset();
   h.acceptXlsxProposal.mockReset().mockImplementation(async (planId: string) => {
     const proposal = h.state.proposals.find((item) => item.planId === planId) ?? PROPOSAL;
     h.state.proposals = [];
@@ -994,14 +1000,14 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
     ]);
   });
 
-  it("组 12d（WP-2.5）：⌘K 与网格右键「引用至 AI」走同一引用入口", async () => {
+  it("组 12d（WP-2.5/3.4）：⌘⇧K 与网格右键「引用至 AI」走同一引用入口", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText, readText: vi.fn().mockResolvedValue("") },
       configurable: true,
     });
     const { grid } = await mountEditor();
-    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.keyDown(window, { key: "k", metaKey: true, shiftKey: true });
     expect(await screen.findByText(/注入右侧 AI 对话框/)).toBeTruthy();
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
 
@@ -1393,6 +1399,53 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
     fireEvent.click(screen.getByRole("button", { name: "全部拒绝（2）" }));
     await waitFor(() => expect(h.rejectXlsxProposal).toHaveBeenCalledWith("plan-ops"));
     await waitFor(() => expect(h.rejectXlsxProposal).toHaveBeenCalledWith("plan-style"));
+  });
+
+  it("组 6c（WP-3.4）：⌘K 打开表格 AI 弹窗，解释模式只读、编辑模式应用结果", async () => {
+    assistMock.requestAssist.mockImplementation(
+      async (req: { requestId: string; kind: string; instruction?: string }) => ({
+        requestId: req.requestId,
+        candidate: "1\t2\n3\t4",
+        candidates: ["1\t2\n3\t4"],
+        failureReason: null,
+      }),
+    );
+    await mountEditor();
+    const grid = screen.getByRole("grid");
+
+    fireEvent.keyDown(grid, { key: "k", metaKey: true });
+    const pop = await screen.findByTestId("sheet-inline-assist");
+    fireEvent.click(within(pop).getByRole("button", { name: "解释公式" }));
+    await waitFor(() => expect(assistMock.requestAssist).toHaveBeenCalledTimes(1));
+    const explainReq = assistMock.requestAssist.mock.calls[0][0] as {
+      kind: string;
+      instruction: string;
+      selection: string;
+    };
+    expect(explainReq.kind).toBe("inline");
+    expect(explainReq.instruction).toContain("解释");
+    await screen.findByTestId("sheet-inline-assist-preview");
+    expect(within(pop).queryByTestId("sheet-inline-assist-apply")).toBeNull();
+    fireEvent.click(within(pop).getByRole("button", { name: "关闭" }));
+    await waitFor(() => expect(screen.queryByTestId("sheet-inline-assist")).toBeNull());
+
+    // 编辑模式：输入指令 → 生成 → 应用结果到选区左上角（走受控事务，不产 DiffCard）。
+    fireEvent.keyDown(grid, { key: "k", metaKey: true });
+    const pop2 = await screen.findByTestId("sheet-inline-assist");
+    fireEvent.change(within(pop2).getByPlaceholderText("如何修改选中内容…"), {
+      target: { value: "改成两行两列" },
+    });
+    fireEvent.click(within(pop2).getByRole("button", { name: "生成" }));
+    await waitFor(() => expect(assistMock.requestAssist).toHaveBeenCalledTimes(2));
+    const applyBtn = await within(pop2).findByTestId("sheet-inline-assist-apply");
+    await waitFor(() => expect((applyBtn as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(applyBtn);
+    await waitFor(() => expect(h.commitXlsxTransaction).toHaveBeenCalled());
+    const commitArgs = h.commitXlsxTransaction.mock.calls.at(-1)?.[0] as {
+      patches: Array<{ row: number; col: number }>;
+    };
+    expect(commitArgs.patches).toHaveLength(4);
+    expect(commitArgs.patches[0]).toMatchObject({ row: 0, col: 0 });
   });
 
   it("组 7：表格网格支持 Ctrl/Cmd+滚轮与触摸板捏合缩放，普通滚轮不触发缩放", async () => {
