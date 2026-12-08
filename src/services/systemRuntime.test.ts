@@ -811,6 +811,9 @@ describe("文件格式能力单一真源（BR-SYS-DATA-012）", () => {
     for (const path of [
       "docs/a.docx",
       "slides/a.pptx",
+      "slides/macro.pptm",
+      "slides/show.ppsx",
+      "slides/tpl.potx",
       "book/a.xlsx",
       "legacy/a.xls",
       "book/macro.xlsm",
@@ -838,10 +841,12 @@ describe("文件格式能力单一真源（BR-SYS-DATA-012）", () => {
     expect(resolveOpenMode("slides/a.draft.pptx")).toBe("edit");
     expect(resolveOpenMode("book/a.draft.xlsx")).toBe("edit");
     expect(resolveOpenMode("docs/a.docx", { registeredEditable: true })).toBe("edit");
+    expect(resolveOpenMode("slides/a.pptx", { registeredEditable: true })).toBe("edit");
     expect(resolveOpenMode("book/a.xlsx", { registeredEditable: true })).toBe("edit");
     // 未登记的原生 office 仍是只读预览；清单登记只对 editableByRegistration 的格式生效。
     expect(resolveOpenMode("docs/a.docx", { registeredEditable: false })).toBe("preview");
-    expect(resolveOpenMode("slides/a.pptx", { registeredEditable: true })).toBe("preview");
+    expect(resolveOpenMode("slides/a.pptx", { registeredEditable: false })).toBe("preview");
+    expect(resolveOpenMode("slides/macro.pptm", { registeredEditable: true })).toBe("preview");
   });
 
   // covers: BR-SYS-DATA-012
