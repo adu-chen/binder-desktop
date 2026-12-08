@@ -56,10 +56,10 @@ fn byok_allowed_from_snapshot(snapshot: &Value) -> Result<(), IpcError> {
 
 /// 上传/探活前的服务端门控：只读取订阅快照，不自行推断档位。
 async fn ensure_byok_allowed() -> Result<(), IpcError> {
-    let token = Zeroizing::new(crate::ent::gateway::ensure_session_token().await?);
+    let token = Zeroizing::new(crate::acct::auth_service::ensure_session_token().await?);
     let url = format!(
         "{}/subscription/status",
-        crate::ent::gateway::resolve_gateway_base_url()?
+        crate::acct::endpoint::resolve_gateway_base_url()?
     );
     let resp = crate::ent::gateway::pooled_gateway_client()?
         .get(&url)
@@ -107,10 +107,10 @@ pub async fn upload_to_gateway(provider: &str, key: String) -> Result<(), IpcErr
     let provider = validate_provider(provider)?;
     let key = Zeroizing::new(key);
     ensure_byok_allowed().await?;
-    let token = Zeroizing::new(crate::ent::gateway::ensure_session_token().await?);
+    let token = Zeroizing::new(crate::acct::auth_service::ensure_session_token().await?);
     let url = format!(
         "{}/byok/keys",
-        crate::ent::gateway::resolve_gateway_base_url()?
+        crate::acct::endpoint::resolve_gateway_base_url()?
     );
     // 手工构造最小 JSON，密钥只在 Zeroizing 字符串中出现；不引入 serde_json::Value 的明文拷贝。
     let key_json = Zeroizing::new(serde_json::to_string(key.as_str()).map_err(|_| {
@@ -164,9 +164,9 @@ pub async fn upload_to_gateway(provider: &str, key: String) -> Result<(), IpcErr
 pub async fn list_providers() -> Result<Vec<Value>, IpcError> {
     let url = format!(
         "{}/byok/providers",
-        crate::ent::gateway::resolve_gateway_base_url()?
+        crate::acct::endpoint::resolve_gateway_base_url()?
     );
-    let token = Zeroizing::new(crate::ent::gateway::ensure_session_token().await?);
+    let token = Zeroizing::new(crate::acct::auth_service::ensure_session_token().await?);
     let resp = crate::ent::gateway::pooled_gateway_client()?
         .get(&url)
         .bearer_auth(token.as_str())
@@ -215,9 +215,9 @@ pub async fn delete_key(provider: &str) -> Result<(), IpcError> {
     let provider = validate_provider(provider)?;
     let url = format!(
         "{}/byok/keys/{provider}",
-        crate::ent::gateway::resolve_gateway_base_url()?
+        crate::acct::endpoint::resolve_gateway_base_url()?
     );
-    let token = Zeroizing::new(crate::ent::gateway::ensure_session_token().await?);
+    let token = Zeroizing::new(crate::acct::auth_service::ensure_session_token().await?);
     let resp = crate::ent::gateway::pooled_gateway_client()?
         .delete(&url)
         .bearer_auth(token.as_str())
@@ -257,9 +257,9 @@ pub async fn test_connection(
     ensure_byok_allowed().await?;
     let url = format!(
         "{}/byok/test",
-        crate::ent::gateway::resolve_gateway_base_url()?
+        crate::acct::endpoint::resolve_gateway_base_url()?
     );
-    let token = Zeroizing::new(crate::ent::gateway::ensure_session_token().await?);
+    let token = Zeroizing::new(crate::acct::auth_service::ensure_session_token().await?);
     let mut body = serde_json::json!({ "provider": provider });
     if let Some(model) = model.map(str::trim).filter(|model| !model.is_empty()) {
         body["model"] = serde_json::json!(model);

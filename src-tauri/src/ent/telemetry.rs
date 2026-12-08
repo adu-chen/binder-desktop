@@ -398,7 +398,7 @@ pub async fn emit_event_if_opted_in(
     let Some(event) = sanitize_telemetry_event(event_type, duration_ms, error_code, meta) else {
         return false;
     };
-    let Ok(base_url) = crate::ent::gateway::resolve_gateway_base_url() else {
+    let Ok(base_url) = crate::acct::endpoint::resolve_gateway_base_url() else {
         return false;
     };
     send_events_to_url(&format!("{base_url}/telemetry/events"), &[event]).await
@@ -415,7 +415,7 @@ async fn send_events_to_url(url: &str, events: &[SanitizedTelemetryEvent]) -> bo
         .post(url)
         .timeout(Duration::from_secs(TELEMETRY_UPLOAD_TIMEOUT_SECS))
         .json(&serde_json::json!({ "events": events }));
-    if let Ok(token) = crate::ent::gateway::ensure_session_token().await {
+    if let Ok(token) = crate::acct::auth_service::ensure_session_token().await {
         if !token.trim().is_empty() {
             req = req.bearer_auth(token);
         }

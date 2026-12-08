@@ -57,10 +57,10 @@ pub(crate) async fn byok_test_connection(
 /// 订阅/配额只读快照（BR-ENT-DATA-002）：仅展示，不缓存，不参与任何门禁放行。
 #[tauri::command]
 pub(crate) async fn ent_subscription_status() -> Result<serde_json::Value, IpcError> {
-    let token = ent::gateway::ensure_session_token().await?;
+    let token = crate::acct::auth_service::ensure_session_token().await?;
     let url = format!(
         "{}/subscription/status",
-        ent::gateway::resolve_gateway_base_url()?
+        crate::acct::endpoint::resolve_gateway_base_url()?
     );
     let resp = ent::gateway::pooled_gateway_client()?
         .get(&url)
@@ -77,7 +77,7 @@ pub(crate) async fn ent_subscription_status() -> Result<serde_json::Value, IpcEr
             )
         })?;
     if resp.status().as_u16() == 401 {
-        ent::gateway::clear_session_token();
+        crate::acct::auth_service::clear_session_token();
         return Err(IpcError::new(
             "ENT_NO_TOKEN",
             "登录已过期，请重新登录后查看订阅",
