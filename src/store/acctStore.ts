@@ -3,6 +3,7 @@ import {
   acctLogin,
   acctLogout,
   acctStatus,
+  type AcctCredential,
   type AcctError,
   type AcctStatus,
 } from "../services/acctService";
@@ -29,6 +30,16 @@ export interface AcctState {
   subscriptionLoading: boolean;
   subscriptionError: string | null;
 }
+
+const OFFLINE_ERROR_CODES = new Set([
+  "ENT_GATE_UNREACHABLE",
+  "ENT_GATE_TIMEOUT",
+  "ENT_AUTH_UNREACHABLE",
+  "ENT_AUTH_TIMEOUT",
+  "AG_GW_UNREACHABLE",
+  "AG_GW_TIMEOUT",
+  "AG_GATE_OFFLINE",
+]);
 
 const INITIAL: AcctState = {
   status: null,
@@ -66,6 +77,11 @@ function isReauth(error: unknown): boolean {
   return (error as AcctError)?.reauth_required === true;
 }
 
+function isOffline(error: unknown): boolean {
+  const code = (error as AcctError)?.code;
+  return typeof code === "string" && OFFLINE_ERROR_CODES.has(code);
+}
+
 export const acctStore = {
   getSnapshot: () => state,
   subscribe(listener: () => void) {
@@ -80,17 +96,28 @@ export const acctStore = {
     setState({ authLoading: true, authError: null, authErrorCode: null });
     try {
       const status = await acctStatus();
+      const accountChanged = state.status?.account !== status.account;
       setState({
         status,
         authLoading: false,
-        reauthRequired: false,
-        authPrompted: false,
-        subscription: status.authenticated ? state.subscription : null,
+        // 保留 reauth 横幅直到成功登录；未认证状态查询不应把“需要重新认证”洗掉。
+        reauthRequired: status.authenticated ? false : state.reauthRequired,
+        subscription:
+          status.authenticated && !accountChanged ? state.subscription : null,
       });
       return status;
     } catch (error) {
       if (isReauth(error)) {
         this.markReauthRequired();
+      }
+      // A3 离线宽限：保留既有 status / reauthRequired，不伪造注销，不触发重认证。
+      if (isOffline(error)) {
+        setState({
+          authLoading: false,
+          authError: errorMessage(error),
+          authErrorCode: errorCode(error),
+        });
+        return null;
       }
       setState({
         authLoading: false,
@@ -99,6 +126,19 @@ export const acctStore = {
       });
       return null;
     }
+  },
+
+  /** A1 扩展入口：当前 email_password 走既有登录；OAuth 占位明确报 unsupported。 */
+  async loginWithCredential(credential: AcctCredential): Promise<boolean> {
+    if (credential.kind !== "email_password") {
+      setState({
+        authLoading: false,
+        authError: "当前版本仅支持邮箱密码登录",
+        authErrorCode: "ACCT_CREDENTIAL_UNSUPPORTED",
+      });
+      return false;
+    }
+    return this.login(credential.email, credential.password);
   },
 
   /** 登录成功后只更新权威投影；令牌由后端 TokenVault 持有。 */

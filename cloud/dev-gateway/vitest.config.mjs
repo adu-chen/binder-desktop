@@ -7,6 +7,6 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
   test: {
-    include: ["providers.test.mjs", "subscription.test.mjs"],
+    include: ["providers.test.mjs", "subscription.test.mjs", "ent_gate.test.mjs"],
   },
 });

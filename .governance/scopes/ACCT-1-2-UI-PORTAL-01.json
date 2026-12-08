@@ -1,0 +1,45 @@
+{
+  "id": "ACCT-1-2-UI-PORTAL-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "IN_PROGRESS",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 用户派单「ACCT Phase 1 — 单 2：ACCT-1-2-UI-PORTAL-01」，并锁定 A1–A4 架构裁决；明确不新增前端测试文件。",
+  "issue_trace": ".governance/issues/ACCT-1-2-UI-PORTAL-01.md",
+  "scope_reason": "剥离独立账户视图、建立可配置且协议安全的账户门户 URL、加固离线宽限与换号清态，并扩展既有 SettingsModal 测试。",
+  "allowed_files": [
+    ".governance/issues/ACCT-1-2-UI-PORTAL-01.md",
+    ".governance/scopes/ACCT-1-2-UI-PORTAL-01.json",
+    "src/components/settings/AccountSettingsView.tsx",
+    "src/components/settings/SettingsPlaceholders.tsx",
+    "src/components/settings/SettingsModal.tsx",
+    "src/components/settings/SettingsModal.test.tsx",
+    "src/services/acctPortal.ts",
+    "src/services/acctService.ts",
+    "src/store/acctStore.ts"
+  ],
+  "forbidden_files": [
+    "src-tauri/**",
+    "cloud/**",
+    "src/components/ag/**",
+    "src/shell/**",
+    "src/components/ed/**",
+    "src/components/prv/**",
+    "src/services/uiAgentBridge*",
+    "src/services/layoutAuditProbe.ts",
+    "src/services/surfaces/**",
+    "src/components/shell/**",
+    "AGENTS.md",
+    "ADU.md",
+    "ADP.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "scripts/test_governance.test.mjs",
+    ".governance/test-governance.json"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "ACCT 独立前端测试文件与 baseline_frontend_test_files 登记留 Phase 2（本单按指令只扩展现有 SettingsModal.test.tsx）。",
+    "真实浏览器外部门户打开、真实 macOS 窗口布局与生产门户路由未验证。",
+    "OAuth/魔法链接 UI 未实现；本单只在 acctService 预埋 AcctCredential union，后端 A1 枚举由单 1 提供。"
+  ]
+}

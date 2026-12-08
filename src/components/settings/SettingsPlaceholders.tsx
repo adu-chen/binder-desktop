@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { entTelemetryGetOptIn, entTelemetrySetOptIn } from "../../services/entService";
+import { accountPortalUrl } from "../../services/acctPortal";
 import { openExternalUrl } from "../../services/prvService";
 import { acctStore, useAcctStore } from "../../store/acctStore";
 import type { QuotaPair } from "../../services/entService";
@@ -410,170 +411,6 @@ export function WorkspaceSystemSettingsView() {
   );
 }
 
-function authErrorText(code: string | null, message: string | null): string | null {
-  if (!message) return null;
-  if (code === "ENT_AUTH_UNREACHABLE" || code === "ENT_AUTH_TIMEOUT" || code === "ENT_SUBSCRIPTION_UNREACHABLE") {
-    return "网络不可达：无法连接认证网关，请检查网络或本地网关是否启动。";
-  }
-  if (code === "ENT_AUTH_DENIED" || code === "ENT_AUTH_HTTP_ERROR") {
-    return "凭证被拒绝：邮箱或密码不正确。";
-  }
-  if (code === "ENT_NO_TOKEN") {
-    return "登录已过期，请重新认证。";
-  }
-  return message;
-}
-
-/** 「账户与用户管理」真实登录态投影（S2 · X-FORBID-007）。 */
-export function AccountSettingsView() {
-  const { status, authLoading, authError, authErrorCode, reauthRequired } = useAcctStore();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [localError, setLocalError] = useState<string | null>(null);
-
-  useEffect(() => {
-    void acctStore.refreshAuthStatus();
-  }, []);
-
-  const mode = status?.mode ?? "prod";
-  const devMode = mode === "dev";
-  const authenticated = status?.authenticated === true;
-  const displayedError = localError ?? authErrorText(authErrorCode, authError);
-
-  const submit = async () => {
-    setLocalError(null);
-    if (!email.trim()) {
-      setLocalError("请输入邮箱。");
-      return;
-    }
-    if (!devMode && !password) {
-      setLocalError("请输入密码。");
-      return;
-    }
-    const ok = await acctStore.login(email.trim(), devMode && !password ? "dev" : password);
-    if (ok) {
-      setPassword("");
-      setEmail("");
-    }
-  };
-
-  return (
-    <div className="settings-stack">
-      <SettingCard
-        title="个人资料与登录态"
-        description="登录态由云网关与本地 TokenVault 权威维护，界面只展示脱敏投影。"
-        badge={authenticated ? (mode === "dev" ? "开发模式" : "生产模式") : undefined}
-      >
-        {authenticated ? (
-          <>
-            <div className="settings-profile-banner">
-              <div className="settings-avatar" aria-hidden="true">
-                {(status?.account ?? "B").slice(0, 1).toUpperCase()}
-              </div>
-              <div className="settings-profile-meta">
-                <div className="settings-profile-name">
-                  <span>{status?.account ?? "已登录账号"}</span>
-                  <span className={`settings-pill ${mode === "dev" ? "is-muted" : "is-forest"}`}>
-                    {mode === "dev" ? "dev" : "prod"}
-                  </span>
-                </div>
-                <span className="settings-row-hint">
-                  会话令牌仅由后端安全持有，不会回传前端或写入本地明文配置。
-                </span>
-              </div>
-              <button
-                type="button"
-                className="settings-btn"
-                disabled={authLoading}
-                onClick={() => void acctStore.logout()}
-              >
-                退出登录
-              </button>
-            </div>
-            <SettingRow
-              label="登录状态"
-              hint="退出后本地写作、预览与导出不受影响"
-              control={<span className="settings-pill is-forest">已认证</span>}
-            />
-          </>
-        ) : (
-          <form
-            className="settings-auth-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void submit();
-            }}
-          >
-            <p className="settings-row-hint">
-              {reauthRequired
-                ? "会话已过期，请重新认证以继续使用云端能力。"
-                : "登录后可使用云端预设模型与订阅配额；本地编辑无需登录。"}
-            </p>
-            <label className="settings-field">
-              <span>邮箱</span>
-              <input
-                className="settings-input"
-                type="email"
-                autoComplete="username"
-                value={email}
-                aria-label="登录邮箱"
-                onChange={(event) => setEmail(event.target.value)}
-              />
-            </label>
-            <label className="settings-field">
-              <span>密码{devMode ? "（开发模式可留空）" : ""}</span>
-              <input
-                className="settings-input"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                aria-label="登录密码"
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </label>
-            {devMode && (
-              <span className="settings-row-hint">
-                当前为 dev 边界：网关为本地开发地址，密码留空将使用开发占位凭证。
-              </span>
-            )}
-            {displayedError && (
-              <p className="settings-auth-error" role="alert">{displayedError}</p>
-            )}
-            <div className="settings-auth-actions">
-              <button type="submit" className="settings-btn is-primary" disabled={authLoading}>
-                {authLoading ? "认证中…" : reauthRequired ? "重新认证" : "登录"}
-              </button>
-            </div>
-          </form>
-        )}
-      </SettingCard>
-
-      <SettingCard
-        title="多端设备与登录会话"
-        description="活跃会话与远程下线能力在后续版本开放。"
-        badge="后续版本"
-      >
-        <span className="settings-row-hint">
-          当前版本仅支持本机登录态；多端设备列表与远程下线将在账户门户完善后接入，本页不提供占位按钮。
-        </span>
-      </SettingCard>
-
-      <SettingCard
-        title="团队与组织成员管理"
-        description="团队版成员邀请、角色权限与审计策略在后续版本开放。"
-        badge="后续版本"
-      >
-        <span className="settings-row-hint">
-          团队空间、成员权限与共享策略尚未落地；当前不展示不可用的假操作入口。
-        </span>
-      </SettingCard>
-    </div>
-  );
-}
-
-/** 官网个人账户门户（购买/账单/用量明细）；桌面端不内嵌支付（DESKTOP_INLINE_PAYMENT=false）。 */
-export const BILLING_PORTAL_URL = "https://binder.dev/account";
-
 function quotaText(quota: QuotaPair): string {
   return `${quota.used} / ${quota.limit} 次`;
 }
@@ -642,7 +479,7 @@ export function BillingSettingsView({ onNavigateToAccount }: { onNavigateToAccou
               <button
                 type="button"
                 className="settings-btn is-primary"
-                onClick={() => void openExternalUrl(BILLING_PORTAL_URL)}
+                onClick={() => void openExternalUrl(accountPortalUrl("billing"))}
               >
                 升级 / 管理订阅
               </button>

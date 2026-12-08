@@ -163,3 +163,66 @@ describe('POST /invoke/stream X-Binder-Request-Id 响应头契约（C5 / F6）',
     expect(reqId400).not.toBe(reqId503);
   });
 });
+
+describe('AUTH refresh/logout lifecycle（ACCT-1-1）', () => {
+  async function refresh(token) {
+    return fetch(`${base}/auth/refresh`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  }
+
+  it('refresh 轮转新令牌并使旧令牌立即失效', async () => {
+    const oldToken = await login();
+    const first = await refresh(oldToken);
+    expect(first.status).toBe(200);
+    const body = await first.json();
+    expect(body.token).toBeTruthy();
+    expect(body.token).not.toBe(oldToken);
+    expect(body.expiresAt).toBeGreaterThan(Date.now());
+
+    const reuse = await refresh(oldToken);
+    expect(reuse.status).toBe(401);
+    expect(await reuse.json()).toMatchObject({
+      error: 'unauthorized',
+      reason: 'token_expired_or_invalid',
+      reauth_required: true,
+    });
+
+    const second = await refresh(body.token);
+    expect(second.status).toBe(200);
+    expect((await second.json()).token).not.toBe(body.token);
+  });
+
+  it('refresh 缺失/无效令牌均返回 401 + reauth_required', async () => {
+    const missing = await refresh();
+    expect(missing.status).toBe(401);
+    expect(await missing.json()).toMatchObject({ reauth_required: true });
+
+    const invalid = await refresh('not-a-real-token');
+    expect(invalid.status).toBe(401);
+    expect(await invalid.json()).toMatchObject({
+      reason: 'token_expired_or_invalid',
+      reauth_required: true,
+    });
+  });
+
+  it('logout 真正撤销当前令牌且幂等', async () => {
+    const token = await login();
+    const logout = await fetch(`${base}/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(logout.status).toBe(204);
+
+    const after = await refresh(token);
+    expect(after.status).toBe(401);
+    expect(await after.json()).toMatchObject({ reauth_required: true });
+
+    const again = await fetch(`${base}/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(again.status).toBe(204);
+  });
+});

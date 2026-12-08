@@ -8,7 +8,14 @@ export interface AcctStatus {
   authenticated: boolean;
   account: string | null;
   mode: "dev" | "prod";
+  /** 可选：后端恢复/续期后带出的 Unix 秒过期时间；不含令牌明文。 */
+  expiresAt?: number | null;
 }
+
+/** A1 通用凭证种类：当前仅 email_password 端到端可用，OAuth 回调为结构占位。 */
+export type AcctCredential =
+  | { kind: "email_password"; email: string; password: string }
+  | { kind: "oauth_callback"; provider: string; code: string; state?: string };
 
 export interface AcctError {
   code?: string;
@@ -23,8 +30,25 @@ export async function acctStatus(): Promise<AcctStatus> {
 }
 
 /** 登录（acct_login）：凭证只提交后端，前端不持久化。 */
+export async function acctLoginWithCredential(credential: AcctCredential): Promise<AcctStatus> {
+  if (credential.kind !== "email_password") {
+    const error: AcctError = {
+      code: "ACCT_CREDENTIAL_UNSUPPORTED",
+      message: "当前版本仅支持邮箱密码登录",
+      retriable: false,
+      reauth_required: false,
+    };
+    throw error;
+  }
+  return invoke<AcctStatus>("acct_login", {
+    email: credential.email,
+    password: credential.password,
+  });
+}
+
+/** 兼容入口：邮箱密码包装为通用凭证。 */
 export async function acctLogin(email: string, password: string): Promise<AcctStatus> {
-  return invoke<AcctStatus>("acct_login", { email, password });
+  return acctLoginWithCredential({ kind: "email_password", email, password });
 }
 
 /** 登出（acct_logout）：后端清 TokenVault，前端清投影。 */

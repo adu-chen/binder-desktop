@@ -3,6 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { modelStore } from "../../store/modelStore";
 import { acctStore } from "../../store/acctStore";
+import {
+  accountPortalUrl,
+  DEFAULT_ACCOUNT_PORTAL_BASE_URL,
+  normalizePortalBaseUrl,
+} from "../../services/acctPortal";
 import { SettingsModal } from "./SettingsModal";
 
 afterEach(cleanup);
@@ -14,6 +19,7 @@ vi.mock("../../services/acctService", () => ({
 }));
 vi.mock("../../services/entService", () => ({
   entSubscriptionStatus: vi.fn(),
+  emitTelemetryEvent: vi.fn().mockResolvedValue(undefined),
   entTelemetryGetOptIn: vi.fn().mockResolvedValue(false),
   entTelemetrySetOptIn: vi.fn().mockResolvedValue(false),
 }));
@@ -40,7 +46,7 @@ beforeEach(() => {
   vi.mocked(acctStatus).mockReset().mockResolvedValue({ authenticated: false, account: null, mode: "dev" });
   vi.mocked(acctLogin).mockReset();
   vi.mocked(acctLogout).mockReset().mockResolvedValue({ authenticated: false, account: null, mode: "dev" });
-  vi.mocked(entSubscriptionStatus).mockReset();
+  vi.mocked(entSubscriptionStatus).mockReset().mockResolvedValue(SNAPSHOT);
   vi.mocked(openExternalUrl).mockReset().mockResolvedValue(undefined);
 });
 
@@ -75,6 +81,22 @@ describe("SettingsModal", () => {
     const search = screen.getByLabelText("搜索快捷键");
     fireEvent.change(search, { target: { value: "撤销" } });
     expect(screen.getByText(/撤销上一步/)).toBeTruthy();
+
+    // A2：Portal Base URL 只允许 https / 本地 http，非法协议回落默认。
+    expect(normalizePortalBaseUrl("https://binder.dev/account/")).toBe(DEFAULT_ACCOUNT_PORTAL_BASE_URL);
+    expect(normalizePortalBaseUrl("http://localhost:3000/account")).toBe("http://localhost:3000/account");
+    expect(normalizePortalBaseUrl("http://127.0.0.1:8787/account")).toBe("http://127.0.0.1:8787/account");
+    for (const unsafe of [
+      "javascript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "file:///tmp/account",
+      "http://evil.example/account",
+      "https://user:pass@binder.dev/account",
+    ]) {
+      expect(normalizePortalBaseUrl(unsafe)).toBe(DEFAULT_ACCOUNT_PORTAL_BASE_URL);
+    }
+    expect(accountPortalUrl("security")).toBe("https://binder.dev/account/security");
+    expect(accountPortalUrl("devices")).toBe("https://binder.dev/account/devices");
   });
 
   it("支持左侧设置项关键词搜索与 Esc 关闭", () => {
@@ -111,7 +133,7 @@ describe("SettingsModal", () => {
 
 
 describe("S2 账户/订阅投影与设置界面", () => {
-  it("acctStore 只投影后端状态；reauth 立即清空订阅快照", async () => {
+  it("acctStore 只投影后端状态；reauth/离线/换号/A1 均不伪造或残留", async () => {
     vi.mocked(acctStatus).mockResolvedValue({ authenticated: true, account: "a***@example.com", mode: "prod" });
     vi.mocked(entSubscriptionStatus).mockResolvedValue(SNAPSHOT);
     await acctStore.refreshAuthStatus();
@@ -121,14 +143,68 @@ describe("S2 账户/订阅投影与设置界面", () => {
 
     vi.mocked(entSubscriptionStatus).mockRejectedValueOnce({ reauth_required: true, message: "expired" });
     await acctStore.refreshSubscription();
-    const state = acctStore.getSnapshot();
+    let state = acctStore.getSnapshot();
     expect(state.reauthRequired).toBe(true);
     expect(state.subscription).toBeNull();
     expect(state.status?.authenticated).toBe(false);
+
+    // 未认证的 status 查询不得清掉 reauth 横幅（成功登录才清）。
+    vi.mocked(acctStatus).mockResolvedValue({ authenticated: false, account: null, mode: "prod" });
+    await acctStore.refreshAuthStatus();
+    expect(acctStore.getSnapshot().reauthRequired).toBe(true);
+
+    // A3 离线宽限：保留既有 status，不伪造注销/重认证。
+    acctStore.resetForTest();
+    vi.mocked(acctStatus).mockReset().mockResolvedValue({ authenticated: true, account: "a***@example.com", mode: "prod" });
+    await acctStore.refreshAuthStatus();
+    vi.mocked(acctStatus).mockRejectedValueOnce({ code: "ENT_GATE_UNREACHABLE", message: "offline" });
+    await acctStore.refreshAuthStatus();
+    state = acctStore.getSnapshot();
+    expect(state.status?.authenticated).toBe(true);
+    expect(state.reauthRequired).toBe(false);
+    expect(state.authErrorCode).toBe("ENT_GATE_UNREACHABLE");
+
+    // A3 换号：登录成功后清空旧订阅/错误/节流标记。
+    vi.mocked(entSubscriptionStatus).mockReset().mockResolvedValue(SNAPSHOT);
+    await acctStore.refreshSubscription();
+    acctStore.claimAuthPrompt();
+    vi.mocked(acctLogin).mockReset().mockResolvedValue({ authenticated: true, account: "b***@example.com", mode: "prod" });
+    await acctStore.login("b@example.com", "pw");
+    state = acctStore.getSnapshot();
+    expect(state.status?.account).toBe("b***@example.com");
+    expect(state.subscription).toBeNull();
+    expect(state.authError).toBeNull();
+    expect(state.authErrorCode).toBeNull();
+    expect(state.reauthRequired).toBe(false);
+    expect(state.authPrompted).toBe(false);
+
+    // A1 OAuth 占位：明确 unsupported，不冒调 acct_login。
+    vi.mocked(acctLogin).mockClear();
+    const oauthOk = await acctStore.loginWithCredential({
+      kind: "oauth_callback",
+      provider: "google",
+      code: "oauth-code",
+    });
+    expect(oauthOk).toBe(false);
+    expect(vi.mocked(acctLogin)).not.toHaveBeenCalled();
+    expect(acctStore.getSnapshot().authErrorCode).toBe("ACCT_CREDENTIAL_UNSUPPORTED");
+
+    // 一次性认证提示节流不因 status 刷新而重置。
+    acctStore.resetForTest();
+    vi.mocked(acctStatus).mockReset().mockResolvedValue({ authenticated: false, account: null, mode: "dev" });
+    await acctStore.refreshAuthStatus();
+    expect(acctStore.claimAuthPrompt()).toBe(true);
+    await acctStore.refreshAuthStatus();
+    expect(acctStore.claimAuthPrompt()).toBe(false);
   });
 
-  it("账户页可登录并退出：调用 acct_login / acct_logout 并更新脱敏投影", async () => {
-    vi.mocked(acctLogin).mockResolvedValue({ authenticated: true, account: "a***@example.com", mode: "dev" });
+  it("账户页可登录并退出；登录态展示门户入口/有效期，reauth 展示独立横幅", async () => {
+    vi.mocked(acctLogin).mockResolvedValue({
+      authenticated: true,
+      account: "a***@example.com",
+      mode: "dev",
+      expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    });
     render(<SettingsModal onClose={vi.fn()} initialTab="account" />);
     await screen.findByLabelText("登录邮箱");
     fireEvent.change(screen.getByLabelText("登录邮箱"), { target: { value: "alice@example.com" } });
@@ -136,9 +212,27 @@ describe("S2 账户/订阅投影与设置界面", () => {
     await waitFor(() => expect(vi.mocked(acctLogin)).toHaveBeenCalledWith("alice@example.com", "dev"));
     expect(await screen.findByText("a***@example.com")).toBeTruthy();
     expect(screen.getByText("dev")).toBeTruthy();
+    expect(screen.getByText(/会话有效期至/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "安全设置" }));
+    fireEvent.click(screen.getByRole("button", { name: "设备管理" }));
+    fireEvent.click(screen.getByRole("button", { name: "账单与订阅" }));
+    expect(vi.mocked(openExternalUrl).mock.calls).toEqual([
+      ["https://binder.dev/account/security"],
+      ["https://binder.dev/account/devices"],
+      ["https://binder.dev/account/billing"],
+    ]);
 
     fireEvent.click(screen.getByRole("button", { name: "退出登录" }));
     await waitFor(() => expect(vi.mocked(acctLogout)).toHaveBeenCalled());
+    expect(await screen.findByLabelText("登录邮箱")).toBeTruthy();
+
+    // reauthRequired 独立横幅：重新挂载账户页并让状态查询返回 401。
+    cleanup();
+    vi.mocked(acctStatus).mockRejectedValueOnce({ code: "ENT_NO_TOKEN", message: "expired", reauth_required: true });
+    render(<SettingsModal onClose={vi.fn()} initialTab="account" />);
+    expect(await screen.findByText(/会话已过期，请重新认证/)).toBeTruthy();
+    expect(screen.getAllByRole("alert").some((el) => el.textContent?.includes("会话已过期"))).toBe(true);
     expect(await screen.findByLabelText("登录邮箱")).toBeTruthy();
   });
 
@@ -153,7 +247,7 @@ describe("S2 账户/订阅投影与设置界面", () => {
     expect(screen.getByLabelText("当日额度使用").getAttribute("aria-valuenow")).toBe("3");
 
     fireEvent.click(screen.getByRole("button", { name: "升级 / 管理订阅" }));
-    await waitFor(() => expect(vi.mocked(openExternalUrl)).toHaveBeenCalledWith("https://binder.dev/account"));
+    await waitFor(() => expect(vi.mocked(openExternalUrl)).toHaveBeenCalledWith("https://binder.dev/account/billing"));
   });
 
   it("订阅页未登录时引导登录且不请求订阅快照", async () => {

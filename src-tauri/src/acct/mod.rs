@@ -10,5 +10,14 @@ pub mod session;
 /// PI-ACCT-02 · 会话令牌安全持有（BR-ACCT-DATA-001）。
 pub mod token;
 
+/// ACCT-1-1 · OS Keychain / 内存安全存储抽象（BR-ACCT-DATA-001）。
+pub mod secret_store;
+
+/// ACCT-1-1 · 脱敏会话摘要与 A1 凭证种类预留（BR-ACCT-DATA-001/002）。
+pub mod model;
+
+/// ACCT-1-1 · 续期/登出生命周期协调器（BR-ACCT-DATA-001 / BR-ACCT-STATE-001）。
+pub mod lifecycle;
+
 /// PI-ACCT-03 · 脱敏账号命令面（PROD-AUTH-CUTOVER-01）。
 pub mod commands;

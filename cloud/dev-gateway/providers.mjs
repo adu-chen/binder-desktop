@@ -1,11 +1,21 @@
 // 供应商适配 + 归一化流式（PI-GW-DEV-03 从 server.mjs 拆出）。
 // openai/deepseek 共享 OpenAI 兼容；anthropic 独立 Messages API（含请求/tools 翻译 + tool_use 解析）。
 import { createHash, randomUUID } from 'node:crypto';
+import { deflateSync } from 'node:zlib';
 import { getModelDescriptor } from './model_catalog.mjs';
 
 export const PROVIDERS = {
   openai: { id: 'openai', kind: 'openai', driver: 'openai-chat', url: 'https://api.openai.com/v1/chat/completions' },
-  deepseek: { id: 'deepseek', kind: 'openai', driver: 'openai-chat', url: 'https://api.deepseek.com/v1/chat/completions' },
+  // DeepSeek：官方 Anthropic Messages 端点（api.deepseek.com/anthropic/v1/messages）。
+  // 同一把 API Key 双协议可用，但只有 Messages 协议支持 tool_result 原生嵌图、
+  // thinking+signature 回放与 cache_read 统计；OpenAI 兼容端点会在思考模式下丢弃图片。
+  deepseek: {
+    id: 'deepseek',
+    kind: 'anthropic',
+    driver: 'deepseek-messages',
+    url: 'https://api.deepseek.com/anthropic/v1/messages',
+    modelsUrl: 'https://api.deepseek.com/models',
+  },
   anthropic: { id: 'anthropic', kind: 'anthropic', driver: 'anthropic', url: 'https://api.anthropic.com/v1/messages' },
   gemini: { id: 'gemini', kind: 'gemini', driver: 'gemini', url: 'https://generativelanguage.googleapis.com/v1beta/models' },
 };
@@ -422,6 +432,213 @@ function outputLimit(maxTokens) {
 }
 
 // Only numeric accounting crosses this boundary, never provider text or credentials.
+// ── DeepSeek 视觉预算（官方 v41 网格）与能力探针特征图 ─────────────────────
+// v41 算法：14px patch 网格，按 3:1 下采样成 42px token cell；小于 544×544 总像素先放大，
+// 单图封顶 1024 tokens。纯 JS 只做确定性估算与预算判定，不做重采样（无原生解码依赖）。
+const DS_PATCH_SIZE = 14;
+const DS_DOWNSAMPLE_RATIO = 3;
+const DS_CELL_SIZE = DS_PATCH_SIZE * DS_DOWNSAMPLE_RATIO;
+const DS_MAX_IMAGE_TOKENS = 1024;
+const DS_MIN_PIXELS = 544 * 544;
+const DS_MAX_IMAGE_EDGE = 4096;
+// 与 BR-AG-DATA-017 的视觉附件 4 MiB 上限对齐。
+const VISION_MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+// 非视觉/超预算图片的确定性占位文案：稳定、可复现、可缓存，不含时间戳。
+export const VISION_DOWNGRADE_TEXT = '[IMAGE OMITTED — the selected model declares text-only input (vision=unsupported); describe the image in words or switch to a vision-capable model]';
+
+const ceilDiv = (value, divisor) => Math.floor((value + divisor - 1) / divisor);
+const intDiv = (value, divisor) => Math.floor(value / divisor);
+const dsGridCells = (paddedLength) => ceilDiv(intDiv(paddedLength, DS_PATCH_SIZE), DS_DOWNSAMPLE_RATIO);
+const dsGridTokens = (gridHeight, gridWidth) => gridHeight * (gridWidth + 1) + 2;
+
+function dsSolveGrid(height, width, budget) {
+  const aspect = height / width;
+  const idealGridWidth = Math.sqrt((budget - 2) / aspect + 0.25) - 0.5;
+  const idealGridHeight = idealGridWidth * aspect;
+  let bestHeight;
+  let bestWidth;
+  if (idealGridWidth < 1) {
+    const solvedGridWidth = 1;
+    const solvedGridHeight = intDiv(budget - 2, solvedGridWidth + 1);
+    bestWidth = solvedGridWidth * DS_CELL_SIZE;
+    bestHeight = solvedGridHeight * DS_CELL_SIZE;
+  } else if (idealGridHeight < 1) {
+    const solvedGridHeight = 1;
+    const solvedGridWidth = intDiv(budget - 2, solvedGridHeight) - 1;
+    bestWidth = solvedGridWidth * DS_CELL_SIZE;
+    bestHeight = solvedGridHeight * DS_CELL_SIZE;
+  } else {
+    const solvedGridWidth = Math.trunc(idealGridWidth);
+    const solvedGridHeight = Math.trunc(idealGridHeight);
+    const scale = Math.min(
+      solvedGridWidth * DS_CELL_SIZE / width,
+      solvedGridHeight * DS_CELL_SIZE / height,
+    );
+    bestWidth = Math.trunc(width * scale / DS_PATCH_SIZE) * DS_PATCH_SIZE;
+    bestHeight = Math.trunc(height * scale / DS_PATCH_SIZE) * DS_PATCH_SIZE;
+  }
+  const gridHeight = dsGridCells(bestHeight);
+  const gridWidth = dsGridCells(bestWidth);
+  return { gridHeight, gridWidth, bestHeight, bestWidth, numTokens: dsGridTokens(gridHeight, gridWidth) };
+}
+
+function dsResizeOnce(width, height) {
+  let scaledWidth = width;
+  let scaledHeight = height;
+  const pixels = scaledWidth * scaledHeight;
+  if (pixels < DS_MIN_PIXELS && pixels > 0) {
+    const scale = Math.sqrt(DS_MIN_PIXELS / pixels);
+    scaledWidth = Math.trunc(scaledWidth * scale);
+    scaledHeight = Math.trunc(scaledHeight * scale);
+  }
+  const paddedWidth = ceilDiv(scaledWidth, DS_PATCH_SIZE) * DS_PATCH_SIZE;
+  const paddedHeight = ceilDiv(scaledHeight, DS_PATCH_SIZE) * DS_PATCH_SIZE;
+  const direct = {
+    gridHeight: dsGridCells(paddedHeight),
+    gridWidth: dsGridCells(paddedWidth),
+    bestHeight: paddedHeight,
+    bestWidth: paddedWidth,
+    numTokens: dsGridTokens(dsGridCells(paddedHeight), dsGridCells(paddedWidth)),
+  };
+  return direct.numTokens <= DS_MAX_IMAGE_TOKENS ? direct : dsSolveGrid(scaledHeight, scaledWidth, DS_MAX_IMAGE_TOKENS);
+}
+
+function sameGrid(a, b) {
+  return a.gridHeight === b.gridHeight
+    && a.gridWidth === b.gridWidth
+    && a.bestHeight === b.bestHeight
+    && a.bestWidth === b.bestWidth
+    && a.numTokens === b.numTokens;
+}
+
+/** DeepSeek v41 单图视觉 token 估算（不超过 1024；与上游计价口径一致）。 */
+export function deepSeekImageTokens(width, height) {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
+    throw new Error('deepSeekImageTokens requires positive integer dimensions');
+  }
+  let result = dsResizeOnce(width, height);
+  for (let iteration = 1; iteration < 10; iteration += 1) {
+    const next = dsResizeOnce(result.bestWidth, result.bestHeight);
+    if (sameGrid(next, result)) return result.numTokens;
+    result = next;
+  }
+  return result.numTokens;
+}
+
+/** 从原始图片字节读取宽高（PNG / GIF / JPEG SOF / WebP），无法识别时返回 null。 */
+function readImageDimensions(buffer) {
+  if (buffer.length >= 24 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+    return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+  }
+  if (buffer.length >= 10 && buffer.toString('ascii', 0, 3) === 'GIF') {
+    return { width: buffer.readUInt16LE(6), height: buffer.readUInt16LE(8) };
+  }
+  if (buffer.length >= 4 && buffer[0] === 0xff && buffer[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 9 < buffer.length) {
+      if (buffer[offset] !== 0xff) { offset += 1; continue; }
+      const marker = buffer[offset + 1];
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { offset += 2; continue; }
+      if (marker === 0xda) break;
+      const length = buffer.readUInt16BE(offset + 2);
+      const isSof = marker >= 0xc0 && marker <= 0xcf
+        && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+      if (isSof) return { height: buffer.readUInt16BE(offset + 5), width: buffer.readUInt16BE(offset + 7) };
+      offset += 2 + length;
+    }
+    return null;
+  }
+  if (buffer.length >= 30 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') {
+    const kind = buffer.toString('ascii', 12, 16);
+    if (kind === 'VP8X') return { width: 1 + buffer.readUIntLE(24, 3), height: 1 + buffer.readUIntLE(27, 3) };
+    if (kind === 'VP8 ') return { width: buffer.readUInt16LE(26) & 0x3fff, height: buffer.readUInt16LE(28) & 0x3fff };
+  }
+  return null;
+}
+
+function parseImageDataUri(url) {
+  if (typeof url !== 'string') return null;
+  const match = url.match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i);
+  if (!match) return null;
+  return { mediaType: match[1].toLowerCase(), data: match[2] };
+}
+
+/**
+ * 单个图片的 DeepSeek 视觉预算评估：字节（4 MiB）、单边（4096px）与 v41 token 估算。
+ * 超限返回 `ok:false` 与确定性原因，由调用方降级为文本占位——绝不静默丢图。
+ */
+export function assessVisionImage(mediaType, data) {
+  const buffer = Buffer.from(data, 'base64');
+  const bytes = buffer.length;
+  const dimensions = readImageDimensions(buffer);
+  if (bytes > VISION_MAX_IMAGE_BYTES) {
+    return { ok: false, reason: `${bytes} bytes exceeds the ${VISION_MAX_IMAGE_BYTES} byte image budget`, bytes, dimensions, tokens: null, mediaType };
+  }
+  if (dimensions && (dimensions.width > DS_MAX_IMAGE_EDGE || dimensions.height > DS_MAX_IMAGE_EDGE)) {
+    return { ok: false, reason: `${dimensions.width}x${dimensions.height} exceeds the ${DS_MAX_IMAGE_EDGE}px edge limit`, bytes, dimensions, tokens: null, mediaType };
+  }
+  const tokens = dimensions ? deepSeekImageTokens(dimensions.width, dimensions.height) : null;
+  return { ok: true, reason: null, bytes, dimensions, tokens, mediaType };
+}
+
+function crc32(buffer) {
+  let crc = ~0;
+  for (const byte of buffer) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+  }
+  return ~crc >>> 0;
+}
+
+function pngChunk(type, data) {
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const payload = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const checksum = Buffer.alloc(4);
+  checksum.writeUInt32BE(crc32(payload));
+  return Buffer.concat([length, payload, checksum]);
+}
+
+/** 确定性红/蓝双色 PNG（无原生依赖），用于 L2 视觉探针的特征图与单测。 */
+function buildProbePng(width, height) {
+  const raw = Buffer.alloc(height * (1 + width * 3));
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (1 + width * 3);
+    const [r, g, b] = y < height / 2 ? [255, 0, 0] : [0, 0, 255];
+    for (let x = 0; x < width; x += 1) {
+      const offset = rowStart + 1 + x * 3;
+      raw[offset] = r;
+      raw[offset + 1] = g;
+      raw[offset + 2] = b;
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+// 512×512 特征图：视觉模型会为它计费数百 prompt tokens，静默丢图模型的增量≈0。
+const PROBE_VISION_IMAGE_EDGE = 512;
+let probeVisionPngBase64 = null;
+function probeVisionImage() {
+  if (!probeVisionPngBase64) {
+    probeVisionPngBase64 = buildProbePng(PROBE_VISION_IMAGE_EDGE, PROBE_VISION_IMAGE_EDGE).toString('base64');
+  }
+  return probeVisionPngBase64;
+}
+
+// 带图请求相对纯文本基线的 prompt token 增量阈值：≥64 判支持，≤16 判静默丢图，其余保持 unknown。
+const VISION_PROBE_MIN_SUPPORTED_DELTA = 64;
+const VISION_PROBE_MAX_SILENT_DROP_DELTA = 16;
+
 function parseRetryAfterMs(headerVal) {
   if (!headerVal) return null;
   const trimmed = String(headerVal).trim();

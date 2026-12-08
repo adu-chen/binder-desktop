@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ModelConfig } from "../ag/ModelConfig";
+import { AccountSettingsView } from "./AccountSettingsView";
 import {
-  AccountSettingsView,
   AgentRulesSettingsView,
   BillingSettingsView,
   EditorPrefsSettingsView,

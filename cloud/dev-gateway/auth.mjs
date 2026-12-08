@@ -35,6 +35,24 @@ export function verifyToken(token) {
   return { userId: row.user_id };
 }
 
+/** 轮转续期：成功 → 新令牌 + 新 expiresAt，旧令牌立即失效；无效/过期/已撤销 → null。 */
+export function refresh(token) {
+  if (!token) return null;
+  const row = selSession.get(token);
+  if (!row) return null;
+  if (Date.now() > row.exp) {
+    delSession.run(token);
+    return null;
+  }
+  // 原子性抢占旧令牌：并发 refresh 只有一个能把 changes 变为 1。
+  const removed = delSession.run(token);
+  if (Number(removed.changes) !== 1) return null;
+  const next = randomBytes(24).toString('hex');
+  const expiresAt = Date.now() + TTL_MS;
+  insSession.run(next, row.user_id, expiresAt);
+  return { token: next, userId: row.user_id, expiresAt };
+}
+
 export function logout(token) {
   if (token) delSession.run(token);
 }

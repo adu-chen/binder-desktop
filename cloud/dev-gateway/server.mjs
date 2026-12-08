@@ -11,8 +11,8 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync } from 'n
 import { fileURLToPath } from 'node:url';
 import { MAX_TOKENS_TIERS, PROVIDERS, classifyUpstreamStreamFailure, sse, streamProvider, probeByokConnection, probeModelCapabilities } from './providers.mjs';
 import { MODEL_CATALOG } from './model_catalog.mjs';
-import { login, verifyToken } from './auth.mjs';
-import { checkGate } from './gate.mjs';
+import { login, logout, refresh, verifyToken } from './auth.mjs';
+import { checkGate, gateDenialPayload } from './gate.mjs';
 import { subscriptionSnapshot } from './subscription.mjs';
 import { setByokKey, getByokKey, listByokProviders, deleteByokKey } from './byok.mjs';
 import { recordUsage } from './usage.mjs';
@@ -103,6 +103,21 @@ async function readJsonOrReply(req, res, { invalidCode, tooLargeCode, onRejected
     json(res, status, payload);
     return null;
   }
+}
+
+/** BYOK 档位真值：与 /subscription/status 的 byok_allowed 同源，不允许客户端自行推断。 */
+function byokAllowed() {
+  return process.env.GW_BYOK_ALLOWED !== '0';
+}
+
+function rejectByokNotAllowed(res) {
+  return json(res, 403, {
+    error: 'byok_not_allowed',
+    code: 'byok_not_allowed',
+    reason: 'byok_not_allowed',
+    retriable: false,
+    reauth_required: false,
+  });
 }
 
 /** BYOK 管理路由纯身份鉴权：仅校验登录会话令牌，不受日额度耗尽（quota_exceeded）阻断。 */
@@ -252,11 +267,38 @@ const server = createServer(async (req, res) => {
     return json(res, 200, login(body.email));
   }
 
+  // AUTH：轮转续期（Bearer；旧令牌立即失效；失效/撤销 → 401 + reauth_required）。
+  if (req.method === 'POST' && req.url === '/auth/refresh') {
+    const token = extractBearerToken(req, null);
+    const session = refresh(token);
+    if (!session) {
+      return json(res, 401, {
+        error: 'unauthorized',
+        reason: 'token_expired_or_invalid',
+        reauth_required: true,
+      });
+    }
+    return json(res, 200, session);
+  }
+
+  // AUTH：服务端撤销当前会话令牌；幂等，无论令牌是否存在都返回 204。
+  if (req.method === 'POST' && req.url === '/auth/logout') {
+    logout(extractBearerToken(req, null));
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
   // CLOUD-GATE：真门禁裁决（验令牌 + 订阅；替桩恒过，X-FORBID-002 服务端裁决）。
   if (req.method === 'POST' && req.url === '/gate/check') {
     const body = await readJsonOrReply(req, res);
     if (!body) return;
-    return json(res, 200, checkGate(body.token));
+    const verdict = checkGate(body.token);
+    if (verdict.verdict === 'passed') {
+      return json(res, 200, verdict);
+    }
+    const denial = gateDenialPayload(verdict);
+    return json(res, denial.status, denial.body);
   }
 
   // BYOK 代持（不回显密钥；强制会话令牌鉴权并按 user_id 隔离，防本地浏览器 CSRF 与跨租户越权）。
@@ -265,6 +307,7 @@ const server = createServer(async (req, res) => {
     if (!body) return;
     const session = requireAuthorizedSession(req, res, body);
     if (!session) return;
+    if (!byokAllowed()) return rejectByokNotAllowed(res);
     if (!PROVIDERS[body.provider] || !body.api_key) {
       return json(res, 400, { error: `require { provider(${Object.keys(PROVIDERS).join('|')}), api_key }` });
     }
@@ -285,6 +328,7 @@ const server = createServer(async (req, res) => {
     if (!body) return;
     const session = requireAuthorizedSession(req, res, body);
     if (!session) return;
+    if (!byokAllowed()) return rejectByokNotAllowed(res);
     const provider = typeof body.provider === 'string' ? body.provider.trim() : '';
     const model = typeof body.model === 'string' ? body.model.trim() : '';
     if (!provider || !PROVIDERS[provider]) {
@@ -356,7 +400,7 @@ const server = createServer(async (req, res) => {
     const activePresets = PRESET_MODELS.filter((entry) => {
       const envKey = process.env[`GW_${String(entry.provider || '').toUpperCase()}_KEY`];
       if (typeof envKey === 'string' && envKey.trim().length > 0) return true;
-      if (session?.userId && getByokKey(session.userId, entry.provider)) return true;
+      if (byokAllowed() && session?.userId && getByokKey(session.userId, entry.provider)) return true;
       return false;
     });
     return json(res, 200, { models: activePresets });
@@ -396,14 +440,8 @@ const server = createServer(async (req, res) => {
     const verdict = checkGate(extractBearerToken(req, body));
     if (verdict.verdict !== 'passed') {
       trace('request_rejected', { reason: 'gate_denied' });
-      const code = verdict.reauth_required ? 401 : 429;
-      return json(res, code, {
-        error: 'gate_denied',
-        reason: verdict.reason,
-        reauth_required: !!verdict.reauth_required,
-        used: verdict.used,
-        limit: verdict.limit,
-      });
+      const denial = gateDenialPayload(verdict);
+      return json(res, denial.status, denial.body);
     }
     // 门禁通过的可关联身份（不含令牌/正文），用于把网关日志与用量行对齐。
     trace('gate_passed', { userId: verdict.userId });

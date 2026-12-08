@@ -24,6 +24,8 @@ node server.mjs          # 或 npm start
 |---|---|---|
 | GET  | `/health` | `{ ok, providers }` |
 | POST | `/auth/login` | `{email?}` → `{token,userId,expiresAt}`（dev 会话令牌，TTL 24h，**持久化**重启不丢） |
+| POST | `/auth/refresh` | Bearer 当前令牌 → 轮转 `{token,userId,expiresAt}`；旧令牌立即失效；失效/撤销 → 401 + `reauth_required` |
+| POST | `/auth/logout` | Bearer 当前令牌 → 204；服务端删除会话行；幂等（令牌不存在也 204） |
 | POST | `/gate/check` | `{token}` → `{verdict,reason,reauth_required,used,limit}`（真门禁：验令牌 + 订阅 + 额度。配额 env `GW_DAILY_QUOTA`，默认 50；令牌问题→401、超额→429） |
 | POST | `/byok/keys` | 多租户 BYOK 代持（强制 Bearer 令牌校验，不受日额度阻断）：`{provider,api_key}` 按 `(user_id, provider)` **信封加密入库**（SQLite，磁盘无明文），回 `{ok,provider}`（不回显密钥） |
 | GET  | `/byok/providers` | 当前用户已配置 BYOK provider 列表（强制 Bearer 鉴权，脱敏 `key_preview`，不回显明文；MODEL-CONFIG-01 / PI-GW-02） |
