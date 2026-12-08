@@ -84,6 +84,8 @@ const edLocateMock = vi.hoisted(() => ({
 }));
 const docServiceMock = vi.hoisted(() => ({
   isDocxEditable: vi.fn(() => false),
+  isPptxEditable: vi.fn(() => false),
+  isXlsxEditable: vi.fn(() => false),
   isNativeDocxPreview: vi.fn(() => false),
   openOoxmlPackage: vi.fn(),
   ensureDocumentMediaDisplayBase: vi.fn(async () => undefined),

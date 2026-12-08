@@ -2,9 +2,9 @@
   "id": "SYS-ACCT-0-TLS-REAUTH-01",
   "task_type": "CODE_CHANGE",
   "governance_phase": "IMPLEMENTATION",
-  "status": "IN_PROGRESS",
-  "confirmation": "PENDING",
-  "confirmation_basis": "原文件未记录人类 confirmation 依据；按 2026-12-08 提交指令先行入库，需补录。",
+  "status": "READY",
+  "confirmation": "CONFIRMED",
+  "confirmation_basis": "2026-12-08 人类在本会话中通过 A1–A4 架构裁决正式授权实施，并已随 b38e768f 验收合入。",
   "issue_trace": ".governance/issues/SYS-ACCT-0-TLS-REAUTH-01.md",
   "scope_reason": "SYS foundation unblocking ACCT Phase 1: reqwest rustls-tls + Keychain/zeroize Cargo deps (MSRV 1.77), AG terminal error reauthRequired propagation, and Workbench startup auth status hydration.",
   "allowed_files": [
@@ -23,7 +23,5 @@
   ],
   "forbidden_files": [],
   "stop_conditions": [],
-  "unresolved_items": [
-    "Scope 元数据缺 confirmation 依据，需人类补录。"
-  ]
+  "unresolved_items": []
 }

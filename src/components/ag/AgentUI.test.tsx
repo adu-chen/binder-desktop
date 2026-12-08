@@ -2539,13 +2539,23 @@ describe("AgentPanel 门禁三路分流（S3）", () => {
     expect(opened).toEqual(["billing", "models"]);
     cleanup();
 
-    // 未携带 reauthRequired 的 AG_GATE_DENIED 仍保持配额/订阅分流，不误报重认证
+    // 未携带 reauthRequired 的 AG_GATE_DENIED 与商业化细分码（如 ENT_SUBSCRIPTION_SUSPENDED）保持配额/订阅分流，并提供直达账单门户入口
     agStore.reset();
     acctStore.resetForTest();
     seedError("[AG_GATE_DENIED] 当前方案不支持此能力", false);
     render(<AgentPanel />);
     expect(acctStore.getSnapshot().reauthRequired).toBe(false);
     expect(screen.getByRole("button", { name: "查看订阅与配额" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "前往官网账单中心" })).toBeTruthy();
+    cleanup();
+
+    agStore.reset();
+    acctStore.resetForTest();
+    seedError("[ENT_SUBSCRIPTION_SUSPENDED] 当前订阅已暂停", false);
+    render(<AgentPanel />);
+    expect(acctStore.getSnapshot().reauthRequired).toBe(false);
+    expect(screen.getByText(/当前订阅已暂停，请前往官网账单中心恢复订阅/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "前往官网账单中心" })).toBeTruthy();
     off();
   });
 

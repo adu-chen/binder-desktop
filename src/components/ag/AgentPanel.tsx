@@ -9,6 +9,8 @@ import { DiffAllActionsBar } from "../de/DiffAllActionsBar";
 import { startReferenceDrag } from "../../services/referenceDrag";
 import { closeAgentSession, deleteAgentSession, newAgentSession, switchAgentSession } from "../../services/agService";
 import { emitBinderEvent } from "../../services/binderEvents";
+import { openExternalUrl } from "../../services/prvService";
+import { accountPortalUrl } from "../../services/acctPortal";
 import { acctStore } from "../../store/acctStore";
 
 export type AgentGateKind = "auth" | "quota" | "network" | "other";
@@ -26,6 +28,9 @@ const QUOTA_ERROR_CODES = new Set([
   "AG_GATE_DENIED",
   "AG_QUOTA_EXCEEDED",
   "ENT_QUOTA_EXCEEDED",
+  "ENT_SUBSCRIPTION_SUSPENDED",
+  "ENT_NO_SUBSCRIPTION",
+  "ENT_BYOK_NOT_ALLOWED",
 ]);
 const NETWORK_ERROR_CODES = new Set([
   "ENT_GATE_UNREACHABLE",
@@ -484,10 +489,21 @@ export function AgentPanel() {
               )}
               {gateNotice.kind === "quota" && (
                 <>
-                  <span>当前订阅不允许本次调用或额度已耗尽（{gateNotice.code || "GateDenied"}）。</span>
+                  <span>
+                    {gateNotice.code === "ENT_SUBSCRIPTION_SUSPENDED"
+                      ? "当前订阅已暂停，请前往官网账单中心恢复订阅。"
+                      : gateNotice.code === "ENT_NO_SUBSCRIPTION"
+                        ? "当前账号尚未开通可用订阅方案，请前往官网开通订阅。"
+                        : gateNotice.code === "ENT_BYOK_NOT_ALLOWED"
+                          ? "当前订阅方案未开放自备 API Key（BYOK），请升级订阅或切换预设模型。"
+                          : `当前订阅不允许本次调用或额度已耗尽（${gateNotice.code || "GateDenied"}）。`}
+                  </span>
                   <span className="agent-gate-actions">
                     <button type="button" onClick={() => emitBinderEvent("binder:open-settings", { tab: "billing" })}>
                       查看订阅与配额
+                    </button>
+                    <button type="button" onClick={() => void openExternalUrl(accountPortalUrl("billing"))}>
+                      前往官网账单中心
                     </button>
                     <button type="button" onClick={() => emitBinderEvent("binder:open-settings", { tab: "models" })}>
                       配置 BYOK

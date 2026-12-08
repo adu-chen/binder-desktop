@@ -44,33 +44,7 @@ impl<'a> GatePort for BinderGateAdapter<'a> {
                 Ok(decision) if decision.outcome == ent::gateway::GateOutcome::Pass => {
                     Ok(CoreGateOutcome::Passed)
                 }
-                Ok(decision) => {
-                    let is_quota = matches!(
-                        decision.reason.as_deref(),
-                        Some("quota_exceeded" | "rate_limited")
-                    );
-                    let err = if !decision.reauth_required && is_quota {
-                        CoreError::new(
-                            "AG_QUOTA_EXCEEDED",
-                            "当日模型调用额度已用尽，本轮已停止。",
-                            false,
-                        )
-                    } else {
-                        CoreError::new(
-                            "AG_GATE_DENIED",
-                            if decision.reauth_required {
-                                "登录态已失效，请重新登录后继续。"
-                            } else if attempt <= 1 {
-                                "门禁被服务端拒绝（订阅/权限/当日额度），本轮已停止。"
-                            } else {
-                                "续调门禁被服务端拒绝（订阅/权限/当日额度），本轮已停止。"
-                            },
-                            false,
-                        )
-                        .with_reauth_required(decision.reauth_required)
-                    };
-                    Ok(CoreGateOutcome::Denied(err))
-                }
+                Ok(decision) => Ok(CoreGateOutcome::Denied(map_gate_denial(&decision, attempt))),
                 Err(error) if error.code == "AG_TURN_CANCELLED" => Ok(CoreGateOutcome::Cancelled),
                 Err(error) => Err(ipc_to_core_error(error)),
             }
@@ -463,5 +437,87 @@ impl<'r, 'a, R: tauri::Runtime> TurnPolicyPort for BinderTurnPolicyAdapter<'r, '
                 LoopFlow::Continue => Ok(CoreRoundFlow::Continue),
             }
         })
+    }
+}
+
+/// 将 ENT 门禁细化拒绝原因映射为结构化 `CoreError`（ENT P1-04 · 不再压扁为单一文案）。
+fn map_gate_denial(decision: &ent::gateway::GateDecision, attempt: usize) -> CoreError {
+    if decision.reauth_required {
+        return CoreError::new("AG_GATE_DENIED", "登录态已失效，请重新登录后继续。", false)
+            .with_reauth_required(true);
+    }
+    match decision.reason.as_deref() {
+        Some("quota_exceeded") => CoreError::new(
+            "AG_QUOTA_EXCEEDED",
+            "当日模型调用额度已用尽，请升级订阅或切换 BYOK，本轮已停止。",
+            false,
+        ),
+        Some("rate_limited") => CoreError::new(
+            "AG_QUOTA_EXCEEDED",
+            "请求过于频繁，已触发速率限制，请稍后重试。",
+            true,
+        ),
+        Some("suspended") => CoreError::new(
+            "AG_GATE_DENIED",
+            "当前订阅已暂停，请前往官网账单中心恢复订阅后再继续。",
+            false,
+        ),
+        Some("no_subscription") => CoreError::new(
+            "AG_GATE_DENIED",
+            "当前账号尚未开通可用订阅方案，请前往官网开通订阅。",
+            false,
+        ),
+        Some("byok_not_allowed") => CoreError::new(
+            "AG_GATE_DENIED",
+            "当前订阅方案未开放自备 API Key（BYOK），请升级方案或切换预设模型。",
+            false,
+        ),
+        _ => CoreError::new(
+            "AG_GATE_DENIED",
+            if attempt <= 1 {
+                "门禁被服务端拒绝（订阅/权限/当日额度），本轮已停止。"
+            } else {
+                "续调门禁被服务端拒绝（订阅/权限/当日额度），本轮已停止。"
+            },
+            false,
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ent::gateway::{GateDecision, GateOutcome};
+
+    // covers: BR-AG-STATE-001
+    #[test]
+    fn gate_denial_preserves_distinct_commercial_reasons_and_reauth_flag() {
+        let make = |reason: Option<&str>, reauth: bool| GateDecision {
+            outcome: GateOutcome::Deny,
+            reason: reason.map(str::to_string),
+            reauth_required: reauth,
+        };
+        let suspended = map_gate_denial(&make(Some("suspended"), false), 1);
+        assert_eq!(suspended.code, "AG_GATE_DENIED");
+        assert!(suspended.message.contains("已暂停"));
+        assert!(!suspended.retriable && !suspended.reauth_required);
+
+        let no_sub = map_gate_denial(&make(Some("no_subscription"), false), 1);
+        assert_eq!(no_sub.code, "AG_GATE_DENIED");
+        assert!(no_sub.message.contains("尚未开通"));
+        assert!(!no_sub.retriable);
+
+        let byok = map_gate_denial(&make(Some("byok_not_allowed"), false), 1);
+        assert_eq!(byok.code, "AG_GATE_DENIED");
+        assert!(byok.message.contains("BYOK"));
+        assert!(!byok.retriable);
+
+        let quota = map_gate_denial(&make(Some("quota_exceeded"), false), 1);
+        assert_eq!(quota.code, "AG_QUOTA_EXCEEDED");
+        assert!(!quota.retriable);
+
+        let reauth = map_gate_denial(&make(Some("suspended"), true), 1);
+        assert_eq!(reauth.code, "AG_GATE_DENIED");
+        assert!(reauth.reauth_required);
     }
 }

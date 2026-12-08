@@ -66,7 +66,7 @@ describe("SettingsModal", () => {
     expect(screen.getByText("能力模型偏好（BR-AG-DATA-007）")).toBeTruthy();
   });
 
-  it("支持切换到「账户与用户管理」「订阅与配额」及快捷键搜索", () => {
+  it("支持切换到「账户与用户管理」「订阅与配额」及快捷键搜索", async () => {
     const onClose = vi.fn();
     render(<SettingsModal onClose={onClose} />);
 
@@ -75,7 +75,7 @@ describe("SettingsModal", () => {
     expect(screen.getByText("团队与组织成员管理")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /订阅与配额/ }));
-    expect(screen.getByText("登录后可查看当前套餐与真实用量。")).toBeTruthy();
+    expect(await screen.findByText("登录后可查看当前套餐与真实用量。")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "快捷键" }));
     const search = screen.getByLabelText("搜索快捷键");
@@ -246,8 +246,15 @@ describe("S2 账户/订阅投影与设置界面", () => {
     expect(screen.getByText(/BYOK：可用/)).toBeTruthy();
     expect(screen.getByLabelText("当日额度使用").getAttribute("aria-valuenow")).toBe("3");
 
-    fireEvent.click(screen.getByRole("button", { name: "升级 / 管理订阅" }));
+    fireEvent.click(screen.getByRole("button", { name: "前往官网账单中心" }));
     await waitFor(() => expect(vi.mocked(openExternalUrl)).toHaveBeenCalledWith("https://binder.dev/account/billing"));
+
+    // ENT P1-05：支持手动刷新，且快照拉取失败时呈现友好错误并保持官网账单入口常驻。
+    vi.mocked(entSubscriptionStatus).mockRejectedValueOnce({ code: "ENT_SUBSCRIPTION_UNREACHABLE", message: "raw internal stack" });
+    fireEvent.click(screen.getByRole("button", { name: "刷新订阅状态" }));
+    expect(await screen.findByText(/网络不可达：暂时无法连接订阅服务/)).toBeTruthy();
+    expect(screen.queryByText(/raw internal stack/)).toBeNull();
+    expect(screen.getByRole("button", { name: "前往官网账单中心" })).toBeTruthy();
   });
 
   it("订阅页未登录时引导登录且不请求订阅快照", async () => {

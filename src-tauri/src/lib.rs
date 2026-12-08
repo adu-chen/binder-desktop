@@ -557,8 +557,13 @@ fn dispatch(
         if let Some(sessions) = app.try_state::<ComponentSessions>() {
             sessions.clear();
         }
-        // SYS-UPG-02：工作区边界切换时作废所有在途 UI 桥接挂起请求并执行被动 WAL 检查点，防止跨项目串档与 WAL 膨胀。
+        // SYS-UPG-02 / EMB-2-1：工作区边界切换时作废所有在途 UI 桥接挂起请求与离屏渲染会话，并执行被动 WAL 检查点，防止跨项目串档与 WAL 膨胀。
         ipc::ui_bridge::cancel_all_bridge_calls(&app, "workspace_changed");
+        if let Some(offscreen_hub) =
+            app.try_state::<ipc::offscreen_renderer::OffscreenRendererHub>()
+        {
+            offscreen_hub.invalidate_for_workspace_switch(&app, "workspace_changed");
+        }
         if let Ok(conn) = state.db.lock() {
             let _ = db::checkpoint_and_optimize(&conn);
         }
