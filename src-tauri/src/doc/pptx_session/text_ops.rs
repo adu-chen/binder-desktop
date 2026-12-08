@@ -440,3 +440,156 @@ pub(crate) fn op_set_text_style(
     package.set(target_ref.slide_part.clone(), out)
 }
 
+
+/// Character-level formatting for a single `<a:r>` run (PPT-2.3 canvas rich text).
+pub(crate) fn op_set_run_text_style(
+    package: &mut Package,
+    target_ref: &SlideObjectRef,
+    paragraph_index: usize,
+    run_index: usize,
+    font_size_pt: Option<f32>,
+    font_family: Option<&str>,
+    color_hex: Option<&str>,
+    bold: Option<bool>,
+    italic: Option<bool>,
+    underline: Option<bool>,
+    strikethrough: Option<bool>,
+) -> Result<()> {
+    if let Some(sz) = font_size_pt {
+        if !(4.0..=400.0).contains(&sz) {
+            return Err("font size out of range (4..=400pt)".into());
+        }
+    }
+    if let Some(ff) = font_family {
+        validate_xml_text(ff)?;
+    }
+    if let Some(hex) = color_hex {
+        let clean = hex.trim_start_matches('#');
+        if clean.len() != 6 || !clean.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err("invalid color hex".into());
+        }
+    }
+    let xml = package.read(&target_ref.slide_part)?;
+    let root = parse(&xml)?;
+    let shape = find_target_node(&root, target_ref)?;
+    let paragraphs = shape.path(&["p:txBody", "a:p"]);
+    let paragraph = paragraphs.get(paragraph_index).ok_or_else(|| {
+        format!(
+            "paragraph index {paragraph_index} out of range (paragraphs={})",
+            paragraphs.len()
+        )
+    })?;
+    let runs = paragraph.path(&["a:r"]);
+    let run = runs.get(run_index).ok_or_else(|| {
+        format!("run index {run_index} out of range (runs={})", runs.len())
+    })?;
+
+    let mut out = xml.to_vec();
+    if let Some(rpr) = run.path(&["a:rPr"]).into_iter().next() {
+        let mut attrs = rpr.attrs.clone();
+        if let Some(sz) = font_size_pt {
+            attrs.insert("sz".to_owned(), format!("{}", (sz * 100.0).round() as i32));
+        }
+        if let Some(b) = bold {
+            attrs.insert("b".to_owned(), if b { "1" } else { "0" }.to_owned());
+        }
+        if let Some(i) = italic {
+            attrs.insert("i".to_owned(), if i { "1" } else { "0" }.to_owned());
+        }
+        if let Some(u) = underline {
+            attrs.insert("u".to_owned(), if u { "sng" } else { "none" }.to_owned());
+        }
+        if let Some(s) = strikethrough {
+            attrs.insert(
+                "strike".to_owned(),
+                if s { "sngStrike" } else { "noStrike" }.to_owned(),
+            );
+        }
+        let attr_str: String = attrs
+            .iter()
+            .map(|(k, v)| format!(" {k}=\"{}\"", quick_xml::escape::escape(v)))
+            .collect();
+        let ns = namespace_attrs_from_tag(&xml, &rpr.outer_span);
+        let mut ranges: Vec<(usize, usize)> = rpr
+            .children
+            .iter()
+            .filter(|child| matches!(child.name.as_str(), "a:solidFill" | "a:latin" | "a:ea"))
+            .map(|child| {
+                (
+                    child.outer_span.start - rpr.inner_span.start,
+                    child.outer_span.end - rpr.inner_span.start,
+                )
+            })
+            .collect();
+        ranges.sort_by(|a, b| b.0.cmp(&a.0));
+        let mut inner =
+            String::from_utf8_lossy(&xml[rpr.inner_span.clone()]).into_owned();
+        for (start, end) in ranges {
+            if end <= inner.len() {
+                inner.replace_range(start..end, "");
+            }
+        }
+        if let Some(hex) = color_hex {
+            inner.insert_str(
+                0,
+                &format!(
+                    "<a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill>",
+                    hex.trim_start_matches('#').to_ascii_uppercase()
+                ),
+            );
+        }
+        if let Some(ff) = font_family {
+            let esc = quick_xml::escape::escape(ff);
+            inner.push_str(&format!(
+                "<a:latin typeface=\"{esc}\"/><a:ea typeface=\"{esc}\"/>"
+            ));
+        }
+        let rebuilt = if inner.trim().is_empty() {
+            format!("<a:rPr{ns}{attr_str}/>")
+        } else {
+            format!("<a:rPr{ns}{attr_str}>{inner}</a:rPr>")
+        };
+        out.splice(rpr.outer_span.clone(), rebuilt.into_bytes());
+    } else {
+        let mut attrs = String::new();
+        if let Some(sz) = font_size_pt {
+            attrs.push_str(&format!(" sz=\"{}\"", (sz * 100.0).round() as i32));
+        }
+        if let Some(b) = bold {
+            attrs.push_str(&format!(" b=\"{}\"", if b { "1" } else { "0" }));
+        }
+        if let Some(i) = italic {
+            attrs.push_str(&format!(" i=\"{}\"", if i { "1" } else { "0" }));
+        }
+        if let Some(u) = underline {
+            attrs.push_str(&format!(" u=\"{}\"", if u { "sng" } else { "none" }));
+        }
+        if let Some(s) = strikethrough {
+            attrs.push_str(&format!(
+                " strike=\"{}\"",
+                if s { "sngStrike" } else { "noStrike" }
+            ));
+        }
+        let mut inner = String::new();
+        if let Some(hex) = color_hex {
+            inner.push_str(&format!(
+                "<a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill>",
+                hex.trim_start_matches('#').to_ascii_uppercase()
+            ));
+        }
+        if let Some(ff) = font_family {
+            let esc = quick_xml::escape::escape(ff);
+            inner.push_str(&format!(
+                "<a:latin typeface=\"{esc}\"/><a:ea typeface=\"{esc}\"/>"
+            ));
+        }
+        let tag = if inner.is_empty() {
+            format!("<a:rPr{attrs}/>")
+        } else {
+            format!("<a:rPr{attrs}>{inner}</a:rPr>")
+        };
+        let pos = run.inner_span.start;
+        out.splice(pos..pos, tag.into_bytes());
+    }
+    package.set(target_ref.slide_part.clone(), out)
+}

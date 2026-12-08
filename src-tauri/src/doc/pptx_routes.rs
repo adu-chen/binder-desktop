@@ -152,6 +152,19 @@ impl From<crate::doc::pptx_session::TableStyleFlags> for TableStyleFlagsDto {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TableCellRectDto {
+    row: usize,
+    col: usize,
+    row_span: usize,
+    col_span: usize,
+    x: i64,
+    y: i64,
+    cx: i64,
+    cy: i64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SlideObjectProjectionDto {
@@ -176,6 +189,7 @@ struct SlideObjectProjectionDto {
     stroke_hex: Option<String>,
     stroke_width_pt: Option<f64>,
     table_flags: Option<TableStyleFlagsDto>,
+    table_cells: Vec<TableCellRectDto>,
     capabilities: Vec<String>,
     object_hash: String,
 }
@@ -204,6 +218,20 @@ impl From<SlideObjectProjection> for SlideObjectProjectionDto {
             stroke_hex: o.stroke_hex,
             stroke_width_pt: o.stroke_width_pt,
             table_flags: o.table_flags.map(Into::into),
+            table_cells: o
+                .table_cells
+                .into_iter()
+                .map(|cell| TableCellRectDto {
+                    row: cell.row,
+                    col: cell.col,
+                    row_span: cell.row_span,
+                    col_span: cell.col_span,
+                    x: cell.x,
+                    y: cell.y,
+                    cx: cell.cx,
+                    cy: cell.cy,
+                })
+                .collect(),
             capabilities: o.capabilities,
             object_hash: o.object_hash,
         }
@@ -291,6 +319,26 @@ pub(crate) enum PptxOpDto {
         run_index: usize,
         expected_text: Option<String>,
         new_text: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetRunTextStyle {
+        target: SlideObjectRefDto,
+        paragraph_index: usize,
+        run_index: usize,
+        #[serde(default)]
+        font_size_pt: Option<f32>,
+        #[serde(default)]
+        font_family: Option<String>,
+        #[serde(default)]
+        color_hex: Option<String>,
+        #[serde(default)]
+        bold: Option<bool>,
+        #[serde(default)]
+        italic: Option<bool>,
+        #[serde(default)]
+        underline: Option<bool>,
+        #[serde(default)]
+        strikethrough: Option<bool>,
     },
     #[serde(rename_all = "camelCase")]
     SetTextStyle {
@@ -638,6 +686,29 @@ pub(crate) fn resolve_dto_ops(
                 run_index,
                 expected_text,
                 new_text,
+            },
+            PptxOpDto::SetRunTextStyle {
+                target,
+                paragraph_index,
+                run_index,
+                font_size_pt,
+                font_family,
+                color_hex,
+                bold,
+                italic,
+                underline,
+                strikethrough,
+            } => PptxOp::SetRunTextStyle {
+                target: target.into(),
+                paragraph_index,
+                run_index,
+                font_size_pt,
+                font_family,
+                color_hex,
+                bold,
+                italic,
+                underline,
+                strikethrough,
             },
             PptxOpDto::SetTextStyle {
                 target,
@@ -1218,6 +1289,34 @@ pub(crate) fn build_session_payload(
         "undoDepth": managed.session.undo_depth(),
         "redoDepth": managed.session.redo_depth(),
         "affectedSlideParts": outcome.map(|o| o.affected_slide_parts.clone()).unwrap_or_default(),
+        "layouts": managed
+            .session
+            .layout_catalog()
+            .map_err(pptx_err)?
+            .get("masters")
+            .and_then(|masters| masters.as_array())
+            .map(|masters| {
+                masters
+                    .iter()
+                    .flat_map(|master| {
+                        let master_part = master.get("masterPart").cloned().unwrap_or(serde_json::Value::Null);
+                        master
+                            .get("layouts")
+                            .and_then(|layouts| layouts.as_array())
+                            .cloned()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(move |layout| {
+                                serde_json::json!({
+                                    "masterPart": master_part,
+                                    "layoutPart": layout.get("layoutPart").cloned().unwrap_or(serde_json::Value::Null),
+                                    "layoutName": layout.get("layoutName").cloned().unwrap_or(serde_json::Value::Null),
+                                })
+                            })
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default(),
         "projection": projection,
     }))
 }

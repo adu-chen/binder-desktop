@@ -16,6 +16,25 @@ pub struct TableStyleFlags {
     pub band_row: bool,
 }
 
+/// One editable table-cell rectangle in slide EMU (PPT-2.3 canvas direct editing).
+///
+/// Coordinates are the proportional projection of `a:tblGrid/a:gridCol@w` and
+/// `a:tr@h` into the graphicFrame's projected bbox, so a table whose grid is
+/// stretched by `<a:xfrm>` still hit-tests exactly where the renderer draws it.
+/// Cells covered by `hMerge`/`vMerge` are continuation placeholders and are
+/// skipped: the origin cell carries the full `col_span`/`row_span`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TableCellRect {
+    pub row: usize,
+    pub col: usize,
+    pub row_span: usize,
+    pub col_span: usize,
+    pub x: i64,
+    pub y: i64,
+    pub cx: i64,
+    pub cy: i64,
+}
+
 /// Projected editable object on a slide.
 ///
 /// The style fields are read-only echoes for the ribbon/inspector; they never
@@ -43,6 +62,8 @@ pub struct SlideObjectProjection {
     pub stroke_hex: Option<String>,
     pub stroke_width_pt: Option<f64>,
     pub table_flags: Option<TableStyleFlags>,
+    /// Editable cell rectangles for `kind == "table"`; always empty for other objects.
+    pub table_cells: Vec<TableCellRect>,
     pub capabilities: Vec<String>,
     pub object_hash: String,
 }
@@ -138,6 +159,22 @@ pub enum PptxOp {
         line_spacing: Option<f32>,
         vertical_align: Option<String>,
         text_direction: Option<String>,
+    },
+    /// Character formatting for one `<a:r>` run inside a paragraph (PPT-2.3 canvas rich text).
+    ///
+    /// `paragraph_index`/`run_index` are 0-based indices into `a:p` and `a:r` respectively;
+    /// only the targeted run's `a:rPr` is rebuilt, sibling runs/fields stay byte-identical.
+    SetRunTextStyle {
+        target: SlideObjectRef,
+        paragraph_index: usize,
+        run_index: usize,
+        font_size_pt: Option<f32>,
+        font_family: Option<String>,
+        color_hex: Option<String>,
+        bold: Option<bool>,
+        italic: Option<bool>,
+        underline: Option<bool>,
+        strikethrough: Option<bool>,
     },
     InsertPicture {
         slide_part: String,

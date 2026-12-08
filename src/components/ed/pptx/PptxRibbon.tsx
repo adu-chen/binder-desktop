@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type {
+  PptxLayoutRef,
   PptxOp,
   PptxReviewCard,
   SlideObjectProjection,
   SlideProjection,
 } from "../../../services/docServicePptx";
+import type { AlignMode, DistributeAxis } from "./canvasMath";
+import type { RunTextStylePatch } from "./textEditMath";
 import { ToolIcon, type ToolIconName } from "../editorToolbarIcons";
 import { UnsavedChangesDock } from "../UnsavedChangesDock";
 import type { UnsavedChangesController } from "../unsavedChangesModel";
@@ -84,6 +87,20 @@ const LINE_SPACING_PRESETS = [
 ];
 
 const STROKE_WIDTH_PRESETS = [0.5, 1, 1.5, 2.25, 3, 4.5, 6];
+
+const ALIGN_MENU_ITEMS: Array<{ id: AlignMode; label: string }> = [
+  { id: "left", label: "左对齐" },
+  { id: "center", label: "水平居中" },
+  { id: "right", label: "右对齐" },
+  { id: "top", label: "顶端对齐" },
+  { id: "middle", label: "垂直居中" },
+  { id: "bottom", label: "底端对齐" },
+];
+
+const DISTRIBUTE_MENU_ITEMS: Array<{ id: DistributeAxis; label: string }> = [
+  { id: "horizontal", label: "横向分布" },
+  { id: "vertical", label: "纵向分布" },
+];
 
 type PptxShapePreset =
   | "rect"
@@ -311,6 +328,7 @@ function PptxColorPaletteMenu({
               type="button"
               title={hex}
               aria-label={`${title} ${hex}`}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 onSelectColor(hex);
                 close();
@@ -527,6 +545,13 @@ export function PptxRibbon({
   onCopyObject,
   onCutObject,
   onPasteObject,
+  layouts,
+  currentLayoutPart,
+  onAlignObjects,
+  onDistributeObjects,
+  formatPainterActive = false,
+  onToggleFormatPainter,
+  onApplyRunStyle,
   onMoveSlide,
   onClearSelection,
   onStartSlideshow,
@@ -584,6 +609,21 @@ export function PptxRibbon({
   onCopyObject?: () => boolean;
   onCutObject?: () => boolean;
   onPasteObject?: () => boolean;
+  /** 会话 `layouts` 目录；缺省（会话未就绪）时「版式」菜单禁用。 */
+  layouts?: PptxLayoutRef[];
+  /** 当前页面的 layoutPart（来自预览 deck 的 slide.layoutPath）。 */
+  currentLayoutPart?: string | null;
+  /** 多选对齐（≥2 相对选区包围盒；单选相对幻灯片）。 */
+  onAlignObjects?: (mode: AlignMode) => void;
+  /** 多选等距分布（≥3 对象）。 */
+  onDistributeObjects?: (axis: DistributeAxis) => void;
+  formatPainterActive?: boolean;
+  onToggleFormatPainter?: () => void;
+  /**
+   * 画布 textarea 正在编辑时，字体控件优先走 run 级补丁（返回 true 表示已消费）；
+   * 未编辑时返回 false，回退到既有整对象 `set_text_style`。
+   */
+  onApplyRunStyle?: (patch: RunTextStylePatch) => boolean;
   onMoveSlide: (delta: -1 | 1) => void;
   onClearSelection: () => void;
   onStartSlideshow: (fromStart: boolean) => void;
@@ -661,6 +701,8 @@ export function PptxRibbon({
   const shapeTextDirMenuRef = useRef<HTMLDetailsElement | null>(null);
   const shapeGalleryMenuRef = useRef<HTMLDetailsElement | null>(null);
   const slideSizeMenuRef = useRef<HTMLDetailsElement | null>(null);
+  const layoutMenuRef = useRef<HTMLDetailsElement | null>(null);
+  const alignMenuRef = useRef<HTMLDetailsElement | null>(null);
   const variantMenuRef = useRef<HTMLDetailsElement | null>(null);
   const speedMenuRef = useRef<HTMLDetailsElement | null>(null);
   const strokeWidthMenuRef = useRef<HTMLDetailsElement | null>(null);
@@ -669,6 +711,10 @@ export function PptxRibbon({
   const slideHiddenState = activeProjSlide?.hidden ?? false;
   const tableFirstRow = selectedObj?.tableFlags?.firstRow ?? true;
   const tableBandRow = selectedObj?.tableFlags?.bandRow ?? true;
+  const layoutOptions = layouts ?? [];
+  const currentLayoutName =
+    layoutOptions.find((layout) => layout.layoutPart === currentLayoutPart)?.layoutName ??
+    (currentLayoutPart ? "自定义版式" : "未指定版式");
   // 表格单元格操作坐标/跨度：输入态，不参与文档投影回显。
   const [tableRow, setTableRow] = useState(0);
   const [tableCol, setTableCol] = useState(0);
@@ -856,10 +902,21 @@ export function PptxRibbon({
     ]);
   };
 
+  /**
+   * 字体类控件统一入口：画布 textarea 编辑中先尝试 run 级补丁（selection/当前词），
+   * 否则回退到整对象 `set_text_style`（与旧行为一致）。
+   */
+  const applyTextFormat = (patch: RunTextStylePatch): boolean => {
+    if (onApplyRunStyle?.(patch)) return true;
+    if (!selectedObj) return false;
+    onCommitOps([{ kind: "set_text_style", target: selectedObj.refId, ...patch }]);
+    return true;
+  };
+
   const stepFontSize = (delta: number) => {
     if (!selectedObj?.capabilities.includes("edit_text")) return;
     const next = Math.max(8, Math.min(144, currentFontSizePt + delta));
-    onCommitOps([{ kind: "set_text_style", target: selectedObj.refId, fontSizePt: next }]);
+    applyTextFormat({ fontSizePt: next });
   };
 
   const commitTextDirection = (nextDir: "horz" | "eaVert" | "vert" | "vert270") => {
@@ -1345,6 +1402,72 @@ export function PptxRibbon({
                   <ToolIcon name="slideNew" size={20} />
                   <span>新建页</span>
                 </button>
+                <details
+                  ref={layoutMenuRef}
+                  className="ed-rb-menu"
+                  data-testid="pptx-layout-menu"
+                  style={
+                    !activeProjSlide || layoutOptions.length === 0
+                      ? { opacity: 0.45, pointerEvents: "none" }
+                      : undefined
+                  }
+                >
+                  <summary
+                    className="ed-rb-med"
+                    data-testid="pptx-layout-trigger"
+                    aria-label={`版式：${currentLayoutName}`}
+                    title={`当前版式：${currentLayoutName}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    style={{
+                      width: "86px",
+                      flexDirection: "column",
+                      gap: 0,
+                      padding: "2px 4px",
+                      listStyle: "none",
+                    }}
+                  >
+                    <span style={{ fontSize: "11px", fontWeight: 600 }}>版式</span>
+                    <span
+                      data-testid="pptx-layout-current"
+                      style={{
+                        fontSize: "9px",
+                        maxWidth: "80px",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {currentLayoutName}
+                    </span>
+                  </summary>
+                  <div
+                    className="ed-rb-menu-panel"
+                    style={{ flexDirection: "column", alignItems: "stretch", width: "190px" }}
+                  >
+                    {layoutOptions.map((layout, index) => (
+                      <button
+                        key={`${layout.masterPart}::${layout.layoutPart}`}
+                        type="button"
+                        className={`ed-tb-btn${layout.layoutPart === currentLayoutPart ? " active" : ""}`}
+                        data-testid={`pptx-layout-option-${index}`}
+                        aria-pressed={layout.layoutPart === currentLayoutPart}
+                        onClick={() => {
+                          if (!activeProjSlide) return;
+                          onCommitOps([
+                            {
+                              kind: "set_slide_layout",
+                              slidePart: activeProjSlide.slidePart,
+                              layoutPart: layout.layoutPart,
+                            },
+                          ]);
+                          if (layoutMenuRef.current) layoutMenuRef.current.open = false;
+                        }}
+                      >
+                        {layout.layoutName || layout.layoutPart.split("/").pop()}
+                      </button>
+                    ))}
+                  </div>
+                </details>
                 <div className="ed-rb-stack">
                   <button
                     type="button"
@@ -1460,16 +1583,11 @@ export function PptxRibbon({
                             style={{ justifyContent: "flex-start", fontFamily: f.value }}
                             onClick={() => {
                               if (selectedObj) {
-                                onCommitOps([
-                                  {
-                                    kind: "set_text_style",
-                                    target: selectedObj.refId,
-                                    fontFamily: f.value,
-                                  },
-                                ]);
+                                applyTextFormat({ fontFamily: f.value });
                               }
                               if (fontFamilyMenuRef.current) fontFamilyMenuRef.current.open = false;
                             }}
+                            onMouseDown={(e) => e.preventDefault()}
                           >
                             {f.label}
                           </button>
@@ -1481,9 +1599,7 @@ export function PptxRibbon({
                       disabled={!selectedObj?.capabilities.includes("edit_text")}
                       onCommitPt={(pt) => {
                         if (selectedObj) {
-                          onCommitOps([
-                            { kind: "set_text_style", target: selectedObj.refId, fontSizePt: pt },
-                          ]);
+                          applyTextFormat({ fontSizePt: pt });
                         }
                       }}
                     />
@@ -1494,6 +1610,7 @@ export function PptxRibbon({
                       aria-label="增大字号"
                       title="增大字号 (+2pt)"
                       disabled={!selectedObj?.capabilities.includes("edit_text")}
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={() => stepFontSize(2)}
                     >
                       <ToolIcon name="fontUp" size={15} />
@@ -1505,6 +1622,7 @@ export function PptxRibbon({
                       aria-label="减小字号"
                       title="减小字号 (-2pt)"
                       disabled={!selectedObj?.capabilities.includes("edit_text")}
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={() => stepFontSize(-2)}
                     >
                       <ToolIcon name="fontDown" size={15} />
@@ -1519,16 +1637,10 @@ export function PptxRibbon({
                       aria-pressed={Boolean(selectedObj?.bold)}
                       title="加粗 (⌘B)"
                       disabled={!selectedObj?.capabilities.includes("edit_text")}
-                      onClick={() =>
-                        selectedObj &&
-                        onCommitOps([
-                          {
-                            kind: "set_text_style",
-                            target: selectedObj.refId,
-                            bold: !selectedObj.bold,
-                          },
-                        ])
-                      }
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        if (selectedObj) applyTextFormat({ bold: !selectedObj.bold });
+                      }}
                     >
                       <ToolIcon name="bold" size={15} />
                     </button>
@@ -1540,16 +1652,10 @@ export function PptxRibbon({
                       aria-pressed={Boolean(selectedObj?.italic)}
                       title="斜体 (⌘I)"
                       disabled={!selectedObj?.capabilities.includes("edit_text")}
-                      onClick={() =>
-                        selectedObj &&
-                        onCommitOps([
-                          {
-                            kind: "set_text_style",
-                            target: selectedObj.refId,
-                            italic: !selectedObj.italic,
-                          },
-                        ])
-                      }
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        if (selectedObj) applyTextFormat({ italic: !selectedObj.italic });
+                      }}
                     >
                       <ToolIcon name="italic" size={15} />
                     </button>
@@ -1561,16 +1667,10 @@ export function PptxRibbon({
                       aria-pressed={Boolean(selectedObj?.underline)}
                       title="下划线 (⌘U)"
                       disabled={!selectedObj?.capabilities.includes("edit_text")}
-                      onClick={() =>
-                        selectedObj &&
-                        onCommitOps([
-                          {
-                            kind: "set_text_style",
-                            target: selectedObj.refId,
-                            underline: !selectedObj.underline,
-                          },
-                        ])
-                      }
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        if (selectedObj) applyTextFormat({ underline: !selectedObj.underline });
+                      }}
                     >
                       <ToolIcon name="underline" size={15} />
                     </button>
@@ -1582,16 +1682,10 @@ export function PptxRibbon({
                       aria-pressed={Boolean(selectedObj?.strikethrough)}
                       title="删除线"
                       disabled={!selectedObj?.capabilities.includes("edit_text")}
-                      onClick={() =>
-                        selectedObj &&
-                        onCommitOps([
-                          {
-                            kind: "set_text_style",
-                            target: selectedObj.refId,
-                            strikethrough: !selectedObj.strikethrough,
-                          },
-                        ])
-                      }
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        if (selectedObj) applyTextFormat({ strikethrough: !selectedObj.strikethrough });
+                      }}
                     >
                       <ToolIcon name="strike" size={15} />
                     </button>
@@ -1602,11 +1696,7 @@ export function PptxRibbon({
                       disabled={!selectedObj?.capabilities.includes("edit_text")}
                       testId="pptx-style-color-input"
                       onSelectColor={(hex) => {
-                        if (selectedObj) {
-                          onCommitOps([
-                            { kind: "set_text_style", target: selectedObj.refId, colorHex: hex },
-                          ]);
-                        }
+                        if (selectedObj) applyTextFormat({ colorHex: hex });
                       }}
                     />
                   </div>
@@ -2046,15 +2136,83 @@ export function PptxRibbon({
                   />
                 </div>
                 <div className="ed-rb-stack">
+                  <details
+                    ref={alignMenuRef}
+                    className="ed-rb-menu"
+                    data-testid="pptx-align-menu"
+                    style={
+                      !onAlignObjects || (!selectedObj && multiSelectedCount < 2)
+                        ? { opacity: 0.45, pointerEvents: "none" }
+                        : undefined
+                    }
+                  >
+                    <summary
+                      className="ed-rb-med"
+                      data-testid="pptx-align-trigger"
+                      aria-label="对象对齐与分布"
+                      title={
+                        multiSelectedCount >= 2
+                          ? "相对选区包围盒对齐"
+                          : "相对幻灯片对齐"
+                      }
+                      onMouseDown={(event) => event.preventDefault()}
+                      style={{ listStyle: "none" }}
+                    >
+                      <ToolIcon name="alignDistributed" size={14} />
+                      <span>对齐</span>
+                      <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
+                    </summary>
+                    <div
+                      className="ed-rb-menu-panel"
+                      style={{ flexDirection: "column", alignItems: "stretch", width: "126px" }}
+                    >
+                      {ALIGN_MENU_ITEMS.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="ed-tb-btn"
+                          data-testid={`pptx-align-${item.id}`}
+                          onClick={() => {
+                            onAlignObjects?.(item.id);
+                            if (alignMenuRef.current) alignMenuRef.current.open = false;
+                          }}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                      <span
+                        aria-hidden="true"
+                        style={{ height: "1px", margin: "2px 0", background: "var(--rule, #d1d5db)" }}
+                      />
+                      {DISTRIBUTE_MENU_ITEMS.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="ed-tb-btn"
+                          data-testid={`pptx-distribute-${item.id}`}
+                          disabled={multiSelectedCount < 3 || !onDistributeObjects}
+                          onClick={() => {
+                            onDistributeObjects?.(item.id);
+                            if (alignMenuRef.current) alignMenuRef.current.open = false;
+                          }}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
                   <button
                     type="button"
-                    className="ed-rb-med"
-                    disabled={!selectedObj?.capabilities.includes("move_resize")}
-                    title="相对幻灯片水平居中"
-                    onClick={() => centerObject("h")}
+                    className={`ed-rb-med${formatPainterActive ? " active" : ""}`}
+                    data-testid="pptx-format-painter-btn"
+                    aria-pressed={formatPainterActive}
+                    disabled={!onToggleFormatPainter || (!selectedObj && !formatPainterActive)}
+                    title="格式刷：复制填充/描边/文字样式，点击下一个对象套用（Esc 取消）"
+                    onClick={() => onToggleFormatPainter?.()}
+                    style={formatPainterActive ? { background: "#fef3c7" } : undefined}
                   >
-                    <ToolIcon name="alignDistributed" size={14} />
-                    <span>居中</span>
+                    <ToolIcon name="painter" size={14} />
+                    <span>格式刷</span>
                   </button>
                   <button
                     type="button"

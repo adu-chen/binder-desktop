@@ -535,6 +535,33 @@ fn apply_single_op(
             )?;
             affected.insert(target.slide_part.clone());
         }
+        PptxOp::SetRunTextStyle {
+            target,
+            paragraph_index,
+            run_index,
+            font_size_pt,
+            font_family,
+            color_hex,
+            bold,
+            italic,
+            underline,
+            strikethrough,
+        } => {
+            op_set_run_text_style(
+                package,
+                target,
+                *paragraph_index,
+                *run_index,
+                *font_size_pt,
+                font_family.as_deref(),
+                color_hex.as_deref(),
+                *bold,
+                *italic,
+                *underline,
+                *strikethrough,
+            )?;
+            affected.insert(target.slide_part.clone());
+        }
         PptxOp::SetTextStyle {
             target,
             font_size_pt,

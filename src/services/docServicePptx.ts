@@ -24,6 +24,25 @@ export interface TableStyleFlags {
   bandRow: boolean;
 }
 
+/** Cell rectangle in slide EMU for canvas table direct editing. */
+export interface TableCellRect {
+  row: number;
+  col: number;
+  rowSpan: number;
+  colSpan: number;
+  x: number;
+  y: number;
+  cx: number;
+  cy: number;
+}
+
+/** Layout entry exposed on the open-session payload. */
+export interface PptxLayoutRef {
+  layoutPart: string;
+  layoutName: string;
+  masterPart: string;
+}
+
 export interface SlideObjectProjection {
   refId: SlideObjectRef;
   name: string;
@@ -47,6 +66,8 @@ export interface SlideObjectProjection {
   strokeHex?: string | null;
   strokeWidthPt?: number | null;
   tableFlags?: TableStyleFlags | null;
+  /** Editable cell rects for table objects (empty/absent for other kinds). */
+  tableCells?: TableCellRect[];
   capabilities: string[];
   objectHash: string;
 }
@@ -85,6 +106,8 @@ export interface PptxSessionSnapshot {
   redoDepth: number;
   affectedSlideParts: string[];
   projection: DeckProjection;
+  /** Master/layout catalog for the layout-switch UI. */
+  layouts?: PptxLayoutRef[];
 }
 
 /**
@@ -134,6 +157,28 @@ export type PptxOp =
       lineSpacing?: number;
       verticalAlign?: "t" | "ctr" | "b";
       textDirection?: PptxTextDirection;
+    }
+  | {
+      /**
+       * Run-level character formatting (PPT-2.3 canvas rich text).
+       *
+       * `paragraphIndex` / `runIndex` are 0-based indices into `a:p` / `a:r`.
+       * Only the targeted run's `a:rPr` is rebuilt; sibling runs and `<a:fld>`
+       * fields stay byte-identical. The projection only echoes the first-run
+       * style, so the caller derives the run structure from the canvas text
+       * model (`getPptxSlideParts` / preview deck) — see `textEditMath.ts`.
+       */
+      kind: "set_run_text_style";
+      target: SlideObjectRef;
+      paragraphIndex: number;
+      runIndex: number;
+      fontSizePt?: number;
+      fontFamily?: string;
+      colorHex?: string;
+      bold?: boolean;
+      italic?: boolean;
+      underline?: boolean;
+      strikethrough?: boolean;
     }
   | {
       kind: "insert_picture";

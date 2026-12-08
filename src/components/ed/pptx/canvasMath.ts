@@ -1,4 +1,10 @@
+import type { PptxOp, SlideObjectRef, TableCellRect } from "../../../services/docServicePptx";
+
 export type ResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+
+/** Multi-select alignment target (bounding box for a multi-selection, slide rect for one object). */
+export type AlignMode = "left" | "center" | "right" | "top" | "middle" | "bottom";
+export type DistributeAxis = "horizontal" | "vertical";
 
 export interface EmuBox {
   x: number;
@@ -159,4 +165,145 @@ export function computeRotation60000ths(
 
 export function rectsIntersect(a: EmuBox, b: EmuBox): boolean {
   return a.x < b.x + b.cx && a.x + a.cx > b.x && a.y < b.y + b.cy && a.y + a.cy > b.y;
+}
+
+/** Bounding box of a multi-selection, in slide EMU. Returns a zero box for an empty list. */
+export function boundingBox(boxes: EmuBox[]): EmuBox {
+  if (boxes.length === 0) return { x: 0, y: 0, cx: 0, cy: 0 };
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const box of boxes) {
+    minX = Math.min(minX, box.x);
+    minY = Math.min(minY, box.y);
+    maxX = Math.max(maxX, box.x + box.cx);
+    maxY = Math.max(maxY, box.y + box.cy);
+  }
+  return { x: minX, y: minY, cx: Math.max(0, maxX - minX), cy: Math.max(0, maxY - minY) };
+}
+
+/**
+ * Align each box to `container` (the multi-selection bounding box, or the slide rect when only
+ * one object is selected) without changing its size. Pure math on slide EMU.
+ */
+export function alignBoxes(boxes: EmuBox[], mode: AlignMode, container: EmuBox): EmuBox[] {
+  return boxes.map((box) => {
+    switch (mode) {
+      case "left":
+        return { ...box, x: container.x };
+      case "center":
+        return { ...box, x: container.x + Math.round((container.cx - box.cx) / 2) };
+      case "right":
+        return { ...box, x: container.x + container.cx - box.cx };
+      case "top":
+        return { ...box, y: container.y };
+      case "middle":
+        return { ...box, y: container.y + Math.round((container.cy - box.cy) / 2) };
+      case "bottom":
+        return { ...box, y: container.y + container.cy - box.cy };
+    }
+  });
+}
+
+/**
+ * Equal-gap distribution: the first/last boxes stay put and the inner boxes are placed so the
+ * empty gaps between neighbours are identical (PowerPoint's "distribute" semantics, not equal
+ * centre spacing). Requires ≥3 boxes; fewer are returned unchanged.
+ */
+export function distributeBoxes(boxes: EmuBox[], axis: DistributeAxis): EmuBox[] {
+  const next = boxes.map((box) => ({ ...box }));
+  if (next.length < 3) return next;
+  const startKey = axis === "horizontal" ? "x" : "y";
+  const sizeKey = axis === "horizontal" ? "cx" : "cy";
+  const order = next
+    .map((box, index) => ({ box, index }))
+    .sort((a, b) => a.box[startKey] - b.box[startKey] || a.index - b.index);
+  const first = order[0]!.box;
+  const last = order[order.length - 1]!.box;
+  const span = last[startKey] + last[sizeKey] - first[startKey];
+  const occupied = next.reduce((sum, box) => sum + box[sizeKey], 0);
+  const gap = Math.round((span - occupied) / (next.length - 1));
+  let cursor = first[startKey];
+  for (const entry of order) {
+    const box = next[entry.index]!;
+    if (axis === "horizontal") box.x = cursor;
+    else box.y = cursor;
+    cursor += box[sizeKey] + gap;
+  }
+  // Keep the last box exactly where it started; integer gap rounding may otherwise shift it
+  // by a fraction of an EMU.
+  const lastBox = next[order[order.length - 1]!.index]!;
+  if (axis === "horizontal") lastBox.x = first.x + span - last.cx;
+  else lastBox.y = first.y + span - last.cy;
+  return next;
+}
+
+type SetGeometryOp = Extract<PptxOp, { kind: "set_geometry" }>;
+
+/**
+ * Build the `set_geometry` batch for a multi-selection. The whole array is handed to
+ * `doc.pptx_apply_ops` once, so one undo step covers the entire align/distribute action.
+ */
+export function buildGeometryBatchOps(
+  objects: Array<{ refId: SlideObjectRef; rot: number }>,
+  boxes: EmuBox[],
+): SetGeometryOp[] {
+  return objects.flatMap((obj, index) => {
+    const box = boxes[index];
+    if (!box) return [];
+    return [
+      {
+        kind: "set_geometry" as const,
+        target: obj.refId,
+        x: Math.round(box.x),
+        y: Math.round(box.y),
+        cx: Math.round(box.cx),
+        cy: Math.round(box.cy),
+        rot: obj.rot,
+      },
+    ];
+  });
+}
+
+/**
+ * Paste geometry plan for the in-memory multi-object clipboard: every entry is shifted by the
+ * same cascade offset (offsetEmu × cascade) and clamped inside the slide. Sizes are preserved.
+ */
+export function planClipboardPaste(
+  entries: EmuBox[],
+  slideSize: { cx: number; cy: number },
+  opts: { offsetEmu?: number; cascade?: number } = {},
+): EmuBox[] {
+  const offset = (opts.offsetEmu ?? 254000) * Math.max(1, Math.round(opts.cascade ?? 1));
+  return entries.map((box) => ({
+    x: Math.max(0, Math.min(box.x + offset, Math.max(0, slideSize.cx - box.cx))),
+    y: Math.max(0, Math.min(box.y + offset, Math.max(0, slideSize.cy - box.cy))),
+    cx: box.cx,
+    cy: box.cy,
+  }));
+}
+
+/**
+ * Hit-test a canvas point (slide EMU) against projected table cell rects. `tableCells` only
+ * contains origin cells; merged continuations are skipped and origin rects already carry the
+ * full span, so a merged cell hits as one span rect.
+ */
+export function hitTestTableCell(
+  cells: readonly TableCellRect[] | null | undefined,
+  xEmu: number,
+  yEmu: number,
+): TableCellRect | null {
+  if (!cells) return null;
+  for (const cell of cells) {
+    if (
+      xEmu >= cell.x &&
+      xEmu <= cell.x + cell.cx &&
+      yEmu >= cell.y &&
+      yEmu <= cell.y + cell.cy
+    ) {
+      return cell;
+    }
+  }
+  return null;
 }

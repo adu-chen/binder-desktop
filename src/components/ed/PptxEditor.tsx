@@ -69,6 +69,16 @@ import { buildInlineRewritePrompt, buildOutlineAiPrompt } from "./pptx/aiPrompts
 import { buildOutlineSlidesOp, parseOutlineMarkdown } from "./pptx/outlineMarkdown";
 import { THEME_PRESETS } from "./pptx/PptxRibbon";
 import { isSelectionStale, shouldUseFastPatch } from "./pptx/syncGuards";
+import {
+  alignBoxes,
+  boundingBox,
+  buildGeometryBatchOps,
+  distributeBoxes,
+  planClipboardPaste,
+  type AlignMode,
+  type DistributeAxis,
+} from "./pptx/canvasMath";
+import { buildFormatPainterOps, type RunTextStylePatch } from "./pptx/textEditMath";
 
 /** `binder:pptx-session-changed`（Tauri 事件与 DOM CustomEvent 共用）载荷。 */
 type PptxSessionChangedPayload = {
@@ -724,92 +734,198 @@ export function PptxEditor({ path }: { path: string }) {
   }, [selectedObj]);
 
 
-  // 对象级剪贴板：复制形状/文本框/图片的快照，粘贴时用既有原语重建并偏移，不引入
-  // 额外的编辑状态（B2）。表格/图表暂不支持粘贴，会在 toast 中明确失败。
-  const objectClipboardRef = useRef<{
-    obj: SlideObjectProjection;
-    element: ReturnType<typeof findMatchingSlideElement>;
-  } | null>(null);
+  // 多对象剪贴板：一次复制/剪切整组形状、文本框、图片的快照（内存多条目），粘贴时用既有
+  // 原语按同一级联偏移整体重建并一次提交。表格/图表暂不支持粘贴，会明确返回失败。
+  const objectClipboardRef = useRef<
+    Array<{
+      obj: SlideObjectProjection;
+      element: ReturnType<typeof findMatchingSlideElement>;
+    }>
+  >([]);
+  const pasteCascadeRef = useRef(0);
+  const [formatPainterSource, setFormatPainterSource] = useState<SlideObjectProjection | null>(
+    null,
+  );
+  // Canvas 文本编辑时由 SlideCanvasStage 发布：Ribbon 字体控件优先作用于 textarea 选区。
+  const runStyleApplierRef = useRef<((patch: RunTextStylePatch) => void) | null>(null);
+  const applyRunStyle = useCallback((patch: RunTextStylePatch): boolean => {
+    const apply = runStyleApplierRef.current;
+    if (!apply) return false;
+    apply(patch);
+    return true;
+  }, []);
+
+  const clipboardSelection = useCallback((): SlideObjectProjection[] => {
+    if (!activeProjSlide) return [];
+    if (multiSelectedKeys.length >= 2) {
+      return activeProjSlide.objects.filter((o) => multiSelectedKeys.includes(objectKey(o)));
+    }
+    return selectedObj ? [selectedObj] : [];
+  }, [activeProjSlide, multiSelectedKeys, selectedObj]);
 
   const copySelectedObject = useCallback((): boolean => {
-    if (!selectedObj || !displaySlide) return false;
-    const element = findMatchingSlideElement(displaySlide.elements, selectedObj);
-    objectClipboardRef.current = { obj: selectedObj, element };
+    if (!displaySlide) return false;
+    const targets = clipboardSelection();
+    if (targets.length === 0) return false;
+    objectClipboardRef.current = targets.map((obj) => ({
+      obj,
+      element: findMatchingSlideElement(displaySlide.elements, obj),
+    }));
+    pasteCascadeRef.current = 0;
     return true;
-  }, [selectedObj, displaySlide]);
+  }, [clipboardSelection, displaySlide]);
 
   const cutSelectedObject = useCallback((): boolean => {
-    if (!selectedObj || !selectedObj.capabilities.includes("delete")) return false;
+    const targets = clipboardSelection();
+    if (targets.length === 0) return false;
+    const deletable = targets.filter((obj) => obj.capabilities.includes("delete"));
+    if (deletable.length === 0) return false;
     if (!copySelectedObject()) return false;
     setSelectedKey(null);
-    void commitOpsRef.current([{ kind: "delete_object", target: selectedObj.refId }]);
+    setMultiSelectedKeys([]);
+    void commitOpsRef.current(
+      deletable.map((obj) => ({ kind: "delete_object", target: obj.refId })),
+    );
     return true;
-  }, [selectedObj, copySelectedObject]);
+  }, [clipboardSelection, copySelectedObject]);
 
   const pasteObject = useCallback((): boolean => {
     const clip = objectClipboardRef.current;
-    if (!clip || !activeProjSlide) return false;
-    const size = slideSizeRef.current;
-    const offset = 254000; // 20pt
-    const x = Math.max(0, Math.min(clip.obj.x + offset, Math.max(0, size.cx - clip.obj.cx)));
-    const y = Math.max(0, Math.min(clip.obj.y + offset, Math.max(0, size.cy - clip.obj.cy)));
+    if (clip.length === 0 || !activeProjSlide) return false;
+    const boxes = planClipboardPaste(
+      clip.map(({ obj }) => ({ x: obj.x, y: obj.y, cx: obj.cx, cy: obj.cy })),
+      slideSizeRef.current,
+      { cascade: pasteCascadeRef.current + 1 },
+    );
     const ops: PptxOp[] = [];
-    const kind = clip.obj.refId.kind;
-    const element = clip.element;
-    if (kind === "picture") {
-      const mediaRef = element && element.type === "picture" ? element.mediaRef : null;
-      const dataUrl = mediaRef
-        ? v2SessionRef.current?.previewDeck.mediaUrls[mediaRef]
-        : undefined;
-      if (!mediaRef || !dataUrl) return false;
-      const ext = mediaRef.toLowerCase().split(".").pop() ?? "png";
-      ops.push({
-        kind: "insert_picture",
-        slidePart: activeProjSlide.slidePart,
-        imageBase64: dataUrl,
-        mediaExt: ext,
-        x,
-        y,
-        cx: clip.obj.cx,
-        cy: clip.obj.cy,
-      });
-    } else if (element?.type === "shape") {
-      type InsertShapeOp = Extract<PptxOp, { kind: "insert_shape" }>;
-      const preset = ((element.presetGeometry as string | undefined) ??
-        "rect") as InsertShapeOp["preset"];
-      ops.push({
-        kind: "insert_shape",
-        slidePart: activeProjSlide.slidePart,
-        preset,
-        x,
-        y,
-        cx: clip.obj.cx,
-        cy: clip.obj.cy,
-        text: clip.obj.text ?? undefined,
-        fillHex: clip.obj.fillHex ?? undefined,
-        strokeHex: clip.obj.strokeHex ?? undefined,
-      });
-    } else if (kind === "textbox" || kind === "title" || element?.type === "text") {
-      const direction =
-        clip.obj.textDirection && clip.obj.textDirection !== "wordArtVert"
-          ? clip.obj.textDirection
+    clip.forEach(({ obj, element }, index) => {
+      const box = boxes[index]!;
+      const { x, y } = box;
+      const kind = obj.refId.kind;
+      if (kind === "picture") {
+        const mediaRef = element && element.type === "picture" ? element.mediaRef : null;
+        const dataUrl = mediaRef
+          ? v2SessionRef.current?.previewDeck.mediaUrls[mediaRef]
           : undefined;
-      ops.push({
-        kind: "insert_textbox",
-        slidePart: activeProjSlide.slidePart,
-        x,
-        y,
-        cx: clip.obj.cx,
-        cy: clip.obj.cy,
-        text: clip.obj.text ?? "",
-        textDirection: direction,
-      });
-    } else {
-      return false;
-    }
+        if (!mediaRef || !dataUrl) return;
+        const ext = mediaRef.toLowerCase().split(".").pop() ?? "png";
+        ops.push({
+          kind: "insert_picture",
+          slidePart: activeProjSlide.slidePart,
+          imageBase64: dataUrl,
+          mediaExt: ext,
+          x,
+          y,
+          cx: obj.cx,
+          cy: obj.cy,
+        });
+      } else if (element?.type === "shape") {
+        type InsertShapeOp = Extract<PptxOp, { kind: "insert_shape" }>;
+        const preset = ((element.presetGeometry as string | undefined) ??
+          "rect") as InsertShapeOp["preset"];
+        ops.push({
+          kind: "insert_shape",
+          slidePart: activeProjSlide.slidePart,
+          preset,
+          x,
+          y,
+          cx: obj.cx,
+          cy: obj.cy,
+          text: obj.text ?? undefined,
+          fillHex: obj.fillHex ?? undefined,
+          strokeHex: obj.strokeHex ?? undefined,
+        });
+      } else if (kind === "textbox" || kind === "title" || element?.type === "text") {
+        const direction =
+          obj.textDirection && obj.textDirection !== "wordArtVert"
+            ? obj.textDirection
+            : undefined;
+        ops.push({
+          kind: "insert_textbox",
+          slidePart: activeProjSlide.slidePart,
+          x,
+          y,
+          cx: obj.cx,
+          cy: obj.cy,
+          text: obj.text ?? "",
+          textDirection: direction,
+        });
+      }
+    });
+    if (ops.length === 0) return false;
+    pasteCascadeRef.current += 1;
     void commitOpsRef.current(ops);
     return true;
   }, [activeProjSlide]);
+
+  // 格式刷：捕获当前对象的填充/描边/文字样式，下一次点击目标对象时一次性套用；
+  // 再次点击按钮或按 Esc 取消（可见状态由 Ribbon/画布提示共同呈现）。
+  const toggleFormatPainter = useCallback(() => {
+    setFormatPainterSource((prev) => (prev ? null : selectedObj));
+  }, [selectedObj]);
+
+  const applyFormatPainter = useCallback(
+    (target: SlideObjectProjection) => {
+      const source = formatPainterSource;
+      if (!source) return;
+      const ops = buildFormatPainterOps(source, target);
+      setFormatPainterSource(null);
+      if (ops.length > 0) void commitOpsRef.current(ops);
+    },
+    [formatPainterSource],
+  );
+
+  useEffect(() => {
+    if (!formatPainterSource) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFormatPainterSource(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [formatPainterSource]);
+
+  // 对齐/分布：≥2 个对象相对选区包围盒对齐，单选保持“相对幻灯片”旧行为；
+  // 分布要求 ≥3 个对象。所有 set_geometry 合并为同一批，一次撤销即可回退。
+  const alignSelectedObjects = useCallback(
+    (mode: AlignMode) => {
+      if (!activeProjSlide) return;
+      const keys =
+        multiSelectedKeys.length >= 2
+          ? multiSelectedKeys
+          : selectedKey
+            ? [selectedKey]
+            : [];
+      if (keys.length === 0) return;
+      const targets = activeProjSlide.objects.filter(
+        (obj) => keys.includes(objectKey(obj)) && obj.capabilities.includes("move_resize"),
+      );
+      if (targets.length === 0) return;
+      const boxes = targets.map((obj) => ({ x: obj.x, y: obj.y, cx: obj.cx, cy: obj.cy }));
+      const container =
+        targets.length >= 2
+          ? boundingBox(boxes)
+          : { x: 0, y: 0, cx: slideSizeRef.current.cx, cy: slideSizeRef.current.cy };
+      const ops = buildGeometryBatchOps(targets, alignBoxes(boxes, mode, container));
+      if (ops.length > 0) void commitOpsRef.current(ops);
+    },
+    [activeProjSlide, multiSelectedKeys, selectedKey],
+  );
+
+  const distributeSelectedObjects = useCallback(
+    (axis: DistributeAxis) => {
+      if (!activeProjSlide || multiSelectedKeys.length < 3) return;
+      const targets = activeProjSlide.objects.filter(
+        (obj) =>
+          multiSelectedKeys.includes(objectKey(obj)) &&
+          obj.capabilities.includes("move_resize"),
+      );
+      if (targets.length < 3) return;
+      const boxes = targets.map((obj) => ({ x: obj.x, y: obj.y, cx: obj.cx, cy: obj.cy }));
+      const ops = buildGeometryBatchOps(targets, distributeBoxes(boxes, axis));
+      if (ops.length > 0) void commitOpsRef.current(ops);
+    },
+    [activeProjSlide, multiSelectedKeys],
+  );
 
   const commitOps = useCallback(
     async (ops: PptxOp[]) => {
@@ -1048,11 +1164,17 @@ export function PptxEditor({ path }: { path: string }) {
     [rustSnap, commitOps],
   );
 
-  // Keyboard shortcuts: Cmd/Ctrl+S, Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Arrow nudge, Delete
+  // Keyboard shortcuts: Cmd/Ctrl+S, Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Cmd/Ctrl+C/X/V,
+  // Arrow nudge, Delete
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const activeTag = document.activeElement?.tagName;
-      const inInput = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
+      const activeEl = document.activeElement as HTMLElement | null;
+      const activeTag = activeEl?.tagName;
+      const inInput =
+        activeTag === "INPUT" ||
+        activeTag === "TEXTAREA" ||
+        activeTag === "SELECT" ||
+        activeEl?.isContentEditable === true;
 
       if (e.metaKey || e.ctrlKey) {
         const key = e.key.toLowerCase();
@@ -1066,6 +1188,12 @@ export function PptxEditor({ path }: { path: string }) {
           e.preventDefault();
           if (e.shiftKey) void handleRedo();
           else void handleUndo();
+        } else if (!e.shiftKey && !inInput && !slideshowOpen && key === "c") {
+          if (copySelectedObject()) e.preventDefault();
+        } else if (!e.shiftKey && !inInput && !slideshowOpen && key === "x") {
+          if (cutSelectedObject()) e.preventDefault();
+        } else if (!e.shiftKey && !inInput && !slideshowOpen && key === "v") {
+          if (pasteObject()) e.preventDefault();
         }
         return;
       }
@@ -1101,7 +1229,17 @@ export function PptxEditor({ path }: { path: string }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleSave, handleUndo, handleRedo, selectedObj, commitOps, slideshowOpen]);
+  }, [
+    handleSave,
+    handleUndo,
+    handleRedo,
+    selectedObj,
+    commitOps,
+    slideshowOpen,
+    copySelectedObject,
+    cutSelectedObject,
+    pasteObject,
+  ]);
 
   const slideSize = v2Session?.previewDeck.deck.size ?? { cx: 12192000, cy: 6858000 };
   slideSizeRef.current = slideSize;
@@ -1394,6 +1532,13 @@ export function PptxEditor({ path }: { path: string }) {
         onCopyObject={copySelectedObject}
         onCutObject={cutSelectedObject}
         onPasteObject={pasteObject}
+        layouts={rustSnap?.layouts}
+        currentLayoutPart={displaySlide?.layoutPath ?? null}
+        onAlignObjects={alignSelectedObjects}
+        onDistributeObjects={distributeSelectedObjects}
+        formatPainterActive={formatPainterSource !== null}
+        onToggleFormatPainter={toggleFormatPainter}
+        onApplyRunStyle={applyRunStyle}
         onMoveSlide={(d) => void handleMoveSlide(d)}
         onClearSelection={() => setSelectedKey(null)}
         onStartSlideshow={(fromStart) => {
@@ -1691,6 +1836,9 @@ export function PptxEditor({ path }: { path: string }) {
                 onCommitOps={(ops) => void commitOps(ops)}
                 onAcceptAiCard={(diffId) => resolvePptxCard(diffId, "accept")}
                 onRejectAiCard={(diffId) => resolvePptxCard(diffId, "reject")}
+                formatPainterActive={formatPainterSource !== null}
+                onApplyFormatPainter={applyFormatPainter}
+                runStyleApplierRef={runStyleApplierRef}
               />
               <SlideNotesDrawer
                 open={notesOpen}

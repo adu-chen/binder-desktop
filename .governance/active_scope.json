@@ -7,7 +7,9 @@
     "AG-TOOL-324-RULE-ALIGN-01",
     "ED-HTML-1-2-LOSSLESS-OPS-01",
     "ED-HTML-1-1B-INSPECT-PROBE-01",
-    "ED-HTML-1-3-JOURNAL-01"
+    "ED-HTML-1-3-JOURNAL-01",
+    "ED-HTML-2-1-SPLITVIEW-SYNC-01",
+    "ED-HTML-2-2-RIBBON-L3-01"
   ],
   "archived_scopes_dir": ".governance/scopes/archive",
   "note": "空闲态：ED-PPTX-PPT1-4B 与 DOC-PPTX-PPT1-3 已 READY 归档。并行：AG-TOOL-324-RULE-ALIGN-01、ED-HTML-1-{1B,2,3}。"

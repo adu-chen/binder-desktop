@@ -4642,6 +4642,513 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
     cleanup();
   });
 
+  it("ED-BPPTX-CANVAS-ALIGN-01: 多选对齐数学（单选相对幻灯片由容器传入）", async () => {
+    const { alignBoxes, boundingBox } = await import("./pptx/canvasMath");
+    const boxes = [
+      { x: 100, y: 50, cx: 100, cy: 40 },
+      { x: 400, y: 300, cx: 50, cy: 100 },
+    ];
+    const container = boundingBox(boxes);
+    expect(container).toEqual({ x: 100, y: 50, cx: 350, cy: 350 });
+    expect(alignBoxes(boxes, "left", container).map((b) => b.x)).toEqual([100, 100]);
+    expect(alignBoxes(boxes, "right", container).map((b) => b.x)).toEqual([350, 400]);
+    expect(alignBoxes(boxes, "center", container).map((b) => b.x)).toEqual([225, 250]);
+    expect(alignBoxes(boxes, "top", container).map((b) => b.y)).toEqual([50, 50]);
+    expect(alignBoxes(boxes, "bottom", container).map((b) => b.y)).toEqual([360, 300]);
+    expect(alignBoxes(boxes, "middle", container).map((b) => b.y)).toEqual([205, 175]);
+    // 纯函数不修改入参；宽高保持不变。
+    expect(boxes[0]).toEqual({ x: 100, y: 50, cx: 100, cy: 40 });
+    expect(alignBoxes(boxes, "left", container)[0]).toMatchObject({ cx: 100, cy: 40 });
+
+    // Ribbon 真实控件：单选对齐 + ≥3 多选分布都经回调下发。
+    const alignSpy = vi.fn();
+    const distributeSpy = vi.fn();
+    const selected = {
+      refId: { slidePart: "ppt/slides/slide1.xml", shapeId: "2", groupPath: [], kind: "shape" },
+      name: "卡片",
+      x: 100,
+      y: 50,
+      cx: 100,
+      cy: 40,
+      rot: 0,
+      text: "卡片",
+      capabilities: ["edit_text", "move_resize"],
+      objectHash: "h2",
+    } as any;
+    const { unmount } = render(
+      <PptxRibbon
+        fileName="deck.draft.pptx"
+        activeTab="home"
+        onSelectTab={() => {}}
+        contextTab={null}
+        isDirty={false}
+        saving={false}
+        undoDepth={0}
+        redoDepth={0}
+        slideIndex={0}
+        slideCount={1}
+        activeProjSlide={{
+          slideIndex: 0,
+          slidePart: "ppt/slides/slide1.xml",
+          title: "对齐页",
+          notesText: "",
+          objects: [selected],
+        }}
+        selectedObj={selected}
+        zoom={1}
+        leftRailMode="thumbnails"
+        rightDrawerMode="closed"
+        notesOpen={false}
+        pendingReviewCount={0}
+        multiSelectedCount={3}
+        onAlignObjects={alignSpy}
+        onDistributeObjects={distributeSpy}
+        onSave={() => {}}
+        onUndo={() => {}}
+        onRedo={() => {}}
+        onCommitOps={() => {}}
+        onMoveSlide={() => {}}
+        onClearSelection={() => {}}
+        onStartSlideshow={() => {}}
+        onZoomChange={() => {}}
+        onLeftRailModeChange={() => {}}
+        onRightDrawerModeChange={() => {}}
+        onToggleNotes={() => {}}
+      />,
+    );
+    const pin = screen.getByTestId("pptx-ribbon-pin-btn");
+    if (pin.getAttribute("aria-pressed") !== "true") fireEvent.click(pin);
+    fireEvent.click(screen.getByTestId("pptx-align-trigger"));
+    fireEvent.click(screen.getByTestId("pptx-align-left"));
+    expect(alignSpy).toHaveBeenCalledWith("left");
+    fireEvent.click(screen.getByTestId("pptx-align-trigger"));
+    fireEvent.click(screen.getByTestId("pptx-distribute-horizontal"));
+    expect(distributeSpy).toHaveBeenCalledWith("horizontal");
+    unmount();
+  });
+
+  it("ED-BPPTX-CANVAS-DISTRIBUTE-01: 横向/纵向等距分布数学（<3 原样返回）", async () => {
+    const { distributeBoxes } = await import("./pptx/canvasMath");
+    const horizontal = [
+      { x: 0, y: 0, cx: 100, cy: 20 },
+      { x: 150, y: 0, cx: 40, cy: 20 },
+      { x: 500, y: 0, cx: 100, cy: 20 },
+    ];
+    // span=600, occupied=240 → gap=180；首尾不动，中间落到 280。
+    expect(distributeBoxes(horizontal, "horizontal").map((b) => b.x)).toEqual([0, 280, 500]);
+
+    const vertical = [
+      { x: 0, y: 0, cx: 40, cy: 50 },
+      { x: 0, y: 100, cx: 40, cy: 50 },
+      { x: 0, y: 400, cx: 40, cy: 100 },
+    ];
+    // span=500, occupied=200 → gap=150。
+    expect(distributeBoxes(vertical, "vertical").map((b) => b.y)).toEqual([0, 200, 400]);
+
+    const two = [
+      { x: 10, y: 10, cx: 20, cy: 20 },
+      { x: 100, y: 100, cx: 20, cy: 20 },
+    ];
+    expect(distributeBoxes(two, "horizontal")).toEqual(two);
+  });
+
+  it("ED-BPPTX-CANVAS-RUNMAP-01: 选区偏移映射到段落/Run 索引（字段 run 跳过 XML 计数）", async () => {
+    const { buildRichRunSpans, buildRunStyleOps, resolveRunRangeForSelection, resolveWordRange } =
+      await import("./pptx/textEditMath");
+    const displayEl = {
+      id: "2",
+      type: "text",
+      text: {
+        paragraphs: [
+          {
+            runs: [
+              { text: "粗体", bold: true },
+              { text: "正文" },
+              { text: "字段", field: "slidenum" },
+              { text: "尾注", italic: true },
+            ],
+          },
+        ],
+      },
+    } as any;
+    const fullText = "粗体正文字段尾注";
+    const spans = buildRichRunSpans(displayEl, fullText);
+    // 字段 run 不占 a:r 索引，但占用字符偏移；尾注因此是 runIndex 2、偏移 [6,8)。
+    expect(spans.map((s) => [s.paragraphIndex, s.runIndex, s.start, s.end])).toEqual([
+      [0, 0, 0, 2],
+      [0, 1, 2, 4],
+      [0, 2, 6, 8],
+    ]);
+    expect(resolveRunRangeForSelection(spans, { start: 2, end: 8 }).map((s) => s.runIndex)).toEqual([1, 2]);
+    expect(resolveRunRangeForSelection(spans, { start: 3, end: 4 }).map((s) => s.runIndex)).toEqual([1]);
+    expect(resolveWordRange("标题：年度报告", 5)).toEqual({ start: 3, end: 7 });
+
+    const obj = {
+      refId: { slidePart: "ppt/slides/slide1.xml", shapeId: "2", groupPath: [], kind: "text" },
+      name: "标题",
+      x: 0,
+      y: 0,
+      cx: 100,
+      cy: 100,
+      rot: 0,
+      text: fullText,
+      capabilities: ["edit_text"],
+      objectHash: "h",
+    } as any;
+    const ops = buildRunStyleOps(obj, displayEl, { start: 2, end: 7 }, { italic: true });
+    expect(ops).toEqual([
+      expect.objectContaining({ kind: "set_run_text_style", paragraphIndex: 0, runIndex: 1, italic: true }),
+      expect.objectContaining({ kind: "set_run_text_style", paragraphIndex: 0, runIndex: 2, italic: true }),
+    ]);
+    // 无文本模型时的诚实回退：按“整段视为单 run”发 paragraphIndex 0 / runIndex 0。
+    const fallback = buildRunStyleOps({ ...obj, text: "标题" }, null, { start: 0, end: 0 }, { bold: true });
+    expect(fallback).toEqual([
+      expect.objectContaining({ kind: "set_run_text_style", paragraphIndex: 0, runIndex: 0, bold: true }),
+    ]);
+
+    // 画布内选区浮条：textarea 选区 [2,4) 落在第二个 a:r，加粗只发该 run。
+    const { SlideCanvasStage } = await import("./pptx/SlideCanvasStage");
+    const textEl = {
+      id: "2",
+      type: "text",
+      anchor: { spIndex: 0, originalXml: "", range: [0, 0] },
+      transform: { offset: { x: 0, y: 0, cx: 100, cy: 100 }, rot: 0, flipH: false, flipV: false },
+      text: displayEl.text,
+    } as any;
+    const stageOps: any[] = [];
+    const { unmount } = render(
+      <SlideCanvasStage
+        displaySlide={
+          {
+            path: "ppt/slides/slide1.xml",
+            originalXml: "",
+            bodyPrefix: "",
+            bodySuffix: "",
+            elements: [textEl],
+          } as any
+        }
+        activeProjSlide={{
+          slideIndex: 0,
+          slidePart: "ppt/slides/slide1.xml",
+          title: "文字页",
+          notesText: "",
+          objects: [obj],
+        }}
+        slideSize={{ cx: 12192000, cy: 6858000 }}
+        mediaUrls={{}}
+        mainScale={1}
+        selectedKey={null}
+        onSelectKey={() => {}}
+        onCommitOps={(ops) => stageOps.push(...ops)}
+      />,
+    );
+    fireEvent.doubleClick(screen.getByTestId("pptx-obj-2"));
+    const inlineEditor = (await screen.findByTestId("pptx-inline-text-editor")) as HTMLTextAreaElement;
+    inlineEditor.setSelectionRange(2, 4);
+    fireEvent.click(screen.getByTestId("pptx-run-style-bold"));
+    expect(stageOps).toEqual([
+      expect.objectContaining({
+        kind: "set_run_text_style",
+        paragraphIndex: 0,
+        runIndex: 1,
+        bold: true,
+      }),
+    ]);
+    unmount();
+  });
+
+  it("ED-BPPTX-CANVAS-TABLECELL-01: 合并单元格 span 矩形命中测试与画布直编提交", async () => {
+    const { hitTestTableCell } = await import("./pptx/canvasMath");
+    const { SlideCanvasStage } = await import("./pptx/SlideCanvasStage");
+    const { emuToPx } = await import("../prv/pptxSlideRenderer");
+    const cells = [
+      { row: 0, col: 0, rowSpan: 2, colSpan: 2, x: 100, y: 100, cx: 200, cy: 200 },
+      { row: 0, col: 2, rowSpan: 1, colSpan: 1, x: 300, y: 100, cx: 100, cy: 100 },
+    ];
+    // 合并原点携带 span 矩形：右下角仍命中同一个 origin cell。
+    expect(hitTestTableCell(cells, 250, 250)).toBe(cells[0]);
+    expect(hitTestTableCell(cells, 350, 150)).toBe(cells[1]);
+    expect(hitTestTableCell(cells, 99, 150)).toBeNull();
+    expect(hitTestTableCell(undefined, 0, 0)).toBeNull();
+
+    // 画布直编：双击表格对象 → 输入框覆盖 span 单元格 → blur 用当前网格文本作 expectedText。
+    const tableObj = {
+      refId: { slidePart: "ppt/slides/slide1.xml", shapeId: "10", groupPath: [], kind: "table" },
+      name: "数据表",
+      x: 100,
+      y: 100,
+      cx: 300,
+      cy: 200,
+      rot: 0,
+      text: null,
+      tableCells: cells,
+      capabilities: ["edit_table_cell", "move_resize"],
+      objectHash: "h10",
+    };
+    const tableEl = {
+      id: "10",
+      type: "table",
+      anchor: { spIndex: 0, originalXml: "", range: [0, 0] },
+      transform: { offset: { x: 100, y: 100, cx: 300, cy: 200 }, rot: 0, flipH: false, flipV: false },
+      colWidths: [150, 150],
+      rowHeights: [100, 100],
+      rows: [
+        [
+          { text: { paragraphs: [{ runs: [{ text: "Q1" }] }] }, gridSpan: 2, rowSpan: 2 },
+          { merged: true },
+        ],
+        [{ merged: true }, { merged: true }],
+      ],
+    } as any;
+    const stageOps: any[] = [];
+    const { unmount } = render(
+      <SlideCanvasStage
+        displaySlide={
+          {
+            path: "ppt/slides/slide1.xml",
+            originalXml: "",
+            bodyPrefix: "",
+            bodySuffix: "",
+            elements: [tableEl],
+          } as any
+        }
+        activeProjSlide={{
+          slideIndex: 0,
+          slidePart: "ppt/slides/slide1.xml",
+          title: "表格页",
+          notesText: "",
+          objects: [tableObj as any],
+        }}
+        slideSize={{ cx: 12192000, cy: 6858000 }}
+        mediaUrls={{}}
+        mainScale={1}
+        selectedKey={null}
+        onSelectKey={() => {}}
+        onCommitOps={(ops) => stageOps.push(...ops)}
+      />,
+    );
+    fireEvent.doubleClick(screen.getByTestId("pptx-obj-10"), {
+      clientX: emuToPx(150),
+      clientY: emuToPx(150),
+    });
+    const cellInput = await screen.findByTestId("pptx-table-cell-editor");
+    expect(screen.getByTestId("pptx-table-cell-active")).toBeTruthy();
+    fireEvent.change(cellInput, { target: { value: "Q1 调整" } });
+    fireEvent.blur(cellInput);
+    expect(stageOps).toEqual([
+      expect.objectContaining({
+        kind: "set_table_cell",
+        row: 0,
+        col: 0,
+        expectedText: "Q1",
+        newText: "Q1 调整",
+      }),
+    ]);
+    unmount();
+  });
+
+  it("ED-BPPTX-CANVAS-CLIPBOARD-01: 多条目粘贴计划共享级联偏移并夹在画布内", async () => {
+    const { planClipboardPaste } = await import("./pptx/canvasMath");
+    const slideSize = { cx: 12_192_000, cy: 6_858_000 };
+    const entries = [
+      { x: 0, y: 0, cx: 1_000_000, cy: 500_000 },
+      { x: 11_000_000, y: 6_000_000, cx: 1_000_000, cy: 500_000 },
+    ];
+    const plan = planClipboardPaste(entries, slideSize);
+    expect(plan).toHaveLength(2);
+    expect(plan[0]).toEqual({ x: 254_000, y: 254_000, cx: 1_000_000, cy: 500_000 });
+    // 第二条右/下越界：位置夹到画布内，尺寸保持不变。
+    expect(plan[1]).toEqual({ x: 11_192_000, y: 6_254_000, cx: 1_000_000, cy: 500_000 });
+    expect(entries[0]).toEqual({ x: 0, y: 0, cx: 1_000_000, cy: 500_000 });
+    // 连续粘贴按 cascade 递增偏移。
+    expect(planClipboardPaste(entries, slideSize, { cascade: 2 })[0].x).toBe(508_000);
+  });
+
+  it("ED-BPPTX-CANVAS-PAINTER-01: 格式刷载荷复制填充/描边与文字样式，不覆盖继承值", async () => {
+    const { buildFormatPainterOps } = await import("./pptx/textEditMath");
+    const base = {
+      name: "源",
+      x: 0,
+      y: 0,
+      cx: 100,
+      cy: 100,
+      rot: 0,
+      text: "格式样本",
+      capabilities: ["edit_text", "move_resize"],
+      objectHash: "h",
+    };
+    const source = {
+      ...base,
+      refId: { slidePart: "ppt/slides/slide1.xml", shapeId: "2", groupPath: [], kind: "shape" },
+      fillHex: "#112233",
+      strokeHex: "#445566",
+      strokeWidthPt: 2,
+      fontSizePt: 30,
+      fontFamily: "Arial",
+      colorHex: "#000000",
+      bold: true,
+      italic: false,
+      underline: true,
+      strikethrough: null,
+    } as any;
+    const target = {
+      ...base,
+      refId: { slidePart: "ppt/slides/slide1.xml", shapeId: "5", groupPath: [], kind: "shape" },
+      fillHex: null,
+      strokeHex: null,
+      fontSizePt: null,
+      capabilities: ["edit_text", "move_resize"],
+    } as any;
+    expect(buildFormatPainterOps(source, target)).toEqual([
+      {
+        kind: "set_shape_style",
+        target: target.refId,
+        fillHex: "#112233",
+        strokeHex: "#445566",
+        strokeWidthPt: 2,
+      },
+      {
+        kind: "set_text_style",
+        target: target.refId,
+        fontSizePt: 30,
+        fontFamily: "Arial",
+        colorHex: "#000000",
+        bold: true,
+        italic: false,
+        underline: true,
+      },
+    ]);
+    // 表格/图表没有文字样式能力时不发出 set_text_style。
+    const tableTarget = {
+      ...target,
+      refId: { slidePart: "ppt/slides/slide1.xml", shapeId: "9", groupPath: [], kind: "table" },
+      capabilities: ["edit_table_cell", "move_resize"],
+    };
+    expect(buildFormatPainterOps(source, tableTarget)).toEqual([]);
+
+    // 画布消费下一次对象点击：激活提示可见，点击目标对象只触发一次应用回调。
+    const { SlideCanvasStage } = await import("./pptx/SlideCanvasStage");
+    const applySpy = vi.fn();
+    const { unmount } = render(
+      <SlideCanvasStage
+        displaySlide={
+          { path: "ppt/slides/slide1.xml", originalXml: "", bodyPrefix: "", bodySuffix: "", elements: [] } as any
+        }
+        activeProjSlide={{
+          slideIndex: 0,
+          slidePart: "ppt/slides/slide1.xml",
+          title: "格式刷页",
+          notesText: "",
+          objects: [source, target],
+        }}
+        slideSize={{ cx: 12192000, cy: 6858000 }}
+        mediaUrls={{}}
+        mainScale={1}
+        selectedKey={null}
+        onSelectKey={() => {}}
+        onCommitOps={() => {}}
+        formatPainterActive
+        onApplyFormatPainter={applySpy}
+      />,
+    );
+    expect(screen.getByTestId("pptx-format-painter-hint")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("pptx-obj-5"));
+    expect(applySpy).toHaveBeenCalledTimes(1);
+    expect(applySpy.mock.calls[0]![0]).toMatchObject({ refId: target.refId });
+    unmount();
+  });
+
+  it("ED-BPPTX-CANVAS-LAYOUT-01: 版式下拉展示当前版式并为当前页发出 set_slide_layout", async () => {
+    const ribbonOps: any[] = [];
+    const layouts = [
+      { layoutPart: "ppt/slideLayouts/slideLayout1.xml", layoutName: "标题幻灯片", masterPart: "ppt/slideMasters/slideMaster1.xml" },
+      { layoutPart: "ppt/slideLayouts/slideLayout2.xml", layoutName: "标题和内容", masterPart: "ppt/slideMasters/slideMaster1.xml" },
+    ];
+    const { unmount } = render(
+      <PptxRibbon
+        fileName="deck.draft.pptx"
+        activeTab="home"
+        onSelectTab={() => {}}
+        contextTab={null}
+        isDirty={false}
+        saving={false}
+        undoDepth={0}
+        redoDepth={0}
+        slideIndex={0}
+        slideCount={1}
+        activeProjSlide={{
+          slideIndex: 0,
+          slidePart: "ppt/slides/slide1.xml",
+          title: "测试页",
+          notesText: "",
+          objects: [],
+        }}
+        selectedObj={null}
+        zoom={1}
+        leftRailMode="thumbnails"
+        rightDrawerMode="closed"
+        notesOpen={false}
+        pendingReviewCount={0}
+        layouts={layouts}
+        currentLayoutPart="ppt/slideLayouts/slideLayout1.xml"
+        onSave={() => {}}
+        onUndo={() => {}}
+        onRedo={() => {}}
+        onCommitOps={(ops) => ribbonOps.push(...ops)}
+        onMoveSlide={() => {}}
+        onClearSelection={() => {}}
+        onStartSlideshow={() => {}}
+        onZoomChange={() => {}}
+        onLeftRailModeChange={() => {}}
+        onRightDrawerModeChange={() => {}}
+        onToggleNotes={() => {}}
+      />,
+    );
+    const pin = screen.getByTestId("pptx-ribbon-pin-btn");
+    if (pin.getAttribute("aria-pressed") !== "true") fireEvent.click(pin);
+    expect(screen.getByTestId("pptx-layout-current").textContent).toBe("标题幻灯片");
+    fireEvent.click(screen.getByTestId("pptx-layout-trigger"));
+    fireEvent.click(screen.getByTestId("pptx-layout-option-1"));
+    expect(ribbonOps).toEqual([
+      expect.objectContaining({
+        kind: "set_slide_layout",
+        slidePart: "ppt/slides/slide1.xml",
+        layoutPart: "ppt/slideLayouts/slideLayout2.xml",
+      }),
+    ]);
+    unmount();
+  });
+
+  it("ED-BPPTX-CANVAS-GEOMETRYBATCH-01: 多选对齐生成单批 set_geometry 且保留旋转", async () => {
+    const { buildGeometryBatchOps } = await import("./pptx/canvasMath");
+    const refId = (shapeId: string) => ({
+      slidePart: "ppt/slides/slide1.xml",
+      shapeId,
+      groupPath: [],
+      kind: "shape",
+    });
+    const objects = [
+      { refId: refId("2"), rot: 0 },
+      { refId: refId("5"), rot: 90 * 60_000 },
+      { refId: refId("7"), rot: 0 },
+    ];
+    const boxes = [
+      { x: 0, y: 0, cx: 100, cy: 50 },
+      { x: 200, y: 100, cx: 100, cy: 50 },
+      { x: 500, y: 300, cx: 100, cy: 50 },
+    ];
+    const ops = buildGeometryBatchOps(objects, boxes);
+    expect(ops).toHaveLength(3);
+    expect(ops.map((op) => op.kind)).toEqual(["set_geometry", "set_geometry", "set_geometry"]);
+    expect(ops.map((op) => [op.x, op.y, op.cx, op.cy, op.rot])).toEqual([
+      [0, 0, 100, 50, 0],
+      [200, 100, 100, 50, 90 * 60_000],
+      [500, 300, 100, 50, 0],
+    ]);
+    // 批内目标顺序与对象顺序一致，供一次 commitOps 单撤销步提交。
+    expect(ops.map((op) => op.target.shapeId)).toEqual(["2", "5", "7"]);
+  });
+
   it("ED-BXLSX-FOUNDATION-01: SheetEditor Canvas 宿主挂载与公式编辑栏", async () => {
     const { clearAllXlsxV2Sessions } = await import("../../xlsxEngine");
     const { SheetEditor } = await import("./SheetEditor");

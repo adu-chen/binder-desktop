@@ -2454,3 +2454,113 @@ fn ppt21_import_slide_allocates_non_colliding_layout_rel() {
         .collect();
     assert!(!ids.contains(&"rId999"), "layout rId must be allocated, not hardcoded: {ids:?}");
 }
+
+#[test]
+fn ppt23_run_style_and_table_cells_projection() {
+    let mut session = Session::create_blank().expect("blank");
+    let rev = session.revision();
+    session
+        .apply_ops(
+            rev,
+            &[PptxOp::InsertTable {
+                slide_part: SLIDE1.into(),
+                rows: 2,
+                cols: 3,
+                x: 914_400,
+                y: 1_600_000,
+                cx: 6_000_000,
+                cy: 2_000_000,
+            }],
+        )
+        .expect("insert table");
+    let table = session
+        .project()
+        .unwrap()
+        .slides[0]
+        .objects
+        .iter()
+        .find(|object| object.ref_id.kind == "table")
+        .expect("table projected")
+        .clone();
+    assert_eq!(table.table_cells.len(), 6, "2x3 table must expose 6 cell rects");
+    for cell in &table.table_cells {
+        assert!(cell.x >= table.x && cell.y >= table.y);
+        assert!(cell.x + cell.cx <= table.x + table.cx);
+        assert!(cell.y + cell.cy <= table.y + table.cy);
+    }
+
+    let textbox = session
+        .apply_ops(
+            session.revision(),
+            &[PptxOp::InsertTextbox {
+                slide_part: SLIDE1.into(),
+                x: 914_400,
+                y: 4_000_000,
+                cx: 3_000_000,
+                cy: 800_000,
+                text: "AB".into(),
+                text_direction: None,
+            }],
+        )
+        .expect("textbox");
+    assert!(!textbox.affected_slide_parts.is_empty());
+    let target = session
+        .project()
+        .unwrap()
+        .slides[0]
+        .objects
+        .iter()
+        .find(|object| object.text.as_deref() == Some("AB"))
+        .expect("textbox projected")
+        .ref_id
+        .clone();
+    session
+        .apply_ops(
+            session.revision(),
+            &[PptxOp::SetRunTextStyle {
+                target: target.clone(),
+                paragraph_index: 0,
+                run_index: 0,
+                font_size_pt: Some(32.0),
+                font_family: None,
+                color_hex: Some("#1E3A8A".into()),
+                bold: Some(true),
+                italic: None,
+                underline: None,
+                strikethrough: None,
+            }],
+        )
+        .expect("run style");
+    let styled = session
+        .project()
+        .unwrap()
+        .slides[0]
+        .objects
+        .iter()
+        .find(|object| object.ref_id.shape_id == target.shape_id)
+        .unwrap()
+        .clone();
+    assert_eq!(styled.bold, Some(true));
+    assert_eq!(styled.font_size_pt, Some(32.0));
+    assert!(session
+        .apply_ops(
+            session.revision(),
+            &[PptxOp::SetRunTextStyle {
+                target: target.clone(),
+                paragraph_index: 9,
+                run_index: 0,
+                font_size_pt: None,
+                font_family: None,
+                color_hex: None,
+                bold: Some(true),
+                italic: None,
+                underline: None,
+                strikethrough: None,
+            }],
+        )
+        .is_err());
+
+    let (_, saved) = session.save_snapshot().unwrap();
+    let report = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+    assert!(report.ok, "ppt23 validator errors: {:?}", report.errors);
+}

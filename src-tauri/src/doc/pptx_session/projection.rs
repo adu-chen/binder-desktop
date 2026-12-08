@@ -526,6 +526,113 @@ pub(crate) fn project_table_flags(frame: &Node) -> Option<TableStyleFlags> {
     })
 }
 
+/// Cell rectangles for a `p:graphicFrame` table, in slide EMU.
+///
+/// The declared grid (`gridCol@w` + `tr@h`) is scaled proportionally into the
+/// frame's projected bbox. `hMerge`/`vMerge` continuation cells are skipped so
+/// every returned rect is a real editable origin cell with its span attached.
+pub(crate) fn project_table_cells(
+    frame: &Node,
+    x: i64,
+    y: i64,
+    cx: i64,
+    cy: i64,
+) -> Vec<TableCellRect> {
+    let Some(tbl) = frame
+        .path(&["a:graphic", "a:graphicData", "a:tbl"])
+        .into_iter()
+        .next()
+    else {
+        return Vec::new();
+    };
+    let rows = tbl.path(&["a:tr"]);
+    if rows.is_empty() || cx <= 0 || cy <= 0 {
+        return Vec::new();
+    }
+    let declared_w: Vec<i64> = tbl
+        .path(&["a:tblGrid", "a:gridCol"])
+        .iter()
+        .map(|n| n.attr("w").ok().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0))
+        .collect();
+    // Grid width falls back to the widest declared row so a malformed/absent
+    // `tblGrid` still yields proportional hit rects instead of vanishing.
+    let col_count = declared_w.len().max(
+        rows.iter()
+            .map(|tr| tr.path(&["a:tc"]).len())
+            .max()
+            .unwrap_or(0),
+    );
+    if col_count == 0 {
+        return Vec::new();
+    }
+    let col_w: Vec<i64> = if declared_w.len() == col_count && declared_w.iter().all(|w| *w > 0) {
+        declared_w
+    } else {
+        vec![1; col_count]
+    };
+    let declared_h: Vec<i64> = rows
+        .iter()
+        .map(|tr| tr.attr("h").ok().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0))
+        .collect();
+    let row_h: Vec<i64> = if declared_h.iter().all(|h| *h > 0) {
+        declared_h
+    } else {
+        vec![1; rows.len()]
+    };
+    let total_w: i64 = col_w.iter().sum();
+    let total_h: i64 = row_h.iter().sum();
+    if total_w <= 0 || total_h <= 0 {
+        return Vec::new();
+    }
+    let scale = |offset: i64, total_declared: i64, projected: i64| -> i64 {
+        offset.saturating_mul(projected).saturating_add(total_declared / 2) / total_declared
+    };
+
+    let mut cells = Vec::new();
+    let mut row_offset = 0i64;
+    for (row_index, tr) in rows.iter().enumerate() {
+        let mut col_offset = 0i64;
+        let mut grid_col = 0usize;
+        for tc in tr.path(&["a:tc"]) {
+            if grid_col >= col_count {
+                break;
+            }
+            let col_span = tc
+                .attr("gridSpan")
+                .ok()
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(1)
+                .clamp(1, col_count - grid_col);
+            let row_span = tc
+                .attr("rowSpan")
+                .ok()
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(1)
+                .clamp(1, rows.len() - row_index);
+            let span_w: i64 = col_w[grid_col..grid_col + col_span].iter().sum();
+            let span_h: i64 = row_h[row_index..row_index + row_span].iter().sum();
+            let is_continuation = on_off_attr(tc, "hMerge").unwrap_or(false)
+                || on_off_attr(tc, "vMerge").unwrap_or(false);
+            if !is_continuation {
+                cells.push(TableCellRect {
+                    row: row_index,
+                    col: grid_col,
+                    row_span,
+                    col_span,
+                    x: x + scale(col_offset, total_w, cx),
+                    y: y + scale(row_offset, total_h, cy),
+                    cx: scale(span_w, total_w, cx),
+                    cy: scale(span_h, total_h, cy),
+                });
+            }
+            col_offset += span_w;
+            grid_col += col_span;
+        }
+        row_offset += row_h[row_index];
+    }
+    cells
+}
+
 pub(crate) fn project_slide_hidden(root: &Node) -> bool {
     root.attrs.get("show").is_some_and(|value| value == "0")
 }
@@ -628,6 +735,7 @@ pub(crate) fn collect_objects(
                     stroke_hex: project_stroke(child),
                     stroke_width_pt: project_stroke_width(child),
                     table_flags: None,
+                    table_cells: Vec::new(),
                     capabilities,
                     object_hash,
                 });
@@ -670,6 +778,7 @@ pub(crate) fn collect_objects(
                     stroke_hex: project_stroke(child),
                     stroke_width_pt: project_stroke_width(child),
                     table_flags: None,
+                    table_cells: Vec::new(),
                     capabilities: vec![
                         "move_resize".to_owned(),
                         "delete".to_owned(),
@@ -748,6 +857,7 @@ pub(crate) fn collect_objects(
                     stroke_hex: None,
                     stroke_width_pt: None,
                     table_flags: project_table_flags(child),
+                    table_cells: project_table_cells(child, x, y, cx, cy),
                     capabilities,
                     object_hash,
                 });

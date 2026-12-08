@@ -115,6 +115,7 @@ fn extract_op_targets(ops: &[PptxOpDto]) -> (BTreeSet<(String, String)>, BTreeSe
             PptxOpDto::SetText { target, .. }
             | PptxOpDto::ReplaceTextRun { target, .. }
             | PptxOpDto::SetTextStyle { target, .. }
+            | PptxOpDto::SetRunTextStyle { target, .. }
             | PptxOpDto::SetShapeStyle { target, .. }
             | PptxOpDto::SetGeometry { target, .. }
             | PptxOpDto::DeleteObject { target }
@@ -1784,6 +1785,7 @@ struct OpCatalogEntry {
 const OP_CATALOG: &[OpCatalogEntry] = &[
     OpCatalogEntry { kind: "set_text", category: "text", required: "target,newText", optional: "expectedText", description: "替换对象全部文本（保留首段格式）", example: r##"{"kind":"set_text","target":{...},"newText":"标题"}"## },
     OpCatalogEntry { kind: "replace_text_run", category: "text", required: "target,paragraphIndex,runIndex,newText", optional: "expectedText", description: "精确替换某段某 run（段落/run 索引见 slide_detail.paragraphs）", example: r##"{"kind":"replace_text_run","target":{...},"paragraphIndex":0,"runIndex":0,"newText":"新文本"}"## },
+    OpCatalogEntry { kind: "set_run_text_style", category: "text", required: "target,paragraphIndex,runIndex", optional: "fontSizePt,fontFamily,colorHex,bold,italic,underline,strikethrough", description: "单个 run 的字符样式（段落/run 索引见 slide_detail.paragraphs[].runs[]）", example: r##"{"kind":"set_run_text_style","target":{...},"paragraphIndex":0,"runIndex":0,"bold":true,"colorHex":"#1E3A8A"}"## },
     OpCatalogEntry { kind: "set_text_style", category: "text", required: "target", optional: "fontSizePt,fontFamily,colorHex,bold,italic,underline,strikethrough,align,bullet,lineSpacing,verticalAlign,textDirection", description: "对象级文本样式（整对象）", example: r##"{"kind":"set_text_style","target":{...},"fontSizePt":24,"bold":true,"colorHex":"#1E3A8A"}"## },
     OpCatalogEntry { kind: "insert_picture", category: "media", required: "slidePart,x,y,cx,cy + (sourceRelPath|imageBase64)", optional: "mediaExt", description: "插入图片（工作区相对路径或 Base64）", example: r##"{"kind":"insert_picture","slidePart":"ppt/slides/slide1.xml","x":914400,"y":914400,"cx":2000000,"cy":1500000,"sourceRelPath":"images/logo.png"}"## },
     OpCatalogEntry { kind: "set_geometry", category: "shape", required: "target,x,y,cx,cy", optional: "rot", description: "移动/缩放/旋转对象（EMU）", example: r##"{"kind":"set_geometry","target":{...},"x":914400,"y":914400,"cx":3000000,"cy":1200000}"## },
@@ -2902,7 +2904,7 @@ mod tests {
 
         let all = exec_pptx_op_catalog(&serde_json::json!({ "category": "all" })).unwrap();
         let all_json: serde_json::Value = serde_json::from_str(&all).unwrap();
-        assert_eq!(all_json["count"], serde_json::json!(42));
+        assert_eq!(all_json["count"], serde_json::json!(43));
         assert!(!all.contains("import_slide_from_bytes"));
         let table_ops = exec_pptx_op_catalog(&serde_json::json!({ "category": "table" })).unwrap();
         let table_json: serde_json::Value = serde_json::from_str(&table_ops).unwrap();

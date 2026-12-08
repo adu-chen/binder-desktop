@@ -60,6 +60,7 @@ pub(crate) fn op_footprint(op: &PptxOp) -> BTreeSet<String> {
         PptxOp::SetText { target, .. }
         | PptxOp::ReplaceTextRun { target, .. }
         | PptxOp::SetTextStyle { target, .. }
+        | PptxOp::SetRunTextStyle { target, .. }
         | PptxOp::SetGeometry { target, .. }
         | PptxOp::SetShapeStyle { target, .. }
         | PptxOp::DeleteObject { target }

@@ -7,7 +7,12 @@ import type {
 } from "../../../services/docServicePptx";
 import { PptxSlideView, emuToPx } from "../../prv/pptxSlideRenderer";
 import { objectKey, pxToEmu } from "./types";
-import { buildSurgicalTextOps } from "./textEditMath";
+import {
+  buildRunStyleOps,
+  buildSurgicalTextOps,
+  readTableCellText,
+  type RunTextStylePatch,
+} from "./textEditMath";
 import { useViewportCenterZoom } from "../useViewportCenterZoom";
 import { ZOOM, clampZoom, stepZoom } from "../zoom";
 import { findMatchingSlideElement } from "./elementMatch";
@@ -15,6 +20,7 @@ import {
   computeResizedRect,
   computeRotation60000ths,
   computeSmartSnap,
+  hitTestTableCell,
   rectsIntersect,
   type EmuBox,
   type ResizeHandle,
@@ -128,6 +134,19 @@ const HANDLES: Array<{ id: ResizeHandle; left: string; top: string; cursor: stri
   { id: "w", left: "-5px", top: "calc(50% - 5px)", cursor: "ew-resize" },
 ];
 
+/** In-canvas rich-text quick-bar palette (text colour only, no native colour input). */
+const RUN_STYLE_COLORS = ["#1E293B", "#C24A2A", "#2563EB", "#0F766E", "#D97706", "#7C3AED"];
+
+interface CellEditState {
+  obj: SlideObjectProjection;
+  row: number;
+  col: number;
+  rect: { x: number; y: number; cx: number; cy: number };
+  /** Current grid text used as `expectedText`; null when it cannot be derived (op omits it). */
+  expectedText: string | null;
+  value: string;
+}
+
 export function SlideCanvasStage({
   relPath: _relPath,
   displaySlide,
@@ -157,6 +176,9 @@ export function SlideCanvasStage({
   onCommitOps,
   onAcceptAiCard,
   onRejectAiCard,
+  formatPainterActive = false,
+  onApplyFormatPainter,
+  runStyleApplierRef,
 }: {
   relPath?: string;
   displaySlide: Slide;
@@ -193,6 +215,15 @@ export function SlideCanvasStage({
   onCommitOps: (ops: PptxOp[]) => void;
   onAcceptAiCard?: (diffId: string) => void;
   onRejectAiCard?: (diffId: string) => void;
+  /** Format painter armed: the next object click receives the captured fill/stroke/text style. */
+  formatPainterActive?: boolean;
+  onApplyFormatPainter?: (target: SlideObjectProjection) => void;
+  /**
+   * Imperative bridge for the Ribbon while the in-canvas textarea is being edited: the host
+   * registers a run-style applier so Ribbon font controls can target the textarea selection
+   * instead of the whole object. Null whenever no text object is being edited.
+   */
+  runStyleApplierRef?: { current: ((patch: RunTextStylePatch) => void) | null };
 }) {
   const scrollSectionRef = useRef<HTMLElement | null>(null);
   const prevOverlayHeightRef = useRef(0);
@@ -379,6 +410,16 @@ export function SlideCanvasStage({
   navStateRef.current.editing = editingKey !== null;
   const [editingDraft, setEditingDraft] = useState("");
   const imeComposingRef = useRef(false);
+  const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
+  // Table-cell direct editing state. The ref mirrors the state so Enter + blur cannot commit
+  // the same cell twice (React state may not have flushed before the blur handler runs).
+  const [cellEdit, setCellEdit] = useState<CellEditState | null>(null);
+  const cellEditRef = useRef<CellEditState | null>(null);
+  const cellComposingRef = useRef(false);
+  const setCellEditState = (next: CellEditState | null) => {
+    cellEditRef.current = next;
+    setCellEdit(next);
+  };
 
   const objects = activeProjSlide?.objects ?? [];
 
@@ -386,6 +427,7 @@ export function SlideCanvasStage({
   useEffect(() => {
     setEditingKey(null);
     setMultiSelectedKeys([]);
+    setCellEditState(null);
   }, [activeProjSlide?.slidePart]);
 
   // Global mousemove/mouseup for 60fps move / 8-handle resize / rotate / marquee
@@ -548,7 +590,89 @@ export function SlideCanvasStage({
     }
   };
 
+  // Apply a character-formatting patch to the textarea's current selection (or current word
+  // when collapsed) via `set_run_text_style`. The quick-bar intercepts mousedown so the
+  // textarea keeps focus and its selection while the patch is emitted.
+  const applyRunStylePatch = (obj: SlideObjectProjection, patch: RunTextStylePatch) => {
+    if (imeComposingRef.current) return;
+    const textarea = inlineTextAreaRef.current;
+    if (!textarea) return;
+    const selection = {
+      start: textarea.selectionStart ?? 0,
+      end: textarea.selectionEnd ?? 0,
+    };
+    const ops = buildRunStyleOps(
+      obj,
+      findMatchingSlideElement(displaySlide.elements, obj),
+      selection,
+      patch,
+    );
+    if (ops.length > 0) onCommitOps(ops);
+  };
+
+  const openTableCellAt = (
+    obj: SlideObjectProjection,
+    clientX: number,
+    clientY: number,
+  ): boolean => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return false;
+    const hit = hitTestTableCell(
+      obj.tableCells,
+      pxToEmu((clientX - rect.left) / mainScale),
+      pxToEmu((clientY - rect.top) / mainScale),
+    );
+    if (!hit) return false;
+    const expectedText = readTableCellText(
+      findMatchingSlideElement(displaySlide.elements, obj),
+      hit.row,
+      hit.col,
+    );
+    setCellEditState({
+      obj,
+      row: hit.row,
+      col: hit.col,
+      rect: { x: hit.x, y: hit.y, cx: hit.cx, cy: hit.cy },
+      expectedText,
+      value: expectedText ?? "",
+    });
+    return true;
+  };
+
+  const commitTableCellEdit = () => {
+    const cur = cellEditRef.current;
+    if (!cur) return;
+    cellEditRef.current = null;
+    setCellEdit(null);
+    if (cur.value === (cur.expectedText ?? "")) return;
+    const op: Extract<PptxOp, { kind: "set_table_cell" }> = {
+      kind: "set_table_cell",
+      target: cur.obj.refId,
+      row: cur.row,
+      col: cur.col,
+      newText: cur.value,
+    };
+    // `expectedText` comes from the current parsed grid when available; older/unknown
+    // projections omit the optimistic-concurrency guard instead of inventing a value.
+    if (cur.expectedText !== null) op.expectedText = cur.expectedText;
+    onCommitOps([op]);
+  };
+
+  const cancelTableCellEdit = () => {
+    cellEditRef.current = null;
+    setCellEdit(null);
+  };
+
   const selectedObj = objects.find((o) => objectKey(o) === selectedKey) ?? null;
+  // Publish the active run-style applier for Ribbon controls (null outside text editing).
+  if (runStyleApplierRef) {
+    const editingObj = editingKey
+      ? objects.find((o) => objectKey(o) === editingKey) ?? null
+      : null;
+    runStyleApplierRef.current = editingObj
+      ? (patch) => applyRunStylePatch(editingObj, patch)
+      : null;
+  }
   const slideHasPendingAi = Boolean(
     pendingAiCard &&
       activeProjSlide &&
@@ -798,6 +922,12 @@ export function SlideCanvasStage({
                 data-ai-modified={isAiModifiedObj ? "true" : undefined}
                 onClick={(ev) => {
                   ev.stopPropagation();
+                  // Armed format painter consumes the next object click (Esc cancels).
+                  if (formatPainterActive && onApplyFormatPainter) {
+                    onApplyFormatPainter(obj);
+                    onSelectKey(key);
+                    return;
+                  }
                   if (ev.shiftKey) {
                     setMultiSelectedKeys((prev) =>
                       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
@@ -809,6 +939,13 @@ export function SlideCanvasStage({
                 }}
                 onDoubleClick={(ev) => {
                   ev.stopPropagation();
+                  if (obj.tableCells?.length) {
+                    // Table cells are edited through projected rects (merged cells use the
+                    // origin span rect); tables have no inline text body to edit.
+                    onSelectKey(key);
+                    openTableCellAt(obj, ev.clientX, ev.clientY);
+                    return;
+                  }
                   startInlineEdit(obj);
                 }}
                 onMouseDown={(ev) => {
@@ -832,11 +969,13 @@ export function SlideCanvasStage({
                   height,
                   transform: deg ? `rotate(${deg}deg)` : undefined,
                   transformOrigin: "center center",
-                  cursor: isEditing
-                    ? "text"
-                    : obj.capabilities.includes("move_resize")
-                      ? "move"
-                      : "default",
+                  cursor: formatPainterActive
+                    ? "copy"
+                    : isEditing
+                      ? "text"
+                      : obj.capabilities.includes("move_resize")
+                        ? "move"
+                        : "default",
                   border: isSelected
                     ? "1.5px solid var(--rust, #b45309)"
                     : isFocusedUnsavedObj
@@ -879,47 +1018,174 @@ export function SlideCanvasStage({
                     ✦ AI 已修改
                   </span>
                 )}
-                {/* WYSIWYG In-Place Canvas Text Editor */}
+                {/* WYSIWYG In-Place Canvas Text Editor + run-level character quick-bar */}
                 {isEditing && (
-                  <textarea
-                    autoFocus
-                    aria-label={`画布原地编辑 ${obj.name || obj.refId.shapeId}`}
-                    data-testid="pptx-inline-text-editor"
-                    value={editingDraft}
-                    onClick={(ev) => ev.stopPropagation()}
-                    onMouseDown={(ev) => ev.stopPropagation()}
-                    onChange={(ev) => setEditingDraft(ev.target.value)}
-                    onCompositionStart={() => {
-                      imeComposingRef.current = true;
-                    }}
-                    onCompositionEnd={() => {
-                      imeComposingRef.current = false;
-                    }}
-                    onKeyDown={(ev) => {
-                      if (imeComposingRef.current) return;
-                      if (ev.key === "Escape") {
+                  <>
+                    <textarea
+                      ref={inlineTextAreaRef}
+                      autoFocus
+                      aria-label={`画布原地编辑 ${obj.name || obj.refId.shapeId}`}
+                      data-testid="pptx-inline-text-editor"
+                      value={editingDraft}
+                      onClick={(ev) => ev.stopPropagation()}
+                      onMouseDown={(ev) => ev.stopPropagation()}
+                      onChange={(ev) => setEditingDraft(ev.target.value)}
+                      onCompositionStart={() => {
+                        imeComposingRef.current = true;
+                      }}
+                      onCompositionEnd={() => {
+                        imeComposingRef.current = false;
+                      }}
+                      onKeyDown={(ev) => {
+                        if (imeComposingRef.current) return;
+                        if (ev.key === "Escape") {
+                          ev.preventDefault();
+                          setEditingKey(null);
+                        } else if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
+                          ev.preventDefault();
+                          commitInlineEdit(obj);
+                        }
+                      }}
+                      onBlur={() => commitInlineEdit(obj)}
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        width: "100%",
+                        height: "100%",
+                        resize: "none",
+                        border: "none",
+                        outline: "2px solid var(--accent, #2563eb)",
+                        padding: "4px 6px",
+                        lineHeight: 1.3,
+                        boxSizing: "border-box",
+                        ...resolveInlineEditorStyle(displaySlide.elements, obj, mainScale),
+                      }}
+                    />
+                    <div
+                      data-testid="pptx-run-style-bar"
+                      role="toolbar"
+                      aria-label="选区字符格式"
+                      onMouseDown={(ev) => {
+                        // Keep the textarea focused and its selection alive while applying.
                         ev.preventDefault();
-                        setEditingKey(null);
-                      } else if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
-                        ev.preventDefault();
-                        commitInlineEdit(obj);
-                      }
-                    }}
-                    onBlur={() => commitInlineEdit(obj)}
-                    style={{
-                      position: "absolute",
-                      inset: 0,
-                      width: "100%",
-                      height: "100%",
-                      resize: "none",
-                      border: "none",
-                      outline: "2px solid var(--accent, #2563eb)",
-                      padding: "4px 6px",
-                      lineHeight: 1.3,
-                      boxSizing: "border-box",
-                      ...resolveInlineEditorStyle(displaySlide.elements, obj, mainScale),
-                    }}
-                  />
+                        ev.stopPropagation();
+                      }}
+                      onClick={(ev) => ev.stopPropagation()}
+                      style={{
+                        position: "absolute",
+                        left: 0,
+                        top:
+                          emuToPx(activeBox.y) * mainScale < 48
+                            ? "calc(100% + 6px)"
+                            : "-34px",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "2px",
+                        padding: "3px 5px",
+                        borderRadius: "6px",
+                        background: "var(--bg-card, #ffffff)",
+                        border: "0.5px solid var(--rule, #d1d5db)",
+                        boxShadow: "0 4px 12px rgba(15, 23, 42, 0.16)",
+                        zIndex: 45,
+                        fontSize: "11px",
+                      }}
+                    >
+                      {(
+                        [
+                          { id: "bold", label: "加粗所选文字", text: "B", active: Boolean(obj.bold) },
+                          { id: "italic", label: "斜体所选文字", text: "I", active: Boolean(obj.italic) },
+                          { id: "underline", label: "下划线所选文字", text: "U", active: Boolean(obj.underline) },
+                          { id: "strike", label: "删除线所选文字", text: "S", active: Boolean(obj.strikethrough) },
+                        ] as const
+                      ).map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className={`ed-tb-btn${item.active ? " active" : ""}`}
+                          data-testid={`pptx-run-style-${item.id}`}
+                          aria-label={item.label}
+                          aria-pressed={item.active}
+                          onClick={() => {
+                            const patch: RunTextStylePatch =
+                              item.id === "bold"
+                                ? { bold: !item.active }
+                                : item.id === "italic"
+                                  ? { italic: !item.active }
+                                  : item.id === "underline"
+                                    ? { underline: !item.active }
+                                    : { strikethrough: !item.active };
+                            applyRunStylePatch(obj, patch);
+                          }}
+                          style={{
+                            minWidth: "20px",
+                            height: "20px",
+                            padding: "0 3px",
+                            fontWeight: item.id === "bold" ? 700 : 400,
+                            fontStyle: item.id === "italic" ? "italic" : "normal",
+                            textDecoration:
+                              item.id === "underline"
+                                ? "underline"
+                                : item.id === "strike"
+                                  ? "line-through"
+                                  : "none",
+                          }}
+                        >
+                          {item.text}
+                        </button>
+                      ))}
+                      <span aria-hidden="true" style={{ width: "1px", height: "14px", background: "var(--rule, #d1d5db)" }} />
+                      <button
+                        type="button"
+                        className="ed-tb-btn"
+                        data-testid="pptx-run-style-size-dec"
+                        aria-label="减小所选文字字号"
+                        title="减小字号"
+                        onClick={() =>
+                          applyRunStylePatch(obj, {
+                            fontSizePt: Math.max(8, Math.round((obj.fontSizePt ?? 18) - 2)),
+                          })
+                        }
+                      >
+                        A−
+                      </button>
+                      <span data-testid="pptx-run-style-size-value">{Math.round(obj.fontSizePt ?? 18)}</span>
+                      <button
+                        type="button"
+                        className="ed-tb-btn"
+                        data-testid="pptx-run-style-size-inc"
+                        aria-label="增大所选文字字号"
+                        title="增大字号"
+                        onClick={() =>
+                          applyRunStylePatch(obj, {
+                            fontSizePt: Math.min(144, Math.round((obj.fontSizePt ?? 18) + 2)),
+                          })
+                        }
+                      >
+                        A+
+                      </button>
+                      <span aria-hidden="true" style={{ width: "1px", height: "14px", background: "var(--rule, #d1d5db)" }} />
+                      {RUN_STYLE_COLORS.map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          className="ed-tb-btn"
+                          data-testid={`pptx-run-style-color-${hex.slice(1)}`}
+                          aria-label={`所选文字颜色 ${hex}`}
+                          title={hex}
+                          onClick={() => applyRunStylePatch(obj, { colorHex: hex })}
+                          style={{
+                            width: "16px",
+                            height: "16px",
+                            minWidth: "16px",
+                            padding: 0,
+                            borderRadius: "50%",
+                            border: "1px solid rgba(15, 23, 42, 0.18)",
+                            background: hex,
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </>
                 )}
 
                 {/* 8-Direction Resize Handles + Top Rotation Handle */}
@@ -990,6 +1256,98 @@ export function SlideCanvasStage({
               </div>
             );
           })}
+
+          {/* Direct table-cell editing: span-rect highlight + in-place input */}
+          {cellEdit && (
+            <>
+              <div
+                data-testid="pptx-table-cell-active"
+                aria-hidden="true"
+                style={{
+                  position: "absolute",
+                  left: emuToPx(cellEdit.rect.x) * mainScale,
+                  top: emuToPx(cellEdit.rect.y) * mainScale,
+                  width: Math.max(8, emuToPx(cellEdit.rect.cx) * mainScale),
+                  height: Math.max(8, emuToPx(cellEdit.rect.cy) * mainScale),
+                  border: "2px solid var(--accent, #2563eb)",
+                  background: "rgba(37, 99, 235, 0.08)",
+                  boxSizing: "border-box",
+                  pointerEvents: "none",
+                  zIndex: 40,
+                }}
+              />
+              <input
+                autoFocus
+                aria-label={`编辑表格单元格 第${cellEdit.row + 1}行 第${cellEdit.col + 1}列`}
+                data-testid="pptx-table-cell-editor"
+                value={cellEdit.value}
+                onChange={(ev) => {
+                  const next = { ...cellEdit, value: ev.target.value };
+                  cellEditRef.current = next;
+                  setCellEdit(next);
+                }}
+                onCompositionStart={() => {
+                  cellComposingRef.current = true;
+                }}
+                onCompositionEnd={() => {
+                  cellComposingRef.current = false;
+                }}
+                onKeyDown={(ev) => {
+                  if (cellComposingRef.current) return;
+                  if (ev.key === "Enter") {
+                    ev.preventDefault();
+                    commitTableCellEdit();
+                  } else if (ev.key === "Escape") {
+                    ev.preventDefault();
+                    cancelTableCellEdit();
+                  }
+                }}
+                onBlur={() => commitTableCellEdit()}
+                onClick={(ev) => ev.stopPropagation()}
+                onMouseDown={(ev) => ev.stopPropagation()}
+                onDoubleClick={(ev) => ev.stopPropagation()}
+                style={{
+                  position: "absolute",
+                  left: emuToPx(cellEdit.rect.x) * mainScale + 1,
+                  top: emuToPx(cellEdit.rect.y) * mainScale + 1,
+                  width: Math.max(8, emuToPx(cellEdit.rect.cx) * mainScale - 2),
+                  height: Math.max(8, emuToPx(cellEdit.rect.cy) * mainScale - 2),
+                  padding: "0 4px",
+                  border: "none",
+                  outline: "none",
+                  background: "#ffffff",
+                  color: "#0f172a",
+                  font: "inherit",
+                  fontSize: `${Math.max(10, Math.round(11 * Math.max(0.7, mainScale)))}px`,
+                  boxSizing: "border-box",
+                  zIndex: 41,
+                }}
+              />
+            </>
+          )}
+
+          {/* Format painter armed hint */}
+          {formatPainterActive && (
+            <div
+              data-testid="pptx-format-painter-hint"
+              style={{
+                position: "absolute",
+                top: "6px",
+                left: "6px",
+                padding: "3px 8px",
+                borderRadius: "999px",
+                background: "#fef3c7",
+                border: "1px solid #d97706",
+                color: "#92400e",
+                fontSize: "11px",
+                fontWeight: 600,
+                pointerEvents: "none",
+                zIndex: 36,
+              }}
+            >
+              格式刷已激活：点击目标对象应用格式 · Esc 取消
+            </div>
+          )}
 
           {/* Floating Object Quick Bar (above primary selected object) */}
           {selectedObj && !editingKey && !interaction && (
