@@ -1024,6 +1024,45 @@ describe("versioned page metadata recovery and saved provenance",()=>{
       content: latest, baseline: "92", tabState: "dirty",
     });
     clearDocxV2Session(path);
+
+    // SYS-ED-CORE-1（P0-3）：纯文本与 Markdown 保存期间继续输入时，严禁被旧提交快照静默回退并误标 saved。
+    for (const [docPath, fmt, contentFmt, invokeSave] of [
+      ["notes.txt", "text", "text", () => saveDocument("第一版文本")] as const,
+      ["readme.md", "markdown", "html", () => saveMarkdownDocument("# 第一版", "<p>第一版</p>", "html")] as const,
+    ]) {
+      const submitted = fmt === "markdown" ? "<p>第一版</p>" : "第一版文本";
+      const midSaveEdit = fmt === "markdown" ? "<p>第一版 + 保存期新增</p>" : "第一版文本 + 保存期新增";
+      edStore.loadDoc(docPath, submitted, "10", null, fmt, contentFmt);
+      edStore.setTabState(docPath, "dirty");
+      let releaseText!: () => void;
+      let startedText!: () => void;
+      const sentText = new Promise<void>(resolve => { startedText = resolve; });
+      const completeText = new Promise<void>(resolve => { releaseText = resolve; });
+      invokeMock.mockImplementation(async (_command, args) => {
+        const { request } = args as { request: { command: string; params: { snapshot?: unknown } } };
+        if (request.command === "ws.save_doc") {
+          startedText();
+          await completeText;
+          return ok({ baseline: "11" });
+        }
+        if (request.command === "ed.persist_session_snapshot") {
+          expect(request.params.snapshot).toMatchObject({ dirty: true, content: midSaveEdit });
+          return ok({});
+        }
+        throw new Error(request.command);
+      });
+      const pendingText = invokeSave();
+      await sentText;
+      edStore.updateContent(docPath, midSaveEdit);
+      edStore.markDirty();
+      releaseText();
+      expect(await pendingText).toMatchObject({ ok: false });
+      expect(edStore.getSnapshot().sessions[docPath]).toMatchObject({
+        content: midSaveEdit,
+        baseline: "11",
+        tabState: "dirty",
+      });
+    }
   });
   it("fails closed without calling legacy doc.save_from_edit when BDocx v2 session is missing", async () => {
     const { clearDocxV2Session } = await import("../docxEngine/index");

@@ -832,6 +832,7 @@ async function saveTextSession(path: string, content: string, override = false):
     return { ok: false, message: "此 HTML 文档有待处理的旧修改建议，请先处理建议。" };
   }
   const submittedSessionContent = session.content;
+  const submittedSessionVersion = session.sessionVersion;
   try {
     const normalizedContent =
       session.editFormat === "html_file" ? serializeHtmlUdeForDisk(content) : content;
@@ -841,12 +842,28 @@ async function saveTextSession(path: string, content: string, override = false):
     const latest = edStore.getSnapshot().sessions[path];
     const changedDuringSave =
       latest?.content != null &&
-      latest.content !== submittedSessionContent &&
-      latest.content !== content &&
+      (
+        latest.sessionVersion !== submittedSessionVersion ||
+        (
+          latest.content !== submittedSessionContent &&
+          latest.content !== content &&
+          latest.content !== normalizedContent
+        )
+      ) &&
       latest.content !== normalizedContent;
-    if (session.editFormat === "html_file" && latest?.content != null && changedDuringSave) {
+    if (latest?.content != null && changedDuringSave) {
+      // SYS-ED-CORE-1（P0-3）：文本/HTML 保存期间用户继续输入时，严禁用旧提交快照覆写 LogicalState 或误标 saved。
       edStore.setTabState(path, "dirty");
-      await persistSessionSnapshot(makePersistedSnapshot(path, latest.content, session.editFormat, true, latest.sessionVersion, "text"));
+      await persistSessionSnapshot(
+        makePersistedSnapshot(
+          path,
+          latest.content,
+          session.editFormat,
+          true,
+          latest.sessionVersion,
+          latest.contentFormat,
+        ),
+      );
       emitDocSaved(path);
       return { ok: false, message: "已保存上一版本，编辑期间新增的修改仍待保存。" };
     }
@@ -902,12 +919,38 @@ async function saveMarkdownSession(
 ): Promise<SaveOutcome> {
   const session = edStore.getSnapshot().sessions[path];
   if (!session) return { ok: false, message: "编辑会话已关闭" };
+  const submittedSessionContent = session.content;
+  const submittedSessionVersion = session.sessionVersion;
   try {
     await acceptAppliedPendingDiffsForSave(path, logicalContent);
     const newBaseline = await saveTextWithBaseline(path, markdown, session.baseline, override);
-    edStore.updateContent(path, logicalContent);
     edStore.setMarkdownSource(path, markdown);
     edStore.setBaseline(path, newBaseline);
+    const latest = edStore.getSnapshot().sessions[path];
+    const changedDuringSave =
+      latest?.content != null &&
+      (
+        latest.sessionVersion !== submittedSessionVersion ||
+        (latest.content !== submittedSessionContent && latest.content !== logicalContent)
+      ) &&
+      latest.content !== logicalContent;
+    if (latest?.content != null && changedDuringSave) {
+      // SYS-ED-CORE-1（P0-3）：Markdown 保存期间用户继续输入时保留最新 LogicalState 与 dirty，严禁旧快照回退覆盖。
+      edStore.setTabState(path, "dirty");
+      await persistSessionSnapshot(
+        makePersistedSnapshot(
+          path,
+          latest.content,
+          "markdown",
+          true,
+          latest.sessionVersion,
+          latest.contentFormat,
+        ),
+      );
+      emitDocSaved(path);
+      return { ok: false, message: "已保存上一版本，编辑期间新增的修改仍待保存。" };
+    }
+    edStore.updateContent(path, logicalContent);
     const sess = edStore.getSnapshot().sessions[path];
     if (sess) {
       await persistSessionSnapshot(

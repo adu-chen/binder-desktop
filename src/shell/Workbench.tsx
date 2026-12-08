@@ -521,6 +521,27 @@ export function Workbench() {
               const allowed = new Set([...pinned, ...recent.map((t) => t.path)]);
               return openHtmlTabs.filter((t) => allowed.has(t.path));
             })();
+            const openPlainTextTabs = tabs.filter((tab) => {
+              const tabEditFormat = edStore.getSnapshot().sessions[tab.path]?.editFormat;
+              return resolveEditorHostKind(tab.kind, tabEditFormat, tab.path) === "plain_text";
+            });
+            // SYS-ED-CORE-1（P1）：纯文本/代码标签页切页保活（活动 + 脏会话优先，其余 LRU=3），
+            // 兑现 editorHostRegistry.keepAliveOnPreview=true，保住 CodeMirror 撤销栈与滚动位。
+            const keptPlainTextTabs = (() => {
+              if (openPlainTextTabs.length <= 3) return openPlainTextTabs;
+              const pinned = new Set<string>();
+              if (isPlainTextActive && activeTab) pinned.add(activeTab.path);
+              const edSessions = edStore.getSnapshot().sessions;
+              for (const t of openPlainTextTabs) {
+                const st = edSessions[t.path]?.tabState;
+                if (st && isDirtyTabState(st)) pinned.add(t.path);
+              }
+              const recent = openPlainTextTabs
+                .filter((t) => !pinned.has(t.path))
+                .slice(-Math.max(0, 3 - pinned.size));
+              const allowed = new Set([...pinned, ...recent.map((t) => t.path)]);
+              return openPlainTextTabs.filter((t) => allowed.has(t.path));
+            })();
             return (
               <>
                 {isPreviewActive && activeTab && (
@@ -566,9 +587,19 @@ export function Workbench() {
                     </div>
                   );
                 })}
-                {isPlainTextActive && activeTab && (
-                  <PlainTextEditor key={activeTab.path} path={activeTab.path} />
-                )}
+                {keptPlainTextTabs.map((ptTab) => {
+                  const isCurrentPlainText = isPlainTextActive && activeTab?.path === ptTab.path;
+                  return (
+                    <div
+                      key={ptTab.path}
+                      data-plain-text-keepalive={ptTab.path}
+                      style={isCurrentPlainText ? { display: "contents" } : { display: "none" }}
+                      aria-hidden={!isCurrentPlainText || undefined}
+                    >
+                      <PlainTextEditor path={ptTab.path} />
+                    </div>
+                  );
+                })}
                 <div
                   style={hideRichEditor ? { display: "none" } : { display: "contents" }}
                   aria-hidden={hideRichEditor || undefined}
