@@ -10,14 +10,6 @@ use crate::ipc::IpcError;
 use std::collections::HashMap;
 use std::path::Path;
 
-/**
- * @GOV
- * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-306
- * type:     EFFECT
- * chain:    ED-EDIT
- * rules:    BR-ED-DATA-011
- * boundary: in=SessionKeyRangeAndStylePatch | out=XlsxMutationResultWithUpdatedStylesAndUndoJournal | effect=memory | does_not=writeDiskBeforeExplicitSave
- */
 /// 对矩形选区增量应用样式补丁（支持加粗/斜体/下划线/删除线/字体/字号/颜色/填充/边框/对齐/换行/数字格式），
 /// 自动去重写入会话样式表并记入撤销栈，一步 `⌘Z` 原子还原。
 #[allow(clippy::too_many_arguments)]
