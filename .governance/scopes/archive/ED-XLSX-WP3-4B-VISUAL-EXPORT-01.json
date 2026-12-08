@@ -1,0 +1,41 @@
+{
+  "id": "ED-XLSX-WP3-4B-VISUAL-EXPORT-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「继续下一步 WP-3.4b」，推进 XLSX 选区/图表视觉导出。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP3-4B-VISUAL-EXPORT-01.md",
+  "scope_reason": "新增选区矢量 SVG 构建与图表 SVG 序列化导出，复用受控视觉渲染器栅格化为 @2x PNG，为 DOCX 跨格式嵌入提供资产出口。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP3-4B-VISUAL-EXPORT-01.md",
+    ".governance/scopes/ED-XLSX-WP3-4B-VISUAL-EXPORT-01.json",
+    ".governance/active_scope.json",
+    "src/sheet/export/SheetVisualExport.ts",
+    "src/components/ed/sheet/overlays/FloatingChartLayer.tsx",
+    "src/components/ed/sheet/overlays/GridContextMenu.tsx",
+    "src/components/ed/SheetEditor.tsx",
+    "src/sheet/sheetCore.test.ts",
+    "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+    "scripts/test_governance.test.mjs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src/components/de/**"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "选区导出不含条件格式/数据条/内嵌图片/图表，仅为值/基础样式/合并区/网格线的矢量近似；需要像素级还原时走画布截图（后续单）。",
+    "导出走浏览器下载，不落工作区文件；DOCX 自动嵌入（引用导出文件）未纳入，留给 AI 图片插入链路。",
+    "图表导出要求图表已在画布渲染；未挂载/只读/原生图表明确拒绝。",
+    "WP-3.4c（resources/prompts/format/xlsx.md 重写）未纳入。",
+    "ADUS 未刷新，本轮无新增 @GOV ID。"
+  ],
+  "_archived_at": "2026-12-08T04:40:00Z"
+}

@@ -98,6 +98,13 @@ import {
 import { requestAssist } from "../../services/agAssistService";
 import { modelStore } from "../../store/modelStore";
 import { parseAssistTableText } from "../../sheet/interaction/AssistTableParse";
+import {
+  buildRangeSvg,
+  downloadVisual,
+  serializeSvgElement,
+  svgDataUrl,
+} from "../../sheet/export/SheetVisualExport";
+import { renderVisualAssetToDataUrl } from "../../services/edVisualRender";
 import { SheetInlineAssistPopover, type SheetInlineAssistAnchor } from "./sheet/overlays/SheetInlineAssistPopover";
 import { EditorStatusBar, type StatusMetrics } from "./EditorStatusBar";
 import { UnsavedChangesDock } from "./UnsavedChangesDock";
@@ -3436,6 +3443,75 @@ export function SheetEditor({
     void commitPatches(patches);
   };
 
+  const exportSvgVisual = async (
+    svg: string,
+    width: number,
+    baseName: string,
+    format: "png" | "svg",
+  ) => {
+    if (format === "svg") {
+      downloadVisual(svgDataUrl(svg), `${baseName}.svg`);
+      setNoticeMsg(`已导出 ${baseName}.svg`);
+      return;
+    }
+    const rendered = await renderVisualAssetToDataUrl("svg", svg, { width });
+    if (!rendered.ok) {
+      setErrorMsg(`[EXPORT_VISUAL_FAILED] ${rendered.reason}`);
+      return;
+    }
+    if (rendered.dataUrl.startsWith("data:image/png")) {
+      downloadVisual(rendered.dataUrl, `${baseName}.png`);
+      setNoticeMsg(`已导出 ${baseName}.png（@2x）`);
+      return;
+    }
+    setErrorMsg("当前环境无法栅格化 PNG，已改为下载 SVG");
+    downloadVisual(svgDataUrl(rendered.svgMarkup), `${baseName}.svg`);
+  };
+
+  const handleExportChartVisual = (chartId: string, format: "png" | "svg") => {
+    const chart = charts.find((c) => c.id === chartId);
+    if (chart?.readOnly || chart?.external) {
+      setErrorMsg("只读/原生图表不支持导出，请先转换为可编辑图表");
+      return;
+    }
+    const node = document.querySelector(`[data-testid="sheet-chart-${chartId}"] svg`);
+    if (!(node instanceof SVGElement)) {
+      setErrorMsg("图表尚未渲染完成，无法导出");
+      return;
+    }
+    const svg = serializeSvgElement(node);
+    const width = Math.max(320, Math.round(chart?.width ?? 480));
+    void exportSvgVisual(
+      svg,
+      width,
+      `${activeSheet?.name ?? "sheet"}-${chart?.title || chartId}`,
+      format,
+    );
+  };
+
+  const handleExportSelectionVisual = () => {
+    if (!activeData || !activeSheet || !activeLayout) return;
+    const range: GridRange =
+      selections[0] ?? {
+        startRow: activeRow,
+        startCol: activeCol,
+        endRow: activeRow,
+        endCol: activeCol,
+      };
+    const visual = buildRangeSvg(activeData, range, {
+      colWidths: (col) => activeLayout.getRawColWidth(col),
+      rowHeights: (row) => activeLayout.getRawRowHeight(row),
+      merges: activeSheet.merges,
+      styles: snapshot?.overview.styles ?? [],
+    });
+    void exportSvgVisual(
+      visual.svg,
+      visual.width,
+      `${activeSheet.name}-${formatSelectionLabel(activeRow, activeCol, range)}`,
+      "png",
+    );
+  };
+
   const focusSheetUnsavedItem = useCallback(
     (id: string) => {
       const entry = sheetUnsaved.entries.find((e) => e.id === id);
@@ -4334,6 +4410,7 @@ export function SheetEditor({
                 scrollRef={scrollPosRef}
                 selectedChartId={selectedChartId}
                 onSelectChart={(id) => setSelectedChartId(id)}
+                onExportChart={handleExportChartVisual}
                 onUpdateChart={(id, patch, commit = true) => {
                   if (readOnly) return;
                   const target = charts.find((c) => c.id === id);
@@ -4644,6 +4721,7 @@ export function SheetEditor({
           onUnfreeze={() => applyFreeze(0, 0)}
           onAutoFitCol={() => handleAutoFitCol(activeCol)}
           onCiteToAgent={handleCiteToAgent}
+          onExportVisual={handleExportSelectionVisual}
         />
       )}
 

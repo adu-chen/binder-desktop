@@ -27,6 +27,8 @@ export interface GridContextMenuProps {
   onAutoFitCol: () => void;
   /** WP-2.5：「引用至 AI」统一归口网格右键菜单（替代原审阅页签入口）。 */
   onCiteToAgent?: () => void;
+  /** WP-3.4b：把当前选区导出为高清图片（PNG），供 DOCX 嵌入。 */
+  onExportVisual?: () => void;
 }
 
 /**
@@ -56,6 +58,7 @@ export function GridContextMenu({
   onUnfreeze,
   onAutoFitCol,
   onCiteToAgent,
+  onExportVisual,
 }: GridContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -174,6 +177,7 @@ export function GridContextMenu({
           {item("冻结窗格至此格", "", onFreezeAtActive)}
           {hasFreeze && item("取消冻结窗格", "", onUnfreeze)}
           <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
+          {onExportVisual && item("导出选区为图片", "", onExportVisual)}
           {onCiteToAgent && item("引用至 AI", "⌘⇧K", onCiteToAgent)}
         </>
       )}

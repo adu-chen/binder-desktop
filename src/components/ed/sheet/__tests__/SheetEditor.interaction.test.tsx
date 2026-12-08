@@ -16,6 +16,11 @@ import type {
  * 后续 Hook 拆分必须保持这些断言不变。
  */
 
+const visualMock = vi.hoisted(() => ({ renderVisualAssetToDataUrl: vi.fn() }));
+vi.mock("../../../../services/edVisualRender", () => ({
+  renderVisualAssetToDataUrl: visualMock.renderVisualAssetToDataUrl,
+}));
+
 const assistMock = vi.hoisted(() => ({ requestAssist: vi.fn() }));
 vi.mock("../../../../services/agAssistService", () => ({
   requestAssist: assistMock.requestAssist,
@@ -254,6 +259,7 @@ beforeEach(() => {
   });
   h.listXlsxProposals.mockReset().mockImplementation(async () => h.state.proposals);
   assistMock.requestAssist.mockReset();
+  visualMock.renderVisualAssetToDataUrl.mockReset();
   h.acceptXlsxProposal.mockReset().mockImplementation(async (planId: string) => {
     const proposal = h.state.proposals.find((item) => item.planId === planId) ?? PROPOSAL;
     h.state.proposals = [];
@@ -1446,6 +1452,56 @@ describe("SheetEditor 交互回归（ED-XLSX-REFACTOR-SPLIT-01）", () => {
     };
     expect(commitArgs.patches).toHaveLength(4);
     expect(commitArgs.patches[0]).toMatchObject({ row: 0, col: 0 });
+  });
+
+  it("组 6d（WP-3.4b）：右键导出选区为 PNG，图表卡提供 PNG/SVG 导出入口", async () => {
+    const downloads: string[] = [];
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        downloads.push(this.download);
+      });
+    visualMock.renderVisualAssetToDataUrl.mockResolvedValue({
+      ok: true,
+      dataUrl: "data:image/png;base64,AAA",
+      svgMarkup: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+      width: 360,
+      height: 220,
+    });
+    const base = makeSnapshot();
+    h.state.session = makeSnapshot({
+      overview: {
+        ...base.overview,
+        sheets: [
+          {
+            ...base.overview.sheets[0]!,
+            charts: [
+              {
+                id: "chart-export-1",
+                kind: "bar",
+                title: "导出图",
+                rangeRef: "A1:B2",
+                x: 40,
+                y: 40,
+                width: 360,
+                height: 220,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    await mountEditor();
+    const grid = screen.getByRole("grid");
+    fireEvent.contextMenu(grid, { clientX: 100, clientY: 100 });
+    const menu = await screen.findByRole("menu", { name: "单元格右键菜单" });
+    fireEvent.click(within(menu).getByText("导出选区为图片"));
+    await waitFor(() => expect(visualMock.renderVisualAssetToDataUrl).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(downloads.some((name) => name.endsWith(".png"))).toBe(true));
+
+    expect(screen.getByTestId("sheet-chart-export-png-chart-export-1")).toBeTruthy();
+    expect(screen.getByTestId("sheet-chart-export-svg-chart-export-1")).toBeTruthy();
+    clickSpy.mockRestore();
   });
 
   it("组 7：表格网格支持 Ctrl/Cmd+滚轮与触摸板捏合缩放，普通滚轮不触发缩放", async () => {

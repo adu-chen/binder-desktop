@@ -548,6 +548,8 @@ export interface FloatingChartLayerProps {
   onSelectChart?: (id: string) => void;
   onUpdateChart: (id: string, patch: Partial<FloatingChartSpec>, commit?: boolean) => void;
   onRemoveChart: (id: string) => void;
+  /** WP-3.4b：把图表导出为矢量 SVG / @2x PNG（供 DOCX 嵌入）。 */
+  onExportChart?: (id: string, format: "png" | "svg") => void;
 }
 
 type ChartDragState =
@@ -575,6 +577,7 @@ export const FloatingChartLayer = forwardRef<FloatingChartLayerHandle, FloatingC
       onSelectChart,
       onUpdateChart,
       onRemoveChart,
+      onExportChart,
     },
     ref,
   ) {
@@ -766,6 +769,42 @@ export const FloatingChartLayer = forwardRef<FloatingChartLayerHandle, FloatingC
                     {t}
                   </button>
                 ))}
+                {!locked && onExportChart && (
+                  <>
+                    <button
+                      type="button"
+                      data-testid={`sheet-chart-export-png-${chart.id}`}
+                      title="导出图表 PNG（@2x，供 DOCX 嵌入）"
+                      onClick={() => onExportChart(chart.id, "png")}
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        color: "var(--ink-3)",
+                        cursor: "pointer",
+                        fontSize: "10px",
+                        padding: "0 4px",
+                      }}
+                    >
+                      PNG
+                    </button>
+                    <button
+                      type="button"
+                      data-testid={`sheet-chart-export-svg-${chart.id}`}
+                      title="导出图表 SVG（矢量）"
+                      onClick={() => onExportChart(chart.id, "svg")}
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        color: "var(--ink-3)",
+                        cursor: "pointer",
+                        fontSize: "10px",
+                        padding: "0 4px",
+                      }}
+                    >
+                      SVG
+                    </button>
+                  </>
+                )}
                 {!locked && (
                 <button
                   type="button"

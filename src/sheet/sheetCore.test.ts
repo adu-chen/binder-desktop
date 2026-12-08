@@ -40,6 +40,7 @@ import {
   serializeSheetToCsv,
 } from "./interaction/SheetDataOps";
 import { parseAssistTableText, stripAssistCodeFence } from "./interaction/AssistTableParse";
+import { buildRangeSvg } from "./export/SheetVisualExport";
 import { summarizeXlsxProposalChanges } from "./interaction/XlsxProposalSummary";
 import { extractChartSeries } from "../components/ed/sheet/overlays/FloatingChartLayer";
 import {
@@ -1252,5 +1253,70 @@ describe("AssistTableParse（WP-3.4 局部 AI 结果解析）", () => {
     expect(parseAssistTableText("只有一行说明").rows).toEqual([["只有一行说明"]]);
     expect(parseAssistTableText("   ").rows).toEqual([]);
     expect(parseAssistTableText("a\tb\nc\td", 1, 1).rows).toEqual([["a"]]);
+  });
+});
+
+// covers: BR-ED-DATA-011
+describe("buildRangeSvg（WP-3.4b 选区视觉导出）", () => {
+  it("生成含转义文本、加粗与底色的 SVG", () => {
+    const cells: Record<string, unknown> = {
+      "0:0": {
+        row: 0,
+        col: 0,
+        address: "A1",
+        value: { kind: "text", value: "<A&B>" },
+        styleIndex: 0,
+      },
+      "1:0": { row: 1, col: 0, address: "A2", value: { kind: "number", value: 42 } },
+    };
+    const source = { getCell: (r: number, c: number) => cells[`${r}:${c}`] as never };
+    const out = buildRangeSvg(
+      source,
+      { startRow: 0, startCol: 0, endRow: 1, endCol: 1 },
+      {
+        colWidths: [100, 80],
+        rowHeights: [24, 24],
+        styles: [{ bold: true, bgColor: "#FFF2CC" }],
+        merges: [],
+      },
+    );
+    expect(out.svg).toContain("<svg");
+    expect(out.svg).toContain('viewBox="0 0 180 48"');
+    expect(out.svg).toContain("&lt;A&amp;B&gt;");
+    expect(out.svg).toContain('font-weight="700"');
+    expect(out.svg).toContain('fill="#FFF2CC"');
+    expect(out.width).toBe(180);
+    expect(out.height).toBe(48);
+  });
+
+  it("合并区只绘制锚格并跨列合并宽度", () => {
+    const cells: Record<string, unknown> = {
+      "0:0": { row: 0, col: 0, address: "A1", value: { kind: "text", value: "标题" } },
+      "0:1": { row: 0, col: 1, address: "B1", value: { kind: "text", value: "不应出现" } },
+    };
+    const source = { getCell: (r: number, c: number) => cells[`${r}:${c}`] as never };
+    const out = buildRangeSvg(
+      source,
+      { startRow: 0, startCol: 0, endRow: 0, endCol: 1 },
+      {
+        colWidths: [100, 80],
+        rowHeights: [24],
+        merges: [{ startRow: 0, startCol: 0, endRow: 0, endCol: 1, refA1: "A1:B1" }],
+      },
+    );
+    expect(out.svg).toContain('width="180.00"');
+    expect(out.svg).toContain("标题");
+    expect(out.svg).not.toContain("不应出现");
+  });
+
+  it("超过上限时等比缩放", () => {
+    const source = { getCell: () => undefined as never };
+    const out = buildRangeSvg(
+      source,
+      { startRow: 0, startCol: 0, endRow: 0, endCol: 1 },
+      { colWidths: [1000, 1000], rowHeights: [100], maxWidth: 500 },
+    );
+    expect(out.width).toBeLessThanOrEqual(500);
+    expect(out.height).toBeLessThanOrEqual(25);
   });
 });
