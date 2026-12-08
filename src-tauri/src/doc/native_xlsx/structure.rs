@@ -1,6 +1,8 @@
 use super::*;
 use crate::ipc::IpcError;
-use std::collections::{BTreeMap, HashSet};
+use quick_xml::events::Event as XmlEvent;
+use quick_xml::Reader as XmlReader;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::{Cursor, Read, Write};
 use zip::write::FileOptions;
 use zip::ZipWriter;
@@ -578,12 +580,34 @@ pub fn delete_sheet_from_bytes(source_bytes: &[u8], sheet_id: &str) -> Result<Ve
 
 /// 在指定工作表中插入或删除行/列（`delta > 0` 插入，`delta < 0` 删除），
 /// 同步移位所有单元格坐标、公式引用（`shift_formula_for_row_col_edit`）与合并区，并执行 ECMA-376 硬校验。
+pub(super) const STRUCTURE_MUTATION_MAX_CELLS: usize = 250_000;
+
 pub fn mutate_rows_or_cols_in_bytes(
     source_bytes: &[u8],
     sheet_id: &str,
     is_row: bool,
     at_index: u32,
     delta: i32,
+) -> Result<Vec<u8>, IpcError> {
+    mutate_rows_or_cols_in_bytes_with_budget(
+        source_bytes,
+        sheet_id,
+        is_row,
+        at_index,
+        delta,
+        STRUCTURE_MUTATION_MAX_CELLS,
+    )
+}
+
+/// 与 [`mutate_rows_or_cols_in_bytes`] 同语义，但允许测试注入更小的读取预算，
+/// 用于证明截断时 fail-closed 且不重写 `<sheetData>`（DEF-01 回归）。
+pub(super) fn mutate_rows_or_cols_in_bytes_with_budget(
+    source_bytes: &[u8],
+    sheet_id: &str,
+    is_row: bool,
+    at_index: u32,
+    delta: i32,
+    max_cells: usize,
 ) -> Result<Vec<u8>, IpcError> {
     if delta == 0 {
         return Ok(source_bytes.to_vec());
@@ -610,8 +634,44 @@ pub fn mutate_rows_or_cols_in_bytes(
         sheet.row_count.max(at_index + 1),
         0,
         sheet.col_count.max(at_index + 1),
-        250_000,
+        max_cells,
     )?;
+    if range.truncated {
+        return Err(IpcError::new(
+            "ED_XLSX_OPERATION_TOO_LARGE",
+            &format!(
+                "工作表已用区域超过插删行列的安全读取预算（{} 格），已拒绝本次结构变更以避免截断丢数据",
+                max_cells
+            ),
+            false,
+            false,
+        ));
+    }
+
+    // 读取原工作表 XML，收集行属性（行高/隐藏/自定义格式等），供移位后保留。
+    let target_part = sheet.part_path.clone();
+    let original_sheet_xml: String = {
+        let mut archive = open_and_validate_zip(source_bytes)?;
+        let mut entry = archive.by_name(&target_part).map_err(|e| {
+            IpcError::new(
+                "DOC_XLSX_INVALID_ARCHIVE",
+                &format!("读取工作表部件 {target_part} 失败: {e}"),
+                false,
+                false,
+            )
+        })?;
+        let mut xml = String::new();
+        entry.read_to_string(&mut xml).map_err(|e| {
+            IpcError::new(
+                "DOC_XLSX_INVALID_ARCHIVE",
+                &format!("工作表 XML 非合法 UTF-8: {e}"),
+                false,
+                false,
+            )
+        })?;
+        xml
+    };
+    let original_row_attrs = collect_row_attributes(original_sheet_xml.as_bytes());
 
     // 1. 重建移位后的按行分组单元格
     let mut rows_map: BTreeMap<u32, Vec<XlsxCell>> = BTreeMap::new();
@@ -655,11 +715,36 @@ pub fn mutate_rows_or_cols_in_bytes(
         rows_map.entry(cell.row).or_default().push(cell);
     }
 
+    let shifted_row_attrs: BTreeMap<u32, String> = if is_row {
+        original_row_attrs
+            .iter()
+            .filter_map(|(row, attrs)| {
+                shift_axis_i64(*row as i64, at_index, delta)
+                    .filter(|next| *next >= 0 && *next < MAX_XLSX_ROWS as i64)
+                    .map(|next| (next as u32, attrs.clone()))
+            })
+            .collect()
+    } else {
+        original_row_attrs.clone()
+    };
+
+    let mut row_numbers: BTreeSet<u32> = rows_map.keys().copied().collect();
+    row_numbers.extend(shifted_row_attrs.keys().copied());
+
     let mut sheet_data_xml = String::from("<sheetData>");
-    for (row0, mut row_cells) in rows_map {
+    for row0 in row_numbers {
+        let mut row_cells = rows_map.remove(&row0).unwrap_or_default();
         row_cells.sort_by_key(|c| c.col);
         let row1 = row0 + 1;
-        sheet_data_xml.push_str(&format!("<row r=\"{row1}\">"));
+        let attrs = shifted_row_attrs.get(&row0).cloned().unwrap_or_default();
+        if row_cells.is_empty() {
+            // 仅行属性（行高/隐藏/自定义格式）没有单元格时也必须保留，否则移位后样式丢失。
+            if !attrs.is_empty() {
+                sheet_data_xml.push_str(&format!("<row r=\"{row1}\"{attrs}/>"));
+            }
+            continue;
+        }
+        sheet_data_xml.push_str(&format!("<row r=\"{row1}\"{attrs}>"));
         for cell in row_cells {
             let style_attr = cell.style_index.map(|s| s.to_string());
             let op = if let Some(ref f) = cell.formula {
@@ -752,7 +837,6 @@ pub fn mutate_rows_or_cols_in_bytes(
     }
 
     // 3. 写回目标 sheetN.xml，透传其他 ZIP 部件
-    let target_part = sheet.part_path.clone();
     let mut archive = open_and_validate_zip(source_bytes)?;
     let mut out_buf = Cursor::new(Vec::with_capacity(source_bytes.len() + 2048));
     {
@@ -783,7 +867,8 @@ pub fn mutate_rows_or_cols_in_bytes(
                         xml.replace_range(sd_start..sd_end, &sheet_data_xml);
                     }
                 }
-                let patched = patch_worksheet_merge_cells(xml.as_bytes(), &shifted_merges);
+                let merged = patch_worksheet_merge_cells(xml.as_bytes(), &shifted_merges);
+                let patched = patch_worksheet_structure_refs(&merged, is_row, at_index, delta);
                 writer.start_file(&name, options).map_err(|e| {
                     IpcError::new("DOC_XLSX_WRITE_FAILED", &format!("写入工作表失败: {e}"), true, false)
                 })?;
@@ -804,6 +889,51 @@ pub fn mutate_rows_or_cols_in_bytes(
                 })?;
                 writer.write_all(&cleaned).map_err(|e| {
                     IpcError::new("DOC_XLSX_WRITE_FAILED", &format!("写入 [Content_Types].xml 内容失败: {e}"), true, false)
+                })?;
+            } else if name == "xl/workbook.xml" {
+                let options = FileOptions::default()
+                    .compression_method(entry.compression())
+                    .last_modified_time(entry.last_modified());
+                let mut xml = String::new();
+                entry.read_to_string(&mut xml).map_err(|e| {
+                    IpcError::new("DOC_XLSX_INVALID_ARCHIVE", &format!("读取 workbook.xml 失败: {e}"), false, false)
+                })?;
+                let patched = shift_workbook_defined_names(&xml, is_row, at_index, delta);
+                writer.start_file(&name, options).map_err(|e| {
+                    IpcError::new("DOC_XLSX_WRITE_FAILED", &format!("写入 workbook.xml 失败: {e}"), true, false)
+                })?;
+                writer.write_all(patched.as_bytes()).map_err(|e| {
+                    IpcError::new("DOC_XLSX_WRITE_FAILED", &format!("写入 workbook.xml 内容失败: {e}"), true, false)
+                })?;
+            } else if name.starts_with("xl/charts/") && name.ends_with(".xml") {
+                let options = FileOptions::default()
+                    .compression_method(entry.compression())
+                    .last_modified_time(entry.last_modified());
+                let mut xml = String::new();
+                entry.read_to_string(&mut xml).map_err(|e| {
+                    IpcError::new("DOC_XLSX_INVALID_ARCHIVE", &format!("读取图表部件 {name} 失败: {e}"), false, false)
+                })?;
+                let patched = shift_chart_reference_texts(&xml, is_row, at_index, delta);
+                writer.start_file(&name, options).map_err(|e| {
+                    IpcError::new("DOC_XLSX_WRITE_FAILED", &format!("写入图表部件 {name} 失败: {e}"), true, false)
+                })?;
+                writer.write_all(patched.as_bytes()).map_err(|e| {
+                    IpcError::new("DOC_XLSX_WRITE_FAILED", &format!("写入图表部件 {name} 内容失败: {e}"), true, false)
+                })?;
+            } else if name.starts_with("xl/drawings/") && name.ends_with(".xml") {
+                let options = FileOptions::default()
+                    .compression_method(entry.compression())
+                    .last_modified_time(entry.last_modified());
+                let mut xml = String::new();
+                entry.read_to_string(&mut xml).map_err(|e| {
+                    IpcError::new("DOC_XLSX_INVALID_ARCHIVE", &format!("读取绘图部件 {name} 失败: {e}"), false, false)
+                })?;
+                let patched = shift_drawing_anchors(&xml, is_row, at_index, delta);
+                writer.start_file(&name, options).map_err(|e| {
+                    IpcError::new("DOC_XLSX_WRITE_FAILED", &format!("写入绘图部件 {name} 失败: {e}"), true, false)
+                })?;
+                writer.write_all(patched.as_bytes()).map_err(|e| {
+                    IpcError::new("DOC_XLSX_WRITE_FAILED", &format!("写入绘图部件 {name} 内容失败: {e}"), true, false)
                 })?;
             } else if name == "xl/_rels/workbook.xml.rels" {
                 let options = FileOptions::default()
@@ -875,4 +1005,521 @@ pub fn mutate_rows_or_cols_in_bytes(
     }
     Ok(out_bytes)
 }
+
+fn shift_axis_i64(index: i64, at: u32, delta: i32) -> Option<i64> {
+    if delta > 0 {
+        Some(if index >= at as i64 { index + delta as i64 } else { index })
+    } else {
+        let count = (-delta) as i64;
+        let at_i = at as i64;
+        if index < at_i {
+            Some(index)
+        } else if index >= at_i + count {
+            Some(index - count)
+        } else {
+            None
+        }
+    }
+}
+
+/// 扫描工作表 `<row>` 元素，保留除 `r`/`spans` 外的全部属性（行高、隐藏、自定义格式等）。
+fn collect_row_attributes(xml: &[u8]) -> BTreeMap<u32, String> {
+    let mut out = BTreeMap::new();
+    let mut reader = XmlReader::from_reader(xml);
+    reader.trim_text(false);
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) | Ok(XmlEvent::Empty(e)) if e.name().as_ref() == b"row" => {
+                let mut row: Option<u32> = None;
+                let mut attrs: Vec<(String, String)> = Vec::new();
+                for attr in e.attributes().flatten() {
+                    let key = String::from_utf8_lossy(attr.key.as_ref()).to_string();
+                    let value = String::from_utf8_lossy(attr.value.as_ref()).to_string();
+                    if key == "r" {
+                        row = value.parse::<u32>().ok().and_then(|v| v.checked_sub(1));
+                    } else if key != "spans" {
+                        attrs.push((key, value));
+                    }
+                }
+                if let Some(row) = row {
+                    out.insert(row, render_other_attributes(&attrs, &[]));
+                }
+            }
+            Ok(XmlEvent::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    out
+}
+
+#[derive(Clone)]
+struct StructureRefEndpoint {
+    abs_col: bool,
+    col: Option<u32>,
+    abs_row: bool,
+    row: Option<u32>,
+}
+
+fn col_letters_to_index(raw: &str) -> Option<u32> {
+    let mut value: u32 = 0;
+    for ch in raw.chars() {
+        if !ch.is_ascii_alphabetic() || raw.len() > 3 {
+            return None;
+        }
+        value = value.checked_mul(26)?.checked_add(ch.to_ascii_uppercase() as u32 - 'A' as u32 + 1)?;
+    }
+    value.checked_sub(1)
+}
+
+fn index_to_col_letters(index: u32) -> String {
+    let mut n = index + 1;
+    let mut out = String::new();
+    while n > 0 {
+        let rem = ((n - 1) % 26) as u8;
+        out.push((b'A' + rem) as char);
+        n = (n - 1) / 26;
+    }
+    out.chars().rev().collect()
+}
+
+fn parse_structure_endpoint(raw: &str) -> Option<StructureRefEndpoint> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    let abs_col = bytes.get(i) == Some(&b'$');
+    if abs_col {
+        i += 1;
+    }
+    let col_start = i;
+    while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+        i += 1;
+    }
+    let col = if col_start == i {
+        None
+    } else {
+        Some(col_letters_to_index(&text[col_start..i])?)
+    };
+    let abs_row = bytes.get(i) == Some(&b'$');
+    if abs_row {
+        i += 1;
+    }
+    let row_start = i;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+    }
+    let row = if row_start == i {
+        None
+    } else {
+        let value: u32 = text[row_start..i].parse().ok()?;
+        Some(value.checked_sub(1)?)
+    };
+    if i != bytes.len() || (col.is_none() && row.is_none()) {
+        return None;
+    }
+    Some(StructureRefEndpoint {
+        abs_col,
+        col,
+        abs_row,
+        row,
+    })
+}
+
+fn render_structure_endpoint(endpoint: &StructureRefEndpoint) -> String {
+    let mut out = String::new();
+    if let Some(col) = endpoint.col {
+        if endpoint.abs_col {
+            out.push('$');
+        }
+        out.push_str(&index_to_col_letters(col));
+    }
+    if let Some(row) = endpoint.row {
+        if endpoint.abs_row {
+            out.push('$');
+        }
+        out.push_str(&(row + 1).to_string());
+    }
+    out
+}
+
+fn shift_range_axis(start: u32, end: u32, at: u32, delta: i32) -> Option<(u32, u32)> {
+    if delta > 0 {
+        let next_start = if start >= at { start.checked_add(delta as u32)? } else { start };
+        let next_end = if end >= at { end.checked_add(delta as u32)? } else { end };
+        Some((next_start, next_end))
+    } else {
+        let count = (-delta) as u32;
+        let at_end = at.checked_add(count)?;
+        if end < at {
+            return Some((start, end));
+        }
+        if start >= at_end {
+            return Some((start - count, end - count));
+        }
+        let next_start = if start < at { start } else { at };
+        let next_end = if end >= at_end { end - count } else { at.saturating_sub(1) };
+        if next_end < next_start {
+            None
+        } else {
+            Some((next_start, next_end))
+        }
+    }
+}
+
+fn shift_range_text(raw: &str, is_row: bool, at: u32, delta: i32) -> Option<String> {
+    let (left, right) = match raw.split_once(':') {
+        Some((a, b)) => (a, Some(b)),
+        None => (raw, None),
+    };
+    let mut start = parse_structure_endpoint(left)?;
+    let mut end = match right {
+        Some(value) => parse_structure_endpoint(value)?,
+        None => start.clone(),
+    };
+    if is_row {
+        if start.row.is_some() || end.row.is_some() {
+            let s = start.row.unwrap_or(0);
+            let e = end.row.unwrap_or(s).max(s);
+            let (next_start, next_end) = shift_range_axis(s, e, at, delta)?;
+            if start.row.is_some() {
+                start.row = Some(next_start);
+            }
+            if end.row.is_some() {
+                end.row = Some(next_end);
+            }
+        }
+    } else if start.col.is_some() || end.col.is_some() {
+        let s = start.col.unwrap_or(0);
+        let e = end.col.unwrap_or(s).max(s);
+        let (next_start, next_end) = shift_range_axis(s, e, at, delta)?;
+        if start.col.is_some() {
+            start.col = Some(next_start);
+        }
+        if end.col.is_some() {
+            end.col = Some(next_end);
+        }
+    }
+    if right.is_some() {
+        Some(format!(
+            "{}:{}",
+            render_structure_endpoint(&start),
+            render_structure_endpoint(&end)
+        ))
+    } else {
+        Some(render_structure_endpoint(&start))
+    }
+}
+
+fn shift_refs_text(text: &str, is_row: bool, at: u32, delta: i32) -> Option<String> {
+    let mut out: Vec<String> = Vec::new();
+    for part in text.split_whitespace() {
+        match shift_range_text(part, is_row, at, delta) {
+            Some(shifted) => out.push(shifted),
+            None => out.push(part.to_string()),
+        }
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out.join(" "))
+    }
+}
+
+fn try_parse_formula_ref(
+    chars: &[char],
+    start: usize,
+    is_row: bool,
+    at: u32,
+    delta: i32,
+) -> Option<(usize, String)> {
+    if start > 0 {
+        let prev = chars[start - 1];
+        if prev.is_alphanumeric() || prev == '_' || prev == '.' || prev == '$' {
+            return None;
+        }
+    }
+    let mut i = start;
+    let mut first = String::new();
+    if chars.get(i) == Some(&'$') {
+        first.push('$');
+        i += 1;
+    }
+    let letters_start = i;
+    while i < chars.len() && chars[i].is_ascii_alphabetic() && i - letters_start < 3 {
+        first.push(chars[i]);
+        i += 1;
+    }
+    let has_letters = i > letters_start;
+    if chars.get(i) == Some(&'$') {
+        first.push('$');
+        i += 1;
+    }
+    let digits_start = i;
+    while i < chars.len() && chars[i].is_ascii_digit() {
+        first.push(chars[i]);
+        i += 1;
+    }
+    let has_digits = i > digits_start;
+
+    if !has_digits && !has_letters {
+        return None;
+    }
+    // 列字母后无行号时，只有 `A:A` 形式才是引用；函数名/命名区域不处理。
+    if has_letters && !has_digits && chars.get(i) != Some(&':') {
+        return None;
+    }
+    let mut end = i;
+    let mut full = first.clone();
+    if chars.get(end) == Some(&':') {
+        end += 1;
+        full.push(':');
+        let mut second = String::new();
+        if chars.get(end) == Some(&'$') {
+            second.push('$');
+            end += 1;
+        }
+        let second_letters_start = end;
+        while end < chars.len() && chars[end].is_ascii_alphabetic() && end - second_letters_start < 3 {
+            second.push(chars[end]);
+            end += 1;
+        }
+        if chars.get(end) == Some(&'$') {
+            second.push('$');
+            end += 1;
+        }
+        let second_digits_start = end;
+        while end < chars.len() && chars[end].is_ascii_digit() {
+            second.push(chars[end]);
+            end += 1;
+        }
+        if second.is_empty() || (second_letters_start == end && second_digits_start == end) {
+            // 第二端点无字母也无数字，回退为不匹配
+            return None;
+        }
+        full.push_str(&second);
+    }
+    if let Some(next) = chars.get(end) {
+        if next.is_alphanumeric() || *next == '_' {
+            return None;
+        }
+        // 函数名：`LOG10(` 之类不当作引用
+        if *next == '(' {
+            return None;
+        }
+    }
+    let shifted = shift_range_text(&full, is_row, at, delta)?;
+    Some((end - start, shifted))
+}
+
+fn shift_formula_reference_text(text: &str, is_row: bool, at: u32, delta: i32) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    let mut in_string = false;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '"' {
+            in_string = !in_string;
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        if in_string {
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        if let Some((consumed, shifted)) = try_parse_formula_ref(&chars, i, is_row, at, delta) {
+            out.push_str(&shifted);
+            i += consumed;
+        } else {
+            out.push(ch);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn patch_element_attr_values(
+    xml: &str,
+    tag: &str,
+    attr: &str,
+    f: impl Fn(&str) -> Option<String>,
+) -> String {
+    let mut out = xml.to_string();
+    for (start, end) in collect_element_spans(&out, tag).into_iter().rev() {
+        let block = out[start..end].to_string();
+        let Some(tag_end) = find_tag_end(&block, 0) else {
+            continue;
+        };
+        let open = &block[..=tag_end];
+        let mut attrs = parse_raw_attributes(open);
+        let Some(value) = attr_value(&attrs, attr).map(str::to_string) else {
+            continue;
+        };
+        let Some(shifted) = f(&value) else {
+            continue;
+        };
+        if shifted == value {
+            continue;
+        }
+        set_attr(&mut attrs, attr, shifted);
+        let self_closing = open.trim_end().ends_with("/>");
+        let rendered = render_other_attributes(&attrs, &[]);
+        let rebuilt = if self_closing {
+            format!("<{tag}{rendered}/>")
+        } else {
+            format!("<{tag}{rendered}>{}", &block[tag_end + 1..])
+        };
+        out.replace_range(start..end, &rebuilt);
+    }
+    out
+}
+
+fn patch_element_text_values(xml: &str, tag: &str, f: impl Fn(&str) -> String) -> String {
+    let mut out = xml.to_string();
+    for (start, end) in collect_element_spans(&out, tag).into_iter().rev() {
+        let block = out[start..end].to_string();
+        let Some(tag_end) = find_tag_end(&block, 0) else {
+            continue;
+        };
+        let open = &block[..=tag_end];
+        if open.trim_end().ends_with("/>") {
+            continue;
+        }
+        let close = format!("</{tag}>");
+        let Some(close_pos) = block.rfind(&close) else {
+            continue;
+        };
+        if close_pos < tag_end + 1 {
+            continue;
+        }
+        let inner = &block[tag_end + 1..close_pos];
+        let shifted = f(inner);
+        if shifted == inner {
+            continue;
+        }
+        let rebuilt = format!("{open}{shifted}{close}");
+        out.replace_range(start..end, &rebuilt);
+    }
+    out
+}
+
+fn patch_col_elements(xml: &str, at: u32, delta: i32) -> String {
+    let mut out = xml.to_string();
+    for (start, end) in collect_element_spans(&out, "col").into_iter().rev() {
+        let block = out[start..end].to_string();
+        let Some(tag_end) = find_tag_end(&block, 0) else {
+            continue;
+        };
+        let open = &block[..=tag_end];
+        let mut attrs = parse_raw_attributes(open);
+        let (Some(min), Some(max)) = (
+            attr_value(&attrs, "min").and_then(|v| v.parse::<u32>().ok()),
+            attr_value(&attrs, "max").and_then(|v| v.parse::<u32>().ok()),
+        ) else {
+            continue;
+        };
+        if min == 0 || max < min {
+            continue;
+        }
+        let (start_col, end_col) = (min - 1, max - 1);
+        let Some((next_start, next_end)) = shift_range_axis(start_col, end_col, at, delta) else {
+            out.replace_range(start..end, "");
+            continue;
+        };
+        set_attr(&mut attrs, "min", (next_start + 1).to_string());
+        set_attr(&mut attrs, "max", (next_end + 1).to_string());
+        let self_closing = open.trim_end().ends_with("/>");
+        let rendered = render_other_attributes(&attrs, &[]);
+        let rebuilt = if self_closing {
+            format!("<col{rendered}/>")
+        } else {
+            format!("<col{rendered}>{}", &block[tag_end + 1..])
+        };
+        out.replace_range(start..end, &rebuilt);
+    }
+    out
+}
+
+fn patch_worksheet_structure_refs(
+    xml: &[u8],
+    is_row: bool,
+    at: u32,
+    delta: i32,
+) -> Vec<u8> {
+    let Ok(text) = std::str::from_utf8(xml) else {
+        return xml.to_vec();
+    };
+    let mut out = text.to_string();
+    if !is_row {
+        out = patch_col_elements(&out, at, delta);
+    }
+    out = patch_element_attr_values(&out, "conditionalFormatting", "sqref", |value| {
+        shift_refs_text(value, is_row, at, delta)
+    });
+    out = patch_element_attr_values(&out, "dataValidation", "sqref", |value| {
+        shift_refs_text(value, is_row, at, delta)
+    });
+    out = patch_element_attr_values(&out, "autoFilter", "ref", |value| {
+        shift_refs_text(value, is_row, at, delta)
+    });
+    out.into_bytes()
+}
+
+fn shift_workbook_defined_names(xml: &str, is_row: bool, at: u32, delta: i32) -> String {
+    patch_element_text_values(xml, "definedName", |text| {
+        shift_formula_reference_text(text, is_row, at, delta)
+    })
+}
+
+fn shift_chart_reference_texts(xml: &str, is_row: bool, at: u32, delta: i32) -> String {
+    let shifted = patch_element_text_values(xml, "c:f", |text| {
+        shift_formula_reference_text(text, is_row, at, delta)
+    });
+    let shifted = patch_element_text_values(&shifted, "formula", |text| {
+        shift_formula_reference_text(text, is_row, at, delta)
+    });
+    // Binder 在 `<binderChartMeta>` 中保存图表定义 JSON；rangeRef 必须同步位移，
+    // 否则 inspect 会优先读取旧 JSON 而看不到已移位的 c:f。
+    patch_element_text_values(&shifted, "binderChartMeta", |text| {
+        let unescaped = text
+            .replace("&quot;", "\"")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">");
+        let Ok(mut meta) = serde_json::from_str::<serde_json::Value>(&unescaped) else {
+            return text.to_string();
+        };
+        let Some(range_ref) = meta.get("rangeRef").and_then(|value| value.as_str()) else {
+            return text.to_string();
+        };
+        let shifted_range = shift_formula_reference_text(range_ref, is_row, at, delta);
+        if shifted_range == range_ref {
+            return text.to_string();
+        }
+        if let Some(object) = meta.as_object_mut() {
+            object.insert(
+                "rangeRef".to_string(),
+                serde_json::Value::String(shifted_range),
+            );
+        }
+        xml_escape(&meta.to_string())
+    })
+}
+
+fn shift_drawing_anchors(xml: &str, is_row: bool, at: u32, delta: i32) -> String {
+    let tag = if is_row { "xdr:row" } else { "xdr:col" };
+    patch_element_text_values(xml, tag, |text| {
+        match text.trim().parse::<i64>() {
+            Ok(value) => shift_axis_i64(value, at, delta)
+                .map(|next| next.to_string())
+                .unwrap_or_else(|| text.to_string()),
+            Err(_) => text.to_string(),
+        }
+    })
+}
+
 

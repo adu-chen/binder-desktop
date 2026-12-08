@@ -1292,3 +1292,167 @@ use zip::{ZipArchive, ZipWriter};
         let areas = parse_workbook_print_areas(workbook_xml, &sheet_ids);
         assert_eq!(areas.get("1").map(String::as_str), Some("A1:F40"));
     }
+
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn structure_mutation_fails_closed_when_read_budget_truncated() {
+        let blank = create_blank_xlsx_bytes(Some("截断")).unwrap();
+        let patches: Vec<XlsxCellPatch> = (0..3)
+            .flat_map(|row| {
+                (0..2).map(move |col| XlsxCellPatch {
+                    sheet_id: "1".into(),
+                    row,
+                    col,
+                    action: XlsxCellPatchOp::SetValue {
+                        value: XlsxCellValue::Number((row * 10 + col) as f64),
+                    },
+                })
+            })
+            .collect();
+        let (seed, _) = apply_cell_patches_to_bytes(&blank, &patches).unwrap();
+        let before = seed.clone();
+        let err = mutate_rows_or_cols_in_bytes_with_budget(&seed, "1", true, 0, 1, 2)
+            .unwrap_err();
+        assert_eq!(err.code, "ED_XLSX_OPERATION_TOO_LARGE");
+        assert_eq!(seed, before, "fail-closed 不得改写源字节");
+    }
+
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn row_insert_preserves_row_attrs_and_shifts_all_layout_refs() {
+        let blank = create_blank_xlsx_bytes(Some("位移")).unwrap();
+        let patches = vec![
+            XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 0,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Text("标题".into()),
+                },
+            },
+            XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 1,
+                col: 0,
+                action: XlsxCellPatchOp::SetFormula {
+                    formula: "=A1".into(),
+                },
+            },
+            XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 1,
+                col: 1,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number(10.0),
+                },
+            },
+        ];
+        let (seed, _) = apply_cell_patches_to_bytes(&blank, &patches).unwrap();
+        let part = "xl/worksheets/sheet1.xml".to_string();
+        let mut layout = XlsxSheetLayoutOverride::default();
+        layout.row_heights.insert(1, 30.0);
+        layout.hidden_rows = Some(vec![2]);
+        layout.col_widths.insert(0, 18.0);
+        layout.auto_filter_ref = Some(Some("A1:B5".into()));
+        layout.conditional_formats = Some(vec![serde_json::from_value(serde_json::json!({
+            "sqref": "A1:A5", "kind": "data_bar", "color": "#2563EB"
+        })).unwrap()]);
+        layout.data_validations = Some(vec![serde_json::from_value(serde_json::json!({
+            "sqref": "B1:B5", "options": ["是", "否"]
+        })).unwrap()]);
+        layout.page_setup = Some(crate::doc::native_xlsx::XlsxPageSetup {
+            print_area: Some("A1:B10".into()),
+            ..Default::default()
+        });
+        layout.charts = Some(vec![serde_json::from_value(serde_json::json!({
+            "id": "chart-shift-1", "kind": "bar", "title": "对比",
+            "rangeRef": "A1:B5", "x": 20.0, "y": 20.0, "width": 300.0, "height": 200.0
+        })).unwrap()]);
+        let mut layouts = HashMap::new();
+        layouts.insert(part.clone(), layout);
+        let mut merges = HashMap::new();
+        merges.insert(
+            part,
+            vec![XlsxMergeRange {
+                start_row: 1,
+                start_col: 0,
+                end_row: 1,
+                end_col: 1,
+                ref_a1: "A2:B2".into(),
+            }],
+        );
+        let (step1, _) =
+            apply_workbook_edits_to_bytes(&seed, &[], &[], &merges, &layouts, &HashMap::new())
+                .unwrap();
+        crate::doc::xlsx_validator::validate_xlsx_bytes_strict(&step1).unwrap();
+
+        let step2 = mutate_rows_or_cols_in_bytes(&step1, "1", true, 1, 1).unwrap();
+        crate::doc::xlsx_validator::validate_xlsx_bytes_strict(&step2).unwrap();
+        let overview = inspect_workbook_bytes(&step2).unwrap();
+        let sheet = &overview.sheets[0];
+        assert_eq!(sheet.row_heights.get(&2), Some(&30.0), "行高应随插入行下移");
+        assert_eq!(sheet.hidden_rows, vec![3], "隐藏行属性应随插入行下移");
+        assert_eq!(sheet.col_widths.get(&0), Some(&18.0), "行操作不应改列宽");
+        assert_eq!(sheet.auto_filter_ref.as_deref(), Some("A1:B6"));
+        assert_eq!(sheet.conditional_formats[0].sqref, "A1:A6");
+        assert_eq!(sheet.data_validations[0].sqref, "B1:B6");
+        assert_eq!(sheet.merges[0].ref_a1, "A3:B3");
+        assert_eq!(sheet.page_setup.as_ref().and_then(|p| p.print_area.as_deref()), Some("A1:B11"));
+        assert_eq!(sheet.charts[0].range_ref, "A1:B6");
+        let range = crate::doc::native_xlsx::read_range_from_bytes(&step2, "1", 0, 3, 0, 1, 100)
+            .unwrap();
+        let cell = range.cells.iter().find(|c| c.row == 2 && c.col == 0).unwrap();
+        assert_eq!(cell.formula.as_deref(), Some("A1"));
+        let value_cell = range.cells.iter().find(|c| c.row == 2 && c.col == 1).unwrap();
+        assert_eq!(value_cell.value, XlsxCellValue::Number(10.0));
+    }
+
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn column_insert_shifts_cols_and_layout_references() {
+        let blank = create_blank_xlsx_bytes(Some("列位移")).unwrap();
+        let (seed, _) = apply_cell_patches_to_bytes(
+            &blank,
+            &[XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 0,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Text("A".into()),
+                },
+            }],
+        )
+        .unwrap();
+        let part = "xl/worksheets/sheet1.xml".to_string();
+        let mut layout = XlsxSheetLayoutOverride::default();
+        layout.col_widths.insert(0, 18.0);
+        layout.col_widths.insert(1, 12.0);
+        layout.hidden_cols = Some(vec![2]);
+        layout.auto_filter_ref = Some(Some("A1:B5".into()));
+        layout.conditional_formats = Some(vec![serde_json::from_value(serde_json::json!({
+            "sqref": "A1:B5", "kind": "data_bar", "color": "#2563EB"
+        })).unwrap()]);
+        layout.data_validations = Some(vec![serde_json::from_value(serde_json::json!({
+            "sqref": "A1:B5", "options": ["是"]
+        })).unwrap()]);
+        layout.page_setup = Some(crate::doc::native_xlsx::XlsxPageSetup {
+            print_area: Some("A1:B10".into()),
+            ..Default::default()
+        });
+        let mut layouts = HashMap::new();
+        layouts.insert(part, layout);
+        let (step1, _) =
+            apply_workbook_edits_to_bytes(&seed, &[], &[], &HashMap::new(), &layouts, &HashMap::new())
+                .unwrap();
+        let step2 = mutate_rows_or_cols_in_bytes(&step1, "1", false, 0, 1).unwrap();
+        crate::doc::xlsx_validator::validate_xlsx_bytes_strict(&step2).unwrap();
+        let overview = inspect_workbook_bytes(&step2).unwrap();
+        let sheet = &overview.sheets[0];
+        assert_eq!(sheet.col_widths.get(&1), Some(&18.0));
+        assert_eq!(sheet.col_widths.get(&2), Some(&12.0));
+        assert_eq!(sheet.hidden_cols, vec![3]);
+        assert_eq!(sheet.auto_filter_ref.as_deref(), Some("B1:C5"));
+        assert_eq!(sheet.conditional_formats[0].sqref, "B1:C5");
+        assert_eq!(sheet.data_validations[0].sqref, "B1:C5");
+        assert_eq!(sheet.page_setup.as_ref().and_then(|p| p.print_area.as_deref()), Some("B1:C10"));
+    }
