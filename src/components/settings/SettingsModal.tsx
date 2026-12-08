@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ModelConfig } from "../ag/ModelConfig";
+import { Dialog } from "../ui/Dialog";
 import { AccountSettingsView } from "./AccountSettingsView";
 import { BillingSettingsView } from "./BillingSettingsView";
 import {
@@ -155,17 +156,6 @@ export function SettingsModal({
     setActiveTab(initialTab);
   }, [initialTab]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   const trimmed = search.trim().toLowerCase();
   const visibleItems = useMemo(() => {
     if (!trimmed) return NAV_ITEMS;
@@ -202,14 +192,13 @@ export function SettingsModal({
   };
 
   return (
-    <div className="settings-overlay" onClick={onClose}>
-      <div
-        className="settings-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="设置"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Dialog
+      open
+      onClose={onClose}
+      ariaLabel="设置"
+      overlayClassName="settings-overlay"
+      panelClassName="settings-modal"
+    >
         <aside className="settings-nav" aria-label="设置分类">
           <div className="settings-nav-hd">
             <span className="settings-nav-brand">设置</span>
@@ -294,7 +283,6 @@ export function SettingsModal({
 
           <div className="settings-main-body">{renderContent()}</div>
         </main>
-      </div>
-    </div>
+    </Dialog>
   );
 }

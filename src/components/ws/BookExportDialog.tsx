@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useWsStore } from "../../store/wsStore";
 import { readBookManifest, saveBookManifest, type BookManifest } from "../../services/wsServiceBook";
 import { exportBook } from "../../services/prvService";
+import { Dialog } from "../ui/Dialog";
 
 const CHAPTER_RE = /\.(md|markdown|txt|docx)$/i;
 const COVER_RE = /\.(png|jpe?g)$/i;
@@ -108,14 +109,6 @@ export function BookExportDialog({
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
   }, []);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   const addChapter = (relPath: string) => {
     setManifest((prev) => prev.chapters.includes(relPath)
       ? prev
@@ -164,10 +157,13 @@ export function BookExportDialog({
   const canExport = manifest.title.trim().length > 0 && manifest.chapters.length > 0 && !exporting;
 
   return (
-    <div className="book-dialog-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
-    }}>
-      <div className="book-dialog" role="dialog" aria-modal="true" aria-label="导出电子书（EPUB）">
+    <Dialog
+      open
+      onClose={onClose}
+      ariaLabel="导出电子书（EPUB）"
+      overlayClassName="book-dialog-backdrop"
+      panelClassName="book-dialog"
+    >
         <header className="book-dialog-hd">
           <strong>导出电子书（EPUB）</strong>
           <button type="button" className="book-dialog-close" aria-label="关闭" onClick={onClose}>×</button>
@@ -234,7 +230,6 @@ export function BookExportDialog({
             {exporting ? "导出中…" : "导出 EPUB"}
           </button>
         </footer>
-      </div>
-    </div>
+    </Dialog>
   );
 }

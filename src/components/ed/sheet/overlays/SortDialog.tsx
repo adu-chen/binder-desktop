@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createPortal } from "react-dom";
+import { Dialog } from "../../../ui/Dialog";
 
 /** WP-2.5C · 一个排序键（0-based 工作表列号 + 是否升序）。 */
 export interface SortKeySpec {
@@ -50,36 +50,26 @@ export function SortDialog({
     setKeys((current) => (current.length <= 1 ? current : current.filter((_, i) => i !== index)));
   };
 
-  if (typeof document === "undefined") return null;
-  return createPortal(
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 3300,
-        background: "rgba(14, 12, 10, 0.28)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+  return (
+    <Dialog
+      open
+      portal
+      onClose={onClose}
+      ariaLabel="自定义排序"
+      overlayClassName="ui-dialog-overlay--top"
+      overlayStyle={{ background: "rgba(14, 12, 10, 0.28)" }}
+      panelClassName="ui-dialog--bare"
+      panelStyle={{
+        width: "min(480px, calc(100vw - 48px))",
+        background: "var(--bg-elevated)",
+        border: "1px solid var(--rule)",
+        borderRadius: 10,
+        boxShadow: "var(--shadow-3)",
+        padding: "16px 18px",
+        fontSize: 12,
+        color: "var(--ink)",
       }}
     >
-      <div
-        role="dialog"
-        aria-label="自定义排序"
-        style={{
-          width: "min(480px, calc(100vw - 48px))",
-          background: "var(--bg-elevated, #FFFFFF)",
-          border: "1px solid var(--rule, #D9D2C3)",
-          borderRadius: 10,
-          boxShadow: "0 18px 48px rgba(14, 12, 10, 0.22)",
-          padding: "16px 18px",
-          fontSize: 12,
-          color: "var(--ink, #0E0C0A)",
-        }}
-      >
         <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>自定义排序</div>
         <div style={{ color: "var(--ink-3)", marginBottom: 12 }}>排序范围：{rangeLabel}</div>
 
@@ -126,7 +116,7 @@ export function SortDialog({
                 style={{
                   width: 26,
                   height: 26,
-                  border: "1px solid var(--rule, #CFC7B6)",
+                  border: "1px solid var(--rule-strong)",
                   borderRadius: 4,
                   background: "transparent",
                   cursor: keys.length <= 1 ? "default" : "pointer",
@@ -146,7 +136,7 @@ export function SortDialog({
             marginTop: 10,
             padding: "4px 10px",
             fontSize: 12,
-            border: "1px dashed var(--rule-strong, #CFC7B6)",
+            border: "1px dashed var(--rule-strong)",
             borderRadius: 6,
             background: "transparent",
             color: "inherit",
@@ -163,7 +153,7 @@ export function SortDialog({
             style={{
               padding: "6px 14px",
               borderRadius: 6,
-              border: "1px solid var(--rule, #CFC7B6)",
+              border: "1px solid var(--rule-strong)",
               background: "transparent",
               color: "inherit",
               fontSize: 12,
@@ -178,9 +168,9 @@ export function SortDialog({
             style={{
               padding: "6px 14px",
               borderRadius: 6,
-              border: "1px solid #C24A2A",
-              background: "#C24A2A",
-              color: "#FFFFFF",
+              border: "1px solid var(--accent)",
+              background: "var(--accent)",
+              color: "var(--on-accent)",
               fontSize: 12,
               cursor: "pointer",
             }}
@@ -188,8 +178,6 @@ export function SortDialog({
             应用排序
           </button>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </Dialog>
   );
 }

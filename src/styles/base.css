@@ -91,3 +91,32 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .recent-remove:hover { color: var(--accent-text); border-color: var(--rust-tint); background: var(--rust-bg); }
 
+
+/* ============================================================
+   UI Phase 2 · 全局键盘焦点与动效降级
+   ============================================================ */
+/* 统一可见焦点环：只覆盖未自行声明 focus-visible 的元素；组件级规则优先。 */
+:where(button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--rust-tint);
+  outline-offset: 2px;
+}
+
+/* 审计缺口：全仓 21 个动画只有 1 条 reduced-motion 覆盖；此处做全局兜底。
+   加载 spinner 等必要反馈仍会保留一次极短迭代，不阻塞状态告知。 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .ag-shimmer,
+  .ui-spotlight-frame,
+  .diffcard-pulse-ring,
+  .ed-block-locate-pulse,
+  .ui-locate-pulse {
+    animation: none !important;
+  }
+}

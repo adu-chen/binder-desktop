@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
+import { Dialog } from "../../ui/Dialog";
 
 /**
  * WP-2.4a · 表格内联输入弹窗（替代 `window.prompt()`）。
@@ -24,25 +24,15 @@ export interface SheetPromptSpec {
   onSubmit: (values: Record<string, string>) => string | null | void;
 }
 
-const overlayStyle: CSSProperties = {
-  position: "fixed",
-  inset: 0,
-  zIndex: 3200,
-  background: "rgba(14, 12, 10, 0.28)",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-};
-
 const cardStyle: CSSProperties = {
   width: "min(420px, calc(100vw - 48px))",
-  background: "var(--bg-elevated, #FFFFFF)",
-  border: "1px solid var(--rule, #D9D2C3)",
+  background: "var(--bg-elevated)",
+  border: "1px solid var(--rule)",
   borderRadius: 10,
-  boxShadow: "0 18px 48px rgba(14, 12, 10, 0.22)",
+  boxShadow: "var(--shadow-3)",
   padding: "16px 18px",
   fontSize: 12,
-  color: "var(--ink, #0E0C0A)",
+  color: "var(--ink)",
 };
 
 const labelStyle: CSSProperties = { display: "block", marginBottom: 10 };
@@ -53,9 +43,9 @@ const inputStyle: CSSProperties = {
   marginTop: 4,
   padding: "6px 8px",
   fontSize: 12,
-  border: "1px solid var(--rule, #CFC7B6)",
+  border: "1px solid var(--rule-strong)",
   borderRadius: 6,
-  background: "#FFFFFF",
+  background: "var(--bg-card)",
   color: "inherit",
   outline: "none",
 };
@@ -63,9 +53,9 @@ const inputStyle: CSSProperties = {
 const primaryButtonStyle: CSSProperties = {
   padding: "6px 14px",
   borderRadius: 6,
-  border: "1px solid #C24A2A",
-  background: "#C24A2A",
-  color: "#FFFFFF",
+  border: "1px solid var(--accent)",
+  background: "var(--accent)",
+  color: "var(--on-accent)",
   fontSize: 12,
   cursor: "pointer",
 };
@@ -73,7 +63,7 @@ const primaryButtonStyle: CSSProperties = {
 const secondaryButtonStyle: CSSProperties = {
   padding: "6px 14px",
   borderRadius: 6,
-  border: "1px solid var(--rule, #CFC7B6)",
+  border: "1px solid var(--rule-strong)",
   background: "transparent",
   color: "inherit",
   fontSize: 12,
@@ -98,8 +88,6 @@ export function SheetPromptDialog({
     for (const field of spec.fields) initial[field.key] = field.value;
     setValues(initial);
     setError(null);
-    const timer = window.setTimeout(() => firstInputRef.current?.focus(), 0);
-    return () => window.clearTimeout(timer);
   }, [spec]);
 
   if (!spec) return null;
@@ -113,41 +101,36 @@ export function SheetPromptDialog({
     onClose();
   };
 
-  return createPortal(
-    <div
-      style={overlayStyle}
-      data-sheet-prompt="true"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+  return (
+    <Dialog
+      open
+      portal
+      onClose={onClose}
+      ariaLabel={spec.title}
+      overlayClassName="ui-dialog-overlay--top"
+      overlayStyle={{ background: "rgba(14, 12, 10, 0.28)" }}
+      panelClassName="ui-dialog--bare"
+      initialFocusRef={firstInputRef}
     >
       <form
-        role="dialog"
-        aria-label={spec.title}
         style={cardStyle}
+        data-sheet-prompt="true"
         onSubmit={(event) => {
           event.preventDefault();
           submit();
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            onClose();
-          }
         }}
       >
         <div style={{ fontWeight: 600, fontSize: 13, marginBottom: spec.hint ? 4 : 12 }}>
           {spec.title}
         </div>
         {spec.hint ? (
-          <div style={{ fontSize: 11, color: "var(--ink-3, #6B6255)", marginBottom: 12 }}>
+          <div style={{ fontSize: 11, color: "var(--ink-3)", marginBottom: 12 }}>
             {spec.hint}
           </div>
         ) : null}
         {spec.fields.map((field, index) => (
           <label key={field.key} style={labelStyle}>
-            <span style={{ fontSize: 11, color: "var(--ink-3, #6B6255)" }}>{field.label}</span>
+            <span style={{ fontSize: 11, color: "var(--ink-3)" }}>{field.label}</span>
             <input
               ref={index === 0 ? firstInputRef : undefined}
               type={field.type ?? "text"}
@@ -162,7 +145,7 @@ export function SheetPromptDialog({
           </label>
         ))}
         {error ? (
-          <div role="alert" style={{ color: "#B91C1C", fontSize: 11, marginBottom: 8 }}>
+          <div role="alert" style={{ color: "var(--accent-text)", fontSize: 11, marginBottom: 8 }}>
             {error}
           </div>
         ) : null}
@@ -175,7 +158,6 @@ export function SheetPromptDialog({
           </button>
         </div>
       </form>
-    </div>,
-    document.body,
+    </Dialog>
   );
 }

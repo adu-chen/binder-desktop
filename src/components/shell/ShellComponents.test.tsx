@@ -17,6 +17,9 @@ import { LeftRail } from "./LeftRail";
 import * as feDevLog from "../../services/feDevLog";
 import { triggerUiSpotlight } from "../../services/uiCommandRegistry";
 import { UiSpotlightOverlay, isRectOccludedByModal } from "./UiSpotlightOverlay";
+import { Button, ContextMenu as UiContextMenu, Dialog, Input, Toast } from "../ui";
+import { workspaceShell } from "../../store/workspaceShell";
+import { WorkspaceRemoveDialog } from "../ws/WorkspaceRemoveDialog";
 
 const saveAllMock = vi.hoisted(() => ({ saveAllOpenDocuments: vi.fn() }));
 vi.mock("../../services/edService", () => saveAllMock);
@@ -73,6 +76,10 @@ const eventMock = vi.hoisted(() => {
 const workspaceServiceMock = vi.hoisted(() => ({
   restoreActiveWorkspace: vi.fn(),
   flushEditorStateBeforeExit: vi.fn(),
+  loadRecentWorkspaces: vi.fn(),
+  openWorkspace: vi.fn(),
+  switchWorkspace: vi.fn(),
+  closeWorkspace: vi.fn(),
 }));
 
 vi.mock("@tauri-apps/api/window", () => ({
@@ -118,6 +125,7 @@ beforeEach(() => {
   workspaceServiceMock.flushEditorStateBeforeExit.mockReset();
   workspaceServiceMock.restoreActiveWorkspace.mockResolvedValue(undefined);
   workspaceServiceMock.flushEditorStateBeforeExit.mockResolvedValue(undefined);
+  workspaceServiceMock.loadRecentWorkspaces.mockResolvedValue(undefined);
   closeStore.reset();
   mockInspectClose(0, []);
 });
@@ -301,7 +309,7 @@ describe("CloseConfirmDialog（BR-SYS-STATE-004 关闭前处理弹窗）", () =>
   // covers: BR-SYS-STATE-004
   it("awaitingDecision：未选择前确认按钮禁用", () => {
     closeStore.setAwaitingDecision(2, [{ relPath: "a.md", hasAcceptedAwaitingSave: false }]);
-    render(<CloseConfirmDialog />);
+    const closeView = render(<CloseConfirmDialog />);
 
     expect((screen.getByRole("button", { name: "关闭应用" }) as HTMLButtonElement).disabled).toBe(true);
 
@@ -313,6 +321,55 @@ describe("CloseConfirmDialog（BR-SYS-STATE-004 关闭前处理弹窗）", () =>
     expect(dialog.contains(document.activeElement)).toBe(true);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(closeServiceMock.cancelClose).toHaveBeenCalledTimes(1);
+    closeView.unmount();
+
+    // UI Phase 2 · Dialog 原语：焦点环 / Tab 循环 / Esc / busy 阻断 / 关闭归还
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.textContent = "打开测试对话框";
+    document.body.appendChild(trigger);
+    trigger.focus();
+    const onDialogClose = vi.fn();
+    const dialogView = render(
+      <Dialog open onClose={onDialogClose} title="测试对话框" description="统一壳层">
+        <Button variant="primary">第一</Button>
+        <Input label="名称" error="必填" />
+        <Button>最后</Button>
+      </Dialog>,
+    );
+    const rawDialog = screen.getByRole("dialog", { name: "测试对话框" });
+    expect(rawDialog.contains(document.activeElement)).toBe(true);
+    const first = screen.getByRole("button", { name: "第一" });
+    const last = screen.getByRole("button", { name: "最后" });
+    expect(first.className).toContain("ui-btn--primary");
+    const input = screen.getByLabelText("名称") as HTMLInputElement;
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("必填")).toBeTruthy();
+    last.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
+    first.focus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onDialogClose).toHaveBeenCalledTimes(1);
+    dialogView.unmount();
+    expect(document.activeElement).toBe(trigger);
+
+    const toastView = render(<Toast open tone="error" message="保存失败" />);
+    expect(screen.getByText("保存失败").closest('[role="alert"]')).toBeTruthy();
+    toastView.unmount();
+
+    const busyClose = vi.fn();
+    const busyView = render(
+      <Dialog open busy onClose={busyClose} title="忙碌对话框">
+        <Button>确定</Button>
+      </Dialog>,
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(busyClose).not.toHaveBeenCalled();
+    busyView.unmount();
+    trigger.remove();
   });
 
   // covers: BR-SYS-STATE-004（2026-07-20 人类决策 2：接受全部强制耦合保存）
@@ -551,6 +608,34 @@ describe("ContextMenu 统一右键菜单（CTX-MENU-01）", () => {
     fireEvent.keyDown(menu, { key: "ArrowDown" }); // C → A（循环）
     fireEvent.keyDown(menu, { key: "Enter" });
     expect(onSelect).toHaveBeenCalledTimes(1);
+
+    // UI Phase 2 · 原语 ContextMenu：Home/End + ArrowDown + Enter + 关闭
+    const uiOnSelect = vi.fn();
+    const uiOnClose = vi.fn();
+    const uiView = render(
+      <UiContextMenu
+        ariaLabel="UI 菜单"
+        items={[
+          { type: "item", id: "a", label: "甲", onSelect: vi.fn() },
+          { type: "separator", id: "s" },
+          { type: "item", id: "b", label: "乙", onSelect: uiOnSelect },
+        ]}
+        x={10}
+        y={10}
+        onClose={uiOnClose}
+      />,
+    );
+    const uiMenu = screen.getByRole("menu", { name: "UI 菜单" });
+    fireEvent.keyDown(uiMenu, { key: "End" });
+    expect(document.activeElement?.textContent).toBe("乙");
+    fireEvent.keyDown(uiMenu, { key: "Home" });
+    expect(document.activeElement?.textContent).toBe("甲");
+    fireEvent.keyDown(uiMenu, { key: "ArrowDown" });
+    expect(document.activeElement?.textContent).toBe("乙");
+    fireEvent.keyDown(uiMenu, { key: "Enter" });
+    expect(uiOnSelect).toHaveBeenCalledTimes(1);
+    expect(uiOnClose).toHaveBeenCalledTimes(1);
+    uiView.unmount();
   });
 
   it("backdrop 点击关闭", () => {
@@ -662,7 +747,7 @@ describe("LeftRail · 工作台父子模式（编辑 / 构建）", () => {
 
   it("工作台激活时在 WS 下方展开编辑与构建子模式，构建点击无变化；切换其他页签时收起", () => {
     const onChange = vi.fn();
-    const { rerender } = render(<LeftRail active="files" onChange={onChange} />);
+    const { rerender, unmount } = render(<LeftRail active="files" onChange={onChange} />);
 
     const group = screen.getByRole("group", { name: "工作台模式" });
     expect(group).toBeTruthy();
@@ -677,6 +762,31 @@ describe("LeftRail · 工作台父子模式（编辑 / 构建）", () => {
 
     rerender(<LeftRail active="memory" onChange={onChange} />);
     expect(screen.queryByRole("group", { name: "工作台模式" })).toBeNull();
+
+    unmount();
+    // UI Phase 2 · WorkspaceRemoveDialog 双入口复用：WorkspaceMenu（LeftRail logo）打开共享 Dialog
+    workspaceShell._projectActive({ workspaceId: "ws-a", rootPath: "/tmp/a" });
+    workspaceShell._projectRecent([{ workspaceId: "ws-b", rootPath: "/tmp/b" }]);
+    const menuView = render(<LeftRail active="files" onChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "workspace 菜单" }));
+    fireEvent.click(screen.getByRole("button", { name: "从最近列表移除 /tmp/b" }));
+    expect(screen.getByRole("dialog", { name: "移除工作区" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "从列表移除" }));
+    expect(screen.getByText(/占位：移除功能待接入/)).toBeTruthy();
+    menuView.unmount();
+
+    // Welcome 入口复用同一组件（直接以第二个 workspace 渲染，验证组件与数据解耦）
+    const welcomeEntry = render(
+      <WorkspaceRemoveDialog
+        workspace={{ workspaceId: "ws-c", rootPath: "/tmp/c" }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("dialog", { name: "移除工作区" })).toBeTruthy();
+    expect(screen.getByText("/tmp/c")).toBeTruthy();
+    welcomeEntry.unmount();
+    workspaceShell._projectActive(null);
+    workspaceShell._projectRecent([]);
   });
 });
 

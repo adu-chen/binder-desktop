@@ -5,6 +5,7 @@
 @import "./styles/tokens.css";
 @import "./styles/themes-dark.css";
 @import "./styles/base.css";
+@import "./styles/ui-primitives.css";
 @import "./styles/shell.css";
 @import "./styles/preview-toolbar.css";
 @import "./styles/editor-host.css";

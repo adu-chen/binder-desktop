@@ -1,0 +1,46 @@
+{
+  "id": "UI-2-2-SHELL-DIALOG-MIGRATION-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "IN_PROGRESS",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 用户派单「UI Phase 2 — 单 2：UI-2-2-SHELL-DIALOG-MIGRATION-01」，要求不 commit、完成后待 SYS 复核。",
+  "issue_trace": ".governance/issues/UI-2-2-SHELL-DIALOG-MIGRATION-01.md",
+  "scope_reason": "将外壳 Close/Settings/WorkspaceRemove/BookExport 与 3 个低冲突编辑器弹窗接入 ui/Dialog，消除 Welcome/WorkspaceMenu 重复弹窗，并在既有测试 it 内补 focus trap/去重断言。",
+  "allowed_files": [
+    ".governance/issues/UI-2-2-SHELL-DIALOG-MIGRATION-01.md",
+    ".governance/scopes/UI-2-2-SHELL-DIALOG-MIGRATION-01.json",
+    "src/components/ui/**",
+    "src/styles/ui-primitives.css",
+    "src/components/shell/CloseConfirmDialog.tsx",
+    "src/components/shell/WorkspaceMenu.tsx",
+    "src/components/shell/ShellComponents.test.tsx",
+    "src/components/settings/SettingsModal.tsx",
+    "src/components/settings/SettingsModal.test.tsx",
+    "src/shell/Welcome.tsx",
+    "src/components/ws/WorkspaceRemoveDialog.tsx",
+    "src/components/ws/BookExportDialog.tsx",
+    "src/components/ed/sheet/SheetPromptDialog.tsx",
+    "src/components/ed/sheet/overlays/SortDialog.tsx"
+  ],
+  "forbidden_files": [
+    "src-tauri/**",
+    "cloud/**",
+    "scripts/audit_taskflow_governance.mjs",
+    "scripts/test_governance.test.mjs",
+    "ADP.md",
+    "src/components/ag/ModelConfig.tsx",
+    "src/components/settings/AccountSettingsView.tsx",
+    "src/components/settings/BillingSettingsView.tsx",
+    "src/components/settings/SettingsPlaceholders.tsx",
+    "src/components/ag/AgentPanel.tsx",
+    "src/components/shell/UiSpotlightOverlay.tsx",
+    "src/services/agService.ts",
+    "src/services/deService.ts"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "剩余手写 aria-modal 弹窗（ChartDataModal / FunctionPlotDialog / MusicScoreDialog / VisualDiagramDialog / DocLockOverlay / AG 弹层）留后续批次。",
+    "Tauri 真机双主题弹窗视觉与键盘走查待人工验证。"
+  ]
+}

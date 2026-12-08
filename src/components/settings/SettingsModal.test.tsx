@@ -9,6 +9,7 @@ import {
   normalizePortalBaseUrl,
 } from "../../services/acctPortal";
 import { SettingsModal } from "./SettingsModal";
+import { getFocusableElements } from "../ui/focusTrap";
 
 afterEach(cleanup);
 
@@ -101,15 +102,31 @@ describe("SettingsModal", () => {
 
   it("支持左侧设置项关键词搜索与 Esc 关闭", () => {
     const onClose = vi.fn();
-    render(<SettingsModal onClose={onClose} />);
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.textContent = "打开设置";
+    document.body.appendChild(trigger);
+    trigger.focus();
+    const view = render(<SettingsModal onClose={onClose} />);
 
     const navSearch = screen.getByLabelText("搜索设置项");
     fireEvent.change(navSearch, { target: { value: "团队" } });
     expect(screen.getByRole("button", { name: /账户与用户管理/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "快捷键" })).toBeNull();
 
-    fireEvent.keyDown(window, { key: "Escape" });
+    // UI Phase 2 · Dialog focus trap：最后一个可聚焦元素 Tab 后回到第一个
+    const dialog = screen.getByRole("dialog", { name: "设置" });
+    const focusables = getFocusableElements(dialog);
+    expect(focusables.length).toBeGreaterThan(1);
+    focusables[focusables.length - 1].focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(focusables[0]);
+
+    fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
+    view.unmount();
+    expect(document.activeElement).toBe(trigger);
+    trigger.remove();
   });
 
   it("预设模型默认仅含 DeepSeek；添加自定义 BYOK 模型后立即同步到模型列表", () => {
