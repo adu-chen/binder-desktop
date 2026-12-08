@@ -213,7 +213,7 @@ describe('Test Governance', () => {
     expect(inventory.totals.frontend_files).toBeGreaterThanOrEqual(21);
     expect(inventory.totals.rust_inline_files).toBeGreaterThan(0);
     expect(inventory.totals.rust_integration_files).toBe(2);
-    expect(inventory.system_validation).toHaveLength(2);
+    expect(inventory.system_validation).toHaveLength(3); // 2026-12-07：WP-3.5b 新增 VAL-EDIT-BXLSX-PHASE3（XLSX Phase 3 G5 场景卡）。
     expect(inventory.modules.ED.frontend_owned).toBe(30);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')

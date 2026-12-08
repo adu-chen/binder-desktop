@@ -38,6 +38,100 @@
       ],
       "variants": [
         {
+          "id": "VAR-EDIT-BXLSX-SESSION-EDIT",
+          "name": "在 BXlsx 网格中编辑并保存",
+          "stage": "编辑内容",
+          "actor": "user",
+          "formats": [
+            "bxlsx"
+          ],
+          "operation": "typed_grid_edit_transaction_and_atomic_save",
+          "support": "supported",
+          "side_effect": true,
+          "canonical_chain": "ED-EDIT",
+          "agent_exposure": "not_applicable",
+          "requirements": [
+            "REQ-ED-029",
+            "REQ-DOC-007",
+            "REQ-WS-012"
+          ],
+          "rules": [
+            "BR-ED-DATA-011",
+            "BR-WS-DATA-004"
+          ],
+          "terms": [
+            "TERM-DOC-007"
+          ],
+          "acceptance": [
+            "原件只读；编辑走 *.draft.xlsx 可编辑产物，类型化输入/矩形粘贴/撤销重做均为单事务",
+            "⌘S 原子写回并保留未改 OOXML 部件；失败保留脏态与修改内容"
+          ],
+          "evidence": {
+            "tests": [
+              "src-tauri/src/ed/xlsx_session/tests.rs",
+              "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+              "src/sheet/sheetCore.test.ts"
+            ],
+            "validations": [
+              "VAL-EDIT-BXLSX-PHASE3"
+            ]
+          },
+          "state": {
+            "definition": "confirmed",
+            "delivery": "implemented",
+            "automation": "passed",
+            "system_validation": "pending",
+            "release": "not_ready"
+          }
+        },
+        {
+          "id": "VAR-EDIT-BXLSX-ADVANCED-VISUAL",
+          "name": "BXlsx 高级编辑、图表与视觉导出",
+          "stage": "编辑内容",
+          "actor": "user",
+          "formats": [
+            "bxlsx"
+          ],
+          "operation": "ribbon_styles_layout_charts_cf_dv_page_and_visual_export",
+          "support": "supported",
+          "side_effect": true,
+          "canonical_chain": "ED-EDIT",
+          "agent_exposure": "not_applicable",
+          "requirements": [
+            "REQ-ED-029",
+            "REQ-CORE-021"
+          ],
+          "rules": [
+            "BR-ED-DATA-011",
+            "BR-DE-DATA-004"
+          ],
+          "terms": [
+            "TERM-DOC-007",
+            "TERM-DE-001"
+          ],
+          "acceptance": [
+            "样式/合并/布局/筛选/图表/条件格式/数据验证/页面设置经 Ribbon 与单事务会话生效",
+            "选区可导出矢量 SVG、图表可导出 @2x PNG；不写工作区、不改变会话；工作表结构走 S1 动作"
+          ],
+          "evidence": {
+            "tests": [
+              "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+              "src/sheet/sheetCore.test.ts",
+              "src/sheet/export/SheetVisualExport.ts"
+            ],
+            "validations": [
+              "VAL-EDIT-BXLSX-PHASE3"
+            ]
+          },
+          "state": {
+            "definition": "confirmed",
+            "delivery": "implemented",
+            "automation": "passed",
+            "system_validation": "pending",
+            "release": "not_ready"
+          }
+        },
+        {
           "id": "VAR-EDIT-MARKDOWN-SAFE-SAVE",
           "name": "编辑 Markdown 并安全保存",
           "stage": "编辑内容",
@@ -294,6 +388,103 @@
         "TERM-DE-001"
       ],
       "variants": [
+        {
+          "id": "VAR-AGENT-BXLSX-DRAFT-PROPOSAL",
+          "name": "代理以统一算子修改 BXlsx 并生成单张 DiffCard",
+          "stage": "代理协作",
+          "actor": "agent",
+          "formats": [
+            "bxlsx"
+          ],
+          "operation": "unified_ude_ops_single_draft_transaction_and_diffcard",
+          "support": "supported",
+          "side_effect": true,
+          "canonical_chain": "AG-TOOL",
+          "agent_exposure": "not_applicable",
+          "requirements": [
+            "REQ-AG-018",
+            "REQ-DE-010",
+            "REQ-ED-029"
+          ],
+          "rules": [
+            "BR-AG-DATA-014",
+            "BR-AG-DATA-017",
+            "BR-DE-DATA-004",
+            "BR-ED-DATA-011"
+          ],
+          "terms": [
+            "TERM-DOC-007",
+            "TERM-DE-001"
+          ],
+          "acceptance": [
+            "xlsx_edit 支持 cell/style/merge/layout/filter/chart/cf/dv/page/data 算子，同一草稿事务 + 单张 DiffCard + 瘦身回执",
+            "预算超限、同表双数据算子、未 ready 算子、只读原件、过期版本整批拒绝；sheet.* 走 workbook.manage_sheet",
+            "拒绝整体回滚；接受后置脏，⌘S 才写盘"
+          ],
+          "evidence": {
+            "tests": [
+              "src-tauri/src/ag/xlsx_edit_tools.rs",
+              "src-tauri/src/ed/xlsx_session/tests.rs",
+              "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx"
+            ],
+            "validations": [
+              "VAL-EDIT-BXLSX-PHASE3"
+            ]
+          },
+          "state": {
+            "definition": "confirmed",
+            "delivery": "implemented",
+            "automation": "passed",
+            "system_validation": "pending",
+            "release": "not_ready"
+          }
+        },
+        {
+          "id": "VAR-AGENT-BXLSX-INSPECT-LINT",
+          "name": "代理只读观测与全表体检 BXlsx",
+          "stage": "代理协作",
+          "actor": "agent",
+          "formats": [
+            "bxlsx"
+          ],
+          "operation": "workbook_catalog_inspect_and_lint_read_only",
+          "support": "supported",
+          "side_effect": false,
+          "canonical_chain": "AG-TOOL",
+          "agent_exposure": "not_applicable",
+          "requirements": [
+            "REQ-AG-018",
+            "REQ-ED-029"
+          ],
+          "rules": [
+            "BR-AG-DATA-014",
+            "BR-AG-DATA-017"
+          ],
+          "terms": [
+            "TERM-DOC-007"
+          ],
+          "acceptance": [
+            "xlsx_op_catalog 标注 ready/planned 与 implementedBy，不提前宣称可用",
+            "xlsx_inspect 会话优先读未保存草稿、0-based + sheetId；xlsx_lint 报告公式错误/合并重叠/图表源/CF-DV sqref，截断显式",
+            "只读不推进 revision；禁对 .xlsx 走 read_doc"
+          ],
+          "evidence": {
+            "tests": [
+              "src-tauri/src/ag/xlsx_ude_tools.rs",
+              "src-tauri/src/ed/xlsx_session/tests.rs"
+            ],
+            "validations": [
+              "VAL-EDIT-BXLSX-PHASE3"
+            ]
+          },
+          "state": {
+            "definition": "confirmed",
+            "delivery": "implemented",
+            "automation": "passed",
+            "system_validation": "pending",
+            "release": "not_ready"
+          }
+        },
         {
           "id": "VAR-AGENT-TEXTUAL-DIFF",
           "name": "代理修改文本、Markdown 或 HTML 内容块",

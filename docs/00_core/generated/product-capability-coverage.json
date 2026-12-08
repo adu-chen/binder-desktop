@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-03T09:14:21.460Z",
+  "generated_at": "2026-12-08T01:02:24.638Z",
   "summary": {
     "product_areas": 1,
     "journeys": 1,
     "capabilities": 8,
-    "variants": 20,
+    "variants": 24,
     "support": {
-      "supported": 17,
+      "supported": 21,
       "partial": 3,
       "unsupported": 0,
       "unknown": 0,
@@ -15,12 +15,12 @@
     "automation": {
       "none": 0,
       "partial": 10,
-      "passed": 10,
+      "passed": 14,
       "failed": 0
     },
     "system_validation": {
       "not_required": 0,
-      "pending": 18,
+      "pending": 22,
       "passed": 0,
       "failed": 0,
       "blocked": 2
@@ -28,6 +28,125 @@
   },
   "audit_status": "passed",
   "variants": [
+    {
+      "id": "VAR-EDIT-BXLSX-SESSION-EDIT",
+      "name": "在 BXlsx 网格中编辑并保存",
+      "stage": "编辑内容",
+      "actor": "user",
+      "formats": [
+        "bxlsx"
+      ],
+      "operation": "typed_grid_edit_transaction_and_atomic_save",
+      "support": "supported",
+      "side_effect": true,
+      "canonical_chain": "ED-EDIT",
+      "agent_exposure": "not_applicable",
+      "requirements": [
+        "REQ-ED-029",
+        "REQ-DOC-007",
+        "REQ-WS-012"
+      ],
+      "rules": [
+        "BR-ED-DATA-011",
+        "BR-WS-DATA-004"
+      ],
+      "terms": [
+        "TERM-DOC-007"
+      ],
+      "acceptance": [
+        "原件只读；编辑走 *.draft.xlsx 可编辑产物，类型化输入/矩形粘贴/撤销重做均为单事务",
+        "⌘S 原子写回并保留未改 OOXML 部件；失败保留脏态与修改内容"
+      ],
+      "evidence": {
+        "tests": [
+          "src-tauri/src/ed/xlsx_session/tests.rs",
+          "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+          "src/sheet/sheetCore.test.ts"
+        ],
+        "validations": [
+          "VAL-EDIT-BXLSX-PHASE3"
+        ]
+      },
+      "state": {
+        "definition": "confirmed",
+        "delivery": "implemented",
+        "automation": "passed",
+        "system_validation": "pending",
+        "release": "not_ready"
+      },
+      "capability_id": "CAP-DOCUMENT-RICH-EDIT",
+      "capability_name": "编辑结构化文档内容",
+      "capability_summary": "用户以适合格式的编辑模型修改文档内容，并在支持范围内安全保存。",
+      "area_name": "文档协作",
+      "journey_names": [
+        "完成一次文档协作"
+      ],
+      "term_refs": [
+        "TERM-ED-001",
+        "TERM-CORE-002",
+        "TERM-DOC-007"
+      ]
+    },
+    {
+      "id": "VAR-EDIT-BXLSX-ADVANCED-VISUAL",
+      "name": "BXlsx 高级编辑、图表与视觉导出",
+      "stage": "编辑内容",
+      "actor": "user",
+      "formats": [
+        "bxlsx"
+      ],
+      "operation": "ribbon_styles_layout_charts_cf_dv_page_and_visual_export",
+      "support": "supported",
+      "side_effect": true,
+      "canonical_chain": "ED-EDIT",
+      "agent_exposure": "not_applicable",
+      "requirements": [
+        "REQ-ED-029",
+        "REQ-CORE-021"
+      ],
+      "rules": [
+        "BR-ED-DATA-011",
+        "BR-DE-DATA-004"
+      ],
+      "terms": [
+        "TERM-DOC-007",
+        "TERM-DE-001"
+      ],
+      "acceptance": [
+        "样式/合并/布局/筛选/图表/条件格式/数据验证/页面设置经 Ribbon 与单事务会话生效",
+        "选区可导出矢量 SVG、图表可导出 @2x PNG；不写工作区、不改变会话；工作表结构走 S1 动作"
+      ],
+      "evidence": {
+        "tests": [
+          "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx",
+          "src/sheet/sheetCore.test.ts",
+          "src/sheet/export/SheetVisualExport.ts"
+        ],
+        "validations": [
+          "VAL-EDIT-BXLSX-PHASE3"
+        ]
+      },
+      "state": {
+        "definition": "confirmed",
+        "delivery": "implemented",
+        "automation": "passed",
+        "system_validation": "pending",
+        "release": "not_ready"
+      },
+      "capability_id": "CAP-DOCUMENT-RICH-EDIT",
+      "capability_name": "编辑结构化文档内容",
+      "capability_summary": "用户以适合格式的编辑模型修改文档内容，并在支持范围内安全保存。",
+      "area_name": "文档协作",
+      "journey_names": [
+        "完成一次文档协作"
+      ],
+      "term_refs": [
+        "TERM-ED-001",
+        "TERM-CORE-002",
+        "TERM-DOC-007",
+        "TERM-DE-001"
+      ]
+    },
     {
       "id": "VAR-EDIT-MARKDOWN-SAFE-SAVE",
       "name": "编辑 Markdown 并安全保存",
@@ -294,9 +413,9 @@
         "TERM-DOC-003"
       ],
       "acceptance": [
-        "原生 DOCX（is_bdocx = false）直接进入 PRV 前端内化 src/components/prv/docx-parser 与 src/documentLayout 原生只读预览，零 LibreOffice/Pandoc 调用且不改写原文件",
+        "原生 DOCX（is_bdocx = false）直接进入 PRV 前端内化 src/docxEngine 与 src/documentLayout 原生只读预览，零外部转换器调用且不改写原文件",
         "通过 [创建编辑草稿 / 打开编辑草稿] 经 doc.create_draft(overwrite=false) 即时创建或打开同目录 *.draft.docx（不静默覆盖既有 EditDraft）并进入 ED，拒绝 *.draft.docx / BDocx 二次创建",
-        "strict *.draft.docx 后缀判定（拒绝 *.draft.* 误判）与 update_bdocx_for_rename 清单守恒（仅已有 BDocx 重命名保留身份）；save_from_edit 写前强制校验 is_bdocx"
+        "strict *.draft.docx 后缀判定（拒绝 *.draft.* 误判）与 update_bdocx_for_rename 清单守恒（仅已有 BDocx 重命名保留身份）；doc.save_ooxml_package 写前强制校验 is_bdocx"
       ],
       "evidence": {
         "tests": [
@@ -328,6 +447,127 @@
         "TERM-CORE-002",
         "TERM-DOC-002",
         "TERM-DOC-003"
+      ]
+    },
+    {
+      "id": "VAR-AGENT-BXLSX-DRAFT-PROPOSAL",
+      "name": "代理以统一算子修改 BXlsx 并生成单张 DiffCard",
+      "stage": "代理协作",
+      "actor": "agent",
+      "formats": [
+        "bxlsx"
+      ],
+      "operation": "unified_ude_ops_single_draft_transaction_and_diffcard",
+      "support": "supported",
+      "side_effect": true,
+      "canonical_chain": "AG-TOOL",
+      "agent_exposure": "not_applicable",
+      "requirements": [
+        "REQ-AG-018",
+        "REQ-DE-010",
+        "REQ-ED-029"
+      ],
+      "rules": [
+        "BR-AG-DATA-014",
+        "BR-AG-DATA-017",
+        "BR-DE-DATA-004",
+        "BR-ED-DATA-011"
+      ],
+      "terms": [
+        "TERM-DOC-007",
+        "TERM-DE-001"
+      ],
+      "acceptance": [
+        "xlsx_edit 支持 cell/style/merge/layout/filter/chart/cf/dv/page/data 算子，同一草稿事务 + 单张 DiffCard + 瘦身回执",
+        "预算超限、同表双数据算子、未 ready 算子、只读原件、过期版本整批拒绝；sheet.* 走 workbook.manage_sheet",
+        "拒绝整体回滚；接受后置脏，⌘S 才写盘"
+      ],
+      "evidence": {
+        "tests": [
+          "src-tauri/src/ag/xlsx_edit_tools.rs",
+          "src-tauri/src/ed/xlsx_session/tests.rs",
+          "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx"
+        ],
+        "validations": [
+          "VAL-EDIT-BXLSX-PHASE3"
+        ]
+      },
+      "state": {
+        "definition": "confirmed",
+        "delivery": "implemented",
+        "automation": "passed",
+        "system_validation": "pending",
+        "release": "not_ready"
+      },
+      "capability_id": "CAP-AGENT-DOCUMENT-EDIT",
+      "capability_name": "代理提出受控文档修改",
+      "capability_summary": "代理只生成可审阅修改建议，用户裁决后才允许进入保存链。",
+      "area_name": "文档协作",
+      "journey_names": [
+        "完成一次文档协作"
+      ],
+      "term_refs": [
+        "TERM-AG-008",
+        "TERM-DE-001",
+        "TERM-DOC-007"
+      ]
+    },
+    {
+      "id": "VAR-AGENT-BXLSX-INSPECT-LINT",
+      "name": "代理只读观测与全表体检 BXlsx",
+      "stage": "代理协作",
+      "actor": "agent",
+      "formats": [
+        "bxlsx"
+      ],
+      "operation": "workbook_catalog_inspect_and_lint_read_only",
+      "support": "supported",
+      "side_effect": false,
+      "canonical_chain": "AG-TOOL",
+      "agent_exposure": "not_applicable",
+      "requirements": [
+        "REQ-AG-018",
+        "REQ-ED-029"
+      ],
+      "rules": [
+        "BR-AG-DATA-014",
+        "BR-AG-DATA-017"
+      ],
+      "terms": [
+        "TERM-DOC-007"
+      ],
+      "acceptance": [
+        "xlsx_op_catalog 标注 ready/planned 与 implementedBy，不提前宣称可用",
+        "xlsx_inspect 会话优先读未保存草稿、0-based + sheetId；xlsx_lint 报告公式错误/合并重叠/图表源/CF-DV sqref，截断显式",
+        "只读不推进 revision；禁对 .xlsx 走 read_doc"
+      ],
+      "evidence": {
+        "tests": [
+          "src-tauri/src/ag/xlsx_ude_tools.rs",
+          "src-tauri/src/ed/xlsx_session/tests.rs"
+        ],
+        "validations": [
+          "VAL-EDIT-BXLSX-PHASE3"
+        ]
+      },
+      "state": {
+        "definition": "confirmed",
+        "delivery": "implemented",
+        "automation": "passed",
+        "system_validation": "pending",
+        "release": "not_ready"
+      },
+      "capability_id": "CAP-AGENT-DOCUMENT-EDIT",
+      "capability_name": "代理提出受控文档修改",
+      "capability_summary": "代理只生成可审阅修改建议，用户裁决后才允许进入保存链。",
+      "area_name": "文档协作",
+      "journey_names": [
+        "完成一次文档协作"
+      ],
+      "term_refs": [
+        "TERM-AG-008",
+        "TERM-DE-001",
+        "TERM-DOC-007"
       ]
     },
     {
@@ -752,9 +992,9 @@
       ],
       "terms": [],
       "acceptance": [
-        "原生 DOCX/PPTX 经前端内化 src/components/prv/{docx-parser,pptx-parser} 与 src/documentLayout 只读呈现（含 DocxPreview 离线 MIT KaTeX OMML 渲染、跨页重复表头 vMerge 合并修复、大文档字节/节点上限保护、基于 (relPath, fileSize, mtimeMs)/内容哈希缓存及 fontSubstitutions 提示），xlsx/xls 经 Rust calamine 直出，PDF 缓存落盘可本地打开（PRV-PREVIEW-OPT-01）",
+        "原生 DOCX/PPTX 经前端内化 src/docxEngine、src/components/prv/pptx-parser 与 src/documentLayout 只读呈现（含 DocxPreview 离线 MIT KaTeX OMML 渲染、跨页重复表头 vMerge 合并修复、大文档字节/节点上限保护、基于 (relPath, fileSize, mtimeMs)/内容哈希缓存及 fontSubstitutions 提示），xlsx/xls 经 Rust calamine 直出，PDF 缓存落盘可本地打开（PRV-PREVIEW-OPT-01）",
         "prv.export 经纯 Rust DOC 引擎执行 md/txt ↔ docx 导出并落盘于 workspace 内；PDF 导出收敛至原生打印",
-        "断网或未认证仍可打开已缓存或本地原生预览，零 LibreOffice / Pandoc 子进程（REQ-PRV-005 离线边界）",
+        "断网或未认证仍可打开已缓存或本地原生预览，零外部转换器子进程（REQ-PRV-005 离线边界）",
         "遇到不等宽 DOCX 分栏时报告分页限制，保留源文档的分栏设置"
       ],
       "evidence": {

@@ -1,0 +1,39 @@
+{
+  "id": "ED-XLSX-WP3-5B-REGISTRY-CLOSE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「WP-3.5b」，补齐 XLSX 产品能力变体与 G5 系统验证卡并刷新派生图谱。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP3-5B-REGISTRY-CLOSE-01.md",
+  "scope_reason": "让 Phase 1–3 的 XLSX 编辑/代理提案/只读体检进入产品能力图谱与 G5 系统验证，保持注册表、验证卡与派生图谱一致。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP3-5B-REGISTRY-CLOSE-01.md",
+    ".governance/scopes/ED-XLSX-WP3-5B-REGISTRY-CLOSE-01.json",
+    ".governance/active_scope.json",
+    ".governance/product-capability-registry.json",
+    ".governance/test-governance.json",
+    "scripts/test_governance.test.mjs",
+    "docs/40_validation/A-VAL-X-V-08_XLSX编辑与代理提案验证.md",
+    "docs/00_core/generated/product-capability-atlas.html",
+    "docs/00_core/generated/product-capability-coverage.json",
+    "docs/00_core/generated/product-capability-chain-audit.md",
+    "docs/00_core/generated/binder-product-function-ledger.xlsx"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "4 个变体 system_validation=pending：真实 WKWebView 性能/像素、外部 Excel、故障注入、真实模型多轮未执行。",
+    "代理变体以工具（xlsx_edit/xlsx_inspect/xlsx_lint）注册而非 action，agent_exposure=not_applicable；若后续注册动作需改登记。",
+    "generated/xlsx 为二进制派生文件，内容由 product:generate 决定，未人工编辑。"
+  ],
+  "_archived_at": "2026-12-08T06:20:00Z"
+}

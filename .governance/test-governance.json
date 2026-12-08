@@ -663,6 +663,50 @@
       ],
       "manual_evidence": "真实窗口关闭、失败恢复与强制退出",
       "status": "deferred"
+    },
+    {
+      "id": "VAL-EDIT-BXLSX-PHASE3",
+      "modules": [
+        "ED",
+        "DOC",
+        "AG",
+        "DE",
+        "WS",
+        "SYS"
+      ],
+      "phase": "G5",
+      "automation": "partial",
+      "scenario_card": "docs/40_validation/A-VAL-X-V-08_XLSX编辑与代理提案验证.md",
+      "requirements": [
+        "REQ-ED-029",
+        "REQ-AG-018",
+        "REQ-DE-010",
+        "REQ-WS-012"
+      ],
+      "constraints": [
+        "X-FORBID-006",
+        "X-INTER-001"
+      ],
+      "automated_evidence": [
+        "src-tauri/src/ag/xlsx_ude_tools.rs",
+        "src-tauri/src/ag/xlsx_edit_tools.rs",
+        "src-tauri/src/ed/xlsx_session/tests.rs",
+        "src/sheet/sheetCore.test.ts",
+        "src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx"
+      ],
+      "manual_evidence": "真实 Tauri/WKWebView：10k 行 60fps、像素对齐、外部 Excel 重开、磁盘满/退出故障注入、真实模型多轮提案",
+      "automation_gaps": [
+        "AUTOMATION_GAP-BXLSX-01: 真实窗口性能/像素/外部 Excel 互操作与真实模型多轮"
+      ],
+      "execution_constraints": [
+        "a non-sandbox automation pass does not replace the real Tauri/WKWebView system scenarios"
+      ],
+      "exit_criteria": [
+        "S1–S5 与 R1–R6 的真实系统结果完成且无阻断缺陷",
+        "自动化回归、治理审计与 G4/G5 门禁通过"
+      ],
+      "last_reviewed": "2026-12-07",
+      "status": "active"
     }
   ]
 }
