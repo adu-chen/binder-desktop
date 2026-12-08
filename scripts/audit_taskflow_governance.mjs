@@ -17,6 +17,7 @@ import {
   sourceFileExists,
 } from './triage_registry.mjs';
 import { loadScopeRegistry, matchesAnyPattern } from './scope_registry.mjs';
+import { computeOwnership } from './scope_ownership.mjs';
 import {
   activeReferenceMayUseRule,
   activeDocumentMayOwnRule,
@@ -999,8 +1000,8 @@ function runWorktreeOwnershipAudit() {
     // 空闲态（active_scope_id=null）：ADP §1.2 允许 CODE_CHANGE_MINOR / DOC_ONLY 不持活跃 Scope。
     // 此处只告警不阻断，但已登记并行 Scope 的 forbidden_files 仍一票否决。
     const parallelScopes = registry.parallel || [];
-    const forbiddenIdle = changed.filter((file) => parallelScopes.some((scope) => matchesAnyPattern(file, scope.forbidden_files)));
-    const unscoped = changed.filter((file) => !parallelScopes.some((scope) => matchesAnyPattern(file, scope.allowed_files)));
+    // 空闲态与活跃态共用「单 Scope 内 forbid 优先、跨 Scope 间 owned 优先」口径（GOV-AUDIT-FORBIDDEN-01）。
+    const { unowned: unscoped, forbidden: forbiddenIdle } = computeOwnership(changed, parallelScopes);
     if (forbiddenIdle.length) {
       addScopeLockFinding('WORKTREE_CHANGE_FORBIDDEN', '改动文件命中已登记并行 Scope 的 forbidden_files', { files: forbiddenIdle });
     }
@@ -1023,8 +1024,8 @@ function runWorktreeOwnershipAudit() {
     return;
   }
   const scopes = [registry.active, ...(registry.parallel || [])];
-  const unowned = changed.filter((file) => !scopes.some((scope) => matchesAnyPattern(file, scope.allowed_files)));
-  const forbidden = changed.filter((file) => scopes.some((scope) => matchesAnyPattern(file, scope.forbidden_files)));
+  // 归属优先：被任一 Scope 有效认领的文件不再被兄弟 Scope 的 forbidden 判红（DEBT-GOV-014）。
+  const { unowned, forbidden } = computeOwnership(changed, scopes);
   if (unowned.length) {
     addScopeLockFinding('WORKTREE_CHANGE_UNOWNED', '存在未被活跃/并行 Scope allowed_files 覆盖的改动文件', {
       active_scope: registry.active.id ?? registry.active.scope_id ?? null,

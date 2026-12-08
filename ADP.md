@@ -214,7 +214,10 @@ scope_reason: [一句话说明范围依据]
 1. 每个并行任务在 `.governance/scopes/<SCOPE-ID>.json` 建立独立 Scope（`confirmation: YES` 由人类确认）。
 2. 在指针 `parallel_scope_ids` 登记并行 Scope；`active_scope_id` 只指向一个主 Scope。
 3. 编辑期放行集合 = 活跃 Scope 的 `allowed_files` ∪ 已登记并行 Scope 的 `allowed_files`；
-   任一 Scope 的 `forbidden_files` 一票否决。
+   `forbidden_files` 按「归属优先」判定：同一 Scope 内 `forbidden_files` 优先于自身 `allowed_files`
+   （单 Scope 有效归属 `effectivelyOwned(S, f) = allowed(S, f) && !forbidden(S, f)`），
+   而被任一 Scope 有效认领的文件，不再被兄弟 Scope 的 `forbidden_files` 判红；
+   仅无归属且命中 `forbidden_files` 的文件才阻断。
 4. 归属不明时用环境变量 `BINDER_SCOPE_ID=<SCOPE-ID>` 指定判定基准（钩子与审计均支持）。
 5. Scope 完成后：移入 `archive/` → 从 `parallel_scope_ids` 移除 → 若其为 `active_scope_id`，
    将 `active_scope_id` 与 `active_scope_file` 复位为 `null` 且保持 `parallel_scope_ids: []`。
@@ -222,9 +225,21 @@ scope_reason: [一句话说明范围依据]
 
 **工作树 Diff 归属门禁：**
 
-`npm run governance:audit` 在存在活跃 Scope 时，用 `git status --short -uall` 逐文件校验改动是否被
-活跃/并行 Scope 覆盖；未归属或命中 `forbidden_files` 时 fail-closed（`WORKTREE_CHANGE_UNOWNED`，
-exit 1）并列出文件。空闲态只告警。该门禁用于阻断「多包混写 + 假绿灯」。
+`npm run governance:audit` 在存在活跃 Scope 时，用 `git status --short -uall` 逐文件校验改动归属，
+判定口径（`scripts/scope_ownership.mjs`）：
+
+```
+effectivelyOwned(S, f) = allowed(S, f) && !forbidden(S, f)
+owned(f)               = ∃S: effectivelyOwned(S, f)
+unowned(f)             = !owned(f)
+forbidden(f)           = unowned(f) && ∃S: forbidden(S, f)
+```
+
+未归属（`WORKTREE_CHANGE_UNOWNED`）或未归属且命中 `forbidden_files`（`WORKTREE_CHANGE_FORBIDDEN`）
+时 fail-closed，exit 1 并列出文件；空闲态只告警。该门禁用于阻断「多包混写 + 假绿灯」。
+
+编辑时刻钩子（`scripts/scope_lock_guard.mjs`）仍按目标文件逐条判定 `forbidden_files`；
+归属优先口径以本门禁为准，两者收敛见 DEBT-GOV-014 后续单。
 
 **编辑时刻强制（可选钩子）：**
 

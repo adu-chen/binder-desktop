@@ -6,7 +6,7 @@
 - **Governance Phase**: `IMPLEMENTATION`
 - **Decision Basis**: 2026-12-08 人类确认 DEBT-GOV-014 为真实引擎缺陷，要求「单开一个小治理单修 `scripts/audit_taskflow_governance.mjs` 并补单测」。
 - **Upstream**: `DEBT-GOV-014`（规则层治理债务台账 §2）；ADP §3.1「工作树 Diff 归属门禁」「并行 Scope 登记与切换」
-- **状态**: 排队中，未开工。`confirmation: PENDING` —— 执行前需人类确认后改为 YES。
+- **状态**: 已开工（2026-12-08 人类批准）。`confirmation: YES`；`ADP.md §3.1` 已获显式授权修改。
 
 ## 1. 症状（治理视角）
 
@@ -36,19 +36,20 @@
 
 ## 4. 期望行为（修复口径）
 
-**归属优先（ownership precedence）**：
+**归属优先 + 单 Scope 内排除优先**（2026-12-08 人类修正第 4 例语义）：
 
 ```
-owned(file)    = 任一 Scope 的 allowed_files 命中
-unowned(file)  = !owned(file)
-forbidden(file)= unowned(file) && 任一 Scope 的 forbidden_files 命中
+effectivelyOwned(S, f) = matches(S.allowed_files, f) && !matches(S.forbidden_files, f)
+owned(f)               = ∃S: effectivelyOwned(S, f)
+unowned(f)             = !owned(f)
+forbidden(f)           = unowned(f) && ∃S: matches(S.forbidden_files, f)
 ```
 
 即：
 
-- 被某 Scope 明确认领的文件，不再被兄弟 Scope 的 forbidden 判红；
-- 无任何 Scope 认领、且被列为 forbidden 的文件，仍然报 `WORKTREE_CHANGE_FORBIDDEN`（保留 forbidden 的原意：挡住「没人认领的越界写入」）；
-- 同一 Scope 既 allow 又 forbid 时，allow 优先（显式认领胜过自身排除项）。
+- **单 Scope 内**：`forbidden_files` 优先于自身 `allowed_files`（显式排除胜过自身放行）；
+- **跨 Scope 间**：`owned` 优先——被任一 Scope 有效认领的文件，不再被兄弟 Scope 的 forbidden 判红；
+- 无任何 Scope 有效认领、且被列为 forbidden 的文件，仍报 `WORKTREE_CHANGE_FORBIDDEN`（保留 forbidden 挡住「无主越界写入」的原意）。
 
 ## 5. 改动方案
 
@@ -56,13 +57,13 @@ forbidden(file)= unowned(file) && 任一 Scope 的 forbidden_files 命中
    - `matchesAnyPattern(file, patterns)`
    - `computeOwnership({ changed, scopes, mode })` → `{ owned, unowned, forbidden }`
 2. `audit_taskflow_governance.mjs` 两处改调该函数，空闲态与活跃态共用同一口径（不再各写一份）。
-3. 新增 `scripts/scope_ownership.test.mjs`，至少覆盖：
+3. 单测**并入既有** `scripts/test_governance.test.mjs`（不新建 `*.test.mjs`，避免撞 CORE 模块 2 个测试文件的预算基线），至少覆盖：
    - 文件属 A 的 allowed、同时属 B 的 forbidden → 判 owned，不判 forbidden；
    - 文件无归属且属 B 的 forbidden → 判 forbidden；
    - 空闲态下并行 Scope 之间同样适用；
-   - 同一 Scope 既 allow 又 forbid → allow 优先；
+   - 同一 Scope `dir/**` allow + `dir/file` forbid（无其他 Scope allow）→ forbidden；若另有兄弟 Scope allow `dir/file` → owned；
    - 无任何 Scope → unowned，且不误报 forbidden。
-4. ADP §3.1 措辞同步（`一票否决` → `仅对无归属文件生效`）。**ADP 为受保护文档，需人类单独授权后再改；未授权前该项留空并记入 unresolved_items。**
+4. ADP §3.1 措辞同步（`一票否决` → 归属优先口径），已获人类显式授权，仅改 §3.1，其余章节不动。
 
 ## 6. 边界与禁止
 
@@ -72,13 +73,13 @@ forbidden(file)= unowned(file) && 任一 Scope 的 forbidden_files 命中
 
 ## 7. 验证计划
 
-- `npx vitest run scripts/scope_ownership.test.mjs`（或 node:test）全绿；
+- `npx vitest run scripts/test_governance.test.mjs` 全绿（含新增 5 例）；
 - `npm run test:governance` 保持 30/30；
 - 构造「双 Scope 互禁」fixture，断言不再误报；
 - 空闲态与登记态各跑一次 `npm run governance:audit`，`WORKTREE_CHANGE_FORBIDDEN` 只应出现在真正无归属且被禁的文件上。
 
 ## Scope Lock
 
-- 允许修改：`.governance/issues/GOV-AUDIT-FORBIDDEN-01.md`、`.governance/scopes/GOV-AUDIT-FORBIDDEN-01.json`、`scripts/audit_taskflow_governance.mjs`、`scripts/scope_ownership.mjs`（新增）、`scripts/scope_ownership.test.mjs`（新增）、`docs/00_core/A-CORE-X-R-03_规则层治理债务台账.md`。
-- 禁止修改：`src/**`、`src-tauri/**`、`cloud/**`、业务测试；`ADU.md` / `ADP.md` / `AGENTS.md` 需人类单独授权。
+- 允许修改：`.governance/issues/GOV-AUDIT-FORBIDDEN-01.md`、`.governance/scopes/GOV-AUDIT-FORBIDDEN-01.json`、`scripts/audit_taskflow_governance.mjs`、`scripts/scope_ownership.mjs`（新增）、`scripts/test_governance.test.mjs`、`.governance/test-governance.json`、`ADP.md`（仅 §3.1）、`docs/00_core/A-CORE-X-R-03_规则层治理债务台账.md`。
+- 禁止修改：`src/**`、`src-tauri/**`、`cloud/**`、业务测试；`ADU.md` / `AGENTS.md` 及其他章节不动；`scripts/scope_lock_guard.mjs` 的钩子口径另单收敛。
 - 说明：本 Scope 的 `forbidden_files` 刻意留空——否则本单自身会成为 DEBT-GOV-014 的下一个受害者。

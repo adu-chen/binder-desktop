@@ -34,6 +34,7 @@ import {
   ruleRegistryStatus,
   ruleSourceStatus,
 } from './rule_lifecycle.mjs';
+import { computeOwnership } from './scope_ownership.mjs';
 
 describe('Test Governance', () => {
   const { registry } = loadTestGovernance(DEFAULT_ROOT);
@@ -648,5 +649,51 @@ describe('Product Capability Graph', () => {
     const kept = ['018', '072', '078', '085'];
     expect(retired.filter((suffix) => [...codes].some((code) => code.endsWith(`TOOL-${suffix}`)))).toEqual([]);
     expect(kept.filter((suffix) => ![...codes].some((code) => code.endsWith(`TOOL-${suffix}`)))).toEqual([]);
+  });
+});
+
+describe('Scope Ownership（GOV-AUDIT-FORBIDDEN-01）', () => {
+  const scope = (id, allowed = [], forbidden = []) => ({ id, allowed_files: allowed, forbidden_files: forbidden });
+
+  it('① 兄弟 Scope 的 forbidden 不得覆盖另一 Scope 的有效归属', () => {
+    const A = scope('A', ['src/a/**']);
+    const B = scope('B', [], ['src/a/**']);
+    const r = computeOwnership(['src/a/x.ts'], [A, B]);
+    expect(r.owned).toEqual(['src/a/x.ts']);
+    expect(r.forbidden).toEqual([]);
+  });
+
+  it('② 无主文件仍被 forbidden 拦截', () => {
+    const B = scope('B', [], ['secret/**']);
+    const r = computeOwnership(['secret/x.ts'], [B]);
+    expect(r.unowned).toEqual(['secret/x.ts']);
+    expect(r.forbidden).toEqual(['secret/x.ts']);
+  });
+
+  it('③ 空闲态（仅并行 Scope）同样适用归属优先', () => {
+    const A = scope('A', ['dir/**']);
+    const B = scope('B', [], ['dir/file.ts']);
+    const r = computeOwnership(['dir/file.ts'], [A, B]);
+    expect(r.owned).toEqual(['dir/file.ts']);
+    expect(r.forbidden).toEqual([]);
+  });
+
+  it('④ 同一 Scope 内 forbid 优先于 allow；有兄弟 Scope 认领时则归其所有', () => {
+    const A = scope('A', ['dir/**'], ['dir/file.ts']);
+    const lone = computeOwnership(['dir/file.ts'], [A]);
+    expect(lone.owned).toEqual([]);
+    expect(lone.forbidden).toEqual(['dir/file.ts']);
+
+    const B = scope('B', ['dir/file.ts']);
+    const withSibling = computeOwnership(['dir/file.ts'], [A, B]);
+    expect(withSibling.owned).toEqual(['dir/file.ts']);
+    expect(withSibling.forbidden).toEqual([]);
+  });
+
+  it('⑤ 无任何 Scope 时只判 unowned，不误报 forbidden', () => {
+    const r = computeOwnership(['src/x.ts'], []);
+    expect(r.owned).toEqual([]);
+    expect(r.unowned).toEqual(['src/x.ts']);
+    expect(r.forbidden).toEqual([]);
   });
 });

@@ -104,6 +104,7 @@
       "scripts/test_governance.test.mjs",
       "scripts/generate_adus.mjs",
       "scripts/audit_taskflow_governance.mjs",
+      "scripts/scope_ownership.mjs",
       "docs/00_core/A-CORE-C-P-01_APC.md"
     ],
     "executable_globs": [
@@ -235,6 +236,7 @@
         "src/store/themeStore*",
         "src/components/settings/SettingsModal.tsx",
         "src/components/settings/SettingsPlaceholders.tsx",
+        "src/components/ui/**",
         "src-tauri/capabilities/**"
       ],
       "test_globs": [
