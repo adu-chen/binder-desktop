@@ -31,7 +31,13 @@ import {
   setDocxV2BaseSession,
 } from "../docxEngine/index";
 import { clearDocxV2Session, updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
-import { clearHtmlUdeSession, serializeHtmlUdeForDisk, upsertHtmlUdeSession } from "../htmlUde";
+import {
+  acceptHtmlUdeProposal,
+  clearHtmlUdeSession,
+  compactHtmlUdeSessionOnSave,
+  serializeHtmlUdeForDisk,
+  upsertHtmlUdeSession,
+} from "../htmlUde";
 import { edViewPrefsStore } from "../store/edViewPrefsStore";
 import { normalizeTextDirection } from "../components/ed/extensions/verticalTextLayout";
 import { clearExternalSession, clearExternalSessionsUnder } from "./edSessionAdapter";
@@ -240,6 +246,9 @@ async function acceptAppliedPendingDiffsForSave(relPath: string, currentLogicalC
           }
         : {}),
     });
+    if (session?.editFormat === "html_file") {
+      acceptHtmlUdeProposal(relPath, diff.diffId);
+    }
     // 状态广播通常会同步到达；此处在 command 成功后补投影，避免保存返回前卡片仍显示 pending。
     deStore.applyBackendState(diff.diffId, "Accepted", true);
   }
@@ -843,7 +852,9 @@ async function saveTextSession(path: string, content: string, override = false):
     }
     edStore.updateContent(path, normalizedContent);
     if (session.editFormat === "html_file") {
-      upsertHtmlUdeSession(path, normalizedContent);
+      if (!compactHtmlUdeSessionOnSave(path, normalizedContent)) {
+        upsertHtmlUdeSession(path, normalizedContent);
+      }
     }
     const sess = edStore.getSnapshot().sessions[path];
     if (sess) {

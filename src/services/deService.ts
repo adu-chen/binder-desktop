@@ -29,7 +29,13 @@ import {
   reverseRichDocInactiveBlockDiff,
 } from "./edRichDocDiffRuntime";
 import { updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
-import { upsertHtmlUdeSession } from "../htmlUde";
+import {
+  acceptHtmlUdeProposal,
+  getHtmlUdeSession,
+  rejectHtmlUdeProposal,
+  replayHtmlJournal,
+  upsertHtmlUdeSession,
+} from "../htmlUde";
 import { parseMarkdownForEditing } from "../components/ed/markdown/markdownCodec";
 import type { JSONContent } from "@tiptap/core";
 import { captureWorkspaceScope } from "./agWorkspaceRuntime";
@@ -934,6 +940,9 @@ export async function acceptDiff(diffId: string): Promise<void> {
           expiredReason: "document_revision_advanced",
           errorCode: result.reason ?? "WS_CREATE_BUNDLE_BASELINE_ADVANCED",
         });
+      } else if (session.editFormat === "html_file") {
+        // SYS-HTML-1-3：接受 HTML 提案后封存对应日志条目，防止后续误回滚。
+        acceptHtmlUdeProposal(diff.relPath, diffId);
       }
       return;
     }
@@ -1047,11 +1056,19 @@ export async function rejectDiff(diffId: string): Promise<void> {
         }
       : undefined;
     const inactiveSession = inactiveDraft ? edStore.getSnapshot().sessions[inactiveDraft.relPath] : undefined;
+    const htmlTargetSession = diff?.relPath ? edStore.getSnapshot().sessions[diff.relPath] : undefined;
+    const htmlUdeSnapshot = diff?.draftApplied && diff.relPath && htmlTargetSession?.editFormat === "html_file"
+      ? getHtmlUdeSession(diff.relPath)
+      : null;
+    const hasHtmlJournalEntry = Boolean(
+      htmlUdeSnapshot?.journal.some((entry) => entry.diffId === diffId && !entry.tombstoned),
+    );
     const canBlockLevelReverseInactive = Boolean(
       inactiveSession
       && inactiveSession.content !== null
       && (
         (inactiveSession.editFormat === "html" && (diff?.blockOpsPayload || diff?.patchKind === "replace_block"))
+        || (inactiveSession.editFormat === "html_file" && hasHtmlJournalEntry)
         || (inactiveSession.editFormat !== "html" && diff?.patchKind === "replace_block" && typeof diff.blockIndex === "number")
       ),
     );
@@ -1064,15 +1081,18 @@ export async function rejectDiff(diffId: string): Promise<void> {
       deStore.setLocalView(diffId, "conflict", { errorCode: "ED_OPEN_SESSION_AFTER_MISMATCH" });
       return;
     }
-    // G-5: 活跃文档整文档回滚（ude_batch / style_ops / table_ops / image_ops）经 DiffPreviewCoordinator 执行 LIFO 乱序守卫
-    const lifoCheck = checkActiveWholeDocLifoGuard(
-      deStore.getSnapshot().diffs,
-      diff,
-      edStore.getSnapshot().openPath,
-    );
-    if (!lifoCheck.ok) {
-      deStore.setLocalView(diffId, "conflict", { errorCode: lifoCheck.errorCode });
-      return;
+    // G-5: 活跃文档整文档回滚（ude_batch / style_ops / table_ops / image_ops）经 DiffPreviewCoordinator 执行 LIFO 乱序守卫；
+    // HTML 可屏蔽事务日志支持任意顺序 tombstone + replay，无需整篇 LIFO 阻断。
+    if (!hasHtmlJournalEntry) {
+      const lifoCheck = checkActiveWholeDocLifoGuard(
+        deStore.getSnapshot().diffs,
+        diff,
+        edStore.getSnapshot().openPath,
+      );
+      if (!lifoCheck.ok) {
+        deStore.setLocalView(diffId, "conflict", { errorCode: lifoCheck.errorCode });
+        return;
+      }
     }
     const activeEditor = diff?.draftApplied && diff.blockOpsPayload && diff.relPath === edStore.getSnapshot().openPath ? getActiveEditor() : null;
     if (diff?.draftApplied && diff.blockOpsPayload && diff.relPath === edStore.getSnapshot().openPath) {
@@ -1104,6 +1124,29 @@ export async function rejectDiff(diffId: string): Promise<void> {
           }
           precomputedInactivePmDoc = rev.restoredPmDoc;
           precomputedInactiveContent = rev.restoredContent;
+        } else if (inactiveSession.editFormat === "html_file" && hasHtmlJournalEntry && htmlUdeSnapshot) {
+          // SYS-HTML-1-3（P0-3）：非活动/无头 HTML 先纯函数预演 tombstone+replay，零副作用校验冲突。
+          const tombstoned = htmlUdeSnapshot.journal.map((entry) =>
+            entry.diffId === diffId ? { ...entry, tombstoned: true } : entry,
+          );
+          const preflight = replayHtmlJournal(
+            htmlUdeSnapshot.originSource,
+            tombstoned,
+            htmlUdeSnapshot.journalCursor,
+          );
+          if (preflight.ok) {
+            precomputedInactiveContent = preflight.source;
+          } else if (
+            inactiveDraft.afterContent !== undefined
+            && inactiveSession.content !== inactiveDraft.afterContent
+          ) {
+            deStore.setLocalView(diffId, "conflict", {
+              errorCode: preflight.conflict?.reason ?? "ED_OPEN_SESSION_AFTER_MISMATCH",
+            });
+            return;
+          } else if (inactiveDraft.baseContent !== undefined) {
+            precomputedInactiveContent = inactiveDraft.baseContent;
+          }
         } else if (diff?.patchKind === "replace_block" && typeof diff.blockIndex === "number") {
           // W2.3/W3：非激活纯文本行级拒绝前校验目标行仍匹配 diff.after，防止覆盖后续编辑。
           const normalizedLines = inactiveSession.content.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
@@ -1130,7 +1173,14 @@ export async function rejectDiff(diffId: string): Promise<void> {
     // 活跃文档回滚前置执行（失败直接中止，不触达 de.reject_diff）
     let activeRollbackKind: "none" | "block_ops" | "whole_doc" | "replace_block" = "none";
     let activePreRollbackContent: string | null = null;
+    let activeWholeDocRestoredContent: string | null = null;
     let activePreRollbackPmDoc: Record<string, unknown> | undefined;
+    let activePreRollbackHtmlSession: {
+      source: string;
+      revision: number;
+      journal: NonNullable<typeof htmlUdeSnapshot>["journal"];
+      journalCursor: number;
+    } | null = null;
     let activeHasPostDraftEdit = false;
 
     const compensateActiveRollback = () => {
@@ -1140,6 +1190,13 @@ export async function rejectDiff(diffId: string): Promise<void> {
         return;
       }
       if (activeRollbackKind === "whole_doc" && activePreRollbackContent !== null) {
+        if (activePreRollbackHtmlSession) {
+          upsertHtmlUdeSession(openPath, activePreRollbackHtmlSession.source, {
+            revision: activePreRollbackHtmlSession.revision,
+            journal: activePreRollbackHtmlSession.journal,
+            journalCursor: activePreRollbackHtmlSession.journalCursor,
+          });
+        }
         const hostAdapter = getDiffHostAdapter(resolveDiffHostKindForDiff(diff));
         if (hostAdapter?.rollbackDocumentDraft) {
           hostAdapter.rollbackDocumentDraft(openPath, activePreRollbackContent);
@@ -1185,13 +1242,30 @@ export async function rejectDiff(diffId: string): Promise<void> {
         activeHasPostDraftEdit = diff.draftAfterContent !== undefined
           && activePreRollbackContent !== null
           && activePreRollbackContent !== diff.draftAfterContent;
+        let rollbackTargetContent = diff.draftBaseContent;
+        if (editFormat === "html_file" && hasHtmlJournalEntry && htmlUdeSnapshot) {
+          // SYS-HTML-1-3（P0-3）：活跃 HTML 优先经可屏蔽事务日志 tombstone+replay 精准回滚，保留后置人工编辑与兄弟提案。
+          activePreRollbackHtmlSession = {
+            source: htmlUdeSnapshot.source,
+            revision: htmlUdeSnapshot.docRevision,
+            journal: htmlUdeSnapshot.journal,
+            journalCursor: htmlUdeSnapshot.journalCursor,
+          };
+          const rej = rejectHtmlUdeProposal(openPath, diffId);
+          if (rej.ok && rej.nextSource !== undefined) {
+            rollbackTargetContent = rej.nextSource;
+          } else if (rej.conflict && activeHasPostDraftEdit) {
+            deStore.setLocalView(diffId, "conflict", { errorCode: rej.conflict.reason });
+            return;
+          }
+        }
         const hostKind = resolveDiffHostKindForDiff(diff);
         const hostAdapter = getDiffHostAdapter(hostKind);
         const restored = hostAdapter?.rollbackDocumentDraft
-          ? hostAdapter.rollbackDocumentDraft(openPath, diff.draftBaseContent)
+          ? hostAdapter.rollbackDocumentDraft(openPath, rollbackTargetContent)
           : applyEditOps([{
               op: "replace_document",
-              content: diff.draftBaseContent,
+              content: rollbackTargetContent,
               format: editFormat,
               contentFormat,
               ...(diff.draftBasePmDoc ? { pmDoc: diff.draftBasePmDoc } : {}),
@@ -1200,6 +1274,7 @@ export async function rejectDiff(diffId: string): Promise<void> {
           deStore.setLocalView(diffId, "error", { errorCode: "ED_DRAFT_ROLLBACK_RESTORE_FAILED" });
           return;
         }
+        activeWholeDocRestoredContent = rollbackTargetContent;
         activeRollbackKind = "whole_doc";
       } else if (diff.blockId) {
         const located = applyEditOps([{ op: "replace_block", blockId: diff.blockId, text: diff.before }]);
@@ -1268,6 +1343,16 @@ export async function rejectDiff(diffId: string): Promise<void> {
           }
         }
         edStore.updateContent(inactiveDraft.relPath, precomputedInactiveContent);
+        if (inactiveSession.editFormat === "html_file") {
+          if (hasHtmlJournalEntry) {
+            const committed = rejectHtmlUdeProposal(inactiveDraft.relPath, diffId);
+            if (!committed.ok) {
+              upsertHtmlUdeSession(inactiveDraft.relPath, precomputedInactiveContent);
+            }
+          } else {
+            upsertHtmlUdeSession(inactiveDraft.relPath, precomputedInactiveContent);
+          }
+        }
         if (restoredPmDoc) {
           updateDocxV2PmDoc(inactiveDraft.relPath, restoredPmDoc);
         }
@@ -1319,9 +1404,10 @@ export async function rejectDiff(diffId: string): Promise<void> {
       if (diff.patchKind === "ude_batch") {
         restoreRichDocUdeSideDomains(diff, openPath);
       }
-      edStore.updateContent(openPath, diff.draftBaseContent);
-      // draftBaseDirty（前置脏态）与 activeHasPostDraftEdit（后置编辑）二者取或。
-      if (diff.draftBaseDirty || activeHasPostDraftEdit) {
+      const restoredContent = activeWholeDocRestoredContent ?? diff.draftBaseContent;
+      edStore.updateContent(openPath, restoredContent);
+      // draftBaseDirty（前置脏态）、activeHasPostDraftEdit（后置编辑）或回放结果偏离草稿基线（保留了人工/兄弟修改）三者取或。
+      if (diff.draftBaseDirty || activeHasPostDraftEdit || restoredContent !== diff.draftBaseContent) {
         edStore.setTabState(openPath, "dirty");
       } else if (diff.draftBaseTabState) {
         edStore.setTabState(openPath, diff.draftBaseTabState);

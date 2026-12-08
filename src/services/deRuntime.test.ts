@@ -969,6 +969,51 @@ describe("deService 草稿 diff 裁决", () => {
 
     expect(lastCommand()).toBe("de.reject_diff");
     expect(edStore.getSnapshot()).toMatchObject({ loadedContent: "旧", tabState: "dirty" });
+
+    // SYS-HTML-1-3（P0-3）：HTML 可屏蔽事务日志拒绝 AI 提案时经 tombstone+replay 保留后置手工编辑。
+    const {
+      clearHtmlUdeSession,
+      getHtmlUdeSession,
+      runHtmlUdeSessionTransaction,
+      upsertHtmlUdeSession,
+    } = await import("../htmlUde");
+    clearHtmlUdeSession("report.html");
+    const originHtml = "<!DOCTYPE html><html><body><h1>标题</h1><p>正文</p></body></html>";
+    const s0 = upsertHtmlUdeSession("report.html", originHtml, { revision: 1, resetJournal: true });
+    const h1Sid = s0.parseMap.elements.find((el) => el.tag === "h1")!.sid;
+    const pSid = s0.parseMap.elements.find((el) => el.tag === "p")!.sid;
+    const aiRes = runHtmlUdeSessionTransaction(
+      "report.html",
+      { operations: [{ op: "set_text", sid: h1Sid, text: "AI标题" }] },
+      { origin: "agent", diffId: "d-html-1" },
+    );
+    expect(aiRes.ok).toBe(true);
+    const userRes = runHtmlUdeSessionTransaction(
+      "report.html",
+      { operations: [{ op: "set_text", sid: pSid, text: "人工后置正文" }] },
+      { origin: "user" },
+    );
+    expect(userRes.ok).toBe(true);
+    edStore.loadDoc("report.html", userRes.nextSource, 1, null, "html_file", "text");
+    deStore.addDiff({
+      diffId: "d-html-1",
+      blockId: "",
+      relPath: "report.html",
+      title: "修改 HTML 标题",
+      before: originHtml,
+      after: aiRes.nextSource,
+      state: "pending",
+      draftApplied: true,
+      draftBaseContent: originHtml,
+      draftAfterContent: aiRes.nextSource,
+      draftBaseTabState: "saved",
+    });
+    edLocateMock.getActiveDocumentContent.mockReturnValue(userRes.nextSource);
+    await rejectDiff("d-html-1");
+    expect(edStore.getSnapshot().loadedContent).toContain("<h1>标题</h1>");
+    expect(edStore.getSnapshot().loadedContent).toContain("<p>人工后置正文</p>");
+    expect(getHtmlUdeSession("report.html")?.source).toContain("<p>人工后置正文</p>");
+    clearHtmlUdeSession("report.html");
   });
 });
 }

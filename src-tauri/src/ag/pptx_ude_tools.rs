@@ -119,6 +119,14 @@ pub fn pptx_edit_definition_json() -> Value {
     })
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-018-QUERY-AG-AG-TOOL-326
+ * type:     QUERY
+ * chain:    AG-TOOL
+ * rules:    BR-AG-DATA-018
+ * boundary: in=PptxCatalogCategoryAndQueryFilter | out=BoundedPptxOpCatalogJson | does_not=mutate_presentation_or_disk
+ */
 /// 执行 `pptx_op_catalog`（纯只读确定性，不依赖工作区或 DB 锁）。
 pub fn exec_pptx_op_catalog(
     _ctx: &super::blocks::AgentReadContext,
@@ -127,6 +135,14 @@ pub fn exec_pptx_op_catalog(
     crate::doc::pptx_agent::exec_pptx_op_catalog(args)
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-018-QUERY-AG-AG-TOOL-327
+ * type:     QUERY
+ * chain:    AG-TOOL
+ * rules:    BR-AG-DATA-018
+ * boundary: in=WorkspacePptxRelPathAndInspectScope | out=BoundedPptxDeckOrSlideInspectionJson | does_not=mutate_session_revision_or_disk
+ */
 /// 执行 `pptx_inspect`（优先读活动 PPTX 脏会话，未打开时只读磁盘）。
 pub(crate) fn exec_pptx_inspect(
     state: &AppState,
