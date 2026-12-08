@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-08T15:25:31.718Z -->
+<!-- 最后生成时间：2026-12-08T17:07:22.161Z -->
 
 ### 模块编码表
 
@@ -575,7 +575,7 @@
 | BR-CORE-STATE-003 | STATE | DE-DIFF, ED-EDIT, ED-DECOR, WS-SAVE | docs/00_core/A-CORE-C-T-01_三态模型.md | registered | src-tauri/src/ipc/system_tests.rs::opened_background_diff_migrates_to_logical_review_without_disk_write, src/services/deRuntime.test.ts::promotePendingDiffOnOpen：目标打开后只迁移到 LogicalState 路径，保持 pending, src/services/deRuntime.test.ts::rejectDiff：打开后迁移的非活动 LogicalState 可回滚且卡片仍可拒绝 |
 | BR-ACCT-STATE-001 | STATE | CLOUD-AUTH | docs/01_modules/ACCT/A-ACCT-M-T-01_账号会话技术设计.md | registered | src-tauri/src/acct/session.rs::delegates_to_sys_and_clears_on_unauth, src-tauri/src/acct/session.rs::prompt_only_when_needed_no_repeat_no_offline_disturb, src-tauri/src/acct/session.rs::reauth_required_triggers_reliably |
 | BR-ACCT-DATA-001 | DATA | CLOUD-AUTH | docs/01_modules/ACCT/A-ACCT-M-T-01_账号会话技术设计.md | registered | src-tauri/src/acct/token.rs::corrupt_payload_is_deleted_not_crashing, src-tauri/src/acct/token.rs::expiry_and_restore_roundtrip, src-tauri/src/acct/token.rs::missing_store_entry_is_unauthenticated, src-tauri/src/acct/token.rs::renew_success_replaces_failure_clears, src-tauri/src/acct/token.rs::store_and_clear_leaves_no_residue |
-| BR-ACCT-DATA-002 | DATA | CLOUD-AUTH | docs/01_modules/ACCT/A-ACCT-M-T-01_账号会话技术设计.md | registered | src-tauri/src/ent/gateway.rs::account_is_masked_for_ipc_projection, src-tauri/src/ent/gateway.rs::dev_auth_boundary_requires_debug_and_explicit_flag, src-tauri/src/ent/gateway.rs::prod_gateway_requires_https_and_rejects_loopback |
+| BR-ACCT-DATA-002 | DATA | CLOUD-AUTH | docs/01_modules/ACCT/A-ACCT-M-T-01_账号会话技术设计.md | registered | MISSING |
 | BR-AG-DATA-017 | DATA | AG-VISUAL-WORKBENCH | docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md | registered | src-tauri/src/ag/ui_tools.rs::build_visual_capture_attachment_validates_mime_size_and_data_only_envelope, src-tauri/src/ag/ui_tools.rs::format_bridge_response_json_preserves_payload_and_propagates_ipc_error, src-tauri/tests/sm_broadcast.rs::ui_bridge_tauri_event_roundtrip_end_to_end |
 | BR-AG-DATA-018 | DATA | AG-ACTION-ENGINE | docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md | registered | src-tauri/src/action_engine/registry.rs::registry_rejects_duplicates_and_tracks_ui_mounted_availability, src-tauri/src/ag/docx_ude_tools.rs::docx_edit_model_receipt_strips_prepared_operations_and_base64_image_data_uris, src-tauri/src/ag/docx_ude_tools.rs::docx_op_catalog_column_chart_query_and_block_domain_return_series_color_spec_directly, src-tauri/src/ag/prompts.rs::html_craft_prompt_declares_ude_primitives, src-tauri/src/ag/skill_registry.rs::load_skill_enforces_dedup_max_per_call_budget_and_path_traversal_guard, src-tauri/tests/sm_broadcast.rs::action_engine_v2_end_to_end_red_team_and_nfr_benchmarks |
 | BR-AG-STATE-006 | STATE | AG-VISUAL-WORKBENCH | docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md | registered | src-tauri/src/ag/turn_loop_batch.rs::sm_ag_05_passes_warning_only_audit_and_only_refines_on_error, src-tauri/src/ag/visual_self_check.rs::direct_ui_capture_visual_transitions_through_sm_ag_05_and_invalidates_on_edit, src-tauri/src/ag/visual_self_check.rs::invalidate_on_document_mutation_clears_check_passed_and_requires_recheck, src-tauri/src/ag/visual_self_check.rs::observer_bridge_and_native_admissions_are_recorded_distinctly, src-tauri/src/ag/visual_self_check.rs::self_check_exhausts_budget_after_two_refinement_rounds_preventing_loop, src-tauri/src/ag/visual_self_check.rs::self_check_refines_within_budget_and_passes_when_clean, src-tauri/src/ag/visual_self_check.rs::terminal_state_rejects_late_events_and_cancel_works_from_any_active_state, src-tauri/src/ag/visual_self_check.rs::text_only_model_is_forbidden_from_entering_capturing_visual |
@@ -595,7 +595,7 @@
 | BR-AG-OBS-001 | OBS | AG-TURN, AG-TOOL | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/target_set.rs::append_task_run_targets_with_trace_propagates_turn_id_and_falls_back_to_agent_turns, src-tauri/src/ag/tool_exec.rs::evidence_ledger_is_derived_from_runtime_context_and_successful_readonly_tools, src-tauri/src/ag/turn_events.rs::protocol_diagnostics_and_reconciliation_log_only_fixed_fields, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_long_history_survives_initial_and_tool_continuation_without_authority_change, src-tauri/src/ag/turn_runtime.rs::output_length_freezes_execution_and_delivers_one_failure_baseline_with_actual_capacity |
 | BR-AG-DATA-002 | DATA | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/assist_prompt.rs::assist_messages_cap_oversized_selection_and_prefix, src-tauri/src/ag/assist_prompt.rs::assist_messages_omit_host_internal_coordinates, src-tauri/src/ag/assist_prompt.rs::inline_message_prefers_refinement_base_text, src-tauri/src/ag/block_ops.rs::delete_node_allows_content_block_and_rejects_container, src-tauri/src/ag/block_ops.rs::insert_new_block_gets_fallback_unique_block_id, src-tauri/src/ag/compaction.rs::apply_compaction_summary_with_pinned_preserves_plan_anchors_and_loaded_skills, src-tauri/src/ag/context.rs::budget_ledger_matches_wire_unicode_escaping_and_unknown_layers, src-tauri/src/ag/context.rs::layer_order_is_fixed_and_matches_enum, src-tauri/src/ag/context.rs::prompt_package_v2_trace_changes_with_dynamic_source_and_records_truncation, src-tauri/src/ag/turn_loop_batch.rs::docx_op_catalog_dedup_resets_after_l2_compaction, src-tauri/src/ag/turn_loop_budget.rs::l2_compaction_dedup_reset_count_survives_audit_metadata_allowlist, src-tauri/src/ag/turn_prompt.rs::edit_resume_message_distinguishes_previewed_from_background_pending_proposals, src-tauri/src/ag/turn_prompt.rs::edit_resume_message_projects_only_this_session_pending_proposals, src-tauri/src/ag/turn_prompt.rs::model_visible_agent_context_facts_keeps_only_previewed_pending_previews, src-tauri/src/ag/turn_prompt.rs::production_history_assembly_preserves_long_prior_answer_without_a_second_budget, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_long_history_survives_initial_and_tool_continuation_without_authority_change, src-tauri/src/ag/turn_runtime.rs::preserve_prefix_on_decision_resume_keeps_segment1_prefix_byte_identical_and_appends_new_doc |
 | BR-AG-STATE-004 | STATE | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/turn_runtime.rs::runtime_profile_is_required_and_unknown_values_fail_closed |
-| BR-AG-STATE-003 | STATE | AG-ASSIST | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/assist.rs::dismiss_anchor_lost_and_terminals_frozen, src-tauri/src/ag/assist.rs::parse_underflow_remains_visible_to_caller, src-tauri/src/ag/assist.rs::parses_autocomplete_candidates_from_fenced_multiline_or_object_json, src-tauri/src/ag/assist.rs::parses_autocomplete_candidates_from_json_or_numbered_lines, src-tauri/src/ag/assist.rs::throttle_gate_request_present_accept_and_silent_paths, src-tauri/src/ag/assist_prompt.rs::autocomplete_message_keeps_json_candidate_contract, src-tauri/src/ent/gateway.rs::fixed_assist_stream_requires_valid_utf8_and_one_complete_text_response, src/components/ag/AgentUI.test.tsx::does not pick while composing text, src/components/ag/AgentUI.test.tsx::ignores numeric picks outside editor keyboard scope, src/components/ag/AgentUI.test.tsx::keeps a visible empty state when generation returns no suggestions, src/components/ed/EditorCore.test.tsx::成功时经 ED apply 恰好一次并回写 accept, src/services/agRuntime.test.ts::finishes assist lifecycle with terminal event, src/services/agRuntime.test.ts::forwards assist anchor context and returns autocomplete candidates, src/sheet/sheetCore.test.ts::解析 TSV 并去除代码围栏, src/store/assistRuntime.test.ts::can keep the top placement adjacent with an explicit inline height, src/store/assistRuntime.test.ts::compresses only when the visible host boundary is genuinely narrow, src/store/assistRuntime.test.ts::debounces repeated assist triggers, src/store/assistRuntime.test.ts::drops returned content after the active assist session closes, src/store/assistRuntime.test.ts::flips autocomplete above the cursor near the lower boundary, src/store/assistRuntime.test.ts::ignores stale autocomplete suggestions after a newer request starts, src/store/assistRuntime.test.ts::keeps autocomplete failure reason for diagnostics, src/store/assistRuntime.test.ts::keeps the overlay inside a narrow visible boundary, src/store/assistRuntime.test.ts::keeps the preferred control width when the document anchor is visually zoomed, src/store/assistRuntime.test.ts::places autocomplete below the cursor by default, src/store/assistRuntime.test.ts::places inline assist above and centered on the selection, src/store/assistRuntime.test.ts::prefers end alignment for autocomplete when close to the right boundary, src/store/assistRuntime.test.ts::replaces inline request id for refine and ignores stale preview, src/store/assistRuntime.test.ts::updates only the current visual anchor during reposition, src/store/assistRuntime.test.ts::uses a compact inline height to keep the popover adjacent to the selection, src/store/assistRuntime.test.ts::uses end alignment when autocomplete would overflow to the right |
+| BR-AG-STATE-003 | STATE | AG-ASSIST | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/assist.rs::dismiss_anchor_lost_and_terminals_frozen, src-tauri/src/ag/assist.rs::parse_underflow_remains_visible_to_caller, src-tauri/src/ag/assist.rs::parses_autocomplete_candidates_from_fenced_multiline_or_object_json, src-tauri/src/ag/assist.rs::parses_autocomplete_candidates_from_json_or_numbered_lines, src-tauri/src/ag/assist.rs::throttle_gate_request_present_accept_and_silent_paths, src-tauri/src/ag/assist_prompt.rs::autocomplete_message_keeps_json_candidate_contract, src/components/ag/AgentUI.test.tsx::does not pick while composing text, src/components/ag/AgentUI.test.tsx::ignores numeric picks outside editor keyboard scope, src/components/ag/AgentUI.test.tsx::keeps a visible empty state when generation returns no suggestions, src/components/ed/EditorCore.test.tsx::成功时经 ED apply 恰好一次并回写 accept, src/services/agRuntime.test.ts::finishes assist lifecycle with terminal event, src/services/agRuntime.test.ts::forwards assist anchor context and returns autocomplete candidates, src/sheet/sheetCore.test.ts::解析 TSV 并去除代码围栏, src/store/assistRuntime.test.ts::can keep the top placement adjacent with an explicit inline height, src/store/assistRuntime.test.ts::compresses only when the visible host boundary is genuinely narrow, src/store/assistRuntime.test.ts::debounces repeated assist triggers, src/store/assistRuntime.test.ts::drops returned content after the active assist session closes, src/store/assistRuntime.test.ts::flips autocomplete above the cursor near the lower boundary, src/store/assistRuntime.test.ts::ignores stale autocomplete suggestions after a newer request starts, src/store/assistRuntime.test.ts::keeps autocomplete failure reason for diagnostics, src/store/assistRuntime.test.ts::keeps the overlay inside a narrow visible boundary, src/store/assistRuntime.test.ts::keeps the preferred control width when the document anchor is visually zoomed, src/store/assistRuntime.test.ts::places autocomplete below the cursor by default, src/store/assistRuntime.test.ts::places inline assist above and centered on the selection, src/store/assistRuntime.test.ts::prefers end alignment for autocomplete when close to the right boundary, src/store/assistRuntime.test.ts::replaces inline request id for refine and ignores stale preview, src/store/assistRuntime.test.ts::updates only the current visual anchor during reposition, src/store/assistRuntime.test.ts::uses a compact inline height to keep the popover adjacent to the selection, src/store/assistRuntime.test.ts::uses end alignment when autocomplete would overflow to the right |
 | BR-AG-DATA-006 | DATA | AG-MODEL-CATALOG | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src/store/assistRuntime.test.ts::keeps source layering across preset defaults and byok additions, src/store/assistRuntime.test.ts::migrates the retired deepseek-pro preset to deepseek-v4-pro, src/store/assistRuntime.test.ts::replaces a colliding manual BYOK entry with cloud preset metadata |
 | BR-AG-DATA-007 | DATA | AG-MODEL-CATALOG | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/turn_control.rs::resumed_turn_keeps_initial_model_even_when_client_selection_changes, src/components/ag/AgentUI.test.tsx::聊天菜单同步 Flash 预设，但保留旧选择直到用户手动切换, src/services/agRuntime.test.ts::forwards provider/model into ag_request_assist, src/services/agRuntime.test.ts::openAutocompleteAssist 解析能力偏好模型并透传, src/services/agRuntime.test.ts::rejects an unavailable selected AgentEdit model before invoking the backend, src/store/assistRuntime.test.ts::does not replace a removed global choice or a preset missing from refreshed catalog, src/store/assistRuntime.test.ts::keeps an unavailable explicit choice instead of falling back, src/store/assistRuntime.test.ts::resolves explicit capability preference to the specified model, src/store/assistRuntime.test.ts::resolves followGlobal to the global default model |
 | BR-AG-DATA-009 | DATA | AG-TOOL | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/edit_runtime_tests.rs::block_ops_target_existence_distinguishes_replace_document |
@@ -605,11 +605,11 @@
 | BR-AG-DATA-016 | DATA | AG-TOOL | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/format_convert_tools.rs::format_convert_supports_txt_md_pair_discloses_loss_and_rejects_unsupported_formats |
 | BR-AG-VERIFY-002 | VERIFY | AG-VISUAL-WORKBENCH | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/ui_tools.rs::authorize_ui_tool_enforces_four_tiers_vision_downgrade_and_x_forbid_012, src-tauri/src/ag/ui_tools.rs::build_visual_capture_attachment_validates_mime_size_and_data_only_envelope, src-tauri/tests/sm_broadcast.rs::ui_bridge_tauri_event_roundtrip_end_to_end |
 | BR-AG-VERIFY-003 | VERIFY | AG-ACTION-ENGINE | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/policy_engine.rs::policy_engine_enforces_three_hard_gates_and_opens_s0_s1_by_default, src-tauri/src/ag/policy_engine.rs::policy_engine_gates_collaborative_file_creation_readonly_and_workbook_targets, src-tauri/src/ag/tool_registry.rs::explicit_delete_authorization_enforces_guardrails, src-tauri/tests/sm_broadcast.rs::action_engine_v2_end_to_end_red_team_and_nfr_benchmarks |
-| BR-AG-DATA-019 | DATA | AG-MODEL-CATALOG | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/vision_tools.rs::cold_start_vision_support_is_stable_across_sessions_via_gateway_snapshot_and_descriptor_seed, src-tauri/src/ag/vision_tools.rs::read_image_parses_png_dimensions_encodes_base64_and_gates_vision_models, src-tauri/src/ent/gateway.rs::ensure_model_catalog_for_persists_snapshot_and_hydrates_isolated_cold_cache, src/services/agRuntime.test.ts::startTurn forwards public L3 modelDescriptor capabilities without secrets |
+| BR-AG-DATA-019 | DATA | AG-MODEL-CATALOG | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/vision_tools.rs::cold_start_vision_support_is_stable_across_sessions_via_gateway_snapshot_and_descriptor_seed, src-tauri/src/ag/vision_tools.rs::read_image_parses_png_dimensions_encodes_base64_and_gates_vision_models, src/services/agRuntime.test.ts::startTurn forwards public L3 modelDescriptor capabilities without secrets |
 | BR-AG-DATA-020 | DATA | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/attachments.rs::stage_unstage_and_build_multimodal_user_content_enforces_isolation_and_modality_gate |
 | BR-AG-DATA-021 | DATA | AG-ACTION-ENGINE | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/map/color.rs::builds_quantile_breaks_and_legend_ranges, src-tauri/src/map/color.rs::parses_and_normalizes_colors, src-tauri/src/map/color.rs::value_position_grows_with_value, src-tauri/src/map/data.rs::decodes_natural_earth_countries_with_real_geometry, src-tauri/src/map/interactive.rs::wraps_map_into_self_contained_interactive_fragment, src-tauri/src/map/mod.rs::china_scope_fails_closed_with_compliance_reason, src-tauri/src/map/mod.rs::interactive_mode_emits_html_fragment_and_persists_it, src-tauri/src/map/mod.rs::persists_png_and_svg_under_workspace_assets_and_reuses_cache, src-tauri/src/map/mod.rs::renders_end_to_end_and_names_asset_by_content_hash, src-tauri/src/map/projection.rs::projects_world_into_canvas_within_padding, src-tauri/src/map/raster.rs::rasterizes_svg_to_png_magic_bytes, src-tauri/src/map/render.rs::legacy_highlight_spec_still_renders, src-tauri/src/map/render.rs::rejects_unmatched_values_instead_of_drawing_empty_map, src-tauri/src/map/render.rs::renders_choropleth_world_map_with_legend_and_markers, src-tauri/src/map/spec.rs::auto_resolution_follows_viewport_span, src-tauri/src/map/spec.rs::parses_legacy_and_data_driven_fields, src-tauri/src/map/spec.rs::rejects_china_scope_with_compliance_reason, src-tauri/src/map/spec.rs::rejects_invalid_bbox_and_unsorted_breaks |
 | BR-AG-OBS-002 | OBS | AG-TURN, AG-ACTION-ENGINE, AG-ASSIST | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | scripts/release_macos.test.mjs::assertReleaseBuildForbidsEvalTrace：正式发布配置放行，任意 eval-trace 注入硬拒绝, src-tauri/src/ag/action_meta_tools.rs::action_discover_and_policy_telemetry_never_leak_raw_query_or_break_denial, src-tauri/src/ag/dev_log.rs::sanitize_meta_strips_secrets_content_and_host_abs_paths, src-tauri/src/ag/dev_log.rs::sink_writes_dual_tracks_with_monotonic_seq_and_no_duplicates, src-tauri/src/ag/dev_log.rs::workspace_hash_redacts_host_path_to_12_hex_chars, src-tauri/src/ag/prompt_runtime.rs::prompt_prefix_fingerprint_detects_stability_and_cache_break_segments, src-tauri/src/ag/target_set.rs::target_set_telemetry_hashes_paths_and_records_g3_rejection, src-tauri/src/ag/tool_platform.rs::observability_tool_hook_preserves_pipeline_outcome_and_emits_sanitized_trace, src-tauri/src/ag/turn_events.rs::audit_metadata_preserves_obs_m0_metrics_and_strips_content_or_secrets, src-tauri/src/ag/turn_loop_budget.rs::l2_compaction_dedup_reset_count_survives_audit_metadata_allowlist, src-tauri/src/ag/turn_tool_dispatch.rs::invoke_action_inner_failure_or_denied_maps_to_outer_failure, src-tauri/src/ent/telemetry.rs::command_event_whitelist_rejects_unknown_event_and_meta, src-tauri/src/ent/telemetry.rs::sanitize_scalar_redacts_email_and_all_path_forms, src-tauri/src/ent/telemetry.rs::sanitize_telemetry_event_strips_sensitive_keys_and_paths, src/services/agRuntime.test.ts::sanitizeFeMeta 剔除正文与密钥键并截断宿主机绝对路径 |
-| BR-AG-OBS-003 | OBS | AG-TURN, AG-TOOL, AG-ACTION-ENGINE, AG-VISUAL-WORKBENCH | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/action_meta_tools.rs::action_discover_and_policy_telemetry_never_leak_raw_query_or_break_denial, src-tauri/src/ag/dev_log.rs::active_trace_context_backfills_missing_trace_and_session_ids, src-tauri/src/ag/dev_log.rs::cargo_test_binaries_never_overwrite_latest_symlink, src-tauri/src/ag/dev_log.rs::sink_rotates_trace_file_and_bounds_ring_buffer_without_panicking, src-tauri/src/ag/dev_log.rs::sink_writes_dual_tracks_with_monotonic_seq_and_no_duplicates, src-tauri/src/ag/dev_log.rs::terminal_summary_is_compact_and_single_line, src-tauri/src/ag/prompt_runtime.rs::prompt_prefix_fingerprint_detects_stability_and_cache_break_segments, src-tauri/src/ag/target_set.rs::target_set_telemetry_hashes_paths_and_records_g3_rejection, src-tauri/src/ag/tool_platform.rs::observability_tool_hook_preserves_pipeline_outcome_and_emits_sanitized_trace, src-tauri/src/ag/turn_events.rs::audit_metadata_preserves_obs_m0_metrics_and_strips_content_or_secrets, src-tauri/src/ent/gateway.rs::gateway_http_response_received_records_uuid_gw_request_id_on_sse_and_error, src-tauri/src/ent/gateway.rs::gateway_sends_correlation_headers_and_observes_request_id, src/services/agRuntime.test.ts::sanitizeFeMeta 剔除正文与密钥键并截断宿主机绝对路径 |
+| BR-AG-OBS-003 | OBS | AG-TURN, AG-TOOL, AG-ACTION-ENGINE, AG-VISUAL-WORKBENCH | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/action_meta_tools.rs::action_discover_and_policy_telemetry_never_leak_raw_query_or_break_denial, src-tauri/src/ag/dev_log.rs::active_trace_context_backfills_missing_trace_and_session_ids, src-tauri/src/ag/dev_log.rs::cargo_test_binaries_never_overwrite_latest_symlink, src-tauri/src/ag/dev_log.rs::sink_rotates_trace_file_and_bounds_ring_buffer_without_panicking, src-tauri/src/ag/dev_log.rs::sink_writes_dual_tracks_with_monotonic_seq_and_no_duplicates, src-tauri/src/ag/dev_log.rs::terminal_summary_is_compact_and_single_line, src-tauri/src/ag/prompt_runtime.rs::prompt_prefix_fingerprint_detects_stability_and_cache_break_segments, src-tauri/src/ag/target_set.rs::target_set_telemetry_hashes_paths_and_records_g3_rejection, src-tauri/src/ag/tool_platform.rs::observability_tool_hook_preserves_pipeline_outcome_and_emits_sanitized_trace, src-tauri/src/ag/turn_events.rs::audit_metadata_preserves_obs_m0_metrics_and_strips_content_or_secrets, src/services/agRuntime.test.ts::sanitizeFeMeta 剔除正文与密钥键并截断宿主机绝对路径 |
 | BR-AG-DATA-004 | DATA | AG-TURN | docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md | registered | src-tauri/src/ag/context.rs::oversized_latest_history_keeps_user_and_marks_unicode_answer_excerpt, src-tauri/src/ag/context.rs::prompt_package_v2_trace_changes_with_dynamic_source_and_records_truncation, src-tauri/src/ag/context.rs::scope_history_separates_same_doc_from_cross_doc, src-tauri/src/ag/model_output.rs::fixed_transport_native_tools_run_real_argument_and_control_validation, src-tauri/src/ag/model_output.rs::fixed_transport_runs_production_control_decoder_without_model_or_editor, src-tauri/src/ag/model_output.rs::prompt_greeting_example_is_valid_control_not_placeholder_json, src-tauri/src/ag/model_output.rs::response_control_is_shared_without_requiring_domain_argument_duplicates, src-tauri/src/ag/prompt_runtime.rs::history_projection_does_not_use_current_prompt_keywords, src-tauri/src/ag/turn_loop_provider.rs::echoed_data_fence_is_stripped_before_delivery, src-tauri/src/ag/turn_prompt.rs::history_fitting_counts_escaping_and_keeps_current_request_references_and_receipts, src-tauri/src/ag/turn_prompt.rs::production_history_assembly_preserves_long_prior_answer_without_a_second_budget, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_action_handoff_corrects_before_prose_and_supports_explicit_stages, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_invalid_control_and_truncation_end_as_error, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_long_history_survives_initial_and_tool_continuation_without_authority_change, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_real_glob_reassembles_regates_and_finishes_once, src-tauri/src/ag/turn_runtime.rs::history_scope_rejects_cross_workspace_session_and_unknown_roles |
 | BR-AG-DATA-005 | DATA | AG-TURN | docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md | registered | src-tauri/src/ag/blocks.rs::reading_projection_preserves_order_cells_entities_and_avoids_nested_duplicates, src-tauri/src/ag/context.rs::budget_exact_threshold_uses_one_global_rounding_step, src-tauri/src/ag/context.rs::budget_ledger_matches_wire_unicode_escaping_and_unknown_layers, src-tauri/src/ag/context.rs::measure_prompt_budget_strips_image_base64_and_charges_fixed_image_tokens, src-tauri/src/ag/context.rs::oversized_latest_history_keeps_user_and_marks_unicode_answer_excerpt, src-tauri/src/ag/context.rs::select_recent_history_keeps_newest_drops_oldest, src-tauri/src/ag/edit_runtime_tests.rs::block_ops_accepts_long_chapter_within_single_call_cap, src-tauri/src/ag/prompt_runtime.rs::budget_stages_and_safe_failure_do_not_include_content, src-tauri/src/ag/prompt_runtime.rs::continuation_reserve_does_not_erase_short_conversation_history, src-tauri/src/ag/prompt_runtime.rs::long_current_doc_edit_guard_allows_after_read_tool, src-tauri/src/ag/prompt_runtime.rs::long_current_doc_uses_manifest_and_requires_tool_read_before_edit, src-tauri/src/ag/prompt_runtime.rs::rejected_output_budget_is_learned_downward_only, src-tauri/src/ag/prompt_runtime.rs::round_output_budget_converges_tool_audit_and_post_decision_rounds, src-tauri/src/ag/tool_exec.rs::read_doc_blocks_scope_returns_only_selected_blocks_without_full_content, src-tauri/src/ag/turn_events.rs::budget_checkpoints_keep_stage_and_ordinals_across_emitter_recreation, src-tauri/src/ag/turn_prompt.rs::history_fitting_counts_escaping_and_keeps_current_request_references_and_receipts, src-tauri/src/ag/turn_prompt.rs::production_history_assembly_preserves_long_prior_answer_without_a_second_budget, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_budget_denial_stops_before_first_or_next_model_call, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_long_history_survives_initial_and_tool_continuation_without_authority_change, src-tauri/src/ag/turn_tool_loop.rs::shrink_session_history_decrements_remaining_excess_and_preserves_newest_turn, src/components/ag/AgentUI.test.tsx::selects the isolated budget scenario and separates internal counts from safe events |
 | BR-AST-DATA-001 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/store.rs::active_excludes_revoked_management_sees_all, src-tauri/src/ast/store.rs::queries_are_workspace_scoped |
@@ -647,8 +647,8 @@
 | BR-ED-DATA-009 | DATA | ED-EDIT | docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md | registered | src/components/ed/EditorCore.test.tsx::工作区 HTML 嵌入块可经 Markdown、编辑器 HTML 快照和 Markdown 重开往返, src/components/ed/EditorCore.test.tsx::组件路径按文档位置编码，普通链接或非工作区引用不升级为嵌入块 |
 | BR-ED-DATA-010 | DATA | ED-EDIT | docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md | registered | src/components/ed/EditorCore.test.tsx::ED-HTML-2-2：⌘F/⌘H 查找替换、无 token 主题注入 :root、A4/缩放与 Delete 删除, src/components/ed/EditorCore.test.tsx::复杂的交互页面与简单静态 HTML 均经 ParseMap 无损索引, src/components/ed/EditorCore.test.tsx::独立 HTML 经 HTML-UDE ParseMap 定位正文并只写回目标区间，保留 Canvas 与脚本原样, src/services/edRuntime.test.ts::ED-HTML-1-2：set_text 拒绝静默拍平子元素、set_text_node 精准替换、未知/缺参算子显式报错并保护脚本区, src/services/edRuntime.test.ts::ED-HTML-1-3：拒绝依赖已屏蔽条目的整篇人工编辑时显式返回冲突，不静默覆盖, src/services/edRuntime.test.ts::ED-HTML-2-1：文本节点差异生成 set_text_node 热补丁，结构/脚本/属性变化回退整页重载, src/services/edRuntime.test.ts::ED-HTML-2-2：查找/替换/表格/内联样式纯函数（大小写、全词、唯一片段、行列增删）, src/services/edRuntime.test.ts::ED-HTML-2-3：自包含导出内联图片、CSP 与 binder-integrity sha256 协议，链接/路径校验, src/services/edRuntime.test.ts::ParseMap 源码切片定位与原子 HtmlUdeOp 不重写未改动区注释与脚本, src/services/edRuntime.test.ts::Vault 大资产折叠/展开 100% 字节级往返无损，并拦截悬空 binder-vault://blob/ 句柄, src/services/edRuntime.test.ts::WP-HTML-UDE-OFFICE-04：离线单文件骨架、微组件零外部 CDN，演播切片支持显式标记与自由降级并剥离脚本, src/services/edRuntime.test.ts::独立 HTML 的干净快照重读完整文件，未保存草稿沿用会话内容 |
 | BR-ED-DATA-011 | DATA | ED-EDIT | docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md | registered | src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx::组 10b（WP-2.4B-4）：只读预览图表可选中高亮并回传数据源彩框，但无手柄且拖拽不落盘, src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx::组 10（WP-2.4B-4）：选中图表显示 8 向手柄，拖动右边手柄仅松手落盘一次, src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx::组 11b（WP-2.4B-5）：跨表 Point Mode 补 表名!A1，切回原表保留草稿并提交回原表, src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx::组 11c（WP-2.4B-5）：1000 行以上工作表查找命中未加载区域，命中数与全表实际一致, src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx::组 11（WP-2.4B-5）：公式 Point Mode 框选插入 B2:C3，F4 对区间整体切换, src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx::组 12（WP-2.5）：Ribbon 收敛为 6 常驻 + 3 动态（无审阅），QAT 撤销/重做可见可用, src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx::组 13b（WP-2.5B）：粗外侧框线只对四个外边段应用 medium，内部格线不受影响, src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx::组 13c（WP-2.5B）：插入汇总行在数据末行下一行写「合计」与 SUBTOTAL(9,…), src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx::组 13d（WP-2.5B）：无上下文对象时动态托盘渲染说明而不是 80px 空白, src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx::组 13e（WP-2.5B）：格式刷双击锁定连刷，Esc 取消, src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx::组 13（WP-2.5B）：斑马纹单事务批量提交，不再逐行并发 applyXlsxStyle, src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx::组 14b（WP-2.5C）：条件格式管理支持改阈值/单条删除并写回会话布局, src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx::组 14c（WP-2.5C）：复制为 Markdown 输出格式化展示值而不是原始文本, src/components/ed/sheet/__tests__/SheetEditor.interaction.test.tsx::组 14（WP-2.5C）：自定义排序弹窗支持多键与表头勾选，一次调用多键排序, src/sheet/sheetCore.test.ts::LayoutIndex 支持 10 万行 O(log N) 坐标互查、四象限冻结与动态列宽调整, src/sheet/sheetCore.test.ts::生成含转义文本、加粗与底色的 SVG |
-| BR-ENT-VERIFY-001 | VERIFY | CLOUD-GATE | docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md | registered | src-tauri/src/ag/turn_runtime.rs::fixed_runtime_gate_denied_never_calls_model_or_tools, src-tauri/src/ent/gateway.rs::gate_check_body_maps_only_passed_to_server_passed, src-tauri/src/ent/gateway.rs::verdict_is_server_decided_never_local_pass |
-| BR-ENT-STATE-001 | STATE | CLOUD-INVOKE | docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md | registered | src-tauri/src/ent/gateway.rs::compaction_options_send_purpose_header_and_disable_thinking_flag, src-tauri/src/ent/gateway.rs::fixed_assist_stream_requires_valid_utf8_and_one_complete_text_response, src-tauri/src/ent/gateway.rs::fixed_stream_accepts_gateway_tool_argument_progress_without_executing_it, src-tauri/src/ent/gateway.rs::fixed_stream_can_be_cancelled_while_waiting_for_bytes, src-tauri/src/ent/gateway.rs::fixed_stream_eof_never_manufactures_completion, src-tauri/src/ent/gateway.rs::fixed_stream_preserves_multibyte_text_split_at_every_network_byte, src-tauri/src/ent/gateway.rs::fixed_stream_preserves_text_and_tool_completion_contracts, src-tauri/src/ent/gateway.rs::fixed_stream_preserves_transport_provider_and_callback_failures, src-tauri/src/ent/gateway.rs::fixed_stream_rejects_bad_event_shapes_and_conflicting_completion, src-tauri/src/ent/gateway.rs::fixed_stream_treats_reasoning_progress_as_non_terminal_and_non_visible, src-tauri/src/ent/gateway.rs::long_output_deadlines_are_model_scoped_and_still_bounded, src-tauri/src/ent/gateway.rs::malformed_sse_json_fails_before_a_later_completion_can_mask_it, src-tauri/src/ent/gateway.rs::model_round_deadline_covers_headers_and_incomplete_stream, src-tauri/src/ent/gateway.rs::retry_attempts_increment_per_round_and_network_error_preserves_cause_code, src-tauri/src/ent/gateway.rs::retry_budget_override_reaches_the_actual_gateway_request_without_local_cap, src-tauri/src/ent/gateway.rs::stream_round_sends_max_tokens_tier_in_body_and_header, src-tauri/src/ent/gateway.rs::streaming_only_after_gate_and_three_stream_terminals, src-tauri/src/ent/gateway.rs::truncated_capacity_is_observed_without_promoting_pending_arguments_to_tools |
+| BR-ENT-VERIFY-001 | VERIFY | CLOUD-GATE | docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md | registered | src-tauri/src/ag/turn_runtime.rs::fixed_runtime_gate_denied_never_calls_model_or_tools |
+| BR-ENT-STATE-001 | STATE | CLOUD-INVOKE | docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md | registered | MISSING |
 | BR-ENT-DATA-001 | DATA | CLOUD-INVOKE | docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md | registered | src-tauri/src/ent/byok.rs::byok_allowed_false_is_explicit_non_retryable_denial, src-tauri/src/ent/byok.rs::byok_allowed_missing_is_bad_response_not_silent_allow, src-tauri/src/ent/byok.rs::invalid_provider_is_rejected_before_network_and_key_drop, src-tauri/src/ent/byok.rs::provider_whitelist_accepts_known_providers_and_rejects_paths, src-tauri/src/ent/byok.rs::zeroizing_wrapper_clears_secret_buffer |
 | BR-ENT-DATA-002 | DATA | CLOUD-GATE | docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md | registered | src-tauri/src/ent/commands.rs::projects_only_whitelisted_snapshot_fields, src-tauri/src/ent/commands.rs::rejects_missing_quota_fields_instead_of_faking_zero, src-tauri/src/ent/usage.rs::usage_is_display_only_never_for_gating |
 | BR-KB-DATA-001 | DATA | KB-RETRIEVE | docs/01_modules/KB/A-KB-M-T-01_知识库技术设计.md | registered | src-tauri/src/kb/store.rs::delete_is_immediate_and_workspace_scoped, src-tauri/src/kb/store.rs::ingest_requires_source_ref_no_silent_build, src-tauri/src/kb/store.rs::management_listing_is_workspace_scoped |
@@ -685,7 +685,7 @@
 | BR-SYS-VERIFY-001 | VERIFY | CLOUD-GATE | docs/01_modules/SYS/A-SYS-I-P-03_云接口契约.md | registered | src-tauri/src/session/mod.rs::gate_is_hard_gate_no_bypass_to_invoking |
 | BR-SYS-DATA-001 | DATA | CLOUD-INVOKE | docs/01_modules/SYS/A-SYS-I-P-03_云接口契约.md | registered | src-tauri/src/session/mod.rs::only_gate_passed_authorizes_invoke |
 | BR-SYS-DATA-004 | DATA | CLOUD-INVOKE | docs/01_modules/SYS/A-SYS-I-P-03_云接口契约.md | registered | MISSING |
-| BR-SYS-OBS-001 | OBS | CLOUD-AUTH, CLOUD-GATE, CLOUD-INVOKE | docs/01_modules/SYS/A-SYS-I-P-03_云接口契约.md | registered | src-tauri/src/ent/gateway.rs::cloud_errors_share_unified_shape, src-tauri/src/ent/gateway.rs::fixed_stream_preserves_transport_provider_and_callback_failures, src-tauri/src/ent/gateway.rs::fixed_stream_treats_reasoning_progress_as_non_terminal_and_non_visible, src-tauri/src/ent/gateway.rs::plaintext_audit_file_is_private_and_preserves_every_large_record_fragment, src-tauri/src/ent/gateway.rs::request_trace_records_shape_without_repeating_payload, src-tauri/src/ent/gateway.rs::truncated_capacity_is_observed_without_promoting_pending_arguments_to_tools |
+| BR-SYS-OBS-001 | OBS | CLOUD-AUTH, CLOUD-GATE, CLOUD-INVOKE | docs/01_modules/SYS/A-SYS-I-P-03_云接口契约.md | registered | MISSING |
 | BR-SYS-STATE-004 | STATE | APP-CLOSE | docs/01_modules/SYS/A-SYS-M-T-02_应用关闭技术设计.md | registered | src/components/shell/ShellComponents.test.tsx::Cmd+Q/Dock 的后端退出事件也进入同一决策入口，不直接关闭窗口, src/components/shell/ShellComponents.test.tsx::awaitingDecision：未选择前确认按钮禁用, src/components/shell/ShellComponents.test.tsx::clean close: inspects via sys.inspect_close, flushes, and lets the internal re-close proceed unblocked, src/components/shell/ShellComponents.test.tsx::closing 态不渲染（已进入实际关闭流程，不应再打断）, src/components/shell/ShellComponents.test.tsx::idle 态不渲染, src/components/shell/ShellComponents.test.tsx::residual pending diff: does not close the window, enters awaitingDecision instead, src/components/shell/ShellComponents.test.tsx::冲突失败保留在提示中并可展开查看，不伪装成功且向 devTrace 上报 save_all.failed, src/components/shell/ShellComponents.test.tsx::取消按钮调用 cancelClose, src/components/shell/ShellComponents.test.tsx::只有未保存文件、无 diff 时不展示 AI 修改分区, src/components/shell/ShellComponents.test.tsx::拒绝全部 + 放弃修改 → 提交 rejectAllAndDiscard |
 | BR-SYS-STATE-006 | STATE | APP-CLOSE | docs/01_modules/SYS/A-SYS-M-T-02_应用关闭技术设计.md | registered | src/services/systemRuntime.test.ts::不查询清点、不等待裁决，直接 flush 并关窗 |
 | BR-SYS-STATE-005 | STATE | APP-CLOSE | docs/01_modules/SYS/A-SYS-M-T-02_应用关闭技术设计.md | registered | src-tauri/src/de/lifecycle.rs::sweep_abnormal_exit_expires_pending_and_discards_unsaved_effect, src-tauri/src/de/lifecycle.rs::sweep_abnormal_exit_is_noop_when_clean, src-tauri/src/de/lifecycle.rs::sweep_all_workspaces_on_startup_isolates_per_workspace |
@@ -882,7 +882,7 @@
 | BR-AG-STATE-007-API-AG-AG-ACTION-ENGINE-001 | API | BR-AG-STATE-007 | src-tauri/src/ag/action_providers/mod.rs | 21 | - |
 | BR-AG-DATA-021-API-AG-AG-MAP-002 | API | BR-AG-DATA-021 | src-tauri/src/ag/action_providers/mod.rs | 2464 | - |
 | BR-AG-VERIFY-003-GUARD-AG-AG-ACTION-ENGINE-001, BR-AG-STATE-007-GUARD-AG-AG-ACTION-ENGINE-001 | GUARD | BR-AG-VERIFY-003, BR-AG-STATE-007 term_ref: TERM-AG-028, TERM-AG-029 | src-tauri/src/ag/policy_engine.rs | 154 | - |
-| BR-AG-VERIFY-001-EFFECT-AG-AG-ACTION-ENGINE-002 | EFFECT | BR-AG-VERIFY-001 | src-tauri/src/ent/gateway.rs | 3326 | - |
+| BR-AG-VERIFY-001-EFFECT-AG-AG-ACTION-ENGINE-002 | EFFECT | BR-AG-VERIFY-001 | src-tauri/src/ent/gateway/web.rs | 136 | - |
 | BR-AG-DATA-021-RB-AG-AG-MAP-001 | RB | BR-AG-DATA-021 | src-tauri/src/map/mod.rs | 33 | - |
 
 #### AG-ASSIST
@@ -915,11 +915,11 @@
 | BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-006 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-037 | src-tauri/src/ag/vision_observer.rs | 135 | - |
 | BR-AG-DATA-019-EFFECT-AG-AG-MODEL-CATALOG-005 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-037 | src-tauri/src/ag/vision_observer.rs | 254 | - |
 | BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-003 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ag/vision_tools.rs | 39 | - |
-| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-008 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway.rs | 2756 | - |
-| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-003 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway.rs | 2786 | - |
-| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-001 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway.rs | 2881 | - |
-| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-002 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway.rs | 2921 | - |
-| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-007 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-031, TERM-AG-010 | src-tauri/src/ent/gateway.rs | 3132 | - |
+| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-008 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway/catalog.rs | 117 | - |
+| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-003 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway/catalog.rs | 147 | - |
+| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-001 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway/catalog.rs | 242 | - |
+| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-002 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ent/gateway/catalog.rs | 282 | - |
+| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-007 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-031, TERM-AG-010 | src-tauri/src/ent/gateway/catalog.rs | 493 | - |
 
 #### AG-TOOL
 
@@ -1004,7 +1004,7 @@
 | BR-AG-DATA-014-QUERY-AG-AG-TOOL-322 | QUERY | BR-AG-DATA-014 | src-tauri/src/ag/xlsx_ude_tools.rs | 267 | - |
 | BR-AG-DATA-014-QUERY-AG-AG-TOOL-323 | QUERY | BR-AG-DATA-014 | src-tauri/src/ag/xlsx_ude_tools.rs | 408 | - |
 | BR-AG-DATA-014-QUERY-AG-AG-TOOL-325 | QUERY | BR-AG-DATA-014 | src-tauri/src/ag/xlsx_ude_tools.rs | 720 | - |
-| BR-AG-DATA-015-EFFECT-AG-AG-TOOL-099 | EFFECT | BR-AG-DATA-015 term_ref: TERM-CLOUD-002, TERM-CLOUD-003 | src-tauri/src/ent/gateway.rs | 3197 | - |
+| BR-AG-DATA-015-EFFECT-AG-AG-TOOL-099 | EFFECT | BR-AG-DATA-015 term_ref: TERM-CLOUD-002, TERM-CLOUD-003 | src-tauri/src/ent/gateway/web.rs | 6 | - |
 
 #### AG-TURN
 
@@ -1013,7 +1013,7 @@
 | BR-AG-UI-001-IO-AG-AG-TURN-062 | IO | BR-AG-UI-001 | src/components/ag/AgentVerificationPanel.tsx | 60 | - |
 | BR-SYS-STATE-007-EFFECT-AG-AG-TURN-058, BR-AG-UI-001-EFFECT-AG-AG-TURN-058 | EFFECT | BR-SYS-STATE-007, BR-AG-UI-001 term_ref: TERM-AG-017 | src/components/ag/DecisionBar.tsx | 40 | - |
 | BR-AG-UI-001-RB-AG-AG-TURN-013 | RB | BR-AG-UI-001 term_ref: TERM-AG-011 | src/components/ag/MessageFlow.tsx | 12 | - |
-| BR-AG-UI-001-RB-AG-AG-TURN-014 | RB | BR-AG-UI-001 term_ref: TERM-AG-011 | src/components/ag/MessageList.tsx | 35 | - |
+| BR-AG-UI-001-RB-AG-AG-TURN-014 | RB | BR-AG-UI-001 term_ref: TERM-AG-011 | src/components/ag/MessageList.tsx | 36 | - |
 | BR-AG-UI-001-RB-AG-AG-TURN-012 | RB | BR-AG-UI-001 term_ref: TERM-AG-011 | src/components/ag/MessageMarkdown.tsx | 25 | - |
 | BR-AG-DATA-008-QUERY-AG-AG-TURN-069 | QUERY | BR-AG-DATA-008 | src/services/agContextCollector.ts | 73 | - |
 | BR-AG-DATA-008-DATA-AG-AG-TURN-041, BR-ED-DATA-008-DATA-AG-AG-TURN-041, BR-SYS-DATA-008-DATA-AG-AG-TURN-041 | DATA | BR-AG-DATA-008, BR-ED-DATA-008, BR-SYS-DATA-008 term_ref: TERM-AG-020 | src/services/agContextCollector.ts | 126 | - |
@@ -1205,8 +1205,8 @@
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
 | BR-ENT-DATA-002-QUERY-ENT-CLOUD-GATE-004 | QUERY | BR-ENT-DATA-002 | src-tauri/src/ent/commands.rs | 50 | - |
-| BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-002 | GUARD | BR-ENT-VERIFY-001 | src-tauri/src/ent/gateway.rs | 215 | - |
-| BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-003 | GUARD | BR-ENT-VERIFY-001 | src-tauri/src/ent/gateway.rs | 895 | - |
+| BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-002 | GUARD | BR-ENT-VERIFY-001 | src-tauri/src/ent/gateway/gate.rs | 194 | - |
+| BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-003 | GUARD | BR-ENT-VERIFY-001 | src-tauri/src/ent/gateway/gate.rs | 410 | - |
 | BR-AG-OBS-002-GUARD-ENT-CLOUD-GATE-111 | GUARD | BR-AG-OBS-002 term_ref: TERM-AG-001, TERM-CLOUD-003 | src-tauri/src/ent/telemetry.rs | 317 | AG-TURN |
 | BR-AG-OBS-002-EFFECT-ENT-CLOUD-GATE-112, BR-AG-OBS-003-EFFECT-ENT-CLOUD-GATE-112 | EFFECT | BR-AG-OBS-002, BR-AG-OBS-003 term_ref: TERM-AG-001, TERM-CLOUD-003 | src-tauri/src/ent/telemetry.rs | 379 | AG-TURN |
 | BR-ENT-DATA-002-GUARD-ENT-CLOUD-GATE-001 | GUARD | BR-ENT-DATA-002 | src-tauri/src/ent/usage.rs | 34 | - |
@@ -1220,11 +1220,11 @@
 | BR-ENT-DATA-001-QUERY-ENT-CLOUD-INVOKE-005 | QUERY | BR-ENT-DATA-001 | src-tauri/src/ent/byok.rs | 156 | - |
 | BR-ENT-DATA-001-EFFECT-ENT-CLOUD-INVOKE-114 | EFFECT | BR-ENT-DATA-001 | src-tauri/src/ent/byok.rs | 204 | - |
 | BR-ENT-DATA-001-EFFECT-ENT-CLOUD-INVOKE-115 | EFFECT | BR-ENT-DATA-001 | src-tauri/src/ent/byok.rs | 243 | - |
-| BR-SYS-OBS-001-RB-ENT-CLOUD-INVOKE-003 | RB | BR-SYS-OBS-001 | src-tauri/src/ent/gateway.rs | 76 | - |
-| BR-SYS-OBS-001-DATA-ENT-CLOUD-INVOKE-001 | DATA | BR-SYS-OBS-001 | src-tauri/src/ent/gateway.rs | 153 | - |
-| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-001 | RB | BR-ENT-STATE-001 | src-tauri/src/ent/gateway.rs | 185 | - |
-| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-004 | RB | BR-ENT-STATE-001 | src-tauri/src/ent/gateway.rs | 1792 | - |
-| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-002 | RB | BR-ENT-STATE-001 | src-tauri/src/ent/gateway.rs | 2061 | - |
+| BR-SYS-OBS-001-RB-ENT-CLOUD-INVOKE-003 | RB | BR-SYS-OBS-001 | src-tauri/src/ent/gateway/gate.rs | 55 | - |
+| BR-SYS-OBS-001-DATA-ENT-CLOUD-INVOKE-001 | DATA | BR-SYS-OBS-001 | src-tauri/src/ent/gateway/gate.rs | 132 | - |
+| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-001 | RB | BR-ENT-STATE-001 | src-tauri/src/ent/gateway/gate.rs | 164 | - |
+| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-004 | RB | BR-ENT-STATE-001 | src-tauri/src/ent/gateway/stream.rs | 253 | - |
+| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-002 | RB | BR-ENT-STATE-001 | src-tauri/src/ent/gateway/stream.rs | 492 | - |
 
 #### DATA-MIGRATE
 
@@ -1426,7 +1426,7 @@
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-114, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-114 | EFFECT | BR-DOC-DATA-002, BR-ED-DATA-003 | src/components/ed/CommentsPanel.tsx | 277 | - |
-| BR-ED-DATA-012-EFFECT-ED-ED-EDIT-319 | EFFECT | BR-ED-DATA-012 term_ref: TERM-ED-014 | src/components/ed/DocLockOverlay.tsx | 5 | - |
+| BR-ED-DATA-012-EFFECT-ED-ED-EDIT-319 | EFFECT | BR-ED-DATA-012 term_ref: TERM-ED-014 | src/components/ed/DocLockOverlay.tsx | 6 | - |
 | BR-ED-DATA-012-EFFECT-ED-ED-EDIT-121 | EFFECT | BR-ED-DATA-012 | src/components/ed/Editor.tsx | 1791 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-100 | EFFECT | BR-ED-DATA-003 | src/components/ed/HeaderFooterInlineBar.tsx | 36 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-317, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-317 | EFFECT | BR-ED-DATA-003, BR-DOC-DATA-002 | src/components/ed/HeaderFooterRichEditor.tsx | 13 | - |
@@ -1680,7 +1680,7 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
-| BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | BR-REF-DATA-004 term_ref: TERM-REF-004, TERM-REF-003 | src/components/ag/Composer.tsx | 83 | - |
+| BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | BR-REF-DATA-004 term_ref: TERM-REF-004, TERM-REF-003 | src/components/ag/Composer.tsx | 84 | - |
 | BR-REF-DATA-003-DATA-REF-REF-INJECT-005 | DATA | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referenceDrag.ts | 2 | - |
 | BR-REF-DATA-003-GUARD-REF-REF-INJECT-004 | GUARD | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referenceDrag.ts | 49 | - |
 | BR-REF-DATA-003-GUARD-REF-REF-INJECT-005 | GUARD | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referenceDrag.ts | 71 | - |
@@ -2113,7 +2113,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-015-EFFECT-AG-AG-TOOL-099 | EFFECT | AG-TOOL | src-tauri/src/ent/gateway.rs | 3197 |
+| BR-AG-DATA-015-EFFECT-AG-AG-TOOL-099 | EFFECT | AG-TOOL | src-tauri/src/ent/gateway/web.rs | 6 |
 
 #### BR-AG-DATA-016 term_ref: TERM-AG-002
 
@@ -2180,11 +2180,11 @@
 | BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-004 | QUERY | AG-MODEL-CATALOG | src/services/referencePayloadAttachments.ts | 193 |
 | BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-005 | QUERY | AG-MODEL-CATALOG | src/store/modelStore.ts | 219 |
 | BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-003 | QUERY | AG-MODEL-CATALOG | src-tauri/src/ag/vision_tools.rs | 39 |
-| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-008 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway.rs | 2756 |
-| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-003 | QUERY | AG-MODEL-CATALOG | src-tauri/src/ent/gateway.rs | 2786 |
-| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-001 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway.rs | 2881 |
-| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-002 | QUERY | AG-MODEL-CATALOG | src-tauri/src/ent/gateway.rs | 2921 |
-| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-007 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway.rs | 3132 |
+| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-008 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 117 |
+| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-003 | QUERY | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 147 |
+| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-001 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 242 |
+| BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-002 | QUERY | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 282 |
+| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-007 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 493 |
 
 #### BR-AG-DATA-019 term_ref: TERM-AG-037
 
@@ -2507,7 +2507,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-AG-UI-001-RB-AG-AG-TURN-013 | RB | AG-TURN | src/components/ag/MessageFlow.tsx | 12 |
-| BR-AG-UI-001-RB-AG-AG-TURN-014 | RB | AG-TURN | src/components/ag/MessageList.tsx | 35 |
+| BR-AG-UI-001-RB-AG-AG-TURN-014 | RB | AG-TURN | src/components/ag/MessageList.tsx | 36 |
 | BR-AG-UI-001-RB-AG-AG-TURN-012 | RB | AG-TURN | src/components/ag/MessageMarkdown.tsx | 25 |
 
 #### BR-AG-UI-001 term_ref: TERM-AG-017
@@ -2524,7 +2524,7 @@
 | BR-AG-VERIFY-001-GUARD-AG-AG-TURN-020 | GUARD | AG-TURN | src-tauri/src/ag/turn.rs | 160 |
 | BR-AG-VERIFY-001-RB-AG-AG-TURN-076 | RB | AG-TURN | src-tauri/src/ag/turn_loop_provider.rs | 6 |
 | BR-AG-VERIFY-001-EFFECT-AG-AG-TURN-077 | EFFECT | AG-TURN | src-tauri/src/ag/turn_loop_provider.rs | 125 |
-| BR-AG-VERIFY-001-EFFECT-AG-AG-ACTION-ENGINE-002 | EFFECT | AG-ACTION-ENGINE | src-tauri/src/ent/gateway.rs | 3326 |
+| BR-AG-VERIFY-001-EFFECT-AG-AG-ACTION-ENGINE-002 | EFFECT | AG-ACTION-ENGINE | src-tauri/src/ent/gateway/web.rs | 136 |
 
 #### BR-AG-VERIFY-001 term_ref: TERM-AG-001
 
@@ -3354,7 +3354,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-DATA-012-EFFECT-ED-ED-EDIT-319 | EFFECT | ED-EDIT | src/components/ed/DocLockOverlay.tsx | 5 |
+| BR-ED-DATA-012-EFFECT-ED-ED-EDIT-319 | EFFECT | ED-EDIT | src/components/ed/DocLockOverlay.tsx | 6 |
 
 #### BR-ED-DATA-013
 
@@ -3439,17 +3439,17 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-001 | RB | CLOUD-INVOKE | src-tauri/src/ent/gateway.rs | 185 |
-| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-004 | RB | CLOUD-INVOKE | src-tauri/src/ent/gateway.rs | 1792 |
-| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-002 | RB | CLOUD-INVOKE | src-tauri/src/ent/gateway.rs | 2061 |
+| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-001 | RB | CLOUD-INVOKE | src-tauri/src/ent/gateway/gate.rs | 164 |
+| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-004 | RB | CLOUD-INVOKE | src-tauri/src/ent/gateway/stream.rs | 253 |
+| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-002 | RB | CLOUD-INVOKE | src-tauri/src/ent/gateway/stream.rs | 492 |
 
 #### BR-ENT-VERIFY-001
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-ENT-VERIFY-001-GUARD-AG-AG-TURN-101, BR-AG-DATA-002-GUARD-AG-AG-TURN-101 | GUARD | AG-TURN | src-tauri/src/ag/turn_loop_budget.rs | 445 |
-| BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-002 | GUARD | CLOUD-GATE | src-tauri/src/ent/gateway.rs | 215 |
-| BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-003 | GUARD | CLOUD-GATE | src-tauri/src/ent/gateway.rs | 895 |
+| BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-002 | GUARD | CLOUD-GATE | src-tauri/src/ent/gateway/gate.rs | 194 |
+| BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-003 | GUARD | CLOUD-GATE | src-tauri/src/ent/gateway/gate.rs | 410 |
 
 #### BR-KB-DATA-001
 
@@ -3612,7 +3612,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | REF-INJECT | src/components/ag/Composer.tsx | 83 |
+| BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | REF-INJECT | src/components/ag/Composer.tsx | 84 |
 | BR-REF-DATA-004-RB-REF-REF-INJECT-001 | RB | REF-INJECT | src/services/referencePayload.ts | 521 |
 
 #### BR-REF-DATA-005
@@ -3834,8 +3834,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-OBS-001-RB-ENT-CLOUD-INVOKE-003 | RB | CLOUD-INVOKE | src-tauri/src/ent/gateway.rs | 76 |
-| BR-SYS-OBS-001-DATA-ENT-CLOUD-INVOKE-001 | DATA | CLOUD-INVOKE | src-tauri/src/ent/gateway.rs | 153 |
+| BR-SYS-OBS-001-RB-ENT-CLOUD-INVOKE-003 | RB | CLOUD-INVOKE | src-tauri/src/ent/gateway/gate.rs | 55 |
+| BR-SYS-OBS-001-DATA-ENT-CLOUD-INVOKE-001 | DATA | CLOUD-INVOKE | src-tauri/src/ent/gateway/gate.rs | 132 |
 
 #### BR-SYS-OBS-002
 
@@ -4367,7 +4367,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-007 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway.rs | 3132 |
+| BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-007 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 493 |
 
 #### TERM-AG-012
 
@@ -4537,7 +4537,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-AG-OBS-002-GUARD-AG-AG-TURN-104 | GUARD | AG-TURN, AG-ACTION-ENGINE, AG-ASSIST | src-tauri/src/ag/dev_log.rs | 99 |
-| BR-AG-DATA-015-EFFECT-AG-AG-TOOL-099 | EFFECT | AG-TOOL | src-tauri/src/ent/gateway.rs | 3197 |
+| BR-AG-DATA-015-EFFECT-AG-AG-TOOL-099 | EFFECT | AG-TOOL | src-tauri/src/ent/gateway/web.rs | 6 |
 | BR-AG-OBS-002-GUARD-ENT-CLOUD-GATE-111 | GUARD | CLOUD-GATE, AG-TURN | src-tauri/src/ent/telemetry.rs | 317 |
 | BR-AG-OBS-002-EFFECT-ENT-CLOUD-GATE-112, BR-AG-OBS-003-EFFECT-ENT-CLOUD-GATE-112 | EFFECT | CLOUD-GATE, AG-TURN | src-tauri/src/ent/telemetry.rs | 379 |
 
@@ -4723,7 +4723,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | REF-INJECT | src/components/ag/Composer.tsx | 83 |
+| BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | REF-INJECT | src/components/ag/Composer.tsx | 84 |
 | BR-REF-DATA-004-RB-REF-REF-INJECT-001 | RB | REF-INJECT | src/services/referencePayload.ts | 521 |
 | BR-AG-DATA-003-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-007-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-008-DATA-AG-AG-TARGETSET-001 | DATA | AG-TURN, AG-TOOL | src-tauri/src/ag/target_set.rs | 32 |
 
@@ -4805,16 +4805,16 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 53；Rust 内联测试文件 163；Rust 集成测试文件 2；测试用例约 2286。
+动态发现：前端测试文件 53；Rust 内联测试文件 168；Rust 集成测试文件 2；测试用例约 2243。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
 | CORE | high | 11 | 379 | component:2, governance:2, service:2, unit:5 | 2/2 → 2 |
-| SYS | critical | 61 | 1156 | component:6, integration:2, service:6, state:1, unit:46 | 3/3 → 3 |
+| SYS | critical | 60 | 1113 | component:6, integration:2, service:6, state:1, unit:45 | 3/3 → 3 |
 | WS | critical | 28 | 533 | component:1, integration:1, service:4, unit:22 | 2/2 → 2 |
 | ED | critical | 50 | 1136 | component:6, service:10, state:1, unit:33 | 30/30 → 30 |
 | DE | critical | 27 | 606 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
-| AG | critical | 99 | 1160 | component:3, governance:1, integration:2, service:4, state:1, unit:88 | 4/4 → 4 |
+| AG | critical | 99 | 1117 | component:3, governance:1, integration:2, service:4, state:1, unit:88 | 4/4 → 4 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
 | DOC | critical | 40 | 603 | component:2, service:2, unit:36 | 1/1 → 1 |
 | PRV | high | 13 | 310 | component:3, service:2, unit:8 | 3/3 → 3 |
@@ -4822,8 +4822,8 @@
 | AST | high | 4 | 12 | unit:4 | 0/0 → 0 |
 | KB | high | 4 | 21 | unit:4 | 0/0 → 0 |
 | TPL | high | 3 | 8 | unit:3 | 0/0 → 0 |
-| ACCT | critical | 8 | 71 | unit:8 | 0/0 → 0 |
-| ENT | critical | 8 | 96 | unit:8 | 0/0 → 0 |
+| ACCT | critical | 7 | 28 | unit:7 | 0/0 → 0 |
+| ENT | critical | 13 | 53 | unit:13 | 0/0 → 0 |
 | GW | high | 0 | 0 | none | 0/0 → 0 |
 | WEB | low | 5 | 44 | unit:5 | 5/5 → 5 |
 

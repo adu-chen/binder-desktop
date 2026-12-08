@@ -1,0 +1,30 @@
+{
+  "id": "GOV-RULES-ALIGN-01",
+  "task_type": "GOVERNANCE_CHANGE",
+  "governance_phase": "DESIGN",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类本轮指令：① CLAUDE.md 退役、AGENTS.md 接替其全部能力；② 治理债务按业务进度分批偿还、先登记台账；③ 按规则层自检报告建议优化 ADU/ADP/AGENTS。人类同时授权解除 WP-1.3b 对治理文档的 forbidden 否决并登记本并行 Scope。",
+  "issue_trace": null,
+  "scope_reason": "规则层文档对齐：ADU / ADP / AGENTS 与引擎实现、项目实践三方对齐；CLAUDE.md 退役为兼容指针；新增规则层治理债务台账。本 Scope 以 allowed_files 白名单约束；forbidden_files 显式留空，避免与并行业务 Scope 的 forbidden 一票否决互相锁死（ADP §3.1）。",
+  "allowed_files": [
+    ".governance/scopes/GOV-RULES-ALIGN-01.json",
+    ".governance/active_scope.json",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "docs/00_core/A-CORE-X-R-03_规则层治理债务台账.md",
+    "scripts/generate_adus.mjs"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "收尾：本 Scope 的改动提交后，将其移入 .governance/scopes/archive/ 并从 active_scope.json 的 parallel_scope_ids 移除；在提交前移除会使 audit 对未提交改动报 WORKTREE_CHANGE_UNOWNED。",
+    "DEBT-GOV-006 需人类裁决 Issue Trace 格式（ADU 十一项 / 引擎四段英文 / 实践四段中文）；裁决前只登记不动手。",
+    "引擎类债务 DEBT-GOV-002/003/004/005/007/008 需在下一次治理脚本改造窗口批量偿还。"
+  ],
+  "_archived_at": "2026-12-08T17:07:16.908Z"
+}

@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "task_type": "CODE_CHANGE",
+  "owner_module": "ED",
+  "status": "READY",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-08",
+  "id": "ED-PPTX-PPT3-1-PROBE-OUTLINE-PCG-01",
+  "scope_id": "ED-PPTX-PPT3-1-PROBE-OUTLINE-PCG-01",
+  "task_id": "ED-PPTX-PPT3-1-PROBE-OUTLINE-PCG-01",
+  "issue_trace": ".governance/issues/ED-PPTX-PPT3-1-PROBE-OUTLINE-PCG-01.md",
+  "allowed_files": [
+    "src/components/ed/PptxEditor.tsx",
+    "src/components/ed/pptx/PptxAiOutlineDialog.tsx",
+    "src/components/ed/pptx/SlideCanvasStage.tsx",
+    "src/components/ed/pptx/PptxRibbon.tsx",
+    "src/components/prv/pptxSlideRenderer.tsx",
+    "src/components/prv/PptxPreview.tsx",
+    "src-tauri/resources/prompts/format/pptx.md",
+    ".governance/product-capability-registry.json",
+    ".governance/issues/ED-PPTX-PPT3-1-PROBE-OUTLINE-PCG-01.md",
+    ".governance/scopes/ED-PPTX-PPT3-1-PROBE-OUTLINE-PCG-01.json"
+  ],
+  "forbidden_files": [
+    "src/shell/Workbench.tsx",
+    "src/services/edService.ts",
+    "src/services/deService.ts",
+    "src/services/prvService.ts",
+    "src/services/layoutAuditProbe.ts",
+    "src/services/visualCapture.ts",
+    "scripts/test_governance.test.mjs",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri/src/ag/tool_registry.rs",
+    "src/components/ed/pptx/pptxExport.ts"
+  ],
+  "scope_reason": "PPT-3.1/3.2 DOM 探针、大纲收编与 PCG 登记；与 P1 共享文件，串行执行。",
+  "_archived_at": "2026-12-08T17:07:16.901Z"
+}

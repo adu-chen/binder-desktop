@@ -1,0 +1,43 @@
+{
+  "id": "UI-1-1-CSS-SPLIT-TOKENS-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 用户派单「UI Phase 1A — 单 1：UI-1-1-CSS-SPLIT-TOKENS-01」，锁定 U1–U3；要求不 commit、完成后待 SYS 复核。",
+  "issue_trace": ".governance/issues/UI-1-1-CSS-SPLIT-TOKENS-01.md",
+  "scope_reason": "修复颜色门禁误报并新增缺失 CSS 变量检查；以双主题 token 定义止血 P0；按连续行段零回归拆分 styles.css 并收敛 z-index/重复选择器/死类。",
+  "allowed_files": [
+    ".governance/issues/UI-1-1-CSS-SPLIT-TOKENS-01.md",
+    ".governance/scopes/UI-1-1-CSS-SPLIT-TOKENS-01.json",
+    "scripts/audit_ui_colors.mjs",
+    "src/styles.css",
+    "src/styles/**",
+    "site/tools/check-tokens.mjs",
+    "site/tests/site-contract.test.ts",
+    "src/services/systemRuntime.test.ts"
+  ],
+  "forbidden_files": [
+    "src/main.tsx",
+    "src/components/ag/**",
+    "src/components/settings/**",
+    "src/components/shell/UiSpotlightOverlay.tsx",
+    "src/components/ed/**",
+    "src/components/prv/**",
+    "src/shell/Workbench.tsx",
+    "src-tauri/**",
+    "AGENTS.md",
+    "ADU.md",
+    "ADP.md",
+    "ADUS.md",
+    "scripts/test_governance.test.mjs",
+    ".governance/active_scope.json",
+    ".governance/test-governance.json"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "Tauri WebView 双主题真机截图走查未自动化，标注为人工待验。",
+    "src/components/ui/ 八大原语与全仓 focus trap 留 Phase 2，本单不新增未登记组件/测试文件。"
+  ],
+  "_archived_at": "2026-12-08T17:07:16.913Z"
+}

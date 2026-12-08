@@ -1,0 +1,43 @@
+{
+  "id": "ED-XLSX-AUDIT-FIX-03",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类 G5 准入修复指令：DEF-06/08/09/10（WAL 可观测、跨表重写错误、删除摘要、导出上限）。",
+  "issue_trace": ".governance/issues/ED-XLSX-AUDIT-FIX-03.md",
+  "scope_reason": "G5 前加固故障可观测与高危交互：WAL 丢弃可见、跨表重写不吞错、DiffCard 删除可见、大选区导出 fail-fast。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-AUDIT-FIX-03.md",
+    ".governance/scopes/ED-XLSX-AUDIT-FIX-03.json",
+    "src-tauri/src/ed/xlsx_session/wal.rs",
+    "src-tauri/src/ed/xlsx_session/recalc.rs",
+    "src-tauri/src/ed/xlsx_session/tests.rs",
+    "src-tauri/src/ed/xlsx_session/types.rs",
+    "src-tauri/src/ed/xlsx_session/session_core.rs",
+    "src/sheet/interaction/XlsxProposalSummary.ts",
+    "src/sheet/export/SheetVisualExport.ts",
+    "src/sheet/sheetCore.test.ts",
+    "src/components/ed/SheetEditor.tsx",
+    "src/services/xlsxService.ts"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "scripts/test_governance.test.mjs",
+    "src-tauri/src/doc/pptx/**",
+    "src/components/ed/pptx/**"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "WAL 丢弃后仍无法恢复数据（仅显式可观测）；未新增用户弹窗，由快照字段供 UI 后续接入。",
+    "跨表重写失败未自动重试；返回可重试错误由调用方/用户重试。",
+    "Excel 自动列宽、批注/超链接等未涉及。"
+  ],
+  "_archived_at": "2026-12-08T17:07:16.902Z"
+}

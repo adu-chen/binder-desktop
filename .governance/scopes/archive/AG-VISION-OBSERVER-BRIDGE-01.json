@@ -1,0 +1,41 @@
+{
+  "id": "AG-VISION-OBSERVER-BRIDGE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类「确认进入方案 b」并批准「B1 + B2 一次做全」；三条设计约束 + B2 四条底线 + 记账口径（真实记账）已拍板：观察子调用复用 ent::gateway::stream_round_with_options（disable_thinking: true / purpose=vision_observer），正常计入用量与遥测。",
+  "issue_trace": ".governance/issues/AG-VISION-OBSERVER-BRIDGE-01.md",
+  "scope_reason": "方案 B：为纯文本主模型（deepseek-v4-pro）建立同 Key 视觉观察桥。落点在 AG 工具链而非网关降级点——主模型请求保持零像素，网关 vision=false 降级仅作最后安全网，故不改 providers.mjs/SSE；观察子调用复用公开的 stream_round_with_options（disable_thinking 已可下发），因此不触碰被其他组占用的 ent/gateway.rs。B1 覆盖 read_image/ui_capture_visual 工具截图，B2 覆盖用户附件（attachments.rs 装配 + turn_runtime 发包前转译）；状态机 VisionMode::{None,Native,ObserverBridge} 显式分流并保留纯文本拒收不变量。forbidden_files 故意留空：当前多个工作包在飞（DEBT-GOV-014），任一 forbidden 都会全局一票否决他人在飞改动。按人类要求本单不修改 .governance/active_scope.json。",
+  "allowed_files": [
+    ".governance/issues/AG-VISION-OBSERVER-BRIDGE-01.md",
+    ".governance/scopes/AG-VISION-OBSERVER-BRIDGE-01.json",
+    "cloud/dev-gateway/model_catalog.mjs",
+    "cloud/dev-gateway/providers.test.mjs",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+    "src-tauri/src/ag/attachments.rs",
+    "src-tauri/src/ag/attachments_adversarial_tests.rs",
+    "src-tauri/src/ag/mod.rs",
+    "src-tauri/src/ag/turn_loop_batch.rs",
+    "src-tauri/src/ag/turn_loop_budget.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/ui_tools.rs",
+    "src-tauri/src/ag/vision_observer.rs",
+    "src-tauri/src/ag/vision_tools.rs",
+    "src-tauri/src/ag/visual_self_check.rs"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "记账口径（人类已拍板）：观察子调用经 `stream_round_with_options` 进入网关用量行与主回合遥测，不污染主模型思考预算。",
+    "ADUS 已按人类要求经 `npm run governance:generate` 刷新（未人工编辑）；索引按当前工作树生成，含其他在飞组块，其提交后可能需再次生成。",
+    "桌面端端到端仍待宿主实测：本机已完成 Rust 定向单测 + 网关协议等价真机冒烟（flash 观察 → pro 仅收报告、零像素）；应用内 `read_image` / `ui_capture_visual` / 用户附件粘贴的实际链路需在 Tauri 宿主复验。",
+    "观察结果无哈希缓存/去重：同一图片多次读取会重复观察与计费；先保正确性，后续按需加去重。",
+    "前端：模型配置页仍只显示「不支持视觉」，未展示 `observerBridge` 能力位；需 UI 单跟进，避免用户误解为完全不可用。",
+    "并发纪律：按人类要求本单未修改 `.governance/active_scope.json`；工作树内其他组在飞改动不纳入本单。",
+    "协议迁移边界（沿用上一单）：升级瞬间已在 tool 循环中的旧 `_reasoning_state` 无法回放为 thinking 块，续轮会被上游 400；仅影响热升级窗口。"
+  ],
+  "_archived_at": "2026-12-08T17:07:16.893Z"
+}

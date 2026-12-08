@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "id": "ED-CORE-0-MOUNT-SEED-GUARD-01",
+  "scope_id": "ED-CORE-0-MOUNT-SEED-GUARD-01",
+  "task_id": "ED-CORE-0-MOUNT-SEED-GUARD-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "ED",
+  "status": "READY",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-08",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类审计验收后的阶段 0 开工单 ED-CORE-0-MOUNT-SEED-GUARD-01：明确列出 allowed_files 与硬验收项（P0-2 根治、两个既有红测试转绿、补重挂载断言、Rust 基线实跑、跨组红测试不越界）。",
+  "scope_reason": "修复 Editor 首次挂载/重挂载时 BlockId 系统回填被 onUpdate 误判为编辑，导致 SEED_CONTENT 覆写 LogicalState 与打开即脏；以 appendTransaction 无 docChanged 早退、系统事务 meta、装载完成闸门三重收口，并补既有测试断言。",
+  "issue_trace": ".governance/issues/ED-CORE-0-MOUNT-SEED-GUARD-01.md",
+  "allowed_files": [
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/extensions/BlockIdExtension.ts",
+    "src/components/ed/extensions/UnsavedChangesDecorationExtension.ts",
+    "src/components/ed/EditorCore.test.tsx",
+    ".governance/issues/ED-CORE-0-MOUNT-SEED-GUARD-01.md",
+    ".governance/scopes/ED-CORE-0-MOUNT-SEED-GUARD-01.json"
+  ],
+  "forbidden_files": [
+    "src/shell/Workbench.tsx",
+    "src/services/edService.ts",
+    "src/services/edRuntime.test.ts",
+    "src/services/layoutAuditProbe.ts",
+    "src/services/uiInteractionLock.ts",
+    "src/services/uiSnapshot.ts",
+    "src/services/visualCapture.ts",
+    "src/services/uiAgentBridge.ts",
+    "src/services/systemRuntime.test.ts",
+    "src-tauri/resources/prompts/craft_visual_workbench.md",
+    "src-tauri/src/ag/prompts.rs",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "scripts/clean_artifacts.mjs",
+    "scripts/test_governance.test.mjs",
+    ".governance/active_scope.json",
+    "AGENTS.md",
+    "ADU.md",
+    "ADP.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "本 Scope 未登记进 .governance/active_scope.json 的 parallel_scope_ids（人类指令禁止触碰该文件）；governance:audit 的 worktree ownership 需由 SYS 同步指针后才会纳入本 Scope。",
+    "4 个跨组红测试（math 对象矩阵、DOCX 脚注 upsert、DOCX 冷开批注、DOCX 三线表）保持原归属，不在本单修复。"
+  ],
+  "_archived_at": "2026-12-08T17:07:16.895Z"
+}

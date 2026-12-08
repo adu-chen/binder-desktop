@@ -1,0 +1,34 @@
+{
+  "id": "DOC-XLSX-AUDIT-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类 G5 准入修复指令：DEF-01（P0 截断丢数据）+ DEF-02（P1 结构位移失真）。",
+  "issue_trace": ".governance/issues/DOC-XLSX-AUDIT-FIX-01.md",
+  "scope_reason": "结构插删行列在超预算时 fail-closed，并完整保留行属性、位移列宽/CF/DV/图表/筛选/打印范围。",
+  "allowed_files": [
+    ".governance/issues/DOC-XLSX-AUDIT-FIX-01.md",
+    ".governance/scopes/DOC-XLSX-AUDIT-FIX-01.json",
+    "src-tauri/src/doc/native_xlsx/structure.rs",
+    "src-tauri/src/doc/native_xlsx/tests.rs"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "scripts/test_governance.test.mjs",
+    "src-tauri/src/doc/pptx/**",
+    "src/components/ed/pptx/**"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "行/列位移对具名区域与表格对象（tableParts）未纳入；本次覆盖 CF/DV/图表/筛选/打印定义。",
+    "跨表公式重写在其他表超过 250k 格时仍可能截断（只读重写，不重写 sheetData），未在本单扩展。"
+  ],
+  "_archived_at": "2026-12-08T17:07:16.894Z"
+}

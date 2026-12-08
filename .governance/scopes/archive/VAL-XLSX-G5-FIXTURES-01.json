@@ -1,0 +1,37 @@
+{
+  "id": "VAL-XLSX-G5-FIXTURES-01",
+  "task_type": "CODE_CHANGE_MINOR",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类 G5 验收前准备指令：生成 R2 10k×20 与 R4 全特性样本、补齐 R1/R5 手册与 R6 固定提示词，不提交二进制。",
+  "issue_trace": ".governance/issues/VAL-XLSX-G5-FIXTURES-01.md",
+  "scope_reason": "仅为 G5 真机验收提供可复跑样本与操作卡；生成器调用 Binder 自身校验器，不触碰业务源码。",
+  "allowed_files": [
+    ".governance/issues/VAL-XLSX-G5-FIXTURES-01.md",
+    ".governance/scopes/VAL-XLSX-G5-FIXTURES-01.json",
+    "src-tauri/examples/generate_xlsx_g5_fixtures.rs",
+    "docs/40_validation/A-VAL-X-V-08_XLSX编辑与代理提案验证.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "scripts/test_governance.test.mjs",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "src-tauri/src/doc/pptx/**",
+    "src/components/ed/pptx/**",
+    "src/**/*.pptx"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "打印标题（_xlnm.Print_Titles）未纳入样本：Binder 当前页面设置写回不支持该字段；样本覆盖打印区域/页边距/页眉页脚，R4 手工核对时不要求打印标题。",
+    "生成器未把 R1–R6 执行结果写入文档；回填表保持待执行，需真机完成后人工填写。",
+    "样本生成器仅验证 OOXML 结构与 Binder 解析，不代表 Excel/WPS 打开已通过。"
+  ],
+  "_archived_at": "2026-12-08T17:07:16.915Z"
+}

@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "id": "SYS-HTML-1-1-FOUNDATION-01",
+  "scope_id": "SYS-HTML-1-1-FOUNDATION-01",
+  "task_id": "SYS-HTML-1-1-FOUNDATION-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "SYS",
+  "status": "READY",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-07",
+  "issue_trace": ".governance/issues/SYS-HTML-1-1-FOUNDATION-01.md",
+  "allowed_files": [
+    "docs/research/binder-html-fullstack-audit-2026-12-07.md",
+    "src-tauri/src/prv/routes.rs",
+    "src-tauri/src/workspace/routes.rs",
+    "src-tauri/src/ipc/ui_bridge.rs",
+    "src/services/prvService.ts",
+    "src/services/prvRuntime.test.ts",
+    "src/shell/Workbench.tsx",
+    "src/services/deService.ts",
+    ".governance/issues/SYS-HTML-1-1-FOUNDATION-01.md",
+    ".governance/scopes/SYS-HTML-1-1-FOUNDATION-01.json"
+  ],
+  "forbidden_files": [
+    "src/htmlUde/*",
+    "src/components/ed/HtmlCanvasEditor.tsx",
+    "src/components/ed/HtmlRibbon.tsx",
+    "src/services/edHtmlUdeBridge.ts",
+    "src-tauri/src/ag/html_ude_tools.rs",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "src-tauri/src/doc/native_xlsx/*",
+    "src/components/ed/PptxEditor.tsx",
+    "src/components/prv/pptx*"
+  ],
+  "_archived_at": "2026-12-08T17:07:16.910Z"
+}

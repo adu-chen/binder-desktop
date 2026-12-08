@@ -1,0 +1,21 @@
+{
+  "id": "GOV-FINAL-SEAL-2026-12-08-01",
+  "task_type": "GOVERNANCE_CHANGE",
+  "governance_phase": "VALIDATION",
+  "status": "IN_PROGRESS",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类指令：本波 7 组工程最终封箱收口（HEAD=b0f2416f，工作树 0 脏文件）。SYS 显式授权清理 acct/lifecycle.rs 唯一编译 warning；要求先汇报、确认后再提交。",
+  "issue_trace": ".governance/issues/GOV-FINAL-SEAL-2026-12-08-01.md",
+  "scope_reason": "封箱四件事：① 清 lifecycle.rs 唯一 warning（1 行 cfg(test)）；② 归档已合入的 Scope 并保持指针空闲；③ 基于干净主线刷新 ADUS；④ 全链路基线总验。不新增功能、不改业务语义。",
+  "allowed_files": [
+    ".governance/issues/GOV-FINAL-SEAL-2026-12-08-01.md",
+    ".governance/scopes/GOV-FINAL-SEAL-2026-12-08-01.json",
+    ".governance/scopes/**",
+    ".governance/active_scope.json",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri/src/acct/lifecycle.rs"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": []
+}

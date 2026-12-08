@@ -12,6 +12,7 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use super::model::{AccountSessionSummary, AcctMode, AuthCredentialKind, AuthProvider};
+#[cfg(test)]
 use super::secret_store::SecretStore;
 use super::token::{SessionToken, TokenVault};
 

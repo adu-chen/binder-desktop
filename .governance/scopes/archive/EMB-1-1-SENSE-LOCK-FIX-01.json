@@ -1,0 +1,34 @@
+{
+  "id": "EMB-1-1-SENSE-LOCK-FIX-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类下达「EMB 工作组 Phase 1 定向升级开工指令」，明确要求一次性清零 P0-1 XLSX 假绿、P0-2 人机锁锁死、P0-3 L1 态势贫瘠、P1-7 viewMode 语义错误。",
+  "issue_trace": ".governance/issues/EMB-1-1-SENSE-LOCK-FIX-01.md",
+  "scope_reason": "Phase 1 单 1：L2 对 XLSX/PRV 显式降级消灭假绿；人机锁补 blur/visibilitychange/持有超时/IME/外部心跳防锁死；L1 升级为 UiSnapshotV2 并修正 viewMode 语义。",
+  "allowed_files": [
+    ".governance/issues/EMB-1-1-SENSE-LOCK-FIX-01.md",
+    ".governance/scopes/EMB-1-1-SENSE-LOCK-FIX-01.json",
+    "src/services/layoutAuditProbe.ts",
+    "src/services/uiInteractionLock.ts",
+    "src/services/uiSnapshot.ts",
+    "src/services/systemRuntime.test.ts"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/ipc/ui_bridge.rs",
+    "src-tauri/src/ag/visual_self_check.rs",
+    "src-tauri/src/ag/xlsx_edit_tools.rs",
+    "src/components/ed/**",
+    "src/components/prv/**",
+    "src/services/prvService.ts",
+    "src-tauri/src/prv/**",
+    "src-tauri/src/ed/**"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "本单未登记进 .governance/active_scope.json（该文件由指令明确列为严禁触碰），故提交前 governance:audit 会把本单改动判为未归属；需由 SYS 统一登记后收口。",
+    "XLSX 侧仅下发 FORMAT_CANVAS_REQUIRES_XLSX_LINT 引导改调 xlsx_lint/xlsx_inspect，尚未在 L2 内直接消费 xlsx 会话诊断；真正的 L2×xlsx 汇流留待后续单。"
+  ],
+  "_archived_at": "2026-12-08T17:07:16.902Z"
+}

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "id": "SYS-ED-CORE-1-KEEPALIVE-SAVEGUARD-01",
+  "scope_id": "SYS-ED-CORE-1-KEEPALIVE-SAVEGUARD-01",
+  "task_id": "SYS-ED-CORE-1-KEEPALIVE-SAVEGUARD-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "SYS",
+  "status": "READY",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-08",
+  "issue_trace": ".governance/issues/SYS-ED-CORE-1-KEEPALIVE-SAVEGUARD-01.md",
+  "allowed_files": [
+    "docs/research/binder-emb-audit-2026-12-08.md",
+    "docs/research/binder-ed-core-audit-2026-12-08.md",
+    "src/shell/Workbench.tsx",
+    "src/services/edService.ts",
+    "src/services/edRuntime.test.ts",
+    ".governance/issues/SYS-ED-CORE-1-KEEPALIVE-SAVEGUARD-01.md",
+    ".governance/scopes/SYS-ED-CORE-1-KEEPALIVE-SAVEGUARD-01.json"
+  ],
+  "forbidden_files": [
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/PlainTextEditor.tsx",
+    "src/components/prv/*",
+    "src/services/layoutAuditProbe.ts",
+    "src/services/uiInteractionLock.ts",
+    "src/services/uiSnapshot.ts",
+    "src/services/visualCapture.ts",
+    "src/services/uiAgentBridge.ts"
+  ],
+  "_archived_at": "2026-12-08T17:07:16.909Z"
+}

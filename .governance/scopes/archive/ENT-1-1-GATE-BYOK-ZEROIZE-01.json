@@ -1,0 +1,51 @@
+{
+  "id": "ENT-1-1-GATE-BYOK-ZEROIZE-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 用户派单「ENT Phase 1 — 单 1：ENT-1-1-GATE-BYOK-ZEROIZE-01」，锁定 E1–E3；Phase 1 不移动 gateway.rs 的 ACCT 寄生段、不拆目录。",
+  "issue_trace": ".governance/issues/ENT-1-1-GATE-BYOK-ZEROIZE-01.md",
+  "scope_reason": "清理商业化拒绝语义与 BYOK 零残留/门控，补齐 /models Bearer/刷新/401 收口；只改 ENT 与 dev-gateway 的对应路由，避开 ACCT/AG/Settings/UI 并行文件。",
+  "allowed_files": [
+    ".governance/issues/ENT-1-1-GATE-BYOK-ZEROIZE-01.md",
+    ".governance/scopes/ENT-1-1-GATE-BYOK-ZEROIZE-01.json",
+    "src-tauri/src/ent/gateway.rs",
+    "src-tauri/src/ent/byok.rs",
+    "src-tauri/src/ent/commands.rs",
+    "cloud/dev-gateway/server.mjs",
+    "cloud/dev-gateway/gate.mjs",
+    "cloud/dev-gateway/vitest.config.mjs",
+    "cloud/dev-gateway/ent_gate.test.mjs",
+    "src/services/agAssistService.ts"
+  ],
+  "forbidden_files": [
+    "src-tauri/Cargo.toml",
+    "src-tauri/Cargo.lock",
+    "src-tauri/src/acct/**",
+    "src-tauri/src/ag/**",
+    "src-tauri/src/ipc/mod.rs",
+    "src/components/ag/AgentPanel.tsx",
+    "src/store/acctStore.ts",
+    "src/shell/Workbench.tsx",
+    "src/components/ed/**",
+    "src/components/prv/**",
+    "src/components/shell/**",
+    "src/services/uiAgentBridge*.ts",
+    "src/components/settings/**",
+    "cloud/dev-gateway/auth.mjs",
+    "AGENTS.md",
+    "ADU.md",
+    "ADP.md",
+    "scripts/test_governance.test.mjs",
+    ".governance/test-governance.json"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "cloud/dev-gateway/server.mjs 与 ACCT Phase 1 共享（/auth/*）；本单只改门禁/BYOK/models 路由，合入时需 SYS 统一冲突检查。",
+    "P1-04 门禁 reason 到 AgentPanel 的一键门户接线归 SYS-ENT-0；本单只产出结构化 code/reason，未改 turn_core_adapter.rs/AgentPanel.tsx。",
+    "真实生产网关 402/403/429 契约与真实 provider BYOK 未联调；只以本地 dev-gateway 与单测验证。",
+    "内存零化无取证级验证；以 Zeroizing 类型/Drop 路径与早退测试证明。"
+  ],
+  "_archived_at": "2026-12-08T17:07:16.905Z"
+}
