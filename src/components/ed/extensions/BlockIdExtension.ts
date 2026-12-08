@@ -422,6 +422,8 @@ export const BlockIdExtension = Extension.create({
           });
           tr.setMeta("allowProtectedMutation", true);
           tr.setMeta("addToHistory", false); // id 维护不进撤销栈
+          // 系统回填标记：onUpdate 的纵深守卫可据此忽略「仅由系统补齐触发」的更新。
+          tr.setMeta("edSystemAnnotation", true);
           markTiming("plugin:blockid:end");
           return tr;
         },

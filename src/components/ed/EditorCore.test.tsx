@@ -941,8 +941,25 @@ it("重新打开文档时恢复已保存的缩放与滚动位置，且不产生�
     });
     expect(edStore.getSnapshot().tabState).toBe("saved");
     expect(edViewPrefsStore.getPrefs(path).zoom).toBe(1.15);
+    // P0-2：装载完成后会话 LogicalState 必须仍是磁盘原文，不得被 SEED 覆写。
+    expect(edStore.getSnapshot().sessions[path]?.content).toBe("恢复阅读位置");
+    expect(view.container.textContent).not.toContain("开始写作");
   } finally {
     view.unmount();
+  }
+
+  // P0-2 重挂载：带已载入的脏会话重新挂载时，正文与脏态都必须保留，不能被 SEED 覆盖。
+  edStore.setTabState(path, "dirty");
+  const remount = render(<DocumentEditor />);
+  try {
+    await waitFor(() => {
+      expect(remount.container.querySelector(".editor-paper")?.textContent).toContain("恢复阅读位置");
+    });
+    expect(edStore.getSnapshot().sessions[path]?.content).toBe("恢复阅读位置");
+    expect(edStore.getSnapshot().tabState).toBe("dirty");
+    expect(remount.container.textContent).not.toContain("开始写作");
+  } finally {
+    remount.unmount();
   }
 });
 
@@ -1018,6 +1035,9 @@ it("Markdown 源码视图修改必须标脏且源码保护态保存不得丢弃�
       view.getByLabelText("Markdown 源码编辑区") as HTMLTextAreaElement,
     );
     expect(edStore.getSnapshot().tabState).toBe("saved");
+    // P0-2：源码视图首次挂载也不得把 SEED 写回结构化 Markdown 会话。
+    expect(edStore.getSnapshot().sessions["notes.md"]?.content).toBe("<p>初始正文</p>");
+    expect(view.container.textContent).not.toContain("开始写作");
     fireEvent.change(textarea, { target: { value: "初始正文\n\n新增源码段落" } });
     expect(edStore.getSnapshot().tabState).toBe("dirty");
   } finally {
@@ -1742,10 +1762,20 @@ it("PLAIN-TEXT-HOST-01：纯文本换行/制表符/行尾在磁盘与编辑视�
 it("PLAIN-TEXT-HOST-01：.txt 由 CodeMirror 宿主装载，编辑写回保持 CRLF 并置脏", async () => {
   const { PlainTextEditor } = await import("./PlainTextEditor");
   const { EditorView } = await import("@codemirror/view");
+  const { undo } = await import("@codemirror/commands");
+  // jsdom 未实现 Range.getClientRects；CodeMirror 的异步 measure 会因此抛出未处理错误。
+  const rangeProto = document.createRange().constructor.prototype as { getClientRects?: () => unknown };
+  const originalGetClientRects = rangeProto.getClientRects;
+  rangeProto.getClientRects = () => [] as unknown;
   edStore.reset();
   const path = "notes/plain.txt";
   edStore.loadDoc(path, "第一行\r\n\t第二行\r\n", 1, null, "text", "text");
-  const view = render(<PlainTextEditor path={path} />);
+  let firstUnmounted = false;
+  const view = render(
+    <div data-plain-text-keepalive={path}>
+      <PlainTextEditor path={path} />
+    </div>,
+  );
   try {
     const content = await waitFor(() => {
       const el = view.container.querySelector(".cm-content") as HTMLElement | null;
@@ -1755,15 +1785,110 @@ it("PLAIN-TEXT-HOST-01：.txt 由 CodeMirror 宿主装载，编辑写回保持 C
     expect(content.textContent).toContain("第一行");
     const cm = EditorView.findFromDOM(view.container.querySelector(".cm-editor") as HTMLElement);
     expect(cm).not.toBeNull();
+
+    // 组合态生命周期：compositionstart/update/end 不丢文本；组合中 dispatch 仍逐字写回且保持 CRLF。
+    act(() => {
+      cm!.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "拼" }));
+      cm!.contentDOM.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: "拼" }));
+    });
+    const composingBase = cm!.state.doc.toString();
     act(() => {
       cm!.dispatch({ changes: { from: 0, insert: "X" } });
     });
     await waitFor(() => {
       expect(edStore.getSnapshot().sessions[path]?.tabState).toBe("dirty");
     });
+    expect(cm!.state.doc.toString()).toBe("X第一行\n\t第二行\n");
     expect(edStore.getSnapshot().sessions[path]?.content).toBe("X第一行\r\n\t第二行\r\n");
-  } finally {
+    act(() => {
+      cm!.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "X" }));
+    });
+    expect(cm!.composing).toBe(false);
+    expect(cm!.state.doc.toString()).not.toBe(composingBase);
+
+    // 撤销栈：undo 回退到磁盘原文，并按原 CRLF 写回会话。
+    act(() => {
+      undo(cm!);
+    });
+    await waitFor(() => {
+      expect(edStore.getSnapshot().sessions[path]?.content).toBe("第一行\r\n\t第二行\r\n");
+    });
+    expect(cm!.state.doc.toString()).toBe("第一行\n\t第二行\n");
+
+    // 行级定位：plain_text Diff 适配器按 text_line 精确选中第 2 行。
+    const { getDiffHostAdapter } = await import("../../diffCore/hostRegistry");
+    const adapter = getDiffHostAdapter("plain_text");
+    expect(adapter).not.toBeNull();
+    const located = await adapter!.locate(path, { kind: "text_line", startLine: 2, endLine: 2 });
+    expect(located.status).toBe("located");
+    expect(cm!.state.doc.lineAt(cm!.state.selection.main.from).number).toBe(2);
+
+    // 保活容器隐藏（不卸载）不销毁 CodeMirror 实例，撤销栈与文档保持。
+    const before = cm!.state.doc.toString();
+    view.rerender(
+      <div data-plain-text-keepalive={path} style={{ display: "none" }}>
+        <PlainTextEditor path={path} />
+      </div>,
+    );
+    expect(EditorView.findFromDOM(view.container.querySelector(".cm-editor") as HTMLElement)).toBe(cm);
+    expect(cm!.state.doc.toString()).toBe(before);
+
+    // 多实例保活：同一时刻挂载 A（活动）与 B（隐藏）时，全局保存/绑定/Diff 句柄必须只归活动实例，
+    // 否则隐藏 Tab 会以自身正文覆盖活动文档，或让 Diff 定位落到错误实例。
     view.unmount();
+    firstUnmounted = true;
+    edStore.reset();
+    const keepA = "notes/keepalive-a.txt";
+    const keepB = "notes/keepalive-b.txt";
+    edStore.loadDoc(keepA, "AAA\r\n", 1, null, "text", "text");
+    edStore.loadDoc(keepB, "BBB\r\n", 2, null, "text", "text", { activate: false });
+    const pair = render(
+      <div>
+        <div data-plain-text-keepalive={keepA}>
+          <PlainTextEditor path={keepA} />
+        </div>
+        <div data-plain-text-keepalive={keepB} style={{ display: "none" }}>
+          <PlainTextEditor path={keepB} />
+        </div>
+      </div>,
+    );
+    try {
+      await waitFor(() => {
+        expect(pair.container.querySelectorAll(".cm-content").length).toBe(2);
+      });
+      const { getActiveEditorBinding, triggerActiveSave } = await import("../../services/edLocate");
+      const edService = await import("../../services/edService");
+      const saveSpy = vi.spyOn(edService, "saveDocument").mockResolvedValue({ ok: true });
+      await waitFor(() => {
+        expect(getActiveEditorBinding()?.relPath).toBe(keepA);
+      });
+      await triggerActiveSave();
+      expect(saveSpy).toHaveBeenCalledWith("AAA\r\n", false);
+      saveSpy.mockClear();
+      act(() => {
+        edStore.setActivePath(keepB);
+      });
+      await waitFor(() => {
+        expect(getActiveEditorBinding()?.relPath).toBe(keepB);
+      });
+      await triggerActiveSave();
+      expect(saveSpy).toHaveBeenCalledWith("BBB\r\n", false);
+      const { getDiffHostAdapter } = await import("../../diffCore/hostRegistry");
+      const located = await getDiffHostAdapter("plain_text")!.locate(keepB, {
+        kind: "text_line",
+        startLine: 1,
+        endLine: 1,
+      });
+      expect(located.status).toBe("located");
+      saveSpy.mockRestore();
+    } finally {
+      pair.unmount();
+    }
+  } finally {
+    if (!firstUnmounted) view.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    if (originalGetClientRects) rangeProto.getClientRects = originalGetClientRects;
+    else delete rangeProto.getClientRects;
     edStore.reset();
   }
 });

@@ -14,6 +14,11 @@ function displayReference(reference: string): string {
   }
 }
 
+/**
+ * 安全边界（与 HtmlCanvasEditor 同口径）：当前预览不消费 iframe 的 postMessage，因此没有消息入口；
+ * 若未来新增消息通道，必须校验 `event.source === iframeRef.current?.contentWindow`，只接受 data-only
+ * 消息并禁止把消息内容当命令执行。不要在缺少生产者协议时先加空监听（死代码/假接线）。
+ */
 export function EmbeddedComponentPreview({ node, editor, getPos, selected }: NodeViewProps) {
   const { openPath, editFormat, sourceView } = useEdStore();
   const { reference, title } = node.attrs;

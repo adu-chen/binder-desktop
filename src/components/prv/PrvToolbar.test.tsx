@@ -760,7 +760,7 @@ describe("PrvPanel · 图片、音视频与文档预览分流（PRV-VIEW）", ()
     expect(previewSpy).not.toHaveBeenCalled();
   });
 
-  it("PDF 格式走 previewDoc 预览入口并挂载 iframe.prv-frame", async () => {
+  it("PDF 格式走 previewDoc 预览入口并挂载 iframe.prv-frame，打印统一走 printCurrentWindow", async () => {
     const previewSpy = vi.spyOn(prvService, "previewDoc").mockResolvedValue("asset://localhost/ws/doc.pdf");
     const mediaSpy = vi.spyOn(prvService, "mediaSrc");
 
@@ -772,6 +772,44 @@ describe("PrvPanel · 图片、音视频与文档预览分流（PRV-VIEW）", ()
     });
     expect(previewSpy).toHaveBeenCalledWith("docs/doc.pdf");
     expect(mediaSpy).not.toHaveBeenCalled();
+
+    // ED-CORE-1：docx / table / image / pdf 四模式打印都必须走统一 printCurrentWindow（prv.print），
+    // 不得再直调 WKWebView 下无响应的 window.print()。
+    const printSpy = vi.spyOn(prvService, "printCurrentWindow").mockResolvedValue();
+    const windowPrint = vi.spyOn(window, "print").mockImplementation(() => {});
+    const clickPrint = () => fireEvent.click(screen.getByTitle("打印"));
+
+    clickPrint();
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    mediaSpy.mockResolvedValue("asset://localhost/ws/print.png");
+    render(<PrvPanel path="images/print.png" />);
+    clickPrint();
+    expect(printSpy).toHaveBeenCalledTimes(2);
+    cleanup();
+
+    const bigCsv = Array.from({ length: 6000 }, (_, r) =>
+      Array.from({ length: 10 }, (_, c) => `r${r}c${c}`).join(","),
+    ).join("\n");
+    vi.spyOn(wsService, "readDoc").mockResolvedValue({ content: bigCsv, baseline: 1 } as never);
+    const table = render(<PrvPanel path="data/print.csv" />);
+    await waitFor(() => {
+      expect(table.container.querySelector(".tablepreview-table")).toBeTruthy();
+    });
+    const mountedCells = table.container.querySelectorAll(".tablepreview-table td, .tablepreview-table th").length;
+    expect(mountedCells).toBeLessThanOrEqual(5000);
+    expect(table.container.querySelector('[data-testid="tablepreview-window-hint"]')).toBeTruthy();
+    clickPrint();
+    expect(printSpy).toHaveBeenCalledTimes(3);
+    cleanup();
+
+    vi.spyOn(docxEngineBridge, "loadDocxForPreview").mockReturnValue(new Promise(() => {}));
+    render(<PrvPanel path="docs/print.docx" />);
+    clickPrint();
+    expect(printSpy).toHaveBeenCalledTimes(4);
+    expect(windowPrint).not.toHaveBeenCalled();
+    cleanup();
   });
 
   it("旧版二进制 .doc / .ppt 格式直接进入不支持提示态，不发起加载", async () => {

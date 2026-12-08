@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, Transaction, type Extension } from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
@@ -99,13 +99,14 @@ export function toDiskText(editorText: string, eol: PlainTextLineEnding): string
   return eol === "\n" ? editorText : editorText.split("\n").join(eol);
 }
 
-/** 整篇替换（保留尽量合理的光标位置）；不触发会话写回（由调用方决定）。 */
+/** 整篇替换（保留尽量合理的光标位置）；程序化装载/回滚不进入撤销栈，避免 ⌘Z 清空刚打开的文档。 */
 function replaceDocumentText(view: EditorView, text: string): void {
   if (view.state.doc.toString() === text) return;
   const anchor = Math.min(view.state.selection.main.anchor, text.length);
   view.dispatch({
     changes: { from: 0, to: view.state.doc.length, insert: text },
     selection: { anchor },
+    annotations: Transaction.addToHistory.of(false),
   });
 }
 
@@ -210,7 +211,7 @@ export async function loadPlainTextLanguage(relPath: string): Promise<Extension 
  * boundary: in=PlainTextSessionAndCodeMirrorView | out=CodeMirrorHostWithSaveConflictAndTextLineDiffPreview | does_not=normalizeLineEndingsOrWriteDiskWithoutSave
  */
 export function PlainTextEditor({ path }: { path: string }) {
-  const { loadSeq, jumpLine } = useEdStore();
+  const { loadSeq, jumpLine, openPath: activePath } = useEdStore();
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const printRef = useRef<HTMLPreElement>(null);
@@ -360,7 +361,8 @@ export function PlainTextEditor({ path }: { path: string }) {
     };
   }, [path]);
 
-  // 会话 → 视图装载（loadSeq 变化即重载）；同时绑定活动文档并广播宿主就绪。
+  // 会话 → 视图装载（loadSeq 变化即重载）。全局活动绑定/保存处理器/宿主就绪在下方按 activePath 注册，
+  // 避免 SYS 的 plain_text 保活同时挂载多个实例时，隐藏 Tab 抢占活动保存与定位句柄。
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
@@ -371,10 +373,7 @@ export function PlainTextEditor({ path }: { path: string }) {
     replaceDocumentText(view, toEditorText(diskText));
     applyingRef.current = false;
     updateStatus();
-    bindActiveEditorDocument({ relPath: path, loadSeq, editFormat: "text", contentFormat: "text" });
-    registerActivePlainTextSource(() => toDiskText(view.state.doc.toString(), eolRef.current));
-    notifyDiffHostReady("plain_text", path);
-    if (jumpLine && jumpLine > 0) {
+    if (activePath === path && jumpLine && jumpLine > 0) {
       const line = Math.min(Math.max(1, jumpLine), view.state.doc.lines);
       const pos = view.state.doc.line(line).from;
       view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
@@ -382,13 +381,7 @@ export function PlainTextEditor({ path }: { path: string }) {
     applyPendingDraftsRef.current();
     greenLinesKeyRef.current = "";
     syncGreenReviewLines();
-    return () => {
-      // 读取器随宿主卸载立即失效（避免无 TipTap 实例时残留上一份纯文本上下文）。
-      registerActivePlainTextSource(null);
-      const binding = getActiveEditorBinding();
-      if (binding?.relPath === path) clearActiveEditorBinding();
-    };
-  }, [path, loadSeq, jumpLine, updateStatus, syncGreenReviewLines]);
+  }, [activePath, path, loadSeq, jumpLine, updateStatus, syncGreenReviewLines]);
 
   // 会话内容被其它链路改写（Diff open_session / 外部重载）时回灌视图；对自身写回幂等。
   useEffect(() => {
@@ -430,6 +423,10 @@ export function PlainTextEditor({ path }: { path: string }) {
   saveRef.current = async (override = false) => {
     const view = viewRef.current;
     if (!view) return { ok: false, message: "编辑器未就绪" };
+    // 保活态下可能存在多个 PlainTextEditor；只有当前活动 path 的实例允许写盘。
+    if (edStore.getSnapshot().openPath !== pathRef.current) {
+      return { ok: false, message: "非活动编辑会话，已拒绝写盘" };
+    }
     const outcome = await saveDocument(toDiskText(view.state.doc.toString(), eolRef.current), override);
     if (outcome.ok) {
       setNotice("已保存");
@@ -453,12 +450,26 @@ export function PlainTextEditor({ path }: { path: string }) {
     return outcome;
   };
 
+  // 活动实例注册：全局保存处理器、active 文档绑定、源码读取器、Diff 宿主就绪都只由当前 tab 持有。
   useEffect(() => {
-    return registerActiveSaveHandlerScoped(() => saveRef.current());
-  }, []);
+    if (activePath !== path) return;
+    const view = viewRef.current;
+    if (!view) return;
+    bindActiveEditorDocument({ relPath: path, loadSeq, editFormat: "text", contentFormat: "text" });
+    registerActivePlainTextSource(() => toDiskText(view.state.doc.toString(), eolRef.current));
+    notifyDiffHostReady("plain_text", path);
+    const unregisterSave = registerActiveSaveHandlerScoped(() => saveRef.current());
+    return () => {
+      unregisterSave();
+      registerActivePlainTextSource(null);
+      const binding = getActiveEditorBinding();
+      if (binding?.relPath === path) clearActiveEditorBinding();
+    };
+  }, [activePath, path, loadSeq]);
 
-  // plain_text Diff 宿主适配器：text_line 定位 + 整篇草稿回滚。
+  // plain_text Diff 宿主适配器：text_line 定位 + 整篇草稿回滚。仅活动实例注册，避免隐藏实例覆盖。
   useEffect(() => {
+    if (activePath !== path) return;
     const adapter: DiffHostAdapter = {
       hostKind: "plain_text",
       previewMode: "in_place_draft",
@@ -505,7 +516,7 @@ export function PlainTextEditor({ path }: { path: string }) {
       },
     };
     return registerDiffHostAdapter(adapter);
-  }, [updateStatus]);
+  }, [activePath, path, updateStatus]);
 
   type PlainExportFormat = Exclude<EditorExportFormat, "pdf">;
   const exportTargets: PlainExportFormat[] = (getFormatSpec(path)?.exportTargets ?? []).filter(

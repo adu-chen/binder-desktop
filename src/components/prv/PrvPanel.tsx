@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { previewDoc, mediaSrc, openExternal, exportDoc } from "../../services/prvService";
+import { previewDoc, mediaSrc, openExternal, exportDoc, printCurrentWindow } from "../../services/prvService";
 import { loadDocs } from "../../services/wsService";
 import { TablePreview } from "./TablePreview";
 import { SheetEditor } from "../ed/SheetEditor";
@@ -238,10 +238,12 @@ export function PrvPanel({ path }: { path: string }) {
   }, []);
 
   const handlePrint = useCallback(() => {
-    if (typeof window !== "undefined" && typeof window.print === "function") {
-      window.print();
-    }
-  }, []);
+    // macOS WKWebView 下 window.print() 默认无响应；必须经 prv.print（WebviewWindow::print）。
+    void printCurrentWindow().catch((error) => {
+      const err = error as { code?: string; message?: string } | null;
+      showNotice(`打印失败：${err?.message ?? String(error)}`);
+    });
+  }, [showNotice]);
 
   const handleExport = useCallback(
     async (format: PreviewExportFormat) => {

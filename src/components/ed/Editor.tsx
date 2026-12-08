@@ -2246,8 +2246,14 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const editor = useEditor({
     extensions: buildEditorExtensions(),
     content: SEED_CONTENT,
-    onUpdate: ({ editor: activeEditor, transaction }) => {
+    onUpdate: ({ editor: activeEditor, transaction, appendedTransactions }) => {
       if (transaction?.getMeta("edSystemAnnotation") === true) return;
+      // 纵深防御：若本次 dispatch 的正文变化只来自系统追加事务（如 BlockId 回填），不得当成用户编辑。
+      if (
+        transaction?.docChanged === false
+        && appendedTransactions?.length
+        && appendedTransactions.every((tr) => tr.getMeta("edSystemAnnotation") === true)
+      ) return;
       const ed = edStore.getSnapshot();
       // 纵深防御：非 rich_doc 会话即使仍有残余事务，也不得把 TipTap 序列化结果写入其会话（HOST-ROUTING-01）。
       if (!isRichDocSession(ed.editFormat, ed.openPath)) return;
@@ -2535,6 +2541,9 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   // 将仅新增部分的行内绿增区间推送到 ProseMirror 独立装饰插件
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
+    // 装载完成前不 dispatch 装饰事务：带已载入会话首次挂载/重挂载时，编辑器 doc 仍是 SEED，
+    // 任何提前 dispatch 都可能触发插件回填并被误判为编辑，从而把 SEED 写回会话。
+    if (!openPath || loadSeq <= 0 || settledLoadSeq !== loadSeq) return;
     const enabled = unsavedHighlightOn && unsavedSnapshot.entries.length > 0 && !sourceView;
     const ranges = enabled
       ? unsavedSnapshot.entries.flatMap((entry) =>
@@ -2547,7 +2556,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         )
       : [];
     applyUnsavedHighlights(editor.view, { enabled, ranges });
-  }, [editor, unsavedHighlightOn, unsavedSnapshot, focusedUnsavedId, sourceView]);
+  }, [editor, openPath, loadSeq, settledLoadSeq, unsavedHighlightOn, unsavedSnapshot, focusedUnsavedId, sourceView]);
 
   const focusDocUnsavedEntry = (id: string) => {
     const entry = unsavedSnapshot.entries.find((e) => e.item.id === id);

@@ -5,8 +5,9 @@ vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: vi.fn((p: string) => `asset://localhost/${encodeURIComponent(p)}`),
 }));
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
-import { previewDoc, exportDoc, mediaSrc, openEmbeddedComponent, closeEmbeddedComponent, openHtmlPreview, setHtmlTrust } from "./prvService";
+import { previewDoc, exportDoc, mediaSrc, openEmbeddedComponent, closeEmbeddedComponent, openHtmlPreview, setHtmlTrust, printCurrentWindow } from "./prvService";
 import { parseCsv } from "./tableData";
+import { computeTableWindow, TABLE_MAX_MOUNTED_CELLS } from "../components/prv/TablePreview";
 import { getFormatSpec } from "../types/fileFormats";
 
 const invokeMock = vi.mocked(invoke);
@@ -14,7 +15,7 @@ const ok = <T>(result: T) => ({ correlation_id: "c", result });
 const cmd = (call: unknown) => (call as [string, { request: { command: string } }])[1].request.command;
 
 // 只读/转换命令白名单：预览=出 PDF 字节、媒体=出 asset URL、导出=落新文件，均不原地改源。
-const READONLY_CMDS = new Set(["prv.preview", "prv.media_src", "prv.export"]);
+const READONLY_CMDS = new Set(["prv.preview", "prv.media_src", "prv.export", "prv.print"]);
 
 beforeEach(() => {
   invokeMock.mockReset();
@@ -56,10 +57,18 @@ describe("prvService 只读预览边界（PRV-VIEW）", () => {
 // csv 只读解析纯逻辑（RFC4180 基本子集）：引号字段/内嵌分隔符/"" 转义/\r\n 归一/末尾空行剔除/
 // 超限截断明示。预览只解析不回写（只读硬边界）。
 describe("tableData · parseCsv", () => {
-  it("基本行列 + \\r\\n 归一 + 末尾空行剔除", () => {
+  it("基本行列 + \\r\\n 归一 + 末尾空行剔除 + 文件头 BOM 剥离", () => {
     const { rows, truncated } = parseCsv("a,b,c\r\n1,2,3\r\n");
     expect(rows).toEqual([["a", "b", "c"], ["1", "2", "3"]]);
     expect(truncated).toBe(false);
+    // ED-CORE-1：UTF-8 BOM 不得残留到首格（只剥离文件头一次）。
+    const bom = parseCsv("\uFEFFa,b\r\n1,2\r\n");
+    expect(bom.rows).toEqual([["a", "b"], ["1", "2"]]);
+    expect(bom.rows[0][0].charCodeAt(0)).not.toBe(0xfeff);
+    // 列上限与后端 / TablePreview 同口径：超过 256 列截断并标记。
+    const wide = parseCsv(Array.from({ length: 300 }, (_, i) => `c${i}`).join(","));
+    expect(wide.rows[0]).toHaveLength(256);
+    expect(wide.truncated).toBe(true);
   });
 
   it("引号字段：内嵌逗号/换行/双引号转义", () => {
@@ -78,12 +87,31 @@ describe("tableData · parseCsv", () => {
     expect(parseCsv("").rows).toEqual([]);
   });
 
-  it("表格预览判定统一查格式表：csv/tsv/xlsx/xls/ods = table", () => {
+  it("表格预览判定统一查格式表：csv/tsv/xlsx/xls/ods = table；大表窗口化 ≤5000 单元格", () => {
     expect(getFormatSpec("a/b.csv")?.preview).toBe("table");
     expect(getFormatSpec("x.XLSX")?.preview).toBe("table");
     expect(getFormatSpec("x.tsv")?.preview).toBe("table");
     expect(getFormatSpec("x.ods")?.preview).toBe("table");
     expect(getFormatSpec("x.md")?.preview).toBeUndefined();
+    const rowHeight = 24;
+    for (const scrollTop of [0, 240, 48000, 1_000_000]) {
+      const win = computeTableWindow({
+        rowCount: 5000,
+        colCount: 256,
+        scrollTop,
+        viewportHeight: 600,
+      });
+      expect(win.windowed).toBe(true);
+      expect(win.mountedCells).toBeLessThanOrEqual(TABLE_MAX_MOUNTED_CELLS);
+      expect(win.end).toBeGreaterThan(win.start);
+      expect(win.topPad + (win.end - win.start) * rowHeight + win.bottomPad).toBe(5000 * rowHeight);
+    }
+    const deep = computeTableWindow({ rowCount: 5000, colCount: 10, scrollTop: 48_000, viewportHeight: 600 });
+    expect(deep.start).toBeGreaterThan(0);
+    expect(deep.mountedCells).toBeLessThanOrEqual(TABLE_MAX_MOUNTED_CELLS);
+    const small = computeTableWindow({ rowCount: 20, colCount: 5, scrollTop: 0, viewportHeight: 600 });
+    expect(small.windowed).toBe(false);
+    expect(small.end).toBe(20);
   });
 });
 

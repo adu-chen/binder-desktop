@@ -20,19 +20,25 @@ export interface TableData {
 
 /** csv 预览规模上限（与后端 xlsx 同口径：超限截断明示）。 */
 const MAX_ROWS = 5000;
+/** 列上限与后端 xlsx / TablePreview 渲染上限同口径；超限置 truncated。 */
+const MAX_COLS = 256;
 
 /**
  * RFC4180 基本子集解析纯逻辑（供预览与单测共用）：引号字段（内嵌分隔符/换行/`""` 转义）、
  * \r\n 归一。delimiter 传 "\t" 即 tsv。**只读解析不回写**——预览不承担 csv 序列化（BR-PRV-DATA-001）。
+ * 文件头 UTF-8 BOM 在解析前剥离，避免首格残留不可见 \uFEFF。
  */
 export function parseCsv(text: string, delimiter = ","): { rows: string[][]; truncated: boolean } {
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   const rows: string[][] = [];
   let field = "";
   let row: string[] = [];
   let inQuotes = false;
   let truncated = false;
+  let rowLimitHit = false;
   const pushField = () => {
-    row.push(field);
+    if (row.length < MAX_COLS) row.push(field);
+    else truncated = true;
     field = "";
   };
   const pushRow = () => {
@@ -43,6 +49,7 @@ export function parseCsv(text: string, delimiter = ","): { rows: string[][]; tru
   for (let i = 0; i < text.length; i++) {
     if (rows.length >= MAX_ROWS) {
       truncated = true;
+      rowLimitHit = true;
       break;
     }
     const c = text[i];
@@ -70,7 +77,7 @@ export function parseCsv(text: string, delimiter = ","): { rows: string[][]; tru
       field += c;
     }
   }
-  if (!truncated && (field !== "" || row.length > 0)) pushRow();
+  if (!rowLimitHit && (field !== "" || row.length > 0)) pushRow();
   // 末尾空行（文件以换行结尾产生的 [""]）剔除。
   while (rows.length > 0 && rows[rows.length - 1].length === 1 && rows[rows.length - 1][0] === "") {
     rows.pop();
