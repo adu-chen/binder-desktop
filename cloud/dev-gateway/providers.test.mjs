@@ -1228,6 +1228,18 @@ test('DeepSeek preset catalog only exposes provider-accepted model names', () =>
   const flash = deepseek.find((entry) => entry.model === 'deepseek-flash');
   expect(flash.capabilities.vision).toBe(true);
   expect(flash.capabilities.visionSupport).toBe('supported');
+  // 观察桥能力位：Pro 不伪装原生视觉，声明同 Key 的 Flash 观察器（硬预算与 thinking:disabled 由 AG 侧执行）。
+  expect(pro.capabilities.observerBridge).toEqual({
+    provider: 'deepseek',
+    model: 'deepseek-flash',
+    maxImages: 3,
+    maxImageBytes: 4 * 1024 * 1024,
+    maxTotalBytes: 8 * 1024 * 1024,
+    maxOutputTokens: 1200,
+    timeoutMs: 30000,
+  });
+  // 观察桥不得污染 visionSupport，也不得给原生视觉模型重复挂桥。
+  expect(flash.capabilities.observerBridge).toBeUndefined();
   // 两个预设都走官方 Anthropic Messages 驱动（tool_result 嵌图 + thinking 回放）。
   expect(flash.driver).toBe('deepseek-messages');
   expect(pro.driver).toBe('deepseek-messages');

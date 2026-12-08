@@ -3198,8 +3198,12 @@ pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
         resumed.usage_observed,
     );
     let initial_visual_self_check = resumed.visual_self_check.unwrap_or_else(|| {
-        ag::visual_self_check::VisualSelfCheckContext::new(
-            ag::vision_tools::supports_vision(&round_context.provider, &round_context.model),
+        ag::visual_self_check::VisualSelfCheckContext::with_mode(
+            ag::vision_observer::resolve_vision_admission(
+                &round_context.provider,
+                &round_context.model,
+            )
+            .self_check_mode(),
         )
     });
     let round_state = RoundState {

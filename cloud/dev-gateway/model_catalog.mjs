@@ -67,6 +67,16 @@ export const MODEL_CATALOG = [
       // 且收到图片时返回 HTTP 200 并静默丢弃（prompt token 增量仅 +5），必须如实标为不支持。
       vision: false,
       visionSupport: 'unsupported',
+      // 方案 B：不伪装原生视觉，改由同 Key 的原生视觉模型做只读观察转译（AG-VISION-OBSERVER-BRIDGE-01）。
+      observerBridge: {
+        provider: 'deepseek',
+        model: 'deepseek-flash',
+        maxImages: 3,
+        maxImageBytes: 4 * 1024 * 1024,
+        maxTotalBytes: 8 * 1024 * 1024,
+        maxOutputTokens: 1200,
+        timeoutMs: 30000,
+      },
       pdf: false,
       promptCache: 'auto_prefix',
       reasoning: 'deepseek_cot',

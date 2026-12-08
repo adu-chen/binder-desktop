@@ -69,6 +69,9 @@ pub mod ui_tools;
 /// AGENT-VISUAL-WORKBENCH Slice 2 · SM-AG-05 排版视觉自检与反向 UI 桥接子状态机。
 pub mod visual_self_check;
 
+/// AG-VISION-OBSERVER-BRIDGE-01 · 纯文本主模型的同 Key 视觉观察桥（TERM-AG-037）。
+pub mod vision_observer;
+
 /// AGENT-ACTION-ENGINE-V2 · 统一应用动作策略裁决引擎（3 条硬门禁 × S0–S3 分级裁决）。
 pub mod policy_engine;
 

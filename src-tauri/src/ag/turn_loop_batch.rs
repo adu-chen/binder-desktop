@@ -319,8 +319,10 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 ) {
                     Some(Err(err))
                 } else {
-                let vision_enabled =
-                    ag::vision_tools::supports_vision(&self.ctx.provider, &self.ctx.model);
+                let admission = ag::vision_observer::resolve_vision_admission(
+                    &self.ctx.provider,
+                    &self.ctx.model,
+                );
                 let read_ctx = self.st.read_ctx.clone();
                 let params_owned = params.clone();
                 let provider_owned = self.ctx.provider.clone();
@@ -334,7 +336,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                         Some(&ws_id_owned),
                         Some(&session_id_owned),
                         &params_owned,
-                        vision_enabled,
+                        &admission,
                         &provider_owned,
                         &model_owned,
                     )
@@ -487,10 +489,14 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 ) {
                     Some(Err(err))
                 } else {
-                    let vision_enabled =
-                        ag::vision_tools::supports_vision(&self.ctx.provider, &self.ctx.model);
-                    self.st.visual_self_check.vision_enabled = vision_enabled;
-                    if !vision_enabled {
+                    let admission = ag::vision_observer::resolve_vision_admission(
+                        &self.ctx.provider,
+                        &self.ctx.model,
+                    );
+                    self.st
+                        .visual_self_check
+                        .set_vision_mode(admission.self_check_mode());
+                    if !admission.attaches_pixels() {
                         // A1（BR-AG-STATE-006）：纯文本模型严禁进入 CapturingVisual，
                         // 直接走 exec_ui_capture_visual 诚实降级并引导调用 ui_audit_layout。
                         match ag::ui_tools::exec_ui_capture_visual(
@@ -498,7 +504,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             &self.ctx.turn_id,
                             &c.id,
                             params,
-                            false,
+                            &admission,
                             &self.ctx.provider,
                             &self.ctx.model,
                             Some(self.ctx.cancelled.as_ref()),
@@ -541,7 +547,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                     &self.ctx.turn_id,
                                     &c.id,
                                     params,
-                                    true,
+                                    &admission,
                                     &self.ctx.provider,
                                     &self.ctx.model,
                                     Some(self.ctx.cancelled.as_ref()),

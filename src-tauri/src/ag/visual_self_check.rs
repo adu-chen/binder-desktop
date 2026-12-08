@@ -4,7 +4,9 @@
 //! 附属于 SM-AG-01/02 的单回合反向 UI 桥接等待态与 Diff Edit 受控预览后的
 //! `VisualSelfCheck` 迭代控制；强制执行：
 //! - 默认最多 2 轮排版自检修正硬上限（防审美震荡与预算失控）；
-//! - 纯文本模型（`vision_enabled == false`）严禁进入 `CapturingVisual`；
+//! - 纯文本模型（`VisionMode::None`）严禁进入 `CapturingVisual`；
+//! - 无原生视觉但具备显式观察桥的模型（`VisionMode::ObserverBridge`）按独立准入进入 `CapturingVisual`，
+//!   并在 `last_capture_admission` 留痕，便于回执与日志区分「原生看图」与「观察转译」；
 //! - 超时或回合取消立即进入终态，终态后迟到回执严禁触发二次转移。
 
 use crate::ipc::IpcError;
@@ -68,13 +70,41 @@ pub enum VisualSelfCheckEvent {
     TurnCancelled,
 }
 
+/// 视觉准入模式（SM-AG-05 准入分流用；不持有观察桥规格，规格按 provider/model 现解析）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VisionMode {
+    /// 无任何视觉路径：严禁进入 `CapturingVisual`。
+    None,
+    /// 主模型原生看图。
+    Native,
+    /// 主模型纯文本，经同 Key 视觉观察桥转译。
+    ObserverBridge,
+}
+
+impl VisionMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Native => "native",
+            Self::ObserverBridge => "observer_bridge",
+        }
+    }
+
+    pub fn allows_capture(self) -> bool {
+        !matches!(self, Self::None)
+    }
+}
+
 /// SM-AG-05 运行上下文。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VisualSelfCheckContext {
     pub state: VisualSelfCheckState,
     pub self_check_round: u8,
     pub max_self_check_rounds: u8,
-    pub vision_enabled: bool,
+    pub vision_mode: VisionMode,
+    /// 最近一次 `VisualRequested` 的实际准入路径（Native / ObserverBridge）。
+    pub last_capture_admission: Option<VisionMode>,
     pub visual_captures_used: u8,
     pub max_visual_captures: u8,
     /// 契约二脏态重置标记：自检通过后若文档再次被修改，则置 true，强制复检后方可再宣称通过。
@@ -82,16 +112,38 @@ pub struct VisualSelfCheckContext {
 }
 
 impl VisualSelfCheckContext {
+    /// 保留既有布尔构造语义：true → 原生视觉，false → 无视觉路径。
     pub fn new(vision_enabled: bool) -> Self {
+        Self::with_mode(if vision_enabled {
+            VisionMode::Native
+        } else {
+            VisionMode::None
+        })
+    }
+
+    /// 按显式准入模式构造（原生 / 观察桥 / 无）。
+    pub fn with_mode(vision_mode: VisionMode) -> Self {
         Self {
             state: VisualSelfCheckState::Idle,
             self_check_round: 0,
             max_self_check_rounds: DEFAULT_MAX_SELF_CHECK_ROUNDS,
-            vision_enabled,
+            vision_mode,
+            last_capture_admission: None,
             visual_captures_used: 0,
             max_visual_captures: 3,
             needs_recheck_after_edit: false,
         }
+    }
+
+    /// 主模型是否直接看见像素（观察桥为 false）。
+    pub fn vision_enabled(&self) -> bool {
+        matches!(self.vision_mode, VisionMode::Native)
+    }
+
+    /// 回合内更新准入模式（模型切换/目录刷新后重解析）。
+    pub fn set_vision_mode(&mut self, vision_mode: VisionMode) {
+        self.vision_mode = vision_mode;
+        self.last_capture_admission = None;
     }
 }
 
@@ -120,7 +172,7 @@ pub fn invalidate_on_document_mutation(ctx: &mut VisualSelfCheckContext) -> bool
             "visual.self_check_transition",
             &format!(
                 "{from_state:?}->Idle invalidated_by_edit=true round={}/{} vision={}",
-                ctx.self_check_round, ctx.max_self_check_rounds, ctx.vision_enabled
+                ctx.self_check_round, ctx.max_self_check_rounds, ctx.vision_mode.label()
             ),
             None,
             Some(serde_json::json!({
@@ -130,7 +182,8 @@ pub fn invalidate_on_document_mutation(ctx: &mut VisualSelfCheckContext) -> bool
                 "needsRecheckAfterEdit": true,
                 "visualSelfCheckRound": ctx.self_check_round,
                 "maxRounds": ctx.max_self_check_rounds,
-                "visionEnabled": ctx.vision_enabled,
+                "visionEnabled": ctx.vision_enabled(),
+                "visionMode": ctx.vision_mode.label(),
             })),
         );
     }
@@ -187,7 +240,7 @@ pub fn transition(
             | VisualSelfCheckState::CapturingVisual,
             VisualSelfCheckEvent::VisualRequested,
         ) => {
-            if !ctx.vision_enabled {
+            if !ctx.vision_mode.allows_capture() {
                 return Err(IpcError::new(
                     "SM_AG_05_VISION_DISABLED",
                     "纯文本模型禁止进入 CapturingVisual，请基于 L1/L2 布局体检结果继续",
@@ -203,6 +256,8 @@ pub fn transition(
                     false,
                 ));
             }
+            // 显式记录本次准入路径：Native=原生看图，ObserverBridge=经观察桥转译（供回执与日志区分）。
+            ctx.last_capture_admission = Some(ctx.vision_mode);
             ctx.visual_captures_used += 1;
             VisualSelfCheckState::CapturingVisual
         }
@@ -258,7 +313,7 @@ pub fn transition(
             "visual.self_check_transition",
             &format!(
                 "{from_state:?}->{next:?} round={}/{} vision={}",
-                ctx.self_check_round, ctx.max_self_check_rounds, ctx.vision_enabled
+                ctx.self_check_round, ctx.max_self_check_rounds, ctx.vision_mode.label()
             ),
             None,
             Some(serde_json::json!({
@@ -266,8 +321,9 @@ pub fn transition(
                 "toState": format!("{next:?}"),
                 "visualSelfCheckRound": ctx.self_check_round,
                 "maxRounds": ctx.max_self_check_rounds,
-                "visionEnabled": ctx.vision_enabled,
-                "degradedTextOnly": !ctx.vision_enabled,
+                "visionEnabled": ctx.vision_enabled(),
+                "visionMode": ctx.vision_mode.label(),
+                "degradedTextOnly": !ctx.vision_mode.allows_capture(),
                 "visualCapturesUsed": ctx.visual_captures_used,
                 "budgetExhausted": next == VisualSelfCheckState::CheckBudgetExhausted,
             })),
@@ -350,6 +406,39 @@ mod tests {
         let err = transition(&mut ctx, VisualSelfCheckEvent::VisualRequested).unwrap_err();
         assert_eq!(err.code, "SM_AG_05_VISION_DISABLED");
         assert_eq!(ctx.state, VisualSelfCheckState::AuditingLayout);
+        assert!(ctx.last_capture_admission.is_none());
+        assert!(!ctx.vision_enabled());
+    }
+
+    // covers: BR-AG-STATE-006
+    #[test]
+    fn observer_bridge_and_native_admissions_are_recorded_distinctly() {
+        // 观察桥准入：允许进入 CapturingVisual，但必须留痕为 ObserverBridge 且不宣称原生视觉。
+        let mut bridged = VisualSelfCheckContext::with_mode(VisionMode::ObserverBridge);
+        transition(&mut bridged, VisualSelfCheckEvent::UiToolDispatched).unwrap();
+        transition(&mut bridged, VisualSelfCheckEvent::UiBridgeLayoutAuditResponded).unwrap();
+        assert_eq!(
+            transition(&mut bridged, VisualSelfCheckEvent::VisualRequested).unwrap(),
+            VisualSelfCheckState::CapturingVisual
+        );
+        assert_eq!(bridged.last_capture_admission, Some(VisionMode::ObserverBridge));
+        assert!(!bridged.vision_enabled());
+        assert_eq!(bridged.vision_mode.label(), "observer_bridge");
+
+        // 原生准入保持既有语义。
+        let mut native = VisualSelfCheckContext::new(true);
+        transition(&mut native, VisualSelfCheckEvent::UiToolDispatched).unwrap();
+        transition(&mut native, VisualSelfCheckEvent::UiBridgeLayoutAuditResponded).unwrap();
+        assert_eq!(
+            transition(&mut native, VisualSelfCheckEvent::VisualRequested).unwrap(),
+            VisualSelfCheckState::CapturingVisual
+        );
+        assert_eq!(native.last_capture_admission, Some(VisionMode::Native));
+        assert!(native.vision_enabled());
+
+        // 回合内切换准入模式会清空上一轮准入留痕，避免跨模型误判。
+        bridged.set_vision_mode(VisionMode::None);
+        assert!(bridged.last_capture_admission.is_none());
     }
 
     // covers: BR-AG-STATE-006

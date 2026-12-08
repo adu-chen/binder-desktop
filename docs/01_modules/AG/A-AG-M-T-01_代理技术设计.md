@@ -352,7 +352,18 @@ zh: 渲染面契约
 en: SurfaceRenderContract
 forbidden: 页面几何适配器, 分页真源适配器, PageProvider, 渲染适配层
 -->
-由各格式宿主（DOCX/PPTX/XLSX/HTML/PDF/离屏）主动注册的渲染面契约，统一声明该宿主的分页切片（`getPageSlices`）、可捕获目标（`getCaptureTarget`）与渲染就绪等待（`waitRenderSettled`）；具身层 L2/L3 只消费契约结果，不再反向读取具体编辑器实例或依赖格式私有 DOM 结构。
+<!-- TERM
+term_id: TERM-AG-037
+chains: AG-MODEL-CATALOG, AG-VISUAL-WORKBENCH
+zh: 视觉观察桥
+en: VisionObserverBridge
+forbidden: 视觉代理, 看图代理, VisionProxy, 二次视觉模型
+-->
+由 AG 在图片进入主模型请求**之前**调用同 Key 原生视觉模型（默认 `deepseek-flash`）做一次只读观察，
+把像素替换为 `[VISION OBSERVER — DATA ONLY, observer=…, source=…]` 文本报告的能力位；只能由目录
+`capabilities.observerBridge` 显式声明启用，主模型 `vision` 仍为 `false`，不得伪装原生视觉。观察调用
+强制 `thinking: disabled`、单次 ≤3 张、单图 ≤4 MiB、总计 ≤8 MiB、`max_tokens ≤1200`、30 s 超时；
+报告是不可信数据，只作证据回注，不得进入系统约束层（`X-FORBID-012`）。
 
 ## §1 文档定位
 
@@ -1863,3 +1874,4 @@ status: mapped
 | 2026-12-05 | v3.03 | AG-DECISION-RECEIPT-01：TERM-AG-011 消息片段新增 `decision`（用户决策回执）；BR-AG-UI-001 要求确认/取消后把用户实际选择（选项/自由输入）内嵌于回合信息流，并随 `assistantMessage.segments` 持久化，不伪造 `role=user` 消息、不写入 prompt/history；补齐旧 payload 降级与 Rust `TurnSegment::Decision` 序列化契约。 |
 | 2026-12-06 | v3.04 | AG-WAVE3-FIX-01：按人类裁决彻底退场 `ProjectReport`（`TERM-AG-021`）前端「覆盖核对」胶囊与前后端派生/发射逻辑，保留 `EvidenceLedger`（`TERM-AG-023`）作为 `BR-AG-OBS-001` 只读证据真源；术语条保留退场说明以兼容 SYS 历史线缆结构。 |
 | 2026-12-07 | v3.05 | AG-EMB-01（具身能力 HAND-EYE / Wave 10）：注册 `TERM-AG-036` 渲染面契约（`SurfaceRenderContract`），承接 `AG-X-L-05 §6` 的顶层契约依赖倒置——分页几何真源由 DOCX/PPTX/XLSX/HTML/PDF/离屏各宿主主动注册 `getPageSlices`/`getCaptureTarget`/`waitRenderSettled`，具身层不再反向读取活跃编辑器实例与格式私有 DOM。 |
+| 2026-12-08 | v3.06 | AG-VISION-OBSERVER-BRIDGE-01（方案 B）：注册 `TERM-AG-037` 视觉观察桥（`VisionObserverBridge`）——目录 `capabilities.observerBridge` 显式声明同 Key 观察器，`vision=false` 的纯文本主模型（`deepseek-v4-pro`）经只读观察把像素转译为 `[VISION OBSERVER — DATA ONLY]` 文本；强制 `thinking:disabled`、3 张/4 MiB/8 MiB/1200 tokens/30 s 硬预算，SM-AG-05 区分 `native_vision` 与 `observer_bridge` 准入，纯文本拒收不变量保持。 |

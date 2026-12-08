@@ -4,6 +4,7 @@
 //! 纯文本模型（如 DeepSeek）诚实返回元信息与 `visual_attached: false`，绝不伪称看懂图片或触发 400 崩溃。
 
 use crate::ag::blocks::AgentReadContext;
+use crate::ag::vision_observer::VisionAdmission;
 use crate::ipc::IpcError;
 use sha2::{Digest, Sha256};
 
@@ -95,6 +96,8 @@ pub(crate) fn resolve_vision_support(
 }
 
 /// 判断当前 provider + model 是否允许发送多模态图片输入（`Supported` 或 `Unknown` 乐观尝试；仅明确 `Unsupported` 拦截）。
+/// 生产路径已改用 `vision_observer::resolve_vision_admission`（区分原生与观察桥），此函数仅保留给单测断言。
+#[cfg(test)]
 pub(crate) fn supports_vision(provider: &str, model: &str) -> bool {
     resolve_vision_support(provider, model) != crate::types::ModalitySupportState::Unsupported
 }
@@ -370,11 +373,11 @@ pub(crate) fn load_staged_image(
 pub(crate) fn exec_read_image_metadata_json(
     ctx: &AgentReadContext,
     args: &serde_json::Value,
-    vision_enabled: bool,
+    admission: &VisionAdmission,
     provider: &str,
     model: &str,
 ) -> Result<(String, Option<serde_json::Value>), IpcError> {
-    exec_read_image_with_session(ctx, None, None, args, vision_enabled, provider, model)
+    exec_read_image_with_session(ctx, None, None, args, admission, provider, model)
 }
 
 /**
@@ -391,7 +394,7 @@ pub(crate) fn exec_read_image_with_session(
     workspace_id: Option<&str>,
     session_id: Option<&str>,
     args: &serde_json::Value,
-    vision_enabled: bool,
+    admission: &VisionAdmission,
     provider: &str,
     model: &str,
 ) -> Result<(String, Option<serde_json::Value>), IpcError> {
@@ -422,12 +425,17 @@ pub(crate) fn exec_read_image_with_session(
         "width": loaded.width,
         "height": loaded.height,
         "sha256": loaded.sha256,
-        "visual_attached": vision_enabled,
+        // 主模型是否直接看见像素：观察桥模式为 false（由观察报告转译），绝不谎称原生看图。
+        "visual_attached": admission.is_native(),
+        "vision_mode": admission.mode_label(),
     });
     if let Some(att_id) = attachment_id {
         meta["attachmentId"] = serde_json::json!(att_id);
     }
-    let attachment = if vision_enabled {
+    if let Some(spec) = admission.observer() {
+        meta["observer"] = serde_json::json!(spec.model);
+    }
+    let attachment = if admission.attaches_pixels() {
         Some(serde_json::json!({
             "role": "user",
             "layer": "tool_image_attachment",
@@ -540,7 +548,7 @@ mod tests {
         let (meta_json, att) = exec_read_image_metadata_json(
             &ctx,
             &serde_json::json!({"path": "chart.png"}),
-            true,
+            &VisionAdmission::Native,
             "anthropic",
             "claude-sonnet-4-6",
         )
@@ -559,7 +567,7 @@ mod tests {
         let (ds_json, ds_att) = exec_read_image_metadata_json(
             &ctx,
             &serde_json::json!({"path": "chart.png"}),
-            false,
+            &VisionAdmission::None,
             "deepseek",
             "deepseek-chat",
         )
@@ -567,6 +575,33 @@ mod tests {
         let ds_meta: serde_json::Value = serde_json::from_str(&ds_json).unwrap();
         assert_eq!(ds_meta["visual_attached"], false);
         assert!(ds_att.is_none());
+
+        // 观察桥准入：仍需像素供观察器转译，但回执必须诚实标注「主模型未直接看图」。
+        let bridged_admission =
+            crate::ag::vision_observer::VisionAdmission::ObserverBridge(
+                crate::ag::vision_observer::ObserverSpec {
+                    provider: "deepseek".to_string(),
+                    model: "deepseek-flash".to_string(),
+                    max_images: 3,
+                    max_image_bytes: 4 * 1024 * 1024,
+                    max_total_bytes: 8 * 1024 * 1024,
+                    max_output_tokens: 1200,
+                    timeout_ms: 30_000,
+                },
+            );
+        let (ob_json, ob_att) = exec_read_image_metadata_json(
+            &ctx,
+            &serde_json::json!({"path": "chart.png"}),
+            &bridged_admission,
+            "deepseek",
+            "deepseek-v4-pro",
+        )
+        .unwrap();
+        let ob_meta: serde_json::Value = serde_json::from_str(&ob_json).unwrap();
+        assert_eq!(ob_meta["visual_attached"], false);
+        assert_eq!(ob_meta["vision_mode"], "observer_bridge");
+        assert_eq!(ob_meta["observer"], "deepseek-flash");
+        assert!(ob_att.is_some(), "观察桥必须先拿到像素才能转译");
 
         let bad = load_workspace_image(&ctx, "fake.png").expect_err("非法图片魔数必须拒绝");
         assert_eq!(bad.code, "AG_IMAGE_UNSUPPORTED_FORMAT");

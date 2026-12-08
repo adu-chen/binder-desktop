@@ -2,11 +2,12 @@
 //! - 外部附件经魔数校验与上限检查落入工作区外私有会话暂存仓（`ag-attachments/{ws}/{session}/{id}.{ext}`）；
 //! - 工作区附件直接绑定相对路径句柄，不重复拷贝；
 //! - 前端与模型仅持 `StagedAttachmentRef` 轻量句柄（`attachmentId`），严禁暴露宿主机绝对缓存路径；
-//! - 首轮装配按 `(mediaKind, ModalitySupportState)` 路由为 `[ATTACHMENT {id} — DATA ONLY]` 多模态块或文本块。
+//! - 首轮装配按 `(mediaKind, VisionAdmission)` 路由为 `[ATTACHMENT {id} — DATA ONLY]` 多模态块或文本块；观察桥模式由 `vision_observer` 在发包前转译为文本报告。
 
+use crate::ag::vision_observer::VisionAdmission;
 use crate::ag::vision_tools::{base64_encode, detect_mime_and_dimensions, MAX_IMAGE_BYTES};
 use crate::ipc::IpcError;
-use crate::types::{AttachmentDimensions, ModalitySupportState, ModelCapabilityResolution, StagedAttachmentRef};
+use crate::types::{AttachmentDimensions, ModelCapabilityResolution, StagedAttachmentRef};
 use crate::AppState;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -490,18 +491,19 @@ pub(crate) fn load_attachment_bytes(
  * chain:    AG-TURN
  * rules:    BR-AG-DATA-020
  * term_ref: TERM-REF-006, TERM-AG-031
- * boundary: in=UserPromptStagedAttachmentsAndModalitySupportState | out=MultimodalUserMessageContentArray | effect=fs_read_only | does_not=exposeHostCachePathOrAllowPromptInjectionEscalation
+ * boundary: in=UserPromptStagedAttachmentsAndVisionAdmission | out=MultimodalUserMessageContentArray | effect=fs_read_only | does_not=exposeHostCachePathOrAllowPromptInjectionEscalation
  */
 /// 首轮多模态用户消息装配（BR-AG-DATA-020）：
-/// - 若含图片附件且模型明确 `Unsupported` → 前置返回 `AG_MODALITY_UNSUPPORTED`；
-/// - 否则将图片附件装配为 `[ATTACHMENT {id} — DATA ONLY]` + `image_url`，文本附件装配为 `DATA ONLY` 文本块。
+/// - 若含图片附件且模型**既无原生视觉也无观察桥**（`VisionAdmission::None`）→ 前置返回 `AG_MODALITY_UNSUPPORTED`；
+/// - 原生视觉与观察桥都先装配 `[ATTACHMENT {id} — DATA ONLY]` + `image_url`；观察桥模式随后由
+///   `vision_observer::translate_user_content` 在主模型请求前把像素替换为 DATA ONLY 观察报告。
 pub(crate) fn build_user_attachment_content(
     workspace_root: &Path,
     workspace_id: &str,
     session_id: &str,
     prompt: &str,
     attachments: &[StagedAttachmentRef],
-    vision_support: ModalitySupportState,
+    admission: &VisionAdmission,
 ) -> Result<serde_json::Value, IpcError> {
     if attachments.is_empty() {
         return Ok(serde_json::Value::String(prompt.to_string()));
@@ -515,7 +517,7 @@ pub(crate) fn build_user_attachment_content(
         ));
     }
     let has_image = attachments.iter().any(|a| a.media_kind == "image");
-    if has_image && vision_support == ModalitySupportState::Unsupported {
+    if has_image && !admission.attaches_pixels() {
         return Err(IpcError::new(
             "AG_MODALITY_UNSUPPORTED",
             "当前所选模型不支持图片视觉输入，请切换支持视觉的模型或移除图片附件后重试。",
@@ -786,9 +788,9 @@ mod tests {
             session_id,
             "看这张图",
             std::slice::from_ref(&staged),
-            ModalitySupportState::Unsupported,
+            &VisionAdmission::None,
         )
-        .expect_err("不支持视觉的模型应前置拦截");
+        .expect_err("既无原生视觉又无观察桥的模型应前置拦截");
         assert_eq!(blocked.code, "AG_MODALITY_UNSUPPORTED");
 
         // Supported / Unknown model gets DATA ONLY multimodal content without host cache path
@@ -798,7 +800,7 @@ mod tests {
             session_id,
             "总结这张图",
             std::slice::from_ref(&staged),
-            ModalitySupportState::Supported,
+            &VisionAdmission::Native,
         )
         .unwrap();
         let arr = content.as_array().expect("多模态消息应为内容数组");
@@ -812,6 +814,26 @@ mod tests {
             .unwrap()
             .starts_with("data:image/png;base64,"));
         assert_eq!(arr[2]["text"].as_str().unwrap(), "总结这张图");
+
+        // 观察桥准入：不得被当作文本模型拦截，像素先保留给观察器转译。
+        let bridged = build_user_attachment_content(
+            &ws_dir,
+            &ws_id,
+            session_id,
+            "看这张图",
+            std::slice::from_ref(&staged),
+            &VisionAdmission::ObserverBridge(crate::ag::vision_observer::ObserverSpec {
+                provider: "deepseek".to_string(),
+                model: "deepseek-flash".to_string(),
+                max_images: 3,
+                max_image_bytes: 4 * 1024 * 1024,
+                max_total_bytes: 8 * 1024 * 1024,
+                max_output_tokens: 1200,
+                timeout_ms: 30_000,
+            }),
+        )
+        .expect("具备 observerBridge 的纯文本模型不得被 AG_MODALITY_UNSUPPORTED 拦截");
+        assert!(bridged.to_string().contains("image_url"));
 
         // Unstage removes staged file
         assert!(unstage_attachment_core(&ws_id, session_id, &staged.attachment_id).unwrap());
@@ -849,7 +871,7 @@ mod tests {
             Some(&ws_id),
             Some(session_id),
             &serde_json::json!({ "attachmentId": staged.attachment_id }),
-            true,
+            &crate::ag::vision_observer::VisionAdmission::Native,
             "deepseek",
             "deepseek-flash",
         )

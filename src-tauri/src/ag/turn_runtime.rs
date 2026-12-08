@@ -2178,17 +2178,30 @@ async fn run_agent_turn_inner<R: tauri::Runtime>(
         }
     }
     if !attachments.is_empty() {
-        let vision_support = ag::vision_tools::resolve_vision_support(&bound_provider, &bound_model);
-        let multimodal_content = started_turn_or_finish!(
+        let admission =
+            ag::vision_observer::resolve_vision_admission(&bound_provider, &bound_model);
+        let mut multimodal_content = started_turn_or_finish!(
             ag::attachments::build_user_attachment_content(
                 std::path::Path::new(&workspace_root_path),
                 &workspace_id_for_turn,
                 &session_id,
                 &initial_prompt,
                 &attachments,
-                vision_support,
+                &admission,
             )
         );
+        // 观察桥模式：主模型请求发出前把用户附件像素替换为 DATA ONLY 观察报告（零像素）。
+        if let Some(observer) = admission.observer() {
+            multimodal_content = started_turn_or_finish!(
+                ag::vision_observer::translate_user_content(
+                    multimodal_content,
+                    observer,
+                    &turn_id,
+                    Some(session_id.as_str()),
+                )
+                .await
+            );
+        }
         if let Some(user_msg) = messages
             .iter_mut()
             .rev()

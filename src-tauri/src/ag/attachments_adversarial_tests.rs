@@ -21,7 +21,8 @@ use super::attachments::{
 };
 use crate::ag::vision_tools::{base64_encode, detect_mime_and_dimensions, MAX_IMAGE_BYTES};
 use crate::ipc::IpcError;
-use crate::types::{ModalitySupportState, StagedAttachmentRef};
+use crate::ag::vision_observer::VisionAdmission;
+use crate::types::StagedAttachmentRef;
 use std::fs;
 use std::path::PathBuf;
 
@@ -618,7 +619,7 @@ fn adversarial_2_mime_magic_spoofing_and_malformed_payloads_are_rejected() {
         &sid,
         "看图",
         std::slice::from_ref(&staged_jpeg),
-        ModalitySupportState::Supported,
+        &VisionAdmission::Native,
     )
     .unwrap();
     assert_eq!(built.as_array().map(Vec::len), Some(3));
@@ -708,7 +709,7 @@ fn adversarial_3_oversize_and_dos_boundaries() {
         &sid,
         "总结",
         std::slice::from_ref(&long),
-        ModalitySupportState::Supported,
+        &VisionAdmission::Native,
     )
     .unwrap();
     let text = content[0]["text"].as_str().unwrap();
@@ -738,7 +739,7 @@ fn adversarial_3_oversize_and_dos_boundaries() {
             &sid,
             "六个附件",
             &over,
-            ModalitySupportState::Supported,
+            &VisionAdmission::Native,
         ),
         "AG_ATTACHMENT_LIMIT_EXCEEDED",
     );
@@ -754,7 +755,7 @@ fn adversarial_3_oversize_and_dos_boundaries() {
         &sid,
         "五个附件",
         &five,
-        ModalitySupportState::Supported,
+        &VisionAdmission::Native,
     )
     .unwrap();
     assert_eq!(
@@ -825,7 +826,7 @@ fn adversarial_4_prompt_injection_is_quarantined_and_host_paths_never_leak() {
         &sid,
         "请总结附件",
         &[img.clone(), txt.clone()],
-        ModalitySupportState::Supported,
+        &VisionAdmission::Native,
     )
     .unwrap();
     let parts = content.as_array().expect("非空附件必须返回内容数组");
@@ -896,7 +897,7 @@ fn adversarial_4_prompt_injection_is_quarantined_and_host_paths_never_leak() {
         &sid,
         "",
         std::slice::from_ref(&ws_att),
-        ModalitySupportState::Supported,
+        &VisionAdmission::Native,
     )
     .unwrap();
     let ws_json = serde_json::to_string(&ws_content).unwrap();
@@ -918,7 +919,7 @@ fn adversarial_4_prompt_injection_is_quarantined_and_host_paths_never_leak() {
         &sid,
         "x",
         std::slice::from_ref(&nl_att),
-        ModalitySupportState::Supported,
+        &VisionAdmission::Native,
     )
     .unwrap();
     let nl_block = nl_content[0]["text"].as_str().unwrap();
@@ -960,7 +961,7 @@ fn adversarial_4_prompt_injection_is_quarantined_and_host_paths_never_leak() {
             &sid,
             "x",
             &[empty_name],
-            ModalitySupportState::Supported,
+            &VisionAdmission::Native,
         ),
         "AG_ATTACHMENT_NAME_MISSING",
     );
@@ -997,7 +998,7 @@ fn adversarial_5_modality_gate_and_cross_session_isolation() {
             &sid_a,
             "看图",
             std::slice::from_ref(&missing_image),
-            ModalitySupportState::Unsupported,
+            &VisionAdmission::None,
         ),
         "AG_MODALITY_UNSUPPORTED",
     );
@@ -1008,7 +1009,7 @@ fn adversarial_5_modality_gate_and_cross_session_isolation() {
             &sid_a,
             "看图",
             std::slice::from_ref(&img),
-            ModalitySupportState::Unsupported,
+            &VisionAdmission::None,
         ),
         "AG_MODALITY_UNSUPPORTED",
     );
@@ -1019,7 +1020,7 @@ fn adversarial_5_modality_gate_and_cross_session_isolation() {
         &sid_a,
         "看图",
         std::slice::from_ref(&img),
-        ModalitySupportState::Unknown,
+        &VisionAdmission::Native,
     )
     .is_ok());
 

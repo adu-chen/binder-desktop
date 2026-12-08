@@ -197,8 +197,29 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             }
         }
         if !self.st.pending_vision_attachments.is_empty() {
-            for att in self.st.pending_vision_attachments.drain(..) {
-                self.st.continuation_messages.push(att);
+            // 观察桥模式：像素在进入主模型续轮前必须被替换为 DATA ONLY 观察报告（主模型零像素）。
+            let observer = ag::vision_observer::resolve_vision_admission(
+                &self.ctx.provider,
+                &self.ctx.model,
+            )
+            .observer()
+            .cloned();
+            let pending: Vec<serde_json::Value> =
+                self.st.pending_vision_attachments.drain(..).collect();
+            for att in pending {
+                let translated = match &observer {
+                    Some(spec) => {
+                        ag::vision_observer::translate_tool_attachment(
+                            att,
+                            spec,
+                            &self.ctx.turn_id,
+                            Some(self.ctx.session_id.as_str()),
+                        )
+                        .await
+                    }
+                    None => att,
+                };
+                self.st.continuation_messages.push(translated);
             }
             ag::vision_tools::offload_old_image_attachments(&mut self.st.continuation_messages, 3);
         }

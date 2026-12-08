@@ -509,7 +509,7 @@ pub async fn exec_ui_capture_visual<R: tauri::Runtime>(
     turn_id: &str,
     call_id: &str,
     params: &Value,
-    vision_enabled: bool,
+    admission: &crate::ag::vision_observer::VisionAdmission,
     provider: &str,
     model: &str,
     cancel_flag: Option<&AtomicBool>,
@@ -517,7 +517,7 @@ pub async fn exec_ui_capture_visual<R: tauri::Runtime>(
     let verdict = authorize_ui_tool(
         UiCapabilityTier::CaptureVisual,
         "ui_capture_visual",
-        vision_enabled,
+        admission.attaches_pixels(),
         None,
     )?;
     if let UiToolAuthVerdict::DowngradeToLayoutAudit { reason } = verdict {
@@ -578,7 +578,7 @@ pub async fn exec_ui_capture_visual<R: tauri::Runtime>(
                 VISUAL_CAPTURE_TIMEOUT_MS,
             );
             let resp = request_offscreen_render(app, offscreen_req, path, cancel_flag).await?;
-            return build_visual_capture_attachment(target_kind, resp);
+            return build_visual_capture_attachment(target_kind, resp, admission);
         }
     }
 
@@ -609,16 +609,17 @@ pub async fn exec_ui_capture_visual<R: tauri::Runtime>(
             let offscreen_resp =
                 request_offscreen_render(app, offscreen_req, path, cancel_flag).await?;
             emit_offscreen_preview_to_main(app, call_id, &offscreen_resp);
-            return build_visual_capture_attachment(target_kind, offscreen_resp);
+            return build_visual_capture_attachment(target_kind, offscreen_resp, admission);
         }
     }
-    build_visual_capture_attachment(target_kind, resp)
+    build_visual_capture_attachment(target_kind, resp, admission)
 }
 
 /// 校验前端回传的 `VisualCaptureResultV1`（≤ 4 MiB、MIME 白名单）并封装为 `[IMAGE ATTACHMENT — DATA ONLY]`。
 pub(crate) fn build_visual_capture_attachment(
     target_kind: &str,
     resp: crate::ipc::ui_bridge::UiBridgeResponseV1,
+    admission: &crate::ag::vision_observer::VisionAdmission,
 ) -> Result<(String, Option<Value>), IpcError> {
     if !resp.ok {
         return Err(resp.error.unwrap_or_else(|| {
@@ -681,8 +682,14 @@ pub(crate) fn build_visual_capture_attachment(
         "height_px": height_px,
         "byte_len": byte_len,
         "crop_rect": payload.get("cropRect").cloned().unwrap_or_else(|| json!(null)),
-        "visual_attached": true,
+        // 主模型是否直接看见像素：观察桥模式下为 false，由观察报告转译。
+        "visual_attached": admission.is_native(),
+        "vision_mode": admission.mode_label(),
     });
+    let mut meta = meta;
+    if let Some(spec) = admission.observer() {
+        meta["observer"] = json!(spec.model);
+    }
     let attachment = json!({
         "role": "user",
         "layer": "tool_image_attachment",
@@ -971,6 +978,7 @@ mod tests {
                 error: None,
                 deferred_by_user_lock: false,
             },
+            &crate::ag::vision_observer::VisionAdmission::Native,
         )
         .unwrap();
         assert!(meta_json.contains("\"visual_attached\":true"));
@@ -984,6 +992,40 @@ mod tests {
             att_val["content"][1]["image_url"]["url"],
             "data:image/png;base64,iVBORw0KGgo="
         );
+
+        // 观察桥模式：附件仍产出（供观察器转译），但回执必须诚实标注主模型未直接看图。
+        let (ob_meta, ob_att) = build_visual_capture_attachment(
+            "page",
+            crate::ipc::ui_bridge::UiBridgeResponseV1 {
+                call_id: "c5".to_string(),
+                turn_id: "t1".to_string(),
+                ok: true,
+                payload: Some(json!({
+                    "mime": "image/png",
+                    "widthPx": 100,
+                    "heightPx": 100,
+                    "byteLen": 64,
+                    "dataBase64": "iVBORw0KGgo="
+                })),
+                error: None,
+                deferred_by_user_lock: false,
+            },
+            &crate::ag::vision_observer::VisionAdmission::ObserverBridge(
+                crate::ag::vision_observer::ObserverSpec {
+                    provider: "deepseek".to_string(),
+                    model: "deepseek-flash".to_string(),
+                    max_images: 3,
+                    max_image_bytes: 4 * 1024 * 1024,
+                    max_total_bytes: 8 * 1024 * 1024,
+                    max_output_tokens: 1200,
+                    timeout_ms: 30_000,
+                },
+            ),
+        )
+        .unwrap();
+        assert!(ob_meta.contains("\"visual_attached\":false"));
+        assert!(ob_meta.contains("\"vision_mode\":\"observer_bridge\""));
+        assert!(ob_att.is_some(), "观察桥必须先拿到像素才能转译");
 
         // Oversized image (> 4 MiB) must be rejected.
         let oversized = build_visual_capture_attachment(
@@ -1000,6 +1042,7 @@ mod tests {
                 error: None,
                 deferred_by_user_lock: false,
             },
+            &crate::ag::vision_observer::VisionAdmission::Native,
         )
         .unwrap_err();
         assert_eq!(oversized.code, "UI_CAPTURE_TOO_LARGE");
