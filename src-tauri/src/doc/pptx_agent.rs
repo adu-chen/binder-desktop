@@ -4,6 +4,7 @@
 //! - Persists replayable `ops_json` + `base_sha256` in Migration 23 (`pptx_review_ops`) for
 //!   background accept verification and explicit reproposal after abnormal-exit startup sweep.
 
+use crate::doc::pptx_session::PptxTxOrigin;
 use crate::doc::pptx_routes::{
     is_pptx_rel_path, pptx_err, pptx_sessions, read_pptx_disk_bytes, resolve_dto_ops, sha256_hex,
     PptxOpDto,
@@ -25,8 +26,6 @@ struct RecordedBatch {
 
 struct TurnAggregate {
     base_sha256: String,
-    /// Snapshot before the first successful batch of this turn (used for reject rollback).
-    pre_turn_bytes: Vec<u8>,
     /// If the deck is not open in ED, maintain an isolated candidate session across batches.
     background_session: Option<Session>,
     /// Active ED session id if bound to an open editor session.
@@ -214,6 +213,7 @@ pub(crate) fn seal_and_accept_on_save(
     state: &AppState,
     workspace_id: &str,
     rel_path: &str,
+    active_turn_ids: &[String],
 ) -> Result<usize, IpcError> {
     if let Ok(mut turns_guard) = pptx_turns().lock() {
         for ((ws, _, path), agg) in turns_guard.iter_mut() {
@@ -223,15 +223,42 @@ pub(crate) fn seal_and_accept_on_save(
         }
     }
     let conn = lock_db(state)?;
-    let updated = conn
-        .execute(
-            "UPDATE pending_diffs SET status = 'accepted', effect_status = 'saved' \
-             WHERE workspace_id = ?1 AND rel_path = ?2 AND status = 'pending' \
-               AND diff_id IN (SELECT diff_id FROM pptx_review_ops)",
-            rusqlite::params![workspace_id, rel_path],
+    // Only cards whose draft bytes are actually inside the written package become accepted;
+    // stale/superseded cards are expired explicitly instead of being silently stamped as saved.
+    let mut stmt = conn
+        .prepare(
+            "SELECT d.diff_id, o.turn_id FROM pending_diffs d \
+             JOIN pptx_review_ops o ON o.diff_id = d.diff_id \
+             WHERE d.workspace_id = ?1 AND d.rel_path = ?2 AND d.status = 'pending'",
         )
         .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
-    Ok(updated)
+    let rows: Vec<(String, String)> = stmt
+        .query_map(rusqlite::params![workspace_id, rel_path], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?.unwrap_or_default()))
+        })
+        .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+    drop(stmt);
+    let mut accepted = 0usize;
+    for (diff_id, turn_id) in rows {
+        let is_active = active_turn_ids.iter().any(|t| t == &turn_id);
+        if is_active {
+            conn.execute(
+                "UPDATE pending_diffs SET status = 'accepted', effect_status = 'saved' WHERE diff_id = ?1",
+                rusqlite::params![diff_id],
+            )
+            .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+            accepted += 1;
+        } else {
+            conn.execute(
+                "UPDATE pending_diffs SET status = 'expired' WHERE diff_id = ?1",
+                rusqlite::params![diff_id],
+            )
+            .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+        }
+    }
+    Ok(accepted)
 }
 
 fn now_millis() -> i64 {
@@ -243,13 +270,7 @@ fn now_millis() -> i64 {
 
 fn find_open_session_id(workspace_id: &str, rel_path: &str) -> Option<String> {
     let guard = pptx_sessions().lock().ok()?;
-    guard.iter().find_map(|(sid, m)| {
-        if m.workspace_id == workspace_id && m.rel_path == rel_path {
-            Some(sid.clone())
-        } else {
-            None
-        }
-    })
+    guard.find_id(workspace_id, rel_path)
 }
 
 /// `doc.pptx_agent_read`: read deck outline or specific slide objects from active session (preferred)
@@ -414,26 +435,24 @@ pub(crate) fn route_pptx_agent_submit_batch(
     // Ensure aggregate entry exists, capturing pre-turn snapshot cleanly before first batch.
     if !turns_guard.contains_key(&key) {
         let open_sid = find_open_session_id(&ws.workspace_id, &rel_path);
-        let (base_sha256, pre_turn_bytes, bg_session) = if let Some(ref sid) = open_sid {
+        let (base_sha256, bg_session) = if let Some(ref sid) = open_sid {
             let s_guard = pptx_sessions()
                 .lock()
                 .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
             let m = s_guard.get(sid).ok_or_else(|| {
                 IpcError::new("DOC_PPTX_SESSION_NOT_FOUND", "活动会话已关闭", false, false)
             })?;
-            let (_, bytes) = m.session.save_snapshot().map_err(pptx_err)?;
-            (m.base_sha256.clone(), bytes, None)
+            (m.base_sha256.clone(), None)
         } else {
             let bytes = read_pptx_disk_bytes(&abs)?;
             let sha = sha256_hex(&bytes);
-            let bg = Session::open(bytes.clone()).map_err(pptx_err)?;
-            (sha, bytes, Some(bg))
+            let bg = Session::open(bytes).map_err(pptx_err)?;
+            (sha, Some(bg))
         };
         turns_guard.insert(
             key.clone(),
             TurnAggregate {
                 base_sha256,
-                pre_turn_bytes,
                 background_session: bg_session,
                 active_session_id: open_sid,
                 ops: Vec::new(),
@@ -455,13 +474,16 @@ pub(crate) fn route_pptx_agent_submit_batch(
             IpcError::new("DOC_PPTX_SESSION_NOT_FOUND", "活动会话已关闭", false, false)
         })?;
         let cur_rev = m.session.revision();
-        m.session.apply_ops(cur_rev, &ops).map_err(pptx_err)?
+        m.session
+            .apply_ops_with(cur_rev, &ops, PptxTxOrigin::AgentDraft, Some(turn_id.clone()))
+            .map_err(pptx_err)?
     } else {
         let bg = agg.background_session.as_mut().ok_or_else(|| {
             IpcError::new("DOC_PPTX_SESSION_NOT_FOUND", "后台候选会话不可用", false, false)
         })?;
         let cur_rev = bg.revision();
-        bg.apply_ops(cur_rev, &ops).map_err(pptx_err)?
+        bg.apply_ops_with(cur_rev, &ops, PptxTxOrigin::AgentDraft, Some(turn_id.clone()))
+            .map_err(pptx_err)?
     };
 
     let batch_seq = agg.next_batch_seq;
@@ -505,6 +527,16 @@ pub(crate) fn route_pptx_agent_finalize_turn(
         .and_then(|v| v.as_str())
         .unwrap_or("completed")
         .to_owned();
+    let chat_session_id = request
+        .params
+        .get("chatSessionId")
+        .and_then(|v| v.as_str())
+        .map(ToOwned::to_owned);
+    let task_run_id = request
+        .params
+        .get("taskRunId")
+        .and_then(|v| v.as_str())
+        .map(ToOwned::to_owned);
     let ws = active_ws(state)?;
     let key = (ws.workspace_id.clone(), turn_id.clone(), rel_path.clone());
 
@@ -615,6 +647,12 @@ pub(crate) fn route_pptx_agent_finalize_turn(
         .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
     crate::workspace::diff_apply::persist_diff(&tx, &pending)
         .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
+    tx.execute(
+        "UPDATE pending_diffs SET chat_session_id = ?2, turn_id = ?3, task_run_id = ?4 \
+         WHERE diff_id = ?1",
+        rusqlite::params![diff_id, chat_session_id, turn_id, task_run_id],
+    )
+    .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?;
     tx.execute(
         "INSERT INTO pptx_review_ops \
          (diff_id, source_diff_id, workspace_id, rel_path, turn_id, base_sha256, ops_json, summary_json, created_at) \
@@ -853,22 +891,21 @@ pub(crate) fn route_pptx_agent_resolve_card_with_app<R: tauri::Runtime>(
     };
 
     if decision == "reject" {
+        // Reject only this turn's draft transactions; sibling cards and later manual edits are
+        // replayed from origin untouched, and the undo stack survives.
         if let Some(ref sid) = open_sid {
-            let key = (ws_id.clone(), turn_id.clone(), rel_path.clone());
-            let pre_bytes = {
-                let turns_guard = pptx_turns().lock().map_err(|_| {
-                    IpcError::new("DOC_LOCK_ERROR", "PPTX 回合聚合锁不可用", true, false)
-                })?;
-                turns_guard.get(&key).map(|a| a.pre_turn_bytes.clone())
-            };
-            if let Some(bytes) = pre_bytes {
-                let mut s_guard = pptx_sessions().lock().map_err(|_| {
-                    IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false)
-                })?;
-                if let Some(m) = s_guard.get_mut(sid) {
-                    m.session.restore_snapshot_bytes(bytes).map_err(pptx_err)?;
-                }
+            let mut s_guard = pptx_sessions().lock().map_err(|_| {
+                IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false)
+            })?;
+            if let Some(m) = s_guard.get_mut(sid) {
+                m.session.reject_proposal(&turn_id).map_err(pptx_err)?;
             }
+        }
+        {
+            let mut turns_guard = pptx_turns().lock().map_err(|_| {
+                IpcError::new("DOC_LOCK_ERROR", "PPTX 回合聚合锁不可用", true, false)
+            })?;
+            turns_guard.remove(&(ws_id.clone(), turn_id.clone(), rel_path.clone()));
         }
         let conn = lock_db(state)?;
         conn.execute(
@@ -886,6 +923,14 @@ pub(crate) fn route_pptx_agent_resolve_card_with_app<R: tauri::Runtime>(
 
     // Accept path
     if open_sid.is_some() {
+        if let Some(ref sid) = open_sid {
+            let mut s_guard = pptx_sessions().lock().map_err(|_| {
+                IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false)
+            })?;
+            if let Some(m) = s_guard.get_mut(sid) {
+                m.session.accept_proposal(&turn_id);
+            }
+        }
         let conn = lock_db(state)?;
         conn.execute(
             "UPDATE pending_diffs SET status = 'accepted', effect_status = 'awaiting_save' WHERE diff_id = ?1",
@@ -923,16 +968,35 @@ pub(crate) fn route_pptx_agent_resolve_card_with_app<R: tauri::Runtime>(
     };
     Session::open(after_bytes.clone()).map_err(pptx_err)?;
 
-    let dir = abs
-        .parent()
-        .ok_or_else(|| IpcError::new("WS_PATH_INVALID", "目标路径无父目录", false, false))?;
-    let tmp = dir.join(format!(".pptx-bg-{}.tmp", uuid::Uuid::new_v4()));
-    let io_err = |e: std::io::Error| IpcError::new("WS_IO_ERROR", &e.to_string(), true, false);
-    std::fs::write(&tmp, &after_bytes).map_err(io_err)?;
-    std::fs::rename(&tmp, &abs).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        io_err(e)
-    })?;
+    // Same gates as the editor save path: identity guard + hard package validation before
+    // touching disk, atomic temp-file replace, then manifest baseline refresh.
+    if !crate::workspace::listing::is_editable_pptx(
+        std::path::Path::new(&ws.root_path),
+        &rel_path,
+    ) {
+        return Err(IpcError::new(
+            "WS_PPTX_READONLY_ORIGINAL",
+            "该 .pptx 未登记为可编辑演示文稿，后台接受已阻止",
+            false,
+            false,
+        ));
+    }
+    crate::doc::pptx_validator::validate_pptx_bytes(&after_bytes)
+        .into_result()
+        .map_err(|e| {
+            IpcError::new(
+                "DOC_OOXML_VALIDATION_FAILED",
+                &format!("PPTX 包硬校验失败，后台接受未写盘: {e}"),
+                false,
+                false,
+            )
+        })?;
+    workspace::save::save_atomic(&abs, &after_bytes)?;
+    crate::workspace::listing::update_pptx_baseline(
+        std::path::Path::new(&ws.root_path),
+        &rel_path,
+        &sha256_hex(&after_bytes),
+    )?;
 
     let conn = lock_db(state)?;
     let doc = crate::types::DocRef {
@@ -1199,13 +1263,12 @@ pub(crate) fn route_pptx_agent_promote_on_open(
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
     let ws = active_ws(state)?;
 
-    let pending_row: Option<(String, String, String, Vec<u8>)> = {
+    let pending_row: Option<(String, String, String, String)> = {
         let conn = lock_db(state)?;
         conn.query_row(
-            "SELECT r.diff_id, r.turn_id, r.base_sha256, dp.after_content \
+            "SELECT r.diff_id, r.turn_id, r.base_sha256, r.ops_json \
              FROM pptx_review_ops r \
              JOIN pending_diffs p ON p.diff_id = r.diff_id \
-             JOIN diff_payloads dp ON dp.payload_ref = p.payload_ref \
              WHERE r.workspace_id = ?1 AND r.rel_path = ?2 AND p.status = 'pending' \
              ORDER BY r.created_at DESC LIMIT 1",
             rusqlite::params![ws.workspace_id, rel_path],
@@ -1215,7 +1278,7 @@ pub(crate) fn route_pptx_agent_promote_on_open(
         .map_err(|e| IpcError::new("DE_DB_ERROR", &e.to_string(), true, false))?
     };
 
-    let Some((diff_id, turn_id, card_base_sha, after_bytes)) = pending_row else {
+    let Some((diff_id, turn_id, card_base_sha, ops_json)) = pending_row else {
         return Ok(serde_json::json!({ "promoted": false }));
     };
 
@@ -1236,7 +1299,7 @@ pub(crate) fn route_pptx_agent_promote_on_open(
         }
     }
 
-    let (pre_bytes, new_rev) = {
+    let new_rev = {
         let mut s_guard = pptx_sessions()
             .lock()
             .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
@@ -1251,12 +1314,23 @@ pub(crate) fn route_pptx_agent_promote_on_open(
                 false,
             ));
         }
-        let (_, pre) = managed.session.save_snapshot().map_err(pptx_err)?;
-        let rev = managed
+        // Replay the card's ops as an AgentDraft transaction so a later reject can tombstone
+        // just this card and rebuild the pre-card state from the session origin.
+        let dto_ops: Vec<PptxOpDto> = serde_json::from_str(&ops_json).map_err(|e| {
+            IpcError::new(
+                "DOC_PPTX_OPS_INVALID",
+                &format!("待迁入卡片的操作载荷无效: {e}"),
+                false,
+                false,
+            )
+        })?;
+        let ops = resolve_dto_ops(state, &dto_ops)?;
+        let rev = managed.session.revision();
+        managed
             .session
-            .restore_snapshot_bytes(after_bytes)
-            .map_err(pptx_err)?;
-        (pre, rev)
+            .apply_ops_with(rev, &ops, PptxTxOrigin::AgentDraft, Some(turn_id.clone()))
+            .map_err(pptx_err)?
+            .revision
     };
 
     let mut turns_guard = pptx_turns()
@@ -1266,7 +1340,6 @@ pub(crate) fn route_pptx_agent_promote_on_open(
         key,
         TurnAggregate {
             base_sha256: card_base_sha,
-            pre_turn_bytes: pre_bytes,
             background_session: None,
             active_session_id: Some(session_id),
             ops: Vec::new(),
@@ -1377,7 +1450,15 @@ pub(crate) fn execute_ag_slide_ops<R: tauri::Runtime>(
     let finalize = params
         .get("finalize")
         .and_then(|v| v.as_bool())
-        .unwrap_or(true);
+        .unwrap_or(false);
+    let chat_session_id = params
+        .get("chatSessionId")
+        .and_then(|v| v.as_str())
+        .map(ToOwned::to_owned);
+    let task_run_id = params
+        .get("taskRunId")
+        .and_then(|v| v.as_str())
+        .map(ToOwned::to_owned);
 
     let batch_req = CommandRequest {
         command: "doc.pptx_agent_submit_batch".to_owned(),
@@ -1410,6 +1491,8 @@ pub(crate) fn execute_ag_slide_ops<R: tauri::Runtime>(
                 "relPath": rel_path,
                 "turnId": turn_id,
                 "reason": "completed",
+                "chatSessionId": chat_session_id,
+                "taskRunId": task_run_id,
             }),
         };
         card_res = route_pptx_agent_finalize_turn(&fin_req, state)?;
@@ -1423,13 +1506,31 @@ pub(crate) fn execute_ag_slide_ops<R: tauri::Runtime>(
         );
     }
 
-    Ok(serde_json::json!({
-        "status": "applied_to_candidate",
-        "rel_path": rel_path,
-        "batch": batch_res,
-        "card": card_res,
-    })
-    .to_string())
+    let affected: Vec<String> = batch_res["affectedSlideParts"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(ToOwned::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let receipt = serde_json::json!({
+        "proposalBatchId": card_res.get("proposalBatchId").cloned().unwrap_or(serde_json::Value::Null),
+        "diffId": card_res.get("diffId").cloned().unwrap_or(serde_json::Value::Null),
+        "relPath": rel_path,
+        "sessionId": serde_json::Value::Null,
+        "resultingRevision": batch_res["revision"].clone(),
+        "draftApplied": true,
+        "finalized": finalize && card_res.get("cardCreated").and_then(|v| v.as_bool()).unwrap_or(false),
+        "batchSeq": batch_res["batchSeq"].clone(),
+        "affectedSlideParts": affected.clone(),
+        "affectedCount": affected.len(),
+        "supersededDiffIds": [],
+        "samples": [],
+        "hostDiagnostics": [],
+        "needsSelfHeal": false,
+    });
+    Ok(receipt.to_string())
 }
 
 #[cfg(test)]
@@ -1612,6 +1713,14 @@ mod tests {
         // Create blank on disk and close editor so it's a background file
         let blank_bytes = crate::doc::pptx_session::create_blank_pptx_bytes().unwrap();
         std::fs::write(dir.join("bg.pptx"), &blank_bytes).unwrap();
+        crate::workspace::listing::register_editable_pptx(
+            &dir,
+            "bg.pptx",
+            "test",
+            None,
+            &sha256_hex(&blank_bytes),
+        )
+        .unwrap();
 
         let read = route_pptx_agent_read(
             &req("doc.pptx_agent_read", serde_json::json!({ "relPath": "bg.pptx", "slideIndex": 1 })),
@@ -2048,6 +2157,262 @@ mod tests {
         assert_eq!(slide["transitionSpeed"], serde_json::json!("fast"));
         assert_eq!(slide["hidden"], serde_json::json!(false));
         assert!(slide["objects"][0].get("fillHex").is_some());
+    }
+
+    // ---- PPT-1.1 route-level regressions ----
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "binder-pptx-ppt11-{tag}-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn textbox_op(slide: &str, text: &str, x: i64) -> serde_json::Value {
+        serde_json::json!({
+            "kind": "insert_textbox",
+            "slidePart": slide,
+            "x": x,
+            "y": 914_400,
+            "cx": 1_500_000,
+            "cy": 500_000,
+            "text": text,
+        })
+    }
+
+    #[test]
+    fn ppt1_unregistered_native_pptx_open_is_rejected() {
+        let dir = temp_dir("ro");
+        let state = make_test_state(&dir);
+        let bytes = crate::doc::pptx_session::create_blank_pptx_bytes().unwrap();
+        std::fs::write(dir.join("native.pptx"), bytes).unwrap();
+        let err = crate::doc::pptx_routes::route_pptx_open_session(
+            &req(
+                "doc.pptx_open_session",
+                serde_json::json!({ "relPath": "native.pptx" }),
+            ),
+            &state,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "WS_PPTX_READONLY_ORIGINAL");
+    }
+
+    #[test]
+    fn ppt1_same_turn_three_batches_and_tracking_columns() {
+        let dir = temp_dir("batch");
+        let state = make_test_state(&dir);
+        let snap = crate::doc::pptx_routes::route_pptx_create_blank(
+            &req(
+                "doc.pptx_create_blank",
+                serde_json::json!({ "relPath": "deck.pptx" }),
+            ),
+            &state,
+        )
+        .unwrap();
+        let slide = snap["projection"]["slides"][0]["slidePart"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for i in 0..3 {
+            let res = route_pptx_agent_submit_batch(
+                &req(
+                    "doc.pptx_agent_submit_batch",
+                    serde_json::json!({
+                        "relPath": "deck.pptx",
+                        "turnId": "turn-1",
+                        "requestKey": format!("call-{i}"),
+                        "ops": [textbox_op(&slide, &format!("batch-{i}"), 914_400 + i * 200_000)],
+                    }),
+                ),
+                &state,
+            )
+            .expect("batch must not be sealed after the first call");
+            assert_eq!(res["batchSeq"], serde_json::json!(i + 1));
+        }
+        let fin = route_pptx_agent_finalize_turn(
+            &req(
+                "doc.pptx_agent_finalize_turn",
+                serde_json::json!({
+                    "relPath": "deck.pptx",
+                    "turnId": "turn-1",
+                    "chatSessionId": "cs-1",
+                    "taskRunId": "tr-1",
+                }),
+            ),
+            &state,
+        )
+        .unwrap();
+        assert_eq!(fin["cardCreated"], serde_json::json!(true));
+        let diff_id = fin["diffId"].as_str().unwrap().to_owned();
+        let conn = lock_db(&state).unwrap();
+        let (chat, turn, task): (Option<String>, Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT chat_session_id, turn_id, task_run_id FROM pending_diffs WHERE diff_id = ?1",
+                rusqlite::params![diff_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(chat.as_deref(), Some("cs-1"));
+        assert_eq!(turn.as_deref(), Some("turn-1"));
+        assert_eq!(task.as_deref(), Some("tr-1"));
+    }
+
+    #[test]
+    fn ppt1_save_accepts_active_card_and_expires_stale_card() {
+        let dir = temp_dir("save");
+        let state = make_test_state(&dir);
+        let snap = crate::doc::pptx_routes::route_pptx_create_blank(
+            &req(
+                "doc.pptx_create_blank",
+                serde_json::json!({ "relPath": "deck.pptx" }),
+            ),
+            &state,
+        )
+        .unwrap();
+        let session_id = snap["sessionId"].as_str().unwrap().to_owned();
+        let slide = snap["projection"]["slides"][0]["slidePart"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let mut diffs = Vec::new();
+        for (turn, text) in [("turn-a", "A"), ("turn-b", "B")] {
+            route_pptx_agent_submit_batch(
+                &req(
+                    "doc.pptx_agent_submit_batch",
+                    serde_json::json!({
+                        "relPath": "deck.pptx",
+                        "turnId": turn,
+                        "requestKey": format!("call-{turn}"),
+                        "ops": [textbox_op(&slide, text, 1_200_000)],
+                    }),
+                ),
+                &state,
+            )
+            .unwrap();
+            let fin = route_pptx_agent_finalize_turn(
+                &req(
+                    "doc.pptx_agent_finalize_turn",
+                    serde_json::json!({ "relPath": "deck.pptx", "turnId": turn }),
+                ),
+                &state,
+            )
+            .unwrap();
+            diffs.push(fin["diffId"].as_str().unwrap().to_owned());
+        }
+        crate::doc::pptx_routes::route_pptx_undo(
+            &req(
+                "doc.pptx_undo",
+                serde_json::json!({ "sessionId": session_id }),
+            ),
+            &state,
+        )
+        .unwrap();
+        crate::doc::pptx_routes::route_pptx_save_session(
+            &req(
+                "doc.pptx_save_session",
+                serde_json::json!({ "sessionId": session_id }),
+            ),
+            &state,
+        )
+        .unwrap();
+        let conn = lock_db(&state).unwrap();
+        let status_of = |diff: &str| -> (String, Option<String>) {
+            conn.query_row(
+                "SELECT status, effect_status FROM pending_diffs WHERE diff_id = ?1",
+                rusqlite::params![diff],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+        };
+        let (active_status, active_effect) = status_of(&diffs[0]);
+        assert_eq!(active_status, "accepted");
+        assert_eq!(active_effect.as_deref(), Some("saved"));
+        let (stale_status, _) = status_of(&diffs[1]);
+        assert_eq!(stale_status, "expired");
+    }
+
+    #[test]
+    fn ppt1_cross_workspace_save_is_rejected() {
+        let dir = temp_dir("ws1");
+        let other = temp_dir("ws2");
+        let state = make_test_state(&dir);
+        let snap = crate::doc::pptx_routes::route_pptx_create_blank(
+            &req(
+                "doc.pptx_create_blank",
+                serde_json::json!({ "relPath": "deck.pptx" }),
+            ),
+            &state,
+        )
+        .unwrap();
+        let session_id = snap["sessionId"].as_str().unwrap().to_owned();
+        {
+            let mut conn = lock_db(&state).unwrap();
+            crate::workspace::lifecycle::open_workspace(&mut conn, other.to_str().unwrap()).unwrap();
+        }
+        let err = crate::doc::pptx_routes::route_pptx_save_session(
+            &req(
+                "doc.pptx_save_session",
+                serde_json::json!({ "sessionId": session_id }),
+            ),
+            &state,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "WS_WORKSPACE_MISMATCH");
+    }
+
+    #[test]
+    fn ppt1_background_accept_on_unregistered_original_is_rejected() {
+        let dir = temp_dir("bg-ro");
+        let state = make_test_state(&dir);
+        let bytes = crate::doc::pptx_session::create_blank_pptx_bytes().unwrap();
+        std::fs::write(dir.join("bg.pptx"), &bytes).unwrap();
+        let read = route_pptx_agent_read(
+            &req(
+                "doc.pptx_agent_read",
+                serde_json::json!({ "relPath": "bg.pptx", "slideIndex": 1 }),
+            ),
+            &state,
+        )
+        .unwrap();
+        let title_ref = read["slides"][0]["objects"][0]["refId"].clone();
+        route_pptx_agent_submit_batch(
+            &req(
+                "doc.pptx_agent_submit_batch",
+                serde_json::json!({
+                    "relPath": "bg.pptx",
+                    "turnId": "turn-ro",
+                    "requestKey": "rk-ro",
+                    "ops": [{
+                        "kind": "set_text",
+                        "target": title_ref,
+                        "expectedText": "演示文稿标题",
+                        "newText": "未登记原件不应落盘"
+                    }],
+                }),
+            ),
+            &state,
+        )
+        .unwrap();
+        let fin = route_pptx_agent_finalize_turn(
+            &req(
+                "doc.pptx_agent_finalize_turn",
+                serde_json::json!({ "relPath": "bg.pptx", "turnId": "turn-ro" }),
+            ),
+            &state,
+        )
+        .unwrap();
+        let diff_id = fin["diffId"].as_str().unwrap().to_owned();
+        let err = route_pptx_agent_resolve_card(
+            &req(
+                "doc.pptx_agent_resolve_card",
+                serde_json::json!({ "diffId": diff_id, "decision": "accept" }),
+            ),
+            &state,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "WS_PPTX_READONLY_ORIGINAL");
     }
 
 }

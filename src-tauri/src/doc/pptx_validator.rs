@@ -69,12 +69,40 @@ fn check_slide_structure_limits(name: &str, bytes: &[u8]) -> Result<(), String> 
                 }
             }
             Ok(Event::Eof) => break,
-            Err(_) => break,
+            Err(e) => return Err(format!("{name}: XML 解析失败: {e}")),
             _ => {}
         }
         buf.clear();
     }
     Ok(())
+}
+
+
+/// Collect `p:sldId/@id` values in document order (for uniqueness/range validation).
+fn extract_sld_ids(xml: &[u8]) -> Vec<u32> {
+    let mut reader = Reader::from_reader(xml);
+    reader.trim_text(false);
+    let mut out = Vec::new();
+    let mut buf = Vec::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+                if e.local_name().as_ref() == b"sldId" {
+                    for attr in e.attributes().flatten() {
+                        if attr.key.as_ref() == b"id" {
+                            if let Ok(v) = std::str::from_utf8(&attr.value).unwrap_or("").parse::<u32>() {
+                                out.push(v);
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    out
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -339,6 +367,14 @@ pub fn validate_pptx_bytes(bytes: &[u8]) -> PptxValidationReport {
     if sld_rids.is_empty() {
         errors.push("ppt/presentation.xml 中 p:sldIdLst 为空（至少需 1 页）".to_owned());
     }
+    {
+        let mut seen = BTreeSet::new();
+        for id in extract_sld_ids(&entries["ppt/presentation.xml"]) {
+            if !seen.insert(id) {
+                errors.push(format!("ppt/presentation.xml 中 p:sldId/@id 重复: {id}"));
+            }
+        }
+    }
 
     // presentation.xml.rels 的每个内部关系都必须指向真实部件：
     // 删除页后若只摘掉 p:sldId 而保留关系，会留下悬空目标（B2）。
@@ -404,6 +440,59 @@ pub fn validate_pptx_bytes(bytes: &[u8]) -> PptxValidationReport {
                     Err(e) => errors.push(e),
                 },
                 None => errors.push(format!("{slide_part} 引用了未定义关系 {rid}")),
+            }
+        }
+    }
+
+    // 关系闭包：slide → slideLayout → slideMaster → theme，以及 notesSlide → notesMaster。
+    // 只校验已存在部件的内部关系目标，防止复制/导入后留下悬空版式或主题。
+    {
+        let mut queue: Vec<(String, usize)> = slide_parts
+            .iter()
+            .cloned()
+            .map(|part| (part, 3usize))
+            .collect();
+        for (target, is_external) in pres_rels.values() {
+            if *is_external {
+                continue;
+            }
+            if let Ok(part) = resolve_rel_target("ppt/presentation.xml", target) {
+                if !entries.contains_key(&part) {
+                    errors.push(format!("presentation.xml.rels 关系闭包目标缺失: {part}"));
+                } else {
+                    queue.push((part, 3));
+                }
+            }
+        }
+        while let Some((part, depth)) = queue.pop() {
+            if depth == 0 || !entries.contains_key(&part) {
+                continue;
+            }
+            let rp = rels_path_for(&part);
+            let Some(rel_bytes) = entries.get(&rp) else {
+                continue;
+            };
+            let rel_map = match parse_rels(&rp, rel_bytes) {
+                Ok(m) => m,
+                Err(e) => {
+                    errors.push(e);
+                    continue;
+                }
+            };
+            for (rid, (target, is_external)) in rel_map {
+                if is_external {
+                    continue;
+                }
+                match resolve_rel_target(&part, &target) {
+                    Ok(dst) => {
+                        if !entries.contains_key(&dst) {
+                            errors.push(format!("{part} 关系闭包悬空 {rid} -> {dst}"));
+                        } else if depth > 1 {
+                            queue.push((dst, depth - 1));
+                        }
+                    }
+                    Err(e) => errors.push(format!("{part} 关系闭包 {rid} 目标非法: {e}")),
+                }
             }
         }
     }

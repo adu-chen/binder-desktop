@@ -1,11 +1,9 @@
 {
   "schema_version": 2,
   "scopes_dir": ".governance/scopes",
-  "active_scope_id": "DOC-PPTX-PPT1-1-SESSION-JOURNAL-01",
-  "active_scope_file": ".governance/scopes/DOC-PPTX-PPT1-1-SESSION-JOURNAL-01.json",
-  "parallel_scope_ids": [
-    "GOV-RULES-ALIGN-01"
-  ],
+  "active_scope_id": null,
+  "active_scope_file": null,
+  "parallel_scope_ids": [],
   "archived_scopes_dir": ".governance/scopes/archive",
-  "note": "主 Scope：DOC-PPTX-PPT1-1-SESSION-JOURNAL-01（PPT-1.1 会话单源+事务日志）。并行：SYS-PPTX-PPT1-2-FOUNDATION-01（前置底座，未提交）、GOV-RULES-ALIGN-01（READY）、ED-XLSX 各单。"
+  "note": "空闲态：DOC-PPTX-PPT1-1-SESSION-JOURNAL-01 已 READY 归档（PPT-1.1 会话单源+事务日志）；SYS-PPTX-PPT1-2 前置底座已合龙归档。"
 }

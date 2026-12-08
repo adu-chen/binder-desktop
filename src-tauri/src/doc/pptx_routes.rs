@@ -11,10 +11,82 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 
-static PPTX_SESSIONS: OnceLock<Mutex<HashMap<String, ManagedPptxSession>>> = OnceLock::new();
+static PPTX_SESSIONS: OnceLock<Mutex<PptxSessionRegistry>> = OnceLock::new();
 
-pub(crate) fn pptx_sessions() -> &'static Mutex<HashMap<String, ManagedPptxSession>> {
-    PPTX_SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
+/// PPTX sessions indexed twice: by opaque `session_id` (frontend compatibility) and by
+/// `(workspace_id, normalized_rel_path)` so an open request can never fork a second live
+/// session over the same document.
+#[derive(Default)]
+pub(crate) struct PptxSessionRegistry {
+    by_id: HashMap<String, ManagedPptxSession>,
+    by_key: HashMap<String, String>,
+}
+
+pub(crate) fn normalize_pptx_rel_path(rel_path: &str) -> String {
+    rel_path
+        .replace('\\', "/")
+        .split('/')
+        .filter(|seg| !seg.is_empty() && *seg != ".")
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn pptx_session_key(workspace_id: &str, rel_path: &str) -> String {
+    format!("{workspace_id}\u{1f}{}", normalize_pptx_rel_path(rel_path))
+}
+
+impl PptxSessionRegistry {
+    pub(crate) fn insert(
+        &mut self,
+        session_id: String,
+        managed: ManagedPptxSession,
+    ) -> Option<ManagedPptxSession> {
+        let key = pptx_session_key(&managed.workspace_id, &managed.rel_path);
+        if let Some(old) = self.by_key.insert(key, session_id.clone()) {
+            if old != session_id {
+                self.by_id.remove(&old);
+            }
+        }
+        self.by_id.insert(session_id, managed)
+    }
+
+    pub(crate) fn get(&self, session_id: &str) -> Option<&ManagedPptxSession> {
+        self.by_id.get(session_id)
+    }
+
+    pub(crate) fn get_mut(&mut self, session_id: &str) -> Option<&mut ManagedPptxSession> {
+        self.by_id.get_mut(session_id)
+    }
+
+    pub(crate) fn remove(&mut self, session_id: &str) -> Option<ManagedPptxSession> {
+        let removed = self.by_id.remove(session_id);
+        if let Some(managed) = &removed {
+            let key = pptx_session_key(&managed.workspace_id, &managed.rel_path);
+            if self.by_key.get(&key).map(String::as_str) == Some(session_id) {
+                self.by_key.remove(&key);
+            }
+        }
+        removed
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&String, &ManagedPptxSession)> {
+        self.by_id.iter()
+    }
+
+    pub(crate) fn values(&self) -> impl Iterator<Item = &ManagedPptxSession> {
+        self.by_id.values()
+    }
+
+    /// Locate the live session for a workspace/path pair (single-source invariant).
+    pub(crate) fn find_id(&self, workspace_id: &str, rel_path: &str) -> Option<String> {
+        self.by_key
+            .get(&pptx_session_key(workspace_id, rel_path))
+            .cloned()
+    }
+}
+
+pub(crate) fn pptx_sessions() -> &'static Mutex<PptxSessionRegistry> {
+    PPTX_SESSIONS.get_or_init(|| Mutex::new(PptxSessionRegistry::default()))
 }
 
 pub(crate) struct ManagedPptxSession {
@@ -22,6 +94,8 @@ pub(crate) struct ManagedPptxSession {
     pub(crate) rel_path: String,
     pub(crate) base_sha256: String,
     pub(crate) saved_revision: u64,
+    /// Opened through a read-only view: mutations/saves are refused at the route layer.
+    pub(crate) read_only: bool,
     pub(crate) session: Session,
 }
 
@@ -1113,6 +1187,8 @@ fn build_session_payload(
         "revision": managed.session.revision(),
         "savedRevision": managed.saved_revision,
         "dirty": dirty,
+        "readOnly": managed.read_only,
+        "pendingProposalIds": managed.session.active_agent_proposals(),
         "baseSha256": managed.base_sha256,
         "undoDepth": managed.session.undo_depth(),
         "redoDepth": managed.session.redo_depth(),
@@ -1125,7 +1201,10 @@ pub(crate) fn route_pptx_open_session(
     request: &CommandRequest,
     state: &AppState,
 ) -> Result<serde_json::Value, IpcError> {
-    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let rel_path = normalize_pptx_rel_path(&str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?);
+    let force_reload = bool_param(request, "forceReload", false);
+    let discard_unsaved = bool_param(request, "discardUnsaved", false);
+    let read_only = bool_param(request, "readOnly", false);
     if !is_pptx_rel_path(&rel_path) {
         return Err(IpcError::new(
             "DOC_PPTX_UNSUPPORTED_FORMAT",
@@ -1135,6 +1214,52 @@ pub(crate) fn route_pptx_open_session(
         ));
     }
     let (ws, abs) = resolve_active(state, &rel_path)?;
+    if !read_only
+        && !crate::workspace::listing::is_editable_pptx(
+            std::path::Path::new(&ws.root_path),
+            &rel_path,
+        )
+    {
+        return Err(IpcError::new(
+            "WS_PPTX_READONLY_ORIGINAL",
+            "该 .pptx 未登记为可编辑演示文稿，原件仅允许只读预览",
+            false,
+            false,
+        ));
+    }
+
+    // Single-source reuse: never fork a second live session over the same (workspace, path).
+    {
+        let guard = pptx_sessions()
+            .lock()
+            .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+        if let Some(sid) = guard.find_id(&ws.workspace_id, &rel_path) {
+            let managed = guard.get(&sid).ok_or_else(|| {
+                IpcError::new("DOC_PPTX_SESSION_NOT_FOUND", "活动会话索引失效", false, false)
+            })?;
+            let dirty = managed.session.revision() != managed.saved_revision;
+            if !force_reload && !(discard_unsaved && dirty) && (!managed.read_only || read_only) {
+                return build_session_payload(&sid, managed, None);
+            }
+            if force_reload && dirty && !discard_unsaved {
+                return Err(IpcError::new(
+                    "WS_PPTX_SESSION_DIRTY",
+                    "该演示文稿存在未保存修改，需显式 discardUnsaved 才能从磁盘重载",
+                    false,
+                    false,
+                ));
+            }
+        }
+    }
+    {
+        let mut guard = pptx_sessions()
+            .lock()
+            .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+        if let Some(sid) = guard.find_id(&ws.workspace_id, &rel_path) {
+            guard.remove(&sid);
+        }
+    }
+
     let bytes = read_pptx_disk_bytes(&abs)?;
     let base_sha256 = sha256_hex(&bytes);
     let session = Session::open(bytes).map_err(pptx_err)?;
@@ -1144,6 +1269,7 @@ pub(crate) fn route_pptx_open_session(
         rel_path,
         base_sha256,
         saved_revision: 0,
+        read_only,
         session,
     };
     let payload = build_session_payload(&session_id, &managed, None)?;
@@ -1158,7 +1284,7 @@ pub(crate) fn route_pptx_create_blank(
     request: &CommandRequest,
     state: &AppState,
 ) -> Result<serde_json::Value, IpcError> {
-    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let rel_path = normalize_pptx_rel_path(&str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?);
     if !is_pptx_rel_path(&rel_path) {
         return Err(IpcError::new(
             "DOC_PPTX_UNSUPPORTED_FORMAT",
@@ -1177,12 +1303,29 @@ pub(crate) fn route_pptx_create_blank(
         ));
     }
     let bytes = crate::doc::pptx_session::create_blank_pptx_bytes().map_err(pptx_err)?;
+    crate::doc::pptx_validator::validate_pptx_bytes(&bytes)
+        .into_result()
+        .map_err(|e| {
+            IpcError::new(
+                "DOC_OOXML_VALIDATION_FAILED",
+                &format!("空白演示文稿硬校验失败，未落盘: {e}"),
+                false,
+                false,
+            )
+        })?;
     if let Some(parent) = abs.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| IpcError::new("WS_IO_ERROR", &e.to_string(), true, false))?;
     }
     workspace::save::save_atomic(&abs, &bytes)?;
     let base_sha256 = sha256_hex(&bytes);
+    crate::workspace::listing::register_editable_pptx(
+        std::path::Path::new(&ws.root_path),
+        &rel_path,
+        "blank",
+        None,
+        &base_sha256,
+    )?;
     let session = Session::open(bytes).map_err(pptx_err)?;
     let session_id = format!("pptx_{}", uuid::Uuid::new_v4());
     let managed = ManagedPptxSession {
@@ -1190,6 +1333,7 @@ pub(crate) fn route_pptx_create_blank(
         rel_path,
         base_sha256,
         saved_revision: 0,
+        read_only: false,
         session,
     };
     let payload = build_session_payload(&session_id, &managed, None)?;
@@ -1240,6 +1384,14 @@ pub(crate) fn route_pptx_apply_ops(
             false,
         )
     })?;
+    if managed.read_only {
+        return Err(IpcError::new(
+            "WS_PPTX_READONLY_SESSION",
+            "只读会话不允许修改",
+            false,
+            false,
+        ));
+    }
     let outcome = managed
         .session
         .apply_ops(expected_rev, &ops)
@@ -1263,6 +1415,14 @@ pub(crate) fn route_pptx_undo(
             false,
         )
     })?;
+    if managed.read_only {
+        return Err(IpcError::new(
+            "WS_PPTX_READONLY_SESSION",
+            "只读会话不允许修改",
+            false,
+            false,
+        ));
+    }
     let outcome = managed.session.undo().map_err(pptx_err)?;
     build_session_payload(&session_id, managed, Some(&outcome))
 }
@@ -1283,6 +1443,14 @@ pub(crate) fn route_pptx_redo(
             false,
         )
     })?;
+    if managed.read_only {
+        return Err(IpcError::new(
+            "WS_PPTX_READONLY_SESSION",
+            "只读会话不允许修改",
+            false,
+            false,
+        ));
+    }
     let outcome = managed.session.redo().map_err(pptx_err)?;
     build_session_payload(&session_id, managed, Some(&outcome))
 }
@@ -1354,7 +1522,7 @@ pub(crate) fn route_pptx_save_session(
 ) -> Result<serde_json::Value, IpcError> {
     let session_id = str_param(request, "sessionId", "DOC_PPTX_SESSION_REQUIRED")?;
     let override_conflict = bool_param(request, "overrideConflict", false);
-    let (rel_path, expected_sha, frozen_rev, out_bytes) = {
+    let (rel_path, expected_sha, frozen_rev, out_bytes, session_ws, read_only) = {
         let guard = pptx_sessions()
             .lock()
             .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
@@ -1372,6 +1540,8 @@ pub(crate) fn route_pptx_save_session(
             managed.base_sha256.clone(),
             rev,
             bytes,
+            managed.workspace_id.clone(),
+            managed.read_only,
         )
     };
 
@@ -1396,6 +1566,22 @@ pub(crate) fn route_pptx_save_session(
     })?;
 
     let (ws, abs) = resolve_active(state, &rel_path)?;
+    if session_ws != ws.workspace_id {
+        return Err(IpcError::new(
+            "WS_WORKSPACE_MISMATCH",
+            "该演示文稿会话属于另一个工作区，已阻止跨工作区写盘",
+            false,
+            false,
+        ));
+    }
+    if read_only {
+        return Err(IpcError::new(
+            "WS_PPTX_READONLY_SESSION",
+            "只读会话不允许保存",
+            false,
+            false,
+        ));
+    }
     if !override_conflict && abs.exists() {
         let disk_bytes = read_pptx_disk_bytes(&abs)?;
         let disk_sha = sha256_hex(&disk_bytes);
@@ -1427,7 +1613,28 @@ pub(crate) fn route_pptx_save_session(
     })?;
 
     let new_sha = sha256_hex(&out_bytes);
-    let _ = crate::doc::pptx_agent::seal_and_accept_on_save(state, &ws.workspace_id, &rel_path)?;
+    // Only proposals whose draft bytes are actually in the written package may be accepted;
+    // every other pending card is explicitly expired instead of being stamped as saved.
+    let active_proposals = {
+        let guard = pptx_sessions()
+            .lock()
+            .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+        guard
+            .get(&session_id)
+            .map(|managed| managed.session.active_agent_proposals())
+            .unwrap_or_default()
+    };
+    crate::doc::pptx_agent::seal_and_accept_on_save(
+        state,
+        &ws.workspace_id,
+        &rel_path,
+        &active_proposals,
+    )?;
+    crate::workspace::listing::update_pptx_baseline(
+        std::path::Path::new(&ws.root_path),
+        &rel_path,
+        &new_sha,
+    )?;
     {
         let conn = lock_db(state)?;
         let doc = crate::types::DocRef {
@@ -1474,6 +1681,41 @@ pub(crate) fn route_pptx_close_session(
         .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
     let existed = guard.remove(&session_id).is_some();
     Ok(serde_json::json!({ "closed": existed }))
+}
+
+/// `doc.pptx_list_dirty_sessions`: authoritative dirty-session list for Save All / close guard,
+/// independent of whether the corresponding editor tab is currently mounted.
+// Mounted by SYS in lib.rs immediately after this work package lands.
+#[allow(dead_code)]
+pub(crate) fn route_pptx_list_dirty_sessions(
+    _request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let ws = crate::workspace::routes::active_ws(state)?;
+    let guard = pptx_sessions()
+        .lock()
+        .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+    let sessions: Vec<serde_json::Value> = guard
+        .iter()
+        .filter(|(_, managed)| {
+            managed.workspace_id == ws.workspace_id
+                && managed.session.revision() != managed.saved_revision
+                && !managed.read_only
+        })
+        .map(|(sid, managed)| {
+            serde_json::json!({
+                "sessionId": sid,
+                "relPath": managed.rel_path,
+                "workspaceId": managed.workspace_id,
+                "readOnly": managed.read_only,
+                "dirty": managed.session.revision() != managed.saved_revision,
+                "revision": managed.session.revision(),
+                "savedRevision": managed.saved_revision,
+                "pendingProposalIds": managed.session.active_agent_proposals(),
+            })
+        })
+        .collect();
+    Ok(serde_json::json!({ "sessions": sessions }))
 }
 
 /// `doc.pptx_create_draft`: derive `{stem}.draft.pptx` (BPptx / TERM-DOC-006) from native `.pptx`
@@ -1536,6 +1778,14 @@ pub(crate) fn route_pptx_create_draft(
             )
         })?;
     workspace::save::save_atomic(&abs_draft, &bytes)?;
+    let (ws, _) = resolve_active(state, &draft_rel)?;
+    crate::workspace::listing::register_editable_pptx(
+        std::path::Path::new(&ws.root_path),
+        &draft_rel,
+        "draft",
+        Some(&rel_path),
+        &sha256_hex(&bytes),
+    )?;
     Ok(serde_json::json!({
         "relPath": draft_rel,
         "alreadyExisted": false,
