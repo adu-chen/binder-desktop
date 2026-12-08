@@ -1,0 +1,37 @@
+{
+  "id": "ED-XLSX-WP3-5A-DOCS-SYNC-01",
+  "task_type": "DOC_ONLY",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-07 人类「WP-3.5」，先收口三份 XLSX 权威/验证文档；注册表与系统验证卡拆为 WP-3.5b。",
+  "issue_trace": ".governance/issues/ED-XLSX-WP3-5A-DOCS-SYNC-01.md",
+  "scope_reason": "把 XLSX 协议/功能矩阵/Ribbon 蓝图同步到 Phase 1–3 实际实现，标注自动化证据与待手工验收缺口，避免文档与代码脱节。",
+  "allowed_files": [
+    ".governance/issues/ED-XLSX-WP3-5A-DOCS-SYNC-01.md",
+    ".governance/scopes/ED-XLSX-WP3-5A-DOCS-SYNC-01.json",
+    ".governance/active_scope.json",
+    "docs/01_modules/SYS/xlsx/A-SYS-I-P-05_标准XLSX工作簿协议.md",
+    "docs/01_modules/ED/xlsx/A-VAL-X-V-07_XLSX功能实现矩阵.md",
+    "docs/01_modules/ED/xlsx/A-ED-X-R-16_XLSX工具栏Ribbon目标蓝图.md"
+  ],
+  "forbidden_files": [
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json",
+    "docs/00_core/A-CORE-C-P-01_APC.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src/**",
+    ".governance/product-capability-registry.json",
+    ".governance/test-governance.json"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "WP-3.5b 未完成：product-capability-registry 的 VAR-EDIT-BXLSX-* / VAR-AGENT-BXLSX-* 与 test-governance 系统验证卡仍未登记。",
+    "矩阵中真机/性能/外部 Excel 项仍为待手工验收，需 Phase 2 验收补齐数据。",
+    "Ribbon 蓝图 §六 的“Phase 3”指 Ribbon 路线图阶段，与总计划 WP-3.x 编号不同，已在 §八 说明。"
+  ],
+  "_archived_at": "2026-12-08T05:40:00Z"
+}

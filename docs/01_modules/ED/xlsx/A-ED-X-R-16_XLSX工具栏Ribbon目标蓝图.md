@@ -236,8 +236,30 @@
 
 ---
 
+## 八、实现状态（Phase 1–3 收口，2026-12-07）
+
+> 本蓝图的“Phase 1–3”指 Ribbon 路线图阶段，不等同总计划 WP-2.x / WP-3.x 工作包编号。以下按实际代码与测试结果登记，未手工验收项明确标注。
+
+| 蓝图范围 | 实现状态 | 证据与偏差 |
+|---|---|---|
+| 6 常驻标签 + 3 动态上下文（含 AI 提案审阅） | 已实现（`SheetRibbon` 6 页签 + `ChartFormatTab` / `TableDesignTab` / `AiDiffTab` 动态上下文） | `SheetRibbon.tsx`、`ribbon/*`；Ribbon 拆分为 9 个文件后仍有交互回归 |
+| 方案 C 卡片分组 / 图标 / 颜色板 / 下拉 | 已实现 | `sheetToolbarIcons.tsx`、`RibbonDropdown`、`RibbonColorPalette` |
+| 图表工具（8 类图、配色、8 向手柄、悬浮快捷钮） | 已实现（柱/线/饼/环形/面积/散点等；PNG/SVG 视觉导出） | `FloatingChartLayer`；`SheetVisualExport`；手工像素验收待做 |
+| 筛选表 / 冻结 / 斑马纹 / 汇总行 | 已实现（筛选浮层、仅外圈边框、`SUBTOTAL` 汇总行、仅导出可见行 CSV） | `FilterPopover`、`useSheetPointerMachine`、`buildTotalRowPatches` |
+| AI 提案审阅（导航 / 全部接受拒绝 / 结构标签） | 已实现（单卡与批量裁决、结构/布局/图表/CF/DV/页面标签、跨表提示） | `SheetDiffOverlay`、`SheetEditor`；批量顺序提交 |
+| 公式库 `fx` 分类速插 / 错误扫描 | 部分实现（74+ 函数自动补全、`xlsx_lint` 全表体检；分步求值弹窗仍暂缓） | `FormulaAutocomplete`、`xlsx_lint` |
+| 数据工具（去重 / 转置 / Markdown 表 / 样式预设） | 已实现（去重、转置、复制 Markdown、12 套样式批次；排序弹窗） | `xlsx_edit`、`SheetDataOps`、`SortDialog`、`ConditionalFormatManager` |
+| 页面设置（打印区域 / 缩放 / 适配行列） | 已实现（页面设置、打印预览、打印标题行；自动列宽仍归前端） | `page.set_setup`、打印预览；`layout.auto_fit` 未接入代理 |
+| 超链接 / 批注（`<comments>`） | 未实现（WP-3.4 未纳入，暂缓项保留） | 无 OOXML 批注双向持久化 |
+| 工作表结构（新增/重命名/删除/复制） | 已实现但走 S1 动作 `workbook.manage_sheet`，不并入 `xlsx_edit` 草稿事务 | 结构变更需重写 workbook 字节 + `StructureCheckpoint` |
+| AI 局部修改（⌘K） | 已实现（内联弹窗、公式解释、结果解析）；**⌘K 语义由“引用至 AI”改为局部修改，⌘⇧K 承接引用** | `SheetInlineAssistPopover`、`useSheetKeyboard` |
+| 网格性能 / 像素对齐 / Excel 互操作 | 自动化测试通过；10k 行 60fps、像素级对比、Microsoft Excel 重开待 Phase 2 手工验收 | `cargo test --lib`（1006）、前端 ED 测试（652） |
+
+---
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
 | 2026-11-30 | v1.0 | 初版定稿并纳入 ED/xlsx 治理体系（`ED-X-R-16`）：对齐 BDocx `ED-X-R-08` 方案 C 卡片分组精工 Ribbon 与 macOS 毛玻璃规范，结合 Excel/WPS 表格高频能力与 Binder AI 原生特色，确立 **6 常驻 + 3 动态上下文（含 Binder 独有 `AI 提案审阅`）** 完整控件矩阵、三段辅助带、空间手柄与分阶段实施路线及已剔除项留痕 |
+| 2026-12-07 | v1.1 | Phase 1–3 收口：新增 §八 实现状态（6+3 页签、图表/筛选/AI 审阅、数据工具、页面设置、结构动作、⌘K 语义变更与手工验收缺口），区分蓝图路线图阶段与总计划 WP 编号。 |
