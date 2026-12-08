@@ -2303,6 +2303,69 @@ describe("HTML-UDE 独立 HTML 引擎底座（WP-HTML-UDE-FOUNDATION-01）", () 
     clearHtmlUdeSession(relPath);
   });
 
+  // covers: BR-ED-DATA-010, BR-PRV-DATA-004
+  it("ED-HTML-3-1：布局探针经 iframe 请求/响应通道返回报告，宿主缺失时优雅失败", async () => {
+    const {
+      clearHtmlUdeSession,
+      registerHtmlPreviewFrame,
+      requestActiveHtmlLayoutProbe,
+      requestActiveHtmlVisualCapture,
+      resolveHtmlProbeRequest,
+      upsertHtmlUdeSession,
+    } = await import("../htmlUde");
+    const relPath = "hook/report.html";
+    clearHtmlUdeSession(relPath);
+    const session = upsertHtmlUdeSession(
+      relPath,
+      "<!doctype html><html><body><p>x</p></body></html>",
+      { revision: 1 },
+    );
+
+    await expect(requestActiveHtmlLayoutProbe(relPath, 50)).resolves.toMatchObject({
+      ok: false,
+      error: "HOST_UNAVAILABLE",
+    });
+    await expect(requestActiveHtmlVisualCapture(relPath)).resolves.toMatchObject({
+      ok: false,
+      error: "HOST_UNAVAILABLE",
+    });
+
+    const frame = document.createElement("iframe");
+    const posted: Array<{ type: string; v: number; patch?: { kind?: string; requestId?: string } }> = [];
+    Object.defineProperty(frame, "contentWindow", {
+      value: { postMessage: (message: unknown) => posted.push(message as never) },
+    });
+    registerHtmlPreviewFrame(relPath, frame);
+    const pending = requestActiveHtmlLayoutProbe(relPath, 500);
+    const requestId = posted[0]?.patch?.requestId;
+    expect(posted[0]?.patch?.kind).toBe("run_probe");
+    expect(typeof requestId).toBe("string");
+    const report = {
+      ok: true,
+      mode: "runtime" as const,
+      timestamp: Date.now(),
+      errors: [],
+      runtimeErrors: [],
+      overflowSids: [],
+      overflowNodes: [],
+      brokenAssets: [],
+      overlapPairs: [],
+      emptyStateDetected: false,
+      assertions: [],
+      viewport: { width: 800, height: 600 },
+      viewportWidth: 800,
+      scrollHeight: 600,
+      elementCount: 3,
+      previewEpoch: session.previewEpoch,
+      sourceHash: session.contentHash,
+    };
+    expect(resolveHtmlProbeRequest(relPath, requestId, report)).toBe(true);
+    await expect(pending).resolves.toMatchObject({ ok: true });
+    expect(resolveHtmlProbeRequest(relPath, requestId, report)).toBe(false);
+    registerHtmlPreviewFrame(relPath, null);
+    clearHtmlUdeSession(relPath);
+  });
+
   // covers: BR-ED-DATA-010, BR-AG-DATA-018
   it("ED-HTML-3-2：三端 18 算子 parity，create_scaffold/table_op/insert_image 源码补丁", async () => {
     const { buildHtmlParseMap, executeHtmlUdeOperations } = await import("../htmlUde");

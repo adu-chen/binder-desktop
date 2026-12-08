@@ -358,7 +358,7 @@ window.addEventListener("message",function(e){
         }catch(_){}
       }
     }else if(p.kind==="run_probe"){
-      post({type:"binder-html:probe_report",v:V,report:collectReport()});
+      post({type:"binder-html:probe_report",v:V,requestId:p.requestId,report:collectReport()});
     }else if(p.kind==="capture_frozen_snapshot"){
       if(editingSpan)endEditing(true);
       var clone=document.documentElement.cloneNode(true);
@@ -685,6 +685,7 @@ export function parseProbeMessage(
           elementCount: typeof rep.elementCount === "number" ? rep.elementCount : 0,
           previewEpoch: typeof rep.previewEpoch === "number" ? rep.previewEpoch : obj.v,
         },
+        ...(typeof obj.requestId === "string" ? { requestId: obj.requestId } : {}),
       };
     }
     case "binder-html:frozen_snapshot":
@@ -770,4 +771,57 @@ html, body {
     frozen = `<!doctype html><html><head><meta charset="utf-8"><title>${safeTitle}</title>${printFreezeCss}</head><body>${frozen}</body></html>`;
   }
   return frozen;
+}
+
+export interface HtmlSnapshotPngResult {
+  ok: boolean;
+  dataUrl?: string;
+  width?: number;
+  height?: number;
+  error?: string;
+}
+
+/**
+ * ED-HTML-3-1：把冻结 HTML 快照栅格化为 PNG dataURL（SVG foreignObject → canvas）。
+ * 供 SYS `ui_capture_visual` 穿透 cross-origin iframe；环境不支持时返回显式错误。
+ */
+export async function renderHtmlSnapshotToPngDataUrl(
+  html: string,
+  options?: { maxWidth?: number; maxHeight?: number },
+): Promise<HtmlSnapshotPngResult> {
+  try {
+    if (typeof document === "undefined" || typeof Image === "undefined") {
+      return { ok: false, error: "PNG_UNSUPPORTED_ENV" };
+    }
+    const maxWidth = Math.max(320, Math.min(4096, options?.maxWidth ?? 1280));
+    const maxHeight = Math.max(200, Math.min(8192, options?.maxHeight ?? 4096));
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const styles = Array.from(doc.querySelectorAll("style"))
+      .map((node) => node.outerHTML)
+      .join("\n");
+    const body = doc.body?.innerHTML ?? "";
+    const xhtml = `<div xmlns="http://www.w3.org/1999/xhtml">${styles}<div>${body}</div></div>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${maxWidth}" height="${maxHeight}"><foreignObject width="100%" height="100%">${xhtml}</foreignObject></svg>`;
+    const image = new Image();
+    const loaded = await new Promise<boolean>((resolve) => {
+      image.onload = () => resolve(true);
+      image.onerror = () => resolve(false);
+      image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    });
+    if (!loaded) return { ok: false, error: "PNG_RENDER_FAILED" };
+    const ratio = image.height / Math.max(1, image.width);
+    const width = maxWidth;
+    const height = Math.max(1, Math.min(maxHeight, Math.round(width * ratio)));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) return { ok: false, error: "PNG_CANVAS_UNAVAILABLE" };
+    context.drawImage(image, 0, 0, width, height);
+    const dataUrl = canvas.toDataURL("image/png");
+    if (!dataUrl.startsWith("data:image/png")) return { ok: false, error: "PNG_RENDER_FAILED" };
+    return { ok: true, dataUrl, width, height };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
 }

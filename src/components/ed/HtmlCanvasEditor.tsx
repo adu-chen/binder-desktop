@@ -15,6 +15,7 @@ import {
   parseProbeMessage,
   patchHtmlUdeViewState,
   registerHtmlPreviewFrame,
+  resolveHtmlProbeRequest,
   redoHtmlUdeSession,
   runHtmlUdeSessionTransaction,
   serializeHtmlUdeForDisk,
@@ -645,9 +646,9 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       } else if (msg.type === "binder-html:resize") {
         setIframeHeight(Math.max(680, msg.height + 32));
       } else if (msg.type === "binder-html:probe_report") {
-        patchHtmlUdeViewState(path, {
-          lastProbeReport: { ...msg.report, sourceHash: cur.contentHash },
-        });
+        const report = { ...msg.report, sourceHash: cur.contentHash };
+        patchHtmlUdeViewState(path, { lastProbeReport: report });
+        resolveHtmlProbeRequest(path, msg.requestId, report);
       } else if (msg.type === "binder-html:frozen_snapshot") {
         const frozen = buildFrozenPrintHtml(msg.html, {
           canvasWidth: cur.canvasWidth,
@@ -1329,7 +1330,12 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   const activeSlide = slides[safeSlideIdx] ?? null;
 
   return (
-    <div className="ed-html-canvas-host" data-host="html_canvas">
+    <div
+      className="ed-html-canvas-host"
+      data-host="html_canvas"
+      data-html-canvas-stage="true"
+      data-html-rel-path={path}
+    >
       {/* Binder 原生 Crafted Card-Group Ribbon（与 DOCX/PPTX/Sheet 100% 视觉统一） */}
       <HtmlRibbon
         dirty={dirty}

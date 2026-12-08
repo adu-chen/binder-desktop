@@ -625,3 +625,11 @@ export async function stageHtmlEditTransaction(relPath: string, req: HtmlStageRe
     needsSelfHeal,
   };
 }
+
+// ED-HTML-3-1：供 SYS `layoutAuditProbe.ts` / `visualCapture.ts` 穿透 iframe 的统一只读入口。
+export {
+  requestActiveHtmlLayoutProbe,
+  requestActiveHtmlVisualCapture,
+  type HtmlLayoutProbeResponse,
+  type HtmlVisualCaptureResponse,
+} from "../htmlUde";

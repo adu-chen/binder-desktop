@@ -1,4 +1,8 @@
-import { buildHotPatchEnvelope } from "./inspectorRuntime";
+import {
+  buildFrozenPrintHtml,
+  buildHotPatchEnvelope,
+  renderHtmlSnapshotToPngDataUrl,
+} from "./inspectorRuntime";
 import { executeHtmlUdeOperations } from "./ops";
 import { buildHtmlParseMap } from "./parseMap";
 import type {
@@ -10,6 +14,7 @@ import type {
   HtmlJournalOrigin,
   HtmlJournalReplayResult,
   HtmlParseMap,
+  HtmlProbeReportV2,
   HtmlRejectProposalResult,
   HtmlRuntimeProbeReport,
   HtmlTrustState,
@@ -72,6 +77,11 @@ interface HtmlUdeSessionOptions {
 
 const sessions = new Map<string, HtmlUdeSession>();
 const previewFrames = new Map<string, HTMLIFrameElement>();
+interface PendingProbeRequest {
+  resolve: (result: HtmlLayoutProbeResponse) => void;
+}
+const pendingProbeRequests = new Map<string, PendingProbeRequest>();
+let probeRequestSequence = 0;
 const listeners = new Set<() => void>();
 let journalSequence = 0;
 
@@ -486,4 +496,102 @@ export function clearAllHtmlUdeSessions(): void {
     sessions.clear();
     emitChange();
   }
+}
+
+export interface HtmlLayoutProbeResponse {
+  ok: boolean;
+  report?: HtmlProbeReportV2;
+  stale?: boolean;
+  error?: string;
+}
+
+export interface HtmlVisualCaptureResponse {
+  ok: boolean;
+  dataUrl?: string;
+  width?: number;
+  height?: number;
+  error?: string;
+}
+
+function probeRequestKey(relPath: string, requestId: string): string {
+  return `${relPath}::${requestId}`;
+}
+
+/**
+ * ED-HTML-3-1：向当前保活/可见画布 iframe 触发一次 `run_probe` 并等待真实 `HtmlProbeReportV2`。
+ * 超时后回退最近一次「同内容指纹」的运行态报告（`stale: true`）。
+ */
+export function requestActiveHtmlLayoutProbe(
+  relPath: string,
+  timeoutMs = 1500,
+): Promise<HtmlLayoutProbeResponse> {
+  const session = sessions.get(relPath);
+  if (!session) return Promise.resolve({ ok: false, error: "HTML_SESSION_UNAVAILABLE" });
+  const frame = previewFrames.get(relPath);
+  const target = frame?.contentWindow;
+  if (!target) return Promise.resolve({ ok: false, error: "HOST_UNAVAILABLE" });
+  probeRequestSequence += 1;
+  const requestId = `probe-${Date.now().toString(36)}-${probeRequestSequence}`;
+  const key = probeRequestKey(relPath, requestId);
+  return new Promise<HtmlLayoutProbeResponse>((resolve) => {
+    const timer = setTimeout(() => {
+      pendingProbeRequests.delete(key);
+      const latest = sessions.get(relPath);
+      const cached = latest?.lastProbeReport as HtmlProbeReportV2 | null;
+      if (cached && cached.mode === "runtime" && cached.sourceHash === latest?.contentHash) {
+        resolve({ ok: true, report: cached, stale: true });
+      } else {
+        resolve({ ok: false, error: "PROBE_TIMEOUT" });
+      }
+    }, Math.max(200, timeoutMs));
+    pendingProbeRequests.set(key, {
+      resolve: (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      },
+    });
+    try {
+      target.postMessage(
+        buildHotPatchEnvelope(session.previewEpoch, { kind: "run_probe", requestId }),
+        "*",
+      );
+    } catch (error) {
+      pendingProbeRequests.delete(key);
+      clearTimeout(timer);
+      resolve({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+}
+
+/** 由画布消息监听器回填探针响应（requestId 精确匹配，避免跨请求串线）。 */
+export function resolveHtmlProbeRequest(
+  relPath: string,
+  requestId: string | undefined,
+  report: HtmlProbeReportV2,
+): boolean {
+  if (!requestId) return false;
+  const pending = pendingProbeRequests.get(probeRequestKey(relPath, requestId));
+  if (!pending) return false;
+  pendingProbeRequests.delete(probeRequestKey(relPath, requestId));
+  pending.resolve({ ok: true, report });
+  return true;
+}
+
+/**
+ * ED-HTML-3-1：冻结视口截图 → PNG dataURL。只在画布已挂载（保活/可见）时可用，
+ * 输出真实页面像素而非 cross-origin iframe 白框。
+ */
+export async function requestActiveHtmlVisualCapture(
+  relPath: string,
+  options?: { maxWidth?: number; maxHeight?: number },
+): Promise<HtmlVisualCaptureResponse> {
+  const session = sessions.get(relPath);
+  if (!session) return { ok: false, error: "HTML_SESSION_UNAVAILABLE" };
+  if (!previewFrames.get(relPath)) return { ok: false, error: "HOST_UNAVAILABLE" };
+  const frozen = buildFrozenPrintHtml(session.source, {
+    canvasWidth: session.canvasWidth,
+    title: relPath,
+  });
+  const rendered = await renderHtmlSnapshotToPngDataUrl(frozen, options);
+  return rendered;
 }

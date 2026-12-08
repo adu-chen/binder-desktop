@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "id": "ED-HTML-3-1-VISUAL-HOOK-PCG-01",
+  "scope_id": "ED-HTML-3-1-VISUAL-HOOK-PCG-01",
+  "task_id": "ED-HTML-3-1-VISUAL-HOOK-PCG-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "ED",
+  "status": "READY",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-08",
+  "issue_trace": ".governance/issues/ED-HTML-3-1-VISUAL-HOOK-PCG-01.md",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类派单《HTML 专项工作组 · Phase 2.3 / 3.2 验收放行 & 最终收官指令》。",
+  "scope_reason": "暴露穿透 iframe 的布局探针/视觉截图只读接口，并把 HTML 18 算子、双档沙箱、可屏蔽日志、自包含导出登记入 PCG。",
+  "allowed_files": [
+    "src/htmlUde/inspectorRuntime.ts",
+    "src/htmlUde/sessionStore.ts",
+    "src/htmlUde/types.ts",
+    "src/htmlUde/index.ts",
+    "src/components/ed/HtmlCanvasEditor.tsx",
+    "src/services/edHtmlUdeBridge.ts",
+    ".governance/product-capability-registry.json",
+    "src/services/edRuntime.test.ts",
+    ".governance/issues/ED-HTML-3-1-VISUAL-HOOK-PCG-01.md",
+    ".governance/scopes/ED-HTML-3-1-VISUAL-HOOK-PCG-01.json"
+  ],
+  "forbidden_files": [
+    "src/services/layoutAuditProbe.ts",
+    "src/services/visualCapture.ts",
+    "src/services/deService.ts",
+    "src/services/edService.ts",
+    "src/services/prvService.ts",
+    "src/shell/Workbench.tsx",
+    "scripts/test_governance.test.mjs",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/active_scope.json",
+    "src-tauri/src/ag/pptx_ude_tools.rs",
+    "src-tauri/src/ag/xlsx_edit_tools.rs"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": []
+}
