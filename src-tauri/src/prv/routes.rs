@@ -383,6 +383,7 @@ struct ComponentSession {
     entry: PathBuf,
     scripts: bool,
     inline_hashes: Option<Vec<String>>,
+    probe_hash: Option<String>,
     preview_html: Option<Arc<[u8]>>,
 }
 
@@ -627,6 +628,30 @@ pub(crate) fn set_html_trust_in_workspace(
     }
 }
 
+/// D1（SYS-HTML-1-1）：仅对已在工作区信任清单中的 HTML 文件在显式保存落盘后自动续签 SHA-256；
+/// 未授信文件绝不自动授信；若保存内容完整性异常则自动撤销既有信任。
+pub(crate) fn retrust_html_if_already_trusted(
+    workspace_root: &Path,
+    rel_path: &str,
+    saved_bytes: &[u8],
+) -> Result<bool, IpcError> {
+    let norm = normalize_html_rel_path(rel_path);
+    let mut manifest = load_html_trust_manifest(workspace_root);
+    if !manifest.trusted_sha256.contains_key(&norm) {
+        return Ok(false);
+    }
+    let integrity = inspect_html_integrity(saved_bytes);
+    if integrity.ok {
+        manifest.trusted_sha256.insert(norm, integrity.disk_sha256);
+        save_html_trust_manifest(workspace_root, &manifest)?;
+        Ok(true)
+    } else {
+        manifest.trusted_sha256.remove(&norm);
+        save_html_trust_manifest(workspace_root, &manifest)?;
+        Ok(false)
+    }
+}
+
 /**
  * @GOV
  * codes: BR-PRV-DATA-004-IO-PRV-PRV-VIEW-018
@@ -693,6 +718,7 @@ pub(crate) fn route_open_html_preview(
         _ => return Err(component_error("HTML 预览内容无效或超出大小限制")),
     };
     let hashes = html_script_hashes(&request.params)?;
+    let probe_hash = html_probe_hash(&request.params)?;
     let entry = path
         .canonicalize()
         .ok()
@@ -708,6 +734,7 @@ pub(crate) fn route_open_html_preview(
         &path,
         request,
         Some(hashes),
+        probe_hash,
         source,
         trusted,
     )?;
@@ -716,17 +743,31 @@ pub(crate) fn route_open_html_preview(
     Ok(response)
 }
 
+fn is_valid_sha256_b64(hash: &str) -> bool {
+    hash.len() == 44
+        && hash.ends_with('=')
+        && hash.as_bytes()[..43]
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/'))
+}
+
 // Accept only SHA-256 base64 digests as CSP tokens from the editor's parsed script list.
 fn html_script_hashes(params: &serde_json::Value) -> Result<Vec<String>, IpcError> {
     let hashes: Vec<String> = serde_json::from_value(params.get("inlineHashes").cloned().unwrap_or_default())
         .map_err(|_| component_error("HTML 预览脚本清单无效，请重新打开当前版本的 Binder"))?;
-    if hashes.len() > 256 || hashes.iter().any(|hash| {
-        hash.len() != 44 || !hash.ends_with('=') || !hash.as_bytes()[..43].iter()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/'))
-    }) {
+    if hashes.len() > 256 || hashes.iter().any(|hash| !is_valid_sha256_b64(hash)) {
         return Err(component_error("HTML 预览脚本清单无效或超限"));
     }
     Ok(hashes)
+}
+
+// Accept an optional single SHA-256 base64 digest for Binder's own read-only editor probe script.
+fn html_probe_hash(params: &serde_json::Value) -> Result<Option<String>, IpcError> {
+    match params.get("probeHash") {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(hash)) if is_valid_sha256_b64(hash) => Ok(Some(hash.clone())),
+        _ => Err(component_error("HTML 编辑器探针哈希无效")),
+    }
 }
 
 fn create_component_session(
@@ -745,6 +786,7 @@ fn create_component_session(
         path,
         request,
         inline_hashes,
+        None,
         preview_html,
         true,
     )
@@ -758,14 +800,19 @@ fn create_component_session_with_trust(
     path: &Path,
     request: &CommandRequest,
     inline_hashes: Option<Vec<String>>,
+    probe_hash: Option<String>,
     preview_html: Option<Arc<[u8]>>,
     trusted_origin: bool,
 ) -> Result<serde_json::Value, IpcError> {
-    let root = path
-        .parent()
-        .and_then(|parent| parent.canonicalize().ok())
-        .filter(|parent| parent.starts_with(workspace_root))
-        .ok_or_else(|| component_error("组件目录不在工作区内"))?;
+    let standalone = inline_hashes.is_some();
+    let root = if standalone {
+        workspace_root.to_path_buf()
+    } else {
+        path.parent()
+            .and_then(|parent| parent.canonicalize().ok())
+            .filter(|parent| parent.starts_with(workspace_root))
+            .ok_or_else(|| component_error("组件目录不在工作区内"))?
+    };
     let entry = path
         .canonicalize()
         .ok()
@@ -780,16 +827,32 @@ fn create_component_session_with_trust(
     }
 
     let id = uuid::Uuid::new_v4();
-    let file = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| component_error("组件文件名无效"))?;
     let mut url =
         tauri::Url::parse(COMPONENT_ORIGIN).map_err(|_| component_error("预览来源无效"))?;
-    url.path_segments_mut()
-        .map_err(|_| component_error("预览来源无效"))?
-        .push(&id.to_string())
-        .push(file);
+    {
+        let mut segs = url
+            .path_segments_mut()
+            .map_err(|_| component_error("预览来源无效"))?;
+        segs.push(&id.to_string());
+        if standalone {
+            let rel_entry = entry
+                .strip_prefix(&root)
+                .map_err(|_| component_error("组件入口不在工作区内"))?;
+            for comp in rel_entry.components() {
+                let std::path::Component::Normal(part) = comp else {
+                    return Err(component_error("组件路径无效"));
+                };
+                let part_str = part.to_str().ok_or_else(|| component_error("组件文件名无效"))?;
+                segs.push(part_str);
+            }
+        } else {
+            let file = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or_else(|| component_error("组件文件名无效"))?;
+            segs.push(file);
+        }
+    }
 
     let mut active = sessions
         .0
@@ -798,16 +861,24 @@ fn create_component_session_with_trust(
     if active.len() >= MAX_COMPONENT_SESSIONS {
         return Err(component_error("打开的组件过多，请关闭其他文档后重试"));
     }
-    let standalone = inline_hashes.is_some();
     let requested = request.params.get(if standalone { "hasScript" } else { "scripts" })
         .and_then(|flag| flag.as_bool()).unwrap_or(false);
-    // 零信任门禁：独立 HTML 未命中工作区信任清单（外部未知来源或被篡改）时，强制降级为静态零脚本态。
+    // 零信任门禁：独立 HTML 未命中工作区信任清单（外部未知来源或被篡改）时，强制降级为静态零脚本态；
+    // 若调用方传入合法 probeHash，则进入 inspect 层（仅放行单条探针哈希，文档脚本与 .js 资产仍 100% 阻断）。
     let allowed_by_trust = !standalone || trusted_origin;
     let scripts = requested && allowed_by_trust && (!standalone || cfg!(target_os = "macos"));
     let script_status = if scripts {
         "enabled"
     } else if requested && allowed_by_trust {
         "unsupported"
+    } else {
+        "static"
+    };
+    let effective_probe_hash = if standalone { probe_hash } else { None };
+    let inspect_mode = if scripts {
+        "run"
+    } else if effective_probe_hash.is_some() {
+        "inspect"
     } else {
         "static"
     };
@@ -819,11 +890,15 @@ fn create_component_session_with_trust(
             entry,
             scripts,
             inline_hashes,
+            probe_hash: effective_probe_hash,
             preview_html,
         },
     );
     let mut response = serde_json::json!({ "id": id.to_string(), "url": url.as_str() });
-    if standalone { response["scriptStatus"] = serde_json::json!(script_status); }
+    if standalone {
+        response["scriptStatus"] = serde_json::json!(script_status);
+        response["inspectMode"] = serde_json::json!(inspect_mode);
+    }
     Ok(response)
 }
 
@@ -884,6 +959,39 @@ fn component_asset(
     (bytes.len() as u64 <= MAX_COMPONENT_FILE_BYTES).then_some((mime, bytes))
 }
 
+fn build_component_csp(
+    origin: &str,
+    scripts: bool,
+    inline_hashes: Option<&[String]>,
+    probe_hash: Option<&str>,
+) -> String {
+    let script_sources = match (scripts, inline_hashes) {
+        (false, Some(_)) => match probe_hash {
+            Some(probe) => format!("'sha256-{probe}'"),
+            None => "'none'".to_owned(),
+        },
+        (false, None) => "'none'".to_owned(),
+        (true, Some(hashes)) => {
+            let mut tokens = Vec::with_capacity(hashes.len() + 2);
+            tokens.push(origin.to_owned());
+            for hash in hashes {
+                tokens.push(format!("'sha256-{hash}'"));
+            }
+            if let Some(probe) = probe_hash {
+                let probe_token = format!("'sha256-{probe}'");
+                if !tokens.contains(&probe_token) {
+                    tokens.push(probe_token);
+                }
+            }
+            tokens.join(" ")
+        }
+        (true, None) => format!("{origin} 'unsafe-inline'"),
+    };
+    format!(
+        "default-src 'none'; script-src {script_sources}; style-src {origin} 'unsafe-inline'; img-src {origin} data: blob:; font-src {origin} data:; media-src {origin} data: blob:; form-action 'none'; base-uri 'none'; frame-src 'none'; connect-src 'none'; worker-src 'none'; object-src 'none'"
+    )
+}
+
 /**
  * @GOV
  * codes: BR-PRV-DATA-003-IO-PRV-PRV-VIEW-016
@@ -917,9 +1025,9 @@ pub(crate) fn serve_component(
             return None;
         }
         let (mime, bytes) = component_asset(&session, &segments)?;
-        Some((id, session.scripts, session.inline_hashes, mime, bytes))
+        Some((id, session.scripts, session.inline_hashes, session.probe_hash, mime, bytes))
     };
-    let Some((id, scripts, inline_hashes, mime, bytes)) = asset() else {
+    let Some((id, scripts, inline_hashes, probe_hash, mime, bytes)) = asset() else {
         return Response::builder()
             .status(StatusCode::NOT_FOUND)
             .header("Content-Type", "text/plain; charset=utf-8")
@@ -933,14 +1041,11 @@ pub(crate) fn serve_component(
         "binder-preview:"
     };
     let origin = if inline_hashes.is_some() { format!("{COMPONENT_ORIGIN}/{id}/") } else { origin.to_owned() };
-    let script_sources = match (scripts, inline_hashes) {
-        (false, _) => "'none'".to_owned(),
-        (true, Some(hashes)) => std::iter::once(origin.clone())
-            .chain(hashes.iter().map(|hash| format!("'sha256-{hash}'"))).collect::<Vec<_>>().join(" "),
-        (true, None) => format!("{origin} 'unsafe-inline'"),
-    };
-    let csp = format!(
-        "default-src 'none'; script-src {script_sources}; style-src {origin} 'unsafe-inline'; img-src {origin} data: blob:; font-src {origin} data:; media-src {origin} data: blob:; form-action 'none'; base-uri 'none'; frame-src 'none'; connect-src 'none'; worker-src 'none'; object-src 'none'"
+    let csp = build_component_csp(
+        &origin,
+        scripts,
+        inline_hashes.as_deref(),
+        probe_hash.as_deref(),
     );
     Response::builder()
         .header("Content-Type", mime)
@@ -977,6 +1082,7 @@ mod embedded_component_tests {
             entry: root.join("index.html").canonicalize().unwrap(),
             scripts: false,
             inline_hashes: None,
+            probe_hash: None,
             preview_html: None,
         };
         assert_eq!(
@@ -1027,6 +1133,7 @@ mod embedded_component_tests {
             entry: PathBuf::from("component/index.html"),
             scripts: false,
             inline_hashes: None,
+            probe_hash: None,
             preview_html: None,
         };
         let id = uuid::Uuid::new_v4();
@@ -1073,10 +1180,12 @@ mod embedded_component_tests {
             &req,
             Some(vec![]),
             None,
+            None,
             trusted0,
         )
         .unwrap();
         assert_eq!(untrusted_resp["scriptStatus"], "static");
+        assert_eq!(untrusted_resp["inspectMode"], "static");
 
         // Explicitly grant trust to current SHA-256
         let (granted, _) =
@@ -1098,6 +1207,100 @@ mod embedded_component_tests {
         let (_, trunc_rep) = is_html_trusted_in_workspace(&ws_root, "external.html", truncated);
         assert!(trunc_rep.truncated && !trunc_rep.ok);
         assert!(set_html_trust_in_workspace(&ws_root, "external.html", &html_path, true).is_err());
+
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // covers: BR-PRV-DATA-004
+    #[test]
+    fn html_inspect_tier_decouples_probe_hash_from_doc_scripts_and_resolves_workspace_assets() {
+        let dir = std::env::temp_dir().join(format!("binder-html-inspect-{}", uuid::Uuid::new_v4()));
+        let nested = dir.join("reports").join("q4");
+        let assets = dir.join("reports").join("assets");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::create_dir_all(&assets).unwrap();
+        let html_path = nested.join("index.html");
+        let raw_html = b"<!DOCTYPE html><html><body><img src=\"../assets/logo.png\"/><script>evil()</script></body></html>";
+        std::fs::write(&html_path, raw_html).unwrap();
+        std::fs::write(assets.join("logo.png"), b"\x89PNG").unwrap();
+        std::fs::write(assets.join("doc.js"), b"window.pwn=1").unwrap();
+
+        let ws_root = dir.canonicalize().unwrap();
+        let probe_hash = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string();
+        let doc_hash = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=".to_string();
+        let sessions = ComponentSessions::default();
+        let req = CommandRequest {
+            command: "prv.open_html_preview".to_string(),
+            correlation_id: "c-inspect".to_string(),
+            params: serde_json::json!({ "hasScript": true, "probeHash": probe_hash }),
+        };
+        let resp = create_component_session_with_trust(
+            &sessions,
+            "ws1".to_string(),
+            &ws_root,
+            &html_path,
+            &req,
+            Some(vec![doc_hash.clone()]),
+            Some(probe_hash.clone()),
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(resp["scriptStatus"], "static");
+        assert_eq!(resp["inspectMode"], "inspect");
+        let url = resp["url"].as_str().unwrap();
+        assert!(url.ends_with("/reports/q4/index.html"), "unexpected url: {url}");
+
+        let id = uuid::Uuid::parse_str(resp["id"].as_str().unwrap()).unwrap();
+        let session = sessions.0.lock().unwrap().get(&id).unwrap().clone();
+        // Relative ../assets/logo.png resolves cleanly via workspace-rooted URL segments!
+        assert_eq!(
+            component_asset(&session, &["reports", "assets", "logo.png"]).unwrap().0,
+            "image/png"
+        );
+        // Document JS remains strictly blocked in inspect tier (scripts == false).
+        assert!(component_asset(&session, &["reports", "assets", "doc.js"]).is_none());
+        // Hidden workspace files remain strictly blocked.
+        std::fs::create_dir_all(dir.join(".binder")).unwrap();
+        std::fs::write(dir.join(".binder").join("secret.css"), b"body{}").unwrap();
+        assert!(component_asset(&session, &[".binder", "secret.css"]).is_none());
+
+        // Inspect-tier CSP permits ONLY the single editor probe hash (no origin, no doc hash, no unsafe-inline).
+        let inspect_csp = build_component_csp(
+            "binder-preview://localhost/test/",
+            false,
+            Some(&[doc_hash.clone()]),
+            Some(&probe_hash),
+        );
+        let inspect_script_src = inspect_csp
+            .split(';')
+            .map(str::trim)
+            .find(|d| d.starts_with("script-src "))
+            .unwrap();
+        assert_eq!(inspect_script_src, format!("script-src 'sha256-{probe_hash}'"));
+        assert!(!inspect_script_src.contains(&doc_hash));
+        assert!(!inspect_script_src.contains("'unsafe-inline'"));
+
+        // Run-tier CSP permits origin + doc hashes + probe hash.
+        let run_csp = build_component_csp(
+            "binder-preview://localhost/test/",
+            true,
+            Some(&[doc_hash.clone()]),
+            Some(&probe_hash),
+        );
+        assert!(run_csp.contains(&format!(
+            "script-src binder-preview://localhost/test/ 'sha256-{doc_hash}' 'sha256-{probe_hash}';"
+        )));
+
+        // Auto-retrust on explicit save: untrusted stays untrusted; trusted updates SHA-256; truncated revokes.
+        assert!(!retrust_html_if_already_trusted(&ws_root, "reports/q4/index.html", raw_html).unwrap());
+        set_html_trust_in_workspace(&ws_root, "reports/q4/index.html", &html_path, true).unwrap();
+        let updated = b"<!DOCTYPE html><html><body><h1>Updated</h1></body></html>";
+        assert!(retrust_html_if_already_trusted(&ws_root, "reports/q4/index.html", updated).unwrap());
+        assert!(is_html_trusted_in_workspace(&ws_root, "reports/q4/index.html", updated).0);
+        let broken = b"<!DOCTYPE html><html><body><h1>Truncated";
+        assert!(!retrust_html_if_already_trusted(&ws_root, "reports/q4/index.html", broken).unwrap());
+        assert!(!is_html_trusted_in_workspace(&ws_root, "reports/q4/index.html", updated).0);
 
         std::fs::remove_dir_all(dir).unwrap();
     }

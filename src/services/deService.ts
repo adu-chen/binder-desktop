@@ -29,6 +29,7 @@ import {
   reverseRichDocInactiveBlockDiff,
 } from "./edRichDocDiffRuntime";
 import { updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
+import { upsertHtmlUdeSession } from "../htmlUde";
 import { parseMarkdownForEditing } from "../components/ed/markdown/markdownCodec";
 import type { JSONContent } from "@tiptap/core";
 import { captureWorkspaceScope } from "./agWorkspaceRuntime";
@@ -704,6 +705,11 @@ export async function applyOpenSessionDiff(diffId: string, isCurrent?: () => boo
   }
   if (richPreviewResult) {
     commitRichDocOpenSessionPreview(diff.relPath, richPreviewResult, diff.patchKind);
+  }
+  if (session.editFormat === "html_file") {
+    // SYS-HTML-1-1（D2 / P0-4）：无头/非活动标签应用 HTML diff 后同步推进 htmlUde 会话快照，
+    // 防止连续 Agent html_edit 读取旧 base 导致二次覆盖。
+    upsertHtmlUdeSession(diff.relPath, nextContent);
   }
   // 审计修复（2026-07-26 · D1）：open_session / headless_session diff 不再 auto-accept。
   await persistSessionSnapshot({

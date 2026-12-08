@@ -890,6 +890,18 @@ pub(crate) fn route_save_doc<R: tauri::Runtime>(
                 )
             })?;
     }
+    // D1（SYS-HTML-1-1）：已授信的独立 HTML 经显式保存写盘后，同步续签工作区信任 SHA-256（未授信文件不自动授信）。
+    if std::path::Path::new(&doc.rel_path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"))
+    {
+        crate::prv::routes::retrust_html_if_already_trusted(
+            std::path::Path::new(&ws.root_path),
+            &doc.rel_path,
+            content.as_bytes(),
+        )?;
+    }
     de::lifecycle::flip_awaiting_save_to_saved(&conn, &doc.workspace_id, &doc.rel_path).map_err(
         |e| {
             IpcError::new(

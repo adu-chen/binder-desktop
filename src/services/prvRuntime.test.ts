@@ -111,6 +111,40 @@ it("独立 HTML 通过受限预览命令发送原文件路径与可选显示投�
   expect(invokeMock.mock.calls[0][1]).toMatchObject({
     request: { command: "prv.open_html_preview", params: { relPath: "site/index.html", previewHtml, inlineHashes: [], hasScript: false } },
   });
+
+  // D1（SYS-HTML-1-1）：显式 probeHash 对应的探针脚本不计入文档 hasScript / inlineHashes，而伪造的文档脚本仍被识别。
+  const probeBody = "window.__binderProbe=1;";
+  const probeDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(probeBody));
+  const probeHash = btoa(String.fromCharCode(...new Uint8Array(probeDigest)));
+  const inspectSession = {
+    id: "html-inspect",
+    scriptStatus: "static",
+    inspectMode: "inspect",
+    url: "binder-preview://localhost/html-inspect/site/index.html",
+  };
+  invokeMock.mockResolvedValueOnce(ok(inspectSession));
+  const onlyProbeHtml = `<!DOCTYPE html><html><body><h1>Hi</h1><script>${probeBody}</script></body></html>`;
+  expect(await openHtmlPreview("site/index.html", onlyProbeHtml, { probeHash })).toEqual(inspectSession);
+  expect(invokeMock.mock.calls[1][1]).toMatchObject({
+    request: {
+      command: "prv.open_html_preview",
+      params: {
+        relPath: "site/index.html",
+        hasScript: false,
+        inlineHashes: [],
+        probeHash,
+      },
+    },
+  });
+
+  invokeMock.mockResolvedValueOnce(ok(inspectSession));
+  const spoofedDocHtml = `<!DOCTYPE html><html><body><script data-binder-html-inspector="1">alert(1)</script><script>${probeBody}</script></body></html>`;
+  await openHtmlPreview("site/index.html", spoofedDocHtml, { probeHash });
+  const spoofedParams = (invokeMock.mock.calls[2][1] as { request: { params: { hasScript: boolean; inlineHashes: string[]; probeHash?: string } } }).request.params;
+  expect(spoofedParams.hasScript).toBe(true);
+  expect(spoofedParams.inlineHashes).toHaveLength(1);
+  expect(spoofedParams.inlineHashes[0]).not.toBe(probeHash);
+  expect(spoofedParams.probeHash).toBe(probeHash);
 });
 
 

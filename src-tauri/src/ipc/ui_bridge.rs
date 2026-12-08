@@ -25,8 +25,8 @@ pub const VISUAL_CAPTURE_PREVIEW_EVENT: &str = "ag:visual_capture_preview";
 pub const UI_TOOL_CANCEL_EVENT: &str = "ag:ui_tool_cancel";
 /// 单图视觉捕获字节上限（与 `ag::vision_tools::MAX_IMAGE_BYTES` 对齐，≤ 4 MiB）。
 pub const MAX_VISUAL_CAPTURE_BYTES: usize = 4 * 1024 * 1024;
-/// 常规 UI 感知/命令默认超时（ms）。
-pub const DEFAULT_UI_BRIDGE_TIMEOUT_MS: u64 = 5_000;
+/// 常规 UI 感知/命令默认超时（ms；SYS-HTML-1-1 放宽至 12s，覆盖 parse5 + iframe 探针体检 + DE 提案往返，≤ MAX 15s）。
+pub const DEFAULT_UI_BRIDGE_TIMEOUT_MS: u64 = 12_000;
 /// 视觉捕获默认超时（ms）。
 pub const VISUAL_CAPTURE_TIMEOUT_MS: u64 = 8_000;
 /// 允许设置的最大硬超时（ms）。

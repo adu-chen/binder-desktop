@@ -10,7 +10,7 @@ import { MemoryPanel } from "../components/ws/MemoryPanel";
 import { PrvPanel } from "../components/prv/PrvPanel";
 import { TabStrip } from "../components/shell/TabStrip";
 import { tabsStore, useTabsStore } from "../store/tabsStore";
-import { edStore } from "../store/edStore";
+import { edStore, isDirtyTabState } from "../store/edStore";
 import { pptxNavStore } from "../store/pptxNavStore";
 import { Editor } from "../components/ed/Editor";
 import { PlainTextEditor } from "../components/ed/PlainTextEditor";
@@ -501,6 +501,26 @@ export function Workbench() {
               const allowed = new Set([...pinned, ...recent.map((t) => t.path)]);
               return openPptxTabs.filter((t) => allowed.has(t.path));
             })();
+            const openHtmlTabs = tabs.filter((tab) => {
+              const tabEditFormat = edStore.getSnapshot().sessions[tab.path]?.editFormat;
+              return resolveEditorHostKind(tab.kind, tabEditFormat, tab.path) === "html_canvas";
+            });
+            // SYS-HTML-1-1（D2 / P0-2）：HTML 画布标签切页保活（活动 + 脏会话优先，其余 LRU=3，保住撤销栈/视图模式/iframe 运行态）
+            const keptHtmlTabs = (() => {
+              if (openHtmlTabs.length <= 3) return openHtmlTabs;
+              const pinned = new Set<string>();
+              if (isHtmlCanvasActive && activeTab) pinned.add(activeTab.path);
+              const edSessions = edStore.getSnapshot().sessions;
+              for (const t of openHtmlTabs) {
+                const st = edSessions[t.path]?.tabState;
+                if (st && isDirtyTabState(st)) pinned.add(t.path);
+              }
+              const recent = openHtmlTabs
+                .filter((t) => !pinned.has(t.path))
+                .slice(-Math.max(0, 3 - pinned.size));
+              const allowed = new Set([...pinned, ...recent.map((t) => t.path)]);
+              return openHtmlTabs.filter((t) => allowed.has(t.path));
+            })();
             return (
               <>
                 {isPreviewActive && activeTab && (
@@ -533,9 +553,19 @@ export function Workbench() {
                     </div>
                   );
                 })}
-                {isHtmlCanvasActive && activeTab && (
-                  <HtmlCanvasEditor key={activeTab.path} path={activeTab.path} />
-                )}
+                {keptHtmlTabs.map((htmlTab) => {
+                  const isCurrentHtml = isHtmlCanvasActive && activeTab?.path === htmlTab.path;
+                  return (
+                    <div
+                      key={htmlTab.path}
+                      data-html-keepalive={htmlTab.path}
+                      style={isCurrentHtml ? { display: "contents" } : { display: "none" }}
+                      aria-hidden={!isCurrentHtml || undefined}
+                    >
+                      <HtmlCanvasEditor path={htmlTab.path} />
+                    </div>
+                  );
+                })}
                 {isPlainTextActive && activeTab && (
                   <PlainTextEditor key={activeTab.path} path={activeTab.path} />
                 )}

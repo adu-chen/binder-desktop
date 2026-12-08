@@ -162,6 +162,7 @@ export type HtmlPreviewSession = {
   id: string;
   url: string;
   scriptStatus: "enabled" | "static" | "unsupported";
+  inspectMode?: "inspect" | "run" | "static";
   trustState?: "trusted" | "untrusted";
   integrity?: HtmlPreviewIntegrity;
 };
@@ -181,25 +182,43 @@ export async function setHtmlTrust(
   return callCommand("prv.set_html_trust", { relPath, trusted });
 }
 
-export async function openHtmlPreview(relPath: string, previewHtml: string): Promise<HtmlPreviewSession> {
-  const digests: Promise<string>[] = [];
-  let hasScript = false;
+export async function openHtmlPreview(
+  relPath: string,
+  previewHtml: string,
+  options?: { probeHash?: string },
+): Promise<HtmlPreviewSession> {
+  const probeHash = options?.probeHash?.trim() || undefined;
+  const inlineScriptDigests: Promise<string>[] = [];
+  let hasExternalScript = false;
   function visit(parent: DefaultTreeAdapterTypes.ParentNode) {
     for (const node of parent.childNodes) {
       if (!defaultTreeAdapter.isElementNode(node)) continue;
       if (node.tagName !== "script") { visit(node); continue; }
       const type = node.attrs.find(attr => attr.name === "type")?.value.trim().toLowerCase();
       if (type && !["module", "text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript"].includes(type)) continue;
-      hasScript = true;
-      if (node.attrs.some(attr => attr.name === "src")) continue;
+      if (node.attrs.some(attr => attr.name === "src")) {
+        hasExternalScript = true;
+        continue;
+      }
       const text = node.childNodes.filter(defaultTreeAdapter.isTextNode).map(child => child.value).join("");
-      digests.push(crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)).then(hash =>
+      inlineScriptDigests.push(crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)).then(hash =>
         btoa(String.fromCharCode(...new Uint8Array(hash)))));
     }
   }
   visit(parse(previewHtml));
-  const inlineHashes = [...new Set(await Promise.all(digests))];
-  const session = await callCommand<HtmlPreviewSession>("prv.open_html_preview", { relPath, previewHtml, hasScript, inlineHashes });
+  const resolvedDigests = await Promise.all(inlineScriptDigests);
+  // 仅排除 SHA-256 精确命中调用方显式传入 probeHash 的编辑器探针脚本，防止文档伪造属性绕过零脚本边界。
+  const docInlineHashes = [...new Set(
+    probeHash ? resolvedDigests.filter((digest) => digest !== probeHash) : resolvedDigests,
+  )];
+  const hasScript = hasExternalScript || docInlineHashes.length > 0;
+  const session = await callCommand<HtmlPreviewSession>("prv.open_html_preview", {
+    relPath,
+    previewHtml,
+    hasScript,
+    inlineHashes: docInlineHashes,
+    ...(probeHash ? { probeHash } : {}),
+  });
   if (!["enabled", "static", "unsupported"].includes(session.scriptStatus)) {
     await closeEmbeddedComponent(session.id);
     throw new Error("HTML 预览服务版本不匹配，请重新启动当前版本的 Binder。");
