@@ -222,6 +222,11 @@ export type ScreenCaptureMode = "region" | "window" | "fullscreen";
 export async function captureScreenAttachment(
   sessionId: string,
   mode: ScreenCaptureMode,
+  hideWindow: boolean = true,
 ): Promise<StagedAttachmentRef> {
-  return callCommand<StagedAttachmentRef>("ag.capture_screen", { sessionId, mode }, "ag");
+  return callCommand<StagedAttachmentRef>(
+    "ag.capture_screen",
+    { sessionId, mode, hideWindow },
+    "ag",
+  );
 }

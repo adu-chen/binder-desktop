@@ -2418,15 +2418,14 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
     renderComposer();
     expect(screen.getByLabelText("添加附件")).toBeTruthy();
     expect(screen.getByLabelText("草稿附件").textContent).toContain("diagram.png");
-    expect(screen.getByRole("alert").textContent).toContain("不支持图片视觉输入");
 
-    // 仅文本模型带图时禁止发送
+    // EMB-SCREEN-CAPTURE-02（人类裁决）：前端不再按模型视觉标注拦截带图消息。
+    // 即使所选模型标注为不支持视觉，也必须允许发送，交由后端视觉管线处理。
+    expect(screen.queryByText(/不支持图片视觉输入/)).toBeNull();
+    expect(document.querySelector(".composer-vision-gate")).toBeNull();
+
     const sendBtn = screen.getByLabelText("发送") as HTMLButtonElement;
-    expect(sendBtn.disabled).toBe(true);
-
-    // 一键切换至支持视觉的模型后允许纯附件发送
-    fireEvent.click(screen.getByRole("button", { name: /切换至/ }));
-    await waitFor(() => expect(screen.queryByText(/不支持图片视觉输入/)).toBeNull());
+    expect(sendBtn.disabled).toBe(false);
     fireEvent.click(screen.getByLabelText("发送"));
     expect(agServiceMock.startTurn).toHaveBeenCalledWith(
       "",
@@ -2475,6 +2474,12 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
       expect(screen.getByLabelText("草稿附件").textContent).toContain("截屏-region.png"),
     );
 
+    // EMB-SCREEN-CAPTURE-02：截屏成功后自动弹出标注器；跳过则原图直接进入输入框。
+    expect(screen.getByTestId("screen-capture-annotator")).toBeTruthy();
+    fireEvent.click(screen.getByText("跳过 / 使用原图"));
+    expect(screen.queryByTestId("screen-capture-annotator")).toBeNull();
+    expect(screen.getByLabelText("草稿附件").textContent).toContain("截屏-region.png");
+
     // 用户 Esc 取消截屏：静默恢复，绝不弹错误横幅
     vi.mocked(invoke).mockResolvedValueOnce({
       correlation_id: "ag-shot-2",
@@ -2505,6 +2510,67 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
     await waitFor(() =>
       expect(screen.getByText(/系统设置 → 隐私与安全性 → 屏幕录制/)).toBeTruthy(),
     );
+
+    // hideWindow 参数透传：默认 true，可显式关闭以便截取 Binder 自身界面。
+    const captureCalls = vi.mocked(invoke).mock.calls.filter(([, args]) => {
+      const request = (args as { request?: { command?: string } })?.request;
+      return request?.command === "ag.capture_screen";
+    });
+    expect(captureCalls.length).toBeGreaterThanOrEqual(1);
+    const firstCaptureParams = (
+      captureCalls[0][1] as { request: { params: Record<string, unknown> } }
+    ).request.params;
+    expect(firstCaptureParams.mode).toBe("region");
+    expect(firstCaptureParams.hideWindow).toBe(true);
+
+    // 缩略图「标注」入口支持随时二次标注；完成标注后替换附件且不新增卡片。
+    const annotateBtn = screen.getByLabelText("标注附件 截屏-region.png");
+    expect(annotateBtn).toBeTruthy();
+    fireEvent.click(annotateBtn);
+    expect(screen.getByTestId("screen-capture-annotator")).toBeTruthy();
+    const annotatedRef = { ...stagedShot, attachmentId: "att_shot_annotated", displayName: "截屏-region-标注.png" };
+    // jsdom 的 Blob 缺少 arrayBuffer()，临时补齐以满足 stageBrowserFileAttachment 契约。
+    const hadArrayBuffer = typeof Blob.prototype.arrayBuffer === "function";
+    if (!hadArrayBuffer) {
+      Object.defineProperty(Blob.prototype, "arrayBuffer", {
+        configurable: true,
+        writable: true,
+        value: async () => new Uint8Array([1, 2, 3]).buffer,
+      });
+    }
+    // jsdom 不加载图片资源，`img.onload` 永不触发会让暂存链路挂起；用同步触发 onload 的替身。
+    class ImmediateImage {
+      naturalWidth = 120;
+      naturalHeight = 80;
+      width = 120;
+      height = 80;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal("Image", ImmediateImage as unknown as typeof Image);
+    const toBlobSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "toBlob")
+      .mockImplementation((callback: BlobCallback) =>
+        callback(new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" })),
+      );
+    // ag_stage_attachment / ag_unstage_attachment 为直连命令，返回值为命令结果本身。
+    vi.mocked(invoke).mockResolvedValue(annotatedRef);
+    try {
+      fireEvent.click(screen.getByText("完成标注"));
+      await waitFor(() => expect(toBlobSpy).toHaveBeenCalled());
+      await waitFor(() => expect(screen.queryByTestId("screen-capture-annotator")).toBeNull());
+      expect(screen.queryByLabelText("移除附件 截屏-region.png")).toBeNull();
+      expect(screen.getByLabelText("移除附件 截屏-region-标注.png")).toBeTruthy();
+    } finally {
+      toBlobSpy.mockRestore();
+      vi.unstubAllGlobals();
+      if (!hadArrayBuffer) {
+        delete (Blob.prototype as { arrayBuffer?: unknown }).arrayBuffer;
+      }
+    }
 
     modelStore.setCapabilityPref("agentEdit", { mode: "followGlobal" });
     modelStore.removeModel("openai/text-only-byok");

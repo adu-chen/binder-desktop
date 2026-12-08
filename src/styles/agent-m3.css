@@ -617,3 +617,105 @@ pointer-events: auto
   color: var(--accent-text);
   font-weight: 600;
 }
+
+/* EMB-SCREEN-CAPTURE-02 · 截屏标注器（全部使用双主题语义 token，零裸色值/裸 z-index） */
+.annotator-panel {
+  width: min(980px, 94vw);
+}
+.annotator {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.annotator-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.annotator-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 8px;
+  border-right: 1px solid var(--rule);
+}
+.annotator-group:last-child {
+  border-right: none;
+  padding-right: 0;
+}
+.annotator-tool {
+  border: 1px solid var(--rule);
+  background: var(--bg-card);
+  color: var(--ink-2);
+  border-radius: var(--r-1);
+  padding: 4px 9px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.annotator-tool.is-active {
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.annotator-tool:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.annotator-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: var(--swatch, var(--ink-3));
+  cursor: pointer;
+  padding: 0;
+}
+.annotator-swatch.is-active {
+  border-color: var(--accent-text);
+}
+.annotator-stage {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  max-height: 56vh;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-1);
+  padding: 8px;
+}
+.annotator-canvas {
+  max-width: 100%;
+  height: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+.annotator-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.att-thumb-annotate {
+  border: 1px solid var(--rule);
+  background: var(--bg-card);
+  color: var(--ink-2);
+  border-radius: var(--r-1);
+  font-size: 11px;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+.att-thumb-annotate:hover {
+  color: var(--accent-text);
+  border-color: var(--accent-text);
+}
+.cbar-pop-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--rule);
+  font-size: 11px;
+  color: var(--ink-2);
+  cursor: pointer;
+}

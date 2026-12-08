@@ -54,7 +54,9 @@ const DEFAULT_MODELS: ModelOption[] = [
     label: "DeepSeek Flash",
     source: "preset",
     limits: { contextWindow: 147_000 },
-    capabilities: { reasoning: "none", vision: false, visionSupport: "unsupported" },
+    // EMB-SCREEN-CAPTURE-02：与后端 cloud/dev-gateway/model_catalog.mjs 对齐
+    // （2026-12-08 实测：上游 input_modalities 含 image，两条渠道均可读图）。
+    capabilities: { reasoning: "none", vision: true, visionSupport: "supported" },
   },
   {
     provider: "deepseek",
@@ -63,7 +65,22 @@ const DEFAULT_MODELS: ModelOption[] = [
     label: "DeepSeek Pro",
     source: "preset",
     limits: { contextWindow: 147_000, maxOutputTokens: 65_536 },
-    capabilities: { reasoning: "deepseek_cot", vision: false, visionSupport: "unsupported" },
+    capabilities: {
+      reasoning: "deepseek_cot",
+      vision: false,
+      visionSupport: "unsupported",
+      // 与 cloud/dev-gateway/model_catalog.mjs 一致：方案 B 不伪装原生视觉，
+      // 改由同 Key 的原生视觉模型做只读观察转译（AG-VISION-OBSERVER-BRIDGE-01）。
+      observerBridge: {
+        provider: "deepseek",
+        model: "deepseek-flash",
+        maxImages: 3,
+        maxImageBytes: 4 * 1024 * 1024,
+        maxTotalBytes: 8 * 1024 * 1024,
+        maxOutputTokens: 1200,
+        timeoutMs: 30000,
+      },
+    },
   },
 ];
 
@@ -83,7 +100,7 @@ const LEGACY_PRESET_RENAMES: Record<string, string> = {
 
 const LS_MODELS = "binder.ag.models";
 const LS_MODELS_REV = "binder.ag.models.rev";
-const MODELS_CATALOG_REV = "8";
+const MODELS_CATALOG_REV = "9";
 const LS_SELECTED = "binder.ag.model.selected";
 const LS_CAPABILITY_PREF = "binder.ag.model.capability";
 const LS_VISION_RESOLUTIONS = "binder.ag.model.visionResolutions";
@@ -187,7 +204,15 @@ interface ModelState {
   visionResolutions: Record<string, ModelCapabilityResolution>;
 }
 
-function loadVisionResolutions(): Record<string, ModelCapabilityResolution> {
+/** 目录 rev<9 迁移时需作废的陈旧自学习结论：此前 DeepSeek 预设被误判为不支持视觉。 */
+const STALE_VISION_CACHE_KEYS = new Set([
+  "deepseek/deepseek-flash",
+  "deepseek/deepseek-v4-pro",
+]);
+
+function loadVisionResolutions(
+  migratedLegacy = false,
+): Record<string, ModelCapabilityResolution> {
   if (!canPersist()) return {};
   try {
     const raw = localStorage.getItem(LS_VISION_RESOLUTIONS);
@@ -196,8 +221,22 @@ function loadVisionResolutions(): Record<string, ModelCapabilityResolution> {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     // 目录改名时同步迁移探测/自学习缓存键，避免同一模型丢失已有视觉结论。
     const migrated: Record<string, ModelCapabilityResolution> = {};
+    let droppedStale = 0;
     for (const [key, value] of Object.entries(parsed as Record<string, ModelCapabilityResolution>)) {
-      migrated[LEGACY_PRESET_RENAMES[key] ?? key] = value;
+      const target = LEGACY_PRESET_RENAMES[key] ?? key;
+      // 目录升级：作废旧版把 DeepSeek 预设判成 unsupported 的自学习/探测缓存。
+      if (migratedLegacy && STALE_VISION_CACHE_KEYS.has(target) && value?.vision === "unsupported") {
+        droppedStale += 1;
+        continue;
+      }
+      migrated[target] = value;
+    }
+    if (migratedLegacy && droppedStale > 0) {
+      try {
+        localStorage.setItem(LS_VISION_RESOLUTIONS, JSON.stringify(migrated));
+      } catch {
+        /* 忽略只读存储 */
+      }
     }
     return migrated;
   } catch {
@@ -286,7 +325,7 @@ function init(): ModelState {
     models,
     selectedKey,
     capabilityPref: loadCapabilityPref(validKeys, migratedLegacy),
-    visionResolutions: loadVisionResolutions(),
+    visionResolutions: loadVisionResolutions(migratedLegacy),
   };
 }
 

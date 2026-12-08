@@ -9,7 +9,10 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+#[cfg(target_os = "macos")]
+use tauri::Manager;
 
 use serde_json::Value;
 
@@ -205,12 +208,98 @@ pub(crate) fn capture_screen_bytes(mode: ScreenCaptureMode) -> Result<Vec<u8>, I
     ))
 }
 
+/// 解析 `hideWindow` 参数：缺省 `true`（截屏时先隐藏 Binder 主窗口，避免截到自己）。
+pub(crate) fn parse_hide_window(params: &Value) -> bool {
+    params
+        .get("hideWindow")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true)
+}
+
+/// 在独立线程执行阻塞式截屏：`dispatch` 为同步函数，直接调用会占用异步运行时工作线程；
+/// 独立线程 + join 保证调用方线程与 Tauri 主线程都不被 `screencapture` 交互期阻塞。
+fn run_capture_on_dedicated_thread(mode: ScreenCaptureMode) -> Result<Vec<u8>, IpcError> {
+    let handle = std::thread::Builder::new()
+        .name("binder-screen-capture".to_string())
+        .spawn(move || capture_screen_bytes(mode))
+        .map_err(|e| {
+            IpcError::new(
+                "SYS_SCREEN_CAPTURE_SPAWN_FAILED",
+                &format!("无法启动截屏工作线程：{e}"),
+                true,
+                false,
+            )
+        })?;
+    handle.join().unwrap_or_else(|_| {
+        Err(IpcError::new(
+            "SYS_SCREEN_CAPTURE_WORKER_PANIC",
+            "截屏工作线程异常退出",
+            true,
+            false,
+        ))
+    })
+}
+
+/// 主窗口可见性 RAII 守卫：无论截屏成功、用户 Esc 取消还是任意错误分支，
+/// `Drop` 都保证主窗口 `show()` + `set_focus()` 回到前台，绝不把应用藏丢。
+#[cfg(target_os = "macos")]
+struct MainWindowRestoreGuard {
+    app: tauri::AppHandle,
+    hidden: bool,
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for MainWindowRestoreGuard {
+    fn drop(&mut self) {
+        if !self.hidden {
+            return;
+        }
+        if let Some(window) = self.app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+}
+
+/// 按 `hide_window` 决定是否先隐藏主窗口再截屏；恢复由 RAII 守卫兜底。
+fn capture_with_optional_hide(
+    mode: ScreenCaptureMode,
+    app: &tauri::AppHandle,
+    hide_window: bool,
+) -> Result<Vec<u8>, IpcError> {
+    #[cfg(target_os = "macos")]
+    {
+        if hide_window {
+            let mut guard = MainWindowRestoreGuard {
+                app: app.clone(),
+                hidden: false,
+            };
+            if let Some(window) = app.get_webview_window("main") {
+                // 隐藏失败不致命：按原样继续截屏，守卫因 hidden=false 不会误恢复。
+                if window.hide().is_ok() {
+                    guard.hidden = true;
+                    // 给系统合成器 ~200ms 完成隐去动画，避免截到半透明残影。
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            }
+            let result = run_capture_on_dedicated_thread(mode);
+            drop(guard);
+            return result;
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, hide_window);
+
+    run_capture_on_dedicated_thread(mode)
+}
+
 /// 路由 `ag.capture_screen`：截屏 → 复用暂存管道 → 返回标准 `StagedAttachmentRef`。
 ///
 /// 与粘贴/上传图片完全同构：前端拿到句柄后走同一条附件区渲染与 `MAX_ATTACHMENTS_PER_TURN` 校验。
 pub(crate) fn route_capture_screen(
     request: &CommandRequest,
     state: &AppState,
+    app: &tauri::AppHandle,
 ) -> Result<Value, IpcError> {
     let mode = parse_mode(
         request
@@ -246,7 +335,7 @@ pub(crate) fn route_capture_screen(
         (ws.workspace_id, PathBuf::from(ws.root_path))
     };
 
-    let bytes = capture_screen_bytes(mode)?;
+    let bytes = capture_with_optional_hide(mode, app, parse_hide_window(&request.params))?;
     let encoded = base64_encode(&bytes);
     let display_name = format!(
         "截屏-{}-{}.png",
@@ -341,6 +430,15 @@ mod tests {
         let missing = read_and_cleanup(&path).unwrap_err();
         assert_eq!(missing.code, "SYS_SCREEN_CAPTURE_READ_FAILED");
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn hide_window_defaults_to_true_and_respects_explicit_false() {
+        assert!(parse_hide_window(&serde_json::json!({})), "缺省必须隐藏自身窗口");
+        assert!(parse_hide_window(&serde_json::json!({ "hideWindow": true })));
+        assert!(!parse_hide_window(&serde_json::json!({ "hideWindow": false })));
+        // 非法类型回落缺省，不做隐式宽松。
+        assert!(parse_hide_window(&serde_json::json!({ "hideWindow": "no" })));
     }
 
     #[test]

@@ -1,0 +1,29 @@
+{
+  "id": "EMB-SCREEN-CAPTURE-02",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "READY",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类真机试用后提出的 3 项必做增强，并在指令中明确裁决「前端不再禁发带图消息」。",
+  "issue_trace": ".governance/issues/EMB-SCREEN-CAPTURE-02.md",
+  "scope_reason": "移除 Composer 视觉门禁并对齐 deepseek-flash 视觉能力；ag.capture_screen 增加 hideWindow（默认 true，RAII 恢复主窗口 + 独立线程执行）；新增 ScreenCaptureAnnotatorDialog 轻量标注器并接入截屏后自动弹出与缩略图二次标注。",
+  "allowed_files": [
+    ".governance/issues/EMB-SCREEN-CAPTURE-02.md",
+    ".governance/scopes/EMB-SCREEN-CAPTURE-02.json",
+    "src-tauri/src/ag/screen_capture.rs",
+    "src-tauri/src/lib.rs",
+    "src/components/ag/Composer.tsx",
+    "src/components/ag/ScreenCaptureAnnotatorDialog.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "src/store/modelStore.ts",
+    "src/services/referencePayloadAttachments.ts",
+    "src/styles/agent-m3.css"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "macOS 真机待验：hideWindow 隐去/恢复时序（200ms 合成器窗口）、screencapture 框选/窗口/全屏实拍、屏幕录制权限首启弹窗；标注器在真实 Retina 截屏上的指针精度与导出清晰度。",
+    "标注器确认路径的单测依赖 jsdom 替身（Image onload / canvas.toBlob / Blob.arrayBuffer），真机像素合成仍需人工确认。",
+    "本单未登记进 .governance/active_scope.json（禁改项），audit 归属需由 SYS 统一登记。"
+  ]
+}

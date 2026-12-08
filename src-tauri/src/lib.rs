@@ -384,7 +384,7 @@ fn dispatch(
     let routed = route_edit_persistence_command(&request, &state, &app).unwrap_or_else(|| {
         match request.command.as_str() {
             "ag.capture_screen" => {
-                crate::ag::screen_capture::route_capture_screen(&request, &state)
+                crate::ag::screen_capture::route_capture_screen(&request, &state, &app)
             }
             "ws.open_workspace" => route_open_workspace(&request, &state),
             "ws.list_workspaces" => route_list_workspaces(&state),

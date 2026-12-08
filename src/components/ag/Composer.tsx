@@ -57,9 +57,11 @@ import {
   type ScreenCaptureMode,
 } from "../../services/referencePayloadAttachments";
 import { isIpcError } from "../../services/ipcClient";
+import { devTrace } from "../../services/feDevLog";
 import { DRAG_SESSION_MIME, resolveReferenceDrag } from "../../services/referenceDrag";
 import type { ModelOption } from "../../store/modelStore";
 import { SettingsModal } from "../settings/SettingsModal";
+import { ScreenCaptureAnnotatorDialog } from "./ScreenCaptureAnnotatorDialog";
 
 function providerShortTag(provider: string): string {
   const p = provider.trim().toLowerCase();
@@ -296,6 +298,8 @@ function payloadFromTransfer(dataTransfer: DataTransfer): ReferencePayload | nul
  * 输入区使用 TipTap inline atom 承载 ReferenceToken：拖拽/粘贴/@mention 都进入正文流；草稿 chip/tray
  * 只是引用摘要，发送后清空，已发送消息用同一 MessageContentPart 渲染。
  */
+const HIDE_CAPTURE_WINDOW_KEY = "binder.ag.hideCaptureWindow";
+
 export function Composer() {
   const {
     sessionId,
@@ -364,8 +368,17 @@ export function Composer() {
   const [permPop, setPermPop] = useState(false);
   const permPopRef = useRef<HTMLDivElement>(null);
   const [attachMenu, setAttachMenu] = useState(false);
+  const [hideCaptureWindow, setHideCaptureWindow] = useState(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      return window.localStorage.getItem(HIDE_CAPTURE_WINDOW_KEY) !== "false";
+    } catch {
+      return true;
+    }
+  });
   const attachMenuRef = useRef<HTMLDivElement>(null);
   const [capturing, setCapturing] = useState(false);
+  const [annotator, setAnnotator] = useState<{ attachment: StagedAttachmentRef; src: string } | null>(null);
   const [modelCatalogStatus, setModelCatalogStatus] = useState("");
   const modelCatalogRequestRef = useRef(0);
   const [configOpen, setConfigOpen] = useState(false);
@@ -508,6 +521,50 @@ export function Composer() {
     syncDraftAttachments(next);
   };
 
+  /** EMB-SCREEN-CAPTURE-02：打开标注器（截屏后自动弹出，也可从缩略图随时二次标注）。 */
+  const openAnnotator = async (att: StagedAttachmentRef) => {
+    const cached = att.previewUrl ?? draftThumbUrls[att.attachmentId];
+    if (cached) {
+      setAnnotator({ attachment: att, src: cached });
+      return;
+    }
+    try {
+      const src = await readAttachmentPreview(draftSessionIdRef.current, att);
+      if (!src) {
+        setAttachmentError("无法加载该图片进行标注，请重试。");
+        return;
+      }
+      setAnnotator({ attachment: att, src });
+    } catch (err: unknown) {
+      setAttachmentError(err instanceof Error ? err.message : "无法加载该图片进行标注。");
+    }
+  };
+
+  /** 完成标注：用标注版替换原附件，并清理旧临时附件（零残留）。 */
+  const applyAnnotation = async (file: File) => {
+    const current = annotator;
+    if (!current) return;
+    const sid = draftSessionIdRef.current;
+    try {
+      const staged = await stageBrowserFileAttachment(sid, file);
+      const next = attachmentsRef.current.map((item) =>
+        item.attachmentId === current.attachment.attachmentId ? staged : item,
+      );
+      syncDraftAttachments(next);
+      if (current.attachment.source === "staged") {
+        void unstageAttachment(sid, current.attachment.attachmentId);
+      }
+    } catch (err: unknown) {
+      // 标注图保存失败时保留原图，绝不丢失用户截屏。
+      devTrace("AG_VISUAL", "WARN", "annotator.stage_failed", "标注图暂存失败，已保留原图", {
+        meta: { reason: err instanceof Error ? err.message : String(err) },
+      });
+      setAttachmentError(err instanceof Error ? err.message : "标注图保存失败，已保留原图。");
+    } finally {
+      setAnnotator(null);
+    }
+  };
+
   /** EMB-SCREEN-CAPTURE-01：系统截屏直接落入当前输入框附件区（与粘贴/上传完全同构）。 */
   const runScreenCapture = async (mode: ScreenCaptureMode) => {
     if (capturing) return;
@@ -515,8 +572,13 @@ export function Composer() {
     setAttachmentError("");
     setCapturing(true);
     try {
-      const ref = await captureScreenAttachment(draftSessionIdRef.current, mode);
+      const ref = await captureScreenAttachment(
+        draftSessionIdRef.current,
+        mode,
+        hideCaptureWindow,
+      );
       appendStagedAttachments([ref]);
+      await openAnnotator(ref);
     } catch (err: unknown) {
       const code = isIpcError(err) ? err.code : "";
       // 用户 Esc 取消：静默恢复，绝不弹错误横幅。
@@ -789,12 +851,8 @@ export function Composer() {
       lineCount: meta.lineCount,
     });
   };
-  const hasImageAttachment = draftAttachments.some((att) => att.mediaKind === "image");
-  const currentVisionSupport = resolveVisionSupport(currentModel, visionResolutions);
-  const blockedByVision = hasImageAttachment && currentVisionSupport === "unsupported" && !resumingClarification;
-  const fallbackVisionModel = blockedByVision
-    ? models.find((m) => resolveVisionSupport(m, visionResolutions) !== "unsupported")
-    : undefined;
+  // EMB-SCREEN-CAPTURE-02（人类裁决）：前端不再按模型视觉标注拦截带图消息，
+  // 一律允许发送，交给后端视觉管线（原生读图 / B2 视觉观察桥 / 模型自身反馈）处理。
 
   const send = () => {
     if (!editor) return;
@@ -807,11 +865,6 @@ export function Composer() {
     const snapshot = serializeEditor(editor);
     const submittedAttachments = attachmentsRef.current;
     if (!snapshot.prompt.trim() && snapshot.references.length === 0 && submittedAttachments.length === 0) return;
-
-    if (blockedByVision) {
-      setModelError(`当前模型「${currentModel?.label ?? agentModelKey}」不支持图片视觉输入，请切换支持视觉的模型或移除图片附件。`);
-      return;
-    }
 
     // 会话级隔离：只有本会话运行中才进入待发队列；其他会话运行不阻断本会话新回合。
     const liveAg = agStore.getSnapshot();
@@ -972,11 +1025,11 @@ export function Composer() {
 
   const visibleTokens = draft.tokens.slice(0, 5);
   const hiddenTokenCount = Math.max(0, draft.tokens.length - visibleTokens.length);
-  // REF-REFERENCE-REPAIR-01 F2 / REQ-REF-010：纯引用或纯附件均可发送；非视觉模型含图时前置门控。
+  // REF-REFERENCE-REPAIR-01 F2 / REQ-REF-010：纯引用或纯附件均可发送。
+  // EMB-SCREEN-CAPTURE-02：不再叠加视觉模型门控，带图消息一律可发。
   const canSend = (Boolean(draft.prompt.trim()) || draft.tokens.length > 0 || draftAttachments.length > 0)
     && !sending
-    && !blockedByDecision
-    && !blockedByVision;
+    && !blockedByDecision;
   const sendCls = sending ? "is-busy" : canSend ? "is-ready" : "is-disabled";
 
   return (
@@ -1005,38 +1058,6 @@ export function Composer() {
           return true;
         }}
       />
-      {blockedByVision && (
-        <div className="composer-vision-gate" role="alert">
-          <span>当前模型「{currentModel?.label ?? agentModelKey}」不支持图片视觉输入。</span>
-          <div className="composer-vision-gate-actions">
-            {fallbackVisionModel && (
-              <button
-                type="button"
-                className="ghost"
-                onClick={() => {
-                  modelStore.setCapabilityPref("agentEdit", { mode: "explicit", modelKey: modelKey(fallbackVisionModel) });
-                  setModelError("");
-                }}
-              >
-                切换至 {fallbackVisionModel.label}
-              </button>
-            )}
-            <button
-              type="button"
-              className="ghost"
-              onClick={() => {
-                const imgs = draftAttachments.filter((a) => a.mediaKind === "image");
-                syncDraftAttachments(draftAttachments.filter((a) => a.mediaKind !== "image"));
-                for (const img of imgs) {
-                  if (img.source === "staged") void unstageAttachment(draftSessionIdRef.current, img.attachmentId);
-                }
-              }}
-            >
-              移除图片
-            </button>
-          </div>
-        </div>
-      )}
       {draftAttachments.length > 0 && (
         <div className="composer-attachments" aria-label="草稿附件">
           {draftAttachments.map((att) => {
@@ -1060,6 +1081,14 @@ export function Composer() {
                   )}
                 </button>
                 <span className="att-thumb-name">{att.displayName}</span>
+                <button
+                  type="button"
+                  className="att-thumb-annotate"
+                  onClick={() => void openAnnotator(att)}
+                  aria-label={`标注附件 ${att.displayName}`}
+                >
+                  标注
+                </button>
                 <button
                   type="button"
                   className="att-thumb-x"
@@ -1259,6 +1288,25 @@ export function Composer() {
                       </span>
                     </button>
                   </div>
+                  <label className="cbar-pop-toggle">
+                    <input
+                      type="checkbox"
+                      checked={hideCaptureWindow}
+                      onChange={(event) => {
+                        const next = event.target.checked;
+                        setHideCaptureWindow(next);
+                        try {
+                          window.localStorage.setItem(
+                            HIDE_CAPTURE_WINDOW_KEY,
+                            next ? "true" : "false",
+                          );
+                        } catch {
+                          // 偏好持久化失败不影响本次截屏行为
+                        }
+                      }}
+                    />
+                    <span>截屏时隐藏当前窗口</span>
+                  </label>
                 </div>
               )}
             </div>
@@ -1601,6 +1649,15 @@ export function Composer() {
       {capturing && <p role="status" className="muted">正在截屏…</p>}
       {attachmentError && <p role="alert" className="muted">{attachmentError}</p>}
       {modelError && <p role="alert" className="muted">{modelError}</p>}
+      {annotator && (
+        <ScreenCaptureAnnotatorDialog
+          open
+          imageSrc={annotator.src}
+          displayName={annotator.attachment.displayName}
+          onSkip={() => setAnnotator(null)}
+          onConfirm={applyAnnotation}
+        />
+      )}
     </div>
   );
 }
