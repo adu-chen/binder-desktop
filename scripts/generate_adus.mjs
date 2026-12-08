@@ -289,14 +289,13 @@ function parseGovContent(lines, filePath, startLine) {
 
 function mdTable(headers, rows) {
   if (!rows.length) return '';
-  const widths = headers.map((h, i) =>
-    Math.max(h.length, ...rows.map(r => String(r[i] ?? '').length))
-  );
-  const pad = (s, w) => String(s ?? '').padEnd(w);
+  // 刻意不做列宽对齐：单元格一变长就整表重排，会让每次内容变更都产生成百上千行纯空白 diff。
+  // Markdown 表格不依赖列宽；消费方（audit）用 `^\|\s*ID\s*\|` 匹配，容忍任意空白。
+  // 见 DEBT-GOV-008。
   return [
-    `| ${headers.map((h, i) => pad(h, widths[i])).join(' | ')} |`,
-    `| ${widths.map(w => '-'.repeat(w)).join(' | ')} |`,
-    ...rows.map(r => `| ${r.map((c, i) => pad(c, widths[i])).join(' | ')} |`),
+    `| ${headers.join(' | ')} |`,
+    `| ${headers.map(() => '---').join(' | ')} |`,
+    ...rows.map(r => `| ${r.map(c => String(c ?? '')).join(' | ')} |`),
   ].join('\n');
 }
 
