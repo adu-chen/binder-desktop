@@ -1760,8 +1760,29 @@ fn query_diff_details_by_ids(
                     .collect::<Vec<_>>()
                     .join("\n")
             });
-            let default_pptx_anchor = pptx_operation.as_ref().map(|op| {
-                // DIFF-P1-05：兼容 PptxOperation 真实字段 page(1-based)/id 与通用 slide_index/shape_id
+            let default_pptx_anchor = pptx_operation.as_ref().map(|raw_op| {
+                // PPT-1.2d：现代 `pptx_review_ops.ops_json` 为数组，兼容对象形态与嵌套 `refId` / `slidePart`
+                let op = raw_op
+                    .as_array()
+                    .and_then(|arr| arr.first())
+                    .unwrap_or(raw_op);
+                let ref_id = op.get("refId").or_else(|| op.get("ref_id"));
+                let slide_part = op
+                    .get("slidePart")
+                    .or_else(|| op.get("slide_part"))
+                    .or_else(|| ref_id.and_then(|r| r.get("slidePart").or_else(|| r.get("slide_part"))))
+                    .and_then(serde_json::Value::as_str);
+                let slide_index_from_part = slide_part.and_then(|part| {
+                    let digits: String = part
+                        .rsplit('/')
+                        .next()?
+                        .strip_prefix("slide")?
+                        .strip_suffix(".xml")?
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit())
+                        .collect();
+                    digits.parse::<u64>().ok().map(|n| n.saturating_sub(1))
+                });
                 let slide_index = op
                     .get("slide_index")
                     .or_else(|| op.get("slideIndex"))
@@ -1771,21 +1792,25 @@ fn query_diff_details_by_ids(
                             .and_then(serde_json::Value::as_u64)
                             .map(|p| p.saturating_sub(1))
                     })
+                    .or(slide_index_from_part)
                     .unwrap_or(0);
                 let slide_id = op
                     .get("slide_id")
                     .or_else(|| op.get("slideId"))
-                    .and_then(serde_json::Value::as_str);
+                    .and_then(serde_json::Value::as_str)
+                    .or(slide_part);
                 let shape_id = op
                     .get("shape_id")
                     .or_else(|| op.get("shapeId"))
                     .or_else(|| op.get("target_shape_id"))
                     .or_else(|| op.get("id"))
+                    .or_else(|| ref_id.and_then(|r| r.get("shapeId").or_else(|| r.get("shape_id"))))
                     .and_then(serde_json::Value::as_str);
                 serde_json::json!({
                     "kind": "pptx_shape",
                     "slideIndex": slide_index,
                     "slideId": slide_id,
+                    "slidePart": slide_part,
                     "shapeId": shape_id,
                 })
             });
