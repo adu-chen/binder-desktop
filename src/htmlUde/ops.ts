@@ -1,3 +1,5 @@
+import { parseFragment, serialize } from "parse5";
+import { buildHtmlDocumentSkeleton } from "./officePresets";
 import { decodedOffsetToRaw } from "./parseMap";
 import { inspectHtmlEnvelope, inspectHtmlStructure } from "./envelope";
 import type {
@@ -45,6 +47,8 @@ function escapeHtmlAttr(value: string): string {
 }
 
 const INSERT_POSITIONS = new Set(["before", "after", "prepend", "append"]);
+const SCAFFOLD_KINDS = new Set(["report", "cards", "dashboard"]);
+const TABLE_ACTIONS = new Set(["addRow", "delRow", "addCol", "delCol", "setCell"]);
 const MOVE_POSITIONS = new Set(["before", "after"]);
 const SCRIPT_PROTECTED_TAGS = new Set(["script", "style"]);
 const ATTRIBUTE_NAME_RE = /^[^\s"'<>/=]+$/;
@@ -195,6 +199,49 @@ function validateOperation(raw: unknown, index: number): HtmlUdeDiagnosticError 
       if (!isNonEmptyString(raw.islandId)) return invalidParameter(index, "islandId", "islandId 不能为空");
       if (!isRecord(raw.patch)) return invalidParameter(index, "patch", "patch 必须是对象");
       return null;
+    case "create_scaffold":
+      if (!isString(raw.kind) || !SCAFFOLD_KINDS.has(raw.kind)) {
+        return invalidParameter(index, "kind", "kind 必须是 report/cards/dashboard");
+      }
+      if (hasOwn(raw, "title") && !isString(raw.title)) {
+        return invalidParameter(index, "title", "title 必须是字符串");
+      }
+      return null;
+    case "table_op": {
+      if (requireSid()) return requireSid();
+      if (!isString(raw.action) || !TABLE_ACTIONS.has(raw.action)) {
+        return invalidParameter(index, "action", "action 必须是 addRow/delRow/addCol/delCol/setCell");
+      }
+      if (hasOwn(raw, "row") && !isNonNegativeInteger(raw.row)) {
+        return invalidParameter(index, "row", "row 必须是非负整数");
+      }
+      if (hasOwn(raw, "col") && !isNonNegativeInteger(raw.col)) {
+        return invalidParameter(index, "col", "col 必须是非负整数");
+      }
+      if (raw.action === "setCell") {
+        if (!isNonNegativeInteger(raw.row) || !isNonNegativeInteger(raw.col)) {
+          return invalidParameter(index, "row", "setCell 需要 row 与 col");
+        }
+        if (!isString(raw.html)) return invalidParameter(index, "html", "setCell 需要 html 字符串");
+      }
+      return null;
+    }
+    case "insert_image": {
+      if (requireSid()) return requireSid();
+      if (!isString(raw.position) || !INSERT_POSITIONS.has(raw.position)) {
+        return invalidParameter(index, "position", "position 必须是 before/after/prepend/append");
+      }
+      if (!isNonEmptyString(raw.sourceRelPath)) {
+        return invalidParameter(index, "sourceRelPath", "sourceRelPath 不能为空");
+      }
+      if (/^[a-z][a-z0-9+.-]*:/i.test(raw.sourceRelPath) || raw.sourceRelPath.startsWith("/")) {
+        return invalidParameter(index, "sourceRelPath", "只接受工作区相对路径");
+      }
+      if (hasOwn(raw, "alt") && !isString(raw.alt)) {
+        return invalidParameter(index, "alt", "alt 必须是字符串");
+      }
+      return null;
+    }
     case "embed_image":
     case "embed_html_asset":
       return {
@@ -712,6 +759,74 @@ export function executeHtmlUdeOperations(
         break;
       }
 
+      case "create_scaffold": {
+        const title = typeof op.title === "string" && op.title.trim() ? op.title.trim() : "Binder 报告";
+        patches.push({
+          from: 0,
+          to: source.length,
+          text: buildScaffoldDocument(op.kind, title),
+        });
+        break;
+      }
+
+      case "table_op": {
+        const entry = parseMap.bySid.get(op.sid);
+        if (!entry) {
+          errors.push({ index, code: "SID_NOT_FOUND", message: `未找到表格 sid=${op.sid}`, sid: op.sid });
+          return;
+        }
+        if (entry.tag !== "table") {
+          errors.push({
+            index,
+            code: "INVALID_OPERATION",
+            message: "table_op 仅支持 <table> 节点，请先定位表格 sid",
+            sid: op.sid,
+          });
+          return;
+        }
+        const inner = source.slice(entry.inner[0], entry.inner[1]);
+        const mutated = mutateTableFragment(inner, op.action, op.row, op.col, op.html);
+        if (mutated === null) {
+          errors.push({
+            index,
+            code: "INVALID_OPERATION",
+            message: `表格结构不支持 ${op.action} 操作或行列越界`,
+            sid: op.sid,
+          });
+          return;
+        }
+        patches.push({ from: entry.inner[0], to: entry.inner[1], text: mutated });
+        break;
+      }
+
+      case "insert_image": {
+        const entry = parseMap.bySid.get(op.sid);
+        if (!entry) {
+          errors.push({ index, code: "SID_NOT_FOUND", message: `未找到锚点 sid=${op.sid}`, sid: op.sid });
+          return;
+        }
+        if ((op.position === "prepend" || op.position === "append") && VOID_TAGS.has(entry.tag)) {
+          errors.push({ index, code: "VOID_ELEMENT", message: `<${entry.tag}> 不支持内部插入`, sid: op.sid });
+          return;
+        }
+        const at =
+          op.position === "before"
+            ? entry.range[0]
+            : op.position === "after"
+              ? entry.range[1]
+              : op.position === "prepend"
+                ? entry.inner[0]
+                : entry.inner[1];
+        const attrs = [
+          `src="${escapeHtmlAttr(op.sourceRelPath)}"`,
+          `alt="${escapeHtmlAttr(op.alt ?? "")}"`,
+          ...(op.width !== undefined ? [`width="${escapeHtmlAttr(String(op.width))}"`] : []),
+          ...(op.height !== undefined ? [`height="${escapeHtmlAttr(String(op.height))}"`] : []),
+        ].join(" ");
+        patches.push({ from: at, to: at, text: `<img ${attrs} />` });
+        break;
+      }
+
       case "embed_image":
       case "embed_html_asset": {
         errors.push({
@@ -845,4 +960,135 @@ export function executeHtmlUdeOperations(
     errors: [],
     warnings: warnings.slice(0, 12),
   };
+}
+
+type P5Node = {
+  nodeName: string;
+  tagName?: string;
+  attrs?: Array<{ name: string; value: string }>;
+  childNodes?: P5Node[];
+  parentNode?: P5Node | null;
+  value?: string;
+  namespaceURI?: string;
+};
+
+const HTML_NS = "http://www.w3.org/1999/xhtml";
+
+function walkP5(node: P5Node, visit: (node: P5Node) => void): void {
+  visit(node);
+  for (const child of node.childNodes ?? []) walkP5(child, visit);
+}
+
+function cloneP5(node: P5Node): P5Node {
+  return {
+    nodeName: node.nodeName,
+    ...(node.tagName ? { tagName: node.tagName } : {}),
+    ...(node.attrs ? { attrs: node.attrs.map((attr) => ({ ...attr })) } : {}),
+    ...(node.value !== undefined ? { value: node.value } : {}),
+    ...(node.namespaceURI ? { namespaceURI: node.namespaceURI } : {}),
+    childNodes: (node.childNodes ?? []).map((child) => cloneP5(child)),
+  };
+}
+
+function tableRows(fragment: P5Node): P5Node[] {
+  const rows: P5Node[] = [];
+  walkP5(fragment, (node) => {
+    if (node.tagName === "tr") rows.push(node);
+  });
+  return rows;
+}
+
+function rowCells(row: P5Node): P5Node[] {
+  return (row.childNodes ?? []).filter(
+    (child) => child.tagName === "td" || child.tagName === "th",
+  );
+}
+
+/** 制片骨架：report/dashboard 复用 officePresets，cards 使用内联卡片网格模板。 */
+function buildScaffoldDocument(kind: "report" | "cards" | "dashboard", title: string): string {
+  if (kind !== "cards") return buildHtmlDocumentSkeleton(kind, title);
+  const safeTitle = title.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const cards = Array.from({ length: 3 }, (_, index) => {
+    return `      <article style="padding:18px;border:1px solid var(--border,#e2e8f0);border-radius:12px;background:var(--surface,#ffffff);">
+        <h3 style="margin:0 0 8px;">卡片 ${index + 1}</h3>
+        <p style="margin:0;color:var(--muted,#64748b);">在此填写要点或指标说明。</p>
+      </article>`;
+  }).join("\n");
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>${safeTitle}</title>
+  <style>
+    :root { --bg: #f7f5ef; --surface: #ffffff; --ink: #0f172a; --muted: #64748b; --accent: #b45309; --border: #e2e8f0; }
+    body { margin: 0; padding: 32px; background: var(--bg); color: var(--ink); font-family: -apple-system, "PingFang SC", sans-serif; }
+    main { max-width: 1080px; margin: 0 auto; }
+    .cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  </style>
+</head>
+<body>
+  <main>
+    <header style="margin-bottom: 20px;">
+      <h1 style="margin: 0 0 6px;">${safeTitle}</h1>
+      <p style="margin: 0; color: var(--muted);">卡片式要点总览 · 单文件自包含</p>
+    </header>
+    <section class="cards">
+${cards}
+    </section>
+  </main>
+</body>
+</html>`;
+}
+
+/** 表格结构变更（addRow/delRow/addCol/delCol/setCell），返回表格 innerHTML 或 null。 */
+function mutateTableFragment(
+  inner: string,
+  action: "addRow" | "delRow" | "addCol" | "delCol" | "setCell",
+  row?: number,
+  col?: number,
+  html?: string,
+): string | null {
+  const fragment = parseFragment(inner) as unknown as P5Node;
+  const rows = tableRows(fragment);
+  if (rows.length === 0) return null;
+  if (action === "addRow") {
+    const last = rows[rows.length - 1]!;
+    const parent = last.parentNode;
+    if (!parent) return null;
+    const clone = cloneP5(last);
+    walkP5(clone, (node) => {
+      if (node.tagName === "td" || node.tagName === "th") node.childNodes = [];
+    });
+    parent.childNodes = [...(parent.childNodes ?? []), clone];
+  } else if (action === "delRow") {
+    if (rows.length <= 1) return null;
+    const last = rows[rows.length - 1]!;
+    const parent = last.parentNode;
+    if (!parent?.childNodes) return null;
+    parent.childNodes = parent.childNodes.filter((child) => child !== last);
+  } else if (action === "addCol") {
+    for (const rowNode of rows) {
+      rowNode.childNodes = [
+        ...(rowNode.childNodes ?? []),
+        { nodeName: "td", tagName: "td", attrs: [], childNodes: [], namespaceURI: HTML_NS },
+      ];
+    }
+  } else if (action === "delCol") {
+    let removed = 0;
+    for (const rowNode of rows) {
+      const cells = rowCells(rowNode);
+      const last = cells[cells.length - 1];
+      if (!last) continue;
+      rowNode.childNodes = (rowNode.childNodes ?? []).filter((child) => child !== last);
+      removed += 1;
+    }
+    if (removed === 0) return null;
+  } else {
+    const targetRow = row === undefined ? null : rows[row];
+    const targetCell = targetRow ? rowCells(targetRow)[col ?? -1] : null;
+    if (!targetCell) return null;
+    const parsed = parseFragment(html ?? "") as unknown as P5Node;
+    targetCell.childNodes = (parsed.childNodes ?? []).map((child) => cloneP5(child));
+  }
+  return serialize(fragment as never);
 }

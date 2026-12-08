@@ -190,7 +190,26 @@ fn html_operation_schema() -> Value {
             html_op_schema("patch_json_island", json!({
                 "islandId": { "type": "string", "minLength": 1 },
                 "patch": { "type": "object" }
-            }), vec!["op", "islandId", "patch"])
+            }), vec!["op", "islandId", "patch"]),
+            html_op_schema("create_scaffold", json!({
+                "kind": { "enum": ["report", "cards", "dashboard"] },
+                "title": { "type": "string" }
+            }), vec!["op", "kind"]),
+            html_op_schema("table_op", json!({
+                "sid": { "type": "integer", "minimum": 1 },
+                "action": { "enum": ["addRow", "delRow", "addCol", "delCol", "setCell"] },
+                "row": { "type": "integer", "minimum": 0 },
+                "col": { "type": "integer", "minimum": 0 },
+                "html": { "type": "string" }
+            }), vec!["op", "sid", "action"]),
+            html_op_schema("insert_image", json!({
+                "sid": { "type": "integer", "minimum": 1 },
+                "position": { "enum": ["before", "after", "prepend", "append"] },
+                "sourceRelPath": { "type": "string", "minLength": 1 },
+                "alt": { "type": "string" },
+                "width": { "type": ["integer", "string"] },
+                "height": { "type": ["integer", "string"] }
+            }), vec!["op", "sid", "position", "sourceRelPath"])
         ]
     })
 }
@@ -251,6 +270,9 @@ fn static_html_catalog_entries() -> Vec<Value> {
         json!({ "op": "set_style", "domain": "style", "params": "{ op, sid, styles }", "summary": "合并或移除内联 style 属性" }),
         json!({ "op": "set_css_token", "domain": "style", "params": "{ op, name, value }", "summary": "更新 <style> 中 CSS 变量 --token" }),
         json!({ "op": "patch_json_island", "domain": "data", "params": "{ op, islandId, patch }", "summary": "浅合并更新 application/json 数据岛" }),
+        json!({ "op": "create_scaffold", "domain": "structure", "params": "{ op, kind, title? }", "summary": "整篇重建为标准制片骨架（report/cards/dashboard，零外部 CDN）" }),
+        json!({ "op": "table_op", "domain": "structure", "params": "{ op, sid, action, row?, col?, html? }", "summary": "表格增删行列或按 row/col 写入单元格 HTML" }),
+        json!({ "op": "insert_image", "domain": "structure", "params": "{ op, sid, position, sourceRelPath, alt?, width?, height? }", "summary": "按工作区相对路径插入图片（保持外链资产，不做 base64 内联）" }),
     ]
 }
 
@@ -483,6 +505,57 @@ fn validate_html_operation(op: &Value, index: usize) -> Result<(), IpcError> {
                     if !value.is_string() {
                         return Err(html_edit_arg_error(index, "attrs", "属性值必须是字符串"));
                     }
+                }
+            }
+        }
+        "create_scaffold" => {
+            let kind = html_op_string(op, index, "kind", false)?;
+            if !["report", "cards", "dashboard"].contains(&kind) {
+                return Err(html_edit_arg_error(
+                    index,
+                    "kind",
+                    "必须是 report/cards/dashboard",
+                ));
+            }
+            if let Some(title) = op.get("title") {
+                if !title.is_string() {
+                    return Err(html_edit_arg_error(index, "title", "必须是字符串"));
+                }
+            }
+        }
+        "table_op" => {
+            html_op_u64(op, index, "sid", 1)?;
+            let action = html_op_string(op, index, "action", false)?;
+            if !["addRow", "delRow", "addCol", "delCol", "setCell"].contains(&action) {
+                return Err(html_edit_arg_error(
+                    index,
+                    "action",
+                    "必须是 addRow/delRow/addCol/delCol/setCell",
+                ));
+            }
+            if op.get("row").is_some() {
+                html_op_u64(op, index, "row", 0)?;
+            }
+            if op.get("col").is_some() {
+                html_op_u64(op, index, "col", 0)?;
+            }
+            if action == "setCell" {
+                if op.get("row").is_none() || op.get("col").is_none() {
+                    return Err(html_edit_arg_error(index, "row", "setCell 需要 row 与 col"));
+                }
+                html_op_string(op, index, "html", true)?;
+            }
+        }
+        "insert_image" => {
+            html_op_u64(op, index, "sid", 1)?;
+            html_op_position(op, index, &["before", "after", "prepend", "append"])?;
+            let source = html_op_string(op, index, "sourceRelPath", false)?;
+            if source.starts_with('/') || source.contains("://") {
+                return Err(html_edit_arg_error(index, "sourceRelPath", "只接受工作区相对路径"));
+            }
+            if let Some(alt) = op.get("alt") {
+                if !alt.is_string() {
+                    return Err(html_edit_arg_error(index, "alt", "必须是字符串"));
                 }
             }
         }
@@ -988,7 +1061,37 @@ mod tests {
         let all_raw = exec_html_op_catalog(&json!({})).expect("all catalog");
         let all: Value = serde_json::from_str(&all_raw).unwrap();
         // 2026-12-03 M2/M3：embed_image → 14，embed_html_asset → 15。
-        assert_eq!(all["total"].as_u64(), Some(15));
+        assert_eq!(all["total"].as_u64(), Some(18));
+        // 三端词表 parity：Rust 目录顺序与 TS `HtmlUdeOp` 联合类型一一对应（18 项）。
+        let catalog_ops: Vec<String> = all["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["op"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            catalog_ops,
+            vec![
+                "set_text",
+                "set_text_node",
+                "wrap_text",
+                "str_replace",
+                "replace_element",
+                "set_inner_html",
+                "insert_html",
+                "embed_image",
+                "embed_html_asset",
+                "remove",
+                "move",
+                "set_attr",
+                "set_style",
+                "set_css_token",
+                "patch_json_island",
+                "create_scaffold",
+                "table_op",
+                "insert_image",
+            ]
+        );
 
         let data_raw = exec_html_op_catalog(&json!({ "domain": "data" })).expect("data catalog");
         let data: Value = serde_json::from_str(&data_raw).unwrap();
@@ -1035,6 +1138,33 @@ mod tests {
             "operations": [{ "op": "set_text_node", "sid": 2, "textNodeIndex": 0, "text": "Hi" }]
         });
         assert_eq!(validate_html_edit_args(&text_node).unwrap(), ("a.html".to_string(), 1));
+
+        // ED-HTML-3-2：制片高层算子参数校验
+        assert!(validate_html_edit_args(&json!({
+            "relPath": "a.html",
+            "operations": [{ "op": "create_scaffold", "kind": "poster" }]
+        }))
+        .is_err());
+        assert!(validate_html_edit_args(&json!({
+            "relPath": "a.html",
+            "operations": [{ "op": "table_op", "sid": 1, "action": "setCell" }]
+        }))
+        .is_err());
+        assert!(validate_html_edit_args(&json!({
+            "relPath": "a.html",
+            "operations": [{ "op": "insert_image", "sid": 2, "position": "after", "sourceRelPath": "https://cdn/a.png" }]
+        }))
+        .is_err());
+        assert_eq!(
+            validate_html_edit_args(&json!({
+                "relPath": "a.html",
+                "operations": [
+                    { "op": "insert_image", "sid": 2, "position": "after", "sourceRelPath": "./assets/a.png" }
+                ]
+            }))
+            .unwrap(),
+            ("a.html".to_string(), 1)
+        );
 
         let diags = extract_html_host_diagnostics(
             "deck/report.html",

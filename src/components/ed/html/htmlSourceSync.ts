@@ -258,3 +258,46 @@ export function mutateTableHtml(
   }
   return serialize(fragment as never);
 }
+
+/** ED-HTML-2-3：链接地址校验（空串表示取消链接）。 */
+export function validateLinkHref(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (/^(https?:\/\/|mailto:|#|\.{0,2}\/)/i.test(trimmed)) return null;
+  return "链接仅支持 http(s)://、mailto:、#锚点 或 ./ 相对路径";
+}
+
+/** ED-HTML-2-3：工作区相对图片路径校验。 */
+export function validateWorkspaceAssetPath(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return "路径不能为空";
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return "只接受工作区相对路径，不接受协议地址";
+  if (trimmed.startsWith("/")) return "只接受工作区相对路径，不接受绝对路径";
+  if (/["'<>\n\r]/.test(trimmed)) return "路径不能包含引号/尖括号/换行";
+  return null;
+}
+
+/** 读取起始标签内某个属性的原始值（不解析实体）。 */
+export function readAttributeValue(startTagRaw: string, name: string): string | null {
+  const regex = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=\\s*("([^"]*)"|'([^']*)')`, "i");
+  const match = regex.exec(startTagRaw);
+  return match ? (match[2] ?? match[3] ?? "") : null;
+}
+
+/** 把文档相对目录与 HTML 内相对引用合成为工作区相对路径（拒绝越界 `..`）。 */
+export function resolveWorkspaceRelativePath(docRelPath: string, reference: string): string | null {
+  const ref = reference.trim();
+  if (!ref || /^[a-z][a-z0-9+.-]*:/i.test(ref) || ref.startsWith("/")) return null;
+  const baseParts = docRelPath.split("/").slice(0, -1);
+  const parts = [...baseParts];
+  for (const segment of ref.split("/")) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") {
+      if (parts.length === 0) return null;
+      parts.pop();
+      continue;
+    }
+    parts.push(segment);
+  }
+  return parts.join("/");
+}

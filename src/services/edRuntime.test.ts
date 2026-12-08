@@ -2303,6 +2303,132 @@ describe("HTML-UDE 独立 HTML 引擎底座（WP-HTML-UDE-FOUNDATION-01）", () 
     clearHtmlUdeSession(relPath);
   });
 
+  // covers: BR-ED-DATA-010, BR-AG-DATA-018
+  it("ED-HTML-3-2：三端 18 算子 parity，create_scaffold/table_op/insert_image 源码补丁", async () => {
+    const { buildHtmlParseMap, executeHtmlUdeOperations } = await import("../htmlUde");
+    const { getHtmlOpCatalog } = await import("./edHtmlUdeBridge");
+    const catalog = getHtmlOpCatalog("all");
+    const names = [...catalog.operations, ...catalog.bridgeOperations]
+      .map((entry) => entry.op)
+      .sort();
+    expect(names).toEqual([
+      "set_text",
+      "set_text_node",
+      "wrap_text",
+      "str_replace",
+      "replace_element",
+      "set_inner_html",
+      "insert_html",
+      "embed_image",
+      "embed_html_asset",
+      "remove",
+      "move",
+      "set_attr",
+      "set_style",
+      "set_css_token",
+      "patch_json_island",
+      "create_scaffold",
+      "table_op",
+      "insert_image",
+    ].sort());
+    expect(catalog.total).toBe(16);
+    expect(catalog.totalWithBridge).toBe(18);
+
+    const source =
+      '<!doctype html><html><body><table id="t"><tr><td>a</td><td>b</td></tr></table><p id="p">正文</p></body></html>';
+    const map = buildHtmlParseMap(source, 1);
+    const table = map.elements.find((el) => el.idAttr === "t")!;
+    const paragraph = map.elements.find((el) => el.idAttr === "p")!;
+
+    const added = executeHtmlUdeOperations(source, map, 1, {
+      operations: [{ op: "table_op", sid: table.sid, action: "addRow" }],
+    });
+    expect(added.ok).toBe(true);
+    expect((added.nextSource.match(/<tr>/g) ?? []).length).toBe(2);
+
+    const addedCol = executeHtmlUdeOperations(source, map, 1, {
+      operations: [{ op: "table_op", sid: table.sid, action: "addCol" }],
+    });
+    expect(addedCol.ok).toBe(true);
+    expect((addedCol.nextSource.match(/<td>/g) ?? []).length).toBe(3);
+
+    const cell = executeHtmlUdeOperations(source, map, 1, {
+      operations: [
+        { op: "table_op", sid: table.sid, action: "setCell", row: 0, col: 1, html: "<strong>185</strong>" },
+      ],
+    });
+    expect(cell.ok).toBe(true);
+    expect(cell.nextSource).toContain("<strong>185</strong>");
+
+    const image = executeHtmlUdeOperations(source, map, 1, {
+      operations: [
+        {
+          op: "insert_image",
+          sid: paragraph.sid,
+          position: "after",
+          sourceRelPath: "./assets/a.png",
+          alt: "图",
+        },
+      ],
+    });
+    expect(image.ok).toBe(true);
+    expect(image.nextSource).toContain('<img src="./assets/a.png" alt="图" />');
+
+    const scaffold = executeHtmlUdeOperations(source, map, 1, {
+      operations: [{ op: "create_scaffold", kind: "cards", title: "卡片总览" }],
+    });
+    expect(scaffold.ok).toBe(true);
+    expect(scaffold.nextSource).toContain("卡片总览");
+    expect(scaffold.nextSource).toContain('class="cards"');
+    expect(scaffold.nextSource.startsWith("<!doctype html>")).toBe(true);
+  });
+
+  // covers: BR-ED-DATA-010
+  it("ED-HTML-2-3：自包含导出内联图片、CSP 与 binder-integrity sha256 协议，链接/路径校验", async () => {
+    const { buildSelfContainedHtml } = await import("../components/ed/html/htmlExport");
+    const {
+      resolveWorkspaceRelativePath,
+      validateLinkHref,
+      validateWorkspaceAssetPath,
+    } = await import("../components/ed/html/htmlSourceSync");
+    const source =
+      '<!doctype html><html><head><title>t</title></head><body><img src="./a.png"><script>x()</script></body></html>';
+    const exported = await buildSelfContainedHtml(source, {
+      resolveAsset: async (relPath) =>
+        relPath === "./a.png" ? "data:image/png;base64,AAA" : null,
+    });
+    expect(exported.inlinedAssets).toBe(1);
+    expect(exported.strippedScripts).toBe(1);
+    expect(exported.html).toContain('src="data:image/png;base64,AAA"');
+    expect(exported.html).toContain('http-equiv="Content-Security-Policy"');
+    expect(exported.html).not.toContain("<script>x()</script>");
+    const match = /name="binder-integrity" content="sha256:([0-9a-f]{64})"/.exec(exported.html);
+    expect(match).not.toBeNull();
+    const zeroed = exported.html.replace(match![1]!, "0".repeat(64));
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(zeroed));
+    const hex = Array.from(new Uint8Array(digest))
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+    expect(match![1]).toBe(hex);
+
+    const keepScripts = await buildSelfContainedHtml(source, {
+      allowScripts: true,
+      injectCsp: false,
+      injectIntegrity: false,
+    });
+    expect(keepScripts.html).toContain("<script>x()</script>");
+
+    expect(validateLinkHref("https://example.com")).toBeNull();
+    expect(validateLinkHref("javascript:alert(1)")).not.toBeNull();
+    expect(validateWorkspaceAssetPath("./assets/a.png")).toBeNull();
+    expect(validateWorkspaceAssetPath("https://cdn/a.png")).not.toBeNull();
+    expect(validateWorkspaceAssetPath("/abs/a.png")).not.toBeNull();
+    expect(resolveWorkspaceRelativePath("docs/page.html", "../assets/a.png")).toBe(
+      "assets/a.png",
+    );
+    expect(resolveWorkspaceRelativePath("page.html", "../../a.png")).toBeNull();
+  });
+
   // covers: BR-ED-DATA-010
   it("ED-HTML-2-2：查找/替换/表格/内联样式纯函数（大小写、全词、唯一片段、行列增删）", async () => {
     const {
@@ -2511,7 +2637,7 @@ describe("HTML-UDE 独立 HTML 引擎底座（WP-HTML-UDE-FOUNDATION-01）", () 
     const { discardDocumentSession } = await import("./edService");
 
     // 1. 算子目录按域与关键词查询
-    expect(getHtmlOpCatalog("all").total).toBe(13);
+    expect(getHtmlOpCatalog("all").total).toBe(16);
     expect(getHtmlOpCatalog("data").operations[0]?.op).toBe("patch_json_island");
     expect(getHtmlOpCatalog("all", "css").operations.some((o) => o.op === "set_css_token")).toBe(true);
 

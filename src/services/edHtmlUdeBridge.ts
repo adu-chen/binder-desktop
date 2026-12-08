@@ -134,6 +134,35 @@ const HTML_OP_CATALOG: HtmlOpCatalogEntry[] = [
     params: "{ op: 'patch_json_island', islandId: string, patch: Record<string, unknown> }",
     example: { op: "patch_json_island", islandId: "metrics", patch: { revenue: 185 } },
   },
+  {
+    op: "create_scaffold",
+    domain: "structure",
+    summary: "用标准制片骨架整篇重建文档（report/cards/dashboard，零外部 CDN），覆盖现有内容",
+    params: "{ op: 'create_scaffold', kind: 'report'|'cards'|'dashboard', title?: string }",
+    example: { op: "create_scaffold", kind: "report", title: "2026 年度经营报告" },
+  },
+  {
+    op: "table_op",
+    domain: "structure",
+    summary: "表格结构编辑：增删行列或按 row/col 写入单元格 HTML",
+    params:
+      "{ op: 'table_op', sid: number, action: 'addRow'|'delRow'|'addCol'|'delCol'|'setCell', row?: number, col?: number, html?: string }",
+    example: { op: "table_op", sid: 12, action: "setCell", row: 1, col: 2, html: "¥185M" },
+  },
+  {
+    op: "insert_image",
+    domain: "structure",
+    summary: "按工作区相对路径插入图片（不做 base64 内联，保持单文件外链资产）",
+    params:
+      "{ op: 'insert_image', sid: number, position: 'before'|'after'|'prepend'|'append', sourceRelPath: string, alt?: string, width?: number|string, height?: number|string }",
+    example: {
+      op: "insert_image",
+      sid: 8,
+      position: "after",
+      sourceRelPath: "./assets/chart.png",
+      alt: "趋势图",
+    },
+  },
 ];
 
 /**

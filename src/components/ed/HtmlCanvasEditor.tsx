@@ -35,8 +35,14 @@ import {
   findHtmlMatches,
   mutateTableHtml,
   readInlineStyleValue,
+  readAttributeValue,
+  resolveWorkspaceRelativePath,
+  validateLinkHref,
+  validateWorkspaceAssetPath,
 } from "./html/htmlSourceSync";
 import { HtmlFindReplaceBar } from "./html/HtmlFindReplaceBar";
+import { HtmlInlinePrompt } from "./html/HtmlInlinePrompt";
+import { buildSelfContainedHtml, renderHtmlToPngBlob } from "./html/htmlExport";
 import {
   bindActiveEditorDocument,
   clearActiveEditorBinding,
@@ -56,6 +62,7 @@ import { expireOverlappingPendingDiffs } from "../../services/deService";
 import { openDocument, saveDocument } from "../../services/edService";
 import {
   closeEmbeddedComponent,
+  mediaSrc,
   openHtmlPreview,
   printCurrentWindow,
   setHtmlTrust,
@@ -94,21 +101,25 @@ function useHtmlUdeSessionSnapshot(path: string | null | undefined) {
 
 function LegacyHtmlDraft({ path, source, dirty }: { path: string; source: string; dirty: boolean }) {
   const [notice, setNotice] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const reopen = () => {
+    setConfirming(false);
+    void openDocument(path).catch((error) => setNotice(errorText(error)));
+  };
   useEffect(() => {
     if (!dirty) void openDocument(path).catch((error) => setNotice(errorText(error)));
   }, [path, dirty]);
   return (
     <div className="editor-host ed-html-host">
       <p role="alert">旧版富文本草稿已保留。复制所需内容后，可从磁盘重新打开完整 HTML。</p>
-      <button
-        onClick={() => {
-          if (!dirty || window.confirm("重新打开会放弃此旧版草稿。继续吗？")) {
-            void openDocument(path).catch((error) => setNotice(errorText(error)));
-          }
-        }}
-      >
-        从磁盘重新打开
-      </button>
+      <button onClick={() => (dirty ? setConfirming(true) : reopen())}>从磁盘重新打开</button>
+      {confirming && (
+        <span role="alert" style={{ display: "inline-flex", gap: 8, marginLeft: 8 }}>
+          重新打开会放弃此旧版草稿。
+          <button onClick={reopen}>继续</button>
+          <button onClick={() => setConfirming(false)}>取消</button>
+        </span>
+      )}
       <textarea className="editor-source-view" aria-label="旧版 HTML 草稿" readOnly value={source} />
       {notice && <p role="status">{notice}</p>}
     </div>
@@ -139,6 +150,16 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
   const [findMode, setFindMode] = useState<"find" | "replace" | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; sid: number } | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [promptState, setPromptState] = useState<
+    | { kind: "link"; initial: string; error: string | null }
+    | { kind: "image-insert"; initial: string; error: string | null }
+    | { kind: "image-replace"; initial: string; error: string | null }
+    | null
+  >(null);
+  const [frozenPrintHtml, setFrozenPrintHtml] = useState<string | null>(null);
+  const printTriggeredRef = useRef(false);
+  const runFrozenPrintRef = useRef<() => void>(() => {});
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const printGuardRef = useRef(false);
@@ -232,6 +253,13 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     },
     [],
   );
+
+  // 兜底：iframe load 未触发（离屏/测试宿主）时也要关闭快照层并完成打印。
+  useEffect(() => {
+    if (!frozenPrintHtml) return;
+    const timer = setTimeout(() => runFrozenPrintRef.current(), 500);
+    return () => clearTimeout(timer);
+  }, [frozenPrintHtml]);
 
   // 1. 若 edStore 尚未载入当前 HTML 会话，主动拉起 openDocument(path)
   useEffect(() => {
@@ -741,6 +769,7 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     }
   };
 
+  // ED-HTML-2-3：真定格打印——先把冻结快照渲染到 print-root iframe，再打印主窗口（@media print 只显示该快照）。
   const handleFrozenPrint = () => {
     if (printGuardRef.current) return;
     printGuardRef.current = true;
@@ -748,47 +777,94 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       canvasWidth: session.canvasWidth,
       title: path,
     });
+    printTriggeredRef.current = false;
     patchHtmlUdeViewState(path, { lastFrozenPrintHtml: frozen });
-    if (session.trustState === "trusted" && !integrityWarn) {
-      dispatchHtmlHotPatch(path, { kind: "capture_frozen_snapshot" });
-    }
+    setFrozenPrintHtml(frozen);
     setPrintStatus("已生成定格打印快照");
-    const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-    if (isTauri) {
-      void printCurrentWindow()
-        .catch(() => {})
-        .finally(() => {
-          printGuardRef.current = false;
-        });
+  };
+
+  const runFrozenPrint = () => {
+    if (!frozenPrintHtml || printTriggeredRef.current) return;
+    printTriggeredRef.current = true;
+    void printCurrentWindow()
+      .catch(() => {})
+      .finally(() => {
+        setFrozenPrintHtml(null);
+        printGuardRef.current = false;
+      });
+  };
+  runFrozenPrintRef.current = runFrozenPrint;
+
+  const blobToDataUrl = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ""));
+      reader.onerror = () => reject(reader.error ?? new Error("读取资源失败"));
+      reader.readAsDataURL(blob);
+    });
+
+  const resolveExportAsset = async (reference: string): Promise<string | null> => {
+    const relPath = resolveWorkspaceRelativePath(path, reference);
+    if (!relPath) return null;
+    try {
+      const url = await mediaSrc(relPath);
+      const response = await fetch(url);
+      if (!response.ok) return null;
+      return await blobToDataUrl(await response.blob());
+    } catch {
+      return null;
+    }
+  };
+
+  const downloadBlob = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const exportBaseName = path.split("/").pop()?.replace(/\.html?$/i, "") || "binder-export";
+
+  const handleExportSelfContained = async () => {
+    try {
+      const result = await buildSelfContainedHtml(session.source, {
+        resolveAsset: resolveExportAsset,
+      });
+      downloadBlob(
+        new Blob([result.html], { type: "text/html;charset=utf-8" }),
+        `${exportBaseName}.self-contained.html`,
+      );
+      setExportStatus(
+        `已导出自包含 HTML（内联 ${result.inlinedAssets} 张图片，剥离 ${result.strippedScripts} 段脚本${
+          result.warnings.length > 0 ? `，${result.warnings.length} 条告警` : ""
+        }）`,
+      );
+    } catch (error) {
+      setExportStatus(errorText(error));
+    }
+  };
+
+  const handleExportPng = async () => {
+    const frozen = buildFrozenPrintHtml(session.source, {
+      canvasWidth: session.canvasWidth,
+      title: path,
+    });
+    const blob = await renderHtmlToPngBlob(frozen, { width: session.canvasWidth === "full" ? 1280 : session.canvasWidth === "a4" ? 794 : session.canvasWidth });
+    if (!blob) {
+      setExportStatus("当前环境不支持 PNG 栅格化");
       return;
     }
-    try {
-      if (typeof window.print === "function" && typeof document !== "undefined") {
-        const printFrame = document.createElement("iframe");
-        printFrame.style.position = "fixed";
-        printFrame.style.width = "0";
-        printFrame.style.height = "0";
-        printFrame.style.border = "0";
-        printFrame.setAttribute("aria-hidden", "true");
-        printFrame.srcdoc = frozen;
-        document.body.appendChild(printFrame);
-        setTimeout(() => {
-          try {
-            printFrame.contentWindow?.focus();
-            printFrame.contentWindow?.print();
-          } catch {
-            // JSDOM / restricted print host fallback
-          } finally {
-            printFrame.remove();
-            printGuardRef.current = false;
-          }
-        }, 60);
-        return;
-      }
-    } catch {
-      // Snapshot already saved in session.lastFrozenPrintHtml
-    }
-    printGuardRef.current = false;
+    downloadBlob(blob, `${exportBaseName}.png`);
+    setExportStatus("已导出 PNG");
+  };
+
+  const handleExportPdf = () => {
+    handleFrozenPrint();
+    setExportStatus("已打开打印对话框，可选择“存储为 PDF”");
   };
 
   const handleInsertComponent = (componentId: HtmlMicroComponentId) => {
@@ -1007,30 +1083,57 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     commitSource(res.nextSource);
   };
 
-  const promptRelativeAsset = (title: string): string | null => {
-    const value = window.prompt(title, "./assets/image.png");
-    if (value === null) return null;
-    const trimmed = value.trim();
-    if (!trimmed) return null;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith("/") || /["'<>]/.test(trimmed)) {
-      setInspectorError("只接受工作区相对路径（如 ./assets/a.png），拒绝协议/绝对路径/引号");
-      return null;
-    }
-    return trimmed;
+  // ED-HTML-2-3：图片/链接全部改为内联 Popover，不再使用浏览器原生弹窗。
+  const insertImage = () => {
+    setPromptState({ kind: "image-insert", initial: "./assets/image.png", error: null });
   };
 
-  const insertImage = () => {
-    const src = promptRelativeAsset("插入图片：工作区相对路径（如 ./assets/a.png）");
-    if (!src) return;
-    const anchor = selectedElement ?? session.parseMap.elements.find((el) => el.tag === "body");
-    if (!anchor) {
-      setInspectorError("找不到图片插入锚点");
+  const replaceImage = () => {
+    if (!selectedElement || selectedElement.tag !== "img") {
+      setInspectorError("请先在画布中选中 <img> 节点");
       return;
     }
-    const position = selectedElement ? "after" : "append";
+    const startTag = session.source.slice(selectedElement.startTag[0], selectedElement.startTag[1]);
+    setPromptState({
+      kind: "image-replace",
+      initial: readAttributeValue(startTag, "src") ?? "",
+      error: null,
+    });
+  };
+
+  const insertLink = () => {
+    if (!selectedElement) return;
+    setInspectorError(null);
+    const startTag = session.source.slice(selectedElement.startTag[0], selectedElement.startTag[1]);
+    const initial =
+      selectedElement.tag === "a" ? (readAttributeValue(startTag, "href") ?? "") : "https://";
+    setPromptState({ kind: "link", initial, error: null });
+  };
+
+  const applyImageSource = (src: string) => {
+    if (!selectedElement) {
+      const anchor = session.parseMap.elements.find((el) => el.tag === "body");
+      if (!anchor) {
+        setInspectorError("找不到图片插入锚点");
+        return;
+      }
+      const res = runTransaction({
+        operations: [
+          { op: "insert_html", sid: anchor.sid, position: "append", html: `\n<img src="${src}" alt="" />\n` },
+        ],
+      });
+      if (!res.ok) setInspectorError(res.errors[0]?.message ?? "插入图片失败");
+      else commitSource(res.nextSource);
+      return;
+    }
     const res = runTransaction({
       operations: [
-        { op: "insert_html", sid: anchor.sid, position, html: `\n<img src="${src}" alt="" />\n` },
+        {
+          op: "insert_html",
+          sid: selectedElement.sid,
+          position: "after",
+          html: `\n<img src="${src}" alt="" />\n`,
+        },
       ],
     });
     if (!res.ok) {
@@ -1040,23 +1143,9 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     commitSource(res.nextSource);
   };
 
-  const replaceImage = () => {
-    if (!selectedElement || selectedElement.tag !== "img") {
-      setInspectorError("请先在画布中选中 <img> 节点");
-      return;
-    }
-    const src = promptRelativeAsset("替换图片：工作区相对路径");
-    if (!src) return;
-    handleCommitAttribute("src", src);
-  };
-
-  const insertLink = () => {
+  const applyLinkHref = (href: string) => {
     if (!selectedElement) return;
-    setInspectorError(null);
-    const url = window.prompt("链接地址（http(s)://、mailto:、#锚点 或 ./相对路径；留空取消链接）", "https://");
-    if (url === null) return;
-    const trimmed = url.trim();
-    if (!trimmed) {
+    if (!href) {
       if (selectedElement.tag !== "a") {
         setInspectorError("当前节点不是链接");
         return;
@@ -1073,12 +1162,31 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
       if (res.ok) commitSource(res.nextSource);
       return;
     }
-    if (!/^(https?:\/\/|mailto:|#|\.{0,2}\/)/i.test(trimmed)) {
-      setInspectorError("链接地址仅支持 http(s)://、mailto:、#锚点 或相对路径");
+    if (selectedElement.tag === "a") handleCommitAttribute("href", href);
+    else wrapWholeTextInline("a", { href });
+  };
+
+  const submitPrompt = (value: string) => {
+    if (!promptState) return;
+    if (promptState.kind === "link") {
+      const error = validateLinkHref(value);
+      if (error) {
+        setPromptState({ ...promptState, error });
+        return;
+      }
+      setPromptState(null);
+      applyLinkHref(value.trim());
       return;
     }
-    if (selectedElement.tag === "a") handleCommitAttribute("href", trimmed);
-    else wrapWholeTextInline("a", { href: trimmed });
+    const error = validateWorkspaceAssetPath(value);
+    if (error) {
+      setPromptState({ ...promptState, error });
+      return;
+    }
+    const src = value.trim();
+    setPromptState(null);
+    if (promptState.kind === "image-replace") handleCommitAttribute("src", src);
+    else applyImageSource(src);
   };
 
   const tableAction = (action: "addRow" | "delRow" | "addCol" | "delCol") => {
@@ -1195,6 +1303,9 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
     insertImage,
     replaceImage,
     tableAction,
+    exportSelfContained: () => void handleExportSelfContained(),
+    exportPdf: handleExportPdf,
+    exportPng: () => void handleExportPng(),
     setZoom: (value) => setZoom(Math.min(2, Math.max(0.5, value))),
     fitWidth: () => {
       setZoom(1);
@@ -1579,6 +1690,50 @@ export function HtmlCanvasEditor({ path }: { path: string }) {
             </button>
           </div>
         </div>
+      )}
+
+      {exportStatus && (
+        <div role="status" style={{ padding: "2px 12px", fontSize: 12, color: "#475569" }}>
+          {exportStatus}
+        </div>
+      )}
+
+      {frozenPrintHtml && (
+        <>
+          <style>{`@media print { body * { visibility: hidden !important; } #binder-html-print-root, #binder-html-print-root * { visibility: visible !important; } #binder-html-print-root { display: block !important; position: fixed !important; inset: 0 !important; z-index: 9999 !important; background: #fff !important; } }`}</style>
+          <div
+            id="binder-html-print-root"
+            style={{ position: "fixed", inset: 0, zIndex: 80, background: "#ffffff" }}
+          >
+            <iframe
+              title="HTML 定格打印快照"
+              srcDoc={frozenPrintHtml}
+              style={{ width: "100%", height: "100%", border: 0 }}
+              onLoad={() => {
+                window.setTimeout(() => runFrozenPrintRef.current(), 80);
+              }}
+            />
+          </div>
+        </>
+      )}
+
+      {promptState && (
+        <HtmlInlinePrompt
+          title={
+            promptState.kind === "link"
+              ? "编辑链接"
+              : promptState.kind === "image-insert"
+                ? "插入图片"
+                : "替换图片"
+          }
+          label={promptState.kind === "link" ? "链接地址" : "工作区相对路径"}
+          placeholder={promptState.kind === "link" ? "https:// 或 ./page.html" : "./assets/image.png"}
+          initialValue={promptState.initial}
+          error={promptState.error}
+          confirmLabel={promptState.kind === "link" ? "应用链接" : "应用图片"}
+          onSubmit={submitPrompt}
+          onCancel={() => setPromptState(null)}
+        />
       )}
 
       <EditorStatusBar

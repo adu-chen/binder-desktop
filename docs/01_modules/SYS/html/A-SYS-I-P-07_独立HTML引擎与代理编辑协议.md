@@ -19,8 +19,8 @@
 |---|---|---|
 | **单文件磁盘真值与信任登记** | `WS` | 磁盘始终为单一标准 UTF-8 `.html`（不派生 `*.draft.html`）；`.binder/html_trust.json` 按 `(relPath, sha256)` 记录工作区受控/用户显式信任状态；外部拷入或摘要失配一律归 `Untrusted`；打开时核验末尾 `</html>` 闭合与可选完整性摘要，异常显式告警 |
 | **`HTML-UDE` 逻辑会话（`HtmlSession`）** | `ED` | 持有 `sessionId`、`docRevision`、`contentHash`、`envelope`（BOM/换行）、`vaultMap`（大体积 Base64 与大型 JSON 数据岛句柄表）、`parseMap`（`parse5` 源码位置映射与跨改版稳定 `sid`）；活跃画布标签与后台未打开 Headless 会话 100% 同构 |
-| **定宽沙箱与运行态探针会话** | `PRV` + `ED` | `prv.open_html_preview` 按 `trustMode: "static" \| "sandboxed"` 建立 `binder-preview://` 隔离会话；预览拷贝仅在内存中注入临时 `data-binder-sid` 与版本化探针脚本，**严禁写回保存源**；舞台受控于明确版心宽度档位（`840 / 1120 / 1280 / fluid`） |
-| **原子算子批次（`HtmlUdeOp[]`）** | `ED` / `AG` | 手工画布操作与代理 `html_edit` 共用同一算子词表（`str_replace`、`replace_element`、`set_inner_html`、`set_text`、`set_text_node`、`wrap_text`、`insert_html`、`remove`、`move`、`set_attr`、`set_style`、`set_css_token`、`set_css_rule`、`patch_json_island`），单批次校验乐观锁与非重叠区间后原子编译为原文补丁 |
+| **定宽沙箱与运行态探针会话** | `PRV` + `ED` | `prv.open_html_preview` 按 `inspectMode: "inspect" \| "run" \| "static"`（静态/未授信文档经编辑器探针哈希进入 `inspect` 层，文档脚本仍 100% 阻断） 建立 `binder-preview://` 隔离会话；预览拷贝仅在内存中注入临时 `data-binder-sid` 与版本化探针脚本，**严禁写回保存源**；舞台受控于明确版心宽度档位（`840 / 1120 / 1280 / A4(794) / full`） |
+| **原子算子批次（`HtmlUdeOp[]`）** | `ED` / `AG` | 手工画布操作与代理 `html_edit` 共用同一算子词表（18 项：`str_replace`、`replace_element`、`set_inner_html`、`set_text`、`set_text_node`、`wrap_text`、`insert_html`、`embed_image`、`embed_html_asset`、`remove`、`move`、`set_attr`、`set_style`、`set_css_token`、`patch_json_island`、`create_scaffold`、`table_op`、`insert_image`），单批次校验乐观锁与非重叠区间后原子编译为原文补丁 |
 | **受控提案与审阅裁决** | `DE` + `ED` | 遵循 `diffStrategy = logical_state_preview`：`html_edit(stage)` 直接更新目标 `HtmlSession` 逻辑态并生成 `ProposalBatch` / `DiffCard`；支持画布 Before/After 快照切换与源码 Diff；接受仅结案卡片，拒绝原子回滚至提案前基线，显式保存写盘 |
 
 ## 2. 跨模块调用、安全门禁与异常矩阵
@@ -29,7 +29,7 @@
 |---|---|---|---|
 | **1. 打开与安全分级** | `ED → WS (ws.read_doc)` → `PRV (prv.open_html_preview)` | `HtmlSession` + 隔离预览 `sessionId/url` + `trustMode` | 越工作区界拒绝（`X-FORBID-004`）；单文件 > 16MB 拒绝注入预览并降级提示；`Untrusted` 强制 `sandbox=""` + `default-src 'none'` 禁脚本禁外联，但静态画布点选编辑与源码编辑照常可用 |
 | **2. 画布热补丁与探针回执** | `ED ↔ Sandbox iframe (postMessage v=parseMapVersion)` | 节点几何选区、内联编辑提交、DOM/CSS/数据岛零重载热更新、`RuntimeProbeReport` | 丢弃 `version` 不匹配或非白名单 tag 的伪造消息；`sandboxed` 模式仍强制 `connect-src 'none'` 阻断一切外网连接与外链 `<script src="http...">`；脚本阻塞支持随时销毁回退 `static` |
-| **3. 代理按需发现与检视** | `AG → SYS-DOC-BRIDGE → ED (html_op_catalog / html_inspect)` | 分域算子规格；Vault 折叠后的大纲、`sid` 节点片段、CSS 变量、数据岛及 `runtime_check` 报告 | 仅当回合 `ExplicitEditTargetSet` 含 `.html/.htm` 时开放；大体积 Base64 在上下文中强制以 `binder-vault://` 句柄呈现，防 Token 溢出与误改损坏 |
+| **3. 代理按需发现与检视** | `AG → SYS-DOC-BRIDGE → ED (html_op_catalog / html_inspect)` | 分域算子规格；Vault 折叠后的大纲、`sid` 节点片段、CSS 变量、数据岛及 `runtime_probe`（`HtmlProbeReportV2`：脚本错误/断图/溢出/重叠/空态）报告，`needsSelfHeal=true` 驱动 SM-AG-05 自愈 | 仅当回合 `ExplicitEditTargetSet` 含 `.html/.htm` 时开放；大体积 Base64 在上下文中强制以 `binder-vault://` 句柄呈现，防 Token 溢出与误改损坏 |
 | **4. 代理原子暂存与自检** | `AG → SYS-DOC-BRIDGE → ED/DE (html_edit)` → `SM-AG-05` | `LogicalState` 预览生效 + `ProposalBatch` + 编辑后探针自检报告 | `expectedRevision` / `expectedContentHash` 失配、`sid` 缺失或范围重叠整批拒绝（零半成品）；若 `runtime_check` 检出新增脚本异常、断言失败或严重横向溢出，在 `SM-AG-05` 轮次上限（默认 2 轮）内驱动自愈修正 |
 | **5. 定格打印与自包含导出** | `ED → PRV / Native Print` | 冻结当前数据状态与动画当前帧的定宽静态分页输出；或含内联 CSP 与 SHA-256 摘要的单文件归档 | 打印隐藏编辑器浮层与临时 `sid` 框，按当前定宽版心映射纸面防止横向截断 |
 

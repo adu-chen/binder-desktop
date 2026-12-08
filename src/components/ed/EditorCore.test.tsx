@@ -1598,6 +1598,53 @@ it("ED-HTML-2-2：⌘F/⌘H 查找替换、无 token 主题注入 :root、A4/缩
   }
 });
 
+it("ED-HTML-2-3：图片/链接走内联 Popover（零原生弹窗），定格打印渲染真实冻结快照", async () => {
+  const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
+  const { clearHtmlUdeSession, getHtmlUdeSession } = await import("../../htmlUde");
+  const prv = await import("../../services/prvService");
+  const open = vi.spyOn(prv, "openHtmlPreview").mockResolvedValue({
+    id: "export-preview",
+    scriptStatus: "static",
+    inspectMode: "inspect",
+    trustState: "untrusted",
+    integrity: { ok: true, truncated: false, digestMismatch: false },
+    url: "binder-preview://localhost/export-preview/export.html",
+  });
+  const close = vi.spyOn(prv, "closeEmbeddedComponent").mockResolvedValue();
+  const source =
+    '<!doctype html><html><head><title>导出</title></head><body><p id="lead">正文</p></body></html>';
+  clearHtmlUdeSession("export.html");
+  edStore.reset();
+  edStore.loadDoc("export.html", source, 1, null, "html_file", "text");
+  const view = render(<HtmlCanvasEditor path="export.html" />);
+  try {
+    await view.findByTitle("HTML 交互预览");
+
+    fireEvent.click(view.getByRole("tab", { name: "插入" }));
+    fireEvent.click(view.getByRole("button", { name: /插入图片/ }));
+    const pathInput = view.getByLabelText("工作区相对路径") as HTMLInputElement;
+    fireEvent.change(pathInput, { target: { value: "https://cdn.example.com/a.png" } });
+    fireEvent.click(view.getByRole("button", { name: "应用图片" }));
+    expect(view.getByRole("alert").textContent).toContain("相对路径");
+    fireEvent.change(view.getByLabelText("工作区相对路径"), { target: { value: "./assets/a.png" } });
+    fireEvent.click(view.getByRole("button", { name: "应用图片" }));
+    await waitFor(() =>
+      expect(getHtmlUdeSession("export.html")!.source).toContain('src="./assets/a.png"'),
+    );
+
+    fireEvent.click(view.getByRole("tab", { name: "开始" }));
+    fireEvent.click(view.getByTitle("生成定宽动画定格打印快照"));
+    const printFrame = view.getByTitle("HTML 定格打印快照") as HTMLIFrameElement;
+    expect(String(printFrame.getAttribute("srcdoc") ?? "")).toContain(
+      "animation-play-state: paused",
+    );
+  } finally {
+    view.unmount();
+    open.mockRestore();
+    close.mockRestore();
+  }
+});
+
 it("WP-HTML-UDE-OFFICE-04：独立宿主原生 Ribbon 支持设计切主题、插入微组件与安全隔离演播模式翻页", async () => {
   const { HtmlCanvasEditor } = await import("./HtmlCanvasEditor");
   const { buildHtmlDocumentSkeleton } = await import("../../htmlUde");

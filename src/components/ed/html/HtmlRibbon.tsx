@@ -56,6 +56,9 @@ export interface HtmlRibbonCommands {
   insertImage: () => void;
   replaceImage: () => void;
   tableAction: (action: "addRow" | "delRow" | "addCol" | "delCol") => void;
+  exportSelfContained: () => void;
+  exportPdf: () => void;
+  exportPng: () => void;
   setZoom: (zoom: number) => void;
   fitWidth: () => void;
 }

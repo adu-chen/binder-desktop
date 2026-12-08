@@ -227,7 +227,25 @@ export type HtmlUdeOp =
   | { op: "set_attr"; sid: number; name: string; value: string | null }
   | { op: "set_style"; sid: number; styles: Record<string, string | null> }
   | { op: "set_css_token"; name: string; value: string }
-  | { op: "patch_json_island"; islandId: string; patch: Record<string, unknown> };
+  | { op: "patch_json_island"; islandId: string; patch: Record<string, unknown> }
+  | { op: "create_scaffold"; kind: "report" | "cards" | "dashboard"; title?: string }
+  | {
+      op: "table_op";
+      sid: number;
+      action: "addRow" | "delRow" | "addCol" | "delCol" | "setCell";
+      row?: number;
+      col?: number;
+      html?: string;
+    }
+  | {
+      op: "insert_image";
+      sid: number;
+      position: "before" | "after" | "prepend" | "append";
+      sourceRelPath: string;
+      alt?: string;
+      width?: number | string;
+      height?: number | string;
+    };
 
 export type HtmlUdeErrorCode =
   | "STALE_REVISION"
