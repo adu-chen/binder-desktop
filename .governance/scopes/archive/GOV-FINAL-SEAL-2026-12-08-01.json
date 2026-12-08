@@ -2,7 +2,7 @@
   "id": "GOV-FINAL-SEAL-2026-12-08-01",
   "task_type": "GOVERNANCE_CHANGE",
   "governance_phase": "VALIDATION",
-  "status": "IN_PROGRESS",
+  "status": "READY",
   "confirmation": "YES",
   "confirmation_basis": "2026-12-08 人类指令：本波 7 组工程最终封箱收口（HEAD=b0f2416f，工作树 0 脏文件）。SYS 显式授权清理 acct/lifecycle.rs 唯一编译 warning；要求先汇报、确认后再提交。",
   "issue_trace": ".governance/issues/GOV-FINAL-SEAL-2026-12-08-01.md",
@@ -17,5 +17,9 @@
   ],
   "forbidden_files": [],
   "stop_conditions": [],
-  "unresolved_items": []
+  "unresolved_items": [
+    "gateway 计时测试在默认并行批次挂起（单跑 0.43s、串行 91/91 通过），端口/时序竞争待后续单。",
+    "ent/gateway/prod_auth_tests.rs 未被测试发现逻辑收录，3 条规则覆盖显示 MISSING，待后续单修 discovery。"
+  ],
+  "_archived_at": "2026-12-08T17:25:08.955Z"
 }
