@@ -11,6 +11,7 @@ import { closeStore } from "../../store/closeStore";
 import { deStore } from "../../store/deStore";
 import { edStore } from "../../store/edStore";
 import { tabsStore } from "../../store/tabsStore";
+import { clampLayoutToViewport, MIN_CENTER_W } from "../../store/layoutStore";
 import { WorkspaceSaveAll } from "./WorkspaceSaveAll";
 import { LeftRail } from "./LeftRail";
 import * as feDevLog from "../../services/feDevLog";
@@ -303,6 +304,15 @@ describe("CloseConfirmDialog（BR-SYS-STATE-004 关闭前处理弹窗）", () =>
     render(<CloseConfirmDialog />);
 
     expect((screen.getByRole("button", { name: "关闭应用" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Phase 1A · aria-labelledby + 初始焦点 + Esc 关闭（不改 closeService 协议）
+    const dialog = screen.getByRole("dialog");
+    const labelledBy = dialog.getAttribute("aria-labelledby");
+    expect(labelledBy).toBeTruthy();
+    expect(document.getElementById(labelledBy as string)?.textContent).toBe("关闭前处理");
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(closeServiceMock.cancelClose).toHaveBeenCalledTimes(1);
   });
 
   // covers: BR-SYS-STATE-004（2026-07-20 人类决策 2：接受全部强制耦合保存）
@@ -395,9 +405,34 @@ afterEach(cleanup);
 describe("TabStrip · 文档引用拖出", () => {
   it("标签拖出时经统一 drag session 通道写入 ReferencePayload（REF-REFERENCE-REPAIR-01 F1）", () => {
     tabsStore.openDoc("notes/a.md");
+    tabsStore.openDoc("notes/b.md");
     const { container } = render(<TabStrip />);
     const tab = container.querySelector("[data-tab-id]") as HTMLElement;
+    const mains = Array.from(container.querySelectorAll<HTMLElement>(".tab-main"));
+    const firstId = tabsStore.getSnapshot().tabs[0].id;
     const { values, dataTransfer } = dragData();
+
+    // Phase 1A · roving tabIndex / 方向键焦点 / Enter 激活 / 关闭按钮为 tab 的兄弟节点
+    expect(mains).toHaveLength(2);
+    expect(mains[0].getAttribute("role")).toBe("tab");
+    expect(mains[0].getAttribute("tabindex")).toBe("-1");
+    expect(mains[1].getAttribute("tabindex")).toBe("0");
+    const closeButton = container.querySelector<HTMLElement>(".tab-close");
+    expect(closeButton).toBeTruthy();
+    expect(closeButton?.closest('[role="tab"]')).toBeNull();
+    expect(closeButton?.parentElement).toBe(mains[0].parentElement);
+    mains[1].focus();
+    fireEvent.keyDown(mains[1], { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(mains[0]);
+    expect(mains[0].getAttribute("tabindex")).toBe("0");
+    fireEvent.keyDown(mains[0], { key: "Enter" });
+    expect(tabsStore.getSnapshot().activeTabId).toBe(firstId);
+
+    // Phase 1A · 1080px 三栏联合钳制：center 不得为负，且保留 MIN_CENTER_W
+    const clamped = clampLayoutToViewport(520, 620, 1080);
+    expect(clamped.sideW).toBe(384);
+    expect(clamped.chatW).toBe(280);
+    expect(1080 - 44 - 6 * 2 - clamped.sideW - clamped.chatW).toBe(MIN_CENTER_W);
 
     fireEvent.dragStart(tab, { dataTransfer });
 

@@ -28,6 +28,17 @@ import { edViewPrefsStore } from "../store/edViewPrefsStore";
 import { collectUiSnapshot, registerWorkbenchSnapshotProvider } from "./uiSnapshot";
 import { buildLayoutAuditReportFromHtmlProbe, runLayoutAudit } from "./layoutAuditProbe";
 import { resolveDocumentPageGeometry } from "./pageGeometry";
+
+/** Phase 1A：styles.css 已拆为 @import 清单；样式断言需拼接全部分片，保持原文本语义。 */
+function readDesktopCss(): string {
+  const repoRoot = path.resolve(__dirname, "../..");
+  const entry = fs.readFileSync(path.join(repoRoot, "src/styles.css"), "utf8");
+  const parts = [...entry.matchAll(/@import\s+"\.\/styles\/([^"]+)";/g)].map((m) => m[1]);
+  if (parts.length === 0) return entry;
+  return parts
+    .map((name) => fs.readFileSync(path.join(repoRoot, "src/styles", name), "utf8"))
+    .join("\n");
+}
 import {
   listSurfaceRenderContracts,
   resolveSurfaceCaptureTarget,
@@ -1675,8 +1686,7 @@ describe("SYS-FIX-W2-01: F3 分页物理边界/zoom 视口归一化与 F2/F4 样
   });
 
   it("F2/F4-styles: 封面出版级排版不被 font:inherit 覆盖，且聊天底部回到底部按钮留足避让空间", () => {
-    const repoRoot = path.resolve(__dirname, "../..");
-    const css = fs.readFileSync(path.join(repoRoot, "src/styles.css"), "utf8");
+    const css = readDesktopCss();
     // F2：font: inherit 仅作用于导入封面，不覆盖 Binder 自建封面
     expect(css).toContain(
       '.editor-paper .ProseMirror .ed-cover-page-paper:not([data-cover-source="binder"]) :is(p,h1,h2,h3,h4,h5,h6)',
@@ -1924,8 +1934,7 @@ describe("SYS-WAVE3-FIX-01: F1 布局体检表元/Callout 校准与表格防溢�
   });
 
   it("F1/F2-styles: 表格具备 max-width 与单元格断词兜底，Callout 具备可读默认行高", () => {
-    const repoRoot = path.resolve(__dirname, "../..");
-    const css = fs.readFileSync(path.join(repoRoot, "src/styles.css"), "utf8");
+    const css = readDesktopCss();
     expect(css).toMatch(/\.editor-paper\s+\.ProseMirror\s+table\s*\{[^}]*max-width:\s*100%/);
     expect(css).toMatch(/\.editor-paper\s+\.ProseMirror\s+th,\s*\.editor-paper\s+\.ProseMirror\s+td\s*\{[^}]*overflow-wrap:\s*break-word/);
     expect(css).toMatch(/\.editor-paper\s+\.ProseMirror\s+\.ed-callout\s*\{[^}]*line-height:\s*1\.5/);

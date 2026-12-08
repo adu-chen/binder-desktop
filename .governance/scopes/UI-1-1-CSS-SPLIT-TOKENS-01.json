@@ -12,7 +12,10 @@
     ".governance/scopes/UI-1-1-CSS-SPLIT-TOKENS-01.json",
     "scripts/audit_ui_colors.mjs",
     "src/styles.css",
-    "src/styles/**"
+    "src/styles/**",
+    "site/tools/check-tokens.mjs",
+    "site/tests/site-contract.test.ts",
+    "src/services/systemRuntime.test.ts"
   ],
   "forbidden_files": [
     "src/main.tsx",

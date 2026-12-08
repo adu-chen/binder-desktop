@@ -635,7 +635,7 @@
 }
 .ed-rb-color-swatch:hover {
   transform: scale(1.18);
-  box-shadow: 0 0 0 1.5px #2563eb;
+  box-shadow: 0 0 0 1.5px var(--blue);
   z-index: calc(var(--z-raised) + 1);
 }
 .ed-rb-color-custom-row {

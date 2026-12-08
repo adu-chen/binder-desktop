@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useCloseStore } from "../../store/closeStore";
 import type { CloseDecision } from "../../store/closeStore";
 import { cancelClose, submitDecision, forceQuit } from "../../services/closeService";
@@ -18,6 +18,27 @@ export function CloseConfirmDialog() {
   const [diffChoice, setDiffChoice] = useState<DiffChoice>(null);
   const [fileChoice, setFileChoice] = useState<FileChoice>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const titleId = useId();
+  const subtitleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const active = phase !== "idle" && phase !== "closing";
+
+  // 打开后把焦点落在对话框容器；Esc 关闭（busy 时保持现状，避免打断保存/关闭流程）。
+  useEffect(() => {
+    if (!active) return;
+    dialogRef.current?.focus();
+  }, [active]);
+
+  useEffect(() => {
+    if (!active) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || busy) return;
+      event.preventDefault();
+      cancelClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [active, busy]);
 
   if (phase === "idle" || phase === "closing") return null;
 
@@ -66,11 +87,18 @@ export function CloseConfirmDialog() {
   };
 
   return (
-    <div className="close-dialog-overlay" role="dialog" aria-modal="true">
-      <div className="close-dialog">
+    <div
+      className="close-dialog-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      aria-describedby={subtitleId}
+      aria-busy={busy || undefined}
+    >
+      <div className="close-dialog" ref={dialogRef} tabIndex={-1}>
         <div className="close-dialog-head">
-          <div className="close-dialog-title">关闭前处理</div>
-          <div className="close-dialog-subtitle">
+          <div className="close-dialog-title" id={titleId}>关闭前处理</div>
+          <div className="close-dialog-subtitle" id={subtitleId}>
             {checking
               ? "正在检查未处理项…"
               : `本次关闭涉及 ${pendingDiffCount} 条待裁决 AI 修改、${dirtyDocuments.length} 个未保存文件${hasAwaitingSave ? `，以及 ${awaitingSaveCount} 项未确认保存的效果` : ""}`}

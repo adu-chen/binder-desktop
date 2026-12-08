@@ -528,9 +528,9 @@ color: var(--ink-3)
 .tab.drop-before { box-shadow: inset 2px 0 0 var(--rust); }
 .tab-drop-end { flex: none; width: 2px; background: var(--rust); }
 .tab {
-  display: flex; align-items: center; gap: var(--sp-2);
+  display: flex; align-items: center;
   height: calc(var(--topbar-h) - 0.5px);
-  padding: 0 10px; font-family: var(--font-sans); font-size: 12px; color: var(--ink-3);
+  padding: 0 2px 0 0; font-family: var(--font-sans); font-size: 12px; color: var(--ink-3);
   border-top: 2px solid transparent; border-right: 0.5px solid var(--rule-faint);
   cursor: pointer; white-space: nowrap; max-width: 200px;
 }
@@ -543,8 +543,20 @@ color: var(--ink-3)
   align-self: flex-end;
   height: calc(var(--topbar-h) - 4.5px);
 }
+/* role=tab 的内层：只承担键盘/选中语义，关闭按钮是它的兄弟节点，避免 button 嵌套在 tab 内。 */
+.tab-main {
+  display: flex; align-items: center; gap: var(--sp-2);
+  height: 100%; min-width: 0; flex: 1 1 auto;
+  padding: 0 4px 0 10px; color: inherit; cursor: pointer;
+  outline: none;
+}
+.tab-main:focus-visible {
+  outline: 2px solid var(--rust-tint);
+  outline-offset: -2px;
+  border-radius: 1px;
+}
 .tab-glyph { font-family: var(--font-mono); font-size: 9px; color: var(--ink-5); }
-.tab-name { overflow: hidden; text-overflow: ellipsis; }
+.tab-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--rust); }
 .tab-badge {
   font-family: var(--font-mono); font-size: 9px; color: var(--on-accent);
@@ -555,8 +567,10 @@ color: var(--ink-3)
   border: 1.5px solid var(--gold-bg); border-top-color: var(--gold); animation: ed-spin 0.7s linear infinite;
 }
 .tab-close {
+  width: 24px; height: 24px; flex: 0 0 24px; margin-right: 2px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
   background: transparent; border: none; color: var(--ink-5); cursor: pointer;
-  font-size: 13px; line-height: 1; padding: 0 2px; border-radius: var(--r-1);
+  font-size: 13px; line-height: 1; border-radius: var(--r-1);
 }
 .tab-close:hover { background: var(--bg-overlay); color: var(--ink); }
 .tabstrip-wrap {

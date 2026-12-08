@@ -1,8 +1,6 @@
 /* Binder UI · editor-headerfooter.css
- * Phase 1A 连续行段切片（源 styles.css L11329–L12312）。
+ * Phase 1A 连续行段切片（源 styles.css L11331–L12312）。
  * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
-   Header / Footer Canvas WYSIWYG Editing Mode & Ribbon Pixel Polish
-   ========================================================================== */
 .rm-page-header,
 .rm-page-footer {
 position: absolute;

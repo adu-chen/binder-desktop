@@ -337,8 +337,8 @@ border-radius: 5px;
 background: var(--bg-elevated)
 }
 .ed-rb-med.active {
-border-color: var(--rust-tint);
 font-weight: 500;
+border-color: var(--rule);
 border: 0.5px solid var(--rust-tint);
 background: var(--rust-bg);
 color: var(--accent-text)

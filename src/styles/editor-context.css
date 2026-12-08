@@ -133,7 +133,7 @@
   width: 10px;
   height: 10px;
   padding: 0;
-  border: 1px solid var(--rust, #2563eb);
+  border: 1px solid var(--rust);
   background: var(--bg-panel, #ffffff);
   transform: translateX(-50%);
   cursor: ew-resize;

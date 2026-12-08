@@ -108,7 +108,7 @@ body.ed-obj-dragging .ed-image-move-controls {
   transform: scale(1.15);
 }
 .ed-obj-dot.is-active {
-  box-shadow: 0 0 0 2px var(--blue, #2563eb);
+  box-shadow: 0 0 0 2px var(--blue);
 }
 .ed-obj-popover {
   position: absolute;
@@ -145,8 +145,8 @@ body.ed-obj-dragging .ed-image-move-controls {
   color: var(--ink, #111827);
 }
 .ed-obj-menu-item.is-selected {
-  background: color-mix(in srgb, var(--blue, #2563eb) 10%, transparent);
-  color: var(--blue, #2563eb);
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--blue);
   font-weight: 500;
 }
 .ed-obj-menu-item.is-danger {
@@ -265,7 +265,7 @@ body.ed-obj-dragging .ed-image-move-controls {
   position: absolute;
   inset: -3px;
   border-radius: 3px;
-  border: 1.5px solid var(--blue, #2563eb);
+  border: 1.5px solid var(--blue);
   box-sizing: border-box;
 }
 .ProseMirror-selectednode > .ed-shape-handles { display: block; }
@@ -275,7 +275,7 @@ body.ed-obj-dragging .ed-image-move-controls {
   height: 7px;
   padding: 0;
   border-radius: 50%;
-  border: 1.5px solid var(--blue, #2563eb);
+  border: 1.5px solid var(--blue);
   background: var(--bg-card, #fff);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.16);
   pointer-events: auto;

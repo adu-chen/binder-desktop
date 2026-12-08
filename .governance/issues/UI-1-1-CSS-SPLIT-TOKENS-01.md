@@ -16,6 +16,7 @@
 ## 2. 入口点
 
 - `scripts/audit_ui_colors.mjs`：`checkCss` / `checkTsx` / `main`（CLI 入口）
+- `site/tools/check-tokens.mjs`、`site/tests/site-contract.test.ts`：token 快照改读 `src/styles/tokens.css`
 - `src/styles.css`：`:root`、`html[data-theme="dark"]`、全部样式规则
 - 消费方（只读，不修改）：`src/components/**` 通过 class / `var(--token)` 读取样式
 - `src/main.tsx` 保持 `import "./styles.css"` 不变；`styles.css` 变为薄 `@import` 入口
@@ -68,15 +69,16 @@
 ## 11. 验证计划
 
 - `npm run check:colors`：exit 0，缺失 CSS 变量 0 项。
-- `npm run site:check`：28/28 token 一致 + 6/6 对比度。
+- `npm run site:check`：28/28 token 一致 + 6/6 对比度；`npm run site:test` 44/44。
 - `npx tsc --noEmit`；`npm run build`（验证 CSS @import 打包）。
 - `npx vitest run src/components/shell/ShellComponents.test.tsx src/components/settings/SettingsModal.test.tsx`。
+- `npx vitest run src/services/systemRuntime.test.ts -t "F2/F4-styles|F1/F2-styles"`（样式断言改读拆分后的 CSS 分片）。
 - `npm run test:governance`：30/30、`findings: []`。
 - CSS 规则序列等价核验：拆分前后规则选择器/声明序列一致；`z-index` 裸值 ≤ 3。
 - Tauri 真机双主题截图走查：人工待验项（本环境无 Tauri WebView 自动化）。
 
 ## Scope Lock
 
-- 允许修改：`.governance/issues/UI-1-1-CSS-SPLIT-TOKENS-01.md`、`.governance/scopes/UI-1-1-CSS-SPLIT-TOKENS-01.json`、`scripts/audit_ui_colors.mjs`、`src/styles.css`、`src/styles/**`。
+- 允许修改：`.governance/issues/UI-1-1-CSS-SPLIT-TOKENS-01.md`、`.governance/scopes/UI-1-1-CSS-SPLIT-TOKENS-01.json`、`scripts/audit_ui_colors.mjs`、`site/tools/check-tokens.mjs`、`site/tests/site-contract.test.ts`、`src/services/systemRuntime.test.ts`、`src/styles.css`、`src/styles/**`。
 - 禁止修改：`src/main.tsx`、`src/components/ag/**`、`src/components/settings/**`、`src/components/shell/UiSpotlightOverlay.tsx`、`src/components/ed/**`、`src/components/prv/**`、`src/shell/Workbench.tsx`、`src-tauri/**`、全部治理控制文档与 `scripts/test_governance.test.mjs`。
 - 说明：P0 通过 token 定义止血，不抢改并发组组件；`src/styles.css` 保留为薄 `@import` 入口。

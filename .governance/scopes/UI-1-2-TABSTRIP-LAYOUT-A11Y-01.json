@@ -1,0 +1,41 @@
+{
+  "id": "UI-1-2-TABSTRIP-LAYOUT-A11Y-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "IN_PROGRESS",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 用户派单「UI Phase 1A — 单 2：UI-1-2-TABSTRIP-LAYOUT-A11Y-01」，锁定 U1–U3；要求不 commit、完成后待 SYS 复核。",
+  "issue_trace": ".governance/issues/UI-1-2-TABSTRIP-LAYOUT-A11Y-01.md",
+  "scope_reason": "在 Phase 1A 拆分后的 shell.css 上补 TabStrip roving tabIndex/独立关闭按钮，CloseConfirmDialog 最小 a11y，以及 layoutStore 1080 三栏联合钳制；只追加既有测试断言。",
+  "allowed_files": [
+    ".governance/issues/UI-1-2-TABSTRIP-LAYOUT-A11Y-01.md",
+    ".governance/scopes/UI-1-2-TABSTRIP-LAYOUT-A11Y-01.json",
+    "src/components/shell/TabStrip.tsx",
+    "src/components/shell/CloseConfirmDialog.tsx",
+    "src/components/shell/ShellComponents.test.tsx",
+    "src/store/layoutStore.ts",
+    "src/styles/shell.css"
+  ],
+  "forbidden_files": [
+    "src/main.tsx",
+    "src/components/ag/**",
+    "src/components/settings/**",
+    "src/components/shell/UiSpotlightOverlay.tsx",
+    "src/components/ed/**",
+    "src/components/prv/**",
+    "src/shell/Workbench.tsx",
+    "src-tauri/**",
+    "AGENTS.md",
+    "ADU.md",
+    "ADP.md",
+    "ADUS.md",
+    "scripts/test_governance.test.mjs",
+    ".governance/active_scope.json",
+    ".governance/test-governance.json"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "Tauri 真机键盘/焦点与 1080 三栏拖拽视觉走查待人工验证。",
+    "全仓 Focus Trap 与共享 Dialog 原语留 Phase 2；本单仅做 CloseConfirmDialog 最小止血。"
+  ]
+}

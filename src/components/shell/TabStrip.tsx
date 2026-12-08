@@ -37,6 +37,8 @@ export function TabStrip() {
   // 标签右键（CTX-MENU-01）：关闭标签（视图层导航态，X-FORBID-007 允许）。
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; tabId: string } | null>(null);
   const [ctxNotice, setCtxNotice] = useState<string | null>(null);
+  // Roving tabIndex：方向键只移动焦点，Enter/Space 才激活，避免“焦点一动就切文档”。
+  const [focusTabId, setFocusTabId] = useState<string | null>(null);
 
   // #12 纵向滚轮 → 横向滚动（passive:false 以 preventDefault 阻止页面滚动）。
   useEffect(() => {
@@ -167,54 +169,92 @@ export function TabStrip() {
   return (
     <div className="tabstrip-wrap" data-ui-target="editor-tabs" data-tauri-drag-region>
       <div className="tabstrip" role="tablist" aria-label="文档标签" ref={stripRef} data-tauri-drag-region>
-        {tabs.map((tab) => (
-          <div
-            key={tab.id}
-            data-tab-id={tab.id}
-            className={`tab${tab.id === activeTabId ? " active" : ""}${tab.id === dragId ? " dragging" : ""}${
-              dropBefore === tab.id && dragId !== null ? " drop-before" : ""
-            }`}
-            role="tab"
-            aria-selected={tab.id === activeTabId}
-            draggable
-            onDragStart={(e) => startReferenceDrag(e.dataTransfer, makeDocReference(tab.path))}
-            onClick={() => dragId === null && tabsStore.activate(tab.id)}
-            onContextMenu={(e) => onContextMenu(e, tab.id)}
-            onPointerDown={(e) => onPointerDown(e, tab.id)}
-            onPointerMove={onPointerMove}
-            onPointerUp={endDrag}
-            onPointerCancel={endDrag}
-            title={tab.path}
-          >
-            <span className="tab-glyph">{
-              tab.kind === "preview"
-                ? "◳"
-                : /\.docx$/i.test(tab.path)
-                  ? "DOC"
-                  : /\.pptx$/i.test(tab.path)
-                    ? "PPT"
-                    : /\.xlsx$/i.test(tab.path)
-                      ? "XLS"
-                      : /\.html?$/i.test(tab.path)
-                        ? "<>"
-                        : /\.txt$/i.test(tab.path)
-                          ? "TXT"
-                          : "M↓"
-            }</span>
-            <span className="tab-name">{base(tab.path)}</span>
-            {marker(tab)}
-            <button
-              className="tab-close"
-              title="关闭"
-              onClick={(e) => {
-                e.stopPropagation();
-                tabsStore.close(tab.id);
-              }}
+        {tabs.map((tab, tabIndex) => {
+          const rovingId = focusTabId && tabs.some((t) => t.id === focusTabId) ? focusTabId : activeTabId;
+          const onTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+            const moveFocus = (next: OpenTab) => {
+              event.preventDefault();
+              setFocusTabId(next.id);
+              stripRef.current
+                ?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(next.id)}"] .tab-main`)
+                ?.focus();
+            };
+            if (event.key === "ArrowLeft" && tabs.length > 0) {
+              moveFocus(tabs[(tabIndex - 1 + tabs.length) % tabs.length]);
+            } else if (event.key === "ArrowRight" && tabs.length > 0) {
+              moveFocus(tabs[(tabIndex + 1) % tabs.length]);
+            } else if (event.key === "Home" && tabs.length > 0) {
+              moveFocus(tabs[0]);
+            } else if (event.key === "End" && tabs.length > 0) {
+              moveFocus(tabs[tabs.length - 1]);
+            } else if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              if (dragId === null) tabsStore.activate(tab.id);
+            } else if (event.key === "Delete") {
+              event.preventDefault();
+              tabsStore.close(tab.id);
+            }
+          };
+          return (
+            <div
+              key={tab.id}
+              data-tab-id={tab.id}
+              role="presentation"
+              className={`tab${tab.id === activeTabId ? " active" : ""}${tab.id === dragId ? " dragging" : ""}${
+                dropBefore === tab.id && dragId !== null ? " drop-before" : ""
+              }`}
+              draggable
+              onDragStart={(e) => startReferenceDrag(e.dataTransfer, makeDocReference(tab.path))}
+              onContextMenu={(e) => onContextMenu(e, tab.id)}
+              onPointerDown={(e) => onPointerDown(e, tab.id)}
+              onPointerMove={onPointerMove}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
             >
-              ×
-            </button>
-          </div>
-        ))}
+              <div
+                className="tab-main"
+                role="tab"
+                aria-selected={tab.id === activeTabId}
+                tabIndex={tab.id === rovingId ? 0 : -1}
+                title={tab.path}
+                onFocus={() => setFocusTabId(tab.id)}
+                onKeyDown={onTabKeyDown}
+                onClick={() => dragId === null && tabsStore.activate(tab.id)}
+              >
+                <span className="tab-glyph">{
+                  tab.kind === "preview"
+                    ? "◳"
+                    : /\.docx$/i.test(tab.path)
+                      ? "DOC"
+                      : /\.pptx$/i.test(tab.path)
+                        ? "PPT"
+                        : /\.xlsx$/i.test(tab.path)
+                          ? "XLS"
+                          : /\.html?$/i.test(tab.path)
+                            ? "<>"
+                            : /\.txt$/i.test(tab.path)
+                              ? "TXT"
+                              : "M↓"
+                }</span>
+                <span className="tab-name">{base(tab.path)}</span>
+                {marker(tab)}
+              </div>
+              <button
+                type="button"
+                className="tab-close"
+                aria-label={`关闭 ${base(tab.path)}`}
+                title="关闭"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  tabsStore.close(tab.id);
+                }}
+              >
+                ×
+              </button>
+            </div>
+          );
+        })}
         {/* 末尾落点指示（拖到最右） */}
         {dragId !== null && dropBefore === null && <span className="tab-drop-end" aria-hidden="true" />}
         {ctxMenu && ctxMenuItems && (

@@ -37,12 +37,12 @@ flex: none;
 padding: var(--rm-page-margin-top, var(--rm-page-margin-y)) var(--rm-page-margin-right, var(--rm-page-margin-x)) var(--rm-page-margin-bottom, var(--rm-page-margin-y)) var(--rm-page-margin-left, var(--rm-page-margin-x));
 padding-bottom: calc(var(--rm-page-margin-bottom, var(--rm-page-margin-y)) + var(--rm-page-end-fill, 0px));
 min-height: var(--rm-page-height);
-background: var(--ed-page-bg, var(--page-paper));
 border: none;
 border-radius: 0;
-box-shadow: 0 1px 10px rgba(43, 48, 43, 0.14);
 position:relative;
 isolation:isolate;
+background:transparent;
+box-shadow:none;
 font-family:var(--rm-doc-font,serif);
 font-size:var(--rm-doc-font-size,10.5pt);
 line-height:var(--rm-doc-line-height,1.15);
@@ -155,7 +155,7 @@ color:var(--rm-doc-color,#1f2328)
 }
 
 .editor-paper .ProseMirror .ed-protected-object-selected[data-docx-protected="1"]:not(:has(> .ed-textbox-frame)) {
-  outline: 2px solid var(--blue, #2563eb);
+  outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -225,7 +225,7 @@ color:var(--rm-doc-color,#1f2328)
 }
 
 .ed-protected-object-selected > .ed-textbox-frame > .ed-textbox-outline {
-  border: 1.5px solid var(--blue, #2563eb);
+  border: 1.5px solid var(--blue);
 }
 
 .ed-textbox-edge {
