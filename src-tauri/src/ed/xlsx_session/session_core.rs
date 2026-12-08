@@ -146,6 +146,7 @@ pub fn open_or_get_session_with_options(
         persisted_revision: 0,
         persisted_fingerprint: initial_fp,
         recovered_from_wal: false,
+        wal_recovery: None,
         disk_baseline_sha256: overview.sha256.clone(),
         origin,
         active_base_checkpoint_id: None,

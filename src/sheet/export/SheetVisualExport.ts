@@ -24,13 +24,15 @@ export interface RangeVisualOptions {
   maxWidth?: number;
   maxHeight?: number;
   fontSize?: number;
+  /** 可测试的导出格数上限；默认 20,000 格，超限显式失败而非遍历全表。 */
+  maxCells?: number;
 }
 
-export interface RangeVisualResult {
-  svg: string;
-  width: number;
-  height: number;
-}
+export const RANGE_VISUAL_MAX_CELLS = 20_000;
+
+export type RangeVisualResult =
+  | { ok: true; svg: string; width: number; height: number }
+  | { ok: false; reason: string };
 
 export function escapeXmlText(raw: string): string {
   return raw
@@ -56,6 +58,14 @@ export function buildRangeSvg(
 ): RangeVisualResult {
   const rows = range.endRow - range.startRow + 1;
   const cols = range.endCol - range.startCol + 1;
+  const maxCells = options.maxCells ?? RANGE_VISUAL_MAX_CELLS;
+  const cellCount = rows * cols;
+  if (cellCount > maxCells) {
+    return {
+      ok: false,
+      reason: `选中 ${cellCount} 格，超过视觉导出上限 ${maxCells} 格；请缩小选区或分批导出`,
+    };
+  }
   const baseFont = options.fontSize ?? 12;
   const sizeAt = (source: SizeSource, index: number): number =>
     typeof source === "function" ? source(index) : (source[index] ?? 0);
@@ -154,7 +164,7 @@ export function buildRangeSvg(
   }
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.ceil(totalW)}" height="${Math.ceil(totalH)}" viewBox="0 0 ${Math.ceil(totalW)} ${Math.ceil(totalH)}"><rect x="0" y="0" width="100%" height="100%" fill="#FFFFFF"/>${parts.join("")}</svg>`;
-  return { svg, width: Math.ceil(totalW), height: Math.ceil(totalH) };
+  return { ok: true, svg, width: Math.ceil(totalW), height: Math.ceil(totalH) };
 }
 
 /** 把画布内图表 SVG DOM 序列化为字符串（补 xmlns，避免离线栅格化失败）。 */

@@ -159,6 +159,8 @@ export interface XlsxSessionSnapshot {
   canRedo: boolean;
   pendingProposalIds?: string[];
   recoveredFromWal?: boolean;
+  /** 崩溃恢复可观测状态：recovered / discarded_*（缺失表示未发生 WAL 恢复）。 */
+  walRecovery?: string | null;
   diskBaselineSha256: string;
   overview: XlsxWorkbookOverview;
 }

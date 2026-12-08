@@ -1207,6 +1207,35 @@ describe("XlsxProposalSummary（WP-3.3 提案变更摘要）", () => {
     expect(summary.tags).toEqual(
       expect.arrayContaining(["布局", "冻结", "筛选", "图表", "条件格式", "数据验证"]),
     );
+    const deletion = summarizeXlsxProposalChanges({
+      ops: [
+        {
+          opKind: "layoutDelta",
+          sheetId: "1",
+          before: {
+            charts: [{ id: "old-1" }, { id: "old-2" }],
+            conditionalFormats: [{ sqref: "A1:A2" }],
+            dataValidations: [{ sqref: "B1:B2" }],
+            autoFilterRef: "A1:B5",
+          },
+          after: {
+            charts: [],
+            conditionalFormats: [],
+            dataValidations: [],
+            autoFilterRef: null,
+          },
+        },
+      ],
+    });
+    expect(deletion.tags).toEqual(
+      expect.arrayContaining(["图表", "条件格式", "数据验证", "筛选"]),
+    );
+    const deletionLabels = deletion.items.map((item) => item.label);
+    expect(deletionLabels).toContain("图表 −2");
+    expect(deletionLabels).toContain("条件格式 −1");
+    expect(deletionLabels).toContain("数据验证 −1");
+    expect(deletionLabels).toContain("筛选已清除");
+
     const labels = summary.items.map((item) => item.label);
     expect(labels).toContain("列宽 ×1");
     expect(labels).toContain("冻结 1 行 / 0 列");
@@ -1280,6 +1309,8 @@ describe("buildRangeSvg（WP-3.4b 选区视觉导出）", () => {
         merges: [],
       },
     );
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
     expect(out.svg).toContain("<svg");
     expect(out.svg).toContain('viewBox="0 0 180 48"');
     expect(out.svg).toContain("&lt;A&amp;B&gt;");
@@ -1304,6 +1335,8 @@ describe("buildRangeSvg（WP-3.4b 选区视觉导出）", () => {
         merges: [{ startRow: 0, startCol: 0, endRow: 0, endCol: 1, refA1: "A1:B1" }],
       },
     );
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
     expect(out.svg).toContain('width="180.00"');
     expect(out.svg).toContain("标题");
     expect(out.svg).not.toContain("不应出现");
@@ -1316,7 +1349,16 @@ describe("buildRangeSvg（WP-3.4b 选区视觉导出）", () => {
       { startRow: 0, startCol: 0, endRow: 0, endCol: 1 },
       { colWidths: [1000, 1000], rowHeights: [100], maxWidth: 500 },
     );
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
     expect(out.width).toBeLessThanOrEqual(500);
     expect(out.height).toBeLessThanOrEqual(25);
+    const oversized = buildRangeSvg(
+      source,
+      { startRow: 0, startCol: 0, endRow: 1, endCol: 1 },
+      { colWidths: [100, 100], rowHeights: [20, 20], maxCells: 3 },
+    );
+    expect(oversized.ok).toBe(false);
+    if (!oversized.ok) expect(oversized.reason).toContain("超过视觉导出上限");
   });
 });

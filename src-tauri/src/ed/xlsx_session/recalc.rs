@@ -667,7 +667,15 @@ pub(super) fn rewrite_cross_sheet_references(
         patches,
     ) {
         Ok(result) => Ok(result.session),
-        Err(_) => Ok(snapshot),
+        Err(err) => Err(IpcError::new(
+            "ED_XLSX_CROSS_SHEET_REWRITE_FAILED",
+            &format!(
+                "工作表重命名/删除后重写跨表公式失败（{}）：{}；请重试或手工核对公式",
+                err.code, err.message
+            ),
+            true,
+            false,
+        )),
     }
 }
 

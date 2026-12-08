@@ -3460,3 +3460,52 @@ use std::sync::Arc;
         assert!(close_session(&ws_id, "batch.xlsx").unwrap());
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    // covers: BR-ED-DATA-011
+    #[test]
+    fn wal_recovery_exposes_recovered_and_discarded_states() {
+        let root = std::env::temp_dir().join(format!("binder-wal-state-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let ws = format!("ws-wal-state-{}", uuid::Uuid::new_v4());
+        let blank = create_blank_xlsx_bytes(Some("WAL")).unwrap();
+        let sha = sha256_hex(&blank);
+        std::fs::write(root.join("wal.xlsx"), &blank).unwrap();
+        let rec = register_editable_xlsx(&root, "wal.xlsx", "created", None, &sha).unwrap();
+
+        let s0 = open_or_get_session(&root, &ws, "wal.xlsx", false, false).unwrap();
+        commit_transaction(
+            &root,
+            &ws,
+            "wal.xlsx",
+            "wal-recover-1",
+            s0.revision,
+            "manual",
+            vec![XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 0,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number(1.0),
+                },
+            }],
+        )
+        .unwrap();
+        let wal = super::wal::wal_path(&root, &rec.artifact_id);
+        assert!(wal.exists(), "未保存事务必须落 WAL");
+        let _ = close_session(&ws, "wal.xlsx");
+
+        let recovered = open_or_get_session(&root, &ws, "wal.xlsx", false, false).unwrap();
+        assert!(recovered.recovered_from_wal);
+        assert_eq!(recovered.wal_recovery.as_deref(), Some("recovered"));
+        let _ = close_session(&ws, "wal.xlsx");
+
+        std::fs::write(&wal, "not-a-wal-record\n").unwrap();
+        let discarded = open_or_get_session(&root, &ws, "wal.xlsx", false, false).unwrap();
+        assert!(!discarded.recovered_from_wal);
+        assert_eq!(
+            discarded.wal_recovery.as_deref(),
+            Some("discarded_invalid_wal")
+        );
+        let _ = close_session(&ws, "wal.xlsx");
+        let _ = std::fs::remove_dir_all(&root);
+    }

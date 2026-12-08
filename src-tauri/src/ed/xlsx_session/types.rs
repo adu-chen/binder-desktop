@@ -389,6 +389,8 @@ pub struct XlsxSession {
     pub(super) persisted_fingerprint: u64,
     /// 是否由崩溃恢复 WAL 重放了未保存事务。
     pub(super) recovered_from_wal: bool,
+    /// WAL 恢复/丢弃的可观测状态（`recovered` / `discarded_*` / None），供 UI/故障注入核对。
+    pub(super) wal_recovery: Option<String>,
     pub disk_baseline_sha256: String,
     /// 打开会话时冻结的不可变原始工作簿基线（跨 `⌘S` 永不覆写）。
     pub(super) origin: SessionOrigin,
@@ -540,6 +542,8 @@ pub struct XlsxSessionSnapshot {
     pub pending_proposal_ids: Vec<String>,
     #[serde(default)]
     pub recovered_from_wal: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wal_recovery: Option<String>,
     pub disk_baseline_sha256: String,
     pub overview: XlsxWorkbookOverview,
 }
@@ -853,6 +857,7 @@ impl XlsxSession {
             can_redo,
             pending_proposal_ids: self.pending_proposal_ids(),
             recovered_from_wal: self.recovered_from_wal,
+            wal_recovery: self.wal_recovery.clone(),
             disk_baseline_sha256: self.disk_baseline_sha256.clone(),
             overview,
         }

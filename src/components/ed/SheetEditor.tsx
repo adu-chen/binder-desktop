@@ -3504,6 +3504,10 @@ export function SheetEditor({
       merges: activeSheet.merges,
       styles: snapshot?.overview.styles ?? [],
     });
+    if (!visual.ok) {
+      setErrorMsg(`[EXPORT_VISUAL_FAILED] ${visual.reason}`);
+      return;
+    }
     void exportSvgVisual(
       visual.svg,
       visual.width,

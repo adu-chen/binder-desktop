@@ -163,6 +163,7 @@ pub(super) fn try_recover_session(
     disk_sha256: &str,
     ses: &mut XlsxSession,
 ) -> bool {
+    ses.wal_recovery = None;
     let path = wal_path(ws_root, artifact_id);
     let Ok(raw) = fs::read_to_string(&path) else {
         return false;
@@ -187,11 +188,19 @@ pub(super) fn try_recover_session(
     }
 
     let Some(XlsxWalRecord::SessionOpened { origin_sha256, .. }) = records.first() else {
+        ses.wal_recovery = Some("discarded_invalid_wal".to_string());
+        eprintln!(
+            "[xlsx-wal] event=discard reason=invalid_or_truncated_wal artifact={artifact_id}"
+        );
         clear_wal_and_checkpoints(ws_root, artifact_id);
         return false;
     };
     if origin_sha256 != disk_sha256 {
         // 磁盘基线已被外部修改或保存覆盖，陈旧 WAL 失效
+        ses.wal_recovery = Some("discarded_stale_wal".to_string());
+        eprintln!(
+            "[xlsx-wal] event=discard reason=stale_wal artifact={artifact_id}"
+        );
         clear_wal_and_checkpoints(ws_root, artifact_id);
         return false;
     }
@@ -280,6 +289,10 @@ pub(super) fn try_recover_session(
     }
 
     if !replay_ok {
+        ses.wal_recovery = Some("discarded_incomplete_checkpoint".to_string());
+        eprintln!(
+            "[xlsx-wal] event=discard reason=incomplete_checkpoint artifact={artifact_id}"
+        );
         ses.journal.clear();
         ses.undo_cursor = 0;
         ses.revision = 0;
@@ -297,6 +310,11 @@ pub(super) fn try_recover_session(
     ses.rebuild_overlay();
     if !ses.journal.is_empty() || ses.is_dirty() {
         ses.recovered_from_wal = true;
+        ses.wal_recovery = Some("recovered".to_string());
+        eprintln!(
+            "[xlsx-wal] event=recovered artifact={artifact_id} journal={}",
+            ses.journal.len()
+        );
         true
     } else {
         false

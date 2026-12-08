@@ -87,6 +87,7 @@ export function summarizeXlsxProposalChanges(
       pushSheet(op.sheetId);
       hasStructuralOrLayout = true;
       const after = op.after ?? {};
+      const before = op.before ?? {};
       const sheetId = op.sheetId ?? "";
       const entries: Array<[string, string]> = [];
       if (countEntries(after.colWidths ?? undefined) > 0) {
@@ -100,20 +101,40 @@ export function summarizeXlsxProposalChanges(
       }
       const hiddenRows = after.hiddenRows?.length ?? 0;
       const hiddenCols = after.hiddenCols?.length ?? 0;
+      const beforeHiddenRows = before.hiddenRows?.length ?? 0;
+      const beforeHiddenCols = before.hiddenCols?.length ?? 0;
       if (after.hiddenRows != null || after.hiddenCols != null) {
-        entries.push(["hidden", `隐藏 ${hiddenRows} 行 / ${hiddenCols} 列`]);
+        entries.push(
+          hiddenRows === 0 && hiddenCols === 0 && (beforeHiddenRows > 0 || beforeHiddenCols > 0)
+            ? ["hidden", `取消隐藏 ${beforeHiddenRows} 行 / ${beforeHiddenCols} 列`]
+            : ["hidden", `隐藏 ${hiddenRows} 行 / ${hiddenCols} 列`],
+        );
       }
       if (after.autoFilterRef != null) {
         entries.push(["filter", `筛选区 ${after.autoFilterRef || "清除"}`]);
+      } else if (before.autoFilterRef != null) {
+        entries.push(["filter", "筛选已清除"]);
       }
-      if (layoutCount(after.charts) > 0) {
-        entries.push(["chart", `图表 ×${layoutCount(after.charts)}`]);
+      const beforeCharts = layoutCount(before.charts);
+      const afterCharts = layoutCount(after.charts);
+      if (afterCharts > 0) {
+        entries.push(["chart", `图表 ×${afterCharts}`]);
+      } else if (beforeCharts > 0) {
+        entries.push(["chart", `图表 −${beforeCharts}`]);
       }
-      if (layoutCount(after.conditionalFormats) > 0) {
-        entries.push(["conditionalFormat", `条件格式 ×${layoutCount(after.conditionalFormats)}`]);
+      const beforeCf = layoutCount(before.conditionalFormats);
+      const afterCf = layoutCount(after.conditionalFormats);
+      if (afterCf > 0) {
+        entries.push(["conditionalFormat", `条件格式 ×${afterCf}`]);
+      } else if (beforeCf > 0) {
+        entries.push(["conditionalFormat", `条件格式 −${beforeCf}`]);
       }
-      if (layoutCount(after.dataValidations) > 0) {
-        entries.push(["dataValidation", `数据验证 ×${layoutCount(after.dataValidations)}`]);
+      const beforeDv = layoutCount(before.dataValidations);
+      const afterDv = layoutCount(after.dataValidations);
+      if (afterDv > 0) {
+        entries.push(["dataValidation", `数据验证 ×${afterDv}`]);
+      } else if (beforeDv > 0) {
+        entries.push(["dataValidation", `数据验证 −${beforeDv}`]);
       }
       if (after.pageSetup != null) {
         entries.push(["pageSetup", "页面设置"]);
