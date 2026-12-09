@@ -1,0 +1,20 @@
+{
+  "id": "GOV-RULE-PROPOSAL-05",
+  "task_type": "GOVERNANCE_CHANGE",
+  "governance_phase": "PLANNING",
+  "status": "PENDING",
+  "confirmation": "PENDING",
+  "confirmation_basis": "2026-12-09 人类要求收尾；仅出草案，未改任何受保护文档。",
+  "issue_trace": ".governance/issues/GOV-RULE-PROPOSAL-05.md",
+  "scope_reason": "为 SYS/PRV/DOC/ENT 剩余 31 条无规则符号起草 5 条规则：设置页视图、焦点陷阱、应用壳、字体解码结构、项目媒体导入写回、遥测开关（含既有规则改绑）。",
+  "allowed_files": [
+    ".governance/issues/GOV-RULE-PROPOSAL-05.md",
+    ".governance/scopes/GOV-RULE-PROPOSAL-05.json",
+    ".governance/issues/GOV-ANCHOR-ALIGN-01.md"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "草案未生效：需人类逐条批准后才能改 SYS/PRV/DOC/ENT 设计文档并补 30 条标注。"
+  ]
+}
