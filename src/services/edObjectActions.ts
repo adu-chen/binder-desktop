@@ -65,10 +65,26 @@ const KIND_BY_NODE: Record<string, ObjectKind> = {
   protectedDocxObject: "protectedDocxObject",
 };
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-312
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NodeTypeName | out=ObjectKindOrNull | does_not=own_decision
+ */
 export function objectKindOf(nodeTypeName: string): ObjectKind | null {
   return KIND_BY_NODE[nodeTypeName] ?? null;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-313
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NodeTypeName | out=EditorObjectBoolean | does_not=own_decision
+ */
 export function isEditorObject(nodeTypeName: string): boolean {
   return objectKindOf(nodeTypeName) !== null;
 }
@@ -79,6 +95,14 @@ export interface ActionContext {
 }
 
 /** 返回该对象当前可执行的动作列表。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-314
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ObjectKindAndContext | out=ObjectActionList | does_not=own_decision
+ */
 export function actionsForObject(
   kind: ObjectKind,
   context: ActionContext = {},
@@ -90,6 +114,14 @@ export function actionsForObject(
 }
 
 /** 诊断：列出全部对象类型与其动作（供工具栏/面板接入时对照）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-315
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NoInput | out=ObjectActionMatrix | does_not=own_decision
+ */
 export function objectActionMatrix(): Array<{ kind: ObjectKind; actions: ObjectActionId[] }> {
   return (Object.keys(KIND_ACTIONS) as ObjectKind[]).map((kind) => ({
     kind,
@@ -101,6 +133,14 @@ export function objectActionMatrix(): Array<{ kind: ObjectKind; actions: ObjectA
 const TOOLBAR_ACTIONS: ObjectActionId[] = ["selectAll", "moveUp", "moveDown", "duplicate", "delete", "properties"];
 
 /** 选中对象时浮动条应显示的动作；只读受保护对象不展示浮动条动作。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-316
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ObjectKindAndContext | out=ToolbarActionList | does_not=own_decision
+ */
 export function toolbarActionsFor(kind: ObjectKind, context: ActionContext = {}): ObjectAction[] {
   if (context.readOnly) return [];
   return actionsForObject(kind, context).filter((action) => TOOLBAR_ACTIONS.includes(action.id));
@@ -109,6 +149,14 @@ export function toolbarActionsFor(kind: ObjectKind, context: ActionContext = {})
 /** 右键菜单动作：不重复"整表选中"（右键时已定位到对象），保留属性入口。 */
 const CONTEXT_ACTIONS: ObjectActionId[] = ["moveUp", "moveDown", "duplicate", "delete", "properties"];
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-317
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ObjectKindAndContext | out=ContextActionList | does_not=own_decision
+ */
 export function contextActionsFor(kind: ObjectKind, context: ActionContext = {}): ObjectAction[] {
   return actionsForObject(kind, context).filter((action) => CONTEXT_ACTIONS.includes(action.id));
 }

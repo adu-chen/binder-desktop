@@ -10,6 +10,14 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 export type ObjectMoveDirection = -1 | 1;
 
 /** 节点在文档中的起始位置（未做边界校验）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-428
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=TransactionAndPosition | out=ObjectNodeOrNull | does_not=own_decision
+ */
 export function objectNodeAt(tr: Transaction, pos: number): PMNode | null {
   const node = tr.doc.nodeAt(pos);
   if (!node) return null;
@@ -17,6 +25,14 @@ export function objectNodeAt(tr: Transaction, pos: number): PMNode | null {
 }
 
 /** 上移/-1 下移/1；到达文档边界时返回 false。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-464
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=TransactionAndObjectPosition | out=ObjectMoved | effect=memory | does_not=own_db_truth
+ */
 export function moveObject(tr: Transaction, pos: number, direction: ObjectMoveDirection): boolean {
   const node = objectNodeAt(tr, pos);
   if (!node) return false;
@@ -36,6 +52,14 @@ export function moveObject(tr: Transaction, pos: number, direction: ObjectMoveDi
 }
 
 /** 删除对象。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-465
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=TransactionAndObjectPosition | out=ObjectDeleted | effect=memory | does_not=own_db_truth
+ */
 export function deleteObject(tr: Transaction, pos: number): boolean {
   const node = objectNodeAt(tr, pos);
   if (!node) return false;
@@ -44,6 +68,14 @@ export function deleteObject(tr: Transaction, pos: number): boolean {
 }
 
 /** 复制对象（紧随其后插入一份）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-466
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=TransactionAndObjectPosition | out=ObjectDuplicated | effect=memory | does_not=own_db_truth
+ */
 export function duplicateObject(tr: Transaction, pos: number): boolean {
   const node = objectNodeAt(tr, pos);
   if (!node) return false;
@@ -52,6 +84,14 @@ export function duplicateObject(tr: Transaction, pos: number): boolean {
 }
 
 /** 更新对象属性（浅合并）；对象不存在时返回 false。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-467
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=TransactionAndAttrPatch | out=ObjectAttrsUpdated | effect=memory | does_not=own_db_truth
+ */
 export function updateObjectAttrs(
   tr: Transaction,
   pos: number,
@@ -76,6 +116,14 @@ export type ObjectWrapMode =
  * - 收敛属性互斥：非 front/behind 模式清零浮动偏移；image 清理遗留 display="block"；
  * - 句中图片保护：当图片位于含文字段落内部且切换为 topBottom / square-left / square-right 时，
  *   自动提升为该段落前的独立锚点图片段落，避免撕裂所在句子。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-468
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=TransactionAndWrapMode | out=ObjectWrapModeSet | effect=memory | does_not=own_db_truth
  */
 export function setObjectWrapMode(
   tr: Transaction,
@@ -120,6 +168,14 @@ export function setObjectWrapMode(
 }
 
 /** 更新浮动对象（front/behind）的画布相对偏移坐标（px）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-469
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=TransactionAndLayoutOffset | out=ObjectOffsetSet | effect=memory | does_not=own_db_truth
+ */
 export function setObjectLayoutOffset(
   tr: Transaction,
   pos: number,

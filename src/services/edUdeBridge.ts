@@ -84,6 +84,14 @@ export function getEditorUdeState(relPath: string): DocxUniversalState | null {
  * - 活跃文档：在 TipTap `EditorView` 上单事务原子提交（1 步可撤销），并同步更新 `v2SessionStore`；
  * - 无头/后台文档：直接在 `v2SessionStore` 上零 DOM 原子提交并同步非内容域覆写。
  */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-471
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=RelPathAndUdeTransaction | out=UdeTransactionResult | effect=memory | does_not=own_db_truth
+ */
 export function executeEditorUdeTransaction(
   relPath: string,
   request: UdeTransactionRequest,
@@ -107,22 +115,54 @@ export function executeEditorUdeTransaction(
   return runUdeTransactionOnV2Session(relPath, request);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-QUERY-ED-ED-EDIT-431
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=RelPathAndBlockFilter | out=BlockSnapshotList | does_not=own_decision
+ */
 export function queryEditorDocxBlocks(relPath: string, filter?: BlockQueryFilter): BlockQueryHit[] {
   const state = getEditorUdeState(relPath);
   return state ? queryBlocks(state, filter) : [];
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-QUERY-ED-ED-EDIT-432
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=RelPathAndSpanFilter | out=SpanQueryResult | does_not=own_decision
+ */
 export function queryEditorDocxSpans(relPath: string, filter: SpanQueryFilter): SpanQueryHit[] {
   const state = getEditorUdeState(relPath);
   return state ? querySpans(state, filter) : [];
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-QUERY-ED-ED-EDIT-433
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=RelPathAndTableCellFilter | out=TableCellQueryResult | does_not=own_decision
+ */
 export function queryEditorDocxTableCells(relPath: string, filter: TableCellQueryFilter): TableCellQueryHit[] {
   const state = getEditorUdeState(relPath);
   return state ? queryTableCells(state, filter) : [];
 }
 
 /** 从活跃 TipTap 编辑器的 `PaginationExtension` 实时提取分页几何指标，打通 LayoutGeometryFeedback 与 Linter Rule 15 闭环。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-436
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=RelPath | out=LayoutGeometryMetrics | does_not=own_decision
+ */
 export function extractActiveEditorLayoutMetrics(relPath: string): LayoutGeometryMetrics | undefined {
   const active = resolveActiveEditorForPath(relPath);
   if (!active || !active.view?.dom) return undefined;
@@ -172,6 +212,14 @@ export function extractActiveEditorLayoutMetrics(relPath: string): LayoutGeometr
   return { totalPages, blockMetrics };
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-QUERY-ED-ED-EDIT-434
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=RelPathAndLayoutMetrics | out=DocxOverviewProjection | does_not=own_decision
+ */
 export function projectEditorDocxOverview(
   relPath: string,
   layoutMetrics?: LayoutGeometryMetrics,
@@ -182,6 +230,14 @@ export function projectEditorDocxOverview(
   return projectDocumentOverview(state, effectiveMetrics);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-QUERY-ED-ED-EDIT-435
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=RelPathAndProjectOptions | out=DocxBlockProjection | does_not=own_decision
+ */
 export function projectEditorDocxBlocks(
   relPath: string,
   options?: ProjectBlocksOptions,
@@ -199,6 +255,14 @@ export function projectEditorDocxBlocks(
  * - `abc`（五线谱）/ `mermaid` / `svg`：调用统一离屏渲染器生成 @2x 高清 PNG data URL；
  * - `functionPlot`（函数图像）：编译解析式生成坐标系 SVG 并栅格化为 @2x 高清 PNG data URL（无 Canvas 环境回落 SVG data URL）。
  * 若语法非法（如空谱面、非法函数式、违规 SVG），立即返回结构化 `UdeDiagnosticError` 供模型自纠偏。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-API-ED-ED-EDIT-360
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=UdeOperations | out=PreparedVisualOperations | does_not=own_decision
  */
 export async function prepareUdeVisualOperations(
   operations: readonly UdeOperation[],
@@ -529,6 +593,14 @@ export async function prepareUdeVisualOperations(
 }
 
 /** 编辑器端统一 DOCX 2.0 15 规则 Linter 入口（支持可选的分页几何反馈联动）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-QUERY-ED-ED-EDIT-437
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=RelPathAndLayoutMetrics | out=DocxLintResult | does_not=own_decision
+ */
 export function lintEditorDocx(
   relPath: string,
   layoutMetrics?: LayoutGeometryMetrics,

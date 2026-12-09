@@ -2298,3 +2298,83 @@ codes: UTIL-ED-ED-EDIT-311
 已采取动作: 保留纯工具标注；样式/形状语义归调用方与 BR-ED-DATA-001/005。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-312
+文件: src/services/edObjectActions.ts
+分类: VALID_EMPTY
+原因: objectKindOf 为纯对象/表格操作的解析或元数据计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；对象与表格语义归 BR-ED-DATA-001/003/007 的行为块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-313
+文件: src/services/edObjectActions.ts
+分类: VALID_EMPTY
+原因: isEditorObject 为纯对象/表格操作的解析或元数据计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；对象与表格语义归 BR-ED-DATA-001/003/007 的行为块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-314
+文件: src/services/edObjectActions.ts
+分类: VALID_EMPTY
+原因: actionsForObject 为纯对象/表格操作的解析或元数据计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；对象与表格语义归 BR-ED-DATA-001/003/007 的行为块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-315
+文件: src/services/edObjectActions.ts
+分类: VALID_EMPTY
+原因: objectActionMatrix 为纯对象/表格操作的解析或元数据计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；对象与表格语义归 BR-ED-DATA-001/003/007 的行为块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-316
+文件: src/services/edObjectActions.ts
+分类: VALID_EMPTY
+原因: toolbarActionsFor 为纯对象/表格操作的解析或元数据计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；对象与表格语义归 BR-ED-DATA-001/003/007 的行为块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-317
+文件: src/services/edObjectActions.ts
+分类: VALID_EMPTY
+原因: contextActionsFor 为纯对象/表格操作的解析或元数据计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；对象与表格语义归 BR-ED-DATA-001/003/007 的行为块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-318
+文件: src/services/edTableOps.ts
+分类: VALID_EMPTY
+原因: parseTableOperation 为纯对象/表格操作的解析或元数据计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；对象与表格语义归 BR-ED-DATA-001/003/007 的行为块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-319
+文件: src/services/edTableOps.ts
+分类: VALID_EMPTY
+原因: parseTableEditPayload 为纯对象/表格操作的解析或元数据计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；对象与表格语义归 BR-ED-DATA-001/003/007 的行为块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-320
+文件: src/services/edTableOps.ts
+分类: VALID_EMPTY
+原因: projectTables 为纯对象/表格操作的解析或元数据计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；对象与表格语义归 BR-ED-DATA-001/003/007 的行为块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-321
+文件: src/services/edTableOps.ts
+分类: VALID_EMPTY
+原因: summarizeTableOperation 为纯对象/表格操作的解析或元数据计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；对象与表格语义归 BR-ED-DATA-001/003/007 的行为块。
+需要人类介入: 否
+已解决: 否

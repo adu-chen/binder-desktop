@@ -81,6 +81,14 @@ function parseCoordinate(value: unknown): TableCoordinate | null {
  * 将不可信 JSON 收紧为 TableOperation。前端在执行前再校验一次，避免历史 Diff、模型输出或 IPC 载荷
  * 因缺字段在执行器内抛异常。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-318
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=UnknownPayload | out=TableOperationOrNull | does_not=own_decision
+ */
 export function parseTableOperation(value: unknown): TableOperation | null {
   if (!isRecord(value) || typeof value.op !== "string" || value.html !== undefined || value.content !== undefined) return null;
   switch (value.op) {
@@ -118,6 +126,14 @@ export function parseTableOperation(value: unknown): TableOperation | null {
 }
 
 /** 解析来自 Rust 投影或持久化历史的不可信表格 Diff 载荷。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-319
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=UnknownPayload | out=TableEditPayloadOrUndefined | does_not=own_decision
+ */
 export function parseTableEditPayload(value: unknown): TableEditPayload | undefined {
   if (!isRecord(value) || typeof value.tableId !== "string" || !value.tableId.trim() || typeof value.fingerprint !== "string" || !value.fingerprint.trim() || !Array.isArray(value.operations)) return undefined;
   const operations = value.operations.map(parseTableOperation);
@@ -226,6 +242,14 @@ function snapshotFor(table: PMNode, tablePos: number, ordinal: number, doc: PMNo
 }
 
 /** 将当前 PM 文档投影为代理可读的表格目录。无 tableId 的表会由 TableIdExtension 随后补齐。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-320
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorDoc | out=TableSnapshotList | does_not=own_decision
+ */
 export function projectTables(doc: PMNode): TableSnapshot[] {
   const out: TableSnapshot[] = [];
   doc.descendants((node, pos) => {
@@ -237,12 +261,28 @@ export function projectTables(doc: PMNode): TableSnapshot[] {
   return out;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-QUERY-ED-ED-EDIT-429
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=NoInput | out=TableSnapshotList | does_not=own_decision
+ */
 export function listActiveTables(): TableSnapshot[] {
   const editor = getActiveEditor();
   return editor ? projectTables(editor.state.doc) : [];
 }
 
 /** 当前光标所在表格的快照；人工工具条与代理能力投影必须使用同一判定。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-QUERY-ED-ED-EDIT-430
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=OptionalEditor | out=TableSnapshotOrNull | does_not=own_decision
+ */
 export function activeTableSnapshot(editor = getActiveEditor()): TableSnapshot | null {
   if (!editor) return null;
   // nodesBetween(selection.from, selection.to) 不包含选区所在的祖先节点；先兼容整表 NodeSelection，再从 $from 向上找单元格内光标。
@@ -502,6 +542,14 @@ export function applyTableOperations(payload: TableEditPayload, focusTableId?: s
 }
 
 /** 人工邻近控件的文档流移动入口；仅允许顶层表格跨一个非表格块交换位置。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-470
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=MoveDirection | out=TableOpResult | effect=memory | does_not=own_db_truth
+ */
 export function moveActiveTable(direction: "up" | "down"): TableOpResult | { ok: false; reason: string } {
   const editor = getActiveEditor();
   if (!editor) return { ok: false, reason: "no_active_editor" };
@@ -513,6 +561,14 @@ export function moveActiveTable(direction: "up" | "down"): TableOpResult | { ok:
   );
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-321
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TableOperation | out=TableOperationSummary | does_not=own_decision
+ */
 export function summarizeTableOperation(op: TableOperation): string {
   switch (op.op) {
     case "insert_row": return `在第 ${op.at + 1} 行前插入一行`;
