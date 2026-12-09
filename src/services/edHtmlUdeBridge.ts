@@ -201,6 +201,14 @@ const HTML_BRIDGE_OP_CATALOG: HtmlOpCatalogEntry[] = [
   },
 ];
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-QUERY-ED-ED-EDIT-465
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=NoInput | out=HtmlOpCatalog | does_not=own_db_truth
+ */
 export function getHtmlOpCatalog(domain?: string, query?: string) {
   const normDomain = domain?.trim().toLowerCase() ?? "all";
   const normQuery = query?.trim().toLowerCase() ?? "";
@@ -261,6 +269,14 @@ function foldSnippet(raw: string, maxChars = 4000): string {
   return `${folded.slice(0, maxChars)}\n<!-- truncated (${folded.length} chars) -->`;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-QUERY-ED-ED-EDIT-466
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=HtmlSourceText | out=HtmlDocumentInspection | does_not=own_db_truth
+ */
 export async function inspectHtmlDocument(
   relPath: string,
   mode: HtmlInspectMode = "overview",
@@ -503,6 +519,14 @@ export interface HtmlStageRequest {
   dryRun?: boolean;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-EFFECT-ED-ED-EDIT-523
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=HtmlEditTransaction | out=StagedHtmlEdit | effect=memory | does_not=own_db_truth
+ */
 export async function stageHtmlEditTransaction(relPath: string, req: HtmlStageRequest) {
   const session = await ensureHtmlUdeSessionReady(relPath);
   if (!session) {

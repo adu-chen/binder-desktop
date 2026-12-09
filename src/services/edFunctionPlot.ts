@@ -65,6 +65,14 @@ function niceStep(span: number): number {
 const COLORS = ["#1D4ED8", "#C2410C", "#15803D", "#7C3AED", "#BE123C"];
 
 /** 生成函数图像 SVG（含坐标轴、刻度与多条曲线）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-399
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=FunctionPlotSpec | out=FunctionPlotSvgText | does_not=own_decision
+ */
 export function buildFunctionPlotSvg(options: FunctionPlotOptions): string {
   const width = options.width ?? 480;
   const height = options.height ?? 360;
@@ -201,6 +209,14 @@ export function buildFunctionPlotSvg(options: FunctionPlotOptions): string {
 }
 
 /** 简易统计：用于诊断与测试（是否含曲线、是否越界采样）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-400
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=FunctionPlotSpec | out=FunctionPlotStats | does_not=own_decision
+ */
 export function plotStats(svg: string): { paths: number; hasAxes: boolean } {
   return {
     paths: (svg.match(/<path /g) ?? []).length,

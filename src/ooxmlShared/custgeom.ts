@@ -39,6 +39,14 @@ const a2r = (v: number) => (v / 60000) * DEG
  * earlier guides and built-in variables (w/h/ss/hc/vc/l/t/r/b/wdN/hdN/ssdN/cdN…,
  * angles in 1/60000 of a degree).
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-401
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=CustomGeometryAndGuides | out=EvaluatedGeometry | does_not=own_decision
+ */
 export function evalGuides(
   gds: Array<{ name: string; fmla: string }>,
   w: number,
@@ -192,6 +200,14 @@ const CMD_LETTER: Record<string, RawCmd['c']> = {
  * Extract and parse <a:custGeom> from a shape's raw XML.
  * shapeW/shapeH: element box in EMU (basis for guide evaluation; fallback space
  * when a path declares no w/h).
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-402
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawCustomGeometry | out=CustomGeometrySpec | does_not=own_decision
  */
 export function parseCustGeom(
   shapeXml: string,

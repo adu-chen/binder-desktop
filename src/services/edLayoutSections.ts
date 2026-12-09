@@ -14,6 +14,14 @@ export interface LayoutSectionLike {
 }
 
 /** 返回补齐的节点数；没有需要补的就完全不碰文档。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-403
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocxLayoutMetrics | out=AnnotatedLayoutSections | does_not=own_decision
+ */
 export function annotateLayoutSections(
   editor: Editor,
   sections: LayoutSectionLike[] | undefined | null,
@@ -61,6 +69,14 @@ export interface LayoutDiagnostic {
 }
 
 /** 分页诊断：把版面分节与实际节点归属放在一起看，确认索引是否对得上。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-404
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocxLayoutMetrics | out=LayoutDiagnostic | does_not=own_decision
+ */
 export function layoutDiagnostic(
   editor: Editor,
   sections: LayoutSectionLike[] | undefined | null,

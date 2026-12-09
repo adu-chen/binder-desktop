@@ -474,6 +474,14 @@ function validateUdeOperationFields(
   return { ok: true, diagnostics };
 }
 
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-528
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=UdeTransactionAndEditor | out=UdeTransactionExecuted | effect=memory | does_not=own_db_truth | consumer=BR-CORE-STATE-001
+ */
 export function executeUdeTransaction(
   state: DocxUniversalState,
   request: UdeTransactionRequest,
@@ -670,6 +678,14 @@ export function executeUdeTransaction(
 }
 
 /** 根据 `inverseSnapshot` 将正文与全部 8 大非内容域原子精确回滚到事务前状态。 */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-529
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=UdeTransactionId | out=UdeTransactionRolledBack | effect=memory | does_not=own_db_truth | consumer=BR-CORE-STATE-001
+ */
 export function rollbackUdeTransaction(
   state: DocxUniversalState,
   inverseSnapshot: UdeInverseSnapshot,

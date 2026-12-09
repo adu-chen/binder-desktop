@@ -98,6 +98,14 @@ function setOrRemoveMark(
 }
 
 /** 将三态 `SpanFormatPatch` 合并到基准 Mark 集合中，未指定字段严格保持不变。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-409
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=MarksAndFormatPatch | out=PatchedMarks | does_not=own_decision
+ */
 export function applyFormatPatchToMarks(
   schema: Schema,
   baseMarks: readonly Mark[],
@@ -388,6 +396,14 @@ export type PlanAndApplyResult =
  * 1. 全量前置校验（锚点解析 + 保护守卫 + 同块重叠检测）；
  * 2. 自底向上（descending PM pos）确定性排序；
  * 3. 在单一 ProseMirror `Transaction` 内原子执行。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-EFFECT-ED-ED-EDIT-527
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=EditorAndSpanOperations | out=SpanOperationsApplied | effect=memory | does_not=own_db_truth
  */
 export function planAndApplySpanOperations(
   state: EditorState,

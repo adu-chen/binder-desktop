@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T19:19:54.797Z -->
+<!-- 最后生成时间：2026-12-09T19:20:49.295Z -->
 
 ### 模块编码表
 
@@ -1509,9 +1509,9 @@
 | BR-DE-DATA-001-EFFECT-DE-DE-DIFF-317 | EFFECT | BR-DE-DATA-001 | src/services/deService.ts | 1577 | - |
 | BR-DE-DATA-002-RB-ED-DE-DIFF-028 | RB | BR-DE-DATA-002 term_ref: TERM-DE-004, TERM-ED-008 | src/services/edImageOps.ts | 547 | - |
 | BR-CORE-STATE-001-EFFECT-ED-WS-SAVE-001, BR-CORE-STATE-003-EFFECT-ED-WS-SAVE-001 | EFFECT | BR-CORE-STATE-001, BR-CORE-STATE-003 | src/services/edService.ts | 174 | ED-EDIT, WS-SAVE |
-| BR-DE-DATA-004-API-DE-DE-DIFF-301 | API | BR-DE-DATA-004 | src/services/xlsxService.ts | 815 | - |
-| BR-DE-DATA-004-API-DE-DE-DIFF-302 | API | BR-DE-DATA-004 | src/services/xlsxService.ts | 829 | - |
-| BR-DE-DATA-004-API-DE-DE-DIFF-304 | API | BR-DE-DATA-004 | src/services/xlsxService.ts | 845 | - |
+| BR-DE-DATA-004-API-DE-DE-DIFF-301 | API | BR-DE-DATA-004 | src/services/xlsxService.ts | 823 | - |
+| BR-DE-DATA-004-API-DE-DE-DIFF-302 | API | BR-DE-DATA-004 | src/services/xlsxService.ts | 837 | - |
+| BR-DE-DATA-004-API-DE-DE-DIFF-304 | API | BR-DE-DATA-004 | src/services/xlsxService.ts | 853 | - |
 | UTIL-DE-DE-DIFF-010 | UTIL | [] | src/store/deStore.ts | 62 | - |
 | UTIL-DE-DE-DIFF-011 | UTIL | [] | src/store/deStore.ts | 97 | - |
 | UTIL-DE-DE-DIFF-012 | UTIL | [] | src/store/deStore.ts | 153 | - |
@@ -2399,11 +2399,17 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-139, BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-139 | EFFECT | BR-ED-DATA-003, BR-CORE-STATE-001 | src/docxUde/sideDomains.ts | 19 | - |
 | UTIL-ED-ED-EDIT-072 | UTIL | [] | src/docxUde/sideDomains.ts | 32 | - |
 | UTIL-ED-ED-EDIT-090 | UTIL | [] | src/docxUde/sideDomains.ts | 60 | - |
+| UTIL-ED-ED-EDIT-408 | UTIL | [] | src/docxUde/sideDomains.ts | 102 | - |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-526 | EFFECT | BR-ED-DATA-001 | src/docxUde/sideDomains.ts | 285 | - |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-134, BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-134 | EFFECT | BR-ED-DATA-001, BR-CORE-STATE-001 | src/docxUde/spanOps.ts | 16 | - |
 | UTIL-ED-ED-EDIT-073 | UTIL | [] | src/docxUde/spanOps.ts | 30 | - |
+| UTIL-ED-ED-EDIT-409 | UTIL | [] | src/docxUde/spanOps.ts | 102 | - |
+| BR-ED-DATA-005-EFFECT-ED-ED-EDIT-527 | EFFECT | BR-ED-DATA-005 | src/docxUde/spanOps.ts | 401 | - |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-135, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-135 | EFFECT | BR-CORE-STATE-001, BR-ED-DATA-001 | src/docxUde/state.ts | 31 | - |
 | UTIL-ED-ED-EDIT-074 | UTIL | [] | src/docxUde/state.ts | 47 | - |
 | UTIL-ED-ED-EDIT-091 | UTIL | [] | src/docxUde/state.ts | 73 | - |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-528 | EFFECT | BR-CORE-STATE-001 | src/docxUde/state.ts | 478 | - |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-529 | EFFECT | BR-CORE-STATE-001 | src/docxUde/state.ts | 682 | - |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-137, BR-ED-DATA-007-DATA-ED-ED-EDIT-137 | DATA | BR-ED-DATA-003, BR-ED-DATA-007 | src/docxUde/styleCascade.ts | 5 | - |
 | UTIL-ED-ED-EDIT-358 | UTIL | [] | src/docxUde/styleCascade.ts | 65 | - |
 | UTIL-ED-ED-EDIT-359 | UTIL | [] | src/docxUde/styleCascade.ts | 95 | - |
@@ -2462,6 +2468,8 @@
 | BR-ED-DATA-010-QUERY-ED-ED-EDIT-464 | QUERY | BR-ED-DATA-010 | src/htmlUde/vault.ts | 71 | - |
 | UTIL-ED-ED-EDIT-390 | UTIL | [] | src/htmlUde/vault.ts | 94 | - |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-522 | EFFECT | BR-ED-DATA-010 | src/htmlUde/vault.ts | 153 | - |
+| UTIL-ED-ED-EDIT-401 | UTIL | [] | src/ooxmlShared/custgeom.ts | 43 | - |
+| UTIL-ED-ED-EDIT-402 | UTIL | [] | src/ooxmlShared/custgeom.ts | 205 | - |
 | UTIL-ED-ED-EDIT-264 | UTIL | [] | src/pptxEngine/v2SessionStore.ts | 20 | - |
 | UTIL-ED-ED-EDIT-265 | UTIL | [] | src/pptxEngine/v2SessionStore.ts | 32 | - |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-DOC-006 | src/pptxEngine/v2SessionStore.ts | 47 | - |
@@ -2504,16 +2512,25 @@
 | UTIL-ED-ED-EDIT-154 | UTIL | [] | src/services/edEditQueue.ts | 304 | - |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-447 | EFFECT | BR-CORE-STATE-001 | src/services/edEditQueue.ts | 327 | - |
 | UTIL-ED-ED-EDIT-155 | UTIL | [] | src/services/edEditQueue.ts | 349 | - |
+| UTIL-ED-ED-EDIT-399 | UTIL | [] | src/services/edFunctionPlot.ts | 69 | - |
+| UTIL-ED-ED-EDIT-400 | UTIL | [] | src/services/edFunctionPlot.ts | 213 | - |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-155, BR-AG-DATA-018-RB-ED-ED-EDIT-155 | RB | BR-ED-DATA-001, BR-AG-DATA-018 term_ref: TERM-ED-019 | src/services/edGeoMapRender.ts | 342 | AG-TOOL |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-120, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-120 | EFFECT | BR-CORE-STATE-001, BR-ED-DATA-001 | src/services/edHeadlessPm.ts | 168 | DE-DIFF |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-399 | EFFECT | BR-CORE-STATE-001 | src/services/edHeadlessPm.ts | 198 | - |
+| UTIL-ED-ED-EDIT-407 | UTIL | [] | src/services/edHeadlessPm.ts | 224 | - |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-524 | EFFECT | BR-ED-DATA-007 | src/services/edHeadlessPm.ts | 276 | - |
 | BR-ED-DATA-010-API-ED-ED-EDIT-168, BR-AG-DATA-018-API-ED-ED-EDIT-168 | API | BR-ED-DATA-010, BR-AG-DATA-018 | src/services/edHtmlUdeBridge.ts | 20 | AG-TURN |
+| BR-ED-DATA-010-QUERY-ED-ED-EDIT-465 | QUERY | BR-ED-DATA-010 | src/services/edHtmlUdeBridge.ts | 205 | - |
+| BR-ED-DATA-010-QUERY-ED-ED-EDIT-466 | QUERY | BR-ED-DATA-010 | src/services/edHtmlUdeBridge.ts | 273 | - |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-523 | EFFECT | BR-ED-DATA-010 | src/services/edHtmlUdeBridge.ts | 523 | - |
 | BR-ED-DATA-001-QUERY-ED-ED-EDIT-024, BR-ED-DATA-003-QUERY-ED-ED-EDIT-024 | QUERY | BR-ED-DATA-001, BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/edImageOps.ts | 251 | - |
 | BR-SYS-DATA-006-RB-ED-ED-EDIT-027, BR-ED-DATA-003-RB-ED-ED-EDIT-027 | RB | BR-SYS-DATA-006, BR-ED-DATA-003 term_ref: TERM-SYS-002, TERM-ED-008 | src/services/edImageOps.ts | 279 | - |
 | BR-ED-DATA-001-QUERY-ED-ED-EDIT-021, BR-ED-DATA-003-QUERY-ED-ED-EDIT-021 | QUERY | BR-ED-DATA-001, BR-ED-DATA-003 | src/services/edImageOps.ts | 624 | - |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-022, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-022, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-022 | EFFECT | BR-ED-DATA-001, BR-ED-DATA-003, BR-ED-STATE-001 | src/services/edImageOps.ts | 653 | - |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-023, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-023, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-023 | EFFECT | BR-ED-DATA-001, BR-ED-DATA-003, BR-ED-STATE-001 | src/services/edImageOps.ts | 694 | - |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-025, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-025, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-025 | EFFECT | BR-ED-DATA-001, BR-ED-DATA-003, BR-ED-STATE-001 term_ref: TERM-ED-008 | src/services/edImageOps.ts | 785 | - |
+| UTIL-ED-ED-EDIT-403 | UTIL | [] | src/services/edLayoutSections.ts | 18 | - |
+| UTIL-ED-ED-EDIT-404 | UTIL | [] | src/services/edLayoutSections.ts | 73 | - |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-401 | EFFECT | BR-CORE-STATE-001 | src/services/edLocate.ts | 37 | - |
 | BR-CORE-STATE-001-QUERY-ED-ED-EDIT-388 | QUERY | BR-CORE-STATE-001 | src/services/edLocate.ts | 53 | - |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-402 | EFFECT | BR-CORE-STATE-001 | src/services/edLocate.ts | 78 | - |
@@ -2658,36 +2675,40 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-498 | EFFECT | BR-ED-DATA-003 | src/services/edVisualRender.ts | 212 | - |
 | UTIL-ED-ED-EDIT-343 | UTIL | [] | src/services/edVisualRender.ts | 247 | - |
 | BR-ED-DATA-003-API-ED-ED-EDIT-364 | API | BR-ED-DATA-003 | src/services/edVisualRender.ts | 356 | - |
+| BR-ED-DATA-003-API-ED-ED-EDIT-367 | API | BR-ED-DATA-003 | src/services/fontService.ts | 22 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-525 | EFFECT | BR-ED-DATA-003 | src/services/fontService.ts | 38 | - |
 | UTIL-ED-ED-EDIT-326 | UTIL | [] | src/services/pinyinHelper.ts | 42 | - |
 | UTIL-ED-ED-EDIT-327 | UTIL | [] | src/services/pinyinHelper.ts | 68 | - |
 | UTIL-ED-ED-EDIT-328 | UTIL | [] | src/services/pinyinHelper.ts | 109 | - |
 | UTIL-ED-ED-EDIT-329 | UTIL | [] | src/services/pinyinHelper.ts | 124 | - |
 | UTIL-ED-ED-EDIT-330 | UTIL | [] | src/services/pinyinHelper.ts | 143 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-301 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 375 | - |
-| BR-ED-DATA-011-QUERY-ED-ED-EDIT-385 | QUERY | BR-ED-DATA-011 | src/services/xlsxService.ts | 398 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-323 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 424 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-335 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 450 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-333 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 475 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-334 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 493 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-324 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 515 | - |
-| BR-ED-DATA-011-QUERY-ED-ED-EDIT-386 | QUERY | BR-ED-DATA-011 | src/services/xlsxService.ts | 528 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-302 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 548 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-336 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 565 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-337 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 577 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-303 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 589 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-338 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 604 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-304 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 643 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-339 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 669 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-305 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 693 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-308 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 714 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-340 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 741 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-309 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 757 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-341 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 775 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-342 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 787 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-343 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 803 | - |
-| UTIL-ED-ED-EDIT-087 | UTIL | [] | src/services/xlsxService.ts | 863 | - |
-| UTIL-ED-ED-EDIT-088 | UTIL | [] | src/services/xlsxService.ts | 883 | - |
-| UTIL-ED-ED-EDIT-094 | UTIL | [] | src/services/xlsxService.ts | 896 | - |
+| UTIL-ED-ED-EDIT-405 | UTIL | [] | src/services/xlsxService.ts | 247 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-301 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 383 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-385 | QUERY | BR-ED-DATA-011 | src/services/xlsxService.ts | 406 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-323 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 432 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-335 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 458 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-333 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 483 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-334 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 501 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-324 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 523 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-386 | QUERY | BR-ED-DATA-011 | src/services/xlsxService.ts | 536 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-302 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 556 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-336 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 573 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-337 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 585 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-303 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 597 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-338 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 612 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-304 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 651 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-339 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 677 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-305 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 701 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-308 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 722 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-340 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 749 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-309 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 765 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-341 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 783 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-342 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 795 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-343 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 811 | - |
+| UTIL-ED-ED-EDIT-087 | UTIL | [] | src/services/xlsxService.ts | 871 | - |
+| UTIL-ED-ED-EDIT-088 | UTIL | [] | src/services/xlsxService.ts | 891 | - |
+| UTIL-ED-ED-EDIT-094 | UTIL | [] | src/services/xlsxService.ts | 904 | - |
+| UTIL-ED-ED-EDIT-406 | UTIL | [] | src/services/xlsxService.ts | 940 | - |
 | UTIL-ED-ED-EDIT-269 | UTIL | [] | src/sheet/export/SheetVisualExport.ts | 38 | - |
 | UTIL-ED-ED-EDIT-270 | UTIL | [] | src/sheet/export/SheetVisualExport.ts | 63 | - |
 | BR-ED-DATA-018-QUERY-ED-ED-EDIT-449 | QUERY | BR-ED-DATA-018 | src/sheet/export/SheetVisualExport.ts | 188 | - |
@@ -3290,8 +3311,8 @@
 | --- | --- | --- | --- | --- | --- |
 | BR-WS-DATA-004-EFFECT-WS-WS-SAVE-306 | EFFECT | BR-WS-DATA-004 | src/services/workspaceService.ts | 72 | - |
 | BR-WS-PERSIST-001-API-WS-WS-SAVE-306 | API | BR-WS-PERSIST-001 | src/services/wsService.ts | 46 | - |
-| BR-WS-DATA-004-API-WS-WS-SAVE-301 | API | BR-WS-DATA-004 | src/services/xlsxService.ts | 338 | - |
-| BR-WS-DATA-004-API-WS-WS-SAVE-302 | API | BR-WS-DATA-004 | src/services/xlsxService.ts | 355 | - |
+| BR-WS-DATA-004-API-WS-WS-SAVE-301 | API | BR-WS-DATA-004 | src/services/xlsxService.ts | 346 | - |
+| BR-WS-DATA-004-API-WS-WS-SAVE-302 | API | BR-WS-DATA-004 | src/services/xlsxService.ts | 363 | - |
 | BR-WS-DATA-004-EFFECT-WS-WS-SAVE-301 | EFFECT | BR-WS-DATA-004 | src-tauri/src/workspace/listing.rs | 235 | - |
 | BR-WS-PERSIST-001-EFFECT-WS-WS-SAVE-003, BR-WS-OBS-001-EFFECT-WS-WS-SAVE-003, BR-WS-DATA-001-EFFECT-WS-WS-SAVE-003 | EFFECT | BR-WS-PERSIST-001, BR-WS-OBS-001, BR-WS-DATA-001 | src-tauri/src/workspace/routes.rs | 806 | - |
 | BR-WS-DATA-004-API-WS-WS-SAVE-304 | API | BR-WS-DATA-004 | src-tauri/src/workspace/routes.rs | 1783 | - |
@@ -4321,6 +4342,8 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-139, BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-139 | EFFECT | ED-EDIT | src/docxUde/sideDomains.ts | 19 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-134, BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-134 | EFFECT | ED-EDIT | src/docxUde/spanOps.ts | 16 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-135, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-135 | EFFECT | ED-EDIT | src/docxUde/state.ts | 31 |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-528 | EFFECT | ED-EDIT | src/docxUde/state.ts | 478 |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-529 | EFFECT | ED-EDIT | src/docxUde/state.ts | 682 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-145, BR-CORE-STATE-001-DATA-ED-ED-EDIT-145 | DATA | ED-EDIT | src/docxUde/types.ts | 6 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-163, BR-CORE-STATE-001-DATA-ED-ED-EDIT-163 | DATA | ED-EDIT | src/htmlUde/ops.ts | 17 |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-164, BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-164 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 34 |
@@ -4480,9 +4503,9 @@
 | BR-DOC-DATA-004-RB-ED-ED-EDIT-354, BR-ED-DATA-011-RB-ED-ED-EDIT-354, BR-DE-DATA-004-RB-ED-ED-EDIT-354 | RB | ED-EDIT | src/components/ed/SheetEditor.tsx | 298 |
 | BR-DE-DATA-004-EFFECT-DE-DE-DIFF-319 | EFFECT | DE-DIFF | src/diffCore/navigator.ts | 91 |
 | BR-DE-DATA-004-API-DE-DE-DIFF-307 | API | DE-DIFF | src/diffCore/navigator.ts | 124 |
-| BR-DE-DATA-004-API-DE-DE-DIFF-301 | API | DE-DIFF | src/services/xlsxService.ts | 815 |
-| BR-DE-DATA-004-API-DE-DE-DIFF-302 | API | DE-DIFF | src/services/xlsxService.ts | 829 |
-| BR-DE-DATA-004-API-DE-DE-DIFF-304 | API | DE-DIFF | src/services/xlsxService.ts | 845 |
+| BR-DE-DATA-004-API-DE-DE-DIFF-301 | API | DE-DIFF | src/services/xlsxService.ts | 823 |
+| BR-DE-DATA-004-API-DE-DE-DIFF-302 | API | DE-DIFF | src/services/xlsxService.ts | 837 |
+| BR-DE-DATA-004-API-DE-DE-DIFF-304 | API | DE-DIFF | src/services/xlsxService.ts | 853 |
 | BR-DE-DATA-004-EFFECT-DE-DE-DIFF-301 | EFFECT | DE-DIFF | src-tauri/src/de/xlsx_diff.rs | 440 |
 | BR-DE-DATA-004-EFFECT-DE-DE-DIFF-302 | EFFECT | DE-DIFF | src-tauri/src/de/xlsx_diff.rs | 725 |
 | BR-DE-DATA-004-EFFECT-DE-DE-DIFF-303 | EFFECT | DE-DIFF | src-tauri/src/de/xlsx_diff.rs | 909 |
@@ -4809,6 +4832,7 @@
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-141, BR-ED-DATA-003-DATA-ED-ED-EDIT-141 | DATA | ED-EDIT | src/docxUde/projector.ts | 9 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-140, BR-ED-DATA-003-DATA-ED-ED-EDIT-140 | DATA | ED-EDIT | src/docxUde/queryEngine.ts | 8 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-144, BR-ED-DATA-003-DATA-ED-ED-EDIT-144 | DATA | ED-EDIT | src/docxUde/schema.ts | 7 |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-526 | EFFECT | ED-EDIT | src/docxUde/sideDomains.ts | 285 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-134, BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-134 | EFFECT | ED-EDIT | src/docxUde/spanOps.ts | 16 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-135, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-135 | EFFECT | ED-EDIT | src/docxUde/state.ts | 31 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-145, BR-CORE-STATE-001-DATA-ED-ED-EDIT-145 | DATA | ED-EDIT | src/docxUde/types.ts | 6 |
@@ -4958,6 +4982,8 @@
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-451 | QUERY | ED-EDIT | src/services/edVisualRender.ts | 196 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-498 | EFFECT | ED-EDIT | src/services/edVisualRender.ts | 212 |
 | BR-ED-DATA-003-API-ED-ED-EDIT-364 | API | ED-EDIT | src/services/edVisualRender.ts | 356 |
+| BR-ED-DATA-003-API-ED-ED-EDIT-367 | API | ED-EDIT | src/services/fontService.ts | 22 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-525 | EFFECT | ED-EDIT | src/services/fontService.ts | 38 |
 
 #### BR-ED-DATA-003 term_ref: TERM-DOC-006
 
@@ -5083,6 +5109,7 @@
 | BR-ED-DATA-005-RB-ED-ED-EDIT-375 | RB | ED-EDIT | src/components/ed/sheet/sheetToolbarParts.tsx | 102 |
 | BR-ED-DATA-005-RB-ED-ED-EDIT-376 | RB | ED-EDIT | src/components/ed/sheet/sheetToolbarParts.tsx | 126 |
 | BR-ED-DATA-005-RB-ED-ED-EDIT-377 | RB | ED-EDIT | src/components/ed/sheet/sheetToolbarParts.tsx | 264 |
+| BR-ED-DATA-005-EFFECT-ED-ED-EDIT-527 | EFFECT | ED-EDIT | src/docxUde/spanOps.ts | 401 |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-419 | QUERY | ED-EDIT | src/services/edBlockOps.ts | 176 |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-427 | QUERY | ED-EDIT | src/services/edStyleOps.ts | 401 |
 | BR-ED-DATA-005-EFFECT-ED-ED-EDIT-463 | EFFECT | ED-EDIT | src/services/edStyleOps.ts | 418 |
@@ -5125,6 +5152,7 @@
 | BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104 | RB | ED-EDIT | src/docxEngine/docxToPmJson.ts | 1515 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-007-EFFECT-ED-ED-EDIT-138 | EFFECT | ED-EDIT | src/docxUde/blockAndObjectOps.ts | 42 |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-137, BR-ED-DATA-007-DATA-ED-ED-EDIT-137 | DATA | ED-EDIT | src/docxUde/styleCascade.ts | 5 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-524 | EFFECT | ED-EDIT | src/services/edHeadlessPm.ts | 276 |
 | BR-ED-DATA-007-QUERY-ED-ED-EDIT-407 | QUERY | ED-EDIT | src/services/edTableActions.ts | 59 |
 | BR-ED-DATA-007-EFFECT-ED-ED-EDIT-415 | EFFECT | ED-EDIT | src/services/edTableActions.ts | 113 |
 | BR-ED-DATA-007-EFFECT-ED-ED-EDIT-416 | EFFECT | ED-EDIT | src/services/edTableActions.ts | 133 |
@@ -5221,6 +5249,9 @@
 | BR-ED-DATA-010-QUERY-ED-ED-EDIT-464 | QUERY | ED-EDIT | src/htmlUde/vault.ts | 71 |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-522 | EFFECT | ED-EDIT | src/htmlUde/vault.ts | 153 |
 | BR-ED-DATA-010-API-ED-ED-EDIT-168, BR-AG-DATA-018-API-ED-ED-EDIT-168 | API | ED-EDIT, AG-TURN | src/services/edHtmlUdeBridge.ts | 20 |
+| BR-ED-DATA-010-QUERY-ED-ED-EDIT-465 | QUERY | ED-EDIT | src/services/edHtmlUdeBridge.ts | 205 |
+| BR-ED-DATA-010-QUERY-ED-ED-EDIT-466 | QUERY | ED-EDIT | src/services/edHtmlUdeBridge.ts | 273 |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-523 | EFFECT | ED-EDIT | src/services/edHtmlUdeBridge.ts | 523 |
 | BR-ED-STATE-003-EFFECT-ED-ED-EDIT-013, BR-ED-DATA-010-EFFECT-ED-ED-EDIT-013 | EFFECT | ED-EDIT | src/services/edService.ts | 876 |
 
 #### BR-ED-DATA-011
@@ -5292,28 +5323,28 @@
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-400 | QUERY | ED-EDIT | src/services/edSessionAdapter.ts | 193 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-401 | QUERY | ED-EDIT | src/services/edSessionAdapter.ts | 206 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-402 | QUERY | ED-EDIT | src/services/edSessionAdapter.ts | 225 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-301 | API | ED-EDIT | src/services/xlsxService.ts | 375 |
-| BR-ED-DATA-011-QUERY-ED-ED-EDIT-385 | QUERY | ED-EDIT | src/services/xlsxService.ts | 398 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-323 | API | ED-EDIT | src/services/xlsxService.ts | 424 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-335 | API | ED-EDIT | src/services/xlsxService.ts | 450 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-333 | API | ED-EDIT | src/services/xlsxService.ts | 475 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-334 | API | ED-EDIT | src/services/xlsxService.ts | 493 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-324 | API | ED-EDIT | src/services/xlsxService.ts | 515 |
-| BR-ED-DATA-011-QUERY-ED-ED-EDIT-386 | QUERY | ED-EDIT | src/services/xlsxService.ts | 528 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-302 | API | ED-EDIT | src/services/xlsxService.ts | 548 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-336 | API | ED-EDIT | src/services/xlsxService.ts | 565 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-337 | API | ED-EDIT | src/services/xlsxService.ts | 577 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-303 | API | ED-EDIT | src/services/xlsxService.ts | 589 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-338 | API | ED-EDIT | src/services/xlsxService.ts | 604 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-304 | API | ED-EDIT | src/services/xlsxService.ts | 643 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-339 | API | ED-EDIT | src/services/xlsxService.ts | 669 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-305 | API | ED-EDIT | src/services/xlsxService.ts | 693 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-308 | API | ED-EDIT | src/services/xlsxService.ts | 714 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-340 | API | ED-EDIT | src/services/xlsxService.ts | 741 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-309 | API | ED-EDIT | src/services/xlsxService.ts | 757 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-341 | API | ED-EDIT | src/services/xlsxService.ts | 775 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-342 | API | ED-EDIT | src/services/xlsxService.ts | 787 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-343 | API | ED-EDIT | src/services/xlsxService.ts | 803 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-301 | API | ED-EDIT | src/services/xlsxService.ts | 383 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-385 | QUERY | ED-EDIT | src/services/xlsxService.ts | 406 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-323 | API | ED-EDIT | src/services/xlsxService.ts | 432 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-335 | API | ED-EDIT | src/services/xlsxService.ts | 458 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-333 | API | ED-EDIT | src/services/xlsxService.ts | 483 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-334 | API | ED-EDIT | src/services/xlsxService.ts | 501 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-324 | API | ED-EDIT | src/services/xlsxService.ts | 523 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-386 | QUERY | ED-EDIT | src/services/xlsxService.ts | 536 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-302 | API | ED-EDIT | src/services/xlsxService.ts | 556 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-336 | API | ED-EDIT | src/services/xlsxService.ts | 573 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-337 | API | ED-EDIT | src/services/xlsxService.ts | 585 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-303 | API | ED-EDIT | src/services/xlsxService.ts | 597 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-338 | API | ED-EDIT | src/services/xlsxService.ts | 612 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-304 | API | ED-EDIT | src/services/xlsxService.ts | 651 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-339 | API | ED-EDIT | src/services/xlsxService.ts | 677 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-305 | API | ED-EDIT | src/services/xlsxService.ts | 701 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-308 | API | ED-EDIT | src/services/xlsxService.ts | 722 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-340 | API | ED-EDIT | src/services/xlsxService.ts | 749 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-309 | API | ED-EDIT | src/services/xlsxService.ts | 765 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-341 | API | ED-EDIT | src/services/xlsxService.ts | 783 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-342 | API | ED-EDIT | src/services/xlsxService.ts | 795 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-343 | API | ED-EDIT | src/services/xlsxService.ts | 811 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-378 | QUERY | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 83 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-345 | API | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 98 |
 | BR-ED-DATA-011-EFFECT-ED-ED-EDIT-451 | EFFECT | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 125 |
@@ -6494,8 +6525,8 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-WS-DATA-004-EFFECT-WS-WS-SAVE-306 | EFFECT | WS-SAVE | src/services/workspaceService.ts | 72 |
-| BR-WS-DATA-004-API-WS-WS-SAVE-301 | API | WS-SAVE | src/services/xlsxService.ts | 338 |
-| BR-WS-DATA-004-API-WS-WS-SAVE-302 | API | WS-SAVE | src/services/xlsxService.ts | 355 |
+| BR-WS-DATA-004-API-WS-WS-SAVE-301 | API | WS-SAVE | src/services/xlsxService.ts | 346 |
+| BR-WS-DATA-004-API-WS-WS-SAVE-302 | API | WS-SAVE | src/services/xlsxService.ts | 363 |
 | BR-WS-DATA-004-EFFECT-WS-WS-SAVE-301 | EFFECT | WS-SAVE | src-tauri/src/workspace/listing.rs | 235 |
 | BR-WS-DATA-004-API-WS-WS-SAVE-304 | API | WS-SAVE | src-tauri/src/workspace/routes.rs | 1783 |
 | BR-WS-DATA-004-API-WS-WS-SAVE-305 | API | WS-SAVE | src-tauri/src/workspace/routes.rs | 1829 |
@@ -7851,6 +7882,17 @@
 | UTIL-ED-ED-EDIT-396 | src/components/ed/extensions/FontSize.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-397 | src/components/ed/extensions/prosemirrorPerf.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-398 | src/components/ed/extensions/prosemirrorPerf.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-399 | src/services/edFunctionPlot.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-400 | src/services/edFunctionPlot.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-401 | src/ooxmlShared/custgeom.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-402 | src/ooxmlShared/custgeom.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-403 | src/services/edLayoutSections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-404 | src/services/edLayoutSections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-405 | src/services/xlsxService.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-406 | src/services/xlsxService.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-407 | src/services/edHeadlessPm.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-408 | src/docxUde/sideDomains.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-409 | src/docxUde/spanOps.ts | VALID_EMPTY | 否 |
 | UTIL-ENT-CLOUD-INVOKE-001 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
 | UTIL-ENT-CLOUD-INVOKE-002 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
 | UTIL-ENT-CLOUD-INVOKE-003 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |

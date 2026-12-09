@@ -18,6 +18,14 @@ let cachedFamilies: string[] | null = null;
  * 失败**不缓存、不锁死**（修复 ED-FONT-LOCAL-LIBRARY-01 锁死缺陷）：dev 启动期 Rust backend
  * 未就绪的瞬时 IPC 失败只影响当次调用，下次调用自动重试；仅成功结果进入缓存。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-API-ED-ED-EDIT-367
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=NoInput | out=LocalFontList | does_not=own_db_truth
+ */
 export async function listLocalFonts(): Promise<string[]> {
   if (cachedFamilies !== null) return cachedFamilies;
   const res = await callCommand<{ families: string[] }>("fonts.list_fonts", {});
@@ -26,6 +34,14 @@ export async function listLocalFonts(): Promise<string[]> {
 }
 
 /** 清空缓存（如应用设置变化后重试）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-525
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=NoInput | out=LocalFontCacheReset | effect=memory | does_not=own_db_truth
+ */
 export function resetLocalFontCache(): void {
   cachedFamilies = null;
 }

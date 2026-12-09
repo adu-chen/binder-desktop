@@ -98,6 +98,14 @@ export function createDefaultSideState(partial?: Partial<UdeSideState>): UdeSide
   });
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-408
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HeaderFooterPartRef | out=HeaderFooterUri | does_not=own_decision
+ */
 export function headerFooterUri(
   kind: "header" | "footer",
   sectionIndex: number,
@@ -272,6 +280,14 @@ function removeCommentIdFromBody(editorState: EditorState, commentId: string): {
 
 /**
  * 执行单条 D1–D8 非内容域原子算子（支持 Mini-PM 页眉页脚/注脚编辑，以及正文-非正文联动事务）。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-EFFECT-ED-ED-EDIT-526
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=SessionAndSideDomainOp | out=SideDomainOpApplied | effect=memory | does_not=own_db_truth
  */
 export function applySingleSideDomainOperation(
   editorState: EditorState,

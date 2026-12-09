@@ -2994,3 +2994,91 @@ codes: UTIL-ED-ED-EDIT-398
 已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-399
+文件: src/services/edFunctionPlot.ts
+分类: VALID_EMPTY
+原因: buildFunctionPlotSvg 为纯计算/解析/格式化（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-400
+文件: src/services/edFunctionPlot.ts
+分类: VALID_EMPTY
+原因: plotStats 为纯计算/解析/格式化（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-401
+文件: src/ooxmlShared/custgeom.ts
+分类: VALID_EMPTY
+原因: evalGuides 为纯计算/解析/格式化（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-402
+文件: src/ooxmlShared/custgeom.ts
+分类: VALID_EMPTY
+原因: parseCustGeom 为纯计算/解析/格式化（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-403
+文件: src/services/edLayoutSections.ts
+分类: VALID_EMPTY
+原因: annotateLayoutSections 为纯计算/解析/格式化（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-404
+文件: src/services/edLayoutSections.ts
+分类: VALID_EMPTY
+原因: layoutDiagnostic 为纯计算/解析/格式化（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-405
+文件: src/services/xlsxService.ts
+分类: VALID_EMPTY
+原因: formatXlsxDryRunSide 为纯计算/解析/格式化（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-406
+文件: src/services/xlsxService.ts
+分类: VALID_EMPTY
+原因: normalizeRawInputToPatch 为纯计算/解析/格式化（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-407
+文件: src/services/edHeadlessPm.ts
+分类: VALID_EMPTY
+原因: extractHeadlessBlockSnapshots 为纯计算/解析/格式化（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-408
+文件: src/docxUde/sideDomains.ts
+分类: VALID_EMPTY
+原因: headerFooterUri 为纯计算/解析/格式化（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-409
+文件: src/docxUde/spanOps.ts
+分类: VALID_EMPTY
+原因: applyFormatPatchToMarks 为纯计算/解析/格式化（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

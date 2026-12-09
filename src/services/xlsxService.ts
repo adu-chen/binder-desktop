@@ -243,6 +243,14 @@ export interface XlsxDryRunSample {
 }
 
 /** 将 `XlsxDryRunSample` 的 before/after 统一渲染为人类可读文本，杜绝 `(空) → (空)` 失真。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-405
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=XlsxDryRunResult | out=DryRunSideText | does_not=own_decision
+ */
 export function formatXlsxDryRunSide(
   sample: XlsxDryRunSample,
   side: "before" | "after",
@@ -927,6 +935,14 @@ export function cellToEditText(cell: XlsxCell | undefined): string {
  * - `TRUE`/`FALSE` -> `bool`
  * - 合法有限数字 -> `number`
  * - 其他 -> `text`
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-406
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawXlsxInput | out=XlsxStylePatch | does_not=own_decision
  */
 export function normalizeRawInputToPatch(
   sheetId: string,

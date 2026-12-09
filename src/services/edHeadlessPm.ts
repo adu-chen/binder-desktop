@@ -220,6 +220,14 @@ export function applyHeadlessReplaceBlock(
 }
 
 /** 从无头 ProseMirror JSON 投影 `AgentEditableBlockSnapshot[]`（与活跃编辑器 100% 同构）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-407
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HeadlessDoc | out=HeadlessBlockSnapshotList | does_not=own_decision
+ */
 export function extractHeadlessBlockSnapshots(pmDoc: JSONContent): AgentEditableBlockSnapshot[] {
   try {
     const parsedDoc = parsePmDocFromJson(pmDoc);
@@ -263,6 +271,14 @@ export function extractHeadlessBlockSnapshots(pmDoc: JSONContent): AgentEditable
 /**
  * 借助 UDE 零 DOM 统一 Schema `EditorState`，在无头 ProseMirror JSON 上执行与活跃编辑器
  * 100% 同构的 `table_ops` 事务（消除 Headless BDocx 无法执行表格操作的缺口）。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-524
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=HeadlessDocAndTableOps | out=HeadlessTableOpsApplied | effect=memory | does_not=own_db_truth
  */
 export function applyHeadlessTableOps(
   pmDoc: JSONContent,
