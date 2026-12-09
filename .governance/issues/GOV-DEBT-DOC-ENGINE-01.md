@@ -23,7 +23,8 @@
 | **4（已交付）** | `src/documentLayout/pagination-slices.ts` | 11 | 9 UTIL + 2 EFFECT：`applyLiftTops`/`markTableSeamSlices` 绑定 `BR-ED-DATA-003` |
 | **5（已交付）** | `src/documentLayout/semantics.ts` | 11 | 全部 UTIL（含 `assertLayout` 校验：抛错但不变更状态） |
 | **6（已交付）** | `src/docxEngine/parse-xml-text.ts` | 9 | 全部 UTIL（OOXML 文本/属性/实体解析） |
-| 7 | 其余 42 个文件 | 169 | 按文件规模推进 |
+| **7（已交付）** | `src/docxEngine/blockAnchors.ts` | 12 | 7 UTIL + 5 EFFECT（`blockIdToParaIdHex`/`allocateUnique*` 绑定 `BR-ED-DATA-001`，写 used-id Set） |
+| 8 | 其余 41 个文件 | 157 | 按文件规模推进 |
 
 ## 3. 批次 1 明细
 

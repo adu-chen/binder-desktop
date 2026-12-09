@@ -19,13 +19,13 @@
     "docs/01_modules/ED/ED_triage.md",
     "src/documentLayout/pagination-slices.ts",
     "src/documentLayout/semantics.ts",
-    "src/docxEngine/parse-xml-text.ts"
+    "src/docxEngine/parse-xml-text.ts",
+    "src/docxEngine/blockAnchors.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 7+ 共 195 条未标注符号待处理。",
-    "批次 6（parse-xml-text 9 条）已交付：全部 UTIL。",
-    "docxEngine 沿用既有 DOC 模块前缀（现存 67 个 UTIL-DOC 约定）；documentLayout 沿用 ED 前缀。"
+    "批次 8+ 共 183 条未标注符号待处理。",
+    "批次 7（blockAnchors 12 条）已交付：7 UTIL + 5 EFFECT（blockId 分配/映射绑定 BR-ED-DATA-001）。"
   ]
 }

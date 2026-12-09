@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T15:21:50.783Z -->
+<!-- 最后生成时间：2026-12-09T15:24:34.202Z -->
 
 ### 模块编码表
 
@@ -1644,6 +1644,18 @@
 | UTIL-ED-ED-EDIT-028 | UTIL | [] | src/documentLayout/semantics.ts | 575 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-036 | RB | BR-ED-DATA-003 | src/documentLayout/semantics.ts | 625 | - |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-038, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-038 | QUERY | BR-ED-DATA-003, BR-PRV-DATA-002 | src/documentLayout/tocNavigation.ts | 20 | PRV-VIEW |
+| UTIL-DOC-DOC-CONVERT-408 | UTIL | [] | src/docxEngine/blockAnchors.ts | 69 | - |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-365 | EFFECT | BR-ED-DATA-001 | src/docxEngine/blockAnchors.ts | 87 | - |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-364 | EFFECT | BR-ED-DATA-001 | src/docxEngine/blockAnchors.ts | 116 | - |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-363 | EFFECT | BR-ED-DATA-001 | src/docxEngine/blockAnchors.ts | 142 | - |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-362 | EFFECT | BR-ED-DATA-001 | src/docxEngine/blockAnchors.ts | 168 | - |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-361 | EFFECT | BR-ED-DATA-001 | src/docxEngine/blockAnchors.ts | 194 | - |
+| UTIL-DOC-DOC-CONVERT-407 | UTIL | [] | src/docxEngine/blockAnchors.ts | 220 | - |
+| UTIL-DOC-DOC-CONVERT-406 | UTIL | [] | src/docxEngine/blockAnchors.ts | 245 | - |
+| UTIL-DOC-DOC-CONVERT-405 | UTIL | [] | src/docxEngine/blockAnchors.ts | 268 | - |
+| UTIL-DOC-DOC-CONVERT-404 | UTIL | [] | src/docxEngine/blockAnchors.ts | 298 | - |
+| UTIL-DOC-DOC-CONVERT-403 | UTIL | [] | src/docxEngine/blockAnchors.ts | 317 | - |
+| UTIL-DOC-DOC-CONVERT-402 | UTIL | [] | src/docxEngine/blockAnchors.ts | 355 | - |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-115, BR-ED-DATA-003-DATA-ED-ED-EDIT-115 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/commentsPatch.ts | 51 | - |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-112, BR-ED-DATA-003-RB-ED-ED-EDIT-112 | RB | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/documentThemes.ts | 65 | - |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104 | RB | BR-ED-DATA-001, BR-ED-DATA-003, BR-ED-DATA-007 | src/docxEngine/docxToPmJson.ts | 1499 | - |
@@ -3233,6 +3245,11 @@
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-002, BR-ED-DATA-007-DATA-ED-ED-EDIT-002 | DATA | ED-EDIT | src/components/ed/extensions/TableIdExtension.ts | 18 |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-097, BR-ED-DATA-003-RB-ED-ED-EDIT-097 | RB | ED-EDIT | src/components/ed/pasteOptions.ts | 176 |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-001-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-004-DATA-DOC-DOC-CONVERT-080 | DATA | DOC-CONVERT, ED-EDIT | src/docxEngine/blockAnchors.ts | 2 |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-365 | EFFECT | ED-EDIT | src/docxEngine/blockAnchors.ts | 87 |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-364 | EFFECT | ED-EDIT | src/docxEngine/blockAnchors.ts | 116 |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-363 | EFFECT | ED-EDIT | src/docxEngine/blockAnchors.ts | 142 |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-362 | EFFECT | ED-EDIT | src/docxEngine/blockAnchors.ts | 168 |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-361 | EFFECT | ED-EDIT | src/docxEngine/blockAnchors.ts | 194 |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104 | RB | ED-EDIT | src/docxEngine/docxToPmJson.ts | 1499 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-136, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-136 | EFFECT | ED-EDIT | src/docxUde/adapters.ts | 52 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-007-EFFECT-ED-ED-EDIT-138 | EFFECT | ED-EDIT | src/docxUde/blockAndObjectOps.ts | 42 |
@@ -5193,6 +5210,13 @@
 | UTIL-DOC-DOC-CONVERT-395 | src/docxEngine/parse-xml-text.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-394 | src/docxEngine/parse-xml-text.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-393 | src/docxEngine/parse-xml-text.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-408 | src/docxEngine/blockAnchors.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-407 | src/docxEngine/blockAnchors.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-406 | src/docxEngine/blockAnchors.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-405 | src/docxEngine/blockAnchors.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-404 | src/docxEngine/blockAnchors.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-403 | src/docxEngine/blockAnchors.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-402 | src/docxEngine/blockAnchors.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-001 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-002 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-003 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |

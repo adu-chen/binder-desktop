@@ -65,6 +65,14 @@ function randomValidHex8(): string {
 }
 
 /** 从 `<w:p ...>` 开标签中提取 `w14:paraId` 并映射为 `b_p_<HEX8>`。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-408
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ParagraphXmlFragment | out=ParaBlockIdOrNull | does_not=own_decision
+ */
 export function extractParaBlockIdFromXml(xml: string | null | undefined): string | null {
   if (!xml) return null;
   const openTag = /<w:p(?:\s[^>]*)?>/.exec(xml)?.[0];
@@ -75,6 +83,14 @@ export function extractParaBlockIdFromXml(xml: string | null | undefined): strin
 }
 
 /** 将编辑器 `blockId` 转换为合法的 8 位大写十六进制 `w14:paraId`（同 ID 确定性映射，不冲突）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-EFFECT-ED-ED-EDIT-365
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=BlockIdAndUsedParaIdSet | out=ParaIdHex | effect=memory | does_not=reuseRetiredBlockIdOrRenameExistingBlock
+ */
 export function blockIdToParaIdHex(
   blockId: string | null | undefined,
   usedParaIds?: Set<string>,
@@ -96,6 +112,14 @@ export function blockIdToParaIdHex(
 }
 
 /** 分配一个在 `usedBlockIds` 中不冲突的新持久化段落 `blockId`（`b_p_<HEX8>`）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-EFFECT-ED-ED-EDIT-364
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=PreferredParaBlockIdAndUsedIdSet | out=AllocatedUniqueParaBlockId | effect=memory | does_not=reuseRetiredBlockIdOrRenameExistingBlock
+ */
 export function allocateUniqueParaBlockId(
   preferred: string | null | undefined,
   usedBlockIds: Set<string>,
@@ -114,6 +138,14 @@ export function allocateUniqueParaBlockId(
 }
 
 /** 分配一个在 `usedBlockIds` 中不冲突的非段落块 `blockId`（`b_x_<HEX8>`）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-EFFECT-ED-ED-EDIT-363
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=PreferredBlockIdAndUsedIdSet | out=AllocatedUniqueNonParaBlockId | effect=memory | does_not=reuseRetiredBlockIdOrRenameExistingBlock
+ */
 export function allocateUniqueNonParaBlockId(
   preferred: string | null | undefined,
   usedBlockIds: Set<string>,
@@ -132,6 +164,14 @@ export function allocateUniqueNonParaBlockId(
 }
 
 /** 分配一个在 `usedTableIds` 中不冲突的跨会话持久化表格 ID（`b_tbl_<HEX8>`）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-EFFECT-ED-ED-EDIT-362
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=PreferredTableIdAndUsedIdSet | out=AllocatedUniqueTableId | effect=memory | does_not=reuseRetiredBlockIdOrRenameExistingBlock
+ */
 export function allocateUniqueTableId(
   preferred: string | null | undefined,
   usedTableIds: Set<string>,
@@ -150,6 +190,14 @@ export function allocateUniqueTableId(
 }
 
 /** 分配一个在 `usedImageIds` 中不冲突的跨会话持久化图片 ID（`b_img_<HEX8>`）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-EFFECT-ED-ED-EDIT-361
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=PreferredImageIdAndUsedIdSet | out=AllocatedUniqueImageId | effect=memory | does_not=reuseRetiredBlockIdOrRenameExistingBlock
+ */
 export function allocateUniqueImageId(
   preferred: string | null | undefined,
   usedImageIds: Set<string>,
@@ -168,6 +216,14 @@ export function allocateUniqueImageId(
 }
 
 /** 计算图片节点的稳定锚点指纹（覆盖 alt/视觉类型/尺寸与 src 首尾摘要，抗外部索引偏移）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-407
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ImageAnchorAttributes | out=ImageAnchorFingerprintHash | does_not=own_decision
+ */
 export function computeImageAnchorFingerprint(attrs: Record<string, unknown> | null | undefined): string {
   const a = attrs ?? {};
   const src = typeof a.src === "string" ? a.src : "";
@@ -185,6 +241,14 @@ export function computeImageAnchorFingerprint(attrs: Record<string, unknown> | n
  * 若 `<w:p ...>` 尚未携带 `w14:paraId`，仅在开标签注入 `w14:paraId="..."`，
  * 不修改 `<w:pPr>` 与 `<w:r>` 内部字节；若已有 `w14:paraId` 则按目标值保持一致。
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-406
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ParagraphXmlAndParaIdHex | out=ParagraphXmlWithParaId | does_not=own_decision
+ */
 export function ensureParaIdOnParagraphXml(xml: string, paraIdHex: string): string {
   const m = /<w:p(\s[^>]*)?>/.exec(xml);
   if (!m) return xml;
@@ -200,6 +264,14 @@ export function ensureParaIdOnParagraphXml(xml: string, paraIdHex: string): stri
 }
 
 /** 计算非段落块稳定内容指纹（用于外部编辑导致 docxIndex 偏移时的安全回退匹配）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-405
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BlockKindAndTextSummary | out=BlockAnchorFingerprintHash | does_not=own_decision
+ */
 export function computeBlockAnchorFingerprint(kind: string, textSummary: string): string {
   const normalized = textSummary.replace(/\s+/g, " ").trim().slice(0, 256);
   return `${kind}:${toValidHex8(fnv1a32(`${kind}|${normalized}`))}`;
@@ -222,6 +294,14 @@ function unescapeXmlAttr(value: string): string {
 }
 
 /** 序列化 `customXml/binder-anchors.xml`。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-404
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BinderAnchorEntryList | out=BinderAnchorsXmlFragment | does_not=own_decision
+ */
 export function buildBinderAnchorsXml(entries: readonly BinderAnchorEntry[]): string {
   const items = entries
     .map(
@@ -233,6 +313,14 @@ export function buildBinderAnchorsXml(entries: readonly BinderAnchorEntry[]): st
 }
 
 /** 解析 `customXml/binder-anchors.xml`。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-403
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BinderAnchorsXmlFragment | out=BinderAnchorEntryList | does_not=own_decision
+ */
 export function parseBinderAnchorsXml(xml: string | null | undefined): BinderAnchorEntry[] {
   if (!xml) return [];
   const out: BinderAnchorEntry[] = [];
@@ -262,6 +350,14 @@ export function parseBinderAnchorsXml(xml: string | null | undefined): BinderAnc
 /**
  * 锚点解析器：优先按 `docxIndex + kind` 匹配，失败后按 `kind + fingerprint` 唯一回退匹配；
  * 每条持久化锚点至多消费一次，避免重复分配。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-402
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BinderAnchorEntryList | out=AnchorResolverFunction | does_not=own_decision
  */
 export function createAnchorResolver(entries: readonly BinderAnchorEntry[]) {
   const consumed = new Set<number>();

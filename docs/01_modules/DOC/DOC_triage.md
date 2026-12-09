@@ -602,3 +602,59 @@ codes: UTIL-DOC-DOC-CONVERT-393
 已采取动作: 保留纯工具标注；文本语义归编解码调用方与 BR-DOC-DATA 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-408
+文件: src/docxEngine/blockAnchors.ts
+分类: VALID_EMPTY
+原因: extractParaBlockIdFromXml 为纯锚点解析/指纹/XML 构造函数，无文档业务策略所有权（blockId 稳定性规则归 BR-ED-DATA-001 的 EFFECT 块）。
+已采取动作: 保留纯工具标注；锚点语义归调用方与 BR-ED-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-407
+文件: src/docxEngine/blockAnchors.ts
+分类: VALID_EMPTY
+原因: computeImageAnchorFingerprint 为纯锚点解析/指纹/XML 构造函数，无文档业务策略所有权（blockId 稳定性规则归 BR-ED-DATA-001 的 EFFECT 块）。
+已采取动作: 保留纯工具标注；锚点语义归调用方与 BR-ED-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-406
+文件: src/docxEngine/blockAnchors.ts
+分类: VALID_EMPTY
+原因: ensureParaIdOnParagraphXml 为纯锚点解析/指纹/XML 构造函数，无文档业务策略所有权（blockId 稳定性规则归 BR-ED-DATA-001 的 EFFECT 块）。
+已采取动作: 保留纯工具标注；锚点语义归调用方与 BR-ED-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-405
+文件: src/docxEngine/blockAnchors.ts
+分类: VALID_EMPTY
+原因: computeBlockAnchorFingerprint 为纯锚点解析/指纹/XML 构造函数，无文档业务策略所有权（blockId 稳定性规则归 BR-ED-DATA-001 的 EFFECT 块）。
+已采取动作: 保留纯工具标注；锚点语义归调用方与 BR-ED-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-404
+文件: src/docxEngine/blockAnchors.ts
+分类: VALID_EMPTY
+原因: buildBinderAnchorsXml 为纯锚点解析/指纹/XML 构造函数，无文档业务策略所有权（blockId 稳定性规则归 BR-ED-DATA-001 的 EFFECT 块）。
+已采取动作: 保留纯工具标注；锚点语义归调用方与 BR-ED-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-403
+文件: src/docxEngine/blockAnchors.ts
+分类: VALID_EMPTY
+原因: parseBinderAnchorsXml 为纯锚点解析/指纹/XML 构造函数，无文档业务策略所有权（blockId 稳定性规则归 BR-ED-DATA-001 的 EFFECT 块）。
+已采取动作: 保留纯工具标注；锚点语义归调用方与 BR-ED-DATA-001/004。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-402
+文件: src/docxEngine/blockAnchors.ts
+分类: VALID_EMPTY
+原因: createAnchorResolver 为纯锚点解析/指纹/XML 构造函数，无文档业务策略所有权（blockId 稳定性规则归 BR-ED-DATA-001 的 EFFECT 块）。
+已采取动作: 保留纯工具标注；锚点语义归调用方与 BR-ED-DATA-001/004。
+需要人类介入: 否
+已解决: 否
