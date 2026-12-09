@@ -16,12 +16,15 @@
     "src/services/docService.ts",
     ".governance/scopes/GOV-ANCHOR-ALIGN-01.json",
     ".governance/issues/GOV-ANCHOR-ALIGN-01.md",
-    ".governance/block-unannotated-baseline.json"
+    ".governance/block-unannotated-baseline.json",
+    "src/services/agService.ts",
+    "src/services/deService.ts",
+    "src/services/edService.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 1 已交付 5 条（3 QUERY + 1 QUERY-DE + 1 UTIL）；loadRecentWorkspaces 因 IPC+store 投影待定类型，留批次 2。",
-    "剩余 77 条：多规则 5 条 + 无规则 71 条，需逐符号判定。"
+    "批次 2 已交付 3 条（startTurn/acceptDiff/ensureHeadlessSession）；多规则引用收窄为主责规则，待复核。",
+    "剩余 74 条：PptxEditor、MemoryPanel（多规则组件）+ loadRecentWorkspaces + 71 条无规则引用。"
   ]
 }

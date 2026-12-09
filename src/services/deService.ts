@@ -818,6 +818,14 @@ export async function generateSampleDiff(): Promise<void> {
  *   isDocxPath → 拒绝（必须先进草稿）
  *   其余 → 后台路径（de.accept_diff → ws.apply_diff）
  */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-DE-DE-DIFF-010
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=DiffIdAndProposalBatchState | out=AcceptedDiffStateTransition | effect=store | does_not=bypassProposalBatchGate
+ */
 export async function acceptDiff(diffId: string): Promise<void> {
   const scope = captureWorkspaceScope();
   try {

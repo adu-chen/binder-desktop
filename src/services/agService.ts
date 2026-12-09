@@ -1698,6 +1698,14 @@ const retryRequests = registerWorkspaceCollection(new Set<string>());
  * 不串会话。需先启动 cloud/dev-gateway（localhost:8787）并配置 provider 密钥；否则回
  * AG_GW_UNREACHABLE 错误终态。
  */
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-RB-AG-AG-TURN-112
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * boundary: in=UserPromptAndTurnOptions | out=DispatchedAgentTurn | does_not=allowDuplicateRetryTurn | consumer=BR-AG-STATE-001
+ */
 export async function startTurn(
   prompt: string,
   opts?: Parameters<typeof startTurnWithOptions>[1],

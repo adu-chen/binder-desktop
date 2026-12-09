@@ -1542,6 +1542,14 @@ export function isHeadlessEditablePath(relPath: string): boolean {
  *    建立 *.draft.docx 的无头逻辑态（baseline=null，不写磁盘，用户保存时才原子落盘创建实体草稿）；
  *  - BDocx 走同一 DOCX 2.0 零 HTML 链路并缓存 v2SessionStore；
  *  - MD/TXT/HTML 以 contentFormat=text 承载无损文本逻辑态（打开 UI Tab 时再按需升为 WYSIWYG）。 */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-RB-ED-ED-EDIT-349
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=DocumentRelPath | out=OpenDocSnapshotOrNull | does_not=createDirtySessionForExistingDoc
+ */
 export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot | null> {
   // 原生 .docx：映射到同目录 *.draft.docx；若磁盘已存在该草稿则复用既有草稿，否则在内存派生未落盘无头草稿
   const nativeSourcePath = isNativeDocxPreview(relPath) ? relPath : null;
