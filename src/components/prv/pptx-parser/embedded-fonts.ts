@@ -25,6 +25,14 @@ const EOT_FLAG_XOR = 0x10000000 // TTEMBED_XORENCRYPTDATA (payload XORed with 0x
 const SFNT_MAGICS = [0x00010000, 0x4f54544f, 0x74727565, 0x74746366] // TrueType / 'OTTO' / 'true' / 'ttcf'
 
 /** Unwrap an EOT container to its sfnt payload; null when compressed or malformed. */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-045
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=EotFontBytes | out=SfntFontBytes | does_not=own_decision
+ */
 export function eotToSfnt(bytes: Uint8Array): Uint8Array | null {
   if (bytes.length < 16) return null
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -95,6 +103,14 @@ export function stripEmbeddedFonts(archive: PackageArchive): boolean {
 }
 
 /** Usable (uncompressed) embedded faces of a package; empty when none are declared. */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-046
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PackageArchive | out=EmbeddedFontEntryList | does_not=own_decision
+ */
 export function listEmbeddedFonts(archive: PackageArchive): EmbeddedFontFace[] {
   const presXml = archive.readText('ppt/presentation.xml')
   if (!presXml || !presXml.includes('embeddedFont')) return []

@@ -10,6 +10,14 @@
  * gridSpan anchor's continuation tcs are absent (non-standard producers) the anchor
  * advances by its span instead.
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-042
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=TableRowXmlNode | out=GridColumnList | does_not=own_decision
+ */
 export function tableRowGridCols(row: Array<{ gridSpan?: number; merged?: boolean }>): number[] {
   const cols: number[] = []
   let c = 0

@@ -59,6 +59,14 @@ const DEFAULTS: HierConstraints = {
 }
 
 /** Pull the factors this engine consumes out of the layout part's constraint lists. */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-043
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=DiagramHierXml | out=HierarchyConstraints | does_not=own_decision
+ */
 export function parseHierConstraints(layoutXml: string | undefined): HierConstraints {
   const cons = { ...DEFAULTS }
   if (!layoutXml) return cons
@@ -143,6 +151,14 @@ function shiftSub(sub: Sub, dx: number, dRow: number, into: Sub, dy: number) {
   into.rows = Math.max(into.rows, dRow + sub.rows)
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-044
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=HierarchyAndConstraints | out=HierarchyLayout | does_not=own_decision
+ */
 export function layoutHierTree(
   roots: HierTreeNode[],
   cons: HierConstraints,

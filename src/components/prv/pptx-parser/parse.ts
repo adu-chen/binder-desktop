@@ -245,6 +245,14 @@ export function parseSlide(input: SlideParseInput): Slide {
 }
 
 /** Extract the <p:bg> background fill from slide/layout/master XML (read-only). */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-032
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=SlideXmlNode | out=BackgroundSpec | does_not=own_decision
+ */
 export function parseBackground(xml: string, ctx: ParseContext): Fill | undefined {
   // Extract only the <p:bg>…</p:bg> fragment and parse it alone, avoiding a whole-slide parse
   const m = /<p:bg\b[\s\S]*?<\/p:bg>/.exec(xml)
@@ -934,6 +942,14 @@ function sliceGroupChildren(xml: string): GroupChildSlice[] {
 }
 
 /** Direct child fragments of a p:grpSp in document order (depth-aware: nested groups stay one slice). */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-033
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=GroupXmlNode | out=GroupChildXmlList | does_not=own_decision
+ */
 export function sliceGroupChildXmls(grpXml: string): string[] {
   return sliceGroupChildren(grpXml).map((s) => s.xml)
 }
@@ -1541,6 +1557,14 @@ function dgmTint(hex: string, pct: number): string {
  * the layout part's uniqueId to a small family of hand-written algorithms
  * (columns / table list / stacked list / hierarchy), defaulting to top-node tiles
  * with descendant bullet text.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-034
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=DiagramNode | out=DiagramFallbackLayout | does_not=own_decision
  */
 export function layoutDiagramFallback(
   dataXml: string,
@@ -3651,6 +3675,14 @@ export interface DecorationOptions {
  * - Non-placeholder concrete shapes (logos/color bars/decor images/connectors/groups) are all kept;
  * - Placeholders keep only the footer family specified by opts.hfTypes (ftr/sldNum/dt);
  *   the rest (title/body/pic etc. are content carriers, overridden by the slide) are skipped.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-035
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=SlideXmlNode | out=DecorationSpecList | does_not=own_decision
  */
 export function parseDecorations(
   xml: string,

@@ -7,6 +7,14 @@ export { MtxError } from './lzcomp'
  * Inflate a MicroType-Express-compressed EOT payload (TTEMBED_TTCOMPRESSED, already
  * XOR-decrypted by the caller) into a plain sfnt, or null when the data is not decodable.
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-051
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=MtxFontBytes | out=SfntFontBytes | does_not=own_decision
+ */
 export function mtxToSfnt(payload: Uint8Array): Uint8Array | null {
   try {
     return ctfToSfnt(unpackMtx(payload))

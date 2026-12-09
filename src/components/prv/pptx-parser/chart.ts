@@ -260,6 +260,14 @@ export interface ChartModel {
 }
 
 /** Parse one chartN.xml. Returns null for unrecognized plot types (caller falls back to a placeholder chip). */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-039
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=ChartPartXml | out=ChartSpec | does_not=own_decision
+ */
 export function parseChartXml(
   xml: string,
   theme?: Theme,

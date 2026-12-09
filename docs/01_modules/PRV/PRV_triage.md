@@ -242,3 +242,179 @@ codes: UTIL-PRV-PRV-VIEW-029
 已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/003。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-030
+文件: src/components/prv/pptx-parser/notes.ts
+分类: VALID_EMPTY
+原因: unescapeXml 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-031
+文件: src/components/prv/pptx-parser/notes.ts
+分类: VALID_EMPTY
+原因: notesPathForSlide 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-032
+文件: src/components/prv/pptx-parser/parse.ts
+分类: VALID_EMPTY
+原因: parseBackground 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-033
+文件: src/components/prv/pptx-parser/parse.ts
+分类: VALID_EMPTY
+原因: sliceGroupChildXmls 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-034
+文件: src/components/prv/pptx-parser/parse.ts
+分类: VALID_EMPTY
+原因: layoutDiagramFallback 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-035
+文件: src/components/prv/pptx-parser/parse.ts
+分类: VALID_EMPTY
+原因: parseDecorations 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-036
+文件: src/components/prv/pptx-parser/table-style.ts
+分类: VALID_EMPTY
+原因: resolveTableStyle 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-037
+文件: src/components/prv/pptx-parser/table-style.ts
+分类: VALID_EMPTY
+原因: cellStyleBorders 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-038
+文件: src/components/prv/pptx-parser/table-style.ts
+分类: VALID_EMPTY
+原因: cellPartStyle 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-039
+文件: src/components/prv/pptx-parser/chart.ts
+分类: VALID_EMPTY
+原因: parseChartXml 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-040
+文件: src/components/prv/pptx-parser/chartex.ts
+分类: VALID_EMPTY
+原因: parseChartExXml 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-041
+文件: src/components/prv/pptx-parser/scan.ts
+分类: VALID_EMPTY
+原因: scanSlide 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-042
+文件: src/components/prv/pptx-parser/table-grid.ts
+分类: VALID_EMPTY
+原因: tableRowGridCols 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-043
+文件: src/components/prv/pptx-parser/dgm-hier.ts
+分类: VALID_EMPTY
+原因: parseHierConstraints 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-044
+文件: src/components/prv/pptx-parser/dgm-hier.ts
+分类: VALID_EMPTY
+原因: layoutHierTree 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-045
+文件: src/components/prv/pptx-parser/embedded-fonts.ts
+分类: VALID_EMPTY
+原因: eotToSfnt 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-046
+文件: src/components/prv/pptx-parser/embedded-fonts.ts
+分类: VALID_EMPTY
+原因: listEmbeddedFonts 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-047
+文件: src/components/prv/pptx-parser/vendor/mtx/lzcomp.ts
+分类: VALID_EMPTY
+原因: unpackLz 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-048
+文件: src/components/prv/pptx-parser/vendor/mtx/lzcomp.ts
+分类: VALID_EMPTY
+原因: unpackMtx 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-049
+文件: src/components/prv/pptx-parser/vendor/mtx/ctf.ts
+分类: VALID_EMPTY
+原因: sanitizeCmap 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-050
+文件: src/components/prv/pptx-parser/vendor/mtx/ctf.ts
+分类: VALID_EMPTY
+原因: ctfToSfnt 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-051
+文件: src/components/prv/pptx-parser/vendor/mtx/index.ts
+分类: VALID_EMPTY
+原因: mtxToSfnt 为纯解析/解压/布局计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否

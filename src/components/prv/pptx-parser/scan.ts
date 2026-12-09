@@ -44,6 +44,14 @@ const SHAPE_TAGS = new Set([
   'mc:AlternateContent',
 ])
 
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-041
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=SlideXmlRoot | out=SlideScanResult | does_not=own_decision
+ */
 export function scanSlide(slideXml: string): SlideScan {
   const spTreeOpen = /<p:spTree(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?>/.exec(slideXml)
   if (!spTreeOpen) {

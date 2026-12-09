@@ -38,6 +38,14 @@ function setEntry(archive: PackageArchive, path: string, xml: string): void {
 }
 
 /** Unescape XML text (for reading <a:t>). */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-030
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=EscapedXmlEntities | out=UnescapedXmlText | does_not=own_decision
+ */
 export function unescapeXml(s: string): string {
   return s
     .replace(/&#x([0-9a-fA-F]+);/g, (_m, h: string) => String.fromCodePoint(parseInt(h, 16)))
@@ -50,6 +58,14 @@ export function unescapeXml(s: string): string {
 }
 
 /** Path of the slide's notesSlide part (null if there is no notes slide). */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-031
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PackageArchiveAndSlidePath | out=NotesPathOrNull | does_not=own_decision
+ */
 export function notesPathForSlide(archive: PackageArchive, slidePath: string): string | null {
   for (const rel of archive.readRels(slidePath).values()) {
     if (rel.type === NOTES_SLIDE_REL) return resolveTarget(slidePath, rel.target)

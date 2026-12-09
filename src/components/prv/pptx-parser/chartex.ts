@@ -54,6 +54,14 @@ function collectAT(node: unknown): string[] {
   return out
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-040
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=ChartExPartXml | out=ChartExSpec | does_not=own_decision
+ */
 export function parseChartExXml(xml: string, theme?: Theme): ChartModel | null {
   let doc: any
   try {

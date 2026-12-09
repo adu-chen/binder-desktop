@@ -256,6 +256,14 @@ const DIST_MIN = 1
 const MAX_2BYTE_DIST = 512
 
 /** Inflate one LZCOMP block (MTX_LZCOMP_UnPackMemory). */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-047
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=CompressedFontBytes | out=DecompressedFontBytes | does_not=own_decision
+ */
 export function unpackLz(data: Uint8Array, version: number): Uint8Array {
   const bits = new BitReader(data)
   const usingRunLength = version === 1 ? false : bits.inputBit()
@@ -355,6 +363,14 @@ function be24(b: Uint8Array, o: number): number {
 }
 
 /** Split an MTX payload into its three inflated CTF streams (unpackMtx). */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-048
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=MtxFontBytes | out=UnpackedMtxData | does_not=own_decision
+ */
 export function unpackMtx(buf: Uint8Array): [Uint8Array, Uint8Array, Uint8Array] {
   if (buf.length < 10) throw new MtxError('MTX header truncated')
   const version = buf[0]!

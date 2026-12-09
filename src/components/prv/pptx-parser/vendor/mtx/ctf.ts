@@ -499,6 +499,14 @@ function dumpContainer(unsorted: Table[]): Uint8Array {
  * Windows-platform format-4/12 subtables carrying a non-zero language. Records that do not
  * fit are dropped, the language field is zeroed; a clean table is returned as is.
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-049
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=CmapTableBytes | out=SanitizedCmapBytes | does_not=own_decision
+ */
 export function sanitizeCmap(data: Uint8Array): Uint8Array {
   if (data.length < 4) return data
   const r = new Reader(data)
@@ -568,6 +576,14 @@ export function sanitizeCmap(data: Uint8Array): Uint8Array {
 }
 
 /** Rebuild an sfnt from the three inflated CTF streams (parseCTF + dumpContainer). */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-050
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=CtfFontBytes | out=SfntFontBytes | does_not=own_decision
+ */
 export function ctfToSfnt(streams: [Uint8Array, Uint8Array, Uint8Array]): Uint8Array {
   const rs: [Reader, Reader, Reader] = [new Reader(streams[0]), new Reader(streams[1]), new Reader(streams[2])]
   const s0 = rs[0]

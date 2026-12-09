@@ -381,6 +381,14 @@ function builtinStyle(
  * styleId → style definition. Prefers explicit definitions in tableStyles.xml, falling
  * back to the built-in table.
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-036
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=TableStyleXmlNodeAndTheme | out=ResolvedTableStyle | does_not=own_decision
+ */
 export function resolveTableStyle(
   styleId: string | undefined,
   tableStylesXml: string | undefined,
@@ -406,6 +414,14 @@ export function resolveTableStyle(
  * Style borders for cell (r,c) (composed from region borders; explicit tcPr borders
  * take precedence): inner separator lines + whole-table outer border + header
  * separator lines (when the firstRow/lastRow flags are on).
+ */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-037
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=TableStyleAndCellFlags | out=CellBorderStyle | does_not=own_decision
  */
 export function cellStyleBorders(
   def: TableStyleDef,
@@ -561,6 +577,14 @@ function parseTableStylesXml(
 /**
  * Compute the final region style for cell (r,c) (OOXML precedence:
  * wholeTbl < banding < lastRow/firstCol/lastCol < firstRow).
+ */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-038
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=TableStyleAndPartKind | out=CellPartStyle | does_not=own_decision
  */
 export function cellPartStyle(
   def: TableStyleDef,
