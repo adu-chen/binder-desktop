@@ -63,6 +63,14 @@ export interface MusicScoreDialogProps {
 }
 
 /** 独立乐谱编辑器弹窗（基于 abcjs：模板快选、乐理快捷条、实时五线谱渲染、移调、本地试听与高清落盘 DOCX）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-394
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=MusicScoreDialogProps | out=MusicScoreDialogSurface | does_not=own_db_truth
+ */
 export function MusicScoreDialog({ open, onClose, initialSpec, onSubmit }: MusicScoreDialogProps) {
   const [spec, setSpec] = useState(DEFAULT_MUSIC_SCORE_SPEC.spec);
   const [alt, setAlt] = useState(DEFAULT_MUSIC_SCORE_SPEC.alt);

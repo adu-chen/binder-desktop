@@ -45,6 +45,14 @@ export const TAB_STOP_GLYPHS: Record<string, string> = {
 };
 
 /** 拖拽参考虚线 + 实时厘米读数浮标（Word 风格）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-EFFECT-ED-ED-EDIT-531
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=EditorAndGuideAxis | out=DragGuideCreated | effect=memory | does_not=own_db_truth
+ */
 export function createDragGuide(axis: "v" | "h", anchorRect: DOMRect) {
   const line = document.createElement("div");
   line.className = axis === "v" ? "ed-ruler-drag-guide ed-ruler-drag-guide-v" : "ed-ruler-drag-guide ed-ruler-drag-guide-h";

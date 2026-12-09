@@ -389,6 +389,14 @@ function readAttrValueFromStartTag(startTagRaw: string, name: string): string | 
   return startTagRaw.slice(found.valueFrom, found.valueTo);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-EFFECT-ED-ED-EDIT-533
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=HtmlSourceAndPatches | out=PatchedHtmlSource | effect=memory | does_not=own_db_truth
+ */
 export function applyHtmlPatches(source: string, patches: readonly HtmlTextPatch[]): string {
   if (patches.length === 0) return source;
   const sorted = [...patches].sort((a, b) => b.from - a.from || b.to - a.to);
@@ -401,6 +409,14 @@ export function applyHtmlPatches(source: string, patches: readonly HtmlTextPatch
 
 /**
  * 校验并编译一批 `HtmlUdeOp` 为针对当前基线源码的原子非重叠文本补丁。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-EFFECT-ED-ED-EDIT-534
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=HtmlUdeRequest | out=HtmlUdeOperationResult | effect=memory | does_not=own_db_truth
  */
 export function executeHtmlUdeOperations(
   source: string,

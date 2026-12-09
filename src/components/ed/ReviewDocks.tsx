@@ -110,6 +110,14 @@ export function ReviewCommentsDock({
   );
 }
 
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-RB-ED-ED-EDIT-395
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-DE-DATA-001
+ * boundary: in=ReviewDiffDockProps | out=ReviewDiffDockSurface | does_not=own_db_truth | consumer=BR-DE-DATA-001
+ */
 export function ReviewDiffDock() {
   const deSnap = useDeStore();
   const openPath = useEdStore().openPath;
@@ -230,6 +238,14 @@ export function ReviewDiffDock() {
   );
 }
 
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-RB-ED-ED-EDIT-396
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-DE-DATA-001
+ * boundary: in=ReviewEncryptMenuProps | out=ReviewEncryptMenuSurface | does_not=own_db_truth | consumer=BR-DE-DATA-001
+ */
 export function ReviewEncryptMenu({
   passwordHash,
   onSetPasswordHash,

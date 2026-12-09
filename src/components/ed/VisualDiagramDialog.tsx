@@ -86,6 +86,14 @@ interface VisualDiagramDialogProps {
 }
 
 /** 插入/二次编辑视觉图示（Mermaid 流程图/架构图/时序图/思维导图 或受限 SVG）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-398
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=VisualDiagramDialogProps | out=VisualDiagramDialogSurface | does_not=own_db_truth
+ */
 export function VisualDiagramDialog({ open, onClose, initialSpec, onSubmit }: VisualDiagramDialogProps) {
   const [kind, setKind] = useState<RenderableVisualKind>(DEFAULT_VISUAL_DIAGRAM_SPEC.kind);
   const [spec, setSpec] = useState(DEFAULT_VISUAL_DIAGRAM_SPEC.spec);

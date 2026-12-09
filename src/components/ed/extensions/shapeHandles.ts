@@ -4,6 +4,14 @@ import type { NodeViewRendererProps } from "@tiptap/core";
 import { setObjectLayoutOffset } from "../../../services/edObjectCommands";
 
 /** Pointer moves preview locally. Releasing commits one geometry transaction. Double-click edits shape text inline. */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-RB-ED-ED-EDIT-400
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=ShapeNodeViewProps | out=ShapeNodeViewSurface | does_not=own_db_truth
+ */
 export function shapeNodeView({ editor, node, getPos }: NodeViewRendererProps) {
   const dom = DOMSerializer.fromSchema(editor.schema).serializeNode(node) as HTMLElement;
   const svg = dom.querySelector("svg")!;

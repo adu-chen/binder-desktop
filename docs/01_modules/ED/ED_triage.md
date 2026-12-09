@@ -3290,3 +3290,43 @@ codes: UTIL-ED-ED-EDIT-435
 已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-436
+文件: src/components/ed/extensions/EmbeddedComponent.ts
+分类: VALID_EMPTY
+原因: isEmbeddedComponentReference 为纯判定/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-437
+文件: src/components/ed/extensions/EmbeddedComponent.ts
+分类: VALID_EMPTY
+原因: componentReferenceFromPaths 为纯判定/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-438
+文件: src/components/ed/extensions/ObjectSelection.ts
+分类: VALID_EMPTY
+原因: findEnclosingObject 为纯判定/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-439
+文件: src/components/ed/extensions/ObjectSelection.ts
+分类: VALID_EMPTY
+原因: objectToolbarModel 为纯判定/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-440
+文件: src/components/ed/html/htmlExport.ts
+分类: VALID_EMPTY
+原因: buildSelfContainedHtml 为纯判定/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

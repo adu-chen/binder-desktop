@@ -8,6 +8,14 @@ import type { PptxOp, SlideObjectProjection } from "../../../services/docService
  * 展示选定图表的所有系列与数据点，修改任意数值后通过 Rust `set_chart_point`
  * 原子同步图表 XML 数值缓存与内嵌 `.xlsx` 工作簿单元格。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-401
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=ChartDataModalProps | out=ChartDataModalSurface | does_not=own_db_truth
+ */
 export function ChartDataModal({
   chartEl,
   selectedObj,

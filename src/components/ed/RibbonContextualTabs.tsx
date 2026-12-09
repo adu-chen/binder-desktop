@@ -4020,6 +4020,14 @@ export interface RibbonContextualPanelsProps {
   onClosePageNumberFormat?: () => void;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-RB-ED-ED-EDIT-397
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=RibbonContextualPanelsProps | out=RibbonContextualPanelsSurface | does_not=own_db_truth
+ */
 export function RibbonContextualPanels({
   activeRibbon,
   editor,

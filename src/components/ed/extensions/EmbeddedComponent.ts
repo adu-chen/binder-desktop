@@ -6,6 +6,14 @@ import { EmbeddedComponentPreview } from "../../prv/EmbeddedComponentPreview";
 export const EMBEDDED_COMPONENT_MARKER = "binder:embed:v1";
 export const EMBEDDED_COMPONENT_TYPE = "embeddedComponent";
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-436
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NodeAttributes | out=EmbeddedReferenceBoolean | does_not=own_decision
+ */
 export function isEmbeddedComponentReference(value: unknown): value is string {
   if (typeof value !== "string" || !value) return false;
   try {
@@ -18,6 +26,14 @@ export function isEmbeddedComponentReference(value: unknown): value is string {
   }
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-437
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ComponentPaths | out=ComponentReference | does_not=own_decision
+ */
 export function componentReferenceFromPaths(documentPath: string, componentPath: string): string {
   const base = documentPath.split("/").slice(0, -1);
   const target = componentPath.split("/");

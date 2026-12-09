@@ -27,6 +27,14 @@ export const VRULER_WIDTH_PX = 22;
  * 跟随编辑器纸张位置/滚动/缩放的节流测量 Hook。
  * 标尺固定在滚动视口之外，每帧最多重测一次以对齐当前纸张边界。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-RB-ED-ED-EDIT-392
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=NoInput | out=RulerFollowHandle | does_not=own_db_truth
+ */
 export function useRulerFollow(
   editor: Editor | null,
   paperRef: RefObject<HTMLDivElement | null>,

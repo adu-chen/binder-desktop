@@ -8,6 +8,14 @@ function makeImageId(): string {
 }
 
 /** 保留首次出现的唯一 ID，只修复缺失或重复项。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-532
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=EditorDoc | out=ReconciledImageIds | effect=memory | does_not=own_db_truth
+ */
 export function reconcileImageIds(
   ids: Array<string | null>,
   generate: () => string = makeImageId,

@@ -127,6 +127,14 @@ function LegacyHtmlDraft({ path, source, dirty }: { path: string; source: string
   );
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-RB-ED-ED-EDIT-393
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=HtmlCanvasEditorProps | out=HtmlCanvasEditorSurface | does_not=own_db_truth
+ */
 export function HtmlCanvasEditor({ path }: { path: string }) {
   const edSnap = useEdStore();
   const deSnap = useDeStore();

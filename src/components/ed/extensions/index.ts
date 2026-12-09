@@ -337,6 +337,14 @@ export type EditorExtensionProfile = "full" | "html" | "markdown" | "html_file" 
  * - `"html_file"`：仅包含独立 HTML 富投影所需的基础文本、列表、表格、链接、图片与装饰层（不含 DOCX 专属扩展）；
  * - `"text"`：纯文本最小骨架（禁用 StarterKit Markdown 输入规则与富文本快捷键，避免 `.txt` 输入 `# `/` - ` 吞前缀）。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-RB-ED-ED-EDIT-399
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=EditorExtensionOptions | out=EditorExtensionList | does_not=own_db_truth
+ */
 export function buildEditorExtensions(profile: EditorExtensionProfile = "full"): Extensions {
   if (profile === "text") {
     return [

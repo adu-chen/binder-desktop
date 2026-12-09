@@ -23,6 +23,14 @@ declare module "@tiptap/core" {
 }
 
 /** 找到包含 pos 的最近对象节点（含 pos 本身）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-438
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorDocAndPos | out=EnclosingObjectOrNull | does_not=own_decision
+ */
 export function findEnclosingObject(
   doc: PMNode,
   pos: number,
@@ -89,6 +97,14 @@ export interface ObjectToolbarModel {
 }
 
 /** 当前选区的浮动条模型：区分容器选中态与内部编辑态，支持整对象选中（NodeSelection）及光标位于提示框/文本框内部。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-439
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SelectedObjectState | out=ObjectToolbarModel | does_not=own_decision
+ */
 export function objectToolbarModel(state: EditorState): ObjectToolbarModel | null {
   const selection = state.selection;
   if (selection instanceof NodeSelection) {

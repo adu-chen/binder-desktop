@@ -72,6 +72,14 @@ function insertIntoHead(html: string, fragment: string): string {
  * 注入静态安全 CSP 与 `binder-integrity` sha256（协议与后端 `inspect_html_integrity` 一致：
  * 计算整篇字节时把摘要本身替换为 64 个 `0`）。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-440
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HtmlExportInput | out=SelfContainedHtml | does_not=own_decision
+ */
 export async function buildSelfContainedHtml(
   source: string,
   options: SelfContainedExportOptions = {},
@@ -149,6 +157,14 @@ export async function buildSelfContainedHtml(
 /**
  * 把自包含 HTML 栅格化为 PNG（SVG foreignObject → canvas）。
  * 在缺少 canvas/Image 的环境（测试）返回 null，由调用方提示。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-API-ED-ED-EDIT-368
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=HtmlExportInput | out=PngBlob | does_not=own_db_truth
  */
 export async function renderHtmlToPngBlob(
   html: string,
