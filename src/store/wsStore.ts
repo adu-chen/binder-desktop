@@ -61,6 +61,14 @@ export const wsStore = {
   },
 };
 
+/**
+ * @GOV
+ * codes:    BR-WS-DATA-001-RB-WS-WS-FS-033
+ * type:     RB
+ * chain:    WS-FS
+ * rules:    BR-WS-DATA-001
+ * boundary: in=NoInput | out=WsStoreProjection | does_not=own_db_truth
+ */
 export function useWsStore(): WsState {
   return useSyncExternalStore(wsStore.subscribe, wsStore.getSnapshot);
 }

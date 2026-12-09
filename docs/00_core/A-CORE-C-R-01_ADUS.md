@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T19:01:15.010Z -->
+<!-- 最后生成时间：2026-12-09T19:02:26.201Z -->
 
 ### 模块编码表
 
@@ -1402,7 +1402,7 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
-| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-005 | EFFECT | BR-WS-PERSIST-002 | src/services/workspaceService.ts | 188 | - |
+| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-005 | EFFECT | BR-WS-PERSIST-002 | src/services/workspaceService.ts | 196 | - |
 | BR-WS-PERSIST-002-RB-SYS-DATA-MIGRATE-001 | RB | BR-WS-PERSIST-002 | src/shell/App.tsx | 21 | - |
 | BR-WS-PERSIST-002-RB-WS-DATA-MIGRATE-001 | RB | BR-WS-PERSIST-002 | src/shell/Welcome.tsx | 19 | - |
 | BR-WS-PERSIST-002-RB-WS-DATA-MIGRATE-002 | RB | BR-WS-PERSIST-002 | src/shell/Workbench.tsx | 50 | - |
@@ -2636,7 +2636,7 @@
 | BR-SYS-DATA-015-QUERY-SYS-IPC-CALL-018 | QUERY | BR-SYS-DATA-015 | src/services/layoutAuditProbe.ts | 109 | - |
 | BR-SYS-DATA-015-QUERY-SYS-IPC-CALL-019 | QUERY | BR-SYS-DATA-015 | src/services/layoutAuditProbe.ts | 133 | - |
 | BR-SYS-DATA-015-QUERY-SYS-IPC-CALL-020 | QUERY | BR-SYS-DATA-015 | src/services/layoutAuditProbe.ts | 238 | - |
-| BR-SYS-OBS-002-EFFECT-WS-IPC-CALL-304 | EFFECT | BR-SYS-OBS-002 | src/services/workspaceService.ts | 217 | - |
+| BR-SYS-OBS-002-EFFECT-WS-IPC-CALL-304 | EFFECT | BR-SYS-OBS-002 | src/services/workspaceService.ts | 225 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-008 | API | BR-SYS-DATA-003 | src-tauri/src/ipc/agent_float.rs | 644 | - |
 | BR-SYS-OBS-002-DATA-SYS-IPC-CALL-002 | DATA | BR-SYS-OBS-002 | src-tauri/src/ipc/mod.rs | 19 | - |
 | BR-SYS-STATE-002-DATA-SYS-IPC-CALL-003 | DATA | BR-SYS-STATE-002 | src-tauri/src/ipc/mod.rs | 81 | - |
@@ -3029,9 +3029,29 @@
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
 | BR-WS-DATA-005-RB-WS-WS-FS-027 | RB | BR-WS-DATA-005 | src/components/ws/BookExportDialog.tsx | 20 | - |
-| BR-WS-STATE-010-EFFECT-WS-WS-FS-305 | EFFECT | BR-WS-STATE-010 | src/services/workspaceService.ts | 236 | - |
+| UTIL-WS-WS-FS-001 | UTIL | [] | src/components/ws/FileTree.tsx | 40 | - |
+| UTIL-WS-WS-FS-002 | UTIL | [] | src/components/ws/FileTree.tsx | 83 | - |
+| BR-WS-DATA-001-RB-WS-WS-FS-029 | RB | BR-WS-DATA-001 | src/components/ws/FileTree.tsx | 204 | - |
+| BR-WS-DATA-001-RB-WS-WS-FS-030 | RB | BR-WS-DATA-001 | src/components/ws/FileTreeNode.tsx | 113 | - |
+| BR-WS-STATE-010-RB-WS-WS-FS-032 | RB | BR-WS-STATE-010 | src/components/ws/WorkspaceRemoveDialog.tsx | 14 | - |
+| BR-WS-STATE-010-EFFECT-WS-WS-FS-305 | EFFECT | BR-WS-STATE-010 | src/services/workspaceService.ts | 244 | - |
+| BR-WS-STATE-010-API-WS-WS-FS-313 | API | BR-WS-STATE-010 | src/services/workspaceService.ts | 274 | - |
+| BR-WS-STATE-010-API-WS-WS-FS-314 | API | BR-WS-STATE-010 | src/services/workspaceService.ts | 336 | - |
+| BR-WS-DATA-001-QUERY-WS-WS-FS-007 | QUERY | BR-WS-DATA-001 | src/services/wsService.ts | 30 | - |
+| BR-WS-DATA-001-API-WS-WS-FS-307 | API | BR-WS-DATA-001 | src/services/wsService.ts | 74 | - |
+| BR-WS-DATA-001-API-WS-WS-FS-308 | API | BR-WS-DATA-001 | src/services/wsService.ts | 89 | - |
+| BR-WS-DATA-001-API-WS-WS-FS-309 | API | BR-WS-DATA-001 | src/services/wsService.ts | 104 | - |
+| BR-WS-DATA-001-API-WS-WS-FS-310 | API | BR-WS-DATA-001 | src/services/wsService.ts | 119 | - |
+| BR-WS-DATA-001-API-WS-WS-FS-311 | API | BR-WS-DATA-001 | src/services/wsService.ts | 134 | - |
+| BR-WS-DATA-001-QUERY-WS-WS-FS-008 | QUERY | BR-WS-DATA-001 | src/services/wsService.ts | 154 | - |
+| BR-WS-DATA-001-QUERY-WS-WS-FS-010 | QUERY | BR-WS-DATA-001 | src/services/wsService.ts | 222 | - |
+| BR-WS-DATA-001-QUERY-WS-WS-FS-011 | QUERY | BR-WS-DATA-001 | src/services/wsService.ts | 235 | - |
+| BR-WS-DATA-001-QUERY-WS-WS-FS-012 | QUERY | BR-WS-DATA-001 | src/services/wsService.ts | 272 | - |
+| BR-WS-DATA-001-QUERY-WS-WS-FS-013 | QUERY | BR-WS-DATA-001 | src/services/wsService.ts | 293 | - |
 | BR-WS-DATA-005-API-WS-WS-FS-025 | API | BR-WS-DATA-005 | src/services/wsServiceBook.ts | 21 | - |
 | BR-WS-DATA-005-API-WS-WS-FS-026 | API | BR-WS-DATA-005 | src/services/wsServiceBook.ts | 35 | - |
+| BR-WS-STATE-010-RB-WS-WS-FS-034 | RB | BR-WS-STATE-010 | src/store/workspaceShell.ts | 81 | - |
+| BR-WS-DATA-001-RB-WS-WS-FS-033 | RB | BR-WS-DATA-001 | src/store/wsStore.ts | 65 | - |
 | BR-WS-DATA-005-GUARD-WS-WS-FS-020 | GUARD | BR-WS-DATA-005 | src-tauri/src/workspace/book.rs | 51 | - |
 | BR-WS-DATA-005-IO-WS-WS-FS-021 | IO | BR-WS-DATA-005 | src-tauri/src/workspace/book.rs | 118 | - |
 | BR-WS-DATA-005-IO-WS-WS-FS-022 | IO | BR-WS-DATA-005 | src-tauri/src/workspace/book.rs | 143 | - |
@@ -3070,6 +3090,8 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
+| BR-WS-DATA-004-EFFECT-WS-WS-SAVE-306 | EFFECT | BR-WS-DATA-004 | src/services/workspaceService.ts | 72 | - |
+| BR-WS-PERSIST-001-API-WS-WS-SAVE-306 | API | BR-WS-PERSIST-001 | src/services/wsService.ts | 46 | - |
 | BR-WS-DATA-004-API-WS-WS-SAVE-301 | API | BR-WS-DATA-004 | src/services/xlsxService.ts | 338 | - |
 | BR-WS-DATA-004-API-WS-WS-SAVE-302 | API | BR-WS-DATA-004 | src/services/xlsxService.ts | 355 | - |
 | BR-WS-DATA-004-EFFECT-WS-WS-SAVE-301 | EFFECT | BR-WS-DATA-004 | src-tauri/src/workspace/listing.rs | 235 | - |
@@ -3085,6 +3107,9 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
+| BR-WS-DATA-002-RB-WS-WS-TIMELINE-031 | RB | BR-WS-DATA-002 | src/components/ws/TimelinePanel.tsx | 89 | - |
+| BR-WS-DATA-002-QUERY-WS-WS-TIMELINE-009 | QUERY | BR-WS-DATA-002 | src/services/wsService.ts | 203 | - |
+| BR-WS-STATE-002-API-WS-WS-TIMELINE-312 | API | BR-WS-STATE-002 | src/services/wsService.ts | 259 | - |
 | BR-WS-DATA-003-EFFECT-WS-WS-TIMELINE-003, BR-WS-PERSIST-003-EFFECT-WS-WS-TIMELINE-003 | EFFECT | BR-WS-DATA-003, BR-WS-PERSIST-003 term_ref: TERM-WS-005, TERM-WS-006 | src-tauri/src/workspace/operation.rs | 379 | - |
 | BR-WS-STATE-009-EFFECT-WS-WS-TIMELINE-004, BR-WS-DATA-003-EFFECT-WS-WS-TIMELINE-004, BR-WS-PERSIST-003-EFFECT-WS-WS-TIMELINE-004 | EFFECT | BR-WS-STATE-009, BR-WS-DATA-003, BR-WS-PERSIST-003 term_ref: TERM-WS-005, TERM-WS-006 | src-tauri/src/workspace/operation.rs | 578 | - |
 | BR-WS-DATA-002-EFFECT-WS-WS-TIMELINE-001 | EFFECT | BR-WS-DATA-002 | src-tauri/src/workspace/timeline.rs | 47 | - |
@@ -5739,7 +5764,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | IPC-CALL | src/services/ipcClient.ts | 109 |
-| BR-SYS-OBS-002-EFFECT-WS-IPC-CALL-304 | EFFECT | IPC-CALL | src/services/workspaceService.ts | 217 |
+| BR-SYS-OBS-002-EFFECT-WS-IPC-CALL-304 | EFFECT | IPC-CALL | src/services/workspaceService.ts | 225 |
 | BR-SYS-OBS-002-DATA-SYS-IPC-CALL-002 | DATA | IPC-CALL | src-tauri/src/ipc/mod.rs | 19 |
 
 #### BR-SYS-OBS-003
@@ -6039,6 +6064,20 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-WS-DATA-001-RB-WS-WS-FS-029 | RB | WS-FS | src/components/ws/FileTree.tsx | 204 |
+| BR-WS-DATA-001-RB-WS-WS-FS-030 | RB | WS-FS | src/components/ws/FileTreeNode.tsx | 113 |
+| BR-WS-DATA-001-QUERY-WS-WS-FS-007 | QUERY | WS-FS | src/services/wsService.ts | 30 |
+| BR-WS-DATA-001-API-WS-WS-FS-307 | API | WS-FS | src/services/wsService.ts | 74 |
+| BR-WS-DATA-001-API-WS-WS-FS-308 | API | WS-FS | src/services/wsService.ts | 89 |
+| BR-WS-DATA-001-API-WS-WS-FS-309 | API | WS-FS | src/services/wsService.ts | 104 |
+| BR-WS-DATA-001-API-WS-WS-FS-310 | API | WS-FS | src/services/wsService.ts | 119 |
+| BR-WS-DATA-001-API-WS-WS-FS-311 | API | WS-FS | src/services/wsService.ts | 134 |
+| BR-WS-DATA-001-QUERY-WS-WS-FS-008 | QUERY | WS-FS | src/services/wsService.ts | 154 |
+| BR-WS-DATA-001-QUERY-WS-WS-FS-010 | QUERY | WS-FS | src/services/wsService.ts | 222 |
+| BR-WS-DATA-001-QUERY-WS-WS-FS-011 | QUERY | WS-FS | src/services/wsService.ts | 235 |
+| BR-WS-DATA-001-QUERY-WS-WS-FS-012 | QUERY | WS-FS | src/services/wsService.ts | 272 |
+| BR-WS-DATA-001-QUERY-WS-WS-FS-013 | QUERY | WS-FS | src/services/wsService.ts | 293 |
+| BR-WS-DATA-001-RB-WS-WS-FS-033 | RB | WS-FS | src/store/wsStore.ts | 65 |
 | BR-WS-DATA-001-EFFECT-WS-WS-FS-007 | EFFECT | WS-FS | src-tauri/src/workspace/fileops.rs | 100 |
 | BR-WS-DATA-001-EFFECT-WS-WS-FS-008 | EFFECT | WS-FS | src-tauri/src/workspace/listing.rs | 154 |
 | BR-WS-DATA-001-GUARD-WS-WS-FS-001 | GUARD | WS-FS | src-tauri/src/workspace/mod.rs | 49 |
@@ -6074,6 +6113,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-WS-DATA-002-RB-WS-WS-TIMELINE-031 | RB | WS-TIMELINE | src/components/ws/TimelinePanel.tsx | 89 |
+| BR-WS-DATA-002-QUERY-WS-WS-TIMELINE-009 | QUERY | WS-TIMELINE | src/services/wsService.ts | 203 |
 | BR-WS-DATA-002-EFFECT-WS-WS-TIMELINE-001 | EFFECT | WS-TIMELINE | src-tauri/src/workspace/timeline.rs | 47 |
 | BR-WS-DATA-002-QUERY-WS-WS-TIMELINE-001 | QUERY | WS-TIMELINE | src-tauri/src/workspace/timeline.rs | 91 |
 | BR-WS-DATA-002-EFFECT-WS-WS-TIMELINE-002 | EFFECT | WS-TIMELINE | src-tauri/src/workspace/timeline.rs | 190 |
@@ -6112,6 +6153,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-WS-DATA-004-EFFECT-WS-WS-SAVE-306 | EFFECT | WS-SAVE | src/services/workspaceService.ts | 72 |
 | BR-WS-DATA-004-API-WS-WS-SAVE-301 | API | WS-SAVE | src/services/xlsxService.ts | 338 |
 | BR-WS-DATA-004-API-WS-WS-SAVE-302 | API | WS-SAVE | src/services/xlsxService.ts | 355 |
 | BR-WS-DATA-004-EFFECT-WS-WS-SAVE-301 | EFFECT | WS-SAVE | src-tauri/src/workspace/listing.rs | 235 |
@@ -6165,6 +6207,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-WS-PERSIST-001-API-WS-WS-SAVE-306 | API | WS-SAVE | src/services/wsService.ts | 46 |
 | BR-WS-PERSIST-001-EFFECT-WS-WS-SAVE-003, BR-WS-OBS-001-EFFECT-WS-WS-SAVE-003, BR-WS-DATA-001-EFFECT-WS-WS-SAVE-003 | EFFECT | WS-SAVE | src-tauri/src/workspace/routes.rs | 806 |
 | BR-WS-PERSIST-001-EFFECT-WS-WS-SAVE-001 | EFFECT | WS-SAVE | src-tauri/src/workspace/save.rs | 238 |
 | BR-WS-PERSIST-001-RB-WS-WS-SAVE-002 | RB | WS-SAVE | src-tauri/src/workspace/save.rs | 290 |
@@ -6173,7 +6216,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-005 | EFFECT | DATA-MIGRATE | src/services/workspaceService.ts | 188 |
+| BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-005 | EFFECT | DATA-MIGRATE | src/services/workspaceService.ts | 196 |
 | BR-WS-PERSIST-002-RB-SYS-DATA-MIGRATE-001 | RB | DATA-MIGRATE | src/shell/App.tsx | 21 |
 | BR-WS-PERSIST-002-RB-WS-DATA-MIGRATE-001 | RB | DATA-MIGRATE | src/shell/Welcome.tsx | 19 |
 | BR-WS-PERSIST-002-RB-WS-DATA-MIGRATE-002 | RB | DATA-MIGRATE | src/shell/Workbench.tsx | 50 |
@@ -6220,6 +6263,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-WS-STATE-002-API-WS-WS-TIMELINE-312 | API | WS-TIMELINE | src/services/wsService.ts | 259 |
 | BR-WS-STATE-002-QUERY-WS-WS-TIMELINE-002 | QUERY | WS-TIMELINE | src-tauri/src/workspace/timeline.rs | 254 |
 | BR-WS-STATE-002-RB-WS-WS-TIMELINE-001 | RB | WS-TIMELINE | src-tauri/src/workspace/timeline.rs | 294 |
 
@@ -6260,7 +6304,11 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-WS-STATE-010-EFFECT-WS-WS-FS-305 | EFFECT | WS-FS | src/services/workspaceService.ts | 236 |
+| BR-WS-STATE-010-RB-WS-WS-FS-032 | RB | WS-FS | src/components/ws/WorkspaceRemoveDialog.tsx | 14 |
+| BR-WS-STATE-010-EFFECT-WS-WS-FS-305 | EFFECT | WS-FS | src/services/workspaceService.ts | 244 |
+| BR-WS-STATE-010-API-WS-WS-FS-313 | API | WS-FS | src/services/workspaceService.ts | 274 |
+| BR-WS-STATE-010-API-WS-WS-FS-314 | API | WS-FS | src/services/workspaceService.ts | 336 |
+| BR-WS-STATE-010-RB-WS-WS-FS-034 | RB | WS-FS | src/store/workspaceShell.ts | 81 |
 
 #### TERM-AG-001
 
@@ -7540,6 +7588,8 @@
 | UTIL-SYS-SYS-UI-BRIDGE-024 | src/offscreen/OffscreenRendererApp.tsx | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-UI-BRIDGE-025 | src/offscreen/OffscreenRendererApp.tsx | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-UI-BRIDGE-026 | src/services/layoutAuditProbe.ts | VALID_EMPTY | 否 |
+| UTIL-WS-WS-FS-001 | src/components/ws/FileTree.tsx | VALID_EMPTY | 否 |
+| UTIL-WS-WS-FS-002 | src/components/ws/FileTree.tsx | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

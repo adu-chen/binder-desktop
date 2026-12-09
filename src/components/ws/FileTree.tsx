@@ -36,6 +36,14 @@ import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
  * 合并 deStore 待审 diff 与 BXlsx 内存提案计数：同一路径上的 sheet / xlsx_ops 提案按单源去重（取两者最大值），
  * 避免同一条 XLSX 提案在 deStore 与 xlsxProposalCounts 中被重复累加为 2（WP-1.5a）。
  */
+/**
+ * @GOV
+ * codes:    UTIL-WS-WS-FS-001
+ * type:     UTIL
+ * chain:    WS-FS
+ * rules:    []
+ * boundary: in=FileTreeNodes | out=PendingFileCountMap | does_not=own_decision
+ */
 export function computePendingFileCounts(
   diffs: readonly { state: string; relPath?: string | null; hostKind?: string; patchKind?: string }[],
   xlsxProposalCounts: Readonly<Record<string, number>>,
@@ -70,6 +78,14 @@ export function computePendingFileCounts(
  * 扁平 FsEntry 列表 → 嵌套目录树。导出供单测（纯函数）。
  * 目录条目（isDir，含空目录）的全部路径段均建为目录节点 → 空目录可见；文件条目末段建叶子。
  * 同路径目录去重（目录条目与文件父路径合并到同一节点）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-WS-WS-FS-002
+ * type:     UTIL
+ * chain:    WS-FS
+ * rules:    []
+ * boundary: in=FileTreeInput | out=FileTreeModel | does_not=own_decision
  */
 export function buildTree(docs: DocRefView[]): TreeNode[] {
   const root: TreeNode = { name: "", path: "", kind: "dir", children: [] };
@@ -184,6 +200,14 @@ function isDirectlyEditableDoc(doc: DocRefView): boolean {
   return opensInEditor(doc.relPath);
 }
 
+/**
+ * @GOV
+ * codes:    BR-WS-DATA-001-RB-WS-WS-FS-029
+ * type:     RB
+ * chain:    WS-FS
+ * rules:    BR-WS-DATA-001
+ * boundary: in=FileTreeProps | out=FileTreeSurface | does_not=own_db_truth
+ */
 export function FileTree({
   headerTabs,
   onSelectPath,

@@ -85,6 +85,14 @@ function isTargetPathDirty(relPath: string | null): boolean {
  * 支持「当前文档 / 工作区」双视角切换、日期分组、底部固定预览抽屉与结构化资源操作详情；
  * 还原前检测未保存脏态并防重复提交，还原后按真实目标路径与格式宿主刷新（历史/还原态以后端为准，X-FORBID-007）。
  */
+/**
+ * @GOV
+ * codes:    BR-WS-DATA-002-RB-WS-WS-TIMELINE-031
+ * type:     RB
+ * chain:    WS-TIMELINE
+ * rules:    BR-WS-DATA-002
+ * boundary: in=TimelinePanelProps | out=TimelinePanelSurface | does_not=own_db_truth
+ */
 export function TimelinePanel() {
   const { openPath } = useEdStore();
   const { tabs, activeTabId } = useTabsStore();

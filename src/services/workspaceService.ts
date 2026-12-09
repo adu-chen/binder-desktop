@@ -68,6 +68,14 @@ async function flushEditorOpenTabs(throwOnFailure = false): Promise<void> {
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-WS-DATA-004-EFFECT-WS-WS-SAVE-306
+ * type:     EFFECT
+ * chain:    WS-SAVE
+ * rules:    BR-WS-DATA-004
+ * boundary: in=EditorSessionState | out=FlushedEditorState | effect=memory | does_not=own_db_truth
+ */
 export async function flushEditorStateBeforeExit(): Promise<void> {
   bindEditorOpenTabsPersistence();
   // 关闭检查以数据库快照为真值；此处不能吞掉持久化失败，否则刚刚编辑的内容可能不在检查范围内。
@@ -262,6 +270,14 @@ export async function switchWorkspace(workspaceId: string): Promise<void> {
  * 返回欢迎页/关闭当前 workspace：ws.close_workspace（置非活动，控制态可恢复）→ 投影 null → App 回 Welcome。
  * 活动态以后端为准（X-FORBID-007）；关闭即使后端失败也回欢迎页（避免卡在坏 workspace）。
  */
+/**
+ * @GOV
+ * codes:    BR-WS-STATE-010-API-WS-WS-FS-313
+ * type:     API
+ * chain:    WS-FS
+ * rules:    BR-WS-STATE-010
+ * boundary: in=WorkspaceRef | out=ClosedWorkspaceResult | does_not=own_db_truth
+ */
 export async function closeWorkspace(): Promise<void> {
   bindEditorOpenTabsPersistence();
   const active = workspaceShell.getSnapshot().activeWorkspace;
@@ -315,6 +331,14 @@ async function restoreActiveWorkspaceOnce(): Promise<void> {
 /**
  * 启动恢复单飞入口：开发态 StrictMode 的重复 effect 与正常调用共用同一 Promise。
  * 这样同一轮恢复只会投影一次打开标签/编辑会话，避免重复 loadSeq → setContent。
+ */
+/**
+ * @GOV
+ * codes:    BR-WS-STATE-010-API-WS-WS-FS-314
+ * type:     API
+ * chain:    WS-FS
+ * rules:    BR-WS-STATE-010
+ * boundary: in=NoInput | out=RestoredWorkspace | does_not=own_db_truth
  */
 export function restoreActiveWorkspace(): Promise<void> {
   if (activeWorkspaceRestore) return activeWorkspaceRestore;

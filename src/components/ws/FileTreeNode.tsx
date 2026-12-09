@@ -109,6 +109,14 @@ interface FileTreeNodeProps {
   revealNonce?: number;
 }
 
+/**
+ * @GOV
+ * codes:    BR-WS-DATA-001-RB-WS-WS-FS-030
+ * type:     RB
+ * chain:    WS-FS
+ * rules:    BR-WS-DATA-001
+ * boundary: in=FileTreeNodeProps | out=FileTreeNodeSurface | does_not=own_db_truth
+ */
 export function FileTreeNode({
   node,
   depth,

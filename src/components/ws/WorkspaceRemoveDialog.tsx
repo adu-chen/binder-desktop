@@ -10,6 +10,14 @@ type RemoveMode = "hide" | "purge";
  * 当前仍是 UI 占位：不调用后端、不修改 recent / workspace.db / .binder。
  * 接入 hide/purge 时只需替换 confirmPlaceholder 内部实现，双入口自动同步。
  */
+/**
+ * @GOV
+ * codes:    BR-WS-STATE-010-RB-WS-WS-FS-032
+ * type:     RB
+ * chain:    WS-FS
+ * rules:    BR-WS-STATE-010
+ * boundary: in=WorkspaceRemoveDialogProps | out=WorkspaceRemoveDialogSurface | does_not=own_db_truth
+ */
 export function WorkspaceRemoveDialog({
   workspace,
   onClose,

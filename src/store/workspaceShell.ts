@@ -77,6 +77,14 @@ export const workspaceShell = {
   },
 };
 
+/**
+ * @GOV
+ * codes:    BR-WS-STATE-010-RB-WS-WS-FS-034
+ * type:     RB
+ * chain:    WS-FS
+ * rules:    BR-WS-STATE-010
+ * boundary: in=NoInput | out=WorkspaceShellProjection | does_not=own_db_truth
+ */
 export function useWorkspaceShell(): ShellState {
   return useSyncExternalStore(workspaceShell.subscribe, workspaceShell.getSnapshot);
 }
