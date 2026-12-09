@@ -393,3 +393,16 @@ audit `@GOV block adjacency` 警告 **13 → 0**。
 
 - 允许修改（确认后）：上述清单涉及的前端源文件、`.governance/issues/GOV-ANCHOR-ALIGN-01.md`、`.governance/scopes/GOV-ANCHOR-ALIGN-01.json`、`.governance/block-unannotated-baseline.json`。
 - 禁止修改：`AGENTS.md` / `ADU.md` / `ADP.md` / `CLAUDE.md` / `governance.config.json` / APC；Rust 源码。
+
+## 3.18 程序收尾（2026-12-09）
+
+- 全库 `BLOCK_UNANNOTATED`：**1573 → 5**（含 45 条 L1 豁免不计入债务）。
+- 模块清零：AG、REF、DE、WS、ACCT、SYS、DOC、ENT、PRV（除 1 条测试钩子）、ED（除 4 条开发工具）。
+- 规则：146 → **164**（新增 18 条，全部经人类批准）。
+- `@GOV` 块：1459 → **2344**。
+- 测试治理：`test:governance` 51/51；`governance:audit` findings 0（仅外部 ownership 红）。
+- 人类决策：剩余 5 条不新增规则，作为已知豁免债登记：
+  `edTiming.mark` / `resetTiming` / `timingSnapshot`、`edBench.runLoadBench`
+  （开发期性能观测）、`docxParseOffThread._setDocxParseWorkerFactoryForTest`（测试注入钩子）。
+- 新增规则清单（18）：BR-AG-STATE-004、BR-AG-DATA-011、BR-AG-PERSIST-002、BR-SYS-DATA-012/013/014/015/016/017、
+  BR-SYS-STATE-010/011、BR-ED-DATA-014/015/016/017/018、BR-PRV-DATA-006、BR-DOC-DATA-005、BR-ENT-DATA-003。

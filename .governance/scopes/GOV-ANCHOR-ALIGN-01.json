@@ -126,7 +126,8 @@
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "全库剩余 235 条：ED 248→? 需重算；SYS 剩余 0；PRV 剩余 1（测试钩子）；DOC 剩余 0；ENT 剩余 0。",
-    "ED 长尾为最后一块。"
+    "程序收尾（2026-12-09）：全库 BLOCK_UNANNOTATED 1573 → 5，真实债务清零在望。",
+    "人类决策：剩余 5 条不再新增规则——edTiming.mark/resetTiming/timingSnapshot、edBench.runLoadBench（开发期计时/基准）、PRV docxParseOffThread._setDocxParseWorkerFactoryForTest（测试注入钩子），作为已知豁免债登记，待后续统一处理。",
+    "规则总数 164；@GOV 块 2344；L1 豁免 45（review_by 2027-01-08）。"
   ]
 }
