@@ -291,23 +291,24 @@ describe("referencePayload", () => {
       },
     });
     try {
-      // 模拟旧版 rev=5 残留错误 vision: true 的 deepseek-flash 缓存，升级至 rev=8 后自动刷新为 unsupported
+      // 模拟旧版 rev=5 残留错误 vision: true 的 deepseek-v4-pro 缓存；升级至 rev=9 后
+      // 按内置目录真值刷新为 unsupported（deepseek-flash 自 EMB-SCREEN-CAPTURE-02 起已真实支持视觉）。
       storage.set("binder.ag.models.rev", "5");
       storage.set(
         "binder.ag.models",
         JSON.stringify([
           {
             provider: "deepseek",
-            model: "deepseek-flash",
-            label: "DeepSeek Flash",
+            model: "deepseek-v4-pro",
+            label: "DeepSeek Pro",
             source: "preset",
             capabilities: { reasoning: "none", vision: true },
           },
         ]),
       );
       modelStore.resetForTest();
-      expect(storage.get("binder.ag.models.rev")).toBe("8");
-      const migrated = modelStore.getSnapshot().models.find((m) => m.model === "deepseek-flash");
+      expect(storage.get("binder.ag.models.rev")).toBe("9");
+      const migrated = modelStore.getSnapshot().models.find((m) => m.model === "deepseek-v4-pro");
       expect(migrated?.capabilities?.vision).toBe(false);
       expect(migrated?.capabilities?.visionSupport).toBe("unsupported");
       expect(resolveVisionSupport(migrated, {})).toBe("unsupported");

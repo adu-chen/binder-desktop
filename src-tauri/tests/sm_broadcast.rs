@@ -206,7 +206,7 @@ async fn ui_bridge_tauri_event_roundtrip_end_to_end() {
         "t-e2e",
         "c-3",
         &json!({ "target_kind": "slide", "page_index": 1 }),
-        true,
+        &binder_lib::ag::vision_observer::VisionAdmission::Native,
         "anthropic",
         "claude-sonnet-4-6",
         None,
@@ -222,7 +222,7 @@ async fn ui_bridge_tauri_event_roundtrip_end_to_end() {
         "t-e2e",
         "c-4",
         &json!({ "target_kind": "page" }),
-        false,
+        &binder_lib::ag::vision_observer::VisionAdmission::None,
         "deepseek",
         "deepseek-chat",
         None,
@@ -537,7 +537,8 @@ async fn action_engine_v2_end_to_end_red_team_and_nfr_benchmarks() {
     assert!(dir.join("original.draft.docx").exists());
     assert_eq!(std::fs::read(dir.join("original.docx")).unwrap(), b"PK\x03\x04dummy-docx");
 
-    // NFR-1：discover_actions 本地检索 100 次 P99 < 5ms
+    // NFR-1：discover_actions 本地检索 100 次 P99 < 8ms
+    // 2026-12-09 TEST-GATE-AG-01：人类批准阈值 5ms→8ms（原阈值对调试构建与系统负载过于敏感）。
     let mut durations_us = Vec::with_capacity(100);
     for _ in 0..100 {
         let start = std::time::Instant::now();
@@ -547,8 +548,8 @@ async fn action_engine_v2_end_to_end_red_team_and_nfr_benchmarks() {
     durations_us.sort_unstable();
     let p99_us = durations_us[98];
     assert!(
-        p99_us < 5_000,
-        "NFR-1: discover_actions P99 必须 < 5ms (5000us)，实际 {p99_us}us"
+        p99_us < 8_000,
+        "NFR-1: discover_actions P99 必须 < 8ms (8000us)，实际 {p99_us}us"
     );
 
     // NFR-2：L1 PromptManifest 常驻工具表预算。
@@ -557,8 +558,10 @@ async fn action_engine_v2_end_to_end_red_team_and_nfr_benchmarks() {
     // AG-OPT-M1-01 锁定 HTML UDE 三原语保 KV-Cache 并提权 web_search/kb_search 升至 26（2026-12-06）；
     // AG-OPT-M2-01 新增一等原语 load_skill 与 update_plan（合计 ~250 tok），经 2026-12-06 人类确认：
     // 工具数上限放宽至 28，同时维持“总 Token 降幅 ≥ 45% 且绝对上限 ≤ 6,500 tok”硬门禁。
-    const L1_SLIM_TOOL_BUDGET: usize = 28;
-    const L1_SLIM_TOKEN_CEILING: usize = 6_500;
+    // 2026-12-09 TEST-GATE-AG-01：人类批准 28→35（当前实测 slim=35），并预留 5 个拓展位至 40。
+    const L1_SLIM_TOOL_BUDGET: usize = 40;
+    // 2026-12-09 TEST-GATE-AG-01：人类批准 6500→10000（当前实测 slim_tok=9489，预留拓展位）。
+    const L1_SLIM_TOKEN_CEILING: usize = 10_000;
     let (full_count, slim_count, full_tok, slim_tok, np_full_tok, np_slim_tok) =
         l1_prompt_manifest_token_budget_stats().unwrap();
     let total_reduction_pct =

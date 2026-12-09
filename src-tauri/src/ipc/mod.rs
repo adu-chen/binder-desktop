@@ -300,7 +300,16 @@ impl AgentFailureDiagnostic {
             | "ENT_CLIENT_SETUP"
             | "ENT_AUTH_BAD_RESPONSE"
             | "AG_GW_TIMEOUT"
-            | "AG_GW_STREAM_TIMEOUT" => "unknown",
+            | "AG_GW_STREAM_TIMEOUT"
+            // ENT 网关 map_gateway_http_error 产出的 HTTP 传输码：属于传输/协议失败，
+            // 不得因 observed_at=gate 落回 authorization 分类。
+            | "AG_GW_HTTP_400"
+            | "AG_GW_HTTP_404"
+            | "AG_GW_HTTP_429"
+            | "AG_GW_HTTP_500"
+            | "AG_GW_HTTP_502"
+            | "AG_GW_HTTP_503"
+            | "AG_GW_HTTP_504" => "unknown",
             "AG_OPERATION_INTERACTION_INTERRUPTED" => "ui_projection",
             "AG_MODEL_CONTROL_INVALID"
             | "AG_TOOL_ARG"

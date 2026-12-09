@@ -2027,9 +2027,23 @@ mod tests {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .is_none());
+            // D1（TEST-GATE-AG-01）：session_context_budget 为加法事件，不进入 replay/projected；
+            // 关键事件仍须有序全等，不得退化为无序比较。
+            let strip_context_budget = |value: serde_json::Value| -> Vec<serde_json::Value> {
+                value
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|event| {
+                        event.get("type").and_then(|kind| kind.as_str())
+                            != Some("session_context_budget")
+                    })
+                    .collect()
+            };
             assert_eq!(
-                receipt["events"],
-                serde_json::to_value(&*projected.lock().unwrap()).unwrap()
+                strip_context_budget(receipt["events"].clone()),
+                strip_context_budget(serde_json::to_value(&*projected.lock().unwrap()).unwrap())
             );
             let events = receipt["events"].as_array().unwrap();
             let parked_decision = receipt["status"] == "draft"

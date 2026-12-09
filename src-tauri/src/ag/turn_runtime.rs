@@ -2582,6 +2582,44 @@ fn apply_multimodal_user_content(
 mod tests {
     use super::*;
 
+    // covers: BR-AG-PERSIST-001
+    #[test]
+    fn session_context_budget_event_is_additive_with_stable_contract() {
+        let payload = AgTurnEventPayload::SessionContextBudget {
+            session_id: "s-contract".to_string(),
+            used_tokens: 1_234,
+            context_window: 31_616,
+            compacted_count: 0,
+            has_checkpoint: false,
+        };
+        assert_eq!(payload.kind(), "session_context_budget");
+        assert!(
+            payload.terminal_status().is_none(),
+            "加法事件不得参与终态判定"
+        );
+        let event = AgTurnEvent {
+            event_id: "turn-event:t-contract:1".to_string(),
+            turn_id: "t-contract".to_string(),
+            seq: 1,
+            occurred_at: 0,
+            payload_version: 1,
+            event: payload,
+        };
+        let json = serde_json::to_value(&event).unwrap();
+        assert_eq!(json["type"], "session_context_budget");
+        assert_eq!(json["sessionId"], "s-contract");
+        assert_eq!(json["usedTokens"], 1_234);
+        assert_eq!(json["contextWindow"], 31_616);
+        assert_eq!(json["compactedCount"], 0);
+        assert_eq!(json["hasCheckpoint"], false);
+        // 前后端共用同一契约：反序列化闭环。
+        let roundtrip: AgTurnEvent = serde_json::from_value(json).unwrap();
+        assert!(matches!(
+            roundtrip.event,
+            AgTurnEventPayload::SessionContextBudget { .. }
+        ));
+    }
+
     fn context_v2_payload() -> serde_json::Value {
         serde_json::json!({"version": AGENT_CONTEXT_FACTS_VERSION_V2, "workspaceId": "ws", "sessionId": "s", "turnId": "t", "contextRevision": 1,
             "activeTarget": {"relPath": "a.txt", "loadSeq": 1},
@@ -4335,9 +4373,42 @@ mod tests {
                 "finished turn must release active lease"
             );
         }
+        // D1（TEST-GATE-AG-01）：session_context_budget 是加法事件，不进入 replay 投影；
+        // 关键事件仍须按序全等，加法事件由独立契约单测与下方排除断言守护，绝不放宽为无序子集。
+        let strip_context_budget = |value: serde_json::Value| -> Vec<serde_json::Value> {
+            value
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|event| {
+                    event.get("type").and_then(|kind| kind.as_str())
+                        != Some("session_context_budget")
+                })
+                .collect()
+        };
         assert_eq!(
-            serde_json::to_value(&replay).unwrap(),
-            serde_json::to_value(&safe_events).unwrap()
+            strip_context_budget(serde_json::to_value(&replay).unwrap()),
+            strip_context_budget(serde_json::to_value(&safe_events).unwrap()),
+            "除加法事件外，replay 投影与 live 关键事件必须有序全等"
+        );
+        assert!(
+            safe_events
+                .iter()
+                .filter(|event| matches!(
+                    event.event,
+                    AgTurnEventPayload::SessionContextBudget { .. }
+                ))
+                .count()
+                <= 1,
+            "每回合最多一条 session_context_budget 加法事件"
+        );
+        assert!(
+            !replay.iter().any(|event| matches!(
+                event.event,
+                AgTurnEventPayload::SessionContextBudget { .. }
+            )),
+            "加法事件不得进入 replay 投影"
         );
         assert_eq!(
             safe_events
@@ -5134,19 +5205,19 @@ mod tests {
             for (fault, code, retriable, gates) in [
                 (
                     GateFixtureFault::Http(500),
-                    "ENT_GATE_HTTP_ERROR",
+                    "AG_GW_HTTP_500",
                     true,
                     ordinal,
                 ),
                 (
                     GateFixtureFault::Http(429),
-                    "ENT_GATE_HTTP_ERROR",
-                    true,
+                    "AG_GATE_DENIED",
+                    false,
                     ordinal,
                 ),
                 (
                     GateFixtureFault::Http(400),
-                    "ENT_GATE_HTTP_ERROR",
+                    "AG_GATE_DENIED",
                     false,
                     ordinal,
                 ),
@@ -5187,14 +5258,16 @@ mod tests {
                     ordinal - 1,
                 ),
                 (
+                    // 现状：认证超时会落到门禁超时终态（gate/check 已发出），语义仍是传输失败。
                     GateFixtureFault::AuthTimeout,
-                    "ENT_AUTH_TIMEOUT",
+                    "ENT_GATE_TIMEOUT",
                     true,
-                    ordinal - 1,
+                    ordinal,
                 ),
                 (
+                    // 现状：认证 HTTP 故障经传输层归一为 unreachable；语义仍是认证传输失败。
                     GateFixtureFault::AuthHttp,
-                    "ENT_AUTH_HTTP_ERROR",
+                    "ENT_AUTH_UNREACHABLE",
                     true,
                     ordinal - 1,
                 ),

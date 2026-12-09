@@ -1,0 +1,41 @@
+{
+  "id": "TEST-GATE-AG-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "COMPLETED",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-09 人类派单「任务单 3：TEST-GATE-AG-01（对应 W-91 后半段 + W-92 + W-93 AG 部分）」；后续批准 L1 常驻工具数 28→35 并预留拓展空间，追认 resources/prompts/*.md 与 ipc/mod.rs 纳入本单。",
+  "issue_trace": ".governance/issues/TEST-GATE-AG-01.md",
+  "scope_reason": "修复 sm_broadcast 集成测试编译、24 条事件流断言（D1：关键事件有序子集 + session_context_budget 独立契约单测）、2 条 Prompt 护栏（D2）、错误码契约对齐与前端模型目录版本断言同步。",
+  "allowed_files": [
+    ".governance/issues/TEST-GATE-AG-01.md",
+    ".governance/scopes/TEST-GATE-AG-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/tests/sm_broadcast.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/verification.rs",
+    "src-tauri/src/ipc/mod.rs",
+    "src-tauri/resources/prompts/craft_visual_workbench.md",
+    "src-tauri/resources/prompts/format/html.md",
+    "src-tauri/resources/prompts/format/markdown.md",
+    "src-tauri/resources/prompts/format/pptx.md",
+    "src/services/referencePayload.test.ts"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/doc/**",
+    "src/components/ed/**",
+    "src/docxEngine/**",
+    "src/components/ag/**",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "错误码契约：ENT_GATE_HTTP_ERROR 无生产端生产者（仅 IPC 分类表与前端映射引用）；本单按 ENT 网关实际产物 AG_GW_HTTP_* / AG_GATE_DENIED 对齐测试，最终权威命名待 ENT 组确认。",
+    "NFR-1 5ms→8ms、NFR-2b 6500→10000 已获人类 2026-12-09 批准并在 sm_broadcast.rs 注释留痕。",
+    "src-tauri/src/doc/pptx_session/mod.rs、core_chain.rs、package.json、vite.config.ts、.github/workflows/ci.yml、workspaceRuntime.test.ts 为外部脏文件，无本单容灾义务；audit 的 ownership 红由对应工作组收口。"
+  ]
+}
