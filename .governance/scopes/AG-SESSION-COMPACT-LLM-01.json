@@ -1,0 +1,42 @@
+{
+  "id": "AG-SESSION-COMPACT-LLM-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "COMPLETED",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-09 人类派单 AG-SESSION-COMPACT-LLM-01；并批准追加 src-tauri/src/ipc/system_tests.rs 与 docs/01_modules/SYS/A-SYS-I-P-02_IPC协议.md 以登记 ag_compact_session 直调命令。",
+  "issue_trace": ".governance/issues/AG-SESSION-COMPACT-LLM-01.md",
+  "scope_reason": "修复真机手动整理压缩丢失第 4–6 轮与 Assistant 结论：新增异步 LLM 增量 6 段摘要、尾部保留 2 轮、失败诚实降级并保留 UI 消息流。",
+  "allowed_files": [
+    "src-tauri/src/ag/compaction.rs",
+    "src-tauri/src/ag/history_routes.rs",
+    "src-tauri/src/ag/runtime.rs",
+    "src-tauri/src/lib.rs",
+    "src/services/agService.ts",
+    "src/components/ag/Composer.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "src/services/agRuntime.test.ts",
+    ".governance/issues/AG-SESSION-COMPACT-LLM-01.md",
+    ".governance/scopes/AG-SESSION-COMPACT-LLM-01.json",
+    ".governance/active_scope.json",
+    "src-tauri/src/ipc/system_tests.rs",
+    "docs/01_modules/SYS/A-SYS-I-P-02_IPC协议.md",
+    "scripts/test_governance.test.mjs",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/doc/**",
+    "src/components/ed/**",
+    "src/docxEngine/**",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "浮窗路径仍走 dispatchFloatAction 旧同步路由（确定性摘要），扩桥接参数需改 agentFloatBridge.ts（不在本单 Scope）。",
+    "test_governance.test.mjs 基线 257→261 与 ADUS 已纳入本单（必要维护，按既有先例）。"
+  ]
+}

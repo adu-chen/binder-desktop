@@ -828,6 +828,7 @@ mod edit_persistence_system_tests {
             "dispatch",
             // 流式代理回合 / 辅助续写（Tauri Channel<T>）
             "ag_start_turn",
+            "ag::history_routes::ag_compact_session",
             "ag_cancel_turn",
             "ag::turn_control::ag_steer_turn",
             "ag::turn_runtime::ag_supply_context",

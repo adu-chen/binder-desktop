@@ -1511,13 +1511,34 @@ export interface CompactSessionResult {
   beforeTokens: number;
   afterTokens: number;
   compactionCount: number;
+  /** llm=模型增量摘要；deterministic_fallback=失败/离线诚实降级；noop=无待压缩回合。 */
+  mode?: "llm" | "deterministic_fallback" | "noop";
+  /** 尾部保留的原文回合数（默认最近 2 轮）。 */
+  preservedTailTurns?: number;
+  checkpoint?: unknown;
 }
 
-/** AG-SESSION-UX-FORK-01：用户手动「整理压缩」；只改 Model View 检查点，UI 消息流保持完整。 */
-export async function compactSession(sessionId: string): Promise<CompactSessionResult> {
+export interface CompactSessionOptions {
+  provider?: string;
+  model?: string;
+}
+
+/**
+ * AG-SESSION-COMPACT-LLM-01：用户手动「整理压缩」。
+ * 走异步直调命令（LLM 等待不阻塞同步 dispatch）；只改 Model View 检查点，UI 消息流保持完整。
+ * 模型失败/离线时后端降级为确定性摘要，返回 mode 供 UI 诚实区分。
+ */
+export async function compactSession(
+  sessionId: string,
+  options?: CompactSessionOptions,
+): Promise<CompactSessionResult> {
   const snapshot = agStore.getSnapshot();
   const previous = snapshot.contextBudgets?.[sessionId];
-  const res = await dispatchCall<CompactSessionResult>("ag.compact_session", { sessionId });
+  const res = await invoke<CompactSessionResult>("ag_compact_session", {
+    sessionId,
+    provider: options?.provider ?? null,
+    model: options?.model ?? null,
+  });
   agStore.setContextBudget({
     sessionId,
     usedTokens: res.afterTokens ?? previous?.usedTokens ?? 0,

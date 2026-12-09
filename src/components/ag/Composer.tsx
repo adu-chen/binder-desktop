@@ -1617,16 +1617,33 @@ export function Composer() {
                       onClick={() => {
                         if (contextBusy) return;
                         setContextBusy(true);
+                        setContextNote("正在整理摘要…");
                         const run = isFloating
-                          ? dispatchFloatAction<{ beforeTokens: number; afterTokens: number }>({
+                          ? dispatchFloatAction<{
+                              beforeTokens: number;
+                              afterTokens: number;
+                              mode?: "llm" | "deterministic_fallback" | "noop";
+                            }>({
                               type: "compactSession",
                               sessionId,
                             })
-                          : compactSession(sessionId);
+                          : compactSession(sessionId, {
+                              provider: currentModel?.provider,
+                              model: currentModel?.model,
+                            });
                         void run
-                          .then((result) => setContextNote(
-                            `已整理：${formatTokenCount(result.beforeTokens)} → ${formatTokenCount(result.afterTokens)}`,
-                          ))
+                          .then((result) => {
+                            if (result.mode === "noop") {
+                              setContextNote("没有可整理的新回合");
+                              return;
+                            }
+                            const label = result.mode === "deterministic_fallback"
+                              ? "已整理（离线摘要）"
+                              : "已整理（AI 摘要）";
+                            setContextNote(
+                              `${label}：${formatTokenCount(result.beforeTokens)} → ${formatTokenCount(result.afterTokens)}`,
+                            );
+                          })
                           .catch((error: unknown) => setContextNote(
                             error instanceof Error ? error.message : String(error),
                           ))

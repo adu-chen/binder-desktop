@@ -3127,9 +3127,49 @@ describe("Composer · 上下文占用与会话分支（AG-SESSION-UX-FORK-01）"
     renderComposer();
     fireEvent.click(screen.getByLabelText("上下文占用"));
     fireEvent.click(await screen.findByText("整理压缩"));
-    await waitFor(() => expect(agServiceMock.compactSession).toHaveBeenCalledWith(sessionId));
+    await waitFor(() => expect(agServiceMock.compactSession).toHaveBeenCalled());
+    const [calledSessionId, calledOptions] = agServiceMock.compactSession.mock.calls[0] as [
+      string,
+      Record<string, unknown>,
+    ];
+    expect(calledSessionId).toBe(sessionId);
+    expect(calledOptions).toHaveProperty("provider");
+    expect(calledOptions).toHaveProperty("model");
     const session = agStore.getSnapshot().sessions.find((candidate) => candidate.id === sessionId);
     expect(session?.messages.map((message) => message.content)).toContain("整理前的消息");
+  });
+
+  // covers: BR-AG-PERSIST-001
+  it("labels deterministic fallback honestly instead of pretending an AI summary", async () => {
+    agStore.newSession();
+    agServiceMock.compactSession.mockResolvedValue({
+      beforeTokens: 9_000,
+      afterTokens: 2_400,
+      compactionCount: 1,
+      mode: "deterministic_fallback",
+      preservedTailTurns: 2,
+    });
+    renderComposer();
+    fireEvent.click(screen.getByLabelText("上下文占用"));
+    fireEvent.click(await screen.findByText("整理压缩"));
+    await waitFor(() => expect(screen.getByText(/已整理（离线摘要）/)).toBeTruthy());
+    expect(screen.queryByText(/已整理（AI 摘要）/)).toBeNull();
+  });
+
+  // covers: BR-AG-PERSIST-001
+  it("shows the AI summary label for llm mode and keeps the popover readable", async () => {
+    agStore.newSession();
+    agServiceMock.compactSession.mockResolvedValue({
+      beforeTokens: 9_000,
+      afterTokens: 1_200,
+      compactionCount: 2,
+      mode: "llm",
+      preservedTailTurns: 2,
+    });
+    renderComposer();
+    fireEvent.click(screen.getByLabelText("上下文占用"));
+    fireEvent.click(await screen.findByText("整理压缩"));
+    await waitFor(() => expect(screen.getByText(/已整理（AI 摘要）/)).toBeTruthy());
   });
 
   // covers: BR-AG-PERSIST-001

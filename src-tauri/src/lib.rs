@@ -1012,6 +1012,7 @@ pub fn run() {
             let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
             dispatch,
             ag_start_turn,
+            ag::history_routes::ag_compact_session,
             ag::attachments::ag_stage_attachment,
             ag::attachments::ag_unstage_attachment,
             ag::attachments::ag_read_attachment_preview,

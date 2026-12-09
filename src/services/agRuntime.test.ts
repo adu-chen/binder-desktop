@@ -115,6 +115,7 @@ import {
   AGENT_CONTEXT_FACTS_VERSION,
   acknowledgePreview,
   cancelActiveTurn,
+  compactSession,
   deleteAgentSession,
   finishAssist,
   hydrateAgentHistory,
@@ -5056,5 +5057,52 @@ describe("applyDocxUdeVersionTruth BDocx 版本真值统一（Wave 2 F5）", () 
     expect(snapshot.contextBudgets["s-budget-a"].usedTokens).toBe(34_000);
     expect(snapshot.contextBudgets["s-budget-a"].hasCheckpoint).toBe(true);
     expect(snapshot.contextBudgets["s-budget-b"].compactedCount).toBe(0);
+  });
+});
+
+describe("manual compaction RPC (AG-SESSION-COMPACT-LLM-01)", () => {
+  beforeEach(() => {
+    agStore.reset();
+    invokeMock.mockReset();
+  });
+
+  it("invokes ag_compact_session with the selected model and syncs the context budget", async () => {
+    const sessionId = agStore.newSession();
+    invokeMock.mockResolvedValueOnce({
+      beforeTokens: 12_000,
+      afterTokens: 2_600,
+      compactionCount: 2,
+      mode: "llm",
+      preservedTailTurns: 2,
+    });
+    const result = await compactSession(sessionId, {
+      provider: "deepseek",
+      model: "deepseek-flash",
+    });
+    expect(invokeMock).toHaveBeenCalledWith("ag_compact_session", {
+      sessionId,
+      provider: "deepseek",
+      model: "deepseek-flash",
+    });
+    expect(result.mode).toBe("llm");
+    expect(agStore.getSnapshot().contextBudgets[sessionId]?.usedTokens).toBe(2_600);
+  });
+
+  it("passes null provider/model so the backend can fall back honestly", async () => {
+    const sessionId = agStore.newSession();
+    invokeMock.mockResolvedValueOnce({
+      beforeTokens: 0,
+      afterTokens: 0,
+      compactionCount: 1,
+      mode: "deterministic_fallback",
+      preservedTailTurns: 0,
+    });
+    const result = await compactSession(sessionId);
+    expect(invokeMock).toHaveBeenCalledWith("ag_compact_session", {
+      sessionId,
+      provider: null,
+      model: null,
+    });
+    expect(result.mode).toBe("deterministic_fallback");
   });
 });

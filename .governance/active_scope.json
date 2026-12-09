@@ -1,12 +1,11 @@
 {
   "schema_version": 2,
   "scopes_dir": ".governance/scopes",
-  "active_scope_id": null,
-  "active_scope_file": null,
+  "active_scope_id": "AG-SESSION-COMPACT-LLM-01",
+  "active_scope_file": ".governance/scopes/AG-SESSION-COMPACT-LLM-01.json",
   "parallel_scope_ids": [
-    "TEST-GATE-AG-01",
     "GOV-ANCHOR-ALIGN-01"
   ],
   "archived_scopes_dir": ".governance/scopes/archive",
-  "note": "空闲态：TEST-GATE-ED-DOCX-01 已归档（W-93 前端 ED 部分收口）。并行保留 TEST-GATE-AG-01（AG 测试门禁单，工作树改动尚未提交），其 allowed_files 覆盖当前全部未提交文件。"
+  "note": "主 Scope：AG-SESSION-COMPACT-LLM-01（手动整理压缩 LLM 增量摘要）。"
 }
