@@ -40,15 +40,39 @@ function notify() {
   for (const listener of listeners) listener();
 }
 
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-513
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=SheetIdAndViewState | out=SheetViewStateRecorded | effect=memory | does_not=own_db_truth | consumer=BR-CORE-STATE-001
+ */
 export function recordSheetViewState(path: string, state: SheetViewHandoff): void {
   liveViewStateByPath.set(path, { ...state });
 }
 
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-514
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=SheetId | out=SheetViewStateCleared | effect=memory | does_not=own_db_truth | consumer=BR-CORE-STATE-001
+ */
 export function clearSheetViewState(path: string): void {
   liveViewStateByPath.delete(path);
 }
 
 /** 将源路径（只读原件）的实时视图态交接给目标路径（编辑草稿），实现升格零闪跳。 */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-515
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=SheetIdAndTarget | out=SheetViewHandoff | effect=memory | does_not=own_db_truth | consumer=BR-CORE-STATE-001
+ */
 export function handoffSheetViewState(sourcePath: string, targetPath: string): boolean {
   const snapshot = liveViewStateByPath.get(sourcePath);
   if (!snapshot) return false;
@@ -57,6 +81,14 @@ export function handoffSheetViewState(sourcePath: string, targetPath: string): b
 }
 
 /** 消费一次性视图态交接快照（供目标 `SheetEditor` 首次挂载恢复工作表/滚动位/缩放）。 */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-QUERY-ED-ED-EDIT-459
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=NoInput | out=SheetViewHandoffOrNull | does_not=own_db_truth | consumer=BR-CORE-STATE-001
+ */
 export function consumeSheetViewHandoff(targetPath: string): SheetViewHandoff | null {
   const found = pendingViewHandoffByPath.get(targetPath) ?? null;
   if (found) {
@@ -85,6 +117,14 @@ export const sheetNavStore = {
   },
 };
 
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-RB-ED-ED-EDIT-373
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=NoInput | out=SheetNavProjection | does_not=own_db_truth | consumer=BR-CORE-STATE-001
+ */
 export function useSheetNav(): SheetNavProjection | null {
   return useSyncExternalStore(sheetNavStore.subscribe, sheetNavStore.getSnapshot);
 }

@@ -460,6 +460,14 @@ export const edViewPrefsStore = {
 };
 
 /** React hook：订阅偏好表（组件内以 getPrefs(path) 取具体文档）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-014-RB-ED-ED-EDIT-371
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-SYS-DATA-014
+ * boundary: in=NoInput | out=EdViewPrefsProjection | does_not=own_db_truth | consumer=BR-SYS-DATA-014
+ */
 export function useEdViewPrefs(): Record<string, EdViewPrefs> {
   return useSyncExternalStore(edViewPrefsStore.subscribe, edViewPrefsStore.getSnapshot);
 }
@@ -511,10 +519,26 @@ let currentCanvasBg = loadPersistedCanvasBg();
 applyCanvasBgToRoot(currentCanvasBg);
 const canvasBgListeners = new Set<() => void>();
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-014-QUERY-ED-ED-EDIT-458
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-SYS-DATA-014
+ * boundary: in=NoInput | out=CanvasBackground | does_not=own_db_truth | consumer=BR-SYS-DATA-014
+ */
 export function getCanvasBg(): string {
   return currentCanvasBg;
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-014-EFFECT-ED-ED-EDIT-512
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-SYS-DATA-014
+ * boundary: in=CanvasBackground | out=CanvasBackgroundSet | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-014
+ */
 export function setCanvasBg(hex: string): void {
   const next = normalizeCanvasBg(hex);
   if (next === currentCanvasBg) return;
@@ -531,6 +555,14 @@ export function setCanvasBg(hex: string): void {
   for (const l of canvasBgListeners) l();
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-014-RB-ED-ED-EDIT-372
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-SYS-DATA-014
+ * boundary: in=NoInput | out=CanvasBackground | does_not=own_db_truth | consumer=BR-SYS-DATA-014
+ */
 export function useCanvasBg(): string {
   return useSyncExternalStore(
     (cb) => {

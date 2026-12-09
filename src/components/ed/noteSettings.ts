@@ -66,6 +66,14 @@ const CIRCLED_NUMS = [
   "⑪", "⑫", "⑬", "⑭", "⑮", "⑯", "⑰", "⑱", "⑲", "⑳",
 ];
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-368
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NoteOrdinalValue | out=NoteOrdinalLabel | does_not=own_decision
+ */
 export function formatNoteOrdinal(
   index1Based: number,
   fmt: NoteNumberFormat,
@@ -77,12 +85,28 @@ export function formatNoteOrdinal(
   return formatPageNumber(n, fmt);
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-369
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NoteSpacingPreset | out=NoteSpacingValue | does_not=own_decision
+ */
 export function noteSpacingForPreset(preset: NoteSpacingPreset): { footnote: number; endnote: number } {
   if (preset === "compact") return { footnote: 4, endnote: 10 };
   if (preset === "relaxed") return { footnote: 16, endnote: 26 };
   return { footnote: 8, endnote: 16 };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-370
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NoteItemsAndQuery | out=FilteredNoteItems | does_not=own_decision
+ */
 export function filterNoteDropdownItems(
   items: readonly NoteDropdownItem[],
   kindFilter: "all" | "footnote" | "endnote",

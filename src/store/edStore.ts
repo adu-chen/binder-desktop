@@ -26,6 +26,14 @@ export type RustSaveState = "Idle" | "Dirty" | "Saving" | "Saved" | "SaveError";
 /** Rust SM-WS-01 SaveState → TabState（A-CORE-X-L-04 Task 2-C，人类决策 2026-06-27）。
  *  仅保存**动作**态经广播投影：Saving→saving、Saved→saved。Idle/Dirty 脏态留前端本地（高频不走 IPC）；
  *  SaveError 不投影——失败(dirty) 由前端据错误码细分（edService catch）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-371
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RustSaveState | out=SaveState | does_not=own_decision
+ */
 export function mapSaveState(s: RustSaveState): Extract<TabState, "saving" | "saved"> | null {
   switch (s) {
     case "Saving":
@@ -130,6 +138,14 @@ export interface LoadDocOptions {
   markdownSource?: string;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-372
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=LogicalContent | out=ContentHash | does_not=own_decision
+ */
 export function hashLogicalContent(content: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < content.length; i += 1) {
@@ -140,6 +156,14 @@ export function hashLogicalContent(content: string): string {
 }
 
 /** 该 tabState 是否代表内容偏离磁盘态、尚未安全落盘（供 tab-dot 视觉与关闭前聚合脏态复用同一判断）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-373
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TabState | out=DirtyTabBoolean | does_not=own_decision
+ */
 export function isDirtyTabState(tabState: TabState): boolean {
   return tabState === "dirty" || tabState === "pending_diff" || tabState === "saving";
 }
@@ -714,6 +738,14 @@ export const edStore = {
   },
 };
 
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-RB-ED-ED-EDIT-370
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=NoInput | out=EdStoreProjection | does_not=own_db_truth | consumer=BR-CORE-STATE-001
+ */
 export function useEdStore(): EdState {
   return useSyncExternalStore(edStore.subscribe, edStore.getSnapshot);
 }

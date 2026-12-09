@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T19:17:13.301Z -->
+<!-- 最后生成时间：2026-12-09T19:18:03.207Z -->
 
 ### 模块编码表
 
@@ -2109,6 +2109,9 @@
 | UTIL-ED-ED-EDIT-286 | UTIL | [] | src/components/ed/markdown/markdownCodec.ts | 407 | - |
 | UTIL-ED-ED-EDIT-287 | UTIL | [] | src/components/ed/markdown/markdownCodec.ts | 435 | - |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-316 | DATA | BR-ED-DATA-003 | src/components/ed/noteSettings.ts | 4 | - |
+| UTIL-ED-ED-EDIT-368 | UTIL | [] | src/components/ed/noteSettings.ts | 70 | - |
+| UTIL-ED-ED-EDIT-369 | UTIL | [] | src/components/ed/noteSettings.ts | 89 | - |
+| UTIL-ED-ED-EDIT-370 | UTIL | [] | src/components/ed/noteSettings.ts | 103 | - |
 | BR-ED-DATA-015-QUERY-ED-ED-EDIT-444 | QUERY | BR-ED-DATA-015 | src/components/ed/pasteOptions.ts | 68 | - |
 | BR-ED-DATA-015-EFFECT-ED-ED-EDIT-474 | EFFECT | BR-ED-DATA-015 | src/components/ed/pasteOptions.ts | 82 | - |
 | UTIL-ED-ED-EDIT-113 | UTIL | [] | src/components/ed/pasteOptions.ts | 97 | - |
@@ -2182,6 +2185,10 @@
 | UTIL-ED-ED-SHEET-340 | UTIL | [] | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | 124 | - |
 | UTIL-ED-ED-SHEET-341 | UTIL | [] | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | 144 | - |
 | UTIL-ED-ED-SHEET-342 | UTIL | [] | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | 201 | - |
+| BR-ED-DATA-005-RB-ED-ED-EDIT-374 | RB | BR-ED-DATA-005 | src/components/ed/sheet/sheetToolbarParts.tsx | 63 | - |
+| BR-ED-DATA-005-RB-ED-ED-EDIT-375 | RB | BR-ED-DATA-005 | src/components/ed/sheet/sheetToolbarParts.tsx | 102 | - |
+| BR-ED-DATA-005-RB-ED-ED-EDIT-376 | RB | BR-ED-DATA-005 | src/components/ed/sheet/sheetToolbarParts.tsx | 126 | - |
+| BR-ED-DATA-005-RB-ED-ED-EDIT-377 | RB | BR-ED-DATA-005 | src/components/ed/sheet/sheetToolbarParts.tsx | 264 | - |
 | UTIL-ED-ED-EDIT-350 | UTIL | [] | src/components/ed/zoom.ts | 12 | - |
 | UTIL-ED-ED-EDIT-351 | UTIL | [] | src/components/ed/zoom.ts | 27 | - |
 | UTIL-ED-ED-EDIT-352 | UTIL | [] | src/components/ed/zoom.ts | 40 | - |
@@ -2692,7 +2699,11 @@
 | BR-ED-DATA-018-EFFECT-ED-ED-EDIT-493 | EFFECT | BR-ED-DATA-018 | src/sheet/model/TileCache.ts | 34 | - |
 | BR-ED-DATA-018-RB-ED-ED-EDIT-361 | RB | BR-ED-DATA-018 | src/sheet/model/TileCache.ts | 58 | - |
 | BR-ED-DATA-018-EFFECT-ED-ED-EDIT-495 | EFFECT | BR-ED-DATA-018 | src/sheet/renderer/GridCanvasRenderer.ts | 136 | - |
-| BR-ED-STATE-001-RB-ED-ED-EDIT-002 | RB | BR-ED-STATE-001 | src/store/edStore.ts | 304 | - |
+| UTIL-ED-ED-EDIT-371 | UTIL | [] | src/store/edStore.ts | 30 | - |
+| UTIL-ED-ED-EDIT-372 | UTIL | [] | src/store/edStore.ts | 142 | - |
+| UTIL-ED-ED-EDIT-373 | UTIL | [] | src/store/edStore.ts | 160 | - |
+| BR-ED-STATE-001-RB-ED-ED-EDIT-002 | RB | BR-ED-STATE-001 | src/store/edStore.ts | 328 | - |
+| BR-CORE-STATE-001-RB-ED-ED-EDIT-370 | RB | BR-CORE-STATE-001 | src/store/edStore.ts | 742 | - |
 | UTIL-ED-ED-EDIT-146 | UTIL | [] | src/store/edViewPrefsStore.ts | 50 | - |
 | UTIL-ED-ED-EDIT-147 | UTIL | [] | src/store/edViewPrefsStore.ts | 70 | - |
 | UTIL-ED-ED-EDIT-148 | UTIL | [] | src/store/edViewPrefsStore.ts | 84 | - |
@@ -2701,6 +2712,15 @@
 | UTIL-ED-ED-EDIT-151 | UTIL | [] | src/store/edViewPrefsStore.ts | 153 | - |
 | UTIL-ED-ED-EDIT-152 | UTIL | [] | src/store/edViewPrefsStore.ts | 179 | - |
 | BR-ED-DATA-012-IO-ED-ED-EDIT-120 | IO | BR-ED-DATA-012 | src/store/edViewPrefsStore.ts | 385 | - |
+| BR-SYS-DATA-014-RB-ED-ED-EDIT-371 | RB | BR-SYS-DATA-014 | src/store/edViewPrefsStore.ts | 464 | - |
+| BR-SYS-DATA-014-QUERY-ED-ED-EDIT-458 | QUERY | BR-SYS-DATA-014 | src/store/edViewPrefsStore.ts | 523 | - |
+| BR-SYS-DATA-014-EFFECT-ED-ED-EDIT-512 | EFFECT | BR-SYS-DATA-014 | src/store/edViewPrefsStore.ts | 535 | - |
+| BR-SYS-DATA-014-RB-ED-ED-EDIT-372 | RB | BR-SYS-DATA-014 | src/store/edViewPrefsStore.ts | 559 | - |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-513 | EFFECT | BR-CORE-STATE-001 | src/store/sheetNavStore.ts | 44 | - |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-514 | EFFECT | BR-CORE-STATE-001 | src/store/sheetNavStore.ts | 56 | - |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-515 | EFFECT | BR-CORE-STATE-001 | src/store/sheetNavStore.ts | 69 | - |
+| BR-CORE-STATE-001-QUERY-ED-ED-EDIT-459 | QUERY | BR-CORE-STATE-001 | src/store/sheetNavStore.ts | 85 | - |
+| BR-CORE-STATE-001-RB-ED-ED-EDIT-373 | RB | BR-CORE-STATE-001 | src/store/sheetNavStore.ts | 121 | - |
 | UTIL-ED-ED-EDIT-262 | UTIL | [] | src/xlsxEngine/v2SessionStore.ts | 42 | - |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-130, BR-ED-DATA-003-DATA-ED-ED-EDIT-130 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-DOC-007 | src/xlsxEngine/v2SessionStore.ts | 54 | - |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-378 | QUERY | BR-ED-DATA-011 | src/xlsxEngine/v2SessionStore.ts | 83 | - |
@@ -4297,6 +4317,12 @@
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-146, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-146 | EFFECT | ED-EDIT | src/services/edUdeBridge.ts | 43 |
 | BR-CORE-STATE-001-QUERY-ED-ED-EDIT-387 | QUERY | ED-EDIT | src/services/edUdeBridge.ts | 67 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-471 | EFFECT | ED-EDIT | src/services/edUdeBridge.ts | 88 |
+| BR-CORE-STATE-001-RB-ED-ED-EDIT-370 | RB | ED-EDIT | src/store/edStore.ts | 742 |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-513 | EFFECT | ED-EDIT | src/store/sheetNavStore.ts | 44 |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-514 | EFFECT | ED-EDIT | src/store/sheetNavStore.ts | 56 |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-515 | EFFECT | ED-EDIT | src/store/sheetNavStore.ts | 69 |
+| BR-CORE-STATE-001-QUERY-ED-ED-EDIT-459 | QUERY | ED-EDIT | src/store/sheetNavStore.ts | 85 |
+| BR-CORE-STATE-001-RB-ED-ED-EDIT-373 | RB | ED-EDIT | src/store/sheetNavStore.ts | 121 |
 | BR-CORE-STATE-001-EFFECT-DE-DE-DIFF-005 | EFFECT | DE-DIFF, ED-EDIT, WS-SAVE | src-tauri/src/de/routes.rs | 650 |
 
 #### BR-CORE-STATE-002
@@ -5010,6 +5036,10 @@
 | BR-ED-DATA-005-RB-ED-ED-EDIT-369 | RB | ED-EDIT | src/components/ed/EditorToolbar.tsx | 971 |
 | BR-ED-DATA-005-RB-ED-ED-EDIT-359 | RB | ED-EDIT | src/components/ed/EditorToolbar.tsx | 1117 |
 | BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015 | GUARD | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 352 |
+| BR-ED-DATA-005-RB-ED-ED-EDIT-374 | RB | ED-EDIT | src/components/ed/sheet/sheetToolbarParts.tsx | 63 |
+| BR-ED-DATA-005-RB-ED-ED-EDIT-375 | RB | ED-EDIT | src/components/ed/sheet/sheetToolbarParts.tsx | 102 |
+| BR-ED-DATA-005-RB-ED-ED-EDIT-376 | RB | ED-EDIT | src/components/ed/sheet/sheetToolbarParts.tsx | 126 |
+| BR-ED-DATA-005-RB-ED-ED-EDIT-377 | RB | ED-EDIT | src/components/ed/sheet/sheetToolbarParts.tsx | 264 |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-419 | QUERY | ED-EDIT | src/services/edBlockOps.ts | 176 |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-427 | QUERY | ED-EDIT | src/services/edStyleOps.ts | 401 |
 | BR-ED-DATA-005-EFFECT-ED-ED-EDIT-463 | EFFECT | ED-EDIT | src/services/edStyleOps.ts | 418 |
@@ -5368,7 +5398,7 @@
 | BR-SYS-DATA-012-GUARD-ED-ED-EDIT-347, BR-ED-STATE-001-GUARD-ED-ED-EDIT-347 | GUARD | ED-EDIT | src/components/ed/editorHostRegistry.ts | 83 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-022, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-022, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-022 | EFFECT | ED-EDIT | src/services/edImageOps.ts | 653 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-023, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-023, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-023 | EFFECT | ED-EDIT | src/services/edImageOps.ts | 694 |
-| BR-ED-STATE-001-RB-ED-ED-EDIT-002 | RB | ED-EDIT | src/store/edStore.ts | 304 |
+| BR-ED-STATE-001-RB-ED-ED-EDIT-002 | RB | ED-EDIT | src/store/edStore.ts | 328 |
 
 #### BR-ED-STATE-001 term_ref: TERM-ED-001
 
@@ -5946,6 +5976,10 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-SYS-DATA-014-RB-ED-ED-EDIT-371 | RB | ED-EDIT | src/store/edViewPrefsStore.ts | 464 |
+| BR-SYS-DATA-014-QUERY-ED-ED-EDIT-458 | QUERY | ED-EDIT | src/store/edViewPrefsStore.ts | 523 |
+| BR-SYS-DATA-014-EFFECT-ED-ED-EDIT-512 | EFFECT | ED-EDIT | src/store/edViewPrefsStore.ts | 535 |
+| BR-SYS-DATA-014-RB-ED-ED-EDIT-372 | RB | ED-EDIT | src/store/edViewPrefsStore.ts | 559 |
 | BR-SYS-DATA-014-QUERY-SYS-SYS-UI-BRIDGE-016 | QUERY | SYS-UI-BRIDGE | src/store/themeStore.ts | 86 |
 | BR-SYS-DATA-014-QUERY-SYS-SYS-UI-BRIDGE-017 | QUERY | SYS-UI-BRIDGE | src/store/themeStore.ts | 98 |
 | BR-SYS-DATA-014-EFFECT-SYS-SYS-UI-BRIDGE-032 | EFFECT | SYS-UI-BRIDGE | src/store/themeStore.ts | 110 |
@@ -7726,6 +7760,12 @@
 | UTIL-ED-ED-EDIT-365 | src/htmlUde/parseMap.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-366 | src/services/edTableCommands.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-367 | src/services/edTableCommands.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-368 | src/components/ed/noteSettings.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-369 | src/components/ed/noteSettings.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-370 | src/components/ed/noteSettings.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-371 | src/store/edStore.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-372 | src/store/edStore.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-373 | src/store/edStore.ts | VALID_EMPTY | 否 |
 | UTIL-ENT-CLOUD-INVOKE-001 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
 | UTIL-ENT-CLOUD-INVOKE-002 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
 | UTIL-ENT-CLOUD-INVOKE-003 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |

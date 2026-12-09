@@ -59,6 +59,14 @@ const SHEET_EXTRA_PATHS: Record<Exclude<SheetIconName, ToolIconName>, string> = 
   chevronRight: '<path d="m9.5 6.5 5.5 5.5-5.5 5.5"/>',
 };
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-RB-ED-ED-EDIT-374
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=SheetIconProps | out=SheetIconSurface | does_not=own_db_truth
+ */
 export function SheetIcon({
   name,
   size = 15,
@@ -90,6 +98,14 @@ export function SheetIcon({
 }
 
 /** 方案 C 卡片分组容器（复刻 BDocx .ed-rb-group + .ed-rb-group-body + .ed-rb-group-label）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-RB-ED-ED-EDIT-375
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=SheetRibbonGroupProps | out=SheetRibbonGroupSurface | does_not=own_db_truth
+ */
 export function SheetRibbonGroup({
   label,
   children,
@@ -106,6 +122,14 @@ export function SheetRibbonGroup({
 }
 
 /** macOS 毛玻璃下拉触发器（点击外部 / Esc 自动收起，支持自定义触发器样式）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-RB-ED-ED-EDIT-376
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=SheetGlassMenuProps | out=SheetGlassMenuSurface | does_not=own_db_truth
+ */
 export function SheetGlassMenu({
   label,
   title,
@@ -236,6 +260,14 @@ const STANDARD_COLORS_10 = [
   "#9333EA",
 ] as const;
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-RB-ED-ED-EDIT-377
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=SheetColorPaletteProps | out=SheetColorPaletteSurface | does_not=own_db_truth
+ */
 export function SheetColorPalette({
   clearLabel,
   currentColor,

@@ -2746,3 +2746,51 @@ codes: UTIL-ED-ED-EDIT-367
 已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-368
+文件: src/components/ed/noteSettings.ts
+分类: VALID_EMPTY
+原因: formatNoteOrdinal 为纯格式化/映射/哈希（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-369
+文件: src/components/ed/noteSettings.ts
+分类: VALID_EMPTY
+原因: noteSpacingForPreset 为纯格式化/映射/哈希（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-370
+文件: src/components/ed/noteSettings.ts
+分类: VALID_EMPTY
+原因: filterNoteDropdownItems 为纯格式化/映射/哈希（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-371
+文件: src/store/edStore.ts
+分类: VALID_EMPTY
+原因: mapSaveState 为纯格式化/映射/哈希（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-372
+文件: src/store/edStore.ts
+分类: VALID_EMPTY
+原因: hashLogicalContent 为纯格式化/映射/哈希（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-373
+文件: src/store/edStore.ts
+分类: VALID_EMPTY
+原因: isDirtyTabState 为纯格式化/映射/哈希（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
