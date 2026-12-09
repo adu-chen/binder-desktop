@@ -22,12 +22,15 @@
     "src/docxEngine/parse-xml-text.ts",
     "src/docxEngine/blockAnchors.ts",
     "src/docxEngine/chart.ts",
-    "src/docxEngine/parse-drawing-geometry.ts"
+    "src/docxEngine/parse-drawing-geometry.ts",
+    "src/docxEngine/list-markers.ts",
+    "src/docxEngine/math.ts",
+    "src/docxEngine/parse-vml.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 9+ 共 167 条未标注符号待处理，最大单文件为 v2SessionStore.ts（26，状态存储）。",
-    "批次 8（chart + parse-drawing-geometry 16 条）已交付：全部 UTIL。"
+    "批次 10+ 共 149 条未标注符号待处理（v2SessionStore 26 为最大单文件）。",
+    "批次 9（list-markers/math/parse-vml 18 条）已交付：全部 UTIL。"
   ]
 }

@@ -786,3 +786,147 @@ codes: UTIL-DOC-DOC-CONVERT-417
 已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-430
+文件: src/docxEngine/list-markers.ts
+分类: VALID_EMPTY
+原因: customEnumItems 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-429
+文件: src/docxEngine/list-markers.ts
+分类: VALID_EMPTY
+原因: formatNumber 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-428
+文件: src/docxEngine/list-markers.ts
+分类: VALID_EMPTY
+原因: bulletMarkerScale 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-427
+文件: src/docxEngine/list-markers.ts
+分类: VALID_EMPTY
+原因: computeListMarkerInfos 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-426
+文件: src/docxEngine/list-markers.ts
+分类: VALID_EMPTY
+原因: computeListMarkers 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-425
+文件: src/docxEngine/list-markers.ts
+分类: VALID_EMPTY
+原因: markerTabAdvance 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-436
+文件: src/docxEngine/math.ts
+分类: VALID_EMPTY
+原因: ommlFragmentsOf 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-435
+文件: src/docxEngine/math.ts
+分类: VALID_EMPTY
+原因: mathTokensOf 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-434
+文件: src/docxEngine/math.ts
+分类: VALID_EMPTY
+原因: ommlToMathML 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-433
+文件: src/docxEngine/math.ts
+分类: VALID_EMPTY
+原因: ommlToLatex 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-432
+文件: src/docxEngine/math.ts
+分类: VALID_EMPTY
+原因: latexToOmml 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-431
+文件: src/docxEngine/math.ts
+分类: VALID_EMPTY
+原因: mathParagraphXml 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-442
+文件: src/docxEngine/parse-vml.ts
+分类: VALID_EMPTY
+原因: vmlColorHex 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-441
+文件: src/docxEngine/parse-vml.ts
+分类: VALID_EMPTY
+原因: vmlGroupScale 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-440
+文件: src/docxEngine/parse-vml.ts
+分类: VALID_EMPTY
+原因: vmlCoordPx 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-439
+文件: src/docxEngine/parse-vml.ts
+分类: VALID_EMPTY
+原因: vmlPathToNormD 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-438
+文件: src/docxEngine/parse-vml.ts
+分类: VALID_EMPTY
+原因: vmlShapeDimPx 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-437
+文件: src/docxEngine/parse-vml.ts
+分类: VALID_EMPTY
+原因: vmlWordArtBox 为纯列表编号/数学公式/VML 解析与换算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否

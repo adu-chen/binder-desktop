@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T15:26:24.407Z -->
+<!-- 最后生成时间：2026-12-09T15:27:28.547Z -->
 
 ### 模块编码表
 
@@ -1343,6 +1343,18 @@
 | UTIL-DOC-DOC-CONVERT-411 | UTIL | [] | src/docxEngine/chart.ts | 678 | - |
 | UTIL-DOC-DOC-CONVERT-410 | UTIL | [] | src/docxEngine/chart.ts | 859 | - |
 | UTIL-DOC-DOC-CONVERT-409 | UTIL | [] | src/docxEngine/chart.ts | 976 | - |
+| UTIL-DOC-DOC-CONVERT-430 | UTIL | [] | src/docxEngine/list-markers.ts | 84 | - |
+| UTIL-DOC-DOC-CONVERT-429 | UTIL | [] | src/docxEngine/list-markers.ts | 98 | - |
+| UTIL-DOC-DOC-CONVERT-428 | UTIL | [] | src/docxEngine/list-markers.ts | 157 | - |
+| UTIL-DOC-DOC-CONVERT-427 | UTIL | [] | src/docxEngine/list-markers.ts | 182 | - |
+| UTIL-DOC-DOC-CONVERT-426 | UTIL | [] | src/docxEngine/list-markers.ts | 248 | - |
+| UTIL-DOC-DOC-CONVERT-425 | UTIL | [] | src/docxEngine/list-markers.ts | 270 | - |
+| UTIL-DOC-DOC-CONVERT-436 | UTIL | [] | src/docxEngine/math.ts | 26 | - |
+| UTIL-DOC-DOC-CONVERT-435 | UTIL | [] | src/docxEngine/math.ts | 41 | - |
+| UTIL-DOC-DOC-CONVERT-434 | UTIL | [] | src/docxEngine/math.ts | 72 | - |
+| UTIL-DOC-DOC-CONVERT-433 | UTIL | [] | src/docxEngine/math.ts | 527 | - |
+| UTIL-DOC-DOC-CONVERT-432 | UTIL | [] | src/docxEngine/math.ts | 757 | - |
+| UTIL-DOC-DOC-CONVERT-431 | UTIL | [] | src/docxEngine/math.ts | 775 | - |
 | UTIL-DOC-DOC-CONVERT-424 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 31 | - |
 | UTIL-DOC-DOC-CONVERT-423 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 184 | - |
 | UTIL-DOC-DOC-CONVERT-422 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 257 | - |
@@ -1395,6 +1407,12 @@
 | UTIL-DOC-DOC-CONVERT-390 | UTIL | [] | src/docxEngine/parse-props.ts | 1428 | - |
 | UTIL-DOC-DOC-CONVERT-391 | UTIL | [] | src/docxEngine/parse-props.ts | 1442 | - |
 | UTIL-DOC-DOC-CONVERT-392 | UTIL | [] | src/docxEngine/parse-props.ts | 1464 | - |
+| UTIL-DOC-DOC-CONVERT-442 | UTIL | [] | src/docxEngine/parse-vml.ts | 51 | - |
+| UTIL-DOC-DOC-CONVERT-441 | UTIL | [] | src/docxEngine/parse-vml.ts | 96 | - |
+| UTIL-DOC-DOC-CONVERT-440 | UTIL | [] | src/docxEngine/parse-vml.ts | 121 | - |
+| UTIL-DOC-DOC-CONVERT-439 | UTIL | [] | src/docxEngine/parse-vml.ts | 161 | - |
+| UTIL-DOC-DOC-CONVERT-438 | UTIL | [] | src/docxEngine/parse-vml.ts | 228 | - |
+| UTIL-DOC-DOC-CONVERT-437 | UTIL | [] | src/docxEngine/parse-vml.ts | 254 | - |
 | UTIL-DOC-DOC-CONVERT-401 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 15 | - |
 | UTIL-DOC-DOC-CONVERT-400 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 28 | - |
 | UTIL-DOC-DOC-CONVERT-399 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 41 | - |
@@ -5249,6 +5267,24 @@
 | UTIL-DOC-DOC-CONVERT-419 | src/docxEngine/parse-drawing-geometry.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-418 | src/docxEngine/parse-drawing-geometry.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-417 | src/docxEngine/parse-drawing-geometry.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-430 | src/docxEngine/list-markers.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-429 | src/docxEngine/list-markers.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-428 | src/docxEngine/list-markers.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-427 | src/docxEngine/list-markers.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-426 | src/docxEngine/list-markers.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-425 | src/docxEngine/list-markers.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-436 | src/docxEngine/math.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-435 | src/docxEngine/math.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-434 | src/docxEngine/math.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-433 | src/docxEngine/math.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-432 | src/docxEngine/math.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-431 | src/docxEngine/math.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-442 | src/docxEngine/parse-vml.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-441 | src/docxEngine/parse-vml.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-440 | src/docxEngine/parse-vml.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-439 | src/docxEngine/parse-vml.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-438 | src/docxEngine/parse-vml.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-437 | src/docxEngine/parse-vml.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-001 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-002 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-003 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |

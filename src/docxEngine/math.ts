@@ -22,6 +22,14 @@ import {
 // ---- fragment extraction ----
 
 /** all <m:oMath> fragments of a paragraph, in document order (oMathPara unwrapped) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-436
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphXmlFragment | out=OmmlFragmentList | does_not=own_decision
+ */
 export function ommlFragmentsOf(paragraphXml: string): string[] {
   // `(?=[\s>])` keeps <m:oMathPara> from matching; oMath never nests
   const re = /<m:oMath(?=[\s>])(?:\s[^>]*)?>[\s\S]*?<\/m:oMath>/g
@@ -29,6 +37,14 @@ export function ommlFragmentsOf(paragraphXml: string): string[] {
 }
 
 /** visible <m:t> leaf texts in document order (the editable formula tokens) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-435
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=MathXmlFragment | out=MathTokenList | does_not=own_decision
+ */
 export function mathTokensOf(xml: string): string[] {
   const tokens: string[] = []
   const re = /<m:t(?:\s[^>]*)?>([\s\S]*?)<\/m:t>/g
@@ -51,6 +67,14 @@ export function mathTokensOf(xml: string): string[] {
 /**
  * MathML Core markup for one or more <m:oMath> fragments (they may be passed
  * concatenated). Returns '' when nothing convertible is found.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-434
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=OmmlXmlFragment | out=MathMlFragment | does_not=own_decision
  */
 export function ommlToMathML(ommlXml: string): string {
   const fragments = ommlFragmentsOf(ommlXml)
@@ -499,6 +523,14 @@ const matrixEnvs = lazyMap(() => {
  * The result is semantically equivalent, not byte-identical: it is only used
  * when the user actually edits the formula, so regeneration is expected.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-433
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=OmmlXmlFragment | out=LatexSourceOrNull | does_not=own_decision
+ */
 export function ommlToLatex(ommlXml: string): string | null {
   const fragments = ommlFragmentsOf(ommlXml)
   const sources = fragments.length > 0 ? fragments : [ommlXml]
@@ -721,6 +753,14 @@ interface LatexParser {
  * symbols, \text{}, function names. Throws Error (with a Chinese message)
  * on syntax the subset does not cover.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-432
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=LatexSource | out=OmmlXmlFragment | does_not=own_decision
+ */
 export function latexToOmml(latex: string): string {
   const parser: LatexParser = { src: latex, pos: 0 }
   const out = parseSequence(parser, () => parser.pos >= parser.src.length)
@@ -731,6 +771,14 @@ export function latexToOmml(latex: string): string {
 }
 
 /** OMML for a display formula paragraph created by the editor */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-431
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=OmmlAndAlignment | out=MathParagraphXmlFragment | does_not=own_decision
+ */
 export function mathParagraphXml(
   omml: string,
   align: 'left' | 'center' | 'right' = 'center',

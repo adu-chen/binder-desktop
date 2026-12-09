@@ -25,7 +25,8 @@
 | **6（已交付）** | `src/docxEngine/parse-xml-text.ts` | 9 | 全部 UTIL（OOXML 文本/属性/实体解析） |
 | **7（已交付）** | `src/docxEngine/blockAnchors.ts` | 12 | 7 UTIL + 5 EFFECT（`blockIdToParaIdHex`/`allocateUnique*` 绑定 `BR-ED-DATA-001`，写 used-id Set） |
 | **8（已交付）** | `chart.ts` + `parse-drawing-geometry.ts` | 16 | 全部 UTIL（图表 XML/颜色换算/绘图几何） |
-| 9 | 其余 40 个文件 | 151 | 按文件规模推进（最大单文件 v2SessionStore 26） |
+| **9（已交付）** | `list-markers.ts` + `math.ts` + `parse-vml.ts` | 18 | 全部 UTIL（列表编号、数学公式、VML 解析） |
+| 10 | 其余 37 个文件 | 133 | 按文件规模推进（最大单文件 v2SessionStore 26） |
 
 ## 3. 批次 1 明细
 

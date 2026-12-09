@@ -47,6 +47,14 @@ const VML_NAMED_COLORS: Record<string, string> = {
 }
 
 /** VML color attr ("#dbe5f1", "#aaa", "#dbe5f1 [3204]", "silver") → hex without '#' */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-442
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=VmlColorValue | out=NormalizedHexColorOrUndefined | does_not=own_decision
+ */
 export function vmlColorHex(value: string | undefined): string | undefined {
   if (!value) return undefined
   const v = value.trim()
@@ -84,6 +92,14 @@ export interface VmlOrigin {
   y: number
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-441
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=VmlGroupNodeAndParentScale | out=VmlGroupScaleOrNull | does_not=own_decision
+ */
 export function vmlGroupScale(
   group: XNode,
   parentScale: VmlGroupScale | null = null,
@@ -101,6 +117,14 @@ export function vmlGroupScale(
 }
 
 /** style left/top of a group child → px from the paragraph (group origin + scaled coordinate) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-440
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=VmlStyleAndCoordKeyAndScale | out=CoordPixels | does_not=own_decision
+ */
 export function vmlCoordPx(
   style: string,
   key: 'left' | 'top',
@@ -132,6 +156,14 @@ export function vmlCoordPx(
  * VML path attribute → normalized (0..1) SVG path. Straight-edge subset only
  * (m/l absolute, t/r relative, x close, e end) — curve or arc commands bail so
  * the caller draws nothing instead of a wrong solid box.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-439
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=VmlPathDataAndCanvasSize | out=NormalizedPathDataOrUndefined | does_not=own_decision
  */
 export function vmlPathToNormD(path: string, cw: number, ch: number): string | undefined {
   if (!(cw > 0) || !(ch > 0)) return undefined
@@ -192,6 +224,14 @@ export function vmlPathToNormD(path: string, cw: number, ch: number): string | u
 }
 
 /** shape dimension → px: explicit units directly, unitless via the group scale */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-438
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=VmlStyleAndDimKeyAndScale | out=ShapeDimensionPxOrUndefined | does_not=own_decision
+ */
 export function vmlShapeDimPx(
   style: string,
   key: 'width' | 'height',
@@ -209,6 +249,14 @@ export function vmlShapeDimPx(
  * WordArt degrade: v:textpath shapes (shapetype 136 family) render their
  * string as plain styled text — no path warp / 3D, but the text is visible at
  * roughly the declared size and position instead of an opaque chip.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-437
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=VmlShapeNode | out=TextboxDisplayOrNull | does_not=own_decision
  */
 export function vmlWordArtBox(shape: XNode): TextboxDisplay | null {
   const tp = findChild(shape, 'v:textpath')

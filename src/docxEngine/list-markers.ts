@@ -80,12 +80,28 @@ function toChinese(value: number): string {
 }
 
 /** w14 custom numFmt enumeration ("α, β, γ, ..."): comma-separated items, a trailing "..." marks continuation */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-430
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=NumberFormatString | out=CustomEnumItemListOrNull | does_not=own_decision
+ */
 export function customEnumItems(format: string): string[] | null {
   const items = format.split(',').map((s) => s.trim())
   while (items.length > 0 && /^(\.{3}|…)?$/.test(items[items.length - 1])) items.pop()
   return items.length >= 2 && items.every(Boolean) ? items : null
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-429
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=NumberValueAndFormatName | out=FormattedNumberText | does_not=own_decision
+ */
 export function formatNumber(value: number, numFmt: string, customFormat?: string): string {
   if (numFmt === 'custom') {
     const items = customFormat ? customEnumItems(customFormat) : null
@@ -137,6 +153,14 @@ export interface ListMarkerInfo {
  *  (glyph-box ratios: Symbol bullet 0.29em vs Arial 0.25em; Wingdings circle 0.58em vs Arial 0.43em) */
 const SUBSTITUTE_BULLET_SCALE: Record<string, number> = { '•': 1.25, '●': 1.35 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-428
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=BulletGlyph | out=BulletMarkerScaleFactor | does_not=own_decision
+ */
 export function bulletMarkerScale(glyph: string): number {
   return SUBSTITUTE_BULLET_SCALE[glyph] ?? 1
 }
@@ -153,6 +177,14 @@ function bulletInfo(text: string, level: NumberingLevel): ListMarkerInfo {
  * its deeper levels reset; startOverride applies the first time that numId uses
  * the level. Returns a marker array the same length as items; items without a
  * definition return null (CSS fallback handles them).
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-427
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ListItemRefsAndNumberingDefs | out=ListMarkerInfoList | does_not=own_decision
  */
 export function computeListMarkerInfos(
   items: ListItemRef[],
@@ -212,6 +244,14 @@ export function computeListMarkerInfos(
   })
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-426
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ListItemRefsAndNumberingDefs | out=ListMarkerTextList | does_not=own_decision
+ */
 export function computeListMarkers(
   items: ListItemRef[],
   defs: Map<string, NumberingDef>,
@@ -225,6 +265,14 @@ export function computeListMarkers(
  * default-tab-grid stop past the marker end. All positions are twips relative
  * to the text column edge. Returns the marker-box width (marker start -> text
  * start), or null when the hanging area already fits.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-425
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=MarkerGeometryAndDefaultTab | out=MarkerTabAdvancePx | does_not=own_decision
  */
 export function markerTabAdvance(
   markerStart: number,
