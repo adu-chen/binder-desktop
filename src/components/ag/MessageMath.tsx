@@ -124,6 +124,14 @@ export const MathFormula = memo(function MathFormula({
  * 将不含围栏代码块的 Markdown 片段按块级数学公式（$$...$$ / \[...\]）切分；
  * 仅在流式落定（streaming === false）时调用，避免流式半截公式闪红报错。
  */
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-013
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=SourceText | out=DisplayMathSegmentList | does_not=own_decision
+ */
 export function splitDisplayMathSegments(source: string): DisplayMathSegment[] {
   if (!source.includes("$$") && !source.includes("\\[")) {
     return [{ kind: "markdown", text: source }];
@@ -198,6 +206,14 @@ export function splitDisplayMathSegments(source: string): DisplayMathSegment[] {
 }
 
 /** 渲染文本节点中的行内公式（$...$ 与 \(...\)）；跳过纯货币数字如 $100。 */
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-014
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=InlineMathText | out=RenderedInlineMathNode | does_not=own_decision
+ */
 export function renderInlineMathText(text: string): ReactNode {
   if (!text.includes("$") && !text.includes("\\(")) return text;
   const re = /(?:\\\((\S(?:.*?)\S|\S)\\\)|\$(?!\s)([^$\n]+?)(?<!\s)\$)/g;
@@ -226,6 +242,14 @@ export function renderInlineMathText(text: string): ReactNode {
 }
 
 /** 复制拦截器：选区包含 KaTeX 公式时自动还原为 $...$ / $$...$$ TeX 源码。 */
+/**
+ * @GOV
+ * codes:    BR-AG-UI-001-EFFECT-AG-AG-TURN-111
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-UI-001
+ * boundary: in=ClipboardEvent | out=CopiedKatexTex | effect=memory | does_not=own_db_truth | consumer=BR-AG-UI-001
+ */
 export function handleCopyKatexAsTex(event: React.ClipboardEvent<HTMLElement>): void {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;

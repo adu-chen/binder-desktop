@@ -26,3 +26,99 @@ codes: UTIL-AG-AG-TURN-002
 已采取动作: 保留纯工具标注；门禁裁决语义归 AG 回合规则与调用方。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-AG-AG-TURN-003
+文件: src/components/ag/toolLabels.ts
+分类: VALID_EMPTY
+原因: humanizeToolName 为纯文本/视图选择器（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理回合语义归调用方与 BR-AG-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-004
+文件: src/components/ag/toolLabels.ts
+分类: VALID_EMPTY
+原因: humanizeToolParams 为纯文本/视图选择器（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理回合语义归调用方与 BR-AG-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-005
+文件: src/components/ag/toolLabels.ts
+分类: VALID_EMPTY
+原因: sanitizeToolDetail 为纯文本/视图选择器（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理回合语义归调用方与 BR-AG-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-006
+文件: src/components/ag/toolLabels.ts
+分类: VALID_EMPTY
+原因: summarizeToolGroup 为纯文本/视图选择器（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理回合语义归调用方与 BR-AG-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-007
+文件: src/components/ag/toolLabels.ts
+分类: VALID_EMPTY
+原因: splitFriendlyError 为纯文本/视图选择器（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理回合语义归调用方与 BR-AG-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-008
+文件: src/components/ag/toolLabels.ts
+分类: VALID_EMPTY
+原因: parseSteerUserContent 为纯文本/视图选择器（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理回合语义归调用方与 BR-AG-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-009
+文件: src/components/ag/taskRunView.ts
+分类: VALID_EMPTY
+原因: lastUserTurnId 为纯文本/视图选择器（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理回合语义归调用方与 BR-AG-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-010
+文件: src/components/ag/taskRunView.ts
+分类: VALID_EMPTY
+原因: selectTaskRunForSession 为纯文本/视图选择器（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理回合语义归调用方与 BR-AG-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-011
+文件: src/components/ag/taskRunView.ts
+分类: VALID_EMPTY
+原因: isWaitingAction 为纯文本/视图选择器（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理回合语义归调用方与 BR-AG-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-012
+文件: src/components/ag/taskRunView.ts
+分类: VALID_EMPTY
+原因: currentActionLabel 为纯文本/视图选择器（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理回合语义归调用方与 BR-AG-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-013
+文件: src/components/ag/MessageMath.tsx
+分类: VALID_EMPTY
+原因: splitDisplayMathSegments 为纯文本/视图选择器（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理回合语义归调用方与 BR-AG-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-014
+文件: src/components/ag/MessageMath.tsx
+分类: VALID_EMPTY
+原因: renderInlineMathText 为纯文本/视图选择器（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理回合语义归调用方与 BR-AG-STATE-001。
+需要人类介入: 否
+已解决: 否

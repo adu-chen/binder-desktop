@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:22:36.333Z -->
+<!-- 最后生成时间：2026-12-09T18:25:18.179Z -->
 
 ### 模块编码表
 
@@ -1040,6 +1040,19 @@
 | BR-AG-UI-001-RB-AG-AG-TURN-013 | RB | BR-AG-UI-001 term_ref: TERM-AG-011 | src/components/ag/MessageFlow.tsx | 12 | - |
 | BR-AG-UI-001-RB-AG-AG-TURN-014 | RB | BR-AG-UI-001 term_ref: TERM-AG-011 | src/components/ag/MessageList.tsx | 38 | - |
 | BR-AG-UI-001-RB-AG-AG-TURN-012 | RB | BR-AG-UI-001 term_ref: TERM-AG-011 | src/components/ag/MessageMarkdown.tsx | 25 | - |
+| UTIL-AG-AG-TURN-013 | UTIL | [] | src/components/ag/MessageMath.tsx | 128 | - |
+| UTIL-AG-AG-TURN-014 | UTIL | [] | src/components/ag/MessageMath.tsx | 210 | - |
+| BR-AG-UI-001-EFFECT-AG-AG-TURN-111 | EFFECT | BR-AG-UI-001 | src/components/ag/MessageMath.tsx | 246 | - |
+| UTIL-AG-AG-TURN-009 | UTIL | [] | src/components/ag/taskRunView.ts | 6 | - |
+| UTIL-AG-AG-TURN-010 | UTIL | [] | src/components/ag/taskRunView.ts | 29 | - |
+| UTIL-AG-AG-TURN-011 | UTIL | [] | src/components/ag/taskRunView.ts | 48 | - |
+| UTIL-AG-AG-TURN-012 | UTIL | [] | src/components/ag/taskRunView.ts | 61 | - |
+| UTIL-AG-AG-TURN-003 | UTIL | [] | src/components/ag/toolLabels.ts | 70 | - |
+| UTIL-AG-AG-TURN-004 | UTIL | [] | src/components/ag/toolLabels.ts | 95 | - |
+| UTIL-AG-AG-TURN-005 | UTIL | [] | src/components/ag/toolLabels.ts | 124 | - |
+| UTIL-AG-AG-TURN-006 | UTIL | [] | src/components/ag/toolLabels.ts | 157 | - |
+| UTIL-AG-AG-TURN-007 | UTIL | [] | src/components/ag/toolLabels.ts | 205 | - |
+| UTIL-AG-AG-TURN-008 | UTIL | [] | src/components/ag/toolLabels.ts | 240 | - |
 | BR-AG-DATA-008-QUERY-AG-AG-TURN-069 | QUERY | BR-AG-DATA-008 | src/services/agContextCollector.ts | 73 | - |
 | BR-AG-DATA-008-DATA-AG-AG-TURN-041, BR-ED-DATA-008-DATA-AG-AG-TURN-041, BR-SYS-DATA-008-DATA-AG-AG-TURN-041 | DATA | BR-AG-DATA-008, BR-ED-DATA-008, BR-SYS-DATA-008 term_ref: TERM-AG-020 | src/services/agContextCollector.ts | 126 | - |
 | BR-AG-DATA-008-DATA-AG-AG-TURN-054, BR-SYS-DATA-008-DATA-AG-AG-TURN-054 | DATA | BR-AG-DATA-008, BR-SYS-DATA-008 term_ref: TERM-AG-020 | src/services/agContextCollector.ts | 395 | AG-TOOL |
@@ -1049,6 +1062,11 @@
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-067, BR-SYS-STATE-007-QUERY-AG-AG-TURN-067 | QUERY | BR-AG-PERSIST-001, BR-SYS-STATE-007 | src/services/agService.ts | 1422 | - |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-068, BR-SYS-STATE-007-QUERY-AG-AG-TURN-068 | QUERY | BR-AG-PERSIST-001, BR-SYS-STATE-007 | src/services/agService.ts | 1461 | IPC-CALL |
 | BR-AG-OBS-001-EFFECT-AG-AG-TURN-035, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-035, BR-AG-STATE-001-EFFECT-AG-AG-TURN-035 | EFFECT | BR-AG-OBS-001, BR-SYS-STATE-007, BR-AG-STATE-001 term_ref: TERM-AG-001 | src/services/agService.ts | 1714 | - |
+| BR-AG-STATE-001-EFFECT-AG-AG-TURN-112 | EFFECT | BR-AG-STATE-001 | src/services/agWorkspaceRuntime.ts | 18 | - |
+| BR-AG-STATE-001-QUERY-AG-AG-TURN-070 | QUERY | BR-AG-STATE-001 | src/services/agWorkspaceRuntime.ts | 31 | - |
+| BR-AG-STATE-001-QUERY-AG-AG-TURN-071 | QUERY | BR-AG-STATE-001 | src/services/agWorkspaceRuntime.ts | 43 | - |
+| BR-AG-STATE-001-EFFECT-AG-AG-TURN-113 | EFFECT | BR-AG-STATE-001 | src/services/agWorkspaceRuntime.ts | 62 | - |
+| BR-AG-STATE-001-EFFECT-AG-AG-TURN-114 | EFFECT | BR-AG-STATE-001 | src/services/agWorkspaceRuntime.ts | 82 | - |
 | BR-AG-OBS-002-GUARD-AG-AG-TURN-107 | GUARD | BR-AG-OBS-002 term_ref: TERM-AG-001 | src/services/feDevLog.ts | 75 | AG-VISUAL-WORKBENCH |
 | BR-AG-OBS-003-EFFECT-AG-AG-TURN-108 | EFFECT | BR-AG-OBS-003 term_ref: TERM-AG-001 | src/services/feDevLog.ts | 121 | AG-VISUAL-WORKBENCH |
 | BR-AG-OBS-003-EFFECT-AG-AG-TURN-110 | EFFECT | BR-AG-OBS-003 term_ref: TERM-AG-001 | src/services/feDevLog.ts | 140 | AG-VISUAL-WORKBENCH |
@@ -3287,6 +3305,11 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-AG-STATE-001-EFFECT-AG-AG-TURN-112 | EFFECT | AG-TURN | src/services/agWorkspaceRuntime.ts | 18 |
+| BR-AG-STATE-001-QUERY-AG-AG-TURN-070 | QUERY | AG-TURN | src/services/agWorkspaceRuntime.ts | 31 |
+| BR-AG-STATE-001-QUERY-AG-AG-TURN-071 | QUERY | AG-TURN | src/services/agWorkspaceRuntime.ts | 43 |
+| BR-AG-STATE-001-EFFECT-AG-AG-TURN-113 | EFFECT | AG-TURN | src/services/agWorkspaceRuntime.ts | 62 |
+| BR-AG-STATE-001-EFFECT-AG-AG-TURN-114 | EFFECT | AG-TURN | src/services/agWorkspaceRuntime.ts | 82 |
 | BR-AG-OBS-001-EFFECT-AG-AG-TURN-042, BR-AG-STATE-001-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-042 | EFFECT | AG-TURN | src/store/agStore.ts | 1005 |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-086, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-086 | EFFECT | AG-TURN | src-tauri/src/ag/cancel_settlement.rs | 8 |
 | BR-AG-STATE-001-RB-AG-AG-TURN-098, BR-AG-STATE-002-RB-AG-AG-TURN-098 | RB | AG-TURN | src-tauri/src/ag/core/engine.rs | 66 |
@@ -3474,6 +3497,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-AG-UI-001-IO-AG-AG-TURN-062 | IO | AG-TURN | src/components/ag/AgentVerificationPanel.tsx | 60 |
+| BR-AG-UI-001-EFFECT-AG-AG-TURN-111 | EFFECT | AG-TURN | src/components/ag/MessageMath.tsx | 246 |
 
 #### BR-AG-UI-001 term_ref: TERM-AG-011
 
@@ -6324,6 +6348,18 @@
 | --- | --- | --- | --- |
 | UTIL-AG-AG-TURN-001 | src/components/ag/AgentPanel.tsx | VALID_EMPTY | 否 |
 | UTIL-AG-AG-TURN-002 | src/components/ag/AgentPanel.tsx | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-003 | src/components/ag/toolLabels.ts | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-004 | src/components/ag/toolLabels.ts | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-005 | src/components/ag/toolLabels.ts | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-006 | src/components/ag/toolLabels.ts | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-007 | src/components/ag/toolLabels.ts | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-008 | src/components/ag/toolLabels.ts | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-009 | src/components/ag/taskRunView.ts | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-010 | src/components/ag/taskRunView.ts | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-011 | src/components/ag/taskRunView.ts | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-012 | src/components/ag/taskRunView.ts | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-013 | src/components/ag/MessageMath.tsx | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-014 | src/components/ag/MessageMath.tsx | VALID_EMPTY | 否 |
 | UTIL-DE-DE-DIFF-001 | src/diffCore/coordinator.ts | VALID_EMPTY | 否 |
 | UTIL-DE-DE-DIFF-002 | src/diffCore/coordinator.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-001 | src-tauri/src/doc/native_docx/xml.rs | VALID_EMPTY | 否 |

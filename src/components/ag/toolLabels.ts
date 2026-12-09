@@ -66,6 +66,14 @@ const TOOL_DONE_VERB_MAP: Record<string, string> = {
   present_deliverables: "整理交付清单",
 };
 
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-003
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=ToolName | out=HumanizedToolName | does_not=own_decision
+ */
 export function humanizeToolName(name: string): string {
   return TOOL_VERB_MAP[name] ?? "处理文稿步骤";
 }
@@ -83,6 +91,14 @@ function clipLabel(raw: string, max = 38): string {
 }
 
 /** 从工具调用参数中提取单行人类可读目标（绝不输出原始 JSON 片段）。 */
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-004
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=ToolNameAndParams | out=HumanizedParamSummary | does_not=own_decision
+ */
 export function humanizeToolParams(
   _toolName: string,
   params?: Record<string, unknown>,
@@ -104,6 +120,14 @@ export function humanizeToolParams(
 }
 
 /** 清理历史/旧数据中可能残留的原始 JSON、英文工具名、错误码或协议套话，只保留简洁人读摘要。 */
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-005
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=RawToolDetail | out=SanitizedToolDetailOrUndefined | does_not=own_decision
+ */
 export function sanitizeToolDetail(detail?: string): string | undefined {
   if (!detail) return undefined;
   const trimmed = detail.trim();
@@ -129,6 +153,14 @@ export function sanitizeToolDetail(detail?: string): string | undefined {
 }
 
 /** 将一组连续工具调用折叠为一句自然语言总览。 */
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-006
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=ToolCallList | out=ToolGroupSummary | does_not=own_decision
+ */
 export function summarizeToolGroup(tools: ToolCallView[]): {
   label: string;
   executing: boolean;
@@ -169,6 +201,14 @@ export function summarizeToolGroup(tools: ToolCallView[]): {
 }
 
 /** 将错误消息拆分为「面向用户的自然语言主文案」与「可展开的技术详情」。 */
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-007
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=RawErrorText | out=FriendlyErrorParts | does_not=own_decision
+ */
 export function splitFriendlyError(raw: string): {
   headline: string;
   technicalDetail?: string;
@@ -196,6 +236,14 @@ export function splitFriendlyError(raw: string): {
 }
 
 /** 识别运行中「补充纠偏」消息，剥离方括号前缀用于轻量徽标展示。 */
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-008
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=UserContentText | out=SteerParseResult | does_not=own_decision
+ */
 export function parseSteerUserContent(content: string): { isSteer: boolean; body: string } {
   if (content.startsWith("[补充纠偏] ")) {
     return { isSteer: true, body: content.slice("[补充纠偏] ".length) };
