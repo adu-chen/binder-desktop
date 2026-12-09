@@ -49,6 +49,14 @@ export function extractDiffTargetBlockIds(diff: DiffView): string[] {
 /**
  * 计算跨宿主重叠判定键（支持 rich_block / html_dom / sheet_range / pptx_shape / document_scope）。
  */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-002
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=DiffView | out=DiffOverlapDescriptor | does_not=own_decision
+ */
 export function computeDiffOverlapDescriptor(diff: DiffView): DiffOverlapDescriptor {
   if (diff.patchKind === "replace_document") {
     return { targetKeys: [], isFullDocument: true };

@@ -182,6 +182,14 @@ export function isActiveEditorBoundTo(
 const LEAF_CHAR = "￼";
 
 /** 块内纯文本偏移（BR-ED-DATA-004 偏移平面）：块内容位置 → 纯文本偏移。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-093
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorBlockNodeAndContentPosition | out=BlockCharOffset | does_not=own_decision
+ */
 export function charOffsetInBlock(block: PMNode, posInContent: number): number {
   const clamped = Math.max(0, Math.min(posInContent, block.content.size));
   return block.textBetween(0, clamped, undefined, LEAF_CHAR).length;

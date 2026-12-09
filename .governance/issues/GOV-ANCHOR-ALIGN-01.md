@@ -211,6 +211,16 @@ services 小件 + components/ed 尾，共 11 条：
 | `resolveSurfaceAuditContract` | QUERY | BR-SYS-DATA-009 | `...-QUERY-SYS-SYS-UI-BRIDGE-008` |
 | `resolveSurfaceCaptureTarget` | QUERY | BR-SYS-DATA-009（同文件同契约） | `...-QUERY-SYS-SYS-UI-BRIDGE-009` |
 
+## 3.13 批次 13（已交付，2026-12-09）
+
+收尾批 13 条：
+
+| 类别 | 符号 | codes |
+|---|---|---|
+| UTIL（7） | `computeDiffOverlapDescriptor`(DE)、`computeCanonicalBlockFingerprint`、`createDefaultSideState`、`wrapEditorStateAsUniversalState`、`computeHtmlContentHash`、`charOffsetInBlock`、`cellToEditText` | `UTIL-DE-DE-DIFF-002`、`UTIL-ED-ED-EDIT-089..094` |
+| API（5） | `commitPptxV2SavedBytes`、`syncXlsxRustSession`（BR-ED-DATA-011）、`closeAgentSessionWindow`、`finishAgentFloatDrag`、`closeAllAgentWindows`（BR-SYS-DATA-003） | `...-API-ED-ED-EDIT-344/345`、`...-API-SYS-IPC-CALL-013..015` |
+| RB（1） | `HtmlUdeSplitPane`（BR-ED-DATA-010 明确含「CodeMirror 6 分屏」） | `...-RB-ED-ED-EDIT-355` |
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |

@@ -45,6 +45,14 @@ export function parseHtmlEnvelope(raw: string): { text: string; envelope: HtmlEn
 }
 
 /** 计算稳定确定性的内容指纹（FNV-1a 双通道 64-bit hex，供前端同步乐观锁对比）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-092
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HtmlSourceText | out=ContentHash | does_not=own_decision
+ */
 export function computeHtmlContentHash(source: string): string {
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;

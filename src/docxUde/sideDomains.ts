@@ -56,6 +56,14 @@ export function createDefaultSection(sectionIndex = 0): UdeSectionSpec {
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-090
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PartialUdeSideState | out=UdeSideState | does_not=own_decision
+ */
 export function createDefaultSideState(partial?: Partial<UdeSideState>): UdeSideState {
   const base: UdeSideState = {
     sections: [createDefaultSection(0)],

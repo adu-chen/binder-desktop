@@ -618,3 +618,51 @@ codes: UTIL-ED-ED-EDIT-088
 已采取动作: 保留纯工具标注；表格地址契约归调用方与 BR-SYS-I-P-05。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-089
+文件: src/docxUde/fingerprint.ts
+分类: VALID_EMPTY
+原因: computeCanonicalBlockFingerprint 为纯计算/构造函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-090
+文件: src/docxUde/sideDomains.ts
+分类: VALID_EMPTY
+原因: createDefaultSideState 为纯计算/构造函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-091
+文件: src/docxUde/state.ts
+分类: VALID_EMPTY
+原因: wrapEditorStateAsUniversalState 为纯计算/构造函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-092
+文件: src/htmlUde/vault.ts
+分类: VALID_EMPTY
+原因: computeHtmlContentHash 为纯计算/构造函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-093
+文件: src/services/edLocate.ts
+分类: VALID_EMPTY
+原因: charOffsetInBlock 为纯计算/构造函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-094
+文件: src/services/xlsxService.ts
+分类: VALID_EMPTY
+原因: cellToEditText 为纯计算/构造函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

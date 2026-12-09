@@ -41,6 +41,14 @@ export function fnv1a32Hex(value: string): string {
  * 全域唯一规范块指纹（GUI 活跃编辑器与 Headless 无头会话 100% 同算法）。
  * 只覆盖节点类型、属性与全部子节点/Mark，不包含易漂移的文档绝对偏移。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-089
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PmBlockNodeOrJson | out=CanonicalBlockFingerprint | does_not=own_decision
+ */
 export function computeCanonicalBlockFingerprint(
   node: PMNode | JSONContent | Record<string, unknown>,
 ): string {

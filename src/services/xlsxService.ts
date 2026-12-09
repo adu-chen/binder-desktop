@@ -892,6 +892,14 @@ export function formatA1Address(row: number, col: number): string {
 }
 
 /** 提取单元格供编辑栏/输入框使用的原始文本（公式带 `=` 前缀）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-094
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=XlsxCellData | out=CellEditText | does_not=own_decision
+ */
 export function cellToEditText(cell: XlsxCell | undefined): string {
   if (!cell) return "";
   if (cell.formula !== undefined && cell.formula !== "") {

@@ -37,6 +37,14 @@ export interface HtmlUdeSplitPaneProps {
   revealToken?: number;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-RB-ED-ED-EDIT-355
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=SplitPaneProps | out=HtmlUdeSplitPaneSurface | does_not=own_html_source_truth
+ */
 export function HtmlUdeSplitPane({
   source,
   parseMap,

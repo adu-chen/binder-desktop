@@ -86,6 +86,14 @@ export function getXlsxV2Session(relPath: string): XlsxV2SessionEntry | null {
 /**
  * 同步 Rust 后端权威工作簿会话快照到前端 `edSessionAdapter` 状态投影（脏态红点、Save All、关闭前确认共享）。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-345
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndSnapshot | out=XlsxV2SessionEntry | does_not=dirty_disk_content
+ */
 export function syncXlsxRustSession(
   relPath: string,
   snapshot: XlsxSessionSnapshot,

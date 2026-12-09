@@ -84,6 +84,14 @@ export function updatePptxElementTextOverride(
   return entry;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-344
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndSavedBytes | out=PptxV2SessionEntry | does_not=dirty_disk_content
+ */
 export function commitPptxV2SavedBytes(
   relPath: string,
   nextBytes: Uint8Array,

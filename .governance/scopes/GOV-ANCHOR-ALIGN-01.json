@@ -53,12 +53,13 @@
     "src/components/ed/extensions/prosemirrorPerf.ts",
     "src/services/xlsxService.ts",
     "src/services/surfaceRenderContract.ts",
-    "docs/01_modules/DE/DE_triage.md"
+    "docs/01_modules/DE/DE_triage.md",
+    "src/htmlUde/codePane.tsx"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 12 交付 3 条（DE triage 新建 + surface 契约 2 条）。",
-    "剩余 9 条：hostRegistry 3（无匹配规则）、registerUiCommandHandler、emitBinderEvent、HtmlUdeSplitPane、engine 余量 3；均缺规则引用，需补规则或挂起。"
+    "批次 13 交付 13 条（6 UTIL + 5 API + 1 RB + 2 session API）。",
+    "剩余 14 条：hostRegistry 3、emitBinderEvent、registerUiCommandHandler、isAllowedUiViewCommand、applyHeadlessReplaceBlock、getEditorUdeState、waitSurfaceRenderSettled、openEmbeddedComponent、mediaSrc、syncPptxReviewCardsToDeStore、switchWorkspace、PptxEditor 余量等。"
   ]
 }

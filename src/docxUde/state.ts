@@ -69,6 +69,14 @@ export function createUniversalState(
 }
 
 /** 从已有 ProseMirror `EditorState`（例如活跃 TipTap 编辑器）包装 `DocxUniversalState`。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-091
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EditorStateAndRevision | out=UniversalUdeState | does_not=own_decision
+ */
 export function wrapEditorStateAsUniversalState(
   editorState: EditorState,
   docRevision = 1,

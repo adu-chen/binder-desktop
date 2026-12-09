@@ -215,11 +215,27 @@ export async function focusAgentSessionWindow(sessionId: string): Promise<{ focu
 }
 
 /** 关闭指定会话的独立悬浮窗口。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-003-API-SYS-IPC-CALL-013
+ * type:     API
+ * chain:    IPC-CALL
+ * rules:    BR-SYS-DATA-003
+ * boundary: in=AgentSessionId | out=WindowClosedResult | does_not=own_window_layout_policy
+ */
 export async function closeAgentSessionWindow(sessionId: string): Promise<{ closed: boolean }> {
   return callCommand<{ closed: boolean }>("sys.close_agent_window", { sessionId });
 }
 
 /** 悬浮窗拖动结束后收口（松手落位/取消置顶/聚焦，或在独立拖动时判定是否吸附回主窗右侧停靠区）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-003-API-SYS-IPC-CALL-014
+ * type:     API
+ * chain:    IPC-CALL
+ * rules:    BR-SYS-DATA-003
+ * boundary: in=AgentWindowDragParams | out=FinishedDragResult | does_not=own_window_layout_policy
+ */
 export async function finishAgentFloatDrag(params: {
   windowLabel: string;
   sessionId: string;
@@ -233,6 +249,14 @@ export async function finishAgentFloatDrag(params: {
 }
 
 /** 关闭全部独立悬浮 Agent 窗口（切换项目或主窗退出时调用）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-003-API-SYS-IPC-CALL-015
+ * type:     API
+ * chain:    IPC-CALL
+ * rules:    BR-SYS-DATA-003
+ * boundary: in=NoInput | out=AllWindowsClosedResult | does_not=own_window_layout_policy
+ */
 export async function closeAllAgentWindows(): Promise<{ closedAll: boolean }> {
   return callCommand<{ closedAll: boolean }>("sys.close_all_agent_windows", {});
 }

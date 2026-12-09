@@ -18,3 +18,11 @@ codes: UTIL-DE-DE-DIFF-001
 已采取动作: 保留纯工具标注；目标块语义归 BR-DE-DATA-001/002 的调用方。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-DE-DE-DIFF-002
+文件: src/diffCore/coordinator.ts
+分类: VALID_EMPTY
+原因: computeDiffOverlapDescriptor 为纯函数（从 DiffView 计算重叠描述），无裁决策略所有权。
+已采取动作: 保留纯工具标注；重叠语义归 BR-DE-DATA-003 的调用方。
+需要人类介入: 否
+已解决: 否
