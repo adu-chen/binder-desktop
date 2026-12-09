@@ -2378,3 +2378,35 @@ codes: UTIL-ED-ED-EDIT-321
 已采取动作: 保留纯工具标注；对象与表格语义归 BR-ED-DATA-001/003/007 的行为块。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-322
+文件: src/htmlUde/inspectorRuntime.ts
+分类: VALID_EMPTY
+原因: parseProbeMessage 为纯探针/报表/热补丁构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；HTML 编辑语义归 BR-ED-DATA-010 的行为块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-323
+文件: src/htmlUde/inspectorRuntime.ts
+分类: VALID_EMPTY
+原因: buildHotPatchEnvelope 为纯探针/报表/热补丁构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；HTML 编辑语义归 BR-ED-DATA-010 的行为块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-324
+文件: src/htmlUde/inspectorRuntime.ts
+分类: VALID_EMPTY
+原因: buildStaticProbeReport 为纯探针/报表/热补丁构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；HTML 编辑语义归 BR-ED-DATA-010 的行为块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-325
+文件: src/htmlUde/inspectorRuntime.ts
+分类: VALID_EMPTY
+原因: buildFrozenPrintHtml 为纯探针/报表/热补丁构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；HTML 编辑语义归 BR-ED-DATA-010 的行为块。
+需要人类介入: 否
+已解决: 否

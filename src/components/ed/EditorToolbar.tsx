@@ -1073,6 +1073,14 @@ export function RibbonDropdown({
  * 编辑器两行工具栏。第一行仅承载编辑器级操作；第二行按格式显示可持久化的文档操作。
  * 图片和表格操作由选中对象附近的临时工具组负责，不形成第三条常驻工具栏。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-RB-ED-ED-EDIT-359
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=EditorToolbarProps | out=EditorToolbarSurface | does_not=own_decision
+ */
 export function EditorToolbar({
   editor,
   zoom,

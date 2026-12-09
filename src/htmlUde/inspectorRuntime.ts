@@ -449,6 +449,14 @@ function sha256Base64(text: string): string {
  * 编辑器探针的稳定 SHA-256（base64）。只从编译期常量计算，绝不从文档提取，
  * 调用方把它交给 `prv.open_html_preview` 的 `probeHash` 以进入 inspect 层。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-QUERY-ED-ED-EDIT-438
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=NoInput | out=InspectorProbeHash | does_not=own_decision
+ */
 export function getHtmlInspectorProbeHash(): Promise<string> {
   const cached = PROBE_HASH_CACHE.get(HTML_INSPECTOR_PROBE_SOURCE);
   if (cached) return Promise.resolve(cached);
@@ -480,6 +488,14 @@ function buildProbeScriptBlock(version: number, mode: HtmlCanvasInteractionMode)
 /**
  * 仅针对内存预览拷贝注入临时 `data-binder-sid` 与版本化探针，
  * 绝不修改真值源码；探针脚本恒注入，由后端 `probeHash` 白名单进入 inspect 层。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-EFFECT-ED-ED-EDIT-472
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=HtmlSourceAndParseMap | out=InjectedPreviewSource | effect=dom | does_not=own_db_truth
  */
 export function injectHtmlPreviewProbe(
   source: string,
@@ -548,6 +564,14 @@ function emptyProbeReport(mode: "runtime" | "static", source = ""): HtmlProbeRep
 /**
  * 严格白名单与版本围栏校验来自沙箱 `iframe` 的 `postMessage`，
  * 丢弃版本不匹配、结构残缺或非白名单类型的消息（A-SYS-I-P-07 §2）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-322
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawProbeMessage | out=ParsedProbeReport | does_not=own_decision
  */
 export function parseProbeMessage(
   raw: unknown,
@@ -697,6 +721,14 @@ export function parseProbeMessage(
 }
 
 /** 构造发往沙箱预览 `iframe` 的版本化热补丁消息。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-323
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=VersionAndHotPatchCommand | out=HotPatchEnvelope | does_not=own_decision
+ */
 export function buildHotPatchEnvelope(version: number, patch: HtmlHotPatchCommand) {
   return {
     type: "binder-html:hot_patch" as const,
@@ -706,6 +738,14 @@ export function buildHotPatchEnvelope(version: number, patch: HtmlHotPatchComman
 }
 
 /** 在未授信静态安全态或无活跃 `iframe` 时提供确定性静态健康体检报告。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-324
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HtmlSourceAndParseMap | out=StaticProbeReport | does_not=own_decision
+ */
 export function buildStaticProbeReport(
   source: string,
   parseMap: HtmlParseMap,
@@ -734,6 +774,14 @@ export function buildStaticProbeReport(
  * 生成确定性的定宽定格打印 HTML 快照：
  * 1. 剥离所有 `<script>`、临时 `data-binder-sid` 与编辑态覆盖样式；
  * 2. 强制暂停 CSS 动画与过渡（定格当前帧）并按当前版心宽度约束 `@media print` 防止横向截断。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-325
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HtmlSourceAndPrintOptions | out=FrozenPrintHtml | does_not=own_decision
  */
 export function buildFrozenPrintHtml(
   source: string,
@@ -784,6 +832,14 @@ export interface HtmlSnapshotPngResult {
 /**
  * ED-HTML-3-1：把冻结 HTML 快照栅格化为 PNG dataURL（SVG foreignObject → canvas）。
  * 供 SYS `ui_capture_visual` 穿透 cross-origin iframe；环境不支持时返回显式错误。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-API-ED-ED-EDIT-361
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=HtmlSourceAndCaptureOptions | out=PngDataUrl | does_not=own_decision
  */
 export async function renderHtmlSnapshotToPngDataUrl(
   html: string,

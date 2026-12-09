@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T17:58:45.543Z -->
+<!-- 最后生成时间：2026-12-09T18:01:24.463Z -->
 
 ### 模块编码表
 
@@ -1695,6 +1695,7 @@
 | BR-CORE-STATE-001-RB-ED-ED-EDIT-356, BR-ED-STATE-003-RB-ED-ED-EDIT-356 | RB | BR-CORE-STATE-001, BR-ED-STATE-003 | src/components/ed/Editor.tsx | 1087 | - |
 | BR-ED-DATA-012-EFFECT-ED-ED-EDIT-121 | EFFECT | BR-ED-DATA-012 | src/components/ed/Editor.tsx | 1879 | - |
 | UTIL-ED-ED-EDIT-261 | UTIL | [] | src/components/ed/EditorToolbar.tsx | 626 | - |
+| BR-ED-DATA-005-RB-ED-ED-EDIT-359 | RB | BR-ED-DATA-005 | src/components/ed/EditorToolbar.tsx | 1077 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-100 | EFFECT | BR-ED-DATA-003 | src/components/ed/HeaderFooterInlineBar.tsx | 36 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-317, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-317 | EFFECT | BR-ED-DATA-003, BR-DOC-DATA-002 | src/components/ed/HeaderFooterRichEditor.tsx | 13 | - |
 | UTIL-ED-ED-EDIT-255 | UTIL | [] | src/components/ed/HorizontalRuler.tsx | 82 | - |
@@ -2060,6 +2061,13 @@
 | UTIL-ED-ED-EDIT-075 | UTIL | [] | src/htmlUde/envelope.ts | 31 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-165 | DATA | BR-ED-DATA-010 | src/htmlUde/index.ts | 2 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-167, BR-PRV-DATA-004-DATA-ED-ED-EDIT-167 | DATA | BR-ED-DATA-010, BR-PRV-DATA-004 | src/htmlUde/inspectorRuntime.ts | 16 | PRV-VIEW |
+| BR-ED-DATA-010-QUERY-ED-ED-EDIT-438 | QUERY | BR-ED-DATA-010 | src/htmlUde/inspectorRuntime.ts | 453 | - |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-472 | EFFECT | BR-ED-DATA-010 | src/htmlUde/inspectorRuntime.ts | 493 | - |
+| UTIL-ED-ED-EDIT-322 | UTIL | [] | src/htmlUde/inspectorRuntime.ts | 569 | - |
+| UTIL-ED-ED-EDIT-323 | UTIL | [] | src/htmlUde/inspectorRuntime.ts | 725 | - |
+| UTIL-ED-ED-EDIT-324 | UTIL | [] | src/htmlUde/inspectorRuntime.ts | 742 | - |
+| UTIL-ED-ED-EDIT-325 | UTIL | [] | src/htmlUde/inspectorRuntime.ts | 779 | - |
+| BR-ED-DATA-010-API-ED-ED-EDIT-361 | API | BR-ED-DATA-010 | src/htmlUde/inspectorRuntime.ts | 837 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-169 | DATA | BR-ED-DATA-010 | src/htmlUde/officePresets.ts | 5 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-163, BR-CORE-STATE-001-DATA-ED-ED-EDIT-163 | DATA | BR-ED-DATA-010, BR-CORE-STATE-001 | src/htmlUde/ops.ts | 17 | - |
 | UTIL-ED-ED-EDIT-076 | UTIL | [] | src/htmlUde/ops.ts | 42 | - |
@@ -4219,6 +4227,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-ED-DATA-005-RB-ED-ED-EDIT-359 | RB | ED-EDIT | src/components/ed/EditorToolbar.tsx | 1077 |
 | BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015 | GUARD | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 352 |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-419 | QUERY | ED-EDIT | src/services/edBlockOps.ts | 176 |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-427 | QUERY | ED-EDIT | src/services/edStyleOps.ts | 401 |
@@ -4333,6 +4342,9 @@
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-172 | DATA | ED-EDIT | src/htmlUde/envelope.ts | 6 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-165 | DATA | ED-EDIT | src/htmlUde/index.ts | 2 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-167, BR-PRV-DATA-004-DATA-ED-ED-EDIT-167 | DATA | ED-EDIT, PRV-VIEW | src/htmlUde/inspectorRuntime.ts | 16 |
+| BR-ED-DATA-010-QUERY-ED-ED-EDIT-438 | QUERY | ED-EDIT | src/htmlUde/inspectorRuntime.ts | 453 |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-472 | EFFECT | ED-EDIT | src/htmlUde/inspectorRuntime.ts | 493 |
+| BR-ED-DATA-010-API-ED-ED-EDIT-361 | API | ED-EDIT | src/htmlUde/inspectorRuntime.ts | 837 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-169 | DATA | ED-EDIT | src/htmlUde/officePresets.ts | 5 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-163, BR-CORE-STATE-001-DATA-ED-ED-EDIT-163 | DATA | ED-EDIT | src/htmlUde/ops.ts | 17 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-162 | DATA | ED-EDIT | src/htmlUde/parseMap.ts | 5 |
@@ -6568,6 +6580,10 @@
 | UTIL-ED-ED-EDIT-319 | src/services/edTableOps.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-320 | src/services/edTableOps.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-321 | src/services/edTableOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-322 | src/htmlUde/inspectorRuntime.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-323 | src/htmlUde/inspectorRuntime.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-324 | src/htmlUde/inspectorRuntime.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-325 | src/htmlUde/inspectorRuntime.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 
