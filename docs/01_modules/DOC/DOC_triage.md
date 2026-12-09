@@ -1202,3 +1202,219 @@ codes: UTIL-DOC-DOC-CONVERT-471
 已采取动作: 保留纯工具标注；分节与主题语义归调用方与 BR-DOC-DATA 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-480
+文件: src/docxEngine/font-table.ts
+分类: VALID_EMPTY
+原因: parseFontTable 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-479
+文件: src/docxEngine/font-table.ts
+分类: VALID_EMPTY
+原因: isSfnt 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-478
+文件: src/docxEngine/font-table.ts
+分类: VALID_EMPTY
+原因: deobfuscateOdttf 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-477
+文件: src/docxEngine/font-table.ts
+分类: VALID_EMPTY
+原因: readEmbeddedFonts 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-484
+文件: src/docxEngine/symbol-fonts.ts
+分类: VALID_EMPTY
+原因: isSymbolFont 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-483
+文件: src/docxEngine/symbol-fonts.ts
+分类: VALID_EMPTY
+原因: decodeSymbolChar 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-482
+文件: src/docxEngine/symbol-fonts.ts
+分类: VALID_EMPTY
+原因: toSymbolPua 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-481
+文件: src/docxEngine/symbol-fonts.ts
+分类: VALID_EMPTY
+原因: decodeSymbolText 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-488
+文件: src/docxEngine/parse-sdt.ts
+分类: VALID_EMPTY
+原因: parseSdtBlock 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-487
+文件: src/docxEngine/parse-sdt.ts
+分类: VALID_EMPTY
+原因: sdtMeta 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-486
+文件: src/docxEngine/parse-sdt.ts
+分类: VALID_EMPTY
+原因: splitSdtParts 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-485
+文件: src/docxEngine/parse-sdt.ts
+分类: VALID_EMPTY
+原因: sdtTableXml 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-491
+文件: src/docxEngine/parse-fields.ts
+分类: VALID_EMPTY
+原因: tocLevelOf 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-490
+文件: src/docxEngine/parse-fields.ts
+分类: VALID_EMPTY
+原因: fieldDisplayOf 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-489
+文件: src/docxEngine/parse-fields.ts
+分类: VALID_EMPTY
+原因: fieldLabel 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-495
+文件: src/docxEngine/watermark.ts
+分类: VALID_EMPTY
+原因: readWatermarkText 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-494
+文件: src/docxEngine/watermark.ts
+分类: VALID_EMPTY
+原因: readWatermarkStyle 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-493
+文件: src/docxEngine/watermark.ts
+分类: VALID_EMPTY
+原因: watermarkParagraphXml 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-492
+文件: src/docxEngine/watermark.ts
+分类: VALID_EMPTY
+原因: patchWatermarkInHeaderXml 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-499
+文件: src/docxEngine/ink.ts
+分类: VALID_EMPTY
+原因: anchoredInkRunXml 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-498
+文件: src/docxEngine/ink.ts
+分类: VALID_EMPTY
+原因: stripInkRuns 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-497
+文件: src/docxEngine/ink.ts
+分类: VALID_EMPTY
+原因: findInkRuns 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-496
+文件: src/docxEngine/ink.ts
+分类: VALID_EMPTY
+原因: injectInkRunsIntoParagraph 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-503
+文件: src/docxEngine/notesPatch.ts
+分类: VALID_EMPTY
+原因: buildEmptyNotesXml 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-502
+文件: src/docxEngine/notesPatch.ts
+分类: VALID_EMPTY
+原因: deleteNoteInXml 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-501
+文件: src/docxEngine/notesPatch.ts
+分类: VALID_EMPTY
+原因: ensureContentTypeOverride 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-500
+文件: src/docxEngine/notesPatch.ts
+分类: VALID_EMPTY
+原因: ensureRelationship 为纯字节/XML/字体解析或字符串构造（返回新值，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否

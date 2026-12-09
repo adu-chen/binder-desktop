@@ -6,6 +6,14 @@ import { attrsOf, childrenOf, findChild, nameOf, xmlParser, type XNode } from '.
 export const FONT_TABLE_PART_PATH = 'word/fontTable.xml'
 
 /** word/fontTable.xml → substitution hints (altName / PANOSE / family / pitch) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-480
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=FontTableXml | out=FontTableEntryList | does_not=own_decision
+ */
 export function parseFontTable(xml: string): FontTableEntry[] {
   let parsed: XNode[]
   try {
@@ -59,6 +67,14 @@ function parseEmbedSlots(font: XNode): FontTableEntry['embedded'] | undefined {
 
 const SFNT_MAGICS = new Set([0x00010000, 0x4f54544f, 0x74727565])
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-479
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=EmbeddedFontBytes | out=SfntFormatBoolean | does_not=own_decision
+ */
 export function isSfnt(bytes: Uint8Array): boolean {
   if (bytes.length < 12) return false
   const magic = ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0
@@ -69,6 +85,14 @@ export function isSfnt(bytes: Uint8Array): boolean {
  * Undo the ECMA-376 17.8.1 obfuscation: the first 32 bytes are XORed with the
  * fontKey GUID's 16 bytes taken in reverse order. A missing/zero key or a part
  * that already carries an sfnt magic is returned as is.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-478
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ObfuscatedFontBytesAndFontKey | out=DeobfuscatedFontBytes | does_not=own_decision
  */
 export function deobfuscateOdttf(bytes: Uint8Array, fontKey: string | undefined): Uint8Array {
   const hex = fontKey?.replace(/[^0-9a-f]/gi, '') ?? ''
@@ -84,6 +108,14 @@ export function deobfuscateOdttf(bytes: Uint8Array, fontKey: string | undefined)
 export const FONT_TABLE_RELS_PATH = 'word/_rels/fontTable.xml.rels'
 
 /** fontTable embed slots → de-obfuscated faces; unparseable parts are skipped */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-477
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocxZipPackageAndFontTable | out=EmbeddedFontList | does_not=own_decision
+ */
 export async function readEmbeddedFonts(
   zip: JSZip,
   fontTable: readonly FontTableEntry[],

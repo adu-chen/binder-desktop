@@ -53,6 +53,14 @@ function noteTags(kind: NoteKind): {
 }
 
 /** 生成符合 ECMA-376 最小规范（含 separator 与 continuationSeparator）的空脚注/尾注 XML。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-503
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=NoteKind | out=EmptyNotesXmlFragment | does_not=own_decision
+ */
 export function buildEmptyNotesXml(kind: NoteKind): string {
   const { root, entry } = noteTags(kind);
   return (
@@ -119,6 +127,14 @@ export function upsertNoteInXml(
 }
 
 /** 删除指定 id 的真实脚注/尾注条目（永不删除 separator / continuationSeparator）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-502
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=NotesXmlAndNoteId | out=NoteDeletedXmlFragment | does_not=own_decision
+ */
 export function deleteNoteInXml(baseXml: string, kind: NoteKind, id: string): string {
   const { entry: entryTag } = noteTags(kind);
   const re = new RegExp(
@@ -128,6 +144,14 @@ export function deleteNoteInXml(baseXml: string, kind: NoteKind, id: string): st
 }
 
 /** 确保 [Content_Types].xml 中已登记指定部件的 Override。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-501
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ContentTypesXmlAndPartName | out=ContentTypesXmlWithOverride | does_not=own_decision
+ */
 export function ensureContentTypeOverride(
   contentTypesXml: string,
   partName: string,
@@ -144,6 +168,14 @@ export function ensureContentTypeOverride(
 }
 
 /** 确保 word/_rels/document.xml.rels 中已登记指定 Relationship。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-500
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=RelsXmlAndRelTarget | out=RelsXmlWithRelationship | does_not=own_decision
+ */
 export function ensureRelationship(
   relsXml: string,
   relType: string,

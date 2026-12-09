@@ -11,6 +11,14 @@ import type { Block, FieldDisplay, NumberingDef, StyleInfo } from './types'
  */
 /** TOC entry level: styleId "TOC1" (Word) / "TOC 1" (Pages), or the style's
  *  name "toc 1" when the styleId is opaque (html2docx exports numeric ids) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-491
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=StyleIdAndStyleMap | out=TocLevelOrNull | does_not=own_decision
+ */
 export function tocLevelOf(styleId: string, styles?: Map<string, StyleInfo>): number | null {
   const m =
     /^TOC ?([1-9])$/i.exec(styleId) ?? /^toc ?([1-9])$/i.exec(styles?.get(styleId)?.name ?? '')
@@ -37,6 +45,14 @@ function leadingRunFont(rPr: string, text: string): string | undefined {
 /** a w:del run wrapper with its content (not the self-closing paragraph-mark w:del in pPr/rPr) */
 const DEL_WRAPPER_RE = /<w:del(?:\s[^>]*)?(?<!\/)>[\s\S]*?<\/w:del>/g
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-490
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=FieldRunXmlAndStyleMap | out=FieldDisplayOrUndefined | does_not=own_decision
+ */
 export function fieldDisplayOf(
   xml: string,
   styles?: Map<string, StyleInfo>,
@@ -255,6 +271,14 @@ const FIELD_LABELS: Record<string, string> = {
 }
 
 /** Human-readable label for a protected field paragraph, based on its field code. */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-489
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=FieldRunXml | out=FieldLabelText | does_not=own_decision
+ */
 export function fieldLabel(xml: string): string {
   const instr =
     /<w:instrText[^>]*>([\s\S]*?)<\/w:instrText>/.exec(xml)?.[1] ??

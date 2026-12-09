@@ -213,11 +213,27 @@ const SYMBOL_FONT_MAPS: Record<string, Record<number, string>> = {
   webdings: WEBDINGS,
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-484
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=FontFamilyName | out=SymbolFontBoolean | does_not=own_decision
+ */
 export function isSymbolFont(font: string | null | undefined): boolean {
   return !!font && font.trim().toLowerCase() in SYMBOL_FONT_MAPS
 }
 
 /** glyph code (raw byte or its U+F0xx private-use form) → Unicode equivalent, null when unknown */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-483
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SymbolFontAndCharCode | out=DecodedSymbolTextOrNull | does_not=own_decision
+ */
 export function decodeSymbolChar(font: string, code: number): string | null {
   const map = SYMBOL_FONT_MAPS[font.trim().toLowerCase()]
   if (!map) return null
@@ -226,6 +242,14 @@ export function decodeSymbolChar(font: string, code: number): string | null {
 }
 
 /** raw-byte glyph codes → their U+F0xx private-use form (how symbol-font cmaps index glyphs) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-482
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=PlainSymbolText | out=PrivateUseAreaText | does_not=own_decision
+ */
 export function toSymbolPua(text: string): string {
   let out = ''
   for (const ch of text) {
@@ -236,6 +260,14 @@ export function toSymbolPua(text: string): string {
 }
 
 /** whole string decode; null unless every non-whitespace char maps */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-481
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SymbolFontAndText | out=DecodedSymbolTextOrNull | does_not=own_decision
+ */
 export function decodeSymbolText(font: string, text: string): string | null {
   if (!isSymbolFont(font)) return null
   let out = ''

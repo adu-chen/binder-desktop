@@ -27,6 +27,14 @@ function normalizeVmlColor(raw: string): string {
 }
 
 /** read the watermark text from a header part; null when it has none */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-495
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=HeaderXmlFragment | out=WatermarkTextOrNull | does_not=own_decision
+ */
 export function readWatermarkText(headerXml: string): string | null {
   if (!headerXml.includes('<v:textpath')) return null
   const m = /<v:textpath[^>]*\bstring="([^"]*)"/.exec(headerXml)
@@ -41,6 +49,14 @@ export function readWatermarkText(headerXml: string): string | null {
 }
 
 /** read watermark style attributes from a header part; null when no VML watermark or default */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-494
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=HeaderXmlFragment | out=WatermarkStyleOrNull | does_not=own_decision
+ */
 export function readWatermarkStyle(headerXml: string): WatermarkStyle | null {
   const tpMatch = /<v:textpath\b(?=[^>]*\bstring=)([^>]*)>/.exec(headerXml)
   if (!tpMatch) return null
@@ -96,6 +112,14 @@ export function readWatermarkStyle(headerXml: string): WatermarkStyle | null {
  * The diagonal gray text watermark paragraph Word generates (shapetype 136 =
  * text-on-path). Lives as the first paragraph of the header part.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-493
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=WatermarkTextAndStyle | out=WatermarkParagraphXml | does_not=own_decision
+ */
 export function watermarkParagraphXml(text: string, wmStyle?: WatermarkStyle | null): string {
   const sizeKey = wmStyle?.size === 'sm' || wmStyle?.size === 'lg' ? wmStyle.size : 'md'
   const dim = WATERMARK_SIZE_PT[sizeKey]
@@ -137,6 +161,14 @@ export function watermarkParagraphXml(text: string, wmStyle?: WatermarkStyle | n
 }
 
 /** 在 header XML 中更新、插入或移除水印段落，保留其余页眉内容不变。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-492
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=HeaderXmlAndWatermarkText | out=PatchedHeaderXml | does_not=own_decision
+ */
 export function patchWatermarkInHeaderXml(
   headerXml: string | null,
   watermark: string | null,

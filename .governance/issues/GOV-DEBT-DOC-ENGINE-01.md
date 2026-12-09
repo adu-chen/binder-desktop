@@ -28,7 +28,8 @@
 | **9（已交付）** | `list-markers.ts` + `math.ts` + `parse-vml.ts` | 18 | 全部 UTIL（列表编号、数学公式、VML 解析） |
 | **10（已交付）** | `styleCascadeResolver.ts` + `parse-package.ts` | 14 | 全部 UTIL（样式级联解析/CSS 投影、包内条目只读解析） |
 | **11（已交付）** | `section.ts` + `sources.ts` + `theme.ts` | 20 | 全部 UTIL（分节/文献/主题的纯 XML 读写） |
-| 12 | 其余 32 个文件 | 101 | 剩余多为含副作用的文件，需先定规则 |
+| **12（已交付）** | font-table/symbol-fonts/parse-sdt/parse-fields/watermark/ink/notesPatch | 27 | 全部 UTIL；`applyTocEntryNumbers` 因写 blocks 跳过 |
+| 13 | 其余 25 个文件 | 61 | 剩余均为含副作用的文件，需逐个定规则 |
 
 ## 3. 批次 1 明细
 

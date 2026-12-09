@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T15:33:17.421Z -->
+<!-- 最后生成时间：2026-12-09T15:37:11.042Z -->
 
 ### 模块编码表
 
@@ -1343,6 +1343,14 @@
 | UTIL-DOC-DOC-CONVERT-411 | UTIL | [] | src/docxEngine/chart.ts | 678 | - |
 | UTIL-DOC-DOC-CONVERT-410 | UTIL | [] | src/docxEngine/chart.ts | 859 | - |
 | UTIL-DOC-DOC-CONVERT-409 | UTIL | [] | src/docxEngine/chart.ts | 976 | - |
+| UTIL-DOC-DOC-CONVERT-480 | UTIL | [] | src/docxEngine/font-table.ts | 10 | - |
+| UTIL-DOC-DOC-CONVERT-479 | UTIL | [] | src/docxEngine/font-table.ts | 71 | - |
+| UTIL-DOC-DOC-CONVERT-478 | UTIL | [] | src/docxEngine/font-table.ts | 90 | - |
+| UTIL-DOC-DOC-CONVERT-477 | UTIL | [] | src/docxEngine/font-table.ts | 112 | - |
+| UTIL-DOC-DOC-CONVERT-499 | UTIL | [] | src/docxEngine/ink.ts | 49 | - |
+| UTIL-DOC-DOC-CONVERT-498 | UTIL | [] | src/docxEngine/ink.ts | 96 | - |
+| UTIL-DOC-DOC-CONVERT-497 | UTIL | [] | src/docxEngine/ink.ts | 123 | - |
+| UTIL-DOC-DOC-CONVERT-496 | UTIL | [] | src/docxEngine/ink.ts | 156 | - |
 | UTIL-DOC-DOC-CONVERT-430 | UTIL | [] | src/docxEngine/list-markers.ts | 84 | - |
 | UTIL-DOC-DOC-CONVERT-429 | UTIL | [] | src/docxEngine/list-markers.ts | 98 | - |
 | UTIL-DOC-DOC-CONVERT-428 | UTIL | [] | src/docxEngine/list-markers.ts | 157 | - |
@@ -1355,6 +1363,10 @@
 | UTIL-DOC-DOC-CONVERT-433 | UTIL | [] | src/docxEngine/math.ts | 527 | - |
 | UTIL-DOC-DOC-CONVERT-432 | UTIL | [] | src/docxEngine/math.ts | 757 | - |
 | UTIL-DOC-DOC-CONVERT-431 | UTIL | [] | src/docxEngine/math.ts | 775 | - |
+| UTIL-DOC-DOC-CONVERT-503 | UTIL | [] | src/docxEngine/notesPatch.ts | 57 | - |
+| UTIL-DOC-DOC-CONVERT-502 | UTIL | [] | src/docxEngine/notesPatch.ts | 131 | - |
+| UTIL-DOC-DOC-CONVERT-501 | UTIL | [] | src/docxEngine/notesPatch.ts | 148 | - |
+| UTIL-DOC-DOC-CONVERT-500 | UTIL | [] | src/docxEngine/notesPatch.ts | 172 | - |
 | UTIL-DOC-DOC-CONVERT-424 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 31 | - |
 | UTIL-DOC-DOC-CONVERT-423 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 184 | - |
 | UTIL-DOC-DOC-CONVERT-422 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 257 | - |
@@ -1363,6 +1375,9 @@
 | UTIL-DOC-DOC-CONVERT-419 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 446 | - |
 | UTIL-DOC-DOC-CONVERT-418 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 550 | - |
 | UTIL-DOC-DOC-CONVERT-417 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 602 | - |
+| UTIL-DOC-DOC-CONVERT-491 | UTIL | [] | src/docxEngine/parse-fields.ts | 15 | - |
+| UTIL-DOC-DOC-CONVERT-490 | UTIL | [] | src/docxEngine/parse-fields.ts | 49 | - |
+| UTIL-DOC-DOC-CONVERT-489 | UTIL | [] | src/docxEngine/parse-fields.ts | 275 | - |
 | UTIL-DOC-DOC-CONVERT-456 | UTIL | [] | src/docxEngine/parse-package.ts | 30 | - |
 | UTIL-DOC-DOC-CONVERT-455 | UTIL | [] | src/docxEngine/parse-package.ts | 49 | - |
 | UTIL-DOC-DOC-CONVERT-454 | UTIL | [] | src/docxEngine/parse-package.ts | 94 | - |
@@ -1414,6 +1429,10 @@
 | UTIL-DOC-DOC-CONVERT-390 | UTIL | [] | src/docxEngine/parse-props.ts | 1428 | - |
 | UTIL-DOC-DOC-CONVERT-391 | UTIL | [] | src/docxEngine/parse-props.ts | 1442 | - |
 | UTIL-DOC-DOC-CONVERT-392 | UTIL | [] | src/docxEngine/parse-props.ts | 1464 | - |
+| UTIL-DOC-DOC-CONVERT-488 | UTIL | [] | src/docxEngine/parse-sdt.ts | 11 | - |
+| UTIL-DOC-DOC-CONVERT-487 | UTIL | [] | src/docxEngine/parse-sdt.ts | 69 | - |
+| UTIL-DOC-DOC-CONVERT-486 | UTIL | [] | src/docxEngine/parse-sdt.ts | 104 | - |
+| UTIL-DOC-DOC-CONVERT-485 | UTIL | [] | src/docxEngine/parse-sdt.ts | 160 | - |
 | UTIL-DOC-DOC-CONVERT-442 | UTIL | [] | src/docxEngine/parse-vml.ts | 51 | - |
 | UTIL-DOC-DOC-CONVERT-441 | UTIL | [] | src/docxEngine/parse-vml.ts | 96 | - |
 | UTIL-DOC-DOC-CONVERT-440 | UTIL | [] | src/docxEngine/parse-vml.ts | 121 | - |
@@ -1451,12 +1470,20 @@
 | UTIL-DOC-DOC-CONVERT-445 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 126 | - |
 | UTIL-DOC-DOC-CONVERT-444 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 147 | - |
 | UTIL-DOC-DOC-CONVERT-443 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 194 | - |
+| UTIL-DOC-DOC-CONVERT-484 | UTIL | [] | src/docxEngine/symbol-fonts.ts | 217 | - |
+| UTIL-DOC-DOC-CONVERT-483 | UTIL | [] | src/docxEngine/symbol-fonts.ts | 230 | - |
+| UTIL-DOC-DOC-CONVERT-482 | UTIL | [] | src/docxEngine/symbol-fonts.ts | 246 | - |
+| UTIL-DOC-DOC-CONVERT-481 | UTIL | [] | src/docxEngine/symbol-fonts.ts | 264 | - |
 | UTIL-DOC-DOC-CONVERT-476 | UTIL | [] | src/docxEngine/theme.ts | 19 | - |
 | UTIL-DOC-DOC-CONVERT-475 | UTIL | [] | src/docxEngine/theme.ts | 82 | - |
 | UTIL-DOC-DOC-CONVERT-474 | UTIL | [] | src/docxEngine/theme.ts | 110 | - |
 | UTIL-DOC-DOC-CONVERT-473 | UTIL | [] | src/docxEngine/theme.ts | 177 | - |
 | UTIL-DOC-DOC-CONVERT-472 | UTIL | [] | src/docxEngine/theme.ts | 207 | - |
 | UTIL-DOC-DOC-CONVERT-471 | UTIL | [] | src/docxEngine/theme.ts | 240 | - |
+| UTIL-DOC-DOC-CONVERT-495 | UTIL | [] | src/docxEngine/watermark.ts | 31 | - |
+| UTIL-DOC-DOC-CONVERT-494 | UTIL | [] | src/docxEngine/watermark.ts | 53 | - |
+| UTIL-DOC-DOC-CONVERT-493 | UTIL | [] | src/docxEngine/watermark.ts | 116 | - |
+| UTIL-DOC-DOC-CONVERT-492 | UTIL | [] | src/docxEngine/watermark.ts | 165 | - |
 | UTIL-DOC-DOC-CONVERT-335 | UTIL | [] | src/docxEngine/xml-utils.ts | 25 | - |
 | UTIL-DOC-DOC-CONVERT-336 | UTIL | [] | src/docxEngine/xml-utils.ts | 37 | - |
 | UTIL-DOC-DOC-CONVERT-337 | UTIL | [] | src/docxEngine/xml-utils.ts | 52 | - |
@@ -1729,7 +1756,7 @@
 | BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104 | RB | BR-ED-DATA-001, BR-ED-DATA-003, BR-ED-DATA-007 | src/docxEngine/docxToPmJson.ts | 1499 | - |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-108, BR-ED-DATA-003-RB-ED-ED-EDIT-108 | RB | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/headerFooterPatch.ts | 104 | - |
 | BR-PRV-DATA-001-QUERY-ED-ED-EDIT-102, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-102, BR-ED-DATA-003-QUERY-ED-ED-EDIT-102 | QUERY | BR-PRV-DATA-001, BR-PRV-DATA-002, BR-ED-DATA-003 | src/docxEngine/index.ts | 169 | - |
-| BR-DOC-DATA-002-RB-ED-ED-EDIT-109, BR-ED-DATA-003-RB-ED-ED-EDIT-109 | RB | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/notesPatch.ts | 90 | - |
+| BR-DOC-DATA-002-RB-ED-ED-EDIT-109, BR-ED-DATA-003-RB-ED-ED-EDIT-109 | RB | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/notesPatch.ts | 98 | - |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-105, BR-ED-DATA-003-RB-ED-ED-EDIT-105 | RB | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/pmToDocxPatch.ts | 2887 | - |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-153, BR-ED-DATA-003-DATA-ED-ED-EDIT-153 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/styleCascadeResolver.ts | 4 | - |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-106, BR-ED-DATA-003-RB-ED-ED-EDIT-106 | RB | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/styleRegistry.ts | 148 | - |
@@ -3129,7 +3156,7 @@
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-115, BR-ED-DATA-003-DATA-ED-ED-EDIT-115 | DATA | ED-EDIT | src/docxEngine/commentsPatch.ts | 51 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-112, BR-ED-DATA-003-RB-ED-ED-EDIT-112 | RB | ED-EDIT | src/docxEngine/documentThemes.ts | 65 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-108, BR-ED-DATA-003-RB-ED-ED-EDIT-108 | RB | ED-EDIT | src/docxEngine/headerFooterPatch.ts | 104 |
-| BR-DOC-DATA-002-RB-ED-ED-EDIT-109, BR-ED-DATA-003-RB-ED-ED-EDIT-109 | RB | ED-EDIT | src/docxEngine/notesPatch.ts | 90 |
+| BR-DOC-DATA-002-RB-ED-ED-EDIT-109, BR-ED-DATA-003-RB-ED-ED-EDIT-109 | RB | ED-EDIT | src/docxEngine/notesPatch.ts | 98 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-105, BR-ED-DATA-003-RB-ED-ED-EDIT-105 | RB | ED-EDIT | src/docxEngine/pmToDocxPatch.ts | 2887 |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-085, BR-ED-DATA-003-DATA-DOC-DOC-CONVERT-085 | DATA | DOC-CONVERT, ED-EDIT | src/docxEngine/section.ts | 467 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-153, BR-ED-DATA-003-DATA-ED-ED-EDIT-153 | DATA | ED-EDIT | src/docxEngine/styleCascadeResolver.ts | 4 |
@@ -3412,7 +3439,7 @@
 | BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104 | RB | ED-EDIT | src/docxEngine/docxToPmJson.ts | 1499 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-108, BR-ED-DATA-003-RB-ED-ED-EDIT-108 | RB | ED-EDIT | src/docxEngine/headerFooterPatch.ts | 104 |
 | BR-PRV-DATA-001-QUERY-ED-ED-EDIT-102, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-102, BR-ED-DATA-003-QUERY-ED-ED-EDIT-102 | QUERY | ED-EDIT | src/docxEngine/index.ts | 169 |
-| BR-DOC-DATA-002-RB-ED-ED-EDIT-109, BR-ED-DATA-003-RB-ED-ED-EDIT-109 | RB | ED-EDIT | src/docxEngine/notesPatch.ts | 90 |
+| BR-DOC-DATA-002-RB-ED-ED-EDIT-109, BR-ED-DATA-003-RB-ED-ED-EDIT-109 | RB | ED-EDIT | src/docxEngine/notesPatch.ts | 98 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-105, BR-ED-DATA-003-RB-ED-ED-EDIT-105 | RB | ED-EDIT | src/docxEngine/pmToDocxPatch.ts | 2887 |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-085, BR-ED-DATA-003-DATA-DOC-DOC-CONVERT-085 | DATA | DOC-CONVERT, ED-EDIT | src/docxEngine/section.ts | 467 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-153, BR-ED-DATA-003-DATA-ED-ED-EDIT-153 | DATA | ED-EDIT | src/docxEngine/styleCascadeResolver.ts | 4 |
@@ -5353,6 +5380,33 @@
 | UTIL-DOC-DOC-CONVERT-473 | src/docxEngine/theme.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-472 | src/docxEngine/theme.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-471 | src/docxEngine/theme.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-480 | src/docxEngine/font-table.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-479 | src/docxEngine/font-table.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-478 | src/docxEngine/font-table.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-477 | src/docxEngine/font-table.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-484 | src/docxEngine/symbol-fonts.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-483 | src/docxEngine/symbol-fonts.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-482 | src/docxEngine/symbol-fonts.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-481 | src/docxEngine/symbol-fonts.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-488 | src/docxEngine/parse-sdt.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-487 | src/docxEngine/parse-sdt.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-486 | src/docxEngine/parse-sdt.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-485 | src/docxEngine/parse-sdt.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-491 | src/docxEngine/parse-fields.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-490 | src/docxEngine/parse-fields.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-489 | src/docxEngine/parse-fields.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-495 | src/docxEngine/watermark.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-494 | src/docxEngine/watermark.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-493 | src/docxEngine/watermark.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-492 | src/docxEngine/watermark.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-499 | src/docxEngine/ink.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-498 | src/docxEngine/ink.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-497 | src/docxEngine/ink.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-496 | src/docxEngine/ink.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-503 | src/docxEngine/notesPatch.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-502 | src/docxEngine/notesPatch.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-501 | src/docxEngine/notesPatch.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-500 | src/docxEngine/notesPatch.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-001 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-002 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-003 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |

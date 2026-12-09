@@ -45,6 +45,14 @@ const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationship
  * inline so the fragment is valid regardless of what the document root
  * declares (w: is always present).
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-499
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=NewInkImageGeometry | out=AnchoredInkRunXml | does_not=own_decision
+ */
 export function anchoredInkRunXml(
   ink: Pick<NewInkImage, 'widthPx' | 'heightPx' | 'offsetXPx' | 'offsetYPx' | 'payload'>,
   rId: string,
@@ -84,6 +92,14 @@ const ANCHOR_RUN_RE = /<w:r><w:drawing><wp:anchor[\s\S]*?<\/wp:anchor><\/w:drawi
 const isInkRun = (run: string) => run.includes(`name="${INK_NAME_PREFIX}`)
 
 /** Remove every aidocs-ink run from a body-element XML slice. */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-498
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=RunXmlFragment | out=InkStrippedXmlFragment | does_not=own_decision
+ */
 export function stripInkRuns(xml: string): string {
   if (!xml.includes(INK_NAME_PREFIX)) return xml
   return xml.replace(ANCHOR_RUN_RE, (run) => (isInkRun(run) ? '' : run))
@@ -103,6 +119,14 @@ export interface InkRunMatch {
 }
 
 /** Find aidocs-ink anchored runs inside one paragraph's XML. */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-497
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphXmlFragment | out=InkRunMatchList | does_not=own_decision
+ */
 export function findInkRuns(paragraphXml: string): InkRunMatch[] {
   if (!paragraphXml.includes(INK_NAME_PREFIX)) return []
   const out: InkRunMatch[] = []
@@ -127,6 +151,14 @@ export function findInkRuns(paragraphXml: string): InkRunMatch[] {
  * Insert ink runs at the end of a paragraph fragment (after all content
  * runs). Returns null when the fragment's root is not a w:p — floating ink
  * can only anchor to paragraphs.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-496
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphXmlAndInkRunsXml | out=InkInjectedParagraphXmlOrNull | does_not=own_decision
  */
 export function injectInkRunsIntoParagraph(xml: string, runsXml: string): string | null {
   if (!/^<w:p[\s/>]/.test(xml)) return null

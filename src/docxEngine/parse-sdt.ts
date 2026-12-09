@@ -7,6 +7,14 @@ import type { SdtShell } from './types'
  * Returns the shell metadata + the first <w:p> found in <w:sdtContent>,
  * or null if no usable paragraph is found.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-488
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SdtBlockXml | out=SdtShellAndParagraphXmlOrNull | does_not=own_decision
+ */
 export function parseSdtBlock(sdtXml: string): { shell: SdtShell; pXml: string } | null {
   // --- find the sdtContent region ---
   // sdtContent is a direct child of w:sdt; its content may be a w:p or w:tbl
@@ -57,6 +65,14 @@ export function parseSdtBlock(sdtXml: string): { shell: SdtShell; pXml: string }
   }
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-487
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SdtBlockXml | out=SdtMetaFields | does_not=own_decision
+ */
 export function sdtMeta(sdtXml: string): Pick<SdtShell, 'alias' | 'tag' | 'controlType'> {
   const sdtPrXml = /<w:sdtPr>([\s\S]*?)<\/w:sdtPr>/.exec(sdtXml)?.[1] ?? ''
   const alias = /w:val="([^"]*)"/.exec(/<w:alias[^>]*>/.exec(sdtPrXml)?.[0] ?? '')?.[1] ?? ''
@@ -83,6 +99,14 @@ interface SdtPart {
  * When <w:sdtContent> holds several top-level w:p / w:tbl children (Word TOC,
  * multi-paragraph rich-text controls), each child becomes its own block.
  * Returns null for 0-1 children (single-block path keeps its behavior).
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-486
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SdtBlockXml | out=SdtPartListOrNull | does_not=own_decision
  */
 export function splitSdtParts(sdtXml: string): SdtPart[] | null {
   const contentOpen = /<w:sdtContent(?:\s[^>]*)?>/.exec(sdtXml)
@@ -131,6 +155,14 @@ export function splitSdtParts(sdtXml: string): SdtPart[] | null {
 /**
  * When a top-level <w:sdt>'s content begins with a table (no paragraph before
  * it), return the balanced <w:tbl>…</w:tbl> slice, else null.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-485
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SdtBlockXml | out=SdtTableXmlOrNull | does_not=own_decision
  */
 export function sdtTableXml(sdtXml: string): string | null {
   const contentOpen = /<w:sdtContent(?:\s[^>]*)?>/.exec(sdtXml)

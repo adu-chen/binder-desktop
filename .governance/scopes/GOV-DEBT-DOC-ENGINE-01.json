@@ -30,12 +30,19 @@
     "src/docxEngine/parse-package.ts",
     "src/docxEngine/section.ts",
     "src/docxEngine/sources.ts",
-    "src/docxEngine/theme.ts"
+    "src/docxEngine/theme.ts",
+    "src/docxEngine/font-table.ts",
+    "src/docxEngine/symbol-fonts.ts",
+    "src/docxEngine/parse-sdt.ts",
+    "src/docxEngine/parse-fields.ts",
+    "src/docxEngine/watermark.ts",
+    "src/docxEngine/ink.ts",
+    "src/docxEngine/notesPatch.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 12+ 共 115 条未标注符号待处理（v2SessionStore 26、parse-block-passes 6、pagination-lines 10 等含副作用文件需先定规则）。",
-    "批次 11（section/sources/theme 20 条）已交付：全部 UTIL。"
+    "批次 13+ 共 88 条未标注符号待处理（v2SessionStore 26、pagination-lines 10、pagination-measure 8、parse-block-passes 6、documentLayout/engine 4 等含副作用文件需先定规则）。",
+    "applyTocEntryNumbers 本轮跳过：它写 blocks 数组，需绑定 TOC/分页规则后再标注。"
   ]
 }
