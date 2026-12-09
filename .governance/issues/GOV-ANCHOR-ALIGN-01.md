@@ -170,6 +170,26 @@ chain 段唯一；`PptxEditor` 最初写成 DOC-CONVERT/ED-EDIT 两个块 ID，a
 **踩坑**：UTIL 块 `rules:` 字段生成时传了空串而非 `[]`，audit 报 `OWNER_MISSING: @GOV block missing rules`；
 已修正。
 
+## 3.10 批次 10（已交付，2026-12-09）
+
+services 小件 + components/ed 尾，共 11 条：
+
+| 符号 | 类型 | 规则 | codes |
+|---|---|---|---|
+| `loadDiffDetails` | API | BR-SYS-STATE-008（+consumer） | `...-API-DE-DE-DIFF-305` |
+| `loadPersistedDiffs` | EFFECT(store) | BR-DE-DATA-002 | `...-EFFECT-DE-DE-DIFF-304` |
+| `generateSampleDiff` | EFFECT(memory) | BR-CORE-STATE-003 | `...-EFFECT-DE-DE-DIFF-305` |
+| `printCurrentWindow` | EFFECT(dom) | BR-PRV-DATA-005 | `...-EFFECT-PRV-PRV-VIEW-002` |
+| `openHtmlPreview` | RB | BR-PRV-DATA-004 | `...-RB-PRV-PRV-VIEW-096` |
+| `scheduleUiActionAvailabilitySync` | EFFECT(memory) | BR-SYS-VERIFY-003 | `...-EFFECT-SYS-SYS-UI-BRIDGE-013` |
+| `moveAgentSessionWindow` | API | BR-SYS-DATA-003 | `...-API-SYS-IPC-CALL-011` |
+| `focusAgentSessionWindow` | API | BR-SYS-DATA-003 | `...-API-SYS-IPC-CALL-012` |
+| `SheetEditor` | RB | BR-DOC-DATA-004 + BR-ED-DATA-011 + BR-DE-DATA-004 | `...-RB-ED-ED-EDIT-354`（三码同块） |
+| `withOriginalFindIndex` | EFFECT(memory) | BR-ED-DATA-003 | `...-EFFECT-ED-ED-EDIT-397` |
+| `withOriginalForChild` | EFFECT(memory) | BR-ED-DATA-003 | `...-EFFECT-ED-ED-EDIT-398` |
+
+`loadDiffDetails` 因绑定 pilot 17 条之一 `BR-SYS-STATE-008`，补 `consumer=` 后测试通过。
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |

@@ -118,6 +118,14 @@ export function installProseMirrorPerf(): void {
 }
 
 /** Test hook: run a callback against the upstream Fragment.findIndex implementation. */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-397
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=ProseMirrorCallback | out=CallbackResultWithOriginalFindIndex | effect=memory | does_not=own_pagination_geometry
+ */
 export function withOriginalFindIndex<T>(fn: () => T): T {
   const prev = fragmentProto.findIndex;
   fragmentProto.findIndex = originalFindIndex;
@@ -129,6 +137,14 @@ export function withOriginalFindIndex<T>(fn: () => T): T {
 }
 
 /** Test hook: run a callback against the upstream DecorationSet.forChild implementation. */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-398
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=ProseMirrorCallback | out=CallbackResultWithOriginalForChild | effect=memory | does_not=own_pagination_geometry
+ */
 export function withOriginalForChild<T>(fn: () => T): T {
   const prev = proto.forChild;
   proto.forChild = originalForChild;

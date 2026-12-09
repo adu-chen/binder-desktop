@@ -256,6 +256,14 @@ export async function syncUiActionAvailabilityNow(): Promise<UiActionAvailabilit
 }
 
 /** 防抖同步前端 UI 动作挂载状态，避免组件批量挂载期间高频 IPC。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-013
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-VERIFY-003
+ * boundary: in=NoInput | out=ScheduledAvailabilitySync | effect=memory | does_not=own_command_availability_policy
+ */
 export function scheduleUiActionAvailabilitySync(): void {
   if (availabilitySyncTimer) {
     clearTimeout(availabilitySyncTimer);

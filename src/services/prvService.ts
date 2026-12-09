@@ -121,6 +121,14 @@ export async function exportBook(params: BookExportParams): Promise<{
  * Tauri 2 macOS WKWebView 下直接调 `window.print()` 默认无响应，优先经 `prv.print` 调用 `WebviewWindow::print()`，
  * 仅在纯浏览器或测试环境回退 `window.print()`。
  */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-005-EFFECT-PRV-PRV-VIEW-002
+ * type:     EFFECT
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-005
+ * boundary: in=CurrentPreviewWindow | out=PrintInvocation | effect=dom | does_not=own_print_content
+ */
 export async function printCurrentWindow(): Promise<void> {
   const hasTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   if (hasTauri) {
@@ -182,6 +190,14 @@ export async function setHtmlTrust(
   return callCommand("prv.set_html_trust", { relPath, trusted });
 }
 
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-004-RB-PRV-PRV-VIEW-096
+ * type:     RB
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-004
+ * boundary: in=RelPathAndPreviewHtml | out=OpenedHtmlPreview | does_not=own_preview_rendering
+ */
 export async function openHtmlPreview(
   relPath: string,
   previewHtml: string,

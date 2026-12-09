@@ -45,12 +45,16 @@
     "src/components/ed/richDocDiffAdapter.ts",
     "src/components/ed/MultiPageSpreadView.tsx",
     "src/components/ed/html/HtmlFindReplaceBar.tsx",
-    "src/components/ed/html/HtmlInlinePrompt.tsx"
+    "src/components/ed/html/HtmlInlinePrompt.tsx",
+    "src/services/prvService.ts",
+    "src/services/uiCommandRegistry.ts",
+    "src/services/agentFloatBridge.ts",
+    "src/components/ed/SheetEditor.tsx",
+    "src/components/ed/extensions/prosemirrorPerf.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 9 交付 5 条；paginationFailure 实际已被批次 8 的相邻块覆盖，非漏项（差值已核对）。",
-    "剩余 35 条：xlsxService 12、services 小件 12、SheetEditor/withOriginal* 3、其他 8。"
+    "批次 10 交付 11 条；剩余 24 条：xlsxService 12、surfaceRender 2、registerUiCommandHandler、emitBinderEvent、diffCore 4、HtmlUdeSplitPane、engine 余量等。"
   ]
 }

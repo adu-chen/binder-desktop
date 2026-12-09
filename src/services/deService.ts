@@ -365,6 +365,14 @@ export async function expireStalePendingForPath(
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-008-API-DE-DE-DIFF-305
+ * type:     API
+ * chain:    DE-DIFF
+ * rules:    BR-SYS-STATE-008
+ * boundary: in=DiffIdList | out=LoadedDiffDetailList | does_not=own_diff_decision | consumer=BR-SYS-STATE-008
+ */
 export async function loadDiffDetails(diffIds: string[]): Promise<DiffDetailDto[]> {
   const ids = Array.from(new Set(diffIds.filter(Boolean)));
   if (!ids.length) return [];
@@ -586,6 +594,14 @@ export async function persistImageDiffSnapshots(
   });
 }
 
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-002-EFFECT-DE-DE-DIFF-304
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-002
+ * boundary: in=PersistedDiffQuery | out=PersistedDiffListProjection | effect=store | does_not=write_disk
+ */
 export async function loadPersistedDiffs(isCurrent?: () => boolean): Promise<void> {
   try {
     const list = await callCommand<PendingDiffDto[]>("de.list_diffs", { status: "pending" });
@@ -770,6 +786,14 @@ export async function promotePendingDiffOnOpen(diffId: string, blockId = ""): Pr
 /**
  * 对当前打开文档生成示例修改（绕过桩模型）：确定性变换 → de.generate_diff 持久化 → deStore 投影。
  * 无打开文档则忽略。before/after 预览本地保留（DiffCard 展示），真实内容已持久化为 DiffPayload。
+ */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-003-EFFECT-DE-DE-DIFF-305
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-CORE-STATE-003
+ * boundary: in=SampleDiffRequest | out=SampleDiffProjection | effect=memory | does_not=write_disk
  */
 export async function generateSampleDiff(): Promise<void> {
   // 关闭屏障（BR-SYS-STATE-004，APP-CLOSE-DIFF-LIFECYCLE-01）：关闭请求建立后拒绝新 diff 生成。

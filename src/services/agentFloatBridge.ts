@@ -183,6 +183,14 @@ export async function detachAgentSessionWindow(
 }
 
 /** 拖出过程中实时移动悬浮窗口跟随系统鼠标位置。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-003-API-SYS-IPC-CALL-011
+ * type:     API
+ * chain:    IPC-CALL
+ * rules:    BR-SYS-DATA-003
+ * boundary: in=SessionWindowMoveRequest | out=MovedSessionWindow | does_not=own_window_layout_policy
+ */
 export async function moveAgentSessionWindow(params: {
   sessionId: string;
   grabOffsetX?: number;
@@ -194,6 +202,14 @@ export async function moveAgentSessionWindow(params: {
 }
 
 /** 聚焦已存在的独立悬浮窗口。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-003-API-SYS-IPC-CALL-012
+ * type:     API
+ * chain:    IPC-CALL
+ * rules:    BR-SYS-DATA-003
+ * boundary: in=SessionId | out=WindowFocusResult | does_not=own_window_layout_policy
+ */
 export async function focusAgentSessionWindow(sessionId: string): Promise<{ focused: boolean }> {
   return callCommand<{ focused: boolean }>("sys.focus_agent_window", { sessionId });
 }

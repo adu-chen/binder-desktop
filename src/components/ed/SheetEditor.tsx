@@ -294,6 +294,14 @@ export interface SheetEditorProps {
 /**
  * BXlsx 像素级电子表格编辑器宿主（M0–M2：High-DPI Canvas 2D + Binder 6 标签 Ribbon + Rust 唯一权威会话）。
  */
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-RB-ED-ED-EDIT-354, BR-ED-DATA-011-RB-ED-ED-EDIT-354, BR-DE-DATA-004-RB-ED-ED-EDIT-354
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-DOC-DATA-004, BR-ED-DATA-011, BR-DE-DATA-004
+ * boundary: in=WorkbookRelPath | out=SheetEditingSurface | does_not=own_workbook_session_truth
+ */
 export function SheetEditor({
   path,
   readOnly = false,
