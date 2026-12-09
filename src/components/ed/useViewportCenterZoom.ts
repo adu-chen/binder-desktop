@@ -56,6 +56,14 @@ function clamp(val: number, min: number, max: number): number {
  *    消除 `transform-origin: top left` 导致的左上角基点漂移；
  * 3. 缩小时（scale 变小）按阻尼系数温和向画布自然中轴靠拢；放大时严格锁定当前视口中心焦点。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-408
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=NoInput | out=ViewportCenterZoomHandle | does_not=own_db_truth
+ */
 export function useViewportCenterZoom({
   scrollRef,
   scale,

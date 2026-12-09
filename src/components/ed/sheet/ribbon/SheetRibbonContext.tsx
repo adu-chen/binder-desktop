@@ -27,6 +27,14 @@ const SheetRibbonContext = createContext<SheetRibbonContextValue | null>(null);
 
 export const SheetRibbonProvider = SheetRibbonContext.Provider;
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-RB-ED-ED-EDIT-407
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=NoInput | out=SheetRibbonContextValue | does_not=own_db_truth
+ */
 export function useSheetRibbonContext(): SheetRibbonContextValue {
   const value = useContext(SheetRibbonContext);
   if (!value) {

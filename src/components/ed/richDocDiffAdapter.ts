@@ -55,6 +55,14 @@ export function collectDiffInsertedBlockIds(diff: DiffView): string[] {
  * - block_ops 对插入/追加标在新块 afterNode.attrs.blockId 上，替换/删除标在目标块上；
  * - 仅未裁决且已应用预览的卡片进入映射，终态（accepted/rejected/expired）自动复位。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-441
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RichDocDiffState | out=GreenReviewMap | does_not=own_decision
+ */
 export function buildRichDocGreenReviewMap(
   diffs: readonly DiffView[],
   openPath: string,
@@ -118,6 +126,14 @@ export function buildRichDocGreenReviewMap(
 }
 
 /** 创建富文本宿主（TipTap / DOCX / MD / TXT）的 DiffHostAdapter 实例。 */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-RB-ED-ED-EDIT-403
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-DE-DATA-001
+ * boundary: in=RichDocDiffAdapterDeps | out=RichDocDiffAdapter | does_not=own_db_truth | consumer=BR-DE-DATA-001
+ */
 export function createRichDocDiffAdapter(
   editor: TiptapEditor,
   isVisible: () => boolean,

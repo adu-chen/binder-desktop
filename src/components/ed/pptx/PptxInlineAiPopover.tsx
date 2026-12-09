@@ -91,6 +91,14 @@ interface Props {
   onClose: () => void;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-402
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=PptxInlineAiPopoverProps | out=PptxInlineAiPopoverSurface | does_not=own_db_truth
+ */
 export function PptxInlineAiPopover({
   scope,
   busy = false,

@@ -23,6 +23,14 @@ type SetOptions = Editor["setOptions"];
 const GUARDED_SYMBOL = Symbol.for("binder.editorComposeGuard");
 const POLL_MS = 50;
 
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-001-EFFECT-ED-ED-EDIT-536
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-001
+ * boundary: in=EditorViewAndCompositionState | out=CompositionGuardedOptions | effect=memory | does_not=own_db_truth
+ */
 export function guardSetOptionsDuringComposition(editor: Editor): void {
   const host = editor as unknown as Record<symbol, boolean>;
   if (host[GUARDED_SYMBOL]) return;

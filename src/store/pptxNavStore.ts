@@ -61,6 +61,14 @@ export const pptxNavStore = {
   },
 };
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-409
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=NoInput | out=PptxNavProjection | does_not=own_db_truth
+ */
 export function usePptxNav(): PptxNavProjection | null {
   return useSyncExternalStore(pptxNavStore.subscribe, pptxNavStore.getSnapshot);
 }

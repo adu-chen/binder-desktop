@@ -17,6 +17,14 @@ export interface SheetDiffOverlayProps {
  * M3 · Binder 特色画布原生 AI Diff 范围裁决条（DE-DIFF / BR-DE-DATA-004）。
  * 接受进入后端 LogicalState（置脏待显式 ⌘S 落盘），拒绝仅移除提案层并完整保留手工修改。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-RB-ED-ED-EDIT-406
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=SheetDiffOverlayProps | out=SheetDiffOverlaySurface | does_not=own_db_truth
+ */
 export function SheetDiffOverlay({
   proposals,
   adjudicatingPlanId,

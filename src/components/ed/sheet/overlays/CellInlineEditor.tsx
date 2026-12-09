@@ -25,6 +25,14 @@ export interface CellInlineEditorProps {
  * - 选中单元格未编辑时：作为 1×1 透明可编辑 <textarea> 驻留于活动单元格坐标，承接 macOS WKWebView 原生中文拼音 IME 首键；
  * - 一旦触发中文合成（onCompositionStart）、直接键入（onChange）、双击或 F2/Enter：同一 DOM 节点原地显形为完整单元格编辑器，零焦点切换、零首字母脱落、零重复字符。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-RB-ED-ED-EDIT-405
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=CellInlineEditorProps | out=CellInlineEditorSurface | does_not=own_db_truth
+ */
 export function CellInlineEditor({
   inputRef,
   rect,

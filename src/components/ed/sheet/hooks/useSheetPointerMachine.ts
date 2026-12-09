@@ -139,6 +139,14 @@ export interface UseSheetPointerMachineOptions {
   bumpRender: () => void;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-RB-ED-ED-EDIT-404
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=NoInput | out=SheetPointerMachine | does_not=own_db_truth
+ */
 export function useSheetPointerMachine({
   activeLayout,
   activeData,

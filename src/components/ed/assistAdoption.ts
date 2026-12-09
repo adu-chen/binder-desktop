@@ -26,6 +26,14 @@ export type AssistAdoptionResult = "accepted" | "anchor_lost";
  * AG-ASSIST 采纳的唯一落地路径：先校验编辑器/锚，再经 ED apply，最后回写终态。
  * 失败只回写 anchor_lost，不得把未应用的候选标成 accept。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-EFFECT-ED-ED-EDIT-535
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=EditorAndAssistSuggestion | out=AssistSuggestionApplied | effect=memory | does_not=own_db_truth
+ */
 export function applyAssistAdoption(text: string, deps: AssistAdoptionDeps): AssistAdoptionResult {
   const { snapshot } = deps;
   if (!deps.editorReady || snapshot.kind !== "inline" || !snapshot.target || !deps.targetCurrent) {

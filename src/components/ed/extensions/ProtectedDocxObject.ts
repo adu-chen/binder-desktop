@@ -21,6 +21,14 @@ declare module "@tiptap/core" {
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-537
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-DOC-DATA-002
+ * boundary: in=EditorAndProtectedObjects | out=ProtectedPresentationsSet | effect=memory | does_not=own_db_truth | consumer=BR-DOC-DATA-002
+ */
 export function setProtectedDocxPresentations(editor: Editor, presentations: ReadonlyMap<string, string>) {
   const storage = editor.storage.protectedDocxObject;
   storage.presentations = presentations;
