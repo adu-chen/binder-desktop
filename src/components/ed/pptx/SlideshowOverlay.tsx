@@ -21,6 +21,14 @@ function hasHiddenFlag(value: unknown): boolean {
  * 隐藏标记可能来自前端解析模型（`Slide.hidden`，预留）或 Rust `SlideProjection.hidden`，
  * 任一为 true 即不参与放映。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-221
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideAndProjection | out=HiddenSlideBoolean | does_not=own_decision
+ */
 export function isHiddenSlideshowSlide(slide: unknown, projection: unknown): boolean {
   return hasHiddenFlag(slide) || hasHiddenFlag(projection);
 }
@@ -29,6 +37,14 @@ export function isHiddenSlideshowSlide(slide: unknown, projection: unknown): boo
  * P0-9：构建放映播放列表——按索引把幻灯片与其 Rust 投影配对并过滤隐藏页。
  * 返回的 `sourceIndex` 让演讲者备注仍指向原始页；键盘翻页与演讲者“下一页”
  * 只在过滤后的列表上移动，因此不会落到隐藏页。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-222
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlidesAndHiddenFilter | out=SlideshowPlaylist | does_not=own_decision
  */
 export function buildSlideshowPlaylist<T, P = { hidden?: boolean }>(
   slides: readonly T[],
@@ -145,6 +161,14 @@ function extractElementBlock(xml: string, fromIndex: number): string | null {
  * 顺序与 `pptx-parser/scan.ts` + `PptxSlideView` 的 `slide.elements` 对齐，
  * 让 `parseSlideAnimations` 的 spid 能映射到渲染 DOM 的 `data-pptx-sp-index`。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-223
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideXmlFragment | out=TopLevelShapeIdList | does_not=own_decision
+ */
 export function collectTopLevelShapeIds(xml: string): string[] {
   const ids: string[] = [];
   const spTreeOpen = /<p:spTree(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?>/.exec(xml);
@@ -202,6 +226,14 @@ function resolveAnimationTrigger(nodeType: string): "click" | "with" | "after" {
  *   供放映层对 `[data-pptx-sp-index]` 做逐对象显隐/入场。
  * - 无 XML / 无 timing / 结构损坏时返回空计划并附 `warning`，绝不抛错；
  *   放映层据此退化为“仅切页过渡”。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-224
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideXmlFragment | out=SlideAnimationPlan | does_not=own_decision
  */
 export function parseSlideAnimations(xml: string | null | undefined): SlideAnimationPlan {
   if (typeof xml !== "string" || xml.trim().length === 0) return { ...EMPTY_ANIMATION_PLAN };
@@ -286,6 +318,14 @@ function clampInt(value: number, min: number, max: number): number {
  * 纯函数：空格/→ 的步进状态机——先逐条播完当前页动画，最后一步才翻页；
  * 末页最后一步返回 `end`（停在原地，不越界、不循环）。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-225
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideshowCursorAndStepCounts | out=AdvancedCursor | does_not=own_decision
+ */
 export function advanceSlideshowCursor(
   cursor: SlideshowCursor,
   stepCount: number,
@@ -307,6 +347,14 @@ export function advanceSlideshowCursor(
 
 /**
  * 纯函数：← / PageUp——回到上一页并直接展示该页全部动画（避免回退时重新逐条播）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-226
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideshowCursorAndStepCounts | out=RetreatedCursor | does_not=own_decision
  */
 export function retreatSlideshowCursor(
   cursor: SlideshowCursor,
@@ -333,6 +381,14 @@ export type AnnotationLayerEvent =
   | { type: "clear" };
 
 /** 纯函数：批注层 reducer。切页即清空，绝不写入文档/会话。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-227
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=AnnotationLayerStateAndEvent | out=ReducedAnnotationLayerState | does_not=own_decision
+ */
 export function reduceAnnotationLayer(
   state: AnnotationLayerState,
   event: AnnotationLayerEvent,
@@ -364,6 +420,14 @@ export type SlideshowTransitionClass =
  * 纯函数：`SlideProjection.transition` → CSS 过渡类。
  * 只实现 fade/push/wipe 三类；cut/none 保持瞬时切换，cover 复用 push 方向感。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-228
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TransitionName | out=TransitionClass | does_not=own_decision
+ */
 export function resolveTransitionClass(transition: string | null | undefined): SlideshowTransitionClass {
   switch ((transition ?? "").toLowerCase()) {
     case "fade":
@@ -379,6 +443,14 @@ export function resolveTransitionClass(transition: string | null | undefined): S
 }
 
 /** 纯函数：过渡速度 → CSS 时长（ms），默认 300ms。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-229
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TransitionSpeed | out=TransitionDurationMs | does_not=own_decision
+ */
 export function resolveTransitionDurationMs(speed: string | null | undefined): number {
   if (speed === "fast") return 180;
   if (speed === "slow") return 450;
@@ -388,6 +460,14 @@ export function resolveTransitionDurationMs(speed: string | null | undefined): n
 /**
  * 纯函数：从幻灯片 XML 读取切页过渡（预览侧投影由前端解析，不含 Rust `SlideProjection`）。
  * 返回 fade/push/wipe/cut/cover；无 `<p:transition>` 或未知效果返回 null（瞬时切换）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-230
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideXmlFragment | out=SlideTransitionNameOrNull | does_not=own_decision
  */
 export function parseSlideTransition(xml: string | null | undefined): string | null {
   if (typeof xml !== "string" || !xml.includes("<p:transition")) return null;
@@ -399,6 +479,14 @@ export function parseSlideTransition(xml: string | null | undefined): string | n
 }
 
 /** 纯函数：`<p:sld show="0">`（放映时隐藏页）判定。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-231
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideXmlFragment | out=SlideHiddenBoolean | does_not=own_decision
+ */
 export function parseSlideHidden(xml: string | null | undefined): boolean {
   return typeof xml === "string" && /<p:sld\b[^>]*\bshow="(?:0|false)"/.test(xml);
 }

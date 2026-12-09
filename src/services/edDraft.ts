@@ -18,6 +18,14 @@ import { wsStore } from "../store/wsStore";
  * 创建或打开同目录 `*.draft.docx`，原始 `.docx` 永不被改写；打开失败由调用方呈现。
  * 预览工具栏、文件树、标签页共用同一路径，避免三套逻辑漂移。
  */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-API-ED-ED-EDIT-355
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=NativeDocxRelPath | out=DraftOpenResult | does_not=bypass_conflict_policy
+ */
 export async function openNativeDocxDraft(relPath: string): Promise<{ draftPath: string; alreadyExisted: boolean }> {
   const draftPath = nativeDocxDraftPath(relPath);
   const existingSession = edStore.getSnapshot().sessions[draftPath];
@@ -44,6 +52,14 @@ export async function openNativeDocxDraft(relPath: string): Promise<{ draftPath:
 }
 
 /** 原生 DOCX 同目录草稿路径（用于入口文案；不发起 IO）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-240
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NativeDocxRelPath | out=DraftDocxPath | does_not=own_decision
+ */
 export function nativeDocxDraftPath(relPath: string): string {
   return `${relPath.replace(/\.docx$/i, "")}.draft.docx`;
 }
@@ -51,6 +67,14 @@ export function nativeDocxDraftPath(relPath: string): string {
 /**
  * 原生 PPTX 的编辑副本入口（TERM-DOC-006 / BPptx 双轨隔离）。
  * 创建或打开同目录 `*.draft.pptx`，原始 `.pptx` 永不被改写；标签打开后由 `PptxEditor` 宿主接管加载。
+ */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-API-ED-ED-EDIT-356
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=NativePptxRelPath | out=DraftOpenResult | does_not=bypass_conflict_policy
  */
 export async function openNativePptxDraft(relPath: string): Promise<{ draftPath: string; alreadyExisted: boolean }> {
   const { relPath: draftPath, alreadyExisted } = await createPptxDraft(relPath);
@@ -62,6 +86,14 @@ export async function openNativePptxDraft(relPath: string): Promise<{ draftPath:
 }
 
 /** 原生 PPTX 同目录 BPptx 草稿路径（用于入口文案；不发起 IO）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-241
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NativePptxRelPath | out=DraftPptxPath | does_not=own_decision
+ */
 export function nativePptxDraftPath(relPath: string): string {
   return `${relPath.replace(/\.pptx$/i, "")}.draft.pptx`;
 }
@@ -69,6 +101,14 @@ export function nativePptxDraftPath(relPath: string): string {
 /**
  * 原生 XLSX 的编辑副本入口（TERM-DOC-007 / BXlsx 双轨隔离）。
  * 创建或打开同目录 `*.draft.xlsx`，原始 `.xlsx` 永不被改写；标签打开后由 `SheetEditor` 宿主接管加载。
+ */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-API-ED-ED-EDIT-357
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=NativeXlsxRelPath | out=DraftOpenResult | does_not=bypass_conflict_policy
  */
 export async function openNativeXlsxDraft(relPath: string): Promise<{ draftPath: string; alreadyExisted: boolean }> {
   const { relPath: draftPath, alreadyExisted } = await createXlsxDraft(relPath);
@@ -82,16 +122,40 @@ export async function openNativeXlsxDraft(relPath: string): Promise<{ draftPath:
 }
 
 /** 原生 XLSX 同目录 BXlsx 草稿路径（用于入口文案；不发起 IO）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-242
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NativeXlsxRelPath | out=DraftXlsxPath | does_not=own_decision
+ */
 export function nativeXlsxDraftPath(relPath: string): string {
   return `${relPath.replace(/\.xlsx$/i, "")}.draft.xlsx`;
 }
 
 /** 单一真源：判断路径是否为可派生编辑草稿的原生 OOXML 预览文件（.docx / .pptx / .xlsx）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-244
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocumentRelPath | out=NativeDraftableBoolean | does_not=own_decision
+ */
 export function isNativeDraftablePreview(relPath: string): boolean {
   return isNativeDocxPreview(relPath) || isNativePptxPreview(relPath) || isNativeXlsxPreview(relPath);
 }
 
 /** 单一真源：计算原生 OOXML 预览文件对应的同目录编辑草稿路径（BDocx / BPptx / BXlsx）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-243
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NativeRelPath | out=DraftPath | does_not=own_decision
+ */
 export function nativeDraftPath(relPath: string): string {
   if (/\.pptx$/i.test(relPath)) return nativePptxDraftPath(relPath);
   if (/\.xlsx$/i.test(relPath)) return nativeXlsxDraftPath(relPath);
@@ -99,6 +163,14 @@ export function nativeDraftPath(relPath: string): string {
 }
 
 /** 单一真源：为原生 .docx / .pptx / .xlsx 创建或打开同目录编辑草稿，消除工具栏/文件树/标签栏多处分叉。 */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-API-ED-ED-EDIT-358
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=NativeRelPath | out=DraftOpenResult | does_not=bypass_conflict_policy
+ */
 export async function openNativeDraft(relPath: string): Promise<{ draftPath: string; alreadyExisted: boolean }> {
   if (isNativePptxPreview(relPath)) return openNativePptxDraft(relPath);
   if (isNativeXlsxPreview(relPath)) return openNativeXlsxDraft(relPath);

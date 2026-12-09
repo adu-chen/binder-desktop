@@ -1570,3 +1570,195 @@ codes: UTIL-ED-ED-EDIT-220
 已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-221
+文件: src/components/ed/pptx/SlideshowOverlay.tsx
+分类: VALID_EMPTY
+原因: isHiddenSlideshowSlide 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-222
+文件: src/components/ed/pptx/SlideshowOverlay.tsx
+分类: VALID_EMPTY
+原因: buildSlideshowPlaylist 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-223
+文件: src/components/ed/pptx/SlideshowOverlay.tsx
+分类: VALID_EMPTY
+原因: collectTopLevelShapeIds 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-224
+文件: src/components/ed/pptx/SlideshowOverlay.tsx
+分类: VALID_EMPTY
+原因: parseSlideAnimations 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-225
+文件: src/components/ed/pptx/SlideshowOverlay.tsx
+分类: VALID_EMPTY
+原因: advanceSlideshowCursor 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-226
+文件: src/components/ed/pptx/SlideshowOverlay.tsx
+分类: VALID_EMPTY
+原因: retreatSlideshowCursor 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-227
+文件: src/components/ed/pptx/SlideshowOverlay.tsx
+分类: VALID_EMPTY
+原因: reduceAnnotationLayer 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-228
+文件: src/components/ed/pptx/SlideshowOverlay.tsx
+分类: VALID_EMPTY
+原因: resolveTransitionClass 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-229
+文件: src/components/ed/pptx/SlideshowOverlay.tsx
+分类: VALID_EMPTY
+原因: resolveTransitionDurationMs 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-230
+文件: src/components/ed/pptx/SlideshowOverlay.tsx
+分类: VALID_EMPTY
+原因: parseSlideTransition 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-231
+文件: src/components/ed/pptx/SlideshowOverlay.tsx
+分类: VALID_EMPTY
+原因: parseSlideHidden 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-232
+文件: src/components/ed/extensions/ResizableImage.ts
+分类: VALID_EMPTY
+原因: buildImageCssFilter 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-233
+文件: src/components/ed/extensions/ResizableImage.ts
+分类: VALID_EMPTY
+原因: imageCssLengthToPx 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-234
+文件: src/components/ed/extensions/ResizableImage.ts
+分类: VALID_EMPTY
+原因: encodeFnPlotAlt 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-235
+文件: src/components/ed/extensions/ResizableImage.ts
+分类: VALID_EMPTY
+原因: decodeFnPlotSpecFromAlt 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-236
+文件: src/components/ed/extensions/ResizableImage.ts
+分类: VALID_EMPTY
+原因: encodeVisualAssetAlt 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-237
+文件: src/components/ed/extensions/ResizableImage.ts
+分类: VALID_EMPTY
+原因: decodeVisualAssetMetaFromAlt 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-238
+文件: src/components/ed/extensions/ResizableImage.ts
+分类: VALID_EMPTY
+原因: clampImageCropPercent 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-239
+文件: src/components/ed/extensions/ResizableImage.ts
+分类: VALID_EMPTY
+原因: imageClipPathFromCrop 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-240
+文件: src/services/edDraft.ts
+分类: VALID_EMPTY
+原因: nativeDocxDraftPath 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-241
+文件: src/services/edDraft.ts
+分类: VALID_EMPTY
+原因: nativePptxDraftPath 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-242
+文件: src/services/edDraft.ts
+分类: VALID_EMPTY
+原因: nativeXlsxDraftPath 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-244
+文件: src/services/edDraft.ts
+分类: VALID_EMPTY
+原因: isNativeDraftablePreview 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-243
+文件: src/services/edDraft.ts
+分类: VALID_EMPTY
+原因: nativeDraftPath 为纯解析/编解码/路径函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

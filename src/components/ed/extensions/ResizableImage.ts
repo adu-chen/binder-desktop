@@ -57,6 +57,14 @@ export interface ImageCropModeDetail {
   active?: boolean;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-232
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ImageAttributes | out=ImageCssFilter | does_not=own_decision
+ */
 export function buildImageCssFilter(attrs: Record<string, unknown>): string {
   const parts: string[] = [];
   const preset = IMAGE_FILTER_PRESETS.find((f) => f.id === attrs.filterPreset);
@@ -69,6 +77,14 @@ export function buildImageCssFilter(attrs: Record<string, unknown>): string {
 }
 
 /** OOXML `wp:extent` 解析为 CSS 物理长度；编辑器统一换算为 96dpi CSS px。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-233
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=CssLengthValue | out=CssLengthPxOrNull | does_not=own_decision
+ */
 export function imageCssLengthToPx(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const match = raw.trim().match(/^([0-9]+(?:\.[0-9]+)?)(px|in|cm|mm|pt|pc)?$/i);
@@ -113,6 +129,14 @@ function editorZoom(element: HTMLElement): number {
 /** 函数图像 alt 元数据标记（BUG-OBJ-01：使 fnPlotSpec 随 OOXML wp:docPr descr 持久化往返）。 */
 const FNPLOT_ALT_MARKER = " [fnplot:";
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-234
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PlotTitleAndSpecJson | out=FnPlotAltText | does_not=own_decision
+ */
 export function encodeFnPlotAlt(title: string | null | undefined, specJson: string | null | undefined): string {
   const raw = (title ?? "").trim();
   const markerIdx = raw.indexOf(FNPLOT_ALT_MARKER);
@@ -121,6 +145,14 @@ export function encodeFnPlotAlt(title: string | null | undefined, specJson: stri
   return `${clean}${FNPLOT_ALT_MARKER}${specJson.trim()}]`;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-235
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=AltText | out=PlotSpecJsonOrNull | does_not=own_decision
+ */
 export function decodeFnPlotSpecFromAlt(alt: string | null | undefined): string | null {
   if (!alt) return null;
   const idx = alt.indexOf(FNPLOT_ALT_MARKER);
@@ -158,6 +190,14 @@ export interface VisualAssetMeta {
 const VISUAL_ASSET_ALT_MARKER = " [visual:";
 const VALID_VISUAL_KINDS = new Set<VisualAssetKind>(["mermaid", "svg", "chart", "abc"]);
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-236
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=AssetTitleAndMeta | out=VisualAssetAltText | does_not=own_decision
+ */
 export function encodeVisualAssetAlt(
   title: string | null | undefined,
   meta: VisualAssetMeta | null | undefined,
@@ -169,6 +209,14 @@ export function encodeVisualAssetAlt(
   return `${clean}${VISUAL_ASSET_ALT_MARKER}${JSON.stringify({ kind: meta.kind, spec: meta.spec })}]`;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-237
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=AltText | out=VisualAssetMetaOrNull | does_not=own_decision
+ */
 export function decodeVisualAssetMetaFromAlt(alt: string | null | undefined): VisualAssetMeta | null {
   if (!alt) return null;
   const idx = alt.indexOf(VISUAL_ASSET_ALT_MARKER);
@@ -200,12 +248,28 @@ export function decodeVisualAssetMetaFromAlt(alt: string | null | undefined): Vi
 }
 
 /** 裁剪百分比钳制（0..45%，防止图片裁成 0 面积不可见）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-238
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawCropPercent | out=ClampedCropPercent | does_not=own_decision
+ */
 export function clampImageCropPercent(raw: unknown): number {
   const n = typeof raw === "number" ? raw : Number.parseFloat(String(raw ?? ""));
   if (!Number.isFinite(n) || n <= 0) return 0;
   return Math.min(45, Math.round(n));
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-239
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ImageCropAttributes | out=ImageClipPathOrNull | does_not=own_decision
+ */
 export function imageClipPathFromCrop(attrs: Record<string, unknown>): string | null {
   const t = clampImageCropPercent(attrs.cropTop);
   const r = clampImageCropPercent(attrs.cropRight);

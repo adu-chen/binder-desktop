@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T17:47:43.200Z -->
+<!-- 最后生成时间：2026-12-09T17:48:48.702Z -->
 
 ### 模块编码表
 
@@ -1755,7 +1755,15 @@
 | UTIL-ED-ED-EDIT-168 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 1445 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-005 | RB | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 1859 | - |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-041, BR-DOC-DATA-002-GUARD-ED-ED-EDIT-041 | GUARD | BR-ED-DATA-003, BR-DOC-DATA-002 | src/components/ed/extensions/ProtectedDocxObject.ts | 106 | - |
-| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020 | EFFECT | BR-ED-DATA-003, BR-ED-STATE-001 term_ref: TERM-ED-008 | src/components/ed/extensions/ResizableImage.ts | 225 | - |
+| UTIL-ED-ED-EDIT-232 | UTIL | [] | src/components/ed/extensions/ResizableImage.ts | 61 | - |
+| UTIL-ED-ED-EDIT-233 | UTIL | [] | src/components/ed/extensions/ResizableImage.ts | 81 | - |
+| UTIL-ED-ED-EDIT-234 | UTIL | [] | src/components/ed/extensions/ResizableImage.ts | 133 | - |
+| UTIL-ED-ED-EDIT-235 | UTIL | [] | src/components/ed/extensions/ResizableImage.ts | 149 | - |
+| UTIL-ED-ED-EDIT-236 | UTIL | [] | src/components/ed/extensions/ResizableImage.ts | 194 | - |
+| UTIL-ED-ED-EDIT-237 | UTIL | [] | src/components/ed/extensions/ResizableImage.ts | 213 | - |
+| UTIL-ED-ED-EDIT-238 | UTIL | [] | src/components/ed/extensions/ResizableImage.ts | 252 | - |
+| UTIL-ED-ED-EDIT-239 | UTIL | [] | src/components/ed/extensions/ResizableImage.ts | 266 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020 | EFFECT | BR-ED-DATA-003, BR-ED-STATE-001 term_ref: TERM-ED-008 | src/components/ed/extensions/ResizableImage.ts | 289 | - |
 | BR-ED-DATA-007-DATA-ED-ED-EDIT-018 | DATA | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005 | src/components/ed/extensions/TableCellShading.ts | 37 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-002, BR-ED-DATA-007-DATA-ED-ED-EDIT-002 | DATA | BR-ED-DATA-001, BR-ED-DATA-007 term_ref: TERM-ED-001, TERM-ED-007 | src/components/ed/extensions/TableIdExtension.ts | 18 | - |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-376 | QUERY | BR-ED-DATA-003 | src/components/ed/extensions/paginationFastPath.ts | 39 | - |
@@ -1803,6 +1811,17 @@
 | UTIL-ED-ED-EDIT-131 | UTIL | [] | src/components/ed/pasteOptions.ts | 331 | - |
 | UTIL-ED-ED-EDIT-132 | UTIL | [] | src/components/ed/pasteOptions.ts | 409 | - |
 | UTIL-ED-ED-EDIT-133 | UTIL | [] | src/components/ed/pasteOptions.ts | 445 | - |
+| UTIL-ED-ED-EDIT-221 | UTIL | [] | src/components/ed/pptx/SlideshowOverlay.tsx | 25 | - |
+| UTIL-ED-ED-EDIT-222 | UTIL | [] | src/components/ed/pptx/SlideshowOverlay.tsx | 42 | - |
+| UTIL-ED-ED-EDIT-223 | UTIL | [] | src/components/ed/pptx/SlideshowOverlay.tsx | 165 | - |
+| UTIL-ED-ED-EDIT-224 | UTIL | [] | src/components/ed/pptx/SlideshowOverlay.tsx | 231 | - |
+| UTIL-ED-ED-EDIT-225 | UTIL | [] | src/components/ed/pptx/SlideshowOverlay.tsx | 322 | - |
+| UTIL-ED-ED-EDIT-226 | UTIL | [] | src/components/ed/pptx/SlideshowOverlay.tsx | 352 | - |
+| UTIL-ED-ED-EDIT-227 | UTIL | [] | src/components/ed/pptx/SlideshowOverlay.tsx | 385 | - |
+| UTIL-ED-ED-EDIT-228 | UTIL | [] | src/components/ed/pptx/SlideshowOverlay.tsx | 424 | - |
+| UTIL-ED-ED-EDIT-229 | UTIL | [] | src/components/ed/pptx/SlideshowOverlay.tsx | 447 | - |
+| UTIL-ED-ED-EDIT-230 | UTIL | [] | src/components/ed/pptx/SlideshowOverlay.tsx | 465 | - |
+| UTIL-ED-ED-EDIT-231 | UTIL | [] | src/components/ed/pptx/SlideshowOverlay.tsx | 483 | - |
 | UTIL-ED-ED-EDIT-201 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 26 | - |
 | UTIL-ED-ED-EDIT-202 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 82 | - |
 | UTIL-ED-ED-EDIT-203 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 166 | - |
@@ -2032,6 +2051,15 @@
 | UTIL-ED-ED-EDIT-054 | UTIL | [] | src/services/docService.ts | 286 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-026 | RB | BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/docService.ts | 356 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-026 | EFFECT | BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/docService.ts | 375 | - |
+| BR-CORE-STATE-001-API-ED-ED-EDIT-355 | API | BR-CORE-STATE-001 | src/services/edDraft.ts | 22 | - |
+| UTIL-ED-ED-EDIT-240 | UTIL | [] | src/services/edDraft.ts | 56 | - |
+| BR-CORE-STATE-001-API-ED-ED-EDIT-356 | API | BR-CORE-STATE-001 | src/services/edDraft.ts | 72 | - |
+| UTIL-ED-ED-EDIT-241 | UTIL | [] | src/services/edDraft.ts | 90 | - |
+| BR-CORE-STATE-001-API-ED-ED-EDIT-357 | API | BR-CORE-STATE-001 | src/services/edDraft.ts | 106 | - |
+| UTIL-ED-ED-EDIT-242 | UTIL | [] | src/services/edDraft.ts | 126 | - |
+| UTIL-ED-ED-EDIT-244 | UTIL | [] | src/services/edDraft.ts | 139 | - |
+| UTIL-ED-ED-EDIT-243 | UTIL | [] | src/services/edDraft.ts | 152 | - |
+| BR-CORE-STATE-001-API-ED-ED-EDIT-358 | API | BR-CORE-STATE-001 | src/services/edDraft.ts | 167 | - |
 | UTIL-ED-ED-EDIT-153 | UTIL | [] | src/services/edEditQueue.ts | 73 | - |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-443 | EFFECT | BR-CORE-STATE-001 | src/services/edEditQueue.ts | 90 | - |
 | BR-CORE-STATE-001-RB-ED-ED-EDIT-357 | RB | BR-CORE-STATE-001 | src/services/edEditQueue.ts | 105 | - |
@@ -3409,6 +3437,10 @@
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-160, BR-CORE-STATE-001-DATA-ED-ED-EDIT-160 | DATA | ED-EDIT | src/htmlUde/types.ts | 2 |
 | BR-CORE-STATE-001-EFFECT-DE-ED-EDIT-010 | EFFECT | DE-DIFF, ED-EDIT | src/services/deService.ts | 670 |
 | BR-CORE-STATE-001-API-DE-DE-DIFF-001, BR-CORE-STATE-002-API-DE-DE-DIFF-001, BR-CORE-STATE-003-API-DE-DE-DIFF-001 | API | DE-DIFF, ED-EDIT, WS-SAVE, WS-DIFF-APPLY | src/services/deService.ts | 846 |
+| BR-CORE-STATE-001-API-ED-ED-EDIT-355 | API | ED-EDIT | src/services/edDraft.ts | 22 |
+| BR-CORE-STATE-001-API-ED-ED-EDIT-356 | API | ED-EDIT | src/services/edDraft.ts | 72 |
+| BR-CORE-STATE-001-API-ED-ED-EDIT-357 | API | ED-EDIT | src/services/edDraft.ts | 106 |
+| BR-CORE-STATE-001-API-ED-ED-EDIT-358 | API | ED-EDIT | src/services/edDraft.ts | 167 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-443 | EFFECT | ED-EDIT | src/services/edEditQueue.ts | 90 |
 | BR-CORE-STATE-001-RB-ED-ED-EDIT-357 | RB | ED-EDIT | src/services/edEditQueue.ts | 105 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-444 | EFFECT | ED-EDIT | src/services/edEditQueue.ts | 190 |
@@ -3877,7 +3909,7 @@
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-038 | DATA | ED-EDIT | src/components/ed/extensions/Pagination.ts | 1240 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-005 | RB | ED-EDIT | src/components/ed/extensions/Pagination.ts | 1859 |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-041, BR-DOC-DATA-002-GUARD-ED-ED-EDIT-041 | GUARD | ED-EDIT | src/components/ed/extensions/ProtectedDocxObject.ts | 106 |
-| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020 | EFFECT | ED-EDIT | src/components/ed/extensions/ResizableImage.ts | 225 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020 | EFFECT | ED-EDIT | src/components/ed/extensions/ResizableImage.ts | 289 |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-376 | QUERY | ED-EDIT | src/components/ed/extensions/paginationFastPath.ts | 39 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-092 | RB | ED-EDIT | src/components/ed/extensions/prosemirrorPerf.ts | 108 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-397 | EFFECT | ED-EDIT | src/components/ed/extensions/prosemirrorPerf.ts | 122 |
@@ -4317,7 +4349,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020 | EFFECT | ED-EDIT | src/components/ed/extensions/ResizableImage.ts | 225 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020 | EFFECT | ED-EDIT | src/components/ed/extensions/ResizableImage.ts | 289 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-025, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-025, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-025 | EFFECT | ED-EDIT | src/services/edImageOps.ts | 785 |
 
 #### BR-ED-STATE-002 term_ref: TERM-ED-002
@@ -6266,6 +6298,30 @@
 | UTIL-ED-ED-EDIT-218 | src/components/ed/html/htmlSourceSync.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-219 | src/components/ed/html/htmlSourceSync.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-220 | src/components/ed/html/htmlSourceSync.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-221 | src/components/ed/pptx/SlideshowOverlay.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-222 | src/components/ed/pptx/SlideshowOverlay.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-223 | src/components/ed/pptx/SlideshowOverlay.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-224 | src/components/ed/pptx/SlideshowOverlay.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-225 | src/components/ed/pptx/SlideshowOverlay.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-226 | src/components/ed/pptx/SlideshowOverlay.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-227 | src/components/ed/pptx/SlideshowOverlay.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-228 | src/components/ed/pptx/SlideshowOverlay.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-229 | src/components/ed/pptx/SlideshowOverlay.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-230 | src/components/ed/pptx/SlideshowOverlay.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-231 | src/components/ed/pptx/SlideshowOverlay.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-232 | src/components/ed/extensions/ResizableImage.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-233 | src/components/ed/extensions/ResizableImage.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-234 | src/components/ed/extensions/ResizableImage.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-235 | src/components/ed/extensions/ResizableImage.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-236 | src/components/ed/extensions/ResizableImage.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-237 | src/components/ed/extensions/ResizableImage.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-238 | src/components/ed/extensions/ResizableImage.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-239 | src/components/ed/extensions/ResizableImage.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-240 | src/services/edDraft.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-241 | src/services/edDraft.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-242 | src/services/edDraft.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-244 | src/services/edDraft.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-243 | src/services/edDraft.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 
