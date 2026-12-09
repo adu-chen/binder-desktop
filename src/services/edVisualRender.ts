@@ -163,12 +163,28 @@ const MERMAID_INIT_THEME_RE = /^%%\{init:\s*\{[^}]*'theme'\s*:\s*'(default|neutr
 const MERMAID_FLOW_DIR_RE = /^((?:%%\{[^\n]*\}%%\s*\n)*\s*(?:flowchart|graph)\s+)(TD|TB|LR|RL|BT)\b/i;
 
 /** 读取 Mermaid 源码顶部的主题指令，未显式声明返回 "default"。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-450
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=NoInput | out=MermaidTheme | does_not=own_db_truth
+ */
 export function detectMermaidTheme(spec: string): MermaidTheme {
   const m = MERMAID_INIT_THEME_RE.exec(spec.trimStart());
   return (m?.[1]?.toLowerCase() as MermaidTheme) ?? "default";
 }
 
 /** 写入或更新 Mermaid 源码顶部的主题指令（持久化于 visualSpec，天然支持 DOCX 往返）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-497
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=MermaidTheme | out=MermaidThemeSet | effect=memory | does_not=own_db_truth
+ */
 export function setMermaidTheme(spec: string, theme: MermaidTheme): string {
   const stripped = spec.replace(MERMAID_INIT_THEME_RE, "");
   if (theme === "default") return stripped;
@@ -176,6 +192,14 @@ export function setMermaidTheme(spec: string, theme: MermaidTheme): string {
 }
 
 /** 读取 flowchart/graph 类型的布局方向；非流程图返回 null。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-451
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=NoInput | out=MermaidDirection | does_not=own_db_truth
+ */
 export function detectMermaidDirection(spec: string): MermaidFlowDirection | null {
   const m = MERMAID_FLOW_DIR_RE.exec(spec);
   if (!m) return null;
@@ -184,6 +208,14 @@ export function detectMermaidDirection(spec: string): MermaidFlowDirection | nul
 }
 
 /** 替换 flowchart/graph 的布局方向（TD / LR / RL / BT）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-498
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=MermaidDirection | out=MermaidDirectionSet | effect=memory | does_not=own_db_truth
+ */
 export function setMermaidDirection(spec: string, dir: MermaidFlowDirection): string {
   if (!MERMAID_FLOW_DIR_RE.test(spec)) return spec;
   return spec.replace(MERMAID_FLOW_DIR_RE, `$1${dir}`);
@@ -211,6 +243,14 @@ let mermaidInitialized = false;
 let renderSeq = 0;
 
 /** 严格清洗受限 SVG：拒绝脚本、外部引用、事件处理器与 foreignObject。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-343
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawSvgMarkup | out=SanitizedSvgMarkup | does_not=own_decision
+ */
 export function sanitizeSvgMarkup(
   rawSvg: string,
   maxBytes = MAX_VISUAL_SPEC_BYTES,
@@ -312,6 +352,14 @@ async function rasterizeSvgToPngDataUrl(
 }
 
 /** 将 Mermaid、受限 SVG 或 ABC 乐谱源码离线渲染为高清 PNG data URL（无 Canvas 环境回退为 SVG data URL）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-API-ED-ED-EDIT-364
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=VisualAssetAndOptions | out=DataUrl | does_not=own_db_truth
+ */
 export async function renderVisualAssetToDataUrl(
   kind: RenderableVisualKind,
   spec: string,

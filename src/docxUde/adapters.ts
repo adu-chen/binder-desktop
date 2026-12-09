@@ -543,6 +543,14 @@ function buildHydratedSideState(relPath: string, docLike?: unknown): Partial<Ude
  * 将 UDE 事务变更的非内容域（D1 分节版式 / D2 页眉页脚 / D3 样式表 / D5 脚注尾注 / D6 批注 / D7 水印）
  * 双向同步写入 `v2SessionStore`（直通 DOCX 2.0 磁盘写回）与 `edStore` / `edViewPrefsStore` / 前端事件总线（实时刷新活跃画布与侧栏）。
  */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-503
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=V2SessionAndSideDomains | out=SyncedV2Session | effect=memory | does_not=own_db_truth | consumer=BR-CORE-STATE-001
+ */
 export function syncSideDomainsToV2Session(
   relPath: string,
   nextSide: UdeSideState,
@@ -842,6 +850,14 @@ export function syncSideDomainsToV2Session(
 }
 
 /** Active GUI 适配器：将活跃 TipTap `Editor` 包装为 `DocxUniversalState`（含 D1/D2/D6/D7 非内容域水合）。 */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-QUERY-ED-ED-EDIT-455
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=ActiveEditor | out=UniversalEditorState | does_not=own_db_truth | consumer=BR-CORE-STATE-001
+ */
 export function createUniversalStateFromEditor(
   editor: Editor,
   docRevision = 1,
@@ -860,6 +876,14 @@ export function createUniversalStateFromEditor(
  * Active GUI 适配器：在活跃 TipTap 编辑器上执行 UDE 事务。
  * - `dry_run` / `stage`：仅返回预览结果，不改动编辑器视图；
  * - `apply`：通过单次 `editor.view.dispatch` 原子替换文档，产生 1 步可完整撤销的历史记录。
+ */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-504
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=ActiveEditorAndUdeTransaction | out=UdeTransactionResult | effect=memory | does_not=own_db_truth | consumer=BR-CORE-STATE-001
  */
 export function runUdeTransactionOnEditor(
   editor: Editor,
@@ -905,6 +929,14 @@ export function runUdeTransactionOnEditor(
 }
 
 /** Headless 运行时适配器：从 `v2SessionStore` 构建零 DOM 的 `DocxUniversalState`（含非内容域水合）。 */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-QUERY-ED-ED-EDIT-456
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=V2Session | out=UniversalSessionState | does_not=own_db_truth | consumer=BR-CORE-STATE-001
+ */
 export function createUniversalStateFromV2Session(relPath: string): DocxUniversalState | null {
   const session = getDocxV2Session(relPath);
   if (!session?.pmDoc) return null;
@@ -923,6 +955,14 @@ export function createUniversalStateFromV2Session(relPath: string): DocxUniversa
 /**
  * Headless 运行时适配器：在未打开 UI 的 `v2SessionStore` 会话上执行与 GUI 100% 同构的 UDE 事务。
  * - `apply` 成功时自动同步写回 `updateDocxV2PmDoc` 以及 D1–D7 非内容域覆写，直通 DOCX 2.0 磁盘保存与画布刷新。
+ */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-505
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=V2SessionAndUdeTransaction | out=UdeTransactionResult | effect=memory | does_not=own_db_truth | consumer=BR-CORE-STATE-001
  */
 export function runUdeTransactionOnV2Session(
   relPath: string,

@@ -118,6 +118,14 @@ export function extractTocEntries(doc: PMNode, maxLevel = 3): TocEntry[] {
 }
 
 /** 判断当前目录条目是否落后于正文最新标题列表（用于顶栏/浮条过期提示）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-452
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=TocEntriesAndDoc | out=TocStaleBoolean | does_not=own_db_truth
+ */
 export function isTocStale(doc: PMNode, tocNode: PMNode): boolean {
   if (!tocNode || tocNode.type.name !== "tocBlock" || tocNode.attrs.canRefresh === false) return false;
   const maxLevel = clampTocLevel(tocNode.attrs.maxLevel ?? 3);
@@ -129,6 +137,14 @@ export function isTocStale(doc: PMNode, tocNode: PMNode): boolean {
 }
 
 /** Wait briefly for generated directory page caches when a save follows an edit immediately. */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-API-ED-ED-EDIT-365
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=Editor | out=PaginationSettled | does_not=own_db_truth
+ */
 export function awaitTocPagination(editor: Editor): Promise<void> | undefined {
   let hasGenerated = false;
   editor.state.doc.forEach((node) => { if (node.type.name === "tocBlock" && node.attrs.generated) hasGenerated = true; });

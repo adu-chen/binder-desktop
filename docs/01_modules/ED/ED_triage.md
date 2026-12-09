@@ -2546,3 +2546,19 @@ codes: UTIL-ED-ED-SHEET-342
 已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-343
+文件: src/services/edVisualRender.ts
+分类: VALID_EMPTY
+原因: sanitizeSvgMarkup 为纯净化/排序（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-344
+文件: src/components/ed/CommentsPanel.tsx
+分类: VALID_EMPTY
+原因: sortCommentsByDocumentOrder 为纯净化/排序（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

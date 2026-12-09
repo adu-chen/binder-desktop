@@ -74,6 +74,14 @@ function hexColorLuminance(raw: unknown): number | null {
 }
 
 /** 一键套用表格预设样式（边框、表头底纹、表头文字对比度自适应、隔行斑马纹与表头跨页重复，DOCX2-TOOLBAR-P2-01）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-499
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditorAndPreset | out=TableStyleApplied | effect=memory | does_not=own_db_truth
+ */
 export function applyTableStylePresetToEditor(
   editor: Editor,
   tablePos: number,
@@ -148,6 +156,14 @@ export function applyTableStylePresetToEditor(
 }
 
 /** 从表格节点首行读取各逻辑列当前宽度（px，无显式列宽返回空串）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-QUERY-ED-ED-EDIT-453
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditor | out=ColumnWidthList | does_not=own_db_truth
+ */
 export function readTableColumnWidths(tableNode: PMNode): string[] {
   try {
     const map = TableMap.get(tableNode);
@@ -168,6 +184,14 @@ export function readTableColumnWidths(tableNode: PMNode): string[] {
 }
 
 /** 将各逻辑列数值列宽（25–2000px）与边框样式同构写入表格事务。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-500
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditorAndTableProps | out=TablePropertiesApplied | effect=memory | does_not=own_db_truth
+ */
 export function applyTablePropertiesToEditor(
   editor: Editor,
   tablePos: number,
@@ -230,6 +254,14 @@ export function applyTablePropertiesToEditor(
 }
 
 /** 对象属性面板（#6d + Wave 4c）：图片支持宽高/替代文本/四边裁剪；表格支持边框预设与每列数值列宽。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-RB-ED-ED-EDIT-363
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ObjectPropertiesPanelProps | out=ObjectPropertiesPanelSurface | does_not=own_db_truth
+ */
 export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectPropertiesPanelProps) {
   const [width, setWidth] = useState("");
   const [height, setHeight] = useState("");

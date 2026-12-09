@@ -93,6 +93,14 @@ function parseCommentIdsAttr(raw: unknown): string[] {
 }
 
 /** 精确查找批注在编辑器中的锚点位置：优先 commentIds mark，次选 blockId，末选 quote 文本。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-454
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=CommentAnchorId | out=CommentRangeOrNull | does_not=own_db_truth
+ */
 export function findCommentRangeInEditor(
   editor: Editor | null,
   item: Pick<DocxV2CommentItem, "id" | "blockId" | "quote">,
@@ -160,6 +168,14 @@ export function findCommentRangeInEditor(
 }
 
 /** 滚动正文到指定批注锚点；可选是否同步选中并聚焦正文。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-EFFECT-ED-ED-EDIT-501
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=ActiveEditorAndCommentId | out=CommentJumped | effect=memory | does_not=own_db_truth
+ */
 export function jumpToCommentInEditor(
   editor: Editor | null,
   item: Pick<DocxV2CommentItem, "id" | "blockId" | "quote">,
@@ -207,6 +223,14 @@ export function jumpToCommentInEditor(
 }
 
 /** 删除批注时同步清理正文中的 commentIds 锚点；保留共驻的其他批注与用户自定义底色高亮。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-EFFECT-ED-ED-EDIT-502
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=ActiveEditorAndCommentId | out=CommentAnchorRemoved | effect=memory | does_not=own_db_truth
+ */
 export function removeCommentAnchorFromEditor(editor: Editor | null, commentId: string): boolean {
   if (!editor?.state?.doc) return false;
   const hlType = editor.state.schema.marks.highlight;
@@ -250,6 +274,14 @@ export function removeCommentAnchorFromEditor(editor: Editor | null, commentId: 
 }
 
 /** 按正文出现顺序排序批注；失锚批注单独归组置于底部。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-344
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=CommentList | out=SortedCommentList | does_not=own_decision
+ */
 export function sortCommentsByDocumentOrder(
   editor: Editor | null,
   comments: readonly DocxV2CommentItem[],
