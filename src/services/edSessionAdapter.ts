@@ -48,12 +48,28 @@ const externalSavesInFlight = new Map<string, Promise<SessionSaveOutcome>>();
 let externalSessionVersion = 0;
 
 /** 通知订阅方（TabStrip / FileTree / 外部编辑器宿主）外部宿主会话态或脏态已更新。 */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-003-EFFECT-ED-ED-EDIT-406
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-003
+ * boundary: in=NoInput | out=ExternalChangeNotified | effect=memory | does_not=own_reload_policy
+ */
 export function notifyExternalSessionChange(): void {
   externalSessionVersion += 1;
   for (const listener of externalListeners) listener();
 }
 
 /** 订阅外部宿主会话变化（配合 React `useSyncExternalStore` 使用）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-003-EFFECT-ED-ED-EDIT-407
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-003
+ * boundary: in=ChangeListener | out=SubscriptionDisposer | effect=memory | does_not=own_reload_policy
+ */
 export function subscribeExternalSessions(listener: () => void): () => void {
   externalListeners.add(listener);
   return () => {
@@ -62,11 +78,27 @@ export function subscribeExternalSessions(listener: () => void): () => void {
 }
 
 /** 返回外部宿主会话单调版本号（供 `useSyncExternalStore` 快照对比）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-003-QUERY-ED-ED-EDIT-397
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-003
+ * boundary: in=NoInput | out=ExternalSessionVersion | does_not=own_decision
+ */
 export function getExternalSessionVersion(): number {
   return externalSessionVersion;
 }
 
 /** 查询指定外部宿主路径当前是否正处于单飞保存中。 */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-QUERY-ED-ED-EDIT-398
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=DocumentRelPath | out=SavingBoolean | does_not=own_decision
+ */
 export function isExternalSessionSaving(relPath: string): boolean {
   return externalSavesInFlight.has(relPath);
 }
@@ -74,6 +106,14 @@ export function isExternalSessionSaving(relPath: string): boolean {
 /**
  * 外部宿主按路径单飞保存入口（UI 宿主 `⌘S`、`saveAllOpenDocuments`、`closeService` 三方共用）。
  * 同路径并发保存复用同一 in-flight Promise，杜绝 `⌘S` 与 `⌘⇧S` 竞态引发的误报冲突。
+ */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-API-ED-ED-EDIT-346
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=DocumentRelPath | out=SessionSaveOutcome | does_not=bypass_conflict_policy
  */
 export function saveExternalSession(relPath: string): Promise<SessionSaveOutcome> {
   const existing = externalSavesInFlight.get(relPath);
@@ -98,6 +138,14 @@ export function saveExternalSession(relPath: string): Promise<SessionSaveOutcome
 }
 
 /** 清理指定路径前缀下的全部外部宿主会话（含干净与脏会话，目录删除/重命名守卫复用）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-003-EFFECT-ED-ED-EDIT-408
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-003
+ * boundary: in=PathPrefix | out=ClearedSessionSet | effect=memory | does_not=touch_disk
+ */
 export function clearExternalSessionsUnder(pathPrefix: string): void {
   const prefix = `${pathPrefix}/`;
   const allPaths = new Set<string>(listExternalDirtyPaths());
@@ -115,21 +163,53 @@ export function clearExternalSessionsUnder(pathPrefix: string): void {
 }
 
 /** 注册或覆盖某格式的会话适配器（供 edService 注册现役格式与 BPptx/BXlsx 外部宿主）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-409
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=SessionFormatAndAdapter | out=RegisteredAdapterDisposer | effect=memory | does_not=own_session_truth
+ */
 export function registerSessionAdapter(adapter: EdSessionAdapter): void {
   adapters.set(adapter.format, adapter);
 }
 
 /** 按编辑格式查找已注册的会话适配器。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-399
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=SessionFormat | out=EdSessionAdapterOrUndefined | does_not=own_decision
+ */
 export function getSessionAdapter(format: SessionFormat): EdSessionAdapter | undefined {
   return adapters.get(format);
 }
 
 /** 返回全部已注册会话适配器列表。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-400
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=NoInput | out=EdSessionAdapterList | does_not=own_decision
+ */
 export function listSessionAdapters(): EdSessionAdapter[] {
   return Array.from(adapters.values());
 }
 
 /** 查询给定路径是否命中任意支持无头 LogicalState 的已注册适配器。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-401
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=DocumentRelPath | out=HeadlessAdapterOrUndefined | does_not=own_decision
+ */
 export function findHeadlessAdapterForPath(relPath: string): EdSessionAdapter | undefined {
   if (!relPath) return undefined;
   for (const adapter of adapters.values()) {
@@ -141,6 +221,14 @@ export function findHeadlessAdapterForPath(relPath: string): EdSessionAdapter | 
 }
 
 /** 查询给定路径是否命中外部独立宿主适配器（如 BPptx / BXlsx）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-402
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=DocumentRelPath | out=ExternalAdapterOrUndefined | does_not=own_decision
+ */
 export function findExternalAdapterForPath(relPath: string): EdSessionAdapter | undefined {
   if (!relPath) return undefined;
   for (const adapter of adapters.values()) {
@@ -152,12 +240,28 @@ export function findExternalAdapterForPath(relPath: string): EdSessionAdapter | 
 }
 
 /** 查询给定路径在任意外部宿主适配器中是否处于未保存脏态。 */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-003-QUERY-ED-ED-EDIT-403
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-003
+ * boundary: in=DocumentRelPath | out=DirtyBoolean | does_not=own_decision
+ */
 export function isExternalSessionDirty(relPath: string): boolean {
   const adapter = findExternalAdapterForPath(relPath);
   return Boolean(adapter?.isDirty?.(relPath));
 }
 
 /** 汇总所有外部宿主适配器当前处于脏态的路径（供 saveAll 与工作区删除/重命名守卫复用）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-003-QUERY-ED-ED-EDIT-404
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-003
+ * boundary: in=NoInput | out=DirtyPathList | does_not=own_decision
+ */
 export function listExternalDirtyPaths(): string[] {
   const out = new Set<string>();
   for (const adapter of adapters.values()) {
@@ -170,6 +274,14 @@ export function listExternalDirtyPaths(): string[] {
 }
 
 /** 关闭文档标签时通知匹配的外部宿主适配器清理该路径的内存会话。 */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-003-EFFECT-ED-ED-EDIT-410
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-003
+ * boundary: in=DocumentRelPath | out=ClearedSessionEntry | effect=memory | does_not=touch_disk
+ */
 export function clearExternalSession(relPath: string): void {
   const adapter = findExternalAdapterForPath(relPath);
   adapter?.clearSession?.(relPath);
