@@ -63,6 +63,14 @@ function resolveActiveEditorForPath(relPath: string) {
  * - 若 `relPath` 为当前活跃编辑器标签，直接包装实时 TipTap `EditorState`；
  * - 否则自动回落到零 DOM 的 `v2SessionStore` 无头会话，保证活跃态与无头态 100% 同构。
  */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-QUERY-ED-ED-EDIT-387
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=DocumentRelPath | out=DocxUniversalStateOrNull | does_not=own_decision
+ */
 export function getEditorUdeState(relPath: string): DocxUniversalState | null {
   const active = resolveActiveEditorForPath(relPath);
   if (active) {

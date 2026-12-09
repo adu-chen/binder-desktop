@@ -1,0 +1,20 @@
+{
+  "id": "GOV-RULE-PROPOSAL-01",
+  "task_type": "GOVERNANCE_CHANGE",
+  "governance_phase": "PLANNING",
+  "status": "PENDING",
+  "confirmation": "PENDING",
+  "confirmation_basis": "2026-12-09 人类选择 B；仅出草案，未改任何受保护文档，待逐条批准。",
+  "issue_trace": ".governance/issues/GOV-RULE-PROPOSAL-01.md",
+  "scope_reason": "为 7 条无法绑定既有规则的符号起草 3 条新规则 + 2 处补充条款，覆盖 DE 宿主适配器、前端事件总线、UI 命令注册、工作区切换、PPTX 审阅卡同步。",
+  "allowed_files": [
+    ".governance/issues/GOV-RULE-PROPOSAL-01.md",
+    ".governance/scopes/GOV-RULE-PROPOSAL-01.json",
+    ".governance/issues/GOV-ANCHOR-ALIGN-01.md"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "草案未生效：需人类逐条批准后，才能改 DE/SYS/WS 设计文档并补 7 条标注。"
+  ]
+}

@@ -194,6 +194,14 @@ export function applyHeadlessBlockOps(
  * 在无头 ProseMirror JSON 文档上按 `blockId`（优先）或 `blockIndex` 替换单个段落/标题文本，
  * 完整保留原节点的 `blockId`、`docxIndex` 及所有 OOXML 样式属性。
  */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-399
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=PmJsonAndBlockTarget | out=BlocksReplacedPmJson | effect=memory | does_not=dirty_saved_document
+ */
 export function applyHeadlessReplaceBlock(
   pmDoc: JSONContent,
   target: { blockId?: string | null; blockIndex?: number | null },

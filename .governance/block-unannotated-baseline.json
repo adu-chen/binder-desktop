@@ -1,17 +1,17 @@
 {
   "schema": 1,
   "note": "BLOCK_UNANNOTATED 基线棘轮：按模块记录未标注导出符号数，只降不升；新增模块或超过基线即 audit 失败。降低后请同步下调本文件。",
-  "generated_at": "2026-12-09T16:33:17.489Z",
+  "generated_at": "2026-12-09T16:35:36.363Z",
   "source": "governance:audit",
-  "total": 1138,
+  "total": 1131,
   "by_module": {
     "AG": 98,
     "DE": 43,
-    "ED": 640,
-    "PRV": 122,
+    "ED": 638,
+    "PRV": 120,
     "ACCT": 8,
     "ENT": 12,
-    "SYS": 97,
+    "SYS": 94,
     "WS": 26,
     "REF": 50,
     "DOC": 42

@@ -221,6 +221,22 @@ services 小件 + components/ed 尾，共 11 条：
 | API（5） | `commitPptxV2SavedBytes`、`syncXlsxRustSession`（BR-ED-DATA-011）、`closeAgentSessionWindow`、`finishAgentFloatDrag`、`closeAllAgentWindows`（BR-SYS-DATA-003） | `...-API-ED-ED-EDIT-344/345`、`...-API-SYS-IPC-CALL-013..015` |
 | RB（1） | `HtmlUdeSplitPane`（BR-ED-DATA-010 明确含「CodeMirror 6 分屏」） | `...-RB-ED-ED-EDIT-355` |
 
+## 3.14 批次 14（已交付，2026-12-09）
+
+6 条按既有规则文本直接覆盖：
+
+| 符号 | 类型 | 规则 | codes |
+|---|---|---|---|
+| `mediaSrc` | API | BR-PRV-DATA-002 | `...-API-PRV-PRV-VIEW-015` |
+| `openEmbeddedComponent` | API | BR-PRV-DATA-003（原文即 `prv.open_component`） | `...-API-PRV-PRV-VIEW-016` |
+| `getEditorUdeState` | QUERY | BR-CORE-STATE-001 | `...-QUERY-ED-ED-EDIT-387` |
+| `waitSurfaceRenderSettled` | RB | BR-SYS-DATA-009 | `...-RB-SYS-SYS-UI-BRIDGE-006` |
+| `isAllowedUiViewCommand` | QUERY | BR-SYS-VERIFY-003 | `...-QUERY-SYS-SYS-UI-BRIDGE-010` |
+| `applyHeadlessReplaceBlock` | EFFECT(memory) | BR-CORE-STATE-001 | `...-EFFECT-ED-ED-EDIT-399` |
+
+剩余 7 条（hostRegistry 3、`emitBinderEvent`、`registerUiCommandHandler`、`switchWorkspace`、
+`syncPptxReviewCardsToDeStore`）已出草案：`GOV-RULE-PROPOSAL-01`。
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |

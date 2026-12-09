@@ -144,11 +144,27 @@ export async function printCurrentWindow(): Promise<void> {
  * 音视频源 URL（asset 协议流式）：prv.media_src 守界 + 授权该文件 → convertFileSrc → asset URL。
  * 大文件不进内存（webview 从磁盘流式解码）；只读。
  */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-API-PRV-PRV-VIEW-015
+ * type:     API
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=WorkspaceMediaRelPath | out=AssetUrl | does_not=own_media_bytes
+ */
 export async function mediaSrc(relPath: string): Promise<string> {
   const res = await callCommand<{ abs_path: string }>("prv.media_src", { relPath });
   return convertFileSrc(res.abs_path);
 }
 
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-003-API-PRV-PRV-VIEW-016
+ * type:     API
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-003
+ * boundary: in=DocumentPathAndReference | out=EmbeddedComponentSession | does_not=own_component_rendering
+ */
 export async function openEmbeddedComponent(
   documentPath: string, reference: string, scripts: boolean,
 ): Promise<{ id: string; url: string }> {

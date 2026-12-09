@@ -54,12 +54,14 @@
     "src/services/xlsxService.ts",
     "src/services/surfaceRenderContract.ts",
     "docs/01_modules/DE/DE_triage.md",
-    "src/htmlUde/codePane.tsx"
+    "src/htmlUde/codePane.tsx",
+    "src/services/edUdeBridge.ts",
+    "src/services/edHeadlessPm.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 13 交付 13 条（6 UTIL + 5 API + 1 RB + 2 session API）。",
-    "剩余 14 条：hostRegistry 3、emitBinderEvent、registerUiCommandHandler、isAllowedUiViewCommand、applyHeadlessReplaceBlock、getEditorUdeState、waitSurfaceRenderSettled、openEmbeddedComponent、mediaSrc、syncPptxReviewCardsToDeStore、switchWorkspace、PptxEditor 余量等。"
+    "批次 14 交付 6 条（mediaSrc/openEmbeddedComponent/getEditorUdeState/waitSurfaceRenderSettled/isAllowedUiViewCommand/applyHeadlessReplaceBlock）。",
+    "剩余 7 条已出补规则草案：GOV-RULE-PROPOSAL-01（3 新规则 + 2 补充条款），待人类批准。"
   ]
 }

@@ -230,6 +230,14 @@ export function resolveSurfaceCaptureTarget(
  * 等待渲染面就绪。
  * 无宿主接管时仍执行一次通用下一帧等待（保证调用方不会因此少等一帧），并返回 false 以标示无宿主确认。
  */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-006
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=SurfaceResolveInputAndOptions | out=RenderSettledResult | does_not=own_capture_timing_policy
+ */
 export async function waitSurfaceRenderSettled(
   input: SurfaceResolveInput,
   options?: { timeoutMs?: number },

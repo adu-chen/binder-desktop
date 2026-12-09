@@ -286,6 +286,14 @@ export function registerUiCommandHandler(
   scheduleUiActionAvailabilitySync();
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-VERIFY-003-QUERY-SYS-SYS-UI-BRIDGE-010
+ * type:     QUERY
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-VERIFY-003
+ * boundary: in=CommandIdString | out=AllowedCommandIdNarrowing | does_not=own_decision
+ */
 export function isAllowedUiViewCommand(commandId: string): commandId is UiViewCommandId {
   return ALLOWED_COMMAND_SET.has(commandId);
 }
