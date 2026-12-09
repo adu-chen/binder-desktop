@@ -18,11 +18,27 @@ export const EDITOR_SURFACE_SELECTORS = [
   ".ed-canvas",
 ] as const;
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-001
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=RawPathValue | out=NormalizedPath | does_not=own_decision
+ */
 export function normalizePath(path: string | null | undefined): string {
   if (!path) return "";
   return path.trim().replace(/\\/g, "/").replace(/^(?:\.\/|\/)+/, "");
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-002
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=DomElement | out=HiddenElementBoolean | does_not=own_decision
+ */
 export function isHiddenElement(el: Element): boolean {
   if (el.closest?.('[aria-hidden="true"]')) return true;
   if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
@@ -32,6 +48,14 @@ export function isHiddenElement(el: Element): boolean {
   return false;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-003
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=DomElement | out=ExplicitPageBreakBoolean | does_not=own_decision
+ */
 export function isExplicitPageBreakBefore(el: Element): boolean {
   const pb = el.getAttribute("data-page-break");
   if (pb === "before" || pb === "1") return true;
@@ -48,6 +72,14 @@ export function isExplicitPageBreakBefore(el: Element): boolean {
   return false;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-004
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=DomElement | out=CoverPageElementBoolean | does_not=own_decision
+ */
 export function isCoverPageElement(el: Element): boolean {
   if (el.classList.contains("ed-cover-page")) return true;
   if (el.getAttribute("data-node-type") === "coverPage") return true;
@@ -55,6 +87,14 @@ export function isCoverPageElement(el: Element): boolean {
   return false;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-005
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=DomElement | out=BlockIdOrNull | does_not=own_decision
+ */
 export function resolveBlockId(el: Element): string | null {
   const id = el.getAttribute("data-block-id");
   return id && id.trim() ? id.trim() : null;

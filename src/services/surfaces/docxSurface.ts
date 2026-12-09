@@ -171,6 +171,14 @@ function buildPaginationGeometry(ctx: PaginationContext): DocumentPageGeometry {
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-014
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=NoInput | out=DocxSurfaceContract | does_not=own_decision
+ */
 export function createDocxSurfaceContract(): SurfaceRenderContract {
   return {
     surfaceKind: "docx",

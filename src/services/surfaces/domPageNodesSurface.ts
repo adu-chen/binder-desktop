@@ -22,6 +22,14 @@ function collectDedicatedPages(root: ParentNode): Element[] {
   return Array.from(root.querySelectorAll(PAGE_NODE_SELECTOR)).filter((el) => !isHiddenElement(el));
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-015
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=NoInput | out=DomPageNodesSurfaceContract | does_not=own_decision
+ */
 export function createDomPageNodesSurfaceContract(): SurfaceRenderContract {
   return {
     surfaceKind: "dom-pages",

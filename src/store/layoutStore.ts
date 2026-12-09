@@ -26,6 +26,14 @@ const LS_SIDE = "binder.layout.sideW";
 const LS_CHAT = "binder.layout.chatW";
 
 /** 纯逻辑：把宽度钳制到 [min, max]（拖动结果与恢复持久值共用；NaN → 回落 min）。 */
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-009
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=WidthAndBounds | out=ClampedWidth | does_not=own_decision
+ */
 export function clampWidth(w: number, min: number, max: number): number {
   if (!Number.isFinite(w)) return min;
   return Math.max(min, Math.min(max, w));
@@ -41,6 +49,14 @@ export interface LayoutState {
  * 先保证两栏各自 min/max，再在“center >= MIN_CENTER_W”的预算内收缩：
  * 优先收窄 chat（Agent 面板），再收窄 side（文件树）；两者都到 min 后仍不足时保留 min，
  * 由 center 自身 min-width:0 兜底（极端窄视口不再出现负宽/三栏互相覆盖）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-010
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=LayoutAndViewport | out=ClampedLayout | does_not=own_decision
  */
 export function clampLayoutToViewport(sideW: number, chatW: number, viewportW: number): LayoutState {
   let side = clampWidth(sideW, PANE_LIMITS.side.min, PANE_LIMITS.side.max);
@@ -146,6 +162,14 @@ export const layoutStore = {
   },
 };
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-007
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=NoInput | out=LayoutStoreProjection | does_not=own_db_truth
+ */
 export function useLayoutStore(): LayoutState {
   return useSyncExternalStore(layoutStore.subscribe, layoutStore.getSnapshot);
 }

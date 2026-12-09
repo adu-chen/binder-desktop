@@ -51,12 +51,28 @@ function notifyReauthRequired(error: IpcError, command: string): void {
   }
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-006
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=UnknownErrorValue | out=IpcErrorBoolean | does_not=own_decision
+ */
 export function isIpcError(error: unknown): error is IpcError {
   if (!error || typeof error !== "object") return false;
   const candidate = error as Partial<IpcError>;
   return typeof candidate.code === "string" && typeof candidate.message === "string";
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-007
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=UnknownErrorValue | out=ReauthRequiredBoolean | does_not=own_decision
+ */
 export function isReauthRequiredError(error: unknown): boolean {
   return Boolean(
     error &&
@@ -65,6 +81,14 @@ export function isReauthRequiredError(error: unknown): boolean {
   );
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-008
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=IpcErrorValue | out=FormattedIpcErrorText | does_not=own_decision
+ */
 export function formatIpcError(error: unknown): string {
   if (isIpcError(error)) {
     return `[${error.code}] ${error.message}`;

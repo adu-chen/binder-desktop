@@ -23,6 +23,14 @@ function isXlsxTarget(input: SurfaceResolveInput): boolean {
   return Boolean(input.relPath && XLSX_EXT_RE.test(input.relPath.trim()));
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-018
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=NoInput | out=XlsxSheetSurfaceContract | does_not=own_decision
+ */
 export function createXlsxSheetSurfaceContract(): SurfaceRenderContract {
   return {
     surfaceKind: "xlsx",

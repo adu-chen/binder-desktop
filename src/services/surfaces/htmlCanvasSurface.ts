@@ -23,6 +23,14 @@ function isHtmlTarget(input: SurfaceResolveInput): boolean {
   return Boolean(input.relPath && HTML_EXT_RE.test(input.relPath.trim()));
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-017
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=NoInput | out=HtmlCanvasSurfaceContract | does_not=own_decision
+ */
 export function createHtmlCanvasSurfaceContract(): SurfaceRenderContract {
   return {
     surfaceKind: "html",

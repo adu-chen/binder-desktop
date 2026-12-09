@@ -47,6 +47,14 @@ export {
  * 保持同步 API（被 `runLayoutAudit` 与 `captureVisualTarget` 同步调用），
  * 因此宿主契约必须在导入期完成注册。
  */
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-011
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=DocumentLayoutMetadata | out=ResolvedPageGeometry | does_not=own_decision
+ */
 export function resolveDocumentPageGeometry(options?: {
   relPath?: string | null;
   root?: ParentNode | null;

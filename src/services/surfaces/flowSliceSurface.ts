@@ -29,6 +29,14 @@ function resolveFlowContainer(root: ParentNode): Element | null {
   );
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-016
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=NoInput | out=FlowSliceSurfaceContract | does_not=own_decision
+ */
 export function createFlowSliceSurfaceContract(): SurfaceRenderContract {
   return {
     surfaceKind: "flow",

@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:34:12.654Z -->
+<!-- 最后生成时间：2026-12-09T18:35:13.400Z -->
 
 ### 模块编码表
 
@@ -2548,7 +2548,7 @@
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-014 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 256 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-015 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 277 | - |
 | BR-SYS-DATA-003-DATA-SYS-IPC-CALL-007 | DATA | BR-SYS-DATA-003 | src/services/binderEvents.ts | 2 | - |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | BR-SYS-DATA-003, BR-SYS-OBS-002 | src/services/ipcClient.ts | 85 | - |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | BR-SYS-DATA-003, BR-SYS-OBS-002 | src/services/ipcClient.ts | 109 | - |
 | BR-SYS-OBS-002-EFFECT-WS-IPC-CALL-304 | EFFECT | BR-SYS-OBS-002 | src/services/workspaceService.ts | 217 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-008 | API | BR-SYS-DATA-003 | src-tauri/src/ipc/agent_float.rs | 644 | - |
 | BR-SYS-OBS-002-DATA-SYS-IPC-CALL-002 | DATA | BR-SYS-OBS-002 | src-tauri/src/ipc/mod.rs | 19 | - |
@@ -2775,7 +2775,25 @@
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
 | BR-SYS-OBS-003-EFFECT-SYS-SYS-ACTION-BUS-014 | EFFECT | BR-SYS-OBS-003 | src/services/binderEvents.ts | 33 | - |
+| UTIL-SYS-SYS-ACTION-BUS-006 | UTIL | [] | src/services/ipcClient.ts | 55 | - |
+| UTIL-SYS-SYS-ACTION-BUS-007 | UTIL | [] | src/services/ipcClient.ts | 69 | - |
+| UTIL-SYS-SYS-ACTION-BUS-008 | UTIL | [] | src/services/ipcClient.ts | 85 | - |
+| UTIL-SYS-SYS-ACTION-BUS-011 | UTIL | [] | src/services/pageGeometry.ts | 51 | - |
+| UTIL-SYS-SYS-ACTION-BUS-012 | UTIL | [] | src/services/surfaceRenderContract.ts | 109 | - |
+| UTIL-SYS-SYS-ACTION-BUS-013 | UTIL | [] | src/services/surfaceRenderContract.ts | 128 | - |
+| UTIL-SYS-SYS-ACTION-BUS-014 | UTIL | [] | src/services/surfaces/docxSurface.ts | 175 | - |
+| UTIL-SYS-SYS-ACTION-BUS-015 | UTIL | [] | src/services/surfaces/domPageNodesSurface.ts | 26 | - |
+| UTIL-SYS-SYS-ACTION-BUS-001 | UTIL | [] | src/services/surfaces/domPrimitives.ts | 22 | - |
+| UTIL-SYS-SYS-ACTION-BUS-002 | UTIL | [] | src/services/surfaces/domPrimitives.ts | 35 | - |
+| UTIL-SYS-SYS-ACTION-BUS-003 | UTIL | [] | src/services/surfaces/domPrimitives.ts | 52 | - |
+| UTIL-SYS-SYS-ACTION-BUS-004 | UTIL | [] | src/services/surfaces/domPrimitives.ts | 76 | - |
+| UTIL-SYS-SYS-ACTION-BUS-005 | UTIL | [] | src/services/surfaces/domPrimitives.ts | 91 | - |
+| UTIL-SYS-SYS-ACTION-BUS-016 | UTIL | [] | src/services/surfaces/flowSliceSurface.ts | 33 | - |
+| UTIL-SYS-SYS-ACTION-BUS-017 | UTIL | [] | src/services/surfaces/htmlCanvasSurface.ts | 27 | - |
+| UTIL-SYS-SYS-ACTION-BUS-018 | UTIL | [] | src/services/surfaces/xlsxSheetSurface.ts | 27 | - |
 | BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-009 | API | BR-SYS-VERIFY-003 term_ref: TERM-SYS-004, TERM-SYS-006 | src/services/uiCommandRegistry.ts | 239 | - |
+| UTIL-SYS-SYS-ACTION-BUS-009 | UTIL | [] | src/store/layoutStore.ts | 30 | - |
+| UTIL-SYS-SYS-ACTION-BUS-010 | UTIL | [] | src/store/layoutStore.ts | 54 | - |
 | BR-SYS-VERIFY-003-GUARD-SYS-SYS-ACTION-BUS-003 | GUARD | BR-SYS-VERIFY-003 term_ref: TERM-SYS-005 | src-tauri/src/action_engine/handles.rs | 284 | - |
 | BR-SYS-DATA-010-QUERY-SYS-SYS-ACTION-BUS-004 | QUERY | BR-SYS-DATA-010 term_ref: TERM-SYS-006 | src-tauri/src/action_engine/registry.rs | 163 | - |
 | BR-SYS-VERIFY-003-EFFECT-SYS-SYS-ACTION-BUS-005 | EFFECT | BR-SYS-VERIFY-003 term_ref: TERM-SYS-006 | src-tauri/src/action_engine/registry.rs | 298 | - |
@@ -2790,11 +2808,12 @@
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
 | BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-012 | EFFECT | BR-SYS-STATE-009 | src/offscreen/OffscreenRendererApp.tsx | 453 | - |
+| BR-SYS-OBS-003-EFFECT-SYS-SYS-UI-BRIDGE-016 | EFFECT | BR-SYS-OBS-003 | src/services/binderEvents.ts | 52 | - |
 | BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-006 | QUERY | BR-SYS-DATA-009 term_ref: TERM-AG-025 | src/services/layoutAuditProbe.ts | 255 | - |
-| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-007 | QUERY | BR-SYS-DATA-009 term_ref: TERM-AG-036 | src/services/surfaceRenderContract.ts | 174 | - |
-| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-008 | QUERY | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 193 | - |
-| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-009 | QUERY | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 213 | - |
-| BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-006 | RB | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 234 | - |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-007 | QUERY | BR-SYS-DATA-009 term_ref: TERM-AG-036 | src/services/surfaceRenderContract.ts | 190 | - |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-008 | QUERY | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 209 | - |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-009 | QUERY | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 229 | - |
+| BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-006 | RB | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 250 | - |
 | BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-007, BR-SYS-STATE-009-API-SYS-SYS-UI-BRIDGE-007 | API | BR-SYS-VERIFY-002, BR-SYS-STATE-009 term_ref: TERM-SYS-003 | src/services/uiAgentBridge.ts | 78 | - |
 | BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-013 | EFFECT | BR-SYS-VERIFY-003 | src/services/uiCommandRegistry.ts | 260 | - |
 | BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-015 | EFFECT | BR-SYS-VERIFY-003 | src/services/uiCommandRegistry.ts | 278 | - |
@@ -2803,6 +2822,7 @@
 | BR-SYS-VERIFY-002-GUARD-SYS-SYS-UI-BRIDGE-009 | GUARD | BR-SYS-VERIFY-002 term_ref: TERM-SYS-003 | src/services/uiInteractionLock.ts | 159 | - |
 | BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-005 | QUERY | BR-SYS-DATA-009 term_ref: TERM-AG-024 | src/services/uiSnapshot.ts | 302 | - |
 | BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-008, BR-SYS-DATA-009-API-SYS-SYS-UI-BRIDGE-008 | API | BR-SYS-VERIFY-002, BR-SYS-DATA-009 term_ref: TERM-AG-026 | src/services/visualCapture.ts | 329 | - |
+| BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-007 | RB | BR-SYS-DATA-009 | src/store/layoutStore.ts | 166 | - |
 | BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-011 | EFFECT | BR-SYS-STATE-009 | src-tauri/src/ipc/offscreen_renderer.rs | 145 | - |
 | BR-SYS-DATA-009-DATA-SYS-SYS-UI-BRIDGE-001 | DATA | BR-SYS-DATA-009 term_ref: TERM-SYS-003 | src-tauri/src/ipc/ui_bridge.rs | 57 | - |
 | BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-002 | EFFECT | BR-SYS-STATE-009 term_ref: TERM-SYS-003 | src-tauri/src/ipc/ui_bridge.rs | 138 | - |
@@ -5261,7 +5281,7 @@
 | BR-SYS-DATA-003-EFFECT-AG-AG-TURN-124 | EFFECT | AG-TURN | src/services/agentFloatBridge.ts | 535 |
 | BR-SYS-DATA-003-EFFECT-AG-AG-TURN-125 | EFFECT | AG-TURN | src/services/agentFloatBridge.ts | 673 |
 | BR-SYS-DATA-003-DATA-SYS-IPC-CALL-007 | DATA | IPC-CALL | src/services/binderEvents.ts | 2 |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | IPC-CALL | src/services/ipcClient.ts | 85 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | IPC-CALL | src/services/ipcClient.ts | 109 |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-008 | API | IPC-CALL | src-tauri/src/ipc/agent_float.rs | 644 |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-001 | API | IPC-CALL | src-tauri/src/ipc/mod.rs | 382 |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-005 | API | IPC-CALL | src-tauri/src/lib.rs | 3 |
@@ -5350,9 +5370,10 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-008 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 193 |
-| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-009 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 213 |
-| BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-006 | RB | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 234 |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-008 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 209 |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-009 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 229 |
+| BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-006 | RB | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 250 |
+| BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-007 | RB | SYS-UI-BRIDGE | src/store/layoutStore.ts | 166 |
 
 #### BR-SYS-DATA-009 term_ref: TERM-AG-024
 
@@ -5376,7 +5397,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-007 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 174 |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-007 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 190 |
 
 #### BR-SYS-DATA-009 term_ref: TERM-SYS-003
 
@@ -5434,7 +5455,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | IPC-CALL | src/services/ipcClient.ts | 85 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | IPC-CALL | src/services/ipcClient.ts | 109 |
 | BR-SYS-OBS-002-EFFECT-WS-IPC-CALL-304 | EFFECT | IPC-CALL | src/services/workspaceService.ts | 217 |
 | BR-SYS-OBS-002-DATA-SYS-IPC-CALL-002 | DATA | IPC-CALL | src-tauri/src/ipc/mod.rs | 19 |
 
@@ -5443,6 +5464,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-SYS-OBS-003-EFFECT-SYS-SYS-ACTION-BUS-014 | EFFECT | SYS-ACTION-BUS | src/services/binderEvents.ts | 33 |
+| BR-SYS-OBS-003-EFFECT-SYS-SYS-UI-BRIDGE-016 | EFFECT | SYS-UI-BRIDGE | src/services/binderEvents.ts | 52 |
 
 #### BR-SYS-PERSIST-001
 
@@ -7131,6 +7153,24 @@
 | UTIL-PRV-PRV-VIEW-090 | src/components/prv/pptx-renderer/fontAliases.ts | VALID_EMPTY | 否 |
 | UTIL-PRV-PRV-VIEW-091 | src/components/prv/pptx-parser/zip.ts | VALID_EMPTY | 否 |
 | UTIL-PRV-PRV-VIEW-092 | src/components/prv/pptx-parser/zip.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-001 | src/services/surfaces/domPrimitives.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-002 | src/services/surfaces/domPrimitives.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-003 | src/services/surfaces/domPrimitives.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-004 | src/services/surfaces/domPrimitives.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-005 | src/services/surfaces/domPrimitives.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-006 | src/services/ipcClient.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-007 | src/services/ipcClient.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-008 | src/services/ipcClient.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-009 | src/store/layoutStore.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-010 | src/store/layoutStore.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-011 | src/services/pageGeometry.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-012 | src/services/surfaceRenderContract.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-013 | src/services/surfaceRenderContract.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-014 | src/services/surfaces/docxSurface.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-015 | src/services/surfaces/domPageNodesSurface.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-016 | src/services/surfaces/flowSliceSurface.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-017 | src/services/surfaces/htmlCanvasSurface.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-018 | src/services/surfaces/xlsxSheetSurface.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

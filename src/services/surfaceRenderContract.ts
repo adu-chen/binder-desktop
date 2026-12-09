@@ -105,6 +105,14 @@ export const DEFAULT_A4_HEIGHT_PX = 1123;
  * 计算单页目标裁剪高度：严格遵循单页纸张宽高比（A4 ~1:1.414），
  * 绝不把多页连续流当作单页截出长图。
  */
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-012
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=PageGeometryInput | out=SinglePageHeightPx | does_not=own_decision
+ */
 export function computeSinglePageHeightPx(widthPx: number, preferredHeightPx?: number): number {
   const safeWidth = Math.max(200, Math.round(widthPx || DEFAULT_A4_WIDTH_PX));
   const proportionalA4 = Math.round(safeWidth * A4_ASPECT_RATIO);
@@ -116,6 +124,14 @@ export function computeSinglePageHeightPx(widthPx: number, preferredHeightPx?: n
 }
 
 /** 构造一个空的分页几何结果，保留既有降级原因常量。 */
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-013
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=NoInput | out=EmptyPageGeometry | does_not=own_decision
+ */
 export function emptyPageGeometry(degradedReason: string): DocumentPageGeometry {
   return {
     pageCount: 0,

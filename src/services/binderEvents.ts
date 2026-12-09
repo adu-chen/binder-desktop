@@ -48,6 +48,14 @@ export function emitBinderEvent<K extends BinderEventName>(
   );
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-OBS-003-EFFECT-SYS-SYS-UI-BRIDGE-016
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-OBS-003
+ * boundary: in=BinderEventNameAndHandler | out=UnsubscribeCallback | effect=memory | does_not=own_db_truth
+ */
 export function onBinderEvent<K extends BinderEventName>(
   name: K,
   handler: (detail: BinderEventMap[K]) => void,
