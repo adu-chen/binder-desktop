@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T15:37:11.042Z -->
+<!-- 最后生成时间：2026-12-09T15:41:19.579Z -->
 
 ### 模块编码表
 
@@ -1690,8 +1690,26 @@
 | BR-ED-DATA-003-RB-ED-ED-EDIT-033 | RB | BR-ED-DATA-003 | src/documentLayout/engine.ts | 249 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-035 | RB | BR-ED-DATA-003 | src/documentLayout/pageObjects.ts | 206 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-052, BR-PRV-DATA-002-RB-ED-ED-EDIT-052 | RB | BR-ED-DATA-003, BR-PRV-DATA-002 | src/documentLayout/pagination-lines.ts | 30 | PRV-VIEW |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-368 | EFFECT | BR-ED-DATA-003 | src/documentLayout/pagination-lines.ts | 84 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-367 | EFFECT | BR-ED-DATA-003 | src/documentLayout/pagination-lines.ts | 109 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-366 | EFFECT | BR-ED-DATA-003 | src/documentLayout/pagination-lines.ts | 306 | - |
+| UTIL-ED-ED-EDIT-041 | UTIL | [] | src/documentLayout/pagination-lines.ts | 462 | - |
+| UTIL-ED-ED-EDIT-040 | UTIL | [] | src/documentLayout/pagination-lines.ts | 528 | - |
+| UTIL-ED-ED-EDIT-039 | UTIL | [] | src/documentLayout/pagination-lines.ts | 629 | - |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-362 | QUERY | BR-ED-DATA-003 | src/documentLayout/pagination-lines.ts | 652 | - |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-361 | QUERY | BR-ED-DATA-003 | src/documentLayout/pagination-lines.ts | 709 | - |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-360 | QUERY | BR-ED-DATA-003 | src/documentLayout/pagination-lines.ts | 730 | - |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-359 | QUERY | BR-ED-DATA-003 | src/documentLayout/pagination-lines.ts | 798 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-040 | RB | BR-ED-DATA-003 | src/documentLayout/pagination-loop.ts | 18 | - |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-053, BR-PRV-DATA-002-RB-ED-ED-EDIT-053 | RB | BR-ED-DATA-003, BR-PRV-DATA-002 | src/documentLayout/pagination-measure.ts | 24 | PRV-VIEW |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-365 | QUERY | BR-ED-DATA-003 | src/documentLayout/pagination-measure.ts | 20 | - |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-053, BR-PRV-DATA-002-RB-ED-ED-EDIT-053 | RB | BR-ED-DATA-003, BR-PRV-DATA-002 | src/documentLayout/pagination-measure.ts | 32 | PRV-VIEW |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-364 | QUERY | BR-ED-DATA-003 | src/documentLayout/pagination-measure.ts | 261 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-371 | EFFECT | BR-ED-DATA-003 | src/documentLayout/pagination-measure.ts | 287 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-370 | EFFECT | BR-ED-DATA-003 | src/documentLayout/pagination-measure.ts | 330 | - |
+| UTIL-ED-ED-EDIT-043 | UTIL | [] | src/documentLayout/pagination-measure.ts | 376 | - |
+| UTIL-ED-ED-EDIT-042 | UTIL | [] | src/documentLayout/pagination-measure.ts | 409 | - |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-363 | QUERY | BR-ED-DATA-003 | src/documentLayout/pagination-measure.ts | 423 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-369 | EFFECT | BR-ED-DATA-003 | src/documentLayout/pagination-measure.ts | 449 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-050, BR-PRV-DATA-002-RB-ED-ED-EDIT-050 | RB | BR-ED-DATA-003, BR-PRV-DATA-002 | src/documentLayout/pagination-sections.ts | 16 | PRV-VIEW |
 | UTIL-ED-ED-EDIT-001 | UTIL | [] | src/documentLayout/pagination-sections.ts | 41 | - |
 | UTIL-ED-ED-EDIT-002 | UTIL | [] | src/documentLayout/pagination-sections.ts | 61 | - |
@@ -3424,8 +3442,21 @@
 | BR-ED-DATA-003-RB-ED-ED-EDIT-033 | RB | ED-EDIT | src/documentLayout/engine.ts | 249 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-035 | RB | ED-EDIT | src/documentLayout/pageObjects.ts | 206 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-052, BR-PRV-DATA-002-RB-ED-ED-EDIT-052 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-lines.ts | 30 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-368 | EFFECT | ED-EDIT | src/documentLayout/pagination-lines.ts | 84 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-367 | EFFECT | ED-EDIT | src/documentLayout/pagination-lines.ts | 109 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-366 | EFFECT | ED-EDIT | src/documentLayout/pagination-lines.ts | 306 |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-362 | QUERY | ED-EDIT | src/documentLayout/pagination-lines.ts | 652 |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-361 | QUERY | ED-EDIT | src/documentLayout/pagination-lines.ts | 709 |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-360 | QUERY | ED-EDIT | src/documentLayout/pagination-lines.ts | 730 |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-359 | QUERY | ED-EDIT | src/documentLayout/pagination-lines.ts | 798 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-040 | RB | ED-EDIT | src/documentLayout/pagination-loop.ts | 18 |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-053, BR-PRV-DATA-002-RB-ED-ED-EDIT-053 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-measure.ts | 24 |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-365 | QUERY | ED-EDIT | src/documentLayout/pagination-measure.ts | 20 |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-053, BR-PRV-DATA-002-RB-ED-ED-EDIT-053 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-measure.ts | 32 |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-364 | QUERY | ED-EDIT | src/documentLayout/pagination-measure.ts | 261 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-371 | EFFECT | ED-EDIT | src/documentLayout/pagination-measure.ts | 287 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-370 | EFFECT | ED-EDIT | src/documentLayout/pagination-measure.ts | 330 |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-363 | QUERY | ED-EDIT | src/documentLayout/pagination-measure.ts | 423 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-369 | EFFECT | ED-EDIT | src/documentLayout/pagination-measure.ts | 449 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-050, BR-PRV-DATA-002-RB-ED-ED-EDIT-050 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-sections.ts | 16 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-358 | EFFECT | ED-EDIT | src/documentLayout/pagination-sections.ts | 663 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-359 | EFFECT | ED-EDIT | src/documentLayout/pagination-slices.ts | 64 |
@@ -3866,7 +3897,7 @@
 | BR-PRV-DATA-002-IO-PRV-PRV-VIEW-032 | IO | PRV-VIEW | src/documentLayout/embeddedFonts.ts | 6 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-039, BR-PRV-DATA-002-RB-ED-ED-EDIT-039 | RB | ED-EDIT | src/documentLayout/engine.ts | 153 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-052, BR-PRV-DATA-002-RB-ED-ED-EDIT-052 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-lines.ts | 30 |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-053, BR-PRV-DATA-002-RB-ED-ED-EDIT-053 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-measure.ts | 24 |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-053, BR-PRV-DATA-002-RB-ED-ED-EDIT-053 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-measure.ts | 32 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-050, BR-PRV-DATA-002-RB-ED-ED-EDIT-050 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-sections.ts | 16 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-051, BR-PRV-DATA-002-RB-ED-ED-EDIT-051 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-slices.ts | 272 |
 | BR-PRV-DATA-002-RB-PRV-PRV-VIEW-031 | RB | PRV-VIEW | src/documentLayout/previewAdapter.ts | 135 |
@@ -5445,6 +5476,11 @@
 | UTIL-ED-ED-EDIT-030 | src/documentLayout/semantics.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-029 | src/documentLayout/semantics.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-028 | src/documentLayout/semantics.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-041 | src/documentLayout/pagination-lines.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-040 | src/documentLayout/pagination-lines.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-039 | src/documentLayout/pagination-lines.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-043 | src/documentLayout/pagination-measure.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-042 | src/documentLayout/pagination-measure.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

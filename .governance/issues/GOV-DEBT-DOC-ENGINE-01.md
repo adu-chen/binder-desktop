@@ -29,7 +29,8 @@
 | **10（已交付）** | `styleCascadeResolver.ts` + `parse-package.ts` | 14 | 全部 UTIL（样式级联解析/CSS 投影、包内条目只读解析） |
 | **11（已交付）** | `section.ts` + `sources.ts` + `theme.ts` | 20 | 全部 UTIL（分节/文献/主题的纯 XML 读写） |
 | **12（已交付）** | font-table/symbol-fonts/parse-sdt/parse-fields/watermark/ink/notesPatch | 27 | 全部 UTIL；`applyTocEntryNumbers` 因写 blocks 跳过 |
-| 13 | 其余 25 个文件 | 61 | 剩余均为含副作用的文件，需逐个定规则 |
+| **13（已交付）** | `pagination-lines.ts` + `pagination-measure.ts` | 18 | 5 UTIL + 7 QUERY + 6 EFFECT，统一绑 `BR-ED-DATA-003` |
+| 14 | 其余 23 个文件 | 70 | 剩余均为含副作用/需规则的文件 |
 
 ## 3. 批次 1 明细
 

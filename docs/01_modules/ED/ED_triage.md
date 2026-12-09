@@ -314,3 +314,43 @@ codes: UTIL-ED-ED-EDIT-028
 已采取动作: 保留纯工具标注；分页与页眉页脚策略归调用方与 BR-ED-DATA-003。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-041
+文件: src/documentLayout/pagination-lines.ts
+分类: VALID_EMPTY
+原因: cellCutYs 为纯分页测量/缓存/表格标志计算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页呈现策略归 BR-ED-DATA-003 的 QUERY/EFFECT 块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-040
+文件: src/documentLayout/pagination-lines.ts
+分类: VALID_EMPTY
+原因: createLineRectsCache 为纯分页测量/缓存/表格标志计算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页呈现策略归 BR-ED-DATA-003 的 QUERY/EFFECT 块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-039
+文件: src/documentLayout/pagination-lines.ts
+分类: VALID_EMPTY
+原因: lineBreakBoundaries 为纯分页测量/缓存/表格标志计算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页呈现策略归 BR-ED-DATA-003 的 QUERY/EFFECT 块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-043
+文件: src/documentLayout/pagination-measure.ts
+分类: VALID_EMPTY
+原因: tableRowFlags 为纯分页测量/缓存/表格标志计算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页呈现策略归 BR-ED-DATA-003 的 QUERY/EFFECT 块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-042
+文件: src/documentLayout/pagination-measure.ts
+分类: VALID_EMPTY
+原因: tableHeaderFlags 为纯分页测量/缓存/表格标志计算，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页呈现策略归 BR-ED-DATA-003 的 QUERY/EFFECT 块。
+需要人类介入: 否
+已解决: 否

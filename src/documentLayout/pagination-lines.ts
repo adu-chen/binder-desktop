@@ -80,6 +80,14 @@ const lineSampleCache = new WeakMap<
 // heights), so the geometry/content signature alone cannot see them
 let lineSampleFontEpoch = 0
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-368
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=NoInput | out=LineSampleEpochAdvanced | effect=memory | does_not=dirtyDocumentModel
+ */
 export function bumpLineSampleFontEpoch(): void {
   lineSampleFontEpoch++
 }
@@ -97,6 +105,14 @@ function lineSampleSig(el: HTMLElement, textH: number): string {
   return `${lineSampleFontEpoch}:${Math.round(textH * 4)}:${Math.round(w * 4)}:${nodes}:${h}`
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-367
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=BlockBoxListAndSectionGeoms | out=BlocksWithLineBoxes | effect=memory | does_not=dirtyDocumentModel
+ */
 export function fillLineBoxes(
   blocks: BlockBox[],
   geoms: SectionGeom[],
@@ -286,6 +302,14 @@ function outerTableRows(el: HTMLElement): HTMLElement[] {
 /** Charge each footnote's height to the row holding its reference (bands and
  *  refs are both in document order); a count mismatch keeps the block-level
  *  reservation placed after the table */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-366
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=TableRowElementAndRowBoxes | out=RowsAnnotatedWithNotes | effect=dom | does_not=dirtyDocumentModel
+ */
 export function applyRowNotes(
   el: HTMLElement,
   rows: TableRowBox[],
@@ -434,6 +458,14 @@ function clusterLineBands(bands: Array<[number, number]>): Array<[number, number
  *  all cells) add Word's widow/orphan rule to in-row breaks: a cut through a
  *  paragraph must leave at least two of its lines on each side, else the whole
  *  row pushes (Word pushes a row whose 2-line cell would split, prod100r4/32+47). */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-041
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=CellBandsAndRowHeight | out=CellCutYList | does_not=own_decision
+ */
 export function cellCutYs(
   cellBands: Array<Array<[number, number]>>,
   rowHeight: number,
@@ -491,6 +523,14 @@ export type DomLineRectsFn = (el: HTMLElement, zoomFactor: number) => DomLineRec
  * Per-pass memo for domLineRects: one remeasure can query hundreds of cut anchors
  * against the same block, and each query re-walks every text rect (forced layout
  * reads). Scope the cache to a single pass — DOM/scroll are stable within it.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-040
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NoInput | out=DomLineRectsFn | does_not=own_decision
  */
 export function createLineRectsCache(): DomLineRectsFn {
   const memo = new Map<HTMLElement, DomLineRect[]>()
@@ -585,6 +625,14 @@ function domLineRects(el: HTMLElement, zoomFactor: number): DomLineRect[] {
  * device pixels) slices the next line's glyph tops onto the page bottom
  * (prod100r4 088/099/049). Overlapping ink keeps the old ink-top cut.
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-039
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=LineOffsetsAndBottoms | out=LineBreakBoundaryList | does_not=own_decision
+ */
 export function lineBreakBoundaries(lines: Array<{ offset: number; bottom: number }>): number[] {
   return lines
     .slice(1)
@@ -600,6 +648,14 @@ export interface LineAnchor {
 }
 
 /** Element an anchor hangs off (the element itself, or the text node's parent). */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-362
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=LineAnchor | out=AnchoredElementOrNull | does_not=own_decision
+ */
 export function anchorElement(a: LineAnchor): Element | null {
   return a.node instanceof Element ? a.node : a.node.parentElement
 }
@@ -649,6 +705,14 @@ const toAnchor = (ln: { node: Text | Element; top: number }): LineAnchor =>
  * (used to position mid-paragraph page-break decorations).
  * Returns null when no matching line is found (non-text block / hard pixel cut point).
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-361
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=BlockElementAndOffset | out=LineAnchorAtStart | does_not=own_decision
+ */
 export function lineStartAnchor(
   el: HTMLElement,
   offsetInBlock: number,
@@ -662,6 +726,14 @@ export function lineStartAnchor(
 }
 
 /** DOM anchor of the first line at or after (≥) a given in-block Y: used by in-row cut points (cuts in inter-line gaps) to locate the next page's first line */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-360
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=BlockElementAndOffset | out=NextLineAnchor | does_not=own_decision
+ */
 export function nextLineAnchor(
   el: HTMLElement,
   offsetInBlock: number,
@@ -722,6 +794,14 @@ function cellContentBottom(cell: Element): number {
  *  misalign — HTML→docx layout tables put whole articles in one cell next to
  *  spacer-gif sliver cells); otherwise the zero-height cut marker stays (same-y
  *  bands across cells are not modeled) — returns null. */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-359
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=TableRowElementAndAnchor | out=SingleCutCellElementOrNull | does_not=own_decision
+ */
 export function singleCutCell(row: Element | null, anchor?: LineAnchor | null): Element | null {
   const cells = row
     ? Array.from(row.children).filter((c) => c.tagName === 'TD' || c.tagName === 'TH')

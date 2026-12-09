@@ -16,6 +16,14 @@ import type {
  * "gapless continuous flow" virtual coordinates so slicing is independent of the gaps.
  */
 /** anchor offset painted as a wrapper translate (px): display-only, the flow slot is unshifted */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-365
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=AnchorElement | out=AnchorShiftPixels | does_not=own_decision
+ */
 export function anchorShiftPx(el: HTMLElement): number {
   return parseFloat(el.dataset.anchorDy ?? '') || 0
 }
@@ -249,6 +257,14 @@ export function measureBlocks(
  * last body line, but the canvas paper is padded to a full page, so the area cannot
  * just stack after the editor — it is absolutely positioned at this Y instead.
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-364
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=ProseMirrorElementAndBaseTop | out=EndnotesAnchorYOrNull | does_not=own_decision
+ */
 export function endnotesAnchorY(pm: HTMLElement, baseTop: number, factor: number): number | null {
   for (let i = pm.children.length - 1; i >= 0; i--) {
     const el = pm.children[i] as HTMLElement
@@ -266,6 +282,14 @@ export function endnotesAnchorY(pm: HTMLElement, baseTop: number, factor: number
  * Before slicing, the endnotes area is appended as a virtual block at flow end: one
  * line box per endnote (separator height merged into the first), widowControl off →
  * page breaks are allowed between any entries. Returns the endnotes area's top Y.
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-371
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=BlockBoxListAndEndnoteItems | out=BlocksWithEndnoteBlock | effect=memory | does_not=dirtyDocumentModel
  */
 export function appendEndnotesBlock(
   blocks: BlockBox[],
@@ -301,6 +325,14 @@ export function appendEndnotesBlock(
  * append a virtual zero-content block spanning to the lowest float bottom so
  * the slicer materializes the trailing page(s). Fine-grained line boxes let it
  * split at any page boundary without widow constraints.
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-370
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=BlockBoxListAndFloatBoxes | out=BlocksWithFloatSpill | effect=memory | does_not=dirtyDocumentModel
  */
 export function appendFloatSpillBlock(
   blocks: BlockBox[],
@@ -340,6 +372,14 @@ export function appendFloatSpillBlock(
 }
 
 /** Extract each tr's tblHeader/cantSplit/atLeast-trHeight flags from table XML (header repetition across breaks / unsplittable rows / reserved row heights) */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-043
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TableXmlFragment | out=TableRowFlagList | does_not=own_decision
+ */
 export function tableRowFlags(
   tableXml: string,
 ): Array<{ isHeader: boolean; cantSplit: boolean; minHPx?: number; vMergeContinue?: boolean }> {
@@ -365,12 +405,28 @@ export function tableRowFlags(
 }
 
 /** Extract each tr's tblHeader flag from table XML (header repeated at page top after a table break) */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-042
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TableXmlFragment | out=TableHeaderFlagList | does_not=own_decision
+ */
 export function tableHeaderFlags(tableXml: string): boolean[] {
   return tableRowFlags(tableXml).map((f) => f.isHeader)
 }
 
 /** In-block virtual offsets of the block's footnote markers (document order),
  *  same space as lineBoxes offsets (in-block inline gaps subtracted). */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-363
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=NoteReferenceElementAndZoom | out=NoteRefOffsetList | does_not=own_decision
+ */
 export function noteRefOffsets(el: HTMLElement, zoomFactor: number): number[] {
   const gaps = Array.from(el.querySelectorAll('.page-gap-inline')).map((g) =>
     g.getBoundingClientRect(),
@@ -389,6 +445,14 @@ export function noteRefOffsets(el: HTMLElement, zoomFactor: number): number[] {
 }
 
 /** Inject parse-layer constraints into measured blocks (call before slicing; table row flags are applied by fillLineBoxes) */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-369
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=BlockBoxListAndBlockMetaMap | out=BlocksWithAppliedMeta | effect=memory | does_not=dirtyDocumentModel
+ */
 export function applyBlockMeta(blocks: BlockBox[], metaOf: BlockMetaOf, zoomFactor = 1): void {
   for (const b of blocks) {
     if (b.docxIndex === undefined) continue
