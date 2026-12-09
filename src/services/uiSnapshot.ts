@@ -152,6 +152,14 @@ let shellProjectionProvider: (() => WorkbenchShellViewProjection) | null = null;
 let expandedFoldersProvider: (() => string[]) | null = null;
 
 /** 由 Workbench 挂载时登记纯视图投影读取回调（卸载时传 null 清理）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-023
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=SnapshotProvider | out=ProviderDisposer | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-009
+ */
 export function registerWorkbenchSnapshotProvider(
   provider: (() => WorkbenchShellViewProjection) | null,
 ): void {
@@ -159,6 +167,14 @@ export function registerWorkbenchSnapshotProvider(
 }
 
 /** 由 FileTree 登记已展开目录读取回调（卸载时传 null 清理）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-024
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=FoldersProvider | out=FoldersProviderDisposer | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-009
+ */
 export function registerExpandedFoldersProvider(
   provider: (() => string[]) | null,
 ): void {

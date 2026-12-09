@@ -148,6 +148,14 @@ export function emptyPageGeometry(degradedReason: string): DocumentPageGeometry 
  * 等待浏览器完成下一帧绘制（双 rAF 合批）。
  * 无可等待环境（SSR / 测试无 rAF）时立即返回。
  */
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-UI-BRIDGE-019
+ * type:     UTIL
+ * chain:    SYS-UI-BRIDGE
+ * rules:    []
+ * boundary: in=NoInput | out=NextPaintElapsed | does_not=own_decision
+ */
 export function waitForNextPaint(timeoutMs?: number): Promise<void> {
   const paint =
     typeof window !== "undefined" && typeof window.requestAnimationFrame === "function"
@@ -169,6 +177,14 @@ export function waitForNextPaint(timeoutMs?: number): Promise<void> {
 const contracts: SurfaceRenderContract[] = [];
 
 /** 宿主注册自己的渲染面契约。同一 surfaceKind 重复注册时后者覆盖前者（便于测试热替换）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-017
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=SurfaceContract | out=RegisteredContractDisposer | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-009
+ */
 export function registerSurfaceRenderContract(contract: SurfaceRenderContract): void {
   const existing = contracts.findIndex((c) => c.surfaceKind === contract.surfaceKind);
   if (existing >= 0) contracts.splice(existing, 1);
@@ -176,12 +192,28 @@ export function registerSurfaceRenderContract(contract: SurfaceRenderContract): 
 }
 
 /** 注销指定渲染面（测试与宿主卸载用）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-018
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=ContractId | out=ContractRemovedBoolean | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-009
+ */
 export function unregisterSurfaceRenderContract(surfaceKind: SurfaceKind): void {
   const existing = contracts.findIndex((c) => c.surfaceKind === surfaceKind);
   if (existing >= 0) contracts.splice(existing, 1);
 }
 
 /** 当前已注册的渲染面契约快照（按优先级降序）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-011
+ * type:     QUERY
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=NoInput | out=SurfaceRenderContractList | does_not=own_db_truth | consumer=BR-SYS-DATA-009
+ */
 export function listSurfaceRenderContracts(): SurfaceRenderContract[] {
   return [...contracts].sort((a, b) => b.priority - a.priority);
 }

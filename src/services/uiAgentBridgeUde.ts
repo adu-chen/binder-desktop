@@ -22,6 +22,14 @@ import type { BlockQueryFilter, ProjectBlocksOptions, SpanQueryFilter, TableCell
 import type { UiBridgeRequestV1, UiBridgeResponseV1 } from "./uiAgentBridge";
 
 /** 执行文档 UDE 桥接 op；返回 null 表示非本模块负责的 op。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-021
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=UdeBridgeOperation | out=UdeBridgeOpResult | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-009
+ */
 export async function executeUiUdeBridgeOp(
   req: UiBridgeRequestV1,
 ): Promise<UiBridgeResponseV1 | null> {
@@ -544,6 +552,14 @@ function escapeHtmlAttribute(value: string): string {
  * 保证 HTML 自包含且不把 Base64 回注给模型上下文。
  * 注入 `resolveAssetUrl`/`fetchImpl` 便于单测；生产默认走 `mediaSrc` + `fetch`。
  */
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-UI-BRIDGE-020
+ * type:     UTIL
+ * chain:    SYS-UI-BRIDGE
+ * rules:    []
+ * boundary: in=HtmlEmbedImageOps | out=ExpandedImageOps | does_not=own_decision
+ */
 export async function expandHtmlEmbedImageOps(
   operations: HtmlUdeOp[],
   resolveAssetUrl: (relPath: string) => Promise<string> = mediaSrc,
@@ -597,6 +613,14 @@ const EMBED_HTML_MAX_CHARS = 2 * 1024 * 1024;
 /**
  * 把 `embed_html_asset` 展开为 `insert_html`：内联 `.binder/assets/` 下的自包含 HTML 片段
  * （M3 交互地图），避免把大段 HTML 放进模型上下文。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-UI-BRIDGE-021
+ * type:     UTIL
+ * chain:    SYS-UI-BRIDGE
+ * rules:    []
+ * boundary: in=HtmlEmbedAssetOps | out=ExpandedAssetOps | does_not=own_decision
  */
 export async function expandHtmlEmbedHtmlAssetOps(
   operations: HtmlUdeOp[],

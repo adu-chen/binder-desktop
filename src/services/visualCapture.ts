@@ -54,6 +54,14 @@ const MAX_PREVIEW_CACHE = 12;
 const recentVisualCaptures = new Map<string, VisualCapturePreviewEntry>();
 
 /** 将本次前端刚捕获的视觉截图缓存在内存中（最多 12 张，零写盘），供聊天流 ToolCallCard 直接呈现给用户。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-025
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=CaptureKeyAndPreview | out=CachedCapturePreview | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-009
+ */
 export function cacheVisualCapturePreview(callId: string, result: VisualCaptureResultV1): void {
   const key = callId.trim();
   if (!key || !result.dataBase64) return;
@@ -72,6 +80,14 @@ export function cacheVisualCapturePreview(callId: string, result: VisualCaptureR
 }
 
 /** 按 toolCallId（兼容 `${turnId}-${callId}` 投影键）读取内存中的视觉截图预览。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-012
+ * type:     QUERY
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=CaptureKey | out=CachedCapturePreview | does_not=own_db_truth | consumer=BR-SYS-DATA-009
+ */
 export function getVisualCapturePreview(toolCallId: string): VisualCapturePreviewEntry | null {
   if (!toolCallId) return null;
   const direct = recentVisualCaptures.get(toolCallId);
@@ -809,6 +825,14 @@ function scaleCanvas(source: HTMLCanvasElement, factor: number): HTMLCanvasEleme
 /**
  * EMB-1-2（P0-4）：在 4 MiB 预算内确定性编码画布，禁止直接抛错。
  * 阶梯：PNG@DPR → PNG@1x（DPR>1）→ JPEG 0.85 → 0.75x JPEG 0.75 → 0.5x JPEG 0.65 → 明确失败。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-UI-BRIDGE-022
+ * type:     UTIL
+ * chain:    SYS-UI-BRIDGE
+ * rules:    []
+ * boundary: in=CanvasAndBudget | out=BudgetedEncodedImage | does_not=own_decision
  */
 export function encodeCanvasWithinBudget(
   canvas: HTMLCanvasElement,

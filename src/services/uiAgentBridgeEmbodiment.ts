@@ -22,6 +22,14 @@ import { getDocxV2Session } from "../docxEngine/index";
 import type { UiBridgeRequestV1, UiBridgeResponseV1 } from "./uiAgentBridge";
 
 /** 执行具身桥接 op；返回 null 表示非本模块负责的 op。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-022
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=EmbodimentOperation | out=EmbodimentOpResult | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-009
+ */
 export async function executeUiEmbodimentOp(
   req: UiBridgeRequestV1,
 ): Promise<UiBridgeResponseV1 | null> {

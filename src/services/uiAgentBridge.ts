@@ -143,6 +143,14 @@ export async function executeUiBridgeRequest(
 export { expandHtmlEmbedHtmlAssetOps, expandHtmlEmbedImageOps } from "./uiAgentBridgeUde";
 
 /** 启动前端 `UiAgentBridge` 监听（幂等，在 Workbench 挂载时调用）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-019
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=NoInput | out=BridgeDisposer | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-009
+ */
 export async function startUiAgentBridge(): Promise<void> {
   if (unlisteners.length > 0) return;
   if (startPromise) return startPromise;
@@ -226,6 +234,14 @@ export async function startUiAgentBridge(): Promise<void> {
 }
 
 /** 注销前端 `UiAgentBridge` 监听（Workbench 卸载时调用）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-020
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=NoInput | out=BridgeStopped | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-009
+ */
 export function stopUiAgentBridge(): void {
   bridgeGeneration += 1;
   for (const un of unlisteners) un();

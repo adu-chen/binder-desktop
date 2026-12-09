@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:35:13.400Z -->
+<!-- 最后生成时间：2026-12-09T18:35:55.618Z -->
 
 ### 模块编码表
 
@@ -2810,18 +2810,33 @@
 | BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-012 | EFFECT | BR-SYS-STATE-009 | src/offscreen/OffscreenRendererApp.tsx | 453 | - |
 | BR-SYS-OBS-003-EFFECT-SYS-SYS-UI-BRIDGE-016 | EFFECT | BR-SYS-OBS-003 | src/services/binderEvents.ts | 52 | - |
 | BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-006 | QUERY | BR-SYS-DATA-009 term_ref: TERM-AG-025 | src/services/layoutAuditProbe.ts | 255 | - |
-| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-007 | QUERY | BR-SYS-DATA-009 term_ref: TERM-AG-036 | src/services/surfaceRenderContract.ts | 190 | - |
-| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-008 | QUERY | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 209 | - |
-| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-009 | QUERY | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 229 | - |
-| BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-006 | RB | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 250 | - |
+| UTIL-SYS-SYS-UI-BRIDGE-019 | UTIL | [] | src/services/surfaceRenderContract.ts | 152 | - |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-017 | EFFECT | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 181 | - |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-018 | EFFECT | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 196 | - |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-011 | QUERY | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 210 | - |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-007 | QUERY | BR-SYS-DATA-009 term_ref: TERM-AG-036 | src/services/surfaceRenderContract.ts | 222 | - |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-008 | QUERY | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 241 | - |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-009 | QUERY | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 261 | - |
+| BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-006 | RB | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 282 | - |
 | BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-007, BR-SYS-STATE-009-API-SYS-SYS-UI-BRIDGE-007 | API | BR-SYS-VERIFY-002, BR-SYS-STATE-009 term_ref: TERM-SYS-003 | src/services/uiAgentBridge.ts | 78 | - |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-019 | EFFECT | BR-SYS-DATA-009 | src/services/uiAgentBridge.ts | 147 | - |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-020 | EFFECT | BR-SYS-DATA-009 | src/services/uiAgentBridge.ts | 238 | - |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-022 | EFFECT | BR-SYS-DATA-009 | src/services/uiAgentBridgeEmbodiment.ts | 26 | - |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-021 | EFFECT | BR-SYS-DATA-009 | src/services/uiAgentBridgeUde.ts | 26 | - |
+| UTIL-SYS-SYS-UI-BRIDGE-020 | UTIL | [] | src/services/uiAgentBridgeUde.ts | 556 | - |
+| UTIL-SYS-SYS-UI-BRIDGE-021 | UTIL | [] | src/services/uiAgentBridgeUde.ts | 618 | - |
 | BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-013 | EFFECT | BR-SYS-VERIFY-003 | src/services/uiCommandRegistry.ts | 260 | - |
 | BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-015 | EFFECT | BR-SYS-VERIFY-003 | src/services/uiCommandRegistry.ts | 278 | - |
 | BR-SYS-VERIFY-003-QUERY-SYS-SYS-UI-BRIDGE-010 | QUERY | BR-SYS-VERIFY-003 | src/services/uiCommandRegistry.ts | 298 | - |
 | BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-010 | API | BR-SYS-VERIFY-002 term_ref: TERM-SYS-004 | src/services/uiCommandRegistry.ts | 322 | - |
 | BR-SYS-VERIFY-002-GUARD-SYS-SYS-UI-BRIDGE-009 | GUARD | BR-SYS-VERIFY-002 term_ref: TERM-SYS-003 | src/services/uiInteractionLock.ts | 159 | - |
-| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-005 | QUERY | BR-SYS-DATA-009 term_ref: TERM-AG-024 | src/services/uiSnapshot.ts | 302 | - |
-| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-008, BR-SYS-DATA-009-API-SYS-SYS-UI-BRIDGE-008 | API | BR-SYS-VERIFY-002, BR-SYS-DATA-009 term_ref: TERM-AG-026 | src/services/visualCapture.ts | 329 | - |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-023 | EFFECT | BR-SYS-DATA-009 | src/services/uiSnapshot.ts | 156 | - |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-024 | EFFECT | BR-SYS-DATA-009 | src/services/uiSnapshot.ts | 171 | - |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-005 | QUERY | BR-SYS-DATA-009 term_ref: TERM-AG-024 | src/services/uiSnapshot.ts | 318 | - |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-025 | EFFECT | BR-SYS-DATA-009 | src/services/visualCapture.ts | 58 | - |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-012 | QUERY | BR-SYS-DATA-009 | src/services/visualCapture.ts | 84 | - |
+| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-008, BR-SYS-DATA-009-API-SYS-SYS-UI-BRIDGE-008 | API | BR-SYS-VERIFY-002, BR-SYS-DATA-009 term_ref: TERM-AG-026 | src/services/visualCapture.ts | 345 | - |
+| UTIL-SYS-SYS-UI-BRIDGE-022 | UTIL | [] | src/services/visualCapture.ts | 830 | - |
 | BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-007 | RB | BR-SYS-DATA-009 | src/store/layoutStore.ts | 166 | - |
 | BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-011 | EFFECT | BR-SYS-STATE-009 | src-tauri/src/ipc/offscreen_renderer.rs | 145 | - |
 | BR-SYS-DATA-009-DATA-SYS-SYS-UI-BRIDGE-001 | DATA | BR-SYS-DATA-009 term_ref: TERM-SYS-003 | src-tauri/src/ipc/ui_bridge.rs | 57 | - |
@@ -5370,16 +5385,27 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-008 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 209 |
-| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-009 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 229 |
-| BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-006 | RB | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 250 |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-017 | EFFECT | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 181 |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-018 | EFFECT | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 196 |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-011 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 210 |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-008 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 241 |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-009 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 261 |
+| BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-006 | RB | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 282 |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-019 | EFFECT | SYS-UI-BRIDGE | src/services/uiAgentBridge.ts | 147 |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-020 | EFFECT | SYS-UI-BRIDGE | src/services/uiAgentBridge.ts | 238 |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-022 | EFFECT | SYS-UI-BRIDGE | src/services/uiAgentBridgeEmbodiment.ts | 26 |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-021 | EFFECT | SYS-UI-BRIDGE | src/services/uiAgentBridgeUde.ts | 26 |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-023 | EFFECT | SYS-UI-BRIDGE | src/services/uiSnapshot.ts | 156 |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-024 | EFFECT | SYS-UI-BRIDGE | src/services/uiSnapshot.ts | 171 |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-025 | EFFECT | SYS-UI-BRIDGE | src/services/visualCapture.ts | 58 |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-012 | QUERY | SYS-UI-BRIDGE | src/services/visualCapture.ts | 84 |
 | BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-007 | RB | SYS-UI-BRIDGE | src/store/layoutStore.ts | 166 |
 
 #### BR-SYS-DATA-009 term_ref: TERM-AG-024
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-005 | QUERY | SYS-UI-BRIDGE | src/services/uiSnapshot.ts | 302 |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-005 | QUERY | SYS-UI-BRIDGE | src/services/uiSnapshot.ts | 318 |
 
 #### BR-SYS-DATA-009 term_ref: TERM-AG-025
 
@@ -5391,13 +5417,13 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-008, BR-SYS-DATA-009-API-SYS-SYS-UI-BRIDGE-008 | API | SYS-UI-BRIDGE | src/services/visualCapture.ts | 329 |
+| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-008, BR-SYS-DATA-009-API-SYS-SYS-UI-BRIDGE-008 | API | SYS-UI-BRIDGE | src/services/visualCapture.ts | 345 |
 
 #### BR-SYS-DATA-009 term_ref: TERM-AG-036
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-007 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 190 |
+| BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-007 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 222 |
 
 #### BR-SYS-DATA-009 term_ref: TERM-SYS-003
 
@@ -5666,7 +5692,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-007, BR-SYS-STATE-009-API-SYS-SYS-UI-BRIDGE-007 | API | SYS-UI-BRIDGE | src/services/uiAgentBridge.ts | 78 |
-| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-008, BR-SYS-DATA-009-API-SYS-SYS-UI-BRIDGE-008 | API | SYS-UI-BRIDGE | src/services/visualCapture.ts | 329 |
+| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-008, BR-SYS-DATA-009-API-SYS-SYS-UI-BRIDGE-008 | API | SYS-UI-BRIDGE | src/services/visualCapture.ts | 345 |
 
 #### BR-SYS-VERIFY-002 term_ref: TERM-SYS-003
 
@@ -7171,6 +7197,10 @@
 | UTIL-SYS-SYS-ACTION-BUS-016 | src/services/surfaces/flowSliceSurface.ts | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-ACTION-BUS-017 | src/services/surfaces/htmlCanvasSurface.ts | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-ACTION-BUS-018 | src/services/surfaces/xlsxSheetSurface.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-UI-BRIDGE-019 | src/services/surfaceRenderContract.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-UI-BRIDGE-020 | src/services/uiAgentBridgeUde.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-UI-BRIDGE-021 | src/services/uiAgentBridgeUde.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-UI-BRIDGE-022 | src/services/visualCapture.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

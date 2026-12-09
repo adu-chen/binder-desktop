@@ -154,3 +154,35 @@ codes: UTIL-SYS-SYS-ACTION-BUS-018
 已采取动作: 保留纯工具标注；系统语义归调用方与 BR-SYS-DATA-009 / BR-SYS-OBS-003。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-SYS-SYS-UI-BRIDGE-019
+文件: src/services/surfaceRenderContract.ts
+分类: VALID_EMPTY
+原因: waitForNextPaint 为纯展开/画布编码/等待函数（返回新值或只读输入，不改参数），无系统业务策略所有权。
+已采取动作: 保留纯工具标注；UI 桥语义归调用方与 BR-SYS-DATA-009。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-SYS-SYS-UI-BRIDGE-020
+文件: src/services/uiAgentBridgeUde.ts
+分类: VALID_EMPTY
+原因: expandHtmlEmbedImageOps 为纯展开/画布编码/等待函数（返回新值或只读输入，不改参数），无系统业务策略所有权。
+已采取动作: 保留纯工具标注；UI 桥语义归调用方与 BR-SYS-DATA-009。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-SYS-SYS-UI-BRIDGE-021
+文件: src/services/uiAgentBridgeUde.ts
+分类: VALID_EMPTY
+原因: expandHtmlEmbedHtmlAssetOps 为纯展开/画布编码/等待函数（返回新值或只读输入，不改参数），无系统业务策略所有权。
+已采取动作: 保留纯工具标注；UI 桥语义归调用方与 BR-SYS-DATA-009。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-SYS-SYS-UI-BRIDGE-022
+文件: src/services/visualCapture.ts
+分类: VALID_EMPTY
+原因: encodeCanvasWithinBudget 为纯展开/画布编码/等待函数（返回新值或只读输入，不改参数），无系统业务策略所有权。
+已采取动作: 保留纯工具标注；UI 桥语义归调用方与 BR-SYS-DATA-009。
+需要人类介入: 否
+已解决: 否
