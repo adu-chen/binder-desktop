@@ -58,6 +58,14 @@ export function decodeHtmlText(raw: string): string {
  * - 至少存在一处文本节点差异。
  * 返回 `null` 表示存在结构性变化，调用方应回退全量重载。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-211
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PrevSourceAndNextSource | out=TextNodeHotPatchList | does_not=own_decision
+ */
 export function computeTextNodeHotPatches(
   prevSource: string,
   prevMap: HtmlParseMap,
@@ -104,6 +112,14 @@ function escapeRegExp(value: string): string {
 }
 
 /** 查找替换的纯函数匹配器（大小写/全词/计数）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-212
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HtmlSourceAndQuery | out=HtmlMatchList | does_not=own_decision
+ */
 export function findHtmlMatches(
   source: string,
   query: string,
@@ -124,6 +140,14 @@ export function findHtmlMatches(
   return matches;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-213
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HaystackAndNeedle | out=OccurrenceCount | does_not=own_decision
+ */
 export function countOccurrences(haystack: string, needle: string): number {
   if (!needle) return 0;
   let count = 0;
@@ -140,6 +164,14 @@ export function countOccurrences(haystack: string, needle: string): number {
 /**
  * 为「替换当前项」构造唯一 oldText/newText：从命中处向两侧扩展上下文，
  * 直到该片段在整篇源码中唯一，避免 `str_replace` 因歧义被拒绝。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-214
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HtmlSourceAndReplacement | out=ReplaceSnippet | does_not=own_decision
  */
 export function buildUniqueReplaceSnippet(
   source: string,
@@ -162,6 +194,14 @@ export function buildUniqueReplaceSnippet(
 }
 
 /** 读取起始标签内联 style 中的某个属性值（用于格式按钮的 toggle 判定）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-215
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=StartTagAndProperty | out=StylePropertyValueOrNull | does_not=own_decision
+ */
 export function readInlineStyleValue(startTagRaw: string, property: string): string | null {
   const match = /\bstyle\s*=\s*("([^"]*)"|'([^']*)')/i.exec(startTagRaw);
   if (!match) return null;
@@ -219,6 +259,14 @@ function makeCell(): P5Node {
  * 画布表格增删行列：在表格 outerHTML 上做最小结构改动后序列化，
  * 由调用方用 `replace_element` 写回（仍走事务日志）。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-216
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TableHtmlAndTableAction | out=MutatedTableHtml | does_not=own_decision
+ */
 export function mutateTableHtml(
   tableHtml: string,
   action: "addRow" | "delRow" | "addCol" | "delCol",
@@ -268,6 +316,14 @@ export function mutateTableHtml(
 }
 
 /** ED-HTML-2-3：链接地址校验（空串表示取消链接）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-217
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=LinkHrefValue | out=ValidatedHrefOrNull | does_not=own_decision
+ */
 export function validateLinkHref(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
@@ -276,6 +332,14 @@ export function validateLinkHref(value: string): string | null {
 }
 
 /** ED-HTML-2-3：工作区相对图片路径校验。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-218
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=AssetPathValue | out=ValidatedAssetPathOrNull | does_not=own_decision
+ */
 export function validateWorkspaceAssetPath(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return "路径不能为空";
@@ -286,6 +350,14 @@ export function validateWorkspaceAssetPath(value: string): string | null {
 }
 
 /** 读取起始标签内某个属性的原始值（不解析实体）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-219
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=StartTagAndAttributeName | out=AttributeValueOrNull | does_not=own_decision
+ */
 export function readAttributeValue(startTagRaw: string, name: string): string | null {
   const regex = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=\\s*("([^"]*)"|'([^']*)')`, "i");
   const match = regex.exec(startTagRaw);
@@ -293,6 +365,14 @@ export function readAttributeValue(startTagRaw: string, name: string): string | 
 }
 
 /** 把文档相对目录与 HTML 内相对引用合成为工作区相对路径（拒绝越界 `..`）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-220
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocRelPathAndReference | out=WorkspaceRelativePathOrNull | does_not=own_decision
+ */
 export function resolveWorkspaceRelativePath(docRelPath: string, reference: string): string | null {
   const ref = reference.trim();
   if (!ref || /^[a-z][a-z0-9+.-]*:/i.test(ref) || ref.startsWith("/")) return null;

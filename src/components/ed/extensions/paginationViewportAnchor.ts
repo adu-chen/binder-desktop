@@ -40,6 +40,14 @@ function finitePositiveOrOne(value: number): number {
  * 把滚动容器的 border rect 收窄为实际 client viewport。输出仍是屏幕 CSS px，
  * 可直接与 Selection Range 的 rect 比较；内容 CSS zoom 不参与换算。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-191
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ClientViewportMeasurement | out=ViewportRect | does_not=own_decision
+ */
 export function computeClientViewportRect(measurement: ClientViewportMeasurement): ViewportRect | null {
   const { borderRect } = measurement;
   if (
@@ -75,6 +83,14 @@ function isFiniteViewportRect(rect: ViewportRect): boolean {
  * 光标已经完整可见时，允许至多 1 屏幕像素的亚像素测量误差。超过容差的任何方向越界均须
  * 交还 ProseMirror 原生 scrollIntoView，以保留真实越界后的自动跟随。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-192
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RenderedRectAndViewportRect | out=InsideViewportBoolean | does_not=own_decision
+ */
 export function isRenderedRectInsideViewport(
   renderedRect: ViewportRect,
   viewportRect: ViewportRect,
@@ -93,6 +109,14 @@ export function isRenderedRectInsideViewport(
 }
 
 /** 最终选区同步后，只有单击形成的分页折叠文本光标可以建立输入滚动保护周期。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-193
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PointerScrollInput | out=ArmScrollBoolean | does_not=own_decision
+ */
 export function shouldArmPointerActivatedInputScroll(input: {
   button: number;
   clickCount: number;
@@ -117,6 +141,14 @@ export function shouldArmPointerActivatedInputScroll(input: {
     && input.activationPoint.y <= viewport.bottom;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-194
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PaginatedSelectionInput | out=SuppressScrollBoolean | does_not=own_decision
+ */
 export function shouldSuppressPaginatedSelectionScroll(input: {
   paginated: boolean;
   loading: boolean;
@@ -137,6 +169,14 @@ export function shouldSuppressPaginatedSelectionScroll(input: {
 /**
  * 指针是可信的屏幕坐标；Range 在 WKWebView/CSS zoom 下可能是未缩放坐标。以激活时 Range 为原点，
  * 只换算后续 Range 的相对位移，可避开绝对坐标空间偏差。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-195
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PointerCaretInput | out=CaretRectEstimate | does_not=own_decision
  */
 export function estimatePointerActivatedCaretRect(input: {
   activationPoint: ViewportPoint;
@@ -181,6 +221,14 @@ export function estimatePointerActivatedCaretRect(input: {
  * 指针激活周期内，只要每次文档变化后的估算光标仍可见且用户没有主动滚动，就持续吞掉冗余滚动。
  * 不按字符数计数；真正越界后自然释放给 ProseMirror。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-196
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PointerScrollInput | out=SuppressScrollBoolean | does_not=own_decision
+ */
 export function shouldSuppressPointerActivatedInputScroll(input: {
   documentChangedSinceLastDecision: boolean;
   scrollTopAtPointer: number;
@@ -204,6 +252,14 @@ export function shouldSuppressPointerActivatedInputScroll(input: {
 }
 
 /** 只有非零且有限的比例可用于补偿；容器未缩放时应为 1。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-197
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ScrollPixelRatio | out=NormalizedScrollRatio | does_not=own_decision
+ */
 export function normalizeViewportPixelsPerScrollPixel(value: number): number {
   return Number.isFinite(value) && value > 0 ? value : 1;
 }
@@ -212,6 +268,14 @@ export function normalizeViewportPixelsPerScrollPixel(value: number): number {
  * 令锚点回到提交前的屏幕 Y 所需的 scrollTop 增量。
  * afterTop 更大表示分页缝把锚点向下推，因此 scrollTop 应正向增加。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-198
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ViewportAnchorMeasurement | out=ScrollDeltaPx | does_not=own_decision
+ */
 export function computeViewportAnchorScrollDelta(measurement: ViewportAnchorMeasurement): number {
   const scale = normalizeViewportPixelsPerScrollPixel(measurement.viewportPixelsPerScrollPixel);
   const delta = (measurement.afterTop - measurement.beforeTop) / scale;
@@ -219,6 +283,14 @@ export function computeViewportAnchorScrollDelta(measurement: ViewportAnchorMeas
 }
 
 /** 低于半个屏幕像素的差异不写 scrollTop，避免测量小数噪声造成新一轮视觉抖动。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-199
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ScrollDeltaPx | out=ApplyCorrectionBoolean | does_not=own_decision
+ */
 export function shouldApplyViewportAnchorCorrection(delta: number): boolean {
   return Number.isFinite(delta) && Math.abs(delta) > 0.5;
 }
@@ -226,6 +298,14 @@ export function shouldApplyViewportAnchorCorrection(delta: number): boolean {
 /**
  * 把残差补偿写入滚动容器的合法范围。浏览器本身也会钳制 scrollTop，但纯逻辑先钳制可避免
  * 在顶部/底部反复写入不可达值并触发额外 scroll 事件。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-200
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ViewportScrollClampInput | out=ClampedScrollTop | does_not=own_decision
  */
 export function computeClampedViewportScrollTop(input: {
   currentScrollTop: number;

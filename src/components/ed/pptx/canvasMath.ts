@@ -22,6 +22,14 @@ export interface SmartGuide {
 
 const MIN_EXTENT_EMU = 180000;
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-201
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EmuBoxAndResizeDelta | out=ResizedEmuBox | does_not=own_decision
+ */
 export function computeResizedRect(
   orig: EmuBox,
   handle: ResizeHandle,
@@ -70,6 +78,14 @@ export function computeResizedRect(
   return { x, y, cx, cy };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-202
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=MovingEmuBoxAndSiblingBoxes | out=SnappedEmuBox | does_not=own_decision
+ */
 export function computeSmartSnap(
   moving: EmuBox,
   others: EmuBox[],
@@ -146,6 +162,14 @@ export function computeSmartSnap(
   return { snappedX, snappedY, guides };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-203
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=CenterAndClientPoint | out=Rotation60000ths | does_not=own_decision
+ */
 export function computeRotation60000ths(
   centerX: number,
   centerY: number,
@@ -163,11 +187,27 @@ export function computeRotation60000ths(
   return Math.round(deg * 60000);
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-204
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EmuBoxAndEmuBox | out=IntersectBoolean | does_not=own_decision
+ */
 export function rectsIntersect(a: EmuBox, b: EmuBox): boolean {
   return a.x < b.x + b.cx && a.x + a.cx > b.x && a.y < b.y + b.cy && a.y + a.cy > b.y;
 }
 
 /** Bounding box of a multi-selection, in slide EMU. Returns a zero box for an empty list. */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-205
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EmuBoxList | out=BoundingEmuBox | does_not=own_decision
+ */
 export function boundingBox(boxes: EmuBox[]): EmuBox {
   if (boxes.length === 0) return { x: 0, y: 0, cx: 0, cy: 0 };
   let minX = Infinity;
@@ -186,6 +226,14 @@ export function boundingBox(boxes: EmuBox[]): EmuBox {
 /**
  * Align each box to `container` (the multi-selection bounding box, or the slide rect when only
  * one object is selected) without changing its size. Pure math on slide EMU.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-206
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EmuBoxesAndAlignMode | out=AlignedEmuBoxes | does_not=own_decision
  */
 export function alignBoxes(boxes: EmuBox[], mode: AlignMode, container: EmuBox): EmuBox[] {
   return boxes.map((box) => {
@@ -210,6 +258,14 @@ export function alignBoxes(boxes: EmuBox[], mode: AlignMode, container: EmuBox):
  * Equal-gap distribution: the first/last boxes stay put and the inner boxes are placed so the
  * empty gaps between neighbours are identical (PowerPoint's "distribute" semantics, not equal
  * centre spacing). Requires ≥3 boxes; fewer are returned unchanged.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-207
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EmuBoxesAndAxis | out=DistributedEmuBoxes | does_not=own_decision
  */
 export function distributeBoxes(boxes: EmuBox[], axis: DistributeAxis): EmuBox[] {
   const next = boxes.map((box) => ({ ...box }));
@@ -245,6 +301,14 @@ type SetGeometryOp = Extract<PptxOp, { kind: "set_geometry" }>;
  * Build the `set_geometry` batch for a multi-selection. The whole array is handed to
  * `doc.pptx_apply_ops` once, so one undo step covers the entire align/distribute action.
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-208
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideObjectsAndRotation | out=GeometryBatchOps | does_not=own_decision
+ */
 export function buildGeometryBatchOps(
   objects: Array<{ refId: SlideObjectRef; rot: number }>,
   boxes: EmuBox[],
@@ -270,6 +334,14 @@ export function buildGeometryBatchOps(
  * Paste geometry plan for the in-memory multi-object clipboard: every entry is shifted by the
  * same cascade offset (offsetEmu × cascade) and clamped inside the slide. Sizes are preserved.
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-209
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EmuBoxesAndSlideSize | out=ClipboardPastePlan | does_not=own_decision
+ */
 export function planClipboardPaste(
   entries: EmuBox[],
   slideSize: { cx: number; cy: number },
@@ -288,6 +360,14 @@ export function planClipboardPaste(
  * Hit-test a canvas point (slide EMU) against projected table cell rects. `tableCells` only
  * contains origin cells; merged continuations are skipped and origin rects already carry the
  * full span, so a merged cell hits as one span rect.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-210
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TableCellRectsAndPoint | out=TableCellHitOrNull | does_not=own_decision
  */
 export function hitTestTableCell(
   cells: readonly TableCellRect[] | null | undefined,

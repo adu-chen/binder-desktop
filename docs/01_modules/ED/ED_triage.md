@@ -1330,3 +1330,243 @@ codes: UTIL-ED-ED-EDIT-190
 已采取动作: 保留纯工具标注；剪贴板与图片语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-191
+文件: src/components/ed/extensions/paginationViewportAnchor.ts
+分类: VALID_EMPTY
+原因: computeClientViewportRect 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-192
+文件: src/components/ed/extensions/paginationViewportAnchor.ts
+分类: VALID_EMPTY
+原因: isRenderedRectInsideViewport 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-193
+文件: src/components/ed/extensions/paginationViewportAnchor.ts
+分类: VALID_EMPTY
+原因: shouldArmPointerActivatedInputScroll 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-194
+文件: src/components/ed/extensions/paginationViewportAnchor.ts
+分类: VALID_EMPTY
+原因: shouldSuppressPaginatedSelectionScroll 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-195
+文件: src/components/ed/extensions/paginationViewportAnchor.ts
+分类: VALID_EMPTY
+原因: estimatePointerActivatedCaretRect 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-196
+文件: src/components/ed/extensions/paginationViewportAnchor.ts
+分类: VALID_EMPTY
+原因: shouldSuppressPointerActivatedInputScroll 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-197
+文件: src/components/ed/extensions/paginationViewportAnchor.ts
+分类: VALID_EMPTY
+原因: normalizeViewportPixelsPerScrollPixel 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-198
+文件: src/components/ed/extensions/paginationViewportAnchor.ts
+分类: VALID_EMPTY
+原因: computeViewportAnchorScrollDelta 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-199
+文件: src/components/ed/extensions/paginationViewportAnchor.ts
+分类: VALID_EMPTY
+原因: shouldApplyViewportAnchorCorrection 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-200
+文件: src/components/ed/extensions/paginationViewportAnchor.ts
+分类: VALID_EMPTY
+原因: computeClampedViewportScrollTop 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-201
+文件: src/components/ed/pptx/canvasMath.ts
+分类: VALID_EMPTY
+原因: computeResizedRect 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-202
+文件: src/components/ed/pptx/canvasMath.ts
+分类: VALID_EMPTY
+原因: computeSmartSnap 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-203
+文件: src/components/ed/pptx/canvasMath.ts
+分类: VALID_EMPTY
+原因: computeRotation60000ths 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-204
+文件: src/components/ed/pptx/canvasMath.ts
+分类: VALID_EMPTY
+原因: rectsIntersect 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-205
+文件: src/components/ed/pptx/canvasMath.ts
+分类: VALID_EMPTY
+原因: boundingBox 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-206
+文件: src/components/ed/pptx/canvasMath.ts
+分类: VALID_EMPTY
+原因: alignBoxes 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-207
+文件: src/components/ed/pptx/canvasMath.ts
+分类: VALID_EMPTY
+原因: distributeBoxes 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-208
+文件: src/components/ed/pptx/canvasMath.ts
+分类: VALID_EMPTY
+原因: buildGeometryBatchOps 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-209
+文件: src/components/ed/pptx/canvasMath.ts
+分类: VALID_EMPTY
+原因: planClipboardPaste 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-210
+文件: src/components/ed/pptx/canvasMath.ts
+分类: VALID_EMPTY
+原因: hitTestTableCell 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-211
+文件: src/components/ed/html/htmlSourceSync.ts
+分类: VALID_EMPTY
+原因: computeTextNodeHotPatches 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-212
+文件: src/components/ed/html/htmlSourceSync.ts
+分类: VALID_EMPTY
+原因: findHtmlMatches 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-213
+文件: src/components/ed/html/htmlSourceSync.ts
+分类: VALID_EMPTY
+原因: countOccurrences 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-214
+文件: src/components/ed/html/htmlSourceSync.ts
+分类: VALID_EMPTY
+原因: buildUniqueReplaceSnippet 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-215
+文件: src/components/ed/html/htmlSourceSync.ts
+分类: VALID_EMPTY
+原因: readInlineStyleValue 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-216
+文件: src/components/ed/html/htmlSourceSync.ts
+分类: VALID_EMPTY
+原因: mutateTableHtml 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-217
+文件: src/components/ed/html/htmlSourceSync.ts
+分类: VALID_EMPTY
+原因: validateLinkHref 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-218
+文件: src/components/ed/html/htmlSourceSync.ts
+分类: VALID_EMPTY
+原因: validateWorkspaceAssetPath 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-219
+文件: src/components/ed/html/htmlSourceSync.ts
+分类: VALID_EMPTY
+原因: readAttributeValue 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-220
+文件: src/components/ed/html/htmlSourceSync.ts
+分类: VALID_EMPTY
+原因: resolveWorkspaceRelativePath 为纯几何/源码处理函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

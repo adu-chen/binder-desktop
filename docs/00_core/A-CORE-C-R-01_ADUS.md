@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T17:46:02.687Z -->
+<!-- 最后生成时间：2026-12-09T17:47:43.200Z -->
 
 ### 模块编码表
 
@@ -620,12 +620,12 @@
 | BR-AG-DATA-005 | DATA | AG-TURN | docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md | registered | src-tauri/src/ag/blocks.rs::reading_projection_preserves_order_cells_entities_and_avoids_nested_duplicates, src-tauri/src/ag/context.rs::budget_exact_threshold_uses_one_global_rounding_step, src-tauri/src/ag/context.rs::budget_ledger_matches_wire_unicode_escaping_and_unknown_layers, src-tauri/src/ag/context.rs::measure_prompt_budget_strips_image_base64_and_charges_fixed_image_tokens, src-tauri/src/ag/context.rs::oversized_latest_history_keeps_user_and_marks_unicode_answer_excerpt, src-tauri/src/ag/context.rs::select_recent_history_keeps_newest_drops_oldest, src-tauri/src/ag/edit_runtime_tests.rs::block_ops_accepts_long_chapter_within_single_call_cap, src-tauri/src/ag/prompt_runtime.rs::budget_stages_and_safe_failure_do_not_include_content, src-tauri/src/ag/prompt_runtime.rs::continuation_reserve_does_not_erase_short_conversation_history, src-tauri/src/ag/prompt_runtime.rs::long_current_doc_edit_guard_allows_after_read_tool, src-tauri/src/ag/prompt_runtime.rs::long_current_doc_uses_manifest_and_requires_tool_read_before_edit, src-tauri/src/ag/prompt_runtime.rs::rejected_output_budget_is_learned_downward_only, src-tauri/src/ag/prompt_runtime.rs::round_output_budget_converges_tool_audit_and_post_decision_rounds, src-tauri/src/ag/tool_exec.rs::read_doc_blocks_scope_returns_only_selected_blocks_without_full_content, src-tauri/src/ag/turn_events.rs::budget_checkpoints_keep_stage_and_ordinals_across_emitter_recreation, src-tauri/src/ag/turn_prompt.rs::history_fitting_counts_escaping_and_keeps_current_request_references_and_receipts, src-tauri/src/ag/turn_prompt.rs::production_history_assembly_preserves_long_prior_answer_without_a_second_budget, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_budget_denial_stops_before_first_or_next_model_call, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_long_history_survives_initial_and_tool_continuation_without_authority_change, src-tauri/src/ag/turn_tool_loop.rs::shrink_session_history_decrements_remaining_excess_and_preserves_newest_turn, src/components/ag/AgentUI.test.tsx::selects the isolated budget scenario and separates internal counts from safe events |
 | BR-AST-DATA-001 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/store.rs::active_excludes_revoked_management_sees_all, src-tauri/src/ast/store.rs::queries_are_workspace_scoped |
 | BR-AST-STATE-001 | STATE | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/capture.rs::capture_writes_visible_traceable_entry_and_rejects_incomplete, src-tauri/src/ast/capture.rs::revoke_stops_supply_and_is_irreversible, src-tauri/src/ast/capture.rs::sm_ast01_matrix_and_revoke_irreversible |
-| BR-AST-DATA-002 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/supply.rs::empty_when_no_memory, src-tauri/src/ast/supply.rs::supply_inside_active_trace_context_backfills_trace_id, src-tauri/src/ast/supply.rs::supply_with_trace_emits_explicit_trace_and_session_id |
-| BR-AST-DATA-003 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/user.rs::rejects_project_facts_and_session_context_in_user_scope, src-tauri/src/ast/user.rs::user_scope_has_no_workspace_dimension |
-| BR-AST-DATA-004 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/capture.rs::capture_dedupes_and_enforces_workspace_limit |
-| BR-AST-DATA-005 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/session.rs::fork_clones_active_entries_with_new_ids_and_keeps_origin, src-tauri/src/ast/session.rs::purge_removes_active_and_revoked_rows_for_session_only, src-tauri/src/ast/session.rs::writes_lists_and_isolates_by_workspace_and_session |
-| BR-AST-DATA-006 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/tier_guard.rs::auto_user_is_forbidden, src-tauri/src/ast/tier_guard.rs::explicit_long_term_declaration_keeps_user_scope, src-tauri/src/ast/tier_guard.rs::invalid_scope_defaults_to_session, src-tauri/src/ast/tier_guard.rs::temporary_test_signal_forces_session, src-tauri/src/ast/tier_guard.rs::user_fact_downgrades_to_workspace |
-| BR-AST-STATE-002 | STATE | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | MISSING |
+| BR-AST-DATA-002 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/supply.rs::empty_when_no_memory, src-tauri/src/ast/supply.rs::supply_includes_session_bucket_only_when_session_id_present, src-tauri/src/ast/supply.rs::supply_inside_active_trace_context_backfills_trace_id, src-tauri/src/ast/supply.rs::supply_with_trace_emits_explicit_trace_and_session_id |
+| BR-AST-DATA-003 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/reclassify.rs::reclassify_rejects_fact_to_user, src-tauri/src/ast/user.rs::rejects_project_facts_and_session_context_in_user_scope, src-tauri/src/ast/user.rs::user_scope_has_no_workspace_dimension |
+| BR-AST-DATA-004 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/capture.rs::capture_dedupes_and_enforces_workspace_limit, src-tauri/src/ast/session.rs::revoked_auto_fingerprint_is_suppressed_but_explicit_can_rewrite |
+| BR-AST-DATA-005 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/reclassify.rs::session_to_workspace_upgrade_keeps_origin_and_marks_confirmed, src-tauri/src/ast/session.rs::fork_clones_active_entries_with_new_ids_and_keeps_origin, src-tauri/src/ast/session.rs::purge_removes_active_and_revoked_rows_for_session_only, src-tauri/src/ast/session.rs::revoked_auto_fingerprint_is_suppressed_but_explicit_can_rewrite, src-tauri/src/ast/session.rs::writes_lists_and_isolates_by_workspace_and_session, src-tauri/src/ast/supply.rs::supply_includes_session_bucket_only_when_session_id_present, src-tauri/src/db/mod.rs::migration_v32_adds_session_memory_entries |
+| BR-AST-DATA-006 | DATA | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/reclassify.rs::workspace_to_session_downgrade_leaves_revoked_fingerprint_barrier, src-tauri/src/ast/tier_guard.rs::auto_user_is_forbidden, src-tauri/src/ast/tier_guard.rs::explicit_long_term_declaration_keeps_user_scope, src-tauri/src/ast/tier_guard.rs::invalid_scope_defaults_to_session, src-tauri/src/ast/tier_guard.rs::temporary_test_signal_forces_session, src-tauri/src/ast/tier_guard.rs::user_fact_downgrades_to_workspace |
+| BR-AST-STATE-002 | STATE | AST-MEMORY | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md | registered | src-tauri/src/ast/reclassify.rs::reclassify_rejects_fact_to_user, src-tauri/src/ast/reclassify.rs::session_to_workspace_upgrade_keeps_origin_and_marks_confirmed, src-tauri/src/ast/reclassify.rs::workspace_to_session_downgrade_leaves_revoked_fingerprint_barrier |
 | BR-CBT-STATE-001 | STATE | CBT-BUILD | docs/01_modules/CBT/A-CBT-M-T-01_构建技术设计.md | registered | src-tauri/src/cbt/build.rs::failure_pauses_interrupt_anywhere_terminals_frozen, src-tauri/src/cbt/build.rs::fallback_out_is_output_signal_never_transitions, src-tauri/src/cbt/build.rs::lifecycle_requires_plan_confirm_and_adjudication |
 | BR-CBT-DATA-001 | DATA | CBT-BUILD | docs/01_modules/CBT/A-CBT-M-T-01_构建技术设计.md | registered | src-tauri/src/cbt/apply.rs::new_doc_empty_baseline_modify_has_baseline_no_file_write, src-tauri/src/cbt/apply.rs::proposals_preserve_task_order_for_per_item_adjudication |
 | BR-CBT-PERSIST-001 | PERSIST | CBT-BUILD | docs/01_modules/CBT/A-CBT-M-T-01_构建技术设计.md | registered | src-tauri/src/cbt/build.rs::run_persistence_recovers_non_terminal_only |
@@ -683,7 +683,7 @@
 | BR-SYS-DATA-007 | DATA | REF-INJECT, AST-MEMORY | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ast/store.rs::manageable_listing_serves_explicit_selection, src-tauri/src/reference/context.rs::file_external_content_is_capped, src-tauri/src/reference/context.rs::file_payload_injects_external_content_when_read, src-tauri/src/reference/context.rs::file_payload_without_content_stays_metadata_only, src/services/referencePayload.test.ts::constructs memory reference and routes through insert bus, src/services/referencePayload.test.ts::keeps external read content on file reference (data-only) |
 | BR-SYS-DATA-008 | DATA | AG-TURN, AG-TOOL, ED-EDIT, DE-DIFF | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ag/tool_exec.rs::evidence_ledger_is_derived_from_runtime_context_and_successful_readonly_tools, src-tauri/src/ag/turn_runtime.rs::agent_context_facts_fail_closed_on_logical_state_drift, src-tauri/src/ag/turn_runtime.rs::context_v2_preview_facts_are_derived_and_bounded, src-tauri/src/ag/turn_runtime.rs::context_v2_strict_identity_availability_and_version_dispatch, src/services/agRuntime.test.ts::freezes LogicalState session facts, explicit selection, and proposal state without document body, src/services/agRuntime.test.ts::projects previewed cards as facts and omits queued previews |
 | BR-SYS-DATA-002 | DATA | DATA-MIGRATE | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/types/mod.rs::diff_projection_serializes_complete_shared_contract, src-tauri/src/types/mod.rs::diff_status_enum_set_is_single_source, src-tauri/src/types/mod.rs::reference_payload_file_serde_roundtrip, src-tauri/src/types/mod.rs::reference_payload_serde_roundtrip, src-tauri/src/types/mod.rs::shared_structs_serde_roundtrip |
-| BR-SYS-PERSIST-001 | PERSIST | DATA-MIGRATE | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ag/target_set.rs::task_run_targets_persist_monotonically_with_provenance, src-tauri/src/db/mod.rs::control_state_survives_restart, src-tauri/src/db/mod.rs::migration_is_monotonic_and_idempotent, src-tauri/src/db/mod.rs::migration_v20_accepts_identical_rows, src-tauri/src/db/mod.rs::migration_v20_preserves_real_seven_column_events_from_v18_and_v19, src-tauri/src/db/mod.rs::migration_v20_rolls_back_missing_identity_and_conflicting_facts, src-tauri/src/db/mod.rs::migration_v21_adds_page_setup_json_column_to_ed_session_snapshots, src-tauri/src/db/mod.rs::migration_v31_adds_session_checkpoints_and_fork_lineage, src-tauri/src/db/mod.rs::open_and_migrate_enables_wal_and_concurrency_pragmas |
+| BR-SYS-PERSIST-001 | PERSIST | DATA-MIGRATE | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ag/target_set.rs::task_run_targets_persist_monotonically_with_provenance, src-tauri/src/db/mod.rs::control_state_survives_restart, src-tauri/src/db/mod.rs::migration_is_monotonic_and_idempotent, src-tauri/src/db/mod.rs::migration_v20_accepts_identical_rows, src-tauri/src/db/mod.rs::migration_v20_preserves_real_seven_column_events_from_v18_and_v19, src-tauri/src/db/mod.rs::migration_v20_rolls_back_missing_identity_and_conflicting_facts, src-tauri/src/db/mod.rs::migration_v21_adds_page_setup_json_column_to_ed_session_snapshots, src-tauri/src/db/mod.rs::migration_v31_adds_session_checkpoints_and_fork_lineage, src-tauri/src/db/mod.rs::migration_v32_adds_session_memory_entries, src-tauri/src/db/mod.rs::open_and_migrate_enables_wal_and_concurrency_pragmas |
 | BR-SYS-DATA-009 | DATA | SYS-UI-BRIDGE | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ipc/ui_bridge.rs::ui_bridge_request_clamps_timeout_and_roundtrips_json, src/services/systemRuntime.test.ts::F1-layoutAudit: 表格单元格 1.08x 紧排不误报 error，压字 (<1.0x) 仍报错；Callout 容器不与子段落双报；学术封面不误报宋体回退且正文宋体按文档去重为 1 条, src/services/systemRuntime.test.ts::F1-uiAgentBridge: docx_ude_stage 正式提交回传 postEditRevision=liveRevision+1 与 postEditContentHash 对齐，dryRun 保持 liveRevision, src/services/systemRuntime.test.ts::F1-uiAgentBridge: 已打开 BDocx 标签执行 ude_stage 时 baseContentHash 返回 edStore 逻辑哈希而非 UDE doc-v1 哈希, src/services/systemRuntime.test.ts::F2-layoutAudit: 表格 6px 微溢出不误报，真塌陷单表仅报 1 条 error 不刷子格，非溢出表内单格超宽仍报，且表元短文豁免 orphan_line, src/services/systemRuntime.test.ts::F3-pageGeometry: 锚定 .rm-page-gap-gutter 物理边界，短内容封面页返回完整 A4 页高而非 212px 扁条, src/services/systemRuntime.test.ts::collectUiSnapshot 读取工作台投影、标签与纯本地视图辅助态且不写盘, src/services/systemRuntime.test.ts::内置宿主按 dom-pages > docx > flow 优先级注册，且幂等不重复 |
 | BR-SYS-DATA-010 | DATA | SYS-ACTION-BUS | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/action_engine/registry.rs::registry_rejects_duplicates_and_tracks_ui_mounted_availability, src-tauri/src/action_engine/spec.rs::action_spec_roundtrip_and_schema_validation_reports_field_level_errors, src-tauri/tests/sm_broadcast.rs::action_engine_v2_end_to_end_red_team_and_nfr_benchmarks |
 | BR-SYS-DATA-011 | DATA | REF-INJECT, AG-TURN | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ag/attachments.rs::stage_unstage_and_build_multimodal_user_content_enforces_isolation_and_modality_gate |
@@ -1759,6 +1759,16 @@
 | BR-ED-DATA-007-DATA-ED-ED-EDIT-018 | DATA | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005 | src/components/ed/extensions/TableCellShading.ts | 37 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-002, BR-ED-DATA-007-DATA-ED-ED-EDIT-002 | DATA | BR-ED-DATA-001, BR-ED-DATA-007 term_ref: TERM-ED-001, TERM-ED-007 | src/components/ed/extensions/TableIdExtension.ts | 18 | - |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-376 | QUERY | BR-ED-DATA-003 | src/components/ed/extensions/paginationFastPath.ts | 39 | - |
+| UTIL-ED-ED-EDIT-191 | UTIL | [] | src/components/ed/extensions/paginationViewportAnchor.ts | 44 | - |
+| UTIL-ED-ED-EDIT-192 | UTIL | [] | src/components/ed/extensions/paginationViewportAnchor.ts | 87 | - |
+| UTIL-ED-ED-EDIT-193 | UTIL | [] | src/components/ed/extensions/paginationViewportAnchor.ts | 113 | - |
+| UTIL-ED-ED-EDIT-194 | UTIL | [] | src/components/ed/extensions/paginationViewportAnchor.ts | 145 | - |
+| UTIL-ED-ED-EDIT-195 | UTIL | [] | src/components/ed/extensions/paginationViewportAnchor.ts | 174 | - |
+| UTIL-ED-ED-EDIT-196 | UTIL | [] | src/components/ed/extensions/paginationViewportAnchor.ts | 225 | - |
+| UTIL-ED-ED-EDIT-197 | UTIL | [] | src/components/ed/extensions/paginationViewportAnchor.ts | 256 | - |
+| UTIL-ED-ED-EDIT-198 | UTIL | [] | src/components/ed/extensions/paginationViewportAnchor.ts | 272 | - |
+| UTIL-ED-ED-EDIT-199 | UTIL | [] | src/components/ed/extensions/paginationViewportAnchor.ts | 287 | - |
+| UTIL-ED-ED-EDIT-200 | UTIL | [] | src/components/ed/extensions/paginationViewportAnchor.ts | 303 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-092 | RB | BR-ED-DATA-003 | src/components/ed/extensions/prosemirrorPerf.ts | 108 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-397 | EFFECT | BR-ED-DATA-003 | src/components/ed/extensions/prosemirrorPerf.ts | 122 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-398 | EFFECT | BR-ED-DATA-003 | src/components/ed/extensions/prosemirrorPerf.ts | 141 | - |
@@ -1771,6 +1781,16 @@
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-176 | DATA | BR-ED-DATA-010 | src/components/ed/html/htmlExport.ts | 5 | - |
 | BR-ED-DATA-010-QUERY-ED-ED-EDIT-173 | QUERY | BR-ED-DATA-010 | src/components/ed/html/htmlSourceSync.ts | 5 | - |
 | UTIL-ED-ED-EDIT-082 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 30 | - |
+| UTIL-ED-ED-EDIT-211 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 62 | - |
+| UTIL-ED-ED-EDIT-212 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 116 | - |
+| UTIL-ED-ED-EDIT-213 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 144 | - |
+| UTIL-ED-ED-EDIT-214 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 169 | - |
+| UTIL-ED-ED-EDIT-215 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 198 | - |
+| UTIL-ED-ED-EDIT-216 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 263 | - |
+| UTIL-ED-ED-EDIT-217 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 320 | - |
+| UTIL-ED-ED-EDIT-218 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 336 | - |
+| UTIL-ED-ED-EDIT-219 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 354 | - |
+| UTIL-ED-ED-EDIT-220 | UTIL | [] | src/components/ed/html/htmlSourceSync.ts | 369 | - |
 | BR-ED-DATA-006-DATA-ED-ED-EDIT-014, BR-ED-DATA-009-DATA-ED-ED-EDIT-014 | DATA | BR-ED-DATA-006, BR-ED-DATA-009 | src/components/ed/markdown/markdownCodec.ts | 192 | - |
 | BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015 | GUARD | BR-ED-VERIFY-001, BR-ED-DATA-005, BR-ED-DATA-009 | src/components/ed/markdown/markdownCodec.ts | 312 | - |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-316 | DATA | BR-ED-DATA-003 | src/components/ed/noteSettings.ts | 4 | - |
@@ -1783,6 +1803,16 @@
 | UTIL-ED-ED-EDIT-131 | UTIL | [] | src/components/ed/pasteOptions.ts | 331 | - |
 | UTIL-ED-ED-EDIT-132 | UTIL | [] | src/components/ed/pasteOptions.ts | 409 | - |
 | UTIL-ED-ED-EDIT-133 | UTIL | [] | src/components/ed/pasteOptions.ts | 445 | - |
+| UTIL-ED-ED-EDIT-201 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 26 | - |
+| UTIL-ED-ED-EDIT-202 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 82 | - |
+| UTIL-ED-ED-EDIT-203 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 166 | - |
+| UTIL-ED-ED-EDIT-204 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 191 | - |
+| UTIL-ED-ED-EDIT-205 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 204 | - |
+| UTIL-ED-ED-EDIT-206 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 231 | - |
+| UTIL-ED-ED-EDIT-207 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 263 | - |
+| UTIL-ED-ED-EDIT-208 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 305 | - |
+| UTIL-ED-ED-EDIT-209 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 338 | - |
+| UTIL-ED-ED-EDIT-210 | UTIL | [] | src/components/ed/pptx/canvasMath.ts | 365 | - |
 | UTIL-ED-ED-EDIT-169 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 32 | - |
 | UTIL-ED-ED-EDIT-170 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 75 | - |
 | UTIL-ED-ED-EDIT-171 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 105 | - |
@@ -6206,6 +6236,36 @@
 | UTIL-ED-ED-EDIT-188 | src/components/ed/Editor.tsx | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-189 | src/components/ed/Editor.tsx | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-190 | src/components/ed/Editor.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-191 | src/components/ed/extensions/paginationViewportAnchor.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-192 | src/components/ed/extensions/paginationViewportAnchor.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-193 | src/components/ed/extensions/paginationViewportAnchor.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-194 | src/components/ed/extensions/paginationViewportAnchor.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-195 | src/components/ed/extensions/paginationViewportAnchor.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-196 | src/components/ed/extensions/paginationViewportAnchor.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-197 | src/components/ed/extensions/paginationViewportAnchor.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-198 | src/components/ed/extensions/paginationViewportAnchor.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-199 | src/components/ed/extensions/paginationViewportAnchor.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-200 | src/components/ed/extensions/paginationViewportAnchor.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-201 | src/components/ed/pptx/canvasMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-202 | src/components/ed/pptx/canvasMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-203 | src/components/ed/pptx/canvasMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-204 | src/components/ed/pptx/canvasMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-205 | src/components/ed/pptx/canvasMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-206 | src/components/ed/pptx/canvasMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-207 | src/components/ed/pptx/canvasMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-208 | src/components/ed/pptx/canvasMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-209 | src/components/ed/pptx/canvasMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-210 | src/components/ed/pptx/canvasMath.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-211 | src/components/ed/html/htmlSourceSync.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-212 | src/components/ed/html/htmlSourceSync.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-213 | src/components/ed/html/htmlSourceSync.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-214 | src/components/ed/html/htmlSourceSync.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-215 | src/components/ed/html/htmlSourceSync.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-216 | src/components/ed/html/htmlSourceSync.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-217 | src/components/ed/html/htmlSourceSync.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-218 | src/components/ed/html/htmlSourceSync.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-219 | src/components/ed/html/htmlSourceSync.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-220 | src/components/ed/html/htmlSourceSync.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 
