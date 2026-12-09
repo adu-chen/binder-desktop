@@ -67,6 +67,14 @@ function formatDate(timestamp: number): string {
  * - 启用中的条目由 AG 每回合自动带入（用户级 ≤100 tok + 项目级 ≤150 tok，总 ≤250 tok）；
  * - 删除 = revoke 终态，不可恢复；已删除可展开查看。
  */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-007-RB-WS-AST-MEMORY-028, BR-AST-DATA-003-RB-WS-AST-MEMORY-028, BR-AST-DATA-004-RB-WS-AST-MEMORY-028
+ * type:     RB
+ * chain:    AST-MEMORY
+ * rules:    BR-SYS-DATA-007, BR-AST-DATA-003, BR-AST-DATA-004
+ * boundary: in=MemoryStoreState | out=MemoryManagementPanel | does_not=own_memory_retrieval_policy
+ */
 export function MemoryPanel() {
   const [entries, setEntries] = useState<MemoryEntryDto[]>([]);
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");

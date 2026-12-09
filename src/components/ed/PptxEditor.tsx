@@ -201,6 +201,14 @@ function normalizePptxShapeId(rawShapeId: string): string {
  * 复用 `pptx-parser` / `PptxSlideView` 底图、`EditorStatusBar` 与 `edSessionAdapter` 单飞写回；
  * 全部编辑操作经 Rust `doc.pptx_apply_ops` / `undo` / `redo` 原子执行并通过 `pptx_validator` 硬校验落盘。
  */
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-RB-ED-ED-EDIT-350, BR-ED-DATA-003-RB-ED-ED-EDIT-350
+ * type:     RB
+ * chain:    DOC-CONVERT, ED-EDIT
+ * rules:    BR-DOC-DATA-002, BR-ED-DATA-003
+ * boundary: in=DocumentPath | out=PptxEditingSurface | does_not=own_persisted_document_bytes
+ */
 export function PptxEditor({ path }: { path: string }) {
   const sessionVersion = useSyncExternalStore(
     subscribeExternalSessions,

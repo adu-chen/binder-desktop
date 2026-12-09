@@ -19,7 +19,10 @@
     ".governance/block-unannotated-baseline.json",
     "src/services/agService.ts",
     "src/services/deService.ts",
-    "src/services/edService.ts"
+    "src/services/edService.ts",
+    "src/components/ed/PptxEditor.tsx",
+    "src/components/ws/MemoryPanel.tsx",
+    "src/services/workspaceService.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],

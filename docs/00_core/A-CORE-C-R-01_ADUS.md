@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T15:54:53.028Z -->
+<!-- 最后生成时间：2026-12-09T16:03:17.832Z -->
 
 ### 模块编码表
 
@@ -1176,6 +1176,7 @@
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
 | BR-SYS-DATA-007-API-AST-AST-MEMORY-955, BR-AST-DATA-003-API-AST-AST-MEMORY-955, BR-AST-DATA-004-API-AST-AST-MEMORY-955 | API | BR-SYS-DATA-007, BR-AST-DATA-003, BR-AST-DATA-004 term_ref: TERM-AST-002, TERM-AST-003 | src/components/ws/MemoryPanel.tsx | 55 | - |
+| BR-SYS-DATA-007-RB-WS-AST-MEMORY-028, BR-AST-DATA-003-RB-WS-AST-MEMORY-028, BR-AST-DATA-004-RB-WS-AST-MEMORY-028 | RB | BR-SYS-DATA-007, BR-AST-DATA-003, BR-AST-DATA-004 | src/components/ws/MemoryPanel.tsx | 71 | - |
 | BR-SYS-DATA-007-API-AST-AST-MEMORY-950, BR-AST-DATA-003-API-AST-AST-MEMORY-950 | API | BR-SYS-DATA-007, BR-AST-DATA-003 term_ref: TERM-AST-002, TERM-AST-003 | src/services/astService.ts | 24 | - |
 | BR-AST-DATA-001-API-AST-AST-MEMORY-951, BR-AST-DATA-004-API-AST-AST-MEMORY-951 | API | BR-AST-DATA-001, BR-AST-DATA-004 term_ref: TERM-AST-002, TERM-AST-003 | src/services/astService.ts | 37 | - |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-952, BR-AST-DATA-004-API-AST-AST-MEMORY-952 | API | BR-AST-STATE-001, BR-AST-DATA-004 term_ref: TERM-AST-002, TERM-AST-003 | src/services/astService.ts | 54 | - |
@@ -1337,6 +1338,7 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
+| BR-DOC-DATA-002-RB-ED-ED-EDIT-350, BR-ED-DATA-003-RB-ED-ED-EDIT-350 | RB | BR-DOC-DATA-002, BR-ED-DATA-003 | src/components/ed/PptxEditor.tsx | 205 | ED-EDIT |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-001-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-004-DATA-DOC-DOC-CONVERT-080 | DATA | BR-DOC-DATA-002, BR-ED-DATA-001, BR-ED-DATA-004 | src/docxEngine/blockAnchors.ts | 2 | ED-EDIT |
 | UTIL-DOC-DOC-CONVERT-416 | UTIL | [] | src/docxEngine/chart.ts | 36 | - |
 | UTIL-DOC-DOC-CONVERT-415 | UTIL | [] | src/docxEngine/chart.ts | 265 | - |
@@ -1951,6 +1953,7 @@
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-007 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 171 | - |
 | BR-SYS-DATA-003-DATA-SYS-IPC-CALL-007 | DATA | BR-SYS-DATA-003 | src/services/binderEvents.ts | 2 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | BR-SYS-DATA-003, BR-SYS-OBS-002 | src/services/ipcClient.ts | 85 | - |
+| BR-SYS-OBS-002-EFFECT-WS-IPC-CALL-304 | EFFECT | BR-SYS-OBS-002 | src/services/workspaceService.ts | 217 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-008 | API | BR-SYS-DATA-003 | src-tauri/src/ipc/agent_float.rs | 644 | - |
 | BR-SYS-OBS-002-DATA-SYS-IPC-CALL-002 | DATA | BR-SYS-OBS-002 | src-tauri/src/ipc/mod.rs | 19 | - |
 | BR-SYS-STATE-002-DATA-SYS-IPC-CALL-003 | DATA | BR-SYS-STATE-002 | src-tauri/src/ipc/mod.rs | 81 | - |
@@ -2945,6 +2948,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-SYS-DATA-007-API-AST-AST-MEMORY-955, BR-AST-DATA-003-API-AST-AST-MEMORY-955, BR-AST-DATA-004-API-AST-AST-MEMORY-955 | API | AST-MEMORY | src/components/ws/MemoryPanel.tsx | 55 |
+| BR-SYS-DATA-007-RB-WS-AST-MEMORY-028, BR-AST-DATA-003-RB-WS-AST-MEMORY-028, BR-AST-DATA-004-RB-WS-AST-MEMORY-028 | RB | AST-MEMORY | src/components/ws/MemoryPanel.tsx | 71 |
 | BR-AST-DATA-001-API-AST-AST-MEMORY-941, BR-AST-DATA-003-API-AST-AST-MEMORY-941, BR-AST-DATA-004-API-AST-AST-MEMORY-941 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 110 |
 | BR-AST-DATA-002-API-AST-AST-MEMORY-943, BR-AST-DATA-003-API-AST-AST-MEMORY-943 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 197 |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-944, BR-AST-DATA-003-API-AST-AST-MEMORY-944 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 234 |
@@ -2980,6 +2984,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-SYS-DATA-007-RB-WS-AST-MEMORY-028, BR-AST-DATA-003-RB-WS-AST-MEMORY-028, BR-AST-DATA-004-RB-WS-AST-MEMORY-028 | RB | AST-MEMORY | src/components/ws/MemoryPanel.tsx | 71 |
 | BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-910, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-910 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 98 |
 | BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-911, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-911 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 280 |
 | BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-915 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 360 |
@@ -3247,6 +3252,7 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-317, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-317 | EFFECT | ED-EDIT | src/components/ed/HeaderFooterRichEditor.tsx | 13 |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-111, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-111 | EFFECT | ED-EDIT | src/components/ed/NotesEditorPanel.tsx | 43 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-122, BR-ED-DATA-003-RB-ED-ED-EDIT-122 | RB | ED-EDIT | src/components/ed/PptxEditor.tsx | 191 |
+| BR-DOC-DATA-002-RB-ED-ED-EDIT-350, BR-ED-DATA-003-RB-ED-ED-EDIT-350 | RB | DOC-CONVERT, ED-EDIT | src/components/ed/PptxEditor.tsx | 205 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-312, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-312 | EFFECT | ED-EDIT | src/components/ed/StylesGalleryDock.tsx | 16 |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-041, BR-DOC-DATA-002-GUARD-ED-ED-EDIT-041 | GUARD | ED-EDIT | src/components/ed/extensions/ProtectedDocxObject.ts | 106 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-030 | RB | ED-EDIT | src/documentLayout/semantics.ts | 368 |
@@ -3500,6 +3506,7 @@
 | BR-ED-DATA-001-RB-ED-ED-EDIT-024, BR-ED-DATA-003-RB-ED-ED-EDIT-024 | RB | ED-EDIT | src/components/ed/ImageMoveControls.tsx | 47 |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-111, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-111 | EFFECT | ED-EDIT | src/components/ed/NotesEditorPanel.tsx | 43 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-098 | EFFECT | ED-EDIT | src/components/ed/PasteOptionsChip.tsx | 39 |
+| BR-DOC-DATA-002-RB-ED-ED-EDIT-350, BR-ED-DATA-003-RB-ED-ED-EDIT-350 | RB | DOC-CONVERT, ED-EDIT | src/components/ed/PptxEditor.tsx | 205 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-313, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-313 | EFFECT | ED-EDIT, DE-DIFF | src/components/ed/ReviewDocks.tsx | 11 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-312, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-312 | EFFECT | ED-EDIT | src/components/ed/StylesGalleryDock.tsx | 16 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-096 | RB | ED-EDIT | src/components/ed/edCommands.ts | 340 |
@@ -4205,6 +4212,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-SYS-DATA-007-API-AST-AST-MEMORY-955, BR-AST-DATA-003-API-AST-AST-MEMORY-955, BR-AST-DATA-004-API-AST-AST-MEMORY-955 | API | AST-MEMORY | src/components/ws/MemoryPanel.tsx | 55 |
+| BR-SYS-DATA-007-RB-WS-AST-MEMORY-028, BR-AST-DATA-003-RB-WS-AST-MEMORY-028, BR-AST-DATA-004-RB-WS-AST-MEMORY-028 | RB | AST-MEMORY | src/components/ws/MemoryPanel.tsx | 71 |
 | BR-SYS-DATA-007-API-AST-AST-MEMORY-950, BR-AST-DATA-003-API-AST-AST-MEMORY-950 | API | AST-MEMORY | src/services/astService.ts | 24 |
 | BR-SYS-DATA-007-API-AST-AST-MEMORY-940, BR-AST-DATA-001-API-AST-AST-MEMORY-940, BR-AST-DATA-003-API-AST-AST-MEMORY-940 | API | AST-MEMORY, REF-INJECT, IPC-CALL | src-tauri/src/ast/routes.rs | 62 |
 | BR-SYS-DATA-007-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-001-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-903 | QUERY | AST-MEMORY, REF-INJECT | src-tauri/src/ast/store.rs | 81 |
@@ -4327,6 +4335,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | IPC-CALL | src/services/ipcClient.ts | 85 |
+| BR-SYS-OBS-002-EFFECT-WS-IPC-CALL-304 | EFFECT | IPC-CALL | src/services/workspaceService.ts | 217 |
 | BR-SYS-OBS-002-DATA-SYS-IPC-CALL-002 | DATA | IPC-CALL | src-tauri/src/ipc/mod.rs | 19 |
 
 #### BR-SYS-PERSIST-001

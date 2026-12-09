@@ -213,6 +213,14 @@ export async function openWorkspace(): Promise<void> {
 }
 
 /** 拉取最近 workspace 列表（投影 loading → ready/error；BR-SYS-OBS-002 错误形状）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-OBS-002-EFFECT-WS-IPC-CALL-304
+ * type:     EFFECT
+ * chain:    IPC-CALL
+ * rules:    BR-SYS-OBS-002
+ * boundary: in=WorkspaceCommandChannel | out=RecentWorkspaceListProjection | effect=store | does_not=own_workspace_lifecycle
+ */
 export async function loadRecentWorkspaces(): Promise<void> {
   workspaceShell._projectRecentLoading();
   try {

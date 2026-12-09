@@ -68,6 +68,18 @@ UTIL/QUERY/EFFECT 并绑定规则；任何批量下移都会造成既有符号�
 **收窄说明**：这三个函数紧邻注释各引用 2–3 条规则，本批只绑**主责**一条；
 其余引用视为上下文（如可观测性/相邻状态机），未强行多绑，留待复核时确认。
 
+## 3.3 批次 3（已交付，2026-12-09）
+
+| 符号 | 类型 | 规则（多绑） | codes |
+|---|---|---|---|
+| `PptxEditor` | RB | BR-DOC-DATA-002 + BR-ED-DATA-003 | `...-RB-ED-ED-EDIT-350`（两条码共用同一块 ID） |
+| `MemoryPanel` | RB | BR-SYS-DATA-007 + BR-AST-DATA-003 + BR-AST-DATA-004 | `...-RB-WS-AST-MEMORY-028` |
+| `loadRecentWorkspaces` | EFFECT(store) | BR-SYS-OBS-002 | `...-EFFECT-WS-IPC-CALL-304` |
+
+**规则**：一个 `@GOV` 块的多个 codes 必须共用**同一个代码块 ID**（TYPE-MODULE-CHAIN-SEQ），
+chain 段唯一；`PptxEditor` 最初写成 DOC-CONVERT/ED-EDIT 两个块 ID，audit 报 `CODE_BLOCK_ID_MIXED`，
+已统一为 ED-EDIT。
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |
