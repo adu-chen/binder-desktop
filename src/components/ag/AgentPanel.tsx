@@ -86,6 +86,14 @@ export function resolveAgentFloatSize(editorWidth?: number | null): { width: num
 
 /** 三路门禁错误分流：认证失效 / 订阅额度拒绝 / 网络不可达。
  *  后端结构化 `reauthRequired` 优先级高于错误码映射，避免过期会话触发 `AG_GATE_DENIED` 时被误归入配额提示。 */
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-002
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=AgentGateErrorTextAndReauthFlag | out=ClassifiedAgentGateError | does_not=own_decision
+ */
 export function classifyAgentGateError(
   content: string,
   reauthRequired = false,

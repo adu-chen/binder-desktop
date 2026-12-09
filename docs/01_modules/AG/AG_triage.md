@@ -18,3 +18,11 @@ codes: UTIL-AG-AG-TURN-001
 已采取动作: 保留纯工具标注（UTIL）；窗口尺寸展示策略由悬浮窗调用方持有。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-AG-AG-TURN-002
+文件: src/components/ag/AgentPanel.tsx
+分类: VALID_EMPTY
+原因: classifyAgentGateError 为纯错误文本分类（门禁/重认证文案归一），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；门禁裁决语义归 AG 回合规则与调用方。
+需要人类介入: 否
+已解决: 否

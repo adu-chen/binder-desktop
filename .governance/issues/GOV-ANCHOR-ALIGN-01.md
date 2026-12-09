@@ -94,6 +94,14 @@ chain 段唯一；`PptxEditor` 最初写成 DOC-CONVERT/ED-EDIT 两个块 ID，a
 `governance:generate` 直接抛 `TRIAGE_RECORD_DUPLICATE` 拒绝生成；改为 066..077 后恢复。
 经验：新增 UTIL 前必须先查该模块该类型最大序号，不能按批次局部计数。
 
+## 3.5 批次 5（已交付，2026-12-09）
+
+| 符号 | 类型 | 规则 | codes |
+|---|---|---|---|
+| `getPptxV2Session` | QUERY | BR-ED-DATA-011（单一版本化会话） | `...-QUERY-ED-ED-EDIT-377` |
+| `getXlsxV2Session` | QUERY | BR-ED-DATA-011 | `...-QUERY-ED-ED-EDIT-378` |
+| `classifyAgentGateError` | UTIL | —（`AG_triage.md` VALID_EMPTY） | `UTIL-AG-AG-TURN-002` |
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |

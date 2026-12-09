@@ -56,6 +56,14 @@ export function setPptxV2BaseSession(
   return entry;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-377
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=PresentationRelPath | out=PptxV2SessionEntryOrNull | does_not=own_decision
+ */
 export function getPptxV2Session(relPath: string): PptxV2SessionEntry | null {
   return sessions.get(relPath) ?? null;
 }

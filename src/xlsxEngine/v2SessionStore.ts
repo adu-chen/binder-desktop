@@ -71,6 +71,14 @@ export function setXlsxV2BaseSession(
   return entry;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-378
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=WorkbookRelPath | out=XlsxV2SessionEntryOrNull | does_not=own_decision
+ */
 export function getXlsxV2Session(relPath: string): XlsxV2SessionEntry | null {
   return sessions.get(relPath) ?? null;
 }

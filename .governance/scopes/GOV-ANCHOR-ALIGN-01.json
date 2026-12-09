@@ -32,7 +32,11 @@
     "src/docxUde/state.ts",
     "src/htmlUde/envelope.ts",
     "src/htmlUde/ops.ts",
-    "src/htmlUde/vault.ts"
+    "src/htmlUde/vault.ts",
+    "src/pptxEngine/v2SessionStore.ts",
+    "src/xlsxEngine/v2SessionStore.ts",
+    "src/components/ag/AgentPanel.tsx",
+    "docs/01_modules/AG/AG_triage.md"
   ],
   "forbidden_files": [],
   "stop_conditions": [],

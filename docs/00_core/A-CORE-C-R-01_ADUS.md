@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T16:05:19.069Z -->
+<!-- 最后生成时间：2026-12-09T16:07:36.327Z -->
 
 ### 模块编码表
 
@@ -1017,6 +1017,7 @@
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
 | UTIL-AG-AG-TURN-001 | UTIL | [] | src/components/ag/AgentPanel.tsx | 70 | - |
+| UTIL-AG-AG-TURN-002 | UTIL | [] | src/components/ag/AgentPanel.tsx | 90 | - |
 | BR-AG-UI-001-IO-AG-AG-TURN-062 | IO | BR-AG-UI-001 | src/components/ag/AgentVerificationPanel.tsx | 60 | - |
 | BR-SYS-STATE-007-EFFECT-AG-AG-TURN-058, BR-AG-UI-001-EFFECT-AG-AG-TURN-058 | EFFECT | BR-SYS-STATE-007, BR-AG-UI-001 term_ref: TERM-AG-017 | src/components/ag/DecisionBar.tsx | 46 | - |
 | BR-AG-UI-001-RB-AG-AG-TURN-013 | RB | BR-AG-UI-001 term_ref: TERM-AG-011 | src/components/ag/MessageFlow.tsx | 12 | - |
@@ -1891,6 +1892,7 @@
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-161 | DATA | BR-ED-DATA-010 | src/htmlUde/vault.ts | 9 | - |
 | UTIL-ED-ED-EDIT-077 | UTIL | [] | src/htmlUde/vault.ts | 26 | - |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-DOC-006 | src/pptxEngine/v2SessionStore.ts | 31 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-377 | QUERY | BR-ED-DATA-011 | src/pptxEngine/v2SessionStore.ts | 60 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-006 | RB | BR-ED-DATA-003 | src/services/docService.ts | 279 | - |
 | UTIL-ED-ED-EDIT-054 | UTIL | [] | src/services/docService.ts | 294 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-026 | RB | BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/docService.ts | 364 | - |
@@ -1938,6 +1940,7 @@
 | BR-ED-STATE-001-RB-ED-ED-EDIT-002 | RB | BR-ED-STATE-001 | src/store/edStore.ts | 304 | - |
 | BR-ED-DATA-012-IO-ED-ED-EDIT-120 | IO | BR-ED-DATA-012 | src/store/edViewPrefsStore.ts | 329 | - |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-130, BR-ED-DATA-003-DATA-ED-ED-EDIT-130 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-DOC-007 | src/xlsxEngine/v2SessionStore.ts | 46 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-378 | QUERY | BR-ED-DATA-011 | src/xlsxEngine/v2SessionStore.ts | 75 | - |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-009 | QUERY | BR-ED-DATA-005 term_ref: TERM-ED-006, TERM-ED-004 | src-tauri/src/ag/blocks.rs | 1218 | - |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-345 | QUERY | BR-ED-DATA-011 | src-tauri/src/ed/xlsx_session/base_read.rs | 24 | - |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-346 | QUERY | BR-ED-DATA-011 | src-tauri/src/ed/xlsx_session/base_read.rs | 50 | - |
@@ -3809,6 +3812,7 @@
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-366 | QUERY | ED-EDIT | src/docxEngine/v2SessionStore.ts | 637 |
 | BR-ED-DATA-011-EFFECT-ED-ED-EDIT-376 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 651 |
 | BR-ED-DATA-011-EFFECT-ED-ED-EDIT-375 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 675 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-377 | QUERY | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 60 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-301 | API | ED-EDIT | src/services/xlsxService.ts | 375 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-323 | API | ED-EDIT | src/services/xlsxService.ts | 416 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-335 | API | ED-EDIT | src/services/xlsxService.ts | 442 |
@@ -3821,6 +3825,7 @@
 | BR-ED-DATA-011-API-ED-ED-EDIT-305 | API | ED-EDIT | src/services/xlsxService.ts | 645 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-308 | API | ED-EDIT | src/services/xlsxService.ts | 666 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-309 | API | ED-EDIT | src/services/xlsxService.ts | 701 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-378 | QUERY | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 75 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-345 | QUERY | ED-EDIT | src-tauri/src/ed/xlsx_session/base_read.rs | 24 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-346 | QUERY | ED-EDIT | src-tauri/src/ed/xlsx_session/base_read.rs | 50 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-302 | QUERY | ED-EDIT | src-tauri/src/ed/xlsx_session/data_ops.rs | 15 |
@@ -5400,6 +5405,7 @@
 | codes | 文件 | 分类 | 已解决 |
 | --- | --- | --- | --- |
 | UTIL-AG-AG-TURN-001 | src/components/ag/AgentPanel.tsx | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-002 | src/components/ag/AgentPanel.tsx | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-001 | src-tauri/src/doc/native_docx/xml.rs | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-002 | src-tauri/src/doc/native_docx/xml.rs | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-003 | src-tauri/src/doc/native_docx/xml.rs | VALID_EMPTY | 否 |
