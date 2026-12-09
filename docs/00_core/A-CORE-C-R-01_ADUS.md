@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T15:20:34.133Z -->
+<!-- 最后生成时间：2026-12-09T15:21:50.783Z -->
 
 ### 模块编码表
 
@@ -1379,6 +1379,15 @@
 | UTIL-DOC-DOC-CONVERT-390 | UTIL | [] | src/docxEngine/parse-props.ts | 1428 | - |
 | UTIL-DOC-DOC-CONVERT-391 | UTIL | [] | src/docxEngine/parse-props.ts | 1442 | - |
 | UTIL-DOC-DOC-CONVERT-392 | UTIL | [] | src/docxEngine/parse-props.ts | 1464 | - |
+| UTIL-DOC-DOC-CONVERT-401 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 15 | - |
+| UTIL-DOC-DOC-CONVERT-400 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 28 | - |
+| UTIL-DOC-DOC-CONVERT-399 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 41 | - |
+| UTIL-DOC-DOC-CONVERT-398 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 70 | - |
+| UTIL-DOC-DOC-CONVERT-397 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 84 | - |
+| UTIL-DOC-DOC-CONVERT-396 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 100 | - |
+| UTIL-DOC-DOC-CONVERT-395 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 129 | - |
+| UTIL-DOC-DOC-CONVERT-394 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 152 | - |
+| UTIL-DOC-DOC-CONVERT-393 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 176 | - |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-085, BR-ED-DATA-003-DATA-DOC-DOC-CONVERT-085 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/section.ts | 403 | ED-EDIT |
 | UTIL-DOC-DOC-CONVERT-335 | UTIL | [] | src/docxEngine/xml-utils.ts | 25 | - |
 | UTIL-DOC-DOC-CONVERT-336 | UTIL | [] | src/docxEngine/xml-utils.ts | 37 | - |
@@ -1745,7 +1754,7 @@
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-008 | API | BR-SYS-DATA-003 | src-tauri/src/ipc/agent_float.rs | 644 | - |
 | BR-SYS-OBS-002-DATA-SYS-IPC-CALL-002 | DATA | BR-SYS-OBS-002 | src-tauri/src/ipc/mod.rs | 19 | - |
 | BR-SYS-STATE-002-DATA-SYS-IPC-CALL-003 | DATA | BR-SYS-STATE-002 | src-tauri/src/ipc/mod.rs | 81 | - |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-001 | API | BR-SYS-DATA-003 | src-tauri/src/ipc/mod.rs | 370 | - |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-001 | API | BR-SYS-DATA-003 | src-tauri/src/ipc/mod.rs | 379 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-005 | API | BR-SYS-DATA-003 | src-tauri/src/lib.rs | 3 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | BR-SYS-DATA-003 term_ref: TERM-WS-001 | src-tauri/src/lib.rs | 373 | - |
 | BR-SYS-STATE-003-EFFECT-SYS-IPC-CALL-001 | EFFECT | BR-SYS-STATE-003 | src-tauri/src/sm_events.rs | 48 | - |
@@ -3899,7 +3908,7 @@
 | BR-SYS-DATA-003-DATA-SYS-IPC-CALL-007 | DATA | IPC-CALL | src/services/binderEvents.ts | 2 |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | IPC-CALL | src/services/ipcClient.ts | 85 |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-008 | API | IPC-CALL | src-tauri/src/ipc/agent_float.rs | 644 |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-001 | API | IPC-CALL | src-tauri/src/ipc/mod.rs | 370 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-001 | API | IPC-CALL | src-tauri/src/ipc/mod.rs | 379 |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-005 | API | IPC-CALL | src-tauri/src/lib.rs | 3 |
 
 #### BR-SYS-DATA-003 term_ref: TERM-WS-001
@@ -5175,6 +5184,15 @@
 | UTIL-DOC-DOC-CONVERT-390 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-391 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-392 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-401 | src/docxEngine/parse-xml-text.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-400 | src/docxEngine/parse-xml-text.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-399 | src/docxEngine/parse-xml-text.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-398 | src/docxEngine/parse-xml-text.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-397 | src/docxEngine/parse-xml-text.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-396 | src/docxEngine/parse-xml-text.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-395 | src/docxEngine/parse-xml-text.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-394 | src/docxEngine/parse-xml-text.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-393 | src/docxEngine/parse-xml-text.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-001 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-002 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-003 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |

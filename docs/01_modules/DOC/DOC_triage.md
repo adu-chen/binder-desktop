@@ -530,3 +530,75 @@ codes: UTIL-DOC-DOC-CONVERT-392
 已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-401
+文件: src/docxEngine/parse-xml-text.ts
+分类: VALID_EMPTY
+原因: stripHash 为纯文本/属性解析函数（OOXML 字符引用、属性值、纯文本抽取），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文本语义归编解码调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-400
+文件: src/docxEngine/parse-xml-text.ts
+分类: VALID_EMPTY
+原因: lineTwipsOf 为纯文本/属性解析函数（OOXML 字符引用、属性值、纯文本抽取），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文本语义归编解码调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-399
+文件: src/docxEngine/parse-xml-text.ts
+分类: VALID_EMPTY
+原因: colorFrom 为纯文本/属性解析函数（OOXML 字符引用、属性值、纯文本抽取），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文本语义归编解码调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-398
+文件: src/docxEngine/parse-xml-text.ts
+分类: VALID_EMPTY
+原因: autoColorOf 为纯文本/属性解析函数（OOXML 字符引用、属性值、纯文本抽取），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文本语义归编解码调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-397
+文件: src/docxEngine/parse-xml-text.ts
+分类: VALID_EMPTY
+原因: onOffOf 为纯文本/属性解析函数（OOXML 字符引用、属性值、纯文本抽取），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文本语义归编解码调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-396
+文件: src/docxEngine/parse-xml-text.ts
+分类: VALID_EMPTY
+原因: plainText 为纯文本/属性解析函数（OOXML 字符引用、属性值、纯文本抽取），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文本语义归编解码调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-395
+文件: src/docxEngine/parse-xml-text.ts
+分类: VALID_EMPTY
+原因: mathTokens 为纯文本/属性解析函数（OOXML 字符引用、属性值、纯文本抽取），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文本语义归编解码调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-394
+文件: src/docxEngine/parse-xml-text.ts
+分类: VALID_EMPTY
+原因: decodeNumericCharRefs 为纯文本/属性解析函数（OOXML 字符引用、属性值、纯文本抽取），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文本语义归编解码调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-393
+文件: src/docxEngine/parse-xml-text.ts
+分类: VALID_EMPTY
+原因: decodeEntities 为纯文本/属性解析函数（OOXML 字符引用、属性值、纯文本抽取），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文本语义归编解码调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否

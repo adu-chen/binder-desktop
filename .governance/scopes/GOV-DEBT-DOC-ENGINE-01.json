@@ -18,12 +18,14 @@
     "src/documentLayout/pagination-sections.ts",
     "docs/01_modules/ED/ED_triage.md",
     "src/documentLayout/pagination-slices.ts",
-    "src/documentLayout/semantics.ts"
+    "src/documentLayout/semantics.ts",
+    "src/docxEngine/parse-xml-text.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 6+ 共 204 条未标注符号待处理（documentLayout 剩余 ~60、docxEngine 其余 ~144）。",
-    "批次 5（semantics.ts 11 条）已交付：全部 UTIL；assertLayout 抛错但不变更状态，triage 已注明。"
+    "批次 7+ 共 195 条未标注符号待处理。",
+    "批次 6（parse-xml-text 9 条）已交付：全部 UTIL。",
+    "docxEngine 沿用既有 DOC 模块前缀（现存 67 个 UTIL-DOC 约定）；documentLayout 沿用 ED 前缀。"
   ]
 }

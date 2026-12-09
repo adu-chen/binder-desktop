@@ -11,16 +11,40 @@ export interface RelInfo {
 }
 
 /** hex color value tolerance: Word/LO accept a leading '#' (tdf#57589) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-401
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=HashPrefixedXmlValue | out=HashStrippedValue | does_not=own_decision
+ */
 export function stripHash(v: string): string {
   return v.startsWith('#') ? v.slice(1) : v
 }
 
 /** Word drops schema-invalid w:line values (e.g. floats from Google Docs) wholesale */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-400
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=TwipsStringOrUndefined | out=LineTwipsNumber | does_not=own_decision
+ */
 export function lineTwipsOf(v: string | undefined): number {
   return v !== undefined && /^-?\d+$/.test(v) ? parseInt(v, 10) : NaN
 }
 
 /** w:color -> display hex; w:themeColor resolves against the live palette (beats stale w:val) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-399
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ColorContainerXNodeAndThemeColors | out=ResolvedColorHexOrUndefined | does_not=own_decision
+ */
 export function colorFrom(
   container: XNode | undefined,
   theme?: ThemeColors | null,
@@ -42,12 +66,28 @@ export function colorFrom(
 
 /** explicit `<w:color w:val="auto"/>` (Word's automatic colour): it overrides an inherited
  *  style colour, so it is modeled as the literal 'auto' and resolved to the default ink on screen */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-398
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ColorContainerXNode | out=AutoColorMarkerOrUndefined | does_not=own_decision
+ */
 export function autoColorOf(container: XNode | undefined): 'auto' | undefined {
   if (!container) return undefined
   return attrsOf(findChild(container, 'w:color') ?? {})['w:val'] === 'auto' ? 'auto' : undefined
 }
 
 /** OOXML on/off toggle, three-state: absent → undefined, explicit off → false */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-397
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=PropertyParentXNodeAndName | out=OnOffTriStateValue | does_not=own_decision
+ */
 export function onOffOf(parent: XNode, name: string): boolean | undefined {
   const child = findChild(parent, name)
   if (!child) return undefined
@@ -56,6 +96,14 @@ export function onOffOf(parent: XNode, name: string): boolean | undefined {
   return !['0', 'false', 'none', 'off'].includes(val.toLowerCase())
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-396
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=RawXmlFragment | out=PlainTextContent | does_not=own_decision
+ */
 export function plainText(xml: string): string {
   const texts: string[] = []
   // a space at cell boundaries keeps table text from gluing together
@@ -77,6 +125,14 @@ export function plainText(xml: string): string {
 }
 
 /** Visible OMML leaf tokens; editing these preserves the surrounding formula tree. */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-395
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=RawOoxmlMathXml | out=MathTokenList | does_not=own_decision
+ */
 export function mathTokens(xml: string): string[] {
   const tokens: string[] = []
   const re = /<m:t(?:\s[^>]*)?>([\s\S]*?)<\/m:t>/g
@@ -91,6 +147,14 @@ export function mathTokens(xml: string): string[] {
  * the five named entities resolved, so they must NOT be run through the named-entity
  * replacements again: a document whose visible text is literally `&lt;` is stored as
  * `&amp;lt;`, and a second decode would turn it into `<`.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-394
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=NumericCharacterReferenceText | out=DecodedCharacterText | does_not=own_decision
  */
 export function decodeNumericCharRefs(text: string): string {
   return text.replace(
@@ -108,6 +172,14 @@ export function decodeNumericCharRefs(text: string): string {
 }
 
 /** Full decode, for raw XML slices that never passed through the parser. */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-393
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=EscapedEntityText | out=DecodedEntityText | does_not=own_decision
+ */
 export function decodeEntities(text: string): string {
   return decodeNumericCharRefs(text)
     .replace(/&lt;/g, '<')
