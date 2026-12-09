@@ -39,6 +39,8 @@ import {
   compareBlockBaseline,
   countUnannotatedByModule,
   shouldEvaluateTermOrphans,
+  buildBaselineDoc,
+  validateBaselineDoc,
 } from './governance_warning_policy.mjs';
 
 describe('Test Governance', () => {
@@ -738,5 +740,23 @@ describe('Governance Warning Policy（L0/L2）', () => {
     expect(down.regressions).toEqual([]);
     expect(down.total_delta).toBe(-6);
     expect(down.total_regression).toBe(false);
+  });
+});
+
+describe('Baseline 文档校验与构造（L2 hardening）', () => {
+  it('构造的基线 total 恒等于各模块之和', () => {
+    const doc = buildBaselineDoc({ ED: 3, AG: 2 }, '2026-12-09T00:00:00.000Z');
+    expect(doc.total).toBe(5);
+    expect(doc.schema).toBe(1);
+    expect(validateBaselineDoc(doc)).toEqual({ valid: true, errors: [] });
+  });
+
+  it('拒绝非法结构：非对象 / schema 不符 / 负数 / 合计不一致', () => {
+    expect(validateBaselineDoc(null).valid).toBe(false);
+    expect(validateBaselineDoc({ schema: 2, total: 1, by_module: { ED: 1 } }).valid).toBe(false);
+    expect(validateBaselineDoc({ schema: 1, total: 1, by_module: { ED: -1 } }).valid).toBe(false);
+    const mismatch = validateBaselineDoc({ schema: 1, total: 9, by_module: { ED: 1 } });
+    expect(mismatch.valid).toBe(false);
+    expect(mismatch.errors.join(' ')).toContain('sum');
   });
 });

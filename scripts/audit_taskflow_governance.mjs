@@ -22,6 +22,7 @@ import {
   compareBlockBaseline,
   countUnannotatedByModule,
   shouldEvaluateTermOrphans,
+  validateBaselineDoc,
 } from './governance_warning_policy.mjs';
 import {
   activeReferenceMayUseRule,
@@ -1275,40 +1276,70 @@ if (orphanTermIds.length) {
 
 // ── L2：BLOCK_UNANNOTATED 基线棘轮（只降不升）─────────────────────────────
 const BLOCK_BASELINE_REL = '.governance/block-unannotated-baseline.json';
+const blockBaselineExists = fileExists(BLOCK_BASELINE_REL);
 let blockBaselineDoc = null;
-if (fileExists(BLOCK_BASELINE_REL)) {
-  try { blockBaselineDoc = JSON.parse(readText(BLOCK_BASELINE_REL)); } catch { blockBaselineDoc = null; }
+let blockBaselineParseError = null;
+if (blockBaselineExists) {
+  try { blockBaselineDoc = JSON.parse(readText(BLOCK_BASELINE_REL)); } catch (error) { blockBaselineParseError = String((error && error.message) || error); }
 }
-let blockCurrentByModule = {};
-try {
-  const { registry: blockRegistry } = loadTestGovernance(ROOT);
-  blockCurrentByModule = countUnannotatedByModule(blockUnannotated, (file) => {
+
+let blockRegistry = null;
+try { blockRegistry = loadTestGovernance(ROOT).registry; } catch { blockRegistry = null; }
+const blockModuleCache = new Map();
+const resolveBlockModule = (file) => {
+  if (blockModuleCache.has(file)) return blockModuleCache.get(file);
+  let code = 'UNMAPPED';
+  if (blockRegistry) {
     try {
       const modules = inferModulesForPath(ROOT, blockRegistry, file, 'source');
-      return Array.isArray(modules) && modules.length ? modules[0] : 'UNMAPPED';
-    } catch { return 'UNMAPPED'; }
-  }).byModule;
-} catch {
-  blockCurrentByModule = { UNMAPPED: blockUnannotated.length };
-}
-const blockBaseline = compareBlockBaseline(blockCurrentByModule, blockBaselineDoc);
-if (!blockBaseline.initialized) {
+      if (Array.isArray(modules) && modules.length) code = modules[0];
+    } catch { code = 'UNMAPPED'; }
+  }
+  blockModuleCache.set(file, code);
+  return code;
+};
+const blockCurrentByModule = countUnannotatedByModule(blockUnannotated, resolveBlockModule).byModule;
+const blockCurrentTotal = Object.values(blockCurrentByModule).reduce((sum, value) => sum + value, 0);
+const blockUnmappedFiles = [...new Set(
+  blockUnannotated.filter((block) => resolveBlockModule(block.file) === 'UNMAPPED').map((block) => block.file),
+)];
+const baselineValidation = blockBaselineExists
+  ? validateBaselineDoc(blockBaselineDoc)
+  : { valid: false, errors: ['baseline file missing'] };
+
+if (blockBaselineParseError || (blockBaselineExists && !baselineValidation.valid)) {
+  // 损坏/篡改的基线必须 fail-closed，不能退化成「未初始化」而放行。
+  addFinding('BLOCK_UNANNOTATED_BASELINE_INVALID', 'baseline is unreadable or malformed; fail-closed', {
+    parse_error: blockBaselineParseError,
+    errors: baselineValidation.errors,
+  });
+  addCheck({
+    name: 'BLOCK_UNANNOTATED baseline ratchet',
+    status: 'failed',
+    total: blockCurrentTotal,
+    errors: baselineValidation.errors,
+    parse_error: blockBaselineParseError,
+    current_by_module: blockCurrentByModule,
+  });
+} else if (!blockBaselineExists) {
   addCheck({
     name: 'BLOCK_UNANNOTATED baseline ratchet',
     status: 'passed',
-    note: 'baseline not initialized; run the baseline snapshot once and commit the file',
-    total: blockBaseline.total,
+    note: 'baseline not initialized; run npm run governance:baseline once and commit the file',
+    total: blockCurrentTotal,
     current_by_module: blockCurrentByModule,
   });
 } else {
+  const blockBaseline = compareBlockBaseline(blockCurrentByModule, blockBaselineDoc);
+  const newModules = blockBaseline.new_modules.filter((entry) => entry.module !== 'UNMAPPED');
   if (blockBaseline.regressions.length) {
     addFinding('BLOCK_UNANNOTATED_REGRESSION', 'module exceeds its BLOCK_UNANNOTATED baseline', {
       regressions: blockBaseline.regressions,
     });
   }
-  if (blockBaseline.new_modules.length) {
+  if (newModules.length) {
     addFinding('BLOCK_UNANNOTATED_NEW_MODULE', 'module with unannotated blocks is absent from the baseline', {
-      new_modules: blockBaseline.new_modules,
+      new_modules: newModules,
     });
   }
   if (blockBaseline.total_regression) {
@@ -1318,13 +1349,24 @@ if (!blockBaseline.initialized) {
       delta: blockBaseline.total_delta,
     });
   }
+  if (blockUnmappedFiles.length) {
+    addFinding('BLOCK_UNANNOTATED_UNMAPPED', 'files cannot be mapped to a module; fix source_globs or module registration', {
+      count: blockUnmappedFiles.length,
+      files: blockUnmappedFiles.slice(0, 50),
+    });
+  }
+  const ratchetFailed = blockBaseline.regressions.length
+    || newModules.length
+    || blockBaseline.total_regression
+    || blockUnmappedFiles.length > 0;
   addCheck({
     name: 'BLOCK_UNANNOTATED baseline ratchet',
-    status: blockBaseline.regressions.length || blockBaseline.new_modules.length || blockBaseline.total_regression ? 'failed' : 'passed',
+    status: ratchetFailed ? 'failed' : 'passed',
     total: blockBaseline.total,
     total_delta: blockBaseline.total_delta,
     regressions: blockBaseline.regressions,
-    new_modules: blockBaseline.new_modules,
+    new_modules: newModules,
+    unmapped: blockUnmappedFiles.length,
     current_by_module: blockCurrentByModule,
   });
 }

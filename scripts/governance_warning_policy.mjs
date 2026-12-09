@@ -60,3 +60,45 @@ export function compareBlockBaseline(currentByModule, baseline) {
     new_modules,
   };
 }
+
+/** 校验基线文件结构：损坏或被篡改必须 fail-closed，不能退化成「未初始化」。 */
+export function validateBaselineDoc(doc) {
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+    return { valid: false, errors: ['baseline is not an object'] };
+  }
+  const errors = [];
+  if (doc.schema !== 1) errors.push(`unsupported schema: ${JSON.stringify(doc.schema)}`);
+  if (typeof doc.total !== 'number' || !Number.isInteger(doc.total) || doc.total < 0) {
+    errors.push('total must be a non-negative integer');
+  }
+  const byModule = doc.by_module;
+  if (!byModule || typeof byModule !== 'object' || Array.isArray(byModule)) {
+    errors.push('by_module must be an object');
+  } else {
+    for (const [code, value] of Object.entries(byModule)) {
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+        errors.push(`by_module.${code} must be a non-negative integer`);
+      }
+    }
+    const sum = Object.values(byModule).reduce((acc, value) => acc + value, 0);
+    if (typeof doc.total === 'number' && sum !== doc.total) {
+      errors.push(`total (${doc.total}) != sum(by_module) (${sum})`);
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/** 构造基线文档（governance:baseline 使用）；total 恒等于各模块之和。 */
+export function buildBaselineDoc(byModule, generatedAt = new Date().toISOString()) {
+  const normalized = {};
+  for (const [code, value] of Object.entries(byModule || {})) normalized[code] = value;
+  const total = Object.values(normalized).reduce((acc, value) => acc + value, 0);
+  return {
+    schema: 1,
+    note: 'BLOCK_UNANNOTATED 基线棘轮：按模块记录未标注导出符号数，只降不升；新增模块或超过基线即 audit 失败。降低后请同步下调本文件。',
+    generated_at: generatedAt,
+    source: 'governance:audit',
+    total,
+    by_module: normalized,
+  };
+}
