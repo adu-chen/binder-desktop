@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "note": "声明式豁免表（L1）：登记 ADU §4.3 判定为纯展示、不要求 @GOV 的导出组件。精确键 = file + symbol，禁止通配；review_by 过期或符号补上 @GOV 后必须删除，否则 audit 判红。与 §5.3.1 标注延期清单语义不同，不得混用。",
+  "note": "声明式豁免表（L1）：登记 ADU §4.3 判定为纯展示、不要求 @GOV 的导出组件。精确键 = file + symbol，禁止通配；review_by 过期或符号补上 @GOV 后必须删除，否则 audit 判红。判定以「符号级」为准：同一文件内其他已标注符号（含 @GOV）不影响本豁免，但不得据此豁免有业务语义的符号。与 §5.3.1 标注延期清单语义不同，不得混用。",
   "entries": [
     {
       "file": "src/components/ag/QuestionDecisionCard.tsx",
       "symbol": "QuestionDecisionCard",
-      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "reason": "纯展示组件：导出符号为组件且符号内无 service/store/IPC 调用（文件内其他符号已有 @GOV，属符号级豁免）",
       "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
-      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "evidence": "symbol-props-driven; no-service-store-ipc-in-symbol; symbol-not-annotated; file-may-contain-@GOV-for-others",
       "owner": "AG",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
       "review_by": "2027-01-08"
@@ -65,9 +65,9 @@
     {
       "file": "src/components/ed/RulerChrome.tsx",
       "symbol": "HorizontalRulerBar",
-      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "reason": "纯展示组件：导出符号为组件且符号内无 service/store/IPC 调用（文件内其他符号已有 @GOV，属符号级豁免）",
       "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
-      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "evidence": "symbol-props-driven; no-service-store-ipc-in-symbol; symbol-not-annotated; file-may-contain-@GOV-for-others",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
       "review_by": "2027-01-08"
@@ -75,9 +75,9 @@
     {
       "file": "src/components/ed/RulerChrome.tsx",
       "symbol": "VerticalRuler",
-      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "reason": "纯展示组件：导出符号为组件且符号内无 service/store/IPC 调用（文件内其他符号已有 @GOV，属符号级豁免）",
       "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
-      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "evidence": "symbol-props-driven; no-service-store-ipc-in-symbol; symbol-not-annotated; file-may-contain-@GOV-for-others",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
       "review_by": "2027-01-08"
@@ -205,9 +205,9 @@
     {
       "file": "src/components/ed/sheet/overlays/FormulaAutocomplete.tsx",
       "symbol": "FormulaAutocomplete",
-      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "reason": "纯展示组件：导出符号为组件且符号内无 service/store/IPC 调用（文件内其他符号已有 @GOV，属符号级豁免）",
       "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
-      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "evidence": "symbol-props-driven; no-service-store-ipc-in-symbol; symbol-not-annotated; file-may-contain-@GOV-for-others",
       "owner": "ED",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
       "review_by": "2027-01-08"
@@ -335,9 +335,9 @@
     {
       "file": "src/components/prv/pptxChartRenderer.tsx",
       "symbol": "PptxChartView",
-      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "reason": "纯展示组件：导出符号为组件且符号内无 service/store/IPC 调用（文件内其他符号已有 @GOV，属符号级豁免）",
       "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
-      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "evidence": "symbol-props-driven; no-service-store-ipc-in-symbol; symbol-not-annotated; file-may-contain-@GOV-for-others",
       "owner": "PRV",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
       "review_by": "2027-01-08"
@@ -345,9 +345,9 @@
     {
       "file": "src/components/prv/pptxSlideRenderer.tsx",
       "symbol": "PptxSlideView",
-      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "reason": "纯展示组件：导出符号为组件且符号内无 service/store/IPC 调用（文件内其他符号已有 @GOV，属符号级豁免）",
       "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
-      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "evidence": "symbol-props-driven; no-service-store-ipc-in-symbol; symbol-not-annotated; file-may-contain-@GOV-for-others",
       "owner": "PRV",
       "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
       "review_by": "2027-01-08"

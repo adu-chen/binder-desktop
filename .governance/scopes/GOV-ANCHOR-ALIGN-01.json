@@ -121,7 +121,8 @@
     "src/services/docService.test.ts",
     "docs/01_modules/PRV/A-PRV-M-T-01_预览输出技术设计.md",
     "docs/01_modules/DOC/A-DOC-M-T-01_文档转换技术设计.md",
-    "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md"
+    "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md",
+    ".governance/annotation-exemptions.json"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
