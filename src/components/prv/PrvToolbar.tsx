@@ -36,21 +36,53 @@ const EXPORT_FORMAT_META: Record<PreviewExportFormat, { label: string; ext: stri
 };
 
 /** 是否原生 docx / pptx / xlsx 预览（可「创建编辑草稿 / 打开编辑草稿」，原件只读不改写）。 */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-083
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=DocumentPath | out=CanCreateDraftBoolean | does_not=own_decision
+ */
 export function canCreateDraft(path: string): boolean {
   return isNativeDraftablePreview(path);
 }
 
 /** 根据原生 `.docx` 相对路径计算同目录编辑草稿路径。 */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-084
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=NativeDocxPath | out=DraftDocxPath | does_not=own_decision
+ */
 export function draftPathForNativeDocx(path: string): string {
   return `${path.replace(/\.docx$/i, "")}.draft.docx`;
 }
 
 /** 根据原生 `.docx` / `.pptx` / `.xlsx` 相对路径计算同目录编辑草稿路径（BDocx / BPptx / BXlsx）。 */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-085
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=NativePreviewPath | out=DraftPreviewPath | does_not=own_decision
+ */
 export function draftPathForNativePreview(path: string): string {
   return nativeDraftPath(path);
 }
 
 /** 声明式预览格式能力矩阵：统一驱动 7 种只读预览模式的工具栏控件装配。 */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-086
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PreviewModeAndPath | out=PreviewToolbarCapabilities | does_not=own_decision
+ */
 export function getPreviewToolbarCapabilities(
   mode: PreviewMode,
   path: string,
@@ -74,6 +106,14 @@ export function getPreviewToolbarCapabilities(
 }
 
 /** 提取简洁的格式徽标文本（如 DOCX / PPTX / PDF / XLSX / CSV / IMG / VIDEO / AUDIO）。 */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-087
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PreviewModeAndPath | out=PreviewBadgeText | does_not=own_decision
+ */
 export function formatPreviewBadge(mode: PreviewMode, path: string): string {
   const ext = path.split(".").pop()?.trim().toUpperCase() ?? "";
   if (mode === "docx") return "DOCX";

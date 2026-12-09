@@ -27,6 +27,14 @@ const WEIGHT_BY_SUFFIX: Record<string, number> = {
  * 2. 新魏/魏碑/楷体/宋体/仿宋等衬线与书法体在 macOS 下优先映射到 Weibei SC / Kaiti SC / STKaiti / Songti SC / STSong，
  *    不再一刀切回退为无衬线黑体（PingFang SC）。
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-090
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=RawFontName | out=ExpandedFontAliases | does_not=own_decision
+ */
 export function expandFontAliases(rawName: string): {
   families: string[];
   inferredWeight?: number;

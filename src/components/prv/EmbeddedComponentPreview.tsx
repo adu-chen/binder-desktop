@@ -19,6 +19,14 @@ function displayReference(reference: string): string {
  * 若未来新增消息通道，必须校验 `event.source === iframeRef.current?.contentWindow`，只接受 data-only
  * 消息并禁止把消息内容当命令执行。不要在缺少生产者协议时先加空监听（死代码/假接线）。
  */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-003-RB-PRV-PRV-VIEW-100
+ * type:     RB
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-003
+ * boundary: in=EmbeddedComponentNodeViewProps | out=EmbeddedComponentPreviewSurface | does_not=own_decision
+ */
 export function EmbeddedComponentPreview({ node, editor, getPos, selected }: NodeViewProps) {
   const { openPath, editFormat, sourceView } = useEdStore();
   const { reference, title } = node.attrs;

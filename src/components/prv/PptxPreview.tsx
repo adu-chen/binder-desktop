@@ -76,6 +76,14 @@ function buildPreviewSlideProjections(slides: Slide[], notesBySlide: string[]): 
   });
 }
 
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-RB-PRV-PRV-VIEW-099
+ * type:     RB
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=PptxPreviewProps | out=PptxPreviewSurface | does_not=own_decision
+ */
 export function PptxPreview({
   path,
   zoom = 1,

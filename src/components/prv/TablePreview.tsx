@@ -39,6 +39,14 @@ export interface TableWindow {
  * 纯逻辑窗口计算（供组件与单测共用）：保证 `mountedCells <= TABLE_MAX_MOUNTED_CELLS`。
  * 行高固定估算；上下 spacer 保证总滚动高度与真实行数一致。
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-089
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=TableWindowInput | out=TableWindow | does_not=own_decision
+ */
 export function computeTableWindow(input: TableWindowInput): TableWindow {
   const totalRows = Math.max(0, Math.floor(input.rowCount));
   const cols = Math.min(TABLE_MAX_RENDER_COLS, Math.max(0, Math.floor(input.colCount)));
@@ -80,6 +88,14 @@ export function computeTableWindow(input: TableWindowInput): TableWindow {
   };
 }
 
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-001-RB-PRV-PRV-VIEW-098
+ * type:     RB
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-001
+ * boundary: in=TablePreviewProps | out=TablePreviewSurface | does_not=own_decision
+ */
 export function TablePreview({ path }: { path: string }) {
   const [data, setData] = useState<TableData | null>(null);
   const [active, setActive] = useState(0);

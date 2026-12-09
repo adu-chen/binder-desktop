@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:19:10.113Z -->
+<!-- 最后生成时间：2026-12-09T18:20:59.501Z -->
 
 ### 模块编码表
 
@@ -1081,9 +1081,9 @@
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-046 | EFFECT | BR-AG-PERSIST-001 term_ref: TERM-AG-001, TERM-AG-009, TERM-AG-022 | src-tauri/src/ag/history.rs | 460 | - |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-003 | QUERY | BR-AG-PERSIST-001 term_ref: TERM-AG-001, TERM-AG-009 | src-tauri/src/ag/history.rs | 524 | - |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-031 | EFFECT | BR-AG-PERSIST-001 term_ref: TERM-AG-001, TERM-AG-009 | src-tauri/src/ag/history.rs | 587 | - |
-| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-005 | QUERY | BR-AG-PERSIST-001 term_ref: TERM-AG-001 | src-tauri/src/ag/history.rs | 641 | - |
-| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-007 | EFFECT | BR-AG-PERSIST-001 term_ref: TERM-AG-001 | src-tauri/src/ag/history.rs | 679 | - |
-| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-008 | EFFECT | BR-AG-PERSIST-001 term_ref: TERM-AG-001 | src-tauri/src/ag/history.rs | 721 | - |
+| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-005 | QUERY | BR-AG-PERSIST-001 term_ref: TERM-AG-001 | src-tauri/src/ag/history.rs | 643 | - |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-007 | EFFECT | BR-AG-PERSIST-001 term_ref: TERM-AG-001 | src-tauri/src/ag/history.rs | 681 | - |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-008 | EFFECT | BR-AG-PERSIST-001 term_ref: TERM-AG-001 | src-tauri/src/ag/history.rs | 723 | - |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-020 | QUERY | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 7 | - |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-021 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 23 | - |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-022 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 72 | - |
@@ -1096,7 +1096,7 @@
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-041 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 717 | - |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-049 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 823 | - |
 | BR-AG-DATA-018-API-AG-AG-TURN-090, BR-AG-STATE-006-API-AG-AG-TURN-090 | API | BR-AG-DATA-018, BR-AG-STATE-006 | src-tauri/src/ag/html_ude_tools.rs | 24 | SYS-UI-BRIDGE |
-| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | BR-AG-DATA-001, BR-AG-DATA-005, BR-AST-DATA-002, BR-AST-DATA-003 term_ref: TERM-AG-001, TERM-AST-003 | src-tauri/src/ag/memory_assembly.rs | 268 | AST-MEMORY |
+| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | BR-AG-DATA-001, BR-AG-DATA-005, BR-AST-DATA-002, BR-AST-DATA-003 term_ref: TERM-AG-001, TERM-AST-003 | src-tauri/src/ag/memory_assembly.rs | 301 | AST-MEMORY |
 | BR-AG-DATA-004-GUARD-AG-AG-TURN-047, BR-AG-STATE-001-GUARD-AG-AG-TURN-047 | GUARD | BR-AG-DATA-004, BR-AG-STATE-001 term_ref: TERM-AG-012 | src-tauri/src/ag/model_output.rs | 1100 | - |
 | BR-AG-DATA-002-RB-AG-AG-TURN-102 | RB | BR-AG-DATA-002 term_ref: TERM-AG-001, TERM-AG-033, TERM-AG-034, TERM-AG-035 | src-tauri/src/ag/prompt_packs.rs | 21 | - |
 | BR-AG-DATA-001-DATA-AG-AG-TURN-011, BR-AG-DATA-002-DATA-AG-AG-TURN-011, BR-AG-DATA-004-DATA-AG-AG-TURN-011, BR-AG-DATA-005-DATA-AG-AG-TURN-011, BR-AG-DATA-008-DATA-AG-AG-TURN-011 | DATA | BR-AG-DATA-001, BR-AG-DATA-002, BR-AG-DATA-004, BR-AG-DATA-005, BR-AG-DATA-008 term_ref: TERM-AG-005, TERM-AG-020 | src-tauri/src/ag/prompt_runtime.rs | 739 | - |
@@ -1185,7 +1185,7 @@
 | --- | --- | --- | --- | --- | --- |
 | BR-SYS-STATE-006-EFFECT-SYS-APP-CLOSE-001 | EFFECT | BR-SYS-STATE-006 | src/services/closeService.ts | 277 | - |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | BR-SYS-STATE-004 | src/shell/App.tsx | 80 | - |
-| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | BR-SYS-STATE-004 | src-tauri/src/lib.rs | 1049 | - |
+| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | BR-SYS-STATE-004 | src-tauri/src/lib.rs | 1051 | - |
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | BR-SYS-STATE-004 | src-tauri/src/workspace/routes.rs | 1507 | - |
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-002 | EFFECT | BR-SYS-STATE-004 | src-tauri/src/workspace/routes.rs | 1580 | - |
 
@@ -1214,6 +1214,7 @@
 | BR-AST-DATA-002-API-AST-AST-MEMORY-943, BR-AST-DATA-003-API-AST-AST-MEMORY-943 | API | BR-AST-DATA-002, BR-AST-DATA-003 | src-tauri/src/ast/routes.rs | 197 | IPC-CALL |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-944, BR-AST-DATA-003-API-AST-AST-MEMORY-944 | API | BR-AST-STATE-001, BR-AST-DATA-003 | src-tauri/src/ast/routes.rs | 234 | IPC-CALL |
 | BR-AST-DATA-004-API-AST-AST-MEMORY-945 | API | BR-AST-DATA-004 | src-tauri/src/ast/routes.rs | 274 | IPC-CALL |
+| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-964 | EFFECT | BR-AST-STATE-002 term_ref: TERM-AST-004 | src-tauri/src/ast/routes.rs | 312 | - |
 | BR-AST-DATA-005-QUERY-AST-AST-MEMORY-960 | QUERY | BR-AST-DATA-005 term_ref: TERM-AST-004 | src-tauri/src/ast/session.rs | 50 | - |
 | BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-961, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-961 | EFFECT | BR-AST-DATA-005, BR-AST-DATA-004 term_ref: TERM-AST-004 | src-tauri/src/ast/session.rs | 86 | - |
 | BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-962, BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-962 | EFFECT | BR-AST-STATE-001, BR-AST-DATA-005 term_ref: TERM-AST-004 | src-tauri/src/ast/session.rs | 229 | - |
@@ -2451,7 +2452,7 @@
 | BR-SYS-STATE-002-DATA-SYS-IPC-CALL-003 | DATA | BR-SYS-STATE-002 | src-tauri/src/ipc/mod.rs | 81 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-001 | API | BR-SYS-DATA-003 | src-tauri/src/ipc/mod.rs | 382 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-005 | API | BR-SYS-DATA-003 | src-tauri/src/lib.rs | 3 | - |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | BR-SYS-DATA-003 term_ref: TERM-WS-001 | src-tauri/src/lib.rs | 373 | - |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | BR-SYS-DATA-003 term_ref: TERM-WS-001 | src-tauri/src/lib.rs | 374 | - |
 | BR-SYS-STATE-003-EFFECT-SYS-IPC-CALL-001 | EFFECT | BR-SYS-STATE-003 | src-tauri/src/sm_events.rs | 48 | - |
 
 #### KB-RETRIEVE
@@ -2482,9 +2483,21 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
-| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-005, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-005 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/DocxPreview.tsx | 1314 | - |
+| UTIL-PRV-PRV-VIEW-088 | UTIL | [] | src/components/prv/DocxPreview.tsx | 111 | - |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-005, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-005 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/DocxPreview.tsx | 1322 | - |
+| BR-PRV-DATA-002-QUERY-PRV-PRV-VIEW-001 | QUERY | BR-PRV-DATA-002 | src/components/prv/DocxPreview.tsx | 1389 | - |
+| BR-PRV-DATA-002-RB-PRV-PRV-VIEW-097 | RB | BR-PRV-DATA-002 | src/components/prv/DocxPreview.tsx | 1422 | - |
+| BR-PRV-DATA-003-RB-PRV-PRV-VIEW-100 | RB | BR-PRV-DATA-003 | src/components/prv/EmbeddedComponentPreview.tsx | 23 | - |
+| BR-PRV-DATA-002-RB-PRV-PRV-VIEW-099 | RB | BR-PRV-DATA-002 | src/components/prv/PptxPreview.tsx | 80 | - |
 | BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003 | GUARD | BR-PRV-DATA-001 | src/components/prv/PrvPanel.tsx | 43 | - |
-| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-004, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-004 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/PrvToolbar.tsx | 141 | - |
+| UTIL-PRV-PRV-VIEW-083 | UTIL | [] | src/components/prv/PrvToolbar.tsx | 40 | - |
+| UTIL-PRV-PRV-VIEW-084 | UTIL | [] | src/components/prv/PrvToolbar.tsx | 53 | - |
+| UTIL-PRV-PRV-VIEW-085 | UTIL | [] | src/components/prv/PrvToolbar.tsx | 66 | - |
+| UTIL-PRV-PRV-VIEW-086 | UTIL | [] | src/components/prv/PrvToolbar.tsx | 79 | - |
+| UTIL-PRV-PRV-VIEW-087 | UTIL | [] | src/components/prv/PrvToolbar.tsx | 110 | - |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-004, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-004 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/PrvToolbar.tsx | 181 | - |
+| UTIL-PRV-PRV-VIEW-089 | UTIL | [] | src/components/prv/TablePreview.tsx | 43 | - |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-098 | RB | BR-PRV-DATA-001 | src/components/prv/TablePreview.tsx | 92 | - |
 | UTIL-PRV-PRV-VIEW-074 | UTIL | [] | src/components/prv/chartDisplayRender.tsx | 36 | - |
 | UTIL-PRV-PRV-VIEW-081 | UTIL | [] | src/components/prv/docxEngineBridge.ts | 94 | - |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-040, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-040 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/docxEngineBridge.ts | 201 | - |
@@ -2543,6 +2556,7 @@
 | UTIL-PRV-PRV-VIEW-023 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 65 | - |
 | UTIL-PRV-PRV-VIEW-024 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 83 | - |
 | UTIL-PRV-PRV-VIEW-025 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 99 | - |
+| UTIL-PRV-PRV-VIEW-090 | UTIL | [] | src/components/prv/pptx-renderer/fontAliases.ts | 31 | - |
 | UTIL-PRV-PRV-VIEW-062 | UTIL | [] | src/components/prv/pptx-renderer/svgFills.ts | 27 | - |
 | UTIL-PRV-PRV-VIEW-063 | UTIL | [] | src/components/prv/pptx-renderer/svgFills.ts | 62 | - |
 | UTIL-PRV-PRV-VIEW-064 | UTIL | [] | src/components/prv/pptx-renderer/svgFills.ts | 83 | - |
@@ -2655,7 +2669,7 @@
 | BR-SYS-VERIFY-003-IO-SYS-SYS-ACTION-BUS-007 | IO | BR-SYS-VERIFY-003 term_ref: TERM-SYS-003, TERM-SYS-006 | src-tauri/src/action_engine/router.rs | 142 | - |
 | BR-SYS-DATA-010-DATA-SYS-SYS-ACTION-BUS-001 | DATA | BR-SYS-DATA-010 term_ref: TERM-SYS-005 | src-tauri/src/action_engine/spec.rs | 98 | - |
 | BR-SYS-DATA-010-GUARD-SYS-SYS-ACTION-BUS-002 | GUARD | BR-SYS-DATA-010 term_ref: TERM-SYS-005 | src-tauri/src/action_engine/spec.rs | 251 | - |
-| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | BR-SYS-VERIFY-003 term_ref: TERM-SYS-006 | src-tauri/src/lib.rs | 667 | - |
+| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | BR-SYS-VERIFY-003 term_ref: TERM-SYS-006 | src-tauri/src/lib.rs | 669 | - |
 
 #### SYS-UI-BRIDGE
 
@@ -2807,7 +2821,7 @@
 | BR-AG-DATA-001-GUARD-AG-AG-TOOL-044, BR-AG-DATA-008-GUARD-AG-AG-TOOL-044 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/blocks.rs | 238 |
 | BR-AG-DATA-001-QUERY-AG-AG-TOOL-011, BR-ED-DATA-003-QUERY-AG-AG-TOOL-011 | QUERY | AG-TOOL | src-tauri/src/ag/blocks.rs | 373 |
 | BR-AG-DATA-001-QUERY-AG-AG-TURN-010, BR-DOC-DATA-003-QUERY-AG-AG-TURN-010 | QUERY | AG-TURN | src-tauri/src/ag/blocks.rs | 671 |
-| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 268 |
+| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 301 |
 | BR-AG-DATA-001-DATA-AG-AG-TURN-011, BR-AG-DATA-002-DATA-AG-AG-TURN-011, BR-AG-DATA-004-DATA-AG-AG-TURN-011, BR-AG-DATA-005-DATA-AG-AG-TURN-011, BR-AG-DATA-008-DATA-AG-AG-TURN-011 | DATA | AG-TURN | src-tauri/src/ag/prompt_runtime.rs | 739 |
 | BR-AG-DATA-001-QUERY-AG-AG-TURN-029 | QUERY | AG-TURN | src-tauri/src/ag/reference_runtime.rs | 330 |
 | BR-AG-STATE-002-QUERY-AG-AG-TOOL-012, BR-AG-DATA-001-QUERY-AG-AG-TOOL-012, BR-WS-DATA-001-QUERY-AG-AG-TOOL-012 | QUERY | AG-TOOL | src-tauri/src/ag/tool_exec.rs | 630 |
@@ -2938,7 +2952,7 @@
 | BR-AG-DATA-005-DATA-AG-AG-TOOL-058 | DATA | AG-TOOL | src-tauri/src/ag/blocks.rs | 756 |
 | BR-AG-DATA-002-DATA-AG-AG-TURN-055, BR-AG-DATA-005-DATA-AG-AG-TURN-055 | DATA | AG-TURN | src-tauri/src/ag/context.rs | 257 |
 | BR-AG-DATA-005-DATA-AG-AG-TURN-004 | DATA | AG-TURN | src-tauri/src/ag/context.rs | 592 |
-| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 268 |
+| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 301 |
 | BR-AG-DATA-001-DATA-AG-AG-TURN-011, BR-AG-DATA-002-DATA-AG-AG-TURN-011, BR-AG-DATA-004-DATA-AG-AG-TURN-011, BR-AG-DATA-005-DATA-AG-AG-TURN-011, BR-AG-DATA-008-DATA-AG-AG-TURN-011 | DATA | AG-TURN | src-tauri/src/ag/prompt_runtime.rs | 739 |
 | BR-AG-DATA-005-DATA-AG-AG-TOOL-059, BR-AG-OBS-001-DATA-AG-AG-TOOL-059 | DATA | AG-TOOL | src-tauri/src/ag/tool_exec.rs | 1038 |
 | BR-AG-DATA-005-GUARD-AG-AG-TOOL-057, BR-AG-OBS-001-GUARD-AG-AG-TOOL-057 | GUARD | AG-TOOL | src-tauri/src/ag/tool_exec.rs | 1116 |
@@ -3240,9 +3254,9 @@
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-046 | EFFECT | AG-TURN | src-tauri/src/ag/history.rs | 460 |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-003 | QUERY | AG-TURN | src-tauri/src/ag/history.rs | 524 |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-031 | EFFECT | AG-TURN | src-tauri/src/ag/history.rs | 587 |
-| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-005 | QUERY | AG-TURN | src-tauri/src/ag/history.rs | 641 |
-| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-007 | EFFECT | AG-TURN | src-tauri/src/ag/history.rs | 679 |
-| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-008 | EFFECT | AG-TURN | src-tauri/src/ag/history.rs | 721 |
+| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-005 | QUERY | AG-TURN | src-tauri/src/ag/history.rs | 643 |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-007 | EFFECT | AG-TURN | src-tauri/src/ag/history.rs | 681 |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-008 | EFFECT | AG-TURN | src-tauri/src/ag/history.rs | 723 |
 | BR-AG-STATE-001-API-AG-AG-TURN-070, BR-AG-PERSIST-001-API-AG-AG-TURN-070 | API | AG-TURN, WS-OPERATION | src-tauri/src/ag/task_runtime.rs | 815 |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-069, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-069 | EFFECT | AG-TURN, WS-OPERATION | src-tauri/src/ag/turn_events.rs | 1382 |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-004 | QUERY | AG-TURN | src-tauri/src/de/routes.rs | 1592 |
@@ -3531,7 +3545,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-AST-DATA-002-API-AST-AST-MEMORY-953, BR-AST-DATA-003-API-AST-AST-MEMORY-953 | API | AST-MEMORY | src/services/astService.ts | 67 |
-| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 268 |
+| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 301 |
 | BR-AST-DATA-002-EFFECT-AST-AST-MEMORY-912, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-912 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 412 |
 | BR-AST-DATA-002-API-AST-AST-MEMORY-943, BR-AST-DATA-003-API-AST-AST-MEMORY-943 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 197 |
 | BR-AST-DATA-001-QUERY-AST-AST-MEMORY-901, BR-AST-DATA-002-QUERY-AST-AST-MEMORY-901 | QUERY | AST-MEMORY | src-tauri/src/ast/store.rs | 26 |
@@ -3555,7 +3569,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 268 |
+| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 301 |
 
 #### BR-AST-DATA-003 term_ref: TERM-AST-002
 
@@ -3654,6 +3668,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-966 | EFFECT | AST-MEMORY | src-tauri/src/ast/reclassify.rs | 139 |
+| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-964 | EFFECT | AST-MEMORY | src-tauri/src/ast/routes.rs | 312 |
 
 #### BR-CBT-DATA-001
 
@@ -4854,9 +4869,10 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-005, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-005 | RB | PRV-VIEW | src/components/prv/DocxPreview.tsx | 1314 |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-005, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-005 | RB | PRV-VIEW | src/components/prv/DocxPreview.tsx | 1322 |
 | BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003 | GUARD | PRV-VIEW | src/components/prv/PrvPanel.tsx | 43 |
-| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-004, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-004 | RB | PRV-VIEW | src/components/prv/PrvToolbar.tsx | 141 |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-004, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-004 | RB | PRV-VIEW | src/components/prv/PrvToolbar.tsx | 181 |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-098 | RB | PRV-VIEW | src/components/prv/TablePreview.tsx | 92 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-040, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-040 | RB | PRV-VIEW | src/components/prv/docxEngineBridge.ts | 201 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-095, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-095 | RB | PRV-VIEW | src/components/prv/docxParseOffThread.ts | 88 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-043, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-043 | RB | PRV-VIEW | src/components/prv/pptx-parser/parse.ts | 171 |
@@ -4869,8 +4885,11 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-005, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-005 | RB | PRV-VIEW | src/components/prv/DocxPreview.tsx | 1314 |
-| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-004, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-004 | RB | PRV-VIEW | src/components/prv/PrvToolbar.tsx | 141 |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-005, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-005 | RB | PRV-VIEW | src/components/prv/DocxPreview.tsx | 1322 |
+| BR-PRV-DATA-002-QUERY-PRV-PRV-VIEW-001 | QUERY | PRV-VIEW | src/components/prv/DocxPreview.tsx | 1389 |
+| BR-PRV-DATA-002-RB-PRV-PRV-VIEW-097 | RB | PRV-VIEW | src/components/prv/DocxPreview.tsx | 1422 |
+| BR-PRV-DATA-002-RB-PRV-PRV-VIEW-099 | RB | PRV-VIEW | src/components/prv/PptxPreview.tsx | 80 |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-004, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-004 | RB | PRV-VIEW | src/components/prv/PrvToolbar.tsx | 181 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-040, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-040 | RB | PRV-VIEW | src/components/prv/docxEngineBridge.ts | 201 |
 | BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-004 | EFFECT | PRV-VIEW | src/components/prv/docxEngineBridge.ts | 342 |
 | BR-PRV-DATA-002-API-PRV-PRV-VIEW-022 | API | PRV-VIEW | src/components/prv/docxEngineBridge.ts | 358 |
@@ -4902,6 +4921,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-PRV-DATA-003-RB-PRV-PRV-VIEW-100 | RB | PRV-VIEW | src/components/prv/EmbeddedComponentPreview.tsx | 23 |
 | BR-PRV-DATA-003-API-PRV-PRV-VIEW-016 | API | PRV-VIEW | src/services/prvService.ts | 185 |
 | BR-PRV-DATA-003-API-PRV-PRV-VIEW-019 | API | PRV-VIEW | src/services/prvService.ts | 199 |
 | BR-PRV-DATA-003-IO-PRV-PRV-VIEW-015 | IO | PRV-VIEW | src-tauri/src/prv/routes.rs | 424 |
@@ -5057,7 +5077,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | IPC-CALL | src-tauri/src/lib.rs | 373 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | IPC-CALL | src-tauri/src/lib.rs | 374 |
 
 #### BR-SYS-DATA-005
 
@@ -5262,7 +5282,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | APP-CLOSE | src/shell/App.tsx | 80 |
-| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | APP-CLOSE | src-tauri/src/lib.rs | 1049 |
+| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | APP-CLOSE | src-tauri/src/lib.rs | 1051 |
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | APP-CLOSE | src-tauri/src/workspace/routes.rs | 1507 |
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-002 | EFFECT | APP-CLOSE | src-tauri/src/workspace/routes.rs | 1580 |
 
@@ -5469,7 +5489,7 @@
 | --- | --- | --- | --- | --- |
 | BR-SYS-VERIFY-003-EFFECT-SYS-SYS-ACTION-BUS-005 | EFFECT | SYS-ACTION-BUS | src-tauri/src/action_engine/registry.rs | 298 |
 | BR-SYS-VERIFY-003-IO-SYS-SYS-ACTION-BUS-006 | IO | SYS-ACTION-BUS | src-tauri/src/action_engine/router.rs | 37 |
-| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | SYS-ACTION-BUS | src-tauri/src/lib.rs | 667 |
+| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | SYS-ACTION-BUS | src-tauri/src/lib.rs | 669 |
 
 #### BR-TPL-DATA-001
 
@@ -5938,7 +5958,7 @@
 | BR-AST-DATA-001-API-AST-AST-MEMORY-951, BR-AST-DATA-004-API-AST-AST-MEMORY-951 | API | AST-MEMORY | src/services/astService.ts | 37 |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-952, BR-AST-DATA-004-API-AST-AST-MEMORY-952 | API | AST-MEMORY | src/services/astService.ts | 54 |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-954, BR-AST-DATA-003-API-AST-AST-MEMORY-954 | API | AST-MEMORY | src/services/astService.ts | 80 |
-| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 268 |
+| BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 301 |
 | BR-SYS-DATA-007-API-AST-AST-MEMORY-940, BR-AST-DATA-001-API-AST-AST-MEMORY-940, BR-AST-DATA-003-API-AST-AST-MEMORY-940 | API | AST-MEMORY, REF-INJECT, IPC-CALL | src-tauri/src/ast/routes.rs | 62 |
 
 #### TERM-AST-005
@@ -6874,6 +6894,14 @@
 | UTIL-PRV-PRV-VIEW-080 | src/components/prv/pptxEngineBridge.ts | VALID_EMPTY | 否 |
 | UTIL-PRV-PRV-VIEW-081 | src/components/prv/docxEngineBridge.ts | VALID_EMPTY | 否 |
 | UTIL-PRV-PRV-VIEW-082 | src/services/tableData.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-083 | src/components/prv/PrvToolbar.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-084 | src/components/prv/PrvToolbar.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-085 | src/components/prv/PrvToolbar.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-086 | src/components/prv/PrvToolbar.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-087 | src/components/prv/PrvToolbar.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-088 | src/components/prv/DocxPreview.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-089 | src/components/prv/TablePreview.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-090 | src/components/prv/pptx-renderer/fontAliases.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

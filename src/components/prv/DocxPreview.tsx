@@ -107,6 +107,14 @@ function borderCss(b: CellBorder | undefined): string | undefined {
 }
 
 /** Read-only paper projection for a source object already verified against the editing baseline. */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-088
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=DocxPreviewDocumentAndIndex | out=RenderedProtectedObject | does_not=own_decision
+ */
 export function renderProtectedDocxObject(
   doc: DocxPreviewDocument,
   sourceIndex: number,
@@ -1377,6 +1385,14 @@ function pageBorderOverlayStyle(
 export const PREVIEW_VIRTUAL_PAGE_THRESHOLD = 8;
 export const PREVIEW_VIRTUAL_OVERSCAN = 2;
 
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-QUERY-PRV-PRV-VIEW-001
+ * type:     QUERY
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=PageIndexAndPagination | out=MountedBoolean | does_not=own_decision
+ */
 export function isPreviewPageMounted(
   pageIndex: number,
   currentPage: number,
@@ -1402,6 +1418,14 @@ export interface DocxPreviewToolbarState {
   onToggleNotes: () => void;
 }
 
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-RB-PRV-PRV-VIEW-097
+ * type:     RB
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=DocxPreviewProps | out=DocxPreviewSurface | does_not=own_decision
+ */
 export function DocxPreview({
   path,
   zoom = 1,

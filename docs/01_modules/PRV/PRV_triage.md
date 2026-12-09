@@ -666,3 +666,67 @@ codes: UTIL-PRV-PRV-VIEW-082
 已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-083
+文件: src/components/prv/PrvToolbar.tsx
+分类: VALID_EMPTY
+原因: canCreateDraft 为纯能力/路径/窗口计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-084
+文件: src/components/prv/PrvToolbar.tsx
+分类: VALID_EMPTY
+原因: draftPathForNativeDocx 为纯能力/路径/窗口计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-085
+文件: src/components/prv/PrvToolbar.tsx
+分类: VALID_EMPTY
+原因: draftPathForNativePreview 为纯能力/路径/窗口计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-086
+文件: src/components/prv/PrvToolbar.tsx
+分类: VALID_EMPTY
+原因: getPreviewToolbarCapabilities 为纯能力/路径/窗口计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-087
+文件: src/components/prv/PrvToolbar.tsx
+分类: VALID_EMPTY
+原因: formatPreviewBadge 为纯能力/路径/窗口计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-088
+文件: src/components/prv/DocxPreview.tsx
+分类: VALID_EMPTY
+原因: renderProtectedDocxObject 为纯能力/路径/窗口计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-089
+文件: src/components/prv/TablePreview.tsx
+分类: VALID_EMPTY
+原因: computeTableWindow 为纯能力/路径/窗口计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-090
+文件: src/components/prv/pptx-renderer/fontAliases.ts
+分类: VALID_EMPTY
+原因: expandFontAliases 为纯能力/路径/窗口计算（返回新值或只读输入，不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
