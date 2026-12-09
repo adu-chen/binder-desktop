@@ -194,3 +194,35 @@ codes: UTIL-SYS-SYS-ACTION-BUS-023
 已采取动作: 保留纯工具标注；主题偏好语义归调用方。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-SYS-SYS-UI-BRIDGE-024
+文件: src/offscreen/OffscreenRendererApp.tsx
+分类: VALID_EMPTY
+原因: stripScriptsFromHtml 为纯 HTML 构造/审计报告拼装（返回新值或只读输入，不改参数），无系统业务策略所有权。
+已采取动作: 保留纯工具标注；离屏/审计语义归 BR-SYS-DATA-015 的行为块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-SYS-SYS-UI-BRIDGE-025
+文件: src/offscreen/OffscreenRendererApp.tsx
+分类: VALID_EMPTY
+原因: buildOffscreenDocumentHtml 为纯 HTML 构造/审计报告拼装（返回新值或只读输入，不改参数），无系统业务策略所有权。
+已采取动作: 保留纯工具标注；离屏/审计语义归 BR-SYS-DATA-015 的行为块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-SYS-SYS-UI-BRIDGE-026
+文件: src/services/layoutAuditProbe.ts
+分类: VALID_EMPTY
+原因: buildLayoutAuditReportFromHtmlProbe 为纯 HTML 构造/审计报告拼装（返回新值或只读输入，不改参数），无系统业务策略所有权。
+已采取动作: 保留纯工具标注；离屏/审计语义归 BR-SYS-DATA-015 的行为块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-SYS-SYS-UI-BRIDGE-027
+文件: src/components/shell/UiSpotlightOverlay.tsx
+分类: VALID_EMPTY
+原因: isRectOccludedByModal 为纯矩形遮挡判定（返回布尔，不改参数），无系统业务策略所有权。
+已采取动作: 保留纯工具标注；spotlight 语义归调用方与 BR-SYS-DATA-013。
+需要人类介入: 否
+已解决: 否

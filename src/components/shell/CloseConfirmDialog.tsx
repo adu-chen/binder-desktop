@@ -14,6 +14,14 @@ import { Dialog } from "../ui/Dialog";
 type DiffChoice = "accept" | "reject" | null;
 type FileChoice = "save" | "discard" | null;
 
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-006-RB-SYS-APP-CLOSE-011
+ * type:     RB
+ * chain:    APP-CLOSE
+ * rules:    BR-SYS-STATE-006
+ * boundary: in=CloseConfirmDialogProps | out=CloseConfirmDialogSurface | does_not=own_db_truth
+ */
 export function CloseConfirmDialog() {
   const { phase, pendingDiffCount, awaitingSaveCount, dirtyDocuments, busy, error } = useCloseStore();
   const [diffChoice, setDiffChoice] = useState<DiffChoice>(null);

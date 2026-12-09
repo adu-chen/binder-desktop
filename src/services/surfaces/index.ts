@@ -18,6 +18,14 @@ import { createXlsxSheetSurfaceContract } from "./xlsxSheetSurface";
 let registered = false;
 
 /** 幂等注册内置宿主契约。重复调用无副作用。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-039
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-009
+ * boundary: in=NoInput | out=BuiltinContractsRegistered | effect=memory | does_not=own_db_truth
+ */
 export function ensureBuiltinSurfaceContracts(): void {
   if (registered) return;
   registered = true;

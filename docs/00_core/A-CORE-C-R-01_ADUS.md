@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T19:03:59.513Z -->
+<!-- 最后生成时间：2026-12-09T19:05:26.934Z -->
 
 ### 模块编码表
 
@@ -1289,12 +1289,16 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
+| BR-SYS-STATE-006-RB-SYS-APP-CLOSE-011 | RB | BR-SYS-STATE-006 | src/components/shell/CloseConfirmDialog.tsx | 18 | - |
+| BR-SYS-STATE-004-RB-SYS-APP-CLOSE-012 | RB | BR-SYS-STATE-004 | src/components/shell/WorkspaceSaveAll.tsx | 11 | - |
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-013 | QUERY | BR-SYS-STATE-004 | src/services/closeService.ts | 81 | - |
 | BR-SYS-STATE-004-API-SYS-APP-CLOSE-016 | API | BR-SYS-STATE-004 | src/services/closeService.ts | 164 | - |
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-026 | EFFECT | BR-SYS-STATE-004 | src/services/closeService.ts | 204 | - |
 | BR-SYS-STATE-006-API-SYS-APP-CLOSE-017 | API | BR-SYS-STATE-006 | src/services/closeService.ts | 220 | - |
 | BR-SYS-STATE-006-EFFECT-SYS-APP-CLOSE-001 | EFFECT | BR-SYS-STATE-006 | src/services/closeService.ts | 309 | - |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | BR-SYS-STATE-004 | src/shell/App.tsx | 80 | - |
+| BR-SYS-STATE-004-RB-SYS-APP-CLOSE-013 | RB | BR-SYS-STATE-004 | src/store/closeStore.ts | 98 | - |
+| BR-SYS-STATE-004-RB-SYS-APP-CLOSE-014 | RB | BR-SYS-STATE-004 | src/store/tabsStore.ts | 208 | - |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | BR-SYS-STATE-004 | src-tauri/src/lib.rs | 1051 | - |
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | BR-SYS-STATE-004 | src-tauri/src/workspace/routes.rs | 1507 | - |
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-002 | EFFECT | BR-SYS-STATE-004 | src-tauri/src/workspace/routes.rs | 1580 | - |
@@ -2933,6 +2937,8 @@
 | UTIL-SYS-SYS-ACTION-BUS-007 | UTIL | [] | src/services/ipcClient.ts | 69 | - |
 | UTIL-SYS-SYS-ACTION-BUS-008 | UTIL | [] | src/services/ipcClient.ts | 85 | - |
 | UTIL-SYS-SYS-ACTION-BUS-011 | UTIL | [] | src/services/pageGeometry.ts | 51 | - |
+| BR-SYS-STATE-007-EFFECT-SYS-SYS-ACTION-BUS-040 | EFFECT | BR-SYS-STATE-007 | src/services/smListeners.ts | 20 | - |
+| BR-SYS-STATE-007-EFFECT-SYS-SYS-ACTION-BUS-041 | EFFECT | BR-SYS-STATE-007 | src/services/smListeners.ts | 74 | - |
 | UTIL-SYS-SYS-ACTION-BUS-012 | UTIL | [] | src/services/surfaceRenderContract.ts | 109 | - |
 | UTIL-SYS-SYS-ACTION-BUS-013 | UTIL | [] | src/services/surfaceRenderContract.ts | 128 | - |
 | UTIL-SYS-SYS-ACTION-BUS-014 | UTIL | [] | src/services/surfaces/docxSurface.ts | 175 | - |
@@ -2962,6 +2968,8 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
+| UTIL-SYS-SYS-UI-BRIDGE-027 | UTIL | [] | src/components/shell/UiSpotlightOverlay.tsx | 32 | - |
+| BR-SYS-DATA-013-RB-SYS-SYS-UI-BRIDGE-010 | RB | BR-SYS-DATA-013 | src/components/shell/UiSpotlightOverlay.tsx | 55 | - |
 | UTIL-SYS-SYS-UI-BRIDGE-024 | UTIL | [] | src/offscreen/OffscreenRendererApp.tsx | 84 | - |
 | UTIL-SYS-SYS-UI-BRIDGE-025 | UTIL | [] | src/offscreen/OffscreenRendererApp.tsx | 148 | - |
 | BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-012 | EFFECT | BR-SYS-STATE-009 | src/offscreen/OffscreenRendererApp.tsx | 485 | - |
@@ -2976,6 +2984,7 @@
 | BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-008 | QUERY | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 241 | - |
 | BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-009 | QUERY | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 261 | - |
 | BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-006 | RB | BR-SYS-DATA-009 | src/services/surfaceRenderContract.ts | 282 | - |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-039 | EFFECT | BR-SYS-DATA-009 | src/services/surfaces/index.ts | 22 | - |
 | BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-007, BR-SYS-STATE-009-API-SYS-SYS-UI-BRIDGE-007 | API | BR-SYS-VERIFY-002, BR-SYS-STATE-009 term_ref: TERM-SYS-003 | src/services/uiAgentBridge.ts | 78 | - |
 | BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-019 | EFFECT | BR-SYS-DATA-009 | src/services/uiAgentBridge.ts | 147 | - |
 | BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-020 | EFFECT | BR-SYS-DATA-009 | src/services/uiAgentBridge.ts | 238 | - |
@@ -5666,6 +5675,7 @@
 | BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-008 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 241 |
 | BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-009 | QUERY | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 261 |
 | BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-006 | RB | SYS-UI-BRIDGE | src/services/surfaceRenderContract.ts | 282 |
+| BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-039 | EFFECT | SYS-UI-BRIDGE | src/services/surfaces/index.ts | 22 |
 | BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-019 | EFFECT | SYS-UI-BRIDGE | src/services/uiAgentBridge.ts | 147 |
 | BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-020 | EFFECT | SYS-UI-BRIDGE | src/services/uiAgentBridge.ts | 238 |
 | BR-SYS-DATA-009-EFFECT-SYS-SYS-UI-BRIDGE-022 | EFFECT | SYS-UI-BRIDGE | src/services/uiAgentBridgeEmbodiment.ts | 26 |
@@ -5749,6 +5759,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-SYS-DATA-013-RB-SYS-SYS-UI-BRIDGE-010 | RB | SYS-UI-BRIDGE | src/components/shell/UiSpotlightOverlay.tsx | 55 |
 | BR-SYS-DATA-013-QUERY-SYS-SYS-UI-BRIDGE-015 | QUERY | SYS-UI-BRIDGE | src/services/uiCommandRegistry.ts | 110 |
 | BR-SYS-DATA-013-EFFECT-SYS-SYS-UI-BRIDGE-027 | EFFECT | SYS-UI-BRIDGE | src/services/uiCommandRegistry.ts | 122 |
 | BR-SYS-DATA-013-EFFECT-SYS-SYS-UI-BRIDGE-028 | EFFECT | SYS-UI-BRIDGE | src/services/uiCommandRegistry.ts | 135 |
@@ -5833,10 +5844,13 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-SYS-STATE-004-RB-SYS-APP-CLOSE-012 | RB | APP-CLOSE | src/components/shell/WorkspaceSaveAll.tsx | 11 |
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-013 | QUERY | APP-CLOSE | src/services/closeService.ts | 81 |
 | BR-SYS-STATE-004-API-SYS-APP-CLOSE-016 | API | APP-CLOSE | src/services/closeService.ts | 164 |
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-026 | EFFECT | APP-CLOSE | src/services/closeService.ts | 204 |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | APP-CLOSE | src/shell/App.tsx | 80 |
+| BR-SYS-STATE-004-RB-SYS-APP-CLOSE-013 | RB | APP-CLOSE | src/store/closeStore.ts | 98 |
+| BR-SYS-STATE-004-RB-SYS-APP-CLOSE-014 | RB | APP-CLOSE | src/store/tabsStore.ts | 208 |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | APP-CLOSE | src-tauri/src/lib.rs | 1051 |
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | APP-CLOSE | src-tauri/src/workspace/routes.rs | 1507 |
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-002 | EFFECT | APP-CLOSE | src-tauri/src/workspace/routes.rs | 1580 |
@@ -5852,6 +5866,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-SYS-STATE-006-RB-SYS-APP-CLOSE-011 | RB | APP-CLOSE | src/components/shell/CloseConfirmDialog.tsx | 18 |
 | BR-SYS-STATE-006-API-SYS-APP-CLOSE-017 | API | APP-CLOSE | src/services/closeService.ts | 220 |
 | BR-SYS-STATE-006-EFFECT-SYS-APP-CLOSE-001 | EFFECT | APP-CLOSE | src/services/closeService.ts | 309 |
 
@@ -5864,6 +5879,8 @@
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-067, BR-SYS-STATE-007-QUERY-AG-AG-TURN-067 | QUERY | AG-TURN | src/services/agService.ts | 1550 |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-068, BR-SYS-STATE-007-QUERY-AG-AG-TURN-068 | QUERY | AG-TURN, IPC-CALL | src/services/agService.ts | 1589 |
 | BR-AG-OBS-001-EFFECT-AG-AG-TURN-035, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-035, BR-AG-STATE-001-EFFECT-AG-AG-TURN-035 | EFFECT | AG-TURN | src/services/agService.ts | 1906 |
+| BR-SYS-STATE-007-EFFECT-SYS-SYS-ACTION-BUS-040 | EFFECT | SYS-ACTION-BUS | src/services/smListeners.ts | 20 |
+| BR-SYS-STATE-007-EFFECT-SYS-SYS-ACTION-BUS-041 | EFFECT | SYS-ACTION-BUS | src/services/smListeners.ts | 74 |
 | BR-SYS-STATE-007-EFFECT-AG-AG-TURN-059, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-059 | EFFECT | AG-TURN | src/store/agStore.ts | 951 |
 | BR-AG-OBS-001-EFFECT-AG-AG-TURN-042, BR-AG-STATE-001-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-042 | EFFECT | AG-TURN | src/store/agStore.ts | 1053 |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-086, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-086 | EFFECT | AG-TURN | src-tauri/src/ag/cancel_settlement.rs | 8 |
@@ -7622,6 +7639,7 @@
 | UTIL-SYS-SYS-UI-BRIDGE-024 | src/offscreen/OffscreenRendererApp.tsx | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-UI-BRIDGE-025 | src/offscreen/OffscreenRendererApp.tsx | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-UI-BRIDGE-026 | src/services/layoutAuditProbe.ts | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-UI-BRIDGE-027 | src/components/shell/UiSpotlightOverlay.tsx | VALID_EMPTY | 否 |
 | UTIL-WS-WS-FS-001 | src/components/ws/FileTree.tsx | VALID_EMPTY | 否 |
 | UTIL-WS-WS-FS-002 | src/components/ws/FileTree.tsx | VALID_EMPTY | 否 |
 

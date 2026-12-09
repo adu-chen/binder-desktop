@@ -7,6 +7,14 @@ import { devTrace } from "../../services/feDevLog";
  * ⌘S/Ctrl+S 在 Workbench 焦点范围内捕获：保存所有已打开且有未保存修改的文档标签；
  * 不切换 activeTab/activePath/loadSeq，不改变编辑器焦点。工具栏/状态栏保存按钮仍只保存活动文档。
  */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-004-RB-SYS-APP-CLOSE-012
+ * type:     RB
+ * chain:    APP-CLOSE
+ * rules:    BR-SYS-STATE-004
+ * boundary: in=WorkspaceSaveAllProps | out=WorkspaceSaveAllSurface | does_not=own_db_truth
+ */
 export function WorkspaceSaveAll() {
   const [phase, setPhase] = useState<"idle" | "saving" | "done">("idle");
   const [result, setResult] = useState<SaveAllResult | null>(null);

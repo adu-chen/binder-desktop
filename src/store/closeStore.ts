@@ -94,6 +94,14 @@ export const closeStore = {
   },
 };
 
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-004-RB-SYS-APP-CLOSE-013
+ * type:     RB
+ * chain:    APP-CLOSE
+ * rules:    BR-SYS-STATE-004
+ * boundary: in=NoInput | out=CloseStoreProjection | does_not=own_db_truth
+ */
 export function useCloseStore(): CloseState {
   return useSyncExternalStore(closeStore.subscribe, closeStore.getSnapshot);
 }

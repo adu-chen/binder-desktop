@@ -204,6 +204,14 @@ export function useTabsStore(): TabsState {
   return useSyncExternalStore(tabsStore.subscribe, tabsStore.getSnapshot);
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-004-RB-SYS-APP-CLOSE-014
+ * type:     RB
+ * chain:    APP-CLOSE
+ * rules:    BR-SYS-STATE-004
+ * boundary: in=NoInput | out=PendingCloseTabIdOrNull | does_not=own_db_truth
+ */
 export function usePendingCloseTabId(): string | null {
   return useSyncExternalStore(tabsStore.subscribe, tabsStore.getPendingCloseTabId);
 }

@@ -28,6 +28,14 @@ interface RectLike {
 }
 
 /** 目标矩形是否被任一模态矩形遮挡（以目标中心点是否落入模态为准）。 */
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-UI-BRIDGE-027
+ * type:     UTIL
+ * chain:    SYS-UI-BRIDGE
+ * rules:    []
+ * boundary: in=ElementRectAndModalRects | out=OccludedBoolean | does_not=own_decision
+ */
 export function isRectOccludedByModal(
   target: RectLike,
   modals: readonly RectLike[],
@@ -43,6 +51,14 @@ const SPOTLIGHT_MAX_IDLE_MS = 15_000;
 
 const MASK_SHADOW = "0 0 0 9999px rgba(15, 23, 42, 0.38)";
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-013-RB-SYS-SYS-UI-BRIDGE-010
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-013
+ * boundary: in=SpotlightOverlayProps | out=SpotlightOverlaySurface | does_not=own_db_truth
+ */
 export function UiSpotlightOverlay() {
   const { toast, spotlight } = useSyncExternalStore(
     subscribeUiFeedback,

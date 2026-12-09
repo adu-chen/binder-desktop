@@ -16,6 +16,14 @@ let startPromise: Promise<void> | null = null;
 let listenerGeneration = 0;
 
 /** 启动全部状态机监听（幂等：重复调用不重复注册）。在 Workbench 挂载时调用。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-007-EFFECT-SYS-SYS-ACTION-BUS-040
+ * type:     EFFECT
+ * chain:    SYS-ACTION-BUS
+ * rules:    BR-SYS-STATE-007
+ * boundary: in=NoInput | out=SmListenersStarted | effect=memory | does_not=own_db_truth | consumer=BR-SYS-STATE-007
+ */
 export async function startSmListeners(): Promise<void> {
   if (unlisteners.length > 0) return;
   if (startPromise) return startPromise;
@@ -62,6 +70,14 @@ export async function startSmListeners(): Promise<void> {
 }
 
 /** 注销全部监听（Workbench 卸载 / 应用关闭时调用）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-007-EFFECT-SYS-SYS-ACTION-BUS-041
+ * type:     EFFECT
+ * chain:    SYS-ACTION-BUS
+ * rules:    BR-SYS-STATE-007
+ * boundary: in=NoInput | out=SmListenersStopped | effect=memory | does_not=own_db_truth | consumer=BR-SYS-STATE-007
+ */
 export function stopSmListeners(): void {
   // 使尚在 await listen 的启动任务失效；其完成时会自行注销获得的监听。
   listenerGeneration += 1;
