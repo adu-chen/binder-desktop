@@ -71,7 +71,6 @@ import {
 } from "./xlsxService";
 import { extractHeadlessBlockSnapshots } from "./edHeadlessPm";
 import { captureWorkspaceScope } from "./agWorkspaceRuntime";
-import { mark as markTiming } from "./edTiming";
 import {
   findExternalAdapterForPath,
   findHeadlessAdapterForPath,
@@ -756,7 +755,6 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
   if (!hadSession) edStore.openDoc(relPath);
   try {
     if (isDocxEditable(relPath)) {
-      markTiming("open:begin");
       const pkg = await openOoxmlPackage(relPath);
       if (pkg.baseline === null) throw new Error("DOC_BASELINE_REQUIRED");
       const parsed = await parseDocx(pkg.bytes);
@@ -805,7 +803,6 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
         buildDocxStylesCss(parsed.styles, sections),
         parsedNotes,
       );
-      markTiming("open:end");
       const pmContent = JSON.stringify(doc);
       const resolvedPageSetup = pkg.pageSetup ?? extractPageSetupFromParsedDoc(parsed);
       if (
@@ -951,7 +948,6 @@ async function saveTextSession(path: string, content: string, override = false):
     }
     deStore.markDraftSaved(path);
     emitDocSaved(path);
-    markTiming("save:end");
     return { ok: true };
   } catch (e) {
     const err = e as IpcLikeError;
@@ -1083,7 +1079,6 @@ async function saveDocxSession(
   if (submitted.layoutRecoveryError) return { ok: false, message: submitted.layoutRecoveryError };
   if (activeDocxSaves.has(path)) return { ok: false, message: "正在保存此文档" };
   activeDocxSaves.add(path);
-  markTiming("save:begin");
   const baseline = submitted.baseline;
   const pageSetup = submitted.pageSetup ?? null;
   const override = options.override ?? false;

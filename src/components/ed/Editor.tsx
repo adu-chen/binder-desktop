@@ -124,7 +124,6 @@ import { startReferenceDrag } from "../../services/referenceDrag";
 // dragstart 执行 clearData() 之后）回写到 DataTransfer，规避自定义 MIME 被清除。
 let dragStartSelectionRef: ReturnType<typeof getSelectionRef> = null;
 import { applyStyleOps } from "../../services/edStyleOps";
-import { mark as markTiming } from "../../services/edTiming";
 import { annotateLayoutSections } from "../../services/edLayoutSections";
 import { ObjectFloatingToolbar } from "./ObjectFloatingToolbar";
 import { ObjectPropertiesPanel } from "./ObjectPropertiesPanel";
@@ -203,7 +202,6 @@ import { findEnclosingObject } from "./extensions/ObjectSelection";
 import { contextActionsFor, objectKindOf } from "../../services/edObjectActions";
 import { deleteObject, duplicateObject, moveObject } from "../../services/edObjectCommands";
 import { moveTableRow } from "../../services/edTableCommands";
-import "../../services/edBench";
 import { applyTableOperations } from "../../services/edTableOps";
 import {
   applyImageOperations,
@@ -3021,7 +3019,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       ) {
         pendingPaginationLoadSeqRef.current = 0;
         setSettledLoadSeq(pendingLoadSeq);
-        markTiming("pagination:settled");
         if (current.openPath) completeViewRestore(current.openPath, pendingLoadSeq);
       }
     };
@@ -3076,7 +3073,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       clearActiveEditorBinding();
       return;
     }
-    markTiming("load:begin");
     setProtectedDocxPresentations(editor, new Map());
     const recoveryError = edStore.getSnapshot().sessions[openPath]?.layoutRecoveryError;
     setLayoutError(recoveryError ?? null);
@@ -3099,27 +3095,18 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       }
       resetEditorHistory(editor);
       if (v2PmDoc) {
-        markTiming("load:set:begin");
         editor.chain().setMeta("allowProtectedMutation", true).setMeta("addToHistory", false).setContent(v2PmDoc, { emitUpdate: false }).run();
-        markTiming("load:set:end");
       } else {
-        markTiming("load:parse:begin");
         const parsed = generateJSON(loadedContent, buildEditorExtensions());
-        markTiming("load:parse:end");
-        markTiming("load:set:begin");
         editor.chain().setMeta("allowProtectedMutation", true).setMeta("addToHistory", false).setContent(parsed, { emitUpdate: false }).run();
-        markTiming("load:set:end");
       }
       // 按版面元数据补齐分节标注，确保分页引擎识别多节。
       if (editFormat === "html" && openPath) {
-        markTiming("load:annotate:begin");
         annotateLayoutSections(
           editor,
           edStore.getSnapshot().sessions[openPath]?.pageSetup?.layout?.sections ?? undefined,
         );
-        markTiming("load:annotate:end");
       }
-      markTiming("load:content");
     } else {
       // 纯文本或无法无损处理的 Markdown：源码保护，按行装载，不丢失原始语句。
       resetEditorHistory(editor);
@@ -3143,7 +3130,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     } else {
       editor.commands.syncPaginationLayout(false);
       setSettledLoadSeq(loadSeq);
-      markTiming("pagination:settled");
     }
     // 搜索命中跳行：内容设入后定位到目标行（块），随后清除请求。
     const { jumpLine } = edStore.getSnapshot();

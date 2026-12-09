@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "id": "ED-OBS-RETIRE-01",
+  "scope_id": "ED-OBS-RETIRE-01",
+  "task_id": "ED-OBS-RETIRE-01",
+  "task_type": "CODE_CHANGE",
+  "owner_module": "ED",
+  "status": "IN_PROGRESS",
+  "governance_phase": "IMPLEMENTATION",
+  "created_at": "2026-12-09",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-09 人类派单 ED-OBS-RETIRE-01：明确 5 个文件白名单、逐文件删除清单、残余引用/tsc/build/test:governance 验收命令与提交要求。",
+  "scope_reason": "edTiming/edBench 为 DOCX2 迁移期临时诊断脚手架，已无条件进入生产包并暴露 globalThis 压测入口。按人类决策正式退役：删除两文件，移除 Editor/BlockId/edService 的 import 与 markTiming 打点，不新增规则。",
+  "issue_trace": ".governance/issues/ED-OBS-RETIRE-01.md",
+  "allowed_files": [
+    "src/services/edTiming.ts",
+    "src/services/edBench.ts",
+    "src/components/ed/Editor.tsx",
+    "src/components/ed/extensions/BlockIdExtension.ts",
+    "src/services/edService.ts",
+    ".governance/issues/ED-OBS-RETIRE-01.md",
+    ".governance/scopes/ED-OBS-RETIRE-01.json"
+  ],
+  "forbidden_files": [
+    "docs/01_modules/ED/docx/A-ED-X-R-04**",
+    "docs/01_modules/ED/docx/A-ED-X-R-05**",
+    ".governance/issues/**",
+    "src/components/ed/EditorCore.test.tsx",
+    "src/components/ed/extensions/EditorExtensions.test.ts",
+    "src/services/edRuntime.test.ts",
+    "src/shell/Workbench.tsx",
+    "src/services/uiAgentBridge.ts",
+    "src/services/surfaces/**",
+    "src-tauri/**",
+    ".governance/active_scope.json",
+    "AGENTS.md",
+    "ADU.md",
+    "ADP.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "scripts/test_governance.test.mjs"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "本 Scope 未登记进 .governance/active_scope.json（当前主 Scope 为 AG-MEM-TIER3-2B，且人类未授权改指针）；governance:audit ownership 需 SYS 同步。",
+    "工作单白名单未列 Issue/Scope 两个治理必需文件；本单按 ED 组治理纪律一并创建，提交时按实际文件清单报告。",
+    "历史文档与归档 Issue 中的 edTiming/edBench 提及按人类要求原样保留。"
+  ]
+}

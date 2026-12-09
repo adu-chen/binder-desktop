@@ -3,7 +3,6 @@ import { permitsProtectedTextChange, protectedRevisionDecision } from "./Protect
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { mark as markTiming } from "../../../services/edTiming";
 
 /**
  * BlockIdExtension（ED-EDIT · PI-FE-05）。
@@ -419,7 +418,6 @@ export const BlockIdExtension = Extension.create({
         // 文档变更后补齐缺失 / 去重 blockId：缺失即赋新；重复（复制/分裂）令后出现者改取新 id，
         // 同时清除分裂/复制产生的副本上的 docxIndex / docxProtected，保证既有块唯一稳定。
         appendTransaction: (_transactions, _oldState, newState) => {
-          markTiming("plugin:blockid:begin");
           // 收集文档顺序的块位置与当前 id，交纯逻辑 reconcileBlockIds 判定修复。
           const slots: { pos: number; id: string | null; isDuplicateId: boolean }[] = [];
           const seenIds = new Set<string>();
@@ -431,7 +429,7 @@ export const BlockIdExtension = Extension.create({
             slots.push({ pos, id, isDuplicateId });
           });
           const fixes = reconcileBlockIds(slots.map((s) => s.id));
-          if (fixes.every((f) => f === null)) { markTiming("plugin:blockid:end"); return null; }
+          if (fixes.every((f) => f === null)) return null;
           const tr = newState.tr;
           fixes.forEach((newId, i) => {
             if (newId === null) return;
@@ -456,7 +454,6 @@ export const BlockIdExtension = Extension.create({
           tr.setMeta("addToHistory", false); // id 维护不进撤销栈
           // 系统回填标记：onUpdate 的纵深守卫可据此忽略「仅由系统补齐触发」的更新。
           tr.setMeta("edSystemAnnotation", true);
-          markTiming("plugin:blockid:end");
           return tr;
         },
       }),
