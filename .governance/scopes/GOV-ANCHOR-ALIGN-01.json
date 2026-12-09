@@ -66,12 +66,17 @@
     "src/services/workspaceService.switch.test.ts",
     "src/services/deRuntime.test.ts",
     ".governance/test-governance.json",
-    "scripts/test_governance.test.mjs"
+    "scripts/test_governance.test.mjs",
+    "package.json",
+    "scripts/gov_scan.mjs",
+    "scripts/gov_annotate.mjs",
+    "scripts/audit_taskflow_governance.mjs"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 15 交付 7 条（新规则 BR-DE-DATA-005 / BR-SYS-OBS-003 / BR-WS-STATE-010 + 2 补充条款）。",
-    "L0-2 全部 82 条已处理完毕，待最终核对后收口归档。"
+    "已落地 P0 工具：governance:scan（只读分类）、governance:annotate（安全插入+回滚）、审计 adjacency 警告。",
+    "已修复 Pagination.ts 错位块（getPaginationPageCount 现已标注）。",
+    "存量 13 个脱钩块待处理（见审计 @GOV block adjacency）。"
   ]
 }

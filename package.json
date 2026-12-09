@@ -33,7 +33,9 @@
     "check:colors": "node scripts/audit_ui_colors.mjs",
     "clean": "node scripts/clean_artifacts.mjs --all",
     "clean:prune": "node scripts/clean_artifacts.mjs --prune",
-    "governance:baseline": "node scripts/governance_baseline.mjs"
+    "governance:baseline": "node scripts/governance_baseline.mjs",
+    "governance:scan": "node scripts/gov_scan.mjs",
+    "governance:annotate": "node scripts/gov_annotate.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

@@ -340,14 +340,6 @@ export function pageNumberAtPosition(state: EditorState, pos: number): string | 
  * boundary: in=PaginationTransaction | out=SettledTransactionBoolean | does_not=own_decision
  */
 export function isPaginationSettledTransaction(transaction: Transaction): boolean {
-/**
- * @GOV
- * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-384
- * type:     QUERY
- * chain:    ED-EDIT
- * rules:    BR-ED-DATA-003
- * boundary: in=EditorStateAndPaginationPlan | out=PageCountNumber | does_not=own_decision
- */
   return (transaction.getMeta(paginationKey) as PaginationMeta | undefined)?.settled === true;
 }
 
@@ -356,6 +348,14 @@ export function paginationFailure(transaction: Transaction): string | undefined 
 }
 
 /** 从当前 PaginationState 计算页数（关闭分页时返回 0）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-384
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=EditorStateAndPaginationPlan | out=PageCountNumber | does_not=own_decision
+ */
 export function getPaginationPageCount(state: EditorState): number {
   const ps = paginationKey.getState(state);
   if (!ps?.enabled) return 0;

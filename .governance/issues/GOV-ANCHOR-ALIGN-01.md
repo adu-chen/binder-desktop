@@ -257,6 +257,21 @@ services 小件 + components/ed 尾，共 11 条：
 `onBinderEvent`、`extractHeadlessBlockSnapshots`、`blockTextLength`、`executeEditorUdeTransaction` 等。
 成因：部分块被长文档注释挤到 5 行窗口外，或此前距离本就在 6–30 行之间；需再一轮核对。
 
+## 3.16 机制改造（P0，已交付 2026-12-09）
+
+按「全量重扫」暴露的两个工序缺陷落地三项改造：
+
+1. **修复错位块**：`Pagination.ts` 的 `BR-ED-DATA-003-QUERY-ED-ED-EDIT-384` 原先被插进
+   `isPaginationSettledTransaction` 函数体，现已移到 `getPaginationPageCount` 紧上方并生效
+   （unannotated 1124 → 1123）。
+2. **`npm run governance:scan`（只读）**：以 `governance:audit` 的 `block_unannotated` 为唯一口径，
+   对每条未标注符号判定：无块 / 块属于上一导出 / 仅注释隔开（可修复）/ 需人工。
+   当前结果：1060 无块 + 58 块属他人 + 5 需人工 + 0 可移动修复。
+3. **`npm run governance:annotate`（安全插入）**：按符号定位，插到符号紧上方（跳过文档注释），
+   插入后立即校验相邻性，失败自动回滚；默认 dry-run。
+4. **审计新增 `@GOV block adjacency` 警告**：块与其后第一个导出声明的距离 >5 行即计入
+   `warnings`（不阻断），当前存量 **13** 个。
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |

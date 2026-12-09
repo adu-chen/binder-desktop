@@ -755,6 +755,36 @@ const filesWithLineGov = sourceFiles.filter(f => /^\s*\/\/\s*@GOV/m.test(readTex
 addCheck({ name: 'legacy line @GOV absent', status: filesWithLineGov.length === 0 ? 'passed' : 'failed', files: filesWithLineGov });
 
 const govBlocks = sourceFiles.flatMap(parseGovBlocks);
+
+// ── @GOV 块相邻性（警告级）：块与其后第一个导出声明的距离 >5 行即视为脱钩 ──
+const EXPORT_DECL_RE = /^\s*export\s+(?:async\s+)?(?:function|const|class|interface|type)\s+([A-Za-z0-9_]+)/;
+const detachedGovBlocks = [];
+for (const file of sourceFiles.filter((f) => f.endsWith('.ts') || f.endsWith('.tsx'))) {
+  const lines = readText(file).split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].includes('@GOV')) continue;
+    let end = i;
+    while (end < lines.length && !lines[end].includes('*/')) end++;
+    if (end >= lines.length) continue;
+    let decl = null;
+    for (let k = end + 1; k < Math.min(lines.length, end + 40); k++) {
+      const match = EXPORT_DECL_RE.exec(lines[k]);
+      if (match) { decl = { name: match[1], line: k + 1 }; break; }
+      const t = lines[k].trim();
+      if (t && !/^(\/\/|\*|\/\*|@)/.test(t) && !t.startsWith('*/')) break;
+    }
+    if (!decl) continue;
+    const distance = decl.line - (end + 1);
+    if (distance > 5) detachedGovBlocks.push({ file, block_line: i + 1, target: decl.name, target_line: decl.line, distance });
+  }
+}
+addCheck({
+  name: '@GOV block adjacency',
+  status: 'passed',
+  warnings: detachedGovBlocks.length,
+  detached: detachedGovBlocks.slice(0, 30),
+});
+
 const triageRegistry = loadTriageRegistry(ROOT);
 for (const finding of triageRegistry.findings) {
   addFinding(finding.type, finding.message, finding);
