@@ -105,6 +105,14 @@ function isPreviewShellRoot(root: ParentNode | null): boolean {
 }
 
 /** XLSX 为 Canvas 渲染面，L2 无法体检；统一产出带降级标记的诚实报告（供契约与直调共用同一真源）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-015-QUERY-SYS-IPC-CALL-018
+ * type:     QUERY
+ * chain:    IPC-CALL
+ * rules:    BR-SYS-DATA-015
+ * boundary: in=XlsxDegradedLayoutInput | out=LayoutAuditReport | does_not=own_db_truth | consumer=BR-SYS-DATA-015
+ */
 export function buildXlsxDegradedLayoutReport(targetPath: string | null): LayoutAuditReportV1 {
   return {
     targetPath,
@@ -121,6 +129,14 @@ export function buildXlsxDegradedLayoutReport(targetPath: string | null): Layout
 }
 
 /** 通用预览外壳（PDF/EPUB/媒体/未知二进制）的诚实降级报告。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-015-QUERY-SYS-IPC-CALL-019
+ * type:     QUERY
+ * chain:    IPC-CALL
+ * rules:    BR-SYS-DATA-015
+ * boundary: in=PreviewShellLayoutInput | out=LayoutAuditReport | does_not=own_db_truth | consumer=BR-SYS-DATA-015
+ */
 export function buildPreviewShellLayoutReport(
   targetPath: string | null,
   format: string,
@@ -217,6 +233,14 @@ function isInsideCoverPage(el: Element): boolean {
 /**
  * 校验 ui_audit_layout 请求的目标文档是否与当前前台激活标签一致。
  * 防止在目标文档未打开时扫描其他标签页的 DOM 并冠以目标文档名（跨文档误报）。
+ */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-015-QUERY-SYS-IPC-CALL-020
+ * type:     QUERY
+ * chain:    IPC-CALL
+ * rules:    BR-SYS-DATA-015
+ * boundary: in=LayoutAuditTarget | out=TargetActiveBoolean | does_not=own_db_truth | consumer=BR-SYS-DATA-015
  */
 export function checkLayoutAuditTargetActive(relPath?: string | null): {
   ok: boolean;
@@ -752,6 +776,14 @@ export function runLayoutAudit(options?: {
 /**
  * SYS-VISUAL-PROBE-PPTX-HTML-01（HTML-3.1）：将 iframe 内受控探针采集的 `HtmlProbeReportV2`
  * 投影为统一 `LayoutAuditReportV1`，使 `ui_audit_layout` 穿透沙箱真实检出 HTML 内容缺陷而非审外壳。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-UI-BRIDGE-026
+ * type:     UTIL
+ * chain:    SYS-UI-BRIDGE
+ * rules:    []
+ * boundary: in=HtmlProbeReportInput | out=LayoutAuditReport | does_not=own_decision
  */
 export function buildLayoutAuditReportFromHtmlProbe(
   relPath: string,

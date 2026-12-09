@@ -1700,7 +1700,7 @@ export interface ForkSessionResult {
 /** AG-SESSION-UX-FORK-01：创建会话分支；原会话不做任何修改，返回新分支供 UI 切换。 */
 /**
  * @GOV
- * codes:    BR-AG-STATE-001-API-AG-AG-TURN-003
+ * codes:    BR-AG-STATE-001-API-AG-AG-TURN-095
  * type:     API
  * chain:    AG-TURN
  * rules:    BR-AG-STATE-001

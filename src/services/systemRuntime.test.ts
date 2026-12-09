@@ -1,3 +1,5 @@
+// covers: BR-SYS-STATE-010
+// covers: BR-SYS-DATA-015
 // @vitest-environment jsdom
 import fs from "node:fs";
 import path from "node:path";

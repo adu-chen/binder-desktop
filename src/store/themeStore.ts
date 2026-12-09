@@ -82,14 +82,38 @@ function applyResolvedTheme(): void {
     .catch(() => {});
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-014-QUERY-SYS-SYS-UI-BRIDGE-016
+ * type:     QUERY
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-014
+ * boundary: in=NoInput | out=ThemePreference | does_not=own_db_truth | consumer=BR-SYS-DATA-014
+ */
 export function getThemePreference(): ThemePreference {
   return preference;
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-014-QUERY-SYS-SYS-UI-BRIDGE-017
+ * type:     QUERY
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-014
+ * boundary: in=NoInput | out=ResolvedTheme | does_not=own_db_truth | consumer=BR-SYS-DATA-014
+ */
 export function getResolvedTheme(): ResolvedTheme {
   return resolved;
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-014-EFFECT-SYS-SYS-UI-BRIDGE-032
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-014
+ * boundary: in=ThemePreference | out=ThemePreferenceSet | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-014
+ */
 export function setThemePreference(next: ThemePreference): void {
   if (!isPreference(next) || next === preference) return;
   preference = next;
@@ -102,6 +126,14 @@ export function setThemePreference(next: ThemePreference): void {
   emit();
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-014-EFFECT-SYS-SYS-UI-BRIDGE-033
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-014
+ * boundary: in=ThemeListener | out=UnsubscribeCallback | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-014
+ */
 export function subscribeTheme(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
@@ -109,10 +141,26 @@ export function subscribeTheme(listener: () => void): () => void {
   };
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-014-RB-SYS-SYS-UI-BRIDGE-008
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-014
+ * boundary: in=NoInput | out=ThemePreference | does_not=own_db_truth | consumer=BR-SYS-DATA-014
+ */
 export function useThemePreference(): ThemePreference {
   return useSyncExternalStore(subscribeTheme, getThemePreference, getThemePreference);
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-014-RB-SYS-SYS-UI-BRIDGE-009
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-014
+ * boundary: in=NoInput | out=ResolvedTheme | does_not=own_db_truth | consumer=BR-SYS-DATA-014
+ */
 export function useResolvedTheme(): ResolvedTheme {
   return useSyncExternalStore(subscribeTheme, getResolvedTheme, getResolvedTheme);
 }

@@ -65,7 +65,7 @@ export async function byokListProviders(): Promise<ByokProviderStatus[]> {
 /** 删除指定 provider 的 BYOK 密钥（立即生效）。 */
 /**
  * @GOV
- * codes:    BR-AG-DATA-011-API-AG-AG-TURN-018
+ * codes:    BR-AG-DATA-011-API-AG-AG-TURN-096
  * type:     API
  * chain:    AG-TURN
  * rules:    BR-AG-DATA-011
@@ -88,7 +88,7 @@ export interface ByokConnectionTestResult {
 /** AE-FOLLOWUP-02 · 测试当前用户已配置 BYOK provider 的真实上游连通性（零密钥参数）。 */
 /**
  * @GOV
- * codes:    BR-AG-DATA-011-API-AG-AG-TURN-019
+ * codes:    BR-AG-DATA-011-API-AG-AG-TURN-097
  * type:     API
  * chain:    AG-TURN
  * rules:    BR-AG-DATA-011

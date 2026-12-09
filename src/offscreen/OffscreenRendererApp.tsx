@@ -80,6 +80,14 @@ function escapeHtml(text: string): string {
 }
 
 /** 离屏只读安全清洗：剥离 `<script>`、`<iframe>` 与内联事件处理器，防止未授信 HTML 执行脚本。 */
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-UI-BRIDGE-024
+ * type:     UTIL
+ * chain:    SYS-UI-BRIDGE
+ * rules:    []
+ * boundary: in=RawHtmlDocument | out=ScriptStrippedHtml | does_not=own_decision
+ */
 export function stripScriptsFromHtml(html: string): string {
   return html
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
@@ -135,6 +143,14 @@ export interface OffscreenRenderedContent {
 
 /**
  * 将内存 `LogicalState` 快照或后端只读下发的磁盘内容转换为可挂载到 `.ProseMirror` 的只读 HTML + CSS。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-UI-BRIDGE-025
+ * type:     UTIL
+ * chain:    SYS-UI-BRIDGE
+ * rules:    []
+ * boundary: in=OffscreenDocumentInput | out=OffscreenDocumentHtml | does_not=own_decision
  */
 export async function buildOffscreenDocumentHtml(
   relPath: string,
@@ -234,6 +250,14 @@ function sleep(ms: number): Promise<void> {
  * 渲染就绪屏障（不依赖 `requestAnimationFrame`，兼容 macOS 屏幕外 / 隐藏 WebView）：
  * 等待字体就绪、容器内图片加载收敛，以及布局高度稳定。
  */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-015-API-SYS-IPC-CALL-018
+ * type:     API
+ * chain:    IPC-CALL
+ * rules:    BR-SYS-DATA-015
+ * boundary: in=RenderReadyOptions | out=RenderReadySignal | does_not=own_db_truth | consumer=BR-SYS-DATA-015
+ */
 export async function waitForOffscreenRenderReady(
   container: HTMLElement,
   options?: { fontTimeoutMs?: number; imageTimeoutMs?: number; settleDelayMs?: number },
@@ -300,6 +324,14 @@ export interface OffscreenExecutorDeps {
 
 /**
  * 执行单次离屏只读渲染请求（供真实隐藏窗口与 Vitest 单元测试共用）。
+ */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-015-API-SYS-IPC-CALL-019
+ * type:     API
+ * chain:    IPC-CALL
+ * rules:    BR-SYS-DATA-015
+ * boundary: in=OffscreenRenderRequest | out=OffscreenRenderResult | does_not=own_db_truth | consumer=BR-SYS-DATA-015
  */
 export async function executeOffscreenRenderRequest(
   req: OffscreenRenderRequestV1,

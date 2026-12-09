@@ -263,7 +263,7 @@
         "ACCT",
         "ENT"
       ],
-      "baseline_frontend_test_files": 4,
+      "baseline_frontend_test_files": 5,
       "target_frontend_test_files": 3,
       "requires_rust_on_related": true
     },

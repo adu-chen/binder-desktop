@@ -89,6 +89,14 @@ function onVisibilityChange(): void {
 }
 
 /** 启动全局轻量用户交互监听（幂等）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-010-EFFECT-SYS-SYS-UI-BRIDGE-034
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-STATE-010
+ * boundary: in=LockReason | out=InteractionLockHandle | effect=memory | does_not=own_db_truth | consumer=BR-SYS-STATE-010
+ */
 export function startUserInteractionLock(): void {
   if (listenersAttached || typeof window === "undefined") return;
   window.addEventListener("keydown", onKeyDown, true);
@@ -107,6 +115,14 @@ export function startUserInteractionLock(): void {
 }
 
 /** 停止全局用户交互监听并重置状态。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-010-EFFECT-SYS-SYS-UI-BRIDGE-035
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-STATE-010
+ * boundary: in=LockHandle | out=InteractionLockReleased | effect=memory | does_not=own_db_truth | consumer=BR-SYS-STATE-010
+ */
 export function stopUserInteractionLock(): void {
   if (listenersAttached && typeof window !== "undefined") {
     window.removeEventListener("keydown", onKeyDown, true);
@@ -130,6 +146,14 @@ export function stopUserInteractionLock(): void {
 }
 
 /** 显式标记一次用户交互（供单测或自定义拖拽控件调用）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-010-EFFECT-SYS-SYS-UI-BRIDGE-036
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-STATE-010
+ * boundary: in=NoInput | out=UserInteractionMarked | effect=memory | does_not=own_db_truth | consumer=BR-SYS-STATE-010
+ */
 export function markUserInteraction(at: number = nowMs(), isPointerDown?: boolean): void {
   lastInteractionAt = at;
   if (typeof isPointerDown === "boolean") {
@@ -142,12 +166,28 @@ export function markUserInteraction(at: number = nowMs(), isPointerDown?: boolea
  * 外部宿主（HTML 编辑 iframe / XLSX / PPTX Canvas）上报一次真实用户交互心跳。
  * iframe 内事件不会冒泡到父 window，必须由此接口补盲区。
  */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-010-EFFECT-SYS-SYS-UI-BRIDGE-037
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-STATE-010
+ * boundary: in=ExternalInteractionSource | out=ExternalInteractionTouched | effect=memory | does_not=own_db_truth | consumer=BR-SYS-STATE-010
+ */
 export function touchExternalUserInteraction(source: string = "external_host"): void {
   noteInteraction();
   devTrace("SYS-UI-BRIDGE", "DEBUG", "ui_interaction_lock.external_beat", `source=${source}`);
 }
 
 /** 仅供单测：把锁恢复到初始态。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-010-EFFECT-SYS-SYS-UI-BRIDGE-038
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-STATE-010
+ * boundary: in=NoInput | out=InteractionLockReset | effect=memory | does_not=own_db_truth | consumer=BR-SYS-STATE-010
+ */
 export function resetUserInteractionLockForTest(): void {
   pointerDown = false;
   pointerDownAt = 0;

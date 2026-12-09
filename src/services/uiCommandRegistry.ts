@@ -106,15 +106,39 @@ function emitFeedback(): void {
   for (const listener of feedbackListeners) listener();
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-013-QUERY-SYS-SYS-UI-BRIDGE-015
+ * type:     QUERY
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-013
+ * boundary: in=NoInput | out=UiFeedbackSnapshot | does_not=own_db_truth | consumer=BR-SYS-DATA-013
+ */
 export function getUiFeedbackSnapshot(): UiFeedbackState {
   return feedbackState;
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-013-EFFECT-SYS-SYS-UI-BRIDGE-027
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-013
+ * boundary: in=FeedbackListener | out=UnsubscribeCallback | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-013
+ */
 export function subscribeUiFeedback(listener: () => void): () => void {
   feedbackListeners.add(listener);
   return () => feedbackListeners.delete(listener);
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-013-EFFECT-SYS-SYS-UI-BRIDGE-028
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-013
+ * boundary: in=ToastMessageAndTone | out=ToastShown | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-013
+ */
 export function showUiAgentToast(message: string): void {
   const text = message.trim();
   if (!text) return;
@@ -132,6 +156,14 @@ export function showUiAgentToast(message: string): void {
   }, 3500);
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-013-EFFECT-SYS-SYS-UI-BRIDGE-029
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-013
+ * boundary: in=ToastId | out=ToastDismissed | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-013
+ */
 export function dismissUiAgentToast(): void {
   if (toastTimer) {
     clearTimeout(toastTimer);
@@ -142,6 +174,14 @@ export function dismissUiAgentToast(): void {
   emitFeedback();
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-013-EFFECT-SYS-SYS-UI-BRIDGE-030
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-013
+ * boundary: in=SpotlightTarget | out=SpotlightTriggered | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-013
+ */
 export function triggerUiSpotlight(
   targetId: string,
   label?: string,
@@ -180,6 +220,14 @@ export function triggerUiSpotlight(
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-013-EFFECT-SYS-SYS-UI-BRIDGE-031
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-013
+ * boundary: in=NoInput | out=SpotlightDismissed | effect=memory | does_not=own_db_truth | consumer=BR-SYS-DATA-013
+ */
 export function dismissUiSpotlight(): void {
   if (spotlightTimer) {
     clearTimeout(spotlightTimer);
