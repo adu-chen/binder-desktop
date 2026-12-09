@@ -2602,3 +2602,147 @@ codes: UTIL-ED-ED-EDIT-349
 已采取动作: 保留纯工具标注；语义归调用方与 BR-ED-DATA-001。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-350
+文件: src/components/ed/zoom.ts
+分类: VALID_EMPTY
+原因: clampZoom 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-351
+文件: src/components/ed/zoom.ts
+分类: VALID_EMPTY
+原因: stepZoom 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-352
+文件: src/components/ed/zoom.ts
+分类: VALID_EMPTY
+原因: formatZoom 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-353
+文件: src/components/ed/zoom.ts
+分类: VALID_EMPTY
+原因: computeAdaptivePageZoom 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-354
+文件: src/docxUde/queryEngine.ts
+分类: VALID_EMPTY
+原因: buildDocumentOutline 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-355
+文件: src/docxUde/queryEngine.ts
+分类: VALID_EMPTY
+原因: queryBlocks 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-356
+文件: src/docxUde/queryEngine.ts
+分类: VALID_EMPTY
+原因: querySpans 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-357
+文件: src/docxUde/queryEngine.ts
+分类: VALID_EMPTY
+原因: queryTableCells 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-358
+文件: src/docxUde/styleCascade.ts
+分类: VALID_EMPTY
+原因: extractInheritedParagraphAttrs 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-359
+文件: src/docxUde/styleCascade.ts
+分类: VALID_EMPTY
+原因: extractDominantRunMarks 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-360
+文件: src/docxUde/styleCascade.ts
+分类: VALID_EMPTY
+原因: applyParagraphStylePatch 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-361
+文件: src/docxUde/styleCascade.ts
+分类: VALID_EMPTY
+原因: resolveEffectiveBlockStyle 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-362
+文件: src/htmlUde/parseMap.ts
+分类: VALID_EMPTY
+原因: lineNumberAtOffset 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-363
+文件: src/htmlUde/parseMap.ts
+分类: VALID_EMPTY
+原因: buildHtmlParseMap 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-364
+文件: src/htmlUde/parseMap.ts
+分类: VALID_EMPTY
+原因: findElementCoveringOffset 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-365
+文件: src/htmlUde/parseMap.ts
+分类: VALID_EMPTY
+原因: decodedOffsetToRaw 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-366
+文件: src/services/edTableCommands.ts
+分类: VALID_EMPTY
+原因: enclosingTable 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-367
+文件: src/services/edTableCommands.ts
+分类: VALID_EMPTY
+原因: currentRowIndex 为纯计算/查询/解析（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

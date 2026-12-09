@@ -89,6 +89,14 @@ export interface TableCellQueryHit {
 }
 
 /** 提取文档大纲标题树（h1..h6）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-354
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocxDocument | out=DocumentOutline | does_not=own_decision
+ */
 export function buildDocumentOutline(state: DocxUniversalState): OutlineHeadingNode[] {
   const out: OutlineHeadingNode[] = [];
   let blockIndex = 0;
@@ -111,6 +119,14 @@ export function buildDocumentOutline(state: DocxUniversalState): OutlineHeadingN
 }
 
 /** 声明式结构 AST 块查询（支持标题子树、节点类型、命名样式、文本/正则、内联原子与保护态复合过滤）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-355
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocxDocumentAndFilter | out=BlockQueryResult | does_not=own_decision
+ */
 export function queryBlocks(state: DocxUniversalState, filter: BlockQueryFilter = {}): BlockQueryHit[] {
   const topDoc = state.editorState.doc;
   const nodeTypeSet = filter.nodeTypes?.length ? new Set(filter.nodeTypes) : null;
@@ -292,6 +308,14 @@ function searchSpansInDoc(
 }
 
 /** 跨正文与非内容域（页眉页脚/脚注/尾注）的精确字符跨度检索。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-356
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocxDocumentAndFilter | out=SpanQueryResult | does_not=own_decision
+ */
 export function querySpans(state: DocxUniversalState, filter: SpanQueryFilter): SpanQueryHit[] {
   const out: SpanQueryHit[] = [];
   searchSpansInDoc(state.editorState.doc, "body", filter, out);
@@ -319,6 +343,14 @@ export function querySpans(state: DocxUniversalState, filter: SpanQueryFilter): 
 }
 
 /** 表格语义单元格查询（支持按表头列文字、行列范围、文本内容与底色精准检索）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-357
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocxDocumentAndFilter | out=TableCellQueryResult | does_not=own_decision
+ */
 export function queryTableCells(state: DocxUniversalState, filter: TableCellQueryFilter): TableCellQueryHit[] {
   let tableNode: PMNode | null = null;
   let tablePos = -1;

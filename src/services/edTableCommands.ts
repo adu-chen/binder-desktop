@@ -8,6 +8,14 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { Fragment } from "@tiptap/pm/model";
 
 /** 找到包含当前选区的表格节点与其位置。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-366
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorDocAndPos | out=EnclosingTableOrNull | does_not=own_decision
+ */
 export function enclosingTable(
   tr: Transaction,
 ): { pos: number; node: PMNode } | null {
@@ -20,6 +28,14 @@ export function enclosingTable(
 }
 
 /** 当前选区所在行的索引（相对表格）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-367
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorDocAndPos | out=CurrentRowIndex | does_not=own_decision
+ */
 export function currentRowIndex(tr: Transaction): number | null {
   const table = enclosingTable(tr);
   if (!table) return null;
@@ -31,12 +47,28 @@ export function currentRowIndex(tr: Transaction): number | null {
 }
 
 /** 整行上移/-1 或下移/1；越界返回 false。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-510
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=EditorAndRowDirection | out=TableRowMoved | effect=memory | does_not=own_db_truth
+ */
 export function moveTableRow(tr: Transaction, direction: -1 | 1): boolean {
   const source = currentRowIndex(tr);
   return source !== null && moveTableRowTo(tr, source + direction);
 }
 
 /** 移动当前行；只允许在不拆开跨行合并单元格的边界上取出和插入。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-511
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=EditorAndTargetRow | out=TableRowMoved | effect=memory | does_not=own_db_truth
+ */
 export function moveTableRowTo(tr: Transaction, target: number): boolean {
   const table = enclosingTable(tr);
   const source = currentRowIndex(tr);

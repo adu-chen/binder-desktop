@@ -61,6 +61,14 @@ const SIBLING_SAFE_PARAGRAPH_ATTR_KEYS = new Set<string>([
 ]);
 
 /** 从来源块抽取自动继承属性（区分 `replace` 原位继承 与 `insert_sibling` 相邻块继承）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-358
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=StyleCascadeInput | out=InheritedParagraphAttrs | does_not=own_decision
+ */
 export function extractInheritedParagraphAttrs(
   sourceNode: PMNode,
   mode: "replace" | "insert_sibling",
@@ -82,6 +90,14 @@ export function extractInheritedParagraphAttrs(
 
 /**
  * 提取块内主导字符样式（仅当块内所有非空文本 Run 共享同一组 Mark 时返回，避免把局部高亮误扩展到整段）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-359
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=StyleCascadeInput | out=DominantRunMarks | does_not=own_decision
  */
 export function extractDominantRunMarks(sourceNode: PMNode): readonly Mark[] {
   let shared: readonly Mark[] | null = null;
@@ -123,6 +139,14 @@ const PARAGRAPH_PATCH_KEYS: ReadonlyArray<keyof ParagraphStylePatch> = [
 ];
 
 /** 将三态 `ParagraphStylePatch` 合并到块属性（`null` 清除自有覆盖恢复样式继承，`undefined` 保持不动）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-360
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ParagraphAttrsAndPatch | out=PatchedParagraphAttrs | does_not=own_decision
+ */
 export function applyParagraphStylePatch(
   currentAttrs: Record<string, unknown>,
   patch: ParagraphStylePatch,
@@ -179,6 +203,14 @@ const OWN_VISUAL_STYLE_KEYS = [
 /**
  * 严格分离块的 `own`（自有覆写）与 `effective`（级联生效）样式，
  * 防止代理把继承样式误写回内联属性导致文档样式体系扁平化。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-361
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BlockAndCascade | out=EffectiveBlockStyle | does_not=own_decision
  */
 export function resolveEffectiveBlockStyle(
   node: PMNode,

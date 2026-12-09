@@ -40,6 +40,14 @@ function buildLineStarts(source: string): number[] {
   return starts;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-362
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HtmlSourceAndOffset | out=LineNumber | does_not=own_decision
+ */
 export function lineNumberAtOffset(lineStarts: readonly number[], offset: number): number {
   let lo = 0;
   let hi = lineStarts.length - 1;
@@ -143,6 +151,14 @@ function matchPreviousSid(
 /**
  * 构建 `parse5` 源码定位映射（`HtmlParseMap`），跨编辑重建时保持未删改节点的 `sid` 稳定。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-363
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HtmlSource | out=HtmlParseMap | does_not=own_decision
+ */
 export function buildHtmlParseMap(
   source: string,
   version: number,
@@ -233,6 +249,14 @@ export function buildHtmlParseMap(
 }
 
 /** 根据源码字符偏移查找覆盖它的最深层 HTML 元素。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-364
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ParseMapAndOffset | out=CoveringElementOrNull | does_not=own_decision
+ */
 export function findElementCoveringOffset(
   map: HtmlParseMap,
   offset: number,
@@ -256,6 +280,14 @@ function entityUnits(entity: RegExpExecArray): number {
 }
 
 /** 将 DOM 解码后的字符偏移转换为原始 HTML 文本节点内的源码偏移（处理 `&amp;` 等实体宽度）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-365
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ParseMapAndDecodedOffset | out=RawOffset | does_not=own_decision
+ */
 export function decodedOffsetToRaw(raw: string, decodedOffset: number): number {
   const target = Math.max(0, Math.floor(Number.isFinite(decodedOffset) ? decodedOffset : 0));
   let i = 0;
