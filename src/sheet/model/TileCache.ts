@@ -30,6 +30,14 @@ export interface SelectionAggregateStats {
  * 跨表 affectedCells 分发：按 `sheetId` 分组应用到已加载的内存模型。
  * 未建立模型的表不缓存任何值，切表时由权威会话重新读取，避免写入过期快照。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-018-EFFECT-ED-ED-EDIT-493
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-018
+ * boundary: in=ModelMapAndAffectedCells | out=ModelsUpdated | effect=memory | does_not=own_db_truth
+ */
 export function applyAffectedAcrossModels(
   models: ReadonlyMap<string, SheetDataModel>,
   affected: readonly XlsxAffectedCell[],
@@ -46,6 +54,14 @@ export function applyAffectedAcrossModels(
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-018-RB-ED-ED-EDIT-361
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-018
+ * boundary: in=SheetDataInput | out=SheetDataModelInstance | does_not=own_decision
+ */
 export class SheetDataModel {
   readonly sheetId: string;
   private cells = new Map<string, XlsxCell>();

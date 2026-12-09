@@ -1,3 +1,4 @@
+// covers: BR-ED-DATA-016
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { Editor } from "@tiptap/core";

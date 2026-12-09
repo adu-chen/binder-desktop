@@ -184,6 +184,14 @@ export function buildRangeSvg(
 }
 
 /** 把画布内图表 SVG DOM 序列化为字符串（补 xmlns，避免离线栅格化失败）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-018-QUERY-ED-ED-EDIT-449
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-018
+ * boundary: in=SvgDomElement | out=SerializedSvgText | does_not=own_decision
+ */
 export function serializeSvgElement(element: Element): string {
   const raw = new XMLSerializer().serializeToString(element);
   if (/xmlns\s*=/.test(raw)) return raw;
@@ -206,6 +214,14 @@ export function svgDataUrl(svg: string): string {
 }
 
 /** 浏览器下载 data URL；文件名做最小清理，避免路径字符。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-018-EFFECT-ED-ED-EDIT-494
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-018
+ * boundary: in=DataUrlAndFilename | out=VisualDownloadTriggered | effect=memory | does_not=own_db_truth
+ */
 export function downloadVisual(dataUrl: string, filename: string): void {
   const safe = filename.replace(/[\\/:*?"<>|]+/g, "-").trim() || "export";
   const anchor = document.createElement("a");

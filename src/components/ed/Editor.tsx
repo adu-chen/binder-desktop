@@ -718,6 +718,14 @@ export function selectionContainsImage(doc: PMNode, from: number, to: number): b
   return contains;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-015-EFFECT-ED-ED-EDIT-482
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-015
+ * boundary: in=EditorViewAndClipboardEvent | out=CopiedSelectionHandled | effect=memory | does_not=own_db_truth
+ */
 export function copyEditorSelection(view: EditorView, event: ClipboardEvent): boolean {
   const { selection } = view.state;
   const clipboard = event.clipboardData;
@@ -774,6 +782,14 @@ export function copyEditorSelection(view: EditorView, event: ClipboardEvent): bo
   return true;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-015-EFFECT-ED-ED-EDIT-483
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-015
+ * boundary: in=EditorViewAndClipboardData | out=PastedFormulaHandled | effect=memory | does_not=own_db_truth
+ */
 export function pasteFormulaClipboard(view: EditorView, clipboard: Pick<DataTransfer, "getData">): boolean {
   if (clipboard.getData("text/html") || view.state.selection.$from.parent.type.spec.code) return false;
   const math = view.state.schema.nodes.math;

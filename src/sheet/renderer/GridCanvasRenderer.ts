@@ -132,6 +132,14 @@ function wrapTextLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: nu
   return lines;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-018-EFFECT-ED-ED-EDIT-495
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-018
+ * boundary: in=CanvasAndRenderState | out=RenderedSpreadsheetCanvas | effect=memory | does_not=own_db_truth
+ */
 export function renderSpreadsheetCanvas(
   canvas: HTMLCanvasElement,
   state: GridRenderState,

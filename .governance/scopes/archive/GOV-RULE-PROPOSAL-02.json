@@ -2,7 +2,7 @@
   "id": "GOV-RULE-PROPOSAL-02",
   "task_type": "GOVERNANCE_CHANGE",
   "governance_phase": "PLANNING",
-  "status": "PENDING",
+  "status": "COMPLETED",
   "confirmation": "PENDING",
   "confirmation_basis": "2026-12-09 人类选择 B 路径；仅出草案，未改任何受保护文档。",
   "issue_trace": ".governance/issues/GOV-RULE-PROPOSAL-02.md",
@@ -16,5 +16,6 @@
   "stop_conditions": [],
   "unresolved_items": [
     "草案未生效：需人类逐条批准后才能改 ED 设计文档并补 41 条标注。"
-  ]
+  ],
+  "_archived_at": "2026-12-09T18:07:37.077Z"
 }

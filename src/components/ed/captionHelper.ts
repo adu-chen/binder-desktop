@@ -98,6 +98,14 @@ function canonicalLabel(kind: CaptionKind): string {
 /**
  * 扫描文档中的全部题注段落（按文档先后顺序返回）。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-016-QUERY-ED-ED-EDIT-446
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-016
+ * boundary: in=ActiveEditor | out=CaptionEntryList | does_not=own_decision
+ */
 export function scanDocumentCaptions(editor: Editor): CaptionEntry[] {
   const entries: CaptionEntry[] = [];
   editor.state.doc.descendants((node, pos) => {
@@ -130,6 +138,14 @@ export function scanDocumentCaptions(editor: Editor): CaptionEntry[] {
  * - 表题注（table / tableEn）：若光标在表格内或选中表格，插到表格正上方；
  * - 图/公式题注：若选中图片/图表/形状/公式等对象（NodeSelection），插到该对象所在块的正下方，绝不覆盖对象；
  * - 普通正文光标：若当前段非空，插到当前段落正下方；空段则直接插在当前段。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-016-QUERY-ED-ED-EDIT-447
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-016
+ * boundary: in=ActiveEditorAndCaptionKind | out=CaptionInsertPosition | does_not=own_decision
  */
 export function resolveCaptionInsertPos(
   editor: Editor,
@@ -177,6 +193,14 @@ export function resolveCaptionInsertPos(
 
 /**
  * 按文档先后顺序自动重排全部题注编号（支持可选包含章号，如「图 1-1」）。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-016-EFFECT-ED-ED-EDIT-484
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-016
+ * boundary: in=ActiveEditorAndChapterFlag | out=RenumberedCaptions | effect=memory | does_not=own_db_truth
  */
 export function renumberCaptions(
   editor: Editor,
@@ -249,6 +273,14 @@ export function renumberCaptions(
  * 2. 插入后立即按文档先后顺序重排全篇同类编号；
  * 3. 自动选中占位说明文字，方便用户直接覆盖输入。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-016-EFFECT-ED-ED-EDIT-485
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-016
+ * boundary: in=ActiveEditorAndCaptionKind | out=InsertedCaption | effect=memory | does_not=own_db_truth
+ */
 export function insertSmartCaption(
   editor: Editor,
   kind: CaptionKind,
@@ -318,6 +350,14 @@ export function insertSmartCaption(
 /**
  * 在当前光标处插入指向指定题注的交叉引用（带内部锚点 #caption:...，点击可直接跳转）。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-016-EFFECT-ED-ED-EDIT-486
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-016
+ * boundary: in=ActiveEditorAndCaptionEntry | out=InsertedCaptionCrossRef | effect=memory | does_not=own_db_truth
+ */
 export function insertCaptionCrossRef(
   editor: Editor,
   entry: CaptionEntry,
@@ -338,6 +378,14 @@ export function insertCaptionCrossRef(
 
 /**
  * 跳转并选中文档中对应的题注段落。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-016-EFFECT-ED-ED-EDIT-487
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-016
+ * boundary: in=ActiveEditorAndRefKey | out=CaptionJumped | effect=memory | does_not=own_db_truth
  */
 export function jumpToCaptionRefKey(editor: Editor, refKey: string): boolean {
   const normalized = refKey.trim().toLowerCase();

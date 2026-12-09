@@ -27,6 +27,14 @@ export interface GridRange {
   endCol: number;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-018-RB-ED-ED-EDIT-362
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-018
+ * boundary: in=SheetDataModel | out=LayoutIndexInstance | does_not=own_decision
+ */
 export class LayoutIndex {
   readonly rowCount: number;
   readonly colCount: number;

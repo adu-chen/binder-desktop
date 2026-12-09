@@ -467,6 +467,14 @@ function svgByteLength(svg: string): number {
  * - 退化路径：直接克隆 viewport 内第一个 `<svg>`（纯 SVG 宿主的保底）。
  * 超过 `MAX_SERIALIZED_SVG_BYTES` 时抛错，避免一次导出把内存打满。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-017-QUERY-ED-ED-EDIT-448
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-017
+ * boundary: in=SlideDomRootAndOptions | out=SerializedSlideSvg | does_not=own_decision
+ */
 export function serializeSlideSvg(
   root: HTMLElement,
   options: { maxWidth?: number } = {},
@@ -542,6 +550,14 @@ export function serializeSlideSvg(
  * 说明：`<foreignObject>` 方案对 WKWebView/Chromium 均可用；若页内图片是跨域资源会
  * 污染 canvas，这里捕获 `toDataURL` 异常并转成可展示的错误。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-017-API-ED-ED-EDIT-363
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-017
+ * boundary: in=SlideDomRootAndRasterOptions | out=RasterizedSlideBitmap | does_not=own_decision
+ */
 export async function rasterizeSlideFromDom(
   root: HTMLElement,
   options: RasterizeSlideOptions = {},
@@ -592,6 +608,14 @@ export async function rasterizeSlideFromDom(
 /* ------------------------------------------------------------------ */
 
 /** 用隐藏 anchor 触发浏览器下载（Tauri WebView 与普通浏览器通用）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-017-EFFECT-ED-ED-EDIT-488
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-017
+ * boundary: in=BlobAndFilename | out=DownloadTriggered | effect=memory | does_not=own_db_truth
+ */
 export function downloadBlob(blob: Blob, filename: string): void {
   if (typeof document === "undefined" || typeof URL?.createObjectURL !== "function") {
     throw new PptxExportError("DOWNLOAD_UNSUPPORTED", "当前环境不支持文件下载。");
@@ -607,6 +631,14 @@ export function downloadBlob(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-017-EFFECT-ED-ED-EDIT-489
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-017
+ * boundary: in=BytesMimeAndFilename | out=DownloadTriggered | effect=memory | does_not=own_db_truth
+ */
 export function downloadBytes(bytes: Uint8Array, mime: string, filename: string): void {
   // `Uint8Array` 可能是 `ArrayBufferLike` 视图，复制一份避免 BlobPart 类型收窄问题。
   const copy = new Uint8Array(bytes.length);
@@ -614,6 +646,14 @@ export function downloadBytes(bytes: Uint8Array, mime: string, filename: string)
   downloadBlob(new Blob([copy], { type: mime }), filename);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-017-EFFECT-ED-ED-EDIT-490
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-017
+ * boundary: in=DataUrlAndFilename | out=DownloadTriggered | effect=memory | does_not=own_db_truth
+ */
 export function downloadDataUrl(dataUrl: string, filename: string): void {
   const mimeMatch = /^data:([^;,]*)/i.exec(dataUrl);
   const mime = mimeMatch?.[1] || "application/octet-stream";
@@ -621,6 +661,14 @@ export function downloadDataUrl(dataUrl: string, filename: string): void {
 }
 
 /** 顺序下载之间的短间隔，降低 WebView 连续下载被拦截的概率。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-017-EFFECT-ED-ED-EDIT-491
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-017
+ * boundary: in=Milliseconds | out=DelayElapsed | effect=memory | does_not=own_db_truth
+ */
 export function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
     window.setTimeout(resolve, Math.max(0, ms));
@@ -628,6 +676,14 @@ export function delay(ms: number): Promise<void> {
 }
 
 /** 等待两次 `requestAnimationFrame`（无 rAF 环境回退到 setTimeout），供逐页切换后重绘。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-017-EFFECT-ED-ED-EDIT-492
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-017
+ * boundary: in=NoInput | out=NextPaintElapsed | effect=memory | does_not=own_db_truth
+ */
 export function nextPaint(): Promise<void> {
   return new Promise((resolve) => {
     const raf =

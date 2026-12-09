@@ -100,6 +100,14 @@ export const UDE_IMPLEMENTED_ALL_OPS: ReadonlyArray<UdeOperation["op"]> = [
 const dynamicDomainExtensions = new Map<string, Partial<UdeCatalogDomainEntry>>();
 
 /** 允许新增编辑器插件在运行时动态扩展或覆盖算子声明，随后自动热同步至后端 `docx_op_catalog`。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-014-EFFECT-ED-ED-EDIT-473
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-014
+ * boundary: in=DomainAndExtension | out=RegisteredCatalogDomain | effect=memory | does_not=own_db_truth
+ */
 export function registerDynamicUdeDomainSpec(
   domain: string,
   extension: Partial<UdeCatalogDomainEntry>,
@@ -109,6 +117,14 @@ export function registerDynamicUdeDomainSpec(
 }
 
 /** 汇聚静态单源清单 + 运行时动态扩展，生成当前编辑器真实能力目录快照。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-014-QUERY-ED-ED-EDIT-439
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-014
+ * boundary: in=NoInput | out=UdeCatalogManifest | does_not=own_decision
+ */
 export function collectUdeCatalogManifest(): UdeCatalogManifest {
   const base = udeOpCatalogJson as UdeCatalogManifest;
   const domains: Record<string, UdeCatalogDomainEntry> = {};
@@ -141,6 +157,14 @@ export function collectUdeCatalogManifest(): UdeCatalogManifest {
 }
 
 /** 提取目录中声明的全部算子名（供单测与完备性自检）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-014-QUERY-ED-ED-EDIT-440
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-014
+ * boundary: in=OptionalManifest | out=DeclaredCatalogOpList | does_not=own_decision
+ */
 export function listDeclaredCatalogOps(manifest: UdeCatalogManifest = collectUdeCatalogManifest()): string[] {
   const ops: string[] = [];
   for (const domain of Object.values(manifest.domains)) {
@@ -151,16 +175,40 @@ export function listDeclaredCatalogOps(manifest: UdeCatalogManifest = collectUde
   return ops;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-014-QUERY-ED-ED-EDIT-441
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-014
+ * boundary: in=NoInput | out=DeclaredNodeTypeList | does_not=own_decision
+ */
 export function getDeclaredBlockNodeTypes(): readonly string[] {
   const manifest = collectUdeCatalogManifest();
   return manifest.domains.block?.supportedNodeTypes ?? [];
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-014-QUERY-ED-ED-EDIT-442
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-014
+ * boundary: in=NoInput | out=DeclaredVisualKindList | does_not=own_decision
+ */
 export function getDeclaredVisualKinds(): readonly string[] {
   const manifest = collectUdeCatalogManifest();
   return manifest.domains.object?.supportedVisualKinds ?? [];
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-014-QUERY-ED-ED-EDIT-443
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-014
+ * boundary: in=NoInput | out=CatalogVerificationResult | does_not=own_decision
+ */
 export function verifyCatalogMatchesImplementation(): {
   missingInCatalog: string[];
   extraInCatalog: string[];
@@ -182,6 +230,14 @@ export function verifyCatalogMatchesImplementation(): {
 }
 
 /** 前端挂载时将编辑器真实能力目录热同步至后端 `docx_op_catalog` 内存缓存。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-014-API-ED-ED-EDIT-362
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-014
+ * boundary: in=NoInput | out=SyncedCatalogManifest | does_not=own_decision
+ */
 export async function syncUdeOpCatalogNow(): Promise<UdeCatalogManifest> {
   const manifest = collectUdeCatalogManifest();
   try {

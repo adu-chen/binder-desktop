@@ -64,12 +64,28 @@ function safeStorageSet(key: string, val: string): void {
 }
 
 /** 读取用户默认的外部粘贴模式（默认保留源格式）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-015-QUERY-ED-ED-EDIT-444
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-015
+ * boundary: in=NoInput | out=PasteMode | does_not=own_decision
+ */
 export function defaultPasteMode(): PasteMode {
   const stored = safeStorageGet(MODE_STORAGE_KEY);
   return stored === "merge" || stored === "text" ? stored : "source";
 }
 
 /** 持久化用户的默认外部粘贴模式。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-015-EFFECT-ED-ED-EDIT-474
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-015
+ * boundary: in=PasteMode | out=DefaultPasteModeSet | effect=memory | does_not=own_db_truth
+ */
 export function setDefaultPasteMode(mode: PasteMode): void {
   safeStorageSet(MODE_STORAGE_KEY, mode);
 }
@@ -104,11 +120,27 @@ let consumedMode: PasteMode | null = null;
 let rerouteToText = false;
 
 /** 浮层芯片重放时强制指定下一次外部粘贴的模式。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-015-EFFECT-ED-ED-EDIT-475
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-015
+ * boundary: in=PasteMode | out=NextPasteModeForced | effect=memory | does_not=own_db_truth
+ */
 export function forceNextPasteMode(mode: PasteMode): void {
   overrideMode = mode;
 }
 
 /** 在 DOM paste 事件到达时调用；仅外部 HTML 才启动模式握手并返回本次生效模式。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-015-EFFECT-ED-ED-EDIT-476
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-015
+ * boundary: in=ClipboardHtmlText | out=ForeignPasteModeOrNull | effect=memory | does_not=own_db_truth
+ */
 export function beginForeignPaste(html: string): PasteMode | null {
   consumedMode = null;
   rerouteToText = false;
@@ -125,6 +157,14 @@ export function beginForeignPaste(html: string): PasteMode | null {
 }
 
 /** 在 transformPasted 中消费本次粘贴模式（每次粘贴消费一次）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-015-EFFECT-ED-ED-EDIT-477
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-015
+ * boundary: in=NoInput | out=ConsumedPasteModeOrNull | effect=memory | does_not=own_db_truth
+ */
 export function consumeForeignPaste(): PasteMode | null {
   const mode = pendingMode;
   pendingMode = null;
@@ -133,11 +173,27 @@ export function consumeForeignPaste(): PasteMode | null {
 }
 
 /** 查询最近一次消费的外部粘贴模式。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-015-QUERY-ED-ED-EDIT-445
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-015
+ * boundary: in=NoInput | out=LastForeignPasteModeOrNull | does_not=own_decision
+ */
 export function lastForeignPasteMode(): PasteMode | null {
   return consumedMode;
 }
 
 /** 在 handlePaste 中检查是否应改走纯文本插入通道。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-015-EFFECT-ED-ED-EDIT-478
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-015
+ * boundary: in=NoInput | out=TextRerouteConsumedBoolean | effect=memory | does_not=own_db_truth
+ */
 export function takeTextReroute(): boolean {
   const flag = rerouteToText;
   rerouteToText = false;
@@ -145,6 +201,14 @@ export function takeTextReroute(): boolean {
 }
 
 /** 重置全部模块级粘贴握手状态（供单测与异常恢复使用）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-015-EFFECT-ED-ED-EDIT-479
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-015
+ * boundary: in=NoInput | out=PasteOptionsReset | effect=memory | does_not=own_db_truth
+ */
 export function resetPasteOptionsState(): void {
   pendingMode = null;
   overrideMode = null;
@@ -258,6 +322,14 @@ function htmlHasVisibleText(html: string, fallbackText: string): boolean {
 }
 
 /** 暂存待展示粘贴选项芯片的剪贴板载荷（纯空白/无文本载荷不展示芯片）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-015-EFFECT-ED-ED-EDIT-480
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-015
+ * boundary: in=PastePayloadOrNull | out=StashedPastePayload | effect=memory | does_not=own_db_truth
+ */
 export function stashPastePayload(payload: PastePayload | null): void {
   if (payload && !htmlHasVisibleText(payload.html, payload.text)) {
     chipPayload = null;
@@ -266,6 +338,14 @@ export function stashPastePayload(payload: PastePayload | null): void {
   chipPayload = payload;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-015-EFFECT-ED-ED-EDIT-481
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-015
+ * boundary: in=NoInput | out=TakenPastePayloadOrNull | effect=memory | does_not=own_db_truth
+ */
 export function takePastePayload(): PastePayload | null {
   const payload = chipPayload;
   chipPayload = null;

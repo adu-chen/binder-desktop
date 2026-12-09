@@ -1160,6 +1160,41 @@ target_id: BR-ED-DATA-011
 status: mapped
 -->
 
+<!-- RULE
+rule_id: BR-ED-DATA-014
+主链路: ED-EDIT
+域: DATA
+-->
+UDE 能力目录（UdeOpCatalog）必须以 `src/docxUde/ude_op_catalog.json` 为唯一真源：前端动态注册的域必须并集进目录，注册幂等；目录声明的 op、节点类型与可视化种类必须与执行器实际解析路径一致，并可在运行期校验；目录同步经 `sys_sync_ude_op_catalog` 热更新，校验不一致时必须显式失败，不得静默降级或只同步一半。
+
+<!-- RULE
+rule_id: BR-ED-DATA-015
+主链路: ED-EDIT
+域: DATA
+-->
+跨程序粘贴必须先判定来源（外部 HTML / 托管 HTML / 图片）：外部内容只能按当前编辑格式白名单净化后进入编辑模型；粘贴模式可被一次性强制，但不得跨操作残留；粘贴载荷与恢复快照必须在处理完成后释放；内部复制必须以受控序列化产出带 `data-pm-slice` / 块标识的托管 HTML。
+
+<!-- RULE
+rule_id: BR-ED-DATA-016
+主链路: ED-EDIT
+域: DATA
+-->
+图注必须绑定所属对象并随对象移动；编号可按章重排；交叉引用以 `refKey` 稳定定位，目标对象删除后引用必须显式失效；跳转只改变视图，不得改动文档内容。
+
+<!-- RULE
+rule_id: BR-ED-DATA-017
+主链路: ED-EDIT
+域: DATA
+-->
+PPTX 演示视图以只读投影呈现，不得改写演示真值；导出必须先序列化 SVG/位图快照再组装 PDF 或触发下载；导出过程不得阻塞编辑会话；下载只以内存 Blob 触发，不写 workspace 外路径。
+
+<!-- RULE
+rule_id: BR-ED-DATA-018
+主链路: ED-EDIT
+域: DATA
+-->
+表格数据模型单实例持有行列数据，外部变更必须经受控 patch 应用并保持布局索引一致；渲染只读模型、不得修改数据；导出复用的 SVG/位图序列化不得引入 UI 状态。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -1279,3 +1314,4 @@ BR-ED-DATA-003 / BR-DOC-DATA-002：编辑器与预览统一共享 `src/docxEngin
 | 2026-12-05 | v1.73 | FORMAT-CATALOG-01（批次 0）：新增 §3.3 多格式宿主路由与会话装载所有权——宿主判定统一查 `BR-SYS-DATA-012` 的格式表，`Editor` 只装载 `rich_doc` 会话并只对 `rich_doc` 会话做切换回写/快照；`Workbench`/`OutlinePanel` 必须传入会话 `editFormat`；为后续 `plain_text` 宿主预留零改动装载守卫。 |
 | 2026-12-05 | v1.74 | PLAIN-TEXT-HOST-01（批次 1）：新增 §3.4 与 `BR-ED-DATA-013`——`.txt` 与代码/配置文本改由 `PlainTextEditor`（CodeMirror 6）承载，逐字保真（主换行符还原、Tab/BOM/行尾保留）、保存冲突显式裁决、状态栏/查找替换/打印/导出对齐、`text_line` Diff 与整篇草稿预览回滚；非 UTF-8 明确拒绝不转码。 |
 | 2026-12-05 | v1.75 | FORMAT-MAINLINE-CLOSE-01：PlainText 宿主按扩展名懒加载 @codemirror 语言包（json/yaml/xml/css/js/ts/py/sql，仅高亮无补全/lint）；导出目标与预览导出能力统一查 `FORMAT_SPECS`，移除 `tableData.isTableFile` 薄别名。 |
+| 2026-12-09 | v1.7 | 新增 5 条规则（人类全批授权，GOV-RULE-PROPOSAL-02）：BR-ED-DATA-014 UDE 能力目录契约、015 剪贴板与粘贴契约、016 图注与交叉引用契约、017 演示文稿呈现与导出契约、018 工作表数据模型与渲染契约。 |

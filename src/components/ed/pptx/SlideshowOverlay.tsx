@@ -548,6 +548,14 @@ type FullscreenElement = HTMLElement & {
   webkitRequestFullscreen?: () => Promise<void> | void;
 };
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-017-RB-ED-ED-EDIT-360
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-017
+ * boundary: in=SlideshowProps | out=SlideshowSurface | does_not=own_decision
+ */
 export function SlideshowOverlay({
   slides,
   projSlides,

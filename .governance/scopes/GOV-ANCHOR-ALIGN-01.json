@@ -78,12 +78,27 @@
     "src/sheet/interaction/SheetDataOps.ts",
     "src/store/edViewPrefsStore.ts",
     "src/services/edEditQueue.ts",
-    "src/components/ed/pptx/pptxExport.ts"
+    "src/components/ed/pptx/pptxExport.ts",
+    "src/docxUde/catalogRegistry.ts",
+    "src/components/ed/captionHelper.ts",
+    "src/components/ed/pptx/SlideshowOverlay.tsx",
+    "src/sheet/model/TileCache.ts",
+    "src/sheet/model/LayoutIndex.ts",
+    "src/sheet/export/SheetVisualExport.ts",
+    "src/sheet/renderer/GridCanvasRenderer.ts",
+    "src/components/ed/EditorToolbar.tsx",
+    "docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md",
+    "src/docxUde/docxUde.test.ts",
+    "src/components/ed/EditorControls.test.tsx",
+    "src/components/ed/captionHelper.test.ts",
+    "src/components/prv/pptxP0.test.ts",
+    "src/sheet/sheetCore.test.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "ED 批次 3 已交付 21 条（Pagination 13 UTIL + 1 EFFECT；pptxExport 7 UTIL）。",
-    "外部红：并发会话在 src-tauri/src/ast/* 引入 BR-AST-DATA-005/006、BR-AST-STATE-002 未注册规则，导致 RULE_MISSING / TEST_COVERS_UNKNOWN_RULE / TERM 检查红。"
+    "P2 已落地：注册表自动发现 IN_PROGRESS Scope；ADP §3.1 改为可选登记（v0.13）。",
+    "GOV-RULE-PROPOSAL-02 已全批落地：5 条新规则（014-018）+ 39 条标注 + 5 条 covers。",
+    "剩余：存量 675 条真实债务（ED 248 + 其他模块）。"
   ]
 }
