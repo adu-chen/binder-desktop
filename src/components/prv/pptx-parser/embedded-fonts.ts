@@ -68,6 +68,14 @@ export function eotToSfnt(bytes: Uint8Array): Uint8Array | null {
  * in-app system-font fallback shows them fine. Stripping makes every viewer
  * fall back to system fonts. Idempotent; returns whether anything was stripped.
  */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-007
+ * type:     EFFECT
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=PackageArchive | out=EmbeddedFontsStrippedBoolean | effect=memory | does_not=write_disk
+ */
 export function stripEmbeddedFonts(archive: PackageArchive): boolean {
   const presPath = 'ppt/presentation.xml'
   const pres = archive.readText(presPath)

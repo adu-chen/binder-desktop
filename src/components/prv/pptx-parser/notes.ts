@@ -84,6 +84,14 @@ function findBodySp(xml: string): { xml: string; start: number; end: number } | 
 }
 
 /** Read notes as plain text (body placeholder paragraphs joined by \n); '' if none. */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-QUERY-PRV-PRV-VIEW-002
+ * type:     QUERY
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=PackageArchiveAndSlidePath | out=SlideNotesText | does_not=own_decision
+ */
 export function getSlideNotes(archive: PackageArchive, slidePath: string): string {
   const notesPath = notesPathForSlide(archive, slidePath)
   if (!notesPath) return ''
@@ -126,6 +134,14 @@ const NOTES_BODY_SP_OPEN =
  * Write notes (overwrite): patch the existing notesSlide's body txBody;
  * if there is no notesSlide, create the part (with a notesMaster if needed).
  */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-005
+ * type:     EFFECT
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=OpenedPptxAndSlideIndex | out=NotesUpdatedBoolean | effect=memory | does_not=write_disk
+ */
 export function setSlideNotes(opened: OpenedPptx, slideIndex: number, text: string): boolean {
   const slide = opened.deck.slides[slideIndex]
   if (!slide) return false
@@ -161,6 +177,14 @@ function addContentTypeOverride(archive: PackageArchive, partPath: string, conte
 }
 
 /** Append a relationship to a part's rels, creating the rels file if missing. Returns the new rId. */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-006
+ * type:     EFFECT
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=ArchivePartAndRelationType | out=UpdatedRelsXml | effect=memory | does_not=write_disk
+ */
 export function appendRelationship(
   archive: PackageArchive,
   partPath: string,

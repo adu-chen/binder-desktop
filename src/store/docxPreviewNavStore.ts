@@ -46,6 +46,14 @@ export const docxPreviewNavStore = {
   },
 };
 
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-001-RB-PRV-PRV-VIEW-102
+ * type:     RB
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-001
+ * boundary: in=NoInput | out=DocxPreviewNavProjectionOrNull | does_not=own_decision
+ */
 export function useDocxPreviewNav(): DocxPreviewNavProjection | null {
   return useSyncExternalStore(docxPreviewNavStore.subscribe, docxPreviewNavStore.getSnapshot);
 }

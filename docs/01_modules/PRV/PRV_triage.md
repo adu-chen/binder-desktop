@@ -730,3 +730,19 @@ codes: UTIL-PRV-PRV-VIEW-090
 已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-091
+文件: src/components/prv/pptx-parser/zip.ts
+分类: VALID_EMPTY
+原因: relsPathFor 为纯路径推导（字符串→路径，无 I/O、不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；包内路径语义归调用方与 BR-PRV-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-092
+文件: src/components/prv/pptx-parser/zip.ts
+分类: VALID_EMPTY
+原因: resolveTarget 为纯路径推导（字符串→路径，无 I/O、不改参数），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；包内路径语义归调用方与 BR-PRV-DATA-002。
+需要人类介入: 否
+已解决: 否

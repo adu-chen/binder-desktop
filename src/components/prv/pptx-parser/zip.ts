@@ -49,6 +49,14 @@ export interface Relationship {
   targetMode?: string
 }
 
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-002-RB-PRV-PRV-VIEW-101
+ * type:     RB
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-002
+ * boundary: in=ArchiveEntries | out=PackageArchiveInstance | does_not=own_decision
+ */
 export class PackageArchive {
   private constructor(
     /** Original bytes of every entry, keyed by path inside the zip */
@@ -226,6 +234,14 @@ export class PackageArchive {
 }
 
 /** 'ppt/slides/slide1.xml' → 'ppt/slides/_rels/slide1.xml.rels' */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-091
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PartPath | out=RelsPath | does_not=own_decision
+ */
 export function relsPathFor(partPath: string): string {
   const idx = partPath.lastIndexOf('/')
   const dir = idx >= 0 ? partPath.slice(0, idx) : ''
@@ -237,6 +253,14 @@ export function relsPathFor(partPath: string): string {
  * Resolve a relative target into an absolute path inside the zip.
  * basePart is the referencing part's path (its directory is the base); target may be
  * something like '../slideLayouts/slideLayout1.xml'.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-092
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=BasePartAndTarget | out=ResolvedPartPath | does_not=own_decision
  */
 export function resolveTarget(basePart: string, target: string): string {
   if (target.startsWith('/')) return target.slice(1)

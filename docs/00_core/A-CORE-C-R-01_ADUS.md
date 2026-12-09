@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:20:59.501Z -->
+<!-- 最后生成时间：2026-12-09T18:22:36.333Z -->
 
 ### 模块编码表
 
@@ -2513,9 +2513,13 @@
 | UTIL-PRV-PRV-VIEW-043 | UTIL | [] | src/components/prv/pptx-parser/dgm-hier.ts | 63 | - |
 | UTIL-PRV-PRV-VIEW-044 | UTIL | [] | src/components/prv/pptx-parser/dgm-hier.ts | 155 | - |
 | UTIL-PRV-PRV-VIEW-045 | UTIL | [] | src/components/prv/pptx-parser/embedded-fonts.ts | 29 | - |
-| UTIL-PRV-PRV-VIEW-046 | UTIL | [] | src/components/prv/pptx-parser/embedded-fonts.ts | 107 | - |
+| BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-007 | EFFECT | BR-PRV-DATA-002 | src/components/prv/pptx-parser/embedded-fonts.ts | 72 | - |
+| UTIL-PRV-PRV-VIEW-046 | UTIL | [] | src/components/prv/pptx-parser/embedded-fonts.ts | 115 | - |
 | UTIL-PRV-PRV-VIEW-030 | UTIL | [] | src/components/prv/pptx-parser/notes.ts | 42 | - |
 | UTIL-PRV-PRV-VIEW-031 | UTIL | [] | src/components/prv/pptx-parser/notes.ts | 62 | - |
+| BR-PRV-DATA-002-QUERY-PRV-PRV-VIEW-002 | QUERY | BR-PRV-DATA-002 | src/components/prv/pptx-parser/notes.ts | 88 | - |
+| BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-005 | EFFECT | BR-PRV-DATA-002 | src/components/prv/pptx-parser/notes.ts | 138 | - |
+| BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-006 | EFFECT | BR-PRV-DATA-002 | src/components/prv/pptx-parser/notes.ts | 181 | - |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-043, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-043 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/pptx-parser/parse.ts | 171 | - |
 | UTIL-PRV-PRV-VIEW-032 | UTIL | [] | src/components/prv/pptx-parser/parse.ts | 249 | - |
 | UTIL-PRV-PRV-VIEW-033 | UTIL | [] | src/components/prv/pptx-parser/parse.ts | 946 | - |
@@ -2556,6 +2560,9 @@
 | UTIL-PRV-PRV-VIEW-023 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 65 | - |
 | UTIL-PRV-PRV-VIEW-024 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 83 | - |
 | UTIL-PRV-PRV-VIEW-025 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 99 | - |
+| BR-PRV-DATA-002-RB-PRV-PRV-VIEW-101 | RB | BR-PRV-DATA-002 | src/components/prv/pptx-parser/zip.ts | 53 | - |
+| UTIL-PRV-PRV-VIEW-091 | UTIL | [] | src/components/prv/pptx-parser/zip.ts | 238 | - |
+| UTIL-PRV-PRV-VIEW-092 | UTIL | [] | src/components/prv/pptx-parser/zip.ts | 258 | - |
 | UTIL-PRV-PRV-VIEW-090 | UTIL | [] | src/components/prv/pptx-renderer/fontAliases.ts | 31 | - |
 | UTIL-PRV-PRV-VIEW-062 | UTIL | [] | src/components/prv/pptx-renderer/svgFills.ts | 27 | - |
 | UTIL-PRV-PRV-VIEW-063 | UTIL | [] | src/components/prv/pptx-renderer/svgFills.ts | 62 | - |
@@ -2604,6 +2611,7 @@
 | BR-PRV-DATA-004-RB-PRV-PRV-VIEW-096 | RB | BR-PRV-DATA-004 | src/services/prvService.ts | 242 | - |
 | UTIL-PRV-PRV-VIEW-082 | UTIL | [] | src/services/tableData.ts | 32 | - |
 | BR-PRV-DATA-001-API-PRV-PRV-VIEW-023 | API | BR-PRV-DATA-001 | src/services/tableData.ts | 102 | - |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-102 | RB | BR-PRV-DATA-001 | src/store/docxPreviewNavStore.ts | 50 | - |
 | BR-SYS-DATA-012-DATA-SYS-PRV-VIEW-001 | DATA | BR-SYS-DATA-012 | src/types/fileFormats.ts | 67 | ED-EDIT |
 | BR-SYS-DATA-012-QUERY-SYS-PRV-VIEW-007 | QUERY | BR-SYS-DATA-012 | src/types/fileFormats.ts | 330 | ED-EDIT |
 | BR-SYS-DATA-012-QUERY-SYS-PRV-VIEW-002 | QUERY | BR-SYS-DATA-012 | src/types/fileFormats.ts | 346 | ED-EDIT |
@@ -4880,6 +4888,7 @@
 | BR-PRV-DATA-001-QUERY-ED-ED-EDIT-102, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-102, BR-ED-DATA-003-QUERY-ED-ED-EDIT-102 | QUERY | ED-EDIT | src/docxEngine/index.ts | 169 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-042, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-042 | RB | PRV-VIEW | src/docxEngine/parse.ts | 268 |
 | BR-PRV-DATA-001-API-PRV-PRV-VIEW-023 | API | PRV-VIEW | src/services/tableData.ts | 102 |
+| BR-PRV-DATA-001-RB-PRV-PRV-VIEW-102 | RB | PRV-VIEW | src/store/docxPreviewNavStore.ts | 50 |
 
 #### BR-PRV-DATA-002
 
@@ -4894,7 +4903,12 @@
 | BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-004 | EFFECT | PRV-VIEW | src/components/prv/docxEngineBridge.ts | 342 |
 | BR-PRV-DATA-002-API-PRV-PRV-VIEW-022 | API | PRV-VIEW | src/components/prv/docxEngineBridge.ts | 358 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-095, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-095 | RB | PRV-VIEW | src/components/prv/docxParseOffThread.ts | 88 |
+| BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-007 | EFFECT | PRV-VIEW | src/components/prv/pptx-parser/embedded-fonts.ts | 72 |
+| BR-PRV-DATA-002-QUERY-PRV-PRV-VIEW-002 | QUERY | PRV-VIEW | src/components/prv/pptx-parser/notes.ts | 88 |
+| BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-005 | EFFECT | PRV-VIEW | src/components/prv/pptx-parser/notes.ts | 138 |
+| BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-006 | EFFECT | PRV-VIEW | src/components/prv/pptx-parser/notes.ts | 181 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-043, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-043 | RB | PRV-VIEW | src/components/prv/pptx-parser/parse.ts | 171 |
+| BR-PRV-DATA-002-RB-PRV-PRV-VIEW-101 | RB | PRV-VIEW | src/components/prv/pptx-parser/zip.ts | 53 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-041, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-041 | RB | PRV-VIEW | src/components/prv/pptxEngineBridge.ts | 381 |
 | BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-003 | EFFECT | PRV-VIEW | src/components/prv/pptxEngineBridge.ts | 430 |
 | BR-PRV-DATA-002-API-PRV-PRV-VIEW-020 | API | PRV-VIEW | src/components/prv/pptxEngineBridge.ts | 475 |
@@ -6902,6 +6916,8 @@
 | UTIL-PRV-PRV-VIEW-088 | src/components/prv/DocxPreview.tsx | VALID_EMPTY | 否 |
 | UTIL-PRV-PRV-VIEW-089 | src/components/prv/TablePreview.tsx | VALID_EMPTY | 否 |
 | UTIL-PRV-PRV-VIEW-090 | src/components/prv/pptx-renderer/fontAliases.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-091 | src/components/prv/pptx-parser/zip.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-092 | src/components/prv/pptx-parser/zip.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 
