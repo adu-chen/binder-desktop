@@ -81,6 +81,14 @@ export function registerActiveSaveHandlerScoped(fn: () => Promise<ActiveSaveOutc
 }
 
 /** 触发当前活动编辑器保存（无注册处理器时返回失败，不静默成功）。 */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-393
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=ActiveEditorBinding | out=ActiveSaveOutcome | effect=ipc | does_not=bypassPendingDiffAcceptance
+ */
 export async function triggerActiveSave(): Promise<ActiveSaveOutcome> {
   if (!activeSaveHandler) {
     return { ok: false, message: "无活动可保存的编辑器" };
@@ -88,6 +96,14 @@ export async function triggerActiveSave(): Promise<ActiveSaveOutcome> {
   return activeSaveHandler();
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-003-EFFECT-ED-ED-EDIT-394
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-003
+ * boundary: in=RelPathBindingAndHtmlSourceIO | out=BoundActiveEditor | effect=memory | does_not=own_reload_or_conflict_policy
+ */
 export function bindActiveEditorDocument(
   binding: ActiveEditorBinding,
   readHtmlSource?: () => string,
@@ -111,6 +127,14 @@ export function registerActivePlainTextSource(reader: (() => string) | null): vo
   readActivePlainTextSource = reader ?? undefined;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-003-EFFECT-ED-ED-EDIT-395
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-003
+ * boundary: in=NoInput | out=ClearedActiveBinding | effect=memory | does_not=own_reload_or_conflict_policy
+ */
 export function clearActiveEditorBinding(): void {
   activeEditorBinding = null;
   readActiveHtmlSource = undefined;
@@ -118,10 +142,26 @@ export function clearActiveEditorBinding(): void {
   readActivePlainTextSource = undefined;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-003-QUERY-ED-ED-EDIT-382
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-003
+ * boundary: in=NoInput | out=ActiveEditorBindingOrNull | does_not=own_decision
+ */
 export function getActiveEditorBinding(): ActiveEditorBinding | null {
   return activeEditorBinding;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-003-QUERY-ED-ED-EDIT-383
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-003
+ * boundary: in=BindingIdentityTriple | out=BindingMatchBoolean | does_not=own_decision
+ */
 export function isActiveEditorBoundTo(
   relPath: string | null,
   loadSeq: number,
@@ -503,6 +543,14 @@ export function replaceActiveBlockText(blockId: string, text: string): LocateRes
   return applyEditOps([{ op: "replace_block", blockId, text }]).ok ? "located" : "anchor_lost";
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-003-EFFECT-ED-ED-EDIT-396
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-003
+ * boundary: in=NewDocumentContentAndFormat | out=EditorContentReplaced | effect=memory | does_not=dirtyOnExternalReload
+ */
 export function setActiveDocumentContent(
   content: string,
   format: EditFormat,

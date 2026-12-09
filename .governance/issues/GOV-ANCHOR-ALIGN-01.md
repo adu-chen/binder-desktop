@@ -117,6 +117,24 @@ chain 段唯一；`PptxEditor` 最初写成 DOC-CONVERT/ED-EDIT 两个块 ID，a
 属编辑器绑定/存盘状态，需先确定 `BR-CORE-STATE-001` 与 `BR-ED-STATE-003` 的主责边界，
 不与锚点规则混绑。
 
+## 3.7 批次 7（已交付，2026-12-09）
+
+`edLocate` 剩余 6 条（编辑器绑定/存盘状态），按规则主责拆分：
+
+| 符号 | 类型 | 规则 | codes |
+|---|---|---|---|
+| `triggerActiveSave` | EFFECT(ipc) | BR-CORE-STATE-001（受控保存入口） | `...-EFFECT-ED-ED-EDIT-393` |
+| `bindActiveEditorDocument` | EFFECT(memory) | BR-ED-STATE-003（外部变更路由需知道绑定） | `...-EFFECT-ED-ED-EDIT-394` |
+| `clearActiveEditorBinding` | EFFECT(memory) | BR-ED-STATE-003 | `...-EFFECT-ED-ED-EDIT-395` |
+| `setActiveDocumentContent` | EFFECT(memory) | BR-ED-STATE-003（无脏态自动重载路径） | `...-EFFECT-ED-ED-EDIT-396` |
+| `getActiveEditorBinding` | QUERY | BR-ED-STATE-003 | `...-QUERY-ED-ED-EDIT-382` |
+| `isActiveEditorBoundTo` | QUERY | BR-ED-STATE-003 | `...-QUERY-ED-ED-EDIT-383` |
+
+判据：**保存入口**归 `BR-CORE-STATE-001`；**绑定/重载路由**归 `BR-ED-STATE-003`。
+
+**踩坑**：`setActiveDocumentContent` 的块最初插在长文档注释之前，距离 15 行仍算未标注；
+已把块移到注释之后、紧贴函数（与批次 1 同类问题，第二次出现）。
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |
