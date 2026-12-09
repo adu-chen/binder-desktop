@@ -1,11 +1,11 @@
 {
   "schema_version": 2,
   "scopes_dir": ".governance/scopes",
-  "active_scope_id": "TEST-GATE-ED-DOCX-01",
-  "active_scope_file": ".governance/scopes/TEST-GATE-ED-DOCX-01.json",
+  "active_scope_id": null,
+  "active_scope_file": null,
   "parallel_scope_ids": [
     "TEST-GATE-AG-01"
   ],
   "archived_scopes_dir": ".governance/scopes/archive",
-  "note": "主 Scope：TEST-GATE-ED-DOCX-01（W-93 前端 ED 部分：三线表 Decoration 回归 + 脚注 N-2 + 批注 M-2 + 对象矩阵 math）。其余在飞工作包未登记为并行；工作树外部脏文件 src-tauri/src/doc/pptx_session/mod.rs 无认领，按跨组 blocker 上报。 并行登记 TEST-GATE-AG-01（AG 测试门禁单）；两 Scope 的 forbidden 冲突按 owned 优先口径处理（DEBT-GOV-014）。"
+  "note": "空闲态：TEST-GATE-ED-DOCX-01 已归档（W-93 前端 ED 部分收口）。并行保留 TEST-GATE-AG-01（AG 测试门禁单，工作树改动尚未提交），其 allowed_files 覆盖当前全部未提交文件。"
 }

@@ -2,7 +2,8 @@
   "id": "TEST-GATE-ED-DOCX-01",
   "task_type": "CODE_CHANGE",
   "governance_phase": "IMPLEMENTATION",
-  "status": "IN_PROGRESS",
+  "status": "READY",
+  "_archived_at": "2026-12-09T15:45:56Z",
   "confirmation": "YES",
   "confirmation_basis": "2026-12-09 人类派单「任务单 2：TEST-GATE-ED-DOCX-01（对应 W-93 前端 ED 部分）」并明确要求：修生产不得弱化断言、歧义立即停止确认。",
   "issue_trace": ".governance/issues/TEST-GATE-ED-DOCX-01.md",
@@ -32,6 +33,8 @@
   ],
   "stop_conditions": [],
   "unresolved_items": [
-    "外部脏文件 src-tauri/src/doc/pptx_session/mod.rs 无 Scope 认领，登记活跃 Scope 后 audit 将报 WORKTREE_CHANGE_UNOWNED；本单不代签、不 stash，须由对应工作组收口。"
+    "跨单归属漂移：本单的 pmToDocxPatch.ts 脚注写回顺序改动已被他单 50916934 一并提交，本单主提交 7dc81860 不再包含该文件；内容一致，仅归属记录偏差。",
+    "外部脏文件（ci.yml / package.json / vite.config.ts / workspaceRuntime.test.ts 等）已由对应工作组收口，audit 于 2026-12-09T15:44Z 复核 exit 0。",
+    "TEST-GATE-AG-01 仍登记为并行 Scope，其工作树改动尚未提交，本单不代签。"
   ]
 }
