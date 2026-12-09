@@ -2,11 +2,11 @@
   "id": "GOV-ANCHOR-ALIGN-01",
   "task_type": "GOVERNANCE_CHANGE",
   "governance_phase": "IMPLEMENTATION",
-  "status": "PENDING",
+  "status": "BLOCKED",
   "confirmation": "PENDING",
   "confirmation_basis": "2026-12-09 人类批准出提案；逐条确认后才可执行 @GOV 锚点下移/补标注。",
   "issue_trace": ".governance/issues/GOV-ANCHOR-ALIGN-01.md",
-  "scope_reason": "修复 @GOV 锚点错位（84 条候选）：按块内是否提及符号名分高置信与待判两档，确认后下移或补标注。",
+  "scope_reason": "【已作废】原计划下移 @GOV 修复锚点错位；复核证明前提不成立，改为存量标注债候选，等待人类决定是否按 L3 方式处理。",
   "allowed_files": [
     ".governance/issues/GOV-ANCHOR-ALIGN-01.md",
     ".governance/scopes/GOV-ANCHOR-ALIGN-01.json",
@@ -15,7 +15,7 @@
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "提案未执行：84 条候选中仅 3 条高置信，其余待人工确认块归属。",
-    "执行会改动业务源码注释，需人类逐条/分批确认。"
+    "复核发现 82 条候选无一是真正错位：65 条块属于上一导出、17 条块属于模块常量；批量下移会导致既有标注丢失，提案作废。",
+    "需人类决定：把这 82 条按 L3 方式逐符号补标注，还是暂缓。"
   ]
 }
