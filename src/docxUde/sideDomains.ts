@@ -28,6 +28,14 @@ export function cloneSideState(side: UdeSideState): UdeSideState {
   return JSON.parse(JSON.stringify(side)) as UdeSideState;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-072
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SectionIndex | out=UdeSectionSpec | does_not=own_decision
+ */
 export function createDefaultSection(sectionIndex = 0): UdeSectionSpec {
   return {
     sectionIndex,

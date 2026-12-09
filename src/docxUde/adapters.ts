@@ -64,6 +64,14 @@ const HF_FIELD_RE = /(\{(?:PAGE|NUMPAGES|DATE)\})/g;
  * - `PAGE_MARK` (`\uE001`) → `"{PAGE}"`
  * - `TOTAL_PAGES_MARK` (`\uE000`) → `"{NUMPAGES}"`
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-066
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HeaderFooterFieldTokenText | out=RestoredFieldTokenText | does_not=own_decision
+ */
 export function restoreHeaderFooterFieldTokens(text: string): string {
   if (!text) return text;
   let out = text;

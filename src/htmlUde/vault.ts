@@ -22,6 +22,14 @@ const DATA_URI_RE = /data:([a-zA-Z0-9.+/-]+);base64,[A-Za-z0-9+/=]{180,}/g;
 const JSON_ISLAND_RE =
   /(<script\b[^>]*\btype\s*=\s*["']application\/json["'][^>]*>)([\s\S]*?)(<\/script\s*>)/gi;
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-077
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawEnvelopeHtml | out=EnvelopeTextAndDiagnostics | does_not=own_decision
+ */
 export function parseHtmlEnvelope(raw: string): { text: string; envelope: HtmlEnvelope } {
   const bom = raw.charCodeAt(0) === 0xfeff;
   const body = bom ? raw.slice(1) : raw;

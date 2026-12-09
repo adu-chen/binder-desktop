@@ -26,6 +26,14 @@ export interface LocatedBlock {
   pos: number;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-073
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorDocumentNodeAndBlockId | out=LocatedBlockOrNull | does_not=own_decision
+ */
 export function findBlockById(doc: PMNode, blockId: string): LocatedBlock | null {
   let found: LocatedBlock | null = null;
   doc.descendants((node, pos) => {

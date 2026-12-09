@@ -20,6 +20,14 @@ export function stableJson(value: unknown): string {
 }
 
 /** 32 位 FNV-1a 哈希（8 位小写十六进制）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-068
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ArbitraryTextValue | out=Fnv1a32FingerprintHex | does_not=own_decision
+ */
 export function fnv1a32Hex(value: string): string {
   let hash = 0x811c9dc5;
   for (let index = 0; index < value.length; index += 1) {

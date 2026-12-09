@@ -27,6 +27,14 @@ export interface HtmlEnvelopeDiagnostics {
  * 激活 `parseHtmlEnvelope` 校验链路：返回 BOM/换行/尾换行诊断与可回传告警。
  * 只诊断，不修改源码；需要落盘保真时由 `applyHtmlEnvelope` 显式应用。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-075
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HtmlSourceText | out=HtmlEnvelopeDiagnostics | does_not=own_decision
+ */
 export function inspectHtmlEnvelope(source: string): HtmlEnvelopeDiagnostics {
   const { envelope, text } = parseHtmlEnvelope(source);
   const crlfCount = (text.match(/\r\n/g) ?? []).length;

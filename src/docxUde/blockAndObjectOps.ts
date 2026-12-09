@@ -53,6 +53,14 @@ export interface UsedIdsPool {
   imageIds: Set<string>;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-067
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorDocumentNode | out=UsedIdsPool | does_not=own_decision
+ */
 export function collectUsedIds(doc: PMNode): UsedIdsPool {
   const blockIds = new Set<string>();
   const tableIds = new Set<string>();

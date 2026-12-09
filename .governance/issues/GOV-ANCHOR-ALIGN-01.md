@@ -80,6 +80,20 @@ UTIL/QUERY/EFFECT 并绑定规则；任何批量下移都会造成既有符号�
 chain 段唯一；`PptxEditor` 最初写成 DOC-CONVERT/ED-EDIT 两个块 ID，audit 报 `CODE_BLOCK_ID_MIXED`，
 已统一为 ED-EDIT。
 
+## 3.4 批次 4（已交付，2026-12-09，按人类要求逆序：先尾部队列）
+
+先清尾部 UDE 层 12 条纯函数（全部 UTIL，无规则绑定）：
+
+- `src/docxUde/*`（9）：`restoreHeaderFooterFieldTokens`、`collectUsedIds`、`fnv1a32Hex`、
+  `createUniversalDocxSchema`、`parsePmDocFromJson`、`createHeadlessEditorState`、
+  `createDefaultSection`、`findBlockById`、`createUniversalState`；
+- `src/htmlUde/*`（3）：`inspectHtmlEnvelope`、`escapeHtmlText`、`parseHtmlEnvelope`；
+- codes `UTIL-ED-ED-EDIT-066..077`；`ED_triage.md` +12 条 VALID_EMPTY。
+
+**踩坑记录**：首次编号从 054 起，与批次 1 已用的 `UTIL-ED-ED-EDIT-054` 撞车，
+`governance:generate` 直接抛 `TRIAGE_RECORD_DUPLICATE` 拒绝生成；改为 066..077 后恢复。
+经验：新增 UTIL 前必须先查该模块该类型最大序号，不能按批次局部计数。
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |

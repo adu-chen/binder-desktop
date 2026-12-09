@@ -43,6 +43,14 @@ export interface CreateUniversalStateOptions {
 }
 
 /** 从 PM JSON 与可选的非内容域状态创建不可变的 `DocxUniversalState` 容器（零 DOM）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-074
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PmJsonContentAndOptions | out=UniversalUdeState | does_not=own_decision
+ */
 export function createUniversalState(
   pmJson: JSONContent,
   options: CreateUniversalStateOptions = {},

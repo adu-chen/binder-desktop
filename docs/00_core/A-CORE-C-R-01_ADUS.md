@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T16:03:17.832Z -->
+<!-- 最后生成时间：2026-12-09T16:05:19.069Z -->
 
 ### 模块编码表
 
@@ -1855,29 +1855,41 @@
 | BR-ED-DATA-011-EFFECT-ED-ED-EDIT-376 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 651 | - |
 | BR-ED-DATA-011-EFFECT-ED-ED-EDIT-375 | EFFECT | BR-ED-DATA-011 | src/docxEngine/v2SessionStore.ts | 675 | - |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-136, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-136 | EFFECT | BR-CORE-STATE-001, BR-ED-DATA-001 | src/docxUde/adapters.ts | 52 | - |
+| UTIL-ED-ED-EDIT-066 | UTIL | [] | src/docxUde/adapters.ts | 68 | - |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-007-EFFECT-ED-ED-EDIT-138 | EFFECT | BR-ED-DATA-001, BR-ED-DATA-003, BR-ED-DATA-007 | src/docxUde/blockAndObjectOps.ts | 42 | - |
+| UTIL-ED-ED-EDIT-067 | UTIL | [] | src/docxUde/blockAndObjectOps.ts | 57 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-152, BR-AG-DATA-018-DATA-ED-ED-EDIT-152 | DATA | BR-ED-DATA-001, BR-AG-DATA-018 term_ref: TERM-ED-020 | src/docxUde/catalogRegistry.ts | 7 | AG-TOOL |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-133 | DATA | BR-ED-DATA-001 | src/docxUde/charIndexMap.ts | 14 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-143, BR-CORE-STATE-001-DATA-ED-ED-EDIT-143 | DATA | BR-ED-DATA-001, BR-CORE-STATE-001 | src/docxUde/fingerprint.ts | 5 | - |
+| UTIL-ED-ED-EDIT-068 | UTIL | [] | src/docxUde/fingerprint.ts | 24 | - |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-142, BR-DOC-DATA-002-DATA-ED-ED-EDIT-142 | DATA | BR-ED-DATA-003, BR-DOC-DATA-002 | src/docxUde/linter.ts | 7 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-141, BR-ED-DATA-003-DATA-ED-ED-EDIT-141 | DATA | BR-ED-DATA-001, BR-ED-DATA-003 | src/docxUde/projector.ts | 9 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-140, BR-ED-DATA-003-DATA-ED-ED-EDIT-140 | DATA | BR-ED-DATA-001, BR-ED-DATA-003 | src/docxUde/queryEngine.ts | 8 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-144, BR-ED-DATA-003-DATA-ED-ED-EDIT-144 | DATA | BR-ED-DATA-001, BR-ED-DATA-003 | src/docxUde/schema.ts | 7 | - |
+| UTIL-ED-ED-EDIT-071 | UTIL | [] | src/docxUde/schema.ts | 22 | - |
+| UTIL-ED-ED-EDIT-070 | UTIL | [] | src/docxUde/schema.ts | 38 | - |
+| UTIL-ED-ED-EDIT-069 | UTIL | [] | src/docxUde/schema.ts | 51 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-139, BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-139 | EFFECT | BR-ED-DATA-003, BR-CORE-STATE-001 | src/docxUde/sideDomains.ts | 19 | - |
+| UTIL-ED-ED-EDIT-072 | UTIL | [] | src/docxUde/sideDomains.ts | 32 | - |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-134, BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-134 | EFFECT | BR-ED-DATA-001, BR-CORE-STATE-001 | src/docxUde/spanOps.ts | 16 | - |
+| UTIL-ED-ED-EDIT-073 | UTIL | [] | src/docxUde/spanOps.ts | 30 | - |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-135, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-135 | EFFECT | BR-CORE-STATE-001, BR-ED-DATA-001 | src/docxUde/state.ts | 31 | - |
+| UTIL-ED-ED-EDIT-074 | UTIL | [] | src/docxUde/state.ts | 47 | - |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-137, BR-ED-DATA-007-DATA-ED-ED-EDIT-137 | DATA | BR-ED-DATA-003, BR-ED-DATA-007 | src/docxUde/styleCascade.ts | 5 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-145, BR-CORE-STATE-001-DATA-ED-ED-EDIT-145 | DATA | BR-ED-DATA-001, BR-CORE-STATE-001 | src/docxUde/types.ts | 6 | - |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-166 | EFFECT | BR-ED-DATA-010 | src/htmlUde/codePane.tsx | 13 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-172 | DATA | BR-ED-DATA-010 | src/htmlUde/envelope.ts | 6 | - |
+| UTIL-ED-ED-EDIT-075 | UTIL | [] | src/htmlUde/envelope.ts | 31 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-165 | DATA | BR-ED-DATA-010 | src/htmlUde/index.ts | 2 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-167, BR-PRV-DATA-004-DATA-ED-ED-EDIT-167 | DATA | BR-ED-DATA-010, BR-PRV-DATA-004 | src/htmlUde/inspectorRuntime.ts | 16 | PRV-VIEW |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-169 | DATA | BR-ED-DATA-010 | src/htmlUde/officePresets.ts | 5 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-163, BR-CORE-STATE-001-DATA-ED-ED-EDIT-163 | DATA | BR-ED-DATA-010, BR-CORE-STATE-001 | src/htmlUde/ops.ts | 17 | - |
+| UTIL-ED-ED-EDIT-076 | UTIL | [] | src/htmlUde/ops.ts | 42 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-162 | DATA | BR-ED-DATA-010 | src/htmlUde/parseMap.ts | 5 | - |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-164, BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-164 | EFFECT | BR-ED-DATA-010, BR-CORE-STATE-001 | src/htmlUde/sessionStore.ts | 34 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-160, BR-CORE-STATE-001-DATA-ED-ED-EDIT-160 | DATA | BR-ED-DATA-010, BR-CORE-STATE-001 | src/htmlUde/types.ts | 2 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-161 | DATA | BR-ED-DATA-010 | src/htmlUde/vault.ts | 9 | - |
+| UTIL-ED-ED-EDIT-077 | UTIL | [] | src/htmlUde/vault.ts | 26 | - |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-DOC-006 | src/pptxEngine/v2SessionStore.ts | 31 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-006 | RB | BR-ED-DATA-003 | src/services/docService.ts | 279 | - |
 | UTIL-ED-ED-EDIT-054 | UTIL | [] | src/services/docService.ts | 294 | - |
@@ -5642,6 +5654,18 @@
 | UTIL-ED-ED-EDIT-051 | src/documentLayout/engine.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-050 | src/documentLayout/engine.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-054 | src/services/docService.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-066 | src/docxUde/adapters.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-067 | src/docxUde/blockAndObjectOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-068 | src/docxUde/fingerprint.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-071 | src/docxUde/schema.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-070 | src/docxUde/schema.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-069 | src/docxUde/schema.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-072 | src/docxUde/sideDomains.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-073 | src/docxUde/spanOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-074 | src/docxUde/state.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-075 | src/htmlUde/envelope.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-076 | src/htmlUde/ops.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-077 | src/htmlUde/vault.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

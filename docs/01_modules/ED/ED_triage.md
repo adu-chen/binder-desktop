@@ -442,3 +442,99 @@ codes: UTIL-ED-ED-EDIT-054
 已采取动作: 保留纯工具标注；媒体呈现地址改写归调用方与既有 RB 块。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-066
+文件: src/docxUde/adapters.ts
+分类: VALID_EMPTY
+原因: restoreHeaderFooterFieldTokens 为 UDE 层纯解析/构造/指纹函数（返回新值或只读文档，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；UDE 语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-067
+文件: src/docxUde/blockAndObjectOps.ts
+分类: VALID_EMPTY
+原因: collectUsedIds 为 UDE 层纯解析/构造/指纹函数（返回新值或只读文档，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；UDE 语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-068
+文件: src/docxUde/fingerprint.ts
+分类: VALID_EMPTY
+原因: fnv1a32Hex 为 UDE 层纯解析/构造/指纹函数（返回新值或只读文档，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；UDE 语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-071
+文件: src/docxUde/schema.ts
+分类: VALID_EMPTY
+原因: createUniversalDocxSchema 为 UDE 层纯解析/构造/指纹函数（返回新值或只读文档，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；UDE 语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-070
+文件: src/docxUde/schema.ts
+分类: VALID_EMPTY
+原因: parsePmDocFromJson 为 UDE 层纯解析/构造/指纹函数（返回新值或只读文档，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；UDE 语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-069
+文件: src/docxUde/schema.ts
+分类: VALID_EMPTY
+原因: createHeadlessEditorState 为 UDE 层纯解析/构造/指纹函数（返回新值或只读文档，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；UDE 语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-072
+文件: src/docxUde/sideDomains.ts
+分类: VALID_EMPTY
+原因: createDefaultSection 为 UDE 层纯解析/构造/指纹函数（返回新值或只读文档，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；UDE 语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-073
+文件: src/docxUde/spanOps.ts
+分类: VALID_EMPTY
+原因: findBlockById 为 UDE 层纯解析/构造/指纹函数（返回新值或只读文档，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；UDE 语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-074
+文件: src/docxUde/state.ts
+分类: VALID_EMPTY
+原因: createUniversalState 为 UDE 层纯解析/构造/指纹函数（返回新值或只读文档，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；UDE 语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-075
+文件: src/htmlUde/envelope.ts
+分类: VALID_EMPTY
+原因: inspectHtmlEnvelope 为 UDE 层纯解析/构造/指纹函数（返回新值或只读文档，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；UDE 语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-076
+文件: src/htmlUde/ops.ts
+分类: VALID_EMPTY
+原因: escapeHtmlText 为 UDE 层纯解析/构造/指纹函数（返回新值或只读文档，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；UDE 语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-077
+文件: src/htmlUde/vault.ts
+分类: VALID_EMPTY
+原因: parseHtmlEnvelope 为 UDE 层纯解析/构造/指纹函数（返回新值或只读文档，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；UDE 语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

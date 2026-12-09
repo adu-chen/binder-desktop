@@ -38,6 +38,14 @@ const VOID_TAGS = new Set([
   "wbr",
 ]);
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-076
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawHtmlText | out=HtmlEscapedText | does_not=own_decision
+ */
 export function escapeHtmlText(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
