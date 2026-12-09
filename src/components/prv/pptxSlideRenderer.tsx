@@ -30,6 +30,14 @@ import { expandFontAliases } from "./pptx-renderer/fontAliases";
 const EMU_PER_PX = 9525;
 const PT_TO_PX = 96 / 72;
 
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-052
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=EmuValueOrUndefined | out=PixelsValue | does_not=own_decision
+ */
 export function emuToPx(emu: number | undefined): number {
   if (!emu || !Number.isFinite(emu)) return 0;
   return emu / EMU_PER_PX;
@@ -212,10 +220,26 @@ const PATTERN_PRESET_TILES: Record<string, PatternTileKind> = {
 };
 
 /** 已映射的 OOXML 图案预设数量（治理/回归断言用）。 */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-053
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=NoInput | out=PatternPresetCount | does_not=own_decision
+ */
 export function patternPresetCount(): number {
   return Object.keys(PATTERN_PRESET_TILES).length;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-054
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PatternPresetAndColors | out=PatternTileSpec | does_not=own_decision
+ */
 export function resolvePatternSpec(preset: string, fg: string, bg: string): PatternTileSpec {
   const key = (preset || "").toLowerCase();
   const kind = PATTERN_PRESET_TILES[key];
@@ -376,6 +400,14 @@ const NO_FILL_TABLE_STYLES = new Set([
  * 表格 banding 开关：`TableElement.styleFlags` 只投影了 firstRow/bandRow，
  * 其余三项从表格原始 XML 的 `<a:tblPr>` 属性补读（解析层未投影，但字节仍在 anchor 里）。
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-055
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=TableStyleFlags | out=TableBandingFlags | does_not=own_decision
+ */
 export function resolveTableBandingFlags(
   styleFlags: { firstRow: boolean; bandRow: boolean } | undefined,
   originalXml: string | undefined,
@@ -403,6 +435,14 @@ export function resolveTableBandingFlags(
 }
 
 /** 该行是否落在 band2H 交替条纹上（首行/末行不参与 banding）。 */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-056
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=BandingFlagsAndRowIndex | out=BandedRowBoolean | does_not=own_decision
+ */
 export function isTableBandedRow(flags: TableBandingFlags, rowIdx: number, rowCount: number): boolean {
   if (!flags.bandRow || rowCount < 2) return false;
   if (flags.firstRow && rowIdx === 0) return false;
@@ -412,6 +452,14 @@ export function isTableBandedRow(flags: TableBandingFlags, rowIdx: number, rowCo
 }
 
 /** 该列是否落在 band2V 交替条纹上。 */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-057
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=BandingFlagsAndColumnIndex | out=BandedColumnBoolean | does_not=own_decision
+ */
 export function isTableBandedCol(flags: TableBandingFlags, colIdx: number, colCount: number): boolean {
   if (!flags.bandCol || colCount < 2) return false;
   if (flags.firstCol && colIdx === 0) return false;
@@ -451,6 +499,14 @@ function estimateRunWidth(text: string, fontPx: number, letterSpacingPt: number 
  * 估算文本块所需高度（spAutoFit / `<a:bodyPr><a:spAutoFit/>` 的撑高量）。
  * 采用与 `renderParagraph` 一致的字号 / 行距 / 段间距规则，按框宽换行估算行数；
  * 不依赖 DOM 测量，因此缩略图与放映层可直接复用。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-058
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=TextBodyAndBoxWidth | out=EstimatedHeightPx | does_not=own_decision
  */
 export function estimateTextBodyHeight(body: TextBody, boxWidthPx: number): number {
   const fontScale = body.fontScale && body.fontScale > 0 ? body.fontScale : 1;
@@ -1552,6 +1608,14 @@ function renderPassthroughElement(
   );
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-059
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=SlideElementAndMediaUrls | out=RenderedSlideElementNode | does_not=own_decision
+ */
 export function renderSlideElement(
   el: SlideElement,
   slideBg: Fill | undefined,
@@ -1612,6 +1676,14 @@ export type PptxObjectProbeKind =
  * 占位符优先（标题/正文框继承自版式），passthrough 按被保护对象类型归类，
  * 其余未知类型归入 `shape`，保证探针永远拿到闭集内的值。
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-060
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=SlideElement | out=PptxObjectProbeKind | does_not=own_decision
+ */
 export function pptxObjectKind(el: SlideElement): PptxObjectProbeKind {
   if (el.placeholder) return "placeholder";
   switch (el.type) {
@@ -1635,6 +1707,14 @@ export function pptxObjectKind(el: SlideElement): PptxObjectProbeKind {
 /**
  * 只给顶层对象打探针属性：组内子对象沿用同一渲染函数，但不能再挂
  * `data-pptx-object`，否则 `ui_audit_layout` 会把组内坐标当作独立对象重复检测越界/重叠。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-061
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=SlideElement | out=PptxObjectProbeAttributes | does_not=own_decision
  */
 export function pptxObjectProbeAttributes(
   el: SlideElement,

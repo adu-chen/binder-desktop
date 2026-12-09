@@ -418,3 +418,219 @@ codes: UTIL-PRV-PRV-VIEW-051
 已采取动作: 保留纯工具标注；预览语义归调用方与 BR-PRV-DATA-001/002。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-052
+文件: src/components/prv/pptxSlideRenderer.tsx
+分类: VALID_EMPTY
+原因: emuToPx 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-053
+文件: src/components/prv/pptxSlideRenderer.tsx
+分类: VALID_EMPTY
+原因: patternPresetCount 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-054
+文件: src/components/prv/pptxSlideRenderer.tsx
+分类: VALID_EMPTY
+原因: resolvePatternSpec 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-055
+文件: src/components/prv/pptxSlideRenderer.tsx
+分类: VALID_EMPTY
+原因: resolveTableBandingFlags 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-056
+文件: src/components/prv/pptxSlideRenderer.tsx
+分类: VALID_EMPTY
+原因: isTableBandedRow 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-057
+文件: src/components/prv/pptxSlideRenderer.tsx
+分类: VALID_EMPTY
+原因: isTableBandedCol 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-058
+文件: src/components/prv/pptxSlideRenderer.tsx
+分类: VALID_EMPTY
+原因: estimateTextBodyHeight 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-059
+文件: src/components/prv/pptxSlideRenderer.tsx
+分类: VALID_EMPTY
+原因: renderSlideElement 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-060
+文件: src/components/prv/pptxSlideRenderer.tsx
+分类: VALID_EMPTY
+原因: pptxObjectKind 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-061
+文件: src/components/prv/pptxSlideRenderer.tsx
+分类: VALID_EMPTY
+原因: pptxObjectProbeAttributes 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-062
+文件: src/components/prv/pptx-renderer/svgFills.ts
+分类: VALID_EMPTY
+原因: computeRadialGradientAttrs 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-063
+文件: src/components/prv/pptx-renderer/svgFills.ts
+分类: VALID_EMPTY
+原因: buildOuterShadowCss 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-064
+文件: src/components/prv/pptx-renderer/svgFills.ts
+分类: VALID_EMPTY
+原因: buildGlowCss 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-065
+文件: src/components/prv/pptx-renderer/svgFills.ts
+分类: VALID_EMPTY
+原因: buildElementEffectFilter 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-066
+文件: src/components/prv/pptx-renderer/svgFills.ts
+分类: VALID_EMPTY
+原因: computeInnerShadowFilterSpec 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-067
+文件: src/components/prv/pptx-renderer/svgFills.ts
+分类: VALID_EMPTY
+原因: buildTextShadowCss 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-068
+文件: src/components/prv/pptx-renderer/svgFills.ts
+分类: VALID_EMPTY
+原因: resolvePatternTileSpec 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-069
+文件: src/components/prv/pptxChartRenderer.tsx
+分类: VALID_EMPTY
+原因: resolveDataLabelState 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-070
+文件: src/components/prv/pptxChartRenderer.tsx
+分类: VALID_EMPTY
+原因: formatDataLabelValue 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-071
+文件: src/components/prv/pptxChartRenderer.tsx
+分类: VALID_EMPTY
+原因: hasSecondaryAxis 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-072
+文件: src/components/prv/pptxChartRenderer.tsx
+分类: VALID_EMPTY
+原因: resolveSecondaryAxisRange 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-073
+文件: src/components/prv/pptxChartRenderer.tsx
+分类: VALID_EMPTY
+原因: barWidthFactor 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-074
+文件: src/components/prv/chartDisplayRender.tsx
+分类: VALID_EMPTY
+原因: renderChartDisplay 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-075
+文件: src/components/prv/pptxPresetShapes.ts
+分类: VALID_EMPTY
+原因: coveredPresetShapeNames 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-076
+文件: src/components/prv/pptxPresetShapes.ts
+分类: VALID_EMPTY
+原因: coveredPresetShapeCount 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-077
+文件: src/components/prv/pptxPresetShapes.ts
+分类: VALID_EMPTY
+原因: isPresetShapeCovered 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-PRV-PRV-VIEW-078
+文件: src/components/prv/pptxPresetShapes.ts
+分类: VALID_EMPTY
+原因: buildPresetShapePath 为纯渲染/样式计算（返回节点或字符串，不改参数、无 I/O），无预览业务策略所有权。
+已采取动作: 保留纯工具标注；预览呈现语义归调用方与 BR-PRV-DATA-001/002。
+需要人类介入: 否
+已解决: 否

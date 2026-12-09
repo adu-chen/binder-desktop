@@ -32,6 +32,14 @@ function mapDisplayChartType(chart: ChartDisplay): ChartType | null {
  * 常规 2D 图型（柱/条/折/面/饼/环/散点，含堆叠）复用编辑器 ColumnChart 的全图型 SVG 渲染器与 nice ticks；
  * 仅不支持的极端图型（bubble / other）降级为数据条卡片。
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-074
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=ChartDisplayAndTextColor | out=RenderedChartNode | does_not=own_decision
+ */
 export function renderChartDisplay(chart: ChartDisplay, textColor: string | undefined): ReactNode {
   const palette = chart.palette?.map((c) => `#${c.replace(/^#/, "")}`) ?? [
     "#2563eb",

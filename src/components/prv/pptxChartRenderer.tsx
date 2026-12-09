@@ -54,6 +54,14 @@ export interface DataLabelState {
 }
 
 /** 合并 plot 级与系列级 c:dLbls：系列显式 false 优先，undefined 回落到图表级。 */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-069
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=ChartModelAndSeries | out=DataLabelState | does_not=own_decision
+ */
 export function resolveDataLabelState(chart: ChartModel, series: ChartSeries): DataLabelState {
   const show = series.dataLabels ?? chart.dataLabels ?? false;
   return { show, percent: Boolean(show && chart.dataLabelsPct) };
@@ -62,6 +70,14 @@ export function resolveDataLabelState(chart: ChartModel, series: ChartSeries): D
 /**
  * 数据标签文本：饼/圆环图按 `percentOf`（分类合计）折算百分比；
  * `fmt` 含 `%` 时按 Excel 语义把数值 ×100；其余走紧凑数字格式。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-070
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=ValueAndFormatOptions | out=FormattedDataLabel | does_not=own_decision
  */
 export function formatDataLabelValue(
   value: number,
@@ -79,11 +95,27 @@ export function formatDataLabelValue(
 }
 
 /** 组合图是否带右侧次值轴（有声明的次轴样式，或任一系列被解析到次轴）。 */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-071
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=ChartModel | out=SecondaryAxisBoolean | does_not=own_decision
+ */
 export function hasSecondaryAxis(chart: ChartModel): boolean {
   return Boolean(chart.valAxis2) || chart.series.some((s) => Boolean(s.secondaryAxis));
 }
 
 /** 次值轴的数据范围（无次轴时返回 null）。 */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-072
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=ChartModel | out=SecondaryAxisRangeOrNull | does_not=own_decision
+ */
 export function resolveSecondaryAxisRange(chart: ChartModel): { min: number; max: number } | null {
   if (!hasSecondaryAxis(chart)) return null;
   const style = chart.valAxis2;
@@ -103,6 +135,14 @@ export function resolveSecondaryAxisRange(chart: ChartModel): { min: number; max
 }
 
 /** c:gapWidth（柱宽百分比）→ 类别槽位中柱组宽度占比；PowerPoint 默认 150%。 */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-073
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=GapWidthPercent | out=BarWidthFactor | does_not=own_decision
+ */
 export function barWidthFactor(gapWidthPct?: number): number {
   const gap = gapWidthPct != null && Number.isFinite(gapWidthPct) ? Math.max(0, gapWidthPct) : 150;
   return clampNum(100 / (100 + gap), 0.05, 0.98);

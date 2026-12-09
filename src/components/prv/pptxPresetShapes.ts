@@ -1165,14 +1165,38 @@ const BUILDER_BY_LOWER: Map<string, string> = new Map(
 );
 
 /** 覆盖率只统计 ECMA-376 的 187 个规范名，别名不计入。 */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-075
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=NoInput | out=PresetShapeNameList | does_not=own_decision
+ */
 export function coveredPresetShapeNames(): string[] {
   return OOXML_PRESET_SHAPES.filter((name) => name in BUILDERS);
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-076
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=NoInput | out=CoveredShapeCount | does_not=own_decision
+ */
 export function coveredPresetShapeCount(): number {
   return coveredPresetShapeNames().length;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-077
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PresetShapeName | out=CoveredBoolean | does_not=own_decision
+ */
 export function isPresetShapeCovered(preset: string | undefined): boolean {
   if (!preset) return false;
   return isKnownPreset(preset);
@@ -1182,6 +1206,14 @@ function isKnownPreset(preset: string): boolean {
   return preset in BUILDERS || BUILDER_BY_LOWER.has(preset.toLowerCase());
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-078
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PresetShapeAndAdjust | out=SvgPathData | does_not=own_decision
+ */
 export function buildPresetShapePath(
   preset: string | undefined,
   adjust?: Record<string, number>,

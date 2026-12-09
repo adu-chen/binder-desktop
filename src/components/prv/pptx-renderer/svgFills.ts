@@ -23,6 +23,14 @@ function emuToPxLocal(emu: number | undefined): number {
 /**
  * Compute exact SVG radialGradient (cx, cy, r) from OOXML <a:fillToRect l/t/r/b>.
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-062
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=RadialGradientFill | out=SvgGradientAttributes | does_not=own_decision
+ */
 export function computeRadialGradientAttrs(fillTo?: {
   l: number;
   t: number;
@@ -50,6 +58,14 @@ export function computeRadialGradientAttrs(fillTo?: {
  * - Preserves sub-pixel (dx, dy) along dirDeg
  * - Scales OOXML blurRad by 0.5 to match CSS Gaussian std-dev perception in PowerPoint
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-063
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=OuterShadowSpec | out=OuterShadowCssOrUndefined | does_not=own_decision
+ */
 export function buildOuterShadowCss(shadow?: ShadowSpec): string | undefined {
   if (!shadow || shadow.inner) return undefined;
   const distPx = emuToPxLocal(shadow.dist);
@@ -63,6 +79,14 @@ export function buildOuterShadowCss(shadow?: ShadowSpec): string | undefined {
 /**
  * Calibrated CSS drop-shadow for OOXML <a:glow>.
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-064
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=GlowSpec | out=GlowCssOrUndefined | does_not=own_decision
+ */
 export function buildGlowCss(glow?: GlowSpec): string | undefined {
   if (!glow || !glow.radius) return undefined;
   const blur = Math.max(1, emuToPxLocal(glow.radius) * 0.6).toFixed(2);
@@ -71,6 +95,14 @@ export function buildGlowCss(glow?: GlowSpec): string | undefined {
 
 /**
  * Combine outer shadow and glow into a single CSS filter string.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-065
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=ShadowAndGlowSpecs | out=EffectFilterCssOrUndefined | does_not=own_decision
  */
 export function buildElementEffectFilter(
   shadow?: ShadowSpec,
@@ -86,6 +118,14 @@ export function buildElementEffectFilter(
 
 /**
  * Compute SVG <filter> parameters for OOXML <a:innerShdw>.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-066
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=InnerShadowSpec | out=InnerShadowFilterSpec | does_not=own_decision
  */
 export function computeInnerShadowFilterSpec(shadow?: ShadowSpec): {
   dx: number;
@@ -107,6 +147,14 @@ export function computeInnerShadowFilterSpec(shadow?: ShadowSpec): {
 /**
  * Calibrated CSS text-shadow for OOXML run <a:outerShdw> (using actual dist & dirDeg).
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-067
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=TextShadowSpec | out=TextShadowCssOrUndefined | does_not=own_decision
+ */
 export function buildTextShadowCss(shadow?: ShadowSpec): string | undefined {
   if (!shadow) return undefined;
   const distPx = emuToPxLocal(shadow.dist);
@@ -127,6 +175,14 @@ export interface PatternTileSpec {
 
 /**
  * Map OOXML <a:pattFill prst="..."> presets to crisp SVG <pattern> tile specs.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-068
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PatternFill | out=PatternTileSpec | does_not=own_decision
  */
 export function resolvePatternTileSpec(
   fill: Extract<Fill, { type: "pattern" }>,

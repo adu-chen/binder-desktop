@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:14:34.835Z -->
+<!-- 最后生成时间：2026-12-09T18:17:03.963Z -->
 
 ### 模块编码表
 
@@ -902,8 +902,8 @@
 | --- | --- | --- | --- | --- | --- |
 | BR-AG-DATA-018-QUERY-AG-AG-ACTION-ENGINE-002 | QUERY | BR-AG-DATA-018 term_ref: TERM-AG-030, TERM-SYS-006 | src-tauri/src/ag/action_meta_tools.rs | 97 | - |
 | BR-AG-DATA-018-RB-AG-AG-ACTION-ENGINE-003, BR-AG-STATE-007-RB-AG-AG-ACTION-ENGINE-003 | RB | BR-AG-DATA-018, BR-AG-STATE-007 term_ref: TERM-AG-029, TERM-SYS-006 | src-tauri/src/ag/action_meta_tools.rs | 327 | - |
-| BR-AG-STATE-007-API-AG-AG-ACTION-ENGINE-001 | API | BR-AG-STATE-007 | src-tauri/src/ag/action_providers/mod.rs | 21 | - |
-| BR-AG-DATA-021-API-AG-AG-MAP-002 | API | BR-AG-DATA-021 | src-tauri/src/ag/action_providers/mod.rs | 2623 | - |
+| BR-AG-STATE-007-API-AG-AG-ACTION-ENGINE-001 | API | BR-AG-STATE-007 | src-tauri/src/ag/action_providers/mod.rs | 58 | - |
+| BR-AG-DATA-021-API-AG-AG-MAP-002 | API | BR-AG-DATA-021 | src-tauri/src/ag/action_providers/mod.rs | 2707 | - |
 | BR-AG-VERIFY-003-GUARD-AG-AG-ACTION-ENGINE-001, BR-AG-STATE-007-GUARD-AG-AG-ACTION-ENGINE-001 | GUARD | BR-AG-VERIFY-003, BR-AG-STATE-007 term_ref: TERM-AG-028, TERM-AG-029 | src-tauri/src/ag/policy_engine.rs | 154 | - |
 | BR-AG-VERIFY-001-EFFECT-AG-AG-ACTION-ENGINE-002 | EFFECT | BR-AG-VERIFY-001 | src-tauri/src/ent/gateway/web.rs | 136 | - |
 | BR-AG-DATA-021-RB-AG-AG-MAP-001 | RB | BR-AG-DATA-021 | src-tauri/src/map/mod.rs | 33 | - |
@@ -2485,6 +2485,7 @@
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-005, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-005 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/DocxPreview.tsx | 1314 | - |
 | BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003 | GUARD | BR-PRV-DATA-001 | src/components/prv/PrvPanel.tsx | 43 | - |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-004, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-004 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/PrvToolbar.tsx | 141 | - |
+| UTIL-PRV-PRV-VIEW-074 | UTIL | [] | src/components/prv/chartDisplayRender.tsx | 36 | - |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-040, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-040 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/docxEngineBridge.ts | 193 | - |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-095, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-095 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/docxParseOffThread.ts | 88 | - |
 | UTIL-PRV-PRV-VIEW-039 | UTIL | [] | src/components/prv/pptx-parser/chart.ts | 264 | - |
@@ -2539,7 +2540,33 @@
 | UTIL-PRV-PRV-VIEW-023 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 65 | - |
 | UTIL-PRV-PRV-VIEW-024 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 83 | - |
 | UTIL-PRV-PRV-VIEW-025 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 99 | - |
+| UTIL-PRV-PRV-VIEW-062 | UTIL | [] | src/components/prv/pptx-renderer/svgFills.ts | 27 | - |
+| UTIL-PRV-PRV-VIEW-063 | UTIL | [] | src/components/prv/pptx-renderer/svgFills.ts | 62 | - |
+| UTIL-PRV-PRV-VIEW-064 | UTIL | [] | src/components/prv/pptx-renderer/svgFills.ts | 83 | - |
+| UTIL-PRV-PRV-VIEW-065 | UTIL | [] | src/components/prv/pptx-renderer/svgFills.ts | 100 | - |
+| UTIL-PRV-PRV-VIEW-066 | UTIL | [] | src/components/prv/pptx-renderer/svgFills.ts | 123 | - |
+| UTIL-PRV-PRV-VIEW-067 | UTIL | [] | src/components/prv/pptx-renderer/svgFills.ts | 151 | - |
+| UTIL-PRV-PRV-VIEW-068 | UTIL | [] | src/components/prv/pptx-renderer/svgFills.ts | 180 | - |
+| UTIL-PRV-PRV-VIEW-069 | UTIL | [] | src/components/prv/pptxChartRenderer.tsx | 58 | - |
+| UTIL-PRV-PRV-VIEW-070 | UTIL | [] | src/components/prv/pptxChartRenderer.tsx | 75 | - |
+| UTIL-PRV-PRV-VIEW-071 | UTIL | [] | src/components/prv/pptxChartRenderer.tsx | 99 | - |
+| UTIL-PRV-PRV-VIEW-072 | UTIL | [] | src/components/prv/pptxChartRenderer.tsx | 112 | - |
+| UTIL-PRV-PRV-VIEW-073 | UTIL | [] | src/components/prv/pptxChartRenderer.tsx | 139 | - |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-041, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-041 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/pptxEngineBridge.ts | 373 | - |
+| UTIL-PRV-PRV-VIEW-075 | UTIL | [] | src/components/prv/pptxPresetShapes.ts | 1169 | - |
+| UTIL-PRV-PRV-VIEW-076 | UTIL | [] | src/components/prv/pptxPresetShapes.ts | 1181 | - |
+| UTIL-PRV-PRV-VIEW-077 | UTIL | [] | src/components/prv/pptxPresetShapes.ts | 1193 | - |
+| UTIL-PRV-PRV-VIEW-078 | UTIL | [] | src/components/prv/pptxPresetShapes.ts | 1210 | - |
+| UTIL-PRV-PRV-VIEW-052 | UTIL | [] | src/components/prv/pptxSlideRenderer.tsx | 34 | - |
+| UTIL-PRV-PRV-VIEW-053 | UTIL | [] | src/components/prv/pptxSlideRenderer.tsx | 224 | - |
+| UTIL-PRV-PRV-VIEW-054 | UTIL | [] | src/components/prv/pptxSlideRenderer.tsx | 236 | - |
+| UTIL-PRV-PRV-VIEW-055 | UTIL | [] | src/components/prv/pptxSlideRenderer.tsx | 404 | - |
+| UTIL-PRV-PRV-VIEW-056 | UTIL | [] | src/components/prv/pptxSlideRenderer.tsx | 439 | - |
+| UTIL-PRV-PRV-VIEW-057 | UTIL | [] | src/components/prv/pptxSlideRenderer.tsx | 456 | - |
+| UTIL-PRV-PRV-VIEW-058 | UTIL | [] | src/components/prv/pptxSlideRenderer.tsx | 504 | - |
+| UTIL-PRV-PRV-VIEW-059 | UTIL | [] | src/components/prv/pptxSlideRenderer.tsx | 1612 | - |
+| UTIL-PRV-PRV-VIEW-060 | UTIL | [] | src/components/prv/pptxSlideRenderer.tsx | 1680 | - |
+| UTIL-PRV-PRV-VIEW-061 | UTIL | [] | src/components/prv/pptxSlideRenderer.tsx | 1712 | - |
 | BR-PRV-DATA-002-IO-PRV-PRV-VIEW-032 | IO | BR-PRV-DATA-002 | src/documentLayout/embeddedFonts.ts | 6 | - |
 | BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-001 | EFFECT | BR-PRV-DATA-002 | src/documentLayout/embeddedFonts.ts | 48 | - |
 | BR-PRV-DATA-002-RB-PRV-PRV-VIEW-031 | RB | BR-PRV-DATA-002 | src/documentLayout/previewAdapter.ts | 143 | - |
@@ -3117,7 +3144,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-021-API-AG-AG-MAP-002 | API | AG-ACTION-ENGINE | src-tauri/src/ag/action_providers/mod.rs | 2623 |
+| BR-AG-DATA-021-API-AG-AG-MAP-002 | API | AG-ACTION-ENGINE | src-tauri/src/ag/action_providers/mod.rs | 2707 |
 | BR-AG-DATA-021-RB-AG-AG-MAP-001 | RB | AG-ACTION-ENGINE | src-tauri/src/map/mod.rs | 33 |
 
 #### BR-AG-OBS-001
@@ -3393,7 +3420,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-STATE-007-API-AG-AG-ACTION-ENGINE-001 | API | AG-ACTION-ENGINE | src-tauri/src/ag/action_providers/mod.rs | 21 |
+| BR-AG-STATE-007-API-AG-AG-ACTION-ENGINE-001 | API | AG-ACTION-ENGINE | src-tauri/src/ag/action_providers/mod.rs | 58 |
 
 #### BR-AG-STATE-007 term_ref: TERM-AG-028
 
@@ -6794,6 +6821,33 @@
 | UTIL-PRV-PRV-VIEW-049 | src/components/prv/pptx-parser/vendor/mtx/ctf.ts | VALID_EMPTY | 否 |
 | UTIL-PRV-PRV-VIEW-050 | src/components/prv/pptx-parser/vendor/mtx/ctf.ts | VALID_EMPTY | 否 |
 | UTIL-PRV-PRV-VIEW-051 | src/components/prv/pptx-parser/vendor/mtx/index.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-052 | src/components/prv/pptxSlideRenderer.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-053 | src/components/prv/pptxSlideRenderer.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-054 | src/components/prv/pptxSlideRenderer.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-055 | src/components/prv/pptxSlideRenderer.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-056 | src/components/prv/pptxSlideRenderer.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-057 | src/components/prv/pptxSlideRenderer.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-058 | src/components/prv/pptxSlideRenderer.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-059 | src/components/prv/pptxSlideRenderer.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-060 | src/components/prv/pptxSlideRenderer.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-061 | src/components/prv/pptxSlideRenderer.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-062 | src/components/prv/pptx-renderer/svgFills.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-063 | src/components/prv/pptx-renderer/svgFills.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-064 | src/components/prv/pptx-renderer/svgFills.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-065 | src/components/prv/pptx-renderer/svgFills.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-066 | src/components/prv/pptx-renderer/svgFills.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-067 | src/components/prv/pptx-renderer/svgFills.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-068 | src/components/prv/pptx-renderer/svgFills.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-069 | src/components/prv/pptxChartRenderer.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-070 | src/components/prv/pptxChartRenderer.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-071 | src/components/prv/pptxChartRenderer.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-072 | src/components/prv/pptxChartRenderer.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-073 | src/components/prv/pptxChartRenderer.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-074 | src/components/prv/chartDisplayRender.tsx | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-075 | src/components/prv/pptxPresetShapes.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-076 | src/components/prv/pptxPresetShapes.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-077 | src/components/prv/pptxPresetShapes.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-078 | src/components/prv/pptxPresetShapes.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 
