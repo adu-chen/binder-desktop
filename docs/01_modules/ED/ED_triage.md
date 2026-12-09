@@ -2210,3 +2210,91 @@ codes: UTIL-ED-ED-EDIT-300
 已采取动作: 保留纯工具标注；Markdown/竖排/文本语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-301
+文件: src/components/ed/extensions/SelectionPersistExtension.ts
+分类: VALID_EMPTY
+原因: buildPersistDecorations 为纯投影/换算/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式/形状语义归调用方与 BR-ED-DATA-001/005。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-302
+文件: src/services/edStyleOps.ts
+分类: VALID_EMPTY
+原因: parseStyleOps 为纯投影/换算/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式/形状语义归调用方与 BR-ED-DATA-001/005。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-303
+文件: src/services/edStyleOps.ts
+分类: VALID_EMPTY
+原因: extractBlockStyles 为纯投影/换算/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式/形状语义归调用方与 BR-ED-DATA-001/005。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-304
+文件: src/services/edStyleOps.ts
+分类: VALID_EMPTY
+原因: projectDocStyles 为纯投影/换算/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式/形状语义归调用方与 BR-ED-DATA-001/005。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-305
+文件: src/services/edStyleOps.ts
+分类: VALID_EMPTY
+原因: posFromCharOffset 为纯投影/换算/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式/形状语义归调用方与 BR-ED-DATA-001/005。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-306
+文件: src/services/edShapeModel.ts
+分类: VALID_EMPTY
+原因: pxToEmu 为纯投影/换算/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式/形状语义归调用方与 BR-ED-DATA-001/005。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-307
+文件: src/services/edShapeModel.ts
+分类: VALID_EMPTY
+原因: emuToPx 为纯投影/换算/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式/形状语义归调用方与 BR-ED-DATA-001/005。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-308
+文件: src/services/edShapeModel.ts
+分类: VALID_EMPTY
+原因: normalizeShapeColor 为纯投影/换算/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式/形状语义归调用方与 BR-ED-DATA-001/005。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-309
+文件: src/services/edShapeModel.ts
+分类: VALID_EMPTY
+原因: validateShape 为纯投影/换算/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式/形状语义归调用方与 BR-ED-DATA-001/005。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-310
+文件: src/services/edShapeModel.ts
+分类: VALID_EMPTY
+原因: defaultShapeStyle 为纯投影/换算/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式/形状语义归调用方与 BR-ED-DATA-001/005。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-311
+文件: src/services/edShapeModel.ts
+分类: VALID_EMPTY
+原因: createShape 为纯投影/换算/构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式/形状语义归调用方与 BR-ED-DATA-001/005。
+需要人类介入: 否
+已解决: 否

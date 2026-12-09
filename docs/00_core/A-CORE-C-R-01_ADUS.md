@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T17:54:35.478Z -->
+<!-- 最后生成时间：2026-12-09T17:56:00.061Z -->
 
 ### 模块编码表
 
@@ -1785,6 +1785,12 @@
 | UTIL-ED-ED-EDIT-238 | UTIL | [] | src/components/ed/extensions/ResizableImage.ts | 252 | - |
 | UTIL-ED-ED-EDIT-239 | UTIL | [] | src/components/ed/extensions/ResizableImage.ts | 266 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020 | EFFECT | BR-ED-DATA-003, BR-ED-STATE-001 term_ref: TERM-ED-008 | src/components/ed/extensions/ResizableImage.ts | 289 | - |
+| UTIL-ED-ED-EDIT-301 | UTIL | [] | src/components/ed/extensions/SelectionPersistExtension.ts | 50 | - |
+| BR-ED-DATA-004-EFFECT-ED-ED-EDIT-458 | EFFECT | BR-ED-DATA-004 | src/components/ed/extensions/SelectionPersistExtension.ts | 68 | - |
+| BR-ED-DATA-004-EFFECT-ED-ED-EDIT-459 | EFFECT | BR-ED-DATA-004 | src/components/ed/extensions/SelectionPersistExtension.ts | 81 | - |
+| BR-ED-DATA-004-EFFECT-ED-ED-EDIT-460 | EFFECT | BR-ED-DATA-004 | src/components/ed/extensions/SelectionPersistExtension.ts | 99 | - |
+| BR-ED-DATA-004-EFFECT-ED-ED-EDIT-461 | EFFECT | BR-ED-DATA-004 | src/components/ed/extensions/SelectionPersistExtension.ts | 113 | - |
+| BR-ED-DATA-004-EFFECT-ED-ED-EDIT-462 | EFFECT | BR-ED-DATA-004 | src/components/ed/extensions/SelectionPersistExtension.ts | 134 | - |
 | BR-ED-DATA-007-DATA-ED-ED-EDIT-018 | DATA | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005 | src/components/ed/extensions/TableCellShading.ts | 37 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-002, BR-ED-DATA-007-DATA-ED-ED-EDIT-002 | DATA | BR-ED-DATA-001, BR-ED-DATA-007 term_ref: TERM-ED-001, TERM-ED-007 | src/components/ed/extensions/TableIdExtension.ts | 18 | - |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-376 | QUERY | BR-ED-DATA-003 | src/components/ed/extensions/paginationFastPath.ts | 39 | - |
@@ -2206,7 +2212,19 @@
 | BR-ED-STATE-003-QUERY-ED-ED-EDIT-403 | QUERY | BR-ED-STATE-003 | src/services/edSessionAdapter.ts | 244 | - |
 | BR-ED-STATE-003-QUERY-ED-ED-EDIT-404 | QUERY | BR-ED-STATE-003 | src/services/edSessionAdapter.ts | 258 | - |
 | BR-ED-STATE-003-EFFECT-ED-ED-EDIT-410 | EFFECT | BR-ED-STATE-003 | src/services/edSessionAdapter.ts | 278 | - |
-| BR-ED-DATA-005-RB-ED-ED-EDIT-008 | RB | BR-ED-DATA-005 term_ref: TERM-ED-006, TERM-ED-004 | src/services/edStyleOps.ts | 302 | - |
+| UTIL-ED-ED-EDIT-306 | UTIL | [] | src/services/edShapeModel.ts | 50 | - |
+| UTIL-ED-ED-EDIT-307 | UTIL | [] | src/services/edShapeModel.ts | 62 | - |
+| UTIL-ED-ED-EDIT-308 | UTIL | [] | src/services/edShapeModel.ts | 77 | - |
+| UTIL-ED-ED-EDIT-309 | UTIL | [] | src/services/edShapeModel.ts | 98 | - |
+| UTIL-ED-ED-EDIT-310 | UTIL | [] | src/services/edShapeModel.ts | 127 | - |
+| UTIL-ED-ED-EDIT-311 | UTIL | [] | src/services/edShapeModel.ts | 151 | - |
+| UTIL-ED-ED-EDIT-302 | UTIL | [] | src/services/edStyleOps.ts | 196 | - |
+| UTIL-ED-ED-EDIT-303 | UTIL | [] | src/services/edStyleOps.ts | 241 | - |
+| UTIL-ED-ED-EDIT-304 | UTIL | [] | src/services/edStyleOps.ts | 274 | - |
+| UTIL-ED-ED-EDIT-305 | UTIL | [] | src/services/edStyleOps.ts | 300 | - |
+| BR-ED-DATA-005-RB-ED-ED-EDIT-008 | RB | BR-ED-DATA-005 term_ref: TERM-ED-006, TERM-ED-004 | src/services/edStyleOps.ts | 334 | - |
+| BR-ED-DATA-005-QUERY-ED-ED-EDIT-427 | QUERY | BR-ED-DATA-005 | src/services/edStyleOps.ts | 401 | - |
+| BR-ED-DATA-005-EFFECT-ED-ED-EDIT-463 | EFFECT | BR-ED-DATA-005 | src/services/edStyleOps.ts | 418 | - |
 | BR-ED-DATA-007-QUERY-ED-ED-EDIT-407 | QUERY | BR-ED-DATA-007 | src/services/edTableActions.ts | 59 | - |
 | BR-ED-DATA-007-EFFECT-ED-ED-EDIT-415 | EFFECT | BR-ED-DATA-007 | src/services/edTableActions.ts | 113 | - |
 | BR-ED-DATA-007-EFFECT-ED-ED-EDIT-416 | EFFECT | BR-ED-DATA-007 | src/services/edTableActions.ts | 133 | - |
@@ -4131,6 +4149,11 @@
 | BR-ED-DATA-004-EFFECT-ED-ED-EDIT-457 | EFFECT | ED-EDIT | src/components/ed/OutlinePanel.tsx | 78 |
 | BR-ED-DATA-004-QUERY-ED-ED-EDIT-426 | QUERY | ED-EDIT | src/components/ed/OutlinePanel.tsx | 240 |
 | BR-ED-DATA-004-RB-ED-ED-EDIT-358 | RB | ED-EDIT | src/components/ed/OutlinePanel.tsx | 282 |
+| BR-ED-DATA-004-EFFECT-ED-ED-EDIT-458 | EFFECT | ED-EDIT | src/components/ed/extensions/SelectionPersistExtension.ts | 68 |
+| BR-ED-DATA-004-EFFECT-ED-ED-EDIT-459 | EFFECT | ED-EDIT | src/components/ed/extensions/SelectionPersistExtension.ts | 81 |
+| BR-ED-DATA-004-EFFECT-ED-ED-EDIT-460 | EFFECT | ED-EDIT | src/components/ed/extensions/SelectionPersistExtension.ts | 99 |
+| BR-ED-DATA-004-EFFECT-ED-ED-EDIT-461 | EFFECT | ED-EDIT | src/components/ed/extensions/SelectionPersistExtension.ts | 113 |
+| BR-ED-DATA-004-EFFECT-ED-ED-EDIT-462 | EFFECT | ED-EDIT | src/components/ed/extensions/SelectionPersistExtension.ts | 134 |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-001-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-004-DATA-DOC-DOC-CONVERT-080 | DATA | DOC-CONVERT, ED-EDIT | src/docxEngine/blockAnchors.ts | 2 |
 | BR-ED-DATA-004-QUERY-ED-ED-EDIT-381 | QUERY | ED-EDIT | src/services/edLocate.ts | 451 |
 | BR-ED-DATA-004-QUERY-ED-ED-EDIT-389 | QUERY | ED-EDIT | src/services/edLocate.ts | 483 |
@@ -4158,12 +4181,14 @@
 | --- | --- | --- | --- | --- |
 | BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015 | GUARD | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 352 |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-419 | QUERY | ED-EDIT | src/services/edBlockOps.ts | 176 |
+| BR-ED-DATA-005-QUERY-ED-ED-EDIT-427 | QUERY | ED-EDIT | src/services/edStyleOps.ts | 401 |
+| BR-ED-DATA-005-EFFECT-ED-ED-EDIT-463 | EFFECT | ED-EDIT | src/services/edStyleOps.ts | 418 |
 
 #### BR-ED-DATA-005 term_ref: TERM-ED-006
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-DATA-005-RB-ED-ED-EDIT-008 | RB | ED-EDIT | src/services/edStyleOps.ts | 302 |
+| BR-ED-DATA-005-RB-ED-ED-EDIT-008 | RB | ED-EDIT | src/services/edStyleOps.ts | 334 |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-009 | QUERY | ED-EDIT | src-tauri/src/ag/blocks.rs | 1218 |
 
 #### BR-ED-DATA-005 term_ref: TERM-SYS-002
@@ -5754,7 +5779,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-ED-STATE-001-EFFECT-ED-ED-EDIT-012 | EFFECT | ED-EDIT | src/services/edLocate.ts | 580 |
-| BR-ED-DATA-005-RB-ED-ED-EDIT-008 | RB | ED-EDIT | src/services/edStyleOps.ts | 302 |
+| BR-ED-DATA-005-RB-ED-ED-EDIT-008 | RB | ED-EDIT | src/services/edStyleOps.ts | 334 |
 | BR-SYS-DATA-006-GUARD-AG-AG-TOOL-021, BR-ED-DATA-005-GUARD-AG-AG-TOOL-021 | GUARD | AG-TOOL | src-tauri/src/ag/bdocx_capabilities.rs | 1637 |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-009 | QUERY | ED-EDIT | src-tauri/src/ag/blocks.rs | 1218 |
 
@@ -5919,16 +5944,16 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 56；Rust 内联测试文件 175；Rust 集成测试文件 2；测试用例约 2341。
+动态发现：前端测试文件 56；Rust 内联测试文件 175；Rust 集成测试文件 2；测试用例约 2340。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
 | CORE | high | 11 | 397 | component:2, governance:2, service:2, unit:5 | 2/2 → 2 |
-| SYS | critical | 64 | 1157 | component:6, integration:2, service:7, state:1, unit:48 | 4/4 → 3 |
+| SYS | critical | 64 | 1156 | component:6, integration:2, service:7, state:1, unit:48 | 4/4 → 3 |
 | WS | critical | 30 | 545 | component:2, integration:1, service:5, unit:22 | 3/3 → 2 |
 | ED | critical | 50 | 1141 | component:6, service:10, state:1, unit:33 | 30/30 → 30 |
 | DE | critical | 27 | 619 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
-| AG | critical | 101 | 1165 | component:3, governance:1, integration:2, service:4, state:1, unit:90 | 4/4 → 4 |
+| AG | critical | 101 | 1164 | component:3, governance:1, integration:2, service:4, state:1, unit:90 | 4/4 → 4 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
 | DOC | critical | 40 | 603 | component:2, service:2, unit:36 | 1/1 → 1 |
 | PRV | high | 13 | 310 | component:3, service:2, unit:8 | 3/3 → 3 |
@@ -6474,6 +6499,17 @@
 | UTIL-ED-ED-EDIT-298 | src/components/ed/extensions/verticalTextLayout.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-299 | src/components/ed/extensions/verticalTextLayout.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-300 | src/components/ed/extensions/verticalTextLayout.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-301 | src/components/ed/extensions/SelectionPersistExtension.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-302 | src/services/edStyleOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-303 | src/services/edStyleOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-304 | src/services/edStyleOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-305 | src/services/edStyleOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-306 | src/services/edShapeModel.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-307 | src/services/edShapeModel.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-308 | src/services/edShapeModel.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-309 | src/services/edShapeModel.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-310 | src/services/edShapeModel.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-311 | src/services/edShapeModel.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

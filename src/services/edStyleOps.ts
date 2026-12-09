@@ -192,6 +192,14 @@ function normalizeStyleOps(value: unknown): NormalizeStyleOpsResult {
 }
 
 /** 将不可信 Diff/IPC 载荷按 StyleOp 严格协议解析；任一项非法则整批返回空。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-302
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=UnknownPayload | out=StyleOpList | does_not=own_decision
+ */
 export function parseStyleOps(value: unknown): StyleOp[] {
   const parsed = normalizeStyleOps(value);
   return parsed.ok ? parsed.ops : [];
@@ -229,6 +237,14 @@ function sameMark(a: MarkSpan, b: { type: string; attrs?: Record<string, unknown
  * 单块样式投影纯逻辑（BR-ED-DATA-005 读侧核心，供投影与单测共用）：
  * 遍历块内内联内容，按块内纯文本偏移输出 mark 段；相邻同型同 attrs 段合并。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-303
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorBlockNode | out=BlockTextAndMarks | does_not=own_decision
+ */
 export function extractBlockStyles(block: PMNode): { text: string; marks: MarkSpan[] } {
   const marks: MarkSpan[] = [];
   let text = "";
@@ -254,6 +270,14 @@ export function extractBlockStyles(block: PMNode): { text: string; marks: MarkSp
 /** 文档级样式投影：遍历所有内容块 → BlockStyleView[]（容器块透明、无 blockId 块跳过）。
  *  审计修复（2026-07-25 · A+D 方案）：从 doc.forEach（仅顶层）改为 doc.descendants（递归），
  *  使嵌套在 orderedList/bulletList 中的 listItem 也能被投影。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-304
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorDoc | out=BlockStyleViewList | does_not=own_decision
+ */
 export function projectDocStyles(doc: PMNode): BlockStyleView[] {
   const out: BlockStyleView[] = [];
   doc.descendants((block, _pos) => {
@@ -272,6 +296,14 @@ export function projectDocStyles(doc: PMNode): BlockStyleView[] {
 }
 
 /** 块内纯文本偏移 → 块内容 pos（planStyleOps 用；offset 落在文本中间/叶子边界均精确）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-305
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorBlockNodeAndOffset | out=ContentPosition | does_not=own_decision
+ */
 export function posFromCharOffset(block: PMNode, offset: number): number {
   let remaining = Math.max(0, offset);
   let pos = 0;
@@ -365,6 +397,14 @@ export function planStyleOps(doc: PMNode, ops: StyleOp[]): PlanResult {
 /** 读侧入口：活动文档样式投影（BR-ED-DATA-005 读侧；无活动编辑器 → null）。
  *  AG 消费面（ag.list_blocks 样式字段）由 AG 侧后续承接（A-AG-I-P-01 §4.1）；活动文档以编辑器
  *  内存模型为权威真源（含未保存编辑），非活动文档走后端文本级路径（无样式）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-QUERY-ED-ED-EDIT-427
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=NoInput | out=BlockStyleViewListOrNull | does_not=own_decision
+ */
 export function listActiveDocStyles(): BlockStyleView[] | null {
   const ed = getActiveEditor();
   if (!ed) return null;
@@ -374,6 +414,14 @@ export function listActiveDocStyles(): BlockStyleView[] | null {
 /** 写侧入口：批内原子应用 StyleOp（显式内联直改路径，裁定 D-3 B；回合产出勿经此——走 DE diff）。
  *  单事务应用（单撤销步）→ 触发 onUpdate 产脏态（用户编辑语义，SM-ED-01→SM-WS-01）。
  *  返回 planStyleOps 的结果（失败含 anchor_lost 明确原因，调用方转达消费方）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-EFFECT-ED-ED-EDIT-463
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=StyleOpList | out=StylePlanResult | effect=memory | does_not=own_db_truth
+ */
 export function applyStyleOps(ops: StyleOp[]): PlanResult {
   const ed = getActiveEditor();
   if (!ed) return { ok: false, reason: "no_active_editor" };

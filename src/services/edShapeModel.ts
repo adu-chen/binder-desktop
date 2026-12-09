@@ -46,10 +46,26 @@ export interface ShapeModel {
 
 const EMU_PER_PX = 9525;
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-306
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PixelsValue | out=EmuValue | does_not=own_decision
+ */
 export function pxToEmu(px: number): number {
   return Math.round(px * EMU_PER_PX);
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-307
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EmuValue | out=PixelsValue | does_not=own_decision
+ */
 export function emuToPx(emu: number): number {
   return emu / EMU_PER_PX;
 }
@@ -57,6 +73,14 @@ export function emuToPx(emu: number): number {
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 /** 校验并归一化颜色；非法值返回 undefined（不抛错，交给调用方决定回退）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-308
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawColorValue | out=NormalizedColorOrUndefined | does_not=own_decision
+ */
 export function normalizeShapeColor(value: string | undefined): string | undefined {
   if (!value) return undefined;
   const trimmed = value.trim();
@@ -70,6 +94,14 @@ export interface ShapeValidation {
 }
 
 /** 结构校验：尺寸必须为正、角度在 0–360、颜色合法。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-309
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ShapeModel | out=ShapeValidation | does_not=own_decision
+ */
 export function validateShape(model: ShapeModel): ShapeValidation {
   const errors: string[] = [];
   if (!SHAPE_PRESETS.includes(model.preset)) errors.push(`未知形状：${model.preset}`);
@@ -91,6 +123,14 @@ export function validateShape(model: ShapeModel): ShapeValidation {
 }
 
 /** 默认样式：浅色填充 + 深色描边，便于在文档中辨识。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-310
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ShapePreset | out=ShapeStyle | does_not=own_decision
+ */
 export function defaultShapeStyle(preset: ShapePreset): ShapeStyle {
   if (preset === "line" || preset === "arrow") {
     return { strokeColor: "#111827", strokeWidthPx: 2 };
@@ -107,6 +147,14 @@ export function defaultShapeStyle(preset: ShapePreset): ShapeStyle {
 }
 
 /** 新建形状：默认行内锚定、居中尺寸。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-311
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ShapePresetAndGeometry | out=ShapeModel | does_not=own_decision
+ */
 export function createShape(
   preset: ShapePreset,
   shapeId: string,
