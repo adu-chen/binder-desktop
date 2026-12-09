@@ -1,11 +1,12 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { useFocusTrap } from "../ui/focusTrap";
 import { createPortal } from "react-dom";
-import type { ToolCallView } from "../../store/agStore";
+import { agStore, type ToolCallView } from "../../store/agStore";
 import { DeliverablesCard } from "./DeliverablesCard";
 import { ByokSetupCard } from "./ByokSetupCard";
 import { getVisualCapturePreview } from "../../services/visualCapture";
 import { humanizeToolName, sanitizeToolDetail } from "./toolLabels";
+import { reclassifyMemory, revokeMemoryEntry, type MemoryScope } from "../../services/astService";
 
 /**
  * ToolCallCard（ToolCall / TERM-AG-002 · P1 静默化单行过程时间轴）。
@@ -33,6 +34,9 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
   const { name, state, detail, executionReceipt, deliverables, interactiveCard } = tool;
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [memoryScope, setMemoryScope] = useState<MemoryScope | null>(null);
+  const [memoryRevoked, setMemoryRevoked] = useState(false);
+  const [memoryBusy, setMemoryBusy] = useState(false);
   const [visualOpen, setVisualOpen] = useState(false);
   const [visualExpanded, setVisualExpanded] = useState(false);
   const visualLightboxRef = useRef<HTMLDivElement>(null);
@@ -56,6 +60,53 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
   const cleanDetail = sanitizeToolDetail(detail);
   const isRunning = state === "executing";
   const hasRichPreview = !isRunning && PREVIEWABLE_TOOLS.has(name) && Boolean(detail && detail.trim().length > 24);
+  // AG-MEM-TIER3-2B：ast.save_preference 成功回执的单行轻提示（不弹窗、不打断输入）。
+  const memoryReceipt = (() => {
+    if (name !== "ast.save_preference" || state !== "done" || !detail) return null;
+    try {
+      const payload = JSON.parse(detail) as Record<string, unknown>;
+      if (!payload || typeof payload.entryId !== "string") return null;
+      const effective = (memoryScope ?? payload.effectiveScope) as string | undefined;
+      if (!effective) return null;
+      return {
+        entryId: payload.entryId,
+        effectiveScope: effective,
+        downgraded: payload.downgraded === true,
+        downgradeReason: typeof payload.downgradeReason === "string" ? payload.downgradeReason : "",
+        suppressed: payload.suppressed === true,
+      };
+    } catch {
+      return null;
+    }
+  })();
+  const changeMemoryScope = async (target: MemoryScope) => {
+    if (!memoryReceipt || memoryBusy) return;
+    setMemoryBusy(true);
+    try {
+      const result = await reclassifyMemory(
+        memoryReceipt.entryId,
+        target,
+        agStore.getSnapshot().activeSessionId,
+      );
+      setMemoryScope(result.toScope);
+    } catch (error) {
+      console.error("[ast] reclassify memory failed", error);
+    } finally {
+      setMemoryBusy(false);
+    }
+  };
+  const revokeMemoryReceipt = async () => {
+    if (!memoryReceipt || memoryBusy) return;
+    setMemoryBusy(true);
+    try {
+      await revokeMemoryEntry(memoryReceipt.entryId, agStore.getSnapshot().activeSessionId);
+      setMemoryRevoked(true);
+    } catch (error) {
+      console.error("[ast] revoke memory failed", error);
+    } finally {
+      setMemoryBusy(false);
+    }
+  };
 
   return (
     <div className={`toolcard toolcard-${state}${rejected ? " toolcard-rejected" : ""}`}>
@@ -101,6 +152,53 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
           </button>
         )}
       </div>
+      {memoryReceipt && !memoryReceipt.suppressed && (
+        <div
+          className="toolcard-memory-receipt"
+          title={memoryReceipt.downgraded ? memoryReceipt.downgradeReason : undefined}
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 8,
+            alignItems: "center",
+            margin: "2px 0 4px",
+            fontSize: 12,
+            color: "var(--text-secondary, #475569)",
+          }}
+        >
+          <span>
+            {memoryReceipt.effectiveScope === "session"
+              ? "已记住（仅当前会话）"
+              : memoryReceipt.effectiveScope === "workspace"
+                ? "已写入项目记忆"
+                : "已写入全局偏好"}
+          </span>
+          {memoryRevoked ? (
+            <span>已撤销</span>
+          ) : (
+            <>
+              {memoryReceipt.effectiveScope === "session" && (
+                <button type="button" disabled={memoryBusy} onClick={() => void changeMemoryScope("workspace")}>
+                  升格为项目记忆
+                </button>
+              )}
+              {memoryReceipt.effectiveScope === "workspace" && (
+                <button type="button" disabled={memoryBusy} onClick={() => void changeMemoryScope("session")}>
+                  改为仅本会话
+                </button>
+              )}
+              {memoryReceipt.effectiveScope === "user" && (
+                <button type="button" disabled={memoryBusy} onClick={() => void changeMemoryScope("workspace")}>
+                  改为仅本项目
+                </button>
+              )}
+              <button type="button" disabled={memoryBusy} onClick={() => void revokeMemoryReceipt()}>
+                撤销
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {isRunning && (
         <div className="toolcard-bar">
           <span className="toolcard-bar-indeterminate" />

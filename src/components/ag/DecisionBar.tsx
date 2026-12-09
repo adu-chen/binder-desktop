@@ -31,6 +31,14 @@ const OPERATION_LABEL: Record<string, string> = {
   restore_resource: "恢复",
 };
 
+/**
+ * @GOV
+ * codes:    BR-AG-UI-001-RB-AG-AG-TURN-024
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-UI-001
+ * boundary: in=DecisionBarProps | out=DecisionBarSurface | does_not=own_db_truth | consumer=BR-AG-UI-001
+ */
 export function DecisionBar() {
   const boundSessionId = useBoundSessionIdOverride();
   const { decision, resolvedSessionId } = useAgStoreSelector((s) => {

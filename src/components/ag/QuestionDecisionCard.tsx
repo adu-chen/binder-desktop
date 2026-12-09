@@ -20,6 +20,14 @@ export interface QuestionDecisionAnswer {
 }
 
 /** 从 DecisionRequest.payload 安全解析 ask_user_question 生成的 questionPayload。 */
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-026
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=QuestionPayload | out=ParsedQuestionPayload | does_not=own_decision
+ */
 export function parseQuestionPayload(payload: unknown): StructuredQuestionPayload | null {
   if (!payload || typeof payload !== "object") return null;
   const qp = (payload as Record<string, unknown>).questionPayload;

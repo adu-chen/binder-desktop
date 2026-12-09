@@ -18,6 +18,14 @@ interface EditQueueBarProps {
   onSubmitBatch: (prompt: string) => boolean;
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-UI-001-RB-AG-AG-TURN-025
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-UI-001
+ * boundary: in=EditQueueBarProps | out=EditQueueBarSurface | does_not=own_db_truth | consumer=BR-AG-UI-001
+ */
 export function EditQueueBar({ disabled, onSubmitBatch }: EditQueueBarProps) {
   const { openPath: docPath } = useEdStore();
   const items = useEditQueue(docPath);

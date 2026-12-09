@@ -186,3 +186,51 @@ codes: UTIL-AG-AG-TURN-022
 已采取动作: 保留纯工具标注；会话绑定语义归 BR-AG-STATE-001 的行为块。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-AG-AG-TURN-023
+文件: src/components/ag/AgentSessionsPanel.tsx
+分类: VALID_EMPTY
+原因: formatSessionTime 为纯解析/格式化/扫描（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理 UI 语义归调用方与 BR-AG-UI-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-024
+文件: src/components/ag/ByokSetupCard.tsx
+分类: VALID_EMPTY
+原因: parseInteractiveCardResult 为纯解析/格式化/扫描（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理 UI 语义归调用方与 BR-AG-UI-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-025
+文件: src/components/ag/DeliverablesCard.tsx
+分类: VALID_EMPTY
+原因: parseDeliverablesResult 为纯解析/格式化/扫描（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理 UI 语义归调用方与 BR-AG-UI-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-026
+文件: src/components/ag/QuestionDecisionCard.tsx
+分类: VALID_EMPTY
+原因: parseQuestionPayload 为纯解析/格式化/扫描（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理 UI 语义归调用方与 BR-AG-UI-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-027
+文件: src/components/ag/SecretMask.tsx
+分类: VALID_EMPTY
+原因: scanSecretSpans 为纯解析/格式化/扫描（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理 UI 语义归调用方与 BR-AG-UI-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-AG-AG-TURN-028
+文件: src/store/modelStore.ts
+分类: VALID_EMPTY
+原因: modelKey 为纯解析/格式化/扫描（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；代理 UI 语义归调用方与 BR-AG-UI-001。
+需要人类介入: 否
+已解决: 否

@@ -35,6 +35,14 @@ function defaultModelForProvider(provider: string): string {
 const PROVIDER_OPTIONS = Object.keys(PROVIDER_DEFAULTS);
 
 /** 解析后端 `invoke_action` 返回的 `interactiveCard` 载荷；非标准结构返回 null。 */
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-024
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=InteractiveCardPayload | out=ParsedCardResult | does_not=own_decision
+ */
 export function parseInteractiveCardResult(raw: string): InteractiveCardView | null {
   if (!raw || !raw.trim().startsWith("{")) return null;
   try {

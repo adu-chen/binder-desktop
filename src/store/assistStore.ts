@@ -283,6 +283,14 @@ export const assistStore = {
   },
 };
 
+/**
+ * @GOV
+ * codes:    BR-AG-UI-001-RB-AG-AG-TURN-032
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-UI-001
+ * boundary: in=NoInput | out=AssistStoreProjection | does_not=own_db_truth | consumer=BR-AG-UI-001
+ */
 export function useAssistStore(): AssistState {
   return useSyncExternalStore(assistStore.subscribe, assistStore.getSnapshot);
 }

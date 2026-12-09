@@ -31,6 +31,14 @@ function formatFileSize(bytes?: number | null): string | null {
 }
 
 /** 解析后端 `present_deliverables` 返回的真值核验 JSON 载荷；非标准结构返回 null。 */
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-025
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=DeliverablesPayload | out=ParsedDeliverables | does_not=own_decision
+ */
 export function parseDeliverablesResult(raw: string): DeliverablesManifestView | null {
   if (!raw || !raw.trim().startsWith("{")) return null;
   try {

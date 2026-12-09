@@ -152,6 +152,14 @@ const VerificationPanel = VERIFICATION_ENTRY_ENABLED
  * - floating（独立 OS 悬浮窗口）：拖动标题栏可自由移动并吸附回主窗顶部标题栏右侧停靠区，
  *   右上角提供关闭按钮（×）关闭悬浮窗口并同步清除列表打开状态。
  */
+/**
+ * @GOV
+ * codes:    BR-AG-UI-001-RB-AG-AG-TURN-022
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-UI-001
+ * boundary: in=AgentPanelProps | out=AgentPanelSurface | does_not=own_db_truth | consumer=BR-AG-UI-001
+ */
 export function AgentPanel({
   onOpenSessionsPanel,
   onHidePane,

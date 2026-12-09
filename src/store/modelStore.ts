@@ -105,6 +105,14 @@ const LS_SELECTED = "binder.ag.model.selected";
 const LS_CAPABILITY_PREF = "binder.ag.model.capability";
 const LS_VISION_RESOLUTIONS = "binder.ag.model.visionResolutions";
 
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-028
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=ProviderAndModel | out=ModelKey | does_not=own_decision
+ */
 export const modelKey = (m: ModelOption) => `${m.provider}/${m.model}`;
 
 const DEFAULT_MODELS_BY_KEY = new Map(DEFAULT_MODELS.map((m) => [modelKey(m), m]));
@@ -487,6 +495,14 @@ export const modelStore = {
   },
 };
 
+/**
+ * @GOV
+ * codes:    BR-AG-UI-001-RB-AG-AG-TURN-031
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-UI-001
+ * boundary: in=NoInput | out=ModelStoreProjection | does_not=own_db_truth | consumer=BR-AG-UI-001
+ */
 export function useModelStore(): ModelState {
   return useSyncExternalStore(modelStore.subscribe, modelStore.getSnapshot);
 }

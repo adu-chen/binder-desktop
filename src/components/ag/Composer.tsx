@@ -316,6 +316,14 @@ function formatTokenCount(tokens: number | null | undefined): string {
   return String(value);
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-UI-001-RB-AG-AG-TURN-023
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-UI-001
+ * boundary: in=ComposerProps | out=ComposerSurface | does_not=own_db_truth | consumer=BR-AG-UI-001
+ */
 export function Composer() {
   const boundSessionId = useBoundSessionIdOverride();
   const isFloating = useAgentWindowMode() === "floating";

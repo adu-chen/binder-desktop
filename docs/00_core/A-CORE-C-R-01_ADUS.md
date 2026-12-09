@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:30:54.849Z -->
+<!-- 最后生成时间：2026-12-09T18:32:07.917Z -->
 
 ### 模块编码表
 
@@ -932,9 +932,9 @@
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
 | BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-004 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src/services/referencePayloadAttachments.ts | 195 | - |
-| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-005 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src/store/modelStore.ts | 258 | - |
-| BR-AG-DATA-007-QUERY-AG-AG-MODEL-CATALOG-013 | QUERY | BR-AG-DATA-007 term_ref: TERM-AG-010 | src/store/modelStore.ts | 406 | AG-ASSIST, AG-TURN |
-| BR-AG-DATA-006-EFFECT-AG-AG-MODEL-CATALOG-006 | EFFECT | BR-AG-DATA-006 term_ref: TERM-AG-010 | src/store/modelStore.ts | 432 | - |
+| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-005 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src/store/modelStore.ts | 266 | - |
+| BR-AG-DATA-007-QUERY-AG-AG-MODEL-CATALOG-013 | QUERY | BR-AG-DATA-007 term_ref: TERM-AG-010 | src/store/modelStore.ts | 414 | AG-ASSIST, AG-TURN |
+| BR-AG-DATA-006-EFFECT-AG-AG-MODEL-CATALOG-006 | EFFECT | BR-AG-DATA-006 term_ref: TERM-AG-010 | src/store/modelStore.ts | 440 | - |
 | BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-006 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-037 | src-tauri/src/ag/vision_observer.rs | 136 | - |
 | BR-AG-DATA-019-EFFECT-AG-AG-MODEL-CATALOG-005 | EFFECT | BR-AG-DATA-019 term_ref: TERM-AG-037 | src-tauri/src/ag/vision_observer.rs | 255 | - |
 | BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-003 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src-tauri/src/ag/vision_tools.rs | 39 | - |
@@ -1035,19 +1035,33 @@
 | --- | --- | --- | --- | --- | --- |
 | UTIL-AG-AG-TURN-001 | UTIL | [] | src/components/ag/AgentPanel.tsx | 70 | - |
 | UTIL-AG-AG-TURN-002 | UTIL | [] | src/components/ag/AgentPanel.tsx | 90 | - |
+| BR-AG-UI-001-RB-AG-AG-TURN-022 | RB | BR-AG-UI-001 | src/components/ag/AgentPanel.tsx | 156 | - |
 | BR-AG-STATE-001-RB-AG-AG-TURN-017 | RB | BR-AG-STATE-001 | src/components/ag/AgentSessionContext.tsx | 17 | - |
 | BR-AG-STATE-001-RB-AG-AG-TURN-018 | RB | BR-AG-STATE-001 | src/components/ag/AgentSessionContext.tsx | 41 | - |
 | BR-AG-STATE-001-RB-AG-AG-TURN-019 | RB | BR-AG-STATE-001 | src/components/ag/AgentSessionContext.tsx | 53 | - |
 | UTIL-AG-AG-TURN-022 | UTIL | [] | src/components/ag/AgentSessionContext.tsx | 66 | - |
 | BR-AG-STATE-001-RB-AG-AG-TURN-020 | RB | BR-AG-STATE-001 | src/components/ag/AgentSessionContext.tsx | 83 | - |
+| UTIL-AG-AG-TURN-023 | UTIL | [] | src/components/ag/AgentSessionsPanel.tsx | 65 | - |
+| BR-AG-UI-001-RB-AG-AG-TURN-021 | RB | BR-AG-UI-001 | src/components/ag/AgentSessionsPanel.tsx | 111 | - |
 | BR-AG-UI-001-IO-AG-AG-TURN-062 | IO | BR-AG-UI-001 | src/components/ag/AgentVerificationPanel.tsx | 60 | - |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-058, BR-AG-UI-001-EFFECT-AG-AG-TURN-058 | EFFECT | BR-SYS-STATE-007, BR-AG-UI-001 term_ref: TERM-AG-017 | src/components/ag/DecisionBar.tsx | 46 | - |
+| UTIL-AG-AG-TURN-024 | UTIL | [] | src/components/ag/ByokSetupCard.tsx | 39 | - |
+| BR-AG-UI-001-RB-AG-AG-TURN-023 | RB | BR-AG-UI-001 | src/components/ag/Composer.tsx | 320 | - |
+| BR-AG-UI-001-RB-AG-AG-TURN-024 | RB | BR-AG-UI-001 | src/components/ag/DecisionBar.tsx | 35 | - |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-058, BR-AG-UI-001-EFFECT-AG-AG-TURN-058 | EFFECT | BR-SYS-STATE-007, BR-AG-UI-001 term_ref: TERM-AG-017 | src/components/ag/DecisionBar.tsx | 54 | - |
+| UTIL-AG-AG-TURN-025 | UTIL | [] | src/components/ag/DeliverablesCard.tsx | 35 | - |
+| BR-AG-UI-001-RB-AG-AG-TURN-025 | RB | BR-AG-UI-001 | src/components/ag/EditQueueBar.tsx | 22 | - |
+| BR-AG-UI-001-RB-AG-AG-TURN-026 | RB | BR-AG-UI-001 | src/components/ag/InlineAssistPopover.tsx | 25 | - |
 | BR-AG-UI-001-RB-AG-AG-TURN-013 | RB | BR-AG-UI-001 term_ref: TERM-AG-011 | src/components/ag/MessageFlow.tsx | 12 | - |
 | BR-AG-UI-001-RB-AG-AG-TURN-014 | RB | BR-AG-UI-001 term_ref: TERM-AG-011 | src/components/ag/MessageList.tsx | 38 | - |
 | BR-AG-UI-001-RB-AG-AG-TURN-012 | RB | BR-AG-UI-001 term_ref: TERM-AG-011 | src/components/ag/MessageMarkdown.tsx | 25 | - |
 | UTIL-AG-AG-TURN-013 | UTIL | [] | src/components/ag/MessageMath.tsx | 128 | - |
 | UTIL-AG-AG-TURN-014 | UTIL | [] | src/components/ag/MessageMath.tsx | 210 | - |
 | BR-AG-UI-001-EFFECT-AG-AG-TURN-111 | EFFECT | BR-AG-UI-001 | src/components/ag/MessageMath.tsx | 246 | - |
+| BR-AG-UI-001-RB-AG-AG-TURN-027 | RB | BR-AG-UI-001 | src/components/ag/ModelConfig.tsx | 44 | - |
+| BR-AG-UI-001-RB-AG-AG-TURN-028 | RB | BR-AG-UI-001 | src/components/ag/PlanCard.tsx | 18 | - |
+| UTIL-AG-AG-TURN-026 | UTIL | [] | src/components/ag/QuestionDecisionCard.tsx | 24 | - |
+| UTIL-AG-AG-TURN-027 | UTIL | [] | src/components/ag/SecretMask.tsx | 23 | - |
+| BR-AG-UI-001-RB-AG-AG-TURN-029 | RB | BR-AG-UI-001 | src/components/ag/TaskRunDock.tsx | 64 | - |
 | UTIL-AG-AG-TURN-009 | UTIL | [] | src/components/ag/taskRunView.ts | 6 | - |
 | UTIL-AG-AG-TURN-010 | UTIL | [] | src/components/ag/taskRunView.ts | 29 | - |
 | UTIL-AG-AG-TURN-011 | UTIL | [] | src/components/ag/taskRunView.ts | 48 | - |
@@ -1058,6 +1072,7 @@
 | UTIL-AG-AG-TURN-006 | UTIL | [] | src/components/ag/toolLabels.ts | 157 | - |
 | UTIL-AG-AG-TURN-007 | UTIL | [] | src/components/ag/toolLabels.ts | 205 | - |
 | UTIL-AG-AG-TURN-008 | UTIL | [] | src/components/ag/toolLabels.ts | 240 | - |
+| BR-AG-UI-001-RB-AG-AG-TURN-030 | RB | BR-AG-UI-001 | src/components/ag/useChatScrollFollow.ts | 13 | - |
 | UTIL-AG-AG-TURN-015 | UTIL | [] | src/services/agContextCollector.ts | 27 | - |
 | BR-AG-DATA-008-QUERY-AG-AG-TURN-069 | QUERY | BR-AG-DATA-008 | src/services/agContextCollector.ts | 81 | - |
 | BR-AG-DATA-008-DATA-AG-AG-TURN-041, BR-ED-DATA-008-DATA-AG-AG-TURN-041, BR-SYS-DATA-008-DATA-AG-AG-TURN-041 | DATA | BR-AG-DATA-008, BR-ED-DATA-008, BR-SYS-DATA-008 term_ref: TERM-AG-020 | src/services/agContextCollector.ts | 134 | - |
@@ -1119,6 +1134,9 @@
 | BR-AG-STATE-001-QUERY-AG-AG-TURN-077 | QUERY | BR-AG-STATE-001 | src/store/agStore.ts | 1459 | - |
 | BR-AG-STATE-001-RB-AG-AG-TURN-015 | RB | BR-AG-STATE-001 | src/store/agStore.ts | 1495 | - |
 | BR-AG-STATE-001-RB-AG-AG-TURN-016 | RB | BR-AG-STATE-001 | src/store/agStore.ts | 1508 | - |
+| BR-AG-UI-001-RB-AG-AG-TURN-032 | RB | BR-AG-UI-001 | src/store/assistStore.ts | 287 | - |
+| UTIL-AG-AG-TURN-028 | UTIL | [] | src/store/modelStore.ts | 109 | - |
+| BR-AG-UI-001-RB-AG-AG-TURN-031 | RB | BR-AG-UI-001 | src/store/modelStore.ts | 499 | - |
 | BR-AG-DATA-020-DATA-AG-AG-TURN-001 | DATA | BR-AG-DATA-020 term_ref: TERM-REF-006, TERM-AG-031 | src-tauri/src/ag/attachments.rs | 488 | - |
 | BR-SYS-DATA-006-DATA-AG-AG-TOOL-032 | DATA | BR-SYS-DATA-006 term_ref: TERM-SYS-002 | src-tauri/src/ag/bdocx_capabilities.rs | 1356 | - |
 | BR-AG-DATA-001-GUARD-AG-AG-TOOL-044, BR-AG-DATA-008-GUARD-AG-AG-TOOL-044 | GUARD | BR-AG-DATA-001, BR-AG-DATA-008 term_ref: TERM-AG-020 | src-tauri/src/ag/blocks.rs | 238 | AG-TOOL |
@@ -3035,13 +3053,13 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-006-EFFECT-AG-AG-MODEL-CATALOG-006 | EFFECT | AG-MODEL-CATALOG | src/store/modelStore.ts | 432 |
+| BR-AG-DATA-006-EFFECT-AG-AG-MODEL-CATALOG-006 | EFFECT | AG-MODEL-CATALOG | src/store/modelStore.ts | 440 |
 
 #### BR-AG-DATA-007 term_ref: TERM-AG-010
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-007-QUERY-AG-AG-MODEL-CATALOG-013 | QUERY | AG-MODEL-CATALOG, AG-ASSIST, AG-TURN | src/store/modelStore.ts | 406 |
+| BR-AG-DATA-007-QUERY-AG-AG-MODEL-CATALOG-013 | QUERY | AG-MODEL-CATALOG, AG-ASSIST, AG-TURN | src/store/modelStore.ts | 414 |
 
 #### BR-AG-DATA-008
 
@@ -3213,7 +3231,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-004 | QUERY | AG-MODEL-CATALOG | src/services/referencePayloadAttachments.ts | 195 |
-| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-005 | QUERY | AG-MODEL-CATALOG | src/store/modelStore.ts | 258 |
+| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-005 | QUERY | AG-MODEL-CATALOG | src/store/modelStore.ts | 266 |
 | BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-003 | QUERY | AG-MODEL-CATALOG | src-tauri/src/ag/vision_tools.rs | 39 |
 | BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-008 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 120 |
 | BR-AG-DATA-019-QUERY-ENT-AG-MODEL-CATALOG-003 | QUERY | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 154 |
@@ -3571,8 +3589,20 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-AG-UI-001-RB-AG-AG-TURN-022 | RB | AG-TURN | src/components/ag/AgentPanel.tsx | 156 |
+| BR-AG-UI-001-RB-AG-AG-TURN-021 | RB | AG-TURN | src/components/ag/AgentSessionsPanel.tsx | 111 |
 | BR-AG-UI-001-IO-AG-AG-TURN-062 | IO | AG-TURN | src/components/ag/AgentVerificationPanel.tsx | 60 |
+| BR-AG-UI-001-RB-AG-AG-TURN-023 | RB | AG-TURN | src/components/ag/Composer.tsx | 320 |
+| BR-AG-UI-001-RB-AG-AG-TURN-024 | RB | AG-TURN | src/components/ag/DecisionBar.tsx | 35 |
+| BR-AG-UI-001-RB-AG-AG-TURN-025 | RB | AG-TURN | src/components/ag/EditQueueBar.tsx | 22 |
+| BR-AG-UI-001-RB-AG-AG-TURN-026 | RB | AG-TURN | src/components/ag/InlineAssistPopover.tsx | 25 |
 | BR-AG-UI-001-EFFECT-AG-AG-TURN-111 | EFFECT | AG-TURN | src/components/ag/MessageMath.tsx | 246 |
+| BR-AG-UI-001-RB-AG-AG-TURN-027 | RB | AG-TURN | src/components/ag/ModelConfig.tsx | 44 |
+| BR-AG-UI-001-RB-AG-AG-TURN-028 | RB | AG-TURN | src/components/ag/PlanCard.tsx | 18 |
+| BR-AG-UI-001-RB-AG-AG-TURN-029 | RB | AG-TURN | src/components/ag/TaskRunDock.tsx | 64 |
+| BR-AG-UI-001-RB-AG-AG-TURN-030 | RB | AG-TURN | src/components/ag/useChatScrollFollow.ts | 13 |
+| BR-AG-UI-001-RB-AG-AG-TURN-032 | RB | AG-TURN | src/store/assistStore.ts | 287 |
+| BR-AG-UI-001-RB-AG-AG-TURN-031 | RB | AG-TURN | src/store/modelStore.ts | 499 |
 
 #### BR-AG-UI-001 term_ref: TERM-AG-011
 
@@ -3586,7 +3616,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-058, BR-AG-UI-001-EFFECT-AG-AG-TURN-058 | EFFECT | AG-TURN | src/components/ag/DecisionBar.tsx | 46 |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-058, BR-AG-UI-001-EFFECT-AG-AG-TURN-058 | EFFECT | AG-TURN | src/components/ag/DecisionBar.tsx | 54 |
 
 #### BR-AG-VERIFY-001
 
@@ -5423,7 +5453,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-058, BR-AG-UI-001-EFFECT-AG-AG-TURN-058 | EFFECT | AG-TURN | src/components/ag/DecisionBar.tsx | 46 |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-058, BR-AG-UI-001-EFFECT-AG-AG-TURN-058 | EFFECT | AG-TURN | src/components/ag/DecisionBar.tsx | 54 |
 | BR-SYS-STATE-007-EFFECT-AG-AG-TURN-060, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-060 | EFFECT | AG-TURN, IPC-CALL | src/services/agService.ts | 1058 |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-067, BR-SYS-STATE-007-QUERY-AG-AG-TURN-067 | QUERY | AG-TURN | src/services/agService.ts | 1502 |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-068, BR-SYS-STATE-007-QUERY-AG-AG-TURN-068 | QUERY | AG-TURN, IPC-CALL | src/services/agService.ts | 1541 |
@@ -6454,6 +6484,12 @@
 | UTIL-AG-AG-TURN-020 | src/store/agStore.ts | VALID_EMPTY | 否 |
 | UTIL-AG-AG-TURN-021 | src/services/agService.ts | VALID_EMPTY | 否 |
 | UTIL-AG-AG-TURN-022 | src/components/ag/AgentSessionContext.tsx | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-023 | src/components/ag/AgentSessionsPanel.tsx | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-024 | src/components/ag/ByokSetupCard.tsx | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-025 | src/components/ag/DeliverablesCard.tsx | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-026 | src/components/ag/QuestionDecisionCard.tsx | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-027 | src/components/ag/SecretMask.tsx | VALID_EMPTY | 否 |
+| UTIL-AG-AG-TURN-028 | src/store/modelStore.ts | VALID_EMPTY | 否 |
 | UTIL-DE-DE-DIFF-001 | src/diffCore/coordinator.ts | VALID_EMPTY | 否 |
 | UTIL-DE-DE-DIFF-002 | src/diffCore/coordinator.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-001 | src-tauri/src/doc/native_docx/xml.rs | VALID_EMPTY | 否 |

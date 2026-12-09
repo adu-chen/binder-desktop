@@ -14,6 +14,14 @@ const STEP_KIND_LABEL: Record<string, string> = {
   confirm: "确认",
 };
 
+/**
+ * @GOV
+ * codes:    BR-AG-UI-001-RB-AG-AG-TURN-028
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-UI-001
+ * boundary: in=PlanCardProps | out=PlanCardSurface | does_not=own_db_truth | consumer=BR-AG-UI-001
+ */
 export function PlanCard({ plan }: { plan: TaskPlanView }) {
   return (
     <div className="plancard">

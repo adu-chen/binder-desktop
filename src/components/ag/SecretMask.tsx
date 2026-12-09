@@ -19,6 +19,14 @@ function mayContainSecret(text: string): boolean {
 }
 
 /** 线性扫描文本中的常见 API Key / Bearer Token；无命中时零额外数组分配。 */
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-027
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=RawText | out=SecretSpanList | does_not=own_decision
+ */
 export function scanSecretSpans(text: string): SecretSpan[] {
   if (!mayContainSecret(text)) return [];
   SECRET_RE.lastIndex = 0;

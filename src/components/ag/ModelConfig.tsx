@@ -40,6 +40,14 @@ const FOLLOW_GLOBAL = "__follow_global__";
  * 添加模型（BYOK 来源）、Provider 密钥（BYOK 上送）、能力模型偏好（BR-AG-DATA-007）。
  * 密钥零残留：仅一次性经后端 byok_upload 送网关代持，客户端不保存不回显（X-FORBID-001）。
  */
+/**
+ * @GOV
+ * codes:    BR-AG-UI-001-RB-AG-AG-TURN-027
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-UI-001
+ * boundary: in=ModelConfigProps | out=ModelConfigSurface | does_not=own_db_truth | consumer=BR-AG-UI-001
+ */
 export function ModelConfig({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const { models, selectedKey, capabilityPref, visionResolutions } = useModelStore();
   const [probingKey, setProbingKey] = useState<string | null>(null);

@@ -21,6 +21,14 @@ const QUICK_CHIPS: ReadonlyArray<{ label: string; prompt: string }> = [
   { label: "纠错", prompt: "修正错别字、语法与标点问题，尽量不改原意" },
 ];
 
+/**
+ * @GOV
+ * codes:    BR-AG-UI-001-RB-AG-AG-TURN-026
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-UI-001
+ * boundary: in=InlineAssistPopoverProps | out=InlineAssistPopoverSurface | does_not=own_db_truth | consumer=BR-AG-UI-001
+ */
 export function InlineAssistPopover({ onGenerate, onApply, onDismiss }: Props) {
   const { kind, anchor, selectionText, inlinePreview, inlineError, generating, target } = useAssistStore();
   const [instruction, setInstruction] = useState("");

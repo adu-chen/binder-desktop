@@ -9,6 +9,14 @@ const JUMP_BUTTON_MIN_OVERFLOW_PX = 96;
  * - 用户一旦上滑，立即暂停自动跟随，不被高速流式输出或 Mermaid 异步撑高强行拉回底部；
  * - 用户手动滚回距底部 <= 24px 或点击「回到底部」/切换会话时恢复跟随。
  */
+/**
+ * @GOV
+ * codes:    BR-AG-UI-001-RB-AG-AG-TURN-030
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-UI-001
+ * boundary: in=ScrollFollowOptions | out=ScrollFollowHandle | does_not=own_db_truth | consumer=BR-AG-UI-001
+ */
 export function useChatScrollFollow(
   contentRef: RefObject<HTMLElement | null>,
   endRef: RefObject<HTMLElement | null>,

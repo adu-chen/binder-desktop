@@ -60,6 +60,14 @@ function parseWorkingPlanSteps(steps: TaskStepView[]): TaskStepView[] | null {
  * 不设自动继续开关与暂停/恢复：续跑是默认行为，停止仍由 Composer 的发送键承担。
  * 终态 TaskRun 仅在最近一条用户消息仍属于该任务时展示，避免新对话继续挂着旧任务。
  */
+/**
+ * @GOV
+ * codes:    BR-AG-UI-001-RB-AG-AG-TURN-029
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-UI-001
+ * boundary: in=TaskRunDockProps | out=TaskRunDockSurface | does_not=own_db_truth | consumer=BR-AG-UI-001
+ */
 export function TaskRunDock() {
   const boundSessionId = useBoundSessionIdOverride();
   const isFloating = useAgentWindowMode() === "floating";

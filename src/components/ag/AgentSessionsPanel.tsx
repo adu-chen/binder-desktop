@@ -61,6 +61,14 @@ function sameSessionsSlice(a: AgentSessionsSlice, b: AgentSessionsSlice): boolea
   return true;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-AG-AG-TURN-023
+ * type:     UTIL
+ * chain:    AG-TURN
+ * rules:    []
+ * boundary: in=TimestampValue | out=FormattedSessionTime | does_not=own_decision
+ */
 export function formatSessionTime(ts: number): string {
   if (!ts || !Number.isFinite(ts)) return "";
   const now = new Date();
@@ -98,6 +106,14 @@ export interface AgentSessionsPanelProps {
  * - 右侧停靠槽位最多仅 1 个会话显示「打开中」；
  * - 独立悬浮窗口可并行打开多个，均显示「悬浮中」；
  * - 凡窗口未打开的会话，不显示任何打开状态标签（无「当前」/「已关闭」）。
+ */
+/**
+ * @GOV
+ * codes:    BR-AG-UI-001-RB-AG-AG-TURN-021
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-UI-001
+ * boundary: in=AgentSessionsPanelProps | out=AgentSessionsPanelSurface | does_not=own_db_truth | consumer=BR-AG-UI-001
  */
 export function AgentSessionsPanel({ onSessionActivated }: AgentSessionsPanelProps = {}) {
   const { sessions, dockedSessionId, floatingSessionIds, runningSessionIds } =
