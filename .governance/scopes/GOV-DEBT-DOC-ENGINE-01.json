@@ -13,12 +13,13 @@
     "src/docxEngine/xml-utils.ts",
     "docs/01_modules/DOC/DOC_triage.md",
     "docs/00_core/A-CORE-C-R-01_ADUS.md",
-    ".governance/block-unannotated-baseline.json"
+    ".governance/block-unannotated-baseline.json",
+    "src/docxEngine/parse-props.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 2-5 共 289 条未标注符号待处理（parse-props 44、v2SessionStore 26、pagination-sections 19…）。",
-    "本批 UTIL 判定为文件级机械判定，后续含策略分支的文件须逐函数复核。"
+    "批次 3-5 共 245 条未标注符号待处理（v2SessionStore 26、pagination-sections 19、其余 200）。",
+    "批次 2（parse-props 44 条）已交付，UTIL 判定依据为该文件头的 pure readers 声明；含策略分支的文件仍需逐函数复核。"
   ]
 }

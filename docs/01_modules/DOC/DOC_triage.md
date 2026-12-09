@@ -178,3 +178,355 @@ codes: UTIL-DOC-DOC-CONVERT-348
 已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-349
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: staysVanished 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-350
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: hasLayoutRunContent 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-351
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: crossParaCommentMarkers 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-352
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: bookmarkNamesOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-353
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: rawPPrOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-354
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: isThinRule 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-355
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: ruleDisplayOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-356
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: isInvisibleEmptyShape 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-357
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: isInvisibleVmlPict 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-358
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: stripTextboxes 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-359
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: hostPageBreak 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-360
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: txbxHasStructuredContent 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-361
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: collectNodes 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-362
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: collectTopNodes 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-363
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: autoSpaceOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-364
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: tabStopsOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-365
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: ptabDisplayStops 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-366
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: convertibleHyperlink 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-367
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: onlyOleFields 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-368
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: onlyXeFields 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-369
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: checkboxStateOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-370
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: indentTwipsOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-371
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: charIndentsOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-372
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: mergeCharIndents 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-373
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: activeCharIndents 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-374
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: resolveCharIndents 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-375
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: emptyParaSizeHalfPoints 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-376
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: emptyParaMarkFont 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-377
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: splitImageRun 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-378
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: rubyFragmentsOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-379
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: rubyPartText 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-380
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: themeLangEaSlotFont 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-381
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: themedRFonts 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-382
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: partXmlSpacePreserve 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-383
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: mergeRuns 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-384
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: shdDisplayFill 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-385
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: tableLookOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-386
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: paraBorderSidesOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-387
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: paraBordersOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-388
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: mergeStyleBorders 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-389
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: mergedBorderLinesOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-390
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: mergedBorderLinesOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-391
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: mergedBorderLinesOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-392
+文件: src/docxEngine/parse-props.ts
+分类: VALID_EMPTY
+原因: cellMarginsOf 为纯 XML→值 读取/合并函数，无文档业务策略所有权（文件头声明为 pure readers）。
+已采取动作: 保留纯工具标注；段落/运行/表格属性语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否

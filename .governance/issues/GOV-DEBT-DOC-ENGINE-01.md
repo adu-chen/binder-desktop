@@ -17,7 +17,7 @@
 | 批次 | 文件 | 数量 | 策略 |
 |---|---|---|---|
 | **1（已交付）** | `src/docxEngine/xml-utils.ts` | 14 | UTIL + VALID_EMPTY（XML 节点读取/序列化/转义） |
-| 2 | `src/docxEngine/parse-props.ts` | 44 | 逐函数判定：纯解析 → UTIL；含业务策略 → 绑定 RULE |
+| **2（已交付）** | `src/docxEngine/parse-props.ts` | 44 | UTIL + VALID_EMPTY：文件头声明为 pure readers；42 个唯一函数 + 2 个重载签名 = 44 块 |
 | 3 | `src/docxEngine/v2SessionStore.ts` | 26 | 状态存储，需绑定 `BR-CORE-STATE-*` / `BR-ED-DATA-*` |
 | 4 | `src/documentLayout/pagination-sections.ts` | 19 | 布局计算，纯函数为主 |
 | 5 | 其余 45 个文件 | 200 | 按文件规模推进 |
@@ -31,6 +31,13 @@
 - 在 `docs/01_modules/DOC/DOC_triage.md` 追加 14 条 `VALID_EMPTY` triage 记录（精确 codes + 文件）；
 - 刷新 ADUS；基线由 1528 下调至 **1514**。
 
+## 3.2 批次 2 明细（2026-12-09）
+
+- codes `UTIL-DOC-DOC-CONVERT-349..392`（44 个块，含 `mergedBorderLinesOf` 三个重载）；
+- 每条 boundary 用具体实体名（如 `ParagraphXmlFragment → ThinRuleParagraphBoolean`）；
+- triage 追加 44 条 `VALID_EMPTY`；
+- 基线 1514 → **1470**（−44）。
+
 ## 4. 边界
 
 - 只改注释与 triage 记录，不改任何函数行为；
@@ -41,9 +48,14 @@
 
 | # | 命令 | 结果 |
 |---|---|---|
-| 1 | `governance:audit` | exit 0、0 findings、unannotated 1514、ratchet delta 0 |
+| 1 | `governance:audit` | unannotated 1470、ratchet delta 0；ownership 检查受并发 Scope 影响见 §7 |
 | 2 | `governance:generate` | @GOV 块 844；14 个新 UTIL 已入规则视图 |
 | 3 | `test:governance` | 见提交记录（本批未新增用例） |
+
+## 7. 备注（外部）
+
+提交时并发会话持有 `TEST-GATE-ED-DOCX-01` 活跃 Scope，其 allowed_files 未覆盖自身改动文件（ci.yml、src-tauri/** 等），
+导致 `worktree diff ownership` 报 unowned；本批改动不在其覆盖范围内，与本单无关。
 
 ## 6. 风险
 

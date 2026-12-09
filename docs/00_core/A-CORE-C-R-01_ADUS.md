@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T15:11:07.885Z -->
+<!-- 最后生成时间：2026-12-09T15:15:36.320Z -->
 
 ### 模块编码表
 
@@ -1335,6 +1335,50 @@
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-001-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-004-DATA-DOC-DOC-CONVERT-080 | DATA | BR-DOC-DATA-002, BR-ED-DATA-001, BR-ED-DATA-004 | src/docxEngine/blockAnchors.ts | 2 | ED-EDIT |
+| UTIL-DOC-DOC-CONVERT-349 | UTIL | [] | src/docxEngine/parse-props.ts | 41 | - |
+| UTIL-DOC-DOC-CONVERT-350 | UTIL | [] | src/docxEngine/parse-props.ts | 61 | - |
+| UTIL-DOC-DOC-CONVERT-351 | UTIL | [] | src/docxEngine/parse-props.ts | 85 | - |
+| UTIL-DOC-DOC-CONVERT-352 | UTIL | [] | src/docxEngine/parse-props.ts | 109 | - |
+| UTIL-DOC-DOC-CONVERT-353 | UTIL | [] | src/docxEngine/parse-props.ts | 141 | - |
+| UTIL-DOC-DOC-CONVERT-354 | UTIL | [] | src/docxEngine/parse-props.ts | 181 | - |
+| UTIL-DOC-DOC-CONVERT-355 | UTIL | [] | src/docxEngine/parse-props.ts | 199 | - |
+| UTIL-DOC-DOC-CONVERT-356 | UTIL | [] | src/docxEngine/parse-props.ts | 228 | - |
+| UTIL-DOC-DOC-CONVERT-357 | UTIL | [] | src/docxEngine/parse-props.ts | 266 | - |
+| UTIL-DOC-DOC-CONVERT-358 | UTIL | [] | src/docxEngine/parse-props.ts | 289 | - |
+| UTIL-DOC-DOC-CONVERT-359 | UTIL | [] | src/docxEngine/parse-props.ts | 304 | - |
+| UTIL-DOC-DOC-CONVERT-360 | UTIL | [] | src/docxEngine/parse-props.ts | 321 | - |
+| UTIL-DOC-DOC-CONVERT-361 | UTIL | [] | src/docxEngine/parse-props.ts | 336 | - |
+| UTIL-DOC-DOC-CONVERT-362 | UTIL | [] | src/docxEngine/parse-props.ts | 353 | - |
+| UTIL-DOC-DOC-CONVERT-363 | UTIL | [] | src/docxEngine/parse-props.ts | 382 | - |
+| UTIL-DOC-DOC-CONVERT-364 | UTIL | [] | src/docxEngine/parse-props.ts | 399 | - |
+| UTIL-DOC-DOC-CONVERT-365 | UTIL | [] | src/docxEngine/parse-props.ts | 434 | - |
+| UTIL-DOC-DOC-CONVERT-366 | UTIL | [] | src/docxEngine/parse-props.ts | 487 | - |
+| UTIL-DOC-DOC-CONVERT-367 | UTIL | [] | src/docxEngine/parse-props.ts | 535 | - |
+| UTIL-DOC-DOC-CONVERT-368 | UTIL | [] | src/docxEngine/parse-props.ts | 552 | - |
+| UTIL-DOC-DOC-CONVERT-369 | UTIL | [] | src/docxEngine/parse-props.ts | 631 | - |
+| UTIL-DOC-DOC-CONVERT-370 | UTIL | [] | src/docxEngine/parse-props.ts | 655 | - |
+| UTIL-DOC-DOC-CONVERT-371 | UTIL | [] | src/docxEngine/parse-props.ts | 684 | - |
+| UTIL-DOC-DOC-CONVERT-372 | UTIL | [] | src/docxEngine/parse-props.ts | 720 | - |
+| UTIL-DOC-DOC-CONVERT-373 | UTIL | [] | src/docxEngine/parse-props.ts | 747 | - |
+| UTIL-DOC-DOC-CONVERT-374 | UTIL | [] | src/docxEngine/parse-props.ts | 792 | - |
+| UTIL-DOC-DOC-CONVERT-375 | UTIL | [] | src/docxEngine/parse-props.ts | 835 | - |
+| UTIL-DOC-DOC-CONVERT-376 | UTIL | [] | src/docxEngine/parse-props.ts | 862 | - |
+| UTIL-DOC-DOC-CONVERT-377 | UTIL | [] | src/docxEngine/parse-props.ts | 901 | - |
+| UTIL-DOC-DOC-CONVERT-378 | UTIL | [] | src/docxEngine/parse-props.ts | 927 | - |
+| UTIL-DOC-DOC-CONVERT-379 | UTIL | [] | src/docxEngine/parse-props.ts | 940 | - |
+| UTIL-DOC-DOC-CONVERT-380 | UTIL | [] | src/docxEngine/parse-props.ts | 1034 | - |
+| UTIL-DOC-DOC-CONVERT-381 | UTIL | [] | src/docxEngine/parse-props.ts | 1061 | - |
+| UTIL-DOC-DOC-CONVERT-382 | UTIL | [] | src/docxEngine/parse-props.ts | 1132 | - |
+| UTIL-DOC-DOC-CONVERT-383 | UTIL | [] | src/docxEngine/parse-props.ts | 1145 | - |
+| UTIL-DOC-DOC-CONVERT-384 | UTIL | [] | src/docxEngine/parse-props.ts | 1216 | - |
+| UTIL-DOC-DOC-CONVERT-385 | UTIL | [] | src/docxEngine/parse-props.ts | 1247 | - |
+| UTIL-DOC-DOC-CONVERT-386 | UTIL | [] | src/docxEngine/parse-props.ts | 1310 | - |
+| UTIL-DOC-DOC-CONVERT-387 | UTIL | [] | src/docxEngine/parse-props.ts | 1355 | - |
+| UTIL-DOC-DOC-CONVERT-388 | UTIL | [] | src/docxEngine/parse-props.ts | 1391 | - |
+| UTIL-DOC-DOC-CONVERT-389 | UTIL | [] | src/docxEngine/parse-props.ts | 1414 | - |
+| UTIL-DOC-DOC-CONVERT-390 | UTIL | [] | src/docxEngine/parse-props.ts | 1428 | - |
+| UTIL-DOC-DOC-CONVERT-391 | UTIL | [] | src/docxEngine/parse-props.ts | 1442 | - |
+| UTIL-DOC-DOC-CONVERT-392 | UTIL | [] | src/docxEngine/parse-props.ts | 1464 | - |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-085, BR-ED-DATA-003-DATA-DOC-DOC-CONVERT-085 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/section.ts | 403 | ED-EDIT |
 | UTIL-DOC-DOC-CONVERT-335 | UTIL | [] | src/docxEngine/xml-utils.ts | 25 | - |
 | UTIL-DOC-DOC-CONVERT-336 | UTIL | [] | src/docxEngine/xml-utils.ts | 37 | - |
@@ -1504,7 +1548,7 @@
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-154, BR-DOC-DATA-002-DATA-ED-ED-EDIT-154 | DATA | BR-ED-DATA-001, BR-DOC-DATA-002 term_ref: TERM-ED-017 | src/components/ed/extensions/CoverPage.ts | 6 | - |
 | BR-ED-DATA-009-DATA-ED-ED-EDIT-026 | DATA | BR-ED-DATA-009 term_ref: TERM-ED-009 | src/components/ed/extensions/EmbeddedComponent.ts | 34 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-357 | EFFECT | BR-ED-DATA-003 | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 84 | - |
-| BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | BR-ED-DATA-003, BR-ED-DATA-007 | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 218 | - |
+| BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | BR-ED-DATA-003, BR-ED-DATA-007 | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 222 | - |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-043 | QUERY | BR-ED-DATA-003 term_ref: TERM-ED-018 | src/components/ed/extensions/Pagination.ts | 313 | - |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-348 | GUARD | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 350 | - |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-358 | QUERY | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 367 | - |
@@ -1559,7 +1603,7 @@
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-105, BR-ED-DATA-003-RB-ED-ED-EDIT-105 | RB | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/pmToDocxPatch.ts | 2887 | - |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-153, BR-ED-DATA-003-DATA-ED-ED-EDIT-153 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/styleCascadeResolver.ts | 4 | - |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-106, BR-ED-DATA-003-RB-ED-ED-EDIT-106 | RB | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/styleRegistry.ts | 148 | - |
-| BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-ED-016 | src/docxEngine/v2SessionStore.ts | 106 | - |
+| BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-ED-016 | src/docxEngine/v2SessionStore.ts | 111 | - |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-136, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-136 | EFFECT | BR-CORE-STATE-001, BR-ED-DATA-001 | src/docxUde/adapters.ts | 52 | - |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-007-EFFECT-ED-ED-EDIT-138 | EFFECT | BR-ED-DATA-001, BR-ED-DATA-003, BR-ED-DATA-007 | src/docxUde/blockAndObjectOps.ts | 42 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-152, BR-AG-DATA-018-DATA-ED-ED-EDIT-152 | DATA | BR-ED-DATA-001, BR-AG-DATA-018 term_ref: TERM-ED-020 | src/docxUde/catalogRegistry.ts | 7 | AG-TOOL |
@@ -2960,7 +3004,7 @@
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-085, BR-ED-DATA-003-DATA-DOC-DOC-CONVERT-085 | DATA | DOC-CONVERT, ED-EDIT | src/docxEngine/section.ts | 403 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-153, BR-ED-DATA-003-DATA-ED-ED-EDIT-153 | DATA | ED-EDIT | src/docxEngine/styleCascadeResolver.ts | 4 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-106, BR-ED-DATA-003-RB-ED-ED-EDIT-106 | RB | ED-EDIT | src/docxEngine/styleRegistry.ts | 148 |
-| BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | ED-EDIT | src/docxEngine/v2SessionStore.ts | 106 |
+| BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | ED-EDIT | src/docxEngine/v2SessionStore.ts | 111 |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-142, BR-DOC-DATA-002-DATA-ED-ED-EDIT-142 | DATA | ED-EDIT | src/docxUde/linter.ts | 7 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120 | DATA | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 31 |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044 | EFFECT | ED-EDIT | src/services/edService.ts | 974 |
@@ -3195,7 +3239,7 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-312, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-312 | EFFECT | ED-EDIT | src/components/ed/StylesGalleryDock.tsx | 16 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-096 | RB | ED-EDIT | src/components/ed/edCommands.ts | 340 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-357 | EFFECT | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 84 |
-| BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 218 |
+| BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 222 |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-348 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 350 |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-358 | QUERY | ED-EDIT | src/components/ed/extensions/Pagination.ts | 367 |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-019 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 499 |
@@ -3300,7 +3344,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | ED-EDIT | src/docxEngine/v2SessionStore.ts | 106 |
+| BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | ED-EDIT | src/docxEngine/v2SessionStore.ts | 111 |
 
 #### BR-ED-DATA-003 term_ref: TERM-ED-018
 
@@ -3360,7 +3404,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 218 |
+| BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 222 |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104 | RB | ED-EDIT | src/docxEngine/docxToPmJson.ts | 1499 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-007-EFFECT-ED-ED-EDIT-138 | EFFECT | ED-EDIT | src/docxUde/blockAndObjectOps.ts | 42 |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-137, BR-ED-DATA-007-DATA-ED-ED-EDIT-137 | DATA | ED-EDIT | src/docxUde/styleCascade.ts | 5 |
@@ -5043,6 +5087,50 @@
 | UTIL-DOC-DOC-CONVERT-346 | src/docxEngine/xml-utils.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-347 | src/docxEngine/xml-utils.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-348 | src/docxEngine/xml-utils.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-349 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-350 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-351 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-352 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-353 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-354 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-355 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-356 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-357 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-358 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-359 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-360 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-361 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-362 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-363 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-364 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-365 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-366 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-367 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-368 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-369 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-370 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-371 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-372 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-373 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-374 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-375 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-376 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-377 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-378 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-379 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-380 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-381 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-382 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-383 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-384 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-385 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-386 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-387 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-388 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-389 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-390 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-391 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-392 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

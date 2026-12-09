@@ -37,6 +37,14 @@ import { resolveThemeColor } from './theme'
 
 /** No run un-hides itself and nothing anchors here (bookmarks, comments, sectPr,
  *  drawings, numbering): safe to collapse a style-vanished paragraph entirely */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-349
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphXmlFragment | out=VanishMarkerPresenceBoolean | does_not=own_decision
+ */
 export function staysVanished(xml: string): boolean {
   if (/<w:vanish\s[^>]*w:val="(?:0|false|off)"/.test(xml)) return false
   return !/<w:(?:drawing|pict|object|sectPr|bookmarkStart|commentRangeStart|commentRangeEnd|numPr)[\s/>]/.test(
@@ -49,6 +57,14 @@ export function staysVanished(xml: string): boolean {
  *  w:pPr is skipped so tab-stop definitions (w:tabs > w:tab) don't count. */
 const LAYOUT_RUN_CONTENT = /^w:(?:br|cr|tab|sym|footnoteReference|endnoteReference)$/
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-350
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=RunPropertyXNode | out=LayoutRunContentPresenceBoolean | does_not=own_decision
+ */
 export function hasLayoutRunContent(node: XNode): boolean {
   for (const child of childrenOf(node)) {
     const name = nameOf(child)
@@ -64,6 +80,14 @@ export function hasLayoutRunContent(node: XNode): boolean {
  * paragraph (the other end is in a different paragraph). Ranges fully within one
  * paragraph are handled by run.commentIds; this only catches cross-paragraph ones so a
  * paragraph rebuild does not leave orphaned commentRangeEnd/Start markers.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-351
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphXmlFragment | out=CrossParagraphCommentMarkerList | does_not=own_decision
  */
 export function crossParaCommentMarkers(xml: string): {
   commentStarts: string[] | undefined
@@ -81,6 +105,14 @@ export function crossParaCommentMarkers(xml: string): {
 }
 
 /** user bookmark names starting in this paragraph; Word internals (_Toc/_Ref/_GoBack…) split out as hiddenBookmarks */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-352
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphXmlFragment | out=BookmarkNameList | does_not=own_decision
+ */
 export function bookmarkNamesOf(xml: string): {
   bookmarks: string[] | undefined
   hiddenBookmarks: string[] | undefined
@@ -104,6 +136,14 @@ export function bookmarkNamesOf(xml: string): {
 /**
  * Exact <w:pPr>...</w:pPr> slice of a paragraph (depth-aware: pPrChange nests
  * another w:pPr inside). undefined when the paragraph has no properties.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-353
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphXmlFragment | out=RawParagraphPropertiesXmlFragmentOrUndefined | does_not=own_decision
  */
 export function rawPPrOf(xml: string): string | undefined {
   // the paragraph's own pPr must be the first child of w:p; a later match
@@ -137,6 +177,14 @@ export function rawPPrOf(xml: string): string | undefined {
  * decorative horizontal rule (heading underlines, dividers); render those as a
  * line instead of a drawing-object chip.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-354
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphXmlFragment | out=ThinRuleParagraphBoolean | does_not=own_decision
+ */
 export function isThinRule(xml: string): boolean {
   const m = /<wp:extent cx="(\d+)" cy="(\d+)"/.exec(xml)
   if (!m) return false
@@ -147,6 +195,14 @@ export function isThinRule(xml: string): boolean {
 }
 
 /** stroke color/thickness (a:ln) + extent width of a decorative rule drawing */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-355
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphXmlFragment | out=ParagraphRuleDisplayGeometry | does_not=own_decision
+ */
 export function ruleDisplayOf(
   xml: string,
 ): Pick<Block, 'ruleColorHex' | 'ruleThicknessPx' | 'ruleWidthPx'> {
@@ -167,6 +223,14 @@ export function ruleDisplayOf(
  * Converter artifact: every shape explicitly declares noFill + noFill outline
  * and carries no picture, no text and no effects — Word renders nothing, so
  * the block renders as nothing too (still passthrough, bytes untouched).
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-356
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ShapeXmlFragment | out=InvisibleEmptyShapeBoolean | does_not=own_decision
  */
 export function isInvisibleEmptyShape(xml: string): boolean {
   if (!xml.includes('<wps:wsp') || xml.includes('<a:blip') || plainText(xml).trim() !== '') {
@@ -198,6 +262,14 @@ export function isInvisibleEmptyShape(xml: string): boolean {
  * furniture). Word renders nothing there — an "Embedded object" chip would
  * paint a box on an otherwise blank page.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-357
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=VmlPictureXmlFragment | out=InvisibleVmlPictureBoolean | does_not=own_decision
+ */
 export function isInvisibleVmlPict(xml: string): boolean {
   if (!/<v:(?:shapetype|shape|rect|roundrect|oval|line|polyline)\b/.test(xml)) return false
   if (xml.includes('<v:imagedata') || xml.includes('<w:txbxContent')) return false
@@ -213,6 +285,14 @@ export function isInvisibleVmlPict(xml: string): boolean {
 }
 
 /** drop textbox content so "does the paragraph itself have text" checks work */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-358
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=RawRunXmlFragment | out=TextboxStrippedXmlFragment | does_not=own_decision
+ */
 export function stripTextboxes(xml: string): string {
   return xml.includes('<w:txbxContent')
     ? xml.replace(/<w:txbxContent>[\s\S]*?<\/w:txbxContent>/g, '')
@@ -220,6 +300,14 @@ export function stripTextboxes(xml: string): string {
 }
 
 /** page-type w:br carried by the anchor paragraph itself (not inside box content) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-359
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphXmlFragment | out=HostPageBreakBoolean | does_not=own_decision
+ */
 export function hostPageBreak(xml: string): boolean {
   return /<w:br\s[^>]*w:type="page"/.test(stripTextboxes(xml))
 }
@@ -229,6 +317,14 @@ export function hostPageBreak(xml: string): boolean {
  * map 1:1 onto the w:p segments patch-save rewrites, so the box must stay
  * read-only (editing would drop the table / sdt shells).
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-360
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=TextboxContentXNode | out=StructuredTextboxContentBoolean | does_not=own_decision
+ */
 export function txbxHasStructuredContent(content: XNode): boolean {
   return childrenOf(content).some((c) => {
     const n = nameOf(c)
@@ -236,6 +332,14 @@ export function txbxHasStructuredContent(content: XNode): boolean {
   })
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-361
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=XNodeTreeAndElementName | out=FlattenedNodeCollection | does_not=own_decision
+ */
 export function collectNodes(nodes: XNode[], name: string, out: XNode[]): void {
   for (const node of nodes) {
     if (nameOf(node) === name) out.push(node)
@@ -245,6 +349,14 @@ export function collectNodes(nodes: XNode[], name: string, out: XNode[]): void {
 
 /** like collectNodes, but does not descend into a matched node — top-level
  *  matches only, the set xmlSegments counts on the save path */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-362
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=XNodeTreeAndElementName | out=TopLevelNodeCollection | does_not=own_decision
+ */
 export function collectTopNodes(nodes: XNode[], name: string, out: XNode[]): void {
   for (const node of nodes) {
     if (nameOf(node) === name) {
@@ -266,6 +378,14 @@ export const JC_ALIGN: Record<string, ParaFormat['align']> = {
 }
 
 /** w:autoSpaceDE/DN (Word default on): false only when both are explicitly off */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-363
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphPropertiesXNode | out=AutoSpaceOnOffValue | does_not=own_decision
+ */
 export function autoSpaceOf(pPr: XNode): boolean | undefined {
   const de = onOffOf(pPr, 'w:autoSpaceDE')
   const dn = onOffOf(pPr, 'w:autoSpaceDN')
@@ -275,6 +395,14 @@ export function autoSpaceOf(pPr: XNode): boolean | undefined {
 }
 
 /** pPr <w:tabs> → TabStop[] (shared by direct paragraph format and style display) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-364
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphPropertiesXNode | out=TabStopDefinitionList | does_not=own_decision
+ */
 export function tabStopsOf(pPr: XNode): import('./types').TabStop[] | undefined {
   const tabsEl = findChild(pPr, 'w:tabs')
   if (!tabsEl) return undefined
@@ -302,6 +430,14 @@ export function tabStopsOf(pPr: XNode): import('./types').TabStop[] | undefined 
 }
 
 /** display-only stops for the paragraph's w:ptab elements (left-aligned ones advance nothing) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-365
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphNode | out=DisplayableTabStopList | does_not=own_decision
+ */
 export function ptabDisplayStops(pNode: XNode): import('./types').TabStop[] {
   const out: import('./types').TabStop[] = []
   const walk = (n: XNode): void => {
@@ -347,6 +483,14 @@ export const SIMPLE_INLINE_FIELD_RE =
 /** HYPERLINK "url" or HYPERLINK \l "bookmark" (with benign switches like \o "tip", \t "_blank", \n, \h, \* MERGEFORMAT):
  * folded into an editable link run (internal \l bookmarks use "#anchor" and roundtrip back to <w:hyperlink w:anchor>);
  * switches that change semantics (\m image map...) keep the protected-passthrough path. */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-366
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=FieldInstructionText | out=HyperlinkTargetOrNull | does_not=own_decision
+ */
 export function convertibleHyperlink(instr: string): { href: string; tooltip?: string } | null {
   const decoded = decodeEntities(instr).trim()
   const localHead = /^HYPERLINK\s+\\l\s+(?:"([^"\\]+)"|([^\s"\\]+))(.*)$/i.exec(decoded)
@@ -387,6 +531,14 @@ export function convertibleHyperlink(instr: string): { href: string; tooltip?: s
 }
 
 /** every field instruction is EMBED/LINK (the object-field forms of legacy OLE) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-367
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphXmlFragment | out=OleOnlyFieldBoolean | does_not=own_decision
+ */
 export function onlyOleFields(xml: string): boolean {
   if (xml.includes('<w:fldSimple')) return false
   const instrs = xml.match(/<w:instrText[^>]*>[\s\S]*?<\/w:instrText>/g) ?? []
@@ -396,6 +548,14 @@ export function onlyOleFields(xml: string): boolean {
   )
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-368
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphXmlFragment | out=XeOnlyFieldBoolean | does_not=own_decision
+ */
 export function onlyXeFields(xml: string): boolean {
   let fieldCount = 0
   if (xml.includes('<w:fldSimple')) {
@@ -467,6 +627,14 @@ export function onlyXeFields(xml: string): boolean {
 
 /** Checked state of a FORMCHECKBOX begin run (w:fldChar/w:ffData/w:checkBox):
  * w:checked wins over w:default; either element without w:val means true */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-369
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=CheckboxBeginRunXNode | out=CheckboxStateOrNull | does_not=own_decision
+ */
 export function checkboxStateOf(beginRun: XNode | null): { checked: boolean } | null {
   if (!beginRun) return null
   const ffData = findChild(findChild(beginRun, 'w:fldChar') ?? {}, 'w:ffData')
@@ -482,6 +650,14 @@ export function checkboxStateOf(beginRun: XNode | null): { checked: boolean } | 
  * Twips attributes a w:ind specifies (hanging as a negative firstLine). Explicit
  * zeros are kept: in Word a direct or child-style 0 cancels that component's
  * inherited value (a style firstLine, a Normal left, a numbering-level left).
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-370
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=IndentElementXNode | out=IndentTwipsTriple | does_not=own_decision
  */
 export function indentTwipsOf(ind: XNode): { left?: number; right?: number; firstLine?: number } {
   const a = attrsOf(ind)
@@ -503,6 +679,14 @@ export function indentTwipsOf(ind: XNode): { left?: number; right?: number; firs
  * `w:firstLineChars="0"` next to an absolute `w:firstLine` to say the indent is
  * NOT character-based, and such a zero also cancels a *Chars inherited from
  * the style chain (probed) — see mergeCharIndents / activeCharIndents.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-371
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=IndentElementXNode | out=CharacterIndentSet | does_not=own_decision
  */
 export function charIndentsOf(ind: XNode | undefined): CharIndents | undefined {
   if (!ind) return undefined
@@ -532,6 +716,14 @@ export function charIndentsOf(ind: XNode | undefined): CharIndents | undefined {
  * leftChars in force). firstLineChars and hangingChars are one component, the
  * special indent: setting either replaces both.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-372
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=BaseAndOverrideCharacterIndents | out=MergedCharacterIndents | does_not=own_decision
+ */
 export function mergeCharIndents(
   base: CharIndents | undefined,
   over: CharIndents | undefined,
@@ -551,6 +743,14 @@ export function mergeCharIndents(
 }
 
 /** the character indents that lay out: an explicit zero means "absolute" and drops out */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-373
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=CharacterIndentSet | out=ActiveCharacterIndents | does_not=own_decision
+ */
 export function activeCharIndents(chars: CharIndents | undefined): CharIndents | undefined {
   if (!chars) return undefined
   const active: CharIndents = {}
@@ -588,6 +788,14 @@ export interface CharUnits {
  *   w:hanging — and a twips w:left is ignored even when leftChars is absent.
  *   firstLineChars alone keeps a twips w:left as the body indent.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-374
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphFormatAndCharacterIndentsAndUnits | out=ResolvedParagraphFormat | does_not=own_decision
+ */
 export function resolveCharIndents(
   format: ParaFormat | undefined,
   chars: CharIndents,
@@ -623,6 +831,14 @@ export function resolveCharIndents(
  * (pPr/w:rPr), else the last run's rPr — those runs are all empty and get
  * dropped, but Word still sizes the empty line by them (1pt spacer lines).
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-375
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=EmptyParagraphNodes | out=EmptyParagraphFontSizeHalfPoints | does_not=own_decision
+ */
 export function emptyParaSizeHalfPoints(pNode: XNode, pPr: XNode | undefined): number | undefined {
   let sz = pPr
     ? attrsOf(findChild(findChild(pPr, 'w:rPr') ?? {}, 'w:sz') ?? {})['w:val']
@@ -641,6 +857,14 @@ export function emptyParaSizeHalfPoints(pNode: XNode, pPr: XNode | undefined): n
  * w:rFonts governing a run-less paragraph's line height: same sources as
  * emptyParaSizeHalfPoints — Word lays the empty line with the mark's face
  * metrics, not the document default face.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-376
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=EmptyParagraphNodesAndThemeFonts | out=EmptyParagraphMarkFontFamily | does_not=own_decision
  */
 export function emptyParaMarkFont(
   pNode: XNode,
@@ -673,6 +897,14 @@ export const IMAGE_RUN_CHILDREN = new Set([
 ])
 
 /** synthetic single-picture runs (rPr copied into each) in document order */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-377
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ImageRunXNode | out=SplitRunNodeList | does_not=own_decision
+ */
 export function splitImageRun(rNode: XNode): XNode[] {
   const attrs = rNode[':@']
   const rPr = findChild(rNode, 'w:rPr')
@@ -691,11 +923,27 @@ export function splitImageRun(rNode: XNode): XNode[] {
 }
 
 /** exact <w:ruby> fragments in document order (w:ruby has no attributes and cannot nest) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-378
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphXmlFragment | out=RubyFragmentTextList | does_not=own_decision
+ */
 export function rubyFragmentsOf(xml: string): string[] {
   return xml.match(/<w:ruby>[\s\S]*?<\/w:ruby>/g) ?? []
 }
 
 /** concatenated w:t text of the runs inside a ruby part (w:rubyBase / w:rt) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-379
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=RubyNodeAndPartName | out=RubyPartTextValue | does_not=own_decision
+ */
 export function rubyPartText(rubyNode: XNode, part: 'w:rubyBase' | 'w:rt'): string {
   const partNode = findChild(rubyNode, part)
   if (!partNode) return ''
@@ -782,6 +1030,14 @@ function emptyEaSlotFont(fonts: ThemeFonts, eaRef: string | undefined): string {
 
 /** empty-EA-slot face themeFontLang specifically resolves (theme script table first,
  * then the probed per-language defaults); undefined = only the generic DengXian applies */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-380
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ThemeFontsAndEastAsianSlotRef | out=EastAsianThemeFontName | does_not=own_decision
+ */
 export function themeLangEaSlotFont(
   fonts: ThemeFonts,
   eaRef: string | undefined,
@@ -801,6 +1057,14 @@ export function themeLangEaSlotFont(
  * values (ECMA-376 §17.3.2.26). Unresolvable references fall back to the literal,
  * except an empty eastAsia theme slot: Word keeps the theme's authority and renders
  * the theme language's default face, never the leftover literal name (eaSlotEmpty marks this). */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-381
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=RunAttributesAndThemeFonts | out=ThemedRunFontSet | does_not=own_decision
+ */
 export function themedRFonts(
   attrs: Record<string, string | undefined>,
   fonts: ThemeFonts | null | undefined,
@@ -864,11 +1128,27 @@ export function themedRFonts(
 /** xml:space="preserve" declared on the part's root element — an inherited XML
  *  scope covering every w:t below it (PDF-to-DOCX converters set it once on
  *  w:document/w:hdr instead of per element; Word honors the inheritance) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-382
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=PartXmlAndRootTag | out=XmlSpacePreserveBoolean | does_not=own_decision
+ */
 export function partXmlSpacePreserve(partXml: string, rootTag: string): boolean {
   const open = new RegExp(`<${rootTag}(\\s[^>]*)?>`).exec(partXml)?.[1] ?? ''
   return /\sxml:space="preserve"/.test(open)
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-383
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=AdjacentRunList | out=MergedRunList | does_not=own_decision
+ */
 export function mergeRuns(runs: Run[]): Run[] {
   const merged: Run[] = []
   for (const run of runs) {
@@ -932,6 +1212,14 @@ function blendHex(fg: string, bg: string, ratio: number): string {
  * as the pattern color blended over the fill at the pattern's ink coverage —
  * Word's actual dot/stripe raster is out of scope for cell backgrounds.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-384
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ShadingNode | out=ShadingDisplayFillColor | does_not=own_decision
+ */
 export function shdDisplayFill(shd: XNode | undefined): string | undefined {
   if (!shd) return undefined
   const a = attrsOf(shd)
@@ -955,6 +1243,14 @@ export function shdDisplayFill(shd: XNode | undefined): string | undefined {
   return blendHex(ink ?? '000000', fill ?? 'FFFFFF', ratio)
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-385
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=TablePropertiesXNode | out=TableLookFlags | does_not=own_decision
+ */
 export function tableLookOf(tblPr: XNode | undefined): NonNullable<TableModel['tableLook']> {
   const look = attrsOf(findChild(tblPr ?? {}, 'w:tblLook') ?? {})
   const bits = parseInt(look['w:val'] ?? '', 16)
@@ -1010,6 +1306,14 @@ function borderLinesOf(node: XNode | undefined, withInside: boolean): TableBorde
  * Theme colors resolve only when a palette is passed (display-only consumers);
  * model consumers keep the literal so raw/model save comparisons still match.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-386
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphPropertiesAndThemeColors | out=ParagraphBorderSides | does_not=own_decision
+ */
 export function paraBorderSidesOf(
   pPr: XNode,
   theme?: ThemeColors | null,
@@ -1047,6 +1351,14 @@ export function paraBorderSidesOf(
 }
 
 /** model form of the sides: drawn "tblr" subset + declared look, reset sides apart */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-387
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphBorderSides | out=ParagraphBorderFields | does_not=own_decision
+ */
 export function paraBordersOf(
   sides: ParaBorderSides,
 ): Pick<ParaFormat, 'borders' | 'borderLines' | 'borderReset'> {
@@ -1075,6 +1387,14 @@ export function paraBordersOf(
  * wins, the style fills in the rest. Model form for consumers without a style
  * CSS layer (header/footer paragraphs).
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-388
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=StyleAndDirectBorderSides | out=MergedParagraphBorderFields | does_not=own_decision
+ */
 export function mergeStyleBorders(
   sides: ParaBorderSides,
   direct: Pick<ParaFormat, 'borders' | 'borderLines' | 'borderReset'> | undefined,
@@ -1090,18 +1410,42 @@ export function mergeStyleBorders(
 }
 
 /** Duplicated border containers (two w:tcBorders in one tcPr etc.): Word merges per side, later wins */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-389
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=TablePropertiesXNodeAndBorderTag | out=TableBordersOrUndefined | does_not=own_decision
+ */
 export function mergedBorderLinesOf(
   parent: XNode | undefined,
   tag: string,
   withInside: true,
 ): TableBorders | undefined
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-390
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=TablePropertiesXNodeAndBorderTag | out=CellBordersOrUndefined | does_not=own_decision
+ */
 export function mergedBorderLinesOf(
   parent: XNode | undefined,
   tag: string,
   withInside: false,
 ): CellBorders | undefined
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-391
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=TablePropertiesXNodeAndBorderTag | out=TableBordersOrUndefined | does_not=own_decision
+ */
 export function mergedBorderLinesOf(
   parent: XNode | undefined,
   tag: string,
@@ -1116,6 +1460,14 @@ export function mergedBorderLinesOf(
   return merged
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-392
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=TableCellNode | out=CellMarginSet | does_not=own_decision
+ */
 export function cellMarginsOf(node: XNode | undefined): CellMargins | undefined {
   if (!node) return undefined
   const SIDES: Array<[string, keyof CellMargins]> = [
