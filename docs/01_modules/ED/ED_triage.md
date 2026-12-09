@@ -586,3 +586,19 @@ codes: UTIL-ED-ED-EDIT-083
 已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-084
+文件: src/components/ed/edCommands.ts
+分类: VALID_EMPTY
+原因: canRunEdCommand 为纯谓词（只读编辑器命令状态，不写回），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；命令可用性语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-085
+文件: src/components/ed/edCommands.ts
+分类: VALID_EMPTY
+原因: isEdCommandActive 为纯谓词（只读编辑器命令状态，不写回），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；命令可用性语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

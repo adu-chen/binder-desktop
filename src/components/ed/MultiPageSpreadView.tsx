@@ -14,6 +14,14 @@ export interface MultiPageSnapshot {
   pages: Array<{ index: number; top: number; height: number; width: number }>;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-351
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=SpreadViewProps | out=MultiPageSpreadSurface | does_not=own_pagination_geometry
+ */
 export function MultiPageSpreadView({
   data,
   zoom,

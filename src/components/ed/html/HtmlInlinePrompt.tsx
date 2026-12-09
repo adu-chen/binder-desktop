@@ -20,6 +20,14 @@ export interface HtmlInlinePromptProps {
   onCancel: () => void;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-RB-ED-ED-EDIT-353
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=InlinePromptRequest | out=InlinePromptSurface | does_not=own_html_source_truth
+ */
 export function HtmlInlinePrompt(props: HtmlInlinePromptProps) {
   const [value, setValue] = useState(props.initialValue);
 

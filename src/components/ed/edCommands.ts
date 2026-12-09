@@ -352,6 +352,14 @@ export function runEdCommand(editor: Editor | null | undefined, id: EdCommandId)
   return def.run(editor);
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-084
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EditorAndCommandId | out=CommandRunnableBoolean | does_not=own_decision
+ */
 export function canRunEdCommand(editor: Editor | null | undefined, id: EdCommandId): boolean {
   if (!editor) return false;
   const def = ED_COMMANDS[id];
@@ -359,6 +367,14 @@ export function canRunEdCommand(editor: Editor | null | undefined, id: EdCommand
   return def.canRun ? def.canRun(editor) : true;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-085
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EditorAndCommandId | out=CommandActiveBoolean | does_not=own_decision
+ */
 export function isEdCommandActive(editor: Editor | null | undefined, id: EdCommandId): boolean {
   if (!editor) return false;
   const def = ED_COMMANDS[id];

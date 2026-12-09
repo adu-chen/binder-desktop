@@ -23,6 +23,14 @@ export interface HtmlFindReplaceBarProps {
   ) => void;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-RB-ED-ED-EDIT-352
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=HtmlSourceAndMatches | out=FindReplaceBarSurface | does_not=own_html_source_truth
+ */
 export function HtmlFindReplaceBar(props: HtmlFindReplaceBarProps) {
   const [query, setQuery] = useState("");
   const [replacement, setReplacement] = useState("");

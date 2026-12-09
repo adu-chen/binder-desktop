@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T16:21:23.464Z -->
+<!-- 最后生成时间：2026-12-09T16:26:00.720Z -->
 
 ### 模块编码表
 
@@ -1666,6 +1666,7 @@
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-170, BR-PRV-DATA-004-EFFECT-ED-ED-EDIT-170 | EFFECT | BR-ED-DATA-010, BR-PRV-DATA-004 | src/components/ed/HtmlCanvasEditor.tsx | 82 | PRV-VIEW |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-024, BR-ED-DATA-003-RB-ED-ED-EDIT-024 | RB | BR-ED-DATA-001, BR-ED-DATA-003 | src/components/ed/ImageMoveControls.tsx | 47 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-320 | EFFECT | BR-ED-DATA-003 term_ref: TERM-ED-013 | src/components/ed/MultiPageSpreadView.tsx | 2 | - |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-351 | RB | BR-ED-DATA-003 | src/components/ed/MultiPageSpreadView.tsx | 18 | - |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-111, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-111 | EFFECT | BR-DOC-DATA-002, BR-ED-DATA-003 | src/components/ed/NotesEditorPanel.tsx | 43 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-098 | EFFECT | BR-ED-DATA-003 | src/components/ed/PasteOptionsChip.tsx | 39 | - |
 | BR-ED-DATA-013-DATA-ED-ED-EDIT-354 | DATA | BR-ED-DATA-013 | src/components/ed/PlainTextEditor.tsx | 41 | - |
@@ -1684,7 +1685,9 @@
 | BR-ED-DATA-012-DATA-ED-ED-EDIT-314 | DATA | BR-ED-DATA-012 term_ref: TERM-ED-013, TERM-ED-014 | src/components/ed/docEncryption.ts | 2 | - |
 | UTIL-ED-ED-EDIT-079 | UTIL | [] | src/components/ed/docEncryption.ts | 32 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-096 | RB | BR-ED-DATA-003 | src/components/ed/edCommands.ts | 340 | - |
-| UTIL-ED-ED-EDIT-080 | UTIL | [] | src/components/ed/edCommands.ts | 369 | - |
+| UTIL-ED-ED-EDIT-084 | UTIL | [] | src/components/ed/edCommands.ts | 356 | - |
+| UTIL-ED-ED-EDIT-085 | UTIL | [] | src/components/ed/edCommands.ts | 371 | - |
+| UTIL-ED-ED-EDIT-080 | UTIL | [] | src/components/ed/edCommands.ts | 385 | - |
 | BR-SYS-DATA-012-RB-ED-ED-EDIT-346 | RB | BR-SYS-DATA-012 | src/components/ed/editorHostRegistry.ts | 54 | PRV-VIEW |
 | BR-SYS-DATA-012-GUARD-ED-ED-EDIT-347, BR-ED-STATE-001-GUARD-ED-ED-EDIT-347 | GUARD | BR-SYS-DATA-012, BR-ED-STATE-001 | src/components/ed/editorHostRegistry.ts | 83 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-001 | DATA | BR-ED-DATA-001 term_ref: TERM-ED-001 | src/components/ed/extensions/BlockIdExtension.ts | 133 | - |
@@ -1711,7 +1714,9 @@
 | BR-ED-DATA-003-RB-ED-ED-EDIT-092 | RB | BR-ED-DATA-003 | src/components/ed/extensions/prosemirrorPerf.ts | 108 | - |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-311 | DATA | BR-ED-DATA-003 term_ref: TERM-ED-010, TERM-ED-011, TERM-ED-012 | src/components/ed/extensions/verticalTextLayout.ts | 2 | - |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-174 | EFFECT | BR-ED-DATA-010 | src/components/ed/html/HtmlFindReplaceBar.tsx | 5 | - |
+| BR-ED-DATA-010-RB-ED-ED-EDIT-352 | RB | BR-ED-DATA-010 | src/components/ed/html/HtmlFindReplaceBar.tsx | 27 | - |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-175 | EFFECT | BR-ED-DATA-010 | src/components/ed/html/HtmlInlinePrompt.tsx | 4 | - |
+| BR-ED-DATA-010-RB-ED-ED-EDIT-353 | RB | BR-ED-DATA-010 | src/components/ed/html/HtmlInlinePrompt.tsx | 24 | - |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-171, BR-PRV-DATA-004-EFFECT-ED-ED-EDIT-171 | EFFECT | BR-ED-DATA-010, BR-PRV-DATA-004 | src/components/ed/html/HtmlRibbon.tsx | 19 | PRV-VIEW |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-176 | DATA | BR-ED-DATA-010 | src/components/ed/html/htmlExport.ts | 5 | - |
 | BR-ED-DATA-010-QUERY-ED-ED-EDIT-173 | QUERY | BR-ED-DATA-010 | src/components/ed/html/htmlSourceSync.ts | 5 | - |
@@ -3536,6 +3541,7 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-317, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-317 | EFFECT | ED-EDIT | src/components/ed/HeaderFooterRichEditor.tsx | 13 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-099 | EFFECT | ED-EDIT | src/components/ed/HorizontalRuler.tsx | 239 |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-024, BR-ED-DATA-003-RB-ED-ED-EDIT-024 | RB | ED-EDIT | src/components/ed/ImageMoveControls.tsx | 47 |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-351 | RB | ED-EDIT | src/components/ed/MultiPageSpreadView.tsx | 18 |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-111, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-111 | EFFECT | ED-EDIT | src/components/ed/NotesEditorPanel.tsx | 43 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-098 | EFFECT | ED-EDIT | src/components/ed/PasteOptionsChip.tsx | 39 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-350, BR-ED-DATA-003-RB-ED-ED-EDIT-350 | RB | DOC-CONVERT, ED-EDIT | src/components/ed/PptxEditor.tsx | 205 |
@@ -3781,7 +3787,9 @@
 | --- | --- | --- | --- | --- |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-170, BR-PRV-DATA-004-EFFECT-ED-ED-EDIT-170 | EFFECT | ED-EDIT, PRV-VIEW | src/components/ed/HtmlCanvasEditor.tsx | 82 |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-174 | EFFECT | ED-EDIT | src/components/ed/html/HtmlFindReplaceBar.tsx | 5 |
+| BR-ED-DATA-010-RB-ED-ED-EDIT-352 | RB | ED-EDIT | src/components/ed/html/HtmlFindReplaceBar.tsx | 27 |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-175 | EFFECT | ED-EDIT | src/components/ed/html/HtmlInlinePrompt.tsx | 4 |
+| BR-ED-DATA-010-RB-ED-ED-EDIT-353 | RB | ED-EDIT | src/components/ed/html/HtmlInlinePrompt.tsx | 24 |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-171, BR-PRV-DATA-004-EFFECT-ED-ED-EDIT-171 | EFFECT | ED-EDIT, PRV-VIEW | src/components/ed/html/HtmlRibbon.tsx | 19 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-176 | DATA | ED-EDIT | src/components/ed/html/htmlExport.ts | 5 |
 | BR-ED-DATA-010-QUERY-ED-ED-EDIT-173 | QUERY | ED-EDIT | src/components/ed/html/htmlSourceSync.ts | 5 |
@@ -5704,6 +5712,8 @@
 | UTIL-ED-ED-EDIT-081 | src/components/ed/extensions/Pagination.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-082 | src/components/ed/html/htmlSourceSync.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-083 | src/components/ed/richDocDiffAdapter.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-084 | src/components/ed/edCommands.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-085 | src/components/ed/edCommands.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

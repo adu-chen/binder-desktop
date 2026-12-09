@@ -42,12 +42,15 @@
     "src/components/ed/docEncryption.ts",
     "src/components/ed/edCommands.ts",
     "src/components/ed/html/htmlSourceSync.ts",
-    "src/components/ed/richDocDiffAdapter.ts"
+    "src/components/ed/richDocDiffAdapter.ts",
+    "src/components/ed/MultiPageSpreadView.tsx",
+    "src/components/ed/html/HtmlFindReplaceBar.tsx",
+    "src/components/ed/html/HtmlInlinePrompt.tsx"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 6 交付 3 条锚点查询；edLocate 剩余 6 条（triggerActiveSave/bind/clear/getBinding/isBoundTo/setActiveDocumentContent）需先定状态规则。",
-    "剩余 53 条：xlsxService 12、components/ed 16、services 12、edLocate 6、其他 7。"
+    "批次 9 交付 5 条；paginationFailure 实际已被批次 8 的相邻块覆盖，非漏项（差值已核对）。",
+    "剩余 35 条：xlsxService 12、services 小件 12、SheetEditor/withOriginal* 3、其他 8。"
   ]
 }

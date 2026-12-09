@@ -152,6 +152,24 @@ chain 段唯一；`PptxEditor` 最初写成 DOC-CONVERT/ED-EDIT 两个块 ID，a
 **漏了一条**：`paginationFailure` 因与 `isPaginationSettledTransaction` 同文件、脚本用文件路径做 key 被覆盖，
 本批未插入（审计差值 −7 与之吻合）。已记入待办，下一批补。
 
+## 3.9 批次 9（已交付，2026-12-09）
+
+`src/components/ed` 余量（5 条）：
+
+| 符号 | 类型 | 规则 | codes |
+|---|---|---|---|
+| `canRunEdCommand` | UTIL | — | `UTIL-ED-ED-EDIT-084` |
+| `isEdCommandActive` | UTIL | — | `UTIL-ED-ED-EDIT-085` |
+| `MultiPageSpreadView` | RB | BR-ED-DATA-003（分页呈现） | `...-RB-ED-ED-EDIT-351` |
+| `HtmlFindReplaceBar` | RB | BR-ED-DATA-010（HTML 编辑） | `...-RB-ED-ED-EDIT-352` |
+| `HtmlInlinePrompt` | RB | BR-ED-DATA-010 | `...-RB-ED-ED-EDIT-353` |
+
+**更正批次 8 的“漏项”判断**：`paginationFailure` 并未漏——它与 `isPaginationSettledTransaction` 相邻，
+批次 8 的块在 5 行窗口内同时覆盖了两者。审计差值已核对一致。
+
+**踩坑**：UTIL 块 `rules:` 字段生成时传了空串而非 `[]`，audit 报 `OWNER_MISSING: @GOV block missing rules`；
+已修正。
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |
