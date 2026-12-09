@@ -67,6 +67,14 @@ export function computeHtmlContentHash(source: string): string {
 }
 
 /** 前端同步预检 HTML 闭合完整性（与后端 Rust `inspect_html_integrity` 互补）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-QUERY-ED-ED-EDIT-464
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=HtmlSourceText | out=HtmlIntegrityReport | does_not=own_db_truth
+ */
 export function inspectHtmlSourceIntegrity(source: string): HtmlIntegrityDiagnosis {
   const lower = source.toLowerCase();
   const hasHtmlOpen = lower.includes("<html");
@@ -81,6 +89,14 @@ export function inspectHtmlSourceIntegrity(source: string): HtmlIntegrityDiagnos
 /**
  * 将单文件 HTML 内嵌的大体积 `data:...;base64,...` 与大型 JSON 数据岛折叠为短句柄，
  * 避免分屏源码编辑器与后续 AI 上下文因 MB 级内联资产卡顿或溢出。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-390
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HtmlVaultContent | out=FoldedVaultMarkup | does_not=own_decision
  */
 export function foldHtmlVault(source: string): VaultProjection {
   const entries = new Map<string, VaultEntry>();
@@ -132,6 +148,14 @@ export function foldHtmlVault(source: string): VaultProjection {
 /**
  * 将折叠视图中的 `binder-vault://blob/...` 句柄无损还原为原始单文件字节；
  * 若发现未知残留句柄则显式抛出错误，绝不把占位符写回磁盘。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-010-EFFECT-ED-ED-EDIT-522
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-010
+ * boundary: in=FoldedVaultMarkup | out=UnfoldedVaultContent | effect=memory | does_not=own_db_truth
  */
 export function unfoldHtmlVault(editedFoldedSource: string, vault: VaultProjection): string {
   if (!editedFoldedSource.includes(VAULT_TOKEN_PREFIX)) {

@@ -17,6 +17,14 @@ export interface OutlineItem {
 
 /** 大纲提取纯逻辑：遍历所有内容块（含嵌套在 blockquote/列表内的 heading）；
  *  审计修复（2026-07-25 · A+D）：从 doc.forEach 改为 doc.descendants，支持嵌套 heading。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-391
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorDoc | out=OutlineItemList | does_not=own_decision
+ */
 export function extractOutline(doc: PMNode): OutlineItem[] {
   const items: OutlineItem[] = [];
   doc.descendants((node, _pos) => {
@@ -31,6 +39,14 @@ export function extractOutline(doc: PMNode): OutlineItem[] {
 }
 
 /** 两个大纲相等（避免每次事务都发布引发重渲染）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-392
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=OutlineLists | out=OutlineEqualBoolean | does_not=own_decision
+ */
 export function sameOutline(a: OutlineItem[], b: OutlineItem[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
@@ -61,6 +77,14 @@ export const outlineStore = {
   },
 };
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-RB-ED-ED-EDIT-380
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=NoInput | out=OutlineProjection | does_not=own_db_truth
+ */
 export function useOutline(): OutlineItem[] {
   return useSyncExternalStore(outlineStore.subscribe, outlineStore.getSnapshot);
 }

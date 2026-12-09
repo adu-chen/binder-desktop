@@ -28,6 +28,14 @@ const DecorationSetCtor = DecorationSet as unknown as new (
 const isInline = (d: Decoration) => (d as unknown as { inline: boolean }).inline;
 const byPos = (a: Decoration, b: Decoration) => a.from - b.from || a.to - b.to;
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-397
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorNodeAndIndex | out=ChildNodeOrNull | does_not=own_decision
+ */
 export function fastForChild(this: DecorationSet, offset: number, node: PmNode): DecorationSet {
   if (this === DecorationSet.empty) return this;
   if (node.isLeaf) return DecorationSet.empty;
@@ -75,6 +83,14 @@ const fragmentProto = Fragment.prototype as unknown as { findIndex: FindIndex };
 const originalFindIndex = fragmentProto.findIndex;
 const FIND_INDEX_MIN_CHILDREN = 64;
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-398
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorFragmentAndPredicate | out=IndexOrMinusOne | does_not=own_decision
+ */
 export function fastFindIndex(this: Fragment, pos: number): { index: number; offset: number } {
   const self = this as unknown as FragmentInternals;
   const content = self.content;

@@ -35,11 +35,27 @@ const HOST_DESCRIPTORS: Record<EditorHostKind, EditorHostDescriptor> = {
 };
 
 /** 返回指定宿主类型的静态描述。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-393
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EditorHostId | out=EditorHostDescriptorOrNull | does_not=own_decision
+ */
 export function getEditorHostDescriptor(kind: EditorHostKind): EditorHostDescriptor {
   return HOST_DESCRIPTORS[kind];
 }
 
 /** 列出全部已注册的编辑器宿主描述（供诊断与能力自检）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-394
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NoInput | out=EditorHostDescriptorList | does_not=own_decision
+ */
 export function listEditorHostDescriptors(): EditorHostDescriptor[] {
   return Object.values(HOST_DESCRIPTORS);
 }

@@ -2850,3 +2850,147 @@ codes: UTIL-ED-ED-EDIT-380
 已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-381
+文件: src/components/ed/pptx/syncGuards.ts
+分类: VALID_EMPTY
+原因: isSlideOrderUnchanged 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-382
+文件: src/components/ed/pptx/syncGuards.ts
+分类: VALID_EMPTY
+原因: shouldUseFastPatch 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-383
+文件: src/components/ed/pptx/syncGuards.ts
+分类: VALID_EMPTY
+原因: isSelectionStale 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-384
+文件: src/docxUde/charIndexMap.ts
+分类: VALID_EMPTY
+原因: buildCharIndexMap 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-385
+文件: src/docxUde/charIndexMap.ts
+分类: VALID_EMPTY
+原因: resolveSpanSelector 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-386
+文件: src/docxUde/charIndexMap.ts
+分类: VALID_EMPTY
+原因: resolveInsertPosition 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-387
+文件: src/docxUde/projector.ts
+分类: VALID_EMPTY
+原因: projectLayoutGeometryFeedback 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-388
+文件: src/docxUde/projector.ts
+分类: VALID_EMPTY
+原因: projectDocumentOverview 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-389
+文件: src/docxUde/projector.ts
+分类: VALID_EMPTY
+原因: projectBlocksWithDeltaStyle 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-390
+文件: src/htmlUde/vault.ts
+分类: VALID_EMPTY
+原因: foldHtmlVault 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-391
+文件: src/store/outlineStore.ts
+分类: VALID_EMPTY
+原因: extractOutline 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-392
+文件: src/store/outlineStore.ts
+分类: VALID_EMPTY
+原因: sameOutline 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-393
+文件: src/components/ed/editorHostRegistry.ts
+分类: VALID_EMPTY
+原因: getEditorHostDescriptor 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-394
+文件: src/components/ed/editorHostRegistry.ts
+分类: VALID_EMPTY
+原因: listEditorHostDescriptors 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-395
+文件: src/components/ed/extensions/FontSize.ts
+分类: VALID_EMPTY
+原因: parseFontSize 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-396
+文件: src/components/ed/extensions/FontSize.ts
+分类: VALID_EMPTY
+原因: renderFontSize 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-397
+文件: src/components/ed/extensions/prosemirrorPerf.ts
+分类: VALID_EMPTY
+原因: fastForChild 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-398
+文件: src/components/ed/extensions/prosemirrorPerf.ts
+分类: VALID_EMPTY
+原因: fastFindIndex 为纯判定/映射/投影（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

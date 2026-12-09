@@ -102,6 +102,14 @@ export interface DocumentOverviewProjection {
 }
 
 /** 独有分页几何反馈桥（Layout Geometry Bridge）：将渲染层分页几何信号转化为代理可决策的版面诊断。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-387
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=LayoutGeometryMetrics | out=LayoutGeometryFeedback | does_not=own_decision
+ */
 export function projectLayoutGeometryFeedback(
   state: DocxUniversalState,
   metrics: LayoutGeometryMetrics,
@@ -149,6 +157,14 @@ export function projectLayoutGeometryFeedback(
 }
 
 /** 产出高信噪比文档全景总览（含大纲、表/图规范索引、8 大非内容域摘要及可选分页几何反馈）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-388
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=UniversalState | out=DocumentOverviewProjection | does_not=own_decision
+ */
 export function projectDocumentOverview(
   state: DocxUniversalState,
   layoutMetrics?: LayoutGeometryMetrics,
@@ -342,6 +358,14 @@ function diffEffectiveStyle(
  * - S4 默认输出紧凑顶层结构视图（`includeNested=false`），不再把表格全部单元格、callout/列表内部子段落拍平为巨型数组；
  * - 嵌套块展开或按 `blockIds` 精准点查时，子块自动继承外层顶层块的 `page` 属性；
  * - 省略空的 `atoms`/`deltaRuns`/`dominantMarks`、与 `ownStyle` 重复的 `effectiveStyle`，以及普通未受保护块的静态 `capabilities`。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-389
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BlocksAndDeltaStyle | out=BlocksWithDeltaStyle | does_not=own_decision
  */
 export function projectBlocksWithDeltaStyle(
   state: DocxUniversalState,

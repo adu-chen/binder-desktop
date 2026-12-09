@@ -77,6 +77,14 @@ function serializeMarks(marks: readonly Mark[]): Array<{ type: string; attrs?: R
  * - 内联原子节点统一映射为 1 字符哨兵 `\uFFFC`，并附带完整 `atoms` 元数据表；
  * - 同步生成连续 Run 表与每偏移处的 Mark 采样能力。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-384
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocxSpans | out=CharIndexMap | does_not=own_decision
+ */
 export function buildCharIndexMap(blockNode: PMNode, blockPos: number): CharIndexMap {
   const blockId = typeof blockNode.attrs?.blockId === "string" ? blockNode.attrs.blockId : "";
   const contentStartPos = blockPos + 1;
@@ -177,6 +185,14 @@ export type ResolvedSpanResult =
   | { ok: false; error: UdeDiagnosticError };
 
 /** 将 4 种确定性 `SpanSelector` 解析为精确逻辑字符区间 `[start, end)`，失败返回机器可恢复诊断（Fail-Closed，绝不静默回退整段）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-385
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=CharIndexMapAndOffset | out=SpanSelectorOrNull | does_not=own_decision
+ */
 export function resolveSpanSelector(map: CharIndexMap, rawSelector: SpanSelector): ResolvedSpanResult {
   const { logicalText, logicalLength, blockId } = map;
   if (!rawSelector || typeof rawSelector !== "object") {
@@ -436,6 +452,14 @@ export type ResolvedInsertResult =
   | { ok: false; error: UdeDiagnosticError };
 
 /** 将 `InsertPosition` 解析为精确逻辑插入偏移 `0..logicalLength`（Fail-Closed）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-386
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=CharIndexMapAndOffset | out=InsertPosition | does_not=own_decision
+ */
 export function resolveInsertPosition(map: CharIndexMap, rawPosition: InsertPosition): ResolvedInsertResult {
   if (!rawPosition || typeof rawPosition !== "object") {
     return {

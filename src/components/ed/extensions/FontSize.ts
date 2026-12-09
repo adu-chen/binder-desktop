@@ -10,6 +10,14 @@ export interface FontSizeOptions {
   types: string[];
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-395
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawFontSizeAttribute | out=ParsedFontSize | does_not=own_decision
+ */
 export function parseFontSize(element: HTMLElement): string | null {
   const size = element.style.fontSize;
   return size ? normalizeFontSize(size) : null;
@@ -27,6 +35,14 @@ function normalizeFontSize(raw: string): string {
   return s;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-396
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=FontSizeValue | out=RenderedFontSizeStyle | does_not=own_decision
+ */
 export function renderFontSize(fontSize: unknown): Record<string, string> {
   return fontSize ? { style: `font-size: ${fontSize}` } : {};
 }

@@ -10,6 +10,14 @@
 import type { DeckProjection, SlideObjectProjection } from "../../../services/docServicePptx";
 import { objectKey } from "./types";
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-381
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideOrderBeforeAfter | out=OrderUnchangedBoolean | does_not=own_decision
+ */
 export function isSlideOrderUnchanged(
   prevSlidePaths: readonly string[],
   nextProjection: DeckProjection,
@@ -18,6 +26,14 @@ export function isSlideOrderUnchanged(
   return nextProjection.slides.every((slide, idx) => slide.slidePart === prevSlidePaths[idx]);
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-382
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PatchPlanInput | out=FastPatchBoolean | does_not=own_decision
+ */
 export function shouldUseFastPatch(args: {
   hasArchive: boolean;
   affectedSlideParts: readonly string[];
@@ -33,6 +49,14 @@ export function shouldUseFastPatch(args: {
   return isSlideOrderUnchanged(prevSlidePaths, nextProjection);
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-383
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SelectionAndSlideState | out=SelectionStaleBoolean | does_not=own_decision
+ */
 export function isSelectionStale(
   objects: readonly SlideObjectProjection[],
   selectedKey: string | null,
