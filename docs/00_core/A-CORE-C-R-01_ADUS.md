@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T15:24:34.202Z -->
+<!-- 最后生成时间：2026-12-09T15:26:24.407Z -->
 
 ### 模块编码表
 
@@ -1335,6 +1335,22 @@
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-001-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-004-DATA-DOC-DOC-CONVERT-080 | DATA | BR-DOC-DATA-002, BR-ED-DATA-001, BR-ED-DATA-004 | src/docxEngine/blockAnchors.ts | 2 | ED-EDIT |
+| UTIL-DOC-DOC-CONVERT-416 | UTIL | [] | src/docxEngine/chart.ts | 36 | - |
+| UTIL-DOC-DOC-CONVERT-415 | UTIL | [] | src/docxEngine/chart.ts | 265 | - |
+| UTIL-DOC-DOC-CONVERT-414 | UTIL | [] | src/docxEngine/chart.ts | 279 | - |
+| UTIL-DOC-DOC-CONVERT-413 | UTIL | [] | src/docxEngine/chart.ts | 294 | - |
+| UTIL-DOC-DOC-CONVERT-412 | UTIL | [] | src/docxEngine/chart.ts | 596 | - |
+| UTIL-DOC-DOC-CONVERT-411 | UTIL | [] | src/docxEngine/chart.ts | 678 | - |
+| UTIL-DOC-DOC-CONVERT-410 | UTIL | [] | src/docxEngine/chart.ts | 859 | - |
+| UTIL-DOC-DOC-CONVERT-409 | UTIL | [] | src/docxEngine/chart.ts | 976 | - |
+| UTIL-DOC-DOC-CONVERT-424 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 31 | - |
+| UTIL-DOC-DOC-CONVERT-423 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 184 | - |
+| UTIL-DOC-DOC-CONVERT-422 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 257 | - |
+| UTIL-DOC-DOC-CONVERT-421 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 293 | - |
+| UTIL-DOC-DOC-CONVERT-420 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 381 | - |
+| UTIL-DOC-DOC-CONVERT-419 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 446 | - |
+| UTIL-DOC-DOC-CONVERT-418 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 550 | - |
+| UTIL-DOC-DOC-CONVERT-417 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 602 | - |
 | UTIL-DOC-DOC-CONVERT-349 | UTIL | [] | src/docxEngine/parse-props.ts | 41 | - |
 | UTIL-DOC-DOC-CONVERT-350 | UTIL | [] | src/docxEngine/parse-props.ts | 61 | - |
 | UTIL-DOC-DOC-CONVERT-351 | UTIL | [] | src/docxEngine/parse-props.ts | 85 | - |
@@ -5217,6 +5233,22 @@
 | UTIL-DOC-DOC-CONVERT-404 | src/docxEngine/blockAnchors.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-403 | src/docxEngine/blockAnchors.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-402 | src/docxEngine/blockAnchors.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-416 | src/docxEngine/chart.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-415 | src/docxEngine/chart.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-414 | src/docxEngine/chart.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-413 | src/docxEngine/chart.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-412 | src/docxEngine/chart.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-411 | src/docxEngine/chart.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-410 | src/docxEngine/chart.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-409 | src/docxEngine/chart.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-424 | src/docxEngine/parse-drawing-geometry.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-423 | src/docxEngine/parse-drawing-geometry.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-422 | src/docxEngine/parse-drawing-geometry.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-421 | src/docxEngine/parse-drawing-geometry.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-420 | src/docxEngine/parse-drawing-geometry.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-419 | src/docxEngine/parse-drawing-geometry.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-418 | src/docxEngine/parse-drawing-geometry.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-417 | src/docxEngine/parse-drawing-geometry.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-001 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-002 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-003 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |

@@ -27,6 +27,14 @@ export const LINE_PRSTS = new Set([
 ])
 
 /** wps line shape → display-only line box (synthetic prst carries the arrow ends) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-424
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ShapeXNodeAndThemeColors | out=TextboxDisplayOrNull | does_not=own_decision
+ */
 export function lineBoxOf(shape: XNode, theme?: ThemeColors | null): TextboxDisplay | null {
   const spPr = findChild(shape, 'wps:spPr')
   if (!spPr) return null
@@ -172,6 +180,14 @@ function gradStopRgb(gs: XNode, theme?: ThemeColors | null): number[] | null {
 }
 
 /** color-bearing node (a:solidFill / a:fillRef / a:lnRef …) → hex without '#' */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-423
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ColorNodeXNodeAndThemeColors | out=ResolvedColorHexOrUndefined | does_not=own_decision
+ */
 export function colorNodeHex(
   node: XNode | undefined,
   theme?: ThemeColors | null,
@@ -237,6 +253,14 @@ function drawingOpenAt(xml: string, from: number): number {
   return re.exec(xml)?.index ?? -1
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-422
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DrawingXmlFragment | out=TopLevelDrawingXmlList | does_not=own_decision
+ */
 export function topLevelDrawings(xml: string): string[] {
   const out: string[] = []
   let i = 0
@@ -265,6 +289,14 @@ export function topLevelDrawings(xml: string): string[] {
   return out
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-421
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DrawingXmlFragment | out=DrawingAnchorMetadata | does_not=own_decision
+ */
 export function drawingAnchorMeta(frag: string): DrawingAnchorMeta {
   const anchorTag = /<wp:anchor[^>]*>/.exec(frag)?.[0]
   if (!anchorTag) return {}
@@ -345,6 +377,14 @@ export interface ResolvedAnchorPos {
  * repositioned. The vertical origin approximates the anchor paragraph sitting
  * at the top of the body (where Word puts these full-height sidebar groups).
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-420
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DrawingAnchorMetadataAndSectionSettings | out=ResolvedAnchorPagePosition | does_not=own_decision
+ */
 export function resolveAnchorPagePos(
   meta: DrawingAnchorMeta,
   sect: SectionSettings | undefined,
@@ -401,6 +441,14 @@ export function resolveAnchorPagePos(
  * a:gradFill approximated as a solid color (display only): equal-weight sRGB
  * average of all stops — the first stop alone is often white and loses the
  * visible tint entirely.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-419
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ShapePropertiesXNodeAndThemeColors | out=GradientApproxHexOrUndefined | does_not=own_decision
  */
 export function gradFillApproxHex(spPr: XNode, theme?: ThemeColors | null): string | undefined {
   const gsLst = findChild(findChild(spPr, 'a:gradFill') ?? {}, 'a:gsLst')
@@ -498,6 +546,14 @@ function saturationModulate(rgb: number[], mod: number): number[] {
  * WordArt-styled run text (w14:textFill): solid fill directly, gradient fill
  * as the equal-weight average of its stops — display approximation only.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-418
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=RunPropertiesXNodeAndThemeColors | out=TextFillHexOrUndefined | does_not=own_decision
+ */
 export function w14TextFillHex(rPr: XNode, theme?: ThemeColors | null): string | undefined {
   const tf = findChild(rPr, 'w14:textFill')
   if (!tf) return undefined
@@ -542,6 +598,14 @@ export interface GroupCtm {
 export const IDENTITY_CTM: GroupCtm = { sx: 1, sy: 1, tx: 0, ty: 0 }
 
 /** wpg:wgp / wpg:grpSp xfrm (off/ext vs chOff/chExt) composed onto `outer` */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-417
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=GroupXNodeAndOuterCtm | out=ComposedGroupCtmOrNull | does_not=own_decision
+ */
 export function composeGroupCtm(group: XNode, outer: GroupCtm): GroupCtm | null {
   const xfrm = findChild(findChild(group, 'wpg:grpSpPr') ?? {}, 'a:xfrm')
   if (!xfrm) return null

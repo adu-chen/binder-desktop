@@ -32,6 +32,14 @@ const CHART_KINDS: Record<string, ChartDisplay['kind']> = {
  * are read — the embedded workbook is never opened. Returns null when the
  * part has no series with cached values.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-416
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ChartPartXmlAndThemeColors | out=ChartDisplay | does_not=own_decision
+ */
 export function parseChartPartXml(
   xml: string,
   partPath: string,
@@ -253,12 +261,28 @@ const rgbHex = (r: number, g: number, b: number): string =>
     .toUpperCase()
 
 /** a:shade — scale toward black */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-415
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=HexColorAndShadeFactor | out=ShadedHexColor | does_not=own_decision
+ */
 export function shadeHex(hex: string, factor: number): string {
   const [r, g, b] = hexRgb(hex)
   return rgbHex(r * factor, g * factor, b * factor)
 }
 
 /** a:tint — scale toward white */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-414
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=HexColorAndTintFactor | out=TintedHexColor | does_not=own_decision
+ */
 export function tintHex(hex: string, factor: number): string {
   const [r, g, b] = hexRgb(hex)
   const t = (c: number) => c * factor + 255 * (1 - factor)
@@ -266,6 +290,14 @@ export function tintHex(hex: string, factor: number): string {
 }
 
 /** a:lumMod/a:lumOff — HSL luminance L' = L*mod + off */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-413
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=HexColorAndLumModOffset | out=LuminanceAdjustedHexColor | does_not=own_decision
+ */
 export function lumHex(hex: string, mod: number, off: number): string {
   const [r, g, b] = hexRgb(hex).map((c) => c / 255)
   const max = Math.max(r, g, b)
@@ -560,6 +592,14 @@ function numCacheXml(values: (number | null)[], f: string): string {
  * Pass `externalDataRId` to wire the c:externalData relationship; omit it when
  * the workbook will be added in a separate step.
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-412
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=NewChartDataAndRelId | out=ChartPartXmlFragment | does_not=own_decision
+ */
 export function buildChartPartXml(chart: NewChart, externalDataRId?: string): string {
   const rows = chart.categories.length
   const sers = chart.series
@@ -633,6 +673,14 @@ export interface ChartPatch {
  * patch cannot anchor (missing title, missing cache point) is left as-is.
  * The embedded workbook is intentionally not touched: Word renders from
  * these caches, but "Edit Data" will show the original sheet numbers.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-411
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ChartPartXmlAndChartPatch | out=PatchedChartPartXml | does_not=own_decision
  */
 export function patchChartPartXml(xml: string, patch: ChartPatch): string {
   // a text-less title (auto title / strRef with no rich body) has no a:t to
@@ -807,6 +855,14 @@ const xlsxColLetter = (i: number) => String.fromCharCode(65 + i)
  *   A2 (cat0) | B2 (val 0,0)    | C2 (val 1,0)   ...
  *   A3 (cat1) | B3 (val 0,1)    | C3 (val 1,1)   ...
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-410
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ChartCategoriesAndSeries | out=ChartWorkbookXlsxBase64 | does_not=own_decision
+ */
 export async function buildChartWorkbookXlsxBase64(
   categories: string[],
   series: Array<{ name: string; values: (number | null)[] }>,
@@ -915,6 +971,14 @@ async function zipToBase64(zip: JSZip): Promise<string> {
  * Patch the Sheet1 sheetData inside an embedded xlsx file (base64).
  * Rewrites category column A and each series column with the provided values.
  * Returns the updated base64, or null on failure.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-409
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ExistingXlsxBase64AndSeries | out=PatchedWorkbookXlsxBase64 | does_not=own_decision
  */
 export async function patchChartWorkbookXlsxBase64(
   base64: string,

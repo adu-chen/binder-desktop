@@ -658,3 +658,131 @@ codes: UTIL-DOC-DOC-CONVERT-402
 已采取动作: 保留纯工具标注；锚点语义归调用方与 BR-ED-DATA-001/004。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-416
+文件: src/docxEngine/chart.ts
+分类: VALID_EMPTY
+原因: parseChartPartXml 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-415
+文件: src/docxEngine/chart.ts
+分类: VALID_EMPTY
+原因: shadeHex 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-414
+文件: src/docxEngine/chart.ts
+分类: VALID_EMPTY
+原因: tintHex 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-413
+文件: src/docxEngine/chart.ts
+分类: VALID_EMPTY
+原因: lumHex 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-412
+文件: src/docxEngine/chart.ts
+分类: VALID_EMPTY
+原因: buildChartPartXml 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-411
+文件: src/docxEngine/chart.ts
+分类: VALID_EMPTY
+原因: patchChartPartXml 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-410
+文件: src/docxEngine/chart.ts
+分类: VALID_EMPTY
+原因: buildChartWorkbookXlsxBase64 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-409
+文件: src/docxEngine/chart.ts
+分类: VALID_EMPTY
+原因: patchChartWorkbookXlsxBase64 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-424
+文件: src/docxEngine/parse-drawing-geometry.ts
+分类: VALID_EMPTY
+原因: lineBoxOf 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-423
+文件: src/docxEngine/parse-drawing-geometry.ts
+分类: VALID_EMPTY
+原因: colorNodeHex 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-422
+文件: src/docxEngine/parse-drawing-geometry.ts
+分类: VALID_EMPTY
+原因: topLevelDrawings 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-421
+文件: src/docxEngine/parse-drawing-geometry.ts
+分类: VALID_EMPTY
+原因: drawingAnchorMeta 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-420
+文件: src/docxEngine/parse-drawing-geometry.ts
+分类: VALID_EMPTY
+原因: resolveAnchorPagePos 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-419
+文件: src/docxEngine/parse-drawing-geometry.ts
+分类: VALID_EMPTY
+原因: gradFillApproxHex 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-418
+文件: src/docxEngine/parse-drawing-geometry.ts
+分类: VALID_EMPTY
+原因: w14TextFillHex 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-417
+文件: src/docxEngine/parse-drawing-geometry.ts
+分类: VALID_EMPTY
+原因: composeGroupCtm 为纯图表/绘图 XML 解析、颜色换算或 XML 构造，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；图表/绘图形状语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
