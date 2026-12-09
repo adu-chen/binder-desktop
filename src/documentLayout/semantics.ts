@@ -45,6 +45,14 @@ export type SectionSettings = Pick<
   | "marginLeftMm"
   | "columns"
 >;
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-038
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SectionSettings | out=NormalizedSectionSettings | does_not=own_decision
+ */
 export function sectionSettings(p: SectionSettings): SectionSettings {
   return {
     paperSize: p.paperSize,
@@ -93,6 +101,14 @@ export interface ResolvedPageNumberSlot {
 }
 
 /** 声明式解析某页的自动页码落点（支持奇偶页自动外侧/内侧镜像、独立底行与首页跳过）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-037
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageNumberRuleAndPageContext | out=PageNumberSlotValue | does_not=own_decision
+ */
 export function resolvePageNumberSlot(
   rule: PageNumberRule | null | undefined,
   ctx: { pageNumber: number; isFirstPage: boolean },
@@ -166,7 +182,23 @@ export interface DocumentLayoutMetadata {
   sections: LayoutSection[];
   sourceAnchors?: Record<string, number>;
 }
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-036
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TwipsValue | out=PixelsValue | does_not=own_decision
+ */
 export const twipsToPx = (n: number): number => n / 15;
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-035
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocumentLayoutMetadata | out=ValidatedLayoutContract | does_not=own_decision
+ */
 export function assertLayout(layout: DocumentLayoutMetadata): void {
   if (
     layout.schemaVersion !== 1 ||
@@ -197,6 +229,14 @@ export function assertLayout(layout: DocumentLayoutMetadata): void {
     );
   }
 }
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-034
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocumentLayoutMetadataAndSourceIndex | out=LayoutSection | does_not=own_decision
+ */
 export function sectionForSource(
   layout: DocumentLayoutMetadata,
   index: number,
@@ -209,6 +249,14 @@ export function sectionForSource(
     ) ?? layout.sections[0]
   );
 }
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-033
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocLikeNode | out=LeadingCoverPageBoolean | does_not=own_decision
+ */
 export function hasLeadingStandaloneCoverPage(docLike: unknown): boolean {
   if (!docLike || typeof docLike !== "object") return false;
   const maybePm = docLike as {
@@ -232,6 +280,14 @@ export function hasLeadingStandaloneCoverPage(docLike: unknown): boolean {
  * - 若显式指定了 `explicitTitlePage`（`true` 或 `false`），严格尊重显式值，绝不覆写；
  * - 若未显式指定（`undefined`），首块为独立封面页时默认返回 `true`，否则返回 `false`。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-032
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocLikeNodeAndExplicitTitlePage | out=EffectiveTitlePageBoolean | does_not=own_decision
+ */
 export function resolveEffectiveFirstPageTitlePg(
   docLike: unknown,
   explicitTitlePage: boolean | undefined,
@@ -240,6 +296,14 @@ export function resolveEffectiveFirstPageTitlePg(
   return hasLeadingStandaloneCoverPage(docLike);
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-031
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=LayoutSectionAndPagePosition | out=HeaderFooterVariantKey | does_not=own_decision
+ */
 export function pageVariant(
   section: LayoutSection,
   first: boolean,
@@ -252,6 +316,14 @@ export function pageVariant(
       ? "even"
       : "default";
 }
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-030
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageSetupMetaAndSectionVariant | out=ProjectedPageSetup | does_not=own_decision
+ */
 export function projectPageSetup(
   ps: PageSetupMeta,
   sectionId?: string,
@@ -477,6 +549,14 @@ export function updateSectionSettings(
 }
 
 /** Rebase source indices at the save boundary without replacing edited content or blockId. */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-029
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SavedHtmlAndLayoutMetadata | out=HtmlWithSourceAnchors | does_not=own_decision
+ */
 export function htmlWithSavedSourceAnchors(
   html: string,
   layout?: DocumentLayoutMetadata,
@@ -491,6 +571,14 @@ export function htmlWithSavedSourceAnchors(
   return parsed.body.innerHTML;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-028
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageNumberAndFormatName | out=FormattedPageNumberText | does_not=own_decision
+ */
 export function formatPageNumber(number: number, format: string): string {
   if (format === "upperRoman" || format === "lowerRoman") {
     if (number < 1 || number > 3999) return String(number);

@@ -226,3 +226,91 @@ codes: UTIL-ED-ED-EDIT-027
 已采取动作: 保留纯工具标注；分页呈现策略归调用方与 BR-ED-DATA-003。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-038
+文件: src/documentLayout/semantics.ts
+分类: VALID_EMPTY
+原因: sectionSettings 为纯元数据计算/校验函数，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与页眉页脚策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-037
+文件: src/documentLayout/semantics.ts
+分类: VALID_EMPTY
+原因: resolvePageNumberSlot 为纯元数据计算/校验函数，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与页眉页脚策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-036
+文件: src/documentLayout/semantics.ts
+分类: VALID_EMPTY
+原因: twipsToPx 为纯元数据计算/校验函数，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与页眉页脚策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-035
+文件: src/documentLayout/semantics.ts
+分类: VALID_EMPTY
+原因: assertLayout 为纯元数据计算/校验函数（校验不通过时抛错，但不变更任何状态），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与页眉页脚策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-034
+文件: src/documentLayout/semantics.ts
+分类: VALID_EMPTY
+原因: sectionForSource 为纯元数据计算/校验函数，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与页眉页脚策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-033
+文件: src/documentLayout/semantics.ts
+分类: VALID_EMPTY
+原因: hasLeadingStandaloneCoverPage 为纯元数据计算/校验函数，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与页眉页脚策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-032
+文件: src/documentLayout/semantics.ts
+分类: VALID_EMPTY
+原因: resolveEffectiveFirstPageTitlePg 为纯元数据计算/校验函数，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与页眉页脚策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-031
+文件: src/documentLayout/semantics.ts
+分类: VALID_EMPTY
+原因: pageVariant 为纯元数据计算/校验函数，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与页眉页脚策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-030
+文件: src/documentLayout/semantics.ts
+分类: VALID_EMPTY
+原因: projectPageSetup 为纯元数据计算/校验函数，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与页眉页脚策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-029
+文件: src/documentLayout/semantics.ts
+分类: VALID_EMPTY
+原因: htmlWithSavedSourceAnchors 为纯元数据计算/校验函数，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与页眉页脚策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-028
+文件: src/documentLayout/semantics.ts
+分类: VALID_EMPTY
+原因: formatPageNumber 为纯元数据计算/校验函数，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与页眉页脚策略归调用方与 BR-ED-DATA-003。
+需要人类介入: 否
+已解决: 否

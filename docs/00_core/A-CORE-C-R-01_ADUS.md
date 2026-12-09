@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T15:19:27.757Z -->
+<!-- 最后生成时间：2026-12-09T15:20:34.133Z -->
 
 ### 模块编码表
 
@@ -1621,8 +1621,19 @@
 | UTIL-ED-ED-EDIT-026 | UTIL | [] | src/documentLayout/pagination-slices.ts | 1625 | - |
 | UTIL-ED-ED-EDIT-027 | UTIL | [] | src/documentLayout/pagination-slices.ts | 1652 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-034 | RB | BR-ED-DATA-003 | src/documentLayout/resources.ts | 3 | - |
-| BR-DOC-DATA-002-RB-ED-ED-EDIT-030 | RB | BR-DOC-DATA-002 | src/documentLayout/semantics.ts | 296 | - |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-036 | RB | BR-ED-DATA-003 | src/documentLayout/semantics.ts | 537 | - |
+| UTIL-ED-ED-EDIT-038 | UTIL | [] | src/documentLayout/semantics.ts | 49 | - |
+| UTIL-ED-ED-EDIT-037 | UTIL | [] | src/documentLayout/semantics.ts | 105 | - |
+| UTIL-ED-ED-EDIT-036 | UTIL | [] | src/documentLayout/semantics.ts | 186 | - |
+| UTIL-ED-ED-EDIT-035 | UTIL | [] | src/documentLayout/semantics.ts | 195 | - |
+| UTIL-ED-ED-EDIT-034 | UTIL | [] | src/documentLayout/semantics.ts | 233 | - |
+| UTIL-ED-ED-EDIT-033 | UTIL | [] | src/documentLayout/semantics.ts | 253 | - |
+| UTIL-ED-ED-EDIT-032 | UTIL | [] | src/documentLayout/semantics.ts | 284 | - |
+| UTIL-ED-ED-EDIT-031 | UTIL | [] | src/documentLayout/semantics.ts | 300 | - |
+| UTIL-ED-ED-EDIT-030 | UTIL | [] | src/documentLayout/semantics.ts | 320 | - |
+| BR-DOC-DATA-002-RB-ED-ED-EDIT-030 | RB | BR-DOC-DATA-002 | src/documentLayout/semantics.ts | 368 | - |
+| UTIL-ED-ED-EDIT-029 | UTIL | [] | src/documentLayout/semantics.ts | 553 | - |
+| UTIL-ED-ED-EDIT-028 | UTIL | [] | src/documentLayout/semantics.ts | 575 | - |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-036 | RB | BR-ED-DATA-003 | src/documentLayout/semantics.ts | 625 | - |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-038, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-038 | QUERY | BR-ED-DATA-003, BR-PRV-DATA-002 | src/documentLayout/tocNavigation.ts | 20 | PRV-VIEW |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-115, BR-ED-DATA-003-DATA-ED-ED-EDIT-115 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/commentsPatch.ts | 51 | - |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-112, BR-ED-DATA-003-RB-ED-ED-EDIT-112 | RB | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/documentThemes.ts | 65 | - |
@@ -3024,7 +3035,7 @@
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-122, BR-ED-DATA-003-RB-ED-ED-EDIT-122 | RB | ED-EDIT | src/components/ed/PptxEditor.tsx | 191 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-312, BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-312 | EFFECT | ED-EDIT | src/components/ed/StylesGalleryDock.tsx | 16 |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-041, BR-DOC-DATA-002-GUARD-ED-ED-EDIT-041 | GUARD | ED-EDIT | src/components/ed/extensions/ProtectedDocxObject.ts | 106 |
-| BR-DOC-DATA-002-RB-ED-ED-EDIT-030 | RB | ED-EDIT | src/documentLayout/semantics.ts | 296 |
+| BR-DOC-DATA-002-RB-ED-ED-EDIT-030 | RB | ED-EDIT | src/documentLayout/semantics.ts | 368 |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-001-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-004-DATA-DOC-DOC-CONVERT-080 | DATA | DOC-CONVERT, ED-EDIT | src/docxEngine/blockAnchors.ts | 2 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-115, BR-ED-DATA-003-DATA-ED-ED-EDIT-115 | DATA | ED-EDIT | src/docxEngine/commentsPatch.ts | 51 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-112, BR-ED-DATA-003-RB-ED-ED-EDIT-112 | RB | ED-EDIT | src/docxEngine/documentThemes.ts | 65 |
@@ -3300,7 +3311,7 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-360 | EFFECT | ED-EDIT | src/documentLayout/pagination-slices.ts | 94 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-051, BR-PRV-DATA-002-RB-ED-ED-EDIT-051 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-slices.ts | 272 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-034 | RB | ED-EDIT | src/documentLayout/resources.ts | 3 |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-036 | RB | ED-EDIT | src/documentLayout/semantics.ts | 537 |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-036 | RB | ED-EDIT | src/documentLayout/semantics.ts | 625 |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-038, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-038 | QUERY | ED-EDIT, PRV-VIEW | src/documentLayout/tocNavigation.ts | 20 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-115, BR-ED-DATA-003-DATA-ED-ED-EDIT-115 | DATA | ED-EDIT | src/docxEngine/commentsPatch.ts | 51 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-112, BR-ED-DATA-003-RB-ED-ED-EDIT-112 | RB | ED-EDIT | src/docxEngine/documentThemes.ts | 65 |
@@ -5191,6 +5202,17 @@
 | UTIL-ED-ED-EDIT-025 | src/documentLayout/pagination-slices.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-026 | src/documentLayout/pagination-slices.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-027 | src/documentLayout/pagination-slices.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-038 | src/documentLayout/semantics.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-037 | src/documentLayout/semantics.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-036 | src/documentLayout/semantics.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-035 | src/documentLayout/semantics.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-034 | src/documentLayout/semantics.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-033 | src/documentLayout/semantics.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-032 | src/documentLayout/semantics.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-031 | src/documentLayout/semantics.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-030 | src/documentLayout/semantics.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-029 | src/documentLayout/semantics.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-028 | src/documentLayout/semantics.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

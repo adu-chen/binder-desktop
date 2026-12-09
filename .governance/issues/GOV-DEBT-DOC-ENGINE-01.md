@@ -21,7 +21,8 @@
 | **3（已交付）** | `src/documentLayout/pagination-sections.ts` | 19 | 18 UTIL + 1 EFFECT：`assignSections` 写 block.section，绑定 `BR-ED-DATA-003` |
 | 4 | `src/docxEngine/v2SessionStore.ts` | 26 | 状态存储，需绑定 `BR-CORE-STATE-*` / `BR-ED-DATA-*` |
 | **4（已交付）** | `src/documentLayout/pagination-slices.ts` | 11 | 9 UTIL + 2 EFFECT：`applyLiftTops`/`markTableSeamSlices` 绑定 `BR-ED-DATA-003` |
-| 5 | 其余 44 个文件 | 189 | 按文件规模推进 |
+| **5（已交付）** | `src/documentLayout/semantics.ts` | 11 | 全部 UTIL（含 `assertLayout` 校验：抛错但不变更状态） |
+| 6 | 其余 43 个文件 | 178 | 按文件规模推进 |
 
 ## 3. 批次 1 明细
 
