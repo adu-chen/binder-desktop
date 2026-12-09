@@ -108,6 +108,14 @@ async function prepareImagePayloads(file: File): Promise<{
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-005-API-REF-REF-INJECT-007
+ * type:     API
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-005
+ * boundary: in=BrowserFile | out=StagedAttachment | does_not=own_db_truth | consumer=BR-REF-DATA-005
+ */
 export async function stageBrowserFileAttachment(
   sessionId: string,
   file: File,
@@ -134,6 +142,14 @@ export async function stageBrowserFileAttachment(
   });
 }
 
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-005-API-REF-REF-INJECT-008
+ * type:     API
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-005
+ * boundary: in=WorkspaceFilePath | out=StagedAttachment | does_not=own_db_truth | consumer=BR-REF-DATA-005
+ */
 export async function stageWorkspaceFileAttachment(
   sessionId: string,
   relPath: string,
@@ -148,6 +164,14 @@ export async function stageWorkspaceFileAttachment(
   });
 }
 
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-005-EFFECT-REF-REF-INJECT-008
+ * type:     EFFECT
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-005
+ * boundary: in=AttachmentId | out=AttachmentUnstaged | effect=memory | does_not=own_db_truth | consumer=BR-REF-DATA-005
+ */
 export async function unstageAttachment(
   sessionId: string,
   attachmentId: string,
@@ -161,6 +185,14 @@ export async function unstageAttachment(
 
 /**
  * 按需从后端私有暂存仓或工作区读取高清图片预览 Data URI（供 Lightbox 放大查看，不写 localStorage）。
+ */
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-005-QUERY-REF-REF-INJECT-002
+ * type:     QUERY
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-005
+ * boundary: in=AttachmentId | out=AttachmentPreviewOrNull | does_not=own_db_truth | consumer=BR-REF-DATA-005
  */
 export async function readAttachmentPreview(
   sessionId: string,
@@ -232,6 +264,14 @@ function resolveCurrentWindowLabel(): string | undefined {
  * 传入当前窗口标签 `windowLabel`，确保悬浮窗开启「截屏时隐藏当前窗口」仅隐藏该悬浮窗本身。
  * 用户按 Esc 取消由后端返回 `SYS_SCREEN_CAPTURE_CANCELLED`，调用方应静默处理。
  */
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-005-API-REF-REF-INJECT-009
+ * type:     API
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-005
+ * boundary: in=ScreenCaptureOptions | out=StagedScreenCapture | does_not=own_db_truth | consumer=BR-REF-DATA-005
+ */
 export async function captureScreenAttachment(
   sessionId: string,
   mode: ScreenCaptureMode,
@@ -256,6 +296,14 @@ export async function captureScreenAttachment(
 /**
  * 把（标注后的）PNG 写入系统剪贴板，供用户直接在任意应用里 Cmd+V 粘贴。
  * 走 macOS NSPasteboard（后端 osascript），不依赖浏览器用户手势。
+ */
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-005-EFFECT-REF-REF-INJECT-009
+ * type:     EFFECT
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-005
+ * boundary: in=ImageBytesAndMime | out=ImageCopiedToClipboard | effect=memory | does_not=own_db_truth | consumer=BR-REF-DATA-005
  */
 export async function copyImageToClipboard(
   file: Blob,

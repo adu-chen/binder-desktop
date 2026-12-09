@@ -53,6 +53,14 @@ function broadcastDragEvent(event: string, payload: unknown): void {
  * 其他窗口提前写入本地 sessionStore；macOS WKWebView 跨窗口 drop 仅保留 text/plain 的
  * `binder-ref:<id>` marker，落点窗口即可同步命中 resolveReferenceDrag。
  */
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-005-EFFECT-REF-REF-INJECT-010
+ * type:     EFFECT
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-005
+ * boundary: in=NoInput | out=DragBridgeDisposer | effect=memory | does_not=own_db_truth | consumer=BR-REF-DATA-005
+ */
 export function initReferenceDragBridge(): () => void {
   if (!isTauriRuntime()) return () => {};
   let disposed = false;
@@ -179,6 +187,14 @@ function safeGetData(dataTransfer: Pick<DataTransfer, "getData">, type: string):
 }
 
 /** 拖拽结束（drop 命中 / dragend / dragcancel / 超时）后清理会话。 */
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-005-EFFECT-REF-REF-INJECT-011
+ * type:     EFFECT
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-005
+ * boundary: in=DragSessionId | out=DragEnded | effect=memory | does_not=own_db_truth | consumer=BR-REF-DATA-005
+ */
 export function endReferenceDrag(id: string): void {
   if (!id) return;
   sessionStore.delete(id);
@@ -186,6 +202,14 @@ export function endReferenceDrag(id: string): void {
 }
 
 /** 测试辅助：清空全部会话。 */
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-005-EFFECT-REF-REF-INJECT-012
+ * type:     EFFECT
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-005
+ * boundary: in=NoInput | out=DragSessionsCleared | effect=memory | does_not=own_db_truth | consumer=BR-REF-DATA-005
+ */
 export function clearDragSessions(): void {
   sessionStore.clear();
 }

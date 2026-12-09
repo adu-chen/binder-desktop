@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:42:31.756Z -->
+<!-- 最后生成时间：2026-12-09T18:46:17.821Z -->
 
 ### 模块编码表
 
@@ -939,7 +939,7 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
-| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-004 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src/services/referencePayloadAttachments.ts | 195 | - |
+| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-004 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src/services/referencePayloadAttachments.ts | 227 | - |
 | BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-005 | QUERY | BR-AG-DATA-019 term_ref: TERM-AG-031 | src/store/modelStore.ts | 266 | - |
 | BR-AG-DATA-007-QUERY-AG-AG-MODEL-CATALOG-013 | QUERY | BR-AG-DATA-007 term_ref: TERM-AG-010 | src/store/modelStore.ts | 414 | AG-ASSIST, AG-TURN |
 | BR-AG-DATA-006-EFFECT-AG-AG-MODEL-CATALOG-006 | EFFECT | BR-AG-DATA-006 term_ref: TERM-AG-010 | src/store/modelStore.ts | 440 | - |
@@ -2758,13 +2758,40 @@
 | --- | --- | --- | --- | --- | --- |
 | BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | BR-REF-DATA-004 term_ref: TERM-REF-004, TERM-REF-003 | src/components/ag/Composer.tsx | 95 | - |
 | BR-REF-DATA-003-DATA-REF-REF-INJECT-005 | DATA | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referenceDrag.ts | 2 | - |
-| BR-REF-DATA-003-GUARD-REF-REF-INJECT-004 | GUARD | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referenceDrag.ts | 110 | - |
-| BR-REF-DATA-003-GUARD-REF-REF-INJECT-005 | GUARD | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referenceDrag.ts | 133 | - |
+| BR-REF-DATA-005-EFFECT-REF-REF-INJECT-010 | EFFECT | BR-REF-DATA-005 | src/services/referenceDrag.ts | 57 | - |
+| BR-REF-DATA-003-GUARD-REF-REF-INJECT-004 | GUARD | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referenceDrag.ts | 118 | - |
+| BR-REF-DATA-003-GUARD-REF-REF-INJECT-005 | GUARD | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referenceDrag.ts | 141 | - |
+| BR-REF-DATA-005-EFFECT-REF-REF-INJECT-011 | EFFECT | BR-REF-DATA-005 | src/services/referenceDrag.ts | 191 | - |
+| BR-REF-DATA-005-EFFECT-REF-REF-INJECT-012 | EFFECT | BR-REF-DATA-005 | src/services/referenceDrag.ts | 206 | - |
 | BR-REF-DATA-003-DATA-REF-REF-INJECT-006, BR-SYS-DATA-002-DATA-REF-REF-INJECT-006 | DATA | BR-REF-DATA-003, BR-SYS-DATA-002 term_ref: TERM-REF-003 | src/services/referencePayload.ts | 2 | - |
-| BR-REF-DATA-003-GUARD-REF-REF-INJECT-006 | GUARD | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referencePayload.ts | 170 | - |
-| BR-REF-DATA-003-GUARD-REF-REF-INJECT-007 | GUARD | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referencePayload.ts | 231 | - |
-| BR-REF-DATA-004-RB-REF-REF-INJECT-001 | RB | BR-REF-DATA-004 term_ref: TERM-REF-004, TERM-REF-003 | src/services/referencePayload.ts | 530 | - |
+| UTIL-REF-REF-INJECT-001 | UTIL | [] | src/services/referencePayload.ts | 113 | - |
+| UTIL-REF-REF-INJECT-002 | UTIL | [] | src/services/referencePayload.ts | 127 | - |
+| BR-REF-DATA-003-GUARD-REF-REF-INJECT-006 | GUARD | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referencePayload.ts | 186 | - |
+| UTIL-REF-REF-INJECT-003 | UTIL | [] | src/services/referencePayload.ts | 243 | - |
+| BR-REF-DATA-003-GUARD-REF-REF-INJECT-007 | GUARD | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referencePayload.ts | 255 | - |
+| UTIL-REF-REF-INJECT-004 | UTIL | [] | src/services/referencePayload.ts | 364 | - |
+| UTIL-REF-REF-INJECT-005 | UTIL | [] | src/services/referencePayload.ts | 380 | - |
+| BR-REF-DATA-004-EFFECT-REF-REF-INJECT-004 | EFFECT | BR-REF-DATA-004 | src/services/referencePayload.ts | 399 | - |
+| BR-REF-DATA-004-EFFECT-REF-REF-INJECT-005 | EFFECT | BR-REF-DATA-004 | src/services/referencePayload.ts | 411 | - |
+| BR-REF-DATA-004-EFFECT-REF-REF-INJECT-006 | EFFECT | BR-REF-DATA-004 | src/services/referencePayload.ts | 423 | - |
+| UTIL-REF-REF-INJECT-006 | UTIL | [] | src/services/referencePayload.ts | 439 | - |
+| UTIL-REF-REF-INJECT-007 | UTIL | [] | src/services/referencePayload.ts | 469 | - |
+| UTIL-REF-REF-INJECT-008 | UTIL | [] | src/services/referencePayload.ts | 486 | - |
+| UTIL-REF-REF-INJECT-009 | UTIL | [] | src/services/referencePayload.ts | 509 | - |
+| UTIL-REF-REF-INJECT-010 | UTIL | [] | src/services/referencePayload.ts | 553 | - |
+| BR-REF-DATA-002-EFFECT-REF-REF-INJECT-007 | EFFECT | BR-REF-DATA-002 | src/services/referencePayload.ts | 584 | - |
+| BR-REF-DATA-002-QUERY-REF-REF-INJECT-001 | QUERY | BR-REF-DATA-002 | src/services/referencePayload.ts | 597 | - |
+| UTIL-REF-REF-INJECT-011 | UTIL | [] | src/services/referencePayload.ts | 615 | - |
+| UTIL-REF-REF-INJECT-012 | UTIL | [] | src/services/referencePayload.ts | 634 | - |
+| UTIL-REF-REF-INJECT-013 | UTIL | [] | src/services/referencePayload.ts | 654 | - |
+| BR-REF-DATA-004-RB-REF-REF-INJECT-001 | RB | BR-REF-DATA-004 term_ref: TERM-REF-004, TERM-REF-003 | src/services/referencePayload.ts | 674 | - |
 | BR-REF-DATA-005-EFFECT-REF-REF-INJECT-003 | EFFECT | BR-REF-DATA-005 term_ref: TERM-REF-006 | src/services/referencePayloadAttachments.ts | 2 | - |
+| BR-REF-DATA-005-API-REF-REF-INJECT-007 | API | BR-REF-DATA-005 | src/services/referencePayloadAttachments.ts | 112 | - |
+| BR-REF-DATA-005-API-REF-REF-INJECT-008 | API | BR-REF-DATA-005 | src/services/referencePayloadAttachments.ts | 146 | - |
+| BR-REF-DATA-005-EFFECT-REF-REF-INJECT-008 | EFFECT | BR-REF-DATA-005 | src/services/referencePayloadAttachments.ts | 168 | - |
+| BR-REF-DATA-005-QUERY-REF-REF-INJECT-002 | QUERY | BR-REF-DATA-005 | src/services/referencePayloadAttachments.ts | 190 | - |
+| BR-REF-DATA-005-API-REF-REF-INJECT-009 | API | BR-REF-DATA-005 | src/services/referencePayloadAttachments.ts | 268 | - |
+| BR-REF-DATA-005-EFFECT-REF-REF-INJECT-009 | EFFECT | BR-REF-DATA-005 | src/services/referencePayloadAttachments.ts | 301 | - |
 | BR-REF-DATA-005-EFFECT-REF-REF-INJECT-001, BR-SYS-DATA-011-EFFECT-REF-REF-INJECT-001 | EFFECT | BR-REF-DATA-005, BR-SYS-DATA-011 term_ref: TERM-REF-006 | src-tauri/src/ag/attachments.rs | 213 | - |
 | BR-REF-DATA-005-EFFECT-REF-REF-INJECT-002 | EFFECT | BR-REF-DATA-005 term_ref: TERM-REF-006 | src-tauri/src/ag/attachments.rs | 400 | - |
 | BR-REF-DATA-005-QUERY-REF-REF-INJECT-004 | QUERY | BR-REF-DATA-005 term_ref: TERM-REF-006 | src-tauri/src/ag/attachments.rs | 665 | - |
@@ -3329,7 +3356,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-004 | QUERY | AG-MODEL-CATALOG | src/services/referencePayloadAttachments.ts | 195 |
+| BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-004 | QUERY | AG-MODEL-CATALOG | src/services/referencePayloadAttachments.ts | 227 |
 | BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-005 | QUERY | AG-MODEL-CATALOG | src/store/modelStore.ts | 266 |
 | BR-AG-DATA-019-QUERY-AG-AG-MODEL-CATALOG-003 | QUERY | AG-MODEL-CATALOG | src-tauri/src/ag/vision_tools.rs | 39 |
 | BR-AG-DATA-019-EFFECT-ENT-AG-MODEL-CATALOG-008 | EFFECT | AG-MODEL-CATALOG | src-tauri/src/ent/gateway/catalog.rs | 120 |
@@ -5226,6 +5253,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-REF-DATA-002-EFFECT-REF-REF-INJECT-007 | EFFECT | REF-INJECT | src/services/referencePayload.ts | 584 |
+| BR-REF-DATA-002-QUERY-REF-REF-INJECT-001 | QUERY | REF-INJECT | src/services/referencePayload.ts | 597 |
 | BR-REF-DATA-002-DATA-REF-REF-INJECT-001 | DATA | REF-INJECT | src-tauri/src/reference/inject.rs | 75 |
 | BR-REF-DATA-002-API-REF-REF-INJECT-004, BR-REF-VERIFY-001-API-REF-REF-INJECT-004 | API | REF-INJECT | src-tauri/src/reference/routes.rs | 187 |
 
@@ -5241,24 +5270,41 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-REF-DATA-003-DATA-REF-REF-INJECT-005 | DATA | REF-INJECT | src/services/referenceDrag.ts | 2 |
-| BR-REF-DATA-003-GUARD-REF-REF-INJECT-004 | GUARD | REF-INJECT | src/services/referenceDrag.ts | 110 |
-| BR-REF-DATA-003-GUARD-REF-REF-INJECT-005 | GUARD | REF-INJECT | src/services/referenceDrag.ts | 133 |
-| BR-REF-DATA-003-GUARD-REF-REF-INJECT-006 | GUARD | REF-INJECT | src/services/referencePayload.ts | 170 |
-| BR-REF-DATA-003-GUARD-REF-REF-INJECT-007 | GUARD | REF-INJECT | src/services/referencePayload.ts | 231 |
+| BR-REF-DATA-003-GUARD-REF-REF-INJECT-004 | GUARD | REF-INJECT | src/services/referenceDrag.ts | 118 |
+| BR-REF-DATA-003-GUARD-REF-REF-INJECT-005 | GUARD | REF-INJECT | src/services/referenceDrag.ts | 141 |
+| BR-REF-DATA-003-GUARD-REF-REF-INJECT-006 | GUARD | REF-INJECT | src/services/referencePayload.ts | 186 |
+| BR-REF-DATA-003-GUARD-REF-REF-INJECT-007 | GUARD | REF-INJECT | src/services/referencePayload.ts | 255 |
 | BR-REF-DATA-003-DATA-REF-REF-INJECT-003 | DATA | REF-INJECT | src-tauri/src/reference/context.rs | 36 |
 | BR-REF-DATA-003-DATA-REF-REF-INJECT-004 | DATA | REF-INJECT | src-tauri/src/reference/context.rs | 322 |
+
+#### BR-REF-DATA-004
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-REF-DATA-004-EFFECT-REF-REF-INJECT-004 | EFFECT | REF-INJECT | src/services/referencePayload.ts | 399 |
+| BR-REF-DATA-004-EFFECT-REF-REF-INJECT-005 | EFFECT | REF-INJECT | src/services/referencePayload.ts | 411 |
+| BR-REF-DATA-004-EFFECT-REF-REF-INJECT-006 | EFFECT | REF-INJECT | src/services/referencePayload.ts | 423 |
 
 #### BR-REF-DATA-004 term_ref: TERM-REF-004
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | REF-INJECT | src/components/ag/Composer.tsx | 95 |
-| BR-REF-DATA-004-RB-REF-REF-INJECT-001 | RB | REF-INJECT | src/services/referencePayload.ts | 530 |
+| BR-REF-DATA-004-RB-REF-REF-INJECT-001 | RB | REF-INJECT | src/services/referencePayload.ts | 674 |
 
 #### BR-REF-DATA-005
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-REF-DATA-005-EFFECT-REF-REF-INJECT-010 | EFFECT | REF-INJECT | src/services/referenceDrag.ts | 57 |
+| BR-REF-DATA-005-EFFECT-REF-REF-INJECT-011 | EFFECT | REF-INJECT | src/services/referenceDrag.ts | 191 |
+| BR-REF-DATA-005-EFFECT-REF-REF-INJECT-012 | EFFECT | REF-INJECT | src/services/referenceDrag.ts | 206 |
+| BR-REF-DATA-005-API-REF-REF-INJECT-007 | API | REF-INJECT | src/services/referencePayloadAttachments.ts | 112 |
+| BR-REF-DATA-005-API-REF-REF-INJECT-008 | API | REF-INJECT | src/services/referencePayloadAttachments.ts | 146 |
+| BR-REF-DATA-005-EFFECT-REF-REF-INJECT-008 | EFFECT | REF-INJECT | src/services/referencePayloadAttachments.ts | 168 |
+| BR-REF-DATA-005-QUERY-REF-REF-INJECT-002 | QUERY | REF-INJECT | src/services/referencePayloadAttachments.ts | 190 |
+| BR-REF-DATA-005-API-REF-REF-INJECT-009 | API | REF-INJECT | src/services/referencePayloadAttachments.ts | 268 |
+| BR-REF-DATA-005-EFFECT-REF-REF-INJECT-009 | EFFECT | REF-INJECT | src/services/referencePayloadAttachments.ts | 301 |
 | BR-REF-DATA-005-EFFECT-REF-REF-INJECT-001, BR-SYS-DATA-011-EFFECT-REF-REF-INJECT-001 | EFFECT | REF-INJECT | src-tauri/src/ag/attachments.rs | 213 |
 
 #### BR-REF-DATA-005 term_ref: TERM-REF-006
@@ -6482,7 +6528,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | REF-INJECT | src/components/ag/Composer.tsx | 95 |
-| BR-REF-DATA-004-RB-REF-REF-INJECT-001 | RB | REF-INJECT | src/services/referencePayload.ts | 530 |
+| BR-REF-DATA-004-RB-REF-REF-INJECT-001 | RB | REF-INJECT | src/services/referencePayload.ts | 674 |
 | BR-AG-DATA-003-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-007-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-008-DATA-AG-AG-TARGETSET-001 | DATA | AG-TURN, AG-TOOL | src-tauri/src/ag/target_set.rs | 32 |
 
 #### TERM-REF-005
@@ -7261,6 +7307,19 @@
 | UTIL-PRV-PRV-VIEW-090 | src/components/prv/pptx-renderer/fontAliases.ts | VALID_EMPTY | 否 |
 | UTIL-PRV-PRV-VIEW-091 | src/components/prv/pptx-parser/zip.ts | VALID_EMPTY | 否 |
 | UTIL-PRV-PRV-VIEW-092 | src/components/prv/pptx-parser/zip.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-001 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-002 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-003 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-004 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-005 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-006 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-007 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-008 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-009 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-010 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-011 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-012 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-013 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-ACTION-BUS-001 | src/services/surfaces/domPrimitives.ts | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-ACTION-BUS-002 | src/services/surfaces/domPrimitives.ts | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-ACTION-BUS-003 | src/services/surfaces/domPrimitives.ts | VALID_EMPTY | 否 |

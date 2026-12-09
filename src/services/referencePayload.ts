@@ -109,12 +109,28 @@ export interface StagedAttachmentRef {
 
 const IMAGE_ATTACHMENT_EXT = new Set(["png", "jpg", "jpeg", "webp"]);
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-001
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=FileNameText | out=ImageFileNameBoolean | does_not=own_decision
+ */
 export function isImageFileName(name: string): boolean {
   const dot = name.lastIndexOf(".");
   if (dot < 0) return false;
   return IMAGE_ATTACHMENT_EXT.has(name.slice(dot + 1).toLowerCase());
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-002
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=FileValue | out=ImageFileBoolean | does_not=own_decision
+ */
 export function isImageFile(file: Pick<File, "name" | "type">): boolean {
   const t = (file.type || "").toLowerCase();
   if (t === "image/png" || t === "image/jpeg" || t === "image/webp") return true;
@@ -223,6 +239,14 @@ export function dataTransferHasType(dataTransfer: TransferTypesLike, type: strin
   return false;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-003
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=DataTransferAndTypes | out=HasTypeBoolean | does_not=own_decision
+ */
 export function dataTransferHasAnyType(dataTransfer: TransferTypesLike, types: readonly string[]): boolean {
   return types.some((type) => dataTransferHasType(dataTransfer, type));
 }
@@ -336,6 +360,14 @@ export function coerceReferencePayload(value: unknown): ReferencePayload | null 
   }
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-004
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=DocumentRefInput | out=DocReferencePayload | does_not=own_decision
+ */
 export function makeDocReference(relPath: string, label?: string): ReferencePayload {
   return { kind: "doc", relPath, ...(label ? { label } : {}) };
 }
@@ -343,6 +375,14 @@ export function makeDocReference(relPath: string, label?: string): ReferencePayl
 /**
  * MemorySelectionRef（TERM-AST-002 / BR-SYS-DATA-007）：用户显式选择的记忆条目 → data-only 引用快照，
  * 仅当前回合 payload（不写回 AST、跨会话不串）。title 缺省用 kind 语义兜底。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-005
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=MemoryRefInput | out=MemoryReferencePayload | does_not=own_decision
  */
 export function makeMemoryReference(entryId: string, title: string, content: string): ReferencePayload {
   return { kind: "memory", entryId, title: title || "记忆条目", content };
@@ -355,14 +395,38 @@ export function makeMemoryReference(entryId: string, title: string, content: str
 let referenceInsertHandler: ((payload: ReferencePayload) => void) | null = null;
 let referenceInsertFallback: ((payload: ReferencePayload) => void) | null = null;
 
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-004-EFFECT-REF-REF-INJECT-004
+ * type:     EFFECT
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-004
+ * boundary: in=InsertHandler | out=RegisteredDisposer | effect=memory | does_not=own_db_truth | consumer=BR-REF-DATA-004
+ */
 export function registerReferenceInsertHandler(handler: ((payload: ReferencePayload) => void) | null): void {
   referenceInsertHandler = handler;
 }
 
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-004-EFFECT-REF-REF-INJECT-005
+ * type:     EFFECT
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-004
+ * boundary: in=InsertFallback | out=RegisteredFallbackDisposer | effect=memory | does_not=own_db_truth | consumer=BR-REF-DATA-004
+ */
 export function registerReferenceInsertFallback(handler: ((payload: ReferencePayload) => void) | null): void {
   referenceInsertFallback = handler;
 }
 
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-004-EFFECT-REF-REF-INJECT-006
+ * type:     EFFECT
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-004
+ * boundary: in=ReferencePayload | out=InsertRequestHandled | effect=memory | does_not=own_db_truth | consumer=BR-REF-DATA-004
+ */
 export function requestReferenceInsert(payload: ReferencePayload): void {
   if (referenceInsertHandler) {
     referenceInsertHandler(payload);
@@ -371,6 +435,14 @@ export function requestReferenceInsert(payload: ReferencePayload): void {
   }
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-006
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=SelectionRefInput | out=SelectionReferencePayload | does_not=own_decision
+ */
 export function makeSelectionReference(ref: {
   path: string;
   blockId: string;
@@ -393,6 +465,14 @@ export function makeSelectionReference(ref: {
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-007
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=ReferencePayload | out=ReferenceTokenText | does_not=own_decision
+ */
 export function makeReferenceToken(payload: ReferencePayload): ReferenceTokenAttrs {
   return {
     refId: uid(),
@@ -402,6 +482,14 @@ export function makeReferenceToken(payload: ReferencePayload): ReferenceTokenAtt
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-008
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=LongTextValue | out=LongTextMetadata | does_not=own_decision
+ */
 export function longTextMeta(text: string, charCount?: number): {
   charCount: number;
   lineCount: number;
@@ -417,6 +505,14 @@ export function longTextMeta(text: string, charCount?: number): {
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-009
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=ReferencePayload | out=ReferenceLabelText | does_not=own_decision
+ */
 export function referenceLabel(payload: ReferencePayload): string {
   if (payload.label) return payload.label;
   switch (payload.kind) {
@@ -453,6 +549,14 @@ export function referenceLabel(payload: ReferencePayload): string {
   }
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-010
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=ReferencePayload | out=ReferenceKeyText | does_not=own_decision
+ */
 export function referenceKey(payload: ReferencePayload): string {
   switch (payload.kind) {
     case "doc":
@@ -476,11 +580,27 @@ export function referenceKey(payload: ReferencePayload): string {
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-002-EFFECT-REF-REF-INJECT-007
+ * type:     EFFECT
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-002
+ * boundary: in=DataTransferAndPayload | out=PayloadWritten | effect=memory | does_not=own_db_truth | consumer=BR-REF-DATA-002
+ */
 export function writeReferencePayloadData(dataTransfer: WritableTransferLike, payload: ReferencePayload): void {
   dataTransfer.setData(REFERENCE_MIME, JSON.stringify(payload));
   dataTransfer.setData("text/plain", referenceLabel(payload));
 }
 
+/**
+ * @GOV
+ * codes:    BR-REF-DATA-002-QUERY-REF-REF-INJECT-001
+ * type:     QUERY
+ * chain:    REF-INJECT
+ * rules:    BR-REF-DATA-002
+ * boundary: in=DataTransfer | out=ReferencePayloadOrNull | does_not=own_db_truth | consumer=BR-REF-DATA-002
+ */
 export function readReferencePayloadData(dataTransfer: TransferLike): ReferencePayload | null {
   const raw = dataTransfer.getData(REFERENCE_MIME);
   if (!raw) return null;
@@ -491,6 +611,14 @@ export function readReferencePayloadData(dataTransfer: TransferLike): ReferenceP
   }
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-011
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=RawText | out=UrlLikelihoodBoolean | does_not=own_decision
+ */
 export function isLikelyUrl(text: string): boolean {
   const clean = text.trim();
   try {
@@ -502,6 +630,14 @@ export function isLikelyUrl(text: string): boolean {
 }
 
 /** 从 file:// URL 提取文件名（F5 外部文件拖入的 text/uri-list 兜底）；非 file:// 返回 null。 */
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-012
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=FileUrlText | out=FileNameText | does_not=own_decision
+ */
 export function fileNameFromFileUrl(text: string): string | null {
   const clean = text.trim();
   try {
@@ -514,6 +650,14 @@ export function fileNameFromFileUrl(text: string): string | null {
   }
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-013
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=PlainTextPaste | out=ReferencePayloadOrNull | does_not=own_decision
+ */
 export function referenceFromPlainTextPaste(text: string): ReferencePayload | null {
   const clean = text.trim();
   if (!clean) return null;
