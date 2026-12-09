@@ -32,6 +32,14 @@ export const DEFAULT_FUNCTION_PLOT_SPEC: FunctionPlotSpec = {
 };
 
 /** 从节点 attrs.fnPlotSpec 或 alt 元数据解析合法函数图像规格；非函数图像返回 null。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-345
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawFunctionPlotText | out=FunctionPlotSpecOrNull | does_not=own_decision
+ */
 export function parseFunctionPlotSpec(rawSpec: unknown, alt?: unknown): FunctionPlotSpec | null {
   const json =
     typeof rawSpec === "string" && rawSpec.trim()
@@ -60,6 +68,14 @@ export function parseFunctionPlotSpec(rawSpec: unknown, alt?: unknown): Function
 }
 
 /** 按 FunctionPlotSpec 生成 SVG 字符串（供弹窗预览与动态工具栏即时重绘共用）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-346
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=FunctionPlotSpec | out=FunctionPlotSvgText | does_not=own_decision
+ */
 export function buildSvgFromFunctionPlotSpec(spec: FunctionPlotSpec): string {
   const list = spec.expressions.split("\n").map((line) => line.trim()).filter(Boolean);
   if (!list.length) throw new Error("请填写至少一个表达式");
@@ -80,6 +96,14 @@ export function buildSvgFromFunctionPlotSpec(spec: FunctionPlotSpec): string {
 }
 
 /** 将 SVG 字符串光栅化为 2x 高分 PNG Data URL（供 DOCX word/media/ 稳定落盘与渲染，失败回退 null）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-API-ED-ED-EDIT-366
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=SvgTextAndOptions | out=PngDataUrl | does_not=own_db_truth
+ */
 export async function rasterizeSvgToPngDataUrl(
   svg: string,
   width = 480,
@@ -121,6 +145,14 @@ interface FunctionPlotDialogProps {
 }
 
 /** 插入/二次编辑函数图像：表达式 + 范围 + 样式（颜色/线粗/网格/标题）→ 预览 → 高分 PNG 落盘插入（VULN-P0-02）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-RB-ED-ED-EDIT-364
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=FunctionPlotDialogProps | out=FunctionPlotDialogSurface | does_not=own_db_truth
+ */
 export function FunctionPlotDialog({ open, onClose, onInsert, initialSpec }: FunctionPlotDialogProps) {
   const [expressions, setExpressions] = useState(DEFAULT_FUNCTION_PLOT_SPEC.expressions);
   const [xMin, setXMin] = useState(DEFAULT_FUNCTION_PLOT_SPEC.xMin);

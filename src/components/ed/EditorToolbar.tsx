@@ -702,6 +702,14 @@ function RibbonIconButton({ icon, title, onClick, active, disabled }: {
 }
 
 /** 大按钮：占两行高，图标 + 名称；用于格式刷、插入对象等主操作。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-RB-ED-ED-EDIT-365
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=RibbonButtonProps | out=RibbonBigButtonSurface | does_not=own_db_truth
+ */
 export function RibbonBigButton({ icon, label, title, onClick, active, disabled }: {
   icon: ToolIconName;
   label: string;
@@ -728,6 +736,14 @@ export function RibbonBigButton({ icon, label, title, onClick, active, disabled 
 }
 
 /** 中按钮：图标 + 短名称，用于需要避免歧义的动作。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-RB-ED-ED-EDIT-366
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=RibbonButtonProps | out=RibbonMedButtonSurface | does_not=own_db_truth
+ */
 export function RibbonMedButton({ icon, label, title, onClick, active, disabled }: {
   icon: ToolIconName;
   label: string;
@@ -754,6 +770,14 @@ export function RibbonMedButton({ icon, label, title, onClick, active, disabled 
 }
 
 /** 统一功能区分组：带底部极细分组名，与动态上下文分组保持一致。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-RB-ED-ED-EDIT-367
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=RibbonGroupProps | out=RibbonGroupSurface | does_not=own_db_truth
+ */
 export function RibbonGroup({ label, ariaLabel, children }: { label: string; ariaLabel?: string; children: ReactNode }) {
   return (
     <div className="ed-rb-group" role="group" aria-label={ariaLabel ?? label}>
@@ -764,6 +788,14 @@ export function RibbonGroup({ label, ariaLabel, children }: { label: string; ari
 }
 
 /** 图标弹出菜单：保留原生 details 可访问语义，展开时紧锁触发按钮正下方，外部 pointer/focus 关闭。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-RB-ED-ED-EDIT-368
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=RibbonMenuProps | out=RibbonMenuSurface | does_not=own_db_truth
+ */
 export function RibbonMenu({ icon, title, label, big, hideCaret, onOpenChange, children }: {
   icon: ToolIconName;
   title: string;
@@ -935,6 +967,14 @@ export interface RibbonDropdownOption {
 }
 
 /** 统一 macOS 毛玻璃细线框下拉组件：紧锁按钮正下方，兼容隐藏 select 测试查询。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-005-RB-ED-ED-EDIT-369
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-005
+ * boundary: in=RibbonDropdownProps | out=RibbonDropdownSurface | does_not=own_db_truth
+ */
 export function RibbonDropdown({
   icon,
   title,

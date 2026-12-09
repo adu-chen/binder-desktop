@@ -45,11 +45,27 @@ export const CONTENT_BLOCK_SET = new Set(CONTENT_BLOCK_TYPES);
 export const CONTAINER_BLOCK_SET = new Set(CONTAINER_BLOCK_TYPES);
 
 /** 判断节点是否为内容块（内联内容承载者）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-347
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorNode | out=ContentBlockBoolean | does_not=own_decision
+ */
 export function isContentBlock(node: { type: { name: string } }): boolean {
   return CONTENT_BLOCK_SET.has(node.type.name);
 }
 
 /** 判断节点是否为容器块（块容器，分页透明）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-348
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorNode | out=ContainerBlockBoolean | does_not=own_decision
+ */
 export function isContainerBlock(node: { type: { name: string } }): boolean {
   return CONTAINER_BLOCK_SET.has(node.type.name);
 }
@@ -57,6 +73,14 @@ export function isContainerBlock(node: { type: { name: string } }): boolean {
 /**
  * 展平遍历所有内容块。容器块（orderedList/bulletList）透明，
  * 其子 listItem 直接参与遍历序列。跳过非 binderBlock 节点。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-349
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorDoc | out=ContentBlockIterable | does_not=own_decision
  */
 export function iterContentBlocks(
   doc: { descendants: (cb: (node: { type: { name: string }; attrs: Record<string, unknown> }, pos: number) => boolean | void) => void },
@@ -85,6 +109,14 @@ function genBlockId(): string {
  * blockId 去重/补齐纯逻辑（BR-ED-DATA-001 核心，供 appendTransaction 与单测共用）。
  * 入参为文档顺序的当前 blockId 序列；返回等长修复序列：`null` = 既有且唯一，保持稳定不变；
  * `string` = 该位置 id 缺失或与前序重复，须改取的新唯一 id（不复用已出现 id、全序列唯一）。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-EFFECT-ED-ED-EDIT-509
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=EditorDoc | out=ReconciledBlockIds | effect=memory | does_not=own_db_truth
  */
 export function reconcileBlockIds(
   ids: (string | null)[],

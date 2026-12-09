@@ -90,19 +90,51 @@ function dispatchAnchorMeta(editor: Editor, meta: QueueAnchorMeta): void {
   );
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-EFFECT-ED-ED-EDIT-506
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=EditorAndAnchorSpec | out=QueueAnchorAdded | effect=memory | does_not=own_db_truth
+ */
 export function addQueueAnchor(editor: Editor, qid: string, from: number, to: number): void {
   dispatchAnchorMeta(editor, { add: { qid, from, to } });
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-EFFECT-ED-ED-EDIT-507
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=EditorAndAnchorIds | out=QueueAnchorsRemoved | effect=memory | does_not=own_db_truth
+ */
 export function removeQueueAnchors(editor: Editor, qids: string[]): void {
   if (qids.length > 0) dispatchAnchorMeta(editor, { remove: qids });
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-EFFECT-ED-ED-EDIT-508
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=Editor | out=QueueAnchorsCleared | effect=memory | does_not=own_db_truth
+ */
 export function clearQueueAnchors(editor: Editor): void {
   dispatchAnchorMeta(editor, { clear: true });
 }
 
 /** Current document positions of a queued anchor, or null once its text was deleted. */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-457
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=QueueAnchorId | out=AnchorRangeOrNull | does_not=own_db_truth
+ */
 export function queueAnchorRange(
   state: EditorState,
   qid: string,
