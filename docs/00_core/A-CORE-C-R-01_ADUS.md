@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:46:17.821Z -->
+<!-- 最后生成时间：2026-12-09T18:50:27.398Z -->
 
 ### 模块编码表
 
@@ -2757,6 +2757,29 @@
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
 | BR-REF-DATA-004-DATA-AG-REF-INJECT-033 | DATA | BR-REF-DATA-004 term_ref: TERM-REF-004, TERM-REF-003 | src/components/ag/Composer.tsx | 95 | - |
+| UTIL-REF-REF-INJECT-014 | UTIL | [] | src/services/agTurnProjector.ts | 25 | - |
+| UTIL-REF-REF-INJECT-015 | UTIL | [] | src/services/agTurnProjector.ts | 42 | - |
+| UTIL-REF-REF-INJECT-016 | UTIL | [] | src/services/agTurnProjector.ts | 54 | - |
+| UTIL-REF-REF-INJECT-017 | UTIL | [] | src/services/agTurnProjector.ts | 100 | - |
+| UTIL-REF-REF-INJECT-018 | UTIL | [] | src/services/agTurnProjector.ts | 131 | - |
+| UTIL-REF-REF-INJECT-019 | UTIL | [] | src/services/agTurnProjector.ts | 145 | - |
+| UTIL-REF-REF-INJECT-020 | UTIL | [] | src/services/agTurnProjector.ts | 157 | - |
+| UTIL-REF-REF-INJECT-021 | UTIL | [] | src/services/agTurnProjector.ts | 178 | - |
+| UTIL-REF-REF-INJECT-022 | UTIL | [] | src/services/agTurnProjector.ts | 203 | - |
+| UTIL-REF-REF-INJECT-023 | UTIL | [] | src/services/agTurnProjector.ts | 302 | - |
+| UTIL-REF-REF-INJECT-024 | UTIL | [] | src/services/agTurnProjector.ts | 329 | - |
+| UTIL-REF-REF-INJECT-025 | UTIL | [] | src/services/agTurnProjector.ts | 352 | - |
+| UTIL-REF-REF-INJECT-026 | UTIL | [] | src/services/agTurnProjector.ts | 365 | - |
+| UTIL-REF-REF-INJECT-027 | UTIL | [] | src/services/agTurnProjector.ts | 390 | - |
+| UTIL-REF-REF-INJECT-028 | UTIL | [] | src/services/agTurnProjector.ts | 421 | - |
+| UTIL-REF-REF-INJECT-029 | UTIL | [] | src/services/agTurnProjector.ts | 452 | - |
+| UTIL-REF-REF-INJECT-030 | UTIL | [] | src/services/agTurnProjector.ts | 477 | - |
+| UTIL-REF-REF-INJECT-031 | UTIL | [] | src/services/agTurnProjector.ts | 493 | - |
+| UTIL-REF-REF-INJECT-032 | UTIL | [] | src/services/agTurnProjector.ts | 575 | - |
+| UTIL-REF-REF-INJECT-033 | UTIL | [] | src/services/agTurnProjector.ts | 601 | - |
+| UTIL-REF-REF-INJECT-034 | UTIL | [] | src/services/agTurnProjector.ts | 622 | - |
+| UTIL-REF-REF-INJECT-035 | UTIL | [] | src/services/agTurnProjector.ts | 697 | - |
+| BR-AG-DATA-001-EFFECT-REF-REF-INJECT-013 | EFFECT | BR-AG-DATA-001 | src/services/agTurnProjector.ts | 723 | - |
 | BR-REF-DATA-003-DATA-REF-REF-INJECT-005 | DATA | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referenceDrag.ts | 2 | - |
 | BR-REF-DATA-005-EFFECT-REF-REF-INJECT-010 | EFFECT | BR-REF-DATA-005 | src/services/referenceDrag.ts | 57 | - |
 | BR-REF-DATA-003-GUARD-REF-REF-INJECT-004 | GUARD | BR-REF-DATA-003 term_ref: TERM-REF-003 | src/services/referenceDrag.ts | 118 | - |
@@ -3029,6 +3052,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-AG-DATA-001-EFFECT-REF-REF-INJECT-013 | EFFECT | REF-INJECT | src/services/agTurnProjector.ts | 723 |
 | BR-AG-DATA-001-GUARD-AG-AG-TOOL-044, BR-AG-DATA-008-GUARD-AG-AG-TOOL-044 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/blocks.rs | 238 |
 | BR-AG-DATA-001-QUERY-AG-AG-TOOL-011, BR-ED-DATA-003-QUERY-AG-AG-TOOL-011 | QUERY | AG-TOOL | src-tauri/src/ag/blocks.rs | 373 |
 | BR-AG-DATA-001-QUERY-AG-AG-TURN-010, BR-DOC-DATA-003-QUERY-AG-AG-TURN-010 | QUERY | AG-TURN | src-tauri/src/ag/blocks.rs | 671 |
@@ -7320,6 +7344,28 @@
 | UTIL-REF-REF-INJECT-011 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
 | UTIL-REF-REF-INJECT-012 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
 | UTIL-REF-REF-INJECT-013 | src/services/referencePayload.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-014 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-015 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-016 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-017 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-018 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-019 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-020 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-021 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-022 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-023 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-024 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-025 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-026 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-027 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-028 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-029 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-030 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-031 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-032 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-033 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-034 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
+| UTIL-REF-REF-INJECT-035 | src/services/agTurnProjector.ts | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-ACTION-BUS-001 | src/services/surfaces/domPrimitives.ts | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-ACTION-BUS-002 | src/services/surfaces/domPrimitives.ts | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-ACTION-BUS-003 | src/services/surfaces/domPrimitives.ts | VALID_EMPTY | 否 |

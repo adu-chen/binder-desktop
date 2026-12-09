@@ -114,3 +114,179 @@ codes: UTIL-REF-REF-INJECT-013
 已采取动作: 保留纯工具标注；引用语义归调用方与 BR-REF-DATA-003/004。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-REF-REF-INJECT-014
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: failureDiagnostic 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-015
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: diagnosticSummary 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-016
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: projectionFromDetail 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-017
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: proposalBatchFromProjection 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-018
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: summarizeStyleOp 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-019
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: parseTableOps 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-020
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: parseUdeBatchPayload 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-021
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: parseImageOps 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-022
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: summarizeImageOperation 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-023
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: toCurrentTurnProjection 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-024
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: toSession 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-025
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: normalizeEpochMs 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-026
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: serializeMessage 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-027
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: messageFromPersisted 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-028
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: turnFailureMessage 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-029
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: normalizeToolState 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-030
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: appendToolToMessage 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-031
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: projectTurns 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-032
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: collectTurnDiffRefs 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-033
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: diffStateFromStatus 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-034
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: hydratedDiffPatch 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-REF-REF-INJECT-035
+文件: src/services/agTurnProjector.ts
+分类: VALID_EMPTY
+原因: unavailableDiff 为纯回合投影/解析/摘要（返回新值或只读输入，不改参数），无代理业务策略所有权。
+已采取动作: 保留纯工具标注；回合投影语义归调用方与 BR-AG-DATA-001。
+需要人类介入: 否
+已解决: 否

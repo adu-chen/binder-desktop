@@ -21,6 +21,14 @@ import type { MessageContentPart, StagedAttachmentRef } from "./referencePayload
 import type { DiffProjectionDto } from "../types/diffProjection";
 
 // Accept only the safe versioned projection; never spread opaque error objects into history.
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-014
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=UnknownFailureValue | out=AgentFailureDiagnosticOrUndefined | does_not=own_decision
+ */
 export function failureDiagnostic(value: unknown): AgentFailureDiagnostic | undefined {
   if (!value || typeof value !== "object") return undefined;
   const d = value as Record<string, unknown>;
@@ -30,10 +38,26 @@ export function failureDiagnostic(value: unknown): AgentFailureDiagnostic | unde
   return { version: 1, observedAt: d.observedAt as AgentFailureDiagnostic["observedAt"], category: d.category as AgentFailureDiagnostic["category"], rootCauseStatus: "unknown" };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-015
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=AgentFailureDiagnostic | out=DiagnosticSummaryText | does_not=own_decision
+ */
 export function diagnosticSummary(d: AgentFailureDiagnostic | undefined): string {
   return d ? `（诊断阶段：${d.observedAt}；分类：${d.category}；根因未确认）` : "";
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-016
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=DiffIdAndDetail | out=DiffProjection | does_not=own_decision
+ */
 export function projectionFromDetail(
   diffId: string,
   relPath: string,
@@ -72,6 +96,14 @@ export function projectionFromDetail(
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-017
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=DiffProjection | out=ProposalBatch | does_not=own_decision
+ */
 export function proposalBatchFromProjection(
   projection: Pick<Partial<DiffProjectionDto>, "proposal_batch_id" | "group_index" | "group_count">,
   expected?: { id: string; groupIndex: number; groupCount: number },
@@ -95,16 +127,40 @@ export function proposalBatchFromProjection(
   return { id, groupIndex: groupIndex!, groupCount: groupCount! };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-018
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=StyleOp | out=StyleOpSummaryText | does_not=own_decision
+ */
 export function summarizeStyleOp(op: StyleOp): string {
   if (op.op === "set_block_attr") return `${op.blockId} 设置块样式`;
   if (op.op === "unset_mark") return `${op.blockId} 移除 ${op.markType} [${op.start},${op.end}]`;
   return `${op.blockId} 设置 ${op.mark.type} [${op.start},${op.end}]`;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-019
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=UnknownTablePayload | out=TableEditPayloadOrUndefined | does_not=own_decision
+ */
 export function parseTableOps(value: unknown): TableEditPayload | undefined {
   return parseTableEditPayload(value);
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-020
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=UnknownUdePayload | out=UdeBatchDiffPayloadOrUndefined | does_not=own_decision
+ */
 export function parseUdeBatchPayload(value: unknown): UdeBatchDiffPayload | undefined {
   if (!value || typeof value !== "object") return undefined;
   const raw = value as Record<string, unknown>;
@@ -118,6 +174,14 @@ export function parseUdeBatchPayload(value: unknown): UdeBatchDiffPayload | unde
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-021
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=UnknownImagePayload | out=ImageEditPayloadOrUndefined | does_not=own_decision
+ */
 export function parseImageOps(value: unknown, relPath?: string | null): ImageEditPayload | undefined {
   const payload = parseImageEditPayload(value);
   if (!payload) return undefined;
@@ -135,6 +199,14 @@ export function parseImageOps(value: unknown, relPath?: string | null): ImageEdi
   return { ...payload, operations };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-022
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=ImageOperation | out=ImageOperationSummaryText | does_not=own_decision
+ */
 export function summarizeImageOperation(operation: ImageOperation): string {
   if (operation.op === "insert_image") {
     return `插入 ${operation.sourcePath} · ${operation.position === "before" ? "锚点前" : "锚点后"}`;
@@ -226,6 +298,14 @@ export interface AgentTurnDto {
 }
 
 /** V1 仅在读取边界转换为当前 V2 展示投影；转换结果只存在内存，不回写或延续旧字段。 */
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-023
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=AgentTurnDto | out=ProjectedCurrentTurn | does_not=own_decision
+ */
 export function toCurrentTurnProjection(turn: AgentTurnDto): AgentTurnDto & { payload: AgentTurnPayloadV2 } {
   const payload = turn.payload;
   return {
@@ -245,6 +325,14 @@ export function toCurrentTurnProjection(turn: AgentTurnDto): AgentTurnDto & { pa
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-024
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=AgentSessionDto | out=AgSession | does_not=own_decision
+ */
 export function toSession(dto: AgentSessionDto): AgSession {
   return {
     id: dto.session_id,
@@ -260,11 +348,27 @@ export function toSession(dto: AgentSessionDto): AgSession {
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-025
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=OptionalTimestamp | out=NormalizedEpochMs | does_not=own_decision
+ */
 export function normalizeEpochMs(ts?: number): number | undefined {
   if (!ts || !Number.isFinite(ts) || ts <= 0) return undefined;
   return ts < 1e12 ? ts * 1000 : ts;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-026
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=ChatMessageOrPersisted | out=PersistedChatMessage | does_not=own_decision
+ */
 export function serializeMessage(message: ChatMessage | PersistedChatMessage): PersistedChatMessage {
   return {
     id: message.id,
@@ -282,6 +386,14 @@ export function serializeMessage(message: ChatMessage | PersistedChatMessage): P
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-027
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=PersistedChatMessageAndTurn | out=ChatMessage | does_not=own_decision
+ */
 export function messageFromPersisted(message: PersistedChatMessage, turn: AgentTurnDto): ChatMessage {
   return {
     id: message.id,
@@ -305,6 +417,14 @@ export function messageFromPersisted(message: PersistedChatMessage, turn: AgentT
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-028
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=AgentTurnDto | out=FailureChatMessageOrNull | does_not=own_decision
+ */
 export function turnFailureMessage(turn: AgentTurnDto): ChatMessage | null {
   const failure = turn.payload.failure;
   if (!failure && turn.status === "draft") return null;
@@ -328,6 +448,14 @@ export function turnFailureMessage(turn: AgentTurnDto): ChatMessage | null {
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-029
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=ToolStateText | out=ToolCallViewState | does_not=own_decision
+ */
 export function normalizeToolState(state: string, settleInFlight = false): ToolCallView["state"] {
   if (settleInFlight && (state === "pending" || state === "executing")) {
     return "failed";
@@ -345,6 +473,14 @@ export function normalizeToolState(state: string, settleInFlight = false): ToolC
   return "skipped";
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-030
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=ChatMessagesAndToolCall | out=ChatMessagesWithTool | does_not=own_decision
+ */
 export function appendToolToMessage(messages: ChatMessage[], anchorMessageId: string, tool: ToolCallView): boolean {
   const index = messages.findIndex((m) => m.id === anchorMessageId);
   if (index < 0) return false;
@@ -353,6 +489,14 @@ export function appendToolToMessage(messages: ChatMessage[], anchorMessageId: st
   return true;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-031
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=AgentTurnDtoList | out=ProjectedTurnsAndToolCalls | does_not=own_decision
+ */
 export function projectTurns(turns: AgentTurnDto[]): { messages: ChatMessage[]; toolCalls: ToolCallView[] } {
   const messages: ChatMessage[] = [];
   const toolCalls: ToolCallView[] = [];
@@ -427,6 +571,14 @@ export interface TurnDiffRef {
   createdAt: number;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-032
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=AgentTurnDtoList | out=TurnDiffRefList | does_not=own_decision
+ */
 export function collectTurnDiffRefs(turns: AgentTurnDto[]): TurnDiffRef[] {
   const refs: TurnDiffRef[] = [];
   for (const turn of turns) {
@@ -445,6 +597,14 @@ export function collectTurnDiffRefs(turns: AgentTurnDto[]): TurnDiffRef[] {
   return refs;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-033
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=DiffStatusValue | out=DiffCardState | does_not=own_decision
+ */
 export function diffStateFromStatus(status: DiffDetailDto["status"]): DiffCardState {
   switch (status) {
     case "accepted":
@@ -458,6 +618,14 @@ export function diffStateFromStatus(status: DiffDetailDto["status"]): DiffCardSt
   }
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-034
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=TurnDiffRefAndDetail | out=HydratedDiffPatch | does_not=own_decision
+ */
 export function hydratedDiffPatch(ref: TurnDiffRef, detail: DiffDetailDto): Partial<DiffView> {
   const projection = detail.projection;
   const proposalBatch = projection ? proposalBatchFromProjection(projection) : null;
@@ -525,6 +693,14 @@ export function hydratedDiffPatch(ref: TurnDiffRef, detail: DiffDetailDto): Part
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-REF-REF-INJECT-035
+ * type:     UTIL
+ * chain:    REF-INJECT
+ * rules:    []
+ * boundary: in=TurnDiffRef | out=UnavailableDiffView | does_not=own_decision
+ */
 export function unavailableDiff(ref: TurnDiffRef): DiffView {
   return {
     diffId: ref.diffId,
@@ -543,6 +719,14 @@ export function unavailableDiff(ref: TurnDiffRef): DiffView {
   };
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-001-EFFECT-REF-REF-INJECT-013
+ * type:     EFFECT
+ * chain:    REF-INJECT
+ * rules:    BR-AG-DATA-001
+ * boundary: in=AgentTurnDtoList | out=HydratedTurns | effect=memory | does_not=own_db_truth | consumer=BR-AG-DATA-001
+ */
 export async function hydrateDiffRefsForTurns(
   turns: AgentTurnDto[],
   isCurrent?: () => boolean,
