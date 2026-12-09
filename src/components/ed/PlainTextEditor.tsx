@@ -54,6 +54,14 @@ export function isPlainTextTooLarge(lengthOrText: number | string): boolean {
   return length > PLAIN_TEXT_MAX_CHARS;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-078
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PlainTextContent | out=CharacterWordLineCounts | does_not=own_decision
+ */
 export function countPlainTextMetrics(text: string): { chars: number; words: number; lines: number } {
   const chars = Array.from(text).length;
   const cjk = text.match(/[\u3400-\u9fff\uf900-\ufaff]/g)?.length ?? 0;

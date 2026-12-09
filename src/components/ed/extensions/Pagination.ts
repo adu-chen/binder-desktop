@@ -331,7 +331,23 @@ export function pageNumberAtPosition(state: EditorState, pos: number): string | 
 }
 
 /** Editor 生命周期只消费 settled 信号，不读取分页插件内部状态。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-081
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PaginationTransaction | out=SettledTransactionBoolean | does_not=own_decision
+ */
 export function isPaginationSettledTransaction(transaction: Transaction): boolean {
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-384
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=EditorStateAndPaginationPlan | out=PageCountNumber | does_not=own_decision
+ */
   return (transaction.getMeta(paginationKey) as PaginationMeta | undefined)?.settled === true;
 }
 

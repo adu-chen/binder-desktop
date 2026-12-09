@@ -28,6 +28,14 @@ export async function hashDocPassword(password: string, salt = "binder-doc-v1"):
   return `fb-${(h1 >>> 0).toString(16).padStart(8, "0")}`;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-079
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PasswordAndExpectedHash | out=PasswordMatchBoolean | does_not=own_decision
+ */
 export async function verifyDocPassword(password: string, expectedHash: string): Promise<boolean> {
   if (!expectedHash) return true;
   const computed = await hashDocPassword(password);

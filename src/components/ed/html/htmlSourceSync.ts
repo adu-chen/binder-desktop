@@ -26,6 +26,14 @@ const NAMED_ENTITIES: Record<string, string> = {
 };
 
 /** 把源码文本节点里的 HTML 实体还原为 DOM 文本（仅覆盖文本节点常见实体）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-082
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawHtmlText | out=DecodedHtmlText | does_not=own_decision
+ */
 export function decodeHtmlText(raw: string): string {
   if (!raw.includes("&")) return raw;
   return raw.replace(/&(?:#(\d+)|#x([0-9a-fA-F]+)|([a-zA-Z][a-zA-Z0-9]*));/g, (whole, dec, hex, named) => {

@@ -538,3 +538,51 @@ codes: UTIL-ED-ED-EDIT-077
 已采取动作: 保留纯工具标注；UDE 语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-078
+文件: src/components/ed/PlainTextEditor.tsx
+分类: VALID_EMPTY
+原因: countPlainTextMetrics 为纯文本/命令/差异计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-079
+文件: src/components/ed/docEncryption.ts
+分类: VALID_EMPTY
+原因: verifyDocPassword 为纯文本/命令/差异计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-080
+文件: src/components/ed/edCommands.ts
+分类: VALID_EMPTY
+原因: listEdCommands 为纯文本/命令/差异计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-081
+文件: src/components/ed/extensions/Pagination.ts
+分类: VALID_EMPTY
+原因: isPaginationSettledTransaction 为纯文本/命令/差异计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-082
+文件: src/components/ed/html/htmlSourceSync.ts
+分类: VALID_EMPTY
+原因: decodeHtmlText 为纯文本/命令/差异计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-083
+文件: src/components/ed/richDocDiffAdapter.ts
+分类: VALID_EMPTY
+原因: collectDiffInsertedBlockIds 为纯文本/命令/差异计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

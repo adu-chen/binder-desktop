@@ -20,6 +20,14 @@ import type { GreenReviewValue } from "./extensions/DiffDecorationExtension";
  * 收集单张 DiffCard 待插入/拆分出的目标块 ID（用于重载恢复时检测预览是否已应用，防重复插入）。
  * 同时兼容 block_ops 与 ude_batch 两种结构化载荷。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-083
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DiffView | out=InsertedBlockIdList | does_not=own_decision
+ */
 export function collectDiffInsertedBlockIds(diff: DiffView): string[] {
   const blockOpsInsertedIds = (diff.blockOpsPayload?.operations ?? []).flatMap((operation) => {
     const isInsert = operation.op === "insert_before"

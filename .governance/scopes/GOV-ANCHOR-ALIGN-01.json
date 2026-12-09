@@ -37,7 +37,12 @@
     "src/xlsxEngine/v2SessionStore.ts",
     "src/components/ag/AgentPanel.tsx",
     "docs/01_modules/AG/AG_triage.md",
-    "src/services/edLocate.ts"
+    "src/services/edLocate.ts",
+    "src/components/ed/PlainTextEditor.tsx",
+    "src/components/ed/docEncryption.ts",
+    "src/components/ed/edCommands.ts",
+    "src/components/ed/html/htmlSourceSync.ts",
+    "src/components/ed/richDocDiffAdapter.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],

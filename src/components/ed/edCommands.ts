@@ -365,6 +365,14 @@ export function isEdCommandActive(editor: Editor | null | undefined, id: EdComma
   return def?.isActive ? def.isActive(editor) : false;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-080
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=CommandCategoryFilter | out=EdCommandDefinitionList | does_not=own_decision
+ */
 export function listEdCommands(category?: EdCommandCategory): EdCommandDef[] {
   const all = Object.values(ED_COMMANDS);
   return category ? all.filter((cmd) => cmd.category === category) : all;

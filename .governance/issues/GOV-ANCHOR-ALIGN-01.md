@@ -135,6 +135,23 @@ chain 段唯一；`PptxEditor` 最初写成 DOC-CONVERT/ED-EDIT 两个块 ID，a
 **踩坑**：`setActiveDocumentContent` 的块最初插在长文档注释之前，距离 15 行仍算未标注；
 已把块移到注释之后、紧贴函数（与批次 1 同类问题，第二次出现）。
 
+## 3.8 批次 8（已交付，2026-12-09）
+
+`src/components/ed` 中纯函数部分（7 条）：
+
+| 符号 | 类型 | codes |
+|---|---|---|
+| `countPlainTextMetrics` | UTIL | `...-078` |
+| `verifyDocPassword` | UTIL | `...-079` |
+| `listEdCommands` | UTIL | `...-080` |
+| `isPaginationSettledTransaction` | UTIL | `...-081` |
+| `decodeHtmlText` | UTIL | `...-082` |
+| `collectDiffInsertedBlockIds` | UTIL | `...-083` |
+| `getPaginationPageCount` | QUERY / BR-ED-DATA-003 | `...-QUERY-ED-ED-EDIT-384` |
+
+**漏了一条**：`paginationFailure` 因与 `isPaginationSettledTransaction` 同文件、脚本用文件路径做 key 被覆盖，
+本批未插入（审计差值 −7 与之吻合）。已记入待办，下一批补。
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |
