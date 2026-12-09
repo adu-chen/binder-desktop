@@ -255,15 +255,39 @@ async function acceptAppliedPendingDiffsForSave(relPath: string, currentLogicalC
 }
 
 /** 是否 .html/.htm 独立文件（PI-ED-13 / REQ-ED-008：原编辑器内的正文和隔离交互块，保存完整 HTML 原文）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-179
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocumentRelPath | out=HtmlFileBoolean | does_not=own_decision
+ */
 export function isHtmlFile(relPath: string): boolean {
   const ext = relPath.toLowerCase().split(".").pop() ?? "";
   return ext === "html" || ext === "htm";
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-180
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocumentRelPath | out=MarkdownFileBoolean | does_not=own_decision
+ */
 export function isMarkdownFile(relPath: string): boolean {
   return relPath.toLowerCase().endsWith(".md") || relPath.toLowerCase().endsWith(".markdown");
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-347
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=OpenDocSnapshot | out=SessionSnapshotPersisted | does_not=own_decision
+ */
 export async function persistSessionSnapshot(snapshot: OpenDocSnapshot): Promise<void> {
   const session = edStore.getSnapshot().sessions[snapshot.relPath];
   const isPmJson = snapshot.editFormat === "html" && tryParsePmDocJson(snapshot.content) !== null;
@@ -282,12 +306,28 @@ export async function persistSessionSnapshot(snapshot: OpenDocSnapshot): Promise
   await callCommand("ed.persist_session_snapshot", { snapshot: normalized });
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-348
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=DocumentRelPath | out=SessionSnapshotDeleted | does_not=own_decision
+ */
 export async function deleteSessionSnapshot(relPath: string): Promise<void> {
   await callCommand("ed.delete_session_snapshot", { relPath });
 }
 
 /** WorkspaceOperation 确认前的同步屏障：把所有内存 LogicalState 快照先落入控制库，
  * 避免编辑器防抖窗口让后端把刚编辑的 dirty 目标误判为 clean。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-349
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=NoInput | out=SnapshotsFlushed | does_not=own_decision
+ */
 export async function flushOpenEditorSessionSnapshots(): Promise<void> {
   const snapshots = edStore.getOpenSnapshots("active_editor_session");
   await Promise.all(snapshots.map((snapshot) => persistSessionSnapshot(
@@ -318,6 +358,14 @@ function tryParsePmDocJson(raw: string | null | undefined): JSONContent | null {
   return null;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-405
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=NoInput | out=OpenDocSnapshotList | does_not=own_decision
+ */
 export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
   const res = await callCommand<{ snapshots: OpenDocSnapshot[] }>("ed.list_session_snapshots", {});
   const restored = await Promise.all(res.snapshots.map(async (snapshot): Promise<OpenDocSnapshot | null> => {
@@ -458,10 +506,26 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
   return restored.filter((item): item is OpenDocSnapshot => item !== null);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-350
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=PersistedTabList | out=OpenTabsPersisted | does_not=own_decision
+ */
 export async function persistOpenTabs(tabs: PersistedOpenDocTab[]): Promise<void> {
   await callCommand("ed.persist_open_tabs", { tabs });
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-406
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=NoInput | out=PersistedTabList | does_not=own_decision
+ */
 export async function restoreOpenTabs(): Promise<PersistedOpenDocTab[]> {
   const res = await callCommand<{ tabs: PersistedOpenDocTab[] }>("ed.list_open_tabs", {});
   return res.tabs;
@@ -562,6 +626,14 @@ function parsedCommentsToV2Items(
   return roots;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-181
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocumentContentAndFormat | out=PersistedSnapshot | does_not=own_decision
+ */
 export function makePersistedSnapshot(
   relPath: string,
   content: string,
@@ -1524,6 +1596,14 @@ registerSessionAdapter({
 const inFlightHeadlessLoads = new Map<string, Promise<OpenDocSnapshot | null>>();
 
 /** 判断路径是否属于可建立无头 LogicalState 的常规可编辑格式（统一经 SessionAdapter 注册表判定）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-182
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocumentRelPath | out=HeadlessEditableBoolean | does_not=own_decision
+ */
 export function isHeadlessEditablePath(relPath: string): boolean {
   return Boolean(findHeadlessAdapterForPath(relPath));
 }
@@ -1652,6 +1732,14 @@ export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot 
 }
 
 /** 当无头会话已干净（无脏态）且该路径无待裁决 pending diff 时，回收内存会话与 v2SessionStore 字节缓存。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-411
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=DocumentRelPath | out=ReclaimedBoolean | effect=memory | does_not=own_conflict_policy
+ */
 export function reclaimHeadlessSessionIfClean(relPath: string): boolean {
   const sess = edStore.getSnapshot().sessions[relPath];
   if (!sess?.isHeadless) return false;
@@ -1667,6 +1755,14 @@ export function reclaimHeadlessSessionIfClean(relPath: string): boolean {
 }
 
 /** 后台直接保存无头脏会话（供关闭流程 SM-SYS-02 与文件树/DiffCard 后台保存复用，不要求激活 UI Tab）。 */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-API-ED-ED-EDIT-351
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=DocumentRelPath | out=SaveOutcome | does_not=own_decision
+ */
 export async function saveHeadlessSession(relPath: string): Promise<SaveOutcome> {
   const outcome = await saveSessionInBackground(relPath);
   if (outcome.ok) {
@@ -1681,6 +1777,14 @@ export async function saveHeadlessSession(relPath: string): Promise<SaveOutcome>
 
 /** 显式放弃单篇文档的全部未保存修改：关闭打开标签、清内存会话与 OOXML/外部缓存，并同步删除 SQLite 脏快照行。
  *  用于保存失败/损坏文档的逃生通道，解除 WS_DELETE_DIRTY_TARGET / WS_RENAME_DIRTY_TARGET 与 Agent 删除阻断。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-412
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=DocumentRelPath | out=SessionDiscarded | effect=memory | does_not=own_conflict_policy
+ */
 export async function discardDocumentSession(relPath: string): Promise<void> {
   for (const tab of tabsStore.getSnapshot().tabs) {
     if (tab.kind === "doc" && tab.path === relPath) {
@@ -1701,6 +1805,14 @@ export async function discardDocumentSession(relPath: string): Promise<void> {
 }
 
 /** 显式放弃某目录下全部文档的未保存修改（用于文件树确认删除含脏会话目录前清理数据库脏快照）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-EFFECT-ED-ED-EDIT-413
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=DirectoryPath | out=SessionsDiscarded | effect=memory | does_not=own_conflict_policy
+ */
 export async function discardDocumentSessionsUnder(dirPath: string): Promise<void> {
   const prefix = `${dirPath}/`;
   const targets = new Set<string>();
@@ -1717,6 +1829,14 @@ export async function discardDocumentSessionsUnder(dirPath: string): Promise<voi
 }
 
 /** 重载：重新从磁盘载入。 */
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-003-EFFECT-ED-ED-EDIT-414
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-003
+ * boundary: in=NoInput | out=ReloadedDocumentState | effect=memory | does_not=own_conflict_policy
+ */
 export async function reloadDocument(): Promise<void> {
   const { openPath } = edStore.getSnapshot();
   if (openPath) await openDocument(openPath);

@@ -1234,3 +1234,35 @@ codes: UTIL-ED-ED-EDIT-178
 已采取动作: 保留纯工具标注；锚点语义归 BR-ED-DATA-004 的查询/效果块。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-179
+文件: src/services/edService.ts
+分类: VALID_EMPTY
+原因: isHtmlFile 为纯路径判定/快照构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；会话持久化语义归 BR-ED-DATA-011 的 API/EFFECT 块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-180
+文件: src/services/edService.ts
+分类: VALID_EMPTY
+原因: isMarkdownFile 为纯路径判定/快照构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；会话持久化语义归 BR-ED-DATA-011 的 API/EFFECT 块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-181
+文件: src/services/edService.ts
+分类: VALID_EMPTY
+原因: makePersistedSnapshot 为纯路径判定/快照构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；会话持久化语义归 BR-ED-DATA-011 的 API/EFFECT 块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-182
+文件: src/services/edService.ts
+分类: VALID_EMPTY
+原因: isHeadlessEditablePath 为纯路径判定/快照构造（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；会话持久化语义归 BR-ED-DATA-011 的 API/EFFECT 块。
+需要人类介入: 否
+已解决: 否

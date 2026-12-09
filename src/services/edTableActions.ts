@@ -55,6 +55,14 @@ export interface ActiveTableLocation {
 }
 
 /** 定位当前选区所在的表格、逻辑行列与活动单元格位置。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-QUERY-ED-ED-EDIT-407
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditorOrNull | out=ActiveTableLocationOrNull | does_not=own_decision
+ */
 export function findActiveTableLocation(editor: Editor | null): ActiveTableLocation | null {
   if (!editor || editor.isDestroyed || !editor.state?.selection) return null;
   const { doc, selection } = editor.state;
@@ -101,6 +109,14 @@ export function findActiveTableLocation(editor: Editor | null): ActiveTableLocat
 }
 
 /** 选中整张表格。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-415
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditor | out=WholeTableSelected | effect=memory | does_not=own_conflict_policy
+ */
 export function selectWholeTable(editor: Editor): boolean {
   const loc = findActiveTableLocation(editor);
   if (!loc || loc.map.map.length === 0) return false;
@@ -113,6 +129,14 @@ export function selectWholeTable(editor: Editor): boolean {
 }
 
 /** 选中光标所在的整行。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-416
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditor | out=TableRowSelected | effect=memory | does_not=own_conflict_policy
+ */
 export function selectTableRow(editor: Editor): boolean {
   const loc = findActiveTableLocation(editor);
   if (!loc) return false;
@@ -127,6 +151,14 @@ export function selectTableRow(editor: Editor): boolean {
 }
 
 /** 选中光标所在的整列。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-417
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditor | out=TableColumnSelected | effect=memory | does_not=own_conflict_policy
+ */
 export function selectTableColumn(editor: Editor): boolean {
   const loc = findActiveTableLocation(editor);
   if (!loc) return false;
@@ -140,6 +172,14 @@ export function selectTableColumn(editor: Editor): boolean {
 }
 
 /** 在当前行下方复制整行（若当前为表头行，复制出的新行自动转为普通数据单元格）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-418
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditor | out=DuplicatedTableRow | effect=memory | does_not=own_conflict_policy
+ */
 export function duplicateCurrentTableRow(editor: Editor): boolean {
   const loc = findActiveTableLocation(editor);
   if (!loc) return false;
@@ -181,6 +221,14 @@ export function duplicateCurrentTableRow(editor: Editor): boolean {
 }
 
 /** 读取当前逻辑列的显式列宽（px），未设置返回 null。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-QUERY-ED-ED-EDIT-408
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditor | out=ColumnWidthPxOrNull | does_not=own_decision
+ */
 export function readActiveColumnWidth(editor: Editor): number | null {
   const loc = findActiveTableLocation(editor);
   if (!loc) return null;
@@ -194,6 +242,14 @@ export function readActiveColumnWidth(editor: Editor): number | null {
 }
 
 /** 精确设置当前逻辑列宽度（40–1000 px），同步更新该列所有单元格的 colwidth。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-419
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditorAndWidthPx | out=ColumnWidthApplied | effect=memory | does_not=own_conflict_policy
+ */
 export function setActiveColumnWidth(editor: Editor, widthPx: number): boolean {
   const loc = findActiveTableLocation(editor);
   if (!loc || !Number.isFinite(widthPx)) return false;
@@ -225,6 +281,14 @@ export function setActiveColumnWidth(editor: Editor, widthPx: number): boolean {
 }
 
 /** 清空整表固定列宽，恢复自动适应内容宽度。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-420
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditor | out=ColumnWidthsReset | effect=memory | does_not=own_conflict_policy
+ */
 export function resetTableColumnWidths(editor: Editor): boolean {
   const loc = findActiveTableLocation(editor);
   if (!loc) return false;
@@ -250,6 +314,14 @@ export function resetTableColumnWidths(editor: Editor): boolean {
 }
 
 /** 均分表格各列宽度。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-421
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditorAndTotalWidth | out=ColumnsDistributed | effect=memory | does_not=own_conflict_policy
+ */
 export function distributeTableColumns(editor: Editor, totalWidth = 600): boolean {
   const loc = findActiveTableLocation(editor);
   if (!loc || loc.map.width <= 0) return false;
@@ -310,6 +382,14 @@ function inferBorderPresetFromTableBorders(tb: TableBorders): TableBorderStyleVa
 }
 
 /** 读取当前单元格或表格的主导边框样式，供工具栏「边框样式」面板初始化。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-QUERY-ED-ED-EDIT-409
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditor | out=BorderSummaryOrNull | does_not=own_decision
+ */
 export function readActiveBorderSummary(editor: Editor | null): {
   style: TableBorderLineStyle;
   widthPt: number;
@@ -348,6 +428,14 @@ export function readActiveBorderSummary(editor: Editor | null): {
 }
 
 /** 应用精细表格/单元格边框样式（线型、线宽、颜色、作用边线），实时渲染并原生写回 DOCX <w:tblBorders>/<w:tcBorders>。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-422
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditorAndBorderSpec | out=CustomBordersApplied | effect=memory | does_not=own_conflict_policy
+ */
 export function applyTableCustomBorders(editor: Editor, spec: TableCustomBorderSpec): boolean {
   const loc = findActiveTableLocation(editor);
   if (!loc) return false;
@@ -542,6 +630,14 @@ export function applyTableCustomBorders(editor: Editor, spec: TableCustomBorderS
 }
 
 /** 应用表格边框预设（写入真实 borderStyle 并清除冲突的 ooxmlBorders，保证所见即所得与 DOCX 往返）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-423
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditorAndBorderStyle | out=BorderStyleApplied | effect=memory | does_not=own_conflict_policy
+ */
 export function applyTableBorderStyle(editor: Editor, borderStyle: TableBorderStyleValue): boolean {
   const loc = findActiveTableLocation(editor);
   if (!loc) return false;
@@ -558,6 +654,14 @@ export function applyTableBorderStyle(editor: Editor, borderStyle: TableBorderSt
 }
 
 /** 判断表格数据行当前是否启用隔行斑马纹。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-QUERY-ED-ED-EDIT-410
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=TableNodeOrNull | out=BandedRowsBoolean | does_not=own_decision
+ */
 export function hasTableBandedRows(tableNode: PMNode | null): boolean {
   if (!tableNode || tableNode.type.name !== "table" || tableNode.childCount < 2) return false;
   let oddHasBg = false;
@@ -572,6 +676,14 @@ export function hasTableBandedRows(tableNode: PMNode | null): boolean {
 }
 
 /** 切换表格数据行隔行斑马纹（保留首行表头底纹不变）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-424
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditorAndBandColor | out=BandedRowsToggled | effect=memory | does_not=own_conflict_policy
+ */
 export function toggleTableBandedRows(editor: Editor, bandColor = "#F8FAFC"): boolean {
   const loc = findActiveTableLocation(editor);
   if (!loc || loc.tableNode.childCount < 2) return false;
@@ -613,6 +725,14 @@ function isHeaderRowNode(rowNode: PMNode): boolean {
 }
 
 /** 检查当前表格是否支持按列排序（存在跨行合并 rowspan > 1 或数据行不足 2 行时拒绝）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-QUERY-ED-ED-EDIT-411
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditorOrNull | out=SortPermissionResult | does_not=own_decision
+ */
 export function canSortActiveTable(editor: Editor | null): { ok: boolean; reason?: string } {
   const loc = findActiveTableLocation(editor);
   if (!loc) return { ok: false, reason: "未选中表格" };
@@ -652,6 +772,14 @@ function rowCellTextAtColumn(rowNode: PMNode, targetCol: number): string {
 }
 
 /** 按当前光标所在列对数据行进行升序/降序排序（自动跳过首行表头，支持数字与中文自然序）。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-007-EFFECT-ED-ED-EDIT-425
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-007
+ * boundary: in=ActiveEditorAndDirection | out=SortedTable | effect=memory | does_not=own_conflict_policy
+ */
 export function sortTableByActiveColumn(editor: Editor, direction: "asc" | "desc"): boolean {
   const check = canSortActiveTable(editor);
   if (!check.ok) return false;

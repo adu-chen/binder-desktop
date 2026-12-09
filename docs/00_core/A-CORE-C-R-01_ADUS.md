@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T17:38:25.790Z -->
+<!-- 最后生成时间：2026-12-09T17:40:16.076Z -->
 
 ### 模块编码表
 
@@ -1193,7 +1193,7 @@
 | BR-AST-DATA-002-EFFECT-AST-AST-MEMORY-912, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-912 | EFFECT | BR-AST-DATA-002, BR-AST-DATA-004 | src-tauri/src/ast/capture.rs | 412 | - |
 | BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-913 | EFFECT | BR-AST-STATE-001 | src-tauri/src/ast/capture.rs | 446 | - |
 | BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-914 | EFFECT | BR-AST-STATE-001 | src-tauri/src/ast/capture.rs | 469 | - |
-| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-966 | EFFECT | BR-AST-STATE-002 term_ref: TERM-AST-004, TERM-AST-005 | src-tauri/src/ast/reclassify.rs | 143 | - |
+| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-966 | EFFECT | BR-AST-STATE-002 term_ref: TERM-AST-004, TERM-AST-005 | src-tauri/src/ast/reclassify.rs | 139 | - |
 | BR-SYS-DATA-007-API-AST-AST-MEMORY-940, BR-AST-DATA-001-API-AST-AST-MEMORY-940, BR-AST-DATA-003-API-AST-AST-MEMORY-940 | API | BR-SYS-DATA-007, BR-AST-DATA-001, BR-AST-DATA-003 term_ref: TERM-AST-002, TERM-AST-003 | src-tauri/src/ast/routes.rs | 62 | REF-INJECT, IPC-CALL |
 | BR-AST-DATA-001-API-AST-AST-MEMORY-941, BR-AST-DATA-003-API-AST-AST-MEMORY-941, BR-AST-DATA-004-API-AST-AST-MEMORY-941 | API | BR-AST-DATA-001, BR-AST-DATA-003, BR-AST-DATA-004 term_ref: TERM-AST-003 | src-tauri/src/ast/routes.rs | 110 | IPC-CALL |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-942, BR-AST-DATA-004-API-AST-AST-MEMORY-942 | API | BR-AST-STATE-001, BR-AST-DATA-004 | src-tauri/src/ast/routes.rs | 160 | IPC-CALL |
@@ -2006,12 +2006,27 @@
 | BR-ED-DATA-004-EFFECT-ED-ED-EDIT-405 | EFFECT | BR-ED-DATA-004 | src/services/edLocate.ts | 911 | - |
 | BR-ED-DATA-004-QUERY-ED-ED-EDIT-396 | QUERY | BR-ED-DATA-004 | src/services/edLocate.ts | 925 | - |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-180, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-180 | EFFECT | BR-CORE-STATE-001, BR-DE-DATA-001 term_ref: TERM-DE-001, TERM-ED-001 | src/services/edRichDocDiffRuntime.ts | 9 | DE-DIFF |
-| BR-ED-DATA-002-RB-ED-ED-EDIT-012, BR-ED-DATA-006-RB-ED-ED-EDIT-012 | RB | BR-ED-DATA-002, BR-ED-DATA-006 | src/services/edService.ts | 637 | - |
-| BR-ED-STATE-003-EFFECT-ED-ED-EDIT-013, BR-ED-DATA-010-EFFECT-ED-ED-EDIT-013 | EFFECT | BR-ED-STATE-003, BR-ED-DATA-010 | src/services/edService.ts | 804 | - |
-| BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-016, BR-ED-DATA-006-GUARD-ED-ED-EDIT-016 | GUARD | BR-ED-VERIFY-001, BR-ED-DATA-006 | src/services/edService.ts | 892 | - |
-| BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044 | EFFECT | BR-DOC-DATA-002, BR-ED-DATA-003 | src/services/edService.ts | 974 | - |
-| BR-ED-STATE-003-EFFECT-ED-ED-EDIT-045, BR-ED-DATA-008-EFFECT-ED-ED-EDIT-045 | EFFECT | BR-ED-STATE-003, BR-ED-DATA-008 | src/services/edService.ts | 1157 | - |
-| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-310, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-310 | EFFECT | BR-CORE-STATE-001, BR-ED-DATA-003 | src/services/edService.ts | 1538 | DE-DIFF |
+| UTIL-ED-ED-EDIT-179 | UTIL | [] | src/services/edService.ts | 259 | - |
+| UTIL-ED-ED-EDIT-180 | UTIL | [] | src/services/edService.ts | 272 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-347 | API | BR-ED-DATA-011 | src/services/edService.ts | 284 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-348 | API | BR-ED-DATA-011 | src/services/edService.ts | 310 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-349 | API | BR-ED-DATA-011 | src/services/edService.ts | 324 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-405 | QUERY | BR-ED-DATA-011 | src/services/edService.ts | 362 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-350 | API | BR-ED-DATA-011 | src/services/edService.ts | 510 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-406 | QUERY | BR-ED-DATA-011 | src/services/edService.ts | 522 | - |
+| UTIL-ED-ED-EDIT-181 | UTIL | [] | src/services/edService.ts | 630 | - |
+| BR-ED-DATA-002-RB-ED-ED-EDIT-012, BR-ED-DATA-006-RB-ED-ED-EDIT-012 | RB | BR-ED-DATA-002, BR-ED-DATA-006 | src/services/edService.ts | 709 | - |
+| BR-ED-STATE-003-EFFECT-ED-ED-EDIT-013, BR-ED-DATA-010-EFFECT-ED-ED-EDIT-013 | EFFECT | BR-ED-STATE-003, BR-ED-DATA-010 | src/services/edService.ts | 876 | - |
+| BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-016, BR-ED-DATA-006-GUARD-ED-ED-EDIT-016 | GUARD | BR-ED-VERIFY-001, BR-ED-DATA-006 | src/services/edService.ts | 964 | - |
+| BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044 | EFFECT | BR-DOC-DATA-002, BR-ED-DATA-003 | src/services/edService.ts | 1046 | - |
+| BR-ED-STATE-003-EFFECT-ED-ED-EDIT-045, BR-ED-DATA-008-EFFECT-ED-ED-EDIT-045 | EFFECT | BR-ED-STATE-003, BR-ED-DATA-008 | src/services/edService.ts | 1229 | - |
+| UTIL-ED-ED-EDIT-182 | UTIL | [] | src/services/edService.ts | 1600 | - |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-310, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-310 | EFFECT | BR-CORE-STATE-001, BR-ED-DATA-003 | src/services/edService.ts | 1618 | DE-DIFF |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-411 | EFFECT | BR-ED-DATA-011 | src/services/edService.ts | 1736 | - |
+| BR-CORE-STATE-001-API-ED-ED-EDIT-351 | API | BR-CORE-STATE-001 | src/services/edService.ts | 1759 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-412 | EFFECT | BR-ED-DATA-011 | src/services/edService.ts | 1781 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-413 | EFFECT | BR-ED-DATA-011 | src/services/edService.ts | 1809 | - |
+| BR-ED-STATE-003-EFFECT-ED-ED-EDIT-414 | EFFECT | BR-ED-STATE-003 | src/services/edService.ts | 1833 | - |
 | BR-ED-STATE-003-EFFECT-ED-ED-EDIT-406 | EFFECT | BR-ED-STATE-003 | src/services/edSessionAdapter.ts | 52 | - |
 | BR-ED-STATE-003-EFFECT-ED-ED-EDIT-407 | EFFECT | BR-ED-STATE-003 | src/services/edSessionAdapter.ts | 66 | - |
 | BR-ED-STATE-003-QUERY-ED-ED-EDIT-397 | QUERY | BR-ED-STATE-003 | src/services/edSessionAdapter.ts | 82 | - |
@@ -2027,6 +2042,22 @@
 | BR-ED-STATE-003-QUERY-ED-ED-EDIT-404 | QUERY | BR-ED-STATE-003 | src/services/edSessionAdapter.ts | 258 | - |
 | BR-ED-STATE-003-EFFECT-ED-ED-EDIT-410 | EFFECT | BR-ED-STATE-003 | src/services/edSessionAdapter.ts | 278 | - |
 | BR-ED-DATA-005-RB-ED-ED-EDIT-008 | RB | BR-ED-DATA-005 term_ref: TERM-ED-006, TERM-ED-004 | src/services/edStyleOps.ts | 302 | - |
+| BR-ED-DATA-007-QUERY-ED-ED-EDIT-407 | QUERY | BR-ED-DATA-007 | src/services/edTableActions.ts | 59 | - |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-415 | EFFECT | BR-ED-DATA-007 | src/services/edTableActions.ts | 113 | - |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-416 | EFFECT | BR-ED-DATA-007 | src/services/edTableActions.ts | 133 | - |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-417 | EFFECT | BR-ED-DATA-007 | src/services/edTableActions.ts | 155 | - |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-418 | EFFECT | BR-ED-DATA-007 | src/services/edTableActions.ts | 176 | - |
+| BR-ED-DATA-007-QUERY-ED-ED-EDIT-408 | QUERY | BR-ED-DATA-007 | src/services/edTableActions.ts | 225 | - |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-419 | EFFECT | BR-ED-DATA-007 | src/services/edTableActions.ts | 246 | - |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-420 | EFFECT | BR-ED-DATA-007 | src/services/edTableActions.ts | 285 | - |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-421 | EFFECT | BR-ED-DATA-007 | src/services/edTableActions.ts | 318 | - |
+| BR-ED-DATA-007-QUERY-ED-ED-EDIT-409 | QUERY | BR-ED-DATA-007 | src/services/edTableActions.ts | 386 | - |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-422 | EFFECT | BR-ED-DATA-007 | src/services/edTableActions.ts | 432 | - |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-423 | EFFECT | BR-ED-DATA-007 | src/services/edTableActions.ts | 634 | - |
+| BR-ED-DATA-007-QUERY-ED-ED-EDIT-410 | QUERY | BR-ED-DATA-007 | src/services/edTableActions.ts | 658 | - |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-424 | EFFECT | BR-ED-DATA-007 | src/services/edTableActions.ts | 680 | - |
+| BR-ED-DATA-007-QUERY-ED-ED-EDIT-411 | QUERY | BR-ED-DATA-007 | src/services/edTableActions.ts | 729 | - |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-425 | EFFECT | BR-ED-DATA-007 | src/services/edTableActions.ts | 776 | - |
 | BR-ED-DATA-007-RB-ED-ED-EDIT-018 | RB | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005 | src/services/edTableOps.ts | 417 | DE-DIFF |
 | BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014 | EFFECT | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005 | src/services/edTableOps.ts | 465 | DE-DIFF |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-146, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-146 | EFFECT | BR-CORE-STATE-001, BR-ED-DATA-001 term_ref: TERM-ED-019, TERM-ED-021, TERM-ED-022 | src/services/edUdeBridge.ts | 43 | - |
@@ -3247,7 +3278,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-966 | EFFECT | AST-MEMORY | src-tauri/src/ast/reclassify.rs | 143 |
+| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-966 | EFFECT | AST-MEMORY | src-tauri/src/ast/reclassify.rs | 139 |
 
 #### BR-CBT-DATA-001
 
@@ -3301,7 +3332,8 @@
 | BR-CORE-STATE-001-QUERY-ED-ED-EDIT-392 | QUERY | ED-EDIT | src/services/edLocate.ts | 525 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-180, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-180 | EFFECT | ED-EDIT, DE-DIFF | src/services/edRichDocDiffRuntime.ts | 9 |
 | BR-CORE-STATE-001-EFFECT-ED-WS-SAVE-001, BR-CORE-STATE-003-EFFECT-ED-WS-SAVE-001 | EFFECT | DE-DIFF, ED-EDIT, WS-SAVE | src/services/edService.ts | 174 |
-| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-310, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-310 | EFFECT | ED-EDIT, DE-DIFF | src/services/edService.ts | 1538 |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-310, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-310 | EFFECT | ED-EDIT, DE-DIFF | src/services/edService.ts | 1618 |
+| BR-CORE-STATE-001-API-ED-ED-EDIT-351 | API | ED-EDIT | src/services/edService.ts | 1759 |
 | BR-CORE-STATE-001-QUERY-ED-ED-EDIT-398 | QUERY | ED-EDIT | src/services/edSessionAdapter.ts | 95 |
 | BR-CORE-STATE-001-API-ED-ED-EDIT-346 | API | ED-EDIT | src/services/edSessionAdapter.ts | 111 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-146, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-146 | EFFECT | ED-EDIT | src/services/edUdeBridge.ts | 43 |
@@ -3501,7 +3533,7 @@
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | ED-EDIT | src/docxEngine/v2SessionStore.ts | 119 |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-142, BR-DOC-DATA-002-DATA-ED-ED-EDIT-142 | DATA | ED-EDIT | src/docxUde/linter.ts | 7 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120 | DATA | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 31 |
-| BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044 | EFFECT | ED-EDIT | src/services/edService.ts | 974 |
+| BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044 | EFFECT | ED-EDIT | src/services/edService.ts | 1046 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-130, BR-ED-DATA-003-DATA-ED-ED-EDIT-130 | DATA | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 46 |
 | BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-016, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-016 | IO | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs | 41 |
 | BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-004 | IO | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs | 82 |
@@ -3722,7 +3754,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-DATA-002-RB-ED-ED-EDIT-012, BR-ED-DATA-006-RB-ED-ED-EDIT-012 | RB | ED-EDIT | src/services/edService.ts | 637 |
+| BR-ED-DATA-002-RB-ED-ED-EDIT-012, BR-ED-DATA-006-RB-ED-ED-EDIT-012 | RB | ED-EDIT | src/services/edService.ts | 709 |
 
 #### BR-ED-DATA-003
 
@@ -3814,8 +3846,8 @@
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-022, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-022, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-022 | EFFECT | ED-EDIT | src/services/edImageOps.ts | 653 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-023, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-023, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-023 | EFFECT | ED-EDIT | src/services/edImageOps.ts | 694 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-025, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-025, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-025 | EFFECT | ED-EDIT | src/services/edImageOps.ts | 785 |
-| BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044 | EFFECT | ED-EDIT | src/services/edService.ts | 974 |
-| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-310, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-310 | EFFECT | ED-EDIT, DE-DIFF | src/services/edService.ts | 1538 |
+| BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044 | EFFECT | ED-EDIT | src/services/edService.ts | 1046 |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-310, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-310 | EFFECT | ED-EDIT, DE-DIFF | src/services/edService.ts | 1618 |
 
 #### BR-ED-DATA-003 term_ref: TERM-DOC-006
 
@@ -3932,8 +3964,8 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-ED-DATA-006-DATA-ED-ED-EDIT-014, BR-ED-DATA-009-DATA-ED-ED-EDIT-014 | DATA | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 192 |
-| BR-ED-DATA-002-RB-ED-ED-EDIT-012, BR-ED-DATA-006-RB-ED-ED-EDIT-012 | RB | ED-EDIT | src/services/edService.ts | 637 |
-| BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-016, BR-ED-DATA-006-GUARD-ED-ED-EDIT-016 | GUARD | ED-EDIT | src/services/edService.ts | 892 |
+| BR-ED-DATA-002-RB-ED-ED-EDIT-012, BR-ED-DATA-006-RB-ED-ED-EDIT-012 | RB | ED-EDIT | src/services/edService.ts | 709 |
+| BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-016, BR-ED-DATA-006-GUARD-ED-ED-EDIT-016 | GUARD | ED-EDIT | src/services/edService.ts | 964 |
 
 #### BR-ED-DATA-007
 
@@ -3943,6 +3975,22 @@
 | BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104 | RB | ED-EDIT | src/docxEngine/docxToPmJson.ts | 1515 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-007-EFFECT-ED-ED-EDIT-138 | EFFECT | ED-EDIT | src/docxUde/blockAndObjectOps.ts | 42 |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-137, BR-ED-DATA-007-DATA-ED-ED-EDIT-137 | DATA | ED-EDIT | src/docxUde/styleCascade.ts | 5 |
+| BR-ED-DATA-007-QUERY-ED-ED-EDIT-407 | QUERY | ED-EDIT | src/services/edTableActions.ts | 59 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-415 | EFFECT | ED-EDIT | src/services/edTableActions.ts | 113 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-416 | EFFECT | ED-EDIT | src/services/edTableActions.ts | 133 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-417 | EFFECT | ED-EDIT | src/services/edTableActions.ts | 155 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-418 | EFFECT | ED-EDIT | src/services/edTableActions.ts | 176 |
+| BR-ED-DATA-007-QUERY-ED-ED-EDIT-408 | QUERY | ED-EDIT | src/services/edTableActions.ts | 225 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-419 | EFFECT | ED-EDIT | src/services/edTableActions.ts | 246 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-420 | EFFECT | ED-EDIT | src/services/edTableActions.ts | 285 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-421 | EFFECT | ED-EDIT | src/services/edTableActions.ts | 318 |
+| BR-ED-DATA-007-QUERY-ED-ED-EDIT-409 | QUERY | ED-EDIT | src/services/edTableActions.ts | 386 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-422 | EFFECT | ED-EDIT | src/services/edTableActions.ts | 432 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-423 | EFFECT | ED-EDIT | src/services/edTableActions.ts | 634 |
+| BR-ED-DATA-007-QUERY-ED-ED-EDIT-410 | QUERY | ED-EDIT | src/services/edTableActions.ts | 658 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-424 | EFFECT | ED-EDIT | src/services/edTableActions.ts | 680 |
+| BR-ED-DATA-007-QUERY-ED-ED-EDIT-411 | QUERY | ED-EDIT | src/services/edTableActions.ts | 729 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-425 | EFFECT | ED-EDIT | src/services/edTableActions.ts | 776 |
 
 #### BR-ED-DATA-007 term_ref: TERM-ED-001
 
@@ -3965,7 +4013,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-AG-DATA-008-DATA-AG-AG-TURN-041, BR-ED-DATA-008-DATA-AG-AG-TURN-041, BR-SYS-DATA-008-DATA-AG-AG-TURN-041 | DATA | AG-TURN | src/services/agContextCollector.ts | 126 |
-| BR-ED-STATE-003-EFFECT-ED-ED-EDIT-045, BR-ED-DATA-008-EFFECT-ED-ED-EDIT-045 | EFFECT | ED-EDIT | src/services/edService.ts | 1157 |
+| BR-ED-STATE-003-EFFECT-ED-ED-EDIT-045, BR-ED-DATA-008-EFFECT-ED-ED-EDIT-045 | EFFECT | ED-EDIT | src/services/edService.ts | 1229 |
 | BR-AG-DATA-008-GUARD-AG-AG-TURN-042, BR-ED-DATA-008-GUARD-AG-AG-TURN-042, BR-SYS-DATA-008-GUARD-AG-AG-TURN-042 | GUARD | AG-TURN | src-tauri/src/ag/turn_runtime.rs | 544 |
 | BR-AG-OBS-001-API-AG-AG-TURN-018, BR-AG-STATE-001-API-AG-AG-TURN-018, BR-AG-STATE-004-API-AG-AG-TURN-018, BR-AG-DATA-008-API-AG-AG-TURN-018, BR-ED-DATA-008-API-AG-AG-TURN-018, BR-SYS-STATE-007-API-AG-AG-TURN-018, BR-SYS-DATA-008-API-AG-AG-TURN-018 | API | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_runtime.rs | 1011 |
 
@@ -4006,7 +4054,7 @@
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-160, BR-CORE-STATE-001-DATA-ED-ED-EDIT-160 | DATA | ED-EDIT | src/htmlUde/types.ts | 2 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-161 | DATA | ED-EDIT | src/htmlUde/vault.ts | 9 |
 | BR-ED-DATA-010-API-ED-ED-EDIT-168, BR-AG-DATA-018-API-ED-ED-EDIT-168 | API | ED-EDIT, AG-TURN | src/services/edHtmlUdeBridge.ts | 20 |
-| BR-ED-STATE-003-EFFECT-ED-ED-EDIT-013, BR-ED-DATA-010-EFFECT-ED-ED-EDIT-013 | EFFECT | ED-EDIT | src/services/edService.ts | 804 |
+| BR-ED-STATE-003-EFFECT-ED-ED-EDIT-013, BR-ED-DATA-010-EFFECT-ED-ED-EDIT-013 | EFFECT | ED-EDIT | src/services/edService.ts | 876 |
 
 #### BR-ED-DATA-011
 
@@ -4046,6 +4094,15 @@
 | BR-ED-DATA-011-EFFECT-ED-ED-EDIT-375 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 675 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-377 | QUERY | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 60 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-344 | API | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 88 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-347 | API | ED-EDIT | src/services/edService.ts | 284 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-348 | API | ED-EDIT | src/services/edService.ts | 310 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-349 | API | ED-EDIT | src/services/edService.ts | 324 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-405 | QUERY | ED-EDIT | src/services/edService.ts | 362 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-350 | API | ED-EDIT | src/services/edService.ts | 510 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-406 | QUERY | ED-EDIT | src/services/edService.ts | 522 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-411 | EFFECT | ED-EDIT | src/services/edService.ts | 1736 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-412 | EFFECT | ED-EDIT | src/services/edService.ts | 1781 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-413 | EFFECT | ED-EDIT | src/services/edService.ts | 1809 |
 | BR-ED-DATA-011-EFFECT-ED-ED-EDIT-409 | EFFECT | ED-EDIT | src/services/edSessionAdapter.ts | 167 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-399 | QUERY | ED-EDIT | src/services/edSessionAdapter.ts | 180 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-400 | QUERY | ED-EDIT | src/services/edSessionAdapter.ts | 193 |
@@ -4165,8 +4222,9 @@
 | BR-ED-STATE-003-QUERY-ED-ED-EDIT-382 | QUERY | ED-EDIT | src/services/edLocate.ts | 170 |
 | BR-ED-STATE-003-QUERY-ED-ED-EDIT-383 | QUERY | ED-EDIT | src/services/edLocate.ts | 182 |
 | BR-ED-STATE-003-EFFECT-ED-ED-EDIT-396 | EFFECT | ED-EDIT | src/services/edLocate.ts | 635 |
-| BR-ED-STATE-003-EFFECT-ED-ED-EDIT-013, BR-ED-DATA-010-EFFECT-ED-ED-EDIT-013 | EFFECT | ED-EDIT | src/services/edService.ts | 804 |
-| BR-ED-STATE-003-EFFECT-ED-ED-EDIT-045, BR-ED-DATA-008-EFFECT-ED-ED-EDIT-045 | EFFECT | ED-EDIT | src/services/edService.ts | 1157 |
+| BR-ED-STATE-003-EFFECT-ED-ED-EDIT-013, BR-ED-DATA-010-EFFECT-ED-ED-EDIT-013 | EFFECT | ED-EDIT | src/services/edService.ts | 876 |
+| BR-ED-STATE-003-EFFECT-ED-ED-EDIT-045, BR-ED-DATA-008-EFFECT-ED-ED-EDIT-045 | EFFECT | ED-EDIT | src/services/edService.ts | 1229 |
+| BR-ED-STATE-003-EFFECT-ED-ED-EDIT-414 | EFFECT | ED-EDIT | src/services/edService.ts | 1833 |
 | BR-ED-STATE-003-EFFECT-ED-ED-EDIT-406 | EFFECT | ED-EDIT | src/services/edSessionAdapter.ts | 52 |
 | BR-ED-STATE-003-EFFECT-ED-ED-EDIT-407 | EFFECT | ED-EDIT | src/services/edSessionAdapter.ts | 66 |
 | BR-ED-STATE-003-QUERY-ED-ED-EDIT-397 | QUERY | ED-EDIT | src/services/edSessionAdapter.ts | 82 |
@@ -4180,7 +4238,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015 | GUARD | ED-EDIT | src/components/ed/markdown/markdownCodec.ts | 312 |
-| BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-016, BR-ED-DATA-006-GUARD-ED-ED-EDIT-016 | GUARD | ED-EDIT | src/services/edService.ts | 892 |
+| BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-016, BR-ED-DATA-006-GUARD-ED-ED-EDIT-016 | GUARD | ED-EDIT | src/services/edService.ts | 964 |
 
 #### BR-ENT-DATA-001
 
@@ -5350,7 +5408,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-966 | EFFECT | AST-MEMORY | src-tauri/src/ast/reclassify.rs | 143 |
+| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-966 | EFFECT | AST-MEMORY | src-tauri/src/ast/reclassify.rs | 139 |
 
 #### TERM-CLOUD-003
 
@@ -6050,6 +6108,10 @@
 | UTIL-ED-ED-EDIT-176 | src/services/edLocate.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-177 | src/services/edLocate.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-178 | src/services/edLocate.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-179 | src/services/edService.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-180 | src/services/edService.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-181 | src/services/edService.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-182 | src/services/edService.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 
