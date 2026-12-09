@@ -874,3 +874,179 @@ codes: UTIL-ED-ED-EDIT-124
 已采取动作: 保留纯工具标注；数据校验语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-134
+文件: src/sheet/interaction/SheetDataOps.ts
+分类: VALID_EMPTY
+原因: resolveSortTarget 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-135
+文件: src/sheet/interaction/SheetDataOps.ts
+分类: VALID_EMPTY
+原因: isRangeTilesLoaded 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-136
+文件: src/sheet/interaction/SheetDataOps.ts
+分类: VALID_EMPTY
+原因: collectColumnFilterValues 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-137
+文件: src/sheet/interaction/SheetDataOps.ts
+分类: VALID_EMPTY
+原因: computeHiddenRowsForFilters 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-138
+文件: src/sheet/interaction/SheetDataOps.ts
+分类: VALID_EMPTY
+原因: findMatchingCells 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-139
+文件: src/sheet/interaction/SheetDataOps.ts
+分类: VALID_EMPTY
+原因: findMatchingCellsAuthoritative 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-140
+文件: src/sheet/interaction/SheetDataOps.ts
+分类: VALID_EMPTY
+原因: buildReplaceAllPatches 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-141
+文件: src/sheet/interaction/SheetDataOps.ts
+分类: VALID_EMPTY
+原因: rowMatchesFilters 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-142
+文件: src/sheet/interaction/SheetDataOps.ts
+分类: VALID_EMPTY
+原因: serializeMatrixToCsv 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-143
+文件: src/sheet/interaction/SheetDataOps.ts
+分类: VALID_EMPTY
+原因: serializeMatrixToMarkdown 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-144
+文件: src/sheet/interaction/SheetDataOps.ts
+分类: VALID_EMPTY
+原因: buildTotalRowPatches 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-145
+文件: src/sheet/interaction/SheetDataOps.ts
+分类: VALID_EMPTY
+原因: serializeSheetToCsv 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-146
+文件: src/store/edViewPrefsStore.ts
+分类: VALID_EMPTY
+原因: getPageGeometry 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-147
+文件: src/store/edViewPrefsStore.ts
+分类: VALID_EMPTY
+原因: pageContentHeight 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-148
+文件: src/store/edViewPrefsStore.ts
+分类: VALID_EMPTY
+原因: defaultPageSetup 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-149
+文件: src/store/edViewPrefsStore.ts
+分类: VALID_EMPTY
+原因: paperKindFromPageSetup 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-150
+文件: src/store/edViewPrefsStore.ts
+分类: VALID_EMPTY
+原因: marginPresetFromMm 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-151
+文件: src/store/edViewPrefsStore.ts
+分类: VALID_EMPTY
+原因: marginPresetToMm 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-152
+文件: src/store/edViewPrefsStore.ts
+分类: VALID_EMPTY
+原因: pageSetupToGeometry 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-153
+文件: src/services/edEditQueue.ts
+分类: VALID_EMPTY
+原因: truncateExcerpt 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-154
+文件: src/services/edEditQueue.ts
+分类: VALID_EMPTY
+原因: liveEditQueueItems 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-155
+文件: src/services/edEditQueue.ts
+分类: VALID_EMPTY
+原因: buildEditQueuePrompt 为纯计算/序列化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

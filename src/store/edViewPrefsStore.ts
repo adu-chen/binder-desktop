@@ -46,6 +46,14 @@ const MARGIN_Y = 60;
 const GAP = 28;
 
 /** 纸张 + 方向 → 分页几何（纯函数）：横排交换宽高；页边距支持预设。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-146
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PaperKindOrientationMargin | out=PageGeometry | does_not=own_decision
+ */
 export function getPageGeometry(
   paper: PaperKind,
   orientation: PaperOrientation,
@@ -58,12 +66,28 @@ export function getPageGeometry(
 }
 
 /** 每页可用内容高度（切页预算，纯函数）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-147
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageGeometry | out=ContentHeightPx | does_not=own_decision
+ */
 export function pageContentHeight(geo: PageGeometry): number {
   return geo.height - geo.marginY * 2;
 }
 
 const MM_TO_PX = 96 / 25.4;
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-148
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NoInput | out=DefaultPageSetup | does_not=own_decision
+ */
 export function defaultPageSetup(): PageSetupMeta {
   return {
     paperSize: "A4",
@@ -82,6 +106,14 @@ export function defaultPageSetup(): PageSetupMeta {
   };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-149
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PaperSizeSetting | out=PaperKind | does_not=own_decision
+ */
 export function paperKindFromPageSetup(paperSize?: string | null): PaperKind {
   switch (paperSize) {
     case "A3":
@@ -99,6 +131,14 @@ export function paperKindFromPageSetup(paperSize?: string | null): PaperKind {
   }
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-150
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=MarginMillimeters | out=MarginPreset | does_not=own_decision
+ */
 export function marginPresetFromMm(
   ps: Pick<PageSetupMeta, "marginLeftMm" | "marginRightMm" | "marginTopMm" | "marginBottomMm">,
 ): MarginPreset {
@@ -109,6 +149,14 @@ export function marginPresetFromMm(
   return "normal";
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-151
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=MarginPreset | out=MarginMillimeters | does_not=own_decision
+ */
 export function marginPresetToMm(preset: MarginPreset): {
   top: number;
   right: number;
@@ -127,6 +175,14 @@ export function marginPresetToMm(preset: MarginPreset): {
   }
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-152
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageSetupMeta | out=PageGeometry | does_not=own_decision
+ */
 export function pageSetupToGeometry(ps: PageSetupMeta): PageGeometry {
   if(ps.layout?.sections.length) {
     const section=ps.layout.sections[0], p=section.settings;

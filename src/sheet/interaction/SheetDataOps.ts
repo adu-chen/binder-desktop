@@ -33,6 +33,14 @@ export const FIND_ROW_CHUNK = 400;
  * - 多格选区（含 ⌘A 全选）原样作为排序范围，由后端按「磁盘基线 + 未保存增量」排序；
  * - 单格选区沿用「连续数据块 + 表头」自动探测，仅用于确定范围，不再读取/生成任何清除补丁。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-134
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetDataLayoutAndSelection | out=SortTargetRange | does_not=own_decision
+ */
 export function resolveSortTarget(
   data: SheetDataModel,
   layout: LayoutIndex,
@@ -83,6 +91,14 @@ export function resolveSortTarget(
  * 供仍依赖前端缓存的批量操作（全部替换 / 删除重复行 / CSV 导出）在执行前阻断，
  * 严禁把未加载区域当成空值处理。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-135
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetDataRangeAndTileDims | out=TilesLoadedBoolean | does_not=own_decision
+ */
 export function isRangeTilesLoaded(
   data: SheetDataModel,
   range: GridRange,
@@ -129,6 +145,14 @@ export interface FilterValueOption {
 }
 
 /** 收集某列在筛选表头之下的去重值与出现次数，供 `FilterPopover` 呈现。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-136
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetDataAndColumnBounds | out=ColumnFilterValueMap | does_not=own_decision
+ */
 export function collectColumnFilterValues(
   data: SheetDataModel,
   maxRow: number,
@@ -155,6 +179,14 @@ export function collectColumnFilterValues(
 }
 
 /** 根据各列已选中的允许值集合，计算需要隐藏的数据行号集合。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-137
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetDataAndActiveFilters | out=HiddenRowIndexSet | does_not=own_decision
+ */
 export function computeHiddenRowsForFilters(
   data: SheetDataModel,
   maxRow: number,
@@ -177,6 +209,14 @@ export function computeHiddenRowsForFilters(
 }
 
 /** 在当前工作表中查找所有匹配的单元格坐标。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-138
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetDataAndQuery | out=FindCellHitList | does_not=own_decision
+ */
 export function findMatchingCells(
   data: SheetDataModel,
   maxRow: number,
@@ -221,6 +261,14 @@ export type ReadFindRange = (
  * - 结果按行优先、列升序稳定排序，并做一次去重防御（分块边界重复返回不产生重复项）；
  * - 任一分块读取失败直接向上抛错，由调用方提示，绝不返回「不完整命中」冒充全表结果。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-139
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=AuthoritativeFindOptions | out=FindCellHitList | does_not=own_decision
+ */
 export async function findMatchingCellsAuthoritative(options: {
   query: string;
   maxRow: number;
@@ -253,6 +301,14 @@ export async function findMatchingCellsAuthoritative(options: {
 }
 
 /** 生成「全部替换」原子补丁批次（大小写不敏感子串替换，支持一步 ⌘Z 撤销）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-140
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetDataAndReplacePlan | out=CellPatchList | does_not=own_decision
+ */
 export function buildReplaceAllPatches(
   sheetId: string,
   data: SheetDataModel,
@@ -278,6 +334,14 @@ export function buildReplaceAllPatches(
 }
 
 /** WP-2.5B · 行是否命中当前筛选条件：任一筛选列的值不在允许集合内即视为被隐藏。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-141
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RowTextAccessorAndFilters | out=RowMatchBoolean | does_not=own_decision
+ */
 export function rowMatchesFilters(
   getText: (col: number) => string,
   filters: ReadonlyMap<number, ReadonlySet<string>>,
@@ -291,6 +355,14 @@ export function rowMatchesFilters(
 /**
  * WP-2.5B · 二维**格式化文本**矩阵 → RFC-4180 CSV（带 UTF-8 BOM）。
  * 与 `serializeSheetToCsv` 同一转义/去尾空列口径，供「导出筛选结果」按权威会话矩阵导出。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-142
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=CellMatrixAndHiddenRows | out=CsvText | does_not=own_decision
  */
 export function serializeMatrixToCsv(
   matrix: ReadonlyArray<ReadonlyArray<string>>,
@@ -319,6 +391,14 @@ export function serializeMatrixToCsv(
 /**
  * WP-2.5C · 二维**展示值**矩阵 → Markdown 表格（转义 `|`、折叠换行、首行后补分隔行）。
  * `hiddenRows` 中的行（筛选隐藏行）整行跳过。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-143
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=CellMatrixAndHiddenRows | out=MarkdownTableText | does_not=own_decision
  */
 export function serializeMatrixToMarkdown(
   matrix: ReadonlyArray<ReadonlyArray<string>>,
@@ -357,6 +437,14 @@ export interface TotalRowPlanInput {
  * WP-2.5B · 构建「插入汇总行」补丁：首列写「合计」标签，其余数值列写
  * `=SUBTOTAL(9,列首:列末)`（9 = SUM，筛选后只汇总可见行），整批一次事务提交。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-144
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TotalRowPlanInput | out=CellPatchList | does_not=own_decision
+ */
 export function buildTotalRowPatches(input: TotalRowPlanInput): XlsxCellPatch[] {
   const patches: XlsxCellPatch[] = [
     normalizeRawInputToPatch(input.sheetId, input.targetRow, input.startCol, "合计"),
@@ -373,6 +461,14 @@ export function buildTotalRowPatches(input: TotalRowPlanInput): XlsxCellPatch[] 
 }
 
 /** 将工作表当前有效区域序列化为 RFC-4180 标准 CSV 字符串（带 UTF-8 BOM，Excel 双击打开无乱码）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-145
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetDataAndBounds | out=CsvText | does_not=own_decision
+ */
 export function serializeSheetToCsv(
   data: SheetDataModel,
   rowCount: number,

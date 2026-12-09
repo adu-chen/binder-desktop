@@ -69,6 +69,14 @@ function nextQid(): string {
   return `eq-${Date.now().toString(36)}-${seq}`;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-153
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ExcerptTextAndLimit | out=TruncatedExcerpt | does_not=own_decision
+ */
 export function truncateExcerpt(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
@@ -236,6 +244,14 @@ export function resolveEditQueue(
   return items.map((item) => resolveEditQueueItem(editor, item));
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-154
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ResolvedEditQueueItems | out=LiveEditQueueItems | does_not=own_decision
+ */
 export function liveEditQueueItems(resolved: ResolvedEditQueueItem[]): LiveEditQueueItem[] {
   return resolved.filter((r): r is LiveEditQueueItem => r.target !== null);
 }
@@ -264,6 +280,14 @@ export function focusQueueAnchor(editor: Editor, qid: string): boolean {
 /**
  * Build a bottom-up ordered batch instruction for Binder's `AgentTurn`.
  * Sorting bottom-up guarantees earlier edits never shift block positions of remaining items.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-155
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=LiveEditQueueItemsAndDocPath | out=EditQueuePromptText | does_not=own_decision
  */
 export function buildEditQueuePrompt(entries: LiveEditQueueItem[], docPath: string): string {
   const ordered = [...entries].sort(
