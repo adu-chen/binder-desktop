@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T15:27:28.547Z -->
+<!-- 最后生成时间：2026-12-09T15:29:01.226Z -->
 
 ### 模块编码表
 
@@ -1363,6 +1363,13 @@
 | UTIL-DOC-DOC-CONVERT-419 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 446 | - |
 | UTIL-DOC-DOC-CONVERT-418 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 550 | - |
 | UTIL-DOC-DOC-CONVERT-417 | UTIL | [] | src/docxEngine/parse-drawing-geometry.ts | 602 | - |
+| UTIL-DOC-DOC-CONVERT-456 | UTIL | [] | src/docxEngine/parse-package.ts | 30 | - |
+| UTIL-DOC-DOC-CONVERT-455 | UTIL | [] | src/docxEngine/parse-package.ts | 49 | - |
+| UTIL-DOC-DOC-CONVERT-454 | UTIL | [] | src/docxEngine/parse-package.ts | 94 | - |
+| UTIL-DOC-DOC-CONVERT-453 | UTIL | [] | src/docxEngine/parse-package.ts | 145 | - |
+| UTIL-DOC-DOC-CONVERT-452 | UTIL | [] | src/docxEngine/parse-package.ts | 177 | - |
+| UTIL-DOC-DOC-CONVERT-451 | UTIL | [] | src/docxEngine/parse-package.ts | 206 | - |
+| UTIL-DOC-DOC-CONVERT-450 | UTIL | [] | src/docxEngine/parse-package.ts | 295 | - |
 | UTIL-DOC-DOC-CONVERT-349 | UTIL | [] | src/docxEngine/parse-props.ts | 41 | - |
 | UTIL-DOC-DOC-CONVERT-350 | UTIL | [] | src/docxEngine/parse-props.ts | 61 | - |
 | UTIL-DOC-DOC-CONVERT-351 | UTIL | [] | src/docxEngine/parse-props.ts | 85 | - |
@@ -1423,6 +1430,13 @@
 | UTIL-DOC-DOC-CONVERT-394 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 152 | - |
 | UTIL-DOC-DOC-CONVERT-393 | UTIL | [] | src/docxEngine/parse-xml-text.ts | 176 | - |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-085, BR-ED-DATA-003-DATA-DOC-DOC-CONVERT-085 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 | src/docxEngine/section.ts | 403 | ED-EDIT |
+| UTIL-DOC-DOC-CONVERT-449 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 34 | - |
+| UTIL-DOC-DOC-CONVERT-448 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 55 | - |
+| UTIL-DOC-DOC-CONVERT-447 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 82 | - |
+| UTIL-DOC-DOC-CONVERT-446 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 105 | - |
+| UTIL-DOC-DOC-CONVERT-445 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 126 | - |
+| UTIL-DOC-DOC-CONVERT-444 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 147 | - |
+| UTIL-DOC-DOC-CONVERT-443 | UTIL | [] | src/docxEngine/styleCascadeResolver.ts | 194 | - |
 | UTIL-DOC-DOC-CONVERT-335 | UTIL | [] | src/docxEngine/xml-utils.ts | 25 | - |
 | UTIL-DOC-DOC-CONVERT-336 | UTIL | [] | src/docxEngine/xml-utils.ts | 37 | - |
 | UTIL-DOC-DOC-CONVERT-337 | UTIL | [] | src/docxEngine/xml-utils.ts | 52 | - |
@@ -5285,6 +5299,20 @@
 | UTIL-DOC-DOC-CONVERT-439 | src/docxEngine/parse-vml.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-438 | src/docxEngine/parse-vml.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-437 | src/docxEngine/parse-vml.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-449 | src/docxEngine/styleCascadeResolver.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-448 | src/docxEngine/styleCascadeResolver.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-447 | src/docxEngine/styleCascadeResolver.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-446 | src/docxEngine/styleCascadeResolver.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-445 | src/docxEngine/styleCascadeResolver.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-444 | src/docxEngine/styleCascadeResolver.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-443 | src/docxEngine/styleCascadeResolver.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-456 | src/docxEngine/parse-package.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-455 | src/docxEngine/parse-package.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-454 | src/docxEngine/parse-package.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-453 | src/docxEngine/parse-package.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-452 | src/docxEngine/parse-package.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-451 | src/docxEngine/parse-package.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-450 | src/docxEngine/parse-package.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-001 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-002 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-003 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |

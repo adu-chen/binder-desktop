@@ -30,6 +30,14 @@ export const DOCX_STYLE_RENDER_POLICY = {
 export type ParaBorderSide = "t" | "r" | "b" | "l";
 
 /** 统一规范化 OOXML 6 位十六进制颜色为 `#RRGGBB`（忽略 `auto` / `none` / 空值）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-449
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=RawOoxmlColorValue | out=NormalizedHexColorOrNull | does_not=own_decision
+ */
 export function normalizeOoxmlHex(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const cleaned = raw.trim().replace(/^#/, "");
@@ -42,6 +50,14 @@ export function normalizeOoxmlHex(raw: string | null | undefined): string | null
  * 解析段落单侧**直接**边框（仅 own 级别，不读取命名样式表）：
  * - 受 `format.borders` 门控（例如 Callout 内段剥离 `borders` 后不重复透传）；
  * - 供编辑态 PM 节点属性使用，严禁把样式表级边框拍平为节点自有覆写。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-448
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphFormatAndBorderSide | out=DirectParaBorderLineOrNull | does_not=own_decision
  */
 export function resolveDirectParaBorderSide(
   format: ParaFormat | undefined,
@@ -62,6 +78,14 @@ export function resolveDirectParaBorderSide(
  * 解析段落单侧**最终生效**边框（单一真源级联：`Direct > Named Style (basedOn)`，支持 `borderReset` 显式取消）。
  * 供只读预览与最终样式计算共用。
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-447
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphFormatAndStyleDisplayAndSide | out=EffectiveParaBorderLineOrNull | does_not=own_decision
+ */
 export function resolveEffectiveParaBorderSide(
   format: ParaFormat | undefined,
   styleDisplay: StyleDisplay | undefined,
@@ -77,6 +101,14 @@ export function resolveEffectiveParaBorderSide(
 }
 
 /** 将 `ParaBorderLine` 统一格式化为 CSS 边框值（如 `1pt solid #4F81BD`）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-446
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParaBorderLineAndFallbackColor | out=BorderCssDeclaration | does_not=own_decision
+ */
 export function formatParaBorderCss(
   border: ParaBorderLine | null | undefined,
   fallbackColor = "#595959",
@@ -90,6 +122,14 @@ export function formatParaBorderCss(
 }
 
 /** 解析段落最终生效底纹色（`Direct shadingDisplay > Direct shadingFill > Style shadingFill`）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-445
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=ParagraphFormatAndStyleDisplay | out=EffectiveParaShadingOrUndefined | does_not=own_decision
+ */
 export function resolveEffectiveParaShading(
   format: ParaFormat | undefined,
   styleDisplay: StyleDisplay | undefined,
@@ -102,6 +142,14 @@ export function resolveEffectiveParaShading(
  * - 百分比表优先 `${widthPct}%`；
  * - 启用 `respectFixedTableLayoutWidth` 且 `fixedLayout && colWidthsTwips` 有效时，保留声明像素总宽；
  * - 其余回落 `"100%"`。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-444
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=TableWidthModel | out=TableWidthCss | does_not=own_decision
  */
 export function resolveTableDisplayWidthCss(
   table: Pick<TableModel, "widthPct" | "fixedLayout" | "colWidthsTwips">,
@@ -141,6 +189,14 @@ export interface StyleDisplayCssProjection {
  * 将 `StyleInfo`（已由 `parse-styles.ts` 完成 `basedOn` 链展开）投影为编辑态样式表 CSS 声明。
  * 统一承接字色、粗斜、字号、字体、对齐、四边 `pBdr`（如 Title 底线）、底纹、段距与缩进，
  * 避免把样式表属性拍平写入 ProseMirror 节点的 own 属性。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-443
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=StyleInfo | out=StyleDisplayCssProjection | does_not=own_decision
  */
 export function resolveStyleDisplayCssDecls(style: StyleInfo): StyleDisplayCssProjection {
   const lightDecls: string[] = [];

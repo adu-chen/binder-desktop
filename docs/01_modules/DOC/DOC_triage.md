@@ -930,3 +930,115 @@ codes: UTIL-DOC-DOC-CONVERT-437
 已采取动作: 保留纯工具标注；语义归调用方与 BR-DOC-DATA 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-449
+文件: src/docxEngine/styleCascadeResolver.ts
+分类: VALID_EMPTY
+原因: normalizeOoxmlHex 为纯样式解析/CSS 投影或包内只读条目解析，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式优先级与包结构语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-448
+文件: src/docxEngine/styleCascadeResolver.ts
+分类: VALID_EMPTY
+原因: resolveDirectParaBorderSide 为纯样式解析/CSS 投影或包内只读条目解析，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式优先级与包结构语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-447
+文件: src/docxEngine/styleCascadeResolver.ts
+分类: VALID_EMPTY
+原因: resolveEffectiveParaBorderSide 为纯样式解析/CSS 投影或包内只读条目解析，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式优先级与包结构语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-446
+文件: src/docxEngine/styleCascadeResolver.ts
+分类: VALID_EMPTY
+原因: formatParaBorderCss 为纯样式解析/CSS 投影或包内只读条目解析，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式优先级与包结构语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-445
+文件: src/docxEngine/styleCascadeResolver.ts
+分类: VALID_EMPTY
+原因: resolveEffectiveParaShading 为纯样式解析/CSS 投影或包内只读条目解析，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式优先级与包结构语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-444
+文件: src/docxEngine/styleCascadeResolver.ts
+分类: VALID_EMPTY
+原因: resolveTableDisplayWidthCss 为纯样式解析/CSS 投影或包内只读条目解析，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式优先级与包结构语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-443
+文件: src/docxEngine/styleCascadeResolver.ts
+分类: VALID_EMPTY
+原因: resolveStyleDisplayCssDecls 为纯样式解析/CSS 投影或包内只读条目解析，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式优先级与包结构语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-456
+文件: src/docxEngine/parse-package.ts
+分类: VALID_EMPTY
+原因: resolveMainDocumentPath 为纯样式解析/CSS 投影或包内只读条目解析，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式优先级与包结构语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-455
+文件: src/docxEngine/parse-package.ts
+分类: VALID_EMPTY
+原因: parseRels 为纯样式解析/CSS 投影或包内只读条目解析，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式优先级与包结构语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-454
+文件: src/docxEngine/parse-package.ts
+分类: VALID_EMPTY
+原因: parseComments 为纯样式解析/CSS 投影或包内只读条目解析，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式优先级与包结构语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-453
+文件: src/docxEngine/parse-package.ts
+分类: VALID_EMPTY
+原因: parseProtection 为纯样式解析/CSS 投影或包内只读条目解析，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式优先级与包结构语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-452
+文件: src/docxEngine/parse-package.ts
+分类: VALID_EMPTY
+原因: parseWriteProtection 为纯样式解析/CSS 投影或包内只读条目解析，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式优先级与包结构语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-451
+文件: src/docxEngine/parse-package.ts
+分类: VALID_EMPTY
+原因: parseRemovePersonalInfo 为纯样式解析/CSS 投影或包内只读条目解析，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式优先级与包结构语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-450
+文件: src/docxEngine/parse-package.ts
+分类: VALID_EMPTY
+原因: parseNumbering 为纯样式解析/CSS 投影或包内只读条目解析，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；样式优先级与包结构语义归调用方与 BR-DOC-DATA 系列规则。
+需要人类介入: 否
+已解决: 否

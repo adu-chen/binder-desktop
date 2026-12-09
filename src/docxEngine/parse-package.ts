@@ -26,6 +26,14 @@ import type {
  * Main document part: word/document.xml when present, else the package-level
  * officeDocument relationship target (LO corpus has e.g. word/trial.xml).
  */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-456
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocxZipPackage | out=MainDocumentPathOrNull | does_not=own_decision
+ */
 export async function resolveMainDocumentPath(zip: JSZip): Promise<string | null> {
   if (zip.file('word/document.xml')) return 'word/document.xml'
   const rels = await parseRels(zip, '_rels/.rels')
@@ -37,6 +45,14 @@ export async function resolveMainDocumentPath(zip: JSZip): Promise<string | null
   return null
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-455
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocxZipPackageAndRelsPath | out=RelationshipMap | does_not=own_decision
+ */
 export async function parseRels(zip: JSZip, path: string): Promise<Map<string, RelInfo>> {
   const rels = new Map<string, RelInfo>()
   const file = zip.file(path)
@@ -74,6 +90,14 @@ function resultTextOf(node: XNode): string {
 }
 
 /** word/comments.xml (+ reply/resolved relations from commentsExtended) -> display list, file order */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-454
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocxZipPackage | out=CommentInfoList | does_not=own_decision
+ */
 export async function parseComments(zip: JSZip): Promise<CommentInfo[]> {
   const file = zip.file('word/comments.xml')
   if (!file) return []
@@ -117,6 +141,14 @@ export async function parseComments(zip: JSZip): Promise<CommentInfo[]> {
 }
 
 /** w:documentProtection from word/settings.xml (editing restriction) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-453
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocxZipPackage | out=DocProtectionOrNull | does_not=own_decision
+ */
 export async function parseProtection(zip: JSZip): Promise<DocProtection | null> {
   const file = zip.file('word/settings.xml')
   if (!file) return null
@@ -141,6 +173,14 @@ export async function parseProtection(zip: JSZip): Promise<DocProtection | null>
 }
 
 /** w:writeProtection from word/settings.xml (password to modify / read-only recommended) */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-452
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocxZipPackage | out=WriteProtectionOrNull | does_not=own_decision
+ */
 export async function parseWriteProtection(zip: JSZip): Promise<WriteProtection | null> {
   const file = zip.file('word/settings.xml')
   if (!file) return null
@@ -162,6 +202,14 @@ export async function parseWriteProtection(zip: JSZip): Promise<WriteProtection 
 }
 
 /** settings.xml removePersonalInformation (namespace prefix and quote style are arbitrary). */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-451
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocxZipPackage | out=RemovePersonalInfoFlag | does_not=own_decision
+ */
 export async function parseRemovePersonalInfo(zip: JSZip): Promise<boolean> {
   const file = zip.file('word/settings.xml')
   if (!file) return false
@@ -243,6 +291,14 @@ function parseNumberingLevel(lvlNode: XNode): NumberingLevel {
 }
 
 /** word/numbering.xml -> per-numId level definitions + the bullet/ordered classification */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-450
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocxZipPackage | out=NumberingFormatsAndDefs | does_not=own_decision
+ */
 export async function parseNumbering(
   zip: JSZip,
 ): Promise<{ formats: Map<string, 'bullet' | 'ordered'>; defs: Map<string, NumberingDef> }> {
