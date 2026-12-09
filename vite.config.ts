@@ -241,6 +241,9 @@ export default defineConfig({
       // 不能进根 vitest（否则报 "No test suite found"）。
       // 注意：`scripts/test_governance.test.mjs` 是根 vitest 的一部分，禁止加入本列表。
       "scripts/release_macos.test.mjs",
+      // Binder-Eval-32 评测打分器自测：独立 node:assert 脚本，由 `npm run test:eval-scorers` 执行，
+      // 不能进根 vitest（无 describe/it 会报 "No test suite found"）。
+      "evals/binder-eval-32/scorers/scorers.test.mjs",
     ],
   },
 });

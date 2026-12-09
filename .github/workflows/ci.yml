@@ -64,6 +64,10 @@ jobs:
       - name: Cloud gateway providers (vitest)
         run: npx vitest run --config cloud/dev-gateway/vitest.config.mjs
 
+      # evals/binder-eval-32/scorers/scorers.test.mjs 是独立 node:assert 脚本，由 node 直接执行。
+      - name: Eval scorers (node)
+        run: npm run test:eval-scorers
+
   rust:
     name: Rust · cargo check / test
     runs-on: macos-latest
@@ -83,11 +87,14 @@ jobs:
       - name: cargo check
         run: cargo check --manifest-path src-tauri/Cargo.toml
 
+      - name: cargo test --no-run (compile gate incl. integration tests)
+        run: cargo test --no-run --manifest-path src-tauri/Cargo.toml
+
       - name: cargo test
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
   governance:
-    name: Governance · audit / inventory / colors
+    name: Governance · audit / self-test / inventory / colors
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -106,6 +113,9 @@ jobs:
 
       - name: Governance audit
         run: npm run governance:audit
+
+      - name: Governance self-tests
+        run: npm run test:governance
 
       - name: Test inventory
         run: npm run test:inventory

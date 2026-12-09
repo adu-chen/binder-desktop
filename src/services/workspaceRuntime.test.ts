@@ -199,10 +199,39 @@ describe("wsService dispatch 信封契约（X-SEQ-002）", () => {
     });
   });
 
-  it("fetchDocs 映射后端 is_bdocx 身份", async () => {
-    invokeMock.mockResolvedValue(ok([{ rel_path: "generated.docx", doc_type: "docx", is_dir: false, is_bdocx: true }]));
+  it("fetchDocs 映射后端 is_bdocx / is_editable_xlsx / is_editable_pptx 身份", async () => {
+    invokeMock.mockResolvedValue(
+      ok([
+        { rel_path: "generated.docx", doc_type: "docx", is_dir: false, is_bdocx: true },
+        { rel_path: "sheet.xlsx", doc_type: "xlsx", is_dir: false, is_editable_xlsx: true },
+        { rel_path: "deck.pptx", doc_type: "pptx", is_dir: false, is_editable_pptx: true },
+      ]),
+    );
     await expect(fetchDocs()).resolves.toEqual([
-      { relPath: "generated.docx", docType: "docx", isDir: false, isBDocx: true },
+      {
+        relPath: "generated.docx",
+        docType: "docx",
+        isDir: false,
+        isBDocx: true,
+        isEditableXlsx: false,
+        isEditablePptx: false,
+      },
+      {
+        relPath: "sheet.xlsx",
+        docType: "xlsx",
+        isDir: false,
+        isBDocx: false,
+        isEditableXlsx: true,
+        isEditablePptx: false,
+      },
+      {
+        relPath: "deck.pptx",
+        docType: "pptx",
+        isDir: false,
+        isBDocx: false,
+        isEditableXlsx: false,
+        isEditablePptx: true,
+      },
     ]);
   });
 });

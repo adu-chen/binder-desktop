@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:governance": "vitest run scripts/test_governance.test.mjs && node scripts/test_governance.mjs audit",
     "test:gateway": "vitest run --config cloud/dev-gateway/vitest.config.mjs",
+    "test:eval-scorers": "node evals/binder-eval-32/scorers/scorers.test.mjs",
     "test:inventory": "node scripts/test_governance.mjs inventory",
     "scope:show": "node scripts/scope_show.mjs",
     "test:plan": "node scripts/test_governance.mjs select",
