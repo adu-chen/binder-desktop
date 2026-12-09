@@ -463,6 +463,14 @@ export async function createBlankPptx(relPath: string): Promise<PptxSessionSnaps
   return callPptxCommand<PptxSessionSnapshot>("doc.pptx_create_blank", { relPath });
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-EFFECT-DOC-DOC-CONVERT-340
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxSessionAndOps | out=AppliedPptxSessionSnapshot | effect=memory | does_not=own_db_truth
+ */
 export async function applyPptxOps(
   sessionId: string,
   expectedRevision: number,
@@ -475,10 +483,26 @@ export async function applyPptxOps(
   });
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-EFFECT-DOC-DOC-CONVERT-341
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxSessionId | out=UndonePptxSessionSnapshot | effect=memory | does_not=own_db_truth
+ */
 export async function undoPptx(sessionId: string): Promise<PptxSessionSnapshot> {
   return callPptxCommand<PptxSessionSnapshot>("doc.pptx_undo", { sessionId });
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-EFFECT-DOC-DOC-CONVERT-342
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxSessionId | out=RedonePptxSessionSnapshot | effect=memory | does_not=own_db_truth
+ */
 export async function redoPptx(sessionId: string): Promise<PptxSessionSnapshot> {
   return callPptxCommand<PptxSessionSnapshot>("doc.pptx_redo", { sessionId });
 }
@@ -574,6 +598,14 @@ export async function listDirtyPptxSessions(): Promise<PptxDirtySession[]> {
   return Array.isArray(res?.sessions) ? res.sessions : [];
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-QUERY-DOC-DOC-CONVERT-338
+ * type:     QUERY
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxRelPathAndReadOptions | out=PptxAgentReadResult | does_not=own_db_truth
+ */
 export async function agentReadPptx(
   relPath: string,
   opts?: { slidePart?: string; slideIndex?: number },
@@ -581,6 +613,14 @@ export async function agentReadPptx(
   return callPptxCommand("doc.pptx_agent_read", { relPath, ...opts });
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-CONVERT-014
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxTurnAndBatchRequest | out=PptxBatchSubmitResult | does_not=own_db_truth
+ */
 export async function agentSubmitPptxBatch(
   relPath: string,
   turnId: string,
@@ -602,6 +642,14 @@ export async function agentSubmitPptxBatch(
   });
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-CONVERT-015
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxTurnAndReason | out=FinalizedPptxTurn | does_not=own_db_truth
+ */
 export async function agentFinalizePptxTurn(
   relPath: string,
   turnId: string,
@@ -653,6 +701,14 @@ export interface PptxReviewCard {
   };
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-QUERY-DOC-DOC-CONVERT-339
+ * type:     QUERY
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxRelPath | out=PptxReviewCardList | does_not=own_db_truth
+ */
 export async function agentListPptxCards(relPath: string): Promise<PptxReviewCard[]> {
   const res = await callPptxCommand<{ cards: PptxReviewCard[] }>("doc.pptx_agent_list_cards", {
     relPath,
@@ -660,6 +716,14 @@ export async function agentListPptxCards(relPath: string): Promise<PptxReviewCar
   return res.cards ?? [];
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-CONVERT-016
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxSessionAndRelPath | out=PromotedPptxSession | does_not=own_db_truth
+ */
 export async function agentPromotePptxOnOpen(
   sessionId: string,
   relPath: string,

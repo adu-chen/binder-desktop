@@ -1674,3 +1674,27 @@ codes: UTIL-DOC-DOC-EDIT-535
 已采取动作: 保留纯工具标注；转换/会话语义归调用方与 BR-DOC-STATE-001。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-536
+文件: src/services/docService.ts
+分类: VALID_EMPTY
+原因: projectMediaDisplaySrc 为纯媒体路径/HTML 还原（返回新字符串，不改参数、无 I/O），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；媒体导入语义归调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-537
+文件: src/services/docService.ts
+分类: VALID_EMPTY
+原因: restoreMediaSrc 为纯媒体路径/HTML 还原（返回新字符串，不改参数、无 I/O），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；媒体导入语义归调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-538
+文件: src/services/docService.ts
+分类: VALID_EMPTY
+原因: prepareDocxSnapshotHtml 为纯媒体路径/HTML 还原（返回新字符串，不改参数、无 I/O），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；媒体导入语义归调用方。
+需要人类介入: 否
+已解决: 否

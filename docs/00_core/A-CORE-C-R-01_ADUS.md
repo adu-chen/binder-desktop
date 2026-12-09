@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:55:02.010Z -->
+<!-- 最后生成时间：2026-12-09T18:57:24.353Z -->
 
 ### 模块编码表
 
@@ -1675,30 +1675,41 @@
 | UTIL-DOC-DOC-CONVERT-348 | UTIL | [] | src/docxEngine/xml-utils.ts | 251 | - |
 | UTIL-DOC-DOC-CONVERT-524 | UTIL | [] | src/docxEngine/zip-load.ts | 63 | - |
 | UTIL-DOC-DOC-CONVERT-523 | UTIL | [] | src/docxEngine/zip-load.ts | 124 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-001 | API | BR-DOC-STATE-001 | src/services/docService.ts | 540 | - |
-| UTIL-DOC-DOC-EDIT-529 | UTIL | [] | src/services/docService.ts | 571 | - |
-| UTIL-DOC-DOC-EDIT-530 | UTIL | [] | src/services/docService.ts | 584 | - |
-| UTIL-DOC-DOC-EDIT-531 | UTIL | [] | src/services/docService.ts | 609 | - |
-| UTIL-DOC-DOC-EDIT-532 | UTIL | [] | src/services/docService.ts | 622 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-002 | API | BR-DOC-STATE-001 | src/services/docService.ts | 638 | - |
-| UTIL-DOC-DOC-EDIT-533 | UTIL | [] | src/services/docService.ts | 664 | - |
-| UTIL-DOC-DOC-EDIT-534 | UTIL | [] | src/services/docService.ts | 680 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-003 | API | BR-DOC-STATE-001 | src/services/docService.ts | 696 | - |
-| BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-334 | QUERY | BR-DOC-DATA-002 | src/services/docService.ts | 738 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-004 | API | BR-DOC-STATE-001 | src/services/docService.ts | 785 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-005 | API | BR-DOC-STATE-001 | src/services/docService.ts | 820 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-006 | API | BR-DOC-STATE-001 | src/services/docService.ts | 845 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-007 | API | BR-DOC-STATE-001 | src/services/docService.ts | 878 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-008 | API | BR-DOC-STATE-001 | src/services/docService.ts | 903 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-009 | API | BR-DOC-STATE-001 | src/services/docService.ts | 936 | - |
+| UTIL-DOC-DOC-CONVERT-536 | UTIL | [] | src/services/docService.ts | 342 | - |
+| UTIL-DOC-DOC-CONVERT-537 | UTIL | [] | src/services/docService.ts | 483 | - |
+| UTIL-DOC-DOC-CONVERT-538 | UTIL | [] | src/services/docService.ts | 507 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-001 | API | BR-DOC-STATE-001 | src/services/docService.ts | 564 | - |
+| UTIL-DOC-DOC-EDIT-529 | UTIL | [] | src/services/docService.ts | 595 | - |
+| UTIL-DOC-DOC-EDIT-530 | UTIL | [] | src/services/docService.ts | 608 | - |
+| UTIL-DOC-DOC-EDIT-531 | UTIL | [] | src/services/docService.ts | 633 | - |
+| UTIL-DOC-DOC-EDIT-532 | UTIL | [] | src/services/docService.ts | 646 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-002 | API | BR-DOC-STATE-001 | src/services/docService.ts | 662 | - |
+| UTIL-DOC-DOC-EDIT-533 | UTIL | [] | src/services/docService.ts | 688 | - |
+| UTIL-DOC-DOC-EDIT-534 | UTIL | [] | src/services/docService.ts | 704 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-003 | API | BR-DOC-STATE-001 | src/services/docService.ts | 720 | - |
+| BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-334 | QUERY | BR-DOC-DATA-002 | src/services/docService.ts | 762 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-004 | API | BR-DOC-STATE-001 | src/services/docService.ts | 809 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-005 | API | BR-DOC-STATE-001 | src/services/docService.ts | 844 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-006 | API | BR-DOC-STATE-001 | src/services/docService.ts | 869 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-007 | API | BR-DOC-STATE-001 | src/services/docService.ts | 902 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-008 | API | BR-DOC-STATE-001 | src/services/docService.ts | 927 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-009 | API | BR-DOC-STATE-001 | src/services/docService.ts | 960 | - |
 | UTIL-DOC-DOC-EDIT-535 | UTIL | [] | src/services/docServicePptx.ts | 413 | - |
 | BR-DOC-STATE-001-API-DOC-DOC-EDIT-010 | API | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 435 | - |
 | BR-DOC-STATE-001-API-DOC-DOC-EDIT-013 | API | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 455 | - |
-| BR-DOC-STATE-001-QUERY-DOC-DOC-EDIT-335 | QUERY | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 487 | - |
-| BR-DOC-STATE-001-QUERY-DOC-DOC-EDIT-336 | QUERY | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 508 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-012 | API | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 528 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-011 | API | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 546 | - |
-| BR-DOC-STATE-001-QUERY-DOC-DOC-EDIT-337 | QUERY | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 562 | - |
+| BR-DOC-STATE-001-EFFECT-DOC-DOC-CONVERT-340 | EFFECT | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 467 | - |
+| BR-DOC-STATE-001-EFFECT-DOC-DOC-CONVERT-341 | EFFECT | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 487 | - |
+| BR-DOC-STATE-001-EFFECT-DOC-DOC-CONVERT-342 | EFFECT | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 499 | - |
+| BR-DOC-STATE-001-QUERY-DOC-DOC-EDIT-335 | QUERY | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 511 | - |
+| BR-DOC-STATE-001-QUERY-DOC-DOC-EDIT-336 | QUERY | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 532 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-012 | API | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 552 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-011 | API | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 570 | - |
+| BR-DOC-STATE-001-QUERY-DOC-DOC-EDIT-337 | QUERY | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 586 | - |
+| BR-DOC-STATE-001-QUERY-DOC-DOC-CONVERT-338 | QUERY | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 602 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-CONVERT-014 | API | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 617 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-CONVERT-015 | API | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 646 | - |
+| BR-DOC-STATE-001-QUERY-DOC-DOC-CONVERT-339 | QUERY | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 705 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-CONVERT-016 | API | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 720 | - |
 | BR-DOC-DATA-003-DATA-DOC-DOC-CONVERT-011 | DATA | BR-DOC-DATA-003 | src-tauri/src/doc/block_backfill.rs | 26 | - |
 | BR-DOC-DATA-003-DATA-DOC-DOC-CONVERT-003 | DATA | BR-DOC-DATA-003 | src-tauri/src/doc/block_backfill.rs | 212 | - |
 | BR-DOC-DATA-003-GUARD-DOC-DOC-CONVERT-015 | GUARD | BR-DOC-DATA-003 | src-tauri/src/doc/block_backfill.rs | 259 | - |
@@ -2285,8 +2296,8 @@
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-424 | QUERY | BR-ED-DATA-011 | src/pptxEngine/v2SessionStore.ts | 179 | - |
 | BR-ED-DATA-011-EFFECT-ED-ED-EDIT-456 | EFFECT | BR-ED-DATA-011 | src/pptxEngine/v2SessionStore.ts | 194 | - |
 | UTIL-ED-ED-EDIT-054 | UTIL | [] | src/services/docService.ts | 286 | - |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-026 | RB | BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/docService.ts | 356 | - |
-| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-026 | EFFECT | BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/docService.ts | 375 | - |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-026 | RB | BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/docService.ts | 364 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-026 | EFFECT | BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/docService.ts | 383 | - |
 | UTIL-ED-ED-EDIT-245 | UTIL | [] | src/services/edBlockOps.ts | 36 | - |
 | UTIL-ED-ED-EDIT-246 | UTIL | [] | src/services/edBlockOps.ts | 126 | - |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-419 | QUERY | BR-ED-DATA-005 | src/services/edBlockOps.ts | 176 | - |
@@ -4267,7 +4278,7 @@
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | ED-EDIT | src/docxEngine/v2SessionStore.ts | 119 |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-142, BR-DOC-DATA-002-DATA-ED-ED-EDIT-142 | DATA | ED-EDIT | src/docxUde/linter.ts | 7 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120 | DATA | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 47 |
-| BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-334 | QUERY | DOC-CONVERT | src/services/docService.ts | 738 |
+| BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-334 | QUERY | DOC-CONVERT | src/services/docService.ts | 762 |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044 | EFFECT | ED-EDIT | src/services/edService.ts | 1046 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-130, BR-ED-DATA-003-DATA-ED-ED-EDIT-130 | DATA | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 54 |
 | BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-016, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-016 | IO | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs | 41 |
@@ -4434,22 +4445,30 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-001 | API | DOC-CONVERT | src/services/docService.ts | 540 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-002 | API | DOC-CONVERT | src/services/docService.ts | 638 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-003 | API | DOC-CONVERT | src/services/docService.ts | 696 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-004 | API | DOC-CONVERT | src/services/docService.ts | 785 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-005 | API | DOC-CONVERT | src/services/docService.ts | 820 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-006 | API | DOC-CONVERT | src/services/docService.ts | 845 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-007 | API | DOC-CONVERT | src/services/docService.ts | 878 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-008 | API | DOC-CONVERT | src/services/docService.ts | 903 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-009 | API | DOC-CONVERT | src/services/docService.ts | 936 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-001 | API | DOC-CONVERT | src/services/docService.ts | 564 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-002 | API | DOC-CONVERT | src/services/docService.ts | 662 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-003 | API | DOC-CONVERT | src/services/docService.ts | 720 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-004 | API | DOC-CONVERT | src/services/docService.ts | 809 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-005 | API | DOC-CONVERT | src/services/docService.ts | 844 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-006 | API | DOC-CONVERT | src/services/docService.ts | 869 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-007 | API | DOC-CONVERT | src/services/docService.ts | 902 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-008 | API | DOC-CONVERT | src/services/docService.ts | 927 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-009 | API | DOC-CONVERT | src/services/docService.ts | 960 |
 | BR-DOC-STATE-001-API-DOC-DOC-EDIT-010 | API | DOC-CONVERT | src/services/docServicePptx.ts | 435 |
 | BR-DOC-STATE-001-API-DOC-DOC-EDIT-013 | API | DOC-CONVERT | src/services/docServicePptx.ts | 455 |
-| BR-DOC-STATE-001-QUERY-DOC-DOC-EDIT-335 | QUERY | DOC-CONVERT | src/services/docServicePptx.ts | 487 |
-| BR-DOC-STATE-001-QUERY-DOC-DOC-EDIT-336 | QUERY | DOC-CONVERT | src/services/docServicePptx.ts | 508 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-012 | API | DOC-CONVERT | src/services/docServicePptx.ts | 528 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-011 | API | DOC-CONVERT | src/services/docServicePptx.ts | 546 |
-| BR-DOC-STATE-001-QUERY-DOC-DOC-EDIT-337 | QUERY | DOC-CONVERT | src/services/docServicePptx.ts | 562 |
+| BR-DOC-STATE-001-EFFECT-DOC-DOC-CONVERT-340 | EFFECT | DOC-CONVERT | src/services/docServicePptx.ts | 467 |
+| BR-DOC-STATE-001-EFFECT-DOC-DOC-CONVERT-341 | EFFECT | DOC-CONVERT | src/services/docServicePptx.ts | 487 |
+| BR-DOC-STATE-001-EFFECT-DOC-DOC-CONVERT-342 | EFFECT | DOC-CONVERT | src/services/docServicePptx.ts | 499 |
+| BR-DOC-STATE-001-QUERY-DOC-DOC-EDIT-335 | QUERY | DOC-CONVERT | src/services/docServicePptx.ts | 511 |
+| BR-DOC-STATE-001-QUERY-DOC-DOC-EDIT-336 | QUERY | DOC-CONVERT | src/services/docServicePptx.ts | 532 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-012 | API | DOC-CONVERT | src/services/docServicePptx.ts | 552 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-011 | API | DOC-CONVERT | src/services/docServicePptx.ts | 570 |
+| BR-DOC-STATE-001-QUERY-DOC-DOC-EDIT-337 | QUERY | DOC-CONVERT | src/services/docServicePptx.ts | 586 |
+| BR-DOC-STATE-001-QUERY-DOC-DOC-CONVERT-338 | QUERY | DOC-CONVERT | src/services/docServicePptx.ts | 602 |
+| BR-DOC-STATE-001-API-DOC-DOC-CONVERT-014 | API | DOC-CONVERT | src/services/docServicePptx.ts | 617 |
+| BR-DOC-STATE-001-API-DOC-DOC-CONVERT-015 | API | DOC-CONVERT | src/services/docServicePptx.ts | 646 |
+| BR-DOC-STATE-001-QUERY-DOC-DOC-CONVERT-339 | QUERY | DOC-CONVERT | src/services/docServicePptx.ts | 705 |
+| BR-DOC-STATE-001-API-DOC-DOC-CONVERT-016 | API | DOC-CONVERT | src/services/docServicePptx.ts | 720 |
 | BR-DOC-STATE-001-RB-DOC-DOC-CONVERT-001 | RB | DOC-CONVERT | src-tauri/src/doc/convert.rs | 54 |
 
 #### BR-ED-DATA-001
@@ -4638,8 +4657,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-026 | RB | ED-EDIT | src/services/docService.ts | 356 |
-| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-026 | EFFECT | ED-EDIT | src/services/docService.ts | 375 |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-026 | RB | ED-EDIT | src/services/docService.ts | 364 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-026 | EFFECT | ED-EDIT | src/services/docService.ts | 383 |
 | BR-ED-DATA-001-QUERY-ED-ED-EDIT-024, BR-ED-DATA-003-QUERY-ED-ED-EDIT-024 | QUERY | ED-EDIT | src/services/edImageOps.ts | 251 |
 | BR-AG-DATA-001-QUERY-AG-AG-TOOL-011, BR-ED-DATA-003-QUERY-AG-AG-TOOL-011 | QUERY | AG-TOOL | src-tauri/src/ag/blocks.rs | 373 |
 
@@ -6987,6 +7006,9 @@
 | UTIL-DOC-DOC-EDIT-533 | src/services/docService.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-EDIT-534 | src/services/docService.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-EDIT-535 | src/services/docServicePptx.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-536 | src/services/docService.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-537 | src/services/docService.ts | VALID_EMPTY | 否 |
+| UTIL-DOC-DOC-CONVERT-538 | src/services/docService.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-001 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-002 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-003 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |

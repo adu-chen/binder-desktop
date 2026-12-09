@@ -338,6 +338,14 @@ function registerDocumentMediaBase(
 
 /** 把后端已授权的 baseline 媒体引用投影为当前 WebView 显示 URL；稳定相对引用仍由
  * data-binder-media-src 持有，asset URL 不进入持久化真值。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-536
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=MediaBaseAndRef | out=MediaDisplaySrc | does_not=own_decision
+ */
 export function projectMediaDisplaySrc(
   mediaBase: string,
   mediaRef: string,
@@ -471,6 +479,14 @@ export async function importProjectImageData(
 
 /** 将 HTML 中的 asset:// URL 还原为相对路径（保存前调用）。
  *  未在映射表中的 URL 保持原样（如外部图片、base64 等）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-537
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=HandleSourceHtml | out=RestoredMediaSrcHtml | does_not=own_decision
+ */
 export function restoreMediaSrc(html: string): string {
   let result = html.replace(/<img\b[^>]*>/gi, (tag) => {
     const declared = tagAttribute(tag, MEDIA_REF_ATTRIBUTE);
@@ -487,6 +503,14 @@ export function restoreMediaSrc(html: string): string {
 
 /** 持久快照不保存进程/授权相关的 asset URL。baseline 作为快照字段传给后端；后端若需兼容现有
  * 数据库 schema，只能在存储层内部编码，IPC/TipTap LogicalState 始终保持纯净 HTML。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-CONVERT-538
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=SnapshotHtmlAndBaseline | out=PreparedSnapshotHtml | does_not=own_decision
+ */
 export function prepareDocxSnapshotHtml(
   html: string,
   _baseline: number | string | null,
