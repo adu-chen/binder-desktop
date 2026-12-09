@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:07:14.316Z -->
+<!-- 最后生成时间：2026-12-09T18:11:56.496Z -->
 
 ### 模块编码表
 
@@ -2487,7 +2487,36 @@
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-004, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-004 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/PrvToolbar.tsx | 141 | - |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-040, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-040 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/docxEngineBridge.ts | 193 | - |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-095, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-095 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/docxParseOffThread.ts | 88 | - |
+| UTIL-PRV-PRV-VIEW-026 | UTIL | [] | src/components/prv/pptx-parser/color.ts | 14 | - |
+| UTIL-PRV-PRV-VIEW-027 | UTIL | [] | src/components/prv/pptx-parser/color.ts | 243 | - |
+| UTIL-PRV-PRV-VIEW-028 | UTIL | [] | src/components/prv/pptx-parser/color.ts | 325 | - |
+| UTIL-PRV-PRV-VIEW-029 | UTIL | [] | src/components/prv/pptx-parser/color.ts | 360 | - |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-043, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-043 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/pptx-parser/parse.ts | 171 | - |
+| UTIL-PRV-PRV-VIEW-001 | UTIL | [] | src/components/prv/pptx-parser/placeholder.ts | 147 | - |
+| UTIL-PRV-PRV-VIEW-002 | UTIL | [] | src/components/prv/pptx-parser/placeholder.ts | 309 | - |
+| UTIL-PRV-PRV-VIEW-003 | UTIL | [] | src/components/prv/pptx-parser/placeholder.ts | 357 | - |
+| UTIL-PRV-PRV-VIEW-004 | UTIL | [] | src/components/prv/pptx-parser/placeholder.ts | 374 | - |
+| UTIL-PRV-PRV-VIEW-005 | UTIL | [] | src/components/prv/pptx-parser/placeholder.ts | 396 | - |
+| UTIL-PRV-PRV-VIEW-006 | UTIL | [] | src/components/prv/pptx-parser/placeholder.ts | 486 | - |
+| UTIL-PRV-PRV-VIEW-007 | UTIL | [] | src/components/prv/pptx-parser/placeholder.ts | 507 | - |
+| UTIL-PRV-PRV-VIEW-008 | UTIL | [] | src/components/prv/pptx-parser/placeholder.ts | 542 | - |
+| UTIL-PRV-PRV-VIEW-009 | UTIL | [] | src/components/prv/pptx-parser/placeholder.ts | 564 | - |
+| UTIL-PRV-PRV-VIEW-010 | UTIL | [] | src/components/prv/pptx-parser/placeholder.ts | 599 | - |
+| UTIL-PRV-PRV-VIEW-011 | UTIL | [] | src/components/prv/pptx-parser/placeholder.ts | 700 | - |
+| UTIL-PRV-PRV-VIEW-012 | UTIL | [] | src/components/prv/pptx-parser/placeholder.ts | 742 | - |
+| UTIL-PRV-PRV-VIEW-013 | UTIL | [] | src/components/prv/pptx-parser/placeholder.ts | 764 | - |
+| UTIL-PRV-PRV-VIEW-014 | UTIL | [] | src/components/prv/pptx-parser/theme.ts | 102 | - |
+| UTIL-PRV-PRV-VIEW-015 | UTIL | [] | src/components/prv/pptx-parser/theme.ts | 173 | - |
+| UTIL-PRV-PRV-VIEW-016 | UTIL | [] | src/components/prv/pptx-parser/theme.ts | 212 | - |
+| UTIL-PRV-PRV-VIEW-017 | UTIL | [] | src/components/prv/pptx-parser/theme.ts | 229 | - |
+| UTIL-PRV-PRV-VIEW-018 | UTIL | [] | src/components/prv/pptx-parser/theme.ts | 271 | - |
+| UTIL-PRV-PRV-VIEW-019 | UTIL | [] | src/components/prv/pptx-parser/theme.ts | 319 | - |
+| UTIL-PRV-PRV-VIEW-020 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 13 | - |
+| UTIL-PRV-PRV-VIEW-021 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 26 | - |
+| UTIL-PRV-PRV-VIEW-022 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 53 | - |
+| UTIL-PRV-PRV-VIEW-023 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 65 | - |
+| UTIL-PRV-PRV-VIEW-024 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 83 | - |
+| UTIL-PRV-PRV-VIEW-025 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 99 | - |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-041, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-041 | RB | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/pptxEngineBridge.ts | 373 | - |
 | BR-PRV-DATA-002-IO-PRV-PRV-VIEW-032 | IO | BR-PRV-DATA-002 | src/documentLayout/embeddedFonts.ts | 6 | - |
 | BR-PRV-DATA-002-EFFECT-PRV-PRV-VIEW-001 | EFFECT | BR-PRV-DATA-002 | src/documentLayout/embeddedFonts.ts | 48 | - |
@@ -6692,6 +6721,35 @@
 | UTIL-ED-ED-EDIT-323 | src/htmlUde/inspectorRuntime.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-324 | src/htmlUde/inspectorRuntime.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-325 | src/htmlUde/inspectorRuntime.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-001 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-002 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-003 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-004 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-005 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-006 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-007 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-008 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-009 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-010 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-011 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-012 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-013 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-014 | src/components/prv/pptx-parser/theme.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-015 | src/components/prv/pptx-parser/theme.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-016 | src/components/prv/pptx-parser/theme.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-017 | src/components/prv/pptx-parser/theme.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-018 | src/components/prv/pptx-parser/theme.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-019 | src/components/prv/pptx-parser/theme.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-020 | src/components/prv/pptx-parser/xml-utils.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-021 | src/components/prv/pptx-parser/xml-utils.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-022 | src/components/prv/pptx-parser/xml-utils.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-023 | src/components/prv/pptx-parser/xml-utils.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-024 | src/components/prv/pptx-parser/xml-utils.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-025 | src/components/prv/pptx-parser/xml-utils.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-026 | src/components/prv/pptx-parser/color.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-027 | src/components/prv/pptx-parser/color.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-028 | src/components/prv/pptx-parser/color.ts | VALID_EMPTY | 否 |
+| UTIL-PRV-PRV-VIEW-029 | src/components/prv/pptx-parser/color.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

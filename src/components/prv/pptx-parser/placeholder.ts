@@ -143,6 +143,14 @@ function parseXfrmNode(xfrmRaw: unknown): Transform | null {
  * layout/master's full XML. Collects shapes that carry <p:ph> and at least one of
  * <a:xfrm> or <a:lstStyle>.
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-001
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=SlideXmlNodes | out=PlaceholderMap | does_not=own_decision
+ */
 export function parsePlaceholderMap(layoutOrMasterXml: string, theme?: Theme): PlaceholderMap {
   const entries: PlaceholderGeom[] = []
   let doc: XmlNode
@@ -297,6 +305,14 @@ function parseLvlPPr(pPrRaw: unknown, theme?: Theme): LevelTextStyle | undefined
  * <a:pPr>) → the run-level subset of LevelTextStyle. Colors and theme font
  * references are resolved for display; undefined when the node is absent or empty.
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-002
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=DefRPrXmlNode | out=RunStyleDef | does_not=own_decision
+ */
 export function parseDefRPrStyle(
   defRPrRaw: unknown,
   theme?: Theme,
@@ -337,6 +353,14 @@ export function parseDefRPrStyle(
 }
 
 /** <a:lstStyle> (or one txStyles family) → 9-level style table. */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-003
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=LstStyleXmlNode | out=LstStyleLevelList | does_not=own_decision
+ */
 export function parseLstStyleLevels(lst: unknown, theme?: Theme): TextStyleLevels | undefined {
   if (!lst || typeof lst !== 'object') return undefined
   const l = asXmlNode(lst)
@@ -346,6 +370,14 @@ export function parseLstStyleLevels(lst: unknown, theme?: Theme): TextStyleLevel
 }
 
 /** presentation.xml <p:defaultTextStyle> → base defaults for non-placeholder text boxes. */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-004
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=DefaultTextStyleXmlNode | out=DefaultTextStyle | does_not=own_decision
+ */
 export function parseDefaultTextStyle(
   presentationXml: string,
   theme?: Theme,
@@ -360,6 +392,14 @@ export function parseDefaultTextStyle(
 }
 
 /** master <p:txStyles> → default styles for the title/body/other families. */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-005
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=MasterTextStylesXmlNode | out=MasterTextStyleSet | does_not=own_decision
+ */
 export function parseMasterTextStyles(masterXml: string, theme?: Theme): MasterTextStyles {
   let doc: XmlNode
   try {
@@ -442,6 +482,14 @@ function findInsetsInMap(
  * over master). PowerPoint inherits each unspecified inset attr along the ph chain —
  * a master body with lIns=0 reaches slides whose layout bodyPr only sets numCol.
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-006
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PlaceholderXmlNodeAndGeometry | out=PlaceholderInsets | does_not=own_decision
+ */
 export function resolvePlaceholderInsets(
   layout: PlaceholderMap | undefined,
   master: PlaceholderMap | undefined,
@@ -455,6 +503,14 @@ export function resolvePlaceholderInsets(
 }
 
 /** Resolve a placeholder's inherited vertical anchor: layout first, master as fallback. */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-007
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PlaceholderXmlNodeAndGeometry | out=PlaceholderAnchor | does_not=own_decision
+ */
 export function resolvePlaceholderAnchor(
   layout: PlaceholderMap | undefined,
   master: PlaceholderMap | undefined,
@@ -482,6 +538,14 @@ function findAnchorCtrInMap(
 }
 
 /** Resolve a placeholder's inherited anchorCtr: layout first, master as fallback. */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-008
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PlaceholderXmlNode | out=AnchorCenterBoolean | does_not=own_decision
+ */
 export function resolvePlaceholderAnchorCtr(
   layout: PlaceholderMap | undefined,
   master: PlaceholderMap | undefined,
@@ -495,6 +559,14 @@ export function resolvePlaceholderAnchorCtr(
  * Placeholder text style inheritance chain (highest priority first):
  * layout placeholder lstStyle → master placeholder lstStyle → master txStyles
  * (by ph family). The caller may prepend the slide shape's own lstStyle.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-009
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PlaceholderXmlNodeAndMaster | out=PlaceholderStyleChain | does_not=own_decision
  */
 export function placeholderStyleChain(
   layout: PlaceholderMap | undefined,
@@ -522,6 +594,14 @@ export function placeholderStyleChain(
  * Merge one level's default style field by field along the inheritance chain
  * (earlier layers win). When a layer lacks the level, fall back to that layer's
  * lvl1 (lenient fallback).
+ */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-010
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=BaseAndOverrideTextStyles | out=MergedTextStyle | does_not=own_decision
  */
 export function mergeTextStyleChain(
   chain: Array<TextStyleLevels | undefined>,
@@ -616,6 +696,14 @@ function findInMap(
  * placeholder spPr carries an explicit fill — including <a:noFill>, which stops the fallback.
  * Returns the raw spPr plus its layer so the caller resolves blip rIds in that part's rels.
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-011
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PlaceholderXmlNodeAndScheme | out=PlaceholderFillSpPr | does_not=own_decision
+ */
 export function resolvePlaceholderFillSpPr(
   layout: PlaceholderMap | undefined,
   master: PlaceholderMap | undefined,
@@ -650,6 +738,14 @@ export function resolvePlaceholderFillSpPr(
  * undefined means neither layer has inheritable geometry (the render layer may
  * further fall back to a default or (0,0)).
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-012
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PlaceholderXmlNodeAndSlideSize | out=PlaceholderTransform | does_not=own_decision
+ */
 export function resolvePlaceholderTransform(
   layout: PlaceholderMap | undefined,
   master: PlaceholderMap | undefined,
@@ -663,6 +759,14 @@ export function resolvePlaceholderTransform(
  * Placeholder preset-geometry inheritance (layout first, master as fallback).
  * Matches the placeholder first (same order as fill inheritance) so an unrelated
  * sibling never donates its shape.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-013
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=PlaceholderXmlNode | out=PresetGeometryName | does_not=own_decision
  */
 export function resolvePlaceholderPresetGeom(
   layout: PlaceholderMap | undefined,

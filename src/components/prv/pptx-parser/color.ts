@@ -10,6 +10,14 @@ import { asXmlNode, type XmlNode } from './xml-utils'
  * Resolve a color node + modifiers: srgbClr/schemeClr/sysClr, supporting alpha
  * (→#RRGGBBAA) and lumMod/lumOff (tint/shade, common for theme colors).
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-026
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=ColorXmlNodeAndTheme | out=ResolvedColor | does_not=own_decision
+ */
 export function resolveColorNode(
   node: unknown,
   theme: Theme | undefined,
@@ -231,6 +239,14 @@ const PRESET_COLORS: Record<string, string> = {
 }
 
 /** Apply lumMod/lumOff/tint/shade/satMod/alpha modifiers (percentages, in units of 1/1000%). */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-027
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=BaseColorAndMods | out=ModifiedColor | does_not=own_decision
+ */
 export function applyColorMods(hex: string, mods: XmlNode | undefined): string {
   let { r, g, b } = hexToRgb(hex)
   const pct = (k: string): number | undefined => {
@@ -305,6 +321,14 @@ export function applyColorMods(hex: string, mods: XmlNode | undefined): string {
   return out
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-028
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=HexColorText | out=RgbColorTriple | does_not=own_decision
+ */
 export function hexToRgb(hex: string): { r: number; g: number; b: number } {
   const h = hex.replace(/^#/, '')
   return {
@@ -332,6 +356,14 @@ function rgbToHsl(r: number, g: number, b: number): { h: number; s: number; l: n
 }
 
 /** Scale HSL luminance by a factor (legacy chart-style monochrome ramps). */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-029
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=RgbColorAndFactor | out=ScaledRgbColor | does_not=own_decision
+ */
 export function scaleLuminance(hex: string, factor: number): string {
   const { r, g, b } = hexToRgb(hex)
   const { h, s, l } = rgbToHsl(r, g, b)

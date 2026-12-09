@@ -9,11 +9,27 @@
 export type XmlNode = Record<string, unknown>
 
 /** View an unknown parse-tree value as an element node; non-objects read as empty. */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-020
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=UnknownXmlValue | out=XmlNodeOrNull | does_not=own_decision
+ */
 export function asXmlNode(v: unknown): XmlNode {
   return typeof v === 'object' && v !== null ? (v as XmlNode) : {}
 }
 
 /** Normalize fast-xml-parser's single-child collapse: always get an array of element nodes. */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-021
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=UnknownXmlValue | out=XmlNodeArray | does_not=own_decision
+ */
 export function xmlArray(v: unknown): XmlNode[] {
   if (Array.isArray(v)) return v.map(asXmlNode)
   return v ? [asXmlNode(v)] : []
@@ -33,10 +49,26 @@ function sanitizeXmlChars(text: string): string {
   return text.replace(XML_INVALID_CHARS, (ch) => (ch === '\u000B' || ch === '\u000C' ? ' ' : ''))
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-022
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=RawXmlText | out=XmlEscapedText | does_not=own_decision
+ */
 export function escapeXmlText(text: string): string {
   return sanitizeXmlChars(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-023
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=RawXmlAttributeValue | out=XmlEscapedAttributeValue | does_not=own_decision
+ */
 export function escapeXmlAttr(text: string): string {
   return escapeXmlText(text).replace(/"/g, '&quot;')
 }
@@ -47,6 +79,14 @@ export function escapeXmlAttr(text: string): string {
  * save→reopen, reparse, group/ungroup, and editors that renumber cNvPr ids.
  * The a16 namespace is declared inline so the fragment is valid standalone.
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-024
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=CreationId | out=CreationIdExtensionXml | does_not=own_decision
+ */
 export function creationIdExtXml(): string {
   return (
     '<a:ext uri="{FF2B5EF4-FFF2-40B4-BE49-F238E27FC236}">' +
@@ -55,6 +95,14 @@ export function creationIdExtXml(): string {
   )
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-025
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=CreationId | out=CreationIdXmlFragment | does_not=own_decision
+ */
 export function creationIdXml(): string {
   return `<a:extLst>${creationIdExtXml()}</a:extLst>`
 }

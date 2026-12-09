@@ -98,6 +98,14 @@ function scriptFonts(scheme: XmlNode, font: string): Record<string, string> | un
   return Object.keys(out).length ? out : undefined
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-014
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=ThemeXmlNode | out=ThemeDefinition | does_not=own_decision
+ */
 export function parseTheme(themeXml: string): Theme {
   const doc = asXmlNode(parser.parse(themeXml))
   const themeEl = asXmlNode(doc['a:theme'] ?? doc.theme)
@@ -161,6 +169,14 @@ export function parseTheme(themeXml: string): Theme {
  * per chart. Wrapping the override's themeElements as a full theme reuses
  * parseTheme; fields the override omits fall back to the base theme.
  */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-015
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=ThemeAndOverride | out=ThemedPalette | does_not=own_decision
+ */
 export function themeWithOverride(base: Theme | undefined, overrideXml: string): Theme {
   const inner = /<a:themeOverride\b[^>]*>([\s\S]*)<\/a:themeOverride>/.exec(overrideXml)?.[1]
   if (!inner) return base ?? { colors: {} }
@@ -192,6 +208,14 @@ const EA_SCRIPT_TAG: Record<Exclude<EaScript, 'han'>, string> = {
 const HAN_SCRIPT_TAGS = ['Jpan', 'Hans', 'Hant']
 
 /** East Asian script of a BCP-47 lang/altLang tag (ja-JP → ja, zh-TW → tc, zh-CN → sc). */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-016
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=LanguageTag | out=EastAsianScriptTag | does_not=own_decision
+ */
 export function eaScriptOfLang(tag: unknown): Exclude<EaScript, 'han'> | undefined {
   const t = String(tag ?? '').toLowerCase()
   if (t.startsWith('ja')) return 'ja'
@@ -201,6 +225,14 @@ export function eaScriptOfLang(tag: unknown): Exclude<EaScript, 'han'> | undefin
   return undefined
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-017
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=FontRefAndTheme | out=ResolvedFontFace | does_not=own_decision
+ */
 export function resolveFontRef(
   typeface: string | undefined,
   theme: Theme | undefined,
@@ -235,6 +267,14 @@ export function resolveFontRef(
 }
 
 /** schemeClr name (e.g. 'tx1','bg1','accent1','phClr') → final #RRGGBB. */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-018
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=SchemeColorRefAndTheme | out=ResolvedColorValue | does_not=own_decision
+ */
 export function resolveSchemeColor(
   name: string,
   theme: Theme | undefined,
@@ -274,6 +314,14 @@ function clrMapFromTag(tag: string): Record<string, string> | undefined {
 /**
  * Effective color mapping for a slide: slide/layout <a:overrideClrMapping> wins over the
  * master's <p:clrMap> (<a:masterClrMapping/> just inherits). Undefined → standard mapping.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-PRV-PRV-VIEW-019
+ * type:     UTIL
+ * chain:    PRV-VIEW
+ * rules:    []
+ * boundary: in=ColorMapXmlNode | out=ColorMap | does_not=own_decision
  */
 export function parseClrMap(
   masterXml?: string,
