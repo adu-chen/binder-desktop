@@ -1266,3 +1266,19 @@ codes: UTIL-ED-ED-EDIT-182
 已采取动作: 保留纯工具标注；会话持久化语义归 BR-ED-DATA-011 的 API/EFFECT 块。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-183
+文件: src/htmlUde/sessionStore.ts
+分类: VALID_EMPTY
+原因: replayHtmlJournal 为纯函数（journal 重放 / 磁盘序列化，返回新值不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；HTML 会话语义归 BR-ED-DATA-010 的 EFFECT/QUERY 块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-184
+文件: src/htmlUde/sessionStore.ts
+分类: VALID_EMPTY
+原因: serializeHtmlUdeForDisk 为纯函数（journal 重放 / 磁盘序列化，返回新值不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；HTML 会话语义归 BR-ED-DATA-010 的 EFFECT/QUERY 块。
+需要人类介入: 否
+已解决: 否

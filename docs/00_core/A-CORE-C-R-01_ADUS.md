@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T17:40:16.076Z -->
+<!-- 最后生成时间：2026-12-09T17:44:24.261Z -->
 
 ### 模块编码表
 
@@ -793,6 +793,8 @@
 | TERM-AST-001 | AST-MEMORY | 记忆条目 | MemoryEntry | 记忆点, 记忆项, 记忆片段, memory条目 | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
 | TERM-AST-002 | REF-INJECT, AST-MEMORY | 显式项目记忆引用 | MemorySelectionRef | 记忆引用, 记忆选择, 记忆注入引用, 记忆条目引用, 记忆选中项 | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
 | TERM-AST-003 | AST-MEMORY, AG-TURN | 用户级写作偏好 | UserMemoryEntry | 全局记忆, 跨项目记忆, 用户画像记忆 | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
+| TERM-AST-004 | AST-MEMORY, AG-TURN | 会话级记忆 | SessionMemoryEntry | 临时记忆, 会话记忆条目, session memory | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
+| TERM-AST-005 | AST-MEMORY | 记忆层级 | MemoryTier | 记忆等级, 记忆层级枚举 | docs/01_modules/AST/A-AST-M-T-01_记忆协同技术设计.md |
 | TERM-CBT-001 | CBT-BUILD | 构建回合 | BuildRun | 构建会话, 构建过程, build流程, 项目构建轮 | docs/01_modules/CBT/A-CBT-M-T-01_构建技术设计.md |
 | TERM-CBT-002 | CBT-BUILD | 构建任务 | BuildTask | 构建步骤, 子任务, build单元, 任务项 | docs/01_modules/CBT/A-CBT-M-T-01_构建技术设计.md |
 | TERM-CBT-003 | CBT-BUILD | 项目蓝图 | BuildBlueprint | 项目大纲, 构建大纲, 需求蓝图, blueprint | docs/01_modules/CBT/A-CBT-M-T-01_构建技术设计.md |
@@ -1080,7 +1082,7 @@
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-024 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 225 | - |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-043 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 561 | - |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-041 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 717 | - |
-| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-049 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 811 | - |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-049 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 823 | - |
 | BR-AG-DATA-018-API-AG-AG-TURN-090, BR-AG-STATE-006-API-AG-AG-TURN-090 | API | BR-AG-DATA-018, BR-AG-STATE-006 | src-tauri/src/ag/html_ude_tools.rs | 24 | SYS-UI-BRIDGE |
 | BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | BR-AG-DATA-001, BR-AG-DATA-005, BR-AST-DATA-002, BR-AST-DATA-003 term_ref: TERM-AG-001, TERM-AST-003 | src-tauri/src/ag/memory_assembly.rs | 268 | AST-MEMORY |
 | BR-AG-DATA-004-GUARD-AG-AG-TURN-047, BR-AG-STATE-001-GUARD-AG-AG-TURN-047 | GUARD | BR-AG-DATA-004, BR-AG-STATE-001 term_ref: TERM-AG-012 | src-tauri/src/ag/model_output.rs | 1100 | - |
@@ -1210,7 +1212,7 @@
 | BR-SYS-DATA-007-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-001-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-903 | QUERY | BR-SYS-DATA-007, BR-AST-DATA-001, BR-AST-DATA-004 term_ref: TERM-AST-002 | src-tauri/src/ast/store.rs | 81 | REF-INJECT |
 | BR-AST-DATA-001-QUERY-AST-AST-MEMORY-904, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-904 | QUERY | BR-AST-DATA-001, BR-AST-DATA-004 | src-tauri/src/ast/store.rs | 100 | - |
 | BR-AST-DATA-002-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-003-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-005-QUERY-AST-AST-MEMORY-920 | QUERY | BR-AST-DATA-002, BR-AST-DATA-003, BR-AST-DATA-005 | src-tauri/src/ast/supply.rs | 35 | - |
-| BR-AST-DATA-006-RB-AST-AST-MEMORY-965 | RB | BR-AST-DATA-006 term_ref: TERM-AST-005 | src-tauri/src/ast/tier_guard.rs | 70 | - |
+| BR-AST-DATA-006-RB-AST-AST-MEMORY-965 | RB | BR-AST-DATA-006 term_ref: TERM-AST-005 | src-tauri/src/ast/tier_guard.rs | 72 | - |
 | BR-AST-DATA-003-QUERY-AST-AST-MEMORY-930 | QUERY | BR-AST-DATA-003 term_ref: TERM-AST-003 | src-tauri/src/ast/user.rs | 51 | - |
 | BR-AST-DATA-003-QUERY-AST-AST-MEMORY-931, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-931 | QUERY | BR-AST-DATA-003, BR-AST-DATA-004 term_ref: TERM-AST-003 | src-tauri/src/ast/user.rs | 81 | - |
 | BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-932, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-932 | EFFECT | BR-AST-DATA-003, BR-AST-DATA-004 term_ref: TERM-AST-003 | src-tauri/src/ast/user.rs | 141 | - |
@@ -1949,6 +1951,29 @@
 | UTIL-ED-ED-EDIT-076 | UTIL | [] | src/htmlUde/ops.ts | 42 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-162 | DATA | BR-ED-DATA-010 | src/htmlUde/parseMap.ts | 5 | - |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-164, BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-164 | EFFECT | BR-ED-DATA-010, BR-CORE-STATE-001 | src/htmlUde/sessionStore.ts | 34 | - |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-426 | EFFECT | BR-ED-DATA-010 | src/htmlUde/sessionStore.ts | 94 | - |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-427 | EFFECT | BR-ED-DATA-010 | src/htmlUde/sessionStore.ts | 110 | - |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-428 | EFFECT | BR-ED-DATA-010 | src/htmlUde/sessionStore.ts | 130 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-429 | EFFECT | BR-ED-DATA-011 | src/htmlUde/sessionStore.ts | 151 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-430 | EFFECT | BR-ED-DATA-011 | src/htmlUde/sessionStore.ts | 166 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-412 | QUERY | BR-ED-DATA-011 | src/htmlUde/sessionStore.ts | 241 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-431 | EFFECT | BR-ED-DATA-011 | src/htmlUde/sessionStore.ts | 254 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-432 | EFFECT | BR-ED-DATA-011 | src/htmlUde/sessionStore.ts | 319 | - |
+| UTIL-ED-ED-EDIT-183 | UTIL | [] | src/htmlUde/sessionStore.ts | 344 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-413 | QUERY | BR-ED-DATA-011 | src/htmlUde/sessionStore.ts | 415 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-414 | QUERY | BR-ED-DATA-011 | src/htmlUde/sessionStore.ts | 428 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-433 | EFFECT | BR-ED-DATA-011 | src/htmlUde/sessionStore.ts | 441 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-434 | EFFECT | BR-ED-DATA-011 | src/htmlUde/sessionStore.ts | 463 | - |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-435 | EFFECT | BR-CORE-STATE-001 | src/htmlUde/sessionStore.ts | 489 | - |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-436 | EFFECT | BR-CORE-STATE-001 | src/htmlUde/sessionStore.ts | 524 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-437 | EFFECT | BR-ED-DATA-011 | src/htmlUde/sessionStore.ts | 551 | - |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-438 | EFFECT | BR-ED-DATA-010 | src/htmlUde/sessionStore.ts | 571 | - |
+| UTIL-ED-ED-EDIT-184 | UTIL | [] | src/htmlUde/sessionStore.ts | 616 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-439 | EFFECT | BR-ED-DATA-011 | src/htmlUde/sessionStore.ts | 631 | - |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-440 | EFFECT | BR-ED-DATA-011 | src/htmlUde/sessionStore.ts | 646 | - |
+| BR-ED-DATA-010-API-ED-ED-EDIT-352 | API | BR-ED-DATA-010 | src/htmlUde/sessionStore.ts | 685 | - |
+| BR-ED-DATA-010-API-ED-ED-EDIT-353 | API | BR-ED-DATA-010 | src/htmlUde/sessionStore.ts | 736 | - |
+| BR-ED-DATA-010-API-ED-ED-EDIT-354 | API | BR-ED-DATA-010 | src/htmlUde/sessionStore.ts | 761 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-160, BR-CORE-STATE-001-DATA-ED-ED-EDIT-160 | DATA | BR-ED-DATA-010, BR-CORE-STATE-001 | src/htmlUde/types.ts | 2 | - |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-161 | DATA | BR-ED-DATA-010 | src/htmlUde/vault.ts | 9 | - |
 | UTIL-ED-ED-EDIT-077 | UTIL | [] | src/htmlUde/vault.ts | 26 | - |
@@ -2850,7 +2875,7 @@
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-024 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 225 |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-043 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 561 |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-041 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 717 |
-| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-049 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 811 |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-049 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 823 |
 | BR-AG-STATE-001-API-AG-AG-TURN-019, BR-AG-PERSIST-001-API-AG-AG-TURN-019, BR-SYS-STATE-007-API-AG-AG-TURN-019 | API | AG-TURN | src-tauri/src/ag/turn_control.rs | 767 |
 | BR-AG-OBS-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-002-EFFECT-AG-AG-TURN-044, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-044, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-044 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_events.rs | 574 |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-045, BR-SYS-STATE-007-QUERY-AG-AG-TURN-045 | QUERY | AG-TURN | src-tauri/src/ag/turn_events.rs | 1061 |
@@ -3256,7 +3281,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AST-DATA-006-RB-AST-AST-MEMORY-965 | RB | AST-MEMORY | src-tauri/src/ast/tier_guard.rs | 70 |
+| BR-AST-DATA-006-RB-AST-AST-MEMORY-965 | RB | AST-MEMORY | src-tauri/src/ast/tier_guard.rs | 72 |
 
 #### BR-AST-STATE-001
 
@@ -3320,6 +3345,8 @@
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-145, BR-CORE-STATE-001-DATA-ED-ED-EDIT-145 | DATA | ED-EDIT | src/docxUde/types.ts | 6 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-163, BR-CORE-STATE-001-DATA-ED-ED-EDIT-163 | DATA | ED-EDIT | src/htmlUde/ops.ts | 17 |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-164, BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-164 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 34 |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-435 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 489 |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-436 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 524 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-160, BR-CORE-STATE-001-DATA-ED-ED-EDIT-160 | DATA | ED-EDIT | src/htmlUde/types.ts | 2 |
 | BR-CORE-STATE-001-EFFECT-DE-ED-EDIT-010 | EFFECT | DE-DIFF, ED-EDIT | src/services/deService.ts | 670 |
 | BR-CORE-STATE-001-API-DE-DE-DIFF-001, BR-CORE-STATE-002-API-DE-DE-DIFF-001, BR-CORE-STATE-003-API-DE-DE-DIFF-001 | API | DE-DIFF, ED-EDIT, WS-SAVE, WS-DIFF-APPLY | src/services/deService.ts | 846 |
@@ -4051,6 +4078,13 @@
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-163, BR-CORE-STATE-001-DATA-ED-ED-EDIT-163 | DATA | ED-EDIT | src/htmlUde/ops.ts | 17 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-162 | DATA | ED-EDIT | src/htmlUde/parseMap.ts | 5 |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-164, BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-164 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 34 |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-426 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 94 |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-427 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 110 |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-428 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 130 |
+| BR-ED-DATA-010-EFFECT-ED-ED-EDIT-438 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 571 |
+| BR-ED-DATA-010-API-ED-ED-EDIT-352 | API | ED-EDIT | src/htmlUde/sessionStore.ts | 685 |
+| BR-ED-DATA-010-API-ED-ED-EDIT-353 | API | ED-EDIT | src/htmlUde/sessionStore.ts | 736 |
+| BR-ED-DATA-010-API-ED-ED-EDIT-354 | API | ED-EDIT | src/htmlUde/sessionStore.ts | 761 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-160, BR-CORE-STATE-001-DATA-ED-ED-EDIT-160 | DATA | ED-EDIT | src/htmlUde/types.ts | 2 |
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-161 | DATA | ED-EDIT | src/htmlUde/vault.ts | 9 |
 | BR-ED-DATA-010-API-ED-ED-EDIT-168, BR-AG-DATA-018-API-ED-ED-EDIT-168 | API | ED-EDIT, AG-TURN | src/services/edHtmlUdeBridge.ts | 20 |
@@ -4092,6 +4126,18 @@
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-366 | QUERY | ED-EDIT | src/docxEngine/v2SessionStore.ts | 637 |
 | BR-ED-DATA-011-EFFECT-ED-ED-EDIT-376 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 651 |
 | BR-ED-DATA-011-EFFECT-ED-ED-EDIT-375 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 675 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-429 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 151 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-430 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 166 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-412 | QUERY | ED-EDIT | src/htmlUde/sessionStore.ts | 241 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-431 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 254 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-432 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 319 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-413 | QUERY | ED-EDIT | src/htmlUde/sessionStore.ts | 415 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-414 | QUERY | ED-EDIT | src/htmlUde/sessionStore.ts | 428 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-433 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 441 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-434 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 463 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-437 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 551 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-439 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 631 |
+| BR-ED-DATA-011-EFFECT-ED-ED-EDIT-440 | EFFECT | ED-EDIT | src/htmlUde/sessionStore.ts | 646 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-377 | QUERY | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 60 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-344 | API | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 88 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-347 | API | ED-EDIT | src/services/edService.ts | 284 |
@@ -6112,6 +6158,8 @@
 | UTIL-ED-ED-EDIT-180 | src/services/edService.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-181 | src/services/edService.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-182 | src/services/edService.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-183 | src/htmlUde/sessionStore.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-184 | src/htmlUde/sessionStore.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 
