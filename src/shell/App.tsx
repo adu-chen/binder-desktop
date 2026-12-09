@@ -59,6 +59,14 @@ function dispatchUnifiedSelectAll(): void {
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-022
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-017
+ * boundary: in=NoInput | out=WorkbenchAppSurface | does_not=own_db_truth
+ */
 export function App() {
   const { activeWorkspace } = useWorkspaceShell();
 

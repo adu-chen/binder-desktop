@@ -409,6 +409,13 @@ target_id: BR-DOC-DATA-004
 status: mapped
 -->
 
+<!-- RULE
+rule_id: BR-DOC-DATA-005
+主链路: DOC-CONVERT
+域: DATA
+-->
+项目媒体（图片等）导入必须写入 workspace 内受管目录并返回可复原的引用；写回必须基于原包/原快照基线，失败不得留下半写文件；重复导入同名媒体必须去重或显式覆盖；媒体改写不得改变文档结构，只在必要范围内更新引用。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -473,3 +480,4 @@ BR-DOC-DATA-002：自 2026-11-26 起，BDocx 编辑链**彻底切换至 DOCX 2.0
 | 2026-11-23 | XLSX G2 | 新增标准 XLSX 工作簿技术规则与需求映射。 |
 | 2026-11-25 | v2.16 | DOCX 2.0（Phase 1–6b）：新增 `doc.save_ooxml_package`（`DOC-DOC-CONVERT-245`）零 HTML 外科写回原子通道与 `ooxml_validator` 硬门；`style_subset.rs` `VERIFIED` SSOT 同步纳入 6 项 DOCX 2.0 能力并对齐 `BDocxCapabilityManifest 2.0.0`。 |
 | 2026-11-26 | v2.17 | DOCX 2.0 彻底切轨（人类裁决）：统一 §0/§2 与文末架构口径，确立 DOCX 2.0 为 BDocx 唯一零 HTML 打开/保存主链，声明彻底退役 `doc.open_for_edit` HTML 装载、S10 投影/块写回、`doc.save_from_edit` 与 `NATIVE_FALLBACK`；明确保护工作区独立 `.html`/`.htm`（`html_file`）业务分支及 `prv.export`/`@xxx.docx`/`ws.create_doc` 保留边界。 |
+| 2026-12-09 | v1.6 | 新增 BR-DOC-DATA-005（项目媒体导入与写回契约）（人类全批授权，GOV-RULE-PROPOSAL-05）。 |

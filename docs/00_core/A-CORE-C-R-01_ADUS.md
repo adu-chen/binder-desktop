@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T19:05:26.934Z -->
+<!-- 最后生成时间：2026-12-09T19:09:07.550Z -->
 
 ### 模块编码表
 
@@ -645,6 +645,7 @@
 | BR-DOC-DATA-002 | DATA | DOC-CONVERT | docs/01_modules/DOC/A-DOC-M-T-01_文档转换技术设计.md | registered | src-tauri/src/de/routes.rs::background_docx_diff_render_forwards_page_setup_from_style_ops, src-tauri/src/doc/edit_chain.rs::html_docx_roundtrip_preserves_subset_natively, src-tauri/src/doc/edit_chain.rs::image_interaction_results_roundtrip_in_document_flow_natively, src-tauri/src/doc/native_docx/ooxml_validator.rs::validates_docx_with_w14_para_id_and_binder_anchors_custom_xml, src-tauri/src/doc/style_subset.rs::classify_three_tiers_unknown_conservative, src-tauri/src/doc/style_subset.rs::loss_report_surfaces_all_non_required, src/components/ed/extensions/EditorExtensions.test.ts::VML 文本框 px→pt 换算防 WPS 宽度溢出，且五角星等非矩形形状输出标准 coordsize + VML path 双向往返, src/components/ed/extensions/EditorExtensions.test.ts::applyStyleUpdateToEditor 单事务级联更新匹配样式的全部块，patchStylesXml 精确更新或追加样式定义, src/components/ed/extensions/EditorExtensions.test.ts::patchHeaderFooterXml 输出多段落、对齐与 PAGE/NUMPAGES/DATE 简单域，并保留原根节点声明, src/components/ed/extensions/EditorExtensions.test.ts::pmToDocxPatch 宽进严出：外部乱序 <w:sectPr>（headerReference 在 pgMar 之后）写回时自动按 ECMA-376 CT_SectPr 顺序规范化, src/components/ed/extensions/EditorExtensions.test.ts::删除段内混排图片/公式/超链接且文字不变时，patchDocxFromPmJson 必须重建段落而非复活旧 origXml, src/components/ed/extensions/EditorExtensions.test.ts::彻底切轨后导出 2.0.0 版本标识且不再暴露旧 v2FeatureFlag 回滚开关, src/docxUde/docxUde.test.ts::ED-HF-FIELD-ROUNDTRIP-01：headerFooter.set('第 {PAGE} 页 / 共 {NUMPAGES} 页') → 紧邻水合零 contentHash 漂移 → 保存落盘重开后 docx_inspect 完整读回 {PAGE}/{NUMPAGES}, src/docxUde/docxUde.test.ts::ED-MATH-HASH-FIX-01（F3/F2）：L2 范数公式（\\| / \\big* / \\Vert / \\vert / \\mid / \\langle / \\rangle）OMML 转换与预检，以及活跃编辑器默认属性/TrailingNode 补全后同 docRevision 零假 UDE_STALE_DOCUMENT, src/docxUde/docxUde.test.ts::ED-MATH-UDE-FIX-01（F1/F4）：\\mathcal/\\mathbb/\\mathbf/\\boldsymbol 等字体宏与 \\!/~ 间距转 OMML、UDE 暂存前置预检拒止未知宏、以及建表单 InlineRunSpec 对象不崩 TypeError, src/services/docService.test.ts::checkDocxQuality 调用 doc.check_quality 并透传可选 html, src/services/docService.test.ts::createDocxDraft 默认 overwrite=false，并透传 alreadyExisted 复用状态 |
 | BR-DOC-DATA-003 | DATA | DOC-CONVERT | docs/01_modules/DOC/A-DOC-M-T-01_文档转换技术设计.md | registered | src-tauri/src/doc/block_backfill.rs::backfill_avoids_collision_with_existing, src-tauri/src/doc/block_backfill.rs::backfill_injects_missing_keeps_existing_dedups, src-tauri/src/doc/block_backfill.rs::inject_missing_data_block_ids_adds_and_dedups_block_tags, src-tauri/src/doc/block_backfill.rs::inject_missing_data_block_ids_keeps_unique_existing_ids, src-tauri/src/doc/block_backfill.rs::roundtrip_below_threshold_rebuilds |
 | BR-DOC-DATA-004 | DATA | DOC-CONVERT | docs/01_modules/DOC/A-DOC-M-T-01_文档转换技术设计.md | registered | src-tauri/src/doc/xlsx_formula.rs::evaluates_arithmetic_sum_chained_deps_errors_and_honestly_flags_unsupported, src-tauri/src/doc/xlsx_formula.rs::evaluates_m4_excel_functions_if_vlookup_index_match_sumif_text_and_date, src-tauri/src/doc/xlsx_formula.rs::evaluates_s2_new_functions_cross_sheet_and_ref_shift, src-tauri/src/doc/xlsx_formula.rs::evaluates_stage2_financial_statistical_math_text_info_array_and_cross_sheet_shift, src-tauri/src/doc/xlsx_formula.rs::workbook_graph_links_cross_sheet_chain_and_marks_cycles, src-tauri/src/doc/xlsx_formula.rs::workbook_ref_scanner_handles_quoted_names_dollar_signs_and_ranges, src-tauri/src/doc/xlsx_formula.rs::wp1_2_t_formula_01_cross_sheet_ast_dollar_deps_range_watcher_cycle_and_v_cache, src-tauri/src/doc/xlsx_formula.rs::wp1_2_t_formula_02_five_bug_fixes_date1904_and_16_business_finance_functions, src-tauri/src/doc/xlsx_styles.rs::append_styles_roundtrips_bold_underline_strike_colors_borders_and_numfmt, src-tauri/src/doc/xlsx_styles.rs::styles_resolve_theme_tint_colors_instead_of_hardcoded_fallback, src-tauri/src/doc/xlsx_styles.rs::theme_color_tint_resolves_toward_white_and_black, src-tauri/src/doc/xlsx_styles.rs::theme_palette_parses_srgb_and_sysclr_slots_in_ooxml_order, src-tauri/src/doc/xlsx_validator.rs::strict_validator_rejects_multi_root_row_order_child_order_and_inline_str_formula, src-tauri/src/doc/xlsx_validator.rs::validator_accepts_valid_blank_and_rejects_malformed_xml_or_dangling_rel, src/sheet/sheetCore.test.ts::LayoutIndex 支持 10 万行 O(log N) 坐标互查、四象限冻结与动态列宽调整 |
+| BR-DOC-DATA-005 | DATA | DOC-CONVERT | docs/01_modules/DOC/A-DOC-M-T-01_文档转换技术设计.md | registered | src/services/docService.test.ts::相对 media 路径 → asset URL（拼接绝对路径） |
 | BR-ED-STATE-001 | STATE | ED-EDIT | docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md | registered | src/components/ed/EditorCore.test.tsx::同一图片组合缩放、对齐、移动只应用一次原始快照并生成一张完整 Diff 快照, src/components/ed/extensions/EditorExtensions.test.ts::把 OOXML 物理长度按 96dpi 规范为 px, src/components/shell/ShellComponents.test.tsx::declares Tauri permissions required by the close persistence hook, src/services/deRuntime.test.ts::generateSampleDiff：以当前编辑器 LogicalState 为 before，不退回 stale 缓存, src/services/edOperations.test.ts::projects list containers with delete_node only, list items readonly, and list paragraphs writable, src/services/edOperations.test.ts::独立图片段落可上下移动，并保持 Block、媒体属性和图片 NodeSelection, src/services/workspaceRuntime.test.ts::restoreActiveWorkspace restores only persisted open tabs and aligns current document, src/store/edState.test.ts::materializes only the current BDocx revision when a snapshot needs HTML |
 | BR-ED-STATE-003 | STATE | ED-EDIT | docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md | registered | src/components/ed/EditorControls.test.tsx::保存失败展示具体原因，重试成功清除错误, src/services/edRuntime.test.ts::保存冲突 → 保持 dirty 并返回 conflict，等待用户显式覆盖或重载 |
 | BR-ED-DATA-013 | DATA | ED-EDIT | docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md | registered | src/components/ed/EditorCore.test.tsx::PLAIN-TEXT-HOST-01：.txt 由 CodeMirror 宿主装载，编辑写回保持 CRLF 并置脏, src/components/ed/EditorCore.test.tsx::PLAIN-TEXT-HOST-01：代码/配置文件按扩展名懒加载语法高亮，纯文本保持无语言包, src/components/ed/EditorCore.test.tsx::PLAIN-TEXT-HOST-01：纯文本换行/制表符/行尾在磁盘与编辑视图往返中逐字保持 |
@@ -671,6 +672,7 @@
 | BR-ENT-STATE-001 | STATE | CLOUD-INVOKE | docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md | registered | MISSING |
 | BR-ENT-DATA-001 | DATA | CLOUD-INVOKE | docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md | registered | src-tauri/src/ent/byok.rs::byok_allowed_false_is_explicit_non_retryable_denial, src-tauri/src/ent/byok.rs::byok_allowed_missing_is_bad_response_not_silent_allow, src-tauri/src/ent/byok.rs::invalid_provider_is_rejected_before_network_and_key_drop, src-tauri/src/ent/byok.rs::provider_whitelist_accepts_known_providers_and_rejects_paths, src-tauri/src/ent/byok.rs::zeroizing_wrapper_clears_secret_buffer |
 | BR-ENT-DATA-002 | DATA | CLOUD-GATE | docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md | registered | src-tauri/src/ent/commands.rs::projects_only_whitelisted_snapshot_fields, src-tauri/src/ent/commands.rs::rejects_missing_quota_fields_instead_of_faking_zero, src-tauri/src/ent/usage.rs::usage_is_display_only_never_for_gating |
+| BR-ENT-DATA-003 | DATA | CLOUD-INVOKE | docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md | registered | src/components/settings/SettingsModal.test.tsx::默认进入「模型与密钥」并嵌入真实 ModelConfig 面板 |
 | BR-KB-DATA-001 | DATA | KB-RETRIEVE | docs/01_modules/KB/A-KB-M-T-01_知识库技术设计.md | registered | src-tauri/src/kb/store.rs::delete_is_immediate_and_workspace_scoped, src-tauri/src/kb/store.rs::ingest_requires_source_ref_no_silent_build, src-tauri/src/kb/store.rs::management_listing_is_workspace_scoped |
 | BR-KB-DATA-002 | DATA | KB-RETRIEVE | docs/01_modules/KB/A-KB-M-T-01_知识库技术设计.md | registered | src-tauri/src/ag/local_assets_tools.rs::kb_search_returns_scoped_local_hits_only, src-tauri/src/kb/retrieve.rs::deleted_entries_are_not_recalled, src-tauri/src/kb/retrieve.rs::fts5_bilingual_colloquial_recall_ranking_safety_and_legacy_backfill, src-tauri/src/kb/retrieve.rs::local_retrieve_scoped_traceable_and_empty_on_no_match |
 | BR-PRV-DATA-002 | DATA | PRV-VIEW | docs/01_modules/PRV/A-PRV-M-T-01_预览输出技术设计.md | registered | src-tauri/src/doc/table_preview.rs::cell_value_projection, src-tauri/src/doc/table_preview.rs::parse_failure_is_explicit, src-tauri/src/prv/epub.rs::single_source_markdown_exports_epub_through_doc_pipeline, src-tauri/src/prv/mod.rs::export_pipeline_format_matrix, src-tauri/src/prv/mod.rs::office_app_candidates_match_extensions, src-tauri/src/prv/mod.rs::open_external_browser_and_app_allowlist_guard, src-tauri/src/prv/mod.rs::open_external_missing_file_errors, src-tauri/src/prv/mod.rs::render_preview_rejects_unsupported_formats, src/components/prv/PrvToolbar.test.tsx::ED-AUDIT-PHASE0：图片 onError 触发显式错误态，且不再静默停留在就绪态, src/components/prv/PrvToolbar.test.tsx::不等宽分栏保留来源列宽并报告分页边界, src/components/prv/PrvToolbar.test.tsx::体积超过 MAX_DOCX_BYTES 时在字节与响应头两处显式拒绝（PRV_DOCX_TOO_LARGE）, src/components/prv/PrvToolbar.test.tsx::图片格式（png/jpg/webp/svg等）走 mediaSrc 授权并挂载 img.prv-image，支持视图旋转、适应窗口与快捷键缩放, src/services/prvRuntime.test.ts::mediaSrc → prv.media_src 守界 + convertFileSrc 得 asset URL（流式只读，不进内存） |
@@ -678,6 +680,7 @@
 | BR-PRV-DATA-005 | DATA | PRV-VIEW | docs/01_modules/PRV/A-PRV-M-T-01_预览输出技术设计.md | registered | src-tauri/src/prv/epub.rs::href_encoding_and_modified_time_boundaries, src-tauri/src/prv/epub.rs::mixed_markdown_and_docx_chapters_export_in_order, src-tauri/src/prv/epub.rs::multichapter_spine_nav_order_and_image_isolation, src-tauri/src/prv/mod.rs::export_book_merges_multiple_chapters_into_epub_package |
 | BR-PRV-DATA-003 | DATA | PRV-VIEW | docs/01_modules/PRV/A-PRV-M-T-01_预览输出技术设计.md | registered | src-tauri/src/prv/routes.rs::component_asset_respects_directory_and_script_authorization, src-tauri/src/prv/routes.rs::component_session_close_and_workspace_reset_release_grants, src/services/prvRuntime.test.ts::组件预览经受控命令传递相对引用、脚本选择及关闭会话 |
 | BR-PRV-DATA-004 | DATA | PRV-VIEW | docs/01_modules/PRV/A-PRV-M-T-01_预览输出技术设计.md | registered | src-tauri/src/prv/routes.rs::html_inspect_tier_decouples_probe_hash_from_doc_scripts_and_resolves_workspace_assets, src-tauri/src/prv/routes.rs::html_zero_trust_defaults_external_to_static_and_invalidates_on_tamper, src/services/prvRuntime.test.ts::setHtmlTrust 通过受控命令登记或撤销工作区 HTML 沙箱脚本信任状态, src/services/prvRuntime.test.ts::独立 HTML 通过受限预览命令发送原文件路径与可选显示投影 |
+| BR-PRV-DATA-006 | DATA | PRV-VIEW | docs/01_modules/PRV/A-PRV-M-T-01_预览输出技术设计.md | registered | src/components/prv/pptx-parser/vendor/mtx/lzcomp.test.ts::位写入后可被位读取器还原 |
 | BR-REF-DATA-001 | DATA | REF-INJECT | docs/01_modules/REF/A-REF-M-T-01_引用技术设计.md | registered | src-tauri/src/reference/resolve.rs::resolves_anchors_rejects_escape_and_unreachable, src-tauri/src/reference/routes.rs::list_candidates_filters_to_readable_docs, src-tauri/src/reference/routes.rs::resolve_anchor_scopes_rejects_escape_and_unreachable |
 | BR-REF-DATA-002 | DATA | REF-INJECT | docs/01_modules/REF/A-REF-M-T-01_引用技术设计.md | registered | src-tauri/src/reference/inject.rs::build_injection_uses_fresh_content_and_is_traceable, src-tauri/src/reference/routes.rs::build_injection_extracts_plain_text_from_docx_without_upgrading_write_scope, src-tauri/src/reference/routes.rs::build_injection_reads_fresh_content_and_traceable |
 | BR-REF-DATA-003 | DATA | REF-INJECT | docs/01_modules/REF/A-REF-M-T-01_引用技术设计.md | registered | src-tauri/src/ag/reference_runtime.rs::block_ref_context_preserves_selection_range, src-tauri/src/reference/context.rs::block_ref_context_preserves_selection_range, src-tauri/src/reference/context.rs::formats_doc_read_outcomes, src-tauri/src/reference/context.rs::formats_file_snapshot, src-tauri/src/reference/context.rs::formats_url_and_long_text_snapshots, src/components/ag/AgentUI.test.tsx::drop 在 custom MIME 不可见时经 text/plain marker 保底生成引用令牌, src/components/ag/AgentUI.test.tsx::drop 经 drag session 快路径生成引用令牌, src/components/ag/AgentUI.test.tsx::外部 URL 和超过阈值的纯文本粘贴会形成引用令牌, src/components/ag/AgentUI.test.tsx::外部文件拖入生成 file 引用令牌, src/components/ag/AgentUI.test.tsx::支持会话等新 ReferencePayload MIME 进入 Composer, src/services/referencePayload.test.ts::classifies URL and long external paste without catching short text, src/services/referencePayload.test.ts::consumes and clears the session entry after resolve via any channel, src/services/referencePayload.test.ts::detects transfer MIME types across array and DOMStringList-like shapes, src/services/referencePayload.test.ts::normalizes file reference payloads and file:// plain text, src/services/referencePayload.test.ts::resolves via REFERENCE_MIME fast path, src/services/referencePayload.test.ts::returns null for unrelated drag payloads, src/services/referencePayload.test.ts::round-trips payloads through DataTransfer MIME, src/services/referencePayload.test.ts::startReferenceDrag writes all three transfer channels, src/services/referencePayload.test.ts::validates all supported payload kinds |
@@ -689,6 +692,9 @@
 | BR-SYS-DATA-013 | DATA | SYS-UI-BRIDGE | docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md | registered | src/components/shell/ShellComponents.test.tsx::clean close: inspects via sys.inspect_close, flushes, and lets the internal re-close proceed unblocked |
 | BR-SYS-DATA-014 | DATA | SYS-UI-BRIDGE | docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md | registered | src/store/themeStore.test.ts::设置偏好后读取一致，且解析主题不改变偏好 |
 | BR-SYS-STATE-010 | STATE | SYS-UI-BRIDGE | docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md | registered | src/services/systemRuntime.test.ts::非激活文档 dirty 也应被判定为有未保存修改 |
+| BR-SYS-DATA-016 | DATA | SYS-UI-BRIDGE | docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md | registered | src/components/settings/SettingsPlaceholders.test.tsx::SettingCard 渲染标题、说明、徽标与内容 |
+| BR-SYS-STATE-011 | STATE | SYS-UI-BRIDGE | docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md | registered | src/components/settings/SettingsModal.test.tsx::默认进入「模型与密钥」并嵌入真实 ModelConfig 面板 |
+| BR-SYS-DATA-017 | DATA | SYS-UI-BRIDGE | docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md | registered | src/components/shell/ShellComponents.test.tsx::clean close: inspects via sys.inspect_close, flushes, and lets the internal re-close proceed unblocked |
 | BR-SYS-STATE-007 | STATE | AG-TURN, IPC-CALL | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ag/capability_runtime.rs::owned_port_cancel_and_timeout_preserve_late_real_proposal_without_replay_or_terminal_rewrite, src-tauri/src/ag/tool_exec.rs::read_deadline_cancellation_and_late_results_do_not_become_success, src-tauri/src/ag/turn.rs::clarification_is_non_terminal_and_cancelable, src-tauri/src/ag/turn.rs::tool_and_decision_paths_resume_assembling_without_completing, src-tauri/src/ag/turn_control.rs::bounded_async_wait_handles_ready_timeout_disconnect_and_notify_cancel, src-tauri/src/ag/turn_control.rs::cancelling_parked_clarification_removes_resume_identity_and_returns_task_run, src-tauri/src/ag/turn_control.rs::clarification_keeps_a_monotonic_edit_target_set_without_creating_task_run, src-tauri/src/ag/turn_control.rs::clarification_resume_claims_same_turn_once_and_rejects_identity_drift, src-tauri/src/ag/turn_control.rs::simple_clarification_resumes_same_turn_without_task_run, src-tauri/src/ag/turn_events.rs::append_only_sequence_filters_internal_events_and_freezes_after_terminal, src-tauri/src/ag/turn_runtime.rs::context_response_rejects_wrong_identity_duplicate_cancelled_and_late_delivery, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_duplicate_tool_identity_never_reexecutes_or_partially_runs_batch, src/components/ag/AgentUI.test.tsx::clears only matching request identity and never a replacement action object, src/components/ag/AgentUI.test.tsx::does not leak old errors into the new request and permits a failed request retry, src/components/ag/AgentUI.test.tsx::keeps successor request and action when the old submission finishes, src/components/ag/AgentUI.test.tsx::writes a delayed resource receipt only to the originating session, src/components/ag/AgentUI.test.tsx::确认建档清空 pendingDecision 且仅剩异步 DiffCard 或回合已终态时，不锁死 Composer, src/components/ag/AgentUI.test.tsx::长资源操作清单放入独立滚动区，操作按钮保持在卡片底部, src/services/agRuntime.test.ts::bounds decision submission and does not replay or resume after a late response, src/services/agRuntime.test.ts::context requests cannot cross session or survive a terminal event, src/services/agRuntime.test.ts::does not clear another request or action on a late resolved and terminal event, src/services/agRuntime.test.ts::does not resume into another workspace when a decision response arrives late, src/services/agRuntime.test.ts::marks continuation failure after committed resolution instead of reporting an unsubmitted decision, src/services/agRuntime.test.ts::releases the submission lock after rejection without discarding the pending request, src/services/agRuntime.test.ts::serializes a decision submission and preserves A to B across a session switch, src/services/agRuntime.test.ts::启动错误单独持久化，保持未完成且不进入下轮模型历史, src/services/agRuntime.test.ts::旧错误缓存从原事件恢复失败正文，去重且忽略跨回合及终态后片段，不恢复执行权, src/services/agRuntime.test.ts::重启将 failure 恢复到未完成提示，保持 assistant 正文原样且不自动续跑 |
 | BR-SYS-STATE-008 | STATE | AG-TURN, DE-DIFF | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ag/plan_tools.rs::update_plan_validates_tracks_revisions_and_projects_route_steps, src-tauri/src/ag/task.rs::decision_cancel_is_idempotent_and_rejects_conflicting_outcome, src-tauri/src/ag/task.rs::decision_request_drives_waiting_confirm_and_resolution, src-tauri/src/ag/task.rs::new_goal_interrupts_non_terminal_task_run_before_reprojection, src-tauri/src/ag/task.rs::partial_turn_keeps_task_run_active, src-tauri/src/ag/task.rs::resume_allows_verified_anchors_without_preview_chunks, src-tauri/src/ag/task.rs::route_projection_boundary_keeps_simple_turns_empty, src-tauri/src/ag/task.rs::scope_decision_appends_frozen_targets_only_on_confirm, src-tauri/src/ag/task.rs::simple_turn_inputs_do_not_persist_task_run, src-tauri/src/ag/task.rs::stale_active_runs_become_interrupted_on_startup, src-tauri/src/ag/task.rs::task_level_product_rejects_implicit_reuse_and_creates_after_terminal, src-tauri/src/ag/task.rs::turn_cancellation_resolves_pending_decision_request, src-tauri/src/ag/task.rs::turn_links_to_task_run, src-tauri/src/ag/task.rs::verified_anchors_are_scoped_deduped_and_capped, src-tauri/src/ag/task_runtime.rs::create_empty_docx_decision_confirm_authorizes_target_for_immediate_docx_edit, src-tauri/src/ag/task_runtime.rs::scope_decision_route_freezes_normalized_existing_workspace_targets, src-tauri/src/ag/task_runtime.rs::started_turn_failure_settles_task_run, src-tauri/src/ag/turn_control.rs::simple_clarification_resumes_same_turn_without_task_run, src/components/ag/AgentUI.test.tsx::TaskRunDock 在存在 update_plan 结构化步骤时按计划步骤（6/6）计进度，不与工具调用数（15）混算, src/components/ag/AgentUI.test.tsx::Wave 3 F4：当 run.candidateSteps 被空路线清空时，TaskRunDock 从 taskPlans 兜底展示 6/6 而非 24/24, src/components/ag/AgentUI.test.tsx::Wave 5 F6：非计划任务已完成时即使存在自愈恢复的失败工具步或残留候选步，终态进度收敛为 100% 且保留明细状态, src/components/ag/AgentUI.test.tsx::labels automatic decision continuation as core evidence rather than a user click, src/components/ag/AgentUI.test.tsx::renders an explicit resume button, passes taskRunId, and never auto-resumes on mount, src/services/agRuntime.test.ts::attaches a continuation message to the active TaskRun, src/services/agRuntime.test.ts::auto-continues a partial TaskRun without a diff acceptance or user continue, src/services/agRuntime.test.ts::blocks manual startTurn while a decision is pending, src/services/agRuntime.test.ts::confirm resumes the parked AgentTurn, src/services/agRuntime.test.ts::createEmpty docx confirmation opens blank docx, updates activeTarget, and resumes ag_start_turn ready for docx_edit, src/services/agRuntime.test.ts::does not fabricate continuation turns for historical decisions, src/services/agRuntime.test.ts::fetches session task runs and hydrates store, src/services/agRuntime.test.ts::keeps previous projection when query fails, src/services/agRuntime.test.ts::parks a pending decision as a nonterminal wait, src/services/agRuntime.test.ts::projects task plans per session, src/services/agRuntime.test.ts::refreshes session plans from latest run, src/services/agRuntime.test.ts::resolves a historical pending decision without fabricating an AgentTurn, src/services/agRuntime.test.ts::resumes the original turn identity and clears the decision on resolution, src/services/agRuntime.test.ts::serializes a decision submission and preserves A to B across a session switch, src/services/deRuntime.test.ts::background pending 卡（无 LogicalState 基准）不参与失效, src/services/deRuntime.test.ts::不同文档的 pending 卡互不影响, src/services/deRuntime.test.ts::后续 Proposal 基准推进使同文档旧 pending 卡失效（document_revision_advanced）, src/services/deRuntime.test.ts::并行同基准 pending 卡不失效（不构成基准推进） |
 | BR-SYS-DATA-007 | DATA | REF-INJECT, AST-MEMORY | docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md | registered | src-tauri/src/ast/store.rs::manageable_listing_serves_explicit_selection, src-tauri/src/reference/context.rs::file_external_content_is_capped, src-tauri/src/reference/context.rs::file_payload_injects_external_content_when_read, src-tauri/src/reference/context.rs::file_payload_without_content_stays_metadata_only, src/services/referencePayload.test.ts::constructs memory reference and routes through insert bus, src/services/referencePayload.test.ts::keeps external read content on file reference (data-only) |
@@ -1296,9 +1302,9 @@
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-026 | EFFECT | BR-SYS-STATE-004 | src/services/closeService.ts | 204 | - |
 | BR-SYS-STATE-006-API-SYS-APP-CLOSE-017 | API | BR-SYS-STATE-006 | src/services/closeService.ts | 220 | - |
 | BR-SYS-STATE-006-EFFECT-SYS-APP-CLOSE-001 | EFFECT | BR-SYS-STATE-006 | src/services/closeService.ts | 309 | - |
-| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | BR-SYS-STATE-004 | src/shell/App.tsx | 80 | - |
+| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | BR-SYS-STATE-004 | src/shell/App.tsx | 88 | - |
 | BR-SYS-STATE-004-RB-SYS-APP-CLOSE-013 | RB | BR-SYS-STATE-004 | src/store/closeStore.ts | 98 | - |
-| BR-SYS-STATE-004-RB-SYS-APP-CLOSE-014 | RB | BR-SYS-STATE-004 | src/store/tabsStore.ts | 208 | - |
+| BR-SYS-STATE-004-RB-SYS-APP-CLOSE-014 | RB | BR-SYS-STATE-004 | src/store/tabsStore.ts | 216 | - |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | BR-SYS-STATE-004 | src-tauri/src/lib.rs | 1051 | - |
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | BR-SYS-STATE-004 | src-tauri/src/workspace/routes.rs | 1507 | - |
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-002 | EFFECT | BR-SYS-STATE-004 | src-tauri/src/workspace/routes.rs | 1580 | - |
@@ -1372,6 +1378,7 @@
 | BR-ACCT-DATA-001-API-ACCT-CLOUD-AUTH-001 | API | BR-ACCT-DATA-001 | src/services/acctService.ts | 42 | - |
 | BR-ACCT-STATE-001-API-ACCT-CLOUD-AUTH-002 | API | BR-ACCT-STATE-001 | src/services/acctService.ts | 67 | - |
 | BR-ACCT-STATE-001-API-ACCT-CLOUD-AUTH-003 | API | BR-ACCT-STATE-001 | src/services/acctService.ts | 80 | - |
+| BR-ACCT-STATE-001-EFFECT-ACCT-CLOUD-AUTH-008 | EFFECT | BR-ACCT-STATE-001 | src/services/ipcClient.ts | 38 | - |
 | BR-ACCT-STATE-001-RB-ACCT-CLOUD-AUTH-007 | RB | BR-ACCT-STATE-001 | src/store/acctStore.ts | 237 | - |
 | BR-ACCT-STATE-001-QUERY-ACCT-CLOUD-AUTH-004 | QUERY | BR-ACCT-STATE-001 | src-tauri/src/acct/commands.rs | 19 | - |
 | BR-ACCT-STATE-001-RB-ACCT-CLOUD-AUTH-005, BR-ACCT-DATA-002-RB-ACCT-CLOUD-AUTH-005 | RB | BR-ACCT-STATE-001, BR-ACCT-DATA-002 | src-tauri/src/acct/commands.rs | 32 | - |
@@ -1409,6 +1416,9 @@
 | UTIL-ENT-CLOUD-INVOKE-004 | UTIL | [] | src/components/settings/BillingSettingsView.tsx | 107 | - |
 | UTIL-ENT-CLOUD-INVOKE-005 | UTIL | [] | src/components/settings/BillingSettingsView.tsx | 122 | - |
 | UTIL-ENT-CLOUD-INVOKE-006 | UTIL | [] | src/components/settings/BillingSettingsView.tsx | 134 | - |
+| BR-ENT-DATA-003-QUERY-ENT-CLOUD-INVOKE-007 | QUERY | BR-ENT-DATA-003 | src/services/entService.ts | 36 | - |
+| BR-ENT-DATA-003-EFFECT-ENT-CLOUD-INVOKE-116 | EFFECT | BR-ENT-DATA-003 | src/services/entService.ts | 49 | - |
+| BR-ENT-DATA-003-EFFECT-ENT-CLOUD-INVOKE-117 | EFFECT | BR-ENT-DATA-003 | src/services/entService.ts | 82 | - |
 | BR-ENT-DATA-001-EFFECT-ENT-CLOUD-INVOKE-113 | EFFECT | BR-ENT-DATA-001 | src-tauri/src/ent/byok.rs | 95 | - |
 | BR-ENT-DATA-001-QUERY-ENT-CLOUD-INVOKE-005 | QUERY | BR-ENT-DATA-001 | src-tauri/src/ent/byok.rs | 156 | - |
 | BR-ENT-DATA-001-EFFECT-ENT-CLOUD-INVOKE-114 | EFFECT | BR-ENT-DATA-001 | src-tauri/src/ent/byok.rs | 204 | - |
@@ -1736,24 +1746,28 @@
 | UTIL-DOC-DOC-CONVERT-524 | UTIL | [] | src/docxEngine/zip-load.ts | 63 | - |
 | UTIL-DOC-DOC-CONVERT-523 | UTIL | [] | src/docxEngine/zip-load.ts | 124 | - |
 | UTIL-DOC-DOC-CONVERT-536 | UTIL | [] | src/services/docService.ts | 342 | - |
-| UTIL-DOC-DOC-CONVERT-537 | UTIL | [] | src/services/docService.ts | 483 | - |
-| UTIL-DOC-DOC-CONVERT-538 | UTIL | [] | src/services/docService.ts | 507 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-001 | API | BR-DOC-STATE-001 | src/services/docService.ts | 564 | - |
-| UTIL-DOC-DOC-EDIT-529 | UTIL | [] | src/services/docService.ts | 595 | - |
-| UTIL-DOC-DOC-EDIT-530 | UTIL | [] | src/services/docService.ts | 608 | - |
-| UTIL-DOC-DOC-EDIT-531 | UTIL | [] | src/services/docService.ts | 633 | - |
-| UTIL-DOC-DOC-EDIT-532 | UTIL | [] | src/services/docService.ts | 646 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-002 | API | BR-DOC-STATE-001 | src/services/docService.ts | 662 | - |
-| UTIL-DOC-DOC-EDIT-533 | UTIL | [] | src/services/docService.ts | 688 | - |
-| UTIL-DOC-DOC-EDIT-534 | UTIL | [] | src/services/docService.ts | 704 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-003 | API | BR-DOC-STATE-001 | src/services/docService.ts | 720 | - |
-| BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-334 | QUERY | BR-DOC-DATA-002 | src/services/docService.ts | 762 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-004 | API | BR-DOC-STATE-001 | src/services/docService.ts | 809 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-005 | API | BR-DOC-STATE-001 | src/services/docService.ts | 844 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-006 | API | BR-DOC-STATE-001 | src/services/docService.ts | 869 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-007 | API | BR-DOC-STATE-001 | src/services/docService.ts | 902 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-008 | API | BR-DOC-STATE-001 | src/services/docService.ts | 927 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-009 | API | BR-DOC-STATE-001 | src/services/docService.ts | 960 | - |
+| BR-DOC-DATA-005-API-DOC-DOC-CONVERT-017 | API | BR-DOC-DATA-005 | src/services/docService.ts | 455 | - |
+| BR-DOC-DATA-005-API-DOC-DOC-CONVERT-018 | API | BR-DOC-DATA-005 | src/services/docService.ts | 476 | - |
+| UTIL-DOC-DOC-CONVERT-537 | UTIL | [] | src/services/docService.ts | 499 | - |
+| UTIL-DOC-DOC-CONVERT-538 | UTIL | [] | src/services/docService.ts | 523 | - |
+| BR-DOC-DATA-005-EFFECT-DOC-DOC-CONVERT-343 | EFFECT | BR-DOC-DATA-005 | src/services/docService.ts | 539 | - |
+| BR-DOC-DATA-005-EFFECT-DOC-DOC-CONVERT-344 | EFFECT | BR-DOC-DATA-005 | src/services/docService.ts | 566 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-001 | API | BR-DOC-STATE-001 | src/services/docService.ts | 596 | - |
+| UTIL-DOC-DOC-EDIT-529 | UTIL | [] | src/services/docService.ts | 627 | - |
+| UTIL-DOC-DOC-EDIT-530 | UTIL | [] | src/services/docService.ts | 640 | - |
+| UTIL-DOC-DOC-EDIT-531 | UTIL | [] | src/services/docService.ts | 665 | - |
+| UTIL-DOC-DOC-EDIT-532 | UTIL | [] | src/services/docService.ts | 678 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-002 | API | BR-DOC-STATE-001 | src/services/docService.ts | 694 | - |
+| UTIL-DOC-DOC-EDIT-533 | UTIL | [] | src/services/docService.ts | 720 | - |
+| UTIL-DOC-DOC-EDIT-534 | UTIL | [] | src/services/docService.ts | 736 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-003 | API | BR-DOC-STATE-001 | src/services/docService.ts | 752 | - |
+| BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-334 | QUERY | BR-DOC-DATA-002 | src/services/docService.ts | 794 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-004 | API | BR-DOC-STATE-001 | src/services/docService.ts | 841 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-005 | API | BR-DOC-STATE-001 | src/services/docService.ts | 876 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-006 | API | BR-DOC-STATE-001 | src/services/docService.ts | 901 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-007 | API | BR-DOC-STATE-001 | src/services/docService.ts | 934 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-008 | API | BR-DOC-STATE-001 | src/services/docService.ts | 959 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-009 | API | BR-DOC-STATE-001 | src/services/docService.ts | 992 | - |
 | UTIL-DOC-DOC-EDIT-535 | UTIL | [] | src/services/docServicePptx.ts | 413 | - |
 | BR-DOC-STATE-001-API-DOC-DOC-EDIT-010 | API | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 435 | - |
 | BR-DOC-STATE-001-API-DOC-DOC-EDIT-013 | API | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 455 | - |
@@ -1768,8 +1782,10 @@
 | BR-DOC-STATE-001-QUERY-DOC-DOC-CONVERT-338 | QUERY | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 602 | - |
 | BR-DOC-STATE-001-API-DOC-DOC-CONVERT-014 | API | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 617 | - |
 | BR-DOC-STATE-001-API-DOC-DOC-CONVERT-015 | API | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 646 | - |
-| BR-DOC-STATE-001-QUERY-DOC-DOC-CONVERT-339 | QUERY | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 705 | - |
-| BR-DOC-STATE-001-API-DOC-DOC-CONVERT-016 | API | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 720 | - |
+| BR-DE-DATA-001-EFFECT-DOC-DOC-CONVERT-345 | EFFECT | BR-DE-DATA-001 | src/services/docServicePptx.ts | 676 | - |
+| BR-DE-DATA-001-API-DOC-DOC-CONVERT-019 | API | BR-DE-DATA-001 | src/services/docServicePptx.ts | 691 | - |
+| BR-DOC-STATE-001-QUERY-DOC-DOC-CONVERT-339 | QUERY | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 721 | - |
+| BR-DOC-STATE-001-API-DOC-DOC-CONVERT-016 | API | BR-DOC-STATE-001 | src/services/docServicePptx.ts | 736 | - |
 | BR-DOC-DATA-003-DATA-DOC-DOC-CONVERT-011 | DATA | BR-DOC-DATA-003 | src-tauri/src/doc/block_backfill.rs | 26 | - |
 | BR-DOC-DATA-003-DATA-DOC-DOC-CONVERT-003 | DATA | BR-DOC-DATA-003 | src-tauri/src/doc/block_backfill.rs | 212 | - |
 | BR-DOC-DATA-003-GUARD-DOC-DOC-CONVERT-015 | GUARD | BR-DOC-DATA-003 | src-tauri/src/doc/block_backfill.rs | 259 | - |
@@ -2653,7 +2669,7 @@
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-014 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 256 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-015 | API | BR-SYS-DATA-003 | src/services/agentFloatBridge.ts | 277 | - |
 | BR-SYS-DATA-003-DATA-SYS-IPC-CALL-007 | DATA | BR-SYS-DATA-003 | src/services/binderEvents.ts | 2 | - |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | BR-SYS-DATA-003, BR-SYS-OBS-002 | src/services/ipcClient.ts | 109 | - |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | BR-SYS-DATA-003, BR-SYS-OBS-002 | src/services/ipcClient.ts | 117 | - |
 | BR-SYS-DATA-015-QUERY-SYS-IPC-CALL-018 | QUERY | BR-SYS-DATA-015 | src/services/layoutAuditProbe.ts | 109 | - |
 | BR-SYS-DATA-015-QUERY-SYS-IPC-CALL-019 | QUERY | BR-SYS-DATA-015 | src/services/layoutAuditProbe.ts | 133 | - |
 | BR-SYS-DATA-015-QUERY-SYS-IPC-CALL-020 | QUERY | BR-SYS-DATA-015 | src/services/layoutAuditProbe.ts | 238 | - |
@@ -2763,8 +2779,12 @@
 | UTIL-PRV-PRV-VIEW-049 | UTIL | [] | src/components/prv/pptx-parser/vendor/mtx/ctf.ts | 503 | - |
 | UTIL-PRV-PRV-VIEW-050 | UTIL | [] | src/components/prv/pptx-parser/vendor/mtx/ctf.ts | 580 | - |
 | UTIL-PRV-PRV-VIEW-051 | UTIL | [] | src/components/prv/pptx-parser/vendor/mtx/index.ts | 11 | - |
-| UTIL-PRV-PRV-VIEW-047 | UTIL | [] | src/components/prv/pptx-parser/vendor/mtx/lzcomp.ts | 260 | - |
-| UTIL-PRV-PRV-VIEW-048 | UTIL | [] | src/components/prv/pptx-parser/vendor/mtx/lzcomp.ts | 367 | - |
+| BR-PRV-DATA-006-RB-PRV-PRV-VIEW-103 | RB | BR-PRV-DATA-006 | src/components/prv/pptx-parser/vendor/mtx/lzcomp.ts | 8 | - |
+| BR-PRV-DATA-006-RB-PRV-PRV-VIEW-104 | RB | BR-PRV-DATA-006 | src/components/prv/pptx-parser/vendor/mtx/lzcomp.ts | 19 | - |
+| BR-PRV-DATA-006-RB-PRV-PRV-VIEW-105 | RB | BR-PRV-DATA-006 | src/components/prv/pptx-parser/vendor/mtx/lzcomp.ts | 49 | - |
+| BR-PRV-DATA-006-RB-PRV-PRV-VIEW-106 | RB | BR-PRV-DATA-006 | src/components/prv/pptx-parser/vendor/mtx/lzcomp.ts | 93 | - |
+| UTIL-PRV-PRV-VIEW-047 | UTIL | [] | src/components/prv/pptx-parser/vendor/mtx/lzcomp.ts | 292 | - |
+| UTIL-PRV-PRV-VIEW-048 | UTIL | [] | src/components/prv/pptx-parser/vendor/mtx/lzcomp.ts | 399 | - |
 | UTIL-PRV-PRV-VIEW-020 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 13 | - |
 | UTIL-PRV-PRV-VIEW-021 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 26 | - |
 | UTIL-PRV-PRV-VIEW-022 | UTIL | [] | src/components/prv/pptx-parser/xml-utils.ts | 53 | - |
@@ -2932,10 +2952,12 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
+| UTIL-SYS-SYS-ACTION-BUS-028 | UTIL | [] | src/components/settings/SettingsPlaceholders.tsx | 14 | - |
+| UTIL-SYS-SYS-ACTION-BUS-029 | UTIL | [] | src/components/settings/SettingsPlaceholders.tsx | 47 | - |
 | BR-SYS-OBS-003-EFFECT-SYS-SYS-ACTION-BUS-014 | EFFECT | BR-SYS-OBS-003 | src/services/binderEvents.ts | 33 | - |
-| UTIL-SYS-SYS-ACTION-BUS-006 | UTIL | [] | src/services/ipcClient.ts | 55 | - |
-| UTIL-SYS-SYS-ACTION-BUS-007 | UTIL | [] | src/services/ipcClient.ts | 69 | - |
-| UTIL-SYS-SYS-ACTION-BUS-008 | UTIL | [] | src/services/ipcClient.ts | 85 | - |
+| UTIL-SYS-SYS-ACTION-BUS-006 | UTIL | [] | src/services/ipcClient.ts | 63 | - |
+| UTIL-SYS-SYS-ACTION-BUS-007 | UTIL | [] | src/services/ipcClient.ts | 77 | - |
+| UTIL-SYS-SYS-ACTION-BUS-008 | UTIL | [] | src/services/ipcClient.ts | 93 | - |
 | UTIL-SYS-SYS-ACTION-BUS-011 | UTIL | [] | src/services/pageGeometry.ts | 51 | - |
 | BR-SYS-STATE-007-EFFECT-SYS-SYS-ACTION-BUS-040 | EFFECT | BR-SYS-STATE-007 | src/services/smListeners.ts | 20 | - |
 | BR-SYS-STATE-007-EFFECT-SYS-SYS-ACTION-BUS-041 | EFFECT | BR-SYS-STATE-007 | src/services/smListeners.ts | 74 | - |
@@ -2968,8 +2990,19 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-015 | RB | BR-SYS-DATA-016 | src/components/settings/SettingsPlaceholders.tsx | 89 | - |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-016 | RB | BR-SYS-DATA-016 | src/components/settings/SettingsPlaceholders.tsx | 156 | - |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-017 | RB | BR-SYS-DATA-016 | src/components/settings/SettingsPlaceholders.tsx | 227 | - |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-018 | RB | BR-SYS-DATA-016 | src/components/settings/SettingsPlaceholders.tsx | 311 | - |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-019 | RB | BR-SYS-DATA-016 | src/components/settings/SettingsPlaceholders.tsx | 373 | - |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-020 | RB | BR-SYS-DATA-016 | src/components/settings/SettingsPlaceholders.tsx | 488 | - |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-024 | RB | BR-SYS-DATA-017 | src/components/shell/TabStrip.tsx | 28 | - |
 | UTIL-SYS-SYS-UI-BRIDGE-027 | UTIL | [] | src/components/shell/UiSpotlightOverlay.tsx | 32 | - |
 | BR-SYS-DATA-013-RB-SYS-SYS-UI-BRIDGE-010 | RB | BR-SYS-DATA-013 | src/components/shell/UiSpotlightOverlay.tsx | 55 | - |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-025 | RB | BR-SYS-DATA-017 | src/components/shell/WorkspaceMenu.tsx | 29 | - |
+| BR-SYS-STATE-011-QUERY-SYS-SYS-UI-BRIDGE-021 | QUERY | BR-SYS-STATE-011 | src/components/ui/focusTrap.ts | 48 | - |
+| BR-SYS-STATE-011-EFFECT-SYS-SYS-UI-BRIDGE-042 | EFFECT | BR-SYS-STATE-011 | src/components/ui/focusTrap.ts | 118 | - |
+| BR-SYS-STATE-011-RB-SYS-SYS-UI-BRIDGE-021 | RB | BR-SYS-STATE-011 | src/components/ui/focusTrap.ts | 168 | - |
 | UTIL-SYS-SYS-UI-BRIDGE-024 | UTIL | [] | src/offscreen/OffscreenRendererApp.tsx | 84 | - |
 | UTIL-SYS-SYS-UI-BRIDGE-025 | UTIL | [] | src/offscreen/OffscreenRendererApp.tsx | 148 | - |
 | BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-012 | EFFECT | BR-SYS-STATE-009 | src/offscreen/OffscreenRendererApp.tsx | 485 | - |
@@ -3016,7 +3049,10 @@
 | BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-012 | QUERY | BR-SYS-DATA-009 | src/services/visualCapture.ts | 84 | - |
 | BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-008, BR-SYS-DATA-009-API-SYS-SYS-UI-BRIDGE-008 | API | BR-SYS-VERIFY-002, BR-SYS-DATA-009 term_ref: TERM-AG-026 | src/services/visualCapture.ts | 345 | - |
 | UTIL-SYS-SYS-UI-BRIDGE-022 | UTIL | [] | src/services/visualCapture.ts | 830 | - |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-022 | RB | BR-SYS-DATA-017 | src/shell/App.tsx | 63 | - |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-023 | RB | BR-SYS-DATA-017 | src/shell/FloatingAgentApp.tsx | 40 | - |
 | BR-SYS-DATA-009-RB-SYS-SYS-UI-BRIDGE-007 | RB | BR-SYS-DATA-009 | src/store/layoutStore.ts | 166 | - |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-026 | RB | BR-SYS-DATA-017 | src/store/tabsStore.ts | 204 | - |
 | BR-SYS-DATA-014-QUERY-SYS-SYS-UI-BRIDGE-016 | QUERY | BR-SYS-DATA-014 | src/store/themeStore.ts | 86 | - |
 | BR-SYS-DATA-014-QUERY-SYS-SYS-UI-BRIDGE-017 | QUERY | BR-SYS-DATA-014 | src/store/themeStore.ts | 98 | - |
 | BR-SYS-DATA-014-EFFECT-SYS-SYS-UI-BRIDGE-032 | EFFECT | BR-SYS-DATA-014 | src/store/themeStore.ts | 110 | - |
@@ -3170,6 +3206,7 @@
 | BR-ACCT-STATE-001-QUERY-ACCT-CLOUD-AUTH-005 | QUERY | CLOUD-AUTH | src/services/acctService.ts | 29 |
 | BR-ACCT-STATE-001-API-ACCT-CLOUD-AUTH-002 | API | CLOUD-AUTH | src/services/acctService.ts | 67 |
 | BR-ACCT-STATE-001-API-ACCT-CLOUD-AUTH-003 | API | CLOUD-AUTH | src/services/acctService.ts | 80 |
+| BR-ACCT-STATE-001-EFFECT-ACCT-CLOUD-AUTH-008 | EFFECT | CLOUD-AUTH | src/services/ipcClient.ts | 38 |
 | BR-ACCT-STATE-001-RB-ACCT-CLOUD-AUTH-007 | RB | CLOUD-AUTH | src/store/acctStore.ts | 237 |
 | BR-ACCT-STATE-001-QUERY-ACCT-CLOUD-AUTH-004 | QUERY | CLOUD-AUTH | src-tauri/src/acct/commands.rs | 19 |
 | BR-ACCT-STATE-001-RB-ACCT-CLOUD-AUTH-005, BR-ACCT-DATA-002-RB-ACCT-CLOUD-AUTH-005 | RB | CLOUD-AUTH | src-tauri/src/acct/commands.rs | 32 |
@@ -4222,6 +4259,8 @@
 | BR-DE-DATA-001-EFFECT-DE-DE-DIFF-315 | EFFECT | DE-DIFF | src/services/deService.ts | 1047 |
 | BR-DE-DATA-001-EFFECT-DE-DE-DIFF-316 | EFFECT | DE-DIFF | src/services/deService.ts | 1527 |
 | BR-DE-DATA-001-EFFECT-DE-DE-DIFF-317 | EFFECT | DE-DIFF | src/services/deService.ts | 1577 |
+| BR-DE-DATA-001-EFFECT-DOC-DOC-CONVERT-345 | EFFECT | DOC-CONVERT | src/services/docServicePptx.ts | 676 |
+| BR-DE-DATA-001-API-DOC-DOC-CONVERT-019 | API | DOC-CONVERT | src/services/docServicePptx.ts | 691 |
 | BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007 | RB | DE-DIFF, ED-EDIT | src/store/deStore.ts | 322 |
 | BR-DE-DATA-001-RB-DE-DE-DIFF-008 | RB | DE-DIFF | src/store/deStore.ts | 621 |
 | BR-DE-DATA-001-RB-DE-DE-DIFF-009 | RB | DE-DIFF | src/store/deStore.ts | 634 |
@@ -4395,7 +4434,7 @@
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110 | DATA | ED-EDIT | src/docxEngine/v2SessionStore.ts | 119 |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-142, BR-DOC-DATA-002-DATA-ED-ED-EDIT-142 | DATA | ED-EDIT | src/docxUde/linter.ts | 7 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120 | DATA | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 47 |
-| BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-334 | QUERY | DOC-CONVERT | src/services/docService.ts | 762 |
+| BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-334 | QUERY | DOC-CONVERT | src/services/docService.ts | 794 |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044 | EFFECT | ED-EDIT | src/services/edService.ts | 1046 |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-130, BR-ED-DATA-003-DATA-ED-ED-EDIT-130 | DATA | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 54 |
 | BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-016, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-016 | IO | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs | 41 |
@@ -4558,19 +4597,28 @@
 | BR-DOC-DATA-004-QUERY-DOC-DOC-CONVERT-325 | QUERY | DOC-CONVERT | src-tauri/src/doc/xlsx_styles.rs | 2100 |
 | BR-DOC-DATA-004-RB-DOC-DOC-CONVERT-309 | RB | DOC-CONVERT | src-tauri/src/doc/xlsx_validator.rs | 467 |
 
+#### BR-DOC-DATA-005
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-DOC-DATA-005-API-DOC-DOC-CONVERT-017 | API | DOC-CONVERT | src/services/docService.ts | 455 |
+| BR-DOC-DATA-005-API-DOC-DOC-CONVERT-018 | API | DOC-CONVERT | src/services/docService.ts | 476 |
+| BR-DOC-DATA-005-EFFECT-DOC-DOC-CONVERT-343 | EFFECT | DOC-CONVERT | src/services/docService.ts | 539 |
+| BR-DOC-DATA-005-EFFECT-DOC-DOC-CONVERT-344 | EFFECT | DOC-CONVERT | src/services/docService.ts | 566 |
+
 #### BR-DOC-STATE-001
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-001 | API | DOC-CONVERT | src/services/docService.ts | 564 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-002 | API | DOC-CONVERT | src/services/docService.ts | 662 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-003 | API | DOC-CONVERT | src/services/docService.ts | 720 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-004 | API | DOC-CONVERT | src/services/docService.ts | 809 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-005 | API | DOC-CONVERT | src/services/docService.ts | 844 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-006 | API | DOC-CONVERT | src/services/docService.ts | 869 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-007 | API | DOC-CONVERT | src/services/docService.ts | 902 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-008 | API | DOC-CONVERT | src/services/docService.ts | 927 |
-| BR-DOC-STATE-001-API-DOC-DOC-EDIT-009 | API | DOC-CONVERT | src/services/docService.ts | 960 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-001 | API | DOC-CONVERT | src/services/docService.ts | 596 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-002 | API | DOC-CONVERT | src/services/docService.ts | 694 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-003 | API | DOC-CONVERT | src/services/docService.ts | 752 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-004 | API | DOC-CONVERT | src/services/docService.ts | 841 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-005 | API | DOC-CONVERT | src/services/docService.ts | 876 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-006 | API | DOC-CONVERT | src/services/docService.ts | 901 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-007 | API | DOC-CONVERT | src/services/docService.ts | 934 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-008 | API | DOC-CONVERT | src/services/docService.ts | 959 |
+| BR-DOC-STATE-001-API-DOC-DOC-EDIT-009 | API | DOC-CONVERT | src/services/docService.ts | 992 |
 | BR-DOC-STATE-001-API-DOC-DOC-EDIT-010 | API | DOC-CONVERT | src/services/docServicePptx.ts | 435 |
 | BR-DOC-STATE-001-API-DOC-DOC-EDIT-013 | API | DOC-CONVERT | src/services/docServicePptx.ts | 455 |
 | BR-DOC-STATE-001-EFFECT-DOC-DOC-CONVERT-340 | EFFECT | DOC-CONVERT | src/services/docServicePptx.ts | 467 |
@@ -4584,8 +4632,8 @@
 | BR-DOC-STATE-001-QUERY-DOC-DOC-CONVERT-338 | QUERY | DOC-CONVERT | src/services/docServicePptx.ts | 602 |
 | BR-DOC-STATE-001-API-DOC-DOC-CONVERT-014 | API | DOC-CONVERT | src/services/docServicePptx.ts | 617 |
 | BR-DOC-STATE-001-API-DOC-DOC-CONVERT-015 | API | DOC-CONVERT | src/services/docServicePptx.ts | 646 |
-| BR-DOC-STATE-001-QUERY-DOC-DOC-CONVERT-339 | QUERY | DOC-CONVERT | src/services/docServicePptx.ts | 705 |
-| BR-DOC-STATE-001-API-DOC-DOC-CONVERT-016 | API | DOC-CONVERT | src/services/docServicePptx.ts | 720 |
+| BR-DOC-STATE-001-QUERY-DOC-DOC-CONVERT-339 | QUERY | DOC-CONVERT | src/services/docServicePptx.ts | 721 |
+| BR-DOC-STATE-001-API-DOC-DOC-CONVERT-016 | API | DOC-CONVERT | src/services/docServicePptx.ts | 736 |
 | BR-DOC-STATE-001-RB-DOC-DOC-CONVERT-001 | RB | DOC-CONVERT | src-tauri/src/doc/convert.rs | 54 |
 
 #### BR-ED-DATA-001
@@ -5280,6 +5328,14 @@
 | BR-ENT-DATA-002-QUERY-ENT-CLOUD-GATE-004 | QUERY | CLOUD-GATE | src-tauri/src/ent/commands.rs | 50 |
 | BR-ENT-DATA-002-GUARD-ENT-CLOUD-GATE-001 | GUARD | CLOUD-GATE | src-tauri/src/ent/usage.rs | 34 |
 
+#### BR-ENT-DATA-003
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-ENT-DATA-003-QUERY-ENT-CLOUD-INVOKE-007 | QUERY | CLOUD-INVOKE | src/services/entService.ts | 36 |
+| BR-ENT-DATA-003-EFFECT-ENT-CLOUD-INVOKE-116 | EFFECT | CLOUD-INVOKE | src/services/entService.ts | 49 |
+| BR-ENT-DATA-003-EFFECT-ENT-CLOUD-INVOKE-117 | EFFECT | CLOUD-INVOKE | src/services/entService.ts | 82 |
+
 #### BR-ENT-STATE-001
 
 | codes | type | chain | 文件 | 行号 |
@@ -5439,6 +5495,15 @@
 | BR-PRV-DATA-005-RB-PRV-PRV-VIEW-012 | RB | PRV-VIEW | src-tauri/src/prv/mod.rs | 276 |
 | BR-PRV-DATA-005-RB-PRV-PRV-VIEW-013 | RB | PRV-VIEW | src-tauri/src/prv/routes.rs | 163 |
 
+#### BR-PRV-DATA-006
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-PRV-DATA-006-RB-PRV-PRV-VIEW-103 | RB | PRV-VIEW | src/components/prv/pptx-parser/vendor/mtx/lzcomp.ts | 8 |
+| BR-PRV-DATA-006-RB-PRV-PRV-VIEW-104 | RB | PRV-VIEW | src/components/prv/pptx-parser/vendor/mtx/lzcomp.ts | 19 |
+| BR-PRV-DATA-006-RB-PRV-PRV-VIEW-105 | RB | PRV-VIEW | src/components/prv/pptx-parser/vendor/mtx/lzcomp.ts | 49 |
+| BR-PRV-DATA-006-RB-PRV-PRV-VIEW-106 | RB | PRV-VIEW | src/components/prv/pptx-parser/vendor/mtx/lzcomp.ts | 93 |
+
 #### BR-REF-DATA-001
 
 | codes | type | chain | 文件 | 行号 |
@@ -5580,7 +5645,7 @@
 | BR-SYS-DATA-003-EFFECT-AG-AG-TURN-124 | EFFECT | AG-TURN | src/services/agentFloatBridge.ts | 535 |
 | BR-SYS-DATA-003-EFFECT-AG-AG-TURN-125 | EFFECT | AG-TURN | src/services/agentFloatBridge.ts | 673 |
 | BR-SYS-DATA-003-DATA-SYS-IPC-CALL-007 | DATA | IPC-CALL | src/services/binderEvents.ts | 2 |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | IPC-CALL | src/services/ipcClient.ts | 109 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | IPC-CALL | src/services/ipcClient.ts | 117 |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-008 | API | IPC-CALL | src-tauri/src/ipc/agent_float.rs | 644 |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-001 | API | IPC-CALL | src-tauri/src/ipc/mod.rs | 382 |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-005 | API | IPC-CALL | src-tauri/src/lib.rs | 3 |
@@ -5788,6 +5853,27 @@
 | BR-SYS-DATA-015-QUERY-SYS-IPC-CALL-019 | QUERY | IPC-CALL | src/services/layoutAuditProbe.ts | 133 |
 | BR-SYS-DATA-015-QUERY-SYS-IPC-CALL-020 | QUERY | IPC-CALL | src/services/layoutAuditProbe.ts | 238 |
 
+#### BR-SYS-DATA-016
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-015 | RB | SYS-UI-BRIDGE | src/components/settings/SettingsPlaceholders.tsx | 89 |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-016 | RB | SYS-UI-BRIDGE | src/components/settings/SettingsPlaceholders.tsx | 156 |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-017 | RB | SYS-UI-BRIDGE | src/components/settings/SettingsPlaceholders.tsx | 227 |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-018 | RB | SYS-UI-BRIDGE | src/components/settings/SettingsPlaceholders.tsx | 311 |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-019 | RB | SYS-UI-BRIDGE | src/components/settings/SettingsPlaceholders.tsx | 373 |
+| BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-020 | RB | SYS-UI-BRIDGE | src/components/settings/SettingsPlaceholders.tsx | 488 |
+
+#### BR-SYS-DATA-017
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-024 | RB | SYS-UI-BRIDGE | src/components/shell/TabStrip.tsx | 28 |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-025 | RB | SYS-UI-BRIDGE | src/components/shell/WorkspaceMenu.tsx | 29 |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-022 | RB | SYS-UI-BRIDGE | src/shell/App.tsx | 63 |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-023 | RB | SYS-UI-BRIDGE | src/shell/FloatingAgentApp.tsx | 40 |
+| BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-026 | RB | SYS-UI-BRIDGE | src/store/tabsStore.ts | 204 |
+
 #### BR-SYS-OBS-001
 
 | codes | type | chain | 文件 | 行号 |
@@ -5799,7 +5885,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | IPC-CALL | src/services/ipcClient.ts | 109 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | IPC-CALL | src/services/ipcClient.ts | 117 |
 | BR-SYS-OBS-002-EFFECT-WS-IPC-CALL-304 | EFFECT | IPC-CALL | src/services/workspaceService.ts | 225 |
 | BR-SYS-OBS-002-DATA-SYS-IPC-CALL-002 | DATA | IPC-CALL | src-tauri/src/ipc/mod.rs | 19 |
 
@@ -5848,9 +5934,9 @@
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-013 | QUERY | APP-CLOSE | src/services/closeService.ts | 81 |
 | BR-SYS-STATE-004-API-SYS-APP-CLOSE-016 | API | APP-CLOSE | src/services/closeService.ts | 164 |
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-026 | EFFECT | APP-CLOSE | src/services/closeService.ts | 204 |
-| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | APP-CLOSE | src/shell/App.tsx | 80 |
+| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | APP-CLOSE | src/shell/App.tsx | 88 |
 | BR-SYS-STATE-004-RB-SYS-APP-CLOSE-013 | RB | APP-CLOSE | src/store/closeStore.ts | 98 |
-| BR-SYS-STATE-004-RB-SYS-APP-CLOSE-014 | RB | APP-CLOSE | src/store/tabsStore.ts | 208 |
+| BR-SYS-STATE-004-RB-SYS-APP-CLOSE-014 | RB | APP-CLOSE | src/store/tabsStore.ts | 216 |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | APP-CLOSE | src-tauri/src/lib.rs | 1051 |
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | APP-CLOSE | src-tauri/src/workspace/routes.rs | 1507 |
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-002 | EFFECT | APP-CLOSE | src-tauri/src/workspace/routes.rs | 1580 |
@@ -6018,6 +6104,14 @@
 | BR-SYS-STATE-010-EFFECT-SYS-SYS-UI-BRIDGE-036 | EFFECT | SYS-UI-BRIDGE | src/services/uiInteractionLock.ts | 150 |
 | BR-SYS-STATE-010-EFFECT-SYS-SYS-UI-BRIDGE-037 | EFFECT | SYS-UI-BRIDGE | src/services/uiInteractionLock.ts | 170 |
 | BR-SYS-STATE-010-EFFECT-SYS-SYS-UI-BRIDGE-038 | EFFECT | SYS-UI-BRIDGE | src/services/uiInteractionLock.ts | 184 |
+
+#### BR-SYS-STATE-011
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-SYS-STATE-011-QUERY-SYS-SYS-UI-BRIDGE-021 | QUERY | SYS-UI-BRIDGE | src/components/ui/focusTrap.ts | 48 |
+| BR-SYS-STATE-011-EFFECT-SYS-SYS-UI-BRIDGE-042 | EFFECT | SYS-UI-BRIDGE | src/components/ui/focusTrap.ts | 118 |
+| BR-SYS-STATE-011-RB-SYS-SYS-UI-BRIDGE-021 | RB | SYS-UI-BRIDGE | src/components/ui/focusTrap.ts | 168 |
 
 #### BR-SYS-VERIFY-001
 
@@ -6843,25 +6937,25 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 57；Rust 内联测试文件 175；Rust 集成测试文件 2；测试用例约 2343。
+动态发现：前端测试文件 59；Rust 内联测试文件 175；Rust 集成测试文件 2；测试用例约 2347。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
 | CORE | high | 11 | 397 | component:2, governance:2, service:2, unit:5 | 2/2 → 2 |
-| SYS | critical | 66 | 1167 | component:7, integration:2, service:7, state:2, unit:48 | 5/5 → 3 |
+| SYS | critical | 67 | 1169 | component:8, integration:2, service:7, state:2, unit:48 | 7/7 → 3 |
 | WS | critical | 30 | 545 | component:2, integration:1, service:5, unit:22 | 3/3 → 2 |
 | ED | critical | 51 | 1144 | component:6, service:10, state:1, unit:34 | 30/30 → 30 |
 | DE | critical | 27 | 620 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
-| AG | critical | 101 | 1166 | component:3, governance:1, integration:2, service:4, state:1, unit:90 | 4/4 → 4 |
+| AG | critical | 101 | 1166 | component:3, governance:1, integration:2, service:4, state:1, unit:90 | 3/4 → 4 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
 | DOC | critical | 40 | 603 | component:2, service:2, unit:36 | 1/1 → 1 |
-| PRV | high | 13 | 310 | component:3, service:2, unit:8 | 3/3 → 3 |
+| PRV | high | 14 | 312 | component:3, service:2, unit:9 | 4/4 → 3 |
 | REF | high | 13 | 310 | component:1, service:2, unit:10 | 1/1 → 1 |
 | AST | high | 10 | 58 | component:1, unit:9 | 1/1 → 1 |
 | KB | high | 4 | 23 | unit:4 | 0/0 → 0 |
 | TPL | high | 3 | 8 | unit:3 | 0/0 → 0 |
 | ACCT | critical | 7 | 28 | unit:7 | 0/0 → 0 |
-| ENT | critical | 13 | 58 | unit:13 | 0/0 → 0 |
+| ENT | critical | 14 | 67 | component:1, unit:13 | 0/0 → 0 |
 | GW | high | 0 | 0 | none | 0/0 → 0 |
 | WEB | low | 5 | 44 | unit:5 | 5/5 → 5 |
 
@@ -7640,6 +7734,8 @@
 | UTIL-SYS-SYS-UI-BRIDGE-025 | src/offscreen/OffscreenRendererApp.tsx | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-UI-BRIDGE-026 | src/services/layoutAuditProbe.ts | VALID_EMPTY | 否 |
 | UTIL-SYS-SYS-UI-BRIDGE-027 | src/components/shell/UiSpotlightOverlay.tsx | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-028 | src/components/settings/SettingsPlaceholders.tsx | VALID_EMPTY | 否 |
+| UTIL-SYS-SYS-ACTION-BUS-029 | src/components/settings/SettingsPlaceholders.tsx | VALID_EMPTY | 否 |
 | UTIL-WS-WS-FS-001 | src/components/ws/FileTree.tsx | VALID_EMPTY | 否 |
 | UTIL-WS-WS-FS-002 | src/components/ws/FileTree.tsx | VALID_EMPTY | 否 |
 

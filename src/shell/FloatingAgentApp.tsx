@@ -36,6 +36,14 @@ function dispatchFloatingSelectAll(): void {
  * 挂载单会话 AgentPanel（windowMode="floating"），与主窗口通过 agentFloatBridge 实时同步状态、
  * 代理执行 Diff/Turn/决策操作，并承接跨窗口拖拽引用、主题切换与窗口级 Cmd+A 全选。
  */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-023
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-017
+ * boundary: in=FloatingAppProps | out=FloatingAgentAppSurface | does_not=own_db_truth
+ */
 export function FloatingAgentApp() {
   const sessionId = getFloatingSessionId();
 

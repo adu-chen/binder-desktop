@@ -451,6 +451,14 @@ function importedProjectImageFromResponse(
  * baseline。Finder 文件由 DOM File 读取字节后走 importProjectImageData；两者都只把稳定相对身份
  * 写入 LogicalState。
  */
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-005-API-DOC-DOC-CONVERT-017
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-005
+ * boundary: in=RelPathAndSourcePath | out=ImportedMediaRef | does_not=own_db_truth
+ */
 export async function importProjectImage(
   relPath: string,
   sourcePath: string,
@@ -464,6 +472,14 @@ export async function importProjectImage(
 }
 
 /** 将剪贴板提供的 PNG/JPEG data URL 纳入同一受控项目资产链；原始剪贴板数据不进入 LogicalState。 */
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-005-API-DOC-DOC-CONVERT-018
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-005
+ * boundary: in=RelPathAndSourceData | out=ImportedMediaRef | does_not=own_db_truth
+ */
 export async function importProjectImageData(
   relPath: string,
   sourceName: string,
@@ -519,6 +535,14 @@ export function prepareDocxSnapshotHtml(
 }
 
 /** 应用重启后按持久快照 baseline 恢复后端媒体授权，再生成本进程的显示 URL。 */
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-005-EFFECT-DOC-DOC-CONVERT-343
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-005
+ * boundary: in=RelPathAndSnapshotHtml | out=RestoredDocxMedia | effect=memory | does_not=own_db_truth
+ */
 export async function restoreDocxEditMedia(
   relPath: string,
   snapshotHtml: string,
@@ -538,6 +562,14 @@ export async function restoreDocxEditMedia(
 }
 
 /** 把生成的图片字节写入编辑媒体目录，返回可直接插入的相对 src（函数图/视觉图示插入用）。 */
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-005-EFFECT-DOC-DOC-CONVERT-344
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-005
+ * boundary: in=RelPathAndMediaBytes | out=WrittenMediaRef | effect=memory | does_not=own_db_truth
+ */
 export async function writeEditMedia(
   relPath: string,
   filename: string,

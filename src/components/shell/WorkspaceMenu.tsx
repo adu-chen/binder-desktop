@@ -25,6 +25,14 @@ interface WorkspaceMenuProps {
   placement?: "titlebar" | "rail";
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-025
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-017
+ * boundary: in=WorkspaceMenuProps | out=WorkspaceMenuSurface | does_not=own_db_truth
+ */
 export function WorkspaceMenu({
   trigger,
   triggerClassName = "",

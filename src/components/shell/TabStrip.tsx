@@ -24,6 +24,14 @@ import { PaneHideButton } from "./PaneHideButton";
 
 const base = (p: string) => p.split("/").pop() ?? p;
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-024
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-017
+ * boundary: in=TabStripProps | out=TabStripSurface | does_not=own_db_truth
+ */
 export function TabStrip({ onHidePane }: { onHidePane?: () => void } = {}) {
   const { tabs, activeTabId } = useTabsStore();
   const pendingCloseTabId = usePendingCloseTabId();

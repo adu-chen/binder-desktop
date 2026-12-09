@@ -4,9 +4,25 @@
  * Decompression side only; the compressor and the size-limited copy window are not ported.
  */
 
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-006-RB-PRV-PRV-VIEW-103
+ * type:     RB
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-006
+ * boundary: in=NoInput | out=MtxErrorInstance | does_not=own_db_truth
+ */
 export class MtxError extends Error {}
 
 /** MSB-first bit writer (BITIO in write mode); only the round-trip tests encode. */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-006-RB-PRV-PRV-VIEW-104
+ * type:     RB
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-006
+ * boundary: in=NoInput | out=BitWriterInstance | does_not=own_db_truth
+ */
 export class BitWriter {
   private out: number[] = []
   private cur = 0
@@ -29,6 +45,14 @@ export class BitWriter {
 }
 
 /** MSB-first bit reader over a byte buffer (BITIO in read mode). */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-006-RB-PRV-PRV-VIEW-105
+ * type:     RB
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-006
+ * boundary: in=NoInput | out=BitReaderInstance | does_not=own_db_truth
+ */
 export class BitReader {
   private idx = 0
   private bitCount = 0
@@ -65,6 +89,14 @@ function bitsUsed(x: number): number {
 }
 
 /** Adaptive Huffman coder (AHUFF): sibling-property tree, leaves carry symbol codes. */
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-006-RB-PRV-PRV-VIEW-106
+ * type:     RB
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-006
+ * boundary: in=NoInput | out=AHuffInstance | does_not=own_db_truth
+ */
 export class AHuff {
   private readonly up: Int32Array
   private readonly left: Int32Array

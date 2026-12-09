@@ -634,6 +634,27 @@ rule_id: BR-SYS-STATE-010
 -->
 自动化操作（Agent 代操作、批量导出等）进行期间必须持有用户交互锁：持锁期间用户输入被明确告知而非静默丢弃；锁必须成对释放，异常路径也必须释放；外部交互（真实用户操作）可提前解锁但必须通知持有方；测试专用重置入口不得进入生产路径。
 
+<!-- RULE
+rule_id: BR-SYS-DATA-016
+主链路: SYS-UI-BRIDGE
+域: DATA
+-->
+设置页视图只做展示与意图转发，不持有业务真值：读操作经对应模块 service/store，写操作必须以显式意图提交并等待结果，不在视图内缓存会与真值分叉的状态；视图不得直接读写文件系统或数据库；批量设置项必须逐项可撤销/可重置。
+
+<!-- RULE
+rule_id: BR-SYS-STATE-011
+主链路: SYS-UI-BRIDGE
+域: STATE
+-->
+模态容器必须使用统一焦点陷阱：打开时记录原焦点并在关闭时恢复；Tab/Shift+Tab 只在容器内循环；Esc 仅关闭最上层模态；嵌套模态各自持有独立陷阱；隐藏或禁用元素不得成为焦点目标。
+
+<!-- RULE
+rule_id: BR-SYS-DATA-017
+主链路: SYS-UI-BRIDGE
+域: DATA
+-->
+应用壳（主窗口、悬浮窗）只负责装配与路由：不得在壳内保存业务状态；标签条/工作区菜单只投影当前 workspace 与标签真值，操作经 WS/SYS 命令进入；重认证事件只能触发会话态刷新，不得在壳内直接改写文档或存储。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -686,3 +707,4 @@ rule_id: BR-SYS-STATE-010
 | 2026-12-05 | v1.43 | FORMAT-CATALOG-01（批次 0）：新增 §5.2 与 `BR-SYS-DATA-012`——文件格式能力收敛为 `src/types/fileFormats.ts` 唯一声明式真源，宿主路由以会话 `editFormat` 为优先、`Editor` 只装载 `rich_doc` 会话；登记新格式准入四问与 `X-SHARED-003`（单一真源 + 预览渲染器不得自建分页/浮动/字体度量）。 |
 | 2026-12-05 | v1.44 | PLAIN-TEXT-HOST-01（批次 1）：`plain_text` 宿主落地（CodeMirror 6，`PlainTextEditor`），Workbench 正式分支挂载；`.txt` 与代码/配置文本改由该宿主承载，Editor 装载守卫覆盖全部非 rich_doc 宿主。 |
 | 2026-12-09 | v1.45 | 新增 BR-SYS-DATA-013（UI 反馈状态契约）、BR-SYS-DATA-014（界面偏好持久化契约）、BR-SYS-STATE-010（用户交互锁契约）（人类全批授权，GOV-RULE-PROPOSAL-04）。 |
+| 2026-12-09 | v1.46 | 新增 BR-SYS-DATA-016（设置页视图契约）、BR-SYS-STATE-011（焦点陷阱契约）、BR-SYS-DATA-017（应用壳与窗口宿主契约）（人类全批授权，GOV-RULE-PROPOSAL-05）。 |

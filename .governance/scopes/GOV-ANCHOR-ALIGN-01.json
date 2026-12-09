@@ -109,12 +109,24 @@
     "src/store/themeStore.test.ts",
     "src/components/shell/ShellComponents.test.tsx",
     "src/services/systemRuntime.test.ts",
-    "docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md"
+    "docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md",
+    "src/components/ui/focusTrap.ts",
+    "src/shell/App.tsx",
+    "src/shell/FloatingAgentApp.tsx",
+    "src/components/shell/TabStrip.tsx",
+    "src/components/shell/WorkspaceMenu.tsx",
+    "src/components/prv/pptx-parser/vendor/mtx/lzcomp.ts",
+    "src/components/prv/pptx-parser/vendor/mtx/lzcomp.test.ts",
+    "src/components/settings/SettingsPlaceholders.test.tsx",
+    "src/services/docService.test.ts",
+    "docs/01_modules/PRV/A-PRV-M-T-01_预览输出技术设计.md",
+    "docs/01_modules/DOC/A-DOC-M-T-01_文档转换技术设计.md",
+    "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "SYS 批次 4 已交付 25 条；SYS 剩余 26 条（组件/设置页 RB）。",
-    "剩余：ED 248、REF 50、DOC 42、DE 39、WS 25、ENT 12、ACCT 8、PRV 8、SYS 26。"
+    "全库剩余 235 条：ED 248→? 需重算；SYS 剩余 0；PRV 剩余 1（测试钩子）；DOC 剩余 0；ENT 剩余 0。",
+    "ED 长尾为最后一块。"
   ]
 }

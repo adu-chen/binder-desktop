@@ -141,6 +141,13 @@ status: mapped
 2. 待人类宣布 ENT G2 闭合——**至此 15 个客户端模块文档层全部齐备**。
 3. 云端 AUTH/GW/LIC 独立 APC 立项时联合解除 ENT-01/02/03。
 
+<!-- RULE
+rule_id: BR-ENT-DATA-003
+主链路: CLOUD-INVOKE
+域: DATA
+-->
+遥测必须显式开关、默认关闭或按产品声明；开关状态本地持久化但不作为门禁依据；事件内容不得包含凭据、文档内容或未脱敏路径；关闭后不得继续发送，重开必须可恢复；发送失败不得影响主流程。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -151,3 +158,4 @@ status: mapped
 | 2026-11-20 | v1.3 | MODEL-CONFIG-DOC-SYNC-01：按当前实现同步 BYOK 呈现口径——桌面模型配置可显示网关返回的截断脱敏 preview 并支持删除/重新上送；完整明文不回显；零残留与门禁口径不变。 |
 | 2026-12-05 | v1.6 | PROD-AUTH-CUTOVER-01（S1a）：新增 §3.1 401/reauth 交 ACCT 清库、禁自动重试；`ent.subscription_status` 因服务端 `/subscription/status` 缺失标记 blocked（S1b）。 |
 | 2026-12-05 | v1.7 | S1b：`ent.subscription_status` 解除 blocked；定义 `/subscription/status` 快照字段、Bearer 鉴权与 401 清库；只读展示、不缓存、不参与门禁。 |
+| 2026-12-09 | v1.4 | 新增 BR-ENT-DATA-003（遥测开关与事件契约）（人类全批授权，GOV-RULE-PROPOSAL-05）。 |

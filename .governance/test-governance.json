@@ -263,7 +263,7 @@
         "ACCT",
         "ENT"
       ],
-      "baseline_frontend_test_files": 5,
+      "baseline_frontend_test_files": 7,
       "target_frontend_test_files": 3,
       "requires_rust_on_related": true
     },
@@ -463,7 +463,7 @@
       "downstream": [
         "SYS"
       ],
-      "baseline_frontend_test_files": 3,
+      "baseline_frontend_test_files": 4,
       "target_frontend_test_files": 3,
       "requires_rust_on_related": true,
       "frontend_test_budget_note": "原生 DOCX/PPTX 预览组件（docxP0/PrvToolbar/prvRuntime）测试资产，预算 2→3"

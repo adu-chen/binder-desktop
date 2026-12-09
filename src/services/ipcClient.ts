@@ -34,6 +34,14 @@ const reauthListeners = new Set<IpcReauthListener>();
 let correlationSeq = 0;
 
 /** 订阅任意 `dispatch` 命令返回的 `reauth_required: true` 信号（幂等可退订）。 */
+/**
+ * @GOV
+ * codes:    BR-ACCT-STATE-001-EFFECT-ACCT-CLOUD-AUTH-008
+ * type:     EFFECT
+ * chain:    CLOUD-AUTH
+ * rules:    BR-ACCT-STATE-001
+ * boundary: in=ReauthListener | out=UnsubscribeCallback | effect=memory | does_not=own_db_truth | consumer=BR-ACCT-STATE-001
+ */
 export function onIpcReauthRequired(listener: IpcReauthListener): () => void {
   reauthListeners.add(listener);
   return () => {

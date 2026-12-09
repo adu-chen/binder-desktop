@@ -44,6 +44,14 @@ function currentTrap(): TrapEntry | null {
   return trapStack.length > 0 ? trapStack[trapStack.length - 1] : null;
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-011-QUERY-SYS-SYS-UI-BRIDGE-021
+ * type:     QUERY
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-STATE-011
+ * boundary: in=ContainerElement | out=FocusableElementList | does_not=own_db_truth
+ */
 export function getFocusableElements(container: HTMLElement): HTMLElement[] {
   const nodes = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
   return nodes.filter((el) => {
@@ -106,6 +114,14 @@ function unbindKeydown(): void {
  * 激活一个焦点陷阱，返回释放函数。
  * 同一容器重复激活会先释放上一次，避免 React effect 重入造成重复栈。
  */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-011-EFFECT-SYS-SYS-UI-BRIDGE-042
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-STATE-011
+ * boundary: in=FocusTrapOptions | out=FocusTrapHandle | effect=memory | does_not=own_db_truth
+ */
 export function createFocusTrap(container: HTMLElement, options: FocusTrapOptions = {}): () => void {
   const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   // 重入保护：相同容器已在栈中时，先移除旧条目，避免重复。
@@ -147,6 +163,14 @@ export function createFocusTrap(container: HTMLElement, options: FocusTrapOption
 /**
  * React 便捷 hook：组件已挂载但未使用 ui/Dialog 时，给既有 modal 面板补 Focus Trap。
  * `active` 为 false 时不激活；关闭/卸载时自动归还焦点。
+ */
+/**
+ * @GOV
+ * codes:    BR-SYS-STATE-011-RB-SYS-SYS-UI-BRIDGE-021
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-STATE-011
+ * boundary: in=FocusTrapHookOptions | out=FocusTrapRef | does_not=own_db_truth
  */
 export function useFocusTrap(
   ref: RefObject<HTMLElement | null>,

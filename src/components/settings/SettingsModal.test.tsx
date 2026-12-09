@@ -1,3 +1,5 @@
+// covers: BR-SYS-STATE-011
+// covers: BR-ENT-DATA-003
 // covers: BR-AG-DATA-011
 // covers: BR-SYS-DATA-012
 // @vitest-environment jsdom

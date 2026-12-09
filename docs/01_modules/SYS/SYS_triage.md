@@ -226,3 +226,19 @@ codes: UTIL-SYS-SYS-UI-BRIDGE-027
 已采取动作: 保留纯工具标注；spotlight 语义归调用方与 BR-SYS-DATA-013。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-SYS-SYS-ACTION-BUS-028
+文件: src/components/settings/SettingsPlaceholders.tsx
+分类: VALID_EMPTY
+原因: SettingCard 为纯展示卡片/行（只渲染 props，无业务状态、无 I/O）。
+已采取动作: 保留纯工具标注；设置页语义归 BR-SYS-DATA-016 的视图块。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-SYS-SYS-ACTION-BUS-029
+文件: src/components/settings/SettingsPlaceholders.tsx
+分类: VALID_EMPTY
+原因: SettingRow 为纯展示卡片/行（只渲染 props，无业务状态、无 I/O）。
+已采取动作: 保留纯工具标注；设置页语义归 BR-SYS-DATA-016 的视图块。
+需要人类介入: 否
+已解决: 否

@@ -1,3 +1,4 @@
+// covers: BR-DOC-DATA-005
 import { beforeEach, describe, it, expect, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({

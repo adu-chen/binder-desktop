@@ -672,6 +672,14 @@ export interface PptxCardResolution {
   fullReloadNeeded?: boolean;
 }
 
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-EFFECT-DOC-DOC-CONVERT-345
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DE-DATA-001
+ * boundary: in=DiffIdAndDecision | out=ResolvedPptxCard | effect=memory | does_not=own_db_truth | consumer=BR-DE-DATA-001
+ */
 export async function agentResolvePptxCard(
   diffId: string,
   decision: "accept" | "reject",
@@ -679,6 +687,14 @@ export async function agentResolvePptxCard(
   return callPptxCommand<PptxCardResolution>("doc.pptx_agent_resolve_card", { diffId, decision });
 }
 
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-API-DOC-DOC-CONVERT-019
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DE-DATA-001
+ * boundary: in=SourceDiffIdAndTurnId | out=ReproposedPptxCard | does_not=own_db_truth | consumer=BR-DE-DATA-001
+ */
 export async function agentReproposePptxCard(
   sourceDiffId: string,
   turnId?: string,

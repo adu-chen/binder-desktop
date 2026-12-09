@@ -200,6 +200,14 @@ export const tabsStore = {
   },
 };
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-017-RB-SYS-SYS-UI-BRIDGE-026
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-017
+ * boundary: in=NoInput | out=TabsStoreProjection | does_not=own_db_truth
+ */
 export function useTabsStore(): TabsState {
   return useSyncExternalStore(tabsStore.subscribe, tabsStore.getSnapshot);
 }

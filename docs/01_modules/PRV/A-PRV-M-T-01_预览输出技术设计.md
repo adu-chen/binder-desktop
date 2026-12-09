@@ -264,6 +264,13 @@ target_id: BR-PRV-DATA-004
 status: mapped
 -->
 
+<!-- RULE
+rule_id: BR-PRV-DATA-006
+主链路: PRV-VIEW
+域: DATA
+-->
+内嵌字体解码结构（MTX/LZ/Bit/Huffman）只服务于预览渲染链：不得写回工作区或文档；解码失败必须抛显式错误而非返回半成品；解码器不持有跨文档缓存；结构内部的位读写器仅限本解码过程使用，不得外泄为通用工具。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -300,3 +307,4 @@ PRV 与 ED 共用图表、文本框和修订的源对象呈现。ED 按加载基
 | 2026-12-05 | v2.3 | 批次 2（PRV-LOWCOST-PREVIEW-02）：`.ods` 经 calamine 进入表格只读预览；`.tif/.tiff` 新增 utif2 渲染进程转码预览；`.heic` 按 WKWebView 实机探针放开原生 `<img>` 解码并保留失败回落。仅扩展预览格式表，不新增依赖/编辑器，维持只读硬边界。 |
 | 2026-12-05 | v2.4 | PRV-EPUB-EXPORT-01：新增 §4bis——EPUB 3 导出归 PRV（非 CBT），单源 `.md/.txt/.docx` 纯 Rust 打包（mimetype Stored 首条、OPF/nav/chapter/CSS/图片、h1/h2 目录、原子落盘）；明确保真/损失与多章节 B2 边界；不新增依赖、不做阅读器。 |
 | 2026-12-05 | v2.5 | 批次 3B2（PRV-EPUB-BOOK-01）：新增 §4ter 与 `BR-PRV-DATA-005`——多章节目录由清单驱动、PRV 无状态打包；按序 spine/nav、章内 h1/h2、跨章图片哈希隔离、封面 `cover-image`、href 百分号编码、原子落盘；不做阅读器/导入/自定义排版。 |
+| 2026-12-09 | v1.6 | 新增 BR-PRV-DATA-006（预览字体解码结构契约）（人类全批授权，GOV-RULE-PROPOSAL-05）。 |

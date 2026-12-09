@@ -32,11 +32,27 @@ export async function entSubscriptionStatus(): Promise<SubscriptionSnapshot> {
 }
 
 /** 读取遥测隐私开关（Strict Opt-in，ent_telemetry_get_opt_in）。 */
+/**
+ * @GOV
+ * codes:    BR-ENT-DATA-003-QUERY-ENT-CLOUD-INVOKE-007
+ * type:     QUERY
+ * chain:    CLOUD-INVOKE
+ * rules:    BR-ENT-DATA-003
+ * boundary: in=NoInput | out=TelemetryOptInBoolean | does_not=own_db_truth
+ */
 export async function entTelemetryGetOptIn(): Promise<boolean> {
   return invoke<boolean>("ent_telemetry_get_opt_in");
 }
 
 /** 更新遥测隐私开关（ent_telemetry_set_opt_in）。 */
+/**
+ * @GOV
+ * codes:    BR-ENT-DATA-003-EFFECT-ENT-CLOUD-INVOKE-116
+ * type:     EFFECT
+ * chain:    CLOUD-INVOKE
+ * rules:    BR-ENT-DATA-003
+ * boundary: in=OptInBoolean | out=TelemetryOptInSet | effect=memory | does_not=own_db_truth
+ */
 export async function entTelemetrySetOptIn(enabled: boolean): Promise<boolean> {
   return invoke<boolean>("ent_telemetry_set_opt_in", { enabled });
 }
@@ -61,6 +77,14 @@ export interface TelemetryMeta {
 /**
  * 最小闭环遥测：默认 Opt-in 关闭时后端直接 no-op；任何失败都静默返回 false，
  * 绝不抛错、不阻塞 UI（BR-AG-OBS-002 / BR-AG-OBS-003）。
+ */
+/**
+ * @GOV
+ * codes:    BR-ENT-DATA-003-EFFECT-ENT-CLOUD-INVOKE-117
+ * type:     EFFECT
+ * chain:    CLOUD-INVOKE
+ * rules:    BR-ENT-DATA-003
+ * boundary: in=TelemetryEvent | out=TelemetryEmitted | effect=memory | does_not=own_db_truth
  */
 export async function emitTelemetryEvent(
   event: TelemetryEventName,

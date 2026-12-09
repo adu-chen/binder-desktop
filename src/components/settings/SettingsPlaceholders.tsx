@@ -10,6 +10,14 @@ import {
   type ThemePreference,
 } from "../../store/themeStore";
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-028
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=SettingCardProps | out=SettingCardSurface | does_not=own_decision
+ */
 export function SettingCard({
   title,
   description,
@@ -35,6 +43,14 @@ export function SettingCard({
   );
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-SYS-SYS-ACTION-BUS-029
+ * type:     UTIL
+ * chain:    SYS-ACTION-BUS
+ * rules:    []
+ * boundary: in=SettingRowProps | out=SettingRowSurface | does_not=own_decision
+ */
 export function SettingRow({
   label,
   hint,
@@ -69,6 +85,14 @@ function PlaceholderSwitch({ checked = false }: { checked?: boolean }) {
   );
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-015
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-016
+ * boundary: in=AgentRulesSettingsProps | out=AgentRulesSettingsSurface | does_not=own_db_truth
+ */
 export function AgentRulesSettingsView() {
   return (
     <div className="settings-stack">
@@ -128,6 +152,14 @@ export function AgentRulesSettingsView() {
   );
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-016
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-016
+ * boundary: in=GeneralAppearanceProps | out=GeneralAppearanceSurface | does_not=own_db_truth
+ */
 export function GeneralAppearanceSettingsView() {
   const themePreference = useThemePreference();
   return (
@@ -191,6 +223,14 @@ export function GeneralAppearanceSettingsView() {
   );
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-017
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-016
+ * boundary: in=EditorPrefsProps | out=EditorPrefsSurface | does_not=own_db_truth
+ */
 export function EditorPrefsSettingsView() {
   return (
     <div className="settings-stack">
@@ -267,6 +307,14 @@ const SHORTCUT_GROUPS: Array<{
   },
 ];
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-018
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-016
+ * boundary: in=ShortcutsSettingsProps | out=ShortcutsSettingsSurface | does_not=own_db_truth
+ */
 export function ShortcutsSettingsView() {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
@@ -321,6 +369,14 @@ export function ShortcutsSettingsView() {
   );
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-019
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-016
+ * boundary: in=WorkspaceSystemSettingsProps | out=WorkspaceSystemSettingsSurface | does_not=own_db_truth
+ */
 export function WorkspaceSystemSettingsView() {
   const [telemetryOptIn, setTelemetryOptIn] = useState(false);
   const [telemetrySaving, setTelemetrySaving] = useState(false);
@@ -428,6 +484,14 @@ function statusLabel(status: string): string {
 }
 
 /** 「订阅与配额」只读快照（S2 · BR-ENT-DATA-002 / X-FORBID-002）。 */
+/**
+ * @GOV
+ * codes:    BR-SYS-DATA-016-RB-SYS-SYS-UI-BRIDGE-020
+ * type:     RB
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-DATA-016
+ * boundary: in=BillingSettingsProps | out=BillingSettingsSurface | does_not=own_db_truth
+ */
 export function BillingSettingsView({ onNavigateToAccount }: { onNavigateToAccount?: () => void }) {
   const { status, subscription, subscriptionLoading, subscriptionError, authLoading, reauthRequired } =
     useAcctStore();
