@@ -39,14 +39,16 @@ if (lines.some((line) => line.includes('@GOV') && lines.slice(declIndex, declInd
   fail(`该位置附近已存在 codes=${codes} 的块`);
 }
 
-// 已被相邻块覆盖则拒绝
-for (let d = 1; d <= 5 && declIndex - d >= 0; d++) {
-  if (lines[declIndex - d].includes('*/')) {
-    let s = declIndex - d;
-    while (s >= 0 && !lines[s].includes('@GOV')) s--;
-    if (s >= 0) fail(`${symbol} 已有相邻 @GOV 块`);
-  }
+// 已被相邻块覆盖则拒绝：从声明向上收集紧邻的注释块，只有该块含 @GOV 才算已标注
+let cursor = declIndex - 1;
+const commentLines = [];
+while (cursor >= 0) {
+  const text = lines[cursor].trim();
+  if (!text) { cursor--; continue; }
+  if (/^(\/\/|\*|\/\*)/.test(text) || text.endsWith('*/')) { commentLines.unshift(text); cursor--; continue; }
+  break;
 }
+if (commentLines.some((line) => line.includes('@GOV'))) fail(`${symbol} 已有相邻 @GOV 块`);
 
 const block = [
   '/**',

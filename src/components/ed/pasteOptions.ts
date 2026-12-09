@@ -77,6 +77,14 @@ export function setDefaultPasteMode(mode: PasteMode): void {
 /**
  * 判定剪贴板 HTML 是否来自外部程序（网页、Word、邮件等）而非 Binder / ProseMirror 内部复制。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-113
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ClipboardHtmlText | out=ForeignHtmlBoolean | does_not=own_decision
+ */
 export function isForeignPasteHtml(html: string): boolean {
   if (!html || !html.trim()) return false;
   // ProseMirror / TipTap 内部序列化必带 data-pm-slice，Binder 块序列化带 data-block-id / data-docx-index
@@ -148,12 +156,28 @@ export function resetPasteOptionsState(): void {
 // ── 光标上下文提取 ──────────────────────────────────────────────────────────
 
 /** 提取光标位置当前的 textStyle mark（即在此输入新文字时会应用的字体/字号/颜色）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-127
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SelectionMarksAndSchema | out=CaretMarkOrNull | does_not=own_decision
+ */
 export function caretStyleMark(marks: readonly Mark[], schema: Schema): Mark | null {
   const textStyle = schema.marks.textStyle;
   return textStyle ? (marks.find((mark) => mark.type === textStyle) ?? null) : null;
 }
 
 /** 提取光标所在段落的格式属性白名单（不含身份属性）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-128
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ResolvedPositionAndSchema | out=CaretParagraphFormatOrNull | does_not=own_decision
+ */
 export function caretParaFormat($pos: ResolvedPos, schema: Schema): Record<string, unknown> | null {
   const paragraph = schema.nodes.paragraph;
   if (!paragraph) return null;
@@ -251,6 +275,14 @@ export function takePastePayload(): PastePayload | null {
 // ── 粘贴逆向回滚与恢复 ──────────────────────────────────────────────────────
 
 /** 记录粘贴事务的逆向步骤与原始光标/storedMarks，供切换粘贴模式时精确回滚重放。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-129
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EditorStateAndTransactions | out=PasteRestoreSnapshot | does_not=own_decision
+ */
 export function capturePasteRestore(
   before: EditorState,
   transactions: readonly Transaction[],
@@ -272,6 +304,14 @@ export function capturePasteRestore(
 }
 
 /** 生成回滚粘贴并恢复原光标选区与 storedMarks 的事务；文档已无法匹配逆步骤时返回 null。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-130
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EditorStateAndPasteRestore | out=RevertTransactionOrNull | does_not=own_decision
+ */
 export function revertPaste(state: EditorState, restore: PasteRestore): Transaction | null {
   const tr = state.tr;
   try {
@@ -287,6 +327,14 @@ export function revertPaste(state: EditorState, restore: PasteRestore): Transact
 }
 
 /** 计算单个事务变更后在最终文档中的覆盖范围。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-131
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorTransaction | out=ChangedRangeOrNull | does_not=own_decision
+ */
 export function changedRangeOfTransaction(tr: Transaction): { from: number; to: number } | null {
   let from = Infinity;
   let to = -Infinity;
@@ -357,6 +405,14 @@ function stripAttrsForFormat(
 }
 
 /** 按目标文档格式净化粘贴片段：Markdown 剥离不可保存的标记与 DOCX 样式属性；HTML 剥离 OOXML 残留属性。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-132
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PmFragmentAndEditFormat | out=SanitizedFragment | does_not=own_decision
+ */
 export function sanitizeFragmentForFormat(
   fragment: PmFragment,
   editFormat: "markdown" | "html_file",
@@ -385,6 +441,14 @@ export function sanitizeFragmentForFormat(
 }
 
 /** 对 ProseMirror 粘贴 Slice 执行格式安全净化（防止 Markdown 粘贴触发 ED_MARKDOWN_UNSUPPORTED_MODEL）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-133
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PmSliceAndEditFormat | out=SanitizedSlice | does_not=own_decision
+ */
 export function sanitizeSliceForFormat(
   slice: Slice,
   editFormat: "markdown" | "html_file",

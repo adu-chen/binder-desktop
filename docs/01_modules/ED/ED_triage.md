@@ -666,3 +666,211 @@ codes: UTIL-ED-ED-EDIT-094
 已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-095
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: parseA1Address 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-096
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: formatSelectionLabel 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-114
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: shiftFormulaReferences 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-115
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: buildFillHandlePatches 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-099
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: serializeSelectionToTsv 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-100
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: parseTsvToPatches 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-116
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: buildAutoSumPatches 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-117
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: extractFormulaRefHighlights 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-118
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: findDataBoundary 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-119
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: serializeSelectionToHtml 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-120
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: computeAutoScrollDelta 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-121
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: toggleFormulaRefAbsolute 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-122
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: insertFormulaReference 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-123
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: formatSheetQualifier 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-109
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: formatQualifiedFormulaRef 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-125
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: parseHtmlTableToMatrix 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-126
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: buildMatrixPastePatches 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-113
+文件: src/components/ed/pasteOptions.ts
+分类: VALID_EMPTY
+原因: isForeignPasteHtml 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-127
+文件: src/components/ed/pasteOptions.ts
+分类: VALID_EMPTY
+原因: caretStyleMark 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-128
+文件: src/components/ed/pasteOptions.ts
+分类: VALID_EMPTY
+原因: caretParaFormat 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-129
+文件: src/components/ed/pasteOptions.ts
+分类: VALID_EMPTY
+原因: capturePasteRestore 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-130
+文件: src/components/ed/pasteOptions.ts
+分类: VALID_EMPTY
+原因: revertPaste 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-131
+文件: src/components/ed/pasteOptions.ts
+分类: VALID_EMPTY
+原因: changedRangeOfTransaction 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-132
+文件: src/components/ed/pasteOptions.ts
+分类: VALID_EMPTY
+原因: sanitizeFragmentForFormat 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-133
+文件: src/components/ed/pasteOptions.ts
+分类: VALID_EMPTY
+原因: sanitizeSliceForFormat 为纯计算/格式化函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-124
+文件: src/sheet/interaction/SheetInteractionUtils.ts
+分类: VALID_EMPTY
+原因: findDataValidationViolation 为纯校验计算（按规则与值返回违规规则），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；数据校验语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

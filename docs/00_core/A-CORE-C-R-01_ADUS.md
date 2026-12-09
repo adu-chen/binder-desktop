@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T17:23:23.377Z -->
+<!-- 最后生成时间：2026-12-09T17:29:41.762Z -->
 
 ### 模块编码表
 
@@ -1733,7 +1733,15 @@
 | BR-ED-DATA-006-DATA-ED-ED-EDIT-014, BR-ED-DATA-009-DATA-ED-ED-EDIT-014 | DATA | BR-ED-DATA-006, BR-ED-DATA-009 | src/components/ed/markdown/markdownCodec.ts | 192 | - |
 | BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015 | GUARD | BR-ED-VERIFY-001, BR-ED-DATA-005, BR-ED-DATA-009 | src/components/ed/markdown/markdownCodec.ts | 312 | - |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-316 | DATA | BR-ED-DATA-003 | src/components/ed/noteSettings.ts | 4 | - |
-| BR-ED-DATA-001-RB-ED-ED-EDIT-097, BR-ED-DATA-003-RB-ED-ED-EDIT-097 | RB | BR-ED-DATA-001, BR-ED-DATA-003 | src/components/ed/pasteOptions.ts | 176 | - |
+| UTIL-ED-ED-EDIT-113 | UTIL | [] | src/components/ed/pasteOptions.ts | 81 | - |
+| UTIL-ED-ED-EDIT-127 | UTIL | [] | src/components/ed/pasteOptions.ts | 160 | - |
+| UTIL-ED-ED-EDIT-128 | UTIL | [] | src/components/ed/pasteOptions.ts | 174 | - |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-097, BR-ED-DATA-003-RB-ED-ED-EDIT-097 | RB | BR-ED-DATA-001, BR-ED-DATA-003 | src/components/ed/pasteOptions.ts | 200 | - |
+| UTIL-ED-ED-EDIT-129 | UTIL | [] | src/components/ed/pasteOptions.ts | 279 | - |
+| UTIL-ED-ED-EDIT-130 | UTIL | [] | src/components/ed/pasteOptions.ts | 308 | - |
+| UTIL-ED-ED-EDIT-131 | UTIL | [] | src/components/ed/pasteOptions.ts | 331 | - |
+| UTIL-ED-ED-EDIT-132 | UTIL | [] | src/components/ed/pasteOptions.ts | 409 | - |
+| UTIL-ED-ED-EDIT-133 | UTIL | [] | src/components/ed/pasteOptions.ts | 445 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-101 | EFFECT | BR-ED-DATA-003 | src/components/ed/printLinks.ts | 18 | - |
 | UTIL-ED-ED-EDIT-083 | UTIL | [] | src/components/ed/richDocDiffAdapter.ts | 15 | - |
 | BR-ED-DATA-011-RB-ED-ED-EDIT-340 | RB | BR-ED-DATA-011 | src/components/ed/sheet/hooks/useSheetClipboard.ts | 36 | - |
@@ -1986,6 +1994,24 @@
 | UTIL-ED-ED-EDIT-087 | UTIL | [] | src/services/xlsxService.ts | 863 | - |
 | UTIL-ED-ED-EDIT-088 | UTIL | [] | src/services/xlsxService.ts | 883 | - |
 | UTIL-ED-ED-EDIT-094 | UTIL | [] | src/services/xlsxService.ts | 896 | - |
+| UTIL-ED-ED-EDIT-095 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 17 | - |
+| UTIL-ED-ED-EDIT-096 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 38 | - |
+| UTIL-ED-ED-EDIT-114 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 58 | - |
+| UTIL-ED-ED-EDIT-115 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 86 | - |
+| UTIL-ED-ED-EDIT-099 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 184 | - |
+| UTIL-ED-ED-EDIT-100 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 204 | - |
+| UTIL-ED-ED-EDIT-116 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 234 | - |
+| UTIL-ED-ED-EDIT-117 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 303 | - |
+| UTIL-ED-ED-EDIT-118 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 343 | - |
+| UTIL-ED-ED-EDIT-119 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 452 | - |
+| UTIL-ED-ED-EDIT-120 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 493 | - |
+| UTIL-ED-ED-EDIT-121 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 525 | - |
+| UTIL-ED-ED-EDIT-122 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 589 | - |
+| UTIL-ED-ED-EDIT-123 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 614 | - |
+| UTIL-ED-ED-EDIT-109 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 629 | - |
+| UTIL-ED-ED-EDIT-124 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 652 | - |
+| UTIL-ED-ED-EDIT-125 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 681 | - |
+| UTIL-ED-ED-EDIT-126 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 708 | - |
 | BR-ED-STATE-001-RB-ED-ED-EDIT-002 | RB | BR-ED-STATE-001 | src/store/edStore.ts | 304 | - |
 | BR-ED-DATA-012-IO-ED-ED-EDIT-120 | IO | BR-ED-DATA-012 | src/store/edViewPrefsStore.ts | 329 | - |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-130, BR-ED-DATA-003-DATA-ED-ED-EDIT-130 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-DOC-007 | src/xlsxEngine/v2SessionStore.ts | 46 | - |
@@ -3528,7 +3554,7 @@
 | BR-ED-DATA-001-RB-ED-ED-EDIT-024, BR-ED-DATA-003-RB-ED-ED-EDIT-024 | RB | ED-EDIT | src/components/ed/ImageMoveControls.tsx | 47 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-154, BR-DOC-DATA-002-DATA-ED-ED-EDIT-154 | DATA | ED-EDIT | src/components/ed/extensions/CoverPage.ts | 6 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-002, BR-ED-DATA-007-DATA-ED-ED-EDIT-002 | DATA | ED-EDIT | src/components/ed/extensions/TableIdExtension.ts | 18 |
-| BR-ED-DATA-001-RB-ED-ED-EDIT-097, BR-ED-DATA-003-RB-ED-ED-EDIT-097 | RB | ED-EDIT | src/components/ed/pasteOptions.ts | 176 |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-097, BR-ED-DATA-003-RB-ED-ED-EDIT-097 | RB | ED-EDIT | src/components/ed/pasteOptions.ts | 200 |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-001-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-004-DATA-DOC-DOC-CONVERT-080 | DATA | DOC-CONVERT, ED-EDIT | src/docxEngine/blockAnchors.ts | 2 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-365 | EFFECT | ED-EDIT | src/docxEngine/blockAnchors.ts | 87 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-364 | EFFECT | ED-EDIT | src/docxEngine/blockAnchors.ts | 116 |
@@ -3608,7 +3634,7 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-397 | EFFECT | ED-EDIT | src/components/ed/extensions/prosemirrorPerf.ts | 122 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-398 | EFFECT | ED-EDIT | src/components/ed/extensions/prosemirrorPerf.ts | 141 |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-316 | DATA | ED-EDIT | src/components/ed/noteSettings.ts | 4 |
-| BR-ED-DATA-001-RB-ED-ED-EDIT-097, BR-ED-DATA-003-RB-ED-ED-EDIT-097 | RB | ED-EDIT | src/components/ed/pasteOptions.ts | 176 |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-097, BR-ED-DATA-003-RB-ED-ED-EDIT-097 | RB | ED-EDIT | src/components/ed/pasteOptions.ts | 200 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-101 | EFFECT | ED-EDIT | src/components/ed/printLinks.ts | 18 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-107 | RB | ED-EDIT | src/documentLayout/cjkTypography.ts | 65 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-374 | EFFECT | ED-EDIT | src/documentLayout/editorAdapter.ts | 62 |
@@ -5802,6 +5828,32 @@
 | UTIL-ED-ED-EDIT-092 | src/htmlUde/vault.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-093 | src/services/edLocate.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-094 | src/services/xlsxService.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-095 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-096 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-114 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-115 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-099 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-100 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-116 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-117 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-118 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-119 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-120 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-121 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-122 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-123 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-109 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-125 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-126 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-113 | src/components/ed/pasteOptions.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-127 | src/components/ed/pasteOptions.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-128 | src/components/ed/pasteOptions.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-129 | src/components/ed/pasteOptions.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-130 | src/components/ed/pasteOptions.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-131 | src/components/ed/pasteOptions.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-132 | src/components/ed/pasteOptions.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-133 | src/components/ed/pasteOptions.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-124 | src/sheet/interaction/SheetInteractionUtils.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

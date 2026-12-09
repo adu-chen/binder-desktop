@@ -13,6 +13,14 @@ import type { SheetDataModel } from "../model/TileCache";
  * M4 · 选区地址解析、智能填充柄推演、自动求和与剪贴板 TSV 编解码工具集。
  */
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-095
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=A1AddressText | out=RowColPairOrNull | does_not=own_decision
+ */
 export function parseA1Address(raw: string): { row: number; col: number } | null {
   const m = raw.trim().toUpperCase().match(/^([A-Z]{1,3})(\d{1,7})$/);
   if (!m) return null;
@@ -26,6 +34,14 @@ export function parseA1Address(raw: string): { row: number; col: number } | null
   return { row: rowNum - 1, col: col - 1 };
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-096
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=GridSelectionAndRange | out=SelectionLabelText | does_not=own_decision
+ */
 export function formatSelectionLabel(
   activeRow: number,
   activeCol: number,
@@ -38,6 +54,14 @@ export function formatSelectionLabel(
 }
 
 /** 移动公式中的相对单元格引用（尊重 $A$1 绝对锁标），供填充柄拖拽公式时使用。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-114
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=FormulaTextAndRowColDelta | out=ShiftedFormulaText | does_not=own_decision
+ */
 export function shiftFormulaReferences(formula: string, dRow: number, dCol: number): string {
   return formula.replace(/(\$?)([A-Z]{1,3})(\$?)(\d{1,7})/g, (full, colLock, colStr, rowLock, rowStr) => {
     let col = 0;
@@ -57,6 +81,14 @@ export function shiftFormulaReferences(formula: string, dRow: number, dCol: numb
  * - 若源序列为等差数值（≥2 个数字），按公差线性延续；
  * - 若源格为公式，按行列偏移自动重写相对引用；
  * - 否则循环复制源区域值。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-115
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetDataAndSourceTargetRange | out=FillHandlePatchList | does_not=own_decision
  */
 export function buildFillHandlePatches(
   sheetId: string,
@@ -148,6 +180,14 @@ export function buildFillHandlePatches(
   return patches;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-099
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetDataAndGridRange | out=TsvText | does_not=own_decision
+ */
 export function serializeSelectionToTsv(data: SheetDataModel, range: GridRange): string {
   const rows: string[] = [];
   for (let r = range.startRow; r <= range.endRow; r += 1) {
@@ -160,6 +200,14 @@ export function serializeSelectionToTsv(data: SheetDataModel, range: GridRange):
   return rows.join("\n");
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-100
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TsvTextAndAnchorCell | out=CellPatchList | does_not=own_decision
+ */
 export function parseTsvToPatches(
   sheetId: string,
   startRow: number,
@@ -181,6 +229,14 @@ export function parseTsvToPatches(
  * Excel 风格自动求和（Σ）：
  * - 若选中多行单列/多列区域，在选区下方紧邻一行插入每列 `=SUM(...)`；
  * - 若选中单格，自动向上探测连续数值区生成 `=SUM(colStart:colEnd)`。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-116
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetDataAndActiveCell | out=AutoSumPatchList | does_not=own_decision
  */
 export function buildAutoSumPatches(
   sheetId: string,
@@ -243,6 +299,14 @@ const FORMULA_REF_PALETTE = [
 /**
  * S2 · 从正在编辑的公式文本中提取所有同表单元格/区域引用，供 Canvas 绘制彩色高亮框。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-117
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=FormulaText | out=FormulaRefHighlightList | does_not=own_decision
+ */
 export function extractFormulaRefHighlights(
   formula: string,
 ): Array<{ range: GridRange; color: string }> {
@@ -274,6 +338,14 @@ export function extractFormulaRefHighlights(
 
 /**
  * S2 · Excel 语义的 `⌘+方向键` / `Ctrl+方向键` 跳至数据边界。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-118
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetDataAndStartCell | out=DataBoundaryCell | does_not=own_decision
  */
 export function findDataBoundary(
   data: SheetDataModel,
@@ -376,6 +448,14 @@ function styleToInlineCss(style: XlsxStyleDef | undefined): string {
  * S2 · 将选区序列化为标准 HTML `<table>`（用于与 Excel / WPS / DOCX 双向剪贴板互拷）。
  * WP-2.4a：传入 `styles` 时把字体/颜色/填充/边框/对齐打成内联 CSS，粘到 Word/DOCX 保真。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-119
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetDataRangeAndStyles | out=SelectionHtmlTable | does_not=own_decision
+ */
 export function serializeSelectionToHtml(
   data: SheetDataModel,
   range: GridRange,
@@ -409,6 +489,14 @@ export function serializeSelectionToHtml(
  * WP-2.4b · 拖拽边缘 Auto-scroll：指针进入视口边缘阈值区时给出每帧滚动增量。
  * 越靠近边缘增量越大（线性 1→step），离开阈值区返回 0（调用方据此停帧）。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-120
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PointerAndViewportBounds | out=AutoScrollDelta | does_not=own_decision
+ */
 export function computeAutoScrollDelta(
   pointer: { x: number; y: number },
   viewport: { width: number; height: number },
@@ -432,6 +520,14 @@ export function computeAutoScrollDelta(
  *
  * WP-2.4b-5：区间引用 `A1:B3` 作为**整体**切换（两个端点取同一锁状态，按首端点当前状态推进），
  * 表名前缀（如 `Sheet2!`）原地保留。函数名、字符串字面量内的字母数字不会被误判为引用。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-121
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=FormulaText | out=ToggledFormulaText | does_not=own_decision
  */
 export function toggleFormulaRefAbsolute(formula: string): string {
   if (!formula.trimStart().startsWith("=")) return formula;
@@ -489,6 +585,14 @@ function nextFormulaRefLockState(
  * WP-2.4b-5 · 公式 Point Mode：在草稿文本的**光标位**插入引用片段（如 `A1` / `A1:B3`）。
  * 光标越界或非法时落到末尾；返回插入后的文本与新光标位（停在引用之后）。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-122
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=FormulaDraftAndReference | out=InsertedReferenceText | does_not=own_decision
+ */
 export function insertFormulaReference(
   draft: string,
   reference: string,
@@ -506,6 +610,14 @@ export function insertFormulaReference(
  * WP-2.4b-5 · 跨表 Point Mode 引用前缀：表名含空格/特殊字符时按 Excel 规则加单引号，
  * 并转义表名内单引号（`O'Brien` → `'O''Brien'!A1`）。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-123
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetName | out=QualifiedSheetName | does_not=own_decision
+ */
 export function formatSheetQualifier(sheetName: string): string {
   const name = sheetName.trim();
   if (!name) return "";
@@ -513,6 +625,14 @@ export function formatSheetQualifier(sheetName: string): string {
   return `${plain ? name : `'${name.replace(/'/g, "''")}'`}!`;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-109
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetNameAndReference | out=QualifiedFormulaReference | does_not=own_decision
+ */
 export function formatQualifiedFormulaRef(sheetName: string, reference: string): string {
   return `${formatSheetQualifier(sheetName)}${reference}`;
 }
@@ -527,6 +647,14 @@ export interface DataValidationLike {
 /**
  * WP-2.4b · 数据验证输入拦截：返回命中的违规规则；非空且不在选项内即拒绝写入。
  * 空值与无规则命中一律放行（与 Excel 的“允许空值”默认一致）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-124
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ValidationRulesAndValue | out=ViolationOrNull | does_not=own_decision
  */
 export function findDataValidationViolation<T extends DataValidationLike>(
   rules: readonly T[],
@@ -549,6 +677,14 @@ export function findDataValidationViolation<T extends DataValidationLike>(
 /**
  * S2 · 从 HTML `<table>` 片段解析二维字符串矩阵（用于从 Excel / WPS / 网页粘贴）。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-125
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=HtmlTableText | out=CellMatrixOrNull | does_not=own_decision
+ */
 export function parseHtmlTableToMatrix(html: string): string[][] | null {
   if (!html || !/<table[\s>]/i.test(html)) return null;
   if (typeof DOMParser === "undefined") return null;
@@ -567,6 +703,14 @@ export function parseHtmlTableToMatrix(html: string): string[][] | null {
 
 /**
  * S2 · 将二维矩阵转为补丁（支持普通粘贴、仅粘贴值、转置粘贴）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-126
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=MatrixTextAndAnchorCell | out=CellPatchList | does_not=own_decision
  */
 export function buildMatrixPastePatches(
   sheetId: string,

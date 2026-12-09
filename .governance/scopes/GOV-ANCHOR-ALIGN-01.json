@@ -72,12 +72,14 @@
     "scripts/gov_annotate.mjs",
     "scripts/audit_taskflow_governance.mjs",
     "ADP.md",
-    "scripts/scope_registry.mjs"
+    "scripts/scope_registry.mjs",
+    "src/components/ed/pasteOptions.ts",
+    "src/sheet/interaction/SheetInteractionUtils.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "P2 已落地：注册表自动发现 IN_PROGRESS Scope；ADP §3.1 改为可选登记（v0.13）。",
-    "剩余：存量 1078 条真实债务 + 45 条豁免复核。"
+    "ED 批次 1 已交付 26 条 UTIL（pasteOptions 纯函数 + SheetInteractionUtils）。",
+    "ED 剩余 ~611 条，按子目录继续分批。"
   ]
 }
