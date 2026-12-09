@@ -409,6 +409,14 @@ export interface PptxSaveResult {
   dirty: boolean;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-EDIT-535
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocumentPath | out=EditablePptxPathBoolean | does_not=own_decision
+ */
 export function isEditablePptxPath(relPath: string): boolean {
   return relPath.toLowerCase().endsWith(".draft.pptx");
 }
@@ -423,6 +431,14 @@ export async function createPptxDraft(
   });
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-EDIT-010
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxRelPath | out=OpenedPptxSession | does_not=own_db_truth
+ */
 export async function openPptxSession(
   relPath: string,
   opts?: OpenPptxSessionOptions,
@@ -435,6 +451,14 @@ export async function openPptxSession(
   return callPptxCommand<PptxSessionSnapshot>("doc.pptx_open_session", params);
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-EDIT-013
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxCreateOptions | out=BlankPptxSession | does_not=own_db_truth
+ */
 export async function createBlankPptx(relPath: string): Promise<PptxSessionSnapshot> {
   return callPptxCommand<PptxSessionSnapshot>("doc.pptx_create_blank", { relPath });
 }
@@ -459,6 +483,14 @@ export async function redoPptx(sessionId: string): Promise<PptxSessionSnapshot> 
   return callPptxCommand<PptxSessionSnapshot>("doc.pptx_redo", { sessionId });
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-QUERY-DOC-DOC-EDIT-335
+ * type:     QUERY
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxSessionId | out=PptxRenderBytes | does_not=own_db_truth
+ */
 export async function getPptxRenderBytes(sessionId: string): Promise<{ revision: number; bytes: Uint8Array }> {
   const res = await callPptxCommand<{ sessionId: string; revision: number; bytesBase64: string }>(
     "doc.pptx_get_render_bytes",
@@ -472,6 +504,14 @@ export async function getPptxRenderBytes(sessionId: string): Promise<{ revision:
   return { revision: res.revision, bytes };
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-QUERY-DOC-DOC-EDIT-336
+ * type:     QUERY
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxSessionId | out=PptxSlidePartList | does_not=own_db_truth
+ */
 export async function getPptxSlideParts(
   sessionId: string,
   slideParts: string[],
@@ -484,6 +524,14 @@ export async function getPptxSlideParts(
   }>("doc.pptx_get_slide_parts", { sessionId, slideParts });
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-EDIT-012
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxSessionId | out=SavedPptxSession | does_not=own_db_truth
+ */
 export async function savePptxSession(
   sessionId: string,
   overrideConflict = false,
@@ -494,6 +542,14 @@ export async function savePptxSession(
   });
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-EDIT-011
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxSessionId | out=ClosedPptxSession | does_not=own_db_truth
+ */
 export async function closePptxSession(sessionId: string): Promise<void> {
   await callPptxCommand("doc.pptx_close_session", { sessionId });
 }
@@ -501,6 +557,14 @@ export async function closePptxSession(sessionId: string): Promise<void> {
 /**
  * 权威脏会话表：即使对应编辑器 Tab 未挂载，Save All / 关闭守卫也能从 Rust 会话层
  * 取到未保存的 BPptx 会话（PPT-1.1 合龙）。
+ */
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-QUERY-DOC-DOC-EDIT-337
+ * type:     QUERY
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=NoInput | out=DirtyPptxSessionList | does_not=own_db_truth
  */
 export async function listDirtyPptxSessions(): Promise<PptxDirtySession[]> {
   const res = await callPptxCommand<{ sessions: PptxDirtySession[] }>(

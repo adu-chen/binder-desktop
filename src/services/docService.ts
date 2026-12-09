@@ -536,6 +536,14 @@ export async function writeEditMedia(
  * 创建草稿（doc.create_draft）：原生 docx → 同目录 `{stem}.draft.docx` 草稿副本。
  * 默认 overwrite=false：若草稿已存在则不静默覆盖，返回 `{ relPath, alreadyExisted: true }` 供直接打开。
  */
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-EDIT-001
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=DocxRelPath | out=DocxDraftSession | does_not=own_db_truth
+ */
 export async function createDocxDraft(relPath: string, overwrite = false): Promise<DocxDraftResult> {
   const res = await callCommand<{ rel_path: string; alreadyExisted?: boolean }>("doc.create_draft", {
     relPath,
@@ -559,11 +567,27 @@ function isKnownBDocx(relPath: string): boolean {
 }
 
 /** 是否 BDocx（严格 *.draft.docx 草稿或清单内文件树/Agent 创建文档）：直接进 DOC 编辑链；原生 docx 保持预览。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-EDIT-529
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocumentPath | out=DocxEditableBoolean | does_not=own_decision
+ */
 export function isDocxEditable(relPath: string): boolean {
   return isDocxFile(relPath) && (relPath.toLowerCase().endsWith(".draft.docx") || isKnownBDocx(relPath));
 }
 
 /** 是否原生 docx（docx/doc 但非草稿）：点击走只读预览，经"创建草稿"进编辑（旧版成熟流程）。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-EDIT-530
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocumentPath | out=NativeDocxPreviewBoolean | does_not=own_decision
+ */
 export function isNativeDocxPreview(relPath: string): boolean {
   return isDocxFile(relPath) && !isDocxEditable(relPath);
 }
@@ -581,11 +605,27 @@ function isKnownEditablePptx(relPath: string): boolean {
 }
 
 /** 是否 BPptx（`*.draft.pptx` 编辑草稿或 `.binder/pptx_manifest.json` 已登记的新建演示文稿，PPT-1.2）：直接进 PPTX 编辑器宿主；未登记原生 .pptx 保持只读预览。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-EDIT-531
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocumentPath | out=PptxEditableBoolean | does_not=own_decision
+ */
 export function isPptxEditable(relPath: string): boolean {
   return isPptxFile(relPath) && (relPath.toLowerCase().endsWith(".draft.pptx") || isKnownEditablePptx(relPath));
 }
 
 /** 是否原生 pptx（.pptx 且非 *.draft.pptx）：点击走只读预览，经"创建编辑草稿"派生 BPptx。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-EDIT-532
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocumentPath | out=NativePptxPreviewBoolean | does_not=own_decision
+ */
 export function isNativePptxPreview(relPath: string): boolean {
   return isPptxFile(relPath) && !isPptxEditable(relPath);
 }
@@ -593,6 +633,14 @@ export function isNativePptxPreview(relPath: string): boolean {
 /**
  * 创建 BPptx 编辑草稿（doc.create_draft）：原生 `.pptx` → 同目录 `{stem}.draft.pptx`（TERM-DOC-006）。
  * 默认 overwrite=false：若草稿已存在则不静默覆盖，返回 `{ relPath, alreadyExisted: true }` 供直接打开。
+ */
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-EDIT-002
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxRelPath | out=PptxDraftSession | does_not=own_db_truth
  */
 export async function createPptxDraft(relPath: string, overwrite = false): Promise<DocxDraftResult> {
   const res = await callCommand<{ rel_path: string; alreadyExisted?: boolean }>("doc.create_draft", {
@@ -612,6 +660,14 @@ function isXlsxFile(relPath: string): boolean {
 }
 
 /** 是否 BXlsx（已登记的可编辑标准 XLSX 或 *.draft.xlsx，TERM-DOC-007）：直接进表格编辑器宿主；原生 .xlsx 保持只读预览。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-EDIT-533
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocumentPath | out=XlsxEditableBoolean | does_not=own_decision
+ */
 export function isXlsxEditable(relPath: string): boolean {
   if (!isXlsxFile(relPath)) return false;
   const normalized = relPath.replace(/\\/g, "/");
@@ -620,6 +676,14 @@ export function isXlsxEditable(relPath: string): boolean {
 }
 
 /** 是否原生 xlsx（.xlsx 且非 *.draft.xlsx）：点击走只读预览，经"创建编辑草稿"派生 BXlsx。 */
+/**
+ * @GOV
+ * codes:    UTIL-DOC-DOC-EDIT-534
+ * type:     UTIL
+ * chain:    DOC-CONVERT
+ * rules:    []
+ * boundary: in=DocumentPath | out=NativeXlsxPreviewBoolean | does_not=own_decision
+ */
 export function isNativeXlsxPreview(relPath: string): boolean {
   return isXlsxFile(relPath) && !isXlsxEditable(relPath);
 }
@@ -627,6 +691,14 @@ export function isNativeXlsxPreview(relPath: string): boolean {
 /**
  * 创建 BXlsx 编辑草稿（doc.create_draft）：原生 `.xlsx` → 同目录 `{stem}.draft.xlsx`（TERM-DOC-007）。
  * 默认 overwrite=false：若草稿已存在则不静默覆盖，返回 `{ relPath, alreadyExisted: true }` 供直接打开。
+ */
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-EDIT-003
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=XlsxRelPath | out=XlsxDraftSession | does_not=own_db_truth
  */
 export async function createXlsxDraft(relPath: string, overwrite = false): Promise<DocxDraftResult> {
   const res = await callCommand<{ rel_path: string; alreadyExisted?: boolean }>("doc.create_draft", {
@@ -662,6 +734,14 @@ export interface CheckDocxQualityResult {
 }
 
 /** 触发只读 8 项写作级文档自动质检（doc.check_quality · Wave 2a）。 */
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-334
+ * type:     QUERY
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-002
+ * boundary: in=DocxRelPath | out=DocxQualityReport | does_not=own_db_truth | consumer=BR-DOC-DATA-002
+ */
 export async function checkDocxQuality(
   relPath: string,
   html?: string,
@@ -701,6 +781,14 @@ export interface OpenedOoxmlPackage {
  * DOCX 2.0 彻底切轨：读取 BDocx 原包字节、加载基线与页面设置（doc.open_ooxml_package，零 HTML 中转）。
  * 传入 draftFromNative=true 时允许只读读取原生 .docx 字节并在内存中派生未落盘的 *.draft.docx（baseline=null）。
  */
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-EDIT-004
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=OoxmlRelPath | out=OpenedOoxmlPackage | does_not=own_db_truth
+ */
 export async function openOoxmlPackage(
   relPath: string,
   options?: { draftFromNative?: boolean },
@@ -728,6 +816,14 @@ export async function openOoxmlPackage(
  * Rust 侧强制执行 BDocx 身份检查、baseline 冲突保护（未落盘 *.draft.docx 传 baseline=null 走首次创建 + WS_EXISTS 防撞）、
  * ooxml_validator 硬门禁与原子落盘。
  */
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-EDIT-005
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=OoxmlPackageAndBytes | out=SavedOoxmlPackage | does_not=own_db_truth
+ */
 export async function saveOoxmlPackage(
   relPath: string,
   docxBytes: Uint8Array,
@@ -744,6 +840,14 @@ export async function saveOoxmlPackage(
 
 /**
  * BPptx 打开链：读取 `*.draft.pptx` 原包字节与加载基线（doc.open_ooxml_package，TERM-DOC-006）。
+ */
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-EDIT-006
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxRelPath | out=OpenedPptxPackage | does_not=own_db_truth
  */
 export async function openPptxPackage(
   relPath: string,
@@ -770,6 +874,14 @@ export async function openPptxPackage(
 /**
  * BPptx 保存链：提交前端外科 Patch 后的 `.draft.pptx` 字节包（doc.save_ooxml_package，TERM-DOC-006）。
  */
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-EDIT-007
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=PptxPackageAndBytes | out=SavedPptxPackage | does_not=own_db_truth
+ */
 export async function savePptxPackage(
   relPath: string,
   pptxBytes: Uint8Array,
@@ -786,6 +898,14 @@ export async function savePptxPackage(
 
 /**
  * BXlsx 打开链：读取 `*.draft.xlsx` 原包字节与加载基线（doc.open_ooxml_package，TERM-DOC-007）。
+ */
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-EDIT-008
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=XlsxRelPath | out=OpenedXlsxPackage | does_not=own_db_truth
  */
 export async function openXlsxPackage(
   relPath: string,
@@ -811,6 +931,14 @@ export async function openXlsxPackage(
 
 /**
  * BXlsx 保存链：提交前端外科 Patch 后的 `.draft.xlsx` 字节包（doc.save_ooxml_package，TERM-DOC-007）。
+ */
+/**
+ * @GOV
+ * codes:    BR-DOC-STATE-001-API-DOC-DOC-EDIT-009
+ * type:     API
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-STATE-001
+ * boundary: in=XlsxPackageAndBytes | out=SavedXlsxPackage | does_not=own_db_truth
  */
 export async function saveXlsxPackage(
   relPath: string,

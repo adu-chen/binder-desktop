@@ -1618,3 +1618,59 @@ codes: UTIL-DOC-DOC-CONVERT-527
 已采取动作: 保留纯工具标注；语义归调用方与既有规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-DOC-DOC-EDIT-529
+文件: src/services/docService.ts
+分类: VALID_EMPTY
+原因: isDocxEditable 为纯路径判定（返回布尔，不改参数、无 I/O），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；转换/会话语义归调用方与 BR-DOC-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-EDIT-530
+文件: src/services/docService.ts
+分类: VALID_EMPTY
+原因: isNativeDocxPreview 为纯路径判定（返回布尔，不改参数、无 I/O），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；转换/会话语义归调用方与 BR-DOC-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-EDIT-531
+文件: src/services/docService.ts
+分类: VALID_EMPTY
+原因: isPptxEditable 为纯路径判定（返回布尔，不改参数、无 I/O），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；转换/会话语义归调用方与 BR-DOC-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-EDIT-532
+文件: src/services/docService.ts
+分类: VALID_EMPTY
+原因: isNativePptxPreview 为纯路径判定（返回布尔，不改参数、无 I/O），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；转换/会话语义归调用方与 BR-DOC-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-EDIT-533
+文件: src/services/docService.ts
+分类: VALID_EMPTY
+原因: isXlsxEditable 为纯路径判定（返回布尔，不改参数、无 I/O），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；转换/会话语义归调用方与 BR-DOC-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-EDIT-534
+文件: src/services/docService.ts
+分类: VALID_EMPTY
+原因: isNativeXlsxPreview 为纯路径判定（返回布尔，不改参数、无 I/O），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；转换/会话语义归调用方与 BR-DOC-STATE-001。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-EDIT-535
+文件: src/services/docServicePptx.ts
+分类: VALID_EMPTY
+原因: isEditablePptxPath 为纯路径判定（返回布尔，不改参数、无 I/O），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；转换/会话语义归调用方与 BR-DOC-STATE-001。
+需要人类介入: 否
+已解决: 否
