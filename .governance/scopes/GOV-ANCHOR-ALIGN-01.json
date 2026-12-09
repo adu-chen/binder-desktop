@@ -50,11 +50,13 @@
     "src/services/uiCommandRegistry.ts",
     "src/services/agentFloatBridge.ts",
     "src/components/ed/SheetEditor.tsx",
-    "src/components/ed/extensions/prosemirrorPerf.ts"
+    "src/components/ed/extensions/prosemirrorPerf.ts",
+    "src/services/xlsxService.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 10 交付 11 条；剩余 24 条：xlsxService 12、surfaceRender 2、registerUiCommandHandler、emitBinderEvent、diffCore 4、HtmlUdeSplitPane、engine 余量等。"
+    "批次 11 交付 12 条（xlsxService 全部：2 QUERY + 8 API + 2 UTIL）。",
+    "剩余 12 条：diffCore 4、surfaceRender 2、registerUiCommandHandler、emitBinderEvent、HtmlUdeSplitPane、engine 余量 3。"
   ]
 }

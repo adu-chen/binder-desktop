@@ -190,6 +190,19 @@ services 小件 + components/ed 尾，共 11 条：
 
 `loadDiffDetails` 因绑定 pilot 17 条之一 `BR-SYS-STATE-008`，补 `consumer=` 后测试通过。
 
+## 3.11 批次 11（已交付，2026-12-09）
+
+`src/services/xlsxService.ts` 全部 12 条，统一绑 `BR-ED-DATA-011`（同一可编辑产物单一版本化会话）：
+
+| 类别 | 符号 | codes |
+|---|---|---|
+| QUERY（2） | `listDirtyXlsxSessions`、`readXlsxSessionRange` | `...-QUERY-ED-ED-EDIT-385/386` |
+| API（8） | `undo/redo/close/applyStyleBatch/duplicate/add/rename/delete` XlsxSession | `...-API-ED-ED-EDIT-336..343` |
+| UTIL（2） | `colIndexToLetters0`、`formatA1Address`（地址换算，无规则） | `UTIL-ED-ED-EDIT-087/088` |
+
+判据：8 个函数都是 `callCommand("ed.xlsx_*")` 的薄 IPC 包装 → API；2 个读接口 → QUERY；
+2 个纯地址换算 → UTIL + triage。
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |

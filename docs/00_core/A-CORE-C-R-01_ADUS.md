@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T16:27:24.164Z -->
+<!-- 最后生成时间：2026-12-09T16:29:01.147Z -->
 
 ### 模块编码表
 
@@ -1307,9 +1307,9 @@
 | BR-CORE-STATE-001-EFFECT-DE-DE-DIFF-010 | EFFECT | BR-CORE-STATE-001 | src/services/deService.ts | 846 | - |
 | BR-DE-DATA-002-RB-ED-DE-DIFF-028 | RB | BR-DE-DATA-002 term_ref: TERM-DE-004, TERM-ED-008 | src/services/edImageOps.ts | 547 | - |
 | BR-CORE-STATE-001-EFFECT-ED-WS-SAVE-001, BR-CORE-STATE-003-EFFECT-ED-WS-SAVE-001 | EFFECT | BR-CORE-STATE-001, BR-CORE-STATE-003 | src/services/edService.ts | 174 | ED-EDIT, WS-SAVE |
-| BR-DE-DATA-004-API-DE-DE-DIFF-301 | API | BR-DE-DATA-004 | src/services/xlsxService.ts | 735 | - |
-| BR-DE-DATA-004-API-DE-DE-DIFF-302 | API | BR-DE-DATA-004 | src/services/xlsxService.ts | 749 | - |
-| BR-DE-DATA-004-API-DE-DE-DIFF-304 | API | BR-DE-DATA-004 | src/services/xlsxService.ts | 765 | - |
+| BR-DE-DATA-004-API-DE-DE-DIFF-301 | API | BR-DE-DATA-004 | src/services/xlsxService.ts | 815 | - |
+| BR-DE-DATA-004-API-DE-DE-DIFF-302 | API | BR-DE-DATA-004 | src/services/xlsxService.ts | 829 | - |
+| BR-DE-DATA-004-API-DE-DE-DIFF-304 | API | BR-DE-DATA-004 | src/services/xlsxService.ts | 845 | - |
 | BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007 | RB | BR-DE-DATA-001, BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-005 | src/store/deStore.ts | 290 | ED-EDIT |
 | BR-DE-STATE-001-RB-DE-DE-DIFF-002 | RB | BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-003 | src/store/deStore.ts | 388 | - |
 | BR-DE-DATA-001-RB-DE-DE-DIFF-006 | RB | BR-DE-DATA-001 term_ref: TERM-DE-005 | src-tauri/src/ag/block_ops.rs | 918 | - |
@@ -1953,17 +1953,29 @@
 | BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014 | EFFECT | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005 | src/services/edTableOps.ts | 465 | DE-DIFF |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-146, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-146 | EFFECT | BR-CORE-STATE-001, BR-ED-DATA-001 term_ref: TERM-ED-019, TERM-ED-021, TERM-ED-022 | src/services/edUdeBridge.ts | 43 | - |
 | BR-ED-DATA-011-API-ED-ED-EDIT-301 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 375 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-323 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 416 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-335 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 442 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-333 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 467 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-334 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 485 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-324 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 507 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-302 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 532 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-303 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 557 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-304 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 603 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-305 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 645 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-308 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 666 | - |
-| BR-ED-DATA-011-API-ED-ED-EDIT-309 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 701 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-385 | QUERY | BR-ED-DATA-011 | src/services/xlsxService.ts | 398 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-323 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 424 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-335 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 450 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-333 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 475 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-334 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 493 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-324 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 515 | - |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-386 | QUERY | BR-ED-DATA-011 | src/services/xlsxService.ts | 528 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-302 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 548 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-336 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 565 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-337 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 577 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-303 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 589 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-338 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 604 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-304 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 643 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-339 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 669 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-305 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 693 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-308 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 714 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-340 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 741 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-309 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 757 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-341 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 775 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-342 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 787 | - |
+| BR-ED-DATA-011-API-ED-ED-EDIT-343 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 803 | - |
+| UTIL-ED-ED-EDIT-087 | UTIL | [] | src/services/xlsxService.ts | 863 | - |
+| UTIL-ED-ED-EDIT-088 | UTIL | [] | src/services/xlsxService.ts | 883 | - |
 | BR-ED-STATE-001-RB-ED-ED-EDIT-002 | RB | BR-ED-STATE-001 | src/store/edStore.ts | 304 | - |
 | BR-ED-DATA-012-IO-ED-ED-EDIT-120 | IO | BR-ED-DATA-012 | src/store/edViewPrefsStore.ts | 329 | - |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-130, BR-ED-DATA-003-DATA-ED-ED-EDIT-130 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-DOC-007 | src/xlsxEngine/v2SessionStore.ts | 46 | - |
@@ -3236,9 +3248,9 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-DOC-DATA-004-RB-ED-ED-EDIT-354, BR-ED-DATA-011-RB-ED-ED-EDIT-354, BR-DE-DATA-004-RB-ED-ED-EDIT-354 | RB | ED-EDIT | src/components/ed/SheetEditor.tsx | 298 |
-| BR-DE-DATA-004-API-DE-DE-DIFF-301 | API | DE-DIFF | src/services/xlsxService.ts | 735 |
-| BR-DE-DATA-004-API-DE-DE-DIFF-302 | API | DE-DIFF | src/services/xlsxService.ts | 749 |
-| BR-DE-DATA-004-API-DE-DE-DIFF-304 | API | DE-DIFF | src/services/xlsxService.ts | 765 |
+| BR-DE-DATA-004-API-DE-DE-DIFF-301 | API | DE-DIFF | src/services/xlsxService.ts | 815 |
+| BR-DE-DATA-004-API-DE-DE-DIFF-302 | API | DE-DIFF | src/services/xlsxService.ts | 829 |
+| BR-DE-DATA-004-API-DE-DE-DIFF-304 | API | DE-DIFF | src/services/xlsxService.ts | 845 |
 | BR-DE-DATA-004-EFFECT-DE-DE-DIFF-301 | EFFECT | DE-DIFF | src-tauri/src/de/xlsx_diff.rs | 440 |
 | BR-DE-DATA-004-EFFECT-DE-DE-DIFF-302 | EFFECT | DE-DIFF | src-tauri/src/de/xlsx_diff.rs | 725 |
 | BR-DE-DATA-004-EFFECT-DE-DE-DIFF-303 | EFFECT | DE-DIFF | src-tauri/src/de/xlsx_diff.rs | 909 |
@@ -3861,17 +3873,27 @@
 | BR-ED-DATA-011-EFFECT-ED-ED-EDIT-375 | EFFECT | ED-EDIT | src/docxEngine/v2SessionStore.ts | 675 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-377 | QUERY | ED-EDIT | src/pptxEngine/v2SessionStore.ts | 60 |
 | BR-ED-DATA-011-API-ED-ED-EDIT-301 | API | ED-EDIT | src/services/xlsxService.ts | 375 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-323 | API | ED-EDIT | src/services/xlsxService.ts | 416 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-335 | API | ED-EDIT | src/services/xlsxService.ts | 442 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-333 | API | ED-EDIT | src/services/xlsxService.ts | 467 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-334 | API | ED-EDIT | src/services/xlsxService.ts | 485 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-324 | API | ED-EDIT | src/services/xlsxService.ts | 507 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-302 | API | ED-EDIT | src/services/xlsxService.ts | 532 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-303 | API | ED-EDIT | src/services/xlsxService.ts | 557 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-304 | API | ED-EDIT | src/services/xlsxService.ts | 603 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-305 | API | ED-EDIT | src/services/xlsxService.ts | 645 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-308 | API | ED-EDIT | src/services/xlsxService.ts | 666 |
-| BR-ED-DATA-011-API-ED-ED-EDIT-309 | API | ED-EDIT | src/services/xlsxService.ts | 701 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-385 | QUERY | ED-EDIT | src/services/xlsxService.ts | 398 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-323 | API | ED-EDIT | src/services/xlsxService.ts | 424 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-335 | API | ED-EDIT | src/services/xlsxService.ts | 450 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-333 | API | ED-EDIT | src/services/xlsxService.ts | 475 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-334 | API | ED-EDIT | src/services/xlsxService.ts | 493 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-324 | API | ED-EDIT | src/services/xlsxService.ts | 515 |
+| BR-ED-DATA-011-QUERY-ED-ED-EDIT-386 | QUERY | ED-EDIT | src/services/xlsxService.ts | 528 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-302 | API | ED-EDIT | src/services/xlsxService.ts | 548 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-336 | API | ED-EDIT | src/services/xlsxService.ts | 565 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-337 | API | ED-EDIT | src/services/xlsxService.ts | 577 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-303 | API | ED-EDIT | src/services/xlsxService.ts | 589 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-338 | API | ED-EDIT | src/services/xlsxService.ts | 604 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-304 | API | ED-EDIT | src/services/xlsxService.ts | 643 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-339 | API | ED-EDIT | src/services/xlsxService.ts | 669 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-305 | API | ED-EDIT | src/services/xlsxService.ts | 693 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-308 | API | ED-EDIT | src/services/xlsxService.ts | 714 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-340 | API | ED-EDIT | src/services/xlsxService.ts | 741 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-309 | API | ED-EDIT | src/services/xlsxService.ts | 757 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-341 | API | ED-EDIT | src/services/xlsxService.ts | 775 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-342 | API | ED-EDIT | src/services/xlsxService.ts | 787 |
+| BR-ED-DATA-011-API-ED-ED-EDIT-343 | API | ED-EDIT | src/services/xlsxService.ts | 803 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-378 | QUERY | ED-EDIT | src/xlsxEngine/v2SessionStore.ts | 75 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-345 | QUERY | ED-EDIT | src-tauri/src/ed/xlsx_session/base_read.rs | 24 |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-346 | QUERY | ED-EDIT | src-tauri/src/ed/xlsx_session/base_read.rs | 50 |
@@ -5743,6 +5765,8 @@
 | UTIL-ED-ED-EDIT-083 | src/components/ed/richDocDiffAdapter.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-084 | src/components/ed/edCommands.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-085 | src/components/ed/edCommands.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-087 | src/services/xlsxService.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-088 | src/services/xlsxService.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

@@ -394,6 +394,14 @@ export async function openXlsxSession(
 }
 
 /** 列出当前工作区所有未保存或含待审草稿的工作簿权威会话（含无头会话），供 Save All 与关闭守卫兜底。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-385
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=WorkbookSessionStore | out=DirtyXlsxSessionList | does_not=own_decision
+ */
 export async function listDirtyXlsxSessions(): Promise<XlsxSessionSnapshot[]> {
   const res = await callCommand<{ sessions?: XlsxSessionSnapshot[] }>("ed.xlsx_list_dirty_sessions", {});
   return Array.isArray(res?.sessions) ? res.sessions : [];
@@ -516,6 +524,14 @@ export async function recalculateXlsxSession(relPath: string): Promise<XlsxRecal
   return callCommand<XlsxRecalculateResult>("ed.xlsx_recalculate_session", { relPath });
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-QUERY-ED-ED-EDIT-386
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndRangeQuery | out=XlsxSessionRangeData | does_not=own_decision
+ */
 export async function readXlsxSessionRange(params: {
   relPath: string;
   sheetId: string;
@@ -545,10 +561,26 @@ export async function commitXlsxTransaction(params: {
   return callCommand<XlsxMutationResult>("ed.xlsx_commit_tx", params);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-336
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=WorkbookRelPath | out=XlsxMutationResult | does_not=own_workbook_truth
+ */
 export async function undoXlsxSession(relPath: string): Promise<XlsxMutationResult> {
   return callCommand<XlsxMutationResult>("ed.xlsx_undo", { relPath });
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-337
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=WorkbookRelPath | out=XlsxMutationResult | does_not=own_workbook_truth
+ */
 export async function redoXlsxSession(relPath: string): Promise<XlsxMutationResult> {
   return callCommand<XlsxMutationResult>("ed.xlsx_redo", { relPath });
 }
@@ -568,6 +600,14 @@ export async function saveXlsxSession(
   return callCommand<XlsxSessionSaveResult>("ed.xlsx_save_session", { relPath, override });
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-338
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=WorkbookRelPath | out=SessionClosedResult | does_not=own_workbook_truth
+ */
 export async function closeXlsxSession(relPath: string): Promise<{ closed: boolean }> {
   return callCommand<{ closed: boolean }>("ed.xlsx_close_session", { relPath });
 }
@@ -624,6 +664,14 @@ export async function applyXlsxStyle(params: {
 /**
  * WP-2.5B · 多区段样式补丁：斑马纹 / 仅外圈粗框线 / 格式刷多格平铺在同一会话事务内提交
  * （单 revision、单 journal，`⌘Z` 一步撤销）。
+ */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-339
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndStyleBatch | out=XlsxMutationResult | does_not=own_workbook_truth
  */
 export async function applyXlsxStyleBatch(params: {
   relPath: string;
@@ -689,6 +737,14 @@ export async function setXlsxLayout(params: {
   return callCommand<XlsxSessionSnapshot>("ed.xlsx_set_layout", params);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-340
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathSheetIdAndName | out=XlsxSessionSnapshot | does_not=own_workbook_truth
+ */
 export async function duplicateXlsxSheet(
   relPath: string,
   sheetId: string,
@@ -715,10 +771,26 @@ export async function mutateXlsxGrid(params: {
   return callCommand<XlsxSessionSnapshot>("ed.xlsx_mutate_grid", params);
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-341
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndSheetName | out=XlsxSessionSnapshot | does_not=own_workbook_truth
+ */
 export async function addXlsxSheet(relPath: string, sheetName: string): Promise<XlsxSessionSnapshot> {
   return callCommand<XlsxSessionSnapshot>("ed.xlsx_add_sheet", { relPath, sheetName });
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-342
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathSheetIdAndName | out=XlsxSessionSnapshot | does_not=own_workbook_truth
+ */
 export async function renameXlsxSheet(
   relPath: string,
   sheetId: string,
@@ -727,6 +799,14 @@ export async function renameXlsxSheet(
   return callCommand<XlsxSessionSnapshot>("ed.xlsx_rename_sheet", { relPath, sheetId, newName });
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-343
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=RelPathAndSheetId | out=XlsxSessionSnapshot | does_not=own_workbook_truth
+ */
 export async function deleteXlsxSheet(relPath: string, sheetId: string): Promise<XlsxSessionSnapshot> {
   return callCommand<XlsxSessionSnapshot>("ed.xlsx_delete_sheet", { relPath, sheetId });
 }
@@ -779,6 +859,14 @@ export async function listXlsxProposalCounts(): Promise<Record<string, number>> 
 }
 
 /** 0-based 列索引转 A1 列名（0 -> A, 25 -> Z, 26 -> AA）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-087
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ZeroBasedColumnIndex | out=ColumnLetters | does_not=own_decision
+ */
 export function colIndexToLetters0(col: number): string {
   let n = col + 1;
   let out = "";
@@ -791,6 +879,14 @@ export function colIndexToLetters0(col: number): string {
 }
 
 /** 0-based (row, col) 转 A1 地址。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-088
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RowAndColumnIndices | out=A1AddressText | does_not=own_decision
+ */
 export function formatA1Address(row: number, col: number): string {
   return `${colIndexToLetters0(col)}${row + 1}`;
 }

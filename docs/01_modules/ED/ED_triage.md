@@ -602,3 +602,19 @@ codes: UTIL-ED-ED-EDIT-085
 已采取动作: 保留纯工具标注；命令可用性语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-087
+文件: src/services/xlsxService.ts
+分类: VALID_EMPTY
+原因: colIndexToLetters0 为纯地址格式换算（列号↔字母、A1 地址），无文档业务策略所有权；地址语义归 BR-DE-DATA-004 的调用方。
+已采取动作: 保留纯工具标注；表格地址契约归调用方与 BR-SYS-I-P-05。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-088
+文件: src/services/xlsxService.ts
+分类: VALID_EMPTY
+原因: formatA1Address 为纯地址格式换算（列号↔字母、A1 地址），无文档业务策略所有权；地址语义归 BR-DE-DATA-004 的调用方。
+已采取动作: 保留纯工具标注；表格地址契约归调用方与 BR-SYS-I-P-05。
+需要人类介入: 否
+已解决: 否
