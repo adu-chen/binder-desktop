@@ -18,7 +18,7 @@ import {
 } from "../../store/agStore";
 import { workspaceShell } from "../../store/workspaceShell";
 import { modelKey, modelStore, resolveVisionSupport, useModelStore } from "../../store/modelStore";
-import { cancelActiveTurn, listPresetModels, startTurn } from "../../services/agService";
+import { cancelActiveTurn, compactSession, forkSession, listPresetModels, startTurn } from "../../services/agService";
 import { EditQueueBar } from "./EditQueueBar";
 import { useWsStore } from "../../store/wsStore";
 import {
@@ -300,6 +300,16 @@ function payloadFromTransfer(dataTransfer: DataTransfer): ReferencePayload | nul
  */
 const HIDE_CAPTURE_WINDOW_KEY = "binder.ag.hideCaptureWindow";
 
+function formatTokenCount(tokens: number | null | undefined): string {
+  const value = tokens ?? 0;
+  if (value <= 0) return "0";
+  if (value >= 1_000) {
+    const k = value / 1_000;
+    return `${k >= 100 ? Math.round(k) : k.toFixed(1)}K`;
+  }
+  return String(value);
+}
+
 export function Composer() {
   const {
     sessionId,
@@ -355,6 +365,11 @@ export function Composer() {
     const wsId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
     return loadPersistedComposerDraft(wsId, sessionId) ?? inMemory ?? emptyComposerDraft();
   });
+  const activeSessionId = useAgStoreSelector((state) => state.activeSessionId);
+  const contextBudget = useAgStoreSelector((state) => state.contextBudget);
+  const [contextMenuOpen, setContextMenuOpen] = useState(false);
+  const [contextBusy, setContextBusy] = useState(false);
+  const [contextNote, setContextNote] = useState<string | null>(null);
   const attachmentsRef = useRef<StagedAttachmentRef[]>(draft.attachments ?? []);
   attachmentsRef.current = draft.attachments ?? [];
   const [atQuery, setAtQuery] = useState<MentionQuery | null>(null);
@@ -1531,6 +1546,74 @@ export function Composer() {
                       <span>添加或管理模型</span>
                     </button>
                   </div>
+                </div>
+              )}
+            </div>
+            <div className="cbar-wrap cbar-wrap-context">
+              <button
+                type="button"
+                className="cbar-btn cbar-btn-context"
+                title="上下文占用：可整理压缩或创建会话分支"
+                aria-label="上下文占用"
+                aria-haspopup="menu"
+                aria-expanded={contextMenuOpen}
+                onClick={() => setContextMenuOpen((open) => !open)}
+              >
+                <span className="cbar-ctx-text">
+                  {contextBudget ? formatTokenCount(contextBudget.usedTokens) : "上下文"}
+                </span>
+              </button>
+              {contextMenuOpen && (
+                <div className="cbar-pop cbar-pop-context" role="menu" aria-label="上下文操作">
+                  <div className="cbar-pop-hd">
+                    <span className="cbar-pop-hd-title">上下文</span>
+                    <span className="cbar-pop-hd-count">
+                      {contextBudget
+                        ? `${formatTokenCount(contextBudget.usedTokens)} / ${formatTokenCount(contextBudget.contextWindow)}`
+                        : "尚未测量"}
+                    </span>
+                  </div>
+                  <div className="cbar-pop-list">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="cbar-pop-item"
+                      disabled={contextBusy}
+                      onClick={() => {
+                        if (contextBusy) return;
+                        setContextBusy(true);
+                        void compactSession(activeSessionId)
+                          .then((result) => setContextNote(
+                            `已整理：${formatTokenCount(result.beforeTokens)} → ${formatTokenCount(result.afterTokens)}`,
+                          ))
+                          .catch((error: unknown) => setContextNote(
+                            error instanceof Error ? error.message : String(error),
+                          ))
+                          .finally(() => setContextBusy(false));
+                      }}
+                    >
+                      <span>整理压缩</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="cbar-pop-item"
+                      disabled={contextBusy}
+                      onClick={() => {
+                        if (contextBusy) return;
+                        setContextBusy(true);
+                        void forkSession(activeSessionId)
+                          .then((result) => setContextNote(`已创建分支：${result.session.title}`))
+                          .catch((error: unknown) => setContextNote(
+                            error instanceof Error ? error.message : String(error),
+                          ))
+                          .finally(() => setContextBusy(false));
+                      }}
+                    >
+                      <span>创建分支</span>
+                    </button>
+                  </div>
+                  {contextNote && <div className="cbar-pop-note">{contextNote}</div>}
                 </div>
               )}
             </div>

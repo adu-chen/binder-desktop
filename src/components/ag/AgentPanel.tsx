@@ -62,6 +62,8 @@ interface SessionTabMeta {
   placeholder?: boolean;
   createdAt: number;
   messageCount: number;
+  /** Session Fork 谱系：来源会话 id（null 表示根会话）。 */
+  parentSessionId?: string;
 }
 
 function formatSessionTime(ts: number): string {
@@ -112,6 +114,7 @@ function samePanelSlice(a: AgentPanelSlice, b: AgentPanelSlice): boolean {
       || x.placeholder !== y.placeholder
       || x.createdAt !== y.createdAt
       || x.messageCount !== y.messageCount
+      || x.parentSessionId !== y.parentSessionId
     ) {
       return false;
     }
@@ -143,6 +146,7 @@ export function AgentPanel() {
         placeholder: s.placeholder,
         createdAt: s.createdAt,
         messageCount: s.messages.length,
+        parentSessionId: s.parentSessionId,
       })),
       activeSessionId: state.activeSessionId,
       runningSessionIds: Object.keys(state.activeTurns).sort(),
@@ -256,6 +260,20 @@ export function AgentPanel() {
               onClick={() => switchAgentSession(s.id)}
               title={s.title}
             >
+              {s.parentSessionId && (
+                <button
+                  type="button"
+                  className="agtab-branch"
+                  aria-label="分支来源"
+                  title="来自原会话 · 点击跳回"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    switchAgentSession(s.parentSessionId as string);
+                  }}
+                >
+                  分支
+                </button>
+              )}
               <span className="agtab-title">{s.title}</span>
               <button
                 className="agtab-x"

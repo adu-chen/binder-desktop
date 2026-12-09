@@ -278,7 +278,7 @@ function dockStatusForProjection(status: TaskRunViewStatus): { label: string; to
     case "failed":
       return { label: "执行失败", tone: "fail" };
     case "interrupted":
-      return { label: "已中断 · 需要重新计划", tone: "fail" };
+      return { label: "已中断 · 点击「继续任务」将带入检查点、计划进度与未决变更", tone: "fail" };
     case "completed":
       return { label: "已结束 · 已完成", tone: "done" };
     case "cancelled":

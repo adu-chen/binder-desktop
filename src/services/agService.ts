@@ -140,6 +140,7 @@ export type AgTurnEvent = AgTurnEventEnvelope & (
   | { type: "tool_result"; toolCallId: string; toolName: string; result: string; success: boolean; evidenceIds: string[]; diagnostic?: AgentFailureDiagnostic; executionReceipt?: unknown }
   | { type: "diff_proposed"; diffId: string; proposalBatchId: string; groupIndex: number; groupCount: number; relPath: string; taskRunId?: string }
   | { type: "step_progress"; action: string; label: string; detail?: string }
+  | { type: "session_context_budget"; sessionId: string; usedTokens: number; contextWindow: number; compactedCount: number; hasCheckpoint: boolean }
   | { type: "decision_request_proposed"; requestId: string; kind: string; payload: unknown }
   | { type: "decision_request_resolved"; requestId: string; outcome: string }
   | { type: "clarification_required"; text: string }
@@ -1505,6 +1506,50 @@ export async function inspectTurnEffects(sessionId: string, turnId: string): Pro
   }).join("\n");
 }
 
+
+export interface CompactSessionResult {
+  beforeTokens: number;
+  afterTokens: number;
+  compactionCount: number;
+}
+
+/** AG-SESSION-UX-FORK-01：用户手动「整理压缩」；只改 Model View 检查点，UI 消息流保持完整。 */
+export async function compactSession(sessionId: string): Promise<CompactSessionResult> {
+  const snapshot = agStore.getSnapshot();
+  const previous = snapshot.contextBudgets?.[sessionId];
+  const res = await dispatchCall<CompactSessionResult>("ag.compact_session", { sessionId });
+  agStore.setContextBudget({
+    sessionId,
+    usedTokens: res.afterTokens ?? previous?.usedTokens ?? 0,
+    contextWindow: previous?.contextWindow ?? 0,
+    compactedCount: res.compactionCount ?? previous?.compactedCount ?? 0,
+    hasCheckpoint: true,
+  });
+  return res;
+}
+
+export interface ForkSessionResult {
+  session: {
+    sessionId: string;
+    title: string;
+    parentSessionId?: string | null;
+    forkedFromTurnId?: string | null;
+    openIndex?: number;
+    mode?: string;
+  };
+  summaryPreview: string;
+}
+
+/** AG-SESSION-UX-FORK-01：创建会话分支；原会话不做任何修改，返回新分支供 UI 切换。 */
+export async function forkSession(sourceSessionId: string, title?: string): Promise<ForkSessionResult> {
+  const res = await dispatchCall<ForkSessionResult>("ag.fork_session", {
+    sourceSessionId,
+    ...(title ? { title } : {}),
+  });
+  await hydrateAgentHistory();
+  return res;
+}
+
 export async function hydrateAgentHistory(): Promise<void> {
   const originEpoch = currentWorkspaceEpoch();
   const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
@@ -2315,6 +2360,16 @@ async function startTurnWithOptions(
           });
           // 任务开始/推进时同步刷新 TaskRun 与 TaskPlan，确保顶部任务编排栏即时出现并更新进度。
           scheduleTaskProgressRefresh(sessionId);
+          break;
+        case "session_context_budget":
+          // AG-SESSION-UX-FORK-01：每轮装配后的冷静上下文占用；按会话隔离，绝不触发上限红警或阻断发送。
+          agStore.setContextBudget({
+            sessionId: ev.sessionId,
+            usedTokens: ev.usedTokens,
+            contextWindow: ev.contextWindow,
+            compactedCount: ev.compactedCount,
+            hasCheckpoint: ev.hasCheckpoint,
+          });
           break;
         case "decision_request_proposed":
           // AwaitingDecision 是原 AgentTurn 的非终态等待；保存稳定身份并释放输入门控。

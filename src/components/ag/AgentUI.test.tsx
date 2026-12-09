@@ -10,6 +10,7 @@ import { startReferenceDrag } from "../../services/referenceDrag";
 import { LONG_TEXT_REF_THRESHOLD, REFERENCE_MIME, type ReferencePayload } from "../../services/referencePayload";
 import { deleteAgentSession, startTurn } from "../../services/agService";
 import { AgentPanel } from "./AgentPanel";
+import { toSession } from "../../services/agTurnProjector";
 import { acctStore } from "../../store/acctStore";
 import { onBinderEvent } from "../../services/binderEvents";
 import { AutocompleteOverlay } from "./AutocompleteOverlay";
@@ -62,6 +63,8 @@ const agServiceMock = vi.hoisted(() => ({
   inspectTurnEffects: vi.fn(),
   continueSavedResourceGroup: vi.fn(),
   refreshSessionTaskRuns: vi.fn(),
+  compactSession: vi.fn(),
+  forkSession: vi.fn(),
 }));
 
 vi.mock("../../services/agService", () => ({
@@ -78,6 +81,8 @@ vi.mock("../../services/agService", () => ({
   inspectTurnEffects: agServiceMock.inspectTurnEffects,
   continueSavedResourceGroup: agServiceMock.continueSavedResourceGroup,
   refreshSessionTaskRuns: agServiceMock.refreshSessionTaskRuns,
+  compactSession: agServiceMock.compactSession,
+  forkSession: agServiceMock.forkSession,
 }));
 
 vi.mock("../../services/deService", () => ({
@@ -157,6 +162,8 @@ beforeEach(() => {
   agServiceMock.continueSavedResourceGroup.mockReset();
   agServiceMock.refreshSessionTaskRuns.mockReset();
   agServiceMock.refreshSessionTaskRuns.mockResolvedValue(undefined);
+  agServiceMock.compactSession.mockReset();
+  agServiceMock.forkSession.mockReset();
   agStore.reset();
   wsStore.reset();
 });
@@ -3051,5 +3058,66 @@ describe("Wave 2 F4：多段恢复耗时、TaskRunDock 计划进度与 Composer 
     expect(agStore.clearTurnPendingDecision(sessionId, "t-term")).toBe(true);
     expect(agStore.getSnapshot().pendingDecisions[sessionId]).toBeUndefined();
     deStore.reset();
+  });
+});
+
+describe("Composer · 上下文占用与会话分支（AG-SESSION-UX-FORK-01）", () => {
+  // covers: BR-AG-PERSIST-001
+  it("shows a calm context capsule without any ceiling warning", () => {
+    const sessionId = agStore.newSession();
+    agStore.setContextBudget({
+      sessionId,
+      usedTokens: 34_200,
+      contextWindow: 126_000,
+      compactedCount: 1,
+      hasCheckpoint: true,
+    });
+    const { container } = renderComposer();
+    expect(screen.getByLabelText("上下文占用")).toBeTruthy();
+    expect(container.textContent).toContain("34.2K");
+    expect(container.textContent).not.toMatch(/上限|即将满|请换窗|接近上限/);
+  });
+
+  // covers: BR-AG-PERSIST-001
+  it("compacts the model view without clearing the visible message flow", async () => {
+    const sessionId = agStore.newSession();
+    agStore.pushMessage(sessionId, { id: "ctx-m1", role: "user", content: "整理前的消息" } as Parameters<typeof agStore.pushMessage>[1]);
+    agServiceMock.compactSession.mockResolvedValue({ beforeTokens: 9_000, afterTokens: 1_200, compactionCount: 1 });
+    renderComposer();
+    fireEvent.click(screen.getByLabelText("上下文占用"));
+    fireEvent.click(await screen.findByText("整理压缩"));
+    await waitFor(() => expect(agServiceMock.compactSession).toHaveBeenCalledWith(sessionId));
+    const session = agStore.getSnapshot().sessions.find((candidate) => candidate.id === sessionId);
+    expect(session?.messages.map((message) => message.content)).toContain("整理前的消息");
+  });
+
+  // covers: BR-AG-PERSIST-001
+  it("keeps the source session and returns a branch carrying lineage", async () => {
+    const sourceSessionId = agStore.newSession();
+    agServiceMock.forkSession.mockResolvedValue({
+      session: { sessionId: "s-branch", title: "来源 · 分支", parentSessionId: sourceSessionId, forkedFromTurnId: "t-9" },
+      summaryPreview: "摘要",
+    });
+    renderComposer();
+    fireEvent.click(screen.getByLabelText("上下文占用"));
+    fireEvent.click(await screen.findByText("创建分支"));
+    await waitFor(() => expect(agServiceMock.forkSession).toHaveBeenCalledWith(sourceSessionId));
+    // 原会话不得被归档或删除。
+    expect(agStore.getSnapshot().sessions.some((session) => session.id === sourceSessionId && !session.archived)).toBe(true);
+    // 新分支经 DTO 映射后携带谱系，供标签栏「分支」标识与一键跳回原会话。
+    const branch = toSession({
+      session_id: "s-branch",
+      title: "来源 · 分支",
+      mode: "edit",
+      archived: false,
+      open_index: 1,
+      is_active: false,
+      created_at: 1,
+      updated_at: 1,
+      parent_session_id: sourceSessionId,
+      forked_from_turn_id: "t-9",
+    });
+    expect(branch.parentSessionId).toBe(sourceSessionId);
+    expect(branch.forkedFromTurnId).toBe("t-9");
   });
 });

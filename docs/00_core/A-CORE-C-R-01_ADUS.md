@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T07:52:41.806Z -->
+<!-- 最后生成时间：2026-12-09T08:34:11.768Z -->
 
 ### 模块编码表
 
@@ -194,7 +194,7 @@
 | REQ-KB-002 | 内容入库 | KB | active | 支持从 workspace 文档与外部文本入库建条目；入库为用户主动操作（AI 不静默建库）；入库内容可溯源到来源 | docs/01_modules/KB/A-KB-M-D-01_知识库功能需求描述.md |
 | REQ-KB-003 | 检索召回供给 | KB | active | 按查询/相关性向后续 Agent Profile 召回知识条目；`agent-edit-1.0` 不自动召回，仅消费用户显式选择且经 REF 规范化的知识引用（含来源标识，AG 负责预算裁剪）；已删除条目不召回，无悬空供给 | docs/01_modules/KB/A-KB-M-D-01_知识库功能需求描述.md |
 | REQ-KB-004 | 离线与不上云 | KB | active | 知识库数据全部本地存储、离线可用（存储/组织/检索均不依赖在线）；不因检索或注入将库内容上行云端 | docs/01_modules/KB/A-KB-M-D-01_知识库功能需求描述.md |
-| REQ-PRV-001 | 原生 docx 只读预览与 EditDraft 入口分流 | PRV | active | 原生 docx（is_bdocx = false）由前端入库 GenOffice 分页渲染引擎（DocxPreview）只读呈现，零外部转换器调用；支持流式纸张排版、分页指示、大文档上限保护与字体替换提示，并提供过渡期 [创建编辑草稿 / 打开编辑草稿]（doc.create_draft(overwrite=false)）入口，文件树/标签页入口覆盖后移除；解析失败呈现明确失败态 | docs/01_modules/PRV/A-PRV-M-D-01_预览输出功能需求描述.md |
+| REQ-PRV-001 | 原生 docx 只读预览与 EditDraft 入口分流 | PRV | active | 原生 docx（is_bdocx = false）由前端仓内原生分页渲染引擎（DocxPreview）只读呈现，零外部转换器调用；支持流式纸张排版、分页指示、大文档上限保护与字体替换提示，并提供过渡期 [创建编辑草稿 / 打开编辑草稿]（doc.create_draft(overwrite=false)）入口，文件树/标签页入口覆盖后移除；解析失败呈现明确失败态 | docs/01_modules/PRV/A-PRV-M-D-01_预览输出功能需求描述.md |
 | REQ-PRV-002 | Excel / PPT 预览（无编辑入口） | PRV | active | workspace 内 Excel/ODS/PPT 文件可只读预览并打印/导出；普通 PPTX、标准 XLSX 新建与可编辑副本的编辑另走 ED | docs/01_modules/PRV/A-PRV-M-D-01_预览输出功能需求描述.md |
 | REQ-PRV-003 | 音视频预览 | PRV | active | workspace 内音视频资源可播放预览（v1 冻结纳入）；解码失败呈现明确失败态；格式支持范围 G2 界定 | docs/01_modules/PRV/A-PRV-M-D-01_预览输出功能需求描述.md |
 | REQ-PRV-004 | 打印与导出 | PRV | active | 预览内容可打印输出与导出（导出格式清单 G2 定，含 docx/md/html/txt/EPUB）；导出文件落 workspace 内（越界拒绝）；编辑文档的打印友好分页呈现由 ED 提供、输出管线归 PRV | docs/01_modules/PRV/A-PRV-M-D-01_预览输出功能需求描述.md |
@@ -586,7 +586,7 @@
 | BR-AG-DATA-003 | DATA | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/doc_review_tools.rs::compare_docs_produces_structured_block_hunks_and_summary, src-tauri/src/ag/doc_review_tools.rs::enhanced_search_text_supports_filters_wildcard_any_term_and_context_blocks, src-tauri/src/ag/edit_runtime_tests.rs::live_editor_base_only_applies_to_current_target, src-tauri/src/ag/edit_runtime_tests.rs::style_ops_with_structured_base_is_not_mixed_payload, src-tauri/src/ag/target_set.rs::append_task_run_targets_with_trace_propagates_turn_id_and_falls_back_to_agent_turns, src-tauri/src/ag/target_set.rs::initial_targets_only_include_current_and_explicit_existing_documents, src-tauri/src/ag/target_set.rs::scope_candidates_are_existing_normalized_new_members_only, src-tauri/src/ag/target_set.rs::task_run_targets_persist_monotonically_with_provenance, src-tauri/src/ag/task.rs::scope_decision_appends_frozen_targets_only_on_confirm, src-tauri/src/ag/task_runtime.rs::completed_create_document_bundle_authorizes_only_after_resource_exists, src-tauri/src/ag/task_runtime.rs::create_empty_docx_decision_confirm_authorizes_target_for_immediate_docx_edit, src-tauri/src/ag/task_runtime.rs::decision_answer_param_trims_bounds_and_ignores_empty, src-tauri/src/ag/task_runtime.rs::scope_decision_route_freezes_normalized_existing_workspace_targets, src-tauri/src/ag/tool_exec.rs::oversized_json_array_truncation_preserves_valid_json_and_summary, src-tauri/src/ag/tool_platform.rs::platform_registry_filters_definitions_and_prompts_by_grant, src-tauri/src/ag/turn_control.rs::clarification_keeps_a_monotonic_edit_target_set_without_creating_task_run, src-tauri/src/ag/turn_tool_loop.rs::write_tool_blocked_synthesizes_blocked_completion_instead_of_edit_tool_required, src-tauri/src/ag/vision_tools.rs::read_image_parses_png_dimensions_encodes_base64_and_gates_vision_models, src-tauri/src/de/generate.rs::de_side_rejects_target_outside_explicit_edit_target_set |
 | BR-AG-VERIFY-001 | VERIFY | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/turn.rs::gate_guard_permits_only_when_passed |
 | BR-AG-STATE-005 | STATE | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/turn_tool_loop.rs::completion_settlement_keeps_partial_active_but_marks_blocked_and_report_only_failed, src-tauri/src/ag/turn_tool_loop.rs::write_tool_blocked_synthesizes_blocked_completion_instead_of_edit_tool_required |
-| BR-AG-PERSIST-001 | PERSIST | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/capability_runtime.rs::failure_after_proposal_commit_boundary_remains_unknown, src-tauri/src/ag/capability_runtime.rs::historical_unknown_with_pre_write_failure_code_no_longer_blocks_new_effect, src-tauri/src/ag/capability_runtime.rs::legacy_proposal_argument_error_requires_no_batch_proof_before_new_effect, src-tauri/src/ag/capability_runtime.rs::owned_port_cancel_and_timeout_preserve_late_real_proposal_without_replay_or_terminal_rewrite, src-tauri/src/ag/capability_runtime.rs::owned_port_duplicate_failure_and_pre_cancel_never_replay_an_effect, src-tauri/src/ag/capability_runtime.rs::owned_port_resource_scan_does_not_block_cancel_or_timeout_terminal_persistence, src-tauri/src/ag/capability_runtime.rs::proposal_parameter_failure_before_commit_is_not_an_unknown_effect, src-tauri/src/ag/capability_runtime.rs::resolved_pending_diff_clears_stale_unknown_effect, src-tauri/src/ag/history.rs::checkpoint_roundtrip_survives_reload_and_density_updates, src-tauri/src/ag/history.rs::delete_session_cascades_checkpoint_rows, src-tauri/src/ag/history.rs::delete_session_removes_only_selected_agent_session_history, src-tauri/src/ag/history.rs::file_database_reopen_preserves_history_but_never_restores_execution_authority, src-tauri/src/ag/history.rs::persisted_turn_preserves_assistant_usage_timestamps_and_continuation_roundtrip, src-tauri/src/ag/history.rs::session_fork_lineage_roundtrips_and_defaults_to_none, src-tauri/src/ag/history.rs::sessions_and_turns_roundtrip_by_workspace_and_session, src-tauri/src/ag/history.rs::soft_archive_marks_oldest_inactive_session_when_payloads_exceed_limit, src-tauri/src/ag/turn_events.rs::append_only_sequence_filters_internal_events_and_freezes_after_terminal, src-tauri/src/ag/turn_events.rs::safe_event_query_is_workspace_scoped_and_committed_rows_cannot_update, src-tauri/src/db/mod.rs::migration_v20_preserves_real_seven_column_events_from_v18_and_v19, src-tauri/src/db/mod.rs::migration_v20_rolls_back_missing_identity_and_conflicting_facts, src/services/agRuntime.test.ts::deletes one persisted agent session and persists remaining metadata, src/services/agRuntime.test.ts::hydrates turn messages, inline tool summaries, and diff refs without reviving missing diffs, src/services/agRuntime.test.ts::启动错误单独持久化，保持未完成且不进入下轮模型历史, src/services/agRuntime.test.ts::无工具/无 diff 的纯文本回合产生单一 text 段并透传 done.usage, src/services/agRuntime.test.ts::旧错误缓存从原事件恢复失败正文，去重且忽略跨回合及终态后片段，不恢复执行权, src/services/agRuntime.test.ts::重启将 failure 恢复到未完成提示，保持 assistant 正文原样且不自动续跑 |
+| BR-AG-PERSIST-001 | PERSIST | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/capability_runtime.rs::failure_after_proposal_commit_boundary_remains_unknown, src-tauri/src/ag/capability_runtime.rs::historical_unknown_with_pre_write_failure_code_no_longer_blocks_new_effect, src-tauri/src/ag/capability_runtime.rs::legacy_proposal_argument_error_requires_no_batch_proof_before_new_effect, src-tauri/src/ag/capability_runtime.rs::owned_port_cancel_and_timeout_preserve_late_real_proposal_without_replay_or_terminal_rewrite, src-tauri/src/ag/capability_runtime.rs::owned_port_duplicate_failure_and_pre_cancel_never_replay_an_effect, src-tauri/src/ag/capability_runtime.rs::owned_port_resource_scan_does_not_block_cancel_or_timeout_terminal_persistence, src-tauri/src/ag/capability_runtime.rs::proposal_parameter_failure_before_commit_is_not_an_unknown_effect, src-tauri/src/ag/capability_runtime.rs::resolved_pending_diff_clears_stale_unknown_effect, src-tauri/src/ag/history.rs::checkpoint_roundtrip_survives_reload_and_density_updates, src-tauri/src/ag/history.rs::delete_session_cascades_checkpoint_rows, src-tauri/src/ag/history.rs::delete_session_removes_only_selected_agent_session_history, src-tauri/src/ag/history.rs::file_database_reopen_preserves_history_but_never_restores_execution_authority, src-tauri/src/ag/history.rs::persisted_turn_preserves_assistant_usage_timestamps_and_continuation_roundtrip, src-tauri/src/ag/history.rs::session_fork_lineage_roundtrips_and_defaults_to_none, src-tauri/src/ag/history.rs::sessions_and_turns_roundtrip_by_workspace_and_session, src-tauri/src/ag/history.rs::soft_archive_marks_oldest_inactive_session_when_payloads_exceed_limit, src-tauri/src/ag/turn_events.rs::append_only_sequence_filters_internal_events_and_freezes_after_terminal, src-tauri/src/ag/turn_events.rs::safe_event_query_is_workspace_scoped_and_committed_rows_cannot_update, src-tauri/src/db/mod.rs::migration_v20_preserves_real_seven_column_events_from_v18_and_v19, src-tauri/src/db/mod.rs::migration_v20_rolls_back_missing_identity_and_conflicting_facts, src/components/ag/AgentUI.test.tsx::compacts the model view without clearing the visible message flow, src/components/ag/AgentUI.test.tsx::keeps the source session and returns a branch carrying lineage, src/components/ag/AgentUI.test.tsx::shows a calm context capsule without any ceiling warning, src/services/agRuntime.test.ts::deletes one persisted agent session and persists remaining metadata, src/services/agRuntime.test.ts::hydrates turn messages, inline tool summaries, and diff refs without reviving missing diffs, src/services/agRuntime.test.ts::启动错误单独持久化，保持未完成且不进入下轮模型历史, src/services/agRuntime.test.ts::无工具/无 diff 的纯文本回合产生单一 text 段并透传 done.usage, src/services/agRuntime.test.ts::旧错误缓存从原事件恢复失败正文，去重且忽略跨回合及终态后片段，不恢复执行权, src/services/agRuntime.test.ts::重启将 failure 恢复到未完成提示，保持 assistant 正文原样且不自动续跑 |
 | BR-AG-UI-001 | UI | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src/components/ag/AgentUI.test.tsx::W2-B：decision 片段按回合时序展示问题、选项与自由输入, src/components/ag/AgentUI.test.tsx::W2-C：同一 requestId 的决策回执只写一次，取消回执同样保留, src/components/ag/AgentUI.test.tsx::batch entry preserves real receipts, stops on mismatch and does not manufacture a pass, src/components/ag/AgentUI.test.tsx::exposes production read recovery paths through the existing isolated selector, src/components/ag/AgentUI.test.tsx::keeps successor request and action when the old submission finishes, src/components/ag/AgentUI.test.tsx::labels automatic decision continuation as core evidence rather than a user click, src/components/ag/AgentUI.test.tsx::releases the verification controls after a cancelled follow-up and permits another run, src/components/ag/AgentUI.test.tsx::selects the isolated budget scenario and separates internal counts from safe events, src/components/ag/AgentUI.test.tsx::sends cancellation only to its verification identity and retains transport failure, src/components/ag/AgentUI.test.tsx::shows actual receipts without declaring business success and blocks double start, src/components/ag/AgentUI.test.tsx::多段决策恢复复用原助手消息时，耗时按首段 startedAt 到终段 completedAt 统计（不冻结于首段挂起时刻）, src/components/ag/AgentUI.test.tsx::按 turnId 回填 done 事件的 token 用量后，末条消息页脚稳定展示 ↑xxxk ↓xxk, src/services/agRuntime.test.ts::projects cancel/decline as a receipt without answer fields, src/services/agRuntime.test.ts::执行回执投影与工具身份绑定，畸形回执不冒充成功且不触发重试 |
 | BR-AG-STATE-002 | STATE | AG-TOOL | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/capability_runtime.rs::failure_after_proposal_commit_boundary_remains_unknown, src-tauri/src/ag/capability_runtime.rs::historical_unknown_with_pre_write_failure_code_no_longer_blocks_new_effect, src-tauri/src/ag/capability_runtime.rs::legacy_proposal_argument_error_requires_no_batch_proof_before_new_effect, src-tauri/src/ag/capability_runtime.rs::owned_port_cancel_and_timeout_preserve_late_real_proposal_without_replay_or_terminal_rewrite, src-tauri/src/ag/capability_runtime.rs::owned_port_duplicate_failure_and_pre_cancel_never_replay_an_effect, src-tauri/src/ag/capability_runtime.rs::owned_port_resource_scan_does_not_block_cancel_or_timeout_terminal_persistence, src-tauri/src/ag/capability_runtime.rs::proposal_parameter_failure_before_commit_is_not_an_unknown_effect, src-tauri/src/ag/capability_runtime.rs::resolved_pending_diff_clears_stale_unknown_effect, src-tauri/src/ag/edit_runtime_tests.rs::block_ops_rejects_conflicting_anchor_usage, src-tauri/src/ag/edit_runtime_tests.rs::guard_propose_edit_target_rejects_non_existent_path, src-tauri/src/ag/model_output.rs::fixed_transport_native_tools_run_real_argument_and_control_validation, src-tauri/src/ag/model_output.rs::response_control_is_shared_without_requiring_domain_argument_duplicates, src-tauri/src/ag/task_runtime.rs::create_empty_docx_decision_confirm_authorizes_target_for_immediate_docx_edit, src-tauri/src/ag/tool.rs::cancel_aborts_from_any_active_state, src-tauri/src/ag/tool.rs::loop_error_aborts_from_any_active_state, src-tauri/src/ag/tool.rs::loop_validate_inject_limit_and_terminals, src-tauri/src/ag/tool.rs::validate_rejects_unregistered_overreach_and_direct_write, src-tauri/src/ag/tool_exec.rs::read_deadline_cancellation_and_late_results_do_not_become_success, src-tauri/src/ag/tool_platform.rs::hosted_tools_never_enter_sync_parallel_read_prefetch_pool, src-tauri/src/ag/tool_platform.rs::pipeline_enforces_monotonic_guard_even_after_allow_pre_hook, src-tauri/src/ag/tool_registry.rs::common_parameter_contract_rejects_shape_without_consuming_effects, src-tauri/src/ag/turn_loop_batch.rs::cross_file_writes_continue_serially_while_same_file_or_unknown_target_early_stops, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_action_handoff_corrects_before_prose_and_supports_explicit_stages, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_duplicate_tool_identity_never_reexecutes_or_partially_runs_batch, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_permission_rejection_and_execution_failure_remain_distinct, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_real_glob_reassembles_regates_and_finishes_once, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_text_tool_action_cannot_execute_and_correction_uses_native_channel, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_v2_loading_editor_allows_chat_glob_and_only_reads_acquired_logical_state, src-tauri/src/ag/turn_runtime.rs::output_length_freezes_execution_and_delivers_one_failure_baseline_with_actual_capacity, src-tauri/src/ag/turn_tool_dispatch.rs::autonomous_create_document_auto_executes_with_operation_items_and_guards_dirty_delete, src-tauri/src/ag/turn_tool_loop.rs::correction_final_only_distinguishes_read_and_non_read_calls, src-tauri/src/ag/turn_tool_loop.rs::multi_tool_call_batch_uses_transition_instead_of_direct_state_reset, src-tauri/src/ag/turn_tool_loop.rs::production_max_tool_loop_rounds_matches_core_engine_limit, src-tauri/src/ag/turn_tool_loop.rs::production_tool_loop_has_one_transition_validated_state_broadcast_owner, src-tauri/src/ag/turn_tool_loop.rs::repeat_tool_call_detector_canonicalizes_keys_and_escalates_at_3_and_5, src-tauri/src/ag/turn_tool_loop.rs::write_barrier_segment_planner_splits_mixed_read_and_write_batches, src/components/ag/AgentUI.test.tsx::按会话记住显式选择，重启恢复，新会话保持默认协作，损坏偏好回落标准 |
 | BR-AG-DATA-011 | DATA | AG-TOOL | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/turn_tool_loop.rs::tool_receipt_projection_binds_grant_identity_and_actual_products |
@@ -1024,17 +1024,17 @@
 | BR-AG-DATA-008-DATA-AG-AG-TURN-041, BR-ED-DATA-008-DATA-AG-AG-TURN-041, BR-SYS-DATA-008-DATA-AG-AG-TURN-041 | DATA | BR-AG-DATA-008, BR-ED-DATA-008, BR-SYS-DATA-008 term_ref: TERM-AG-020 | src/services/agContextCollector.ts | 126 | - |
 | BR-AG-DATA-008-DATA-AG-AG-TURN-054, BR-SYS-DATA-008-DATA-AG-AG-TURN-054 | DATA | BR-AG-DATA-008, BR-SYS-DATA-008 term_ref: TERM-AG-020 | src/services/agContextCollector.ts | 395 | AG-TOOL |
 | BR-AG-DATA-001-EFFECT-AG-AG-TURN-005 | EFFECT | BR-AG-DATA-001 term_ref: TERM-DOC-003, TERM-ED-008 | src/services/agContextCollector.ts | 598 | - |
-| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-006, BR-AG-DATA-001-EFFECT-AG-AG-TURN-006 | EFFECT | BR-SYS-STATE-008, BR-AG-DATA-001 term_ref: TERM-AG-015, TERM-ED-008 | src/services/agService.ts | 893 | DE-DIFF, ED-EDIT |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-060, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-060 | EFFECT | BR-SYS-STATE-007, BR-SYS-STATE-008 term_ref: TERM-AG-017, TERM-AG-001 | src/services/agService.ts | 1009 | IPC-CALL |
-| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-067, BR-SYS-STATE-007-QUERY-AG-AG-TURN-067 | QUERY | BR-AG-PERSIST-001, BR-SYS-STATE-007 | src/services/agService.ts | 1421 | - |
-| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-068, BR-SYS-STATE-007-QUERY-AG-AG-TURN-068 | QUERY | BR-AG-PERSIST-001, BR-SYS-STATE-007 | src/services/agService.ts | 1460 | IPC-CALL |
-| BR-AG-OBS-001-EFFECT-AG-AG-TURN-035, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-035, BR-AG-STATE-001-EFFECT-AG-AG-TURN-035 | EFFECT | BR-AG-OBS-001, BR-SYS-STATE-007, BR-AG-STATE-001 term_ref: TERM-AG-001 | src/services/agService.ts | 1642 | - |
+| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-006, BR-AG-DATA-001-EFFECT-AG-AG-TURN-006 | EFFECT | BR-SYS-STATE-008, BR-AG-DATA-001 term_ref: TERM-AG-015, TERM-ED-008 | src/services/agService.ts | 894 | DE-DIFF, ED-EDIT |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-060, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-060 | EFFECT | BR-SYS-STATE-007, BR-SYS-STATE-008 term_ref: TERM-AG-017, TERM-AG-001 | src/services/agService.ts | 1010 | IPC-CALL |
+| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-067, BR-SYS-STATE-007-QUERY-AG-AG-TURN-067 | QUERY | BR-AG-PERSIST-001, BR-SYS-STATE-007 | src/services/agService.ts | 1422 | - |
+| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-068, BR-SYS-STATE-007-QUERY-AG-AG-TURN-068 | QUERY | BR-AG-PERSIST-001, BR-SYS-STATE-007 | src/services/agService.ts | 1461 | IPC-CALL |
+| BR-AG-OBS-001-EFFECT-AG-AG-TURN-035, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-035, BR-AG-STATE-001-EFFECT-AG-AG-TURN-035 | EFFECT | BR-AG-OBS-001, BR-SYS-STATE-007, BR-AG-STATE-001 term_ref: TERM-AG-001 | src/services/agService.ts | 1687 | - |
 | BR-AG-OBS-002-GUARD-AG-AG-TURN-107 | GUARD | BR-AG-OBS-002 term_ref: TERM-AG-001 | src/services/feDevLog.ts | 75 | AG-VISUAL-WORKBENCH |
 | BR-AG-OBS-003-EFFECT-AG-AG-TURN-108 | EFFECT | BR-AG-OBS-003 term_ref: TERM-AG-001 | src/services/feDevLog.ts | 121 | AG-VISUAL-WORKBENCH |
 | BR-AG-OBS-003-EFFECT-AG-AG-TURN-110 | EFFECT | BR-AG-OBS-003 term_ref: TERM-AG-001 | src/services/feDevLog.ts | 140 | AG-VISUAL-WORKBENCH |
 | BR-AG-OBS-002-EFFECT-AG-AG-TURN-109, BR-AG-OBS-003-EFFECT-AG-AG-TURN-109 | EFFECT | BR-AG-OBS-002, BR-AG-OBS-003 term_ref: TERM-AG-001 | src/services/feDevLog.ts | 157 | AG-VISUAL-WORKBENCH |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-059, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-059 | EFFECT | BR-SYS-STATE-007, BR-SYS-STATE-008 term_ref: TERM-AG-017 | src/store/agStore.ts | 762 | - |
-| BR-AG-OBS-001-EFFECT-AG-AG-TURN-042, BR-AG-STATE-001-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-042 | EFFECT | BR-AG-OBS-001, BR-AG-STATE-001, BR-SYS-STATE-007, BR-SYS-STATE-008 term_ref: TERM-AG-022 | src/store/agStore.ts | 864 | - |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-059, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-059 | EFFECT | BR-SYS-STATE-007, BR-SYS-STATE-008 term_ref: TERM-AG-017 | src/store/agStore.ts | 788 | - |
+| BR-AG-OBS-001-EFFECT-AG-AG-TURN-042, BR-AG-STATE-001-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-042 | EFFECT | BR-AG-OBS-001, BR-AG-STATE-001, BR-SYS-STATE-007, BR-SYS-STATE-008 term_ref: TERM-AG-022 | src/store/agStore.ts | 890 | - |
 | BR-AG-DATA-020-DATA-AG-AG-TURN-001 | DATA | BR-AG-DATA-020 term_ref: TERM-REF-006, TERM-AG-031 | src-tauri/src/ag/attachments.rs | 488 | - |
 | BR-SYS-DATA-006-DATA-AG-AG-TOOL-032 | DATA | BR-SYS-DATA-006 term_ref: TERM-SYS-002 | src-tauri/src/ag/bdocx_capabilities.rs | 1356 | - |
 | BR-AG-DATA-001-GUARD-AG-AG-TOOL-044, BR-AG-DATA-008-GUARD-AG-AG-TOOL-044 | GUARD | BR-AG-DATA-001, BR-AG-DATA-008 term_ref: TERM-AG-020 | src-tauri/src/ag/blocks.rs | 238 | AG-TOOL |
@@ -1072,6 +1072,8 @@
 | BR-AG-PERSIST-001-API-AG-AG-TURN-025 | API | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 168 | - |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-026 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 186 | - |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-024 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 225 | - |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-041 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 361 | - |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-049 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 452 | - |
 | BR-AG-DATA-018-API-AG-AG-TURN-090, BR-AG-STATE-006-API-AG-AG-TURN-090 | API | BR-AG-DATA-018, BR-AG-STATE-006 | src-tauri/src/ag/html_ude_tools.rs | 24 | SYS-UI-BRIDGE |
 | BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | BR-AG-DATA-001, BR-AG-DATA-005, BR-AST-DATA-002, BR-AST-DATA-003 term_ref: TERM-AG-001, TERM-AST-003 | src-tauri/src/ag/memory_assembly.rs | 268 | AST-MEMORY |
 | BR-AG-DATA-004-GUARD-AG-AG-TURN-047, BR-AG-STATE-001-GUARD-AG-AG-TURN-047 | GUARD | BR-AG-DATA-004, BR-AG-STATE-001 term_ref: TERM-AG-012 | src-tauri/src/ag/model_output.rs | 1100 | - |
@@ -1087,14 +1089,14 @@
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-032, BR-AG-DATA-001-EFFECT-AG-AG-TURN-032 | EFFECT | BR-SYS-STATE-008, BR-AG-DATA-001 term_ref: TERM-AG-015, TERM-ED-008 | src-tauri/src/ag/task.rs | 176 | DE-DIFF, ED-EDIT |
 | BR-SYS-STATE-008-GUARD-AG-AG-TURN-005, BR-AG-DATA-001-GUARD-AG-AG-TURN-005 | GUARD | BR-SYS-STATE-008, BR-AG-DATA-001 term_ref: TERM-AG-015, TERM-ED-008 | src-tauri/src/ag/task.rs | 235 | DE-DIFF, ED-EDIT |
 | BR-SYS-STATE-008-GUARD-AG-AG-TURN-006, BR-AG-DATA-001-GUARD-AG-AG-TURN-006 | GUARD | BR-SYS-STATE-008, BR-AG-DATA-001 term_ref: TERM-AG-015, TERM-ED-008 | src-tauri/src/ag/task.rs | 353 | ED-EDIT |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | BR-SYS-STATE-008, BR-AG-DATA-003 term_ref: TERM-AG-015, TERM-AG-017, TERM-AG-019 | src-tauri/src/ag/task.rs | 915 | AG-TOOL |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | BR-SYS-STATE-008, BR-AG-DATA-003 term_ref: TERM-AG-015, TERM-AG-017, TERM-AG-019 | src-tauri/src/ag/task.rs | 990 | AG-TOOL |
-| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | BR-AG-DATA-004, BR-SYS-STATE-008 term_ref: TERM-AG-017, TERM-AG-015 | src-tauri/src/ag/task.rs | 1160 | WS-OPERATION |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | BR-SYS-STATE-007, BR-AG-STATE-001, BR-AG-PERSIST-001 term_ref: TERM-AG-015 | src-tauri/src/ag/task.rs | 1290 | - |
-| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-033, BR-AG-STATE-001-EFFECT-AG-AG-TURN-033 | EFFECT | BR-SYS-STATE-008, BR-AG-STATE-001 term_ref: TERM-AG-015 | src-tauri/src/ag/task.rs | 1360 | - |
-| BR-SYS-STATE-008-GUARD-AG-AG-TASK-004 | GUARD | BR-SYS-STATE-008 term_ref: TERM-AG-015, TERM-AG-018 | src-tauri/src/ag/task.rs | 1454 | AG-TOOL |
-| BR-SYS-STATE-008-GUARD-AG-AG-TASK-003 | GUARD | BR-SYS-STATE-008 term_ref: TERM-AG-015, TERM-AG-018 | src-tauri/src/ag/task.rs | 1478 | AG-TOOL |
-| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | BR-SYS-STATE-008, BR-AG-PERSIST-001 term_ref: TERM-AG-015, TERM-AG-016, TERM-AG-018, TERM-AG-022 | src-tauri/src/ag/task.rs | 1631 | - |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | BR-SYS-STATE-008, BR-AG-DATA-003 term_ref: TERM-AG-015, TERM-AG-017, TERM-AG-019 | src-tauri/src/ag/task.rs | 918 | AG-TOOL |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | BR-SYS-STATE-008, BR-AG-DATA-003 term_ref: TERM-AG-015, TERM-AG-017, TERM-AG-019 | src-tauri/src/ag/task.rs | 993 | AG-TOOL |
+| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | BR-AG-DATA-004, BR-SYS-STATE-008 term_ref: TERM-AG-017, TERM-AG-015 | src-tauri/src/ag/task.rs | 1163 | WS-OPERATION |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | BR-SYS-STATE-007, BR-AG-STATE-001, BR-AG-PERSIST-001 term_ref: TERM-AG-015 | src-tauri/src/ag/task.rs | 1293 | - |
+| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-033, BR-AG-STATE-001-EFFECT-AG-AG-TURN-033 | EFFECT | BR-SYS-STATE-008, BR-AG-STATE-001 term_ref: TERM-AG-015 | src-tauri/src/ag/task.rs | 1363 | - |
+| BR-SYS-STATE-008-GUARD-AG-AG-TASK-004 | GUARD | BR-SYS-STATE-008 term_ref: TERM-AG-015, TERM-AG-018 | src-tauri/src/ag/task.rs | 1457 | AG-TOOL |
+| BR-SYS-STATE-008-GUARD-AG-AG-TASK-003 | GUARD | BR-SYS-STATE-008 term_ref: TERM-AG-015, TERM-AG-018 | src-tauri/src/ag/task.rs | 1481 | AG-TOOL |
+| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | BR-SYS-STATE-008, BR-AG-PERSIST-001 term_ref: TERM-AG-015, TERM-AG-016, TERM-AG-018, TERM-AG-022 | src-tauri/src/ag/task.rs | 1634 | - |
 | BR-AG-DATA-003-EFFECT-AG-AG-TURN-037 | EFFECT | BR-AG-DATA-003 term_ref: TERM-AG-015, TERM-AG-019, TERM-WS-003 | src-tauri/src/ag/task_runtime.rs | 16 | WS-OPERATION |
 | BR-SYS-STATE-008-QUERY-AG-AG-TURN-025 | QUERY | BR-SYS-STATE-008 term_ref: TERM-AG-015 | src-tauri/src/ag/task_runtime.rs | 46 | - |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-103, BR-AG-DATA-003-EFFECT-AG-AG-TURN-103 | EFFECT | BR-SYS-STATE-008, BR-AG-DATA-003 term_ref: TERM-AG-015, TERM-AG-017, TERM-AG-019 | src-tauri/src/ag/task_runtime.rs | 80 | - |
@@ -1137,7 +1139,7 @@
 | BR-AG-STATE-005-EFFECT-AG-AG-TURN-079, BR-AG-OBS-001-EFFECT-AG-AG-TURN-079 | EFFECT | BR-AG-STATE-005, BR-AG-OBS-001 | src-tauri/src/ag/turn_tool_loop.rs | 2022 | - |
 | BR-AG-STATE-001-RB-AG-AG-TOOL-085, BR-AG-STATE-002-RB-AG-AG-TOOL-085 | RB | BR-AG-STATE-001, BR-AG-STATE-002 | src-tauri/src/ag/turn_tool_loop.rs | 2898 | AG-TOOL |
 | BR-AG-STATE-002-RB-AG-AG-TOOL-072 | RB | BR-AG-STATE-002 term_ref: TERM-AG-014, TERM-AG-015, TERM-AG-016, TERM-AG-020 | src-tauri/src/ag/turn_tool_loop.rs | 2986 | AG-TOOL |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-018 | RB | BR-AG-STATE-002 term_ref: TERM-AG-014, TERM-AG-015, TERM-AG-016, TERM-AG-020 | src-tauri/src/ag/turn_tool_loop.rs | 3057 | AG-TOOL |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-018 | RB | BR-AG-STATE-002 term_ref: TERM-AG-014, TERM-AG-015, TERM-AG-016, TERM-AG-020 | src-tauri/src/ag/turn_tool_loop.rs | 3064 | AG-TOOL |
 | BR-AG-OBS-001-API-AG-AG-TURN-061, BR-AG-STATE-001-API-AG-AG-TURN-061 | API | BR-AG-OBS-001, BR-AG-STATE-001 | src-tauri/src/ag/verification.rs | 1261 | - |
 | BR-AG-DATA-020-EFFECT-AG-AG-TURN-002, BR-AG-STATE-006-EFFECT-AG-AG-TURN-002 | EFFECT | BR-AG-DATA-020, BR-AG-STATE-006 term_ref: TERM-AG-037 | src-tauri/src/ag/vision_observer.rs | 420 | AG-VISUAL-WORKBENCH |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-004 | QUERY | BR-AG-PERSIST-001 term_ref: TERM-AG-001 | src-tauri/src/de/routes.rs | 1592 | - |
@@ -1162,7 +1164,7 @@
 | --- | --- | --- | --- | --- | --- |
 | BR-SYS-STATE-006-EFFECT-SYS-APP-CLOSE-001 | EFFECT | BR-SYS-STATE-006 | src/services/closeService.ts | 277 | - |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | BR-SYS-STATE-004 | src/shell/App.tsx | 80 | - |
-| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | BR-SYS-STATE-004 | src-tauri/src/lib.rs | 996 | - |
+| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | BR-SYS-STATE-004 | src-tauri/src/lib.rs | 1000 | - |
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | BR-SYS-STATE-004 | src-tauri/src/workspace/routes.rs | 1507 | - |
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-002 | EFFECT | BR-SYS-STATE-004 | src-tauri/src/workspace/routes.rs | 1580 | - |
 
@@ -1640,9 +1642,9 @@
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | BR-SYS-DATA-003, BR-SYS-OBS-002 | src/services/ipcClient.ts | 85 | - |
 | BR-SYS-OBS-002-DATA-SYS-IPC-CALL-002 | DATA | BR-SYS-OBS-002 | src-tauri/src/ipc/mod.rs | 18 | - |
 | BR-SYS-STATE-002-DATA-SYS-IPC-CALL-003 | DATA | BR-SYS-STATE-002 | src-tauri/src/ipc/mod.rs | 80 | - |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-001 | API | BR-SYS-DATA-003 | src-tauri/src/ipc/mod.rs | 355 | - |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-001 | API | BR-SYS-DATA-003 | src-tauri/src/ipc/mod.rs | 369 | - |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-005 | API | BR-SYS-DATA-003 | src-tauri/src/lib.rs | 3 | - |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | BR-SYS-DATA-003 term_ref: TERM-WS-001 | src-tauri/src/lib.rs | 364 | - |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | BR-SYS-DATA-003 term_ref: TERM-WS-001 | src-tauri/src/lib.rs | 366 | - |
 | BR-SYS-STATE-003-EFFECT-SYS-IPC-CALL-001 | EFFECT | BR-SYS-STATE-003 | src-tauri/src/sm_events.rs | 48 | - |
 
 #### KB-RETRIEVE
@@ -1748,7 +1750,7 @@
 | BR-SYS-VERIFY-003-IO-SYS-SYS-ACTION-BUS-007 | IO | BR-SYS-VERIFY-003 term_ref: TERM-SYS-003, TERM-SYS-006 | src-tauri/src/action_engine/router.rs | 142 | - |
 | BR-SYS-DATA-010-DATA-SYS-SYS-ACTION-BUS-001 | DATA | BR-SYS-DATA-010 term_ref: TERM-SYS-005 | src-tauri/src/action_engine/spec.rs | 98 | - |
 | BR-SYS-DATA-010-GUARD-SYS-SYS-ACTION-BUS-002 | GUARD | BR-SYS-DATA-010 term_ref: TERM-SYS-005 | src-tauri/src/action_engine/spec.rs | 251 | - |
-| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | BR-SYS-VERIFY-003 term_ref: TERM-SYS-006 | src-tauri/src/lib.rs | 644 | - |
+| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | BR-SYS-VERIFY-003 term_ref: TERM-SYS-006 | src-tauri/src/lib.rs | 648 | - |
 
 #### SYS-UI-BRIDGE
 
@@ -1902,7 +1904,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-006, BR-AG-DATA-001-EFFECT-AG-AG-TURN-006 | EFFECT | AG-TURN, DE-DIFF, ED-EDIT | src/services/agService.ts | 893 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-006, BR-AG-DATA-001-EFFECT-AG-AG-TURN-006 | EFFECT | AG-TURN, DE-DIFF, ED-EDIT | src/services/agService.ts | 894 |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-032, BR-AG-DATA-001-EFFECT-AG-AG-TURN-032 | EFFECT | AG-TURN, DE-DIFF, ED-EDIT | src-tauri/src/ag/task.rs | 176 |
 | BR-SYS-STATE-008-GUARD-AG-AG-TURN-005, BR-AG-DATA-001-GUARD-AG-AG-TURN-005 | GUARD | AG-TURN, DE-DIFF, ED-EDIT | src-tauri/src/ag/task.rs | 235 |
 | BR-SYS-STATE-008-GUARD-AG-AG-TURN-006, BR-AG-DATA-001-GUARD-AG-AG-TURN-006 | GUARD | AG-TURN, ED-EDIT | src-tauri/src/ag/task.rs | 353 |
@@ -1975,8 +1977,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 915 |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 990 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 918 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 993 |
 | BR-AG-DATA-003-EFFECT-AG-AG-TURN-037 | EFFECT | AG-TURN, WS-OPERATION | src-tauri/src/ag/task_runtime.rs | 16 |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-103, BR-AG-DATA-003-EFFECT-AG-AG-TURN-103 | EFFECT | AG-TURN | src-tauri/src/ag/task_runtime.rs | 80 |
 
@@ -1996,7 +1998,7 @@
 | BR-AG-DATA-004-DATA-AG-AG-TOOL-061 | DATA | AG-TOOL, AG-TURN | src-tauri/src/ag/model_output.rs | 381 |
 | BR-AG-DATA-004-GUARD-AG-AG-TURN-047, BR-AG-STATE-001-GUARD-AG-AG-TURN-047 | GUARD | AG-TURN | src-tauri/src/ag/model_output.rs | 1100 |
 | BR-AG-DATA-001-DATA-AG-AG-TURN-011, BR-AG-DATA-002-DATA-AG-AG-TURN-011, BR-AG-DATA-004-DATA-AG-AG-TURN-011, BR-AG-DATA-005-DATA-AG-AG-TURN-011, BR-AG-DATA-008-DATA-AG-AG-TURN-011 | DATA | AG-TURN | src-tauri/src/ag/prompt_runtime.rs | 739 |
-| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | AG-TURN, WS-OPERATION | src-tauri/src/ag/task.rs | 1160 |
+| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | AG-TURN, WS-OPERATION | src-tauri/src/ag/task.rs | 1163 |
 | BR-AG-DATA-004-DATA-AG-AG-TURN-062 | DATA | AG-TURN | src-tauri/src/ag/turn_tool_loop.rs | 138 |
 
 #### BR-AG-DATA-004 term_ref: TERM-AG-001
@@ -2250,8 +2252,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-OBS-001-EFFECT-AG-AG-TURN-035, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-035, BR-AG-STATE-001-EFFECT-AG-AG-TURN-035 | EFFECT | AG-TURN | src/services/agService.ts | 1642 |
-| BR-AG-OBS-001-EFFECT-AG-AG-TURN-042, BR-AG-STATE-001-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-042 | EFFECT | AG-TURN | src/store/agStore.ts | 864 |
+| BR-AG-OBS-001-EFFECT-AG-AG-TURN-035, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-035, BR-AG-STATE-001-EFFECT-AG-AG-TURN-035 | EFFECT | AG-TURN | src/services/agService.ts | 1687 |
+| BR-AG-OBS-001-EFFECT-AG-AG-TURN-042, BR-AG-STATE-001-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-042 | EFFECT | AG-TURN | src/store/agStore.ts | 890 |
 | BR-AG-OBS-001-DATA-AG-AG-TOOL-043, BR-AG-DATA-008-DATA-AG-AG-TOOL-043, BR-SYS-DATA-008-DATA-AG-AG-TOOL-043 | DATA | AG-TURN, AG-TOOL | src-tauri/src/ag/tool_exec.rs | 281 |
 | BR-AG-DATA-005-DATA-AG-AG-TOOL-059, BR-AG-OBS-001-DATA-AG-AG-TOOL-059 | DATA | AG-TOOL | src-tauri/src/ag/tool_exec.rs | 1038 |
 | BR-AG-DATA-005-GUARD-AG-AG-TOOL-057, BR-AG-OBS-001-GUARD-AG-AG-TOOL-057 | GUARD | AG-TOOL | src-tauri/src/ag/tool_exec.rs | 1116 |
@@ -2295,8 +2297,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-067, BR-SYS-STATE-007-QUERY-AG-AG-TURN-067 | QUERY | AG-TURN | src/services/agService.ts | 1421 |
-| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-068, BR-SYS-STATE-007-QUERY-AG-AG-TURN-068 | QUERY | AG-TURN, IPC-CALL | src/services/agService.ts | 1460 |
+| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-067, BR-SYS-STATE-007-QUERY-AG-AG-TURN-067 | QUERY | AG-TURN | src/services/agService.ts | 1422 |
+| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-068, BR-SYS-STATE-007-QUERY-AG-AG-TURN-068 | QUERY | AG-TURN, IPC-CALL | src/services/agService.ts | 1461 |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TOOL-046, BR-SYS-STATE-007-QUERY-AG-AG-TOOL-046 | QUERY | AG-TOOL, AG-TURN | src-tauri/src/ag/capability_runtime.rs | 66 |
 | BR-AG-STATE-002-EFFECT-AG-AG-TOOL-048, BR-SYS-STATE-007-EFFECT-AG-AG-TOOL-048, BR-AG-PERSIST-001-EFFECT-AG-AG-TOOL-048 | EFFECT | AG-TOOL, AG-TURN | src-tauri/src/ag/capability_runtime.rs | 581 |
 | BR-AG-STATE-002-EFFECT-AG-AG-TOOL-046, BR-SYS-STATE-007-EFFECT-AG-AG-TOOL-046, BR-AG-PERSIST-001-EFFECT-AG-AG-TOOL-046 | EFFECT | AG-TOOL, AG-TURN | src-tauri/src/ag/capability_runtime.rs | 663 |
@@ -2309,6 +2311,8 @@
 | BR-AG-PERSIST-001-API-AG-AG-TURN-025 | API | AG-TURN | src-tauri/src/ag/history_routes.rs | 168 |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-026 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 186 |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-024 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 225 |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-041 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 361 |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-049 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 452 |
 | BR-AG-STATE-001-API-AG-AG-TURN-019, BR-AG-PERSIST-001-API-AG-AG-TURN-019, BR-SYS-STATE-007-API-AG-AG-TURN-019 | API | AG-TURN | src-tauri/src/ag/turn_control.rs | 767 |
 | BR-AG-OBS-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-002-EFFECT-AG-AG-TURN-044, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-044, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-044 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_events.rs | 574 |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-045, BR-SYS-STATE-007-QUERY-AG-AG-TURN-045 | QUERY | AG-TURN | src-tauri/src/ag/turn_events.rs | 1061 |
@@ -2341,17 +2345,17 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1290 |
-| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1631 |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1293 |
+| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1634 |
 
 #### BR-AG-STATE-001
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-OBS-001-EFFECT-AG-AG-TURN-042, BR-AG-STATE-001-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-042 | EFFECT | AG-TURN | src/store/agStore.ts | 864 |
+| BR-AG-OBS-001-EFFECT-AG-AG-TURN-042, BR-AG-STATE-001-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-042 | EFFECT | AG-TURN | src/store/agStore.ts | 890 |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-086, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-086 | EFFECT | AG-TURN | src-tauri/src/ag/cancel_settlement.rs | 8 |
 | BR-AG-STATE-001-RB-AG-AG-TURN-098, BR-AG-STATE-002-RB-AG-AG-TURN-098 | RB | AG-TURN | src-tauri/src/ag/core/engine.rs | 66 |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1290 |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1293 |
 | BR-AG-STATE-001-API-AG-AG-TURN-070, BR-AG-PERSIST-001-API-AG-AG-TURN-070 | API | AG-TURN, WS-OPERATION | src-tauri/src/ag/task_runtime.rs | 815 |
 | BR-AG-STATE-001-RB-AG-AG-TURN-001, BR-SYS-STATE-007-RB-AG-AG-TURN-001 | RB | AG-TURN | src-tauri/src/ag/turn.rs | 112 |
 | BR-AG-STATE-001-API-AG-AG-TURN-019, BR-AG-PERSIST-001-API-AG-AG-TURN-019, BR-SYS-STATE-007-API-AG-AG-TURN-019 | API | AG-TURN | src-tauri/src/ag/turn_control.rs | 767 |
@@ -2369,7 +2373,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-OBS-001-EFFECT-AG-AG-TURN-035, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-035, BR-AG-STATE-001-EFFECT-AG-AG-TURN-035 | EFFECT | AG-TURN | src/services/agService.ts | 1642 |
+| BR-AG-OBS-001-EFFECT-AG-AG-TURN-035, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-035, BR-AG-STATE-001-EFFECT-AG-AG-TURN-035 | EFFECT | AG-TURN | src/services/agService.ts | 1687 |
 | BR-AG-STATE-001-DATA-AG-AG-TURN-093 | DATA | AG-TURN | src-tauri/src/ag/core/mod.rs | 7 |
 | BR-AG-STATE-001-API-AG-AG-TURN-094 | API | AG-TURN | src-tauri/src/ag/core/ports.rs | 11 |
 | BR-AG-STATE-001-RB-AG-AG-TURN-095 | RB | AG-TURN | src-tauri/src/ag/core/resilience.rs | 17 |
@@ -2389,7 +2393,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-033, BR-AG-STATE-001-EFFECT-AG-AG-TURN-033 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1360 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-033, BR-AG-STATE-001-EFFECT-AG-AG-TURN-033 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1363 |
 
 #### BR-AG-STATE-002
 
@@ -2438,7 +2442,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-AG-STATE-002-RB-AG-AG-TOOL-072 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2986 |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-018 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 3057 |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-018 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 3064 |
 
 #### BR-AG-STATE-002 term_ref: TERM-AG-019
 
@@ -3785,14 +3789,14 @@
 | --- | --- | --- | --- | --- |
 | BR-SYS-DATA-003-DATA-SYS-IPC-CALL-007 | DATA | IPC-CALL | src/services/binderEvents.ts | 2 |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-006, BR-SYS-OBS-002-API-SYS-IPC-CALL-006 | API | IPC-CALL | src/services/ipcClient.ts | 85 |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-001 | API | IPC-CALL | src-tauri/src/ipc/mod.rs | 355 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-001 | API | IPC-CALL | src-tauri/src/ipc/mod.rs | 369 |
 | BR-SYS-DATA-003-API-SYS-IPC-CALL-005 | API | IPC-CALL | src-tauri/src/lib.rs | 3 |
 
 #### BR-SYS-DATA-003 term_ref: TERM-WS-001
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | IPC-CALL | src-tauri/src/lib.rs | 364 |
+| BR-SYS-DATA-003-API-SYS-IPC-CALL-002 | API | IPC-CALL | src-tauri/src/lib.rs | 366 |
 
 #### BR-SYS-DATA-005
 
@@ -3982,7 +3986,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-003 | GUARD | APP-CLOSE | src/shell/App.tsx | 80 |
-| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | APP-CLOSE | src-tauri/src/lib.rs | 996 |
+| BR-SYS-STATE-004-GUARD-SYS-APP-CLOSE-004 | GUARD | APP-CLOSE | src-tauri/src/lib.rs | 1000 |
 | BR-SYS-STATE-004-QUERY-SYS-APP-CLOSE-001 | QUERY | APP-CLOSE | src-tauri/src/workspace/routes.rs | 1507 |
 | BR-SYS-STATE-004-EFFECT-SYS-APP-CLOSE-002 | EFFECT | APP-CLOSE | src-tauri/src/workspace/routes.rs | 1580 |
 
@@ -4004,18 +4008,18 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-SYS-STATE-007-EFFECT-AG-AG-TURN-058, BR-AG-UI-001-EFFECT-AG-AG-TURN-058 | EFFECT | AG-TURN | src/components/ag/DecisionBar.tsx | 40 |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-060, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-060 | EFFECT | AG-TURN, IPC-CALL | src/services/agService.ts | 1009 |
-| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-067, BR-SYS-STATE-007-QUERY-AG-AG-TURN-067 | QUERY | AG-TURN | src/services/agService.ts | 1421 |
-| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-068, BR-SYS-STATE-007-QUERY-AG-AG-TURN-068 | QUERY | AG-TURN, IPC-CALL | src/services/agService.ts | 1460 |
-| BR-AG-OBS-001-EFFECT-AG-AG-TURN-035, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-035, BR-AG-STATE-001-EFFECT-AG-AG-TURN-035 | EFFECT | AG-TURN | src/services/agService.ts | 1642 |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-059, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-059 | EFFECT | AG-TURN | src/store/agStore.ts | 762 |
-| BR-AG-OBS-001-EFFECT-AG-AG-TURN-042, BR-AG-STATE-001-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-042 | EFFECT | AG-TURN | src/store/agStore.ts | 864 |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-060, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-060 | EFFECT | AG-TURN, IPC-CALL | src/services/agService.ts | 1010 |
+| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-067, BR-SYS-STATE-007-QUERY-AG-AG-TURN-067 | QUERY | AG-TURN | src/services/agService.ts | 1422 |
+| BR-AG-PERSIST-001-QUERY-AG-AG-TURN-068, BR-SYS-STATE-007-QUERY-AG-AG-TURN-068 | QUERY | AG-TURN, IPC-CALL | src/services/agService.ts | 1461 |
+| BR-AG-OBS-001-EFFECT-AG-AG-TURN-035, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-035, BR-AG-STATE-001-EFFECT-AG-AG-TURN-035 | EFFECT | AG-TURN | src/services/agService.ts | 1687 |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-059, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-059 | EFFECT | AG-TURN | src/store/agStore.ts | 788 |
+| BR-AG-OBS-001-EFFECT-AG-AG-TURN-042, BR-AG-STATE-001-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-042 | EFFECT | AG-TURN | src/store/agStore.ts | 890 |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-086, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-086 | EFFECT | AG-TURN | src-tauri/src/ag/cancel_settlement.rs | 8 |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TOOL-046, BR-SYS-STATE-007-QUERY-AG-AG-TOOL-046 | QUERY | AG-TOOL, AG-TURN | src-tauri/src/ag/capability_runtime.rs | 66 |
 | BR-AG-STATE-002-EFFECT-AG-AG-TOOL-048, BR-SYS-STATE-007-EFFECT-AG-AG-TOOL-048, BR-AG-PERSIST-001-EFFECT-AG-AG-TOOL-048 | EFFECT | AG-TOOL, AG-TURN | src-tauri/src/ag/capability_runtime.rs | 581 |
 | BR-AG-STATE-002-EFFECT-AG-AG-TOOL-046, BR-SYS-STATE-007-EFFECT-AG-AG-TOOL-046, BR-AG-PERSIST-001-EFFECT-AG-AG-TOOL-046 | EFFECT | AG-TOOL, AG-TURN | src-tauri/src/ag/capability_runtime.rs | 663 |
 | BR-AG-DATA-003-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-007-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-008-DATA-AG-AG-TARGETSET-001 | DATA | AG-TURN, AG-TOOL | src-tauri/src/ag/target_set.rs | 32 |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1290 |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1293 |
 | BR-AG-STATE-002-GUARD-AG-AG-TOOL-045, BR-SYS-STATE-007-GUARD-AG-AG-TOOL-045 | GUARD | AG-TOOL | src-tauri/src/ag/tool_exec.rs | 1316 |
 | BR-AG-STATE-002-GUARD-AG-AG-TOOL-035, BR-SYS-STATE-007-GUARD-AG-AG-TOOL-035, BR-AG-DATA-003-GUARD-AG-AG-TOOL-035, BR-WS-DATA-001-GUARD-AG-AG-TOOL-035 | GUARD | AG-TOOL | src-tauri/src/ag/tool_registry.rs | 598 |
 | BR-AG-STATE-001-RB-AG-AG-TURN-001, BR-SYS-STATE-007-RB-AG-AG-TURN-001 | RB | AG-TURN | src-tauri/src/ag/turn.rs | 112 |
@@ -4051,15 +4055,15 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-006, BR-AG-DATA-001-EFFECT-AG-AG-TURN-006 | EFFECT | AG-TURN, DE-DIFF, ED-EDIT | src/services/agService.ts | 893 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-006, BR-AG-DATA-001-EFFECT-AG-AG-TURN-006 | EFFECT | AG-TURN, DE-DIFF, ED-EDIT | src/services/agService.ts | 894 |
 | BR-SYS-STATE-008-EFFECT-DE-DE-DIFF-008 | EFFECT | DE-DIFF, ED-EDIT | src/services/deService.ts | 338 |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-032, BR-AG-DATA-001-EFFECT-AG-AG-TURN-032 | EFFECT | AG-TURN, DE-DIFF, ED-EDIT | src-tauri/src/ag/task.rs | 176 |
 | BR-SYS-STATE-008-GUARD-AG-AG-TURN-005, BR-AG-DATA-001-GUARD-AG-AG-TURN-005 | GUARD | AG-TURN, DE-DIFF, ED-EDIT | src-tauri/src/ag/task.rs | 235 |
 | BR-SYS-STATE-008-GUARD-AG-AG-TURN-006, BR-AG-DATA-001-GUARD-AG-AG-TURN-006 | GUARD | AG-TURN, ED-EDIT | src-tauri/src/ag/task.rs | 353 |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 915 |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 990 |
-| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-033, BR-AG-STATE-001-EFFECT-AG-AG-TURN-033 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1360 |
-| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1631 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 918 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 993 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-033, BR-AG-STATE-001-EFFECT-AG-AG-TURN-033 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1363 |
+| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1634 |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-103, BR-AG-DATA-003-EFFECT-AG-AG-TURN-103 | EFFECT | AG-TURN | src-tauri/src/ag/task_runtime.rs | 80 |
 | BR-AG-STATE-002-API-AG-WS-OPERATION-005, BR-AG-DATA-003-API-AG-WS-OPERATION-005, BR-SYS-STATE-008-API-AG-WS-OPERATION-005, BR-WS-STATE-003-API-AG-WS-OPERATION-005, BR-WS-PERSIST-003-API-AG-WS-OPERATION-005, BR-WS-OBS-002-API-AG-WS-OPERATION-005 | API | AG-TURN, AG-TOOL, WS-OPERATION | src-tauri/src/ag/task_runtime.rs | 198 |
 | BR-SYS-STATE-008-GUARD-AG-AG-TOOL-040, BR-WS-STATE-003-GUARD-AG-AG-TOOL-040 | GUARD | AG-TOOL, WS-OPERATION | src-tauri/src/ag/tool_registry.rs | 557 |
@@ -4084,8 +4088,8 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TASK-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 84 |
-| BR-SYS-STATE-008-GUARD-AG-AG-TASK-004 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1454 |
-| BR-SYS-STATE-008-GUARD-AG-AG-TASK-003 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1478 |
+| BR-SYS-STATE-008-GUARD-AG-AG-TASK-004 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1457 |
+| BR-SYS-STATE-008-GUARD-AG-AG-TASK-003 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1481 |
 | BR-SYS-STATE-008-QUERY-AG-AG-TURN-025 | QUERY | AG-TURN | src-tauri/src/ag/task_runtime.rs | 46 |
 | BR-SYS-STATE-008-QUERY-AG-AG-TURN-027 | QUERY | AG-TURN | src-tauri/src/ag/task_runtime.rs | 865 |
 
@@ -4093,9 +4097,9 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-060, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-060 | EFFECT | AG-TURN, IPC-CALL | src/services/agService.ts | 1009 |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-059, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-059 | EFFECT | AG-TURN | src/store/agStore.ts | 762 |
-| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | AG-TURN, WS-OPERATION | src-tauri/src/ag/task.rs | 1160 |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-060, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-060 | EFFECT | AG-TURN, IPC-CALL | src/services/agService.ts | 1010 |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-059, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-059 | EFFECT | AG-TURN | src/store/agStore.ts | 788 |
+| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | AG-TURN, WS-OPERATION | src-tauri/src/ag/task.rs | 1163 |
 
 #### BR-SYS-STATE-008 term_ref: TERM-AG-019
 
@@ -4107,7 +4111,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-AG-OBS-001-EFFECT-AG-AG-TURN-042, BR-AG-STATE-001-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-042 | EFFECT | AG-TURN | src/store/agStore.ts | 864 |
+| BR-AG-OBS-001-EFFECT-AG-AG-TURN-042, BR-AG-STATE-001-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-042 | EFFECT | AG-TURN | src/store/agStore.ts | 890 |
 
 #### BR-SYS-STATE-008 term_ref: TERM-DE-001
 
@@ -4180,7 +4184,7 @@
 | --- | --- | --- | --- | --- |
 | BR-SYS-VERIFY-003-EFFECT-SYS-SYS-ACTION-BUS-005 | EFFECT | SYS-ACTION-BUS | src-tauri/src/action_engine/registry.rs | 298 |
 | BR-SYS-VERIFY-003-IO-SYS-SYS-ACTION-BUS-006 | IO | SYS-ACTION-BUS | src-tauri/src/action_engine/router.rs | 37 |
-| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | SYS-ACTION-BUS | src-tauri/src/lib.rs | 644 |
+| BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008 | API | SYS-ACTION-BUS | src-tauri/src/lib.rs | 648 |
 
 #### BR-TPL-DATA-001
 
@@ -4430,7 +4434,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-060, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-060 | EFFECT | AG-TURN, IPC-CALL | src/services/agService.ts | 1009 |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-060, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-060 | EFFECT | AG-TURN, IPC-CALL | src/services/agService.ts | 1010 |
 | BR-AG-DATA-003-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-007-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-008-DATA-AG-AG-TARGETSET-001 | DATA | AG-TURN, AG-TOOL | src-tauri/src/ag/target_set.rs | 32 |
 
 #### TERM-AG-002
@@ -4502,30 +4506,30 @@
 | BR-AG-DATA-003-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-007-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-008-DATA-AG-AG-TARGETSET-001 | DATA | AG-TURN, AG-TOOL | src-tauri/src/ag/target_set.rs | 32 |
 | BR-AG-DATA-003-EFFECT-AG-AG-TARGETSET-002, BR-SYS-PERSIST-001-EFFECT-AG-AG-TARGETSET-002 | EFFECT | AG-TURN, AG-TOOL, DATA-MIGRATE | src-tauri/src/ag/target_set.rs | 224 |
 | BR-AG-DATA-003-EFFECT-AG-AG-TARGETSET-003 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/target_set.rs | 267 |
-| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | AG-TURN, WS-OPERATION | src-tauri/src/ag/task.rs | 1160 |
+| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | AG-TURN, WS-OPERATION | src-tauri/src/ag/task.rs | 1163 |
 | BR-SYS-STATE-008-GUARD-AG-AG-TOOL-040, BR-WS-STATE-003-GUARD-AG-AG-TOOL-040 | GUARD | AG-TOOL, WS-OPERATION | src-tauri/src/ag/tool_registry.rs | 557 |
 | BR-SYS-STATE-007-GUARD-AG-AG-TURN-034, BR-AG-STATE-001-GUARD-AG-AG-TURN-034 | GUARD | AG-TURN | src-tauri/src/ag/turn_control.rs | 131 |
 | BR-SYS-STATE-007-EFFECT-AG-AG-TURN-034, BR-AG-STATE-001-EFFECT-AG-AG-TURN-034 | EFFECT | AG-TURN | src-tauri/src/ag/turn_control.rs | 347 |
 | BR-AG-OBS-001-API-AG-AG-TURN-018, BR-AG-STATE-001-API-AG-AG-TURN-018, BR-AG-STATE-004-API-AG-AG-TURN-018, BR-AG-DATA-008-API-AG-AG-TURN-018, BR-ED-DATA-008-API-AG-AG-TURN-018, BR-SYS-STATE-007-API-AG-AG-TURN-018, BR-SYS-DATA-008-API-AG-AG-TURN-018 | API | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_runtime.rs | 1011 |
 | BR-SYS-STATE-008-RB-AG-AG-TOOL-064 | RB | AG-TOOL, AG-TURN | src-tauri/src/ag/turn_tool_loop.rs | 846 |
 | BR-AG-STATE-002-RB-AG-AG-TOOL-072 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2986 |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-018 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 3057 |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-018 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 3064 |
 
 #### TERM-AG-016
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1631 |
+| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1634 |
 | BR-AG-OBS-001-API-AG-AG-TURN-018, BR-AG-STATE-001-API-AG-AG-TURN-018, BR-AG-STATE-004-API-AG-AG-TURN-018, BR-AG-DATA-008-API-AG-AG-TURN-018, BR-ED-DATA-008-API-AG-AG-TURN-018, BR-SYS-STATE-007-API-AG-AG-TURN-018, BR-SYS-DATA-008-API-AG-AG-TURN-018 | API | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_runtime.rs | 1011 |
 | BR-AG-STATE-002-RB-AG-AG-TOOL-072 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2986 |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-018 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 3057 |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-018 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 3064 |
 
 #### TERM-AG-017
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 915 |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 990 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 918 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 993 |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-103, BR-AG-DATA-003-EFFECT-AG-AG-TURN-103 | EFFECT | AG-TURN | src-tauri/src/ag/task_runtime.rs | 80 |
 | BR-AG-STATE-002-API-AG-WS-OPERATION-005, BR-AG-DATA-003-API-AG-WS-OPERATION-005, BR-SYS-STATE-008-API-AG-WS-OPERATION-005, BR-WS-STATE-003-API-AG-WS-OPERATION-005, BR-WS-PERSIST-003-API-AG-WS-OPERATION-005, BR-WS-OBS-002-API-AG-WS-OPERATION-005 | API | AG-TURN, AG-TOOL, WS-OPERATION | src-tauri/src/ag/task_runtime.rs | 198 |
 | BR-AG-STATE-002-GUARD-AG-AG-TOOL-035, BR-SYS-STATE-007-GUARD-AG-AG-TOOL-035, BR-AG-DATA-003-GUARD-AG-AG-TOOL-035, BR-WS-DATA-001-GUARD-AG-AG-TOOL-035 | GUARD | AG-TOOL | src-tauri/src/ag/tool_registry.rs | 598 |
@@ -4536,17 +4540,17 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TASK-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 84 |
-| BR-SYS-STATE-008-GUARD-AG-AG-TASK-004 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1454 |
-| BR-SYS-STATE-008-GUARD-AG-AG-TASK-003 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1478 |
-| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1631 |
+| BR-SYS-STATE-008-GUARD-AG-AG-TASK-004 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1457 |
+| BR-SYS-STATE-008-GUARD-AG-AG-TASK-003 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1481 |
+| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1634 |
 | BR-SYS-STATE-008-QUERY-AG-AG-TURN-027 | QUERY | AG-TURN | src-tauri/src/ag/task_runtime.rs | 865 |
 
 #### TERM-AG-019
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 915 |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 990 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 918 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 993 |
 | BR-AG-DATA-003-EFFECT-AG-AG-TURN-037 | EFFECT | AG-TURN, WS-OPERATION | src-tauri/src/ag/task_runtime.rs | 16 |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-103, BR-AG-DATA-003-EFFECT-AG-AG-TURN-103 | EFFECT | AG-TURN | src-tauri/src/ag/task_runtime.rs | 80 |
 | BR-AG-STATE-002-API-AG-WS-OPERATION-005, BR-AG-DATA-003-API-AG-WS-OPERATION-005, BR-SYS-STATE-008-API-AG-WS-OPERATION-005, BR-WS-STATE-003-API-AG-WS-OPERATION-005, BR-WS-PERSIST-003-API-AG-WS-OPERATION-005, BR-WS-OBS-002-API-AG-WS-OPERATION-005 | API | AG-TURN, AG-TOOL, WS-OPERATION | src-tauri/src/ag/task_runtime.rs | 198 |
@@ -4565,7 +4569,7 @@
 | BR-AG-DATA-002-DATA-AG-AG-TURN-031, BR-AG-DATA-008-DATA-AG-AG-TURN-031, BR-SYS-DATA-008-DATA-AG-AG-TURN-031 | DATA | AG-TURN | src-tauri/src/ag/turn_prompt.rs | 171 |
 | BR-AG-OBS-001-API-AG-AG-TURN-018, BR-AG-STATE-001-API-AG-AG-TURN-018, BR-AG-STATE-004-API-AG-AG-TURN-018, BR-AG-DATA-008-API-AG-AG-TURN-018, BR-ED-DATA-008-API-AG-AG-TURN-018, BR-SYS-STATE-007-API-AG-AG-TURN-018, BR-SYS-DATA-008-API-AG-AG-TURN-018 | API | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_runtime.rs | 1011 |
 | BR-AG-STATE-002-RB-AG-AG-TOOL-072 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2986 |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-018 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 3057 |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-018 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 3064 |
 
 #### TERM-AG-021
 
@@ -4582,7 +4586,7 @@
 | BR-AG-PERSIST-001-GUARD-AG-AG-TURN-048, BR-SYS-STATE-007-GUARD-AG-AG-TURN-048 | GUARD | AG-TURN | src-tauri/src/ag/history.rs | 428 |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-046 | EFFECT | AG-TURN | src-tauri/src/ag/history.rs | 460 |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-047, BR-SYS-STATE-007-QUERY-AG-AG-TURN-047 | QUERY | AG-TURN | src-tauri/src/ag/history_routes.rs | 131 |
-| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1631 |
+| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1634 |
 | BR-AG-STATE-001-API-AG-AG-TURN-019, BR-AG-PERSIST-001-API-AG-AG-TURN-019, BR-SYS-STATE-007-API-AG-AG-TURN-019 | API | AG-TURN | src-tauri/src/ag/turn_control.rs | 767 |
 | BR-AG-OBS-002-GUARD-AG-AG-TURN-106, BR-AG-OBS-003-GUARD-AG-AG-TURN-106 | GUARD | AG-TURN, AG-TOOL, AG-ACTION-ENGINE, AG-VISUAL-WORKBENCH | src-tauri/src/ag/turn_events.rs | 24 |
 | BR-AG-OBS-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-002-EFFECT-AG-AG-TURN-044, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-044, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-044 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_events.rs | 574 |
@@ -4784,7 +4788,7 @@
 | --- | --- | --- | --- | --- |
 | BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB | DE-DIFF | src/components/de/DiffCard.tsx | 377 |
 | BR-AG-DATA-001-EFFECT-AG-AG-TURN-005 | EFFECT | AG-TURN | src/services/agContextCollector.ts | 598 |
-| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-006, BR-AG-DATA-001-EFFECT-AG-AG-TURN-006 | EFFECT | AG-TURN, DE-DIFF, ED-EDIT | src/services/agService.ts | 893 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-006, BR-AG-DATA-001-EFFECT-AG-AG-TURN-006 | EFFECT | AG-TURN, DE-DIFF, ED-EDIT | src/services/agService.ts | 894 |
 | BR-DE-DATA-002-EFFECT-DE-DE-DIFF-009 | EFFECT | DE-DIFF | src/services/deService.ts | 567 |
 | BR-SYS-DATA-006-RB-ED-ED-EDIT-027, BR-ED-DATA-003-RB-ED-ED-EDIT-027 | RB | ED-EDIT | src/services/edImageOps.ts | 279 |
 | BR-DE-DATA-002-RB-ED-DE-DIFF-028 | RB | DE-DIFF | src/services/edImageOps.ts | 547 |
@@ -4920,20 +4924,20 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 54；Rust 内联测试文件 170；Rust 集成测试文件 2；测试用例约 2277。
+动态发现：前端测试文件 54；Rust 内联测试文件 170；Rust 集成测试文件 2；测试用例约 2282。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
 | CORE | high | 11 | 380 | component:2, governance:2, service:2, unit:5 | 2/2 → 2 |
-| SYS | critical | 60 | 1121 | component:6, integration:2, service:6, state:1, unit:45 | 3/3 → 3 |
-| WS | critical | 29 | 540 | component:2, integration:1, service:4, unit:22 | 2/2 → 2 |
-| ED | critical | 50 | 1137 | component:6, service:10, state:1, unit:33 | 30/30 → 30 |
-| DE | critical | 27 | 607 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
-| AG | critical | 100 | 1137 | component:3, governance:1, integration:2, service:4, state:1, unit:89 | 4/4 → 4 |
+| SYS | critical | 60 | 1126 | component:6, integration:2, service:6, state:1, unit:45 | 3/3 → 3 |
+| WS | critical | 29 | 541 | component:2, integration:1, service:4, unit:22 | 2/2 → 2 |
+| ED | critical | 50 | 1138 | component:6, service:10, state:1, unit:33 | 30/30 → 30 |
+| DE | critical | 27 | 611 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
+| AG | critical | 100 | 1142 | component:3, governance:1, integration:2, service:4, state:1, unit:89 | 4/4 → 4 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
 | DOC | critical | 40 | 603 | component:2, service:2, unit:36 | 1/1 → 1 |
 | PRV | high | 13 | 310 | component:3, service:2, unit:8 | 3/3 → 3 |
-| REF | high | 13 | 295 | component:1, service:2, unit:10 | 1/1 → 1 |
+| REF | high | 13 | 299 | component:1, service:2, unit:10 | 1/1 → 1 |
 | AST | high | 7 | 43 | component:1, unit:6 | 1/1 → 1 |
 | KB | high | 4 | 22 | unit:4 | 0/0 → 0 |
 | TPL | high | 3 | 8 | unit:3 | 0/0 → 0 |

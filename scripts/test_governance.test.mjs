@@ -234,7 +234,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.AG.frontend_owned).toBe(4);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'AG')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(250); // 2026-12-07：Wave 6 GW-THINKING-BUDGET-FIX-01（cloud/dev-gateway/providers.test.mjs）+1（249→250）；Wave 5 AG-WAVE5-FIX-01 +1（248→249）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(254); // 2026-12-09：AG-SESSION-UX-FORK-01 上下文胶囊/压缩保留/分支谱系 +3（251→254）、会话上下文预算快照用例 +1（250→251）；2026-12-07：Wave 6 GW-THINKING-BUDGET-FIX-01（cloud/dev-gateway/providers.test.mjs）+1（249→250）；Wave 5 AG-WAVE5-FIX-01 +1（248→249）。
     expect(inventory.modules.PRV.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'PRV')

@@ -3013,24 +3013,31 @@ async fn run_round_loop<R: tauri::Runtime>(
     let cancelled = ctx.cancelled.clone();
     let mut token_meter = ag::token_meter::TokenMeter::default();
     // 无限会话热重载：内存无续跑态时，从会话检查点恢复实测 token 密度先验（BR-AG-PERSIST-001）。
-    let mut seeded_density = initial_observed_tokens_per_kchars;
-    if seeded_density.is_none() {
-        if let Ok(conn) = ctx.state.db.lock() {
-            seeded_density = ag::history::load_session_checkpoint(
-                &conn,
-                &ctx.workspace_id_for_turn,
-                &ctx.session_id,
-            )
+    let session_checkpoint = ctx.state.db.lock().ok().and_then(|conn| {
+        ag::history::load_session_checkpoint(&conn, &ctx.workspace_id_for_turn, &ctx.session_id)
             .ok()
             .flatten()
-            .and_then(|checkpoint| {
-                checkpoint
-                    .observed_tokens_per_kchars
-                    .map(|value| value as usize)
-            });
-        }
-    }
+    });
+    let seeded_density = initial_observed_tokens_per_kchars.or_else(|| {
+        session_checkpoint
+            .as_ref()
+            .and_then(|checkpoint| checkpoint.observed_tokens_per_kchars.map(|value| value as usize))
+    });
     token_meter.seed_observed_tokens_per_kchars(seeded_density);
+    // AG-SESSION-UX-FORK-01 · 每轮装配后推送冷静的上下文占用（无上限红警、不阻断发送）。
+    let _ = emitter.emit(
+        &ctx.terminal_latch,
+        AgTurnEventPayload::SessionContextBudget {
+            session_id: ctx.session_id.clone(),
+            used_tokens: token_meter.estimate_tokens(&round.messages, &round.tools) as u64,
+            context_window: ctx.model_capacity.input_tokens() as u64,
+            compacted_count: session_checkpoint
+                .as_ref()
+                .map(|checkpoint| checkpoint.compaction_count)
+                .unwrap_or(0),
+            has_checkpoint: session_checkpoint.is_some(),
+        },
+    );
     let mut runner = TurnToolLoopRunner {
         emitter,
         ctx,

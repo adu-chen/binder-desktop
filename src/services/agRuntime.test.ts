@@ -5036,4 +5036,25 @@ describe("applyDocxUdeVersionTruth BDocx 版本真值统一（Wave 2 F5）", () 
     await resolveDecisionAndContinue("dec-stale-recovery", "confirm");
     expect(startCalls).toHaveLength(3);
   });
+
+  it("keeps session_context_budget snapshots isolated per session", () => {
+    agStore.setContextBudget({
+      sessionId: "s-budget-a",
+      usedTokens: 34_000,
+      contextWindow: 126_000,
+      compactedCount: 1,
+      hasCheckpoint: true,
+    });
+    agStore.setContextBudget({
+      sessionId: "s-budget-b",
+      usedTokens: 1_200,
+      contextWindow: 126_000,
+      compactedCount: 0,
+      hasCheckpoint: false,
+    });
+    const snapshot = agStore.getSnapshot();
+    expect(snapshot.contextBudgets["s-budget-a"].usedTokens).toBe(34_000);
+    expect(snapshot.contextBudgets["s-budget-a"].hasCheckpoint).toBe(true);
+    expect(snapshot.contextBudgets["s-budget-b"].compactedCount).toBe(0);
+  });
 });

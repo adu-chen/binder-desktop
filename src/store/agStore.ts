@@ -327,6 +327,15 @@ export interface TaskRunView {
   updatedAt: number;
 }
 
+
+/** AG-SESSION-UX-FORK-01 · 会话上下文占用快照（仅冷静展示，无上限红警、不阻断发送）。 */
+export interface SessionContextBudget {
+  sessionId: string;
+  usedTokens: number;
+  contextWindow: number;
+  compactedCount: number;
+  hasCheckpoint: boolean;
+}
 /** 回合实时当前动作（AG-1.0-TASKRUN-REWORK-IMP-UI-01 · step_progress，BR-SYS-STATE-008）。 */
 export interface TurnCurrentAction {
   sessionId: string;
@@ -387,6 +396,10 @@ export interface AgSession {
   turnsLoaded: boolean;
   /** 仅为占位会话：应用尚未创建/恢复任何对话，不显示标签、不持久化。 */
   placeholder?: boolean;
+  /** Session Fork 谱系：来源会话 id（AG-SESSION-UX-FORK-01）。 */
+  parentSessionId?: string;
+  /** Session Fork 谱系：分支锚定的来源回合 id。 */
+  forkedFromTurnId?: string;
   /** 输入框草稿是标签级运行时状态，不随历史元数据持久化。 */
   composerDraft?: AgentComposerDraft;
   /** 会话 TaskRun 事件投影：仅复杂目标存在。 */
@@ -411,6 +424,8 @@ interface AgState {
   currentActions: Record<string, TurnCurrentAction>;
   /** 会话级待用户裁决请求（sessionId → DecisionRequest）。 */
   pendingDecisions: Record<string, PendingDecisionView>;
+  /** 会话级上下文占用快照（sessionId → session_context_budget，按会话隔离不串线）。 */
+  contextBudgets: Record<string, SessionContextBudget>;
   /**
    * 活动会话派生投影（只读，由 deriveState 统一重算）。
    * UI 旧选择器与既有测试仍按「当前会话」读取；跨会话门控必须读 activeTurns/pendingDecisions/currentActions。
@@ -418,6 +433,8 @@ interface AgState {
   sending: boolean;
   activeTurn: { sessionId: string; turnId: string } | null;
   currentAction: TurnCurrentAction | null;
+  /** 当前活动会话的上下文占用（无数据时为 null，UI 不得据此阻断发送）。 */
+  contextBudget: SessionContextBudget | null;
   pendingDecision: PendingDecisionView | null;
 }
 
@@ -532,10 +549,12 @@ let state: AgState = {
   activeTurns: {},
   turnEventProjection: {},
   currentActions: {},
+  contextBudgets: {},
   pendingDecisions: {},
   sending: false,
   activeTurn: null,
   currentAction: null,
+  contextBudget: null,
   pendingDecision: null,
 };
 const listeners = new Set<() => void>();
@@ -565,6 +584,7 @@ function deriveState(next: AgState): AgState {
         : null,
     pendingDecision: activeDecision ?? Object.values(next.pendingDecisions)[0] ?? null,
     currentAction: activeAction ?? Object.values(next.currentActions)[0] ?? null,
+  contextBudget: next.contextBudgets?.[next.activeSessionId] ?? null,
   };
 }
 
@@ -746,6 +766,12 @@ export const agStore = {
       return;
     }
     setState({ currentActions: { ...state.currentActions, [action.sessionId]: action } });
+  },
+  /** AG-SESSION-UX-FORK-01：更新指定会话的上下文占用快照（冷静展示，不做任何上限阻断）。 */
+  setContextBudget(budget: SessionContextBudget) {
+    setState({
+      contextBudgets: { ...state.contextBudgets, [budget.sessionId]: budget },
+    });
   },
   /** AG-1.0-TASKRUN-REWORK-IMP-UI-01：待裁决任务级请求（DecisionRequest proposed，按会话隔离）。 */
   setPendingDecision(decision: PendingDecisionView | null) {

@@ -1,0 +1,36 @@
+{
+  "id": "AG-SESSION-UX-FORK-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "COMPLETED",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类裁决推进无限会话两单方案并由 SYS 预发 AG 组单 2 治理单（前端 UI 组件与单 1 后端文件零重叠，可按契约先行准备或紧接单 1 联调）。",
+  "issue_trace": ".governance/issues/AG-SESSION-UX-FORK-01.md",
+  "scope_reason": "单 2（AG 上下文可见性、手动压缩与会话分支 Session Fork）：新增 dispatch RPC ag.compact_session 与 ag.fork_session，通过既有 AgTurnEvent Channel 发送轻量 session_context_budget 事件；Composer.tsx 落地极简上下文大小指示器（零上限焦虑提示，支持手动「整理压缩」与「创建分支会话」）；TaskRunDock.tsx 对接新续跑包展示恢复摘要。forbidden_files 依 DEBT-GOV-014 留空。",
+  "allowed_files": [
+    ".governance/issues/AG-SESSION-UX-FORK-01.md",
+    ".governance/scopes/AG-SESSION-UX-FORK-01.json",
+    "src-tauri/src/ag/history_routes.rs",
+    "src-tauri/src/ag/turn_events.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ipc/mod.rs",
+    "src-tauri/src/lib.rs",
+    "src/store/agStore.ts",
+    "src/services/agService.ts",
+    "src/services/agTurnProjector.ts",
+    "src/services/agRuntime.test.ts",
+    "src/components/ag/Composer.tsx",
+    "src/components/ag/TaskRunDock.tsx",
+    "src/components/ag/AgentPanel.tsx",
+    "src/components/ag/AgentUI.test.tsx",
+    "scripts/test_governance.test.mjs",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [
+    "后端 ag.compact_session / ag.fork_session 复用单 1 的 history::load_session_checkpoint / upsert_session_checkpoint；联调前需确认单 1 已落盘对应函数签名。",
+    "严禁在 Composer.tsx 或任何面板中出现“上下文即将到达上限 / 请切换新窗口”类红警提示。",
+    "ag.compact_session 与 ag.fork_session 必须走 dispatch CommandRegistry，禁止新增直调 #[tauri::command]（守 A-SYS-I-P-02 §3.1）。"
+  ],
+  "unresolved_items": []
+}

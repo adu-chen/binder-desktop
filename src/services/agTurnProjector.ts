@@ -160,6 +160,8 @@ export interface AgentSessionDto {
   created_at: number;
   updated_at: number;
   last_active_at?: number | null;
+  parent_session_id?: string | null;
+  forked_from_turn_id?: string | null;
 }
 
 export interface AgentSessionsResponse {
@@ -253,6 +255,8 @@ export function toSession(dto: AgentSessionDto): AgSession {
     createdAt: dto.created_at,
     archived: dto.archived,
     turnsLoaded: false,
+    ...(dto.parent_session_id ? { parentSessionId: dto.parent_session_id } : {}),
+    ...(dto.forked_from_turn_id ? { forkedFromTurnId: dto.forked_from_turn_id } : {}),
   };
 }
 

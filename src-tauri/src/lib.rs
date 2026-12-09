@@ -306,6 +306,8 @@ fn build_registry() -> CommandRegistry {
     reg.register("ag.list_turns");
     reg.register("ag.list_turn_events");
     reg.register("ag.delete_session");
+    reg.register("ag.compact_session");
+    reg.register("ag.fork_session");
     // AG-1.0-IMP-TASKRUN-UI-01：按会话列受限任务实例（SM-AG-04 状态/步骤，前端会话摘要呈现）。
     reg.register("ag.list_task_runs");
     reg.register("ag.list_unresolved_effects");
@@ -543,6 +545,8 @@ fn dispatch(
             }
             "ag.list_plans" => route_list_plans(&request, &state),
             "ag.delete_session" => route_delete_agent_session(&request, &state),
+            "ag.compact_session" => ag::history_routes::route_compact_session(&request, &state),
+            "ag.fork_session" => ag::history_routes::route_fork_session(&request, &state),
             "ref.list_candidates" => route_ref_list_candidates(&request, &state),
             "ref.resolve_anchor" => route_ref_resolve_anchor(&request, &state),
             "ref.verify_anchor" => route_ref_verify_anchor(&request, &state),

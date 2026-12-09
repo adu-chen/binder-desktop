@@ -212,6 +212,19 @@ pub enum AgTurnEventPayload {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
     },
+    /// AG-SESSION-UX-FORK-01 · 会话上下文占用（冷静展示，无上限阻断语义、不触发红警）。
+    SessionContextBudget {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        #[serde(rename = "usedTokens")]
+        used_tokens: u64,
+        #[serde(rename = "contextWindow")]
+        context_window: u64,
+        #[serde(rename = "compactedCount")]
+        compacted_count: i64,
+        #[serde(rename = "hasCheckpoint")]
+        has_checkpoint: bool,
+    },
     /// 任务级裁决请求（TERM-AG-017）：proposed → 等待确认（确认点唯一来源，三层分离）。
     DecisionRequestProposed {
         #[serde(rename = "requestId")]
@@ -328,6 +341,7 @@ impl AgTurnEventPayload {
             Self::ProjectReport { .. } => "project_report",
             Self::DiffProposed { .. } => "diff_proposed",
             Self::StepProgress { .. } => "step_progress",
+            Self::SessionContextBudget { .. } => "session_context_budget",
             Self::DecisionRequestProposed { .. } => "decision_request_proposed",
             Self::DecisionRequestResolved { .. } => "decision_request_resolved",
             Self::ClarificationRequired { .. } => "clarification_required",
