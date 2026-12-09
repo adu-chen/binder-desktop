@@ -46,6 +46,14 @@ function locateRichBlockFallback(anchor: Extract<DiffAnchor, { kind: "rich_block
  * 判断定位前是否需要先切换/打开目标文档：
  * 修复空工作台（activeTab === null && openPath === null）时 needsSwitch 误判为 false 的缺陷。
  */
+/**
+ * @GOV
+ * codes:    UTIL-DE-DE-DIFF-020
+ * type:     UTIL
+ * chain:    DE-DIFF
+ * rules:    []
+ * boundary: in=DiffAndActiveDocument | out=DocumentSwitchBoolean | does_not=own_decision
+ */
 export function needsDocumentSwitchForLocate(targetPath: string | undefined): boolean {
   const clean = targetPath?.trim();
   if (!clean) return false;
@@ -79,6 +87,14 @@ export function needsDocumentSwitchForLocate(targetPath: string | undefined): bo
  * 同步快速路径：当无需切换文档、且当前未注册异步宿主适配器（如纯单测或默认 rich_block 路径）时，
  * 立即同步执行定位并返回 LocateOutcome，避免不必要的 microtask 延迟；否则返回 null 交由 async locateDiff 处理。
  */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-004-EFFECT-DE-DE-DIFF-319
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-004
+ * boundary: in=DiffCard | out=LocatedDiffSyncResult | effect=memory | does_not=own_db_truth
+ */
 export function tryLocateDiffSync(diff: DiffView): LocateOutcome | null {
   const targetPath = diff.relPath?.trim() || undefined;
   if (targetPath && needsDocumentSwitchForLocate(targetPath)) {
@@ -103,6 +119,14 @@ export function tryLocateDiffSync(diff: DiffView): LocateOutcome | null {
  * 1. 按需切换 Tab 并打开目标文档（含 Welcome 空工作台场景）；
  * 2. 事件驱动等待目标宿主就绪及 queued 预览完成（不再 600ms 盲轮询）；
  * 3. 路由到对应 DiffHostAdapter.locate()，返回精细化 LocateOutcome。
+ */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-004-API-DE-DE-DIFF-307
+ * type:     API
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-004
+ * boundary: in=DiffIdAndOptions | out=LocatedDiffResult | does_not=own_db_truth
  */
 export async function locateDiff(
   diff: DiffView,

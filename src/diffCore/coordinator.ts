@@ -185,6 +185,14 @@ export function analyzeDiffOverlap(
  * 活跃文档上采用整篇快照回滚的卡片（ude_batch / replace_document / style_ops / table_ops / image_ops），
  * 若同文档后续已有已应用卡片，禁止乱序回滚先序卡以免静默抹掉后序卡。
  */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-QUERY-DE-DE-DIFF-008
+ * type:     QUERY
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-001
+ * boundary: in=ActiveDiffState | out=LifoGuardResult | does_not=own_db_truth
+ */
 export function checkActiveWholeDocLifoGuard(
   allDiffs: readonly DiffView[],
   diff: DiffView | undefined,
@@ -225,6 +233,14 @@ export interface DraftRollbackResult extends HostRollbackResult {
  * 统一草稿回滚入口（ED-TXT-2-SCALE-DIFF-01）：优先走宿主的锚点局部回滚；宿主未实现或锚点不受支持时
  * 回退既有整文档回滚。调用方（如 DE reject 流程）可按 result.scope 记录实际回滚粒度。
  */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-EFFECT-DE-DE-DIFF-318
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-001
+ * boundary: in=DiffId | out=RolledBackDraft | effect=memory | does_not=own_db_truth
+ */
 export function rollbackDiffDraft(diff: DiffView, baseContent: string): DraftRollbackResult {
   const relPath = typeof diff.relPath === "string" ? diff.relPath.trim() : "";
   if (!relPath) return { ok: false, reason: "REL_PATH_MISSING", scope: "document" };
@@ -241,6 +257,14 @@ export function rollbackDiffDraft(diff: DiffView, baseContent: string): DraftRol
 }
 
 /** 解析并尝试通过已注册宿主适配器执行原地草稿整文档回滚。 */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-005-QUERY-DE-DE-DIFF-009
+ * type:     QUERY
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-005
+ * boundary: in=DiffCard | out=ReadyHostAdapterOrNull | does_not=own_db_truth
+ */
 export function resolveReadyHostAdapterForDiff(
   diff: Pick<DiffView, "hostKind" | "relPath" | "anchor">,
   relPath: string,

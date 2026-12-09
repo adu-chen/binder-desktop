@@ -16,6 +16,14 @@ import { dispatchFloatAction } from "../../services/agentFloatBridge";
  * 展示态：有待裁决（红计数 + 全部接受/拒绝）→ 倒序应用中（金进度，文档靠后先应用避免行号偏移）。
  * 若刚通过全部接受修改了后台未打开文档，提供一次性「保存并打开」提示条，避免用户误以为已落盘。
  */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-RB-DE-DE-DIFF-010
+ * type:     RB
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-001
+ * boundary: in=DiffAllActionsBarProps | out=DiffAllActionsBarSurface | does_not=own_db_truth
+ */
 export function DiffAllActionsBar() {
   const boundSessionId = useBoundSessionIdOverride();
   const isFloating = useAgentWindowMode() === "floating";

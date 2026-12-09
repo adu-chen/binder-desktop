@@ -63,6 +63,14 @@ export function getDiffHostAdapter(hostKind: DiffHostKind): DiffHostAdapter | nu
 }
 
 /** 宿主组件完成某文档挂载/初始化后广播就绪信号。 */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-005-EFFECT-DE-DE-DIFF-309
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-005
+ * boundary: in=DiffIdAndHostKind | out=HostReadyNotified | effect=memory | does_not=own_db_truth
+ */
 export function notifyDiffHostReady(hostKind: DiffHostKind, relPath: string): void {
   const clean = relPath.trim();
   if (!clean) return;
@@ -78,6 +86,14 @@ export function notifyDiffHostReady(hostKind: DiffHostKind, relPath: string): vo
 }
 
 /** 订阅某宿主的全局就绪广播。 */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-005-EFFECT-DE-DE-DIFF-310
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-005
+ * boundary: in=DiffIdAndListener | out=UnsubscribeCallback | effect=memory | does_not=own_db_truth
+ */
 export function subscribeDiffHostReady(
   hostKind: DiffHostKind,
   listener: (relPath: string) => void,
@@ -94,6 +110,14 @@ export function subscribeDiffHostReady(
 }
 
 /** 按 DiffView 元数据与当前会话格式解析其归属的 DiffHostKind。 */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-005-QUERY-DE-DE-DIFF-006
+ * type:     QUERY
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-005
+ * boundary: in=DiffCard | out=DiffHostKind | does_not=own_db_truth
+ */
 export function resolveDiffHostKindForDiff(diff: Pick<DiffView, "hostKind" | "relPath" | "anchor">): DiffHostKind {
   if (diff.hostKind) return diff.hostKind;
   if (diff.anchor?.kind === "html_dom") return "html_canvas";
@@ -110,6 +134,14 @@ export function resolveDiffHostKindForDiff(diff: Pick<DiffView, "hostKind" | "re
 /**
  * 事件驱动等待目标宿主就绪（替代固定 600ms 盲轮询）。
  * 同时支持自定义额外谓词（例如等待 `draftPreviewState !== "queued"`），默认超时 3000ms。
+ */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-005-API-DE-DE-DIFF-306
+ * type:     API
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-005
+ * boundary: in=DiffIdAndTimeout | out=HostReadyResult | does_not=own_db_truth
  */
 export function waitForDiffHostReady(
   hostKind: DiffHostKind,
@@ -164,6 +196,14 @@ export function waitForDiffHostReady(
 }
 
 /** 测试辅助：清空全部注册适配器与监听器。 */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-005-EFFECT-DE-DE-DIFF-311
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-005
+ * boundary: in=NoInput | out=HostRegistryReset | effect=memory | does_not=own_db_truth
+ */
 export function resetDiffHostRegistryForTest(): void {
   adapters.clear();
   readyListeners.clear();

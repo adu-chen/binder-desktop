@@ -198,6 +198,14 @@ function resolveTurnSessionForDiff(
   return { turnId, sessionId };
 }
 
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-EFFECT-DE-DE-DIFF-312
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-001
+ * boundary: in=DiffIdAndReason | out=ExpiredDiff | effect=memory | does_not=own_db_truth
+ */
 export async function expireDiff(
   diffId: string,
   reason: ExpiredReason,
@@ -239,6 +247,14 @@ export async function expireDiff(
  *   及完整回滚基线，仅标注已重叠键与残余键并记录 `diff.partial_overlap_retained`，确保「全部接受/全部拒绝」
  *   与 LIFO 完整回滚覆盖全部未落盘修改；
  * - `disjoint`：互不重叠的独立块并存。
+ */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-EFFECT-DE-DE-DIFF-313
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-001
+ * boundary: in=RelPathAndRange | out=ExpiredOverlappingDiffs | effect=memory | does_not=own_db_truth
  */
 export async function expireOverlappingPendingDiffs(
   relPath: string,
@@ -484,6 +500,14 @@ function formatXlsxSampleSide(sample: Record<string, unknown>, side: "before" | 
  * 将 `de.xlsx_list_proposals` 返回的 BXlsx 提案投影到单一 `deStore`，
  * 使 `AgentPanel` `DiffCard`、`SheetDiffOverlay`、`DiffAllActionsBar` 与 `closeService` 共享同一真源。
  */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-EFFECT-DE-DE-DIFF-314
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-001
+ * boundary: in=XlsxProposals | out=SyncedProposals | effect=memory | does_not=own_db_truth
+ */
 export function syncXlsxProposalsToDeStore(relPath: string, proposals: XlsxProposal[]): void {
   const existingById = new Map(deStore.getSnapshot().diffs.map((d) => [d.diffId, d]));
   for (const prop of proposals) {
@@ -549,6 +573,14 @@ export function syncXlsxProposalsToDeStore(relPath: string, proposals: XlsxPropo
 /**
  * D4（事件驱动过期校验 · BR-DE-STATE-002）：
  * 由文档重载/外部变更事件按需调用，不启用后台轮询定时器；仅对后端确认过期的纯后台卡更新本地态。
+ */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-QUERY-DE-DE-DIFF-007
+ * type:     QUERY
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-001
+ * boundary: in=DiffCard | out=ExpiryState | does_not=own_db_truth
  */
 export async function checkPendingDiffExpiry(
   relPath?: string,
@@ -1011,6 +1043,14 @@ export async function acceptDiff(diffId: string): Promise<void> {
 }
 
 /** 拒绝单条：de.reject_diff（不写文件）；若 after 已进编辑器草稿，则按 before 回滚当前块。 */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-EFFECT-DE-DE-DIFF-315
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-001
+ * boundary: in=DiffIdAndReason | out=RejectedDiff | effect=memory | does_not=own_db_truth
+ */
 export async function rejectDiff(diffId: string): Promise<void> {
   const scope = captureWorkspaceScope();
   try {
@@ -1483,6 +1523,14 @@ export async function rejectDiff(diffId: string): Promise<void> {
  * 全部接受（倒序）：从文档靠后的 diff 先 de.accept_diff，避免先序落盘造成后序位置偏移（参考稿 §6.5）。
  * 过期/冲突/error 不计入可应用集，计入失效统计。
  */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-EFFECT-DE-DE-DIFF-316
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-001
+ * boundary: in=DiffIdList | out=AcceptedAllDiffs | effect=memory | does_not=own_db_truth
+ */
 export async function acceptAllDiffs(sessionId?: string): Promise<void> {
   // DIFF-P2-02：重入守卫与 try/finally 恢复，防止双击并发或异常永久锁死 batchState="applying"
   if (deStore.getSnapshot().batchState === "applying") return;
@@ -1525,6 +1573,14 @@ export async function acceptAllDiffs(sessionId?: string): Promise<void> {
   }
 }
 
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-EFFECT-DE-DE-DIFF-317
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-001
+ * boundary: in=DiffIdList | out=RejectedAllDiffs | effect=memory | does_not=own_db_truth
+ */
 export async function rejectAllDiffs(sessionId?: string): Promise<void> {
   if (deStore.getSnapshot().batchState === "applying") return;
   const scope = captureWorkspaceScope();

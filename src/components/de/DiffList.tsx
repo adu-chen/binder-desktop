@@ -7,6 +7,14 @@ import { DiffCard } from "./DiffCard";
  * 渲染当前回合产出的 DiffCard（TERM-DE-003）；与编辑器 GreenReview 同源同步。
  * M8：多卡/多批次连续渲染时提供聚合状态摘要与折叠/展开控制。
  */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-RB-DE-DE-DIFF-011
+ * type:     RB
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-001
+ * boundary: in=DiffListProps | out=DiffListSurface | does_not=own_db_truth
+ */
 export function DiffList({ diffs: scopedDiffs, label = "AI 修改建议" }: { diffs?: DiffView[]; label?: string }) {
   const { diffs } = useDeStore();
   const [collapsed, setCollapsed] = useState(false);

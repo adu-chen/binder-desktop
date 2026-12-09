@@ -162,3 +162,11 @@ codes: UTIL-DE-DE-DIFF-019
 已采取动作: 保留纯工具标注；差异语义归调用方与 BR-DE-DATA-001/004。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-DE-DE-DIFF-020
+文件: src/diffCore/navigator.ts
+分类: VALID_EMPTY
+原因: needsDocumentSwitchForLocate 为纯判定（diff+活动文档→布尔，不改参数），无差异业务策略所有权。
+已采取动作: 保留纯工具标注；定位语义归 BR-DE-DATA-004 的行为块。
+需要人类介入: 否
+已解决: 否
