@@ -25,11 +25,27 @@ export interface AcctError {
 }
 
 /** 读取脱敏登录态（acct_status）。 */
+/**
+ * @GOV
+ * codes:    BR-ACCT-STATE-001-QUERY-ACCT-CLOUD-AUTH-005
+ * type:     QUERY
+ * chain:    CLOUD-AUTH
+ * rules:    BR-ACCT-STATE-001
+ * boundary: in=NoInput | out=AccountStatus | does_not=own_db_truth
+ */
 export async function acctStatus(): Promise<AcctStatus> {
   return invoke<AcctStatus>("acct_status");
 }
 
 /** 登录（acct_login）：凭证只提交后端，前端不持久化。 */
+/**
+ * @GOV
+ * codes:    BR-ACCT-DATA-001-API-ACCT-CLOUD-AUTH-001
+ * type:     API
+ * chain:    CLOUD-AUTH
+ * rules:    BR-ACCT-DATA-001
+ * boundary: in=CredentialInput | out=LoginResult | does_not=own_db_truth | consumer=BR-ACCT-DATA-001
+ */
 export async function acctLoginWithCredential(credential: AcctCredential): Promise<AcctStatus> {
   if (credential.kind !== "email_password") {
     const error: AcctError = {
@@ -47,11 +63,27 @@ export async function acctLoginWithCredential(credential: AcctCredential): Promi
 }
 
 /** 兼容入口：邮箱密码包装为通用凭证。 */
+/**
+ * @GOV
+ * codes:    BR-ACCT-STATE-001-API-ACCT-CLOUD-AUTH-002
+ * type:     API
+ * chain:    CLOUD-AUTH
+ * rules:    BR-ACCT-STATE-001
+ * boundary: in=LoginOptions | out=LoginResult | does_not=own_db_truth | consumer=BR-ACCT-STATE-001
+ */
 export async function acctLogin(email: string, password: string): Promise<AcctStatus> {
   return acctLoginWithCredential({ kind: "email_password", email, password });
 }
 
 /** 登出（acct_logout）：后端清 TokenVault，前端清投影。 */
+/**
+ * @GOV
+ * codes:    BR-ACCT-STATE-001-API-ACCT-CLOUD-AUTH-003
+ * type:     API
+ * chain:    CLOUD-AUTH
+ * rules:    BR-ACCT-STATE-001
+ * boundary: in=NoInput | out=LogoutResult | does_not=own_db_truth | consumer=BR-ACCT-STATE-001
+ */
 export async function acctLogout(): Promise<AcctStatus> {
   return invoke<AcctStatus>("acct_logout");
 }

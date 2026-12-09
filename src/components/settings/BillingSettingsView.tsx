@@ -27,6 +27,14 @@ export interface BillingPortalOptions {
  * 解析可配置门户地址：默认 https；只允许 `https:` 或 dev 本地 `http://localhost`。
  * 非法/危险地址（凭据、非 https、非本地 http）回退默认值，不抛错。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ENT-CLOUD-INVOKE-001
+ * type:     UTIL
+ * chain:    CLOUD-INVOKE
+ * rules:    []
+ * boundary: in=ConfiguredBillingUrl | out=BillingPortalUrl | does_not=own_decision
+ */
 export function resolveBillingPortalUrl(
   raw: string | undefined,
   options: BillingPortalOptions = {},
@@ -47,6 +55,14 @@ export function resolveBillingPortalUrl(
 }
 
 /** 运行时读取 Vite 环境变量；不把环境变量直接拼进用户可见错误。 */
+/**
+ * @GOV
+ * codes:    UTIL-ENT-CLOUD-INVOKE-002
+ * type:     UTIL
+ * chain:    CLOUD-INVOKE
+ * rules:    []
+ * boundary: in=NoInput | out=BillingPortalUrlOrUndefined | does_not=own_decision
+ */
 export function configuredBillingPortalUrl(): string {
   const env = import.meta.env as unknown as Record<string, string | boolean | undefined>;
   const raw = typeof env.VITE_BILLING_PORTAL_URL === "string"
@@ -60,6 +76,14 @@ export function configuredBillingPortalUrl(): string {
 }
 
 /** 错误码 → 友好中文；绝不直出后端原始 message。 */
+/**
+ * @GOV
+ * codes:    UTIL-ENT-CLOUD-INVOKE-003
+ * type:     UTIL
+ * chain:    CLOUD-INVOKE
+ * rules:    []
+ * boundary: in=BillingErrorValue | out=BillingErrorText | does_not=own_decision
+ */
 export function billingErrorText(code: string | null | undefined): string {
   switch (code) {
     case "ENT_NO_TOKEN":
@@ -79,6 +103,14 @@ export function billingErrorText(code: string | null | undefined): string {
   }
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ENT-CLOUD-INVOKE-004
+ * type:     UTIL
+ * chain:    CLOUD-INVOKE
+ * rules:    []
+ * boundary: in=SubscriptionStatus | out=BillingStatusLabel | does_not=own_decision
+ */
 export function billingStatusLabel(status: string): string {
   if (status === "active") return "有效";
   if (status === "none") return "未订阅";
@@ -86,10 +118,26 @@ export function billingStatusLabel(status: string): string {
   return status;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ENT-CLOUD-INVOKE-005
+ * type:     UTIL
+ * chain:    CLOUD-INVOKE
+ * rules:    []
+ * boundary: in=QuotaState | out=BillingQuotaText | does_not=own_decision
+ */
 export function billingQuotaText(quota: { used: number; limit: number }): string {
   return `${quota.used} / ${quota.limit} 次`;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ENT-CLOUD-INVOKE-006
+ * type:     UTIL
+ * chain:    CLOUD-INVOKE
+ * rules:    []
+ * boundary: in=QuotaState | out=BillingQuotaPercent | does_not=own_decision
+ */
 export function billingQuotaPercent(quota: { used: number; limit: number }): number {
   if (!Number.isFinite(quota.limit) || quota.limit <= 0) return 0;
   return Math.max(0, Math.min(100, Math.round((quota.used / quota.limit) * 100)));
@@ -101,6 +149,14 @@ export interface BillingSettingsViewProps {
 }
 
 /** 「订阅与配额」只读快照：手动刷新、精准错误、门户入口常驻。 */
+/**
+ * @GOV
+ * codes:    BR-ENT-DATA-002-RB-ENT-CLOUD-GATE-005
+ * type:     RB
+ * chain:    CLOUD-GATE
+ * rules:    BR-ENT-DATA-002
+ * boundary: in=BillingSettingsProps | out=BillingSettingsSurface | does_not=own_db_truth
+ */
 export function BillingSettingsView({ onNavigateToAccount }: BillingSettingsViewProps) {
   const { status, authLoading, authErrorCode, reauthRequired } = useAcctStore();
   const [snapshot, setSnapshot] = useState<SubscriptionSnapshot | null>(null);

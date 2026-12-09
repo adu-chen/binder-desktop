@@ -40,6 +40,14 @@ function expiryText(expiresAt: number | null | undefined): string | null {
 }
 
 /** 「账户与用户管理」真实登录态投影（S2 · X-FORBID-007）。 */
+/**
+ * @GOV
+ * codes:    BR-ACCT-STATE-001-RB-ACCT-CLOUD-AUTH-006
+ * type:     RB
+ * chain:    CLOUD-AUTH
+ * rules:    BR-ACCT-STATE-001
+ * boundary: in=AccountSettingsProps | out=AccountSettingsSurface | does_not=own_db_truth
+ */
 export function AccountSettingsView() {
   const { status, authLoading, authError, authErrorCode, reauthRequired } = useAcctStore();
   const [email, setEmail] = useState("");

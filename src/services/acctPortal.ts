@@ -15,6 +15,14 @@ function isLocalDevHost(hostname: string): boolean {
 }
 
 /** 规范化并校验 Portal Base URL；非法输入返回生产默认值。 */
+/**
+ * @GOV
+ * codes:    UTIL-ACCT-CLOUD-AUTH-001
+ * type:     UTIL
+ * chain:    CLOUD-AUTH
+ * rules:    []
+ * boundary: in=RawPortalUrl | out=NormalizedPortalBaseUrl | does_not=own_decision
+ */
 export function normalizePortalBaseUrl(raw: string | null | undefined): string {
   const candidate = (raw ?? "").trim();
   if (!candidate) return DEFAULT_ACCOUNT_PORTAL_BASE_URL;
@@ -35,11 +43,27 @@ export function normalizePortalBaseUrl(raw: string | null | undefined): string {
 }
 
 /** 当前构建/运行环境的 Portal Base URL（非敏感配置）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ACCT-CLOUD-AUTH-002
+ * type:     UTIL
+ * chain:    CLOUD-AUTH
+ * rules:    []
+ * boundary: in=NoInput | out=AccountPortalBaseUrl | does_not=own_decision
+ */
 export function accountPortalBaseUrl(): string {
   return normalizePortalBaseUrl(import.meta.env.VITE_BINDER_PORTAL_BASE_URL);
 }
 
 /** 解析门户子路径；只接受固定的安全 section。 */
+/**
+ * @GOV
+ * codes:    UTIL-ACCT-CLOUD-AUTH-003
+ * type:     UTIL
+ * chain:    CLOUD-AUTH
+ * rules:    []
+ * boundary: in=PortalPath | out=AccountPortalUrl | does_not=own_decision
+ */
 export function accountPortalUrl(section: AccountPortalSection): string {
   return `${accountPortalBaseUrl()}/${section}`;
 }

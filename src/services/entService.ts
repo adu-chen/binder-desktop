@@ -19,6 +19,14 @@ export interface SubscriptionSnapshot {
 }
 
 /** 拉取服务端只读订阅/配额快照（ent_subscription_status）。 */
+/**
+ * @GOV
+ * codes:    BR-ENT-DATA-002-QUERY-ENT-CLOUD-GATE-006
+ * type:     QUERY
+ * chain:    CLOUD-GATE
+ * rules:    BR-ENT-DATA-002
+ * boundary: in=NoInput | out=SubscriptionStatus | does_not=own_db_truth
+ */
 export async function entSubscriptionStatus(): Promise<SubscriptionSnapshot> {
   return invoke<SubscriptionSnapshot>("ent_subscription_status");
 }

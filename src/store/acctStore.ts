@@ -233,6 +233,14 @@ export const acctStore = {
   },
 };
 
+/**
+ * @GOV
+ * codes:    BR-ACCT-STATE-001-RB-ACCT-CLOUD-AUTH-007
+ * type:     RB
+ * chain:    CLOUD-AUTH
+ * rules:    BR-ACCT-STATE-001
+ * boundary: in=NoInput | out=AcctStoreProjection | does_not=own_db_truth
+ */
 export function useAcctStore(): AcctState {
   return useSyncExternalStore(acctStore.subscribe, acctStore.getSnapshot, acctStore.getSnapshot);
 }

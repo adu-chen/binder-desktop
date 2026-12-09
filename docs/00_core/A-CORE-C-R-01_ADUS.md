@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T19:02:26.201Z -->
+<!-- 最后生成时间：2026-12-09T19:03:59.513Z -->
 
 ### 模块编码表
 
@@ -1360,6 +1360,15 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
+| BR-ACCT-STATE-001-RB-ACCT-CLOUD-AUTH-006 | RB | BR-ACCT-STATE-001 | src/components/settings/AccountSettingsView.tsx | 44 | - |
+| UTIL-ACCT-CLOUD-AUTH-001 | UTIL | [] | src/services/acctPortal.ts | 19 | - |
+| UTIL-ACCT-CLOUD-AUTH-002 | UTIL | [] | src/services/acctPortal.ts | 47 | - |
+| UTIL-ACCT-CLOUD-AUTH-003 | UTIL | [] | src/services/acctPortal.ts | 60 | - |
+| BR-ACCT-STATE-001-QUERY-ACCT-CLOUD-AUTH-005 | QUERY | BR-ACCT-STATE-001 | src/services/acctService.ts | 29 | - |
+| BR-ACCT-DATA-001-API-ACCT-CLOUD-AUTH-001 | API | BR-ACCT-DATA-001 | src/services/acctService.ts | 42 | - |
+| BR-ACCT-STATE-001-API-ACCT-CLOUD-AUTH-002 | API | BR-ACCT-STATE-001 | src/services/acctService.ts | 67 | - |
+| BR-ACCT-STATE-001-API-ACCT-CLOUD-AUTH-003 | API | BR-ACCT-STATE-001 | src/services/acctService.ts | 80 | - |
+| BR-ACCT-STATE-001-RB-ACCT-CLOUD-AUTH-007 | RB | BR-ACCT-STATE-001 | src/store/acctStore.ts | 237 | - |
 | BR-ACCT-STATE-001-QUERY-ACCT-CLOUD-AUTH-004 | QUERY | BR-ACCT-STATE-001 | src-tauri/src/acct/commands.rs | 19 | - |
 | BR-ACCT-STATE-001-RB-ACCT-CLOUD-AUTH-005, BR-ACCT-DATA-002-RB-ACCT-CLOUD-AUTH-005 | RB | BR-ACCT-STATE-001, BR-ACCT-DATA-002 | src-tauri/src/acct/commands.rs | 32 | - |
 | BR-ACCT-STATE-001-EFFECT-ACCT-CLOUD-AUTH-007, BR-ACCT-DATA-001-EFFECT-ACCT-CLOUD-AUTH-007 | EFFECT | BR-ACCT-STATE-001, BR-ACCT-DATA-001 | src-tauri/src/acct/commands.rs | 74 | - |
@@ -1376,6 +1385,8 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
+| BR-ENT-DATA-002-RB-ENT-CLOUD-GATE-005 | RB | BR-ENT-DATA-002 | src/components/settings/BillingSettingsView.tsx | 153 | - |
+| BR-ENT-DATA-002-QUERY-ENT-CLOUD-GATE-006 | QUERY | BR-ENT-DATA-002 | src/services/entService.ts | 23 | - |
 | BR-ENT-DATA-002-QUERY-ENT-CLOUD-GATE-004 | QUERY | BR-ENT-DATA-002 | src-tauri/src/ent/commands.rs | 50 | - |
 | BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-002 | GUARD | BR-ENT-VERIFY-001 | src-tauri/src/ent/gateway/gate.rs | 194 | - |
 | BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-003 | GUARD | BR-ENT-VERIFY-001 | src-tauri/src/ent/gateway/gate.rs | 410 | - |
@@ -1388,6 +1399,12 @@
 
 | codes | type | rules | 文件 | 行号 | consumer_chains |
 | --- | --- | --- | --- | --- | --- |
+| UTIL-ENT-CLOUD-INVOKE-001 | UTIL | [] | src/components/settings/BillingSettingsView.tsx | 31 | - |
+| UTIL-ENT-CLOUD-INVOKE-002 | UTIL | [] | src/components/settings/BillingSettingsView.tsx | 59 | - |
+| UTIL-ENT-CLOUD-INVOKE-003 | UTIL | [] | src/components/settings/BillingSettingsView.tsx | 80 | - |
+| UTIL-ENT-CLOUD-INVOKE-004 | UTIL | [] | src/components/settings/BillingSettingsView.tsx | 107 | - |
+| UTIL-ENT-CLOUD-INVOKE-005 | UTIL | [] | src/components/settings/BillingSettingsView.tsx | 122 | - |
+| UTIL-ENT-CLOUD-INVOKE-006 | UTIL | [] | src/components/settings/BillingSettingsView.tsx | 134 | - |
 | BR-ENT-DATA-001-EFFECT-ENT-CLOUD-INVOKE-113 | EFFECT | BR-ENT-DATA-001 | src-tauri/src/ent/byok.rs | 95 | - |
 | BR-ENT-DATA-001-QUERY-ENT-CLOUD-INVOKE-005 | QUERY | BR-ENT-DATA-001 | src-tauri/src/ent/byok.rs | 156 | - |
 | BR-ENT-DATA-001-EFFECT-ENT-CLOUD-INVOKE-114 | EFFECT | BR-ENT-DATA-001 | src-tauri/src/ent/byok.rs | 204 | - |
@@ -3124,6 +3141,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-ACCT-DATA-001-API-ACCT-CLOUD-AUTH-001 | API | CLOUD-AUTH | src/services/acctService.ts | 42 |
 | BR-ACCT-STATE-001-EFFECT-ACCT-CLOUD-AUTH-007, BR-ACCT-DATA-001-EFFECT-ACCT-CLOUD-AUTH-007 | EFFECT | CLOUD-AUTH | src-tauri/src/acct/commands.rs | 74 |
 | BR-ACCT-DATA-001-EFFECT-ACCT-CLOUD-AUTH-001 | EFFECT | CLOUD-AUTH | src-tauri/src/acct/token.rs | 152 |
 | BR-ACCT-DATA-001-EFFECT-ACCT-CLOUD-AUTH-002 | EFFECT | CLOUD-AUTH | src-tauri/src/acct/token.rs | 173 |
@@ -3139,6 +3157,11 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-ACCT-STATE-001-RB-ACCT-CLOUD-AUTH-006 | RB | CLOUD-AUTH | src/components/settings/AccountSettingsView.tsx | 44 |
+| BR-ACCT-STATE-001-QUERY-ACCT-CLOUD-AUTH-005 | QUERY | CLOUD-AUTH | src/services/acctService.ts | 29 |
+| BR-ACCT-STATE-001-API-ACCT-CLOUD-AUTH-002 | API | CLOUD-AUTH | src/services/acctService.ts | 67 |
+| BR-ACCT-STATE-001-API-ACCT-CLOUD-AUTH-003 | API | CLOUD-AUTH | src/services/acctService.ts | 80 |
+| BR-ACCT-STATE-001-RB-ACCT-CLOUD-AUTH-007 | RB | CLOUD-AUTH | src/store/acctStore.ts | 237 |
 | BR-ACCT-STATE-001-QUERY-ACCT-CLOUD-AUTH-004 | QUERY | CLOUD-AUTH | src-tauri/src/acct/commands.rs | 19 |
 | BR-ACCT-STATE-001-RB-ACCT-CLOUD-AUTH-005, BR-ACCT-DATA-002-RB-ACCT-CLOUD-AUTH-005 | RB | CLOUD-AUTH | src-tauri/src/acct/commands.rs | 32 |
 | BR-ACCT-STATE-001-EFFECT-ACCT-CLOUD-AUTH-007, BR-ACCT-DATA-001-EFFECT-ACCT-CLOUD-AUTH-007 | EFFECT | CLOUD-AUTH | src-tauri/src/acct/commands.rs | 74 |
@@ -5243,6 +5266,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
+| BR-ENT-DATA-002-RB-ENT-CLOUD-GATE-005 | RB | CLOUD-GATE | src/components/settings/BillingSettingsView.tsx | 153 |
+| BR-ENT-DATA-002-QUERY-ENT-CLOUD-GATE-006 | QUERY | CLOUD-GATE | src/services/entService.ts | 23 |
 | BR-ENT-DATA-002-QUERY-ENT-CLOUD-GATE-004 | QUERY | CLOUD-GATE | src-tauri/src/ent/commands.rs | 50 |
 | BR-ENT-DATA-002-GUARD-ENT-CLOUD-GATE-001 | GUARD | CLOUD-GATE | src-tauri/src/ent/usage.rs | 34 |
 
@@ -6877,6 +6902,9 @@
 
 | codes | 文件 | 分类 | 已解决 |
 | --- | --- | --- | --- |
+| UTIL-ACCT-CLOUD-AUTH-001 | src/services/acctPortal.ts | VALID_EMPTY | 否 |
+| UTIL-ACCT-CLOUD-AUTH-002 | src/services/acctPortal.ts | VALID_EMPTY | 否 |
+| UTIL-ACCT-CLOUD-AUTH-003 | src/services/acctPortal.ts | VALID_EMPTY | 否 |
 | UTIL-AG-AG-TURN-001 | src/components/ag/AgentPanel.tsx | VALID_EMPTY | 否 |
 | UTIL-AG-AG-TURN-002 | src/components/ag/AgentPanel.tsx | VALID_EMPTY | 否 |
 | UTIL-AG-AG-TURN-003 | src/components/ag/toolLabels.ts | VALID_EMPTY | 否 |
@@ -7435,6 +7463,12 @@
 | UTIL-ED-ED-EDIT-323 | src/htmlUde/inspectorRuntime.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-324 | src/htmlUde/inspectorRuntime.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-325 | src/htmlUde/inspectorRuntime.ts | VALID_EMPTY | 否 |
+| UTIL-ENT-CLOUD-INVOKE-001 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
+| UTIL-ENT-CLOUD-INVOKE-002 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
+| UTIL-ENT-CLOUD-INVOKE-003 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
+| UTIL-ENT-CLOUD-INVOKE-004 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
+| UTIL-ENT-CLOUD-INVOKE-005 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
+| UTIL-ENT-CLOUD-INVOKE-006 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
 | UTIL-PRV-PRV-VIEW-001 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
 | UTIL-PRV-PRV-VIEW-002 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
 | UTIL-PRV-PRV-VIEW-003 | src/components/prv/pptx-parser/placeholder.ts | VALID_EMPTY | 否 |
