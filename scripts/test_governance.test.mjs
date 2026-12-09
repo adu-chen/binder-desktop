@@ -40,6 +40,7 @@ import {
   countUnannotatedByModule,
   shouldEvaluateTermOrphans,
   buildBaselineDoc,
+  validateAnnotationExemptions,
   validateBaselineDoc,
 } from './governance_warning_policy.mjs';
 
@@ -758,5 +759,29 @@ describe('Baseline 文档校验与构造（L2 hardening）', () => {
     const mismatch = validateBaselineDoc({ schema: 1, total: 9, by_module: { ED: 1 } });
     expect(mismatch.valid).toBe(false);
     expect(mismatch.errors.join(' ')).toContain('sum');
+  });
+});
+
+describe('Annotation Exemptions（L1）', () => {
+  const entry = { file: 'src/x.tsx', symbol: 'X', reason: '纯展示', owner: 'ED', review_by: '2027-03-09' };
+
+  it('接受合法豁免表并原样返回条目', () => {
+    const result = validateAnnotationExemptions({ schema: 1, entries: [entry] });
+    expect(result.valid).toBe(true);
+    expect(result.entries).toHaveLength(1);
+  });
+
+  it('拒绝非法外层结构', () => {
+    expect(validateAnnotationExemptions(null).valid).toBe(false);
+    expect(validateAnnotationExemptions({ schema: 2, entries: [] }).valid).toBe(false);
+    expect(validateAnnotationExemptions({ schema: 1, entries: 'nope' }).valid).toBe(false);
+  });
+
+  it('拒绝缺字段、坏日期与重复精确键', () => {
+    expect(validateAnnotationExemptions({ schema: 1, entries: [{ ...entry, reason: '' }] }).valid).toBe(false);
+    expect(validateAnnotationExemptions({ schema: 1, entries: [{ ...entry, review_by: '03/09/2027' }] }).valid).toBe(false);
+    const dup = validateAnnotationExemptions({ schema: 1, entries: [entry, { ...entry, reason: 'dup' }] });
+    expect(dup.valid).toBe(false);
+    expect(dup.errors.join(' ')).toContain('duplicates');
   });
 });

@@ -22,6 +22,7 @@ import {
   compareBlockBaseline,
   countUnannotatedByModule,
   shouldEvaluateTermOrphans,
+  validateAnnotationExemptions,
   validateBaselineDoc,
 } from './governance_warning_policy.mjs';
 import {
@@ -1210,7 +1211,7 @@ for (const record of activeDeferralRecords) {
 const EXPORT_FN_RE = /^export\s+(?:default\s+)?(?:async\s+)?function\s+(\w+)/;
 const EXPORT_CLASS_RE = /^export\s+(?:default\s+)?(?:abstract\s+)?class\s+(\w+)/;
 const EXPORT_CONST_FN_RE = /^export\s+const\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]*?)?=>|[A-Za-z_$][\w$]*\s*=>)/;
-const blockUnannotated = [];
+const blockUnannotatedRaw = [];
 
 for (const file of sourceFiles) {
   if (/\.(test|spec)\.tsx?$/.test(file)) continue;
@@ -1234,9 +1235,59 @@ for (const file of sourceFiles) {
       continue;
     }
     if (activeDeferralsByKey.has(identifier)) continue;
-    blockUnannotated.push({ file, line: i + 1, symbol: name });
+    blockUnannotatedRaw.push({ file, line: i + 1, symbol: name });
   }
 }
+
+// ── L1：声明式豁免（纯展示组件，ADU §4.3）────────────────────────────────
+// 与 §5.3.1 标注延期严格区分：延期是「该标但暂缓」，豁免是「本就不要求」。
+const ANNOTATION_EXEMPTIONS_REL = '.governance/annotation-exemptions.json';
+const annotationExemptionsExist = fileExists(ANNOTATION_EXEMPTIONS_REL);
+let annotationExemptionsDoc = null;
+let annotationExemptionsParseError = null;
+if (annotationExemptionsExist) {
+  try { annotationExemptionsDoc = JSON.parse(readText(ANNOTATION_EXEMPTIONS_REL)); } catch (error) { annotationExemptionsParseError = String((error && error.message) || error); }
+}
+const annotationExemptionsValidation = annotationExemptionsExist
+  ? validateAnnotationExemptions(annotationExemptionsDoc)
+  : { valid: true, errors: [], entries: [] };
+const annotationExemptionKeys = new Set();
+const annotationExemptionStale = [];
+if (annotationExemptionsExist && !annotationExemptionsParseError && annotationExemptionsValidation.valid) {
+  for (const entry of annotationExemptionsValidation.entries) {
+    const identifier = deferralKey(entry.file, entry.symbol);
+    if (!sourceFileExists(ROOT, entry.file)) {
+      annotationExemptionStale.push({ identifier, reason: 'source file no longer exists' });
+      continue;
+    }
+    if (isReviewOverdue(entry.review_by)) {
+      annotationExemptionStale.push({ identifier, reason: 'review_by has passed' });
+      continue;
+    }
+    if (!scannedExportKeys.has(identifier)) {
+      annotationExemptionStale.push({ identifier, reason: 'not an auditable exported symbol' });
+      continue;
+    }
+    if (annotatedExportKeys.has(identifier)) {
+      annotationExemptionStale.push({ identifier, reason: 'symbol now has @GOV; remove the exemption' });
+      continue;
+    }
+    annotationExemptionKeys.add(identifier);
+  }
+}
+if (annotationExemptionsParseError || (annotationExemptionsExist && !annotationExemptionsValidation.valid)) {
+  addFinding('ANNOTATION_EXEMPTIONS_INVALID', 'annotation exemptions file is unreadable or malformed; fail-closed', {
+    parse_error: annotationExemptionsParseError,
+    errors: annotationExemptionsValidation.errors,
+  });
+}
+for (const staleEntry of annotationExemptionStale) {
+  addFinding('ANNOTATION_EXEMPTION_STALE', 'annotation exemption must be removed or fixed', staleEntry);
+}
+const blockUnannotated = blockUnannotatedRaw.filter(
+  (block) => !annotationExemptionKeys.has(deferralKey(block.file, block.symbol)),
+);
+
 for (const record of activeDeferralRecords) {
   const identifier = deferralKey(record.sourceFile, record.fields.symbol);
   if (annotatedExportKeys.has(identifier)) {
@@ -1253,6 +1304,7 @@ addCheck({
   name: 'BLOCK_UNANNOTATED scan',
   status: 'passed', // 警告级，不阻断（负空间扫描存在启发式误报）
   unannotated: blockUnannotated.length,
+  exempted: blockUnannotatedRaw.length - blockUnannotated.length,
   note: blockUnannotated.length > 0 ? '导出的可执行符号缺少 @GOV 标注，复核应补标注或登记精确的标注延期记录' : undefined,
 });
 

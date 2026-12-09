@@ -1,0 +1,456 @@
+{
+  "schema": 1,
+  "note": "声明式豁免表（L1）：登记 ADU §4.3 判定为纯展示、不要求 @GOV 的导出组件。精确键 = file + symbol，禁止通配；review_by 过期或符号补上 @GOV 后必须删除，否则 audit 判红。与 §5.3.1 标注延期清单语义不同，不得混用。",
+  "entries": [
+    {
+      "file": "src/components/ag/QuestionDecisionCard.tsx",
+      "symbol": "QuestionDecisionCard",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "AG",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ag/ScreenCaptureAnnotatorDialog.tsx",
+      "symbol": "ScreenCaptureAnnotatorDialog",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "AG",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/brand/BinderMark.tsx",
+      "symbol": "BinderMark",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "SYS",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/brand/BinderWordmark.tsx",
+      "symbol": "BinderWordmark",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "SYS",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/ChartDataModal.tsx",
+      "symbol": "ChartDataModal",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/ChartDataModal.tsx",
+      "symbol": "ChartQuickPopover",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/RulerChrome.tsx",
+      "symbol": "HorizontalRulerBar",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/RulerChrome.tsx",
+      "symbol": "VerticalRuler",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/UnsavedChangesDock.tsx",
+      "symbol": "UnsavedChangesDock",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/edToolbarParts.tsx",
+      "symbol": "TbBtn",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/edToolbarParts.tsx",
+      "symbol": "Sep",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/edToolbarParts.tsx",
+      "symbol": "ToolbarMenu",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/editorToolbarIcons.tsx",
+      "symbol": "ToolIcon",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/markdown/MarkdownSourceView.tsx",
+      "symbol": "MarkdownSourceView",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/pptx/PptxAiOutlineDialog.tsx",
+      "symbol": "PptxAiOutlineDialog",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/FormulaBar.tsx",
+      "symbol": "FormulaBar",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/SheetCanvasViewport.tsx",
+      "symbol": "SheetCanvasViewport",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/SheetPromptDialog.tsx",
+      "symbol": "SheetPromptDialog",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/overlays/ConditionalFormatManager.tsx",
+      "symbol": "ConditionalFormatManager",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/overlays/FilterPopover.tsx",
+      "symbol": "FilterPopover",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/overlays/FormulaAutocomplete.tsx",
+      "symbol": "FormulaAutocomplete",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/overlays/GridContextMenu.tsx",
+      "symbol": "GridContextMenu",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/overlays/SheetInlineAssistPopover.tsx",
+      "symbol": "SheetInlineAssistPopover",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/overlays/SortDialog.tsx",
+      "symbol": "SortDialog",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/ribbon/AiDiffTab.tsx",
+      "symbol": "AiDiffTab",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/ribbon/ChartFormatTab.tsx",
+      "symbol": "ChartFormatTab",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/ribbon/DataTab.tsx",
+      "symbol": "DataTab",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/ribbon/FormulasTab.tsx",
+      "symbol": "FormulasTab",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/ribbon/HomeTab.tsx",
+      "symbol": "HomeTab",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/ribbon/InsertTab.tsx",
+      "symbol": "InsertTab",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/ribbon/PageLayoutTab.tsx",
+      "symbol": "PageLayoutTab",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/ribbon/TableDesignTab.tsx",
+      "symbol": "TableDesignTab",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ed/sheet/ribbon/ViewTab.tsx",
+      "symbol": "ViewTab",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "ED",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/prv/pptxChartRenderer.tsx",
+      "symbol": "PptxChartView",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "PRV",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/prv/pptxSlideRenderer.tsx",
+      "symbol": "PptxSlideView",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "PRV",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/settings/SettingsModal.tsx",
+      "symbol": "SettingsModal",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "SYS",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/shell/AppTitleBar.tsx",
+      "symbol": "AppTitleBar",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "SYS",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/shell/ContextMenu.tsx",
+      "symbol": "ContextMenu",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "SYS",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/shell/LeftRail.tsx",
+      "symbol": "LeftRail",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "SYS",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/shell/PaneHideButton.tsx",
+      "symbol": "PaneHideButton",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "SYS",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/shell/Splitter.tsx",
+      "symbol": "Splitter",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "SYS",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ui/ContextMenu.tsx",
+      "symbol": "ContextMenu",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "SYS",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ui/Dialog.tsx",
+      "symbol": "Dialog",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "SYS",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ui/Popover.tsx",
+      "symbol": "Popover",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "SYS",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    },
+    {
+      "file": "src/components/ui/Toast.tsx",
+      "symbol": "Toast",
+      "reason": "纯展示组件：文件内无 service/store/IPC 引用、无 @GOV/term_ref，导出符号为组件（机械判定）",
+      "basis": "ADU §4.3 纯展示型 UI 组件不要求 @GOV",
+      "evidence": "no-service-store-ipc-import; no-@GOV; no-term_ref",
+      "owner": "SYS",
+      "approved_by": "GOV-auto（人类 2026-12-09 批准方案 B，机械判定）",
+      "review_by": "2027-03-09"
+    }
+  ]
+}

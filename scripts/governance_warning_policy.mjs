@@ -102,3 +102,43 @@ export function buildBaselineDoc(byModule, generatedAt = new Date().toISOString(
     by_module: normalized,
   };
 }
+
+/**
+ * 校验声明式豁免表（L1）。语义：ADU §4.3「纯展示组件不要求 @GOV」的落地登记，
+ * 与 §5.3.1「标注延期」严格区分——延期是「该标但暂缓」，豁免是「本就不要求」。
+ * 精确键 = 文件 + symbol；禁止通配。
+ */
+export function validateAnnotationExemptions(doc) {
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+    return { valid: false, errors: ['exemptions is not an object'], entries: [] };
+  }
+  if (doc.schema !== 1) {
+    return { valid: false, errors: [`unsupported schema: ${JSON.stringify(doc.schema)}`], entries: [] };
+  }
+  if (!Array.isArray(doc.entries)) {
+    return { valid: false, errors: ['entries must be an array'], entries: [] };
+  }
+  const errors = [];
+  const seen = new Set();
+  doc.entries.forEach((entry, index) => {
+    const path = `entries[${index}]`;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      errors.push(`${path} must be an object`);
+      return;
+    }
+    for (const field of ['file', 'symbol', 'reason', 'owner']) {
+      if (typeof entry[field] !== 'string' || !entry[field].trim()) {
+        errors.push(`${path}.${field} must be a non-empty string`);
+      }
+    }
+    if (typeof entry.review_by !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(entry.review_by)) {
+      errors.push(`${path}.review_by must be YYYY-MM-DD`);
+    }
+    if (typeof entry.file === 'string' && typeof entry.symbol === 'string') {
+      const key = `${entry.file}::${entry.symbol}`;
+      if (seen.has(key)) errors.push(`${path} duplicates ${key}`);
+      seen.add(key);
+    }
+  });
+  return { valid: errors.length === 0, errors, entries: doc.entries };
+}
