@@ -220,18 +220,37 @@ fn pptx_review_rounds_and_restart_follow_workspace_lifecycle() {
     use binder_lib::de::store::{load_payload_for_diff, persist_proposal_batch};
     use binder_lib::types::ProposalBatch;
     use binder_lib::workspace::save::content_hash;
-    use pptx_session::{Edit, Session};
+    use pptx_session::{Edit, PptxOp, Session};
     use std::fs;
 
     let dir = std::env::temp_dir().join(format!("binder-pptx-{}", uuid::Uuid::new_v4()));
     fs::create_dir(&dir).unwrap();
     let path = dir.join("business.pptx");
-    fs::copy(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../pptx-preview-samples/商务汇报.pptx"),
-        &path,
-    )
-    .unwrap();
+    // Deterministic 13-slide fixture generated through the production API: the previous
+    // 4.4MB business sample was removed from the repository in 3157123c, and integration
+    // tests must not depend on untracked local binaries.
+    let mut seed = Session::create_blank().expect("blank pptx");
+    for _ in 1..13 {
+        let revision = seed.revision();
+        seed.apply_ops(
+            revision,
+            &[PptxOp::AddSlide {
+                insert_after_slide_part: None,
+            }],
+        )
+        .expect("seed slide");
+    }
+    let seed_projection = seed.project().expect("seed projection");
+    assert_eq!(seed_projection.slides.len(), 13);
+    let title = seed_projection.slides[0]
+        .objects
+        .iter()
+        .find(|object| object.name.starts_with("Title"))
+        .expect("title placeholder");
+    let title_id = title.ref_id.shape_id.clone();
+    let initial_title = title.text.clone().unwrap_or_default();
+    let (_, seed_bytes) = seed.save_snapshot().expect("seed snapshot");
+    fs::write(&path, &seed_bytes).unwrap();
     let db_path = dir.join("workspace.db");
     let mut conn = Connection::open(&db_path).unwrap();
     db::migrate(&mut conn).unwrap();
@@ -246,9 +265,9 @@ fn pptx_review_rounds_and_restart_follow_workspace_lifecycle() {
         session
             .apply(
                 session.revision(),
-                &[Edit::ChartValue {
-                    page: 13,
-                    id: "54",
+                &[Edit::Title {
+                    page: 0,
+                    id: title_id.as_str(),
                     old,
                     new,
                 }],
@@ -296,16 +315,16 @@ fn pptx_review_rounds_and_restart_follow_workspace_lifecycle() {
     };
 
     // Background accept saves once. Rejecting round two preserves that saved revision.
-    let (accepted, baseline) = submit(&conn, "round-1", 5, 8);
+    let (accepted, baseline) = submit(&conn, "round-1", &initial_title, "轮次一");
     apply_diff(&conn, "round-1", &target, &path, &accepted, Some(baseline)).unwrap();
     assert_eq!(status_of(&conn, "round-1"), "accepted");
-    submit(&conn, "round-2", 8, 11);
+    submit(&conn, "round-2", "轮次一", "轮次二");
     discard_diff(&conn, "round-2", "rejected", None).unwrap();
     assert_eq!(status_of(&conn, "round-2"), "rejected");
     assert_eq!(fs::read(&path).unwrap(), accepted);
 
     // Drop every DB handle, then run the exact sweep used by desktop setup.
-    submit(&conn, "round-3", 8, 12);
+    submit(&conn, "round-3", "轮次一", "轮次三");
     drop(conn);
     let conn = Connection::open(db_path).unwrap();
     let reports = sweep_all_workspaces_on_startup(&conn).unwrap();

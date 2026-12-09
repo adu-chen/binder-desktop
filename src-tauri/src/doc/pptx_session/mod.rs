@@ -23,6 +23,9 @@ const MAX_TOTAL: u64 = 256 * 1024 * 1024;
 
 mod types;
 pub(crate) use types::*;
+// Integration tests (`tests/core_chain.rs`) consume the legacy Edit probe surface and the
+// typed op surface used to build deterministic fixtures.
+pub use types::{Edit, PptxOp};
 mod package;
 pub(crate) use package::*;
 mod journal;
