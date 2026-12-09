@@ -2,7 +2,7 @@
 
 - **Task ID**: `DOCX2-TOOLBAR-P2-01`
 - **Task Type**: `CODE_CHANGE`
-- **Parent Plan**: `binder-vs-genoffice-toolbar-audit.md` — P2 工具栏与审阅能力补齐
+- **Parent Plan**: `binder-vs-内化 OOXML 引擎-toolbar-audit.md` — P2 工具栏与审阅能力补齐
 - **Status**: `VALIDATION` (`confirmation: YES`)
 - **Authorization**: 2026-11-26 人类明确指令「继续p2」。
 - **Created**: 2026-11-26

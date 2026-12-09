@@ -1,6 +1,6 @@
 /**
  * Off-thread Web Worker dispatcher for read-only native DOCX preview parsing (Wave 3b).
- * Adapted from GenOffice `parse-off-thread.ts` (Apache-2.0, see GENOFFICE-NOTICE).
+ * Off-thread DOCX parser wrapper (Apache-2.0 modified derivative, see THIRD-PARTY-NOTICES.txt).
  *
  * Moves ZIP inflation, XML parsing, and block model construction off the UI thread.
  * When `Worker` is unavailable, blocked by CSP, or crashes/OOMs, gracefully falls back

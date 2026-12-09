@@ -4,11 +4,11 @@
   "governance_phase": "VALIDATION",
   "status": "READY",
   "confirmation": "YES",
-  "authorization": "2026-11-09 人类确认 Q1-Q11 与裁决 1-6，Confirmation Gate、SC-01 及 Turn 10 收口扩展（A1 SQLite pageSetup Migration 21 与 IPC 测试 src-tauri/src/ipc/system_tests.rs + 20 处原生弹窗移除；A2 同步 README/APC/A-VAL-X-V-02/A-SYS-C-T-02/CLAUDE.md、LICENSE/GENOFFICE-NOTICE 与台账注册表，禁止修改 A-SYS-C-T-01 与 AGENTS/ADU/ADP）。",
+  "authorization": "2026-11-09 人类确认 Q1-Q11 与裁决 1-6，Confirmation Gate、SC-01 及 Turn 10 收口扩展（A1 SQLite pageSetup Migration 21 与 IPC 测试 src-tauri/src/ipc/system_tests.rs + 20 处原生弹窗移除；A2 同步 README/APC/A-VAL-X-V-02/A-SYS-C-T-02/CLAUDE.md、LICENSE/THIRD-PARTY-NOTICES.txt 与台账注册表，禁止修改 A-SYS-C-T-01 与 AGENTS/ADU/ADP）。",
   "issue_trace": ".governance/issues/DOCX-NATIVE-ALIGNMENT-01.md",
   "runtime_report": ".governance/issues/DOCX-NATIVE-ALIGNMENT-01.md §12",
   "allowed_files": [
-    "packages/genoffice/**",
+    "src/docxEngine/**",
     "package.json",
     "package-lock.json",
     "vite.config.ts",
@@ -94,7 +94,7 @@
   ],
   "constraints": [
     "严格执行双轨语义：原生 .docx（is_bdocx = false）只读预览 + doc.create_draft(overwrite=false) 即时建草稿打开（绝不静默覆盖既有草稿）；BDocx（strict *.draft.docx 或 bdocx_manifest）直接进入 ED 局部写回。",
-    "彻底切割 Pandoc/FontPlan/Lua/reference.docx 与 .p1-spike/；packages/genoffice/ 保留 Apache-2.0（及 vendor MPL-2.0/MIT/Unicode-3.0）第三方声明，Binder 保持闭源与离线 CSP。",
+    "彻底切割 Pandoc/FontPlan/Lua/reference.docx 与 .p1-spike/；src/docxEngine/ 保留 Apache-2.0（及 vendor MPL-2.0/MIT/Unicode-3.0）第三方声明，Binder 保持闭源与离线 CSP。",
     "Callout 命名「边框底纹框（Callout）」，原生 <w:txbxContent>/<v:textbox> 与复杂 XML 节点保护只读不丢失；session blockId 由 block_backfill 重建而不写入 OOXML XML。",
     "前端新增测试全部合入既有 26 个物理测试文件（遵守 module baseline_frontend_test_files 预算）。",
     "Turn 10 明确未批准修改 A-SYS-C-T-01，保持冻结；不得宣称 G5 实机验收已通过。"
@@ -107,7 +107,7 @@
     "product_audit_and_test": "passed: 7 capabilities, 19 variants, 0 findings; product:test 13 passed | 16 skipped (29)",
     "governance_audit_with_issue": "passed: 0 governance_findings, Scope Lock & Issue Trace scope passed",
     "tsc_and_vite_build": "passed: tsc 0 errors, Vite 598 modules built with offline KaTeX fonts",
-    "working_tree_entries": "412 total (303 packages/genoffice + 109 non-genoffice paths; 26 physical *.test.* files)",
+    "working_tree_entries": "412 total (303 src/docxEngine + 109 non-内化 OOXML 引擎 paths; 26 physical *.test.* files)",
     "g5_manual_validation": "pending: Word/WPS OOXML corpus + macOS WKWebView real-window CSP & interaction not yet manually verified (release=not_ready)"
   },
   "unresolved_items": [

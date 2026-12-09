@@ -7,4 +7,4 @@
 ## 架构边界
 - 纯数据、无 UI 依赖：不得依赖 React 或 Tauri IPC；可在浏览器主线程与 ES Web Worker 中无缝执行。
 - 磁盘落盘、路径安全、媒体校验、`WS_SAVE_CONFLICT` 与 `ooxml_validator` 硬门禁仍统一归属 Rust 后端（`src-tauri/src/doc/`）。
-- 来源归属与 Apache-2.0 声明见 `src/components/prv/GENOFFICE-NOTICE`。
+- 来源归属与 Apache-2.0 声明见根目录 `THIRD-PARTY-NOTICES.txt`。

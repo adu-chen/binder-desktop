@@ -1,6 +1,6 @@
 # XLSX W1b · macOS WKWebView 网格试验
 
-文档状态：A。G4 试验执行，产品负责人已确认 W1b 范围。以 W1a 提交 d758357 建立独立工作树 codex/xlsx-w1b。上游 GenOffice 参考提交 004b8224。需求为 REQ-ED-029，验收对齐 G1 A3 和开发计划 W1。
+文档状态：A。G4 试验执行，产品负责人已确认 W1b 范围。以 W1a 提交 d758357 建立独立工作树 codex/xlsx-w1b。上游 内化 OOXML 引擎 参考提交 004b8224。需求为 REQ-ED-029，验收对齐 G1 A3 和开发计划 W1。
 
 1. **用户可见场景**。用户在报价单网格中用中文输入法确认单元格，在另一块区域粘贴矩形，滚动离开再回来，撤销并核对内容。四个动作均须在实际 WKWebView 的网格表面取证。
 2. **入口**。单独的 xlsx-grid-probe.html 加载 src/components/ed/XlsxGridProbe.tsx，建立内存工作簿。现有 Binder 文件树和 PRV 继续执行原有打开路径。
@@ -10,7 +10,7 @@
 6. **消费者**。试验读回同一工作簿的原始格值、选区及事件顺序。现有 Editor.tsx 的 BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001 承担已打开 LogicalState 的预览，与此试验页相互独立。
 7. **空规则块**。试验路径无现有空规则块。试验代码不得标注为 BR-ED-DATA-011 的完整生产实现。
 8. **boundary 假设**。每次运行创建独立空白工作簿，使用固定尺寸与示例值，可重复开始；不读生产 workspace 或真实用户表格。查看或切换视口前后需核对值。
-9. **运行时假设**。落实 Binder 的 React 18.3.1；GenOffice 锁定的 core/preset 0.25.1 接受 React 18。实际装载、依赖闭包、WebKit 的输入法和剪贴板权限仍需运行验证。单独页只用于试验，开发和打包使用的 CSP 差异要单列。
+9. **运行时假设**。落实 Binder 的 React 18.3.1；内化 OOXML 引擎 锁定的 core/preset 0.25.1 接受 React 18。实际装载、依赖闭包、WebKit 的输入法和剪贴板权限仍需运行验证。单独页只用于试验，开发和打包使用的 CSP 差异要单列。
 10. **不变量风险**。中文预编辑多次触发内容提交；带制表符/换行的剪贴板被当成单格文本；滚动导致丢值或额外修改；撤销只恢复矩形中的一个格。以实际事件和逐格读回判定，不用 setValues 代替粘贴，不以模拟 composition 事件当作真实输入法。
 11. **验证计划**。记录 macOS/WebKit 版本、锁定依赖与构建体积。在可编辑表面完成中文组合输入，记录确认前后值；粘贴含制表符、换行的 2×2 示例，一次撤销恢复四格原值，再重做；滚动跨越初始视口并返回，核对视口及数据。分别报告真实用户事件、程序化 API 检查及未测项。按真实 changed_files 跑 test:plan、test:related、governance:audit；同步矩阵并核对 G1/G2、ADUS。本次不新增 rules:[] 分类。
 
@@ -20,7 +20,7 @@
 
 ## 预检记录
 
-在本机 macOS 27.2（26B123）查到 Swift 工具链；GenOffice 中 core 与 preset 均声明 Apache-2.0，core preset 的 peer 范围覆盖 Binder 的 React/React DOM 18.3.1 和 RxJS 7。这里只证明清单匹配。候选网格及 WKWebView 交互的执行结果需另行登记。
+在本机 macOS 27.2（26B123）查到 Swift 工具链；内化 OOXML 引擎 中 core 与 preset 均声明 Apache-2.0，core preset 的 peer 范围覆盖 Binder 的 React/React DOM 18.3.1 和 RxJS 7。这里只证明清单匹配。候选网格及 WKWebView 交互的执行结果需另行登记。
 
 本轮对齐自检：REQ-ED-029 → BR-ED-DATA-011 在 ADUS 已登记；G1 A3、G2 ED 会话语义、矩阵 08–10/20 与本试验对应。矩阵 18 个本地链接均可解析。对执行记录及矩阵运行 test:plan 通过，test:related 所选 3 个前端文件共 128 项通过；随后全仓治理审计未通过，仍有生产文件标注、5 个 XLSX 规则缺少生产承接及测试覆盖问题。无静态定义变化。以上是开发前检查，网格交互尚未实测。
 

@@ -44,7 +44,7 @@ export const TAB_STOP_GLYPHS: Record<string, string> = {
   decimal: "┻.",
 };
 
-/** 拖拽参考虚线 + 实时厘米读数浮标（Word / GenOffice 风格）。 */
+/** 拖拽参考虚线 + 实时厘米读数浮标（Word 风格）。 */
 export function createDragGuide(axis: "v" | "h", anchorRect: DOMRect) {
   const line = document.createElement("div");
   line.className = axis === "v" ? "ed-ruler-drag-guide ed-ruler-drag-guide-v" : "ed-ruler-drag-guide ed-ruler-drag-guide-h";
@@ -583,7 +583,7 @@ export function HorizontalRuler({
     else ticks.push({ key: `rmq-${q}`, left: x, kind: "quarter", inMargin: true });
   }
 
-  // 无自定义制表位时展示默认 0.5in 浅灰制表位短线（Word / GenOffice 标准）
+  // 无自定义制表位时展示默认 0.5in 浅灰制表位短线（Word 标准）
   const defaultStops: number[] = [];
   if (tabs.length === 0) {
     for (let px = DEFAULT_TAB_STEP_PX; px < bodyWidth - 4; px += DEFAULT_TAB_STEP_PX) {

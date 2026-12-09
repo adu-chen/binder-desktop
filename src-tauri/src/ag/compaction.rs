@@ -163,7 +163,7 @@ pub fn build_compaction_plan(
     })
 }
 
-/// 严格缩减守卫（借鉴 DSH framedSummaryTokenCount < shadowedRouteTokenCount）：
+/// 严格缩减守卫（摘要 token 数必须严格小于被遮蔽路由历史 token 数）：
 /// 仅当摘要非空且估算 Token 严格小于被替换历史时才允许落位，避免反向膨胀。
 pub fn is_compaction_summary_effective(summary_text: &str, shadowed_tokens: usize) -> bool {
     let trimmed = summary_text.trim();
@@ -175,7 +175,7 @@ pub fn is_compaction_summary_effective(summary_text: &str, shadowed_tokens: usiz
     summary_tokens < shadowed_tokens
 }
 
-/// L1.5 反应式图片卸载（借鉴 DSH compaction-image-offload）：
+/// L1.5 反应式图片卸载：
 /// 按请求顺序扫描 user / tool 消息中的 image_url 块，将最旧的 `max_count` 张图片降级为文本占位，
 /// 释放视觉 Token 预算且不修改持久化 UI 对话记录。返回实际卸载的图片数。
 pub fn offload_oldest_images(messages: &mut [serde_json::Value], max_count: usize) -> usize {

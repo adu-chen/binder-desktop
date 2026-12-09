@@ -8,7 +8,7 @@ import {
   verticalBlockShift,
 } from "./verticalTextLayout";
 
-describe("verticalTextLayout (GenOffice verticalTextSpecs port)", () => {
+describe("verticalTextLayout (verticalTextSpecs)", () => {
   it("normalizes legacy and OOXML text directions cleanly", () => {
     expect(normalizeTextDirection(undefined)).toBe("lrTb");
     expect(normalizeTextDirection("horizontal")).toBe("lrTb");

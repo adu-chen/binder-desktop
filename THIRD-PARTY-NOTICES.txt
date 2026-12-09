@@ -1,5 +1,60 @@
+Binder Third-Party Software Notices
+====================================
 
-                                 Apache License
+This application incorporates portions of third-party open-source components
+subject to their respective licenses and attribution notices below.
+
+------------------------------------------------------------------------
+1. Apache-2.0 Internalized OOXML Preview & Pagination Subset
+------------------------------------------------------------------------
+Components under:
+- src/docxEngine/
+- src/documentLayout/ (pagination-*.ts, dom-range.ts)
+- src/components/ed/extensions/ (paginationFastPath.ts, prosemirrorPerf.ts, AiQueueAnchorsExtension.ts)
+- src/components/ed/ (pasteOptions.ts, PasteOptionsChip.tsx)
+- src/services/ (edEditQueue.ts)
+- src/components/prv/ (pptx-parser/, docxParseOffThread.ts, docxParseWorker.ts)
+
+Upstream NOTICE (retained per Apache License 2.0 Section 4(d)):
+
+GenOffice
+Copyright 2026 Mainfunc, Inc.
+
+This product includes software developed at Mainfunc, Inc.
+
+Bundled third-party components are listed in THIRD-PARTY-NOTICES.txt, which
+tools/gen-third-party-notices.mjs generates at packaging time. It is not
+checked into this repository; in a release build it ships inside the
+application bundle (Contents/Resources on macOS, resources/ on Windows).
+Run `node tools/gen-third-party-notices.mjs` to produce it from a source
+checkout.
+
+Bundled fonts and their licenses are documented in
+apps/docs/src/renderer/fonts/README.md.
+
+Unicode Character Database
+
+apps/pdf/src/shared/radicals.ts contains a generated mapping derived from
+Unicode Character Database 17.0.0, EquivalentUnifiedIdeograph.txt
+(2025-08-01):
+https://www.unicode.org/Public/17.0.0/ucd/EquivalentUnifiedIdeograph.txt
+
+Copyright © 1991-2026 Unicode, Inc. This data is distributed under Unicode
+License v3. The complete copyright and permission notice is reproduced in
+LICENSE-UNICODE.txt.
+
+Modifications: Adapted and trimmed for Binder desktop runtime.
+
+------------------------------------------------------------------------
+2. Other Vendored Sub-Components
+------------------------------------------------------------------------
+- src/docxEngine/vendor/emf-converter/ : Apache License 2.0
+- src/components/prv/pptx-parser/vendor/mtx/ : Mozilla Public License 2.0
+
+------------------------------------------------------------------------
+3. Apache License, Version 2.0 (Full Text)
+------------------------------------------------------------------------
+Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
 

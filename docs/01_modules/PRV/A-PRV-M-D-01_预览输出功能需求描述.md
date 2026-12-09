@@ -61,7 +61,7 @@ req_id: REQ-PRV-001
 title: 原生 docx 只读预览与 EditDraft 入口分流
 owner_module: PRV
 status: active
-summary: 原生 docx（is_bdocx = false）由前端入库 GenOffice 分页渲染引擎（DocxPreview）只读呈现，零外部转换器调用；支持流式纸张排版、分页指示、大文档上限保护与字体替换提示，并提供过渡期 [创建编辑草稿 / 打开编辑草稿]（doc.create_draft(overwrite=false)）入口，文件树/标签页入口覆盖后移除；解析失败呈现明确失败态
+summary: 原生 docx（is_bdocx = false）由前端仓内原生分页渲染引擎（DocxPreview）只读呈现，零外部转换器调用；支持流式纸张排版、分页指示、大文档上限保护与字体替换提示，并提供过渡期 [创建编辑草稿 / 打开编辑草稿]（doc.create_draft(overwrite=false)）入口，文件树/标签页入口覆盖后移除；解析失败呈现明确失败态
 source_doc: REQ-CORE-004、A-DOC-M-T-01（BR-DOC-DATA-001 双链分离、REQ-DOC-004）
 acceptance: 原生 DOCX 直接进入原生只读预览，零外部转换器调用且不修改原文件；工具栏可即时创建或打开同目录 EditDraft（*.draft.docx）并跳转 ED；大文档超限与解析失败态明确
 open_issues: 无
@@ -114,7 +114,7 @@ open_issues: 无
 ## §6 模块边界与约束（边界闭合）
 
 - **只读硬边界**：PRV 无编辑能力；普通 PPTX 编辑归 ED，标准 XLSX 新建与可编辑副本归 ED。
-- **双链分离承接**：原生 docx 由 PRV 前端入库 `packages/genoffice/` 只读呈现，Excel 消费 DOC calamine 解析，BDocx 编辑归纯 Rust `native_docx` + ED，预览链与编辑链无功能黏连（`BR-DOC-DATA-001`）。
+- **双链分离承接**：原生 docx 由 PRV 前端原生引擎（`src/docxEngine/` + `src/documentLayout/`）只读呈现，Excel 消费 DOC calamine 解析，BDocx 编辑归纯 Rust `native_docx` + ED，预览链与编辑链无功能黏连（`BR-DOC-DATA-001`）。
 - **文件边界**：读取与导出落点均经 WS、限 workspace 内（X-FORBID-004）。
 - **状态机阈值预判**：预览/打印为请求-响应式呈现，预判豁免建机，G2 复核（若引入预览缓存编排/
   长转换队列则评估建机）。
@@ -193,7 +193,7 @@ open_issues: 跨平台 WebView 打印分页细粒度表现随桌面真机验证�
 | 2026-11-06 | v1.3 | PRV-DOCX-NATIVE-PREVIEW-01 / PRV-PPTX-NATIVE-PREVIEW-01：按人类确认的终局双路径边界更新 §2 边界澄清——原生 `.docx`（`is_bdocx = false`）点击进入 `PRV` 原生分页只读预览（`DocxPreview`，零 LibreOffice 调用，全产品唯一原生 DOCX 预览场景），通过 `[创建草稿进行编辑]` 转入 `BDocx`；`BDocx`（`is_bdocx = true`）点击直接进入 `ED` 编辑；`.pptx` 采用 `PRV` 原生幻灯片只读预览（`PptxPreview`）。 |
 | 2026-11-06 | v1.4 | DOC-PRV-LO-REMOVAL-01：全面剥离 LibreOffice 依赖；旧版二进制格式（.doc/.ppt）声明不支持，导出 PDF 收敛至原生打印。 |
 | 2026-11-07 | v1.5 | DOCX-NATIVE-ENGINE-01：修订 REQ-PRV-001 与边界澄清，废除 BDocx 降级中转概念，确立原生 DOCX 原生流式多页预览与 ED 原生直接编辑双模式协同。 |
-| 2026-11-09 | v1.6 | DOCX-NATIVE-ALIGNMENT-01：修正 v1.5 偏离，恢复原生 `.docx`（只读预览 + `[创建编辑草稿 / 打开编辑草稿]` `doc.create_draft(overwrite=false)`）与 `BDocx` 双轨边界；预览引擎锚定入库 `packages/genoffice/`，补充大文档上限保护、缓存与字体替换提示；`prv.export` 从 Pandoc 切换为纯 Rust DOC 导出引擎。 |
+| 2026-11-09 | v1.6 | DOCX-NATIVE-ALIGNMENT-01：修正 v1.5 偏离，恢复原生 `.docx`（只读预览 + `[创建编辑草稿 / 打开编辑草稿]` `doc.create_draft(overwrite=false)`）与 `BDocx` 双轨边界；预览引擎锚定前端原生 OOXML 渲染引擎，补充大文档上限保护、缓存与字体替换提示；`prv.export` 从 Pandoc 切换为纯 Rust DOC 导出引擎。 |
 | 2026-11-12 | v1.7 | ED-X-D-01：预览工具栏收敛为只读查看（只读徽标/缩放/本地打开），移除导出/打印；原生 DOCX 草稿入口作为过渡例外保留，文件树/标签页入口覆盖后移除。 |
 | 2026-11-13 | v1.8 | 编辑文档输出扩展为 DOCX/HTML/Markdown/TXT 互转；PDF 输出走系统打印“存储为 PDF”。预览仍不承担导出/打印。 |
 | 2026-11-23 | PPTX G1 | 区分 PRV 只读呈现与 ED 演示文稿编辑入口。 |

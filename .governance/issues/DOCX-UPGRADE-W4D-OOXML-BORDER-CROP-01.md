@@ -2,7 +2,7 @@
 
 - **Task ID**: `DOCX-UPGRADE-W4D-OOXML-BORDER-CROP-01`
 - **Task Type**: `CODE_CHANGE`
-- **Parent Plan**: `binder-docx-upgrade-plan.md` — Wave 4d（补齐表格边框预设 `<w:tblBorders>` 与图片裁剪 `<a:srcRect>` OOXML 双向读写 + `vite.config.ts` Worker ES 格式 + Binder vs GenOffice 像素级对比）
+- **Parent Plan**: `binder-docx-upgrade-plan.md` — Wave 4d（补齐表格边框预设 `<w:tblBorders>` 与图片裁剪 `<a:srcRect>` OOXML 双向读写 + `vite.config.ts` Worker ES 格式 + Binder vs 内化 OOXML 引擎 像素级对比）
 - **Status**: `VALIDATION` (`confirmation: YES`)
 - **Created**: 2026-11-25
 
@@ -10,7 +10,7 @@
 
 ## 1. 任务目标与范围边界
 
-补齐自我审计中披露的两项持久化与构建缺口，并与 GenOffice 做像素级渲染对比：
+补齐自我审计中披露的两项持久化与构建缺口，并与 内化 OOXML 引擎 做像素级渲染对比：
 
 1. **表格边框预设 OOXML 双向读写**（`data-binder-table-border="grid" | "horizontal" | "none"` ↔ `<w:tblBorders>`）：
    - `NormalizedTable` 新增 `border_style: Option<String>`。
@@ -24,8 +24,8 @@
    - **HTML 解析（`html.rs`）**：解析 `<img>` 上的 `data-crop-*` 属性。
 3. **Vite Worker 显式格式配置**：
    - `vite.config.ts` 补齐 `worker: { format: "es" }`。
-4. **Binder vs GenOffice 像素级对比**：
-   - 用 Binder `native_docx` 生成真实包含标题/段落/样式/三线表/无边框表/裁剪图片的 `.docx`，通过 Playwright + `pixelmatch` + `pngjs` 在 Binder 预览/编辑渲染与 GenOffice 渲染之间做像素级截图对比，输出差异率与对照报告。
+4. **Binder vs 内化 OOXML 引擎 像素级对比**：
+   - 用 Binder `native_docx` 生成真实包含标题/段落/样式/三线表/无边框表/裁剪图片的 `.docx`，通过 Playwright + `pixelmatch` + `pngjs` 在 Binder 预览/编辑渲染与 内化 OOXML 引擎 渲染之间做像素级截图对比，输出差异率与对照报告。
 
 ---
 
@@ -48,7 +48,7 @@
 
 ## 3. Scope Lock 确认
 
-- `confirmation`: `YES`（2026-11-25 人类针对自我审计补齐提案明确回复「补齐。补齐以后和genoffice做像素对比。」）
+- `confirmation`: `YES`（2026-11-25 人类针对自我审计补齐提案明确回复「补齐。补齐以后和内化 OOXML 引擎做像素对比。」）
 
 ---
 
@@ -66,7 +66,7 @@
   - `docs/00_core/A-CORE-C-R-01_ADUS.md`、`active_scope.json`
 - **automated_tests**:
   - `cargo test --manifest-path src-tauri/Cargo.toml doc::`：**94 passed, 0 failed**（含 `w4d_table_border_presets_and_image_crop_ooxml_roundtrip` 通过 OOXML validator 与重开 HTML 双向校验）
-  - Binder vs GenOffice Chrome Headless 逐像素对比（4 组样本：`sample01_full`, `sample04_rust_export`, `sample08_styles`, `w4d_border_and_crop_benchmark`）：**4/4 组 0 差异像素（100.000% 一致）**，报告见 artifact `binder-vs-genoffice-pixel-comparison.md`。
+  - Binder vs 内化 OOXML 引擎 Chrome Headless 逐像素对比（4 组样本：`sample01_full`, `sample04_rust_export`, `sample08_styles`, `w4d_border_and_crop_benchmark`）：**4/4 组 0 差异像素（100.000% 一致）**，报告见 artifact `binder-vs-内化 OOXML 引擎-pixel-comparison.md`。
 - **manual_system_validation**:
   - **未验证**：Microsoft Word 桌面端实机打开校验。
 

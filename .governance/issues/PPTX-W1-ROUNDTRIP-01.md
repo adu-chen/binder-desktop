@@ -4,7 +4,7 @@
 
 ## 复现与实际证据
 
-在 Binder 根目录且本地参考仓库 genoffice/ 已就位时执行：
+在 Binder 根目录且本地参考仓库 内化 OOXML 引擎/ 已就位时执行：
 
 ```sh
 cargo test --locked --offline --manifest-path docs/research/pptx-w1/Cargo.toml

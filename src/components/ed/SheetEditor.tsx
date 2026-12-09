@@ -2450,7 +2450,7 @@ export function SheetEditor({
   const handleDoubleClick = (e: ReactMouseEvent<HTMLDivElement>) => {
     if (!activeLayout || !activeData) return;
     const { sx, sy } = getLocalCoords(e);
-    // 1. 双击填充柄（+）：自动向下填充至相邻非空列末尾（Excel / GenOffice 高频手势）
+    // 1. 双击填充柄（+）：自动向下填充至相邻非空列末尾（Excel 高频手势）
     if (selections[0] && activeSheet && isHitFillHandle(sx, sy)) {
       e.preventDefault();
       const src = selections[0];

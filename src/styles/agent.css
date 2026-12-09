@@ -692,7 +692,7 @@
 }
 .msg-md strong { font-weight: 600; color: var(--ink); }
 
-/* P1 静默化单行过程时间轴（借鉴 DSH 扁平无边框设计，把卡片视觉权重让位给正文与 DiffCard）。 */
+/* P1 静默化单行过程时间轴（扁平无边框设计，把卡片视觉权重让位给正文与 DiffCard）。 */
 .toolcalls { display: flex; flex-direction: column; gap: 2px; margin-top: var(--sp-1); }
 .toolcard {
   border: none;
@@ -812,7 +812,7 @@
   padding-left: 8px;
   border-left: 1px solid var(--rule);
 }
-/* GPU 柔和扫光微动效（借鉴 DSH TextShimmer，尊重 prefers-reduced-motion）。 */
+/* GPU 柔和扫光微动效（尊重 prefers-reduced-motion）。 */
 @keyframes ag-shimmer-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.52; }

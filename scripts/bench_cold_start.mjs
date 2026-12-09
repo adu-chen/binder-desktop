@@ -907,7 +907,7 @@ async function runBrowserOnce(browser, runIndex) {
   const debugPort = await getFreePort();
   const args = [
     "--headless",
-    // 本基准运行在受限沙箱内（DSH file sandbox），Chrome 自带 renderer sandbox 会
+    // 本基准运行在受限沙箱内，Chrome 自带 renderer sandbox 会
     // 初始化失败导致 target crash；仅本机只读基准页使用 --no-sandbox。
     "--no-sandbox",
     "--disable-setuid-sandbox",

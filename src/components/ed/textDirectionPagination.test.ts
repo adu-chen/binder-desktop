@@ -30,7 +30,7 @@ async function makeMinimalDocxBytes(): Promise<Uint8Array> {
   return zip.generateAsync({ type: "uint8array" });
 }
 
-describe("Pagination <-> GenOffice verticalTextSpecs direction lifecycle", () => {
+describe("Pagination <-> verticalTextSpecs direction lifecycle", () => {
   it("switches across lrTb / tbRl / tbRlV / btLr / lrTb while keeping Pagination active and geometry intact", () => {
     const editor = new Editor({
       extensions: buildEditorExtensions(),

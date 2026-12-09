@@ -1594,7 +1594,7 @@ function resolveVerticalContentBox(
 }
 
 /**
- * 竖排文字方向分页测量（移植自 GenOffice `verticalTextSpecs` 横测竖摆方案）：
+ * 竖排文字方向分页测量（横测竖摆方案）：
  * 在 `.rm-measuring-vertical` 下按 `lineLenPx`（= 纸张正文高度）水平测量每个块的流高度（即竖排列宽），
  * 按 `fillWidthPx`（= 纸张正文宽度）切分多页，再为每页块生成 `rm-vert-block` 竖排位移与负底边距规格。
  */

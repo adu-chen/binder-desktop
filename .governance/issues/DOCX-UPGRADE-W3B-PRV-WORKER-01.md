@@ -3,7 +3,7 @@
 文档状态：A
 负责模块：PRV
 文档职责：Binder DOCX 升级 Wave 3b（PRV 原生 DOCX Web Worker 离线程解析 + 崩溃/无 Worker 优雅回退主线程）的 Issue Trace 与 Scope Lock
-上游约束：ADU.md、ADP.md、AGENTS.md、A-CORE-C-P-01_APC.md、A-PRV-M-T-01_预览输出技术设计.md、src/components/prv/GENOFFICE-NOTICE
+上游约束：ADU.md、ADP.md、AGENTS.md、A-CORE-C-P-01_APC.md、A-PRV-M-T-01_预览输出技术设计.md、THIRD-PARTY-NOTICES.txt
 直接承接：DOCX 升级 Wave 3b 实现与自动化验证
 使用边界：定义 Wave 3b 问题溯源、11 项 Issue Trace、Scope Lock 与验证计划；confirmation 为 PENDING 时不得修改任何业务代码文件
 ---
@@ -33,7 +33,7 @@
    - 新增 [`src/components/prv/docxParseWorker.ts`](file:///Users/imatstarbucks/binder/src/components/prv/docxParseWorker.ts)：ES Module Web Worker 入口，离线程运行 `parseDocx` 并零拷贝回传嵌入字体等 `ArrayBuffer`。
    - 新增 [`src/components/prv/docxParseOffThread.ts`](file:///Users/imatstarbucks/binder/src/components/prv/docxParseOffThread.ts)：`parseDocxOffThread` 调度器（支持懒加载 Worker、零拷贝 Transferable、Worker 不可用/构造失败/崩溃 OOM 时自动终止并优雅回退主线程 `parseDocx`、以及 `parseDocxStats` 可观测计数器）。
    - 接线 [`src/components/prv/docxEngineBridge.ts`](file:///Users/imatstarbucks/binder/src/components/prv/docxEngineBridge.ts)：`parseDocxBytesForPreview` 改调 `parseDocxOffThread(bytes)`（默认复制切片传给 Worker，保持原 `bytes` 供后续 `readPreviewParts` 与缓存安全使用）。
-   - 更新 [`src/components/prv/GENOFFICE-NOTICE`](file:///Users/imatstarbucks/binder/src/components/prv/GENOFFICE-NOTICE) 补充 Apache-2.0 来源声明。
+   - 更新 [`THIRD-PARTY-NOTICES.txt`](file:///Users/imatstarbucks/binder/THIRD-PARTY-NOTICES.txt) 补充 Apache-2.0 来源声明。
 
 3. **相关规则**：
    - `BR-PRV-DATA-001`（原生 `.docx` 预览只读硬边界，零外部进程、绝不修改源文件）
@@ -83,7 +83,7 @@ allowed_files:
   - src/components/prv/docxParseOffThread.ts  # 新增：离线程调度与主线程回退
   - src/components/prv/docxEngineBridge.ts    # parseDocxBytesForPreview 接入 parseDocxOffThread
   - src/components/prv/PrvToolbar.test.tsx    # 新增 Worker 成功/崩溃回退/无 Worker 单测
-  - src/components/prv/GENOFFICE-NOTICE       # 补充 Apache-2.0 来源声明
+  - THIRD-PARTY-NOTICES.txt       # 补充 Apache-2.0 来源声明
   - docs/00_core/A-CORE-C-R-01_ADUS.md        # 仅由 governance:generate 自动刷新
   - .governance/issues/DOCX-UPGRADE-W3B-PRV-WORKER-01.md
   - .governance/active_scope.json             # 仅在人类 confirmation=YES 后登记工作包
@@ -104,7 +104,7 @@ forbidden_files:
 - **实际交付**：
   1. 新增 [`docxParseWorker.ts`](file:///Users/imatstarbucks/binder/src/components/prv/docxParseWorker.ts)：ES Module Web Worker 入口，离线程运行 `parseDocx` 并零拷贝回传嵌入字体缓冲。
   2. 新增 [`docxParseOffThread.ts`](file:///Users/imatstarbucks/binder/src/components/prv/docxParseOffThread.ts)：`parseDocxOffThread` 调度器，仅传输 `bytes.slice().buffer` 副本给 Worker，无 Worker / 构造受限 / `onerror` 崩溃时自动 `terminate()` 并使用主线程完整 `bytes` 优雅回退 `parseDocx`。
-  3. 接线 [`docxEngineBridge.ts`](file:///Users/imatstarbucks/binder/src/components/prv/docxEngineBridge.ts)（`parseDocxBytesForPreview` 改调 `parseDocxOffThread`）、[`PrvToolbar.test.tsx`](file:///Users/imatstarbucks/binder/src/components/prv/PrvToolbar.test.tsx) 与 [`GENOFFICE-NOTICE`](file:///Users/imatstarbucks/binder/src/components/prv/GENOFFICE-NOTICE)。
+  3. 接线 [`docxEngineBridge.ts`](file:///Users/imatstarbucks/binder/src/components/prv/docxEngineBridge.ts)（`parseDocxBytesForPreview` 改调 `parseDocxOffThread`）、[`PrvToolbar.test.tsx`](file:///Users/imatstarbucks/binder/src/components/prv/PrvToolbar.test.tsx) 与 [`THIRD-PARTY-NOTICES.txt`](file:///Users/imatstarbucks/binder/THIRD-PARTY-NOTICES.txt)。
 - **自动化验证证据**：
   - `npx vitest run src/components/prv/PrvToolbar.test.tsx`：**24/24 passed**（覆盖无 Worker 回退、Worker Transferable 离线程成功、Worker `onerror` 崩溃 `terminate()` + 主线程恢复）
   - TypeScript 检查：Wave 3b 全部文件 **0 TS errors**

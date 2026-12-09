@@ -2089,14 +2089,11 @@ mod tests {
         use std::time::Instant;
         let samples_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../pptx-preview-samples");
-        let genoffice_fixtures = std::path::Path::new(
-            "/Users/imatstarbucks/binder/genoffice/packages/pptx-engine/tests/fixtures",
-        );
         let out_dir = std::path::PathBuf::from("/tmp/binder-pptx-phase3-outputs");
         let _ = std::fs::create_dir_all(&out_dir);
 
         // S1: 01_standard_business.pptx (template ctrTitle run-level surgical edit)
-        let s1_path = genoffice_fixtures.join("01_standard_business.pptx");
+        let s1_path = samples_dir.join("01_standard_business.pptx");
         if s1_path.exists() {
             let orig = std::fs::read(&s1_path).unwrap();
             let t0 = Instant::now();
@@ -2143,7 +2140,7 @@ mod tests {
         }
 
         // S2: 05_unicode_cjk_emoji.pptx (CJK + Emoji + XML escape roundtrip)
-        let s2_path = genoffice_fixtures.join("05_unicode_cjk_emoji.pptx");
+        let s2_path = samples_dir.join("05_unicode_cjk_emoji.pptx");
         if s2_path.exists() {
             let orig = std::fs::read(&s2_path).unwrap();
             let t0 = Instant::now();

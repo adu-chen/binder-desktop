@@ -13,11 +13,11 @@
 在保持 Binder `BDocx` / `EditDraft` 双轨架构与既有 `Editor` / `EditorToolbar` 交互不变的前提下，完成 Wave 4 第一批高 ROI 人工编辑体验升级：
 
 1. **统一编辑器命令总线（`src/components/ed/edCommands.ts`）**：
-   - 参考 GenOffice `apps/docs/src/shared/commands.ts` 的单一命令注册表理念，为 Binder TipTap 编辑器建立强类型命令注册表 `ED_COMMANDS` 与统一调度接口（`runEdCommand` / `canRunEdCommand` / `isEdCommandActive` / `listEdCommands`）。
+   - 参考 内化 OOXML 引擎 `apps/docs/src/shared/commands.ts` 的单一命令注册表理念，为 Binder TipTap 编辑器建立强类型命令注册表 `ED_COMMANDS` 与统一调度接口（`runEdCommand` / `canRunEdCommand` / `isEdCommandActive` / `listEdCommands`）。
    - 覆盖高频编辑、字体格式、段落对齐/标题/缩进、列表、结构块与插入命令（`undo` / `redo` / `bold` / `italic` / `underline` / `strike` / `subscript` / `superscript` / `clearFormatting` / `alignLeft` / `alignCenter` / `alignRight` / `alignJustify` / `setParagraph` / `setHeading1..4` / `bulletList` / `orderedList` / `taskList` / `blockquote` / `codeBlock` / `indentIncrease` / `indentDecrease` / `insertHorizontalRule` / `insertPageBreak` / `insertTable` / `insertCallout` / `insertToc` / `insertCoverPage`）。
    - 将 `src/components/ed/EditorToolbar.tsx` 中的对应高频按钮收敛到 `edCommands.ts` 调度，消除分散重复的 `chain().xxx().run()` 样板，并保证工具栏 / 后续右键菜单 / 快捷键共享同一 `canRun` / `isActive` / `run` 真源。
 2. **外部粘贴选项浮层（`src/components/ed/pasteOptions.ts` + `src/components/ed/PasteOptionsChip.tsx`）**：
-   - 参考 GenOffice `paste-options.ts` 与 `PasteOptionsChip.tsx`（在 `src/components/prv/GENOFFICE-NOTICE` 补充来源声明）。
+   - 参考 内化 OOXML 引擎 `paste-options.ts` 与 `PasteOptionsChip.tsx`（在 `THIRD-PARTY-NOTICES.txt` 补充来源声明）。
    - 支持从外部网页、Word、邮件客户端复制富文本粘贴时的三种模式切换：
      - `source`（保留源格式，默认）
      - `merge`（合并当前格式：清除外源 `textStyle`/`highlight` 改套光标处 `textStyle`，保留 `bold`/`italic`/`underline`/`strike`/`link`/`code`/`subscript`/`superscript` 等强调语义，段落节点仅继承光标段落格式白名单 `textAlign`/`lineHeight`/`marginTop`/`marginBottom`/`marginLeft`/`marginRight`/`textIndent`/`backgroundColor`/`borderBottom`，严禁克隆 `blockId`/`docxIndex`/`layoutSection`/`layoutSectionEnd` 身份属性，表格与公式子树保持原样）
@@ -61,7 +61,7 @@
 | `src/components/ed/Editor.tsx` | 修改 | 接入 `paste` 握手、`transformPasted` / `handlePaste` 文本分流，挂载 `<PasteOptionsChip />` |
 | `src/components/ed/EditorToolbar.tsx` | 修改 | 高频格式/对齐/列表/结构/插入按钮收敛到 `edCommands.ts` |
 | `src/styles.css` | 修改 | `.ed-paste-chip` 浮层芯片与菜单样式（使用既有 Binder CSS 变量，兼容深浅色主题） |
-| `src/components/prv/GENOFFICE-NOTICE` | 修改 | 补充 Wave 4a `pasteOptions.ts` / `PasteOptionsChip.tsx` 参考归属说明 |
+| `THIRD-PARTY-NOTICES.txt` | 修改 | 补充 Wave 4a `pasteOptions.ts` / `PasteOptionsChip.tsx` 参考归属说明 |
 | `src/components/ed/EditorControls.test.tsx` | 修改 | 新增 `edCommands` 命令注册/执行/状态测试与 `pasteOptions` + `PasteOptionsChip` 单元/交互测试 |
 | `docs/00_core/A-CORE-C-R-01_ADUS.md` | 自动生成 | 仅通过 `npm run governance:generate` 刷新 |
 | `.governance/issues/DOCX-UPGRADE-W4A-COMMAND-BUS-AND-PASTE-01.md` | 本文件 | Issue Trace + Runtime Report |
@@ -125,7 +125,7 @@
   - `src/components/ed/Editor.tsx`（接入外源粘贴握手、`transformPasted` 合并格式、`handlePaste` 纯文本分流，挂载 `<PasteOptionsChip />`）
   - `src/components/ed/EditorToolbar.tsx`（高频格式/对齐/列表/结构/插入按钮收敛至 `edCommands.ts`）
   - `src/styles.css`（新增 `.ed-paste-chip*` 浮层样式）
-  - `src/components/prv/GENOFFICE-NOTICE`（补充 `pasteOptions.ts` / `PasteOptionsChip.tsx` 参考归属）
+  - `THIRD-PARTY-NOTICES.txt`（补充 `pasteOptions.ts` / `PasteOptionsChip.tsx` 参考归属）
   - `src/components/ed/EditorControls.test.tsx`（新增 Wave 4a `edCommands` 与 `pasteOptions` + `PasteOptionsChip` 单元/交互测试）
   - `docs/00_core/A-CORE-C-R-01_ADUS.md`（通过 `npm run governance:generate` 自动刷新）
   - `.governance/active_scope.json`

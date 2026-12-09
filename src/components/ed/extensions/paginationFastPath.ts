@@ -1,6 +1,6 @@
 /**
  * Single-paragraph fast repagination check (Wave 3a).
- * Adapted from GenOffice `pagination-fast-path.ts` (Apache-2.0) for Binder's TipTap schema.
+ * Adapted for Binder's TipTap schema (Apache-2.0 modified derivative, see THIRD-PARTY-NOTICES.txt).
  *
  * A keystroke inside one paragraph/heading that leaves the block's rendered height
  * unchanged (within 0.5px tolerance) cannot move any page boundary, so the

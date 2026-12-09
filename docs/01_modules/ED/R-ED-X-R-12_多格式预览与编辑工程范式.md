@@ -27,7 +27,7 @@
 | **PPTX（演示文稿）** | 本文（`ED-X-R-12`）+ [PPTX 开发 Agent 上下文简报](pptx/R-ED-X-R-13_PPTX开发Agent上下文简报.md) | [A-ED-M-D-02](pptx/A-ED-M-D-02_演示文稿编辑需求.md) · [A-VAL-X-V-06](pptx/A-VAL-X-V-06_演示文稿编辑验收矩阵.md) |
 | **XLSX（电子表格）** | 本文（`ED-X-R-12`）+ [XLSX 开发 Agent 上下文简报](xlsx/R-ED-X-R-14_XLSX开发Agent上下文简报.md) | [A-ED-M-D-04](xlsx/A-ED-M-D-04_工作簿编辑需求.md) · [A-VAL-X-V-07](xlsx/A-VAL-X-V-07_XLSX功能实现矩阵.md) |
 | **HTML（独立网页文档）** | 本文（`ED-X-R-12`）+ [HTML 开发 Agent 上下文简报](html/R-ED-X-R-15_HTML开发Agent上下文简报.md) | [A-ED-M-D-05](html/A-ED-M-D-05_独立HTML编辑需求.md) |
-| **DOCX（标杆参照）** | 本文的经验来源，开发其他格式时仅作架构对照 | [A-ED-M-D-03](docx/A-ED-M-D-03_DOCX编辑需求.md) · [DOCX 2.0 切轨路线](docx/A-ED-X-R-05_结构化保存迁移路线.md) · [DOCX 能力审计报告](../../research/binder-docx-vs-genoffice-audit-2026-11-28.md) |
+| **DOCX（标杆参照）** | 本文的经验来源，开发其他格式时仅作架构对照 | [A-ED-M-D-03](docx/A-ED-M-D-03_DOCX编辑需求.md) · [DOCX 2.0 切轨路线](docx/A-ED-X-R-05_结构化保存迁移路线.md) |
 
 ---
 
@@ -97,7 +97,7 @@
 - **跨格式铁律**：视觉呈现必须从文档原生的样式/主题源派生（而非猜测默认值），并清晰区分**继承值**与**局部覆盖值**，修改局部属性时不得意外抹平继承链。
 
 ### 不变式 9：分阶段收敛与“真样本 + 量化诚实审计”收口（Phased Convergence & Honest Audit）
-- DOCX 的收口质量很大程度上来自**拒绝自嗨**：不仅跑自动化单测，还用覆盖全要素的真实复杂样本库对照上游/外部权威软件做逐项核验与量化审计（见 `docs/research/binder-docx-vs-genoffice-audit-2026-11-28.md`）。
+- DOCX 的收口质量很大程度上来自**拒绝自嗨**：不仅跑自动化单测，还用覆盖全要素的真实复杂样本库对照外部权威软件做逐项核验与量化审计。
 - 任何格式在声明收口前，必须产出两样东西：
   1. **往返保真分级表**：每项特性实测标注 `verified` / `best-effort` / `unsupported`；
   2. **外部权威软件重开验证记录**：在真实目标软件（PowerPoint / Excel / LibreOffice / 浏览器）中打开保存后的文件，核对无“文件已损坏/需要修复”弹窗、无结构错位、无数据丢失。
@@ -118,7 +118,7 @@
 | **样式/继承真值源** | `styles.xml` + `theme1.xml` + `numbering.xml` | `theme` → `slideMaster` → `slideLayout` → `slide` 四级继承 | `styles.xml`（`xf`/`numFmt`/`font`/`fill`/`border`）+ 列/行默认 | `<head>` / `<style>` / 内联 `style` / 外部语义 class |
 | **典型受保护对象** | SmartArt、复杂文本框、VBA、批注/修订扩展 | 3D、墨迹、公式、批注、厂商扩展、范围外动画/图表 | 合并区、图表、透视表、条件格式、数据校验、宏、未改 `xf` | `<script>`、`<canvas>`、`<iframe>`、带 `id`/`on*` 的交互控件与复杂布局 |
 | **写回核心挑战** | 段落/表格/run 差异 patch + 关系/媒体/锚点维护 | 组内坐标变换、母版/版式影响面、图表缓存与内嵌 xlsx 同步、媒体关系 | 强类型保真（如 `00123`）、`sharedStrings` 复用、公式重算与缓存标记、`calcChain` | 源码字节范围外科替换，保留原缩进/属性/head/script 零污染 |
-| **外部权威对照软件** | Word / WPS / GenOffice | **Microsoft PowerPoint** / Keynote | **Microsoft Excel** / LibreOffice Calc | **WKWebView / Chromium 浏览器** |
+| **外部权威对照软件** | Microsoft Word / WPS | **Microsoft PowerPoint** / Keynote | **Microsoft Excel** / LibreOffice Calc | **WKWebView / Chromium 浏览器** |
 
 ---
 

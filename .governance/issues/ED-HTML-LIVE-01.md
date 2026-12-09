@@ -57,7 +57,7 @@ forbidden_files:
   - AGENTS.md
   - src/services/edLocate.ts
   - src/services/edBlockOps.ts
-  - packages/genoffice/**
+  - src/docxEngine/**
 confirmation: YES
 scope_reason: 独立 HTML 正文编辑、隔离预览和局部保真写回。
 ```

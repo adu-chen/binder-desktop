@@ -189,7 +189,7 @@ function vendorChunkFor(id: string): string | undefined {
 export default defineConfig({
   plugins: [react(), disableDevDepsImmutableCache()],
   clearScreen: false,
-  // 依赖预构建只扫描本应用入口；否则会爬进 genoffice/ 参考工程，
+  // 依赖预构建只扫描本应用入口；否则会爬进本地参考工程目录，
   // 把其 node_modules 里的第二份 prosemirror-view / tiptap 打进来，造成 DecorationSet 双实例。
   // 同时显式纳入运行时动态 import() 的重依赖，避免启动后二次触发 re-optimize 导致 chunk 失效。
   optimizeDeps: {

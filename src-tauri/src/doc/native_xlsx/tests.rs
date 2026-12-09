@@ -7,7 +7,7 @@ use zip::{ZipArchive, ZipWriter};
 
     fn fixture_path() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../GenOffice-工具栏与状态栏对照表-2026-11-10.xlsx")
+            .join("tests/fixtures/three_sheet_merges_sample.xlsx")
     }
 
     // covers: BR-DOC-DATA-004

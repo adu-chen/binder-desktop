@@ -2,7 +2,7 @@
 
 - **Task ID**: `DOCX2-TOOLBAR-P0-P1-01`
 - **Task Type**: `CODE_CHANGE`
-- **Parent Plan**: `binder-vs-genoffice-toolbar-audit.md` — P0 + P1 工具栏能力补齐（基于 GenOffice 全量拆解审计）
+- **Parent Plan**: `binder-vs-内化 OOXML 引擎-toolbar-audit.md` — P0 + P1 工具栏能力补齐（基于 内化 OOXML 引擎 全量拆解审计）
 - **Status**: `VALIDATION` (`confirmation: YES`)
 - **Authorization**: 2026-11-25 人类审阅工具栏审计报告后明确指令「提交修复，后针对上述完整的审计报告按顺序修复，不但p0，然后继续审计」。
 - **Created**: 2026-11-25

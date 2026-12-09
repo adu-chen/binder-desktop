@@ -1,7 +1,7 @@
 # Binder HTML 核心引擎基座与代理编辑交付蓝图（先放再收版）
 
 版本 0.1 · 2026-12-02 · 基座架构与边界基线（G1/G2 立项输入） · 策略原则：**单文件真值、定宽纵向画布、外部零信任安全、页面结构先放再收**。  
-参考对照：本地 `src/docxUde/`、`src-tauri/src/ag/docx_ude_tools.rs`、`src-tauri/src/prv/routes.rs`（`BR-PRV-DATA-003/004`），以及 L4 参考仓库 `genoffice/apps/html`、`html-refs/{onlook,grapesjs,reveal.js,observable-framework}`。
+参考对照：本地 `src/docxUde/`、`src-tauri/src/ag/docx_ude_tools.rs`、`src-tauri/src/prv/routes.rs`（`BR-PRV-DATA-003/004`），以及主流开源可视化 HTML 编辑与预览参考实现。
 
 ---
 
@@ -35,7 +35,7 @@ Binder 默认新建文档仍为 `.docx`；独立 `.html` 定位为**单文件自
 |---|---|---|
 | **`iframe sandbox` 属性** | 空字符串 `sandbox=""`（**完全禁止脚本执行**、禁同源、禁表单、禁弹窗、禁顶层导航） | `sandbox="allow-scripts"`（**严禁 `allow-same-origin`、严禁 `allow-top-navigation`、严禁 `allow-popups`、严禁 `allow-forms`**） |
 | **网络与外链阻断（CSP）** | `default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data:`（**100% 阻断任何远程 HTTP/HTTPS/WS 外联与追踪像素**） | 同左基础上仅追加经后端计算的当前文档内联脚本 SHA-256 白名单；**外部 `<script src="http...">`、`fetch`、`XMLHttpRequest`、`WebSocket`、`EventSource`、`<a>` 外跳一律由 CSP `connect-src 'none'` 硬拦截** |
-| **宿主通信校验（`postMessage`）** | 仅允许只读几何/点选检视探针（由受控预览封装层注入或静态 DOM 净化渲染），忽略页面任何自定义消息 | 类似 `genoffice` 版本令牌机制：仅接受匹配当前 `parseMapVersion` + 白名单消息类型的探针包，丢弃一切伪造载荷，且宿主侧**只将消息当作不可信数据校验后再转译为 `HtmlUdeOp`** |
+| **宿主通信校验（`postMessage`）** | 仅允许只读几何/点选检视探针（由受控预览封装层注入或静态 DOM 净化渲染），忽略页面任何自定义消息 | 版本令牌校验机制：仅接受匹配当前 `parseMapVersion` + 白名单消息类型的探针包，丢弃一切伪造载荷，且宿主侧**只将消息当作不可信数据校验后再转译为 `HtmlUdeOp`** |
 | **资源与死循环防护** | 单文件读取上限 `16MB`（沿用 `MAX_COMPONENT_FILE_BYTES`）；超限进入只读源码/提示态 | 独立 `iframe` 渲染进程隔离 + 探针心跳超时检测（脚本阻塞超时自动提示并提供一键「停止脚本回退静态态」） |
 | **编辑能力可用性** | **静态态照常可编辑！** 用户依然可在定宽画布点选节点改文字、改样式、改源码或让 Agent 修改，无需先冒风险运行外部脚本 | 完整交互编辑 + 热补丁 + 运行态异常/断言探针 |
 

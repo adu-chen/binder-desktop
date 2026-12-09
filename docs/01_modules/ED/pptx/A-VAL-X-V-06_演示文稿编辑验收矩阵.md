@@ -209,7 +209,7 @@
 
 | 用途 | 样本与部件 | 可证明的内容 |
 |---|---|---|
-| 模板标题与多语言文字 | [标准商务样本](../../../../genoffice/packages/pptx-engine/tests/fixtures/01_standard_business.pptx) 的 slide1 有 ctrTitle，slide2–4 有 title；[Unicode 样本](../../../../genoffice/packages/pptx-engine/tests/fixtures/05_unicode_cjk_emoji.pptx) 的 slide1 有 ctrTitle 与 subTitle。 | 对照普通形状和模板占位符，校验局部文字、继承和组外对象。固定上游样本与真实业务模板分别留证。 |
+| 模板标题与多语言文字 | 标准商务样本（`01_standard_business.pptx`）的 slide1 有 ctrTitle，slide2–4 有 title；Unicode 样本（`05_unicode_cjk_emoji.pptx`）的 slide1 有 ctrTitle 与 subTitle。 | 对照普通形状和模板占位符，校验局部文字、继承和组外对象。固定标准样本与真实业务模板分别留证。 |
 | 表格与图表显示 | [综合样本](../../../../pptx-preview-samples/01_综合能力全覆盖演示.pptx) 的 slide4 有表格，slide5 有图表；包内包含 barChart 和 doughnutChart，无 embeddings 部件。 | 可测表格和图表显示。涉及内嵌数据同步时使用下一行。 |
 | 真正的图表工作簿 | [商务汇报](../../../../pptx-preview-samples/商务汇报.pptx) 的 slide14 包含图表。chart1、chart2、chart3 均为环形图，各自的关系指向独立嵌入 XLSX。 | 选择一个图表修改，核对对应 workbook 与缓存，另两图作为对照。slide1 还含 timing 与 transition，可作动画透传检查。 |
 | OLE 降级与损坏输入 | [降级样本](../../../../pptx-preview-samples/02_SmartArt与OLE降级预览验证.pptx) 的 slide2 有 OLE 标记，包内无 embeddings 部件；[损坏样本](../../../../pptx-preview-samples/03_损坏文件错误态验证.pptx) 无法作为 ZIP 打开。 | 分别验证缺负载的降级提示与损坏输入拒绝。F7 提取/替换仍需一个含真实 OLE 负载的样本。 |

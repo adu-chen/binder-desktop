@@ -10,7 +10,7 @@ import type { ParagraphStylePatch } from "./types";
  * boundary: in=SourcePmBlockNodeAndOptionalStyleRegistry | out=InheritedAttrsTriStatePatchedAttrsAndOwnVsEffectiveView | does_not=mutate_state_or_access_dom
  */
 
-/** 段落替换时自动继承的 22 项排版与 OOXML 属性（对标并超越 GenOffice inherit-formatting）。 */
+/** 段落替换时自动继承的 22 项排版与 OOXML 属性。 */
 export const INHERITED_PARAGRAPH_ATTR_KEYS = [
   "ooxmlStyleId",
   "docxStyleId",

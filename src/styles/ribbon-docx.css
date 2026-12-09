@@ -1,7 +1,7 @@
 /* Binder UI · ribbon-docx.css
  * Phase 1A 连续行段切片（源 styles.css L1280–L1419）。
  * 仅搬家，不改声明/顺序；勿在本文件重排规则。 */
-/* GenOffice 风格 Office Ribbon 分类切换胶囊、快速样式画廊、主题色板、符号面板与字数统计 */
+/* Office Ribbon 分类切换胶囊、快速样式画廊、主题色板、符号面板与字数统计 */
 .ed-tb-ribbon-tabs {
   display: inline-flex; align-items: center; gap: 2px;
   padding: 1px 2px; border: 0.5px solid var(--rule); border-radius: var(--r-1);

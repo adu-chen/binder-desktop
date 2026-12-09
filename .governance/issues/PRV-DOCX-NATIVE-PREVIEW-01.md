@@ -7,7 +7,7 @@
    - **原生 `.docx`（`is_bdocx = false`，用户原始 `.docx` 文件）**：文件树点击直接进入 `PRV` 只读预览模式（`PrvPanel` `mode = "docx"` → `DocxPreview`）。这是 Binder 中**唯一的原生 DOCX 预览场景**，绝对不直接修改用户的原生 `.docx` 文件；工具栏完整保留 **`[创建草稿进行编辑]`**、**`[导出 v]`（PDF / Markdown）**、**`[- 100% +]`** 缩放、**`[打印]`** 与 **`[本地打开]`**。点击 **`[创建草稿进行编辑]`** 后创建/打开对应的 `BDocx` 草稿（`*.draft.docx`）并进入 `ED` 编辑器。
    - **BDocx（`is_bdocx = true`，通过原生 `.docx` 创建的编辑草稿或直接通过 Binder 创建的 `.docx` 文件）**：文件树点击直接进入 `ED` 编辑器进行编辑，不再设立额外的“ED 原生只读查看”旁路入口。
 2. **原生 DOCX 页面呈现层重构（根治 `PRV-NATIVE-RO-01` 回退根因）**：
-   - 采用 `genoffice/docx-engine` + `docs-renderer`（`measureBlocks` + `sliceWithLineSplit`），在未缩放（`100%`）隐藏基准测量流上采样真实 DOM 行盒与表格行几何，彻底消除 WKWebView 下 `getBoundingClientRect` 除以 `zoom` 导致的分页容量失真与双重缩放。
+   - 采用 `内化 OOXML 引擎/docx-engine` + `docs-renderer`（`measureBlocks` + `sliceWithLineSplit`），在未缩放（`100%`）隐藏基准测量流上采样真实 DOM 行盒与表格行几何，彻底消除 WKWebView 下 `getBoundingClientRect` 除以 `zoom` 导致的分页容量失真与双重缩放。
    - 实现标准 A4/分节纸张画布、**四段式全出血分页缝**（`fill` 当页白底补足 + `footer` 当页页脚与页码 + `gutter` 桌面装订灰缝 + `header` 下页页眉）、跨页段落按精确行盒字符偏移拆行（`sliceRunsByCharOffset`）、跨页表格按 `<tr>` 行边界切分并保留 `w:tblHeader` 重复表头与 `vMerge` 纵向合并（`DocxTableView`），保证正文在可见 DOM 中**仅渲染一次（`1x`）**。
    - 接入跨平台中文字体族映射与字重后缀剥离（`resolveDocxFontStack`）、内嵌字体 `@font-face` 注入、独立滚动视口（`.docx-preview-canvas`）与底部页码导航栏（`上一页` / `第 X / N 页` / `下一页` / `适应页宽` / `100%`）。
 

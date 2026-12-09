@@ -4,7 +4,7 @@
   "governance_phase": "READY",
   "status": "READY",
   "confirmation": "YES",
-  "authorization": "2026-11-06 人类确认 GenOffice 架构融合与成熟编辑工具栏/画布高保真升级方案并指示：「方案符合预期。开发实现」",
+  "authorization": "2026-11-06 人类确认 内化 OOXML 引擎 架构融合与成熟编辑工具栏/画布高保真升级方案并指示：「方案符合预期。开发实现」",
   "issue_trace": ".governance/issues/DOCX-NATIVE-ENGINE-01.md",
   "allowed_files": [
     "src-tauri/src/doc/native_docx.rs",

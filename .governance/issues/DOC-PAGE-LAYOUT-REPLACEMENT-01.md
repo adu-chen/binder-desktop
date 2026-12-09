@@ -204,10 +204,10 @@ allowed_files:
   - .governance/**
   - docs/00_core/A-CORE-C-R-01_ADUS.md
   - docs/00_core/generated/**
-  - packages/genoffice/docs-renderer/pagination-types.ts
-  - packages/genoffice/docs-renderer/pagination-slices.ts
-  - packages/genoffice/docs-renderer/pagination-lines.ts
-  - packages/genoffice/docs-renderer/pagination-sections.ts
+  - src/docxEngine/docs-renderer/pagination-types.ts
+  - src/docxEngine/docs-renderer/pagination-slices.ts
+  - src/docxEngine/docs-renderer/pagination-lines.ts
+  - src/docxEngine/docs-renderer/pagination-sections.ts
   - scripts/test_governance.test.mjs
 forbidden_files:
   - ADU.md
@@ -244,7 +244,7 @@ mapping_chain: complete。REQ-DOC-001/002/003、REQ-ED-003、REQ-PRV-001 承接 
 
 - `test:plan`、`test:related` 按实际工作区 **69 个文件**选择并执行；归属模块：AG, CORE, DE, DOC, ED, PCG, PRV, SYS, WS；影响模块：ACCT, AG, AST, CBT, CORE, DE, DOC, ED, ENT, KB, PCG, PRV, REF, SYS, TPL, WS。执行前端全量、类型检查、Rust 全量及治理检查。下列 changed_files 为本任务隔离范围的 67 个文件，包含此前工作区已有的同范围文件。
 - 前端 **723/723**；Rust **539/539** 单元、**5/5 + 4/4** 集成；测试治理 **29/29**；`tsc --noEmit`、`npm run build`、`product:audit`、通用 `governance:audit` 及 `git diff --check` 通过。生产构建有分块体积提示。
-- `governance:audit --issue` 在基线 e0ddff6 的隔离副本上验证同内容文件，**0 阻断发现**。工作区同时新增 `GenOffice-工具栏与状态栏对标调研-2026-11-10.md` 和 `GenOffice-工具栏与状态栏对照表-2026-11-10.xlsx`，不属于本任务；联合工作区范围审计识别出这两项，未移动、修改或扩展授权以纳入它们。
+- `governance:audit --issue` 在基线 e0ddff6 的隔离副本上验证同内容文件，**0 阻断发现**。工作区同时新增 `docs/01_modules/ED/docx/A-ED-X-R-08_DOCX工具栏Ribbon目标蓝图.md` 和 `src-tauri/tests/fixtures/three_sheet_merges_sample.xlsx`，不属于本任务；联合工作区范围审计识别出这两项，未移动、修改或扩展授权以纳入它们。
 - 原受限环境中 30 个 Rust 测试无法启动本地服务。使用相同选择器和输入在获准运行本地服务的环境重跑后全部通过；没有排除用例或改变断言。
 
 语义比对（ADU §5.7）：逐项核对本轮新增标注及受影响入口。DOC 的语义/来源写回为保存边界，ED 运行阶段与物理分页为纯装饰，用户主动修改页面配置通过会话写入，PRV 为只读来源解析与页面呈现。旧 A4 输出和旧 hardBreak 资格描述已随替换纠正；未发现本任务遗留的术语错配。未知版本、多节冲突及资源失败均未被描述为成功。
@@ -284,9 +284,9 @@ docs/01_modules/ED/A-ED-M-S-01_编辑器状态机设计.md
 docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md
 docs/01_modules/PRV/A-PRV-I-P-01_预览输出接口协议.md
 docs/01_modules/PRV/A-PRV-M-T-01_预览输出技术设计.md
-packages/genoffice/docs-renderer/pagination-lines.ts
-packages/genoffice/docs-renderer/pagination-slices.ts
-packages/genoffice/docs-renderer/pagination-types.ts
+src/docxEngine/docs-renderer/pagination-lines.ts
+src/docxEngine/docs-renderer/pagination-slices.ts
+src/docxEngine/docs-renderer/pagination-types.ts
 scripts/test_governance.test.mjs
 src-tauri/src/doc/native_docx.rs
 src-tauri/src/doc/native_docx/archive.rs
@@ -365,7 +365,7 @@ src/styles.css
 
 - 实施：原生已有页眉页脚按可定位 XML 位置写回，受保护结构拒绝不明确写入。移除一个 PAGE 字段的 DOCX 往返测试比对完整页脚 XML（包含 NUMPAGES、文字和右对齐/加粗）及无关节属性。验证只修改前节时，后续原来继承的节仍保持原值。当前编辑入口支持目标节、变体、仅此节或链接节、页眉或页脚页码、节编号规则。撤除文档设置向本地偏好的双写。
 - 布局：两端复用纸张变更和连续分节换页、列几何及有界字段测量。分离首次装载与当前文档变更，等价设置跳过，页眉页脚在有效正文区域不变时复用断点。BDocx 正文固定 100% 排版，外层整页变换并提供适应宽度。保留可见 ProseMirror 的真实行盒测量。
-- 验证：实际工作区 72 个路径执行 test:plan / test:related；前端 724，Rust 540 + 5 + 4，测试治理 29，生产构建、TypeScript 和通用治理审计通过。本任务隔离副本匹配 70 个文件，Issue 范围审计通过；两份并行 GenOffice 调研文件保留原处。
+- 验证：实际工作区 72 个路径执行 test:plan / test:related；前端 724，Rust 540 + 5 + 4，测试治理 29，生产构建、TypeScript 和通用治理审计通过。本任务隔离副本匹配 70 个文件，Issue 范围审计通过；两份并行 内化 OOXML 引擎 调研文件保留原处。
 - WKWebView：六页合成文档在切换页码、修改底色、重复提交等值配置时，页框最小/最大数均为 6，已显示纸张节点均保留。中文段落在 50/100/150% 和适应宽度下的行尾位置均为 37/74/111/148/185/216。50% 和 150% 下指定位置输入正文并撤销通过。证据来自临时加载生产编辑器的 WKWebView；未覆盖原始用户文件、输入法候选交互或 Word/WPS 逐页对照。
 - 未完成：独立记录页眉页脚字段编辑历史并接入正文编辑器撤销；统一两端复杂表格、浮动对象及富页眉页脚的版式投影。两端仍测量各自的正文 DOM，部分复杂页眉页脚在编辑端只保留来源并限制编辑；不能声明两端全面分页一致。
 
@@ -405,7 +405,7 @@ src/styles.css
 - ED 原位交互由 MathLive 接管。公式静态显示使用 KaTeX，首次进入编辑时加载本地脚本和字体。点击坐标在编辑视图首帧排版后转换为公式内部选区。回车、离焦或横向离开公式后回到静态显示。正文历史记录同一公式的连续输入。
 - DOC 将受支持的结构写为 OMML。无法写回的命令和缺失参数返回明确错误。复用未改动公式的原 XML，受保护源公式不能通过改写同段 HTML 移除。非标准分式样式保留源 XML 并限制编辑。
 - macOS WKWebView 使用临时窗口实际发送鼠标与键盘事件。块级分母从 `2a` 改为 `3a`，撤销恢复 `2a`，重做后回车退出。行内上标从 2 改为 3，点击只读公式未挂载编辑器。原生 DOCX 测试验证分母写入与重开，以及未改动的行内 OMML 字节一致。
-- 自动化。实际工作区的 83 个路径通过 `test:plan` 和 `test:related`，前端 724 项、Rust 549 项、测试治理 29 项通过。TypeScript、生产构建、通用治理审计及差异检查通过。隔离副本排除两份独立的 GenOffice 调研文件后通过 Issue 范围审计。
+- 自动化。实际工作区的 83 个路径通过 `test:plan` 和 `test:related`，前端 724 项、Rust 549 项、测试治理 29 项通过。TypeScript、生产构建、通用治理审计及差异检查通过。隔离副本排除两份独立的 内化 OOXML 引擎 调研文件后通过 Issue 范围审计。
 - 未决。编辑范围由 DOCX 可写结构决定。复杂表格内的公式仍由源保护逻辑处理。同段多个相同公式无法可靠匹配原式时显式拒绝写回。未逐项验证 Word/WPS、输入法与不同缩放下所有数学结构。
 
 ## 后续修复：受保护对象的选中与局部文字编辑
@@ -441,7 +441,7 @@ src/styles.css
 - 编辑器插入和更新共用标题提取。打开原文件保留目录缓存且不改变文档，已定位条目从当前分页结果显示页码。编辑与预览可点击跳转；同名标题在生成后按独立身份定位。目录名称独立编辑，显式转换为手动目录保留当时的条目、缩进和已显示页码，转换可撤销。
 - 原生写回按源结构保留未变更目录。更新支持的目录时保留 SDT 属性、源字段的受支持选项、标题段落及可匹配的条目样式；创建正文书签、目录链接和 PAGEREF 字段。自定义目录字段不能安全更新时保留源 XML，目录名称可独立写回。目录页码写回使用生成或更新后已提交的分页结果。
 - 原始 01 的 WebKit 编辑和预览均显示 4 条源目录并能鼠标跳转。更新为 7 条后验证编辑和预览页码为 2、2、2、2、2、3、3，手动转换保留页码且可撤销。原稿无修改保存逐字节一致；更新副本的目录 SDT 属性、批注及图表保持原样，7 条书签、超链接与页码字段逐条配对，保存重开预览再次点选通过。
-- 26 个实际路径执行 test:plan 和 test:related；前端 726 项、Rust 单元 540 项和集成 9 项通过。TypeScript、生产构建、通用治理审计和差异检查通过。24 个范围内路径通过隔离 Issue 审计；两份独立的 GenOffice 调研文件留在工作区。
+- 26 个实际路径执行 test:plan 和 test:related；前端 726 项、Rust 单元 540 项和集成 9 项通过。TypeScript、生产构建、通用治理审计和差异检查通过。24 个范围内路径通过隔离 Issue 审计；两份独立的 内化 OOXML 引擎 调研文件留在工作区。
 - 未决。特殊自定义目录字段仅保留；编辑端自动目录仍是单个分页块，超长目录尚未支持逐条跨页。未做 Word/WPS 对照。
 
 ## 后续修复：DOCX 编辑治理审计收敛

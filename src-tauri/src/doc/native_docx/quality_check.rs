@@ -1,6 +1,6 @@
 //! DOC-CONVERT · 写作级文档自动质检引擎（Wave 2a）。
 //!
-//! 对标 GenOffice `docx-check.ts`，提供 8 项纯 Rust 只读文档体检规则，
+//! 纯 Rust 只读文档体检引擎，提供 8 项文档体检规则，
 //! 同时服务于前端 `doc.check_quality` 与 Agent 只读工具 `check_document`：
 //! 1. `empty_heading` — 空标题段落
 //! 2. `heading_level_skip` — 标题层级跳级（如 H1 → H3）

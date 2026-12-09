@@ -176,7 +176,7 @@ open_issues: 文本编码、换行、空白、具体 Markdown 语法降级/序�
 
 | 编号 | 分类 | 状态 | 处置 |
 |---|---|---|---|
-| DOC-01 | BOUNDARY_OPEN | 已闭合规划终结（`DOCX-NATIVE-ALIGNMENT-01`） | Pandoc/LibreOffice/FontPlan/Lua/`reference.docx` 在 Phase 2–5 全面退场，由纯 Rust 原生 OOXML 与入库 `packages/genoffice/` 承接 |
+| DOC-01 | BOUNDARY_OPEN | 已闭合规划终结（`DOCX-NATIVE-ALIGNMENT-01`） | Pandoc/LibreOffice/FontPlan/Lua/`reference.docx` 在 Phase 2–5 全面退场，由纯 Rust 原生 OOXML 与仓内前端原生渲染引擎承接 |
 | DOC-02 | DESIGN_RISK | 已闭合收口 | `blockId` 确认为会话级生命周期（裁决 5 = 10a），打开时经 `block_backfill` 重建，编辑会内由 `data-docx-index` 支撑手术式修补，不再向 XML 写入持久化 custom ID（联动 A-ED-M-T-01 §11.2） |
 | DOC-03 | BOUNDARY_OPEN | 已联合解除 | Excel 表格经 Rust calamine 直出（DOC/PRV），PPTX/DOCX 走前端原生只读预览（PRV），音视频由系统解码（PRV） |
 | DOC-04 | NEEDS_HUMAN_DECISION | 已收敛实现，随能力扩展演进 | 样式子集告知与字体替代提示通过状态栏摘要与可展开面板呈现，四方能力矩阵实时对齐 |

@@ -142,7 +142,7 @@ Binder 是一款**本地优先（local-first）的 AI 原生写作工作台**，
 | 后端 | Rust 2021 | `edition 2021`，`rust-version 1.77` | 内存安全、无 GC、FFI CoreText | 编译期长、单人维护 5.6 万行 |
 | 持久化 | SQLite（rusqlite bundled） | rusqlite 0.32 | 免系统依赖、单文件、事务 | 30 张表 + 20 个版本迁移的演进成本 |
 | HTTP/流式 | reqwest（无 TLS）+ 手写 SSE | 0.12 | 客户端只连本地网关，不直连 provider | 无 TLS 意味着只能连 localhost/明文 |
-| 文档引擎 | 自研 Rust OOXML（`native_docx`）+ 前端 vendored GenOffice | — | 摆脱 Pandoc/LO 子进程、字节级保真 | 第三方引擎未入库；自研覆盖面受限 |
+| 文档引擎 | 自研 Rust OOXML（`native_docx`）+ 前端内化 OOXML 引擎 | — | 摆脱 Pandoc/LO 子进程、字节级保真 | 第三方引擎未入库；自研覆盖面受限 |
 | 表格 | calamine | 0.30.1 | 纯 Rust 只读解析 | 仅值投影，样式不保真 |
 | 字体 | core-text / core-foundation | 19.2 / 0.10 | 本机字体枚举与字距 | macOS 强绑定 |
 | 云端 | Node.js dev-gateway（临时） | Node ≥ 22.5 | 快速打通真实流式 | 非生产、无 KMS/托管 DB |
@@ -189,7 +189,7 @@ Binder 是一款**本地优先（local-first）的 AI 原生写作工作台**，
 
 - `native_docx.rs` 已达 **4,930 行**，是全仓最大的单文件；OOXML 子集覆盖率是长期工程。
 - **Pandoc 仍未真正退场**：`prv/mod.rs` 的 md/txt↔docx 导出、`ag/blocks.rs` 的回退路径仍在调用它，且 10 个 Rust 测试强依赖包内 Pandoc 二进制。
-- 前端原生预览依赖 **未入库的 GenOffice 引擎**（见 §5.4），这是当前最大的工程风险。
+- 前端原生预览依赖 **未入库的第三方 OOXML 引擎**（见 §5.4），这是当前最大的工程风险。
 
 ### 2.4 关键选型三：薄云 + 客户端不持密钥
 
@@ -320,14 +320,14 @@ Binder 是一款**本地优先（local-first）的 AI 原生写作工作台**，
 | 测试 · Rust 集成 | 2 | 294 | — | `core_chain` 5 + `sm_broadcast` 4 |
 | 测试 · 前端 | 26 | 15,754 | — | 含 `scripts/test_governance.test.mjs`；占前端总量 34.1% |
 | **测试合计** | **113 资产** | **41,049** | — | 一手 : 测试 ≈ **2.31 : 1** |
-| **未入库第三方引擎** | **284** | **88,562** | — | `.p1-spike/vendor/**`（GenOffice，Apache-2.0），**不在 git** |
+| **未入库第三方引擎** | **284** | **88,562** | — | `.p1-spike/vendor/**`（Apache-2.0），**不在 git** |
 | 文档 | 125 | 46,217 | — | `docs/**` 全部 Markdown |
 
 **体量判读**：
 
 1. **净一手代码约 9.5 万行、含测试 13.5 万行、含第三方 22.4 万行**。以单人项目衡量属于"中大型"，但从"商业级文字处理器"衡量仍是**早期**——Word/Pages/OnlyOffice 的同类子系统均为百万行量级。
 2. **测试代码密度异常高**：一手 : 测试 = 2.31 : 1，Rust 单文件内联测试占比 30.9%。这在同类项目中属于前 10% 水平，直接原因是治理体系要求"规则必须有 covers 断言"。
-3. **第三方占比被低估**：仓库可见的前端代码 3.0 万行，而其运行时依赖的 GenOffice 引擎有 8.9 万行，是前者的 2.9 倍且**不在版本控制内**。真实"总代码量"约 22 万行，其中 39% 不受本项目治理。
+3. **第三方占比被低估**：仓库可见的前端代码 3.0 万行，而其运行时依赖的第三方 OOXML 引擎有 8.9 万行，是前者的 2.9 倍且**不在版本控制内**。真实"总代码量"约 22 万行，其中 39% 不受本项目治理。
 4. **文档体量超过代码一半**：4.6 万行 Markdown。若把 ADU/ADP/AGENTS/CLAUDE（3,060 行）与 ADUS（3,076 行、906 KB）计入，治理文档本身构成一个独立子系统。
 
 ### 4.2 模块分解
@@ -485,7 +485,7 @@ Binder 是一款**本地优先（local-first）的 AI 原生写作工作台**，
 | 依赖 | 体量 | 许可证 | 风险 |
 |---|---|---|---|
 | Pandoc 3.10（arm64） | **188.6 MB** 单二进制 | **GPL-2.0-or-later** | 仍在包内；文档仍是 DOCX 之外格式的转换依赖；GPL 对闭源分发有传染性，对 MIT 开源分发则需随附源码/许可 |
-| GenOffice 引擎（vendored） | **88,562 行 / 2.4 MB 源码** | Apache-2.0（`GENOFFICE-LICENSE`） | **不在 git**；被 6 个生产/测试文件以相对路径导入；NOTICE 要求随分发保留 |
+| 第三方 OOXML 引擎（vendored） | **88,562 行 / 2.4 MB 源码** | Apache-2.0（`THIRD-PARTY-NOTICES.txt`） | **不在 git**；被 6 个生产/测试文件以相对路径导入；NOTICE 要求随分发保留 |
 | LibreOffice | 已切除（历史 687 MB） | — | 已解决，但 `.gitignore` 仍保留占位规则，文档未全量同步 |
 | Rust crates | 469 | 混杂 | 无 SBOM、无 `cargo audit`、无依赖更新流程 |
 | npm 包 | 37 | 以 MIT 为主 | 无 `npm audit`、无锁文件校验 CI |
@@ -940,7 +940,7 @@ Medium 委托 Harris Poll 的调研（2026-08，n=1,175 美国写作者）给出
 | ID | 工作项 | 依赖 | 验收标准 | 估算 |
 |---|---|---|---|---:|
 | W-01 | 收敛 DOCX 能力清单双段档位不一致，恢复 Rust 全绿 | 无 | `cargo test` 534/534；manifest 单一来源 | 0.5 d |
-| W-02 | GenOffice 引擎入库（`vendor/` 或独立私有包），锁定版本 + NOTICE 合规 | 许可证确认 | 干净克隆可构建；`GENOFFICE-NOTICE` 随分发；无 gitignore 依赖 | 3–5 d |
+| W-02 | 第三方 OOXML 引擎入库内化，锁定版本 + NOTICE 合规 | 许可证确认 | 干净克隆可构建；`THIRD-PARTY-NOTICES.txt` 随分发；无 gitignore 依赖 | 3–5 d |
 | W-03 | 干净构建：资产准备脚本 + 测试前置检查 + 文档化 | W-02 | 新机器 `npm ci && npm run build && npm test` 全绿（二进制缺省时明确失败而非误报） | 2–3 d |
 | W-04 | CI 落地（audit / tsc / vitest / cargo test / build / 许可证扫描） | W-01、W-03 | PR 必须全绿；APC §5.2 的 CI 硬门成立 | 2–3 d |
 | W-05 | 签名 + 公证 + DMG + 自动更新通道 | W-03 | 干净 macOS 安装无 Gatekeeper 拦截；更新可从 v0.1.0 升到 v0.1.1 | 8–12 d |

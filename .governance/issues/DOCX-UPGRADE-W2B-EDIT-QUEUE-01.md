@@ -3,7 +3,7 @@
 文档状态：A
 负责模块：ED / AG
 文档职责：Binder DOCX 升级 Wave 2b（EditQueue 多选区排队锚点：ProseMirror 装饰锚点追踪 + blockId 解析 + 自底向上批量提交至 AgentTurn）的 Issue Trace 与 Scope Lock
-上游约束：ADU.md、ADP.md、AGENTS.md、A-CORE-C-P-01_APC.md、A-ED-M-T-01_编辑器技术设计.md、A-AG-M-T-01_代理技术设计.md、src/components/prv/GENOFFICE-NOTICE
+上游约束：ADU.md、ADP.md、AGENTS.md、A-CORE-C-P-01_APC.md、A-ED-M-T-01_编辑器技术设计.md、A-AG-M-T-01_代理技术设计.md、THIRD-PARTY-NOTICES.txt
 直接承接：DOCX 升级 Wave 2b 实现与自动化验证（长文流式起草通道另行独立切片 W2c）
 使用边界：定义 Wave 2b 问题溯源、11 项 Issue Trace、Scope Lock 与验证计划；confirmation 为 PENDING 时不得修改任何业务代码文件
 ---
@@ -30,12 +30,12 @@
    - 在审阅长篇 `BDocx` 文档时，用户常常需要在多处不同段落/表格上分别标记修改意图，但目前每次只能发一轮单选区对话或手工在输入框里逐段描述位置，多轮串行沟通效率低，且多次修改容易出现行号/块序漂移。
 
 2. **入口点**：
-   - 新增 [`src/components/ed/extensions/AiQueueAnchorsExtension.ts`](file:///Users/imatstarbucks/binder/src/components/ed/extensions/AiQueueAnchorsExtension.ts)：基于 `Decoration.inline`（Apache-2.0 借鉴 GenOffice `ai-queue-anchors.ts`）追踪最多 10 处排队选区锚点，随编辑字符级映射、不进入文档模型、不产生脏态、不污染 DOCX。
+   - 新增 [`src/components/ed/extensions/AiQueueAnchorsExtension.ts`](file:///Users/imatstarbucks/binder/src/components/ed/extensions/AiQueueAnchorsExtension.ts)：基于 `Decoration.inline`（Apache-2.0 借鉴 内化 OOXML 引擎 `ai-queue-anchors.ts`）追踪最多 10 处排队选区锚点，随编辑字符级映射、不进入文档模型、不产生脏态、不污染 DOCX。
    - 扩展注册 [`src/components/ed/extensions/index.ts`](file:///Users/imatstarbucks/binder/src/components/ed/extensions/index.ts)：挂载 `AiQueueAnchorsExtension`。
    - 新增 [`src/services/edEditQueue.ts`](file:///Users/imatstarbucks/binder/src/services/edEditQueue.ts)：按 `docPath` 隔离的排队状态存储、`EDIT_QUEUE_MAX = 10` / `EDIT_INSTRUCTION_MAX = 500` 守卫、实时解析每条锚点的最新 `blockIds` + `startIndex/endIndex` + 实时文本摘录（目标被删时标记为 `stale`）、点击跳转选区 `selectionForQueueAnchor`，以及**自底向上**排序生成批次指令 `buildEditQueuePrompt`（确保前序修改不位移后续块索引）。
    - 新增 [`src/components/ag/EditQueueBar.tsx`](file:///Users/imatstarbucks/binder/src/components/ag/EditQueueBar.tsx) 并在 [`src/components/ag/Composer.tsx`](file:///Users/imatstarbucks/binder/src/components/ag/Composer.tsx) 中展示活动文档的排队修改条（支持点击跳回编辑器锚点、单条删除、清空、以及「一次提交（N 项）」直接发起标准 `AgentTurn`）。
    - 在 [`src/components/ed/Editor.tsx`](file:///Users/imatstarbucks/binder/src/components/ed/Editor.tsx) 选区上下文菜单中增加「加入排队修改」入口，并在 [`src/styles.css`](file:///Users/imatstarbucks/binder/src/styles.css) 添加 `.ai-queue-anchor` 轻量装饰样式。
-   - 更新 [`src/components/prv/GENOFFICE-NOTICE`](file:///Users/imatstarbucks/binder/src/components/prv/GENOFFICE-NOTICE) 记录 Apache-2.0 参考来源。
+   - 更新 [`THIRD-PARTY-NOTICES.txt`](file:///Users/imatstarbucks/binder/THIRD-PARTY-NOTICES.txt) 记录 Apache-2.0 参考来源。
 
 3. **相关规则**：
    - `BR-ED-DATA-001`（`blockId` 稳定锚定）
@@ -95,7 +95,7 @@ allowed_files:
   - src/components/ag/Composer.tsx                           # 接线 EditQueueBar 与一键批量提交
   - src/components/ed/Editor.tsx                             # 选区菜单增加「加入排队修改」入口
   - src/styles.css                                           # .ai-queue-anchor 与 EditQueueBar 样式
-  - src/components/prv/GENOFFICE-NOTICE                      # 补充 Apache-2.0 参考声明
+  - THIRD-PARTY-NOTICES.txt                      # 补充 Apache-2.0 参考声明
   - src/services/edOperations.test.ts                        # 新增 Wave 2b 队列/锚点/自底向上排序单测
   - docs/00_core/A-CORE-C-R-01_ADUS.md                       # 仅由 governance:generate 自动刷新
   - .governance/issues/DOCX-UPGRADE-W2B-EDIT-QUEUE-01.md
@@ -117,7 +117,7 @@ forbidden_files:
 - **实际交付**：
   1. 新增 [`AiQueueAnchorsExtension.ts`](file:///Users/imatstarbucks/binder/src/components/ed/extensions/AiQueueAnchorsExtension.ts) 并注册于 [`extensions/index.ts`](file:///Users/imatstarbucks/binder/src/components/ed/extensions/index.ts)：使用 `Decoration.inline` 追踪排队选区锚点，随编辑字符级自动映射、不改文档模型、不产脏态、不污染 DOCX。
   2. 新增 [`edEditQueue.ts`](file:///Users/imatstarbucks/binder/src/services/edEditQueue.ts)：按 `docPath` 隔离队列（上限 `EDIT_QUEUE_MAX = 10`、指令 ≤ 500 字），实时解析每条锚点覆盖的真实 `blockId` 与最新文本摘录，支持点击聚焦回跳（`focusQueueAnchor`），并在提交时按文档位置**自底向上**排序生成批次指令（`buildEditQueuePrompt`）。
-  3. 新增 [`EditQueueBar.tsx`](file:///Users/imatstarbucks/binder/src/components/ag/EditQueueBar.tsx)，接入 [`Composer.tsx`](file:///Users/imatstarbucks/binder/src/components/ag/Composer.tsx)（经 `startTurn` 走标准 `AgentTurn` + `PendingDiff`/`DiffCard` 裁决）、[`Editor.tsx`](file:///Users/imatstarbucks/binder/src/components/ed/Editor.tsx)（选区右键「加入排队修改」）、[`styles.css`](file:///Users/imatstarbucks/binder/src/styles.css) 与 [`GENOFFICE-NOTICE`](file:///Users/imatstarbucks/binder/src/components/prv/GENOFFICE-NOTICE)。
+  3. 新增 [`EditQueueBar.tsx`](file:///Users/imatstarbucks/binder/src/components/ag/EditQueueBar.tsx)，接入 [`Composer.tsx`](file:///Users/imatstarbucks/binder/src/components/ag/Composer.tsx)（经 `startTurn` 走标准 `AgentTurn` + `PendingDiff`/`DiffCard` 裁决）、[`Editor.tsx`](file:///Users/imatstarbucks/binder/src/components/ed/Editor.tsx)（选区右键「加入排队修改」）、[`styles.css`](file:///Users/imatstarbucks/binder/src/styles.css) 与 [`THIRD-PARTY-NOTICES.txt`](file:///Users/imatstarbucks/binder/THIRD-PARTY-NOTICES.txt)。
 - **自动化验证证据**：
   - `npx vitest run src/services/edOperations.test.ts src/components/ed/extensions/EditorExtensions.test.ts src/components/ag/AgentUI.test.tsx`：**161/161 passed**（45 + 41 + 75，含 Wave 2b 锚点漂移、删除失效 `stale` 识别、自底向上 `blockId` 排序及 10 条上限拦截）
   - TypeScript 检查：Wave 2b 全部文件 **0 errors**（工作树既有未提交 `__green_probe.test.tsx` 与 `agRuntime.test.ts` 报错属外部并行改动）

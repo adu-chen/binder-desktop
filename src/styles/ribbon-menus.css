@@ -500,7 +500,7 @@ color: var(--accent-text)
   flex: 0 0 140px !important;
   width: 140px !important;
 }
-/* Office / GenOffice 级完整标尺体系：固定顶栏水平标尺 + 左上角制表位切换器 + 固定左侧垂直标尺 + 拖拽参考线 */
+/* 完整标尺体系：固定顶栏水平标尺 + 左上角制表位切换器 + 固定左侧垂直标尺 + 拖拽参考线 */
 .ed-paper-workspace {
   flex: 1;
   min-height: 0;

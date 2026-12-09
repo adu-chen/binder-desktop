@@ -1,14 +1,14 @@
 {
-  "id": "GENOFFICE-REFACTOR-GOVERNANCE-01",
+  "id": "OOXML-ENGINE-INTERNALIZE-01",
   "task_type": "CODE_CHANGE",
   "governance_phase": "VALIDATION",
   "status": "READY",
   "confirmation": "YES",
   "authorization": "2026-11-17 人类裁决 1-3（「1、同意（另，具体代码、函数尽量复制原仓库，避免带来没必要的bug） 2、不保留 3、同意更新授权」）并在实机预览验证通过后指示「OK，闭合本次治理」",
-  "issue_trace": ".governance/issues/GENOFFICE-REFACTOR-GOVERNANCE-01.md",
-  "runtime_report": ".governance/issues/GENOFFICE-REFACTOR-GOVERNANCE-01.md §Task Runtime Report",
+  "issue_trace": ".governance/issues/OOXML-ENGINE-INTERNALIZE-01.md",
+  "runtime_report": ".governance/issues/OOXML-ENGINE-INTERNALIZE-01.md §Task Runtime Report",
   "allowed_files": [
-    "packages/genoffice/**",
+    "src/docxEngine/**",
     "src/documentLayout/**",
     "src/components/prv/**",
     "src/services/edRuntime.test.ts",
@@ -25,7 +25,7 @@
     ".governance/test-governance.json",
     ".governance/product-capability-registry.json",
     ".governance/function-ledger.json",
-    ".governance/issues/GENOFFICE-REFACTOR-GOVERNANCE-01.md",
+    ".governance/issues/OOXML-ENGINE-INTERNALIZE-01.md",
     ".governance/active_scope.json",
     "scripts/test_governance.test.mjs"
   ],
@@ -48,7 +48,7 @@
   },
   "stop_conditions": [],
   "unresolved_items": [],
-  "_source_key": "genoffice_refactor_governance_work_package",
+  "_source_key": "ooxml_engine_internalize_work_package",
   "_archived_from": "active_scope.json (schema v1)",
   "_archived_at": "2026-12-05"
 }

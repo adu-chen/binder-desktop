@@ -692,7 +692,7 @@ function FriendlyErrorBody({ raw }: { raw: string }) {
   );
 }
 
-/** 独立 1s 计时器组件（借鉴 DSH RunningStatus），避免每秒跳动触发整条消息流重渲。 */
+/** 独立 1s 计时器组件，避免每秒跳动触发整条消息流重渲。 */
 function ElapsedSeconds() {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {

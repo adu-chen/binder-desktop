@@ -1709,7 +1709,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         mut correction_counted_this_round: bool,
         flags: &mut ToolCallFlags,
     ) -> Result<LoopFlow, IpcError> {
-        // Phase 1 Wave 1B: 写屏障分段并行（对齐 ag::core::scheduler 与 dsh batch.ts）。
+        // Phase 1 Wave 1B: 写屏障分段并行（对齐 ag::core::scheduler）。
         // 连续 >= 2 个 ReadOnly 工具并发预取（上限 MAX_PARALLEL_READ_TOOLS），
         // 写/控制工具作为独占屏障串行执行；授权、SM-AG-02、EvidenceLedger 与 ToolResult 仍严格按模型原序提交。
         let concurrency_flags: Vec<bool> = calls

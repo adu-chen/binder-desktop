@@ -36,7 +36,7 @@
     "AGENTS.md",
     "src/services/edLocate.ts",
     "src/services/edBlockOps.ts",
-    "packages/genoffice/**"
+    "src/docxEngine/**"
   ],
   "validation": {
     "test_plan": "passed",

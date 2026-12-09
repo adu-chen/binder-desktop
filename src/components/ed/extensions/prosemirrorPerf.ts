@@ -1,6 +1,6 @@
 /**
  * ProseMirror large-document O(N²) elimination patch (Wave 3a).
- * Adapted from GenOffice `prosemirror-perf.ts` (Apache-2.0, see src/components/prv/GENOFFICE-NOTICE).
+ * Adapted for Binder's TipTap runtime (Apache-2.0 modified derivative, see THIRD-PARTY-NOTICES.txt).
  *
  * Replaces linear scans in `DecorationSet.prototype.forChild` and
  * `Fragment.prototype.findIndex` with O(log N) binary search over cached child

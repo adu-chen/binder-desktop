@@ -912,7 +912,7 @@ export function Composer() {
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!editor) return;
-    // 三层 IME 防护（借鉴 DSH keymap.ts）：覆盖 Safari compositionend 后 10ms 延迟 keydown。
+    // 三层 IME 防护：覆盖 Safari compositionend 后 10ms 延迟 keydown。
     if (
       e.nativeEvent.isComposing
       || e.keyCode === 229

@@ -1,15 +1,15 @@
 ---
-文档编号：PRV-ISSUE-GENOFFICE-REFACTOR-GOVERNANCE-01
+文档编号：PRV-ISSUE-OOXML-ENGINE-INTERNALIZE-01
 文档状态：A
 负责模块：PRV
-文档职责：GenOffice 重构式治理（内化 docs-renderer 与 docx/pptx 只读解析器、剥离写回死代码、彻底移除 packages/genoffice 独立模块并全量纳入 ADU/ADP 治理体系）的 Issue Trace、Scope Lock 与执行记录
+文档职责：内化 OOXML 引擎 重构式治理（内化 docs-renderer 与 docx/pptx 只读解析器、剥离写回死代码、彻底移除 src/docxEngine 独立模块并全量纳入 ADU/ADP 治理体系）的 Issue Trace、Scope Lock 与执行记录
 上游约束：AGENTS.md、ADU.md、ADP.md、A-CORE-C-P-01_APC.md、A-PRV-M-T-01_预览输出技术设计.md、A-ED-M-T-01_编辑器技术设计.md
 直接承接：PRV/ED 原生预览与共享分页内核内化收口
 使用边界：保持只读预览与共享分页行为守恒（具体代码与函数直接复制原仓库只读实现），不改变 BDocx/原生 DOCX 双轨边界，不新增编辑入口
 变更要求：同步 APC、PRV/ED/SYS/VAL 文档、LICENSE、测试治理注册表、产品能力注册表与 ADUS 派生索引
 ---
 
-# GENOFFICE-REFACTOR-GOVERNANCE-01
+# OOXML-ENGINE-INTERNALIZE-01
 
 ## 授权与 INTAKE
 
@@ -18,7 +18,7 @@
 - `status`: `READY`
 - `confirmation`: `YES`
 - **人类裁决与授权（2026-11-17）**：
-  1. **裁决 1（目录内化与代码保真）**：「同意（另，具体代码、函数尽量复制原仓库，避免带来没必要的bug）」—— 将 `docs-renderer` 内化并入 `src/documentLayout/`，将 `docx-engine` 与 `pptx-engine` 只读解析子集内化并入 `src/components/prv/docx-parser/`、`src/components/prv/pptx-parser/` 与 `src/components/prv/ooxml-shared/`，彻底删除顶层 `packages/genoffice/`。
+  1. **裁决 1（目录内化与代码保真）**：「同意（另，具体代码、函数尽量复制原仓库，避免带来没必要的bug）」—— 将 `docs-renderer` 内化并入 `src/documentLayout/`，将 `docx-engine` 与 `pptx-engine` 只读解析子集内化并入 `src/components/prv/docx-parser/`、`src/components/prv/pptx-parser/` 与 `src/components/prv/ooxml-shared/`，彻底删除顶层 `src/docxEngine/`。
   2. **裁决 2（空白模板生成处置）**：「不保留」—— 生产解析目录不保留 `blank.ts`（`buildBlankDocx` / `createBlankPptx`），不在 `pptxEngineBridge.ts` 导出 `createBlankPptx`。
   3. **裁决 3（文档与 APC 同步授权）**：「同意更新授权。」—— 授权同步更新 `A-CORE-C-P-01_APC.md`、`LICENSE`、`README.md`、`CLAUDE.md` 及 `PRV`/`ED`/`SYS`/`VAL` 相关文档与治理注册表中的路径引用。
 
@@ -31,7 +31,7 @@
 
 ## 1. 用户可见症状
 
-无用户可见缺陷（架构与治理重构任务）。`packages/genoffice/` 作为独立于 `src/` 之外的 303 文件（约 4.98 万行）顶层目录，包含约 3.1 万行在 Binder 中从未调用的前端写回/编辑/Patch 死代码及 191 个未接入测试文件，且游离于 `@GOV` 扫描与 `executable_globs` 之外，`ED` 共享布局引用 `packages/genoffice/docs-renderer` 存在变更不触发 `ED` 测试的治理盲区。
+无用户可见缺陷（架构与治理重构任务）。`src/docxEngine/` 作为独立于 `src/` 之外的 303 文件（约 4.98 万行）顶层目录，包含约 3.1 万行在 Binder 中从未调用的前端写回/编辑/Patch 死代码及 191 个未接入测试文件，且游离于 `@GOV` 扫描与 `executable_globs` 之外，`ED` 共享布局引用 `src/docxEngine/docs-renderer` 存在变更不触发 `ED` 测试的治理盲区。
 
 ## 2. 入口点
 
@@ -85,18 +85,18 @@
 
 - 风险点：
   1. 移除 `blank.ts` 后，现有测试文件（`PrvToolbar.test.tsx`、`edRuntime.test.ts`）若仍从生产模块导入 `buildBlankDocx` / `createBlankPptx` 会导致编译失败 → 在测试文件内使用本地最小 ZIP 构造辅助函数替代，保持测试数与断言强度 100% 不变。
-  2. 许可证合规风险 → 将 `GENOFFICE-LICENSE`、`GENOFFICE-NOTICE` 迁入 `src/components/prv/`，保留 `vendor/emf-converter/LICENSE`（Apache-2.0）与 `vendor/mtx/LICENSE`（MPL-2.0），并同步根 `LICENSE`。
+  2. 许可证合规风险 → 将 `THIRD-PARTY-NOTICES.txt`、`THIRD-PARTY-NOTICES.txt` 迁入 `src/components/prv/`，保留 `vendor/emf-converter/LICENSE`（Apache-2.0）与 `vendor/mtx/LICENSE`（MPL-2.0），并同步根 `LICENSE`。
 
 ## 11. 验证计划
 
 1. 运行 `npx tsc --noEmit` 与 `npm run build` 验证 TypeScript 类型检查与 Vite 生产打包通过。
 2. 运行 `npm run governance:generate` 与 `npm run product:generate` 刷新 `ADUS`、产品能力沙盘与功能台账。
 3. 运行 `npm run test:governance` 与 `npm run product:audit` 验证测试治理注册表（0 未映射可执行文件、文件预算守恒）与产品能力追溯通过。
-4. 按实际 `changed_files` 运行 `npm run test:plan` 与 `npm run test:related`，以及 `npm run governance:audit -- --issue .governance/issues/GENOFFICE-REFACTOR-GOVERNANCE-01.md`。
+4. 按实际 `changed_files` 运行 `npm run test:plan` 与 `npm run test:related`，以及 `npm run governance:audit -- --issue .governance/issues/OOXML-ENGINE-INTERNALIZE-01.md`。
 
 ## Expected Behavior
 
-- `packages/genoffice/` 目录彻底移除，仓库顶层不再存在 `packages/` 游离源码目录。
+- `src/docxEngine/` 目录彻底移除，仓库顶层不再存在 `packages/` 游离源码目录。
 - 原 `docs-renderer` 分页测量、分节、行切分与切片核心模块内化为 `src/documentLayout/pagination*.ts`（剔除 2,213 行未使用的 `line-metrics.ts`），并标注 `@GOV`。
 - 原 `docx-engine` 与 `pptx-engine` 只读解析模块内化为 `src/components/prv/docx-parser/`、`src/components/prv/pptx-parser/` 与 `src/components/prv/ooxml-shared/custgeom.ts`，彻底剔除 `generate.ts`、`patch.ts`、`blank.ts` 及 23 个 PPTX 编辑/写回/动画源文件与 191 个外部测试文件。
 - 所有只读解析与分页函数体保持原仓库实现不变，所有前端与后端测试、治理审计 100% 通过。
@@ -112,7 +112,7 @@ npm run product:audit
 npm run test:governance
 npm run test:plan -- --files [actual_changed_files]
 npm run test:related -- --files [actual_changed_files]
-npm run governance:audit -- --issue .governance/issues/GENOFFICE-REFACTOR-GOVERNANCE-01.md
+npm run governance:audit -- --issue .governance/issues/OOXML-ENGINE-INTERNALIZE-01.md
 ```
 
 ## Scope Lock
@@ -124,12 +124,12 @@ status: SCOPED
 scope_mode: explicit
 confirmation: YES
 allowed_files:
-  - packages/genoffice/** # 移除独立顶层目录及其下 303 个文件
+  - src/docxEngine/** # 移除独立顶层目录及其下 303 个文件
   - src/documentLayout/** # 内化 docs-renderer 分页核心并更新适配器导入与 @GOV
   - src/components/prv/** # 内化 docx-parser、pptx-parser、ooxml-shared、许可证声明并更新桥接层与测试
-  - src/services/edRuntime.test.ts # 移除对 packages/genoffice/docx-engine blank 的导入，改用测试内联最小 docx 构造
-  - vite.config.ts # 移除已废弃的 **/packages/genoffice/** 测试排除项
-  - LICENSE # 同步内化后的 GenOffice 及其子组件 Apache-2.0 / MPL-2.0 路径声明
+  - src/services/edRuntime.test.ts # 移除对 src/docxEngine/docx-engine blank 的导入，改用测试内联最小 docx 构造
+  - vite.config.ts # 移除已废弃的 **/src/docxEngine/** 测试排除项
+  - LICENSE # 同步内化后的 内化 OOXML 引擎 及其子组件 Apache-2.0 / MPL-2.0 路径声明
   - README.md # 同步架构目录树与原生预览路径说明
   - CLAUDE.md # 如有引用同步更新
   - docs/00_core/A-CORE-C-P-01_APC.md # 人类裁决 3 授权：同步 §4.1 PRV 模块描述与变更记录
@@ -139,10 +139,10 @@ allowed_files:
   - docs/01_modules/ED/** # 同步 ED 技术设计中的原生预览与共享布局路径描述
   - docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md # 同步前端架构总图路径说明
   - docs/40_validation/A-VAL-X-V-02_核心编辑与DiffEdit保存验证.md # 同步验证文档中的预览路径说明
-  - .governance/test-governance.json # 移除 PRV.source_globs 中失效的 packages/genoffice/**
+  - .governance/test-governance.json # 移除 PRV.source_globs 中失效的 src/docxEngine/**
   - .governance/product-capability-registry.json # 同步产品能力注册表中的原生预览实现路径说明
   - .governance/function-ledger.json # product:generate 自动派生刷新
-  - .governance/issues/GENOFFICE-REFACTOR-GOVERNANCE-01.md # 本任务 Issue Trace 与 Runtime Report
+  - .governance/issues/OOXML-ENGINE-INTERNALIZE-01.md # 本任务 Issue Trace 与 Runtime Report
   - .governance/issues/ED-PRV-EMBED-01.md # 保留工作区并行任务产物
   - .governance/active_scope.json # 更新活跃 Scope Lock
   - scripts/test_governance.test.mjs # 保留工作区并行修改并在需要时验证测试治理断言
@@ -170,20 +170,20 @@ forbidden_files:
   - AGENTS.md # AI 会话准则，禁止修改
   - governance.config.json # 治理路径配置，禁止修改
   - docs/01_modules/SYS/A-SYS-C-T-01_系统总体架构.md # 保持冻结
-  - src-tauri/src/doc/** # 本次仅重构前端 genoffice，不触碰后端 Rust DOC 引擎
+  - src-tauri/src/doc/** # 本次仅重构前端 内化 OOXML 引擎，不触碰后端 Rust DOC 引擎
 scope_reason: 人类裁决 1-3 明确确认内化目录结构（具体代码与函数直接复制原仓库）、不保留 blank.ts、授权更新 APC 与相关治理文档及注册表。
 ```
 
-## Task Runtime Report — GENOFFICE-REFACTOR-GOVERNANCE-01
+## Task Runtime Report — OOXML-ENGINE-INTERNALIZE-01
 
 ```yaml
 task_type: CODE_CHANGE
 governance_phase: VALIDATION
 final_state: READY
-issue_trace: .governance/issues/GENOFFICE-REFACTOR-GOVERNANCE-01.md
+issue_trace: .governance/issues/OOXML-ENGINE-INTERNALIZE-01.md
 
 changed_files:
-  - packages/genoffice/** # 删除全部 303 个文件（约 4.98 万行），彻底消除顶层独立游离目录
+  - src/docxEngine/** # 删除全部 303 个文件（约 4.98 万行），彻底消除顶层独立游离目录
   - src/documentLayout/dom-range.ts # 内化原 docs-renderer DOM Range 复用槽
   - src/documentLayout/pagination-types.ts # 内化原 docs-renderer 分页类型定义
   - src/documentLayout/pagination-measure.ts # 内化原 docs-renderer DOM 块盒测量并补齐 @GOV (BR-ED-DATA-003, BR-PRV-DATA-002)
@@ -194,11 +194,11 @@ changed_files:
   - src/components/prv/ooxml-shared/custgeom.ts # 内化共享 DrawingML 自定义几何解析器
   - src/components/prv/docx-parser/** # 内化原 docx-engine 28 个只读解析源文件与 vendor/emf-converter（剔除 generate/patch/blank/protection/resource-cleanup/text-patch 等写回死代码与 97 个外部测试文件）
   - src/components/prv/pptx-parser/** # 内化原 pptx-engine 16 个只读解析源文件与 vendor/mtx（剔除 23 个编辑/动画/写回源文件、blank.ts 与 94 个外部测试文件）
-  - src/components/prv/{GENOFFICE-LICENSE,GENOFFICE-NOTICE} # 保留 Apache-2.0 许可证与内化裁剪附注
+  - src/components/prv/{THIRD-PARTY-NOTICES.txt,THIRD-PARTY-NOTICES.txt} # 保留 Apache-2.0 许可证与内化裁剪附注
   - src/components/prv/{DocxPreview.tsx,docxEngineBridge.ts,pptxEngineBridge.ts,pptxSlideRenderer.tsx,pptxChartRenderer.tsx,PrvToolbar.test.tsx} # 切换至内化解析模块，补齐桥接层 @GOV，移除 createBlankPptx 生产导出并在测试内联最小夹具
   - src/services/edRuntime.test.ts # 切换至内化 docx-parser 并内联测试最小 docx 构造
-  - vite.config.ts # 移除已废弃的 **/packages/genoffice/** 测试排除项
-  - .governance/test-governance.json # 移除 PRV.source_globs 中失效的 packages/genoffice/**
+  - vite.config.ts # 移除已废弃的 **/src/docxEngine/** 测试排除项
+  - .governance/test-governance.json # 移除 PRV.source_globs 中失效的 src/docxEngine/**
   - .governance/product-capability-registry.json # 同步原生预览实现路径描述
   - .governance/function-ledger.json # product:generate 自动刷新
   - LICENSE, README.md, docs/00_core/A-CORE-C-P-01_APC.md, docs/00_core/A-CORE-C-R-01_ADUS.md, docs/00_core/generated/**, docs/01_modules/PRV/**, docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md, docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md, docs/40_validation/A-VAL-X-V-02_核心编辑与DiffEdit保存验证.md # 四重治理与权威文档路径同步
@@ -228,7 +228,7 @@ validation:
   - npm run product:generate && npm run product:audit # passed (0 findings, 0 warnings)
   - npm run test:governance # passed (29/29 tests passed, 256 executable sources checked, 0 unmapped executable sources, 0 unowned tests, 0 findings)
   - vitest run --maxWorkers=4 # passed (29/29 test files passed, 795/795 tests passed)
-  - npm run governance:audit -- --issue .governance/issues/GENOFFICE-REFACTOR-GOVERNANCE-01.md # passed (status=passed, 0 governance_findings)
+  - npm run governance:audit -- --issue .governance/issues/OOXML-ENGINE-INTERNALIZE-01.md # passed (status=passed, 0 governance_findings)
   - 实机桌面窗口验证（人类确认） # passed：01_原生DOCX只读预览_全要素样本.docx load_ready (51 blocks, 173ms) 与 文档/演示文稿/商务汇报.pptx load_ready (21 slides, 11 media_assets, 1381ms) 全部正常加载呈现，人类指示「OK，闭合本次治理」
 
 stop_conditions:

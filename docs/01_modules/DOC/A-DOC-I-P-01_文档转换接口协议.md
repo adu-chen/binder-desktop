@@ -2,7 +2,7 @@
 文档编号：DOC-I-P-01
 文档状态：A
 负责模块：DOC
-文档职责：DOC 文档转换模块级接口协议（L2 接口层）——按 A-SYS-I-P-02 骨架声明 docx 草稿创建、打开/保存转换 command、样式子集告知、原生预览协作与纯 Rust `md/txt↔docx` 导出接口；双链分离（编辑链纯 Rust OOXML / 预览链 PRV 前端 GenOffice + calamine）的接口面
+文档职责：DOC 文档转换模块级接口协议（L2 接口层）——按 A-SYS-I-P-02 骨架声明 docx 草稿创建、打开/保存转换 command、样式子集告知、原生预览协作与纯 Rust `md/txt↔docx` 导出接口；双链分离（编辑链纯 Rust OOXML / 预览链 PRV 前端原生引擎 + calamine）的接口面
 上游约束：A-SYS-I-P-02_IPC协议.md（骨架）、A-DOC-M-T-01_文档转换技术设计.md（BR-DOC-* 规则、DOC-CONVERT、X-SEQ-004、TERM-DOC-001/002/003/005、样式能力模型）、A-DOC-M-S-01_文档转换状态机设计.md（SM-DOC-01）、A-WS-I-P-01_工作台接口协议.md（read/save 落盘复用）、A-ED-I-P-01_编辑器接口协议.md（装载对接 open_session）、ADU.md
 直接承接：实现期 DOC command 注册（纯 Rust OOXML 引擎，零 Pandoc/LibreOffice 外部二进制）；ED 经 `create_draft` / `open_for_edit` 装载、`save_from_edit` 经转换回 BDocx 落盘 WS；PRV 经纯 Rust `prv.export` 执行 `md/txt↔docx`
 使用边界：本文声明 DOC 接口语义级签名；文件落盘经 WS（不重复）；编辑呈现归 ED；预览呈现归 PRV；不新增 RULE/CHAIN/CONSTRAINT/TERM；缓存策略归实现期
@@ -17,7 +17,7 @@
 ```
 A-SYS-I-P-02（骨架）→ 本文（DOC 转换 command）→ 实现 + @GOV(追溯 A-DOC-M-T-01)
 编辑链（DOCX 2.0 零 HTML 唯一主链，2026-11-26 彻底切轨）：原生 .docx → doc.create_draft(overwrite=false) → BDocx；ed.open_session(b-docx) → doc.open_ooxml_package（is_bdocx 强校验 + 原包字节 + baseline + pageSetup）→ src/docxEngine 零 HTML 解析为 ProseMirror JSON（继承 w14:paraId 与 customXml/binder-anchors.xml 稳定 blockId）；save → pmToDocxPatch 原位外科写回 → doc.save_ooxml_package（is_bdocx + WS_SAVE_CONFLICT + ooxml_validator 硬门禁 + WS 原子落盘）
-预览与导出链：原生 DOCX/PPTX/XLSX/PDF 走前端 GenOffice 原生与 Rust calamine 表格预览（零 LibreOffice）；导出经 prv.export 调用纯 Rust DOC 引擎执行 md/txt↔docx 互转（零 Pandoc），PDF 导出收敛至原生打印（window.print）
+预览与导出链：原生 DOCX/PPTX/XLSX/PDF 走前端原生 OOXML 渲染引擎与 Rust calamine 表格预览（零 LibreOffice）；导出经 prv.export 调用纯 Rust DOC 引擎执行 md/txt↔docx 互转（零 Pandoc），PDF 导出收敛至原生打印（window.print）
 ```
 
 X-SEQ-004 接口落实：docx 等二进制格式的磁盘包校验、硬门禁与落盘唯一经本文 command，其他模块无二进制落盘入口。
@@ -67,7 +67,7 @@ X-SEQ-004 接口落实：docx 等二进制格式的磁盘包校验、硬门禁�
 
 | 能力 / 命令 | 参数（语义） | 结果 | 特有错误 | 归属 |
 |---|---|---|---|---|
-| 原生预览能力（前端 GenOffice 原生 + Rust calamine） | DocRef（docx / pptx / xlsx / xls / pdf） | 只读渲染（前端 DOM 纸张 / 幻灯片画布 / 表格组件） | `PRV_UNSUPPORTED`（旧版二进制 .doc/.ppt 声明不支持并引导「本地打开」） | 前端原生预览引擎 + `prv.table_data` |
+| 原生预览能力（前端原生 OOXML 引擎 + Rust calamine） | DocRef（docx / pptx / xlsx / xls / pdf） | 只读渲染（前端 DOM 纸张 / 幻灯片画布 / 表格组件） | `PRV_UNSUPPORTED`（旧版二进制 .doc/.ppt 声明不支持并引导「本地打开」） | 前端原生预览引擎 + `prv.table_data` |
 | `prv.export`（纯 Rust 导出） | 源路径、目标格式（`md` / `txt` ↔ `docx`） | 导出文件落地在 workspace 内（零 Pandoc） | `PRV_EXPORT_UNSUPPORTED`（PDF 导出已收敛至打印；旧版二进制格式不支持直接导出） | 纯 Rust DOC 导出链 |
 
 > 预览链与编辑链**完全分离**：原生预览与导出失败不影响编辑链，反之亦然（BR-DOC-DATA-001）；

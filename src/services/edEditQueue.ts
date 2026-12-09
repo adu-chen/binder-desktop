@@ -1,6 +1,6 @@
 /**
  * Multi-selection AI EditQueue service (Wave 2b).
- * Adapted from GenOffice `edit-queue.ts` (Apache-2.0) and upgraded for Binder's
+ * Sequential edit queue (Apache-2.0 modified derivative, see THIRD-PARTY-NOTICES.txt) upgraded for Binder's
  * stable `blockId` + `AgentTurn` + `PendingDiff` governance pipeline.
  */
 import { useSyncExternalStore } from "react";

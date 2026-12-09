@@ -225,7 +225,7 @@ export function renderInlineMathText(text: string): ReactNode {
   return <>{parts}</>;
 }
 
-/** 复制拦截器：选区包含 KaTeX 公式时自动还原为 $...$ / $$...$$ TeX 源码（借鉴 DSH copyKatexAsTex）。 */
+/** 复制拦截器：选区包含 KaTeX 公式时自动还原为 $...$ / $$...$$ TeX 源码。 */
 export function handleCopyKatexAsTex(event: React.ClipboardEvent<HTMLElement>): void {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;

@@ -88,7 +88,7 @@ fn changed_parts(a: &[u8], b: &[u8]) -> Result<Vec<String>> {
 }
 
 const BUSINESS: &str = "pptx-preview-samples/商务汇报.pptx";
-const TEMPLATE: &str = "genoffice/packages/pptx-engine/tests/fixtures/01_standard_business.pptx";
+const TEMPLATE: &str = "pptx-preview-samples/01_standard_business.pptx";
 
 #[test]
 fn title_roundtrip_and_no_edit() -> Result<()> {

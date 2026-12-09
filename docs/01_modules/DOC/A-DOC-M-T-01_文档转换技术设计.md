@@ -92,7 +92,7 @@ REQ-CORE-004 → REQ-DOC-001~005（DOC L1）→ 本文 RULE/CHAIN/CONSTRAINT/TER
 本文样式子集契约 →供→ ED（编辑模型承载）/ PRV（预览补偿）消费
 ```
 
-技术方案确立纯原生架构原则：**BDocx 编辑链由纯 Rust 原生 OOXML 引擎（`native_docx`）承载、原生 `.docx`/`.pptx` 预览链由前端入库 GenOffice 原生引擎（`DocxPreview`/`PptxPreview`）与 Rust calamine 承接、`md/txt ↔ docx` 导出与 `@xxx.docx` 引用提取由纯 Rust `doc` 引擎承接、编辑与预览双链完全分离**。彻底移除 Pandoc 二进制、LibreOffice、`FontPlan`、`reference.docx` 与 `preserve-styles.lua` 等外部工具与历史中转资产；运行时不得探测或调用设备外部工具。
+技术方案确立纯原生架构原则：**BDocx 编辑链由纯 Rust 原生 OOXML 引擎（`native_docx`）承载、原生 `.docx`/`.pptx` 预览链由前端仓内原生引擎（`DocxPreview`/`PptxPreview`）与 Rust calamine 承接、`md/txt ↔ docx` 导出与 `@xxx.docx` 引用提取由纯 Rust `doc` 引擎承接、编辑与预览双链完全分离**。彻底移除 Pandoc 二进制、LibreOffice、`FontPlan`、`reference.docx` 与 `preserve-styles.lua` 等外部工具与历史中转资产；运行时不得探测或调用设备外部工具。
 
 ## §2 转换管线架构（双链分离 · 零外部二进制）
 
@@ -206,7 +206,7 @@ rule_id: BR-DOC-DATA-001
 主链路: DOC-CONVERT
 域: DATA
 -->
-docx 等二进制文档格式的编辑解析/生成、`md/txt ↔ docx` 导出与 `@xxx.docx` 提取必经 DOC 纯 Rust 原生 OOXML 管线（`native_docx`），原生 `.docx` 只读预览由 PRV 前端原生 `DocxPreview`（基于 GenOffice）承载，其他模块不得内置未经管辖的二进制格式处理路径或绕过通道（与 `BR-ED-DATA-002` 对偶；`X-SEQ-004`）；BDocx 编辑链与原生 `.docx` 预览链完全分离，不得共享可写中间态或互相依赖；转换与预览全程本地执行，零 Pandoc / `FontPlan` / LibreOffice / Lua / `reference.docx` 外部子进程或模板依赖，文档内容不得因转换经网络上行，临时产物严格收敛于 `app_data_dir/doc-runtime/`；旧版二进制格式（`.doc`/`.ppt`）声明不支持。
+docx 等二进制文档格式的编辑解析/生成、`md/txt ↔ docx` 导出与 `@xxx.docx` 提取必经 DOC 纯 Rust 原生 OOXML 管线（`native_docx`），原生 `.docx` 只读预览由 PRV 前端原生 `DocxPreview` 承载，其他模块不得内置未经管辖的二进制格式处理路径或绕过通道（与 `BR-ED-DATA-002` 对偶；`X-SEQ-004`）；BDocx 编辑链与原生 `.docx` 预览链完全分离，不得共享可写中间态或互相依赖；转换与预览全程本地执行，零 Pandoc / `FontPlan` / LibreOffice / Lua / `reference.docx` 外部子进程或模板依赖，文档内容不得因转换经网络上行，临时产物严格收敛于 `app_data_dir/doc-runtime/`；旧版二进制格式（`.doc`/`.ppt`）声明不支持。
 
 <!-- RULE
 rule_id: BR-DOC-STATE-001
@@ -360,7 +360,7 @@ status: mapped
 - **外部转换器供应链彻底退场**（DOC-01）：Pandoc、`FontPlan`、LibreOffice、`reference.docx` 与 `preserve-styles.lua` 按 `DOCX-NATIVE-ALIGNMENT-01` 在 Phase 2–5 彻底退出代码与安装包资源清单，历史基线仅留存于 `archive/lo-pandoc-legacy` git tag；构建再复现不依赖外部二进制。
 - **macOS 平台矩阵**（DOC-PLAT-001）：最低 macOS 版本、arm64/x86_64 双架构构建、CSP 离线资源及签名/公证验证随发布工程收口；不得以调用设备外部工具规避。
 - **复杂 OOXML 对象的渐进覆盖与只读保护**：修订、批注、脚注/尾注、SmartArt、**外来** Arbitrary 文本框及外来浮动布局采取只读保护 + 字节无损旁路策略；Binder 自己新建的浮动文本框例外，按受保护文本布局生成 VML `<w:textbox>` 并允许编辑框内普通 `w:t`。
-- **Excel/PPT/音视频预览归属**（DOC-03，已联合解除）：Excel 表格由 Rust calamine 解析直出，PPTX/DOCX 由 PRV 前端入库 `packages/genoffice/` 原生引擎只读呈现，音视频由系统解码；与 DOC 编辑链完全解耦。
+- **Excel/PPT/音视频预览归属**（DOC-03，已联合解除）：Excel 表格由 Rust calamine 解析直出，PPTX/DOCX 由 PRV 前端原生引擎只读呈现，音视频由系统解码；与 DOC 编辑链完全解耦。
 - **样式子集与字体替代告知交互形态**（DOC-04）：已在 ED 状态栏显示摘要，后续可演进更细粒度检查抽屉。
 - **运行时临时缓存生命周期治理**：`app_data_dir/doc-runtime/` 媒体/报告/快照目录需随会话关闭与启动过期清理完成自动回收（Phase 2–5 落位，淘汰 `/tmp` 无界目录）。
 

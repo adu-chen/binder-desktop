@@ -3,7 +3,7 @@
 文档状态：A
 负责模块：ED
 文档职责：Binder DOCX 升级 Wave 3a（分页性能三件套：单段高度不变快路径 + FollowUpChain 震荡熔断 + ProseMirror 万段二分性能补丁 + 中文 IME 测量守卫）的 Issue Trace 与 Scope Lock
-上游约束：ADU.md、ADP.md、AGENTS.md、A-CORE-C-P-01_APC.md、A-ED-M-T-01_编辑器技术设计.md、src/components/prv/GENOFFICE-NOTICE
+上游约束：ADU.md、ADP.md、AGENTS.md、A-CORE-C-P-01_APC.md、A-ED-M-T-01_编辑器技术设计.md、THIRD-PARTY-NOTICES.txt
 直接承接：DOCX 升级 Wave 3a 实现与性能回归验证（PRV Worker 离线程解析与精简度量字体归 Wave 3b）
 使用边界：定义 Wave 3a 问题溯源、11 项 Issue Trace、Scope Lock 与验证计划；confirmation 为 PENDING 时不得修改任何业务代码文件
 ---
@@ -33,11 +33,11 @@
    - 中文 IME 组合输入期间若已有排队的 `requestAnimationFrame` 测量回调触发，仍可能与 `view.composing` 竞态。
 
 2. **入口点**：
-   - 新增 [`src/documentLayout/pagination-loop.ts`](file:///Users/imatstarbucks/binder/src/documentLayout/pagination-loop.ts)（移植自 GenOffice Apache-2.0 `pagination-loop.ts`：`FollowUpChain`，`MAX_FOLLOW_UP_PASSES = 6`、`MAX_SAME_REASON = 3`）
+   - 新增 [`src/documentLayout/pagination-loop.ts`](file:///Users/imatstarbucks/binder/src/documentLayout/pagination-loop.ts)（移植自 内化 OOXML 引擎 Apache-2.0 `pagination-loop.ts`：`FollowUpChain`，`MAX_FOLLOW_UP_PASSES = 6`、`MAX_SAME_REASON = 3`）
    - 新增 [`src/components/ed/extensions/paginationFastPath.ts`](file:///Users/imatstarbucks/binder/src/components/ed/extensions/paginationFastPath.ts)（适配 Binder TipTap `paragraph`/`heading` 的单段行内编辑快路径：`singleInlineEditIndex`、`shouldSkipRepagination`）
-   - 新增 [`src/components/ed/extensions/prosemirrorPerf.ts`](file:///Users/imatstarbucks/binder/src/components/ed/extensions/prosemirrorPerf.ts)（移植自 GenOffice Apache-2.0 `prosemirror-perf.ts`：`installProseMirrorPerf` 二分查找优化 + 原生行为一致性测试钩子）
+   - 新增 [`src/components/ed/extensions/prosemirrorPerf.ts`](file:///Users/imatstarbucks/binder/src/components/ed/extensions/prosemirrorPerf.ts)（移植自 内化 OOXML 引擎 Apache-2.0 `prosemirror-perf.ts`：`installProseMirrorPerf` 二分查找优化 + 原生行为一致性测试钩子）
    - 接线 [`src/components/ed/extensions/Pagination.ts`](file:///Users/imatstarbucks/binder/src/components/ed/extensions/Pagination.ts)：安装 `installProseMirrorPerf()`、接入单段高度不变快路径、`FollowUpChain` 熔断器与 `measureAfterLayout` 中的 `view.composing` 守卫。
-   - 更新 [`src/components/prv/GENOFFICE-NOTICE`](file:///Users/imatstarbucks/binder/src/components/prv/GENOFFICE-NOTICE)：按 Apache-2.0 许可补充记录本次内化的 3 个纯性能/循环控制子模块。
+   - 更新 [`THIRD-PARTY-NOTICES.txt`](file:///Users/imatstarbucks/binder/THIRD-PARTY-NOTICES.txt)：按 Apache-2.0 许可补充记录本次内化的 3 个纯性能/循环控制子模块。
 
 3. **相关规则**：
    - `BR-ED-DATA-003`（分页呈现层纯视觉投影：不改文档模型、不落盘、不产生脏态）
@@ -84,12 +84,12 @@ scope_id: DOCX-UPGRADE-W3A-PAGINATION-PERF-01
 confirmation: YES
 scope_reason: Wave 3a 聚焦 ED 分页性能三件套（单段高度不变快路径、FollowUpChain 震荡熔断、ProseMirror 二分查找补丁）与 IME 组合输入测量守卫，零新增依赖、不改文档数据模型或后端代码。
 allowed_files:
-  - src/documentLayout/pagination-loop.ts                 # 新增：FollowUpChain 震荡熔断器（Apache-2.0 源自 GenOffice）
+  - src/documentLayout/pagination-loop.ts                 # 新增：FollowUpChain 震荡熔断器（Apache-2.0 源自 内化 OOXML 引擎）
   - src/components/ed/extensions/paginationFastPath.ts    # 新增：单段行内编辑高度不变快路径
   - src/components/ed/extensions/prosemirrorPerf.ts       # 新增：DecorationSet.forChild / Fragment.findIndex 二分优化
   - src/components/ed/extensions/Pagination.ts            # 接线快路径、FollowUpChain、installProseMirrorPerf 与 IME 守卫
   - src/components/ed/extensions/PaginationSuite.test.ts  # 新增 Wave 3a 完整单测与原生等价性断言
-  - src/components/prv/GENOFFICE-NOTICE                   # 补充 Apache-2.0 内化清单
+  - THIRD-PARTY-NOTICES.txt                   # 补充 Apache-2.0 内化清单
   - docs/00_core/A-CORE-C-R-01_ADUS.md                    # 仅由 governance:generate 自动刷新
   - .governance/issues/DOCX-UPGRADE-W3A-PAGINATION-PERF-01.md
   - .governance/active_scope.json                         # 仅在人类 confirmation=YES 后登记工作包
@@ -108,10 +108,10 @@ forbidden_files:
 
 - **task_type / governance_phase**：`CODE_CHANGE` / `VALIDATION`
 - **实际交付**：
-  1. 新增 [`src/documentLayout/pagination-loop.ts`](file:///Users/imatstarbucks/binder/src/documentLayout/pagination-loop.ts)：`FollowUpChain` 震荡熔断器（`MAX_FOLLOW_UP_PASSES = 6`、同原因最多 3 次，Apache-2.0 源自 GenOffice）。
+  1. 新增 [`src/documentLayout/pagination-loop.ts`](file:///Users/imatstarbucks/binder/src/documentLayout/pagination-loop.ts)：`FollowUpChain` 震荡熔断器（`MAX_FOLLOW_UP_PASSES = 6`、同原因最多 3 次，Apache-2.0 源自 内化 OOXML 引擎）。
   2. 新增 [`src/components/ed/extensions/paginationFastPath.ts`](file:///Users/imatstarbucks/binder/src/components/ed/extensions/paginationFastPath.ts)：单段纯文本行内编辑识别 `singleInlineEditIndex` 与高度不变快路径判定 `canSkipSingleBlockRepagination`（容差 `0.5px`，跳过整篇测量与切片）。
   3. 新增 [`src/components/ed/extensions/prosemirrorPerf.ts`](file:///Users/imatstarbucks/binder/src/components/ed/extensions/prosemirrorPerf.ts)：`installProseMirrorPerf` 对 `DecorationSet.prototype.forChild` 与 `Fragment.prototype.findIndex` 启用 $O(\log N)$ 二分查找与 `Float64Array` 偏移缓存，消除长文档按键 $O(N^2)$ 卡顿。
-  4. 接线 [`src/components/ed/extensions/Pagination.ts`](file:///Users/imatstarbucks/binder/src/components/ed/extensions/Pagination.ts)：安装 `installProseMirrorPerf()`、接入 `FollowUpChain`、记录顶层块实测高度并启用单段快路径、补齐 `isComposing || view.composing` 双层 IME 守卫；同步更新 [`GENOFFICE-NOTICE`](file:///Users/imatstarbucks/binder/src/components/prv/GENOFFICE-NOTICE)。
+  4. 接线 [`src/components/ed/extensions/Pagination.ts`](file:///Users/imatstarbucks/binder/src/components/ed/extensions/Pagination.ts)：安装 `installProseMirrorPerf()`、接入 `FollowUpChain`、记录顶层块实测高度并启用单段快路径、补齐 `isComposing || view.composing` 双层 IME 守卫；同步更新 [`THIRD-PARTY-NOTICES.txt`](file:///Users/imatstarbucks/binder/THIRD-PARTY-NOTICES.txt)。
 - **自动化验证证据**：
   - `npx vitest run src/components/ed/extensions/PaginationSuite.test.ts src/components/ed/EditorCore.test.tsx`：**102/102 passed**（含 `FollowUpChain`、`paginationFastPath`、以及 120 段长文档 `prosemirrorPerf` vs ProseMirror 原生实现 100% 等价性回归）
   - `npx tsc --noEmit`：**passed（0 errors）**

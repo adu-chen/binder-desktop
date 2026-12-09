@@ -462,7 +462,7 @@ pub(crate) fn exec_read_image_with_session(
     Ok((meta.to_string(), attachment))
 }
 
-/// 防止多轮视觉读取撑爆上下文：保留最近 `keep_latest` 张图片像素，较早图片卸载为纯文本占位（对齐 dsh compaction-image-offload）。
+/// 防止多轮视觉读取撑爆上下文：保留最近 `keep_latest` 张图片像素，较早图片卸载为纯文本占位。
 pub(crate) fn offload_old_image_attachments(
     continuation_messages: &mut [serde_json::Value],
     keep_latest: usize,

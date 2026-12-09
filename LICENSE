@@ -8,14 +8,12 @@ or commercially exploit this software is granted except as explicitly authorized
 in writing by the copyright holder.
 
 Third-party notices:
-- Internalized GenOffice read-only preview & pagination components under
-  `src/documentLayout/` (`pagination-*.ts`, `dom-range.ts`) and
-  `src/components/prv/` (`docx-parser/`, `pptx-parser/`, `ooxml-shared/`)
-  remain subject to the Apache License 2.0
-  (`src/components/prv/GENOFFICE-LICENSE` and `src/components/prv/GENOFFICE-NOTICE`).
-- Third-party sub-components inside `src/components/prv/`:
-  - `src/components/prv/docx-parser/vendor/emf-converter/`: Apache License 2.0
-    (`src/components/prv/docx-parser/vendor/emf-converter/LICENSE`).
+- Internalized third-party read-only preview & pagination components under
+  `src/docxEngine/`, `src/documentLayout/`, and `src/components/prv/`
+  remain subject to the Apache License 2.0 (see `THIRD-PARTY-NOTICES.txt`).
+- Third-party sub-components:
+  - `src/docxEngine/vendor/emf-converter/`: Apache License 2.0
+    (`src/docxEngine/vendor/emf-converter/LICENSE`).
   - `src/components/prv/pptx-parser/vendor/mtx/`: Mozilla Public License 2.0
     (`src/components/prv/pptx-parser/vendor/mtx/LICENSE`).
 - Bundled frontend dependencies declared in `package.json` (including offline

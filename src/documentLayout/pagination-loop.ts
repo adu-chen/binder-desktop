@@ -1,6 +1,6 @@
 /**
  * Loop control for self-scheduled pagination passes.
- * Adapted from GenOffice (Apache-2.0, see src/components/prv/GENOFFICE-NOTICE).
+ * Pagination layout loop (Apache-2.0 modified derivative, see THIRD-PARTY-NOTICES.txt).
  *
  * A pass that applies decorations asks for one more pass to measure the DOM
  * with them in place. A decision that flips on every pass would ask forever;

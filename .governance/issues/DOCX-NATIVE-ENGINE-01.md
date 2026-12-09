@@ -205,5 +205,5 @@ allowed_files:
 |---|---|---|
 | 2026-10-28 | v1.0 | 建立 DOCX 原生引擎改造 Issue Trace。 |
 | 2026-11-06 | v2.0 | 人类确认完整落地实施方案并授权开发（「OK，执行方案，落地开发」）：实现 `doc::native_docx` 原生 OOXML 创建、解析与块级局部写回引擎，接入 `edit_chain` 与 `route_save_from_edit`，并在前端 `BlockIdExtension` / `TableIdExtension` 持久化 `data-docx-index` / `data-docx-protected` 与分裂去重，全量测试与治理审计通过。 |
-| 2026-11-07 | v3.0 | 人类确认 GenOffice 架构融合与成熟编辑工具栏/画布高保真升级方案（「方案符合预期。开发实现」）：修复 `<w:body>` 顶层非可视书签/校对标记误判 `[复杂块]`、`styles.xml` 字节偏移与 `theme1.xml` 主题色/字体/关联字符样式（`w:link` + `w:basedOn`）继承链解析，实现 `Title` / `Subtitle` / `Heading` 与段落行距/段前段后/首行缩进/底纹/底边框/分页符的双向无损保真，并升级 `EditorToolbar` 与 `Editor` 画布为成熟 Office Ribbon 功能集。 |
+| 2026-11-07 | v3.0 | 人类确认 内化 OOXML 引擎 架构融合与成熟编辑工具栏/画布高保真升级方案（「方案符合预期。开发实现」）：修复 `<w:body>` 顶层非可视书签/校对标记误判 `[复杂块]`、`styles.xml` 字节偏移与 `theme1.xml` 主题色/字体/关联字符样式（`w:link` + `w:basedOn`）继承链解析，实现 `Title` / `Subtitle` / `Heading` 与段落行距/段前段后/首行缩进/底纹/底边框/分页符的双向无损保真，并升级 `EditorToolbar` 与 `Editor` 画布为成熟 Office Ribbon 功能集。 |
 | 2026-11-07 | v3.1 | 修复补齐样式继承与高保真往返：1）字符背景色解耦为标准 16 色 `<w:highlight>` 与自定义 RGB/主题色字符底纹 `<w:rPr><w:shd>`，同时前端扩展 TipTap Highlight 解析 `span[style]` 背景色并放宽 `Code` mark 排他性；2）段落背景色/底边框/行距/段间距/缩进完整双向写回与解析；3）标题字体全级次继承；4）单元格底纹解析支持 `w:themeFill`；5）全套 53 项 Rust doc 单元测试与 697 项前端测试全部通过。 |

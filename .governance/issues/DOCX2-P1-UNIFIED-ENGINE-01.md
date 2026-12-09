@@ -22,7 +22,7 @@
    - 在 `src/components/prv/docx-parser/index.ts` 保留轻量重导出兼容层，防止外部或历史测试路径断裂。
 3. **测试治理与开源合规同步**：
    - 在 `.governance/test-governance.json` 将 `src/docxEngine/**` 登记入 `ED` 模块 `source_globs`（`downstream` 已含 `PRV`），确保 `test:plan` / `test:governance` 严格映射、不触发 `UNMAPPED_CHANGED_FILE`。
-   - 更新 `src/components/prv/GENOFFICE-NOTICE` 注明 `src/docxEngine/` 的 Apache-2.0 来源归属。
+   - 更新 `THIRD-PARTY-NOTICES.txt` 注明 `src/docxEngine/` 的 Apache-2.0 来源归属。
    - 在现有 `src/components/prv/PrvToolbar.test.tsx` 中新增 `src/docxEngine/` 统一入口与语料模型摘要单测（不新增测试文件，守住测试文件预算）。
 
 **不在本次范围内（留待 Phase 2 / Phase 3）**：
@@ -49,7 +49,7 @@
 | `src/components/prv/docxEngineBridge.ts` | 修改 | import 切换至 `../../docxEngine` |
 | `src/components/prv/docxParseWorker.ts` | 修改 | import 切换至 `../../docxEngine` |
 | `src/components/prv/docxParseOffThread.ts` | 修改 | import 切换至 `../../docxEngine` |
-| `src/components/prv/GENOFFICE-NOTICE` | 修改 | 补充 `src/docxEngine/` Apache-2.0 归属声明 |
+| `THIRD-PARTY-NOTICES.txt` | 修改 | 补充 `src/docxEngine/` Apache-2.0 归属声明 |
 | `src/documentLayout/embeddedFonts.ts` | 修改 | import 切换至 `../docxEngine` |
 | `src/documentLayout/pagination-sections.ts` | 修改 | import 切换至 `../docxEngine` |
 | `src/documentLayout/pagination-types.ts` | 修改 | import 切换至 `../docxEngine` |
@@ -84,7 +84,7 @@
 - **actual_changed_files**:
   - `src/docxEngine/**`（从 `src/components/prv/docx-parser/` 提升为顶层统一 OOXML 引擎 + `index.ts` `@GOV` `ED-ED-EDIT-102` + `summarizeDocxModel` + `README.md`）
   - `src/components/prv/docx-parser/index.ts`（收敛为对 `src/docxEngine/index` 的兼容重导出，清理冗余旧副本）
-  - `src/components/prv/{DocxPreview.tsx,docxEngineBridge.ts,docxParseWorker.ts,docxParseOffThread.ts,GENOFFICE-NOTICE,PrvToolbar.test.tsx}`
+  - `src/components/prv/{DocxPreview.tsx,docxEngineBridge.ts,docxParseWorker.ts,docxParseOffThread.ts,THIRD-PARTY-NOTICES.txt,PrvToolbar.test.tsx}`
   - `src/documentLayout/{embeddedFonts.ts,pagination-sections.ts,pagination-types.ts,previewAdapter.ts,pageObjects.ts}`
   - `src/services/edRuntime.test.ts`
   - `.governance/test-governance.json`（在 `ED.source_globs` 登记 `src/docxEngine/**`）

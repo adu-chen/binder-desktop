@@ -54,7 +54,7 @@ export const FORMULA_CATALOG: readonly FormulaFuncCatalogItem[] = [
   { name: "NETWORKDAYS", signature: "NETWORKDAYS(开始日期, 结束日期)", desc: "计算两日期之间的工作日天数" },
   { name: "RANK", signature: "RANK(数值, 区域, [升序])", desc: "返回数值在区域中的排名" },
   { name: "TEXT", signature: "TEXT(数值, 格式串)", desc: "按指定数字/日期格式转换为文本" },
-  // 财务 / 高级统计 / 现代文本与信息函数（对齐 Excel / GenOffice）
+  // 财务 / 高级统计 / 现代文本与信息函数（对齐 Excel 标准）
   { name: "PMT", signature: "PMT(利率, 期数, 现值, [终值], [期初])", desc: "计算固定利率贷款的每期等额还款额" },
   { name: "FV", signature: "FV(利率, 期数, 每期付款, [现值], [期初])", desc: "计算投资的未来终值" },
   { name: "PV", signature: "PV(利率, 期数, 每期付款, [终值], [期初])", desc: "计算投资的当前现值" },

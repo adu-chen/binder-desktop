@@ -121,7 +121,7 @@ changed_files:
 validation:
   test_plan: passed
   tsc_no_emit: passed（0 errors）
-  binder_frontend_tests: passed（28/28 files, 797/797 tests via npx vitest run src/ cloud/dev-gateway/；注：工作区新出现外部目录 deepseek-harness/ 导致无过滤 npm test 扫入 2961 个外部测试文件）
+  binder_frontend_tests: passed（28/28 files, 797/797 tests via npx vitest run src/ cloud/dev-gateway/；注：工作区新出现外部目录 参考 Agent 架构/ 导致无过滤 npm test 扫入 2961 个外部测试文件）
   rust_lib_tests: partial（600 passed, 1 failed；目标模块 ag::task 18/18、ag::history 8/8 全通过；唯一失败为工作区既有范围外文件 tool_registry.rs::common_parameter_contract_rejects_shape_without_consuming_effects [list_blocks]）
   governance_audit: passed（0 findings, 0 warnings）
   test_governance: failed（28/29；因新增 2 条 AG 前端回归测试使 AG 测试计数 183→185，scripts/test_governance.test.mjs:224 需人类确认扩展 Scope Lock 后同步更新）

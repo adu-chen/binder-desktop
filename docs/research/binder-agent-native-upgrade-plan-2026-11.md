@@ -1,8 +1,8 @@
 # Binder 原生 Agent 能力改造计划（副本双轨验证模式）
 
-- **文档定位**：Binder 原生 Rust/TS Agent 演进与改造落地计划（L4 方案计划，不改造/不引入 DSH Sidecar，直接基于 Binder 现有代码体系演进，通过独立副本启动验证与 A/B 对照）
+- **文档定位**：Binder 原生 Rust/TS Agent 演进与改造落地计划（L4 方案计划，不引入 Node Sidecar，直接基于 Binder 现有代码体系演进，通过独立副本启动验证与 A/B 对照）
 - **计划日期**：2026-11-22
-- **核心策略**：**不引入 Node Sidecar，保持 Binder 单一 Rust/Tauri 进程优势**；在独立 Git Worktree 副本中按 5 个波次（Wave 0 → Wave 4）逐项吸收 DSH 与 GenOffice 经过验证的内核机制，每完成一波即可与现网稳定版双开对照验收。
+- **核心策略**：**不引入 Node Sidecar，保持 Binder 单一 Rust/Tauri 进程优势**；在独立 Git Worktree 副本中按 5 个波次（Wave 0 → Wave 4）逐项落地经过验证的内核机制，每完成一波即可与现网稳定版双开对照验收。
 
 ---
 
@@ -40,7 +40,7 @@
 
 - **做什么**：
   1. 用 `git worktree` 创建 `../binder-agent-v2` 副本，配置独立 `BINDER_APP_DATA_DIR`、`BINDER_GW_URL` 与窗口标题标识。
-  2. 借鉴 DSH `llm-replay`，利用 Binder 已有的 `ag/dev_log.rs`（`BINDER_MODEL_IO_AUDIT` 产出的 `model-io.jsonl`），在 `cloud/dev-gateway/` 或 Rust 测试层增加一个 **Replay Mock Gateway**：能直接回放录制好的真实 SSE 流，并支持注入 `429`、`502`、断流与延迟。
+  2. 利用 Binder 已有的 `ag/dev_log.rs`（`BINDER_MODEL_IO_AUDIT` 产出的 `model-io.jsonl`），在 `cloud/dev-gateway/` 或 Rust 测试层增加一个 **Replay Mock Gateway**：能直接回放录制好的真实 SSE 流，并支持注入 `429`、`502`、断流与延迟。
   3. 选取 **10 条固定基准写作任务**（单段微改、3 万字长文档跨节修改、6 篇参考资料综合分析、新建文档、跨文件 `scope` 授权、中途取消、超大搜索结果等），先在稳定版跑出基准耗时、Token 消耗与成功率。
 - **验收标准**：能同时打开稳定版与 `[Agent-V2]` 副本；10 条基准用例可离线无密钥一键回放。
 
@@ -75,7 +75,7 @@
 #### 2A. 三层文脉保真压缩 + 「写作约束钉板」
 - **现状问题**：`context.rs` 无摘要压缩，单轮或长会话易撞 `AG_PROMPT_BUDGET_EXCEEDED`；且滑窗丢弃早期轮次后容易丢掉用户起初定下的文风与禁忌。
 - **改造内容**：
-  - `src-tauri/src/db/mod.rs` & `ag/history.rs`：给会话事件增加轻量**遮蔽区间记录**（类似 DSH `surfaceOp: replace`），压缩摘要仅遮蔽发给模型的历史窗口，**用户聊天界面原文一字不删**。
+  - `src-tauri/src/db/mod.rs` & `ag/history.rs`：给会话事件增加轻量**遮蔽区间记录**（替代型视图投影），压缩摘要仅遮蔽发给模型的历史窗口，**用户聊天界面原文一字不删**。
   - `src-tauri/src/ag/context.rs` & `prompt_runtime.rs`：
     1. **写作约束钉板（Pinned Editorial Brief）**：从会话中提取并保护用户明确的题材、文风、禁忌、受众与术语口径，永不滑窗丢弃、压缩时强制原样透传；
     2. **Layer 1（无模型快速裁剪）**：窗口吃紧时，先将历史中超过 `8,192` 字符的旧 `ToolResult` 保留头 `4,096` + 尾 `1,024` 字符；

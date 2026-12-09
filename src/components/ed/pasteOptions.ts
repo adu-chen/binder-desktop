@@ -10,7 +10,7 @@ import type { EditorState, SelectionBookmark, Transaction } from "@tiptap/pm/sta
 import type { Step } from "@tiptap/pm/transform";
 
 /**
- * 外部富文本粘贴模式（参考 GenOffice paste-options.ts 适配 Binder TipTap schema）：
+ * 外部富文本粘贴模式（适配 Binder TipTap schema，含 Apache-2.0 第三方派生修改，见 THIRD-PARTY-NOTICES.txt）：
  * - 'source'：保留源格式（默认）
  * - 'merge'：合并当前格式（保留加粗/斜体/下划线/删除线/链接/上下标与块结构，
  *            文字样式对齐光标处 textStyle，段落样式仅继承光标段落格式白名单，

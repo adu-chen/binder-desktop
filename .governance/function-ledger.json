@@ -606,7 +606,7 @@
    "l3": "格式路由",
    "l4": "原生 DOCX 预览",
    "l5": "查看只读高保真预览",
-   "detail": "原生 DOCX 由前端仓内 packages/genoffice/ DocxPreview（含离线 MIT KaTeX OMML 渲染与跨页重复表头 vMerge 修复）做零 LO/Pandoc 流式分页只读预览；支持字节/节点上限保护、(relPath, fileSize, mtimeMs)/内容哈希缓存、本地打开与 fontSubstitutions 提示。",
+   "detail": "原生 DOCX 由前端仓内原生渲染引擎 DocxPreview（含离线 MIT KaTeX OMML 渲染与跨页重复表头 vMerge 修复）做零 LO/Pandoc 流式分页只读预览；支持字节/节点上限保护、(relPath, fileSize, mtimeMs)/内容哈希缓存、本地打开与 fontSubstitutions 提示。",
    "status": "已实现 · 待核验 · EP",
    "acceptance": "预览可显示或明确失败；不把预览误当作编辑会话，且提供 Create/Open EditDraft 分流。",
    "note": "REQ-DOC-004 / REQ-PRV-001；PRV-PREVIEW-OPT-01；DOCX-NATIVE-ALIGNMENT-01。"

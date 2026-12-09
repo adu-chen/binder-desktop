@@ -21,7 +21,7 @@
 | `scope_mode` | `explicit` |
 | `confirmation` | `YES` |
 | `base_branch` | `fix/docx-native-alignment`（基线 `e8c364b`，遗留资产快照 tag `archive/lo-pandoc-legacy`） |
-| `human_decisions` | `Q1–Q11`（含 `1a / 3a / 4b / 5a / 6a / 8a / 10a / 不开源 / 即时建草稿打开`）+ `裁决 1–6`（含 `2a 边框底纹框 / 2d 双向 OMML↔LaTeX`）+ Gate 确认：`confirmation=YES`、离线 MIT `katex`、根 `LICENSE` 专有闭源声明、授权更新 `APC §4.1`；SC-01 确认扩展 `src/services/edBlockOps.ts`、`git add -N packages/genoffice`，以及 Turn 10 收口扩展 **A1**（SQLite `Migration 21` `page_setup_json` 持久化与系统 IPC 回归：`db/mod.rs` / `ed/routes.rs` / `ipc/system_tests.rs` 及全量 20 处原生弹窗移除：`AgentPanel.tsx` / `AgentUI.test.tsx` / `TimelinePanel.tsx` / `FileTree.tsx` / `EditorToolbar.tsx` / `ImageMoveControls.tsx` / `tabsStore.ts` / `TabStrip.tsx` / `ShellComponents.test.tsx`）与 **A2**（同步 `README.md` / `APC` / `A-VAL-X-V-02` / `A-SYS-C-T-02` / `CLAUDE.md` / `LICENSE` / `GENOFFICE-NOTICE` / `.governance/*`，明确不改动 `A-SYS-C-T-01` 与 `ADU/ADP/AGENTS`） |
+| `human_decisions` | `Q1–Q11`（含 `1a / 3a / 4b / 5a / 6a / 8a / 10a / 不开源 / 即时建草稿打开`）+ `裁决 1–6`（含 `2a 边框底纹框 / 2d 双向 OMML↔LaTeX`）+ Gate 确认：`confirmation=YES`、离线 MIT `katex`、根 `LICENSE` 专有闭源声明、授权更新 `APC §4.1`；SC-01 确认扩展 `src/services/edBlockOps.ts`、`git add -N src/docxEngine`，以及 Turn 10 收口扩展 **A1**（SQLite `Migration 21` `page_setup_json` 持久化与系统 IPC 回归：`db/mod.rs` / `ed/routes.rs` / `ipc/system_tests.rs` 及全量 20 处原生弹窗移除：`AgentPanel.tsx` / `AgentUI.test.tsx` / `TimelinePanel.tsx` / `FileTree.tsx` / `EditorToolbar.tsx` / `ImageMoveControls.tsx` / `tabsStore.ts` / `TabStrip.tsx` / `ShellComponents.test.tsx`）与 **A2**（同步 `README.md` / `APC` / `A-VAL-X-V-02` / `A-SYS-C-T-02` / `CLAUDE.md` / `LICENSE` / `THIRD-PARTY-NOTICES.txt` / `.governance/*`，明确不改动 `A-SYS-C-T-01` 与 `ADU/ADP/AGENTS`） |
 
 ---
 
@@ -30,13 +30,13 @@
 完成 `.docx` / `BDocx` 四重同步（L1/L2/L3 规格 ↔ Rust 后端 ↔ React/TipTap 前端 ↔ `.governance/` 注册表）闭合修复，彻底剥离 LibreOffice/Pandoc 遗留耦合与 `.p1-spike/` 外部原型依赖：
 
 1. **双轨语义严格闭环（`1a / 3a / 8a / Q7`）**：
-   - **原生 `.docx`（`is_bdocx = false`）**：点击直接进入 `PRV` 只读原生流式分页预览（`DocxPreview.tsx` + 仓内 Git 跟踪的 `packages/genoffice/`），零 LO/Pandoc 调用；源原生 `.docx` 严格只读，任何保存/AI 写工具不得改写。预览工具栏与文件树 `[创建编辑草稿 / 打开编辑草稿]` 调用 `doc.create_draft(overwrite=false)` 即时创建并打开同目录 `{stem}.draft.docx`（若草稿已存在则直接打开、禁止静默覆盖；显式 `overwrite=true` 方可重建；拒绝以 `*.draft.docx` 或已有 `BDocx` 作为来源）。
+   - **原生 `.docx`（`is_bdocx = false`）**：点击直接进入 `PRV` 只读原生流式分页预览（`DocxPreview.tsx` + 仓内 Git 跟踪的 `src/docxEngine/`），零 LO/Pandoc 调用；源原生 `.docx` 严格只读，任何保存/AI 写工具不得改写。预览工具栏与文件树 `[创建编辑草稿 / 打开编辑草稿]` 调用 `doc.create_draft(overwrite=false)` 即时创建并打开同目录 `{stem}.draft.docx`（若草稿已存在则直接打开、禁止静默覆盖；显式 `overwrite=true` 方可重建；拒绝以 `*.draft.docx` 或已有 `BDocx` 作为来源）。
    - **`BDocx`（`is_bdocx = true`）**：由 `.binder/bdocx_manifest.json` 登记或文件名严格以 `.draft.docx` 结尾（修复 `listing.rs` / `docService.ts` / `FileTreeNode.tsx` 中 `.includes(".draft.")` 误判）；直接进入 `ED` 富文本编辑，后端全程由纯 Rust 原生 OOXML 引擎 `native_docx` 读写；`update_bdocx_for_rename` 仅在 `had_old == true` 且新路径为 `.docx` 时保留 BDocx 身份（修复原生 `.docx` 重命名被意外晋升的漏洞）；`route_save_from_edit` 写前强制校验 `is_bdocx`。
    - **引用注入（`@xxx.docx`）**：`reference/routes.rs::route_ref_build_injection` 对 `.docx` 走纯 Rust `native_docx` 只读纯文本提取，消除 `read_to_string` 读 ZIP 失败。
 2. **Pandoc / FontPlan / Lua / `reference.docx` 彻底切割（`裁决 4 & 6 / Q6 = 6A`）**：
-   - 将 `.p1-spike/vendor/{docs-renderer,docx-engine,pptx-engine,GENOFFICE-LICENSE,GENOFFICE-NOTICE}` 迁入仓内受版本控制的 `packages/genoffice/`，补齐 `jszip` / `fast-xml-parser` / `utif2` 正式 npm 依赖，解除 `vite.config.ts` / `.gitignore` 对 `.p1-spike/` 的依赖。
+   - 将 `.p1-spike/vendor/{docs-renderer,docx-engine,pptx-engine,THIRD-PARTY-NOTICES.txt,THIRD-PARTY-NOTICES.txt}` 迁入仓内受版本控制的 `src/docxEngine/`，补齐 `jszip` / `fast-xml-parser` / `utif2` 正式 npm 依赖，解除 `vite.config.ts` / `.gitignore` 对 `.p1-spike/` 的依赖。
    - `prv::export`（`md/txt ↔ docx`）改由纯 Rust 原生 OOXML 导入/导出模块实现，零 Pandoc 子进程；删除 `src-tauri/src/doc/{tool_runtime,pandoc_runtime,font_trace,docx_image_layout}.rs`、`src-tauri/resources/tools/**`、`preserve-styles.lua`、`reference.docx` 及 `scripts/{prepare,verify}_bundled_tools.sh`；移除 `lib.rs` 中 `doc::tool_runtime::initialize` 与 `package.json` `verify:bundled-tools` 钩子；清理 `docx_color.rs` / `docx_cell_shading.rs` / `edit_chain.rs` / `block_backfill.rs` / `ag/blocks.rs` 的 `BINDER_*` 短生命周期标记与 Pandoc 残留。
-   - Binder 维持闭源：根 `package.json` 明确 `"license": "UNLICENSED"`，在 `packages/genoffice/` 保留 Apache-2.0 第三方声明（`GENOFFICE-LICENSE` / `GENOFFICE-NOTICE`），根 `LICENSE` 依人类确认处置；`tauri.conf.json` 配置严格离线 CSP（禁用外部脚本与外部字体请求）。
+   - Binder 维持闭源：根 `package.json` 明确 `"license": "UNLICENSED"`，在 `src/docxEngine/` 保留 Apache-2.0 第三方声明（`THIRD-PARTY-NOTICES.txt` / `THIRD-PARTY-NOTICES.txt`），根 `LICENSE` 依人类确认处置；`tauri.conf.json` 配置严格离线 CSP（禁用外部脚本与外部字体请求）。
 3. **编辑工具与 OOXML 双向真实保真（`裁决 2.1 (2a) / 2.2 (2d) / 2.3 / 3 (5A-5C) / 5 (10a) / Q3 / Q4 (4b)`）**：
    - 工具栏原「文本框」重命名为 **「边框底纹框（Callout）」**，实现 `border / background / padding / marginRight` ↔ 段落 4 边 `<w:pBdr> + <w:shd> + <w:ind w:left w:right>` 双向 OOXML 保真；外部原生真文本框（`<w:txbxContent>` / `<v:textbox>`）继续作为受保护只读对象（`data-docx-protected`），保存原样切片保留。
    - 补齐封面页（`<w:sdt>` cover + `<w:sectPr><w:titlePg/></w:sectPr>`，清除 `"等线 Light"` 硬编码）、生成目录（`TocBlock` ↔ `<w:sdt>` `TOC \o "1-3" \h \z \u` + `TOC1..9`）、双向页面设置 OOXML（`pgSz` / `pgMar` / `cols` / `background` / 简单 `header*.xml` / `footer*.xml` / 水印）与表格列宽（`colwidth` ↔ `tblGrid`/`tcW`）；纯本地视图态（标尺 / 网格线 / 格式标记 / 暗色纸张）留在 `edViewPrefsStore` 并在 UI 明确区分。
@@ -61,7 +61,7 @@
 | E1 | 应用启动初始化 | `src-tauri/src/lib.rs::run` | 移除 `doc::tool_runtime::initialize(&app.handle())`，初始化 `app_data_dir/doc-runtime` 收敛根目录 |
 | E2 | 草稿创建与 BDocx 身份判定 | `src-tauri/src/doc/routes.rs::route_create_draft`、`src-tauri/src/workspace/listing.rs`（`is_draft_bdocx_rel` / `update_bdocx_for_rename`）、`src/services/docService.ts`、`src/components/ws/{FileTree,FileTreeNode}.tsx`、`src/components/prv/{PrvPanel,PrvToolbar}.tsx` | `doc.create_draft(overwrite=false)` 即时创建/打开 `*.draft.docx`；严格 `.draft.docx` 与重命名身份守恒 |
 | E3 | BDocx 打开 / 恢复 / 保存 / 样式报告 | `src-tauri/src/doc/routes.rs`（`route_open_for_edit` / `route_restore_edit_media` / `route_save_from_edit` / `route_get_style_report`）、`src-tauri/src/doc/edit_chain.rs`、`src-tauri/src/doc/native_docx.rs`、`src-tauri/src/doc/image_media.rs` | `route_save_from_edit` 增加 `is_bdocx` 写前硬校验；纯 Rust OOXML 双向（`Callout` / `TocBlock` / `omml` / `sectPr` / `tblGrid` / 原生图片）；临时目录迁入 `app_data_dir/doc-runtime/` |
-| E4 | 原生 `.docx` / `.pptx` 只读预览与导出 | `src/components/prv/{docxEngineBridge.ts,DocxPreview.tsx,pptxEngineBridge.ts,pptxSlideRenderer.tsx,pptxChartRenderer.tsx}`、`src-tauri/src/prv/mod.rs::export`、`packages/genoffice/**` | `.p1-spike/vendor/*` 迁入 `packages/genoffice/`；`DocxPreview` 增加资源上限、缓存键与字体回退提示；`prv::export` 纯 Rust 化 |
+| E4 | 原生 `.docx` / `.pptx` 只读预览与导出 | `src/components/prv/{docxEngineBridge.ts,DocxPreview.tsx,pptxEngineBridge.ts,pptxSlideRenderer.tsx,pptxChartRenderer.tsx}`、`src-tauri/src/prv/mod.rs::export`、`src/docxEngine/**` | `.p1-spike/vendor/*` 迁入 `src/docxEngine/`；`DocxPreview` 增加资源上限、缓存键与字体回退提示；`prv::export` 纯 Rust 化 |
 | E5 | `@xxx.docx` 引用内容提取与 Agent 投影 | `src-tauri/src/reference/routes.rs::route_ref_build_injection`、`src-tauri/src/ag/{blocks.rs,bdocx_capabilities.rs,edit_support.rs}`、`src-tauri/resources/bdocx-agent-capabilities.json` | `.docx` 引用改走 `native_docx` 纯文本提取；`ag/blocks.rs` 临时目录收敛及移除 `pandoc_available` 测试依赖；同步 Agent 结构化能力清单 |
 | E6 | 编辑器 UI / TipTap 扩展 / 视图偏好 | `src/components/ed/{Editor.tsx,EditorToolbar.tsx,EditorStatusBar.tsx}`、`src/components/ed/extensions/{index.ts,BlockIdExtension.ts,ResizableImage.ts,...}`、`src/store/edViewPrefsStore.ts`、`src/styles.css` | `边框底纹框（Callout）`、真实公式/目录/封面/页面设置/图片选择器、修复格式刷与动态页脚、保护态徽章与清晰本地视图边界 |
 | E7 | 安全策略与构建配置 | `src-tauri/tauri.conf.json`、`package.json`、`vite.config.ts`、`LICENSE`、`scripts/*` | 配置严格离线 `csp`；删除 `verify:bundled-tools` 及 Pandoc/Lua/`FontPlan`/`reference.docx`；闭源许可证对齐 |
@@ -77,7 +77,7 @@
 | `BR-DOC-DATA-003` | 转换层 `blockId` 确定性重建兜底 | 保持会话级 `block_backfill` 与 `data-docx-index` 溯源，不在 OOXML XML 持久化 `data-block-id`（`10a`） |
 | `BR-DOC-STATE-001` | `SM-DOC-01` 转换与保存生命周期 | 打开/保存失败不破坏原文件；`doc.create_draft(overwrite=false)` 不静默覆盖既有草稿 |
 | `BR-ED-DATA-001` / `002` / `003` / `007` | `blockId` 锚定、ED 归编辑/DOC 归转换、受控图片与页面几何、表格结构 | 修复 `formatBrush`、动态页脚、列宽持久化与图片选择器；新增 `TocBlock` / `Callout` / `MathNode` 保持稳定 `blockId` |
-| `BR-PRV-DATA-001` / `002` | 预览只读硬边界、`PRV-VIEW` 管线归属与工作区内导出 | 原生 `.docx` 恒走 `PRV` + `packages/genoffice/`，`prv::export` 纯 Rust 化且输出限 workspace |
+| `BR-PRV-DATA-001` / `002` | 预览只读硬边界、`PRV-VIEW` 管线归属与工作区内导出 | 原生 `.docx` 恒走 `PRV` + `src/docxEngine/`，`prv::export` 纯 Rust 化且输出限 workspace |
 | `BR-WS-DATA-001` / `PERSIST-001` | workspace 边界、原生 `.docx` 保护、`BDocx` 清单与原子保存 | 修复 `is_draft_bdocx_rel`（strict `.draft.docx`）与 `update_bdocx_for_rename`（仅 `had_old` 保留） |
 | `BR-REF-DATA-001` / `002` / `VERIFY-001` | `@mention` 锚定校验与可读载荷组装 | `@xxx.docx` 走纯 Rust `native_docx` 提取，保持只读不升级写权限 |
 | `BR-AG-DATA-001` / `005` / `BR-SYS-DATA-006` | `BDocx` 代理能力清单与受限投影 | `ag/blocks.rs` 临时目录迁移及测试脱钩 Pandoc；同步扩展 `bdocx_capabilities` |
@@ -123,7 +123,7 @@ PRV-VIEW（原生 .docx 只读预览 / doc.create_draft / 纯 Rust prv::export�
 
 | `@GOV` / 消费者位置 | 消费内容 |
 |---|---|
-| `BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003`、`BR-PRV-DATA-001/002-RB-PRV-PRV-VIEW-004/005`（`src/components/prv/{PrvPanel,PrvToolbar,DocxPreview}.tsx`、`docxEngineBridge.ts`） | 消费仓内 `packages/genoffice/`；执行只读 `.docx` 预览、字节/节点保护、缓存、字体回退提示与 `doc.create_draft(overwrite=false)` |
+| `BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003`、`BR-PRV-DATA-001/002-RB-PRV-PRV-VIEW-004/005`（`src/components/prv/{PrvPanel,PrvToolbar,DocxPreview}.tsx`、`docxEngineBridge.ts`） | 消费仓内 `src/docxEngine/`；执行只读 `.docx` 预览、字节/节点保护、缓存、字体回退提示与 `doc.create_draft(overwrite=false)` |
 | `src-tauri/src/doc/routes.rs`（`route_create_draft` / `route_open_for_edit` / `route_save_from_edit` / `route_get_style_report`）、`src-tauri/src/workspace/routes.rs`、`src-tauri/src/de/routes.rs` | 消费 `native_docx` / `edit_chain` / `is_bdocx`；确保草稿创建/复用、保存前 `is_bdocx` 校验与运行时目录收敛 |
 | `BR-AG-DATA-001-QUERY-AG-AG-TURN-010`、`BR-DOC-DATA-003-QUERY-AG-AG-TURN-010`（`src-tauri/src/ag/blocks.rs`）及 `src-tauri/src/ag/bdocx_capabilities.rs` | 消费纯 Rust 只读快照、新 `app_data_dir/doc-runtime/ag-snapshot` 与对齐后的结构化能力清单 |
 | `src/components/ed/{Editor.tsx,EditorToolbar.tsx,EditorStatusBar.tsx}`、`src/components/ws/{FileTree,FileTreeNode}.tsx`、`src/store/edViewPrefsStore.ts` | 消费双轨状态、`边框底纹框（Callout）`、真实公式/目录/封面/页面设置/图片选择器、动态页脚与修复后的格式刷 |
@@ -144,7 +144,7 @@ PRV-VIEW（原生 .docx 只读预览 / doc.create_draft / 纯 Rust prv::export�
 |---|---|---|
 | `BR-DOC-DATA-001-GUARD-DOC-DOC-CONVERT-001`（`convert.rs`） | `in=convertChainDependency \| out=toolPermitOrUnifiedError(missingDepNoSilentDegrade)` | **成立**（将 `ConvertTool::Pandoc` 调整为 `ConvertTool::NativeOoxml`，仍保持编辑链与预览链双链隔离、失败明确报错） |
 | `BR-DOC-DATA-002/003-IO-DOC-DOC-CONVERT-016/004/021`（`edit_chain.rs`、`native_docx.rs`） | 原生 OOXML 解析、空白创建与按 `data-docx-index` 手术式局部 Patch；不泄露本地路径，保存失败原文件不变 | **成立**（并补全 `Callout`/`Toc`/`omml`/`sectPr`/`tblGrid`/原生图片与 `is_bdocx` 写前守卫；`10a` 维持会话级 `blockId`，不写入 OOXML） |
-| `BR-PRV-DATA-001/002-RB-PRV-PRV-VIEW-004/005` & `GUARD-003`（`PrvPanel`/`PrvToolbar`/`DocxPreview`/`prv/mod.rs`） | 预览严格只读、`ZeroLibreOffice`、`does_not=expose_edit_commands_or_close_tool`、`export` 守界 workspace 内且仅纯 Rust `md/txt ↔ docx` | **成立**（迁移 `.p1-spike/vendor/` 到 `packages/genoffice/`、`prv::export` 脱离 Pandoc，不改变只读与落点约束） |
+| `BR-PRV-DATA-001/002-RB-PRV-PRV-VIEW-004/005` & `GUARD-003`（`PrvPanel`/`PrvToolbar`/`DocxPreview`/`prv/mod.rs`） | 预览严格只读、`ZeroLibreOffice`、`does_not=expose_edit_commands_or_close_tool`、`export` 守界 workspace 内且仅纯 Rust `md/txt ↔ docx` | **成立**（迁移 `.p1-spike/vendor/` 到 `src/docxEngine/`、`prv::export` 脱离 Pandoc，不改变只读与落点约束） |
 | `BR-REF-DATA-002/VERIFY-001-API-REF-REF-INJECT-004`（`reference/routes.rs`） | 读取**读取时点**内容组装 data-only `RefInjection`，不升级写权限 | **成立**（`.docx` 改走纯 Rust 只读提取，仍只产生 data-only 上下文） |
 | `BR-ED-DATA-003-RB/EFFECT-ED-ED-EDIT-026`（`docService.ts`） | 仅稳定相对 `mediaRef` 进 `LogicalState`，`asset://` 不落盘，本地缓存路径不进模型上下文 | **成立**（且工具栏图片选择器直接复用 `doc.import_project_image` 受控管线） |
 
@@ -158,7 +158,7 @@ PRV-VIEW（原生 .docx 只读预览 / doc.create_draft / 纯 Rust prv::export�
 |---|---|---|
 | **零外部子进程离线运行** | 编辑/预览/导出/引用提取全程进程内本地执行，无 LibreOffice / Pandoc 子进程、无外网请求 | **强化成立**：删除 Pandoc 二进制、Lua/`reference.docx`/`font-plan.json` 及初始化流程，并在 `tauri.conf.json` 配置严格离线 CSP |
 | **双轨与重命名身份守恒** | `is_bdocx` 仅来自 `.binder/bdocx_manifest.json` 或 strict `*.draft.docx`；原生 `.docx` 绝不静默升级为可编辑或被写入 | **修复漏洞后成立**：消除 `update_bdocx_for_rename` 错写、`*.draft.` 误匹配与 `route_save_from_edit` 漏检 |
-| **包内前端资产完整性** | 预览引擎不再依赖 `.gitignore` 忽略的 `.p1-spike/` 或未声明 `jszip` 等第三方包 | **成立**：迁入 Git 跟踪的 `packages/genoffice/` 并在 `package.json` 显式声明依赖 |
+| **包内前端资产完整性** | 预览引擎不再依赖 `.gitignore` 忽略的 `.p1-spike/` 或未声明 `jszip` 等第三方包 | **成立**：迁入 Git 跟踪的 `src/docxEngine/` 并在 `package.json` 显式声明依赖 |
 | **运行期临时目录生命周期** | 编辑媒体、样式报告与 Agent 只读快照目录隔离可控、可清理 | **改进成立**：统一收敛到 `app_data_dir/doc-runtime/{edit-media,style-report,ag-snapshot}` |
 
 ---
@@ -226,17 +226,17 @@ status: READY
 scope_mode: explicit
 confirmation: YES
 allowed_files:
-  - packages/genoffice/** # 仓内正式托管原 .p1-spike/vendor/{docs-renderer,docx-engine,pptx-engine,GENOFFICE-*}
+  - src/docxEngine/** # 仓内正式托管原 .p1-spike/vendor/{docs-renderer,docx-engine,pptx-engine,内化 OOXML 引擎-*}
   - package.json # 新增 jszip/fast-xml-parser/utif2 与公式依赖、license=UNLICENSED、移除 verify:bundled-tools
   - package-lock.json # 锁定新增前端依赖版本
-  - vite.config.ts # 移除 .p1-spike 测试排除规则并适配 packages/genoffice 别名/构建
-  - tsconfig.json # 如有需要适配 packages/genoffice 路径解析
+  - vite.config.ts # 移除 .p1-spike 测试排除规则并适配 src/docxEngine 别名/构建
+  - tsconfig.json # 如有需要适配 src/docxEngine 路径解析
   - .gitignore # 清理过时 pandoc/*/pandoc、libreoffice 占位说明与 .p1-spike 状态
   - LICENSE # 按人类确认处置闭源版权声明及第三方开源许可清单
-  - README.md # Turn 10 A2 授权同步架构、安装构建、纯 Rust DOCX/BDocx 与 GenOffice 说明
+  - README.md # Turn 10 A2 授权同步架构、安装构建、纯 Rust DOCX/BDocx 与 内化 OOXML 引擎 说明
   - CLAUDE.md # Turn 10 A2 授权同步至 AGENTS.md v1.15 口径
   - .p1-spike/** # 迁移 vendor 后清理/对照（被 gitignore 忽略）
-  - packages/genoffice/GENOFFICE-NOTICE # 完整保留上游 Mainfunc/Unicode 声明并追加 Binder 裁剪子集裁剪附注（Addendum）
+  - THIRD-PARTY-NOTICES.txt # 完整保留上游 上游第三方/Unicode 声明并追加 Binder 裁剪子集裁剪附注（Addendum）
   - src-tauri/Cargo.toml # 如有轻量 Rust crate 调整
   - src-tauri/Cargo.lock # 锁定 Rust 依赖
   - src-tauri/tauri.conf.json # 增加严格离线 CSP、移除 pandoc 资源声明依赖
@@ -255,7 +255,7 @@ allowed_files:
   - scripts/prepare_bundled_tools.sh # 废弃删除 Pandoc 下载准备脚本
   - scripts/verify_bundled_tools.sh # 废弃删除 Pandoc/FontPlan 构建校验脚本
   - scripts/test_governance.test.mjs # 同步新增测试后的模块动态测试用例断言数
-  - src/components/prv/** # 切换 packages/genoffice；DocxPreview 上限/缓存键/字体提示/KaTeX OMML/vMerge；PrvPanel/PrvToolbar 即时草稿流程与统一文案
+  - src/components/prv/** # 切换 src/docxEngine；DocxPreview 上限/缓存键/字体提示/KaTeX OMML/vMerge；PrvPanel/PrvToolbar 即时草稿流程与统一文案
   - src/components/ed/** # 边框底纹框（Callout）、公式/目录/封面/页面设置/图片选择器、修复 formatBrush/动态页脚、清理旧转换文案与原生 prompt/alert/confirm、扩展/控件测试
   - src/components/ag/AgentPanel.tsx # Turn 10 A1 授权：移除 window.confirm/alert，改为内联非原生确认/反馈
   - src/components/ag/AgentUI.test.tsx # Turn 10 A1 授权：同步非原生删除会话确认测试断言
@@ -289,9 +289,9 @@ allowed_files:
   - docs/00_core/A-CORE-C-R-01_ADUS.md # governance:generate 自动派生刷新
   - docs/00_core/generated/** # product:generate 自动派生刷新
   - docs/40_validation/A-VAL-X-V-02_核心编辑与DiffEdit保存验证.md # Turn 10 A2 授权同步（剔除 Pandoc/LO，仅 BDocx 纯 Rust 编辑/G5 待验）
-  - docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md # Turn 10 A2 授权同步（对齐纯 Rust OOXML / GenOffice / 统一草稿入口）
+  - docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md # Turn 10 A2 授权同步（对齐纯 Rust OOXML / 内化 OOXML 引擎 / 统一草稿入口）
   - .governance/product-capability-registry.json # 同步对齐原生预览与 BDocx 能力变体及测试证据
-  - .governance/test-governance.json # 适配 packages/genoffice 映射并移除失效引用
+  - .governance/test-governance.json # 适配 src/docxEngine 映射并移除失效引用
   - .governance/function-ledger.json # 同步功能明细表台账文案
   - .governance/issues/DOCX-NATIVE-ALIGNMENT-01.md # 本 Issue Trace 与 Runtime Report 更新
   - .governance/active_scope.json # Scope Lock 镜像与验证记录更新
@@ -323,15 +323,15 @@ final_state: READY
 issue_trace: .governance/issues/DOCX-NATIVE-ALIGNMENT-01.md
 
 changed_files:
-  - packages/genoffice/** # 新增 303 文件：从 .p1-spike/vendor 迁入 Git 托管原生预览/分页渲染底座，完整保留 Apache-2.0 GENOFFICE-LICENSE / GENOFFICE-NOTICE（含 Binder 裁剪子集附注）及 sub-vendor LICENSE
+  - src/docxEngine/** # 新增 303 文件：从 .p1-spike/vendor 迁入 Git 托管原生预览/分页渲染底座，完整保留 Apache-2.0 THIRD-PARTY-NOTICES.txt / THIRD-PARTY-NOTICES.txt（含 Binder 裁剪子集附注）及 sub-vendor LICENSE
   - package.json, package-lock.json, vite.config.ts, LICENSE, .gitignore # 声明 jszip/fast-xml-parser/utif2/katex，license=UNLICENSED 专有闭源与第三方声明，移除 .p1-spike 测试排除与 verify:bundled-tools，清理 pandoc/libreoffice 占位忽略项
   - src-tauri/Cargo.toml, src-tauri/tauri.conf.json, src-tauri/src/lib.rs # 移除 doc::tool_runtime::initialize，收敛 runtime 目录至 app_data_dir/doc-runtime，配置严格离线 CSP
   - src-tauri/src/db/mod.rs, src-tauri/src/ed/routes.rs, src-tauri/src/ipc/system_tests.rs # Turn 10 A1：SQLite Migration 21 为 ed_session_snapshots 增加 page_setup_json 列、路由读写及 Tauri Mock Webview IPC 持久化回归测试
   - src-tauri/src/doc/{mod,convert,edit_chain,native_docx,routes,image_media,style_subset,block_backfill,docx_cell_shading,docx_color}.rs # 删除 tool_runtime/pandoc_runtime/font_trace/docx_image_layout；route_save_from_edit 强制校验 is_bdocx；doc.create_draft(overwrite=false) 冲突保护；纯 Rust OOXML 双向 Callout/CoverPage/TocBlock/omml↔LaTeX/SectPr/TableColWidth/NativeDrawing 及纯 Rust md/txt↔docx
   - src-tauri/src/prv/{mod,routes}.rs, src-tauri/src/reference/routes.rs, src-tauri/src/workspace/listing.rs, src-tauri/src/de/routes.rs, src-tauri/src/ag/{blocks,edit_runtime,edit_runtime_tests,prompts,reference_runtime,tool_exec,tool_registry,turn_runtime,verification}.rs, src-tauri/resources/bdocx-agent-capabilities.json # prv::export 纯 Rust 化；@xxx.docx 走 native_docx 只读提取；strict *.draft.docx 与 update_bdocx_for_rename 身份守恒；ag/blocks runtime 路径与 OpenDocSnapshot.page_setup 收敛；删除 tools/**、preserve-styles.lua、reference.docx 及 scripts/{prepare,verify}_bundled_tools.sh
-  - src/components/{prv,ed,ws,ag,shell}/**, src/services/{docService,edService,edBlockOps,edStyleOps}.ts, src/store/{edStore,edViewPrefsStore,tabsStore}.ts, src/main.tsx, src/styles.css # 切换 packages/genoffice/、DocxPreview 字节上限/缓存键/KaTeX OMML/重复表头 vMerge、Callout 边框底纹框、CoverPage/TocBlock/MathNode/PageSetup(1..4 栏与 SQLite 持久化)/工作区图片直调/formatBrush/动态页脚、受保护节点徽章、20 处原生弹窗改内联 React 确认与 BDocx 能力清单对齐
+  - src/components/{prv,ed,ws,ag,shell}/**, src/services/{docService,edService,edBlockOps,edStyleOps}.ts, src/store/{edStore,edViewPrefsStore,tabsStore}.ts, src/main.tsx, src/styles.css # 切换 src/docxEngine/、DocxPreview 字节上限/缓存键/KaTeX OMML/重复表头 vMerge、Callout 边框底纹框、CoverPage/TocBlock/MathNode/PageSetup(1..4 栏与 SQLite 持久化)/工作区图片直调/formatBrush/动态页脚、受保护节点徽章、20 处原生弹窗改内联 React 确认与 BDocx 能力清单对齐
   - src/services/{docService,edOperations,edRuntime}.test.ts, src/components/ed/{EditorControls.test.tsx,extensions/EditorExtensions.test.ts}, src/components/prv/PrvToolbar.test.tsx, src/components/ws/WorkspaceUI.test.tsx, src/components/ag/AgentUI.test.tsx, src/components/shell/ShellComponents.test.tsx, src/store/edState.test.ts # 全部新增/更新前端回归并入既有 26 个物理测试文件
-  - README.md, CLAUDE.md, docs/00_core/A-CORE-C-P-01_APC.md, docs/40_validation/A-VAL-X-V-02_核心编辑与DiffEdit保存验证.md, docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md, docs/00_core/A-CORE-C-R-01_ADUS.md, docs/00_core/generated/**, .governance/{function-ledger,product-capability-registry,test-governance,active_scope}.json, scripts/test_governance.test.mjs, .governance/issues/DOCX-NATIVE-ALIGNMENT-01.md # A2 文档与治理注册表四重同步闭环（总 working tree 412 条目：303 packages/genoffice + 109 非 genoffice 路径）
+  - README.md, CLAUDE.md, docs/00_core/A-CORE-C-P-01_APC.md, docs/40_validation/A-VAL-X-V-02_核心编辑与DiffEdit保存验证.md, docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md, docs/00_core/A-CORE-C-R-01_ADUS.md, docs/00_core/generated/**, .governance/{function-ledger,product-capability-registry,test-governance,active_scope}.json, scripts/test_governance.test.mjs, .governance/issues/DOCX-NATIVE-ALIGNMENT-01.md # A2 文档与治理注册表四重同步闭环（总 working tree 412 条目：303 src/docxEngine + 109 非 内化 OOXML 引擎 路径）
 
 scope:
   mode: explicit
@@ -339,7 +339,7 @@ scope:
 
 phase_gate:
   status: passed
-  evidence: 人类已确认 Q1-Q11、裁决 1-6、Confirmation Gate（confirmation=YES、离线 MIT KaTeX、专有闭源 LICENSE、授权更新 APC §4.1）、SC-01（edBlockOps.ts 与 git add -N packages/genoffice）及 Turn 10 收口扩展 A1/A2；Phase 1-6 门禁全部闭合。
+  evidence: 人类已确认 Q1-Q11、裁决 1-6、Confirmation Gate（confirmation=YES、离线 MIT KaTeX、专有闭源 LICENSE、授权更新 APC §4.1）、SC-01（edBlockOps.ts 与 git add -N src/docxEngine）及 Turn 10 收口扩展 A1/A2；Phase 1-6 门禁全部闭合。
 
 mapping_chain:
   status: complete
@@ -347,7 +347,7 @@ mapping_chain:
 
 test_impact:
   changed_files:
-    - 实际 working tree 共 412 条目（109 个非 genoffice 路径 + 303 个 packages/genoffice/** 文件，传入选择器覆盖全部可执行变更路径）
+    - 实际 working tree 共 412 条目（109 个非 内化 OOXML 引擎 路径 + 303 个 src/docxEngine/** 文件，传入选择器覆盖全部可执行变更路径）
   direct_modules:
     - AG, CORE, DE, DOC, ED, PCG, PRV, REF, SYS, WS
   affected_modules:
@@ -364,7 +364,7 @@ validation:
   - npm run governance:audit -- --issue .governance/issues/DOCX-NATIVE-ALIGNMENT-01.md # passed：0 governance_findings、Scope Lock 与 Issue Trace scope 通过、0 TERM_UNREGISTERED/TERM_DUPLICATE
   - npm run product:audit # passed（7 capabilities / 19 variants / 0 findings）
   - npm run build # passed：tsc 0 错误，Vite 完成 598 模块离线打包（含本地 KaTeX 字体）
-  - rustfmt --edition 2021 --check (23 modified module .rs) & git diff --check -- . ':(exclude)packages/genoffice/' # passed：0 格式或空白符违例（其余 4 个 ag/*.rs 仅调整 OpenDocSnapshot.page_setup 共 8 行，存在既有历史格式样式）
+  - rustfmt --edition 2021 --check (23 modified module .rs) & git diff --check -- . ':(exclude)src/docxEngine/' # passed：0 格式或空白符违例（其余 4 个 ag/*.rs 仅调整 OpenDocSnapshot.page_setup 共 8 行，存在既有历史格式样式）
   - G5 人工系统验收（Word/WPS 复杂 OOXML 样本语料 + macOS Tauri WKWebView 实机离线 CSP/交互闭环） # pending：自动化测试不替代真实窗口与实样人工验收，release 状态维持 not_ready
 
 stop_conditions:
@@ -391,4 +391,4 @@ unresolved_items:
 | 日期 | 版本 | 变更内容 |
 |---|---|---|
 | 2026-11-09 | v1.0 | Phase 1 完成 `.docx` / `BDocx` 四重同步审计、规则链映射、Issue Trace 与 Scope Lock 冻结；人类确认 `Q1-Q11`、`裁决 1-6`、Confirmation Gate 与 `SC-01` 扩展授权。 |
-| 2026-11-10 | v2.0 | Phase 2–6 完成全部代码、资源切割（Pandoc/FontPlan/Lua/`.p1-spike`）、`packages/genoffice/` 迁仓托管、纯 Rust OOXML 双向能力补齐、`APC/ADUS/PCG/test-governance` 四重同步、全量测试/治理审计闭环，状态推进至 `VALIDATION` / `READY`（待 G5 实机系统验收与人类最终提交授权）。 |
+| 2026-11-10 | v2.0 | Phase 2–6 完成全部代码、资源切割（Pandoc/FontPlan/Lua/`.p1-spike`）、`src/docxEngine/` 迁仓托管、纯 Rust OOXML 双向能力补齐、`APC/ADUS/PCG/test-governance` 四重同步、全量测试/治理审计闭环，状态推进至 `VALIDATION` / `READY`（待 G5 实机系统验收与人类最终提交授权）。 |

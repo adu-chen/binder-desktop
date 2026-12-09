@@ -24,7 +24,7 @@ import {
 export const VRULER_WIDTH_PX = 22;
 
 /**
- * 跟随编辑器纸张位置/滚动/缩放的节流测量 Hook（对标 Word / GenOffice useRulerFollow）。
+ * 跟随编辑器纸张位置/滚动/缩放的节流测量 Hook。
  * 标尺固定在滚动视口之外，每帧最多重测一次以对齐当前纸张边界。
  */
 export function useRulerFollow(
@@ -77,7 +77,7 @@ export function useRulerFollow(
 }
 
 /**
- * 顶部固定水平标尺条（对标 Word / GenOffice RulerBar）：
+ * 顶部固定水平标尺条（对标 Word 水平标尺）：
  * 位于滚动视口之外（Ribbon 正下方），左侧角落放置制表位对齐切换器，
  * 内部 HorizontalRuler 按文档 zoom 缩放并实时对齐页面左边界与横向滚动位置。
  */
@@ -183,7 +183,7 @@ export function HorizontalRulerBar({
 }
 
 /**
- * 左侧固定垂直标尺条（对标 Word / GenOffice VerticalRuler）：
+ * 左侧固定垂直标尺条（对标 Word 垂直标尺）：
  * 紧贴画布左侧且不随滚轮消失，自动追踪当前光标所在页（或视口上 1/3 处页面）的纸张顶边，
  * 以顶边距为 0cm 原点向两侧标注厘米刻度，支持上下页边距拖拽与贯穿水平虚线引导线。
  */

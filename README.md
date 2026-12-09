@@ -135,4 +135,4 @@ npm run tauri build     # macOS 桌面应用打包
 
 ## 许可证
 
-本项目为私有闭源软件（`UNLICENSED`，当前暂不开源），版权归权利人所有，详见 [LICENSE](LICENSE)。内化于 `src/components/prv/` 与 `src/documentLayout/` 的第三方只读预览与分页组件保留 Apache-2.0 等上游许可与声明，详见 [GENOFFICE-NOTICE](src/components/prv/GENOFFICE-NOTICE)；仓库不包含 Pandoc 或 LibreOffice 二进制。
+本项目为私有闭源软件（`UNLICENSED`，当前暂不开源），版权归权利人所有，详见 [LICENSE](LICENSE)。内化于 `src/docxEngine/`、`src/components/prv/` 与 `src/documentLayout/` 的第三方组件保留 Apache-2.0 等上游许可与声明，详见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)；仓库不包含 Pandoc 或 LibreOffice 二进制。

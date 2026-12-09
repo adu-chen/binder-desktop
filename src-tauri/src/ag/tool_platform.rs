@@ -9,7 +9,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// 统一的工具前端展示视图分类（对齐 dsh `ToolResultView` 投影协议，避免前端按工具名硬编码分支）。
+/// 统一的工具前端展示视图分类（统一 `ToolResultView` 投影协议，避免前端按工具名硬编码分支）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolPresentationKind {

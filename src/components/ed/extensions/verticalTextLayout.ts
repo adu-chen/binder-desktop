@@ -8,7 +8,7 @@
  * boundary: in=VerticalBlockMeasuredWidthsAndPageContentBox | out=VerticalPageBreaksAndBlockPlacements | does_not=mutate_dom_or_pm_doc
  */
 /**
- * 竖排文字方向分页几何计算（移植自 GenOffice `verticalTextSpecs` 横测竖摆方案）。
+ * 竖排文字方向分页几何计算（横测竖摆方案）。
  *
  * 原理：
  * 1. 测量阶段：撤下竖排装饰，令块在水平流中按 `lineLenPx`（= 纸张可用正文高度）折行，

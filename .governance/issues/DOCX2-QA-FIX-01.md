@@ -2,7 +2,7 @@
 
 - **Task ID**: `DOCX2-QA-FIX-01`
 - **Task Type**: `CODE_CHANGE`
-- **Parent Plan**: `binder-vs-genoffice-real-qa-ledger.md` — 真实窗口实测缺陷集中修复（P1 + P2）
+- **Parent Plan**: `binder-vs-内化 OOXML 引擎-real-qa-ledger.md` — 真实窗口实测缺陷集中修复（P1 + P2）
 - **Status**: `VALIDATION` (`confirmation: YES`)
 - **Authorization**: 2026-11-25 人类审阅实测缺陷清单后明确指令「进行修复。修复完成后继续真机验证」。
 - **Created**: 2026-11-25

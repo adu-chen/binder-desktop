@@ -1,6 +1,6 @@
 /**
  * Anchors for queued AI edits (Wave 2b · EditQueue).
- * Adapted from GenOffice `ai-queue-anchors.ts` (Apache-2.0, see src/components/prv/GENOFFICE-NOTICE).
+ * Adapted for Binder's TipTap schema (Apache-2.0 modified derivative, see THIRD-PARTY-NOTICES.txt).
  *
  * Kept purely as inline ProseMirror decorations (`EditorDecoration`):
  * - `DecorationSet.map()` migrates anchors character-precisely across edits and undo/redo;
