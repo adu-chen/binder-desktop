@@ -17,6 +17,14 @@ const adapters = new Map<DiffHostKind, DiffHostAdapter>();
 const readyListeners = new Map<DiffHostKind, Set<(relPath: string) => void>>();
 
 /** 注册指定宿主类型的 DiffHostAdapter。 */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-005-EFFECT-DE-DE-DIFF-306
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-005
+ * boundary: in=DiffHostAdapter | out=RegisteredAdapterDisposer | effect=memory | does_not=hold_document_truth
+ */
 export function registerDiffHostAdapter(adapter: DiffHostAdapter): () => void {
   adapters.set(adapter.hostKind, adapter);
   return () => {
@@ -27,6 +35,14 @@ export function registerDiffHostAdapter(adapter: DiffHostAdapter): () => void {
 }
 
 /** 注销指定宿主类型的 DiffHostAdapter（传入 adapter 时仅在匹配当前注册项时注销，防竞态误删）。 */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-005-EFFECT-DE-DE-DIFF-307
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-005
+ * boundary: in=HostKindAndAdapter | out=AdapterRemovedResult | effect=memory | does_not=hold_document_truth
+ */
 export function unregisterDiffHostAdapter(hostKind: DiffHostKind, adapter?: DiffHostAdapter): void {
   if (!adapter || adapters.get(hostKind) === adapter) {
     adapters.delete(hostKind);
@@ -34,6 +50,14 @@ export function unregisterDiffHostAdapter(hostKind: DiffHostKind, adapter?: Diff
 }
 
 /** 查询已注册的宿主适配器。 */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-005-QUERY-DE-DE-DIFF-005
+ * type:     QUERY
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-005
+ * boundary: in=DiffHostKind | out=DiffHostAdapterOrNull | does_not=own_decision
+ */
 export function getDiffHostAdapter(hostKind: DiffHostKind): DiffHostAdapter | null {
   return adapters.get(hostKind) ?? null;
 }

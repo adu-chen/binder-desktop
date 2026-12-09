@@ -274,6 +274,14 @@ export function scheduleUiActionAvailabilitySync(): void {
   }, 50);
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-015
+ * type:     EFFECT
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-VERIFY-003
+ * boundary: in=UiViewCommandIdAndHandler | out=RegisteredHandlerDisposer | effect=memory | does_not=own_availability_policy
+ */
 export function registerUiCommandHandler(
   commandId: UiViewCommandId,
   handler: UiCommandHandler | null,

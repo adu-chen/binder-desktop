@@ -232,6 +232,14 @@ export async function loadRecentWorkspaces(): Promise<void> {
 }
 
 /** 切换到已注册 workspace（最近列表点击入口）；活动态以后端为准。 */
+/**
+ * @GOV
+ * codes:    BR-WS-STATE-010-EFFECT-WS-WS-FS-305
+ * type:     EFFECT
+ * chain:    WS-FS
+ * rules:    BR-WS-STATE-010
+ * boundary: in=TargetWorkspaceId | out=SwitchedActiveWorkspace | effect=store | does_not=discard_dirty_without_conflict
+ */
 export async function switchWorkspace(workspaceId: string): Promise<void> {
   bindEditorOpenTabsPersistence();
   try {

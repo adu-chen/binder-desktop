@@ -307,6 +307,14 @@ target_id: BR-WS-STATE-009
 status: mapped
 -->
 
+<!-- RULE
+rule_id: BR-WS-STATE-010
+主链路: WS-FS
+域: STATE
+-->
+切换工作区必须先校验目标工作区存在且可打开，再原子替换活动工作区指针；切换失败保留原活动工作区并回明确错误；
+切换过程中不得让两个工作区同时处于活动态；未保存脏态按既有保存/冲突规则处理，不得因切换静默丢弃。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -317,3 +325,4 @@ status: mapped
 | 2026-08-21 | v1.0 | 根据人类确认的八项决策建立 WorkspaceOperation/WorkspaceOperationPlan、前置裁决直接写盘、统一 WorkspaceTimeline、CreateDocumentBundle、fail-fast 补偿、dirty 阻断与 TaskRun 边界。 |
 | 2026-08-22 | v1.1 | WS-RESOURCE-WRITE-GUARD-01：WS-OPERATION 链推进 active（integration_test=deferred: G5）并收窄为 Agent 意图；新增 BR-WS-STATE-009（人工文件树删除/重命名安全底线：dirty 阻断、快照/时间轴可恢复、内容 Diff 失效）；REQ-MAP REQ-WS-008/010 → BR-WS-STATE-009。 |
 | 2026-09-03 | v1.2 | AG-ADAPTIVE-RUNTIME-DESIGN-01：资源操作执行协调归 AgentTurn 运行时；TaskRun 降为事件派生的可选观察投影，不再承担确认恢复、步骤终止或执行编排。 |
+| 2026-12-09 | v1.3 | 新增 BR-WS-STATE-010（工作区切换事务：校验后原子替换指针、不得双活、不得静默丢弃脏态）（人类全批授权，GOV-RULE-PROPOSAL-01）。 |

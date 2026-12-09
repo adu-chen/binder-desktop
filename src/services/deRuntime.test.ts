@@ -711,6 +711,7 @@ describe("deService 草稿 diff 裁决", () => {
 
     // text_line 块级回滚（ED-TXT-2）：deService 必须优先 rollbackDiffDraft/宿主局部回滚，
     // 仅当返回 scope=block 且 ok 时保留区间外用户编辑，不再整篇 replace_document。
+    // covers: BR-DE-DATA-005
     const { registerDiffHostAdapter } = await import("../diffCore");
     const rollbackBlockDraft = vi.fn(() => ({ ok: true }));
     const unregisterHost = registerDiffHostAdapter({

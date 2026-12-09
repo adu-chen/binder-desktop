@@ -56,12 +56,22 @@
     "docs/01_modules/DE/DE_triage.md",
     "src/htmlUde/codePane.tsx",
     "src/services/edUdeBridge.ts",
-    "src/services/edHeadlessPm.ts"
+    "src/services/edHeadlessPm.ts",
+    "docs/01_modules/DE/A-DE-M-T-01_DiffEdit技术设计.md",
+    "docs/01_modules/SYS/A-SYS-I-P-02_IPC协议.md",
+    "docs/01_modules/WS/A-WS-M-T-02_工作区资源操作技术设计.md",
+    "src/diffCore/hostRegistry.ts",
+    "src/services/binderEvents.ts",
+    "src/services/binderEvents.test.ts",
+    "src/services/workspaceService.switch.test.ts",
+    "src/services/deRuntime.test.ts",
+    ".governance/test-governance.json",
+    "scripts/test_governance.test.mjs"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 14 交付 6 条（mediaSrc/openEmbeddedComponent/getEditorUdeState/waitSurfaceRenderSettled/isAllowedUiViewCommand/applyHeadlessReplaceBlock）。",
-    "剩余 7 条已出补规则草案：GOV-RULE-PROPOSAL-01（3 新规则 + 2 补充条款），待人类批准。"
+    "批次 15 交付 7 条（新规则 BR-DE-DATA-005 / BR-SYS-OBS-003 / BR-WS-STATE-010 + 2 补充条款）。",
+    "L0-2 全部 82 条已处理完毕，待最终核对后收口归档。"
   ]
 }

@@ -29,6 +29,14 @@ export interface BinderEventMap {
 
 export type BinderEventName = keyof BinderEventMap;
 
+/**
+ * @GOV
+ * codes:    BR-SYS-OBS-003-EFFECT-SYS-SYS-ACTION-BUS-014
+ * type:     EFFECT
+ * chain:    SYS-ACTION-BUS
+ * rules:    BR-SYS-OBS-003
+ * boundary: in=BinderEventNameAndPayload | out=DispatchedSubscriberSet | effect=memory | does_not=own_subscriber_rollback
+ */
 export function emitBinderEvent<K extends BinderEventName>(
   name: K,
   ...args: BinderEventMap[K] extends undefined ? [] : [detail: BinderEventMap[K]]

@@ -385,6 +385,14 @@ export async function loadDiffDetails(diffIds: string[]): Promise<DiffDetailDto[
  * 使 `AgentPanel` `DiffCard`、`PptxEditor` 顶部审阅条、`DiffAllActionsBar` 与 `closeService`
  * 共享同一裁决数据源与终态同步，不再分裂为两套平行业务状态。
  */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-003-EFFECT-DE-DE-DIFF-308
+ * type:     EFFECT
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-003
+ * boundary: in=PptxReviewCardList | out=DeStoreProjection | effect=store | does_not=own_pptx_session_truth
+ */
 export function syncPptxReviewCardsToDeStore(
   relPath: string,
   cards: PptxReviewCard[],

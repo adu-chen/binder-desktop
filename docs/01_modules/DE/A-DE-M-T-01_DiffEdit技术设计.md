@@ -264,6 +264,8 @@ rule_id: BR-DE-DATA-003
 互不重叠的 diff（`disjoint`）可独立裁决；同批预览不得触发兄弟卡的 `document_revision_advanced`，同批一张卡的终态
 不得自动改变其他卡。冲突判定以目标内容块集合及结构依赖关系为准，不能只看整篇 content_hash。
 
+**补充（2026-12-09）**：PPTX 审阅卡与 DE 的 DiffCard 必须保持同源投影——以 `relPath + cardId` 为键同步，
+同一卡片不得在两个 store 出现互相矛盾的状态；同步只更新 DE 侧的投影，不反向修改 PPTX 会话真值。
 ## §8 跨模块约束（复用，不新增）
 
 本文不新增 CONSTRAINT：唯一落盘路径已由 **X-FORBID-006**（A-AG-M-T-01）锁定、共享结构由
@@ -504,6 +506,15 @@ status: mapped
 
 承接 REQ-ED-028、F9.12、APP-CLOSE、DE-DIFF 与 WS-DIFF-APPLY。启动后，来源卡保留 expired / abnormal_exit。用户明确对目标文稿发起重新提案时，后端复核活动工作区、当前操作授权、原稿基线及所记对象旧值。数据库以同一事务创建独立的 PendingDiff 和来源关联，重复请求返回已创建的后继及其实际状态。若后继再次因异常退出过期，可从该后继重新发起。缺少可验证记录的旧卡保留历史并提示重新编辑。接受后台候选时再次核验磁盘基线。拒绝或校验失败均保留原文件及原卡终态。
 
+<!-- RULE
+rule_id: BR-DE-DATA-005
+主链路: DE-DIFF
+域: DATA
+-->
+Diff 呈现按 `hostKind`（`docx` / `sheet` / `pptx` / `html`）注册宿主适配器：注册必须幂等并返回注销函数，
+同一 `hostKind` 重复注册以最后一次为准并记录来源；未注册宿主的查询返回 `null`，由调用方回退通用呈现，
+不得静默丢弃 diff；注册表只持有渲染能力，不得持有文档真值、会话或磁盘字节。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -543,3 +554,4 @@ status: mapped
 | 2026-12-06 | v1.26 | Diff 全栈治理与契约三收口（W0–W4）：补齐 `ude_batch`/`host_kind`/`anchor` 载荷与 `html_canvas` 完整源码真值约定、纯样式/非正文域语义摘要与空文档归一化、新增 §9.3 `DiffCore` 多宿主边界、统一 §12.4 与 `A-DE-M-S-01 §2.1` 连续重叠覆盖为 `superseded_by_diff` 因果链与两阶段原子拒绝契约。 |
 | 2026-12-06 | v1.27 | D2/D3/D4 架构拍板落地：BXlsx 按 `A-SYS-I-P-05` 统一持久化入 SQLite `pending_diffs`、接入 `deStore` 单源与保存即接受；BPptx 统一经 `SM-DE-01` 广播与 `deStore` 单源投影、`de.list_diffs` 优先联查 `pptx_review_ops`；过期扫描确立为事件驱动（`de.check_expiry` / 落盘后 / 读取时保守校验，无后台轮询定时器）。 |
 | 2026-12-06 | v1.28 | DE-WAVE2-FIX-01（人类裁决升格 F1）：`BR-DE-DATA-003` 与 §12.4 正式确立三态重叠分级（`disjoint`/`partial`/`full_superseded`）与局部重叠非重叠残余保留语义（`supersededTargetKeys`/`residualTargetKeys`/`partialOverlapByDiffIds`/`diff.partial_overlap_retained`），仅全部目标被单次或累计覆盖时转 `superseded_by_diff`。 |
+| 2026-12-09 | v1.6 | 新增 BR-DE-DATA-005（Diff 宿主适配器注册契约）并在 BR-DE-DATA-003 补充 PPTX 审阅卡同源投影条款（人类全批授权，GOV-RULE-PROPOSAL-01）。 |

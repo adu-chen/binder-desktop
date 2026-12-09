@@ -61,11 +61,12 @@ REQ-SYS-001（L1）→ 本文（IPC 协议骨架 SSOT）→ REQ_MAP → RULE/CHA
 为兼顾常规 RPC 的统一信封治理与流式/高频握手/安全鉴权的低开销与类型安全，跨进程入口实行**受控双轨制**（由 Rust 架构守卫测试 `direct_tauri_commands_match_reviewed_sys_allowlist` 硬锁定，禁止未经本节登记私增直调命令）：
 
 1. **常规业务 RPC（默认轨道）**：一律经 `dispatch` 统一信封 + `CommandRegistry` 路由（由 `dispatch_registry_and_route_table_are_bijective` 保证注册表与路由 100% 双向一致）。
-2. **受控直调 `#[tauri::command]`（例外轨道，仅限四类场景）**：
+2. **受控直调 `#[tauri::command]`（例外轨道，仅限以下受控场景）**：
    - **流式回合与辅助通道（Tauri `Channel<T>`）**：`ag_start_turn`、`ag_cancel_turn`、`ag::turn_control::ag_steer_turn`、`ag::turn_runtime::ag_supply_context`、`ag_ack_preview`、`ag_request_assist`、`ag_finish_assist`；
    - **附件与模型能力探针**：`ag::attachments::ag_stage_attachment`、`ag::attachments::ag_unstage_attachment`、`ag::attachments::ag_read_attachment_preview`、`ag::attachments::ag_probe_model_capabilities`；
    - **SYS 反向 UI 桥接 / 离屏宿主 / 运行时目录同步握手**：`ag_ui_tool_response`、`ag_offscreen_ready`、`sys_sync_ui_action_availability`、`sys_sync_ude_op_catalog`；
    - **账号认证 / 订阅门控 / BYOK（安全隔离链路）**：`acct::commands::acct_{status,login,logout}`、`ent::commands::ent_{subscription_status,telemetry_get_opt_in,telemetry_set_opt_in,telemetry_emit}`、`byok_{upload,list_providers,delete_key,test_connection}`、`list_models`；
+   - **长时异步会话维护（同步 dispatch 无法承载 LLM 等待）**：`ag::history_routes::ag_compact_session`（手动整理压缩，异步 Tauri command，前端 `invoke` 直调）；
    - **仅 `debug_assertions` 编译期验证与观测入口**：`ag::verification::ag_verify_{run,cancel}`、`ag::dev_log::ag_dev_log_{ingest,snapshot}`。
 
 **请求信封（语义字段，非最终序列化）**
@@ -225,6 +226,8 @@ rule_id: BR-SYS-VERIFY-003
 -->
 统一应用动作总线验证与可用性同步规则：所有注册进 `ActionRegistry` 的后端动作必须经 Rust 编译期四级能力句柄隔离写权限（`X-FORBID-013`），调用前须通过 `params_schema` 字段级校验；前端 `FrontendUi` 动作须经 `sys_sync_ui_action_availability` 实时同步挂载状态，未挂载动作必须在后端快速诚实拒绝并标明 `mounted: false`，禁止伪成功或无意义等待桥接超时。
 
+**补充（2026-12-09）**：前端 UI 命令处理器经 `registerUiCommandHandler` 注册，注册必须幂等并返回注销函数；
+未注册命令一律视为不可用（不得默认放行）；命令可用性由 `isAllowedUiViewCommand` 与本注册表共同决定。
 ## §6 结构约束（复用，不新增）
 
 本文不新增 CONSTRAINT：前端不得跨层直连 FS/DB/网络、必经 Service→command→Rust 的结构约束已由
@@ -324,6 +327,14 @@ status: mapped
 4. 本次新增 BR-SYS-STATE-003 随 `npm run governance:generate` 注册进 ADUS；代码侧
    `sm_events::emit_sm_state` @GOV 追溯之（A-CORE-X-L-04 收口）。
 
+<!-- RULE
+rule_id: BR-SYS-OBS-003
+主链路: SYS-ACTION-BUS
+域: OBS
+-->
+前端跨组件事件必须经统一事件总线（`binderEvents`）广播：事件名来自封闭枚举；广播同步派发给当次订阅者，
+单个订阅者异常必须隔离、不得中断其余订阅者；载荷只允许不可变 DTO，禁止透传 store 快照、DOM 节点或后端字节。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -334,3 +345,4 @@ status: mapped
 | 2026-11-27 | v1.3 | AGENT-VISUAL-WORKBENCH G2：新增 §5.2 反向 UI 桥接协议（`ag:ui_tool_request` + `ag.ui_tool_response`）、链路 `SYS-UI-BRIDGE`（planned）、规则 `BR-SYS-STATE-009` 与 `REQ-SYS-013` 映射。 |
 | 2026-11-28 | v1.4 | AGENT-ACTION-ENGINE-V2 G2：新增 §5.3 统一应用动作总线与 `sys_sync_ui_action_availability` 握手协议、链路 `SYS-ACTION-BUS`（active）、规则 `BR-SYS-VERIFY-003` 与 `REQ-SYS-014` 映射。 |
 | 2026-12-06 | v1.5 | SYS-UPG-01 协议真值收口：新增 §3.1 双轨 IPC 准入规则与全部直调 `#[tauri::command]` 登记清单（含 `sys_sync_ude_op_catalog` / `ag_offscreen_ready`）并由 Rust 守卫测试锁死；§5/§10 关闭 SY-02 物理传输选型债务；§5.2 `SYS-UI-BRIDGE` 链由 `planned` 转正为 `active` 并绑定真实集成测试。 |
+| 2026-12-09 | v1.6 | 新增 BR-SYS-OBS-003（前端事件总线广播契约）并在 BR-SYS-VERIFY-003 补充前端命令处理器注册条款（人类全批授权，GOV-RULE-PROPOSAL-01）。 |

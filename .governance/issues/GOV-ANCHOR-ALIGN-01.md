@@ -237,6 +237,26 @@ services 小件 + components/ed 尾，共 11 条：
 剩余 7 条（hostRegistry 3、`emitBinderEvent`、`registerUiCommandHandler`、`switchWorkspace`、
 `syncPptxReviewCardsToDeStore`）已出草案：`GOV-RULE-PROPOSAL-01`。
 
+## 3.15 批次 15（已交付，2026-12-09，规则落地批）
+
+人类「全批」批准后，规则与标注同步落地：
+
+- 设计文档新增：`BR-DE-DATA-005`（Diff 宿主适配器注册契约）、`BR-SYS-OBS-003`（前端事件总线广播契约）、
+  `BR-WS-STATE-010`（工作区切换事务）；补充条款：`BR-DE-DATA-003`、`BR-SYS-VERIFY-003`；
+- 7 条标注：
+  - hostRegistry：`registerDiffHostAdapter`(306)、`unregisterDiffHostAdapter`(307)、`getDiffHostAdapter`(QUERY-005)；
+  - `emitBinderEvent` → `BR-SYS-OBS-003-EFFECT-SYS-SYS-ACTION-BUS-014`；
+  - `registerUiCommandHandler` → `BR-SYS-VERIFY-003-EFFECT-SYS-SYS-UI-BRIDGE-015`；
+  - `switchWorkspace` → `BR-WS-STATE-010-EFFECT-WS-WS-FS-305`；
+  - `syncPptxReviewCardsToDeStore` → `BR-DE-DATA-003-EFFECT-DE-DE-DIFF-308`；
+- 新增覆盖测试：`binderEvents.test.ts`（SYS +2）、`workspaceService.switch.test.ts`（WS +2），
+  并在 `deRuntime.test.ts` 为适配器注册补 `covers: BR-DE-DATA-005`；同步模块测试文件预算与 inventory 基线。
+
+**新发现 13 条 emergent 候选**：`getPaginationPageCount`、`hostRegistry.notifyDiffHostReady`、
+`subscribeDiffHostReady`、`inspectHtmlSourceIntegrity`、`clearPptxV2Session`、`dispatchFloatAction`、
+`onBinderEvent`、`extractHeadlessBlockSnapshots`、`blockTextLength`、`executeEditorUdeTransaction` 等。
+成因：部分块被长文档注释挤到 5 行窗口外，或此前距离本就在 6–30 行之间；需再一轮核对。
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |
