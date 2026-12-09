@@ -454,6 +454,86 @@ pub fn begin_resume_task_run(
     Ok(Some(task_run_id.to_string()))
 }
 
+/// AG-SESSION-INFINITY-01 §2.5 · 组装确定性 `[TASK RESUME — DATA ONLY]` 分段：
+/// 最近检查点摘要 + `PinnedRuntimeState`、`task_plan_steps` 计划进度、未决/已接受 `pending_diffs`。
+/// 纯只读查询，绝不改动任务状态（BR-SYS-STATE-008：是否续跑只由用户显式「继续任务」触发）。
+pub fn build_resume_sections(
+    conn: &Connection,
+    workspace_id: &str,
+    session_id: &str,
+    task_run_id: &str,
+) -> rusqlite::Result<Vec<String>> {
+    let mut sections: Vec<String> = Vec::new();
+    if let Some(checkpoint) =
+        super::history::load_session_checkpoint(conn, workspace_id, session_id)?
+    {
+        let summary: String = checkpoint.summary_md.chars().take(1_200).collect();
+        sections.push(format!(
+            "[CHECKPOINT — 最近一次 L2 压缩摘要（覆盖至回合 {:?}）]\n{}",
+            checkpoint.covered_through_turn_id, summary
+        ));
+        if checkpoint.pinned_state_json.trim() != "{}" {
+            sections.push(format!(
+                "[PINNED RUNTIME STATE]\n{}",
+                checkpoint.pinned_state_json
+            ));
+        }
+    }
+    let plan_id: Option<String> = conn
+        .query_row(
+            "SELECT plan_id FROM task_plans WHERE task_run_id=?1 ORDER BY updated_at DESC LIMIT 1",
+            rusqlite::params![task_run_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(plan_id) = plan_id {
+        let mut stmt = conn.prepare(
+            "SELECT seq, kind, label, status FROM task_plan_steps WHERE plan_id=?1 ORDER BY seq ASC",
+        )?;
+        let rows = stmt.query_map(rusqlite::params![plan_id], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?;
+        let steps: Vec<String> = rows
+            .flatten()
+            .map(|(seq, kind, label, status)| format!("{seq}. [{status}] {label}（{kind}）"))
+            .collect();
+        if !steps.is_empty() {
+            sections.push(format!("[PLAN STEPS — 宿主计划进度]\n{}", steps.join("\n")));
+        }
+    }
+    // 跨会话隔离（A-SYS-I-P-01 §3.1 / BR-SYS-DATA-008）：仅取归属本任务或本会话的 Diff，
+    // 避免多会话/分支场景把他会话卡片串进续跑包（v27 chat_session_id / task_run_id 列）。
+    let mut diff_stmt = conn.prepare(
+        "SELECT diff_id, rel_path, status FROM pending_diffs \
+         WHERE workspace_id=?1 AND (task_run_id=?2 OR chat_session_id=?3) \
+           AND status IN ('pending','accepted') \
+         ORDER BY created_at DESC LIMIT 5",
+    )?;
+    let rows = diff_stmt.query_map(rusqlite::params![workspace_id, task_run_id, session_id], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    let diffs: Vec<String> = rows
+        .flatten()
+        .map(|(diff_id, rel_path, status)| format!("- {rel_path} [{status}] {diff_id}"))
+        .collect();
+    if !diffs.is_empty() {
+        sections.push(format!(
+            "[PENDING DIFFS — 未裁决/已接受未保存卡片]\n{}",
+            diffs.join("\n")
+        ));
+    }
+    Ok(sections)
+}
+
 /// 已预览完成的内容块数量（steps_json 中的 content_chunk 条目）。
 pub fn preview_chunk_count(conn: &Connection, task_run_id: &str) -> usize {
     let steps_json: String = conn
@@ -2835,5 +2915,81 @@ mod tests {
                 .status,
             TaskRunProjectionStatusV2::Interrupted
         );
+    }
+
+    // covers: BR-AG-PERSIST-001, BR-SYS-STATE-008
+    #[test]
+    fn resume_bundle_includes_checkpoint_plan_steps_and_pending_diffs_without_auto_execution() {
+        let conn = fresh();
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws1','.',1,0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_runs (task_run_id, workspace_id, session_id, status, intent_summary, steps_json, created_at, updated_at) \
+             VALUES ('run-1','ws1','s1','interrupted','x','[{\"kind\":\"content_chunk\"}]',0,0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_plans (plan_id, task_run_id, plan_json, created_at, updated_at) VALUES ('plan-1','run-1','{}',0,1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_plan_steps (step_id, plan_id, seq, kind, label, status, updated_at) \
+             VALUES ('st-1','plan-1',1,'write','写第一章','completed',0), \
+                    ('st-2','plan-1',2,'write','写第二章','pending',0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pending_diffs (diff_id, workspace_id, rel_path, origin_module, status, payload_ref, created_at, chat_session_id) \
+             VALUES ('d-1','ws1','a.md','ag','pending','payload',5,'s1')",
+            [],
+        )
+        .unwrap();
+        // 他会话/分支的 Diff 不得串入本会话续跑包。
+        conn.execute(
+            "INSERT INTO pending_diffs (diff_id, workspace_id, rel_path, origin_module, status, payload_ref, created_at, chat_session_id) \
+             VALUES ('d-other','ws1','b.md','ag','pending','payload',6,'s-other')",
+            [],
+        )
+        .unwrap();
+        crate::ag::history::upsert_session_checkpoint(
+            &conn,
+            &crate::ag::history::AgentSessionCheckpointRecord {
+                session_id: "s1".to_string(),
+                workspace_id: "ws1".to_string(),
+                summary_md: "## 目标\n第一章已完成".to_string(),
+                pinned_state_json: "{\"plan\":[]}".to_string(),
+                covered_through_turn_id: Some("t-3".to_string()),
+                observed_tokens_per_kchars: Some(400),
+                compaction_count: 1,
+                updated_at: 1,
+            },
+        )
+        .unwrap();
+
+        let sections = build_resume_sections(&conn, "ws1", "s1", "run-1").unwrap();
+        let joined = sections.join("\n");
+        assert!(joined.contains("[CHECKPOINT"), "续跑包必须带检查点摘要");
+        assert!(joined.contains("第一章已完成"));
+        assert!(joined.contains("[PLAN STEPS"), "续跑包必须带计划步骤");
+        assert!(joined.contains("1. [completed] 写第一章"));
+        assert!(joined.contains("[PENDING DIFFS"), "续跑包必须带未决 Diff");
+        assert!(joined.contains("d-1"));
+        assert!(!joined.contains("d-other"), "他会话/分支的 Diff 不得泄露进本会话续跑包");
+
+        // 只读组装不得改变任务状态（BR-SYS-STATE-008：绝不自动执行）。
+        let status: String = conn
+            .query_row(
+                "SELECT status FROM task_runs WHERE task_run_id='run-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(status, "interrupted");
     }
 }

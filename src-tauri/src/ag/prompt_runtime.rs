@@ -1235,6 +1235,23 @@ pub fn runtime_control_insert_index(messages: &[serde_json::Value]) -> usize {
     1.min(messages.len())
 }
 
+/// 冷启动热重载：将会话检查点摘要插到 `[0] SYSTEM -> [1] AG RUNTIME CONTROL` 之后、
+/// `session_history` 与所有动态层之前，与回合内 L2 压缩的前缀拓扑保持完全一致（C4 / AG-SESSION-INFINITY-01）。
+pub fn insert_session_checkpoint_message(
+    messages: &mut Vec<serde_json::Value>,
+    checkpoint: serde_json::Value,
+) -> usize {
+    if let Some(existing) = messages
+        .iter()
+        .position(|message| message["layer"].as_str() == Some("compaction_checkpoint"))
+    {
+        return existing;
+    }
+    let insert_at = (runtime_control_insert_index(messages) + 1).min(messages.len());
+    messages.insert(insert_at, checkpoint);
+    insert_at
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn insert_runtime_control_message(
     assembled: &mut AgentTurnMessages,

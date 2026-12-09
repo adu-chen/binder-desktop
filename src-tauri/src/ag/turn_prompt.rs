@@ -223,10 +223,11 @@ fn model_visible_agent_context_facts(
 }
 
 pub(super) fn prepare_turn_prompt(
-    _state: &AppState,
+    state: &AppState,
     runtime_profile: &str,
     turn_id: &str,
     session_id: &str,
+    workspace_id: &str,
     task_run_id: Option<&str>,
     intent_result: &ag::context::IntentResultV2,
     agent_context_facts: &crate::types::AgentContextFacts,
@@ -246,7 +247,7 @@ pub(super) fn prepare_turn_prompt(
     explicit_delete_authorized: bool,
     vision_admission: Option<&str>,
 ) -> Result<PreparedTurnPrompt, IpcError> {
-    let emitter = super::turn_events::TurnEventEmitter::without_channel(_state, turn_id);
+    let emitter = super::turn_events::TurnEventEmitter::without_channel(state, turn_id);
     let transport_protocol = emitter.frozen_transport_protocol()?.ok_or_else(|| {
         IpcError::new(
             "AG_MODEL_PROTOCOL_VERSION_UNSUPPORTED",
@@ -255,6 +256,41 @@ pub(super) fn prepare_turn_prompt(
             false,
         )
     })?;
+    // 无限会话热重载（AG-SESSION-INFINITY-01）：冷启动加载会话检查点，摘要在 RUNTIME CONTROL 之后注入，
+    // 历史按 `covered_through_turn_id` 增量过滤；两步必须同批生效，避免只过滤不注入导致上下文丢失。
+    let session_checkpoint = state
+        .db
+        .lock()
+        .ok()
+        .and_then(|conn| {
+            ag::history::load_session_checkpoint(&conn, workspace_id, session_id)
+                .ok()
+                .flatten()
+        });
+    let mut filtered_history: Vec<ag::context::HistTurn> = history.to_vec();
+    let mut checkpoint_message: Option<serde_json::Value> = None;
+    if let Some(checkpoint) = session_checkpoint.as_ref() {
+        if let Some(covered) = checkpoint.covered_through_turn_id.as_deref() {
+            // 仅当历史中能定位到被覆盖回合时才裁剪；定位失败保持完整历史，绝不半截丢上下文。
+            // 同一回合可能含 user + assistant 多条消息：必须截到该 turn_id 的最后一条，
+            // 否则同回合的 assistant 残留会以「孤儿回复」混入 Model View。
+            if let Some(position) = filtered_history
+                .iter()
+                .rposition(|turn| turn.turn_id.as_deref() == Some(covered))
+            {
+                filtered_history.drain(..=position);
+            }
+        }
+        let pinned_state = serde_json::from_str::<ag::compaction::PinnedRuntimeState>(
+            &checkpoint.pinned_state_json,
+        )
+        .ok();
+        checkpoint_message = Some(ag::compaction::render_compaction_checkpoint_message(
+            &checkpoint.summary_md,
+            pinned_state.as_ref(),
+        ));
+    }
+    let history: &[ag::context::HistTurn] = filtered_history.as_slice();
     let is_direct_transport = transport_protocol != ag::model_output::BATCH_TOOL_PROTOCOL;
     let has_verified_selection = !ag::prompt_runtime::verified_selection_block_ids(
         agent_context_facts,
@@ -582,7 +618,7 @@ pub(super) fn prepare_turn_prompt(
         crate::types::AgentContextFacts::V2(f) => f.workspace_id.as_str(),
     };
     let workspace_memory_msg = {
-        let db_guard = _state.db.lock().ok();
+        let db_guard = state.db.lock().ok();
         ag::memory_assembly::assemble_workspace_memory_message(
             read_ctx.root(),
             db_guard.as_deref(),
@@ -645,8 +681,20 @@ pub(super) fn prepare_turn_prompt(
         assembled_messages
             .messages
             .insert(rc_idx, runtime_control_message.clone());
+        let dynamic_insert_idx = match checkpoint_message.clone() {
+            Some(checkpoint) => {
+                // 与回合内 L2 压缩同拓扑：[0] SYSTEM -> [1] RUNTIME CONTROL -> checkpoint -> 增量历史。
+                ag::prompt_runtime::insert_session_checkpoint_message(
+                    &mut assembled_messages.messages,
+                    checkpoint,
+                ) + 1
+            }
+            None => rc_idx + 1,
+        };
         if let Some(mem_msg) = workspace_memory_msg.as_ref() {
-            assembled_messages.messages.insert(rc_idx + 1, mem_msg.clone());
+            assembled_messages
+                .messages
+                .insert(dynamic_insert_idx, mem_msg.clone());
         }
         if let Some(resume_msg) = edit_resume_msg.as_ref() {
             assembled_messages.messages.push(resume_msg.clone());
@@ -838,6 +886,15 @@ mod tests {
         prompt: &str,
         continuation: &[serde_json::Value],
     ) -> PreparedTurnPrompt {
+        prepared_history_with_checkpoint(history, prompt, continuation, None)
+    }
+
+    fn prepared_history_with_checkpoint(
+        history: &[ag::context::HistTurn],
+        prompt: &str,
+        continuation: &[serde_json::Value],
+        checkpoint: Option<(&str, &str)>,
+    ) -> PreparedTurnPrompt {
         let mut conn = rusqlite::Connection::open_in_memory().unwrap();
         crate::db::migrate(&mut conn).unwrap();
         conn.execute_batch(
@@ -850,6 +907,22 @@ mod tests {
                VALUES ('current','ws','payload',0,'session','draft',0);",
         )
         .unwrap();
+        if let Some((summary, covered)) = checkpoint {
+            ag::history::upsert_session_checkpoint(
+                &conn,
+                &ag::history::AgentSessionCheckpointRecord {
+                    session_id: "session".to_string(),
+                    workspace_id: "ws".to_string(),
+                    summary_md: summary.to_string(),
+                    pinned_state_json: "{}".to_string(),
+                    covered_through_turn_id: Some(covered.to_string()),
+                    observed_tokens_per_kchars: Some(420),
+                    compaction_count: 1,
+                    updated_at: 1,
+                },
+            )
+            .unwrap();
+        }
         let state = AppState {
             db: std::sync::Arc::new(std::sync::Mutex::new(conn)),
             registry: crate::build_registry(),
@@ -880,6 +953,7 @@ mod tests {
             ag::turn::AGENT_EDIT_1_0_PROFILE,
             "current",
             "session",
+            "ws",
             None,
             &ag::context::IntentResultV2::unresolved(),
             &facts,
@@ -1202,5 +1276,136 @@ mod tests {
         assert!(msg.contains("另有 1 项位于后台/待应用的待裁决修改"));
         assert!(msg.contains("closed.md#d-bg"));
         assert!(msg.contains("尚未融入当前活动文档"));
+    }
+
+    // covers: BR-AG-PERSIST-001, BR-AG-DATA-002
+    #[test]
+    fn cold_reload_injects_checkpoint_after_runtime_control_and_filters_covered_history() {
+        let turn = |id: &str, content: &str| ag::context::HistTurn {
+            workspace_id: "ws".into(),
+            session_id: "session".into(),
+            role: "user".into(),
+            content: content.into(),
+            rel_path: Some("a.html".into()),
+            turn_id: Some(id.into()),
+        };
+        let history = vec![turn("t-1", "FIRST"), turn("t-2", "SECOND")];
+        let prepared = prepared_history_with_checkpoint(
+            &history,
+            "继续",
+            &[],
+            Some(("## 目标\n早前工作已压缩", "t-1")),
+        );
+        let layer = |message: &serde_json::Value| {
+            message["layer"].as_str().unwrap_or("").to_string()
+        };
+        let layers: Vec<String> = prepared.messages.iter().map(layer).collect();
+        assert!(layers[0].starts_with("system"), "首条必须是静态系统层");
+        assert_eq!(
+            &layers[1..3],
+            ["runtime_control", "compaction_checkpoint"],
+            "检查点必须紧随 RUNTIME CONTROL、位于 session_history 之前"
+        );
+        assert!(prepared.messages[2]["content"]
+            .as_str()
+            .unwrap()
+            .contains("早前工作已压缩"));
+        let history_messages: Vec<&serde_json::Value> = prepared
+            .messages
+            .iter()
+            .filter(|message| layer(message) == "session_history")
+            .collect();
+        assert_eq!(history_messages.len(), 1, "covered 轮次必须被过滤，仅保留增量轮次");
+        assert!(history_messages[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("SECOND"));
+    }
+
+    // covers: BR-AG-PERSIST-001, BR-AG-DATA-002
+    #[test]
+    fn cold_reload_prefix_matches_in_turn_compaction_topology() {
+        let turn = |id: &str, content: &str| ag::context::HistTurn {
+            workspace_id: "ws".into(),
+            session_id: "session".into(),
+            role: "user".into(),
+            content: content.into(),
+            rel_path: Some("a.html".into()),
+            turn_id: Some(id.into()),
+        };
+        let prepared = prepared_history_with_checkpoint(
+            &[turn("t-1", "FIRST")],
+            "继续",
+            &[],
+            Some(("## 目标\n早前工作已压缩", "t-1")),
+        );
+        let layer = |message: &serde_json::Value| {
+            message["layer"].as_str().unwrap_or("").to_string()
+        };
+        let cold_prefix: Vec<String> = prepared.messages.iter().take(3).map(layer).collect();
+
+        // 回合内刚触发 L2：同源渲染必须得到同样的稳定前缀拓扑。
+        let mut base = vec![
+            serde_json::json!({"role": "system", "layer": "system", "content": "STATIC_SYS"}),
+            serde_json::json!({"role": "user", "layer": "session_history", "content": "FIRST"}),
+            serde_json::json!({"role": "user", "layer": "runtime_control", "content": "RC"}),
+        ];
+        let mut continuation = Vec::new();
+        ag::compaction::apply_compaction_summary_with_pinned(
+            &mut base,
+            &mut continuation,
+            Vec::new(),
+            "## 目标\n早前工作已压缩",
+            None,
+        );
+        let compacted_prefix: Vec<String> = base.iter().take(3).map(layer).collect();
+        assert!(cold_prefix[0].starts_with("system"));
+        assert_eq!(
+            cold_prefix[1..],
+            compacted_prefix[1..],
+            "冷启动与回合内压缩的前缀拓扑必须一致（C4）"
+        );
+        assert_eq!(
+            prepared.messages[2]["content"], base[2]["content"],
+            "同一摘要与 PinnedRuntimeState 必须渲染出逐字一致的检查点消息"
+        );
+    }
+
+    // covers: BR-AG-PERSIST-001, BR-AG-DATA-002
+    #[test]
+    fn covered_turn_pair_user_and_assistant_are_filtered_together() {
+        let turn = |id: &str, role: &str, content: &str| ag::context::HistTurn {
+            workspace_id: "ws".into(),
+            session_id: "session".into(),
+            role: role.into(),
+            content: content.into(),
+            rel_path: Some("a.html".into()),
+            turn_id: Some(id.into()),
+        };
+        // 同一 turn_id 的成对消息 + 更晚的增量回合。
+        let history = vec![
+            turn("t-1", "user", "FIRST-USER"),
+            turn("t-1", "assistant", "FIRST-ASSISTANT"),
+            turn("t-2", "user", "SECOND-USER"),
+        ];
+        let prepared = prepared_history_with_checkpoint(
+            &history,
+            "继续",
+            &[],
+            Some(("## 目标\n早前工作已压缩", "t-1")),
+        );
+        let history_text = prepared
+            .messages
+            .iter()
+            .filter(|message| message["layer"].as_str() == Some("session_history"))
+            .filter_map(|message| message["content"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(!history_text.contains("FIRST-USER"), "covered 回合的 user 必须被过滤");
+        assert!(
+            !history_text.contains("FIRST-ASSISTANT"),
+            "同 turn_id 的 assistant 残留必须一并过滤，禁止孤儿回复"
+        );
+        assert!(history_text.contains("SECOND-USER"), "增量回合必须保留");
     }
 }

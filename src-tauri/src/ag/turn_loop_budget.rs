@@ -647,6 +647,40 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             self.st.messages = rebuilt;
             self.token_meter.reset_anchor();
             self.compaction_count += 1;
+            // 无限会话（AG-SESSION-INFINITY-01）：L2 生效即落库检查点，供关闭重开热重载与 Session Fork 复用。
+            // 与 AST 长期记忆表完全解耦；DB 锁只在本块内持有，避免与 record_internal 再次取锁死锁。
+            {
+                let density = self
+                    .token_meter
+                    .observed_tokens_per_kchars()
+                    .map(|value| value as u32);
+                let covered_through_turn_id = self
+                    .ctx
+                    .history
+                    .iter()
+                    .rev()
+                    .find_map(|turn| turn.turn_id.clone());
+                let updated_at = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
+                if let Ok(conn) = self.ctx.state.db.lock() {
+                    let _ = ag::history::upsert_session_checkpoint(
+                        &conn,
+                        &ag::history::AgentSessionCheckpointRecord {
+                            session_id: self.ctx.session_id.clone(),
+                            workspace_id: self.ctx.workspace_id_for_turn.clone(),
+                            summary_md: summary.clone(),
+                            pinned_state_json: serde_json::to_string(&pinned_state)
+                                .unwrap_or_else(|_| "{}".to_string()),
+                            covered_through_turn_id,
+                            observed_tokens_per_kchars: density,
+                            compaction_count: self.compaction_count as i64,
+                            updated_at,
+                        },
+                    );
+                }
+            }
             self.compaction_consecutive_failures = 0;
             self.compaction_backoff_until_round = 0;
             // Wave 4 A1：L2 压缩生效后清空本回合 docx_op_catalog 去重缓存并复位计数，

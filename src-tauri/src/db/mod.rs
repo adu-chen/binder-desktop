@@ -611,6 +611,27 @@ const MIGRATIONS: &[Migration] = &[
                   ELSE 'manual'
               END;",
     },
+    Migration {
+        version: 31,
+        // SYS-AG-SESSION-FOUNDATION-01（BR-SYS-PERSIST-001 / A-SYS-I-P-01 §4）：
+        // 1) agent_session_checkpoints 持久化单会话 L2 滚动压缩检查点、PinnedRuntimeState 与实测 token 密度，
+        //    支撑无限会话、重启热重载与确定性续跑；与 AST 长期记忆表完全解耦；
+        // 2) agent_sessions 新增可选分支谱系列 parent_session_id / forked_from_turn_id，支撑 Session Fork。
+        sql: "CREATE TABLE IF NOT EXISTS agent_session_checkpoints (
+                  session_id                 TEXT PRIMARY KEY,
+                  workspace_id               TEXT NOT NULL,
+                  summary_md                 TEXT NOT NULL,
+                  pinned_state_json          TEXT NOT NULL DEFAULT '{}',
+                  covered_through_turn_id    TEXT,
+                  observed_tokens_per_kchars INTEGER,
+                  compaction_count           INTEGER NOT NULL DEFAULT 0,
+                  updated_at                 INTEGER NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS idx_agent_session_checkpoints_ws
+                  ON agent_session_checkpoints(workspace_id, updated_at);
+              ALTER TABLE agent_sessions ADD COLUMN parent_session_id TEXT;
+              ALTER TABLE agent_sessions ADD COLUMN forked_from_turn_id TEXT;",
+    },
 ];
 
 fn now_millis() -> i64 {
@@ -1363,5 +1384,54 @@ mod tests {
             )
             .unwrap();
         assert_eq!(hash_col_exists, 1);
+    }
+
+    // covers: BR-SYS-PERSIST-001
+    #[test]
+    fn migration_v31_adds_session_checkpoints_and_fork_lineage() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate_to(&mut conn, 30);
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws1','/w',1,0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO agent_sessions (session_id, workspace_id, title, mode, archived, open_index, is_active, created_at, updated_at, last_active_at) 
+             VALUES ('s-main','ws1','主会话','edit',0,0,1,10,10,10)",
+            [],
+        )
+        .unwrap();
+
+        assert_eq!(migrate(&mut conn).unwrap(), latest());
+        // 幂等复跑
+        assert_eq!(migrate(&mut conn).unwrap(), latest());
+
+        let lineage: (Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT parent_session_id, forked_from_turn_id FROM agent_sessions WHERE session_id='s-main'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(lineage, (None, None));
+
+        conn.execute(
+            "INSERT INTO agent_session_checkpoints 
+             (session_id, workspace_id, summary_md, pinned_state_json, covered_through_turn_id, observed_tokens_per_kchars, compaction_count, updated_at) 
+             VALUES ('s-main','ws1','## 目标\n测试','{\"plan\":[]}', 'turn-12', 420, 1, 100)",
+            [],
+        )
+        .unwrap();
+        let (summary, density, count): (String, Option<i64>, i64) = conn
+            .query_row(
+                "SELECT summary_md, observed_tokens_per_kchars, compaction_count FROM agent_session_checkpoints WHERE session_id='s-main'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert!(summary.contains("测试"));
+        assert_eq!(density, Some(420));
+        assert_eq!(count, 1);
     }
 }

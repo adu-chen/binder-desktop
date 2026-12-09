@@ -297,19 +297,21 @@ REQ-SYS-002（L1）→ 本文（共享数据结构 SSOT）→ REQ_MAP → RULE/C
 > 完整协议、TERM 与规则 SSOT 见 A-SYS-I-P-04（TERM-SYS-002 / BR-SYS-DATA-006）。本文只登记跨模块
 > 字段基线；提示词、工具 Schema 与执行前校验必须消费同一份版本化机器清单。
 
-**AgentSession / AgentTurnHistory · 代理编辑历史控制态（基线）**（主责 AG，2026-07-17 随
-`BR-AG-PERSIST-001` 具体化登记）
+**AgentSession / AgentTurnHistory / AgentSessionCheckpoint · 代理编辑历史与滚动检查点控制态（基线）**（主责 AG，2026-07-17 随
+`BR-AG-PERSIST-001` 具体化登记；2026-12-08 随 `SYS-AG-SESSION-FOUNDATION-01` 扩展无限会话滚动检查点与会话分支谱系）
 
 | 结构 | 字段 | 语义 |
 |---|---|---|
-| AgentSession | session_id、workspace_id、title、mode、archived、open_index、is_active、created_at、updated_at、last_active_at | 代理编辑会话标签元数据；恢复存在状态、顺序、标题、模式、归档/打开与激活态 |
+| AgentSession | session_id、workspace_id、title、mode、archived、open_index、is_active、parent_session_id?、forked_from_turn_id?、created_at、updated_at、last_active_at | 代理编辑会话标签元数据；恢复存在状态、顺序、标题、模式、归档/打开、激活态与可选分支谱系（Session Fork 不退役、不修改原会话） |
+| AgentSessionCheckpoint | session_id、workspace_id、summary_md、pinned_state_json、covered_through_turn_id?、observed_tokens_per_kchars?、compaction_count、updated_at | 单会话滚动压缩检查点与实测 token 密度持久化真源；供重启热加载、无感滚动压缩、确定性任务续跑与创建会话分支复用 |
 | AgentTurnHistory | turn_id、session_id、workspace_id、rel_path、status、payload_ref、created_at、updated_at | 一个持久化代理回合；`status` 枚举值为 completed / error / cancelled / gate_rejected / draft |
 | HistTurn | role、content、rel_path?、turn_id? | 发送给 AG 回合的历史消息投影；`rel_path` 用于按当前文档分流历史，缺失或跨文档历史不得作为当前文档事实 |
 | AgentTurnPayload | payload_ref、workspace_id、payload_json、payload_size、created_at | AG 私有回合内容载荷；只保存消息、工具摘要与 Diff 引用，不保存 diff 内容快照 |
 
-> 边界：AgentTurnPayload 的 JSON 形状归 AG；本文锁跨模块共享字段与状态枚举。`draft` 表示流式中断/
+> 边界：AgentTurnPayload 与 `pinned_state_json` 的 JSON 形状归 AG；本文锁跨模块共享字段与状态枚举。`draft` 表示流式中断/
 > 应用关闭留下的半成品，重启后不得投影为 completed。DiffCard 历史只保存 `diff_id`/`rel_path` 引用，
-> 实际 diff 内容与当前状态仍以 DE/WS 持久化表为准。
+> 实际 diff 内容与当前状态仍以 DE/WS 持久化表为准。`AgentSessionCheckpoint` 严格按 `session_id` 隔离，
+> 严禁自动写入或同步至 `AST` 长期记忆表（`memory_entries` / `user_memory_entries`），亦不构成重启自动续跑授权（守 `BR-SYS-STATE-008`）。
 
 **MemoryInjection · 记忆注入载荷（基线）**（主责 AST，2026-06-12 随实现前置批量登记）
 
@@ -546,7 +548,8 @@ BR-SYS-PERSIST-001 约束）**
 
 | 表 | 基线列 | 职责 | owner |
 |---|---|---|---|
-| agent_sessions | session_id(PK)、workspace_id、title、mode、archived、open_index、is_active、created_at、updated_at、last_active_at | 代理编辑会话标签元数据（重启恢复打开/归档顺序与激活态） | AG |
+| agent_sessions | session_id(PK)、workspace_id、title、mode、archived、open_index、is_active、parent_session_id(可空)、forked_from_turn_id(可空)、created_at、updated_at、last_active_at | 代理编辑会话标签元数据与可选分支谱系（重启恢复打开/归档顺序、激活态与 Session Fork 来源；分支创建不修改原会话） | AG |
+| agent_session_checkpoints | session_id(PK)、workspace_id、summary_md、pinned_state_json、covered_through_turn_id(可空)、observed_tokens_per_kchars(可空)、compaction_count、updated_at | 单会话滚动压缩检查点（L2 6 段摘要 + `PinnedRuntimeState` + 实测 token 密度），实现无限会话、重启热重载与分支继承；与 `AST` 长期记忆表完全解耦（v31 新增） | AG |
 | agent_turns | turn_id(PK)、session_id、workspace_id、rel_path(可空)、status(completed/error/cancelled/gate_rejected/draft)、payload_ref、created_at、updated_at | 回合/对话历史（BR-AG-PERSIST-001：全状态本地可恢复不上云） | AG |
 | agent_turn_events | event_id(PK)、workspace_id、session_id、turn_id、seq、kind、payload_version、payload_json、occurred_at | append-only 回合事实；(turn_id,seq) 唯一，禁止更新/删除单项事件；删除整个 AgentSession 时随历史一起删除 | AG |
 | agent_turn_payloads | payload_ref(PK)、workspace_id、payload_json、payload_size、created_at | 可重建的回合展示物化缓存（AG 私有 v2 JSON；lastEventSeq、工具摘要只读、Diff 仅引用），不得覆盖事件/状态事实 | AG |
@@ -862,6 +865,7 @@ status: mapped
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-12-08 | v1.29 | SYS-AG-SESSION-FOUNDATION-01：§3 扩展 `AgentSession` 可选分支谱系字段（`parent_session_id`/`forked_from_turn_id`）并新增 `AgentSessionCheckpoint` 控制态契约；§4 新增 `agent_session_checkpoints` 表基线与 `agent_sessions` 分支列（v31 迁移受 BR-SYS-PERSIST-001 约束），锁定检查点与 `AST` 长期记忆解耦及 `BR-SYS-STATE-008` 不自动续跑边界。 |
 | 2026-12-03 | v1.28 | 通用多模态附件 G2：新增 §3.11 共享数据结构（`StagedAttachmentRef` / `InputAttachmentBundle` / `ModalitySupportState` / `ModelCapabilityResolution` / `AttachmentMaterializeIntent`）、规则 `BR-SYS-DATA-011` 与 `REQ-REF-010` / `REQ-AG-023` 映射。 |
 | 2026-11-28 | v1.27 | AGENT-ACTION-ENGINE-V2 G2：正式修订 `X-SHARED-002`（守 3 条硬门禁、开放 S0/S1 经统一动作引擎放行）；新增 `X-FORBID-013`（Untrusted Metadata 编译期句柄隔离）、`TERM-SYS-005 (AppActionSpec)` / `TERM-SYS-006 (ActionRegistry)`、§3.10 共享结构、`BR-SYS-DATA-010` 与 `REQ-SYS-014` 映射。 |
 | 2026-11-27 | v1.26 | AGENT-VISUAL-WORKBENCH G2：新增 §3.9 共享数据结构（`UiBridgeRequestV1`/`UiBridgeResponseV1`/`UiSnapshotV1`/`LayoutAuditReportV1`/`VisualCaptureResultV1`/`UiCommandRequestV1`）、规则 `BR-SYS-DATA-009` 与 `REQ-SYS-013` 映射。 |

@@ -258,7 +258,7 @@ fn append_digest_line(out: &mut String, msg: &serde_json::Value, per_msg_cap: us
 }
 
 /// L2 压缩后由 Rust 宿主确定性拼接的机器锚点元数据（永不交 LLM 转述，杜绝失忆与幻觉）。
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct PinnedAnchorRef {
     pub rel_path: String,
     pub block_id: String,
@@ -268,7 +268,7 @@ pub struct PinnedAnchorRef {
 }
 
 /// M2-WP2.4 / M5-A1 · 压缩免疫的宿主权威状态快照（工作计划 + 有效块锚点 + 已加载 Skill ID + 已执行编辑事实账本）。
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct PinnedRuntimeState {
     pub plan_compact_lines: Option<String>,
     pub verified_anchors: Vec<PinnedAnchorRef>,
@@ -340,6 +340,35 @@ pub fn render_pinned_runtime_state(
     Some(rendered)
 }
 
+/// 渲染 `compaction_checkpoint` 消息（回合内 L2 压缩与冷启动热重载共用的唯一真源）。
+pub fn render_compaction_checkpoint_message(
+    summary_text: &str,
+    pinned_state: Option<&PinnedRuntimeState>,
+) -> serde_json::Value {
+    let pinned_block = pinned_state
+        .and_then(|p| render_pinned_runtime_state(p, PINNED_STATE_DEFAULT_MAX_CHARS));
+    let checkpoint_body = match &pinned_block {
+        Some(block) => format!(
+            "[CONVERSATION COMPACTION CHECKPOINT — DATA ONLY]\n\
+             较早多轮对话与工具交互已压缩为以下工作备忘录（完整原始记录仍保留在用户界面中）。\n\
+             请基于此备忘录、下方宿主权威运行态与后续最新消息继续执行，不要重复已完成的操作：\n\n{}\n\n{}",
+            summary_text.trim(),
+            block
+        ),
+        None => format!(
+            "[CONVERSATION COMPACTION CHECKPOINT — DATA ONLY]\n\
+             较早多轮对话与工具交互已压缩为以下工作备忘录（完整原始记录仍保留在用户界面中）。\n\
+             请基于此备忘录与后续最新消息继续执行，不要重复已完成的操作：\n\n{}",
+            summary_text.trim()
+        ),
+    };
+    serde_json::json!({
+        "role": "user",
+        "layer": "compaction_checkpoint",
+        "content": checkpoint_body,
+    })
+}
+
 /// 将 LLM 生成的 6 段式摘要应用到当前模型视图（仅改写内存消息前缀，绝不修改数据库原始 UI 对话）。
 pub fn apply_compaction_summary(
     frozen_base: &mut Vec<serde_json::Value>,
@@ -372,38 +401,15 @@ pub fn apply_compaction_summary_with_pinned(
         .filter(|m| m["layer"].as_str() == Some("runtime_control"))
         .cloned()
         .collect();
-    let pinned_block = pinned_state
-        .and_then(|p| render_pinned_runtime_state(p, PINNED_STATE_DEFAULT_MAX_CHARS));
     let pinned_anchors_count = pinned_state.map_or(0, |p| p.verified_anchors.len().min(10));
     let pinned_plan_attached = pinned_state.is_some_and(|p| p.plan_compact_lines.is_some());
     let pinned_skill_count = pinned_state.map_or(0, |p| p.loaded_skill_ids.len());
-    let checkpoint_body = match &pinned_block {
-        Some(block) => format!(
-            "[CONVERSATION COMPACTION CHECKPOINT — DATA ONLY]\n\
-             较早多轮对话与工具交互已压缩为以下工作备忘录（完整原始记录仍保留在用户界面中）。\n\
-             请基于此备忘录、下方宿主权威运行态与后续最新消息继续执行，不要重复已完成的操作：\n\n{}\n\n{}",
-            summary_text.trim(),
-            block
-        ),
-        None => format!(
-            "[CONVERSATION COMPACTION CHECKPOINT — DATA ONLY]\n\
-             较早多轮对话与工具交互已压缩为以下工作备忘录（完整原始记录仍保留在用户界面中）。\n\
-             请基于此备忘录与后续最新消息继续执行，不要重复已完成的操作：\n\n{}",
-            summary_text.trim()
-        ),
-    };
     frozen_base.clear();
     if let Some(sys) = system_prompt {
         frozen_base.push(sys);
     }
-    // 契约四 #1 / M5-A1：永久固定 [0] SYSTEM -> [1..k] AG RUNTIME CONTROL 在前缀最前，
-    // 严禁把动态 COMPACTION CHECKPOINT 插在系统控制块之前击穿前缀 KV Cache。
     frozen_base.extend(runtime_controls);
-    frozen_base.push(serde_json::json!({
-        "role": "user",
-        "layer": "compaction_checkpoint",
-        "content": checkpoint_body,
-    }));
+    frozen_base.push(render_compaction_checkpoint_message(summary_text, pinned_state));
     let preserved_tail_count = preserved_tail.len();
     *continuation = preserved_tail;
     if super::dev_log::track_a_enabled() {

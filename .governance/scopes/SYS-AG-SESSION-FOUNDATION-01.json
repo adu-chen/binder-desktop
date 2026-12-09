@@ -1,0 +1,24 @@
+{
+  "id": "SYS-AG-SESSION-FOUNDATION-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "COMPLETED",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类拍板推进无限会话优化两单方案，要求 SYS 先行落地 Wave 0 契约与 Schema 底座并向 AG 组发出并行开发治理单。",
+  "issue_trace": ".governance/issues/SYS-AG-SESSION-FOUNDATION-01.md",
+  "scope_reason": "Wave 0 系统底座契约与 Schema 冻结：A-SYS-I-P-01 登记 AgentSessionCheckpoint 与 AgentSession 分支谱系字段；workspace.db 新增 v31 迁移（agent_session_checkpoints 表 + agent_sessions.parent_session_id / forked_from_turn_id 列）并补全升级单测；同步产出 AG 组两张并行治理单（AG-SESSION-INFINITY-01、AG-SESSION-UX-FORK-01）。forbidden_files 依 DEBT-GOV-014 留空。",
+  "allowed_files": [
+    ".governance/issues/SYS-AG-SESSION-FOUNDATION-01.md",
+    ".governance/scopes/SYS-AG-SESSION-FOUNDATION-01.json",
+    ".governance/issues/AG-SESSION-INFINITY-01.md",
+    ".governance/scopes/AG-SESSION-INFINITY-01.json",
+    ".governance/issues/AG-SESSION-UX-FORK-01.md",
+    ".governance/scopes/AG-SESSION-UX-FORK-01.json",
+    "docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    "src-tauri/src/db/mod.rs"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": []
+}

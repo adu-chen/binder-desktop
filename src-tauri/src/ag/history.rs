@@ -28,6 +28,32 @@ pub struct AgentSessionRecord {
     pub created_at: i64,
     pub updated_at: i64,
     pub last_active_at: Option<i64>,
+    /// Session Fork 谱系（v31）：来源会话 id；旧记录为 None。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_session_id: Option<String>,
+    /// Session Fork 谱系（v31）：分支锚定的来源回合 id；旧记录为 None。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forked_from_turn_id: Option<String>,
+}
+
+/// 单会话滚动压缩检查点（`A-SYS-I-P-01 §3/§4` · `agent_session_checkpoints` v31）。
+/// 与 AST 长期记忆完全解耦：只承载本会话的 L2 摘要、宿主权威运行态与实测 token 密度。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSessionCheckpointRecord {
+    pub session_id: String,
+    pub workspace_id: String,
+    pub summary_md: String,
+    /// `PinnedRuntimeState` 的 JSON 字符串（`{}` 表示无固定态）。
+    pub pinned_state_json: String,
+    /// 已被摘要覆盖的最后一个回合 id；None 表示尚无轮次被覆盖。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covered_through_turn_id: Option<String>,
+    /// TokenMeter 实测密度（tokens / 千字符）；None 表示尚未观测到真实用量。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_tokens_per_kchars: Option<u32>,
+    pub compaction_count: i64,
+    pub updated_at: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -299,7 +325,7 @@ pub fn list_sessions(
     workspace_id: &str,
 ) -> rusqlite::Result<AgentSessionsResponse> {
     let mut stmt = conn.prepare(
-        "SELECT session_id, workspace_id, title, mode, archived, open_index, is_active, created_at, updated_at, last_active_at \
+        "SELECT session_id, workspace_id, title, mode, archived, open_index, is_active, created_at, updated_at, last_active_at, parent_session_id, forked_from_turn_id \
          FROM agent_sessions WHERE workspace_id = ?1 ORDER BY open_index ASC, created_at ASC",
     )?;
     let rows = stmt.query_map([workspace_id], |r| {
@@ -314,6 +340,8 @@ pub fn list_sessions(
             created_at: r.get(7)?,
             updated_at: r.get(8)?,
             last_active_at: r.get(9)?,
+            parent_session_id: r.get(10)?,
+            forked_from_turn_id: r.get(11)?,
         })
     })?;
     let sessions: Vec<AgentSessionRecord> = rows.collect::<rusqlite::Result<_>>()?;
@@ -589,18 +617,128 @@ pub fn delete_session(
         "DELETE FROM agent_turns WHERE workspace_id = ?1 AND session_id = ?2",
         params![workspace_id, session_id],
     )?;
+    // 级联清理检查点，避免删除会话后留下孤儿检查点（后续同 id 会话被旧摘要污染）。
+    let deleted_checkpoints = tx.execute(
+        "DELETE FROM agent_session_checkpoints WHERE workspace_id = ?1 AND session_id = ?2",
+        params![workspace_id, session_id],
+    )?;
     let deleted_sessions = tx.execute(
         "DELETE FROM agent_sessions WHERE workspace_id = ?1 AND session_id = ?2",
         params![workspace_id, session_id],
     )?;
     tx.commit()?;
     super::attachments::cleanup_session_attachments(workspace_id, session_id);
+    let _ = deleted_checkpoints;
     Ok(AgentSessionDeleteResult {
         deleted_sessions,
         deleted_turns,
         deleted_payloads: deleted_payloads + deleted_effect_facts,
         deleted_events,
     })
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-PERSIST-001-QUERY-AG-AG-TURN-005
+ * type:     QUERY
+ * chain:    AG-TURN
+ * rules:    BR-AG-PERSIST-001
+ * term_ref: TERM-AG-001
+ * boundary: in=WorkspaceAndSessionId | out=OptionalSessionCheckpointRecord | effect=fs_read_only | does_not=readAstMemoryTables | consumer=BR-AG-PERSIST-001
+ */
+/// 读取会话最新滚动压缩检查点（无限会话热重载 / 手动压缩 / Session Fork 共用）。
+pub fn load_session_checkpoint(
+    conn: &Connection,
+    workspace_id: &str,
+    session_id: &str,
+) -> rusqlite::Result<Option<AgentSessionCheckpointRecord>> {
+    conn.query_row(
+        "SELECT session_id, workspace_id, summary_md, pinned_state_json, covered_through_turn_id, \
+                observed_tokens_per_kchars, compaction_count, updated_at \
+         FROM agent_session_checkpoints WHERE workspace_id = ?1 AND session_id = ?2",
+        params![workspace_id, session_id],
+        |r| {
+            Ok(AgentSessionCheckpointRecord {
+                session_id: r.get(0)?,
+                workspace_id: r.get(1)?,
+                summary_md: r.get(2)?,
+                pinned_state_json: r.get(3)?,
+                covered_through_turn_id: r.get(4)?,
+                observed_tokens_per_kchars: r
+                    .get::<_, Option<i64>>(5)?
+                    .and_then(|value| u32::try_from(value).ok()),
+                compaction_count: r.get(6)?,
+                updated_at: r.get(7)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-007
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-PERSIST-001
+ * term_ref: TERM-AG-001
+ * boundary: in=AgentSessionCheckpointRecord | out=PersistedCheckpointRow | effect=fs_write | does_not=writeAstMemoryTablesOrArchiveSessions | consumer=BR-AG-PERSIST-001
+ */
+/// 写入/覆盖会话检查点（`session_id` 主键幂等）；密度缺省时保留旧实测值，避免摘要写入清空密度先验。
+pub fn upsert_session_checkpoint(
+    conn: &Connection,
+    record: &AgentSessionCheckpointRecord,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO agent_session_checkpoints \
+           (session_id, workspace_id, summary_md, pinned_state_json, covered_through_turn_id, \
+            observed_tokens_per_kchars, compaction_count, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
+         ON CONFLICT(session_id) DO UPDATE SET \
+           workspace_id = excluded.workspace_id, \
+           summary_md = excluded.summary_md, \
+           pinned_state_json = excluded.pinned_state_json, \
+           covered_through_turn_id = excluded.covered_through_turn_id, \
+           observed_tokens_per_kchars = COALESCE( \
+             excluded.observed_tokens_per_kchars, agent_session_checkpoints.observed_tokens_per_kchars), \
+           compaction_count = excluded.compaction_count, \
+           updated_at = excluded.updated_at",
+        params![
+            record.session_id,
+            record.workspace_id,
+            record.summary_md,
+            record.pinned_state_json,
+            record.covered_through_turn_id,
+            record.observed_tokens_per_kchars.map(i64::from),
+            record.compaction_count,
+            record.updated_at,
+        ],
+    )?;
+    Ok(())
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-008
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-PERSIST-001
+ * term_ref: TERM-AG-001
+ * boundary: in=WorkspaceSessionIdAndMeasuredTokenDensity | out=UpdatedCheckpointRowCount | effect=fs_write | does_not=insertCheckpointWithoutSummary | consumer=BR-AG-PERSIST-001
+ */
+/// 回写 TokenMeter 实测密度（仅更新已存在的检查点行；无检查点时不插空摘要，避免污染）。
+pub fn update_session_token_density(
+    conn: &Connection,
+    workspace_id: &str,
+    session_id: &str,
+    density: usize,
+) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE agent_session_checkpoints \
+         SET observed_tokens_per_kchars = ?3, updated_at = ?4 \
+         WHERE workspace_id = ?1 AND session_id = ?2",
+        params![workspace_id, session_id, density as i64, now_millis()],
+    )
 }
 
 pub fn soft_archive_over_limit(
@@ -1220,5 +1358,126 @@ mod tests {
         assert_eq!(assistant.started_at, Some(1_765_000_000_000));
         assert_eq!(assistant.completed_at, Some(1_765_000_018_500));
         assert_eq!(assistant.internal_continuation, Some(true));
+    }
+
+    // covers: BR-AG-PERSIST-001
+    #[test]
+    fn checkpoint_roundtrip_survives_reload_and_density_updates() {
+        let conn = fresh();
+        ensure_session(&conn, "ws1", "s-cp", "检查点", "edit", 0, true).unwrap();
+        assert!(load_session_checkpoint(&conn, "ws1", "s-cp")
+            .unwrap()
+            .is_none());
+        let record = AgentSessionCheckpointRecord {
+            session_id: "s-cp".to_string(),
+            workspace_id: "ws1".to_string(),
+            summary_md: "## 目标\n完成无限会话".to_string(),
+            pinned_state_json: "{\"plan\":[]}".to_string(),
+            covered_through_turn_id: Some("t-12".to_string()),
+            observed_tokens_per_kchars: Some(420),
+            compaction_count: 1,
+            updated_at: 1_000,
+        };
+        upsert_session_checkpoint(&conn, &record).unwrap();
+        // 覆盖写：compaction_count 递增、密度保留。
+        let updated = AgentSessionCheckpointRecord {
+            compaction_count: 2,
+            updated_at: 2_000,
+            ..record.clone()
+        };
+        upsert_session_checkpoint(&conn, &updated).unwrap();
+        let loaded = load_session_checkpoint(&conn, "ws1", "s-cp")
+            .unwrap()
+            .expect("检查点必须可热重载");
+        assert_eq!(loaded.compaction_count, 2);
+        assert_eq!(loaded.covered_through_turn_id.as_deref(), Some("t-12"));
+        assert_eq!(loaded.observed_tokens_per_kchars, Some(420));
+        assert_eq!(loaded.updated_at, 2_000);
+
+        // 实测密度回写只更新已有检查点行。
+        assert_eq!(
+            update_session_token_density(&conn, "ws1", "s-cp", 512).unwrap(),
+            1
+        );
+        assert_eq!(
+            load_session_checkpoint(&conn, "ws1", "s-cp")
+                .unwrap()
+                .unwrap()
+                .observed_tokens_per_kchars,
+            Some(512)
+        );
+        // 未发生检查点的会话不插空摘要。
+        ensure_session(&conn, "ws1", "s-empty", "空", "edit", 1, false).unwrap();
+        assert_eq!(
+            update_session_token_density(&conn, "ws1", "s-empty", 300).unwrap(),
+            0
+        );
+        assert!(load_session_checkpoint(&conn, "ws1", "s-empty")
+            .unwrap()
+            .is_none());
+        // 工作区隔离：其他 workspace 读不到。
+        assert!(load_session_checkpoint(&conn, "ws2", "s-cp").unwrap().is_none());
+    }
+
+    // covers: BR-AG-PERSIST-001
+    #[test]
+    fn delete_session_cascades_checkpoint_rows() {
+        let mut conn = fresh();
+        ensure_session(&conn, "ws1", "s-del", "待删", "edit", 0, true).unwrap();
+        upsert_session_checkpoint(
+            &conn,
+            &AgentSessionCheckpointRecord {
+                session_id: "s-del".to_string(),
+                workspace_id: "ws1".to_string(),
+                summary_md: "摘要".to_string(),
+                pinned_state_json: "{}".to_string(),
+                covered_through_turn_id: None,
+                observed_tokens_per_kchars: Some(300),
+                compaction_count: 1,
+                updated_at: 1,
+            },
+        )
+        .unwrap();
+        delete_session(&mut conn, "ws1", "s-del").unwrap();
+        assert!(load_session_checkpoint(&conn, "ws1", "s-del")
+            .unwrap()
+            .is_none());
+        let orphan: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM agent_session_checkpoints WHERE session_id='s-del'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(orphan, 0, "删除会话不得留下孤儿检查点");
+    }
+
+    // covers: BR-AG-PERSIST-001
+    #[test]
+    fn session_fork_lineage_roundtrips_and_defaults_to_none() {
+        let conn = fresh();
+        ensure_session(&conn, "ws1", "s-root", "主会话", "edit", 0, true).unwrap();
+        conn.execute(
+            "INSERT INTO agent_sessions \
+               (session_id, workspace_id, title, mode, archived, open_index, is_active, created_at, updated_at, last_active_at, parent_session_id, forked_from_turn_id) \
+             VALUES ('s-child','ws1','分支','edit',0,1,0,0,0,NULL,'s-root','t-7')",
+            [],
+        )
+        .unwrap();
+        let sessions = list_sessions(&conn, "ws1").unwrap();
+        let root = sessions
+            .sessions
+            .iter()
+            .find(|s| s.session_id == "s-root")
+            .unwrap();
+        assert_eq!(root.parent_session_id, None);
+        assert_eq!(root.forked_from_turn_id, None);
+        let child = sessions
+            .sessions
+            .iter()
+            .find(|s| s.session_id == "s-child")
+            .unwrap();
+        assert_eq!(child.parent_session_id.as_deref(), Some("s-root"));
+        assert_eq!(child.forked_from_turn_id.as_deref(), Some("t-7"));
     }
 }

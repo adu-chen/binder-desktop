@@ -1,0 +1,35 @@
+{
+  "id": "AG-SESSION-INFINITY-01",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "COMPLETED",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-08 人类裁决推进无限会话两单方案并由 SYS 发出 AG 组开发治理单（依赖 Wave 0 SYS-AG-SESSION-FOUNDATION-01 冻结的 v31 Schema）。",
+  "issue_trace": ".governance/issues/AG-SESSION-INFINITY-01.md",
+  "scope_reason": "单 1（AG 无限会话内核闭环）：基于 v31 agent_session_checkpoints 落地 L2 滚动压缩检查点与 TokenMeter 实测密度持久化及热重载；统一 context.rs 与 compaction.rs 前缀拓扑守住 KV-Cache（C4）；移除 agService.ts 前端 .slice(-30) 硬截断改为后端按 covered_through_turn_id 增量装配；补全 begin_resume_task_run 确定性续跑包（检查点 + task_plans/steps + pending_diffs）；删除会话时级联清理检查点。严格解耦 AST 长期记忆且严守 BR-SYS-STATE-008 不自动续跑。forbidden_files 依 DEBT-GOV-014 留空。",
+  "allowed_files": [
+    ".governance/issues/AG-SESSION-INFINITY-01.md",
+    ".governance/scopes/AG-SESSION-INFINITY-01.json",
+    "src-tauri/src/ag/compaction.rs",
+    "src-tauri/src/ag/token_meter.rs",
+    "src-tauri/src/ag/history.rs",
+    "src-tauri/src/ag/context.rs",
+    "src-tauri/src/ag/prompt_runtime.rs",
+    "src-tauri/src/ag/turn_prompt.rs",
+    "src-tauri/src/ag/turn_runtime.rs",
+    "src-tauri/src/ag/turn_loop_budget.rs",
+    "src-tauri/src/ag/turn_tool_loop.rs",
+    "src-tauri/src/ag/turn_loop_provider.rs",
+    "src-tauri/src/ag/task.rs",
+    "src/services/agService.ts",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [
+    "不得修改 src-tauri/src/db/mod.rs 或 docs/01_modules/SYS/**（已由 Wave 0 SYS-AG-SESSION-FOUNDATION-01 冻结）。",
+    "不得将 session checkpoint 自动写入 AST memory_entries / user_memory_entries，不得修改 src-tauri/src/ast/**。",
+    "不得新增冷历史 FTS 索引或 recall_session_history 工具。",
+    "不得修改 Composer.tsx / TaskRunDock.tsx（归单 2 AG-SESSION-UX-FORK-01，确保零冲突）。"
+  ],
+  "unresolved_items": []
+}

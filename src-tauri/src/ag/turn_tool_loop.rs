@@ -3012,7 +3012,25 @@ async fn run_round_loop<R: tauri::Runtime>(
     );
     let cancelled = ctx.cancelled.clone();
     let mut token_meter = ag::token_meter::TokenMeter::default();
-    token_meter.seed_observed_tokens_per_kchars(initial_observed_tokens_per_kchars);
+    // 无限会话热重载：内存无续跑态时，从会话检查点恢复实测 token 密度先验（BR-AG-PERSIST-001）。
+    let mut seeded_density = initial_observed_tokens_per_kchars;
+    if seeded_density.is_none() {
+        if let Ok(conn) = ctx.state.db.lock() {
+            seeded_density = ag::history::load_session_checkpoint(
+                &conn,
+                &ctx.workspace_id_for_turn,
+                &ctx.session_id,
+            )
+            .ok()
+            .flatten()
+            .and_then(|checkpoint| {
+                checkpoint
+                    .observed_tokens_per_kchars
+                    .map(|value| value as usize)
+            });
+        }
+    }
+    token_meter.seed_observed_tokens_per_kchars(seeded_density);
     let mut runner = TurnToolLoopRunner {
         emitter,
         ctx,

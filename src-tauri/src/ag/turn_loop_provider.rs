@@ -785,6 +785,17 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     // 展示用合计：输入按各轮 prompt 计费求和（含工具续轮），输出按 completion 求和。
                     self.usage_input_tokens += prompt_tokens as u64;
                     self.usage_observed = true;
+                    // 无限会话：实测 token 密度回写检查点（仅已有检查点时更新，不插空摘要）。
+                    if let Some(density) = self.token_meter.observed_tokens_per_kchars() {
+                        if let Ok(conn) = self.ctx.state.db.lock() {
+                            let _ = ag::history::update_session_token_density(
+                                &conn,
+                                &self.ctx.workspace_id_for_turn,
+                                &self.ctx.session_id,
+                                density,
+                            );
+                        }
+                    }
                 }
                 if let Some(completion_tokens) = ready.completion_tokens {
                     self.usage_output_tokens += completion_tokens as u64;

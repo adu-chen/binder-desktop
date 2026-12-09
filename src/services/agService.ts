@@ -1909,11 +1909,11 @@ async function startTurnWithOptions(
   const turnActiveDocPath = turnActiveDocTarget.relPath ?? undefined;
   let contextRevision = decision?.contextRevision ?? clarification?.contextRevision ?? 0;
 
-  // 本轮之前的对话历史（PI-AG-09B）：传后端按预算保留最近（drop 最旧）。取本轮 user 入栈前的快照。
+  // 本轮之前的对话历史（AG-SESSION-INFINITY-01）：不再前端硬截断（原 `.slice(-30)`），
+  // 完整交给后端按检查点 `covered_through_turn_id` 过滤 + 预算保留最近；UI 消息流保持 100% 完整。
   const history = (session?.messages ?? [])
     .filter((m) => m.turnId !== turnId && !m.error && m.turnStatus !== "draft" && m.content.trim()
       && !(m.role === "assistant" && (m.turnStatus === "error" || m.turnStatus === "gate_rejected")))
-    .slice(-30)
     .map((m) => ({
       workspaceId,
       sessionId,
