@@ -5,6 +5,14 @@ import type { GridRange } from "./LayoutIndex";
  * M5 · 稀疏工作表单元格缓存、合并区空间索引与选区聚合快显（TileCache）
  */
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-275
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RowAndColumnIndex | out=CellKey | does_not=own_decision
+ */
 export function cellKey(row: number, col: number): string {
   return `${row}:${col}`;
 }

@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T17:52:10.287Z -->
+<!-- 最后生成时间：2026-12-09T17:53:26.158Z -->
 
 ### 模块编码表
 
@@ -599,7 +599,7 @@
 | BR-AG-DATA-001 | DATA | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/block_ops.rs::long_block_ops_are_accepted_and_grouped_by_adjudication_group, src-tauri/src/ag/blocks.rs::read_context_normalizes_dot_and_case_paths_without_disk_fallback, src-tauri/src/ag/context.rs::prompt_package_v2_trace_changes_with_dynamic_source_and_records_truncation, src-tauri/src/ag/tool_exec.rs::read_cursor_normalizes_dot_slash_and_case_variants, src-tauri/src/ag/turn_prompt.rs::history_fitting_counts_escaping_and_keeps_current_request_references_and_receipts, src-tauri/src/ag/turn_runtime.rs::context_v2_missing_open_snapshot_never_reads_disk_even_through_path_alias, src/services/agRuntime.test.ts::closed cached sessions remain unavailable for the frozen turn, not ready snapshots, src/services/agRuntime.test.ts::createEmpty docx confirmation opens blank docx, updates activeTarget, and resumes ag_start_turn ready for docx_edit |
 | BR-AG-DATA-008 | DATA | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/tool_exec.rs::evidence_ledger_is_derived_from_runtime_context_and_successful_readonly_tools, src-tauri/src/ag/turn_loop_batch.rs::next_base_backfill_excludes_workbook_ops_and_requires_matching_active_snapshot_path, src-tauri/src/ag/turn_runtime.rs::agent_context_facts_fail_closed_on_logical_state_drift, src-tauri/src/ag/turn_runtime.rs::context_response_rejects_wrong_identity_duplicate_cancelled_and_late_delivery, src-tauri/src/ag/turn_runtime.rs::context_v2_missing_open_snapshot_never_reads_disk_even_through_path_alias, src-tauri/src/ag/turn_runtime.rs::context_v2_preview_facts_are_derived_and_bounded, src-tauri/src/ag/turn_runtime.rs::context_v2_strict_identity_availability_and_version_dispatch, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_v2_loading_editor_allows_chat_glob_and_only_reads_acquired_logical_state, src/services/agRuntime.test.ts::BDocx 快照统一采用 DocxUde 单一真值 docRevision + doc-v1-* hash，非 BDocx 保持原样, src/services/agRuntime.test.ts::closed cached sessions remain unavailable for the frozen turn, not ready snapshots, src/services/agRuntime.test.ts::context requests cannot cross session or survive a terminal event, src/services/agRuntime.test.ts::freezes LogicalState session facts, explicit selection, and proposal state without document body, src/services/agRuntime.test.ts::projects previewed cards as facts and omits queued previews, src/services/agRuntime.test.ts::v2 greeting freezes identity without serializing an unready rich editor, src/services/agRuntime.test.ts::仅汇总当前会话最近 3 条已裁决 accepted/rejected DiffCard 摘要并过滤 pending 与其他会话 |
 | BR-AG-OBS-001 | OBS | AG-TURN, AG-TOOL | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/target_set.rs::append_task_run_targets_with_trace_propagates_turn_id_and_falls_back_to_agent_turns, src-tauri/src/ag/tool_exec.rs::evidence_ledger_is_derived_from_runtime_context_and_successful_readonly_tools, src-tauri/src/ag/turn_events.rs::protocol_diagnostics_and_reconciliation_log_only_fixed_fields, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_long_history_survives_initial_and_tool_continuation_without_authority_change, src-tauri/src/ag/turn_runtime.rs::output_length_freezes_execution_and_delivers_one_failure_baseline_with_actual_capacity |
-| BR-AG-DATA-002 | DATA | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/assist_prompt.rs::assist_messages_cap_oversized_selection_and_prefix, src-tauri/src/ag/assist_prompt.rs::assist_messages_omit_host_internal_coordinates, src-tauri/src/ag/assist_prompt.rs::inline_message_prefers_refinement_base_text, src-tauri/src/ag/block_ops.rs::delete_node_allows_content_block_and_rejects_container, src-tauri/src/ag/block_ops.rs::insert_new_block_gets_fallback_unique_block_id, src-tauri/src/ag/compaction.rs::apply_compaction_summary_with_pinned_preserves_plan_anchors_and_loaded_skills, src-tauri/src/ag/context.rs::budget_ledger_matches_wire_unicode_escaping_and_unknown_layers, src-tauri/src/ag/context.rs::layer_order_is_fixed_and_matches_enum, src-tauri/src/ag/context.rs::prompt_package_v2_trace_changes_with_dynamic_source_and_records_truncation, src-tauri/src/ag/turn_loop_batch.rs::docx_op_catalog_dedup_resets_after_l2_compaction, src-tauri/src/ag/turn_loop_budget.rs::l2_compaction_dedup_reset_count_survives_audit_metadata_allowlist, src-tauri/src/ag/turn_prompt.rs::edit_resume_message_distinguishes_previewed_from_background_pending_proposals, src-tauri/src/ag/turn_prompt.rs::edit_resume_message_projects_only_this_session_pending_proposals, src-tauri/src/ag/turn_prompt.rs::model_visible_agent_context_facts_keeps_only_previewed_pending_previews, src-tauri/src/ag/turn_prompt.rs::production_history_assembly_preserves_long_prior_answer_without_a_second_budget, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_long_history_survives_initial_and_tool_continuation_without_authority_change, src-tauri/src/ag/turn_runtime.rs::preserve_prefix_on_decision_resume_keeps_segment1_prefix_byte_identical_and_appends_new_doc |
+| BR-AG-DATA-002 | DATA | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/assist_prompt.rs::assist_messages_cap_oversized_selection_and_prefix, src-tauri/src/ag/assist_prompt.rs::assist_messages_omit_host_internal_coordinates, src-tauri/src/ag/assist_prompt.rs::inline_message_prefers_refinement_base_text, src-tauri/src/ag/block_ops.rs::delete_node_allows_content_block_and_rejects_container, src-tauri/src/ag/block_ops.rs::insert_new_block_gets_fallback_unique_block_id, src-tauri/src/ag/compaction.rs::legacy_pinned_state_json_without_new_fields_deserializes, src-tauri/src/ag/context.rs::budget_ledger_matches_wire_unicode_escaping_and_unknown_layers, src-tauri/src/ag/context.rs::layer_order_is_fixed_and_matches_enum, src-tauri/src/ag/context.rs::prompt_package_v2_trace_changes_with_dynamic_source_and_records_truncation, src-tauri/src/ag/turn_loop_batch.rs::docx_op_catalog_dedup_resets_after_l2_compaction, src-tauri/src/ag/turn_loop_budget.rs::l2_compaction_dedup_reset_count_survives_audit_metadata_allowlist, src-tauri/src/ag/turn_prompt.rs::edit_resume_message_distinguishes_previewed_from_background_pending_proposals, src-tauri/src/ag/turn_prompt.rs::edit_resume_message_projects_only_this_session_pending_proposals, src-tauri/src/ag/turn_prompt.rs::model_visible_agent_context_facts_keeps_only_previewed_pending_previews, src-tauri/src/ag/turn_prompt.rs::production_history_assembly_preserves_long_prior_answer_without_a_second_budget, src-tauri/src/ag/turn_runtime.rs::fixed_runtime_long_history_survives_initial_and_tool_continuation_without_authority_change, src-tauri/src/ag/turn_runtime.rs::preserve_prefix_on_decision_resume_keeps_segment1_prefix_byte_identical_and_appends_new_doc |
 | BR-AG-STATE-004 | STATE | AG-TURN | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/turn_runtime.rs::runtime_profile_is_required_and_unknown_values_fail_closed |
 | BR-AG-STATE-003 | STATE | AG-ASSIST | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src-tauri/src/ag/assist.rs::dismiss_anchor_lost_and_terminals_frozen, src-tauri/src/ag/assist.rs::parse_underflow_remains_visible_to_caller, src-tauri/src/ag/assist.rs::parses_autocomplete_candidates_from_fenced_multiline_or_object_json, src-tauri/src/ag/assist.rs::parses_autocomplete_candidates_from_json_or_numbered_lines, src-tauri/src/ag/assist.rs::throttle_gate_request_present_accept_and_silent_paths, src-tauri/src/ag/assist_prompt.rs::autocomplete_message_keeps_json_candidate_contract, src/components/ag/AgentUI.test.tsx::does not pick while composing text, src/components/ag/AgentUI.test.tsx::ignores numeric picks outside editor keyboard scope, src/components/ag/AgentUI.test.tsx::keeps a visible empty state when generation returns no suggestions, src/components/ed/EditorCore.test.tsx::成功时经 ED apply 恰好一次并回写 accept, src/services/agRuntime.test.ts::finishes assist lifecycle with terminal event, src/services/agRuntime.test.ts::forwards assist anchor context and returns autocomplete candidates, src/sheet/sheetCore.test.ts::解析 TSV 并去除代码围栏, src/store/assistRuntime.test.ts::can keep the top placement adjacent with an explicit inline height, src/store/assistRuntime.test.ts::compresses only when the visible host boundary is genuinely narrow, src/store/assistRuntime.test.ts::debounces repeated assist triggers, src/store/assistRuntime.test.ts::drops returned content after the active assist session closes, src/store/assistRuntime.test.ts::flips autocomplete above the cursor near the lower boundary, src/store/assistRuntime.test.ts::ignores stale autocomplete suggestions after a newer request starts, src/store/assistRuntime.test.ts::keeps autocomplete failure reason for diagnostics, src/store/assistRuntime.test.ts::keeps the overlay inside a narrow visible boundary, src/store/assistRuntime.test.ts::keeps the preferred control width when the document anchor is visually zoomed, src/store/assistRuntime.test.ts::places autocomplete below the cursor by default, src/store/assistRuntime.test.ts::places inline assist above and centered on the selection, src/store/assistRuntime.test.ts::prefers end alignment for autocomplete when close to the right boundary, src/store/assistRuntime.test.ts::replaces inline request id for refine and ignores stale preview, src/store/assistRuntime.test.ts::updates only the current visual anchor during reposition, src/store/assistRuntime.test.ts::uses a compact inline height to keep the popover adjacent to the selection, src/store/assistRuntime.test.ts::uses end alignment when autocomplete would overflow to the right |
 | BR-AG-DATA-006 | DATA | AG-MODEL-CATALOG | docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md | registered | src/store/assistRuntime.test.ts::keeps source layering across preset defaults and byok additions, src/store/assistRuntime.test.ts::migrates the retired deepseek-pro preset to deepseek-v4-pro, src/store/assistRuntime.test.ts::replaces a colliding manual BYOK entry with cloud preset metadata |
@@ -2232,6 +2232,11 @@
 | UTIL-ED-ED-EDIT-087 | UTIL | [] | src/services/xlsxService.ts | 863 | - |
 | UTIL-ED-ED-EDIT-088 | UTIL | [] | src/services/xlsxService.ts | 883 | - |
 | UTIL-ED-ED-EDIT-094 | UTIL | [] | src/services/xlsxService.ts | 896 | - |
+| UTIL-ED-ED-EDIT-269 | UTIL | [] | src/sheet/export/SheetVisualExport.ts | 38 | - |
+| UTIL-ED-ED-EDIT-270 | UTIL | [] | src/sheet/export/SheetVisualExport.ts | 63 | - |
+| UTIL-ED-ED-EDIT-271 | UTIL | [] | src/sheet/export/SheetVisualExport.ts | 194 | - |
+| UTIL-ED-ED-EDIT-276 | UTIL | [] | src/sheet/interaction/AssistTableParse.ts | 22 | - |
+| UTIL-ED-ED-EDIT-277 | UTIL | [] | src/sheet/interaction/AssistTableParse.ts | 70 | - |
 | UTIL-ED-ED-EDIT-134 | UTIL | [] | src/sheet/interaction/SheetDataOps.ts | 37 | - |
 | UTIL-ED-ED-EDIT-135 | UTIL | [] | src/sheet/interaction/SheetDataOps.ts | 95 | - |
 | UTIL-ED-ED-EDIT-136 | UTIL | [] | src/sheet/interaction/SheetDataOps.ts | 149 | - |
@@ -2262,6 +2267,13 @@
 | UTIL-ED-ED-EDIT-124 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 652 | - |
 | UTIL-ED-ED-EDIT-125 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 681 | - |
 | UTIL-ED-ED-EDIT-126 | UTIL | [] | src/sheet/interaction/SheetInteractionUtils.ts | 708 | - |
+| UTIL-ED-ED-EDIT-280 | UTIL | [] | src/sheet/interaction/XlsxProposalSummary.ts | 47 | - |
+| UTIL-ED-ED-EDIT-278 | UTIL | [] | src/sheet/model/ConditionalFormatting.ts | 51 | - |
+| UTIL-ED-ED-EDIT-279 | UTIL | [] | src/sheet/model/ConditionalFormatting.ts | 113 | - |
+| UTIL-ED-ED-EDIT-272 | UTIL | [] | src/sheet/model/NumFmtEngine.ts | 27 | - |
+| UTIL-ED-ED-EDIT-273 | UTIL | [] | src/sheet/model/NumFmtEngine.ts | 148 | - |
+| UTIL-ED-ED-EDIT-274 | UTIL | [] | src/sheet/model/NumFmtEngine.ts | 655 | - |
+| UTIL-ED-ED-EDIT-275 | UTIL | [] | src/sheet/model/TileCache.ts | 9 | - |
 | BR-ED-STATE-001-RB-ED-ED-EDIT-002 | RB | BR-ED-STATE-001 | src/store/edStore.ts | 304 | - |
 | UTIL-ED-ED-EDIT-146 | UTIL | [] | src/store/edViewPrefsStore.ts | 50 | - |
 | UTIL-ED-ED-EDIT-147 | UTIL | [] | src/store/edViewPrefsStore.ts | 70 | - |
@@ -5887,16 +5899,16 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 56；Rust 内联测试文件 175；Rust 集成测试文件 2；测试用例约 2337。
+动态发现：前端测试文件 56；Rust 内联测试文件 175；Rust 集成测试文件 2；测试用例约 2341。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
 | CORE | high | 11 | 397 | component:2, governance:2, service:2, unit:5 | 2/2 → 2 |
-| SYS | critical | 64 | 1153 | component:6, integration:2, service:7, state:1, unit:48 | 4/4 → 3 |
+| SYS | critical | 64 | 1157 | component:6, integration:2, service:7, state:1, unit:48 | 4/4 → 3 |
 | WS | critical | 30 | 545 | component:2, integration:1, service:5, unit:22 | 3/3 → 2 |
 | ED | critical | 50 | 1141 | component:6, service:10, state:1, unit:33 | 30/30 → 30 |
 | DE | critical | 27 | 619 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
-| AG | critical | 101 | 1161 | component:3, governance:1, integration:2, service:4, state:1, unit:90 | 4/4 → 4 |
+| AG | critical | 101 | 1165 | component:3, governance:1, integration:2, service:4, state:1, unit:90 | 4/4 → 4 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
 | DOC | critical | 40 | 603 | component:2, service:2, unit:36 | 1/1 → 1 |
 | PRV | high | 13 | 310 | component:3, service:2, unit:8 | 3/3 → 3 |
@@ -6410,6 +6422,18 @@
 | UTIL-ED-ED-EDIT-266 | src/components/ed/OutlinePanel.tsx | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-267 | src/components/ed/OutlinePanel.tsx | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-268 | src/components/ed/OutlinePanel.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-269 | src/sheet/export/SheetVisualExport.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-270 | src/sheet/export/SheetVisualExport.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-271 | src/sheet/export/SheetVisualExport.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-272 | src/sheet/model/NumFmtEngine.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-273 | src/sheet/model/NumFmtEngine.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-274 | src/sheet/model/NumFmtEngine.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-275 | src/sheet/model/TileCache.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-276 | src/sheet/interaction/AssistTableParse.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-277 | src/sheet/interaction/AssistTableParse.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-278 | src/sheet/model/ConditionalFormatting.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-279 | src/sheet/model/ConditionalFormatting.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-280 | src/sheet/interaction/XlsxProposalSummary.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

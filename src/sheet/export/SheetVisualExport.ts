@@ -34,6 +34,14 @@ export type RangeVisualResult =
   | { ok: true; svg: string; width: number; height: number }
   | { ok: false; reason: string };
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-269
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawXmlText | out=XmlEscapedText | does_not=own_decision
+ */
 export function escapeXmlText(raw: string): string {
   return raw
     .replace(/&/g, "&amp;")
@@ -51,6 +59,14 @@ function colorOr(fallback: string, value: string | undefined): string {
 }
 
 /** 把选区渲染为矢量 SVG；超过 maxWidth/maxHeight 时整体等比缩放。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-270
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RangeVisualSourceAndGridRange | out=RangeSvgText | does_not=own_decision
+ */
 export function buildRangeSvg(
   source: RangeVisualCellSource,
   range: GridRange,
@@ -174,6 +190,14 @@ export function serializeSvgElement(element: Element): string {
   return raw.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-271
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SvgText | out=SvgDataUrl | does_not=own_decision
+ */
 export function svgDataUrl(svg: string): string {
   const bytes = new TextEncoder().encode(svg);
   let binary = "";

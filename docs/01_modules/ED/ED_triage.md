@@ -1954,3 +1954,99 @@ codes: UTIL-ED-ED-EDIT-268
 已采取动作: 保留纯工具标注；语义归调用方与 BR-ED-DATA-011 / BR-ED-DATA-003。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-269
+文件: src/sheet/export/SheetVisualExport.ts
+分类: VALID_EMPTY
+原因: escapeXmlText 为纯计算/序列化/解析函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；表格渲染与格式语义归调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-270
+文件: src/sheet/export/SheetVisualExport.ts
+分类: VALID_EMPTY
+原因: buildRangeSvg 为纯计算/序列化/解析函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；表格渲染与格式语义归调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-271
+文件: src/sheet/export/SheetVisualExport.ts
+分类: VALID_EMPTY
+原因: svgDataUrl 为纯计算/序列化/解析函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；表格渲染与格式语义归调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-272
+文件: src/sheet/model/NumFmtEngine.ts
+分类: VALID_EMPTY
+原因: excelSerialToDate 为纯计算/序列化/解析函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；表格渲染与格式语义归调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-273
+文件: src/sheet/model/NumFmtEngine.ts
+分类: VALID_EMPTY
+原因: splitFormatSections 为纯计算/序列化/解析函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；表格渲染与格式语义归调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-274
+文件: src/sheet/model/NumFmtEngine.ts
+分类: VALID_EMPTY
+原因: formatCellForCanvas 为纯计算/序列化/解析函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；表格渲染与格式语义归调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-275
+文件: src/sheet/model/TileCache.ts
+分类: VALID_EMPTY
+原因: cellKey 为纯计算/序列化/解析函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；表格渲染与格式语义归调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-276
+文件: src/sheet/interaction/AssistTableParse.ts
+分类: VALID_EMPTY
+原因: stripAssistCodeFence 为纯计算/序列化/解析函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；表格渲染与格式语义归调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-277
+文件: src/sheet/interaction/AssistTableParse.ts
+分类: VALID_EMPTY
+原因: parseAssistTableText 为纯计算/序列化/解析函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；表格渲染与格式语义归调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-278
+文件: src/sheet/model/ConditionalFormatting.ts
+分类: VALID_EMPTY
+原因: rangeContainsCell 为纯计算/序列化/解析函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；表格渲染与格式语义归调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-279
+文件: src/sheet/model/ConditionalFormatting.ts
+分类: VALID_EMPTY
+原因: evaluateConditionalFormats 为纯计算/序列化/解析函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；表格渲染与格式语义归调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-280
+文件: src/sheet/interaction/XlsxProposalSummary.ts
+分类: VALID_EMPTY
+原因: summarizeXlsxProposalChanges 为纯计算/序列化/解析函数（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；表格渲染与格式语义归调用方。
+需要人类介入: 否
+已解决: 否

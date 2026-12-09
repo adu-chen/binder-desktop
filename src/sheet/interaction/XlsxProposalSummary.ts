@@ -43,6 +43,14 @@ function countEntries(value: Record<string, number> | null | undefined): number 
   return value && typeof value === "object" ? Object.keys(value).length : 0;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-280
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=XlsxProposalChangeSource | out=XlsxProposalSummary | does_not=own_decision
+ */
 export function summarizeXlsxProposalChanges(
   source: XlsxProposalChangeSource,
 ): XlsxProposalChangeSummary {

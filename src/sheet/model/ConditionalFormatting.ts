@@ -47,6 +47,14 @@ export interface DataValidationRule {
   options: string[];
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-278
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=GridRangeAndCell | out=ContainsCellBoolean | does_not=own_decision
+ */
 export function rangeContainsCell(range: GridRange, row: number, col: number): boolean {
   return (
     row >= range.startRow &&
@@ -100,6 +108,14 @@ function computeRangeMinMax(
 
 /**
  * 预计算当前工作表所有生效条件格式的单元格视觉映射（O(规则单元格数)，避免渲染循环内重复扫范围）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-279
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SheetDataAndConditionalRules | out=ConditionalFormatResultMap | does_not=own_decision
  */
 export function evaluateConditionalFormats(
   data: SheetDataModel,

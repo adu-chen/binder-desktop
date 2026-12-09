@@ -23,6 +23,14 @@ export interface FormattedCellText {
 }
 
 /** Excel 1900/1904 序列号转 UTC Date（准确处理 Excel 1900 闰年历史兼容偏移）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-272
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ExcelSerialAndDateSystem | out=DateValueOrNull | does_not=own_decision
+ */
 export function excelSerialToDate(serial: number, date1904 = false): Date | null {
   if (!Number.isFinite(serial) || serial < 0 || serial > 2958465) return null;
   const epoch = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
@@ -136,6 +144,14 @@ interface FormatSection {
 }
 
 /** 按顶层 `;` 切分格式段（引号、方括号与反斜杠转义内部的 `;` 不切分）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-273
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NumberFormatText | out=FormatSectionList | does_not=own_decision
+ */
 export function splitFormatSections(format: string): string[] {
   if (!format) return [];
   const out: string[] = [];
@@ -634,6 +650,14 @@ function defaultFormatForStyle(style: XlsxStyleDef | undefined): string {
  * - 文本值命中第 4 段（`text`）时按 `@` 占位套用前后字面量；
  * - 数值按条件段优先、其次符号分段选择格式段，负数段自动取绝对值；
  * - 日期/时长与数值共用同一条件段选择逻辑。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-274
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=CellAndStyleAndColumnWidth | out=CanvasCellText | does_not=own_decision
  */
 export function formatCellForCanvas(
   cell: XlsxCell | undefined,

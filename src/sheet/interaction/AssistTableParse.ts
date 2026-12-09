@@ -18,6 +18,14 @@ export interface AssistTableParseResult {
 }
 
 /** 去掉 Markdown 代码围栏与行首尾空白（模型偶尔无视"不要围栏"）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-276
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=AssistRawText | out=UnfencedText | does_not=own_decision
+ */
 export function stripAssistCodeFence(raw: string): string {
   const lines = raw.replace(/\r\n?/g, "\n").split("\n");
   if (lines.length >= 2 && /^\s*```/.test(lines[0] ?? "")) {
@@ -58,6 +66,14 @@ function isMarkdownSeparator(line: string): boolean {
   return cells.length > 0 && cells.every((cell) => /^:?-{2,}:?$/.test(cell.trim()));
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-277
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=AssistTableText | out=ParsedAssistTable | does_not=own_decision
+ */
 export function parseAssistTableText(
   raw: string,
   maxRows: number = DEFAULT_MAX_ROWS,
