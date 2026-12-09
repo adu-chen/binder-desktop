@@ -1,0 +1,157 @@
+---
+文档编号：ED-X-R-18
+文档状态：A
+负责模块：ED
+文档职责：编辑器分页与布局空规则工具分类
+上游约束：ADU.md、A-ED-M-T-01_编辑器技术设计.md
+直接承接：src/documentLayout 分页几何空规则代码块
+使用边界：仅登记现存空规则代码块，不定义分页算法标准
+变更要求：符号或路径迁移须同步记录
+---
+
+# ED triage
+
+codes: UTIL-ED-ED-EDIT-001
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: effectiveTopPx 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-002
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: canvasContentTopPx 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-003
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: effectiveBottomPx 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-004
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: sectionGridPitchPt 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-005
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: docGridPitchPt 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-006
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: sectionCharSpacePt 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-007
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: docCharSpacePt 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-008
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: sectionColumns 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-009
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: explicitSectionColumnWidths 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-010
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: sectionColGeom 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-011
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: sectionBidi 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-012
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: columnLayoutSpecs 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-013
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: sectionWidthSpecs 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-014
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: sectionGridPitchSpecs 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-015
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: sectionCharSpaceSpecs 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-016
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: vAlignShiftSpecs 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-017
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: sectionGeoms 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-018
+文件: src/documentLayout/pagination-sections.ts
+分类: VALID_EMPTY
+原因: liveSections 为纯几何计算（页边距/栏宽/网格/字符间距），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页策略与结果校验归调用方与 BR-ED-DATA 系列规则。
+需要人类介入: 否
+已解决: 否
+

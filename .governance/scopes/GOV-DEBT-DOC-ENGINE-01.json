@@ -14,12 +14,15 @@
     "docs/01_modules/DOC/DOC_triage.md",
     "docs/00_core/A-CORE-C-R-01_ADUS.md",
     ".governance/block-unannotated-baseline.json",
-    "src/docxEngine/parse-props.ts"
+    "src/docxEngine/parse-props.ts",
+    "src/documentLayout/pagination-sections.ts",
+    "docs/01_modules/ED/ED_triage.md"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 3-5 共 245 条未标注符号待处理（v2SessionStore 26、pagination-sections 19、其余 200）。",
-    "批次 2（parse-props 44 条）已交付，UTIL 判定依据为该文件头的 pure readers 声明；含策略分支的文件仍需逐函数复核。"
+    "批次 4-5 共 226 条未标注符号待处理（v2SessionStore 26、其余 200）。",
+    "批次 3（pagination-sections 19 条）已交付：18 UTIL + 1 EFFECT（assignSections 绑定 BR-ED-DATA-003）。",
+    "含策略分支的文件仍需逐函数复核，不整文件机械判定。"
   ]
 }

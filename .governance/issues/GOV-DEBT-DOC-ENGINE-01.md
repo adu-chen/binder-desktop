@@ -18,8 +18,8 @@
 |---|---|---|---|
 | **1（已交付）** | `src/docxEngine/xml-utils.ts` | 14 | UTIL + VALID_EMPTY（XML 节点读取/序列化/转义） |
 | **2（已交付）** | `src/docxEngine/parse-props.ts` | 44 | UTIL + VALID_EMPTY：文件头声明为 pure readers；42 个唯一函数 + 2 个重载签名 = 44 块 |
-| 3 | `src/docxEngine/v2SessionStore.ts` | 26 | 状态存储，需绑定 `BR-CORE-STATE-*` / `BR-ED-DATA-*` |
-| 4 | `src/documentLayout/pagination-sections.ts` | 19 | 布局计算，纯函数为主 |
+| **3（已交付）** | `src/documentLayout/pagination-sections.ts` | 19 | 18 UTIL + 1 EFFECT：`assignSections` 写 block.section，绑定 `BR-ED-DATA-003` |
+| 4 | `src/docxEngine/v2SessionStore.ts` | 26 | 状态存储，需绑定 `BR-CORE-STATE-*` / `BR-ED-DATA-*` |
 | 5 | 其余 45 个文件 | 200 | 按文件规模推进 |
 
 ## 3. 批次 1 明细

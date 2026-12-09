@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T15:15:36.320Z -->
+<!-- 最后生成时间：2026-12-09T15:17:43.784Z -->
 
 ### 模块编码表
 
@@ -1589,6 +1589,25 @@
 | BR-ED-DATA-003-RB-ED-ED-EDIT-040 | RB | BR-ED-DATA-003 | src/documentLayout/pagination-loop.ts | 18 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-053, BR-PRV-DATA-002-RB-ED-ED-EDIT-053 | RB | BR-ED-DATA-003, BR-PRV-DATA-002 | src/documentLayout/pagination-measure.ts | 24 | PRV-VIEW |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-050, BR-PRV-DATA-002-RB-ED-ED-EDIT-050 | RB | BR-ED-DATA-003, BR-PRV-DATA-002 | src/documentLayout/pagination-sections.ts | 16 | PRV-VIEW |
+| UTIL-ED-ED-EDIT-001 | UTIL | [] | src/documentLayout/pagination-sections.ts | 41 | - |
+| UTIL-ED-ED-EDIT-002 | UTIL | [] | src/documentLayout/pagination-sections.ts | 61 | - |
+| UTIL-ED-ED-EDIT-003 | UTIL | [] | src/documentLayout/pagination-sections.ts | 78 | - |
+| UTIL-ED-ED-EDIT-004 | UTIL | [] | src/documentLayout/pagination-sections.ts | 92 | - |
+| UTIL-ED-ED-EDIT-005 | UTIL | [] | src/documentLayout/pagination-sections.ts | 113 | - |
+| UTIL-ED-ED-EDIT-006 | UTIL | [] | src/documentLayout/pagination-sections.ts | 143 | - |
+| UTIL-ED-ED-EDIT-007 | UTIL | [] | src/documentLayout/pagination-sections.ts | 162 | - |
+| UTIL-ED-ED-EDIT-008 | UTIL | [] | src/documentLayout/pagination-sections.ts | 178 | - |
+| UTIL-ED-ED-EDIT-009 | UTIL | [] | src/documentLayout/pagination-sections.ts | 202 | - |
+| UTIL-ED-ED-EDIT-010 | UTIL | [] | src/documentLayout/pagination-sections.ts | 217 | - |
+| UTIL-ED-ED-EDIT-011 | UTIL | [] | src/documentLayout/pagination-sections.ts | 254 | - |
+| UTIL-ED-ED-EDIT-012 | UTIL | [] | src/documentLayout/pagination-sections.ts | 274 | - |
+| UTIL-ED-ED-EDIT-013 | UTIL | [] | src/documentLayout/pagination-sections.ts | 371 | - |
+| UTIL-ED-ED-EDIT-014 | UTIL | [] | src/documentLayout/pagination-sections.ts | 436 | - |
+| UTIL-ED-ED-EDIT-015 | UTIL | [] | src/documentLayout/pagination-sections.ts | 473 | - |
+| UTIL-ED-ED-EDIT-016 | UTIL | [] | src/documentLayout/pagination-sections.ts | 506 | - |
+| UTIL-ED-ED-EDIT-017 | UTIL | [] | src/documentLayout/pagination-sections.ts | 554 | - |
+| UTIL-ED-ED-EDIT-018 | UTIL | [] | src/documentLayout/pagination-sections.ts | 626 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-358 | EFFECT | BR-ED-DATA-003 | src/documentLayout/pagination-sections.ts | 663 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-051, BR-PRV-DATA-002-RB-ED-ED-EDIT-051 | RB | BR-ED-DATA-003, BR-PRV-DATA-002 | src/documentLayout/pagination-slices.ts | 224 | PRV-VIEW |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-034 | RB | BR-ED-DATA-003 | src/documentLayout/resources.ts | 3 | - |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-030 | RB | BR-DOC-DATA-002 | src/documentLayout/semantics.ts | 296 | - |
@@ -3265,6 +3284,7 @@
 | BR-ED-DATA-003-RB-ED-ED-EDIT-040 | RB | ED-EDIT | src/documentLayout/pagination-loop.ts | 18 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-053, BR-PRV-DATA-002-RB-ED-ED-EDIT-053 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-measure.ts | 24 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-050, BR-PRV-DATA-002-RB-ED-ED-EDIT-050 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-sections.ts | 16 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-358 | EFFECT | ED-EDIT | src/documentLayout/pagination-sections.ts | 663 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-051, BR-PRV-DATA-002-RB-ED-ED-EDIT-051 | RB | ED-EDIT, PRV-VIEW | src/documentLayout/pagination-slices.ts | 224 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-034 | RB | ED-EDIT | src/documentLayout/resources.ts | 3 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-036 | RB | ED-EDIT | src/documentLayout/semantics.ts | 537 |
@@ -5131,6 +5151,25 @@
 | UTIL-DOC-DOC-CONVERT-390 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-391 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
 | UTIL-DOC-DOC-CONVERT-392 | src/docxEngine/parse-props.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-001 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-002 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-003 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-004 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-005 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-006 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-007 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-008 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-009 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-010 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-011 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-012 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-013 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-014 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-015 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-016 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-017 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-018 | src/documentLayout/pagination-sections.ts | VALID_EMPTY | 否 |
+| EFFECT-ED-ED-EDIT-358 | src/documentLayout/pagination-sections.ts | CALLER_OWNS_RULE | 否 |
 
 ### 标注延期汇总
 

@@ -37,6 +37,14 @@ export function sectionPageBox(set: SectionSettings): {
 }
 
 /** Body top = max(marginTop, headerDist + header height) */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-001
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SectionSettingsAndHeaderHeightPx | out=EffectiveTopMarginPx | does_not=own_decision
+ */
 export function effectiveTopPx(set: SectionSettings, headerPx: number): number {
   const dist = twipsToPx(set.headerDist ?? 720)
   return Math.max(twipsToPx(set.marginTop), headerPx > 0 ? dist + headerPx : 0)
@@ -49,6 +57,14 @@ export function effectiveTopPx(set: SectionSettings, headerPx: number): number {
  * sectPr's; measuring against the last section shifted every virtual coordinate
  * by the difference and the preview cut each page that many px early.
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-002
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocumentSectionsAndHeaderHeightPx | out=CanvasContentTopPx | does_not=own_decision
+ */
 export function canvasContentTopPx(
   sections: SectionInfo[],
   section: SectionSettings,
@@ -58,12 +74,28 @@ export function canvasContentTopPx(
 }
 
 /** Body bottom margin = max(marginBottom, footerDist + footer height) */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-003
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SectionSettingsAndFooterHeightPx | out=EffectiveBottomMarginPx | does_not=own_decision
+ */
 export function effectiveBottomPx(set: SectionSettings, footerPx: number): number {
   const dist = twipsToPx(set.footerDist ?? 720)
   return Math.max(twipsToPx(set.marginBottom), footerPx > 0 ? dist + footerPx : 0)
 }
 
 /** Typed line-grid pitch (pt) of one section (w:docGrid lines/linesAndChars), else null */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-004
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SectionInfo | out=DocGridPitchPointsOrNull | does_not=own_decision
+ */
 export function sectionGridPitchPt(s: SectionInfo): number | null {
   const g = s.settings.docGrid
   if (!g || (g.type !== 'lines' && g.type !== 'linesAndChars') || !g.linePitch) return null
@@ -76,6 +108,14 @@ export function sectionGridPitchPt(s: SectionInfo): number | null {
  * docs deliver per-section pitches through sectionGridPitchSpecs instead.
  * The value feeds .doc-page { --doc-grid-pitch } which line-height round(up)
  * expressions consume.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-005
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocumentSectionList | out=UniformGridPitchPointsOrNull | does_not=own_decision
  */
 export function docGridPitchPt(sections: SectionInfo[]): number | null {
   if (sections.length === 0) return null
@@ -99,6 +139,14 @@ export function docGridPitchPt(sections: SectionInfo[]): number | null {
  * modeled). Table cells and snapToGrid=0 paragraphs are spaced too; headers
  * and footers are not.
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-006
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SectionInfo | out=CharacterSpacingPoints | does_not=own_decision
+ */
 export function sectionCharSpacePt(s: SectionInfo): number {
   const g = s.settings.docGrid
   if (!g || g.type !== 'linesAndChars' || !g.charSpace) return 0
@@ -110,6 +158,14 @@ export function sectionCharSpacePt(s: SectionInfo): number {
  * nonzero value, else null. Feeds .doc-page { --doc-char-space }; mixed docs
  * deliver per-section values through sectionCharSpaceSpecs instead.
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-007
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocumentSectionList | out=UniformCharacterSpacingPointsOrNull | does_not=own_decision
+ */
 export function docCharSpacePt(sections: SectionInfo[]): number | null {
   if (sections.length === 0) return null
   const v = sectionCharSpacePt(sections[0])
@@ -118,6 +174,14 @@ export function docCharSpacePt(sections: SectionInfo[]): number | null {
 }
 
 /** Column count of a section (w:cols w:num; covers equal and explicit-width columns) */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-008
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SectionInfo | out=ColumnCount | does_not=own_decision
+ */
 export function sectionColumns(s: SectionInfo): number {
   return Math.max(1, s.settings.columns ?? 1)
 }
@@ -134,6 +198,14 @@ function explicitSectionColumns(section: SectionInfo) {
 }
 
 /** null denotes the standard equal-width layout; an empty list is an invalid explicit layout. */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-009
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SectionInfo | out=ExplicitColumnWidthListOrNull | does_not=own_decision
+ */
 export function explicitSectionColumnWidths(section: SectionInfo): number[] | null {
   return explicitSectionColumns(section)?.map(column => column.width) ?? null
 }
@@ -141,6 +213,14 @@ export function explicitSectionColumnWidths(section: SectionInfo): number[] | nu
 /** Section column geometry (px). Equal-width columns divide evenly per w:cols
  *  w:space (default 720 twips); w:equalWidth="0" reads the explicit w:col
  *  width/space list (falling back to even division when the list is absent). */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-010
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SectionInfo | out=SectionColumnGeometry | does_not=own_decision
+ */
 export function sectionColGeom(s: SectionInfo): {
   cols: number
   /** first column's width — the uniform width when equalWidth */
@@ -170,6 +250,14 @@ export function sectionColGeom(s: SectionInfo): {
 }
 
 /** RTL section (sectPr w:bidi): columns fill right-to-left (visual order only; engine indices stay logical) */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-011
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SectionInfo | out=RightToLeftSectionBoolean | does_not=own_decision
+ */
 export function sectionBidi(s: SectionInfo): boolean {
   return /<w:bidi(?:\s*\/>|\s+w:val="(?:1|true|on)")/.test(s.sectPrXml ?? '')
 }
@@ -181,6 +269,14 @@ export function sectionBidi(s: SectionInfo): boolean {
  * start's offset from the page start (negative for later columns/regions:
  * they pull up over the vacated stacked space). Blocks are placed whole by
  * their top; floated/eless blocks are skipped.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-012
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BlockBoxListAndPageSlicesAndSections | out=ColumnBlockPlacementList | does_not=own_decision
  */
 export function columnLayoutSpecs(
   blocks: BlockBox[],
@@ -271,6 +367,14 @@ function blockColumnWidth(el: HTMLElement, colW: number): number {
  * container-relative block would reflow there. Tables keep their inline min()
  * width and get the section geometry via --doc-content-w / --doc-margin-* instead.
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-013
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BlockBoxListAndSectionsAndSectionGeoms | out=ColumnWidthSpecList | does_not=own_decision
+ */
 export function sectionWidthSpecs(
   blocks: BlockBox[],
   sections: SectionInfo[],
@@ -328,6 +432,14 @@ export function sectionWidthSpecs(
  * inline opt-out untouched (the classes are distinct, so the skip is stable
  * across remeasure passes).
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-014
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BlockBoxListAndSections | out=GridPitchSpecList | does_not=own_decision
+ */
 export function sectionGridPitchSpecs(
   blocks: BlockBox[],
   sections: SectionInfo[],
@@ -357,6 +469,14 @@ export function sectionGridPitchSpecs(
  * sections without an effective charSpace simply carry no spec: with no
  * uniform injection present there is nothing to override.
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-015
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BlockBoxListAndSections | out=CharacterSpacingSpecList | does_not=own_decision
+ */
 export function sectionCharSpaceSpecs(
   blocks: BlockBox[],
   sections: SectionInfo[],
@@ -381,6 +501,14 @@ export function sectionCharSpaceSpecs(
  * (justified) keeps top alignment, as does a page where a block crosses either
  * boundary (shifting one half of a split block would tear it) and multi-column
  * pages.
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-016
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BlockBoxListAndPageSlicesAndSectionsAndGeoms | out=VerticalAlignShiftSpecList | does_not=own_decision
  */
 export function vAlignShiftSpecs(
   blocks: BlockBox[],
@@ -421,6 +549,14 @@ export function vAlignShiftSpecs(
  *  - continuous with changed page geometry (width/height change, e.g. landscape → portrait): forced break
  *  - nextPage/evenPage/oddPage: forced break
  *  - with hfHeights, oversized headers/footers squeeze body capacity
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-017
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocumentSectionListAndHeaderFooterHeights | out=SectionGeometryList | does_not=own_decision
  */
 export function sectionGeoms(
   sections: SectionInfo[],
@@ -486,6 +622,14 @@ export function sectionGeoms(
  * page setup). This is derived and doesn't mutate the authoritative sections state,
  * so undoing the deletion restores naturally; readSections rebuilds after saving.
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-018
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocumentSectionListAndBlockBoxList | out=LiveSectionList | does_not=own_decision
+ */
 export function liveSections(
   sections: SectionInfo[],
   blocks: BlockBox[],
@@ -515,6 +659,14 @@ export function liveSections(
 }
 
 /** Tag each block's owning section by the sections' block ranges (lastBlockIndex); new blocks without docxIndex inherit from the previous block */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-358
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=BlockBoxListAndSectionList | out=BlockBoxesAnnotatedWithSectionIndex | effect=memory | does_not=mutateDocumentModelOrDirtyState
+ */
 export function assignSections(blocks: BlockBox[], sections: SectionInfo[]): void {
   const ends = sections.map((s) => s.lastBlockIndex)
   let prev = 0
