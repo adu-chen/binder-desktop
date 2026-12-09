@@ -122,6 +122,14 @@ function measuredSectionIds(blocks: ReturnType<typeof flattenBlocks>, metadata: 
  * 编辑态版面透传：保留真实多栏与混排纸张配置；多栏跨页稳定性由 editorAdapter 的
  * 块级换栏/换页（keepLines）+ 闭环纸张校准（syncPageBackdropsToRealGaps）共同保证。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-156
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocumentLayoutMetadataOrUndefined | out=NormalizedLayoutMetadata | does_not=own_decision
+ */
 export function normalizeEditorLayoutMetadata(
   metadata: DocumentLayoutMetadata | undefined,
 ): DocumentLayoutMetadata | undefined {
@@ -162,6 +170,14 @@ function sectionGeometryDecorations(doc: PMNode, metadata?: DocumentLayoutMetada
 }
 
 /** 两个方案的分页缝结构是否相等。fill 是稳定 widget 上的 CSS 值，不属于 Decoration 身份。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-157
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageBreakPlanAndPageBreakPlan | out=BreaksEqualBoolean | does_not=own_decision
+ */
 export function sameBreaks(a: PageBreakPlan, b: PageBreakPlan): boolean {
   const frames = (p: PageBreakPlan) => p.pages?.map(({slice: _slice, ...frame}) => frame);
   if (JSON.stringify(a.placements) !== JSON.stringify(b.placements)) return false;
@@ -176,6 +192,14 @@ export function sameBreaks(a: PageBreakPlan, b: PageBreakPlan): boolean {
 }
 
 /** 两个完整切页方案近似相等（包含末页补白）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-158
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageBreakPlanAndPageBreakPlan | out=PlanEqualBoolean | does_not=own_decision
+ */
 export function samePlan(a: PageBreakPlan, b: PageBreakPlan): boolean {
   if (!sameBreaks(a, b)) return false;
   for (let i = 0; i < a.breaks.length; i++) {
@@ -201,6 +225,14 @@ function isValidParagraphLineBreak(doc: PMNode, pos: number): boolean {
 /**
  * 输入冻结期间同步映射 position 型分页计划。widget 使用 side:-1，因此断点也以 assoc=-1 映射；
  * 被删除或不再位于顶层普通段落内部的行间断点安全丢弃，不保留猜测位置。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-159
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageBreakPlanAndTransaction | out=RemappedPageBreakPlan | does_not=own_decision
  */
 export function mapPageBreakPlan(plan: PageBreakPlan, transaction: Transaction): PageBreakPlan {
   const breaks: PageBreak[] = [];
@@ -234,6 +266,14 @@ export function mapPageBreakPlan(plan: PageBreakPlan, transaction: Transaction):
 }
 
 /** 普通分页缝仅由分页结构驱动；末页补白改由 CSS 变量独立更新。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-160
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PreviousAndNextPageBreakPlan | out=RebuildDecorationsBoolean | does_not=own_decision
+ */
 export function shouldRebuildPageGapDecorations(previous: PageBreakPlan, next: PageBreakPlan): boolean {
   return !sameBreaks(previous, next);
 }
@@ -241,6 +281,14 @@ export function shouldRebuildPageGapDecorations(previous: PageBreakPlan, next: P
 /** 分页重测量只能由内容/几何等外部输入触发。
  * `plan` 提交本身会改变分页缝与末页补白的高度，若也作为测量输入便会形成
  * “重排 → 编辑器自身变高 → ResizeObserver → 再重排”的正反馈。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-161
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PaginationMeasureInput | out=ShouldMeasureBoolean | does_not=own_decision
+ */
 export function shouldMeasurePagination(input: {
   wasEnabled: boolean;
   enabled: boolean;
@@ -253,6 +301,14 @@ export function shouldMeasurePagination(input: {
 }
 
 /** 在下一次可用的测量帧结算布局失效。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-162
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PaginationMeasureInput | out=MeasureDelayMilliseconds | does_not=own_decision
+ */
 export function paginationMeasureDelay(input: {
   wasEnabled: boolean;
   enabled: boolean;
@@ -265,6 +321,14 @@ export function paginationMeasureDelay(input: {
 }
 
 /** 纸张几何是视图状态；相同值不得重置分页方案。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-163
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PageGeometryAndPageGeometry | out=GeometryEqualBoolean | does_not=own_decision
+ */
 export function samePageGeometry(a: PageGeometry, b: PageGeometry): boolean {
   return JSON.stringify(a.margins) === JSON.stringify(b.margins) && a.width === b.width
     && a.height === b.height
@@ -649,6 +713,14 @@ function applyGapFills(dom: HTMLElement, plan: PageBreakPlan) {
  * 这些元素均位于 `Decoration.widget(0, { ignoreSelection: true })` 纯装饰层内且 `position: absolute`，
  * 更新它们绝不会改变正文流高度或触发 ProseMirror DOMObserver，从根本上消灭跨页累积漂移。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-400
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=CanvasDomAndPageBreakPlan | out=BackdropsSyncedBoolean | effect=dom | does_not=dirtyDocumentModel
+ */
 export function syncPageBackdropsToRealGaps(dom: HTMLElement, plan: PageBreakPlan): boolean {
   const pages = plan.pages;
   if (!pages || pages.length === 0) return false;
@@ -864,6 +936,14 @@ function restoreViewportAnchor(view: EditorView, anchor: PaginationViewportAncho
  * 末块 = lastBottom − tops[last] + lastMarginBottom。Σheights = 精确渲染跨度 → fill 补足后
  * 页视觉高度精确等于纸张比例。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-164
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BlockTopsAndLastBottom | out=ExtentDiffList | does_not=own_decision
+ */
 export function diffExtents(tops: number[], lastBottom: number, lastMarginBottom: number): number[] {
   const n = tops.length;
   if (n === 0) return [];
@@ -895,6 +975,14 @@ export interface RenderedPageGap {
 export type GapPositionBias = "before" | "after";
 
 /** 指定 position 之前的分页缝累计高度；after 包含同 position 的 side:-1 widget，before 不包含。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-165
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RenderedGapsAndPosition | out=GapHeightPx | does_not=own_decision
+ */
 export function gapHeightBeforePosition(
   gaps: RenderedPageGap[],
   pos: number,
@@ -907,6 +995,14 @@ export function gapHeightBeforePosition(
 }
 
 /** 可见分页树坐标恢复为无分页缝的连续内容坐标。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-166
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RenderedYAndPosition | out=NormalizedRenderedY | does_not=own_decision
+ */
 export function normalizeRenderedPositionY(
   renderedY: number,
   pos: number,
@@ -924,6 +1020,14 @@ export function normalizeRenderedPositionY(
  *     将上一页末块的 margin-bottom 留在上一页、将下一页首块的 margin-top 归属到下一页，
  *     保证每页块高之和恒等于真实 DOM 中页顶到页尾分页缝的像素跨度。
  *  只读取既有几何，不向正在编辑的 DOM 写入临时测量 class，避免 WebKit 在隐藏/恢复缝时重锚定滚动。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-167
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BlockExtentsAndGaps | out=ExtentDiffList | does_not=own_decision
+ */
 export function diffExtentsWithoutPageGaps(
   blocks: RenderedBlockExtent[],
   gaps: RenderedPageGap[],
@@ -1336,6 +1440,14 @@ function measureTableFlowBlock(
  * - front / behind 浮层脱离文档流，返回零占位区间 [lastBottom, lastBottom]，避免拖拽偏移破坏单调高度差；
  * - square-left / square-right 浮动块或含浮动图片的段落把真实底边纳入 activeFloatBottom，
  *   确保伴随正文段落至少覆盖浮动对象底边，靠近页底时整体换页而非被分页缝截断。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-168
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=LayoutAwareExtentParams | out=ResolvedExtent | does_not=own_decision
  */
 export function resolveLayoutAwareExtent(params: {
   wrapMode: string | null;

@@ -28,6 +28,14 @@ export type PptxExportErrorCode =
   | "DOWNLOAD_UNSUPPORTED";
 
 /** 导出错误统一带 code，UI 只展示 message，不需要感知错误类型。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-169
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=PptxExportFailureDetails | out=PptxExportErrorInstance | does_not=own_decision
+ */
 export class PptxExportError extends Error {
   readonly code: PptxExportErrorCode;
 
@@ -63,6 +71,14 @@ export interface SlideExportPlan {
 }
 
 /** 页数上限守卫（纯函数）：超限时给出可直接展示的中文提示。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-170
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideCountAndLimit | out=ExportLimitCheckResult | does_not=own_decision
+ */
 export function checkSlideExportLimit(
   count: number,
   maxSlides: number = MAX_EXPORT_SLIDES,
@@ -84,6 +100,14 @@ export function checkSlideExportLimit(
  * 构建导出计划。
  * 隐藏页判定同时接受前端解析模型（`slide.hidden`，预留）与 Rust `SlideProjection.hidden`，
  * 任一为 true 即跳过（与放映层 `isHiddenSlideshowSlide` 同一语义）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-171
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SlideRefsAndLimit | out=SlideExportPlan | does_not=own_decision
  */
 export function planSlideExport(
   slides: ReadonlyArray<ExportSlideRef | null | undefined>,
@@ -127,6 +151,14 @@ function decodeBase64(base64: string): Uint8Array {
 /**
  * 解析 `data:<mime>;base64,<payload>`（也接受裸 base64 与百分号编码的字节）。
  * 非法输入抛 `PptxExportError("INVALID_DATA_URL")`，不静默返回空数组。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-172
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DataUrlText | out=DecodedBytes | does_not=own_decision
  */
 export function dataUrlToBytes(dataUrl: string): Uint8Array {
   if (typeof dataUrl !== "string" || dataUrl.length === 0) {
@@ -208,6 +240,14 @@ function streamObject(dict: string, payload: Uint8Array): Uint8Array {
  * 结构：Catalog → Pages → 每页 Page/Contents/Image XObject；图像用 `/DCTDecode`
  * 直接嵌入原始 JPEG（不重新编码、不依赖任何 PDF 库）。MediaBox 为 `sizePt`
  * （幻灯片 EMU 换算为 pt），内容流把图像铺满整页。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-173
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=JpegPagesAndPageSize | out=PdfDocumentBytes | does_not=own_decision
  */
 export function buildPdfFromJpegPages(
   pages: ReadonlyArray<PdfPageJpeg>,
@@ -324,6 +364,14 @@ export function buildPdfFromJpegPages(
 /* ------------------------------------------------------------------ */
 
 /** 把 OOXML 幻灯片尺寸（EMU）换算成 PDF 页面尺寸（pt）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-174
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=EmuSlideSize | out=PdfPageSizePoints | does_not=own_decision
+ */
 export function emuSlideSizeToPoints(size: { cx: number; cy: number }): PdfPageSizePt {
   const cx = Number(size?.cx);
   const cy = Number(size?.cy);
@@ -591,6 +639,14 @@ export function nextPaint(): Promise<void> {
 }
 
 /** 把导出文件名洗成安全基础名：`deck.draft.pptx` → `deck`。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-175
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=DocumentRelPath | out=ExportBaseName | does_not=own_decision
+ */
 export function exportBaseName(relPath: string): string {
   const file = relPath.split("/").pop() ?? relPath;
   const stripped = file.replace(/\.(draft\.)?pptx$/i, "");

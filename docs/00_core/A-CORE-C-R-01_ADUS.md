@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T17:31:57.434Z -->
+<!-- 最后生成时间：2026-12-09T17:35:34.446Z -->
 
 ### 模块编码表
 
@@ -1078,9 +1078,9 @@
 | BR-AG-PERSIST-001-API-AG-AG-TURN-025 | API | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 168 | - |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-026 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 186 | - |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-024 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 225 | - |
-| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-043 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 547 | - |
-| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-041 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 697 | - |
-| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-049 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 785 | - |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-043 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 561 | - |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-041 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 726 | - |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-049 | EFFECT | BR-AG-PERSIST-001 | src-tauri/src/ag/history_routes.rs | 811 | - |
 | BR-AG-DATA-018-API-AG-AG-TURN-090, BR-AG-STATE-006-API-AG-AG-TURN-090 | API | BR-AG-DATA-018, BR-AG-STATE-006 | src-tauri/src/ag/html_ude_tools.rs | 24 | SYS-UI-BRIDGE |
 | BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | BR-AG-DATA-001, BR-AG-DATA-005, BR-AST-DATA-002, BR-AST-DATA-003 term_ref: TERM-AG-001, TERM-AST-003 | src-tauri/src/ag/memory_assembly.rs | 268 | AST-MEMORY |
 | BR-AG-DATA-004-GUARD-AG-AG-TURN-047, BR-AG-STATE-001-GUARD-AG-AG-TURN-047 | GUARD | BR-AG-DATA-004, BR-AG-STATE-001 term_ref: TERM-AG-012 | src-tauri/src/ag/model_output.rs | 1100 | - |
@@ -1096,14 +1096,14 @@
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-032, BR-AG-DATA-001-EFFECT-AG-AG-TURN-032 | EFFECT | BR-SYS-STATE-008, BR-AG-DATA-001 term_ref: TERM-AG-015, TERM-ED-008 | src-tauri/src/ag/task.rs | 176 | DE-DIFF, ED-EDIT |
 | BR-SYS-STATE-008-GUARD-AG-AG-TURN-005, BR-AG-DATA-001-GUARD-AG-AG-TURN-005 | GUARD | BR-SYS-STATE-008, BR-AG-DATA-001 term_ref: TERM-AG-015, TERM-ED-008 | src-tauri/src/ag/task.rs | 235 | DE-DIFF, ED-EDIT |
 | BR-SYS-STATE-008-GUARD-AG-AG-TURN-006, BR-AG-DATA-001-GUARD-AG-AG-TURN-006 | GUARD | BR-SYS-STATE-008, BR-AG-DATA-001 term_ref: TERM-AG-015, TERM-ED-008 | src-tauri/src/ag/task.rs | 353 | ED-EDIT |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | BR-SYS-STATE-008, BR-AG-DATA-003 term_ref: TERM-AG-015, TERM-AG-017, TERM-AG-019 | src-tauri/src/ag/task.rs | 918 | AG-TOOL |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | BR-SYS-STATE-008, BR-AG-DATA-003 term_ref: TERM-AG-015, TERM-AG-017, TERM-AG-019 | src-tauri/src/ag/task.rs | 993 | AG-TOOL |
-| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | BR-AG-DATA-004, BR-SYS-STATE-008 term_ref: TERM-AG-017, TERM-AG-015 | src-tauri/src/ag/task.rs | 1163 | WS-OPERATION |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | BR-SYS-STATE-007, BR-AG-STATE-001, BR-AG-PERSIST-001 term_ref: TERM-AG-015 | src-tauri/src/ag/task.rs | 1293 | - |
-| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-033, BR-AG-STATE-001-EFFECT-AG-AG-TURN-033 | EFFECT | BR-SYS-STATE-008, BR-AG-STATE-001 term_ref: TERM-AG-015 | src-tauri/src/ag/task.rs | 1363 | - |
-| BR-SYS-STATE-008-GUARD-AG-AG-TASK-004 | GUARD | BR-SYS-STATE-008 term_ref: TERM-AG-015, TERM-AG-018 | src-tauri/src/ag/task.rs | 1457 | AG-TOOL |
-| BR-SYS-STATE-008-GUARD-AG-AG-TASK-003 | GUARD | BR-SYS-STATE-008 term_ref: TERM-AG-015, TERM-AG-018 | src-tauri/src/ag/task.rs | 1481 | AG-TOOL |
-| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | BR-SYS-STATE-008, BR-AG-PERSIST-001 term_ref: TERM-AG-015, TERM-AG-016, TERM-AG-018, TERM-AG-022 | src-tauri/src/ag/task.rs | 1634 | - |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | BR-SYS-STATE-008, BR-AG-DATA-003 term_ref: TERM-AG-015, TERM-AG-017, TERM-AG-019 | src-tauri/src/ag/task.rs | 1281 | AG-TOOL |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | BR-SYS-STATE-008, BR-AG-DATA-003 term_ref: TERM-AG-015, TERM-AG-017, TERM-AG-019 | src-tauri/src/ag/task.rs | 1356 | AG-TOOL |
+| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | BR-AG-DATA-004, BR-SYS-STATE-008 term_ref: TERM-AG-017, TERM-AG-015 | src-tauri/src/ag/task.rs | 1526 | WS-OPERATION |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | BR-SYS-STATE-007, BR-AG-STATE-001, BR-AG-PERSIST-001 term_ref: TERM-AG-015 | src-tauri/src/ag/task.rs | 1656 | - |
+| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-033, BR-AG-STATE-001-EFFECT-AG-AG-TURN-033 | EFFECT | BR-SYS-STATE-008, BR-AG-STATE-001 term_ref: TERM-AG-015 | src-tauri/src/ag/task.rs | 1726 | - |
+| BR-SYS-STATE-008-GUARD-AG-AG-TASK-004 | GUARD | BR-SYS-STATE-008 term_ref: TERM-AG-015, TERM-AG-018 | src-tauri/src/ag/task.rs | 1820 | AG-TOOL |
+| BR-SYS-STATE-008-GUARD-AG-AG-TASK-003 | GUARD | BR-SYS-STATE-008 term_ref: TERM-AG-015, TERM-AG-018 | src-tauri/src/ag/task.rs | 1844 | AG-TOOL |
+| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | BR-SYS-STATE-008, BR-AG-PERSIST-001 term_ref: TERM-AG-015, TERM-AG-016, TERM-AG-018, TERM-AG-022 | src-tauri/src/ag/task.rs | 1997 | - |
 | BR-AG-DATA-003-EFFECT-AG-AG-TURN-037 | EFFECT | BR-AG-DATA-003 term_ref: TERM-AG-015, TERM-AG-019, TERM-WS-003 | src-tauri/src/ag/task_runtime.rs | 16 | WS-OPERATION |
 | BR-SYS-STATE-008-QUERY-AG-AG-TURN-025 | QUERY | BR-SYS-STATE-008 term_ref: TERM-AG-015 | src-tauri/src/ag/task_runtime.rs | 46 | - |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-103, BR-AG-DATA-003-EFFECT-AG-AG-TURN-103 | EFFECT | BR-SYS-STATE-008, BR-AG-DATA-003 term_ref: TERM-AG-015, TERM-AG-017, TERM-AG-019 | src-tauri/src/ag/task_runtime.rs | 80 | - |
@@ -1193,17 +1193,24 @@
 | BR-AST-DATA-002-EFFECT-AST-AST-MEMORY-912, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-912 | EFFECT | BR-AST-DATA-002, BR-AST-DATA-004 | src-tauri/src/ast/capture.rs | 412 | - |
 | BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-913 | EFFECT | BR-AST-STATE-001 | src-tauri/src/ast/capture.rs | 446 | - |
 | BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-914 | EFFECT | BR-AST-STATE-001 | src-tauri/src/ast/capture.rs | 469 | - |
+| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-966 | EFFECT | BR-AST-STATE-002 term_ref: TERM-AST-004, TERM-AST-005 | src-tauri/src/ast/reclassify.rs | 143 | - |
 | BR-SYS-DATA-007-API-AST-AST-MEMORY-940, BR-AST-DATA-001-API-AST-AST-MEMORY-940, BR-AST-DATA-003-API-AST-AST-MEMORY-940 | API | BR-SYS-DATA-007, BR-AST-DATA-001, BR-AST-DATA-003 term_ref: TERM-AST-002, TERM-AST-003 | src-tauri/src/ast/routes.rs | 62 | REF-INJECT, IPC-CALL |
 | BR-AST-DATA-001-API-AST-AST-MEMORY-941, BR-AST-DATA-003-API-AST-AST-MEMORY-941, BR-AST-DATA-004-API-AST-AST-MEMORY-941 | API | BR-AST-DATA-001, BR-AST-DATA-003, BR-AST-DATA-004 term_ref: TERM-AST-003 | src-tauri/src/ast/routes.rs | 110 | IPC-CALL |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-942, BR-AST-DATA-004-API-AST-AST-MEMORY-942 | API | BR-AST-STATE-001, BR-AST-DATA-004 | src-tauri/src/ast/routes.rs | 160 | IPC-CALL |
 | BR-AST-DATA-002-API-AST-AST-MEMORY-943, BR-AST-DATA-003-API-AST-AST-MEMORY-943 | API | BR-AST-DATA-002, BR-AST-DATA-003 | src-tauri/src/ast/routes.rs | 197 | IPC-CALL |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-944, BR-AST-DATA-003-API-AST-AST-MEMORY-944 | API | BR-AST-STATE-001, BR-AST-DATA-003 | src-tauri/src/ast/routes.rs | 234 | IPC-CALL |
 | BR-AST-DATA-004-API-AST-AST-MEMORY-945 | API | BR-AST-DATA-004 | src-tauri/src/ast/routes.rs | 274 | IPC-CALL |
+| BR-AST-DATA-005-QUERY-AST-AST-MEMORY-960 | QUERY | BR-AST-DATA-005 term_ref: TERM-AST-004 | src-tauri/src/ast/session.rs | 50 | - |
+| BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-961, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-961 | EFFECT | BR-AST-DATA-005, BR-AST-DATA-004 term_ref: TERM-AST-004 | src-tauri/src/ast/session.rs | 86 | - |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-962, BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-962 | EFFECT | BR-AST-STATE-001, BR-AST-DATA-005 term_ref: TERM-AST-004 | src-tauri/src/ast/session.rs | 229 | - |
+| BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-963 | EFFECT | BR-AST-DATA-005 term_ref: TERM-AST-004 | src-tauri/src/ast/session.rs | 253 | - |
+| BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-964 | EFFECT | BR-AST-DATA-005 term_ref: TERM-AST-004 | src-tauri/src/ast/session.rs | 353 | - |
 | BR-AST-DATA-001-QUERY-AST-AST-MEMORY-901, BR-AST-DATA-002-QUERY-AST-AST-MEMORY-901 | QUERY | BR-AST-DATA-001, BR-AST-DATA-002 | src-tauri/src/ast/store.rs | 26 | - |
 | BR-AST-DATA-001-QUERY-AST-AST-MEMORY-902 | QUERY | BR-AST-DATA-001 | src-tauri/src/ast/store.rs | 59 | - |
 | BR-SYS-DATA-007-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-001-QUERY-AST-AST-MEMORY-903, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-903 | QUERY | BR-SYS-DATA-007, BR-AST-DATA-001, BR-AST-DATA-004 term_ref: TERM-AST-002 | src-tauri/src/ast/store.rs | 81 | REF-INJECT |
 | BR-AST-DATA-001-QUERY-AST-AST-MEMORY-904, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-904 | QUERY | BR-AST-DATA-001, BR-AST-DATA-004 | src-tauri/src/ast/store.rs | 100 | - |
-| BR-AST-DATA-002-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-003-QUERY-AST-AST-MEMORY-920 | QUERY | BR-AST-DATA-002, BR-AST-DATA-003 | src-tauri/src/ast/supply.rs | 35 | - |
+| BR-AST-DATA-002-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-003-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-005-QUERY-AST-AST-MEMORY-920 | QUERY | BR-AST-DATA-002, BR-AST-DATA-003, BR-AST-DATA-005 | src-tauri/src/ast/supply.rs | 35 | - |
+| BR-AST-DATA-006-RB-AST-AST-MEMORY-965 | RB | BR-AST-DATA-006 term_ref: TERM-AST-005 | src-tauri/src/ast/tier_guard.rs | 70 | - |
 | BR-AST-DATA-003-QUERY-AST-AST-MEMORY-930 | QUERY | BR-AST-DATA-003 term_ref: TERM-AST-003 | src-tauri/src/ast/user.rs | 51 | - |
 | BR-AST-DATA-003-QUERY-AST-AST-MEMORY-931, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-931 | QUERY | BR-AST-DATA-003, BR-AST-DATA-004 term_ref: TERM-AST-003 | src-tauri/src/ast/user.rs | 81 | - |
 | BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-932, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-932 | EFFECT | BR-AST-DATA-003, BR-AST-DATA-004 term_ref: TERM-AST-003 | src-tauri/src/ast/user.rs | 141 | - |
@@ -1274,7 +1281,7 @@
 | BR-WS-PERSIST-002-RB-WS-DATA-MIGRATE-001 | RB | BR-WS-PERSIST-002 | src/shell/Welcome.tsx | 19 | - |
 | BR-WS-PERSIST-002-RB-WS-DATA-MIGRATE-002 | RB | BR-WS-PERSIST-002 | src/shell/Workbench.tsx | 50 | - |
 | BR-WS-PERSIST-002-EFFECT-WS-DATA-MIGRATE-004 | EFFECT | BR-WS-PERSIST-002 | src/store/workspaceShell.ts | 46 | - |
-| BR-SYS-PERSIST-001-EFFECT-SYS-DATA-MIGRATE-001 | EFFECT | BR-SYS-PERSIST-001 | src-tauri/src/db/mod.rs | 654 | - |
+| BR-SYS-PERSIST-001-EFFECT-SYS-DATA-MIGRATE-001 | EFFECT | BR-SYS-PERSIST-001 | src-tauri/src/db/mod.rs | 675 | - |
 | BR-SYS-STATE-005-EFFECT-SYS-DATA-MIGRATE-002 | EFFECT | BR-SYS-STATE-005 | src-tauri/src/de/lifecycle.rs | 224 | - |
 | BR-SYS-STATE-005-EFFECT-SYS-DATA-MIGRATE-003 | EFFECT | BR-SYS-STATE-005 | src-tauri/src/de/lifecycle.rs | 262 | - |
 | BR-SYS-DATA-002-DATA-SYS-DATA-MIGRATE-001, BR-SYS-DATA-008-DATA-SYS-DATA-MIGRATE-001 | DATA | BR-SYS-DATA-002, BR-SYS-DATA-008 term_ref: TERM-AG-020, TERM-AG-021, TERM-AG-023 | src-tauri/src/types/mod.rs | 9 | - |
@@ -1703,16 +1710,30 @@
 | BR-ED-DATA-009-DATA-ED-ED-EDIT-026 | DATA | BR-ED-DATA-009 term_ref: TERM-ED-009 | src/components/ed/extensions/EmbeddedComponent.ts | 34 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-357 | EFFECT | BR-ED-DATA-003 | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 84 | - |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | BR-ED-DATA-003, BR-ED-DATA-007 | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 222 | - |
-| BR-ED-DATA-003-QUERY-ED-ED-EDIT-043 | QUERY | BR-ED-DATA-003 term_ref: TERM-ED-018 | src/components/ed/extensions/Pagination.ts | 313 | - |
-| UTIL-ED-ED-EDIT-081 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 335 | - |
-| BR-ED-DATA-003-QUERY-ED-ED-EDIT-384 | QUERY | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 352 | - |
-| BR-ED-DATA-003-GUARD-ED-ED-EDIT-348 | GUARD | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 371 | - |
-| BR-ED-DATA-003-QUERY-ED-ED-EDIT-358 | QUERY | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 388 | - |
-| BR-ED-DATA-003-GUARD-ED-ED-EDIT-019 | GUARD | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 515 | - |
-| BR-ED-DATA-003-GUARD-ED-ED-EDIT-020 | GUARD | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 1033 | - |
-| BR-ED-DATA-003-GUARD-ED-ED-EDIT-018 | GUARD | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 1089 | - |
-| BR-ED-DATA-003-DATA-ED-ED-EDIT-038 | DATA | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 1136 | - |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-005 | RB | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 1747 | - |
+| UTIL-ED-ED-EDIT-156 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 126 | - |
+| UTIL-ED-ED-EDIT-157 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 174 | - |
+| UTIL-ED-ED-EDIT-158 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 196 | - |
+| UTIL-ED-ED-EDIT-159 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 230 | - |
+| UTIL-ED-ED-EDIT-160 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 270 | - |
+| UTIL-ED-ED-EDIT-161 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 285 | - |
+| UTIL-ED-ED-EDIT-162 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 305 | - |
+| UTIL-ED-ED-EDIT-163 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 325 | - |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-043 | QUERY | BR-ED-DATA-003 term_ref: TERM-ED-018 | src/components/ed/extensions/Pagination.ts | 377 | - |
+| UTIL-ED-ED-EDIT-081 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 399 | - |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-384 | QUERY | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 416 | - |
+| BR-ED-DATA-003-GUARD-ED-ED-EDIT-348 | GUARD | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 435 | - |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-358 | QUERY | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 452 | - |
+| BR-ED-DATA-003-GUARD-ED-ED-EDIT-019 | GUARD | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 579 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-400 | EFFECT | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 717 | - |
+| UTIL-ED-ED-EDIT-164 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 940 | - |
+| UTIL-ED-ED-EDIT-165 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 979 | - |
+| UTIL-ED-ED-EDIT-166 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 999 | - |
+| UTIL-ED-ED-EDIT-167 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 1024 | - |
+| BR-ED-DATA-003-GUARD-ED-ED-EDIT-020 | GUARD | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 1137 | - |
+| BR-ED-DATA-003-GUARD-ED-ED-EDIT-018 | GUARD | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 1193 | - |
+| BR-ED-DATA-003-DATA-ED-ED-EDIT-038 | DATA | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 1240 | - |
+| UTIL-ED-ED-EDIT-168 | UTIL | [] | src/components/ed/extensions/Pagination.ts | 1445 | - |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-005 | RB | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 1859 | - |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-041, BR-DOC-DATA-002-GUARD-ED-ED-EDIT-041 | GUARD | BR-ED-DATA-003, BR-DOC-DATA-002 | src/components/ed/extensions/ProtectedDocxObject.ts | 106 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020 | EFFECT | BR-ED-DATA-003, BR-ED-STATE-001 term_ref: TERM-ED-008 | src/components/ed/extensions/ResizableImage.ts | 225 | - |
 | BR-ED-DATA-007-DATA-ED-ED-EDIT-018 | DATA | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005 | src/components/ed/extensions/TableCellShading.ts | 37 | - |
@@ -1742,6 +1763,13 @@
 | UTIL-ED-ED-EDIT-131 | UTIL | [] | src/components/ed/pasteOptions.ts | 331 | - |
 | UTIL-ED-ED-EDIT-132 | UTIL | [] | src/components/ed/pasteOptions.ts | 409 | - |
 | UTIL-ED-ED-EDIT-133 | UTIL | [] | src/components/ed/pasteOptions.ts | 445 | - |
+| UTIL-ED-ED-EDIT-169 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 32 | - |
+| UTIL-ED-ED-EDIT-170 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 75 | - |
+| UTIL-ED-ED-EDIT-171 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 105 | - |
+| UTIL-ED-ED-EDIT-172 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 156 | - |
+| UTIL-ED-ED-EDIT-173 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 245 | - |
+| UTIL-ED-ED-EDIT-174 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 368 | - |
+| UTIL-ED-ED-EDIT-175 | UTIL | [] | src/components/ed/pptx/pptxExport.ts | 643 | - |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-101 | EFFECT | BR-ED-DATA-003 | src/components/ed/printLinks.ts | 18 | - |
 | UTIL-ED-ED-EDIT-083 | UTIL | [] | src/components/ed/richDocDiffAdapter.ts | 15 | - |
 | BR-ED-DATA-011-RB-ED-ED-EDIT-340 | RB | BR-ED-DATA-011 | src/components/ed/sheet/hooks/useSheetClipboard.ts | 36 | - |
@@ -2424,8 +2452,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 918 |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 993 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1281 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1356 |
 | BR-AG-DATA-003-EFFECT-AG-AG-TURN-037 | EFFECT | AG-TURN, WS-OPERATION | src-tauri/src/ag/task_runtime.rs | 16 |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-103, BR-AG-DATA-003-EFFECT-AG-AG-TURN-103 | EFFECT | AG-TURN | src-tauri/src/ag/task_runtime.rs | 80 |
 
@@ -2445,7 +2473,7 @@
 | BR-AG-DATA-004-DATA-AG-AG-TOOL-061 | DATA | AG-TOOL, AG-TURN | src-tauri/src/ag/model_output.rs | 381 |
 | BR-AG-DATA-004-GUARD-AG-AG-TURN-047, BR-AG-STATE-001-GUARD-AG-AG-TURN-047 | GUARD | AG-TURN | src-tauri/src/ag/model_output.rs | 1100 |
 | BR-AG-DATA-001-DATA-AG-AG-TURN-011, BR-AG-DATA-002-DATA-AG-AG-TURN-011, BR-AG-DATA-004-DATA-AG-AG-TURN-011, BR-AG-DATA-005-DATA-AG-AG-TURN-011, BR-AG-DATA-008-DATA-AG-AG-TURN-011 | DATA | AG-TURN | src-tauri/src/ag/prompt_runtime.rs | 739 |
-| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | AG-TURN, WS-OPERATION | src-tauri/src/ag/task.rs | 1163 |
+| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | AG-TURN, WS-OPERATION | src-tauri/src/ag/task.rs | 1526 |
 | BR-AG-DATA-004-DATA-AG-AG-TURN-062 | DATA | AG-TURN | src-tauri/src/ag/turn_tool_loop.rs | 138 |
 
 #### BR-AG-DATA-004 term_ref: TERM-AG-001
@@ -2758,9 +2786,9 @@
 | BR-AG-PERSIST-001-API-AG-AG-TURN-025 | API | AG-TURN | src-tauri/src/ag/history_routes.rs | 168 |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-026 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 186 |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-024 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 225 |
-| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-043 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 547 |
-| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-041 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 697 |
-| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-049 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 785 |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-043 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 561 |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-041 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 726 |
+| BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-049 | EFFECT | AG-TURN | src-tauri/src/ag/history_routes.rs | 811 |
 | BR-AG-STATE-001-API-AG-AG-TURN-019, BR-AG-PERSIST-001-API-AG-AG-TURN-019, BR-SYS-STATE-007-API-AG-AG-TURN-019 | API | AG-TURN | src-tauri/src/ag/turn_control.rs | 767 |
 | BR-AG-OBS-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-002-EFFECT-AG-AG-TURN-044, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-044, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-044 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_events.rs | 574 |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-045, BR-SYS-STATE-007-QUERY-AG-AG-TURN-045 | QUERY | AG-TURN | src-tauri/src/ag/turn_events.rs | 1061 |
@@ -2793,8 +2821,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1293 |
-| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1634 |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1656 |
+| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1997 |
 
 #### BR-AG-STATE-001
 
@@ -2803,7 +2831,7 @@
 | BR-AG-OBS-001-EFFECT-AG-AG-TURN-042, BR-AG-STATE-001-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-042, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-042 | EFFECT | AG-TURN | src/store/agStore.ts | 1005 |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-086, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-086 | EFFECT | AG-TURN | src-tauri/src/ag/cancel_settlement.rs | 8 |
 | BR-AG-STATE-001-RB-AG-AG-TURN-098, BR-AG-STATE-002-RB-AG-AG-TURN-098 | RB | AG-TURN | src-tauri/src/ag/core/engine.rs | 66 |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1293 |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1656 |
 | BR-AG-STATE-001-API-AG-AG-TURN-070, BR-AG-PERSIST-001-API-AG-AG-TURN-070 | API | AG-TURN, WS-OPERATION | src-tauri/src/ag/task_runtime.rs | 815 |
 | BR-AG-STATE-001-RB-AG-AG-TURN-001, BR-SYS-STATE-007-RB-AG-AG-TURN-001 | RB | AG-TURN | src-tauri/src/ag/turn.rs | 112 |
 | BR-AG-STATE-001-API-AG-AG-TURN-019, BR-AG-PERSIST-001-API-AG-AG-TURN-019, BR-SYS-STATE-007-API-AG-AG-TURN-019 | API | AG-TURN | src-tauri/src/ag/turn_control.rs | 767 |
@@ -2841,7 +2869,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-033, BR-AG-STATE-001-EFFECT-AG-AG-TURN-033 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1363 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-033, BR-AG-STATE-001-EFFECT-AG-AG-TURN-033 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1726 |
 
 #### BR-AG-STATE-002
 
@@ -3070,7 +3098,7 @@
 | BR-AST-DATA-002-EFFECT-AST-AST-MEMORY-912, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-912 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 412 |
 | BR-AST-DATA-002-API-AST-AST-MEMORY-943, BR-AST-DATA-003-API-AST-AST-MEMORY-943 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 197 |
 | BR-AST-DATA-001-QUERY-AST-AST-MEMORY-901, BR-AST-DATA-002-QUERY-AST-AST-MEMORY-901 | QUERY | AST-MEMORY | src-tauri/src/ast/store.rs | 26 |
-| BR-AST-DATA-002-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-003-QUERY-AST-AST-MEMORY-920 | QUERY | AST-MEMORY | src-tauri/src/ast/supply.rs | 35 |
+| BR-AST-DATA-002-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-003-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-005-QUERY-AST-AST-MEMORY-920 | QUERY | AST-MEMORY | src-tauri/src/ast/supply.rs | 35 |
 | BR-AST-DATA-002-EFFECT-AST-AST-MEMORY-934, BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-934 | EFFECT | AST-MEMORY | src-tauri/src/ast/user.rs | 321 |
 
 #### BR-AST-DATA-003
@@ -3081,7 +3109,7 @@
 | BR-AST-DATA-001-API-AST-AST-MEMORY-941, BR-AST-DATA-003-API-AST-AST-MEMORY-941, BR-AST-DATA-004-API-AST-AST-MEMORY-941 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 110 |
 | BR-AST-DATA-002-API-AST-AST-MEMORY-943, BR-AST-DATA-003-API-AST-AST-MEMORY-943 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 197 |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-944, BR-AST-DATA-003-API-AST-AST-MEMORY-944 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 234 |
-| BR-AST-DATA-002-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-003-QUERY-AST-AST-MEMORY-920 | QUERY | AST-MEMORY | src-tauri/src/ast/supply.rs | 35 |
+| BR-AST-DATA-002-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-003-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-005-QUERY-AST-AST-MEMORY-920 | QUERY | AST-MEMORY | src-tauri/src/ast/supply.rs | 35 |
 | BR-AST-DATA-003-QUERY-AST-AST-MEMORY-931, BR-AST-DATA-004-QUERY-AST-AST-MEMORY-931 | QUERY | AST-MEMORY | src-tauri/src/ast/user.rs | 81 |
 | BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-932, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-932 | EFFECT | AST-MEMORY | src-tauri/src/ast/user.rs | 141 |
 | BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-933, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-933 | EFFECT | AST-MEMORY | src-tauri/src/ast/user.rs | 249 |
@@ -3140,6 +3168,34 @@
 | BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-932, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-932 | EFFECT | AST-MEMORY | src-tauri/src/ast/user.rs | 141 |
 | BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-933, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-933 | EFFECT | AST-MEMORY | src-tauri/src/ast/user.rs | 249 |
 
+#### BR-AST-DATA-004 term_ref: TERM-AST-004
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-961, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-961 | EFFECT | AST-MEMORY | src-tauri/src/ast/session.rs | 86 |
+
+#### BR-AST-DATA-005
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-961, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-961 | EFFECT | AST-MEMORY | src-tauri/src/ast/session.rs | 86 |
+| BR-AST-DATA-002-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-003-QUERY-AST-AST-MEMORY-920, BR-AST-DATA-005-QUERY-AST-AST-MEMORY-920 | QUERY | AST-MEMORY | src-tauri/src/ast/supply.rs | 35 |
+
+#### BR-AST-DATA-005 term_ref: TERM-AST-004
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-AST-DATA-005-QUERY-AST-AST-MEMORY-960 | QUERY | AST-MEMORY | src-tauri/src/ast/session.rs | 50 |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-962, BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-962 | EFFECT | AST-MEMORY | src-tauri/src/ast/session.rs | 229 |
+| BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-963 | EFFECT | AST-MEMORY | src-tauri/src/ast/session.rs | 253 |
+| BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-964 | EFFECT | AST-MEMORY | src-tauri/src/ast/session.rs | 353 |
+
+#### BR-AST-DATA-006 term_ref: TERM-AST-005
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-AST-DATA-006-RB-AST-AST-MEMORY-965 | RB | AST-MEMORY | src-tauri/src/ast/tier_guard.rs | 70 |
+
 #### BR-AST-STATE-001
 
 | codes | type | chain | 文件 | 行号 |
@@ -3153,7 +3209,14 @@
 | BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-914 | EFFECT | AST-MEMORY | src-tauri/src/ast/capture.rs | 469 |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-942, BR-AST-DATA-004-API-AST-AST-MEMORY-942 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 160 |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-944, BR-AST-DATA-003-API-AST-AST-MEMORY-944 | API | AST-MEMORY, IPC-CALL | src-tauri/src/ast/routes.rs | 234 |
+| BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-962, BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-962 | EFFECT | AST-MEMORY | src-tauri/src/ast/session.rs | 229 |
 | BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-935, BR-AST-DATA-003-EFFECT-AST-AST-MEMORY-935 | EFFECT | AST-MEMORY | src-tauri/src/ast/user.rs | 349 |
+
+#### BR-AST-STATE-002 term_ref: TERM-AST-004
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-966 | EFFECT | AST-MEMORY | src-tauri/src/ast/reclassify.rs | 143 |
 
 #### BR-CBT-DATA-001
 
@@ -3641,14 +3704,15 @@
 | BR-ED-DATA-003-RB-ED-ED-EDIT-096 | RB | ED-EDIT | src/components/ed/edCommands.ts | 340 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-357 | EFFECT | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 84 |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 222 |
-| BR-ED-DATA-003-QUERY-ED-ED-EDIT-384 | QUERY | ED-EDIT | src/components/ed/extensions/Pagination.ts | 352 |
-| BR-ED-DATA-003-GUARD-ED-ED-EDIT-348 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 371 |
-| BR-ED-DATA-003-QUERY-ED-ED-EDIT-358 | QUERY | ED-EDIT | src/components/ed/extensions/Pagination.ts | 388 |
-| BR-ED-DATA-003-GUARD-ED-ED-EDIT-019 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 515 |
-| BR-ED-DATA-003-GUARD-ED-ED-EDIT-020 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 1033 |
-| BR-ED-DATA-003-GUARD-ED-ED-EDIT-018 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 1089 |
-| BR-ED-DATA-003-DATA-ED-ED-EDIT-038 | DATA | ED-EDIT | src/components/ed/extensions/Pagination.ts | 1136 |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-005 | RB | ED-EDIT | src/components/ed/extensions/Pagination.ts | 1747 |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-384 | QUERY | ED-EDIT | src/components/ed/extensions/Pagination.ts | 416 |
+| BR-ED-DATA-003-GUARD-ED-ED-EDIT-348 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 435 |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-358 | QUERY | ED-EDIT | src/components/ed/extensions/Pagination.ts | 452 |
+| BR-ED-DATA-003-GUARD-ED-ED-EDIT-019 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 579 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-400 | EFFECT | ED-EDIT | src/components/ed/extensions/Pagination.ts | 717 |
+| BR-ED-DATA-003-GUARD-ED-ED-EDIT-020 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 1137 |
+| BR-ED-DATA-003-GUARD-ED-ED-EDIT-018 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 1193 |
+| BR-ED-DATA-003-DATA-ED-ED-EDIT-038 | DATA | ED-EDIT | src/components/ed/extensions/Pagination.ts | 1240 |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-005 | RB | ED-EDIT | src/components/ed/extensions/Pagination.ts | 1859 |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-041, BR-DOC-DATA-002-GUARD-ED-ED-EDIT-041 | GUARD | ED-EDIT | src/components/ed/extensions/ProtectedDocxObject.ts | 106 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020 | EFFECT | ED-EDIT | src/components/ed/extensions/ResizableImage.ts | 225 |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-376 | QUERY | ED-EDIT | src/components/ed/extensions/paginationFastPath.ts | 39 |
@@ -3772,7 +3836,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-DATA-003-QUERY-ED-ED-EDIT-043 | QUERY | ED-EDIT | src/components/ed/extensions/Pagination.ts | 313 |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-043 | QUERY | ED-EDIT | src/components/ed/extensions/Pagination.ts | 377 |
 
 #### BR-ED-DATA-003 term_ref: TERM-SYS-002
 
@@ -4513,7 +4577,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-PERSIST-001-EFFECT-SYS-DATA-MIGRATE-001 | EFFECT | DATA-MIGRATE | src-tauri/src/db/mod.rs | 654 |
+| BR-SYS-PERSIST-001-EFFECT-SYS-DATA-MIGRATE-001 | EFFECT | DATA-MIGRATE | src-tauri/src/db/mod.rs | 675 |
 
 #### BR-SYS-PERSIST-001 term_ref: TERM-AG-019
 
@@ -4577,7 +4641,7 @@
 | BR-AG-STATE-002-EFFECT-AG-AG-TOOL-048, BR-SYS-STATE-007-EFFECT-AG-AG-TOOL-048, BR-AG-PERSIST-001-EFFECT-AG-AG-TOOL-048 | EFFECT | AG-TOOL, AG-TURN | src-tauri/src/ag/capability_runtime.rs | 581 |
 | BR-AG-STATE-002-EFFECT-AG-AG-TOOL-046, BR-SYS-STATE-007-EFFECT-AG-AG-TOOL-046, BR-AG-PERSIST-001-EFFECT-AG-AG-TOOL-046 | EFFECT | AG-TOOL, AG-TURN | src-tauri/src/ag/capability_runtime.rs | 663 |
 | BR-AG-DATA-003-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-007-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-008-DATA-AG-AG-TARGETSET-001 | DATA | AG-TURN, AG-TOOL | src-tauri/src/ag/target_set.rs | 32 |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1293 |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-047, BR-AG-STATE-001-EFFECT-AG-AG-TURN-047, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-047 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1656 |
 | BR-AG-STATE-002-GUARD-AG-AG-TOOL-045, BR-SYS-STATE-007-GUARD-AG-AG-TOOL-045 | GUARD | AG-TOOL | src-tauri/src/ag/tool_exec.rs | 1316 |
 | BR-AG-STATE-002-GUARD-AG-AG-TOOL-035, BR-SYS-STATE-007-GUARD-AG-AG-TOOL-035, BR-AG-DATA-003-GUARD-AG-AG-TOOL-035, BR-WS-DATA-001-GUARD-AG-AG-TOOL-035 | GUARD | AG-TOOL | src-tauri/src/ag/tool_registry.rs | 598 |
 | BR-AG-STATE-001-RB-AG-AG-TURN-001, BR-SYS-STATE-007-RB-AG-AG-TURN-001 | RB | AG-TURN | src-tauri/src/ag/turn.rs | 112 |
@@ -4619,10 +4683,10 @@
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-032, BR-AG-DATA-001-EFFECT-AG-AG-TURN-032 | EFFECT | AG-TURN, DE-DIFF, ED-EDIT | src-tauri/src/ag/task.rs | 176 |
 | BR-SYS-STATE-008-GUARD-AG-AG-TURN-005, BR-AG-DATA-001-GUARD-AG-AG-TURN-005 | GUARD | AG-TURN, DE-DIFF, ED-EDIT | src-tauri/src/ag/task.rs | 235 |
 | BR-SYS-STATE-008-GUARD-AG-AG-TURN-006, BR-AG-DATA-001-GUARD-AG-AG-TURN-006 | GUARD | AG-TURN, ED-EDIT | src-tauri/src/ag/task.rs | 353 |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 918 |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 993 |
-| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-033, BR-AG-STATE-001-EFFECT-AG-AG-TURN-033 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1363 |
-| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1634 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1281 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1356 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-TURN-033, BR-AG-STATE-001-EFFECT-AG-AG-TURN-033 | EFFECT | AG-TURN | src-tauri/src/ag/task.rs | 1726 |
+| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1997 |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-103, BR-AG-DATA-003-EFFECT-AG-AG-TURN-103 | EFFECT | AG-TURN | src-tauri/src/ag/task_runtime.rs | 80 |
 | BR-AG-STATE-002-API-AG-WS-OPERATION-005, BR-AG-DATA-003-API-AG-WS-OPERATION-005, BR-SYS-STATE-008-API-AG-WS-OPERATION-005, BR-WS-STATE-003-API-AG-WS-OPERATION-005, BR-WS-PERSIST-003-API-AG-WS-OPERATION-005, BR-WS-OBS-002-API-AG-WS-OPERATION-005 | API | AG-TURN, AG-TOOL, WS-OPERATION | src-tauri/src/ag/task_runtime.rs | 198 |
 | BR-SYS-STATE-008-GUARD-AG-AG-TOOL-040, BR-WS-STATE-003-GUARD-AG-AG-TOOL-040 | GUARD | AG-TOOL, WS-OPERATION | src-tauri/src/ag/tool_registry.rs | 557 |
@@ -4647,8 +4711,8 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TASK-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 84 |
-| BR-SYS-STATE-008-GUARD-AG-AG-TASK-004 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1457 |
-| BR-SYS-STATE-008-GUARD-AG-AG-TASK-003 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1481 |
+| BR-SYS-STATE-008-GUARD-AG-AG-TASK-004 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1820 |
+| BR-SYS-STATE-008-GUARD-AG-AG-TASK-003 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1844 |
 | BR-SYS-STATE-008-QUERY-AG-AG-TURN-025 | QUERY | AG-TURN | src-tauri/src/ag/task_runtime.rs | 46 |
 | BR-SYS-STATE-008-QUERY-AG-AG-TURN-027 | QUERY | AG-TURN | src-tauri/src/ag/task_runtime.rs | 865 |
 
@@ -4658,7 +4722,7 @@
 | --- | --- | --- | --- | --- |
 | BR-SYS-STATE-007-EFFECT-AG-AG-TURN-060, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-060 | EFFECT | AG-TURN, IPC-CALL | src/services/agService.ts | 1010 |
 | BR-SYS-STATE-007-EFFECT-AG-AG-TURN-059, BR-SYS-STATE-008-EFFECT-AG-AG-TURN-059 | EFFECT | AG-TURN | src/store/agStore.ts | 903 |
-| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | AG-TURN, WS-OPERATION | src-tauri/src/ag/task.rs | 1163 |
+| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | AG-TURN, WS-OPERATION | src-tauri/src/ag/task.rs | 1526 |
 
 #### BR-SYS-STATE-008 term_ref: TERM-AG-019
 
@@ -5079,7 +5143,7 @@
 | BR-AG-DATA-003-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-007-DATA-AG-AG-TARGETSET-001, BR-SYS-STATE-008-DATA-AG-AG-TARGETSET-001 | DATA | AG-TURN, AG-TOOL | src-tauri/src/ag/target_set.rs | 32 |
 | BR-AG-DATA-003-EFFECT-AG-AG-TARGETSET-002, BR-SYS-PERSIST-001-EFFECT-AG-AG-TARGETSET-002 | EFFECT | AG-TURN, AG-TOOL, DATA-MIGRATE | src-tauri/src/ag/target_set.rs | 224 |
 | BR-AG-DATA-003-EFFECT-AG-AG-TARGETSET-003 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/target_set.rs | 267 |
-| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | AG-TURN, WS-OPERATION | src-tauri/src/ag/task.rs | 1163 |
+| BR-AG-DATA-004-QUERY-AG-AG-TURN-052, BR-SYS-STATE-008-QUERY-AG-AG-TURN-052 | QUERY | AG-TURN, WS-OPERATION | src-tauri/src/ag/task.rs | 1526 |
 | BR-SYS-STATE-008-GUARD-AG-AG-TOOL-040, BR-WS-STATE-003-GUARD-AG-AG-TOOL-040 | GUARD | AG-TOOL, WS-OPERATION | src-tauri/src/ag/tool_registry.rs | 557 |
 | BR-SYS-STATE-007-GUARD-AG-AG-TURN-034, BR-AG-STATE-001-GUARD-AG-AG-TURN-034 | GUARD | AG-TURN | src-tauri/src/ag/turn_control.rs | 131 |
 | BR-SYS-STATE-007-EFFECT-AG-AG-TURN-034, BR-AG-STATE-001-EFFECT-AG-AG-TURN-034 | EFFECT | AG-TURN | src-tauri/src/ag/turn_control.rs | 347 |
@@ -5092,7 +5156,7 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1634 |
+| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1997 |
 | BR-AG-OBS-001-API-AG-AG-TURN-018, BR-AG-STATE-001-API-AG-AG-TURN-018, BR-AG-STATE-004-API-AG-AG-TURN-018, BR-AG-DATA-008-API-AG-AG-TURN-018, BR-ED-DATA-008-API-AG-AG-TURN-018, BR-SYS-STATE-007-API-AG-AG-TURN-018, BR-SYS-DATA-008-API-AG-AG-TURN-018 | API | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_runtime.rs | 1011 |
 | BR-AG-STATE-002-RB-AG-AG-TOOL-072 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2987 |
 | BR-AG-STATE-002-RB-AG-AG-TOOL-018 | RB | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 3065 |
@@ -5101,8 +5165,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 918 |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 993 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1281 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1356 |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-103, BR-AG-DATA-003-EFFECT-AG-AG-TURN-103 | EFFECT | AG-TURN | src-tauri/src/ag/task_runtime.rs | 80 |
 | BR-AG-STATE-002-API-AG-WS-OPERATION-005, BR-AG-DATA-003-API-AG-WS-OPERATION-005, BR-SYS-STATE-008-API-AG-WS-OPERATION-005, BR-WS-STATE-003-API-AG-WS-OPERATION-005, BR-WS-PERSIST-003-API-AG-WS-OPERATION-005, BR-WS-OBS-002-API-AG-WS-OPERATION-005 | API | AG-TURN, AG-TOOL, WS-OPERATION | src-tauri/src/ag/task_runtime.rs | 198 |
 | BR-AG-STATE-002-GUARD-AG-AG-TOOL-035, BR-SYS-STATE-007-GUARD-AG-AG-TOOL-035, BR-AG-DATA-003-GUARD-AG-AG-TOOL-035, BR-WS-DATA-001-GUARD-AG-AG-TOOL-035 | GUARD | AG-TOOL | src-tauri/src/ag/tool_registry.rs | 598 |
@@ -5113,17 +5177,17 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TASK-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 84 |
-| BR-SYS-STATE-008-GUARD-AG-AG-TASK-004 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1457 |
-| BR-SYS-STATE-008-GUARD-AG-AG-TASK-003 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1481 |
-| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1634 |
+| BR-SYS-STATE-008-GUARD-AG-AG-TASK-004 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1820 |
+| BR-SYS-STATE-008-GUARD-AG-AG-TASK-003 | GUARD | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1844 |
+| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1997 |
 | BR-SYS-STATE-008-QUERY-AG-AG-TURN-027 | QUERY | AG-TURN | src-tauri/src/ag/task_runtime.rs | 865 |
 
 #### TERM-AG-019
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 918 |
-| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 993 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-001, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-001 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1281 |
+| BR-SYS-STATE-008-EFFECT-AG-AG-DECISION-002, BR-AG-DATA-003-EFFECT-AG-AG-DECISION-002 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/task.rs | 1356 |
 | BR-AG-DATA-003-EFFECT-AG-AG-TURN-037 | EFFECT | AG-TURN, WS-OPERATION | src-tauri/src/ag/task_runtime.rs | 16 |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-103, BR-AG-DATA-003-EFFECT-AG-AG-TURN-103 | EFFECT | AG-TURN | src-tauri/src/ag/task_runtime.rs | 80 |
 | BR-AG-STATE-002-API-AG-WS-OPERATION-005, BR-AG-DATA-003-API-AG-WS-OPERATION-005, BR-SYS-STATE-008-API-AG-WS-OPERATION-005, BR-WS-STATE-003-API-AG-WS-OPERATION-005, BR-WS-PERSIST-003-API-AG-WS-OPERATION-005, BR-WS-OBS-002-API-AG-WS-OPERATION-005 | API | AG-TURN, AG-TOOL, WS-OPERATION | src-tauri/src/ag/task_runtime.rs | 198 |
@@ -5159,7 +5223,7 @@
 | BR-AG-PERSIST-001-GUARD-AG-AG-TURN-048, BR-SYS-STATE-007-GUARD-AG-AG-TURN-048 | GUARD | AG-TURN | src-tauri/src/ag/history.rs | 428 |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-046 | EFFECT | AG-TURN | src-tauri/src/ag/history.rs | 460 |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-047, BR-SYS-STATE-007-QUERY-AG-AG-TURN-047 | QUERY | AG-TURN | src-tauri/src/ag/history_routes.rs | 131 |
-| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1634 |
+| BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004 | QUERY | AG-TURN | src-tauri/src/ag/task.rs | 1997 |
 | BR-AG-STATE-001-API-AG-AG-TURN-019, BR-AG-PERSIST-001-API-AG-AG-TURN-019, BR-SYS-STATE-007-API-AG-AG-TURN-019 | API | AG-TURN | src-tauri/src/ag/turn_control.rs | 767 |
 | BR-AG-OBS-002-GUARD-AG-AG-TURN-106, BR-AG-OBS-003-GUARD-AG-AG-TURN-106 | GUARD | AG-TURN, AG-TOOL, AG-ACTION-ENGINE, AG-VISUAL-WORKBENCH | src-tauri/src/ag/turn_events.rs | 24 |
 | BR-AG-OBS-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-002-EFFECT-AG-AG-TURN-044, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-044, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-044 | EFFECT | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_events.rs | 574 |
@@ -5222,6 +5286,12 @@
 | BR-AST-STATE-001-API-AST-AST-MEMORY-954, BR-AST-DATA-003-API-AST-AST-MEMORY-954 | API | AST-MEMORY | src/services/astService.ts | 80 |
 | BR-AST-DATA-002-DATA-AG-AG-TURN-130, BR-AG-DATA-001-DATA-AG-AG-TURN-130, BR-AG-DATA-005-DATA-AG-AG-TURN-130, BR-AST-DATA-003-DATA-AG-AG-TURN-130 | DATA | AG-TURN, AST-MEMORY | src-tauri/src/ag/memory_assembly.rs | 268 |
 | BR-SYS-DATA-007-API-AST-AST-MEMORY-940, BR-AST-DATA-001-API-AST-AST-MEMORY-940, BR-AST-DATA-003-API-AST-AST-MEMORY-940 | API | AST-MEMORY, REF-INJECT, IPC-CALL | src-tauri/src/ast/routes.rs | 62 |
+
+#### TERM-AST-005
+
+| codes | type | chain | 文件 | 行号 |
+| --- | --- | --- | --- | --- |
+| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-966 | EFFECT | AST-MEMORY | src-tauri/src/ast/reclassify.rs | 143 |
 
 #### TERM-CLOUD-003
 
@@ -5488,22 +5558,22 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 56；Rust 内联测试文件 172；Rust 集成测试文件 2；测试用例约 2321。
+动态发现：前端测试文件 56；Rust 内联测试文件 175；Rust 集成测试文件 2；测试用例约 2335。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
-| CORE | high | 11 | 396 | component:2, governance:2, service:2, unit:5 | 2/2 → 2 |
-| SYS | critical | 64 | 1150 | component:6, integration:2, service:7, state:1, unit:48 | 4/4 → 3 |
+| CORE | high | 11 | 397 | component:2, governance:2, service:2, unit:5 | 2/2 → 2 |
+| SYS | critical | 64 | 1151 | component:6, integration:2, service:7, state:1, unit:48 | 4/4 → 3 |
 | WS | critical | 30 | 545 | component:2, integration:1, service:5, unit:22 | 3/3 → 2 |
 | ED | critical | 50 | 1141 | component:6, service:10, state:1, unit:33 | 30/30 → 30 |
-| DE | critical | 27 | 618 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
-| AG | critical | 101 | 1157 | component:3, governance:1, integration:2, service:4, state:1, unit:90 | 4/4 → 4 |
+| DE | critical | 27 | 619 | component:3, integration:1, service:3, unit:20 | 2/2 → 2 |
+| AG | critical | 101 | 1159 | component:3, governance:1, integration:2, service:4, state:1, unit:90 | 4/4 → 4 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
 | DOC | critical | 40 | 603 | component:2, service:2, unit:36 | 1/1 → 1 |
 | PRV | high | 13 | 310 | component:3, service:2, unit:8 | 3/3 → 3 |
 | REF | high | 13 | 309 | component:1, service:2, unit:10 | 1/1 → 1 |
-| AST | high | 7 | 43 | component:1, unit:6 | 1/1 → 1 |
-| KB | high | 4 | 22 | unit:4 | 0/0 → 0 |
+| AST | high | 10 | 57 | component:1, unit:9 | 1/1 → 1 |
+| KB | high | 4 | 23 | unit:4 | 0/0 → 0 |
 | TPL | high | 3 | 8 | unit:3 | 0/0 → 0 |
 | ACCT | critical | 7 | 28 | unit:7 | 0/0 → 0 |
 | ENT | critical | 13 | 58 | unit:13 | 0/0 → 0 |
@@ -5898,6 +5968,26 @@
 | UTIL-ED-ED-EDIT-153 | src/services/edEditQueue.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-154 | src/services/edEditQueue.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-155 | src/services/edEditQueue.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-156 | src/components/ed/extensions/Pagination.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-157 | src/components/ed/extensions/Pagination.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-158 | src/components/ed/extensions/Pagination.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-159 | src/components/ed/extensions/Pagination.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-160 | src/components/ed/extensions/Pagination.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-161 | src/components/ed/extensions/Pagination.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-162 | src/components/ed/extensions/Pagination.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-163 | src/components/ed/extensions/Pagination.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-164 | src/components/ed/extensions/Pagination.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-165 | src/components/ed/extensions/Pagination.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-166 | src/components/ed/extensions/Pagination.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-167 | src/components/ed/extensions/Pagination.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-168 | src/components/ed/extensions/Pagination.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-169 | src/components/ed/pptx/pptxExport.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-170 | src/components/ed/pptx/pptxExport.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-171 | src/components/ed/pptx/pptxExport.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-172 | src/components/ed/pptx/pptxExport.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-173 | src/components/ed/pptx/pptxExport.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-174 | src/components/ed/pptx/pptxExport.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-175 | src/components/ed/pptx/pptxExport.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

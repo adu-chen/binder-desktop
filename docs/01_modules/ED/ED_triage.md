@@ -1050,3 +1050,163 @@ codes: UTIL-ED-ED-EDIT-155
 已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-156
+文件: src/components/ed/extensions/Pagination.ts
+分类: VALID_EMPTY
+原因: normalizeEditorLayoutMetadata 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-157
+文件: src/components/ed/extensions/Pagination.ts
+分类: VALID_EMPTY
+原因: sameBreaks 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-158
+文件: src/components/ed/extensions/Pagination.ts
+分类: VALID_EMPTY
+原因: samePlan 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-159
+文件: src/components/ed/extensions/Pagination.ts
+分类: VALID_EMPTY
+原因: mapPageBreakPlan 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-160
+文件: src/components/ed/extensions/Pagination.ts
+分类: VALID_EMPTY
+原因: shouldRebuildPageGapDecorations 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-161
+文件: src/components/ed/extensions/Pagination.ts
+分类: VALID_EMPTY
+原因: shouldMeasurePagination 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-162
+文件: src/components/ed/extensions/Pagination.ts
+分类: VALID_EMPTY
+原因: paginationMeasureDelay 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-163
+文件: src/components/ed/extensions/Pagination.ts
+分类: VALID_EMPTY
+原因: samePageGeometry 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-164
+文件: src/components/ed/extensions/Pagination.ts
+分类: VALID_EMPTY
+原因: diffExtents 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-165
+文件: src/components/ed/extensions/Pagination.ts
+分类: VALID_EMPTY
+原因: gapHeightBeforePosition 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-166
+文件: src/components/ed/extensions/Pagination.ts
+分类: VALID_EMPTY
+原因: normalizeRenderedPositionY 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-167
+文件: src/components/ed/extensions/Pagination.ts
+分类: VALID_EMPTY
+原因: diffExtentsWithoutPageGaps 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-168
+文件: src/components/ed/extensions/Pagination.ts
+分类: VALID_EMPTY
+原因: resolveLayoutAwareExtent 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-169
+文件: src/components/ed/pptx/pptxExport.ts
+分类: VALID_EMPTY
+原因: PptxExportError 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-170
+文件: src/components/ed/pptx/pptxExport.ts
+分类: VALID_EMPTY
+原因: checkSlideExportLimit 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-171
+文件: src/components/ed/pptx/pptxExport.ts
+分类: VALID_EMPTY
+原因: planSlideExport 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-172
+文件: src/components/ed/pptx/pptxExport.ts
+分类: VALID_EMPTY
+原因: dataUrlToBytes 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-173
+文件: src/components/ed/pptx/pptxExport.ts
+分类: VALID_EMPTY
+原因: buildPdfFromJpegPages 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-174
+文件: src/components/ed/pptx/pptxExport.ts
+分类: VALID_EMPTY
+原因: emuSlideSizeToPoints 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-175
+文件: src/components/ed/pptx/pptxExport.ts
+分类: VALID_EMPTY
+原因: exportBaseName 为纯分页/导出计算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；分页与导出语义归调用方与 BR-ED-DATA-003 / BR-DOC-DATA-002。
+需要人类介入: 否
+已解决: 否

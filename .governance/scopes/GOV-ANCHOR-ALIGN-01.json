@@ -77,12 +77,13 @@
     "src/sheet/interaction/SheetInteractionUtils.ts",
     "src/sheet/interaction/SheetDataOps.ts",
     "src/store/edViewPrefsStore.ts",
-    "src/services/edEditQueue.ts"
+    "src/services/edEditQueue.ts",
+    "src/components/ed/pptx/pptxExport.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "ED 批次 2 已交付 22 条（SheetDataOps / edViewPrefsStore 纯计算 / edEditQueue 纯函数）。",
-    "ED 剩余 ~587 条。"
+    "ED 批次 3 已交付 21 条（Pagination 13 UTIL + 1 EFFECT；pptxExport 7 UTIL）。",
+    "外部红：并发会话在 src-tauri/src/ast/* 引入 BR-AST-DATA-005/006、BR-AST-STATE-002 未注册规则，导致 RULE_MISSING / TEST_COVERS_UNKNOWN_RULE / TERM 检查红。"
   ]
 }
