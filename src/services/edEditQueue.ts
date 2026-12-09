@@ -86,6 +86,14 @@ export function getEditQueueSnapshot(docPath: string | null | undefined): EditQu
   return queuesByDoc.get(docPath) ?? EMPTY_LIST;
 }
 
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-443
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=QueueChangeListener | out=SubscriptionDisposer | effect=memory | does_not=own_db_truth
+ */
 export function subscribeEditQueue(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
@@ -93,6 +101,14 @@ export function subscribeEditQueue(listener: () => void): () => void {
   };
 }
 
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-RB-ED-ED-EDIT-357
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=DocumentRelPath | out=EditQueueItemList | does_not=own_decision
+ */
 export function useEditQueue(docPath: string | null | undefined): EditQueueItem[] {
   return useSyncExternalStore(
     subscribeEditQueue,
@@ -170,6 +186,14 @@ export function enqueueSelectionEdit(
   return { ok: true, item };
 }
 
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-444
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=DocumentQueueItemAndInstruction | out=QueueInstructionUpdated | effect=memory | does_not=own_db_truth
+ */
 export function updateEditQueueInstruction(
   docPath: string,
   qid: string,
@@ -192,6 +216,14 @@ export function updateEditQueueInstruction(
   return changed;
 }
 
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-445
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=EditorAndQueueItem | out=QueueItemRemoved | effect=memory | does_not=own_db_truth
+ */
 export function removeEditQueueItem(
   editor: Editor | null,
   docPath: string,
@@ -206,6 +238,14 @@ export function removeEditQueueItem(
   emit();
 }
 
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-446
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=EditorAndDocumentRelPath | out=QueueCleared | effect=memory | does_not=own_db_truth
+ */
 export function clearEditQueue(editor: Editor | null, docPath: string): void {
   if (!queuesByDoc.has(docPath)) return;
   queuesByDoc.delete(docPath);
@@ -213,6 +253,14 @@ export function clearEditQueue(editor: Editor | null, docPath: string): void {
   emit();
 }
 
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-QUERY-ED-ED-EDIT-417
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=EditorAndQueueItem | out=ResolvedQueueItem | does_not=own_decision
+ */
 export function resolveEditQueueItem(
   editor: Editor,
   item: EditQueueItem,
@@ -237,6 +285,14 @@ export function resolveEditQueueItem(
   };
 }
 
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-QUERY-ED-ED-EDIT-418
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=EditorAndQueueItems | out=ResolvedQueueItemList | does_not=own_decision
+ */
 export function resolveEditQueue(
   editor: Editor,
   items: EditQueueItem[],
@@ -267,6 +323,14 @@ export function selectionForQueueAnchor(editor: Editor, qid: string): Selection 
   return TextSelection.between(doc.resolve(range.from), doc.resolve(range.to));
 }
 
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-447
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=EditorAndQueueId | out=QueueAnchorFocused | effect=memory | does_not=own_db_truth
+ */
 export function focusQueueAnchor(editor: Editor, qid: string): boolean {
   const selection = selectionForQueueAnchor(editor, qid);
   if (!selection) return false;

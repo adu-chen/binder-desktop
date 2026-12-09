@@ -339,6 +339,14 @@ function textToDoc(text: string) {
 }
 
 /** BDocx 只有当前 loadSeq 的 setContent 与首轮分页均完成后才可揭示。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-185
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=LoadedContentAndLoadSeq | out=ContentReadyBoolean | does_not=own_decision
+ */
 export function isEditorContentReady(
   loadedContent: string | null,
   loadSeq: number,
@@ -583,6 +591,14 @@ function handlePaginatedScrollToSelection(view: EditorView): boolean {
 }
 
 const historyKey = history().spec.key!;
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-441
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=EditorInstance | out=EditorHistoryReset | effect=memory | does_not=own_db_truth
+ */
 export function resetEditorHistory(editor: TiptapEditor) {
   const state = editor.state;
   const plugin = historyKey.get(state);
@@ -609,6 +625,14 @@ function serialize(
  *
  * 该函数是 Editor pending-diff effect 的可测试边界：只编排既有受控操作、deStore 和快照持久化，
  * 不引入第二套图片编辑实现。
+ */
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-442
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001
+ * boundary: in=EditorAndPendingImageDiff | out=PendingImageDiffApplied | effect=memory | does_not=own_db_truth
  */
 export function applyPendingImageDiffToEditor(
   editor: TiptapEditor,
@@ -674,6 +698,14 @@ type ImageIngressSource =
   | { kind: "data"; sourceName: string; sourceDataUrl: string };
 
 /** 图片选区必须保留 ProseMirror 原生富剪贴板，不能降级成 SelectionRef 的叶子占位字符。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-186
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorDocAndRange | out=ContainsImageBoolean | does_not=own_decision
+ */
 export function selectionContainsImage(doc: PMNode, from: number, to: number): boolean {
   let contains = false;
   doc.nodesBetween(from, to, (node) => {
@@ -781,6 +813,14 @@ async function readEditorClipboard(): Promise<DataTransfer> {
 }
 
 /** 剪贴板只接收可由 DOC magic 再校验的 PNG/JPEG File；其他图片格式不进入受控导入链。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-187
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ClipboardDataTransfer | out=ImageFileList | does_not=own_decision
+ */
 export function clipboardImageFiles(dataTransfer: DataTransfer): File[] {
   const files = Array.from(dataTransfer.files ?? []);
   if (!files.length && dataTransfer.items) {
@@ -801,6 +841,14 @@ export function clipboardImageFiles(dataTransfer: DataTransfer): File[] {
  * DOM 拖放是 WKWebView 的单一人工图片入口：Binder 文件树使用稳定 DocRef，
  * Finder 使用 Files。普通富文本/文档内图片拖动返回 null，继续交给 ProseMirror。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-188
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ClipboardDataTransfer | out=ImageDropKindOrNull | does_not=own_decision
+ */
 export function imageDropTransferKind(dataTransfer: DataTransfer): ImageDropTransferKind | null {
   const types = Array.from(dataTransfer.types ?? []);
   if (types.includes(DOC_REF_MIME)) return "project_image";
@@ -820,11 +868,27 @@ function dataTransferFileCount(dataTransfer: DataTransfer): number {
 }
 
 /** Binder 自身复制的图片 HTML 携稳定媒体身份，可交还 ProseMirror 原生粘贴并复用同一媒体资源。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-189
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ClipboardHtmlText | out=ManagedImageHtmlBoolean | does_not=own_decision
+ */
 export function isManagedImageClipboardHtml(html: string): boolean {
   return /<img\b[^>]*\bdata-binder-media-src\s*=/i.test(html);
 }
 
 /** 某些截图/浏览器只把图片像素放在 HTML data URL 中；仅纯图片且全为 PNG/JPEG 时才接管。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-190
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ClipboardHtmlText | out=ImageDataSourceList | does_not=own_decision
+ */
 export function clipboardImageDataSourcesFromHtml(
   html: string,
 ): Array<{ sourceName: string; sourceDataUrl: string }> {
@@ -871,6 +935,14 @@ function fileAsDataUrl(file: File): Promise<string> {
 }
 
 /** 将 WebView 拖放点映射到一个稳定顶层 Block 锚；绝对坐标只参与本次交互，不进入文档模型。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-415
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=EditorAndClientPoint | out=ImageDropAnchorOrNull | does_not=own_decision
+ */
 export function imageDropAnchorAtClientPoint(
   editor: TiptapEditor,
   clientX: number,
@@ -929,6 +1001,14 @@ export function imageDropAnchorAtClientPoint(
 }
 
 /** 剪贴板/工具栏图片插入没有落点坐标时，优先按当前光标所在顶层 Block 之后插入，若落在 CoverPage/TocBlock 等无 blockId 节点则降级到前驱或首个带 blockId 的顶层块。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-416
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=EditorInstance | out=ImageDropAnchorOrNull | does_not=own_decision
+ */
 export function imagePasteAnchorAtSelection(editor: TiptapEditor): ImageDropAnchor | null {
   const selectionPos = editor.state.selection.head;
   let anchorBlockId: string | null = null;
@@ -1003,6 +1083,14 @@ function selectedSectionId(editor:TiptapEditor, ps:PageSetupMeta|null):string|un
   return id;
 }
 
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-RB-ED-ED-EDIT-356, BR-ED-STATE-003-RB-ED-ED-EDIT-356
+ * type:     RB
+ * chain:    ED-EDIT
+ * rules:    BR-CORE-STATE-001, BR-ED-STATE-003
+ * boundary: in=EditorHostProps | out=EditorSurface | does_not=own_decision
+ */
 export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const { openPath, tabState, loadSeq, baseline, editFormat, contentFormat, converting, styleNotices, sourceView, markdownSource, pageSetup } = useEdStore();
   const { diffs } = useDeStore(); // GreenReview 同步用（标签状态投影已移至 center TabStrip）

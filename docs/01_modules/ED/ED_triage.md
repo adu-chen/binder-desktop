@@ -1282,3 +1282,51 @@ codes: UTIL-ED-ED-EDIT-184
 已采取动作: 保留纯工具标注；HTML 会话语义归 BR-ED-DATA-010 的 EFFECT/QUERY 块。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-185
+文件: src/components/ed/Editor.tsx
+分类: VALID_EMPTY
+原因: isEditorContentReady 为纯判定/解析（只读输入，返回布尔/列表），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；剪贴板与图片语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-186
+文件: src/components/ed/Editor.tsx
+分类: VALID_EMPTY
+原因: selectionContainsImage 为纯判定/解析（只读输入，返回布尔/列表），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；剪贴板与图片语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-187
+文件: src/components/ed/Editor.tsx
+分类: VALID_EMPTY
+原因: clipboardImageFiles 为纯判定/解析（只读输入，返回布尔/列表），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；剪贴板与图片语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-188
+文件: src/components/ed/Editor.tsx
+分类: VALID_EMPTY
+原因: imageDropTransferKind 为纯判定/解析（只读输入，返回布尔/列表），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；剪贴板与图片语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-189
+文件: src/components/ed/Editor.tsx
+分类: VALID_EMPTY
+原因: isManagedImageClipboardHtml 为纯判定/解析（只读输入，返回布尔/列表），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；剪贴板与图片语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-190
+文件: src/components/ed/Editor.tsx
+分类: VALID_EMPTY
+原因: clipboardImageDataSourcesFromHtml 为纯判定/解析（只读输入，返回布尔/列表），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；剪贴板与图片语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
