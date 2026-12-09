@@ -434,3 +434,11 @@ codes: UTIL-ED-ED-EDIT-050
 已采取动作: 保留纯工具标注；语义归调用方与既有规则。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-054
+文件: src/services/docService.ts
+分类: VALID_EMPTY
+原因: rewriteMediaSrc 为纯字符串改写（把保存态 HTML 的 img src 换成 asset URL），无文档业务策略所有权；呈现守则归 BR-ED-DATA-003 的 RB 块。
+已采取动作: 保留纯工具标注；媒体呈现地址改写归调用方与既有 RB 块。
+需要人类介入: 否
+已解决: 否

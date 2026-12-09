@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T15:46:02.976Z -->
+<!-- 最后生成时间：2026-12-09T15:52:27.917Z -->
 
 ### 模块编码表
 
@@ -1288,6 +1288,7 @@
 | BR-DE-DATA-001-API-DE-DE-DIFF-024, BR-AG-DATA-008-API-DE-DE-DIFF-024 | API | BR-DE-DATA-001, BR-AG-DATA-008 term_ref: TERM-DE-001, TERM-DE-003, TERM-AG-020 | src/diffCore/awareness.ts | 8 | AG-TURN |
 | BR-DE-DATA-001-API-DE-DE-DIFF-023, BR-DE-DATA-003-API-DE-DE-DIFF-023, BR-DE-STATE-001-API-DE-DE-DIFF-023, BR-SYS-STATE-008-API-DE-DE-DIFF-023 | API | BR-DE-DATA-001, BR-DE-DATA-003, BR-DE-STATE-001, BR-SYS-STATE-008 term_ref: TERM-DE-001, TERM-DE-003 | src/diffCore/coordinator.ts | 6 | ED-EDIT |
 | BR-DE-DATA-003-QUERY-DE-DE-DIFF-003 | QUERY | BR-DE-DATA-003 term_ref: TERM-DE-001, TERM-DE-003 | src/diffCore/coordinator.ts | 94 | - |
+| BR-DE-DATA-003-QUERY-DE-DE-DIFF-004 | QUERY | BR-DE-DATA-003 | src/diffCore/coordinator.ts | 111 | - |
 | BR-DE-DATA-001-API-DE-DE-DIFF-021, BR-DE-STATE-001-API-DE-DE-DIFF-021 | API | BR-DE-DATA-001, BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-003 | src/diffCore/hostRegistry.ts | 7 | - |
 | BR-DE-DATA-001-EFFECT-DE-DE-DIFF-022, BR-DE-STATE-001-EFFECT-DE-DE-DIFF-022 | EFFECT | BR-DE-DATA-001, BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-003 | src/diffCore/navigator.ts | 14 | ED-EDIT |
 | BR-DE-DATA-001-DATA-DE-DE-DIFF-020, BR-DE-STATE-001-DATA-DE-DE-DIFF-020 | DATA | BR-DE-DATA-001, BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-003 | src/diffCore/types.ts | 5 | - |
@@ -1684,8 +1685,8 @@
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-357 | EFFECT | BR-ED-DATA-003 | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 84 | - |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | BR-ED-DATA-003, BR-ED-DATA-007 | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 222 | - |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-043 | QUERY | BR-ED-DATA-003 term_ref: TERM-ED-018 | src/components/ed/extensions/Pagination.ts | 313 | - |
-| BR-ED-DATA-003-GUARD-ED-ED-EDIT-348 | GUARD | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 350 | - |
-| BR-ED-DATA-003-QUERY-ED-ED-EDIT-358 | QUERY | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 367 | - |
+| BR-ED-DATA-003-GUARD-ED-ED-EDIT-348 | GUARD | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 355 | - |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-358 | QUERY | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 372 | - |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-019 | GUARD | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 499 | - |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-020 | GUARD | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 1017 | - |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-018 | GUARD | BR-ED-DATA-003 | src/components/ed/extensions/Pagination.ts | 1073 | - |
@@ -1696,6 +1697,7 @@
 | BR-ED-DATA-007-DATA-ED-ED-EDIT-018 | DATA | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005 | src/components/ed/extensions/TableCellShading.ts | 37 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-002, BR-ED-DATA-007-DATA-ED-ED-EDIT-002 | DATA | BR-ED-DATA-001, BR-ED-DATA-007 term_ref: TERM-ED-001, TERM-ED-007 | src/components/ed/extensions/TableIdExtension.ts | 18 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-041 | RB | BR-ED-DATA-003 | src/components/ed/extensions/paginationFastPath.ts | 34 | - |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-376 | QUERY | BR-ED-DATA-003 | src/components/ed/extensions/paginationFastPath.ts | 47 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-092 | RB | BR-ED-DATA-003 | src/components/ed/extensions/prosemirrorPerf.ts | 108 | - |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-311 | DATA | BR-ED-DATA-003 term_ref: TERM-ED-010, TERM-ED-011, TERM-ED-012 | src/components/ed/extensions/verticalTextLayout.ts | 2 | - |
 | BR-ED-DATA-010-EFFECT-ED-ED-EDIT-174 | EFFECT | BR-ED-DATA-010 | src/components/ed/html/HtmlFindReplaceBar.tsx | 5 | - |
@@ -1874,8 +1876,9 @@
 | BR-ED-DATA-010-DATA-ED-ED-EDIT-161 | DATA | BR-ED-DATA-010 | src/htmlUde/vault.ts | 9 | - |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120 | DATA | BR-DOC-DATA-002, BR-ED-DATA-003 term_ref: TERM-DOC-006 | src/pptxEngine/v2SessionStore.ts | 31 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-006 | RB | BR-ED-DATA-003 | src/services/docService.ts | 279 | - |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-026 | RB | BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/docService.ts | 356 | - |
-| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-026 | EFFECT | BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/docService.ts | 375 | - |
+| UTIL-ED-ED-EDIT-054 | UTIL | [] | src/services/docService.ts | 294 | - |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-026 | RB | BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/docService.ts | 364 | - |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-026 | EFFECT | BR-ED-DATA-003 term_ref: TERM-ED-008 | src/services/docService.ts | 383 | - |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-094 | RB | BR-ED-DATA-001 term_ref: TERM-ED-001, TERM-ED-005 | src/services/edEditQueue.ts | 122 | - |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-155, BR-AG-DATA-018-RB-ED-ED-EDIT-155 | RB | BR-ED-DATA-001, BR-AG-DATA-018 term_ref: TERM-ED-019 | src/services/edGeoMapRender.ts | 342 | AG-TOOL |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-120, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-120 | EFFECT | BR-CORE-STATE-001, BR-ED-DATA-001 | src/services/edHeadlessPm.ts | 168 | DE-DIFF |
@@ -3157,6 +3160,7 @@
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
 | BR-DE-DATA-001-API-DE-DE-DIFF-023, BR-DE-DATA-003-API-DE-DE-DIFF-023, BR-DE-STATE-001-API-DE-DE-DIFF-023, BR-SYS-STATE-008-API-DE-DE-DIFF-023 | API | DE-DIFF, ED-EDIT | src/diffCore/coordinator.ts | 6 |
+| BR-DE-DATA-003-QUERY-DE-DE-DIFF-004 | QUERY | DE-DIFF | src/diffCore/coordinator.ts | 111 |
 | BR-DE-DATA-003-GUARD-DE-DE-DIFF-003 | GUARD | DE-DIFF | src-tauri/src/de/expiry.rs | 62 |
 | BR-DE-DATA-003-GUARD-DE-DE-DIFF-006 | GUARD | DE-DIFF | src-tauri/src/de/lifecycle.rs | 111 |
 
@@ -3495,8 +3499,8 @@
 | BR-ED-DATA-003-RB-ED-ED-EDIT-096 | RB | ED-EDIT | src/components/ed/edCommands.ts | 340 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-357 | EFFECT | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 84 |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103 | DATA | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 222 |
-| BR-ED-DATA-003-GUARD-ED-ED-EDIT-348 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 350 |
-| BR-ED-DATA-003-QUERY-ED-ED-EDIT-358 | QUERY | ED-EDIT | src/components/ed/extensions/Pagination.ts | 367 |
+| BR-ED-DATA-003-GUARD-ED-ED-EDIT-348 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 355 |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-358 | QUERY | ED-EDIT | src/components/ed/extensions/Pagination.ts | 372 |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-019 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 499 |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-020 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 1017 |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-018 | GUARD | ED-EDIT | src/components/ed/extensions/Pagination.ts | 1073 |
@@ -3505,6 +3509,7 @@
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-041, BR-DOC-DATA-002-GUARD-ED-ED-EDIT-041 | GUARD | ED-EDIT | src/components/ed/extensions/ProtectedDocxObject.ts | 106 |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020 | EFFECT | ED-EDIT | src/components/ed/extensions/ResizableImage.ts | 225 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-041 | RB | ED-EDIT | src/components/ed/extensions/paginationFastPath.ts | 34 |
+| BR-ED-DATA-003-QUERY-ED-ED-EDIT-376 | QUERY | ED-EDIT | src/components/ed/extensions/paginationFastPath.ts | 47 |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-092 | RB | ED-EDIT | src/components/ed/extensions/prosemirrorPerf.ts | 108 |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-316 | DATA | ED-EDIT | src/components/ed/noteSettings.ts | 4 |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-097, BR-ED-DATA-003-RB-ED-ED-EDIT-097 | RB | ED-EDIT | src/components/ed/pasteOptions.ts | 176 |
@@ -3591,8 +3596,8 @@
 
 | codes | type | chain | 文件 | 行号 |
 | --- | --- | --- | --- | --- |
-| BR-ED-DATA-003-RB-ED-ED-EDIT-026 | RB | ED-EDIT | src/services/docService.ts | 356 |
-| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-026 | EFFECT | ED-EDIT | src/services/docService.ts | 375 |
+| BR-ED-DATA-003-RB-ED-ED-EDIT-026 | RB | ED-EDIT | src/services/docService.ts | 364 |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-026 | EFFECT | ED-EDIT | src/services/docService.ts | 383 |
 | BR-ED-DATA-001-QUERY-ED-ED-EDIT-024, BR-ED-DATA-003-QUERY-ED-ED-EDIT-024 | QUERY | ED-EDIT | src/services/edImageOps.ts | 251 |
 | BR-AG-DATA-001-QUERY-AG-AG-TOOL-011, BR-ED-DATA-003-QUERY-AG-AG-TOOL-011 | QUERY | AG-TOOL | src-tauri/src/ag/blocks.rs | 373 |
 
@@ -5621,6 +5626,7 @@
 | UTIL-ED-ED-EDIT-052 | src/documentLayout/engine.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-051 | src/documentLayout/engine.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-050 | src/documentLayout/engine.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-054 | src/services/docService.ts | VALID_EMPTY | 否 |
 
 ### 标注延期汇总
 

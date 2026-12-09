@@ -347,6 +347,11 @@ export function getPaginationPageCount(state: EditorState): number {
 }
 
 /**
+ * F2 协同（Wave 2）：判断文档首块是否为独立封面页（`coverPage` 且 `breakAfter !== false`）。
+ * 独立封面页在未显式指定首页（`slot="first"`）页眉/页脚时，默认开启首页不同（`titlePage=true`），
+ * 封面页不渲染正文 `default` 页眉/页脚与自动页码，正文页眉/页码从第 2 页起显示。
+ */
+/**
  * @GOV
  * codes:    BR-ED-DATA-003-GUARD-ED-ED-EDIT-348
  * type:     GUARD
@@ -354,15 +359,15 @@ export function getPaginationPageCount(state: EditorState): number {
  * rules:    BR-ED-DATA-003
  * boundary: in=ProseMirrorDocNode | out=boolean（true 当文档首块为独立 coverPage 且 breakAfter !== false） | consumer=BR-ED-DATA-003
  */
-/**
- * F2 协同（Wave 2）：判断文档首块是否为独立封面页（`coverPage` 且 `breakAfter !== false`）。
- * 独立封面页在未显式指定首页（`slot="first"`）页眉/页脚时，默认开启首页不同（`titlePage=true`），
- * 封面页不渲染正文 `default` 页眉/页脚与自动页码，正文页眉/页码从第 2 页起显示。
- */
 export function hasStandaloneCoverPage(doc: PMNode): boolean {
   return hasLeadingStandaloneCoverPage(doc);
 }
 
+/**
+ * F2 协同（Wave 2 / W-1 收敛）：为含独立封面页的文档推导生效的分页布局元数据。
+ * 严格区分「未显式设置（封面默认开启 `titlePage: true`）」与「用户在工具栏显式关闭（`titlePageExplicit: true && titlePage: false）」：
+ * 绝不覆写用户显式关闭，确保编辑画布、UDE 与 `.docx` 导出三端行为 100% 一致。
+ */
 /**
  * @GOV
  * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-358
@@ -370,11 +375,6 @@ export function hasStandaloneCoverPage(doc: PMNode): boolean {
  * chain:    ED-EDIT
  * rules:    BR-ED-DATA-003
  * boundary: in=ProseMirrorDocNodeAndDocumentLayoutMetadata | out=EffectiveDocumentLayoutMetadata(titlePageEnabledForStandaloneCover) | guard=hasStandaloneCoverPage | consumer=BR-ED-DATA-003
- */
-/**
- * F2 协同（Wave 2 / W-1 收敛）：为含独立封面页的文档推导生效的分页布局元数据。
- * 严格区分「未显式设置（封面默认开启 `titlePage: true`）」与「用户在工具栏显式关闭（`titlePageExplicit: true && titlePage: false`）」：
- * 绝不覆写用户显式关闭，确保编辑画布、UDE 与 `.docx` 导出三端行为 100% 一致。
  */
 export function resolveEffectiveLayoutMetadataForDoc(
   doc: PMNode,

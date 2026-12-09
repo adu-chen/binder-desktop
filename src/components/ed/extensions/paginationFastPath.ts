@@ -43,6 +43,14 @@ function textOnly(content: { forEach(f: (node: { isText: boolean }) => void): vo
  * or null when the change is structural (block insert/remove, split, attr change,
  * non-text inline nodes, or multi-block edit).
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-003-QUERY-ED-ED-EDIT-376
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-003
+ * boundary: in=ProseMirrorTransaction | out=SingleInlineEditIndexOrNull | does_not=own_decision
+ */
 export function singleInlineEditIndex(tr: Transaction): number | null {
   if (!tr.docChanged || tr.steps.length === 0) return null;
   if (tr.before.childCount !== tr.doc.childCount) return null;

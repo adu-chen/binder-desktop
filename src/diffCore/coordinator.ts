@@ -107,6 +107,14 @@ export function computeDiffOverlapDescriptor(diff: DiffView): DiffOverlapDescrip
  * - `full_superseded`：后卡为整文档替换，或前卡全部目标均已被后卡（含累计局部覆盖）完全覆盖，
  *   可安全将前卡转入 `expired(superseded_by_diff)`。
  */
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-003-QUERY-DE-DE-DIFF-004
+ * type:     QUERY
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-003
+ * boundary: in=CandidateDiffViewAndTargetKeys | out=OverlapAnalysis | does_not=own_decision
+ */
 export function analyzeDiffOverlap(
   candidate: DiffView,
   targetKeys: readonly string[],

@@ -290,6 +290,14 @@ function stableRelativeMediaRef(src: string): string | null {
 /** 将编辑链 HTML 的相对媒体路径改写为 asset URL；mediaBase 为后端 extract-media 目录绝对路径。
  *  converter 依赖注入（默认 convertFileSrc），便于单测不依赖 tauri 运行时。
  *  审计修复（2026-07-26 · D12）：同时构建 assetUrl→相对路径映射表，供保存时反向映射。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-054
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=SavedHtmlAndMediaBase | out=MediaSrcRewrittenHtml | does_not=own_decision
+ */
 export function rewriteMediaSrc(
   html: string,
   mediaBase: string,

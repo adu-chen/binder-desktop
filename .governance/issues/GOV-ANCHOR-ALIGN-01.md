@@ -42,6 +42,21 @@ UTIL/QUERY/EFFECT 并绑定规则；任何批量下移都会造成既有符号�
 - 本条从“锚点修复”重新定性为“存量标注债”，并入 L3 同类流程；
 - 若要继续，按文件分批做（组件类先判纯展示/宿主，服务类先定位规则），不再整批移动。
 
+## 3.1 批次 1（已交付，2026-12-09）
+
+按“散点标注债”重新开工，先处理有紧邻注释规则依据的 5 条：
+
+| 符号 | 类型 | 规则 | 处理 |
+|---|---|---|---|
+| `hasStandaloneCoverPage` | GUARD | BR-ED-DATA-003 | 原块 GUARD-348 被 4 行描述挤到 >5 行外 → **下移到描述之后**（不是新建） |
+| `resolveEffectiveLayoutMetadataForDoc` | QUERY | BR-ED-DATA-003 | 同上，原块 QUERY-358 下移到描述之后 |
+| `singleInlineEditIndex` | QUERY | BR-ED-DATA-003 | 新增 `...-QUERY-ED-ED-EDIT-376` |
+| `analyzeDiffOverlap` | QUERY | BR-DE-DATA-003 | 新增 `...-QUERY-DE-DE-DIFF-004` |
+| `rewriteMediaSrc` | UTIL | — | 纯字符串改写，`UTIL-ED-ED-EDIT-054` + triage VALID_EMPTY |
+
+**重要发现**：前两条不是“没有标注”，而是**块与函数之间夹了 4 行文档注释**，把距离推到 5 行窗口外。
+真正的修法是“把块移到注释之后”，而不是新增块——我最初误建了重复块，已回滚重做。
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |
