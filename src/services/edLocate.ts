@@ -351,6 +351,14 @@ export function getTopBlockSnapshotByIndex(doc: PMNode, index: number): BlockSna
  * 支持定位嵌套在 table/orderedList 等容器内的内容块（如 tableCell 内的 paragraph）。
  * 之前仅搜索 doc.child(i) 顶层子节点，无法找到深层嵌套的 blockId。
  */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-381
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=ProseMirrorDocumentNode | out=BlockSnapshotOrNull | does_not=own_decision
+ */
 export function findTopBlockSnapshotById(doc: PMNode, blockId: string): BlockSnapshot | null {
   if (!blockId) return null;
   let foundPos = -1;
@@ -538,6 +546,14 @@ export function setActiveDocumentContent(
 /// 不产生错位锚。定位失败（块删除/偏移越界）回 anchor_lost 明确信号（locateBlock），不静默错位。
 
 /** 光标位置查询（ed.get_cursor_ref）：光标所在块 + 块内纯文本偏移；无实例/无光标块锚 → null。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-379
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=ProseMirrorDocumentNode | out=CursorReferenceOrNull | does_not=own_decision
+ */
 export function getCursorRef(): CursorRef | null {
   const ed = activeEditor;
   if (!ed) return null;
@@ -552,6 +568,14 @@ export function getCursorRef(): CursorRef | null {
 /** 选区引用查询（ed.get_selection_ref）：SelectionRef 含字符锚 + 选区文本；折叠选区 → null。
  *  activePath 由调用方业务态传入会破坏"按需自足"，此处从注册实例反查不可得 → 由 captureSelectionRef
  *  的消费方（Composer）补 path；本函数回 path 空串占位。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-004-QUERY-ED-ED-EDIT-380
+ * type:     QUERY
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-004
+ * boundary: in=ProseMirrorDocumentNode | out=SelectionReferenceOrNull | does_not=own_decision
+ */
 export function getSelectionRef(): SelectionRef | null {
   const ed = activeEditor;
   if (!ed) return domSelectionFallback();

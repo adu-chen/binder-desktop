@@ -36,12 +36,13 @@
     "src/pptxEngine/v2SessionStore.ts",
     "src/xlsxEngine/v2SessionStore.ts",
     "src/components/ag/AgentPanel.tsx",
-    "docs/01_modules/AG/AG_triage.md"
+    "docs/01_modules/AG/AG_triage.md",
+    "src/services/edLocate.ts"
   ],
   "forbidden_files": [],
   "stop_conditions": [],
   "unresolved_items": [
-    "批次 4 已交付 12 条 UDE 纯函数；剩余 59 条（components/ed 16、xlsxService 12、edLocate 9、services 12、其他 10）。",
-    "多规则块必须共用同一代码块 ID；UTIL 码段冲突会触发 TRIAGE_RECORD_DUPLICATE，登记前须查最大序号。"
+    "批次 6 交付 3 条锚点查询；edLocate 剩余 6 条（triggerActiveSave/bind/clear/getBinding/isBoundTo/setActiveDocumentContent）需先定状态规则。",
+    "剩余 53 条：xlsxService 12、components/ed 16、services 12、edLocate 6、其他 7。"
   ]
 }

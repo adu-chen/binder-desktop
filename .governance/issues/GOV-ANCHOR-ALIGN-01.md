@@ -102,6 +102,21 @@ chain 段唯一；`PptxEditor` 最初写成 DOC-CONVERT/ED-EDIT 两个块 ID，a
 | `getXlsxV2Session` | QUERY | BR-ED-DATA-011 | `...-QUERY-ED-ED-EDIT-378` |
 | `classifyAgentGateError` | UTIL | —（`AG_triage.md` VALID_EMPTY） | `UTIL-AG-AG-TURN-002` |
 
+## 3.6 批次 6（已交付，2026-12-09）
+
+`src/services/edLocate.ts` 中规则明确的部分（3 条，均绑 `BR-ED-DATA-004` 字符锚/选区引用守则）：
+
+| 符号 | 类型 | codes |
+|---|---|---|
+| `getCursorRef` | QUERY | `...-QUERY-ED-ED-EDIT-379` |
+| `getSelectionRef` | QUERY | `...-QUERY-ED-ED-EDIT-380` |
+| `findTopBlockSnapshotById` | QUERY | `...-QUERY-ED-ED-EDIT-381` |
+
+**未处理（6 条）**：`triggerActiveSave`、`bindActiveEditorDocument`、`clearActiveEditorBinding`、
+`getActiveEditorBinding`、`isActiveEditorBoundTo`、`setActiveDocumentContent`——
+属编辑器绑定/存盘状态，需先确定 `BR-CORE-STATE-001` 与 `BR-ED-STATE-003` 的主责边界，
+不与锚点规则混绑。
+
 ## 3. 候选清单（保留原始提案，勿按“下移”执行）
 
 | 文件 | 符号 | 行 | 最近 @GOV 距离 | 块内提及符号 | 建议动作 |
