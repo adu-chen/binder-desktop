@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T18:32:07.917Z -->
+<!-- 最后生成时间：2026-12-09T18:33:39.948Z -->
 
 ### 模块编码表
 
@@ -1297,7 +1297,7 @@
 | BR-AST-DATA-002-API-AST-AST-MEMORY-943, BR-AST-DATA-003-API-AST-AST-MEMORY-943 | API | BR-AST-DATA-002, BR-AST-DATA-003 | src-tauri/src/ast/routes.rs | 197 | IPC-CALL |
 | BR-AST-STATE-001-API-AST-AST-MEMORY-944, BR-AST-DATA-003-API-AST-AST-MEMORY-944 | API | BR-AST-STATE-001, BR-AST-DATA-003 | src-tauri/src/ast/routes.rs | 234 | IPC-CALL |
 | BR-AST-DATA-004-API-AST-AST-MEMORY-945 | API | BR-AST-DATA-004 | src-tauri/src/ast/routes.rs | 291 | IPC-CALL |
-| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-964 | EFFECT | BR-AST-STATE-002 term_ref: TERM-AST-004 | src-tauri/src/ast/routes.rs | 329 | - |
+| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-967 | EFFECT | BR-AST-STATE-002 term_ref: TERM-AST-004 | src-tauri/src/ast/routes.rs | 329 | - |
 | BR-AST-DATA-005-QUERY-AST-AST-MEMORY-960 | QUERY | BR-AST-DATA-005 term_ref: TERM-AST-004 | src-tauri/src/ast/session.rs | 50 | - |
 | BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-961, BR-AST-DATA-004-EFFECT-AST-AST-MEMORY-961 | EFFECT | BR-AST-DATA-005, BR-AST-DATA-004 term_ref: TERM-AST-004 | src-tauri/src/ast/session.rs | 86 | - |
 | BR-AST-STATE-001-EFFECT-AST-AST-MEMORY-962, BR-AST-DATA-005-EFFECT-AST-AST-MEMORY-962 | EFFECT | BR-AST-STATE-001, BR-AST-DATA-005 term_ref: TERM-AST-004 | src-tauri/src/ast/session.rs | 229 | - |
@@ -3806,7 +3806,7 @@
 | --- | --- | --- | --- | --- |
 | BR-AST-STATE-002-API-AST-AST-MEMORY-955 | API | AST-MEMORY | src/services/astService.ts | 105 |
 | BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-966 | EFFECT | AST-MEMORY | src-tauri/src/ast/reclassify.rs | 139 |
-| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-964 | EFFECT | AST-MEMORY | src-tauri/src/ast/routes.rs | 329 |
+| BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-967 | EFFECT | AST-MEMORY | src-tauri/src/ast/routes.rs | 329 |
 
 #### BR-CBT-DATA-001
 

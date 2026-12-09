@@ -1,9 +1,9 @@
 {
   "schema_version": 2,
   "scopes_dir": ".governance/scopes",
-  "active_scope_id": "AG-TASK-RESUME-FORK-01",
-  "active_scope_file": ".governance/scopes/AG-TASK-RESUME-FORK-01.json",
+  "active_scope_id": "AG-MEM-TIER3-2B",
+  "active_scope_file": ".governance/scopes/AG-MEM-TIER3-2B.json",
   "parallel_scope_ids": [],
   "archived_scopes_dir": ".governance/scopes/archive",
-  "note": "主 Scope：AG-TASK-RESUME-FORK-01（中断续跑/冻结态/Fork 尾部继承）。"
+  "note": "主 Scope：AG-MEM-TIER3-2B（三层记忆工具契约/预算/轻回执）。"
 }

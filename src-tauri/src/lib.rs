@@ -335,6 +335,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("ast.set_entry_enabled");
     reg.register("ast.revoke_entry");
     reg.register("ast.confirm_entry");
+    reg.register("ast.reclassify_memory");
     reg
 }
 
@@ -573,6 +574,7 @@ fn dispatch(
             "ast.set_entry_enabled" => route_ast_set_entry_enabled(&request, &state),
             "ast.revoke_entry" => route_ast_revoke_entry(&request, &state),
             "ast.confirm_entry" => route_ast_confirm_entry(&request, &state),
+            "ast.reclassify_memory" => route_ast_reclassify_memory(&request, &state),
             // 注册表已放行但路由缺失：实现期补全各模块 command（视为内部错误）。
             other => Err(IpcError::new(
                 "IPC_ROUTE_MISSING",

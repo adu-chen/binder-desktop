@@ -897,6 +897,9 @@ pub(crate) fn route_fork_session(
         ],
     )
     .map_err(|e| IpcError::new("AG_HISTORY_DB_ERROR", &e.to_string(), true, false))?;
+    // Fork 继承父会话临时约定；新建会话天然无父会话记忆（零泄漏）。
+    crate::ast::session::clone_active_for_fork(&conn, &ws.workspace_id, &source_id, &new_id)
+        .map_err(|e| IpcError::new("AST_DB_ERROR", &e.to_string(), true, false))?;
     let record = ag::history::AgentSessionCheckpointRecord {
         session_id: new_id.clone(),
         workspace_id: ws.workspace_id.clone(),

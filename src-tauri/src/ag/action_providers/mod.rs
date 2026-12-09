@@ -17,6 +17,43 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
 
+/// 三层记忆：按 (workspace_id, turn_id) 反查当前会话；查不到即显式报错，绝不静默回退 workspace。
+fn resolve_turn_session_id(
+    handle: &crate::action_engine::handles::S0ReadHandle<'_>,
+    workspace_id: &str,
+) -> Result<String, IpcError> {
+    let turn_id = handle.turn_id().to_string();
+    let workspace_id = workspace_id.to_string();
+    let session: Option<String> = handle.query_db(|conn| {
+        use rusqlite::OptionalExtension;
+        conn.query_row(
+            "SELECT session_id FROM agent_turns WHERE turn_id=?1 AND workspace_id=?2",
+            rusqlite::params![turn_id, workspace_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| {
+            IpcError::new(
+                "AST_DB_ERROR",
+                &format!("读取当前会话失败: {error}"),
+                true,
+                false,
+            )
+        })
+    })?;
+    session
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            IpcError::new(
+                "AST_SESSION_ID_UNAVAILABLE",
+                "无法确定当前会话，已拒绝写入以避免误落项目级记忆",
+                false,
+                false,
+            )
+        })
+}
+
 /**
  * @GOV
  * codes:    BR-AG-STATE-007-API-AG-AG-ACTION-ENGINE-001
@@ -2042,6 +2079,24 @@ impl ActionProvider for LocalAssetsReadProvider {
                             "scope": "workspace",
                         }));
                     }
+                    if let Some(session_id) = resolve_turn_session_id(handle, handle.workspace_id()).ok() {
+                        for e in crate::ast::session::list_active(conn, handle.workspace_id(), &session_id)
+                            .map_err(|e| {
+                                IpcError::new("AST_DB_ERROR", &format!("读取会话记忆失败: {e}"), true, false)
+                            })?
+                        {
+                            out.push(json!({
+                                "entryId": e.entry_id,
+                                "memoryKind": e.memory_kind,
+                                "content": e.content,
+                                "status": "active",
+                                "enabled": e.enabled,
+                                "originTurn": e.origin_turn,
+                                "sourceTier": e.source_tier,
+                                "scope": "session",
+                            }));
+                        }
+                    }
                     Ok(out)
                 })?;
                 Ok(json!({
@@ -2057,7 +2112,7 @@ impl ActionProvider for LocalAssetsReadProvider {
                 ActionDomain::Asset,
                 ActionRuntime::BackendRust,
                 SideEffectTier::S1ReversibleLocal,
-                "保存长期写作偏好、风格禁令、项目共识或协作经验：用户明确要求记住时用 source=\"explicit\"（高优先，可选 user 全局或 workspace 本项目）；回合内识别到高价值跨回合偏好、项目约定或纠偏教训时可自主调用 source=\"auto\"（低优先，仅限 workspace 本项目，切勿记录一次性临时指令）",
+                "保存记忆（默认仅当前会话）。三问判定 scope：① 临时测试代号/本次任务口径/当前稿件限定 → session；② 本项目长期术语、人设规范、跨会话纠偏教训 → workspace；③ 换个无关项目也成立的个人文风禁令且用户明说长期生效 → 仅 explicit 可选 user。scopeReason 必填，说明判定依据；source=auto 仅可写 session/workspace。",
                 &[
                     "memory",
                     "preference",
@@ -2079,9 +2134,15 @@ impl ActionProvider for LocalAssetsReadProvider {
                         "content": { "type": "string", "minLength": 1, "maxLength": 400, "description": "精炼的一句话长期规则、共识或协作经验（勿写一次性任务）" },
                         "scope": {
                             "type": "string",
-                            "enum": ["workspace", "user"],
-                            "default": "workspace",
-                            "description": "workspace=仅当前项目；user=本机全局所有项目生效（仅 explicit 且仅 preference/style，严禁写入项目私密事实）"
+                            "enum": ["session", "workspace", "user"],
+                            "default": "session",
+                            "description": "session=仅当前会话（临时代号/本次任务口径/当前稿件限定）；workspace=本项目跨会话长期生效；user=本机全局（仅 explicit 且仅 preference/style）"
+                        },
+                        "scopeReason": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120,
+                            "description": "必填：说明为何选择该 scope（按三问判定树），如「临时测试代号，仅本次会话」"
                         },
                         "source": {
                             "type": "string",
@@ -2090,9 +2151,15 @@ impl ActionProvider for LocalAssetsReadProvider {
                             "description": "explicit=用户明确要求记住（高优先）；auto=Agent 回合内自主沉淀的高价值长期偏好/经验（低优先，仅限 workspace）"
                         }
                     },
-                    "required": ["kind", "content"]
+                    "required": ["kind", "content", "scopeReason"]
                 }),
-                Some(json!({ "kind": "style", "content": "全文禁用感叹号与空洞套话", "source": "explicit" })),
+                Some(json!({
+                    "kind": "style",
+                    "content": "全文禁用感叹号与空洞套话",
+                    "scope": "workspace",
+                    "scopeReason": "本项目长期文风禁令",
+                    "source": "explicit"
+                })),
                 None,
                 5_000,
             ),
@@ -2104,22 +2171,25 @@ impl ActionProvider for LocalAssetsReadProvider {
                     .and_then(Value::as_str)
                     .unwrap_or("explicit")
                     .trim();
-                let is_auto = source == "auto";
                 let requested_scope = params
                     .get("scope")
                     .and_then(Value::as_str)
-                    .unwrap_or("workspace")
+                    .unwrap_or("session")
                     .trim();
-                // 安全红线：auto 自主记忆只允许落当前 workspace，绝不私自写全局 user 偏好。
-                if is_auto && requested_scope == "user" {
+                let scope_reason = params
+                    .get("scopeReason")
+                    .or_else(|| params.get("scope_reason"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                if scope_reason.is_empty() || scope_reason.chars().count() > 120 {
                     return Err(IpcError::new(
-                        "AST_AUTO_USER_FORBIDDEN",
-                        "Agent 自主记忆（source=auto）仅允许写入当前项目（workspace），不得自动写入所有项目（user）",
+                        "AST_INVALID_SCOPE_REASON",
+                        "scopeReason 必填且不超过 120 字符：请说明临时会话/项目长期/全局长期判定依据",
                         false,
                         false,
                     ));
                 }
-                let scope = if is_auto { "workspace" } else { requested_scope };
                 if content.is_empty() || content.chars().count() > 400 {
                     return Err(IpcError::new(
                         "AST_INVALID_CONTENT",
@@ -2128,34 +2198,66 @@ impl ActionProvider for LocalAssetsReadProvider {
                         false,
                     ));
                 }
-                let origin = if is_auto {
-                    format!("auto-action:{}", handle.read().turn_id())
+                let resolved = crate::ast::tier_guard::resolve_memory_tier(
+                    &crate::ast::tier_guard::MemoryTierInput {
+                        requested_scope,
+                        kind,
+                        content,
+                        source,
+                        scope_reason,
+                    },
+                )?;
+                let effective_scope = resolved.effective_scope;
+                let workspace_id = handle.read().workspace_id().to_string();
+                let session_id = if effective_scope == "session" {
+                    Some(resolve_turn_session_id(handle.read(), &workspace_id)?)
                 } else {
-                    format!("explicit-action:{}", handle.read().turn_id())
+                    None
                 };
-                let outcome = if scope == "user" {
-                    handle.mutate_local_assets_db(|conn| {
-                        crate::ast::user::create_memory_detailed(conn, kind, content, &origin)
-                    })?
+                let tier = if source.eq_ignore_ascii_case("auto") {
+                    "auto"
                 } else {
-                    let ws_id = handle.read().workspace_id().to_string();
-                    let tier = if is_auto { "auto" } else { "explicit" };
-                    handle.mutate_local_assets_db(|conn| {
+                    "explicit"
+                };
+                let origin = format!("{tier}-action:{}", handle.read().turn_id());
+                let outcome = match effective_scope {
+                    "session" => {
+                        let session_id = session_id.clone().unwrap_or_default();
+                        handle.mutate_local_assets_db(|conn| {
+                            crate::ast::session::capture_session_memory(
+                                conn,
+                                &workspace_id,
+                                &session_id,
+                                kind,
+                                content,
+                                &origin,
+                                tier,
+                            )
+                        })?
+                    }
+                    "user" => handle.mutate_local_assets_db(|conn| {
+                        crate::ast::user::create_memory_detailed(conn, kind, content, &origin)
+                    })?,
+                    _ => handle.mutate_local_assets_db(|conn| {
                         crate::ast::capture::capture_memory_with_source(
                             conn,
-                            &ws_id,
+                            &workspace_id,
                             kind,
                             content,
                             &origin,
                             tier,
                         )
-                    })?
+                    })?,
                 };
                 Ok(json!({
                     "ok": true,
                     "entryId": outcome.entry_id,
                     "kind": kind,
-                    "scope": if scope == "user" { "user" } else { "workspace" },
+                    "requestedScope": requested_scope,
+                    "effectiveScope": effective_scope,
+                    "scope": effective_scope,
+                    "downgraded": resolved.downgraded,
+                    "downgradeReason": resolved.downgrade_reason,
                     "sourceTier": outcome.source_tier,
                     "deduped": outcome.deduped,
                     "suppressed": outcome.suppressed,
@@ -2220,6 +2322,30 @@ impl ActionProvider for LocalAssetsReadProvider {
                             "content": item.content,
                         }));
                     }
+                    if let Some(session_id) = resolve_turn_session_id(handle, handle.workspace_id()).ok() {
+                        let lowered = query.to_lowercase();
+                        for item in crate::ast::session::list_active(conn, handle.workspace_id(), &session_id)
+                            .map_err(|e| {
+                                IpcError::new("AST_DB_ERROR", &format!("检索会话记忆失败: {e}"), true, false)
+                            })?
+                        {
+                            if out.len() >= limit {
+                                break;
+                            }
+                            if !lowered.is_empty()
+                                && !item.content.to_lowercase().contains(&lowered)
+                            {
+                                continue;
+                            }
+                            out.push(json!({
+                                "entryId": item.entry_id,
+                                "scope": "session",
+                                "memoryKind": item.memory_kind,
+                                "sourceTier": item.source_tier,
+                                "content": item.content,
+                            }));
+                        }
+                    }
                     Ok(out)
                 })?;
                 Ok(json!({
@@ -2264,9 +2390,25 @@ impl ActionProvider for LocalAssetsReadProvider {
                     ));
                 }
                 let is_user = entry_id.starts_with("umem_");
+                let is_session = entry_id.starts_with("smem_");
                 let ws_id = handle.read().workspace_id().to_string();
+                let session_id = if is_session {
+                    Some(resolve_turn_session_id(handle.read(), &ws_id)?)
+                } else {
+                    None
+                };
                 let revoked = handle.mutate_local_assets_db(|conn| {
-                    if is_user {
+                    if is_session {
+                        crate::ast::session::revoke_memory(
+                            conn,
+                            &ws_id,
+                            session_id.as_deref().unwrap_or_default(),
+                            entry_id,
+                        )
+                        .map_err(|e| {
+                            IpcError::new("AST_DB_ERROR", &format!("撤销会话记忆失败: {e}"), true, false)
+                        })
+                    } else if is_user {
                         crate::ast::user::revoke_memory(conn, entry_id).map_err(|e| {
                             IpcError::new("AST_DB_ERROR", &format!("撤销用户级记忆失败: {e}"), true, false)
                         })

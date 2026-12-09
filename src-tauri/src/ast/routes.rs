@@ -254,7 +254,24 @@ pub(crate) fn route_ast_revoke_entry(
         entry_id,
         request.params.get("scope").and_then(|v| v.as_str()),
     );
-    let revoked = if scope == "user" {
+    let revoked = if entry_id.starts_with("smem_") {
+        let session_id = request
+            .params
+            .get("sessionId")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| {
+                IpcError::new(
+                    "AST_INVALID_SESSION",
+                    "撤销会话记忆必须携带 sessionId",
+                    false,
+                    false,
+                )
+            })?;
+        ast::session::revoke_memory(&conn, &ws.workspace_id, session_id, entry_id)
+            .map_err(|e| IpcError::new("AST_DB_ERROR", &e.to_string(), true, false))?
+    } else if scope == "user" {
         ast::user::revoke_memory(&conn, entry_id)
             .map_err(|e| IpcError::new("AST_DB_ERROR", &e.to_string(), true, false))?
     } else {
@@ -305,5 +322,56 @@ pub(crate) fn route_ast_confirm_entry(
         "entryId": entry_id,
         "scope": scope,
         "sourceTier": tier,
+    }))
+}
+
+/**
+ * @GOV
+ * codes:    BR-AST-STATE-002-EFFECT-AST-AST-MEMORY-967
+ * type:     EFFECT
+ * chain:    AST-MEMORY
+ * rules:    BR-AST-STATE-002
+ * term_ref: TERM-AST-004
+ * boundary: in=EntryIdTargetScopeAndSessionId | out=ReclassifiedEntry(oldRevokedNewActive) | effect=fs_write | does_not=mutateOtherWorkspaceOrSkipKindGuard
+ */
+/// `ast.reclassify_memory`：前端轻回执条一键升格/降级；走常规 dispatch，不新增直调命令。
+pub(crate) fn route_ast_reclassify_memory(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let ws = active_ws(state)?;
+    let mut conn = lock_db(state)?;
+    let entry_id = request
+        .params
+        .get("entryId")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim();
+    let target_scope = request
+        .params
+        .get("targetScope")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim();
+    let session_id = request
+        .params
+        .get("sessionId")
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let outcome = ast::reclassify::reclassify_memory(
+        &mut conn,
+        &ws.workspace_id,
+        session_id,
+        entry_id,
+        target_scope,
+    )?;
+    Ok(serde_json::json!({
+        "ok": true,
+        "oldEntryId": outcome.old_entry_id,
+        "entryId": outcome.new_entry_id,
+        "fromScope": outcome.from_scope,
+        "toScope": outcome.to_scope,
+        "scope": outcome.to_scope,
     }))
 }

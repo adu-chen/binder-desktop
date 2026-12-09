@@ -5,7 +5,7 @@
 
 import { callCommand } from "./ipcClient";
 
-export type MemoryScope = "workspace" | "user";
+export type MemoryScope = "session" | "workspace" | "user";
 export type MemorySourceTier = "manual" | "explicit" | "confirmed" | "auto";
 
 export interface MemoryEntryDto {
@@ -85,8 +85,41 @@ export async function setMemoryEntryEnabled(entryId: string, enabled: boolean): 
  * term_ref: TERM-AST-002, TERM-AST-003
  * boundary: in=EntryId | out=RevokedEntry(supplyStops,irreversible) | does_not=deletePhysicalRowOrRevive
  */
-export async function revokeMemoryEntry(entryId: string): Promise<void> {
-  await callCommand("ast.revoke_entry", { entryId }, "ast");
+export async function revokeMemoryEntry(entryId: string, sessionId?: string): Promise<void> {
+  await callCommand(
+    "ast.revoke_entry",
+    sessionId ? { entryId, sessionId } : { entryId },
+    "ast",
+  );
+}
+
+export interface ReclassifyMemoryResult {
+  entryId: string;
+  oldEntryId: string;
+  fromScope: MemoryScope;
+  toScope: MemoryScope;
+  scope: MemoryScope;
+}
+
+/**
+ * @GOV
+ * codes:    BR-AST-STATE-002-API-AST-AST-MEMORY-955
+ * type:     API
+ * chain:    AST-MEMORY
+ * rules:    BR-AST-STATE-002
+ * term_ref: TERM-AST-004
+ * boundary: in=EntryIdTargetScopeSessionId | out=ReclassifiedEntry(oldRevokedNewActive) | does_not=mutateOtherScopeEntries
+ */
+export async function reclassifyMemory(
+  entryId: string,
+  targetScope: MemoryScope,
+  sessionId?: string,
+): Promise<ReclassifyMemoryResult> {
+  return await callCommand<ReclassifyMemoryResult>(
+    "ast.reclassify_memory",
+    { entryId, targetScope, ...(sessionId ? { sessionId } : {}) },
+    "ast",
+  );
 }
 
 /**

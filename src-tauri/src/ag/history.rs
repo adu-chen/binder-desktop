@@ -599,6 +599,8 @@ pub fn delete_session(
     session_id: &str,
 ) -> rusqlite::Result<AgentSessionDeleteResult> {
     let tx = conn.transaction()?;
+    // AST 会话级临时约定随会话删除级联清理（零泄漏）。
+    crate::ast::session::purge_session(&tx, workspace_id, session_id)?;
     let deleted_effect_facts =
         super::capability_runtime::delete_settled_session_facts(&tx, workspace_id, session_id)?;
     let deleted_events = tx.execute(

@@ -1,0 +1,52 @@
+{
+  "id": "AG-MEM-TIER3-2B",
+  "task_type": "CODE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "COMPLETED",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-09 人类派单阶段 2B；批准追加 action_engine/handles.rs、action_engine/router.rs、lib.rs 与 ast/routes.rs。",
+  "issue_trace": ".governance/issues/AG-MEM-TIER3-2B.md",
+  "scope_reason": "三层记忆工具契约（session 缺省/三问判定/回执字段/改层命令）、会话级联与 Fork 继承、四桶装配预算、前端轻回执条。",
+  "allowed_files": [
+    "src-tauri/src/ag/action_providers/mod.rs",
+    "src-tauri/src/ast/session.rs",
+    "src-tauri/src/ast/tier_guard.rs",
+    "src-tauri/src/ast/reclassify.rs",
+    "src-tauri/src/ast/routes.rs",
+    "src-tauri/src/ast/capture.rs",
+    "src-tauri/src/ast/store.rs",
+    "src-tauri/src/ast/user.rs",
+    "src-tauri/src/ast/mod.rs",
+    "src-tauri/src/ag/history.rs",
+    "src-tauri/src/ag/history_routes.rs",
+    "src-tauri/src/ag/memory_assembly.rs",
+    "src-tauri/src/action_engine/handles.rs",
+    "src-tauri/src/action_engine/router.rs",
+    "src-tauri/src/lib.rs",
+    "src/services/astService.ts",
+    "src/components/ag/AgentUI.test.tsx",
+    "src/services/agRuntime.test.ts",
+    ".governance/issues/AG-MEM-TIER3-2B.md",
+    ".governance/scopes/AG-MEM-TIER3-2B.json",
+    ".governance/active_scope.json",
+    "scripts/test_governance.test.mjs",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md"
+  ],
+  "forbidden_files": [
+    "src-tauri/src/db/**",
+    "src-tauri/src/ast/reclassify.rs.bak",
+    "src-tauri/src/doc/**",
+    "src/components/ed/**",
+    "src/docxEngine/**",
+    "ADU.md",
+    "ADP.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "governance.config.json"
+  ],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "save_preference 未新增 Rust 行为单测（验收未要求；tier_guard 由 2A 单测覆盖）。",
+    "audit 重复块 ID 属并行组文件，本单不代签。"
+  ]
+}

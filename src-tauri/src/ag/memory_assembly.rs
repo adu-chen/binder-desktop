@@ -20,11 +20,13 @@ pub const MAX_RULES_FILE_TOKENS: usize = 400;
 /// AST 记忆总预算上限：用户级 L2 (100) + 本项目人类主导 L2 (150) + 本项目 AI 自动记 L3 (100) = 350 tok。
 pub const MAX_AST_MEMORY_TOKENS: usize = 350;
 /// 用户级写作偏好（本机全局，仅 preference/style，L2）预算上限。
-pub const MAX_USER_MEMORY_TOKENS: usize = 100;
+pub const MAX_USER_MEMORY_TOKENS: usize = 90;
 /// 项目级人类主导记忆（manual/explicit/confirmed，L2）预算上限。
-pub const MAX_PROJECT_MEMORY_TOKENS: usize = 150;
+pub const MAX_PROJECT_MEMORY_TOKENS: usize = 120;
+/// 会话级临时约定（session，仅当前会话生效）预算上限。
+pub const MAX_SESSION_MEMORY_TOKENS: usize = 80;
 /// 项目级 Agent 自动沉淀记忆（auto，L3 低优先参考）预算上限。
-pub const MAX_PROJECT_AUTO_MEMORY_TOKENS: usize = 100;
+pub const MAX_PROJECT_AUTO_MEMORY_TOKENS: usize = 60;
 pub const MAX_DIFF_FEEDBACK_TOKENS: usize = 150;
 pub const MAX_TOTAL_MEMORY_TOKENS: usize = 800;
 pub const MAX_DIFF_FEEDBACK_ITEMS: usize = 3;
@@ -105,25 +107,41 @@ fn load_ast_memory_section(
     let user_cap = MAX_USER_MEMORY_TOKENS.min(total_cap);
     let mut user_used = 0usize;
     let mut project_human_used = 0usize;
+    let mut session_used = 0usize;
     let mut project_auto_used = 0usize;
     let mut human_lines = Vec::new();
+    let mut session_lines = Vec::new();
     let mut auto_lines = Vec::new();
     for entry in entries {
         let content = entry.content.trim();
         if content.is_empty() {
             continue;
         }
+        let is_session = entry.scope == "session";
         let is_user = entry.scope == "user";
-        let is_auto = !is_user && !crate::ast::is_human_authored_tier(&entry.source_tier);
+        let is_auto = !is_user
+            && !is_session
+            && !crate::ast::is_human_authored_tier(&entry.source_tier);
         let total_used = user_used
             .saturating_add(project_human_used)
+            .saturating_add(session_used)
             .saturating_add(project_auto_used);
         let (used_before, cap) = if is_user {
             (user_used, user_cap)
+        } else if is_session {
+            (
+                session_used,
+                MAX_SESSION_MEMORY_TOKENS.min(
+                    total_cap.saturating_sub(user_used.saturating_add(project_human_used)),
+                ),
+            )
         } else if is_auto {
             (
                 project_auto_used,
-                MAX_PROJECT_AUTO_MEMORY_TOKENS.min(total_cap.saturating_sub(user_used.saturating_add(project_human_used))),
+                MAX_PROJECT_AUTO_MEMORY_TOKENS.min(
+                    total_cap
+                        .saturating_sub(user_used.saturating_add(project_human_used).saturating_add(session_used)),
+                ),
             )
         } else {
             (
@@ -134,7 +152,9 @@ fn load_ast_memory_section(
         if used_before >= cap {
             continue;
         }
-        let label = if is_user {
+        let label = if is_session {
+            "本会话"
+        } else if is_user {
             "用户"
         } else if is_auto {
             "项目·AI自动记"
@@ -154,6 +174,9 @@ fn load_ast_memory_section(
                     if is_user {
                         user_used = user_used.saturating_add(clipped_tok);
                         human_lines.push(clipped);
+                    } else if is_session {
+                        session_used = session_used.saturating_add(clipped_tok);
+                        session_lines.push(clipped);
                     } else if is_auto {
                         project_auto_used = project_auto_used.saturating_add(clipped_tok);
                         auto_lines.push(clipped);
@@ -168,6 +191,9 @@ fn load_ast_memory_section(
         if is_user {
             user_used = user_used.saturating_add(line_tok);
             human_lines.push(line);
+        } else if is_session {
+            session_used = session_used.saturating_add(line_tok);
+            session_lines.push(line);
         } else if is_auto {
             project_auto_used = project_auto_used.saturating_add(line_tok);
             auto_lines.push(line);
@@ -176,7 +202,7 @@ fn load_ast_memory_section(
             human_lines.push(line);
         }
     }
-    if human_lines.is_empty() && auto_lines.is_empty() {
+    if human_lines.is_empty() && session_lines.is_empty() && auto_lines.is_empty() {
         return None;
     }
     let mut blocks = Vec::new();
@@ -184,6 +210,12 @@ fn load_ast_memory_section(
         blocks.push(format!(
             "### 2. 用户明确偏好与项目约定（高优先，冲突时以此为准）\n{}",
             human_lines.join("\n")
+        ));
+    }
+    if !session_lines.is_empty() {
+        blocks.push(format!(
+            "### 2.5 当前会话临时约定（仅本会话生效）\n{}",
+            session_lines.join("\n")
         ));
     }
     if !auto_lines.is_empty() {
@@ -196,6 +228,7 @@ fn load_ast_memory_section(
         blocks.join("\n\n"),
         user_used
             .saturating_add(project_human_used)
+            .saturating_add(session_used)
             .saturating_add(project_auto_used),
     ))
 }
@@ -420,6 +453,57 @@ mod tests {
         db::migrate(&mut conn).unwrap();
         let facts = sample_facts_v2("ws1", vec![]);
         assert!(assemble_workspace_memory_message(&dir, Some(&conn), "ws1", &facts, None, None).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AST-DATA-005, BR-AG-DATA-001
+    #[test]
+    fn session_memory_is_injected_only_for_its_own_session() {
+        let dir = std::env::temp_dir().join(format!(
+            "binder_mem_session_{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate(&mut conn).unwrap();
+        crate::ast::session::capture_session_memory(
+            &conn,
+            "ws1",
+            "s-a",
+            "fact",
+            "本次评审只按 A 口径",
+            "t1",
+            "explicit",
+        )
+        .unwrap();
+        let facts = sample_facts_v2("ws1", vec![]);
+        let bundle_a = assemble_workspace_memory_message(
+            &dir,
+            Some(&conn),
+            "ws1",
+            &facts,
+            None,
+            Some("s-a"),
+        )
+        .expect("session A bundle");
+        let content_a = bundle_a.message["content"].as_str().unwrap();
+        assert!(content_a.contains("### 2.5 当前会话临时约定"), "{content_a}");
+        assert!(content_a.contains("[本会话 / fact] 本次评审只按 A 口径"), "{content_a}");
+        assert!(bundle_a.ast_tokens <= MAX_AST_MEMORY_TOKENS);
+
+        let bundle_b = assemble_workspace_memory_message(
+            &dir,
+            Some(&conn),
+            "ws1",
+            &facts,
+            None,
+            Some("s-b"),
+        );
+        let leaked = bundle_b
+            .as_ref()
+            .map(|bundle| bundle.message["content"].as_str().unwrap_or(""))
+            .unwrap_or("");
+        assert!(!leaked.contains("本次评审只按 A 口径"), "session B leaked: {leaked}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
