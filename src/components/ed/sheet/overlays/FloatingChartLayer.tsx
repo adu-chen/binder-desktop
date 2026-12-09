@@ -75,6 +75,14 @@ const clamp = (value: number, min: number, max: number): number =>
  * WP-2.4B-4 · 图表「世界坐标 → 视口像素」：渲染与滚动同步的唯一换算入口。
  * 世界坐标 x 落在冻结列内时不做滚动位移（与冻结象限一致），其余减去滚动偏移。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-SHEET-338
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ChartAndViewport | out=ChartViewportRect | does_not=own_decision
+ */
 export function chartViewportRect(rect: ChartRect, viewport: ChartViewportMetrics): ChartRect {
   const x =
     viewport.headerWidth + (rect.x < viewport.freezeWidth ? rect.x : rect.x - viewport.scrollLeft);
@@ -90,6 +98,14 @@ export function chartViewportRect(rect: ChartRect, viewport: ChartViewportMetric
  * 首次迁移必须用它——旧口径渲染的图表从不考虑冻结，只有可滚动区反算才能保持
  * 旧坐标的视觉位置完全不变；新建图表同样落在可滚动区。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-SHEET-339
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ChartAndViewportPoint | out=WorldPoint | does_not=own_decision
+ */
 export function chartViewportToWorld(
   point: { x: number; y: number },
   viewport: Omit<ChartViewportMetrics, "freezeWidth" | "freezeHeight"> & {
@@ -104,6 +120,14 @@ export function chartViewportToWorld(
 }
 
 /** 拖动图表标题栏：位置按世界坐标平移，左上越界钳制到 0（不脱离工作表原点）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-SHEET-340
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ChartRectAndDelta | out=MovedChartRect | does_not=own_decision
+ */
 export function moveChartRect(rect: ChartRect, dx: number, dy: number): ChartRect {
   return {
     ...rect,
@@ -115,6 +139,14 @@ export function moveChartRect(rect: ChartRect, dx: number, dy: number): ChartRec
 /**
  * WP-2.4B-4 · 8 向缩放手柄换算：左/上类手柄同时改位置与尺寸，尺寸钳制在
  * 240×160 ~ 820×620；越界到工作表原点时收缩尺寸而不是让 x/y 变负。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-SHEET-341
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ChartRectAndHandle | out=ResizedChartRect | does_not=own_decision
  */
 export function resizeChartRect(
   rect: ChartRect,
@@ -165,6 +197,14 @@ const CHART_RESIZE_HANDLES: ReadonlyArray<{
 ];
 
 /** 从工作表选区抽取图表类别标签与数值序列（支持行列转置）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-SHEET-342
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ChartModel | out=ChartSeriesList | does_not=own_decision
+ */
 export function extractChartSeries(
   data: SheetDataModel,
   range: GridRange,

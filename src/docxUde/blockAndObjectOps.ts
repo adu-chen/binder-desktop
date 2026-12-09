@@ -117,6 +117,14 @@ function allocateUnifiedTableIds(
  * 确保 `ude_stage` 阶段写入 PendingDiff `_projection.blockId` 的 ID 与后续 `accept` 真正落库时完全一致，
  * 杜绝 `目标块已不可定位` 漂移。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-334
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=UdeOperations | out=PinnedUdeOperations | does_not=own_decision
+ */
 export function pinUdeOperationIds(doc: PMNode, operations: readonly UdeOperation[]): UdeOperation[] {
   const pool = collectUsedIds(doc);
   return operations.map((op) => {
@@ -308,6 +316,14 @@ export interface NormalizedFunctionPlotSpec {
   title: string;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-335
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawFunctionPlotInput | out=NormalizedFunctionPlotInput | does_not=own_decision
+ */
 export function normalizeFunctionPlotInput(
   raw: string | UdeFunctionPlotInputSpec,
 ): { ok: true; canonical: NormalizedFunctionPlotSpec; expressionsList: string[] } | { ok: false; error: UdeDiagnosticError } {
@@ -389,6 +405,14 @@ export const UDE_IMPLEMENTED_VISUAL_KINDS: readonly UdeVisualKind[] = [
 ] as const;
 
 /** 根据 `BlockInsertSpec` 构建符合统一 Schema 且携带持久化 ID 的 ProseMirror 块节点。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-336
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=BlockSpec | out=ProseMirrorBlockNode | does_not=own_decision
+ */
 export function buildBlockNodeFromSpec(
   schema: Schema,
   spec: BlockInsertSpec,
@@ -861,6 +885,14 @@ function parsePositivePxValue(raw: unknown): number | null {
  * - 正数数组 `[148]` / 单正数 `148` / 带 px 字符串 `"148px"` / `["148px"]` → 统一转为正整数像素数组（下限 >= 24）；
  * - 任何无法解析或非正值（`"auto"` / `0` / `-10` / `{}` / `[]` 等）→ 严格拒止，绝不静默写入。
  */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-337
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawColwidth | out=NormalizedColwidth | does_not=own_decision
+ */
 export function normalizeColwidth(
   raw: unknown,
   colspan: number,
@@ -897,6 +929,14 @@ export function normalizeColwidth(
 }
 
 /** 执行单条 Stage 3 块/表格/对象/受保护槽位算子，返回单一 ProseMirror `Transaction` 或机器可恢复诊断错误。 */
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-EFFECT-ED-ED-EDIT-496
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001
+ * boundary: in=EditorAndUdeOperation | out=AppliedBlockOrObjectOperation | effect=memory | does_not=own_db_truth
+ */
 export function applySingleBlockOrObjectOperation(
   state: EditorState,
   op: UdeBlockAndObjectOperation,

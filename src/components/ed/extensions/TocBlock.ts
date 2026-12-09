@@ -37,12 +37,28 @@ declare module "@tiptap/core" {
   }
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-331
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawTocLevel | out=ClampedTocLevel | does_not=own_decision
+ */
 export function clampTocLevel(value: unknown): number {
   const num = Number(value);
   if (!Number.isFinite(num)) return 3;
   return Math.max(1, Math.min(6, Math.round(num)));
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-332
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=RawTocEntriesJson | out=TocEntryList | does_not=own_decision
+ */
 export function parseTocEntriesJson(raw: string | null | undefined): TocEntry[] {
   if (!raw) return [];
   try {
@@ -82,6 +98,14 @@ function headingTargets(doc: PMNode) {
   return headings;
 }
 
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-333
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ProseMirrorDoc | out=TocEntryList | does_not=own_decision
+ */
 export function extractTocEntries(doc: PMNode, maxLevel = 3): TocEntry[] {
   const limit = clampTocLevel(maxLevel);
   return headingTargets(doc).filter(({ level }) => level <= limit).map(({ level, text, blockId, bookmarks }) => {

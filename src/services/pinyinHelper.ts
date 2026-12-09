@@ -38,6 +38,14 @@ export const TONE_SYMBOLS: Record<0 | 1 | 2 | 3 | 4, string> = {
 };
 
 /** 去除拼音音节上的声调符号（保留 ü），并可选返回原声调号（0-4）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-326
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NumberedSyllable | out=TonelessSyllable | does_not=own_decision
+ */
 export function stripSyllableTone(syllable: string): { plain: string; tone: 0 | 1 | 2 | 3 | 4 } {
   let tone: 0 | 1 | 2 | 3 | 4 = 0;
   let plain = "";
@@ -56,6 +64,14 @@ export function stripSyllableTone(syllable: string): { plain: string; tone: 0 | 
 }
 
 /** 按标准汉语拼音标调规则（有 a 找 a，没 a 找 o e，i u 并列标在后）为单个音节标上 0-4 声调。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-327
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TonelessSyllableAndTone | out=TonedSyllable | does_not=own_decision
+ */
 export function applyToneToSyllable(raw: string, tone: 0 | 1 | 2 | 3 | 4): string {
   const { plain } = stripSyllableTone(raw.trim().replace(/[0-5]$/, ""));
   if (!plain || tone === 0) return plain;
@@ -89,6 +105,14 @@ export function applyToneToSyllable(raw: string, tone: 0 | 1 | 2 | 3 | 4): strin
 }
 
 /** 将「字母+数字」自动转换为带声调拼音（如 pin1 -> pīn, lv4 -> lǜ, zhong1 guo2 -> zhōng guó）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-328
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=NumberedPinyinText | out=NormalizedPinyin | does_not=own_decision
+ */
 export function normalizeNumberedPinyin(input: string): string {
   return input.replace(/([a-zA-ZüÜvV]+)([1-4])/g, (_, syl: string, num: string) =>
     applyToneToSyllable(syl, Number(num) as 1 | 2 | 3 | 4),
@@ -96,6 +120,14 @@ export function normalizeNumberedPinyin(input: string): string {
 }
 
 /** 将带声调拼音转换为指定声调输出模式（symbol / none / toneOnly）。 */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-329
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=TonedSyllableAndMode | out=FormattedSyllable | does_not=own_decision
+ */
 export function formatSyllableByMode(syllable: string, mode: PinyinToneMode): string {
   if (!syllable) return "";
   if (mode === "symbol") return syllable;
@@ -106,6 +138,14 @@ export function formatSyllableByMode(syllable: string, mode: PinyinToneMode): st
 
 /**
  * 离线自动注音（支持词组级多音字消歧，并为每个多音字提供全部候选读音列表）。
+ */
+/**
+ * @GOV
+ * codes:    UTIL-ED-ED-EDIT-330
+ * type:     UTIL
+ * chain:    ED-EDIT
+ * rules:    []
+ * boundary: in=ChineseTextAndOptions | out=PinyinEntryList | does_not=own_decision
  */
 export function buildPinyinEntries(text: string, mode: PinyinToneMode = "symbol"): PinyinCharEntry[] {
   const chars = Array.from(text);

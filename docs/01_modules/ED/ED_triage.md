@@ -2410,3 +2410,139 @@ codes: UTIL-ED-ED-EDIT-325
 已采取动作: 保留纯工具标注；HTML 编辑语义归 BR-ED-DATA-010 的行为块。
 需要人类介入: 否
 已解决: 否
+
+codes: UTIL-ED-ED-EDIT-326
+文件: src/services/pinyinHelper.ts
+分类: VALID_EMPTY
+原因: stripSyllableTone 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-327
+文件: src/services/pinyinHelper.ts
+分类: VALID_EMPTY
+原因: applyToneToSyllable 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-328
+文件: src/services/pinyinHelper.ts
+分类: VALID_EMPTY
+原因: normalizeNumberedPinyin 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-329
+文件: src/services/pinyinHelper.ts
+分类: VALID_EMPTY
+原因: formatSyllableByMode 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-330
+文件: src/services/pinyinHelper.ts
+分类: VALID_EMPTY
+原因: buildPinyinEntries 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-331
+文件: src/components/ed/extensions/TocBlock.ts
+分类: VALID_EMPTY
+原因: clampTocLevel 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-332
+文件: src/components/ed/extensions/TocBlock.ts
+分类: VALID_EMPTY
+原因: parseTocEntriesJson 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-333
+文件: src/components/ed/extensions/TocBlock.ts
+分类: VALID_EMPTY
+原因: extractTocEntries 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-334
+文件: src/docxUde/blockAndObjectOps.ts
+分类: VALID_EMPTY
+原因: pinUdeOperationIds 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-335
+文件: src/docxUde/blockAndObjectOps.ts
+分类: VALID_EMPTY
+原因: normalizeFunctionPlotInput 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-336
+文件: src/docxUde/blockAndObjectOps.ts
+分类: VALID_EMPTY
+原因: buildBlockNodeFromSpec 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-EDIT-337
+文件: src/docxUde/blockAndObjectOps.ts
+分类: VALID_EMPTY
+原因: normalizeColwidth 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-SHEET-338
+文件: src/components/ed/sheet/overlays/FloatingChartLayer.tsx
+分类: VALID_EMPTY
+原因: chartViewportRect 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-SHEET-339
+文件: src/components/ed/sheet/overlays/FloatingChartLayer.tsx
+分类: VALID_EMPTY
+原因: chartViewportToWorld 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-SHEET-340
+文件: src/components/ed/sheet/overlays/FloatingChartLayer.tsx
+分类: VALID_EMPTY
+原因: moveChartRect 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-SHEET-341
+文件: src/components/ed/sheet/overlays/FloatingChartLayer.tsx
+分类: VALID_EMPTY
+原因: resizeChartRect 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-ED-ED-SHEET-342
+文件: src/components/ed/sheet/overlays/FloatingChartLayer.tsx
+分类: VALID_EMPTY
+原因: extractChartSeries 为纯计算/解析/几何换算（返回新值或只读输入，不改参数），无文档业务策略所有权。
+已采取动作: 保留纯工具标注；语义归调用方与 ED 系列规则。
+需要人类介入: 否
+已解决: 否

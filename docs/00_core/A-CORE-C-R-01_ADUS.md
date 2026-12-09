@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-09T19:09:07.550Z -->
+<!-- 最后生成时间：2026-12-09T19:11:05.329Z -->
 
 ### 模块编码表
 
@@ -2030,6 +2030,9 @@
 | BR-ED-DATA-004-EFFECT-ED-ED-EDIT-462 | EFFECT | BR-ED-DATA-004 | src/components/ed/extensions/SelectionPersistExtension.ts | 134 | - |
 | BR-ED-DATA-007-DATA-ED-ED-EDIT-018 | DATA | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005 | src/components/ed/extensions/TableCellShading.ts | 37 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-002, BR-ED-DATA-007-DATA-ED-ED-EDIT-002 | DATA | BR-ED-DATA-001, BR-ED-DATA-007 term_ref: TERM-ED-001, TERM-ED-007 | src/components/ed/extensions/TableIdExtension.ts | 18 | - |
+| UTIL-ED-ED-EDIT-331 | UTIL | [] | src/components/ed/extensions/TocBlock.ts | 41 | - |
+| UTIL-ED-ED-EDIT-332 | UTIL | [] | src/components/ed/extensions/TocBlock.ts | 55 | - |
+| UTIL-ED-ED-EDIT-333 | UTIL | [] | src/components/ed/extensions/TocBlock.ts | 102 | - |
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-376 | QUERY | BR-ED-DATA-003 | src/components/ed/extensions/paginationFastPath.ts | 39 | - |
 | UTIL-ED-ED-EDIT-191 | UTIL | [] | src/components/ed/extensions/paginationViewportAnchor.ts | 44 | - |
 | UTIL-ED-ED-EDIT-192 | UTIL | [] | src/components/ed/extensions/paginationViewportAnchor.ts | 87 | - |
@@ -2147,6 +2150,11 @@
 | BR-ED-DATA-011-RB-ED-ED-EDIT-342 | RB | BR-ED-DATA-011 | src/components/ed/sheet/hooks/useSheetDataActions.ts | 76 | - |
 | BR-ED-DATA-011-RB-ED-ED-EDIT-341 | RB | BR-ED-DATA-011 | src/components/ed/sheet/hooks/useSheetKeyboard.ts | 57 | - |
 | BR-ED-DATA-011-RB-ED-ED-EDIT-343 | RB | BR-ED-DATA-011 | src/components/ed/sheet/hooks/useSheetViewport.ts | 36 | - |
+| UTIL-ED-ED-SHEET-338 | UTIL | [] | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | 79 | - |
+| UTIL-ED-ED-SHEET-339 | UTIL | [] | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | 102 | - |
+| UTIL-ED-ED-SHEET-340 | UTIL | [] | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | 124 | - |
+| UTIL-ED-ED-SHEET-341 | UTIL | [] | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | 144 | - |
+| UTIL-ED-ED-SHEET-342 | UTIL | [] | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | 201 | - |
 | UTIL-ED-ED-EDIT-046 | UTIL | [] | src/documentLayout/cjkTypography.ts | 34 | - |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-107 | RB | BR-ED-DATA-003 | src/documentLayout/cjkTypography.ts | 65 | - |
 | UTIL-ED-ED-EDIT-047 | UTIL | [] | src/documentLayout/dom-range.ts | 6 | - |
@@ -2287,6 +2295,11 @@
 | UTIL-ED-ED-EDIT-066 | UTIL | [] | src/docxUde/adapters.ts | 68 | - |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-007-EFFECT-ED-ED-EDIT-138 | EFFECT | BR-ED-DATA-001, BR-ED-DATA-003, BR-ED-DATA-007 | src/docxUde/blockAndObjectOps.ts | 42 | - |
 | UTIL-ED-ED-EDIT-067 | UTIL | [] | src/docxUde/blockAndObjectOps.ts | 57 | - |
+| UTIL-ED-ED-EDIT-334 | UTIL | [] | src/docxUde/blockAndObjectOps.ts | 121 | - |
+| UTIL-ED-ED-EDIT-335 | UTIL | [] | src/docxUde/blockAndObjectOps.ts | 320 | - |
+| UTIL-ED-ED-EDIT-336 | UTIL | [] | src/docxUde/blockAndObjectOps.ts | 409 | - |
+| UTIL-ED-ED-EDIT-337 | UTIL | [] | src/docxUde/blockAndObjectOps.ts | 889 | - |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-496 | EFFECT | BR-ED-DATA-001 | src/docxUde/blockAndObjectOps.ts | 933 | - |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-152, BR-AG-DATA-018-DATA-ED-ED-EDIT-152 | DATA | BR-ED-DATA-001, BR-AG-DATA-018 term_ref: TERM-ED-020 | src/docxUde/catalogRegistry.ts | 7 | AG-TOOL |
 | BR-ED-DATA-014-EFFECT-ED-ED-EDIT-473 | EFFECT | BR-ED-DATA-014 | src/docxUde/catalogRegistry.ts | 104 | - |
 | BR-ED-DATA-014-QUERY-ED-ED-EDIT-439 | QUERY | BR-ED-DATA-014 | src/docxUde/catalogRegistry.ts | 121 | - |
@@ -2543,6 +2556,11 @@
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-435 | QUERY | BR-ED-DATA-005 | src/services/edUdeBridge.ts | 234 | - |
 | BR-ED-DATA-003-API-ED-ED-EDIT-360 | API | BR-ED-DATA-003 | src/services/edUdeBridge.ts | 260 | - |
 | BR-ED-DATA-001-QUERY-ED-ED-EDIT-437 | QUERY | BR-ED-DATA-001 | src/services/edUdeBridge.ts | 597 | - |
+| UTIL-ED-ED-EDIT-326 | UTIL | [] | src/services/pinyinHelper.ts | 42 | - |
+| UTIL-ED-ED-EDIT-327 | UTIL | [] | src/services/pinyinHelper.ts | 68 | - |
+| UTIL-ED-ED-EDIT-328 | UTIL | [] | src/services/pinyinHelper.ts | 109 | - |
+| UTIL-ED-ED-EDIT-329 | UTIL | [] | src/services/pinyinHelper.ts | 124 | - |
+| UTIL-ED-ED-EDIT-330 | UTIL | [] | src/services/pinyinHelper.ts | 143 | - |
 | BR-ED-DATA-011-API-ED-ED-EDIT-301 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 375 | - |
 | BR-ED-DATA-011-QUERY-ED-ED-EDIT-385 | QUERY | BR-ED-DATA-011 | src/services/xlsxService.ts | 398 | - |
 | BR-ED-DATA-011-API-ED-ED-EDIT-323 | API | BR-ED-DATA-011 | src/services/xlsxService.ts | 424 | - |
@@ -4653,6 +4671,7 @@
 | BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104 | RB | ED-EDIT | src/docxEngine/docxToPmJson.ts | 1515 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-136, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-136 | EFFECT | ED-EDIT | src/docxUde/adapters.ts | 52 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-007-EFFECT-ED-ED-EDIT-138 | EFFECT | ED-EDIT | src/docxUde/blockAndObjectOps.ts | 42 |
+| BR-ED-DATA-001-EFFECT-ED-ED-EDIT-496 | EFFECT | ED-EDIT | src/docxUde/blockAndObjectOps.ts | 933 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-152, BR-AG-DATA-018-DATA-ED-ED-EDIT-152 | DATA | ED-EDIT, AG-TOOL | src/docxUde/catalogRegistry.ts | 7 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-133 | DATA | ED-EDIT | src/docxUde/charIndexMap.ts | 14 |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-143, BR-CORE-STATE-001-DATA-ED-ED-EDIT-143 | DATA | ED-EDIT | src/docxUde/fingerprint.ts | 5 |
@@ -7574,6 +7593,23 @@
 | UTIL-ED-ED-EDIT-323 | src/htmlUde/inspectorRuntime.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-324 | src/htmlUde/inspectorRuntime.ts | VALID_EMPTY | 否 |
 | UTIL-ED-ED-EDIT-325 | src/htmlUde/inspectorRuntime.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-326 | src/services/pinyinHelper.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-327 | src/services/pinyinHelper.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-328 | src/services/pinyinHelper.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-329 | src/services/pinyinHelper.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-330 | src/services/pinyinHelper.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-331 | src/components/ed/extensions/TocBlock.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-332 | src/components/ed/extensions/TocBlock.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-333 | src/components/ed/extensions/TocBlock.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-334 | src/docxUde/blockAndObjectOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-335 | src/docxUde/blockAndObjectOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-336 | src/docxUde/blockAndObjectOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-EDIT-337 | src/docxUde/blockAndObjectOps.ts | VALID_EMPTY | 否 |
+| UTIL-ED-ED-SHEET-338 | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-SHEET-339 | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-SHEET-340 | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-SHEET-341 | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | VALID_EMPTY | 否 |
+| UTIL-ED-ED-SHEET-342 | src/components/ed/sheet/overlays/FloatingChartLayer.tsx | VALID_EMPTY | 否 |
 | UTIL-ENT-CLOUD-INVOKE-001 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
 | UTIL-ENT-CLOUD-INVOKE-002 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
 | UTIL-ENT-CLOUD-INVOKE-003 | src/components/settings/BillingSettingsView.tsx | VALID_EMPTY | 否 |
