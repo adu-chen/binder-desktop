@@ -66,3 +66,115 @@ codes: UTIL-DOC-DOC-CONVERT-334
 | 2026-11-10 | v1.0 | 登记原生引擎 XML 辅助工具分类 |
 | 2026-11-12 | v1.1 | 登记内存 ZIP 序列化工具分类 |
 | 2026-12-07 | v1.2 | 登记 UTIL-DOC-DOC-CONVERT-334（parse_theme_palette）为 RULE_MISSING 规则缺口：主题解析不属 BR-DOC-DATA-004 明文约束面，解除硬挂。 |
+
+codes: UTIL-DOC-DOC-CONVERT-335
+文件: src/docxEngine/xml-utils.ts
+分类: VALID_EMPTY
+原因: nameOf 仅执行 preserveOrder XML 节点的读取/序列化/转义，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-336
+文件: src/docxEngine/xml-utils.ts
+分类: VALID_EMPTY
+原因: childrenOf 仅执行 preserveOrder XML 节点的读取/序列化/转义，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-337
+文件: src/docxEngine/xml-utils.ts
+分类: VALID_EMPTY
+原因: attrsOf 仅执行 preserveOrder XML 节点的读取/序列化/转义，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-338
+文件: src/docxEngine/xml-utils.ts
+分类: VALID_EMPTY
+原因: textOf 仅执行 preserveOrder XML 节点的读取/序列化/转义，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-339
+文件: src/docxEngine/xml-utils.ts
+分类: VALID_EMPTY
+原因: findChild 仅执行 preserveOrder XML 节点的读取/序列化/转义，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-340
+文件: src/docxEngine/xml-utils.ts
+分类: VALID_EMPTY
+原因: findChildren 仅执行 preserveOrder XML 节点的读取/序列化/转义，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-341
+文件: src/docxEngine/xml-utils.ts
+分类: VALID_EMPTY
+原因: childrenThroughSdt 仅执行 preserveOrder XML 节点的读取/序列化/转义，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-342
+文件: src/docxEngine/xml-utils.ts
+分类: VALID_EMPTY
+原因: boolProp 仅执行 preserveOrder XML 节点的读取/序列化/转义，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-343
+文件: src/docxEngine/xml-utils.ts
+分类: VALID_EMPTY
+原因: underlineProp 仅执行 preserveOrder XML 节点的读取/序列化/转义，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-344
+文件: src/docxEngine/xml-utils.ts
+分类: VALID_EMPTY
+原因: serializeXNode 仅执行 preserveOrder XML 节点的读取/序列化/转义，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-345
+文件: src/docxEngine/xml-utils.ts
+分类: VALID_EMPTY
+原因: escapeXmlText 仅执行 preserveOrder XML 节点的读取/序列化/转义，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-346
+文件: src/docxEngine/xml-utils.ts
+分类: VALID_EMPTY
+原因: escapeXmlAttr 仅执行 preserveOrder XML 节点的读取/序列化/转义，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-347
+文件: src/docxEngine/xml-utils.ts
+分类: VALID_EMPTY
+原因: textHasComplexScript 仅执行 preserveOrder XML 节点的读取/序列化/转义，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-348
+文件: src/docxEngine/xml-utils.ts
+分类: VALID_EMPTY
+原因: splitXmlChildren 仅执行 preserveOrder XML 节点的读取/序列化/转义，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否

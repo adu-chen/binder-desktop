@@ -1,0 +1,24 @@
+{
+  "id": "GOV-DEBT-DOC-ENGINE-01",
+  "task_type": "GOVERNANCE_CHANGE",
+  "governance_phase": "IMPLEMENTATION",
+  "status": "IN_PROGRESS",
+  "confirmation": "YES",
+  "confirmation_basis": "2026-12-09 人类「开 L3」，裁决 ④A 指定首单 src/docxEngine；批次 1 为 xml-utils.ts 纯工具标注。",
+  "issue_trace": ".governance/issues/GOV-DEBT-DOC-ENGINE-01.md",
+  "scope_reason": "L3 逐模块还债首单：为 docxEngine 纯转换/工具函数补 UTIL 标注与 VALID_EMPTY triage，逐步清偿 303 条未标注导出；批次 1 = xml-utils.ts 14 条。",
+  "allowed_files": [
+    ".governance/issues/GOV-DEBT-DOC-ENGINE-01.md",
+    ".governance/scopes/GOV-DEBT-DOC-ENGINE-01.json",
+    "src/docxEngine/xml-utils.ts",
+    "docs/01_modules/DOC/DOC_triage.md",
+    "docs/00_core/A-CORE-C-R-01_ADUS.md",
+    ".governance/block-unannotated-baseline.json"
+  ],
+  "forbidden_files": [],
+  "stop_conditions": [],
+  "unresolved_items": [
+    "批次 2-5 共 289 条未标注符号待处理（parse-props 44、v2SessionStore 26、pagination-sections 19…）。",
+    "本批 UTIL 判定为文件级机械判定，后续含策略分支的文件须逐函数复核。"
+  ]
+}
